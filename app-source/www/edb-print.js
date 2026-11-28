@@ -36,7 +36,7 @@ function fitFill(n,stag){const W=PG.w-2*PG.m,H=PG.h-2*PG.m,g=PG.g,cand=[];
  let bg=null,bs=null;
  for(const q of cand){if(!ok(q,1e-3))continue;let lo=0,hi=Math.min(W,H);for(let i=0;i<60;i++){const m=(lo+hi)/2;if(ok(q,m))lo=m;else hi=m}
   if(q.sh){if(!bs||lo>bs.d+1e-9)bs={d:lo,q}}else if(!bg||lo>bg.d+1e-9)bg={d:lo,q}}
- const best=bs&&(!bg||bs.d>bg.d+.05)?bs:bg,d=best.d,q=best.q,o=geo(q,d),out=[],px=o.px>1e8?0:o.px,py=o.py>1e8?0:o.py;
+ const best=bs&&(!bg||bs.d>bg.d+2)?bs:bg,d=best.d,q=best.q,o=geo(q,d),out=[],px=o.px>1e8?0:o.px,py=o.py>1e8?0:o.py;
  q.cnt.forEach((k,i)=>{const x0=PG.m+(q.sh&&o.full?(i%2?px/2:0):(W-d-(k-1)*px)/2),y=q.rows>1?PG.m+i*py:PG.m+(H-d)/2;
   for(let j=0;j<k;j++)out.push({x:x0+j*px,y,w:d,h:d})});
  return{d,cols:q.cols,rows:q.rows,st:q.sh,slots:out}}

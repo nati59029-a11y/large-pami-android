@@ -69,7 +69,7 @@ describe('edb-print – פריסות A4', () => {
     assert.equal(EC.layout('s36').st || 0, 0); assert.equal(EC.layout('s48').st || 0, 0);
     assert.ok(EC.layout('c36').st); near(EC.layout('c36').w, 37.6, 0.05);
     assert.equal(EC.laySz(EC.layout('c36')), 'קוטר 3.8 ס"מ'.replace('3.8', EC.cm(EC.layout('c36').w)));
-    assert.ok(EC.layout('c48').w >= 30.83);
+    assert.ok(!EC.layout('c48').st); near(EC.layout('c48').w, 30.83, 0.01); assert.equal(EC.layout('c48').cols * EC.layout('c48').rows, 48);
   });
   it('36 עיגולים (ישן): place – שורה אחרונה חלקית עדיין ממורכזת (5×8 עם פריט אחד בשורה האחרונה)', () => {
     const L = EC.layout('c36');
