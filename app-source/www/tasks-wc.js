@@ -90,7 +90,7 @@ function items0(){const me=SY.uid,adm=fbAdmin(),out=[],now=Date.now(),sz=snzL();
 const grpOf=(ms,now)=>!(ms<Infinity)?'nd':ms<now?'late':ms<day0(1)?'today':ms<day0(2)?'tom':ms<wkEnd()?'week':'later';
 const GR=[['mgr','תזכורת מהמנהל','var(--bad)'],['late','באיחור / הגיע הזמן','var(--bad)'],['today','היום',''],['tom','מחר',''],['week','השבוע',''],['later','בהמשך',''],['nd','בלי תאריך','']];
 W.myCount=()=>{if(!on())return 0;const now=Date.now();return items().filter(x=>!x.sz&&(x.nd||x.at<day0(1))).length};
-W.tabs=(adm,L,PL)=>{if(!on())return [];W.rvChk(0);if(!W.d0){W.d0=1;if(!adm&&TKT==='open')TKT='my'}
+W.tabs=(adm,L,PL)=>{if(!on())return [];W.rvChk(0);if(!W.d0)W.d0=1;/* 28.11.2026: עובד נכנס ל"פתוחות" (לא ל"היום שלי") */
  return [['my',icd('clock')+' היום שלי',W.myCount()]].concat(adm?[['team',icd('users')+' צוות',0]]:[])};
 const remCard=r=>{const did=esc(r.id),sz=snzL()['r:'+r.id];
  return `<div class="card" id="rmc-${did}"><div style="white-space:pre-wrap;font-weight:700">${esc(r.txt)}</div><div style="margin:6px 0"><span class="tag t2">${icd('bell')} תזכורת</span>${r.rp?` <span class="tag t1">${icd('refresh')} ${esc(rpTx(r))}</span>`:''}${sz?` <span class="tag t1">${icd('clock')} נדחתה עד ${esc(whenTx(sz))}</span>`:''}</div>
@@ -141,7 +141,7 @@ function nowCard(t){const did=esc(t.id),me=SY.uid,np=t.np||0,wp=t.wp||0,nw=tkNew
   <div style="margin-top:8px;text-align:center">${[ex,(cn||tkUnr(t))?lnk('tkRead','✓ סמן כנקרא'):'',lnk('tkCm',`${icd('chat')} תגובה${cc!=null?' ('+cc+')':''}`,cn?';color:var(--acc)':''),t.mi>0||wp>0?lnk('tkPics',`${icd('img')} תמונות`):'',ndNew(t)?lnk('tkwNdSeen','ראיתי את התזכורת'):''].filter(Boolean).join('<span style="color:var(--mut)"> · </span>')}</div>
   ${W.wkDet(t,W.tag(t))}</div>`}
 ACT.tkwQDone=async el=>{const t=tkGet(el.dataset.id);if(!t)return;
- if(tkNew(t)&&!t.ow){el.disabled=true;try{await tkPatch(t.id,{ow:SY.uid,owN:fbBy(),clt:Date.now()},t.ut)}catch(e){try{await tkLoad()}catch(e2){}const u=tkGet(t.id);el.disabled=false;if(!(u&&u.ow===SY.uid)){tkRe();return toast(u&&u.ow?'המשימה כבר בטיפול של '+(u.owN||'עובד אחר'):tkErr(e))}}}
+ if(tkNew(t)&&!t.ow){el.disabled=true;try{await tkPatch(t.id,{ow:SY.uid,owN:fbBy(),clt:Date.now()},t.ut)}catch(e){try{await tkLoad()}catch(e2){}const u=tkGet(t.id);el.disabled=false;if(!(u&&u.ow===SY.uid)){tkRe();return toast(u&&u.ow?'המשימה כרגע בטיפול של עובד אחר':tkErr(e))}}}
  ACT.tkDone(el)};
 ACT.tkwOpen=el=>{const k=el.dataset.v||'';W.ex=W.ex===k?'':k;rerender()};
 /* סבב 4 (18.11.2026): לעובד תמיד משימה אחת במסך (W.wAll = "כל המשימות" פתוח; W.fin = מסך "בוצע" עם "הבאה ›"; W.cur = המשימה הנוכחית לזיהוי סיום) */
@@ -441,8 +441,9 @@ const FX0=()=>({dk:'d3',d:'',tm:'',est:0,pri:'',cat:'',ck:[],more:0});let FX=FX0
 const NOTE72='<p class="note" style="margin:2px 0 8px">3 ימי עסקים (72 שעות, ראשון–חמישי, בלי חגים, חול המועד, ערבי חג, פורים ותשעה באב).</p>';
 function cats(){const m=new Set();(TK.L||[]).concat(PT.L||[]).forEach(x=>{if(x&&x.cat)m.add(x.cat)});tplL().concat(TPC.L||[]).forEach(t=>{if(t.cat)m.add(String(t.cat).slice(0,30))});return [...m].slice(0,30).sort((a,b)=>a.localeCompare(b,'he'))}
 const fxClean=()=>({cat:String(FX.cat||'').trim().slice(0,30),ck:(FX.ck||[]).map(x=>String(x||'').trim().slice(0,120)).filter(Boolean).slice(0,20)});
-W.fold=tab=>on()&&(tab==='my'||(tab==='open'&&fbAdmin()))&&!W.fo;
-ACT.tkwFold=()=>{W.fo=1;rerender();setTimeout(()=>{const t=document.querySelector('form[data-f=tkAdd] textarea');if(t){t.scrollIntoView({block:'center'});t.focus()}},60)};
+W.fold=tab=>on()&&(tab==='my'||tab==='open')&&!W.fo;
+/* עובד: "משימה בשבילי" – הסימון "משימה פרטית" דלוק כברירת מחדל (אפשר לבטל) */
+ACT.tkwFold=()=>{W.fo=1;if(W.wk()){const c=document.querySelector('form[data-f=tkAdd] input[name=prv]');if(c)c.checked=true}rerender();if(W.wk()&&typeof tkPrvSync==='function')tkPrvSync();setTimeout(()=>{const t=document.querySelector('form[data-f=tkAdd] textarea');if(t){t.scrollIntoView({block:'center'});t.focus()}},60)};
 W.formX=()=>{if(!on())return '';
  if(!rvNew())return '<p class="note" style="margin:4px 0 2px">יעד לביצוע: '+NOTE72.replace(/^<p[^>]*>|<\/p>$/g,'')+'</p><p class="note" style="margin:0 0 8px">יעד גמיש, עדיפות, נושא ורשימת סימון – יופעל אחרי עדכון השרת.</p>';
  const ch=(a,v,t,o)=>`<button type="button" class="chip ${o?'on':''}" data-a="${a}" data-v="${esc(String(v))}" aria-pressed="${!!o}" style="min-height:36px;padding:0 12px">${t}</button>`;
@@ -499,17 +500,17 @@ W.rqKindH=()=>{if(!on())return '';W.rvChk(0);if(!rvNew())return '';
 W.rqK=f=>{if(!on()||!rvNew())return '';const v=String((f&&f.elements&&f.elements.k&&f.elements.k.value)||'');return ['q','s','b','u'].includes(v)?v:''};
 W.rqTag=(x,adm)=>{if(!on())return '';W.rvChk(0);if(!rvNew())return '';const k=rqKind(x);
  const ph=x.st==='done'?[k==='q'?'אושרה':'טופלה','t3']:x.st==='rej'?['נדחתה','t4']:x.ph==='w'?['בטיפול','t2']:x.ph==='r'?['נקראה','t1']:['נשלחה','t1'];
- return `<span class="tag" style="opacity:.85">${RQKN[k]}</span> <span class="tag ${ph[1]}">${ph[0]}</span> ${x.tk?'<span class="tag t2">✓ נוצרה משימה</span> ':''}`};
+ return `<span class="tag" style="opacity:.85">${RQKN[k]}</span> <span class="tag tf ${ph[1]}">${ph[0]}</span> ${x.tk?'<span class="tag t2">✓ נוצרה משימה</span> ':''}`};
 const rqOk=()=>{try{return on()&&isA()&&rvNew()}catch(e){return false}};
 const dlgClose=fn=>{const d=$('#dlg');if(d&&d.open)d.addEventListener('close',fn,{once:true});else fn()};
 /* מנהל פתח שרשור של בקשה שעוד לא נקראה ← ph:'r' (כשל – בשקט) */
 {const o=rqThreadOpen;rqThreadOpen=async function(id){const r=await o.apply(this,arguments);try{const x=rqGet(id);if(rqOk()&&!TKST.L&&!TKST.busy&&typeof tkStaffLoad==='function')tkStaffLoad().catch(()=>{});if(x&&rqOk()&&x.st==='new'&&!x.ph){x.ph='r';docPatch('rq',id,{ph:'r'}).then(()=>dlgClose(()=>rqRe())).catch(()=>{x.ph=''})}}catch(e){}return r}}
 /* כפתורי מנהל בשרשור: "בטיפול" ו"הפוך למשימה" */
 {const o=rqCmView;rqCmView=function(x){let h=o.apply(this,arguments);try{if(rqOk()&&x&&x.st==='new'){const did=esc(x.id),m='<button type="button" class="btn g w" data-a="closeDlg"';
- const b=`<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px">${x.ph!=='w'?`<button type="button" class="btn g grow" data-a="tkwRqW" data-id="${did}">${icd('clock')} בטיפול</button>`:''}${x.tk?'':`<button type="button" class="btn g grow" data-a="tkwRqTk" data-id="${did}">${icd('doc')} הפוך למשימה</button>`}</div>`;
+ const b=`<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px">${x.ph!=='w'?`<button type="button" class="btn grow" data-a="tkwRqW" data-id="${did}">${icd('clock')} סמן "בטיפול"</button>`:`<span class="tag tf t2" style="align-self:center">${icd('clock')} בטיפול</span>`}${x.tk?'<span class="tag t2" style="align-self:center">✓ נוצרה משימה</span>':`<button type="button" class="btn g grow" data-a="tkwRqTk" data-id="${did}">${icd('doc')} הפוך למשימה</button>`}</div>`;
  if(h.includes(m))h=h.replace(m,()=>b+m)}}catch(e){}return h}}
 ACT.tkwRqW=el=>{const id=el.dataset.id,x=rqGet(id);if(!x||!rqOk())return;el.disabled=true;
- docPatch('rq',id,{ph:'w'}).then(()=>{x.ph='w';el.remove();toast('✓ סומן "בטיפול"');dlgClose(()=>rqRe())}).catch(e=>{el.disabled=false;toast(tkErr(e))})};
+ docPatch('rq',id,{ph:'w'}).then(()=>{x.ph='w';el.outerHTML=`<span class="tag tf t2" style="align-self:center">${icd('clock')} בטיפול</span>`;toast('✓ סומן "בטיפול"');dlgClose(()=>rqRe())}).catch(e=>{el.disabled=false;toast(tkErr(e))})};
 /* "הפוך למשימה": טופס המשימה ממולא (טקסט הבקשה, נמען = מי ששלח). אחרי יצירה ← ph:'w', tk:<מזהה המשימה> */
 ACT.tkwRqTk=el=>{const id=el.dataset.id,x=rqGet(id);if(!x||!rqOk())return;const S=TKST.L;
  if(!S){if(typeof tkStaffLoad==='function'&&!TKST.busy)tkStaffLoad();return toast('טוען את רשימת העובדים… נסה שוב בעוד רגע')}
@@ -571,6 +572,9 @@ W.out=u=>{const k=x=>LK(x+'-'+(u||''));clearTimeout(sT);
 {const o=tkAlert;tkAlert=async function(){await o.apply(this,arguments);try{wcAlert()}catch(e){}}}
 {const o=ACT.tkRefresh;if(o)ACT.tkRefresh=function(){W.rvChk(1);dgF=1;return o.apply(this,arguments)}}
 {const o=ACT.tkTab;if(o)ACT.tkTab=function(){W.fo=0;return o.apply(this,arguments)}}
+ACT.tkwUnfold=()=>{W.fo=0;rerender()};
+/* 28.11.2026: עובד שנכנס למסך המשימות מהתפריט / מהבית – תמיד מתחיל ב"פתוחות" */
+['go','wtab','addGo'].forEach(n=>{const o=ACT[n];if(o)ACT[n]=function(el){try{const v=el&&el.dataset&&(el.dataset.v||el.dataset.w);if(v==='tk'&&W.wk()&&cur().v!=='tk'){TKT='open';W.fo=0}}catch(e){}return o.apply(this,arguments)}});
 /* רענון המסך לא מאבד את הפוקוס בשדות החדשים של הטופס (נושא, פריט ברשימה, תאריך) */
 {const o=tkRe;tkRe=function(){const a=document.activeElement,k=a&&a.dataset&&a.dataset.i&&/^tkw(Cat|CkI|D|Tm)$/.test(a.dataset.i)?[a.dataset.i,a.dataset.n||'',a.selectionStart]:null;const r=o.apply(this,arguments);
  if(k){const n=document.querySelector(`form[data-f=tkAdd] [data-i="${k[0]}"]${k[1]?`[data-n="${k[1]}"]`:''}`);if(n&&document.activeElement!==n){n.focus();try{if(k[2]!=null)n.setSelectionRange(k[2],k[2])}catch(e){}}}return r}}
