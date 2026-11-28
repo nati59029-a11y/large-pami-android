@@ -1923,6 +1923,10 @@ async function micDone(blob,max,tg,auto){
 /* 16.11.2026: הכתבה חיה – זיהוי הדיבור של הטלפון (תוסף LpSpeech ב-APK החדש, בלי שרת ובלי עלות).
    המילים נכנסות לתיבת הכתיבה תוך כדי דיבור; בזמן ההקלטה התיבה לקריאה בלבד, ואחרי "עצור" עורכים ושולחים בלחיצה.
    APK ישן (בלי התוסף) או טלפון בלי זיהוי דיבור – ההקלטה הקודמת (תמלול בשרת אחרי העצירה), וגם היא נכנסת לתיבה ולא נשלחת לבד. */
+/* 28.11.2026: בטלפונים מסוימים משפט מסתיים בלי "final" (או שהטקסט החלקי מתאפס באמצע הדיבור), והמילים נמחקו – נשארו רק השניות האחרונות.
+   עכשיו: כשמתחיל משפט חדש, או כשהטקסט החלקי החדש קצר בהרבה ולא ממשיך את הקודם – הקודם נשמר לפני שמחליפים. */
+const spPar=(S,t)=>{const o=String(S.par||'').trim(),n=String(t||'').trim();if(o&&n&&n.length<o.length*0.6&&o.split(/\s+/)[0]!==n.split(/\s+/)[0])S.fin=(S.fin?S.fin+' ':'')+o;S.par=n};
+const spKeep=S=>{const o=String(S.par||'').trim();if(o)S.fin=(S.fin?S.fin+' ':'')+o;S.par=''};
 let SPA=null;
 async function spAvail(){if(SPA!==null)return SPA||null;SPA=0;
  try{const C=window.Capacitor,P=C&&C.Plugins&&C.Plugins.LpSpeech;if(!P||!(C.isNativePlatform&&C.isNativePlatform())||(C.isPluginAvailable&&!C.isPluginAvailable('LpSpeech')))return null;
@@ -1936,7 +1940,7 @@ const LVE={perm:'אין הרשאה למיקרופון. אפשרו לאפליקצ
 async function liveStart(tgt,P,max){
  const f=micFld(tgt);Object.assign(RC,{on:1,live:1,stp:0,tgt,P,max,t0:performance.now(),el:0,x:0,auto:0,tm:0,fin:'',par:'',hs:[],base:f?String(f.value||''):''});
  const on=(n,fn)=>P.addListener(n,e=>{if(RC.live&&RC.P===P)fn(e||{})});
- try{RC.hs=await Promise.all([on('partial',e=>{RC.par=String(e.text||'');liveShow()}),on('final',e=>{const t=String(e.text||'').trim();if(t)RC.fin=(RC.fin?RC.fin+' ':'')+t;RC.par='';liveShow()}),on('end',e=>liveEnd(String(e.code||'')))]);
+ try{RC.hs=await Promise.all([on('partial',e=>{spPar(RC,e.text);liveShow()}),on('level',e=>{if(e.on){spKeep(RC);liveShow()}}),on('final',e=>{const t=String(e.text||'').trim();if(t)RC.fin=(RC.fin?RC.fin+' ':'')+t;RC.par='';liveShow()}),on('end',e=>liveEnd(String(e.code||'')))]);
   await P.start({lang:'he-IL'})}
  catch(e){const c=e&&e.code;liveOff();micUi();if(c==='na'){SPA=0;return false}/* אין זיהוי דיבור – ההקלטה הקודמת */toast(LVE[c==='perm'?'perm':'fail']);return true}
  micDlgHook();
