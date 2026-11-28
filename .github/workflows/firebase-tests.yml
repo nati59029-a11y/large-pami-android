@@ -89,6 +89,10 @@ jobs:
       - name: ui-welcome (invite welcome page, mocked network)
         if: always()
         run: node tests/app-multibiz/ui-welcome.js ../app-source/www
+      # הדפסת דף אכיל (28.11.2026): עמוד ה-PNG לא ריק בכל המסלולים, אלבום, הורדה חסומה בטלפון, עצירה בדף ריק
+      - name: ui-edb-blank (edible print – page not blank, album, mocked network)
+        if: always()
+        run: node tests/app-multibiz/ui-edb-blank.js ../app-source/www
       - name: extra (mocked network)
         if: always()
         run: node tests/app-multibiz/extra.js ../app-source/www ../out/extra.json

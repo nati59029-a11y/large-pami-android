@@ -71,7 +71,7 @@ describe('edb-editor – פרויקט: שמירה וטעינה', () => {
     assert.equal(o.k, 'c12'); assert.equal(o.ds[0].z, 6); assert.equal(o.ds[0].br, 0); assert.equal(o.ds[0].tx.length, 8); assert.equal(o.ds[1].kc, undefined); assert.equal(o.slots[0].d, 0); assert.equal(o.gi, 0);
   });
   it('גודל מקסימלי לתמונה פרטית: לפי גודל המשבצת, בין 600 ל-4000', () => {
-    assert.equal(EC.imgCap(EC.layout('c36')), 728); // 30.83 מ"מ × 2 ב-300 DPI
+    assert.equal(EC.imgCap(EC.layout('c36')), 888); // 37.6 מ"מ (36 מוסטות) × 2 ב-300 DPI
     assert.ok(EC.imgCap(EC.layout('c36')) < EC.imgCap(EC.layout('c6')));
     assert.equal(EC.imgCap(EC.layout('a5')), 4000); assert.equal(EC.imgCap({ n: 0 }), 600);
   });
