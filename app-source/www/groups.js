@@ -692,6 +692,10 @@ ACT.grFwdGo=async el=>{const c=GR.c;if(!c||c.fwd)return;const m=c.msgs.find(x=>x
    לא נשמרת הקלטה – רק הטקסט. עד 3 דקות להקלטה אחת. ---- */
 const DT={on:0,P:null,hs:[],base:'',fin:'',par:'',tm:0,st:0,t0:0,gid:'',stp:0};
 const DTE={perm:'אין הרשאה למיקרופון. אפשרו לאפליקציה גישה למיקרופון בהגדרות הטלפון ונסו שוב.',net:'זיהוי הדיבור צריך חיבור לאינטרנט. בדקו את החיבור ונסו שוב, או הקלידו.',lang:'זיהוי דיבור בעברית לא זמין בטלפון הזה. אפשר להקליד.',audio:'המיקרופון תפוס או לא זמין.',silence:'לא שמעתי דיבור. נסו שוב.',fail:'זיהוי הדיבור נעצר. אפשר להמשיך להקליד או להקליט שוב.'};
+/* 28.11.2026: בטלפונים מסוימים משפט מסתיים בלי "final" (או שהטקסט החלקי מתאפס באמצע הדיבור), והמילים נמחקו – נשארו רק השניות האחרונות.
+   עכשיו: כשמתחיל משפט חדש, או כשהטקסט החלקי החדש קצר בהרבה ולא ממשיך את הקודם – הקודם נשמר לפני שמחליפים. */
+const gpPar=(S,t)=>{const o=String(S.par||'').trim(),n=String(t||'').trim();if(o&&n&&n.length<o.length*0.6&&o.split(/\s+/)[0]!==n.split(/\s+/)[0])S.fin=(S.fin?S.fin+' ':'')+o;S.par=n};
+const gpKeep=S=>{const o=String(S.par||'').trim();if(o)S.fin=(S.fin?S.fin+' ':'')+o;S.par=''};
 async function spP(){const C=window.Capacitor,P=C&&C.Plugins&&C.Plugins.LpSpeech;if(!P||!isNat()||(C.isPluginAvailable&&!C.isPluginAvailable('LpSpeech')))return null;
  try{const r=await P.available();return r&&r.ok?P:null}catch(e){return null}}
 const dtTxt=()=>[DT.base,DT.fin,DT.par].map(x=>String(x||'').trim()).filter(Boolean).join(' ').slice(0,2000);
@@ -708,7 +712,7 @@ ACT.grMic=async()=>{const c=GR.c;if(!c||c.sending)return;if(DT.on)return dtStop(
  if(GR.c!==c||DT.on)return;const t=$('#grtx');
  Object.assign(DT,{on:1,P,base:t?t.value:c.draft,fin:'',par:'',stp:0,gid:c.gid,t0:Date.now()});
  const on=(n,fn)=>P.addListener(n,e=>{if(DT.on&&DT.P===P)fn(e||{})});
- try{DT.hs=await Promise.all([on('partial',e=>{DT.par=String(e.text||'');dtShow()}),on('final',e=>{const x=String(e.text||'').trim();if(x)DT.fin=(DT.fin?DT.fin+' ':'')+x;DT.par='';dtShow()}),on('end',e=>dtEnd(String(e.code||'')))]);
+ try{DT.hs=await Promise.all([on('partial',e=>{gpPar(DT,e.text);dtShow()}),on('level',e=>{if(e.on){gpKeep(DT);dtShow()}}),on('final',e=>{const x=String(e.text||'').trim();if(x)DT.fin=(DT.fin?DT.fin+' ':'')+x;DT.par='';dtShow()}),on('end',e=>dtEnd(String(e.code||'')))]);
   grComp();dtShow();await P.start({lang:'he-IL'})}
  catch(e){const code=e&&e.code;dtOff();grComp();return toast(code==='perm'?DTE.perm:code==='na'?'אין זיהוי דיבור בטלפון הזה. אפשר להקליד.':DTE.fail)}
  DT.tm=setInterval(()=>{if(!DT.on)return;if(!GR.c||GR.c.gid!==DT.gid||cur().v!=='grc'||GR.c.sr){dtFlush();return}if(!DT.stp&&Date.now()-DT.t0>180000){toast('ההקלטה נעצרה אחרי 3 דקות');dtStop()}},500)};

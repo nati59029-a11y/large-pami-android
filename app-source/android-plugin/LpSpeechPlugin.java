@@ -38,6 +38,10 @@ public class LpSpeechPlugin extends Plugin {
     private String lang = "he-IL";
     private int quickFails = 0;
     private long startedAt = 0;
+    // 28.11.2026: the last partial text of the current sentence. Some phones end a sentence with an error
+    // (no match / timeout) or an empty result instead of a final result; the partial text is then sent as final,
+    // so it is not lost when the recognizer starts again.
+    private String lastPartial = "";
 
     @PluginMethod
     public void available(PluginCall call) {
@@ -156,6 +160,7 @@ public class LpSpeechPlugin extends Plugin {
         it.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500);
         it.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500);
         startedAt = System.currentTimeMillis();
+        lastPartial = "";
         rec.startListening(it);
     }
 
@@ -204,6 +209,12 @@ public class LpSpeechPlugin extends Plugin {
         return l != null && !l.isEmpty() && l.get(0) != null ? l.get(0) : "";
     }
 
+    private void flushPartial() {
+        String t = lastPartial;
+        lastPartial = "";
+        if (t != null && !t.trim().isEmpty()) emit("final", t);
+    }
+
     private void emit(String ev, String text) {
         JSObject r = new JSObject();
         r.put("text", text);
@@ -221,20 +232,27 @@ public class LpSpeechPlugin extends Plugin {
         @Override
         public void onPartialResults(Bundle b) {
             String t = first(b);
-            if (!t.isEmpty()) emit("partial", t);
+            if (!t.isEmpty()) {
+                lastPartial = t;
+                emit("partial", t);
+            }
         }
 
         @Override
         public void onResults(Bundle b) {
             String t = first(b);
             quickFails = 0;
-            if (!t.isEmpty()) emit("final", t);
+            if (!t.isEmpty()) {
+                lastPartial = "";
+                emit("final", t);
+            } else flushPartial();
             again();
         }
 
         @Override
         public void onError(int error) {
             boolean quiet = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+            flushPartial(); // words already heard in this sentence are kept
             if (active && quiet) {
                 // silence: listen again. Many instant failures in a row = the recognizer is broken, stop
                 quickFails = System.currentTimeMillis() - startedAt < 1000 ? quickFails + 1 : 0;
