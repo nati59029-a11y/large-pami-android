@@ -349,5 +349,5 @@ async function tick(){let wait=15000,lk=0;
 setTimeout(tick,8000);
 function setCfg(o){const was=cfg().on;cfgSet(Object.assign({},o,{port:DEF.port}));dot();ov();if(o.on!==was||o.on){W.hbOn=null;beat(true)}clearTimeout(W.t);W.t=setTimeout(tick,1000)}
 
-root.EdbSt={cfg,setCfg,ok,stn,stnOn,stnTxt,send,sendAlb,local,LQ,EdbQ,hStatus,hPrint,hJob,hCancel,HE,PS,view,mtxt,toMsg,W,DEF};
+root.EdbSt={box,cfg,setCfg,ok,stn,stnOn,stnTxt,send,sendAlb,local,LQ,EdbQ,hStatus,hPrint,hJob,hCancel,HE,PS,view,mtxt,toMsg,W,DEF};
 })(typeof window!=='undefined'?window:globalThis);

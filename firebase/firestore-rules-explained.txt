@@ -1587,6 +1587,19 @@ service cloud.firestore {
       allow create, update: if lpW() && rEdb() && id == 'main' && edbsOk(request.resource.data);
       allow delete: if lpW() && rMgr() && id == 'main';
     }
+    // דף אכיל מהמייל (28.11.2026, בקשת בעל העסק): edbm/{id} – "תיבת דף אכיל": קבצים (תמונה / PDF) שהגיעו במייל לתיבת העסק והמזכירה קבעה שהם מתאימים לדף אכיל.
+    //   השרת בלבד יוצר (אין create מהאפליקציה). שדות: from (כתובת השולח), subj, txt (מלל המייל), note (הערה כשאין מלל), at, files (נתיבים ב-Storage), st ('new' / 'done'), ua, ai.
+    //   קריאה – מנהל או עובד עם הרשאת edb. "טופל" – אותם תפקידים: רק st מ-'new' ל-'done' + doneBy (המשתמש עצמו) + doneAt (השעה הנוכחית, עד 10 דקות הפרש); שום שדה אחר.
+    //   מחיקה – מנהל. אחרי "טופל" הקבצים נמחקים מ-Storage (האפליקציה מיד, השרת כגיבוי), ואחרי 14 יום נמחק גם המסמך. בתוך b/{bizId} – אותו כלל עם perm('edb') ו-bMgr().
+    function edbmDone(o, d) {
+      return o.get('st', '') == 'new' && d.diff(o).affectedKeys().hasOnly(['st', 'doneBy', 'doneAt'])
+        && d.st == 'done' && d.doneBy == request.auth.uid && edbNow(d.doneAt);
+    }
+    match /edbm/{id} {
+      allow read: if rEdb();
+      allow update: if lpW() && rEdb() && edbmDone(resource.data, request.resource.data);
+      allow delete: if lpW() && rMgr();
+    }
     match /prod/{id} {
       allow read: if rOrd() || rLbl();
       allow create, update, delete: if false;

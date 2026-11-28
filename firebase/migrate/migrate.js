@@ -74,6 +74,7 @@ const COPY = [
   'lblt', 'lbls', // תבניות והגדרות מדבקות (24.11.2026): כלל ב-b/{bizId} וגם בשורש – כדי שבדיקה 13 תכסה אותם
   'qt', // הצעות מחיר (24.11.2026, functions/quotes.js): כלל ב-b/{bizId} וגם בשורש; תת-האוסף log מועתק עם ההורה – כדי שבדיקה 13 תכסה אותו
   'edbq', 'edbs', // הדפסת דף אכיל (26.11.2026): תור ההדפסה ומצב התחנה – כלל ב-b/{bizId} וגם בשורש; כדי שבדיקה 13 תכסה אותם
+  'edbm', // דף אכיל מהמייל (28.11.2026): תיבת הקבצים מהמייל – כלל ב-b/{bizId} וגם בשורש. קובצי Storage (edb_mail/) לא מועתקים (נמחקים ממילא אחרי 14 יום)
   'edba', // הדפסת דף אכיל, סבב 5 (27.11.2026): אלבום דפים מוכנים – כלל ב-b/{bizId} וגם בשורש. קובצי Storage (edb_album/) לא מועתקים – כמו grpv
   'bake', // עלות מוצרי אפייה (main #248, 27.11.2026): כלל ב-b/{bizId} – נוסף כדי שבדיקה 13 תכסה אותו (חסר אחרי המיזוג)
 ];
@@ -87,7 +88,7 @@ const DEFERRED = [
 // טבלאות שרת משותפות לכל העסקים (מפתח לפי bizId, נכתבות תמיד ב-getFirestore() בשורש): נשארות בשורש.
 // מגובות, לא מועתקות, לא "לא ידוע", ולא מכשילות אימות. ב-compare-backup לא מושוות (עסקים אחרים כותבים אליהן כל הזמן).
 // postpl (תבניות קופה לפי סוג עסק) ו-posbug (דיווחי תקלות קופה מכל העסקים) – קופה ש4, pos-cfg.js, נכתבות בשורש לכל העסקים.
-const SHARED = ['sec_route', 'sec_mailroute', 'sec_oauth', 'sec_mailq', 'sec_waq', 'mailRate', 'impQ', 'postpl', 'posbug'];
+const SHARED = ['sec_route', 'sec_mailroute', 'sec_oauth', 'sec_mailq', 'sec_edbq', 'sec_waq', 'mailRate', 'impQ', 'postpl', 'posbug'];
 // אוספים חדשים של ריבוי העסקים: לא מקור להעתקה. b לא נכלל אפילו בגיבוי (זה היעד)
 const NEW_ROOT = ['users', 'superadmins'];
 const FEATURES = ['scan', 'shelf', 'feedback', 'tasks', 'suppliers', 'requests', 'cashClose', 'yemot', 'orders'];

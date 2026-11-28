@@ -1,0 +1,126 @@
+/* דף אכיל מהמייל (28.11.2026, בקשת בעל העסק) – "תיבת דף אכיל": קבצים (תמונה / PDF) שהגיעו לתיבת המייל של העסק (המחוברת למזכירה)
+   והמזכירה זיהתה שהם מתאימים לדף אכיל. השרת (functions/edb-mail.js) כותב edbm/{id} ואת הקבצים ב-Storage (edb_mail/{id}/{n}, בעסק b: b/{bizId}/edb_mail/...).
+   כאן: מקור רביעי בצעד 1 "מהמייל" עם מונה, רשימה (השולח, הנושא, מלל המייל בולט, הערה כשאין מלל, תמונות ממוזערות), "פתח להדפסה" (תמונה – ישר לעריכה;
+   PDF – בחירת עמוד ב-pdf.js הקיים), "טופל" (באישור) – מכל מכשיר: st new → done (החוקים: רק זה), ואז מחיקת הקבצים מהענן.
+   בתחנת ההדפסה (המחשב שמסומן "תחנת הדפסה"): חלון בולט מעל כל מסך "הגיע דף אכיל מהמייל (N)" עם השולח והמלל, עד "סגירה" (סגירה ≠ טופל).
+   מונה על האריח בבית. העובדת לא רואה את תיבת המייל – רק את הקבצים, השולח, הנושא והמלל. אין הדפסה אוטומטית.
+   הרשאה: מנהל / מנהל־על, או עובד עם edb (כמו הדפסת דף אכיל). מפתח במכשיר: lp-edbm-seen|<עסק> – פריטים שהחלון בתחנה כבר נסגר עליהם. */
+(function(root){
+'use strict';
+if(typeof window==='undefined'||typeof ACT==='undefined')return;
+const mgr=()=>(typeof isA==='function'&&isA())||!!(SY&&SY.sa);
+const ok=()=>!!SY&&!!SY.refresh&&!SY.mg&&(mgr()||(typeof isW==='function'&&isW()&&!!(SY.perms&&SY.perms.edb===true)));
+const pre=()=>(typeof bzB==='function'&&bzB()?'b/'+SY.bizId+'/':'');
+const TYPES=['image/png','image/jpeg','image/webp','application/pdf'];
+// נתיב קובץ תקין – רק בתיקייה של העסק הזה
+const okPath=p=>/^(b\/[a-z0-9-]{3,30}\/)?edb_mail\/m[0-9a-f]{32}\/[0-3]$/.test(String(p||''))&&String(p).indexOf(pre()+'edb_mail/')===0;
+const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';
+function norm(x){if(!x||typeof x.id!=='string')return null;
+ const files=(Array.isArray(x.files)?x.files:[]).filter(f=>f&&okPath(f.path)&&TYPES.includes(f.type)).slice(0,4).map(f=>({path:f.path,type:f.type,name:str(f.name,80)||'קובץ',w:+f.w||0,h:+f.h||0}));
+ return{id:x.id,from:str(x.from,200),subj:str(x.subj,200),txt:str(x.txt,1000),note:str(x.note,200),at:+x.at||0,files,st:x.st,ua:x.ua===true}}
+const dec=d=>Object.assign({id:idOf(d)},Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,fvj(v)])));
+const fld=o=>{const f={};for(const k in o){const v=o[k];f[k]=typeof v==='number'?{integerValue:String(Math.round(v))}:{stringValue:String(v)}}return f};
+const ago=t=>{const m=Math.round((Date.now()-t)/60000);return m<1?'עכשיו':m<60?'לפני '+m+' דק\'':m<1440?'לפני '+Math.round(m/60)+' שע\'':'לפני '+Math.round(m/1440)+' ימים'};
+const lsJ=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k)||'null');return v==null?d:v}catch(e){return d}};
+const lsW=(k,v)=>{try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const St=()=>root.EdbSt||null,isStn=()=>{const X=St();return!!(X&&X.cfg().on)};
+const onEdb=()=>{try{return cur().v==='edb'}catch(e){return false}};
+
+/* ---------- הנתונים: שאילתה אחת (st == 'new', עד 50), בלי אינדקס מורכב – המיון במכשיר ---------- */
+const M={L:[],t:0,ld:0,bl:new Map(),th:new Map(),own:''};
+const own=()=>String(SY&&SY.bizId||'')+'|'+String(SY&&SY.uid||'');
+async function load(){if(!ok())return[];if(M.own!==own()){free();M.L=[];M.own=own()}
+ const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'edbm'}],where:{fieldFilter:{field:{fieldPath:'st'},op:'EQUAL',value:{stringValue:'new'}}},limit:50}})});
+ M.L=(r||[]).filter(x=>x&&x.document).map(x=>norm(dec(x.document))).filter(x=>x&&x.st==='new'&&x.files.length).sort((a,b)=>b.at-a.at);M.t=Date.now();bdg();return M.L}
+const n=()=>ok()?M.L.length:0;
+// המונים: על האריח בבית, בכפתור "מהמייל" בצעד 1, בכותרת החלון. בלי ציור מחדש של המסך
+function bdg(){const k=n();document.querySelectorAll('[data-edbmn]').forEach(e=>{e.textContent=k?(k===1?'דף אכיל אחד מהמייל':k+' דפים אכילים מהמייל'):'';e.hidden=!k});
+ document.querySelectorAll('[data-edbmb]').forEach(e=>{e.textContent=String(k);e.hidden=!k})}
+const tileBdg=()=>{const k=n();return `<small data-edbmn style="display:block;margin:4px auto 0;width:fit-content;padding:2px 8px;border-radius:10px;background:#e0483e;color:#fff;font-weight:800;font-size:.8rem"${k?'':' hidden'}>${k?(k===1?'דף אכיל אחד מהמייל':k+' דפים אכילים מהמייל'):''}</small>`};
+const srcBtn=()=>{const k=n();return `<button class="edO edAlb" data-a="edbmList" style="position:relative"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg><span>מהמייל<small>קבצים לדף אכיל שהגיעו לתיבת המייל של העסק</small></span><b data-edbmb style="margin-inline-start:auto;min-width:26px;height:26px;padding:0 7px;border-radius:13px;background:#e0483e;color:#fff;font-size:.95rem;line-height:26px;text-align:center"${k?'':' hidden'}>${k}</b></button>`};
+
+/* ---------- הורדת קובץ (Storage, עם ההרשאה של המשתמש) – כמו albGet: fetch, ובטלפון ניסיון שני דרך CapacitorHttp ---------- */
+const fErr=s=>new Error(s===403||s===404?'הקובץ כבר לא קיים (אולי סומן "טופל" במכשיר אחר)':'ההורדה נכשלה ('+s+')');
+async function fget(f){if(M.bl.has(f.path))return M.bl.get(f.path);
+ const u=STB()+'/'+encodeURIComponent(f.path)+'?alt=media',t=await tok();let r,b;
+ try{r=await fetch(u,{headers:{Authorization:'Firebase '+t},cache:'no-store'})}catch(e){r=null}
+ if(r){if(!r.ok)throw fErr(r.status);b=await r.blob()}
+ else{const C=root.Capacitor,N=C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.CapacitorHttp;if(!N)throw new Error('אין חיבור לאינטרנט');
+  let x;try{x=await N.request({url:u,method:'GET',headers:{Authorization:'Firebase '+t},responseType:'blob'})}catch(e){throw new Error('אין חיבור לאינטרנט')}
+  if(!x||x.status!==200)throw fErr(x&&x.status||0);
+  const bin=atob(String(x.data||'').replace(/^data:[^,]*,/,'')),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);b=new Blob([a],{type:f.type})}
+ if(b.type!==f.type)b=new Blob([b],{type:f.type});M.bl.set(f.path,b);return b}
+function free(){M.th.forEach(u=>{try{URL.revokeObjectURL(u)}catch(e){}});M.th.clear();M.bl.clear()}
+// תמונה ממוזערת: רק לתמונות (PDF – סמל), עד 3 הורדות במקביל
+let TQ=0;const TW=[];
+function thumb(im){const p=im.dataset.p,it=M.L.find(x=>x.files.some(f=>f.path===p)),f=it&&it.files.find(f=>f.path===p);if(!f||im.dataset.ld)return;im.dataset.ld='1';
+ if(M.th.has(p)){im.src=M.th.get(p);return}
+ const run=async()=>{TQ++;try{const u=URL.createObjectURL(await fget(f));M.th.set(p,u);if(im.isConnected)im.src=u}catch(e){if(im.isConnected)im.alt='לא נטען'}TQ--;const nx=TW.shift();if(nx)nx()};if(TQ<3)run();else TW.push(run)}
+
+/* ---------- הרשימה ---------- */
+const pdfIco='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:40px;height:40px"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/><path d="M9.5 13h5M9.5 17h5"/></svg>';
+function card(x){const fs=x.files.map((f,i)=>`<button data-a="edbmOpen" data-v="${esc(x.id)}|${i}" style="border:2px solid var(--line);border-radius:10px;background:var(--card);color:inherit;padding:4px;min-height:44px;font:inherit;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px">${f.type==='application/pdf'?`<span style="width:100%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:#fff;color:#c33;border-radius:6px">${pdfIco}</span>`:`<img data-p="${esc(f.path)}" alt="" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:6px;display:block">`}<small style="display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</small><b style="font-size:.8rem;color:var(--acc)">פתח להדפסה</b></button>`).join('');
+ return `<div class="card" style="margin-bottom:10px;border-color:var(--acc)"><div class="note" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span>מאת:</span><b dir="ltr" style="overflow-wrap:anywhere">${esc(x.from||'(לא ידוע)')}</b><span>· ${esc(ago(x.at))}</span></div>
+${x.ua?'<div style="color:#e6a21a;font-size:.85rem;font-weight:700;margin-top:2px">⚠ Gmail לא אישר שהמייל באמת נשלח מהכתובת הזו – בדקו שהקובץ מוכר</div>':''}
+${x.subj?`<div style="margin-top:4px"><span class="note">נושא:</span> <b style="overflow-wrap:anywhere">${esc(x.subj)}</b></div>`:''}
+${x.txt?`<div dir="auto" style="margin-top:8px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--acc) 14%,transparent);border-inline-start:5px solid var(--acc);font-size:1.15rem;font-weight:700;white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.txt)}</div>`:''}
+${x.note?`<div class="edWarn" style="margin-top:8px">${esc(x.note)}</div>`:''}
+<div style="display:grid;grid-template-columns:repeat(${Math.min(3,Math.max(2,x.files.length))},minmax(0,1fr));gap:8px;margin-top:10px">${fs}</div>
+<button class="btn g w" data-a="edbmDone" data-v="${esc(x.id)}" style="margin-top:10px;min-height:48px">✓ טופל</button></div>`}
+async function list(){const H3='<h3>דפים אכילים מהמייל</h3>';dlg(H3+'<p class="note">טוען…</p>');
+ try{await load()}catch(e){if(!M.L.length){dlg(H3+`<p class="note">${e&&e.offline?'אין חיבור לאינטרנט – הקבצים נמצאים בענן.':'הרשימה לא נטענה.'}</p><button class="btn g w" data-a="closeDlg">סגירה</button>`);return}}
+ paint()}
+function paint(){const d=document.getElementById('dlg'),open=d&&d.open&&document.getElementById('edbmW');
+ const h=`<h3>דפים אכילים מהמייל${M.L.length?' ('+M.L.length+')':''}</h3><div id="edbmW"><p class="note" style="margin:0 0 8px">קבצים שהגיעו במייל והמזכירה זיהתה כדף אכיל. אחרי ההדפסה – "טופל".</p>
+<div style="max-height:62vh;overflow:auto">${M.L.length?M.L.map(card).join(''):'<p class="note">אין כרגע קבצים חדשים מהמייל.</p>'}</div></div><button class="btn g w" data-a="closeDlg" style="margin-top:8px">סגירה</button>`;
+ if(!open&&arguments[0]==='soft')return;dlg(h);document.querySelectorAll('#edbmW img[data-p]').forEach(thumb)}
+ACT.edbmList=()=>{list()};
+// "פתח להדפסה": הקובץ יורד ונפתח במסך ההדפסה כפרויקט חדש (תמונה – צעד 2; PDF – בחירת עמוד)
+ACT.edbmOpen=async el=>{const [id,i]=String(el&&el.dataset.v||'').split('|'),x=M.L.find(y=>y.id===id),f=x&&x.files[+i];if(!f)return;const E=root.EdbPrint;if(!E||!E.fromBlob){toast('מסך ההדפסה לא זמין');return}
+ if(el)el.disabled=true;toast('טוען את הקובץ…');let b;
+ try{b=await fget(f)}catch(e){if(el)el.disabled=false;toast(e&&e.message||'ההורדה נכשלה');return}
+ closeDlg();if(!onEdb())go('edb');const nm=(f.name||'קובץ מהמייל').replace(/\.[A-Za-z0-9]{1,5}$/,'');await E.fromBlob(b,nm,f.type)};
+// "טופל" – באישור. מכל מכשיר (טלפון, מחשב, מנהל)
+ACT.edbmDone=el=>{const x=M.L.find(y=>y.id===(el&&el.dataset.v));if(!x)return;
+ dlg(`<h3>לסמן "טופל"?</h3><p>הקובץ מ-<b dir="ltr">${esc(x.from||'')}</b>${x.subj?' ("'+esc(x.subj)+'")':''} יסומן כטופל: ${x.files.length>1?'הקבצים יימחקו':'הקובץ יימחק'} מהענן ו${x.files.length>1?'ייעלמו':'ייעלם'} מכל הטלפונים והמחשבים בעסק. אי אפשר לבטל.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbmDone2" data-v="${esc(x.id)}">✓ טופל</button><button class="btn g w" data-a="edbmList">ביטול</button></div>`)};
+ACT.edbmDone2=async el=>{const id=el&&el.dataset.v,x=M.L.find(y=>y.id===id);if(!x||!/^[A-Za-z0-9_-]{8,40}$/.test(id))return;if(el)el.disabled=true;
+ try{await fsx('/edbm/'+id+'?updateMask.fieldPaths=st&updateMask.fieldPaths=doneBy&updateMask.fieldPaths=doneAt&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:fld({st:'done',doneBy:SY.uid,doneAt:Date.now()})})})}
+ catch(e){if(el)el.disabled=false;
+  if(e&&(e.code===403||e.code===404)){try{await load()}catch(e2){}if(!M.L.some(y=>y.id===id)){toast('כבר סומן "טופל" במכשיר אחר');paint();return}}
+  toast(e&&e.offline?'אין חיבור לאינטרנט – לא סומן':e&&e.code===403?'אין הרשאה לסמן':'הסימון נכשל');return}
+ // הקבצים נמחקים מיד (החוקים מתירים אחרי "טופל"); מה שלא נמחק כאן – השרת מוחק (כל 15 דקות)
+ try{const t=await tok();await Promise.all(x.files.map(f=>fetch(STB()+'/'+encodeURIComponent(f.path),{method:'DELETE',headers:{Authorization:'Firebase '+t}}).catch(()=>null)))}catch(e){}
+ x.files.forEach(f=>{const u=M.th.get(f.path);if(u){try{URL.revokeObjectURL(u)}catch(e){}M.th.delete(f.path)}M.bl.delete(f.path)});
+ M.L=M.L.filter(y=>y.id!==id);bdg();ov();toast('סומן "טופל" – הקבצים נמחקו מהענן');paint()};
+
+/* ---------- תחנת ההדפסה: חלון בולט מעל כל מסך, עד "סגירה" (סגירה ≠ טופל) ---------- */
+const seenK=()=>'lp-edbm-seen|'+String(SY&&SY.bizId||'');
+const seen=()=>{const L=lsJ(seenK(),[]);return Array.isArray(L)?L:[]};
+function ov(){const X=St();if(!X||!X.box)return;
+ if(!isStn()||!ok()){X.box('edbmOv','');return}
+ const S0=seen(),nw=M.L.filter(x=>!S0.includes(x.id));if(!nw.length){X.box('edbmOv','');return}
+ const j=nw[0],t=j.txt||j.note||'';
+ X.box('edbmOv',`<div style="border-inline-start:6px solid var(--acc,#e7b84d);padding-inline-start:12px"><div style="font-size:.85rem;opacity:.8">דף אכיל מהמייל</div>
+<div style="font-size:1.35rem;font-weight:800;color:var(--acc,#e7b84d);margin:2px 0 4px">הגיע דף אכיל מהמייל (${nw.length})</div>
+<div style="font-size:1rem">מאת: <b dir="ltr">${esc(j.from||'(לא ידוע)')}</b></div>${j.subj?`<div style="font-size:1rem">נושא: ${esc(j.subj)}</div>`:''}
+${t?`<div dir="auto" style="font-size:1.1rem;font-weight:700;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto">${esc(t.slice(0,300))}</div>`:''}
+<div style="display:flex;gap:8px;margin-top:10px"><button class="btn grow" data-a="edbmOvGo" style="min-height:52px;font-size:1.1rem">פתח</button><button class="btn g grow" data-a="edbmOvX">סגירה</button></div></div>`,
+ 'bottom:calc(env(safe-area-inset-bottom,0px) + 12px);top:auto;width:min(600px,94vw);border:4px solid var(--acc,#e7b84d);')}
+const dismiss=()=>{lsW(seenK(),[...new Set(seen().concat(M.L.map(x=>x.id)))].slice(-200));ov()};
+ACT.edbmOvX=()=>dismiss();
+ACT.edbmOvGo=()=>{dismiss();if(!onEdb())go('edb');setTimeout(list,0)};
+
+/* ---------- רענון ברקע: תחנה – כל 20 שניות; במסך ההדפסה – 30; אחרת – 90. מכשיר מוסתר – 60 ---------- */
+let TT=0;
+async function tick(){clearTimeout(TT);let w=90000;
+ try{if(!ok()){if(M.L.length){M.L=[];free();bdg()}const X=St();if(X&&X.box)X.box('edbmOv','');w=60000;return}
+  if(document.hidden){w=60000;return}
+  w=isStn()?20000:onEdb()?30000:90000;
+  if(navigator.onLine!==false){const was=M.L.map(x=>x.id).join();await load();if(was!==M.L.map(x=>x.id).join())paint('soft')}
+  ov();if(!onEdb()&&!isStn()&&M.th.size)free()}
+ catch(e){w=Math.max(w,60000)}finally{TT=setTimeout(tick,w)}}
+setTimeout(tick,9000);
+try{document.addEventListener('visibilitychange',()=>{if(!document.hidden){clearTimeout(TT);TT=setTimeout(tick,1500)}})}catch(e){}
+
+root.EdbMail={ok,n,load,list,tileBdg,srcBtn,bdg,ov,M,norm,okPath};
+})(typeof window!=='undefined'?window:globalThis);

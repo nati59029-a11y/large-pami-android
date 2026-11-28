@@ -1350,6 +1350,17 @@ service cloud.firestore {
       allow create, update: if lpW() && rEdb() && id == 'main' && edbsOk(request.resource.data);
       allow delete: if lpW() && rMgr() && id == 'main';
     }
+    // דף אכיל מהמייל (28.11.2026): edbm/{id} – קבצים לדף אכיל שהגיעו לתיבת המייל של העסק. נכתב רק בשרת (functions/edb-mail.js, Admin SDK) – אין create.
+    //   קריאה – מנהל או עובד עם edb. עדכון – רק "טופל": st new → done, doneBy = המשתמש עצמו, doneAt (עד 10 דקות משעון השרת), בלי שום שדה אחר. מחיקה – מנהל.
+    function edbmDone(o, d) {
+      return o.get('st', '') == 'new' && d.diff(o).affectedKeys().hasOnly(['st', 'doneBy', 'doneAt'])
+        && d.st == 'done' && d.doneBy == request.auth.uid && edbNow(d.doneAt);
+    }
+    match /edbm/{id} {
+      allow read: if rEdb();
+      allow update: if lpW() && rEdb() && edbmDone(resource.data, request.resource.data);
+      allow delete: if lpW() && rMgr();
+    }
     match /prod/{id} {
       allow read: if rOrd() || rLbl();
       allow create, update, delete: if false;
@@ -2598,6 +2609,12 @@ service cloud.firestore {
         allow read: if perm('edb') && id == 'main';
         allow create, update: if perm('edb') && id == 'main' && edbsOk(request.resource.data);
         allow delete: if bMgr() && id == 'main';
+      }
+      // דף אכיל מהמייל (28.11.2026): edbm – נכתב רק בשרת; קריאה – מנהל / עובד עם edb; עדכון – רק "טופל" (edbmDone בשורש); מחיקה – מנהל
+      match /edbm/{id} {
+        allow read: if perm('edb');
+        allow update: if perm('edb') && edbmDone(resource.data, request.resource.data);
+        allow delete: if bMgr();
       }
       match /prod/{id} {
         // קופה (שלב 0, 17.11.2026): גם קופאי / אחראי משמרת (posAny) קורא מוצרים – בלי p/cost ו-p/ws (שם נשאר רק ordOk / מנהל)
