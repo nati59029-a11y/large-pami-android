@@ -50,7 +50,7 @@ async function hPrint(p,pages,name){const q='/print?p='+encodeURIComponent(p.nam
  const r=await hFetch(hUrl(p,q),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:new Blob(pages,{type:'application/octet-stream'})},180000);
  if(r.ok&&/^[0-9a-f]{18}$/.test(String(r.j.job||'')))return{ok:true,job:r.j.job,pr:String(r.j.printer||'')};
  if(r.ok)return{ok:false,msg:'עוזר ההדפסה במחשב ישן – מעתיקים את הגרסה החדשה של edb-helper.ps1'};
- return{ok:false,msg:r.down?'עוזר ההדפסה לא עונה במחשב':(HE[r.j.err]||'שגיאה בעוזר ההדפסה')+(r.j.err==='no-printer'&&p.name?' (מחפש "'+p.name+'")':'')}}
+ return{ok:false,msg:r.down?'עוזר ההדפסה במחשב לא עונה (בדקו שהחלון של edb-helper פתוח)':(HE[r.j.err]||'שגיאה בעוזר ההדפסה')+(r.j.err==='no-printer'&&p.name?' (מחפש "'+p.name+'")':'')}}
 const hJob=(p,id)=>hFetch(hUrl(p,'/job/'+id),{method:'GET'},20000);
 // סבב 5: ביטול אצל העוזר – מוחק את העבודה מתור ההדפסה של Windows. עוזר ישן (בלי הכתובת הזו) עונה 404/405
 const hCancel=(p,id)=>hFetch(hUrl(p,'/job/'+id+'/cancel'),{method:'POST'},15000);
@@ -249,7 +249,13 @@ async function one(c,d){const j=dec(d.document),id=j.id,alb=typeof j.alb==='stri
  const J={k:id,id,n,hid:'',nm:'',alb:!!alb};CURJ=J;W.busy=1;dot();lsW(CURK,J);ovUp({k:id,id,st:'taken',code:'spool',msg:PS.spool.t});let res;
  try{const t=await tok(),pages=[];
   // סבב 5: עבודה מהאלבום – הדף מ-edb_album (לא נמחק אחרי ההדפסה)
-  for(let i=0;i<n;i++){const r=await fetch(STB()+'/'+encodeURIComponent(alb?pre()+'edb_album/'+alb+'/page.png':fp(id,i))+'?alt=media',{headers:{Authorization:'Firebase '+t}});if(!r.ok)throw new Error((alb?'הדף לא נמצא באלבום':'הורדת העמוד נכשלה')+' ('+r.status+')');pages.push(await r.blob())}
+  // 28.11.2026: שגיאת רשת בהורדה (בשטח: "Failed to fetch") – הודעה ברורה שמבדילה בין הענן לבין עוזר ההדפסה
+  for(let i=0;i<n;i++){let r,b;const dl='לא הצלחתי להוריד את הדף מהענן';
+   for(let a=0;a<2&&!b;a++){if(a)await new Promise(z=>setTimeout(z,2000)); // ניסיון שני אחרי 2 שניות
+    try{r=await fetch(STB()+'/'+encodeURIComponent(alb?pre()+'edb_album/'+alb+'/page.png':fp(id,i))+'?alt=media',{headers:{Authorization:'Firebase '+t},cache:'no-store'})}catch(e){if(a)throw new Error(dl+' (שגיאת רשת: '+String(e&&e.message||e).slice(0,60)+')');continue}
+    if(!r.ok)throw new Error((alb?'הדף לא נמצא באלבום':dl)+' ('+r.status+')');
+    try{b=await r.blob()}catch(e){if(a)throw new Error(dl+' (ההורדה נקטעה)')}}
+   pages.push(b)}
   if(J.end)return; // בוטל בזמן ההורדה
   res=await hPrint(c,pages,'edible-'+id.slice(0,6))}
  catch(e){res={ok:false,msg:e&&e.message||String(e)}}

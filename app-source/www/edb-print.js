@@ -148,10 +148,14 @@ const albQ=q=>String(q||'').trim().toLowerCase().replace(/\s+/g,' ');
 const albFind=(L,q)=>{q=albQ(q);return(L||[]).filter(a=>a&&(!q||albQ(a.nm).includes(q)))};
 const albLay=a=>a&&a.k&&a.k!=='cu'?layTxt(layout(a.k)):'גודל חופשי';
 // כיול ברירת מחדל = מדפיסים את תמונת הדף כמו שהיא (בלי ציור מחדש, ולתחנה – הפניה לאלבום בלי העלאה)
+// 28.11.2026 (תקלה בשטח: דף ריק): החלק של הפיקסלים שאינם לבנים (סטייה של יותר מ-thr מלבן באחד הערוצים). data – RGBA של קנבס אטום
+function inkFrac(data,thr){thr=thr==null?16:thr;const n=Math.floor((data&&data.length||0)/4);if(!n)return 0;let k=0;
+ for(let i=0;i<n*4;i+=4)if(255-Math.min(data[i],data[i+1],data[i+2])>thr)k++;return k/n}
+const BLANK_MIN=0.002,BLANK_MSG='הדף יצא ריק – התמונות לא צוירו עליו, ולכן הוא לא נשלח ולא נשמר (כדי לא לבזבז דף אכיל). פתחו את התמונה מחדש ונסו שוב.';
 const calId=c=>{c=calNorm(c);return c.sx===1&&c.sy===1&&c.ox===0&&c.oy===0};
 // "פתח לעריכה": החלק של הדף שבתוך השוליים (5 מ"מ מכל צד) – בפריסת "A4 מלא" הוא חוזר לאותו מקום ובאותו גודל
 function albCrop(w,h){const x=Math.round(w*PG.m/PG.w),y=Math.round(h*PG.m/PG.h);return{x,y,w:Math.max(1,w-2*x),h:Math.max(1,h-2*y)}}
-const API={PG,K,PT,DPI,CAP,LAYS,albNorm,albQ,albFind,albLay,calId,albCrop,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
+const API={PG,K,PT,DPI,CAP,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
 root.EdbCore=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined')return;
@@ -415,10 +419,15 @@ async function imgOf(c){const W=c.width,H=c.height;
  for(let y=0;y<H;y+=256){const h=Math.min(256,H-y),d=g.getImageData(0,y,W,h).data,rgb=new Uint8Array(W*h*3);for(let i=0,j=0;i<d.length;i+=4,j+=3){rgb[j]=d[i];rgb[j+1]=d[i+1];rgb[j+2]=d[i+2]}await w.write(rgb)}
  await w.close();return{w:W,h:H,flate:new Uint8Array(await out)}}
 const px=mm=>Math.round(mm/25.4*DPI);
+// בדיקת דף ריק: ציור מוקטן (1 פיקסל למ"מ) של מה שכבר צויר / של משבצות הדף, בלי קווי חיתוך. זורק BLANK_MSG אם כמעט לבן
+function inkOf(fn){let c=null;try{c=document.createElement('canvas');c.width=PG.w;c.height=PG.h;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,PG.w,PG.h);g.imageSmoothingQuality='high';fn(g);return inkFrac(g.getImageData(0,0,PG.w,PG.h).data)}finally{freeCv(c)}}
+function blankChk(pg,srcs){const D=(pg.draws||[]).filter(d=>srcs[d.i]);if(!D.length)return;
+ if(inkOf(g=>D.forEach(d=>g.drawImage(srcs[d.i],d.x,d.y,d.w,d.h)))<BLANK_MIN)throw Object.assign(new Error(BLANK_MSG),{blank:true})}
 // עמוד A4 כתמונת PNG (300 DPI, בלי איבוד) – לדפדפן, לתחנת ההדפסה ולעוזר המקומי. אותו תיאור עמוד של ה-PDF, עם אותו כיול. קנבס עמוד אחד בכל רגע, משוחרר מיד
-async function pageBlob(pg,srcs){const W=px(PG.w),H=px(PG.h),k=W/PG.w,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),m=calMap(pg.cal);
+async function pageBlob(pg,srcs,chk){const W=px(PG.w),H=px(PG.h),k=W/PG.w,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),m=calMap(pg.cal);
  g.fillStyle='#fff';g.fillRect(0,0,W,H);g.setTransform(m.a*k,0,0,m.d*k,m.e*k,m.f*k);g.imageSmoothingQuality='high';
  (pg.draws||[]).forEach(d=>{const s=srcs[d.i];if(s)g.drawImage(s,d.x,d.y,d.w,d.h)});
+ if(chk&&(pg.draws||[]).some(d=>srcs[d.i])&&inkOf(q=>q.drawImage(c,0,0,PG.w,PG.h))<BLANK_MIN){freeCv(c);throw Object.assign(new Error(BLANK_MSG),{blank:true})} // גם עמוד ה-PNG עצמו (לתחנה / לעוזר / לאלבום)
  g.strokeStyle='#999';g.lineWidth=0.14;(pg.cuts||[]).forEach(q=>{g.beginPath();if(q.c)g.arc(q.x+q.w/2,q.y+q.h/2,q.w/2,0,Math.PI*2);else g.rect(q.x,q.y,q.w,q.h);g.stroke()});
  g.strokeStyle='#000';(pg.lines||[]).forEach(l=>{g.lineWidth=l[4]||0.3;g.beginPath();g.moveTo(l[0],l[1]);g.lineTo(l[2],l[3]);g.stroke()});
  const b=await new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('התמונה לא נוצרה')),'image/png'));freeCv(c);return b} // PNG – בלי איבוד
@@ -466,8 +475,8 @@ async function build(){const L=lay(),E=root.EdbEdit,bl=PG.bl,used=[...new Set(S.
  E.freeKey();return{pg,cvs}}
 let pBusy=0;
 ACT.edbPrint=async el=>{if(pBusy||!S.img)return;pBusy=1;if(el)el.disabled=true;toast('מכין להדפסה…');let cvs=[];
- try{const r=await build();cvs=r.cvs;const pdf=mkPdf(r.pg);API.last={pg:r.pg,size:pdf.length};const pid=S.pid;
-  doneMsg(await go({pdf,name:'edible',title:'דף אכיל',pages:async()=>[await pageBlob(r.pg,cvs)],onSent:()=>{if(S.pid===pid&&S.img){S.pr=1;save()}}}))}
+ try{const r=await build();cvs=r.cvs;blankChk(r.pg,cvs);const pdf=mkPdf(r.pg);API.last={pg:r.pg,size:pdf.length};const pid=S.pid;
+  doneMsg(await go({pdf,name:'edible',title:'דף אכיל',pages:async()=>[await pageBlob(r.pg,cvs,true)],onSent:()=>{if(S.pid===pid&&S.img){S.pr=1;save()}}}))}
  catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}finally{cvs.forEach(freeCv);pBusy=0;if(el)el.disabled=false}};
 // דף כיול: קו אופקי וקו אנכי של 100 מ"מ עם שנתות כל 10 מ"מ, וצלב 20 מ"מ מהקצה השמאלי והעליון. בלי כיול (גולמי)
 function calPage(){const lines=[],H=[55,60],Vx=30,V0=80;lines.push([H[0],H[1],H[0]+100,H[1],0.3]);for(let i=0;i<=10;i++)lines.push([H[0]+i*10,H[1]-(i%5?2:4),H[0]+i*10,H[1],0.2]);
@@ -520,8 +529,17 @@ async function albLoad(force){if(!force&&AL.L&&Date.now()-AL.t<60000)return AL.L
  const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'edba'}],orderBy:[{field:{fieldPath:'at'},direction:'DESCENDING'}],limit:300}})});
  AL.L=(r||[]).filter(x=>x&&x.document).map(x=>albNorm(Object.assign({},Object.fromEntries(Object.entries(x.document.fields||{}).map(([k,v])=>[k,fvj(v)])),{id:idOf(x.document)}))).filter(Boolean);AL.t=Date.now();return AL.L}
 // קובץ מהאלבום (Storage, עם ההרשאה של המשתמש). 403/404 – הדף נמחק או שאין הרשאה
-async function albGet(id,f){let r;try{r=await fetch(STB()+'/'+encodeURIComponent(albF(id,f))+'?alt=media',{headers:{Authorization:'Firebase '+await tok()}})}catch(e){throw new Error('אין חיבור לאינטרנט')}
- if(!r.ok)throw new Error(r.status===403||r.status===404?'הדף לא נמצא באלבום (אולי נמחק)':'ההורדה נכשלה ('+r.status+')');return r.blob()}
+// 28.11.2026 (תקלה בטלפון: "פתח לעריכה" – "אין חיבור לאינטרנט", התצוגה המקדימה לבנה): באנדרואיד ה-WebView חוסם לפעמים את התשובה של שרת הקבצים
+// (Failed to fetch) למרות שיש אינטרנט – ניסיון שני דרך הרכיב המובנה של Capacitor (CapacitorHttp), כמו stGet ב-groups.js וב-store3d-view.js.
+// פרטי הכניסה נשלחים רק לכתובת שרת הקבצים (STB). במחשב / בדפדפן – כמו קודם
+const albErr=s=>new Error(s===403||s===404?'הדף לא נמצא באלבום (אולי נמחק)':'ההורדה נכשלה ('+s+')');
+async function albGet(id,f){const u=STB()+'/'+encodeURIComponent(albF(id,f))+'?alt=media',t=await tok(),ty=f==='page.png'?'image/png':'image/jpeg';let r;
+ try{r=await fetch(u,{headers:{Authorization:'Firebase '+t}})}catch(e){r=null}
+ if(r){if(!r.ok)throw albErr(r.status);return r.blob()}
+ const C=root.Capacitor,N=C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.CapacitorHttp;if(!N)throw new Error('אין חיבור לאינטרנט');
+ let x;try{x=await N.request({url:u,method:'GET',headers:{Authorization:'Firebase '+t},responseType:'blob'})}catch(e){throw new Error('אין חיבור לאינטרנט')}
+ if(!x||x.status!==200)throw albErr(x&&x.status||0);
+ const bin=atob(String(x.data||'').replace(/^data:[^,]*,/,'')),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new Blob([a],{type:ty})}
 // תמונה ממוזערת: עד 4 הורדות במקביל, נשמרת בזיכרון עד היציאה מהמסך
 function albTh(id){if(AL.th.has(id))return Promise.resolve(AL.th.get(id));
  return new Promise(res=>{const run=async()=>{AL.qn++;let u='';try{u=URL.createObjectURL(await albGet(id,'thumb.jpg'));AL.th.set(id,u)}catch(e){}AL.qn--;const nx=AL.wait.shift();if(nx)nx();res(u)};if(AL.qn<4)run();else AL.wait.push(run)})}
@@ -582,7 +600,7 @@ const stUp=async(path,b,ct)=>{let r;try{r=await fetch(STB()+'?uploadType=media&n
 async function albThumb(page){const im=await loadImg(page),c=document.createElement('canvas');try{c.width=300;c.height=424;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,300,424);g.imageSmoothingQuality='high';g.drawImage(im,0,0,300,424);
  for(const q of [0.85,0.6,0.4]){const b=await new Promise(r=>c.toBlob(r,'image/jpeg',q));if(b&&b.size<=300*1024)return b}throw new Error('התמונה הממוזערת גדולה מדי')}finally{im.src='';freeCv(c)}}
 async function albSave(nm){if(pBusy||!S.img)return;pBusy=1;toast('שומר לאלבום…');let cvs=[];
- try{const r=await build();cvs=r.cvs;const page=await pageBlob(Object.assign({},r.pg,{cal:CAL0}),cvs);cvs.forEach(freeCv);cvs=[];
+ try{const r=await build();cvs=r.cvs;blankChk(r.pg,cvs);const page=await pageBlob(Object.assign({},r.pg,{cal:CAL0}),cvs,true);cvs.forEach(freeCv);cvs=[];
   if(page.size>30*1024*1024)throw new Error('הדף גדול מדי לשמירה');const th=await albThumb(page),id=albRid();
   await fsx('/edba?documentId='+id,{method:'POST',body:JSON.stringify({fields:fldA({nm,k:S.k==='cu'?'cu':S.k,by:SY.uid,at:Date.now(),w:px(PG.w),h:px(PG.h),st:'up'})})});
   await stUp(albF(id,'page.png'),page,'image/png');await stUp(albF(id,'thumb.jpg'),th,'image/jpeg');
@@ -596,5 +614,5 @@ setInterval(()=>{if(S.img&&S.ow&&S.ow!==own()){resetWork();S.rst=0;return} // מ
  if(!S.img&&!S.pdf&&!S.alb){S.rst=0;return} // הכניסה הבאה – שוב מצעד 1, עם השאלה על העבודה הקודמת
  commit();save();resetWork();S.rst=0},2000); // יציאה מהמסך: שמירה אוטומטית (הפרמטרים והתמונות נשמרים במכשיר) ואז שחרור הזיכרון; בכניסה הבאה העבודה נפתחת מחדש
 try{document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.pid&&S.img){commit();save()}})}catch(e){}
-root.EdbPrint={S,AL,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
+root.EdbPrint={S,AL,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
 })(typeof window!=='undefined'?window:globalThis);

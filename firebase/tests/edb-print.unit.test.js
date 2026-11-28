@@ -232,3 +232,24 @@ describe('דף אכיל – סבב 5: אלבום', () => {
     const t = EC.albCrop(1, 1); assert.ok(t.w >= 1 && t.h >= 1);
   });
 });
+
+describe('edb-print – בדיקת דף ריק (28.11.2026)', () => {
+  const px = (n, rgb) => { const d = new Uint8ClampedArray(n * 4); for (let i = 0; i < n; i++) { d.set(rgb, i * 4); d[i * 4 + 3] = 255; } return d; };
+  it('דף לבן לגמרי – 0; דף צבעוני – 1', () => {
+    assert.equal(EC.inkFrac(px(100, [255, 255, 255])), 0);
+    assert.equal(EC.inkFrac(px(100, [200, 30, 40])), 1);
+  });
+  it('כמעט לבן (סטייה של עד 16) נחשב לבן; ריק / חסר – 0', () => {
+    assert.equal(EC.inkFrac(px(50, [240, 245, 250])), 0);
+    assert.equal(EC.inkFrac(px(50, [238, 255, 255])), 1);
+    assert.equal(EC.inkFrac(new Uint8ClampedArray(0)), 0);
+    assert.equal(EC.inkFrac(null), 0);
+  });
+  it('חלק יחסי, והסף BLANK_MIN: 24 עיגולים עם תמונה – הרבה מעל; כמה פיקסלים בודדים – מתחת', () => {
+    const d = px(1000, [255, 255, 255]); for (let i = 0; i < 250; i++) d.set([10, 10, 10], i * 4);
+    near(EC.inkFrac(d), 0.25, 1e-9);
+    const s = px(62370, [255, 255, 255]); for (let i = 0; i < 20; i++) s.set([0, 0, 0], i * 4); // 210×297, 20 פיקסלים
+    assert.ok(EC.inkFrac(s) < EC.BLANK_MIN);
+    assert.match(EC.BLANK_MSG, /הדף יצא ריק/);
+  });
+});
