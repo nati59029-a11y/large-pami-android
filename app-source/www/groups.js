@@ -820,15 +820,16 @@ async function grShareIn(r,P,scan){if(!on()||!SY.uid)return false;cBoot();
  const media=all.some(x=>shK(x)!=='text'),L=await shGroups(media);if(!L.length||!on())return false;
  for(let i=0;i<240&&$('#dlg').open;i++)await new Promise(ok=>setTimeout(ok,500));/* לא דורסים חלון פתוח */
  shDrop();const items=Array.isArray(r.items)?r.items:[];items.slice(20).forEach(x=>{if(x&&shK(x)!=='text')try{P.discard({id:x.id})}catch(e){}});
- SH={all,P,scan,L,over:(+r.over||0)+Math.max(0,items.length-20),bad:(r.rejected||[]).length,docs:all.every(x=>shK(x)==='doc')};
+ SH={all,P,scan,L,over:(+r.over||0)+Math.max(0,items.length-20),bad:(r.rejected||[]).length,docs:all.every(x=>shK(x)==='doc')};SH.edb=SH.docs&&all.length===1&&typeof siEdbOk==='function'&&siEdbOk(all);/* 29.11.2026: תמונה / PDF אחד – גם "לדף אכיל" */
  const d=$('#dlg');if(!shDrop.on){shDrop.on=1;d.addEventListener('close',()=>{if(SH&&!SH.go)shDrop()})}
  if(SH.docs)shAsk();else shPick();return true}
 const shWhat=s=>{const n=s.all.length,t=s.all.filter(x=>shK(x)==='text').length;return n===1?(t?'טקסט אחד':'קובץ אחד ('+esc(s.all[0].kind==='text'?'':fnOk(s.all[0].name))+')'):n+' פריטים'};
 const shMore=s=>(s.over?`<p class="note neg">${s.over} פריטים מעבר למגבלה (עד 20 בבת אחת) לא התקבלו.</p>`:'')+(s.bad?`<p class="note neg">${s.bad} פריטים לא התקבלו (גדולים מ-25MB או לא נקראו).</p>`:'');
-function shAsk(){const s=SH;if(!s)return;dlg(`<h3>מה לעשות עם מה ששותף?</h3><p>${shWhat(s)}</p>${shMore(s)}<button class="btn w" data-a="grShScan" style="margin-bottom:8px">🧾 לסריקה</button><button class="btn g w" data-a="grShGrp" style="margin-bottom:8px">👥 לקבוצה</button><button class="btn g w" data-a="grShX">ביטול</button>`)}
+function shAsk(){const s=SH;if(!s)return;dlg(`<h3>מה לעשות עם מה ששותף?</h3><p>${shWhat(s)}</p>${shMore(s)}<button class="btn w" data-a="grShScan" style="margin-bottom:8px">🧾 לסריקה</button>${s.edb?'<button class="btn g w" data-a="grShEdb" style="margin-bottom:8px">🍰 לדף אכיל</button>':''}<button class="btn g w" data-a="grShGrp" style="margin-bottom:8px">👥 לקבוצה</button><button class="btn g w" data-a="grShX">ביטול</button>`)}
 function shPick(){const s=SH;if(!s)return;dlg(`<h3>שליחה לקבוצה</h3><p>${shWhat(s)}</p>${s.docs?'':'<p class="note">לסריקה אפשר לשלוח רק תמונה או PDF – לכן אפשר לשלוח את זה רק לקבוצה.</p>'}${shMore(s)}<p class="note" style="margin:6px 0">בחרו קבוצה:</p>${s.L.map(g=>`<button class="li gr-row" data-a="grShGo" data-g="${esc(g.id)}">${grAvatar(g.name)}<div class="t"><b>${esc(g.name)}</b></div></button>`).join('')}<button class="btn g w" data-a="grShX" style="margin-top:8px">ביטול</button>`)}
 ACT.grShScan=()=>{const s=SH;if(!s||!s.docs)return;s.go=1;SH=null;closeDlg();try{s.scan()}catch(e){}};
 ACT.grShGrp=()=>{if(SH)shPick()};
+ACT.grShEdb=()=>{const s=SH;if(!s||!s.edb||typeof siEdbGo!=='function')return;s.go=1;SH=null;closeDlg();siEdbGo(s.all[0],s.P)};
 ACT.grShX=()=>{shDrop();closeDlg()};
 ACT.grShGo=el=>{const s=SH,g=s&&s.L.find(x=>x.id===el.dataset.g);if(!g)return;s.go=1;SH=null;closeDlg();shSend(s,g)};
 async function shBlob(du){try{return await(await fetch(du)).blob()}catch(e){return du2b(du)}}
