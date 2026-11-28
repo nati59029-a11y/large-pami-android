@@ -16,11 +16,30 @@
 /* =================== החלק הטהור =================== */
 const PG={w:210,h:297,m:5,g:3,bl:1.5},K=72/25.4,PT={w:595.28,h:841.89},DPI=300,CAP=4000;
 const r2=x=>Math.round(x*100)/100,clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-const LAYS=[['full','A4 מלא','r',1],['a5','A5 ×2','r',2],['c6','6','c',6],['c12','12','c',12],['c24','24','c',24],['c36','36','c',36],['s6','6','s',6],['s12','12','s',12],['s24','24','s',24],['s36','36','s',36]];
+const LAYS=[['full','A4 מלא','r',1],['a5','A5 ×2','r',2],['c6','6','c',6],['c12','12','c',12],['c24','24','c',24],['c36','36','c',36],['c48','48','c',48],['s6','6','s',6],['s12','12','s',12],['s24','24','s',24],['s36','36','s',36],['s48','48','s',48]];
 // N פריטים ריבועיים / עגולים: הרשת cols×rows (cols*rows ≥ N) שנותנת את הפריט הגדול ביותר. בשוויון – פחות משבצות ריקות.
 // full: רק רשת מלאה ומסודרת (cols*rows == N, בלי שורה חלקית) – כך בפריסות הקבועות (36 = 6×6, בחירת בעל העסק); אין כזו – הרגילה
 function fitGrid(n,W,H,g,full){W=W||PG.w-2*PG.m;H=H||PG.h-2*PG.m;g=g==null?PG.g:g;let b=null;
  for(let c=1;c<=n;c++){const r=Math.ceil(n/c),s=Math.min((W-(c-1)*g)/c,(H-(r-1)*g)/r);if(full&&c*r!==n)continue;if(s>0&&(!b||s>b.s+1e-9||(Math.abs(s-b.s)<1e-9&&c*r<b.cols*b.rows)))b={cols:c,rows:r,s}}return b||(full?fitGrid(n,W,H,g):b)}
+// מילוי הדף (28.11): n פריטים בקוטר/צלע d שממלאים את כל השטח המותר (שוליים 5 מ"מ, רווח מינימלי 3 מ"מ בין פריטים).
+// אפשרויות: רשת מלאה c×r (c*r==n), ובעיגולים גם שורות מוסטות (חלת דבש): שורות מתחלפות a/(a-1) או a/a עם הסטה של חצי צעד.
+// לכל אפשרות – חיפוש בינארי על ה-d הגדול ביותר כשהשורות והעמודות מפוזרות בשווה על כל הדף. מחזיר {d,cols,rows,st,slots}
+function fitFill(n,stag){const W=PG.w-2*PG.m,H=PG.h-2*PG.m,g=PG.g,cand=[];
+ for(let c=1;c<=n;c++)if(n%c===0)cand.push({cnt:Array(n/c).fill(c),sh:0,cols:c,rows:n/c});
+ if(stag)for(let R=2;R<=n;R++)for(let a=2;a<=n;a++)for(const t of [0,1]){const cnt=[];let sum=0;for(let i=0;i<R;i++){const v=t?(i%2?a:a-1):(i%2?a-1:a);cnt.push(v);sum+=v}
+  if(sum===n&&Math.min(...cnt)>=1)cand.push({cnt,sh:1,cols:Math.max(...cnt),rows:R});
+  if(!t&&a*R===n)cand.push({cnt:Array(R).fill(a),sh:1,cols:a,rows:R})}
+ const geo=(q,d)=>{const mx=Math.max(...q.cnt),full=q.cnt.every(v=>v===mx),wide=q.sh&&full?mx+.5:mx;return{mx,full,px:wide>1?(W-d)/(wide-1):1e9,py:q.rows>1?(H-d)/(q.rows-1):1e9}};
+ const ok=(q,d)=>{if(d<=0||d>W||d>H)return false;const D=d+g,o=geo(q,d),e=1e-9;
+  if(o.mx>1&&o.px<D-e)return false;if(q.rows>1&&o.py<D-e&&!q.sh)return false;
+  if(q.sh&&q.rows>1&&Math.hypot(o.px/2,o.py)<D-e)return false;if(q.sh&&q.rows>2&&o.py*2<D-e)return false;return true};
+ let bg=null,bs=null;
+ for(const q of cand){if(!ok(q,1e-3))continue;let lo=0,hi=Math.min(W,H);for(let i=0;i<60;i++){const m=(lo+hi)/2;if(ok(q,m))lo=m;else hi=m}
+  if(q.sh){if(!bs||lo>bs.d+1e-9)bs={d:lo,q}}else if(!bg||lo>bg.d+1e-9)bg={d:lo,q}}
+ const best=bs&&(!bg||bs.d>bg.d+.05)?bs:bg,d=best.d,q=best.q,o=geo(q,d),out=[],px=o.px>1e8?0:o.px,py=o.py>1e8?0:o.py;
+ q.cnt.forEach((k,i)=>{const x0=PG.m+(q.sh&&o.full?(i%2?px/2:0):(W-d-(k-1)*px)/2),y=q.rows>1?PG.m+i*py:PG.m+(H-d)/2;
+  for(let j=0;j<k;j++)out.push({x:x0+j*px,y,w:d,h:d})});
+ return{d,cols:q.cols,rows:q.rows,st:q.sh,slots:out}}
 // מיקום n פריטים w×h ברשת, ממורכזת בדף; שורה אחרונה חלקית – ממורכזת. x,y – הפינה השמאלית העליונה במ"מ
 function place(cols,rows,w,h,n,g){g=g==null?PG.g:g;const out=[],tw=cols*w+(cols-1)*g,th=rows*h+(rows-1)*g,x0=(PG.w-tw)/2,y0=(PG.h-th)/2;
  for(let i=0;i<n;i++){const r=Math.floor(i/cols),c=i%cols,inRow=r===rows-1?n-r*cols:cols,dx=(cols-inRow)*(w+g)/2;out.push({x:x0+dx+c*(w+g),y:y0+r*(h+g),w,h})}return out}
@@ -29,11 +48,12 @@ function layout(k,cu){const W=PG.w-2*PG.m,H=PG.h-2*PG.m,g=PG.g;
  if(k==='full')return fin({k,shape:'r',cols:1,rows:1,w:W,h:H,n:1});
  if(k==='a5'){const h=(H-g)/2;return fin({k,shape:'r',cols:1,rows:2,w:W,h,n:2})}
  const L=LAYS.find(x=>x[0]===k);
+ if(L&&L[3]>2){const f=fitFill(L[3],L[2]==='c');return fin({k,shape:L[2],cols:f.cols,rows:f.rows,w:f.d,h:f.d,n:L[3],st:f.st,slots:f.slots})}
  if(L){const f=fitGrid(L[3],0,0,null,true);return fin({k,shape:L[2],cols:f.cols,rows:f.rows,w:f.s,h:f.s,n:L[3]})}
  cu=cu||{};const sh=cu.sh==='s'||cu.sh==='r'?cu.sh:'c',w=clamp(+cu.w||50,10,W),h=sh==='r'?clamp(+cu.h||w,10,H):w,
   cols=Math.floor((W+g)/(w+g)),rows=Math.floor((H+g)/(h+g));
  return fin({k:'cu',shape:sh,cols,rows,w,h,n:cols*rows})}
-function fin(L){L.slots=L.n>0?place(L.cols,L.rows,L.w,L.h,L.n):[];return L}
+function fin(L){if(!L.slots)L.slots=L.n>0?place(L.cols,L.rows,L.w,L.h,L.n):[];return L}
 // גדלים לבעל העסק – בס"מ, ספרה אחת אחרי הנקודה (בקשת בעל העסק, סבב 2)
 const cm=mm=>(Math.round(mm)/10).toFixed(1);
 const laySz=L=>!L||!L.n?'':L.shape==='c'?`קוטר ${cm(L.w)} ס"מ`:L.shape==='s'?`צלע ${cm(L.w)} ס"מ`:`${cm(L.w)}×${cm(L.h)} ס"מ`;
@@ -131,7 +151,7 @@ const albLay=a=>a&&a.k&&a.k!=='cu'?layTxt(layout(a.k)):'גודל חופשי';
 const calId=c=>{c=calNorm(c);return c.sx===1&&c.sy===1&&c.ox===0&&c.oy===0};
 // "פתח לעריכה": החלק של הדף שבתוך השוליים (5 מ"מ מכל צד) – בפריסת "A4 מלא" הוא חוזר לאותו מקום ובאותו גודל
 function albCrop(w,h){const x=Math.round(w*PG.m/PG.w),y=Math.round(h*PG.m/PG.h);return{x,y,w:Math.max(1,w-2*x),h:Math.max(1,h-2*y)}}
-const API={PG,K,PT,DPI,CAP,LAYS,albNorm,albQ,albFind,albLay,calId,albCrop,fitGrid,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
+const API={PG,K,PT,DPI,CAP,LAYS,albNorm,albQ,albFind,albLay,calId,albCrop,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
 root.EdbCore=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined')return;
@@ -178,8 +198,8 @@ const steps=()=>{const n=['תמונה','עריכה ופריסה','הדפסה'];r
 const nav=(back,next,nextT,dis)=>`<div class="edNav">${back?`<button class="btn g" data-a="edbSt" data-v="${S.st-1}">חזרה</button>`:''}${next?`<button class="btn" data-a="edbSt" data-v="${S.st+1}"${dis?' disabled':''}>${nextT||'הבא'}</button>`:''}</div>`;
 // שורת הפריסה (בראש צעד 2): כפתורים קטנים עם הגודל המודפס בס"מ
 function layBar(){const L=lay(),o=(k,t,c)=>`<button class="edO edO2${c?' '+c:''}${S.k===k?' on':''}" data-a="edbLay" data-v="${k}"><span>${t}</span>${k==='cu'?'':`<small>${esc(laySz(layout(k)))}</small>`}</button>`;
- let h=`<div class="edL"><div class="edLh">עיגולים</div><div class="edG">${[6,12,24,36].map(n=>o('c'+n,n)).join('')}</div>
-<div class="edLh">ריבועים</div><div class="edG">${[6,12,24,36].map(n=>o('s'+n,n)).join('')}</div>
+ let h=`<div class="edL"><div class="edLh">עיגולים</div><div class="edG">${[6,12,24,36,48].map(n=>o('c'+n,n)).join('')}</div>
+<div class="edLh">ריבועים</div><div class="edG">${[6,12,24,36,48].map(n=>o('s'+n,n)).join('')}</div>
 <div class="edLh">דף שלם / אחר</div><div class="edG">${o('full','A4 מלא')}${o('a5','A5 ×2')}${o('cu','גודל חופשי','w2')}</div>`;
  if(S.k==='cu')h+=`<div style="margin-top:6px"><label class="f"><span>צורה</span><select data-c="edbCu" name="sh">${[['c','עיגול'],['s','ריבוע'],['r','מלבן']].map(([v,t])=>`<option value="${v}"${S.cu.sh===v?' selected':''}>${t}</option>`).join('')}</select></label>
 <div class="edR"><label class="f"><span>${S.cu.sh==='c'?'קוטר':'רוחב'} (מ"מ) – ${cm(S.cu.w)} ס"מ</span><input type="number" inputmode="decimal" min="10" max="200" data-c="edbCu" name="w" value="${S.cu.w}"></label>${S.cu.sh==='r'?`<label class="f"><span>גובה (מ"מ) – ${cm(S.cu.h)} ס"מ</span><input type="number" inputmode="decimal" min="10" max="287" data-c="edbCu" name="h" value="${S.cu.h}"></label>`:''}</div>`;
