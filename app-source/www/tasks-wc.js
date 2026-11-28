@@ -500,17 +500,17 @@ W.rqKindH=()=>{if(!on())return '';W.rvChk(0);if(!rvNew())return '';
 W.rqK=f=>{if(!on()||!rvNew())return '';const v=String((f&&f.elements&&f.elements.k&&f.elements.k.value)||'');return ['q','s','b','u'].includes(v)?v:''};
 W.rqTag=(x,adm)=>{if(!on())return '';W.rvChk(0);if(!rvNew())return '';const k=rqKind(x);
  const ph=x.st==='done'?[k==='q'?'אושרה':'טופלה','t3']:x.st==='rej'?['נדחתה','t4']:x.ph==='w'?['בטיפול','t2']:x.ph==='r'?['נקראה','t1']:['נשלחה','t1'];
- return `<span class="tag" style="opacity:.85">${RQKN[k]}</span> <span class="tag ${ph[1]}">${ph[0]}</span> ${x.tk?'<span class="tag t2">✓ נוצרה משימה</span> ':''}`};
+ return `<span class="tag" style="opacity:.85">${RQKN[k]}</span> <span class="tag tf ${ph[1]}">${ph[0]}</span> ${x.tk?'<span class="tag t2">✓ נוצרה משימה</span> ':''}`};
 const rqOk=()=>{try{return on()&&isA()&&rvNew()}catch(e){return false}};
 const dlgClose=fn=>{const d=$('#dlg');if(d&&d.open)d.addEventListener('close',fn,{once:true});else fn()};
 /* מנהל פתח שרשור של בקשה שעוד לא נקראה ← ph:'r' (כשל – בשקט) */
 {const o=rqThreadOpen;rqThreadOpen=async function(id){const r=await o.apply(this,arguments);try{const x=rqGet(id);if(rqOk()&&!TKST.L&&!TKST.busy&&typeof tkStaffLoad==='function')tkStaffLoad().catch(()=>{});if(x&&rqOk()&&x.st==='new'&&!x.ph){x.ph='r';docPatch('rq',id,{ph:'r'}).then(()=>dlgClose(()=>rqRe())).catch(()=>{x.ph=''})}}catch(e){}return r}}
 /* כפתורי מנהל בשרשור: "בטיפול" ו"הפוך למשימה" */
 {const o=rqCmView;rqCmView=function(x){let h=o.apply(this,arguments);try{if(rqOk()&&x&&x.st==='new'){const did=esc(x.id),m='<button type="button" class="btn g w" data-a="closeDlg"';
- const b=`<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px">${x.ph!=='w'?`<button type="button" class="btn g grow" data-a="tkwRqW" data-id="${did}">${icd('clock')} בטיפול</button>`:''}${x.tk?'':`<button type="button" class="btn g grow" data-a="tkwRqTk" data-id="${did}">${icd('doc')} הפוך למשימה</button>`}</div>`;
+ const b=`<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px">${x.ph!=='w'?`<button type="button" class="btn grow" data-a="tkwRqW" data-id="${did}">${icd('clock')} סמן "בטיפול"</button>`:`<span class="tag tf t2" style="align-self:center">${icd('clock')} בטיפול</span>`}${x.tk?'<span class="tag t2" style="align-self:center">✓ נוצרה משימה</span>':`<button type="button" class="btn g grow" data-a="tkwRqTk" data-id="${did}">${icd('doc')} הפוך למשימה</button>`}</div>`;
  if(h.includes(m))h=h.replace(m,()=>b+m)}}catch(e){}return h}}
 ACT.tkwRqW=el=>{const id=el.dataset.id,x=rqGet(id);if(!x||!rqOk())return;el.disabled=true;
- docPatch('rq',id,{ph:'w'}).then(()=>{x.ph='w';el.remove();toast('✓ סומן "בטיפול"');dlgClose(()=>rqRe())}).catch(e=>{el.disabled=false;toast(tkErr(e))})};
+ docPatch('rq',id,{ph:'w'}).then(()=>{x.ph='w';el.outerHTML=`<span class="tag tf t2" style="align-self:center">${icd('clock')} בטיפול</span>`;toast('✓ סומן "בטיפול"');dlgClose(()=>rqRe())}).catch(e=>{el.disabled=false;toast(tkErr(e))})};
 /* "הפוך למשימה": טופס המשימה ממולא (טקסט הבקשה, נמען = מי ששלח). אחרי יצירה ← ph:'w', tk:<מזהה המשימה> */
 ACT.tkwRqTk=el=>{const id=el.dataset.id,x=rqGet(id);if(!x||!rqOk())return;const S=TKST.L;
  if(!S){if(typeof tkStaffLoad==='function'&&!TKST.busy)tkStaffLoad();return toast('טוען את רשימת העובדים… נסה שוב בעוד רגע')}
