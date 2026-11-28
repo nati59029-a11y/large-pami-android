@@ -19,8 +19,9 @@ function sane(L) {
 }
 
 describe('edb-print – פריסות A4', () => {
-  const EXP = { 6: [2, 3, 93.67], 12: [3, 4, 64.67], 24: [4, 6, 45.33], 36: [6, 6, 30.83] }; // 36 = 6×6 מסודר (בחירת בעל העסק, סבב 2)
+  const EXP = { 6: [2, 3, 93.67], 12: [3, 4, 64.67], 24: [4, 6, 45.33], 36: [6, 6, 30.83] }; // ריבועים: רשת מסודרת; עיגולים 36/48 – ראו "מילוי הדף" למטה
   for (const sh of ['c', 's']) for (const n of [6, 12, 24, 36]) {
+    if (sh === 'c' && n === 36) continue;
     it(`${sh === 'c' ? 'עיגולים' : 'ריבועים'} ${n}: רשת ${EXP[n][0]}×${EXP[n][1]}, ${EXP[n][2]} מ"מ`, () => {
       const L = EC.layout(sh + n);
       assert.equal(L.shape, sh); assert.equal(L.n, n); assert.equal(L.slots.length, n);
@@ -38,7 +39,7 @@ describe('edb-print – פריסות A4', () => {
         assert.ok(s <= b.s + 1e-9);
         if (c * r === n) assert.ok(s <= f.s + 1e-9);
       }
-      const L = EC.layout('c' + n); assert.equal(L.cols * L.rows, n, `c${n}: אין משבצות ריקות`);
+      const L = EC.layout('s' + n); assert.equal(L.cols * L.rows, n, `s${n}: אין משבצות ריקות`);
     }
     assert.deepEqual([EC.fitGrid(36).cols, EC.fitGrid(36).rows], [5, 8], 'בלי full – עדיין 5×8 (לגודל חופשי ולבדיקה)');
     assert.deepEqual([EC.fitGrid(7, 0, 0, null, true).cols, EC.fitGrid(7, 0, 0, null, true).rows].sort(), [1, 7], 'מספר ראשוני – רשת מלאה 1×7');
@@ -49,10 +50,29 @@ describe('edb-print – פריסות A4', () => {
     near(L.slots[0].y, 5); near(L.slots[1].y, 5 + 142 + 3); sane(L);
     const F = EC.layout('full'); assert.equal(F.n, 1); near(F.w, 200); near(F.h, 287); near(F.slots[0].x, 5); near(F.slots[0].y, 5);
   });
-  it('36 עיגולים: 6×6 ממורכז בדף; place – שורה אחרונה חלקית עדיין ממורכזת (5×8 עם פריט אחד בשורה האחרונה)', () => {
+  it('מילוי הדף: לכל פריסה – כמות מדויקת, בתוך השוליים, רווח ≥3 מ"מ בין כל זוג, והדף "מלא" (≥95% מהשטח המותר)', () => {
+    const before = { c6: 93.67, c12: 64.67, c24: 45.33, c36: 30.83, s6: 93.67, s12: 64.67, s24: 45.33, s36: 30.83 };
+    for (const sh of ['c', 's']) for (const n of [6, 12, 24, 36, 48]) {
+      const L = EC.layout(sh + n), S = L.slots, d = L.w, e = 1e-6;
+      assert.equal(L.n, n); assert.equal(S.length, n, sh + n + ': כמות');
+      if (before[sh + n]) assert.ok(d >= before[sh + n] - 0.01, sh + n + ': לא קטן מהקודם');
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (const q of S) { assert.ok(q.x >= 5 - e && q.y >= 5 - e && q.x + q.w <= 205 + e && q.y + q.h <= 292 + e, sh + n + ': בתוך השוליים'); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x + q.w); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y + q.h); }
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const a = S[i], b = S[j]; let gap;
+        if (sh === 'c') gap = Math.hypot(a.x - b.x, a.y - b.y) - d;
+        else gap = Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) - d;
+        assert.ok(gap >= 3 - 1e-6, `${sh}${n}: רווח ${gap.toFixed(3)} בין ${i} ל-${j}`);
+      }
+      assert.ok((x1 - x0) / 200 >= 0.95 && (y1 - y0) / 287 >= 0.95, `${sh}${n}: הדף מלא (${(x1 - x0).toFixed(1)}×${(y1 - y0).toFixed(1)})`);
+    }
+    assert.equal(EC.layout('s36').st || 0, 0); assert.equal(EC.layout('s48').st || 0, 0);
+    assert.ok(EC.layout('c36').st); near(EC.layout('c36').w, 37.6, 0.05);
+    assert.equal(EC.laySz(EC.layout('c36')), 'קוטר 3.8 ס"מ'.replace('3.8', EC.cm(EC.layout('c36').w)));
+    assert.ok(!EC.layout('c48').st); near(EC.layout('c48').w, 30.83, 0.01); assert.equal(EC.layout('c48').cols * EC.layout('c48').rows, 48);
+  });
+  it('36 עיגולים (ישן): place – שורה אחרונה חלקית עדיין ממורכזת (5×8 עם פריט אחד בשורה האחרונה)', () => {
     const L = EC.layout('c36');
-    near(L.slots[0].x + (L.slots[5].x + L.w - L.slots[0].x) / 2, 105, 0.001);
-    near(L.slots[0].y + (L.slots[35].y + L.h - L.slots[0].y) / 2, 148.5, 0.001);
     const P = EC.place(5, 8, 33.25, 33.25, 36), last = P[35];
     near(last.x + last.w / 2, 105, 0.001);
   });
@@ -63,7 +83,7 @@ describe('edb-print – פריסות A4', () => {
     const B = EC.layout('cu', { sh: 's', w: 200 }); assert.equal(B.n, 1);
     assert.match(EC.layTxt(EC.layout('c12')), /12 עיגולים בקוטר 6\.5 ס"מ/);
     // סבב 2: הגדלים בכפתורים ובשורת הסיכום – בס"מ, ספרה אחת
-    assert.equal(EC.laySz(EC.layout('c12')), 'קוטר 6.5 ס"מ'); assert.equal(EC.laySz(EC.layout('c36')), 'קוטר 3.1 ס"מ');
+    assert.equal(EC.laySz(EC.layout('c12')), 'קוטר 6.5 ס"מ'); assert.equal(EC.laySz(EC.layout('s36')), 'צלע 3.1 ס"מ');
     assert.equal(EC.laySz(EC.layout('s24')), 'צלע 4.5 ס"מ'); assert.equal(EC.laySz(EC.layout('full')), '20.0×28.7 ס"מ');
     assert.equal(EC.laySz(EC.layout('a5')), '20.0×14.2 ס"מ'); assert.match(EC.layTxt(EC.layout('a5')), /2 חלקים של 20\.0×14\.2 ס"מ/);
   });
@@ -210,5 +230,26 @@ describe('דף אכיל – סבב 5: אלבום', () => {
     near(r.w / r.h, L.w / L.h, 0.002, 'יחס רוחב/גובה כמו המשבצת של A4 מלא');
     near(r.w / W * 210, L.w, 0.2, 'רוחב במ"מ'); near(r.h / H * 297, L.h, 0.2, 'גובה במ"מ');
     const t = EC.albCrop(1, 1); assert.ok(t.w >= 1 && t.h >= 1);
+  });
+});
+
+describe('edb-print – בדיקת דף ריק (28.11.2026)', () => {
+  const px = (n, rgb) => { const d = new Uint8ClampedArray(n * 4); for (let i = 0; i < n; i++) { d.set(rgb, i * 4); d[i * 4 + 3] = 255; } return d; };
+  it('דף לבן לגמרי – 0; דף צבעוני – 1', () => {
+    assert.equal(EC.inkFrac(px(100, [255, 255, 255])), 0);
+    assert.equal(EC.inkFrac(px(100, [200, 30, 40])), 1);
+  });
+  it('כמעט לבן (סטייה של עד 16) נחשב לבן; ריק / חסר – 0', () => {
+    assert.equal(EC.inkFrac(px(50, [240, 245, 250])), 0);
+    assert.equal(EC.inkFrac(px(50, [238, 255, 255])), 1);
+    assert.equal(EC.inkFrac(new Uint8ClampedArray(0)), 0);
+    assert.equal(EC.inkFrac(null), 0);
+  });
+  it('חלק יחסי, והסף BLANK_MIN: 24 עיגולים עם תמונה – הרבה מעל; כמה פיקסלים בודדים – מתחת', () => {
+    const d = px(1000, [255, 255, 255]); for (let i = 0; i < 250; i++) d.set([10, 10, 10], i * 4);
+    near(EC.inkFrac(d), 0.25, 1e-9);
+    const s = px(62370, [255, 255, 255]); for (let i = 0; i < 20; i++) s.set([0, 0, 0], i * 4); // 210×297, 20 פיקסלים
+    assert.ok(EC.inkFrac(s) < EC.BLANK_MIN);
+    assert.match(EC.BLANK_MSG, /הדף יצא ריק/);
   });
 });

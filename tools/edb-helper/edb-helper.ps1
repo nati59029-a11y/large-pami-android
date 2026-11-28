@@ -8,6 +8,8 @@
     edb-helper.ps1                 run the helper (single instance; normally started hidden by edb-helper.bat)
     edb-helper.ps1 -Setup          open the printer driver's own Preferences dialog; the chosen settings
                                    (high quality, paper type...) are saved to devmode.bin and used for every print
+    edb-helper.ps1 -TestPrint      print ONE generated test page (colored bars, "EDB TEST", 10 cm rulers) through the
+                                   same Print-Pages code as the app's jobs, then exit (edb-helper-test.bat). No app needed.
   Optional: -Port 17891 -Printer L130
 
   Endpoints:
@@ -36,6 +38,7 @@
 #>
 param(
   [switch]$Setup,
+  [switch]$TestPrint,
   [int]$Port = 17891,
   [string]$Printer = 'L130'
 )
@@ -152,44 +155,192 @@ function Run-Setup {
   }
 }
 
+# The page renderer (C#, so the PrintPage handler does not depend on PowerShell scopes / event scriptblocks).
+# Each page is first flattened to an opaque 24bpp RGB bitmap on white: the app's canvas PNGs are 32bpp ARGB with alpha,
+# and GDI+ alpha drawing is known to come out blank on some inkjet drivers. Errors inside PrintPage are recorded in
+# Notes (the caller writes them to the log) and re-thrown, so the job fails visibly instead of printing nothing.
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Printing;
+using System.Globalization;
+public class EdbPrintDoc : PrintDocument {
+  public Image[] Pages;
+  public int Index;
+  public List<string> Notes = new List<string>();
+  // hard margin in 1/100 inch; anything negative, NaN or over 1 inch is treated as absurd -> 0 (no compensation)
+  public static float SaneMargin(float v) {
+    if (float.IsNaN(v) || float.IsInfinity(v) || v < 0f || v > 100f) return 0f;
+    return v;
+  }
+  public static Bitmap Flatten(Image src) {
+    Bitmap b = new Bitmap(src.Width, src.Height, PixelFormat.Format24bppRgb);
+    try {
+      b.SetResolution(300f, 300f);
+      using (Graphics g = Graphics.FromImage(b)) {
+        g.Clear(Color.White);
+        g.CompositingMode = CompositingMode.SourceOver;
+        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+        g.PixelOffsetMode = PixelOffsetMode.Half;
+        g.DrawImage(src, new Rectangle(0, 0, src.Width, src.Height));
+      }
+      return b;
+    } catch { b.Dispose(); throw; }
+  }
+  protected override void OnBeginPrint(PrintEventArgs e) {
+    Index = 0;
+    base.OnBeginPrint(e);
+  }
+  protected override void OnPrintPage(PrintPageEventArgs e) {
+    base.OnPrintPage(e);
+    try {
+      if (Pages == null || Pages.Length == 0) throw new InvalidOperationException("no pages to print");
+      if (Index < 0 || Index >= Pages.Length) throw new InvalidOperationException("page index out of range: " + Index);
+      Graphics g = e.Graphics;
+      PageSettings ps = e.PageSettings;
+      float hx = ps.HardMarginX, hy = ps.HardMarginY;
+      float ux = SaneMargin(hx), uy = SaneMargin(hy);
+      RectangleF clip = g.VisibleClipBounds;
+      Notes.Add(string.Format(CultureInfo.InvariantCulture,
+        "page {0}/{1}: HardMarginX/Y {2}/{3} (1/100 in, used {4}/{5}), PageBounds {6}, VisibleClipBounds {7}, paper {8}, res {9}, dpi {10}x{11}",
+        Index + 1, Pages.Length, hx, hy, ux, uy, e.PageBounds, clip, ps.PaperSize, ps.PrinterResolution, g.DpiX, g.DpiY));
+      using (Bitmap flat = Flatten(Pages[Index])) {
+        Notes.Add(string.Format(CultureInfo.InvariantCulture, "page {0}: flattened {1}x{2} {3}", Index + 1, flat.Width, flat.Height, flat.PixelFormat));
+        g.PageUnit = GraphicsUnit.Millimeter;
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.SmoothingMode = SmoothingMode.HighQuality;
+        // origin is the printable-area corner: move back by the hard margins to the physical paper corner
+        g.TranslateTransform(-ux * 0.254f, -uy * 0.254f);
+        g.DrawImage(flat, new RectangleF(0f, 0f, 210f, 297f));
+      }
+      Index++;
+      e.HasMorePages = Index < Pages.Length;
+    } catch (Exception ex) {
+      Notes.Add("PrintPage error on page " + (Index + 1) + ": " + ex.GetType().FullName + ": " + ex.Message);
+      e.HasMorePages = false;
+      throw;
+    }
+  }
+}
+'@
+
 # Prints all pages in one job: A4, margins 0, each image drawn at exactly 210x297 mm from the physical page corner.
 function Print-Pages([string]$name, [object[]]$images, [string]$job) {
-  $doc = New-Object System.Drawing.Printing.PrintDocument
-  $doc.PrinterSettings.PrinterName = $name
-  if (-not $doc.PrinterSettings.IsValid) { throw "printer not valid: $name" }
-  $doc.DocumentName = $job
-  $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController  # no "Printing..." window
-  $dm = Read-DevMode $name
-  if ($dm) {
-    $h = [EdbWin]::GlobalAlloc(2, [UIntPtr]::new([uint64]$dm.Length)); $p = [EdbWin]::GlobalLock($h)
-    [System.Runtime.InteropServices.Marshal]::Copy($dm, 0, $p, $dm.Length); [EdbWin]::GlobalUnlock($h) | Out-Null
-    try { $doc.PrinterSettings.SetHdevmode($h); $doc.DefaultPageSettings.SetHdevmode($h) } finally { [EdbWin]::GlobalFree($h) | Out-Null }
-  } else {
-    $hi = $doc.PrinterSettings.PrinterResolutions | Where-Object { $_.Kind -eq [System.Drawing.Printing.PrinterResolutionKind]::High } | Select-Object -First 1
-    if ($hi) { $doc.DefaultPageSettings.PrinterResolution = $hi }
-  }
-  $a4 = $doc.PrinterSettings.PaperSizes | Where-Object { $_.Kind -eq [System.Drawing.Printing.PaperKind]::A4 } | Select-Object -First 1
-  if ($a4) { $doc.DefaultPageSettings.PaperSize = $a4 }
-  $doc.DefaultPageSettings.Landscape = $false
-  $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
-  $doc.OriginAtMargins = $false
-  $script:edbPages = $images
-  $script:edbIdx = 0
-  $doc.add_PrintPage({
-    param($s, $e)
-    $g = $e.Graphics
+  $info = @()
+  $k = 0
+  foreach ($im in $images) { $k++; $info += "$k) $($im.Width)x$($im.Height) $($im.PixelFormat) $([int]$im.HorizontalResolution)dpi" }
+  $doc = New-Object EdbPrintDoc
+  try {
+    $doc.PrinterSettings.PrinterName = $name
+    if (-not $doc.PrinterSettings.IsValid) { throw "printer not valid: $name" }
+    $doc.DocumentName = $job
+    $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController  # no "Printing..." window
+    $dm = Read-DevMode $name
+    $dmInfo = 'not saved (driver defaults'
+    if ($dm) {
+      $h = [EdbWin]::GlobalAlloc(2, [UIntPtr]::new([uint64]$dm.Length)); $p = [EdbWin]::GlobalLock($h)
+      [System.Runtime.InteropServices.Marshal]::Copy($dm, 0, $p, $dm.Length); [EdbWin]::GlobalUnlock($h) | Out-Null
+      # the saved settings may come from another Windows account: log whether the driver accepted them
+      try {
+        $doc.PrinterSettings.SetHdevmode($h); $doc.DefaultPageSettings.SetHdevmode($h)
+        $dmInfo = "applied ($($dm.Length) bytes; res $($doc.DefaultPageSettings.PrinterResolution); paper $($doc.DefaultPageSettings.PaperSize.PaperName))"
+      } catch {
+        $dmInfo = "FAILED to apply ($($dm.Length) bytes: $($_.Exception.Message)) - driver defaults used"
+      } finally { [EdbWin]::GlobalFree($h) | Out-Null }
+    } else {
+      $hi = $doc.PrinterSettings.PrinterResolutions | Where-Object { $_.Kind -eq [System.Drawing.Printing.PrinterResolutionKind]::High } | Select-Object -First 1
+      if ($hi) { $doc.DefaultPageSettings.PrinterResolution = $hi; $dmInfo += ', resolution High)' } else { $dmInfo += ')' }
+    }
+    $a4 = $doc.PrinterSettings.PaperSizes | Where-Object { $_.Kind -eq [System.Drawing.Printing.PaperKind]::A4 } | Select-Object -First 1
+    if ($a4) { $doc.DefaultPageSettings.PaperSize = $a4 }
+    $doc.DefaultPageSettings.Landscape = $false
+    $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
+    $doc.OriginAtMargins = $false
+    $doc.Pages = [System.Drawing.Image[]]$images
+    Log "print $job on '$name': $($images.Count) image(s) [$($info -join '; ')]; devmode: $dmInfo; A4 found: $([bool]$a4)"
+    try {
+      $doc.Print()
+    } catch {
+      Log "print $job error: $($_.Exception.GetType().FullName): $($_.Exception.Message)"
+      throw
+    } finally {
+      foreach ($n in $doc.Notes) { Log "print ${job}: $n" }
+      if ($doc.Index -ne $images.Count) { Log "print ${job}: WARNING drew $($doc.Index) of $($images.Count) page(s)" }
+    }
+  } finally { $doc.Dispose() }
+}
+
+# Test page for -TestPrint: A4 at 300 DPI, 32bpp ARGB on a transparent background (like the app's canvas), so the same
+# flatten step is exercised. Colored bars, "EDB TEST", a 10 cm horizontal and a 10 cm vertical ruler (1 cm ticks),
+# and a frame 10 mm from the paper edge.
+function New-TestPage([string]$printerName) {
+  $b = New-Object System.Drawing.Bitmap(2480, 3508, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+  $b.SetResolution(300, 300)
+  $g = [System.Drawing.Graphics]::FromImage($b)
+  try {
+    $g.Clear([System.Drawing.Color]::Transparent)
     $g.PageUnit = [System.Drawing.GraphicsUnit]::Millimeter
-    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
-    # origin is the printable-area corner: move back by the hard margins (1/100 inch) to the physical corner
-    $g.TranslateTransform(-[single]($e.PageSettings.HardMarginX * 0.254), -[single]($e.PageSettings.HardMarginY * 0.254))
-    $img = $script:edbPages[$script:edbIdx]
-    $g.DrawImage($img, (New-Object System.Drawing.RectangleF(0, 0, 210, 297)))
-    $script:edbIdx++
-    $e.HasMorePages = ($script:edbIdx -lt $script:edbPages.Count)
-  })
-  try { $doc.Print() } finally { $doc.Dispose() }
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    $colors = @('Cyan', 'Magenta', 'Yellow', 'Black', 'Red', 'Lime', 'Blue')
+    for ($i = 0; $i -lt $colors.Count; $i++) {
+      $br = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromName($colors[$i]))
+      try { $g.FillRectangle($br, [single](17.5 + 25 * $i), [single]20, [single]25, [single]40) } finally { $br.Dispose() }
+    }
+    $black = [System.Drawing.Brushes]::Black
+    $f1 = New-Object System.Drawing.Font('Arial', 48, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Point)
+    $f2 = New-Object System.Drawing.Font('Arial', 11, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Point)
+    $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, [single]0.4)
+    try {
+      $g.DrawString('EDB TEST', $f1, $black, [single]17.5, [single]68)
+      $g.DrawString(('printer: ' + $printerName + '   ' + (Get-Date).ToString('yyyy-MM-dd HH:mm')), $f2, $black, [single]17.5, [single]92)
+      # horizontal ruler: 10 cm at y = 120 mm, x = 55..155 mm
+      $g.DrawLine($pen, [single]55, [single]120, [single]155, [single]120)
+      for ($c = 0; $c -le 10; $c++) {
+        $x = [single](55 + 10 * $c)
+        $g.DrawLine($pen, $x, [single]114, $x, [single]120)
+        $g.DrawString([string]$c, $f2, $black, [single]($x - 1.5), [single]121)
+      }
+      $g.DrawString('10 cm', $f2, $black, [single]160, [single]116)
+      # vertical ruler: 10 cm at x = 30 mm, y = 140..240 mm
+      $g.DrawLine($pen, [single]30, [single]140, [single]30, [single]240)
+      for ($c = 0; $c -le 10; $c++) {
+        $y = [single](140 + 10 * $c)
+        $g.DrawLine($pen, [single]30, $y, [single]36, $y)
+        $g.DrawString([string]$c, $f2, $black, [single]37, [single]($y - 2))
+      }
+      $g.DrawString('10 cm', $f2, $black, [single]24, [single]243)
+      # frame 10 mm from the paper edge (190 x 277 mm)
+      $g.DrawRectangle($pen, [single]10, [single]10, [single]190, [single]277)
+      $g.DrawString('frame = 10 mm from the paper edge (190 x 277 mm)', $f2, $black, [single]60, [single]280)
+    } finally { $f1.Dispose(); $f2.Dispose(); $pen.Dispose() }
+  } finally { $g.Dispose() }
+  return $b
+}
+
+function Run-TestPrint {
+  $name = Find-Printer $Printer
+  if (-not $name) {
+    $msg = "Printer containing '$Printer' was not found. Printers: " + ((Get-Printers) -join ', ')
+    Log "test print: $msg"; Write-Host $msg
+    return 1
+  }
+  $img = $null
+  try {
+    $img = New-TestPage $name
+    $job = 'edb-test-' + (New-JobId).Substring(0, 6)
+    Print-Pages $name @($img) $job
+    Log "test print: spooled $job on '$name'"
+    Write-Host "OK: test page sent to '$name' ($job). Details: $LogFile"
+    return 0
+  } catch {
+    Log "test print failed: $($_.Exception.Message)"
+    Write-Host "FAILED: $($_.Exception.Message)  Details: $LogFile"
+    return 1
+  } finally { if ($img) { $img.Dispose() } }
 }
 
 # ---------------- job tracking (Windows print queue + printer state, via WMI / CIM) ----------------
@@ -423,6 +574,7 @@ function Handle($client) {
 
 # ---------------- main ----------------
 if ($Setup) { Run-Setup; exit 0 }
+if ($TestPrint) { $rc = Run-TestPrint; exit ([int]($rc | Select-Object -Last 1)) }
 
 $mutex = New-Object System.Threading.Mutex($false, 'Local\LargePamiEdbHelper')
 $own = $false
@@ -435,7 +587,12 @@ Log "started on http://127.0.0.1:$Port (printer contains '$Printer', saved setti
 try {
   while ($true) {
     $client = $listener.AcceptTcpClient()
-    try { Handle $client } catch { Log "request error: $($_.Exception.Message)" } finally { try { $client.Close() } catch { } }
+    # a per-connection error (e.g. Chrome leaves an idle pre-connected socket -> read timeout) only ends that request
+    try { Handle $client } catch {
+      $ex = $_.Exception; while ($ex.InnerException) { $ex = $ex.InnerException }
+      if ($ex -is [System.Net.Sockets.SocketException] -or $ex -is [System.IO.IOException] -or $ex.Message -eq 'connection closed') { Log "request: connection dropped or idle ($($ex.GetType().Name))" }
+      else { Log "request error: $($_.Exception.Message)" }
+    } finally { try { $client.Close() } catch { } }
   }
 } finally {
   $listener.Stop()

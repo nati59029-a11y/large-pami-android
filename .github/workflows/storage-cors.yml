@@ -1,0 +1,105 @@
+name: Storage – CORS for downloads (manual)
+
+# 28.11.2026 (הורדת דף מהאלבום ודף עבודה בתחנת ההדפסה – "Failed to fetch"):
+# בדפדפן במחשב, fetch של קובץ מ-firebasestorage.googleapis.com נחסם ב-CORS ("No 'Access-Control-Allow-Origin' header"),
+# כי ל-bucket אין הגדרת CORS. התהליך הזה מוסיף כניסת CORS אחת להורדה (GET/HEAD) מהכתובות של האפליקציה בלבד.
+# כניסות CORS אחרות שכבר קיימות ב-bucket נשמרות כמו שהן. בלי "*".
+# apply=false (ברירת מחדל): רק מדפיס את ההגדרה הנוכחית ואת ההגדרה המתוכננת, בלי לשנות.
+# כתובות:
+#   https://businessmanagement-app.web.app / .firebaseapp.com – אתר גרסת המחשב (firebase/desktop-site.txt, deploy-desktop.yml)
+#   https://localhost – ה-WebView של אפליקציית Android (Capacitor 6, ברירת המחדל androidScheme=https, hostname=localhost;
+#                       גם בעדכון החי הקבצים נטענים מאותה כתובת)
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "הפרויקט (בדיקה או ייצור)"
+        required: true
+        type: choice
+        options: [largpeami-test-f4691, largpeami]
+      confirm:
+        description: "הקלד storage-cors-<פרויקט>, למשל storage-cors-largpeami"
+        required: true
+        type: string
+      apply:
+        description: "לשנות בפועל? (לא מסומן = רק להציג את ההגדרה הנוכחית והמתוכננת)"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: storage-cors-${{ inputs.project }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  cors:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.project == 'largpeami' && 'firebase-prod' || 'firebase-test' }}
+    steps:
+      - name: Guard (main only, typed confirmation)
+        env:
+          P: ${{ inputs.project }}
+          C: ${{ inputs.confirm }}
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::מותר להפעיל רק מ-main"; exit 1; }
+          case "$P" in largpeami|largpeami-test-f4691) ;; *) echo "::error::פרויקט לא מוכר"; exit 1 ;; esac
+          [ "$C" = "storage-cors-$P" ] || { echo "::error::קלט האישור צריך להיות בדיוק storage-cors-$P"; exit 1; }
+
+      - name: Service account (temporary file, must belong to the chosen project)
+        env:
+          SA: ${{ inputs.project == 'largpeami' && secrets.FIREBASE_SERVICE_ACCOUNT || secrets.FIREBASE_SERVICE_ACCOUNT_TEST }}
+          P: ${{ inputs.project }}
+        run: |
+          umask 077
+          [ -n "$SA" ] || { echo "::error::חסר הסוד של חשבון השירות"; exit 1; }
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          SP=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("project_id",""))' "$RUNNER_TEMP/sa.json")
+          [ "$SP" = "$P" ] || { rm -f "$RUNNER_TEMP/sa.json"; echo "::error::חשבון השירות שייך לפרויקט אחר"; exit 1; }
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+
+      - name: Set CORS for downloads (GET/HEAD from the app origins, keeps all other entries)
+        env:
+          P: ${{ inputs.project }}
+          APPLY: ${{ inputs.apply && '1' || '0' }}
+        run: |
+          TOKEN=$(CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="$GOOGLE_APPLICATION_CREDENTIALS" gcloud auth print-access-token 2>/dev/null) || { echo "::error::לא הצלחתי לקבל אסימון גישה מחשבון השירות"; exit 1; }
+          echo "::add-mask::$TOKEN"
+          export TOKEN BUCKET="$P.firebasestorage.app"
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, urllib.parse, urllib.error
+          T, B, APPLY = os.environ['TOKEN'], os.environ['BUCKET'], os.environ['APPLY'] == '1'
+          API = 'https://storage.googleapis.com/storage/v1/b/' + urllib.parse.quote(B, safe='')
+          def call(url, method='GET', body=None):
+              req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                           headers={'Authorization': 'Bearer ' + T, 'Content-Type': 'application/json'})
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r: return json.load(r)
+              except urllib.error.HTTPError as e:
+                  msg = {403: 'לחשבון השירות אין הרשאה לנהל את ה-bucket (נדרש roles/storage.admin)', 404: 'ה-bucket לא נמצא: ' + B}.get(e.code, 'שגיאה ' + str(e.code))
+                  print('::error::' + msg); sys.exit(1)
+          ORIGINS = ['https://businessmanagement-app.web.app', 'https://businessmanagement-app.firebaseapp.com', 'https://localhost']
+          METHODS = ['GET', 'HEAD']
+          OURS = {'origin': ORIGINS, 'method': METHODS, 'responseHeader': ['Content-Type', 'Authorization', 'Content-Length'], 'maxAgeSeconds': 3600}
+          cur = call(API + '?fields=cors').get('cors') or []
+          print('הגדרת CORS הנוכחית ב-%s:' % B); print(json.dumps(cur, indent=2, ensure_ascii=False))
+          # כניסה קיימת שכולה מוכלת בכניסה שלנו (רק הכתובות והשיטות שלנו) – מוחלפת, כדי שהרצה חוזרת לא תכפיל. כל השאר נשמר.
+          covered = lambda e: set(e.get('origin') or ['x']) <= set(ORIGINS) and set(e.get('method') or ['x']) <= set(METHODS)
+          keep = [e for e in cur if not covered(e)]
+          new = keep + [OURS]
+          print('הגדרת CORS %s:' % ('שתיכתב' if APPLY else 'מתוכננת (לא נכתבה – apply לא סומן)')); print(json.dumps(new, indent=2, ensure_ascii=False))
+          if APPLY:
+              res = call(API + '?fields=cors', 'PATCH', {'cors': new}).get('cors') or []
+              print('הגדרת CORS אחרי השינוי:'); print(json.dumps(res, indent=2, ensure_ascii=False))
+              out = 'CORS הוגדר ב-%s: %s (GET/HEAD), %d כניסות אחרות נשמרו.' % (B, ', '.join(ORIGINS), len(keep))
+          else:
+              out = 'הרצת ניסיון ב-%s: לא שונה דבר. %d כניסות קיימות, אחרי שינוי יהיו %d.' % (B, len(cur), len(new))
+          print(out); open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(out + '\n')
+          PY
+
+      - name: Remove service account file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"

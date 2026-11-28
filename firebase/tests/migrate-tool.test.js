@@ -1040,3 +1040,37 @@ describe('set-artifacts-cleanup.yml: ידני, רק מ-main, פרויקט פעמ
     assert.ok(!/-----BEGIN|private_key"\s*:/.test(txt), 'אין סוד בקובץ');
   });
 });
+
+describe('storage-cors.yml: ידני, רק מ-main, אישור, בלי *, רק GET/HEAD', () => {
+  it('מבנה הקובץ וההגנות', () => {
+    const yaml = require(require.resolve('js-yaml', { paths: [ROOT] }));
+    const txt = fs.readFileSync(path.resolve(ROOT, '..', '.github', 'workflows', 'storage-cors.yml'), 'utf8');
+    const y = yaml.load(txt);
+    const on = y.on || y[true];
+    assert.deepEqual(Object.keys(on), ['workflow_dispatch'], 'ידני בלבד');
+    const inp = on.workflow_dispatch.inputs;
+    assert.deepEqual(inp.project.options, ['largpeami-test-f4691', 'largpeami']);
+    assert.equal(inp.confirm.required, true);
+    assert.equal(inp.apply.type, 'boolean');
+    assert.equal(inp.apply.default, false, 'ברירת המחדל: רק הצגה');
+    const steps = y.jobs.cors.steps;
+    const g = steps[0].run;
+    assert.match(g, /\[ "\$GITHUB_REF" = "refs\/heads\/main" \]/, 'רק מ-main');
+    assert.match(g, /\[ "\$C" = "storage-cors-\$P" \]/, 'קלט אישור');
+    const firstSecret = steps.findIndex(s => /secrets\./.test(JSON.stringify(s)));
+    assert.ok(firstSecret > 0, 'השומר רץ לפני הסוד');
+    assert.match(steps[1].run, /\[ "\$SP" = "\$P" \]/, 'חשבון השירות של הפרויקט הנבחר');
+    const set = steps[2].run;
+    assert.match(set, /BUCKET="\$P\.firebasestorage\.app"/);
+    const origins = JSON.parse(set.match(/ORIGINS = (\[[^\]]*\])/)[1].replace(/'/g, '"'));
+    assert.ok(origins.length > 0 && origins.every(o => /^https:\/\/[a-z0-9.-]+$/.test(o)), 'רק כתובות https מפורשות');
+    assert.ok(!/["']\*["']/.test(set), 'אין * בכתובות');
+    assert.ok(origins.includes('https://businessmanagement-app.web.app'));
+    assert.ok(origins.includes('https://localhost'));
+    assert.deepEqual(JSON.parse(set.match(/METHODS = (\[[^\]]*\])/)[1].replace(/'/g, '"')), ['GET', 'HEAD']);
+    assert.match(set, /keep = \[e for e in cur if not covered\(e\)\]/, 'כניסות קיימות נשמרות');
+    assert.match(set, /if APPLY:\s*\n\s*res = call\(API \+ '\?fields=cors', 'PATCH'/, 'כתיבה רק כש-apply מסומן');
+    assert.equal(steps[steps.length - 1].if, 'always()', 'קובץ חשבון השירות נמחק תמיד');
+    assert.ok(!/-----BEGIN|private_key"\s*:/.test(txt), 'אין סוד בקובץ');
+  });
+});
