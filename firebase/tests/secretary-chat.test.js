@@ -235,7 +235,7 @@ describe('מנהל עם הגבלת סניפים: אין לו נתוני כל ה�
     const r = await call('secChat', M1, { text: 'כמה הכנסות?', fin: FIN() });
     assert.equal(r.status, 'OK', r.text);
     assert.equal(r.result.brLimited, true);
-    assert.deepEqual(declNames(secReqs()[0]), ['loanCalc', 'getAppHelp', 'refuseOffTopic']);
+    assert.deepEqual(declNames(secReqs()[0]), ['loanCalc', 'getAppHelp', 'noFeature', 'refuseOffTopic']); // noFeature – 29.11.2026 (סבב שינוי 2), לכל מנהל
     assert.deepEqual(r.result.tools, []); assert.deepEqual(r.result.denied.sort(), ['getMonthSummary', 'getTasks']);
     assert.ok(!JSON.stringify(secReqs().map((x) => x.body)).includes('152340.5'), 'שום נתון כספי (מהמכשיר או מהמראה) לא הגיע למודל');
     assert.match(secReqs()[0].body.systemInstruction.parts[0].text, /רק למנהל בלי הגבלת סניפים/);
@@ -341,7 +341,7 @@ describe('רק נושאי עסק; ערוץ והרשאות (5.5) נאכפים ב�
   });
   it('אין אף כלי ששולח, משלם, מוחק או משנה; ערוצים אחרים – בלי כלי כספים, שכר ועובדים', () => {
     const all = ST.toolsFor('app', { pay: true, emp: true });
-    assert.ok(all.every((n) => /^(get|simulate|loanCalc|refuseOffTopic|propose)/.test(n)), all.join(',')); // propose* (שלב 3) – רק הצעה ממתינה, נשמרת באישור המנהל
+    assert.ok(all.every((n) => /^(get|simulate|loanCalc|refuseOffTopic|propose|noFeature$)/.test(n)), all.join(',')); // noFeature (29.11.2026) – רק נוסח קבוע ושמירת הבקשה עד ההודעה הבאה; toNati מוצע רק עם בקשה ממתינה (פריט פנימי בתור של נתי) // propose* (שלב 3) – רק הצעה ממתינה, נשמרת באישור המנהל
     for (const ch of ['wa', 'in', '', 'x']) assert.deepEqual(ST.toolsFor(ch, { pay: true, emp: true }), []);
     assert.ok(!ST.toolsFor('app', {}).includes('getPayroll') && !ST.toolsFor('app', {}).includes('getEmployeeActivity'));
   });
@@ -680,5 +680,52 @@ describe('שלב 13ב (סריקת חנות): סיכום הסבבים בהקשר 
     assert.equal(r.status, 'OK', r.text);
     assert.ok(!sys().includes('סריקת חנות'), 'אין בלוק');
     assert.ok(r.result.reply.includes('לא אומת'), 'בלי הסיכום – המספר לא מאומת');
+  });
+});
+
+describe('29.11.2026 סבב שינוי 2: שם המזכירה (secPrefs idn) ומנהל שמבקש משהו שלא קיים בצ\'אט', () => {
+  it('idn: שמירה וקריאה; ערך עם קישור / ספרות / ארוך – נדחה; ריק – ברירת המחדל; מנהל עם הגבלת סניפים – לא', async () => {
+    await seed();
+    let st = await call('secState', M1, {});
+    assert.deepEqual({ nm: st.result.idn.nm, of: st.result.idn.of, def: st.result.idn.def }, { nm: '', of: '', def: true }, 'עסק שאינו לארג\' פעמי – בלי שמות');
+    for (const v of ['www.x.com', 'דנה1', 'a@b', 'א'.repeat(21), 'bit.ly/x']) assert.equal((await call('secPrefs', M1, { op: 'idn', nm: v, of: 'משה' })).reason, 'bad-name', v);
+    assert.equal((await call('secPrefs', M1, { op: 'idn', nm: 5, of: '' })).reason, 'bad-name');
+    const r = await call('secPrefs', M1, { op: 'idn', nm: ' דנה ', of: 'משה כהן' });
+    assert.equal(r.status, 'OK', r.text); assert.deepEqual(r.result.idn, { nm: 'דנה', of: 'משה כהן', def: false });
+    assert.deepEqual((await get(`b/${A}/sec_cfg/main`)).idn, { nm: 'דנה', of: 'משה כהן' });
+    st = await call('secState', M2, {});
+    assert.equal(st.result.idn.nm, 'דנה'); assert.equal(st.result.idn.edit, true);
+    assert.equal((await call('secPrefs', M1, { op: 'idn', nm: '', of: '' })).status, 'OK');
+    assert.equal((await get(`b/${A}/sec_cfg/main`)).idn, undefined, 'ריק – חזרה לברירת המחדל');
+    await prep((d) => d.doc(`b/${A}/admins/${M2}`).set({ email: 'x', br: ['b1'] }));
+    assert.equal((await call('secPrefs', M2, { op: 'idn', nm: 'דנה', of: '' })).reason, 'branch-limited');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'idn'));
+  });
+  it('"כרגע זה לא קיים" בנוסח הקבוע; בהודעה הבאה (פירוט / אישור) – toNati מוצע ופותח פריט בתור של נתי; אחר כך כבר לא מוצע', async () => {
+    await seed();
+    GM.state.sec = (body) => (lastIsRes(body) ? { text: 'טקסט חופשי של המודל' } : { calls: [{ name: 'noFeature', args: { what: 'ייצוא לאקסל של דוח הספקים' } }] });
+    const a = await call('secChat', M1, { text: 'תייצאי לי את דוח הספקים לאקסל' });
+    assert.equal(a.status, 'OK', a.text);
+    assert.equal(a.result.reply, require('../functions/lib/sec-staff').NOEX);
+    assert.ok(!declNames(secReqs()[0]).includes('toNati'));
+    assert.equal((await get(`b/${A}/sec_stq/c${M1}`)).pq, 'ייצוא לאקסל של דוח הספקים');
+    GM.reset();
+    GM.state.sec = (body) => (lastIsRes(body) ? { text: 'x' } : declNames({ body }).includes('toNati') ? { calls: [{ name: 'toNati', args: { details: 'קובץ אקסל עם שם ספק, יתרה ותאריך' } }] } : { text: 'לא הוצע' });
+    const b = await call('secChat', M1, { text: 'כן, קובץ אקסל עם שם ספק, יתרה ותאריך' });
+    assert.equal(b.status, 'OK', b.text);
+    assert.equal(b.result.reply, require('../functions/lib/sec-staff').NOEX_SENT_APP);
+    const L = await coll('sec_appq');
+    assert.equal(L.length, 1); assert.equal(L[0].ch, 'app'); assert.equal(L[0].uid, M1); assert.equal(L[0].role, 'admin'); assert.equal(L[0].k, 'req'); assert.equal(L[0].biz, A);
+    assert.match(L[0].txt, /ייצוא לאקסל של דוח הספקים\nקובץ אקסל עם שם ספק/);
+    assert.equal(await get(`b/${A}/sec_stq/c${M1}`), null, 'נצרך');
+    GM.reset(); GM.state.sec = () => ({ text: 'בסדר' });
+    await call('secChat', M1, { text: 'ועוד משהו' });
+    assert.ok(!declNames(secReqs()[0]).includes('toNati'), 'רק בהודעה הבאה');
+    // מנהל אחר – אין לו בקשה ממתינה
+    await prep((d) => d.doc(`b/${A}/sec_stq/c${M1}`).set({ pq: 'x', pqT: NOW, pqUntil: NOW - 1 }));
+    GM.reset(); GM.state.sec = () => ({ text: 'בסדר' });
+    await call('secChat', M1, { text: 'כן' });
+    assert.ok(!declNames(secReqs()[0]).includes('toNati'), 'מחוץ לחלון – לא מוצע');
+    assert.equal((await coll('sec_appq')).length, 1);
   });
 });

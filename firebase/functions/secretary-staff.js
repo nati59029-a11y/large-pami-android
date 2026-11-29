@@ -10,7 +10,15 @@
 // sec_appq/{id}: { biz, bizName, ch:'wa'|'mail', to (מספר / כתובת), name, uid, role, k:'q'|'req', txt, more:[{t,text}], ni (מספר צילומים), st:'open'|'ans'|'ok'|'rej',
 //                  t, upd, in, box?, thr?, mid?, subj?, pnid?, ans?, ansAt?, sent? ('sent'|'window'|'fail'|'off'), ar? (מזהה ב-appreq) }
 // sec_appq/{id}/img/{n}: { data } – צילום כ-data:image (עד S.IMG_CHARS תווים)
-// sec_stq/{key} (בעסק): { q (פריט פתוח), qK ('q'|'req'), qT (פתיחה), qUntil, qAck }
+// sec_stq/{key} (בעסק): { q (פריט פתוח), qK ('q'|'req'), qT (פתיחה), qUntil, qAck, qA (הפריט הוא בקשה ב-appreq של העסק – סבב שינוי 2),
+//                         pq, pqT, pqUntil (מנהל שקיבל "כרגע זה לא קיים" – הבקשה, עד ההודעה הבאה שלו) }
+// סבב שינוי 2 (29.11):
+//   • הפתיחה לפי "שם המזכירה" / "המזכירה של" של העסק (sec_cfg/main.idn; S.helloOf) – בלארג' פעמי ברירת מחדל גיטי / נתי.
+//   • עובד שמבקש תכונה → בקשה חדשה ב-appreq של העסק בסטטוס new (src:'sec') + התראה למנהלי העסק. המנהל מעביר לנתי בלחיצה (secAppQ op:'fwd').
+//     פרטי הקשר לתשובה (ערוץ, מספר / מייל) – בצד השרת בלבד: sec_stq/a{מזהה הבקשה} { arc:{...} } (appreq גלוי לכל הצוות).
+//     עסק בלי התוספת "בקשות לעדכון האפליקציה" – כמו קודם, ישר לתור של נתי.
+//   • מנהל שמבקש משהו שלא קיים → הנוסח הקבוע S.NOEX, וההודעה הבאה שלו (בתוך S.PEND_MS): "כן" / פירוט → פריט בתור של נתי; "לא" → לא נשלח; אחר → הזרימה הקיימת.
+//   • o.only:'feat' (ווצאפ ממספר המנהל): רק המסלול הזה; כל השאר – { pass } (היומן ממשיך כמו היום). o.pendOnly – בלי פנייה למודל כשאין בקשה ממתינה
 
 const logger = require('firebase-functions/logger');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
@@ -52,9 +60,51 @@ async function newItem(db, m, k, now, imgs, o) {
   await ref.set(doc);
   const ni = await saveImgs(ref, imgs, 0);
   if (ni) await ref.update({ ni });
-  await db.doc('sec_stq/' + S.keyOf(m.ch, m.addr)).set({ q: ref.id, qK: k, qT: now, qUntil: now + S.OPEN_MS, qAck: false }, { merge: true });
+  if (m.ch !== 'app') await db.doc('sec_stq/' + S.keyOf(m.ch, m.addr)).set({ q: ref.id, qK: k, qT: now, qUntil: now + S.OPEN_MS, qAck: false, qA: false }, { merge: true });
   await pushSuper(ref.id, doc, o);
   return { id: ref.id, ni };
+}
+// סבב שינוי 2: בקשה של עובד → appreq של העסק (רשומה חדשה, st:'new', כמו בקשה מהאפליקציה) + פרטי הקשר בצד השרת + התראה למנהלים
+async function newAr(db, m, now, imgs, o) {
+  const ref = db.collection('appreq').doc();
+  const pk = S.pack((imgs || []).filter(S.imgOk).slice(0, S.IMG_MAX));
+  const by = S.clean(m.who.name || m.name || 'עובד', 100) || 'עובד', txt = S.clean(m.text, 2000) || '(בלי טקסט)';
+  const arc = { ch: m.ch, to: m.addr, uid: m.who.uid, role: m.who.role, name: by, in: m.inId || '' };
+  for (const f of ['box', 'thr', 'mid', 'subj', 'pnid']) if (typeof m[f] === 'string' && m[f]) arc[f] = m[f].slice(0, 300);
+  const b = db.batch();
+  b.set(ref, { uid: m.who.uid, by, txt, t: now, st: 'new', np: pk.np, src: 'sec', ni: pk.n });
+  for (let k = 0; k < pk.np; k++) b.set(ref.collection('p').doc(String(k)), { data: pk.all.slice(k * S.PG_CH, (k + 1) * S.PG_CH) });
+  b.set(db.doc('sec_stq/a' + ref.id), { arc, t: now });
+  b.set(db.doc('sec_stq/' + S.keyOf(m.ch, m.addr)), { q: ref.id, qK: 'req', qT: now, qUntil: now + S.OPEN_MS, qAck: false, qA: true }, { merge: true });
+  await b.commit();
+  await require('./secretary-wa')._core.notifyMgrs(db, 'sreq|' + ref.id, 'בקשה מעובד לשינוי באפליקציה', by + ': ' + txt.slice(0, 300) + '\nאפשר לראות ולהעביר לנתי: עוד ← בקשות לעדכון האפליקציה.', now)
+    .catch((e) => logger.warn('secretary-staff: notify failed', { name: e && e.name }));
+  return { id: ref.id, ni: pk.n };
+}
+// הודעה נוספת לבקשה ב-appreq: רק כל עוד היא חדשה, מהמזכירה, ולא הועברה לנתי. טקסט – מתווסף (עד 2000), צילומים – נארזים מחדש לחלקים
+async function addToAr(db, id, m, now, imgs) {
+  const ref = db.doc('appreq/' + id);
+  const ok = (imgs || []).filter(S.imgOk);
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists || s.get('st') !== 'new' || s.get('src') !== 'sec' || s.get('fw')) return null;
+    const ni = Number(s.get('ni')) || 0, n = Math.min(ok.length, Math.max(0, S.IMG_MAX - ni));
+    const up = {};
+    const t = S.clean(m.text, S.TXT_MAX), txt = String(s.get('txt') || '');
+    if (t && txt.length < 2000) up.txt = (txt + '\n' + t).slice(0, 2000);
+    let pk = null;
+    if (n) {
+      const np0 = Number(s.get('np')) || 0;
+      let all = '';
+      for (let k = 0; k < np0; k++) { const c = await tx.get(ref.collection('p').doc(String(k))); all += c.exists ? String(c.get('data') || '') : ''; }
+      pk = S.pack(S.unpack(all).filter(S.imgOk).concat(ok.slice(0, n)));
+      for (let k = 0; k < pk.np; k++) tx.set(ref.collection('p').doc(String(k)), { data: pk.all.slice(k * S.PG_CH, (k + 1) * S.PG_CH) });
+      for (let k = pk.np; k < np0; k++) tx.delete(ref.collection('p').doc(String(k)));
+      up.np = pk.np; up.ni = pk.n;
+    }
+    if (Object.keys(up).length) tx.update(ref, up);
+    return { ni: pk ? Math.max(0, pk.n - ni) : 0 };
+  });
 }
 // הודעה נוספת לפריט פתוח: טקסט ל-more, צילומים ל-img (האינדקס נשמר בטרנזקציה). פריט שכבר טופל (לא open) – לא מצטרפים.
 // מחזיר null (לא צורף) או { ni } – מספר הצילומים שצורפו
@@ -87,39 +137,84 @@ const IMG_MS = 2 * 3600e3;
 async function run(db, m, o) {
   const now = o.now || Date.now();
   const key = S.keyOf(m.ch, m.addr);
-  const st = (await db.doc('sec_stq/' + key).get()).data() || {};
-  const open = typeof st.q === 'string' && st.q && Number(st.qUntil) > now ? st.q : '';
+  const scope = T.scope() || {};
+  const [ss, cs] = await Promise.all([db.doc('sec_stq/' + key).get(), db.doc('sec_cfg/main').get()]);
+  const st = ss.data() || {};
+  const hello = S.helloOf(cs.exists ? cs.data() : null, scope.bizId || '');
+  const isAdm = m.who.role === 'admin', only = o.only === 'feat';
+  const open = !only && typeof st.q === 'string' && st.q && Number(st.qUntil) > now ? st.q : '';
   const openReq = open && st.qK === 'req' ? open : '';
+  const pend = isAdm && typeof st.pq === 'string' && st.pq && Number(st.pqUntil) > now ? st.pq : '';
   const text = S.clean(m.text, S.TXT_MAX);
   const getImgs = async () => { try { return m.imgs ? (await m.imgs()) || [] : []; } catch (e) { logger.warn('secretary-staff: image failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return []; } };
-  const say = async (body, kind) => (await o.send(S.HELLO + '\n\n' + body, kind)) || {};
+  const say = async (body, kind) => (await o.send(hello + '\n\n' + body, kind)) || {};
   const more = async (imgs) => {
-    const r0 = await addTo(open, m, now, imgs ? await getImgs() : []);
+    const im = imgs ? await getImgs() : [];
+    const r0 = st.qA ? await addToAr(db, open, m, now, im) : await addTo(open, m, now, im);
     if (!r0) return null;
     let r = {};
     if (!st.qAck) { r = await say(S.MORE, 'staffMore'); if (r.sent) await db.doc('sec_stq/' + key).set({ qAck: true }, { merge: true }); }
     return { handled: true, kind: 'more', item: open, sent: !!r.sent, att: r0.ni > 0 };
   };
-  // רק תמונה, בלי טקסט: צילום מסך לבקשה פתוחה שנפתחה לפני פחות מ-IMG_MS; אחרת – הזרימה הקיימת (חשבונית לתור החשבוניות)
+  // רק תמונה, בלי טקסט: צילום מסך לבקשה פתוחה שנפתחה לפני פחות מ-IMG_MS; אחרת – הזרימה הקיימת (חשבונית לתור החשבוניות). בקשה ממתינה של מנהל לא נצרכת
   if (!text) {
     if (!openReq || !m.imgs || !(now - (Number(st.qT) || 0) < IMG_MS)) return { pass: true };
     return (await more(true)) || { pass: true };
+  }
+  if (only && o.pendOnly && !pend) return { pass: true };
+  // סבב שינוי 2: ההודעה הבאה של המנהל אחרי "כרגע זה לא קיים" – הבקשה הממתינה נצרכת עכשיו (רק הודעה אחת)
+  if (pend) await db.doc('sec_stq/' + key).set({ pq: FieldValue.delete(), pqT: FieldValue.delete(), pqUntil: FieldValue.delete() }, { merge: true });
+  const toNati = async (details) => {
+    const it = await newItem(db, Object.assign({}, m, { text: details }), 'req', now, await getImgs(), o);
+    const r = await say(S.NOEX_SENT, 'staffNoexSent');
+    await db.collection('sec_log').doc().set(slog('staffItem', m, 'req:' + it.id));
+    return { handled: true, kind: 'req', item: it.id, sent: !!r.sent, att: it.ni > 0 };
+  };
+  if (pend) {
+    const yn = S.yesNo(text);
+    if (yn === 'yes') return toNati(pend);
+    if (yn === 'no') { const r = await say(S.NOEX_NO, 'staffNoexNo'); return { handled: true, kind: 'noexNo', sent: !!r.sent, att: false }; }
   }
   const tt = S.turnsOf(text);
   const ar = await o.cost(() => (o.ai || AI.chat)({ tier: 'fast', system: S.SYS, turns: tt.turns, tools: S.DECL, timeoutMs: 30000 }));
   if (ar.saving) return { pass: true, saving: true };
   const p = S.parse(ar, tt.titles);
   if (p.kind === 'other') return { pass: true };
-  if (p.kind === 'app' && p.sure) {
+  // פירוט אחרי "כרגע זה לא קיים": הבקשה הקודמת + ההודעה הזו → לנתי
+  if (pend && (p.kind === 'feature' || (p.kind === 'app' && !p.sure))) return toNati((pend + '\n' + text).slice(0, S.TXT_MAX));
+  if (only) {
+    if (!(isAdm && p.kind === 'feature')) return { pass: true };
+  } else if (p.kind === 'app' && p.sure) {
     const r = await say(p.text, 'staffApp');
     return { handled: true, kind: 'app', sent: !!r.sent, text: p.text, att: false };
   }
   if (open) { const r = await more(!!openReq); if (r) return r; }
+  // מנהל שמבקש משהו שלא קיים – הנוסח הקבוע, והבקשה נשמרת עד ההודעה הבאה שלו
+  if (isAdm && p.kind === 'feature') {
+    await db.doc('sec_stq/' + key).set({ pq: text, pqT: now, pqUntil: now + S.PEND_MS }, { merge: true });
+    const r = await say(S.NOEX, 'staffNoex');
+    await db.collection('sec_log').doc().set(slog('staffNoex', m, ''));
+    return { handled: true, kind: 'noex', sent: !!r.sent, att: false };
+  }
   const k = p.kind === 'feature' ? 'req' : 'q';
+  // עובד שמבקש תכונה – קודם למנהלי העסק (appreq), אם התוספת "בקשות לעדכון האפליקציה" פעילה בעסק
+  if (k === 'req' && !isAdm && reqOn(scope)) {
+    const a = await newAr(db, m, now, await getImgs(), o);
+    const r = await say(S.FEAT_W, 'staffReqW');
+    await db.collection('sec_log').doc().set(slog('staffAr', m, 'appreq:' + a.id));
+    return { handled: true, kind: 'reqW', item: a.id, sent: !!r.sent, att: a.ni > 0 };
+  }
   const it = await newItem(db, m, k, now, k === 'req' ? await getImgs() : [], o);
   const r = await say(k === 'req' ? S.FEAT : S.UNSURE, k === 'req' ? 'staffReq' : 'staffQ');
   await db.collection('sec_log').doc().set(slog('staffItem', m, k + ':' + it.id));
   return { handled: true, kind: k, item: it.id, sent: !!r.sent, att: it.ni > 0 };
 }
+// התוספת "בקשות לעדכון האפליקציה" בעסק (בלארג' פעמי / בלי הקשר – פעילה)
+const reqOn = (scope) => S.isRootBiz(scope.bizId) || !!(scope.biz && scope.biz.features && scope.biz.features.requests === true);
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { run, pushSuper, IMG_MS } });
+// סבב שינוי 2: צ'אט באפליקציה – מנהל אישר לשלוח לנתי (כלי toNati). פריט בתור, ch:'app' (התשובה של נתי מגיעה אליו כהתראה במזכירה)
+async function appItem(db, who, text, now, o) {
+  return newItem(db, { ch: 'app', addr: '', who: { uid: who.uid, role: 'admin', name: who.name || '' }, text, name: who.name || '', inId: '' }, 'req', now, [], o || {});
+}
+
+Object.defineProperty(exports, '_core', { enumerable: false, value: { run, pushSuper, IMG_MS, appItem, newAr, addToAr } });

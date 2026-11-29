@@ -7,12 +7,17 @@
 //   decide – בקשה: אישור → רשומה חדשה ב-appreq של העסק בסטטוס "בטיפול" (doing) עם הצילומים, והודעה לשולח; דחייה → הודעה לשולח.
 //   close – סגירה בלי הודעה. resend – שליחה חוזרת של ההודעה ששמורה (רק כשלא נשלחה).
 // רשומות קיימות לא משתנות: appreq מקבל רשומה חדשה בלבד.
+// סבב שינוי 2 (29.11):
+//   op:'fwd' {id} – מנהל העסק (לא רק מנהל־על) מעביר בקשה מ-appreq של העסק לתור של נתי ("שלח לנתי"). פריט אחד לכל בקשה (מזהה קבוע),
+//     עם הטקסט, הצילומים ופרטי הקשר שנשמרו בצד השרת (sec_stq/a{id}); הבקשה מסומנת fw/fwBy (שדות חדשים). בפריט: ar0 = מזהה הבקשה.
+//     החלטה על פריט כזה מעדכנת את הסטטוס של אותה בקשה (doing / rej) במקום ליצור רשומה חדשה.
+//   הפתיחה בהודעות – לפי "שם המזכירה" / "המזכירה של" של העסק (S.helloOf). פריט מהצ'אט באפליקציה (ch:'app') – התשובה מגיעה למנהל כהתראה במזכירה.
 
 const { HttpsError } = require('firebase-functions/v2/https');
 const logger = require('firebase-functions/logger');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { onCall } = require('./lib/region');
-const { inputObject } = require('./lib/roles');
+const { inputObject, requireStaff } = require('./lib/roles');
 const T = require('./lib/tenant');
 const S = require('./lib/sec-staff');
 
@@ -25,7 +30,7 @@ const show = (x) => (x.ch === 'wa' ? require('./lib/sec-wa').waShow(x.to) : Stri
 function out(id, x) {
   return { id, biz: x.biz || '', bizName: x.bizName || '', ch: x.ch || '', to: show(x), name: x.name || '', role: x.role || '', k: x.k || 'q', txt: x.txt || '',
     more: Array.isArray(x.more) ? x.more.slice(0, S.MORE_MAX).map((m) => ({ t: Number(m.t) || 0, text: String(m.text || '') })) : [], ni: Number(x.ni) || 0, st: x.st || 'open',
-    t: x.t || 0, upd: x.upd || 0, ans: x.ans || '', note: x.note || '', sent: x.sent || '', ar: x.ar || '', at: x.ansAt || 0 };
+    t: x.t || 0, upd: x.upd || 0, ans: x.ans || '', note: x.note || '', sent: x.sent || '', ar: x.ar || '', at: x.ansAt || 0, fw: !!x.ar0 };
 }
 async function inBiz(bizId, fn) {
   const biz = await T.loadBiz(bizId);
@@ -34,8 +39,62 @@ async function inBiz(bizId, fn) {
 }
 // שליחה לשולח בערוץ שלו, בתוך העסק. o.send / o.token / o.mail – בדיקות בלבד
 async function reply(x, body, now, o) {
+  if (x.ch === 'app') { // סבב שינוי 2: מהצ'אט באפליקציה – התראה במזכירה למנהל ששאל (רק לו)
+    const n = await inBiz(x.biz, (db) => require('./secretary-wa')._core.notifyMgrs(db, 'saq|' + (x.id || x.t), 'תשובה מנתי על הבקשה שלך', body, now, x.uid)).catch(() => 0);
+    return n ? 'sent' : 'off';
+  }
+  if (!x.ch || !x.to) return 'off'; // בקשה שהועברה מהאפליקציה בלי ערוץ חוזר
   const r = await inBiz(x.biz, (db) => (x.ch === 'wa' ? require('./secretary-wa')._core.appqReply(db, x, body, now, o) : (o.mail || require('./secretary-google')._core.appqReply)(db, x, body, now, o)));
   return r || 'off';
+}
+// הפתיחה של העסק של הפריט ("היי, כאן <שם>, המזכירה של <מנהל>")
+async function helloFor(bizId) {
+  const h = await inBiz(bizId, async (db) => { const c = await db.doc('sec_cfg/main').get(); return S.helloOf(c.exists ? c.data() : null, bizId); }).catch(() => null);
+  return h || S.helloOf(null, bizId);
+}
+// בקשה שהועברה מ-appreq (ar0): עדכון הסטטוס של אותה בקשה. מחזיר את המזהה, או '' אם הבקשה כבר לא קיימת
+async function arSet(x, st, note, by, now) {
+  const r = await inBiz(x.biz, async (db) => {
+    await db.doc('appreq/' + x.ar0).update({ st, stBy: 'נתי', stAt: now, note: String(note || '').slice(0, 300) });
+    await getFirestore().collection(x.biz === T.BIZ0 ? 'audit' : `b/${x.biz}/audit`).doc().set({ by, t: now, act: 'secAppQ', note: 'appreq:' + x.ar0 + ':' + st });
+    return x.ar0;
+  });
+  return r || '';
+}
+// "שלח לנתי" – מנהל העסק מעביר בקשה מ-appreq לתור של נתי
+const AR_RE = /^[A-Za-z0-9_-]{1,64}$/;
+async function fwd(request, input, o) {
+  const who = await requireStaff(request, { feature: 'requests' });
+  if (who.role !== 'manager') throw new HttpsError('permission-denied', 'רק מנהל יכול להעביר בקשה לנתי', { reason: 'manager-only' });
+  const id = typeof input.id === 'string' && AR_RE.test(input.id) ? input.id : '';
+  if (!id) throw bad('bad-id', 'מזהה לא תקין');
+  const db = T.tdb(), fs = getFirestore(), now = Date.now();
+  const arRef = db.doc('appreq/' + id);
+  const [as, cs] = await Promise.all([arRef.get(), db.doc('sec_stq/a' + id).get()]);
+  if (!as.exists) throw new HttpsError('not-found', 'הבקשה לא נמצאה', { reason: 'not-found' });
+  const a = as.data();
+  if (a.fw) return { ok: true, dup: true, fw: a.fw };
+  const c = cs.exists && cs.get('arc') && typeof cs.get('arc') === 'object' ? cs.get('arc') : {};
+  const qid = 'f' + require('node:crypto').createHash('sha256').update(who.bizId + '|' + id, 'utf8').digest('hex').slice(0, 30);
+  const ref = fs.doc('sec_appq/' + qid);
+  const doc = { biz: who.bizId, bizName: String((who.biz && who.biz.name) || '').slice(0, 60), ch: ['wa', 'mail'].includes(c.ch) ? c.ch : '', to: typeof c.to === 'string' ? c.to.slice(0, 300) : '',
+    name: S.clean(a.by || '', 80), uid: typeof a.uid === 'string' ? a.uid : '', role: c.role === 'admin' ? 'admin' : 'worker', k: 'req', txt: S.clean(a.txt || '', S.TXT_MAX), more: [], ni: 0, st: 'open',
+    t: now, upd: now, in: typeof c.in === 'string' ? c.in : '', ar0: id, fwBy: who.uid };
+  for (const f of ['box', 'thr', 'mid', 'subj', 'pnid']) if (typeof c[f] === 'string' && c[f]) doc[f] = c[f].slice(0, 300);
+  try { await ref.create(doc); } catch (e) {
+    if (e && (e.code === 6 || /ALREADY_EXISTS/.test(String(e.message)))) return { ok: true, dup: true };
+    throw e;
+  }
+  // הצילומים של הבקשה (כמו באפליקציה: PAGES מפוצל ל-p/{k}) → img/{n} של הפריט
+  let all = '';
+  for (let k = 0; k < Math.min(Number(a.np) || 0, NP_MAX); k++) { const p = await arRef.collection('p').doc(String(k)).get(); all += p.exists ? String(p.get('data') || '') : ''; }
+  const imgs = S.unpack(all).filter(S.imgOk).slice(0, S.IMG_MAX);
+  for (const [i, data] of imgs.entries()) await ref.collection('img').doc(String(i)).set({ data });
+  if (imgs.length) await ref.update({ ni: imgs.length });
+  await arRef.update({ fw: now, fwBy: who.uid });
+  await fs.collection(who.bizId === T.BIZ0 ? 'audit' : `b/${who.bizId}/audit`).doc().set({ by: who.uid, t: now, act: 'secAppQFwd', note: 'appreq:' + id + ':' + qid }).catch(() => {});
+  await require('./secretary-staff')._core.pushSuper(qid, doc, o);
+  return { ok: true, id: qid, fw: now };
 }
 async function unhook(x, id) {
   await inBiz(x.biz, async (db) => {
@@ -66,6 +125,7 @@ async function toAppreq(ref, x, note, by, now) {
 async function secAppQ(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'צריך להתחבר לאפליקציה', { reason: 'not-signed-in' });
+  if (request.data && request.data.op === 'fwd') return fwd(request, inputObject(request), request._t || {}); // סבב שינוי 2: מנהל העסק
   if (!(await T.isSuper(uid))) throw new HttpsError('permission-denied', 'הפעולה מותרת למנהל המערכת בלבד', { reason: 'not-superadmin' });
   const input = inputObject(request);
   const o = request._t || {}; // בדיקות בלבד (קריאה בתוך התהליך)
@@ -102,28 +162,30 @@ async function secAppQ(request) {
   if (op === 'resend') {
     const x = s0.data();
     if (!x.msg || x.sent === 'sent') throw new HttpsError('failed-precondition', 'אין הודעה לשליחה חוזרת', { reason: 'no-resend' });
-    const sent = await reply(x, x.msg, now, o);
+    const sent = await reply(Object.assign({ id }, x), x.msg, now, o);
     await ref.update({ sent, upd: now });
     return { ok: true, item: out(id, Object.assign({}, x, { sent })) };
   }
   // תפיסה חד־פעמית: רק פנייה פתוחה, ומהסוג הנכון (שאלה ↔ תשובה, בקשה ↔ החלטה). close – כל פנייה פתוחה
+  const hi = body ? await helloFor(s0.get('biz')) : '';
   const x = await fs.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     const v = s.exists ? s.data() : null;
     if (!v || v.st !== 'open') throw new HttpsError('failed-precondition', 'הפנייה כבר טופלה', { reason: 'not-open' });
     if (k && (v.k || 'q') !== k) throw new HttpsError('failed-precondition', k === 'q' ? 'זו בקשה לשינוי – אשרו או דחו' : 'זו שאלה – כתבו תשובה', { reason: 'bad-kind' });
-    tx.update(ref, Object.assign({ upd: now, ansAt: now, ansBy: uid }, up, body ? { msg: S.HELLO + '\n\n' + body, sent: 'wait' } : {}));
+    tx.update(ref, Object.assign({ upd: now, ansAt: now, ansBy: uid }, up, body ? { msg: hi + '\n\n' + body, sent: 'wait' } : {}));
     return v;
   });
   if (up.st === 'ok') {
     let ar = '';
-    try { if (o.arFail) throw new Error('test'); ar = await toAppreq(ref, x, up.note, uid, now); } catch (e) { logger.error('secAppQ: appreq failed', { reason: (e && e.code) || 'error' }); }
+    try { if (o.arFail) throw new Error('test'); ar = x.ar0 ? await arSet(x, 'doing', up.note, uid, now) : await toAppreq(ref, x, up.note, uid, now); } catch (e) { logger.error('secAppQ: appreq failed', { reason: (e && e.code) || 'error' }); }
     if (ar) await ref.update({ ar }); else await ref.update({ ar: '', arErr: true, msg: FieldValue.delete(), sent: FieldValue.delete() });
     up.ar = ar;
     if (!ar) body = ''; // סבב 2: הרשומה לא נוצרה – לא מודיעים לשולח "אושרה" (נתי רואה "תקלה" בכרטיס)
   }
+  if (up.st === 'rej' && x.ar0) await arSet(x, 'rej', up.note, uid, now).catch((e) => logger.warn('secAppQ: appreq status failed', { reason: (e && e.code) || 'error' }));
   let sent = '';
-  if (body) { sent = await reply(x, S.HELLO + '\n\n' + body, now, o); await ref.update({ sent }); }
+  if (body) { sent = await reply(Object.assign({ id }, x), hi + '\n\n' + body, now, o); await ref.update({ sent }); }
   await unhook(x, id);
   await fs.collection(`b/${x.biz}/audit`).doc().set({ by: uid, t: now, act: 'secAppQ', note: (op + ':' + id + ':' + (up.st || '') + (sent ? ':' + sent : '')).slice(0, 500) }).catch(() => {});
   return { ok: true, item: out(id, Object.assign({}, x, up, { sent, ansAt: now })) };

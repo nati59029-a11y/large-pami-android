@@ -25,7 +25,8 @@ const prep = (fn) => env.withSecurityRulesDisabled((c) => fn(c.firestore()));
 async function get(p) { let v = null; await prep(async (d) => { const s = await d.doc(p).get(); v = s.exists ? s.data() : null; }); return v; }
 async function coll(p) { let v = []; await prep(async (d) => { v = (await d.collection(p).get()).docs.map((x) => Object.assign({ id: x.id }, x.data())); }); return v; }
 async function put(p, data) { await prep((d) => d.doc(p).set(data)); }
-const inA = (fn) => T.runInBiz({ bizId: A, prefix: 'b/' + A + '/', biz: { bizId: A, name: 'עסק א', features: { secretary: true } } }, () => fn(T.tdb()));
+let REQ_ON = false; // סבב שינוי 2: התוספת "בקשות לעדכון האפליקציה" בהקשר של העסק (בקשה של עובד → appreq)
+const inA = (fn) => T.runInBiz({ bizId: A, prefix: 'b/' + A + '/', biz: { bizId: A, name: 'עסק א', features: Object.assign({ secretary: true }, REQ_ON ? { requests: true } : {}) } }, () => fn(T.tdb()));
 const req = (uid, data, t) => ({ auth: uid ? { uid, token: { email: uid + '@x.invalid' } } : undefined, data: data || {}, _t: t });
 async function bcall(fn, uid, data) { try { return { ok: true, r: await BZ.wrap(fn, BZ[fn])(req(uid, data)) }; } catch (e) { return { ok: false, code: e.code, reason: e.details && e.details.reason, msg: e.message }; } }
 async function qcall(uid, data, t) { try { return { ok: true, r: await APQ.call(req(uid, data, t)) }; } catch (e) { return { ok: false, code: e.code, reason: e.details && e.details.reason, msg: e.message }; } }
@@ -51,15 +52,16 @@ async function wa(from, text, o) {
   const opt = o || {};
   const id = 'w' + (++SEQ) + Date.now().toString(36);
   const now = Date.now();
-  await put(`b/${A}/sec_in/${id}`, Object.assign({ wamid: 'wamid.' + id, ch: 'wa', from, pnid: PN, name: opt.name || '', t: now, rt: now, type: opt.type || 'text', text: opt.type === 'other' ? '' : text, own: 'sec', st: 'new', flags: [], tf: now }, opt.media ? { media: opt.media, sub: 'image' } : {}));
+  await put(`b/${A}/sec_in/${id}`, Object.assign({ wamid: 'wamid.' + id, ch: 'wa', from, pnid: PN, name: opt.name || '', t: now, rt: now, type: opt.type || 'text', text: opt.type === 'other' ? '' : text, own: opt.own || 'sec', st: 'new', flags: [], tf: now }, opt.own === 'mgr' ? { mgr: M1 } : {}, opt.media ? { media: opt.media, sub: 'image' } : {}));
   await prep((d) => d.doc(`b/${A}/sec_snd/${from}`).set({ wa: from, lastIn: now, n: 1, first: now, openAt: now }, { merge: true }));
   const r = await inA(() => WA.workIn(id, { ai, send, push, token: 'tok', now: opt.now || now, media: async () => ({ buf: JPG, mime: 'audio/ogg' }) }));
   return { id, r, x: await get(`b/${A}/sec_in/${id}`) };
 }
 
 async function seed() {
-  await env.clearFirestore();
-  GO.reset(); MODEL = null; AI_LOG.length = 0; SENT = []; PUSH = [];
+  // עבודת רקע של האמולטור (תור החשבוניות sec_waq → secWaWork) עלולה להחזיק טרנזקציה רגע – ניסיון חוזר לניקוי
+  for (let i = 0; ; i++) { try { await env.clearFirestore(); break; } catch (e) { if (i >= 5 || !/ABORTED|lock timeout/i.test(String(e && e.message))) throw e; await new Promise((r) => setTimeout(r, 800)); } }
+  GO.reset(); MODEL = null; AI_LOG.length = 0; SENT = []; PUSH = []; REQ_ON = false;
   await prep(async (d) => {
     const b = d.batch();
     b.set(d.doc('superadmins/' + SUPER), {});
@@ -70,7 +72,7 @@ async function seed() {
     b.set(d.doc(`b/${A}/staff/${E2}`), { name: 'רון', email: 'ron@sa-staff.example', role: 'employee', active: true });
     b.set(d.doc(`b/${B}/admins/${MB}`), { email: 'mb@sb.example' });
     for (const [u, biz, role] of [[M1, A, 'admin'], [E1, A, 'worker'], [E2, A, 'worker'], [MB, B, 'admin']]) b.set(d.doc('users/' + u), { bizId: biz, role, active: true, bizStatus: 'active', email: u + '@x.invalid', createdAt: 1 });
-    b.set(d.doc(`b/${A}/sec_cfg/main`), { mode: 'all', mainUid: '', emp: true, pay: {}, mgr: { [M1]: { cv: require('../functions/secretary.js')._core.CONSENT_VER, ca: 1, nm: 'רותי', ad: 'f' } } });
+    b.set(d.doc(`b/${A}/sec_cfg/main`), { mode: 'all', mainUid: '', emp: true, pay: {}, mgr: { [M1]: { cv: require('../functions/secretary.js')._core.CONSENT_VER, ca: 1, nm: 'רותי', ad: 'f' } }, idn: { nm: 'גיטי', of: 'נתי' } }); // סבב שינוי 2: שם המזכירה של עסק א
     b.set(d.doc(`b/${A}/sec_cfg/wa`), { pnid: PN, num: '97230000000', mgr: {} });
     b.set(d.doc(`b/${A}/sec_cfg/mail_rep`), { cap: 0 });
     b.set(d.doc(`b/${A}/sec_cfg/mail_auto`), { on: false, init: 1 });
@@ -352,13 +354,161 @@ describe('שלב 2: מענה לצוות במייל', () => {
     const x = await mail({ from: E1_MAIL, subject: 'בקשה', text: 'רוצה מסך חופשות', files: [{ name: 'shot.jpg', mime: 'image/jpeg', data: Buffer.concat([JPG, Buffer.alloc(20000, 1)]) }] });
     assert.equal(x.invD, true); assert.equal((await coll(`b/${A}/sec_inv`)).length, 0);
     const r = await inA(() => GC.mailWork(A, x.id, { ai, now: Date.now() }));
-    assert.equal(r.staff, 'req');
-    const [q] = await coll('sec_appq');
-    assert.equal(q.ch, 'mail'); assert.equal(q.ni, 1); assert.equal(q.to, E1_MAIL);
+    assert.equal(r.staff, 'reqW', 'סבב שינוי 2: העסק עם התוספת "בקשות" – בקשה של עובד למנהלים (appreq)');
+    const [q] = await coll(`b/${A}/appreq`);
+    assert.equal(q.st, 'new'); assert.equal(q.ni, 1); assert.equal(q.np, 1); assert.equal((await get(`b/${A}/sec_stq/a${q.id}`)).arc.to, E1_MAIL);
+    assert.equal((await coll('sec_appq')).length, 0);
     assert.equal((await coll(`b/${A}/sec_inv`)).length, 0);
     MODEL = null; await prep((d) => d.doc(`b/${A}/sec_stq/${S.keyOf('mail', E1_MAIL)}`).delete());
     const y = await mail({ from: E1_MAIL, subject: 'חשבונית', text: 'מצורפת חשבונית', files: [{ name: 'inv.jpg', mime: 'image/jpeg', data: Buffer.concat([JPG, Buffer.alloc(20000, 2)]) }] });
     await inA(() => GC.mailWork(A, y.id, { ai, now: Date.now() }));
     assert.equal((await coll(`b/${A}/sec_inv`)).length, 1, 'לתור החשבוניות כמו היום');
+  });
+  it('סבב שינוי 2: מנהל במייל מבקש משהו שלא קיים → "כרגע זה לא קיים"; מייל הבא "כן" → פריט בתור של נתי באותו שרשור', async () => {
+    await connect();
+    MODEL = FEAT;
+    const z = await mail({ from: 'm1@sa-owner.example', subject: 'ייצוא', text: 'אני רוצה שהאפליקציה תייצא דוח לאקסל' });
+    const r = await inA(() => GC.mailWork(A, z.id, { ai, now: Date.now() }));
+    assert.equal(r.staff, 'noex');
+    assert.ok(body(0).startsWith(S.HELLO)); assert.ok(body(0).includes(S.NOEX));
+    assert.equal((await coll('sec_appq')).length, 0, 'עוד לא נשלח לנתי');
+    MODEL = null; AI_LOG.length = 0;
+    const z2 = await mail({ from: 'm1@sa-owner.example', subject: 'Re: ייצוא', text: 'כן, תודה' });
+    const r2 = await inA(() => GC.mailWork(A, z2.id, { ai, now: Date.now() }));
+    assert.equal(r2.staff, 'req'); assert.ok(!AI_LOG.includes('SEC-CHAT-V1 STAFF'), '"כן" – בלי מודל');
+    const [q] = await coll('sec_appq');
+    assert.equal(q.ch, 'mail'); assert.equal(q.role, 'admin'); assert.equal(q.k, 'req'); assert.match(q.txt, /תייצא דוח לאקסל/); assert.equal(q.to, 'm1@sa-owner.example');
+    assert.ok(body(1).endsWith(S.NOEX_SENT));
+  });
+});
+
+describe('סבב שינוי 2: שם המזכירה, בקשה של עובד למנהלים, מנהל שמבקש משהו שלא קיים', () => {
+  beforeEach(() => seed());
+  it('הפתיחה לפי ההגדרה של העסק; בלי הגדרה (עסק שאינו לארג\' פעמי) – "היי, כאן המזכירה"', async () => {
+    await prep((d) => d.doc(`b/${A}/sec_cfg/main`).update({ idn: { nm: 'דנה', of: 'משה' } }));
+    MODEL = SURE;
+    await wa(E1_WA, 'איך אני בודק כמה הכנסות יש?');
+    assert.ok(SENT[0].text.startsWith('היי, כאן דנה, המזכירה של משה\n\n1. לוחצים'));
+    await prep((d) => d.doc(`b/${A}/sec_cfg/main`).update({ idn: {} }));
+    await wa(E1_WA, 'איך אני בודק כמה הכנסות יש? שוב');
+    assert.ok(SENT[1].text.startsWith('היי, כאן המזכירה\n\n1. לוחצים'));
+    // התשובה של נתי מהתור – גם היא עם הפתיחה של העסק
+    MODEL = UNS; await wa(E1_WA, 'איך מחברים מדפסת?'); SENT = [];
+    await prep((d) => d.doc(`b/${A}/sec_cfg/main`).update({ idn: { nm: 'דנה', of: '' } }));
+    const q = (await coll('sec_appq'))[0];
+    const r = await qcall(SUPER, { op: 'answer', id: q.id, text: 'נכנסים להגדרות.' }, { send, token: 'tok' });
+    assert.ok(r.ok, r.msg); assert.equal(SENT[0].text, 'היי, כאן דנה, המזכירה\n\nנכנסים להגדרות.');
+  });
+  it('עובד מבקש תכונה → בקשה חדשה ב-appreq (new) + התראה למנהל; פרטים וצילום מצטרפים; "שלח לנתי" – רק מנהל, פעם אחת; החלטה מעדכנת את אותה בקשה ומודיעה לעובד', async () => {
+    REQ_ON = true; MODEL = FEAT;
+    const a = await wa(E1_WA, 'אפשר מסך לחופשות?');
+    assert.equal(a.r.staff, 'reqW'); assert.ok(SENT[0].text.endsWith(S.FEAT_W)); assert.ok(SENT[0].text.startsWith(S.HELLO));
+    assert.equal((await coll('sec_appq')).length, 0, 'לא ישר לנתי'); assert.equal(PUSH.length, 0);
+    const [ar] = await coll(`b/${A}/appreq`);
+    assert.equal(ar.st, 'new'); assert.equal(ar.src, 'sec'); assert.equal(ar.uid, E1); assert.equal(ar.by, 'דנה לוי'); assert.equal(ar.txt, 'אפשר מסך לחופשות?'); assert.equal(ar.np, 0);
+    assert.equal(a.x.ar, ar.id);
+    const notes = await coll(`b/${A}/sec_note/${M1}/n`);
+    assert.equal(notes.length, 1); assert.match(notes[0].title, /בקשה מעובד/); assert.match(notes[0].body, /מסך לחופשות/);
+    assert.equal((await get(`b/${A}/sec_stq/a${ar.id}`)).arc.to, E1_WA, 'פרטי החזרה – בצד השרת');
+    const b = await wa(E1_WA, 'שיהיה אפשר לבחור תאריכים', { name: 'Dana' });
+    assert.equal(b.r.staff, 'more');
+    const c = await wa(E1_WA, '', { type: 'other', media: { id: 'mq', mime: 'image/jpeg', fn: '' } });
+    assert.equal(c.r.staff, 'more');
+    const ar2 = await get(`b/${A}/appreq/${ar.id}`);
+    assert.equal(ar2.txt, 'אפשר מסך לחופשות?\nשיהיה אפשר לבחור תאריכים'); assert.equal(ar2.np, 1); assert.equal(ar2.ni, 1);
+    assert.match((await get(`b/${A}/appreq/${ar.id}/p/0`)).data, /^PAGES:\["data:image\/jpeg;base64,/);
+    assert.equal((await coll(`b/${A}/sec_inv`)).length, 0);
+    // שלח לנתי
+    assert.equal((await qcall(E1, { op: 'fwd', id: ar.id })).reason, 'manager-only');
+    assert.equal((await qcall(MB, { op: 'fwd', id: ar.id })).reason, 'not-found', 'מנהל של עסק אחר – לא רואה את הבקשה');
+    const f = await qcall(M1, { op: 'fwd', id: ar.id }, { push });
+    assert.ok(f.ok, f.msg); assert.ok(f.r.id);
+    assert.ok((await qcall(M1, { op: 'fwd', id: ar.id })).r.dup, 'פעם שנייה – בלי פריט כפול');
+    const L = await coll('sec_appq');
+    assert.equal(L.length, 1); assert.equal(L[0].ar0, ar.id); assert.equal(L[0].k, 'req'); assert.equal(L[0].ni, 1); assert.equal(L[0].to, E1_WA); assert.equal(L[0].ch, 'wa'); assert.equal(L[0].fwBy, M1);
+    assert.match(L[0].txt, /בחור תאריכים/); assert.equal(PUSH.length, 1); assert.match(PUSH[0].msg.title, /בקשה חדשה/);
+    assert.ok((await get(`b/${A}/appreq/${ar.id}`)).fw > 0);
+    const d = await wa(E1_WA, 'ועוד משהו קטן'); // אחרי ההעברה – לא מצטרף לבקשה שכבר אצל נתי
+    assert.notEqual(d.r.staff, 'more');
+    SENT = [];
+    const r = await qcall(SUPER, { op: 'decide', id: L[0].id, ok: true, note: 'בשבוע הבא' }, { send, token: 'tok' });
+    assert.ok(r.ok, r.msg); assert.equal(r.r.item.ar, ar.id);
+    const ar3 = await get(`b/${A}/appreq/${ar.id}`);
+    assert.equal(ar3.st, 'doing'); assert.equal(ar3.stBy, 'נתי'); assert.equal(ar3.note, 'בשבוע הבא');
+    assert.equal((await coll(`b/${A}/appreq`)).length, 2, 'אותה בקשה עודכנה (+ הבקשה החדשה מ"ועוד משהו קטן") – בלי כפילות');
+    assert.equal(SENT[0].to, E1_WA); assert.ok(SENT[0].text.startsWith(S.HELLO)); assert.ok(SENT[0].text.includes('אושרה'));
+  });
+  it('בקשה שנוצרה באפליקציה (בלי ערוץ חוזר) – "שלח לנתי" עובד; החלטה בלי הודעה ("off"); דחייה מעדכנת את הסטטוס', async () => {
+    await put(`b/${A}/appreq/app1`, { uid: E2, by: 'רון', txt: 'כפתור הדפסה', t: Date.now(), st: 'new', np: 0 });
+    const f = await qcall(M1, { op: 'fwd', id: 'app1' }, { push });
+    assert.ok(f.ok, f.msg);
+    const r = await qcall(SUPER, { op: 'decide', id: f.r.id, ok: false, note: 'לא אפשרי' }, { send, token: 'tok' });
+    assert.ok(r.ok, r.msg); assert.equal(r.r.item.sent, 'off'); assert.equal(SENT.length, 0);
+    const ar = await get(`b/${A}/appreq/app1`);
+    assert.equal(ar.st, 'rej'); assert.equal(ar.note, 'לא אפשרי'); assert.equal(ar.txt, 'כפתור הדפסה', 'הטקסט המקורי לא השתנה');
+  });
+  it('בלי התוספת "בקשות" בעסק – בקשה של עובד הולכת ישר לנתי כמו קודם', async () => {
+    MODEL = FEAT;
+    const a = await wa(E1_WA, 'אפשר מסך לחופשות?');
+    assert.equal(a.r.staff, 'req'); assert.equal((await coll(`b/${A}/appreq`)).length, 0); assert.equal((await coll('sec_appq')).length, 1);
+  });
+  it('מנהל (ווצאפ, המספר הרגיל): משהו שלא קיים → הנוסח הקבוע; "כן" → פריט לנתי; "לא" → כלום; פירוט → פריט עם הבקשה והפירוט; הודעה אחרת → הזרימה הקיימת', async () => {
+    MODEL = FEAT;
+    const a = await wa(M1_WA, 'תוסיפו לאפליקציה ייצוא לאקסל');
+    assert.equal(a.r.staff, 'noex'); assert.equal(SENT[0].text, S.HELLO + '\n\n' + S.NOEX);
+    assert.equal((await coll('sec_appq')).length, 0);
+    AI_LOG.length = 0;
+    const b = await wa(M1_WA, 'כן');
+    assert.equal(b.r.staff, 'req'); assert.ok(!AI_LOG.includes('SEC-CHAT-V1 STAFF'));
+    assert.ok(SENT[1].text.endsWith(S.NOEX_SENT));
+    let L = await coll('sec_appq');
+    assert.equal(L.length, 1); assert.equal(L[0].txt, 'תוסיפו לאפליקציה ייצוא לאקסל'); assert.equal(L[0].role, 'admin'); assert.equal(L[0].uid, M1);
+    await prep((d) => d.doc(`b/${A}/sec_stq/w${M1_WA}`).update({ q: '' }));
+    // "לא"
+    await wa(M1_WA, 'תוסיפו מסך לחופשות');
+    const c = await wa(M1_WA, 'לא תודה');
+    assert.equal(c.r.staff, 'noexNo'); assert.equal((await coll('sec_appq')).length, 1);
+    // פירוט
+    await wa(M1_WA, 'אני רוצה דוח רווחיות');
+    const d = await wa(M1_WA, 'דוח לפי סניף ולפי חודש, עם השוואה לשנה שעברה');
+    assert.equal(d.r.staff, 'req');
+    L = (await coll('sec_appq')).sort((x, y) => y.t - x.t);
+    assert.equal(L[0].txt, 'אני רוצה דוח רווחיות\nדוח לפי סניף ולפי חודש, עם השוואה לשנה שעברה');
+    await prep((d2) => d2.doc(`b/${A}/sec_stq/w${M1_WA}`).update({ q: '' }));
+    // הודעה אחרת אחרי הנוסח – הזרימה הקיימת, והבקשה הממתינה נצרכה
+    await wa(M1_WA, 'אפשר כפתור להדפסה?');
+    MODEL = null;
+    const e = await wa(M1_WA, 'הספק של הקמח מגיע מחר?');
+    assert.equal(e.r.staff, undefined); assert.equal(e.r.draft, e.id);
+    assert.equal((await get(`b/${A}/sec_stq/w${M1_WA}`)).pq, undefined);
+    // מחוץ לחלון – "כן" לא נחשב אישור
+    MODEL = FEAT; await wa(M1_WA, 'אפשר מסך ספקים חדש?');
+    MODEL = null;
+    const g = await wa(M1_WA, 'כן', { now: Date.now() + S.PEND_MS + 60000 });
+    assert.equal(g.r.staff, undefined); assert.equal((await coll('sec_appq')).length, 2);
+  });
+  it('עובד שמבקש – לא מקבל את הנוסח של המנהל; "עצור הכל" – הנוסח לא נשלח', async () => {
+    REQ_ON = true; MODEL = FEAT;
+    await prep((d) => d.doc(`b/${A}/sec_cfg/wa`).set({ stop: { on: true, auto: false, why: 'x', at: 1, by: M1 } }, { merge: true }));
+    const a = await wa(M1_WA, 'תוסיפו ייצוא לאקסל');
+    assert.equal(a.r.staff, 'noex'); assert.equal(a.r.sent, false); assert.equal(SENT.length, 0);
+    const b = await wa(E1_WA, 'תוסיפו ייצוא לאקסל');
+    assert.equal(b.r.staff, 'reqW'); assert.equal(SENT.length, 0);
+  });
+  it('ממספר המנהל: בקשה שאינה יומן ושלא קיימת → הנוסח; "כן" → פריט לנתי; בקשת יומן – כמו קודם, בלי פנייה לזרימת הצוות', async () => {
+    MODEL = FEAT;
+    const a = await wa(M1_WA, 'תוסיפו לאפליקציה כפתור לייצוא לאקסל', { own: 'mgr' });
+    assert.equal(a.r.staff, 'noex'); assert.equal(a.r.reply, S.HELLO + '\n\n' + S.NOEX); assert.equal(a.x.stf, 'noex');
+    assert.equal(SENT.at(-1).text, S.HELLO + '\n\n' + S.NOEX);
+    const b = await wa(M1_WA, 'כן', { own: 'mgr' });
+    assert.equal(b.r.staff, 'req'); assert.equal((await coll('sec_appq'))[0].txt, 'תוסיפו לאפליקציה כפתור לייצוא לאקסל');
+    assert.ok((await get(`b/${A}/sec_chat/${M1}/m/wa_${b.id}_a`)).text.endsWith(S.NOEX_SENT));
+    AI_LOG.length = 0;
+    const c = await wa(M1_WA, 'תזכירי לי מחר ב-10:00 להתקשר לספק', { own: 'mgr' });
+    assert.equal(c.r.staff, undefined); assert.ok(!AI_LOG.includes('SEC-CHAT-V1 STAFF'), 'יומן – בלי זרימת הצוות'); assert.ok(AI_LOG.some((x) => x.includes('WA-MGR')));
+    // בקשה שאינה יומן ואינה תכונה – התשובה הקבועה כמו קודם
+    MODEL = null;
+    const d = await wa(M1_WA, 'תשלחי הודעה ללקוח שההזמנה מוכנה', { own: 'mgr' });
+    assert.equal(d.r.reply, require('../functions/lib/sec-wa').MGR_FIXED.act);
   });
 });

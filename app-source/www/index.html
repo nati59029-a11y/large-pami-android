@@ -4881,7 +4881,7 @@ function wvView(){const k=WVW.k,T=WVT[k]?WVT[k][0]:'',head=`<button class="btn g
  ואחרי שהמנהל מעדכן: stBy, stAt, note. רק מנהל משנה סטטוס ומוחק; העובד לא עורך ולא מוחק אחרי השליחה.
  התמונות מוקטנות במכשיר (fbShrink), נשמרות יחד כ-'PAGES:[...]' (כמו viewImg) ומפוצלות ל-appreq/{id}/p/{k}, עד CH תווים לחלק.
  הרשימה נטענת בלי התמונות; התמונות נטענות רק בלחיצה. */
-const ARS={new:['חדש','t2'],doing:['בטיפול','t1'],done:['טופל','t3'],rej:['נדחה','t4']},ARF=['uid','by','txt','t','st','stBy','stAt','note','np'],ARMX=4;
+const ARS={new:['חדש','t2'],doing:['בטיפול','t1'],done:['טופל','t3'],rej:['נדחה','t4']},ARF=['uid','by','txt','t','st','stBy','stAt','note','np','src','fw'],ARMX=4;/* src:'sec' – בקשה שעובד שלח למזכירה בווצאפ/מייל; fw – מתי המנהל העביר לנתי ("שלח לנתי", secAppQ op:'fwd'; 29.11.2026) */
 var AR={L:null,b:0,err:'',at:0,f:'',txt:'',pics:[],busy:0};
 const arNew=()=>((AR&&AR.L)||[]).filter(x=>x.st==='new').length;
 /* מונה "חדש" למנהל (בתפריט "עוד"): נטען לכל היותר פעם בדקה */
@@ -4889,7 +4889,7 @@ function arCnt(){if(!AR||!bzF('requests'))return 0;if(fbAdmin()&&!AR.b&&Date.now
 function arTile(){return `<button class="tile" data-a="go" data-v="ar" style="border-color:var(--acc);color:var(--acc);font-size:1.05rem;text-align:center">${sci('pen')}בקשות לעדכון האפליקציה</button>`}
 async function arLoad(){if(AR.b)return;AR.at=Date.now();if(!fbRole()){AR.err='כדי לשלוח ולראות בקשות צריך להתחבר (מסך "סנכרון ועובדים").';arRe();return}AR.b=1;AR.err='';try{
  const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'appreq'}],select:{fields:ARF.map(f=>({fieldPath:f}))},limit:1000}})});
- AR.L=(r||[]).filter(x=>x.document&&idOk(idOf(x.document))).map(x=>{const d=x.document;return{id:idOf(d),uid:gv(d,'uid'),by:gv(d,'by'),txt:gv(d,'txt'),t:gi(d,'t'),st:ARS[gv(d,'st')]?gv(d,'st'):'new',stBy:gv(d,'stBy'),stAt:gi(d,'stAt'),note:gv(d,'note'),np:gi(d,'np')}}).sort((a,b)=>b.t-a.t)}
+ AR.L=(r||[]).filter(x=>x.document&&idOk(idOf(x.document))).map(x=>{const d=x.document;return{id:idOf(d),uid:gv(d,'uid'),by:gv(d,'by'),txt:gv(d,'txt'),t:gi(d,'t'),st:ARS[gv(d,'st')]?gv(d,'st'):'new',stBy:gv(d,'stBy'),stAt:gi(d,'stAt'),note:gv(d,'note'),np:gi(d,'np'),src:gv(d,'src'),fw:gi(d,'fw')}}).sort((a,b)=>b.t-a.t)}
  catch(e){AR.err=e.offline?e.message:(e.code===403?'אין הרשאה לצפות בבקשות (ייתכן שהכללים בשרת עוד לא עודכנו)':'הטעינה נכשלה: '+e.message)}
  finally{AR.b=0}arRe()}
 /* רענון בלי לבנות מחדש את הטופס (כדי לא לאבד הקלדה): במסך הבקשות – רק הרשימה; ב"עוד" – המסך כולו */
@@ -4898,10 +4898,10 @@ const arThumbs=()=>AR.pics.length?`<div class="row" style="flex-wrap:wrap;gap:8p
 function arListH(){const adm=fbAdmin(),L=AR.L;
  if(!L)return AR.err?`<div class="card"><p class="note" style="color:var(--bad)">${esc(AR.err)}</p><button class="btn g" data-a="arRefresh">נסה שוב</button></div>`:'<p class="note" style="padding:12px">טוען…</p>';
  const F=ARS[AR.f]?AR.f:'',S=F?L.filter(x=>x.st===F):L,chips=[['','הכול',L.length]].concat(Object.keys(ARS).map(k=>[k,ARS[k][0],L.filter(x=>x.st===k).length]));
- const card=x=>{const s=ARS[x.st],mine=x.uid===SY.uid,info=[x.stAt?'עודכן: '+tkDT(x.stAt)+(x.stBy?' · '+esc(x.stBy):''):'',x.note?'הערת המנהל: '+esc(x.note):''].filter(Boolean).join('<br>');
+ const card=x=>{const s=ARS[x.st],mine=x.uid===SY.uid,info=[x.stAt?'עודכן: '+tkDT(x.stAt)+(x.stBy?' · '+esc(x.stBy):''):'',x.note?'הערת המנהל: '+esc(x.note):'',x.src==='sec'?'התקבלה דרך המזכירה':'',x.fw?'נשלחה לנתי: '+tkDT(x.fw):''].filter(Boolean).join('<br>');
   return `<div class="card" style="${adm&&x.st==='new'?'border-color:var(--acc)':''}"><div class="row" style="justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span class="tag ${s[1]}">${s[0]}</span><span class="note" style="margin:0">${esc(x.by||'—')}${mine?' (אני)':''} · ${tkDT(x.t)}</span></div>
   <div style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px">${esc(x.txt)}</div>${info?`<p class="note" style="margin:6px 0 0;white-space:pre-wrap">${info}</p>`:''}
-  ${x.np||adm?`<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${x.np?`<button class="btn g" data-a="arImg" data-id="${esc(x.id)}">${icd('img')} תמונות</button>`:''}${adm?`<button class="btn" data-a="arSt" data-id="${esc(x.id)}">שנה סטטוס</button><button class="btn g" data-a="arDel" data-id="${esc(x.id)}" aria-label="מחק בקשה">${icd('trash')}</button>`:''}</div>`:''}</div>`};
+  ${x.np||adm?`<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${x.np?`<button class="btn g" data-a="arImg" data-id="${esc(x.id)}">${icd('img')} תמונות</button>`:''}${adm&&!x.fw&&x.st!=='done'&&x.st!=='rej'?`<button class="btn g" data-a="arFwd" data-id="${esc(x.id)}">שלח לנתי</button>`:''}${adm?`<button class="btn" data-a="arSt" data-id="${esc(x.id)}">שנה סטטוס</button><button class="btn g" data-a="arDel" data-id="${esc(x.id)}" aria-label="מחק בקשה">${icd('trash')}</button>`:''}</div>`:''}</div>`};
  return `<div class="chips" style="margin:12px 0">${chips.map(c=>`<button class="chip ${c[0]===F?'on':''}" data-a="arF" data-v="${c[0]}">${c[1]}${c[2]?' ('+c[2]+')':''}</button>`).join('')}</div>
  ${AR.err?`<p class="note" style="color:var(--bad)">${esc(AR.err)}</p>`:''}${S.length?S.map(card).join(''):`<p class="note">${F?'אין בקשות בסטטוס הזה.':'עוד אין בקשות.'}</p>`}
  <button class="btn g w" data-a="arRefresh" style="margin-top:8px" ${AR.b?'disabled':''}>${AR.b?'טוען…':'רענן'}</button>`}
@@ -4938,6 +4938,9 @@ FRM.arSt=async f=>{const id=f.dataset.id,x=fd(f),st=ARS[x.st]?x.st:'',note=Strin
  const o={st,stBy:fbBy(),stAt:Date.now(),note},fields={},mask=[];for(const k in o){fields[k]=typeof o[k]==='number'?iv(o[k]):sv(o[k]);mask.push('updateMask.fieldPaths='+k)}
  try{await fsx('/appreq/'+id+'?'+mask.join('&')+'&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields})})}catch(e){if(b)b.disabled=false;return toast(tkErr(e))}
  const r=(AR.L||[]).find(z=>z.id===id);if(r)Object.assign(r,o);closeDlg();toast('✓ הסטטוס עודכן');arRe()};
+/* "שלח לנתי" (29.11.2026): המנהל מעביר את הבקשה לתור של נתי לבדיקה (השרת מעתיק טקסט, צילומים ופרטי חזרה לשולח) */
+ACT.arFwd=el=>{const x=(AR.L||[]).find(z=>z.id===el.dataset.id);if(!x||x.fw)return;ask('לשלוח את הבקשה לנתי לבדיקה?',async()=>{
+ try{const r=await fnCall('secAppQ',{op:'fwd',id:x.id});x.fw=(r&&r.fw)||Date.now();toast('✓ נשלח לנתי')}catch(e){toast(e&&e.message||'השליחה נכשלה')}arRe()},'שלח')};
 ACT.arDel=el=>{const x=(AR.L||[]).find(z=>z.id===el.dataset.id);if(!x)return;ask('למחוק את הבקשה לצמיתות?',async()=>{
  try{for(let k=0;k<x.np;k++)await fsx('/appreq/'+x.id+'/p/'+k,{method:'DELETE'});await fsx('/appreq/'+x.id,{method:'DELETE'});AR.L=(AR.L||[]).filter(z=>z.id!==x.id);toast('הבקשה נמחקה')}catch(e){toast(tkErr(e))}arRe()},'מחק')};
 /* ===== סגירת קופה – שלב 1 (בקשת בעל העסק 2.11.2026): זיהוי דוח Z והצהרת פתיחה, בדיקת מזומן, הכנסה להכנסות =====
@@ -6847,7 +6850,7 @@ V.saq=()=>{const T='שאלות ובקשות מהצוות';if(!SY.sa)return{t:T,h
  const L=SAQ.L||[],S=SAQ.f==='open'?L.filter(x=>x.st==='open'):L,op=L.filter(x=>x.st==='open').length;
  const card=x=>{const s=SAQS[x.st]||SAQS.open,o=x.st==='open',q=x.k!=='req';
   return`<div class="card" style="${o?'border-color:var(--acc)':''}"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:center"><span><span class="tag ${q?'t1':'t2'}">${q?'שאלה':'בקשה לשינוי'}</span> <span class="tag ${s[1]}">${s[0]}</span></span><span class="note" style="margin:0">${esc(x.bizName||x.biz)} · ${tkDT(x.t)}</span></div>
-  <p class="note" style="margin:6px 0 0">${esc(x.name||'—')} (${x.role==='admin'?'מנהל':'עובד'}) · ${x.ch==='wa'?'ווצאפ':'מייל'} · <bdi dir="ltr">${esc(x.to)}</bdi></p>
+  <p class="note" style="margin:6px 0 0">${esc(x.name||'—')} (${x.role==='admin'?'מנהל':'עובד'}) · ${x.ch==='wa'?'ווצאפ':x.ch==='mail'?'מייל':x.ch==='app'?'צ\'אט באפליקציה':'בלי ערוץ חוזר'}${x.to?` · <bdi dir="ltr">${esc(x.to)}</bdi>`:''}${x.fw?' · הועבר ע"י מנהל העסק':''}</p>
   <div style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px">${esc(x.txt)}</div>${(x.more||[]).map(m=>`<div style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px;border-top:1px solid var(--line);padding-top:4px">${esc(m.text)}</div>`).join('')}
   ${x.ans?`<p class="note" style="margin:6px 0 0;white-space:pre-wrap">התשובה: ${esc(x.ans)}</p>`:''}${x.note?`<p class="note" style="margin:6px 0 0;white-space:pre-wrap">הערה: ${esc(x.note)}</p>`:''}${x.st==='ok'?`<p class="note" style="margin:6px 0 0">${x.ar?'עבר ל"בקשות לעדכון האפליקציה" של העסק (בטיפול)':'<span style="color:var(--bad)">לא נוצרה בקשה בעסק – תקלה</span>'}</p>`:''}${x.sent?`<p class="note" style="margin:6px 0 0;${x.sent==='sent'?'':'color:var(--bad)'}">${esc(SAQN[x.sent]||x.sent)}</p>`:''}
   <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${x.ni?`<button class="btn g" data-a="saqImg" data-id="${esc(x.id)}">${icd('img')} צילומים (${x.ni})</button>`:''}${o&&q?`<button class="btn" data-a="saqAns" data-id="${esc(x.id)}">ענה</button>`:''}${o&&!q?`<button class="btn" data-a="saqDec" data-id="${esc(x.id)}" data-ok="1">אשר</button><button class="btn g" data-a="saqDec" data-id="${esc(x.id)}" data-ok="0">דחה</button>`:''}${o?`<button class="btn g" data-a="saqClose" data-id="${esc(x.id)}">סגור בלי הודעה</button>`:''}${x.sent&&x.sent!=='sent'?`<button class="btn g" data-a="saqResend" data-id="${esc(x.id)}">שלח שוב</button>`:''}</div></div>`};

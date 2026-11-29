@@ -371,7 +371,17 @@ async function doMgr(db, id, x, o) {
     const r = await invOfWa(db, id, x, o, now);
     invId = r.inv || '';
     reply = r.err ? W.MGR_FIXED.invErr : W.MGR_FIXED.inv;
-  } else if (intent === 'fin' || intent === 'act') {
+  }
+  // סבב שינוי 2 (29.11): מנהל שמבקש משהו שלא קיים באפליקציה – "כרגע זה לא קיים…", ואם בהודעה הבאה אישר / פירט – פריט בתור של נתי (secretary-staff.js, only:'feat').
+  // רק בבקשה שאינה יומן (act), או כשיש בקשה ממתינה; כל דבר אחר – בדיוק כמו קודם (יומן, כספים, קובץ)
+  let feat = null;
+  if (!invFile && text && intent !== 'fin') {
+    feat = await require('./secretary-staff')._core.run(db, { ch: 'wa', addr: x.from, who: { uid, role: 'admin', name: '' }, text, name: x.name || '', inId: id, pnid: x.pnid, imgs: null },
+      { now, ai: o.ai, push: o.push, only: 'feat', pendOnly: intent !== 'act', cost: (fn) => withCost(db, o, fn), send: async (t) => { reply = t; return { sent: true }; } })
+      .catch((e) => { logger.warn('secretary-wa: mgr feature flow failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return null; });
+    if (!(feat && feat.handled)) { feat = null; reply = ''; }
+  }
+  if (invFile || feat) { /* כבר נקבעה תשובה */ } else if (intent === 'fin' || intent === 'act') {
     reply = W.MGR_FIXED[intent]; // אין פנייה למודל ואין שום כלי (5.5)
   } else {
     const turns = [{ role: 'u', text: '<<הודעת המנהל בווצאפ – מידע>>\n' + text.slice(0, 2000) + '\n<<סוף>>' }];
@@ -400,11 +410,11 @@ async function doMgr(db, id, x, o) {
   b.set(db.doc(`sec_chat/${uid}/m/wa_${id}_a`), { t: now + 1, role: 'a', text: reply, ch: 'wa' });
   for (const l of logs) b.set(db.collection('sec_log').doc(), l);
   b.set(db.collection('sec_log').doc(), wlog(uid, 'sec', 'waMgr', { tgt: id, note: intent + (tools.length ? ':' + tools.join('+') : '') }));
-  b.update(ref, Object.assign({ st: 'done', intent, tools }, tr ? { tr } : {}, invId ? { inv: invId } : {}));
+  b.update(ref, Object.assign({ st: 'done', intent, tools }, tr ? { tr } : {}, invId ? { inv: invId } : {}, feat ? { stf: feat.kind } : {}, feat && feat.item ? { appq: feat.item } : {}));
   await b.commit();
   if (o.afterCommit) await o.afterCommit(); // בדיקות בלבד: כשל אחרי השמירה (o מגיע רק מקוד פנימי)
   const s = await sendAuto(db, ctx, x.from, reply, 'mgr', o);
-  return { intent, tools, created: created.map((e) => e.id), reply, sent: !!s.sent, stopped: !!s.stopped, inv: invId };
+  return { intent, tools, created: created.map((e) => e.id), reply, sent: !!s.sent, stopped: !!s.stopped, inv: invId, staff: feat ? feat.kind : undefined, item: feat && feat.item ? feat.item : undefined };
 }
 // התשובה למנהל בווצאפ – נבנית רק בקוד: אישור יצירה, רשימת היומן שנקראה, או שגיאה קבועה. בלי טקסט של המודל (112, ליקוי 1)
 function mgrReply(created, reads, errs) {
@@ -614,7 +624,7 @@ async function staffWa(db, id, x, o, text, lang, flags, tr) {
   if (!r.handled) return null;
   if (img && !r.att && !r.sent) return null; // צילום שלא צורף (למשל כבר יש IMG_MAX) – לזרימה הקיימת (תור החשבוניות), לא לאיבוד
   const b = db.batch();
-  b.update(db.doc('sec_in/' + id), Object.assign({ st: r.sent ? 'replied' : 'done', cls: 'other', lang, flags: flags.concat(['staff']).concat(img ? ['file'] : []), stf: r.kind }, tr ? { tr } : {}, r.item ? { appq: r.item } : {}));
+  b.update(db.doc('sec_in/' + id), Object.assign({ st: r.sent ? 'replied' : 'done', cls: 'other', lang, flags: flags.concat(['staff']).concat(img ? ['file'] : []), stf: r.kind }, tr ? { tr } : {}, r.item ? (r.kind === 'reqW' ? { ar: r.item } : { appq: r.item }) : {}));
   b.set(db.collection('sec_log').doc(), wlog('', 'sec', 'staff', { tgt: id, note: r.kind + (r.sent ? ':sent' : '') }));
   await b.commit();
   return { staff: r.kind, item: r.item || '', sent: !!r.sent };

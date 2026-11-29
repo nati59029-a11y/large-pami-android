@@ -52,3 +52,33 @@ describe('sec-staff: "בטוחה" נקבע בקוד', () => {
     assert.equal(S.imgOk('data:image/png;base64,' + 'A'.repeat(S.IMG_CHARS)), false);
   });
 });
+
+describe('סבב שינוי 2: שם המזכירה, "כן/לא", אריזת צילומים', () => {
+  it('שם המזכירה: רק אותיות עד 20; בלי ספרות, נקודות, לוכסנים או @ (בלי קישורים)', () => {
+    for (const v of ['גיטי', 'נתי', 'Dana', 'רות-לי', "ג'ני", 'אבי כהן']) assert.equal(S.idnName(v), v, v);
+    assert.equal(S.idnName('  גיטי   לוי '), 'גיטי לוי');
+    for (const v of ['bit.ly/x', 'a@b.co', 'https://x', 'גיטי1', '050-1234567', 'א'.repeat(21), '-גיטי', 'גיטי\u0007', 5, null]) assert.equal(S.idnName(v), '', String(v));
+  });
+  it('הפתיחה: לארג\' פעמי – גיטי / נתי כברירת מחדל; עסק אחר בלי הגדרה – "היי, כאן המזכירה"; הגדרה – לפי השדות', () => {
+    assert.equal(S.helloOf(null, 'largpeami'), S.HELLO);
+    assert.equal(S.helloOf({}, ''), S.HELLO);
+    assert.equal(S.helloOf({}, 'biz-x'), 'היי, כאן המזכירה');
+    assert.equal(S.helloOf({ idn: { nm: 'דנה', of: 'משה' } }, 'biz-x'), 'היי, כאן דנה, המזכירה של משה');
+    assert.equal(S.helloOf({ idn: { nm: 'דנה', of: '' } }, 'biz-x'), 'היי, כאן דנה, המזכירה');
+    assert.equal(S.helloOf({ idn: { nm: '', of: 'משה' } }, 'largpeami'), 'היי, כאן המזכירה של משה');
+    assert.equal(S.helloOf({ idn: { nm: 'www.evil.com', of: 'x@y.z' } }, 'biz-x'), 'היי, כאן המזכירה', 'ערך לא תקין במסד – לא נכנס להודעה');
+    assert.ok(S.outOk(S.NOEX) && S.outOk(S.NOEX_SENT) && S.outOk(S.FEAT_W));
+  });
+  it('תשובה קצרה: "כן" / "לא" רק כשזו כל השורה הראשונה (במייל – אחרי שורת הנושא)', () => {
+    for (const v of ['כן', 'כן, תודה', 'שלחי לנתי', 'אוקיי!', 'yes', 'נושא: Re: בקשה\nכן בבקשה']) assert.equal(S.yesNo(v), 'yes', v);
+    for (const v of ['לא', 'לא תודה', 'עזבי', 'נושא: x\nלא צריך']) assert.equal(S.yesNo(v), 'no', v);
+    for (const v of ['כן אבל רק במסך הקופה', 'לא ברור לי איך', 'צריך כפתור לייצוא', '']) assert.equal(S.yesNo(v), '', v);
+  });
+  it('אריזת צילומים כמו באפליקציה (PAGES מפוצל), ופריקה', () => {
+    const a = 'data:image/png;base64,' + 'A'.repeat(100);
+    const p = S.pack([a, a]);
+    assert.equal(p.np, 1); assert.equal(p.n, 2); assert.deepEqual(S.unpack(p.all), [a, a]);
+    assert.deepEqual(S.pack([]), { all: '', np: 0, n: 0 });
+    assert.deepEqual(S.unpack('garbage'), []);
+  });
+});
