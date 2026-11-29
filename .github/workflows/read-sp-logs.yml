@@ -1,0 +1,33 @@
+name: Read Special Print function logs (read-only)
+# Reads only. Requests and errors of the Special Print functions (sp*) from the last 6 hours. Changes nothing.
+on:
+  push:
+    branches: ["ccr-4b5a0562-aliiy0"]
+    paths: [".github/workflows/read-sp-logs.yml"]
+permissions:
+  contents: read
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read logs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
+          PROJECT=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["project_id"])' "$RUNNER_TEMP/sa.json")
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+          BASE='resource.type="cloud_run_revision" AND resource.labels.service_name:"sp" AND timestamp>="'$(date -u -d '-6 hours' +%Y-%m-%dT%H:%M:%SZ)'"'
+          mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/[0-9]{6,}/<num>/g' | cut -c1-260; }
+          echo "== Requests per function, region, method and status (6h) =="
+          gcloud logging read "$BASE AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 2000 \
+            --format='value(resource.labels.service_name,resource.labels.location,httpRequest.requestMethod,httpRequest.status)' | sort | uniq -c | sort -rn
+          echo "== Errors/warnings (6h, newest first, max 60) =="
+          gcloud logging read "$BASE AND severity>=WARNING" --project "$PROJECT" --limit 60 \
+            --format='value(timestamp,resource.labels.service_name,resource.labels.location,severity,textPayload,jsonPayload.message,httpRequest.status)' | mask
+          echo "== Invoker (who may call) for spcfgset =="
+          for R in europe-west1 us-central1; do echo "-- $R"; gcloud run services get-iam-policy spcfgset --region "$R" --project "$PROJECT" --format='value(bindings)' 2>&1 | mask; done
+          echo "== Same for a function that works (setbusinessfeatures) =="
+          gcloud run services get-iam-policy setbusinessfeatures --region europe-west1 --project "$PROJECT" --format='value(bindings)' 2>&1 | mask
