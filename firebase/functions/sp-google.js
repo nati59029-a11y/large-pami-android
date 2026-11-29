@@ -11,9 +11,12 @@
 //   הכתובת מ-userinfo (רק מאומתת) → דף אישור "לחבר את <כתובת>…?" (POST עם אסימון חד־פעמי, 10 דקות) → האסימון מוצפן (G.seal, SEC_GOOGLE_KEY) ב-b/{bizId}/private/sp_gsend,
 //   ו-spcfg/main.gm = { addr, st:'ok', at, by } (תצוגה בלבד). חיבור מחדש מחליף את הקודם (הקודם מבוטל אצל Google רק אם זו כתובת אחרת ולא בשימוש המזכירה).
 //   כתובת החזרה: אותה כתובת של secOAuthCb עם spOAuthCb בסוף (GOOGLE_OAUTH_REDIRECT) – צריך להוסיף אותה ל-Authorized redirect URIs בקונסולת Google (שלב 10, באישור).
-// spSend({ kind, l? | p? | c?, reqId }) → { ok, st:'sent'|'fail'|'none'|'dup', via?, why? } – שליחת טיוטה ("לשאול") או שליחה חוזרת. מנהל / עובד sp.
-//   kind: use | load | void | adj (לפי l – רשומת יומן), low | exp (לפי p – כרטיסייה), rep (לפי c – לקוח). void / adj – מנהל בלבד. מצב "כבוי" – mail-off.
-//   הנמען תמיד מכתובת הלקוח במסמך (אין שדה כתובת בקלט). אותו reqId שוב – לא נשלח שוב (dup).
+// spSend({ kind, l? | p? | c?, reqId, ch?:'mail'|'wa', op?:'send'|'text', t?, d? }) → { ok, st:'sent'|'fail'|'none'|'dup'|'text', via?, why?, wa?, mail?, fb? } – מנהל / עובד sp.
+//   kind: use | load | void | adj (לפי l – רשומת יומן), low | exp (לפי p – כרטיסייה), rep | link | pl (לפי c – לקוח). void / adj / link / pl – מנהל בלבד.
+//   בלי ch – לפי ערוץ הלקוח (ווצאפ אוטומטי עם גיבוי למייל, lib/sp-mail.js deliver); מצב "כבוי" – mail-off. ch:'mail' – מייל בלבד, גם כשהמצב כבוי.
+//   op:'text' או ch:'wa' – לא שולח: מחזיר { st:'text', kind, subj, text, wa (מספר מהכרטיס, או ''), ch } לפתיחת wa.me בממשק. reqId לא נדרש.
+//   pl: t = מפתח סוג ('' / חסר = כל החבילות), d = הנחה % (0–100). link: רק קישור פעיל (spLink make) – אחרת none/no-link.
+//   הנמען תמיד מהכרטיס (אין שדה כתובת/טלפון בקלט). אותו reqId שוב – לא נשלח שוב (dup).
 // אוספים: b/{bizId}/private/sp_gsend { box, at } (אף אחד מהאפליקציה), spcfg/main.gm, spm (יומן בלי תוכן);
 //   בשורש (שרת בלבד): sp_oauth/{sha256(state)} בקשת חיבור, sp_oauth/c_{sha256(אסימון האישור)} חיבור שממתין לאישור (האסימון מוצפן), sp_oauth/r_<bizId>_<uid> מונה ניסיונות.
 
@@ -119,17 +122,31 @@ async function spGmail(request) {
 async function spSend(request) {
   const input = inputObject(request);
   const { who, db } = await spGate(request);
-  for (const k of Object.keys(input)) if (!['kind', 'l', 'p', 'c', 'reqId'].includes(k)) throw bad('bad-input', 'שדה לא מוכר: ' + String(k).slice(0, 20));
+  for (const k of Object.keys(input)) if (!['kind', 'l', 'p', 'c', 'reqId', 'ch', 'op', 't', 'd'].includes(k)) throw bad('bad-input', 'שדה לא מוכר: ' + String(k).slice(0, 20));
   const kind = input.kind;
-  if (typeof input.reqId !== 'string' || !REQ_RE.test(input.reqId)) throw bad('bad-req', 'מזהה פעולה (reqId) לא תקין');
-  const need = M.ACT.includes(kind) ? 'l' : kind === 'low' || kind === 'exp' ? 'p' : kind === 'rep' ? 'c' : null;
-  if (!need) throw bad('bad-kind', 'סוג מייל לא מוכר');
+  const op = input.op === undefined ? 'send' : input.op;
+  if (!['send', 'text'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
+  if (input.ch !== undefined && !['mail', 'wa'].includes(input.ch)) throw bad('bad-ch', 'ערוץ לא תקין (mail / wa)');
+  // ווצאפ ידני = wa.me בממשק: השרת רק מחזיר את הטקסט (גם ch:'wa' בלי op)
+  const text = op === 'text' || input.ch === 'wa';
+  if (!text && (typeof input.reqId !== 'string' || !REQ_RE.test(input.reqId))) throw bad('bad-req', 'מזהה פעולה (reqId) לא תקין');
+  if (text && input.reqId !== undefined && (typeof input.reqId !== 'string' || !REQ_RE.test(input.reqId))) throw bad('bad-req', 'מזהה פעולה (reqId) לא תקין');
+  const need = M.ACT.includes(kind) ? 'l' : kind === 'low' || kind === 'exp' ? 'p' : ['rep', 'link', 'pl'].includes(kind) ? 'c' : null;
+  if (!need) throw bad('bad-kind', 'סוג הודעה לא מוכר');
   for (const k of ['l', 'p', 'c']) if ((k === need) !== (input[k] !== undefined)) throw bad('bad-input', 'חסר מזהה או שיש מזהה מיותר');
   if (typeof input[need] !== 'string' || !ID_RE.test(input[need])) throw bad('bad-id', 'מזהה לא תקין');
-  if ((kind === 'void' || kind === 'adj') && who.role !== 'manager') throw deny('not-manager', 'הפעולה זמינה למנהל בלבד');
+  // מחירון: t = מפתח סוג (רשות, '' = כל החבילות), d = הנחה באחוזים 0–100 (רשות). רק בסוג pl
+  if (kind !== 'pl' && (input.t !== undefined || input.d !== undefined)) throw bad('bad-input', 'שדה לא מוכר לסוג הזה');
+  if (input.t !== undefined && (typeof input.t !== 'string' || !/^[A-Za-z0-9_]{0,30}$/.test(input.t))) throw bad('bad-input', 'סוג חבילה לא תקין');
+  if (input.d !== undefined && !(typeof input.d === 'number' && Number.isFinite(input.d) && input.d >= 0 && input.d <= 100)) throw bad('bad-input', 'הנחה לא תקינה (0–100)');
+  if (['void', 'adj', 'link', 'pl'].includes(kind) && who.role !== 'manager') throw deny('not-manager', 'הפעולה זמינה למנהל בלבד');
+  const o = { bizId: who.bizId, kind, [need]: input[need], by: who.uid, now: Date.now() };
+  if (kind === 'pl') Object.assign(o, { t: input.t || '', d: input.d || 0 });
+  if (text) return Object.assign({ ok: true }, await M.textOf(db, o));
+  // בלי ערוץ מפורש (טיוטת "לשאול" / שליחה חוזרת) – לפי ערוץ הלקוח, וכפוף למצב הכבוי. ch:'mail' – שליחה ידנית, גם כשהמצב האוטומטי כבוי
   const cs = await db.doc('spcfg/main').get();
-  if (kind !== 'rep' && M.mailCfg(cs.exists ? cs.get('mail') : null).modes[kind] === 'off') throw pre('mail-off', 'המייל לסוג הפעולה הזה כבוי בהגדרות המייל');
-  const r = await M.deliver(db, { bizId: who.bizId, kind, [need]: input[need], mid: 's_' + input.reqId, by: who.uid, now: Date.now() });
+  if (input.ch === undefined && M.KINDS.includes(kind) && M.mailCfg(cs.exists ? cs.get('mail') : null).modes[kind] === 'off') throw pre('mail-off', 'המייל לסוג הפעולה הזה כבוי בהגדרות המייל');
+  const r = await M.deliver(db, Object.assign(o, { mid: 's_' + input.reqId, auto: false }, input.ch === 'mail' ? { ch: 'mail' } : {}));
   if (r.st === 'dup') return { ok: true, st: 'dup', dup: true };
   return Object.assign({ ok: true }, r);
 }

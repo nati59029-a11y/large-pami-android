@@ -12,6 +12,12 @@
 //   deliver(db, o)     – שליחה אחת (גם spSend ו-spDaily של שלב 6): o = { bizId, kind, l?, p?, c?, mid, by, now, days? }.
 //                        mid = מזהה מסמך ב-spm – שמור מראש (create), כך שאותה שליחה לא יוצאת פעמיים (ניסיון חוזר → { st:'dup' }).
 //
+//
+// ערוץ לכל לקוח (המשך 29.11): spc/{id}.ch = 'mail' | 'wa' | 'both' | 'none' (lib/sp-wa.js chOf – בלי שדה: 'mail' אם יש em, אחרת 'none').
+//   deliver מנתב לפי הערוץ: ווצאפ = תבנית Meta (spcfg/main.wa.tpl[kind]) דרך WhatsApp Business של העסק (sp-wa.viaWa). אין חיבור / אין תבנית /
+//   השליחה נכשלה / עצור / מגבלה → גיבוי למייל (אם יש em ו-noMail כבוי). 'both' = שני הערוצים (ווצאפ ב-spm/{mid}_w, מייל ב-spm/{mid}).
+//   o.ch:'mail' – מייל בלבד (שליחה ידנית). textOf – הטקסט המוכן ל-wa.me (שליחה ידנית בווצאפ), בלי שליחה.
+//   סוגים נוספים ל-spSend: link (קישור לאזור האישי – רק קישור פעיל שהמנהל יצר), pl (מחירון, plMsg של המקור; t = סוג, d = הנחה %).
 // כללים:
 //   - הנמען רק מכתובת המייל במסמך הלקוח (spc/{id}.em), ורק אם noMail כבוי והלקוח לא נמחק. אין כתובת מהאפליקציה.
 //   - Gmail של העסק קודם (spcfg/main.gm.st === 'ok', אסימון מוצפן ב-private/sp_gsend). From = הכתובת שחוברה.
@@ -30,18 +36,22 @@ const logger = require('firebase-functions/logger');
 const { getFirestore } = require('firebase-admin/firestore');
 const G = require('./sec-google');
 const C = require('./sp-calc');
+const W = require('./sec-wa');
+const WA = require('./sp-wa');
 
 const MAIL_USER = defineSecret('MAIL_USER');
 const MAIL_APP_PASSWORD = defineSecret('MAIL_APP_PASSWORD');
 const MAIL_HOST = defineString('MAIL_HOST', { default: 'smtp.gmail.com', description: 'שרת SMTP למייל ההזמנה (למשל smtp.resend.com)' });
 const MAIL_PORT = defineString('MAIL_PORT', { default: '465', description: 'פורט SMTP: 465/2465 (SSL) או 587/2587 (STARTTLS)' });
 const MAIL_FROM = defineString('MAIL_FROM', { default: '', description: 'כתובת השולח. ריק = MAIL_USER' });
-// הסודות שכל פונקציה ששולחת מייל ללקוח צריכה (Gmail + SMTP)
-const SECRETS = [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET, MAIL_USER, MAIL_APP_PASSWORD];
+const WA_ACCESS_TOKEN = defineSecret('WA_ACCESS_TOKEN'); // אותו סוד של המזכירה (secretary-wa.js, ar.js)
+// הסודות שכל פונקציה ששולחת הודעה ללקוח צריכה (Gmail + SMTP + ווצאפ)
+const SECRETS = [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET, MAIL_USER, MAIL_APP_PASSWORD, WA_ACCESS_TOKEN];
 
 const TOK = 'private/sp_gsend';
 const ACT = ['use', 'load', 'void', 'adj'];
 const KINDS = ['use', 'load', 'void', 'adj', 'low', 'exp'];
+const SEND_KINDS = ['use', 'load', 'void', 'adj', 'low', 'exp', 'rep', 'link', 'pl']; // spSend (link, pl – ידני בלבד)
 const MODES = ['auto', 'ask', 'off'];
 const DEF = Object.freeze({ modes: { use: 'ask', load: 'ask', void: 'ask', adj: 'ask', low: 'off', exp: 'off' }, inc: { bal: true, hist: true, exp: true, link: true }, name: '' });
 const LIMITS = [{ k: 'h', win: 3600e3, max: 30 }, { k: 'd', win: 864e5, max: 200 }];
@@ -99,6 +109,8 @@ function defaultDeps() {
     smtp: () => { try { return { host: MAIL_HOST.value(), port: MAIL_PORT.value(), from: MAIL_FROM.value() }; } catch (e) { return {}; } },
     transport: (cfg) => require('nodemailer').createTransport(cfg),
     push: pushMgrs,
+    waToken: () => { try { return WA_ACCESS_TOKEN.value() || ''; } catch (e) { return ''; } },
+    waSend: undefined, // undefined = sec-wa.send (בבדיקות – wa-mock דרך WA_GRAPH_BASE)
   };
 }
 const deps = () => Object.assign(defaultDeps(), OVR);
@@ -144,7 +156,7 @@ async function takeRate(bizId, now) {
 // ---------- תוכן (התבניות של המקור: useMsg, renewMsg, repMsg) ----------
 const m = (ag) => C.fmt(Number(ag) || 0);
 const opM = (l) => (l.actName ? `${l.qty} × ${l.actName}` : `${l.qty} דפי ${l.size} ${l.mode === 'c' ? 'צבע' : 'ש״ל'}`);
-const SUBJ = { use: 'עדכון הדפסה ויתרה', load: 'חבילת הדפסה חדשה', void: 'ביטול רישום הדפסה', adj: 'עדכון בחבילת ההדפסה', low: 'היתרה בחבילת ההדפסה עומדת להיגמר', exp: 'תוקף חבילת ההדפסה מסתיים בקרוב', rep: 'עדכון פעילות בחבילות ההדפסה', test: 'בדיקת חיבור' };
+const SUBJ = { use: 'עדכון הדפסה ויתרה', load: 'חבילת הדפסה חדשה', void: 'ביטול רישום הדפסה', adj: 'עדכון בחבילת ההדפסה', low: 'היתרה בחבילת ההדפסה עומדת להיגמר', exp: 'תוקף חבילת ההדפסה מסתיים בקרוב', rep: 'עדכון פעילות בחבילות ההדפסה', link: 'האזור האישי שלך', pl: 'מחירון מיוחד', test: 'בדיקת חיבור' };
 const UNSUB = 'לא רוצים לקבל מאיתנו מיילים? השיבו למייל הזה ונסיר אתכם מהרשימה.';
 const escH = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const htmlOf = (text) => '<div dir="rtl" style="font-family:Arial,sans-serif;white-space:pre-wrap;line-height:1.6">' + escH(text) + '</div>';
@@ -167,7 +179,39 @@ async function linkFor(db, bizId, cid) {
   } catch (e) { logger.warn('sp-mail: link failed', { name: e && e.name }); }
   return '';
 }
-// טוען את הנתונים ובונה { cust, subj, text } – או { why } כשאין מה לשלוח
+// מחירון (plMsg של המקור): t = מפתח סוג ('' = כל החבילות), d = הנחה באחוזים 0–100. ערכי המחירון בשקלים (spcfg/main.types/items). מחזיר { text, line }
+const sh = (v) => '₪' + (Number(v) || 0).toFixed(2);
+const ICONS = { basic: '🖨️', inst: '🏫', ads: '📢', bw: '⚫' };
+const icOf = (k, P) => (P && typeof P.ic === 'string' && P.ic) || ICONS[k] || '📦';
+const modeL = (v) => (v === 'unit' ? 'ליחידה' : 'לכל דף A4 (A3 כפול)');
+function rateRows(P, d) {
+  const r = [], f = (v) => sh(v * (1 - d));
+  if (P.c != null) { r.push(['הדפסת צבע A4', f(P.c)]); r.push(['הדפסת צבע A3', f(P.a3c != null ? P.a3c : P.c * 2)]); }
+  if (P.b != null) { r.push(['הדפסה שחור־לבן A4', f(P.b)]); r.push(['הדפסה שחור־לבן A3', f(P.b * 2)]); }
+  if (P.c != null && P.b == null && !P.thin) r.push(['נייר כרומו דק', 'כלול בחבילה']);
+  else if (P.thin > 0) r.push(['תוספת נייר כרומו דק (לדף A4)', '+' + f(P.thin)]);
+  if (P.thick > 0) r.push(['תוספת נייר כרומו עבה (לדף A4)', '+' + f(P.thick)]);
+  return r;
+}
+function plText(cfgD, name, t, dPct) {
+  const types = isObj(cfgD.types) && Object.keys(cfgD.types).length ? cfgD.types : C.defTypes();
+  const items = Array.isArray(cfgD.items) ? cfgD.items : [];
+  const d = Math.min(100, Math.max(0, Number(dPct) || 0)) / 100;
+  const ks = t && types[t] ? [t] : Object.keys(types);
+  let s = `שלום ${name},\nמחירון מיוחד עבורך` + (d > 0 ? `\nהנחה מיוחדת: ${Math.round(d * 100)}%` : '') + '\n(המחירים לפני מע״מ)';
+  ks.forEach((x) => {
+    const P = types[x], pr = P.price * (1 - d);
+    s += `\n\n${icOf(x, P)} ${P.n} – ${sh(pr)}${d > 0 ? ` (במקום ${sh(P.price)})` : ''} · ${sh(pr * (1 + C.VAT))} כולל מע״מ\n` + rateRows(P, d).map(([a, b]) => `• ${a}: ${b}`).join('\n') + `\n• תוקף ${C.YEARS} שנים · עד ${P.pay || 1} תשלומים`;
+    const L = items.filter((i) => i.pk === x);
+    if (L.length) s += '\nמוצרים נוספים:\n' + L.map((i) => `• ${i.name}: ${sh(i.price * (1 - d))} ${modeL(i.mode)}`).join('\n');
+  });
+  const g = items.filter((i) => !i.pk);
+  if (g.length) s += '\n\nתוספות לכל החבילות:\n' + g.map((i) => `• ${i.name}: ${sh(i.price * (1 - d))} ${modeL(i.mode)}`).join('\n');
+  const line = ks.map((x) => `${types[x].n} – ${sh(types[x].price * (1 - d))}`).join(' · ') + (d > 0 ? ` (הנחה ${Math.round(d * 100)}%)` : '') + ' + מע״מ';
+  return { text: s, line };
+}
+// טוען את הנתונים ובונה { cust, subj, body, vals, fromName, replyTo } – בלי בדיקת ערוץ/נמען (mailTo / sp-wa בודקים) – או { why } כשאין מה לשלוח.
+// body = התוכן + חתימה (ווצאפ ידני / wa.me); המייל = body + שורת הסרה (mailText). vals = ערכי הפרמטרים לתבנית ווצאפ (sp-wa.PARAMS)
 async function compose(db, o, cfgD, today) {
   const mc = mailCfg(cfgD.mail), inc = mc.inc;
   const biz = isObj(cfgD.biz) ? cfgD.biz : {};
@@ -188,11 +232,9 @@ async function compose(db, o, cfgD, today) {
   const cs = await db.doc('spc/' + cid).get();
   if (!cs.exists || cs.get('off') === true) return { why: 'no-cust' };
   const cust = cs.data();
-  if (cust.noMail === true) return { why: 'no-mail' };
-  const to = G.addrOf(cust.em);
-  if (!to) return { why: 'no-addr' };
   const name = String(cust.n || '').replace(/[\r\n]+/g, ' ').slice(0, 80);
   const tn = p ? p.tn || '' : '';
+  const vals = { n: name, biz: bname, tn, bal: p ? m(p.bal) : '', exp: p ? p.exp || '' : '' };
   const balL = p && inc.bal ? `\n\nיתרתך: ${m(p.bal)}` : '';
   const expL = p && inc.exp ? `\nהחבילה בתוקף עד: ${p.exp}` : '';
   let t;
@@ -200,34 +242,59 @@ async function compose(db, o, cfgD, today) {
     let hist = '';
     if (inc.hist) { const L = (await packHist(db, l.p)).slice(0, 5); if (L.length) hist = '\n\nהיסטוריה אחרונה:\n' + L.map((x) => `• ${day(x)} – ${opM(x)} – ${m(x.cost)}`).join('\n'); }
     t = `שלום ${name},\nהשתמשת כעת בחבילת ההדפסה (${tn}) בסך ${m(l.cost)} – ${opM(l)}.` + balL + expL + hist;
+    Object.assign(vals, { what: opM(l), amt: m(l.cost) });
   } else if (o.kind === 'load') {
     t = `שלום ${name},\nתודה שרכשת חבילת הדפסה (${tn}) בסך ${m(l.amt)}.` + balL + expL;
+    vals.amt = m(l.amt);
   } else if (o.kind === 'void') {
     const os = l.of ? await db.doc('spl/' + l.of).get() : null;
-    const what = os && os.exists ? ' (' + opM(os.data()) + ')' : '';
-    t = `שלום ${name},\nבוטל רישום הדפסה${what} בסך ${m(l.cost)}, והסכום הוחזר לחבילת ההדפסה שלך (${tn}).` + balL + expL;
+    const w = os && os.exists ? opM(os.data()) : '';
+    t = `שלום ${name},\nבוטל רישום הדפסה${w ? ' (' + w + ')' : ''} בסך ${m(l.cost)}, והסכום הוחזר לחבילת ההדפסה שלך (${tn}).` + balL + expL;
+    Object.assign(vals, { what: w || 'רישום הדפסה', amt: m(l.cost) });
   } else if (o.kind === 'adj') {
+    const ch = `${l.amt > 0 ? '+' : '−'}${m(Math.abs(l.amt || 0))}`;
     t = l.to ? `שלום ${name},\nחבילת ההדפסה (${tn}) הועברה לחשבון שלך.` + balL + expL
-      : `שלום ${name},\nעודכנה היתרה בחבילת ההדפסה שלך (${tn}): ${l.amt > 0 ? '+' : '−'}${m(Math.abs(l.amt))}.` + balL + expL;
+      : `שלום ${name},\nעודכנה היתרה בחבילת ההדפסה שלך (${tn}): ${ch}.` + balL + expL;
+    Object.assign(vals, { what: l.to ? 'החבילה הועברה לחשבון שלך' : 'עדכון יתרה ' + ch, amt: l.to ? '' : ch });
   } else if (o.kind === 'low') {
-    t = `שלום ${name},\nיתרת חבילת ההדפסה שלך (${tn}) ירדה ל־${m(p.bal)} בלבד – כ־${p.price ? Math.round((p.bal / p.price) * 100) : 0}% מהחבילה.\nהתוקף עד: ${p.exp}\n\nהאם תרצה לחדש את החבילה?\nנשמח לעמוד לרשותך.`;
+    const pct = p.price ? Math.round((p.bal / p.price) * 100) : 0;
+    t = `שלום ${name},\nיתרת חבילת ההדפסה שלך (${tn}) ירדה ל־${m(p.bal)} בלבד – כ־${pct}% מהחבילה.\nהתוקף עד: ${p.exp}\n\nהאם תרצה לחדש את החבילה?\nנשמח לעמוד לרשותך.`;
+    vals.pct = pct + '%';
   } else if (o.kind === 'exp') {
     const dl = Number.isInteger(o.days) ? o.days : C.daysLeft(p.exp, today);
     t = `שלום ${name},\nתוקף חבילת ההדפסה שלך (${tn}) מסתיים בעוד ${dl} ימים (${p.exp}).` + (inc.bal ? `\nיתרה: ${m(p.bal)}` : '') + '\n\nכדאי לנצל את היתרה לפני שהתוקף יסתיים.';
+    vals.days = String(dl);
   } else if (o.kind === 'rep') {
     const ps = (await db.collection('spp').where('c', '==', cid).limit(100).get()).docs.map((x) => x.data());
     const lv = ps.filter((x) => C.live(x, today));
     const lg = (await db.collection('spl').where('c', '==', cid).limit(300).get()).docs.map((x) => x.data()).filter((x) => x.k === 'use' && x.void !== true).sort((a, b) => (b.at || 0) - (a.at || 0));
-    t = `שלום ${name},\nעדכון פעילות בחבילות ההדפסה שלך:\n\nיתרה כוללת: ${m(lv.reduce((a, x) => a + (x.bal || 0), 0))}\nסה״כ נוצל: ${m(lg.reduce((a, x) => a + (x.cost || 0), 0))}`;
+    const tot = m(lv.reduce((a, x) => a + (x.bal || 0), 0)), used = m(lg.reduce((a, x) => a + (x.cost || 0), 0));
+    t = `שלום ${name},\nעדכון פעילות בחבילות ההדפסה שלך:\n\nיתרה כוללת: ${tot}\nסה״כ נוצל: ${used}`;
     lv.forEach((x) => { t += `\n• ${x.tn || ''}: יתרה ${m(x.bal)}, בתוקף עד ${x.exp}`; });
     if (inc.hist && lg.length) t += '\n\nהדפסות אחרונות:\n' + lg.slice(0, 8).map((x) => `• ${day(x)} – ${opM(x)} – ${m(x.cost)}`).join('\n');
+    Object.assign(vals, { tot, used });
+  } else if (o.kind === 'link') {
+    t = `שלום ${name},\nזה הקישור לאזור האישי שלך – שם אפשר לראות את היתרה ואת היסטוריית ההדפסות:`;
+  } else if (o.kind === 'pl') {
+    const pl = plText(cfgD, name, o.t, o.d);
+    t = pl.text; vals.pl = pl.line;
   } else return { why: 'bad-kind' };
-  const lnk = inc.link ? await linkFor(db, o.bizId, cid) : '';
-  if (lnk) t += '\n\nהאזור האישי שלך (יתרה והיסטוריה): ' + lnk;
+  // קישור לאזור האישי: בסוג link – תמיד (בלי קישור פעיל אין מה לשלוח); בשאר – לפי inc.link
+  const lnk = o.kind === 'link' || o.kind !== 'pl' ? await linkFor(db, o.bizId, cid) : '';
+  if (o.kind === 'link') { if (!lnk) return { why: 'no-link' }; t += '\n' + lnk; } else if (lnk && inc.link && o.kind !== 'pl') t += '\n\nהאזור האישי שלך (יתרה והיסטוריה): ' + lnk;
+  vals.link = lnk;
   const sig = [bname, G.hdr(biz.phone || '')].filter(Boolean).join(' · ');
-  const text = (t + '\n\n' + sig + '\n\n' + UNSUB).slice(0, TEXT_MAX);
-  return { cust: Object.assign({ id: cid }, cust), to, subj: SUBJ[o.kind] + ' – ' + bname, text, fromName: mc.name || bname, replyTo: G.addrOf(biz.email) };
+  const body = (t + '\n\n' + sig).slice(0, TEXT_MAX - UNSUB.length - 2);
+  const subj = o.kind === 'pl' ? 'מחירון מיוחד – ' + bname : SUBJ[o.kind] + ' – ' + bname;
+  return { cust: Object.assign({ id: cid }, cust), subj, body, vals, fromName: mc.name || bname, replyTo: G.addrOf(biz.email) };
 }
+// מייל ללקוח: רק מכתובת הכרטיס, ורק אם noMail כבוי
+function mailTo(cust) {
+  if (cust.noMail === true) return { why: 'no-mail' };
+  const to = G.addrOf(cust.em);
+  return to ? { to } : { why: 'no-addr' };
+}
+const mailText = (body) => body + '\n\n' + UNSUB;
 
 // ---------- שליחה ----------
 // החיבור פג: פעם אחת בלבד (רק אם היה 'ok') – סימון, יומן והתראה למנהלים
@@ -293,21 +360,80 @@ async function sendMsg(db, bizId, cfgD, msg, now) {
   const s = await viaSmtp(msg, (gm && gm.addr) || msg.replyTo || '');
   return { ok: s.ok, via: 'smtp', why: [gw, s.ok ? '' : s.why].filter(Boolean).join(',') };
 }
+// הערוצים לשליחה: o.ch === 'mail' → מייל בלבד (שליחה ידנית). אחרת לפי ערוץ הלקוח (sp-wa.chOf).
+// 'none' שנשמר במפורש → אין שליחה. לקוח בלי שדה – כמו קודם: מייל (ואם אין כתובת – none/no-addr)
+function routeOf(o, cust) {
+  if (o.ch === 'mail') return ['mail'];
+  const ch = WA.chOf(cust);
+  if (ch === 'wa') return ['wa'];
+  if (ch === 'both') return ['wa', 'mail'];
+  if (ch === 'none' && WA.chSet(cust)) return [];
+  return ['mail'];
+}
+// מייל אחד (אחרי שה-spm נשמר): { ok, via, why, to?, none? }
+async function mailOne(db, o, cfgD, msg, now) {
+  const mt = mailTo(msg.cust);
+  if (mt.why) return { ok: false, via: '', why: mt.why, none: true };
+  if (!(await takeRate(o.bizId, now))) return { ok: false, via: '', why: 'rate', to: mt.to };
+  const r = await sendMsg(db, o.bizId, cfgD, { to: mt.to, subj: msg.subj, text: mailText(msg.body), fromName: msg.fromName, replyTo: msg.replyTo }, now);
+  return { ok: r.ok, via: r.via, why: r.why, to: mt.to };
+}
+const waOne = (db, o, cfgD, msg, now) => {
+  const D = deps();
+  return WA.viaWa(db, { kind: o.kind, ph: msg.cust.ph, vals: msg.vals, cfgD, auto: o.auto !== false, by: o.by || '', now, token: D.waToken(), send: D.waSend });
+};
+// o = { bizId, kind, l? | p? | c?, mid, by, now, days?, ch?:'mail', auto?:bool (ברירת מחדל true – "עצור הכל" של ווצאפ חל), t?, d? (מחירון) }
+// מייל בלבד → { st:'sent', via } / { st:'fail', via, why } / { st:'none', why } / { st:'dup' } – בדיוק כמו קודם.
+// עם ווצאפ → { st, via ('wa' | 'gmail' | 'smtp' | 'wa+gmail' …), why?, wa:{ ok, why? }, mail?:{ ok, via?, why? }, fb?:true (גיבוי למייל) }
 async function deliver(db, o) {
   const now = o.now || Date.now();
   const cs = await db.doc('spcfg/main').get();
   const cfgD = cs.exists ? cs.data() || {} : {};
   const msg = await compose(db, o, cfgD, C.ilDay(now));
   if (msg.why) return { st: 'none', why: msg.why };
+  const route = routeOf(o, msg.cust);
+  if (!route.length) return { st: 'none', why: 'ch-none' };
+  const mailOnly = route.length === 1 && route[0] === 'mail';
+  const mt = mailTo(msg.cust);
+  if (mailOnly && mt.why) return { st: 'none', why: mt.why };
   const ref = db.doc('spm/' + o.mid);
-  try { await ref.create({ c: msg.cust.id, kind: o.kind, to: msg.to, via: '', at: now, ok: false, why: 'pend', by: o.by || '' }); } catch (e) {
+  try { await ref.create({ c: msg.cust.id, kind: o.kind, to: mailOnly ? mt.to : '', via: '', at: now, ok: false, why: 'pend', by: o.by || '' }); } catch (e) {
     if (e && (e.code === 6 || /already exists/i.test(String(e.message)))) return { st: 'dup' };
     throw e;
   }
-  if (!(await takeRate(o.bizId, now))) { await ref.update({ why: 'rate' }); return { st: 'fail', why: 'rate' }; }
-  const r = await sendMsg(db, o.bizId, cfgD, msg, now);
-  await ref.update({ via: r.via, ok: r.ok, why: r.why });
-  return r.ok ? { st: 'sent', via: r.via } : { st: 'fail', via: r.via, why: r.why };
+  if (mailOnly) {
+    const r = await mailOne(db, o, cfgD, msg, now);
+    if (r.why === 'rate' && !r.via) { await ref.update({ why: 'rate' }); return { st: 'fail', why: 'rate' }; }
+    await ref.update({ via: r.via, ok: r.ok, why: r.why });
+    return r.ok ? { st: 'sent', via: r.via } : { st: 'fail', via: r.via, why: r.why };
+  }
+  const w = await waOne(db, o, cfgD, msg, now);
+  const wa = w.ok ? { ok: true } : { ok: false, why: w.why };
+  if (route.length === 2) {
+    // שניהם: ווצאפ ב-spm/{mid}_w, מייל ב-spm/{mid}. המייל יוצא בכל מקרה – אין גיבוי נוסף (אין כפילות)
+    await db.doc('spm/' + o.mid + '_w').set({ c: msg.cust.id, kind: o.kind, to: w.to, via: 'wa', at: now, ok: w.ok, why: w.ok ? '' : w.why, by: o.by || '' });
+    const r = await mailOne(db, o, cfgD, msg, now);
+    await ref.update({ to: r.to || '', via: r.via, ok: r.ok, why: r.why });
+    const mail = r.ok ? { ok: true, via: r.via } : { ok: false, via: r.via, why: r.why };
+    const via = [w.ok ? 'wa' : '', r.ok ? r.via : ''].filter(Boolean).join('+');
+    return Object.assign({ st: w.ok || r.ok ? 'sent' : 'fail', via, wa, mail }, w.ok || r.ok ? {} : { why: r.why === 'rate' ? 'rate' : 'wa:' + w.why + ',' + r.why });
+  }
+  if (w.ok) { await ref.update({ to: w.to, via: 'wa', ok: true, why: '' }); return { st: 'sent', via: 'wa', wa }; }
+  // ווצאפ בלבד ונכשל → גיבוי למייל (אם יש כתובת ו-noMail כבוי)
+  const r = await mailOne(db, o, cfgD, msg, now);
+  if (r.none) { await ref.update({ to: w.to, via: 'wa', ok: false, why: 'wa:' + w.why + ',' + r.why }); return { st: 'fail', via: 'wa', why: w.why, wa, mail: { ok: false, why: r.why } }; }
+  await ref.update({ to: r.to, via: r.via, ok: r.ok, why: ['wa:' + w.why, r.ok ? '' : r.why].filter(Boolean).join(','), fb: true });
+  const mail = r.ok ? { ok: true, via: r.via } : { ok: false, via: r.via, why: r.why };
+  return Object.assign({ st: r.ok ? 'sent' : 'fail', via: r.via, wa, mail, fb: true }, r.ok ? {} : { why: r.why === 'rate' ? 'rate' : r.why });
+}
+
+// טקסט מוכן לשליחה ידנית בווצאפ (wa.me) – בלי שליחה ובלי רישום. הנמען מכרטיס הלקוח בלבד
+async function textOf(db, o) {
+  const cs = await db.doc('spcfg/main').get();
+  const cfgD = cs.exists ? cs.data() || {} : {};
+  const msg = await compose(db, o, cfgD, C.ilDay(o.now || Date.now()));
+  if (msg.why) return { st: 'none', why: msg.why };
+  return { st: 'text', kind: o.kind, subj: msg.subj, text: msg.body, wa: W.waNum(msg.cust.ph) || '', ch: WA.chOf(msg.cust) };
 }
 
 // ---------- נקודת ההרחבה של sp.js ----------
@@ -330,13 +456,17 @@ async function after(info) {
   if (mode === 'ask') {
     const msg = await compose(db, { kind: info.kind, l: info.l, bizId: info.bizId }, cfgD, C.ilDay(now));
     if (msg.why) return { st: 'none', why: msg.why };
-    return { st: 'ask', kind: info.kind, l: info.l, subj: msg.subj, text: msg.text };
+    const route = routeOf({}, msg.cust);
+    if (!route.length) return { st: 'none', why: 'ch-none' };
+    const mt = mailTo(msg.cust);
+    if (route.length === 1 && route[0] === 'mail' && mt.why) return { st: 'none', why: mt.why };
+    return { st: 'ask', kind: info.kind, l: info.l, subj: msg.subj, text: mailText(msg.body), ch: WA.chOf(msg.cust) };
   }
   if (want.skip === true) return { st: 'skip' };
-  return deliver(db, { bizId: info.bizId, kind: info.kind, l: info.l, mid: 'a_' + info.l, by: info.uid, now });
+  return deliver(db, { bizId: info.bizId, kind: info.kind, l: info.l, mid: 'a_' + info.l, by: info.uid, now, auto: true });
 }
 
 module.exports = {
-  after, cfgMail, mailCfg, gmOf, deliver, compose, linkFor, sendMsg, viaGmail, viaSmtp, markExpired, takeRate, notify, setDeps,
-  SECRETS, TOK, KINDS, ACT, DEF, LIMITS, keyOf, htmlOf,
+  after, cfgMail, mailCfg, gmOf, deliver, compose, textOf, mailTo, mailText, routeOf, plText, linkFor, sendMsg, viaGmail, viaSmtp, markExpired, takeRate, notify, setDeps,
+  SECRETS, TOK, KINDS, SEND_KINDS, ACT, DEF, LIMITS, keyOf, htmlOf,
 };

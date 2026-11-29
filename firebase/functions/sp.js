@@ -5,24 +5,26 @@
 // כסף: אגורות (שלמים) בלבד. העלות מחושבת רק כאן (lib/sp-calc.js, זהה ל-cost() של המקור), בטרנזקציה, עם reqId:
 //   אותו reqId פעמיים = פעולה אחת (התשובה השנייה dup:true ולא מחייבת שוב). reqId של פעולה אחרת = reqid-reused.
 //
-// spCust({ op:'add', n, ph?, em?, noMail?, reqId }) → { ok, id, dup? }            – מנהל / עובד sp. מזהה: 'c_' + reqId
-// spCust({ op:'set', id, n?, ph?, em?, noMail? }) → { ok, id }                   – מנהל / עובד sp
+// spCust({ op:'add', n, ph?, em?, noMail?, ch?, reqId }) → { ok, id, dup? }       – מנהל / עובד sp. מזהה: 'c_' + reqId
+// spCust({ op:'set', id, n?, ph?, em?, noMail?, ch? }) → { ok, id }              – מנהל / עובד sp. ch: 'mail'|'wa'|'both'|'none' (bad-ch)
 // spCust({ op:'del', id }) → { ok, id }                                          – מנהל. מחיקה רכה (off:true); לקוח עם כרטיסיות – has-packs
-// spCfgSet({ types?, items?, biz?, mail? }) → { ok, keys }                       – מנהל. types מחליף את כל המפה; סוג שנמכר ממנו – type-in-use
+// spCfgSet({ types?, items?, biz?, mail?, wa? }) → { ok, keys }                       – מנהל. types מחליף את כל המפה; סוג שנמכר ממנו – type-in-use
 // spLoad({ c | cust:{n,ph?,em?,noMail?}, t, start?, reqId, mail? }) → { ok, id, p, c, price, bal, exp, dup? } – מכירת כרטיסייה. מנהל / עובד sp
 // spUse({ p, size, mode, paper, qty, act?, item?, iq?, note?, reqId, mail? }) → { ok, id, cost, bal, low, dup? } – רישום הדפסה. מנהל / עובד sp
 // spVoid({ l, note?, reqId, mail? }) → { ok, id, cost, bal, dup? }                – ביטול הדפסה (רק k:'use', פעם אחת). מנהל
 // spAdj({ p, delta, note, reqId, mail? }) → { ok, id, bal, dup? }                 – תיקון יתרה (אגורות, ±). מנהל. יתרה שלילית – neg-balance
 // spAdj({ p, to, note?, reqId, mail? }) → { ok, id, c, dup? }                     – העברת כרטיסייה ללקוח אחר. מנהל
 // spImport({ mode:'c'|'p', rows:[[...]], line0?, reqId }) → { ok, added, made, skipped, err:[...], dup? } – ייבוא CSV (עד 100 שורות לקריאה). מנהל
+//   לקוחות (mode 'c'): שם, טלפון, אימייל, ערוץ (רשות: מייל / וואטסאפ / שניהם / בלי, או mail/wa/both/none; ריק – לא נשמר)
 //
 // מבנה הנתונים (01-תוכנית.md, "מבנה נתונים"):
-//   spc/{id}  { n, ph, em, noMail, at, by, ut?, uby?, off?, offAt?, offBy?, imp? }
+//   spc/{id}  { n, ph, em, noMail, ch?, at, by, ut?, uby?, off?, offAt?, offBy?, imp? }
 //   spp/{id}  { c, t, tn, start, exp, price, bal, pay, nt:{}, at, by, ut?, owners?:[{from,to,at,by}], imp? }   (price, bal – אגורות)
 //   spl/{id}  { p, c, k:'use'|'load'|'void'|'adj'|'imp', amt (שינוי היתרה, אגורות, ±), bal (היתרה אחרי), at, by, reqId, note?,
 //              use: size, mode, paper, qty, cost, act?, actName?, item?, itemName?, iq?, void?, voidAt?, voidBy?, voidId?;  void: of, cost;
 //              adj: from?, to?;  load: tn, imp?;  imp (סיכום ייבוא, amt 0): mode, added, made, skipped, errN }
-//   spcfg/main { types, items, biz, mail?, gm? (שלב 4), ut, uby }
+//   spcfg/main { types, items, biz, mail?, gm? (שלב 4), wa? (תבניות ווצאפ, lib/sp-wa.js), ut, uby }
+//   ch (ערוץ ההודעות, המשך 29.11) – נשמר רק כשנבחר במפורש (spCust / לקוח חדש ב-spLoad / עמודה 4 בייבוא לקוחות). חסר = 'mail' אם יש em, אחרת 'none' (מחושב, לא נכתב)
 // מזהי מסמכים: 'r_' + reqId לרשומת היומן של הפעולה; מכירה: 'p_' + reqId (כרטיסייה), 'c_' + reqId (לקוח חדש); ייבוא: 'i_' + reqId + '_' + n.
 //
 // נקודת הרחבה למיילים (שלב 4, lib/sp-mail.js – אם קיים): אחרי שהטרנזקציה נשמרה, ורק בפעולה חדשה (לא dup):
@@ -101,6 +103,9 @@ const numIn = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >=
 const nameOf = (v) => str(v, 80, 'bad-name', 'שם הלקוח חסר או ארוך מדי', true);
 const phoneOf = (v) => { const s = str(v, 20, 'bad-phone', 'טלפון לא תקין'); if (!PH_RE.test(s)) throw bad('bad-phone', 'טלפון לא תקין'); return s; };
 const emailOf = (v) => { const s = str(v, 200, 'bad-email', 'אימייל לא תקין'); if (s && !EM_RE.test(s)) throw bad('bad-email', 'אימייל לא תקין'); return s; };
+// ערוץ ההודעות של הלקוח (המשך 29.11): 'mail' | 'wa' | 'both' | 'none'. חסר = לא נשמר (ברירת מחדל מחושבת ב-lib/sp-wa.js chOf)
+const CHS = ['mail', 'wa', 'both', 'none'];
+const chIn = (v) => { if (!CHS.includes(v)) throw bad('bad-ch', 'ערוץ לא תקין (מייל / וואטסאפ / שניהם / בלי)'); return v; };
 const noteOf = (v, req) => str(v, 200, 'bad-note', req ? 'יש לכתוב סיבה (עד 200 תווים)' : 'ההערה ארוכה מדי (עד 200 תווים)', req);
 // מוציא את input.mail (לשלב 4) – לא חלק מהבדיקות של הפעולה
 function takeMail(input) { const m = input.mail; delete input.mail; return m === undefined ? undefined : m; }
@@ -131,9 +136,10 @@ async function spCust(request) {
   if (op === 'del' && who.role !== 'manager') throw deny('not-manager', 'הפעולה זמינה למנהל בלבד');
   const now = Date.now();
   if (op === 'add') {
-    onlyKeys(input, ['op', 'n', 'ph', 'em', 'noMail', 'reqId']);
+    onlyKeys(input, ['op', 'n', 'ph', 'em', 'noMail', 'ch', 'reqId']);
     const reqId = reqIdOf(input.reqId);
     const doc = { n: nameOf(input.n), ph: phoneOf(input.ph), em: emailOf(input.em), noMail: input.noMail === true, at: now, by: who.uid };
+    if (input.ch !== undefined) doc.ch = chIn(input.ch);
     const ref = db.doc('spc/c_' + reqId);
     const dup = await db.runTransaction(async (tx) => {
       const s = await tx.get(ref);
@@ -144,13 +150,14 @@ async function spCust(request) {
     return Object.assign({ ok: true, id: ref.id }, dup ? { dup: true } : {});
   }
   if (op === 'set') {
-    onlyKeys(input, ['op', 'id', 'n', 'ph', 'em', 'noMail']);
+    onlyKeys(input, ['op', 'id', 'n', 'ph', 'em', 'noMail', 'ch']);
     const id = idOf(input.id);
     const upd = {};
     if (input.n !== undefined) upd.n = nameOf(input.n);
     if (input.ph !== undefined) upd.ph = phoneOf(input.ph);
     if (input.em !== undefined) upd.em = emailOf(input.em);
     if (input.noMail !== undefined) { if (typeof input.noMail !== 'boolean') throw bad('bad-input', 'ערך לא תקין'); upd.noMail = input.noMail; }
+    if (input.ch !== undefined) upd.ch = chIn(input.ch);
     if (!Object.keys(upd).length) throw bad('bad-input', 'אין מה לעדכן');
     const ref = db.doc('spc/' + id);
     await db.runTransaction(async (tx) => {
@@ -244,7 +251,7 @@ function cleanBiz(v) {
 async function spCfgSet(request) {
   const { who, db } = await gate(request, { mgr: true });
   const input = inputObject(request);
-  onlyKeys(input, ['types', 'items', 'biz', 'mail']);
+  onlyKeys(input, ['types', 'items', 'biz', 'mail', 'wa']);
   const ref = db.doc('spcfg/main');
   const cur = cfgFrom(await ref.get());
   const upd = {};
@@ -265,6 +272,7 @@ async function spCfgSet(request) {
     if (!M || typeof M.cfgMail !== 'function') throw pre('mail-not-ready', 'הגדרות המייל עוד לא זמינות');
     upd.mail = await M.cfgMail(input.mail);
   }
+  if (input.wa !== undefined) upd.wa = require('./lib/sp-wa').cfgWa(input.wa);
   const keys = Object.keys(upd);
   if (!keys.length) throw bad('bad-input', 'אין מה לעדכן');
   await ref.set(Object.assign(upd, { ut: Date.now(), uby: who.uid }), { mergeFields: keys.concat(['ut', 'uby']) });
@@ -293,8 +301,9 @@ async function spLoad(request, o) {
   if (input.c !== undefined) cid = idOf(input.c, 'no-cust');
   else if (input.cust && typeof input.cust === 'object' && !Array.isArray(input.cust)) {
     const x = input.cust;
-    for (const k of Object.keys(x)) if (!['n', 'ph', 'em', 'noMail'].includes(k)) throw bad('bad-input', 'שדה לא מוכר בלקוח');
+    for (const k of Object.keys(x)) if (!['n', 'ph', 'em', 'noMail', 'ch'].includes(k)) throw bad('bad-input', 'שדה לא מוכר בלקוח');
     nc = { n: nameOf(x.n), ph: phoneOf(x.ph), em: emailOf(x.em), noMail: x.noMail === true, at: now, by: who.uid };
+    if (x.ch !== undefined) nc.ch = chIn(x.ch);
     cid = 'c_' + reqId;
   } else throw bad('no-cust', 'בחר לקוח או הזן שם לקוח חדש');
 
@@ -456,6 +465,14 @@ async function spAdj(request, o) {
 // spImport – ייבוא לקוחות (mode 'c': שם, טלפון, אימייל) או חבילות (mode 'p': שם לקוח, סוג חבילה, תאריך רכישה, יתרה). מנהל
 // כמו importRows של המקור: שורת כותרת מדולגת; לקוח קיים (שם/טלפון) מדולג; חבילה ללקוח שלא קיים – נוצר לקוח. בלי מיילים.
 // =====================================================================================
+// עמודה רביעית (רשות) בייבוא לקוחות: ערוץ. ריק = לא נשמר (ברירת המחדל המחושבת)
+const CH_IMP = { mail: 'mail', 'מייל': 'mail', 'אימייל': 'mail', email: 'mail', wa: 'wa', whatsapp: 'wa', 'וואטסאפ': 'wa', 'ווצאפ': 'wa', both: 'both', 'שניהם': 'both', none: 'none', 'בלי': 'none', 'ללא': 'none' };
+function chImp(v) {
+  const k = String(v || '').trim().toLowerCase();
+  if (!k) return '';
+  if (!CH_IMP[k]) throw bad('bad-ch', 'ערוץ לא מוכר "' + k.slice(0, 20) + '" (מייל / וואטסאפ / שניהם / בלי)');
+  return CH_IMP[k];
+}
 async function spImport(request, o) {
   const { who, db } = await gate(request, { mgr: true });
   const input = inputObject(request);
@@ -485,9 +502,9 @@ async function spImport(request, o) {
     const err = [];
     let added = 0, skipped = 0, made = 0;
     const base = { at: now, by: who.uid, imp: reqId };
-    const newCust = (i, n, ph, em) => {
+    const newCust = (i, n, ph, em, ch) => {
       const ref = db.doc('spc/i_' + reqId + '_c' + i);
-      tx.create(ref, Object.assign({ n, ph, em, noMail: false }, base));
+      tx.create(ref, Object.assign({ n, ph, em, noMail: false }, ch ? { ch } : {}, base));
       list.push({ id: ref.id, n, ph });
       return ref.id;
     };
@@ -496,10 +513,10 @@ async function spImport(request, o) {
       const name = row[0] || '';
       if (mode === 'c') {
         if (!name) { err.push(`שורה ${ln}: חסר שם`); return; }
-        let n, ph, em;
-        try { n = nameOf(name); ph = phoneOf(row[1] || ''); em = emailOf(row[2] || ''); } catch (e) { err.push(`שורה ${ln}: ${e.message}`); return; }
+        let n, ph, em, ch;
+        try { n = nameOf(name); ph = phoneOf(row[1] || ''); em = emailOf(row[2] || ''); ch = chImp(row[3]); } catch (e) { err.push(`שורה ${ln}: ${e.message}`); return; }
         if (C.findCust(list, n, ph)) { skipped++; return; }
-        newCust(i, n, ph, em); added++;
+        newCust(i, n, ph, em, ch); added++;
         return;
       }
       if (!name) { err.push(`שורה ${ln}: חסר שם לקוח`); return; }

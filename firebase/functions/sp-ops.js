@@ -6,13 +6,13 @@
 //   2. תזכורות מייל ללקוח (sp-mail.deliver) – רק כשהמצב ב-spcfg/main.mail.modes הוא 'auto' (ברירת המחדל 'off'):
 //        low – היתרה 10% ומטה (C.isLow) · exp – 30 יום (e30) ו-7 יום (e7) לפני התוקף. כרטיסייה בלי יתרה / שפג תוקפה – בלי תזכורת.
 //      פעם אחת לכל סף: אחרי שליחה מוצלחת נכתב nt.low / nt.e30 / nt.e7 = true על הכרטיסייה. כרטיסייה שנכנסה ישר לחלון 7 הימים – רק e7 (e30 מסומן "דולג").
-//      לקוח noMail / בלי כתובת / נמחק – לא נשלח ולא מסומן (ינוסה שוב אם יתוקן). כשל שליחה – ניסיון חוזר ביום הבא, עד 3 כשלים לסף (nt.<סף>F);
+//      הניתוב לפי ערוץ הלקוח (spc.ch) – ווצאפ עם גיבוי למייל, ראו lib/sp-mail.js deliver. אין לאן לשלוח (noMail / בלי כתובת / ch:'none' / נמחק) – לא נשלח ולא מסומן (ינוסה שוב אם יתוקן). כשל שליחה – ניסיון חוזר ביום הבא, עד 3 כשלים לסף (nt.<סף>F);
 //      חריגת קצב – עוצרים לעסק להיום בלי לספור כשל. כשל בכרטיסייה אחת לא עוצר את הלולאה.
 //      mid ביומן המיילים: d_<כרטיסייה>_<סף>_<תאריך> – שתי ריצות באותו יום לא שולחות פעמיים.
 //
 // spRestore (onCall, מנהל) – שחזור מגיבוי (שדה spx בקובץ הגיבוי, www/sp-backup.js). יוצר רק רשומות שחסרות (create) – לא דורס ולא מוחק:
 //   spRestore({ s:'spc'|'spp'|'spl'|'cfg', docs:[{ id, d }] }) → { ok, made, dup, bad }   (עד 200 מסמכים בקריאה; cfg – מסמך אחד, id 'main')
-//   כל מסמך עובר אימות מחמיר (שדות מותרים וסוגים); מסמך לא תקין נספר ב-bad ולא נכתב. cfg: types/items/biz/mail עוברים את אותם ניקויים כמו spCfgSet,
+//   כל מסמך עובר אימות מחמיר (שדות מותרים וסוגים; spc.ch – רק mail/wa/both/none); מסמך לא תקין נספר ב-bad ולא נכתב. cfg: types/items/biz/mail/wa עוברים את אותם ניקויים כמו spCfgSet,
 //   ו-gm (חיבור Gmail) / אסימונים לא משוחזרים לעולם. שחזור כפול – הכול dup.
 
 const { HttpsError } = require('firebase-functions/v2/https');
@@ -123,7 +123,7 @@ const OWN = (v) => Array.isArray(v) && v.length <= 50 && v.every((x) => x && typ
   && Object.keys(x).every((k) => ['from', 'to', 'at', 'by'].includes(k)) && ID(x.from) && ID(x.to) && INT(x.at) && S(128)(x.by));
 const MAX_BAL = 1e9; // אגורות (10 מיליון ₪) – תקרה לשחזור
 const SCHEMA = {
-  spc: { req: ['n'], f: { n: S(80), ph: S(20), em: S(200), noMail: BOOL, at: INT, by: S(128), ut: INT, uby: S(128), off: BOOL, offAt: INT, offBy: S(128), imp: S(64) } },
+  spc: { req: ['n'], f: { n: S(80), ph: S(20), em: S(200), noMail: BOOL, ch: (v) => ['mail', 'wa', 'both', 'none'].includes(v), at: INT, by: S(128), ut: INT, uby: S(128), off: BOOL, offAt: INT, offBy: S(128), imp: S(64) } },
   spp: { req: ['c', 't', 'exp', 'bal'], f: { c: ID, t: S(30), tn: S(60), start: DAY, exp: DAY, price: INT, bal: INT, pay: INT, nt: NT, at: INT, by: S(128), ut: INT, owners: OWN, imp: S(64), wiped: INT, wipedOn: DAY } },
   spl: { req: ['p', 'c', 'k'], f: { p: ID, c: ID, k: (v) => ['use', 'load', 'void', 'adj', 'imp', 'exp'].includes(v), amt: INT, bal: INT, at: INT, by: S(128), reqId: S(80), note: S(200),
     size: S(4), mode: S(2), paper: S(5), qty: INT, cost: INT, act: S(100), actName: S(60), item: S(100), itemName: S(60), iq: INT, void: BOOL, voidAt: INT, voidBy: S(128), voidId: S(100),
@@ -152,6 +152,7 @@ async function cleanCfg(d) {
     if (d.items) out.items = A.cleanItems(d.items, types || A.cfgFrom(null).types);
     if (d.biz) out.biz = A.cleanBiz(d.biz);
     if (d.mail) out.mail = await mail().cfgMail(d.mail);
+    if (d.wa) out.wa = require('./lib/sp-wa').cfgWa(d.wa);
   } catch (e) { return null; }
   return Object.keys(out).length ? out : null;
 }
