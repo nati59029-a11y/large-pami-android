@@ -3,6 +3,7 @@
 //   - רק CONNECT לפורט מותר (443; בבדיקות – פורט השרת המקומי). בקשת http רגילה (GET http://...) – 403. אין חיבור ישיר מהדפדפן לשום מקום.
 //   - השם מתפענח כאן (לא בדפדפן). אם אחת הכתובות פנימית / פרטית / loopback / link-local / metadata / IPv6 מקבילה – 403, בלי לפתוח חיבור.
 //   - החיבור נפתח רק לכתובת שנבדקה (לא מפענחים שוב) – סוגר DNS rebinding. כך גם הפניות, משאבי משנה, fetch מהעמוד ו-WebSocket (wss עובר ב-CONNECT).
+//   - only(allow) – שלב השליחה: חיבור רק לאתר שאושר (G.hostAllowed), גם GET וגם WebSocket; חיבורים קיימים נסגרים.
 //   - lock() – ניתוק מלא (שלב הצילום / המילוי): כל CONNECT נדחה, וחיבורים פתוחים נסגרים.
 // o: { lookup(host) → [{address}], ports:[443], dial(host, port, ip) → {host, port} (בדיקות בלבד: חיבור לשרת המקומי), log(ev) }
 const http = require('node:http');
@@ -34,6 +35,7 @@ async function start(o) {
     if (!m) return deny(sock, req.url, 'url');
     const host = m[1], port = m[2];
     if (st.locked) return deny(sock, host, 'locked');
+    if (st.only && !G.hostAllowed(host, st.only)) return deny(sock, host, 'only'); // שלב השליחה: רק האתר שאושר
     if (!ports.includes(port)) return deny(sock, host, 'port');
     if (++st.n > MAX_CONN) return deny(sock, host, 'many');
     const c = await check(host, o);
@@ -57,6 +59,7 @@ async function start(o) {
     denied: st.denied, ok: st.ok,
     lock() { st.locked = true; for (const s of st.socks) s.destroy(); st.socks.clear(); },
     unlock() { st.locked = false; },
+    only(allow) { st.only = Array.isArray(allow) ? allow.slice() : []; for (const s of st.socks) s.destroy(); st.socks.clear(); }, // סבב 3: מעכשיו רק לאתרים האלה; חיבורים קיימים (WebSocket שנפתח קודם) נסגרים
     close() { st.locked = true; for (const s of st.socks) s.destroy(); return new Promise((ok) => srv.close(() => ok())); },
   };
 }

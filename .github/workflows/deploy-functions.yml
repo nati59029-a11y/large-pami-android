@@ -69,8 +69,8 @@ jobs:
           done
           ALL="$LIST"
           if [ "$FORMS" = "true" ]; then
-            echo "$FORMS_RUN_SA" | grep -Eq '^[a-z0-9-]{6,30}@[a-z0-9-]+\.iam\.gserviceaccount\.com$' || { echo "::error::forms: repository variable FORMS_RUN_SA is missing or not a dedicated service account (…@<project>.iam.gserviceaccount.com)"; exit 1; }
-            echo "$FORMS_CALLER_SA" | grep -Eq '^[a-z0-9-]{6,63}@([a-z0-9-]+\.iam|developer|appspot)\.gserviceaccount\.com$' || { echo "::error::forms: repository variable FORMS_CALLER_SA (the service account of secMail) is missing or invalid"; exit 1; }
+            [[ "$FORMS_RUN_SA" =~ ^[a-z0-9-]{6,30}@[a-z0-9-]+\.iam\.gserviceaccount\.com$ ]] || { echo "::error::forms: repository variable FORMS_RUN_SA is missing or not a dedicated service account (…@<project>.iam.gserviceaccount.com)"; exit 1; }
+            [[ "$FORMS_CALLER_SA" =~ ^[a-z0-9-]{6,63}@([a-z0-9-]+\.iam|developer|appspot)\.gserviceaccount\.com$ ]] || { echo "::error::forms: repository variable FORMS_CALLER_SA (the service account of secMail) is missing or invalid"; exit 1; }
             [ "$FORMS_RUN_SA" != "$FORMS_CALLER_SA" ] || { echo "::error::forms: FORMS_RUN_SA must be a separate account, not the one secMail runs as"; exit 1; }
             ALL="${ALL:+$ALL,}functions:forms:secFormWeb"
           fi
@@ -86,6 +86,9 @@ jobs:
       - name: Install and load the forms codebase (secFormWeb)
         if: inputs.forms
         working-directory: firebase/functions-forms
+        env:
+          FORMS_RUN_SA: ${{ vars.FORMS_RUN_SA }}
+          FORMS_CALLER_SA: ${{ vars.FORMS_CALLER_SA }}
         run: |
           npm ci
           node -e "const m=require('./index.js');if(!m.secFormWeb){console.error('::error::secFormWeb is not exported by functions-forms/index.js');process.exit(1)}"

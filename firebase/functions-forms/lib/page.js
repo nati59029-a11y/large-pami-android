@@ -5,7 +5,7 @@
 //   submit – טוען מחדש, בודק טביעה וחובה, ממלא, לוחץ על כפתור השליחה **של אותו טופס בלבד**, ומצלם את עמוד התוצאה. clicked:true = ייתכן שנשלח
 // הגנות: כל חיבור (עמודים, משאבים, הפניות, fetch, WebSocket) עובר ב-proxy שבתוך התהליך (lib/proxy.js) ונבדק לפני שהוא נפתח – רק https,
 // בלי כתובת פנימית / metadata, חיבור רק ל-IP שנבדק. העמוד הראשי רק בדומיין שאושר (הפניה לאתר אחר → עצירה). בצילום ובמילוי – הרשת מנותקת לגמרי;
-// בשליחה הרשת נפתחת רק ללחיצה, ובקשה שאינה GET רק לדומיין שאושר. בלי הורדות, בלי service workers, בלי הרשאות, חלונות נוספים נסגרים,
+// בשליחה הרשת נפתחת רק ללחיצה, ורק לאתר שאושר (כל בקשה וכל חיבור, כולל WebSocket – גם ב-proxy). בלי הורדות, בלי service workers, בלי הרשאות, חלונות נוספים נסגרים,
 // דיאלוגים נדחים, הקשר חדש בכל ריצה; זמן מוגבל.
 // תוכן העמוד הוא מידע בלבד: הקוד ממלא רק שדות גלויים של הטופס שנבחר, ולוחץ רק על כפתור השליחה שלו. אין ניווט אחר ואין לחיצות אחרות.
 const G = require('./guard');
@@ -155,11 +155,14 @@ async function run(launch, body, o) {
     const page = await ctx.newPage();
     const ports = (o.ports || [443]).map(String);
     // שכבה שנייה (מעל ה-proxy): נעילה, דומיין העמוד הראשי, ובשלב השליחה – בקשה שאינה GET רק לדומיין שאושר
-    await ctx.route('**/*', async (route) => {
+    // סבב 3: כל שגיאה בתוך הבדיקה (למשל r.frame() של חלון חדש שעוד לא קיים) → הבקשה נחסמת, בלי unhandled rejection שמפיל את התהליך
+    await ctx.route('**/*', (route) => gate(route).catch(() => route.abort('blockedbyclient').catch(() => {})));
+    const isMain = (r) => { try { return r.isNavigationRequest() && r.frame() === page.mainFrame(); } catch (e) { return false; } };
+    async function gate(route) {
       const r = route.request();
       let x = null;
       try { x = new URL(r.url()); } catch (e) { x = null; }
-      const main = r.isNavigationRequest() && r.frame() === page.mainFrame();
+      const main = isMain(r);
       if (st.locked) { if (main) st.navTry = true; return route.abort('blockedbyclient'); }
       if (x && (x.protocol === 'data:' || x.protocol === 'blob:')) return route.continue();
       const stop = (why) => { if (main && !st.stop) st.stop = why; return route.abort('blockedbyclient'); };
@@ -168,10 +171,10 @@ async function run(launch, body, o) {
       const h = x.hostname.toLowerCase().replace(/^\[|\]$/g, '');
       if (G.isIp(h) && G.ipBad(h)) return stop('internal');
       if (main && !G.hostAllowed(h, q.allow)) return stop('redir');
-      if (st.out && r.method() !== 'GET' && !G.hostAllowed(h, q.allow)) return route.abort('blockedbyclient');
+      if (st.out && !G.hostAllowed(h, q.allow)) return route.abort('blockedbyclient'); // אחרי הלחיצה – רק האתר שאושר (גם ב-proxy, כולל WebSocket)
       return route.continue();
-    });
-    page.on('request', (r) => { if (st.locked && r.isNavigationRequest() && r.frame() === page.mainFrame()) st.navTry = true; });
+    }
+    page.on('request', (r) => { if (st.locked && isMain(r)) st.navTry = true; });
     page.on('download', (d) => { st.stop = st.stop || 'download'; d.cancel().catch(() => {}); });
     page.on('dialog', (d) => d.dismiss().catch(() => {}));
     ctx.on('page', (p) => { if (p !== page) p.close().catch(() => {}); });
@@ -209,9 +212,9 @@ async function run(launch, body, o) {
     if (st.navTry) return Object.assign({ ok: false, stop: 'auto' }, base); // האתר מנסה לשלוח / לנווט לבד בזמן ההקלדה – לא ממשיכים
     if (fe) return Object.assign({ ok: false, stop: 'fill', bad: fe }, base);
     if (q.op === 'shot') return Object.assign({ ok: true, shot: await shot(page) }, base);
-    // submit: הרשת נפתחת רק עכשיו, ורק כפתור השליחה שסומן בתוך אותו טופס. בקשה שאינה GET – רק לדומיין שאושר
+    // submit: הרשת נפתחת רק עכשיו, ורק לאתר שאושר (כל בקשה וכל חיבור, כולל GET ו-WebSocket – נחסם גם ב-proxy), ורק כפתור השליחה שסומן בתוך אותו טופס
     if (st.dead) return Object.assign({ ok: false, stop: 'time' }, base);
-    st.out = true; st.locked = false; px.unlock(); await ctx.setOffline(false);
+    st.out = true; px.only(q.allow); st.locked = false; px.unlock(); await ctx.setOffline(false); // סבב 3: מעכשיו ה-proxy מתיר חיבור (גם WebSocket) רק לאתר שאושר
     const sb = page.locator('[data-lpw-sub="1"]').first();
     const before = page.url();
     if (st.dead) return Object.assign({ ok: false, stop: 'time' }, base);
