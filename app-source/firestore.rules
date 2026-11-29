@@ -1570,6 +1570,10 @@ service cloud.firestore {
     match /sec_perm/{uid} {
       allow read, create, update, delete: if false;
     }
+    // "תטפלי בזה" – תוכנית טיפול במייל (29.11.2026): רק דרך השרת (secMail op:'th*', secretary-th.js) – אף אחד מהאפליקציה
+    match /sec_th/{id} {
+      allow read, create, update, delete: if false;
+    }
 
     // ----- סריקת חנות בתלת מימד – store3d (14.11.2026; חוזה: משימות/2026-11-14_סריקת-חנות-תלת-מימד/תוצרים/0-חוזה-נתונים.md) -----
     function s3Uid(v) { return v is string && v.matches('^[A-Za-z0-9_-]{6,128}$'); }
@@ -2831,6 +2835,10 @@ service cloud.firestore {
       }
       // הרשאות גיטי לכל מנהל (24.11.2026): רק דרך השרת – גם לא מנהל אחר
       match /sec_perm/{uid} {
+        allow read, create, update, delete: if false;
+      }
+      // "תטפלי בזה" – תוכנית טיפול במייל (29.11.2026): רק דרך השרת
+      match /sec_th/{id} {
         allow read, create, update, delete: if false;
       }
 
