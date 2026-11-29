@@ -70,7 +70,7 @@ const xfRects=(rects,t)=>t?(rects||[]).map(([x,y,w,h])=>[x*t.s+t.dx,y*t.s+t.dy,w
 // RGBA → שחור-לבן (במקום). שקיפות = רקע לבן; thr – סף בהירות (ברירת מחדל 150)
 function bw1(data,w,h,thr){const t=thr||150;for(let i=0;i<w*h*4;i+=4){const a=data[i+3]/255,l=((data[i]*299+data[i+1]*587+data[i+2]*114)/1000)*a+255*(1-a),v=l>=t?255:0;data[i]=data[i+1]=data[i+2]=v;data[i+3]=255}return data}
 const imgOk=s=>typeof s==='string'&&s.length<=40000&&/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(s);
-const API={P128,code128,barsFor,parsePack,unitPrice,fmtP,expand,toBits,mkPdf,PW,PH,W,H,layBox,xfRects,bw1,imgOk};
+const API={P128,code128,barsFor,parsePack,unitPrice,fmtP,expand,toBits,mkPdf,PW,PH,W,H,layBox,xfRects,bw1,imgOk,frY};
 root.LblPrint=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined')return;
@@ -79,7 +79,18 @@ if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined'
 const F='Rubik,"IBM Plex Sans Hebrew",Assistant,Arial,sans-serif',M=14,IW=W-2*M,SH='ש"ח';
 const TPL=[[1,'ברקוד ומחיר'],[2,'בלי ברקוד'],[3,'מחיר גדול'],[4,'מבצע'],[5,'מחיר ליחידה']];
 // 6 – "טקסט חופשי": שקופית אחרונה במסך בלבד (לא ב-TPL, כדי לא לשנות את העורך ואת הסל)
-const FTL=4,FTN=160,ftLines=s=>String(s==null?'':s).slice(0,FTN).split('\n').map(x=>x.trim()).filter(Boolean).slice(0,FTL);
+const FTL=6,FTN=160,ftLines=s=>String(s==null?'':s).slice(0,FTN).split('\n').map(x=>x.trim()).filter(Boolean).slice(0,FTL);
+// 29.11.2026: כל שורה בטקסט החופשי – גודל משלה (s, אחוז יחסי) ומשקל (b: 1 מודגש, 0 רגיל). it.fr=[{t,s,b}]. בלי fr – השורות מ-ft (כמו קודם: מודגש, גודל שווה)
+const FRS=[[40,'קטן מאוד'],[70,'קטן'],[100,'רגיל'],[140,'גדול'],[200,'גדול מאוד']];
+const frRows=it=>{if(it&&Array.isArray(it.fr))return it.fr.slice(0,FTL).map(r=>({t:String(r&&r.t||'').trim().slice(0,FTN),s:Math.max(20,Math.min(300,+(r&&r.s)||100)),b:r&&r.b===0?0:1}));
+ return ftLines(it&&it.ft).map(t=>({t,s:100,b:1}))};
+// 29.11.2026: מרווח בין שורות הטקסט החופשי (fsp: 0/חסר – פריסה על כל הגובה כמו קודם; 1 רגיל; 2 צפוף) ומיקום הגוש (fv: t למעלה, c מרכז, b למטה).
+// fv יכול להיות גם מספר 0–1 (מיקום חופשי אחרי גרירה באצבע: 0 למעלה, 1 למטה)
+// lh – גובה "מלא" לכל שורה, a – גודל הגופן בפועל. מחזיר מרכז אנכי לכל שורה. אם הגוש הצפוף לא נכנס – חוזרים לפריסה המלאה
+const FSP=[[0,'מלא (כל הגובה)'],[1,'רגיל'],[2,'צפוף']],FV=[['t','למעלה'],['c','באמצע'],['b','למטה']];
+function frY(lh,a,y0,y1,sp,fv){const out=[];let y=y0;const f=sp===1?1.3:sp===2?1.05:0;
+ if(f){const ad=a.map(v=>v*f),tot=ad.reduce((x,v)=>x+v,0),fr=Math.max(0,y1-y0-tot);if(tot<=y1-y0+.5){y=y0+fr*(typeof fv==='number'&&fv>=0&&fv<=1?fv:fv==='t'?0:fv==='b'?1:.5);ad.forEach(v=>{out.push(y+v/2);y+=v});out.free=fr;return out}y=y0}
+ lh.forEach(v=>{out.push(y+v/2);y+=v});return out}
 const fnt=(g,s,w)=>{g.font=`${w||700} ${Math.round(s)}px ${F}`};
 function fit(g,t,max,size,min,w){let s=size;fnt(g,s,w);while(s>min&&g.measureText(t).width>max){s-=2;fnt(g,s,w)}return s}
 function txt(g,t,x,y,al,dir){g.direction=dir||'rtl';g.textAlign=al||'right';g.textBaseline='middle';g.fillText(t,x,y)}
@@ -112,26 +123,30 @@ function put(g,i,[x,y,w,h],al){if(!i)return;const iw=i.naturalWidth||i.width,ih=
  g.drawImage(i,al==='r'?x+w-dw:al==='l'?x:x+(w-dw)/2,y+(h-dh)/2,dw,dh)}
 // it: {name, price, code, fs (אחוז), hl, pp (מחיר מבצע), pack}. opt.rects – מערך: פסי הברקוד נאספים אליו ולא מצוירים (ל-PDF)
 // opt.brand={lay:'top'|'bot',logo,stamp} – לוגו וחותמת. בלי brand – בדיוק כמו קודם (ib=0)
-function draw(g,tpl,it,opt){const rects=opt&&opt.rects||null,k=Math.max(.5,Math.min(1.6,(+it.fs||100)/100)),nm=String(it.name||'').trim()||'שם המוצר',pr=num(it.price)||0,cx=W/2;
+function draw(g,tpl,it,opt){const rects=opt&&opt.rects||null,k=Math.max(.2,Math.min(1.6,(+it.fs||100)/100)),nm=String(it.name||'').trim()||'שם המוצר',pr=num(it.price)||0,cx=W/2;
  const b=opt&&opt.brand||null,L=b?layBox(b.lay):null,ib=L?L.ib:0,nx=(x,w)=>ib?[Math.max(x,M+ib),Math.min(x+w,W-M-ib)-Math.max(x,M+ib)]:[x,w];
  g.setTransform(1,0,0,1,0,0);g.fillStyle='#fff';g.fillRect(0,0,W,H);g.fillStyle='#000';g.strokeStyle='#000';
  if(L){put(g,bImg(b.logo),L.logo,L.t?'r':'c');put(g,bImg(b.stamp),L.stamp,L.t?'l':'c');if(L.t)g.setTransform(L.t.s,0,0,L.t.s,L.t.dx,L.t.dy)}
- const name1=(y,size,min,hlH)=>{const hw=hlBox(g,it.hl,y-hlH/2,hlH);fit(g,nm,IW-hw,size*k,min);txt(g,nm,W-M,y)};
+ const km=Math.min(1,k),name1=(y,size,min,hlH)=>{const hw=hlBox(g,it.hl,y-hlH/2,hlH);fit(g,nm,IW-hw,size*k,Math.max(8,min*km));txt(g,nm,W-M,y)};
  if(tpl===1){name1(46,58,22,54);
   if(bcode(g,it.code,M,86,IW,116,28,rects)){fit(g,`מחיר ${fmtP(pr)} ${SH}`,IW-2*ib,46,22);txt(g,`מחיר ${fmtP(pr)} ${SH}`,cx,266,'center')}
   else{fit(g,`מחיר ${fmtP(pr)} ${SH}`,IW-2*ib,84,22);txt(g,`מחיר ${fmtP(pr)} ${SH}`,cx,190,'center')}}
- else if(tpl===2){const hw=hlBox(g,it.hl,14,50),w2=wrap2(g,nm,IW-hw,54*k,22),lh=w2.s*1.12;fnt(g,w2.s);
+ else if(tpl===2){const hw=hlBox(g,it.hl,14,50),w2=wrap2(g,nm,IW-hw,54*k,Math.max(8,22*km)),lh=w2.s*1.12;fnt(g,w2.s);
   w2.ln.forEach((l,i)=>txt(g,l,W-M,(w2.ln.length===1?72:44+i*lh)));bigP(g,pr,cx,210,140,IW-2*ib)}
  else if(tpl===3){name1(34,40,20,44);const[x3,w3]=nx(M+40,IW-80);if(bcode(g,it.code,x3,196,w3,56,22,rects))bigP(g,pr,cx,128,118);else bigP(g,pr,cx,170,150,IW-2*ib)}
  else if(tpl===4){g.fillRect(6,6,W-12,70);g.fillStyle='#fff';const t='מבצע';fit(g,t,IW,56,24);txt(g,t,cx,43,'center');g.fillStyle='#000';
-  fit(g,nm,IW,38*k,18);txt(g,nm,W-M,104);const pp=num(it.pp);bigP(g,pp!=null?pp:pr,cx,180,96);
+  fit(g,nm,IW,38*k,Math.max(8,18*km));txt(g,nm,W-M,104);const pp=num(it.pp);bigP(g,pp!=null?pp:pr,cx,180,96);
   if(pp!=null){const lb='מחיר רגיל',ps=`${fmtP(pr)} ${SH}`;let f4=34;fnt(g,f4,500);if(ib)while(f4>16&&g.measureText(lb).width+12+g.measureText(ps).width>IW-2*ib){f4-=2;fnt(g,f4,500)}
    const lw=g.measureText(lb).width,pw=g.measureText(ps).width,r=cx+(lw+12+pw)/2;
    txt(g,lb,r,262);txt(g,ps,r-lw-12,262);g.fillRect(r-lw-12-pw-3,259,pw+6,4)}}
  else if(tpl===6){/* טקסט חופשי (25.11.2026): עד FTL שורות, כל שורה במרכז ומוקטנת עד שנכנסת. בפינות למטה – מעל הלוגו והחותמת */
-  const ls=ftLines(it.ft),y0=M,y1=L&&!L.t?H-6-BX-4:H-M;
+  const ls=frRows(it).filter(r=>r.t),y0=M,y1=L&&!L.t?H-6-BX-4:H-M;
   if(!ls.length){if(opt&&opt.prev){g.fillStyle='#888';fit(g,'טקסט חופשי',IW,44,16,500);txt(g,'טקסט חופשי',cx,(y0+y1)/2,'center');g.fillStyle='#000'}}
-  else{const lh=(y1-y0)/ls.length;ls.forEach((l,i)=>{fit(g,l,IW,Math.min(lh*.95,Math.min(150,lh*.8)*k),14);txt(g,l,cx,y0+lh*(i+.5),'center')})}}
+  else{const u=(y1-y0)/ls.reduce((a,r)=>a+r.s,0),A=ls.map(r=>{const lh=u*r.s,w=r.b?700:400;return{t:r.t,w,lh,a:fit(g,r.t,IW,Math.max(6,Math.min(lh*.95,Math.min(150*r.s/100,lh*.8)*k)),6,w)}}),
+   Y=frY(A.map(o=>o.lh),A.map(o=>o.a),y0,y1,+it.fsp||0,it.fv),ts=L&&L.t?L.t.s:1,D=opt&&opt.drag;
+   if(D&&D.i>=0&&D.i<Y.length)Y[D.i]+=D.dy/ts; // גרירה באצבע: השורה הנגררת עוקבת אחרי האצבע
+   if(opt&&opt.ln){const t=L&&L.t;opt.ln.Y=Y.map(y=>t?y*t.s+t.dy:y);opt.ln.h=A.map(o=>o.a*ts);opt.ln.free=(Y.free||0)*ts}
+   A.forEach((o,i)=>{fnt(g,o.a,o.w);txt(g,o.t,cx,Y[i],'center')})}}
  else{name1(32,40,18,44);bigP(g,pr,W*.66,104,96,W*.6);const pk=String(it.pack||'').trim();if(pk){fit(g,pk,W*.3,38,16);txt(g,pk,W*.2,104,'center')}
   const u=unitPrice(it.price,it.pack);if(u){const t=`מחיר ל-${u.per}: ${fmtP(u.v)} ${SH}`;fit(g,t,IW,32,16,600);txt(g,t,cx,178,'center')}else if(opt&&opt.prev){g.fillStyle='#888';fit(g,'הקלידו גודל אריזה (למשל 500 גרם)',IW,24,14,500);txt(g,'הקלידו גודל אריזה (למשל 500 גרם)',cx,178,'center');g.fillStyle='#000'}
   const[x5,w5]=nx(M+60,IW-120);bcode(g,it.code,x5,212,w5,48,20,rects)}
@@ -141,7 +156,7 @@ function draw(g,tpl,it,opt){const rects=opt&&opt.rects||null,k=Math.max(.5,Math.
    brand 'lay' – לוגו/חותמת לפי הפריסה (כמו draw); 'el' – רכיבי logo/stamp בתבנית. fw 800 = "מודגש מאוד": 700 + קו מתאר (אין קובץ Rubik 800) */
 const AL={r:'right',c:'center',l:'left'},DAL={name:'r',text:'r',exp:'r',hl:'l',logo:'c',stamp:'c'};
 function drawT(g,T,it,opt){const rects=opt&&opt.rects||null,m=opt&&opt.m||null,prev=!!(opt&&opt.prev),D=LblTpl.dims(T.w,T.h),Wt=D.W,Ht=D.H;
- const k=Math.max(.5,Math.min(1.6,(+it.fs||100)/100)),nm=String(it.name||'').trim()||'שם המוצר',pr=num(it.price)||0;
+ const k=Math.max(.2,Math.min(1.6,(+it.fs||100)/100)),nm=String(it.name||'').trim()||'שם המוצר',pr=num(it.price)||0;
  const b=opt&&opt.brand||null,L=b&&T.brand!=='el'?layBox(b.lay,Wt,Ht):null,ib=L?L.ib:0,sc=L&&L.t?L.t.s:1;
  g.setTransform(1,0,0,1,0,0);g.fillStyle='#fff';g.fillRect(0,0,Wt,Ht);g.fillStyle='#000';g.strokeStyle='#000';
  if(L){put(g,bImg(b.logo),L.logo,L.t?'r':'c');put(g,bImg(b.stamp),L.stamp,L.t?'l':'c');if(L.t)g.setTransform(L.t.s,0,0,L.t.s,L.t.dx,L.t.dy)}
@@ -156,7 +171,7 @@ function drawT(g,T,it,opt){const rects=opt&&opt.rects||null,m=opt&&opt.m||null,p
   const grey=t=>{if(!prev)return;g.fillStyle='#888';fit(g,t,mx,Math.round((e.fs||32)*.75),Math.max(8,(e.min||16)-2),500);txt(g,t,X(),cy,AL[al]);g.fillStyle='#000'};
   const line=(t)=>{fit(g,t,mx,e.fs||40,e.min||14,ff);over(e,t,mx);put1(t,X(),cy)};
   try{switch(e.t){
-  case 'name':{const fs=(e.fs||40)*(e.k===0?1:k),mn=e.min||14,hw=e.hlIn?hlBox(g,it.hl,e.y,e.hh||e.h,e.x):0,w=e.w-hw;
+  case 'name':{const fs=(e.fs||40)*(e.k===0?1:k),mn=e.k===0?e.min||14:Math.max(6,(e.min||14)*Math.min(1,k)),hw=e.hlIn?hlBox(g,it.hl,e.y,e.hh||e.h,e.x):0,w=e.w-hw;
    if(e.fit==='wrap2'){const w2=wrap2(g,nm,w,fs,mn,ff),lh=w2.s*1.12;fnt(g,w2.s,ff);const y1=e.y1!=null?e.y1:cy,y2=e.y2!=null?e.y2:cy-lh/2;
     w2.ln.forEach((l,i)=>{over(e,l,w);put1(l,X(hw),w2.ln.length===1?y1:y2+i*lh)})}
    else{fit(g,nm,w,fs,mn,ff);over(e,nm,w);put1(nm,X(hw),cy)}break}
@@ -184,7 +199,7 @@ function drawT(g,T,it,opt){const rects=opt&&opt.rects||null,m=opt&&opt.m||null,p
 const render=(g,ref,it,opt)=>ref&&typeof ref==='object'?drawT(g,ref,it,opt):draw(g,ref,it,opt);
 
 /* =================== המסך =================== */
-const S={P:null,pB:0,pErr:'',pNo:0,M:null,mB:0,mErr:'',q:'',hits:null,nf:null,cur:null,tpl:1,qty:1,br:'',B:null,C:null,cB:0,c0:0,bOn:null,bLay:null,inV:0,D:null,T:null,Ls:null,Q:null,tB:0,t0:0,tU:0};
+const S={P:null,pB:0,pErr:'',pNo:0,M:null,mB:0,mErr:'',q:'',hits:null,nf:null,cur:null,tpl:1,qty:1,br:'',B:null,C:null,cB:0,c0:0,bOn:null,bLay:null,hL:0,hS:0,inV:0,D:null,T:null,Ls:null,Q:null,tB:0,t0:0,tU:0};
 const BK='lp-lbl-basket';
 const mgr=()=>(typeof isA==='function'&&isA())||!!(SY&&SY.sa);
 const ok=()=>!!SY&&!SY.mg&&(mgr()||(typeof isW==='function'&&isW()&&!!(SY.perms&&SY.perms.lbl===true)));
@@ -206,7 +221,8 @@ const BRK=()=>'lp-lbl-brand-'+(SY&&SY.bizId||'');
 const cfgOk=o=>({logo:imgOk(o&&o.logo)?o.logo:'',stamp:imgOk(o&&o.stamp)?o.stamp:'',lay:o&&o.lay==='bot'?'bot':'top',on:!(o&&o.on===false)});
 const bC=()=>S.C||cfgOk(null),bHas=c=>!!(c.logo||c.stamp);
 const bOn=()=>S.bOn!=null?S.bOn:bC().on,bLay=()=>S.bLay||bC().lay;
-const bOpt=()=>{const c=bC();return bHas(c)&&bOn()?{lay:bLay(),logo:c.logo,stamp:c.stamp}:null};
+// S.hL / S.hS – הסתרת הלוגו / החותמת בהדפסה הנוכחית (29.11.2026). שניהם מוסתרים – בלי brand בכלל (הטקסט מקבל את כל המדבקה)
+const bOpt=()=>{const c=bC();if(!bHas(c)||!bOn())return null;const lg=S.hL?'':c.logo,st=S.hS?'':c.stamp;return lg||st?{lay:bLay(),logo:lg,stamp:st}:null};
 /* לארג' פעמי (העסק הרגיל של ה-APK): לוגו וחותמת הבד"ץ מ-lbl-def/ – רק כשב-cfg/lbl אין שדה logo / stamp (מחיקה בהגדרות שומרת '' – ואז לא מוצג). עסק אחר – לעולם לא */
 const LPD={logo:'lbl-def/lp-logo.png',stamp:'lbl-def/edah-stamp.png'},LPU={};
 const isLP=()=>!!SY&&!SY.mg&&(SY.bizId===(typeof BZ0!=='undefined'?BZ0:'larg'+'peami')||(typeof BZOK==='function'&&!BZOK(SY.bizId)));
@@ -265,6 +281,7 @@ const hitsH=H=>H.map(x=>`<button type="button" class="li" data-a="lblPick" data-
 const looksCode=t=>/^[0-9A-Za-z-]{3,40}$/.test(t)&&/\d/.test(t);
 // חיפוש מלא (Enter / סריקה): קוד מדויק או תוצאה אחת – נבחר מיד; כמה – רשימה; אין – טופס מוצר ידני
 function lookup(q){const t=String(q||'').trim();S.q=t;if(!t)return;const H=find(t),ex=H.filter(x=>codeHit(x.p,t));
+ if(!H.length&&svFind(t,1).length){S.cur=null;S.hits=null;S.nf=null;rerender();return} // רק מדבקות שמורות בשם הזה – מציגים אותן (בלי "מוצר לא נמצא")
  if(ex.length===1||(H.length===1&&!looksCode(t)))return pick(ex[0]||H[0]);
  S.cur=null;S.hits=H;S.nf=H.length?null:(looksCode(t)?{barcode:t,name:''}:{barcode:'',name:t});rerender()}
 function pick(x){const p=x.p;S.cur={s:x.s,id:p.id,name:String(p.name||''),price:String(x.s==='m'?(+p.price||0):unitP(p,brNow())),code:String(p.barcode||''),fs:100,hl:'',pp:'',pack:String(p.pack||''),ex:'',mq:'',mp:''};
@@ -276,10 +293,10 @@ function scOn(){if(scStop||!window.PosBarcode||!PosBarcode.listen)return;try{scS
  scT=setInterval(()=>{let on=false;try{on=cur().v==='lbl'}catch(e){}if(!on){clearInterval(scT);scT=0;try{scStop()}catch(e){}scStop=null}},1000)}
 
 const refOf=v=>/^[1-6]$/.test(v)?+v:String(v||'');
-const prevs=()=>{const it=S.cur;if(!it)return;const b=bOpt(),go=()=>document.querySelectorAll('#main canvas[data-lbl-t]').forEach(c=>{try{const r=refOf(c.dataset.lblT);render(c.getContext('2d'),tOf(r)||r,it,b?{prev:1,brand:b}:{prev:1})}catch(e){}});
+const prevs=(drag)=>{const it=S.cur;if(!it)return;const b=bOpt(),go=()=>document.querySelectorAll('#main canvas[data-lbl-t]').forEach(c=>{try{const r=refOf(c.dataset.lblT),o=b?{prev:1,brand:b}:{prev:1};if(r===6){o.ln={};if(drag)o.drag=drag}render(c.getContext('2d'),tOf(r)||r,it,o);c._ln=o.ln||null}catch(e){}});
  go();if(b)ensureImgs(b).then(()=>{if(cur().v==='lbl')go()});try{if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{if(cur().v==='lbl')go()})}catch(e){}};
 let raf=0;const prevSoon=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;prevs()})};
-const cv=(r,T)=>{const D=T?LblTpl.dims(T.w,T.h):{W,H};return `<canvas data-lbl-t="${esc(String(r))}" width="${D.W}" height="${D.H}" style="width:100%;height:auto;display:block;background:#fff;border-radius:6px"></canvas>`};
+const cv=(r,T)=>{const D=T?LblTpl.dims(T.w,T.h):{W,H};return `<canvas data-lbl-t="${esc(String(r))}" width="${D.W}" height="${D.H}" style="width:100%;height:auto;display:block;background:#fff;border-radius:6px${String(r)==='6'?';touch-action:none':''}"></canvas>`};
 const ef=(l,k,v,x)=>`<label class="f" style="margin:0"><span>${l}</span><input data-i="lblE" data-k="${k}" value="${esc(v==null?'':v)}" autocomplete="off" ${x||''}></label>`;
 
 /* תצוגה אחת גדולה (25.11.2026): השקופיות – התבניות ואחריהן "טקסט חופשי" (6). בכל שקופית – רק השדות שהיא משתמשת בהם */
@@ -292,12 +309,96 @@ function fl(r){if(r===6)return{ft:1,fs:1};const T=tOf(r);
 const uTxt=()=>{const c=S.cur;if(!c)return '';const F=fl(S.tpl),u=unitPrice(c.price,c.pack),a=[];if(F.pack)a.push(u?`מחיר ל-${u.per}: ${ils(u.v)}`:'מחיר ליחידה: הקלידו גודל אריזה (גרם, ק"ג, מ"ל, ליטר)');if(F.code&&c.code&&!barsFor(c.code).bars)a.push('הברקוד לא תקין להדפסה');return a.join(' · ')};
 const nav=d=>{const L=sl(),i=Math.max(0,L.findIndex(x=>x.r===S.tpl));S.tpl=L[(i+d+L.length)%L.length].r;S.tU=1;rerender()};
 // החלקה בטלפון: שמאלה – הבאה, ימינה – הקודמת
+// 29.11.2026: גרירה באצבע על תצוגת הטקסט החופשי – שורה: מזיזים ומשחררים במקום החדש (סדר השורות משתנה);
+// מחוץ לשורות, כשהמרווח אינו "מלא" – כל הגוש זז למעלה/למטה (fv מספרי). fdg – בזמן גרירה לא מחליפים שקופית
+let fdg=null;
+const frMove=(it,a,b)=>{const ix=it.fr.map((r,i)=>String(r.t||'').trim()?i:-1).filter(i=>i>=0);if(a===b||!ix.length)return;const L=ix.map(i=>it.fr[i]),[x]=L.splice(a,1);L.splice(b,0,x);ix.forEach((i,k)=>{it.fr[i]=L[k]})};
+const fdOn=c=>{if(c.dataset.fd)return;c.dataset.fd='1';const yOf=e=>{const r=c.getBoundingClientRect();return(e.clientY-r.top)*c.height/r.height};
+ c.addEventListener('pointerdown',e=>{const it=S.cur,n=c._ln;if(S.tpl!==6||!it||!n||!n.Y||!n.Y.length)return;const y=yOf(e);let i=-1,bd=1e9;
+  n.Y.forEach((v,k)=>{const d=Math.abs(v-y);if(d<=Math.max(n.h[k]*.7,14)&&d<bd){bd=d;i=k}});
+  if(i<0&&!(+it.fsp&&n.free>0))return;const f0=typeof it.fv==='number'?it.fv:it.fv==='t'?0:it.fv==='b'?1:.5;
+  fdg={i,y0:y,f0,free:n.free,Y:n.Y.slice(),mv:0};try{c.setPointerCapture(e.pointerId)}catch(x){}e.preventDefault()});
+ c.addEventListener('pointermove',e=>{if(!fdg)return;const dy=yOf(e)-fdg.y0;if(Math.abs(dy)>3)fdg.mv=1;if(!fdg.mv)return;e.preventDefault();
+  if(fdg.i>=0)prevs({i:fdg.i,dy});else{S.cur.fv=Math.max(0,Math.min(1,fdg.f0+dy/fdg.free));prevs()}});
+ const end=e=>{const D=fdg;if(!D)return;setTimeout(()=>{fdg=null},0);if(!D.mv||!S.cur)return;
+  if(D.i>=0){const ny=D.Y[D.i]+(yOf(e)-D.y0),k=D.Y.filter((v,j)=>j!==D.i&&v<ny).length;frMove(S.cur,D.i,k);rerender()}else rerender()};
+ c.addEventListener('pointerup',end);c.addEventListener('pointercancel',e=>{fdg=null;prevs()})};
 const swp=()=>{const c=document.getElementById('lblCar');if(!c||c.dataset.sw)return;c.dataset.sw='1';let x0=null,y0=0;
  c.addEventListener('touchstart',e=>{const t=e.touches[0];x0=t.clientX;y0=t.clientY},{passive:true});
- c.addEventListener('touchend',e=>{if(x0==null)return;const t=e.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;x0=null;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.5)nav(dx<0?1:-1)},{passive:true})};
+ c.addEventListener('touchend',e=>{if(x0==null||fdg)return;const t=e.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;x0=null;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.5)nav(dx<0?1:-1)},{passive:true})};
+
+const FSZ=[20,30,40,50,60,70,80,90,100,110,120,130,140,150];
+// טקסט חופשי: שורה לכל טקסט – תיבה, גודל, מודגש/רגיל, מחיקה. S.cur.fr נוצר מ-ft בפעם הראשונה (טקסט שנכתב לפני העדכון לא הולך לאיבוד)
+const frGet=it=>{if(!Array.isArray(it.fr)){const r=frRows(it);it.fr=r.length?r:[{t:'',s:100,b:1}];if(it.fsp==null)it.fsp=1}return it.fr}; // מדבקה חדשה – מרווח רגיל (צמוד)
+/* 29.11.2026: מדבקות טקסט חופשי שמורות – תיקייה אחת, במכשיר בלבד (lp-lbl-fsv-<bizId>) = {L:[{n:'שם',fr:[{t,s,b}],fs,fsp,fv,at}]}.
+   נפתחת מכפתור "מדבקות שמורות" במסך (עם חיפוש לפי שם), וגם מופיעה בתוצאות כשמקלידים את השם בשורת החיפוש הראשית.
+   גרסה קודמת (אותו יום) שמרה תיקיות {F:[{n,L}]} – מאחדים הכל לרשימה אחת בלי לאבד מדבקה (שם כפול מקבל את שם התיקייה בסוגריים). אותו שם – מעדכן. מחיקה – לחיצה שנייה לאישור */
+const FSK=()=>'lp-lbl-fsv-'+(SY&&SY.bizId||''),FSN=40,FSL=300;
+const fsNm=v=>String(v==null?'':v).replace(/\s+/g,' ').trim().slice(0,FSN);
+function fsOne(x,n){const m=fsNm(n),fr=frRows({fr:x&&x.fr}).filter(r=>r.t);if(!m||!fr.length)return null;const sp=+x.fsp,fv=x.fv;
+ return{n:m,fr,fs:Math.max(20,Math.min(160,+x.fs||100)),fsp:sp===1||sp===2?sp:0,fv:typeof fv==='number'&&fv>=0&&fv<=1?fv:['t','b'].includes(fv)?fv:'c',at:+x.at||0}}
+function fsOk(o){const L=[],add=(x,n)=>{if(L.length>=FSL)return;const y=fsOne(x,n);if(y&&!L.some(z=>z.n===y.n))L.push(y)};
+ (o&&Array.isArray(o.L)?o.L:[]).forEach(x=>add(x,x&&x.n));
+ (o&&Array.isArray(o.F)?o.F:[]).forEach(f=>(f&&Array.isArray(f.L)?f.L:[]).forEach(x=>{const n=fsNm(x&&x.n);add(x,L.some(z=>z.n===n)?fsNm(n+' ('+fsNm(f.n)+')'):n)}));
+ return{L}}
+const fsGet=()=>{const k=FSK();let r=null;try{r=localStorage.getItem(k)}catch(e){}if(S.fsv&&S.fsvK===k&&S.fsvR===r)return S.fsv;let o=null;try{o=JSON.parse(r||'null')}catch(e){}S.fsv=fsOk(o);S.fsvK=k;S.fsvR=r;return S.fsv};
+const fsPut=()=>{try{const r=JSON.stringify(S.fsv);localStorage.setItem(FSK(),r);S.fsvR=r;return true}catch(e){return false}};
+// חיפוש לפי שם (וגם לפי הטקסט שבמדבקה); בלי מילה – הכל, החדשות קודם
+function svFind(q,max){const t=String(q||'').trim().toLowerCase(),A=fsGet().L.slice().sort((a,b)=>b.at-a.at);
+ return(t?A.filter(x=>x.n.toLowerCase().includes(t)||x.fr.some(r=>r.t.toLowerCase().includes(t))):A).slice(0,max||FSL)}
+const svIx=x=>fsGet().L.indexOf(x);
+const svBtn=x=>`<button type="button" class="li" data-a="lblSvP" data-n="${svIx(x)}"><div class="m" style="min-width:0"><b style="overflow-wrap:anywhere">📁 ${esc(x.n)} <span class="tag">מדבקה שמורה</span></b><small style="overflow-wrap:anywhere">${esc(x.fr.map(r=>r.t).join(' · ').slice(0,80))}</small></div></button>`;
+const svHits=q=>String(q||'').trim()?svFind(q,5).map(svBtn).join(''):'';
+// חלון "מדבקות שמורות": חיפוש + רשימה + מחיקה
+function svH(){const A=svFind(S.svQ),n=fsGet().L.length;
+ return `<div class="card" id="lblSv" style="border:2px solid var(--acc)"><div class="sec" style="margin-top:0"><h3>📁 מדבקות שמורות (${n})</h3><button type="button" class="btn s g" data-a="lblSvT">סגירה</button></div>
+  ${n?`<label class="f" style="margin:0"><span>חיפוש לפי שם</span><input data-i="lblSvQ" value="${esc(S.svQ||'')}" autocomplete="off" placeholder="הקלידו שם מדבקה" enterkeyhint="search"></label>
+  <div id="lblSvL" style="margin-top:6px">${svList(A)}</div>`:'<p class="note" style="margin:4px 0 0">עדיין אין מדבקות שמורות. בשקופית "טקסט חופשי" כותבים טקסט, נותנים שם ולוחצים "שמירה".</p>'}</div>`}
+const svList=A=>A.length?A.map(x=>{const i=svIx(x),dk=S.fsD===x.n;return `<div class="row" style="gap:6px;align-items:center;flex-wrap:nowrap;margin-top:4px"><div class="grow" style="min-width:0">${svBtn(x)}</div><button type="button" class="btn s g" style="min-height:44px;padding:0 10px${dk?';color:#f66;font-weight:700':''}" data-a="lblSvX" data-n="${i}" aria-label="מחיקת ${esc(x.n)}">${dk?'למחוק?':'✕'}</button></div>`}).join(''):'<small class="note">לא נמצאה מדבקה בשם הזה</small>';
+// בתוך "טקסט חופשי": שם + שמירה
+function fsH(it){const n=fsGet().L.length;
+ return `<div style="grid-column:1/-1;border:1px solid var(--line,#333);border-radius:10px;padding:8px"><div class="row" style="gap:6px;flex-wrap:wrap;align-items:flex-end">
+   <label class="f" style="margin:0;flex:1 1 150px"><span>שם המדבקה לשמירה</span><input data-i="lblFsN" value="${esc(S.fsN||'')}" maxlength="${FSN}" autocomplete="off" placeholder="למשל: אבקהעם"></label>
+   <button type="button" class="btn s" style="min-height:44px" data-a="lblFsS">שמירה</button>${n?`<button type="button" class="btn s g" style="min-height:44px" data-a="lblSvT" data-o="1">📁 מדבקות שמורות (${n})</button>`:''}</div></div>`}
+INP.lblFsN=el=>{S.fsN=el.value};
+INP.lblSvQ=el=>{S.svQ=el.value;S.fsD=null;const d=document.getElementById('lblSvL');if(d)d.innerHTML=svList(svFind(S.svQ))};
+ACT.lblSvT=el=>{S.svO=el&&el.dataset&&el.dataset.o?1:!S.svO;S.fsD=null;rerender();if(S.svO)setTimeout(()=>{const e=document.getElementById('lblSv');if(e)e.scrollIntoView({block:'start'})},30)};
+ACT.lblSvP=el=>{const x=fsGet().L[+el.dataset.n];if(!x)return;const it=blank();it.fr=x.fr.map(r=>({t:r.t,s:r.s,b:r.b}));it.fs=x.fs;it.fsp=x.fsp;it.fv=x.fv;
+ S.cur=it;S.tpl=6;S.tU=1;S.hits=null;S.nf=null;S.q='';S.qty=1;S.svO=0;S.fsN=x.n;S.fsD=null;rerender();toast('נטען: '+x.n);
+ setTimeout(()=>{const e=document.getElementById('lblEd');if(e)e.scrollIntoView({block:'start'})},30)};
+ACT.lblFsS=()=>{const it=S.cur;if(!it)return;const n=fsNm(S.fsN),fr=frRows(it).filter(r=>r.t);
+ if(!fr.length)return toast('כתבו טקסט למדבקה');if(!n)return toast('כתבו שם למדבקה');
+ const D=fsGet(),i=D.L.findIndex(x=>x.n===n);if(i<0&&D.L.length>=FSL)return toast(`עד ${FSL} מדבקות שמורות`);
+ const sp=+it.fsp,x={n,fr,fs:+it.fs||100,fsp:sp===1||sp===2?sp:0,fv:typeof it.fv==='number'?it.fv:['t','b'].includes(it.fv)?it.fv:'c',at:Date.now()};
+ if(i<0)D.L.push(x);else D.L[i]=x;S.fsv=fsOk(D);if(!fsPut())return toast('השמירה במכשיר נכשלה');S.fsN=n;rerender();toast(i<0?`נשמר: ${n}`:`עודכן: ${n}`)};
+ACT.lblSvX=el=>{const D=fsGet(),x=D.L[+el.dataset.n];if(!x)return;if(S.fsD!==x.n){S.fsD=x.n;rerender();return}
+ D.L=D.L.filter(y=>y!==x);S.fsD=null;fsPut();rerender();toast('נמחק: '+x.n)};
+function frH(it){const R=frGet(it),bs='min-height:44px;padding:0 10px',ms='min-width:36px;min-height:26px;padding:0;line-height:1;font-size:.8rem';
+ return fsH(it)+`<div style="grid-column:1/-1"><span class="note">טקסט חופשי – כל שורה בגודל ובסגנון משלה (עד ${FTL} שורות). אפשר גם לגרור שורה באצבע על המדבקה</span>${R.map((r,i)=>`<div class="row" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
+  ${R.length>1?`<div style="display:flex;flex-direction:column;gap:2px"><button type="button" class="btn s g" style="${ms};visibility:${i?'visible':'hidden'}" data-a="lblFrM" data-n="${i}" data-d="-1" aria-label="הזזת שורה ${i+1} למעלה">▲</button><button type="button" class="btn s g" style="${ms};visibility:${i<R.length-1?'visible':'hidden'}" data-a="lblFrM" data-n="${i}" data-d="1" aria-label="הזזת שורה ${i+1} למטה">▼</button></div>`:''}
+  <input class="grow" style="flex:1 1 150px;min-width:150px" data-i="lblFr" data-n="${i}" value="${esc(r.t)}" maxlength="${FTN}" autocomplete="off" placeholder="שורה ${i+1}" aria-label="שורה ${i+1}">
+  <select data-c="lblFrS" data-n="${i}" aria-label="גודל שורה ${i+1}" style="width:auto">${FRS.map(([v,l])=>`<option value="${v}"${+r.s===v?' selected':''}>${l}</option>`).join('')}${FRS.some(x=>x[0]===+r.s)?'':`<option value="${+r.s}" selected>${+r.s}%</option>`}</select>
+  <button type="button" class="btn s${r.b?'':' g'}" style="${bs};font-weight:${r.b?700:400}" data-a="lblFrB" data-n="${i}" aria-pressed="${!!r.b}">${r.b?'מודגש':'רגיל'}</button>
+  ${R.length>1?`<button type="button" class="btn s g" style="${bs}" data-a="lblFrX" data-n="${i}" aria-label="מחיקת שורה ${i+1}">✕</button>`:''}</div>`).join('')}
+  ${R.length<FTL?'<button type="button" class="chip" style="margin-top:6px" data-a="lblFrA">+ הוספת שורה</button>':''}
+  <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><label class="f" style="margin:0"><span>מרווח בין השורות</span><select data-c="lblFsp">${FSP.map(([v,l])=>`<option value="${v}"${(+it.fsp||0)===v?' selected':''}>${l}</option>`).join('')}</select></label>
+  ${+it.fsp?`<label class="f" style="margin:0"><span>מיקום הטקסט</span><select data-c="lblFv">${FV.map(([v,l])=>`<option value="${v}"${(it.fv||'c')===v?' selected':''}>${l}</option>`).join('')}${typeof it.fv==='number'?'<option value="m" selected>לפי גרירה</option>':''}</select></label>`:''}</div></div>`}
+// הצגה/הסתרה של הלוגו ושל חותמת הכשרות – להדפסה הנוכחית בלבד
+function bTg(){const c=bC();if(!bHas(c))return '';const on=bOn(),cb=(k,l,v)=>`<label class="cb" style="min-height:44px;display:flex;align-items:center;gap:6px"><input type="checkbox" data-c="lblBH" data-k="${k}"${v?' checked':''}> ${l}</label>`;
+ return `<div class="row" style="gap:16px;margin-top:8px;flex-wrap:wrap">${c.logo?cb('l','להציג לוגו',on&&!S.hL):''}${c.stamp?cb('s','להציג כשרות',on&&!S.hS):''}</div>`}
+const frN=el=>{const it=S.cur,i=+el.dataset.n;return it&&Array.isArray(it.fr)&&i>=0&&i<it.fr.length?it.fr[i]:null};
+INP.lblFr=el=>{const r=frN(el);if(r){r.t=el.value.slice(0,FTN);prevSoon()}};
+CHG.lblFrS=el=>{const r=frN(el);if(r){r.s=Math.max(20,Math.min(300,+el.value||100));prevs()}};
+ACT.lblFrB=el=>{const r=frN(el);if(r){r.b=r.b?0:1;rerender()}};
+ACT.lblFrX=el=>{const it=S.cur,i=+el.dataset.n;if(it&&Array.isArray(it.fr)&&it.fr.length>1){it.fr.splice(i,1);rerender()}};
+ACT.lblFrM=el=>{const it=S.cur,i=+el.dataset.n,j=i+(+el.dataset.d||0);if(it&&Array.isArray(it.fr)&&i>=0&&j>=0&&i<it.fr.length&&j<it.fr.length){const t=it.fr[i];it.fr[i]=it.fr[j];it.fr[j]=t;rerender()}};
+CHG.lblFsp=el=>{if(S.cur){const v=+el.value;S.cur.fsp=v===1||v===2?v:0;rerender()}};
+CHG.lblFv=el=>{if(S.cur){if(el.value!=='m')S.cur.fv=['t','c','b'].includes(el.value)?el.value:'c';prevs()}};
+ACT.lblFrA=()=>{const it=S.cur;if(!it)return;const R=frGet(it);if(R.length<FTL){R.push({t:'',s:100,b:1});rerender();setTimeout(()=>{const q=document.querySelectorAll('#main [data-i=lblFr]');if(q.length)q[q.length-1].focus()},30)}};
+CHG.lblBH=el=>{const v=!!el.checked;if(el.dataset.k==='l')S.hL=v?0:1;else S.hS=v?0:1;if(v&&!bOn()){S.bOn=true;S.hL=el.dataset.k==='l'?0:1;S.hS=el.dataset.k==='s'?0:1}rerender()};
 
 V.lbl=()=>{const T='הדפסת מדבקות';if(!ok())return{t:T,h:'<div class="empty">אין לך הרשאה להדפסת מדבקות</div>'};
- if(!S.inV){S.inV=1;S.bOn=null;S.bLay=null;S.t0=0;S.tpl=1;S.tU=0;const t=setInterval(()=>{let on=false;try{on=cur().v==='lbl'}catch(e){}if(!on){clearInterval(t);S.inV=0}},1000)} // כל כניסה – מתחילים מ"ברקוד ומחיר" (או מתבנית ברירת המחדל של העסק)
+ if(!S.inV){S.inV=1;S.svO=0;S.svQ='';S.bOn=null;S.bLay=null;S.hL=0;S.hS=0;S.t0=0;S.tpl=1;S.tU=0;const t=setInterval(()=>{let on=false;try{on=cur().v==='lbl'}catch(e){}if(!on){clearInterval(t);S.inV=0}},1000)} // כל כניסה – מתחילים מ"ברקוד ומחיר" (או מתבנית ברירת המחדל של העסק)
  if(!S.c0&&!S.cB)setTimeout(loadCfg,0);if(!S.t0&&!S.tB)setTimeout(loadTpl,0);if(S.t0&&typeof S.tpl==='string'&&!tOf(S.tpl))S.tpl=1;scOn();if(S.P===null&&!S.pB)setTimeout(loadInv,0);if(S.M===null&&!S.mB)setTimeout(loadMan,0);
  const BR=brs();let it=S.cur;
  const st=S.P===null||S.pB?'טוען מלאי…':S.pNo?'המלאי זמין כשתוספת ההזמנות פעילה בעסק. אפשר להקליד מוצר ידני.':S.pErr?S.pErr:`${inv().length} מוצרים במלאי`;
@@ -305,7 +406,9 @@ V.lbl=()=>{const T='הדפסת מדבקות';if(!ok())return{t:T,h:'<div class="
   <div class="row" style="margin-top:8px;gap:8px"><button class="btn grow">חפש</button><label class="btn g grow" style="cursor:pointer;text-align:center">צלם ברקוד<input type="file" accept="image/*" capture="environment" data-c="lblCam" hidden></label></div></form>
   ${BR.length>1?`<label class="f" style="margin:8px 0 0"><span>מחיר לפי סניף</span><select data-c="lblBr">${BR.map(b=>`<option value="${esc(b.id)}"${b.id===brNow()?' selected':''}>${esc(b.name)}</option>`).join('')}</select></label>`:''}
   <small class="note" style="display:block;margin-top:6px">${esc(st)}${S.M&&S.M.length?' · '+S.M.length+' מוצרים ידניים':''}${S.mErr?' · '+esc(S.mErr):''} · סורק USB עובד גם בלי ללחוץ על התיבה</small>
-  <div id="lblHits" style="margin-top:6px">${S.hits&&S.hits.length?hitsH(S.hits):(!S.hits&&S.q&&!it&&!S.nf?hitsH(find(S.q)):'')}</div>${S.hits&&S.hits.length?(oxOn()?'<button class="chip" style="margin-top:6px" data-a="lblNewInv">המוצר לא ברשימה – מוצר חדש במלאי</button> ':'')+'<button class="chip" style="margin-top:6px" data-a="lblNfGo">המוצר לא ברשימה – הוספת מוצר ידני</button>':''}</div>`;
+  <button type="button" class="btn g w" style="margin-top:8px;min-height:44px" data-a="lblSvT">📁 מדבקות שמורות (${fsGet().L.length})</button>
+  <div id="lblHits" style="margin-top:6px">${S.q&&!it?svHits(S.q):''}${S.hits&&S.hits.length?hitsH(S.hits):(!S.hits&&S.q&&!it&&!S.nf?hitsH(find(S.q)):'')}</div>${S.hits&&S.hits.length?(oxOn()?'<button class="chip" style="margin-top:6px" data-a="lblNewInv">המוצר לא ברשימה – מוצר חדש במלאי</button> ':'')+'<button class="chip" style="margin-top:6px" data-a="lblNfGo">המוצר לא ברשימה – הוספת מוצר ידני</button>':''}</div>`;
+ if(S.svO)h+=svH();
  if(S.nf){const ox=oxOn();h+=`<div class="card" style="border:2px solid var(--acc)"><b>המוצר לא נמצא במלאי</b>${ox?'<p class="note" style="margin:4px 0 8px">אפשר להוסיף אותו למלאי (טופס המוצר המלא) – והמדבקה תוכן מיד.</p><button class="btn w" data-a="lblNewInv">מוצר חדש במלאי</button><p style="margin:12px 0 0"><b>או: מדבקה למוצר ידני</b> <small class="note">(בלי להוסיף למלאי)</small></p>':''}<p class="note" style="margin:4px 0 8px">הקלידו שם ומחיר. המוצר יישמר בענן ויופיע בחיפוש הבא בכל המכשירים של העסק.</p>
   <form data-f="lblNew" autocomplete="off">${fld('שם המוצר','name',S.nf.name,'text','required maxlength="120"')}<div class="row" style="gap:8px"><label class="f grow"><span>מחיר (₪)</span><input name="price" inputmode="decimal" required placeholder="0.00"></label><label class="f grow"><span>גודל אריזה (לא חובה)</span><input name="pack" maxlength="30" placeholder="500 גרם / 1.5 ליטר"></label></div>
   ${fld('ברקוד (לא חובה)','barcode',S.nf.barcode,'text','maxlength="40" dir="ltr" inputmode="numeric"')}<div class="row" style="gap:8px"><button class="btn${ox?' g':''} grow">שמור והמשך</button><button type="button" class="btn g grow" data-a="lblNfX">ביטול</button></div></form></div>`}
@@ -318,21 +421,22 @@ V.lbl=()=>{const T='הדפסת מדבקות';if(!ok())return{t:T,h:'<div class="
   <button type="button" class="btn g" data-a="lblNav" data-d="1" aria-label="המדבקה הבאה" style="${ab}">‹</button></div>
   <div style="text-align:center;margin-top:6px"><b id="lblTN" style="color:var(--acc)">${lab}</b> <small class="note">(${ix+1} מתוך ${L.length})</small></div>
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-top:10px">
-  ${F.ft?`<label class="f" style="margin:0;grid-column:1/-1"><span>טקסט חופשי (עד ${FTL} שורות)</span><textarea data-i="lblE" data-k="ft" rows="${FTL}" maxlength="${FTN}" placeholder="כתבו כאן – כל שורה בשורה נפרדת">${esc(it.ft||'')}</textarea></label>`:''}
+  ${F.ft?frH(it):''}
   ${F.name?ef('שם המוצר','name',it.name,'maxlength="120"'):''}${F.price?ef('מחיר (₪)','price',it.price,'inputmode="decimal"'):''}${F.code?ef('ברקוד','code',it.code,'dir="ltr" maxlength="40"'):''}
-  ${F.fs?`<label class="f" style="margin:0"><span>${F.ft?'גודל הטקסט':'גודל השם'}</span><select data-c="lblFs">${[70,80,90,100,110,120,130,140].map(v=>`<option value="${v}"${+it.fs===v?' selected':''}>${v}%</option>`).join('')}</select></label>`:''}
+  ${F.fs?`<label class="f" style="margin:0"><span>${F.ft?'גודל הטקסט':'גודל השם'}</span><select data-c="lblFs">${FSZ.map(v=>`<option value="${v}"${+it.fs===v?' selected':''}>${v}%</option>`).join('')}</select></label>`:''}
   ${F.hl?ef('מילה מודגשת (לא חובה)','hl',it.hl,'maxlength="14" placeholder="חדש! / מבצע"'):''}${F.pp?ef('מחיר מבצע','pp',it.pp,'inputmode="decimal"'):''}${F.pack?ef('גודל אריזה','pack',it.pack,'maxlength="30" placeholder="500 גרם"'):''}${F.ex?ef('בתוקף עד','ex',it.ex,'maxlength="10" placeholder="31.12.26"'):''}${F.mq?ef('מבצע כמות – יחידות (2–99)','mq',it.mq,'inputmode="numeric" maxlength="2" placeholder="2"')+ef('מבצע כמות – מחיר (₪)','mp',it.mp,'inputmode="decimal" placeholder="20"'):''}</div>
+  ${bTg()}
   ${F.pack||F.code?`<small class="note" id="lblU" style="display:block;margin-top:6px">${esc(uTxt())}</small>`:''}
   <div class="row" style="gap:8px;margin-top:10px;align-items:flex-end"><label class="f" style="margin:0;max-width:120px"><span>כמות מדבקות</span><input type="number" min="1" max="999" step="1" inputmode="numeric" data-i="lblQty" value="${esc(String(S.qty))}"></label><button class="btn grow" data-a="lblAdd">הדפס</button><button class="btn g" data-a="lblX">${it.s==='x'?'ניקוי':'ביטול'}</button></div>
   <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${QN.map(v=>`<button type="button" class="chip" data-a="lblQn" data-v="${v}" aria-pressed="${+S.qty===v}">${v}</button>`).join('')}</div>
   ${it.s==='m'&&mgr()?'<button class="btn g s" style="margin-top:8px" data-a="lblMDel">מחק את המוצר הידני</button>':''}</div>`;
-  setTimeout(()=>{prevs();swp()},0)}
+  setTimeout(()=>{prevs();swp();const c=document.querySelector('#lblCar canvas[data-lbl-t="6"]');if(c)fdOn(c)},0)}
  h+=`<div class="card"><div class="row" style="gap:8px;align-items:center"><span class="grow"><b>הגדרות</b><small class="note" style="display:block">לוגו וכשרות, עיצוב תבניות</small></span><button class="btn s g" data-a="go" data-v="lblS">הגדרות</button></div></div>`;
  return{t:T,h}};
 
 window.lblTile=k=>ok()?(k==='add'?`<button class="tile" data-a="addGo" data-v="lbl" style="font-size:1rem">${ico('doc')}הדפסת מדבקות</button>`:`<button class="tile" data-a="go" data-v="lbl" style="font-size:1.15rem;text-align:center;border-color:var(--acc);color:var(--acc)">${ico('doc')}הדפסת מדבקות</button>`):'';
 
-INP.lblQ=el=>{S.q=el.value;S.hits=null;S.nf=null;const d=document.getElementById('lblHits');if(d)d.innerHTML=hitsH(find(S.q))};
+INP.lblQ=el=>{S.q=el.value;S.hits=null;S.nf=null;const d=document.getElementById('lblHits');if(d)d.innerHTML=svHits(S.q)+hitsH(find(S.q))};
 FRM.lblQ=f=>{const i=f.querySelector('[name=q]');lookup(i?i.value:'')};
 CHG.lblCam=async el=>{const f=el.files[0];el.value='';if(!f)return;if(typeof shDecode!=='function')return toast('הסריקה לא זמינה');toast('קורא ברקוד…');let c='';try{c=await shDecode(f)}catch(e){}
  if(!c)return toast('לא נקרא ברקוד. צלמו קרוב ובמיקוד, או הקלידו ידנית');lookup(c)};
@@ -350,7 +454,7 @@ const pOk=v=>{const n=num(v);return n!=null&&n>=0&&n<=100000};
 const mFields=x=>{const f={name:{stringValue:x.name},price:{doubleValue:x.price},at:{integerValue:String(Date.now())},by:{stringValue:SY.uid}};if(x.barcode)f.barcode={stringValue:x.barcode};if(x.pack)f.pack={stringValue:x.pack};return f};
 async function mSave(x){const ex=x.barcode&&(S.M||[]).find(m=>m.barcode===x.barcode),id=x.id||(ex&&ex.id)||(/^[0-9A-Za-z-]{1,40}$/.test(x.barcode||'')?'bc_'+x.barcode:rid());
  const d=await fsx('/lblp/'+id,{method:'PATCH',body:JSON.stringify({fields:mFields(x)})});const m=d&&d.fields?dec(d):Object.assign({id},x);S.M=(S.M||[]).filter(q=>q.id!==m.id).concat([m]);return m}
-ACT.lblAdd=async el=>{const it=S.cur;if(!it)return;const F=fl(S.tpl),ft=ftLines(it.ft).join('\n');if(F.ft&&!ft)return toast('כתבו טקסט למדבקה');
+ACT.lblAdd=async el=>{const it=S.cur;if(!it)return;const F=fl(S.tpl),fr=F.ft?frRows(it).filter(r=>r.t):[],ft=fr.map(r=>r.t).join('\n');if(F.ft&&!ft)return toast('כתבו טקסט למדבקה');
  const nm=String(it.name||'').trim();if(F.name&&!nm)return toast('חסר שם מוצר');if(nm.length>120)return toast('שם המוצר: עד 120 תווים');
  if(F.price&&!pOk(it.price))return toast('המחיר לא תקין');if(S.tpl===4&&!pOk(it.pp))return toast('בתבנית מבצע צריך מחיר מבצע');
  if(F.code&&it.code&&!barsFor(it.code).bars)return toast('הברקוד לא תקין להדפסה (עד 40 תווים באנגלית ובספרות)');
@@ -359,7 +463,7 @@ ACT.lblAdd=async el=>{const it=S.cur;if(!it)return;const F=fl(S.tpl),ft=ftLines(
  if(nd.ex&&ex.length>LblTpl.LIM.ex)return toast('בתוקף עד: עד 10 תווים');
  if(nd.mq&&(mq||mp)&&!(/^\d{1,2}$/.test(mq)&&+mq>=2&&+mq<=99&&pOk(mp)))return toast('מבצע כמות: 2 עד 99 יחידות ומחיר תקין');
  const x={name:nm,price:String(pOk(it.price)?num(it.price):0),code:String(it.code||'').trim(),fs:+it.fs||100,hl:String(it.hl||'').trim().slice(0,14),pp:it.pp===''||it.pp==null?'':String(num(it.pp)),pack:String(it.pack||'').trim().slice(0,30)};
- if(F.ft)x.ft=ft;if(nd.ex&&ex)x.ex=ex;if(nd.mq&&mq&&mp){x.mq=String(+mq);x.mp=String(num(mp))}
+ if(F.ft){x.ft=ft;x.fr=fr;const sp=+it.fsp;if(sp===1||sp===2){x.fsp=sp;x.fv=typeof it.fv==='number'&&it.fv>=0&&it.fv<=1?Math.round(it.fv*1000)/1000:['t','b'].includes(it.fv)?it.fv:'c'}}if(nd.ex&&ex)x.ex=ex;if(nd.mq&&mq&&mp){x.mq=String(+mq);x.mp=String(num(mp))}
  const row={it:x,tpl:S.tpl,n};if(T)row.T=JSON.parse(JSON.stringify(T));
  const go=async()=>{if(!await lblGo(el,[row],{tot:n}))return;
  // מוצר ידני: גודל האריזה נשמר גם במוצר עצמו (בענן) לפעם הבאה
@@ -373,7 +477,7 @@ FRM.lblNew=async f=>{const x=fd(f),nm=String(x.name||'').trim(),bc=String(x.barc
  try{const m=await mSave({name:nm,price:num(x.price),barcode:bc,pack:pk});toast('המוצר נשמר');pick({s:'m',p:m})}catch(e){if(b)b.disabled=false;toast(e&&e.offline?'אין חיבור לאינטרנט':'השמירה נכשלה'+(e&&e.code===403?' (אין הרשאה)':''))}};
 ACT.lblMDel=()=>{const it=S.cur;if(!it||it.s!=='m'||!mgr())return;ask('למחוק את המוצר הידני "'+it.name+'"?',async()=>{closeDlg();try{await fsx('/lblp/'+it.id,{method:'DELETE'});S.M=(S.M||[]).filter(x=>x.id!==it.id);S.cur=null;toast('נמחק');rerender()}catch(e){toast('המחיקה נכשלה')}},'כן, מחק')};
 // הדפסה: מדבקה ייחודית אחת לכל שורה בסל (תמונה + פסים וקטוריים), עמוד לכל עותק
-async function build(L,br,raw){if(br===undefined)br=bOpt();try{if(document.fonts&&document.fonts.load)await Promise.all([document.fonts.load(`700 40px ${F}`,'אבג 123'),document.fonts.load(`500 40px ${F}`,'אבג 123'),document.fonts.load(`600 40px ${F}`,'אבג 123')])}catch(e){}
+async function build(L,br,raw){if(br===undefined)br=bOpt();try{if(document.fonts&&document.fonts.load)await Promise.all([document.fonts.load(`700 40px ${F}`,'אבג 123'),document.fonts.load(`500 40px ${F}`,'אבג 123'),document.fonts.load(`600 40px ${F}`,'אבג 123'),document.fonts.load(`400 40px ${F}`,'אבג 123')])}catch(e){}
  const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
  await ensureImgs(br); // אותו brand ואותן תמונות של התצוגה
  let c2=null; // שורה עם T – drawT בגודל התבנית; גודל שאינו 50×25 – עמוד PDF בגודל שלה (pw/ph). בלי T – בדיוק כמו קודם
