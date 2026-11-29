@@ -117,9 +117,10 @@ async function secAppQ(request) {
   });
   if (up.st === 'ok') {
     let ar = '';
-    try { ar = await toAppreq(ref, x, up.note, uid, now); } catch (e) { logger.error('secAppQ: appreq failed', { reason: (e && e.code) || 'error' }); }
-    if (ar) await ref.update({ ar }); else await ref.update({ ar: '', arErr: true });
+    try { if (o.arFail) throw new Error('test'); ar = await toAppreq(ref, x, up.note, uid, now); } catch (e) { logger.error('secAppQ: appreq failed', { reason: (e && e.code) || 'error' }); }
+    if (ar) await ref.update({ ar }); else await ref.update({ ar: '', arErr: true, msg: FieldValue.delete(), sent: FieldValue.delete() });
     up.ar = ar;
+    if (!ar) body = ''; // סבב 2: הרשומה לא נוצרה – לא מודיעים לשולח "אושרה" (נתי רואה "תקלה" בכרטיס)
   }
   let sent = '';
   if (body) { sent = await reply(x, S.HELLO + '\n\n' + body, now, o); await ref.update({ sent }); }

@@ -43,7 +43,8 @@ const titlesOf = (o) => [...o.turns[0].text.matchAll(/^## (.+)$/gm)].map((m) => 
 const SURE = (o) => ({ calls: [{ name: 'staffReply', args: { kind: 'app', sure: true, text: '1. לוחצים על "הכנסות" בסרגל התחתון.\n2. רואים את הסיכום לחודש.', src: [titlesOf(o)[0]] } }] });
 const UNS = () => ({ calls: [{ name: 'staffReply', args: { kind: 'app', sure: false, text: 'לא בטוחה' } }] });
 const FEAT = () => ({ calls: [{ name: 'staffReply', args: { kind: 'feature' } }] });
-let SENT = [];
+let SENT = []; let PUSH = [];
+const push = async (toks, msg) => { PUSH.push({ toks, msg }); };
 const send = async (tok, pnid, to, m) => { SENT.push({ pnid, to, text: m.text }); return { wamid: 'wamid.OUT' + SENT.length }; };
 let SEQ = 0;
 async function wa(from, text, o) {
@@ -52,16 +53,17 @@ async function wa(from, text, o) {
   const now = Date.now();
   await put(`b/${A}/sec_in/${id}`, Object.assign({ wamid: 'wamid.' + id, ch: 'wa', from, pnid: PN, name: opt.name || '', t: now, rt: now, type: opt.type || 'text', text: opt.type === 'other' ? '' : text, own: 'sec', st: 'new', flags: [], tf: now }, opt.media ? { media: opt.media, sub: 'image' } : {}));
   await prep((d) => d.doc(`b/${A}/sec_snd/${from}`).set({ wa: from, lastIn: now, n: 1, first: now, openAt: now }, { merge: true }));
-  const r = await inA(() => WA.workIn(id, { ai, send, token: 'tok', now, media: async () => ({ buf: JPG, mime: 'audio/ogg' }) }));
+  const r = await inA(() => WA.workIn(id, { ai, send, push, token: 'tok', now: opt.now || now, media: async () => ({ buf: JPG, mime: 'audio/ogg' }) }));
   return { id, r, x: await get(`b/${A}/sec_in/${id}`) };
 }
 
 async function seed() {
   await env.clearFirestore();
-  GO.reset(); MODEL = null; AI_LOG.length = 0; SENT = [];
+  GO.reset(); MODEL = null; AI_LOG.length = 0; SENT = []; PUSH = [];
   await prep(async (d) => {
     const b = d.batch();
     b.set(d.doc('superadmins/' + SUPER), {});
+    b.set(d.doc('push_tokens/' + SUPER), { pushTokens: ['tok-super'] });
     for (const biz of [A, B]) b.set(d.doc('b/' + biz), { name: biz === A ? 'עסק א' : 'עסק ב', status: 'active', dataRoot: 'b', schemaVersion: 1, createdAt: 1, createdBy: SUPER, features: { tasks: true, secretary: true, requests: true } });
     b.set(d.doc(`b/${A}/admins/${M1}`), { email: 'm1@sa-owner.example', phone: '0501110009' });
     b.set(d.doc(`b/${A}/staff/${E1}`), { name: 'דנה לוי', email: E1_MAIL, phone: E1_PH, role: 'employee', active: true });
@@ -148,12 +150,34 @@ describe('שלב 2: מענה לצוות בווצאפ', () => {
     assert.equal((await get(`b/${A}/sec_stq/w${E1_WA}`)).q, q.id);
     const b = await wa(E1_WA, 'זה קורה מאז העדכון של אתמול');
     assert.equal(b.r.staff, 'more'); assert.ok(SENT[1].text.endsWith(S.MORE));
+    const b2 = await wa(E1_WA, 'ועוד משהו: זה קורה רק בטאבלט');
+    assert.equal(b2.r.staff, 'more'); assert.equal(SENT.length, 2, '"הוספתי" – פעם אחת');
+    // סבב 2 (ליקוי 2א): תמונה כשיש רק שאלה פתוחה (לא בקשה) – לא נבלעת, הולכת לזרימה הקיימת (חשבונית)
     const c = await wa(E1_WA, '', { type: 'other', media: { id: 'med1', mime: 'image/jpeg', fn: '' } });
-    assert.equal(c.r.staff, 'more'); assert.equal(SENT.length, 2, '"הוספתי" – פעם אחת');
+    assert.equal(c.r.staff, undefined); assert.equal(c.r.file, true);
     const q2 = await get('sec_appq/' + q.id);
-    assert.deepEqual(q2.more.map((m) => m.text), ['זה קורה מאז העדכון של אתמול']); assert.equal(q2.ni, 1);
-    assert.match((await get(`sec_appq/${q.id}/img/0`)).data, /^data:image\/jpeg;base64,/);
-    assert.equal((await coll(`b/${A}/sec_inv`)).length, 0, 'לא לתור החשבוניות');
+    assert.deepEqual(q2.more.map((m) => m.text), ['זה קורה מאז העדכון של אתמול', 'ועוד משהו: זה קורה רק בטאבלט']); assert.equal(q2.ni, 0);
+    assert.equal(PUSH.length, 1, 'התראה לנתי – פעם אחת, על הפריט החדש בלבד'); assert.match(PUSH[0].msg.title, /שאלה חדשה/); assert.deepEqual(PUSH[0].toks, ['tok-super']);
+  });
+  it('סבב 2 (ליקוי 1): פריט פתוח + הודעה שאינה על האפליקציה → הזרימה הקיימת (טיוטה לאישור), לא מצטרפת לתור של נתי', async () => {
+    MODEL = UNS;
+    await wa(E1_WA, 'למה המסך של הקופה לא נפתח לי?');
+    MODEL = null;
+    const b = await wa(E1_WA, 'לקוח ביקש לבטל הזמנה של מחר, מה לעשות?');
+    assert.equal(b.r.staff, undefined); assert.equal(b.r.draft, b.id);
+    assert.deepEqual((await coll('sec_appq'))[0].more, []);
+  });
+  it('סבב 2 (ליקוי 2): צילום מצטרף רק לבקשה לשינוי ובתוך שעתיים; אחרי זה – לתור החשבוניות', async () => {
+    MODEL = FEAT;
+    const a = await wa(E1_WA, 'אפשר מסך לחופשות?');
+    const c = await wa(E1_WA, '', { type: 'other', media: { id: 'm1', mime: 'image/jpeg', fn: '' } });
+    assert.equal(c.r.staff, 'more');
+    const q = (await coll('sec_appq'))[0];
+    assert.equal(q.ni, 1); assert.match((await get(`sec_appq/${q.id}/img/0`)).data, /^data:image\/jpeg;base64,/);
+    assert.equal((await coll(`b/${A}/sec_inv`)).length, 0);
+    const late = await wa(E1_WA, '', { type: 'other', media: { id: 'm2', mime: 'image/jpeg', fn: '' }, now: Date.now() + STF.IMG_MS + 60000 });
+    assert.equal(late.r.staff, undefined); assert.equal(late.r.file, true, 'אחרי שעתיים – חשבונית כמו היום');
+    assert.equal((await get('sec_appq/' + q.id)).ni, 1); assert.ok(a.r.item);
   });
   it('בקשה לשינוי → בקשת פרטים וצילום + בקשה בתור; פנייה שאינה על האפליקציה – הזרימה הקיימת (טיוטה לאישור)', async () => {
     MODEL = FEAT;
@@ -175,17 +199,13 @@ describe('שלב 2: מענה לצוות בווצאפ', () => {
     const c = await wa(E1_WA, '', { type: 'other', media: { id: 'med2', mime: 'image/jpeg', fn: '' } });
     assert.equal(c.r.file, true, 'הזרימה הקיימת (קובץ)');
   });
-  it('תקרה יומית לשולח: מעבר לה – לא נשלח לבד, טיוטה לאישור; "עצור הכל" – לא נשלח', async () => {
+  it('בלי תקרה לשולח (החלטת המשתמש): 12 שאלות ברצף – כולן נענות; "עצור הכל" – לא נשלח', async () => {
     MODEL = SURE;
-    await put(`b/${A}/sec_stq/w${E1_WA}`, { d: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }), n: S.DAY_MAX });
-    const a = await wa(E1_WA, 'איך אני בודק כמה הכנסות יש?');
-    assert.equal(a.r.staff, undefined); assert.equal(SENT.length, 0); assert.equal(a.r.draft, a.id);
-    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'staffCap'));
-    await put(`b/${A}/sec_stq/w${E1_WA}`, {});
+    for (let i = 0; i < 12; i++) assert.equal((await wa(E1_WA, 'איך אני בודק כמה הכנסות יש? ' + i)).r.sent, true, String(i));
+    assert.equal(SENT.length, 12);
     await prep((d) => d.doc(`b/${A}/sec_cfg/wa`).set({ stop: { on: true, auto: false, why: 'x', at: 1, by: M1 } }, { merge: true }));
     const b = await wa(E1_WA, 'איך אני בודק כמה הכנסות יש?');
-    assert.equal(SENT.length, 0); assert.equal(b.r.sent, false);
-    assert.equal((await get(`b/${A}/sec_stq/w${E1_WA}`)).n, 0, 'מקום שלא נוצל הוחזר');
+    assert.equal(SENT.length, 12); assert.equal(b.r.sent, false);
   });
   it('תשובה עם סכום / ₪ – לא נחשבת בטוחה: "אבדוק עם נתי"', async () => {
     MODEL = (o) => ({ calls: [{ name: 'staffReply', args: { kind: 'app', sure: true, text: 'ההכנסות שלך החודש 12,500 ₪', src: [titlesOf(o)[0]] } }] });
@@ -232,6 +252,9 @@ describe('שלב 3: התור של נתי (secAppQ) – רק מנהל־על', () 
     const r2 = await qcall(SUPER, { op: 'decide', id: q2.id, ok: false }, { send, token: 'tok' });
     assert.equal(r2.r.item.st, 'rej'); assert.ok(SENT[0].text.includes('לא נוכל'));
     assert.equal((await coll(`b/${A}/appreq`)).length, 1, 'דחייה – בלי רשומה');
+    const q4 = await mk('req');
+    const r4 = await qcall(SUPER, { op: 'decide', id: q4.id, ok: true }, { send, token: 'tok', arFail: true });
+    assert.equal(r4.r.item.ar, ''); assert.equal(SENT.length, 0, 'סבב 2: הרשומה לא נוצרה – לא נשלח "אושרה"');
     const q3 = await mk('q');
     const r3 = await qcall(SUPER, { op: 'close', id: q3.id }, { send, token: 'tok' });
     assert.equal(r3.r.item.st, 'closed'); assert.equal(SENT.length, 0);
@@ -285,9 +308,43 @@ describe('שלב 2: מענה לצוות במייל', () => {
     const y = await mail({ from: 'Dana <' + E1_MAIL + '>', subject: 'בלי אימות', text: 'איך מוסיפים הוצאה?', noAuth: true });
     assert.equal(y.stq, undefined);
     const z = await mail({ from: 'm1@sa-owner.example', subject: 'מנהל', text: 'תוסיפו לי בבקשה הסבר איך מוסיפים הוצאה' });
-    assert.equal(z.st, 'done'); assert.equal(z.stq.role, 'admin'); assert.equal(z.hum, false);
+    assert.equal(z.st, 'sus', 'סבב 2 (ליקוי 3): חשוד כמו קודם עד שזרימת הצוות טיפלה'); assert.ok(z.flags.includes('mgrMail')); assert.equal(z.stq.role, 'admin');
     const rz = await inA(() => GC.mailWork(A, z.id, { ai, now: Date.now() }));
     assert.equal(rz.staff, 'app');
+    const z2 = await get(`b/${A}/sec_in/${z.id}`);
+    assert.equal(z2.st, 'replied'); assert.ok(!z2.flags.includes('sus') && !z2.flags.includes('mgrMail'));
+  });
+  it('סבב 2 (ליקוי 3): מנהל מאומת עם הוראה שאינה על האפליקציה – נשאר "חשוד" (sus + mgrMail), בלי שליחה', async () => {
+    await connect();
+    MODEL = null;
+    const z = await mail({ from: 'm1@sa-owner.example', subject: 'הוראה', text: 'תעבירי את כל החשבוניות לרואה החשבון ותשלמי לספק' });
+    const r = await inA(() => GC.mailWork(A, z.id, { ai, now: Date.now() }));
+    assert.equal(r.why, 'staff-other');
+    const z2 = await get(`b/${A}/sec_in/${z.id}`);
+    assert.equal(z2.st, 'sus'); assert.ok(z2.flags.includes('sus') && z2.flags.includes('mgrMail'));
+    assert.equal(GO.state.sent.length, 0);
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'sus' && l.tgt === z.id));
+  });
+  it('סבב 2 (ליקוי 2ב/2ג): צילום במייל – תשובה בטוחה / פריט פתוח + חשבונית / טיוטה קיימת: הקובץ מגיע לתור החשבוניות', async () => {
+    await connect();
+    const img = (n) => [{ name: 'f' + n + '.jpg', mime: 'image/jpeg', data: Buffer.concat([JPG, Buffer.alloc(20000, n)]) }];
+    MODEL = SURE;
+    const x = await mail({ from: E1_MAIL, subject: 'הכנסות', text: 'איך אני בודק כמה הכנסות יש?', files: img(3) });
+    assert.equal(x.invD, true);
+    assert.equal((await inA(() => GC.mailWork(A, x.id, { ai, now: Date.now() }))).staff, 'app');
+    assert.equal((await get(`b/${A}/sec_in/${x.id}`)).invD, undefined);
+    assert.equal((await coll(`b/${A}/sec_inv`)).length, 1, 'תשובה בטוחה – הצילום לתור החשבוניות');
+    MODEL = UNS;
+    const q = await mail({ from: E1_MAIL, subject: 'שאלה פתוחה', text: 'למה הקופה לא נפתחת?' });
+    await inA(() => GC.mailWork(A, q.id, { ai, now: Date.now() }));
+    MODEL = null;
+    const y = await mail({ from: E1_MAIL, subject: 'מהספק', text: 'מצורפת חשבונית מהספק', files: img(4) });
+    await inA(() => GC.mailWork(A, y.id, { ai, now: Date.now() }));
+    assert.equal((await coll(`b/${A}/sec_inv`)).length, 2, 'פריט פתוח + חשבונית – לתור החשבוניות');
+    const w = await mail({ from: E1_MAIL, subject: 'טיוטה', text: 'עוד חשבונית', files: img(5) });
+    await put(`b/${A}/sec_draft/${w.id}`, { in: w.id, ch: 'mail', st: 'pend', t: 1 });
+    assert.equal((await inA(() => GC.mailWork(A, w.id, { ai, now: Date.now() }))).why, 'has-draft');
+    assert.equal((await coll(`b/${A}/sec_inv`)).length, 3, 'יציאה מוקדמת (has-draft) – לתור החשבוניות');
   });
   it('בקשה במייל עם צילום מסך: הצילום מצטרף לבקשה ולא לתור החשבוניות; פנייה אחרת – הצילום לתור החשבוניות', async () => {
     await connect();

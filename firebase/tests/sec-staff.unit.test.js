@@ -37,7 +37,7 @@ describe('sec-staff: "בטוחה" נקבע בקוד', () => {
     assert.equal(S.parse(call({ kind: 'app', sure: true, text: 'x', src: ['סעיף מומצא'] }), titles).sure, false);
     assert.equal(S.parse(call({ kind: 'app', sure: true, text: 'x' }), titles).sure, false);
     assert.equal(S.parse(call({ kind: 'app', sure: false, text: 'x', src: titles }), titles).sure, false);
-    for (const t of ['ההכנסות החודש 12,500 ₪', 'יש לך 45000 בקופה', 'היכנסו ל-https://x.example', 'כתבו ל-a@b.example', 'התקשרו 050-1234567'])
+    for (const t of ['ההכנסות החודש 12,500 ₪', 'יש לך 45000 בקופה', 'היכנסו ל-https://x.example', 'כתבו ל-a@b.example', 'התקשרו 050-1234567', 'היכנסו ל-bit.ly/abc', 'ראו www.x.example'])
       assert.equal(S.parse(call({ kind: 'app', sure: true, text: t, src: titles }), titles).sure, false, t);
   });
   it('בלי קריאה לכלי / כלי אחר / סוג לא מוכר → other (הזרימה הקיימת)', () => {

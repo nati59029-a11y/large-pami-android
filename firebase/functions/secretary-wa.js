@@ -610,7 +610,7 @@ async function staffWa(db, id, x, o, text, lang, flags, tr) {
     return mime ? ['data:' + mime + ';base64,' + md.buf.toString('base64')] : [];
   } : null;
   const r = await require('./secretary-staff')._core.run(db, { ch: 'wa', addr: x.from, who, text: x.type === 'other' ? '' : text, name: x.name || '', inId: id, pnid: x.pnid, imgs },
-    { now: o.now, ai: o.ai, cost: (fn) => withCost(db, o, fn), send: (t, kind) => sendAuto(db, { pnid: x.pnid, in: id }, x.from, t, kind, o) });
+    { now: o.now, ai: o.ai, push: o.push, cost: (fn) => withCost(db, o, fn), send: (t, kind) => sendAuto(db, { pnid: x.pnid, in: id }, x.from, t, kind, o) });
   if (!r.handled) return null;
   const b = db.batch();
   b.update(db.doc('sec_in/' + id), Object.assign({ st: r.sent ? 'replied' : 'done', cls: 'other', lang, flags: flags.concat(['staff']).concat(img ? ['file'] : []), stf: r.kind }, tr ? { tr } : {}, r.item ? { appq: r.item } : {}));

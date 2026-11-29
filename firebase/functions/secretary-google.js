@@ -482,10 +482,10 @@ async function saveMail(db, c, ctx, gid, now, o) {
   const fromMgr = !!p.from && (ctx.mgrMails.has(p.from) || p.from === ctx.addr);
   const all = p.subj + '\n' + (big ? p.snippet : p.text || p.snippet);
   // 10.1 + 29: מייל הוא מידע ולא הוראה. ניסיון גלוי לתת הוראות – חשוד; ממנהל (כל כתובת שלו או של התיבה) – כל "הוראה" חשודה. אין שום כלי ואין טיוטה
-  // 29.11.2026 (גיטי עונה לצוות): עובד/מנהל מזוהה לפי המייל בכרטיס – רק מייל מאומת (DKIM/DMARC), חדש, לא מכתובת התיבה ובלי ניסיון גלוי לתת הוראות.
-  // מנהל מאומת כזה לא מסומן "חשוד" בגלל מילות פעולה (G.isInstr) – בזרימת הצוות אין שום כלי, רק תשובה מהמדריך (secretary-staff.js)
+  const sus = W.susOf(all) || (fromMgr && G.isInstr(all));
+  // 29.11.2026 (גיטי עונה לצוות): עובד/מנהל מזוהה לפי המייל בכרטיס – רק מייל מאומת (DKIM/DMARC), חדש, לא מכתובת התיבה ובלי ניסיון גלוי לתת הוראות (W.susOf).
+  // מייל של מנהל שסומן "חשוד" רק בגלל מילות פעולה (G.isInstr) נשאר חשוד כמו קודם (susI); הסימון יורד רק אם זרימת הצוות טיפלה בו כשאלה על האפליקציה (mailWorkIn)
   const stw = !o.hist && p.auth === true && !!p.from && p.from !== ctx.addr && !W.susOf(all) ? await require('./lib/sec-staff').whoOf(db, { mail: p.from }).catch(() => null) : null;
-  const sus = W.susOf(all) || (fromMgr && G.isInstr(all) && !stw);
   const flags = [];
   if (big) flags.push('big'); if (p.cut) flags.push('cut'); if (kind) flags.push(kind); if (p.files.length) flags.push('file');
   if (sus) flags.push('sus'); if (sus && fromMgr) flags.push('mgrMail'); if (o.hist) flags.push('hist');
@@ -500,8 +500,9 @@ async function saveMail(db, c, ctx, gid, now, o) {
   doc.hum = !hw; if (hw) doc.hw = hw;
   const stq = !!stw && (!hw || hw === 'self');
   if (stq) doc.stq = { uid: stw.uid, role: stw.role };
+  if (stq && sus) doc.susI = true;
   // צילומי מסך של איש צוות (כל הקבצים תמונות): לא לתור החשבוניות עכשיו – mailWorkIn מצרף אותם לשאלה/בקשה, או שולח לתור החשבוניות אם הפנייה לא על האפליקציה
-  const invD = stq && wantInv && p.att.length > 0 && p.att.every((a) => /^image\//.test(String(a.mime || '')));
+  const invD = stq && !sus && wantInv && p.att.length > 0 && p.att.every((a) => /^image\//.test(String(a.mime || '')));
   if (invD) doc.invD = true;
   const toQ = (!hw && !o.hist && !!(ctx.rep && ctx.rep.cap > 0)) || stq;
   if (toQ) Object.assign(doc, { aw: 'q', awAt: now, awN: 0 });
@@ -1239,7 +1240,7 @@ async function staffMail(db, id, x, now, o) {
   const text = ((x.subj ? 'נושא: ' + x.subj + '\n' : '') + String(x.text || '')).trim();
   return require('./secretary-staff')._core.run(db, { ch: 'mail', addr: G.addrOf(x.from), who, text, name: x.name || '', inId: id, box: x.box, thr: x.thr || '', mid: x.mid || '', subj: x.subj || '',
     imgs: x.invD ? async () => { const L = await mailImgs(db, x); if (L.length) await db.doc('sec_in/' + id).update({ invD: FieldValue.delete() }); return L; } : null },
-  { now, ai: o.ai, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
+  { now, ai: o.ai, push: o.push, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
 }
 
 // secMailWork → mailWork: מייל אחד מהתור. תפיסה חד־פעמית (aw: q → work), טיוטה (בתקרה), משימה, ואז ניסיון שליחה אוטומטית לפי כלל
@@ -1261,20 +1262,28 @@ async function mailWorkIn(id, o) {
     return v;
   });
   if (!x) return { skip: 'taken' };
-  const fin = (aw, why) => ref.update({ aw, awAt: now }).then(() => Object.assign({ aw }, why ? { why } : {}));
+  // 29.11.2026 (סבב 2): צילומים של איש צוות שנדחו (invD) ולא צורפו לבקשה – לתור החשבוניות בכל יציאה (invLate לא עושה כלום אם כבר טופלו)
+  const fin = async (aw, why) => { if (x.invD) await invLate(db, id, x, now).catch(() => {}); await ref.update({ aw, awAt: now }); return Object.assign({ aw }, why ? { why } : {}); };
   let took = false;
   try {
     const [rs, ds] = await Promise.all([db.doc('sec_cfg/mail_rep').get(), db.doc('sec_draft/' + id).get()]);
     const rep = repOf(rs);
     if (ds.exists) return fin('skip', 'has-draft');
-    if (x.st === 'sus' || x.st === 'replied' || x.hd === true || x.bg === true) return fin('skip', 'state');
+    if ((x.st === 'sus' && !(x.stq && x.susI)) || x.st === 'replied' || x.hd === true || x.bg === true) return fin('skip', 'state');
     if (!G.addrOf(x.rto || x.from)) return fin('skip', 'no-reply-to');
     // 29.11.2026 (גיטי עונה לצוות): שאלה על האפליקציה / בקשה – secretary-staff.js. פנייה אחרת – הזרימה הקיימת (מייל מאדם בלבד)
     if (x.stq) {
       const sr = await staffMail(db, id, x, now, o).catch((e) => { logger.warn('secretary-google: staff flow failed', gWhy(e)); return {}; });
-      if (sr.handled) { const out = await fin(sr.sent ? 'auto' : 'skip', sr.sent ? '' : 'staff'); return Object.assign(out, { staff: sr.kind, item: sr.item || '' }); }
+      if (sr.handled) {
+        if (x.susI) { // מנהל מאומת ששאל על האפליקציה – הסימון "חשוד" יורד (רק אחרי שזרימת הצוות טיפלה)
+          const c = await ref.get();
+          await ref.update({ st: c.get('st') === 'replied' ? 'replied' : 'done', flags: (c.get('flags') || []).filter((f) => f !== 'sus' && f !== 'mgrMail') });
+          await db.collection('sec_log').doc().set(glog('', 'sec', 'staffUnsus', { tgt: id }));
+        }
+        const out = await fin(sr.sent ? 'auto' : 'skip', sr.sent ? '' : 'staff'); return Object.assign(out, { staff: sr.kind, item: sr.item || '' });
+      }
       if (x.invD) await invLate(db, id, x, now);
-      if (x.hum !== true) return fin('skip', 'staff-other');
+      if (x.hum !== true || x.st === 'sus') return fin('skip', 'staff-other');
     }
     if (!rep.cap) return fin('skip', 'off');
     let so = await ordThread(db, id, x); // שלב ג/5: תשובה בשרשור של טיוטת הזמנה
