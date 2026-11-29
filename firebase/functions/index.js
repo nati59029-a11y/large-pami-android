@@ -425,3 +425,13 @@ Object.assign(exports, require('./inc-all'));
 Object.assign(exports, require('./shifts'));
 // כלל שכר בכתב חופשי – שלב D (19.11.2026): payRuleAi – מנהל בלבד, עסק במבנה b, 50 פענוחים ביום לעסק; מחזיר רכיבים לאישור, לא שומר (payroll-ai.js + lib/pay-ai.js)
 Object.assign(exports, require('./payroll-ai'));
+// ספיישל פרינט – כרטיסיות הדפסה (29.11.2026, שלב 3): spCust, spCfgSet (מנהל), spLoad, spUse, spVoid (מנהל), spAdj (מנהל), spImport (מנהל).
+// תוספת sp, רק מבנה b; כסף באגורות בטרנזקציה עם reqId; העלות לפי lib/sp-calc.js (זהה למקור). sp.js. לא מפורסם עד מיזוג ואישור
+Object.assign(exports, require('./sp'));
+// ספיישל פרינט – "חבר Gmail" ושליחת מיילים ללקוח (29.11.2026, שלב 4): spGmail (מנהל: status/connect/disconnect/test), spSend (שליחת טיוטה), spOAuthCb (onRequest, us-central1).
+// sp-google.js + lib/sp-mail.js. הרשאת שליחה בלבד (gmail.send + openid + email), אסימון מוצפן; נפילה ל-SMTP. לא מפורסם עד מיזוג ואישור
+Object.assign(exports, require('./sp-google'));
+// ספיישל פרינט שלב 5 (29.11.2026): spCard – אזור אישי ללקוח (קישור עם אסימון, us-central1 בלבד); spLink – ניהול הקישורים (מנהל). sp-card.js
+Object.assign(exports, require('./sp-card'));
+// ספיישל פרינט שלבים 6+8 (29.11.2026): spDaily – מחיקת יתרה בתום תוקף ותזכורות מייל (כל יום 08:00, us-central1 בלבד); spRestore – שחזור מגיבוי (מנהל, יוצר רק חסרים). sp-ops.js
+Object.assign(exports, require('./sp-ops'));
