@@ -23,9 +23,10 @@ const defTypes = () => JSON.parse(JSON.stringify(DEF));
 function cost(P, size, mode, paper, qty) {
   if (!P) return null;
   const f = size === 'A3' ? 2 : 1, r = mode === 'c' ? P.c : P.b;
-  if (r == null) return null;
+  // 30.11.2026: A3 צבע עם מחיר משלו (a3c) זמין גם כשאין מחיר ל-A4 צבע (חבילת A3 בלבד)
+  const base = size === 'A3' ? (mode === 'c' && P.a3c != null ? P.a3c : r == null ? null : r * 2) : r;
+  if (base == null) return null;
   const add = paper === 'thin' ? P.thin : paper === 'thick' ? P.thick : 0;
-  const base = size === 'A3' ? (mode === 'c' && P.a3c != null ? P.a3c : r * 2) : r;
   return Math.round(qty * (base + add * f) * 100) / 100;
 }
 // סוג פעילות (x.act): ליחידה – מחיר × כמות; לכל דף – מחיר × כמות (A3 כפול)

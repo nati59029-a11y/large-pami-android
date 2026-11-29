@@ -412,7 +412,7 @@ FRM.spType=async form=>{const f=fd(form),n=String(f.n||'').trim();if(!n)return t
  const g=k=>{const v=num(f[k]);return v},isNew=!f.key,key=isNew?rid('t'):f.key;if(!ID.test(key))return;
  const v={n,price:g('price'),pay:g('pay')==null?1:Math.max(1,Math.round(g('pay'))),c:g('c'),b:g('b'),a3c:g('a3c'),thin:g('thin')==null?(isNew?0.2:0):g('thin'),thick:g('thick')==null?(isNew?0.5:0):g('thick'),ic:String(f.ic||'').trim(),col:f.col||COLS[Object.keys(types()).length%COLS.length]};
  if(Object.entries(v).some(([k,x])=>['price','pay','c','b','a3c','thin','thick'].includes(k)&&typeof x==='number'&&(isNaN(x)||x<0)))return toast('מספר לא תקין');
- if(!(v.price>0))return toast('יש להזין מחיר חבילה');if(isNew&&v.c==null&&v.b==null)return toast('יש להגדיר מחיר לצבע או לשחור־לבן');
+ if(!(v.price>0))return toast('יש להזין מחיר חבילה');if(v.c==null&&v.b==null&&v.a3c==null)return toast('יש להגדיר לפחות מחיר אחד לדף (A4 צבע, A4 שחור־לבן או A3 צבע)');
  const r=await API.cfgType(key,v);if(!r.ok)return toast('השמירה נכשלה: '+r.msg);await load(1);toast('נשמר');rerender()};
 ACT.spTypeDel=el=>{const k=el.dataset.id;if(packsL().some(p=>p.t===k))return toast('לא ניתן למחוק סוג שנמכרו ממנו חבילות');
  ask('למחוק את סוג החבילה?',async()=>{closeDlg();const r=await API.cfgTypeDel(k);if(!r.ok)return toast('המחיקה נכשלה: '+r.msg);await load(1);toast('הסוג נמחק');rerender()},'מחק')};
