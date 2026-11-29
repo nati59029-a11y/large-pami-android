@@ -41,7 +41,7 @@ const AC = require('./lib/ar-calc'); // 14.11.2026: לקוח עסקי ומחיר
 const PM = require('./lib/prod-match'); // 14.11.2026 (שלב 2 חלק ב'): כינויים (PM.key) וחיפוש מוצר לרשימה חופשית (ordParse)
 const AI = require('./lib/sec-ai');
 const ARD = require('./lib/ar-doc'); // 15.11.2026 (שלב 4): חשבונית ב"נשלח" / "שולם" / "יצא" – רק כש-arcfg/main.on
-const AR_SEC = [defineSecret('WA_ACCESS_TOKEN')].concat(require('./lib/ar-send').MAIL_SECRETS); // שליחת המסמך ללקוח אחרי ההפקה (ar.js afterIssue)
+const AR_SEC = [defineSecret('WA_ACCESS_TOKEN'), require('./lib/wa-tok').WA_TOK_KEY].concat(require('./lib/ar-send').MAIL_SECRETS); // שליחת המסמך ללקוח אחרי ההפקה (ar.js afterIssue)
 const { ORD_SYS } = require('./lib/prompts-ord');
 const { defineInt } = require('firebase-functions/params');
 const ORD_AI_DAILY = defineInt('ORD_AI_DAILY', { default: 30, description: 'זיהוי חכם של רשימת הזמנה (ordParse): מספר קריאות AI ביום לכל עסק (הנחה)' });
@@ -320,7 +320,7 @@ async function saveProduct(request) {
     if (s.exists) { dup = true; return; }
     const q = {};
     if (br && qty) q[br] = qty;
-    prodPut(tx, db, w, id, null, c, now, { q });
+    prodPut(tx, db, w, id, null, c, now, br && qty ? { q, lin: now } : { q }); // lin = תאריך הגעה אחרון (מיון 'הגיע לאחרונה' בהזמנה)
     if (br && qty) tx.set(stockRef(db), { prod: id, name: c.name, br, delta: qty, why: 'in', by: w.uid, at: now });
   });
   ixDrop(w);
@@ -359,8 +359,8 @@ async function stockIn(request) {
       const d = sum.get(s.id);
       const nq = r3(qOf(s.data(), br) + d);
       const o = s.data() || {}, nm = nms.get(s.id), ren = !!nm && nm !== o.name;
-      if (ren) tx.update(s.ref, new FieldPath('q', br), nq, 'upd', now, 'name', nm, 'al', alJoin(o.al, [o.name], nm), 'nc', FV().delete()); // nc = "לא נספר" (ייבוא מכספית) – יורד בהכנסת מלאי
-      else tx.update(s.ref, new FieldPath('q', br), nq, 'upd', now, 'nc', FV().delete());
+      if (ren) tx.update(s.ref, new FieldPath('q', br), nq, 'upd', now, 'lin', now, 'name', nm, 'al', alJoin(o.al, [o.name], nm), 'nc', FV().delete()); // nc = "לא נספר" (ייבוא מכספית) – יורד בהכנסת מלאי
+      else tx.update(s.ref, new FieldPath('q', br), nq, 'upd', now, 'lin', now, 'nc', FV().delete()); // lin = תאריך הגעה אחרון
       if (ren) tx.set(stockRef(db), { prod: s.id, name: nm, br: NB, delta: 0, why: 'prod', note: `שם: ${String(o.name || '').slice(0, 60)} → ${nm}`, by: w.uid, at: now });
       tx.set(stockRef(db), { prod: s.id, name: ren ? nm : (s.get('name') || ''), br, delta: d, why: 'in', by: w.uid, at: now });
       out[s.id] = nq;
@@ -1779,7 +1779,7 @@ async function prodRows(w, input) {
         id = ex.id;
         const upd = Object.assign({ name: o.name, price: o.price }, o.barcode ? { barcode: o.barcode } : {}, ext);
         if (ex.get('price') !== o.price) tx.set(priceRef(db), { prod: ex.id, k: 'p', old: typeof ex.get('price') === 'number' ? ex.get('price') : null, new: o.price, src: 'app', by: w.uid, at: now });
-        if (br && addQty && o.qty) { qty = o.qty; upd[`q.${br}`] = FV().increment(qty); }
+        if (br && addQty && o.qty) { qty = o.qty; upd[`q.${br}`] = FV().increment(qty); upd.lin = now; }
         tx.update(ex.ref, upd);
         res.updated++;
       } else if (ex && ex.newId) {

@@ -1114,6 +1114,16 @@ service cloud.firestore {
         && isMyName(nw().get('stBy', ''))
         && nowOk(nw().get('stAt', 0))
         && nw().get('note', '') is string && nw().get('note', '').size() <= 300);
+      // תיקון תאריך (בקשת בעל העסק 29.11.2026): מנהל מתקן את תאריך האישור של הפקדה שעוד ממתינה (st == 'new').
+      // רק d (תאריך תקין), data (פירוט האישורים, עד 5000 תווים) ומי ומתי תיקן (fixBy, fixAt). הסכום, ההוצאות והסטטוס לא משתנים.
+      allow update: if lpW() && (isManager()
+        && resource.data.st == 'new'
+        && nw().diff(resource.data).affectedKeys().hasOnly(['d', 'data', 'fixBy', 'fixAt'])
+        && nw().diff(resource.data).affectedKeys().hasAll(['fixBy', 'fixAt'])
+        && nw().d is string && nw().d.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && nw().data is string && nw().data.size() <= 5000
+        && isMyName(nw().fixBy)
+        && nowOk(nw().fixAt));
       allow delete: if lpW() && (isManager());
 
       // חלקי הצילומים: deposits/{id}/p/{k} (כמו closings): רק השדה data, עד 700,000 תווים.
@@ -2592,6 +2602,29 @@ service cloud.firestore {
         allow create: if feat('bake') && perm('bake') && id.matches('^[A-Za-z0-9_-]{1,40}$') && bakeOk(request.resource.data);
         allow update: if feat('bake') && perm('bake') && bakeOk(request.resource.data) && request.resource.data.t == resource.data.t;
         allow delete: if feat('bake') && bMgr();
+      }
+      // ספיישל פרינט – כרטיסיות הדפסה (29.11.2026): spc לקוחות, spp כרטיסיות, spl יומן פעולות, spcfg הגדרות ומחירון, spm יומן מיילים (בלי תוכן).
+      // קריאה – מנהל או עובד עם המתג sp, רק כשהתוספת sp פעילה. כתיבה – אף אחד מהאפליקציה: כל שינוי (וכל פעולת כסף) רק דרך פונקציות השרת (sp.js).
+      // אסימון Gmail – ב-private/sp_gsend (סגור לאפליקציה, ראו private למעלה).
+      match /spc/{id} {
+        allow read: if feat('sp') && perm('sp');
+        allow write: if false;
+      }
+      match /spp/{id} {
+        allow read: if feat('sp') && perm('sp');
+        allow write: if false;
+      }
+      match /spl/{id} {
+        allow read: if feat('sp') && perm('sp');
+        allow write: if false;
+      }
+      match /spcfg/{id} {
+        allow read: if feat('sp') && perm('sp');
+        allow write: if false;
+      }
+      match /spm/{id} {
+        allow read: if feat('sp') && perm('sp');
+        allow write: if false;
       }
       match /lbls/{id} {
         allow read: if perm('lbl') && id == 'main';

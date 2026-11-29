@@ -186,7 +186,8 @@ async function grOpenId(id){id=String(id||'');if(!idOk(id))return;
   fsx('/grp/'+id).then(d=>{const n=gOf(d);if(!n.id||GR.c!==c)return;const ch=n.name!==c.g.name||n.ao!==c.g.ao||n.md!==c.g.md;['name','mem','ao','md','last'].forEach(k=>{c.g[k]=n[k]});if(ch&&cur().v==='grc'&&cur().a===id)rerender()}).catch(e=>{if(e&&(e.code===403||e.code===404)&&GR.c===c){c.err='הקבוצה לא זמינה';c.msgs=[];c.ready=0;c.stale=0;clearTimeout(c.tm);grPaint()}});return}
  try{const g2=gOf(await fsx('/grp/'+id));if(!g2.id)throw 0;GR.c=newC(id,g2);go('grc',id)}
  catch(e){toast(e&&e.offline?'אין חיבור לאינטרנט':'הקבוצה לא זמינה')}}
-window.GRP={n:()=>on()?GR.n:0,tick:grTick,off:()=>GR.off,open:grOpenId,kick:grKick,out:grOut};
+/* 29.11.2026: כיתוב על משבצת הקבוצות – "1 הודעה חדשה" / "N הודעות חדשות", ומתחת "ב-N קבוצות" כשההודעות בכמה קבוצות. ריק כשאין הודעות */const grLbl=()=>{if(!on()||!GR.n)return'';const k=(GR.L||[]).filter(g=>g.n>0).length,m=GR.n===1?'1 הודעה חדשה':GR.n+' הודעות חדשות';return`<small style="display:block;color:var(--bad);font-weight:800">${m}</small>${k>1?`<small style="display:block;color:var(--bad);font-weight:700">ב-${k} קבוצות</small>`:''}`};
+window.GRP={n:()=>on()?GR.n:0,lbl:grLbl,tick:grTick,off:()=>GR.off,open:grOpenId,kick:grKick,out:grOut};
 
 /* ---- שיחה ---- */
 const mineId=m=>m.by===SY.uid;
@@ -318,6 +319,13 @@ async function grRdLoad(c,full){if(c.rdOff)return;
 /* רשימת עובדים פעילים (מנהל בלבד): עובד לא פעיל לא נספר בחישוב הוי */
 async function grSact(){if(!fbAdmin()||GR.sact!==undefined)return;GR.sact=null;
  try{const j=await fsx('/staff?pageSize=300'),o={};((j&&j.documents)||[]).forEach(d=>{const f=fvj({mapValue:d})||{};o[idOf(d)]=f.active===true});GR.sact=o;const c=GR.c;if(c&&cur().v==='grc'&&!c.sr)grPaint()}catch(e){GR.sact=undefined}}
+/* 29.11.2026 וי מהיר אחרי שליחה: 60 שניות בודקים אישורי קבלה כל 1.5 שניות – רק כשהשיחה פתוחה ועל המסך, ועד שכולם קראו.
+   שליחה נוספת מאריכה את החלון ולא פותחת בדיקה שנייה במקביל. הבדיקה הרגילה (כל 6 שניות ב-grPoll) נשארת כמו שהיא. */
+const FAST=60000,FSTEP=1500;
+function grFast(c){if(!c||c.rdOff)return;c.fu=Date.now()+FAST;if(c.ft)return;
+ const step=()=>{c.ft=0;if(GR.c!==c||cur().v!=='grc'||cur().a!==c.gid||Date.now()>c.fu||c.rdOff)return;
+  c.ft=setTimeout(async()=>{if(!tkPend(c)){c.ft=0;return}if(!document.hidden&&!c.rb){c.rb=1;try{await grRdLoad(c,false)}catch(e){}finally{c.rb=0}}step()},FSTEP)};
+ step()}
 /* "פרטי הודעה": קראו / קיבלו / עוד לא */
 ACT.grInfo=el=>{const c=GR.c;if(!c)return;const m=c.msgs.find(x=>x.id===el.dataset.id);if(!m||!(mineId(m)||fbAdmin()))return;closeDlg();
  if(c.rdOff||!c.rdOk)return dlg('<h3>פרטי הודעה</h3><p class="note">'+(c.rdOff?'פרטי הקריאה יהיו זמינים בקרוב.':'טוען…')+'</p><button class="btn g w" data-a="closeDlg">סגור</button>');
@@ -365,7 +373,7 @@ async function qSend(x){x.busy=1;let ok=false,bad=null;const t=Date.now();
  x.busy=0;if(!ok&&!bad)return;
  GR.q=GR.q.filter(y=>y!==x);qSave();
  const c=GR.c;if(!c||c.gid!==x.gid)return;const m=c.msgs.find(y=>y.id===x.mid);if(!m)return;
- if(ok){if(m.pend){m.pend=0;m.t=Math.max(t,m.t)}grPaint();grMark();return}
+ if(ok){if(m.pend){m.pend=0;m.t=Math.max(t,m.t)}grPaint();grMark();grFast(c);return}
  /* נדחה בשרת (למשל אין הרשאה): ההודעה יורדת מהמסך והטקסט חוזר לתיבה */
  c.msgs=c.msgs.filter(y=>y!==m);if(!String(c.draft||'').trim()){c.draft=x.txt;grComp()}grPaint();toast('ההודעה לא נשלחה: '+tkErr(bad))}
 ACT.grMore=async()=>{const c=GR.c;if(!c||!c.msgs.length||c.loading)return;c.loading=1;
@@ -406,7 +414,7 @@ async function grPost(c,k,txt,x){
  const m={id:mid,by:SY.uid,byN:fbBy(),t:+f.t.integerValue,k,txt,vp:x&&x.vp||'',vs:x&&x.vs||0,vb:x&&x.vb||0,re:re?reOf(re):null,fw:!!(x&&x.fw)};
  if(x&&x.fp)fxOf(m,{fp:x.fp,fs:x.fs,fm:x.fm,fn:x.fn,dur:x.dur});
  c.msgs.push(m);return m}
-const sendDone=c=>{c.sending='';c.re=null;grComp();grPaint('bottom');grMark()};
+const sendDone=c=>{c.sending='';c.re=null;grComp();grPaint('bottom');grMark();grFast(c)};
 const reX=c=>c.re?{re:c.re}:null;
 const sendErr=(c,e)=>{c.sending='';grComp();toast(tkErr(e))};
 ACT.grSend=async()=>{const c=GR.c;if(!c||c.sending||!c.ready)return;dtFlush();const tx=$('#grtx'),txt=String((tx?tx.value:c.draft)||'').trim().slice(0,2000);if(!txt)return;

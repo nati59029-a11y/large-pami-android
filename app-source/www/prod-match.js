@@ -124,7 +124,7 @@ function search(idx, text, opt) {
   if (!idx || !Array.isArray(idx.P)) return [];
   const raw = String(text == null ? '' : text).trim();
   const R = new Map();
-  const hit = (i, s, k, n) => { const r = R.get(i); if (!r || s > r.s) R.set(i, { i, s, k, n }); };
+  const hit = (i, s, k, n, h) => { const r = R.get(i); const hh = Math.max(r ? r.h : 0, h == null ? 1 : h); if (!r || s > r.s) R.set(i, { i, s, k, n, h: hh }); else r.h = hh; };
   if (raw && !/\s/.test(raw)) {
     for (const i of idx.bc.get(raw.toLowerCase()) || []) hit(i, W.code, 'bc', raw);
     const s = norm(raw).replace(/\s+/g, '');
@@ -140,15 +140,17 @@ function search(idx, text, opt) {
         for (const a of S) { let b = 0; for (const v of nm.ids) if (a[v] > b) b = a[v]; sq += b; }
         for (const v of nm.ids) { let b = 0; for (const a of S) if (a[v] > b) b = a[v]; if (b >= W.contain) pc++; }
         const s = W.q * (sq / S.length) + W.p * (pc / nm.ids.length);
-        if (s >= min) hit(i, s, nm.k, nm.n);
+        let h0 = 0; for (const v of nm.ids) if (S[0][v] > h0) h0 = S[0][v]; // התאמת המילה הראשונה (סוג המוצר) – ל-o.priHead
+        if (s >= min) hit(i, s, nm.k, nm.n, h0);
       }
     }
   }
+  // o.priHead (רשות): העדיפות חלה רק על מוצר שבשמו מופיעה המילה הראשונה בחיפוש ("מזלגות לבנות" – לא "כפות לבנות").
   // o.pri(p) (רשות): מספר, גבוה = קודם. נקרא פעם אחת לכל תוצאה; שגיאה או ערך לא מספרי = 0
   const pf = typeof o.pri === 'function' ? o.pri : null;
   const out = [...R.values()].map((r) => {
     const x = idx.P[r.i]; let pr = 0;
-    if (pf) { try { const v = pf(x.p); pr = typeof v === 'number' && isFinite(v) ? v : 0; } catch (e) { pr = 0; } }
+    if (pf && !(o.priHead && r.h < W.contain)) { try { const v = pf(x.p); pr = typeof v === 'number' && isFinite(v) ? v : 0; } catch (e) { pr = 0; } }
     return { id: x.id, p: x.p, s: Math.round(r.s * 1000) / 1000, k: r.k, n: r.n, b: bt.has(x.id), pr };
   });
   out.sort((a, b) => ((b.s >= W.code) - (a.s >= W.code)) || (b.pr - a.pr) || (b.b - a.b) || (b.s - a.s) || String(a.p.name).localeCompare(String(b.p.name), 'he'));

@@ -272,7 +272,7 @@ async function runAll(opts) {
 }
 
 exports.arRemind = onSchedule({ region: LEGACY_REGION, schedule: 'every 15 minutes', timeZone: TK.TZ, timeoutSeconds: 540, memory: '512MiB',
-  secrets: [require('./ar')._core.WA_ACCESS_TOKEN].concat(S.MAIL_SECRETS) }, async () => {
+  secrets: [require('./ar')._core.WA_ACCESS_TOKEN, require('./lib/wa-tok').WA_TOK_KEY].concat(S.MAIL_SECRETS) }, async () => {
   const out = await runAll();
   if (Object.values(out).some((r) => r.sent || r.fail || r.error || r.st || r.sum)) logger.info('arRemind', out);
 });

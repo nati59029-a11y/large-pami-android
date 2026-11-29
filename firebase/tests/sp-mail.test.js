@@ -1,0 +1,200 @@
+'use strict';
+// ספיישל פרינט (29.11.2026, שלב 4): מיילים ללקוח – lib/sp-mail.js דרך פעולות הכסף של sp.js (after) ו-spSend, מול אמולטור Firestore + Google מדומה.
+// SMTP והתראות הטלפון מדומים (setDeps). אין שליחה אמיתית.
+const E = require('./sp-mail-env');
+const { describe, it, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const { X, GO, A, MGR, EMP, MB, SHOP, get, coll, put, gcall, scall, rid, connect } = E;
+
+before(E.start);
+after(E.stop);
+beforeEach(E.seed);
+
+const NOW = Date.UTC(2026, 10, 29, 10, 0);
+const CUST = 'cust@client.example';
+async function sell(o) {
+  const r = await scall('spLoad', MGR, Object.assign({ cust: { n: 'רינה כהן', ph: '050-1234567', em: CUST }, t: 'basic', start: '2026-11-01', reqId: rid(), mail: { skip: true } }, o || {}), { now: NOW });
+  assert.ok(r.ok, JSON.stringify(r));
+  return r.r;
+}
+const print = (p, o, uid) => scall('spUse', uid || EMP, Object.assign({ p, size: 'A4', mode: 'c', paper: 'reg', qty: 20, reqId: rid() }, o || {}), { now: NOW });
+const setModes = (modes, extra) => scall('spCfgSet', MGR, { mail: Object.assign({ modes }, extra || {}) });
+const spm = async () => (await coll(`b/${A}/spm`)).filter((d) => !/^gm/.test(d.kind));
+
+describe('מצבי מייל: לשאול (ברירת מחדל) / כבוי / אוטומטי', () => {
+  it('ברירת מחדל "לשאול": ההדפסה נשמרת, חוזרת טיוטה, שום דבר לא נשלח', async () => {
+    const pk = await sell();
+    const u = await print(pk.p);
+    assert.ok(u.ok, JSON.stringify(u));
+    assert.equal(u.r.mail.st, 'ask');
+    assert.equal(u.r.mail.kind, 'use'); assert.equal(u.r.mail.l, u.r.id);
+    assert.ok(u.r.mail.text.includes('רינה כהן') && u.r.mail.text.includes('יתרתך') && u.r.mail.text.includes('04-1234567') && u.r.mail.text.includes('נסיר אתכם'));
+    assert.ok(u.r.mail.subj.includes('דפוס הצפון'));
+    assert.equal(GO.state.sent.length + X.SENT.length, 0);
+    assert.equal((await spm()).length, 0);
+  });
+
+  it('כבוי: לא נשלח, ו-spSend לאותו סוג – mail-off', async () => {
+    assert.ok((await setModes({ use: 'off' })).ok);
+    const pk = await sell();
+    const u = await print(pk.p);
+    assert.deepEqual(u.r.mail, { st: 'off' });
+    assert.equal((await gcall('spSend', EMP, { kind: 'use', l: u.r.id, reqId: rid() })).reason, 'mail-off');
+    assert.equal(GO.state.sent.length + X.SENT.length, 0);
+  });
+
+  it('אוטומטי עם Gmail מחובר: נשלח באותה קריאה, via gmail, From של העסק, To מהלקוח; יומן בלי תוכן; skip – לא נשלח', async () => {
+    await connect(MGR);
+    assert.ok((await setModes({ use: 'auto' }, { name: 'ספיישל פרינט' })).ok);
+    const pk = await sell();
+    const u = await print(pk.p);
+    assert.deepEqual(u.r.mail, { st: 'sent', via: 'gmail' });
+    assert.equal(GO.state.sent.length, 1);
+    const raw = E.rawOf(GO.state.sent[0]);
+    assert.match(raw, /^To: cust@client\.example$/m);
+    assert.match(raw, /^From: =\?UTF-8\?B\?.+\?= <shop@sp-biz\.example>$/m);
+    assert.match(raw, /multipart\/alternative/);
+    const log = await spm();
+    assert.equal(log.length, 1);
+    assert.deepEqual([log[0].kind, log[0].via, log[0].ok, log[0].to, log[0].c], ['use', 'gmail', true, CUST, pk.c]);
+    assert.ok(!('text' in log[0]) && !('subj' in log[0]), 'בלי תוכן ביומן');
+    const s = await print(pk.p, { mail: { skip: true } });
+    assert.deepEqual(s.r.mail, { st: 'skip' });
+    assert.equal(GO.state.sent.length, 1);
+  });
+
+  it('קלט mail לא תקין מהאפליקציה – לא נשלח כלום (st bad), והחיוב נשמר', async () => {
+    await setModes({ use: 'auto' });
+    const pk = await sell();
+    const u = await print(pk.p, { mail: { to: 'evil@x.example' } });
+    assert.ok(u.ok); assert.deepEqual(u.r.mail, { st: 'bad' });
+    assert.equal(GO.state.sent.length + X.SENT.length, 0);
+    assert.equal((await get(`b/${A}/spp/${pk.p}`)).bal, u.r.bal);
+  });
+});
+
+describe('spSend – שליחת טיוטה', () => {
+  it('לשאול → spSend: נשלח פעם אחת; אותו reqId שוב – dup בלי שליחה נוספת', async () => {
+    await connect(MGR);
+    const pk = await sell();
+    const u = await print(pk.p);
+    const reqId = rid();
+    const r = await gcall('spSend', EMP, { kind: 'use', l: u.r.id, reqId });
+    assert.deepEqual(r.r, { ok: true, st: 'sent', via: 'gmail' });
+    const r2 = await gcall('spSend', EMP, { kind: 'use', l: u.r.id, reqId });
+    assert.ok(r2.r.dup);
+    assert.equal(GO.state.sent.length, 1);
+    // מכירה, דוח לקוח, תזכורת יתרה – גם בלחיצה
+    assert.equal((await gcall('spSend', EMP, { kind: 'load', l: 'r_' + 'x'.repeat(8), reqId: rid() })).r.st, 'none');
+    assert.equal((await gcall('spSend', EMP, { kind: 'rep', c: pk.c, reqId: rid() })).r.st, 'sent');
+    assert.equal(GO.state.sent.length, 2);
+  });
+
+  it('כתובת זרה: אין שדה כתובת בקלט; עובד לא שולח ביטול/תיקון; עסק אחר לא מוצא את הרשומה', async () => {
+    const pk = await sell();
+    const u = await print(pk.p);
+    assert.equal((await gcall('spSend', EMP, { kind: 'use', l: u.r.id, to: 'evil@x.example', reqId: rid() })).reason, 'bad-input');
+    assert.equal((await gcall('spSend', EMP, { kind: 'use', l: u.r.id, c: pk.c, reqId: rid() })).reason, 'bad-input');
+    assert.equal((await gcall('spSend', EMP, { kind: 'void', l: u.r.id, reqId: rid() })).reason, 'not-manager');
+    assert.equal((await gcall('spSend', EMP, { kind: 'x', l: u.r.id, reqId: rid() })).reason, 'bad-kind');
+    const other = await gcall('spSend', MB, { kind: 'use', l: u.r.id, reqId: rid() });
+    assert.deepEqual([other.r.st, other.r.why], ['none', 'no-rec']);
+    assert.equal(GO.state.sent.length + X.SENT.length, 0);
+  });
+
+  it('לקוח עם "לא לשלוח מיילים" / בלי כתובת / כתובת עם CR-LF – לא נשלח', async () => {
+    const pk = await sell();
+    const u = await print(pk.p);
+    await scall('spCust', MGR, { op: 'set', id: pk.c, noMail: true });
+    assert.deepEqual((await gcall('spSend', MGR, { kind: 'use', l: u.r.id, reqId: rid() })).r, { ok: true, st: 'none', why: 'no-mail' });
+    await scall('spCust', MGR, { op: 'set', id: pk.c, noMail: false, em: '' });
+    assert.equal((await gcall('spSend', MGR, { kind: 'use', l: u.r.id, reqId: rid() })).r.why, 'no-addr');
+    const c = await get(`b/${A}/spc/${pk.c}`);
+    await put(`b/${A}/spc/${pk.c}`, Object.assign(c, { em: CUST + '\r\nBcc: evil@x.example' }));
+    assert.equal((await gcall('spSend', MGR, { kind: 'use', l: u.r.id, reqId: rid() })).r.why, 'no-addr');
+    assert.equal(GO.state.sent.length + X.SENT.length, 0);
+  });
+
+  it('CR/LF בשם העסק ובשם השולח לא יוצר כותרת נוספת', async () => {
+    await connect(MGR);
+    const cfg = await get(`b/${A}/spcfg/main`);
+    await put(`b/${A}/spcfg/main`, Object.assign(cfg, { biz: { name: 'דפוס\r\nBcc: evil@x.example', phone: '1' }, mail: { name: 'שם\r\nBcc: evil2@x.example' } }));
+    const pk = await sell();
+    const u = await print(pk.p);
+    assert.equal((await gcall('spSend', MGR, { kind: 'use', l: u.r.id, reqId: rid() })).r.st, 'sent');
+    const raw = E.rawOf(GO.state.sent[0]);
+    const head = raw.split('\n\n')[0];
+    assert.ok(!/^Bcc:/mi.test(head), head);
+    assert.ok(!/evil/.test(head.replace(/=\?UTF-8\?B\?[^?]*\?=/g, '')), head);
+  });
+
+  it('הגבלת קצב: 30 לשעה לעסק – מעבר לזה לא נשלח, ונרשם ביומן', async () => {
+    await put('spMailRate/b-' + A, { h: { t: Date.now(), n: 30 }, d: { t: Date.now(), n: 30 } });
+    const pk = await sell();
+    const u = await print(pk.p);
+    const r = await gcall('spSend', MGR, { kind: 'use', l: u.r.id, reqId: rid() });
+    assert.deepEqual([r.r.st, r.r.why], ['fail', 'rate']);
+    assert.equal(GO.state.sent.length + X.SENT.length, 0);
+    assert.equal((await spm())[0].why, 'rate');
+    await put('spMailRate/b-' + A, { h: { t: Date.now(), n: 0 }, d: { t: Date.now(), n: 200 } });
+    assert.equal((await gcall('spSend', MGR, { kind: 'use', l: u.r.id, reqId: rid() })).r.why, 'rate', '200 ליום');
+  });
+});
+
+describe('נפילה ל-SMTP וחיבור שפג', () => {
+  it('בלי Gmail: SMTP הכללי, From = שם העסק + כתובת המערכת, Reply-To = אימייל העסק, בלי קובץ מצורף', async () => {
+    await setModes({ load: 'auto' });
+    const r = await scall('spLoad', MGR, { cust: { n: 'אבי', em: CUST }, t: 'basic', reqId: rid() }, { now: NOW });
+    assert.deepEqual(r.r.mail, { st: 'sent', via: 'smtp' });
+    assert.equal(X.SENT.length, 1);
+    const m = X.SENT[0];
+    assert.deepEqual([m.to, m.from.address, m.from.name, m.replyTo], [CUST, 'system@mail.example', 'דפוס הצפון', 'office@sp-biz.example']);
+    assert.ok(!m.attachments);
+    assert.ok(m.text.includes('תודה שרכשת'));
+  });
+
+  it('invalid_grant: החיוב נשמר, gm.st=expired, התראה אחת למנהלים, נשלח ב-SMTP עם Reply-To של ה-Gmail; בפעם הבאה ישר SMTP', async () => {
+    await connect(MGR);
+    await setModes({ use: 'auto' });
+    const pk = await sell();
+    GO.state.mode.expired = true;
+    const u = await print(pk.p);
+    assert.ok(u.ok, JSON.stringify(u));
+    assert.equal((await get(`b/${A}/spp/${pk.p}`)).bal, u.r.bal, 'החיוב נשמר');
+    assert.deepEqual(u.r.mail, { st: 'sent', via: 'smtp' });
+    assert.equal((await get(`b/${A}/spcfg/main`)).gm.st, 'expired');
+    assert.equal(X.PUSH.filter((p) => p.id === 'gmexp').length, 1);
+    assert.equal(X.SENT[0].replyTo, SHOP);
+    const log = await spm();
+    assert.match(log[0].why, /gmail-expired/);
+    const before = GO.state.requests.length;
+    const u2 = await print(pk.p);
+    assert.deepEqual(u2.r.mail, { st: 'sent', via: 'smtp' });
+    assert.equal(GO.state.requests.length, before, 'בלי פנייה ל-Google כשהחיבור פג');
+    assert.equal(X.PUSH.filter((p) => p.id === 'gmexp').length, 1, 'התראה פעם אחת');
+    assert.equal((await gcall('spGmail', MGR, { op: 'status' })).r.gm.st, 'expired');
+  });
+
+  it('גם כשהמייל נכשל לגמרי (אין סודות SMTP) – החיוב נשמר והתשובה תקינה', async () => {
+    await setModes({ use: 'auto' });
+    X.M.setDeps(Object.assign({}, { secrets: () => null, push: async () => 0 }));
+    try {
+      const pk = await sell();
+      const u = await print(pk.p);
+      assert.ok(u.ok);
+      assert.deepEqual([u.r.mail.st, u.r.mail.why], ['fail', 'no-secrets']);
+      assert.equal((await get(`b/${A}/spp/${pk.p}`)).bal, u.r.bal);
+    } finally { await E.start(); }
+  });
+
+  it('אסימון לא מופיע בתשובות, ביומן המיילים או בהגדרות', async () => {
+    await connect(MGR);
+    await setModes({ use: 'auto' });
+    const pk = await sell();
+    const u1 = await print(pk.p);
+    GO.state.mode.expired = true;
+    const u2 = await print(pk.p);
+    const all = JSON.stringify([u1, u2, await coll(`b/${A}/spm`), await get(`b/${A}/spcfg/main`)]);
+    for (const k of E.allTokens()) assert.ok(!all.includes(k));
+  });
+});
