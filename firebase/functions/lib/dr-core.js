@@ -128,18 +128,28 @@ function remindAt1(cfg, info, occ, att) {
   else t = occ.end;
   return Math.min(t, capOfDay(info));
 }
+// shf (29.11.2026) – לעובד יש משמרות השבוע (בשבוע של היום). אז רק משמרת קובעת: יש משמרת היום – תזכורת בסופה, בכל יום ובכל שעה
+//   (גם ביום שלא הוגדר ובחופש); אין משמרת היום – אין תזכורת ('no-shift'). בלי משמרות השבוע – כמו קודם (ימי הסיכום והשעה hr).
+//   ערב שבת / חג אחרי 14:00 (חלון השקט): הראשונה עדיין נשלחת בסוף המשמרת (המשמרת עצמה מעידה שהעסק פתוח) – עד EVE_GRACE אחרי
+//   הסוף או אחרי תחילת החלון (המאוחר). בשבת ובחג עצמם – לא. השנייה – לא בחלון השקט.
+const EVE_GRACE = 30 * 60000;
 function remindPlan(o) {
   const { cfg, now, uid } = o;
   const info = dayInfo(now);
-  const why = dayStatus(cfg, info, uid);
-  if (why) return { stage: 0, why };
-  if (SC.quiet(now)) return { stage: 0, why: 'quiet' };
+  const occ = remindOcc(o.occs, uid, info.day);
+  if (o.shf) { if (!occ) return { stage: 0, why: 'no-shift' }; }
+  else { const why = dayStatus(cfg, info, uid); if (why) return { stage: 0, why }; }
   const r = isObj(o.rem) ? o.rem : {};
   const u1 = isObj(r.u) && Number.isFinite(r.u[uid]) ? r.u[uid] : r.u && r.u[uid] ? 1 : 0;
   const u2 = isObj(r.u2) && r.u2[uid];
+  if (SC.quiet(now)) {
+    const eve = o.shf && occ && !u1 && !u2 && !SC.quiet(SC.atHM(info.day, '12:00'));
+    if (!eve || now < occ.end || now >= Math.max(occ.end, SC.quietWin(now)[0]) + EVE_GRACE) return { stage: 0, why: 'quiet' };
+    return { stage: 1, why: 'go1', at: occ.end };
+  }
   if (u2) return { stage: 0, why: 'done' };
   if (u1) return now >= u1 + GAP2 ? { stage: 2, why: 'go2', at: u1 + GAP2 } : { stage: 0, why: 'wait2', at: u1 + GAP2 };
-  const at = remindAt1(cfg, info, remindOcc(o.occs, uid, info.day), o.att);
+  const at = remindAt1(cfg, info, occ, o.att);
   return now >= at ? { stage: 1, why: 'go1', at } : { stage: 0, why: 'early', at };
 }
 
@@ -282,6 +292,6 @@ const tkAdd = (old, add) => [...new Set((Array.isArray(old) ? old.filter((t) => 
 module.exports = {
   DAYS_DEF, HR_DEF, OFF_MAX, REQ_MAX, MAX_SUB, TXT_MAX, IMG_MAX, IMG_MAX_CHARS, AUD_MAX_SEC, AUD_MAX_BYTES, CAP_DEF, CAP_MAX, DAY_CAP_DIV,
   NOTES_MAX, NOTE_MAX, TK_MAX, TR_MAX, SUM_MAX, SUMW_MAX, RESERVE_USAGE, UID_RE, ID_RE,
-  EARLY_OUT, OPEN_WAIT, GAP2, remindOcc, attNeedAt, remindAt1, remindPlan,
+  EARLY_OUT, OPEN_WAIT, GAP2, EVE_GRACE, daysOf, remindOcc, attNeedAt, remindAt1, remindPlan,
   clean, dayInfo, validDay, cfgOf, dayStatus, remindDue, cfgIn, submitIn, parseAi, splitTr, capOf, reserveAmt, costOf, notesIn, tkIn, tkAdd, safeTxt, reserveUsage,
 };

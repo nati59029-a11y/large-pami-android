@@ -408,6 +408,20 @@ describe('drRemind', () => {
     const rem = await get(`b/${A}/drcfg/rem_20261116`);
     assert.ok(rem.u[E3] && rem.u2[E3]);
   });
+  it('סיכום יום: עובד עם משמרת בשישי (יום שלא הוגדר) – תזכורת בסוף המשמרת, ויכול לשלוח; בלי משמרת השבוע – כמו קודם', async () => {
+    await put(`b/${A}`, { features: { tasks: true, dailyRep: true } }, true);
+    await put(`b/${A}/shf/s1`, { u: E3, nm: 'רון', fx: false, d: '2026-11-20', s: '09:00', e: '14:30' });
+    PUSH = [];
+    await run(IL(2026, 11, 20, 14, 0)); assert.equal(PUSH.length, 0, 'לפני סוף המשמרת');
+    await run(IL(2026, 11, 20, 14, 45));
+    assert.deepEqual(PUSH.map((p) => [p.uid, p.msg.title]), [[E3, 'סיכום יום']], 'בסוף המשמרת, גם אחרי 14:00 בערב שבת; E1 בלי משמרות – שישי לא יום סיכום');
+    await run(IL(2026, 11, 20, 15, 45)); assert.equal(PUSH.length, 1, 'השנייה לא בערב שבת');
+    assert.ok((await call('drSubmit', E3, { txt: 'עבדתי בשישי' }, IL(2026, 11, 20, 13, 0))).id);
+    assert.equal((await call('drSubmit', E1, { txt: 'x' }, IL(2026, 11, 20, 13, 0))).reason, 'not-day');
+    PUSH = [];
+    await run(IL(2026, 11, 19, 20, 0)); // חמישי: ל-E3 יש משמרות השבוע אבל לא היום – אין תזכורת; E1 – לפי השעה
+    assert.deepEqual(PUSH.map((p) => p.uid), [E1]);
+  });
   it('סיכום יום: שליחה בין הראשונה לשנייה מבטלת את השנייה', async () => {
     await run(IL(2026, 11, 16, 18, 0));
     assert.deepEqual(PUSH.map((p) => p.uid).sort(), [E1, E3]);
