@@ -15,8 +15,13 @@
 //   raw:[שדות לפני מיזוג], map, qa:{id:ערך}, skip:[ids], fields:[תצוגה – בנק מוסתר], ask:[ids ≤10], askN, over, sig, bank, out:{ path, sha, size, fn },
 //   appr?:{ ver, sha, by, at }, by, at, upd } + שדות השליחה של fileSend (sid, sAt, sBy, done)
 // Storage (שרת בלבד): <prefix>sec_form/<mailId>/src (המקור), v<ver>.pdf (כל גרסה) – נמחקים בכלל lifecycle (הפעלה ידנית, שלב 7).
+// שלב 7 (ניקוי קבצים): fx – מועד מחיקת הקבצים (14 יום אחרי השמירה האחרונה; clean בריצה המתוזמנת, וגיבוי – כלל lifecycle sec_form/ 14 יום),
+//   bkx – נשמרה גרסה עם פרטי בנק: אחרי שליחה / ביטול ("לא לטפל") הגרסאות והצילומים נמחקים מיד (נשארים המקור וצילום התוצאה באתר),
+//   gone – 'bk' (נמחקו הגרסאות) | 'old' (נמחק הכול) | false. שדות חדשים בלבד – מסמכים קיימים לא משתנים.
 const { HttpsError } = require('firebase-functions/v2/https');
 const { getStorage } = require('firebase-admin/storage');
+const { FieldValue } = require('firebase-admin/firestore');
+const logger = require('firebase-functions/logger');
 const AI = require('./lib/sec-ai');
 const G = require('./lib/sec-google');
 const FS = require('./lib/sec-form-safe'); // כל פתיחה של קובץ מבחוץ – רק דרך כאן (לא sec-form.js ישירות)
@@ -52,6 +57,8 @@ const bucket = () => (_t.bucket ? getStorage().bucket(_t.bucket) : getStorage().
 const pathOf = (id, n) => ((T.scope() || {}).prefix || '') + 'sec_form/' + id + '/' + n;
 async function put(p, buf, type) { await bucket().file(p).save(buf, { contentType: type, resumable: false, metadata: { cacheControl: 'private, max-age=0' } }); }
 async function loadFile(p) { const [b] = await bucket().file(p).download(); return b; }
+const GONE_TXT = 'קבצי הטופס נמחקו (עברו 14 יום מהשמירה האחרונה). תכננו מחדש את הטיפול במייל';
+const KEEP_DAYS = 14; // קבצי טופס נמחקים 14 יום אחרי השמירה האחרונה (כמו edb_mail)
 const fRef = (db, id) => db.doc('sec_form/' + id);
 // שגיאה מ-sec-form-safe ({ reason }) → שגיאה ברורה למנהל. busy = התהליך הנפרד עסוק (אפשר לנסות שוב); השאר – הקובץ לא נפתח
 const busy = () => pre('busy', 'המזכירה עסוקה בטופס אחר. נסו שוב בעוד דקה.');
@@ -202,11 +209,13 @@ async function saveVer(db, id, f, rr, extra, now) {
   else if (!rr.ans) { const path = pathOf(id, 'v' + ver + '.pdf'); await put(path, rr.pdf, 'application/pdf'); out = { path, sha: FS.sha(rr.pdf), size: rr.pdf.length, fn: outFn(f) }; }
   const up = Object.assign({ ver, st: rr.ans ? 'no' : rr.ask.length ? 'ask' : 'ready', fields: rr.fields, ask: rr.ask.slice(0, ASK_N), askN: rr.ask.length, over: rr.over.slice(0, 50),
     out, upd: now }, rr.vsha ? { vsha: rr.vsha } : {}, extra || {});
+  Object.assign(up, { fx: now + KEEP_DAYS * 864e5, gone: false, bkx: Object.assign({}, f, extra || {}).bank === true }); // שלב 7: ניקוי קבצים
   await db.runTransaction(async (tx) => {
     const s = await tx.get(fRef(db, id));
     const v = s.exists ? s.data() : null;
     if ((v ? v.ver || 0 : 0) !== (f.ver || 0)) throw pre('form-stale', 'הטופס השתנה בינתיים. פתחו אותו מחדש');
     if (v && ['sending', 'sent'].includes(v.st)) throw pre('form-sent', 'הטופס כבר נשלח');
+    if (v && v.bkx === true) up.bkx = true; // גרסה קודמת עם בנק עדיין שמורה
     if (v) tx.update(fRef(db, id), Object.assign(up, { appr: null })); else tx.set(fRef(db, id), Object.assign({}, f, up));
   });
   return Object.assign({}, f, up);
@@ -299,10 +308,11 @@ async function formOp(who, db, input, op, now) {
     const fc = await FC.read(db);
     const out = formOut(id, f, { sig: fc.sig.has === true, bank: fc.bank.has === true });
     if (f.kind === 'web') out.web = await WEB().out(f); // צילום הטופס הממולא / עמוד התוצאה (JPEG, base64), האתר, סיבת עצירה, קישור ממולא
-    else if (f.out && f.out.path && f.out.size <= GET_MAX) out.pdf = (await loadFile(f.out.path)).toString('base64');
+    else if (!f.gone && f.out && f.out.path && f.out.size <= GET_MAX) out.pdf = (await loadFile(f.out.path)).toString('base64');
     return { ok: true, form: out };
   }
   if (op === 'fOpt' && input.web != null) { if (!verOk(input.ver, f)) throw pre('form-stale', 'הטופס השתנה בינתיים. פתחו אותו מחדש'); return WEB().go(who, db, id, f, input, now); } // טופס באתר: אישור האתר + טעינה וצילום
+  if (f.gone === 'old') throw pre('form-gone', GONE_TXT); // המקור נמחק – אי אפשר למלא מחדש
   if (f.kind === 'web' && f.st === 'dom') throw pre('form-dom', 'קודם צריך לאשר את האתר ולטעון את הטופס');
   const ver = verIn(input.ver);
   if (f.ver !== ver) throw pre('form-stale', 'הטופס השתנה בינתיים. פתחו אותו מחדש');
@@ -369,6 +379,7 @@ async function goCheck(db, id, fver) {
   const s = await fRef(db, id).get();
   if (!s.exists) throw pre('no-form', 'אין טופס למייל הזה');
   const f = s.data();
+  if (f.gone && f.st !== 'sent') throw pre('form-gone', GONE_TXT);
   if (f.st === 'ask') throw pre('form-ask', 'חסרים פרטים בטופס – ענו על השאלות בכרטיס הטופס');
   if (f.ver !== fver) throw pre('form-stale', 'הטופס השתנה מאז התצוגה המקדימה. פתחו אותה מחדש');
   if (f.kind === 'web' && !['ready', 'sent', 'sending'].includes(f.st)) throw pre('form-web', f.st === 'no' ? 'את הטופס הזה אי אפשר לשלוח לבד – התשובות מוכנות להעתקה' : 'קודם צריך לטעון את הטופס באתר ולראות את הצילום');
@@ -380,6 +391,7 @@ async function approve(who, db, id, a, fver, now) {
   if (!s.exists) throw pre('no-form', 'אין טופס למייל הזה');
   const f = s.data();
   if (f.st === 'sent') return { skip: true, ver: f.ver };
+  if (f.gone) throw pre('form-gone', GONE_TXT);
   if (!f.src || (f.kind === 'web' ? a.src.t !== 'url' || f.src.u !== a.src.u : f.src.i !== a.src.i)) throw pre('form-stale', 'הקובץ בטופס שונה מהקובץ בתוכנית. תכננו מחדש');
   if (f.kind === 'web' && f.st !== 'ready') throw pre('form-web', 'קודם צריך לטעון את הטופס באתר ולראות את הצילום');
   if (f.st === 'ask') throw pre('form-ask', 'חסרים פרטים בטופס – ענו על השאלות בכרטיס הטופס');
@@ -405,8 +417,44 @@ async function send(who, db, ctx, a, sid, fileSend, now) {
   const buf = await loadFile(f.out.path);
   if (FS.sha(buf) !== ap.sha) throw pre('form-changed', 'הקובץ השמור לא תואם לגרסה שאושרה – לא נשלח');
   const r = await fileSend(who, db, { id, sid, to: a.to, allow: ctx.th.to || [], text: a.text, fn: f.out.fn, buf }, now);
+  await endBank(db, id); // שלב 7: קובץ עם פרטי בנק – נמחק מיד אחרי השליחה
   return { to: a.to, sent: true, already: r.already === true };
 }
 
-module.exports = { DAY_MAX, pickAtt, pickForm, formTo, prep, formOp, goCheck, approve, send, render, TXT_FILL, TXT_ANS, FORM_SYS, _t,
-  _in: { srcOf, aiMap, saveVer, viewF, formOut, rate, OPS_HOUR, put, loadFile, pathOf } }; // לטופס באתר (secretary-fweb.js)
+// ---------- ניקוי קבצים ב-Storage (שלב 7) ----------
+// why: 'bk' – הגרסאות והצילומים (יש בהם פרטי בנק); המקור וצילום התוצאה באתר נשארים. 'old' – כל הקבצים של הטופס
+async function purge(db, id, why) {
+  const pfx = pathOf(id, '');
+  const [files] = await bucket().getFiles({ prefix: pfx });
+  for (const fl of files) {
+    const n = fl.name.slice(pfx.length);
+    if (why === 'bk' && (n === 'src' || /^res-v\d+\.jpg$/.test(n))) continue;
+    await fl.delete({ ignoreNotFound: true });
+  }
+  await fRef(db, id).update(Object.assign({ bkx: false, gone: why }, why === 'old' ? { fx: FieldValue.delete() } : {}));
+}
+// אחרי שליחה / ביטול: אם נשמרה גרסה עם פרטי בנק – מחיקה מיד. לא זורק (הפעולה עצמה כבר הצליחה; הגיבוי – clean)
+async function endBank(db, id) {
+  try {
+    const s = await fRef(db, id).get();
+    if (s.exists && s.get('bkx') === true) await purge(db, id, 'bk');
+  } catch (e) { logger.warn('secretary-form: bank purge failed', { name: e && e.name, code: e && e.code }); }
+}
+// בריצה המתוזמנת של המזכירה (כל 15 דקות, בתוך העסק): טפסים שעברו 14 יום מהשמירה האחרונה, וטפסים עם בנק שנשלחו / בוטלו / שהתוכנית שלהם הסתיימה
+async function clean(db, now) {
+  const out = { old: 0, bk: 0 };
+  const old = await db.collection('sec_form').where('fx', '<', now).limit(50).get();
+  for (const d of old.docs) { try { await purge(db, d.id, 'old'); out.old++; } catch (e) { logger.warn('secretary-form: clean old failed', { name: e && e.name, code: e && e.code }); } }
+  const bk = await db.collection('sec_form').where('bkx', '==', true).limit(100).get();
+  for (const d of bk.docs) {
+    try {
+      let end = d.get('st') === 'sent';
+      if (!end) { const t = await db.doc('sec_th/' + d.id).get(); end = t.exists && ['no', 'done'].includes(t.get('st')); }
+      if (end) { await purge(db, d.id, 'bk'); out.bk++; }
+    } catch (e) { logger.warn('secretary-form: clean bank failed', { name: e && e.name, code: e && e.code }); }
+  }
+  return out;
+}
+
+module.exports = { DAY_MAX, KEEP_DAYS, endBank, clean, pickAtt, pickForm, formTo, prep, formOp, goCheck, approve, send, render, TXT_FILL, TXT_ANS, FORM_SYS, _t,
+  _in: { srcOf, aiMap, saveVer, viewF, formOut, rate, OPS_HOUR, put, loadFile, pathOf, purge } }; // לטופס באתר (secretary-fweb.js)

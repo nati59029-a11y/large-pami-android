@@ -284,6 +284,7 @@ async function thOp(who, db, input, op, now) {
     b.set(db.doc('sec_in/' + id), { th: 'no' }, { merge: true });
     b.set(db.collection('sec_log').doc(), SG().glog(who.uid, 'mgr', 'thNo', { tgt: id }));
     await b.commit();
+    await FM().endBank(db, id); // שלב 7: טופס עם פרטי בנק – הקבצים נמחקים מיד בביטול
     return { ok: true, th: thOut(id, Object.assign({}, v, { st: 'no' })) };
   }
   if (op === 'thGo') return goOp(who, db, id, v, input, now);

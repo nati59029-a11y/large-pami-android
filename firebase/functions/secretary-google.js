@@ -3112,6 +3112,7 @@ async function syncAll(o) {
       try { const h = await mailInvRetry(db, biz.bizId, now); if (h.n) out.invRetry = (out.invRetry || 0) + h.files; } catch (e) { out.errors++; } // 16.11: קבצים של מיילים חדשים שההורדה שלהם נכשלה זמנית
       try { const q = await mailRequeue(db, now); if (q.requeued) out.mailQ = (out.mailQ || 0) + q.requeued; } catch (e) { out.errors++; } // שלב ב: תור הטיוטות שנתקע – חוזר לתור
       try { const q = await require('./edb-mail')._core.clean(db, now); if (q.old || q.done || q.req) out.edbm = (out.edbm || 0) + q.old + q.done + q.req; } catch (e) { out.errors++; } // דף אכיל מהמייל: קבצים שטופלו, פריטים בני 14 יום, תור שנתקע
+      try { const q = await require('./secretary-form').clean(db, now); if (q.old || q.bk) out.form = (out.form || 0) + q.old + q.bk; } catch (e) { out.errors++; } // מילוי טפסים: קבצים בני 14 יום, קבצים עם בנק אחרי שליחה / ביטול
     });
   }
   return out;

@@ -193,6 +193,8 @@ async function prep(db, id, x, src0, o) {
   const doc = { in: id, thv: o.thv, ver: prev ? prev.ver || 0 : 0, kind: 'web', mode: 'web', st: 'dom', src: { u: c.url, host: c.host, fn: c.host }, domOk: (fc.doms || []).includes(c.host),
     raw: [], map: {}, qa: same ? prev.qa || {} : {}, skip: same ? prev.skip || [] : [], fields: [], ask: [], askN: 0, over: [], sig: false, bank: false, out: null, appr: null, web: null,
     by: o.by || '', at: prev ? prev.at || now : now, upd: now };
+  if (prev && prev.bkx === true) doc.bkx = true; // שלב 7: צילומים קודמים עם בנק עדיין שמורים – נשארים במעקב הניקוי
+  if (prev && prev.fx) doc.fx = prev.fx;
   await fRef(db, id).set(doc);
   await db.collection('sec_log').doc().set(SG().glog(o.by || '', o.by ? 'mgr' : 'sec', 'formPrep', { tgt: id, note: 'web:dom' + (doc.domOk ? ':saved' : '') }));
   return { ok: true, st: 'dom', mode: 'web' };
@@ -322,6 +324,7 @@ async function send(who, db, ctx, sid, now) {
   const res = b.res === 'sent' ? 'sent' : 'unsure';
   const done = { at: now, sid, by: who.uid, res, text: W.clean(b.text || '', 300), host: W.clean(b.host || '', 120), shot: shot || '' };
   await SG().sentWrite(db, ref, 'web', now, () => { const bt = db.batch(); bt.update(ref, { st: 'sent', done }); bt.set(db.collection('sec_log').doc(), SG().glog(who.uid, 'mgr', 'formWeb', { tgt: id, note: 'sent:' + res })); return bt; });
+  await FM().endBank(db, id); // שלב 7: צילומים עם פרטי בנק – נמחקים מיד אחרי השליחה (צילום התוצאה נשאר)
   await WA.notifyMgrs(db, 'th|' + id + '|w', res === 'sent' ? 'הטופס באתר נשלח' : 'הטופס באתר – לבדוק אם נשלח',
     (res === 'sent' ? 'המזכירה מילאה ושלחה את הטופס באתר ' : 'המזכירה לחצה "שליחה" בטופס באתר ') + f.src.host + '. ' + (res === 'sent' ? '' : 'לא ראיתי אישור ברור – בדקו באתר. ') + 'צילום של העמוד אחרי השליחה נמצא בכרטיס הטופס.', now).catch(() => {});
   return { sent: true, res };
@@ -333,8 +336,8 @@ async function out(f) {
   const w = f.web || {}, d = f.done || {};
   const o = { u: (f.src || {}).u || '', host: (f.src || {}).host || '', domOk: f.domOk === true, why: w.why || '', whyT: w.why ? whyTxt(w.why) : '', nb: w.nb === true, link: w.link || '', last: w.last ? whyTxt(w.last) : '',
     res: f.st === 'sent' ? { st: d.res || 'sent', text: d.text || '', host: d.host || '', at: d.at || 0 } : null, maybe: f.st === 'sending' && SG().maybeSent(f, Date.now()) };
-  if (f.out && f.out.path && f.out.size <= 4 * 1024 * 1024 && f.st !== 'no') o.shot = (await I.loadFile(f.out.path).catch(() => Buffer.alloc(0))).toString('base64');
-  if (d.shot) o.rshot = (await I.loadFile(d.shot).catch(() => Buffer.alloc(0))).toString('base64');
+  if (!f.gone && f.out && f.out.path && f.out.size <= 4 * 1024 * 1024 && f.st !== 'no') o.shot = (await I.loadFile(f.out.path).catch(() => Buffer.alloc(0))).toString('base64');
+  if (d.shot && f.gone !== 'old') o.rshot = (await I.loadFile(d.shot).catch(() => Buffer.alloc(0))).toString('base64');
   return o;
 }
 

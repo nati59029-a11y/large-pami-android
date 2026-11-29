@@ -554,3 +554,78 @@ describe('(ו) שלב 6: זיהוי לבד "יש טופס – למלא?"', () =>
     assert.equal(P(['a.pdf', 'b.pdf'], null, [{ q: PQ, a: '7' }]).i, -1, 'מספר מחוץ לטווח');
   });
 });
+
+describe('(ז) שלב 7: ניקוי קבצי טפסים ב-Storage', () => {
+  const bucket = () => require(require.resolve('firebase-admin/storage', { paths: [path.join(H.ROOT, 'functions')] })).getStorage().bucket(H.PROJECT_ID + '.appspot.com');
+  const names = async (f) => { const dir = f.src.path.replace(/src$/, ''); const [fl] = await bucket().getFiles({ prefix: dir }); return fl.map((x) => x.name.slice(dir.length)).sort(); };
+  async function ready(bank) {
+    mock();
+    const { x, th } = await planned([{ name: 'form.pdf', mime: 'application/pdf', data: await acroPdf() }]);
+    let ver = 1;
+    if (bank) { const o = await sm(M1, { op: 'fOpt', id: x.id, ver, bank: true }); assert.ok(o.ok, o.msg); ver = o.r.form.ver; }
+    const fs = await sm(M1, { op: 'fSet', id: x.id, ver, vals: { field: 'מסעדה' } });
+    assert.ok(fs.ok, fs.msg); assert.equal(fs.r.form.st, 'ready');
+    return { x, th, ver: fs.r.form.ver };
+  }
+  it('טופס עם פרטי בנק: אחרי השליחה הגרסאות נמחקות מיד (המקור נשאר); בלי בנק – הקבצים נשארים עד 14 יום', async () => {
+    const t0 = Date.now();
+    const a = await ready(true);
+    let f = await get(`b/${A}/sec_form/${a.x.id}`);
+    assert.equal(f.bkx, true); assert.equal(f.gone, false);
+    assert.ok(f.fx >= t0 + 14 * 864e5 && f.fx <= Date.now() + 14 * 864e5, 'fx = 14 יום מהשמירה האחרונה');
+    assert.deepEqual(await names(f), ['src', 'v1.pdf', 'v2.pdf', 'v3.pdf']);
+    const g = await sm(M1, { op: 'thGo', id: a.x.id, ver: a.th.ver, sid: sid(), fver: a.ver });
+    assert.ok(g.ok, g.msg); assert.equal(g.r.th.st, 'done', JSON.stringify(g.r.th.steps));
+    assert.equal(GO.state.sent.length, 1);
+    f = await get(`b/${A}/sec_form/${a.x.id}`);
+    assert.equal(f.st, 'sent'); assert.equal(f.gone, 'bk'); assert.equal(f.bkx, false);
+    assert.deepEqual(await names(f), ['src'], 'כל הגרסאות (גם הישנות, גם זו שנשלחה) נמחקו');
+    const fg = await sm(M1, { op: 'fGet', id: a.x.id });
+    assert.ok(fg.ok, fg.msg); assert.equal(fg.r.form.pdf, undefined); assert.equal(fg.r.form.sent, true);
+    // בלי בנק
+    GO.state.sent.length = 0;
+    const b = await ready(false);
+    assert.ok((await sm(M1, { op: 'thGo', id: b.x.id, ver: b.th.ver, sid: sid(), fver: b.ver })).ok);
+    const fb = await get(`b/${A}/sec_form/${b.x.id}`);
+    assert.equal(fb.st, 'sent'); assert.equal(fb.bkx, false); assert.equal(fb.gone, false);
+    assert.deepEqual(await names(fb), ['src', 'v1.pdf', 'v2.pdf']);
+  });
+  it('ביטול ("לא לטפל") בטופס עם בנק → הגרסאות נמחקות מיד; תיקון אחרי הביטול יוצר גרסה חדשה', async () => {
+    const a = await ready(true);
+    const no = await sm(M1, { op: 'thNo', id: a.x.id, ver: a.th.ver });
+    assert.ok(no.ok, no.msg);
+    let f = await get(`b/${A}/sec_form/${a.x.id}`);
+    assert.equal(f.gone, 'bk'); assert.equal(f.bkx, false);
+    assert.deepEqual(await names(f), ['src']);
+    assert.equal(GO.state.sent.length, 0);
+    const fs = await sm(M1, { op: 'fSet', id: a.x.id, ver: a.ver, vals: { field: 'קפה' } });
+    assert.ok(fs.ok, fs.msg);
+    f = await get(`b/${A}/sec_form/${a.x.id}`);
+    assert.equal(f.gone, false); assert.equal(f.bkx, true, 'המתג עדיין דולק – הגרסה החדשה במעקב');
+    assert.deepEqual(await names(f), ['src', 'v4.pdf']);
+  });
+  it('הריצה המתוזמנת: טופס בן 14 יום → כל הקבצים נמחקים (המסמך נשאר); טופס עם בנק שהתוכנית שלו הסתיימה → הגרסאות נמחקות', async () => {
+    const a = await ready(false);
+    const b = await ready(true);
+    await put(`b/${A}/sec_form/${a.x.id}`, { fx: Date.now() - 1000 });
+    await put(`b/${A}/sec_th/${b.x.id}`, { st: 'done' }); // למשל: הצעד דולג – הקבצים עם הבנק לא נשלחו
+    let fb = await get(`b/${A}/sec_form/${b.x.id}`);
+    assert.equal(fb.bkx, true); assert.equal(fb.st, 'ready');
+    await CORE.syncAll();
+    const fa = await get(`b/${A}/sec_form/${a.x.id}`);
+    assert.ok(fa, 'המסמך לא נמחק'); assert.equal(fa.gone, 'old'); assert.equal(fa.fx, undefined);
+    const [left] = await bucket().getFiles({ prefix: fa.src.path.replace(/src$/, '') });
+    assert.equal(left.length, 0, 'גם המקור נמחק');
+    fb = await get(`b/${A}/sec_form/${b.x.id}`);
+    assert.equal(fb.gone, 'bk'); assert.deepEqual(await names(fb), ['src']);
+    // אחרי מחיקה: תצוגה בלי קובץ, מילוי מחדש / אישור – הודעה ברורה ולא שגיאה כללית
+    const fg = await sm(M1, { op: 'fGet', id: a.x.id });
+    assert.ok(fg.ok, fg.msg); assert.equal(fg.r.form.pdf, undefined);
+    assert.equal((await sm(M1, { op: 'fSet', id: a.x.id, ver: a.ver, vals: { field: 'x' } })).reason, 'form-gone');
+    assert.equal((await sm(M1, { op: 'thGo', id: a.x.id, ver: a.th.ver, sid: sid(), fver: a.ver })).reason, 'form-gone');
+    assert.equal(GO.state.sent.length, 0);
+    // ריצה נוספת – לא נוגעת שוב
+    const r = await CORE.syncAll();
+    assert.equal(r.form, undefined);
+  });
+});

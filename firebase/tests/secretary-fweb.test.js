@@ -15,6 +15,7 @@ process.env.GEMINI_API_KEY = 'dummy-gemini-key-for-emulator';
 
 const { describe, it, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const H = require('./helpers');
 const GM = require('./gemini-mock');
 const GO = require('./google-mock');
@@ -206,6 +207,20 @@ describe('(א) הזרימה המלאה: קישור → אישור אתר → ט�
     assert.ok(g.ok); assert.equal(g.r.th.st, 'fail'); assert.equal(g.r.th.steps[1].why, 'stop');
     assert.equal(BR.calls.filter((c) => c.op === 'submit').length, 0);
     assert.equal((await sm(M1, { op: 'fOpt', id: x.id, ver: 3, web: 'go' })).reason, 'stop');
+    // שלב 7: אחרי השליחה – הצילומים עם פרטי הבנק נמחקים מיד; צילום עמוד התוצאה נשאר
+    await put(`b/${A}/sec_cfg/wa`, { stop: { on: false, at: 2, by: M1 } });
+    const st = require(require.resolve('firebase-admin/storage', { paths: [path.join(H.ROOT, 'functions')] })).getStorage().bucket(H.PROJECT_ID + '.appspot.com');
+    const dir = f.out.path.replace(/[^/]+$/, '');
+    const ls = async () => (await st.getFiles({ prefix: dir }))[0].map((v) => v.name.slice(dir.length)).sort();
+    const shots = async () => (await ls()).filter((v) => v.startsWith('shot-')); // (קבצי res-* מבדיקה קודמת עם אותו מזהה מייל יכולים להישאר באמולטור)
+    assert.deepEqual(await shots(), ['shot-v1.jpg', 'shot-v2.jpg', 'shot-v3.jpg']);
+    const g2 = await sm(M1, { op: 'thGo', id: x.id, ver: th.ver, sid: sid(), fver: 3 });
+    assert.ok(g2.ok, g2.msg); assert.equal(g2.r.th.st, 'done', JSON.stringify(g2.r.th.steps));
+    const f2 = await get(`b/${A}/sec_form/${x.id}`);
+    assert.equal(f2.st, 'sent'); assert.equal(f2.gone, 'bk'); assert.equal(f2.bkx, false);
+    assert.deepEqual(await shots(), [], 'הצילומים עם הבנק נמחקו'); assert.ok((await ls()).includes('res-v3.jpg'), 'צילום התוצאה נשאר');
+    const fg = await sm(M1, { op: 'fGet', id: x.id });
+    assert.ok(fg.ok, fg.msg); assert.equal(fg.r.form.web.shot, undefined); assert.ok(Buffer.from(fg.r.form.web.rshot, 'base64').equals(JPG));
   });
 });
 
