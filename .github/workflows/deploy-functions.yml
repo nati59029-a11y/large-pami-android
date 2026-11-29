@@ -4,20 +4,32 @@
 # Before the functions it deploys the Firestore indexes (firebase/firestore.indexes.json – secMail / secInbox need them),
 # always WITHOUT --force, so an index that exists on the server but not in the file is never deleted. Can be turned off (indexes: false).
 # Needs the secret FIREBASE_SERVICE_ACCOUNT with permission to deploy functions.
+# The separate codebase "forms" (firebase/functions-forms: secFormWeb – headless browser for web forms, 2GiB) is deployed ONLY when the
+# "forms" box is ticked (29.11.2026). Without it nothing changes: the names above deploy from the default codebase only (functions:<name>),
+# and firebase-tools prepares only the codebases that were asked for.
+# forms needs two repository variables (Settings -> Secrets and variables -> Actions -> Variables), set by the owner after creating the account in IAM:
+#   FORMS_RUN_SA    – a dedicated service account WITHOUT roles that secFormWeb runs as (…@<project>.iam.gserviceaccount.com)
+#   FORMS_CALLER_SA – the service account secMail runs as (the only one allowed to invoke secFormWeb – Cloud Run invoker, not allUsers)
+# Missing / invalid / equal → the run stops before anything is deployed. They are written only to firebase/functions-forms/.env.<project> on the runner.
 name: Deploy Firebase Functions
 
 on:
   workflow_dispatch:
     inputs:
       functions:
-        description: "Function names, separated by commas (for example: scanDocument)"
-        required: true
+        description: "Function names, separated by commas (for example: scanDocument). May be empty when only \"forms\" is ticked"
+        required: false
         default: "scanDocument"
       indexes:
         description: "Deploy the Firestore indexes (firestore.indexes.json) before the functions. Never with --force"
         required: false
         type: boolean
         default: true
+      forms:
+        description: "Also deploy the separate codebase \"forms\" (secFormWeb – headless browser for web forms, 2GiB). Only after the owner approved"
+        required: false
+        type: boolean
+        default: false
       force:
         description: "Pass --force (needed for functions with retry, and sets the artifact cleanup policy). Approved by the owner 11.11.2026"
         required: false
@@ -45,24 +57,50 @@ jobs:
         id: names
         env:
           IN: ${{ inputs.functions }}
+          FORMS: ${{ inputs.forms && 'true' || 'false' }}
+          FORMS_RUN_SA: ${{ vars.FORMS_RUN_SA }}
+          FORMS_CALLER_SA: ${{ vars.FORMS_CALLER_SA }}
         run: |
           LIST=""
           for f in $(echo "$IN" | tr ',' ' '); do
             echo "$f" | grep -Eq '^[A-Za-z][A-Za-z0-9_]{0,62}$' || { echo "::error::Bad function name: $f"; exit 1; }
+            [ "$f" != "forms" ] || { echo "::error::\"forms\" is a codebase – tick the forms box instead"; exit 1; }
             LIST="${LIST:+$LIST,}functions:$f"
           done
-          [ -n "$LIST" ] || { echo "::error::No function name given"; exit 1; }
+          ALL="$LIST"
+          if [ "$FORMS" = "true" ]; then
+            [[ "$FORMS_RUN_SA" =~ ^[a-z0-9-]{6,30}@[a-z0-9-]+\.iam\.gserviceaccount\.com$ ]] || { echo "::error::forms: repository variable FORMS_RUN_SA is missing or not a dedicated service account (…@<project>.iam.gserviceaccount.com)"; exit 1; }
+            [[ "$FORMS_CALLER_SA" =~ ^[a-z0-9-]{6,63}@([a-z0-9-]+\.iam|developer|appspot)\.gserviceaccount\.com$ ]] || { echo "::error::forms: repository variable FORMS_CALLER_SA (the service account of secMail) is missing or invalid"; exit 1; }
+            [ "$FORMS_RUN_SA" != "$FORMS_CALLER_SA" ] || { echo "::error::forms: FORMS_RUN_SA must be a separate account, not the one secMail runs as"; exit 1; }
+            ALL="${ALL:+$ALL,}functions:forms:secFormWeb"
+          fi
+          [ -n "$ALL" ] || { echo "::error::No function name given"; exit 1; }
           echo "only=$LIST" >> "$GITHUB_OUTPUT"
+          echo "all=$ALL" >> "$GITHUB_OUTPUT"
       - name: Install and load the functions code
+        if: steps.names.outputs.only != ''
         working-directory: firebase/functions
         run: |
           npm ci
           node -e "const m=require('./index.js');const want=process.argv[1].split(',').map(s=>s.replace('functions:',''));const miss=want.filter(n=>!m[n]);if(miss.length){console.error('::error::Not exported by index.js: '+miss.join(', '));process.exit(1)}" "${{ steps.names.outputs.only }}"
+      - name: Install and load the forms codebase (secFormWeb)
+        if: inputs.forms
+        working-directory: firebase/functions-forms
+        env:
+          FORMS_RUN_SA: ${{ vars.FORMS_RUN_SA }}
+          FORMS_CALLER_SA: ${{ vars.FORMS_CALLER_SA }}
+        run: |
+          npm ci
+          node -e "const m=require('./index.js');if(!m.secFormWeb){console.error('::error::secFormWeb is not exported by functions-forms/index.js');process.exit(1)}"
       - name: Deploy
         working-directory: firebase
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          ONLY: ${{ steps.names.outputs.only }}
+          ONLY: ${{ steps.names.outputs.all }}
+          HAS_DEFAULT: ${{ steps.names.outputs.only != '' && 'true' || 'false' }}
+          FORMS: ${{ inputs.forms && 'true' || 'false' }}
+          FORMS_RUN_SA: ${{ vars.FORMS_RUN_SA }}
+          FORMS_CALLER_SA: ${{ vars.FORMS_CALLER_SA }}
           INDEXES: ${{ inputs.indexes && 'true' || 'false' }}
         run: |
           umask 077
@@ -72,13 +110,17 @@ jobs:
           # Non-interactive deploy needs a value for every param. Params that have no value in .env /
           # .env.<project> get the default written in the code (the same as accepting the default when
           # deploying by hand). Only on this runner; nothing is committed. Secrets are not touched.
-          (cd functions && node -e "
+          [ "$HAS_DEFAULT" != "true" ] || (cd functions && node -e "
             const fs=require('fs');require('./index.js');
             const P=require('firebase-functions/params').declaredParams||[];
             const have=new Set();for(const f of ['.env','.env.'+process.argv[1]]){if(fs.existsSync(f))for(const l of fs.readFileSync(f,'utf8').split(/\\r?\\n/)){const m=l.match(/^\\s*([A-Z0-9_]+)\\s*=/);if(m)have.add(m[1])}}
             const add=[];for(const x of P){if(x.constructor.name==='SecretParam'||have.has(x.name))continue;const d=(x.options||{}).default;if(d===undefined){console.error('::error::No value and no default for '+x.name);process.exit(1)}if(typeof d==='object'){console.error('::error::Param '+x.name+' has a non-literal default');process.exit(1)}add.push(x.name+'='+String(d))}
             if(add.length){fs.appendFileSync('.env.'+process.argv[1],'\\n'+add.join('\\n')+'\\n');console.log('Defaults used for: '+add.map(a=>a.split('=')[0]).join(', '))}
           " "$PROJECT")
+          # forms: the two accounts (checked in the names step) go only to a file on this runner, never to the repository
+          if [ "$FORMS" = "true" ]; then
+            printf 'FORMS_RUN_SA=%s\nFORMS_CALLER_SA=%s\n' "$FORMS_RUN_SA" "$FORMS_CALLER_SA" > "functions-forms/.env.$PROJECT"
+          fi
           if [ "$INDEXES" = "true" ]; then
             node -e "const j=JSON.parse(require('fs').readFileSync('firebase.json'));if(!j.firestore||j.firestore.indexes!=='firestore.indexes.json'){console.error('::error::firebase.json does not point to firestore.indexes.json');process.exit(1)}JSON.parse(require('fs').readFileSync('firestore.indexes.json'))"
             GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@15.34.1 deploy --only firestore:indexes --project "$PROJECT" --non-interactive

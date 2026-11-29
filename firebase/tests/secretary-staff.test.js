@@ -317,6 +317,14 @@ describe('שלב 2: מענה לצוות במייל', () => {
     const z2 = await get(`b/${A}/sec_in/${z.id}`);
     assert.equal(z2.st, 'replied'); assert.ok(!z2.flags.includes('sus') && !z2.flags.includes('mgrMail'));
   });
+  it('מילוי טפסים מול זרימת הצוות: מייל צוות (stq) או מנהל חשוד (susI) עם טופס – בלי שאלה "למלא?"', async () => {
+    await connect();
+    const x = await mail({ from: 'Dana <' + E1_MAIL + '>', subject: 'טופס צוות', text: 'נא למלא את הטופס https://docs.google.com/forms/d/abc/viewform' });
+    assert.deepEqual(x.stq, { uid: E1, role: 'worker' }); assert.equal(x.fm, undefined);
+    const z = await mail({ from: 'm1@sa-owner.example', subject: 'טופס מנהל', text: 'תמלאו בבקשה את הטופס https://docs.google.com/forms/d/abc/viewform' });
+    assert.equal(z.stq.role, 'admin'); assert.equal(z.fm, undefined);
+    assert.equal((await get(`b/${A}/sec_cfg/form_ask`)), null, 'אין ספירה במכסת השאלות');
+  });
   it('סבב 2 (ליקוי 3): מנהל מאומת עם הוראה שאינה על האפליקציה – נשאר "חשוד" (sus + mgrMail), בלי שליחה', async () => {
     await connect();
     MODEL = null;

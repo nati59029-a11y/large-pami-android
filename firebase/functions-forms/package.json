@@ -1,0 +1,17 @@
+{
+  "name": "large-pami-functions-forms",
+  "version": "1.0.0",
+  "private": true,
+  "description": "קבוצת פונקציות נפרדת (codebase forms): דפדפן בלי מסך למילוי ושליחה של טופס באתר (secFormWeb). נפרסת רק כשמבקשים, מ-main. לא מפורסם מכאן.",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "dependencies": {
+    "@sparticuz/chromium": "158.0.0",
+    "firebase-admin": "14.5.0",
+    "firebase-functions": "7.4.0",
+    "google-auth-library": "10.9.1",
+    "playwright-core": "1.65.1"
+  }
+}
