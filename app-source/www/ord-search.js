@@ -41,8 +41,8 @@ const hitH=(r,D)=>{const p=r.p,ct=ctoOf(p);
 const WEEK=7*864e5;
 const priOf=D=>{const stk=p=>D&&D.br?q(p,D.br):hasBr()?qAll(p):q(p,NB),ws=wsOf(D),bt=boughtOf(D),now=Date.now();
  return p=>(bt.has(p.id)?8:0)+(ws&&ctoOf(p)?4:0)+(typeof p.lin==='number'&&now-p.lin<WEEK&&now>=p.lin-864e5?2:0)+(stk(p)>0?1:0)};
-const hitsH=D=>{const t=String(D&&D.q||'').trim();if(!t)return '';const R=PMx.search(ix(),t,{limit:8,bought:boughtOf(D),pri:priOf(D)});return R.length?R.map(r=>hitH(r,D)).join(''):'<p class="note">לא נמצא מוצר. אפשר להדביק רשימה, להוסיף שורה חופשית או מוצר חדש במסך המלאי.</p>'};
-window.__osHits=(D,t)=>PMx.search(ix(),t,{limit:8,bought:boughtOf(D),pri:priOf(D)}); // לבדיקות
+const hitsH=D=>{const t=String(D&&D.q||'').trim();if(!t)return '';const R=PMx.search(ix(),t,{limit:8,bought:boughtOf(D),pri:priOf(D),priHead:true});return R.length?R.map(r=>hitH(r,D)).join(''):'<p class="note">לא נמצא מוצר. אפשר להדביק רשימה, להוסיף שורה חופשית או מוצר חדש במסך המלאי.</p>'};
+window.__osHits=(D,t)=>PMx.search(ix(),t,{limit:8,bought:boughtOf(D),pri:priOf(D),priHead:true}); // לבדיקות
 const LBTN='<button type="button" class="btn g s w" data-a="osOpen">＋ רשימה חופשית (הדבקה / ווטסאפ / צילום)</button>';
 {const nw=V.oxNew;if(nw)V.oxNew=()=>{const r=nw();try{const D=O.draft;if(!r||!r.h||!D||!on())return r;
  const a=r.h.indexOf('<div id="oxhits">'),b=r.h.indexOf('<button type="button" class="btn g s w" data-a="oxFree">');
