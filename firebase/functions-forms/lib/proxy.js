@@ -40,7 +40,9 @@ async function start(o) {
     if (++st.n > MAX_CONN) return deny(sock, host, 'many');
     const c = await check(host, o);
     if (c.why) return deny(sock, host, c.why);
+    // סבב 3 (בודק): המצב יכול להשתנות בזמן בירור ה-DNS (lock / only / unlock) – בודקים שוב את שניהם לפני פתיחת החיבור
     if (st.locked) return deny(sock, host, 'locked');
+    if (st.only && !G.hostAllowed(host, st.only)) return deny(sock, host, 'only');
     const to = o.dial ? o.dial(host, port, c.ip) : { host: c.ip, port: Number(port) };
     const up = net.connect(to.port, to.host);
     st.socks.add(sock); st.socks.add(up);

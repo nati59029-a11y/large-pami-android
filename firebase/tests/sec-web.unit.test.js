@@ -119,3 +119,30 @@ test('צעדי התוכנית: form מקישור רק מהקישור שהשרת 
   assert.equal(S.cleanPlan([{ k: 'form', a: { src: { t: 'url', u: 'https://a.example/f' } } }, { k: 'web' }, { k: 'web' }], ctx).errs[0].why, 'two-web');
   assert.equal(S.cleanPlan([{ k: 'form', a: { src: { t: 'att', i: 1 } } }, { k: 'fsend', a: { text: 'x', to: 'x@y.example' } }], ctx).ok, true, 'טופס קובץ – בלי שינוי');
 });
+test('proxy: DNS איטי – אם בזמן הבירור עברנו לשלב השליחה (only + unlock), חיבור לאתר אחר נדחה בלי לפתוח חיבור', async () => {
+  const PX = require('../functions-forms/lib/proxy');
+  const net = require('node:net');
+  let dialed = 0, release;
+  const gate = new Promise((ok) => { release = ok; });
+  const px = await PX.start({
+    ports: ['443'],
+    lookup: async (h) => { if (h === 'slow.example') await gate; return [{ address: '93.184.216.34' }]; },
+    dial: () => { dialed++; return { host: '127.0.0.1', port: 9 }; },
+  });
+  const port = Number(px.url.split(':').pop());
+  try {
+  const sock = net.connect(port, '127.0.0.1');
+  let got = '';
+  sock.on('data', (d) => { got += d.toString(); });
+  const closed = new Promise((ok) => sock.on('close', ok));
+  sock.on('error', () => {});
+  sock.write('CONNECT slow.example:443 HTTP/1.1\r\nHost: slow.example:443\r\n\r\n');
+  await new Promise((ok) => setTimeout(ok, 100)); // הבקשה ממתינה ל-DNS
+  px.only(['form.example']); px.unlock();
+  release();
+  await closed;
+  assert.match(got, /^HTTP\/1\.1 403/);
+  assert.equal(dialed, 0, 'לא נפתח חיבור לאתר שלא אושר');
+  assert.deepEqual(px.denied.map((d) => d.why), ['only']);
+  } finally { await px.close(); }
+});
