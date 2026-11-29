@@ -41,6 +41,7 @@ const { onCall } = require('./lib/region');
 const { requireStaff, inputObject, hasPerm } = require('./lib/roles');
 const T = require('./lib/tenant');
 const C = require('./lib/sp-calc');
+const W = require('./lib/sp-wipe');
 
 const deny = (reason, msg) => new HttpsError('permission-denied', msg, { reason });
 const pre = (reason, msg) => new HttpsError('failed-precondition', msg, { reason });
@@ -342,6 +343,7 @@ async function spUse(request, o) {
   const now = (o && o.now) || Date.now();
   const today = C.ilDay(now);
 
+  await W.wipeOne(db, p, now, who.uid); // תפוגה (כמו במקור): כרטיסייה שפג תוקפה מאופסת לפני הפעולה
   const logRef = db.doc('spl/r_' + reqId), pRef = db.doc('spp/' + p), cfgRef = db.doc('spcfg/main');
   const r = await db.runTransaction(async (tx) => {
     const [ls, ps, cfs] = await Promise.all([tx.get(logRef), tx.get(pRef), tx.get(cfgRef)]);
@@ -420,6 +422,7 @@ async function spAdj(request, o) {
   if (!isMove && (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > MAX_AG)) throw bad('bad-delta', 'סכום התיקון לא תקין (אגורות, שלם, לא 0)');
   const note = noteOf(input.note, !isMove);
   const now = (o && o.now) || Date.now();
+  await W.wipeOne(db, p, now, who.uid); // תפוגה: כמו ב-spUse
   const logRef = db.doc('spl/r_' + reqId), pRef = db.doc('spp/' + p), tRef = isMove ? db.doc('spc/' + to) : null;
   const r = await db.runTransaction(async (tx) => {
     const [ls, ps, ts] = await Promise.all([tx.get(logRef), tx.get(pRef), tRef ? tx.get(tRef) : Promise.resolve(null)]);

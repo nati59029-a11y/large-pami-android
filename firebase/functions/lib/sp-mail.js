@@ -7,7 +7,7 @@
 //                        { st:'sent', via:'gmail'|'smtp' } · { st:'fail', why } · { st:'bad' } קלט mail לא תקין (לא נשלח כלום).
 //                        input.mail מהאפליקציה: לא קיים, או { skip:true|false } בלבד.
 //   cfgMail(v)         – spCfgSet({ mail }) → ערך נקי ל-spcfg/main.mail או HttpsError (bad-mail).
-//                        { modes:{ use, load, void, adj, low, exp: 'auto'|'ask'|'off' }, inc:{ bal, hist, exp: bool }, name: שם השולח (עד 60) }
+//                        { modes:{ use, load, void, adj, low, exp: 'auto'|'ask'|'off' }, inc:{ bal, hist, exp, link: bool }, name: שם השולח (עד 60) }
 //                        ברירת מחדל (הנחה, 00-בקשה.md סעיף 5, 7): פעולות ידניות 'ask', תזכורות (low, exp) 'off'; כל התוכן מסומן.
 //   deliver(db, o)     – שליחה אחת (גם spSend ו-spDaily של שלב 6): o = { bizId, kind, l?, p?, c?, mid, by, now, days? }.
 //                        mid = מזהה מסמך ב-spm – שמור מראש (create), כך שאותה שליחה לא יוצאת פעמיים (ניסיון חוזר → { st:'dup' }).
@@ -43,7 +43,7 @@ const TOK = 'private/sp_gsend';
 const ACT = ['use', 'load', 'void', 'adj'];
 const KINDS = ['use', 'load', 'void', 'adj', 'low', 'exp'];
 const MODES = ['auto', 'ask', 'off'];
-const DEF = Object.freeze({ modes: { use: 'ask', load: 'ask', void: 'ask', adj: 'ask', low: 'off', exp: 'off' }, inc: { bal: true, hist: true, exp: true }, name: '' });
+const DEF = Object.freeze({ modes: { use: 'ask', load: 'ask', void: 'ask', adj: 'ask', low: 'off', exp: 'off' }, inc: { bal: true, hist: true, exp: true, link: true }, name: '' });
 const LIMITS = [{ k: 'h', win: 3600e3, max: 30 }, { k: 'd', win: 864e5, max: 200 }];
 const TEXT_MAX = 8000;
 const keyOf = () => G.sv(G.SEC_GOOGLE_KEY);
@@ -154,6 +154,19 @@ async function packHist(db, p) {
   const s = await db.collection('spl').where('p', '==', p).limit(200).get();
   return s.docs.map((x) => x.data()).filter((l) => l.k === 'use' && l.void !== true).sort((a, b) => (b.at || 0) - (a.at || 0));
 }
+// קישור לאזור האישי (sp-card.js): האסימון נשמר מוצפן על מסמך splink (box, AAD = נתיב) של הקישור שהמנהל יצר. אין קישור פעיל / אין מפתח → '' (המייל יוצא בלי קישור)
+async function linkFor(db, bizId, cid) {
+  if (!bizId || !cid) return '';
+  try {
+    const s = await getFirestore().collection('splink').where('biz', '==', bizId).where('c', '==', cid).get();
+    const L = s.docs.filter((d) => !d.get('void') && d.get('box')).sort((a, b) => (Number(b.get('at')) || 0) - (Number(a.get('at')) || 0));
+    for (const d of L) {
+      const o = G.open(keyOf(), bizId, 'splink/' + d.id, d.get('box'));
+      if (o && typeof o.t === 'string' && /^[A-Za-z0-9_-]{43}$/.test(o.t)) return require('../sp-card')._core.urlOf(o.t);
+    }
+  } catch (e) { logger.warn('sp-mail: link failed', { name: e && e.name }); }
+  return '';
+}
 // טוען את הנתונים ובונה { cust, subj, text } – או { why } כשאין מה לשלוח
 async function compose(db, o, cfgD, today) {
   const mc = mailCfg(cfgD.mail), inc = mc.inc;
@@ -209,6 +222,8 @@ async function compose(db, o, cfgD, today) {
     lv.forEach((x) => { t += `\n• ${x.tn || ''}: יתרה ${m(x.bal)}, בתוקף עד ${x.exp}`; });
     if (inc.hist && lg.length) t += '\n\nהדפסות אחרונות:\n' + lg.slice(0, 8).map((x) => `• ${day(x)} – ${opM(x)} – ${m(x.cost)}`).join('\n');
   } else return { why: 'bad-kind' };
+  const lnk = inc.link ? await linkFor(db, o.bizId, cid) : '';
+  if (lnk) t += '\n\nהאזור האישי שלך (יתרה והיסטוריה): ' + lnk;
   const sig = [bname, G.hdr(biz.phone || '')].filter(Boolean).join(' · ');
   const text = (t + '\n\n' + sig + '\n\n' + UNSUB).slice(0, TEXT_MAX);
   return { cust: Object.assign({ id: cid }, cust), to, subj: SUBJ[o.kind] + ' – ' + bname, text, fromName: mc.name || bname, replyTo: G.addrOf(biz.email) };
@@ -313,7 +328,7 @@ async function after(info) {
   if (mode === 'off') return { st: 'off' };
   const now = info.now || Date.now();
   if (mode === 'ask') {
-    const msg = await compose(db, { kind: info.kind, l: info.l }, cfgD, C.ilDay(now));
+    const msg = await compose(db, { kind: info.kind, l: info.l, bizId: info.bizId }, cfgD, C.ilDay(now));
     if (msg.why) return { st: 'none', why: msg.why };
     return { st: 'ask', kind: info.kind, l: info.l, subj: msg.subj, text: msg.text };
   }
@@ -322,6 +337,6 @@ async function after(info) {
 }
 
 module.exports = {
-  after, cfgMail, mailCfg, gmOf, deliver, compose, sendMsg, viaGmail, viaSmtp, markExpired, takeRate, notify, setDeps,
+  after, cfgMail, mailCfg, gmOf, deliver, compose, linkFor, sendMsg, viaGmail, viaSmtp, markExpired, takeRate, notify, setDeps,
   SECRETS, TOK, KINDS, ACT, DEF, LIMITS, keyOf, htmlOf,
 };

@@ -14,7 +14,7 @@
 //   spLink({ op:'status', c }) → { ok, n, at }    – כמה קישורים פעילים, ומתי נוצר האחרון (0 = אין)
 //   שגיאות (details.reason): bad-input, bad-op, bad-id, no-cust, not-manager + השער של sp.js.
 //
-// אסימון: 32 בתים אקראיים (base64url, 43 תווים). האסימון לא נשמר בשום מקום – רק מוחזר למנהל בתוך url.
+// אסימון: 32 בתים אקראיים (base64url, 43 תווים). בטקסט גלוי לא נשמר בשום מקום – רק מוחזר למנהל בתוך url, ועותק מוצפן (box, לפי עסק) לצירוף למייל (lib/sp-mail.js); ביטול מוחק את ה-box.
 //   splink/{sha256}  (בשורש, שרת בלבד – החוקים סוגרים כל אוסף שלא הוגדר)  { biz, c, at, by, void?, voidBy? }
 //   תוקף: עד ביטול (00-בקשה.md, הנחה 8). לקוח שנמחק (off) / עסק מושהה / תוספת כבויה – הדף נסגר מיד (נבדק בכל בקשה).
 // לשלב 4 (מייל עם קישור): _core.mkLink({ biz, c, by }) → { token, url, h } – קישור חדש בלי לבטל קודמים.
@@ -22,11 +22,12 @@
 const crypto = require('node:crypto');
 const { onRequest, HttpsError } = require('firebase-functions/v2/https');
 const logger = require('firebase-functions/logger');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { onCall, LEGACY_REGION } = require('./lib/region');
 const { inputObject } = require('./lib/roles');
 const T = require('./lib/tenant');
 const C = require('./lib/sp-calc');
+const G = require('./lib/sec-google');
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
@@ -60,7 +61,12 @@ async function mkLink(a) {
   const now = a.now || Date.now();
   const token = crypto.randomBytes(32).toString('base64url');
   const h = hashOf(token);
-  await getFirestore().doc(`${COLL}/${h}`).create({ biz: a.biz, c: a.c, at: now, by: String(a.by || '') });
+  // עותק מוצפן של האסימון (לפי עסק, AAD = נתיב המסמך) – כדי ש-sp-mail יוכל לצרף את הקישור למייל. בלי מפתח הצפנה – הקישור פועל, רק לא יצורף למייל
+  let box;
+  try { box = G.seal(G.sv(G.SEC_GOOGLE_KEY), a.biz, `${COLL}/${h}`, { t: token }); } catch (e) { box = undefined; }
+  const doc = { biz: a.biz, c: a.c, at: now, by: String(a.by || '') };
+  if (box) doc.box = box;
+  await getFirestore().doc(`${COLL}/${h}`).create(doc);
   return { token, url: urlOf(token, a), h };
 }
 async function activeOf(biz, c) {
@@ -71,7 +77,7 @@ async function revokeAll(biz, c, by, now) {
   const L = await activeOf(biz, c);
   for (let i = 0; i < L.length; i += 400) {
     const b = getFirestore().batch();
-    for (const d of L.slice(i, i + 400)) b.update(d.ref, { void: now, voidBy: String(by || '') });
+    for (const d of L.slice(i, i + 400)) b.update(d.ref, { void: now, voidBy: String(by || ''), box: FieldValue.delete() });
     await b.commit();
   }
   return L.length;
@@ -97,6 +103,7 @@ function what(l) {
   }
   if (l.k === 'void') return 'ביטול הדפסה';
   if (l.k === 'load') return 'רכישת כרטיסייה' + (l.tn ? ' – ' + l.tn : '');
+  if (l.k === 'exp') return 'היתרה נמחקה בתום התוקף';
   if (l.k === 'adj') return l.to ? 'הכרטיסייה הועברה אליך' : 'עדכון יתרה';
   return '';
 }
@@ -125,10 +132,11 @@ async function cardOf(tok, now) {
     ls = (await q.limit(500).get()).docs.sort((a, b) => (b.get('at') || 0) - (a.get('at') || 0)).slice(0, LOGS);
   }
   const today = C.ilDay(now);
-  const packs = [];
+  const packs = [], wiped = [];
   for (const d of ps.docs) {
     const p = d.data() || {};
     const pk = { bal: Number(p.bal) || 0, price: Number(p.price) || 0, exp: String(p.exp || '') };
+    if (C.validDay(pk.exp) && C.daysLeft(pk.exp, today) < 0 && Number.isInteger(p.wiped) && p.wiped > 0) { wiped.push({ tn: String(p.tn || ''), amt: p.wiped, exp: pk.exp }); continue; } // פג תוקף והיתרה נמחקה
     if (!C.validDay(pk.exp) || !C.live(pk, today)) continue; // רק כרטיסיות פעילות
     packs.push({ tn: String(p.tn || ''), bal: pk.bal, exp: pk.exp, days: C.daysLeft(pk.exp, today), st: C.pkStatus(pk, today) });
   }
@@ -141,7 +149,8 @@ async function cardOf(tok, now) {
   }
   const bz = cfg.exists && cfg.get('biz') && typeof cfg.get('biz') === 'object' ? cfg.get('biz') : {};
   const bizName = (typeof bz.name === 'string' && bz.name.trim()) || biz.name || '';
-  return { n: String(cs.get('n') || ''), bizName: String(bizName).slice(0, 60), packs, logs, today };
+  wiped.sort((a, b) => (a.exp < b.exp ? 1 : a.exp > b.exp ? -1 : 0));
+  return { n: String(cs.get('n') || ''), bizName: String(bizName).slice(0, 60), packs, wiped: wiped.slice(0, 10), logs, today };
 }
 
 const CSS = `*{box-sizing:border-box}body{margin:0;background:#14110b;color:#f3ead7;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
@@ -156,13 +165,15 @@ function page(d) {
   const packs = d.packs.length ? d.packs.map((p) => `<div class="card"><div class="row"><b>${esc(p.tn || 'כרטיסייה')}</b><span class="st ${esc(p.st[1])}">${esc(p.st[0])}</span></div>
 <div class="big">${esc(shekel(p.bal))}</div><div class="sub">בתוקף עד ${esc(dmy(p.exp))}${p.days <= 60 ? ` (עוד ${esc(p.days)} ימים)` : ''}</div></div>`).join('\n')
     : '<p class="empty">אין כרטיסיות פעילות כרגע.</p>';
+  const wp = (d.wiped || []).map((p) => `<div class="card"><div class="row"><b>${esc(p.tn || 'כרטיסייה')}</b><span class="st bad">פג תוקף</span></div>
+<div class="sub">היתרה (${esc(shekel(p.amt))}) נמחקה בתום התוקף (${esc(dmy(p.exp))})</div></div>`).join('\n');
   const logs = d.logs.length ? `<table><thead><tr><th>תאריך</th><th>פעולה</th><th>יתרה אחרי</th></tr></thead><tbody>
 ${d.logs.map((l) => `<tr><td class="n">${esc(atDay(l.at))}</td><td>${esc(l.w)}</td><td class="n">${l.bal == null ? '' : esc(shekel(l.bal))}</td></tr>`).join('\n')}
 </tbody></table>` : '<p class="empty">אין פעולות עדיין.</p>';
   return `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${esc(d.bizName || 'האזור האישי')}</title><style>${CSS}</style></head>
 <body><main><h1>${esc(d.bizName || 'האזור האישי')}</h1><p class="sub">שלום ${esc(d.n)} – כאן אפשר לראות את הכרטיסיות שלך ואת הפעולות האחרונות.</p>
-<h2>הכרטיסיות שלי</h2>${packs}
+<h2>הכרטיסיות שלי</h2>${packs}${wp}
 <h2>פעולות אחרונות</h2>${logs}
 <footer>מעודכן ל-${esc(dmy(d.today))}. הקישור אישי – אין להעביר אותו לאחרים.</footer></main></body></html>`;
 }
@@ -228,7 +239,7 @@ const wrap = (fn) => T.scoped(async (request) => {
     throw new HttpsError('internal', 'שגיאה בפעולה. נסו שוב.', { reason: 'internal' });
   }
 });
-exports.spLink = onCall(wrap((r) => spLink(r)));
+exports.spLink = onCall({ secrets: [G.SEC_GOOGLE_KEY] }, wrap((r) => spLink(r)));
 
 // לבדיקות ולשלב 4
 Object.defineProperty(exports, '_core', { enumerable: false, value: {
