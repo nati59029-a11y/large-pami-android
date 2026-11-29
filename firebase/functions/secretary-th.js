@@ -208,7 +208,7 @@ function thOut(id, v) {
     rule: v.rule || '', auto: v.auto === true, no: v.no || [] }; // rule/auto/no – כלל לקוח (שלב 5): מאיזה כלל, האם בוצע לבד, ולמה לא
 }
 // תכנון (חדש / מחדש): o = { note, by, now, qa, prevVer (null = אין קודם), ai, cur, xs:[מיילים], hist }
-const FORM_WHY = Object.freeze(Object.assign({}, require('./lib/sec-form-safe').WHY, { 'no-file': 'לא מצאתי את הקובץ המצורף', 'no-fields': 'לא מצאתי בקובץ שדות או שאלות למילוי' }));
+const FORM_WHY = Object.freeze(Object.assign({}, require('./lib/sec-form-safe').WHY, { 'no-file': 'לא מצאתי את הקובץ המצורף', 'no-fields': 'לא מצאתי בקובץ שדות או שאלות למילוי', 'day-cap': 'הגעתם למכסה היומית של טפסים (' + require('./secretary-form').DAY_MAX + ' ביום)' }));
 async function plan(db, id, x, base, o) {
   const now = o.now;
   const th = Object.assign({}, base, { in: id, thr: x.thr || '', from: G.addrOf(x.from), name: x.name || '', auth: x.auth === true, files: x.files || [] });
@@ -218,7 +218,11 @@ async function plan(db, id, x, base, o) {
   const b = await build(db, th, o.fix ? o.fix(r.args) : r.args); // o.fix – כלל לקוח: תיאור השורה מהכלל ושאלה ללקוח מתבנית (ruleFix)
   const ver = (o.prevVer || 0) + 1;
   // מילוי טפסים שלב 4: הטופס מוכן כבר בתכנון (תצוגה מקדימה + שאלות למנהל). לא נתמך → המזכירה שואלת את המנהל. שום דבר לא נשלח כאן
-  if (b.steps[0].k === 'form') {
+  // סבב 2 (ליקוי 2): בלי "כן" של המנהל לא פותחים ולא ממלאים. מסלול אוטומטי (כלל לקוח / תשובת לקוח ב-secMailWork, by ריק) – רק שואלים "למלא?"
+  if (b.steps[0].k === 'form' && !o.by) {
+    const fn = String((x.files || [])[b.steps[0].a.src.i] || '').slice(0, 80);
+    b.steps = [{ k: 'askMgr', a: { text: 'במייל יש טופס' + (fn ? ' (' + fn + ')' : '') + '. למלא אותו? ענו "כן" ואמלא – שום דבר לא יישלח לפני שתאשר.' } }]; b.pick = null;
+  } else if (b.steps[0].k === 'form') {
     const fr = await FM().prep(db, id, x, b.steps[0].a.src, { now, by: o.by, thv: ver, ai: o.formAi });
     if (fr.why) { b.steps = [{ k: 'askMgr', a: { text: 'לא אוכל למלא את הטופס: ' + (FORM_WHY[fr.why] || 'הקובץ לא נתמך') + '. אפשר למלא אותו בעצמך. מה לעשות?' } }]; b.pick = null; }
     else if (fr.mode === 'ans') b.steps[1].a.text = FM().TXT_ANS;

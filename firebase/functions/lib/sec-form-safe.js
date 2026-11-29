@@ -18,7 +18,6 @@ const fs = require('node:fs');
 const { fork } = require('node:child_process');
 const logger = require('firebase-functions/logger');
 const F = require('./sec-form');
-const OFF = require('./sec-form-office'); // שלב 4: טקסט מ-docx/xlsx (zip עם תקרת פלט; לא pdf-lib) – גם הוא נקרא רק דרך הקובץ הזה
 
 const LIM = { heapMb: 192, rssMb: 320, ms: 20000, pollMs: 15, outBytes: 30 * 1024 * 1024, queue: 3, deadlineMs: 90000, minMs: 1000 };
 const WORKER = path.join(__dirname, 'sec-form-worker.js');
@@ -100,4 +99,12 @@ async function answers(base, qa, o, _o) {
   return outOf(r.r).pdf;
 }
 
-module.exports = { inspect, fill, answers, officeText: OFF.text, kindOf: F.kindOf, cleanFlat: F.cleanFlat, cleanMap: F.cleanMap, resolve: F.resolve, sha: F.sha, WHY: F.WHY, LIM, last, _t };
+// שלב 4 סבב 2: טקסט מ-Word/Excel (docx / xlsx) – בתהליך הנפרד, עם אותן הגבלות (זיכרון, זמן, תור, busy). → טקסט | null; עסוק → reason 'busy'
+async function officeText(buf, sub, _o) {
+  if (!Buffer.isBuffer(buf) || (sub !== 'docx' && sub !== 'xlsx')) return null;
+  const r = await run({ op: 'otext', buf, sub }, _o);
+  if (!r.ok) { if (r.err === 'busy') throw fail('busy'); return null; }
+  return r.r && typeof r.r.text === 'string' && r.r.text ? r.r.text : null;
+}
+
+module.exports = { inspect, fill, answers, officeText, kindOf: F.kindOf, cleanFlat: F.cleanFlat, cleanMap: F.cleanMap, resolve: F.resolve, sha: F.sha, WHY: F.WHY, LIM, last, _t };

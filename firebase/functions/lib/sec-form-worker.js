@@ -28,6 +28,7 @@ process.once('message', async (m) => {
     if (m.op === 'inspect') r = await F.inspect(bufOf(m.buf), m.fn);
     else if (m.op === 'fill') r = await F.fill(bufOf(m.buf), m.kind, m.fields, Object.assign({}, m.opt, { sigPng: bufOf(m.opt && m.opt.sigPng) }));
     else if (m.op === 'answers') r = { pdf: await F.answers(bufOf(m.base), m.qa, m.o) };
+    else if (m.op === 'otext') r = { text: require('./sec-form-office').text(bufOf(m.buf), m.sub) }; // שלב 4 סבב 2: Word/Excel – גם הם רק בתהליך הנפרד
     else return reply({ err: 'bad' });
     if (r && r.pdf && r.pdf.length > m.maxOut) return reply({ err: 'big' });
     reply({ ok: true, r });
