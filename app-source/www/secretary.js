@@ -122,6 +122,17 @@ function wizH(S){const st=X.wz===2?2:1;X.wz=st;const nm=X.nm!=null?X.nm:(S.name|
  <div class="chips" role="radiogroup" aria-label="לשון פנייה"><label class="chip" style="min-height:44px"><input type="radio" name="addr" value="m"${ad==='m'?' checked':''}> בלשון זכר</label><label class="chip" style="min-height:44px"><input type="radio" name="addr" value="f"${ad==='f'?' checked':''}> בלשון נקבה</label></div>
  <label class="f" style="margin-top:8px"><span>שם לפנייה (לא חובה)</span><input name="call" maxlength="30" autocomplete="off" value="${esc(call)}" placeholder="למשל: נתי"></label>
  <div class="row" style="margin-top:10px"><button class="btn grow">סיום</button><button type="button" class="btn g grow" data-a="secWzB">חזרה</button></div></form>`}
+/* 29.11.2026 (גיטי עונה לצוות, סבב שינוי 2): "שם המזכירה" ו"המזכירה של" – לכל העסק, לפתיחה בהודעות לצוות ("היי, כאן גיטי, המזכירה של נתי").
+ השרת בודק (secPrefs op:'idn'): רק אותיות, עד 20 תווים, בלי ספרות וקישורים; שני השדות ריקים = ברירת המחדל */
+function idnH(S){const i=S&&S.idn;if(!i)return '';const mx=i.max||20,dis=i.edit?'':' disabled';
+ return `<form class="card" data-f="secIdn" style="margin-top:8px"><b>שם המזכירה בהודעות לצוות</b><p class="note" style="margin:4px 0 8px">כך המזכירה פותחת הודעות לעובדים ולמנהלים בווצאפ ובמייל: "היי, כאן ${esc(i.nm||'…')}, המזכירה של ${esc(i.of||'…')}". השאירו ריק לפתיחה "היי, כאן המזכירה".</p>
+ <label class="f"><span>שם המזכירה</span><input name="nm" maxlength="${mx}" value="${esc(i.def?'':i.nm||'')}" placeholder="${esc(i.def&&i.nm?i.nm:'למשל: גיטי')}"${dis}></label>
+ <label class="f"><span>המזכירה של</span><input name="of" maxlength="${mx}" value="${esc(i.def?'':i.of||'')}" placeholder="${esc(i.def&&i.of?i.of:'שם המנהל')}"${dis}></label>
+ ${i.edit?'<button class="btn w">שמירה</button>':'<p class="note" style="margin:6px 0 0">רק מנהל בלי הגבלת סניפים יכול לשנות.</p>'}</form>`}
+FRM.secIdn=async f=>{const x=fd(f),b=f.querySelector('button'),c=v=>String(v||'').replace(/\s+/g,' ').trim(),nm=c(x.nm),of=c(x.of),ok=v=>!v||(/^[א-תa-zA-Z][א-תa-zA-Z '׳״"-]*$/.test(v)&&v.length<=20);
+ if(!ok(nm)||!ok(of))return toast('שם לא תקין: עד 20 אותיות, בלי ספרות, קישורים או סימנים');if(b)b.disabled=true;
+ try{const r=await fnCall('secPrefs',{op:'idn',nm,of});if(X.st&&X.st.idn&&r&&r.idn)Object.assign(X.st.idn,r.idn);toast('✓ נשמר');rerender()}
+ catch(e){toast(e&&e.message||'השמירה נכשלה')}finally{if(b)b.disabled=false}};
 FRM.secWz1=f=>{const v=String(fd(f).name||'').replace(/\s+/g,' ').trim();if(!v||v.length>30)return toast('שם עד 30 תווים');X.nm=v;X.wz=2;rerender()};
 ACT.secWzB=()=>{const f=document.querySelector('form[data-f=secWz2]');if(f){const x=fd(f);if(x.addr)X.ad=x.addr;X.call=x.call||''}X.wz=1;rerender()};
 ACT.secWzX=()=>{X.edit=0;X.wz=0;X.nm=X.ad=X.call=null;rerender()};
@@ -269,6 +280,7 @@ function setH(S){return `<div class="card"><b>מראה הכספים בענן</b>
  ${mailSetH()}
  ${gSetH()}
  ${typeof window.__secGrpSetH==='function'?window.__secGrpSetH():''/* 23.11.2026: קבוצות פנימיות שגיטי רשאית לקרוא – sec-comm.js */}
+ ${idnH(S)}
  ${typeof window.__secCmtSetH==='function'?window.__secCmtSetH():''/* 24.11.2026: זיהוי התחייבויות – sec-cmt.js */}
  ${typeof window.__secPermSetH==='function'?window.__secPermSetH():''/* 24.11.2026 (סבב 4 חלק א): הרשאות לכל מנהל – sec-perm.js */}
  ${ntH(S)}

@@ -124,8 +124,8 @@ describe('6ג – כניסה ראשונה: המייל המובנה של Firebase
 
   it('addStaff: עובד חדש נוצר בלי סיסמה; תשובה בלי קוד; נכנס רק אחרי "קבע סיסמה"', async () => {
     // 6ה: רק מנהל־על מוסיף עובדים. מנהל העסק נחסם.
-    assert.equal((await call('addStaff', A_MGR, { email: 'worker@example.invalid', name: 'עובד' })).reason, 'not-superadmin');
-    const r = await call('addStaff', SUPER, { bizId: A, email: 'worker@example.invalid', name: 'עובד' });
+    assert.equal((await call('addStaff', A_MGR, { phone: '0540000001', email: 'worker@example.invalid', name: 'עובד' })).reason, 'not-superadmin');
+    const r = await call('addStaff', SUPER, { phone: '0540000002', bizId: A, email: 'worker@example.invalid', name: 'עובד' });
     assert.equal(r.status, 'OK', r.text);
     assert.deepEqual(Object.keys(r.result).sort(), ['bizId', 'email', 'ok', 'uid']);
     assert.ok(!EIGHT_DIGITS.test(JSON.stringify(r.result)));
@@ -141,7 +141,7 @@ describe('6ג – כניסה ראשונה: המייל המובנה של Firebase
     const T = require('../functions/lib/tenant');
     const prev = process.env.FUNCTIONS_EMULATOR; delete process.env.FUNCTIONS_EMULATOR;
     try {
-      const r = await T.scoped(B5.inviteBusinessAdmin)({ auth: { uid: SUPER }, data: { bizId: A, email: 'prod@example.invalid' } });
+      const r = await T.scoped(B5.inviteBusinessAdmin)({ auth: { uid: SUPER }, data: { bizId: A, email: 'prod@example.invalid', phone: '0549990003' } });
       assert.deepEqual(Object.keys(r).sort(), ['email', 'ok', 'uid']);
       assert.ok(!EIGHT_DIGITS.test(JSON.stringify(r)));
       const r2 = await T.scoped(B5.createBusiness)({ auth: { uid: SUPER }, data: { bizId: 'biz-prod', name: 'x', ownerEmail: 'p2@example.invalid', ownerPhone: '0501234567' } });
@@ -185,12 +185,12 @@ describe('6ג – כניסה ראשונה: המייל המובנה של Firebase
   it('חשבון שאומת (בעל המייל) או חבר באותו עסק – נשאר אותו חשבון; שינוי מייל מבטל אימות (אין עקיפה דרך מייל אחר)', async (t) => {
     const { getAuth } = fa('firebase-admin/auth');
     await getAuth().createUser({ uid: 'u_verified', email: 'owner2@example.invalid', emailVerified: true, password: 'Owner-pass-1' });
-    const r = await call('inviteBusinessAdmin', SUPER, { bizId: A, email: 'owner2@example.invalid' });
+    const r = await call('inviteBusinessAdmin', SUPER, { phone: '0540000003', bizId: A, email: 'owner2@example.invalid' });
     assert.equal(r.result.uid, 'u_verified');
     assert.equal((await signIn('owner2@example.invalid', 'Owner-pass-1')).status, 200, 'הסיסמה של בעל החשבון לא נפגעה');
     assert.ok(await getDoc(`b/${A}/admins/u_verified`));
     // הזמנה חוזרת של אותו מנהל: אותו חשבון, בלי נזק
-    assert.equal((await call('inviteBusinessAdmin', SUPER, { bizId: A, email: 'owner2@example.invalid' })).result.uid, 'u_verified');
+    assert.equal((await call('inviteBusinessAdmin', SUPER, { phone: '0540000004', bizId: A, email: 'owner2@example.invalid' })).result.uid, 'u_verified');
     // ניסיון עקיפה: נרשם עם המייל שלו, מאמת אותו, ואז מחליף לכתובת של המנהל
     const up = await idt('signUp', { email: 'attacker@example.invalid', password: 'Attacker-pass-1', returnSecureToken: true });
     await idt('sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: up.json.idToken });
@@ -201,7 +201,7 @@ describe('6ג – כניסה ראשונה: המייל המובנה של Firebase
     if (ch.status === 200) {
       const rec = await getAuth().getUser(up.json.localId);
       assert.equal(rec.emailVerified, false, 'אחרי החלפת מייל – לא מאומת');
-      const r3 = await call('inviteBusinessAdmin', SUPER, { bizId: A, email: 'boss3@example.invalid' });
+      const r3 = await call('inviteBusinessAdmin', SUPER, { phone: '0540000005', bizId: A, email: 'boss3@example.invalid' });
       assert.notEqual(r3.result.uid, up.json.localId, 'התוקף לא מקבל את ההרשאות');
     }
   });
