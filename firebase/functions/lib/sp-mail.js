@@ -188,6 +188,7 @@ const modeL = (v) => (v === 'unit' ? 'ליחידה' : 'לכל דף A4 (A3 כפו
 function rateRows(P, d) {
   const r = [], f = (v) => sh(v * (1 - d));
   if (P.c != null) { r.push(['הדפסת צבע A4', f(P.c)]); r.push(['הדפסת צבע A3', f(P.a3c != null ? P.a3c : P.c * 2)]); }
+  else if (P.a3c != null) r.push(['הדפסת צבע A3', f(P.a3c)]);
   if (P.b != null) { r.push(['הדפסה שחור־לבן A4', f(P.b)]); r.push(['הדפסה שחור־לבן A3', f(P.b * 2)]); }
   if (P.c != null && P.b == null && !P.thin) r.push(['נייר כרומו דק', 'כלול בחבילה']);
   else if (P.thin > 0) r.push(['תוספת נייר כרומו דק (לדף A4)', '+' + f(P.thin)]);
