@@ -1,0 +1,76 @@
+name: Check Caspit hours per branch (read-only)
+# קריאה בלבד (29.11.2026, לבקשת בעל העסק): האם שעות העובדים מכספית מגיעות משני הסניפים.
+# מדפיס מספרים בלבד – בלי שמות עובדים, בלי שעות של עובד מסוים. לא כותב ולא משנה כלום.
+on:
+  push:
+    branches: ["ccr-ead9b31b-9nocga"]
+    paths: [".github/workflows/check-cx-hours.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Read counts
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/chk" && cd "$RUNNER_TEMP/chk"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > sa.json
+          trap 'rm -f "$RUNNER_TEMP/chk/sa.json"' EXIT
+          npm init -y >/dev/null && npm i --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
+          cat > chk.js <<'EOF'
+          const admin = require('firebase-admin');
+          admin.initializeApp({ credential: admin.credential.cert(require('./sa.json')) });
+          const db = admin.firestore();
+          const tz = 'Asia/Jerusalem';
+          const ymd = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+          const hm = (t) => t ? new Intl.DateTimeFormat('he-IL', { timeZone: tz, day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(t)) : '-';
+          const key = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+          (async () => {
+            const now = Date.now(), today = ymd(now), y = ymd(now - 864e5), m = today.slice(0, 7);
+            console.log('היום:', today, '| חודש:', m);
+            const bs = await db.collection('b').get();
+            for (const b of bs.docs) {
+              const P = 'b/' + b.id + '/';
+              const hs = await db.collection(P + 'cxHrs').where('m', '==', m).limit(1000).get();
+              if (hs.empty) continue;
+              console.log('\n=== עסק ' + b.id.slice(0, 4) + '… ===');
+              const br = {};
+              const names = new Set();
+              for (const d of hs.docs) {
+                const x = d.data() || {}, rows = Array.isArray(x.rows) ? x.rows : [];
+                const B = br[x.br] = br[x.br] || { emp: 0, last: 0, lastRow: '', td: 0, tdOut: 0, tdIn: 0, yd: 0 };
+                B.emp++; names.add(key(x.nm));
+                B.last = Math.max(B.last, x.at || 0);
+                for (const r of rows) if (r && r.d > B.lastRow) B.lastRow = r.d;
+                const t = rows.filter((r) => r && r.d === today);
+                if (t.length) { B.td++; if (t.some((r) => r.o)) B.tdOut++; if (t.some((r) => !r.o)) B.tdIn++; }
+                if (rows.some((r) => r && r.d === y)) B.yd++;
+              }
+              for (const [n, B] of Object.entries(br)) {
+                console.log(`סניף "${n}": עובדים עם שעות החודש ${B.emp} | עלה לאחרונה ${hm(B.last)} | התאריך האחרון בנתונים ${B.lastRow} | אתמול עבדו ${B.yd} | היום: עם כניסה ${B.td}, יצאו ${B.tdOut}, עדיין בפנים ${B.tdIn}`);
+              }
+              const ms = await db.doc(P + 'shfcfg/map').get();
+              const map = ms.exists && ms.get('m') && typeof ms.get('m') === 'object' ? ms.get('m') : {};
+              const mk = new Map(Object.entries(map).map(([k, u]) => [key(k), u]));
+              const mapped = [...names].filter((n) => mk.has(n)).length;
+              console.log(`שמות בכספית החודש: ${names.size} | מקושרים לעובד באפליקציה: ${mapped} | לא מקושרים: ${names.size - mapped}`);
+              const dc = await db.doc(P + 'drcfg/main').get();
+              const req = Object.entries((dc.exists && dc.get('req')) || {}).filter(([, v]) => v === true).map(([u]) => u);
+              const linked = new Set([...mk.entries()].filter(([n]) => names.has(n)).map(([, u]) => u));
+              const st = await db.collection(P + 'staff').where('active', '==', true).limit(300).get();
+              const act = new Set(st.docs.map((d) => d.id));
+              const reqA = req.filter((u) => act.has(u));
+              console.log(`חייבים בסיכום יום (פעילים): ${reqA.length} | מהם מקושרים לשם בכספית עם שעות החודש: ${reqA.filter((u) => linked.has(u)).length} | לא מקושרים: ${reqA.filter((u) => !linked.has(u)).length}`);
+              console.log(`מצב "רק מי שהחתים יציאה": ${dc.exists && dc.get('att') === true ? 'פעיל' : 'כבוי'}`);
+              const pc = await db.collection(P + 'posclock').where('day', '==', today.replace(/-/g, '')).limit(500).get();
+              console.log(`שעון הקופה באפליקציה היום: רשומות ${pc.size}, יציאות ${pc.docs.filter((d) => Number.isFinite(d.get('out'))).length}`);
+            }
+          })().catch((e) => { console.error('ERROR', e && e.code, String(e && e.message || e).slice(0, 200)); process.exit(1); });
+          EOF
+          node chk.js
