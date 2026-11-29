@@ -70,7 +70,7 @@ const xfRects=(rects,t)=>t?(rects||[]).map(([x,y,w,h])=>[x*t.s+t.dx,y*t.s+t.dy,w
 // RGBA → שחור-לבן (במקום). שקיפות = רקע לבן; thr – סף בהירות (ברירת מחדל 150)
 function bw1(data,w,h,thr){const t=thr||150;for(let i=0;i<w*h*4;i+=4){const a=data[i+3]/255,l=((data[i]*299+data[i+1]*587+data[i+2]*114)/1000)*a+255*(1-a),v=l>=t?255:0;data[i]=data[i+1]=data[i+2]=v;data[i+3]=255}return data}
 const imgOk=s=>typeof s==='string'&&s.length<=40000&&/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(s);
-const API={P128,code128,barsFor,parsePack,unitPrice,fmtP,expand,toBits,mkPdf,PW,PH,W,H,layBox,xfRects,bw1,imgOk};
+const API={P128,code128,barsFor,parsePack,unitPrice,fmtP,expand,toBits,mkPdf,PW,PH,W,H,layBox,xfRects,bw1,imgOk,frY};
 root.LblPrint=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined')return;
@@ -84,6 +84,13 @@ const FTL=6,FTN=160,ftLines=s=>String(s==null?'':s).slice(0,FTN).split('\n').map
 const FRS=[[40,'קטן מאוד'],[70,'קטן'],[100,'רגיל'],[140,'גדול'],[200,'גדול מאוד']];
 const frRows=it=>{if(it&&Array.isArray(it.fr))return it.fr.slice(0,FTL).map(r=>({t:String(r&&r.t||'').trim().slice(0,FTN),s:Math.max(20,Math.min(300,+(r&&r.s)||100)),b:r&&r.b===0?0:1}));
  return ftLines(it&&it.ft).map(t=>({t,s:100,b:1}))};
+// 29.11.2026: מרווח בין שורות הטקסט החופשי (fsp: 0/חסר – פריסה על כל הגובה כמו קודם; 1 רגיל; 2 צפוף) ומיקום הגוש (fv: t למעלה, c מרכז, b למטה).
+// fv יכול להיות גם מספר 0–1 (מיקום חופשי אחרי גרירה באצבע: 0 למעלה, 1 למטה)
+// lh – גובה "מלא" לכל שורה, a – גודל הגופן בפועל. מחזיר מרכז אנכי לכל שורה. אם הגוש הצפוף לא נכנס – חוזרים לפריסה המלאה
+const FSP=[[0,'מלא (כל הגובה)'],[1,'רגיל'],[2,'צפוף']],FV=[['t','למעלה'],['c','באמצע'],['b','למטה']];
+function frY(lh,a,y0,y1,sp,fv){const out=[];let y=y0;const f=sp===1?1.3:sp===2?1.05:0;
+ if(f){const ad=a.map(v=>v*f),tot=ad.reduce((x,v)=>x+v,0),fr=Math.max(0,y1-y0-tot);if(tot<=y1-y0+.5){y=y0+fr*(typeof fv==='number'&&fv>=0&&fv<=1?fv:fv==='t'?0:fv==='b'?1:.5);ad.forEach(v=>{out.push(y+v/2);y+=v});out.free=fr;return out}y=y0}
+ lh.forEach(v=>{out.push(y+v/2);y+=v});return out}
 const fnt=(g,s,w)=>{g.font=`${w||700} ${Math.round(s)}px ${F}`};
 function fit(g,t,max,size,min,w){let s=size;fnt(g,s,w);while(s>min&&g.measureText(t).width>max){s-=2;fnt(g,s,w)}return s}
 function txt(g,t,x,y,al,dir){g.direction=dir||'rtl';g.textAlign=al||'right';g.textBaseline='middle';g.fillText(t,x,y)}
@@ -135,7 +142,11 @@ function draw(g,tpl,it,opt){const rects=opt&&opt.rects||null,k=Math.max(.2,Math.
  else if(tpl===6){/* טקסט חופשי (25.11.2026): עד FTL שורות, כל שורה במרכז ומוקטנת עד שנכנסת. בפינות למטה – מעל הלוגו והחותמת */
   const ls=frRows(it).filter(r=>r.t),y0=M,y1=L&&!L.t?H-6-BX-4:H-M;
   if(!ls.length){if(opt&&opt.prev){g.fillStyle='#888';fit(g,'טקסט חופשי',IW,44,16,500);txt(g,'טקסט חופשי',cx,(y0+y1)/2,'center');g.fillStyle='#000'}}
-  else{const u=(y1-y0)/ls.reduce((a,r)=>a+r.s,0);let y=y0;ls.forEach(r=>{const lh=u*r.s,w=r.b?700:400;fit(g,r.t,IW,Math.max(6,Math.min(lh*.95,Math.min(150*r.s/100,lh*.8)*k)),6,w);txt(g,r.t,cx,y+lh/2,'center');y+=lh})}}
+  else{const u=(y1-y0)/ls.reduce((a,r)=>a+r.s,0),A=ls.map(r=>{const lh=u*r.s,w=r.b?700:400;return{t:r.t,w,lh,a:fit(g,r.t,IW,Math.max(6,Math.min(lh*.95,Math.min(150*r.s/100,lh*.8)*k)),6,w)}}),
+   Y=frY(A.map(o=>o.lh),A.map(o=>o.a),y0,y1,+it.fsp||0,it.fv),ts=L&&L.t?L.t.s:1,D=opt&&opt.drag;
+   if(D&&D.i>=0&&D.i<Y.length)Y[D.i]+=D.dy/ts; // גרירה באצבע: השורה הנגררת עוקבת אחרי האצבע
+   if(opt&&opt.ln){const t=L&&L.t;opt.ln.Y=Y.map(y=>t?y*t.s+t.dy:y);opt.ln.h=A.map(o=>o.a*ts);opt.ln.free=(Y.free||0)*ts}
+   A.forEach((o,i)=>{fnt(g,o.a,o.w);txt(g,o.t,cx,Y[i],'center')})}}
  else{name1(32,40,18,44);bigP(g,pr,W*.66,104,96,W*.6);const pk=String(it.pack||'').trim();if(pk){fit(g,pk,W*.3,38,16);txt(g,pk,W*.2,104,'center')}
   const u=unitPrice(it.price,it.pack);if(u){const t=`מחיר ל-${u.per}: ${fmtP(u.v)} ${SH}`;fit(g,t,IW,32,16,600);txt(g,t,cx,178,'center')}else if(opt&&opt.prev){g.fillStyle='#888';fit(g,'הקלידו גודל אריזה (למשל 500 גרם)',IW,24,14,500);txt(g,'הקלידו גודל אריזה (למשל 500 גרם)',cx,178,'center');g.fillStyle='#000'}
   const[x5,w5]=nx(M+60,IW-120);bcode(g,it.code,x5,212,w5,48,20,rects)}
@@ -281,10 +292,10 @@ function scOn(){if(scStop||!window.PosBarcode||!PosBarcode.listen)return;try{scS
  scT=setInterval(()=>{let on=false;try{on=cur().v==='lbl'}catch(e){}if(!on){clearInterval(scT);scT=0;try{scStop()}catch(e){}scStop=null}},1000)}
 
 const refOf=v=>/^[1-6]$/.test(v)?+v:String(v||'');
-const prevs=()=>{const it=S.cur;if(!it)return;const b=bOpt(),go=()=>document.querySelectorAll('#main canvas[data-lbl-t]').forEach(c=>{try{const r=refOf(c.dataset.lblT);render(c.getContext('2d'),tOf(r)||r,it,b?{prev:1,brand:b}:{prev:1})}catch(e){}});
+const prevs=(drag)=>{const it=S.cur;if(!it)return;const b=bOpt(),go=()=>document.querySelectorAll('#main canvas[data-lbl-t]').forEach(c=>{try{const r=refOf(c.dataset.lblT),o=b?{prev:1,brand:b}:{prev:1};if(r===6){o.ln={};if(drag)o.drag=drag}render(c.getContext('2d'),tOf(r)||r,it,o);c._ln=o.ln||null}catch(e){}});
  go();if(b)ensureImgs(b).then(()=>{if(cur().v==='lbl')go()});try{if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{if(cur().v==='lbl')go()})}catch(e){}};
 let raf=0;const prevSoon=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;prevs()})};
-const cv=(r,T)=>{const D=T?LblTpl.dims(T.w,T.h):{W,H};return `<canvas data-lbl-t="${esc(String(r))}" width="${D.W}" height="${D.H}" style="width:100%;height:auto;display:block;background:#fff;border-radius:6px"></canvas>`};
+const cv=(r,T)=>{const D=T?LblTpl.dims(T.w,T.h):{W,H};return `<canvas data-lbl-t="${esc(String(r))}" width="${D.W}" height="${D.H}" style="width:100%;height:auto;display:block;background:#fff;border-radius:6px${String(r)==='6'?';touch-action:none':''}"></canvas>`};
 const ef=(l,k,v,x)=>`<label class="f" style="margin:0"><span>${l}</span><input data-i="lblE" data-k="${k}" value="${esc(v==null?'':v)}" autocomplete="off" ${x||''}></label>`;
 
 /* תצוגה אחת גדולה (25.11.2026): השקופיות – התבניות ואחריהן "טקסט חופשי" (6). בכל שקופית – רק השדות שהיא משתמשת בהם */
@@ -297,20 +308,37 @@ function fl(r){if(r===6)return{ft:1,fs:1};const T=tOf(r);
 const uTxt=()=>{const c=S.cur;if(!c)return '';const F=fl(S.tpl),u=unitPrice(c.price,c.pack),a=[];if(F.pack)a.push(u?`מחיר ל-${u.per}: ${ils(u.v)}`:'מחיר ליחידה: הקלידו גודל אריזה (גרם, ק"ג, מ"ל, ליטר)');if(F.code&&c.code&&!barsFor(c.code).bars)a.push('הברקוד לא תקין להדפסה');return a.join(' · ')};
 const nav=d=>{const L=sl(),i=Math.max(0,L.findIndex(x=>x.r===S.tpl));S.tpl=L[(i+d+L.length)%L.length].r;S.tU=1;rerender()};
 // החלקה בטלפון: שמאלה – הבאה, ימינה – הקודמת
+// 29.11.2026: גרירה באצבע על תצוגת הטקסט החופשי – שורה: מזיזים ומשחררים במקום החדש (סדר השורות משתנה);
+// מחוץ לשורות, כשהמרווח אינו "מלא" – כל הגוש זז למעלה/למטה (fv מספרי). fdg – בזמן גרירה לא מחליפים שקופית
+let fdg=null;
+const frMove=(it,a,b)=>{const ix=it.fr.map((r,i)=>String(r.t||'').trim()?i:-1).filter(i=>i>=0);if(a===b||!ix.length)return;const L=ix.map(i=>it.fr[i]),[x]=L.splice(a,1);L.splice(b,0,x);ix.forEach((i,k)=>{it.fr[i]=L[k]})};
+const fdOn=c=>{if(c.dataset.fd)return;c.dataset.fd='1';const yOf=e=>{const r=c.getBoundingClientRect();return(e.clientY-r.top)*c.height/r.height};
+ c.addEventListener('pointerdown',e=>{const it=S.cur,n=c._ln;if(S.tpl!==6||!it||!n||!n.Y||!n.Y.length)return;const y=yOf(e);let i=-1,bd=1e9;
+  n.Y.forEach((v,k)=>{const d=Math.abs(v-y);if(d<=Math.max(n.h[k]*.7,14)&&d<bd){bd=d;i=k}});
+  if(i<0&&!(+it.fsp&&n.free>0))return;const f0=typeof it.fv==='number'?it.fv:it.fv==='t'?0:it.fv==='b'?1:.5;
+  fdg={i,y0:y,f0,free:n.free,Y:n.Y.slice(),mv:0};try{c.setPointerCapture(e.pointerId)}catch(x){}e.preventDefault()});
+ c.addEventListener('pointermove',e=>{if(!fdg)return;const dy=yOf(e)-fdg.y0;if(Math.abs(dy)>3)fdg.mv=1;if(!fdg.mv)return;e.preventDefault();
+  if(fdg.i>=0)prevs({i:fdg.i,dy});else{S.cur.fv=Math.max(0,Math.min(1,fdg.f0+dy/fdg.free));prevs()}});
+ const end=e=>{const D=fdg;if(!D)return;setTimeout(()=>{fdg=null},0);if(!D.mv||!S.cur)return;
+  if(D.i>=0){const ny=D.Y[D.i]+(yOf(e)-D.y0),k=D.Y.filter((v,j)=>j!==D.i&&v<ny).length;frMove(S.cur,D.i,k);rerender()}else rerender()};
+ c.addEventListener('pointerup',end);c.addEventListener('pointercancel',e=>{fdg=null;prevs()})};
 const swp=()=>{const c=document.getElementById('lblCar');if(!c||c.dataset.sw)return;c.dataset.sw='1';let x0=null,y0=0;
  c.addEventListener('touchstart',e=>{const t=e.touches[0];x0=t.clientX;y0=t.clientY},{passive:true});
- c.addEventListener('touchend',e=>{if(x0==null)return;const t=e.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;x0=null;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.5)nav(dx<0?1:-1)},{passive:true})};
+ c.addEventListener('touchend',e=>{if(x0==null||fdg)return;const t=e.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;x0=null;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)*1.5)nav(dx<0?1:-1)},{passive:true})};
 
 const FSZ=[20,30,40,50,60,70,80,90,100,110,120,130,140,150];
 // טקסט חופשי: שורה לכל טקסט – תיבה, גודל, מודגש/רגיל, מחיקה. S.cur.fr נוצר מ-ft בפעם הראשונה (טקסט שנכתב לפני העדכון לא הולך לאיבוד)
-const frGet=it=>{if(!Array.isArray(it.fr)){const r=frRows(it);it.fr=r.length?r:[{t:'',s:100,b:1}]}return it.fr};
-function frH(it){const R=frGet(it),bs='min-height:44px;padding:0 10px';
- return `<div style="grid-column:1/-1"><span class="note">טקסט חופשי – כל שורה בגודל ובסגנון משלה (עד ${FTL} שורות)</span>${R.map((r,i)=>`<div class="row" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:nowrap">
+const frGet=it=>{if(!Array.isArray(it.fr)){const r=frRows(it);it.fr=r.length?r:[{t:'',s:100,b:1}];if(it.fsp==null)it.fsp=1}return it.fr}; // מדבקה חדשה – מרווח רגיל (צמוד)
+function frH(it){const R=frGet(it),bs='min-height:44px;padding:0 10px',ms='min-width:36px;min-height:26px;padding:0;line-height:1;font-size:.8rem';
+ return `<div style="grid-column:1/-1"><span class="note">טקסט חופשי – כל שורה בגודל ובסגנון משלה (עד ${FTL} שורות). אפשר גם לגרור שורה באצבע על המדבקה</span>${R.map((r,i)=>`<div class="row" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:nowrap">
+  ${R.length>1?`<div style="display:flex;flex-direction:column;gap:2px"><button type="button" class="btn s g" style="${ms};visibility:${i?'visible':'hidden'}" data-a="lblFrM" data-n="${i}" data-d="-1" aria-label="הזזת שורה ${i+1} למעלה">▲</button><button type="button" class="btn s g" style="${ms};visibility:${i<R.length-1?'visible':'hidden'}" data-a="lblFrM" data-n="${i}" data-d="1" aria-label="הזזת שורה ${i+1} למטה">▼</button></div>`:''}
   <input class="grow" style="min-width:0" data-i="lblFr" data-n="${i}" value="${esc(r.t)}" maxlength="${FTN}" autocomplete="off" placeholder="שורה ${i+1}" aria-label="שורה ${i+1}">
   <select data-c="lblFrS" data-n="${i}" aria-label="גודל שורה ${i+1}" style="width:auto">${FRS.map(([v,l])=>`<option value="${v}"${+r.s===v?' selected':''}>${l}</option>`).join('')}${FRS.some(x=>x[0]===+r.s)?'':`<option value="${+r.s}" selected>${+r.s}%</option>`}</select>
   <button type="button" class="btn s${r.b?'':' g'}" style="${bs};font-weight:${r.b?700:400}" data-a="lblFrB" data-n="${i}" aria-pressed="${!!r.b}">${r.b?'מודגש':'רגיל'}</button>
   ${R.length>1?`<button type="button" class="btn s g" style="${bs}" data-a="lblFrX" data-n="${i}" aria-label="מחיקת שורה ${i+1}">✕</button>`:''}</div>`).join('')}
-  ${R.length<FTL?'<button type="button" class="chip" style="margin-top:6px" data-a="lblFrA">+ הוספת שורה</button>':''}</div>`}
+  ${R.length<FTL?'<button type="button" class="chip" style="margin-top:6px" data-a="lblFrA">+ הוספת שורה</button>':''}
+  <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><label class="f" style="margin:0"><span>מרווח בין השורות</span><select data-c="lblFsp">${FSP.map(([v,l])=>`<option value="${v}"${(+it.fsp||0)===v?' selected':''}>${l}</option>`).join('')}</select></label>
+  ${+it.fsp?`<label class="f" style="margin:0"><span>מיקום הטקסט</span><select data-c="lblFv">${FV.map(([v,l])=>`<option value="${v}"${(it.fv||'c')===v?' selected':''}>${l}</option>`).join('')}${typeof it.fv==='number'?'<option value="m" selected>לפי גרירה</option>':''}</select></label>`:''}</div></div>`}
 // הצגה/הסתרה של הלוגו ושל חותמת הכשרות – להדפסה הנוכחית בלבד
 function bTg(){const c=bC();if(!bHas(c))return '';const on=bOn(),cb=(k,l,v)=>`<label class="cb" style="min-height:44px;display:flex;align-items:center;gap:6px"><input type="checkbox" data-c="lblBH" data-k="${k}"${v?' checked':''}> ${l}</label>`;
  return `<div class="row" style="gap:16px;margin-top:8px;flex-wrap:wrap">${c.logo?cb('l','להציג לוגו',on&&!S.hL):''}${c.stamp?cb('s','להציג כשרות',on&&!S.hS):''}</div>`}
@@ -319,6 +347,9 @@ INP.lblFr=el=>{const r=frN(el);if(r){r.t=el.value.slice(0,FTN);prevSoon()}};
 CHG.lblFrS=el=>{const r=frN(el);if(r){r.s=Math.max(20,Math.min(300,+el.value||100));prevs()}};
 ACT.lblFrB=el=>{const r=frN(el);if(r){r.b=r.b?0:1;rerender()}};
 ACT.lblFrX=el=>{const it=S.cur,i=+el.dataset.n;if(it&&Array.isArray(it.fr)&&it.fr.length>1){it.fr.splice(i,1);rerender()}};
+ACT.lblFrM=el=>{const it=S.cur,i=+el.dataset.n,j=i+(+el.dataset.d||0);if(it&&Array.isArray(it.fr)&&i>=0&&j>=0&&i<it.fr.length&&j<it.fr.length){const t=it.fr[i];it.fr[i]=it.fr[j];it.fr[j]=t;rerender()}};
+CHG.lblFsp=el=>{if(S.cur){const v=+el.value;S.cur.fsp=v===1||v===2?v:0;rerender()}};
+CHG.lblFv=el=>{if(S.cur){if(el.value!=='m')S.cur.fv=['t','c','b'].includes(el.value)?el.value:'c';prevs()}};
 ACT.lblFrA=()=>{const it=S.cur;if(!it)return;const R=frGet(it);if(R.length<FTL){R.push({t:'',s:100,b:1});rerender();setTimeout(()=>{const q=document.querySelectorAll('#main [data-i=lblFr]');if(q.length)q[q.length-1].focus()},30)}};
 CHG.lblBH=el=>{const v=!!el.checked;if(el.dataset.k==='l')S.hL=v?0:1;else S.hS=v?0:1;if(v&&!bOn()){S.bOn=true;S.hL=el.dataset.k==='l'?0:1;S.hS=el.dataset.k==='s'?0:1}rerender()};
 
@@ -353,7 +384,7 @@ V.lbl=()=>{const T='הדפסת מדבקות';if(!ok())return{t:T,h:'<div class="
   <div class="row" style="gap:8px;margin-top:10px;align-items:flex-end"><label class="f" style="margin:0;max-width:120px"><span>כמות מדבקות</span><input type="number" min="1" max="999" step="1" inputmode="numeric" data-i="lblQty" value="${esc(String(S.qty))}"></label><button class="btn grow" data-a="lblAdd">הדפס</button><button class="btn g" data-a="lblX">${it.s==='x'?'ניקוי':'ביטול'}</button></div>
   <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${QN.map(v=>`<button type="button" class="chip" data-a="lblQn" data-v="${v}" aria-pressed="${+S.qty===v}">${v}</button>`).join('')}</div>
   ${it.s==='m'&&mgr()?'<button class="btn g s" style="margin-top:8px" data-a="lblMDel">מחק את המוצר הידני</button>':''}</div>`;
-  setTimeout(()=>{prevs();swp()},0)}
+  setTimeout(()=>{prevs();swp();const c=document.querySelector('#lblCar canvas[data-lbl-t="6"]');if(c)fdOn(c)},0)}
  h+=`<div class="card"><div class="row" style="gap:8px;align-items:center"><span class="grow"><b>הגדרות</b><small class="note" style="display:block">לוגו וכשרות, עיצוב תבניות</small></span><button class="btn s g" data-a="go" data-v="lblS">הגדרות</button></div></div>`;
  return{t:T,h}};
 
@@ -386,7 +417,7 @@ ACT.lblAdd=async el=>{const it=S.cur;if(!it)return;const F=fl(S.tpl),fr=F.ft?frR
  if(nd.ex&&ex.length>LblTpl.LIM.ex)return toast('בתוקף עד: עד 10 תווים');
  if(nd.mq&&(mq||mp)&&!(/^\d{1,2}$/.test(mq)&&+mq>=2&&+mq<=99&&pOk(mp)))return toast('מבצע כמות: 2 עד 99 יחידות ומחיר תקין');
  const x={name:nm,price:String(pOk(it.price)?num(it.price):0),code:String(it.code||'').trim(),fs:+it.fs||100,hl:String(it.hl||'').trim().slice(0,14),pp:it.pp===''||it.pp==null?'':String(num(it.pp)),pack:String(it.pack||'').trim().slice(0,30)};
- if(F.ft){x.ft=ft;x.fr=fr}if(nd.ex&&ex)x.ex=ex;if(nd.mq&&mq&&mp){x.mq=String(+mq);x.mp=String(num(mp))}
+ if(F.ft){x.ft=ft;x.fr=fr;const sp=+it.fsp;if(sp===1||sp===2){x.fsp=sp;x.fv=typeof it.fv==='number'&&it.fv>=0&&it.fv<=1?Math.round(it.fv*1000)/1000:['t','b'].includes(it.fv)?it.fv:'c'}}if(nd.ex&&ex)x.ex=ex;if(nd.mq&&mq&&mp){x.mq=String(+mq);x.mp=String(num(mp))}
  const row={it:x,tpl:S.tpl,n};if(T)row.T=JSON.parse(JSON.stringify(T));
  const go=async()=>{if(!await lblGo(el,[row],{tot:n}))return;
  // מוצר ידני: גודל האריזה נשמר גם במוצר עצמו (בענן) לפעם הבאה

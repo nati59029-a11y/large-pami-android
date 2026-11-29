@@ -163,13 +163,27 @@ async function open(browser, www, who, calls) {
     const row2 = await page.evaluate(() => { const c = document.querySelector('#main [data-c=lblBOn]'), s = document.querySelector('#main [data-c=lblBLay]'); return { on: !!(c && c.checked), lay: s && s.value }; });
     check('m 11 כניסה חדשה – הבחירה האחרונה (כבוי) נשמרה', !row2.on && ST.cfg.on.booleanValue === false, row2);
     await goLbl(page);
-    const car = await page.evaluate(async () => { const r = []; const st = () => ({ cv: document.querySelectorAll('#main canvas[data-lbl-t]').length, t: document.getElementById('lblTN').textContent, k: [...document.querySelectorAll('#main #lblEd [data-k]')].map((e) => e.dataset.k).join(',') });
+    const car = await page.evaluate(async () => { const r = []; const st = () => ({ cv: document.querySelectorAll('#main canvas[data-lbl-t]').length, t: document.getElementById('lblTN').textContent, k: [...document.querySelectorAll('#main #lblEd [data-k]:not([data-c=lblBH])')].map((e) => e.dataset.k).join(',') });
       r.push(st()); for (let i = 0; i < 6; i++) { ACT.lblNav({ dataset: { d: '1' } }); await new Promise((x) => setTimeout(x, 50)); r.push(st()); } return r; });
-    check('m 13 תצוגה אחת גדולה: מתחיל ב"ברקוד ומחיר", חצים עוברים בין 6 שקופיות, בכל אחת רק השדות שלה, האחרונה טקסט חופשי', car.every((x) => x.cv === 1) && /ברקוד ומחיר/.test(car[0].t) && car[0].k === 'name,price,code,hl' && car[1].k === 'name,price,hl' && car[3].k === 'name,price,pp' && /pack/.test(car[4].k) && car[5].t === 'טקסט חופשי' && car[5].k === 'ft' && /ברקוד ומחיר/.test(car[6].t), car);
+    check('m 13 תצוגה אחת גדולה: מתחיל ב"ברקוד ומחיר", חצים עוברים בין 6 שקופיות, בכל אחת רק השדות שלה, האחרונה טקסט חופשי', car.every((x) => x.cv === 1) && /ברקוד ומחיר/.test(car[0].t) && car[0].k === 'name,price,code,hl' && car[1].k === 'name,price,hl' && car[3].k === 'name,price,pp' && /pack/.test(car[4].k) && car[5].t === 'טקסט חופשי' && car[5].k === '' && /ברקוד ומחיר/.test(car[6].t), car);
     await page.evaluate(() => { window.__opened = []; ACT.lblNav({ dataset: { d: '-1' } }); }); await H.settle(page, 200);
-    await page.fill('#main #lblEd [data-k=ft]', 'שורה ראשונה\nשורה שנייה'); await page.click('#main [data-a=lblAdd]'); await H.settle(page, 1500);
+    await page.fill('#main #lblEd [data-i=lblFr]', 'שורה ראשונה'); await page.click('#main [data-a=lblFrA]'); await H.settle(page, 200);
+    await page.fill('#main #lblEd [data-i=lblFr][data-n="1"]', 'שורה שנייה'); await H.settle(page, 300);
+    // 29.11.2026: ברירת מחדל – מרווח רגיל (השורות צמודות, לא על כל הגובה); גרירה באצבע של השורה הראשונה מתחת לשנייה מחליפה את הסדר
+    const g0 = await page.evaluate(() => { const c = document.querySelector('#lblCar canvas[data-lbl-t="6"]'), n = c && c._ln, r = c.getBoundingClientRect();
+      return n && { Y: n.Y, sp: document.querySelector('#main [data-c=lblFsp]').value, x: r.left + r.width / 2, k: r.height / c.height, top: r.top }; });
+    check('m 14a מרווח רגיל כברירת מחדל: השורות צמודות (פחות מחצי מהגובה ביניהן)', g0 && g0.sp === '1' && g0.Y.length === 2 && g0.Y[1] - g0.Y[0] < 295 / 2, g0);
+    await page.mouse.move(g0.x, g0.top + g0.Y[0] * g0.k); await page.mouse.down();
+    for (let i = 1; i <= 6; i++) await page.mouse.move(g0.x, g0.top + (g0.Y[0] + (g0.Y[1] - g0.Y[0] + 20) * i / 6) * g0.k);
+    await page.mouse.up(); await H.settle(page, 300);
+    const g1 = await page.evaluate(() => [...document.querySelectorAll('#main [data-i=lblFr]')].map((e) => e.value));
+    check('m 14b גרירה באצבע על המדבקה מזיזה שורה (הסדר מתחלף)', g1.join('|') === 'שורה שנייה|שורה ראשונה', g1);
+    await page.click('#main [data-a=lblFrM][data-n="1"][data-d="-1"]'); await H.settle(page, 200);
+    const g2 = await page.evaluate(() => [...document.querySelectorAll('#main [data-i=lblFr]')].map((e) => e.value));
+    check('m 14c כפתור ▲ מעלה שורה', g2.join('|') === 'שורה ראשונה|שורה שנייה', g2);
+    await page.click('#main [data-a=lblAdd]'); await H.settle(page, 1500);
     const fr = await page.evaluate(() => LblPrint.last && LblPrint.last[0]);
-    check('m 14 טקסט חופשי מודפס (בלי שם ומחיר)', fr && fr.tpl === 6 && fr.it.ft === 'שורה ראשונה\nשורה שנייה', fr);
+    check('m 14 טקסט חופשי מודפס (בלי שם ומחיר), עם המרווח והמיקום', fr && fr.tpl === 6 && fr.it.ft === 'שורה ראשונה\nשורה שנייה' && fr.it.fsp === 1 && fr.it.fv === 'c', fr);
     const errs = log.filter((x) => /pageerror|TypeError|ReferenceError/.test(x));
     check('m 12 בלי שגיאות JS', errs.length === 0, errs.slice(0, 3));
     await ctx.close(); }
