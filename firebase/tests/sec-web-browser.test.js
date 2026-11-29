@@ -96,6 +96,10 @@ test.before(async () => {
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   PORT = server.address().port;
+  // אבחון בלבד (לא מדלג על שום בדיקה): אם Chrome של הסביבה נופל עם הדגלים של הייצור – מדפיסים איזה דגל גורם לזה
+  const tryArgs = async (args) => { let b; try { b = await pw.chromium.launch({ executablePath: CHROME, headless: true, args }); const pg = await b.newPage(); await pg.setContent('<p>x</p>'); return 'ok'; } catch (e) { return String(e && e.message || e).split('\n')[0].slice(0, 120); } finally { if (b) await b.close().catch(() => {}); } };
+  const base = await tryArgs(P.ARGS.slice());
+  if (base !== 'ok') { console.log('# diag ARGS: ' + base); for (const a of P.ARGS) console.log('# diag without ' + a + ': ' + await tryArgs(P.ARGS.filter((x) => x !== a))); }
 });
 test.after(() => { if (server) server.close(); });
 

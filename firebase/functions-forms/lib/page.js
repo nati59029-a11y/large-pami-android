@@ -133,7 +133,7 @@ function checkReq(b, o) {
 // סבב 2 (ליקוי 1): הדגלים של Chromium – רשימה שלנו, לא chromium.args של sparticuz (שכוללים --disable-web-security,
 // --allow-running-insecure-content ו---disable-site-isolation-trials). נשאר רק מה שנדרש כדי לרוץ ב-Cloud Run (בלי sandbox של מערכת ההפעלה,
 // בלי GPU), ובלי WebRTC שעוקף את ה-proxy. אותם דגלים בדיוק בבדיקות (sec-web-browser.test.js).
-const ARGS = Object.freeze(['--no-sandbox', '--disable-setuid-sandbox', '--no-zygote', '--disable-dev-shm-usage', '--disable-gpu', '--disable-3d-apis', '--in-process-gpu',
+const ARGS = Object.freeze(['--no-sandbox', '--disable-setuid-sandbox', '--no-zygote', '--disable-dev-shm-usage', '--disable-gpu', '--disable-3d-apis',
   '--font-render-hinting=none', '--disk-cache-size=33554432', '--no-default-browser-check', '--no-first-run', '--no-pings', '--disable-domain-reliability',
   '--disable-background-networking', '--disable-component-update', '--disable-sync', '--dns-prefetch-disable', '--disable-print-preview', '--disable-features=AudioServiceOutOfProcess',
   '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--webrtc-ip-handling-policy=disable_non_proxied_udp']);
