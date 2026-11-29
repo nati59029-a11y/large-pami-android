@@ -391,6 +391,7 @@ describe('sec-form: פצצת דחיסה – עקיפות מדוח הבדיקה (
       noType: swap(bomb, '/Type /ObjStm', ''), // גם בלי שום סימן במילון
       noEol: swap(bomb, 'stream\n', 'stream'), // נתונים מיד אחרי המילה
       crlf: swap(bomb, 'stream\n', 'stream\r\n'),
+      spCrlf: swap(bomb, 'stream\n', 'stream \r\n'), // סבב 5: הנתונים מתחילים 3 בתים אחרי המילה
     };
     for (const [k, b] of Object.entries(cases)) {
       const t0 = Date.now();
@@ -403,6 +404,11 @@ describe('sec-form: פצצת דחיסה – עקיפות מדוח הבדיקה (
     const parts = [Buffer.from('%PDF-1.7\n', 'latin1')];
     for (let i = 0; i < 4; i++) parts.push(Buffer.from((10 + i) + ' 0 obj\n<< /Length ' + one.length + ' /Filter /FlateDecode >>\nstream\n', 'latin1'), one, Buffer.from('\nendstream\nendobj\n', 'latin1'));
     assert.equal((await F.inspect(Buffer.concat(parts))).why, 'big');
+    // סבב 5: שרשרת מסננים – כל שכבה נפתחת באותה תקרה
+    const zz = zlib.deflateSync(zlib.deflateSync(Buffer.alloc(BIG, 0x20)));
+    const ch = Buffer.concat([Buffer.from('%PDF-1.7\n4 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Filter [/FlateDecode /FlateDecode] /Length ' + zz.length + ' >>\nstream\n', 'latin1'), zz, Buffer.from('\nendstream\nendobj\n', 'latin1')]);
+    assert.ok(zz.length < 10000);
+    assert.equal((await F.inspect(ch)).why, 'big');
     const z = zlib.deflateSync(Buffer.alloc(BIG, 0x20));
     const cut = Buffer.concat([z.subarray(0, 50), Buffer.from('endstream'), z.subarray(50)]); // נתונים פגומים בכוונה, עם "endstream" באמצע
     const b = Buffer.concat([Buffer.from('%PDF-1.7\n1 0 obj\n<< /Length ' + cut.length + ' >>\nstream\n', 'latin1'), cut, Buffer.from('\nendstream\nendobj\n', 'latin1')]);

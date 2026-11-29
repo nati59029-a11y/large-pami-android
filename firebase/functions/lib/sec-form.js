@@ -20,6 +20,8 @@ const crypto = require('node:crypto');
 const P = require('./ar-pdf');
 
 let LIB = null;
+// בדיקות בלבד: scan:false מכבה את הסריקה המקדימה כדי לבדוק שהתהליך הנפרד (sec-form-safe.js) עוצר פצצה גם בלעדיה
+const OPT = { scan: true };
 const lib = () => LIB || (LIB = Object.assign({ fontkit: require('@pdf-lib/fontkit') }, require('pdf-lib')));
 
 const LIM = { bytes: 10 * 1024 * 1024, inflate: 50 * 1024 * 1024, mpx: 50e6, mpxDec: 16e6, sigMpx: 2e6, sigSide: 4000, side: 12000, pages: 10, fields: 200, lab: 120, val: 500, opts: 50, refs: 4, sig: 200 * 1024, qa: 100, q: 300, a: 1000 };
@@ -111,17 +113,26 @@ function pdfBomb(buf) {
   while ((i = s.indexOf('stream', i)) >= 0) {
     const at = i; i += 6;
     if (s.slice(Math.max(0, at - 3), at) === 'end') continue;
-    let st = -1;
-    for (let k = 0; k <= 2 && st < 0; k++) { const q = i + k; if (q + 2 <= buf.length && zhead(buf[q], buf[q + 1])) st = q; }
-    if (st < 0) continue; // לא דחוס ב-Flate – pdf-lib לא יפתח אותו
-    let out;
-    // בלי שני בתי הכותרת ובלי בדיקת סיכום (כמו המפענח של pdf-lib); נתונים אחרי סוף הזרם – לא נקראים; זרם קטוע – נספר מה שנפתח
-    try { out = zlib.inflateRawSync(buf.subarray(st + 2), { maxOutputLength: Math.max(1, left), finishFlush: zlib.constants.Z_SYNC_FLUSH }); } catch (e) {
-      return e && (e.code === 'ERR_BUFFER_TOO_LARGE' || e instanceof RangeError) ? 'big' : 'bad';
+    // סבב 5: גם "stream \r\n" (הנתונים מתחילים 3 בתים אחרי המילה) – בודקים כל היסט מ-0 עד 3
+    for (let k = 0; k <= 3; k++) {
+      const q = i + k;
+      if (q + 2 > buf.length || !zhead(buf[q], buf[q + 1])) continue; // לא דחוס ב-Flate במקום הזה
+      // שרשרת מסננים (/FlateDecode /FlateDecode): פלט שמתחיל שוב בכותרת zlib נפתח שוב, באותה תקרה מצטברת; יותר מ-4 שכבות → filter
+      let data = buf.subarray(q), depth = 0;
+      for (;;) {
+        let out;
+        // בלי שני בתי הכותרת ובלי בדיקת סיכום (כמו המפענח של pdf-lib); נתונים אחרי סוף הזרם – לא נקראים; זרם קטוע – נספר מה שנפתח
+        try { out = zlib.inflateRawSync(data.subarray(2), { maxOutputLength: Math.max(1, left), finishFlush: zlib.constants.Z_SYNC_FLUSH }); } catch (e) {
+          return e && (e.code === 'ERR_BUFFER_TOO_LARGE' || e instanceof RangeError) ? 'big' : 'bad';
+        }
+        left -= out.length;
+        if (left <= 0) return 'big';
+        if (PDF_ENC.test(unhash(out.toString('latin1')))) return 'filter';
+        if (!(out.length >= 2 && zhead(out[0], out[1]))) break;
+        if (++depth > 4) return 'filter';
+        data = out;
+      }
     }
-    left -= out.length;
-    if (left <= 0) return 'big';
-    if (PDF_ENC.test(unhash(out.toString('latin1')))) return 'filter';
   }
   return null;
 }
@@ -129,7 +140,7 @@ function pdfBomb(buf) {
 // ---------- קריאת PDF ----------
 async function loadPdf(buf) {
   const L = lib();
-  const bomb = pdfBomb(buf);
+  const bomb = OPT.scan ? pdfBomb(buf) : null;
   if (bomb) return { why: bomb };
   try { return { doc: await L.PDFDocument.load(buf, { updateMetadata: false }) }; } catch (e) {
     if ((e && e.constructor && e.constructor.name === 'EncryptedPDFError') || /encrypt/i.test(String(e && e.message))) return { why: 'enc' };
@@ -524,4 +535,4 @@ async function answers(base, qa, o) {
   return Buffer.from(await doc.save({ useObjectStreams: false, updateFieldAppearances: false }));
 }
 
-module.exports = { kindOf, imgDims, inspect, cleanFlat, cleanMap, resolve, fill, answers, boxOk, sha, WHY, LIM, CONF_OK, TYPES };
+module.exports = { OPT, kindOf, imgDims, inspect, cleanFlat, cleanMap, resolve, fill, answers, boxOk, sha, WHY, LIM, CONF_OK, TYPES };
