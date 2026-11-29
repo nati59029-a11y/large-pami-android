@@ -665,5 +665,9 @@ setInterval(()=>{if(S.img&&S.ow&&S.ow!==own()){resetWork();S.rst=0;return} // מ
  if(!S.img&&!S.pdf&&!S.alb){S.rst=0;return} // הכניסה הבאה – שוב מצעד 1, עם השאלה על העבודה הקודמת
  commit();save();resetWork();S.rst=0},2000); // יציאה מהמסך: שמירה אוטומטית (הפרמטרים והתמונות נשמרים במכשיר) ואז שחרור הזיכרון; בכניסה הבאה העבודה נפתחת מחדש
 try{document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.pid&&S.img){commit();save()}})}catch(e){}
-root.EdbPrint={S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
+/* 29.11.2026: תמונה או PDF ששותפו לאפליקציה ("שתף" באנדרואיד → "לדף אכיל"): העבודה הנוכחית נשמרת, ופותחים עבודה חדשה עם הקובץ – כמו בחירה מהגלריה / PDF בצעד 1 */
+async function shareIn(f){if(!ok()||!f)return false;try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();S.rst=1;/* בלי השאלה "להמשיך את העבודה הקודמת?" */
+ try{if(typeof closeDlg==='function')closeDlg()}catch(e){}if(cur().v!=='edb'&&typeof root.go==='function')root.go('edb');
+ const el={files:[f],value:'',dataset:{}};if(String(f.type||'')==='application/pdf')await CHG.edbPdf(el);else await CHG.edbImg(el);return true}
+root.EdbPrint={shareIn,S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
 })(typeof window!=='undefined'?window:globalThis);

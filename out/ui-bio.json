@@ -1,0 +1,249 @@
+{
+ "1 מנהל במכשיר עם נעילת מסך: המתג \"כניסה בטביעת אצבע\" מוצג בהגדרות, כבוי": {
+  "ok": true,
+  "info": {
+   "btn": true,
+   "txt": "כבוי",
+   "key": null
+  }
+ },
+ "2 הפעלה: קודם אימות מוצלח, אחר כך נשמר lp-bio; צילומי מסך מותרים כברירת מחדל (10.11) – FLAG_SECURE כבוי (setSecureWindow false)": {
+  "ok": true,
+  "info": {
+   "cls": false,
+   "lock": false,
+   "lockVis": "",
+   "mainVis": "visible",
+   "msg": "",
+   "calls": [
+    "אישור הפעלת כניסה בטביעת אצבע"
+   ],
+   "secure": [
+    false,
+    false
+   ],
+   "key": "1"
+  }
+ },
+ "3 בפתיחה: הכיסוי היה במקום לפני שנוסף ל-body תוכן כלשהו, והתוכן מוסתר עד אימות": {
+  "ok": true,
+  "info": {
+   "first": {
+    "tag": "HEADER",
+    "cls": true
+   },
+   "s": {
+    "cls": true,
+    "lock": true,
+    "lockVis": "visible",
+    "mainVis": "hidden",
+    "msg": "האימות לא הושלם. אפשר לנסות שוב או להתנתק.",
+    "calls": [
+     "פתיחת האפליקציה"
+    ],
+    "secure": [
+     false
+    ],
+    "key": "1"
+   }
+  }
+ },
+ "4 ביטול באימות: מוצגת הודעה עם \"פתיחה\" ו\"התנתק\" (אין נעילה לתמיד), ואין לולאת אימות": {
+  "ok": true,
+  "info": {
+   "cls": true,
+   "lock": true,
+   "lockVis": "visible",
+   "mainVis": "hidden",
+   "msg": "האימות לא הושלם. אפשר לנסות שוב או להתנתק.",
+   "calls": [
+    "פתיחת האפליקציה"
+   ],
+   "secure": [
+    false
+   ],
+   "key": "1"
+  }
+ },
+ "5 \"פתיחה\" ← אימות מוצלח ← התוכן נחשף": {
+  "ok": true,
+  "info": {
+   "cls": false,
+   "lock": false,
+   "lockVis": "",
+   "mainVis": "visible",
+   "msg": "",
+   "calls": [
+    "פתיחת האפליקציה",
+    "פתיחת האפליקציה"
+   ],
+   "secure": [
+    false
+   ],
+   "key": "1"
+  }
+ },
+ "6 יציאה מהאפליקציה מכסה מיד; חזרה מהירה (פחות מ-30 שניות, למשל מהמצלמה) לא מבקשת אימות": {
+  "ok": true,
+  "info": {
+   "pauseCover": true,
+   "s": {
+    "cls": false,
+    "lock": false,
+    "lockVis": "",
+    "mainVis": "visible",
+    "msg": "",
+    "calls": [
+     "פתיחת האפליקציה",
+     "פתיחת האפליקציה"
+    ],
+    "secure": [
+     false
+    ],
+    "key": "1"
+   }
+  }
+ },
+ "7 חזרה אחרי יותר מ-30 שניות: נעילה ואימות; אירועי יציאה/חזרה בזמן האימות לא פותחים אימות נוסף": {
+  "ok": true,
+  "info": {
+   "during": 3,
+   "after": 3
+  }
+ },
+ "8 נעילת המסך במכשיר הוסרה: הסבר להתנתק ולהתחבר שוב עם סיסמה": {
+  "ok": true,
+  "info": "נעילת המסך במכשיר בוטלה, ולכן אי אפשר לאמת. כדי להמשיך, התנתקו והתחברו שוב עם הסיסמה."
+ },
+ "9 מעבר מנהל־על לעסק אחר: הנעילה ממשיכה (lp-bio נכתב גם עם תחילית העסק החדש)": {
+  "ok": true,
+  "info": "1"
+ },
+ "10 \"התנתק\" ממסך הנעילה: חוזרים למסך הכניסה, lp-bio נמחק ו-FLAG_SECURE כבוי; בטלפון הנתונים השמורים (large-pami-v2) נשארים כמו היום": {
+  "ok": true,
+  "info": {
+   "before": [
+    "large-pami-v2",
+    "lp-bio",
+    "lp-co-m",
+    "lp-fb",
+    "lp-supinv",
+    "lp-sync",
+    "lp-tasks",
+    "lp-trust"
+   ],
+   "after": {
+    "keys": [
+     "large-pami-v2",
+     "lp-fb",
+     "lp-trust"
+    ],
+    "gate": true
+   },
+   "secure": [
+    false
+   ]
+  }
+ },
+ "11 אין שגיאות JS (מנהל)": {
+  "ok": true,
+  "info": []
+ },
+ "12 בטלפון: התנתקות מההגדרות – אותה שאלה כמו היום, ו-lp-bio נמחק": {
+  "ok": true,
+  "info": {
+   "askTxt": "להתנתק מהחשבון במכשיר הזה?\nכן, המשך\nביטול",
+   "key": null
+  }
+ },
+ "16 מנהל־על: הפעלה בעסק acme ← מעבר ל-beta ← התנתקות: לא נשאר שום מפתח lp-bio (בכל העסקים), ובכניסה הבאה ל-acme אין נעילה ואין FLAG_SECURE": {
+  "ok": true,
+  "info": {
+   "k1": [
+    "acme:lp-bio"
+   ],
+   "k2": [
+    "acme:lp-bio",
+    "beta:lp-bio"
+   ],
+   "inBeta": {
+    "biz": "beta",
+    "cls": false,
+    "calls": 1
+   },
+   "k3": [],
+   "k4": [],
+   "back": {
+    "biz": "acme",
+    "BZP": "acme:",
+    "cls": false,
+    "lock": false,
+    "calls": 0,
+    "secure": [
+     false
+    ],
+    "mainVis": "visible"
+   },
+   "errors": []
+  }
+ },
+ "17 מנהל־על: הפעלה בעסק acme ← מעבר ל-beta ← כיבוי המתג: לא נשאר שום מפתח lp-bio (בכל העסקים), ובכניסה הבאה ל-acme אין נעילה ואין FLAG_SECURE": {
+  "ok": true,
+  "info": {
+   "k1": [
+    "acme:lp-bio"
+   ],
+   "k2": [
+    "acme:lp-bio",
+    "beta:lp-bio"
+   ],
+   "inBeta": {
+    "biz": "beta",
+    "cls": false,
+    "calls": 1
+   },
+   "k3": [],
+   "k4": [],
+   "back": {
+    "biz": "acme",
+    "BZP": "acme:",
+    "cls": false,
+    "lock": false,
+    "calls": 0,
+    "secure": [
+     false
+    ],
+    "mainVis": "visible"
+   },
+   "errors": []
+  }
+ },
+ "13 lp-bio בלי חיבור שמור: אין נעילה, המפתח נמחק, ומסך הכניסה גלוי": {
+  "ok": true,
+  "info": {
+   "cls": false,
+   "lock": false,
+   "lockVis": "",
+   "mainVis": "visible",
+   "msg": "",
+   "calls": [],
+   "secure": [
+    false
+   ],
+   "key": null
+  }
+ },
+ "14 מכשיר בלי נעילת מסך מאובטחת: המתג לא ב-DOM": {
+  "ok": true,
+  "info": null
+ },
+ "15 עובד: אין מתג טביעת אצבע (וגם לא נבדקת חומרה)": {
+  "ok": true,
+  "info": {
+   "role": "worker",
+   "bio": false,
+   "txt": false,
+   "avail": 0
+  }
+ }
+}
