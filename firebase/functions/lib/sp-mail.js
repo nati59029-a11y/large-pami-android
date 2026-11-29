@@ -47,7 +47,7 @@ const MAIL_PORT = defineString('MAIL_PORT', { default: '465', description: 'פו
 const MAIL_FROM = defineString('MAIL_FROM', { default: '', description: 'כתובת השולח. ריק = MAIL_USER' });
 const WA_ACCESS_TOKEN = defineSecret('WA_ACCESS_TOKEN'); // אותו סוד של המזכירה (secretary-wa.js, ar.js)
 // הסודות שכל פונקציה ששולחת הודעה ללקוח צריכה (Gmail + SMTP + ווצאפ)
-const SECRETS = [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET, MAIL_USER, MAIL_APP_PASSWORD, WA_ACCESS_TOKEN];
+const SECRETS = [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET, MAIL_USER, MAIL_APP_PASSWORD, WA_ACCESS_TOKEN, require('./wa-tok').WA_TOK_KEY]; // WA_TOK_KEY: אסימון ווצאפ של העסק (חיבור עצמי)
 
 const TOK = 'private/sp_gsend';
 const ACT = ['use', 'load', 'void', 'adj'];
@@ -381,7 +381,7 @@ async function mailOne(db, o, cfgD, msg, now) {
 }
 const waOne = (db, o, cfgD, msg, now) => {
   const D = deps();
-  return WA.viaWa(db, { kind: o.kind, ph: msg.cust.ph, vals: msg.vals, cfgD, auto: o.auto !== false, by: o.by || '', now, token: D.waToken(), send: D.waSend });
+  return WA.viaWa(db, { kind: o.kind, ph: msg.cust.ph, vals: msg.vals, cfgD, auto: o.auto !== false, by: o.by || '', now, bizId: o.bizId, token: D.waToken(), send: D.waSend });
 };
 // o = { bizId, kind, l? | p? | c?, mid, by, now, days?, ch?:'mail', auto?:bool (ברירת מחדל true – "עצור הכל" של ווצאפ חל), t?, d? (מחירון) }
 // מייל בלבד → { st:'sent', via } / { st:'fail', via, why } / { st:'none', why } / { st:'dup' } – בדיוק כמו קודם.

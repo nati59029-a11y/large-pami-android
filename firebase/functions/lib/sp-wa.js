@@ -99,7 +99,7 @@ async function secLog(db, by, act, extra) {
 }
 const reasonOf = (e) => String((e && e.details && e.details.reason) || (e && typeof e.code === 'string' && e.code) || 'error').slice(0, 40);
 
-// a = { kind, ph (מכרטיס הלקוח), vals:{ n, biz, … }, cfgD (spcfg/main), auto, by, now, token, send? }
+// a = { kind, ph (מכרטיס הלקוח), vals:{ n, biz, … }, cfgD (spcfg/main), auto, by, now, bizId?, token, send? }
 async function viaWa(db, a) {
   const now = a.now || Date.now();
   const t = waCfg(a.cfgD && a.cfgD.wa).tpl[a.kind];
@@ -122,7 +122,8 @@ async function viaWa(db, a) {
     return { ok: false, to, why: 'limit' };
   }
   try {
-    const r = await (a.send || W.send)(a.token, cfg.pnid, to, { tpl: { name: t.n, lang: t.lang, params } });
+    // אסימון של העסק (חיבור עצמי, lib/wa-tok.js) אם יש; אחרת הגלובלי – כמו ar-send.sendWa
+    const r = await (a.send || W.send)(await require('./wa-tok').tokHere(db, a.token, a.bizId), cfg.pnid, to, { tpl: { name: t.n, lang: t.lang, params } });
     await secLog(db, a.by, 'spWa', { tgt: to, note: (a.auto !== false ? 'auto:' : 'click:') + a.kind, res: 'ok' });
     return { ok: true, to, id: r && r.wamid ? String(r.wamid).slice(0, 300) : '' };
   } catch (e) {
