@@ -116,25 +116,28 @@ const metaOf = (rid, c, now, open) => ({ biz: c.obName || bizName() || bizId(), 
 // בלי סיכום מהמודל – ההודעות של המנהל (קוד)
 const briefOf = (L) => L.filter((m) => m.r === 'm').map((m) => String(m.text || '')).join('\n').slice(0, 1500);
 
+const MISS_Q = (L) => 'כדי להשלים את התמונה חסרים לי עוד כמה פרטים: ' + L.join(', ') + '. אפשר לפרט?';
 // סבב אחד של גיטי (clar / spec). msg – טקסט ההודעה הנכנסת (null בפתיחה: אז בלי בדיקת rel)
 async function turn(db, rid, o, now, msg) {
   const ref = db.doc('sec_mrq/' + rid);
   const c = await peek(db, rid);
   if (!c || !['clar', 'spec'].includes(c.st)) return H(rid, false);
   const ph = c.st, rounds = Number((c.rounds || {})[ph]) || 0;
-  if (await stopOn(db)) { await pause(db, rid, 'stop', o, now); return H(rid, false, { st: 'stop' }); }
-  if (!(await dayTake(db, now))) { await pause(db, rid, 'cap', o, now); return H(rid, false, { st: 'stop' }); }
+  // תיקון בודק (שלב 2, סבב 1, ליקוי 2): השהיה לפני שידוע אם ההודעה קשורה – בווצאפ ההודעה חוזרת לזרימה הקיימת (יומן / גיטי לצוות); היא כבר שמורה ב-m/
+  const held = () => (msg !== null && c.ch === 'wa' ? { pass: true, paused: true } : H(rid, false, { st: 'stop' }));
+  if (await stopOn(db)) { await pause(db, rid, 'stop', o, now); return held(); }
+  if (!(await dayTake(db, now))) { await pause(db, rid, 'cap', o, now); return held(); }
   const L = await hist(db, rid);
   const sys = ph === 'spec' ? Q.SYS_SPEC : c.typ === 'bug' ? Q.SYS_BUG : Q.SYS_CLAR;
   let ar;
   try { ar = await o.cost(() => (o.ai || AI.chat)({ tier: 'fast', system: sys, turns: [{ role: 'u', text: promptOf(c, L, ph) }], tools: Q.DECL, timeoutMs: 30000 })); } catch (e) {
     logger.warn('secretary-mrq: model failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' });
-    await pause(db, rid, 'model', o, now); return H(rid, false, { st: 'stop' });
+    await pause(db, rid, 'model', o, now); return held();
   }
-  if (ar && ar.saving) { await pause(db, rid, 'saving', o, now); return H(rid, false, { st: 'stop' }); }
+  if (ar && ar.saving) { await pause(db, rid, 'saving', o, now); return held(); }
   const p = Q.parse(ar);
   if (p.ok && msg !== null && !p.rel) return { pass: true, rel: false };
-  if (!p.ok) { await log(db, 'mrqBlock', rid, p.why); await pause(db, rid, p.why, o, now); return H(rid, false, { st: 'stop' }); }
+  if (!p.ok) { await log(db, 'mrqBlock', rid, p.why); await pause(db, rid, p.why, o, now); return p.why === 'model' ? held() : H(rid, false, { st: 'stop' }); }
   const force = rounds + 1 >= Q.ROUNDS_MAX[ph] || (msg !== null && Q.isEnd(msg));
   // סוג הבקשה: גיטי מסווגת; בספק – שואלת את המנהל (נוסח קבוע). בסוף הסבבים בלי סוג – תוספת (בעל העסק יכול להעביר)
   let typ = c.typ || '', ask = false;
@@ -145,7 +148,11 @@ async function turn(db, rid, o, now, msg) {
     if (ph === 'clar' && typ === 'bug') { if ((p.done && Q.reqOk(chk, 'bug')) || force) next = 'fix'; }
     else if (ph === 'clar') { if (p.done || force) next = 'own'; }
     else if ((p.done && Q.reqOk(chk, 'feat')) || force) next = 'conf';
-    if (!next && !p.reply) { if (p.done) next = ph === 'spec' ? 'conf' : typ === 'bug' ? 'fix' : 'own'; else { await pause(db, rid, 'model', o, now); return H(rid, false, { st: 'stop' }); } }
+    // תיקון בודק (ליקוי 1): done בלי טקסט כשחסרות נקודות חובה – לא עוברים (הקוד מחליט לפי הנקודות); שאלה בנוסח קבוע על עד 3 נקודות חסרות
+    if (!next && !p.reply) {
+      const miss = Q.missing(chk, ph === 'spec' ? 'feat' : 'bug').slice(0, Q.Q_MAX);
+      if (p.done && miss.length) p.reply = MISS_Q(miss); else { await pause(db, rid, 'model', o, now); return held(); }
+    }
   }
   const open = next ? Q.missing(chk, next === 'fix' ? 'bug' : 'feat') : [];
   const up = { typ, chk, doc, aiN: (Number(c.aiN) || 0) + 1, upd: now };

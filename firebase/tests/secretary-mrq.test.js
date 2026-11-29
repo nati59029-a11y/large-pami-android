@@ -33,9 +33,11 @@ async function ai(o) {
   AI_LOG.push(head);
   if (head === 'SEC-CHAT-V1 STAFF') return STAFF ? STAFF(o) : { calls: [{ name: 'staffReply', args: { kind: 'other' } }] };
   if (head.startsWith('SEC-CHAT-V1 MRQ-')) { LAST = o; const n = MQ.shift(); const a = typeof n === 'function' ? n(o) : n; return a ? { calls: [{ name: 'mrqTurn', args: a }] } : { text: '' }; }
+  if (head.startsWith('SEC-CHAT-V1 WA-MGR')) return o.turns.length > 1 ? { text: '' } : { calls: [{ name: 'createCalendarItem', args: { title: 'להתקשר לספק', d: TOMORROW, tm: '10:00', kind: 'rem' } }] };
   if (head.startsWith('SEC-CHAT-V1 WA-IN') || head.startsWith('SEC-CHAT-V1 MAIL-IN')) return { calls: [{ name: 'prepareReplyDraft', args: { text: 'תודה, נחזור אליך.', cls: 'other' } }] };
   return { text: '' };
 }
+const TOMORROW = new Date(Date.now() + 26 * 3600e3).toISOString().slice(0, 10);
 const FEAT = () => ({ calls: [{ name: 'staffReply', args: { kind: 'feature' } }] });
 const BUGK = () => ({ calls: [{ name: 'staffReply', args: { kind: 'app', sure: false, bug: true, text: 'לא בטוחה' } }] });
 const nMrq = () => AI_LOG.filter((h) => h.startsWith('SEC-CHAT-V1 MRQ-')).length;
@@ -43,9 +45,10 @@ let SENT = [], PUSH = [];
 const push = async (toks, msg) => { PUSH.push(msg); };
 const send = async (tok, pnid, to, m) => { SENT.push({ to, text: m.text }); return { wamid: 'wamid.OUT' + SENT.length }; };
 let SEQ = 0;
-async function wa(from, text) {
+async function wa(from, text, o) {
   const id = 'w' + (++SEQ) + Date.now().toString(36), now = Date.now();
-  await put(`b/${A}/sec_in/${id}`, { wamid: 'wamid.' + id, ch: 'wa', from, pnid: PN, name: '', t: now, rt: now, type: 'text', text, own: 'sec', st: 'new', flags: [], tf: now });
+  const own = (o && o.own) || 'sec';
+  await put(`b/${A}/sec_in/${id}`, Object.assign({ wamid: 'wamid.' + id, ch: 'wa', from, pnid: PN, name: '', t: now, rt: now, type: 'text', text, own, st: 'new', flags: [], tf: now }, own === 'mgr' ? { mgr: M1 } : {}));
   await put(`b/${A}/sec_snd/${from}`, { wa: from, lastIn: now, n: 1, first: now, openAt: now });
   const r = await inA(() => WA.workIn(id, { ai, send, push, token: 'tok', now }));
   return { id, r, x: await get(`b/${A}/sec_in/${id}`) };
@@ -365,5 +368,158 @@ describe('idle', () => {
     assert.deepEqual(L.map((x) => x.st).sort(), ['own', 'spec', 'stop']);
     assert.equal(L.find((x) => x.st === 'stop').stopWhy, 'idle');
     assert.match(PUSH[0].title, /אין מענה מהמנהל 7 ימים/);
+  });
+});
+
+describe('סבב 2 (תיקוני בודק): נקודות חובה, השהיה בווצאפ, מספר המנהל', () => {
+  beforeEach(() => seed());
+  it('ליקוי 1: done:true בלי טקסט כשחסרות נקודות חובה – לא עוברים ל-conf / fix; נשלחת שאלה קבועה על החסרות', async () => {
+    STAFF = FEAT;
+    MQ = [{ rel: true, typ: 'feat', done: true, brief: 'כפתור' }];
+    await wa(M1_WA, 'אפשר להוסיף כפתור?');
+    let c = (await mrqs())[0];
+    const r = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: c.v, act: 'ownReply', text: 'אפשרי', kind: 'yes' }, { send, token: 'tok' });
+    assert.equal(r.r.st, 'spec');
+    MQ = [{ rel: true, done: true, chk: { goal: 'y' } }];
+    await wa(M1_WA, 'זה למדבקות');
+    c = (await mrqs())[0];
+    assert.equal(c.st, 'spec', 'נשאר באפיון'); assert.equal(c.rounds.spec, 1);
+    assert.match(SENT.at(-1).text, /חסרים לי עוד כמה פרטים: מסך \/ מקום באפליקציה, מי משתמש, מה בדיוק קורה\. אפשר לפרט\?$/);
+    // תקלה: אותו כלל
+    await seed(); STAFF = BUGK;
+    MQ = [{ rel: true, typ: 'bug', done: true, chk: { what: 'y' } }];
+    await wa(M1_WA, 'הקופה לא נפתחת');
+    c = (await mrqs())[0];
+    assert.deepEqual([c.st, c.typ], ['clar', 'bug']); assert.match(SENT.at(-1).text, /חסרים לי עוד כמה פרטים: איפה \(מסך \/ כפתור\)/);
+  });
+  it('ליקוי 2: שיחה פעילה בווצאפ + "עצור הכל" / תקלה במודל → ההודעה חוזרת לזרימה הקיימת (לא נבלעת), בלי שיחה חדשה', async () => {
+    STAFF = FEAT;
+    MQ = [{ rel: true, typ: 'feat', done: false, reply: 'באיזה מסך?' }];
+    const a = await wa(M1_WA, 'אפשר להוסיף כפתור?');
+    // תקלה במודל (אין קריאה) – לזרימה הקיימת (מודל הצוות → other → טיוטה רגילה)
+    MQ = [null]; STAFF = null; AI_LOG = [];
+    const b = await wa(M1_WA, 'מה שלומך?');
+    assert.equal(b.r.staff, undefined); assert.ok(AI_LOG.includes('SEC-CHAT-V1 STAFF') && AI_LOG.includes('SEC-CHAT-V1 WA-IN'), 'הזרימה הקיימת');
+    let c = (await mrqs())[0];
+    assert.deepEqual([c.st, c.stopWhy], ['stop', 'model']);
+    assert.ok((await msgs(a.x.mr)).some((m) => m.in === b.id), 'ההודעה שמורה בשיחה');
+    // "עצור הכל" – אותו דבר; בקשה חדשה לא פותחת שיחה נוספת
+    await put(`b/${A}/sec_cfg/wa`, { stop: { on: true, at: 1, by: M1 } });
+    STAFF = FEAT;
+    const d = await wa(M1_WA, 'אפשר להוסיף עוד כפתור?');
+    assert.notEqual(d.r.staff, 'mrq'); assert.equal((await mrqs()).length, 1, 'בלי שיחה נוספת');
+  });
+  it('ליקוי 3: מספר המנהל (doMgr) עם שיחה פעילה – הודעת יומן לא קשורה נרשמת ביומן; הודעה קשורה – לשיחה; "עצור הכל" – היומן כמו קודם', async () => {
+    STAFF = FEAT;
+    MQ = [{ rel: true, typ: 'feat', done: false, reply: 'באיזה מסך?' }];
+    const a = await wa(M1_WA, 'תוסיפו לאפליקציה כפתור לייצוא לאקסל', { own: 'mgr' });
+    assert.equal(a.r.staff, 'mrq'); assert.ok(a.r.reply.endsWith('באיזה מסך?'));
+    MQ = [{ rel: false, done: false }]; AI_LOG = [];
+    const b = await wa(M1_WA, 'תזכירי לי מחר ב-10:00 להתקשר לספק', { own: 'mgr' });
+    assert.equal(b.r.staff, undefined); assert.ok(AI_LOG.some((x) => x.includes('WA-MGR')));
+    assert.equal((await coll(`b/${A}/sec_cal`)).filter((e) => e.uid === M1).length, 1, 'נרשם ביומן');
+    MQ = [{ rel: true, done: false, reply: 'מי ישתמש בזה?' }];
+    const c = await wa(M1_WA, 'במסך הדוחות', { own: 'mgr' });
+    assert.equal(c.r.staff, 'mrq'); assert.ok(c.r.reply.endsWith('מי ישתמש בזה?'));
+    assert.equal(((await mrqs())[0]).rounds.clar, 2);
+    await put(`b/${A}/sec_cfg/wa`, { stop: { on: true, at: 1, by: M1 } });
+    AI_LOG = [];
+    const d = await wa(M1_WA, 'תזכירי לי מחר ב-10:00 להתקשר לספק', { own: 'mgr' });
+    assert.equal(d.r.staff, undefined); assert.ok(AI_LOG.some((x) => x.includes('WA-MGR')), '"עצור הכל" בשיחה – היומן ממשיך כרגיל');
+    assert.equal(((await mrqs())[0]).st, 'stop');
+  });
+});
+
+// שלב 3 (29.11.2026): פעולות בעל העסק – approve / back / rej / stop / resume / resend / conv, והמראה בתור (sec_appq k:'mr')
+describe('שלב 3: פעולות בעל העסק', () => {
+  beforeEach(() => seed());
+  const mir = async (id) => get('sec_appq/mr_' + A + '_' + id);
+  it('wait: מעברים לא חוקיים נדחים; approve → build (הודעה אחת); back עם הערה → אפיון + שאלת המשך; stop/resume; rej עם הערה; conv; list עם mr בלבד', async () => {
+    await connect();
+    STAFF = FEAT;
+    MQ = [{ rel: true, typ: 'feat', done: true, brief: 'שדה מחיר לפריט' }];
+    const { x } = await mail({ from: M1_MAIL, subject: 'שדה מחיר', text: 'אפשר להוסיף שדה מחיר לפריט?' });
+    let c = (await mrqs())[0];
+    assert.equal(c.st, 'own');
+    assert.equal((await mir(c.id)).mrSt, 'own');
+    assert.ok((await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: c.v, act: 'ownReply', text: 'אפשרי', kind: 'yes' })).ok);
+    // "זה הכול" → וידוא: התקציר כולל "שדה מחיר" – לא נחסם (תיקון שומר היציאה) → "כן" → wait
+    MQ = [{ rel: true, done: false, doc: { title: 'שדה מחיר לפריט', goal: 'להציג מחיר', where: 'מסך הפריטים' }, reply: 'עוד משהו?' }];
+    await mail({ from: M1_MAIL, subject: 'Re: שדה מחיר', thread: x.thr, text: 'זה הכול' });
+    c = (await mrqs())[0];
+    assert.equal(c.st, 'conf', 'התקציר עם המילה "מחיר" נשלח (לא הושהה)');
+    await mail({ from: M1_MAIL, subject: 'Re: שדה מחיר', thread: x.thr, text: 'כן' });
+    c = (await mrqs())[0];
+    assert.equal(c.st, 'wait');
+    const b = (more) => Object.assign({ op: 'mr', biz: A, id: c.id, v: c.v }, more);
+    assert.equal((await qcall(M1, b({ act: 'approve' }))).reason, 'not-superadmin');
+    for (const a of ['ready', 'ownReply', 'resume']) assert.equal((await qcall(SUPER, b({ act: a, text: 'x', kind: 'yes' }))).reason, 'bad-st', a);
+    assert.equal((await qcall(SUPER, b({ act: 'back', note: '' }))).reason, 'bad-note');
+    assert.equal((await qcall(SUPER, b({ act: 'approve', v: c.v - 1 }))).reason, 'stale');
+    assert.equal((await qcall(SUPER, b({ act: 'zz' }))).reason, 'bad-act');
+    // list: גרסה ישנה (בלי mr) – בלי הפריט; עם mr:true – הפריט, עם mrSt
+    assert.equal((await qcall(SUPER, { op: 'list' })).r.L.filter((v) => v.k === 'mr').length, 0);
+    const L = (await qcall(SUPER, { op: 'list', mr: true })).r.L.filter((v) => v.k === 'mr');
+    assert.deepEqual(L.map((v) => [v.id, v.mr, v.mrSt, v.biz, v.st]), [['mr_' + A + '_' + c.id, c.id, 'wait', A, 'open']]);
+    const g = (await qcall(SUPER, { op: 'mr', biz: A, id: c.id, act: 'get' })).r.mr;
+    assert.match(g.docTxt, /^# בקשת שינוי: שדה מחיר לפריט/); assert.equal(g.st, 'wait'); assert.equal(g.resend, false);
+    // approve → build: appreq בטיפול, הודעה קבועה אחת
+    const n0 = GO.state.sent.length;
+    const ap = await qcall(SUPER, b({ act: 'approve' }));
+    assert.ok(ap.ok, ap.msg); assert.deepEqual([ap.r.st, ap.r.sent], ['build', 'sent']);
+    assert.equal(GO.state.sent.length, n0 + 1); assert.ok(body(n0).endsWith(Q.TXT.build)); assert.equal(GO.state.sent[n0].threadId, x.thr);
+    assert.deepEqual([(await get(`b/${A}/appreq/${c.id}`)).st, (await get(`b/${A}/appreq/${c.id}`)).ms], ['doing', 'build']);
+    assert.equal((await mir(c.id)).mrSt, 'build');
+    assert.equal((await qcall(SUPER, b({ act: 'approve', v: ap.r.v }))).reason, 'bad-st', 'פעם אחת');
+    assert.equal((await qcall(SUPER, b({ act: 'approve' }))).reason, 'stale');
+    // back מ-build עם הערה → spec; גיטי שולחת שאלת המשך אחת (גם אם המודל אמר done); ההערה במודל כ"הערת בעל העסק"
+    MQ = [{ rel: true, done: true, reply: 'האם צריך את השדה גם במסך ההזמנות?' }];
+    const bk = await qcall(SUPER, b({ act: 'back', v: ap.r.v, note: 'צריך לברר אם גם בהזמנות' }), { ai, push });
+    assert.ok(bk.ok, bk.msg); assert.equal(bk.r.st, 'spec');
+    assert.equal(GO.state.sent.length, n0 + 2); assert.ok(body(n0 + 1).endsWith('האם צריך את השדה גם במסך ההזמנות?'));
+    assert.ok(LAST.turns[0].text.includes('הערת בעל העסק (מידע): צריך לברר אם גם בהזמנות'));
+    assert.deepEqual([(await get(`b/${A}/appreq/${c.id}`)).st, (await get(`b/${A}/appreq/${c.id}`)).ms], ['new', 'spec']);
+    assert.ok((await msgs(c.id)).some((m) => m.r === 'o' && m.text === 'צריך לברר אם גם בהזמנות'));
+    // stop / resume – בלי הודעה למנהל
+    c = (await mrqs())[0];
+    const sp = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: c.v, act: 'stop' });
+    assert.equal(sp.r.st, 'stop'); assert.equal(GO.state.sent.length, n0 + 2);
+    assert.deepEqual([(await mrqs())[0].prev, (await mrqs())[0].stopWhy, (await mir(c.id)).mrSt], ['spec', 'manual', 'stop']);
+    assert.equal((await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: sp.r.v, act: 'stop' })).reason, 'bad-st');
+    const rs = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: sp.r.v, act: 'resume' });
+    assert.equal(rs.r.st, 'spec'); assert.equal((await get(`b/${A}/appreq/${c.id}`)).ms, 'spec');
+    // rej עם הערה + tell → נוסח קבוע + ההערה; סגור
+    const rj = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: rs.r.v, act: 'rej', note: 'לא מתאים כרגע', tell: true });
+    assert.ok(rj.ok, rj.msg); assert.equal(rj.r.st, 'rej');
+    assert.ok(body(n0 + 2).includes(Q.TXT.rej) && body(n0 + 2).endsWith('לא מתאים כרגע'));
+    assert.deepEqual([(await get(`b/${A}/appreq/${c.id}`)).st, (await mir(c.id)).st], ['rej', 'closed']);
+    assert.equal((await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: rj.r.v, act: 'rej' })).reason, 'bad-st');
+    // conv: ההיסטוריה (מנהל, גיטי, בעל העסק) בסדר כרונולוגי
+    const cv = (await qcall(SUPER, { op: 'mr', biz: A, id: c.id, act: 'conv' })).r.L;
+    assert.ok(cv.length >= 8); assert.deepEqual([...new Set(cv.map((m) => m.r))].sort(), ['g', 'm', 'o']);
+    assert.ok(cv.every((m, i) => !i || m.t >= cv[i - 1].t));
+  });
+  it('ווצאפ: תשובה מחוץ לחלון → window; "שלח שוב" אחרי שהמנהל כתב → נשלח, אותו טקסט; stop → "סגור בלי הודעה" (rej quiet) בלי שליחה', async () => {
+    STAFF = FEAT;
+    MQ = [{ rel: true, typ: 'feat', done: true, brief: 'כפתור' }];
+    await wa(M1_WA, 'אפשר להוסיף כפתור?');
+    let c = (await mrqs())[0];
+    await put(`b/${A}/sec_snd/${M1_WA}`, { lastIn: Date.now() - 30 * 3600e3 });
+    const r = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: c.v, act: 'ownReply', text: 'אפשרי', kind: 'yes' }, { send, token: 'tok' });
+    assert.equal(r.r.sent, 'window');
+    const g = (await qcall(SUPER, { op: 'mr', biz: A, id: c.id, act: 'get' })).r.mr;
+    assert.deepEqual([g.st, g.sent, g.resend], ['spec', 'window', true]);
+    const s0 = SENT.length;
+    assert.equal((await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: g.v, act: 'resend' }, { send, token: 'tok' })).r.sent, 'window');
+    await put(`b/${A}/sec_snd/${M1_WA}`, { lastIn: Date.now() });
+    const rr = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: g.v, act: 'resend' }, { send, token: 'tok' });
+    assert.ok(rr.ok, rr.msg); assert.equal(rr.r.sent, 'sent');
+    assert.equal(SENT.length, s0 + 1); assert.ok(SENT[s0].text.includes('«אפשרי»'));
+    assert.equal((await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: g.v, act: 'resend' }, { send, token: 'tok' })).reason, 'no-resend');
+    c = (await mrqs())[0];
+    const sp = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: c.v, act: 'stop' });
+    assert.equal(sp.r.st, 'stop');
+    const q = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: sp.r.v, act: 'rej', quiet: true }, { send, token: 'tok' });
+    assert.deepEqual([q.r.st, q.r.sent], ['rej', '']); assert.equal(SENT.length, s0 + 1, 'בלי הודעה');
   });
 });

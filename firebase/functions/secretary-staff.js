@@ -173,9 +173,10 @@ async function run(db, m, o) {
   // התור אצל בעל העסק (own/wait/build/fix) – רק הודעה שמודל הצוות מסווג כבקשה (feature) נשמרת בשיחה; כל השאר – הזרימה הקיימת. במייל הניתוב לפי השרשור (secretary-google)
   const MR = () => require('./secretary-mrq')._core;
   const mrId = m.ch === 'wa' && isAdm && typeof st.mr === 'string' && st.mr && Number(st.mrUntil) > now ? st.mr : '';
-  let mrOwn = '';
+  let mrOwn = '', mrBusy = false;
   if (mrId) {
     const cv = await MR().peek(db, mrId);
+    mrBusy = !!cv && cv.uid === m.who.uid && !['done', 'rej'].includes(cv.st); // יש שיחה (גם מושהית) – לא נפתחת שיחה נוספת מההודעה הזו
     if (cv && cv.uid === m.who.uid && ['clar', 'spec', 'conf'].includes(cv.st)) { const r = await MR().onMsg(db, mrId, m, Object.assign({}, o, { now })); if (!r.pass) return r; }
     else if (cv && cv.uid === m.who.uid && ['own', 'wait', 'build', 'fix'].includes(cv.st)) mrOwn = mrId;
   }
@@ -241,7 +242,7 @@ async function run(db, m, o) {
   if (open) { const r = await more(!!openReq); if (r) return r; }
   // שלב 2 (בקשות מנהלים): כשהתכונה פעילה בעסק (sec_cfg/main.mrq === true) – מנהל שמבקש שינוי / מדווח על תקלה: גיטי פותחת שיחת בירור מיד (לפני כל אישור).
   // כבר OPEN_MAX בקשות פתוחות למנהל – הזרימה הקיימת (הנוסח הקבוע)
-  if (mrqOn && mrK) {
+  if (mrqOn && mrK && !mrBusy) {
     const r = await MR().start(db, Object.assign({}, m, { text, typ: p.kind === 'feature' ? '' : 'bug' }), Object.assign({}, o, { now }));
     if (r) return r;
   }

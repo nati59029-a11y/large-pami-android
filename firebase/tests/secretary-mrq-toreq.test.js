@@ -167,7 +167,9 @@ describe('שלב 1: secMail toReq ("העבר לבקשות לעדכון האפל�
     // הבקשה כבר "נשלחה למפתח" (fw) – "שלח למפתח האפליקציה" הישן לא יוצר פריט כפול בתור
     const f = await require('../functions/secretary-appq.js')._core.call(req(M1, { op: 'fwd', id: rid }));
     assert.equal(f.dup, true);
-    assert.equal((await coll('sec_appq')).length, 0);
+    // שלב 4: בתור של בעל העסק רק פריט המראה של שיחת הבירור (k:'mr', מזהה קבוע) – לא פריט "בקשה" נוסף
+    const q = await coll('sec_appq');
+    assert.deepEqual(q.map((v) => [v.id, v.k, v.mr, v.mrSt]), [['mr_' + A + '_' + rid, 'mr', rid, 'clar']]);
   });
   it('תיקון בודק (ליקוי 2): מנהל של עסק אחר שכותב ללארג\' פעמי – ב-appreq (גלוי לכל העובדים) בלי שמו, שם העסק שלו והנושא; הפרטים רק ב-sec_mrq', async () => {
     await put('b/' + R0, { name: 'לארג\' פעמי', status: 'active', dataRoot: 'legacy', schemaVersion: 1, createdAt: 1, createdBy: 'x', features: { secretary: true, requests: true } });
@@ -205,5 +207,75 @@ describe('שלב 1: secMail toReq ("העבר לבקשות לעדכון האפל�
     assert.equal((await sm(M2, { op: 'toReq', id: x.id })).ok, false);
     assert.equal((await sm(M1, { op: 'toReq', id: 'bad' })).reason, 'bad-id');
     assert.equal((await coll(`b/${A}/appreq`)).length, 0);
+  });
+});
+
+// סבב 2 של שלב 2 (תיקון בודק, ליקוי 4): מנהל של עסק אחר שכותב ללארג' פעמי – מסלול אוטומטי (saveMail → mo → moMail → run mrqOnly)
+describe('שלב 2: מנהל מעסק אחר – שיחת בירור אוטומטית מלארג\' פעמי', () => {
+  let STAFFK = 'feature', MQ = [];
+  async function ai(o) {
+    const h = o.system.split('\n')[0];
+    if (h === 'SEC-CHAT-V1 STAFF') return { calls: [{ name: 'staffReply', args: { kind: STAFFK } }] };
+    if (h.startsWith('SEC-CHAT-V1 MRQ-')) { const a = MQ.shift(); return a ? { calls: [{ name: 'mrqTurn', args: a }] } : { text: '' }; }
+    return { calls: [{ name: 'prepareReplyDraft', args: { text: 'תודה, נחזור אליך.', cls: 'other' } }] };
+  }
+  // מייל מאומת (DKIM) לתיבה של לארג' פעמי + עיבוד מהתור
+  async function rmail(o) {
+    const dom = o.from.split('@')[1].replace(/>$/, '');
+    const before = new Set((await coll('sec_in')).map((x) => x.id));
+    GO.addMail(BOX_R, Object.assign({ subject: 'בקשה', text: 'x' }, o, { headers: [{ name: 'Authentication-Results', value: 'mx.google.com; dkim=pass header.i=@' + dom + '; dmarc=pass (p=NONE) header.from=' + dom }] }));
+    await CORE.mailHook(GO.note(BOX_R));
+    const x = (await coll('sec_in')).find((v) => !before.has(v.id));
+    assert.ok(x, 'נקלט');
+    const r = await CORE.mailWork(R0, x.id, { ai, now: Date.now() });
+    return { x, r };
+  }
+  const body = (i) => Buffer.from(GO.state.sent[i].raw.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/\r\n/g, '\n').trim();
+  beforeEach(async () => {
+    STAFFK = 'feature'; MQ = [];
+    await put('b/' + R0, { name: 'לארג\' פעמי', status: 'active', dataRoot: 'legacy', schemaVersion: 1, createdAt: 1, createdBy: 'x', features: { secretary: true, requests: true } });
+    await connect(RM, BOX_R);
+  });
+  it('תכונה כבויה – בלי סימון mo ובלי שינוי בזרימה', async () => {
+    const { x, r } = await rmail({ from: OTHER_MAIL, subject: 'הדפסה A3', text: 'האם ניתן להוסיף הדפסה A3?' });
+    assert.equal(x.mo, undefined); assert.equal(x.aw, undefined, 'לא נכנס לתור (כמו קודם, תקרת טיוטות 0)'); assert.equal(r.skip, 'taken');
+    assert.equal((await coll('sec_mrq')).length, 0); assert.equal(GO.state.sent.length, 0);
+  });
+  it('תכונה דולקת: בקשה → שיחה; appreq רק AR_OTHER; מייל רק לכתובת שלו באותו שרשור, בלי פרטי לארג\' פעמי; סיווג אחר → הזרימה הקיימת; מנהל אחר בשרשור / מנהל שהוסר → הזרימה הקיימת; עסק מושהה – לא', async () => {
+    await put('sec_cfg/main', { mrq: true });
+    MQ = [{ rel: true, typ: 'feat', done: false, reply: 'באיזה מסך תרצה את זה?' }];
+    const { x, r } = await rmail({ from: 'משה <' + OTHER_MAIL + '>', subject: 'הדפסה A3 לדפוס אחר', text: 'האם ניתן להוסיף הדפסה A3?' });
+    assert.deepEqual(x.mo, { uid: MO, biz: O, bizName: 'דפוס אחר' });
+    assert.ok(r.mrq, JSON.stringify(r));
+    const [c] = await coll('sec_mrq');
+    assert.deepEqual([c.st, c.ob, c.obName, c.to, c.uid, c.thr], ['clar', O, 'דפוס אחר', OTHER_MAIL, MO, x.thr]);
+    const a = await get('appreq/' + c.id);
+    assert.deepEqual([a.by, a.ttl], ['מנהל מעסק לקוח', 'בקשה ממנהל של עסק לקוח']);
+    for (const w of ['משה', 'דפוס אחר', 'A3', OTHER_MAIL]) assert.ok(!JSON.stringify(a).includes(w), 'appreq בלי ' + w);
+    assert.equal(GO.state.sent.length, 1);
+    const raw = GO.state.sent[0].raw;
+    assert.match(raw, new RegExp('^To: ' + OTHER_MAIL.replace(/\./g, '\\.') + '\\r?$', 'm')); assert.ok(!/^(Cc|Bcc):/mi.test(raw));
+    assert.equal(GO.state.sent[0].threadId, x.thr);
+    assert.ok(body(0).endsWith('באיזה מסך תרצה את זה?'));
+    for (const w of ['nati@root-owner.example', 'm1@mr-owner.example', BOX_A]) assert.ok(!raw.includes(w), 'בלי ' + w);
+    // סיווג other – הזרימה הקיימת, בלי שיחה ובלי שליחה
+    STAFFK = 'other';
+    const o2 = await rmail({ from: OTHER_MAIL, subject: 'שאלה על הזמנה', text: 'מתי ההזמנה שלי תגיע?' });
+    assert.equal(o2.r.why, 'off'); assert.equal((await coll('sec_mrq')).length, 1); assert.equal(GO.state.sent.length, 1);
+    // תשובה בשרשור – אחרי שהמנהל הוסר מהכרטיס: לא נכנסת לשיחה, הזרימה הקיימת
+    await prep((d) => d.doc(`b/${O}/admins/${MO}`).delete());
+    const n0 = (await coll(`sec_mrq/${c.id}/m`)).length;
+    const o3 = await rmail({ from: OTHER_MAIL, subject: 'Re: הדפסה A3 לדפוס אחר', thread: x.thr, text: 'במסך הפריטים' });
+    assert.equal(o3.x.mrq, c.id); assert.equal(o3.r.mrq, undefined); assert.equal((await coll(`sec_mrq/${c.id}/m`)).length, n0);
+    assert.equal(GO.state.sent.length, 1, 'שום שליחה');
+    // כתובת אחרת באותו שרשור – לא מסומנת לשיחה
+    const o4 = await rmail({ from: 'stranger@out.example', subject: 'Re: הדפסה A3 לדפוס אחר', thread: x.thr, text: 'גם אני רוצה' });
+    assert.equal(o4.x.mrq, undefined); assert.equal(o4.x.mo, undefined);
+    // עסק מושהה – לא מזוהה
+    await put(`b/${O}/admins/${MO}`, { email: OTHER_MAIL });
+    await put('b/' + O, { status: 'suspended' });
+    STAFFK = 'feature';
+    const o5 = await rmail({ from: OTHER_MAIL, subject: 'עוד בקשה', text: 'אפשר להוסיף דוח?' });
+    assert.equal(o5.x.mo, undefined); assert.equal((await coll('sec_mrq')).length, 1);
   });
 });
