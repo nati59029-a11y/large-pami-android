@@ -294,7 +294,7 @@ const wrap = (name, fn) => T.scoped(async (request) => {
   }
 });
 // שליחה מחייבת את סודות הוואטסאפ והמייל (כמו arDoc / arIssue ב-ar.js)
-const SEND_SECRETS = () => [arCore().WA_ACCESS_TOKEN].concat(require('./lib/ar-send').MAIL_SECRETS);
+const SEND_SECRETS = () => [arCore().WA_ACCESS_TOKEN, require('./lib/wa-tok').WA_TOK_KEY].concat(require('./lib/ar-send').MAIL_SECRETS);
 exports.posDoc = onCall({ secrets: SEND_SECRETS(), timeoutSeconds: 120, memory: '512MiB' }, wrap('posDoc', docIn));
 exports.posSaleSend = onDocumentCreated({ document: 'b/{bizId}/possale/{id}', region: NEW_REGION, retry: false, timeoutSeconds: 120, memory: '512MiB', maxInstances: 5, secrets: SEND_SECRETS() }, async (ev) => {
   const bizId = String(ev.params.bizId || '');

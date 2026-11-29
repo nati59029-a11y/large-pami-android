@@ -33,3 +33,5 @@ if (!/^WA_APP_SECRET=/m.test(fs.readFileSync(f, 'utf8'))) fs.appendFileSync(f, '
 if (!/^SEC_GOOGLE_KEY=/m.test(fs.readFileSync(f, 'utf8'))) fs.appendFileSync(f, '\nSEC_GOOGLE_KEY=' + Buffer.from('test-only-sec-google-key-32bytes').toString('base64') + '\nGOOGLE_CLIENT_SECRET=DUMMY-GOOGLE-CLIENT-SECRET-41ac\n');
 // מפתח GitHub לבנייה מיידית (requestBizApk, 12.11.2026): "unset" באמולטור – הפונקציה מחזירה no-token ולא פונה ל-GitHub
 if (!/^GH_DISPATCH_TOKEN=/m.test(fs.readFileSync(f, 'utf8'))) fs.appendFileSync(f, '\nGH_DISPATCH_TOKEN=unset\n');
+// מפתח בדיקה להצפנת אסימוני הווצאפ של העסקים (חיבור אוטומטי, lib/wa-tok.js) – 32 בתים קבועים, לא מפתח אמיתי
+if (!/^WA_TOK_KEY=/m.test(fs.readFileSync(f, 'utf8'))) fs.appendFileSync(f, '\nWA_TOK_KEY=' + Buffer.from('test-only-wa-tok-key-32-bytes!!!').toString('base64') + '\n');

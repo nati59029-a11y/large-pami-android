@@ -1,0 +1,203 @@
+'use strict';
+// חיבור ווצאפ עצמי לעסק – "Embedded Signup" של Meta: לוגיקה טהורה + לקוח Graph API + סט התבניות הקבוע. ספרייה בלבד.
+// כל מה שקשור לכללי Meta (שדות, נתיבים, הודעות הדפדפן, סטטוסים) לפי התיעוד הציבורי – (לא מאומת מול השירות האמיתי).
+// הדף והזרימה – secretary-wa-es.js. אסימון לכל עסק – wa-tok.js. כתובת ה-Graph וגרסתו – sec-wa.js (WA_GRAPH_BASE / WA_GRAPH_VER).
+// כלל: אף פונקציה כאן לא רושמת ולא מחזירה אסימון / קוד / סוד בשגיאה. שגיאת רשת → תוצאה ריקה (ok:false), בלי גוף התשובה.
+
+const crypto = require('node:crypto');
+const { defineString } = require('firebase-functions/params');
+const W = require('./sec-wa');
+
+const P = {
+  appId: defineString('META_APP_ID', { default: '', description: 'App ID של אפליקציית Meta (לא סוד). (לא מאומת)' }),
+  configId: defineString('META_ES_CONFIG_ID', { default: '', description: 'מזהה ההגדרה (Configuration ID) של Embedded Signup. (לא מאומת)' }),
+  pageUrl: defineString('WA_ES_PAGE_URL', { default: '', description: 'הכתובת המלאה של secWaEsPage. ריק = נגזרת משם הפרויקט (אזור us-central1)' }),
+};
+const str = (p, d) => { try { const v = p.value(); return typeof v === 'string' && v.trim() ? v.trim() : d; } catch (e) { return d; } };
+
+const STATE_TTL = 10 * 60000;               // קישור חיבור תקף 10 דקות, לשימוש אחד (כמו Google)
+const CONNECT_HOUR = 10;                    // ניסיונות התחלת חיבור לשעה לכל משתמש
+const STATE_RE = /^[A-Za-z0-9_-]{43}$/;
+const ID_RE = /^\d{5,25}$/;                 // waba_id / phone_number_id
+const CODE_RE = /^[\x21-\x7e]{1,2048}$/;
+const b64u = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const sha = (s) => crypto.createHash('sha256').update(String(s), 'utf8').digest('hex');
+function newState() { const state = b64u(crypto.randomBytes(32)); return { state, hash: sha(state) }; }
+const newPin = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0'); // קוד אימות דו־שלבי למספר חדש (נשמר מוצפן)
+
+// ---------- הגדרות ----------
+function cfgOf() {
+  const appId = str(P.appId, ''), configId = str(P.configId, '');
+  return { appId: /^\d{5,25}$/.test(appId) ? appId : '', configId: /^\d{5,25}$/.test(configId) ? configId : '', ver: W.verOf() };
+}
+function pageUrl() {
+  const u = str(P.pageUrl, '');
+  if (u) return u;
+  const proj = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || '';
+  if (!proj) return '';
+  return process.env.FUNCTIONS_EMULATOR === 'true' ? 'http://127.0.0.1:5001/' + proj + '/us-central1/secWaEsPage' : 'https://us-central1-' + proj + '.cloudfunctions.net/secWaEsPage';
+}
+
+// ---------- סט התבניות הקבוע (עברית, UTILITY) ----------
+// שמות ופרמטרים נגזרים ממה שהקוד כבר שולח: ar.js / quotes-pdf.js שולחים לפי arcfg/main.wt[key] (oc, inv, ir, rc, cr, st, qt),
+// עם כותרת מסמך (PDF) ופרמטרים בגוף: oc/inv/ir/rc/cr/st – 3 פרמטרים, qt – 4. תבניות המזכירה (secSend) נשלחות בלי פרמטרים.
+// אחרי אישור: תבנית מסוג ar נכנסת ל-arcfg/main.wt[key] (רק אם המקום ריק), תבנית מסוג sec – לרשימת sec_cfg/wa.tpls.
+// (לא מאומת: משתנה לא יכול להיות בתחילת הטקסט או בסופו; כותרת מסמך דורשת דוגמה – ראו uploadSample)
+const TEMPLATES = Object.freeze([
+  { name: 'lp_oc_v1', kind: 'ar', key: 'oc', label: 'אישור הזמנה', doc: true, body: 'שלום {{1}}, מצורף אישור ההזמנה מספר {{2}} על סך {{3}}. תודה שבחרתם בנו.', ex: ['ישראל ישראלי', '1001', '250.00'] },
+  { name: 'lp_inv_v1', kind: 'ar', key: 'inv', label: 'חשבונית', doc: true, body: 'שלום {{1}}, מצורפת חשבונית מספר {{2}} על סך {{3}}. תודה רבה.', ex: ['ישראל ישראלי', '1001', '250.00'] },
+  { name: 'lp_ir_v1', kind: 'ar', key: 'ir', label: 'חשבונית מס קבלה', doc: true, body: 'שלום {{1}}, מצורפת חשבונית מס קבלה מספר {{2}} על סך {{3}}. תודה רבה.', ex: ['ישראל ישראלי', '1001', '250.00'] },
+  { name: 'lp_rc_v1', kind: 'ar', key: 'rc', label: 'קבלה', doc: true, body: 'שלום {{1}}, מצורפת קבלה מספר {{2}} על סך {{3}}. תודה על התשלום.', ex: ['ישראל ישראלי', '1001', '250.00'] },
+  { name: 'lp_cr_v1', kind: 'ar', key: 'cr', label: 'חשבונית זיכוי', doc: true, body: 'שלום {{1}}, מצורפת חשבונית זיכוי מספר {{2}} על סך {{3}}. נשמח לעמוד לשירותכם.', ex: ['ישראל ישראלי', '1001', '250.00'] },
+  { name: 'lp_st_v1', kind: 'ar', key: 'st', label: 'סיכום חשבון', doc: true, body: 'שלום {{1}}, מצורף סיכום החשבון ({{2}}). היתרה לתשלום: {{3}}. תודה רבה.', ex: ['ישראל ישראלי', '11/2026', '250.00'] },
+  { name: 'lp_qt_v1', kind: 'ar', key: 'qt', label: 'הצעת מחיר', doc: true, body: 'שלום {{1}}, מצורפת הצעת מחיר מספר {{2}} על סך {{3}}, בתוקף עד {{4}}. נשמח לעמוד לשירותכם.', ex: ['ישראל ישראלי', '1001', '250.00', '31/12/2026'] },
+  { name: 'lp_sec_ack_v1', kind: 'sec', label: 'קיבלנו את פנייתך', doc: false, body: 'שלום, קיבלנו את פנייתך ונחזור אליך בהקדם. תודה על הסבלנות.', ex: [] },
+  { name: 'lp_sec_ask_v1', kind: 'sec', label: 'אפשר לענות כאן', doc: false, body: 'שלום, ראינו שפנית אלינו. נשמח לעזור, אפשר לענות כאן בהודעה ונמשיך משם.', ex: [] },
+]);
+const TPL_BY = new Map(TEMPLATES.map((t) => [t.name, t]));
+const STATUS_TXT = { ok: 'אושר', pend: 'ממתין', no: 'נדחה' };
+// סטטוס של Meta → שלנו. לא מוכר = ממתין
+const stOf = (s) => (s === 'APPROVED' ? 'ok' : ['REJECTED', 'DISABLED', 'PAUSED'].includes(s) ? 'no' : 'pend');
+const varsOf = (body) => [...String(body).matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
+// גוף הבקשה ל-POST /{waba}/message_templates. handle – מזהה הדוגמה של כותרת המסמך (uploadSample)
+function tplBody(t, handle) {
+  const comps = [];
+  if (t.doc) comps.push({ type: 'HEADER', format: 'DOCUMENT', example: { header_handle: [handle] } });
+  const b = { type: 'BODY', text: t.body };
+  if (t.ex.length) b.example = { body_text: [t.ex] };
+  comps.push(b);
+  return { name: t.name, language: 'he', category: 'UTILITY', components: comps };
+}
+// אירוע webhook: שינוי סטטוס תבנית → [{ waba, name, status }] (רק תבניות מהסט שלנו; מזהה ה-WABA – entry.id)
+function tplEvents(body) {
+  const out = [];
+  if (!body || typeof body !== 'object' || body.object !== 'whatsapp_business_account' || !Array.isArray(body.entry)) return out;
+  for (const e of body.entry.slice(0, 20)) {
+    const waba = e && typeof e.id === 'string' && ID_RE.test(e.id) ? e.id : '';
+    if (!waba) continue;
+    for (const c of (Array.isArray(e.changes) ? e.changes : []).slice(0, 20)) {
+      if (!c || c.field !== 'message_template_status_update' || !c.value || typeof c.value !== 'object') continue;
+      const name = c.value.message_template_name, ev = String(c.value.event || '').toUpperCase();
+      if (typeof name !== 'string' || !TPL_BY.has(name)) continue;
+      const status = ev === 'REINSTATED' ? 'APPROVED' : ['APPROVED', 'REJECTED', 'DISABLED', 'PAUSED', 'PENDING'].includes(ev) ? ev : '';
+      if (status) out.push({ waba, name, status });
+    }
+  }
+  return out;
+}
+// החלת סטטוסים על העסק (db = מסד העסק). esTpl תמיד; אושר → מתחבר לשימוש (tpls / arcfg.wt); נדחה → יוצא מ-tpls (wt לא נוגעים)
+async function applyStatuses(db, list, now) {
+  const es = {};
+  for (const x of list) if (TPL_BY.has(x.name)) es[x.name] = { st: stOf(x.status), at: now };
+  const names = Object.keys(es);
+  if (!names.length) return { n: 0 };
+  const ref = db.doc('sec_cfg/wa');
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const cur = s.exists ? s.data() || {} : {};
+    let tpls = Array.isArray(cur.tpls) ? cur.tpls.filter((x) => x && typeof x.name === 'string') : [];
+    const before = JSON.stringify(tpls);
+    for (const n of names) {
+      const t = TPL_BY.get(n);
+      if (t.kind !== 'sec') continue;
+      if (es[n].st === 'ok' && !tpls.some((x) => x.name === n) && tpls.length < 20) tpls = tpls.concat([{ name: n, lang: 'he', label: t.label }]); // מוסיפים בלי לגעת בתבניות ידניות
+      else if (es[n].st === 'no') tpls = tpls.filter((x) => x.name !== n);
+    }
+    tx.set(ref, Object.assign({ esTpl: es }, JSON.stringify(tpls) !== before ? { tpls } : {}), { merge: true });
+  });
+  const ok = names.filter((n) => es[n].st === 'ok' && TPL_BY.get(n).kind === 'ar');
+  if (ok.length) {
+    const aref = db.doc('arcfg/main');
+    const ac = await aref.get();
+    const wt = ac.exists && ac.get('wt') && typeof ac.get('wt') === 'object' ? ac.get('wt') : {};
+    const add = {};
+    for (const n of ok) { const t = TPL_BY.get(n); if (!wt[t.key]) add[t.key] = n; } // רק מקום ריק – לא דורסים תבנית שהעסק בחר
+    if (Object.keys(add).length) await aref.set({ wt: add }, { merge: true });
+  }
+  return { n: names.length };
+}
+
+// ---------- לקוח Graph API ----------
+async function gcall(method, path, o) {
+  const x = o || {};
+  const url = new URL(W.baseOf() + '/' + W.verOf() + '/' + path);
+  for (const [k, v] of Object.entries(x.query || {})) url.searchParams.set(k, String(v));
+  const headers = Object.assign({}, x.headers || {});
+  if (x.token) headers.Authorization = (x.scheme || 'Bearer') + ' ' + x.token;
+  let body;
+  if (x.json) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(x.json); } else if (x.raw) body = x.raw;
+  const ctl = new AbortController();
+  const tm = setTimeout(() => ctl.abort(), x.ms || 20000);
+  try {
+    const r = await fetch(url, { method, headers, body, signal: ctl.signal, redirect: 'error' });
+    let j = null; try { j = await r.json(); } catch (e) { j = null; }
+    return { ok: r.ok, status: r.status, j };
+  } catch (e) { return { ok: false, status: 0, j: null }; } finally { clearTimeout(tm); }
+}
+// החלפת הקוד באסימון של העסק (בשרת בלבד; ה-Client Secret לא יוצא מכאן אלא ל-Meta). (לא מאומת: אין redirect_uri בקוד של ה-JS SDK)
+async function exchangeCode(cfg, secret, code) {
+  const r = await gcall('GET', 'oauth/access_token', { query: { client_id: cfg.appId, client_secret: secret, code } });
+  return r.ok && r.j && typeof r.j.access_token === 'string' && /^[\x21-\x7e]{10,2048}$/.test(r.j.access_token) ? r.j.access_token : '';
+}
+// האם האסימון באמת מורשה ל-WABA הזה (ולא רק מה שהדפדפן אמר): debug_token עם אסימון האפליקציה appId|secret. (לא מאומת: מבנה granular_scopes)
+async function wabaAccess(cfg, secret, token, waba) {
+  const r = await gcall('GET', 'debug_token', { query: { input_token: token, access_token: cfg.appId + '|' + secret } });
+  const d = r.ok && r.j && r.j.data && typeof r.j.data === 'object' ? r.j.data : null;
+  if (!d || d.is_valid === false) return false;
+  if (d.app_id !== undefined && String(d.app_id) !== cfg.appId) return false;
+  const gs = Array.isArray(d.granular_scopes) ? d.granular_scopes : [];
+  return gs.some((g) => g && g.scope === 'whatsapp_business_management' && Array.isArray(g.target_ids) && g.target_ids.map(String).includes(waba));
+}
+async function phoneInfo(token, pnid) {
+  const r = await gcall('GET', pnid, { token, query: { fields: 'display_phone_number,verified_name' } });
+  const num = r.ok && r.j && typeof r.j.display_phone_number === 'string' ? W.waNum(r.j.display_phone_number) : null;
+  return num ? { num, name: typeof r.j.verified_name === 'string' ? r.j.verified_name.slice(0, 80) : '' } : null;
+}
+async function wabaHasPhone(token, waba, pnid) {
+  const r = await gcall('GET', waba + '/phone_numbers', { token, query: { fields: 'id', limit: 100 } });
+  return r.ok && r.j && Array.isArray(r.j.data) && r.j.data.some((x) => x && String(x.id) === pnid);
+}
+async function subscribe(token, waba) {
+  const r = await gcall('POST', waba + '/subscribed_apps', { token, json: {} });
+  return r.ok && !!(r.j && r.j.success !== false);
+}
+// רישום מספר חדש (לא בדו־קיום): קוד אימות דו־שלבי (pin) אקראי. (לא מאומת)
+async function registerPhone(token, pnid, pin) {
+  const r = await gcall('POST', pnid + '/register', { token, json: { messaging_product: 'whatsapp', pin } });
+  return r.ok && !!(r.j && r.j.success !== false);
+}
+async function listTemplates(token, waba) {
+  const r = await gcall('GET', waba + '/message_templates', { token, query: { fields: 'name,status,language', limit: 200 } });
+  if (!r.ok || !r.j || !Array.isArray(r.j.data)) return null;
+  return r.j.data.filter((x) => x && typeof x.name === 'string' && typeof x.status === 'string' && (!x.language || x.language === 'he')).map((x) => ({ name: x.name, status: x.status }));
+}
+// קובץ PDF קטן (דוגמה לכותרת מסמך בתבנית). ההעלאה: Resumable Upload API – יצירת סשן ואז שליחת הבתים; מחזירה handle. (לא מאומת)
+const SAMPLE_PDF = Buffer.from('%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R/Size 4>>\n%%EOF\n', 'latin1');
+async function uploadSample(cfg, token) {
+  const a = await gcall('POST', cfg.appId + '/uploads', { token, query: { file_length: SAMPLE_PDF.length, file_type: 'application/pdf', file_name: 'sample.pdf' } });
+  const id = a.ok && a.j && typeof a.j.id === 'string' && /^upload:[A-Za-z0-9_:=?&.-]{1,400}$/.test(a.j.id) ? a.j.id : '';
+  if (!id) return '';
+  const b = await gcall('POST', id, { token, scheme: 'OAuth', headers: { file_offset: '0', 'Content-Type': 'application/pdf' }, raw: SAMPLE_PDF });
+  return b.ok && b.j && typeof b.j.h === 'string' && b.j.h ? b.j.h : '';
+}
+// הגשת כל התבניות שעוד לא קיימות אצל Meta. תבנית שכבר קיימת – לא מוגשת שוב (נקראת מהרשימה). מחזירה { list, sent, failed }
+async function submitAll(cfg, token, waba) {
+  const have = await listTemplates(token, waba);
+  if (!have) return { list: null, sent: 0, failed: TEMPLATES.length };
+  const names = new Set(have.map((x) => x.name));
+  const list = have.slice();
+  let sent = 0, failed = 0, handle = '';
+  for (const t of TEMPLATES) {
+    if (names.has(t.name)) continue;
+    if (t.doc && !handle) { handle = await uploadSample(cfg, token); if (!handle) { failed++; continue; } }
+    const r = await gcall('POST', waba + '/message_templates', { token, json: tplBody(t, handle) });
+    if (r.ok && r.j && typeof r.j.id === 'string') { sent++; list.push({ name: t.name, status: typeof r.j.status === 'string' ? r.j.status : 'PENDING' }); } else failed++;
+  }
+  return { list, sent, failed };
+}
+
+module.exports = {
+  STATE_TTL, CONNECT_HOUR, STATE_RE, ID_RE, CODE_RE, STATUS_TXT, TEMPLATES, TPL_BY,
+  sha, newState, newPin, cfgOf, pageUrl, stOf, varsOf, tplBody, tplEvents, applyStatuses,
+  gcall, exchangeCode, wabaAccess, phoneInfo, wabaHasPhone, subscribe, registerPhone, listTemplates, uploadSample, submitAll,
+};

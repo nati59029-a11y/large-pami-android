@@ -36,6 +36,8 @@ const AI = require('./lib/sec-ai');
 const K = require('./lib/sec-know');
 const R = require('./lib/sec-remind');
 const W = require('./lib/sec-wa');
+const WT = require('./lib/wa-tok');
+const WE = require('./lib/wa-es');
 const C = require('./secretary')._core;
 const { gate, logData, bad, deny, pre, wrap, dayKey, hourKey } = C;
 
@@ -192,6 +194,17 @@ async function handleHook(req, res, opts) {
   try { body = JSON.parse(raw.toString('utf8')); } catch (e) { return send(400, 'bad json'); }
   const P = W.parseHook(body);
   const now = o.now || Date.now();
+  // שינוי סטטוס תבנית (חיבור אוטומטי, message_template_status_update): WABA → עסק לפי sec_waba. תקלה כאן לא עוצרת את קליטת ההודעות
+  try {
+    const byWaba = {};
+    for (const x of WE.tplEvents(body)) (byWaba[x.waba] = byWaba[x.waba] || []).push(x);
+    for (const [waba, list] of Object.entries(byWaba)) {
+      const ws = await getFirestore().doc('sec_waba/' + waba).get();
+      const biz = ws.exists && typeof ws.get('biz') === 'string' ? await T.loadBiz(ws.get('biz')) : null;
+      if (!biz || biz.status !== 'active') continue;
+      await T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, () => WE.applyStatuses(T.tdb(), list, now));
+    }
+  } catch (e) { logger.warn('secretary-wa: template status failed', { reason: 'internal', name: e && e.name }); }
   const routes = {};
   const out = { saved: 0, dup: 0, skipped: 0 };
   for (const m of P.msgs) {
@@ -276,7 +289,8 @@ async function workIn(id, o) {
     return null;
   });
   if (!x) return { skip: 'taken' };
-  const oo = Object.assign({ token: o.token !== undefined ? o.token : sv(WA_ACCESS_TOKEN) }, o, { now, sendFail: false });
+  // אסימון העסק (חיבור אוטומטי) עם נפילה לאסימון הגלובלי
+  const oo = Object.assign({ token: o.token !== undefined ? o.token : await WT.tokHere(db, sv(WA_ACCESS_TOKEN)) }, o, { now, sendFail: false });
   try {
     const r = x.own === 'mgr' ? await doMgr(db, id, x, oo) : await doSec(db, id, x, oo);
     // עיבוד שהצליח (בלי שליחה שנכשלה בו) מאפס את מונה "שגיאות ברצף" – רק שגיאות רצופות עוצרות (33; ליקוי 5)
@@ -745,7 +759,7 @@ async function secSend(request, opts) {
   if (!(await countOut(db, now))) { await dRef.update({ st: 'fail' }); throw new HttpsError('resource-exhausted', 'הגעתם למספר ההודעות היוצאות המרבי להיום.', { reason: 'out-limit' }); }
   let r;
   try {
-    r = await (o.send || W.send)(o.token !== undefined ? o.token : sv(WA_ACCESS_TOKEN), cfg.pnid, dr.wa, tpl ? { tpl } : { text });
+    r = await (o.send || W.send)(o.token !== undefined ? o.token : await WT.tokHere(db, sv(WA_ACCESS_TOKEN)), cfg.pnid, dr.wa, tpl ? { tpl } : { text });
   } catch (e) {
     await dRef.update({ st: 'fail' });
     await db.collection('sec_log').doc().set(wlog(who.uid, 'mgr', 'sendFail', { tgt: id, note: String((e.details && e.details.reason) || 'error').slice(0, 30) }));
@@ -1084,7 +1098,7 @@ exports.secWaHook = onRequest({ region: LEGACY_REGION, secrets: [WA_APP_SECRET, 
     if (!res.headersSent) res.status(500).set('Content-Type', 'text/plain; charset=utf-8').send('error'); // Meta תנסה שוב; הכפולה תיעצר לפי מזהה ההודעה
   }
 });
-exports.secWaWork = onDocumentCreated({ document: 'sec_waq/{qid}', region: NEW_REGION, retry: false, timeoutSeconds: 180, memory: '512MiB', maxInstances: 3, secrets: [AI.GEMINI_API_KEY, WA_ACCESS_TOKEN] }, async (ev) => {
+exports.secWaWork = onDocumentCreated({ document: 'sec_waq/{qid}', region: NEW_REGION, retry: false, timeoutSeconds: 180, memory: '512MiB', maxInstances: 3, secrets: [AI.GEMINI_API_KEY, WA_ACCESS_TOKEN, WT.WA_TOK_KEY] }, async (ev) => {
   const s = ev.data;
   const d = s && s.data ? s.data() : null;
   if (!d || typeof d.biz !== 'string' || typeof d.id !== 'string' || !ID_RE.test(d.id)) return;
@@ -1092,7 +1106,7 @@ exports.secWaWork = onDocumentCreated({ document: 'sec_waq/{qid}', region: NEW_R
   try { if (d.inv === true) await require('./secretary-inv')._core.work(d.biz, d.id, {}); else await work(d.biz, d.id, {}); } finally { await s.ref.delete().catch(() => {}); }
 });
 exports.secInbox = onCall(wrap('secInbox', secInbox));
-exports.secSend = onCall({ secrets: [WA_ACCESS_TOKEN] }, wrap('secSend', (r) => secSend(r)));
+exports.secSend = onCall({ secrets: [WA_ACCESS_TOKEN, WT.WA_TOK_KEY] }, wrap('secSend', (r) => secSend(r)));
 exports.secWaCfg = onCall(wrap('secWaCfg', secWaCfg));
 exports.secAdminWa = onCall(wrap('secAdminWa', secAdminWa));
 
