@@ -23,7 +23,7 @@ const FM = () => require('./secretary-form');
 const { bad, pre } = C;
 
 const DAY_MAX = 10; // טפסי אתר ביום לעסק (הנחה בתוכנית, שאלה 7)
-const SCAN_MS = 45000, SHOT_MS = 45000, SUBMIT_MS = 85000, HTML_MAX = 1024 * 1024, ASK_N = 10;
+const SCAN_MS = 40000, SHOT_MS = 40000, SUBMIT_MS = 75000, HTML_MAX = 1024 * 1024, ASK_N = 10, GO_MS = 100000, MIN_MS = 15000; // GO_MS – מועד אחרון כולל לבקשה אחת של secMail (120 שניות)
 const FORM_HOST = /^(docs\.google\.com|forms\.gle|forms\.office\.com|forms\.microsoft\.com|tally\.so|([a-z0-9-]+\.)?(typeform|jotform|wufoo|surveymonkey|formstack|cognitoforms)\.com)$/;
 const FORM_WORD = /(טופס|טפסים|שאלון|הרשמה|למלא|מילוי|form|survey|register|apply)/i;
 // בדיקות בלבד: browser(op, body) במקום הקריאה ל-secFormWeb; fetch – במקום fetch של W1; lookup – במקום DNS
@@ -66,11 +66,11 @@ async function dayTake(db, now) {
 const whyTxt = (w) => W.WHY[w] || 'האתר לא נתמך';
 
 // ---------- הקריאה לדפדפן (secFormWeb בקבוצה forms) ----------
-// אימות: אסימון זהות מהמטא־דאטה של Google עם audience = כתובת הפונקציה (הצד השני בודק שזה אותו חשבון שירות). בלי סוד משותף.
+// אימות: אסימון זהות מהמטא־דאטה של Google עם audience = כתובת הפונקציה. בצד השני: Cloud Run מתיר רק את FORMS_CALLER_SA (invoker), והקוד בודק שוב שזה החשבון הזה. בלי סוד משותף.
 // לא פרוס / לא זמין (404, אין מטא־דאטה – למשל באמולטור) → { stop:'no-browser' } – לא נשלח כלום. תקלה אחרת → { err }
 const AUD = () => process.env.SEC_FORMS_URL || 'https://europe-west1-' + (process.env.GCLOUD_PROJECT || '') + '.cloudfunctions.net/secFormWeb';
 async function browser(op, body, ms) {
-  if (_t.browser) return _t.browser(op, body);
+  if (_t.browser) return _t.browser(op, body, ms);
   const url = AUD();
   let tok;
   try {
@@ -80,7 +80,7 @@ async function browser(op, body, ms) {
   } catch (e) { return { ok: false, stop: 'no-browser' }; }
   let r;
   try {
-    r = await fetch(url, { method: 'POST', redirect: 'error', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ op }, body)), signal: AbortSignal.timeout(ms) });
+    r = await fetch(url, { method: 'POST', redirect: 'error', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ op, ms }, body)), signal: AbortSignal.timeout(ms + 8000) }); // ms – זמן הריצה בדפדפן; +8 שניות לעלייה ולתשובה
   } catch (e) {
     const sent = !(e && e.cause && /ENOTFOUND|ECONNREFUSED|EAI_AGAIN/.test(String(e.cause.code || ''))); // לא הגיע בכלל → בטוח שלא נשלח
     return { ok: false, err: sent ? 'net' : 'no-browser', stop: sent ? '' : 'no-browser', clicked: sent ? undefined : false };
@@ -223,13 +223,15 @@ async function go(who, db, id, f, input, now) {
   if (await stopOn(db)) throw pre('stop', '"עצור הכל" מופעל – המזכירה לא נכנסת לאתרים');
   const c = W.urlCheck(f.src && f.src.u);
   if (!c.ok || c.host !== f.src.host) throw pre('form-bad', 'הקישור לא תקין: ' + whyTxt(c.why));
-  if (!(await dayTake(db, now))) throw pre('day-cap', 'הגעתם למכסה היומית של טפסים באתר (' + DAY_MAX + ' ביום)');
+  const dl = now + GO_MS; // סבב 2: מועד אחרון כולל – טעינה + מודל + צילום בתוך הבקשה של secMail
+  const dc = await db.doc('sec_cfg/fweb_day').get(); // בדיקה מוקדמת; הספירה עצמה (בטרנזקציה) רק אחרי שהטעינה הצליחה להגיע לאתר
+  if (dc.exists && dc.get('d') === C.dayKey(now) && (dc.get('n') || 0) >= DAY_MAX) throw pre('day-cap', 'הגעתם למכסה היומית של טפסים באתר (' + DAY_MAX + ' ביום)');
   if (input.save === true) await addDom(db, who, c.host, now);
-  const dl = now + 100000;
-  let sc = await browser('scan', { url: c.url, allow: [c.host] }, SCAN_MS);
+  let sc = await browser('scan', { url: c.url, allow: [c.host] }, Math.min(SCAN_MS, dl - Date.now() - 50000));
   let nb = false;
   if (sc && sc.stop === 'no-browser') { nb = true; sc = await staticScan(c.url, c.host); }
   if (!sc || (!sc.fields && sc.err)) throw pre('busy', 'לא הצלחתי לטעון את האתר כרגע. נסו שוב בעוד דקה.');
+  if (!(await dayTake(db, now))) throw pre('day-cap', 'הגעתם למכסה היומית של טפסים באתר (' + DAY_MAX + ' ביום)');
   const raw = W.cleanFields(sc.fields || []);
   const stop = sc.stop || (raw.length ? '' : 'no-form');
   const web = { fp: sc.fp || '', why: stop, nb, title: W.clean(sc.title || '', 120), link: '', base: sc.base || '', ent: sc.ent || null, by: who.uid, at: now };
@@ -250,8 +252,9 @@ async function go(who, db, id, f, input, now) {
 
 // ---------- render: ערכים + צילום (או תשובות בלבד) ----------
 // מחזיר את מה ש-saveVer מצפה לו: { fields, ask, over, has, shot?:Buffer | ans:true, vsha, link? }
-async function render(db, f, now) {
+async function render(db, f, now, dl) {
   const I = FM()._in;
+  dl = dl || now + GO_MS;
   const src = await I.srcOf(db, now, { bank: f.bank === true });
   src.qa = f.qa || {};
   const r = FS.resolve(f.raw || [], f.map || {}, src, { bank: f.bank === true, sig: false });
@@ -262,7 +265,9 @@ async function render(db, f, now) {
   const base = { fields: r.fields.map(I.viewF), ask, over: [], has: src.has, vsha: W.valsSha(vals) };
   const w = f.web || {};
   if (w.why) return Object.assign(base, { ans: true, link: w.ent ? prefill(w.base, w.ent, r.fields) : '' });
-  const sh = await browser('shot', { url: f.src.u, allow: [f.src.host], fp: w.fp, vals }, SHOT_MS);
+  const left = dl - Date.now() - 8000;
+  if (left < MIN_MS) throw pre('busy', 'הטעינה לקחה יותר מדי זמן. לחצו שוב "לטעון את הטופס".');
+  const sh = await browser('shot', { url: f.src.u, allow: [f.src.host], fp: w.fp, vals }, Math.min(SHOT_MS, left));
   if (!sh || !sh.ok || !sh.shot) {
     if (sh && sh.stop === 'changed') throw pre('web-changed', 'הטופס באתר השתנה. טענו אותו מחדש');
     if (sh && sh.stop) throw pre('web-stop', 'לא הצלחתי למלא את הטופס באתר: ' + whyTxt(sh.stop));

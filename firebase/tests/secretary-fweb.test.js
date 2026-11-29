@@ -64,8 +64,8 @@ const FP = 'a'.repeat(64);
 let BR;
 function brReset(o) {
   BR = Object.assign({ calls: [], scan: { ok: true, fields: FIELDS, fp: FP, title: 'טופס ספק', host: 'forms.example.com' }, fp: FP, submit: null }, o || {});
-  WEB._t.browser = async (op, body) => {
-    BR.calls.push({ op, body: JSON.parse(JSON.stringify(body)) });
+  WEB._t.browser = async (op, body, ms) => {
+    BR.calls.push({ op, body: JSON.parse(JSON.stringify(body)), ms });
     if (op === 'scan') return BR.scan;
     if (body.fp !== BR.fp) return { ok: false, stop: 'changed', clicked: false };
     if (op === 'shot') return { ok: true, fp: BR.fp, shot: JPG.toString('base64') };
@@ -139,6 +139,8 @@ describe('(א) הזרימה המלאה: קישור → אישור אתר → ט�
     const g = await sm(M1, { op: 'fOpt', id: x.id, ver: 0, web: 'go', save: true });
     assert.ok(g.ok, g.msg);
     assert.deepEqual(BR.calls.map((c) => c.op), ['scan', 'shot']);
+    // סבב 2: מועד אחרון כולל – הטעינה והצילום (כל אחד + 8 שניות לעלייה) בתוך 100 השניות, מתחת ל-120 של secMail
+    assert.ok(BR.calls[0].ms <= 40000 && BR.calls[1].ms <= 40000 && BR.calls[0].ms + BR.calls[1].ms + 16000 <= 100000, JSON.stringify(BR.calls.map((c) => c.ms)));
     assert.deepEqual(BR.calls[0].body, { url: URL1, allow: ['forms.example.com'] });
     assert.deepEqual(BR.calls[1].body.vals, { w1: 'לארג׳ פעמי בע"מ', w2: '515555555' }, 'רק ערכים ודאיים; בנק בלי מתג – לא');
     assert.equal(BR.calls[1].body.fp, FP);

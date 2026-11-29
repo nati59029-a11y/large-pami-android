@@ -168,7 +168,7 @@ const viewF = (f) => {
 };
 // f: מסמך sec_form (raw, map, qa, skip, mode, kind, src, sig, bank). מחזיר את השדות החדשים + הקובץ (לא שומר)
 async function render(db, f, now, dl) { // dl – מועד אחרון לתהליך הנפרד (מתחת ל-120 השניות של secMail)
-  if (f.kind === 'web') return WEB().render(db, f, now); // טופס באתר: צילום בדפדפן (או תשובות בלבד)
+  if (f.kind === 'web') return WEB().render(db, f, now, dl); // טופס באתר: צילום בדפדפן (או תשובות בלבד)
   const so = { deadline: dl || Date.now() + 60000 };
   const src = await srcOf(db, now, { bank: f.bank === true, sig: f.sig === true });
   src.qa = f.qa || {};

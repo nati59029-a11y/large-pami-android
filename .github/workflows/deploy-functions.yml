@@ -7,6 +7,10 @@
 # The separate codebase "forms" (firebase/functions-forms: secFormWeb – headless browser for web forms, 2GiB) is deployed ONLY when the
 # "forms" box is ticked (29.11.2026). Without it nothing changes: the names above deploy from the default codebase only (functions:<name>),
 # and firebase-tools prepares only the codebases that were asked for.
+# forms needs two repository variables (Settings -> Secrets and variables -> Actions -> Variables), set by the owner after creating the account in IAM:
+#   FORMS_RUN_SA    – a dedicated service account WITHOUT roles that secFormWeb runs as (…@<project>.iam.gserviceaccount.com)
+#   FORMS_CALLER_SA – the service account secMail runs as (the only one allowed to invoke secFormWeb – Cloud Run invoker, not allUsers)
+# Missing / invalid / equal → the run stops before anything is deployed. They are written only to firebase/functions-forms/.env.<project> on the runner.
 name: Deploy Firebase Functions
 
 on:
@@ -54,6 +58,8 @@ jobs:
         env:
           IN: ${{ inputs.functions }}
           FORMS: ${{ inputs.forms && 'true' || 'false' }}
+          FORMS_RUN_SA: ${{ vars.FORMS_RUN_SA }}
+          FORMS_CALLER_SA: ${{ vars.FORMS_CALLER_SA }}
         run: |
           LIST=""
           for f in $(echo "$IN" | tr ',' ' '); do
@@ -62,7 +68,12 @@ jobs:
             LIST="${LIST:+$LIST,}functions:$f"
           done
           ALL="$LIST"
-          [ "$FORMS" != "true" ] || ALL="${ALL:+$ALL,}functions:forms:secFormWeb"
+          if [ "$FORMS" = "true" ]; then
+            echo "$FORMS_RUN_SA" | grep -Eq '^[a-z0-9-]{6,30}@[a-z0-9-]+\.iam\.gserviceaccount\.com$' || { echo "::error::forms: repository variable FORMS_RUN_SA is missing or not a dedicated service account (…@<project>.iam.gserviceaccount.com)"; exit 1; }
+            echo "$FORMS_CALLER_SA" | grep -Eq '^[a-z0-9-]{6,63}@([a-z0-9-]+\.iam|developer|appspot)\.gserviceaccount\.com$' || { echo "::error::forms: repository variable FORMS_CALLER_SA (the service account of secMail) is missing or invalid"; exit 1; }
+            [ "$FORMS_RUN_SA" != "$FORMS_CALLER_SA" ] || { echo "::error::forms: FORMS_RUN_SA must be a separate account, not the one secMail runs as"; exit 1; }
+            ALL="${ALL:+$ALL,}functions:forms:secFormWeb"
+          fi
           [ -n "$ALL" ] || { echo "::error::No function name given"; exit 1; }
           echo "only=$LIST" >> "$GITHUB_OUTPUT"
           echo "all=$ALL" >> "$GITHUB_OUTPUT"
@@ -84,6 +95,9 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           ONLY: ${{ steps.names.outputs.all }}
           HAS_DEFAULT: ${{ steps.names.outputs.only != '' && 'true' || 'false' }}
+          FORMS: ${{ inputs.forms && 'true' || 'false' }}
+          FORMS_RUN_SA: ${{ vars.FORMS_RUN_SA }}
+          FORMS_CALLER_SA: ${{ vars.FORMS_CALLER_SA }}
           INDEXES: ${{ inputs.indexes && 'true' || 'false' }}
         run: |
           umask 077
@@ -100,6 +114,10 @@ jobs:
             const add=[];for(const x of P){if(x.constructor.name==='SecretParam'||have.has(x.name))continue;const d=(x.options||{}).default;if(d===undefined){console.error('::error::No value and no default for '+x.name);process.exit(1)}if(typeof d==='object'){console.error('::error::Param '+x.name+' has a non-literal default');process.exit(1)}add.push(x.name+'='+String(d))}
             if(add.length){fs.appendFileSync('.env.'+process.argv[1],'\\n'+add.join('\\n')+'\\n');console.log('Defaults used for: '+add.map(a=>a.split('=')[0]).join(', '))}
           " "$PROJECT")
+          # forms: the two accounts (checked in the names step) go only to a file on this runner, never to the repository
+          if [ "$FORMS" = "true" ]; then
+            printf 'FORMS_RUN_SA=%s\nFORMS_CALLER_SA=%s\n' "$FORMS_RUN_SA" "$FORMS_CALLER_SA" > "functions-forms/.env.$PROJECT"
+          fi
           if [ "$INDEXES" = "true" ]; then
             node -e "const j=JSON.parse(require('fs').readFileSync('firebase.json'));if(!j.firestore||j.firestore.indexes!=='firestore.indexes.json'){console.error('::error::firebase.json does not point to firestore.indexes.json');process.exit(1)}JSON.parse(require('fs').readFileSync('firestore.indexes.json'))"
             GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@15.34.1 deploy --only firestore:indexes --project "$PROJECT" --non-interactive

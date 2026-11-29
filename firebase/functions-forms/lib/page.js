@@ -3,11 +3,13 @@
 //   scan   – טוען את העמוד, ממפה את השדות של הטופס (תוויות, סוגים, חובה, אפשרויות), מחשב טביעת מבנה. עצירות → { stop, fields } (השדות – לתשובות מוכנות)
 //   shot   – טוען מחדש, בודק שהטביעה זהה, ממלא (בלי ללחוץ שליחה) ומצלם את כל העמוד
 //   submit – טוען מחדש, בודק טביעה וחובה, ממלא, לוחץ על כפתור השליחה **של אותו טופס בלבד**, ומצלם את עמוד התוצאה. clicked:true = ייתכן שנשלח
-// הגנות: רק https; כל בקשה (גם משאבים וגם הפניות) עוברת בדיקה – כתובת IP פנימית / שם שמתפענח לכתובת פנימית נחסמים; העמוד הראשי רק בדומיין
-// שאושר (הפניה לאתר אחר → עצירה); בלי הורדות, בלי service workers, בלי הרשאות, חלונות נוספים נסגרים, דיאלוגים נדחים, הקשר חדש בכל ריצה; זמן מוגבל.
+// הגנות: כל חיבור (עמודים, משאבים, הפניות, fetch, WebSocket) עובר ב-proxy שבתוך התהליך (lib/proxy.js) ונבדק לפני שהוא נפתח – רק https,
+// בלי כתובת פנימית / metadata, חיבור רק ל-IP שנבדק. העמוד הראשי רק בדומיין שאושר (הפניה לאתר אחר → עצירה). בצילום ובמילוי – הרשת מנותקת לגמרי;
+// בשליחה הרשת נפתחת רק ללחיצה, ובקשה שאינה GET רק לדומיין שאושר. בלי הורדות, בלי service workers, בלי הרשאות, חלונות נוספים נסגרים,
+// דיאלוגים נדחים, הקשר חדש בכל ריצה; זמן מוגבל.
 // תוכן העמוד הוא מידע בלבד: הקוד ממלא רק שדות גלויים של הטופס שנבחר, ולוחץ רק על כפתור השליחה שלו. אין ניווט אחר ואין לחיצות אחרות.
-const dns = require('node:dns');
 const G = require('./guard');
+const PX = require('./proxy');
 
 const NAV_MS = 25000, IDLE_MS = 6000, AFTER_MS = 15000, SHOT_H = 6000, SHOT_MAX = 3 * 1024 * 1024, TEXT_MAX = 400;
 const PAY_HOST = /(^|\.)(stripe\.com|paypal\.com|braintreegateway\.com|adyen\.com|checkout\.com|tranzila\.com|cardcom\.solutions|cardcom\.co\.il|meshulam\.co\.il|grow\.link|payplus\.co\.il|pelecard\.biz|isracard\.co\.il|creditguard\.co\.il|hyp\.co\.il|yaadpay\.co\.il|icredit\.co\.il|squareup\.com)$/;
@@ -101,14 +103,6 @@ function EXTRACT() {
 /* eslint-enable no-undef */
 
 // ---------- ניקוי ----------
-const NS = { lookup: (h) => dns.promises.lookup(h, { all: true, verbatim: true }) };
-async function hostBad(host, o, cache) {
-  if (cache.has(host)) return cache.get(host);
-  let bad = true;
-  try { const a = await (o.lookup || NS.lookup)(host); bad = !Array.isArray(a) || !a.length || a.some((x) => G.ipBad(x && x.address)); } catch (e) { bad = true; }
-  cache.set(host, bad);
-  return bad;
-}
 function dateIso(v) {
   const s = String(v || '').trim();
   let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); if (m) return s;
@@ -136,54 +130,64 @@ function checkReq(b, o) {
 
 // ---------- ריצה ----------
 // launch() → browser של Playwright. o: { lookup, ports, ignoreTls (בדיקות בלבד), ms (זמן כולל) }
+// סבב 2 (ליקוי 1): הדגלים של Chromium – רשימה שלנו, לא chromium.args של sparticuz (שכוללים --disable-web-security,
+// --allow-running-insecure-content ו---disable-site-isolation-trials). נשאר רק מה שנדרש כדי לרוץ ב-Cloud Run (בלי sandbox של מערכת ההפעלה,
+// בלי GPU), ובלי WebRTC שעוקף את ה-proxy. אותם דגלים בדיוק בבדיקות (sec-web-browser.test.js).
+const ARGS = Object.freeze(['--no-sandbox', '--disable-setuid-sandbox', '--no-zygote', '--disable-dev-shm-usage', '--disable-gpu', '--disable-3d-apis', '--in-process-gpu',
+  '--font-render-hinting=none', '--disk-cache-size=33554432', '--no-default-browser-check', '--no-first-run', '--no-pings', '--disable-domain-reliability',
+  '--disable-background-networking', '--disable-component-update', '--disable-sync', '--dns-prefetch-disable', '--disable-print-preview', '--disable-features=AudioServiceOutOfProcess',
+  '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--webrtc-ip-handling-policy=disable_non_proxied_udp']);
+// אפשרויות ההפעלה: כל התעבורה דרך ה-proxy שבתוך התהליך, גם ל-loopback (<-loopback> מבטל את העקיפה המובנית של Chrome)
+const launchOpts = (executablePath, proxyUrl) => ({ executablePath, args: ARGS.slice(), headless: true, proxy: { server: proxyUrl, bypass: '<-loopback>' } });
+
+// launch(proxyUrl) → browser של Playwright (עם launchOpts). o: { lookup, ports, dial (בדיקות בלבד), ignoreTls (בדיקות בלבד), ms }
 async function run(launch, body, o) {
   o = o || {};
   const q = checkReq(body, o);
   if (q.stop) return { ok: false, stop: q.stop };
-  const ms = Math.min(Number(o.ms) || 70000, 80000);
-  let browser = null, timer = null;
-  const st = { stop: '', clicked: false };
+  const ms = Math.max(10000, Math.min(Number(body && body.ms) || Number(o.ms) || 70000, Number(o.ms) || 80000, 80000));
+  let browser = null, timer = null, px = null;
+  const st = { stop: '', clicked: false, locked: false, dead: false, navTry: false, out: false };
   const work = (async () => {
-    browser = await launch();
+    px = await PX.start({ lookup: o.lookup, ports: o.ports, dial: o.dial });
+    browser = await launch(px.url);
     const ctx = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block', ignoreHTTPSErrors: o.ignoreTls === true, viewport: { width: 900, height: 1200 }, locale: 'he-IL', permissions: [], bypassCSP: false, javaScriptEnabled: true });
-    const cache = new Map();
     const page = await ctx.newPage();
     const ports = (o.ports || [443]).map(String);
+    // שכבה שנייה (מעל ה-proxy): נעילה, דומיין העמוד הראשי, ובשלב השליחה – בקשה שאינה GET רק לדומיין שאושר
     await ctx.route('**/*', async (route) => {
       const r = route.request();
-      const u = r.url();
       let x = null;
-      try { x = new URL(u); } catch (e) { x = null; }
-      if (x && (x.protocol === 'data:' || x.protocol === 'blob:')) return route.continue();
+      try { x = new URL(r.url()); } catch (e) { x = null; }
       const main = r.isNavigationRequest() && r.frame() === page.mainFrame();
+      if (st.locked) { if (main) st.navTry = true; return route.abort('blockedbyclient'); }
+      if (x && (x.protocol === 'data:' || x.protocol === 'blob:')) return route.continue();
       const stop = (why) => { if (main && !st.stop) st.stop = why; return route.abort('blockedbyclient'); };
       if (!x || x.protocol !== 'https:' || x.username || x.password) return stop(main ? 'redir' : 'internal');
       if (!(x.port === '' ? ports.includes('443') : ports.includes(x.port))) return stop('internal');
       const h = x.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-      if (G.isIp(h)) { if (G.ipBad(h)) return stop('internal'); } else if (await hostBad(h, o, cache)) return stop('internal');
+      if (G.isIp(h) && G.ipBad(h)) return stop('internal');
       if (main && !G.hostAllowed(h, q.allow)) return stop('redir');
+      if (st.out && r.method() !== 'GET' && !G.hostAllowed(h, q.allow)) return route.abort('blockedbyclient');
       return route.continue();
     });
-    // Playwright לא מעביר הפניות (3xx) דרך route – כל הפניה נבדקת כאן: יעד פנימי → הריצה נעצרת ושום תוכן לא חוזר.
-    // (בקשה כזו כבר יצאה מהדפדפן, אבל בלי כותרות מיוחדות – שרת המטא־דאטה של Google דורש Metadata-Flavor ולא עונה לה.)
-    ctx.on('request', (r) => {
-      if (!r.redirectedFrom()) return;
-      let h = '';
-      try { const x = new URL(r.url()); if (x.protocol !== 'https:') { st.stop = st.stop || 'internal'; return; } h = x.hostname.toLowerCase().replace(/^\[|\]$/g, ''); } catch (e) { st.stop = st.stop || 'internal'; return; }
-      if (G.isIp(h)) { if (G.ipBad(h)) st.stop = st.stop || 'internal'; return; }
-      hostBad(h, o, cache).then((b) => { if (b) st.stop = st.stop || 'internal'; });
-    });
+    page.on('request', (r) => { if (st.locked && r.isNavigationRequest() && r.frame() === page.mainFrame()) st.navTry = true; });
     page.on('download', (d) => { st.stop = st.stop || 'download'; d.cancel().catch(() => {}); });
     page.on('dialog', (d) => d.dismiss().catch(() => {}));
     ctx.on('page', (p) => { if (p !== page) p.close().catch(() => {}); });
+    const internal = () => px.denied.some((d) => d.why === 'internal');
+    const lock = async () => { st.locked = true; px.lock(); await ctx.setOffline(true); };
     let resp = null;
-    try { resp = await page.goto(q.url, { waitUntil: 'domcontentloaded', timeout: NAV_MS }); } catch (e) { return { ok: false, stop: st.stop || (/timeout/i.test(String(e && e.message)) ? 'time' : 'load') }; }
+    try { resp = await page.goto(q.url, { waitUntil: 'domcontentloaded', timeout: NAV_MS }); } catch (e) { return { ok: false, stop: st.stop || (internal() ? 'internal' : /timeout/i.test(String(e && e.message)) ? 'time' : 'load') }; }
     await page.waitForLoadState('networkidle', { timeout: IDLE_MS }).catch(() => {});
     if (st.stop) return { ok: false, stop: st.stop };
+    if (internal()) return { ok: false, stop: 'internal' }; // העמוד ניסה להגיע לכתובת פנימית (נחסם ב-proxy לפני החיבור) – לא ממשיכים איתו
     let fh = '';
     try { fh = new URL(page.url()).hostname; } catch (e) { fh = ''; }
     if (!G.hostAllowed(fh, q.allow)) return { ok: false, stop: 'redir' };
     if (!resp || resp.status() >= 400) return { ok: false, stop: 'load' };
+    // סבב 2 (ליקוי 2): במצב צילום ושליחה – ניתוק מלא של הרשת לפני המיפוי והמילוי (proxy נעול + offline + route חוסם הכול וכל ניווט)
+    if (q.op !== 'scan') await lock();
     const ex = await page.evaluate(EXTRACT);
     const fr = page.frames().map((f) => f.url());
     if (fr.some((u) => CAP_RE.test(u))) ex.captcha = true;
@@ -201,11 +205,16 @@ async function run(launch, body, o) {
     const vals = G.cleanVals(q.vals, fields);
     if (q.op === 'submit' && fields.some((f) => f.req && !(vals[f.id] && vals[f.id].trim()))) return Object.assign({ ok: false, stop: 'req' }, base);
     const fe = await fill(page, fields, vals, ex.kinds || {});
+    await page.waitForTimeout(300); // סקריפטים של oninput / onchange – רצים כשהרשת מנותקת
+    if (st.navTry) return Object.assign({ ok: false, stop: 'auto' }, base); // האתר מנסה לשלוח / לנווט לבד בזמן ההקלדה – לא ממשיכים
     if (fe) return Object.assign({ ok: false, stop: 'fill', bad: fe }, base);
     if (q.op === 'shot') return Object.assign({ ok: true, shot: await shot(page) }, base);
-    // submit: רק כפתור השליחה שסומן בתוך אותו טופס
+    // submit: הרשת נפתחת רק עכשיו, ורק כפתור השליחה שסומן בתוך אותו טופס. בקשה שאינה GET – רק לדומיין שאושר
+    if (st.dead) return Object.assign({ ok: false, stop: 'time' }, base);
+    st.out = true; st.locked = false; px.unlock(); await ctx.setOffline(false);
     const sb = page.locator('[data-lpw-sub="1"]').first();
     const before = page.url();
+    if (st.dead) return Object.assign({ ok: false, stop: 'time' }, base);
     st.clicked = true;
     await sb.click({ timeout: 8000, noWaitAfter: true });
     await page.waitForLoadState('domcontentloaded', { timeout: AFTER_MS }).catch(() => {});
@@ -215,16 +224,19 @@ async function run(launch, body, o) {
     try { ah = new URL(page.url()).hostname; } catch (e) { ah = ''; }
     const text = G.clean(await page.evaluate(() => String((document.body && document.body.innerText) || '')).catch(() => ''), TEXT_MAX);
     const still = await page.locator('[data-lpw-sub="1"]').count().catch(() => 0);
-    const res = !st.stop && G.hostAllowed(ah, q.allow) && (page.url() !== before || !still || OK_RE.test(text)) ? 'sent' : 'unsure';
+    const res = !st.stop && !internal() && G.hostAllowed(ah, q.allow) && (page.url() !== before || !still || OK_RE.test(text)) ? 'sent' : 'unsure';
     return { ok: true, clicked: true, res, why: st.stop || '', text, host: ah, shot: await shot(page).catch(() => '') };
   })();
   try {
-    return await Promise.race([work, new Promise((ok) => { timer = setTimeout(() => ok({ ok: false, stop: 'time', clicked: st.clicked }), ms); })]);
+    // תם הזמן: dead נבדק מיד לפני הלחיצה – אחרי שהוחזר "לא נלחץ", העבודה לא תלחץ (סבב 2, הערה)
+    return await Promise.race([work, new Promise((ok) => { timer = setTimeout(() => { st.dead = true; ok({ ok: false, stop: 'time', clicked: st.clicked }); }, ms); })]);
   } catch (e) {
     return { ok: false, stop: st.stop || 'load', clicked: st.clicked };
   } finally {
     clearTimeout(timer);
+    st.dead = true;
     if (browser) await browser.close().catch(() => {});
+    if (px) await px.close().catch(() => {});
     work.catch(() => {});
   }
 }
@@ -259,4 +271,4 @@ async function shot(page) {
   return b.length > SHOT_MAX ? '' : b.toString('base64');
 }
 
-module.exports = { run, checkReq, dateIso, EXTRACT, NS };
+module.exports = { run, checkReq, dateIso, EXTRACT, ARGS, launchOpts };

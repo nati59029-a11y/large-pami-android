@@ -8,27 +8,25 @@ const NAME = 'secFormWeb';
 const projectId = () => process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || (() => { try { return JSON.parse(process.env.FIREBASE_CONFIG || '{}').projectId || ''; } catch (e) { return ''; } })();
 const audOf = () => 'https://' + REGION + '-' + projectId() + '.cloudfunctions.net/' + NAME;
 
-let SA = null;
-async function myEmail() { // חשבון השירות שהפונקציה רצה בו (משרת המטא־דאטה)
-  if (SA) return SA;
-  const r = await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/email', { headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(3000) });
-  if (!r.ok) throw new Error('metadata');
-  SA = (await r.text()).trim().toLowerCase();
-  return SA;
-}
+// סבב 2 (ליקוי 3): הפונקציה רצה בחשבון שירות ייעודי בלי הרשאות (FORMS_RUN_SA), ומקבלת קריאות רק מחשבון השירות של secMail (FORMS_CALLER_SA).
+// שתי הכתובות מגיעות מ-.env.<project> שתהליך הפריסה כותב (deploy-functions.yml – בלעדיהן הפריסה של forms נעצרת). חסר → כל קריאה נדחית.
+const SA_RE = /^[a-z0-9-]{6,63}@([a-z0-9-]+\.iam|developer|appspot)\.gserviceaccount\.com$/;
+const callerSa = () => { const v = String(process.env.FORMS_CALLER_SA || '').trim().toLowerCase(); return SA_RE.test(v) ? v : ''; };
 let OC = null;
 async function verify(tok) {
+  const want = callerSa();
+  if (!want) return false;
   const { OAuth2Client } = require('google-auth-library');
   OC = OC || new OAuth2Client();
   const t = await OC.verifyIdToken({ idToken: tok, audience: audOf() });
   const p = t.getPayload() || {};
-  const me = await myEmail();
-  return p.email_verified === true && typeof p.email === 'string' && p.email.toLowerCase() === me;
+  return p.email_verified === true && typeof p.email === 'string' && p.email.toLowerCase() === want;
 }
-async function launch() {
+// סבב 2 (ליקוי 1): הדגלים שלנו (P.ARGS) – לא chromium.args של sparticuz; כל התעבורה דרך ה-proxy שבתוך התהליך
+async function launch(proxyUrl) {
   const chromium = (await import('@sparticuz/chromium')).default;
   const { chromium: pw } = require('playwright-core');
-  return pw.launch({ executablePath: await chromium.executablePath(), args: chromium.args, headless: true });
+  return pw.launch(P.launchOpts(await chromium.executablePath(), proxyUrl));
 }
 
 // deps (בדיקות): { verify, launch, run }
@@ -49,4 +47,4 @@ function handler(deps) {
   };
 }
 
-module.exports = { REGION, NAME, handler, audOf, verify, launch };
+module.exports = { REGION, NAME, SA_RE, handler, audOf, verify, launch, callerSa };
