@@ -61,6 +61,21 @@ try{if(!document.getElementById('sp-css')){const st=document.createElement('styl
 +'.sp-ok{color:var(--inc);font-weight:600}.sp-url{width:100%;direction:ltr;font-size:.8rem}'
 +'.sp-wt{border:1px solid var(--line);border-radius:10px;padding:6px 8px;margin:6px 0}.sp-wt b{display:block;margin-bottom:2px}'
 +'.sp-pdf{position:fixed;left:-10000px;top:0;width:760px;background:#fff;color:#000;direction:rtl;padding:16px;font-family:Arial,sans-serif}.sp-pdf *{color:#000!important;background:transparent!important;border-color:#999!important;box-shadow:none!important}.sp-pdf .btn,.sp-pdf .sp-acts{display:none!important}'
++'.spx{--sp1:#00a0e0;--sp2:#e6007e;--sp3:#ffd200;--sp4:#1b1d22;--sp1t:#0b1a22;--sp2t:#fff;--pr:var(--sp1);--pk:var(--sp2);--yl:var(--sp3)}'
++'.sp-cmyk{height:6px;border-radius:3px;margin:0 0 10px;background:linear-gradient(90deg,var(--sp4) 25%,var(--sp3) 25% 50%,var(--sp2) 50% 75%,var(--sp1) 75%)}'
++'.sp-hd{display:flex;align-items:center;gap:10px;margin:0 0 10px}.sp-logo{width:38px;height:38px;border-radius:12px;flex:none;background:conic-gradient(var(--sp1) 0 25%,var(--sp2) 0 50%,var(--sp3) 0 75%,var(--sp4) 0);display:grid;place-items:center}.sp-logo i{width:18px;height:18px;border-radius:50%;background:var(--card)}'
++'.sp-hd b{display:block;font-size:1.05rem}.sp-hd small{display:block;color:var(--mut);font-size:.78rem}'
++'.spx .sp-tabs .chip.on,html[data-ds] .spx .sp-tabs .chip.on{background:var(--sp1);border-color:var(--sp1);color:var(--sp1t)}'
++'.spx .sp-sum>div{border-top:4px solid var(--sp1)}.spx .sp-sum>div:nth-child(2){border-top-color:var(--sp2)}.spx .sp-sum>div:nth-child(3){border-top-color:var(--sp3)}.spx .sp-sum>div:nth-child(4){border-top-color:var(--ink)}'
++'.spx .sp-sum>div:nth-child(1){background:color-mix(in srgb,var(--sp1) 10%,var(--card))}.spx .sp-sum>div:nth-child(2){background:color-mix(in srgb,var(--sp2) 10%,var(--card))}.spx .sp-sum>div:nth-child(3){background:color-mix(in srgb,var(--sp3) 16%,var(--card))}.spx .sp-sum>div:nth-child(4){background:color-mix(in srgb,var(--ink) 7%,var(--card))}'
++'.spx .sp-tile{border-top-width:7px;background:color-mix(in srgb,var(--c,var(--line)) 11%,var(--card))}.spx .sp-tile.on{outline-width:3px;background:color-mix(in srgb,var(--c,var(--line)) 22%,var(--card))}'
++'.spx .sp-tile>div:first-child{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-size:1.5rem;background:color-mix(in srgb,var(--c,var(--line)) 24%,transparent)}'
++'html .spx .sp-tile,html[data-ds] .spx .sp-tile{border-top-color:var(--c,var(--line))}html[data-ds] .spx .sp-tile.on{outline-color:var(--c,var(--line))}'
++'.spx .sp-chips span{background:var(--card)}.spx .sp-pc{background:color-mix(in srgb,var(--c,var(--line)) 8%,var(--card))}'
++'.spx .btn:not(.g):not(.r):not(.sp-wa),html[data-ds] .spx .btn:not(.g):not(.r):not(.sp-wa){background:var(--sp1);border-color:var(--sp1);color:var(--sp1t)}'
++'.spx .btn.g,html[data-ds] .spx .btn.g{background:color-mix(in srgb,var(--sp2) 9%,var(--card));border:2px solid var(--sp2);color:var(--ink)}'
++'.spx .sp-acts .btn:not(.g):not(.r):not(.sp-wa):nth-child(even){background:var(--sp2);border-color:var(--sp2);color:var(--sp2t)}'
++'.spx .tag{color:var(--ink);background:color-mix(in srgb,var(--sp1) 18%,var(--card));border-color:var(--sp1)}.spx .tag.t1{background:color-mix(in srgb,var(--sp3) 40%,var(--card));border-color:var(--sp3)}.spx .tag.t3{background:color-mix(in srgb,var(--inc) 20%,var(--card));border-color:var(--inc)}.spx .tag.t4{background:color-mix(in srgb,var(--bad) 20%,var(--card));border-color:var(--bad)}'
 +'@media(min-width:901px){.sp-sum{grid-template-columns:repeat(4,minmax(0,1fr))}.sp-tabs .chip{flex:0 1 auto;padding:0 18px}.sp-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}'
 +'.sp-grid,#sp-cl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}.sp-grid .sp-pc{margin:0}'
 +'#sp-cl .sp-row{border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:10px}#sp-cl .sp-row:last-child{border:1px solid var(--line)}#sp-cl .empty{grid-column:1/-1}'
@@ -218,7 +233,9 @@ V.sp=()=>{const T='ספיישל פרינט';if(!on())return{t:T,h:'<div class="e
  const body=D.C?({home:vHome,cust:vCust,packs:vPacks,types:vTypes,print:vPrint,log:vLog,rep:vRep,mail:vMail}[tab]||vHome)():(D.err?'':'<div class="empty">טוען…</div>');
  const tabs=TABS.filter(t=>(t[0]!=='types'&&t[0]!=='mail')||mgr()).map(([k,i,l])=>`<button class="chip${tab===k?' on':''}" data-a="spTab" data-k="${k}" aria-pressed="${tab===k}">${i} ${l}</button>`).join('');
  setTimeout(()=>{try{if(tab==='print'){pfRestore();pvUpd()}if(tab==='packs')sellInfo();if(tab==='mail'&&!D.gmTry)gmStatus()}catch(e){}},0);
- return{t:T,s:'כרטיסיות הדפסה',h:head()+`<div class="sp-tabs" role="tablist">${tabs}</div>`+(tab==='home'||tab==='cust'||tab==='packs'?stats():'')+body}};
+ return{t:T,s:'כרטיסיות הדפסה',h:`<div class="spx"${spBr()}><div class="sp-cmyk"></div><div class="sp-hd"><span class="sp-logo"><i></i></span><div><b>${T}</b><small>כרטיסיות הדפסה</small></div></div>`+head()+`<div class="sp-tabs" role="tablist">${tabs}</div>`+(tab==='home'||tab==='cust'||tab==='packs'?stats():'')+body+'</div>'}};
+/* מיתוג עסק (--acc/--acc2 נקבעים על ה-root רק אם יש מיתוג): sp1/sp2 נלקחים מהם; צהוב ושחור נשארים מהמקור */
+function spBr(){try{const s=document.documentElement.style;return s.getPropertyValue('--acc')&&s.getPropertyValue('--acc2')?' style="--sp1:var(--acc);--sp2:var(--acc2);--sp1t:var(--onacc);--sp2t:var(--ink)"':''}catch(e){return''}}
 ACT.spTab=el=>{D.tab=TABS.some(t=>t[0]===el.dataset.k)?el.dataset.k:'home';if(D.tab==='mail'){D.gmTry=0;D.gmS=null;D.gmMsg=''}rerender();window.scrollTo(0,0)};
 ACT.spRe=()=>{D.err='';load(1);rerender()};
 const setTab=k=>{D.tab=k;rerender();window.scrollTo(0,0)};
