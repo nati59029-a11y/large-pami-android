@@ -186,7 +186,8 @@ async function grOpenId(id){id=String(id||'');if(!idOk(id))return;
   fsx('/grp/'+id).then(d=>{const n=gOf(d);if(!n.id||GR.c!==c)return;const ch=n.name!==c.g.name||n.ao!==c.g.ao||n.md!==c.g.md;['name','mem','ao','md','last'].forEach(k=>{c.g[k]=n[k]});if(ch&&cur().v==='grc'&&cur().a===id)rerender()}).catch(e=>{if(e&&(e.code===403||e.code===404)&&GR.c===c){c.err='הקבוצה לא זמינה';c.msgs=[];c.ready=0;c.stale=0;clearTimeout(c.tm);grPaint()}});return}
  try{const g2=gOf(await fsx('/grp/'+id));if(!g2.id)throw 0;GR.c=newC(id,g2);go('grc',id)}
  catch(e){toast(e&&e.offline?'אין חיבור לאינטרנט':'הקבוצה לא זמינה')}}
-window.GRP={n:()=>on()?GR.n:0,tick:grTick,off:()=>GR.off,open:grOpenId,kick:grKick,out:grOut};
+/* 29.11.2026: כיתוב על משבצת הקבוצות – "1 הודעה חדשה" / "N הודעות חדשות", ומתחת "ב-N קבוצות" כשההודעות בכמה קבוצות. ריק כשאין הודעות */const grLbl=()=>{if(!on()||!GR.n)return'';const k=(GR.L||[]).filter(g=>g.n>0).length,m=GR.n===1?'1 הודעה חדשה':GR.n+' הודעות חדשות';return`<small style="display:block;color:var(--bad);font-weight:800">${m}</small>${k>1?`<small style="display:block;color:var(--bad);font-weight:700">ב-${k} קבוצות</small>`:''}`};
+window.GRP={n:()=>on()?GR.n:0,lbl:grLbl,tick:grTick,off:()=>GR.off,open:grOpenId,kick:grKick,out:grOut};
 
 /* ---- שיחה ---- */
 const mineId=m=>m.by===SY.uid;
