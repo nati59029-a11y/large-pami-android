@@ -34,6 +34,10 @@ async function open(browser, www, S) {
   const notes = [{ id: 'n1', k: 'rem', typ: 'mq', title: 'המזכירה שואלת לגבי מייל', body: 'שאלה לגבי המייל מ-dana@firm.example: לשלוח קבלה?', mail: MID, at: now - 4e5, t: now - 4e5, seen: true, st: 'open', rep: 0, n: 1 },
     { id: 'n2', k: 'wa', typ: 'wa', title: 'המזכירה טיפלה לבד לפי כלל', body: 'הופקה חשבונית מס קבלה #1043 ללקוח דנה כהן על ₪1,170. אפשר לבטל את הכלל.', crule: 'c1', at: now - 3e5, t: now - 3e5, seen: true, st: 'open', rep: 0, n: 1 },
     { id: 'n3', k: 'wa', typ: 'wa', title: 'המזכירה לא הצליחה לטפל לבד', body: 'לא בוצע לבד: מצב חיסכון.', cmail: MID, at: now - 2e5, t: now - 2e5, seen: true, st: 'open', rep: 0, n: 1 }];
+  // שלב 6: "יש טופס במייל – למלא?" (שרת חדש בלבד: fmail / fk). S.noFm – שרת שלא שולח את השדות
+  const FB = 'במייל מ-דנה <dana@firm.example> בנושא "טופס הצטרפות לספקים – נא למלא ולהחזיר עד סוף השבוע" יש קובץ טופס (טופס_הצטרפות_לספקים_2026_גרסה_סופית.pdf).\nאם תבחרו "כן, למלא", המזכירה תכין את הטופס ותראה לכם אותו. שום דבר לא יישלח בלי אישור שלכם.';
+  notes.push(Object.assign({ id: 'n4', k: 'wa', typ: 'wa', title: 'יש טופס במייל – למלא?', body: FB, at: now - 1e5, t: now - 1e5, seen: false, st: 'open', rep: 0, n: 1, src: 'mail' }, S.noFm ? {} : { fmail: MID, fk: 'att' }),
+    Object.assign({ id: 'n5', k: 'wa', typ: 'wa', title: 'יש טופס במייל – למלא?', body: 'במייל יש קישור לטופס באתר docs.google.com.', at: now - 5e4, t: now - 5e4, seen: false, st: 'open', rep: 0, n: 1, src: 'mail' }, S.noFm ? {} : { fmail: MID, fk: 'url' }));
   const { ctx, page } = await H.newPage(browser, www, cfg, [], who);
   page.on('pageerror', (e) => errs.push(String(e && e.message || e)));
   const bad = (route, reason) => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'x', details: { reason } } }) });
@@ -190,6 +194,53 @@ const PNGP = Buffer.concat([PNG, Buffer.alloc(80)]);
     const g = all(bodies, (b) => b.op === 'thGo').pop();
     check('thGo נשלח עם fver של הגרסה שנצפתה', !!g && g[1].fver === S.form.ver && g[1].fver >= 3, g && g[1]);
     check('בלי שגיאות JS', errs.length === 0, errs);
+    await ctx.close();
+  }
+  // ---- שלב 6: התראת "יש טופס במייל – למלא?" ----
+  const goNotes = async (page) => { await page.evaluate(() => { if (document.getElementById('dlg').open) closeDlg(); go('sec'); }); await H.settle(page, 700); await page.click('#secTabs [data-v=notes]'); await H.settle(page, 700); };
+  {
+    const S = mkS();
+    const { ctx, page, bodies, errs } = await open(browser, www, S);
+    await goNotes(page);
+    await page.click('[data-a=secNOpen][data-id=n4]'); await H.settle(page, 700);
+    const t = await txt(page, '#secThFm');
+    check('התראת טופס: "כן, למלא" ו"לא", עם הסבר שלא יישלח בלי אישור', !!(await page.$('#secThFm [data-a=secThFmYes]')) && !!(await page.$('#secThFm [data-a=secThFmNo]')) && /בלי אישור/.test(t) && /קובץ טופס/.test(t), t);
+    check('התראת טופס: מטרות לחיצה 44px', (await small(page, '#dlg button')).length === 0, await small(page, '#dlg button'));
+    check('התראת טופס: בלי גלילה לרוחב (שם קובץ ארוך)', await noHs(page));
+    check('התראת טופס: כיוון RTL', await page.evaluate(() => getComputedStyle(document.getElementById('secThFm')).direction === 'rtl'));
+    check('לפני "כן": שום thPlan', !all(bodies, (b) => b.op === 'thPlan').length);
+    if (shots) await page.screenshot({ path: path.join(shots, 'form-ask-360.png') });
+    await page.click('#secThFm [data-a=secThFmYes]'); await H.settle(page, 1800);
+    const tp = all(bodies, (b) => b.op === 'thPlan');
+    check('"כן, למלא" → thPlan אחד עם מזהה המייל וההוראה הקבועה', tp.length === 1 && tp[0][1].id === MID && tp[0][1].note === 'למלא את הטופס שמצורף למייל', tp.map((b) => b[1]));
+    const p = await txt(page, '#dlg #secThBox');
+    check('אחרי "כן": התוכנית מוצגת בחלון (מילוי + שליחה), בלי ביצוע', /למלא את הטופס/.test(p) && !all(bodies, (b) => b.op === 'thGo').length && !(await page.$('#secThFm')), p.slice(0, 160));
+    check('אחרי "כן": מטרות לחיצה 44px ובלי גלילה לרוחב', (await small(page, '#dlg #secThBox button')).length === 0 && await noHs(page), await small(page, '#dlg #secThBox button'));
+    // "לא" על התראת הקישור
+    await goNotes(page);
+    await page.click('[data-a=secNOpen][data-id=n5]'); await H.settle(page, 700);
+    check('התראת קישור: "במייל יש קישור לטופס באתר"', /קישור לטופס באתר/.test(await txt(page, '#secThFm')));
+    await page.click('#secThFm [data-a=secThFmNo]'); await H.settle(page, 700);
+    check('"לא" → ההתראה סומנה כטופלה, בלי thPlan נוסף ובלי שינוי במייל', bodies.some((b) => b[0] === 'secNotes' && b[1].op === 'done' && b[1].id === 'n5') && all(bodies, (b) => b.op === 'thPlan').length === 1 && !all(bodies, (b) => b.op === 'done' || b.op === 'thNo').length);
+    check('בלי שגיאות JS', errs.length === 0, errs);
+    await ctx.close();
+  }
+  {
+    const S = mkS({ noFm: true });
+    const { ctx, page, errs } = await open(browser, www, S);
+    await goNotes(page);
+    await page.click('[data-a=secNOpen][data-id=n4]'); await H.settle(page, 700);
+    check('שרת ישן (בלי fmail): ההתראה מוצגת כרגיל, בלי כפתורי טופס', !(await page.$('#secThFm')) && /יש טופס במייל/.test(await txt(page, '#dlg')));
+    check('שרת ישן: בלי שגיאות JS', errs.length === 0, errs);
+    await ctx.close();
+  }
+  {
+    const S = mkS({ old: true });
+    const { ctx, page, bodies, errs } = await open(browser, www, S);
+    await goNotes(page); await tst(page);
+    await page.click('[data-a=secNOpen][data-id=n4]'); await H.settle(page, 700);
+    await page.click('#secThFm [data-a=secThFmYes]'); await H.settle(page, 900);
+    check('thPlan לא מוכר (bad-op): הודעה ברורה, הכפתור חוזר, בלי שגיאות', /עוד לא זמינה/.test(await toasts(page)) && !!(await page.$('#secThFm [data-a=secThFmYes]:not([disabled])')) && errs.length === 0, [await toasts(page), errs]);
     await ctx.close();
   }
   await browser.close();

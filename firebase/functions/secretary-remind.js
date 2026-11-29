@@ -28,7 +28,7 @@ const ST = require('./lib/sec-tools');
 const K = require('./lib/sec-know');
 const R = require('./lib/sec-remind');
 // מפתחות התראה (notifyMgrs) שמקורם במייל – ראו secretary-google.js
-const MAIL_KEYS = new Set(['gmailon', 'mailover', 'maillag', 'mailgap', 'mailskip', 'mailerr', 'mailheld', 'draftcap', 'mailask', 'ordre', 'ordauto', 'ordautono', 'ordauto-sent', 'clean', 'histcap']);
+const MAIL_KEYS = new Set(['gmailon', 'mailover', 'maillag', 'mailgap', 'mailskip', 'mailerr', 'mailheld', 'draftcap', 'mailask', 'ordre', 'ordauto', 'ordautono', 'ordauto-sent', 'clean', 'histcap', 'form']);
 const C = require('./secretary')._core;
 const { gate, logData, bad, pre, wrap } = C;
 
@@ -563,6 +563,9 @@ async function secNotes(request) {
       if (cr) o.crule = cr[1];
       const cn = /^cruleno\|(g[0-9a-f]{40})\|/.exec(String(x.key || ''));
       if (cn) o.cmail = cn[1];
+      // 29.11.2026 (מילוי טפסים שלב 6): "יש טופס במייל – למלא?" – מזהה המייל וסוג הטופס (קובץ / קישור), לכפתורים "כן, למלא" / "לא"
+      const fmk = /^form\|(g[0-9a-f]{40})\|(att|url)$/.exec(String(x.key || ''));
+      if (fmk) { o.fmail = fmk[1]; o.fk = fmk[2]; }
       // 23.11.2026: התראות מייל ו-Google נשמרות עם typ 'wa' (notifyMgrs) – המקור לפי תחילית המפתח, לסימון נכון ולכפתור "חיבור מחדש"
       const sk = /^([a-z-]+)\|/.exec(String(x.key || ''));
       if (sk && x.typ === 'wa') {

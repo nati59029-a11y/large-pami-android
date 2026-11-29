@@ -164,9 +164,19 @@ ACT.secThRuleOff=el=>{const rid=el.dataset.id;if(!rid)return;
  ask('לבטל את הכלל? המייל הבא מהלקוח לא יטופל לבד.',async()=>{try{await fnCall('secMail',{op:'cruleOff',id:rid});toast('הכלל בוטל');delete RL[rid];closeDlg();rerr()}
   catch(e){closeDlg();if(e&&e.reason==='bad-op'){RLOFF=true;return}toast(err(e))}},'לבטל את הכלל')};
 function noteH(n){if(!n||n.st==='done'||n.st==='gone')return '';
+ if(n.fmail&&can())return `<div class="card" id="secThFm" style="margin:8px 0" data-id="${E(n.id)}" data-m="${E(n.fmail)}" data-k="${n.fk==='url'?'url':'att'}"><b>יש טופס במייל – למלא?</b><p class="note" style="margin:4px 0 6px">${n.fk==='url'?'במייל יש קישור לטופס באתר.':'במייל יש קובץ טופס.'} אם תבחרו "כן, למלא", המזכירה תכין את הטופס ותראה לך אותו לפני הכול. שום דבר לא יישלח בלי אישור שלך.</p><div class="row">${bt('secThFmYes','כן, למלא')}${bt('secThFmNo','לא','btn g grow')}</div></div>`;
  if(n.crule&&!RLOFF)return `<div class="card" id="secThNoteR" style="margin:8px 0"><b>בוצע לבד לפי כלל</b><p class="note" style="margin:4px 0 6px">אם זה לא מה שרצית, אפשר לבטל את הכלל – המייל הבא מהלקוח כבר לא יטופל לבד.</p><button type="button" class="btn r w" data-a="secThRuleOff" data-id="${E(n.crule)}" style="min-height:44px">לבטל את הכלל</button></div>`;
  if(n.cmail)return `<div class="card" style="margin:8px 0"><button type="button" class="btn w" data-a="secThOpenMail" data-id="${E(n.cmail)}" style="min-height:44px">פתיחת התוכנית</button></div>`;
  return ''}
+/* מילוי טפסים שלב 6: התראת "יש טופס במייל – למלא?" (השרת: מפתח form|<mailId>|att/url → n.fmail, n.fk). "כן" = thPlan רגיל עם הוראה קבועה
+   (התוכנית מוצגת בחלון, והביצוע רק אחרי "לבצע"); "לא" = רק סימון ההתראה כטופלה – המייל עצמו לא משתנה */
+const FMN={att:'למלא את הטופס שמצורף למייל',url:'למלא את הטופס שבקישור במייל'};
+ACT.secThFmYes=async el=>{const b=document.getElementById('secThFm');if(!b)return;const id=b.dataset.m,nid=b.dataset.id;el.disabled=true;el.textContent='המזכירה מכינה את הטופס…';
+ try{const r=await fnCall('secMail',{op:'thPlan',id,note:FMN[b.dataset.k]||FMN.att});if(!r||!r.th)throw new Error('התוכנית לא הוכנה');SUP=true;
+  const o=st(id);o.th=r.th;o.edit=0;o.ctx='dlg';o.nid=nid;if(document.getElementById('secThFm')===b)b.outerHTML=`<div class="card" id="secThBox" data-id="${E(id)}" style="margin:8px 0">${viewH(id)}</div>`}
+ catch(e){el.disabled=false;el.textContent='כן, למלא';toast(e&&e.reason==='bad-op'?'האפשרות עוד לא זמינה בשרת. אפשר לפתוח את המייל ולמלא בעצמך':err(e))}};
+ACT.secThFmNo=async()=>{const b=document.getElementById('secThFm');if(!b)return;const nid=b.dataset.id;closeDlg();toast('בסדר, לא אמלא את הטופס');
+ try{await fnCall('secNotes',{op:'done',id:nid})}catch(e){}const x=X();if(x)x.nl=null;rerr()};
 ACT.secThOpenMail=el=>{const x=X(),id=el.dataset.id;if(!id||!x)return;closeDlg();x.nml=null;x.set=0;x.edit=0;x.mrv=0;x.tab='mail';x.ml={f:x.ml&&x.ml.f||'all',list:null,cur:id,card:null,clean:null};x.rep=null;go('sec')};
 function rulesH(cid){if(RLOFF||!cid)return '';const c=RL[cid];if(!c){rlLoad(cid);return ''}
  if(!c.rules||!c.rules.length)return '';
