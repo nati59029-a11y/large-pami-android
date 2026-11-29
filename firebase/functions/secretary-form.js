@@ -61,6 +61,24 @@ function safeErr(e) {
 
 // איזה קובץ מצורף הוא הטופס – בקוד, לפי שם הקובץ (לא המודל): הראשון מסוג נתמך
 function pickAtt(files) { return (Array.isArray(files) ? files : []).findIndex((f) => typeof f === 'string' && FORM_RE.test(f.trim())); }
+// שלב 6 (תיקון): הקובץ למילוי – (1) הקובץ שהזיהוי סימן (sec_in.fm, לפי שם), (2) קובץ נתמך יחיד, (3) תשובת המנהל לשאלה "איזה קובץ" (מספר או שם),
+// אחרת – שאלה למנהל עם רשימה ממוספרת. מחזיר { i } או { i:-1, ask }. בקוד בלבד (לא המודל, לא תוכן הקובץ)
+const PICK_Q = 'במייל יש כמה קבצים שאפשר למלא: ';
+function pickForm(files, fm, qa) {
+  const L = (Array.isArray(files) ? files : []).map((f, i) => ({ f: typeof f === 'string' ? f.trim() : '', i })).filter((x) => FORM_RE.test(x.f));
+  if (!L.length) return { i: -1 };
+  if (fm && fm.t === 'att' && typeof fm.fn === 'string') { const h = L.find((x) => x.f === fm.fn.trim()); if (h) return { i: h.i }; }
+  if (L.length === 1) return { i: L[0].i };
+  const last = Array.isArray(qa) && qa.length ? qa[qa.length - 1] : null;
+  if (last && typeof last.q === 'string' && last.q.startsWith(PICK_Q) && typeof last.a === 'string') {
+    const a = last.a.trim().toLowerCase();
+    const byName = L.filter((x) => a.includes(x.f.toLowerCase())).sort((p, q) => q.f.length - p.f.length);
+    if (byName.length && (byName.length === 1 || byName[0].f.length > byName[1].f.length)) return { i: byName[0].i };
+    const m = /^\D{0,20}?(\d{1,2})\D{0,20}$/.exec(a);
+    if (m && +m[1] >= 1 && +m[1] <= Math.min(L.length, 5)) return { i: L[+m[1] - 1].i };
+  }
+  return { i: -1, ask: PICK_Q + L.slice(0, 5).map((x, k) => (k + 1) + '. ' + x.f.slice(0, 60)).join(', ') + '. איזה מהם למלא? ענו במספר או בשם הקובץ.' };
+}
 // יעד לטופס (בשרת בלבד): כתובות מכרטיס הלקוח, והשולח עצמו רק אם הכתובת שלו מאומתת (DKIM/DMARC). לעולם לא כתובת מהטופס / מגוף המייל
 function formTo(th, card) {
   const L = S.cardMails(card);
@@ -379,4 +397,4 @@ async function send(who, db, ctx, a, sid, fileSend, now) {
   return { to: a.to, sent: true, already: r.already === true };
 }
 
-module.exports = { DAY_MAX, pickAtt, formTo, prep, formOp, goCheck, approve, send, render, TXT_FILL, TXT_ANS, FORM_SYS, _t };
+module.exports = { DAY_MAX, pickAtt, pickForm, formTo, prep, formOp, goCheck, approve, send, render, TXT_FILL, TXT_ANS, FORM_SYS, _t };

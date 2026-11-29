@@ -171,7 +171,9 @@ async function build(db, th, args) {
   const tgt = to.includes(from) ? from : to[0];
   if (!q && wantDoc && !tgt) q = 'ללקוח ' + (out.custN || '') + ' אין כתובת מייל בכרטיס, ולכן אין לאן לשלוח את המסמך. לשלוח לכתובת אחרת (צריך לעדכן אותה בכרטיס הלקוח) או רק להפיק?';
   const fto = wantForm ? FM().formTo(th, cd) : [];
-  const fi = wantForm ? FM().pickAtt(th.files) : -1;
+  const fp = wantForm ? FM().pickForm(th.files, th.fm, th.qa) : { i: -1 }; // שלב 6: הקובץ שהזיהוי סימן; כמה מתאימים – שאלה למנהל
+  const fi = fp.i;
+  if (!q && wantForm && fp.ask) q = fp.ask;
   if (!q && wantForm && fi < 0) q = 'לא מצאתי במייל קובץ טופס שאני יודעת למלא (PDF, תמונה, Word או Excel). מה לעשות?';
   if (!q && wantForm && !fto.length) q = 'הכתובת של השולח לא מאומתת ולא נמצאת בכרטיס לקוח, ולכן אין לאן לשלוח את הטופס. לעדכן את הכתובת בכרטיס הלקוח, או שתמלא בעצמך?';
   if (q) steps = [{ k: 'askMgr', a: { text: q } }];
@@ -211,7 +213,7 @@ function thOut(id, v) {
 const FORM_WHY = Object.freeze(Object.assign({}, require('./lib/sec-form-safe').WHY, { 'no-file': 'לא מצאתי את הקובץ המצורף', 'no-fields': 'לא מצאתי בקובץ שדות או שאלות למילוי', 'day-cap': 'הגעתם למכסה היומית של טפסים (' + require('./secretary-form').DAY_MAX + ' ביום)' }));
 async function plan(db, id, x, base, o) {
   const now = o.now;
-  const th = Object.assign({}, base, { in: id, thr: x.thr || '', from: G.addrOf(x.from), name: x.name || '', auth: x.auth === true, files: x.files || [] });
+  const th = Object.assign({}, base, { in: id, thr: x.thr || '', from: G.addrOf(x.from), name: x.name || '', auth: x.auth === true, files: x.files || [], fm: x.fm || null, qa: o.qa || [] });
   const r = o.pre || await aiPlan(db, o.xs, { note: o.note, qa: o.qa, ai: o.ai }); // o.pre – תשובת המודל שכבר התקבלה (כלל לקוח, שלב 5)
   if (r.saving) throw pre('saving', 'מצב חיסכון – הגעתם לתקרת העלות. אפשר לטפל במייל בעצמך.');
   // כלל לקוח (שלב 5): תיאור שורת החשבונית – הקבוע שהמנהל כתב בכלל (החלטת סבב 2), לא מה שהמודל הציע

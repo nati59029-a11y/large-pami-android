@@ -509,6 +509,32 @@ describe('(ו) שלב 6: זיהוי לבד "יש טופס – למלא?"', () =>
     assert.equal(z.fm.q, 'cap');
     assert.equal((await fNotes()).length, 2, 'מעל המכסה – בלי התראה');
   });
+  it('כמה קבצים: "כן" ממלא את הקובץ שהזיהוי סימן; בלי סימון וכמה מתאימים – שאלה למנהל, ואחרי התשובה – הקובץ שנבחר', async () => {
+    mock();
+    const pdf = await acroPdf();
+    const x = await inMail({ files: [{ name: 'חשבונית 77.pdf', mime: 'application/pdf', data: pdf }, { name: 'טופס הצטרפות.pdf', mime: 'application/pdf', data: pdf }] });
+    assert.equal(x.fm.fn, 'טופס הצטרפות.pdf');
+    const p = await sm(M1, { op: 'thPlan', id: x.id, note: 'למלא את הטופס שמצורף למייל' });
+    assert.ok(p.ok, p.msg);
+    assert.deepEqual(p.r.th.steps.map((v) => v.k), ['form', 'fsend', 'done']);
+    assert.equal(p.r.th.steps[0].a.src.i, 1, 'הקובץ שהזיהוי סימן, לא הראשון');
+    assert.equal((await get(`b/${A}/sec_form/${x.id}`)).src.fn, 'טופס הצטרפות.pdf');
+    // מייל בלי סימון (למשל "תטפלי בזה" ידני) עם שני קבצים מתאימים → שאלה, בלי פתיחה
+    const y = await mail({ thread: 'thrPick', files: [{ name: 'a.pdf', mime: 'application/pdf', data: pdf }, { name: 'b.pdf', mime: 'application/pdf', data: pdf }] });
+    const n0 = formReqs().length;
+    const q = await sm(M1, { op: 'thPlan', id: y.id, note: 'תמלאי את הטופס' });
+    assert.ok(q.ok, q.msg);
+    assert.equal(q.r.th.st, 'ask');
+    assert.match(q.r.th.q, /כמה קבצים.*1\. a\.pdf, 2\. b\.pdf/);
+    assert.equal(formReqs().length, n0, 'לא נפתח לפני התשובה');
+    assert.equal(await get(`b/${A}/sec_form/${y.id}`), null);
+    const an = await sm(M1, { op: 'thAns', id: y.id, ver: q.r.th.ver, a: '2' });
+    assert.ok(an.ok, an.msg);
+    assert.deepEqual(an.r.th.steps.map((v) => v.k), ['form', 'fsend', 'done']);
+    assert.equal(an.r.th.steps[0].a.src.i, 1);
+    assert.equal((await get(`b/${A}/sec_form/${y.id}`)).src.fn, 'b.pdf');
+    assert.equal(GO.state.sent.length, 0);
+  });
   it('formOf: רק לפי שם / סוג / מילים / קישור', () => {
     const f = CORE.formOf;
     assert.deepEqual(f('', '', [{ fn: 'Application Form.docx' }]), { t: 'att', fn: 'Application Form.docx' });
@@ -519,5 +545,12 @@ describe('(ו) שלב 6: זיהוי לבד "יש טופס – למלא?"', () =>
     assert.equal(f('', 'https://user:pw@forms.gle/x', []), null, 'קישור עם סיסמה – לא');
     assert.equal(f('', 'https://docs.google.com/document/d/1', []), null, 'מסמך גוגל רגיל – לא');
     assert.equal(f('', 'http://forms.gle/x', []), null, 'רק https');
+    const P = FM.pickForm, PQ = 'במייל יש כמה קבצים שאפשר למלא: 1. x';
+    assert.deepEqual(P(['a.pdf', 'b.docx'], { t: 'att', fn: 'b.docx' }), { i: 1 });
+    assert.deepEqual(P(['logo.gif', 'a.pdf'], null), { i: 1 }, 'נתמך יחיד');
+    assert.deepEqual(P(['a.pdf', 'b.pdf'], { t: 'att', fn: 'zzz.pdf' }).i, -1, 'סימון שלא נמצא + כמה → שאלה');
+    assert.deepEqual(P(['form.pdf', 'form.pdf.pdf'], null, [{ q: PQ, a: 'את form.pdf.pdf בבקשה' }]), { i: 1 }, 'לפי שם – הארוך שהתאים');
+    assert.equal(P(['a.pdf', 'b.pdf'], null, [{ q: 'שאלה אחרת', a: '2' }]).i, -1, 'רק תשובה לשאלת הבחירה');
+    assert.equal(P(['a.pdf', 'b.pdf'], null, [{ q: PQ, a: '7' }]).i, -1, 'מספר מחוץ לטווח');
   });
 });
