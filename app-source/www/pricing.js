@@ -167,7 +167,7 @@ try{window.addEventListener('online',()=>later(1000));setInterval(()=>{if(qGet()
 if(typeof V==='undefined'||typeof ACT==='undefined'||typeof INP==='undefined'||!window.PI||typeof PricingCalc==='undefined')return;
 const PC=PricingCalc,PI=window.PI,LOCK_MS=30*60e3;
 const BC_RE=/^[0-9A-Za-z-]{3,30}$/,ID_OK=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,40}$/.test(v);
-const KEYS=['n','bc','sku','qty','unit','pk','ct','cost','raw','chk','pid','nw','skip','price','wp','wpSrc','cto','nm','cat','sub'];/* cat/sub (26.11.2026) – קטגוריה ותת קטגוריה למוצר חדש; נשלחים רק כשהשרת מכיר אותם (e.cats) *//* nm – "שם במלאי" (שלב 2, 2026-11-14): שינוי שם; השם הקודם נשמר בשרת ככינוי */
+const KEYS=['n','bc','sku','qty','unit','pk','ct','cost','raw','chk','pid','nw','skip','price','wp','wpSrc','cto','nm','cat','sub','dn','dnN','up'];/* dn/dnN/up (29.11.2026): מי הוריד את המחיר (כרטיס עובד במשכורות) / עלייה – "במודע" (ok) או "צריך זיכוי" (cr); השרת מחליט לפי העלות במלאי *//* cat/sub (26.11.2026) – קטגוריה ותת קטגוריה למוצר חדש; נשלחים רק כשהשרת מכיר אותם (e.cats) *//* nm – "שם במלאי" (שלב 2, 2026-11-14): שינוי שם; השם הקודם נשמר בשרת ככינוי */
 const fnc=(n,d)=>{d=d&&typeof d==='object'?d:{};if(SY&&SY.sa&&SY.bizId&&!('bizId'in d))d=Object.assign({bizId:SY.bizId},d);return fnCall(n,d)};
 const rid=()=>{const a=new Uint8Array(12);crypto.getRandomValues(a);return 'r'+[...a].map(x=>x.toString(36).padStart(2,'0')).join('').slice(0,22)};
 const r2=x=>Math.round(x*100)/100,r3=x=>Math.round(x*1000)/1000;
@@ -206,6 +206,7 @@ try{if(!document.getElementById('pi-css')){const st=document.createElement('styl
 +'.pi-row>svg{width:20px;height:20px;color:var(--mut);transform:scaleX(-1);flex:none}.pi-row[disabled]{opacity:.78;cursor:not-allowed}.pi-hdr small{display:block;color:var(--mut)}'
 +'.pi-it{margin-bottom:10px}.pi-it>.li{margin-bottom:0}.pi-act{display:flex;gap:6px;margin-top:4px}.pi-act .btn{flex:1;min-width:0;min-height:36px;padding:0 8px;font-size:.82rem}'
 +'.pi-sl{max-height:55vh;overflow:auto;margin:8px 0}.pi-sl .li{min-height:44px;padding:8px 12px;margin-bottom:6px}'
++'.pil label.pf select{display:block;min-height:40px;width:100%;min-width:0;border-radius:10px;font-size:.95rem}.pil .pup{margin:0 0 6px}.pil .pup.need{outline:2px solid var(--bad);border-radius:10px;padding:2px 6px}'
 +'.pi-fin{margin-top:8px}.pil.sk{display:block;opacity:.55;padding:8px 10px}.pil.sk .hd{margin:0}';
 document.head.append(st)}}catch(e){}
 
@@ -288,7 +289,7 @@ function supSet(inv){const out=new Set(),n0=normSup(inv&&inv.sup),id=inv&&inv.su
 function supAlias(M,inv){try{const set=supSet(inv);if(!set.size)return;
  for(const m of M){if(!m||m.m||m.k!=='otherSup'||!Array.isArray(m.oth))continue;const j=m.oth.findIndex(o=>o&&set.has(normSup(o.sup)));if(j<0)continue;
   m.m=m.oth[j];m.k='bc';m.oth=m.oth.filter((o,k)=>k!==j)}}catch(x){}}
-function init(e,r){const inv=r.inv||{};e.inv=inv;e.cats=Array.isArray(r.cats)?r.cats:null;e.rev=Number.isInteger(r.rev)&&r.rev>=0?r.rev:0;e.gen=(e.gen||0)+1;e.vat=typeof r.vat==='number'?r.vat:PC.VAT0;e.ord=r.ord!==false;e.until=r.until||0;
+function init(e,r){const inv=r.inv||{};e.inv=inv;e.cats=Array.isArray(r.cats)?r.cats:null;e.sv=r.sav===1;e.rev=Number.isInteger(r.rev)&&r.rev>=0?r.rev:0;e.gen=(e.gen||0)+1;e.vat=typeof r.vat==='number'?r.vat:PC.VAT0;e.ord=r.ord!==false;e.until=r.until||0;
  e.M=Array.isArray(r.m)?r.m:[];e.S0=[];e.B=[];supAlias(e.M,inv);
  e.L=[];(Array.isArray(inv.lines)?inv.lines:[]).forEach((l0,i)=>{const l={};for(const k of KEYS)if(l0&&l0[k]!=null)l[k]=l0[k];e.L[i]=l;const m=e.M[i]||{};
   e.S0[i]=m.m&&['bc','sku','name','al'].includes(m.k)?m.k:(m.k==='pid'?'pid':'');
@@ -298,7 +299,7 @@ function init(e,r){const inv=r.inv||{};e.inv=inv;e.cats=Array.isArray(r.cats)?r.
   e.B[i]=l.unit==='ct'?{n:l.ct?l.qty/l.ct:l.qty,cp:l.ct&&l.cost!=null?l.cost*l.ct:null}:null})}/* שורת קרטונים: מספר הקרטונים ומחיר קרטון – לשינוי כמות בקרטון */
 /* השורות לשליחה (piDraft / piFinish): רק השדות שהשרת מכיר, בלי ערכים ריקים. עסק בלי הזמנות (מדף בלבד) – בלי כמות, מארז וקרטון (אין מלאי) */
 const NO_STOCK=['qty','pk','ct','wp','wpSrc','cto','nm'];
-function out(e){return e.L.map(l=>{const o={};for(const k of KEYS){const v=l[k];if(v==null||v==='')continue;if((k==='cat'||k==='sub')&&(!e.cats||!e.ord||l.pid))continue;if(!e.ord&&NO_STOCK.includes(k))continue;if(k==='nw'||k==='skip'){if(v===true)o[k]=true;continue}if(k==='cto'){if(e.ord&&typeof v==='boolean')o[k]=v;continue}
+function out(e){return e.L.map(l=>{const o={};for(const k of KEYS){const v=l[k];if(v==null||v==='')continue;if((k==='cat'||k==='sub')&&(!e.cats||!e.ord||l.pid))continue;if((k==='dn'||k==='dnN'||k==='up')&&(!e.sv||!e.ord||!l.pid))continue;if(!e.ord&&NO_STOCK.includes(k))continue;if(k==='nw'||k==='skip'){if(v===true)o[k]=true;continue}if(k==='cto'){if(e.ord&&typeof v==='boolean')o[k]=v;continue}
   if((k==='wp'||k==='wpSrc')&&!e.ord)continue;if(k==='bc'&&!BC_RE.test(v))continue;o[k]=v}if(!o.n)o.n='';if(e.ord&&o.qty==null)o.qty=0;return o})}
 PI.out=()=>E?out(E):null;
 async function start(id){const e={id,rq:rid(),busy:1};E=e;
@@ -343,8 +344,17 @@ function tagH(e,i){const l=e.L[i],m=e.M[i]||{},p=prodOf(e,i),C=cands(e,i),dis=e.
   return t+(p&&p.name&&p.name!==l.n?`<small class="sm">במלאי: ${esc(p.name)}</small>`:'')+`<button type="button" class="lkb" data-a="piUnl" data-x="${i}"${dis}>בטל התאמה – מוצר חדש</button>`}
  const o=(m.oth||[])[0];
  return(o&&!l.nw?`<span class="tag t1">קיים אצל ספק אחר: ${esc(o.sup||'')}</span>`:'')+'<span class="tag t2">מוצר חדש</span>'+(C.length?`<button type="button" class="lkb" data-a="piLnk" data-x="${i}"${dis}>קשר למוצר קיים</button>`:'')}
-function cchH(e,i){const l=e.L[i],p=prodOf(e,i);if(!p||p.costx==null||l.cost==null)return'';const d=PC.costChange(l.cost,p.costx);if(!d)return'';
- return`<span class="cch ${d}">${d==='up'?'↑ העלות עלתה':'↓ העלות ירדה'} · קודם ${ils(p.costx)}</span>`}
+/* 29.11.2026: כרטיסי העובדים במשכורות (קטגוריה מסוג עובד) – אצל המנהל מהנתונים שלו, אצל עובד ממה שהמנהל פרסם (cfgLocal) */
+const emps=()=>{try{const L=[];if(typeof isA==='function'&&isA()&&typeof S!=='undefined'&&S&&Array.isArray(S.cats))S.cats.filter(c=>c.kind==='exp'&&c.beh==='emp'&&!c.hid&&!c.off).forEach(c=>subsOf(c.id).forEach(x=>L.push({id:x.id,name:x.name})));
+ else(cfgLocal().cats||[]).filter(c=>c&&c.beh==='emp').forEach(c=>(c.subs||[]).forEach(x=>L.push({id:x.id,name:x.name})));
+ return L.filter(x=>ID_OK(x.id)).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'he'))}catch(x){return[]}};
+PI.emps=emps;
+const cchD=(e,i)=>{const l=e.L[i],p=prodOf(e,i);if(!p||p.costx==null||l.cost==null)return'';return PC.costChange(l.cost,p.costx)};
+function cchH(e,i){const l=e.L[i],p=prodOf(e,i),d=cchD(e,i);if(!d)return'';const dis=e.lost?' disabled':'';
+ const b=`<span class="cch ${d}">${d==='up'?'↑ העלות עלתה':'↓ העלות ירדה'} · קודם ${ils(p.costx)}</span>`;if(!e.sv||!e.ord)return b;/* שרת ישן (בלי sav ב-piClaim) – רק הסימון, כמו קודם */
+ if(d==='down'){const L=emps();if(l.dn&&!L.some(x=>x.id===l.dn))L.push({id:l.dn,name:l.dnN||'עובד'});
+  return b+`<label class="pf"><span>מי הוריד את המחיר?</span><select data-c="piDn" data-x="${i}"${dis}><option value="">אף אחד / לא ידוע</option>${L.map(x=>`<option value="${esc(x.id)}"${l.dn===x.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`}
+ return b+`<div class="pup" id="piu${i}"><label class="cb"><input type="radio" name="piUp${i}" value="ok" data-c="piUp" data-x="${i}"${l.up==='ok'?' checked':''}${dis}>המחיר עלה במודע</label><label class="cb"><input type="radio" name="piUp${i}" value="cr" data-c="piUp" data-x="${i}"${l.up==='cr'?' checked':''}${dis}>צריך חשבונית זיכוי</label></div>`}
 function mgH(e,i){const l=e.L[i],m=PC.marginInc(l.price,l.cost,e.vat);return m==null?'רווח: —':`רווח: ${m}%`}
 const wsrc=l=>l.wpSrc==='stock'?'מהמלאי':l.wpSrc==='auto'?'חושב אוטומטית (עלות × 1.5)':l.wpSrc==='man'?'הוזן ידנית':'';
 const fld=(lb,i,k,v,a)=>`<label class="pf"><span>${lb}</span><input data-i="piF" data-x="${i}" data-k="${k}" value="${esc(money(v))}" autocomplete="off" ${a||''}${E&&E.lost?' disabled':''}></label>`;
@@ -396,6 +406,8 @@ INP.piF=el=>{if(!E||!E.L||E.lost)return;const i=+el.dataset.x,k=el.dataset.k,l=E
    if(k==='cost'){if(E.B[i])E.B[i].cp=l.ct&&l.cost!=null?l.cost*l.ct:null;autoWp(E,l)}
    if(k==='wp'){if(t)l.wpSrc='man';else delete l.wpSrc}}}
  el.classList.toggle('bad',!ok);upd(i);if(ok)dirty()};
+CHG.piDn=el=>{if(!E||!E.L||E.lost)return;const l=E.L[+el.dataset.x];if(!l)return;const v=String(el.value||'');if(v&&ID_OK(v)){l.dn=v;const x=emps().find(y=>y.id===v);if(x&&x.name)l.dnN=String(x.name).slice(0,60)}else{delete l.dn;delete l.dnN}dirty()};
+CHG.piUp=el=>{if(!E||!E.L||E.lost)return;const i=+el.dataset.x,l=E.L[i];if(!l)return;l.up=el.value==='cr'?'cr':'ok';const w=document.getElementById('piu'+i);if(w)w.classList.remove('need');dirty()};
 CHG.piCto=el=>{if(!E||!E.L||E.lost)return;const l=E.L[+el.dataset.x];if(!l)return;l.cto=!!el.checked;dirty()};
 ACT.piSkip=el=>{if(!E||!E.L||E.lost)return;const l=E.L[+el.dataset.x];if(!l)return;if(el.dataset.v==='1')l.skip=true;else delete l.skip;dirty();rerender()};
 ACT.piUnl=el=>{if(!E||E.lost)return;const i=+el.dataset.x;if(!E.L[i])return;unlink(E,i);dirty();rerender()};
@@ -417,7 +429,9 @@ ACT.piFin=()=>{if(!E||!E.L||E.lost||E.fin)return;
  for(let i=0;i<E.L.length;i++){const l=E.L[i];if(l.skip)continue;
   if(!String(l.n||'').trim()&&!l.pid)return toast(`שורה ${i+1}: חסר שם מוצר`);
   if(E.ord&&!l.pid&&l.price==null)return toast(`שורה ${i+1}: חסר מחיר לצרכן למוצר חדש`);
-  if(E.ord&&E.cats&&!l.pid&&!l.cat)return toast(`שורה ${i+1}: בחרו קטגוריה למוצר החדש`)}
+  if(E.ord&&E.cats&&!l.pid&&!l.cat)return toast(`שורה ${i+1}: בחרו קטגוריה למוצר החדש`);
+  if(E.sv&&E.ord&&l.pid&&cchD(E,i)==='up'&&!l.up){const w=document.getElementById('piu'+i);if(w){w.classList.add('need');try{w.scrollIntoView({block:'center'})}catch(x){}}return toast(`שורה ${i+1}: העלות עלתה – בחרו "המחיר עלה במודע" או "צריך חשבונית זיכוי"`)}
+  if(E.sv&&E.ord&&l.pid&&l.up==='cr'&&cchD(E,i)==='up'&&!(l.qty>0)){const w=document.getElementById('piu'+i);if(w){w.classList.add('need');try{w.scrollIntoView({block:'center'})}catch(x){}}return toast(`שורה ${i+1}: "צריך חשבונית זיכוי" – חסרה כמות`)}}
  const s=sums(E),B=E.ord&&s.q>0&&typeof brList==='function'?brList():[];
  const brH=B.length>1?`<label class="f"><span>לאיזה סניף נכנס המלאי</span><select name="br">${B.map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select></label>`:B.length===1?`<input type="hidden" name="br" value="${esc(B[0].id)}"><p class="note">סניף: ${esc(B[0].name)}</p>`:'';
  const body=E.ord?`<p>יעודכנו <b id="piSU">${s.up}</b> מוצרים קיימים · ייווצרו <b id="piSN">${s.nw}</b> מוצרים חדשים · יתווספו <b id="piSQ">${s.q}</b> יחידות למלאי.</p>`:'<p>החשבונית תיסגר. בעסק בלי הזמנות אין מלאי בענן לעדכן.</p>';
@@ -428,7 +442,7 @@ FRM.piFinF=async f=>{if(!E||!E.L||E.fin)return;const e=E,x=fd(f),b=f.querySelect
  if(e.lost||e.gen!==g0){closeDlg();if(e.gen!==g0)toast(e.note||'החשבונית נטענה מחדש');return}
  const d={id:e.id,reqId:e.rq,rev:e.rev,lines:out(e)};if(x.br)d.br=x.br;
  try{const r=await chain(e,()=>fnc('piFinish',d));e.fin=1;clearInterval(e.bt);closeDlg();
-  toast(e.ord?`נשמר: ${r&&r.updated||0} עודכנו, ${r&&r.added||0} נוספו, ${r&&r.qty||0} יחידות למלאי`:'החשבונית נסגרה');
+  toast(e.ord?`נשמר: ${r&&r.updated||0} עודכנו, ${r&&r.added||0} נוספו, ${r&&r.qty||0} יחידות למלאי`+(r&&r.cr?` · ${r.cr===1?'שורה אחת נוספה':r.cr+' שורות נוספו'} ל"ממתין לזיכויים"`:''):'החשבונית נסגרה');
   if(LS.L)LS.L=LS.L.filter(y=>y.id!==e.id);LS.at=0;
   if(cur().v==='piEd'&&NAV.length>1)goBack();else{E=null;rerender()}}
  catch(y){b.disabled=false;const st=await resync(e,y);if(e.lost||st==='reloaded')closeDlg();
@@ -502,14 +516,14 @@ if(typeof todoC==='function'){const o=todoC;todoC=function(){const r=o.apply(thi
    מנהל העסק (או מנהל־על בתוך העסק) בלבד, בכל עסק: legacy (כניסה ממסך העובדים V.sync) ומבנה b (כניסה ממסך "עובדים" V.staff).
    השרת (setStaffPrc עם key) משנה רק את המתג שנשלח ובודק שהתוספת פעילה. שאר ההרשאות – בלי שינוי
    26.11.2026: מתג שלישי "עלות מוצרי אפייה" (bake) – רק כשתוספת bake פעילה ורק במבנה b */
-const SK=[['prc','עדכון מחירים ומלאי',()=>bzF('shelf')||bzF('orders')],['yl','שלוחות הקו',()=>bzF('yemot')],['bake','עלות מוצרי אפייה',()=>bzF('bake')&&bzB()],/* 27.11.2026: חוסרים (תוספת suppliers) */['hsA','אישור חוסרים (מאשר, עורך ודוחה חוסרים של עובדים)',()=>bzF('suppliers')],['hsD','מכניס חוסרים ישירות (בלי אישור מנהל)',()=>bzF('suppliers')]];
-const lgT=()=>{try{const SN={prc:'תמחור',yl:'שלוחות',bake:'אפייה',hsA:'חוסרים',hsD:'חוסרים'},L=[...new Set(lgKeys().map(x=>SN[x[0]]))];return'הרשאות עובדים: '+(L.length?L.slice(0,-1).join(', ')+(L.length>1?' ו':'')+L[L.length-1]:'תמחור ושלוחות')}catch(e){return'הרשאות עובדים: תמחור ושלוחות'}};
+const SK=[['prc','עדכון מחירים ומלאי',()=>bzF('shelf')||bzF('orders')],['yl','שלוחות הקו',()=>bzF('yemot')],['bake','עלות מוצרי אפייה',()=>bzF('bake')&&bzB()],/* 27.11.2026: חוסרים (תוספת suppliers) */['hsA','אישור חוסרים (מאשר, עורך ודוחה חוסרים של עובדים)',()=>bzF('suppliers')],['hsD','מכניס חוסרים ישירות (בלי אישור מנהל)',()=>bzF('suppliers')],/* 29.11.2026 */['sav','רואה השוואת מחירים (חיסכון לפי עובד)',()=>bzF('shelf')||bzF('orders')],['crd','רואה ממתין לזיכויים',()=>bzF('shelf')||bzF('orders')],/* 29.11.2026: ספיישל פרינט (תוספת sp) */['sp','ספיישל פרינט (כרטיסיות הדפסה)',()=>bzF('sp')&&bzB()]];
+const lgT=()=>{try{const SN={prc:'תמחור',yl:'שלוחות',bake:'אפייה',hsA:'חוסרים',hsD:'חוסרים',sav:'תמחור',crd:'תמחור',sp:'ספיישל פרינט'},L=[...new Set(lgKeys().map(x=>SN[x[0]]))];return'הרשאות עובדים: '+(L.length?L.slice(0,-1).join(', ')+(L.length>1?' ו':'')+L[L.length-1]:'תמחור ושלוחות')}catch(e){return'הרשאות עובדים: תמחור ושלוחות'}};
 const lgKeys=()=>{try{return SK.filter(x=>x[2]())}catch(e){return[]}};
 const lgOn=()=>{try{return isA()&&lgKeys().length>0}catch(e){return false}};
 const LG={L:null,b:0,err:''},UID_OK=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 async function lgLoad(){if(LG.b)return;LG.b=1;LG.err='';
  try{const j=await fsx('/staff?pageSize=300');LG.L=((j&&j.documents)||[]).map(d=>{const f=fvj({mapValue:d})||{},p=f.perms,P=!!(p&&typeof p==='object'&&!Array.isArray(p));
-   return{uid:idOf(d),name:String(f.name||''),email:String(f.email||''),role:String(f.role||''),active:f.active===true,prc:P&&p.prc===true,yl:P&&p.yl===true,bake:P&&p.bake===true,hsA:P&&p.hsA===true,hsD:P&&p.hsD===true}})
+   return{uid:idOf(d),name:String(f.name||''),email:String(f.email||''),role:String(f.role||''),active:f.active===true,prc:P&&p.prc===true,yl:P&&p.yl===true,bake:P&&p.bake===true,hsA:P&&p.hsA===true,hsD:P&&p.hsD===true,sav:P&&p.sav===true,crd:P&&p.crd===true,sp:P&&p.sp===true}})
   .filter(u=>UID_OK(u.uid)&&u.role!=='manager'&&u.uid!==SY.uid).sort((a,b)=>(a.name||a.email).localeCompare(b.name||b.email,'he'))}
  catch(e){LG.err=e&&e.offline?e.message:'טעינת רשימת העובדים נכשלה'}
  finally{LG.b=0;try{if(cur().v==='piStf')rerender()}catch(e){}}}
@@ -517,12 +531,12 @@ V.piStf=()=>{const T=lgT();if(!lgOn())return{t:T,h:'<div class="empty">המסך 
  if(!LG.L&&!LG.err&&!LG.b)lgLoad();
  const K=lgKeys(),row=u=>`<div class="card" style="padding:10px 12px;margin:0 0 8px"><b>${esc(u.name||u.email||u.uid)}</b>${u.active?'':' <span class="tag t4">מושבת</span>'}${u.email&&u.name?`<small style="display:block;color:var(--mut)"><bdi dir="ltr">${esc(u.email)}</bdi></small>`:''}`
   +K.map(([k,t])=>`<label class="cb" style="margin:6px 0 0"><input type="checkbox" data-c="piPrc" data-k="${k}" data-uid="${esc(u.uid)}"${u[k]?' checked':''}> ${t}</label>`).join('')+'</div>';
- const N=K.map(([k])=>k==='hsA'?'"אישור חוסרים" – העובד מאשר, עורך ודוחה חוסרים שעובדים פתחו.':k==='hsD'?'"מכניס חוסרים ישירות" – חוסר שהעובד פותח נכנס מיד לרשימה, בלי אישור.':k==='prc'?'"עדכון מחירים ומלאי" – העובד רואה את "חשבוניות לתמחור", כולל עלות ומחיר סיטונאי של מוצרי החשבונית, ומעדכן מחירים ומלאי.':k==='bake'?'"עלות מוצרי אפייה" – העובד רואה ועורך פריטי קנייה, רכיבים ומוצרים, כולל עלויות ומחירי קנייה של חומרי האפייה (מחיקה – למנהל בלבד).':'"שלוחות הקו" – העובד רואה את המשבצת "שלוחות הקו" ושולח לשלוחות המתכונים, המבצעים והעדכונים (שעות, הודעת פתיחה והגדרות הקו – למנהל בלבד).').join(' ');
+ const N=K.map(([k])=>k==='sp'?'"ספיישל פרינט" – העובד רואה לקוחות, חבילות ויתרות, ורושם הדפסות ומכירת חבילות. תיקון יתרה, ביטול, הגדרות ומייל – למנהל בלבד.':k==='sav'?'"רואה השוואת מחירים" – העובד רואה כמה כל עובד חסך לחנות בירידות מחיר, לפי חודש.':k==='crd'?'"רואה ממתין לזיכויים" – העובד רואה את הזיכויים שצריך לקבל מספקים ומסמן "התקבל זיכוי".':k==='hsA'?'"אישור חוסרים" – העובד מאשר, עורך ודוחה חוסרים שעובדים פתחו.':k==='hsD'?'"מכניס חוסרים ישירות" – חוסר שהעובד פותח נכנס מיד לרשימה, בלי אישור.':k==='prc'?'"עדכון מחירים ומלאי" – העובד רואה את "חשבוניות לתמחור", כולל עלות ומחיר סיטונאי של מוצרי החשבונית, ומעדכן מחירים ומלאי.':k==='bake'?'"עלות מוצרי אפייה" – העובד רואה ועורך פריטי קנייה, רכיבים ומוצרים, כולל עלויות ומחירי קנייה של חומרי האפייה (מחיקה – למנהל בלבד).':'"שלוחות הקו" – העובד רואה את המשבצת "שלוחות הקו" ושולח לשלוחות המתכונים, המבצעים והעדכונים (שעות, הודעת פתיחה והגדרות הקו – למנהל בלבד).').join(' ');
  return{t:T,s:'מי רואה מה',h:`<p class="note">${N} כל המתגים כבויים כברירת מחדל. שאר ההרשאות לא משתנות.</p>`
   +(LG.err?`<div class="card"><p>${esc(LG.err)}</p><button class="btn g" data-a="piLgRe">נסה שוב</button></div>`:LG.L?(LG.L.length?LG.L.map(row).join(''):'<div class="empty">אין עובדים</div>'):'<div class="empty">טוען…</div>')}};
 ACT.piLgRe=()=>{LG.L=null;LG.err='';rerender()};
-if(typeof CHG!=='undefined')CHG.piPrc=async el=>{const uid=el.dataset.uid,key=['yl','bake','hsA','hsD'].includes(el.dataset.k)?el.dataset.k:'prc',u=(LG.L||[]).find(x=>x.uid===uid);if(!u||!lgOn()||!lgKeys().some(x=>x[0]===key))return;const on=!!el.checked,nm=u.name||u.email||'העובד';el.disabled=true;
- try{await fnc('setStaffPrc',{uid,on,key});u[key]=on;toast(on?'✓ '+nm+(key==='hsA'?' מאשר חוסרים של עובדים':key==='hsD'?' מכניס חוסרים בלי אישור':key==='yl'?' רואה את שלוחות הקו':key==='bake'?' רואה ועורך את עלות מוצרי האפייה':' יכול לעדכן מחירים ומלאי'):'המתג כובה ל'+nm)}
+if(typeof CHG!=='undefined')CHG.piPrc=async el=>{const uid=el.dataset.uid,key=['yl','bake','hsA','hsD','sav','crd','sp'].includes(el.dataset.k)?el.dataset.k:'prc',u=(LG.L||[]).find(x=>x.uid===uid);if(!u||!lgOn()||!lgKeys().some(x=>x[0]===key))return;const on=!!el.checked,nm=u.name||u.email||'העובד';el.disabled=true;
+ try{await fnc('setStaffPrc',{uid,on,key});u[key]=on;toast(on?'✓ '+nm+(key==='hsA'?' מאשר חוסרים של עובדים':key==='hsD'?' מכניס חוסרים בלי אישור':key==='yl'?' רואה את שלוחות הקו':key==='bake'?' רואה ועורך את עלות מוצרי האפייה':key==='sp'?' עובד עם ספיישל פרינט (לקוחות, חבילות והדפסות)':key==='sav'?' רואה את השוואת המחירים':key==='crd'?' רואה את הממתין לזיכויים':' יכול לעדכן מחירים ומלאי'):'המתג כובה ל'+nm)}
  catch(e){el.checked=!on;toast(e&&e.offline?'אין חיבור לאינטרנט':(e&&e.message)||'השמירה נכשלה')}finally{el.disabled=false}};
 const lgIt=()=>`<button class="opt" data-a="go" data-v="piStf" style="margin-top:8px"><span>${lgT()}<small>מתג לכל עובד: ${lgKeys().map(x=>x[1]).join(' · ')}</small></span>${ico('chev')}</button>`;
 /* הכניסה: במסך העובדים של לארג' פעמי (V.sync של המנהל, legacy) */

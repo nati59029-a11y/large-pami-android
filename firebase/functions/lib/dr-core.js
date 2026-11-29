@@ -1,8 +1,11 @@
 'use strict';
 // דיווח יומי (dailyRep, 16.11.2026) – פונקציות טהורות (בלי גישה למסד, ל-Storage או לרשת). השרת: daily-rep.js.
 //   dayInfo(now)          – יום הדיווח לפי שעון ישראל (lib/tk-time.js): { day 'YYYY-MM-DD', key 'YYYYMMDD', wd (0=ראשון … 6=שבת), y, m, d }
-//   cfgOf(data)           – drcfg/main מנורמל: { days, hr, off, req } עם ברירות המחדל של החוזה
-//   dayStatus(cfg, info)  – '' = יום דיווח; 'sat' / 'off' (חופש) / 'not-day' (יום שלא הוגדר)
+//   cfgOf(data)           – drcfg/main מנורמל: { days, hr, off, req, wd } עם ברירות המחדל של החוזה
+//                           wd (29.11.2026) – ימי סיכום אישיים לעובד: { uid: [ימים 0–5] }. עובד בלי wd – ימי העסק (days)
+//                           att (29.11.2026) – "רק מי שהחתים יציאה": תזכורת רק אחרי החתמת יציאה בפועל (קופה / כספית) – remindAtt
+//   daysOf(cfg, uid)      – ימי הסיכום של עובד (wd שלו, ואם אין – days). בלי uid: איחוד ימי העסק וכל הימים האישיים של החייבים
+//   dayStatus(cfg, info, uid) – '' = יום דיווח; 'sat' / 'off' (חופש) / 'not-day' (יום שלא הוגדר – לעובד, ובלי uid לאף אחד)
 //   remindDue(cfg, now)   – האם הגיע זמן התזכורת היום (יום דיווח, אחרי hr). נשאר לתאימות; drRemind משתמש ב-remindPlan
 //   remindPlan({ cfg, now, occs, att, rem, uid }) – "סיכום יום" (19.11.2026): { stage 0|1|2, why, at } – תזכורת ראשונה/שנייה לעובד
 //   cfgIn(input)          – אימות קלט drSetCfg (חלקי). שבת (6) נדחית
@@ -58,18 +61,34 @@ function cfgOf(data) {
   const days = Array.isArray(d.days) ? [...new Set(d.days.filter((x) => Number.isInteger(x) && x >= 0 && x <= 5))].sort() : DAYS_DEF.slice();
   const req = {};
   if (isObj(d.req)) for (const [u, v] of Object.entries(d.req)) if (v === true && UID_RE.test(u)) req[u] = true;
+  const wd = {};
+  if (isObj(d.wd)) for (const [u, v] of Object.entries(d.wd)) {
+    if (!UID_RE.test(u) || !Array.isArray(v)) continue;
+    const a = [...new Set(v.filter((x) => Number.isInteger(x) && x >= 0 && x <= 5))].sort();
+    if (a.length && Object.keys(wd).length < REQ_MAX) wd[u] = a;
+  }
   return {
     days,
     hr: typeof d.hr === 'string' && HR_RE.test(d.hr) ? d.hr : HR_DEF,
     off: Array.isArray(d.off) ? d.off.filter(validDay).slice(0, OFF_MAX) : [],
     req,
+    wd,
+    att: d.att === true,
   };
 }
 
-function dayStatus(cfg, info) {
+function daysOf(cfg, uid) {
+  const wd = isObj(cfg.wd) ? cfg.wd : {};
+  if (uid !== undefined) return Array.isArray(wd[uid]) ? wd[uid] : cfg.days;
+  const all = new Set(cfg.days);
+  for (const u of Object.keys(cfg.req || {})) if (Array.isArray(wd[u])) wd[u].forEach((x) => all.add(x));
+  return [...all].sort();
+}
+
+function dayStatus(cfg, info, uid) {
   if (info.wd === 6) return 'sat';
   if (cfg.off.includes(info.day)) return 'off';
-  if (!cfg.days.includes(info.wd)) return 'not-day';
+  if (!daysOf(cfg, uid).includes(info.wd)) return 'not-day';
   return '';
 }
 
@@ -111,26 +130,64 @@ function remindAt1(cfg, info, occ, att) {
   else t = occ.end;
   return Math.min(t, capOfDay(info));
 }
+// shf (29.11.2026) – לעובד יש משמרות השבוע (בשבוע של היום). אז רק משמרת קובעת: יש משמרת היום – תזכורת בסופה, בכל יום ובכל שעה
+//   (גם ביום שלא הוגדר ובחופש); אין משמרת היום – אין תזכורת ('no-shift'). בלי משמרות השבוע – כמו קודם (ימי הסיכום והשעה hr).
+//   ערב שבת / חג אחרי 14:00 (חלון השקט): הראשונה עדיין נשלחת בסוף המשמרת (המשמרת עצמה מעידה שהעסק פתוח) – עד EVE_GRACE אחרי
+//   הסוף או אחרי תחילת החלון (המאוחר). בשבת ובחג עצמם – לא. השנייה – לא בחלון השקט.
+const EVE_GRACE = 30 * 60000;
+// ---------- remindAtt (29.11.2026, cfg.att): תזכורת רק לעובד שהחתים יציאה היום (שעון הקופה / כספית) – בלי קשר למשמרות ולימי הסיכום ----------
+//   out – היציאה האחרונה היום (0 = אין); inAt – הכניסה הפתוחה האחרונה (0 = אין). כניסה אחרי היציאה = חזר לעבוד (הפסקה) – ממתינים.
+//   הראשונה – OUT_WAIT אחרי היציאה (אם לא חזר). השנייה – GAP2 אחרי הראשונה, אם לא חזר ולא שלח.
+//   חלון השקט: בשבת ובחג – לא. בערב שבת / חג אחרי 14:00 – הראשונה עדיין נשלחת, עד EVE_GRACE אחרי המועד או אחרי תחילת החלון; השנייה – לא.
+const OUT_WAIT = 10 * 60000;
+function remindAtt(o) {
+  const { now, uid } = o;
+  const info = dayInfo(now);
+  const r = isObj(o.rem) ? o.rem : {};
+  const u1 = isObj(r.u) && Number.isFinite(r.u[uid]) ? r.u[uid] : r.u && r.u[uid] ? 1 : 0;
+  if (isObj(r.u2) && r.u2[uid]) return { stage: 0, why: 'done' };
+  const out = Number.isFinite(o.out) ? o.out : 0, inAt = Number.isFinite(o.inAt) ? o.inAt : 0;
+  if (u1) {
+    if (SC.quiet(now)) return { stage: 0, why: 'quiet' };
+    if (inAt > out) return { stage: 0, why: 'in' };
+    return now >= u1 + GAP2 ? { stage: 2, why: 'go2', at: u1 + GAP2 } : { stage: 0, why: 'wait2', at: u1 + GAP2 };
+  }
+  if (!out) return { stage: 0, why: 'no-out' };
+  if (inAt > out) return { stage: 0, why: 'in' };
+  const at = out + OUT_WAIT;
+  if (now < at) return { stage: 0, why: 'early', at };
+  if (SC.quiet(now)) {
+    const eve = !SC.quiet(SC.atHM(info.day, '12:00'));
+    if (!eve || now >= Math.max(at, SC.quietWin(now)[0]) + EVE_GRACE) return { stage: 0, why: 'quiet' };
+  }
+  return { stage: 1, why: 'go1', at };
+}
+
 function remindPlan(o) {
   const { cfg, now, uid } = o;
   const info = dayInfo(now);
-  const why = dayStatus(cfg, info);
-  if (why) return { stage: 0, why };
-  if (SC.quiet(now)) return { stage: 0, why: 'quiet' };
+  const occ = remindOcc(o.occs, uid, info.day);
+  if (o.shf) { if (!occ) return { stage: 0, why: 'no-shift' }; }
+  else { const why = dayStatus(cfg, info, uid); if (why) return { stage: 0, why }; }
   const r = isObj(o.rem) ? o.rem : {};
   const u1 = isObj(r.u) && Number.isFinite(r.u[uid]) ? r.u[uid] : r.u && r.u[uid] ? 1 : 0;
   const u2 = isObj(r.u2) && r.u2[uid];
+  if (SC.quiet(now)) {
+    const eve = o.shf && occ && !u1 && !u2 && !SC.quiet(SC.atHM(info.day, '12:00'));
+    if (!eve || now < occ.end || now >= Math.max(occ.end, SC.quietWin(now)[0]) + EVE_GRACE) return { stage: 0, why: 'quiet' };
+    return { stage: 1, why: 'go1', at: occ.end };
+  }
   if (u2) return { stage: 0, why: 'done' };
   if (u1) return now >= u1 + GAP2 ? { stage: 2, why: 'go2', at: u1 + GAP2 } : { stage: 0, why: 'wait2', at: u1 + GAP2 };
-  const at = remindAt1(cfg, info, remindOcc(o.occs, uid, info.day), o.att);
+  const at = remindAt1(cfg, info, occ, o.att);
   return now >= at ? { stage: 1, why: 'go1', at } : { stage: 0, why: 'early', at };
 }
 
-// drSetCfg – רק השדות שנשלחו. req: { uid: true|false } (false = הסרה)
+// drSetCfg – רק השדות שנשלחו. req: { uid: true|false } (false = הסרה). wd: { uid: [ימים 0–5] | null } (null או [] = כמו העסק)
 function cfgIn(input) {
   const o = isObj(input) ? input : {};
   const keys = Object.keys(o);
-  if (!keys.length || keys.some((k) => !['days', 'hr', 'off', 'req'].includes(k))) throw bad('bad-cfg', 'הגדרות לא תקינות');
+  if (!keys.length || keys.some((k) => !['days', 'hr', 'off', 'req', 'wd', 'att'].includes(k))) throw bad('bad-cfg', 'הגדרות לא תקינות');
   const out = {};
   if ('days' in o) {
     if (!Array.isArray(o.days) || o.days.length > 7 || o.days.some((x) => !Number.isInteger(x) || x < 0 || x > 6)) throw bad('bad-days', 'ימי הסיכום לא תקינים');
@@ -148,6 +205,17 @@ function cfgIn(input) {
   if ('req' in o) {
     if (!isObj(o.req) || Object.keys(o.req).length > REQ_MAX || Object.entries(o.req).some(([u, v]) => !UID_RE.test(u) || typeof v !== 'boolean')) throw bad('bad-req', 'רשימת העובדים לא תקינה');
     out.req = Object.assign({}, o.req);
+  }
+  if ('att' in o) {
+    if (typeof o.att !== 'boolean') throw bad('bad-cfg', 'הגדרות לא תקינות');
+    out.att = o.att;
+  }
+  if ('wd' in o) {
+    const okDays = (v) => v === null || (Array.isArray(v) && v.length <= 7 && v.every((x) => Number.isInteger(x) && x >= 0 && x <= 6));
+    if (!isObj(o.wd) || Object.keys(o.wd).length > REQ_MAX || Object.entries(o.wd).some(([u, v]) => !UID_RE.test(u) || !okDays(v))) throw bad('bad-days', 'ימי הסיכום של העובד לא תקינים');
+    if (Object.values(o.wd).some((v) => v && v.includes(6))) throw bad('sat', 'אי אפשר לקבוע סיכום יום בשבת');
+    out.wd = {};
+    for (const [u, v] of Object.entries(o.wd)) out.wd[u] = v && v.length ? [...new Set(v)].sort() : null;
   }
   return out;
 }
@@ -258,6 +326,6 @@ const tkAdd = (old, add) => [...new Set((Array.isArray(old) ? old.filter((t) => 
 module.exports = {
   DAYS_DEF, HR_DEF, OFF_MAX, REQ_MAX, MAX_SUB, TXT_MAX, IMG_MAX, IMG_MAX_CHARS, AUD_MAX_SEC, AUD_MAX_BYTES, CAP_DEF, CAP_MAX, DAY_CAP_DIV,
   NOTES_MAX, NOTE_MAX, TK_MAX, TR_MAX, SUM_MAX, SUMW_MAX, RESERVE_USAGE, UID_RE, ID_RE,
-  EARLY_OUT, OPEN_WAIT, GAP2, remindOcc, attNeedAt, remindAt1, remindPlan,
+  EARLY_OUT, OPEN_WAIT, GAP2, EVE_GRACE, OUT_WAIT, remindAtt, daysOf, remindOcc, attNeedAt, remindAt1, remindPlan,
   clean, dayInfo, validDay, cfgOf, dayStatus, remindDue, cfgIn, submitIn, parseAi, splitTr, capOf, reserveAmt, costOf, notesIn, tkIn, tkAdd, safeTxt, reserveUsage,
 };

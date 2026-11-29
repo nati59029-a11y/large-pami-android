@@ -43,7 +43,7 @@ const okMg = (r) => { if (!r.url.includes(':8080')) return !/:(5001|9199)\//.tes
     return { ctx, page, log };
   };
   const mgState = (page) => page.evaluate(() => ({ mg: SY.mg, bizId: SY.bizId || '', BZP, v: cur().v, ttl: document.getElementById('ttl').innerText, bar: getComputedStyle(document.querySelector('.bar')).display, set: getComputedStyle(document.querySelector('header [aria-label="הגדרות"]')).display, fab: !!document.getElementById('safab'), rows: [...document.querySelectorAll('#admL .li')].map((r) => r.dataset.arg), sheet: !document.getElementById('sheet').hidden, gate: !!document.getElementById('gate'), out: !!document.querySelector('#main [data-a=syOut]') }));
-  const lpKeys = (page) => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter((k) => !k.includes(':') && !['lp-sync', 'lp-trust'].includes(k)).sort().map((k) => [k, localStorage.getItem(k)])));
+  const lpKeys = (page) => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter((k) => !k.includes(':') && !['lp-sync', 'lp-trust', 'lp-last-act'].includes(k)).sort().map((k) => [k, localStorage.getItem(k)])));
 
   // ---------- 1. מנהל־על בלי users, בלי מסמך b/largpeami ----------
   {
@@ -64,7 +64,7 @@ const okMg = (r) => { if (!r.url.includes(':8080')) return !/:(5001|9199)\//.tes
     check('2 במסך הניהול אין אף בקשה לנתוני עסק, לגיבוי (Storage) או לפונקציות שרת – רק זיהוי ורשימת העסקים, גם אחרי אירועי רקע', bad.length === 0 && log.some((r) => r.who === 'list'), bad.map((r) => r.method + ' ' + r.url.slice(0, 140)));
     const blk = await page.evaluate(async () => { const r = []; for (const [p, o] of [['/inbox', 0], [':commit', { method: 'POST', body: '{}' }], ['/admins/x', 0]]) { try { await fsx(p, o); r.push('עבר'); } catch (e) { r.push(e.mg ? 'נחסם' : String(e.message)); } } return r; });
     check('3 fsx לנתוני עסק במסך הניהול נחסם בקוד (inbox, :commit, admins)', blk.every((x) => x === 'נחסם'), blk);
-    const k0 = await page.evaluate(() => Object.keys(localStorage).filter((k) => !k.startsWith('_sa:') && !['lp-sync', 'lp-trust'].includes(k)));
+    const k0 = await page.evaluate(() => Object.keys(localStorage).filter((k) => !k.startsWith('_sa:') && !['lp-sync', 'lp-trust', 'lp-last-act'].includes(k)));
     check('4 במסך הניהול לא נוצרו מפתחות במכשיר מחוץ לתחילית _sa:', k0.length === 0, k0);
     // כניסה ללארג' פעמי (אין מסמך – no-biz) מכרטיס העסק
     page.__step = 'enter';

@@ -19,6 +19,7 @@ const { defineSecret, defineString } = require('firebase-functions/params');
 const logger = require('firebase-functions/logger');
 const { getFirestore } = require('firebase-admin/firestore');
 const W = require('./sec-wa');
+const WT = require('./wa-tok');
 
 const MAIL_USER = defineSecret('MAIL_USER');
 const MAIL_APP_PASSWORD = defineSecret('MAIL_APP_PASSWORD');
@@ -73,7 +74,8 @@ async function sendWa(db, a) {
   }
   try {
     const payload = { tpl: { name: tpl.name, lang: LANG_RE.test(String(tpl.lang || '')) ? tpl.lang : 'he', params: Array.isArray(tpl.params) ? tpl.params : [], doc: { link: a.link, filename: a.fileName || 'document.pdf' } } };
-    const r = await (a.send || W.send)(a.token, cfg.pnid, to, payload);
+    // אסימון הווצאפ של העסק (חיבור אוטומטי) – ואם אין, האסימון הגלובלי שהועבר (a.token)
+    const r = await (a.send || W.send)(await WT.tokHere(db, a.token, a.bizId), cfg.pnid, to, payload);
     await db.collection('sec_log').doc().set(logW(a.by, 'arSend', { tgt: to, note: auto ? 'auto' : 'click' }));
     return rec('wa', to, now, true, { id: r && r.wamid ? String(r.wamid).slice(0, 300) : '' });
   } catch (e) {

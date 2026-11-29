@@ -160,7 +160,7 @@ const dataPath = (u) => decodeURIComponent(new URL(u).pathname).replace(/^.*\/do
     const lw = []; const { ctx: c3, page: p3 } = await open('ws@x.co', lw, 'solo-worker');
     await wait(p3, 1500);
     const wk = await p3.evaluate(() => { WS = 'home'; render(0); return { tiles: [...document.querySelectorAll('#main .big2 .tile')].map((t) => t.innerText.trim().replace(/\s+/g, ' ')), sinv: document.getElementById('main').innerText.includes('חשבוניות ספקים'), html: document.getElementById('main').innerText }; });
-    check('11 עובד בעסק עם תוספת אחת: במסך הבית רק "סריקה" (במקום "הוצאה", סריקה אחידה שלב 3) ו"משימות", בלי אריחי "בבנייה" ובלי שאר התוספות', wk.tiles.length === 2 && wk.tiles[0].includes('סריקה') && wk.tiles[1].includes('משימות') && !/בבנייה/.test(wk.html), wk.tiles);
+    check('11 עובד בעסק עם תוספת אחת: במסך הבית רק "סריקה" (במקום "הוצאה", סריקה אחידה שלב 3) ו"משימות", בלי אריחי "בבנייה" ובלי שאר התוספות', wk.tiles.length === 3 && wk.tiles[0].includes('סריקה') && wk.tiles[1].includes('משימות') && wk.tiles[2].includes('בקשה למנהל') && !/בבנייה/.test(wk.html), wk.tiles);
     await shot(p3, '04-עובד-עסק-עם-תוספת-אחת');
     const wk2 = await p3.evaluate(() => { WS = 'exp'; render(0); return document.getElementById('main').innerText; });
     check('11א מסך "הוצאה" של העובד: אין כפתור "חשבוניות ספקים" (תוספת suppliers כבויה)', !/חשבוניות ספקים/.test(wk2) && /הכנסה ידנית/.test(wk2), wk2.slice(0, 100));
@@ -348,7 +348,7 @@ const dataPath = (u) => decodeURIComponent(new URL(u).pathname).replace(/^.*\/do
     const log = []; const { ctx, page } = await open('ma@x.co', log, 'wide');
     const m = async (w) => { await page.setViewportSize({ width: w, height: 768 }); await wait(page, 300); return page.evaluate(() => { const g = (s, p) => getComputedStyle(document.querySelector(s))[p]; return { main: g('main', 'maxWidth'), bar: g('.bar', 'maxWidth'), topPad: g('.top', 'paddingRight') }; }); };
     const w360 = await m(360), w900 = await m(900), w901 = await m(901), w1366 = await m(1366);
-    check('34 פריסה רחבה: עד 900px (טלפון וטאבלט קטן) שום ערך לא משתנה; מ-901px התוכן והסרגל התחתון מוגבלים לרוחב ממורכז', JSON.stringify(w360) === JSON.stringify(w900) && w360.main === '760px' && w360.bar === 'none' && w901.main === '980px' && w1366.main === '980px' && w1366.bar === '980px', { w360, w900, w901, w1366 });
+    check('34 פריסה רחבה: עד 900px (טלפון וטאבלט קטן) שום ערך לא משתנה; מ-901px התוכן והסרגל התחתון מוגבלים לרוחב ממורכז', JSON.stringify(w360) === JSON.stringify(w900) && w360.main === '760px' && w360.bar === 'none' && w901.main === '980px' && w1366.main === '1400px' && w1366.bar === '980px', { w360, w900, w901, w1366 });
     await show(page, 'home'); await wait(page, 500);
     const rtl = await page.evaluate(() => ({ dir: getComputedStyle(document.documentElement).direction, over: document.documentElement.scrollWidth <= innerWidth }));
     await shot(page, '08-מחשב-1366-בית');

@@ -230,6 +230,14 @@
         { "fieldPath": "st", "order": "ASCENDING" },
         { "fieldPath": "at", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "spl",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "c", "order": "ASCENDING" },
+        { "fieldPath": "at", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

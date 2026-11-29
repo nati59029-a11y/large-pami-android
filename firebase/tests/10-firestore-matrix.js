@@ -275,6 +275,7 @@ const OPS = {
     'create-status-ok': (db, me) => db.doc('deposits/' + fresh('d')).set(newDep(me, ['co2'], { st: 'ok' })),
     'update-status':    (db, me) => db.doc('deposits/dp1').update({ st: 'ok', stBy: me, stAt: Date.now(), note: '' }),
     'update-amount':    (db) => db.doc('deposits/dp1').update({ a: 1 }),
+    'update-date':      (db, me) => db.doc('deposits/dp1').update({ d: '2026-11-29', data: '{"v":1,"rows":[]}', fixBy: me, fixAt: Date.now() }),
     'delete':           (db) => db.doc('deposits/dp1').delete(),
   },
   deposits_p: {

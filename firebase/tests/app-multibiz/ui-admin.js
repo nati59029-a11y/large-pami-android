@@ -206,7 +206,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('19 בתוך עסק b: כפתור "עובדים" מוצג (וגם כפתור מנהל־על, כי זה מנהל־על)', st.sa && st.staff, st);
   page.__step = 'staff';
   await page.evaluate(() => go('staff')); await wait(page, 1800);
-  await page.fill('form[data-f=admStaffAdd] input[name=name]', 'דנה עובדת'); await page.fill('form[data-f=admStaffAdd] input[name=email]', 'dana@x.co');
+  await page.fill('form[data-f=admStaffAdd] input[name=name]', 'דנה עובדת'); await page.fill('form[data-f=admStaffAdd] input[name=email]', 'dana@x.co'); await page.fill('form[data-f=admStaffAdd] input[name=phone]', '050-7001001');
   await page.click('form[data-f=admStaffAdd] button'); await wait(page, 2500);
   const sids = await listIds('b/flagship/staff'); let dana = null, danaUid = '';
   for (const id of sids) { const d = await getDoc('b/flagship/staff/' + id); if (d && d.email === 'dana@x.co') { dana = d; danaUid = id; } }
@@ -233,7 +233,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   page.__step = 'perms';
   await page.click(`[data-a=admPerm][data-uid="${danaUid}"]`); await wait(page, 400);
   const dlg0 = await page.evaluate(() => ({ boxes: document.querySelectorAll('#dlg form[data-f=admPermSave] input[type=checkbox]').length, note: /עוד לא נקבעו מתגים/.test(document.getElementById('dlg').innerText), exp: (document.querySelector('#dlg select[name=p_expR]') || {}).value, on: [...document.querySelectorAll('#dlg input[type=checkbox]:checked')].map((c) => c.name).sort() }));
-  check('22ב חלון "הרשאות" לעובד בלי מתגים: 22 מתגים (כולל "אישור חוסרים" (hsA) ו"מכניס חוסרים ישירות" (hsD), 27.11.2026, "עלות מוצרי אפייה" (bake), "הדפסת דף אכיל" (edb), 26.11.2026, "הדפסת מדבקות" (lbl), 22.11.2026, "שולח משימות לעובדים" (tkS) ו"שלוחות הקו" (yl), 19.11.2026,  "רואה מצב העסק", "רווחיות הזמנות", "עדכון מחירים ומלאי", "שרטוט מפה (תלת מימד)", "משמרות" (shf, 18.11.2026) ו"קופה – מכירה" / "קופה – אחראי משמרת" (pos, posMgr – קופה, 18.11.2026) – כבוי) ובחירת "רואה הוצאות" (6ו), מסומנת ברירת המחדל של היום (incW, expR=הכול, expW, sup, ord) והערה', dlg0.boxes === 22 && dlg0.exp === 'all' && dlg0.note && dlg0.on.join() === 'p_expW,p_incW,p_ord,p_sup', dlg0);
+  check('22ב חלון "הרשאות" לעובד בלי מתגים: 23 מתגים (כולל "ספיישל פרינט – הדפסות ומכירת כרטיסיות" (sp), 29.11.2026, "אישור חוסרים" (hsA) ו"מכניס חוסרים ישירות" (hsD), 27.11.2026, "עלות מוצרי אפייה" (bake), "הדפסת דף אכיל" (edb), 26.11.2026, "הדפסת מדבקות" (lbl), 22.11.2026, "שולח משימות לעובדים" (tkS) ו"שלוחות הקו" (yl), 19.11.2026,  "רואה מצב העסק", "רווחיות הזמנות", "עדכון מחירים ומלאי", "שרטוט מפה (תלת מימד)", "משמרות" (shf, 18.11.2026) ו"קופה – מכירה" / "קופה – אחראי משמרת" (pos, posMgr – קופה, 18.11.2026) – כבוי) ובחירת "רואה הוצאות" (6ו), מסומנת ברירת המחדל של היום (incW, expR=הכול, expW, sup, ord) והערה', dlg0.boxes === 23 && dlg0.exp === 'all' && dlg0.note && dlg0.on.join() === 'p_expW,p_incW,p_ord,p_sup', dlg0);
   const rid = await page.evaluate(() => ADM.ranks[0].id);
   await page.selectOption('#dlg select[name=rank]', rid); await wait(page, 200);
   await page.evaluate(() => { document.querySelector('#dlg [name=p_trf]').checked = true; });

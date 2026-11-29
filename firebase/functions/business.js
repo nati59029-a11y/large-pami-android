@@ -5,6 +5,8 @@
 //                                     setBusinessRanks, setStaffPerms, addStaff (6ה: הוספת עובדים – רק מנהל־על).
 //                                     setBusinessOrg, setStaffBranches (סניפים/בנקים/כרטיסים, 2026-11-08).
 //                                     setStaffEmail (שינוי מייל של עובד או מנהל קיים, או של מנהל־העל עצמו – 17.11, 25.11.2026).
+//   29.11.2026 (גיטי עונה לצוות): טלפון חובה בפתיחת עובד/מנהל (addStaff, createBusiness, inviteBusinessAdmin) – staff.phone / admins.phone,
+//                                     ו-setStaffPhone (מנהל העסק או מנהל־על) להשלמה/שינוי. המזכירה מזהה לפיו (וגם לפי המייל) עובד/מנהל שפונה בווצאפ/במייל.
 //   מנהל העסק (בתוך העסק שלו בלבד):   setStaffActive (השבתה והחזרה של עובד קיים).
 //                                     setStaffPrc (מנהל העסק: המתג prc או yl של עובד – 12.11.2026, הורחב 19.11.2026).
 //                                     setStaffTkS (המתג tkS "שליחת משימות" בלבד, legacy וגם b – 19.11.2026).
@@ -108,6 +110,18 @@ async function accountFor(email, bizId, sup) {
   return (await auth.createUser({ email, emailVerified: false, disabled: false })).uid;
 }
 
+// טלפון שכבר שייך לעובד/מנהל אחר באותו עסק – נדחה (המזכירה מזהה לפי הטלפון; שני אנשים עם אותו מספר = אף אחד לא מזוהה)
+async function phoneTaken(biz, phone, uid) {
+  const db = getFirestore();
+  const [a, s] = await Promise.all([db.collection(T.bizRef(biz, 'admins')).where('phone', '==', phone).limit(3).get(), db.collection(T.bizRef(biz, 'staff')).where('phone', '==', phone).limit(3).get()]);
+  return a.docs.concat(s.docs).some((d) => d.id !== uid);
+}
+function phoneOf(v) {
+  const p = israeliPhone(v);
+  if (!p) throw bad('bad-phone', 'מספר הטלפון לא תקין (מספר ישראלי)');
+  return p;
+}
+
 const NEW_BIZ_SCAN_DAILY = 20;
 
 // ---------- createBusiness ----------
@@ -134,20 +148,21 @@ async function createBusiness(request) {
     tx.set(auditRef(bizId), auditData(by, 'createBusiness', name));
   });
   const biz = await bizOrThrow(bizId);
-  const inv = await inviteAdmin(biz, ownerEmail, by);
+  const inv = await inviteAdmin(biz, ownerEmail, by, ownerPhone);
   return Object.assign({ ok: true, bizId }, inv);
 }
 
 // הזמנת מנהל: החשבון בלי סיסמה ידועה (accountFor), ולכן אפשר לרשום את החברות מיד (admins + users פעיל).
 // המנהל נכנס רק אחרי שקבע סיסמה מהמייל המובנה. התשובה: uid והמייל שנשמר – לשם האפליקציה שולחת את הקישור. אין קוד.
-async function inviteAdmin(biz, email, by) {
+async function inviteAdmin(biz, email, by, phone) {
   if (biz.dataRoot === 'legacy') throw new HttpsError('failed-precondition', 'בעסק במצב legacy מנהלים משתמשים כמו היום', { reason: 'legacy-biz' });
   const uid = await accountFor(email, biz.bizId, true); // inviteAdmin: רק מנהל־על (requireSuper)
   const u = await assertJoinable(uid, biz.bizId, true);
+  if (phone && (await phoneTaken(biz, phone, uid))) throw new HttpsError('failed-precondition', 'מספר הטלפון כבר שייך לעובד או מנהל אחר בעסק', { reason: 'phone-taken' });
   const db = getFirestore();
   const now = Date.now();
   const b = db.batch();
-  b.set(db.doc(T.bizRef(biz, 'admins/' + uid)), { email, addedAt: new Date(now).toISOString(), addedBy: by }, { merge: true });
+  b.set(db.doc(T.bizRef(biz, 'admins/' + uid)), Object.assign({ email, addedAt: new Date(now).toISOString(), addedBy: by }, phone ? { phone } : {}), { merge: true });
   b.set(db.doc('users/' + uid), Object.assign({ bizId: biz.bizId, role: 'admin', active: true, bizStatus: biz.status, email }, u.exists ? {} : { createdAt: now }), { merge: true });
   b.set(auditRef(biz.bizId), auditData(by, 'inviteBusinessAdmin', email));
   await b.commit();
@@ -157,7 +172,7 @@ async function inviteBusinessAdmin(request) {
   const by = await requireSuper(request);
   const input = inputObject(request);
   const biz = await bizOrThrow(bizIdOf(input));
-  return Object.assign({ ok: true }, await inviteAdmin(biz, cleanEmail(input.email), by));
+  return Object.assign({ ok: true }, await inviteAdmin(biz, cleanEmail(input.email), by, phoneOf(input.phone)));
 }
 
 // ---------- setBusinessStatus: מסמך העסק + bizStatus בכל users של העסק ----------
@@ -492,11 +507,11 @@ async function setStaffPerms(request) {
 
 // setStaffPrc({uid, on, key?}) – 12.11.2026, תמחור חשבונית (החלטה 8); הורחב 19.11.2026 (הכרעת בעל העסק): מנהל העסק (או מנהל־על)
 // מדליק/מכבה לעובד מתג אחד: key = 'prc' ("עדכון מחירים ומלאי", תוספת מדף או הזמנות), 'yl' ("שלוחות הקו", תוספת yemot)
-// או 'bake' ("עלות מוצרי אפייה", תוספת bake – 26.11.2026), 'hsA' ("אישור חוסרים") / 'hsD' ("מכניס חוסרים ישירות") – תוספת suppliers, 27.11.2026.
+// או 'bake' ("עלות מוצרי אפייה", תוספת bake – 26.11.2026), 'hsA' ("אישור חוסרים") / 'hsD' ("מכניס חוסרים ישירות") – תוספת suppliers, 27.11.2026. 'sp' ("ספיישל פרינט", תוספת sp – 29.11.2026).
 // בלי key = 'prc' (גרסאות ישנות של האפליקציה). בכל עסק – legacy ומבנה b. תוספת כבויה בעסק – נדחה (feature-off).
 // שאר ההרשאות לא משתנות: עובד שכבר יש לו perms – משתנה רק perms.<key>. עובד ישן בלי perms – נכתבת מפה מלאה של ברירות המחדל
 // (R.DEFAULT_PERMS, בדיוק מה שיש לו היום בשרת ובחוקים: hasPerm / rOrdPerm / dflt) ועליה המתג. כיבוי לעובד בלי perms – אין מה לשנות.
-const STAFF_KEY_FEAT = Object.freeze({ prc: ['shelf', 'orders'], yl: ['yemot'], bake: ['bake'], hsA: ['suppliers'], hsD: ['suppliers'] });
+const STAFF_KEY_FEAT = Object.freeze({ prc: ['shelf', 'orders'], yl: ['yemot'], bake: ['bake'], hsA: ['suppliers'], hsD: ['suppliers'], sp: ['sp'], crd: ['shelf', 'orders'], sav: ['shelf', 'orders'] }); // crd – "רואה ממתין לזיכויים", sav – "רואה השוואת מחירים" (29.11.2026)
 const MGR_KEYS = Object.freeze(Object.keys(STAFF_KEY_FEAT));
 async function setStaffPrc(request) {
   const who = await requireStaff(request);
@@ -685,13 +700,15 @@ async function addStaff(request) {
   const perms = input.perms !== undefined ? cleanPerms(input.perms) : (r ? cleanPerms(r.perms) : null);
   const email = cleanEmail(input.email);
   const name = cleanName(input.name, 60);
+  const phone = phoneOf(input.phone);
   const db = getFirestore();
   const uid = await accountFor(email, who.bizId, who.superadmin === true);
   await assertJoinable(uid, who.bizId, who.superadmin === true);
   if ((await db.doc(T.bizRef(who.biz, 'admins/' + uid)).get()).exists) throw new HttpsError('failed-precondition', 'המשתמש כבר מנהל בעסק', { reason: 'is-admin' });
+  if (await phoneTaken(who.biz, phone, uid)) throw new HttpsError('failed-precondition', 'מספר הטלפון כבר שייך לעובד או מנהל אחר בעסק', { reason: 'phone-taken' });
   const now = Date.now();
   const b = db.batch();
-  b.set(db.doc(T.bizRef(who.biz, 'staff/' + uid)), Object.assign({ name, email, role: 'employee', active: true, addedAt: new Date(now).toISOString(), addedBy: who.uid, pushTokens: [] },
+  b.set(db.doc(T.bizRef(who.biz, 'staff/' + uid)), Object.assign({ name, email, phone, role: 'employee', active: true, addedAt: new Date(now).toISOString(), addedBy: who.uid, pushTokens: [] },
     perms ? { perms, rank: r ? r.id : '' } : {}), { merge: true });
   b.set(db.doc('users/' + uid), { bizId: who.bizId, role: 'worker', active: true, bizStatus: who.biz.status, email, createdAt: now }, { merge: true });
   b.set(auditRef(who.bizId), auditData(who.uid, 'addStaff', email));
@@ -736,6 +753,28 @@ async function setStaffName(request) {
   b.set(auditRef(who.bizId), auditData(who.uid, 'setStaffName', uid));
   await b.commit();
   return { ok: true, uid, name };
+}
+
+// setStaffPhone({uid, phone}) – 29.11.2026 (גיטי עונה לצוות): טלפון של עובד או מנהל קיים בעסק – להשלמה לעובדים ישנים ולשינוי.
+// מנהל העסק (במבנה b): כל עובד, וגם הטלפון של עצמו. מנהל אחר – רק מנהל־על. רק השדה phone (staff/admins), עם audit. legacy – נדחה כמו setStaffName.
+// המזכירה קוראת את השדה בכל הודעה, ולכן השינוי חל מיד (הישן כבר לא מזוהה, החדש כן)
+async function setStaffPhone(request) {
+  const who = await requireBizManager(request);
+  const input = inputObject(request);
+  const uid = typeof input.uid === 'string' ? input.uid : '';
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) throw bad('bad-uid', 'מזהה משתמש לא תקין');
+  const phone = phoneOf(input.phone);
+  const db = getFirestore();
+  const [s, a] = await Promise.all([db.doc(T.bizRef(who.biz, 'staff/' + uid)).get(), db.doc(T.bizRef(who.biz, 'admins/' + uid)).get()]);
+  if (!s.exists && !a.exists) throw new HttpsError('not-found', 'העובד לא נמצא בעסק', { reason: 'no-staff' });
+  if (a.exists && uid !== who.uid && who.superadmin !== true) throw deny('not-superadmin', 'טלפון של מנהל אחר – דרך מנהל המערכת');
+  if (await phoneTaken(who.biz, phone, uid)) throw new HttpsError('failed-precondition', 'מספר הטלפון כבר שייך לעובד או מנהל אחר בעסק', { reason: 'phone-taken' });
+  const b = db.batch();
+  if (a.exists) b.update(a.ref, { phone });
+  if (s.exists) b.update(s.ref, { phone });
+  b.set(auditRef(who.bizId), auditData(who.uid, 'setStaffPhone', uid));
+  await b.commit();
+  return { ok: true, uid, phone };
 }
 
 // setStaffEmail({uid, email}) – 17.11.2026: שינוי מייל של עובד קיים (מנהל־על בלבד, כמו addStaff – המייל הוא פרטי הכניסה).
@@ -864,10 +903,11 @@ exports.addStaff = onCall(wrap('addStaff', addStaff));
 exports.setStaffActive = onCall(wrap('setStaffActive', setStaffActive));
 exports.setStaffName = onCall(wrap('setStaffName', setStaffName));
 exports.setStaffEmail = onCall(wrap('setStaffEmail', setStaffEmail));
+exports.setStaffPhone = onCall(wrap('setStaffPhone', setStaffPhone));
 exports.setBusinessOrg = onCall(wrap('setBusinessOrg', setBusinessOrg));
 exports.setStaffBranches = onCall(wrap('setStaffBranches', setStaffBranches));
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: {
   createBusiness, inviteBusinessAdmin, setBusinessStatus, setBusinessFeatures, setBusinessAdv, setYemotToken,
-  setScanQuota, NEW_BIZ_SCAN_DAILY, logBusinessEntry, setBusinessBrand, cleanBrand, mapBase, themeOf, addStaff, setBusinessRanks, setStaffPerms, setStaffPrc, setStaffTkS, cleanPerms, cleanRanks, setStaffActive, setStaffEmail, syncLegacyMember, setBusinessOrg, setStaffBranches, cleanOrg, israeliPhone, cleanAdv, BATCH_MAX, wrap,
+  setScanQuota, NEW_BIZ_SCAN_DAILY, logBusinessEntry, setBusinessBrand, cleanBrand, mapBase, themeOf, addStaff, setBusinessRanks, setStaffPerms, setStaffPrc, setStaffTkS, cleanPerms, cleanRanks, setStaffActive, setStaffEmail, setStaffPhone, phoneTaken, syncLegacyMember, setBusinessOrg, setStaffBranches, cleanOrg, israeliPhone, cleanAdv, BATCH_MAX, wrap,
 } });
