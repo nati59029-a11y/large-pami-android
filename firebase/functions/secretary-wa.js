@@ -194,17 +194,6 @@ async function handleHook(req, res, opts) {
   try { body = JSON.parse(raw.toString('utf8')); } catch (e) { return send(400, 'bad json'); }
   const P = W.parseHook(body);
   const now = o.now || Date.now();
-  // שינוי סטטוס תבנית (חיבור אוטומטי, message_template_status_update): WABA → עסק לפי sec_waba. תקלה כאן לא עוצרת את קליטת ההודעות
-  try {
-    const byWaba = {};
-    for (const x of WE.tplEvents(body)) (byWaba[x.waba] = byWaba[x.waba] || []).push(x);
-    for (const [waba, list] of Object.entries(byWaba)) {
-      const ws = await getFirestore().doc('sec_waba/' + waba).get();
-      const biz = ws.exists && typeof ws.get('biz') === 'string' ? await T.loadBiz(ws.get('biz')) : null;
-      if (!biz || biz.status !== 'active') continue;
-      await T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, () => WE.applyStatuses(T.tdb(), list, now));
-    }
-  } catch (e) { logger.warn('secretary-wa: template status failed', { reason: 'internal', name: e && e.name }); }
   const routes = {};
   const out = { saved: 0, dup: 0, skipped: 0 };
   for (const m of P.msgs) {
@@ -220,6 +209,17 @@ async function handleHook(req, res, opts) {
     const r = await T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, () => ingest(m, route, biz, now));
     out[r.dup ? 'dup' : 'saved']++;
   }
+  // שינוי סטטוס תבנית (חיבור אוטומטי, message_template_status_update): WABA → עסק לפי sec_waba. אחרי קליטת ההודעות; תקלה כאן לא משפיעה עליהן
+  try {
+    const byWaba = {};
+    for (const x of WE.tplEvents(body)) (byWaba[x.waba] = byWaba[x.waba] || []).push(x);
+    for (const [waba, list] of Object.entries(byWaba)) {
+      const ws = await getFirestore().doc('sec_waba/' + waba).get();
+      const biz = ws.exists && typeof ws.get('biz') === 'string' ? await T.loadBiz(ws.get('biz')) : null;
+      if (!biz || biz.status !== 'active') continue;
+      await T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, () => WE.applyStatuses(T.tdb(), list, now));
+    }
+  } catch (e) { logger.warn('secretary-wa: template status failed', { reason: 'internal', name: e && e.name }); }
   return send(200, 'EVENT_RECEIVED');
 }
 

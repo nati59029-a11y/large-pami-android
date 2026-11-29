@@ -22,6 +22,7 @@ const WABA = '555000111', PNID = '777000111', NUM = '972501234567';
 const WABA2 = '555000222', PNID2 = '777000222', NUM2 = '972502222222';
 const TOKEN = 'EAAB-biz-token-aaaaaaaaaaaaaaaaaaaaaa';
 
+let LAST_CODE = '';
 let env, CORE, T, WE, WT, WA, AR;
 const prep = (fn) => env.withSecurityRulesDisabled((c) => fn(c.firestore()));
 async function get(p) { let v = null; await prep(async (d) => { const s = await d.doc(p).get(); v = s.exists ? s.data() : null; }); return v; }
@@ -48,6 +49,8 @@ function meta(o) {
 async function startUrl(uid, mode, bizId) {
   const r = await call(uid, { op: 'start', mode: mode || 'coexist', bizId });
   assert.ok(r.ok, 'start: ' + (r.reason || r.msg));
+  assert.match(r.r.code, /^\d{6}$/);
+  LAST_CODE = r.r.code;
   return r.r.url;
 }
 // חיבור מלא עד דף האישור
@@ -57,7 +60,7 @@ async function toConfirm(uid, mode, o) {
   const res = await post({ s, code: m.code, waba: m.waba, pnid: m.pnid });
   return { res, s, tok: confirmTok(res), m };
 }
-async function confirm(tok, ok) { return post({ tok, ok: ok === undefined ? '1' : ok }); }
+async function confirm(tok, ok, code) { return post({ tok, ok: ok === undefined ? '1' : ok, code: code === undefined ? LAST_CODE : code }); }
 
 async function seed() {
   await env.clearFirestore(); WM.reset();
@@ -129,6 +132,46 @@ describe('חיבור ווצאפ עצמי: התחלה והרשאות', () => {
   it('הגבלת קצב: יותר מ-10 התחלות בשעה נחסמות', async () => {
     for (let i = 0; i < WE.CONNECT_HOUR; i++) assert.ok((await call(M1, { op: 'start', mode: 'new' })).ok);
     assert.equal((await call(M1, { op: 'start', mode: 'new' })).reason, 'rate-limit');
+  });
+});
+
+describe('קוד אישור: קשירת ההשלמה למנהל שהתחיל', () => {
+  beforeEach(() => seed());
+  it('start מחזיר קוד בן 6 ספרות; בשרת נשמר רק גיבוב (גם בדף הביניים), והקוד לא מופיע בדפים', async () => {
+    const { res, tok } = await toConfirm(M1, 'coexist');
+    assert.ok(!res.body.includes(LAST_CODE) || !/value="/.test(LAST_CODE));
+    assert.match(res.body, /name="code"/);
+    assert.ok(res.body.includes('אל תאשר'));
+    for (const d of await coll('sec_waes')) assert.ok(!JSON.stringify(d).includes('"' + LAST_CODE + '"'));
+    assert.equal((await confirm(tok)).code, 200);
+  });
+  it('קוד חסר או שגוי נדחה (נשאר אפשר לנסות), קוד נכון אחרי טעות מצליח, ושום דבר לא נכתב עד אז', async () => {
+    const { tok } = await toConfirm(M1, 'coexist');
+    const good = LAST_CODE, wrong = good === '000000' ? '111111' : '000000';
+    for (const c of ['', wrong, '12']) { const r = await confirm(tok, '1', c); assert.equal(r.code, 400); assert.match(r.body, /name="code"/); }
+    assert.equal(await get(`b/${A}/sec_cfg/wa`), null);
+    assert.equal(metaReqs(/subscribed_apps/).length, 0);
+    assert.equal((await confirm(tok, '1', good)).code, 200);
+  });
+  it('5 קודים שגויים מבטלים את הבקשה – גם הקוד הנכון אחר כך נדחה', async () => {
+    const { tok } = await toConfirm(M1, 'coexist');
+    const good = LAST_CODE, wrong = good === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) assert.equal((await confirm(tok, '1', wrong)).code, 400);
+    assert.equal((await coll('sec_waes')).length, 0);
+    assert.equal((await confirm(tok, '1', good)).code, 400);
+    assert.equal(await get('sec_route/' + PNID), null);
+  });
+  it('"לא לחבר" לא דורש קוד', async () => {
+    const { tok } = await toConfirm(M1, 'coexist');
+    assert.equal((await confirm(tok, '0', '')).code, 200);
+    assert.equal((await coll('sec_waes')).length, 0);
+  });
+  it('בדיקת "תפוס" לפני פנייה ל-Meta באישור: אם המספר נתפס בינתיים – אין subscribe', async () => {
+    const { tok } = await toConfirm(M1, 'coexist');
+    await put('sec_route/' + PNID, { biz: B, mgr: {}, upd: 1 });
+    assert.equal((await confirm(tok)).code, 502);
+    assert.equal(metaReqs(/subscribed_apps|register/).length, 0);
+    assert.equal((await get('sec_route/' + PNID)).biz, B);
   });
 });
 
@@ -404,6 +447,8 @@ describe('ניתוק', () => {
     const r = await call(M1, { op: 'disconnect' });
     assert.ok(r.ok, r.msg);
     assert.equal(r.r.connected, false);
+    const del = WM.state.requests.filter((q) => q.method === 'DELETE' && /\/subscribed_apps$/.test(q.path));
+    assert.equal(del.length, 1, 'ביטול הרשמת webhook'); assert.equal(del[0].auth, 'Bearer ' + TOKEN);
     assert.equal(await get('sec_route/' + PNID), null); assert.equal(await get('sec_waba/' + WABA), null); assert.equal(await get(`b/${A}/private/sec_wa_tok`), null);
     const cfg = await get(`b/${A}/sec_cfg/wa`);
     assert.equal(cfg.pnid, undefined); assert.equal(cfg.waba, undefined); assert.ok(cfg.esTpl, 'היסטוריית תבניות נשארת');
@@ -415,8 +460,10 @@ describe('ניתוק', () => {
   it('מנהל־על מנתק; ניתוב של עסק אחר לא נמחק', async () => {
     const { tok } = await toConfirm(M1, 'coexist'); await confirm(tok);
     await put('sec_route/' + PNID, { biz: B, mgr: {}, upd: 1 }); // תרחיש חריג: הניתוב עבר לעסק אחר
+    await put('sec_waba/' + WABA, { biz: B, t: 1 });
     assert.ok((await call(SUPER, { op: 'disconnect', bizId: A })).ok);
     assert.equal((await get('sec_route/' + PNID)).biz, B);
+    assert.equal(WM.state.requests.filter((q) => q.method === 'DELETE').length, 0, 'WABA בשימוש עסק אחר – לא מבטלים הרשמה');
   });
 });
 

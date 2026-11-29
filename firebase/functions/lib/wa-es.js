@@ -23,6 +23,8 @@ const CODE_RE = /^[\x21-\x7e]{1,2048}$/;
 const b64u = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const sha = (s) => crypto.createHash('sha256').update(String(s), 'utf8').digest('hex');
 function newState() { const state = b64u(crypto.randomBytes(32)); return { state, hash: sha(state) }; }
+const CODE_TRIES = 5;                       // ניסיונות להקלדת קוד האישור
+const codeHash = (salt, code) => sha(salt + ':' + code);
 const newPin = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0'); // קוד אימות דו־שלבי למספר חדש (נשמר מוצפן)
 
 // ---------- הגדרות ----------
@@ -198,6 +200,6 @@ async function submitAll(cfg, token, waba) {
 
 module.exports = {
   STATE_TTL, CONNECT_HOUR, STATE_RE, ID_RE, CODE_RE, STATUS_TXT, TEMPLATES, TPL_BY,
-  sha, newState, newPin, cfgOf, pageUrl, stOf, varsOf, tplBody, tplEvents, applyStatuses,
+  CODE_TRIES, codeHash, sha, newState, newPin, cfgOf, pageUrl, stOf, varsOf, tplBody, tplEvents, applyStatuses,
   gcall, exchangeCode, wabaAccess, phoneInfo, wabaHasPhone, subscribe, registerPhone, listTemplates, uploadSample, submitAll,
 };

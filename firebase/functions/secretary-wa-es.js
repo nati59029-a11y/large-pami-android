@@ -106,9 +106,10 @@ async function secWaEs(request) {
     if (!configured().ok) throw pre('wa-es-not-configured', NOT_SET);
     await rateStart(db, who.uid, now);
     const st = WE.newState();
-    await getFirestore().doc('sec_waes/' + st.hash).create({ biz: bizId, uid: who.uid, sa, mode, t: now, exp: now + WE.STATE_TTL });
+    const code = String(require('node:crypto').randomInt(0, 1000000)).padStart(6, '0'); // קוד אישור קצר: מוצג רק למי שהתחיל באפליקציה, ונדרש בדף האישור (נשמר רק גיבוב)
+    await getFirestore().doc('sec_waes/' + st.hash).create({ biz: bizId, uid: who.uid, sa, mode, sh: st.hash, ch: WE.codeHash(st.hash, code), t: now, exp: now + WE.STATE_TTL });
     await db.collection('sec_log').doc().set(elog(who.uid, sa ? 'sa' : 'mgr', 'waEsStart', { note: mode }));
-    return { ok: true, url: WE.pageUrl() + '?s=' + st.state, mode };
+    return { ok: true, url: WE.pageUrl() + '?s=' + st.state, mode, code };
   }
   if (op === 'tplSync') {
     const d = rawOf(await ref.get());
@@ -120,6 +121,8 @@ async function secWaEs(request) {
   const d = rawOf(await ref.get());
   const cfg = WA.waCfgOf({ exists: true, data: () => d });
   if (!cfg.pnid) throw pre('not-connected', 'אין מספר מחובר');
+  const tokOld = await WT.tokFor(db, bizId, '');
+  let unsub = false; // ביטול הרשמת ה-webhook אצל Meta רק אם אף עסק אחר לא משתמש ב-WABA הזה
   const b = getFirestore().batch();
   const rr = getFirestore().doc('sec_route/' + cfg.pnid);
   const rs = await rr.get();
@@ -127,12 +130,14 @@ async function secWaEs(request) {
   if (typeof d.waba === 'string' && d.waba) {
     const wr = getFirestore().doc('sec_waba/' + d.waba), ws = await wr.get();
     if (ws.exists && ws.get('biz') === bizId) b.delete(wr);
+    unsub = !ws.exists || ws.get('biz') === bizId;
   }
   b.set(ref, { pnid: FieldValue.delete(), num: FieldValue.delete(), link: FieldValue.delete(), waba: FieldValue.delete(), es: FieldValue.delete() }, { merge: true });
   b.delete(db.doc(WT.TOK_PATH));
   b.set(db.collection('sec_log').doc(), elog(who.uid, sa ? 'sa' : 'mgr', 'waEsOff', { note: cfg.link || '' }));
   b.set(getFirestore().collection('b/' + bizId + '/audit').doc(), { by: who.uid, t: now, act: 'secWaEs', note: 'disconnect' });
   await b.commit();
+  if (unsub && tokOld) { try { await WE.gcall('DELETE', d.waba + '/subscribed_apps', { token: tokOld }); } catch (e) { /* best-effort */ } }
   await WA.notifyMgrs(db, 'waesoff|' + now, 'ווצאפ נותק', 'מספר הווצאפ של העסק נותק מהמזכירה. אם לא ידוע לך על כך – אפשר לחבר מחדש בהגדרות המזכירה.', now).catch(() => {});
   return Object.assign({ ok: true }, statusOut(db, rawOf(await ref.get()), false), { configured: configured().ok });
 }
@@ -150,7 +155,10 @@ function page(res, code, title, body, form) {
   res.status(code).set(Object.assign({}, SEC_HDR, { 'Referrer-Policy': 'no-referrer',
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action " + (form ? "'self'" : "'none'") + "; frame-ancestors 'none'" }))
     .send(BASE_HEAD(title) + '<p style="line-height:1.6;margin:0">' + esc(body) + '</p>'
-      + (form ? '<p style="line-height:1.6;margin:12px 0 0;color:#ccc">' + esc(form.note) + '</p><form method="post" action="' + esc(form.action) + '"><input type="hidden" name="tok" value="' + esc(form.tok) + '">'
+      + (form ? (form.biz ? '<p style="margin:12px 0 0;font-size:1.3rem;font-weight:700;color:#c9a227">העסק: ' + esc(form.biz) + '</p>' : '')
+        + (form.err ? '<p style="margin:12px 0 0;color:#ff8a80;font-weight:700">' + esc(form.err) + '</p>' : '')
+        + '<p style="line-height:1.6;margin:12px 0 0;color:#ccc">' + esc(form.note) + '</p><form method="post" action="' + esc(form.action) + '"><input type="hidden" name="tok" value="' + esc(form.tok) + '">'
+        + (form.code ? '<label style="display:block;margin-top:12px">קוד אישור (מוצג באפליקציה)<input name="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" style="display:block;width:100%;box-sizing:border-box;min-height:44px;margin-top:6px;font-size:1.2rem;direction:ltr;text-align:center"></label>' : '')
         + '<button name="ok" value="1" ' + BTN + 'background:#c9a227;color:#111;border:0;font-weight:700">' + esc(form.yes) + '</button>'
         + '<button name="ok" value="0" ' + BTN + 'background:transparent;color:#eee;border:1px solid #666">לא לחבר</button></form>' : '<p style="margin:14px 0 0;color:#aaa">אפשר לסגור את החלון ולחזור לאפליקציה.</p>')
       + '</div></body></html>');
@@ -258,6 +266,8 @@ async function handlePrep(f, res) {
   const r = await inBiz(biz, () => prepConnect(st, { code, waba, pnid }, now, biz));
   return page(res, r.code, r.title, r.body, r.form);
 }
+const confirmForm = (tok, bizName, err) => ({ tok, action: '', code: true, biz: bizName, err: err || '', yes: 'כן, לחבר לעסק "' + bizName + '"',
+  note: 'אם לא ביקשת לחבר את המספר לעסק הזה – אל תאשר, ולחצו "לא לחבר". כל מנהלי העסק מקבלים הודעה על כל חיבור.' });
 async function prepConnect(st, f, now, biz) {
   const db = T.tdb(), bizId = T.scope().bizId, by = st.sa ? 'sa' : 'mgr';
   if (!(await stillOk(db, bizId, st.uid, st.sa))) return NO_MGR;
@@ -277,17 +287,30 @@ async function prepConnect(st, f, now, biz) {
   if ((rs.exists && rs.get('biz') !== bizId) || (ws.exists && ws.get('biz') !== bizId)) return fail('taken', 409, 'המספר הזה כבר מחובר לעסק אחר.'); // בידוד: מספר אחד → עסק אחד
   const p = WE.newState(), path = 'sec_waes/c_' + p.hash;
   const box = S.seal(WT.keyOf(), bizId, path, { at: token, pin: st.mode === 'new' ? WE.newPin() : '' });
-  await getFirestore().doc(path).create({ cf: true, biz: bizId, uid: st.uid, sa: !!st.sa, mode: st.mode === 'coexist' ? 'coexist' : 'new', waba: f.waba, pnid: f.pnid, num: info.num, box, t: now, exp: now + WE.STATE_TTL });
+  await getFirestore().doc(path).create({ cf: true, biz: bizId, uid: st.uid, sa: !!st.sa, mode: st.mode === 'coexist' ? 'coexist' : 'new', waba: f.waba, pnid: f.pnid, num: info.num, box, sh: typeof st.sh === 'string' ? st.sh : '', ch: typeof st.ch === 'string' ? st.ch : '', bn: (biz && biz.name) || bizId, tries: 0, t: now, exp: now + WE.STATE_TTL });
   const bizName = (biz && biz.name) || bizId;
   return { code: 200, title: 'אישור חיבור', body: 'לחבר את מספר הווצאפ ' + W.waShow(info.num) + (info.name ? ' (' + info.name + ')' : '') + ' לעסק "' + bizName + '"?',
-    form: { tok: p.state, action: '', yes: 'כן, לחבר לעסק "' + bizName + '"', note: 'אם לא ביקשת לחבר את המספר לעסק הזה – לחצו "לא לחבר". כל מנהלי העסק מקבלים הודעה על כל חיבור.' } };
+    form: confirmForm(p.state, bizName) };
 }
 // שלב ב': אישור (POST מדף האישור). אסימון חד־פעמי, 10 דקות. "לא" – מבטלים ושום דבר לא נשמר
 async function handleConfirm(f, res) {
   const tok = f.tok, yes = f.ok === '1';
   if (!WE.STATE_RE.test(tok) || !['0', '1'].includes(f.ok)) return page(res, 400, 'הבקשה לא תקינה', BAD_LINK);
   const now = Date.now(), path = 'sec_waes/c_' + WE.sha(tok), ref = getFirestore().doc(path);
-  const st = await getFirestore().runTransaction(async (tx) => { const s = await tx.get(ref); if (!s.exists) return null; tx.delete(ref); return s.data(); });
+  const code = typeof f.code === 'string' ? f.code.trim() : '';
+  // "כן" דורש את קוד האישור שהוצג באפליקציה למי שהתחיל. קוד שגוי: עד 5 ניסיונות ואז הבקשה מתבטלת. "לא" – נמחק בלי קוד
+  const st = await getFirestore().runTransaction(async (tx) => {
+    const s = await tx.get(ref); if (!s.exists) return null;
+    const d = s.data();
+    if (d.cf !== true || !(d.exp > now)) { tx.delete(ref); return d; }
+    if (yes && !(typeof d.ch === 'string' && typeof d.sh === 'string' && /^\d{6}$/.test(code) && WE.codeHash(d.sh, code) === d.ch)) {
+      const n = (Number(d.tries) || 0) + 1;
+      if (n >= WE.CODE_TRIES) tx.delete(ref); else tx.update(ref, { tries: n });
+      return { wrong: true, left: WE.CODE_TRIES - n, bn: d.bn };
+    }
+    tx.delete(ref); return d;
+  });
+  if (st && st.wrong) return page(res, 400, 'קוד שגוי', st.left > 0 ? 'הקוד שהוזן שגוי.' : 'הקוד שגוי יותר מדי פעמים. התחילו שוב מהאפליקציה.', st.left > 0 ? confirmForm(tok, st.bn || '', 'קוד האישור שגוי. נשארו ' + st.left + ' ניסיונות.') : undefined);
   if (!st || st.cf !== true || !(st.exp > now) || typeof st.biz !== 'string' || typeof st.uid !== 'string') { logger.warn('secretary-wa-es: confirm rejected', { reason: st ? 'expired' : 'unknown' }); return page(res, 400, 'הבקשה לא תקינה', BAD_LINK); }
   const biz = await T.loadBiz(st.biz);
   if (!bizOk(biz)) return page(res, 403, 'אין הרשאה', 'המזכירה לא פעילה בעסק.');
@@ -305,6 +328,9 @@ async function finishConnect(st, yes, now) {
   const who = await stillOk(db, bizId, st.uid, st.sa);
   if (!who) return NO_MGR;
   const failP = async (why) => { await db.collection('sec_log').doc().set(elog(st.uid, by, 'waEsFail', { note: why })); return { code: 502, title: 'החיבור לא הושלם', body: FAIL_BODY }; };
+  // בדיקת בידוד לפני כל פנייה ל-Meta (קריאה בלבד); הבדיקה הקובעת – בטרנזקציה בהמשך
+  const [rs0, ws0] = await Promise.all([getFirestore().doc('sec_route/' + st.pnid).get(), getFirestore().doc('sec_waba/' + st.waba).get()]);
+  if ((rs0.exists && rs0.get('biz') !== bizId) || (ws0.exists && ws0.get('biz') !== bizId)) return failP('taken');
   // רק אחרי אישור המנהל: רישום ה-webhook אצל Meta, ובמספר חדש – גם רישום המספר עם קוד אימות דו־שלבי אקראי
   if (!(await WE.subscribe(o.at, st.waba))) return failP('subscribe');
   if (st.mode === 'new' && !(await WE.registerPhone(o.at, st.pnid, o.pin || WE.newPin()))) return failP('register');

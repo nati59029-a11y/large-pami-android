@@ -29,6 +29,7 @@ function esRoute(req, path, q, body, json) {
   if (req.method === 'POST' && (m = /^\/v\d+\.\d+\/(\d+)\/uploads$/.exec(path))) return es.upFail ? (json(500, { error: {} }), true) : (json(200, { id: 'upload:MOCK1' }), true);
   if (req.method === 'POST' && /^\/v\d+\.\d+\/upload:/.test(path)) return json(200, { h: '4::mock-handle' }), true;
   if (req.method === 'GET' && (m = /^\/v\d+\.\d+\/(\d+)\/phone_numbers$/.exec(path))) return json(200, { data: Object.entries(es.phones).filter(([, v]) => v.waba === m[1]).map(([id]) => ({ id })) }), true;
+  if (req.method === 'DELETE' && /^\/v\d+\.\d+\/\d+\/subscribed_apps$/.test(path)) return json(200, { success: true }), true;
   if (req.method === 'POST' && /^\/v\d+\.\d+\/\d+\/subscribed_apps$/.test(path)) return es.subFail ? (json(400, { error: {} }), true) : (json(200, { success: true }), true);
   if (req.method === 'POST' && /^\/v\d+\.\d+\/\d+\/register$/.test(path)) return es.regFail ? (json(400, { error: {} }), true) : (json(200, { success: true }), true);
   if (/^\/v\d+\.\d+\/(\d+)\/message_templates$/.test(path)) {
