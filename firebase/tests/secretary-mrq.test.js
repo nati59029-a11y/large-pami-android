@@ -534,3 +534,49 @@ describe('שלב 3: פעולות בעל העסק', () => {
     assert.deepEqual([q.r.st, q.r.sent], ['rej', '']); assert.equal(SENT.length, s0 + 1, 'בלי הודעה');
   });
 });
+
+// סבב 2 (ליקוי 3): פעולה של בעל העסק שלא נשלחה (pend) – גיטי ממשיכה בינתיים (msg נדרס), השיחה מושהית; "שלח שוב" שולח בדיוק את הדחייה, לא את שאלת גיטי
+describe('שלב 3 סבב 2: pend לא נדרס על ידי גיטי', () => {
+  beforeEach(() => seed());
+  it('דחייה בבירור לא נשלחה → המנהל כותב, גיטי שואלת (נשלח) → "עצור הכל" + הודעה → הופסק → "שלח שוב" = נוסח הדחייה, והבקשה נדחית', async () => {
+    await connect();
+    STAFF = FEAT;
+    MQ = [{ rel: true, typ: 'feat', done: false, reply: 'באיזה מסך?' }];
+    const { x } = await mail({ from: M1_MAIL, subject: 'כפתור', text: 'אפשר להוסיף כפתור?' });
+    let c = (await mrqs())[0];
+    assert.equal(c.st, 'clar');
+    const f = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: c.v, act: 'rej', note: 'לא עכשיו', tell: true }, { mail: async () => 'fail' });
+    assert.deepEqual([f.r.st, f.r.sent, f.r.pend], ['clar', 'fail', true]);
+    MQ = [{ rel: true, done: false, reply: 'מי ישתמש בזה?' }];
+    await mail({ from: M1_MAIL, subject: 'Re: כפתור', thread: x.thr, text: 'במסך הבית' });
+    c = (await mrqs())[0];
+    assert.equal(c.sent, 'sent'); assert.ok(c.msg.endsWith('מי ישתמש בזה?'), 'msg נדרס בשאלת גיטי');
+    let g = (await qcall(SUPER, { op: 'mr', biz: A, id: c.id, act: 'get' })).r.mr;
+    assert.deepEqual([g.st, g.pend, g.resend], ['clar', true, true], 'הדחייה לא אבדה – עדיין אפשר "שלח שוב"');
+    await put(`b/${A}/sec_cfg/wa`, { stop: { on: true, at: 1, by: M1 } });
+    await mail({ from: M1_MAIL, subject: 'Re: כפתור', thread: x.thr, text: 'מנהלים' });
+    g = (await qcall(SUPER, { op: 'mr', biz: A, id: c.id, act: 'get' })).r.mr;
+    assert.deepEqual([g.st, g.pend, g.resend], ['stop', true, true]);
+    const n0 = GO.state.sent.length;
+    const rr = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: g.v, act: 'resend' });
+    assert.ok(rr.ok, rr.msg); assert.deepEqual([rr.r.st, rr.r.sent], ['rej', 'sent']);
+    assert.equal(GO.state.sent.length, n0 + 1);
+    assert.ok(body(n0).includes(Q.TXT.rej) && body(n0).endsWith('לא עכשיו') && !body(n0).includes('מי ישתמש'), body(n0));
+    c = (await mrqs())[0];
+    assert.equal(c.pend, undefined); assert.equal((await get(`b/${A}/appreq/${c.id}`)).st, 'rej');
+    assert.equal((await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: rr.r.v, act: 'resend' })).reason, 'no-resend');
+  });
+  it('pend שכבר לא מתאים למצב (ownReply אחרי שהבקשה עברה ל-fix) – "שלח שוב" מבטל אותו בלי שליחה', async () => {
+    await connect();
+    STAFF = FEAT;
+    MQ = [{ rel: true, typ: 'feat', done: true, brief: 'כפתור' }];
+    await mail({ from: M1_MAIL, subject: 'כפתור2', text: 'אפשר להוסיף כפתור?' });
+    let c = (await mrqs())[0];
+    const f = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: c.v, act: 'ownReply', text: 'אפשרי', kind: 'yes' }, { mail: async () => 'fail' });
+    assert.deepEqual([f.r.st, f.r.pend], ['own', true]);
+    await put(`b/${A}/sec_mrq/${c.id}`, { st: 'fix' });
+    const n0 = GO.state.sent.length;
+    assert.equal((await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: f.r.v, act: 'resend' })).reason, 'pend-gone');
+    assert.equal(GO.state.sent.length, n0); assert.equal((await mrqs())[0].pend, undefined);
+  });
+});

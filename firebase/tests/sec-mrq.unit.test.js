@@ -13,9 +13,16 @@ describe('sec-mrq: שומר יציאה', () => {
     for (const t of ['באיזה מסך זה צריך להופיע?', 'מי ישתמש בזה – מנהל או עובד?', 'אפשר לצרף צילום מסך של התקלה?']) assert.equal(Q.guardOk(t), true, t);
     assert.equal(Q.guardOk(''), false);
   });
-  it('שלבים 3-4: המילים "מחיר" / "עלות" לבדן מותרות (שדה מחיר באפליקציה); סכום / "יעלה X" / קביעה על המחיר – נחסמים', () => {
-    for (const t of ['להוסיף שדה מחיר לפריט', 'איפה צריך להופיע המחיר בפריט?', 'מה העלות שצריך להציג בדוח?']) assert.equal(Q.guardOk(t), true, t);
-    for (const t of ['זה יעלה 200 ₪', 'זה יעלה מאתיים', 'זה עולה 300 שקל', 'המחיר יהיה סביר']) assert.equal(Q.guardOk(t), false, t);
+  it('שלבים 3-4 (סבב 2): "מחיר" / "עלות" כשם שדה מותרות (19); כל סכום או הערכה כספית, מועד והתחייבות – נחסמים (24)', () => {
+    const OK = ['להוסיף שדה מחיר לפריט', 'איפה צריך להופיע המחיר בפריט?', 'מה העלות שאתה רוצה להציג?', 'שדה המחיר יופיע בכל פריט?', 'באיזה מסך יוצג המחיר?', 'מה המחיר שצריך להופיע בפריט?',
+      'האם להציג גם עלות וגם מחיר מכירה?', 'מי יכול לשנות את המחיר?', 'האם המחיר משתנה לפי כמות?', 'מה קורה כשאין מחיר לפריט?', 'האם להוסיף עמודת עלות בדוח?', 'האם צריך הדפסה בגודל A3?',
+      'כמה פריטים יש בדרך כלל במסך?', 'האם המחיר צריך להופיע בשקלים?', 'באיזה מסך זה צריך להופיע? ומי ישתמש בזה?', 'האם להציג את המחיר עם אגורות?', 'האם עובד יכול לראות את העלות?',
+      'האם מחיר הספק מתעדכן אוטומטית?', 'איזו דוגמה של פריט עם מחיר יש לך?'];
+    const BAD = ['עלות של 400', 'אחזור עם הצעת מחיר של 400', 'זה בסביבות 400', 'חמש מאות שקל', 'זה יעלה כמה מאות שקלים', 'המחיר לא גבוה', 'זה יעלה 200 ₪', 'זה יעלה מאתיים', 'המחיר הוא 500',
+      'העלות תהיה נמוכה', 'זה 1,500 ₪', '300 שקל', 'המחיר יהיה סביר', 'זה לא יקר', 'זה בחינם', 'ללא עלות', 'זה לא יעלה הרבה', 'העלות בערך אלף', 'בערך 300', 'התעריף די זול',
+      'אפשר לסיים תוך 3 ימים', 'זה יהיה מוכן עד יום ראשון', 'נעשה לך את זה', 'עלויות של כמה אלפים'];
+    for (const t of OK) assert.equal(Q.guardOk(t), true, 'צריך לעבור: ' + t);
+    for (const t of BAD) assert.equal(Q.guardOk(t), false, 'צריך להיחסם: ' + t);
   });
   it('parse: ניסוח אסור → ok:false why:out (לא נשלח); rel:false – בלי בדיקת ניסוח; בלי קריאה → model', () => {
     assert.deepEqual([Q.parse(call({ rel: true, done: false, reply: 'נבצע עד מחר' })).ok, Q.parse(call({ rel: true, done: false, reply: 'נבצע עד מחר' })).why], [false, 'out']);
@@ -78,5 +85,40 @@ describe('sec-mrq: נקודות, מסמך דרישות ודוח תקלה', () =>
       assert.match(s, /מידע בלבד/); assert.match(s, /אין לך שום כלי שמבצע פעולה/); assert.match(s, /לעולם אל תכתבי מחיר, עלות, סכום, מועד/); assert.match(s, /הכלי היחיד: mrqTurn/);
     }
     assert.equal(Q.DECL.length, 1); assert.equal(Q.DECL[0].name, 'mrqTurn');
+  });
+});
+
+// שלבים 3-4 (סבב 2, ליקוי 5): טבלת מעברים – כל מצב × כל פעולה של בעל העסק (plan ב-secretary-mrq.js: המעבר או bad-st). הבדיקה באמולטור (secretary-mrq.test.js) – דגימה
+describe('secretary-mrq plan: 10 מצבים × 8 פעולות', () => {
+  const MR = require('../functions/secretary-mrq.js')._core;
+  const STS = ['clar', 'own', 'spec', 'conf', 'wait', 'build', 'fix', 'done', 'rej', 'stop'];
+  const ph = { clar: 'clar', own: 'clar', fix: 'clar', spec: 'spec', conf: 'spec', wait: 'spec', build: 'spec', done: 'spec', rej: 'clar', stop: 'spec' };
+  // הצפוי: מצב היעד, או null = נדחה (bad-st)
+  const WANT = {
+    ownReply: { own: 'spec' },
+    approve: { wait: 'build' },
+    ready: { fix: 'done', build: 'done' },
+    back: { own: 'clar', fix: 'clar', wait: 'spec', build: 'spec' },
+    rej: { clar: 'rej', own: 'rej', spec: 'rej', conf: 'rej', wait: 'rej', build: 'rej', fix: 'rej', stop: 'rej' },
+    stop: { clar: 'stop', own: 'stop', spec: 'stop', conf: 'stop', wait: 'stop', build: 'stop', fix: 'stop' },
+    resume: { stop: 'spec' },
+    setTyp: { clar: 'clar', spec: 'clar', conf: 'clar', own: 'fix', wait: 'fix', fix: 'own' },
+  };
+  for (const act of Object.keys(WANT)) {
+    it(act, () => {
+      for (const st of STS) {
+        const c = { st, ph: ph[st], typ: st === 'fix' ? 'bug' : 'feat', v: 3, prev: st === 'stop' ? 'spec' : '', rounds: { clar: 2, spec: 2 }, chk: {}, doc: {}, ch: 'mail', name: 'רותי' };
+        const input = { act, text: 'אפשרי', kind: 'yes', note: 'הערה', typ: c.typ === 'bug' ? 'feat' : 'bug' };
+        let got;
+        try { got = MR.plan(c, 'm' + 'a'.repeat(32), input, 'u1', 1).next; } catch (e) { assert.equal(e.details && e.details.reason, 'bad-st', act + ' ב-' + st + ': ' + e.message); got = null; }
+        assert.equal(got, WANT[act][st] || null, act + ' ב-' + st);
+      }
+    });
+  }
+  it('resume בלי מצב קודם תקין – נדחה; back בלי הערה – bad-note; ownReply בלי סוג – bad-kind', () => {
+    const r = (c, i) => { try { MR.plan(c, 'm' + 'a'.repeat(32), i, 'u1', 1); return 'ok'; } catch (e) { return e.details.reason; } };
+    assert.equal(r({ st: 'stop', prev: 'done' }, { act: 'resume' }), 'bad-st');
+    assert.equal(r({ st: 'wait', ph: 'spec' }, { act: 'back', note: ' ' }), 'bad-note');
+    assert.equal(r({ st: 'own' }, { act: 'ownReply', text: 'x' }), 'bad-kind');
   });
 });

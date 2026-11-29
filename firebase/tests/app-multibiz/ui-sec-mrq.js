@@ -41,8 +41,8 @@ const WANT = {
 
 async function open(browser, www, S) {
   const who = 'sa1';
-  const cfg = { mode: 'new', users: { [who]: BIZ }, sa: S.sa === false ? {} : { [who]: 1 }, biz: { [BIZ]: { dataRoot: 'b', features: FEAT, name: 'עסק בדיקה' } },
-    admins: { [`b/${BIZ}/|${who}`]: 1 }, staff: { [`b/${BIZ}/|${who}`]: 1 }, ctx: { hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } } };
+  const cfg = { mode: 'new', users: { [who]: BIZ }, sa: S.sa === false || S.worker ? {} : { [who]: 1 }, biz: { [BIZ]: { dataRoot: 'b', features: FEAT, name: 'עסק בדיקה' } },
+    admins: S.worker ? {} : { [`b/${BIZ}/|${who}`]: 1 }, staff: { [`b/${BIZ}/|${who}`]: 1 }, ctx: { hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } } };
   const bodies = [], errs = [];
   const st = { ok: true, consented: true, setupDone: true, name: 'רותי', addr: 'f', call: 'נתי', rows: [], mode: 'all', pay: true, emp: true, sens: false, we: 'warn', mirror: true, mirrorAt: null, cfTh: null, pct: 10, saving: '', types: { mq: 'שאלה' }, unseen: 0, nt: { wd: 0, wh: 8, md: 0, mh: 8, dg: false, dh: 8, q: { on: false, f: '22:00', t: '07:00' }, reps: 3, rt: {} } };
   if (!S.old) st.mrq = { on: false, edit: true };
@@ -106,6 +106,7 @@ const acts = (page, id) => page.evaluate((s) => { const c = document.querySelect
     const order = await page.evaluate(() => [...document.querySelectorAll('#main .card')].map((c) => (c.querySelector('[data-a=saqMrOpen]') || {}).dataset ? c.querySelector('[data-a=saqMrOpen]').dataset.id : 'q'));
     const me = order.slice(0, 5).map((id) => ST[CH.indexOf(id.slice(-32, -31))]);
     check('"ממתין לך" למעלה (own/wait/build/fix/stop), אחריהם השאר; done/rej לא בסינון "פתוחות"', me.every((s) => ['own', 'wait', 'build', 'fix', 'stop'].includes(s)) && order.length === 9, order);
+    check('בקשה מושהית (stop) מופיעה במסנן "פתוחות"', !!(await page.$(`[data-a=saqMrOpen][data-id="${items()[4].id}"]`)));
     check('שום פרט לא נטען לפני "פתח"', !calls(bodies, (b) => b.op === 'mr').length);
     check('תגית "תקלה ממנהל" לתקלה ו"ממתין לתשובה שלך" ל-own', /תקלה ממנהל/.test(await page.innerText(card(page, items()[3].id))) && /ממתין לתשובה שלך/.test(await page.innerText(card(page, items()[0].id))));
     await page.click('[data-a=saqF][data-v=all]'); await H.settle(page, 300);
@@ -180,6 +181,16 @@ const acts = (page, id) => page.evaluate((s) => { const c = document.querySelect
     await page.click('#secMrqSet input[data-c=mrqOn]'); await H.settle(page, 500);
     check('הדלקה: secPrefs op:mrqOn on:true', bodies.some((b) => b[0] === 'secPrefs' && b[1].op === 'mrqOn' && b[1].on === true));
     check('בלי שגיאות JS (הגדרות)', errs.length === 0, errs);
+    await ctx.close();
+  }
+  // ---- עובד (לא מנהל): בקשות מנהלים לא מוצגות במסך הבקשות (ש8) ----
+  {
+    const { ctx, page, errs } = await open(browser, www, { worker: true });
+    await page.evaluate(() => go('ar')); await H.settle(page, 1200);
+    const t = await page.innerText('#arList').catch(() => '');
+    check('עובד: בלי בקשת המנהל, בלי מסנן "בקשות מנהלים"; הבקשה הרגילה מוצגת', !/שדה מחיר/.test(t) && !/בקשות מנהלים/.test(t) && /לתקן את הכפתור/.test(t) && !(await page.$('[data-a=arF][data-v=mgr]')), t.slice(0, 200));
+    check('עובד: המונה "הכול" סופר רק את מה שמוצג', /הכול \(1\)/.test(t), t.slice(0, 60));
+    check('עובד: בלי שגיאות JS', errs.length === 0, errs);
     await ctx.close();
   }
   // ---- שרת ישן: בלי פריטי mr, בלי כרטיס המתג ----

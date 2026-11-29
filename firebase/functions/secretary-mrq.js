@@ -55,13 +55,14 @@ async function push(rid, c, title, o) {
     { title, k: 'mr', biz: bizId(), bizName: c.obName || bizName(), name: c.name || 'מנהל', txt: c.subj || '' }, o || {});
 }
 // שלב 4: מראה בתור של בעל העסק (sec_appq בשורש – סגור, רק secAppQ). נקרא אחרי כל מעבר; תקלה כאן לא עוצרת את הזרימה
+// st: closed רק ב-done/rej; stop נשאר פתוח בתור (סבב 2, ליקוי 2) – בעל העסק צריך "המשך" / "סגור"
 async function mirror(db, rid, now) {
   try {
     const c = await peek(db, rid);
     if (!c) return;
     const b = bizId() || T.BIZ0;
     await require('firebase-admin/firestore').getFirestore().doc('sec_appq/mr_' + b + '_' + rid).set({ k: 'mr', mr: rid, biz: b, bizName: c.obName || bizName(), ch: c.ch || '', to: c.to || '',
-      name: c.name || '', uid: c.uid || '', role: 'admin', txt: String(c.subj || '').slice(0, 200), mrSt: c.st, typ: c.typ || '', st: Q.END_ST.includes(c.st) ? 'closed' : 'open', t: Number(c.t) || now, upd: now }, { merge: true });
+      name: c.name || '', uid: c.uid || '', role: 'admin', txt: String(c.subj || '').slice(0, 200), mrSt: c.st, typ: c.typ || '', st: ['done', 'rej'].includes(c.st) ? 'closed' : 'open', t: Number(c.t) || now, upd: now }, { merge: true });
   } catch (e) { logger.warn('secretary-mrq: mirror failed', { code: e && e.code }); }
 }
 const arSet = async (db, c, up) => {
@@ -379,7 +380,7 @@ async function ownAct(db, uid, rid, input, o) {
   if (act === 'get') {
     return { ok: true, mr: { id: rid, st: c.st, typ: c.typ || '', v: c.v, name: c.name, subj: c.subj, ch: c.ch, brief: c.brief || '', docTxt: c.docTxt || '', own: c.own || null, sent: c.sent || '', stopWhy: c.stopWhy || '',
       prev: c.prev || '', ph: c.ph || 'clar', note: c.note || '', rdy: c.rdy || null, t: Number(c.t) || 0, upd: Number(c.upd) || 0, open: Array.isArray(c.open) ? c.open.slice(0, 12) : [],
-      resend: !!c.msg && !['sent', 'dup', 'none', ''].includes(c.sent || ''), pend: !!(c.pend && c.pend.act), whyHe: c.st === 'stop' ? (WHY_HE[c.stopWhy] || (c.stopWhy === 'manual' ? 'נעצר ידנית' : '')) : '' } };
+      resend: !!(c.pend && c.pend.msg) || (!!c.msg && !['sent', 'dup', 'none', ''].includes(c.sent || '')), pend: !!(c.pend && c.pend.act), whyHe: c.st === 'stop' ? (WHY_HE[c.stopWhy] || (c.stopWhy === 'manual' ? 'נעצר ידנית' : '')) : '' } };
   }
   if (act === 'conv') { // היסטוריית השיחה (נטענת רק בלחיצה): עד 60 האחרונות
     const s = await db.collection('sec_mrq/' + rid + '/m').orderBy('t', 'desc').limit(60).get();
@@ -387,12 +388,17 @@ async function ownAct(db, uid, rid, input, o) {
   }
   if (input.v !== c.v) throw pre('stale', 'הבקשה השתנתה בינתיים – רעננו ונסו שוב');
   if (act === 'resend') { // ההודעה האחרונה למנהל שלא נשלחה (למשל חלון 24 שעות בווצאפ) – אותו טקסט, לאותו יעד
-    if (!c.msg || ['sent', 'dup'].includes(c.sent)) throw pre('no-resend', 'אין הודעה לשליחה חוזרת');
-    if (c.pend && c.pend.act) { // פעולה של בעל העסק שעוד לא הושלמה כי ההודעה לא נשלחה – אחרי שליחה מוצלחת המעבר מושלם
-      const P = plan(c, rid, c.pend, c.pend.by || uid, now);
+    // סבב 2 (ליקוי 3): פעולה של בעל העסק שעוד לא הושלמה – נשלח בדיוק הטקסט שלה (pend.msg), גם אם גיטי שלחה בינתיים הודעה אחרת (msg נדרס)
+    if (c.pend && c.pend.act && c.pend.msg) {
+      let P;
+      try { P = plan(c, rid, c.pend, c.pend.by || uid, now); } catch (e) { // המצב השתנה והפעולה כבר לא אפשרית – מבטלים אותה (בלי שליחה)
+        await ref.update({ pend: FieldValue.delete(), upd: now });
+        throw pre('pend-gone', 'הפעולה שלא נשלחה כבר לא מתאימה למצב הבקשה ובוטלה – רעננו ובחרו שוב');
+      }
       if (!(await lock(db, ref, c, now, {}))) throw pre('stale', 'הבקשה השתנתה בינתיים – רעננו ונסו שוב');
-      return finish(db, rid, Object.assign({}, c, { v: c.v + 1 }), c.pend.act, P, c.msg, now, o, true);
+      return finish(db, rid, Object.assign({}, c, { v: c.v + 1 }), c.pend.act, P, c.pend.msg, now, o, true);
     }
+    if (!c.msg || ['sent', 'dup'].includes(c.sent)) throw pre('no-resend', 'אין הודעה לשליחה חוזרת');
     const sent = await outRaw(db, c, c.msg, now, o);
     await ref.update({ sent, upd: now });
     await log(db, 'mrqOwn', rid, 'resend:' + sent);
@@ -416,7 +422,7 @@ async function ownAct(db, uid, rid, input, o) {
   // יש הודעה למנהל: קודם שולחים (הגרסה מתקדמת כדי שלחיצה כפולה לא תשלח פעמיים), ורק אחרי שליחה מוצלחת עוברים שלב.
   // לא נשלח ("עצור הכל" / 24 שעות / כשל) – הבקשה נשארת באותו מצב, מסומנת "לא נשלח", ו"שלח שוב" משלים את המעבר (pend)
   const full = (await helloOf(db)) + '\n\n' + P.body;
-  const pend = { act, by: uid };
+  const pend = { act, by: uid, msg: full.slice(0, 3000) };
   for (const k of ['text', 'kind', 'note', 'typ']) if (typeof input[k] === 'string') pend[k] = input[k].slice(0, 700);
   for (const k of ['tell', 'quiet']) if (input[k] === true) pend[k] = true;
   if (!(await lock(db, ref, c, now, { msg: full.slice(0, 3000), pend, dec: FieldValue.arrayUnion({ act, at: now, by: uid }) }))) throw pre('stale', 'הבקשה השתנתה בינתיים – רעננו ונסו שוב');
@@ -481,4 +487,4 @@ async function idle(db, now, o) {
   return n;
 }
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { AR_OTHER, start, kick, onMsg, appq, idle, peek, ridOf, unquote, turn } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { plan, AR_OTHER, start, kick, onMsg, appq, idle, peek, ridOf, unquote, turn } });

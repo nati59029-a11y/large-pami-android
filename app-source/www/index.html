@@ -4916,7 +4916,7 @@ function arCnt(){if(!AR||!bzF('requests'))return 0;if(fbAdmin()&&!AR.b&&Date.now
 function arTile(){return `<button class="tile" data-a="go" data-v="ar" style="border-color:var(--acc);color:var(--acc);font-size:1.05rem;text-align:center">${sci('pen')}בקשות לעדכון האפליקציה</button>`}
 async function arLoad(){if(AR.b)return;AR.at=Date.now();if(!fbRole()){AR.err='כדי לשלוח ולראות בקשות צריך להתחבר (מסך "סנכרון ועובדים").';arRe();return}AR.b=1;AR.err='';try{
  const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'appreq'}],select:{fields:ARF.map(f=>({fieldPath:f}))},limit:1000}})});
- AR.L=(r||[]).filter(x=>x.document&&idOk(idOf(x.document))).map(x=>{const d=x.document;return{id:idOf(d),uid:gv(d,'uid'),by:gv(d,'by'),txt:gv(d,'txt'),t:gi(d,'t'),st:ARS[gv(d,'st')]?gv(d,'st'):'new',stBy:gv(d,'stBy'),stAt:gi(d,'stAt'),note:gv(d,'note'),np:gi(d,'np'),src:gv(d,'src'),fw:gi(d,'fw'),ms:gv(d,'ms')}}).sort((a,b)=>b.t-a.t)}
+ AR.L=(r||[]).filter(x=>x.document&&idOk(idOf(x.document))).map(x=>{const d=x.document;return{id:idOf(d),uid:gv(d,'uid'),by:gv(d,'by'),txt:gv(d,'txt'),t:gi(d,'t'),st:ARS[gv(d,'st')]?gv(d,'st'):'new',stBy:gv(d,'stBy'),stAt:gi(d,'stAt'),note:gv(d,'note'),np:gi(d,'np'),src:gv(d,'src'),fw:gi(d,'fw'),ms:gv(d,'ms')}}).filter(x=>x.src!=='mgr'||fbAdmin()).sort((a,b)=>b.t-a.t)}/* בקשות מנהלים (src:'mgr') – רק למנהלים (ש8) */
  catch(e){AR.err=e.offline?e.message:(e.code===403?'אין הרשאה לצפות בבקשות (ייתכן שהכללים בשרת עוד לא עודכנו)':'הטעינה נכשלה: '+e.message)}
  finally{AR.b=0}arRe()}
 /* רענון בלי לבנות מחדש את הטופס (כדי לא לאבד הקלדה): במסך הבקשות – רק הרשימה; ב"עוד" – המסך כולו */
