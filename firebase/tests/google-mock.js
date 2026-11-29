@@ -3,6 +3,7 @@
 // הפונקציות פונות אליו כי GOOGLE_API_BASE=http://127.0.0.1:9794 (functions/.env.demo-largpeami, ובבדיקות שבתוך התהליך – process.env).
 // מבנה הנתיבים והתשובות לפי התיעוד הציבורי של Google – (לא מאומת מול השירות האמיתי).
 //   OAuth:   POST /token (authorization_code עם PKCE, refresh_token), POST /revoke
+//   OpenID:  GET /v1/userinfo (ספיישל פרינט, 29.11.2026: כתובת החשבון; mode.unverified – email_verified:false). עם openid ב-scope – גם id_token (לא חתום, לבדיקה בלבד)
 //   Gmail:   /gmail/v1/users/me/{profile,watch,stop,history,messages,messages/{id},messages/send,messages/{id}/trash}
 //   יומן:    /calendar/v3/calendars/primary[/events[/{id}]]
 // רושם כל בקשה. מחיקה לצמיתות של מייל (DELETE / batchDelete) נרשמת ב-state.deleted – הבדיקות מוודאות שהיא לא קרתה אף פעם.
@@ -119,7 +120,8 @@ function handle(req, res, raw) {
       const at = 'at_' + crypto.randomBytes(8).toString('hex');
       if (rt) state.rts[rt] = { email: c.email, scope: c.scope };
       state.ats[at] = { email: c.email, scope: c.scope, rt: rt || at };
-      return json(200, Object.assign({ access_token: at, expires_in: 3599, scope: c.scope, token_type: 'Bearer' }, rt ? { refresh_token: rt } : {}));
+      const idt = String(c.scope || '').split(' ').includes('openid') ? { id_token: 'e30.' + b64u(JSON.stringify({ email: c.email, email_verified: true })) + '.x' } : {};
+      return json(200, Object.assign({ access_token: at, expires_in: 3599, scope: c.scope, token_type: 'Bearer' }, rt ? { refresh_token: rt } : {}, idt));
     }
     if (body.grant_type === 'refresh_token') {
       const r = state.rts[body.refresh_token];
@@ -135,6 +137,13 @@ function handle(req, res, raw) {
     const a = state.ats[t];
     state.revoked.push(a ? a.rt : t);
     return json(200, {});
+  }
+  // ----- OpenID userinfo (ספיישל פרינט) -----
+  if (req.method === 'GET' && path === '/v1/userinfo') {
+    const a = who(req);
+    if (!a) return json(401, { error: 'invalid_token' });
+    if (!String(a.scope).split(' ').some((x) => x === 'email' || x === 'https://www.googleapis.com/auth/userinfo.email')) return json(403, { error: 'insufficient_scope' });
+    return json(200, { sub: 'sub_' + crypto.createHash('sha256').update(String(a.email)).digest('hex').slice(0, 12), email: a.email, email_verified: !state.mode.unverified });
   }
   // ----- Gmail -----
   let m = /^\/gmail\/v1\/users\/me\/(.*)$/.exec(path);

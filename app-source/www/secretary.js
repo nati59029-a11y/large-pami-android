@@ -892,8 +892,33 @@ ACT.secWaDone=el=>{const id=el.dataset.id;ask('לסמן כטופל בלי לענ
 ACT.secAutoYes=async el=>{try{await fnCall('secInbox',{op:'autoYes',cls:el.dataset.c});closeDlg();toast('נרשם. בינתיים כל תשובה עדיין באישורך.')}catch(e){err(e)}};
 FRM.secWaLink=async f=>{const x=fd(f),wa=X.wa.cur,name=String(x.name||'').trim();if(x.k&&!name)return toast('כתבו שם');try{await fnCall('secInbox',{op:'link',wa,k:x.k||'',name});toast('נשמר');X.wa.card=null;rerender()}catch(e){err(e)}};
 /* ---------- הגדרות המנהל: מספר המנהל (16), פתיחה (97), "קיבלנו" (22) ---------- */
+/* ---------- חיבור ווצאפ עצמי (Embedded Signup של Meta): מנהל העסק ומנהל־על. הכול דרך secWaEs; האסימונים אף פעם לא מגיעים לאפליקציה ---------- */
+const WE_ST={ok:'אושר',pend:'ממתין',no:'נדחה'};
+const SWE={};
+async function weLoad(){X.web=1;try{const r=await fnCall('secWaEs',{op:'status'});X.we=r&&r.ok?r:{err:'לא נטען'}}catch(e){X.we={err:e&&e.message||'לא נטען'}}finally{X.web=0;if(cur().v==='sec'&&!typing())rerender()}}
+const sweLoad=id=>{SWE[id]=null;fnCall('secWaEs',{bizId:id,op:'status'}).then(r=>{SWE[id]=r&&r.ok?r:{err:'לא נטען'}}).catch(e=>{SWE[id]={err:e&&e.message||'שגיאה'}}).finally(()=>{if(cur().v==='sab')rerender()})};
+const weH=()=>{const c=X.we;if(!c){if(!X.web)weLoad();return ''}return weCard(c,'')};
+function weCard(c,id){const d=id?` data-id="${esc(id)}"`:'';
+ if(c.err)return `<div class="card" style="margin-top:8px"><b>חיבור ווצאפ</b><p class="note">${esc(c.err)}</p></div>`;
+ const re=`<button type="button" class="chip" data-a="secWeRe"${d} style="min-height:44px">רענון מצב</button>`;
+ let h='<div class="card" style="margin-top:8px"><b>חיבור ווצאפ</b>';
+ if(!c.connected){
+  h+=`<p class="note" style="margin:4px 0 8px">מחברים את מספר הווצאפ של העסק למזכירה בכמה לחיצות. החיבור נעשה באתר של Meta (החברה של ווצאפ), ושם גם מסדירים את התשלום ל-Meta.</p>`;
+  if(!c.configured)return h+'<p class="note">החיבור האוטומטי עוד לא הוגדר בשרת. פנו למנהל המערכת.</p></div>';
+  h+=`<div class="secrow" style="flex-wrap:wrap"><button type="button" class="btn w" data-a="secWeGo" data-m="coexist"${d} style="margin-top:6px">חבר וואטסאפ – המספר כבר באפליקציית WhatsApp Business</button><button type="button" class="btn w" data-a="secWeGo" data-m="new"${d} style="margin-top:6px">חבר וואטסאפ – מספר חדש</button></div>${c.codeShow?`<p style="margin:10px 0 0;font-size:1.2rem;font-weight:700" role="status">קוד אישור: <bdi dir="ltr">${esc(c.codeShow)}</bdi></p><small class="note">הקלידו את הקוד בדף האישור של החיבור. אם לא התחלתם חיבור – אל תאשרו.</small>`:''}<div class="secrow" style="margin-top:8px">${re}</div></div>`;return h}
+ h+=`<p class="note" style="margin:4px 0 8px">מחובר: <bdi dir="ltr">${esc(c.num)}</bdi>${c.link==='coexist'?' (דו־קיום עם WhatsApp Business בטלפון)':c.link==='moved'?' (מספר ייעודי לשירות)':''}${c.auto?'':' – חובר ידנית על ידי מנהל המערכת'}</p>`;
+ if(c.waba){h+=`<p class="note" style="margin:4px 0">תבניות ההודעות שהוגשו ל-Meta (מסמכים ללקוחות ותשובות המזכירה):</p><div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0">${(c.tpls||[]).map(t=>`<span class="sectags${t.st==='ok'?' g':''}">${esc(t.label)}: ${esc(t.st?WE_ST[t.st]:'לא הוגש')}</span>`).join('')}</div><small class="note">תבנית מאושרת מתחברת אוטומטית לשליחה. אישור של Meta יכול לקחת זמן.</small>`}
+ h+=`<div class="secrow" style="flex-wrap:wrap;margin-top:8px">${c.waba?`<button type="button" class="chip" data-a="secWeTpl"${d} style="min-height:44px">עדכן סטטוס תבניות</button>`:''}${re}<button type="button" class="chip" data-a="secWeOff"${d} style="min-height:44px">נתק</button></div></div>`;return h}
+const weCall=(el,data)=>fnCall('secWaEs',el.dataset.id?Object.assign({bizId:el.dataset.id},data):data);
+// אחרי כל פעולה: מרעננים את הכרטיס ואת הגדרות הווצאפ שמציגות את המספר
+function weSet(el,r){const id=el.dataset.id;if(id){if(r&&r.ok)SWE[id]=r;else SWE[id]=undefined;SW[id]=undefined}else{if(r&&r.ok)X.we=r;else X.we=null;X.wc=null}}
+const weFresh=async el=>{try{weSet(el,await weCall(el,{op:'status'}))}catch(e){weSet(el,null)}};
+ACT.secWeGo=async el=>{el.disabled=true;try{const r=await weCall(el,{op:'start',mode:el.dataset.m==='coexist'?'coexist':'new'});if(!r||typeof r.url!=='string'||!/^https?:\/\//.test(r.url))throw new Error('לא התקבל קישור');{const tgt=el.dataset.id?SWE[el.dataset.id]:X.we;if(tgt&&r.code)tgt.codeShow=String(r.code)}openExt(r.url);toast('קוד אישור: '+String(r.code||'')+'. משלימים את החיבור בחלון של Meta, מקלידים את הקוד בדף האישור, ואז חוזרים ולוחצים "רענון מצב"')}catch(e){err(e)}finally{el.disabled=false;rerender()}};
+ACT.secWeRe=async el=>{el.disabled=true;try{await weFresh(el)}finally{el.disabled=false;rerender()}};
+ACT.secWeTpl=async el=>{el.disabled=true;try{const r=await weCall(el,{op:'tplSync'});weSet(el,r);toast(r&&r.sent?'הוגשו '+r.sent+' תבניות חסרות, והסטטוסים עודכנו':'הסטטוסים עודכנו')}catch(e){err(e)}finally{el.disabled=false;rerender()}};
+ACT.secWeOff=el=>{ask('לנתק את מספר הווצאפ מהמזכירה? ההודעות שכבר נקלטו נשארות, אבל הודעות חדשות לא ייקלטו עד חיבור מחדש.',async()=>{try{weSet(el,await weCall(el,{op:'disconnect'}));toast('נותק')}catch(e){err(e)}finally{rerender()}},'ניתוק')};
 function waSetH(){const c=X.wc;if(!c){if(!X.wcb)wcLoad();return '<div class="empty">טוען…</div>'}if(c.err)return '';
- return `<form class="card" data-f="secWaSetF" id="secWaSet" style="margin-top:8px"><b>ווצאפ</b><p class="note" style="margin:4px 0 8px">${c.connected?'מחובר: <bdi dir="ltr">'+esc(c.num)+'</bdi>'+(c.link==='coexist'?' (דו־קיום עם WhatsApp Business בטלפון)':c.link==='moved'?' (המספר הועבר לשירות)':''):'עוד לא מחובר. מנהל המערכת מחבר את מספר העסק.'}</p>
+ return weH()+`<form class="card" data-f="secWaSetF" id="secWaSet" style="margin-top:8px"><b>ווצאפ</b><p class="note" style="margin:4px 0 8px">${c.connected?'מחובר: <bdi dir="ltr">'+esc(c.num)+'</bdi>'+(c.link==='coexist'?' (דו־קיום עם WhatsApp Business בטלפון)':c.link==='moved'?' (המספר הועבר לשירות)':''):'עוד לא מחובר. אפשר לחבר בכרטיס "חיבור ווצאפ" למעלה.'}</p>
  <label class="f"><span>המספר שלי ("מספר המנהל" – רק יומן ותזכורות)</span><input name="num" type="tel" dir="ltr" inputmode="tel" maxlength="20" value="${esc(c.myNum||c.myReq||'')}" placeholder="050-0000000"><small class="note">${c.myNum?'מאושר. מהמספר הזה אפשר לשאול על היומן ולבקש תזכורת ("תזכירי לי מחר ב-10…"). נתוני כספים והוראות אחרות – רק באפליקציה.':c.myReq?'ממתין לאישור מנהל המערכת.':'מנהל המערכת מאשר את המספר.'}</small></label>
  <label class="chip" style="min-height:44px;width:100%;justify-content:flex-start;margin-top:8px"><input type="checkbox" name="openOn" value="1"${c.open.on?' checked':''}> הודעת פתיחה לפונה חדש</label><label class="f"><span>נוסח הודעת הפתיחה</span><textarea name="openText" rows="2" class="secin" maxlength="500">${esc(c.open.text||'')}</textarea></label>
  <label class="chip" style="min-height:44px;width:100%;justify-content:flex-start;margin-top:8px"><input type="checkbox" name="ackOn" value="1"${c.ack.on?' checked':''}> "קיבלנו" מחוץ לשעות העבודה (<bdi dir="ltr">${esc(c.ackH.f)}–${esc(c.ackH.t)}</bdi>), בימי חול בלבד</label><label class="f"><span>נוסח "קיבלנו"</span><textarea name="ackText" rows="2" class="secin" maxlength="500">${esc(c.ack.text||'')}</textarea></label>
@@ -908,7 +933,7 @@ FRM.secWaSetF=async f=>{const x=fd(f),c=X.wc||{},b=f.querySelector('button.btn')
   if(r&&r.ok&&r.stop)X.wc=r;toast(r?'נשמר':'אין שינוי')}catch(e){err(e)}finally{b.disabled=false;rerender()}};
 /* ---------- חיבור למסך: לשונית, פס "עצור הכל", החלפת עסק ---------- */
 {const t0=ACT.secTab;ACT.secTab=el=>{if(el.dataset.v==='wa'){X.wa={f:X.wa&&X.wa.f||'all',list:X.wa&&X.wa.list||null,cur:null,card:null};swr(X.wa,'list','wab',waLoad)}t0(el)}}
-{const r5=V.sec;V.sec=()=>{const k=keyNow();if(X.wcKey!==k){X.wcKey=k;X.wc=null;X.wa=null}
+{const r5=V.sec;V.sec=()=>{const k=keyNow();if(X.wcKey!==k){X.wcKey=k;X.wc=null;X.wa=null;X.we=null}
  if(elig()&&ready()&&X.st&&X.st.setupDone&&!X.edit&&!X.set&&X.tab==='wa'){X.wa=X.wa||{f:'all'};const S=X.st;try{pushReg()}catch(e){}return{t:S.name||'המזכירה',s:'ווצאפ',h:stopH()+tabsH()+waH()}}
  const r=r5();try{if(r&&r.h&&r.h.includes('id="secTabs"'))r.h=stopH()+r.h}catch(e){}return r}}
 /* ---------- מנהל־על: בכרטיס העסק ---------- */
@@ -918,6 +943,7 @@ const swLoad=id=>{SW[id]=null;window.fnCall('secAdminWa',{bizId:id,op:'get'}).th
  if(SW[id]===undefined)swLoad(id);const c=SW[id];let h='<div class="sec"><h3>המזכירה – ווצאפ</h3></div>';
  if(!c){r.h+=h+'<div class="empty">טוען…</div>';return r}if(c.err){r.h+=h+`<div class="card"><p class="note">${esc(c.err)}</p></div>`;return r}
  const st=c.stop&&c.stop.on;
+ if(SWE[id]===undefined)sweLoad(id);h+=SWE[id]?weCard(SWE[id],id):'<div class="card" style="margin-top:8px"><p class="note">טוען את חיבור הווצאפ…</p></div>';
  h+=`<form class="card" data-f="secSwF" data-id="${esc(id)}" id="secSwF">
  <label class="f"><span>מזהה המספר אצל Meta (Phone number ID)</span><input name="pnid" dir="ltr" inputmode="numeric" maxlength="25" value="${esc(c.pnid)}"></label>
  <label class="f"><span>מספר העסק (להצגה)</span><input name="num" type="tel" dir="ltr" maxlength="20" value="${esc(c.num)}"></label>
