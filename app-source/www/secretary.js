@@ -1246,11 +1246,13 @@ const IVE={quota:'נגמרה מכסת הזיהוי של העסק – אפשר ל
 const ivAmt=x=>x.k==='chk'?x.f.amt:x.f.total;
 const ivSrc=x=>(x.src||[]).map(s=>(s.ch==='mail'?'במייל מ-':'בווצאפ מ-')+(s.ch==='mail'?s.from:'+'+s.from)).join(' · ');
 const ivPend=()=>(IV.L&&IV.L.items||[]).filter(x=>x.st==='new'||(x.st==='cl'&&x.mine)).length;
-const ivSub=x=>{const q=ivRuleS(x);if(q)return q;const s=x.sub&&subById(x.sub);if(s)return s;try{const f={supplier_id:x.f.hp,supplier:x.f.supplier};return x.f&&(x.f.hp||x.f.supplier)&&typeof usSup==='function'?usSup(f,usSupSubs()):null}catch(e){return null}};
+const ivSub=x=>{const q=ivRuleS(x);if(q)return q;const s=x.sub&&subById(x.sub);if(s)return s;try{const f={supplier_id:x.f.hp,supplier:x.f.supplier};return x.f&&(x.f.hp||x.f.supplier)&&typeof usSup==='function'?usSup(f,ivSupFx()):null}catch(e){return null}};
+/* 29.11.2026 (בעל העסק): גם הוצאות קבועות (חשמל, טלפון…) מזוהות כספק מוכר בחשבוניות מהמייל/ווצאפ */
+const ivSupFx=()=>{let L=[];try{L=typeof usSupSubs==='function'?usSupSubs():[]}catch(e){}const h=new Set(L.map(s=>s.id));return L.concat(S.subs.filter(s=>!h.has(s.id)&&ivRuleSubOk(s)).map(s=>({id:s.id,name:s.name,cat:s.cat,hp:s.hp||'',al:Array.isArray(s.al)?s.al:[]})))};
 const subOk=s=>!!(s&&!s.off&&(cat(s.cat)||{}).beh==='sup');
 /* ספקים לשרת (4.3, 40): שם, ח.פ וסניפים (חתימת "ספק" בסניף). נשלח רק כשהרשימה השתנתה */
 async function ivSups(){if(IV.supB)return;const on=brAll().filter(b=>b.on);
- const sups=S.subs.filter(s=>subOk(s)).map(s=>({id:s.id,name:s.name,hp:s.hp||'',br:on.filter(b=>(b.sig||[]).some(g=>g.k==='sup'&&(g.v===s.id||(!!g.v&&heKey(g.v)===heKey(s.name))))).map(b=>b.id)})).filter(s=>/^[A-Za-z0-9_-]{1,64}$/.test(s.id));
+ const sups=S.subs.filter(s=>subOk(s)||ivRuleSubOk(s)).map(s=>({id:s.id,name:s.name,hp:s.hp||'',br:on.filter(b=>(b.sig||[]).some(g=>g.k==='sup'&&(g.v===s.id||(!!g.v&&heKey(g.v)===heKey(s.name))))).map(b=>b.id)})).filter(s=>/^[A-Za-z0-9_-]{1,64}$/.test(s.id));
  const body={op:'sups',sups,nb:on.length,br1:on.length===1?on[0].id:''},h=JSON.stringify(body),k='lp-secsup:'+keyNow();body.dev=devId();let old='';try{old=localStorage.getItem(k)||''}catch(e){}if(old===h)return;
  IV.supB=1;try{await fnCall('secInv',body);try{localStorage.setItem(k,h)}catch(e){}}catch(e){}finally{IV.supB=0}}
 async function ivLoad(force){if(!ready()||IV.b)return;if(!force&&IV.L&&Date.now()-IV.at<120000)return;IV.b=1;
