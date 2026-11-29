@@ -558,6 +558,11 @@ async function secNotes(request) {
       // 17.11.2026: "המזכירה שואלת לגבי מייל" – מזהה המייל, כדי לענות לה ולטפל במייל מתוך ההתראה עצמה
       const mk = /^mailask\|(g[0-9a-f]{40})$/.exec(String(x.key || ''));
       if (mk) o.mail = mk[1];
+      // 29.11.2026 (שלב 6): התראות כלל לקוח – מזהה הכלל (בוצע לבד: כפתור ביטול) או מזהה המייל (לא בוצע לבד: פתיחת התוכנית)
+      const cr = /^crule\|([A-Za-z0-9_-]{1,128})\|g[0-9a-f]{40}$/.exec(String(x.key || ''));
+      if (cr) o.crule = cr[1];
+      const cn = /^cruleno\|(g[0-9a-f]{40})\|/.exec(String(x.key || ''));
+      if (cn) o.cmail = cn[1];
       // 23.11.2026: התראות מייל ו-Google נשמרות עם typ 'wa' (notifyMgrs) – המקור לפי תחילית המפתח, לסימון נכון ולכפתור "חיבור מחדש"
       const sk = /^([a-z-]+)\|/.exec(String(x.key || ''));
       if (sk && x.typ === 'wa') {

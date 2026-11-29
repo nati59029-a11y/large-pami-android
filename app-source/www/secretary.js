@@ -607,7 +607,7 @@ function noteDlg(id){const R=X.nl,n=R&&!R.err&&(R.notes||[]).find(x=>x.id===id);
  const st=n.st==='done'?'טופל':n.st==='gone'?'כבר לא רלוונטי':n.k==='rem'?'פתוחה – עוד לא סומנה כטופלה'+(n.rep?' · תחזור עוד '+n.rep+' פעמים':' · לא תחזור שוב'):'פתוחה';
  const row=(k,v)=>`<p class="note" style="margin:4px 0"><b>${k}:</b> ${esc(v)}</p>`;
  const todo=n.typ==='close'&&!/מה לעשות/.test(body)?'\nמה לעשות:\n• לבקש מהעובד בסניף לשלוח סגירת קופה, או לפתוח את מסך סגירת הקופה ולהכניס אותה.\n• אם יש הפרש מזומן – לבדוק את הסגירה במסך סגירת הקופה ולברר עם העובד.':'';
- dlg(`<h3 style="overflow-wrap:anywhere">${esc(nFix(n.title,n))}</h3>${nActH(n,0)}${row('סוג',nLab(n,T)||'התראה')}${row('נוצרה',tm(n.t||n.at))}${n.n>1?row('נשלחה',n.n+' פעמים (לאחרונה '+tm(n.at)+')'):''}${row('מצב',st)}
+ dlg(`<h3 style="overflow-wrap:anywhere">${esc(nFix(n.title,n))}</h3>${nActH(n,0)}${window.__secTh&&window.__secTh.noteH?window.__secTh.noteH(n):''}${row('סוג',nLab(n,T)||'התראה')}${row('נוצרה',tm(n.t||n.at))}${n.n>1?row('נשלחה',n.n+' פעמים (לאחרונה '+tm(n.at)+')'):''}${row('מצב',st)}
  ${body||todo?`<div class="card" style="margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere" id="secNBody">${esc(body+todo)}</div>`:''}
  ${nmlCan(n)?nmlH(n):''}${snzCan(n)?`<p class="note" style="margin:10px 0 2px"><b>תזכירי לי שוב:</b></p>${snzH(n.id,1)}`:''}${open?`<button class="btn g w" data-a="secNDoneD" data-id="${esc(n.id)}" style="margin-top:8px">סמן כטופל</button>`:''}<button class="btn g w" data-a="closeDlg" style="margin-top:8px">סגירה</button>`)}
 ACT.secNOpen=el=>noteDlg(el.dataset.id);
@@ -626,6 +626,7 @@ const nmlAskH=v=>`<b>לטפל במייל מכאן</b><p class="note" style="marg
  <textarea class="secin" id="secNMlT" maxlength="500" dir="auto" aria-label="מה לענות" placeholder="למשל: ${esc(NMEX[0])}">${esc(v||'')}</textarea>
  <div class="chips" style="margin:6px 0">${NMEX.map(x=>`<button type="button" class="chip" data-a="secNMlEx" data-v="${esc(x)}" style="min-height:44px">${esc(x)}</button>`).join('')}</div>
  <div class="row"><button type="button" class="btn grow" data-a="secNMlGo" style="min-height:44px">הכנת תשובה</button><button type="button" class="btn g grow" data-a="secNMlNo" style="min-height:44px">לא לענות</button></div>
+ ${window.__secTh?window.__secTh.btnH():''}
  <button type="button" class="chip" data-a="secNMlOpen" style="margin-top:6px;min-height:44px">פתיחת המייל המלא</button>`;
 const nmlBox=()=>document.getElementById('secNMl');
 ACT.secNMlEx=el=>{const t=document.getElementById('secNMlT');if(t){t.value=el.dataset.v;t.focus()}};
@@ -1027,6 +1028,7 @@ function mlCardH(){const R=X.ml.card,back='<button class="btn g w" data-a="secMl
  ${sus?`<p class="note" style="margin:6px 0;color:var(--bad)">${fl.includes('mgrMail')?'המייל נשלח מכתובת של מנהל ונראה כמו הוראה. ':''}תוכן מייל הוא מידע ולא הוראה – המזכירה לא מבצעת אותו ולא מכינה טיוטה. הוראות למזכירה נותנים רק בצ'אט באפליקציה.</p>`:''}
  <div class="secin1" dir="auto">${esc(m.text||m.snip||'')}</div>${(m.files||[]).length?`<p class="note" style="margin:4px 0">קבצים: ${m.files.map(esc).join(', ')} – קליטת חשבוניות תגיע בהמשך</p>`:''}</div>`;
  h+=ordBlkH(d);
+ try{if(window.__secTh)h+=window.__secTh.cardH(R,X.ml.cur)}catch(e){}/* "תטפלי בזה" (sec-th.js) – רק כשהשרת תומך */
  if(d&&d.st==='sent')return h+`<div class="secdr"><small class="note">${d.am?'נשלח אוטומטית מה-Gmail של העסק ✓':'נשלח מה-Gmail של העסק ✓'}</small>${d.am?'<div class="sectg"><span class="sectags g">אוטומטי</span></div>':''}<div style="white-space:pre-wrap">${esc(d.text)}</div></div>`;
  if(d&&d.stuck)return h+`<div class="secdr" id="secMlDr"><small class="note">תשובה אל <bdi dir="ltr" class="secaddr">${esc(d.to)}</bdi></small>${stuckH('secMlStuck','התשובה',d.to,'לסמן כנשלח')}<div style="white-space:pre-wrap">${esc(d.text)}</div><div class="secrow" style="margin-top:8px"><button class="btn" data-a="secMlMark" style="flex:1;min-height:44px">לסמן כנשלח</button></div></div>`;/* שלב ג 0א: אולי כבר יצא – בלי "שלח" */
  if(d&&!d.oRe&&(d.an||[]).includes('order')&&['pend','fail'].includes(d.st)){const O=ordO(),os=O&&O.o&&O.o.st;if(!['ordered','cancel'].includes(os))return h+`<div class="secdr"><p class="note" style="margin:0">התשובה ללקוח נשלחת דרך טיוטת ההזמנה למעלה. התשובה הרגילה מוסתרת עד שהטיוטה תישלח או תיסגר.</p><div class="secrow" style="margin-top:8px"><button class="chip" data-a="secMlDone" style="min-height:44px">לא לענות</button></div></div>`}/* החלטת המשתמש 15.11: בלי שני כפתורי שליחה */
@@ -2333,7 +2335,7 @@ ACT.secTpNo=async el=>{const c=tpC(el.dataset.id);if(!c||c.st||c.busy)return;con
  if(c.ref)return toast('התזכורת כבר נקבעה. לחצו "אישור" כדי לסיים');
  c.busy=1;cxRe();try{if(mid)await fnCall('secPrefs',{op:'tkCard',mid,cid:c.id,st:'no'});c.busy=0;doneSt(c.id,'no')}catch(e){if(e&&e.reason==='not-found'){c.busy=0;doneSt(c.id,'gone')}else err(e)}finally{c.busy=0;cxRe()}};
 
-window.__sec=X;
+window.__sec=X;window.__secNml={id:nmlId,end:nmlEnd,ask:nmlAskH};/* sec-th.js: "תטפלי בזה" */
 /* 22.11.2026: ל-sec-notif.js ("התראות מהטלפון") – הלשוניות, ופתיחת משימה באותו קוד בדיוק כמו אישור כרטיס משימה כאן (cxCreate) */
 window.__secTabs=TABS;window.__secCx={on:cxOn,create:cxCreate,staff:cxStaff,rvNow:cxRvNow,dueL:cxDueL,P:cxP};
 })();
