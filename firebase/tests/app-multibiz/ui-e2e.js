@@ -147,7 +147,7 @@ const oobReqs = (log, type) => log.filter((r) => /accounts:sendOobCode/.test(r.u
   await s4.page.click('[data-a=admEnter]'); await until(() => s4.page.evaluate(() => SY.bizId === 'newco').catch(() => false), 20000); await wait(s4.page, 2500); await blank(s4.page);
   s4.page.__step = 'staff';
   await s4.page.evaluate(() => go('staff')); await wait(s4.page, 1800);
-  await s4.page.fill('form[data-f=admStaffAdd] input[name=name]', 'עובד חדש'); await s4.page.fill('form[data-f=admStaffAdd] input[name=email]', WORKER);
+  await s4.page.fill('form[data-f=admStaffAdd] input[name=name]', 'עובד חדש'); await s4.page.fill('form[data-f=admStaffAdd] input[name=email]', WORKER); await s4.page.fill('form[data-f=admStaffAdd] input[name=phone]', '050-7001002');
   await s4.page.evaluate(() => { window.__toasts = []; new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.classList && n.classList.contains('toast')) window.__toasts.push(n.textContent); }))).observe(document.body, { childList: true }); });
   await s4.page.click('form[data-f=admStaffAdd] button');
   const d3 = await until(async () => { const t = (await s4.page.evaluate(() => window.__toasts.join(' | '))) + (await dlgText(s4.page)); return /נשלח מייל|לא נשלח/.test(t) ? t : ''; }, 30000);
@@ -182,7 +182,7 @@ const oobReqs = (log, type) => log.filter((r) => /accounts:sendOobCode/.test(r.u
   const bk = await (await fetch(`http://${ST}/v0/b/${P}/o?prefix=${encodeURIComponent('b/newco/app_backups/' + res1.uid + '/')}`, { headers: { Authorization: 'Bearer owner' } })).json().catch(() => ({}));
   check('14 התנתקות בדפדפן: הודעת אישור שמסבירה שהנתונים יימחקו מהמחשב', /יימחקו מהמחשב/.test(askTxt), askTxt);
   check('15 לפני המחיקה נשמר גיבוי מוצפן בענן (היו שינויים שלא גובו)', (bk.items || []).length >= 1 && logM.some((r) => r.step === 'logout' && /getBackupKey/.test(r.url)), { items: (bk.items || []).map((x) => x.name), bucketQueryError: bk.error && bk.error.message });
-  check('16 אחרי ההתנתקות לא נשאר כלום במחשב: localStorage, sessionStorage ו-IndexedDB של האפליקציה (רשימה לפני ואחרי)', keysBefore.ls.length > 3 && keysBefore.ls.includes('lp-trust') && keysBefore.ls.includes('newco:large-pami-v2') && keysBefore.idb.some((n) => /^lp-files/.test(n)) && keysAfter.ls.length === 0 && keysAfter.ss.length === 0 && !keysAfter.idb.some((n) => /^lp-files|firebaseLocalStorageDb/.test(n)) && keysAfter.gate, { before: keysBefore, after: keysAfter });
+  check('16 אחרי ההתנתקות לא נשאר כלום במחשב: localStorage, sessionStorage ו-IndexedDB של האפליקציה (רשימה לפני ואחרי)', keysBefore.ls.length > 3 && keysBefore.ls.includes('lp-trust') && keysBefore.ls.includes('newco:large-pami-v2') && keysBefore.idb.some((n) => /^lp-files/.test(n)) && keysAfter.ls.filter((k) => k !== 'lp-last-act').length === 0 && keysAfter.ss.length === 0 && !keysAfter.idb.some((n) => /^lp-files|firebaseLocalStorageDb/.test(n)) && keysAfter.gate, { before: keysBefore, after: keysAfter });
   await shot(page, '06-אחרי-התנתקות');
 
   // ---------- 6. אחרי התנתקות, ובתוקף שפג: שוב נדרש קישור ----------

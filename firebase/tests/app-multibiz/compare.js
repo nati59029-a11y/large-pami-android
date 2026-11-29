@@ -50,12 +50,12 @@ if (mode === 'legacy') {
   const grOk = (r) => { try { const q = JSON.parse(r.body).structuredQuery; const f = q.where.fieldFilter; return f.field.fieldPath === 'mem' && f.op === 'ARRAY_CONTAINS' && f.value.stringValue === r.who.split('@')[0]; } catch (e) { return false; } };
   if (grR.some((r) => !grOk(r)) || new Set(grR.map((r) => r.who + '|' + r.step)).size !== grR.length) { console.log('נכשל: שאילתת grp לא צפויה', grR.map((r) => r.who + '|' + r.step + '|' + r.body)); fail++; }
   /* חוסרים (18.11.2026, שלב 1): משבצת "חוסרים" (במסך ה-+ ובבית של העובד) סופרת את הפריטים הפתוחים – runQuery על hsr, where st == 'open'.
-     חריג צר: רק השאילתה הזו בדיוק, לכל היותר פעם אחת למשתמש בכל שלב. אם תיכנס ל-main – מסננים גם שם */
+     חריג צר: רק השאילתה הזו בדיוק, לכל היותר פעם אחת למשתמש בכל שלב לכל סטטוס (open, ואחרי אישור חוסרים 27.11.2026 גם pend, limit 300). אם תיכנס ל-main – מסננים גם שם */
   const hsT = (r) => { try { return r.method === 'POST' && /:runQuery$/.test(new URL(r.url).pathname) && JSON.parse(r.body).structuredQuery.from[0].collectionId === 'hsr'; } catch (e) { return false; } };
   for (let i = A.length - 1; i >= 0; i--) if (hsT(A[i])) A.splice(i, 1);
   const hsR = B2.filter(hsT); B2 = B2.filter((r) => !hsT(r));
-  const hsOk = (r) => { try { const q = JSON.parse(r.body).structuredQuery, f = q.where.fieldFilter; return f.field.fieldPath === 'st' && f.op === 'EQUAL' && f.value.stringValue === 'open' && q.limit <= 500 && !q.select; } catch (e) { return false; } };
-  if (hsR.some((r) => !hsOk(r)) || new Set(hsR.map((r) => r.who + '|' + r.step)).size !== hsR.length) { console.log('נכשל: שאילתת hsr לא צפויה', hsR.map((r) => r.who + '|' + r.step + '|' + r.body)); fail++; }
+  const hsOk = (r) => { try { const q = JSON.parse(r.body).structuredQuery, f = q.where.fieldFilter; return f.field.fieldPath === 'st' && f.op === 'EQUAL' && ((f.value.stringValue === 'open' && q.limit <= 500) || (f.value.stringValue === 'pend' && q.limit <= 300)) && !q.select; } catch (e) { return false; } };
+  if (hsR.some((r) => !hsOk(r)) || new Set(hsR.map((r) => r.who + '|' + r.step + '|' + JSON.parse(r.body).structuredQuery.where.fieldFilter.value.stringValue)).size !== hsR.length) { console.log('נכשל: שאילתת hsr לא צפויה', hsR.map((r) => r.who + '|' + r.step + '|' + r.body)); fail++; }
   console.log(`חוסרים – שאילתות hsr (מונה המשבצת): ענף ${hsR.length}`);
   /* דף אכיל מהמייל (28.11.2026, edb-mail.js): מנהל ועובד עם edb מושכים ברקע את "תיבת דף אכיל" (מונה על האריח, חלון בתחנה) – runQuery על edbm, where st == 'new', limit 50.
      חריג צר: רק השאילתה הזו בדיוק, לכל היותר 3 פעמים למשתמש בכל שלב (רענון כל 90 שניות). אם תיכנס ל-main – מסננים גם שם */

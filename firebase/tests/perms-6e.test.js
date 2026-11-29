@@ -93,9 +93,9 @@ describe('6ה – חוקים: מתגי עובד נאכפים בשרת', () => {
 
 describe('6ה – פונקציות: הוספת עובד, דרגות ומתגים רק למנהל־על', () => {
   it('עקיפה: מנהל עסק מוסיף עובד – not-superadmin, ולא נוצר כלום', async () => {
-    const r = await call('addStaff', MGR, { email: 'x6e@example.invalid', name: 'x' });
+    const r = await call('addStaff', MGR, { phone: '0530000001', email: 'x6e@example.invalid', name: 'x' });
     assert.equal(r.status, 'PERMISSION_DENIED', r.text); assert.equal(r.reason, 'not-superadmin');
-    const s = await call('addStaff', MGR, { bizId: A, email: 'x6e@example.invalid', name: 'x' });
+    const s = await call('addStaff', MGR, { phone: '0530000002', bizId: A, email: 'x6e@example.invalid', name: 'x' });
     assert.notEqual(s.status, 'OK', s.text);
   });
   it('מנהל העסק עדיין משבית ומחזיר עובד קיים', async () => {
@@ -135,7 +135,7 @@ describe('6ה – פונקציות: הוספת עובד, דרגות ומתגים
     assert.equal(y2.status, 'OK', y2.text);
     const p4 = await call('setStaffPerms', SUPER, { bizId: A, uid: OLD, perms: Object.assign({}, p2.result.perms, { sup: true }) });
     assert.equal(p4.status, 'OK', p4.text);
-    const add = await call('addStaff', SUPER, { bizId: A, email: 'new6e@example.invalid', name: 'חדש', rank: 'cash' });
+    const add = await call('addStaff', SUPER, { phone: '0530000003', bizId: A, email: 'new6e@example.invalid', name: 'חדש', rank: 'cash' });
     assert.equal(add.status, 'OK', add.text);
     const ns = await getDoc(`b/${A}/staff/${add.result.uid}`);
     assert.equal(ns.rank, 'cash'); assert.equal(ns.perms.incW, true); assert.equal(ns.perms.sup, false);
@@ -192,7 +192,7 @@ describe('6ה – פונקציות: הוספת עובד, דרגות ומתגים
     const rk = await call('setBusinessRanks', SUPER, { bizId: A, ranks: [{ id: 'br', name: 'מנהל סניף', perms: { bal: true, balB: ['br_b'] } }] });
     assert.equal(rk.status, 'OK', rk.text);
     assert.deepEqual((await getDoc(`b/${A}/private/info`)).ranks[0].perms, Object.assign({}, NONE, { bal: true, balB: ['br_b'] }));
-    const add = await call('addStaff', SUPER, { bizId: A, email: 'bal6e@example.invalid', name: 'סניף', rank: 'br' });
+    const add = await call('addStaff', SUPER, { phone: '0530000004', bizId: A, email: 'bal6e@example.invalid', name: 'סניף', rank: 'br' });
     assert.equal(add.status, 'OK', add.text);
     assert.deepEqual((await getDoc(`b/${A}/staff/${add.result.uid}`)).perms.balB, ['br_b']);
   });
