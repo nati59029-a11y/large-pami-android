@@ -140,6 +140,7 @@ const ARGS = Object.freeze(['--no-sandbox', '--disable-setuid-sandbox', '--no-zy
 // אפשרויות ההפעלה: כל התעבורה דרך ה-proxy שבתוך התהליך, גם ל-loopback (<-loopback> מבטל את העקיפה המובנית של Chrome)
 const launchOpts = (executablePath, proxyUrl) => ({ executablePath, args: ARGS.slice(), headless: true, proxy: { server: proxyUrl, bypass: '<-loopback>' } });
 
+const errOf = (e) => String((e && e.message) || e || '').split('\n')[0].replace(/[a-z]+:\/\/\S+/gi, '<url>').slice(0, 160);
 // launch(proxyUrl) → browser של Playwright (עם launchOpts). o: { lookup, ports, dial (בדיקות בלבד), ignoreTls (בדיקות בלבד), ms }
 async function run(launch, body, o) {
   o = o || {};
@@ -234,7 +235,7 @@ async function run(launch, body, o) {
     // תם הזמן: dead נבדק מיד לפני הלחיצה – אחרי שהוחזר "לא נלחץ", העבודה לא תלחץ (סבב 2, הערה)
     return await Promise.race([work, new Promise((ok) => { timer = setTimeout(() => { st.dead = true; ok({ ok: false, stop: 'time', clicked: st.clicked }); }, ms); })]);
   } catch (e) {
-    return { ok: false, stop: st.stop || 'load', clicked: st.clicked };
+    return { ok: false, stop: st.stop || 'load', clicked: st.clicked, err: errOf(e) }; // err – סיבה טכנית ליומן (בלי כתובות)
   } finally {
     clearTimeout(timer);
     st.dead = true;

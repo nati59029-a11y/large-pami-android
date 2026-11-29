@@ -42,7 +42,7 @@ function handler(deps) {
     const t0 = Date.now();
     let r;
     try { r = await d.run(d.launch, b, { ms: 75000 }); } catch (e) { r = { ok: false, stop: 'load' }; }
-    log().info('secFormWeb', { op: b && b.op, ok: r.ok === true, stop: r.stop || '', res: r.res || '', clicked: r.clicked === true, n: (r.fields || []).length, ms: Date.now() - t0 }); // בלי כתובת, בלי ערכים
+    log().info('secFormWeb', { op: b && b.op, ok: r.ok === true, stop: r.stop || '', res: r.res || '', clicked: r.clicked === true, err: String(r.err || '').slice(0, 160), n: (r.fields || []).length, ms: Date.now() - t0 }); // בלי כתובת, בלי ערכים
     res.status(200).json(r);
   };
 }
