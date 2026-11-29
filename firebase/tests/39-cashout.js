@@ -235,6 +235,22 @@ describe('הוצאות מקופה (cashout) ואישורי הפקדה (deposits)
     await assertFails(mgr.doc('deposits/dp1').update({ st: 'done', stBy: 'u_mgr', stAt: Date.now(), note: '' }));
   });
 
+  it('תיקון תאריך הפקדה (29.11.2026): רק מנהל, רק בהפקדה ממתינה, רק d/data עם fixBy/fixAt', async () => {
+    const id = fresh('d'), fx = (o) => Object.assign({ d: '2026-11-29', data: '{"v":1,"rows":[{"d":"2026-11-29","a":1000,"md":1}]}', fixBy: 'u_mgr', fixAt: Date.now() }, o);
+    await assertSucceeds(emp.doc('deposits/' + id).set(dep('u_emp', ['co2'], { d: '2020-11-29' })));
+    await assertFails(emp.doc('deposits/' + id).update(fx({ fixBy: 'u_emp' })));
+    await assertFails(mgr.doc('deposits/' + id).update(fx({ d: '2026-13-01' })));
+    await assertFails(mgr.doc('deposits/' + id).update(fx({ fixBy: 'u_emp' })));
+    await assertFails(mgr.doc('deposits/' + id).update(fx({ fixAt: Date.now() - 10 * MIN })));
+    await assertFails(mgr.doc('deposits/' + id).update(fx({ data: 'א'.repeat(5001) })));
+    await assertFails(mgr.doc('deposits/' + id).update(fx({ a: 5 })));
+    await assertFails(mgr.doc('deposits/' + id).update(fx({ st: 'ok' })));
+    await assertFails(mgr.doc('deposits/' + id).update({ d: '2026-11-29' }));
+    await assertSucceeds(mgr.doc('deposits/' + id).update(fx({})));
+    await assertSucceeds(mgr.doc('deposits/' + id).update({ st: 'rej', stBy: 'u_mgr', stAt: Date.now(), note: 'x' }));
+    await assertFails(mgr.doc('deposits/' + id).update(fx({ fixAt: Date.now() + 1 })));
+  });
+
   it('צילומי הפקדה: רק מי ששלח, חלק שהוכרז, ב-15 דקות; העובד לא קורא ולא מעדכן', async () => {
     const id = fresh('d');
     await assertSucceeds(emp.doc('deposits/' + id).set(dep('u_emp', ['co2'], { np: 2 })));

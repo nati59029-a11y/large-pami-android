@@ -808,7 +808,18 @@ async function pushReg(){try{if(PN.done||!(isA()||isW()))return;const C=window.C
  /* 18.11.2026 (החלטת בעל העסק): גם עובד מתבקש פעם אחת – כשתוסף המשימות פעיל בעסק (bzF('tasks')); אם הבדיקה לא זמינה – מבקשים. אותו סימון lp-push-asked כמו אצל מנהל */
  if((isA()||(isW()&&pnTkOn()))&&(p.receive==='prompt'||p.receive==='prompt-with-rationale')){let asked=false;try{asked=localStorage.getItem('lp-push-asked')==='1'}catch(e){}
   if(!asked){try{localStorage.setItem('lp-push-asked','1')}catch(e){}p=await P.requestPermissions()}}
- if(p.receive==='granted')await P.register()}catch(e){}}
+ if(p.receive==='granted'){await P.register();if(g.bat===true)setTimeout(()=>battAsk(G),4000)}}catch(e){}}
+/* 29.11.2026 (החלטת בעל העסק): לכל העובדים והמנהלים – בקשה לפטור את האפליקציה מחיסכון בסוללה, כדי שהודעות בקבוצות ואישורי הקבלה (✓✓)
+   לא יתעכבו. רק ב-APK שיודע (PushGate.state().bat, מ-Java) ורק כשההתראות מאושרות. שואלים פעם אחת; "לא עכשיו" – שוב אחרי 7 ימים, עד 3 פעמים בסך הכול.
+   ההחלטה עצמה היא של המשתמש, בחלון של אנדרואיד. לא מוצג מעל חלון אחר שכבר פתוח (ננסה בפתיחה הבאה). */
+async function battAsk(G){try{if(!(isA()||isW())||typeof G.batt!=='function'||typeof G.battAsk!=='function')return;
+ let o={n:0,t:0};try{const j=JSON.parse(localStorage.getItem('lp-batt-ask')||'null');if(j&&typeof j==='object')o={n:+j.n||0,t:+j.t||0}}catch(e){}
+ if(o.n>=3||Date.now()-o.t<7*864e5)return;
+ const b=await G.batt();if(!b||b.ign!==false)return;
+ const d=document.getElementById('dlg');if(!d||d.open)return;
+ try{localStorage.setItem('lp-batt-ask',JSON.stringify({n:o.n+1,t:Date.now()}))}catch(e){}
+ dlg('<h3>הודעות בלי עיכוב</h3><p>כדי שהודעות בקבוצות יגיעו אליך ברגע שנשלחו, צריך לאשר לאפליקציה לפעול ברקע.</p><p class="note">בחלון הבא בוחרים "אישור" / "הרשה". זה לא משנה שום דבר אחר בטלפון.</p><div class="row"><button class="btn grow" data-a="secBattOk">המשך</button><button class="btn g grow" data-a="closeDlg">לא עכשיו</button></div>')}catch(e){}}
+ACT.secBattOk=()=>{closeDlg();try{const G=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.PushGate;if(G&&typeof G.battAsk==='function')G.battAsk().catch(()=>{})}catch(e){}};
 /* 16.11.2026 מכשיר אחד: s = מזהה הכניסה (SY.ds), רק אחרי שהשרת אישר אותה (SY.dsc) – כך השרת רושם רק את הטלפון הנוכחי. secPushRe: רישום חוזר אחרי אישור מאוחר (dvCur) */
 function pnSend(){if(!PN.tk||!(isA()||isW()))return;const d={token:PN.tk,act:PN.act?1:0};if(PN.act&&PN.rcv)d.rcv=1;if(SY.dsc&&typeof SY.ds==='string')d.s=SY.ds;fnCall('registerPushToken',d).catch(()=>{})}
 window.secPushRe=()=>{try{pnSend()}catch(e){}};

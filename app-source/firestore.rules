@@ -1114,6 +1114,16 @@ service cloud.firestore {
         && isMyName(nw().get('stBy', ''))
         && nowOk(nw().get('stAt', 0))
         && nw().get('note', '') is string && nw().get('note', '').size() <= 300);
+      // תיקון תאריך (בקשת בעל העסק 29.11.2026): מנהל מתקן את תאריך האישור של הפקדה שעוד ממתינה (st == 'new').
+      // רק d (תאריך תקין), data (פירוט האישורים, עד 5000 תווים) ומי ומתי תיקן (fixBy, fixAt). הסכום, ההוצאות והסטטוס לא משתנים.
+      allow update: if lpW() && (isManager()
+        && resource.data.st == 'new'
+        && nw().diff(resource.data).affectedKeys().hasOnly(['d', 'data', 'fixBy', 'fixAt'])
+        && nw().diff(resource.data).affectedKeys().hasAll(['fixBy', 'fixAt'])
+        && nw().d is string && nw().d.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && nw().data is string && nw().data.size() <= 5000
+        && isMyName(nw().fixBy)
+        && nowOk(nw().fixAt));
       allow delete: if lpW() && (isManager());
 
       // חלקי הצילומים: deposits/{id}/p/{k} (כמו closings): רק השדה data, עד 700,000 תווים.
