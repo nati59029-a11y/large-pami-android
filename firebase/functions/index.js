@@ -428,3 +428,6 @@ Object.assign(exports, require('./payroll-ai'));
 // ספיישל פרינט – כרטיסיות הדפסה (29.11.2026, שלב 3): spCust, spCfgSet (מנהל), spLoad, spUse, spVoid (מנהל), spAdj (מנהל), spImport (מנהל).
 // תוספת sp, רק מבנה b; כסף באגורות בטרנזקציה עם reqId; העלות לפי lib/sp-calc.js (זהה למקור). sp.js. לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./sp'));
+// ספיישל פרינט – "חבר Gmail" ושליחת מיילים ללקוח (29.11.2026, שלב 4): spGmail (מנהל: status/connect/disconnect/test), spSend (שליחת טיוטה), spOAuthCb (onRequest, us-central1).
+// sp-google.js + lib/sp-mail.js. הרשאת שליחה בלבד (gmail.send + openid + email), אסימון מוצפן; נפילה ל-SMTP. לא מפורסם עד מיזוג ואישור
+Object.assign(exports, require('./sp-google'));

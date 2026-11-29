@@ -528,12 +528,15 @@ const wrap = (name, fn) => T.scoped(async (request) => {
   }
 });
 
+// שלב 4: פונקציות שעשויות לשלוח מייל ללקוח (lib/sp-mail.js) – צריכות את סודות Gmail וה-SMTP
+const MAIL_SECRETS = (() => { const M = mailMod(); return M && Array.isArray(M.SECRETS) ? M.SECRETS : []; })();
+const mo = MAIL_SECRETS.length ? { secrets: MAIL_SECRETS } : {};
 exports.spCust = onCall(wrap('spCust', (r) => spCust(r)));
 exports.spCfgSet = onCall(wrap('spCfgSet', (r) => spCfgSet(r)));
-exports.spLoad = onCall(wrap('spLoad', (r) => spLoad(r)));
-exports.spUse = onCall(wrap('spUse', (r) => spUse(r)));
-exports.spVoid = onCall(wrap('spVoid', (r) => spVoid(r)));
-exports.spAdj = onCall(wrap('spAdj', (r) => spAdj(r)));
+exports.spLoad = onCall(mo, wrap('spLoad', (r) => spLoad(r)));
+exports.spUse = onCall(mo, wrap('spUse', (r) => spUse(r)));
+exports.spVoid = onCall(mo, wrap('spVoid', (r) => spVoid(r)));
+exports.spAdj = onCall(mo, wrap('spAdj', (r) => spAdj(r)));
 exports.spImport = onCall({ timeoutSeconds: 120 }, wrap('spImport', (r) => spImport(r)));
 
 // לבדיקות: o = { now, hook } (hook: null = בלי מיילים; { after } = מדומה)

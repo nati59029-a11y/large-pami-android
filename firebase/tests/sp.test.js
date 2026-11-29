@@ -160,7 +160,12 @@ describe('ספיישל פרינט – לקוחות והגדרות', () => {
     assert.equal((await call('spCfgSet', MGR, { items: [{ id: 'z', name: 'z', price: 1, mode: 'unit', pk: 'nope' }] })).reason, 'bad-items');
     assert.equal((await call('spCfgSet', MGR, { items: [{ id: 'z', name: 'z', price: 1, mode: 'x' }] })).reason, 'bad-items');
     assert.equal((await call('spCfgSet', MGR, { biz: { email: 'x\r\n@y.co' } })).reason, 'bad-biz');
-    assert.equal((await call('spCfgSet', MGR, { mail: { use: 'auto' } }, { hook: null })).reason, 'mail-not-ready');
+    // שלב 4: הגדרות המייל נבדקות ב-lib/sp-mail.js (cfgMail) – מבנה שגוי נדחה (bad-mail); תקין נשמר מלא, עם ברירות המחדל
+    assert.equal((await call('spCfgSet', MGR, { mail: { use: 'auto' } })).reason, 'bad-mail');
+    assert.equal((await call('spCfgSet', MGR, { mail: { modes: { low: 'ask' } } })).reason, 'bad-mail');
+    assert.equal((await call('spCfgSet', EMP, { mail: { modes: { use: 'auto' } } })).reason, 'not-manager');
+    assert.ok((await call('spCfgSet', MGR, { mail: { modes: { use: 'auto' }, inc: { hist: false } } })).ok);
+    assert.deepEqual((await get(`b/${A}/spcfg/main`)).mail, { modes: { use: 'auto', load: 'ask', void: 'ask', adj: 'ask', low: 'off', exp: 'off' }, inc: { bal: true, hist: false, exp: true }, name: '' });
     assert.equal((await call('spCfgSet', MGR, { other: 1 })).reason, 'bad-input');
   });
 });
