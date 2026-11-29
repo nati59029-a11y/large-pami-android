@@ -128,6 +128,9 @@ describe('dailyRep – כללי Firestore', () => {
     await assertFails(fs(M1).doc(`b/${A}/drcfg/cap`).get());
     await assertSucceeds(fs(SUPER).doc(`b/${A}/drcfg/cap`).get());
     await assertFails(fs(SUPER).doc(`b/${A}/drcfg/use`).get());
+    await assertSucceeds(fs(M1).doc(`b/${A}/drcfg/rem_20261116`).get());
+    await assertFails(fs(E1).doc(`b/${A}/drcfg/rem_20261116`).get());
+    await assertFails(fs(M1).doc(`b/${A}/drcfg/remx`).get());
   });
   it('תוספת כבויה – אין גישה לאף אחד', async () => {
     await put('b/' + A, { features: { tasks: true, dailyRep: false } }, true);
@@ -340,6 +343,19 @@ describe('drSetCfg / drSetCap', () => {
     assert.equal(c.updBy, M1);
     assert.equal((await call('drSetCfg', LE, { hr: '17:00' })).reason, 'legacy');
   });
+  it('drSetCfg: ימים אישיים (wd) – עובד שעובד רק בשישי שולח רק בשישי; null מחזיר לימי העסק', async () => {
+    assert.equal((await call('drSetCfg', E1, { wd: { [E1]: [5] } })).reason, 'not-manager');
+    assert.equal((await call('drSetCfg', M1, { wd: { [E1]: [5, 6] } })).reason, 'sat');
+    assert.ok((await call('drSetCfg', M1, { wd: { [E1]: [5] } })).ok);
+    assert.ok((await call('drSetCfg', M1, { wd: { [E2]: [1, 0] } })).ok); // ממוזג, לא דורס את E1
+    assert.deepEqual((await get(`b/${A}/drcfg/main`)).wd, { [E1]: [5], [E2]: [0, 1] });
+    assert.equal((await call('drSubmit', E1, { txt: 'x' }, MON())).reason, 'not-day');
+    const fri = await call('drSubmit', E1, { txt: 'עבדתי היום' }, IL(2026, 11, 20, 12));
+    assert.ok(fri.ok && fri.r && fri.r.id, JSON.stringify(fri));
+    assert.ok((await call('drSetCfg', M1, { wd: { [E1]: null } })).ok);
+    assert.deepEqual((await get(`b/${A}/drcfg/main`)).wd, { [E2]: [0, 1] });
+    assert.equal((await call('drSubmit', E1, { txt: 'x' }, IL(2026, 11, 27, 12))).reason, 'not-day');
+  });
   it('drSetCap: מנהל־על בלבד', async () => {
     assert.equal((await call('drSetCap', M1, { capCents: 900 })).reason, 'not-superadmin');
     assert.equal((await call('drSetCap', SUPER, { bizId: A, capCents: -1 })).reason, 'bad-cap');
@@ -394,6 +410,43 @@ describe('drRemind', () => {
     assert.equal(PUSH.length, 2, 'לא יותר משתיים');
     const rem = await get(`b/${A}/drcfg/rem_20261116`);
     assert.ok(rem.u[E3] && rem.u2[E3]);
+  });
+  it('סיכום יום: עובד עם משמרת בשישי (יום שלא הוגדר) – תזכורת בסוף המשמרת, ויכול לשלוח; בלי משמרת השבוע – כמו קודם', async () => {
+    await put(`b/${A}`, { features: { tasks: true, dailyRep: true } }, true);
+    await put(`b/${A}/shf/s1`, { u: E3, nm: 'רון', fx: false, d: '2026-11-20', s: '09:00', e: '14:30' });
+    PUSH = [];
+    await run(IL(2026, 11, 20, 14, 0)); assert.equal(PUSH.length, 0, 'לפני סוף המשמרת');
+    await run(IL(2026, 11, 20, 14, 45));
+    assert.deepEqual(PUSH.map((p) => [p.uid, p.msg.title]), [[E3, 'סיכום יום']], 'בסוף המשמרת, גם אחרי 14:00 בערב שבת; E1 בלי משמרות – שישי לא יום סיכום');
+    await run(IL(2026, 11, 20, 15, 45)); assert.equal(PUSH.length, 1, 'השנייה לא בערב שבת');
+    assert.ok((await call('drSubmit', E3, { txt: 'עבדתי בשישי' }, IL(2026, 11, 20, 13, 0))).ok);
+    assert.equal((await call('drSubmit', E1, { txt: 'x' }, IL(2026, 11, 20, 13, 0))).reason, 'not-day');
+    PUSH = [];
+    await run(IL(2026, 11, 19, 20, 0)); // חמישי: ל-E3 יש משמרות השבוע אבל לא היום – אין תזכורת; E1 – לפי השעה
+    assert.deepEqual(PUSH.map((p) => p.uid), [E1]);
+  });
+  it('רק מי שהחתים יציאה (att): קופה וכספית; במשמרת ולא הגיע – אין הודעה; יום ושעה לא משנים', async () => {
+    await put(`b/${A}`, { features: { tasks: true, dailyRep: true, pos: true } }, true);
+    assert.ok((await call('drSetCfg', M1, { att: true })).ok);
+    // E3 במשמרת ביום שישי ולא הגיע; E1 החתים יציאה בקופה; EX לא פעיל
+    await put(`b/${A}/shf/s1`, { u: E3, nm: 'רון', fx: false, d: '2026-11-20', s: '07:00', e: '12:00' });
+    await put(`b/${A}/posclock/${E1}_1`, { who: E1, name: 'דנה', in: IL(2026, 11, 20, 7, 0), out: IL(2026, 11, 20, 11, 0), day: '20261120' });
+    PUSH = [];
+    await run(IL(2026, 11, 20, 11, 5)); assert.equal(PUSH.length, 0, 'פחות מ-10 דקות');
+    await run(IL(2026, 11, 20, 12, 30));
+    assert.deepEqual(PUSH.map((p) => [p.uid, p.msg.body]), [[E1, 'החתמת יציאה – נא למלא את סיכום היום']], 'רק E1; E3 במשמרת ולא החתים – לא');
+    // כספית: E3 ממופה בשם, נכנס 13:00 ויצא 14:40 (ערב שבת, אחרי 14:00)
+    await put(`b/${A}/shfcfg/map`, { m: { 'רון  כהן': E3 } });
+    await put(`b/${A}/cxHrs/2026-11_aaaa_7`, { m: '2026-11', br: 'ראשי', bk: 'aaaa', e: '7', nm: 'רון כהן', rows: [{ d: '2026-11-20', i: '13:00', o: '', b: 0 }], n: 1, at: IL(2026, 11, 20, 14, 0) });
+    await run(IL(2026, 11, 20, 14, 30)); assert.equal(PUSH.length, 1, 'עדיין בפנים לפי כספית');
+    await put(`b/${A}/cxHrs/2026-11_aaaa_7`, { m: '2026-11', br: 'ראשי', bk: 'aaaa', e: '7', nm: 'רון כהן', rows: [{ d: '2026-11-20', i: '13:00', o: '14:40', b: 0 }], n: 1, at: IL(2026, 11, 20, 14, 45) });
+    await run(IL(2026, 11, 20, 14, 55));
+    assert.deepEqual(PUSH.slice(1).map((p) => p.uid), [E3]);
+    await run(IL(2026, 11, 20, 16, 0)); assert.equal(PUSH.length, 2, 'בלי תזכורת שנייה בערב שבת');
+    await run(IL(2026, 11, 21, 12, 0)); assert.equal(PUSH.length, 2, 'לא בשבת');
+    // אפשר לשלוח ביום שאינו יום סיכום (שישי)
+    assert.ok((await call('drSubmit', E3, { txt: 'עבדתי' }, IL(2026, 11, 20, 13, 30))).ok);
+    assert.ok((await get(`b/${A}/drcfg/rem_20261120`)).u[E1]);
   });
   it('סיכום יום: שליחה בין הראשונה לשנייה מבטלת את השנייה', async () => {
     await run(IL(2026, 11, 16, 18, 0));

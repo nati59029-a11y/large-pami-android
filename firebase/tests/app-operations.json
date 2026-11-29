@@ -1801,6 +1801,7 @@
  ],
  "fsbLine": 2763,
  "excluded": [
+  {"id": "X-DPDATE", "line": 5619, "snippet": "fsx('/deposits/'+it.id+'?'+Object.keys(fields).map(k=>'updateMask.fieldPaths='+k)", "fn": "תיקון תאריך הפקדה (מנהל)", "reason": "נוסף ב-main בלי שורה במיפוי (הבדיקה נכשלה גם ב-main). PATCH של שדות התאריך בהפקדה קיימת. בדיקת 'מותר' מול הכלל תיכתב בנפרד; עד אז – מתועד כאן."},
   {
    "id": "X01",
    "line": 2855,

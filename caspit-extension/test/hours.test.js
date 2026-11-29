@@ -97,3 +97,15 @@ test('0.1.15 emptyPick: רק מי שנשלח בעבר עם שורות; כל הע
   assert.deepEqual(H.emptyPick([E('1', 1), E('2', 1), E('3')], '2026-11', ['1', '2']), { ids: ['1', '2'], warn: '' }, '2 – מותר');
   assert.deepEqual(H.emptyPick([E('1', 1), E('2')], '2026-10', ['1']), { ids: [], warn: '' }, 'חודש אחר');
 });
+
+// 0.1.25 (29.11.2026): הקובץ של העובד הנכון – השם בכותרת מול השם ברשימה
+test('sameName: סדר שם פרטי/משפחה לא משנה; שם אחר – false; שם חסר – null', () => {
+  const H = require('../src/lib/hours.js');
+  assert.equal(H.sameName('אהרון ברגר', 'ברגר אהרון'), true);
+  assert.equal(H.sameName('ברגר  אהרון', 'אהרון'), true);
+  assert.equal(H.sameName('אהרון ברגר', 'משה כהן'), false);
+  assert.equal(H.sameName('אהרון ברגר', 'אהרון כהן'), false);
+  assert.equal(H.sameName('', 'משה כהן'), null);
+  assert.equal(H.sameName('משה כהן', undefined), null);
+  assert.equal(H.sameName("ש' לוי", 'ש לוי'), true);
+});
