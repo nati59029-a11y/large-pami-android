@@ -13,12 +13,14 @@ const { onCall } = require('./lib/region');
 const { inputObject } = require('./lib/roles');
 const K = require('./lib/sec-know');
 const SENS = require('./lib/sec-sens');
+const FC = require('./lib/sec-fcard'); // 29.11.2026: כרטיס "פרטי עסק לטפסים" (המזכירה ממלאת טפסים, שלב 3)
 const PERM = require('./lib/sec-perm'); // 24.11.2026 (גיטי, סבב 4 חלק א): הרשאות לכל מנהל
 const C = require('./secretary')._core;
 const { gate, logData, hourKey, bad, deny, pre, wrap } = C;
 
 const KN_HOUR = 120;   // שינויים בשעה לכל מנהל (עובדות, תשובות, יומן, מידע רגיש)
 const IMP_HOUR = 5;    // ייבואים בשעה לכל מנהל
+const FC_HOUR = 60;    // שינויים בשעה בכרטיס "פרטי עסק לטפסים" לכל מנהל
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 async function rate(db, uid, bucket, max) {
@@ -163,10 +165,61 @@ function readSensInput(input) {
   if (!text || text.length > SENS.TEXT_MAX) throw bad('bad-text', 'המידע: עד ' + SENS.TEXT_MAX + ' תווים');
   return { emp, text };
 }
+// ===================================================================================
+// כרטיס "פרטי עסק לטפסים" (29.11.2026, המזכירה ממלאת טפסים שלב 3; lib/sec-fcard.js) – פעולות fc* בתוך secSens (כבר מקבל SEC_SENS_KEY).
+// כל מנהל של העסק בלי הגבלת סניפים (לא תלוי במתג ניתוח העובדים). פרטי בנק וחתימה – מוצפנים בלבד, ולא חוזרים לאפליקציה
+// (רק "יש/אין" + 4 ספרות אחרונות). ביומן – רק שם הפעולה ומספרים, בלי ערכים.
+// ===================================================================================
+const fcBad = (e) => (e && e.reason && !(e instanceof HttpsError) ? bad(e.reason, e.message) : e);
+async function fcOp(op, input, who, db) {
+  if (op === 'fcGet') return Object.assign({ ok: true }, await FC.read(db));
+  await rate(db, who.uid, 'fc', FC_HOUR);
+  const now = Date.now();
+  const b = db.batch();
+  try {
+    if (op === 'fcSet') {
+      const cur = await db.doc(FC.P_MAIN).get();
+      const cv = cur.exists && Number.isInteger(cur.get('ver')) ? cur.get('ver') : 0;
+      let inp = input;
+      // עריכה חלקית מהאפליקציה (שלב 5): ver חייב להתאים (אחרת fc-stale), ו-patch=true ממזג רק את השדות ששונו (ערך ריק מוחק שדה). בלי ver ובלי patch – התנהגות קודמת (החלפה מלאה)
+      if (input.ver != null && input.ver !== cv) throw bad('fc-stale', 'הכרטיס השתנה בינתיים. נטענו הפרטים מחדש');
+      if (input.patch === true) {
+        const f = Object.assign({}, cur.get('f') || {});
+        const src = input.f && typeof input.f === 'object' && !Array.isArray(input.f) ? input.f : {};
+        for (const k of Object.keys(src)) { if (src[k] == null || src[k] === '') delete f[k]; else f[k] = src[k]; }
+        inp = { f, ext: input.ext == null ? cur.get('ext') || [] : input.ext, doms: input.doms == null ? cur.get('doms') || [] : input.doms };
+      }
+      const v = FC.readMain(inp);
+      const ver = cv + 1;
+      b.set(db.doc(FC.P_MAIN), { f: v.f, ext: v.ext, doms: v.doms, by: who.uid, t: now, ver });
+      log(b, db, who.uid, 'fcSet', { note: 'f=' + Object.keys(v.f).length + ' ext=' + v.ext.length + ' doms=' + v.doms.length });
+    } else if (input.del === true) {
+      b.delete(db.doc(op === 'fcBank' ? FC.P_BANK : FC.P_SIG));
+      log(b, db, who.uid, op === 'fcBank' ? 'fcBankDel' : 'fcSigDel');
+    } else {
+      const key = SENS.SEC_SENS_KEY.value();
+      if (op === 'fcBank') {
+        const v = FC.readBank(input);
+        b.set(db.doc(FC.P_BANK), { v: SENS.VER, box: SENS.seal(key, who.bizId, FC.P_BANK, v.v), last4: v.last4, by: who.uid, t: now });
+        log(b, db, who.uid, 'fcBank');
+      } else {
+        const v = FC.readSig(input);
+        b.set(db.doc(FC.P_SIG), { v: SENS.VER, box: SENS.seal(key, who.bizId, FC.P_SIG, { png: v.png }), w: v.w, h: v.h, by: who.uid, t: now });
+        log(b, db, who.uid, 'fcSig');
+      }
+    }
+  } catch (e) { throw fcBad(e); }
+  await b.commit();
+  return Object.assign({ ok: true }, await FC.read(db));
+}
 async function secSens(request) {
   const input = inputObject(request);
-  const op = OPS(input, ['list', 'add', 'edit', 'del']);
+  const op = OPS(input, ['list', 'add', 'edit', 'del', 'fcGet', 'fcSet', 'fcBank', 'fcSig']);
   const { who, cfg, db, brLimited, sensOn } = await gate(request, { consent: true });
+  if (op.startsWith('fc')) {
+    if (brLimited) throw deny('branch-limited', 'פרטי העסק לטפסים זמינים רק למנהל בלי הגבלת סניפים');
+    return fcOp(op, input, who, db);
+  }
   if (cfg.emp !== true) throw deny('sens-off', 'ניתוח העובדים והמידע הרגיש כבויים בעסק הזה');
   if (brLimited) throw deny('branch-limited', 'מידע רגיש על עובדים זמין רק למנהל בלי הגבלת סניפים');
   if (!sensOn) throw deny('no-sens-perm', 'אין לך הרשאה למידע רגיש על עובדים. מנהל המערכת יכול להפעיל אותה.');

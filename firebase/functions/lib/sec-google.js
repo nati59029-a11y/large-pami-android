@@ -309,11 +309,38 @@ const taskLine = (v, n) => clean(String(v == null ? '' : v), 400).replace(/https
 // ---------- מייל יוצא (RFC 2822) – כותרות בלי שורות חדשות (נגד הזרקת כותרות) ----------
 const hdr = (v) => String(v == null ? '' : v).replace(/[\r\n]+/g, ' ').trim();
 const encWord = (s) => (/^[\x20-\x7e]*$/.test(s) ? s : '=?UTF-8?B?' + Buffer.from(s, 'utf8').toString('base64') + '?=');
+// מילוי טפסים שלב 2 (29.11.2026): צרופה – o.att = [{ fn, mime:'application/pdf', buf }] → multipart/mixed. בלי att (או רשימה ריקה) – הפלט זהה בייט־בבייט לקודם.
+const ATT_MAX = 5 * 1024 * 1024, ATT_N = 3, ATT_MIME = ['application/pdf'];
+// eslint-disable-next-line no-control-regex
+const FN_BAD = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff"\\/;:<>*?|=]/g;
+function attFn(v) {
+  let n = String(v == null ? '' : v).replace(FN_BAD, '_').replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!n || /^[._ ]+$/.test(n)) n = 'form';
+  return /\.pdf$/i.test(n) ? n : n.replace(/\.+$/, '') + '.pdf';
+}
+const pct5987 = (s) => encodeURIComponent(s).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+function attList(v) {
+  if (v == null || (Array.isArray(v) && !v.length)) return null;
+  if (!Array.isArray(v) || v.length > ATT_N) throw new HttpsError('invalid-argument', 'קובץ מצורף לא תקין', { reason: 'bad-att' });
+  let tot = 0;
+  const out = v.map((a) => {
+    if (!a || !Buffer.isBuffer(a.buf) || !a.buf.length || !ATT_MIME.includes(a.mime)) throw new HttpsError('invalid-argument', 'קובץ מצורף לא תקין', { reason: 'bad-att' });
+    tot += a.buf.length;
+    const fn = attFn(a.fn);
+    return { fn, ascii: /^[\x20-\x7e]+$/.test(fn) ? fn : 'form.pdf', mime: a.mime, buf: a.buf };
+  });
+  if (tot > ATT_MAX) throw new HttpsError('invalid-argument', 'הקובץ המצורף גדול מדי (עד 5MB)', { reason: 'att-big' });
+  return out;
+}
+const b64Lines = (buf) => buf.toString('base64').replace(/(.{76})/g, '$1\r\n');
 function mime(o) {
   const to = addrOf(o.to);
   if (!to) throw new HttpsError('invalid-argument', 'כתובת הנמען לא תקינה', { reason: 'bad-to' });
   const subj = hdr(o.subj).slice(0, SUBJ_MAX);
-  const lines = ['To: ' + to, 'Subject: ' + encWord(subj), 'MIME-Version: 1.0', 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64'];
+  const att = attList(o.att);
+  // גבול בין החלקים: "=_" לא יכול להופיע בתוכן base64
+  const bnd = att ? '=_lp_' + crypto.randomBytes(12).toString('hex') : '';
+  const lines = ['To: ' + to, 'Subject: ' + encWord(subj), 'MIME-Version: 1.0'].concat(att ? ['Content-Type: multipart/mixed; boundary="' + bnd + '"'] : ['Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64']);
   // ספיישל פרינט (29.11.2026): From (כתובת + שם), Reply-To ו-HTML – רשות. בלעדיהם הפלט זהה בדיוק לקודם
   if (o.from !== undefined) {
     const fa = addrOf(o.from);
@@ -322,6 +349,8 @@ function mime(o) {
     lines.unshift('From: ' + (fn ? encWord(fn) + ' <' + fa + '>' : fa));
   }
   if (o.replyTo !== undefined && addrOf(o.replyTo)) lines.splice(lines.indexOf('MIME-Version: 1.0'), 0, 'Reply-To: ' + addrOf(o.replyTo));
+  // צרופה (מילוי טפסים) ו-HTML (ספיישל פרינט) לא משולבים – אף קורא לא שולח את שניהם
+  if (att && typeof o.html === 'string' && o.html) throw new HttpsError('invalid-argument', 'קובץ מצורף לא תקין', { reason: 'bad-att' });
   if (typeof o.html === 'string' && o.html) {
     const b64 = (t) => Buffer.from(String(t || '').replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
     const bd = 'sp_' + crypto.randomBytes(12).toString('hex');
@@ -334,7 +363,15 @@ function mime(o) {
   const mid = hdr(o.inReplyTo).replace(/\s/g, '');
   if (/^<[^<>\s]{3,300}>$/.test(mid)) lines.push('In-Reply-To: ' + mid, 'References: ' + mid);
   const body = Buffer.from(String(o.text || '').replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
-  return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + body, 'utf8'));
+  if (!att) return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + body, 'utf8'));
+  const parts = ['--' + bnd, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', body.replace(/\r\n$/, '')];
+  for (const a of att) {
+    parts.push('--' + bnd, 'Content-Type: ' + a.mime + '; name="' + encWord(a.fn) + '"',
+      'Content-Disposition: attachment; filename="' + a.ascii + '"' + (a.ascii === a.fn ? '' : "; filename*=UTF-8''" + pct5987(a.fn)),
+      'Content-Transfer-Encoding: base64', '', b64Lines(a.buf).replace(/\r\n$/, ''));
+  }
+  parts.push('--' + bnd + '--', '');
+  return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + parts.join('\r\n'), 'utf8'));
 }
 const reSubj = (s) => { const x = hdr(s).slice(0, SUBJ_MAX - 4); return /^(re|תשובה)\s*:/i.test(x) ? x : 'Re: ' + x; };
 
@@ -497,7 +534,7 @@ function client(u, at) {
 module.exports = {
   SC, FORBIDDEN, gReason, ATT_RESP_MAX, scopesFor, grantedOk, STATE_TTL, CONNECT_HOUR, MAX_BOX_DEFAULT, MAX_BOX_LIMIT, HOOK_DATA_MAX, RUN_MAX, DAY_IN_MAX, FULL_MAX, TEXT_MAX, SUBJ_MAX, OUT_DAY, CLEAN_MAX,
   COUNT_PAGES, SCAN_TTL, CAL_PAGES, CAL_PUSH_MAX, BIG_OLD, RANGES, AI_PER_MAIL, STATE_RE,
-  newState, pkce, authUrl, sha, b64u, seal, open, tokPath, boxIdOf, addrOf, nameOf, clean, parseMsg, authOf, bodyOf, attOf, decodeWords, kindOf, isInstr, humanOf, NEVER_RE, autoBlock, AUTO_WHY, autoWhyL, sentAfter, fileList, greetFix, domOf, taskLine, OLD_MS, mime, reSubj, rangeQ, costEstimate,
+  newState, pkce, authUrl, sha, b64u, seal, open, tokPath, boxIdOf, addrOf, nameOf, clean, parseMsg, authOf, bodyOf, attOf, decodeWords, kindOf, isInstr, humanOf, NEVER_RE, autoBlock, AUTO_WHY, autoWhyL, sentAfter, fileList, greetFix, domOf, taskLine, OLD_MS, mime, attFn, ATT_MAX, reSubj, rangeQ, costEstimate,
   gToCal, calToG, sameEv, localOf, dayIL, urls, oauthCfg, topicName, TOPIC, exchange, refresh, revoke, client, SEC_GOOGLE_KEY, GOOGLE_CLIENT_SECRET, sv, EMAIL_RE,
   SP_SCOPES, grantedSp, userEmail, hdr, encWord, // ספיישל פרינט (29.11.2026)
 };

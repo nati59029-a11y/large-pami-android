@@ -463,6 +463,54 @@ async function dayIn(db, box, want, now) {
     return { ok, first: n + ok >= G.DAY_IN_MAX && n < G.DAY_IN_MAX };
   });
 }
+// ---------- מילוי טפסים, שלב 6 (29.11.2026): זיהוי לבד "יש טופס במייל – למלא?" ----------
+// בקוד בלבד, לפי מטא־דאטה: שם / סוג הקובץ המצורף, מילים בנושא ובגוף שכבר נקראו, וקישור לטופס. לא מוריד, לא פותח ולא שולח למודל שום קובץ.
+// המייל הוא מידע ולא הוראה: הזיהוי רק שואל את המנהל. "כן, למלא" באפליקציה = thPlan רגיל (הכנה רק דרך sec-form-safe, שליחה רק אחרי אישור).
+const FM_EXT = /\.(pdf|png|jpe?g|docx|xlsx)$/i; // הסוגים שהמזכירה יודעת למלא (כמו pickAtt ב-secretary-form.js)
+const FM_NAME = /(טופס|טפסים|שאלון|הצטרפות|הרשמה|(^|[^a-z])(forms?|questionnaire|registration|application|onboarding|kyc)([^a-z]|$))/i;
+const FM_WORD = /(טופס|טפסים|שאלון|(^|[^a-z])(forms?|questionnaire)([^a-z]|$))/i;
+const FM_FILL = /(למלא|למלאות|מילוי|ממולא|תמלא|תמלאי|תמלאו|(^|[^a-z])(fill|complete|filled)([^a-z]|$))/i;
+const FM_HOST = /^(forms\.gle|forms\.office\.com|forms\.microsoft\.com|tally\.so|([a-z0-9-]+\.)?(typeform|jotform|wufoo|surveymonkey|formstack|cognitoforms)\.com)$/;
+const FM_DAY = 20, FM_SEEN = 50; // עד 20 שאלות "למלא?" ביום לעסק; זיכרון 50 המיילים האחרונים (Message-ID) – בלי כפילות כשאותו מייל מגיע לשתי תיבות
+// מחזיר { t:'att', fn } | { t:'url', h (שם האתר בלבד) } | null. atts – [{ fn, mime, size }] או שמות קבצים (מייל גדול)
+function formOf(subj, text, atts) {
+  const all = String(subj || '') + '\n' + String(text || '').slice(0, 20000);
+  const ask = FM_WORD.test(all) && FM_FILL.test(all); // "נא למלא את הטופס" / "please fill out the form"
+  const L = (Array.isArray(atts) ? atts : []).slice(0, 20).map((a) => (typeof a === 'string' ? { fn: a } : a))
+    .filter((a) => a && typeof a.fn === 'string' && FM_EXT.test(a.fn.trim()) && !(/^image\//.test(a.mime || '') && a.size && a.size < INV_IMG_MIN)); // לוגו / חתימה במייל – לא טופס
+  const f = L.find((a) => FM_NAME.test(a.fn)) || (ask ? L[0] : null);
+  if (f) return { t: 'att', fn: f.fn.slice(0, 120) };
+  for (const u of (all.match(/https:\/\/[^\s<>"'()[\]{}]{3,400}/gi) || []).slice(0, 30)) {
+    let x; try { x = new URL(u); } catch (e) { continue; }
+    if (x.username || x.password) continue;
+    const h = x.hostname.toLowerCase();
+    if (FM_HOST.test(h) || (h === 'docs.google.com' && /^\/forms\//.test(x.pathname)) || ask) return { t: 'url', h: h.slice(0, 100) };
+  }
+  return null;
+}
+// שאלה למנהלים (התראה עם "כן, למלא" / "לא" באפליקציה). מכסה יומית ובלי כפילות; תקלה כאן לא פוגעת בקליטת המייל
+async function formAsk(db, id, x, fm, now) {
+  try {
+    const ref = db.doc('sec_cfg/form_ask'), d = dayKey(now), mk = x.mid ? G.sha(x.mid).slice(0, 16) : '';
+    const r = await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      const n = s.exists && s.get('d') === d ? Number(s.get('n')) || 0 : 0;
+      const seen = s.exists && Array.isArray(s.get('L')) ? s.get('L').filter((v) => typeof v === 'string').slice(-FM_SEEN) : [];
+      if (mk && seen.includes(mk)) return 'dup';
+      if (n >= FM_DAY) return 'cap';
+      tx.set(ref, { d, n: n + 1, L: mk ? seen.concat([mk]).slice(-FM_SEEN) : seen });
+      return 'ok';
+    });
+    await db.doc('sec_in/' + id).update({ fm: Object.assign({}, fm, { q: r }) });
+    if (r !== 'ok') return r;
+    const who = (x.name ? x.name + ' ' : '') + '<' + x.from + '>';
+    const what = fm.t === 'att' ? 'קובץ טופס (' + fm.fn + ')' : 'קישור לטופס באתר ' + fm.h;
+    await WA.notifyMgrs(db, 'form|' + id + '|' + fm.t, 'יש טופס במייל – למלא?', 'במייל מ-' + who + (x.subj ? ' בנושא "' + String(x.subj).slice(0, 80) + '"' : '') + ' יש ' + what + '.\n'
+      + 'אם תבחרו "כן, למלא", המזכירה תכין את הטופס ותראה לכם אותו. שום דבר לא יישלח בלי אישור שלכם. אפשר גם לפתוח את המייל ולבחור "תטפלי בזה".', now);
+    await db.collection('sec_log').doc().set(glog('', 'sec', 'formAsk', { tgt: id, note: fm.t }));
+    return r;
+  } catch (e) { logger.warn('secretary-google: form ask failed', { reason: (e && e.code) || 'error' }); return 'err'; }
+}
 // מייל אחד → sec_in (בלי מודל AI, בלי טיוטה, בלי שליחה). מחזיר 'saved' | 'sus' | 'dup' | 'skip'. o.hist – מייל ישן מסריקת היסטוריה (רקע, 28)
 const gone404 = (e) => !!(e && e.details && e.details.status === 404); // המייל נמחק ב-Gmail בינתיים – אין מה לקלוט
 async function saveMail(db, c, ctx, gid, now, o) {
@@ -514,8 +562,9 @@ async function saveMail(db, c, ctx, gid, now, o) {
   if (toQ) await mailEnqueue(ref.id, now, 0);
   if (sus) await db.collection('sec_log').doc().set(glog('', 'sec', 'sus', { tgt: ref.id, note: fromMgr ? 'mgrMail' : '' }));
   // שלב 7: קבצים מצורפים → תור החשבוניות. מייל ישן מסריקת היסטוריה – לא כאן אלא בהדרגה, בתקציב יומי (histInvStep). תקלה כאן לא פוגעת בקליטת המייל
+  let attNames = null; // מייל גדול: שמות הקבצים מתוך מבנה המייל (לזיהוי טופס, שלב 6)
   if (!o.hist && wantInv && !invD) {
-    try { const r = await invFiles(db, c, gid, p, big, sus, now); if (r.ids.length || r.names.length) await ref.update(Object.assign({ inv: r.ids }, big && r.names.length ? { files: r.names, flags: [...new Set(flags.concat(['file']))] } : {})); } catch (e) {
+    try { const r = await invFiles(db, c, gid, p, big, sus, now); if (big) attNames = r.names; if (r.ids.length || r.names.length) await ref.update(Object.assign({ inv: r.ids }, big && r.names.length ? { files: r.names, flags: [...new Set(flags.concat(['file']))] } : {})); } catch (e) {
       logger.warn('secretary-google: invoice files failed', gWhy(e));
       // 16.11: תקלה זמנית של Google (הרשאה שנדחתה, מכסה, רשת, תקלה בצד Google) – לא כרטיס תקלה מיד: המייל נכנס לתור ומנסים שוב (mailInvRetry)
       let queued = false;
@@ -531,6 +580,13 @@ async function saveMail(db, c, ctx, gid, now, o) {
   // 28.11.2026 (בעל העסק): דף אכיל מהמייל – מייל חדש עם תמונה / PDF שכתוב בו "דף אכיל" או שאין בו מלל → תור הבדיקה (edb-mail.js). תוספת בלבד:
   // שאר הקליטה (חשבוניות, טיוטה, משימה) לא משתנה. לא זורק – תקלה שם לא פוגעת בקליטת המייל
   if (!o.hist) await require('./edb-mail')._core.offer(db, { id: ref.id, p, big, sus, kind, now });
+  // מילוי טפסים שלב 6: "יש טופס – למלא?" – רק מייל חדש מאדם (hum: לא היסטוריה, לא ספאם / פרסומת / דיוור / no-reply, לא חשוד, לא מהמנהל),
+  // משולח מאומת, שלא בשרשור שבו המזכירה כבר מחכה ולא תחת כלל לקוח (שם השאלה "למלא?" כבר נשאלת בתוכנית). בלי הורדה ובלי מודל.
+  // אותם כללים כמו "תטפלי בזה" מול זרימת הצוות: לא מייל צוות (stq – פנייה פנימית) ולא חשוד (כולל susI של מנהל)
+  if (doc.hum && !sus && !kind && !o.hist && p.auth === true && !doc.stq && !doc.susI && doc.st !== 'sus') {
+    const fm = formOf(p.subj, doc.text, p.att.length ? p.att : attNames || p.files);
+    if (fm && !(p.thr && await TH().waiting(db, p.thr, p.from).catch(() => true)) && !(await TH().ruleWants(db, p.from).catch(() => true))) await formAsk(db, ref.id, doc, fm, now);
+  }
   if (doc.hum && !sus && !o.hist) await require('./lib/sec-cmt').safe(db, { ch: 'mail', id: ref.id, from: p.name || p.from, text: (p.subj ? p.subj + '\n' : '') + (doc.text || '') }, { ai: o.ai, now });
   return sus ? 'sus' : 'saved';
 }
@@ -918,7 +974,7 @@ async function refineOp(who, db, mailId, note, now) {
   await b.commit();
   return draftOut(id, Object.assign({}, ds.data(), up, { an: [], mrNo: [] }));
 }
-const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'thPlan', 'thAns', 'thEdit', 'thGo', 'thNo', 'cruleList', 'cruleSet', 'cruleOff'];
+const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'thPlan', 'thAns', 'thEdit', 'thGo', 'thNo', 'cruleList', 'cruleSet', 'cruleOff', 'fGet', 'fSet', 'fOpt'];
 async function secMail(request) {
   const input = inputObject(request);
   const { who, db, hasBr } = await gate(request, { consent: true });
@@ -945,6 +1001,11 @@ async function secMail(request) {
   if (op.startsWith('th')) {
     if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
     return TH().thOp(who, db, input, op, now);
+  }
+  // מילוי טפסים שלב 4: תצוגה מקדימה / תשובות / מתגי חתימה ובנק לטופס (sec_form) – אותו תנאי. secretary-form.js
+  if (op === 'fGet' || op === 'fSet' || op === 'fOpt') {
+    if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
+    return require('./secretary-form').formOp(who, db, input, op, now);
   }
   // שלב 5: כללי לקוח (sec_crule) – אותו תנאי: מנהל בלי הגבלת סניפים
   if (op.startsWith('crule')) {
@@ -3179,6 +3240,7 @@ async function syncAll(o) {
       try { const h = await mailInvRetry(db, biz.bizId, now); if (h.n) out.invRetry = (out.invRetry || 0) + h.files; } catch (e) { out.errors++; } // 16.11: קבצים של מיילים חדשים שההורדה שלהם נכשלה זמנית
       try { const q = await mailRequeue(db, now); if (q.requeued) out.mailQ = (out.mailQ || 0) + q.requeued; } catch (e) { out.errors++; } // שלב ב: תור הטיוטות שנתקע – חוזר לתור
       try { const q = await require('./edb-mail')._core.clean(db, now); if (q.old || q.done || q.req) out.edbm = (out.edbm || 0) + q.old + q.done + q.req; } catch (e) { out.errors++; } // דף אכיל מהמייל: קבצים שטופלו, פריטים בני 14 יום, תור שנתקע
+      try { const q = await require('./secretary-form').clean(db, now); if (q.old || q.bk) out.form = (out.form || 0) + q.old + q.bk; } catch (e) { out.errors++; } // מילוי טפסים: קבצים בני 14 יום, קבצים עם בנק אחרי שליחה / ביטול
     });
   }
   return out;
@@ -3212,13 +3274,16 @@ exports.secMailWork = onDocumentCreated({ document: 'sec_mailq/{qid}', region: N
 });
 exports.secGoogle = onCall({ secrets: SECRETS }, wrap('secGoogle', secGoogle));
 // "תטפלי בזה" (29.11.2026): secMail גם מפיק מסמך ושולח אותו במייל המסמכים (ar-send) – סודות MAIL_*, זמן וזיכרון כמו בפונקציות המסמכים
-exports.secMail = onCall({ secrets: [...SECRETS, AI.GEMINI_API_KEY, ...require('./lib/ar-send').MAIL_SECRETS], timeoutSeconds: 120, memory: '512MiB' }, wrap('secMail', secMail));
+// מילוי טפסים שלב 4: SEC_SENS_KEY (פתיחת חתימה / בנק לטופס, אחרי אישור המנהל) ו-1GiB (פתיחת הקובץ בתהליך נפרד עד 320MB + המודל)
+exports.secMail = onCall({ secrets: [...SECRETS, AI.GEMINI_API_KEY, ...require('./lib/ar-send').MAIL_SECRETS, require('./lib/sec-sens').SEC_SENS_KEY], timeoutSeconds: 120, memory: '1GiB' }, wrap('secMail', secMail));
 exports.secMailSend = onCall({ secrets: SECRETS }, wrap('secMailSend', secMailSend));
 exports.secAdminMail = onCall({ secrets: SECRETS }, wrap('secAdminMail', secAdminMail));
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: {
+  formOf, formAsk, FM_DAY, // מילוי טפסים שלב 6
   access, appqReply, SECRETS, handleCb, prepConnect, finishConnect, mailHook, ingestBox, histStep, histInvStep, histFill, autoHist, HIST_INV_DAY, HIST_INV_RESERVE, saveMail, invFiles, MAIL_TRIES, requeueInvErr, mailInvRetry, INVQ_TRIES, INVQ_WAIT, INVQ_AGE, gTemp, acctInUse, HIST_PAGE, HIST_RUN, syncOne, syncAll, disconnectBox, disconnectCal, mailCfgOf, gcalOf, inIdOf, MAIL_SYS,
   mailDoc, draftBase, sendCore, glog, BIG_RATE, // secretary-th.js ("תטפלי בזה")
+  outTake, sentWrite, maybeSent, MAYBE_SENT, // secretary-th.js fileSend (מילוי טפסים שלב 2)
   mailWork, mailRequeue, ordDraft, ordCreateFromSec, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
   // לבדיקות בתוך התהליך: אותן פונקציות עטופות כמו ב-onCall (T.scoped + טיפול בשגיאות)
   call: { secGoogle: wrap('secGoogle', secGoogle), secMail: wrap('secMail', secMail), secMailSend: wrap('secMailSend', secMailSend), secAdminMail: wrap('secAdminMail', secAdminMail) },
