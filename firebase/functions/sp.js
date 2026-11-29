@@ -42,6 +42,7 @@ const { requireStaff, inputObject, hasPerm } = require('./lib/roles');
 const T = require('./lib/tenant');
 const C = require('./lib/sp-calc');
 const W = require('./lib/sp-wipe');
+const EXPIRED_MSG = 'הכרטיסייה פגה – אפשר למכור כרטיסייה חדשה';
 
 const deny = (reason, msg) => new HttpsError('permission-denied', msg, { reason });
 const pre = (reason, msg) => new HttpsError('failed-precondition', msg, { reason });
@@ -394,6 +395,7 @@ async function spVoid(request, o) {
     const pRef = db.doc('spp/' + ol.p);
     const ps = await tx.get(pRef);
     if (!ps.exists) throw nf('no-pack', 'החבילה לא נמצאה');
+    if (C.daysLeft(ps.get('exp'), C.ilDay(now)) < 0) throw pre('expired', EXPIRED_MSG); // החלטת המשתמש: כרטיסייה שפגה סגורה
     const bal = ps.get('bal') + ol.cost;
     tx.update(pRef, { bal, ut: now });
     tx.update(oRef, { void: true, voidAt: now, voidBy: who.uid, voidId: vRef.id });
@@ -430,6 +432,7 @@ async function spAdj(request, o) {
     if (d) return { dup: true, id: logRef.id, bal: d.bal, c: d.c };
     if (!ps.exists) throw nf('no-pack', 'החבילה לא נמצאה');
     const pk = ps.data();
+    if (C.daysLeft(pk.exp, C.ilDay(now)) < 0) throw pre('expired', EXPIRED_MSG); // החלטת המשתמש: כרטיסייה שפגה סגורה
     if (isMove) {
       if (!ts.exists || ts.get('off') === true) throw nf('no-cust', 'הלקוח לא נמצא');
       if (to === pk.c) throw bad('same-cust', 'בחר לקוח אחר כדי להעביר אליו את החבילה');

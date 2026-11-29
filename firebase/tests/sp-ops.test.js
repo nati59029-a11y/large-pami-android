@@ -61,13 +61,30 @@ describe('מחיקת יתרה בתום התוקף (כמו במקור)', () => {
     assert.equal((await logs('exp')).length, 1);
     assert.equal((await logs('use')).length, 0);
   });
-  it('spAdj (העברה) של כרטיסייה שפגה: אין מה להעביר – היתרה כבר נמחקה', async () => {
+  it('כרטיסייה שפגה סגורה (החלטת המשתמש): העברה, תיקון יתרה וביטול הדפסה נדחים (expired); היתרה נמחקה ולא חוזרת', async () => {
     const a = await sell();
     const o = await sell({ cust: { n: 'נמען', em: 'n@x.example' } });
+    const u = await scall('spUse', EMP, { p: a.p, size: 'A4', mode: 'c', paper: 'reg', qty: 20, reqId: rid() }, { now: NOW, hook: null });
+    assert.ok(u.ok, JSON.stringify(u));
     await patch(`b/${A}/spp/${a.p}`, { exp: day(-2) });
-    const r = await scall('spAdj', MGR, { p: a.p, to: o.c, reqId: rid() }, { now: NOW, hook: null });
-    assert.ok(r.ok, JSON.stringify(r));
+    const m = await scall('spAdj', MGR, { p: a.p, to: o.c, reqId: rid() }, { now: NOW, hook: null });
+    assert.equal(m.ok, false); assert.equal(m.reason, 'expired');
     assert.equal((await pk(a.p)).bal, 0);
+    const d = await scall('spAdj', MGR, { p: a.p, delta: 500, note: 'זיכוי', reqId: rid() }, { now: NOW, hook: null });
+    assert.equal(d.ok, false); assert.equal(d.reason, 'expired');
+    const v = await scall('spVoid', MGR, { l: (u.r || u).id, reqId: rid() }, { now: NOW, hook: null });
+    assert.equal(v.ok, false); assert.equal(v.reason, 'expired');
+    assert.equal((await pk(a.p)).bal, 0);
+    assert.equal((await logs('void')).length, 0);
+  });
+  it('שחזור: רשומת סיכום ייבוא (k:imp, בלי p/c) מתקבלת; יתרה שלילית או מעל התקרה נדחית', () => {
+    const cd = OPS._core.cleanDoc;
+    assert.ok(cd('spl', 'r_x', { k: 'imp', added: 3, made: 1, skipped: 0, errN: 0, at: NOW, by: 'u1', reqId: 'x' }));
+    assert.equal(cd('spl', 'r_y', { k: 'use', at: NOW }), null);
+    const base = { c: 'c1', t: 'basic', exp: '2030-01-01' };
+    assert.ok(cd('spp', 'p1', Object.assign({ bal: 100 }, base)));
+    assert.equal(cd('spp', 'p2', Object.assign({ bal: -1 }, base)), null);
+    assert.equal(cd('spp', 'p3', Object.assign({ bal: 2e9 }, base)), null);
   });
   it('spCard: כרטיסייה שפגה מציגה "היתרה (X) נמחקה בתום התוקף"; בלי מחיקה – מוסתרת', async () => {
     const a = await sell();

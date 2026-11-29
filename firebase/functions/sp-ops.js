@@ -121,6 +121,7 @@ const NT = (v) => v && typeof v === 'object' && !Array.isArray(v) && Object.keys
   && Object.entries(v).every(([k, x]) => /^[A-Za-z0-9]{1,8}$/.test(k) && (typeof x === 'boolean' || typeof x === 'string' && x.length <= 8 || (typeof x === 'number' && Number.isFinite(x))));
 const OWN = (v) => Array.isArray(v) && v.length <= 50 && v.every((x) => x && typeof x === 'object' && !Array.isArray(x)
   && Object.keys(x).every((k) => ['from', 'to', 'at', 'by'].includes(k)) && ID(x.from) && ID(x.to) && INT(x.at) && S(128)(x.by));
+const MAX_BAL = 1e9; // אגורות (10 מיליון ₪) – תקרה לשחזור
 const SCHEMA = {
   spc: { req: ['n'], f: { n: S(80), ph: S(20), em: S(200), noMail: BOOL, at: INT, by: S(128), ut: INT, uby: S(128), off: BOOL, offAt: INT, offBy: S(128), imp: S(64) } },
   spp: { req: ['c', 't', 'exp', 'bal'], f: { c: ID, t: S(30), tn: S(60), start: DAY, exp: DAY, price: INT, bal: INT, pay: INT, nt: NT, at: INT, by: S(128), ut: INT, owners: OWN, imp: S(64), wiped: INT, wipedOn: DAY } },
@@ -138,7 +139,9 @@ function cleanDoc(kind, id, d) {
     if (!sc.f[k] || !sc.f[k](v)) return null;
     out[k] = v;
   }
-  return sc.req.every((k) => out[k] !== undefined) ? out : null;
+  const req = kind === 'spl' && out.k === 'imp' ? ['k'] : sc.req; // רשומת סיכום ייבוא – בלי p/c
+  if (kind === 'spp' && (out.bal < 0 || out.bal > MAX_BAL)) return null; // טווח יתרה
+  return req.every((k) => out[k] !== undefined) ? out : null;
 }
 async function cleanCfg(d) {
   if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
