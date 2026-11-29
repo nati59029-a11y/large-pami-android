@@ -248,14 +248,14 @@ const waitFor = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t
   await wp.click('#dlg [data-a=closeDlg]');
   // משימות: כפתור בקשה, פרטית של עובד, לשונית בוצעו
   task('t-w1', { txt: S('משימה רגילה לעובד'), ow: S('w1') }); DB.tasks['t-w1'].txt = S('משימה רגילה לעובד');
-  await wp.evaluate(() => { go('tk'); }); await sleep(900);
-  // מרכז עבודה סבב 2: ב"היום שלי" (ברירת המחדל לעובד) הטופס מקופל לכפתור "+ משימה חדשה"
+  await wp.evaluate(() => { TKT = 'my'; go('tk'); }); await sleep(900); // 28.11.2026: ברירת המחדל לעובד היא "פתוחות" – עוברים ל"היום שלי" במפורש
+  // מרכז עבודה סבב 2: ב"היום שלי" הטופס מקופל לכפתור "+ משימה חדשה"
   check('30א "היום שלי": הטופס מקופל לכפתור "+ משימה חדשה", והרשימה מופיעה מיד', await wp.evaluate(() => TKT === 'my' && !!document.querySelector('[data-a=tkwFold]') && document.querySelector('form[data-f=tkAdd]').hidden));
   // סבב 1 (17.11): אצל העובד "+ משימה חדשה" נמצא בתוך "עוד" המקופל – פותחים אותו קודם
   await wp.evaluate(() => { const b = document.querySelector('[data-a=tkwFold]'); const d = b && b.closest('details'); if (d) d.open = true; }); await sleep(200);
   await wp.click('[data-a=tkwFold]'); await sleep(300);
   const wt1 = (await txt(wp, '#main')) + '\n' + (await wp.evaluate(() => [...document.querySelectorAll('#main details')].map((d) => d.textContent).join('\n'))); // סבב 1: "בקשה למנהל" בתוך "עוד" המקופל
-  check('30 מסך המשימות של העובד: כפתור "בקשה למנהל", תיבת "משימה פרטית", לשונית בוצעו', /בקשה למנהל/.test(wt1) && /משימה פרטית \(רק אני והמנהל\)/.test(wt1) && /בוצעו/.test(wt1) && !/קבועות/.test(wt1) && !/ממתין לטיפול\s*\(/.test(wt1), wt1.slice(0, 300));
+  check('30 מסך המשימות של העובד: כפתור "בקשה למנהל", תיבת "משימה פרטית", לשונית בוצעו', /בקשה למנהל/.test(wt1) && /משימה פרטית – דברים שאני צריך לעשות/.test(wt1) && /בוצעו/.test(wt1) && !/קבועות/.test(wt1) && !/ממתין לטיפול\s*\(/.test(wt1), wt1.slice(0, 300));
   await wp.fill('form[data-f=tkAdd] textarea', 'להזמין חלב לעצמי'); await wp.check('form[data-f=tkAdd] input[name=prv]');
   await wp.click('form[data-f=tkAdd] button.btn.w'); await waitFor(async () => Object.values(DB.ptk).some((x) => x.owner.stringValue === 'w1' && /חלב/.test(x.txt.stringValue)));
   const wpk = Object.entries(DB.ptk).find(([, x]) => /חלב/.test(x.txt.stringValue));

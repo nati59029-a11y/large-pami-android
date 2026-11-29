@@ -127,7 +127,9 @@ const tab = async (page, v) => { await page.click(`#secTabs [data-v=${v}]`); awa
     const mon = await page.evaluate(() => { const g = document.querySelector('#secMon .seccalg'); const td = document.querySelector('#secMon .seccd.td'); return { g: !!g, cells: g ? g.querySelectorAll('.seccd').length : 0, td: !!td, sel: !!document.querySelector('#secMon .seccd.sel') }; });
     check(`${w}: יומן – לוח שנה חודשי כברירת מחדל, היום מסומן ונבחר`, mon.g && mon.cells >= 28 && mon.td && mon.sel, mon);
     check(`${w}: לוח שנה – ימים בגובה 44px לפחות, בלי גלילה לרוחב`, (await page.evaluate(() => [...document.querySelectorAll('#secMon .seccd')].every((e) => e.getBoundingClientRect().height >= 44))) && (await sx(page)) <= 0);
-    const evDay = await page.evaluate(() => { const b = [...document.querySelectorAll('#secMon .seccd')].find((e) => e.querySelector('i:not(.z)')); return b ? b.dataset.v : ''; });
+    const findEv = () => page.evaluate(() => { const b = [...document.querySelectorAll('#secMon .seccd')].find((e) => e.querySelector('i:not(.z)')); return b ? b.dataset.v : ''; });
+    let evDay = await findEv();
+    if (!evDay) { await page.click('#secMon [data-a=secCm][data-v="1"]'); await H.settle(page, 300); evDay = await findEv(); } // האירועים בבדיקה הם ביחס להיום (יום ג' הבא) – בסוף החודש הם נופלים בחודש הבא
     if (evDay) { await page.click(`#secMon .seccd[data-v="${evDay}"]`); await H.settle(page, 400); }
     check(`${w}: לחיצה על יום עם אירוע – האירוע מוצג מתחת ללוח`, !!evDay && (await page.$$('#secMonDay .secli')).length > 0, evDay);
     if (shots) await page.screenshot({ path: path.join(shots, `sec3-month-${w}.png`), fullPage: true });

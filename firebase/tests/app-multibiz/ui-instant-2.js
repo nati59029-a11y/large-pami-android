@@ -31,7 +31,7 @@ const DB = () => {
   };
 };
 // פונקציות שרת לקריאה בלבד (לא נספרות כפעולה)
-const RD = ['ordProfit', 'tkStaffNames', 'secState', 'secChatLoad', 'cxHist', 'cxCfg', 'arImpList'];
+const RD = ['ordProfit', 'tkStaffNames', 'secState', 'secChatLoad', 'cxHist', 'cxCfg', 'arImpList', 'piCredList'];
 const val = (v) => (v.stringValue !== undefined ? v.stringValue : v.integerValue !== undefined ? +v.integerValue : v.doubleValue);
 function match(w, f) {
   if (!w) return true;

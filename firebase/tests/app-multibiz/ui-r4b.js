@@ -80,7 +80,8 @@ const yes = async (page) => { await waitFor(() => dlgOpen(page)); await page.cli
   task('t2', { txt: S('לנקות את הדלפק'), due: I(T0 + 2 * D1) });
   task('t3', { txt: S('משימה שנדחתה'), due: I(T0 + 3 * D1) });
   let w = await open('w-r4b', 'w1@x.co'); let wp = w.page;
-  await wp.evaluate(() => { localStorage.setItem(LK('lp-snz-' + SY.uid), JSON.stringify({ 't:t3': Date.now() + 36e5 })); window.drPin = () => '<div class="card" id="pin-x">דיווח יומי – נעוץ</div>'; go('tk'); }); await sleep(1100);
+  await wp.evaluate(() => { localStorage.setItem(LK('lp-snz-' + SY.uid), JSON.stringify({ 't:t3': Date.now() + 36e5 })); window.drPin = () => '<div class="card" id="pin-x">דיווח יומי – נעוץ</div>'; TKT = 'my'; go('tk'); }); // 28.11.2026: ברירת המחדל לעובד היא "פתוחות" – עוברים ל"היום שלי" במפורש
+   await sleep(1100);
   let t = await txt(wp, '#main');
   const one = await wp.evaluate(() => ({ cards: document.querySelectorAll('#main [id^=tkc-]').length, first: (document.querySelector('#main [id^=tkc-]') || {}).id, pinFirst: !!document.querySelector('#pin-x') && !!(document.querySelector('#pin-x').compareDocumentPosition(document.querySelector('#main [id^=tkc-]')) & Node.DOCUMENT_POSITION_FOLLOWING), btn: (document.querySelector('[data-a=tkwAll]') || {}).innerText || '' }));
   check('1 לעובד משימה אחת במסך (הדחופה ביותר), בלי רשימת "אחר כך" (הבאות בתור – שורות)', one.cards === 1 && one.first === 'tkc-t1' && /לסדר את המדף/.test(t) && !/אחר כך/.test(t), one); // סבב 5: השנייה מופיעה ב"הבאות בתור" (שורה, לא כרטיס)
