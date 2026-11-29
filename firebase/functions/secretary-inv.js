@@ -437,6 +437,24 @@ async function secInv(request) {
     }
     if (rev) await b.commit();
   }
+  // 29.11.2026 (בעל העסק): חשבוניות שממתינות בלי ספק ("ספק חדש") – זיהוי מחדש מול הרשימה החדשה (שכוללת עכשיו גם הוצאות קבועות).
+  // מה שזוהה עכשיו לא נכנס לבד: נשאר לאישור המנהל (hold), רק הכרטיס מציג את הספק / ההוצאה הקבועה
+  if (cur.supH) {
+    const q2 = await db.collection('sec_inv').where('st', '==', 'new').limit(LIST_MAX).get();
+    const ncfg = { sups, nb, br1, links: cur.links }, b2 = db.batch();
+    let rm = 0;
+    for (const d of q2.docs) {
+      const x = d.data();
+      if (x.sub || !x.f || x.k === 'chk') continue;
+      const s0 = (x.src || [])[0] || {};
+      const sm = SI.matchSup(x.f, ncfg, x.ua ? '' : SI.senderKey(s0.ch, s0.from));
+      if (!sm.sub) continue;
+      const why = [...new Set((x.why || []).filter((k) => k !== 'sup').concat(['hold']))];
+      b2.update(d.ref, Object.assign({}, sm, SI.brOf(sm.sub, ncfg), { el: false, hold: x.hold || 'local', why }));
+      rm++;
+    }
+    if (rm) { await b2.commit(); rev += rm; }
+  }
   await db.collection('sec_log').doc().set(ilog(who.uid, 'mgr', 'invSups', { note: 'n=' + sups.length + (supDev ? ',dev=' + supDev : '') + (rev ? ',rev=' + rev : '') }));
   return { ok: true, supH, n: sups.length, rev };
 }
