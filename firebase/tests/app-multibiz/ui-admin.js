@@ -206,7 +206,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('19 בתוך עסק b: כפתור "עובדים" מוצג (וגם כפתור מנהל־על, כי זה מנהל־על)', st.sa && st.staff, st);
   page.__step = 'staff';
   await page.evaluate(() => go('staff')); await wait(page, 1800);
-  await page.fill('form[data-f=admStaffAdd] input[name=name]', 'דנה עובדת'); await page.fill('form[data-f=admStaffAdd] input[name=email]', 'dana@x.co');
+  await page.fill('form[data-f=admStaffAdd] input[name=name]', 'דנה עובדת'); await page.fill('form[data-f=admStaffAdd] input[name=email]', 'dana@x.co'); await page.fill('form[data-f=admStaffAdd] input[name=phone]', '050-7001001');
   await page.click('form[data-f=admStaffAdd] button'); await wait(page, 2500);
   const sids = await listIds('b/flagship/staff'); let dana = null, danaUid = '';
   for (const id of sids) { const d = await getDoc('b/flagship/staff/' + id); if (d && d.email === 'dana@x.co') { dana = d; danaUid = id; } }

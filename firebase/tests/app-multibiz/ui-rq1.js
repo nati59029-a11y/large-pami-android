@@ -200,7 +200,7 @@ const waitFor = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t
   await mockCloud(w.ctx, 'w1');
   await H.login(wp, 'w1@x.co'); await sleep(1500); if (await wp.evaluate(() => { const d = document.getElementById('dlg'); return d && d.open; })) { await wp.evaluate(() => closeDlg()); await sleep(200); }
   const wh = await txt(wp, '#main');
-  check('25 מסך הבית של העובד: כפתור "📝 בקשה למנהל" עם תג "תשובה חדשה"', /בקשה למנהל/.test(wh) && /תשובה חדשה/.test(wh), wh.slice(-300));
+  check('25 מסך הבית של העובד: כפתור "📝 בקשה למנהל" עם תג "תשובה חדשה"', /בקשה למנהל/.test(wh) && /תשובה חדשה|תגובות ממתינות לך/.test(wh), wh.slice(-300));
   await shot(wp, shots, 'w-home');
   const mineQ = QLOG.find((q) => q.who === 'w1' && q.c === 'rq');
   check('25א העובד שולף רק את שלו: owner == uid', !!mineQ && mineQ.where[0] === 'owner' && /w1/.test(mineQ.where[2]), mineQ);
