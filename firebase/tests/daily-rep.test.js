@@ -351,7 +351,7 @@ describe('drSetCfg / drSetCap', () => {
     assert.deepEqual((await get(`b/${A}/drcfg/main`)).wd, { [E1]: [5], [E2]: [0, 1] });
     assert.equal((await call('drSubmit', E1, { txt: 'x' }, MON())).reason, 'not-day');
     const fri = await call('drSubmit', E1, { txt: 'עבדתי היום' }, IL(2026, 11, 20, 12));
-    assert.ok(fri.id, JSON.stringify(fri));
+    assert.ok(fri.ok && fri.r && fri.r.id, JSON.stringify(fri));
     assert.ok((await call('drSetCfg', M1, { wd: { [E1]: null } })).ok);
     assert.deepEqual((await get(`b/${A}/drcfg/main`)).wd, { [E2]: [0, 1] });
     assert.equal((await call('drSubmit', E1, { txt: 'x' }, IL(2026, 11, 27, 12))).reason, 'not-day');
@@ -419,7 +419,7 @@ describe('drRemind', () => {
     await run(IL(2026, 11, 20, 14, 45));
     assert.deepEqual(PUSH.map((p) => [p.uid, p.msg.title]), [[E3, 'סיכום יום']], 'בסוף המשמרת, גם אחרי 14:00 בערב שבת; E1 בלי משמרות – שישי לא יום סיכום');
     await run(IL(2026, 11, 20, 15, 45)); assert.equal(PUSH.length, 1, 'השנייה לא בערב שבת');
-    assert.ok((await call('drSubmit', E3, { txt: 'עבדתי בשישי' }, IL(2026, 11, 20, 13, 0))).id);
+    assert.ok((await call('drSubmit', E3, { txt: 'עבדתי בשישי' }, IL(2026, 11, 20, 13, 0))).ok);
     assert.equal((await call('drSubmit', E1, { txt: 'x' }, IL(2026, 11, 20, 13, 0))).reason, 'not-day');
     PUSH = [];
     await run(IL(2026, 11, 19, 20, 0)); // חמישי: ל-E3 יש משמרות השבוע אבל לא היום – אין תזכורת; E1 – לפי השעה
@@ -445,7 +445,7 @@ describe('drRemind', () => {
     await run(IL(2026, 11, 20, 16, 0)); assert.equal(PUSH.length, 2, 'בלי תזכורת שנייה בערב שבת');
     await run(IL(2026, 11, 21, 12, 0)); assert.equal(PUSH.length, 2, 'לא בשבת');
     // אפשר לשלוח ביום שאינו יום סיכום (שישי)
-    assert.ok((await call('drSubmit', E3, { txt: 'עבדתי' }, IL(2026, 11, 20, 13, 30))).id);
+    assert.ok((await call('drSubmit', E3, { txt: 'עבדתי' }, IL(2026, 11, 20, 13, 30))).ok);
     assert.ok((await get(`b/${A}/drcfg/rem_20261120`)).u[E1]);
   });
   it('סיכום יום: שליחה בין הראשונה לשנייה מבטלת את השנייה', async () => {

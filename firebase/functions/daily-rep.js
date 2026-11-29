@@ -412,7 +412,7 @@ async function remindBiz(o) {
       : { id: u + '_' + info.key, title: 'סיכום יום – תזכורת', body: 'עדיין לא שלחת את סיכום היום' };
     sent += await pushTo(db, [u], msg, o, s && s.bizId);
   }
-  if (!due) return { skip: 'early' };
+  if (!due) return { skip: (tasks && D.dayStatus(cfg, info)) || 'early' }; // אף אחד לא בתור: הסיבה הכללית (שבת / חופש / לא יום סיכום) כמו קודם
   return { n, sent };
 }
 // ---------- "רק מי שהחתים יציאה" (cfg.att, 29.11.2026) ----------
