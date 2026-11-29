@@ -974,7 +974,46 @@ async function refineOp(who, db, mailId, note, now) {
   await b.commit();
   return draftOut(id, Object.assign({}, ds.data(), up, { an: [], mrNo: [] }));
 }
-const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'thPlan', 'thAns', 'thEdit', 'thGo', 'thNo', 'cruleList', 'cruleSet', 'cruleOff', 'fGet', 'fSet', 'fOpt'];
+// 29.11.2026 (בקשות מנהלים, שלב 0): זיהוי השולח של מייל + הסיבה (lib/sec-staff whoWhy). בלארג' פעמי – גם מנהל של עסק אחר (החלטת המשתמש)
+async function mailWho(db, x) {
+  const m = mailCfgOf(await db.doc('sec_cfg/mail').get());
+  return SSL().whoWhy(db, x, { bizId: (T.scope() || {}).bizId || '', boxes: Object.values(m.boxes).map((b) => b.addr) });
+}
+// שלב 1: מייל ממנהל → "בקשות לעדכון האפליקציה". רשומה ב-appreq (src:'mgr', ms:'clar') + שיחת בירור ב-sec_mrq (st:'clar').
+// מזהה קבוע לפי מזהה המייל + create – לחיצה כפולה לא יוצרת כפילות. המייל מסומן כטופל והטיוטה (אם יש) מבוטלת, כמו "לא לענות".
+// בשלב הזה לא נשלחת שום הודעה למנהל – שיחת הבירור (שלב 2) תתחבר לכאן. כתובת הבירור – רק כתובת השולח שזוהתה בכרטיס (לא מתוכן המייל).
+// appreq גלוי לכל הצוות – לכן שם רק כותרת (נושא המייל) ותקציר קצר; תוכן המייל נשמר רק ב-sec_mrq (שרת בלבד)
+async function toReqOp(who, db, input, now) {
+  const { id, x } = await mailDoc(db, input);
+  if (x.st === 'sus' || (Array.isArray(x.flags) && x.flags.includes('sus'))) throw pre('sus', 'המייל מסומן כחשוד – אי אפשר להעביר אותו לבקשות');
+  if (x.auth !== true) throw pre('not-auth', 'המייל לא מאומת (DKIM/DMARC) – אי אפשר להעביר אותו לבקשות');
+  const w = await mailWho(db, x);
+  if (w.role !== 'admin') throw pre('not-mgr', 'השולח לא מזוהה כמנהל: ' + (w.role === 'worker' ? 'רשום בכרטיס עובד. בקשה של עובד עוברת קודם למנהל.' : w.txt));
+  const rid = 'm' + id.slice(1, 33);
+  const ar = db.doc('appreq/' + rid), mr = db.doc('sec_mrq/' + rid);
+  const to = G.addrOf(x.from), name = K.clean(String(x.name || ''), 80) || to;
+  const subj = K.clean(String(x.subj || ''), 120) || 'בקשה לעדכון האפליקציה';
+  const by = (name + (w.bizName ? ' · ' + w.bizName : '')).slice(0, 100);
+  try {
+    await db.runTransaction(async (tx) => {
+      const dRef = db.doc('sec_draft/' + id);
+      const [a, m, ds] = await Promise.all([tx.get(ar), tx.get(mr), tx.get(dRef)]);
+      if (a.exists || m.exists) throw Object.assign(new Error('dup'), { dup: true });
+      tx.create(ar, { uid: w.uid, by, txt: ('בקשה ממנהל: ' + subj).slice(0, 2000), t: now, st: 'new', np: 0, ni: 0, src: 'mgr', ms: 'clar', mr: rid, ttl: subj, fw: now });
+      tx.create(mr, { st: 'clar', ph: 'clar', v: 1, ch: 'mail', to, uid: w.uid, name, ob: w.biz || '', obName: w.bizName || '', box: x.box || '', thr: x.thr || '', mid: x.mid || '', subj, in0: id, ar: rid,
+        t: now, upd: now, rounds: { clar: 0, spec: 0 }, aiN: 0, sus: 0, dec: [{ act: 'toReq', at: now, by: who.uid }], sent: 'none' });
+      tx.create(mr.collection('m').doc('0'), { r: 'm', t: Number(x.t) || now, text: K.clean(String((x.subj ? 'נושא: ' + x.subj + '\n' : '') + (x.text || x.sum || '')), 2000), ph: 'clar', in: id });
+      if (ds.exists && ['pend', 'fail'].includes(ds.get('st'))) tx.update(dRef, { st: 'done', doneBy: who.uid, doneAt: now });
+      tx.set(db.doc('sec_in/' + id), { hd: true, hdBy: who.uid, hdAt: now, mr: rid }, { merge: true });
+      tx.set(db.collection('sec_log').doc(), glog(who.uid, 'mgr', 'toReq', { tgt: id, note: 'mrq:' + rid + (w.biz ? ' biz:' + w.biz : '') }));
+    });
+  } catch (e) {
+    if (e && (e.dup || e.code === 6)) return { ok: true, id: rid, already: true, sent: false };
+    throw e;
+  }
+  return { ok: true, id: rid, sent: false };
+}
+const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'thPlan', 'thAns', 'thEdit', 'thGo', 'thNo', 'cruleList', 'cruleSet', 'cruleOff', 'fGet', 'fSet', 'fOpt', 'toReq'];
 async function secMail(request) {
   const input = inputObject(request);
   const { who, db, hasBr } = await gate(request, { consent: true });
@@ -994,8 +1033,15 @@ async function secMail(request) {
   if (op === 'get') {
     const { id, x } = await mailDoc(db, input);
     const [d, th] = await Promise.all([db.doc('sec_draft/' + id).get(), db.doc('sec_th/' + id).get()]);
-    return { ok: true, mail: Object.assign(mailOut(id, x, d.exists ? d.data() : null), { text: x.text || x.sum || '', files: x.files || [], rto: x.rto || '', inv: await invOf(db, x) }), draft: d.exists ? draftOut(d.id, d.data()) : null,
-      th: th.exists && !hasBr ? TH().thOut(id, th.data()) : null };
+    // 29.11.2026 (בקשות מנהלים, שלב 0): who – "השולח זוהה כ" (רק כשביקשו: input.who === true – חלון "המזכירה שואלת לגבי מייל"; בלי עלות במסך המייל)
+    const wh = input.who === true ? await mailWho(db, x).catch(() => null) : undefined;
+    return Object.assign({ ok: true, mail: Object.assign(mailOut(id, x, d.exists ? d.data() : null), { text: x.text || x.sum || '', files: x.files || [], rto: x.rto || '', inv: await invOf(db, x) }), draft: d.exists ? draftOut(d.id, d.data()) : null,
+      th: th.exists && !hasBr ? TH().thOut(id, th.data()) : null }, wh !== undefined ? { who: wh ? { role: wh.role, why: wh.why, txt: wh.txt } : null } : {});
+  }
+  // שלב 1: "העבר לבקשות לעדכון האפליקציה" – אותו תנאי כמו "תטפלי בזה" (מנהל בלי הגבלת סניפים)
+  if (op === 'toReq') {
+    if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
+    return toReqOp(who, db, input, now);
   }
   // "תטפלי בזה" (29.11.2026): תוכנית טיפול – רק מנהל בלי הגבלת סניפים; ביצוע רק בלחיצה (thGo). secretary-th.js
   if (op.startsWith('th')) {

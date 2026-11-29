@@ -210,7 +210,7 @@ async function run(db, m, o) {
   if (pold && !answered && S.yesNo(text) === 'yes') return askIt('');
   // תיקון בודק (ליקוי 2): בקשת יומן ממספר המנהל – רק "כן"/"לא" מטופלים כאן; כל השאר ליומן כרגיל, בלי מודל הצוות
   if (o.ynOnly) return { pass: true };
-  const tt = S.turnsOf(text);
+  const tt = S.turnsOf(text, { mgr: isAdm }); // שלב 0 (בקשות מנהלים): רמז "האם ניתן להוסיף…" למנהל
   const ar = await o.cost(() => (o.ai || AI.chat)({ tier: 'fast', system: S.SYS, turns: tt.turns, tools: S.DECL, timeoutMs: 30000 }));
   if (ar.saving) return { pass: true, saving: true };
   const p = S.parse(ar, tt.titles);
