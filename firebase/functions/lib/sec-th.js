@@ -182,7 +182,8 @@ function allocNeed(st, a) {
 function docPick(facts, st) {
   const f = facts && typeof facts === 'object' ? facts : {};
   st = st && typeof st === 'object' ? st : {};
-  if (f.lang != null && f.lang !== 'he') return ask('lang'); // ניסוח בשפה אחרת – לא מחליטים לבד
+  if (!facts || typeof facts !== 'object') return ask('unclear');
+  if (f.lang !== 'he') return ask('lang'); // ניסוח בשפה אחרת – לא מחליטים לבד
   if (st.bt === 'patur') return ask('patur');
   const a = agOf(f.amt);
   const want = ['inv', 'rc', 'ir'].includes(f.want) ? f.want : '?';

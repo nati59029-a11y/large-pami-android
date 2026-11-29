@@ -39,6 +39,7 @@ describe('docPick – איזה מסמך (טבלת מקרים)', () => {
     ['paid לא ברור (חסר) → שאלה', { amt: 100, want: 'inv' }, {}, 'unclear'],
     ['ניסוח באנגלית → שאלה (לא לבד)', { lang: 'en', paid: true, amt: 100 }, {}, 'lang'],
     ['ניסוח בשפה אחרת → שאלה', { lang: 'ar', paid: false, amt: 100, want: 'inv' }, {}, 'lang'],
+    ['שפה לא זוהתה (אין lang) → שאלה', { lang: undefined, paid: true, amt: 100 }, {}, 'lang'],
     ['עובדות חסרות לגמרי → שאלה', null, null, 'unclear'],
   ];
   for (const [name, f, st, want] of cases) {
