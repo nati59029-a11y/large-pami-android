@@ -167,7 +167,7 @@ async function open(browser, www, who, calls) {
       r.push(st()); for (let i = 0; i < 6; i++) { ACT.lblNav({ dataset: { d: '1' } }); await new Promise((x) => setTimeout(x, 50)); r.push(st()); } return r; });
     check('m 13 תצוגה אחת גדולה: מתחיל ב"ברקוד ומחיר", חצים עוברים בין 6 שקופיות, בכל אחת רק השדות שלה, האחרונה טקסט חופשי', car.every((x) => x.cv === 1) && /ברקוד ומחיר/.test(car[0].t) && car[0].k === 'name,price,code,hl' && car[1].k === 'name,price,hl' && car[3].k === 'name,price,pp' && /pack/.test(car[4].k) && car[5].t === 'טקסט חופשי' && car[5].k === '' && /ברקוד ומחיר/.test(car[6].t), car);
     await page.evaluate(() => { window.__opened = []; ACT.lblNav({ dataset: { d: '-1' } }); }); await H.settle(page, 200);
-    await page.fill('#main #lblEd [data-i=lblFr]', 'שורה ראשונה'); await page.click('#main [data-a=lblFrA]'); await H.settle(page, 200);
+    await page.fill('#main #lblEd [data-i=lblFr]', 'שורה ראשונה'); await page.$eval('#main [data-a=lblFrA]', (e) => e.scrollIntoView({ block: 'center' })); /* הכפתור מתחת לקפל – גוללים למרכז כדי שסרגל הניווט התחתון לא יסתיר אותו */ await page.click('#main [data-a=lblFrA]'); await H.settle(page, 200);
     await page.fill('#main #lblEd [data-i=lblFr][data-n="1"]', 'שורה שנייה'); await H.settle(page, 300);
     // 29.11.2026: ברירת מחדל – מרווח רגיל (השורות צמודות, לא על כל הגובה); גרירה באצבע של השורה הראשונה מתחת לשנייה מחליפה את הסדר
     const g0 = await page.evaluate(() => { const c = document.querySelector('#lblCar canvas[data-lbl-t="6"]'), n = c && c._ln, r = c.getBoundingClientRect();
