@@ -5,6 +5,8 @@
 const { describe, it, after } = require('node:test');
 const assert = require('node:assert/strict');
 const zlib = require('node:zlib');
+const fs = require('node:fs');
+const cp = require('node:child_process');
 const path = require('node:path');
 const FN = path.join(__dirname, '..', 'functions');
 const S = require(path.join(FN, 'lib', 'sec-form-safe.js'));
@@ -96,5 +98,60 @@ describe('sec-form-safe: קבצים תקינים ותקלות', () => {
     const rs = await Promise.all([1, 2, 3].map(() => S.inspect(buf, 'f.pdf')));
     assert.deepEqual(rs.map((r) => r.kind), ['flat', 'flat', 'flat']);
     assert.equal((await S.inspect('not a buffer')).why, 'bad');
+  });
+});
+
+describe('sec-form-safe: סבב 6 – תור, כשל סגור, שומר זיכרון בילד', () => {
+  let bomb;
+  it('הכנה', async () => { bomb = pdfWith(await deflateN(BIG), '/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode'); });
+  it('תור: עד 3 ממתינים; הקריאה הבאה נדחית מיד כ"עסוק"; מועד אחרון שעבר בזמן ההמתנה – לא מופעל', async () => {
+    const run = [0, 1, 2, 3].map(() => S.inspect(bomb, 'f.pdf', { noScan: true })); // 1 רץ + 3 ממתינים
+    const t0 = Date.now();
+    assert.equal((await S.inspect(bomb, 'f.pdf', { noScan: true })).why, 'busy');
+    await assert.rejects(S.fill(bomb, 'flat', [], {}), (e) => e.reason === 'busy');
+    assert.ok(Date.now() - t0 < 200, 'נדחה מיד');
+    const rs = await Promise.all(run);
+    assert.deepEqual(rs.map((r) => r.why), ['big', 'big', 'big', 'big']);
+    const slow = [0, 1].map(() => S.inspect(bomb, 'f.pdf', { noScan: true }));
+    const late = S.inspect(bomb, 'f.pdf', { deadline: Date.now() + 300 }); // תורו יגיע אחרי שהמועד עבר
+    assert.equal((await late).why, 'busy');
+    await Promise.all(slow);
+    const d = await L.PDFDocument.create(); d.addPage();
+    assert.equal((await S.inspect(Buffer.from(await d.save()), 'f.pdf')).kind, 'flat'); // השירות ממשיך
+  });
+  it('כשל סגור: אי אפשר לקרוא את הזיכרון של הילד → נהרג, bad, ונרשם ביומן', async () => {
+    const d = await L.PDFDocument.create(); d.addPage();
+    const ok = Buffer.from(await d.save());
+    S._t.rss = () => 0;
+    try {
+      assert.equal((await S.inspect(bomb, 'f.pdf', { noScan: true })).why, 'bad');
+      assert.equal(S.last.why, 'noproc');
+    } finally { S._t.rss = null; }
+    assert.equal((await S.inspect(ok, 'f.pdf')).kind, 'flat');
+  });
+  it('אב חסום (לולאה סינכרונית של 1.5 שניות): הילד נעצר בעצמו מתחת לתקרה', async () => {
+    let samp = null, file = null;
+    const hasPgrep = (() => { try { cp.execFileSync('pgrep', ['-V'], { stdio: 'ignore' }); return true; } catch (e) { return false; } })();
+    if (hasPgrep) { // דוגם חיצוני: שיא ה-RSS של תהליכי הילד של הבדיקה (האב חסום ולא יכול לדגום)
+      file = path.join(require('node:os').tmpdir(), 'secform-peak-' + process.pid);
+      fs.writeFileSync(file, '0');
+      samp = cp.spawn('bash', ['-c', 'm=0; while kill -0 ' + process.pid + ' 2>/dev/null; do for p in $(pgrep -P ' + process.pid + '); do r=$(awk \'/VmRSS/{print $2}\' /proc/$p/status 2>/dev/null); [ -n "$r" ] && [ "$r" -gt "$m" ] && m=$r && echo $m > ' + file + '; done; sleep 0.005; done'], { stdio: 'ignore' });
+      await new Promise((ok) => setTimeout(ok, 200));
+    }
+    try {
+      const p = S.inspect(bomb, 'f.pdf', { noScan: true });
+      await new Promise((ok) => setTimeout(ok, 30));
+      const e = Date.now() + 1500; while (Date.now() < e) { /* חסימה */ }
+      assert.equal((await p).why, 'big');
+      assert.ok(['exit:SIGKILL', 'rss'].includes(S.last.why), S.last.why);
+      if (file) { const kb = Number(fs.readFileSync(file, 'utf8')); assert.ok(kb > 0 && kb / 1024 < S.LIM.rssMb + 100, 'שיא הילד: ' + (kb >> 10) + 'MB'); }
+    } finally { if (samp) samp.kill(); if (file) fs.rmSync(file, { force: true }); }
+  });
+  it('רק sec-form-safe.js ו-sec-form-worker.js טוענים את sec-form.js', () => {
+    const files = [];
+    const walk = (d) => { for (const n of fs.readdirSync(d)) { const f = path.join(d, n); if (n === 'node_modules') continue; if (fs.statSync(f).isDirectory()) walk(f); else if (n.endsWith('.js')) files.push(f); } };
+    walk(FN);
+    const bad = files.filter((f) => !/sec-form-(safe|worker)\.js$/.test(f) && /require\(\s*['"][./a-z-]*\/sec-form(\.js)?['"]\s*\)/.test(fs.readFileSync(f, 'utf8')));
+    assert.deepEqual(bad.map((f) => path.relative(FN, f)), []);
   });
 });

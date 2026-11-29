@@ -42,6 +42,7 @@ const WHY = {
   fields: 'יותר מ-' + LIM.fields + ' שדות',
   bad: 'הקובץ פגום או לא נקרא',
   filter: 'בקובץ יש סוג דחיסה שלא נתמך',
+  busy: 'עסוק כרגע בטופס אחר – נסו שוב בעוד דקה',
   old: 'קובץ Word/Excel ישן או עם מאקרו',
   type: 'סוג קובץ לא נתמך',
 };
@@ -123,7 +124,9 @@ function pdfBomb(buf) {
         let out;
         // בלי שני בתי הכותרת ובלי בדיקת סיכום (כמו המפענח של pdf-lib); נתונים אחרי סוף הזרם – לא נקראים; זרם קטוע – נספר מה שנפתח
         try { out = zlib.inflateRawSync(data.subarray(2), { maxOutputLength: Math.max(1, left), finishFlush: zlib.constants.Z_SYNC_FLUSH }); } catch (e) {
-          return e && (e.code === 'ERR_BUFFER_TOO_LARGE' || e instanceof RangeError) ? 'big' : 'bad';
+          if (e && (e.code === 'ERR_BUFFER_TOO_LARGE' || e instanceof RangeError)) return 'big';
+          if (depth > 0) break; // סבב 6: שכבה פנימית שרק נראית כמו כותרת zlib (תמונה / קובץ מצורף) – זה תוכן, לא עוד שכבת דחיסה
+          return 'bad';
         }
         left -= out.length;
         if (left <= 0) return 'big';

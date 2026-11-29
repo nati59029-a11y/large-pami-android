@@ -436,3 +436,15 @@ describe('sec-form: פצצת דחיסה – עקיפות מדוח הבדיקה (
     assert.equal(images((await F.fill(flat, 'flat', sf, { sig: true, sigPng: png1() })).pdf), 1);
   });
 });
+
+describe('sec-form: סבב 6 – תוכן שרק נראה כמו כותרת zlib לא נדחה', () => {
+  it('קובץ מצורף שמתחיל ב-78 5E ותמונה אפורה שמתחילה ב-78 9C → flat', async () => {
+    const d = await L.PDFDocument.create(); d.addPage();
+    d.context.register(d.context.flateStream(Buffer.concat([Buffer.from([0x78, 0x5e]), Buffer.from('hello world binary data that is not zlib')]), { Type: 'EmbeddedFile' }));
+    assert.equal((await F.inspect(Buffer.from(await d.save()), 'f.pdf')).kind, 'flat');
+    const d2 = await L.PDFDocument.create(); d2.addPage();
+    const px = Buffer.alloc(10000, 0x80); px[0] = 0x78; px[1] = 0x9c;
+    d2.context.register(d2.context.flateStream(px, { Type: 'XObject', Subtype: 'Image', Width: 100, Height: 100, ColorSpace: 'DeviceGray', BitsPerComponent: 8 }));
+    assert.equal((await F.inspect(Buffer.from(await d2.save()), 'f.pdf')).kind, 'flat');
+  });
+});
