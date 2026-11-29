@@ -5,6 +5,9 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const zlib = require('node:zlib');
+const os = require('node:os');
+const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const FN = path.join(__dirname, '..', 'functions');
 const F = require(path.join(FN, 'lib', 'sec-form.js'));
@@ -321,7 +324,7 @@ describe('sec-form: הגנות זיכרון (סבב 2)', () => {
   it('תמונה ענקית (לפי הכותרת): PNG 30000×30000 / JPEG 6000×6000 → big ב-inspect וב-fill; כותרת פגומה → bad; חתימה ענקית לא נכנסת', async () => {
     assert.deepEqual(F.imgDims(pngHead(30000, 30000)), { why: 'big' });
     assert.equal((await F.inspect(pngHead(30000, 30000))).why, 'big');
-    assert.equal((await F.inspect(jpgHead(6000, 6000))).why, 'big');
+    assert.equal((await F.inspect(jpgHead(8000, 7000))).why, 'big'); // 56 מגה-פיקסל
     assert.equal(F.kindOf(pngHead(13000, 10)).why, 'big'); // צלע ארוכה מדי
     assert.equal((await F.inspect(jpgHead(4000, 3000))).kind, 'img');
     const t0 = Date.now();
@@ -335,5 +338,43 @@ describe('sec-form: הגנות זיכרון (סבב 2)', () => {
     const sf = F.resolve([{ id: 'f1', lab: 'חתימה', t: 'sig', pg: 1, box: [600, 800, 900, 860] }], {}, {}, { sig: true }).fields;
     assert.equal(images((await F.fill(flat, 'flat', sf, { sig: true, sigPng: pngHead(20000, 20000) })).pdf), 0);
     assert.equal(images((await F.fill(flat, 'flat', sf, { sig: true, sigPng: png1() })).pdf), 1);
+  });
+});
+
+describe('sec-form: תמונה מהטלפון של 48 מגה-פיקסל (סבב 3)', () => {
+  // PNG אמיתי של 8000×6000 (RGB), נבנה בזרם כדי לא לנפח את תהליך הבדיקה; המילוי נמדד בתהליך נפרד (זיכרון שיא + זמן)
+  async function bigPng(file, w, h) {
+    const crcT = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcT[n] = c >>> 0; }
+    const crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+    const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+    const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 2;
+    const row = Buffer.alloc(1 + w * 3); for (let i = 1; i < row.length; i++) row[i] = (i * 7) & 255;
+    const def = zlib.createDeflate({ level: 1 }), parts = [];
+    def.on('data', (d) => parts.push(d));
+    const done = new Promise((ok) => def.on('end', ok));
+    for (let y = 0; y < h; y++) if (!def.write(row)) await new Promise((ok) => def.once('drain', ok));
+    def.end(); await done;
+    fs.writeFileSync(file, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ih), chunk('IDAT', Buffer.concat(parts)), chunk('IEND', Buffer.alloc(0))]));
+  }
+  const RUN = "const F=require(process.argv[1]);const b=require('fs').readFileSync(process.argv[2]);const t=Date.now();" +
+    "F.fill(b,'img',[{id:'f1',t:'txt',pg:1,box:[500,100,900,130],val:'יוסי כהן',ok:true}],{}).then((r)=>console.log(JSON.stringify({ms:Date.now()-t,mb:process.resourceUsage().maxRSS/1024,n:r.pdf.length,w:r.wrote})))";
+  const measure = (file) => JSON.parse(execFileSync(process.execPath, ['-e', RUN, path.join(FN, 'lib', 'sec-form.js'), file], { encoding: 'utf8' }));
+  it('PNG ו-JPEG של 48 מגה-פיקסל: מתקבלים, פחות מ-512MB ופחות מ-15 שניות; PNG עם שקיפות מעל 16 מגה-פיקסל → big', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'secform-'));
+    try {
+      const png = path.join(dir, 'p48.png');
+      await bigPng(png, 8000, 6000);
+      assert.equal((await F.inspect(fs.readFileSync(png))).kind, 'img');
+      const a = measure(png);
+      assert.ok(a.mb < 512 && a.ms < 15000, JSON.stringify(a));
+      assert.deepEqual(a.w, ['f1']); assert.ok(a.n > 1e6); // הפיקסלים נכנסו כמו שהם
+      const jpg = path.join(dir, 'j48.jpg');
+      fs.writeFileSync(jpg, Buffer.concat([jpgHead(8000, 6000).subarray(0, -2), Buffer.alloc(3e6, 0x55), Buffer.from([0xff, 0xd9])]));
+      const b = measure(jpg);
+      assert.ok(b.mb < 512 && b.ms < 15000, JSON.stringify(b));
+      const alpha = pngHead(5000, 4000); alpha[25] = 6; // RGBA – מפוענח, ולכן תקרה של 16 מגה-פיקסל
+      assert.equal((await F.inspect(alpha)).kind, 'img');
+      await assert.rejects(F.fill(alpha, 'img', [], {}), (e) => e.reason === 'big');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });

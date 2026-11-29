@@ -22,7 +22,7 @@ const P = require('./ar-pdf');
 let LIB = null;
 const lib = () => LIB || (LIB = Object.assign({ fontkit: require('@pdf-lib/fontkit') }, require('pdf-lib')));
 
-const LIM = { bytes: 10 * 1024 * 1024, inflate: 50 * 1024 * 1024, mpx: 25e6, side: 12000, pages: 10, fields: 200, lab: 120, val: 500, opts: 50, refs: 4, sig: 200 * 1024, qa: 100, q: 300, a: 1000 };
+const LIM = { bytes: 10 * 1024 * 1024, inflate: 50 * 1024 * 1024, mpx: 50e6, mpxDec: 16e6, side: 12000, pages: 10, fields: 200, lab: 120, val: 500, opts: 50, refs: 4, sig: 200 * 1024, qa: 100, q: 300, a: 1000 };
 const CONF_OK = 0.8;
 const MIN_PT = 6, MAX_PT = 12;
 const TYPES = ['txt', 'chk', 'rad', 'sel', 'date', 'sig'];
@@ -382,6 +382,31 @@ function flatOut(doc, form, drawn) {
 }
 const may = (f, O) => !(f.sens === 'bank' && O.bank !== true) && f.sens !== 'sig';
 
+// PNG רגיל (8/16 ביט, אפור או RGB, בלי שקיפות, בלי שזירה) נכנס ל-PDF כמו שהוא: נתוני IDAT הם כבר זרם zlib עם מסנני PNG,
+// ו-PDF יודע לפענח אותם בעצמו (FlateDecode + Predictor 15). כך תמונה של 48 מגה-פיקסל לא מפוענחת בשרת (סבב 3).
+// אחרת → null (מפוענח ב-embedPng של pdf-lib, עם התקרה LIM.mpxDec)
+function pngRaw(doc, buf) {
+  const L = lib();
+  let i = 8, w = 0, h = 0, bd = 0, ct = -1, il = 1;
+  const idat = [];
+  while (i + 12 <= buf.length) {
+    const len = buf.readUInt32BE(i), t = buf.toString('latin1', i + 4, i + 8), d = i + 8;
+    if (d + len + 4 > buf.length) return null;
+    if (t === 'IHDR') { w = buf.readUInt32BE(d); h = buf.readUInt32BE(d + 4); bd = buf[d + 8]; ct = buf[d + 9]; il = buf[d + 12]; }
+    else if (t === 'IDAT') idat.push(buf.subarray(d, d + len));
+    else if (t === 'tRNS' || t === 'PLTE') return null;
+    else if (t === 'IEND') break;
+    i = d + len + 4;
+  }
+  if (!w || !h || il !== 0 || (bd !== 8 && bd !== 16) || (ct !== 0 && ct !== 2) || !idat.length) return null;
+  const colors = ct === 2 ? 3 : 1;
+  const st = doc.context.stream(Buffer.concat(idat), {
+    Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ColorSpace: colors === 3 ? 'DeviceRGB' : 'DeviceGray', BitsPerComponent: bd,
+    Filter: 'FlateDecode', DecodeParms: { Predictor: 15, Colors: colors, BitsPerComponent: bd, Columns: w },
+  });
+  return doc.context.register(st);
+}
+
 // fields = תוצאת resolve (רק val של שדות ok נכתב). opt = { bank, sig, sigPng }
 async function fill(buf, kind, fields, opt) {
   const L = lib(), O = opt || {};
@@ -392,9 +417,18 @@ async function fill(buf, kind, fields, opt) {
     const k = kindOf(buf);
     if (k.kind !== 'img') throw Object.assign(new Error('sec-form: image ' + (k.why || 'bad')), { reason: k.why || 'bad' });
     doc = await L.PDFDocument.create();
-    const img = k.sub === 'png' ? await doc.embedPng(buf) : await doc.embedJpg(buf);
-    const W = 595.28, H = (W * img.height) / img.width;
-    doc.addPage([W, H]).drawImage(img, { x: 0, y: 0, width: W, height: H });
+    const W = 595.28, H = (W * k.h) / k.w;
+    const page = doc.addPage([W, H]);
+    const raw = k.sub === 'png' ? pngRaw(doc, buf) : null;
+    if (raw) { // PNG בלי פענוח פיקסלים
+      const key = page.node.newXObject('Image', raw);
+      page.pushOperators(L.pushGraphicsState(), L.concatTransformationMatrix(W, 0, 0, H, 0, 0), L.drawObject(key), L.popGraphicsState());
+    } else {
+      // JPEG – pdf-lib לא מפענח (מעביר כמו שהוא). PNG עם שקיפות / פלטה / שזירה – מפוענח, ולכן תקרה נמוכה יותר
+      if (k.sub === 'png' && k.w * k.h > LIM.mpxDec) throw Object.assign(new Error('sec-form: image big'), { reason: 'big' });
+      const img = k.sub === 'png' ? await doc.embedPng(buf) : await doc.embedJpg(buf);
+      page.drawImage(img, { x: 0, y: 0, width: W, height: H });
+    }
   } else {
     const r = await loadPdf(buf);
     if (!r.doc) throw Object.assign(new Error('sec-form: ' + r.why), { reason: r.why });
