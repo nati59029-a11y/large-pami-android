@@ -172,7 +172,7 @@ describe('sec-form: קריאת טופס PDF ו"לא נתמך"', () => {
     const dp = await L.PDFDocument.create(); for (let i = 0; i < 11; i++) dp.addPage();
     assert.equal((await F.inspect(Buffer.from(await dp.save()))).why, 'pages');
     assert.equal((await F.inspect(Buffer.from('%PDF-1.7\nזבל'))).why, 'bad');
-    for (const k of ['xfa', 'enc', 'signed', 'js', 'pages', 'bad', 'old', 'type', 'big']) assert.ok(F.WHY[k], k);
+    for (const k of ['xfa', 'enc', 'signed', 'js', 'pages', 'bad', 'old', 'type', 'big', 'filter']) assert.ok(F.WHY[k], k);
   });
 });
 
@@ -317,7 +317,7 @@ describe('sec-form: הגנות זיכרון (סבב 2)', () => {
     const hid = Buffer.from(bomb.toString('latin1').replace('/Type /ObjStm', '/Type /Obj#53tm'), 'latin1'); // שם מוסתר ב-#xx
     assert.equal((await F.inspect(hid)).why, 'big');
     assert.notEqual((await F.inspect(objStmPdf(1000))).why, 'big'); // זרם קטן – לא נחסם בגלל התקרה
-    assert.equal((await F.inspect(objStmPdf(1000, '/LZWDecode'))).why, 'bad');
+    assert.equal((await F.inspect(objStmPdf(1000, '/LZWDecode'))).why, 'filter');
     const none = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\ntrailer\n<< /Root 1 0 R /Size 3 >>\n%%EOF\n', 'latin1');
     assert.equal((await F.inspect(none)).why, 'bad'); // pdf-lib מוסיף עמוד ריק רק בשמירה של מסמך חדש
   });
@@ -376,5 +376,57 @@ describe('sec-form: תמונה מהטלפון של 48 מגה-פיקסל (סבב 
       assert.equal((await F.inspect(alpha)).kind, 'img');
       await assert.rejects(F.fill(alpha, 'img', [], {}), (e) => e.reason === 'big');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('sec-form: פצצת דחיסה – עקיפות מדוח הבדיקה (סבב 4)', () => {
+  const BIG = 60 * 1024 * 1024;
+  const swap = (b, a, z) => Buffer.from(b.toString('latin1').replace(a, z), 'latin1');
+  it('מילון ארוך (ריפוד 5000 תווים), "obj" מזויף בתוך המילון, הערה בין /Type לשם – כולם big', async () => {
+    const bomb = objStmPdf(BIG);
+    const cases = {
+      pad: swap(bomb, '/Type /ObjStm', '/Type /ObjStm /Pad (' + 'x'.repeat(5000) + ')'),
+      fake: swap(bomb, '/Type /ObjStm', '/Type /ObjStm /F (9 0 obj)'),
+      comment: swap(bomb, '/Type /ObjStm', '/Type %c\n /ObjStm'),
+      noType: swap(bomb, '/Type /ObjStm', ''), // גם בלי שום סימן במילון
+      noEol: swap(bomb, 'stream\n', 'stream'), // נתונים מיד אחרי המילה
+      crlf: swap(bomb, 'stream\n', 'stream\r\n'),
+    };
+    for (const [k, b] of Object.entries(cases)) {
+      const t0 = Date.now();
+      assert.equal((await F.inspect(b)).why, 'big', k);
+      assert.ok(Date.now() - t0 < 3000, k);
+    }
+  });
+  it('כמה זרמים שכל אחד קטן מהתקרה – נספרים יחד; "endstream" בתוך הנתונים הדחוסים לא קוטע את הבדיקה', async () => {
+    const one = zlib.deflateSync(Buffer.alloc(20 * 1024 * 1024, 0x20));
+    const parts = [Buffer.from('%PDF-1.7\n', 'latin1')];
+    for (let i = 0; i < 4; i++) parts.push(Buffer.from((10 + i) + ' 0 obj\n<< /Length ' + one.length + ' /Filter /FlateDecode >>\nstream\n', 'latin1'), one, Buffer.from('\nendstream\nendobj\n', 'latin1'));
+    assert.equal((await F.inspect(Buffer.concat(parts))).why, 'big');
+    const z = zlib.deflateSync(Buffer.alloc(BIG, 0x20));
+    const cut = Buffer.concat([z.subarray(0, 50), Buffer.from('endstream'), z.subarray(50)]); // נתונים פגומים בכוונה, עם "endstream" באמצע
+    const b = Buffer.concat([Buffer.from('%PDF-1.7\n1 0 obj\n<< /Length ' + cut.length + ' >>\nstream\n', 'latin1'), cut, Buffer.from('\nendstream\nendobj\n', 'latin1')]);
+    assert.ok(['big', 'bad'].includes((await F.inspect(b)).why));
+  });
+  it('מסננים ש-pdf-lib פותח ולא נבדקים (LZW / ASCIIHex / ASCII85 / RunLength) – גם בשם מוסתר ב-#xx או בתוך זרם אובייקטים → filter', async () => {
+    const base = objStmPdf(1000);
+    assert.equal((await F.inspect(swap(base, '/FlateDecode', '/ASCII#48exDecode'))).why, 'filter');
+    assert.equal((await F.inspect(swap(base, '/FlateDecode', '[/ASCII85Decode /FlateDecode]'))).why, 'filter');
+    assert.equal((await F.inspect(swap(base, '/FlateDecode', '/RunLengthDecode'))).why, 'filter');
+    const inner = zlib.deflateSync(Buffer.from('5 0 << /Filter /LZWDecode >>', 'latin1'));
+    const b = Buffer.concat([Buffer.from('%PDF-1.7\n4 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /Length ' + inner.length + ' >>\nstream\n', 'latin1'), inner, Buffer.from('\nendstream\nendobj\n', 'latin1')]);
+    assert.equal((await F.inspect(b)).why, 'filter');
+  });
+  it('חתימה: PNG מעל 2 מגה-פיקסל או 4000 לצלע לא נכנס (תמיד מפוענח), גם כשהקובץ קטן', async () => {
+    const d = await L.PDFDocument.create(); d.addPage([595.28, 841.89]);
+    const flat = Buffer.from(await d.save());
+    const sf = F.resolve([{ id: 'f1', lab: 'חתימה', t: 'sig', pg: 1, box: [600, 800, 900, 860] }], {}, {}, { sig: true }).fields;
+    const rgba = pngHead(7000, 7000); rgba[25] = 6;
+    for (const sig of [rgba, pngHead(2000, 1001), pngHead(4001, 10)]) {
+      const t0 = Date.now();
+      assert.equal(images((await F.fill(flat, 'flat', sf, { sig: true, sigPng: sig })).pdf), 0);
+      assert.ok(Date.now() - t0 < 1000);
+    }
+    assert.equal(images((await F.fill(flat, 'flat', sf, { sig: true, sigPng: png1() })).pdf), 1);
   });
 });

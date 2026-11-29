@@ -22,7 +22,7 @@ const P = require('./ar-pdf');
 let LIB = null;
 const lib = () => LIB || (LIB = Object.assign({ fontkit: require('@pdf-lib/fontkit') }, require('pdf-lib')));
 
-const LIM = { bytes: 10 * 1024 * 1024, inflate: 50 * 1024 * 1024, mpx: 50e6, mpxDec: 16e6, side: 12000, pages: 10, fields: 200, lab: 120, val: 500, opts: 50, refs: 4, sig: 200 * 1024, qa: 100, q: 300, a: 1000 };
+const LIM = { bytes: 10 * 1024 * 1024, inflate: 50 * 1024 * 1024, mpx: 50e6, mpxDec: 16e6, sigMpx: 2e6, sigSide: 4000, side: 12000, pages: 10, fields: 200, lab: 120, val: 500, opts: 50, refs: 4, sig: 200 * 1024, qa: 100, q: 300, a: 1000 };
 const CONF_OK = 0.8;
 const MIN_PT = 6, MAX_PT = 12;
 const TYPES = ['txt', 'chk', 'rad', 'sel', 'date', 'sig'];
@@ -39,6 +39,7 @@ const WHY = {
   big: 'הקובץ גדול מ-10MB',
   fields: 'יותר מ-' + LIM.fields + ' שדות',
   bad: 'הקובץ פגום או לא נקרא',
+  filter: 'בקובץ יש סוג דחיסה שלא נתמך',
   old: 'קובץ Word/Excel ישן או עם מאקרו',
   type: 'סוג קובץ לא נתמך',
 };
@@ -94,35 +95,33 @@ function imgDims(buf) {
   return { sub, w, h };
 }
 
-// ---------- פצצת דחיסה (סבב 2, ליקוי 1) ----------
-// pdf-lib פותח בזמן הטעינה רק זרמי אובייקטים (/ObjStm) וטבלאות הפניה (/XRef). לפני הטעינה פותחים אותם כאן עם תקרה כוללת
-// (LIM.inflate): חריגה → 'big'; מסנן אחר או דחיסה פגומה בזרמים האלה → 'bad'. זרמי תוכן ותמונות לא נפתחים בטעינה ולא כאן.
+// ---------- פצצת דחיסה (סבב 4: בלי לפענח מילונים) ----------
+// לפני pdf-lib עוברים ברמת בתים על כל מופע של המילה stream בקובץ (בלי קשר למילון, להערות או ל-obj), ובודקים את המקומות שבהם
+// pdf-lib מתחיל לקרוא נתוני זרם (מיד אחרי המילה, או אחרי \r / \n / \r\n). אם שם מתחילה כותרת zlib תקינה (כמו שמפענח ה-Flate
+// של pdf-lib דורש) – הזרם נפתח כאן עד הסוף, עם תקרה מצטברת לכל הקובץ (LIM.inflate). חריגה → 'big'; דחיסה פגומה → 'bad'.
+// הפלט נבדק גם הוא (זרם אובייקטים יכול להכיל שם מסנן). מסננים אחרים ש-pdf-lib יודע לפתוח (LZW, ASCII85, ASCIIHex, RunLength)
+// לא נבדקים כאן, ולכן קובץ שמזכיר אותם → 'filter' ("לא נתמך").
+const PDF_ENC = /\/(?:LZWDecode|ASCII85Decode|ASCIIHexDecode|RunLengthDecode)(?![A-Za-z0-9])/;
+const unhash = (t) => t.replace(/#([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const zhead = (a, b) => (a & 0x0f) === 8 && ((a << 8) + b) % 31 === 0 && !(b & 0x20);
 function pdfBomb(buf) {
   const s = buf.toString('latin1');
-  const re = /stream(\r\n|\n|\r)/g;
-  let left = LIM.inflate, m;
-  while ((m = re.exec(s))) {
-    if (s.slice(m.index - 3, m.index) === 'end') continue; // endstream
-    const head = s.slice(Math.max(0, m.index - 4096), m.index);
-    let ob = -1;
-    for (const x of head.matchAll(/\d\s+\d+\s+obj\b/g)) ob = x.index;
-    if (ob < 0) continue;
-    // שמות עם #xx (למשל /Obj#53tm) – מפוענחים כמו ש-pdf-lib מפענח אותם
-    const dict = head.slice(ob).replace(/#([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-    if (dict.includes('endobj')) continue;
-    if (!/\/Type\s*\/(ObjStm|XRef)\b/.test(dict)) continue;
-    const st = m.index + m[0].length;
-    let end = s.indexOf('endstream', st);
-    if (end < 0) end = s.length;
-    const fm = /\/Filter\s*(\[[^\]]*\]|\/[A-Za-z0-9]+)/.exec(dict);
-    const fl = fm ? (fm[1].match(/\/[A-Za-z0-9]+/g) || []) : [];
-    if (!fl.length) { left -= end - st; if (left < 0) return 'big'; re.lastIndex = end; continue; }
-    if (fl.length !== 1 || fl[0] !== '/FlateDecode') return 'bad';
-    try { left -= zlib.inflateSync(buf.subarray(st, end), { maxOutputLength: Math.max(1, left) }).length; } catch (e) {
+  if (PDF_ENC.test(unhash(s))) return 'filter';
+  let left = LIM.inflate, i = 0;
+  while ((i = s.indexOf('stream', i)) >= 0) {
+    const at = i; i += 6;
+    if (s.slice(Math.max(0, at - 3), at) === 'end') continue;
+    let st = -1;
+    for (let k = 0; k <= 2 && st < 0; k++) { const q = i + k; if (q + 2 <= buf.length && zhead(buf[q], buf[q + 1])) st = q; }
+    if (st < 0) continue; // לא דחוס ב-Flate – pdf-lib לא יפתח אותו
+    let out;
+    // בלי שני בתי הכותרת ובלי בדיקת סיכום (כמו המפענח של pdf-lib); נתונים אחרי סוף הזרם – לא נקראים; זרם קטוע – נספר מה שנפתח
+    try { out = zlib.inflateRawSync(buf.subarray(st + 2), { maxOutputLength: Math.max(1, left), finishFlush: zlib.constants.Z_SYNC_FLUSH }); } catch (e) {
       return e && (e.code === 'ERR_BUFFER_TOO_LARGE' || e instanceof RangeError) ? 'big' : 'bad';
     }
+    left -= out.length;
     if (left <= 0) return 'big';
-    re.lastIndex = end;
+    if (PDF_ENC.test(unhash(out.toString('latin1')))) return 'filter';
   }
   return null;
 }
@@ -349,7 +348,8 @@ function imgIn(page, img, r) {
   const w = img.width * k, h = img.height * k;
   page.drawImage(img, { x: r.x + (r.width - w) / 2, y: r.y + (r.height - h) / 2, width: w, height: h });
 }
-function sigBuf(b) { const d = Buffer.isBuffer(b) && b.length <= LIM.sig ? imgDims(b) : null; return d && d.sub === 'png' && !d.why ? b : null; }
+// חתימה תמיד מפוענחת (embedPng) – תקרה נמוכה: 2 מגה-פיקסל, 4000 לצלע (סבב 4)
+function sigBuf(b) { const d = Buffer.isBuffer(b) && b.length <= LIM.sig ? imgDims(b) : null; return d && d.sub === 'png' && !d.why && d.w * d.h <= LIM.sigMpx && d.w <= LIM.sigSide && d.h <= LIM.sigSide ? b : null; }
 // מסגרת יחסית (0–1000, פינה שמאלית עליונה) → מלבן בנקודות PDF של העמוד
 function rectOf(page, box) {
   const b = page.getMediaBox();
