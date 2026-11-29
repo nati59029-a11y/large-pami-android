@@ -206,7 +206,7 @@ async function plan(db, id, x, base, o) {
   const r = o.pre || await aiPlan(db, o.xs, { note: o.note, qa: o.qa, ai: o.ai }); // o.pre – תשובת המודל שכבר התקבלה (כלל לקוח, שלב 5)
   if (r.saving) throw pre('saving', 'מצב חיסכון – הגעתם לתקרת העלות. אפשר לטפל במייל בעצמך.');
   // כלל לקוח (שלב 5): תיאור שורת החשבונית – הקבוע שהמנהל כתב בכלל (החלטת סבב 2), לא מה שהמודל הציע
-  const b = await build(db, th, o.line && r.args ? Object.assign({}, r.args, { line: o.line }) : r.args);
+  const b = await build(db, th, o.fix ? o.fix(r.args) : r.args); // o.fix – כלל לקוח: תיאור השורה מהכלל ושאלה ללקוח מתבנית (ruleFix)
   const ask = b.steps[0].k === 'askMgr';
   const ver = (o.prevVer || 0) + 1;
   const doc = { in: id, cur: o.cur || id, thr: th.thr, from: th.from, name: String(th.name).slice(0, 100), auth: th.auth, st: ask ? 'ask' : 'plan', ver, note: o.note, by: o.by, at: base.at || now, upd: now,
@@ -330,6 +330,7 @@ async function goOp(who, db, id, v0, input, now, o) {
     if (!['plan', 'fail', 'run'].includes(t.st)) throw pre('not-ready', 'אי אפשר לבצע את התוכנית במצב הזה');
     if (Array.isArray(t.miss) && t.miss.length) throw pre('plan-miss', 'חסרים פרטים בתוכנית: ' + t.miss.join(', '));
     if (au && (t.rule !== o.rule || t.by || t.edBy)) throw pre('not-rule', 'התוכנית לא נוצרה מהכלל'); // לבד – רק תוכנית שהכלל עצמו בנה, בלי עריכה של מנהל
+    if (au && (t.steps || []).some((s) => (s.k === 'askCust' && !tplOk(s.a)) || s.k === 'reply')) throw pre('not-rule', 'לבד – רק שאלה מהתבנית הקבועה'); // ליקוי 1: בלי טקסט חופשי של המודל
     tx.update(ref, Object.assign({ st: 'run', sid, runAt: now, runBy: who.uid, upd: now }, au ? { auto: true } : {}));
     tx.set(db.doc('sec_in/' + id), { th: 'run' }, { merge: true });
     return t;
@@ -470,7 +471,13 @@ async function onReply(db, id, x, now, o) {
   const os = await db.doc('sec_in/' + d.id).get();
   if (!os.exists) return null;
   const hist = (v.hist || []).concat((v.steps || []).filter((s) => s.st === 'ok').map((s) => ({ k: s.k, res: s.res || {}, ver: v.ver })));
-  const doc = await plan(db, d.id, os.data(), { at: v.at, cust: v.cust, idBy: v.idBy, doc: v.doc }, { note: v.note, by: '', now, qa: v.qa || [], prevVer: v.ver, xs: [os.data(), x], cur: id, hist, ai: o && o.ai });
+  // שלב 5, סבב 2 (החלטת המשתמש – "באופן קבוע תעשי את זה"): השאלה נשלחה לבד לפי כלל, והכלל עדיין פעיל ומתאים לשולח → ממשיכים לפי הכלל,
+  // עם כל אותן בדיקות (ruleTry); תנאי שנכשל → לאישור עם הסיבה
+  const m = v.rule && v.auto === true ? await ruleHit(db, x.from) : null;
+  const rm = m && m.rule.id === v.rule && m.rule.cust === v.cust ? m : null;
+  const doc = await plan(db, d.id, os.data(), { at: v.at, cust: v.cust, idBy: v.idBy, doc: v.doc }, Object.assign({ note: v.note, by: '', now, qa: v.qa || [], prevVer: v.ver, xs: [os.data(), x], cur: id, hist, ai: o && o.ai },
+    rm ? { fix: ruleFix(rm.rule, rm.card), rule: rm.rule.id } : {}));
+  if (rm) { await ruleTry(db, d.id, x, doc, rm, now); return d.id; }
   await WA.notifyMgrs(db, 'thre|' + d.id + '|' + doc.ver, 'הלקוח ענה – התוכנית מוכנה לאישור', 'הלקוח ' + String(x.from || '').slice(0, 120) + ' ענה לשאלה של המזכירה. התוכנית עודכנה וממתינה לאישור שלך.', now).catch(() => {});
   return d.id;
 }
@@ -594,25 +601,52 @@ async function ruleHit(db, from) {
   const rule = S.ruleFor(f, rules, cards);
   return rule ? { rule, card: cards[rule.cust], from: f } : null;
 }
-// מסמך ללקוח באותו סכום ב-7 הימים האחרונים (לא של המייל הזה) – "הלקוח שלח פעמיים"
-async function dup7(db, cid, amt, req, now) {
-  if (!Number.isInteger(amt)) return false;
-  const s = await db.collection('ardoc').where('cust', '==', cid).limit(300).get();
-  return s.docs.some((d) => { const v = d.data(); return ['inv', 'ir', 'rc'].includes(v.t) && !v.void && v.gross === amt && v.req !== req && Number(v.at) > now - DUP_MS; });
+// שאלה ללקוח שנשלחת לבד לפי כלל (תיקון בודק שלב 5 סבב 1, ליקוי 1): הטקסט נבנה כאן בקוד מתבנית קבועה לפי need – לא טקסט חופשי של המודל.
+// need – לא ריק, בלי 'other', וכל פרט בו חסר באמת בכרטיס הלקוח (סכום – רק כשלא נמצא במייל)
+const NEED_L = Object.freeze({ vat: 'ח"פ / מספר עוסק', name: 'שם העסק או השם המלא', addr: 'כתובת', phone: 'מספר טלפון', mail: 'כתובת מייל', city: 'עיר', amt: 'הסכום' });
+const askTpl = (need) => S.cleanTxt('שלום,\nכדי להפיק את המסמך חסרים לנו הפרטים הבאים: ' + need.map((k) => NEED_L[k]).join(', ') + '.\nנודה אם תשיבו למייל הזה עם הפרטים.\nתודה', 5000);
+function needOk(need, card, facts) {
+  if (!Array.isArray(need) || !need.length) return false;
+  const c = card || {};
+  const miss = { vat: !c.vat, name: !(c.name || c.bn), addr: !c.st, phone: !c.phone, mail: !S.cardMails(c).length, city: !c.city, amt: !(facts && facts.amt != null) };
+  return need.every((k) => Object.hasOwn(NEED_L, k) && miss[k] === true);
 }
-// תפיסת מכסה לפני ביצוע (טרנזקציה): הכלל עדיין פעיל ו"לבד", 20 ביום לעסק, 3 ביום לכלל
-async function autoTake(db, rid, now) {
+const tplOk = (a) => !!a && Array.isArray(a.need) && a.need.length > 0 && a.text === askTpl(a.need);
+// תשובת המודל במסלול הכלל: תיאור השורה – מהכלל; שאלה ללקוח – מהתבנית (רק כש-need תקין; אחרת נשאר טקסט המודל, וזה לא יוצא לבד – 'need')
+function ruleFix(rule, card) {
+  return (args) => {
+    const a = Object.assign({}, args || {}, { line: (rule.act || {}).line });
+    const ac = a.askCust && typeof a.askCust === 'object' ? a.askCust : null;
+    if (ac) {
+      const need = Array.isArray(ac.need) ? [...new Set(ac.need)] : [];
+      if (needOk(need, card, factsOf(a.facts))) a.askCust = { text: askTpl(need), need };
+    }
+    return a;
+  };
+}
+// תפיסת מכסה + בדיקת כפילות לפני ביצוע – בטרנזקציה אחת על sec_crule/{custId} (כלל אחד ללקוח – מסדרת בתור את כל המיילים של אותו לקוח).
+// תיקון בודק סבב 1, ליקוי 2: הכפילות ("אותו לקוח, אותו סכום, 7 ימים") כאן ולא לפני: rec[] – הביצועים לבד מ-7 הימים האחרונים {amt, in, at},
+// וגם מסמכי הלקוח מהשבוע האחרון (שאילתה לפי d – אינדקס cust+d קיים). dup = { amt (אגורות), in (מזהה המייל) } – רק במסמך
+async function autoTake(db, rid, now, dup) {
   const d = C.dayKey(now);
+  const ref = db.doc('sec_crule/' + rid);
   return db.runTransaction(async (tx) => {
-    const [us, rs] = await tx.getAll(db.doc('sec_cfg/th_use'), db.doc('sec_crule/' + rid));
+    const [us, rs] = await tx.getAll(db.doc('sec_cfg/th_use'), ref);
     if (!rs.exists || rs.get('on') !== true || rs.get('mode') !== 'auto') return 'rule-off';
+    const rec = (Array.isArray(rs.get('rec')) ? rs.get('rec') : []).filter((r) => r && Number(r.at) > now - DUP_MS);
+    if (dup) {
+      if (rec.some((r) => r.amt === dup.amt && r.in !== dup.in)) return 'dup-7d';
+      const day0 = AR().ilDay(now - DUP_MS - 86400e3);
+      const ds = await tx.get(db.collection('ardoc').where('cust', '==', rs.get('cust')).where('d', '>=', day0).limit(500));
+      if (ds.docs.some((x) => { const v = x.data(); return ['inv', 'ir', 'rc'].includes(v.t) && !v.void && v.gross === dup.amt && v.req !== docReq(dup.in) && Number(v.at) > now - DUP_MS; })) return 'dup-7d';
+    }
     const n = us.exists && us.get('d') === d ? us.get('n') || 0 : 0;
     const day = rs.get('day') || {};
     const rn = day.d === d ? day.n || 0 : 0;
     if (n >= S.DAY_MAX) return 'day-cap';
     if (rn >= S.RULE_DAY_MAX) return 'rule-day-cap';
     tx.set(us.ref, { d, n: n + 1 }, { merge: true });
-    tx.update(rs.ref, { day: { d, n: rn + 1 } });
+    tx.update(ref, Object.assign({ day: { d, n: rn + 1 } }, dup ? { rec: rec.concat([{ amt: dup.amt, in: dup.in, at: now }]).slice(-50) } : {}));
     return '';
   });
 }
@@ -622,6 +656,7 @@ async function useOf(db, rule, now) {
   const day = rule.day || {};
   return { dayN: us.exists && us.get('d') === d ? us.get('n') || 0 : 0, ruleDayN: day.d === d ? day.n || 0 : 0 };
 }
+const RACE = Object.freeze(['in-progress', 'th-done', 'plan-stale', 'not-rule', 'th-ask', 'not-ready']); // מרוץ עם מנהל / טריגר אחר – לא "כשל" של הכלל
 
 // ---------- mailWork: מייל מאדם מלקוח עם כלל ----------
 // מחזיר null כשאין כלל מתאים / המייל לא בקשת מסמך (ממשיכים בזרימה הרגילה), אחרת { th, auto, no }
@@ -641,12 +676,17 @@ async function ruleRun(db, id, x, now, o) {
   }
   let doc;
   try {
-    doc = await plan(db, id, x, { cust: rule.cust, idBy: 'rule' }, { note, by: '', now, qa: [], prevVer: null, xs: [x], pre: r, line: (rule.act || {}).line, rule: rule.id });
+    doc = await plan(db, id, x, { cust: rule.cust, idBy: 'rule' }, { note, by: '', now, qa: [], prevVer: null, xs: [x], pre: r, fix: ruleFix(rule, card), rule: rule.id });
   } catch (e) {
     const rs = e && e.details && e.details.reason;
     if (rs === 'plan-stale' || rs === 'in-progress') return { th: id, auto: false, no: ['race'] }; // טריגר מקביל כבר תכנן את המייל הזה
     throw e;
   }
+  return ruleTry(db, id, x, doc, m, now);
+}
+// התנאים והביצוע לבד של תוכנית שהכלל בנה (גם אחרי תשובת לקוח – onReply). id – מזהה התוכנית (המייל המקורי), x – המייל הנוכחי (השולח, אימות, חשוד, גיל)
+async function ruleTry(db, id, x, doc, m, now) {
+  const { rule, card } = m;
   const ks = doc.steps.map((s) => s.k);
   const custN = doc.custN || String(card.name || card.bn || '').slice(0, 80);
   let no;
@@ -654,26 +694,30 @@ async function ruleRun(db, id, x, now, o) {
   else {
     const isDoc = ks.includes('doc');
     const isAsk = !isDoc && ks.length === 1 && ks[0] === 'askCust';
-    const [stop, offS, pw, own, use, dm] = await Promise.all([stopOn(db), db.doc('arcfg/off').get(),
-      PERM().blockWhy(db, rule.uid, 'doc', {}, 'מסמך ללקוח לפי כלל קבוע'), ownOk(db, rule.uid), useOf(db, rule, now), db.doc('arcfg/req_' + docReq(id)).get()]);
+    const [stop, offS, own, use, dm] = await Promise.all([stopOn(db), db.doc('arcfg/off').get(), ownOk(db, rule.uid), useOf(db, rule, now), db.doc('arcfg/req_' + docReq(id)).get()]);
     const pk = doc.pick || {};
-    const d7 = isDoc && pk.t ? await dup7(db, rule.cust, pk.amt, docReq(id), now) : false;
-    no = S.autoNo({ stop, save: false, auth: x.auth === true, sus: x.st === 'sus', instr: (x.flags || []).includes('mgrMail'), hum: x.hum === true, old: now - (Number(x.t) || 0) > G.OLD_MS,
-      ownerOk: own, perm: pw ? '' : 'auto', rule: { on: rule.on === true, mode: rule.mode, t: (rule.act || {}).t }, pick: isDoc ? pk : { t: 'ask' }, off: !!(offS.exists && offS.get('on') === true),
-      dupMail: dm.exists, dup7: d7, dayN: use.dayN, ruleDayN: use.ruleDayN });
-    if (pw) no.push(pw);
-    if (isAsk) no = no.filter((k) => !['pick', 'rule-t', 'draft', 'alloc', 'dup-mail', 'dup-7d', 'day-cap'].includes(k)); // שאלה ללקוח – בלי תנאי המסמך
+    // instr: לא מוחל על מייל של לקוח (G.isInstr מסמן "תשלחו לי חשבונית"); מייל שנראה כהוראה ממנהל כבר מסומן sus ולא מגיע לכאן
+    no = S.autoNo({ stop, save: false, auth: x.auth === true, sus: x.st === 'sus', instr: false, hum: x.hum === true, old: now - (Number(x.t) || 0) > G.OLD_MS,
+      ownerOk: own, perm: 'auto', rule: { on: rule.on === true, mode: rule.mode, t: (rule.act || {}).t }, pick: isDoc ? pk : { t: 'ask' }, off: !!(offS.exists && offS.get('on') === true),
+      dupMail: dm.exists, dup7: false, dayN: use.dayN, ruleDayN: use.ruleDayN });
+    if (isAsk) no = no.filter((k) => !['pick', 'rule-t', 'draft', 'alloc', 'dup-mail', 'day-cap'].includes(k)); // שאלה ללקוח – בלי תנאי המסמך
     if (isDoc ? ks.join(',') !== 'doc,send,done' : !isAsk) no.push('steps');
     if ((doc.miss || []).length) no.push('miss');
-    if (isAsk && x.rto && S.mailNorm(G.addrOf(x.rto)) !== m.from) no.push('rto');
-    if (!no.length) { const tk = await autoTake(db, rule.id, now); if (tk) no.push(tk); }
+    if (isAsk) {
+      const a = doc.steps[0].a;
+      if (!tplOk(a) || !needOk(a.need, card, doc.facts)) no.push('need'); // רק שאלה מהתבנית, על פרט שבאמת חסר
+      if (x.rto && S.mailNorm(G.addrOf(x.rto)) !== m.from) no.push('rto');
+    }
+    // הרשאות בעל הכלל – רק כשכל השאר עבר (לא שואלים את המנהל שאלת הרשאה מיותרת): מסמך – 'doc'; שאלה ללקוח – 'mail' (שליחת מייל)
+    if (!no.length) { const pw = await PERM().blockWhy(db, rule.uid, isDoc ? 'doc' : 'mail', {}, isDoc ? 'מסמך ללקוח לפי כלל קבוע' : 'שאלה ללקוח לפי כלל קבוע'); if (pw) no.push('perm', pw); }
+    if (!no.length) { const tk = await autoTake(db, rule.id, now, isDoc && Number.isInteger(pk.amt) ? { amt: pk.amt, in: id } : null); if (tk) no.push(tk); }
   }
   no = [...new Set(no)];
   if (!no.length) {
     const sc = T().scope() || {};
     const who = { uid: rule.uid, bizId: sc.bizId, biz: sc.biz, role: 'manager', auto: true };
     let res = null, err = '';
-    try { res = await goOp(who, db, id, doc, { ver: doc.ver, sid: sidOf(id) }, now, { auto: true, rule: rule.id }); } catch (e) { err = why(e); }
+    try { res = await goOp(who, db, id, doc, { ver: doc.ver, sid: sidOf(doc.ver + id) }, now, { auto: true, rule: rule.id }); } catch (e) { err = why(e); }
     const th = res ? res.th : null;
     const ok = th && (th.st === 'done' || th.st === 'wait');
     const rref = db.doc('sec_crule/' + rule.id);
@@ -681,11 +725,11 @@ async function ruleRun(db, id, x, now, o) {
       await rref.update({ n: (rule.n || 0) + 1, last: now, fail: 0 }).catch(() => {});
       const ds = th.steps.find((s) => s.k === 'doc');
       const body = ds && ds.res ? 'הופקה ' + (DOC_L[ds.res.t] || 'מסמך') + ' #' + ds.res.no + (ds.res.draft ? ' (טיוטה)' : '') + ' ללקוח ' + custN + ' על ₪' + ((ds.res.gross || 0) / 100).toLocaleString('he-IL') + ' ונשלחה אליו במייל, לפי הכלל הקבוע.'
-        : 'נשלחה ללקוח ' + custN + ' שאלה במייל (חסר פרט), לפי הכלל הקבוע. כשיענה – התוכנית תחכה לאישורך.';
-      await WA.notifyMgrs(db, 'crule|' + rule.id + '|' + id, 'המזכירה טיפלה לבד לפי כלל', body + ' אפשר לבטל את הכלל.', now).catch(() => {});
+        : 'נשלחה ללקוח ' + custN + ' שאלה במייל (חסרים פרטים), לפי הכלל הקבוע. כשיענה – המזכירה תמשיך לפי הכלל.';
+      await WA.notifyMgrs(db, 'crule|' + rule.id + '|' + id + (doc.ver > 1 ? '|' + doc.ver : ''), 'המזכירה טיפלה לבד לפי כלל', body + ' אפשר לבטל את הכלל.', now).catch(() => {});
       return { th: id, auto: true, no: [] };
     }
-    if (err === 'in-progress' || err === 'th-done') return { th: id, auto: false, no: ['race'] };
+    if (RACE.includes(err)) return { th: id, auto: false, no: ['race'] };
     // כשל בביצוע: התוכנית נשארת (fail) – אפשר להמשיך בלחיצה. 3 כשלים ברצף → הכלל נעצר
     const fs = (rule.fail || 0) + 1;
     const stopR = fs >= FAIL_MAX;
