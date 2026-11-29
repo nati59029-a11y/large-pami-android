@@ -591,6 +591,7 @@ ACT.spPdf=async el=>{const c=cust(D.sel.rep),src=document.getElementById('sp-rep
  catch(e){toast('יצירת ה-PDF נכשלה')}finally{if(w)w.remove();D.pdf=0;try{el.disabled=false}catch(e){}}};
 
 /* ---------- כניסה ויצוא ---------- */
+/* 29.11.2026: משבצת במסך ה-+ למנהל העסק */window.spTile=()=>on()&&mgr()?`<button class="tile" data-a="addGo" data-v="sp" style="font-size:1rem">${ico('doc')}ספיישל פרינט</button>`:'';
 const opt=()=>`<button class="opt" data-a="go" data-v="sp"><span>ספיישל פרינט<small>לקוחות, חבילות, הדפסות ויומן</small></span>${ico('chev')}</button>`;
 {const o=V.more;if(typeof o==='function')V.more=function(){const r=o.apply(this,arguments);try{if(on()&&r&&typeof r.h==='string'&&r.h.includes('<div class="mlist">')&&!r.h.includes('data-v="sp"'))r.h=r.h.replace('<div class="mlist">',()=>'<div class="mlist">'+opt())}catch(e){}return r}}
 {const o=V.wkMore;if(typeof o==='function')V.wkMore=function(){const r=o.apply(this,arguments);try{if(on()&&r&&typeof r.h==='string'&&!r.h.includes('data-v="sp"'))r.h=`<div class="mlist" style="margin-bottom:12px">${opt()}</div>`+r.h}catch(e){}return r}}
