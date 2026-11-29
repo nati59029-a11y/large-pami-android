@@ -286,6 +286,6 @@ async function media(token, mediaId, max) {
 module.exports = {
   BODY_MAX, MSGS_MAX, TEXT_MAX, AUDIO_MAX, DRAFT_MAX, HOUR_DEFAULT, DAY_MULT, FLOOD_HOUR, WIN_MS, MGR_DAY, OUT_DAY, ORD_TTL, ORD_BTN, NEVER_AUTO, CLS, LANGS, MGR_FIXED, TIME_RE,
   waNum, waShow, localOf, sigOk, sameSecret, msgId, parseHook, routeOf, susOf, langOf, mgrIntent, FIN_RE, draftCheck, numsOf, inWindow, winLeft, outsideHours, hmOf,
-  send, media, mediaUrlOk, baseOf,
+  send, media, mediaUrlOk, baseOf, verOf,
   docLinkOk, tplComps, paramTxt, // תוספת 14.11.2026 – מסמכים (lib/ar-send.js)
 };

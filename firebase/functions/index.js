@@ -337,6 +337,9 @@ Object.assign(exports, require('./secretary-wa'));
 // secCalSync (מתוזמנת – יומן Google וחידוש התראות Gmail), secGoogle, secMail, secMailSend (מנהל העסק), secAdminMail (מנהל־על). secretary-google.js
 // שלב ב של המייל (14.11): secMailWork (טריגר על התור sec_mailq, europe-west1) – טיוטה אוטומטית למייל מאדם, משימה מהמייל ושליחה אוטומטית לפי כלל מאושר
 Object.assign(exports, require('./secretary-google'));
+// חיבור ווצאפ עצמי לעסק – Embedded Signup של Meta (28.11.2026): secWaEs (מנהל העסק / מנהל־על – התחלה, מצב, תבניות, ניתוק),
+// secWaEsPage (הדף המתארח וקבלת התוצאה, us-central1 בלבד – כתובת קבועה אצל Meta). secretary-wa-es.js
+Object.assign(exports, require('./secretary-wa-es'));
 // דף אכיל מהמייל (28.11.2026): secEdbmWork – בדיקת קבצים ממייל לתיבת הדף האכיל באפליקציה (edb-mail.js)
 Object.assign(exports, require('./edb-mail'));
 // המזכירה שלב 7 (2026-11-12): secInv (רשימה, קובץ, הגדרות, רשימת ספקים), secDecide (תפיסה חד־פעמית, אישור, דחייה, עיכוב, ביטול, אישור שולח).

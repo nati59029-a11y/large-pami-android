@@ -156,7 +156,7 @@ const wrap = (name, fn, deps) => T.scoped(async (request) => {
   }
 });
 const FNS = { qtPdf, qtSend };
-const OPT = { qtPdf: { memory: '512MiB' }, qtSend: { secrets: [AR.WA_ACCESS_TOKEN].concat(S.MAIL_SECRETS), timeoutSeconds: 120, memory: '512MiB' } };
+const OPT = { qtPdf: { memory: '512MiB' }, qtSend: { secrets: [AR.WA_ACCESS_TOKEN, require('./lib/wa-tok').WA_TOK_KEY].concat(S.MAIL_SECRETS), timeoutSeconds: 120, memory: '512MiB' } };
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall(OPT[k], wrap(k, f));
 // call.<fn>(deps) – לבדיקות בתהליך: אותה עטיפה, עם ספק שליחה מדומה
 Object.defineProperty(exports, '_core', { enumerable: false, value: { qtPdf, qtSend, build, fileOf, nameOf, call: { qtPdf: () => wrap('qtPdf', qtPdf), qtSend: (deps) => wrap('qtSend', qtSend, deps) } } });
