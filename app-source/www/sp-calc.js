@@ -91,7 +91,7 @@ function checkUse(x, pk, P, items, today) {
   } else if (!(x.qty >= MINP)) return e('min-pages', `מינימום להדפסה: ${MINP} דפים.`);
   if (daysLeft(pk.exp, today) < 0) return e('expired', 'תוקף החבילה פג.');
   const c = totAg(x, P, items);
-  if (c == null) return x.act ? e('no-item', 'המוצר לא נמצא.') : x.mode === 'c' ? e('no-color', 'החבילה אינה כוללת הדפסת צבע.') : e('no-bw', 'החבילה אינה כוללת הדפסת שחור־לבן.');
+  if (c == null) return x.act ? e('no-item', 'המוצר לא נמצא.') : x.mode === 'c' ? e('no-color', P && P.c == null && P.a3c != null ? 'בחבילה הזו הדפסת צבע זמינה רק בגודל A3.' : 'החבילה אינה כוללת הדפסת צבע.') : e('no-bw', 'החבילה אינה כוללת הדפסת שחור־לבן.');
   if (c > pk.bal) return e('low-balance', `היתרה (${fmt(pk.bal)}) אינה מספיקה לעלות ${fmt(c)}.`);
   return null;
 }
