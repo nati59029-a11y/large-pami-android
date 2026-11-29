@@ -2,7 +2,7 @@
 // 29.11.2026 (גיטי עונה לצוות על האפליקציה): secAppQ – התור של נתי (מנהל־על בלבד, לכל העסקים).
 // שאלות פתוחות ובקשות לשינוי שאנשי צוות שלחו לגיטי בווצאפ או במייל (secretary-staff.js). האוסף sec_appq בשורש – אין לו כלל Firestore,
 // ולכן נסגר בכלל האחרון: קריאה וכתיבה רק דרך הפונקציה הזו, שבודקת superadmins/{uid}.
-// op: list | img {id} | answer {id, text} | decide {id, ok, note?} | close {id} | resend {id}
+// op: list | img {id} | inv {id, n} (צילום → תור החשבוניות של העסק) | answer {id, text} | decide {id, ok, note?} | close {id} | resend {id}
 //   answer – שאלה פתוחה: התשובה נשלחת לשואל בערוץ שבו פנה (ווצאפ מחוץ ל-24 שעות – 'window', לא נשלח).
 //   decide – בקשה: אישור → רשומה חדשה ב-appreq של העסק בסטטוס "בטיפול" (doing) עם הצילומים, והודעה לשולח; דחייה → הודעה לשולח.
 //   close – סגירה בלי הודעה. resend – שליחה חוזרת של ההודעה ששמורה (רק כשלא נשלחה).
@@ -139,7 +139,7 @@ async function secAppQ(request) {
   if (!(await T.isSuper(uid))) throw new HttpsError('permission-denied', 'הפעולה מותרת למנהל המערכת בלבד', { reason: 'not-superadmin' });
   const input = inputObject(request);
   const o = request._t || {}; // בדיקות בלבד (קריאה בתוך התהליך)
-  const op = ['list', 'img', 'answer', 'decide', 'close', 'resend'].includes(input.op) ? input.op : '';
+  const op = ['list', 'img', 'inv', 'answer', 'decide', 'close', 'resend'].includes(input.op) ? input.op : '';
   if (!op) throw bad('bad-op', 'פעולה לא מוכרת');
   const fs = getFirestore();
   if (op === 'list') {
@@ -152,9 +152,27 @@ async function secAppQ(request) {
   const s0 = await ref.get();
   if (!s0.exists) throw new HttpsError('not-found', 'הפנייה לא נמצאה', { reason: 'not-found' });
   if (op === 'img') {
-    const L = [];
-    for (let i = 0; i < Math.min(Number(s0.get('ni')) || 0, S.IMG_MAX); i++) { const s = await ref.collection('img').doc(String(i)).get(); if (s.exists && S.imgOk(s.get('data'))) L.push(s.get('data')); }
-    return { ok: true, imgs: L };
+    const L = [], meta = [];
+    for (let i = 0; i < Math.min(Number(s0.get('ni')) || 0, S.IMG_MAX); i++) { const s = await ref.collection('img').doc(String(i)).get(); if (s.exists && S.imgOk(s.get('data'))) { L.push(s.get('data')); meta.push({ n: i, inv: typeof s.get('inv') === 'string' ? s.get('inv') : '' }); } }
+    return { ok: true, imgs: L, meta };
+  }
+  if (op === 'inv') {
+    // בקשת המשתמש (29.11, אחרי סבב שינוי 2): צילום מהפריט → תור החשבוניות (sec_inv) של העסק של הפריט, דרך INV.ingest הקיים.
+    // הצילום נשאר בפריט ומסומן inv (מזהה הכרטיס). לחיצה חוזרת – אותו כרטיס (מסומן כבר, ו-ingest מזהה קובץ זהה לפי התוכן)
+    const n = Number.isInteger(input.n) && input.n >= 0 && input.n < S.IMG_MAX ? input.n : -1;
+    if (n < 0) throw bad('bad-n', 'צילום לא תקין');
+    const iRef = ref.collection('img').doc(String(n));
+    const is = await iRef.get();
+    if (!is.exists || !S.imgOk(is.get('data'))) throw new HttpsError('not-found', 'הצילום לא נמצא', { reason: 'not-found' });
+    if (typeof is.get('inv') === 'string' && is.get('inv')) return { ok: true, dup: true, inv: is.get('inv') };
+    const x = s0.data(), now = Date.now();
+    const data = is.get('data'), mime = /^data:image\/(\w+);/.exec(data)[1];
+    const buf = Buffer.from(data.slice(data.indexOf(',') + 1), 'base64');
+    const r = await inBiz(x.biz, (db) => require('./secretary-inv')._core.ingest(db, { ch: x.ch === 'mail' ? 'mail' : 'wa', from: x.to || '', name: x.name || '', inId: 'saq_' + id, idx: n, fn: 'gitti-' + id.slice(0, 8) + '-' + (n + 1) + '.' + (mime === 'jpeg' ? 'jpg' : mime), buf, now }));
+    if (!r || !r.id) throw new HttpsError('failed-precondition', 'העסק לא נמצא', { reason: 'no-biz' });
+    await iRef.update({ inv: r.id, invAt: now, invBy: uid });
+    await fs.collection(x.biz === T.BIZ0 ? 'audit' : `b/${x.biz}/audit`).doc().set({ by: uid, t: now, act: 'secAppQInv', note: (id + ':' + n + ':' + r.id).slice(0, 300) }).catch(() => {});
+    return { ok: true, inv: r.id, dup: !!r.dup };
   }
   const now = Date.now();
   let k = '', body = '', up = {};

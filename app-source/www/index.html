@@ -6861,8 +6861,16 @@ V.saq=()=>{const T='שאלות ובקשות מהצוות';if(!SY.sa)return{t:T,h
 ACT.saqF=el=>{SAQ.f=el.dataset.v==='all'?'all':'open';rerender()};
 ACT.saqRefresh=()=>{saqLoad().catch(()=>{});rerender()};
 const saqOf=id=>(SAQ.L||[]).find(z=>z.id===id);
-ACT.saqImg=async el=>{const x=saqOf(el.dataset.id);if(!x)return;toast('טוען צילומים…');let P=[];try{const r=await fnCall('secAppQ',{op:'img',id:x.id});P=Array.isArray(r&&r.imgs)?r.imgs.filter(imgOk):[]}catch(e){return toast(e.message||'הטעינה נכשלה')}
- if(!P.length)return toast('אין צילומים להצגה');viewImg('','Gitti_request_'+x.id,'PAGES:'+JSON.stringify(P))};
+/* צילומים בפריט: הצגה, ולכל צילום "העבר לתור החשבוניות" (secAppQ op:'inv' – לתור של העסק של הפריט; הצילום נשאר כאן ומסומן "הועבר") */
+var SAQI={id:'',P:[],M:[]};
+const saqImgH=()=>`<h3>צילומים</h3><div class="row" style="flex-wrap:wrap;gap:10px;margin:8px 0">${SAQI.P.map((u,i)=>{const m=SAQI.M[i]||{};return `<div style="text-align:center"><img src="${u}" alt="צילום ${i+1}" style="width:88px;height:120px;object-fit:cover;border:1px solid var(--line);border-radius:6px;display:block">${m.inv?'<p class="note" style="margin:4px 0 0">✓ הועבר לתור החשבוניות</p>':`<button type="button" class="chip" style="min-height:40px;margin-top:4px" data-a="saqInv" data-i="${i}">העבר לתור החשבוניות</button>`}</div>`}).join('')}</div>
+ <div class="row"><button type="button" class="btn grow" data-a="saqView">הצג בגדול</button><button type="button" class="btn g grow" data-a="closeDlg">סגור</button></div>`;
+ACT.saqImg=async el=>{const x=saqOf(el.dataset.id);if(!x)return;toast('טוען צילומים…');let P=[],M=[];try{const r=await fnCall('secAppQ',{op:'img',id:x.id});const L=Array.isArray(r&&r.imgs)?r.imgs:[],ME=Array.isArray(r&&r.meta)?r.meta:[];L.forEach((u,i)=>{if(imgOk(u)){P.push(u);M.push(ME[i]||{n:i})}})}catch(e){return toast(e.message||'הטעינה נכשלה')}
+ if(!P.length)return toast('אין צילומים להצגה');SAQI={id:x.id,P,M};dlg(saqImgH())};
+ACT.saqView=()=>{if(SAQI.P.length)viewImg('','Gitti_request_'+SAQI.id,'PAGES:'+JSON.stringify(SAQI.P))};
+ACT.saqInv=async el=>{const i=+el.dataset.i,m=SAQI.M[i];if(!m||m.inv||typeof m.n!=='number')return;el.disabled=true;
+ try{const r=await fnCall('secAppQ',{op:'inv',id:SAQI.id,n:m.n});m.inv=(r&&r.inv)||'1';toast(r&&r.dup?'הצילום כבר בתור החשבוניות':'✓ הועבר לתור החשבוניות');const d=document.querySelector('#dlg[open]');if(d)dlg(saqImgH())}
+ catch(e){el.disabled=false;toast(e.message||'ההעברה נכשלה')}};
 ACT.saqAns=el=>{const x=saqOf(el.dataset.id);if(!x)return;dlg(`<h3>תשובה ל${esc(x.name||'איש הצוות')}</h3><p class="note" style="white-space:pre-wrap;max-height:4.5em;overflow:hidden;margin:0 0 8px">${esc(x.txt)}</p><form data-f="saqAnsF" data-id="${esc(x.id)}"><label class="f"><span>התשובה (תישלח ב${x.ch==='wa'?'ווצאפ':'מייל'}, אחרי "היי, כאן גיטי, המזכירה של נתי")</span><textarea name="text" maxlength="1500" required></textarea></label><div class="row"><button class="btn grow">שלח</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
 FRM.saqAnsF=async f=>{const t=String(fd(f).text||'').trim();if(!t)return toast('כתוב תשובה');const b=f.querySelector('button');b.disabled=true;
  try{const r=await fnCall('secAppQ',{op:'answer',id:f.dataset.id,text:t});saqSet(r&&r.item);closeDlg();toast(r&&r.item&&r.item.sent==='sent'?'✓ התשובה נשלחה':'נשמר, אבל לא נשלח: '+(SAQN[r&&r.item&&r.item.sent]||''));rerender()}catch(e){b.disabled=false;toast(e.message||'השליחה נכשלה')}};

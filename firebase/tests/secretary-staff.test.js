@@ -559,4 +559,24 @@ describe('סבב שינוי 2: שם המזכירה, בקשה של עובד למ�
     assert.equal(b.r.staff, undefined); assert.equal(b.r.intent, 'inv');
     assert.equal((await coll(`b/${A}/sec_inv`)).length, 1); assert.equal((await get('sec_appq/' + q.id)).ni, 1);
   });
+  it('צילום מהפריט → תור החשבוניות של העסק (רק מנהל־על); מסומן "הועבר"; לחיצה חוזרת – בלי כפילות; הצילום נשאר בפריט', async () => {
+    MODEL = FEAT;
+    await wa(E1_WA, 'אפשר מסך לחופשות?');
+    await wa(E1_WA, '', { type: 'other', media: { id: 'mi1', mime: 'image/jpeg', fn: '' } });
+    const [q] = await coll('sec_appq');
+    assert.equal(q.ni, 1); assert.equal((await coll(`b/${A}/sec_inv`)).length, 0);
+    for (const u of [M1, E1]) assert.equal((await qcall(u, { op: 'inv', id: q.id, n: 0 })).reason, 'not-superadmin', u);
+    assert.equal((await qcall(SUPER, { op: 'inv', id: q.id, n: 7 })).reason, 'bad-n');
+    assert.equal((await qcall(SUPER, { op: 'inv', id: q.id, n: 2 })).reason, 'not-found');
+    const r = await qcall(SUPER, { op: 'inv', id: q.id, n: 0 });
+    assert.ok(r.ok, r.msg); assert.ok(r.r.inv);
+    const L = await coll(`b/${A}/sec_inv`);
+    assert.equal(L.length, 1); assert.equal(L[0].id, r.r.inv); assert.equal(L[0].src[0].in, 'saq_' + q.id);
+    assert.equal((await get(`sec_appq/${q.id}/img/0`)).inv, r.r.inv);
+    const r2 = await qcall(SUPER, { op: 'inv', id: q.id, n: 0 });
+    assert.ok(r2.r.dup); assert.equal(r2.r.inv, r.r.inv); assert.equal((await coll(`b/${A}/sec_inv`)).length, 1);
+    const im = await qcall(SUPER, { op: 'img', id: q.id });
+    assert.equal(im.r.imgs.length, 1, 'הצילום נשאר בפריט'); assert.deepEqual(im.r.meta, [{ n: 0, inv: r.r.inv }]);
+    assert.ok((await coll(`b/${A}/audit`)).some((x) => x.act === 'secAppQInv'));
+  });
 });
