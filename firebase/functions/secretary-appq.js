@@ -40,7 +40,7 @@ async function inBiz(bizId, fn) {
 // שליחה לשולח בערוץ שלו, בתוך העסק. o.send / o.token / o.mail – בדיקות בלבד
 async function reply(x, body, now, o) {
   if (x.ch === 'app') { // סבב שינוי 2: מהצ'אט באפליקציה – התראה במזכירה למנהל ששאל (רק לו)
-    const n = await inBiz(x.biz, (db) => require('./secretary-wa')._core.notifyMgrs(db, 'saq|' + (x.id || x.t), 'תשובה מנתי על הבקשה שלך', body, now, x.uid)).catch(() => 0);
+    const n = await inBiz(x.biz, (db) => require('./secretary-wa')._core.notifyMgrs(db, 'saq|' + (x.id || x.t), S.forBiz('תשובה מנתי על הבקשה שלך', x.biz), body, now, x.uid)).catch(() => 0);
     return n ? 'sent' : 'off';
   }
   if (!x.ch || !x.to) return 'off'; // בקשה שהועברה מהאפליקציה בלי ערוץ חוזר
@@ -55,7 +55,7 @@ async function helloFor(bizId) {
 // בקשה שהועברה מ-appreq (ar0): עדכון הסטטוס של אותה בקשה. מחזיר את המזהה, או '' אם הבקשה כבר לא קיימת
 async function arSet(x, st, note, by, now) {
   const r = await inBiz(x.biz, async (db) => {
-    await db.doc('appreq/' + x.ar0).update({ st, stBy: 'נתי', stAt: now, note: String(note || '').slice(0, 300) });
+    await db.doc('appreq/' + x.ar0).update({ st, stBy: S.forBiz('נתי', x.biz), stAt: now, note: String(note || '').slice(0, 300) });
     await getFirestore().collection(x.biz === T.BIZ0 ? 'audit' : `b/${x.biz}/audit`).doc().set({ by, t: now, act: 'secAppQ', note: 'appreq:' + x.ar0 + ':' + st });
     return x.ar0;
   });
@@ -123,7 +123,7 @@ async function toAppreq(ref, x, note, by, now) {
   const r = await inBiz(x.biz, async (db) => {
     const ar = db.collection('appreq').doc();
     const b = db.batch();
-    b.set(ar, { uid: x.uid || '', by: String(x.name || (x.role === 'admin' ? 'מנהל' : 'עובד')).slice(0, 100), txt, t: now, st: 'doing', np, stBy: 'נתי', stAt: now, note: String(note || '').slice(0, 300), src: 'sec', sq: ref.id });
+    b.set(ar, { uid: x.uid || '', by: String(x.name || (x.role === 'admin' ? 'מנהל' : 'עובד')).slice(0, 100), txt, t: now, st: 'doing', np, stBy: S.forBiz('נתי', x.biz), stAt: now, note: String(note || '').slice(0, 300), src: 'sec', sq: ref.id });
     for (let k = 0; k < np; k++) b.set(ar.collection('p').doc(String(k)), { data: all.slice(k * CH, (k + 1) * CH) });
     b.set(getFirestore().collection(`b/${x.biz}/audit`).doc(), { by, t: now, act: 'secAppQ', note: 'appreq:' + ar.id });
     await b.commit();

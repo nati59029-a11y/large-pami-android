@@ -78,7 +78,7 @@ async function newAr(db, m, now, imgs, o) {
   b.set(db.doc('sec_stq/a' + ref.id), { arc, t: now });
   b.set(db.doc('sec_stq/' + S.keyOf(m.ch, m.addr)), { q: ref.id, qK: 'req', qT: now, qUntil: now + S.OPEN_MS, qAck: false, qA: true }, { merge: true });
   await b.commit();
-  await require('./secretary-wa')._core.notifyMgrs(db, 'sreq|' + ref.id, 'בקשה מעובד לשינוי באפליקציה', by + ': ' + txt.slice(0, 300) + '\nאפשר לראות ולהעביר לנתי: עוד ← בקשות לעדכון האפליקציה.', now)
+  await require('./secretary-wa')._core.notifyMgrs(db, 'sreq|' + ref.id, 'בקשה מעובד לשינוי באפליקציה', by + ': ' + txt.slice(0, 300) + S.forBiz('\nאפשר לראות ולהעביר לנתי: עוד ← בקשות לעדכון האפליקציה.', (T.scope() || {}).bizId || ''), now)
     .catch((e) => logger.warn('secretary-staff: notify failed', { name: e && e.name }));
   return { id: ref.id, ni: pk.n };
 }

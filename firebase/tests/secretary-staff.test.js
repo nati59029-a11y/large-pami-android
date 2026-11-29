@@ -409,7 +409,7 @@ describe('סבב שינוי 2: שם המזכירה, בקשה של עובד למ�
     assert.equal(ar.st, 'new'); assert.equal(ar.src, 'sec'); assert.equal(ar.uid, E1); assert.equal(ar.by, 'דנה לוי'); assert.equal(ar.txt, 'אפשר מסך לחופשות?'); assert.equal(ar.np, 0);
     assert.equal(a.x.ar, ar.id);
     const notes = await coll(`b/${A}/sec_note/${M1}/n`);
-    assert.equal(notes.length, 1); assert.match(notes[0].title, /בקשה מעובד/); assert.match(notes[0].body, /מסך לחופשות/);
+    assert.equal(notes.length, 1); assert.match(notes[0].title, /בקשה מעובד/); assert.match(notes[0].body, /מסך לחופשות/); assert.match(notes[0].body, /למפתח האפליקציה/); assert.doesNotMatch(notes[0].body, /נתי/); // בודק סבב שינוי 3, ליקוי 1
     assert.equal((await get(`b/${A}/sec_stq/a${ar.id}`)).arc.to, E1_WA, 'פרטי החזרה – בצד השרת');
     const b = await wa(E1_WA, 'שיהיה אפשר לבחור תאריכים', { name: 'Dana' });
     assert.equal(b.r.staff, 'more');
@@ -435,7 +435,8 @@ describe('סבב שינוי 2: שם המזכירה, בקשה של עובד למ�
     const r = await qcall(SUPER, { op: 'decide', id: L[0].id, ok: true, note: 'בשבוע הבא' }, { send, token: 'tok' });
     assert.ok(r.ok, r.msg); assert.equal(r.r.item.ar, ar.id);
     const ar3 = await get(`b/${A}/appreq/${ar.id}`);
-    assert.equal(ar3.st, 'doing'); assert.equal(ar3.stBy, 'נתי'); assert.equal(ar3.note, 'בשבוע הבא');
+    assert.equal(ar3.st, 'doing'); assert.equal(ar3.stBy, 'מפתח האפליקציה'); // ליקוי 3 – מחוץ ללארג' פעמי
+    { const ns = await coll(`b/${A}/sec_note/${E1}/n`); const t = ns.map((z) => z.title).join('|'); assert.doesNotMatch(t, /נתי/); } // ליקוי 2 assert.equal(ar3.note, 'בשבוע הבא');
     assert.equal((await coll(`b/${A}/appreq`)).length, 2, 'אותה בקשה עודכנה (+ הבקשה החדשה מ"ועוד משהו קטן") – בלי כפילות');
     assert.equal(SENT[0].to, E1_WA); assert.ok(SENT[0].text.startsWith(S.HELLO)); assert.ok(SENT[0].text.includes('אושרה'));
   });
