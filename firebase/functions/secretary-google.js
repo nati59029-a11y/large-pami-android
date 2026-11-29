@@ -2508,11 +2508,16 @@ async function ensureIn(db, uid, id, now) {
   await db.collection('sec_log').doc().set(glog(uid, 'sec', 'mailGIngest', { tgt: real, note: r }));
   return mailDoc(db, { id: real });
 }
+// סבב בדיקה 1: הפעולות החדשות (trash, route, שליחת מייל חדש n…) – רק כשהמתג mailChat פעיל בעסק (אותו שער כמו בשיחה)
+async function mailChatGate(db) {
+  if (!C.cfgOf(await db.doc('sec_cfg/main').get(), (T.scope() || {}).bizId).mailChat) throw pre('feature-off', 'גיטי והמייל בשיחה לא פעיל בעסק הזה');
+}
 const brLimitedOf = async (db, who) => !who.superadmin && Array.isArray((await db.doc('admins/' + who.uid).get()).get('br'));
 // קובץ מצורף אחד (idx לפי סדר הקבצים במייל) → 'inv' קליטת החשבוניות (אותו INV.ingest ואותו מזהה מקור – בלי כפילות) או 'edb' תור הדף האכיל (edb-mail offer עם force)
 async function routeFile(db, who, id, idx, to, now) {
   if (!['inv', 'edb'].includes(to)) throw bad('bad-to', 'יעד לא תקין');
   if (!Number.isInteger(idx) || idx < 0 || idx >= 20) throw bad('bad-file', 'קובץ לא תקין');
+  await mailChatGate(db);
   if (await brLimitedOf(db, who)) throw deny('br-limited', 'העברת קבצים מהמייל – למנהל בלי הגבלת סניפים');
   const { x } = await mailDoc(db, { id });
   const bx = mailCfgOf(await db.doc('sec_cfg/mail').get()).boxes[x.box];
@@ -2549,6 +2554,7 @@ async function routeFile(db, who, id, idx, to, now) {
 }
 // מייל אחד → האשפה של Gmail (לא מחיקה לצמיתות; אפשר להחזיר מהאשפה עד 30 יום) + סימון ב-sec_in. רק בלחיצה על כרטיס (mldel) או בתיבת המייל
 async function trashOne(who, db, input, now) {
+  await mailChatGate(db);
   if (await brLimitedOf(db, who)) throw deny('br-limited', 'העברה לאשפה – למנהל בלי הגבלת סניפים');
   const { id, x } = await mailDoc(db, input);
   if (x.trash === true) return { ok: true, id, already: true };
@@ -2591,6 +2597,7 @@ async function newDraft(db, who, o, now) {
 // שליחת מייל חדש (secMailSend עם מזהה n…): אותן הגנות כמו תשובה – רק מי שהכין, sid חד־פעמי (לחיצה כפולה = already), "ייתכן שנשלח", מכסה יומית
 async function sendNew(who, db, input, id, now) {
   if (input.mark !== undefined) throw bad('bad-input', 'mark');
+  await mailChatGate(db);
   const dRef = db.doc('sec_draft/' + id);
   const [ds, ms] = await Promise.all([dRef.get(), db.doc('sec_cfg/mail').get()]);
   const dr = ds.exists ? ds.data() : null;

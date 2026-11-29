@@ -83,7 +83,7 @@ function checkUrl(raw) {
     if (u.protocol !== 'https:') throw fail('not-https');
     if (u.port && u.port !== '443') throw fail('port');
   }
-  const host = u.hostname.replace(/^\[|\]$/g, '');
+  const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, ''); // סבב בדיקה 1: בלי נקודה בסוף (localhost.)
   if (!host || host.length > 253) throw fail('bad-url');
   if (!emu) {
     if (net.isIP(host)) { if (isPrivateIp(host)) throw fail('private'); }

@@ -10,7 +10,7 @@
 //   - פעולות שיוצאות החוצה או בלתי הפיכות – רק כרטיס, שמתבצע רק בלחיצה של בעל העסק באפליקציה (secPrefs op:'mlCard' מוודא שהפעולה באמת קרתה):
 //     mls שליחת תשובה, mlnew מייל חדש, mlb חסימת שולח, mlcl ניקוי ספאם, mldel מייל אחד לאשפה, mlo פתיחת קישור בטלפון. mlweb – שמור לשלב ב (לא מוצע).
 //   - נמען, נושא וכתובת לחסימה – תמיד מנתוני השרת (המייל שנקלט / הטיוטה), לא מטקסט של המודל. מייל חדש – רק לכתובת שבעל העסק כתב בהודעה שלו,
-//     כתובת ממייל שהוצג בשיחה, או כתובת שמופיעה ב"מידע על העסק".
+//     או כתובת שבעל העסק שמר ב"מידע על העסק" (שוויון מדויק; לא From / Reply-To של מיילים).
 //   - מייל חשוד (st:'sus'): בלי טיוטה, בלי הורדת קישור ובלי פתיחת קישור.
 //   - קישור = מספר ברשימה שהשרת חילץ מהמייל (https בלבד, עד 20) – לעולם לא כתובת חופשית. ההורדה – lib/safe-fetch.js (נגד SSRF), עד 30 ביום למנהל.
 //   - חיפוש: ברירת מחדל 365 ימים אחורה (עד 3650 לבקשה). בלי גוף המייל – תקציר עד 160 תווים. לא נמצא – חיפוש ישיר ב-Gmail של העסק (קריאה בלבד, מטא־דאטה),
@@ -57,19 +57,25 @@ function linksOf(text) {
 }
 
 // ---------- כוונה: האם בעל העסק עצמו ביקש פעולה מהסוג הזה בהודעה הנוכחית ----------
+// סבב בדיקה 1 (29.11.2026): התאמה למילה שלמה בלבד – לכל מילה בהודעה מותרות רק אותיות שימוש (ו/ה/ש/ב/ל/כ/מ, עד שתיים) לפני צורה מהרשימה,
+// בלי התאמה באמצע מילה (בנקים ≠ נקי, מעניין ≠ עני, תאתרי ≠ אתר). פעולה = פועל מפורש; שם עצם לבד ("חשבונית", "קישור" בשאלה על קליטה) לא מספיק.
+const W_ = (forms) => new RegExp('^[והשבלכמ]{0,2}(?:' + forms + ')$', 'u');
 const INTENT = {
-  read: /(קר[איו]|קריא|תקרא|מה (הוא |היא |הם |הן )?(כתב|שלח|רצ|ביקש)|מה כתוב|תוכן|פרט|תרא|הרא|להראות|פת[חי]|תפתח|סכמ|תסכמ|סיכום|מייל|אימייל|דוא"?ל|דואר|mail|read|show|open|summar)/i,
-  draft: /(תשוב|לענות|תעני|תענה|ענ[יה]|טיוט|נסח|תנסח|השב|להשיב|reply|draft|answer|respond)/i,
-  done: /(טופל|סמנ|תסמנ|לסמן|לסגור|סגר[יו]|done|mark|handled)/i,
-  route: /(חשבונ|קליט|קבלה|דף אכיל|העבר|תעביר|להעביר|הכנס|תכניס|להכניס|invoice|edible|route)/i,
-  link: /(קישור|לינק|link|url|אתר|הורד|תוריד|להוריד|download|פת[חי]|תפתח|לפתוח|open)/i,
-  send: /(שלח|תשלח|לשלוח|send)/i,
-  block: /(חסמ|חסום|תחסמ|לחסום|block)/i,
-  delete: /(מחק|תמחק|למחוק|אשפה|לזרוק|delete|trash|remove)/i,
-  clean: /(נק[יה]|תנק|לנקות|ניקוי|ספאם|פרסומ|clean|spam)/i,
-  compose: /(שלח|תשלח|לשלוח|כתבי|תכתבי|תכתוב|לכתוב|נסח|תנסח|מייל חדש|send|write|compose)/i,
+  read: W_('קרא|קראי|תקרא|תקראי|לקרוא|קריאה|תראי|הראי|תראה|להראות|פתחי|תפתחי|תפתח|לפתוח|סכמי|תסכמי|לסכם|סיכום|תוכן|פרטים|מייל|מיילים|אימייל|דואר|דואל|כתוב|כתב|כתבה|כתבו|שלח|שלחה|שלחו|ביקש|ביקשה|רוצה|רצה|mail|email|emails|mails|read|show|open|summarize|summary'),
+  draft: W_('עני|תעני|ענה|תענה|לענות|תשובה|השיבי|תשיבי|להשיב|טיוטה|נסחי|תנסחי|לנסח|reply|draft|answer|respond'),
+  done: W_('טופל|טופלה|סמני|תסמני|לסמן|סגרי|תסגרי|לסגור|done|handled|mark'),
+  route: W_('העבר|העבירי|תעבירי|תעביר|להעביר|הכניסי|תכניסי|תכניס|להכניס|קלטי|תקלטי|לקלוט|route|forward'),
+  link: W_('קישור|קישורים|לינק|לינקים|הורד|הורידי|תורידי|תוריד|להוריד|link|links|url|download'),
+  send: W_('שלחי|תשלחי|תשלח|לשלוח|send'),
+  block: W_('חסמי|תחסמי|תחסום|לחסום|block'),
+  delete: W_('מחקי|תמחקי|תמחק|למחוק|זרקי|תזרקי|לזרוק|delete|trash|remove'),
+  clean: W_('נקי|תנקי|לנקות|ניקוי|clean'),
+  compose: W_('שלחי|תשלחי|תשלח|לשלוח|כתבי|תכתבי|תכתוב|לכתוב|נסחי|תנסחי|לנסח|send|write|compose'),
 };
-const intentOf = (text, kind) => !!INTENT[kind] && INTENT[kind].test(String(text || ''));
+const wordsOf = (text) => norm(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const intentOf = (text, kind) => !!INTENT[kind] && wordsOf(text).some((w) => INTENT[kind].test(w));
+// כתובות מייל מלאות בטקסט (שוויון מדויק בלבד – לא הכלה של מחרוזת)
+const addrsIn = (text) => new Set((String(text || '').match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}/g) || []).map((t) => G.addrOf(t.replace(/^[-.]+/, '').replace(/\.+$/, ''))).filter(Boolean));
 
 // ---------- הצהרות (מה המודל רואה) ----------
 const S = (props, req) => ({ type: 'object', properties: props, required: req || [] });
@@ -84,7 +90,7 @@ const DECL = {
   routeMailFile: { description: 'העברת קובץ מצורף ממייל לקליטת החשבוניות (inv) או לתור הדף האכיל (edb). רק כשבעל העסק ביקש.', parameters: S({ mail: mailP, file: numP('מספר הקובץ ברשימת הקבצים של readMail (1, 2, …)'), to: { type: 'string', enum: ['inv', 'edb'], description: 'inv = קליטת חשבוניות, edb = דף אכיל' } }, ['mail', 'file', 'to']) },
   fetchMailLink: { description: 'הורדת קישור מתוך מייל (לפי המספר ברשימת הקישורים של readMail): read – קריאת הדף (מידע בלבד), file – הורדת קובץ PDF / תמונה לקליטת החשבוניות. רק כשבעל העסק ביקש.', parameters: S({ mail: mailP, link: numP('מספר הקישור ברשימה של readMail'), mode: { type: 'string', enum: ['read', 'file'], description: 'read = לקרוא את הדף, file = להוריד קובץ לקליטת החשבוניות' } }, ['mail', 'link', 'mode']) },
   proposeMailAction: { description: 'הצעת פעולה במייל שמתבצעת רק כשבעל העסק לוחץ על הכרטיס: send – שליחת טיוטת התשובה שכבר הוכנה, block – חסימת השולח, delete – העברת המייל לאשפה של Gmail, openLink – פתיחת קישור בטלפון, clean – אישור רשימת ניקוי הספאם. שום דבר לא קורה בלי הלחיצה.', parameters: S({ action: { type: 'string', enum: ['send', 'block', 'delete', 'openLink', 'clean'] }, mail: str('מזהה המייל (בכל פעולה חוץ מ-clean)'), link: numP('מספר הקישור (רק ב-openLink)') }, ['action']) },
-  proposeNewEmail: { description: 'הכנת מייל חדש (לא תשובה) מה-Gmail של העסק. נוצר כרטיס לעריכה ולשליחה בלחיצה – שום דבר לא נשלח בלי הלחיצה. הנמען רק כתובת שבעל העסק כתב, כתובת ממייל שהוצג בשיחה, או כתובת מהמידע על העסק.', parameters: S({ to: str('כתובת המייל המדויקת של הנמען'), subject: str('נושא'), text: str('הטקסט של המייל') }, ['to', 'subject', 'text']) },
+  proposeNewEmail: { description: 'הכנת מייל חדש (לא תשובה) מה-Gmail של העסק. נוצר כרטיס לעריכה ולשליחה בלחיצה – שום דבר לא נשלח בלי הלחיצה. הנמען רק כתובת שבעל העסק כתב בעצמו בהודעה שלו, או כתובת מהמידע על העסק. לתשובה למייל – draftMailReply.', parameters: S({ to: str('כתובת המייל המדויקת של הנמען'), subject: str('נושא'), text: str('הטקסט של המייל') }, ['to', 'subject', 'text']) },
 };
 const NAMES = Object.keys(DECL);
 const SCREEN = Object.fromEntries(NAMES.map((n) => [n, '']));
@@ -127,15 +133,14 @@ async function fxTake(db, uid, now) {
   });
 }
 // כתובות שמותר לשלוח אליהן מייל חדש: מה שבעל העסק כתב בהודעה שלו, ממיילים שהוצגו בשיחה, ומ"מידע על העסק"
+// סבב בדיקה 1: מייל חדש – רק לכתובת שבעל העסק כתב בעצמו בהודעה הנוכחית, או שהוא שמר ב"מידע על העסק" (שוויון מדויק).
+// לא מכתובות From / Reply-To של מיילים (Reply-To נקבע בידי השולח). תשובה למייל (mls) ממשיכה לקחת את הנמען מנתוני השרת של המייל
 async function recipientOk(db, ctx, to) {
-  if (norm(ctx.userText).includes(to)) return 'owner';
-  const ids = [...(ctx.mailSeen || [])].filter((v) => /^g[0-9a-f]{40}$/.test(v)).slice(0, 30);
-  if (ids.length) {
-    const ss = await db.getAll(...ids.map((v) => db.doc('sec_in/' + v)));
-    if (ss.some((s) => s.exists && (G.addrOf(s.get('from')) === to || G.addrOf(s.get('rto')) === to))) return 'mail';
-  }
+  const t = String(to || '').trim().toLowerCase();
+  if (!t) return '';
+  if (addrsIn(ctx.userText).has(t)) return 'owner';
   const fs = await db.collection('sec_facts').limit(300).get();
-  if (fs.docs.some((d) => d.get('st') !== 'prop' && norm(d.get('text')).includes(to))) return 'facts';
+  if (fs.docs.some((d) => d.get('st') !== 'prop' && addrsIn(d.get('text')).has(t))) return 'facts';
   return '';
 }
 
@@ -241,7 +246,7 @@ async function run(name, a, ctx) {
         if (isTxt) return { error: 'not-file', domain: l.dom, note: 'הקישור הוא דף ולא קובץ PDF או תמונה – אין מה להעביר לקליטת החשבוניות.' };
         const fn = clean(decodeURIComponent((new URL(r.url).pathname.split('/').pop() || '').slice(0, 200)), 120) || 'link-' + n;
         const INV = require('../secretary-inv')._core;
-        const ir = await INV.ingest(db, { ch: 'mail', from: x.from, name: x.name, inId: x.gid, idx: 50 + n, fn, sus: false, auth: x.auth === true, now, buf: r.buf });
+        const ir = await INV.ingest(db, { ch: 'mail', from: x.from, name: x.name, inId: x.gid, idx: 50 + n, fn, sus: false, auth: false, now, buf: r.buf });
         if (ir && ir.id) await db.doc('sec_in/' + id).set({ inv: require('firebase-admin/firestore').FieldValue.arrayUnion(ir.id) }, { merge: true });
         return { routed: 'inv', domain: l.dom, type: r.type, duplicate: !!(ir && ir.dup), unsupported: !!(ir && ir.bad), note: ir && ir.dup ? 'הקובץ כבר היה בקליטת החשבוניות.' : ir && ir.bad ? 'הקובץ לא נתמך או חשוד – נוצר כרטיס לבדיקה ידנית.' : 'הקובץ הורד והועבר לקליטת החשבוניות.' };
       }
@@ -294,7 +299,7 @@ async function run(name, a, ctx) {
         if (mailCards(ctx) >= CARDS_MAX) return TOO_MANY;
         const to = G.addrOf(a.to);
         if (!to) return { error: 'bad-to', note: 'צריך כתובת מייל מדויקת. שאלי את בעל העסק.' };
-        if (!(await recipientOk(db, ctx, to))) return { error: 'recipient-unverified', note: 'אפשר לשלוח רק לכתובת שבעל העסק כתב בהודעה שלו, לכתובת ממייל שהוצג בשיחה, או לכתובת שמופיעה במידע על העסק. שאלי את בעל העסק לכתובת המדויקת.' };
+        if (!(await recipientOk(db, ctx, to))) return { error: 'recipient-unverified', note: 'אפשר לשלוח מייל חדש רק לכתובת שבעל העסק כתב בעצמו בהודעה שלו, או לכתובת שהוא שמר במידע על העסק. שאלי את בעל העסק לכתובת המדויקת (לתשובה למייל – draftMailReply).' };
         const subj = clean(a.subject, 200), text = typeof a.text === 'string' ? a.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, 5000) : '';
         if (!text) return { error: 'bad-input', note: 'חסר טקסט למייל.' };
         const d = await API().newDraft(db, who, { to, subj, text }, now);
@@ -309,4 +314,4 @@ async function run(name, a, ctx) {
   }
 }
 
-module.exports = { DECL, NAMES, SCREEN, LABEL, WHERE, run, tokens, hit, linksOf, intentOf, MAIL_CARDS, ID_OK, CARDS_MAX, FX_DAY, DAYS_DEF, DAYS_MAX };
+module.exports = { DECL, NAMES, SCREEN, LABEL, WHERE, run, tokens, hit, linksOf, intentOf, addrsIn, MAIL_CARDS, ID_OK, CARDS_MAX, FX_DAY, DAYS_DEF, DAYS_MAX };

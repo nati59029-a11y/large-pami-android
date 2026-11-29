@@ -33,10 +33,24 @@ describe('sec-mail-tools: חיפוש בעברית, קישורים, כוונה, �
     assert.ok(MT.intentOf('תעני לו שנגיע מחר', 'draft'));
     assert.ok(MT.intentOf('תסמני שטופל', 'done'));
     assert.ok(MT.intentOf('תעבירי את החשבונית לקליטה', 'route'));
+    assert.ok(!MT.intentOf('תפתחי את הקישור', 'route'));
     assert.ok(MT.intentOf('תחסמי את השולח הזה', 'block'));
     assert.ok(MT.intentOf('תמחקי את המייל', 'delete'));
-    assert.ok(MT.intentOf('תפתחי את הקישור', 'link'));
+    assert.ok(MT.intentOf('תורידי את הקישור', 'link'));
     assert.ok(MT.intentOf('תשלחי מייל ל-dan@x.example', 'compose'));
+  });
+  it('סבב בדיקה 1: מילים שלמות בלבד – קריאה/חיפוש/שאלה לא מדליקים קישור, העברה, שליחה, ניקוי או טיוטה', () => {
+    const no = [['תפתחי את המייל של רמי', 'link'], ['תאתרי לי את המייל מהבנק', 'link'], ['open the mail from Rami', 'link'], ['יש מייל עם חשבונית?', 'route'], ['יש מייל עם חשבונית מספק כהן?', 'route'],
+      ['מה ספק כהן שלח לי?', 'send'], ['מי שלח לי מייל היום?', 'send'], ['מי שלח לי מייל היום?', 'compose'], ['מה כתוב במייל מהבנקים?', 'clean'], ['מעניין, מה הוא רוצה?', 'draft'], ['מה כתוב במייל?', 'compose']];
+    for (const [t, k] of no) assert.equal(MT.intentOf(t, k), false, k + ': ' + t);
+    const yes = [['תורידי את הקישור', 'link'], ['תפתחי את הלינק', 'link'], ['תעבירי את החשבונית לקליטה', 'route'], ['ותכניסי לדף אכיל', 'route'], ['תשלחי לו את זה', 'send'], ['תכתבי מייל לספק', 'compose'], ['תנקי את הספאם', 'clean'], ['ותעני לו', 'draft']];
+    for (const [t, k] of yes) assert.equal(MT.intentOf(t, k), true, k + ': ' + t);
+  });
+  it('סבב בדיקה 1: כתובות – שוויון מדויק בלבד (לא הכלה), גם עם תחילית עברית', () => {
+    const A = MT.addrsIn('תשלחי ל-dan@shop.co.il שאני מאחר');
+    assert.ok(A.has('dan@shop.co.il'));
+    assert.ok(!A.has('n@shop.co.il'), 'תת-מחרוזת – לא');
+    assert.ok(MT.addrsIn('<Rina@X.example>').has('rina@x.example'));
   });
   it('הכלים מוצעים רק עם mail:true ובלי הגבלת סניפים; בלי המתג – רשימת הכלים בדיוק כמו קודם', () => {
     const base = ST.toolsFor('app', {});
@@ -71,6 +85,7 @@ describe('safe-fetch: נגד SSRF', () => {
     assert.equal(code('https://example.com:444/'), 'port');
     assert.equal(code('https://a:b@example.com/'), 'userinfo');
     for (const u of ['https://10.1.1.1/', 'https://[::1]/', 'https://[fe80::1]/', 'https://169.254.169.254/latest/meta-data', 'https://localhost/', 'https://metadata.google.internal/', 'https://0x7f000001/', 'https://2130706433/']) assert.equal(code(u), 'private', u);
+    assert.equal(code('https://localhost./'), 'private', 'נקודה בסוף');
     assert.equal(code('http://127.0.0.1:9/'), 'ok', 'http ל-127.0.0.1 – רק באמולטור (בבדיקה הזו FUNCTIONS_EMULATOR=true)');
   });
   it('שם שמתורגם לכתובת פרטית (גם אחת מכמה) – נחסם לפני חיבור', async () => {
