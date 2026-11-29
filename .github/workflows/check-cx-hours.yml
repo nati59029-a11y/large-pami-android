@@ -33,13 +33,18 @@ jobs:
           const key = (s) => String(s || '').replace(/\s+/g, ' ').trim();
           (async () => {
             const now = Date.now(), today = ymd(now), y = ymd(now - 864e5), m = today.slice(0, 7);
-            console.log('היום:', today, '| חודש:', m);
+            console.log('היום:', today, '| חודש:', m, '| פרויקט:', String(require('./sa.json').project_id || '').replace(/^(.{4}).*$/, '$1…'));
             const bs = await db.collection('b').get();
-            for (const b of bs.docs) {
-              const P = 'b/' + b.id + '/';
+            console.log('עסקים:', bs.size);
+            for (const b of bs.docs) { const f = b.get('features') || {}; console.log(`  עסק ${b.id.slice(0, 4)}…: מבנה ${b.get('dataRoot') || '-'}, כספית ${f.caspit === true ? 'כן' : 'לא'}, סיכום יום ${f.dailyRep === true ? 'כן' : 'לא'}, קופה ${f.pos === true ? 'כן' : 'לא'}`); }
+            const any = await db.collectionGroup('cxHrs').limit(5).get();
+            console.log('מסמכי שעות כספית בכל המסד (דגימה):', any.size, any.docs.map((d) => d.ref.path.split('/').slice(0, -1).join('/').replace(/^b\/(.{4})[^/]*/, 'b/$1…') + ' ' + (d.get('m') || '')).join(' ; '));
+            const roots = [{ id: '(שורש)', P: '' }].concat(bs.docs.map((b) => ({ id: b.id, P: 'b/' + b.id + '/' })));
+            for (const b of roots) {
+              const P = b.P;
               const hs = await db.collection(P + 'cxHrs').where('m', '==', m).limit(1000).get();
               if (hs.empty) continue;
-              console.log('\n=== עסק ' + b.id.slice(0, 4) + '… ===');
+              console.log('\n=== עסק ' + b.id.slice(0, 6) + '… ===');
               const br = {};
               const names = new Set();
               for (const d of hs.docs) {
