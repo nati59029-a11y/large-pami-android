@@ -202,7 +202,7 @@ const render=(g,ref,it,opt)=>ref&&typeof ref==='object'?drawT(g,ref,it,opt):draw
 const S={P:null,pB:0,pErr:'',pNo:0,M:null,mB:0,mErr:'',q:'',hits:null,nf:null,cur:null,tpl:1,qty:1,br:'',B:null,C:null,cB:0,c0:0,bOn:null,bLay:null,hL:0,hS:0,inV:0,D:null,T:null,Ls:null,Q:null,tB:0,t0:0,tU:0};
 const BK='lp-lbl-basket';
 const mgr=()=>(typeof isA==='function'&&isA())||!!(SY&&SY.sa);
-const ok=()=>!!SY&&!SY.mg&&(mgr()||(typeof isW==='function'&&isW()&&!!(SY.perms&&SY.perms.lbl===true)));
+const ok=()=>!!SY&&!SY.mg&&!(typeof bzOff==='function'&&bzOff('showLbl'))&&(mgr()||(typeof isW==='function'&&isW()&&!!(SY.perms&&SY.perms.lbl===true)));
 const dec=d=>Object.assign({id:idOf(d)},Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,fvj(v)])));
 const typing=()=>{const a=document.activeElement;return!!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.closest('#main'))};
 const redraw=()=>{try{const v=cur().v;if((v==='lbl'||v==='lblS'||(/^lblD/.test(v)&&!(root.LblDesign&&LblDesign.busy())))&&!typing()&&!document.querySelector('#dlg[open]'))rerender()}catch(e){}};

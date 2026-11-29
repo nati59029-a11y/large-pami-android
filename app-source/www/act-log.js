@@ -147,7 +147,7 @@ function empList(){const S=(NMS.staff||[]).slice().sort((a,b)=>(b.active-a.activ
  return S.map(s=>{const p=(NMS.pres||{})[s.uid],on=p&&p.on&&now-p.t<LIVE,sel=AL.emp===s.uid;
   const st=on?'<span style="color:var(--inc)">● מחובר עכשיו</span>':p&&p.t?'נראה לאחרונה: '+(dayOf(p.t)===today()?'':fmtD(dayOf(p.t)).slice(0,5)+' ')+hm(p.t):'עוד לא נראה';
   return `<button class="opt" data-a="alEmp" data-u="${E(s.uid)}" style="width:100%;min-height:48px;margin-bottom:6px;text-align:start${sel?';border-color:var(--acc)':''}"><span><b>${E(s.name||String(s.email).split('@')[0]||s.uid)}</b>${s.active?'':' (לא פעיל)'}<small style="display:block;font-weight:400;color:var(--mut)">${st}</small></span></button>`}).join('')}
-V.actLog=()=>{const T='יומן שימוש בעובדים';if(!isAd())return{t:T,h:'<div class="empty">המסך הזה למנהל בלבד</div>'};alInit();
+V.actLog=()=>{const T='יומן שימוש בעובדים';if(!isAd()||(typeof bzOff==='function'&&bzOff('showAct')))return{t:T,h:'<div class="empty">המסך הזה למנהל בלבד</div>'};alInit();
  const on=AL.cfgOn;
  let h=`<div class="card"><label class="opt" style="min-height:48px"><span>מעקב שימוש בעובדים<small style="display:block;font-weight:400;color:var(--mut)">${on===null?(AL.cfgErr||'טוען…'):on?'פעיל – נרשמים זמני כניסה ומסכים של עובדים':'כבוי'}</small></span><input type="checkbox" data-c="alOn"${on?' checked':''}${on===null||AL.cfgBusy?' disabled':''}></label>
  <p class="note" style="margin:8px 0 0">נרשמים רק עובדים (לא מנהלים). העובד לא מקבל הודעה על כך. הנתונים נשמרים ואינם נמחקים.${AL.cfgErr&&on!==null?' '+E(AL.cfgErr):''}</p></div>
@@ -168,5 +168,5 @@ CHG.alOn=async el=>{const v=el.checked;if(AL.cfgBusy)return;AL.cfgBusy=1;AL.cfgE
  catch(e){AL.cfgErr=e&&e.code===403?'אין הרשאה לשנות (הכללים עוד לא פורסמו)':'השמירה נכשלה'}
  AL.cfgBusy=0;if(cur_()==='actLog')rerender()};
 /* כניסה: ב"עוד" (מנהל), באותו דפוס של יומן ההכנסות וההוצאות */
-{const o=V.more;if(typeof o==='function')V.more=function(){const r=o.apply(this,arguments);try{if(isAd()&&r&&typeof r.h==='string'&&r.h.includes('<div class="mlist">'))r.h=r.h.replace('<div class="mlist">',`<div class="mlist"><button class="opt" data-a="go" data-v="actLog"><span>יומן שימוש בעובדים<small>מי מחובר, מתי נכנס ובאילו מסכים</small></span>${typeof ico==='function'?ico('chev'):''}</button>`)}catch(e){}return r}}
+{const o=V.more;if(typeof o==='function')V.more=function(){const r=o.apply(this,arguments);try{if(isAd()&&!(typeof bzOff==='function'&&bzOff('showAct'))&&r&&typeof r.h==='string'&&r.h.includes('<div class="mlist">'))r.h=r.h.replace('<div class="mlist">',`<div class="mlist"><button class="opt" data-a="go" data-v="actLog"><span>יומן שימוש בעובדים<small>מי מחובר, מתי נכנס ובאילו מסכים</small></span>${typeof ico==='function'?ico('chev'):''}</button>`)}catch(e){}return r}}
 })();

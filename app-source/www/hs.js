@@ -9,7 +9,7 @@
 if(typeof V==='undefined'||typeof ACT==='undefined'||typeof fsx!=='function'||typeof bzF!=='function'||!window.HsCore)return;
 const C=window.HsCore;
 const PM=()=>window.ProdMatch||null;
-const on=()=>{try{return !!((isA()||isW()||!!(SY&&SY.sa))&&!SY.mg&&bzF('suppliers'))}catch(e){return false}};
+const on=()=>{try{return !!((isA()||isW()||!!(SY&&SY.sa))&&!SY.mg&&bzF('suppliers')&&!(typeof bzOff==='function'&&bzOff('showHs')))}catch(e){return false}};
 const mgr=()=>{try{return isA()||!!(SY&&SY.sa)}catch(e){return false}};
 /* 27.11.2026 – אישור חוסרים: "מאשר" = מנהל / מנהל־על / עובד עם המתג hsA. בדיקה מפורשת (לא wp – הוא מחזיר true לעובד בעסק legacy) */
 const wpX=k=>{try{return isW()&&!!(SY&&SY.perms&&typeof SY.perms==='object'&&SY.perms[k]===true)}catch(e){return false}};
