@@ -171,7 +171,7 @@ async function open(browser, www, who, calls) {
     await page.fill('#main #lblEd [data-i=lblFr][data-n="1"]', 'שורה שנייה'); await H.settle(page, 300);
     // 29.11.2026: ברירת מחדל – מרווח רגיל (השורות צמודות, לא על כל הגובה); גרירה באצבע של השורה הראשונה מתחת לשנייה מחליפה את הסדר
     const g0 = await page.evaluate(() => { const c = document.querySelector('#lblCar canvas[data-lbl-t="6"]'), n = c && c._ln, r = c.getBoundingClientRect();
-      return n && { Y: n.Y, sp: document.querySelector('#main [data-c=lblFsp]').value, x: r.left + r.width / 2, k: r.height / c.height, top: r.top }; });
+      c.scrollIntoView({ block: 'center' }); const r2 = c.getBoundingClientRect(); return n && { el: (document.elementFromPoint(r2.left + r2.width / 2, r2.top + n.Y[0] * r2.height / c.height) || {}).tagName, Y: n.Y, sp: document.querySelector('#main [data-c=lblFsp]').value, x: r2.left + r2.width / 2, k: r2.height / c.height, top: r2.top }; });
     check('m 14a מרווח רגיל כברירת מחדל: השורות צמודות (פחות מחצי מהגובה ביניהן)', g0 && g0.sp === '1' && g0.Y.length === 2 && g0.Y[1] - g0.Y[0] < 295 / 2, g0);
     await page.mouse.move(g0.x, g0.top + g0.Y[0] * g0.k); await page.mouse.down();
     for (let i = 1; i <= 6; i++) await page.mouse.move(g0.x, g0.top + (g0.Y[0] + (g0.Y[1] - g0.Y[0] + 20) * i / 6) * g0.k);
@@ -181,6 +181,18 @@ async function open(browser, www, who, calls) {
     await page.click('#main [data-a=lblFrM][data-n="1"][data-d="-1"]'); await H.settle(page, 200);
     const g2 = await page.evaluate(() => [...document.querySelectorAll('#main [data-i=lblFr]')].map((e) => e.value));
     check('m 14c כפתור ▲ מעלה שורה', g2.join('|') === 'שורה ראשונה|שורה שנייה', g2);
+    // 29.11.2026: שמירה בתיקייה עם שם (במכשיר בלבד), טעינה בלחיצה, ואחרי כניסה מחדש – התיקייה פתוחה מיד
+    await page.fill('#main [data-i=lblFsF]', 'הוראות הכנה'); await page.fill('#main [data-i=lblFsN]', 'אבקהעם'); await page.click('#main [data-a=lblFsS]'); await H.settle(page, 300);
+    const fsv1 = await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith('lp-lbl-fsv-')); return { k, v: k && JSON.parse(localStorage.getItem(k)) }; });
+    check('m 14d שמירה בתיקייה: נשמר במכשיר בשם התיקייה והמדבקה, עם השורות והמרווח', fsv1.v && fsv1.v.F.length === 1 && fsv1.v.F[0].n === 'הוראות הכנה' && fsv1.v.F[0].L[0].n === 'אבקהעם' && fsv1.v.F[0].L[0].fr.map((r) => r.t).join('|') === 'שורה ראשונה|שורה שנייה' && fsv1.v.F[0].L[0].fsp === 1 && fsv1.v.o === 'הוראות הכנה', fsv1);
+    await page.fill('#main [data-i=lblFr][data-n="0"]', 'שונה'); await H.settle(page, 200);
+    await page.evaluate(() => go('home')); await H.settle(page, 800); await goLbl(page);
+    await page.evaluate(async () => { for (let i = 0; i < 5; i++) { ACT.lblNav({ dataset: { d: '1' } }); await new Promise((x) => setTimeout(x, 30)); } }); await H.settle(page, 300);
+    const fsv2 = await page.evaluate(() => [...document.querySelectorAll('#main [data-a=lblFsL]')].map((e) => e.textContent));
+    check('m 14e כניסה מחדש: התיקייה פתוחה מיד והמדבקה השמורה מופיעה', fsv2.join('|') === 'אבקהעם', fsv2);
+    await page.click('#main [data-a=lblFsL]'); await H.settle(page, 300);
+    const fsv3 = await page.evaluate(() => ({ v: [...document.querySelectorAll('#main [data-i=lblFr]')].map((e) => e.value), sp: document.querySelector('#main [data-c=lblFsp]').value }));
+    check('m 14f לחיצה על מדבקה שמורה טוענת את השורות והמרווח', fsv3.v.join('|') === 'שורה ראשונה|שורה שנייה' && fsv3.sp === '1', fsv3);
     await page.click('#main [data-a=lblAdd]'); await H.settle(page, 1500);
     const fr = await page.evaluate(() => LblPrint.last && LblPrint.last[0]);
     check('m 14 טקסט חופשי מודפס (בלי שם ומחיר), עם המרווח והמיקום', fr && fr.tpl === 6 && fr.it.ft === 'שורה ראשונה\nשורה שנייה' && fr.it.fsp === 1 && fr.it.fv === 'c', fr);

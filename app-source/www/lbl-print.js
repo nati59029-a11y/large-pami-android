@@ -329,10 +329,42 @@ const swp=()=>{const c=document.getElementById('lblCar');if(!c||c.dataset.sw)ret
 const FSZ=[20,30,40,50,60,70,80,90,100,110,120,130,140,150];
 // טקסט חופשי: שורה לכל טקסט – תיבה, גודל, מודגש/רגיל, מחיקה. S.cur.fr נוצר מ-ft בפעם הראשונה (טקסט שנכתב לפני העדכון לא הולך לאיבוד)
 const frGet=it=>{if(!Array.isArray(it.fr)){const r=frRows(it);it.fr=r.length?r:[{t:'',s:100,b:1}];if(it.fsp==null)it.fsp=1}return it.fr}; // מדבקה חדשה – מרווח רגיל (צמוד)
+/* 29.11.2026: מדבקות טקסט חופשי שמורות בתיקיות עם שם – במכשיר (lp-lbl-fsv-<bizId>), מוצגות מיד בשקופית "טקסט חופשי".
+   {F:[{n:'שם תיקייה',L:[{n:'שם מדבקה',fr:[{t,s,b}],fs,fsp,fv,at}]}]}. אותו שם באותה תיקייה – מעדכן. מחיקה – לחיצה שנייה לאישור */
+const FSK=()=>'lp-lbl-fsv-'+(SY&&SY.bizId||''),FSN=40,FSF=30,FSL=100;
+const fsNm=v=>String(v==null?'':v).replace(/\s+/g,' ').trim().slice(0,FSN);
+function fsOk(o){const F=[];(o&&Array.isArray(o.F)?o.F:[]).forEach(f=>{const n=fsNm(f&&f.n);if(!n||F.length>=FSF||F.some(x=>x.n===n))return;const L=[];
+  (Array.isArray(f.L)?f.L:[]).forEach(x=>{const m=fsNm(x&&x.n),fr=frRows({fr:x&&x.fr}).filter(r=>r.t);if(!m||!fr.length||L.length>=FSL||L.some(y=>y.n===m))return;
+   const sp=+x.fsp,fv=x.fv;L.push({n:m,fr,fs:Math.max(20,Math.min(160,+x.fs||100)),fsp:sp===1||sp===2?sp:0,fv:typeof fv==='number'&&fv>=0&&fv<=1?fv:['t','b'].includes(fv)?fv:'c',at:+x.at||0})});
+  F.push({n,L})});const O=fsNm(o&&o.o);return{F,o:F.some(f=>f.n===O)?O:''}} // o – התיקייה הפתוחה האחרונה (נפתחת מיד בכניסה הבאה)
+const fsGet=()=>{const k=FSK();if(S.fsv&&S.fsvK===k)return S.fsv;let o=null;try{o=JSON.parse(localStorage.getItem(k)||'null')}catch(e){}S.fsv=fsOk(o);S.fsvK=k;S.fsO=S.fsv.o||null;return S.fsv};
+const fsPut=()=>{try{if(S.fsv)S.fsv.o=S.fsO||'';localStorage.setItem(FSK(),JSON.stringify(S.fsv));return true}catch(e){return false}};
+function fsH(it){const D=fsGet(),F=D.F,o=F.find(f=>f.n===S.fsO),cs='min-height:40px';
+ return `<div style="grid-column:1/-1;border:1px solid var(--line,#333);border-radius:10px;padding:8px"><b style="color:var(--acc)">מדבקות שמורות</b>
+  ${F.length?`<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${F.map((f,i)=>`<button type="button" class="chip${f===o?' on':''}" style="${cs};${f===o?'background:var(--acc);color:#000;font-weight:700':''}" data-a="lblFsO" data-n="${i}">📁 ${esc(f.n)} (${f.L.length})</button>`).join('')}</div>`:'<small class="note" style="display:block;margin-top:4px">עדיין אין מדבקות שמורות. כתבו טקסט, תנו שם לתיקייה ולמדבקה, ולחצו "שמירה".</small>'}
+  ${o?`<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${o.L.length?o.L.map((x,j)=>{const dk=S.fsD===o.n+'\n'+x.n;return `<span class="row" style="gap:2px;flex-wrap:nowrap"><button type="button" class="chip" style="${cs}" data-a="lblFsL" data-n="${j}">${esc(x.n)}</button><button type="button" class="btn s g" style="${cs};padding:0 8px${dk?';color:#f66;font-weight:700':''}" data-a="lblFsX" data-n="${j}" aria-label="מחיקת ${esc(x.n)}">${dk?'למחוק?':'✕'}</button></span>`}).join(''):'<small class="note">התיקייה ריקה</small>'}${o.L.length?'':`<button type="button" class="btn s g" style="${cs}" data-a="lblFsXF">מחיקת התיקייה</button>`}</div>`:''}
+  <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap;align-items:flex-end">
+   <label class="f" style="margin:0;flex:1 1 120px"><span>תיקייה</span><input data-i="lblFsF" value="${esc(S.fsF!=null?S.fsF:(o?o.n:''))}" maxlength="${FSN}" list="lblFsFl" autocomplete="off" placeholder="למשל: הוראות הכנה"></label>
+   <datalist id="lblFsFl">${F.map(f=>`<option value="${esc(f.n)}">`).join('')}</datalist>
+   <label class="f" style="margin:0;flex:1 1 120px"><span>שם המדבקה</span><input data-i="lblFsN" value="${esc(S.fsN||'')}" maxlength="${FSN}" autocomplete="off" placeholder="למשל: אבקהעם"></label>
+   <button type="button" class="btn s" style="min-height:44px" data-a="lblFsS">שמירה</button></div></div>`}
+INP.lblFsF=el=>{S.fsF=el.value};INP.lblFsN=el=>{S.fsN=el.value};
+ACT.lblFsO=el=>{const f=fsGet().F[+el.dataset.n];S.fsO=f&&S.fsO!==f.n?f.n:null;S.fsF=null;S.fsD=null;fsPut();rerender()};
+ACT.lblFsL=el=>{const it=S.cur,f=fsGet().F.find(x=>x.n===S.fsO),x=f&&f.L[+el.dataset.n];if(!it||!x)return;
+ it.fr=x.fr.map(r=>({t:r.t,s:r.s,b:r.b}));it.fs=x.fs;it.fsp=x.fsp;it.fv=x.fv;S.fsN=x.n;S.fsF=f.n;S.fsD=null;rerender();toast('נטען: '+x.n)};
+ACT.lblFsS=()=>{const it=S.cur;if(!it)return;const fn=fsNm(S.fsF!=null?S.fsF:S.fsO),n=fsNm(S.fsN),fr=frRows(it).filter(r=>r.t);
+ if(!fr.length)return toast('כתבו טקסט למדבקה');if(!fn)return toast('כתבו שם לתיקייה');if(!n)return toast('כתבו שם למדבקה');
+ const D=fsGet();let f=D.F.find(x=>x.n===fn);if(!f){if(D.F.length>=FSF)return toast(`עד ${FSF} תיקיות`);f={n:fn,L:[]};D.F.push(f)}
+ const i=f.L.findIndex(x=>x.n===n);if(i<0&&f.L.length>=FSL)return toast(`עד ${FSL} מדבקות בתיקייה`);
+ const sp=+it.fsp,x={n,fr,fs:+it.fs||100,fsp:sp===1||sp===2?sp:0,fv:typeof it.fv==='number'?it.fv:['t','b'].includes(it.fv)?it.fv:'c',at:Date.now()};
+ if(i<0)f.L.push(x);else f.L[i]=x;S.fsO=fn;S.fsv=fsOk(D);if(!fsPut())return toast('השמירה במכשיר נכשלה');S.fsO=fn;S.fsF=null;S.fsN=n;rerender();toast(i<0?`נשמר בתיקייה "${fn}"`:`עודכן: ${n}`)};
+ACT.lblFsX=el=>{const D=fsGet(),f=D.F.find(x=>x.n===S.fsO),x=f&&f.L[+el.dataset.n];if(!x)return;const k=f.n+'\n'+x.n;
+ if(S.fsD!==k){S.fsD=k;rerender();return}f.L=f.L.filter(y=>y!==x);S.fsD=null;fsPut();rerender();toast('נמחק: '+x.n)};
+ACT.lblFsXF=()=>{const D=fsGet(),f=D.F.find(x=>x.n===S.fsO);if(!f||f.L.length)return;D.F=D.F.filter(x=>x!==f);S.fsO=null;fsPut();rerender()};
 function frH(it){const R=frGet(it),bs='min-height:44px;padding:0 10px',ms='min-width:36px;min-height:26px;padding:0;line-height:1;font-size:.8rem';
- return `<div style="grid-column:1/-1"><span class="note">טקסט חופשי – כל שורה בגודל ובסגנון משלה (עד ${FTL} שורות). אפשר גם לגרור שורה באצבע על המדבקה</span>${R.map((r,i)=>`<div class="row" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:nowrap">
+ return fsH(it)+`<div style="grid-column:1/-1"><span class="note">טקסט חופשי – כל שורה בגודל ובסגנון משלה (עד ${FTL} שורות). אפשר גם לגרור שורה באצבע על המדבקה</span>${R.map((r,i)=>`<div class="row" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
   ${R.length>1?`<div style="display:flex;flex-direction:column;gap:2px"><button type="button" class="btn s g" style="${ms};visibility:${i?'visible':'hidden'}" data-a="lblFrM" data-n="${i}" data-d="-1" aria-label="הזזת שורה ${i+1} למעלה">▲</button><button type="button" class="btn s g" style="${ms};visibility:${i<R.length-1?'visible':'hidden'}" data-a="lblFrM" data-n="${i}" data-d="1" aria-label="הזזת שורה ${i+1} למטה">▼</button></div>`:''}
-  <input class="grow" style="min-width:0" data-i="lblFr" data-n="${i}" value="${esc(r.t)}" maxlength="${FTN}" autocomplete="off" placeholder="שורה ${i+1}" aria-label="שורה ${i+1}">
+  <input class="grow" style="flex:1 1 150px;min-width:150px" data-i="lblFr" data-n="${i}" value="${esc(r.t)}" maxlength="${FTN}" autocomplete="off" placeholder="שורה ${i+1}" aria-label="שורה ${i+1}">
   <select data-c="lblFrS" data-n="${i}" aria-label="גודל שורה ${i+1}" style="width:auto">${FRS.map(([v,l])=>`<option value="${v}"${+r.s===v?' selected':''}>${l}</option>`).join('')}${FRS.some(x=>x[0]===+r.s)?'':`<option value="${+r.s}" selected>${+r.s}%</option>`}</select>
   <button type="button" class="btn s${r.b?'':' g'}" style="${bs};font-weight:${r.b?700:400}" data-a="lblFrB" data-n="${i}" aria-pressed="${!!r.b}">${r.b?'מודגש':'רגיל'}</button>
   ${R.length>1?`<button type="button" class="btn s g" style="${bs}" data-a="lblFrX" data-n="${i}" aria-label="מחיקת שורה ${i+1}">✕</button>`:''}</div>`).join('')}
