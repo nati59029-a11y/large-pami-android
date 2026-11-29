@@ -33,6 +33,9 @@ const typing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|SELECT|TE
 const redraw=()=>{try{if(isBk()&&!dOpen()&&!typing())rerender()}catch(e){}};
 const biz=()=>{const b=(D.cfg&&D.cfg.biz)||{};return{n:b.name||b.n||'ספיישל פרינט',ph:b.phone||b.ph||''}};
 const COLS=['#00a0e0','#e6007e','#ffd200','#9aa0a6','#7c3aed','#f97316','#16a34a'];
+const CHS=[['mail','מייל'],['wa','וואטסאפ'],['both','שניהם'],['none','בלי']];
+const chOf=c=>['mail','wa','both','none'].includes(c&&c.ch)?c.ch:(c&&c.em?'mail':'none');
+const chSel=(v,nm)=>`<label class="f"><span>איך לשלוח הודעות ללקוח</span><select name="${nm||'ch'}"><option value="">לפי ברירת מחדל (מייל אם יש כתובת)</option>${CHS.map(([k,t])=>`<option value="${k}"${v===k?' selected':''}>${t}</option>`).join('')}</select></label>`;
 const ICONS={basic:'🖨️',inst:'🏫',ads:'📢',bw:'⚫'};
 
 /* ---------- עיצוב (רק משתני הערכה הקיימים) ---------- */
@@ -56,6 +59,7 @@ try{if(!document.getElementById('sp-css')){const st=document.createElement('styl
 +'.sp-cb{display:flex;gap:8px;align-items:center;margin:6px 0}.sp-cb input{width:22px;height:22px}'
 +'.sp-draft{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px;margin:8px 0;font-size:.85rem}'
 +'.sp-ok{color:var(--inc);font-weight:600}.sp-url{width:100%;direction:ltr;font-size:.8rem}'
++'.sp-wt{border:1px solid var(--line);border-radius:10px;padding:6px 8px;margin:6px 0}.sp-wt b{display:block;margin-bottom:2px}'
 +'.sp-pdf{position:fixed;left:-10000px;top:0;width:760px;background:#fff;color:#000;direction:rtl;padding:16px;font-family:Arial,sans-serif}.sp-pdf *{color:#000!important;background:transparent!important;border-color:#999!important;box-shadow:none!important}.sp-pdf .btn,.sp-pdf .sp-acts{display:none!important}'
 +'@media(min-width:901px){.sp-sum{grid-template-columns:repeat(4,minmax(0,1fr))}.sp-tabs .chip{flex:0 1 auto;padding:0 18px}.sp-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}'
 +'.sp-grid,#sp-cl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}.sp-grid .sp-pc{margin:0}'
@@ -106,12 +110,13 @@ const API={
  cfgItem:(id,v)=>cfgWrite(b=>{const o=Object.assign({id},v);const L=b.items.some(i=>i.id===id)?b.items.map(i=>i.id===id?o:i):b.items.concat([o]);return{d:{items:L.map(srvItem)}}}),   /* v:{n,price,mode:'page'|'unit',pk?} */
  cfgItemDel:id=>cfgWrite(b=>({d:{items:b.items.filter(i=>i.id!==id).map(srvItem)}})),
  cfgMail:v=>call('cfgSet',{mail:v}),
+ cfgMsg:(mail,wa)=>call('cfgSet',{mail:mail,wa:wa}),   /* הודעות ללקוח: מצבי מייל + תבניות וואטסאפ (wa מחליף את כל המפה) */
  load:d=>call('load',d,1),                                  /* {c | cust:{n,ph,em}, t, start} -> {id,p,c,price,bal,exp,mail?} */
  use:d=>call('use',d,1),                                    /* {p,size,mode,paper,qty,act?,item?,iq?,note} -> {id,cost,bal,low,mail?} */
  void:d=>call('void',d,1),                                  /* {l} -> {id,cost,bal,mail?} */
  adj:d=>call('adj',d,1),                                    /* {p, delta(אגורות), note} או {p, to, note} -> {id,bal,c,mail?} */
  imp:(mode,rows,hdr)=>importRows(mode,rows,hdr),            /* -> {added,skipped,made,err[]} */
- send:d=>call('send',d,1),                                  /* {kind:'use|load|void|adj|rep',l|c,reqId} -> {st:'sent|fail|none|dup'} */
+ send:d=>call('send',d,1),                                  /* {kind:'use|load|void|adj|rep|link|pl',l|c,reqId,ch?:'mail',op?:'text'} -> {st:'sent|fail|none|dup|text',via?,fb?,wa?} */
  gmail:d=>call('gmail',d),                                  /* {op:'status|connect|disconnect|test'} (מנהל) */
  link:d=>call('link',d)                                     /* {op:'make|renew|void|status', c} (מנהל) */
 };
@@ -120,7 +125,7 @@ const API={
 const fresh=()=>({who:who(),C:null,P:null,L:null,cfg:null,b:0,err:'',at:0,off:0,tab:'home',sel:{},q:'',busy:0,gmS:null,gmBusy:'',gmMsg:'',gmTry:0});
 let D=fresh();
 const chk=()=>{if(D.who!==who())D=fresh()};
-const decC=d=>{const f=d.fields||{};return{id:idOf(d),n:String(fvj(f.n)||''),ph:String(fvj(f.ph)||''),em:String(fvj(f.em)||''),noMail:fvj(f.noMail)===true,off:fvj(f.off)===true,at:tms(fvj(f.at))}};
+const decC=d=>{const f=d.fields||{};return{id:idOf(d),n:String(fvj(f.n)||''),ph:String(fvj(f.ph)||''),em:String(fvj(f.em)||''),ch:String(fvj(f.ch)||''),noMail:fvj(f.noMail)===true,off:fvj(f.off)===true,at:tms(fvj(f.at))}};
 const decP=d=>{const f=d.fields||{};return{id:idOf(d),c:String(fvj(f.c)||''),t:String(fvj(f.t)||''),start:d10(fvj(f.start)),exp:d10(fvj(f.exp)),price:+fvj(f.price)||0,bal:+fvj(f.bal)||0,tn:String(fvj(f.tn)||''),wiped:+fvj(f.wiped)||0,wipedOn:d10(fvj(f.wipedOn)),at:tms(fvj(f.at))}};
 const decL=d=>{const f=d.fields||{};return{id:idOf(d),p:String(fvj(f.p)||''),c:String(fvj(f.c)||''),k:String(fvj(f.k)||'use'),size:String(fvj(f.size)||''),mode:String(fvj(f.mode)||''),paper:String(fvj(f.paper)||'reg'),qty:+fvj(f.qty)||0,cost:+fvj(f.cost)||0,item:String(fvj(f.item)||''),act:String(fvj(f.act)||''),actName:String(fvj(f.actName)||''),itemName:String(fvj(f.itemName)||''),iq:+fvj(f.iq)||0,amt:+fvj(f.amt)||0,bal:+fvj(f.bal)||0,wiped:+fvj(f.wiped)||0,note:String(fvj(f.note)||''),at:tms(fvj(f.at)),by:String(fvj(f.by)||''),void:fvj(f.void)===true,reqId:String(fvj(f.reqId)||'')}};
 function decCfg(d){const f=(d&&d.fields)||{},o={};Object.keys(f).forEach(k=>{o[k]=fvj(f[k])});
@@ -224,7 +229,7 @@ function vHome(){const k0=D.sel.sellT,P0=types()[k0],T=types();let panel='';
   const co=custs().map(c=>`<option value="${esc(c.id)}">${esc(c.n)}</option>`).join('');
   panel=`<form class="card" data-f="spSell" style="border-top:5px solid ${esc(colOf(P0))}"><h3>${esc(icOf(k0,P0))} מכירת ${esc(P0.n)} – ${m(pr)} + מע״מ</h3><input type="hidden" name="t" value="${esc(k0)}">
   ${custs().length?`<label class="f"><span>לקוח קיים</span><select name="c"><option value="">—</option>${co}</select></label>`:''}
-  ${fld(custs().length?'או לקוח חדש – שם':'שם הלקוח','n','','text','maxlength="80"')}${fld('טלפון (ללקוח חדש)','ph','','tel','dir="ltr" maxlength="20"')}${fld('אימייל (ללקוח חדש)','em','','email','dir="ltr" maxlength="120"')}${fld('תאריך רכישה','d',today(),'date','required')}
+  ${fld(custs().length?'או לקוח חדש – שם':'שם הלקוח','n','','text','maxlength="80"')}${fld('טלפון (ללקוח חדש)','ph','','tel','dir="ltr" maxlength="20"')}${fld('אימייל (ללקוח חדש)','em','','email','dir="ltr" maxlength="120"')}${chSel('','ch').replace('ללקוח','ללקוח חדש')}${fld('תאריך רכישה','d',today(),'date','required')}
   <p class="note">כולל מע״מ: <b>${m(t)}</b> · עד ${+P0.pay||1} תשלומים של <b>${m(t/(+P0.pay||1))}</b> · תוקף ${YEARS} שנים</p>
   <div class="sp-acts"><button class="btn w">✔ מכור חבילה</button><button type="button" class="btn g" data-a="spCancelT">ביטול</button></div></form>`}
  const tiles=Object.entries(T).map(([k,P])=>{const ch=[];
@@ -239,7 +244,7 @@ ACT.spCancelT=()=>{D.sel.sellT=null;rerender()};
 async function sellFlow(f){/* f: t, c?, n?, ph?, em?, d */
  const P=types()[f.t];if(!P)return toast('סוג חבילה לא נמצא');const n=String(f.n||'').trim(),ex=String(f.c||'');
  if(!n&&!ex)return toast('בחר לקוח או הזן שם לקוח חדש');
- const d={t:f.t,start:f.d||today()};if(n)d.cust={n,ph:String(f.ph||'').trim(),em:String(f.em||'').trim()};else d.c=ex;
+ const d={t:f.t,start:f.d||today()};if(n){d.cust={n,ph:String(f.ph||'').trim(),em:String(f.em||'').trim()};if(f.ch)d.cust.ch=f.ch}else d.c=ex;
  const r=await API.load(d);
  if(!r.ok)return toast('המכירה לא נשמרה: '+r.msg);
  const mm=(r.r||{}).mail;D.sel.sellT=null;await load(1);toast('החבילה "'+P.n+'" נמכרה'+mailSfx(mm));rerender();mailDraft(mm)}
@@ -251,21 +256,21 @@ CHG.spSellInfo=()=>sellInfo();
 /* לקוחות */
 function vCust(){const q=D.q.trim().toLowerCase(),L=custs().filter(c=>!q||(c.n+' '+c.ph+' '+c.em).toLowerCase().includes(q));
  const rows=L.map(c=>{const ps=packsL().filter(p=>p.c===c.id&&live(p));
-  return`<div class="sp-row"><div class="m"><b>${esc(c.n)}${c.noMail?' <span class="tag t4">בלי מיילים</span>':''}</b><small>${esc(c.ph||'ללא טלפון')} · ${esc(c.em||'ללא אימייל')}</small><small>${ps.length} חבילות פעילות · ${m(ps.reduce((a,p)=>a+p.bal,0))}</small>
-  <div class="sp-acts"><button class="btn" data-a="spSellFor" data-id="${esc(c.id)}">＋ חבילה</button><button class="btn g" data-a="spRep" data-id="${esc(c.id)}">📄 דו״ח</button><button class="btn g" data-a="spCustEd" data-id="${esc(c.id)}">עריכה</button>${mgr()?`<button class="btn g" data-a="spLinkDlg" data-id="${esc(c.id)}">🔗 אזור אישי</button>`:''}</div></div></div>`}).join('');
- return`<form class="card" data-f="spCustAdd"><h3>➕ לקוח חדש</h3>${fld('שם','n','','text','required maxlength="80"')}${fld('טלפון נייד','ph','','tel','dir="ltr" maxlength="20" placeholder="05X-XXXXXXX"')}${fld('אימייל','em','','email','dir="ltr" maxlength="120"')}<button class="btn w">הוסף לקוח</button></form>
+  return`<div class="sp-row"><div class="m"><b>${esc(c.n)}${c.noMail?' <span class="tag t4">בלי מיילים</span>':''}</b><small>${esc(c.ph||'ללא טלפון')} · ${esc(c.em||'ללא אימייל')}</small><small>${ps.length} חבילות פעילות · ${m(ps.reduce((a,p)=>a+p.bal,0))} · ערוץ: ${esc((CHS.find(x=>x[0]===chOf(c))||[])[1])}</small>
+  <div class="sp-acts">${sendBtns('rep',c.id,1)}<button class="btn" data-a="spSellFor" data-id="${esc(c.id)}">＋ חבילה</button><button class="btn g" data-a="spRep" data-id="${esc(c.id)}">📄 דו״ח</button><button class="btn g" data-a="spCustEd" data-id="${esc(c.id)}">עריכה</button>${mgr()?`<button class="btn g" data-a="spLinkDlg" data-id="${esc(c.id)}">🔗 אזור אישי</button>`:''}</div></div></div>`}).join('');
+ return`<form class="card" data-f="spCustAdd"><h3>➕ לקוח חדש</h3>${fld('שם','n','','text','required maxlength="80"')}${fld('טלפון נייד','ph','','tel','dir="ltr" maxlength="20" placeholder="05X-XXXXXXX"')}${fld('אימייל','em','','email','dir="ltr" maxlength="120"')}${chSel('')}<button class="btn w">הוסף לקוח</button></form>
  <div class="card"><h3>הלקוחות שלי</h3><label class="f"><input data-i="spQ" placeholder="🔍 חיפוש לפי שם, טלפון או אימייל" value="${esc(D.q)}"></label>
  <div id="sp-cl">${rows||`<div class="empty">${custs().length?'לא נמצאו לקוחות.':'עדיין אין לקוחות. הוסף את הלקוח הראשון למעלה.'}</div>`}</div></div>`}
 INP.spQ=el=>{D.q=el.value;const pos=el.selectionStart;rerender();const n=document.querySelector('[data-i=spQ]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}};
 FRM.spCustAdd=async form=>{const f=fd(form),n=String(f.n||'').trim();if(!n)return toast('יש להזין שם לקוח');
- const r=await API.cust({n,ph:String(f.ph||'').trim(),em:String(f.em||'').trim()});
+ const nc={n,ph:String(f.ph||'').trim(),em:String(f.em||'').trim()};if(f.ch)nc.ch=f.ch;const r=await API.cust(nc);
  if(!r.ok)return toast('הלקוח לא נשמר: '+r.msg);await load(1);toast('הלקוח "'+n+'" נוסף');rerender()};
 ACT.spCustEd=el=>{const c=cust(el.dataset.id);if(!c)return;
- dlg(`<h3>עריכת לקוח</h3><form data-f="spCustSave"><input type="hidden" name="id" value="${esc(c.id)}">${fld('שם','n',c.n,'text','required maxlength="80"')}${fld('טלפון','ph',c.ph,'tel','dir="ltr" maxlength="20"')}${fld('אימייל','em',c.em,'email','dir="ltr" maxlength="120"')}
+ dlg(`<h3>עריכת לקוח</h3><form data-f="spCustSave"><input type="hidden" name="id" value="${esc(c.id)}">${fld('שם','n',c.n,'text','required maxlength="80"')}${fld('טלפון','ph',c.ph,'tel','dir="ltr" maxlength="20"')}${fld('אימייל','em',c.em,'email','dir="ltr" maxlength="120"')}${chSel(c.ch)}
  <label class="sp-cb"><input type="checkbox" name="noMail" value="1"${c.noMail?' checked':''}><span>לא לשלוח ללקוח מיילים</span></label><button class="btn w">שמור</button></form>
  ${mgr()?`<button class="btn r w" style="margin-top:8px" data-a="spCustOff" data-id="${esc(c.id)}">הסתר לקוח</button>`:''}`)};
 FRM.spCustSave=async form=>{const f=fd(form);if(!ID.test(f.id||''))return;const n=String(f.n||'').trim();if(!n)return toast('יש להזין שם');
- const r=await API.cust({id:f.id,n,ph:String(f.ph||'').trim(),em:String(f.em||'').trim(),noMail:f.noMail==='1'});
+ const uc={id:f.id,n,ph:String(f.ph||'').trim(),em:String(f.em||'').trim(),noMail:f.noMail==='1'};if(f.ch)uc.ch=f.ch;const r=await API.cust(uc);
  if(!r.ok)return toast('השמירה נכשלה: '+r.msg);closeDlg();await load(1);toast('נשמר');rerender()};
 ACT.spCustOff=el=>{const id=el.dataset.id;if(packsL().some(p=>p.c===id))return toast('לא ניתן להסתיר לקוח שיש לו חבילות');
  ask('להסתיר את הלקוח? הנתונים נשמרים בענן.',async()=>{const r=await API.cust({id,off:true});closeDlg();if(!r.ok)return toast('הפעולה נכשלה: '+r.msg);await load(1);toast('הלקוח הוסתר');rerender()},'הסתר')};
@@ -304,7 +309,7 @@ const optP=(q,selId)=>{const t=(q||'').trim().toLowerCase();return packsL().filt
 const actOpts=t=>'<option value="">הדפסה רגילה (A4 / A3)</option>'+items().filter(i=>!i.pk||i.pk===t).map(i=>`<option value="${esc(i.id)}">📦 ${esc(i.n)} – ${ms(i.price)}${i.mode==='unit'?' ליחידה':' לדף'}</option>`).join('');
 const itemOpts=t=>items().filter(i=>!i.pk||i.pk===t).map(i=>`<option value="${esc(i.id)}">${esc(i.n)} – ${ms(i.price)}${i.mode==='unit'?' ליח׳':' לדף'}</option>`).join('');
 function lastCard(){const l=D.sel.lastReq&&lg().find(x=>x.reqId===D.sel.lastReq&&!x.void);if(!l)return'';const p=pack(l.p),c=p&&cust(p.c);if(!c)return'';
- return`<div class="card" style="border-top:5px solid var(--inc)"><h3>✅ נרשם – שלח הודעה ללקוח</h3><div class="sp-acts">${links(c,useMsg(l))}</div></div>`}
+ return`<div class="card" style="border-top:5px solid var(--inc)"><h3>✅ נרשם – שלח הודעה ללקוח</h3><div class="sp-acts">${sendBtns('use',l.id)}${links(c,useMsg(l))}</div></div>`}
 function vPrint(){const act=packsL().filter(live);
  if(!act.length)return'<div class="card empty">אין חבילות זמינות להדפסה. מכור חבילה ללקוח קודם.</div>';
  const sp=D.sel.pack&&act.some(p=>p.id===D.sel.pack)?D.sel.pack:act[0].id,t0=(pack(sp)||act[0]).t;
@@ -343,7 +348,7 @@ FRM.spPrint=async form=>{const x=curPrint();if(!x)return;const e=pvCheck(x);if(e
 /* יומן פעולות */
 function vLog(){const L=lg();if(!L.length)return'<div class="card empty">אין עדיין פעולות.</div>';
  const rows=L.slice(0,300).map(l=>{const p=pack(l.p),c=p&&cust(p.c),rs=['use','load','void','adj'].includes(l.k)&&!l.void&&(l.k==='use'||l.k==='load'||mgr());
-  return`<tr class="${l.void?'sp-void':''}"><td>${esc(ts(l.at))}</td><td>${esc((c||{}).n||'?')}</td><td>${esc(p?tn(p.t):'')}</td><td>${esc(kn(l))}</td><td>${l.k==='use'&&l.size?esc(PN[l.paper]||''):'—'}</td><td class="n">${amtOf(l)}</td><td>${esc(l.note)}</td><td>${l.void?'<span class="tag t4">בוטל</span>':(l.k==='use'&&mgr()&&!expd(p||{})?`<button class="btn g" data-a="spVoid" data-id="${esc(l.id)}">ביטול</button>`:'')}${rs?`<button class="btn g" data-a="spResend" data-id="${esc(l.id)}" data-k="${esc(l.k)}" aria-label="שלח מייל ללקוח">✉️</button>`:''}</td></tr>`}).join('');
+  return`<tr class="${l.void?'sp-void':''}"><td>${esc(ts(l.at))}</td><td>${esc((c||{}).n||'?')}</td><td>${esc(p?tn(p.t):'')}</td><td>${esc(kn(l))}</td><td>${l.k==='use'&&l.size?esc(PN[l.paper]||''):'—'}</td><td class="n">${amtOf(l)}</td><td>${esc(l.note)}</td><td>${l.void?'<span class="tag t4">בוטל</span>':(l.k==='use'&&mgr()&&!expd(p||{})?`<button class="btn g" data-a="spVoid" data-id="${esc(l.id)}">ביטול</button>`:'')}${rs?sendBtns(l.k,l.id,0,1):''}</td></tr>`}).join('');
  return`<div class="card"><h3>יומן פעולות</h3><div class="tw"><table class="sp-h"><tr><th>זמן</th><th>לקוח</th><th>חבילה</th><th>פעולה</th><th>נייר</th><th>סכום</th><th>הערה</th><th></th></tr>${rows}</table></div>${L.length>300?'<p class="note">מוצגות 300 הפעולות האחרונות.</p>':''}</div>`}
 ACT.spVoid=el=>{const id=el.dataset.id;if(!mgr()||!ID.test(id))return;const lo=lg().find(x=>x.id===id),po=lo&&pack(lo.p);if(po&&expd(po))return toast(EXPM);
  ask('לבטל את הפעולה? הסכום יוחזר ליתרת החבילה.',async()=>{closeDlg();const r=await API.void({l:id});if(!r.ok)return toast('הביטול נכשל: '+r.msg);const mm=(r.r||{}).mail;await load(1);toast('הפעולה בוטלה'+mailSfx(mm));rerender();mailDraft(mm)},'בטל פעולה')};
@@ -354,7 +359,7 @@ function vRep(){const c=cust(D.sel.rep);if(!c){D.tab='cust';return vCust()}
  const ok=L.filter(l=>!l.void&&l.k==='use'),used=ok.reduce((a,l)=>a+l.cost,0),bal=ps.filter(live).reduce((a,p)=>a+p.bal,0);
  const pr=ps.map(p=>`<tr><td>${esc(tn(p.t))}</td><td>${esc(p.start)}</td><td>${esc(p.exp)}</td><td class="n">${m(p.price)}</td><td class="n"><b>${m(p.bal)}</b></td><td>${esc(pkStatus(p)[0])}${p.wiped>0?' (נמחקו '+esc(m(p.wiped))+' בתום התוקף)':''}</td></tr>`).join('')||'<tr><td colspan="6">אין חבילות</td></tr>';
  const lr=L.map(l=>`<tr class="${l.void?'sp-void':''}"><td>${esc(ts(l.at))}</td><td>${esc(tn((pack(l.p)||{}).t))}</td><td>${esc(kn(l))}</td><td class="n">${amtOf(l)}</td><td>${esc(l.note)}</td></tr>`).join('')||'<tr><td colspan="5">אין פעולות</td></tr>';
- return`<div class="sp-acts"><button class="btn g" data-a="spTab" data-k="cust">→ חזרה ללקוחות</button><button class="btn g" data-a="spPdf">⬇️ PDF</button>${c.em&&!c.noMail?'<button class="btn g" data-a="spRepMail">✉️ שלח במייל</button>':''}${mgr()?`<button class="btn g" data-a="spLinkDlg" data-id="${esc(c.id)}">🔗 אזור אישי</button>`:''}</div>
+ return`<div class="sp-acts"><button class="btn g" data-a="spTab" data-k="cust">→ חזרה ללקוחות</button><button class="btn g" data-a="spPdf">⬇️ PDF</button>${sendBtns('rep',c.id,1)}${mgr()?`<button class="btn g" data-a="spLinkDlg" data-id="${esc(c.id)}">🔗 אזור אישי</button>`:''}</div>
  <div id="sp-rep"><div class="card"><h3>דו״ח פעילות – ${esc(c.n)}</h3><p class="note">${esc(c.ph||'—')} · ${esc(c.em||'—')}</p>
  <div class="sp-sum"><div><small>יתרה בחבילות פעילות</small><b>${m(bal)}</b></div><div><small>סך הכול נוצל</small><b>${m(used)}</b></div></div>
  <div class="sp-acts">${links(c,repMsg(c))}</div></div>
@@ -376,8 +381,16 @@ function vTypes(){const T=types();
  return`<form class="card" data-f="spItem"><h3>🧩 מוצר או סוג פעילות חדש</h3><p class="note">A5, כרטיסי ביקור, בנרים, סריקה, למינציה ועוד. נבחרים במסך "הדפסה" ומחויבים מיתרת החבילה.</p>
  ${fld('שם','n','','text','required maxlength="60"')}${fl('מחיר ₪','price','')}<label class="f"><span>חיוב</span><select name="mode">${mo('page')}</select></label><label class="f"><span>שייך לחבילה</span><select name="pk">${pkO('')}</select></label><button class="btn w">➕ הוסף</button></form>
  <div class="card"><h3>המוצרים וסוגי הפעילות</h3>${irows}</div>
+ ${pListCard()}
  <form class="card" data-f="spType"><h3>➕ סוג חבילה חדש</h3><input type="hidden" name="key" value="">${fld('שם','n','','text','required maxlength="60" placeholder="למשל: חבילת מודעות A4"')}${fl('מחיר (ללא מע״מ)','price','')}${fl('תשלומים','pay','10')}${fl('A4 צבע ₪','c','','ריק = לא כלול')}${fl('A4 ש״ל ₪','b','','ריק = לא כלול')}
  <button class="btn w">הוסף סוג חבילה</button><p class="note">A3 מחושב כפול מ־A4 אלא אם הוגדר מחיר A3. שינוי מחיר משפיע רק על מכירות חדשות והדפסות, לא על יתרות קיימות.</p></form>`+rows+vImport()}
+function pListCard(){const co=custs().map(c=>`<option value="${esc(c.id)}">${esc(c.n)}</option>`).join('');
+ if(!co)return'<div class="card"><h3>📤 שלח מחירון ללקוח</h3><div class="empty">אין לקוחות ברשימה</div></div>';
+ const to=Object.entries(types()).map(([k,v])=>`<option value="${esc(k)}">${esc(v.n)}</option>`).join('');
+ return`<div class="card"><h3>📤 שלח מחירון ללקוח</h3><p class="note">הנמען הוא הלקוח שנבחר (המייל או הטלפון שבכרטיס שלו).</p>
+ <label class="f"><span>לקוח</span><select id="sp-plc">${co}</select></label><label class="f"><span>סוג חבילה</span><select id="sp-plt"><option value="">כל החבילות</option>${to}</select></label>
+ <label class="f"><span>הנחה באחוזים (אופציונלי)</span><input id="sp-pld" inputmode="decimal" dir="ltr" maxlength="5"></label>
+ <div class="sp-acts"><button class="btn g" data-a="spPlSend" data-ch="mail">✉️ שלח במייל</button><button class="btn sp-wa" data-a="spPlSend" data-ch="wa">💬 שלח בוואטסאפ</button></div></div>`}
 FRM.spType=async form=>{const f=fd(form),n=String(f.n||'').trim();if(!n)return toast('יש להזין שם');
  const g=k=>{const v=num(f[k]);return v},isNew=!f.key,key=isNew?rid('t'):f.key;if(!ID.test(key))return;
  const v={n,price:g('price'),pay:g('pay')==null?1:Math.max(1,Math.round(g('pay'))),c:g('c'),b:g('b'),a3c:g('a3c'),thin:g('thin')==null?(isNew?0.2:0):g('thin'),thick:g('thick')==null?(isNew?0.5:0):g('thick'),ic:String(f.ic||'').trim(),col:f.col||COLS[Object.keys(types()).length%COLS.length]};
@@ -416,9 +429,14 @@ ACT.spImp=async()=>{if(!mgr())return;const md=document.querySelector('#sp-impm')
  await load(1);toast('הייבוא הסתיים');rerender()};
 
 /* ---------- מייל ללקוח: תשובת הפעולה (mail) – אוטומטי / לשאול / כבוי ---------- */
-const MW={'no-addr':'ללקוח אין כתובת מייל','no-mail':'ללקוח מסומן "בלי מיילים"','no-cust':'הלקוח לא נמצא'};
+const MW={'ch-none':'ערוץ הלקוח הוא "בלי"','no-addr':'ללקוח אין כתובת מייל','no-mail':'ללקוח מסומן "בלי מיילים"','no-cust':'הלקוח לא נמצא'};
+const WW={'no-tpl':'אין תבנית וואטסאפ מאושרת','no-wa':'וואטסאפ העסק לא מחובר','no-token':'וואטסאפ העסק לא מחובר','no-phone':'אין מספר טלפון ללקוח','stopped':'השליחה האוטומטית נעצרה','limit':'הגעת למכסה היומית','no-link':'אין קישור פעיל לאזור האישי','wa-rejected':'וואטסאפ דחה את ההודעה','wa-quota':'מכסת וואטסאפ מלאה','wa-network':'תקלת רשת בוואטסאפ','wa-timeout':'וואטסאפ לא ענה בזמן'};
+/* תיאור קצר של תשובת שליחה: איפה נשלח, ואם הייתה נפילה למייל */
+function viaTxt(o){const v=String(o&&o.via||''),w=/^wa/.test(v),ml=/gmail|smtp/.test(v);
+ let t=w&&ml?'בוואטסאפ ובמייל':w?'בוואטסאפ':'במייל';
+ if(o&&o.fb)t='במייל (לא נשלח בוואטסאפ: '+(WW[o.wa&&o.wa.why]||(o.wa&&o.wa.why)||'לא ידוע')+')';return t}
 function mailSfx(mm){if(!mm||typeof mm!=='object')return'';
- if(mm.st==='sent')return' · נשלח מייל ללקוח';
+ if(mm.st==='sent')return mm.via&&(/wa/.test(mm.via)||mm.fb)?' · נשלח ללקוח '+viaTxt(mm):' · נשלח מייל ללקוח';
  if(mm.st==='ask')return' · המייל מחכה לאישור שלך';
  if(mm.st==='none')return MW[mm.why]?' · לא נשלח מייל: '+MW[mm.why]:'';
  if(mm.st==='fail'||mm.st==='bad'||mm.st==='err')return' · המייל לא נשלח (אפשר לשלוח שוב מהיומן)';
@@ -426,11 +444,12 @@ function mailSfx(mm){if(!mm||typeof mm!=='object')return'';
 function mailDraft(mm){if(!mm||mm.st!=='ask'||!ID.test(String(mm.l||''))||!['use','load','void','adj'].includes(mm.kind))return;
  D.sel.draft={kind:mm.kind,l:mm.l,reqId:rid('s'),subj:String(mm.subj||''),text:String(mm.text||''),res:'',busy:0};draftDlg()}
 function draftDlg(){const d=D.sel.draft;if(!d)return;
- dlg(`<h3>✉️ מייל ללקוח – אישור לפני שליחה</h3><p class="note">נושא: <b>${esc(d.subj)}</b></p><div class="sp-draft" id="sp-dtx">${esc(d.text)}</div><div class="sp-pv" id="sp-dres">${esc(d.res)}</div>
+ dlg(`<h3>✉️ הודעה ללקוח – אישור לפני שליחה</h3><p class="note">נושא: <b>${esc(d.subj)}</b></p><div class="sp-draft" id="sp-dtx">${esc(d.text)}</div><div class="sp-pv" id="sp-dres">${esc(d.res)}</div>
  <div class="sp-acts"><button class="btn w" data-a="spDraftSend"${d.busy?' disabled':''}>${d.busy?'שולח…':'שלח'}</button><button class="btn g" data-a="spDraftSkip">אל תשלח</button></div>`)}
 function sendMsg(r){if(!r.ok)return{done:0,msg:'השליחה נכשלה: '+r.msg};const o=r.r||{};
- if(o.st==='sent')return{done:1,msg:'המייל נשלח ללקוח'};if(o.st==='dup')return{done:1,msg:'המייל כבר נשלח'};
- if(o.st==='none')return{done:1,msg:'לא נשלח: '+(MW[o.why]||'אין כתובת מייל ללקוח')};
+ if(o.st==='sent')return{done:1,msg:(o.via&&(/wa/.test(o.via)||o.fb)?'ההודעה נשלחה ללקוח '+viaTxt(o):'המייל נשלח ללקוח')};if(o.st==='dup')return{done:1,msg:'ההודעה כבר נשלחה'};
+ if(o.st==='none')return{done:1,msg:'לא נשלח: '+(MW[o.why]||(o.why==='ch-none'?'ערוץ הלקוח הוא "בלי"':o.why==='no-link'?'אין קישור פעיל – צרו קישור קודם':'אין כתובת מייל ללקוח'))};
+ if(o.st==='fail'&&o.wa&&o.wa.why)return{done:0,retry:1,msg:'השליחה נכשלה (וואטסאפ: '+(WW[o.wa.why]||o.wa.why)+')'};
  return{done:0,retry:1,msg:'השליחה נכשלה – אפשר לנסות שוב'}}
 ACT.spDraftSend=async()=>{const d=D.sel.draft;if(!d||d.busy)return;d.busy=1;d.res='';draftDlg();
  const r=await API.send({kind:d.kind,l:d.l,reqId:d.reqId});d.busy=0;const x=sendMsg(r);
@@ -438,6 +457,28 @@ ACT.spDraftSend=async()=>{const d=D.sel.draft;if(!d||d.busy)return;d.busy=1;d.re
  if(x.done){D.sel.draft=null;closeDlg();toast(x.msg);return}
  d.res=x.msg;draftDlg()};
 ACT.spDraftSkip=()=>{D.sel.draft=null;closeDlg();toast('המייל לא נשלח')};
+/* שליחה ידנית: "שלח במייל" (spSend ch:'mail') ו"שלח בוואטסאפ" (spSend op:'text' -> קישור wa.me) */
+const sendBtns=(k,id,cu,short)=>{const a=`data-k="${esc(k)}" data-id="${esc(id)}"${cu?' data-cu="1"':''}`;
+ return`<button class="btn g" data-a="spSendMail" ${a} aria-label="שלח במייל">${short?'✉️':'✉️ שלח במייל'}</button><button class="btn sp-wa" data-a="spSendWa" ${a} aria-label="שלח בוואטסאפ">${short?'💬':'💬 שלח בוואטסאפ'}</button>`};
+const SK=['use','load','void','adj','rep','link'];
+function waGo(o){const w=String(o.wa||'');const u='https://wa.me/'+(/^\d{8,15}$/.test(w)?w:'')+'?text='+encodeURIComponent(String(o.text||''));
+ try{const C=window.Capacitor;if(C&&C.isNativePlatform&&C.isNativePlatform()){window.open(u,'_system');return}
+  const x=window.open(u,'_blank');if(x){try{x.opener=null}catch(e){}return}}catch(e){}
+ dlg(`<h3>💬 שליחה בוואטסאפ</h3><p class="note">הדפדפן חסם פתיחה אוטומטית. לחצו כדי לפתוח את וואטסאפ עם ההודעה.</p><div class="sp-acts"><a class="btn sp-wa" target="_blank" rel="noopener" href="${esc(u)}">פתח וואטסאפ</a><button class="btn g" data-a="closeDlg">סגור</button></div>`)}
+async function manual(wa,d,el){if(el)el.disabled=true;
+ try{const r=await API.send(wa?Object.assign({op:'text'},d):Object.assign({ch:'mail'},d));
+  if(!wa)return toast(sendMsg(r).msg);
+  if(!r.ok)return toast('השליחה נכשלה: '+r.msg);const o=r.r||{};
+  if(o.st==='none')return toast(sendMsg(r).msg);
+  if(o.st!=='text'||!o.text)return toast('לא התקבל נוסח הודעה');
+  waGo(o);if(!/^\d{8,15}$/.test(String(o.wa||'')))toast('אין מספר טלפון תקין בכרטיס הלקוח – בחרו איש קשר בוואטסאפ')}
+ finally{if(el)try{el.disabled=false}catch(e){}}}
+function sendBy(wa,el){const k=el.dataset.k,id=el.dataset.id;if(!SK.includes(k)||!ID.test(id||''))return;if(['link','pl'].includes(k)&&!mgr())return;
+ return manual(wa,el.dataset.cu?{kind:k,c:id}:{kind:k,l:id},el)}
+ACT.spSendMail=el=>sendBy(false,el);ACT.spSendWa=el=>sendBy(true,el);
+ACT.spPlSend=el=>{if(!mgr())return;const c=(document.querySelector('#sp-plc')||{}).value,t=(document.querySelector('#sp-plt')||{}).value||'',ds=String((document.querySelector('#sp-pld')||{}).value||'').trim();
+ if(!ID.test(c||''))return toast('בחרו לקוח');const d={kind:'pl',c,t};if(ds!==''){const v=num(ds);if(v==null||isNaN(v)||v<0||v>100)return toast('הנחה צריכה להיות בין 0 ל־100');d.d=v}
+ return manual(el.dataset.ch==='wa',d,el)};
 ACT.spResend=async el=>{const id=el.dataset.id,k=el.dataset.k;if(!ID.test(id||'')||!['use','load','void','adj'].includes(k))return;el.disabled=true;
  try{const r=await API.send({kind:k,l:id});toast(sendMsg(r).msg)}finally{el.disabled=false}};
 ACT.spRepMail=async el=>{const c=cust(D.sel.rep);if(!c)return;el.disabled=true;
@@ -450,6 +491,7 @@ function lkDlg(){const L=D.sel.lk;if(!L)return;const c=cust(L.c);if(!c)return;co
  dlg(`<h3>🔗 אזור אישי – ${esc(c.n)}</h3><p class="note">${L.st==null?'בודק…':L.st>0?'קישורים פעילים: '+L.st:'אין קישור פעיל'}</p>${L.msg?`<p class="sp-pv">${esc(L.msg)}</p>`:''}
  ${L.url?`<label class="f"><span>הקישור (מוצג פעם אחת, אחר כך אי אפשר לראות אותו שוב)</span><input class="sp-url" readonly value="${esc(L.url)}"></label><div class="sp-acts">${copyBtn(L.url).replace('העתק הודעה','העתק קישור')}${links(c,msg)}</div>`:''}
  <div class="sp-acts"><button class="btn" data-a="spLkDo" data-op="make"${b}>צור קישור</button><button class="btn" data-a="spLkDo" data-op="mk-send"${b}${canMail?'':' disabled'}>צור קישור ושלח במייל</button></div>
+ <div class="sp-acts">${sendBtns('link',c.id,1)}</div><p class="note">השליחה הידנית דורשת קישור פעיל (לחצו "צור קישור" קודם).</p>
  ${canMail?'':'<p class="note">לשליחה במייל צריך כתובת אימייל בכרטיס הלקוח, והלקוח לא מסומן "בלי מיילים".</p>'}
  <div class="sp-acts"><button class="btn g" data-a="spLkDo" data-op="renew"${b}>קישור חדש (מבטל את הקודמים)</button><button class="btn r" data-a="spLkDo" data-op="void"${b}>בטל את כל הקישורים</button></div>
  <button class="btn g w" data-a="closeDlg">סגור</button>`)}
@@ -471,6 +513,10 @@ ACT.spLkDo=el=>{const op=el.dataset.op;if(!['make','mk-send','renew','void'].inc
 
 /* ---------- הגדרות מייל / Gmail (מנהל) ---------- */
 const MK=[['use','הדפסה'],['load','מכירת חבילה'],['void','ביטול הדפסה'],['adj','תיקון או העברת יתרה'],['low','תזכורת: יתרה נמוכה'],['exp','תזכורת: תפוגה קרובה']];
+const WK=MK.concat([['rep','דוח פעילות'],['link','קישור לאזור אישי'],['pl','מחירון']]);
+const WP=['n','biz','link','tn','bal','exp','what','amt','pct','days','tot','used','pl'];
+const WN=/^[a-z0-9_]{1,512}$/,WL=/^[a-z]{2,3}(_[A-Za-z]{2})?$/;
+const waTpl=k=>{const t=D.cfg&&D.cfg.wa&&D.cfg.wa.tpl&&D.cfg.wa.tpl[k];return t&&typeof t==='object'?{n:String(t.n||''),lang:String(t.lang||''),p:Array.isArray(t.p)?t.p.join(','):''}:{n:'',lang:'',p:''}};
 const MI=[['bal','היתרה'],['hist','היסטוריה אחרונה'],['exp','תוקף החבילה'],['link','קישור לאזור האישי (אם נוצר ללקוח)']];
 const MDEF={modes:{use:'ask',load:'ask',void:'ask',adj:'ask',low:'off',exp:'off'},inc:{bal:true,hist:true,exp:true,link:true},name:''};
 function mailCfg(){const x=(D.cfg&&D.cfg.mail)||{},o={modes:{},inc:{},name:typeof x.name==='string'?x.name:''};
@@ -488,13 +534,21 @@ function vMail(){if(!mgr())return'<div class="empty">הגדרות מייל זמ�
  <p class="note">המיילים ללקוחות יוצאו מהכתובת שתחברו. החיבור נפתח בדפדפן של הטלפון; אחרי האישור חזרו לאפליקציה ולחצו "רענון".</p>
  <div class="sp-acts"><button class="btn w" data-a="spGmCon"${bz}>${gm?'חבר מחדש':'חבר Gmail'}</button><button class="btn g" data-a="spGmRef"${bz}>רענון</button>
  <button class="btn g" data-a="spGmTest"${bz}${gm&&gm.st==='ok'?'':' disabled'}>שלח מייל בדיקה</button>${gm?`<button class="btn r" data-a="spGmOff"${bz}>נתק</button>`:''}</div></div>
- <form class="card" data-f="spMailSave"><h3>מתי לשלוח מייל ללקוח</h3><p class="note">"לשאול" – אחרי הפעולה תוצג טיוטה ותאשרו לפני שליחה. לא נשלח מייל ללקוח שמסומן "בלי מיילים" או בלי כתובת אימייל.</p>
+ <form class="card" data-f="spMailSave"><h3>הודעות ללקוח</h3><p class="note">המצבים חלים על כל הערוצים (מייל / וואטסאפ): הם קובעים אם הודעה יוצאת, וערוץ הלקוח (בכרטיס הלקוח) קובע לאן. "לשאול" – אחרי הפעולה תוצג טיוטה ותאשרו לפני שליחה. לא נשלח מייל ללקוח שמסומן "בלי מיילים" או בלי כתובת אימייל.</p>
  ${MK.map(([k])=>sel(k,mc.modes[k])).join('')}<h3 style="margin-top:12px">מה לכלול במייל</h3>${MI.map(([k,t])=>`<label class="sp-cb"><input type="checkbox" name="i_${k}" value="1"${mc.inc[k]?' checked':''}><span>${esc(t)}</span></label>`).join('')}
- ${fld('שם השולח (אופציונלי)','name',mc.name,'text','maxlength="60" placeholder="ברירת מחדל: שם העסק"')}<button class="btn w">שמור הגדרות מייל</button></form>`}
+ ${fld('שם השולח (אופציונלי)','name',mc.name,'text','maxlength="60" placeholder="ברירת מחדל: שם העסק"')}
+ <h3 style="margin-top:12px">תבנית וואטסאפ לכל סוג הודעה</h3><p class="note">שם התבנית כפי שאושרה ב-Meta (אותיות קטנות באנגלית, ספרות וקו תחתי). בלי תבנית מאושרת לסוג ההודעה – נשלח מייל במקום (אם יש ללקוח כתובת). פרמטרים (אופציונלי): רשימה מופרדת בפסיקים לפי סדר {{1}},{{2}}… מתוך: ${WP.join(', ')}. ריק = סדר ברירת המחדל.</p>
+ ${WK.map(([k,t])=>{const w=waTpl(k);return`<div class="sp-wt"><b>${esc(t)}</b>${fld('שם התבנית','wn_'+k,w.n,'text','dir="ltr" maxlength="80" placeholder="למשל: sp_print"')}${fld('שפה','wl_'+k,w.lang,'text','dir="ltr" maxlength="6" placeholder="he"')}${fld('פרמטרים','wp_'+k,w.p,'text','dir="ltr" maxlength="120" placeholder="n,what,amt,bal,exp,biz"')}</div>`}).join('')}
+ <button class="btn w">שמור הגדרות הודעות</button></form>`}
 FRM.spMailSave=async form=>{if(!mgr())return;const f=fd(form),mc={modes:{},inc:{},name:String(f.name||'').trim()};
  if(mc.name.length>60||/[\r\n<>"\\]/.test(mc.name))return toast('שם השולח לא תקין (בלי < > " \\ ועד 60 תווים)');
  MK.forEach(([k])=>{mc.modes[k]=f['m_'+k]});MI.forEach(([k])=>{mc.inc[k]=f['i_'+k]==='1'});
- const r=await API.cfgMail(mc);if(!r.ok)return toast('השמירה נכשלה: '+r.msg);await load(1);toast('הגדרות המייל נשמרו');rerender()};
+ const tpl={};
+ for(const[k,t]of WK){const n=String(f['wn_'+k]||'').trim();if(!n)continue;if(!WN.test(n))return toast('שם תבנית לא תקין ('+t+'): אותיות קטנות באנגלית, ספרות וקו תחתי בלבד');
+  const o={n},lg2=String(f['wl_'+k]||'').trim();if(lg2){if(!WL.test(lg2))return toast('שפה לא תקינה ('+t+'), למשל he');o.lang=lg2}
+  const ps=String(f['wp_'+k]||'').split(',').map(x=>x.trim()).filter(Boolean);if(ps.length){if(ps.length>10||ps.some(x=>!WP.includes(x)))return toast('פרמטר לא מוכר ('+t+')');o.p=ps}
+  tpl[k]=o}
+ const r=await API.cfgMsg(mc,{tpl});if(!r.ok)return toast('השמירה נכשלה: '+r.msg);await load(1);toast('הגדרות ההודעות נשמרו');rerender()};
 const inMail=()=>isBk()&&D.tab==='mail';
 async function gmDo(busy,fn){if(D.gmBusy||!mgr()||!on())return;D.gmBusy=busy;D.gmMsg='';if(inMail())rerender();
  try{await fn()}finally{D.gmBusy='';if(inMail()&&!dOpen())rerender()}}

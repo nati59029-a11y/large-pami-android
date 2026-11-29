@@ -90,7 +90,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let { ctx: cm, page: pm } = await open(`mgr${R}@x.co`, 'mgr');
   // spSend מדומה (שליחה בפועל מחוץ לטווח): התשובה נקבעת בבדיקה
   let sendMode = 'sent'; const sendReqs = [];
-  await pm.route('**/spSend', async (route) => { const b = JSON.parse(route.request().postData() || '{}').data || {}; sendReqs.push(b); const r = sendMode === 'fail' ? { st: 'fail' } : { st: sendMode }; await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: Object.assign({ ok: true }, r) }) }); });
+  await pm.route('**/spSend', async (route) => { const b = JSON.parse(route.request().postData() || '{}').data || {}; sendReqs.push(b); const r = sendMode === 'fail' ? { st: 'fail' } : sendMode === 'text' ? { st: 'text', kind: b.kind, text: 'שלום, בדיקה', wa: '972501234567', ch: 'wa' } : sendMode === 'wafb' ? { st: 'sent', via: 'smtp', fb: true, wa: { ok: false, why: 'no-tpl' } } : { st: sendMode }; await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: Object.assign({ ok: true }, r) }) }); });
   await view(pm, 'more'); await wait(pm, 1200);
   st = await pm.evaluate(() => ({ menu: document.body.innerHTML.includes('data-v="sp"'), on: SP.on() }));
   check('3 מנהל: כפתור "ספיישל פרינט" בתפריט "עוד"', st.menu && st.on, st);
@@ -185,7 +185,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // הגדרות מייל
   await tab(pm, 'mail'); await until(pm, () => !document.querySelector('#sp-gmb'), 30); t = await body(pm);
-  check('19 מסך מייל: מצב Gmail "לא מחובר" (או "לא הוגדר בשרת"), מצבים לכל פעולה ותוכן כולל מתג קישור', /לא מחובר|עדיין לא הוגדר/.test(t) && /מתי לשלוח מייל/.test(t) && /קישור לאזור האישי/.test(t), t.slice(0, 300));
+  check('19 מסך מייל: מצב Gmail "לא מחובר" (או "לא הוגדר בשרת"), מצבים לכל פעולה ותוכן כולל מתג קישור', /לא מחובר|עדיין לא הוגדר/.test(t) && /הודעות ללקוח/.test(t) && /קישור לאזור האישי/.test(t), t.slice(0, 300));
   await shot(pm, '04-הגדרות-מייל-360');
   await pm.click('[data-a=spGmCon]'); await until(pm, () => !!(window.__opened || []).length || !!document.querySelector('#sp-gmm'), 40); await wait(pm, 400);
   const op = await pm.evaluate(() => ({ opened: window.__opened || [], msg: (document.querySelector('#sp-gmm') || {}).innerText, href: location.href, ow: String(window.open).slice(0, 60) })); console.log('DBG', JSON.stringify(op));
@@ -243,6 +243,51 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await pm.fill('form[data-f=spType]:has(input[name=key][value=basic]) [name=price]', '810'); await pm.click('form[data-f=spType]:has(input[name=key][value=basic]) button.btn:not(.r)');
   let cf4 = null; for (let i = 0; i < 40 && !(cf4 && cf4.types); i++) { await sleep(250); cf4 = await getDoc(`b/spb${R}/spcfg/main`); }
   check('31א עריכת סוג חבילה: מפת הסוגים המלאה נשמרה (4 סוגים, basic=810), המוצר והמייל נשארו', !!cf4 && !!cf4.types && Object.keys(cf4.types).length === 4 && cf4.types.basic.price === 810 && cf4.types.inst.price === 4800 && !!cf4.items && cf4.mail.modes.use === 'auto', cf4 && cf4.types && Object.keys(cf4.types));
+
+  // ערוץ לקוח, שליחה ידנית, מחירון, תבניות וואטסאפ
+  await tab(pm, 'cust');
+  check('40 כרטיס לקוח: בחירת ערוץ (ברירת מחדל/מייל/וואטסאפ/שניהם/בלי) בהוספה', !!(await pm.$('form[data-f=spCustAdd] [name=ch]')) && (await pm.$$('form[data-f=spCustAdd] [name=ch] option')).length === 5, null);
+  await pm.fill('form[data-f=spCustAdd] [name=n]', 'דנה ערוץ'); await pm.fill('form[data-f=spCustAdd] [name=ph]', '050-1234567'); await pm.selectOption('form[data-f=spCustAdd] [name=ch]', 'wa'); await pm.click('form[data-f=spCustAdd] button.btn.w'); await wait(pm, 1500);
+  const dana = (await list(`b/spb${R}/spc`)).find((x) => x.d.n === 'דנה ערוץ');
+  check('41 לקוח חדש עם ערוץ וואטסאפ: ch נשמר בשרת', !!dana && dana.d.ch === 'wa', dana && dana.d);
+  await pm.click(`[data-a=spCustEd][data-id="${dana.id}"]`); await wait(pm, 400);
+  check('42 עריכת לקוח: הערוץ הנוכחי נבחר', (await pm.$eval('#dlg[open] [name=ch]', (e) => e.value)) === 'wa', null);
+  await pm.selectOption('#dlg[open] [name=ch]', 'both'); await pm.click('#dlg[open] form[data-f=spCustSave] button.btn.w'); await wait(pm, 1500);
+  check('43 עריכה: ch השתנה ל-both', ((await list(`b/spb${R}/spc`)).find((x) => x.id === dana.id) || { d: {} }).d.ch === 'both', null);
+  sendReqs.length = 0; sendMode = 'sent';
+  await pm.click(`[data-a=spSendMail][data-k=rep][data-id="${dana.id}"]`); await wait(pm, 800);
+  check('44 "שלח במייל": spSend kind=rep, ch=mail', sendReqs.some((r) => r.kind === 'rep' && r.c === dana.id && r.ch === 'mail' && !r.op), sendReqs);
+  sendMode = 'wafb'; await pm.click(`[data-a=spSendMail][data-k=rep][data-id="${dana.id}"]`); await wait(pm, 800);
+  const fbT = await lastToast(pm);
+  check('45 תשובת נפילה: מוצג שנשלח מייל והסיבה לווצאפ', /במייל/.test(fbT) && /תבנית/.test(fbT), fbT);
+  sendMode = 'text'; sendReqs.length = 0; await pm.evaluate(() => { window.__opened.length = 0; });
+  await pm.click(`[data-a=spSendWa][data-k=rep][data-id="${dana.id}"]`); await wait(pm, 800);
+  const wo = await pm.evaluate(() => window.__opened.slice());
+  check('46 "שלח בוואטסאפ": spSend op=text ונפתח wa.me עם המספר והטקסט', sendReqs.some((r) => r.op === 'text' && r.kind === 'rep' && r.c === dana.id && !r.ch) && wo.some((u) => u.startsWith('https://wa.me/972501234567?text=' + encodeURIComponent('שלום, בדיקה'))), { sendReqs, wo });
+  if (await pm.$('#dlg[open]')) await pm.click('[data-a=closeDlg]');
+  await tab(pm, 'log');
+  check('47 יומן: שני כפתורי שליחה בשורה', !!(await pm.$('table.sp-h [data-a=spSendMail]')) && !!(await pm.$('table.sp-h [data-a=spSendWa]')), null);
+  await tab(pm, 'types'); sendReqs.length = 0; sendMode = 'sent';
+  await pm.selectOption('#sp-plc', dana.id); await pm.fill('#sp-pld', '10'); await pm.click('[data-a=spPlSend][data-ch=mail]'); await wait(pm, 800);
+  check('48 מחירון: spSend kind=pl עם לקוח, ch=mail והנחה', sendReqs.some((r) => r.kind === 'pl' && r.c === dana.id && r.ch === 'mail' && r.d === 10 && r.t === ''), sendReqs);
+  sendMode = 'text'; sendReqs.length = 0; await pm.click('[data-a=spPlSend][data-ch=wa]'); await wait(pm, 800);
+  check('49 מחירון בוואטסאפ: op=text', sendReqs.some((r) => r.kind === 'pl' && r.op === 'text'), sendReqs);
+  if (await pm.$('#dlg[open]')) await pm.click('[data-a=closeDlg]');
+  sendMode = 'sent';
+  await tab(pm, 'cust'); await pm.click(`[data-a=spLinkDlg][data-id="${dana.id}"]`); await wait(pm, 800);
+  check('50 קישור לאזור אישי: שני כפתורי שליחה ידנית', !!(await pm.$('#dlg[open] [data-a=spSendMail][data-k=link]')) && !!(await pm.$('#dlg[open] [data-a=spSendWa][data-k=link]')), null);
+  await pm.click('[data-a=closeDlg]');
+  await tab(pm, 'mail'); await until(pm, () => !document.querySelector('#sp-gmb'), 30);
+  await pm.fill('form[data-f=spMailSave] [name=wn_use]', 'sp_print'); await pm.fill('form[data-f=spMailSave] [name=wp_use]', 'n,what,amt,bal,exp,biz');
+  await pm.evaluate(() => { window.__toasts.length = 0; });
+  await pm.click('form[data-f=spMailSave] button.btn.w'); await until(pm, () => window.__toasts.some((x) => /הגדרות ההודעות נשמרו/.test(x)));
+  const cfw = await getDoc(`b/spb${R}/spcfg/main`);
+  check('51 הגדרות: תבנית וואטסאפ נשמרה (שם ופרמטרים), והמצבים נשארו', !!cfw && !!cfw.wa && cfw.wa.tpl.use.n === 'sp_print' && Object.keys(cfw.wa.tpl.use.p || {}).length === 6 && cfw.mail && cfw.mail.modes.use === 'auto', cfw && cfw.wa);
+  await pm.fill('form[data-f=spMailSave] [name=wn_use]', 'Bad Name'); await pm.click('form[data-f=spMailSave] button.btn.w'); await wait(pm, 500);
+  check('52 שם תבנית לא תקין נדחה בלקוח', /שם תבנית לא תקין/.test(await lastToast(pm)), await lastToast(pm));
+  await pm.fill('form[data-f=spMailSave] [name=wn_use]', 'sp_print');
+  await shot(pm, '10-הודעות-ללקוח-360');
+  await tab(pm, 'types'); await shot(pm, '10-מחירון-שליחה-360');
 
   // בלי חיבור: פעולות כסף חסומות, הנתונים לא משתנים
   const before = (await list(`b/spb${R}/spl`)).length;
