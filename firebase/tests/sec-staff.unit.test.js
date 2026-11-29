@@ -82,3 +82,20 @@ describe('סבב שינוי 2: שם המזכירה, "כן/לא", אריזת צי
     assert.deepEqual(S.unpack('garbage'), []);
   });
 });
+
+describe('בקשת המשתמש 29.11: "מפתח האפליקציה" מחוץ ללארג\' פעמי, שאלת וידוא', () => {
+  it('נוסחים: בלארג\' פעמי – "נתי"; בעסק אחר – "מפתח האפליקציה"', () => {
+    assert.equal(S.forBiz(S.NOEX, 'largpeami'), S.NOEX);
+    assert.equal(S.forBiz(S.NOEX, 'biz-x'), 'כרגע זה לא קיים. אם תרצה, כתוב לי בדיוק מה צריך ואשלח למפתח האפליקציה לבדוק אם זה אפשרי ומה העלויות.');
+    for (const t of [S.NOEX, S.NOEX_SENT, S.NOEX_SENT_APP, S.UNSURE, S.FEAT]) { const o = S.forBiz(t, 'biz-x'); assert.ok(!o.includes('נתי') && o.includes('מפתח האפליקציה'), o); }
+    assert.equal(S.PEND_MS, 30 * 60e3); assert.equal(S.PEND_KEEP, 7 * 864e5);
+  });
+  it('שאלת וידוא ותשובה לה', () => {
+    assert.equal(S.askOf('תוסיפו ייצוא לאקסל'), 'האם הכוונה לבקשה: "תוסיפו ייצוא לאקסל", או למשהו אחר?');
+    assert.ok(!S.askOf('ראו https://x.example/a ייצוא').includes('http'));
+    assert.ok(S.askOf('א'.repeat(200)).includes('…'));
+    for (const v of ['כן', 'כן, זה', 'זה', 'נכון', 'כן בדיוק']) assert.equal(S.confirmOf(v), 'yes', v);
+    for (const v of ['לא', 'משהו אחר', 'לא, משהו אחר', 'בקשה אחרת']) assert.equal(S.confirmOf(v), 'no', v);
+    assert.equal(S.confirmOf('תזכירי לי מחר'), '');
+  });
+});

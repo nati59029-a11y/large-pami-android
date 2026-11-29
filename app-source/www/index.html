@@ -4881,7 +4881,7 @@ function wvView(){const k=WVW.k,T=WVT[k]?WVT[k][0]:'',head=`<button class="btn g
  ואחרי שהמנהל מעדכן: stBy, stAt, note. רק מנהל משנה סטטוס ומוחק; העובד לא עורך ולא מוחק אחרי השליחה.
  התמונות מוקטנות במכשיר (fbShrink), נשמרות יחד כ-'PAGES:[...]' (כמו viewImg) ומפוצלות ל-appreq/{id}/p/{k}, עד CH תווים לחלק.
  הרשימה נטענת בלי התמונות; התמונות נטענות רק בלחיצה. */
-const ARS={new:['חדש','t2'],doing:['בטיפול','t1'],done:['טופל','t3'],rej:['נדחה','t4']},ARF=['uid','by','txt','t','st','stBy','stAt','note','np','src','fw'],ARMX=4;/* src:'sec' – בקשה שעובד שלח למזכירה בווצאפ/מייל; fw – מתי המנהל העביר לנתי ("שלח לנתי", secAppQ op:'fwd'; 29.11.2026) */
+const ARS={new:['חדש','t2'],doing:['בטיפול','t1'],done:['טופל','t3'],rej:['נדחה','t4']},ARF=['uid','by','txt','t','st','stBy','stAt','note','np','src','fw'],ARMX=4;/* src:'sec' – בקשה שעובד שלח למזכירה בווצאפ/מייל; fw – מתי המנהל העביר לנתי ("שלח למפתח האפליקציה", secAppQ op:'fwd'; 29.11.2026) */
 var AR={L:null,b:0,err:'',at:0,f:'',txt:'',pics:[],busy:0};
 const arNew=()=>((AR&&AR.L)||[]).filter(x=>x.st==='new').length;
 /* מונה "חדש" למנהל (בתפריט "עוד"): נטען לכל היותר פעם בדקה */
@@ -4898,10 +4898,10 @@ const arThumbs=()=>AR.pics.length?`<div class="row" style="flex-wrap:wrap;gap:8p
 function arListH(){const adm=fbAdmin(),L=AR.L;
  if(!L)return AR.err?`<div class="card"><p class="note" style="color:var(--bad)">${esc(AR.err)}</p><button class="btn g" data-a="arRefresh">נסה שוב</button></div>`:'<p class="note" style="padding:12px">טוען…</p>';
  const F=ARS[AR.f]?AR.f:'',S=F?L.filter(x=>x.st===F):L,chips=[['','הכול',L.length]].concat(Object.keys(ARS).map(k=>[k,ARS[k][0],L.filter(x=>x.st===k).length]));
- const card=x=>{const s=ARS[x.st],mine=x.uid===SY.uid,info=[x.stAt?'עודכן: '+tkDT(x.stAt)+(x.stBy?' · '+esc(x.stBy):''):'',x.note?'הערת המנהל: '+esc(x.note):'',x.src==='sec'?'התקבלה דרך המזכירה':'',x.fw?'נשלחה לנתי: '+tkDT(x.fw):''].filter(Boolean).join('<br>');
+ const card=x=>{const s=ARS[x.st],mine=x.uid===SY.uid,info=[x.stAt?'עודכן: '+tkDT(x.stAt)+(x.stBy?' · '+esc(x.stBy):''):'',x.note?'הערת המנהל: '+esc(x.note):'',x.src==='sec'?'התקבלה דרך המזכירה':'',x.fw?'נשלחה למפתח האפליקציה: '+tkDT(x.fw):''].filter(Boolean).join('<br>');
   return `<div class="card" style="${adm&&x.st==='new'?'border-color:var(--acc)':''}"><div class="row" style="justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span class="tag ${s[1]}">${s[0]}</span><span class="note" style="margin:0">${esc(x.by||'—')}${mine?' (אני)':''} · ${tkDT(x.t)}</span></div>
   <div style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px">${esc(x.txt)}</div>${info?`<p class="note" style="margin:6px 0 0;white-space:pre-wrap">${info}</p>`:''}
-  ${x.np||adm?`<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${x.np?`<button class="btn g" data-a="arImg" data-id="${esc(x.id)}">${icd('img')} תמונות</button>`:''}${adm&&!x.fw&&x.st!=='done'&&x.st!=='rej'?`<button class="btn g" data-a="arFwd" data-id="${esc(x.id)}">שלח לנתי</button>`:''}${adm?`<button class="btn" data-a="arSt" data-id="${esc(x.id)}">שנה סטטוס</button><button class="btn g" data-a="arDel" data-id="${esc(x.id)}" aria-label="מחק בקשה">${icd('trash')}</button>`:''}</div>`:''}</div>`};
+  ${x.np||adm?`<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${x.np?`<button class="btn g" data-a="arImg" data-id="${esc(x.id)}">${icd('img')} תמונות</button>`:''}${adm&&!x.fw&&x.st!=='done'&&x.st!=='rej'?`<span style="display:inline-flex;flex-direction:column;max-width:100%"><button class="btn g" data-a="arFwd" data-id="${esc(x.id)}">שלח למפתח האפליקציה</button><small class="note" style="margin:2px 0 0;font-size:.78rem">שליחת הבקשה למפתח האפליקציה, לבדיקת היתכנות ועלות כספית אם יש.</small></span>`:''}${adm?`<button class="btn" data-a="arSt" data-id="${esc(x.id)}">שנה סטטוס</button><button class="btn g" data-a="arDel" data-id="${esc(x.id)}" aria-label="מחק בקשה">${icd('trash')}</button>`:''}</div>`:''}</div>`};
  return `<div class="chips" style="margin:12px 0">${chips.map(c=>`<button class="chip ${c[0]===F?'on':''}" data-a="arF" data-v="${c[0]}">${c[1]}${c[2]?' ('+c[2]+')':''}</button>`).join('')}</div>
  ${AR.err?`<p class="note" style="color:var(--bad)">${esc(AR.err)}</p>`:''}${S.length?S.map(card).join(''):`<p class="note">${F?'אין בקשות בסטטוס הזה.':'עוד אין בקשות.'}</p>`}
  <button class="btn g w" data-a="arRefresh" style="margin-top:8px" ${AR.b?'disabled':''}>${AR.b?'טוען…':'רענן'}</button>`}
@@ -4938,9 +4938,9 @@ FRM.arSt=async f=>{const id=f.dataset.id,x=fd(f),st=ARS[x.st]?x.st:'',note=Strin
  const o={st,stBy:fbBy(),stAt:Date.now(),note},fields={},mask=[];for(const k in o){fields[k]=typeof o[k]==='number'?iv(o[k]):sv(o[k]);mask.push('updateMask.fieldPaths='+k)}
  try{await fsx('/appreq/'+id+'?'+mask.join('&')+'&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields})})}catch(e){if(b)b.disabled=false;return toast(tkErr(e))}
  const r=(AR.L||[]).find(z=>z.id===id);if(r)Object.assign(r,o);closeDlg();toast('✓ הסטטוס עודכן');arRe()};
-/* "שלח לנתי" (29.11.2026): המנהל מעביר את הבקשה לתור של נתי לבדיקה (השרת מעתיק טקסט, צילומים ופרטי חזרה לשולח) */
-ACT.arFwd=el=>{const x=(AR.L||[]).find(z=>z.id===el.dataset.id);if(!x||x.fw)return;ask('לשלוח את הבקשה לנתי לבדיקה?',async()=>{
- try{const r=await fnCall('secAppQ',{op:'fwd',id:x.id});x.fw=(r&&r.fw)||Date.now();toast('✓ נשלח לנתי')}catch(e){toast(e&&e.message||'השליחה נכשלה')}arRe()},'שלח')};
+/* "שלח למפתח האפליקציה" (29.11.2026): המנהל מעביר את הבקשה לתור של נתי לבדיקה (השרת מעתיק טקסט, צילומים ופרטי חזרה לשולח) */
+ACT.arFwd=el=>{const x=(AR.L||[]).find(z=>z.id===el.dataset.id);if(!x||x.fw)return;ask('לשלוח את הבקשה למפתח האפליקציה, לבדיקת היתכנות ועלות כספית אם יש?',async()=>{
+ try{const r=await fnCall('secAppQ',{op:'fwd',id:x.id});x.fw=(r&&r.fw)||Date.now();toast('✓ נשלח למפתח האפליקציה')}catch(e){toast(e&&e.message||'השליחה נכשלה')}arRe()},'שלח')};
 ACT.arDel=el=>{const x=(AR.L||[]).find(z=>z.id===el.dataset.id);if(!x)return;ask('למחוק את הבקשה לצמיתות?',async()=>{
  try{for(let k=0;k<x.np;k++)await fsx('/appreq/'+x.id+'/p/'+k,{method:'DELETE'});await fsx('/appreq/'+x.id,{method:'DELETE'});AR.L=(AR.L||[]).filter(z=>z.id!==x.id);toast('הבקשה נמחקה')}catch(e){toast(tkErr(e))}arRe()},'מחק')};
 /* ===== סגירת קופה – שלב 1 (בקשת בעל העסק 2.11.2026): זיהוי דוח Z והצהרת פתיחה, בדיקת מזומן, הכנסה להכנסות =====

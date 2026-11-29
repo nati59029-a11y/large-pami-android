@@ -183,7 +183,7 @@ async function secAppQ(request) {
   } else if (op === 'decide') {
     if (typeof input.ok !== 'boolean') throw bad('bad-ok', 'אישור או דחייה');
     const note = S.clean(input.note || '', 300);
-    k = 'req'; body = TXT[input.ok ? 'ok' : 'rej'] + (note ? '\n' + note : ''); up = { st: input.ok ? 'ok' : 'rej', note };
+    k = 'req'; body = S.forBiz(TXT[input.ok ? 'ok' : 'rej'], s0.get('biz')) + (note ? '\n' + note : ''); up = { st: input.ok ? 'ok' : 'rej', note }; // מחוץ ללארג' פעמי – "מפתח האפליקציה"
   } else if (op === 'close') {
     up = { st: 'closed' };
   }

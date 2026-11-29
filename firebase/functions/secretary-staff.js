@@ -146,7 +146,13 @@ async function run(db, m, o) {
   // only:'feat' (מספר המנהל): פריט פתוח רק לצילום בלי טקסט (תיקון בודק, ליקוי 3), בחלון o.imgMs
   const open = (!only || !String(m.text || '').trim()) && typeof st.q === 'string' && st.q && Number(st.qUntil) > now ? st.q : '';
   const openReq = open && st.qK === 'req' ? open : '';
-  const pend = isAdm && typeof st.pq === 'string' && st.pq && Number(st.pqUntil) > now ? st.pq : '';
+  // בקשה ממתינה של מנהל: pend – עד PEND_MS מ"כרגע זה לא קיים" (שולחים ישר); pold – אחרי זה ועד pqUntil (7 ימים) – רק אחרי שאלת וידוא.
+  // pc – נשאלה שאלת הווידוא (הטקסט שהמנהל כתב אז; '' = רק "כן"), מחכים לתשובה עד pcUntil
+  const pq = isAdm && typeof st.pq === 'string' && st.pq && Number(st.pqUntil) > now ? st.pq : '';
+  const pend = pq && now - (Number(st.pqT) || 0) <= S.PEND_MS ? pq : '';
+  const pold = pq && !pend ? pq : '';
+  const pc = pold && typeof st.pc === 'string' && Number(st.pcUntil) > now ? st.pc : null;
+  const T_ = (t) => S.forBiz(t, scope.bizId || ''); // מחוץ ללארג' פעמי – "מפתח האפליקציה" במקום "נתי"
   const text = S.clean(m.text, S.TXT_MAX);
   const getImgs = async () => { try { return m.imgs ? (await m.imgs()) || [] : []; } catch (e) { logger.warn('secretary-staff: image failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return []; } };
   const say = async (body, kind) => (await o.send(hello + '\n\n' + body, kind)) || {};
@@ -163,12 +169,13 @@ async function run(db, m, o) {
     if (!openReq || !m.imgs || !(now - (Number(st.qT) || 0) < (o.imgMs || IMG_MS))) return { pass: true };
     return (await more(true)) || { pass: true };
   }
-  if (only && o.pendOnly && !pend) return { pass: true };
+  if (only && o.pendOnly && !pq) return { pass: true };
   // סבב שינוי 2: ההודעה הבאה של המנהל אחרי "כרגע זה לא קיים" – הבקשה הממתינה נצרכת עכשיו (רק הודעה אחת)
   if (pend) await db.doc('sec_stq/' + key).set({ pq: FieldValue.delete(), pqT: FieldValue.delete(), pqUntil: FieldValue.delete() }, { merge: true });
+  const clearPq = () => db.doc('sec_stq/' + key).set({ pq: FieldValue.delete(), pqT: FieldValue.delete(), pqUntil: FieldValue.delete(), pc: FieldValue.delete(), pcUntil: FieldValue.delete() }, { merge: true });
   const toNati = async (details) => {
     const it = await newItem(db, Object.assign({}, m, { text: details }), 'req', now, await getImgs(), o);
-    const r = await say(S.NOEX_SENT, 'staffNoexSent');
+    const r = await say(T_(S.NOEX_SENT), 'staffNoexSent');
     await db.collection('sec_log').doc().set(slog('staffItem', m, 'req:' + it.id));
     return { handled: true, kind: 'req', item: it.id, sent: !!r.sent, att: it.ni > 0 };
   };
@@ -177,6 +184,30 @@ async function run(db, m, o) {
     if (yn === 'yes') return toNati(pend);
     if (yn === 'no') { const r = await say(S.NOEX_NO, 'staffNoexNo'); return { handled: true, kind: 'noexNo', sent: !!r.sent, att: false }; }
   }
+  // תשובה לשאלת הווידוא: "כן"/"זה" → לנתי (הבקשה + מה שנכתב אז); "לא"/"משהו אחר" → לא נשלח (ומה שנכתב אז – בקשה חדשה עם הנוסח הקבוע); אחר → הזרימה הרגילה
+  let answered = false;
+  if (pc !== null) {
+    answered = true;
+    const c = S.confirmOf(text);
+    if (c === 'yes') { await clearPq(); return toNati((pc ? pold + '\n' + pc : pold).slice(0, S.TXT_MAX)); }
+    if (c === 'no') {
+      await clearPq();
+      if (pc) {
+        await db.doc('sec_stq/' + key).set({ pq: pc, pqT: now, pqUntil: now + S.PEND_KEEP }, { merge: true });
+        const r = await say(T_(S.NOEX), 'staffNoex');
+        return { handled: true, kind: 'noex', sent: !!r.sent, att: false };
+      }
+      const r = await say(S.NOEX_NO, 'staffNoexNo'); return { handled: true, kind: 'noexNo', sent: !!r.sent, att: false };
+    }
+    await db.doc('sec_stq/' + key).set({ pc: FieldValue.delete(), pcUntil: FieldValue.delete() }, { merge: true });
+  }
+  const askIt = async (said) => {
+    await db.doc('sec_stq/' + key).set({ pc: said, pcUntil: now + S.PEND_MS }, { merge: true });
+    const r = await say(S.askOf(pold), 'staffNoexAsk');
+    return { handled: true, kind: 'noexAsk', sent: !!r.sent, att: false };
+  };
+  // בקשה ישנה (אחרי PEND_MS): "כן" – שאלת וידוא, לא שולחים ישר
+  if (pold && !answered && S.yesNo(text) === 'yes') return askIt('');
   // תיקון בודק (ליקוי 2): בקשת יומן ממספר המנהל – רק "כן"/"לא" מטופלים כאן; כל השאר ליומן כרגיל, בלי מודל הצוות
   if (o.ynOnly) return { pass: true };
   const tt = S.turnsOf(text);
@@ -186,6 +217,7 @@ async function run(db, m, o) {
   if (p.kind === 'other') return { pass: true };
   // פירוט אחרי "כרגע זה לא קיים": הבקשה הקודמת + ההודעה הזו → לנתי
   if (pend && (p.kind === 'feature' || (p.kind === 'app' && !p.sure))) return toNati((pend + '\n' + text).slice(0, S.TXT_MAX));
+  if (pold && !answered && (p.kind === 'feature' || (p.kind === 'app' && !p.sure))) return askIt(text);
   if (only) {
     if (!(isAdm && p.kind === 'feature')) return { pass: true };
   } else if (p.kind === 'app' && p.sure) {
@@ -195,8 +227,8 @@ async function run(db, m, o) {
   if (open) { const r = await more(!!openReq); if (r) return r; }
   // מנהל שמבקש משהו שלא קיים – הנוסח הקבוע, והבקשה נשמרת עד ההודעה הבאה שלו
   if (isAdm && p.kind === 'feature') {
-    await db.doc('sec_stq/' + key).set({ pq: text, pqT: now, pqUntil: now + S.PEND_MS }, { merge: true });
-    const r = await say(S.NOEX, 'staffNoex');
+    await db.doc('sec_stq/' + key).set({ pq: text, pqT: now, pqUntil: now + S.PEND_KEEP, pc: FieldValue.delete(), pcUntil: FieldValue.delete() }, { merge: true });
+    const r = await say(T_(S.NOEX), 'staffNoex');
     await db.collection('sec_log').doc().set(slog('staffNoex', m, ''));
     return { handled: true, kind: 'noex', sent: !!r.sent, att: false };
   }
@@ -209,7 +241,7 @@ async function run(db, m, o) {
     return { handled: true, kind: 'reqW', item: a.id, sent: !!r.sent, att: a.ni > 0 };
   }
   const it = await newItem(db, m, k, now, k === 'req' ? await getImgs() : [], o);
-  const r = await say(k === 'req' ? S.FEAT : S.UNSURE, k === 'req' ? 'staffReq' : 'staffQ');
+  const r = await say(T_(k === 'req' ? S.FEAT : S.UNSURE), k === 'req' ? 'staffReq' : 'staffQ');
   await db.collection('sec_log').doc().set(slog('staffItem', m, k + ':' + it.id));
   return { handled: true, kind: k, item: it.id, sent: !!r.sent, att: it.ni > 0 };
 }

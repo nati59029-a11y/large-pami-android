@@ -706,14 +706,15 @@ describe('29.11.2026 סבב שינוי 2: שם המזכירה (secPrefs idn) ו�
     GM.state.sec = (body) => (lastIsRes(body) ? { text: 'טקסט חופשי של המודל' } : { calls: [{ name: 'noFeature', args: { what: 'ייצוא לאקסל של דוח הספקים' } }] });
     const a = await call('secChat', M1, { text: 'תייצאי לי את דוח הספקים לאקסל' });
     assert.equal(a.status, 'OK', a.text);
-    assert.equal(a.result.reply, require('../functions/lib/sec-staff').NOEX);
+    const SS = require('../functions/lib/sec-staff');
+    assert.equal(a.result.reply, SS.forBiz(SS.NOEX, A)); assert.ok(a.result.reply.includes('מפתח האפליקציה'), 'מחוץ ללארג\' פעמי');
     assert.ok(!declNames(secReqs()[0]).includes('toNati'));
     assert.equal((await get(`b/${A}/sec_stq/c${M1}`)).pq, 'ייצוא לאקסל של דוח הספקים');
     GM.reset();
     GM.state.sec = (body) => (lastIsRes(body) ? { text: 'x' } : declNames({ body }).includes('toNati') ? { calls: [{ name: 'toNati', args: { details: 'קובץ אקסל עם שם ספק, יתרה ותאריך' } }] } : { text: 'לא הוצע' });
     const b = await call('secChat', M1, { text: 'כן, קובץ אקסל עם שם ספק, יתרה ותאריך' });
     assert.equal(b.status, 'OK', b.text);
-    assert.equal(b.result.reply, require('../functions/lib/sec-staff').NOEX_SENT_APP);
+    assert.equal(b.result.reply, SS.forBiz(SS.NOEX_SENT_APP, A));
     const L = await coll('sec_appq');
     assert.equal(L.length, 1); assert.equal(L[0].ch, 'app'); assert.equal(L[0].uid, M1); assert.equal(L[0].role, 'admin'); assert.equal(L[0].k, 'req'); assert.equal(L[0].biz, A);
     assert.match(L[0].txt, /ייצוא לאקסל של דוח הספקים\nקובץ אקסל עם שם ספק/);
@@ -727,5 +728,24 @@ describe('29.11.2026 סבב שינוי 2: שם המזכירה (secPrefs idn) ו�
     await call('secChat', M1, { text: 'כן' });
     assert.ok(!declNames(secReqs()[0]).includes('toNati'), 'מחוץ לחלון – לא מוצע');
     assert.equal((await coll('sec_appq')).length, 1);
+  });
+});
+
+describe('29.11.2026 בקשת המשתמש: בקשה ממתינה ישנה בצ\'אט – שאלת וידוא', () => {
+  it('"כן" אחרי 31 דקות → שאלה (בלי מודל); "כן, זה" → פריט לנתי; אחרי 7 ימים – שיחה רגילה', async () => {
+    await seed();
+    const SS = require('../functions/lib/sec-staff');
+    await setDoc(`b/${A}/sec_stq/c${M1}`, { pq: 'ייצוא לאקסל', pqT: Date.now() - 31 * 60e3, pqUntil: Date.now() + SS.PEND_KEEP });
+    GM.state.sec = () => ({ text: 'מהמודל' });
+    const a = await call('secChat', M1, { text: 'כן' });
+    assert.equal(a.status, 'OK', a.text); assert.equal(a.result.reply, SS.askOf('ייצוא לאקסל')); assert.equal(secReqs().length, 0, 'בלי מודל');
+    const b = await call('secChat', M1, { text: 'כן, זה' });
+    assert.equal(b.result.reply, SS.forBiz(SS.NOEX_SENT_APP, A));
+    const L = await coll('sec_appq');
+    assert.equal(L.length, 1); assert.equal(L[0].txt, 'ייצוא לאקסל'); assert.equal(L[0].ch, 'app');
+    assert.equal(await get(`b/${A}/sec_stq/c${M1}`), null);
+    await setDoc(`b/${A}/sec_stq/c${M1}`, { pq: 'ישן', pqT: Date.now() - SS.PEND_KEEP - 60e3, pqUntil: Date.now() - 60e3 });
+    const c = await call('secChat', M1, { text: 'כן' });
+    assert.equal(c.result.reply, 'מהמודל'); assert.equal((await coll('sec_appq')).length, 1);
   });
 });

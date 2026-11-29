@@ -20,6 +20,7 @@ const PN = '5550001', E1_WA = '972501110001', E1_PH = '0501110001', M1_WA = '972
 const BOX = 'office@sa-biz.example', E1_MAIL = 'dana@sa-staff.example';
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]);
 
+const X = (t) => S.forBiz(t, A); // עסק א אינו לארג' פעמי – "מפתח האפליקציה" במקום "נתי" בנוסחים הקבועים
 let env, T, S, WA, STF, APQ, BZ, GC, G;
 const prep = (fn) => env.withSecurityRulesDisabled((c) => fn(c.firestore()));
 async function get(p) { let v = null; await prep(async (d) => { const s = await d.doc(p).get(); v = s.exists ? s.data() : null; }); return v; }
@@ -146,7 +147,7 @@ describe('שלב 2: מענה לצוות בווצאפ', () => {
     MODEL = UNS;
     const a = await wa(E1_WA, 'למה המסך של הקופה לא נפתח לי?', { name: 'Dana' });
     assert.equal(a.r.staff, 'q');
-    assert.ok(SENT[0].text.endsWith(S.UNSURE)); assert.ok(SENT[0].text.startsWith(S.HELLO));
+    assert.ok(SENT[0].text.endsWith(X(S.UNSURE))); assert.ok(SENT[0].text.startsWith(S.HELLO));
     const [q] = await coll('sec_appq');
     assert.equal(q.k, 'q'); assert.equal(q.st, 'open'); assert.equal(q.biz, A); assert.equal(q.uid, E1); assert.equal(q.to, E1_WA); assert.equal(q.ch, 'wa'); assert.equal(q.bizName, 'עסק א');
     assert.equal((await get(`b/${A}/sec_stq/w${E1_WA}`)).q, q.id);
@@ -184,7 +185,7 @@ describe('שלב 2: מענה לצוות בווצאפ', () => {
   it('בקשה לשינוי → בקשת פרטים וצילום + בקשה בתור; פנייה שאינה על האפליקציה – הזרימה הקיימת (טיוטה לאישור)', async () => {
     MODEL = FEAT;
     const a = await wa(E1_WA, 'אפשר להוסיף כפתור להדפסת דוח שבועי?');
-    assert.equal(a.r.staff, 'req'); assert.ok(SENT[0].text.endsWith(S.FEAT));
+    assert.equal(a.r.staff, 'req'); assert.ok(SENT[0].text.endsWith(X(S.FEAT)));
     assert.equal((await coll('sec_appq'))[0].k, 'req');
     MODEL = null; await prep((d) => d.doc(`b/${A}/sec_stq/w${E1_WA}`).delete());
     const b = await wa(E1_WA, 'הספק של הקמח מגיע מחר?');
@@ -370,7 +371,7 @@ describe('שלב 2: מענה לצוות במייל', () => {
     const z = await mail({ from: 'm1@sa-owner.example', subject: 'ייצוא', text: 'אני רוצה שהאפליקציה תייצא דוח לאקסל' });
     const r = await inA(() => GC.mailWork(A, z.id, { ai, now: Date.now() }));
     assert.equal(r.staff, 'noex');
-    assert.ok(body(0).startsWith(S.HELLO)); assert.ok(body(0).includes(S.NOEX));
+    assert.ok(body(0).startsWith(S.HELLO)); assert.ok(body(0).includes(X(S.NOEX)));
     assert.equal((await coll('sec_appq')).length, 0, 'עוד לא נשלח לנתי');
     MODEL = null; AI_LOG.length = 0;
     const z2 = await mail({ from: 'm1@sa-owner.example', subject: 'Re: ייצוא', text: 'כן, תודה' });
@@ -378,7 +379,7 @@ describe('שלב 2: מענה לצוות במייל', () => {
     assert.equal(r2.staff, 'req'); assert.ok(!AI_LOG.includes('SEC-CHAT-V1 STAFF'), '"כן" – בלי מודל');
     const [q] = await coll('sec_appq');
     assert.equal(q.ch, 'mail'); assert.equal(q.role, 'admin'); assert.equal(q.k, 'req'); assert.match(q.txt, /תייצא דוח לאקסל/); assert.equal(q.to, 'm1@sa-owner.example');
-    assert.ok(body(1).endsWith(S.NOEX_SENT));
+    assert.ok(body(1).endsWith(X(S.NOEX_SENT)));
   });
 });
 
@@ -455,12 +456,12 @@ describe('סבב שינוי 2: שם המזכירה, בקשה של עובד למ�
   it('מנהל (ווצאפ, המספר הרגיל): משהו שלא קיים → הנוסח הקבוע; "כן" → פריט לנתי; "לא" → כלום; פירוט → פריט עם הבקשה והפירוט; הודעה אחרת → הזרימה הקיימת', async () => {
     MODEL = FEAT;
     const a = await wa(M1_WA, 'תוסיפו לאפליקציה ייצוא לאקסל');
-    assert.equal(a.r.staff, 'noex'); assert.equal(SENT[0].text, S.HELLO + '\n\n' + S.NOEX);
+    assert.equal(a.r.staff, 'noex'); assert.equal(SENT[0].text, S.HELLO + '\n\n' + X(S.NOEX));
     assert.equal((await coll('sec_appq')).length, 0);
     AI_LOG.length = 0;
     const b = await wa(M1_WA, 'כן');
     assert.equal(b.r.staff, 'req'); assert.ok(!AI_LOG.includes('SEC-CHAT-V1 STAFF'));
-    assert.ok(SENT[1].text.endsWith(S.NOEX_SENT));
+    assert.ok(SENT[1].text.endsWith(X(S.NOEX_SENT)));
     let L = await coll('sec_appq');
     assert.equal(L.length, 1); assert.equal(L[0].txt, 'תוסיפו לאפליקציה ייצוא לאקסל'); assert.equal(L[0].role, 'admin'); assert.equal(L[0].uid, M1);
     await prep((d) => d.doc(`b/${A}/sec_stq/w${M1_WA}`).update({ q: '' }));
@@ -481,10 +482,10 @@ describe('סבב שינוי 2: שם המזכירה, בקשה של עובד למ�
     const e = await wa(M1_WA, 'הספק של הקמח מגיע מחר?');
     assert.equal(e.r.staff, undefined); assert.equal(e.r.draft, e.id);
     assert.equal((await get(`b/${A}/sec_stq/w${M1_WA}`)).pq, undefined);
-    // מחוץ לחלון – "כן" לא נחשב אישור
+    // אחרי 7 ימים – "כן" לא נחשב אישור (הזרימה הרגילה)
     MODEL = FEAT; await wa(M1_WA, 'אפשר מסך ספקים חדש?');
     MODEL = null;
-    const g = await wa(M1_WA, 'כן', { now: Date.now() + S.PEND_MS + 60000 });
+    const g = await wa(M1_WA, 'כן', { now: Date.now() + S.PEND_KEEP + 60000 });
     assert.equal(g.r.staff, undefined); assert.equal((await coll('sec_appq')).length, 2);
   });
   it('עובד שמבקש – לא מקבל את הנוסח של המנהל; "עצור הכל" – הנוסח לא נשלח', async () => {
@@ -498,11 +499,11 @@ describe('סבב שינוי 2: שם המזכירה, בקשה של עובד למ�
   it('ממספר המנהל: בקשה שאינה יומן ושלא קיימת → הנוסח; "כן" → פריט לנתי; בקשת יומן – כמו קודם, בלי פנייה לזרימת הצוות', async () => {
     MODEL = FEAT;
     const a = await wa(M1_WA, 'תוסיפו לאפליקציה כפתור לייצוא לאקסל', { own: 'mgr' });
-    assert.equal(a.r.staff, 'noex'); assert.equal(a.r.reply, S.HELLO + '\n\n' + S.NOEX); assert.equal(a.x.stf, 'noex');
-    assert.equal(SENT.at(-1).text, S.HELLO + '\n\n' + S.NOEX);
+    assert.equal(a.r.staff, 'noex'); assert.equal(a.r.reply, S.HELLO + '\n\n' + X(S.NOEX)); assert.equal(a.x.stf, 'noex');
+    assert.equal(SENT.at(-1).text, S.HELLO + '\n\n' + X(S.NOEX));
     const b = await wa(M1_WA, 'כן', { own: 'mgr' });
     assert.equal(b.r.staff, 'req'); assert.equal((await coll('sec_appq'))[0].txt, 'תוסיפו לאפליקציה כפתור לייצוא לאקסל');
-    assert.ok((await get(`b/${A}/sec_chat/${M1}/m/wa_${b.id}_a`)).text.endsWith(S.NOEX_SENT));
+    assert.ok((await get(`b/${A}/sec_chat/${M1}/m/wa_${b.id}_a`)).text.endsWith(X(S.NOEX_SENT)));
     AI_LOG.length = 0;
     const c = await wa(M1_WA, 'תזכירי לי מחר ב-10:00 להתקשר לספק', { own: 'mgr' });
     assert.equal(c.r.staff, undefined); assert.ok(!AI_LOG.includes('SEC-CHAT-V1 STAFF'), 'יומן – בלי זרימת הצוות'); assert.ok(AI_LOG.some((x) => x.includes('WA-MGR')));
@@ -578,5 +579,58 @@ describe('סבב שינוי 2: שם המזכירה, בקשה של עובד למ�
     const im = await qcall(SUPER, { op: 'img', id: q.id });
     assert.equal(im.r.imgs.length, 1, 'הצילום נשאר בפריט'); assert.deepEqual(im.r.meta, [{ n: 0, inv: r.r.inv }]);
     assert.ok((await coll(`b/${A}/audit`)).some((x) => x.act === 'secAppQInv'));
+  });
+  it('בקשת המשתמש 29.11: "כן" אחרי 31 דקות → שאלת וידוא, "כן, זה" → נשלח; פירוט ישן → שאלה, "משהו אחר" → בקשה חדשה בלי שליחה; הודעה אחרת – הזרימה הרגילה והבקשה נשמרת', async () => {
+    const T0 = Date.now(), M = 60e3;
+    MODEL = FEAT;
+    await wa(M1_WA, 'תוסיפו לאפליקציה ייצוא לאקסל', { now: T0 });
+    AI_LOG.length = 0;
+    const a = await wa(M1_WA, 'כן', { now: T0 + 31 * M });
+    assert.equal(a.r.staff, 'noexAsk'); assert.ok(!AI_LOG.includes('SEC-CHAT-V1 STAFF'));
+    assert.equal(SENT.at(-1).text, S.HELLO + '\n\n' + S.askOf('תוסיפו לאפליקציה ייצוא לאקסל'));
+    assert.equal((await coll('sec_appq')).length, 0, 'עוד לא נשלח');
+    const b = await wa(M1_WA, 'כן, זה', { now: T0 + 33 * M });
+    assert.equal(b.r.staff, 'req');
+    let L = await coll('sec_appq');
+    assert.equal(L.length, 1); assert.equal(L[0].txt, 'תוסיפו לאפליקציה ייצוא לאקסל');
+    assert.ok(SENT.at(-1).text.endsWith(X(S.NOEX_SENT)));
+    assert.equal((await get(`b/${A}/sec_stq/w${M1_WA}`)).pq, undefined);
+    await prep((d) => d.doc(`b/${A}/sec_stq/w${M1_WA}`).update({ q: '' }));
+    // פירוט אחרי 31 דקות → שאלה; "משהו אחר" → הפירוט נהיה בקשה חדשה (הנוסח הקבוע), לא נשלח
+    await wa(M1_WA, 'אני רוצה דוח רווחיות', { now: T0 });
+    const c = await wa(M1_WA, 'צריך גם סינון לפי תאריך', { now: T0 + 31 * M });
+    assert.equal(c.r.staff, 'noexAsk');
+    const d = await wa(M1_WA, 'משהו אחר', { now: T0 + 32 * M });
+    assert.equal(d.r.staff, 'noex'); assert.ok(SENT.at(-1).text.endsWith(X(S.NOEX)));
+    assert.equal((await coll('sec_appq')).length, 1, 'לא נשלח');
+    const st = await get(`b/${A}/sec_stq/w${M1_WA}`);
+    assert.equal(st.pq, 'צריך גם סינון לפי תאריך'); assert.equal(st.pc, undefined);
+    // הודעה שאינה על האפליקציה בחלון הישן – הזרימה הרגילה, והבקשה נשמרת
+    MODEL = null;
+    const e = await wa(M1_WA, 'הספק של הקמח מגיע מחר?', { now: T0 + 70 * M });
+    assert.equal(e.r.staff, undefined); assert.equal(e.r.draft, e.id);
+    assert.equal((await get(`b/${A}/sec_stq/w${M1_WA}`)).pq, 'צריך גם סינון לפי תאריך');
+    // "לא" בתשובה לשאלה – לא נשלח
+    await wa(M1_WA, 'כן', { now: T0 + 80 * M });
+    const f = await wa(M1_WA, 'לא', { now: T0 + 81 * M });
+    assert.equal(f.r.staff, 'noexNo'); assert.equal((await coll('sec_appq')).length, 1);
+    assert.equal((await get(`b/${A}/sec_stq/w${M1_WA}`)).pq, undefined);
+  });
+  it('בקשת המשתמש 29.11: ממספר המנהל – בקשת יומן בחלון הישן לא נבלעת; "כן" → שאלה; תשובה לנתי מחוץ ללארג\' פעמי – "מפתח האפליקציה"', async () => {
+    const T0 = Date.now(), M = 60e3;
+    MODEL = FEAT;
+    await wa(M1_WA, 'תוסיפו לאפליקציה כפתור לייצוא לאקסל', { own: 'mgr', now: T0 });
+    AI_LOG.length = 0;
+    const c = await wa(M1_WA, 'תזכירי לי מחר ב-10:00 להתקשר לספק', { own: 'mgr', now: T0 + 40 * M });
+    assert.equal(c.r.staff, undefined); assert.ok(!AI_LOG.includes('SEC-CHAT-V1 STAFF'));
+    const a = await wa(M1_WA, 'כן', { own: 'mgr', now: T0 + 41 * M });
+    assert.equal(a.r.staff, 'noexAsk');
+    const b = await wa(M1_WA, 'זה', { own: 'mgr', now: T0 + 42 * M });
+    assert.equal(b.r.staff, 'req');
+    const [q] = await coll('sec_appq');
+    SENT = [];
+    await prep((d) => d.doc(`b/${A}/sec_snd/${M1_WA}`).set({ lastIn: Date.now() }, { merge: true }));
+    const r = await qcall(SUPER, { op: 'decide', id: q.id, ok: false }, { send, token: 'tok' });
+    assert.ok(r.ok, r.msg); assert.ok(SENT[0].text.includes('בדקתי עם מפתח האפליקציה'));
   });
 });

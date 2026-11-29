@@ -17,7 +17,18 @@ const NOEX = 'כרגע זה לא קיים. אם תרצה, כתוב לי בדיו
 const NOEX_SENT = 'תודה, שלחתי לנתי לבדיקה. אם יש צילום מסך – אפשר לשלוח אותו עכשיו. ברגע שתהיה תשובה אחזור אליך.';
 const NOEX_NO = 'בסדר, לא שלחתי.';
 const NOEX_SENT_APP = 'תודה, שלחתי לנתי לבדיקה. כשתהיה תשובה תקבל התראה כאן במזכירה.';
-const PEND_MS = 2 * 3600e3;      // הנחה: חלון של שעתיים להודעה הבאה של המנהל
+// בקשת המשתמש (29.11): עד PEND_MS – "כן"/פירוט שולח ישר. אחרי זה ועד PEND_KEEP (הנחה: 7 ימים) הבקשה נשמרת, ו"כן"/פירוט מקבלים שאלת וידוא (askOf);
+// התשובה לשאלה – בתוך PEND_MS
+const PEND_MS = 30 * 60e3;
+const PEND_KEEP = 7 * 864e5;
+const askOf = (pq) => { const t = String(pq || '').replace(/\S*(?:https?:\/\/|www\.)\S*/gi, '').replace(/\s+/g, ' ').trim(); return 'האם הכוונה לבקשה: "' + (t.length > 80 ? t.slice(0, 80) + '…' : t) + '", או למשהו אחר?'; };
+const CF_YES = /^(?:כן[\s,!.]*)?(?:זה|זאת|זו|נכון|בדיוק|אותה בקשה|הבקשה הזו|לזה|לזאת)(?:[\s.!,]+(?:תודה|בבקשה))*[\s.!,]*$/;
+const CF_NO = /^(?:לא[\s,!.]*)?(?:משהו אחר|אחר|בקשה אחרת|למשהו אחר|לא לזה|לא זה)(?:[\s.!,]+(?:תודה|בבקשה))*[\s.!,]*$/;
+// תשובה לשאלת הווידוא: 'yes' | 'no' (כולל "משהו אחר") | ''
+const confirmOf = (t) => { const l = firstLine(t); return YES_RE.test(l) || CF_YES.test(l) ? 'yes' : NO_RE.test(l) || CF_NO.test(l) ? 'no' : ''; };
+// בקשת המשתמש (29.11): מחוץ לעסק של נתי (לארג' פעמי) – "נתי" בנוסחים הקבועים → "מפתח האפליקציה"
+const DEV = 'מפתח האפליקציה';
+const forBiz = (t, bizId) => (isRootBiz(bizId) ? String(t) : String(t).replace(/לנתי/g, 'ל' + DEV).replace(/שנתי/g, 'ש' + DEV).replace(/נתי/g, DEV));
 // תשובה קצרה בשורה הראשונה בלבד (במייל – אחרי שורת הנושא): "כן" / "לא". אחרת – המודל מסווג
 const YES_RE = /^(?:כן|כן כן|שלחי|שלח|תשלחי|תשלח|אשמח|מאשר|מאשרת|אוקיי|אוקי|בסדר|סגור|יאללה|ok|okay|yes)(?:[\s.!,]+(?:תודה|בבקשה|לנתי))*[\s.!,]*$/i;
 const NO_RE = /^(?:לא|לא צריך|לא תודה|עזבי|עזוב|ביטול|בטלי|בטל|אין צורך|תבטלי|לא משנה|no)(?:[\s.!,]+(?:תודה|בבקשה))*[\s.!,]*$/i;
@@ -110,5 +121,5 @@ function pack(imgs) {
 const unpack = (all) => { try { const P = String(all || '').startsWith('PAGES:') ? JSON.parse(String(all).slice(6)) : []; return Array.isArray(P) ? P : []; } catch (e) { return []; } };
 const imgOk = (u) => typeof u === 'string' && u.length <= IMG_CHARS && /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(u);
 
-module.exports = { FEAT_W, NOEX, NOEX_SENT, NOEX_NO, NOEX_SENT_APP, PEND_MS, yesNo, IDN_MAX, idnName, idnOf, helloOf, isRootBiz, PG_CH, PG_MAX, pack, unpack,
+module.exports = { FEAT_W, NOEX, NOEX_SENT, NOEX_NO, NOEX_SENT_APP, PEND_MS, PEND_KEEP, askOf, confirmOf, DEV, forBiz, yesNo, IDN_MAX, idnName, idnOf, helloOf, isRootBiz, PG_CH, PG_MAX, pack, unpack,
   HELLO, UNSURE, FEAT, MORE, OPEN_MS, IMG_MAX, IMG_CHARS, MORE_MAX, TXT_MAX, ANS_MAX, SYS, DECL, localPhone, mailOf, keyOf, whoOf, turnsOf, parse, outOk, clean, imgOk };
