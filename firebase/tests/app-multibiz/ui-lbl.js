@@ -181,18 +181,26 @@ async function open(browser, www, who, calls) {
     await page.click('#main [data-a=lblFrM][data-n="1"][data-d="-1"]'); await H.settle(page, 200);
     const g2 = await page.evaluate(() => [...document.querySelectorAll('#main [data-i=lblFr]')].map((e) => e.value));
     check('m 14c כפתור ▲ מעלה שורה', g2.join('|') === 'שורה ראשונה|שורה שנייה', g2);
-    // 29.11.2026: שמירה בתיקייה עם שם (במכשיר בלבד), טעינה בלחיצה, ואחרי כניסה מחדש – התיקייה פתוחה מיד
-    await page.fill('#main [data-i=lblFsF]', 'הוראות הכנה'); await page.fill('#main [data-i=lblFsN]', 'אבקהעם'); await page.click('#main [data-a=lblFsS]'); await H.settle(page, 300);
+    // 29.11.2026: תיקייה אחת של מדבקות שמורות (במכשיר בלבד): שמירה בשם, כפתור "מדבקות שמורות" עם חיפוש, ומציאה גם משורת החיפוש הראשית
+    await page.fill('#main [data-i=lblFsN]', 'אבקהעם'); await page.click('#main [data-a=lblFsS]'); await H.settle(page, 300);
     const fsv1 = await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith('lp-lbl-fsv-')); return { k, v: k && JSON.parse(localStorage.getItem(k)) }; });
-    check('m 14d שמירה בתיקייה: נשמר במכשיר בשם התיקייה והמדבקה, עם השורות והמרווח', fsv1.v && fsv1.v.F.length === 1 && fsv1.v.F[0].n === 'הוראות הכנה' && fsv1.v.F[0].L[0].n === 'אבקהעם' && fsv1.v.F[0].L[0].fr.map((r) => r.t).join('|') === 'שורה ראשונה|שורה שנייה' && fsv1.v.F[0].L[0].fsp === 1 && fsv1.v.o === 'הוראות הכנה', fsv1);
-    await page.fill('#main [data-i=lblFr][data-n="0"]', 'שונה'); await H.settle(page, 200);
+    check('m 14d שמירה: נשמר במכשיר בתיקייה אחת בשם המדבקה, עם השורות והמרווח', fsv1.v && !fsv1.v.F && fsv1.v.L.length === 1 && fsv1.v.L[0].n === 'אבקהעם' && fsv1.v.L[0].fr.map((r) => r.t).join('|') === 'שורה ראשונה|שורה שנייה' && fsv1.v.L[0].fsp === 1, fsv1);
+    // מדבקה ישנה בפורמט התיקיות (גרסה קודמת) – מאוחדת לרשימה אחת בלי לאבד
+    await page.evaluate((k) => { const o = JSON.parse(localStorage.getItem(k)); o.F = [{ n: 'ישן', L: [{ n: 'עוגה', fr: [{ t: 'אפייה 180 מעלות', s: 100, b: 1 }] }, { n: 'אבקהעם', fr: [{ t: 'כפול', s: 100, b: 1 }] }] }]; localStorage.setItem(k, JSON.stringify(o)); }, fsv1.k);
     await page.evaluate(() => go('home')); await H.settle(page, 800); await goLbl(page);
-    await page.evaluate(async () => { for (let i = 0; i < 5; i++) { ACT.lblNav({ dataset: { d: '1' } }); await new Promise((x) => setTimeout(x, 30)); } }); await H.settle(page, 300);
-    const fsv2 = await page.evaluate(() => [...document.querySelectorAll('#main [data-a=lblFsL]')].map((e) => e.textContent));
-    check('m 14e כניסה מחדש: התיקייה פתוחה מיד והמדבקה השמורה מופיעה', fsv2.join('|') === 'אבקהעם', fsv2);
-    await page.click('#main [data-a=lblFsL]'); await H.settle(page, 300);
-    const fsv3 = await page.evaluate(() => ({ v: [...document.querySelectorAll('#main [data-i=lblFr]')].map((e) => e.value), sp: document.querySelector('#main [data-c=lblFsp]').value }));
-    check('m 14f לחיצה על מדבקה שמורה טוענת את השורות והמרווח', fsv3.v.join('|') === 'שורה ראשונה|שורה שנייה' && fsv3.sp === '1', fsv3);
+    await page.evaluate(() => { LblPrint.__x = 1; }); await page.click('#main [data-a=lblSvT]'); await H.settle(page, 300);
+    const fsv2 = await page.evaluate(() => [...document.querySelectorAll('#main #lblSv [data-a=lblSvP] b')].map((e) => e.textContent.replace(/\s*מדבקה שמורה\s*/, '').replace('📁 ', '').trim()).sort());
+    check('m 14e כפתור "מדבקות שמורות": תיקייה אחת עם כל המדבקות (גם מהפורמט הקודם, שם כפול לא נדרס)', fsv2.join('|') === ['אבקהעם', 'אבקהעם (ישן)', 'עוגה'].sort().join('|'), fsv2);
+    await page.fill('#main [data-i=lblSvQ]', 'עוג'); await H.settle(page, 200);
+    const fsv3 = await page.evaluate(() => document.querySelectorAll('#main #lblSvL [data-a=lblSvP]').length);
+    check('m 14f חיפוש בתיקייה לפי שם', fsv3 === 1, fsv3);
+    await page.click('#main [data-a=lblSvT]'); await H.settle(page, 200);
+    await page.fill('#main [data-i=lblQ]', 'אבקה'); await H.settle(page, 200);
+    const fsv4 = await page.evaluate(() => document.querySelectorAll('#main #lblHits [data-a=lblSvP]').length);
+    check('m 14g שורת החיפוש הראשית מוצאת מדבקה שמורה לפי שם', fsv4 === 2, fsv4);
+    await page.click('#main #lblHits [data-a=lblSvP] >> nth=0'); await H.settle(page, 400);
+    const fsv5 = await page.evaluate(() => ({ t: document.getElementById('lblTN').textContent, v: [...document.querySelectorAll('#main [data-i=lblFr]')].map((e) => e.value), sp: document.querySelector('#main [data-c=lblFsp]').value }));
+    check('m 14h לחיצה על מדבקה שמורה פותחת "טקסט חופשי" עם השורות והמרווח', fsv5.t === 'טקסט חופשי' && fsv5.v.join('|') === 'שורה ראשונה|שורה שנייה' && fsv5.sp === '1', fsv5);
     await page.click('#main [data-a=lblAdd]'); await H.settle(page, 1500);
     const fr = await page.evaluate(() => LblPrint.last && LblPrint.last[0]);
     check('m 14 טקסט חופשי מודפס (בלי שם ומחיר), עם המרווח והמיקום', fr && fr.tpl === 6 && fr.it.ft === 'שורה ראשונה\nשורה שנייה' && fr.it.fsp === 1 && fr.it.fv === 'c', fr);
