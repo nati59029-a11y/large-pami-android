@@ -321,10 +321,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await tab(pm, 'cust'); await pm.click('[data-a=spRep]'); await wait(pm, 800); await shot(pm, '07-דוח-1366');
   await tab(pm, 'print'); await pm.fill('#sp-pf [name=qty]', '50'); await wait(pm, 400);
   const lay = await pm.evaluate(() => { const f = document.querySelector('#sp-pf').getBoundingClientRect(), p = document.querySelector('#sp-pv').getBoundingClientRect(), q = document.querySelector('#sp-pf [name=qty]').getBoundingClientRect(); return { fw: f.width, sideBySide: p.right <= q.left + 2 || p.left >= q.right - 2, top: Math.abs(p.top - q.top) < 700 }; });
-  check('36 1366px הדפסה: טופס ותצוגה מקדימה זה לצד זה, רוחב תוכן מוגבל', lay.sideBySide && lay.fw <= 1000, lay);
+  check('36 1366px הדפסה: טופס ותצוגה מקדימה זה לצד זה, רוחב תוכן מוגבל', lay.sideBySide && lay.fw <= 1400, lay); // תצוגת מחשב (main #271): רוחב התוכן במחשב עד 1400px
   await pm.setViewportSize({ width: 1920, height: 1000 }); await wait(pm, 400); await shot(pm, '08-הדפסה-1920');
   await tab(pm, 'cust'); await shot(pm, '08-לקוחות-1920');
-  const d19 = await noHs(pm); check('37 1920px: בלי גלישה אופקית ורוחב תוכן מוגבל', d19.sw <= d19.cw + 1 && (await pm.evaluate(() => document.querySelector('main').getBoundingClientRect().width)) <= 1000, d19);
+  const d19 = await noHs(pm); check('37 1920px: בלי גלישה אופקית ורוחב תוכן מוגבל', d19.sw <= d19.cw + 1 && (await pm.evaluate(() => document.querySelector('main').getBoundingClientRect().width)) <= 1400, d19); // תצוגת מחשב (main #271): main עד 1400px + תפריט צד
   await pm.setViewportSize({ width: 360, height: 740 }); await wait(pm, 500);
   for (const k of ['cust', 'packs', 'print', 'log']) { await tab(pm, k); const d3 = await noHs(pm); check('38 חזרה ל-360px ' + k + ': בלי גלישה אופקית', d3.sw <= d3.cw + 1, d3); }
   await shot(pm, '09-יומן-360');
