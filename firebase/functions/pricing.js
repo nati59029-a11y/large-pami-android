@@ -42,7 +42,10 @@ const BC_RE = /^[0-9A-Za-z-]{3,30}$/;
 const DATE_RE = /^20\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const UNITS = ['u', 'pk', 'ct'];
 const WP_SRC = ['stock', 'auto', 'man'];
-const LINE_KEYS = ['n', 'bc', 'sku', 'qty', 'unit', 'pk', 'ct', 'cost', 'raw', 'chk', 'pid', 'nw', 'skip', 'price', 'wp', 'wpSrc', 'cto', 'nm', 'cat', 'sub']; // cat/sub – 26.11.2026: קטגוריה (חובה) ותת קטגוריה (רשות) למוצר חדש
+const LINE_KEYS = ['n', 'bc', 'sku', 'qty', 'unit', 'pk', 'ct', 'cost', 'raw', 'chk', 'pid', 'nw', 'skip', 'price', 'wp', 'wpSrc', 'cto', 'nm', 'cat', 'sub', 'dn', 'dnN', 'up']; // cat/sub – 26.11.2026: קטגוריה (חובה) ותת קטגוריה (רשות) למוצר חדש
+// dn / dnN / up – 29.11.2026 (חיסכון לפי עובד וממתין לזיכויים): dn = כרטיס העובד (משכורות) שהוריד את המחיר, dnN = שמו כפי שהמסך ראה;
+//   up = 'ok' (המחיר עלה במודע) | 'cr' (צריך חשבונית זיכוי). השרת קובע בעצמו אם העלות ירדה / עלתה (מול העלות במלאי בזמן הסיום)
+const UP_VALS = ['ok', 'cr'];
 const CREATE_KEYS = ['n', 'bc', 'sku', 'qty', 'unit', 'pk', 'ct', 'cost', 'raw', 'chk']; // piCreate: שדות זיהוי בלבד (ליקוי 2)
 const NAME_MAX = 60; // כמו שם מוצר ב-saveProduct (prodClean) – ליקוי 5
 // שינוי שם וכינויים (משימה 2026-11-14, שלב 2 חלק א'; תשובות 46–54): בשורה nm = "שם במלאי". piFinish: השם החדש הופך לראשי,
@@ -119,6 +122,9 @@ function cleanLine(l, i, strict) {
   if (l.nm != null && l.nm !== '') { if (typeof l.nm === 'string') { const v = soft(l.nm, NAME_MAX); if (v) o.nm = v; } else fail('bad-field', 'שם במלאי לא תקין'); }
   for (const k of ['cat', 'sub']) if (l[k] != null && l[k] !== '') { if (typeof l[k] === 'string' && O.ID_RE.test(l[k])) o[k] = l[k]; else fail('bad-cat', 'קטגוריה לא תקינה'); }
   if (o.sub && !o.cat) delete o.sub;
+  if (l.dn != null && l.dn !== '') { if (typeof l.dn === 'string' && O.ID_RE.test(l.dn)) o.dn = l.dn; else fail('bad-emp', 'עובד לא תקין'); }
+  if (o.dn && l.dnN != null && l.dnN !== '') { const v = soft(l.dnN, NAME_MAX); if (v) o.dnN = v; }
+  if (l.up != null && l.up !== '') { if (UP_VALS.includes(l.up)) o.up = l.up; else fail('bad-field', 'בחירה לא תקינה בעליית מחיר'); }
   return o;
 }
 function cleanLines(v, strict, allowEmpty, keys) {
@@ -254,6 +260,207 @@ async function vatOf(db, w) {
   return isNum(v) && v >= 0 && v <= 100 ? v : PC.VAT0;
 }
 
+// ---------- חיסכון לפי עובד וממתין לזיכויים (29.11.2026, משימה 2026-11-29_חיסכון-עובדים-וזיכויים) ----------
+// כל הסכומים לפני מע"מ, ליחידת מלאי, מעוגלים לאגורה (PC.ag). רק השרת קורא וכותב (בחוקים – סגור כברירת מחדל); מהאפליקציה – piSavList / piCredList / piCredClose.
+//   psav/{pid}   { segs:[{ emp, name, hi, lo, at, pinv }], upd } – "חלקים" פעילים של ירידות מחיר: עובד emp הוריד את העלות מ-hi ל-lo.
+//                ירידה נוספת של עובד אחר – חלק חדש; כל אחד שומר את החלק שלו (5→4 לראשון, 4→3.5 לשני).
+//                "עלה במודע" (up 'ok') – כל חלק שה-lo שלו נמוך מהעלות החדשה נגמר (יוצא מהרשימה; מה שנצבר בספר נשאר).
+//                "צריך זיכוי" (up 'cr') – העלות במלאי נשארת הקודמת והחלקים ממשיכים.
+//   psavl/{pinv}_{שורה}_{חלק} { emp, name, pid, pn, sup, pinv, inv, date, ym, qty, hi, lo, unit, total, at } – ספר החיסכון: לכל קנייה
+//                שבה העלות בפועל (החדשה, או הקודמת כשנבחר זיכוי) לא גבוהה מה-lo של חלק פעיל – (hi − lo) × כמות. גם החשבונית שבה נרשמה הירידה.
+//                החודש (ym) – לפי תאריך החשבונית, ובלעדיו לפי יום הסגירה (שעון ישראל).
+//   pcred/{pinv}_{שורה} { st:'open'|'done', sup, supId, pinv, inv, date, pid, pn, oldEx, newEx, qty, diffEx, diffInc, vat, at, by, byName,
+//                cBy?, cName?, cAt?, note? } – ממתין לזיכוי: הפרש לפני מע"מ ואחרי מע"מ. "התקבל זיכוי" (piCredClose) – st:'done' + מספר חשבונית הזיכוי (רשות).
+// המזהים קבועים (לפי החשבונית והשורה), כך שטרנזקציה שרצה שוב לא יוצרת כפילות; סיום כפול נעצר כבר ב-fin.rq / 'closed'.
+const YM_RE = /^20\d{2}-(0[1-9]|1[0-2])$/;
+const SAV_MONTHS = 24, SAV_MAX = 10000, CRED_MAX = 500, NOTE_MAX = 40;
+const ilDay = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+const ymAdd = (ym, k) => { const [y, m] = ym.split('-').map(Number); const t = y * 12 + (m - 1) + k; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`; };
+const sh2 = (a) => Math.round(a) / 100; // אגורות → שקלים
+// כרטיסי העובדים במשכורות (קטגוריה מסוג עובד) כפי שהמנהל פרסם לעובדים (cfg/main, pubCfg): id → שם
+async function empMap(db) {
+  const m = new Map();
+  try {
+    const s = await db.doc('cfg/main').get();
+    const j = s.exists && typeof s.get('data') === 'string' ? JSON.parse(s.get('data')) : null;
+    for (const c of (j && Array.isArray(j.cats) ? j.cats : [])) {
+      if (!c || c.beh !== 'emp' || !Array.isArray(c.subs)) continue;
+      for (const x of c.subs) if (x && typeof x.id === 'string' && O.ID_RE.test(x.id)) m.set(x.id, soft(x.name, NAME_MAX) || 'עובד');
+    }
+  } catch (e) { /* הגדרות פגומות – שם מהמסך */ }
+  return m;
+}
+const segsOf = (sd) => (sd && sd.exists && Array.isArray(sd.get('segs')) ? sd.get('segs') : [])
+  .filter((g) => g && typeof g.emp === 'string' && isNum(g.hi) && isNum(g.lo) && PC.ag(g.hi) > PC.ag(g.lo))
+  .map((g) => ({ emp: g.emp, name: String(g.name || ''), hi: g.hi, lo: g.lo, at: isNum(g.at) ? g.at : 0, pinv: String(g.pinv || '') }));
+// התוכנית לשורה של מוצר קיים: רק כשיש עלות קודמת במלאי ועלות בשורה. null = אין מה לעשות (כמו עד היום)
+function savPlan(l, cs, sd, vat, EMP, pinv, now) {
+  const oInc = cs && cs.exists && isNum(cs.get('cost')) ? cs.get('cost') : null;
+  if (oInc == null || l.cost == null) return null;
+  const oldEx = PC.noVat(oInc, vat), newEx = PC.ag(l.cost) / 100;
+  if (oldEx == null || newEx == null) return null;
+  const ch = PC.costChange(newEx, oldEx);
+  const segs = segsOf(sd), n0 = JSON.stringify(segs);
+  let eff = newEx, keepCost = false, cred = null, segs2 = segs;
+  if (ch === 'down' && l.dn && EMP && EMP.has(l.dn)) { // סבב 1: רק כרטיס עובד קיים (beh 'emp' ב-cfg/main); אחרת הייחוס לא נרשם, והסיום ממשיך
+    segs2 = segs.concat([{ emp: l.dn, name: EMP.get(l.dn), hi: oldEx, lo: newEx, at: now, pinv }]);
+  } else if (ch === 'up') {
+    if (l.up === 'cr') { keepCost = true; eff = oldEx; cred = { oldEx, newEx }; }
+    else segs2 = segs.filter((g) => PC.ag(g.lo) >= PC.ag(newEx));
+  }
+  return { eff, keepCost, cred, segs: segs2, ch: JSON.stringify(segs2) !== n0 };
+}
+// הכתיבות של השורה (אחרי prodPut, באותה טרנזקציה)
+function savWrite(tx, db, w, sv, x) {
+  const z = { sv: 0, cr: 0 };
+  if (sv.ch) tx.set(db.doc('psav/' + x.pid), { segs: sv.segs, upd: x.now });
+  const date = DATE_RE.test(x.hd.date || '') ? x.hd.date : ilDay(x.now);
+  const base = { pid: x.pid, pn: String(x.pn || '').slice(0, NAME_MAX), sup: String(x.hd.sup || '').slice(0, 60), pinv: x.pinv, inv: String(x.hd.inv || '').slice(0, 30), date, at: x.now };
+  if (x.qty > 0) {
+    const ea = PC.ag(sv.eff);
+    sv.segs.forEach((g, k) => {
+      if (PC.ag(g.lo) < ea) return;
+      const u = PC.ag(g.hi) - PC.ag(g.lo);
+      tx.set(db.doc(`psavl/${x.pinv}_${x.i}_${k}`), Object.assign({ emp: g.emp, name: g.name, ym: date.slice(0, 7), qty: x.qty, hi: g.hi, lo: g.lo, unit: sh2(u), total: sh2(u * x.qty) }, base));
+      z.sv++;
+    });
+  }
+  const dA = sv.cred ? Math.round((PC.ag(sv.cred.newEx) - PC.ag(sv.cred.oldEx)) * x.qty) : 0;
+  if (sv.cred && dA > 0) { // סבב 1: כמות 0 – אין שורת זיכוי של 0 ₪ (העלות הקודמת במלאי בכל זאת נשמרת)
+    const diffEx = sh2(dA);
+    tx.set(db.doc(`pcred/${x.pinv}_${x.i}`), Object.assign({ st: 'open', supId: String(x.hd.supId || ''), oldEx: sv.cred.oldEx, newEx: sv.cred.newEx, qty: x.qty, diffEx,
+      diffInc: PC.withVat(diffEx, x.vat), vat: x.vat, by: w.uid, byName: w.uname }, base));
+    z.cr++;
+  }
+  return z;
+}
+// מי רואה ממתין לזיכויים: מנהל, או עובד עם המתג crd ("רואה ממתין לזיכויים", כבוי כברירת מחדל)
+async function crw(request) {
+  const w = feats(await requireStaff(request));
+  if (!hasPerm(w, 'crd')) throw deny('no-perm', 'אין לך הרשאה לממתין לזיכויים. פנה למנהל.');
+  return w;
+}
+const pick = (x, keys) => { const o = {}; for (const k of keys) if (x[k] !== undefined) o[k] = x[k]; return o; };
+const SAV_ROW = ['emp', 'name', 'pid', 'pn', 'sup', 'pinv', 'inv', 'date', 'ym', 'qty', 'hi', 'lo', 'unit', 'total'];
+const CRED_ROW = ['st', 'sup', 'supId', 'pinv', 'inv', 'date', 'pid', 'pn', 'oldEx', 'newEx', 'qty', 'diffEx', 'diffInc', 'at', 'byName', 'cName', 'cAt', 'note', 'links', 'lnk', 'pc', 'got', 'rest'];
+const LINK_MAX = 50; // חיבורים לשורת זיכוי אחת (תקרה טכנית)
+
+// piSavList({ ym? }) – "השוואת מחירים": מנהל, או עובד עם המתג sav ("רואה השוואת מחירים", כבוי כברירת מחדל – תוספת בעל העסק 29.11.2026),
+//   בעסק עם מדף / הזמנות. 24 החודשים האחרונים:
+//   emps:[{ emp, name, all, m:{ 'YYYY-MM': סכום } }] + rows – שורות הספר של החודש שנבחר (ברירת מחדל – החודש הנוכחי)
+async function piSavList(request) {
+  const w = feats(await requireStaff(request));
+  if (!hasPerm(w, 'sav')) throw deny('no-perm', 'אין לך הרשאה להשוואת מחירים. פנה למנהל.');
+  const input = inputObject(request);
+  O.onlyKeys(input, ['ym']);
+  const cur = ilDay(Date.now()).slice(0, 7);
+  let ym = cur;
+  if (input.ym !== undefined && input.ym !== '' && input.ym !== null) {
+    if (typeof input.ym !== 'string' || !YM_RE.test(input.ym)) throw bad('bad-ym', 'חודש לא תקין');
+    ym = input.ym;
+  }
+  const f0 = ymAdd(cur, -(SAV_MONTHS - 1)), from = ym < f0 ? ym : f0; // חודש ישן יותר שנבחר – הטווח מתחיל ממנו
+  const q = await T.tdb().collection('psavl').where('ym', '>=', from).limit(SAV_MAX).get();
+  const E = new Map(), rows = [];
+  q.forEach((s) => {
+    const x = s.data() || {};
+    if (typeof x.emp !== 'string' || !isNum(x.total) || typeof x.ym !== 'string') return;
+    const e = E.get(x.emp) || { emp: x.emp, name: '', all: 0, m: {} };
+    if (x.name) e.name = String(x.name);
+    const a = PC.ag(x.total);
+    e.all += a; e.m[x.ym] = (e.m[x.ym] || 0) + a;
+    E.set(x.emp, e);
+    if (x.ym === ym) rows.push(Object.assign({ id: s.id }, pick(x, SAV_ROW)));
+  });
+  const emps = [...E.values()].map((e) => ({ emp: e.emp, name: e.name, all: sh2(e.all), m: Object.fromEntries(Object.entries(e.m).map(([k, v]) => [k, sh2(v)])) }))
+    .sort((a, b) => b.all - a.all);
+  rows.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(a.pn).localeCompare(String(b.pn)));
+  return { ok: true, ym, cur, from, emps, rows, more: q.size >= SAV_MAX };
+}
+// piCredList() – ממתין לזיכויים: הפתוחים (עד 500) + 20 האחרונים שנסגרו
+async function piCredList(request) {
+  await crw(request);
+  O.onlyKeys(inputObject(request), []);
+  const db = T.tdb();
+  const [o, d] = await Promise.all([db.collection('pcred').where('st', '==', 'open').limit(CRED_MAX).get(), db.collection('pcred').where('st', '==', 'done').limit(300).get()]);
+  const v = (s) => Object.assign({ id: s.id }, pick(s.data() || {}, CRED_ROW));
+  const open = o.docs.map(v).sort((a, b) => (b.at || 0) - (a.at || 0));
+  const done = d.docs.map(v).sort((a, b) => (b.cAt || 0) - (a.cAt || 0)).slice(0, 20);
+  return { ok: true, open, done };
+}
+// piCredClose({ id, note?, part? }) – "התקבל זיכוי": st:'done', מי ומתי, ומספר חשבונית הזיכוי (רשות, עד 40 תווים). שוב על שורה סגורה – dup
+//   part: true – "סגור (התקבל חלקית)" (הבהרת בעל העסק 29.11.2026): מנהל בלבד, רק על שורה שחובר לה חלק מהסכום (0 < lnk < diffInc − 1 ₪).
+//   נשמר pc: true, got = מה שהתקבל (lnk), rest = ההפרש שלא התקבל (diffInc − lnk)
+async function piCredClose(request) {
+  const w = await crw(request);
+  const input = inputObject(request);
+  O.onlyKeys(input, ['id', 'note', 'part']);
+  if (input.part != null && typeof input.part !== 'boolean') throw bad('bad-field', 'סימון חלקי לא תקין');
+  const part = input.part === true;
+  if (part && w.role !== 'manager') throw deny('manager-only', 'סגירה חלקית – למנהל בלבד');
+  const id = O.idOf(input.id, 'שורת זיכוי');
+  if (input.note != null && typeof input.note !== 'string') throw bad('bad-note', 'מספר חשבונית הזיכוי לא תקין');
+  const note = soft(input.note || '', NOTE_MAX);
+  const ref = T.tdb().doc('pcred/' + id);
+  let dup = false;
+  await T.tdb().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw new HttpsError('not-found', 'שורת הזיכוי לא נמצאה', { reason: 'no-cred' });
+    if (s.get('st') === 'done') { dup = true; return; }
+    const pc = {};
+    // סבב 1: שורה שהתקבל בה רק חלק – רק מנהל סוגר אותה (גם "התקבל זיכוי" רגיל)
+    if (!part && w.role !== 'manager') { const g = isNum(s.get('lnk')) ? PC.ag(s.get('lnk')) : 0; if (g > 0 && g < PC.ag(s.get('diffInc') || 0) - 100) throw deny('manager-only', 'זיכוי שהתקבל חלקית – רק המנהל סוגר'); }
+    if (part) {
+      const got = isNum(s.get('lnk')) ? PC.ag(s.get('lnk')) : 0, need = PC.ag(s.get('diffInc') || 0);
+      if (!(got > 0 && got < need - 100)) throw pre('not-partial', 'אין כאן זיכוי חלקי לסגירה');
+      Object.assign(pc, { pc: true, got: sh2(got), rest: sh2(need - got) });
+    }
+    tx.update(ref, Object.assign({ st: 'done', cBy: w.uid, cName: w.uname, cAt: Date.now() }, pc, note ? { note } : {}));
+  });
+  return { ok: true, id, dup };
+}
+// piCredLink({ ids, txId, supId, amt, inv?, date? }) – תוספת בעל העסק 29.11.2026: חשבונית זיכוי שנשמרה בהוצאות (סכום כולל מע"מ, כמו בהוצאות)
+//   מחוברת לשורות הזיכוי הממתינות של אותו ספק. הסכום מתחלק לפי הסדר: כל שורה מקבלת עד היתרה שלה (diffInc − מה שכבר חובר), והאחרונה – את כל השאר.
+//   שורה נסגרת (st:'done') כשסך החיבורים ≥ diffInc − 1 ₪; אחרת נשארת פתוחה ("התקבל חלקית"). links:[{ tx, amt, inv, date, by, name, at }], lnk = הסכום.
+//   אותה הוצאה (txId) פעמיים – שורה שכבר מחוברת אליה מדלגת (dup), כך שאין ספירה כפולה. רק שורות פתוחות של אותו ספק.
+async function piCredLink(request) {
+  const w = await crw(request);
+  const input = inputObject(request);
+  O.onlyKeys(input, ['ids', 'txId', 'supId', 'amt', 'inv', 'date']);
+  if (!Array.isArray(input.ids) || !input.ids.length || input.ids.length > 50) throw bad('bad-ids', 'בחרו שורות זיכוי');
+  const ids = [...new Set(input.ids.map((x) => O.idOf(x, 'שורת זיכוי')))];
+  const txId = O.idOf(input.txId, 'הוצאה');
+  const supId = O.idOf(input.supId, 'ספק');
+  if (!isNum(input.amt) || input.amt <= 0 || input.amt > 1000000) throw bad('bad-amt', 'סכום לא תקין');
+  const inv = soft(input.inv || '', 30);
+  const date = typeof input.date === 'string' && DATE_RE.test(input.date) ? input.date : '';
+  const db = T.tdb();
+  const refs = ids.map((x) => db.doc('pcred/' + x));
+  const res = { ok: true, closed: 0, part: 0, dup: false };
+  await db.runTransaction(async (tx) => {
+    Object.assign(res, { closed: 0, part: 0, dup: false });
+    const S = await tx.getAll(...refs);
+    for (const s of S) if (!s.exists) throw new HttpsError('not-found', 'שורת הזיכוי לא נמצאה', { reason: 'no-cred' });
+    for (const s of S) if (s.get('supId') !== supId) throw bad('bad-sup', 'שורת הזיכוי שייכת לספק אחר');
+    const linksOf = (s) => (Array.isArray(s.get('links')) ? s.get('links').filter((k) => k && typeof k === 'object') : []);
+    const todo = S.filter((s) => s.get('st') === 'open' && !linksOf(s).some((k) => k.tx === txId));
+    if (!todo.length) { res.dup = S.some((s) => linksOf(s).some((k) => k.tx === txId)); if (res.dup) return; throw pre('closed', 'שורות הזיכוי כבר סגורות'); }
+    let left = PC.ag(input.amt);
+    const now = Date.now();
+    todo.forEach((s, k) => {
+      const L = linksOf(s), had = L.reduce((a, x) => a + (isNum(x.amt) ? PC.ag(x.amt) : 0), 0), need = PC.ag(s.get('diffInc') || 0);
+      const give = k === todo.length - 1 ? left : Math.max(0, Math.min(need - had, left));
+      if (give <= 0 && k < todo.length - 1) return;
+      left -= give;
+      const lnk = had + give, links = L.concat([{ tx: txId, amt: sh2(give), inv, date, by: w.uid, name: w.uname, at: now }]).slice(-LINK_MAX);
+      const up = { links, lnk: sh2(lnk) };
+      if (lnk >= need - 100) { Object.assign(up, { st: 'done', cBy: w.uid, cName: w.uname, cAt: now }, inv && !s.get('note') ? { note: inv.slice(0, NOTE_MAX) } : {}); res.closed++; } else res.part++;
+      tx.update(s.ref, up);
+    });
+  });
+  return res;
+}
+
 // ---------- הפונקציות ----------
 // piCreate({ reqId, sup?, supId?, inv?, date?, lines? }) → { id, dup } – מזהה קבוע 'i' + reqId: ניסיון חוזר לא יוצר שנייה
 async function piCreate(request) {
@@ -308,7 +515,8 @@ async function piClaim(request) {
   const inv = { st: d.st, src: d.src, sup: d.sup || '', supId: d.supId || '', inv: d.inv || '', date: d.date || '', by: d.by, byName: d.byName || '', at: d.at, np: Number.isInteger(d.np) ? d.np : 0, lines: Array.isArray(d.lines) ? d.lines : [] };
   // 26.11.2026: רשימת הקטגוריות לבחירה במוצר חדש (עובד עם prc לא תמיד קורא את cat ישירות). השדה הוא גם הסימן לאפליקציה שהשרת מכיר cat/sub בשורה
   const cats = w.ord ? (await db.collection('cat').limit(1000).get()).docs.map((x) => ({ id: x.id, name: String(x.get('name') || ''), parent: x.get('parent') || '', ord: Number(x.get('ord')) || 0 })) : null;
-  return Object.assign({ ok: true, id, inv, rev: revOf(d), lk: d.lk, until: now + LOCK_MS, vat, ord: w.ord, m }, cats ? { cats } : {});
+  // sav: 1 (29.11.2026) – הסימן לאפליקציה שהשרת מכיר dn / dnN / up בשורה (מסך חדש מול שרת ישן לא שולח אותם)
+  return Object.assign({ ok: true, id, inv, rev: revOf(d), lk: d.lk, until: now + LOCK_MS, vat, ord: w.ord, m, sav: 1 }, cats ? { cats } : {});
 }
 
 // piBeat({ id }) – "עדיין בטיפול" (כל דקה מהמסך): מחדש את הנעילה
@@ -391,13 +599,17 @@ async function piFinish(request) {
       try { await O.catChk(db, c, u); } catch (e) { throw new HttpsError(e.code || 'invalid-argument', `שורה ${i + 1}: ${e.message}`, e.details); }
     }
   }
+  const EMP = w.ord && act.some((x) => x.l.pid && x.l.dn) ? await empMap(db) : null; // 29.11.2026: שמות העובדים (משכורות) לחיסכון
   const cp0 = w.ord ? await O.cpPre(db, act.filter((x) => x.l.pid && (x.l.wp != null || x.l.price != null)).map((x) => x.l.pid)) : null; // 14.11.2026: התראה על מחיר קבוע ללקוח
   await db.runTransaction(async (tx) => {
     // טרנזקציה יכולה לרוץ שוב (התנגשות) – כל מה שמשתנה בתוכה מתחיל מחדש בכל ניסיון
-    res = { ok: true, id, dup: false, added: 0, updated: 0, qty: 0 };
+    res = { ok: true, id, dup: false, added: 0, updated: 0, qty: 0, sv: 0, cr: 0 };
     const out = lines.map((l) => Object.assign({}, l));
     const pids = w.ord ? [...new Set(act.map((x) => x.l.pid).filter(Boolean))] : [];
-    const [s, cfg, ...ps] = await tx.getAll(ref, db.doc('ordcfg/main'), ...pids.map((p) => db.doc('prod/' + p)));
+    // 29.11.2026: גם העלות הקודמת במלאי (p/cost) והחלקים של העובדים (psav) – כל הקריאות לפני הכתיבות
+    const [s, cfg, ...ps0] = await tx.getAll(ref, db.doc('ordcfg/main'), ...pids.map((p) => db.doc('prod/' + p)), ...pids.map((p) => db.doc(`prod/${p}/p/cost`)), ...pids.map((p) => db.doc('psav/' + p)));
+    const np = pids.length, ps = ps0.slice(0, np);
+    const C0 = new Map(pids.map((p, k) => [p, ps0[np + k]])), SV = new Map(pids.map((p, k) => [p, ps0[2 * np + k]]));
     if (s.exists && s.get('st') === 'done' && s.get('fin') && s.get('fin').rq === reqId) { Object.assign(res, { dup: true }, s.get('fin').res || {}); return; }
     const d = open(s);
     holder(d, w, now);
@@ -412,6 +624,7 @@ async function piFinish(request) {
       act.forEach(({ l, i }) => { const k = keyOf(Object.assign({ i }, l)); qBy.set(k, O.r3((qBy.get(k) || 0) + (l.qty || 0))); });
       const done = new Set();
       const supOk = sup && O.digRun(sup) < 8 ? sup : '';
+      const hd = { sup, supId: h.supId !== undefined ? h.supId : (d.supId || ''), inv: h.inv !== undefined ? h.inv : (d.inv || ''), date: h.date !== undefined ? h.date : (d.date || '') };
       for (const { l, i } of act) {
         const k = keyOf(Object.assign({ i }, l));
         if (done.has(k)) continue; // שורה נוספת לאותו מוצר – הכמות כבר נספרה
@@ -426,6 +639,8 @@ async function piFinish(request) {
             const p = P.get(l.pid);
             if (!p || !p.exists) throw new HttpsError('not-found', 'המוצר לא נמצא', { reason: 'no-prod' });
             const o = p.data() || {};
+            const sv = savPlan(l, C0.get(l.pid), SV.get(l.pid), vat, EMP, id, now); // 29.11.2026: חיסכון לפי עובד / זיכוי
+            if (sv && sv.keepCost) delete ext.cost; // "צריך חשבונית זיכוי": במלאי נשארת העלות הקודמת
             const price = l.price != null ? l.price : o.price;
             const name = l.nm && l.nm !== o.name ? l.nm : o.name; // שינוי שם (שלב 2): השם הקודם והשם בחשבונית – לכינויים
             const c = O.prodClean(w, Object.assign({ name, price, barcode: o.barcode || l.bc || '', on: o.on !== false }, ext, !o.sup && supOk ? { sup: supOk } : {}));
@@ -433,6 +648,7 @@ async function piFinish(request) {
             if (name !== o.name) extra.al = alMerge(o.al, [o.name, l.n], c.name);
             O.prodPut(tx, db, w, l.pid, o, c, now, extra);
             if (qty) tx.set(O.stockRef(db), { prod: l.pid, name: c.name, br, delta: qty, why: 'pinv', note: `חשבונית ${d.inv || ''} ${sup}`.trim().slice(0, 300), pinv: id, by: w.uid, at: now });
+            if (sv) { const z = savWrite(tx, db, w, sv, { pid: l.pid, pn: c.name, i, qty: qBy.get(k) || 0, pinv: id, hd, vat, now }); res.sv += z.sv; res.cr += z.cr; }
             res.updated++;
           } else {
             const nid = 'p' + crypto.createHash('sha1').update(id + '|' + i).digest('hex').slice(0, 24);
@@ -451,7 +667,7 @@ async function piFinish(request) {
         }
       }
     }
-    const fin = { by: w.uid, name: w.uname, t: now, rq: reqId, br: br || '', res: { added: res.added, updated: res.updated, qty: res.qty } };
+    const fin = { by: w.uid, name: w.uname, t: now, rq: reqId, br: br || '', res: { added: res.added, updated: res.updated, qty: res.qty, sv: res.sv, cr: res.cr } };
     tx.update(ref, Object.assign({ st: 'done', lines: out, n: out.length, fin, lk: FieldValue.delete(), upd: now, rev: rev + 1 }, h));
   });
   if (cp0 && !res.dup) await O.cpAlert(db, w, cp0);
@@ -530,6 +746,6 @@ const wrap = (name, fn) => T.scoped(async (request) => {
     throw new HttpsError('internal', 'שגיאה בפעולה. נסו שוב.', { reason: 'internal' });
   }
 });
-const FNS = { piCreate, piClaim, piBeat, piRelease, piDraft, piFinish, piVoid, piImg };
+const FNS = { piCreate, piClaim, piBeat, piRelease, piDraft, piFinish, piVoid, piImg, piSavList, piCredList, piCredClose, piCredLink };
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall({}, wrap(k, f));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { cleanLine, cleanLines, soft, normSup, matches, alMerge, LOCK_MS, MAX_LINES, IMG_CH, IMG_MAX, feats, createCore, imgCore } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { cleanLine, cleanLines, soft, normSup, matches, alMerge, LOCK_MS, MAX_LINES, IMG_CH, IMG_MAX, feats, createCore, imgCore, savPlan, segsOf, ymAdd } });

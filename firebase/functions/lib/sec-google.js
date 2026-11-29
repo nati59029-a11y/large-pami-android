@@ -33,7 +33,10 @@ const SC = Object.freeze({
 });
 // הרשאות רחבות שלעולם לא מבקשים ולא מקבלים (מחיקה לצמיתות / כל החשבון)
 const FORBIDDEN = Object.freeze(['https://mail.google.com/', 'https://www.googleapis.com/auth/calendar', 'https://www.googleapis.com/auth/gmail.settings.basic', 'https://www.googleapis.com/auth/gmail.settings.sharing']);
+// ספיישל פרינט (29.11.2026, sp-google.js): "חבר Gmail" לשליחה בלבד – gmail.send + openid + email (הכתובת – מ-userinfo). בלי קריאה, בלי שינוי
+const SP_SCOPES = Object.freeze([SC.send, 'openid', 'email']);
 function scopesFor(kind, clean) {
+  if (kind === 'spsend') return SP_SCOPES.slice();
   if (kind === 'cal') return [SC.cal];
   return clean ? [SC.read, SC.send, SC.modify] : [SC.read, SC.send];
 }
@@ -43,6 +46,17 @@ function grantedOk(requested, grantedStr) {
   if (FORBIDDEN.some((x) => g.has(x))) return { ok: false, why: 'forbidden-scope' };
   const miss = requested.filter((x) => !g.has(x));
   return miss.length ? { ok: false, why: 'missing-scope', miss } : { ok: true, granted: requested.slice() };
+}
+
+// ספיישל פרינט: בדיוק send + openid + email. Google מחזירה לעיתים את email כ-userinfo.email (לא מאומת) – שתי הצורות מתקבלות. כל הרשאה אחרת (readonly, modify, אסורה) – נדחה
+const SP_EMAIL_ALT = 'https://www.googleapis.com/auth/userinfo.email';
+function grantedSp(grantedStr) {
+  const g = new Set(String(grantedStr || '').split(/\s+/).filter(Boolean));
+  if (FORBIDDEN.some((x) => g.has(x))) return { ok: false, why: 'forbidden-scope' };
+  const extra = [...g].filter((x) => x !== SC.send && x !== 'openid' && x !== 'email' && x !== SP_EMAIL_ALT);
+  if (extra.length) return { ok: false, why: 'extra-scope' };
+  if (!g.has(SC.send) || !g.has('openid') || !(g.has('email') || g.has(SP_EMAIL_ALT))) return { ok: false, why: 'missing-scope' };
+  return { ok: true, granted: SP_SCOPES.slice() };
 }
 
 // ---------- מגבלות (10.3) ----------
@@ -300,6 +314,22 @@ function mime(o) {
   if (!to) throw new HttpsError('invalid-argument', 'כתובת הנמען לא תקינה', { reason: 'bad-to' });
   const subj = hdr(o.subj).slice(0, SUBJ_MAX);
   const lines = ['To: ' + to, 'Subject: ' + encWord(subj), 'MIME-Version: 1.0', 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64'];
+  // ספיישל פרינט (29.11.2026): From (כתובת + שם), Reply-To ו-HTML – רשות. בלעדיהם הפלט זהה בדיוק לקודם
+  if (o.from !== undefined) {
+    const fa = addrOf(o.from);
+    if (!fa) throw new HttpsError('invalid-argument', 'כתובת השולח לא תקינה', { reason: 'bad-from' });
+    const fn = hdr(o.fromName).replace(/["\\<>]/g, '').slice(0, 60);
+    lines.unshift('From: ' + (fn ? encWord(fn) + ' <' + fa + '>' : fa));
+  }
+  if (o.replyTo !== undefined && addrOf(o.replyTo)) lines.splice(lines.indexOf('MIME-Version: 1.0'), 0, 'Reply-To: ' + addrOf(o.replyTo));
+  if (typeof o.html === 'string' && o.html) {
+    const b64 = (t) => Buffer.from(String(t || '').replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+    const bd = 'sp_' + crypto.randomBytes(12).toString('hex');
+    const i = lines.indexOf('Content-Type: text/plain; charset="UTF-8"');
+    lines.splice(i, 2, 'Content-Type: multipart/alternative; boundary="' + bd + '"');
+    const part = (ct, t) => '--' + bd + '\r\nContent-Type: ' + ct + '; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + b64(t) + '\r\n';
+    return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + part('text/plain', o.text) + part('text/html', o.html) + '--' + bd + '--\r\n', 'utf8'));
+  }
   if (o.auto) lines.push('Auto-Submitted: auto-replied'); // שלב ב: תשובה אוטומטית מסומנת (RFC 3834) – מונע לולאה מול מענה אוטומטי של הצד השני
   const mid = hdr(o.inReplyTo).replace(/\s/g, '');
   if (/^<[^<>\s]{3,300}>$/.test(mid)) lines.push('In-Reply-To: ' + mid, 'References: ' + mid);
@@ -354,12 +384,12 @@ const sameEv = (a, b) => a.title === b.title && a.d === b.d && (a.tm || '') === 
 
 // ---------- כתובות השירות. בשרת אמיתי – רק Google; באמולטור – רק שרת דמה מקומי ----------
 const PROD = Object.freeze({ auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', revoke: 'https://oauth2.googleapis.com/revoke',
-  gmail: 'https://gmail.googleapis.com/gmail/v1', cal: 'https://www.googleapis.com/calendar/v3' });
+  gmail: 'https://gmail.googleapis.com/gmail/v1', cal: 'https://www.googleapis.com/calendar/v3', userinfo: 'https://openidconnect.googleapis.com/v1/userinfo' }); // userinfo – ספיישל פרינט (לא מאומת: הכתובת לפי מסמך ה-discovery של Google)
 function urls() {
   const b = str(P.base, '').replace(/\/+$/, '');
   if (process.env.FUNCTIONS_EMULATOR === 'true') {
     if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(b)) throw new HttpsError('internal', 'באמולטור מותר לפנות רק לשרת דמה מקומי', { reason: 'emulator-outbound-blocked' });
-    return { auth: b + '/o/oauth2/v2/auth', token: b + '/token', revoke: b + '/revoke', gmail: b + '/gmail/v1', cal: b + '/calendar/v3' };
+    return { auth: b + '/o/oauth2/v2/auth', token: b + '/token', revoke: b + '/revoke', gmail: b + '/gmail/v1', cal: b + '/calendar/v3', userinfo: b + '/v1/userinfo' };
   }
   if (b) throw new HttpsError('internal', 'כתובת שירות Google לא תקינה', { reason: 'bad-base' });
   return PROD;
@@ -404,7 +434,14 @@ const form = (o) => new URLSearchParams(o).toString();
 async function exchange(u, cfg, code, verifier) {
   const r = await gfetch(u.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form({ grant_type: 'authorization_code', code, code_verifier: verifier, client_id: cfg.clientId, client_secret: cfg.secret, redirect_uri: cfg.redirect }) });
   if (!r.ok || !r.j || typeof r.j.access_token !== 'string') throw gErr('google-exchange', r.status);
-  return { at: r.j.access_token, rt: typeof r.j.refresh_token === 'string' ? r.j.refresh_token : '', scope: typeof r.j.scope === 'string' ? r.j.scope : '' };
+  return { at: r.j.access_token, rt: typeof r.j.refresh_token === 'string' ? r.j.refresh_token : '', scope: typeof r.j.scope === 'string' ? r.j.scope : '', idt: typeof r.j.id_token === 'string' ? r.j.id_token : '' };
+}
+// ספיישל פרינט: כתובת החשבון שחובר (openid + email) – מ-userinfo, עם האסימון שהתקבל עכשיו. רק כתובת מאומתת אצל Google; אחרת ''
+async function userEmail(u, at) {
+  const r = await gfetch(u.userinfo, { method: 'GET', headers: { Authorization: 'Bearer ' + at } });
+  if (!r.ok || !r.j || typeof r.j !== 'object') throw gErr('google-userinfo', r.status);
+  const v = r.j.email_verified;
+  return v === true || v === 'true' ? addrOf(r.j.email) : '';
 }
 async function refresh(u, cfg, rt) {
   if (!rt) throw new HttpsError('failed-precondition', 'החיבור ל-Google פג. צריך לחבר מחדש.', { reason: 'google-expired' });
@@ -462,4 +499,5 @@ module.exports = {
   COUNT_PAGES, SCAN_TTL, CAL_PAGES, CAL_PUSH_MAX, BIG_OLD, RANGES, AI_PER_MAIL, STATE_RE,
   newState, pkce, authUrl, sha, b64u, seal, open, tokPath, boxIdOf, addrOf, nameOf, clean, parseMsg, authOf, bodyOf, attOf, decodeWords, kindOf, isInstr, humanOf, NEVER_RE, autoBlock, AUTO_WHY, autoWhyL, sentAfter, fileList, greetFix, domOf, taskLine, OLD_MS, mime, reSubj, rangeQ, costEstimate,
   gToCal, calToG, sameEv, localOf, dayIL, urls, oauthCfg, topicName, TOPIC, exchange, refresh, revoke, client, SEC_GOOGLE_KEY, GOOGLE_CLIENT_SECRET, sv, EMAIL_RE,
+  SP_SCOPES, grantedSp, userEmail, hdr, encWord, // ספיישל פרינט (29.11.2026)
 };
