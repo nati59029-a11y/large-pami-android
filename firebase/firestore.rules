@@ -1582,6 +1582,10 @@ service cloud.firestore {
     match /sec_fcard/{id} {
       allow read, create, update, delete: if false;
     }
+    // טופס שהמזכירה ממלאת (29.11.2026, המזכירה ממלאת טפסים שלב 4): רק דרך השרת (secMail op:'fGet/fSet/fOpt', secretary-form.js)
+    match /sec_form/{id} {
+      allow read, create, update, delete: if false;
+    }
 
     // ----- סריקת חנות בתלת מימד – store3d (14.11.2026; חוזה: משימות/2026-11-14_סריקת-חנות-תלת-מימד/תוצרים/0-חוזה-נתונים.md) -----
     function s3Uid(v) { return v is string && v.matches('^[A-Za-z0-9_-]{6,128}$'); }
@@ -2855,6 +2859,10 @@ service cloud.firestore {
       }
       // כרטיס "פרטי עסק לטפסים" (29.11.2026): רק דרך השרת
       match /sec_fcard/{id} {
+        allow read, create, update, delete: if false;
+      }
+      // טופס שהמזכירה ממלאת (29.11.2026): רק דרך השרת
+      match /sec_form/{id} {
         allow read, create, update, delete: if false;
       }
 

@@ -909,7 +909,7 @@ async function refineOp(who, db, mailId, note, now) {
   await b.commit();
   return draftOut(id, Object.assign({}, ds.data(), up, { an: [], mrNo: [] }));
 }
-const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'thPlan', 'thAns', 'thEdit', 'thGo', 'thNo', 'cruleList', 'cruleSet', 'cruleOff'];
+const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'thPlan', 'thAns', 'thEdit', 'thGo', 'thNo', 'cruleList', 'cruleSet', 'cruleOff', 'fGet', 'fSet', 'fOpt'];
 async function secMail(request) {
   const input = inputObject(request);
   const { who, db, hasBr } = await gate(request, { consent: true });
@@ -936,6 +936,11 @@ async function secMail(request) {
   if (op.startsWith('th')) {
     if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
     return TH().thOp(who, db, input, op, now);
+  }
+  // מילוי טפסים שלב 4: תצוגה מקדימה / תשובות / מתגי חתימה ובנק לטופס (sec_form) – אותו תנאי. secretary-form.js
+  if (op === 'fGet' || op === 'fSet' || op === 'fOpt') {
+    if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
+    return require('./secretary-form').formOp(who, db, input, op, now);
   }
   // שלב 5: כללי לקוח (sec_crule) – אותו תנאי: מנהל בלי הגבלת סניפים
   if (op.startsWith('crule')) {
@@ -3085,7 +3090,8 @@ exports.secMailWork = onDocumentCreated({ document: 'sec_mailq/{qid}', region: N
 });
 exports.secGoogle = onCall({ secrets: SECRETS }, wrap('secGoogle', secGoogle));
 // "תטפלי בזה" (29.11.2026): secMail גם מפיק מסמך ושולח אותו במייל המסמכים (ar-send) – סודות MAIL_*, זמן וזיכרון כמו בפונקציות המסמכים
-exports.secMail = onCall({ secrets: [...SECRETS, AI.GEMINI_API_KEY, ...require('./lib/ar-send').MAIL_SECRETS], timeoutSeconds: 120, memory: '512MiB' }, wrap('secMail', secMail));
+// מילוי טפסים שלב 4: SEC_SENS_KEY (פתיחת חתימה / בנק לטופס, אחרי אישור המנהל) ו-1GiB (פתיחת הקובץ בתהליך נפרד עד 320MB + המודל)
+exports.secMail = onCall({ secrets: [...SECRETS, AI.GEMINI_API_KEY, ...require('./lib/ar-send').MAIL_SECRETS, require('./lib/sec-sens').SEC_SENS_KEY], timeoutSeconds: 120, memory: '1GiB' }, wrap('secMail', secMail));
 exports.secMailSend = onCall({ secrets: SECRETS }, wrap('secMailSend', secMailSend));
 exports.secAdminMail = onCall({ secrets: SECRETS }, wrap('secAdminMail', secAdminMail));
 
