@@ -576,4 +576,4 @@ function systemPrompt(o) {
   ].filter(Boolean).join('\n');
 }
 
-module.exports = { cleanFin, toolsFor, declsOf, runTool, sourceOf, verify, policyOf, applyPolicy, systemPrompt, forecast, loanCalc, ideas, TXT, RE, FIN_TOOLS, DECL, fmtAt, dayOf };
+module.exports = { cleanFin, toolsFor, declsOf, runTool, sourceOf, verify, policyOf, applyPolicy, systemPrompt, forecast, loanCalc, ideas, TXT, RE, FIN_TOOLS, DECL, fmtAt, dayOf, appHelp }; // appHelp – גם לגיטי עונה לצוות (lib/sec-staff.js, 29.11.2026)

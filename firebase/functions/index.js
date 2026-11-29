@@ -342,6 +342,8 @@ Object.assign(exports, require('./edb-mail'));
 // המזכירה שלב 7 (2026-11-12): secInv (רשימה, קובץ, הגדרות, רשימת ספקים), secDecide (תפיסה חד־פעמית, אישור, דחייה, עיכוב, ביטול, אישור שולח).
 // הזיהוי רץ בטריגר הקיים secWaWork (רשומת תור עם inv:true). secretary-inv.js
 Object.assign(exports, require('./secretary-inv'));
+// גיטי עונה לצוות על האפליקציה (29.11.2026): secAppQ – התור של נתי (מנהל־על): שאלות פתוחות ובקשות מאנשי צוות. secretary-appq.js + secretary-staff.js
+Object.assign(exports, require('./secretary-appq'));
 // "תגובה למזכירה" (15.11.2026): secLearn – תגובה על הודעה של המזכירה, כללים אישיים לכל מנהל, "לעשות את זה מעכשיו לבד?", יומן "נשלח לבד". secretary-learn.js + lib/sec-learn.js
 Object.assign(exports, require('./secretary-learn'));
 // גיטי – מרכז תקשורת (23.11.2026, סבב 3 חלק א): secComm – פיד מאוחד (מייל, ווצאפ, קבוצות פנימיות שפתוחות לגיטי) ורשימת הקבוצות להגדרות. secretary-comm.js

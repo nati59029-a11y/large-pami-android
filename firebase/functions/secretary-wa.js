@@ -508,6 +508,8 @@ async function doSec(db, id, x, o) {
   }
   const lang = W.langOf(text);
   if (Object.keys(upS).length || lang !== snd.lang) await sRef.set(Object.assign({ lang }, upS), { merge: true });
+  // 29.11.2026 (גיטי עונה לצוות): עובד/מנהל מזוהה של העסק (טלפון בכרטיס) – שאלה על האפליקציה / בקשה (secretary-staff.js). אחרת – כמו היום
+  if (!W.susOf(text)) { const st = await staffWa(db, id, x, o, text, lang, flags, tr).catch((e) => { logger.warn('secretary-wa: staff flow failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return null; }); if (st) return st; }
   // קובץ (תמונה/מסמך) – נשמר, בלי טיוטה. שלב 7: הקובץ נקלט לתור החשבוניות (secretary-inv.js) – בדיקת הקובץ, טביעה, זיהוי דרך המכסה
   if (x.type === 'other') {
     const up = { st: 'done', cls: 'inv', flags: ['file'], lang };
@@ -592,6 +594,50 @@ async function doSec(db, id, x, o) {
   return { draft: draft ? id : '', cls, flags, src, auto: auto ? Object.keys(auto)[0] : '', mr: pm ? pm.rule.id : '', mrSent: !!(mra && mra.sent), mrNo: mra && !mra.sent ? mra.no || [] : [] };
 }
 
+// 29.11.2026 (גיטי עונה לצוות): מחזיר תוצאה אם הפנייה טופלה כפנייה של איש צוות, אחרת null (הזרימה הקיימת ממשיכה).
+// מסמך (לא תמונה) – תמיד הזרימה הקיימת (תור החשבוניות). תמונה – מצטרפת לשאלה/בקשה פתוחה של השולח (צילום מסך), ואם אין – הזרימה הקיימת
+const SS = () => require('./lib/sec-staff');
+const imgMime = (b) => (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg' : b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? 'image/png'
+  : b.slice(0, 4).toString('latin1') === 'RIFF' && b.slice(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : '');
+async function staffWa(db, id, x, o, text, lang, flags, tr) {
+  const img = x.type === 'other' && !!(x.media && x.media.id) && /^image\//.test(String(x.media.mime || ''));
+  if (x.type === 'other' && !img) return null;
+  const who = await SS().whoOf(db, { phone: x.from }).catch(() => null);
+  if (!who) return null;
+  const imgs = img ? async () => {
+    const md = await (o.media || W.media)(o.token, x.media.id, Math.floor(SS().IMG_CHARS * 0.74));
+    const mime = imgMime(md.buf);
+    return mime ? ['data:' + mime + ';base64,' + md.buf.toString('base64')] : [];
+  } : null;
+  const r = await require('./secretary-staff')._core.run(db, { ch: 'wa', addr: x.from, who, text: x.type === 'other' ? '' : text, name: x.name || '', inId: id, pnid: x.pnid, imgs },
+    { now: o.now, ai: o.ai, cost: (fn) => withCost(db, o, fn), send: (t, kind) => sendAuto(db, { pnid: x.pnid, in: id }, x.from, t, kind, o) });
+  if (!r.handled) return null;
+  const b = db.batch();
+  b.update(db.doc('sec_in/' + id), Object.assign({ st: r.sent ? 'replied' : 'done', cls: 'other', lang, flags: flags.concat(['staff']).concat(img ? ['file'] : []), stf: r.kind }, tr ? { tr } : {}, r.item ? { appq: r.item } : {}));
+  b.set(db.collection('sec_log').doc(), wlog('', 'sec', 'staff', { tgt: id, note: r.kind + (r.sent ? ':sent' : '') }));
+  await b.commit();
+  return { staff: r.kind, item: r.item || '', sent: !!r.sent };
+}
+// 29.11.2026: תשובה של נתי (מנהל־על, secAppQ) לשאלה/בקשה של איש צוות – בלחיצה, ולכן "עצור הכל" לא חוסם (כמו secSend, 31).
+// רק בתוך חלון 24 השעות (מחוצה לו – 'window', ונתי רואה שלא נשלח). מכסת היוצאים של העסק נשמרת. מחזיר 'sent' | 'window' | 'off' | 'limit' | 'fail'
+async function appqReply(db, item, text, now, o) {
+  const cfg = waCfgOf(await db.doc('sec_cfg/wa').get());
+  if (!cfg.pnid || !W.waNum(item.to)) return 'off';
+  const sn = await db.doc('sec_snd/' + item.to).get();
+  if (!W.inWindow(sn.exists ? sn.get('lastIn') : 0, now)) return 'window';
+  if (!(await countOut(db, now))) return 'limit';
+  try {
+    const r = await ((o && o.send) || W.send)((o && o.token !== undefined) ? o.token : sv(WA_ACCESS_TOKEN), cfg.pnid, item.to, { text });
+    const b = db.batch();
+    b.set(db.collection('sec_draft').doc(), { in: item.in || '', wa: item.to, text: text.slice(0, W.DRAFT_MAX), st: 'sent', auto: true, kind: 'staffAns', t: now, sentAt: now, wamid: (r && r.wamid) || '', tf: now, flags: [] });
+    b.set(db.collection('sec_log').doc(), wlog((o && o.by) || '', 'sa', 'staffAns', { tgt: item.to }));
+    await b.commit();
+    return 'sent';
+  } catch (e) {
+    await db.collection('sec_log').doc().set(wlog((o && o.by) || '', 'sa', 'sendFail', { tgt: item.to, note: 'staffAns:' + String((e.details && e.details.reason) || e.code || 'error').slice(0, 30) })).catch(() => {});
+    return 'fail';
+  }
+}
 // 15.11.2026 ("תגובה למזכירה"): שליחה לבד בווצאפ לפי כלל אישי שבעליו אמר "כן, מעכשיו לבד". הטקסט – הטיוטה שנכתבה עכשיו לפי ההוראה.
 // הבדיקות בקוד, ממש לפני השליחה (קריאה טרייה): התכונה, "עצור הכל", הכלל, בעל הכלל, כללי הבטיחות הקבועים, התאמה ≥ 0.85, טיוטה נקייה ובטוחה,
 // חלון 24 השעות (מחוצה לו – אף פעם לא לבד, וגם לא תבנית), הודעה קולית (תמליל עלול לטעות) – לא לבד. בלי הגבלה כמותית חדשה (החלטה);
@@ -1096,4 +1142,4 @@ exports.secSend = onCall({ secrets: [WA_ACCESS_TOKEN] }, wrap('secSend', (r) => 
 exports.secWaCfg = onCall(wrap('secWaCfg', secWaCfg));
 exports.secAdminWa = onCall(wrap('secAdminWa', secAdminWa));
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { handleHook, ingest, work, workIn, sendAuto, secSend, secInbox, shrinkOld, requeue, REQ_MAX, waCfgOf, syncRoute, autoStop, MGR_TOOLS, IN_SYS, notifyMgrs, pubInfo, staffNames, tryMrAutoWa, redraft } }); // notifyMgrs, pubInfo, staffNames – גם לשלב 6 (secretary-google.js)
+Object.defineProperty(exports, '_core', { enumerable: false, value: { handleHook, ingest, work, workIn, sendAuto, appqReply, WA_ACCESS_TOKEN, secSend, secInbox, shrinkOld, requeue, REQ_MAX, waCfgOf, syncRoute, autoStop, MGR_TOOLS, IN_SYS, notifyMgrs, pubInfo, staffNames, tryMrAutoWa, redraft } }); // notifyMgrs, pubInfo, staffNames – גם לשלב 6 (secretary-google.js)
