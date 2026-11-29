@@ -1,7 +1,9 @@
 /* גיטי – "המזכירה ממלאת טפסים" (29.11.2026, שלב 5): (א) כרטיס "פרטי עסק לטפסים" בלשונית "מידע על העסק", (ב) לוח "מילוי הטופס" בתוך כרטיס "תטפלי בזה" (sec-th.js).
    השרת: secSens fcGet / fcSet / fcBank / fcSig; secMail fGet / fSet / fOpt (ו-thGo עם fver). פרטי בנק וחתימה לא חוזרים מהשרת – רק "יש/אין" + 4 ספרות.
    עריכת הכרטיס לא דורסת: נשלחים רק השדות ששונו (patch) עם ver; ver ישן → "הכרטיס השתנה" וטעינה מחדש.
-   שרת ישן (bad-op) או מנהל עם הגבלת סניפים – שום דבר לא מוצג. נטען אחרי sec-th.js ו-secretary.js. */
+   שרת ישן (bad-op) או מנהל עם הגבלת סניפים – שום דבר לא מוצג. נטען אחרי sec-th.js ו-secretary.js.
+   טופס באתר (W1/W2, 29.11.2026): form.kind==='web' – אישור האתר (fOpt web:'go', "לשמור לפעם הבאה"), צילום של הטופס הממולא במקום PDF, עצירה → תשובות להעתקה
+   (וקישור ממולא ל-Google Forms), ואחרי השליחה – צילום עמוד התוצאה. שרת ישן לא מחזיר kind web – שום דבר חדש לא מוצג. */
 (function(){
 'use strict';
 const E=s=>esc(s),X=()=>window.__sec||{};
@@ -10,7 +12,7 @@ const rr=()=>{try{rerender()}catch(e){}};
 const LAB={name:'שם העסק',vat:'ח"פ / ע.מ.',type:'סוג עסק',contact:'איש קשר',role:'תפקיד',idn:'ת.ז.',phone:'טלפון',email:'מייל',addr:'כתובת',city:'עיר',zip:'מיקוד',site:'אתר',field:'תחום עיסוק',est:'תאריך הקמה'};
 const MX={name:80,vat:20,type:40,contact:60,role:40,idn:20,phone:30,email:120,addr:120,city:60,zip:12,site:200,field:80,est:20};
 const LTR={vat:1,idn:1,phone:1,email:1,zip:1,site:1,est:1},INM={vat:'numeric',idn:'numeric',phone:'tel',zip:'numeric',email:'email'};
-const ER={busy:'עסוק, נסו שוב',deadline:'עסוק, נסו שוב','deadline-exceeded':'עסוק, נסו שוב','fc-stale':'הכרטיס השתנה בינתיים. נטענו הפרטים מחדש','form-stale':'הטופס השתנה בינתיים. נטען מחדש','form-sent':'הטופס כבר נשלח','no-form':'הטופס עדיין בהכנה','branch-limited':'הפעולה אינה זמינה למנהל עם הגבלת סניפים','not-manager':'הפעולה למנהלים בלבד','rate-limit':'יותר מדי שינויים בזמן קצר. נסו שוב בעוד שעה','saving':'מצב חיסכון – אפשר למלא את הטופס בעצמך'};
+const ER={busy:'עסוק, נסו שוב',deadline:'עסוק, נסו שוב','deadline-exceeded':'עסוק, נסו שוב','fc-stale':'הכרטיס השתנה בינתיים. נטענו הפרטים מחדש','form-stale':'הטופס השתנה בינתיים. נטען מחדש','form-sent':'הטופס כבר נשלח','no-form':'הטופס עדיין בהכנה','branch-limited':'הפעולה אינה זמינה למנהל עם הגבלת סניפים','not-manager':'הפעולה למנהלים בלבד','rate-limit':'יותר מדי שינויים בזמן קצר. נסו שוב בעוד שעה','saving':'מצב חיסכון – אפשר למלא את הטופס בעצמך','web-changed':'הטופס באתר השתנה. טענו אותו מחדש','form-dom':'קודם צריך לאשר את האתר ולטעון את הטופס','web-sig':'אין חתימה בטופס באתר'};
 const msg=e=>{const r=e&&e.reason;if(r&&ER[r])return ER[r];if(/deadline|timeout|timed out/i.test(String(e&&(e.code||e.message)||'')))return 'עסוק, נסו שוב';return e&&e.message||'הפעולה נכשלה'};
 const old=e=>e&&(e.reason==='bad-op'||e.reason==='not-manager'||e.reason==='branch-limited');
 const bt=(a,t,x,ex)=>`<button type="button" class="${x||'btn grow'}" data-a="${a}" style="min-height:44px"${ex||''}>${t}</button>`;
@@ -64,7 +66,7 @@ async function fmLoad(id,force){const o=fs_(id);if(FOFF||o.load||(o.f&&!force))r
  catch(e){if(e&&e.reason==='bad-op'){FOFF=true}else if(e&&e.reason==='no-form'){o.miss=1}else o.err=msg(e)}
  finally{o.load=0;rep(id)}}
 const askIds=f=>(f&&f.st==='ask'?(f.ask||[]):[]);
-function fmBlock(th,id){if(FOFF||!(th.steps||[]).some(s=>s.k==='form'))return false;const o=FS[id];return !o||!o.f||o.f.st==='ask'||o.f.st==='sending'||o.f.st==='sent'||(o.f.askN||0)>0}
+function fmBlock(th,id){if(FOFF||!(th.steps||[]).some(s=>s.k==='form'))return false;const o=FS[id];return !o||!o.f||o.f.st==='ask'||o.f.st==='sending'||o.f.st==='sent'||(o.f.askN||0)>0||(o.f.kind==='web'&&o.f.st!=='ready')}
 function fieldV(f){if(f.sens==='bank')return f.ok?'יוכנס מהכרטיס (באישורך)':'לא ייכלל';if(f.sens==='sig'||f.t==='sig')return f.ok?'החתימה תתווסף':'ללא חתימה';if(f.t==='chk')return f.ok?(f.val?'מסומן':'לא מסומן'):'';return f.val||''}
 function askH(f,o){const v=o.vals[f.id]!=null?o.vals[f.id]:'',sg=f.sug&&!v?`<button type="button" class="chip" data-a="secFmSug" data-id="${E(f.id)}" data-v="${E(f.sug)}" style="min-height:44px">הצעה: ${E(f.sug)}</button>`:'';
  let c;if(f.t==='chk')c=`<label class="chip" style="min-height:44px;display:flex;align-items:center;gap:6px"><input type="checkbox" data-q="${E(f.id)}"${v==='1'?' checked':''}> לסמן</label>`;
@@ -76,6 +78,7 @@ function fmH(id,th){if(FOFF||!(th.steps||[]).some(s=>s.k==='form'))return '';con
   if(o.miss)return `<div class="card" id="secFm" style="margin:8px 0"><b>מילוי הטופס</b><p class="note" style="margin:4px 0">הטופס עדיין בהכנה. אפשר לרענן בעוד רגע.</p>${bt('secFmRe','לרענן','btn g w')}</div>`;
   if(o.err)return `<div class="card" id="secFm" style="margin:8px 0"><b>מילוי הטופס</b><p class="note" style="margin:4px 0;color:var(--bad)">${E(o.err)}</p>${bt('secFmRe','לנסות שוב','btn g w')}</div>`;
   return `<div class="card" id="secFm" style="margin:8px 0"><b>מילוי הטופס</b><p class="note" style="margin:4px 0">טוען את הטופס…</p></div>`}
+ if(o.f.kind==='web')return webH(id,o);
  const f=o.f,F=f.fields||[],A=askIds(f),idm=new Map(F.map(x=>[x.id,x])),has=f.has||{},ac=(f.ask||[]).map(i=>idm.get(i)).filter(Boolean);
  const hasSig=F.some(x=>x.sens==='sig'||x.t==='sig'),hasBank=F.some(x=>x.sens==='bank');
  const pv=o.pv===null?'<p class="note" style="margin:4px 0">טוען תצוגה מקדימה…</p>':o.pv.length?`<div id="secFmPv" style="max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:8px;margin:6px 0" tabindex="0" role="document" aria-label="תצוגה מקדימה של הטופס">${o.pv.map((u,i)=>`<img src="${u}" alt="עמוד ${i+1} מתוך ${o.pvv||o.pv.length}" style="display:block;width:100%;height:auto;${i?'border-top:1px solid var(--line)':''}">`).join('')}</div>${o.pvv>o.pv.length?`<p class="note" style="margin:2px 0">מוצגים ${o.pv.length} עמודים ראשונים מתוך ${o.pvv}</p>`:''}`:'<p class="note" style="margin:4px 0">התצוגה המקדימה אינה זמינה. הטופס יישלח כפי שהוא מופיע ברשימת השדות.</p>';
@@ -86,6 +89,33 @@ function fmH(id,th){if(FOFF||!(th.steps||[]).some(s=>s.k==='form'))return '';con
  ${f.st==='sent'?'<p class="note" style="margin:4px 0">✓ הטופס כבר נשלח.</p>':''}${pv}
  ${ac.length?`<div class="secin1" style="margin:6px 0" role="note"><b>❓ המזכירה צריכה כמה פרטים (${f.askN||ac.length})</b></div>${ac.map(x=>askH(x,o)).join('')}${bt('secFmAns',o.busy?'שומרת…':'שמירת התשובות','btn w',o.busy?' disabled':'')}<p class="note" style="margin:4px 0">שדה שנשאר ריק יישאר ריק בטופס.</p>`:'<p class="note" style="margin:6px 0">✓ כל השדות מולאו. אפשר לעבור על הרשימה ולאשר.</p>'}
  ${sh}${tgs?`<div style="margin:6px 0">${tgs}</div>`:''}</div>`}
+/* ---------------- טופס באתר ---------------- */
+const img=(b,alt)=>b?`<div style="max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:8px;margin:6px 0" tabindex="0" role="document" aria-label="${E(alt)}"><img src="data:image/jpeg;base64,${b}" alt="${E(alt)}" style="display:block;width:100%;height:auto"></div>`:'';
+const ansT=f=>(f.fields||[]).map(x=>x.lab+': '+(x.sens==='bank'?'':(x.val||x.sug||''))).join('\n');
+function webH(id,o){const f=o.f,w=f.web||{},F=f.fields||[],idm=new Map(F.map(x=>[x.id,x])),ac=(f.ask||[]).map(i=>idm.get(i)).filter(Boolean),has=f.has||{},hasBank=F.some(x=>x.sens==='bank');
+ const host=`<bdi dir="ltr" style="overflow-wrap:anywhere">${E(w.host||'')}</bdi>`,busy=o.busy?' disabled':'';
+ const go=(t)=>bt('secFwGo',o.busy?'המזכירה טוענת את הטופס…':t,'btn w',busy);
+ let h=`<div class="card" id="secFm" style="margin:8px 0"><b>מילוי טופס באתר</b> <small class="note">${host}</small>`;
+ if(f.st==='dom'){h+=`<p class="note" style="margin:6px 0">המזכירה תיכנס לאתר ${host}, תמלא את הטופס ותצלם אותו – <b>בלי לשלוח</b>. השליחה רק אחרי שתראו את הצילום ותאשרו.</p>
+  <p class="note" style="margin:4px 0;overflow-wrap:anywhere" dir="ltr">${E(w.u||'')}</p>
+  ${w.domOk?'<p class="note" style="margin:4px 0">✓ האתר כבר ברשימת האתרים המאושרים.</p>':`<label class="chip" style="min-height:44px;display:flex;align-items:center;gap:6px;margin:4px 0;width:100%"><input type="checkbox" id="secFwSave"> לאשר את האתר הזה גם לפעם הבאה</label>`}
+  ${go(w.domOk?'לטעון את הטופס':'לאשר את האתר ולטעון את הטופס')}<p class="note" style="margin:4px 0">אתר שדורש סיסמה, "אני לא רובוט", תשלום או העלאת קובץ – המזכירה לא תמלא, ותכין לכם את התשובות להעתקה.</p></div>`;return h}
+ if(f.st==='sent'){const r=w.res||{};h+=r.st==='unsure'?'<p class="secin1" style="margin:6px 0" role="alert">⚠ המזכירה לחצה "שליחה", אבל לא ראתה אישור ברור. בדקו באתר שהטופס התקבל.</p>':'<p class="note" style="margin:6px 0">✓ הטופס נשלח באתר.</p>';
+  if(r.text)h+=`<p class="note" style="margin:4px 0;overflow-wrap:anywhere" dir="auto">${E(r.text)}</p>`;return h+img(w.rshot,'צילום העמוד אחרי השליחה')+'</div>'}
+ if(w.maybe||f.st==='sending')h+='<p class="secin1" style="margin:6px 0" role="alert">⚠ ייתכן שהטופס כבר נשלח באתר. בדקו באתר עצמו – המזכירה לא תשלח שוב לבד.</p>';
+ if(f.st==='no'){h+=`<p class="secin1" style="margin:6px 0" role="note">את הטופס הזה המזכירה לא שולחת לבד: ${E(w.whyT||'')}.</p><p class="note" style="margin:4px 0">התשובות מוכנות – אפשר להעתיק ולמלא באתר.</p>`;
+  h+=`<div class="row" style="margin:6px 0">${bt('secFwCopy','העתקת התשובות','btn g grow')}${w.link?bt('secFwLink','פתיחת הטופס ממולא','btn g grow'):bt('secFwOpen','פתיחת האתר','btn g grow')}</div>`}
+ else if(f.st==='fail'&&w.last)h+=`<p class="secin1" style="margin:6px 0" role="alert">הטופס לא נשלח: ${E(w.last)}. אפשר לטעון אותו מחדש.</p>`;
+ if(f.st!=='no')h+=w.shot?`<p class="note" style="margin:6px 0 2px">כך ייראה הטופס באתר (עוד לא נשלח):</p>${img(w.shot,'צילום הטופס הממולא')}`:'';
+ h+=ac.length?`<div class="secin1" style="margin:6px 0" role="note"><b>❓ המזכירה צריכה כמה פרטים (${f.askN||ac.length})</b></div>${ac.map(x=>askH(x,o)).join('')}${bt('secFmAns',o.busy?'שומרת…':'שמירת התשובות','btn w',busy)}<p class="note" style="margin:4px 0">שדה שנשאר ריק יישאר ריק בטופס.</p>`:(f.st==='ready'?'<p class="note" style="margin:6px 0">✓ כל השדות מולאו. עברו על הצילום והרשימה, ואז "לבצע" ישלח את הטופס באתר.</p>':'');
+ h+=F.length?`<details style="margin:6px 0"><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer"><b>השדות (${F.length})</b></summary>${F.map(x=>`<div class="secli" style="display:block;overflow-wrap:anywhere"><p style="margin:0" dir="auto"><b>${E(x.lab)}</b>: <span dir="auto">${E(fieldV(x))||'<i class="note">ריק</i>'}</span></p>${x.from||x.sens?`<small class="note">${E(SRC[x.from]||x.from||'')}${x.ok?'':' · לא ודאי'}</small>`:''}</div>`).join('')}</details>`:'';
+ if(hasBank&&f.st!=='no')h+=`<label class="chip" style="min-height:44px;display:flex;align-items:center;gap:6px;margin:4px 0;width:100%"><input type="checkbox" data-opt="bank"${f.bank?' checked':''}${has.bank?'':' disabled'}> לכלול פרטי בנק בטופס הזה${has.bank?'':' <small class="note">אין פרטי בנק בכרטיס פרטי העסק</small>'}</label>`;
+ if(['ready','ask','fail'].includes(f.st))h+=bt('secFwGo',o.busy?'המזכירה טוענת את הטופס…':'לטעון את הטופס מחדש','btn g w',busy);
+ return h+'</div>'}
+ACT.secFwGo=()=>{const id=mid(),o=id&&FS[id];if(!o||!o.f||o.busy)return;const c=document.getElementById('secFwSave');fmOp(id,{op:'fOpt',ver:o.f.ver||0,web:'go',save:!!(c&&c.checked)},'הטופס נטען')};
+ACT.secFwCopy=()=>{const id=mid(),o=id&&FS[id];if(!o||!o.f)return;const t=ansT(o.f);(navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('התשובות הועתקו'),()=>toast('ההעתקה נכשלה'))};
+ACT.secFwLink=()=>{const id=mid(),o=id&&FS[id],u=o&&o.f&&o.f.web&&o.f.web.link;if(u&&/^https:\/\//.test(u))window.open(u,'_system')};
+ACT.secFwOpen=()=>{const id=mid(),o=id&&FS[id],u=o&&o.f&&o.f.web&&o.f.web.u;if(u&&/^https:\/\//.test(u))window.open(u,'_system')};
 const grab=id=>{const o=fs_(id),b=document.getElementById('secFm');if(!b)return o;b.querySelectorAll('[data-q]').forEach(e=>{o.vals[e.dataset.q]=e.type==='checkbox'?(e.checked?'1':''):e.value.trim()});b.querySelectorAll('[data-sv]').forEach(e=>{o.save[e.dataset.sv]=e.checked});return o};
 const mid=()=>{const b=document.getElementById('secThBox');return b&&b.dataset.id||''};
 async function fmOp(id,d,ok){const o=fs_(id);if(o.busy)return;o.busy=1;rep(id);

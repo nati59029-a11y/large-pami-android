@@ -28,12 +28,13 @@ function stepT(s,th){const a=s.a||{};
  if(s.k==='reply')return 'לשלוח ללקוח תשובה: '+(a.text||'');
  if(s.k==='askCust')return 'לשאול את הלקוח: '+(a.text||'');
  if(s.k==='askMgr')return 'לשאול אותך: '+(a.text||'');
- if(s.k==='form')return 'למלא את הטופס'+(a.fn?': '+a.fn:'');
+ if(s.k==='form'){const u=a.src&&a.src.t==='url'?String(a.src.u||''):'';if(u){let h=u;try{h=new URL(u).hostname}catch(e){}return 'למלא את הטופס באתר '+h+' (צילום לאישור, בלי לשלוח)'}return 'למלא את הטופס'+(a.fn?': '+a.fn:'')}
+ if(s.k==='web')return 'לשלוח את הטופס באתר – רק אחרי שתראו את הצילום ותאשרו';
  if(s.k==='fsend')return 'לשלוח את הטופס הממולא אל '+(a.to||'')+' (באותו שרשור)';
  if(s.k==='done')return 'לסמן את המייל כטופל';return s.k}
 function resT(s){const r=s.res||{};if(s.st==='fail')return '✗ נכשל'+(s.why?' ('+s.why+')':'');if(s.st==='skip'||r.skip)return '✓ דולג – כבר בוצע';if(s.st!=='ok')return '';
- if(s.k==='cust')return '✓ נפתח לקוח';if(s.k==='doc')return '✓ מסמך '+(r.no!=null?'מספר '+r.no:'')+(r.draft?' (טיוטה)':'')+(r.dup?' (כבר קיים)':'');if(s.k==='send')return '✓ נשלח';return '✓ בוצע'}
-const SL={form:'מילוי טופס',fsend:'שליחת הטופס',cust:'פתיחת לקוח חדש',doc:'הפקת מסמך',send:'שליחת המסמך',reply:'תשובה ללקוח',askCust:'שאלה ללקוח',done:'סימון כטופל'};
+ if(s.k==='cust')return '✓ נפתח לקוח';if(s.k==='doc')return '✓ מסמך '+(r.no!=null?'מספר '+r.no:'')+(r.draft?' (טיוטה)':'')+(r.dup?' (כבר קיים)':'');if(s.k==='send')return '✓ נשלח';if(s.k==='web')return r.res==='unsure'?'⚠ נלחץ "שליחה" – לבדוק באתר':'✓ נשלח באתר';return '✓ בוצע'}
+const SL={form:'מילוי טופס',fsend:'שליחת הטופס',web:'שליחת הטופס באתר',cust:'פתיחת לקוח חדש',doc:'הפקת מסמך',send:'שליחת המסמך',reply:'תשובה ללקוח',askCust:'שאלה ללקוח',done:'סימון כטופל'};
 const WN={'method-other':'אמצעי התשלום לא זוהה – יירשם "אחר". אפשר לשנות בעריכה.'},MS={phone:'חסר טלפון ללקוח החדש – יש להשלים בעריכה.',cust:'חסר לקוח – יש לבחור בעריכה.'};
 function custT(th){if(th.cust)return 'לקוח קיים: '+E(th.custN||th.cust)+(th.idBy?' <small class="note">('+E(IDB[th.idBy]||th.idBy)+')</small>':'');
  const nc=(th.steps||[]).some(s=>s.k==='cust');return nc?'לקוח חדש – ייפתח כרטיס (פרטים בצעד 1)':''}
@@ -114,7 +115,8 @@ ACT.secThNo=()=>{const id=mailId();if(!id)return;const o=st(id),nb=document.getE
 ACT.secThClose=()=>{const id=mailId(),o=S[id];closeDlg();if(o&&o.nid&&window.__secNml)window.__secNml.end(o.nid,'המייל טופל לפי התוכנית')};
 ACT.secThGo=()=>{const id=mailId();if(!id)return;const o=st(id),th=o.th;if(!th||(th.miss||[]).length)return;const SF=window.__secForm,hasF=(th.steps||[]).some(s=>s.k==='form')&&SF&&!SF.isOff();if(hasF&&SF.block(th,id))return toast('קודם עברו על הטופס וענו על השאלות');
  const d=(th.steps||[]).find(s=>s.k==='doc'),sn=(th.steps||[]).find(s=>s.k==='send'),nc=(th.steps||[]).some(s=>s.k==='cust');
- const msg='לבצע עכשיו? '+[nc&&'ייפתח לקוח חדש',d&&'יופק מסמך ('+(DT[d.a.t]||'')+') על '+mny(sum(d.a)),sn&&'יישלח אל '+sn.a.to].filter(Boolean).join(', ')+'. אי אפשר לבטל מסמך אחרי ההפקה.';
+ const wf=(th.steps||[]).some(s=>s.k==='web'),wh=(()=>{const f=(th.steps||[]).find(s=>s.k==='form'),u=f&&f.a&&f.a.src&&f.a.src.u;try{return u?new URL(u).hostname:''}catch(e){return ''}})();
+ const msg=wf?'לשלוח עכשיו את הטופס באתר '+wh+'? הוא יישלח עם הערכים שבצילום. אי אפשר לבטל שליחה של טופס.':'לבצע עכשיו? '+[nc&&'ייפתח לקוח חדש',d&&'יופק מסמך ('+(DT[d.a.t]||'')+') על '+mny(sum(d.a)),sn&&'יישלח אל '+sn.a.to].filter(Boolean).join(', ')+'. אי אפשר לבטל מסמך אחרי ההפקה.';
  if(!o.sid||o.sid.v!==th.ver)o.sid={v:th.ver,s:sidN()};const sd=o.sid.s,ver=th.ver;
  ask(msg,async()=>{
   /* ask() החליף את החלון: בחלון ההתראה מציגים את התוצאה בחלון חדש */

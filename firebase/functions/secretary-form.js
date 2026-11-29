@@ -27,6 +27,7 @@ const S = require('./lib/sec-th');
 const C = require('./secretary')._core;
 const WA = require('./secretary-wa')._core;
 const SG = () => require('./secretary-google')._core;
+const WEB = () => require('./secretary-fweb'); // טופס באתר (W1/W2)
 const T = require('./lib/tenant');
 const { bad, pre } = C;
 
@@ -167,6 +168,7 @@ const viewF = (f) => {
 };
 // f: מסמך sec_form (raw, map, qa, skip, mode, kind, src, sig, bank). מחזיר את השדות החדשים + הקובץ (לא שומר)
 async function render(db, f, now, dl) { // dl – מועד אחרון לתהליך הנפרד (מתחת ל-120 השניות של secMail)
+  if (f.kind === 'web') return WEB().render(db, f, now); // טופס באתר: צילום בדפדפן (או תשובות בלבד)
   const so = { deadline: dl || Date.now() + 60000 };
   const src = await srcOf(db, now, { bank: f.bank === true, sig: f.sig === true });
   src.qa = f.qa || {};
@@ -195,10 +197,11 @@ const outFn = (f) => (f.mode === 'ans' ? 'תשובות לטופס.pdf' : String(
 // שמירת גרסה חדשה: הקובץ ל-Storage ואחר כך המסמך (בטרנזקציה עם בדיקת גרסה)
 async function saveVer(db, id, f, rr, extra, now) {
   const ver = (f.ver || 0) + 1;
-  const path = pathOf(id, 'v' + ver + '.pdf');
-  await put(path, rr.pdf, 'application/pdf');
-  const up = Object.assign({ ver, st: rr.ask.length ? 'ask' : 'ready', fields: rr.fields, ask: rr.ask.slice(0, ASK_N), askN: rr.ask.length, over: rr.over.slice(0, 50),
-    out: { path, sha: FS.sha(rr.pdf), size: rr.pdf.length, fn: outFn(f) }, upd: now }, extra || {});
+  let out = null; // טופס באתר: צילום (shot-v<n>.jpg) במקום PDF; תשובות בלבד (ans) – בלי קובץ, מצב 'no'
+  if (rr.shot) { const path = pathOf(id, 'shot-v' + ver + '.jpg'); await put(path, rr.shot, 'image/jpeg'); out = { path, sha: FS.sha(rr.shot), size: rr.shot.length, fn: '' }; }
+  else if (!rr.ans) { const path = pathOf(id, 'v' + ver + '.pdf'); await put(path, rr.pdf, 'application/pdf'); out = { path, sha: FS.sha(rr.pdf), size: rr.pdf.length, fn: outFn(f) }; }
+  const up = Object.assign({ ver, st: rr.ans ? 'no' : rr.ask.length ? 'ask' : 'ready', fields: rr.fields, ask: rr.ask.slice(0, ASK_N), askN: rr.ask.length, over: rr.over.slice(0, 50),
+    out, upd: now }, rr.vsha ? { vsha: rr.vsha } : {}, extra || {});
   await db.runTransaction(async (tx) => {
     const s = await tx.get(fRef(db, id));
     const v = s.exists ? s.data() : null;
@@ -223,6 +226,7 @@ async function dayTake(db, now) {
 // ---------- prep: בזמן התכנון ----------
 // → { ok:true, st, mode, askN } | { why } (לא נתמך – המזכירה שואלת את המנהל)
 async function prep(db, id, x, src0, o) {
+  if (src0 && src0.t === 'url') return WEB().prep(db, id, x, src0, o); // טופס באתר – אישור האתר קודם, בלי דפדפן בתכנון
   const now = o.now, dl = now + 100000; // מתחילת הבקשה (now = זמן הקריאה ל-secMail): תכנון + הורדה + פתיחה + מודל + מילוי – בתוך 120 השניות
   const prev = (await fRef(db, id).get()).data() || null;
   if (prev && ['sending', 'sent'].includes(prev.st)) throw pre('form-sent', 'הטופס כבר נשלח');
@@ -284,6 +288,7 @@ function formOut(id, f, has) {
   return { id, ver: f.ver || 0, st: f.st || '', kind: f.kind || '', mode: f.mode || '', fn: (f.src || {}).fn || '', outFn: (f.out || {}).fn || '', fields: f.fields || [], ask: f.ask || [], askN: f.askN || 0,
     sig: f.sig === true, bank: f.bank === true, has: has || null, size: (f.out || {}).size || 0, sha: (f.out || {}).sha || '', sent: f.st === 'sent', at: f.at || 0, upd: f.upd || 0 };
 }
+const verOk = (v, f) => Number.isInteger(v) && v >= 0 && v === (f.ver || 0);
 const verIn = (v) => { if (!Number.isInteger(v) || v < 1) throw bad('bad-ver', 'גרסה לא תקינה'); return v; };
 async function formOp(who, db, input, op, now) {
   const { id } = await SG().mailDoc(db, input);
@@ -293,9 +298,12 @@ async function formOp(who, db, input, op, now) {
   if (op === 'fGet') {
     const fc = await FC.read(db);
     const out = formOut(id, f, { sig: fc.sig.has === true, bank: fc.bank.has === true });
-    if (f.out && f.out.path && f.out.size <= GET_MAX) out.pdf = (await loadFile(f.out.path)).toString('base64');
+    if (f.kind === 'web') out.web = await WEB().out(f); // צילום הטופס הממולא / עמוד התוצאה (JPEG, base64), האתר, סיבת עצירה, קישור ממולא
+    else if (f.out && f.out.path && f.out.size <= GET_MAX) out.pdf = (await loadFile(f.out.path)).toString('base64');
     return { ok: true, form: out };
   }
+  if (op === 'fOpt' && input.web != null) { if (!verOk(input.ver, f)) throw pre('form-stale', 'הטופס השתנה בינתיים. פתחו אותו מחדש'); return WEB().go(who, db, id, f, input, now); } // טופס באתר: אישור האתר + טעינה וצילום
+  if (f.kind === 'web' && f.st === 'dom') throw pre('form-dom', 'קודם צריך לאשר את האתר ולטעון את הטופס');
   const ver = verIn(input.ver);
   if (f.ver !== ver) throw pre('form-stale', 'הטופס השתנה בינתיים. פתחו אותו מחדש');
   if (['sending', 'sent'].includes(f.st)) throw pre('form-sent', 'הטופס כבר נשלח');
@@ -320,6 +328,7 @@ async function formOp(who, db, input, op, now) {
     extra = { qa, skip: [...skip] }; note = 'n' + Object.keys(vals).length + ':save' + save.length;
   } else { // fOpt
     for (const k of ['sig', 'bank']) if (input[k] != null && typeof input[k] !== 'boolean') throw bad('bad-opt', 'מתג לא תקין');
+    if (f.kind === 'web' && input.sig === true) throw bad('web-sig', 'אין חתימה בטופס באתר');
     extra = { sig: input.sig === true, bank: input.bank === true }; note = 'sig' + (extra.sig ? 1 : 0) + ':bank' + (extra.bank ? 1 : 0);
   }
   const nf = Object.assign({}, f, extra);
@@ -362,6 +371,7 @@ async function goCheck(db, id, fver) {
   const f = s.data();
   if (f.st === 'ask') throw pre('form-ask', 'חסרים פרטים בטופס – ענו על השאלות בכרטיס הטופס');
   if (f.ver !== fver) throw pre('form-stale', 'הטופס השתנה מאז התצוגה המקדימה. פתחו אותה מחדש');
+  if (f.kind === 'web' && !['ready', 'sent', 'sending'].includes(f.st)) throw pre('form-web', f.st === 'no' ? 'את הטופס הזה אי אפשר לשלוח לבד – התשובות מוכנות להעתקה' : 'קודם צריך לטעון את הטופס באתר ולראות את הצילום');
 }
 // צעד form: נועל את הגרסה שאושרה (ver + sha מהקובץ השמור עצמו)
 async function approve(who, db, id, a, fver, now) {
@@ -370,7 +380,8 @@ async function approve(who, db, id, a, fver, now) {
   if (!s.exists) throw pre('no-form', 'אין טופס למייל הזה');
   const f = s.data();
   if (f.st === 'sent') return { skip: true, ver: f.ver };
-  if (!f.src || f.src.i !== a.src.i) throw pre('form-stale', 'הקובץ בטופס שונה מהקובץ בתוכנית. תכננו מחדש');
+  if (!f.src || (f.kind === 'web' ? a.src.t !== 'url' || f.src.u !== a.src.u : f.src.i !== a.src.i)) throw pre('form-stale', 'הקובץ בטופס שונה מהקובץ בתוכנית. תכננו מחדש');
+  if (f.kind === 'web' && f.st !== 'ready') throw pre('form-web', 'קודם צריך לטעון את הטופס באתר ולראות את הצילום');
   if (f.st === 'ask') throw pre('form-ask', 'חסרים פרטים בטופס – ענו על השאלות בכרטיס הטופס');
   if (f.ver !== fver) throw pre('form-stale', 'הטופס השתנה מאז התצוגה המקדימה. פתחו אותה מחדש');
   if (!f.out || !f.out.path) throw pre('not-ready', 'הטופס עוד לא מוכן');
@@ -379,7 +390,7 @@ async function approve(who, db, id, a, fver, now) {
   await db.runTransaction(async (tx) => {
     const t = (await tx.get(fRef(db, id))).data() || {};
     if (t.ver !== fver || !t.out || t.out.sha !== sha) throw pre('form-stale', 'הטופס השתנה מאז התצוגה המקדימה. פתחו אותה מחדש');
-    tx.update(fRef(db, id), { appr: { ver: fver, sha, by: who.uid, at: now } });
+    tx.update(fRef(db, id), { appr: Object.assign({ ver: fver, sha, by: who.uid, at: now }, t.kind === 'web' ? { vsha: t.vsha || '' } : {}) }); // אתר: גם sha של הערכים שצולמו
   });
   return { ver: fver, sha: sha.slice(0, 16) };
 }
@@ -397,4 +408,5 @@ async function send(who, db, ctx, a, sid, fileSend, now) {
   return { to: a.to, sent: true, already: r.already === true };
 }
 
-module.exports = { DAY_MAX, pickAtt, pickForm, formTo, prep, formOp, goCheck, approve, send, render, TXT_FILL, TXT_ANS, FORM_SYS, _t };
+module.exports = { DAY_MAX, pickAtt, pickForm, formTo, prep, formOp, goCheck, approve, send, render, TXT_FILL, TXT_ANS, FORM_SYS, _t,
+  _in: { srcOf, aiMap, saveVer, viewF, formOut, rate, OPS_HOUR, put, loadFile, pathOf } }; // לטופס באתר (secretary-fweb.js)

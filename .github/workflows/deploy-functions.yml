@@ -4,20 +4,28 @@
 # Before the functions it deploys the Firestore indexes (firebase/firestore.indexes.json – secMail / secInbox need them),
 # always WITHOUT --force, so an index that exists on the server but not in the file is never deleted. Can be turned off (indexes: false).
 # Needs the secret FIREBASE_SERVICE_ACCOUNT with permission to deploy functions.
+# The separate codebase "forms" (firebase/functions-forms: secFormWeb – headless browser for web forms, 2GiB) is deployed ONLY when the
+# "forms" box is ticked (29.11.2026). Without it nothing changes: the names above deploy from the default codebase only (functions:<name>),
+# and firebase-tools prepares only the codebases that were asked for.
 name: Deploy Firebase Functions
 
 on:
   workflow_dispatch:
     inputs:
       functions:
-        description: "Function names, separated by commas (for example: scanDocument)"
-        required: true
+        description: "Function names, separated by commas (for example: scanDocument). May be empty when only \"forms\" is ticked"
+        required: false
         default: "scanDocument"
       indexes:
         description: "Deploy the Firestore indexes (firestore.indexes.json) before the functions. Never with --force"
         required: false
         type: boolean
         default: true
+      forms:
+        description: "Also deploy the separate codebase \"forms\" (secFormWeb – headless browser for web forms, 2GiB). Only after the owner approved"
+        required: false
+        type: boolean
+        default: false
       force:
         description: "Pass --force (needed for functions with retry, and sets the artifact cleanup policy). Approved by the owner 11.11.2026"
         required: false
@@ -45,24 +53,37 @@ jobs:
         id: names
         env:
           IN: ${{ inputs.functions }}
+          FORMS: ${{ inputs.forms && 'true' || 'false' }}
         run: |
           LIST=""
           for f in $(echo "$IN" | tr ',' ' '); do
             echo "$f" | grep -Eq '^[A-Za-z][A-Za-z0-9_]{0,62}$' || { echo "::error::Bad function name: $f"; exit 1; }
+            [ "$f" != "forms" ] || { echo "::error::\"forms\" is a codebase – tick the forms box instead"; exit 1; }
             LIST="${LIST:+$LIST,}functions:$f"
           done
-          [ -n "$LIST" ] || { echo "::error::No function name given"; exit 1; }
+          ALL="$LIST"
+          [ "$FORMS" != "true" ] || ALL="${ALL:+$ALL,}functions:forms:secFormWeb"
+          [ -n "$ALL" ] || { echo "::error::No function name given"; exit 1; }
           echo "only=$LIST" >> "$GITHUB_OUTPUT"
+          echo "all=$ALL" >> "$GITHUB_OUTPUT"
       - name: Install and load the functions code
+        if: steps.names.outputs.only != ''
         working-directory: firebase/functions
         run: |
           npm ci
           node -e "const m=require('./index.js');const want=process.argv[1].split(',').map(s=>s.replace('functions:',''));const miss=want.filter(n=>!m[n]);if(miss.length){console.error('::error::Not exported by index.js: '+miss.join(', '));process.exit(1)}" "${{ steps.names.outputs.only }}"
+      - name: Install and load the forms codebase (secFormWeb)
+        if: inputs.forms
+        working-directory: firebase/functions-forms
+        run: |
+          npm ci
+          node -e "const m=require('./index.js');if(!m.secFormWeb){console.error('::error::secFormWeb is not exported by functions-forms/index.js');process.exit(1)}"
       - name: Deploy
         working-directory: firebase
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          ONLY: ${{ steps.names.outputs.only }}
+          ONLY: ${{ steps.names.outputs.all }}
+          HAS_DEFAULT: ${{ steps.names.outputs.only != '' && 'true' || 'false' }}
           INDEXES: ${{ inputs.indexes && 'true' || 'false' }}
         run: |
           umask 077
@@ -72,7 +93,7 @@ jobs:
           # Non-interactive deploy needs a value for every param. Params that have no value in .env /
           # .env.<project> get the default written in the code (the same as accepting the default when
           # deploying by hand). Only on this runner; nothing is committed. Secrets are not touched.
-          (cd functions && node -e "
+          [ "$HAS_DEFAULT" != "true" ] || (cd functions && node -e "
             const fs=require('fs');require('./index.js');
             const P=require('firebase-functions/params').declaredParams||[];
             const have=new Set();for(const f of ['.env','.env.'+process.argv[1]]){if(fs.existsSync(f))for(const l of fs.readFileSync(f,'utf8').split(/\\r?\\n/)){const m=l.match(/^\\s*([A-Z0-9_]+)\\s*=/);if(m)have.add(m[1])}}

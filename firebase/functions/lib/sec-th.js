@@ -9,7 +9,7 @@
 //   ruleMatch / ruleFor   – התאמת כתובת השולח לכלל לקוח: לפי הכתובות שבכלל וגם לפי כרטיס הלקוח (mail, cts[].mail). לקוח שהועבר (mv) / חסום (blk) – לא.
 // סכומים פנימיים באגורות (שלמים), כמו בספר המסמכים (lib/ar-doc.js).
 
-const STEPS = Object.freeze(['reply', 'askCust', 'askMgr', 'cust', 'doc', 'send', 'done', 'form', 'fsend']); // form / fsend – מילוי טופס מצורף ושליחתו בשרשור (מילוי טפסים, שלב 4)
+const STEPS = Object.freeze(['reply', 'askCust', 'askMgr', 'cust', 'doc', 'send', 'done', 'form', 'fsend', 'web']); // form / fsend – מילוי טופס מצורף ושליחתו בשרשור (מילוי טפסים, שלב 4); web – שליחת טופס באתר (W2)
 const FSEND_MAX = 2000;
 const ATT_I_MAX = 19; // קובץ מצורף לפי מיקום ברשימת הקבצים של המייל (עד 20 – sec-google bodyOf)
 const DOC_T = Object.freeze(['inv', 'ir', 'rc']);
@@ -134,7 +134,12 @@ function cleanStep(s, ctx) {
     if (!to || !ok.includes(to)) return { why: 'bad-to' }; // לעולם לא כתובת מגוף המייל
     return { step: { k, a: { to } } };
   }
-  if (k === 'form') { // רק קובץ מצורף בשלב הזה (טופס באתר – W1/W2). איזה קובץ – נקבע בקוד (pickAtt), לא במודל
+  if (k === 'form' && a.src && a.src.t === 'url') { // טופס באתר (W1/W2): רק הקישור שהשרת בחר מגוף המייל (ctx.urls), לא כתובת מהמודל / מהעריכה
+    if (!only(a, ['src']) || !only(a.src, ['t', 'u']) || typeof a.src.u !== 'string' || !(Array.isArray(ctx.urls) ? ctx.urls : []).includes(a.src.u)) return { why: 'bad-src' };
+    return { step: { k, a: { src: { t: 'url', u: a.src.u } } } };
+  }
+  if (k === 'web') { if (Object.keys(a).length) return { why: 'bad-args' }; return { step: { k, a: {} } }; }
+  if (k === 'form') { // קובץ מצורף. איזה קובץ – נקבע בקוד (pickAtt / pickForm), לא במודל
     if (!only(a, ['src']) || !only(a.src, ['t', 'i']) || a.src.t !== 'att' || !Number.isInteger(a.src.i) || a.src.i < 0 || a.src.i > ATT_I_MAX) return { why: 'bad-src' };
     return { step: { k, a: { src: { t: 'att', i: a.src.i } } } };
   }
@@ -166,6 +171,10 @@ function cleanPlan(steps, ctx) {
     if (cnt('fsend') > 1) errs.push({ i: -1, why: 'two-fsend' });
     const fi = out.findIndex((s) => s.k === 'form'), fs = out.findIndex((s) => s.k === 'fsend');
     if (fs >= 0 && (fi < 0 || fs < fi)) errs.push({ i: fs, why: 'fsend-no-form' }); // שליחה רק של טופס שמולא לפני כן
+    const wi = out.findIndex((s) => s.k === 'web'), isUrl = fi >= 0 && out[fi].a.src.t === 'url';
+    if (cnt('web') > 1) errs.push({ i: -1, why: 'two-web' });
+    if (wi >= 0 && (!isUrl || wi < fi)) errs.push({ i: wi, why: 'web-no-form' }); // שליחה באתר רק לטופס אתר שמולא לפני כן
+    if (fs >= 0 && isUrl) errs.push({ i: fs, why: 'fsend-web' }); // טופס אתר לא נשלח כקובץ במייל
     const di = out.findIndex((s) => s.k === 'doc'), si = out.findIndex((s) => s.k === 'send'), ci = out.findIndex((s) => s.k === 'cust');
     if (si >= 0 && (di < 0 || si < di)) errs.push({ i: si, why: 'send-no-doc' }); // שליחה רק של מסמך שהופק לפני כן
     if (ci >= 0 && di >= 0 && ci > di) errs.push({ i: ci, why: 'cust-after-doc' });
