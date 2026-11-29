@@ -6213,7 +6213,7 @@ ACT.bioLkOut=()=>{syOut();location.reload()};
    בלי window.USCLS (ברירת המחדל כרגע) המסמך נחשב "לא זוהה" ונפתח בורר סוג ליד התמונה. הטפסים, השמירה וההרשאות הם הקיימים, בלי שינוי. */
 const UST={exp:['חשבונית / הוצאה','🧾'],cashout:['הוצאה מקופה','💵'],deposit:['הפקדה','🏦'],transfer:['העברה','🔁'],z:['דוח Z','📊'],opening:['הצהרת פתיחת קופה','🔓'],inc:['הכנסה','💰'],check:['צ׳ק','🖊'],statement:['דף בנק / אשראי','📑']};
 const USK={invoice:'exp',delivery_note:'exp',receipt:'exp',credit_note:'exp',bank_transfer:'transfer',deposit:'deposit',cashout:'cashout',zreport:'z',opening:'opening',check:'check',statement:'statement'};
-let US=null,USFR=.5,UZ={s:1,x:0,y:0},UP=new Map(),U0=null,UMV=0,UPIN=0;
+let US=null,USFR=.5,UZ={s:1,x:0,y:0},UP=new Map(),U0=null,UMV=0,UPIN=0,USW=null;
 try{const v=parseFloat(localStorage.getItem('lp-usf'));if(isFinite(v))USFR=v}catch(e){}
 function usSetF(v,sv){USFR=Math.min(.75,Math.max(.25,+v||.5));document.documentElement.style.setProperty('--usf',String(USFR));const d=$('#usdiv');if(d){d.setAttribute('aria-valuemin','25');d.setAttribute('aria-valuemax','75');d.setAttribute('aria-valuenow',String(Math.round(USFR*100)))}if(sv){try{localStorage.setItem('lp-usf',String(USFR))}catch(e){}}}
 usSetF(USFR,0);
@@ -6308,6 +6308,11 @@ function usPaneDraw(){const p=$('#uspane');if(!US||!US.pane||!p)return;const g=U
  <label class="usb" style="cursor:pointer" aria-label="הוספת עמוד" title="הוספת עמוד">＋ עמוד<input type="file" accept="image/*,application/pdf" multiple data-c="uspick" hidden></label><button class="usb" data-a="usDel" aria-label="הסרת העמוד הזה" title="הסרת העמוד" ${g?'':'disabled'}>🗑</button></div>`;usApply();try{usPdfPrep()}catch(e){}}
 function usApply(){const im=$('#usimg'),v=$('#usv');if(!im||!v)return;const mx=Math.max(0,(UZ.s-1)*v.clientWidth/2),my=Math.max(0,(UZ.s-1)*v.clientHeight/2);UZ.x=Math.max(-mx,Math.min(mx,UZ.x));UZ.y=Math.max(-my,Math.min(my,UZ.y));im.style.transform=`translate(${UZ.x}px,${UZ.y}px) scale(${UZ.s})`}
 ACT.usNav=el=>{if(!US)return;US.i=Math.max(0,Math.min(US.pg.length-1,US.i+ +el.dataset.d));UZ={s:1,x:0,y:0};usPaneDraw()};
+/* 29.11.2026: החלקה ימינה/שמאלה על התמונה (בלי הגדלה) = עמוד הבא/הקודם – גם בתוך PDF וגם בין הצילומים. כמו כפתורי החצים: הבא משמאל */
+function usSwipe(d){if(!US)return;const g=US.pg[US.i];
+ if(g&&g.pdf&&g.pv&&g.pv.length>1){const k=(g.pi||0)+d;if(k>=0&&k<g.pv.length){g.pi=k;UZ={s:1,x:0,y:0};usPaneDraw();return}}
+ const j=US.i+d;if(j>=0&&j<US.pg.length){US.i=j;const h=US.pg[j];if(h&&h.pdf&&h.pv)h.pi=d>0?0:h.pv.length-1;UZ={s:1,x:0,y:0};usPaneDraw();return}
+ const n=US.pg.length+(g&&g.pdf&&g.pv?g.pv.length-1:0);toast(n<=1?'במסמך הזה יש עמוד אחד בלבד. עמודים נוספים מוסיפים ב"＋ עמוד"':d>0?'זה העמוד האחרון':'זה העמוד הראשון')}
 ACT.usZoom=el=>{UZ.s=Math.min(6,Math.max(1,UZ.s*(+el.dataset.d>0?1.35:.74)));if(UZ.s<1.02){UZ.s=1;UZ.x=UZ.y=0}usApply()};
 ACT.usFull=()=>{const p=$('#uspane');if(!US||!US.pane)return;p.classList.toggle('full');$('#usdiv').hidden=p.classList.contains('full');UZ={s:1,x:0,y:0};usPaneDraw();const b=p.querySelector(p.classList.contains('full')?'.usph [data-a=usFull]':'.usft [data-a=usFull]');if(b)b.focus()};
 ACT.usPdf=()=>{const g=US&&US.pg[US.i];if(g&&g.pdf)viewImg(null,'document',g.du)};
@@ -6316,9 +6321,9 @@ ACT.usDel=()=>{if(!US||!US.pg.length)return;US.pg.splice(US.i,1);US.i=Math.max(0
 const usRotImg=du=>new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=im.naturalHeight;c.height=im.naturalWidth;const x=c.getContext('2d');x.translate(c.width,0);x.rotate(Math.PI/2);x.drawImage(im,0,0);res(c.toDataURL('image/jpeg',.9))};im.onerror=rej;im.src=du});
 ACT.usRot=async()=>{const U=US,g=U&&U.pg[U.i];if(!g||g.pdf||U.rb)return;U.rb=1;try{const hi=g.hi&&g.hi!==g.u?g.hi:null;g.u=await usRotImg(g.u);g.hi=hi?await usRotImg(hi):g.u;if(US===U&&U.fid)await usFid()}catch(e){toast('הסיבוב נכשל')}U.rb=0;if(US===U){UZ={s:1,x:0,y:0};usPaneDraw()}};
 {const P=$('#uspane');
- P.addEventListener('pointerdown',e=>{const v=e.target.closest('#usv');if(!v||e.target.closest('button'))return;UP.set(e.pointerId,{x:e.clientX,y:e.clientY});if(UP.size===1){UMV=0;UPIN=0}try{v.setPointerCapture(e.pointerId)}catch(_){}if(UP.size===2){const[a,b]=[...UP.values()];U0={d:Math.hypot(a.x-b.x,a.y-b.y)||1,s:UZ.s};UPIN=1}});
+ P.addEventListener('pointerdown',e=>{const v=e.target.closest('#usv');if(!v||e.target.closest('button'))return;UP.set(e.pointerId,{x:e.clientX,y:e.clientY});if(UP.size===1){UMV=0;UPIN=0;USW={x:e.clientX,y:e.clientY}}try{v.setPointerCapture(e.pointerId)}catch(_){}if(UP.size===2){const[a,b]=[...UP.values()];U0={d:Math.hypot(a.x-b.x,a.y-b.y)||1,s:UZ.s};UPIN=1}});
  P.addEventListener('pointermove',e=>{const p=UP.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;if(UP.size>=2&&U0){const[a,b]=[...UP.values()];UZ.s=Math.min(6,Math.max(1,U0.s*(Math.hypot(a.x-b.x,a.y-b.y)||1)/U0.d))}else if(UZ.s>1){UZ.x+=dx;UZ.y+=dy}UMV+=Math.abs(dx)+Math.abs(dy);if(UZ.s===1){UZ.x=0;UZ.y=0}usApply()});
- const end=e=>{if(!UP.has(e.pointerId))return;UP.delete(e.pointerId);if(UP.size<2)U0=null;if(!UP.size&&e.type==='pointerup'&&UMV<8&&!UPIN&&US&&US.pane&&!P.classList.contains('full'))ACT.usFull()};
+ const end=e=>{if(!UP.has(e.pointerId))return;UP.delete(e.pointerId);if(UP.size<2)U0=null;if(!UP.size&&e.type==='pointerup'&&!UPIN&&UZ.s===1&&USW){const dx=e.clientX-USW.x,dy=e.clientY-USW.y;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.3){usSwipe(dx>0?1:-1);return}}if(!UP.size&&e.type==='pointerup'&&UMV<8&&!UPIN&&US&&US.pane&&!P.classList.contains('full'))ACT.usFull()};
  P.addEventListener('pointerup',end);P.addEventListener('pointercancel',end);
  P.addEventListener('wheel',e=>{if(!e.target.closest('#usv'))return;e.preventDefault();UZ.s=Math.min(6,Math.max(1,UZ.s*(e.deltaY<0?1.15:.87)));if(UZ.s===1){UZ.x=0;UZ.y=0}usApply()},{passive:false});
  P.addEventListener('keydown',e=>{if(e.key==='Escape'&&P.classList.contains('full')){e.preventDefault();ACT.usFull()}})}
@@ -6474,6 +6479,15 @@ const hpOk=h=>/^\d{7,9}$/.test(h);
 const usPart=g=>{const c=g&&g.cls||{};return c.kind==='opening'?'o':(Number.isInteger(c.part)&&c.part>=0&&c.part<3?c.part:-1)};
 const usSpK=f=>{const h=hpN(f&&f.supplier_id);return hpOk(h)?'h'+h:(s_(f&&f.supplier)?'n'+ocrNorm(f.supplier).replace(/[^0-9a-zא-ת]/g,''):'')};
 /* ספק: קודם לפי ח.פ (אם נשמר בכרטיס), ואם אין התאמה – לפי השם (כמו קודם) */
+/* 29.11.2026: ספק לפי השם בלי רווחים/סימנים ("פלסטו-ווק (1990) בע\"מ" ⊃ "פלסטווק") ולפי השמות הנוספים (s.al) – לפני ההתאמה הכללית. ח.פ (העטיפה הבאה) קודם לזה */
+const usCmp=v=>ocrNorm(v).replace(/[^0-9a-zא-ת]/g,'').replace(/([וי])\1+/g,'$1');/* "פלסטו-ווק" = "פלסטווק": ו/י כפולות כאחת */
+{const o=usSup;usSup=function(f,subs){const t=usCmp(f&&f.supplier);if(t.length>=4){let b=null,bl=0;(subs||[]).forEach(s=>{[s.name,...(Array.isArray(s.al)?s.al:[])].forEach(x=>{const c=usCmp(x);if(c.length>=4&&(t===c||t.includes(c))&&c.length>bl){b=s;bl=c.length}})});if(b)return b}return o(f,subs)}}
+/* לומד מהשמירה: חשבונית סרוקה שנשמרה לספק שהזיהוי לא מצא (או מצא אחר) – הח.פ נשמר בכרטיס (אם אין לו ואין לאחר), והשם מהחשבונית נוסף ל"שמות נוספים". בפעם הבאה הספק נבחר לבד */
+function usLearn(f,sid){const s=subById(sid);if(!f||!s||(cat(s.cat)||{}).beh!=='sup')return;const m=usSup(f,usSupSubs());if(m&&m.id===s.id)return;let ch=0;
+ const h=hpN(f.supplier_id);if(hpOk(h)&&!s.hp&&!S.subs.some(x=>x.hp===h)){s.hp=h;ch=1}
+ const nm=s_(f.supplier).slice(0,60),al=Array.isArray(s.al)?s.al:[];if(usCmp(nm).length>=3&&nm!==s.name&&!al.includes(nm)&&al.length<10&&!S.subs.some(x=>x!==s&&x.name===nm)){s.al=[...al,nm];ch=1}
+ if(ch){save();toast('נלמד: חשבוניות כאלה ישויכו מעכשיו לבד ל'+s.name);if(typeof isA==='function'&&isA())try{pubCfg().catch(()=>{})}catch(e){}}}
+{const o=FRM.addsave;FRM.addsave=(form,ev)=>{const U=US,f=U&&A&&A.us&&!A.edit&&U.cls&&U.cls.ty==='invoice'&&U.cls.f,n=S.tx.length;const r=o(form,ev);if(f&&S.tx.length>n)try{usLearn(f,S.tx[S.tx.length-1].sub)}catch(e){}return r}}
 {const o=usSup;usSup=function(f,subs){const h=hpN(f&&f.supplier_id);if(hpOk(h)){const s=(subs||[]).find(x=>x&&x.hp&&hpN(x.hp)===h);if(s)return s}return o(f,subs)}}
 /* מספר הדף בחשבונית ("עמוד X מתוך Y") – לסדר ולזיהוי דף כפול */
 {const o=usMap;usMap=function(x){const r=o(x),res=x&&x.result||{};r.page=Number.isInteger(res.page)?res.page:null;r.pages=Number.isInteger(res.pages)?res.pages:null;return r}}
