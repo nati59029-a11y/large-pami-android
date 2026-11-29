@@ -208,16 +208,17 @@ exports.spCard = onRequest({ region: LEGACY_REGION, maxInstances: 3, timeoutSeco
 });
 
 // =====================================================================================
-// spLink – ניהול הקישורים (מנהל)
+// spLink – ניהול הקישורים (make/status: עובד עם sp; renew/void: מנהל)
 // =====================================================================================
 const bad = (reason, msg) => new HttpsError('invalid-argument', msg, { reason });
 async function spLink(request, o) {
-  const { who, db } = await sp().gate(request, { mgr: true });
+  const { who, db } = await sp().gate(request, {}); // 29.11: יצירה ובדיקה – גם לעובד עם sp; חידוש וביטול – מנהל בלבד
   const input = inputObject(request);
   for (const k of Object.keys(input)) if (k !== 'op' && k !== 'c') throw bad('bad-input', 'שדה לא מוכר: ' + String(k).slice(0, 20));
   const op = input.op;
   if (!['make', 'renew', 'void', 'status'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
   if (typeof input.c !== 'string' || !ID_RE.test(input.c)) throw bad('bad-id', 'מזהה לקוח לא תקין');
+  if ((op === 'renew' || op === 'void') && who.role !== 'manager') throw new HttpsError('permission-denied', 'הפעולה זמינה למנהל בלבד', { reason: 'not-manager' });
   const c = input.c, biz = who.bizId, now = (o && o.now) || Date.now();
   const cs = await db.doc('spc/' + c).get();
   if (!cs.exists || cs.get('off') === true) throw new HttpsError('not-found', 'הלקוח לא נמצא', { reason: 'no-cust' });

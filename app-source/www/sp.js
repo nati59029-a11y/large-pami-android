@@ -257,10 +257,10 @@ CHG.spSellInfo=()=>sellInfo();
 function vCust(){const q=D.q.trim().toLowerCase(),L=custs().filter(c=>!q||(c.n+' '+c.ph+' '+c.em).toLowerCase().includes(q));
  const rows=L.map(c=>{const ps=packsL().filter(p=>p.c===c.id&&live(p));
   return`<div class="sp-row"><div class="m"><b>${esc(c.n)}${c.noMail?' <span class="tag t4">בלי מיילים</span>':''}</b><small>${esc(c.ph||'ללא טלפון')} · ${esc(c.em||'ללא אימייל')}</small><small>${ps.length} חבילות פעילות · ${m(ps.reduce((a,p)=>a+p.bal,0))} · ערוץ: ${esc((CHS.find(x=>x[0]===chOf(c))||[])[1])}</small>
-  <div class="sp-acts">${sendBtns('rep',c.id,1)}<button class="btn" data-a="spSellFor" data-id="${esc(c.id)}">＋ חבילה</button><button class="btn g" data-a="spRep" data-id="${esc(c.id)}">📄 דו״ח</button><button class="btn g" data-a="spCustEd" data-id="${esc(c.id)}">עריכה</button>${mgr()?`<button class="btn g" data-a="spLinkDlg" data-id="${esc(c.id)}">🔗 אזור אישי</button>`:''}</div></div></div>`}).join('');
+  <div class="sp-acts">${sendBtns('rep',c.id,1)}<button class="btn" data-a="spSellFor" data-id="${esc(c.id)}">＋ חבילה</button><button class="btn g" data-a="spRep" data-id="${esc(c.id)}">📄 דו״ח</button><button class="btn g" data-a="spCustEd" data-id="${esc(c.id)}">עריכה</button>${`<button class="btn g" data-a="spLinkDlg" data-id="${esc(c.id)}">🔗 אזור אישי</button>`}</div></div></div>`}).join('');
  return`<form class="card" data-f="spCustAdd"><h3>➕ לקוח חדש</h3>${fld('שם','n','','text','required maxlength="80"')}${fld('טלפון נייד','ph','','tel','dir="ltr" maxlength="20" placeholder="05X-XXXXXXX"')}${fld('אימייל','em','','email','dir="ltr" maxlength="120"')}${chSel('')}<button class="btn w">הוסף לקוח</button></form>
  <div class="card"><h3>הלקוחות שלי</h3><label class="f"><input data-i="spQ" placeholder="🔍 חיפוש לפי שם, טלפון או אימייל" value="${esc(D.q)}"></label>
- <div id="sp-cl">${rows||`<div class="empty">${custs().length?'לא נמצאו לקוחות.':'עדיין אין לקוחות. הוסף את הלקוח הראשון למעלה.'}</div>`}</div></div>`}
+ <div id="sp-cl">${rows||`<div class="empty">${custs().length?'לא נמצאו לקוחות.':'עדיין אין לקוחות. הוסף את הלקוח הראשון למעלה.'}</div>`}</div></div>`+(mgr()?'':pListCard())}
 INP.spQ=el=>{D.q=el.value;const pos=el.selectionStart;rerender();const n=document.querySelector('[data-i=spQ]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}};
 FRM.spCustAdd=async form=>{const f=fd(form),n=String(f.n||'').trim();if(!n)return toast('יש להזין שם לקוח');
  const nc={n,ph:String(f.ph||'').trim(),em:String(f.em||'').trim()};if(f.ch)nc.ch=f.ch;const r=await API.cust(nc);
@@ -359,7 +359,7 @@ function vRep(){const c=cust(D.sel.rep);if(!c){D.tab='cust';return vCust()}
  const ok=L.filter(l=>!l.void&&l.k==='use'),used=ok.reduce((a,l)=>a+l.cost,0),bal=ps.filter(live).reduce((a,p)=>a+p.bal,0);
  const pr=ps.map(p=>`<tr><td>${esc(tn(p.t))}</td><td>${esc(p.start)}</td><td>${esc(p.exp)}</td><td class="n">${m(p.price)}</td><td class="n"><b>${m(p.bal)}</b></td><td>${esc(pkStatus(p)[0])}${p.wiped>0?' (נמחקו '+esc(m(p.wiped))+' בתום התוקף)':''}</td></tr>`).join('')||'<tr><td colspan="6">אין חבילות</td></tr>';
  const lr=L.map(l=>`<tr class="${l.void?'sp-void':''}"><td>${esc(ts(l.at))}</td><td>${esc(tn((pack(l.p)||{}).t))}</td><td>${esc(kn(l))}</td><td class="n">${amtOf(l)}</td><td>${esc(l.note)}</td></tr>`).join('')||'<tr><td colspan="5">אין פעולות</td></tr>';
- return`<div class="sp-acts"><button class="btn g" data-a="spTab" data-k="cust">→ חזרה ללקוחות</button><button class="btn g" data-a="spPdf">⬇️ PDF</button>${sendBtns('rep',c.id,1)}${mgr()?`<button class="btn g" data-a="spLinkDlg" data-id="${esc(c.id)}">🔗 אזור אישי</button>`:''}</div>
+ return`<div class="sp-acts"><button class="btn g" data-a="spTab" data-k="cust">→ חזרה ללקוחות</button><button class="btn g" data-a="spPdf">⬇️ PDF</button>${sendBtns('rep',c.id,1)}${`<button class="btn g" data-a="spLinkDlg" data-id="${esc(c.id)}">🔗 אזור אישי</button>`}</div>
  <div id="sp-rep"><div class="card"><h3>דו״ח פעילות – ${esc(c.n)}</h3><p class="note">${esc(c.ph||'—')} · ${esc(c.em||'—')}</p>
  <div class="sp-sum"><div><small>יתרה בחבילות פעילות</small><b>${m(bal)}</b></div><div><small>סך הכול נוצל</small><b>${m(used)}</b></div></div>
  <div class="sp-acts">${links(c,repMsg(c))}</div></div>
@@ -473,7 +473,7 @@ async function manual(wa,d,el){if(el)el.disabled=true;
   if(o.st!=='text'||!o.text)return toast('לא התקבל נוסח הודעה');
   waGo(o);if(!/^\d{8,15}$/.test(String(o.wa||'')))toast('אין מספר טלפון תקין בכרטיס הלקוח – בחרו איש קשר בוואטסאפ')}
  finally{if(el)try{el.disabled=false}catch(e){}}}
-function sendBy(wa,el){const k=el.dataset.k,id=el.dataset.id;if(!SK.includes(k)||!ID.test(id||''))return;if(['link','pl'].includes(k)&&!mgr())return;
+function sendBy(wa,el){const k=el.dataset.k,id=el.dataset.id;if(!SK.includes(k)||!ID.test(id||''))return;
  return manual(wa,el.dataset.cu?{kind:k,c:id}:{kind:k,l:id},el)}
 ACT.spSendMail=el=>sendBy(false,el);ACT.spSendWa=el=>sendBy(true,el);
 ACT.spPlSend=el=>{if(!mgr())return;const c=(document.querySelector('#sp-plc')||{}).value,t=(document.querySelector('#sp-plt')||{}).value||'',ds=String((document.querySelector('#sp-pld')||{}).value||'').trim();
@@ -493,12 +493,12 @@ function lkDlg(){const L=D.sel.lk;if(!L)return;const c=cust(L.c);if(!c)return;co
  <div class="sp-acts"><button class="btn" data-a="spLkDo" data-op="make"${b}>צור קישור</button><button class="btn" data-a="spLkDo" data-op="mk-send"${b}${canMail?'':' disabled'}>צור קישור ושלח במייל</button></div>
  <div class="sp-acts">${sendBtns('link',c.id,1)}</div><p class="note">השליחה הידנית דורשת קישור פעיל (לחצו "צור קישור" קודם).</p>
  ${canMail?'':'<p class="note">לשליחה במייל צריך כתובת אימייל בכרטיס הלקוח, והלקוח לא מסומן "בלי מיילים".</p>'}
- <div class="sp-acts"><button class="btn g" data-a="spLkDo" data-op="renew"${b}>קישור חדש (מבטל את הקודמים)</button><button class="btn r" data-a="spLkDo" data-op="void"${b}>בטל את כל הקישורים</button></div>
+ ${mgr()?`<div class="sp-acts"><button class="btn g" data-a="spLkDo" data-op="renew"${b}>קישור חדש (מבטל את הקודמים)</button><button class="btn r" data-a="spLkDo" data-op="void"${b}>בטל את כל הקישורים</button></div>`:''}
  <button class="btn g w" data-a="closeDlg">סגור</button>`)}
-ACT.spLinkDlg=async el=>{const id=el.dataset.id;if(!mgr()||!ID.test(id||'')||!cust(id))return;D.sel.lk={c:id,st:null,url:'',msg:'',busy:0};lkDlg();
+ACT.spLinkDlg=async el=>{const id=el.dataset.id;if(!ID.test(id||'')||!cust(id))return;D.sel.lk={c:id,st:null,url:'',msg:'',busy:0};lkDlg();
  const r=await API.link({op:'status',c:id}),L=D.sel.lk;if(!L||L.c!==id)return;
  if(r.ok)L.st=+(r.r||{}).n||0;else{L.st=0;L.msg='בדיקת המצב נכשלה: '+r.msg}lkDlg()};
-async function lkRun(op){const L=D.sel.lk;if(!L||L.busy||!mgr())return;L.busy=1;L.msg='';L.url='';lkDlg();
+async function lkRun(op){const L=D.sel.lk;if(!L||L.busy||((op==='renew'||op==='void')&&!mgr()))return;L.busy=1;L.msg='';L.url='';lkDlg();
  const sv=op==='mk-send'?'make':op,r=await API.link({op:sv,c:L.c});L.busy=0;
  if(!r.ok){L.msg='הפעולה נכשלה: '+r.msg;return lkDlg()}
  const o=r.r||{};if(o.n!=null)L.st=+o.n||0;

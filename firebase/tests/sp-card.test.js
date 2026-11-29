@@ -218,9 +218,13 @@ describe('spCard – אזור אישי (דף ציבורי עם אסימון)', (
 });
 
 describe('spLink – יצירה / חידוש / ביטול / מצב (מנהל בלבד)', () => {
-  it('הרשאות: עובד (גם עם sp), אורח – נחסמים; קלט לא תקין נדחה', async () => {
+  it('הרשאות: עובד עם sp – יוצר ובודק קישור, לא מחדש ולא מבטל; אורח נחסם; קלט לא תקין נדחה', async () => {
     const pk = await sell();
-    assert.equal((await call('spLink', EMP, { op: 'make', c: pk.c })).reason, 'not-manager');
+    const em = await call('spLink', EMP, { op: 'make', c: pk.c });
+    assert.ok(em.ok, JSON.stringify(em));
+    assert.ok((await call('spLink', EMP, { op: 'status', c: pk.c })).ok);
+    assert.equal((await call('spLink', EMP, { op: 'renew', c: pk.c })).reason, 'not-manager');
+    assert.equal((await call('spLink', EMP, { op: 'void', c: pk.c })).reason, 'not-manager');
     assert.equal((await call('spLink', null, { op: 'make', c: pk.c })).code, 'unauthenticated');
     assert.equal((await call('spLink', MGR, { op: 'x', c: pk.c })).reason, 'bad-op');
     assert.equal((await call('spLink', MGR, { op: 'make', c: '../x' })).reason, 'bad-id');
