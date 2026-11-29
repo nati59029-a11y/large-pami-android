@@ -289,6 +289,20 @@ describe('spDaily לפי ערוץ', () => {
     await OPS._core.runAll({ now: NOW, only: A });
     assert.equal(WM.sends().length, 1);
   });
+  it('ch:wa בלי מייל, ווצאפ עוד לא מחובר: התזכורת לא נספרת ככשל ולא מסומנת – נשלחת כשמתחברים', async () => {
+    await setModes({ low: 'auto' });
+    const a = await sell({ ch: 'wa', em: '' });
+    await patch(`b/${A}/spp/${a.p}`, { bal: 500 });
+    for (let i = 0; i < 4; i++) {
+      const r = await OPS._core.runAll({ now: NOW + i * 864e5, only: A });
+      assert.equal(r[A].fail, 0); assert.equal(r[A].sent, 0);
+    }
+    const nt = (await get(`b/${A}/spp/${a.p}`)).nt || {};
+    assert.equal(nt.low, undefined); assert.equal(nt.lowF, undefined);
+    await setWa();
+    const r = await OPS._core.runAll({ now: NOW + 5 * 864e5, only: A });
+    assert.equal(r[A].sent, 1); assert.equal(WM.sends().length, 1);
+  });
   it('ch:wa בלי תבנית לתפוגה – גיבוי למייל; לקוח עסק אחר לא נוגע', async () => {
     await setWa({ low: { n: 'sp_low' } }); await setModes({ exp: 'auto' });
     const a = await sell({ ch: 'wa' });

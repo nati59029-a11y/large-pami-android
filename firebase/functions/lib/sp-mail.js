@@ -1,4 +1,5 @@
 'use strict';
+const WA_WAIT = ['no-wa', 'no-link', 'no-tpl', 'no-token', 'no-phone', 'stopped', 'limit'];
 // ספיישל פרינט – מיילים ללקוח (משימה 2026-11-29, שלב 4). ספרייה בלבד – בלי onCall. נטענת מ-sp.js (נקודת ההרחבה) ומ-sp-google.js (spSend, spGmail).
 //
 //   after(info)        – sp.js קורא אחרי שהטרנזקציה של פעולת כסף נשמרה (רק פעולה חדשה). מחזיר את מה שיופיע בתשובה כ-mail:
@@ -421,7 +422,12 @@ async function deliver(db, o) {
   if (w.ok) { await ref.update({ to: w.to, via: 'wa', ok: true, why: '' }); return { st: 'sent', via: 'wa', wa }; }
   // ווצאפ בלבד ונכשל → גיבוי למייל (אם יש כתובת ו-noMail כבוי)
   const r = await mailOne(db, o, cfgD, msg, now);
-  if (r.none) { await ref.update({ to: w.to, via: 'wa', ok: false, why: 'wa:' + w.why + ',' + r.why }); return { st: 'fail', via: 'wa', why: w.why, wa, mail: { ok: false, why: r.why } }; }
+  if (r.none) {
+    await ref.update({ to: w.to, via: 'wa', ok: false, why: 'wa:' + w.why + ',' + r.why });
+    // הגדרה חסרה או מצב זמני (ווצאפ לא מחובר, אין תבנית, עצור הכל, מכסה) – לא כשל: התזכורת תנוסה שוב כשיחובר (החלטת המשתמש)
+    if (WA_WAIT.includes(w.why)) return { st: 'none', via: 'wa', why: w.why, wa, mail: { ok: false, why: r.why } };
+    return { st: 'fail', via: 'wa', why: w.why, wa, mail: { ok: false, why: r.why } };
+  }
   await ref.update({ to: r.to, via: r.via, ok: r.ok, why: ['wa:' + w.why, r.ok ? '' : r.why].filter(Boolean).join(','), fb: true });
   const mail = r.ok ? { ok: true, via: r.via } : { ok: false, via: r.via, why: r.why };
   return Object.assign({ st: r.ok ? 'sent' : 'fail', via: r.via, wa, mail, fb: true }, r.ok ? {} : { why: r.why === 'rate' ? 'rate' : r.why });
