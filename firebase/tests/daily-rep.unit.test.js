@@ -52,10 +52,27 @@ describe('dailyRep – יום דיווח ושעון ישראל', () => {
     assert.equal(D.dayStatus(cfg, D.dayInfo(IL(2026, 11, 20, 12))), 'not-day'); // שישי לא בהגדרה
     assert.equal(D.dayStatus(cfg, D.dayInfo(IL(2026, 11, 17, 12))), '');
   });
+  it('ימים אישיים (wd): עובד חמישי–שישי מקבל סיכום רק בימים שלו, השאר לפי ימי העסק', () => {
+    const cfg = D.cfgOf({ days: [0, 1, 2, 3, 4], req: { a1: true, b2: true }, wd: { a1: [5, 4, 4, 6], bad: 'x', 'bad/id': [1], c3: [] }, off: ['2026-11-19'] });
+    assert.deepEqual(cfg.wd, { a1: [4, 5] }); // 6 (שבת) ומערך ריק לא נשמרים
+    const day = (d) => D.dayInfo(IL(2026, 11, d, 12)); // 15.11.2026 = ראשון
+    assert.equal(D.dayStatus(cfg, day(15), 'a1'), 'not-day'); // ראשון – לא יום שלו
+    assert.equal(D.dayStatus(cfg, day(20), 'a1'), '');        // שישי – יום שלו, אף שלא ביום העסק
+    assert.equal(D.dayStatus(cfg, day(19), 'a1'), 'off');     // חמישי – חופש גובר
+    assert.equal(D.dayStatus(cfg, day(21), 'a1'), 'sat');
+    assert.equal(D.dayStatus(cfg, day(15), 'b2'), '');        // בלי ימים אישיים – ימי העסק
+    assert.equal(D.dayStatus(cfg, day(20), 'b2'), 'not-day');
+    assert.equal(D.dayStatus(cfg, day(20)), '');              // בלי uid – יש לפחות עובד אחד שחייב היום
+    assert.equal(D.dayStatus(D.cfgOf({ req: { b2: true }, wd: { x9: [5] } }), day(20)), 'not-day'); // ימים של מי שאינו חייב לא נחשבים
+    assert.equal(D.remindPlan({ cfg, now: IL(2026, 11, 15, 20), uid: 'a1' }).why, 'not-day');
+    assert.equal(D.remindPlan({ cfg, now: IL(2026, 11, 26, 19), uid: 'a1' }).stage, 1); // חמישי 19:00 – תזכורת
+    assert.equal(D.remindPlan({ cfg, now: IL(2026, 11, 26, 19), uid: 'b2' }).stage, 1);
+    assert.equal(D.remindPlan({ cfg, now: IL(2026, 11, 27, 12), uid: 'b2' }).why, 'not-day'); // שישי – לא יום של b2
+  });
   it('cfgOf: ברירות מחדל, ו-6 (שבת) לא נכנס גם אם נשמר', () => {
-    assert.deepEqual(D.cfgOf(undefined), { days: [0, 1, 2, 3, 4], hr: '18:00', off: [], req: {} });
+    assert.deepEqual(D.cfgOf(undefined), { days: [0, 1, 2, 3, 4], hr: '18:00', off: [], req: {}, wd: {} });
     const c = D.cfgOf({ days: [6, 5, 1], hr: '25:00', off: ['x', '2026-02-30', '2026-12-01'], req: { a1: true, b2: false, 'bad/id': true } });
-    assert.deepEqual(c, { days: [1, 5], hr: '18:00', off: ['2026-12-01'], req: { a1: true } });
+    assert.deepEqual(c, { days: [1, 5], hr: '18:00', off: ['2026-12-01'], req: { a1: true }, wd: {} });
   });
   it('remindDue: אחרי השעה, בחורף ובקיץ (UTC+2 / UTC+3)', () => {
     const cfg = D.cfgOf({ hr: '18:00' });
@@ -81,6 +98,11 @@ describe('dailyRep – אימות קלט', () => {
     assert.equal(reason(() => D.cfgIn({ x: 1 })), 'bad-cfg');
     assert.equal(reason(() => D.cfgIn({})), 'bad-cfg');
     assert.deepEqual(D.cfgIn({ days: [3, 1, 1], hr: '07:30' }), { days: [1, 3], hr: '07:30' });
+    assert.equal(reason(() => D.cfgIn({ wd: { a1: [5, 6] } })), 'sat');
+    assert.equal(reason(() => D.cfgIn({ wd: { a1: [9] } })), 'bad-days');
+    assert.equal(reason(() => D.cfgIn({ wd: { 'bad/id': [1] } })), 'bad-days');
+    assert.equal(reason(() => D.cfgIn({ wd: [1] })), 'bad-days');
+    assert.deepEqual(D.cfgIn({ wd: { a1: [5, 4, 4], b2: [], c3: null } }), { wd: { a1: [4, 5], b2: null, c3: null } });
   });
   it('submitIn: ריק / טקסט ארוך / יותר מ-3 תמונות / תמונה גדולה / סוג תמונה מזויף / הקלטה ארוכה או לא WAV', () => {
     assert.equal(reason(() => D.submitIn({}, DEP)), 'empty');

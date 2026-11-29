@@ -1,8 +1,10 @@
 'use strict';
 // דיווח יומי (dailyRep, 16.11.2026) – פונקציות טהורות (בלי גישה למסד, ל-Storage או לרשת). השרת: daily-rep.js.
 //   dayInfo(now)          – יום הדיווח לפי שעון ישראל (lib/tk-time.js): { day 'YYYY-MM-DD', key 'YYYYMMDD', wd (0=ראשון … 6=שבת), y, m, d }
-//   cfgOf(data)           – drcfg/main מנורמל: { days, hr, off, req } עם ברירות המחדל של החוזה
-//   dayStatus(cfg, info)  – '' = יום דיווח; 'sat' / 'off' (חופש) / 'not-day' (יום שלא הוגדר)
+//   cfgOf(data)           – drcfg/main מנורמל: { days, hr, off, req, wd } עם ברירות המחדל של החוזה
+//                           wd (29.11.2026) – ימי סיכום אישיים לעובד: { uid: [ימים 0–5] }. עובד בלי wd – ימי העסק (days)
+//   daysOf(cfg, uid)      – ימי הסיכום של עובד (wd שלו, ואם אין – days). בלי uid: איחוד ימי העסק וכל הימים האישיים של החייבים
+//   dayStatus(cfg, info, uid) – '' = יום דיווח; 'sat' / 'off' (חופש) / 'not-day' (יום שלא הוגדר – לעובד, ובלי uid לאף אחד)
 //   remindDue(cfg, now)   – האם הגיע זמן התזכורת היום (יום דיווח, אחרי hr). נשאר לתאימות; drRemind משתמש ב-remindPlan
 //   remindPlan({ cfg, now, occs, att, rem, uid }) – "סיכום יום" (19.11.2026): { stage 0|1|2, why, at } – תזכורת ראשונה/שנייה לעובד
 //   cfgIn(input)          – אימות קלט drSetCfg (חלקי). שבת (6) נדחית
@@ -58,18 +60,33 @@ function cfgOf(data) {
   const days = Array.isArray(d.days) ? [...new Set(d.days.filter((x) => Number.isInteger(x) && x >= 0 && x <= 5))].sort() : DAYS_DEF.slice();
   const req = {};
   if (isObj(d.req)) for (const [u, v] of Object.entries(d.req)) if (v === true && UID_RE.test(u)) req[u] = true;
+  const wd = {};
+  if (isObj(d.wd)) for (const [u, v] of Object.entries(d.wd)) {
+    if (!UID_RE.test(u) || !Array.isArray(v)) continue;
+    const a = [...new Set(v.filter((x) => Number.isInteger(x) && x >= 0 && x <= 5))].sort();
+    if (a.length && Object.keys(wd).length < REQ_MAX) wd[u] = a;
+  }
   return {
     days,
     hr: typeof d.hr === 'string' && HR_RE.test(d.hr) ? d.hr : HR_DEF,
     off: Array.isArray(d.off) ? d.off.filter(validDay).slice(0, OFF_MAX) : [],
     req,
+    wd,
   };
 }
 
-function dayStatus(cfg, info) {
+function daysOf(cfg, uid) {
+  const wd = isObj(cfg.wd) ? cfg.wd : {};
+  if (uid !== undefined) return Array.isArray(wd[uid]) ? wd[uid] : cfg.days;
+  const all = new Set(cfg.days);
+  for (const u of Object.keys(cfg.req || {})) if (Array.isArray(wd[u])) wd[u].forEach((x) => all.add(x));
+  return [...all].sort();
+}
+
+function dayStatus(cfg, info, uid) {
   if (info.wd === 6) return 'sat';
   if (cfg.off.includes(info.day)) return 'off';
-  if (!cfg.days.includes(info.wd)) return 'not-day';
+  if (!daysOf(cfg, uid).includes(info.wd)) return 'not-day';
   return '';
 }
 
@@ -114,7 +131,7 @@ function remindAt1(cfg, info, occ, att) {
 function remindPlan(o) {
   const { cfg, now, uid } = o;
   const info = dayInfo(now);
-  const why = dayStatus(cfg, info);
+  const why = dayStatus(cfg, info, uid);
   if (why) return { stage: 0, why };
   if (SC.quiet(now)) return { stage: 0, why: 'quiet' };
   const r = isObj(o.rem) ? o.rem : {};
@@ -126,11 +143,11 @@ function remindPlan(o) {
   return now >= at ? { stage: 1, why: 'go1', at } : { stage: 0, why: 'early', at };
 }
 
-// drSetCfg – רק השדות שנשלחו. req: { uid: true|false } (false = הסרה)
+// drSetCfg – רק השדות שנשלחו. req: { uid: true|false } (false = הסרה). wd: { uid: [ימים 0–5] | null } (null או [] = כמו העסק)
 function cfgIn(input) {
   const o = isObj(input) ? input : {};
   const keys = Object.keys(o);
-  if (!keys.length || keys.some((k) => !['days', 'hr', 'off', 'req'].includes(k))) throw bad('bad-cfg', 'הגדרות לא תקינות');
+  if (!keys.length || keys.some((k) => !['days', 'hr', 'off', 'req', 'wd'].includes(k))) throw bad('bad-cfg', 'הגדרות לא תקינות');
   const out = {};
   if ('days' in o) {
     if (!Array.isArray(o.days) || o.days.length > 7 || o.days.some((x) => !Number.isInteger(x) || x < 0 || x > 6)) throw bad('bad-days', 'ימי הסיכום לא תקינים');
@@ -148,6 +165,13 @@ function cfgIn(input) {
   if ('req' in o) {
     if (!isObj(o.req) || Object.keys(o.req).length > REQ_MAX || Object.entries(o.req).some(([u, v]) => !UID_RE.test(u) || typeof v !== 'boolean')) throw bad('bad-req', 'רשימת העובדים לא תקינה');
     out.req = Object.assign({}, o.req);
+  }
+  if ('wd' in o) {
+    const okDays = (v) => v === null || (Array.isArray(v) && v.length <= 7 && v.every((x) => Number.isInteger(x) && x >= 0 && x <= 6));
+    if (!isObj(o.wd) || Object.keys(o.wd).length > REQ_MAX || Object.entries(o.wd).some(([u, v]) => !UID_RE.test(u) || !okDays(v))) throw bad('bad-days', 'ימי הסיכום של העובד לא תקינים');
+    if (Object.values(o.wd).some((v) => v && v.includes(6))) throw bad('sat', 'אי אפשר לקבוע סיכום יום בשבת');
+    out.wd = {};
+    for (const [u, v] of Object.entries(o.wd)) out.wd[u] = v && v.length ? [...new Set(v)].sort() : null;
   }
   return out;
 }

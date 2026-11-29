@@ -340,6 +340,19 @@ describe('drSetCfg / drSetCap', () => {
     assert.equal(c.updBy, M1);
     assert.equal((await call('drSetCfg', LE, { hr: '17:00' })).reason, 'legacy');
   });
+  it('drSetCfg: ימים אישיים (wd) – עובד שעובד רק בשישי שולח רק בשישי; null מחזיר לימי העסק', async () => {
+    assert.equal((await call('drSetCfg', E1, { wd: { [E1]: [5] } })).reason, 'not-manager');
+    assert.equal((await call('drSetCfg', M1, { wd: { [E1]: [5, 6] } })).reason, 'sat');
+    assert.ok((await call('drSetCfg', M1, { wd: { [E1]: [5] } })).ok);
+    assert.ok((await call('drSetCfg', M1, { wd: { [E2]: [1, 0] } })).ok); // ממוזג, לא דורס את E1
+    assert.deepEqual((await get(`b/${A}/drcfg/main`)).wd, { [E1]: [5], [E2]: [0, 1] });
+    assert.equal((await call('drSubmit', E1, { txt: 'x' }, MON())).reason, 'not-day');
+    const fri = await call('drSubmit', E1, { txt: 'עבדתי היום' }, IL(2026, 11, 20, 12));
+    assert.ok(fri.id, JSON.stringify(fri));
+    assert.ok((await call('drSetCfg', M1, { wd: { [E1]: null } })).ok);
+    assert.deepEqual((await get(`b/${A}/drcfg/main`)).wd, { [E2]: [0, 1] });
+    assert.equal((await call('drSubmit', E1, { txt: 'x' }, IL(2026, 11, 27, 12))).reason, 'not-day');
+  });
   it('drSetCap: מנהל־על בלבד', async () => {
     assert.equal((await call('drSetCap', M1, { capCents: 900 })).reason, 'not-superadmin');
     assert.equal((await call('drSetCap', SUPER, { bizId: A, capCents: -1 })).reason, 'bad-cap');

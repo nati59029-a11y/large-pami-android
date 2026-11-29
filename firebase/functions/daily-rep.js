@@ -6,7 +6,7 @@
 //     תקרה – st 'raw', ai 'cap', בלי Gemini. כשל Gemini – החזר התקציב שנשמר מראש, st 'raw', ai 'err'. בכל מקרה – התראה למנהלים { k:'dr', id }.
 //   drMgr({ op, id, ... }) – מנהל בלבד: notes (שומר tk לפי אינדקס) / approve (מותר גם אחרי אישור – כותב x/w מחדש ושולח שוב;
 //     בלי notes – ההערות מ-x/m) / resum / tk (מצרף מזהי משימות להערה i) / audio.
-//   drSetCfg({ days?, hr?, off?, req? }) – מנהל. drSetCap({ capCents }) – מנהל־על. drRemind – מתוזמנת כל 15 דקות (us-central1 בלבד).
+//   drSetCfg({ days?, hr?, off?, req?, wd? }) – מנהל. drSetCap({ capCents }) – מנהל־על. drRemind – מתוזמנת כל 15 דקות (us-central1 בלבד).
 // רק עסק במבנה b: עסק legacy (תחילית ריקה) נדחה – אחרת הנתונים ייכתבו לשורש.
 // שגיאות (details.reason): legacy, not-required, sat, off, not-day, max, approved, empty, too-long, too-short, too-big, too-many,
 //   bad-audio, bad-image, bad-text, bad-input, busy, not-manager, not-superadmin, bad-id, no-report, bad-op, bad-notes, bad-tk, bad-index,
@@ -166,7 +166,7 @@ async function submit(request, opts) {
   const cfg = D.cfgOf((await db.doc('drcfg/main').get()).data());
   if (cfg.req[who.uid] !== true) throw deny('not-required', 'לא הוגדר לך סיכום יום');
   const info = D.dayInfo(now);
-  const why = D.dayStatus(cfg, info);
+  const why = D.dayStatus(cfg, info, who.uid);
   if (why) throw pre(why, DAY_MSG[why]);
   const inp = D.submitIn(input, { wavInfo: MD.wavInfo, imgMime: MD.imgMime });
   const id = who.uid + '_' + info.key;
@@ -317,8 +317,11 @@ async function setCfg(request) {
   const cfg = await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     const cur = s.exists ? s.data() || {} : {};
-    const next = D.cfgOf(Object.assign({}, cur, c, { req: Object.assign({}, D.cfgOf(cur).req) }));
+    const old = D.cfgOf(cur);
+    const next = D.cfgOf(Object.assign({}, cur, c, { req: Object.assign({}, old.req), wd: Object.assign({}, old.wd) }));
     if (c.req) for (const [u, v] of Object.entries(c.req)) { if (v) next.req[u] = true; else delete next.req[u]; }
+    if (c.wd) for (const [u, v] of Object.entries(c.wd)) { if (v) next.wd[u] = v; else delete next.wd[u]; }
+    if (Object.keys(next.wd).length > D.REQ_MAX) throw bad('bad-days', 'יותר מדי עובדים עם ימים אישיים');
     if (Object.keys(next.req).length > D.REQ_MAX) throw bad('bad-req', 'יותר מדי עובדים ברשימה');
     tx.set(ref, Object.assign({}, next, { upd: Date.now(), updBy: who.uid }));
     return next;

@@ -22,7 +22,11 @@ const todayIL=()=>{try{const p={};new Intl.DateTimeFormat('en-US',{timeZone:'Asi
 const dow=ymd=>new Date(ymd+'T12:00:00Z').getUTCDay();
 const fmtDay=ymd=>/^\d{4}-\d{2}-\d{2}$/.test(ymd||'')?'יום '+DN[dow(ymd)]+', '+(+ymd.slice(8))+'.'+(+ymd.slice(5,7)):String(ymd||'');
 const cfgDays=c=>Array.isArray(c&&c.days)?c.days.filter(x=>x>=0&&x<=5):[0,1,2,3,4];
-const isRepDay=(ymd,c)=>dow(ymd)!==6&&cfgDays(c).includes(dow(ymd))&&!((c&&c.off)||[]).includes(ymd);
+/* ימים אישיים (29.11.2026): c.wd[uid] – עובד שעובד רק בימים מסוימים מקבל סיכום רק בהם. אין – ימי העסק. בלי uid – איחוד ימי העסק וכל הימים האישיים של החייבים */
+const wdOf=(c,u)=>{const a=c&&c.wd&&c.wd[u];return Array.isArray(a)&&a.length?a.filter(x=>x>=0&&x<=5):null};
+const daysFor=(c,u)=>u?(wdOf(c,u)||cfgDays(c)):[...new Set([...cfgDays(c),...Object.keys((c&&c.req)||{}).filter(x=>c.req[x]===true).flatMap(x=>wdOf(c,x)||[])])];
+const isRepDay=(ymd,c,u)=>dow(ymd)!==6&&daysFor(c,u).includes(dow(ymd))&&!((c&&c.off)||[]).includes(ymd);
+const DS=['א','ב','ג','ד','ה','ו'];
 const tm=t=>{if(!t)return '';const d=new Date(t);return d.toLocaleDateString('he-IL',{day:'numeric',month:'numeric'})+' '+d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})};
 const mmss=s=>{s=Math.max(0,Math.round(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const tag=d=>{const c=d.st==='ok'?'t3':d.st==='raw'?'t4':'t1';return `<span class="tag ${c}">${esc(ST[d.st]||'נשלח')}</span>`};
@@ -109,7 +113,7 @@ function formH(doc){const R=D.dr,n=doc&&doc.e?doc.e.length:0;
  <button type="button" class="btn w" data-a="drSend" style="margin-top:10px"${R.busy||RC.on||R.proc?' disabled':''}>${R.busy?'שולח… זה יכול לקחת עד דקה':'שלח סיכום'}</button></div>`}
 function myToday(){const t=todayIL(),c=D.cfg||{},id=SY.uid+'_'+t.replace(/-/g,''),doc=(D.my||[]).find(x=>x.id===id)||null;
  if(!(c.req&&c.req[SY.uid]===true))return '<div class="card"><p class="note" style="margin:0">אינך חייב בסיכום יום.</p></div>';
- if(!isRepDay(t,c))return `<div class="card"><p class="note" style="margin:0">היום (${esc(fmtDay(t))}) אינו יום סיכום.</p></div>`;
+ if(!isRepDay(t,c,SY.uid))return `<div class="card"><p class="note" style="margin:0">היום (${esc(fmtDay(t))}) אינו יום סיכום.</p></div>`;
  if(doc&&doc.st==='ok')return `<div class="card"><b>סיכום היום אושר</b><p class="note">הסיכום וההערות של המנהל מופיעים ב"היסטוריה".</p><button class="btn g w" data-a="drOpen" data-id="${esc(doc.id)}">לצפייה</button></div>`;
  return (doc?`<div class="card" style="padding:10px 14px"><div class="row" style="align-items:center"><b class="grow">${esc(fmtDay(t))}</b>${tag(doc)}</div></div>`:`<div class="card" style="padding:10px 14px"><b>${esc(fmtDay(t))}</b></div>`)+formH(doc)}
 function histH(L,onClick){return L.length?L.map(d=>`<button class="li" data-a="${onClick}" data-id="${esc(d.id)}"><div class="m"><b>${esc(fmtDay(d.day))}</b><small>${esc(d.n||'')}${d.e?' · '+d.e.length+' שליחות':''}</small></div>${tag(d)}${ico('chev')}</button>`).join(''):'<div class="empty">אין סיכומים</div>'}
@@ -129,7 +133,7 @@ function workerV(){const T='סיכום יום';
 /* ---------- מנהל ---------- */
 const reqUids=()=>Object.keys((D.cfg&&D.cfg.req)||{}).filter(u=>D.cfg.req[u]===true);
 function dayH(){const c=D.cfg,L=D.dayL,by={};L.forEach(d=>{by[d.uid]=d});
- const us=[...new Set([...reqUids(),...L.map(d=>d.uid)])].sort((a,b)=>(stf(a)||(by[a]&&by[a].n)||a).localeCompare(stf(b)||(by[b]&&by[b].n)||b,'he'));
+ const us=[...new Set([...reqUids().filter(u=>isRepDay(D.day,c,u)),...L.map(d=>d.uid)])].sort((a,b)=>(stf(a)||(by[a]&&by[a].n)||a).localeCompare(stf(b)||(by[b]&&by[b].n)||b,'he'));
  const rep=us.filter(u=>by[u]).length,ok=us.filter(u=>by[u]&&by[u].st==='ok').length;
  return `<div class="card"><label class="f"><span>יום</span><input type="date" value="${esc(D.day)}" data-c="drDay"></label>
  <p class="note" style="margin:0">${esc(fmtDay(D.day))}${isRepDay(D.day,c)?'':' · לא יום סיכום'}${us.length?` · שלחו ${rep} מתוך ${us.length} · אושרו ${ok}`:''}</p></div>
@@ -156,7 +160,7 @@ function cardH(id){const C=D.card;if(!C||C.id!==id){load('c'+id,()=>cardLoad(id)
 function cfgH(){const c=D.cfg,F=D.cf||(D.cf={days:cfgDays(c).slice(),hr:String(c.hr||'18:00'),off:Array.isArray(c.off)?c.off.slice():[]});
  const dc=[0,1,2,3,4,5].map(i=>`<button type="button" class="chip ${F.days.includes(i)?'on':''}" data-a="drDayT" data-n="${i}" aria-pressed="${F.days.includes(i)}">${DN[i]}</button>`).join('');
  const cap=SY.sa?(D.cap?`<div class="card"><h3 style="margin-top:0">תקרת AI חודשית (מנהל־על)</h3><form data-f="drCapF"><label class="f"><span>תקרה בדולרים</span><input name="usd" inputmode="decimal" value="${esc(String(D.cap.capCents/100))}" required></label><button class="btn w">שמור תקרה</button></form></div>`:(load('cap',capLoad),'<div class="empty">טוען…</div>')):'';
- return `<div class="card"><h3 style="margin-top:0">ימי סיכום</h3><div class="chips" style="margin:6px 0">${dc}</div><p class="note">שבת לא נכללת.</p>
+ return `<div class="card"><h3 style="margin-top:0">ימי סיכום</h3><div class="chips" style="margin:6px 0">${dc}</div><p class="note">שבת לא נכללת. לעובד שעובד רק בחלק מהימים – אפשר לקבוע ימים אישיים במסך "עובדים" (כפתור "ימים").</p>
  <label class="f"><span>שעת תזכורת (לעובד בלי משמרת)</span><input type="time" data-i="drHr" value="${esc(F.hr)}"></label><p class="note" style="margin:0">עובד עם משמרת מקבל תזכורת בסוף המשמרת, או כשהחתים יציאה בקופה. אם לא שלח – תזכורת נוספת אחרי שעה. אין תזכורות בשבת ובחג (ובערבם מ-14:00).</p></div>
  <div class="card"><h3 style="margin-top:0">ימי חופש וחג</h3>${F.off.length?`<div class="chips" style="margin:6px 0">${F.off.map((o,i)=>`<button type="button" class="chip" data-a="drOffDel" data-n="${i}" aria-label="הסר">${esc(fmtDay(o))} ${ico('x')}</button>`).join('')}</div>`:'<p class="note">אין ימי חופש.</p>'}
  <div class="row"><label class="f grow"><span>הוספת תאריך</span><input type="date" id="drOffIn"></label><button type="button" class="btn g" data-a="drOffAdd">הוסף</button></div></div>
@@ -186,7 +190,7 @@ window.drOpen=id=>{if(!on()||!/^[A-Za-z0-9_-]{1,80}$/.test(String(id||''))){if(o
 /* מצב סיכום היום של העובד – למשבצות: drPin (ראש מסך המשימות, tasks-wc.js) ו-drTile ("בית"). null = אין משבצת (לא חייב / נטען) */
 function myStat(){if(!on()||mgr()||!isW())return null;if(!D.cfg){scFill();load('cfg',cfgLoad);return null}
  const c=D.cfg,t=todayIL();if(!(c.req&&c.req[SY.uid]===true))return null;
- if(!isRepDay(t,c))return{k:'no',txt:'היום אין סיכום'};
+ if(!isRepDay(t,c,SY.uid))return{k:'no',txt:'היום אין סיכום'};
  if(!D.my){load('my',myLoad);return null}
  const doc=D.my.find(x=>x.id===SY.uid+'_'+t.replace(/-/g,''))||null;
  if(!doc)return{k:'new',txt:'לא נשלח · תזכורת בסוף המשמרת (בלי משמרת – '+String(c.hr||'18:00')+')'};
@@ -261,8 +265,16 @@ ACT.drCfgSave=async el=>{if(D.csc)return toast('מעדכן מהשרת… נסו 
  el.disabled=true;try{await fnCall('drSetCfg',{days:F.days,hr:F.hr,off:F.off});Object.assign(D.cfg,{days:F.days.slice(),hr:F.hr,off:F.off.slice()});D.dayL=null;toast('ההגדרות נשמרו')}catch(e){err(e)}finally{el.disabled=false}};
 FRM.drCapF=async f=>{const v=Number(String(new FormData(f).get('usd')||'').replace(',','.'));if(!Number.isFinite(v)||v<0||v>10000)return toast('סכום לא תקין');
  try{await fnCall('drSetCap',{capCents:Math.round(v*100)});D.cap={capCents:Math.round(v*100)};toast('התקרה נשמרה');rerender()}catch(e){err(e)}};
+/* ימי סיכום אישיים לעובד (במסך העובדים): בלי סימון = כמו ימי העסק */
+ACT.drWd=el=>{const u=el.dataset.uid,c=D.cfg;if(!on()||!mgr()||!c||!/^[A-Za-z0-9_-]{1,128}$/.test(u||''))return;if(D.csc)return toast('מעדכן מהשרת… נסו שוב בעוד רגע');const w=wdOf(c,u)||[];
+ dlg(`<h3>ימי סיכום – ${esc(stf(u)||u)}</h3><form data-f="drWdF" data-uid="${esc(u)}"><p class="note">סמנו את הימים שבהם העובד עובד. רק בימים האלה הוא יתבקש לשלוח סיכום יום ויקבל תזכורת. בלי סימון – כמו ימי העסק (${cfgDays(c).map(i=>DN[i]).join(', ')}).</p>
+ <div class="chips" style="margin:6px 0">${[0,1,2,3,4,5].map(i=>`<label class="chip"><input type="checkbox" name="d" value="${i}"${w.includes(i)?' checked':''}> ${DN[i]}</label>`).join('')}</div>
+ <div class="row"><button class="btn grow">שמור</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+FRM.drWdF=async f=>{const u=f.dataset.uid,c=D.cfg;if(!c||!/^[A-Za-z0-9_-]{1,128}$/.test(u||''))return;const d=[...new Set(new FormData(f).getAll('d').map(Number).filter(x=>Number.isInteger(x)&&x>=0&&x<=5))].sort();
+ const b=f.querySelector('button');if(b)b.disabled=true;
+ try{await fnCall('drSetCfg',{wd:{[u]:d.length?d:null}});const nw=Object.assign({},c.wd);if(d.length)nw[u]=d;else delete nw[u];c.wd=nw;D.dayL=null;scSave();closeDlg();toast('נשמר');if(cur().v==='staff')rerender()}catch(e){err(e);if(b)b.disabled=false}};
 /* מתג "חייב בסיכום יום" לכל עובד, במסך העובדים */
 ACT.drReq=async el=>{const u=el.dataset.uid;if(!on()||!mgr()||!/^[A-Za-z0-9_-]{1,128}$/.test(u||'')||el.disabled)return;if(D.csc)return toast('מעדכן מהשרת… נסו שוב בעוד רגע');const c=D.cfg;if(!c)return;const nv=!(c.req&&c.req[u]===true);el.disabled=true;
  try{await fnCall('drSetCfg',{req:{[u]:nv}});c.req=Object.assign({},c.req,{[u]:nv});D.dayL=null}catch(e){err(e)}finally{el.disabled=false;if(cur().v==='staff')rerender()}};
-{const o=V.staff;if(typeof o==='function')V.staff=function(){const r=o.apply(this,arguments);try{if(on()&&mgr()&&r&&r.h){if(!D.cfg){load('cfg',cfgLoad)}else r.h=r.h.replace(/<button class="btn s g" data-a="admStf" data-uid="([A-Za-z0-9_-]{1,128})">/g,(m,u)=>{const q=D.cfg.req&&D.cfg.req[u]===true;return `<button class="chip ${q?'on':''}" data-a="drReq" data-uid="${u}" aria-pressed="${q}">חייב בסיכום יום</button>`+m})}}catch(e){}return r}}
+{const o=V.staff;if(typeof o==='function')V.staff=function(){const r=o.apply(this,arguments);try{if(on()&&mgr()&&r&&r.h){if(!D.cfg){load('cfg',cfgLoad)}else r.h=r.h.replace(/<button class="btn s g" data-a="admStf" data-uid="([A-Za-z0-9_-]{1,128})">/g,(m,u)=>{const q=D.cfg.req&&D.cfg.req[u]===true;const w=wdOf(D.cfg,u);return `<button class="chip ${q?'on':''}" data-a="drReq" data-uid="${u}" aria-pressed="${q}">חייב בסיכום יום</button>`+(q?`<button class="chip" data-a="drWd" data-uid="${u}">ימים: ${w?w.map(i=>DS[i]+"'").join(' '):'כמו העסק'}</button>`:'')+m})}}catch(e){}return r}}
 })();
