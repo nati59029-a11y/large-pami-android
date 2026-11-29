@@ -2585,6 +2585,29 @@ service cloud.firestore {
         allow update: if feat('bake') && perm('bake') && bakeOk(request.resource.data) && request.resource.data.t == resource.data.t;
         allow delete: if feat('bake') && bMgr();
       }
+      // ספיישל פרינט – כרטיסיות הדפסה (29.11.2026): spc לקוחות, spp כרטיסיות, spl יומן פעולות, spcfg הגדרות ומחירון, spm יומן מיילים (בלי תוכן).
+      // קריאה – מנהל או עובד עם המתג sp, רק כשהתוספת sp פעילה. כתיבה – אף אחד מהאפליקציה: כל שינוי (וכל פעולת כסף) רק דרך פונקציות השרת (sp.js).
+      // אסימון Gmail – ב-private/sp_gsend (סגור לאפליקציה, ראו private למעלה).
+      match /spc/{id} {
+        allow read: if feat('sp') && perm('sp');
+        allow write: if false;
+      }
+      match /spp/{id} {
+        allow read: if feat('sp') && perm('sp');
+        allow write: if false;
+      }
+      match /spl/{id} {
+        allow read: if feat('sp') && perm('sp');
+        allow write: if false;
+      }
+      match /spcfg/{id} {
+        allow read: if feat('sp') && perm('sp');
+        allow write: if false;
+      }
+      match /spm/{id} {
+        allow read: if feat('sp') && perm('sp');
+        allow write: if false;
+      }
       match /lbls/{id} {
         allow read: if perm('lbl') && id == 'main';
         allow create, update: if perm('lbl') && id == 'main' && lblsOk(request.resource.data);

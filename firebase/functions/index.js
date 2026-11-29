@@ -425,3 +425,6 @@ Object.assign(exports, require('./inc-all'));
 Object.assign(exports, require('./shifts'));
 // כלל שכר בכתב חופשי – שלב D (19.11.2026): payRuleAi – מנהל בלבד, עסק במבנה b, 50 פענוחים ביום לעסק; מחזיר רכיבים לאישור, לא שומר (payroll-ai.js + lib/pay-ai.js)
 Object.assign(exports, require('./payroll-ai'));
+// ספיישל פרינט – כרטיסיות הדפסה (29.11.2026, שלב 3): spCust, spCfgSet (מנהל), spLoad, spUse, spVoid (מנהל), spAdj (מנהל), spImport (מנהל).
+// תוספת sp, רק מבנה b; כסף באגורות בטרנזקציה עם reqId; העלות לפי lib/sp-calc.js (זהה למקור). sp.js. לא מפורסם עד מיזוג ואישור
+Object.assign(exports, require('./sp'));
