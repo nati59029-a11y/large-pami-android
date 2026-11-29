@@ -57,6 +57,7 @@ const K = require('./lib/sec-know');
 const W = require('./lib/sec-wa');
 const G = require('./lib/sec-google');
 const SO = require('./lib/sec-ord');
+const TH = () => require('./secretary-th'); // "תטפלי בזה" (29.11.2026): תוכנית טיפול במייל – פעולות thPlan/thAns/thEdit/thGo/thNo בתוך secMail
 const PERM = require('./lib/sec-perm'); // 24.11.2026 (גיטי, סבב 4 חלק א): הרשאות לפי סוג פעולה – תנאי נוסף לכל שליחה לבד
 const TK = require('./lib/tk-time');
 const C = require('./secretary')._core;
@@ -504,7 +505,10 @@ async function saveMail(db, c, ctx, gid, now, o) {
   // צילומי מסך של איש צוות (כל הקבצים תמונות): לא לתור החשבוניות עכשיו – mailWorkIn מצרף אותם לשאלה/בקשה, או שולח לתור החשבוניות אם הפנייה לא על האפליקציה
   const invD = stq && !sus && wantInv && p.att.length > 0 && p.att.every((a) => /^image\//.test(String(a.mime || '')));
   if (invD) doc.invD = true;
-  const toQ = (!hw && !o.hist && !!(ctx.rep && ctx.rep.cap > 0)) || stq;
+  // "תטפלי בזה" (29.11.2026): גם כשהטיוטות האוטומטיות כבויות – תשובת לקוח בשרשור שבו המזכירה מחכה לו (sec_th wait) נכנסת לתור
+  // שלב 5: וגם מייל מלקוח עם כלל לקוח פעיל (sec_crule) – הכלל פועל גם כשהטיוטות האוטומטיות כבויות. אף פעם לא מייל חשוד
+  const toQ = (!hw && !o.hist && !!(ctx.rep && ctx.rep.cap > 0)) || stq
+    || (!hw && !o.hist && !sus && ((!!p.thr && await TH().waiting(db, p.thr, p.from).catch(() => false)) || await TH().ruleWants(db, p.from).catch(() => false)));
   if (toQ) Object.assign(doc, { aw: 'q', awAt: now, awN: 0 });
   try { await ref.create(doc); } catch (e) { if (e && e.code === 6) return 'dup'; throw e; }
   if (toQ) await mailEnqueue(ref.id, now, 0);
@@ -754,6 +758,7 @@ const MAIL_DECL = [{ name: 'prepareReplyDraft', description: 'מכינה טיו�
 function mailOut(id, x, dr) {
   return { id, from: x.from || '', name: x.name || '', subj: x.subj || x.sum || '', snip: String(x.text || x.sum || '').replace(/\s+/g, ' ').slice(0, 140), t: x.t || 0, st: x.st || '', flags: x.flags || [], box: x.box || '',
     hum: x.hum === true, aw: x.aw || '', task: x.task || '', hd: x.hd === true, // hd: סומן "טופל" (16.11.2026 – למסנן "לטיפול")
+    th: typeof x.th === 'string' ? x.th : '', // "תטפלי בזה" (29.11.2026): מצב תוכנית הטיפול (sec_th), אם יש
     draft: dr ? { st: dr.st, src: dr.src || '', ad: dr.ad === true, am: dr.am === true } : null };
 }
 function draftOut(id, x) {
@@ -913,10 +918,10 @@ async function refineOp(who, db, mailId, note, now) {
   await b.commit();
   return draftOut(id, Object.assign({}, ds.data(), up, { an: [], mrNo: [] }));
 }
-const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean'];
+const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'thPlan', 'thAns', 'thEdit', 'thGo', 'thNo', 'cruleList', 'cruleSet', 'cruleOff'];
 async function secMail(request) {
   const input = inputObject(request);
-  const { who, db } = await gate(request, { consent: true });
+  const { who, db, hasBr } = await gate(request, { consent: true });
   const op = MAIL_OPS.includes(input.op) ? input.op : null;
   if (!op) throw bad('bad-op', 'פעולה לא מוכרת');
   const now = Date.now();
@@ -932,8 +937,19 @@ async function secMail(request) {
   }
   if (op === 'get') {
     const { id, x } = await mailDoc(db, input);
-    const d = await db.doc('sec_draft/' + id).get();
-    return { ok: true, mail: Object.assign(mailOut(id, x, d.exists ? d.data() : null), { text: x.text || x.sum || '', files: x.files || [], rto: x.rto || '', inv: await invOf(db, x) }), draft: d.exists ? draftOut(d.id, d.data()) : null };
+    const [d, th] = await Promise.all([db.doc('sec_draft/' + id).get(), db.doc('sec_th/' + id).get()]);
+    return { ok: true, mail: Object.assign(mailOut(id, x, d.exists ? d.data() : null), { text: x.text || x.sum || '', files: x.files || [], rto: x.rto || '', inv: await invOf(db, x) }), draft: d.exists ? draftOut(d.id, d.data()) : null,
+      th: th.exists && !hasBr ? TH().thOut(id, th.data()) : null };
+  }
+  // "תטפלי בזה" (29.11.2026): תוכנית טיפול – רק מנהל בלי הגבלת סניפים; ביצוע רק בלחיצה (thGo). secretary-th.js
+  if (op.startsWith('th')) {
+    if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
+    return TH().thOp(who, db, input, op, now);
+  }
+  // שלב 5: כללי לקוח (sec_crule) – אותו תנאי: מנהל בלי הגבלת סניפים
+  if (op.startsWith('crule')) {
+    if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
+    return TH().cruleOp(who, db, input, op, now);
   }
   if (op === 'draft' || op === 'write') {
     const { id, x } = await mailDoc(db, input);
@@ -1270,6 +1286,17 @@ async function mailWorkIn(id, o) {
     const rep = repOf(rs);
     if (ds.exists) return fin('skip', 'has-draft');
     if ((x.st === 'sus' && !(x.stq && x.susI)) || x.st === 'replied' || x.hd === true || x.bg === true) return fin('skip', 'state');
+    // "תטפלי בזה" + שלב 5 – רק כשזה לא מייל צוות ולא חשוד. מייל צוות (stq: שולח מאומת שהמייל שלו בכרטיס עובד/מנהל) הוא פנייה פנימית ולא תשובת לקוח –
+    // זרימת הצוות (למטה) קודמת לו, ואם היא לא טיפלה הוא ממשיך לזרימה הרגילה כמו קודם. חשוד (כולל susI של מנהל) – אף פעם לא תוכנית / ביצוע לבד
+    if (!x.stq && !x.susI && x.st !== 'sus') {
+      // "תטפלי בזה" (29.11.2026): תשובת הלקוח לשאלה של המזכירה (sec_th במצב wait, אותו שרשור ואותו שולח) – תוכנית מעודכנת והתראה. לא מבוצע לבד
+      const tw = await TH().onReply(db, id, x, now, { ai: o.ai }).catch((e) => { logger.warn('secretary-google: th reply failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return null; });
+      if (tw) return Object.assign(await fin('th'), { th: tw });
+      // שלב 5: כלל לקוח קבוע – בקשת מסמך מלקוח עם כלל: ביצוע לבד אם כל התנאים עוברים, אחרת תוכנית לאישור + התראה עם הסיבה.
+      // אין כלל / לא בקשת מסמך → null, והזרימה הרגילה ממשיכה. תקלה כאן לא עוצרת את הזרימה הרגילה
+      const ra = await TH().ruleRun(db, id, x, now, { ai: o.ai }).catch((e) => { logger.warn('secretary-google: customer rule failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return null; });
+      if (ra) return Object.assign(await fin('th'), { th: ra.th, auto: ra.auto ? 'crule' : '', no: ra.no || [] });
+    }
     if (!G.addrOf(x.rto || x.from)) return fin('skip', 'no-reply-to');
     // 29.11.2026 (גיטי עונה לצוות): שאלה על האפליקציה / בקשה – secretary-staff.js. פנייה אחרת – הזרימה הקיימת (מייל מאדם בלבד)
     if (x.stq) {
@@ -2459,15 +2486,18 @@ async function secMailSend(request) {
   const id = typeof input.id === 'string' && /^g[0-9a-f]{40}$/.test(input.id) ? input.id : null;
   if (!id) throw bad('bad-id', 'מזהה לא תקין');
   if (typeof input.sendId !== 'string' || !SEND_ID_RE.test(input.sendId)) throw bad('bad-send-id', 'מזהה שליחה לא תקין');
-  const now = Date.now();
+  return sendCore(who, db, id, input.sendId, input.text, input.mark, Date.now());
+}
+// הלב של secMailSend (29.11.2026, "תטפלי בזה"): אותה התנהגות; גם secretary-th.js שולח דרכו תשובה/שאלה ללקוח (אחרי gate של מנהל, בלחיצה)
+async function sendCore(who, db, id, sendId, textIn, mark, now) {
   const dRef = db.doc('sec_draft/' + id);
   const [ds, ms] = await Promise.all([dRef.get(), db.doc('sec_cfg/mail').get()]);
   const dr = ds.exists ? ds.data() : null;
   if (!dr || dr.ch !== 'mail') throw pre('not-found', 'הטיוטה לא נמצאה');
-  if (dr.st === 'sent' && dr.sid === input.sendId) return { ok: true, already: true, id };
+  if (dr.st === 'sent' && dr.sid === sendId) return { ok: true, already: true, id };
   if (!['pend', 'fail', 'sending'].includes(dr.st)) throw pre('not-pending', dr.st === 'sent' ? 'המייל כבר נשלח' : 'הטיוטה כבר טופלה');
-  if (input.mark !== undefined) {
-    if (input.mark !== true) throw bad('bad-input', 'mark');
+  if (mark !== undefined) {
+    if (mark !== true) throw bad('bad-input', 'mark');
     return markSent(db, dRef, id, who, now);
   }
   if (maybeSent(dr, now)) throw pre('maybe-sent', MAYBE_SENT);
@@ -2479,8 +2509,8 @@ async function secMailSend(request) {
   const bx = mailCfgOf(ms).boxes[dr.box];
   if (!bx || bx.st !== 'ok') throw pre('not-connected', 'התיבה לא מחוברת. אפשר לחבר מחדש בהגדרות המזכירה.');
   let text = dr.text, edited = false;
-  if (input.text !== undefined) {
-    const t = typeof input.text === 'string' ? input.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
+  if (textIn !== undefined) {
+    const t = typeof textIn === 'string' ? textIn.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
     if (!t || t.length > MAIL_MAX) throw bad('bad-text', 'טקסט: 1 עד ' + MAIL_MAX + ' תווים');
     edited = t !== dr.text; text = t;
   }
@@ -2492,7 +2522,7 @@ async function secMailSend(request) {
     if (maybeSent(v, now)) throw pre('maybe-sent', MAYBE_SENT);
     if (v.st === 'sending') throw pre('in-progress', 'השליחה כבר בדרך');
     if (!['pend', 'fail', 'sending'].includes(v.st)) throw pre('not-pending', 'הטיוטה כבר טופלה');
-    tx.update(dRef, { st: 'sending', sid: input.sendId, sAt: now, sBy: who.uid });
+    tx.update(dRef, { st: 'sending', sid: sendId, sAt: now, sBy: who.uid });
   });
   const okOut = await outTake(db, now);
   if (!okOut) { await dRef.update({ st: 'fail' }); throw new HttpsError('resource-exhausted', 'הגעתם למספר המיילים היוצאים המרבי להיום.', { reason: 'out-limit' }); }
@@ -2511,9 +2541,11 @@ async function secMailSend(request) {
     const b = db.batch();
     b.update(dRef, { st: 'sent', sentAt: now, sentBy: who.uid, gmid, text, edited });
     b.set(db.doc('sec_in/' + id), { st: 'replied' }, { merge: true });
-    b.set(db.collection('sec_log').doc(), glog(who.uid, 'mgr', 'mailSend', { tgt: id, note: (edited ? 'edited' : 'text') + ':' + dr.box }));
+    b.set(db.collection('sec_log').doc(), glog(who.uid, who.auto === true ? 'auto' : 'mgr', 'mailSend', { tgt: id, note: (edited ? 'edited' : 'text') + ':' + dr.box }));
     return b;
   });
+  // "תטפלי בזה" שלב 5: שאלה ללקוח שנשלחה לבד לפי כלל לקוח (who.auto) – לא אישור של מנהל, ולכן בלי למידה ובלי הצעת כלל
+  if (who.auto === true) return { ok: true, id };
   // 15.11.2026: טיוטה שנכתבה לפי כלל אישי ונשלחה בלי שינוי על ידי בעל הכלל – אישור (appr++). תקלה כאן לא פוגעת בשליחה
   await MLC().approved(db, dr, who.uid, edited).catch(() => {});
   // שלב ב: למידה – בפעם השנייה של אותו סוג שאלה עם אותו סגנון תשובה מוחזרת הצעה להפוך לכלל אוטומטי (תקלה כאן לא פוגעת בשליחה)
@@ -3168,7 +3200,8 @@ exports.secCalSync = onSchedule({ region: LEGACY_REGION, schedule: 'every 15 min
   logger.info('secretary-google: sync done', r);
 });
 // שלב ב: תור הטיוטות האוטומטיות (sec_mailq). בלי ניסיון חוזר (מייל שנתקע – mailRequeue בריצה המתוזמנת); רשומת תור תקינה נמחקת אחרי הטיפול
-exports.secMailWork = onDocumentCreated({ document: 'sec_mailq/{qid}', region: NEW_REGION, retry: false, timeoutSeconds: 120, memory: '256MiB', maxInstances: 3, secrets: [...SECRETS, AI.GEMINI_API_KEY] }, async (ev) => {
+// "תטפלי בזה" שלב 5 (29.11.2026): כלל לקוח – מפיק ושולח מסמך לבד (ar-send) – סודות MAIL_* וזיכרון כמו secMail
+exports.secMailWork = onDocumentCreated({ document: 'sec_mailq/{qid}', region: NEW_REGION, retry: false, timeoutSeconds: 120, memory: '512MiB', maxInstances: 3, secrets: [...SECRETS, AI.GEMINI_API_KEY, ...require('./lib/ar-send').MAIL_SECRETS] }, async (ev) => {
   const s = ev.data;
   const d = s && s.data ? s.data() : null;
   // בלי רשומה תקינה – יוצאים בלי למחוק (כמו secWaWork): מחיקה של רשומה ריקה מפעילה שוב את הטריגר באמולטור ויוצרת לולאה
@@ -3178,12 +3211,14 @@ exports.secMailWork = onDocumentCreated({ document: 'sec_mailq/{qid}', region: N
   } finally { await s.ref.delete().catch(() => {}); }
 });
 exports.secGoogle = onCall({ secrets: SECRETS }, wrap('secGoogle', secGoogle));
-exports.secMail = onCall({ secrets: [...SECRETS, AI.GEMINI_API_KEY] }, wrap('secMail', secMail));
+// "תטפלי בזה" (29.11.2026): secMail גם מפיק מסמך ושולח אותו במייל המסמכים (ar-send) – סודות MAIL_*, זמן וזיכרון כמו בפונקציות המסמכים
+exports.secMail = onCall({ secrets: [...SECRETS, AI.GEMINI_API_KEY, ...require('./lib/ar-send').MAIL_SECRETS], timeoutSeconds: 120, memory: '512MiB' }, wrap('secMail', secMail));
 exports.secMailSend = onCall({ secrets: SECRETS }, wrap('secMailSend', secMailSend));
 exports.secAdminMail = onCall({ secrets: SECRETS }, wrap('secAdminMail', secAdminMail));
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: {
   access, appqReply, SECRETS, handleCb, prepConnect, finishConnect, mailHook, ingestBox, histStep, histInvStep, histFill, autoHist, HIST_INV_DAY, HIST_INV_RESERVE, saveMail, invFiles, MAIL_TRIES, requeueInvErr, mailInvRetry, INVQ_TRIES, INVQ_WAIT, INVQ_AGE, gTemp, acctInUse, HIST_PAGE, HIST_RUN, syncOne, syncAll, disconnectBox, disconnectCal, mailCfgOf, gcalOf, inIdOf, MAIL_SYS,
+  mailDoc, draftBase, sendCore, glog, BIG_RATE, // secretary-th.js ("תטפלי בזה")
   mailWork, mailRequeue, ordDraft, ordCreateFromSec, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
   // לבדיקות בתוך התהליך: אותן פונקציות עטופות כמו ב-onCall (T.scoped + טיפול בשגיאות)
   call: { secGoogle: wrap('secGoogle', secGoogle), secMail: wrap('secMail', secMail), secMailSend: wrap('secMailSend', secMailSend), secAdminMail: wrap('secAdminMail', secAdminMail) },

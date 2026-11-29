@@ -65,7 +65,7 @@ V.arLed=cid=>{const T='כרטיס חשבון';if(!on())return{t:T,h:'<div class=
   <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" name="on"${rm.on===false?'':' checked'}> תזכורות תשלום ללקוח</label>
   <label class="f"><span>ימים לפני המועד (ריק = לפי הגדרות העסק)</span><input name="b" inputmode="numeric" value="${Number.isInteger(rm.b)?rm.b:''}" dir="ltr"></label>
   <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" name="invM"${c.invM?' checked':''}> סיכום חודשי אוטומטי ללקוח</label>
-  <button class="btn w">שמור</button></form>`}
+  <button class="btn w">שמור</button></form>`;try{if(window.__secTh&&window.__secTh.rulesH)h+=window.__secTh.rulesH(cid)}catch(e){}/* כללי "תטפלי בזה" (sec-th.js) – רק כשהשרת תומך */}
  return{t:T,s:nm,h}};
 ACT.arLedT=el=>{S.tab[el.dataset.id]=el.dataset.k;rerender()};
 FRM.arLedF=f=>{const x=fd(f);if(x.from&&x.to&&x.from>x.to)return toast('טווח תאריכים לא תקין');S.f[x.cid]={from:x.from||'',to:x.to||'',t:x.t||''};rerender()};
