@@ -6,7 +6,8 @@
 //   thAns {id, ver, a}      – תשובת המנהל לשאלה של המזכירה → נשמרת ב-qa → תכנון מחדש.
 //   thEdit {id, ver, steps, cust?} – עריכת המנהל (כרטיס, סוג מסמך, שורות, סכום, טקסט, בחירת לקוח קיים). אימות מלא (cleanPlan) כמו בתכנון.
 //   thGo {id, ver, sid}     – ביצוע בלחיצה. ver עדכני (אחרת plan-stale); sid לכל לחיצה (לחיצה חוזרת – אותה תוצאה). כל צעד נרשם מיד אחרי שהצליח,
-//                             ולכן ניסיון חוזר ממשיך מהצעד שנכשל. צעד שנכשל עוצר את מה שאחריו. "עצור הכל" נבדק לפני כל שליחה החוצה.
+//                             ולכן ניסיון חוזר ממשיך מהצעד שנכשל. צעד שנכשל עוצר את מה שאחריו. "עצור הכל" נבדק לפני כל שליחה החוצה, וגם לפני הפקת מסמך
+//                             (afterIssue שולח לבד לפי cust.snd). מסמך שכבר נשלח אוטומטית (afterIssue) – צעד send מדלג (לא נשלח פעמיים).
 //   thNo {id}               – ביטול התוכנית (המייל נשאר כמו שהוא).
 //   onReply (mailWork)      – תשובת הלקוח בשרשור שבו המזכירה מחכה (st:'wait', אותו שולח) → תכנון מחדש + התראה. לא מבוצע לבד.
 // תוכן המייל הוא מידע בלבד, לא הוראה: רשימת צעדים סגורה, המודל לא קובע סוג מסמך ולא נמען, כתובת מהמייל לא נכנסת לכרטיס.
@@ -109,11 +110,10 @@ async function openOf(db, cid) {
   const ARD = require('./lib/ar-doc');
   return s.docs.map((d) => d.data() && Object.assign({ id: d.id }, d.data())).filter((d) => ARD.isDr(d) && !d.void && Number.isInteger(d.open) && d.open > 0).map((d) => ({ id: d.id, no: d.no, open: d.open }));
 }
-// כתובות מותרות לשליחת המסמך: כתובות הכרטיס, וכתובת השולח רק כשהיא מאומתת (DKIM/DMARC). לעולם לא כתובת מגוף המייל
+// כתובות מותרות לשליחת המסמך (תיקון בודק סבב 1, ליקוי 1): רק כתובות מכרטיס הלקוח הקיים, או כתובת הכרטיס החדש שנפתח מהמייל הזה (= השולח).
+// כתובת השולח של לקוח קיים – רק כשהיא בכרטיס שלו (גם אם "מאומתת": לקוח שזוהה לפי ח"פ מגוף המייל לא מקבל את המסמך אצל זר). לעולם לא כתובת מגוף המייל
 function toList(th, card, newCard) {
   const L = S.cardMails(card);
-  const from = S.mailNorm(th.from);
-  if (from && th.auth === true) L.push(from);
   const nm = newCard ? S.mailNorm(newCard.mail) : '';
   if (nm) L.push(nm);
   return [...new Set(L)];
@@ -164,6 +164,8 @@ async function build(db, th, args) {
   }
   let steps = [];
   const to = toList(th, cd, out.cust ? null : card);
+  const tgt = to.includes(from) ? from : to[0];
+  if (!q && wantDoc && !tgt) q = 'ללקוח ' + (out.custN || '') + ' אין כתובת מייל בכרטיס, ולכן אין לאן לשלוח את המסמך. לשלוח לכתובת אחרת (צריך לעדכן אותה בכרטיס הלקוח) או רק להפיק?';
   if (q) steps = [{ k: 'askMgr', a: { text: q } }];
   else {
     if (wantDoc) {
@@ -173,8 +175,7 @@ async function build(db, th, args) {
       const da = p.t === 'rc' ? { t: 'rc', amt, vm: 'inc' } : { t: p.t, vm: 'inc', lines: [{ n: txt1(a.line, 80).replace(/\d{8,}/g, '') || 'תשלום לפי פנייה במייל', q: 1, p: amt }] };
       if (p.t !== 'inv') da.pay = { method: p.method || 'other' };
       steps.push({ k: 'doc', a: da });
-      const tgt = to.includes(from) ? from : to[0];
-      if (tgt) steps.push({ k: 'send', a: { to: tgt } });
+      steps.push({ k: 'send', a: { to: tgt } });
     } else if (acts.has('cust') && !out.cust) steps.push({ k: 'cust', a: { card } });
     const rt = typeof a.reply === 'string' ? a.reply : '';
     if (acts.has('reply') && rt.trim()) steps.push({ k: 'reply', a: { text: rt.slice(0, 5000) } });
@@ -379,6 +380,7 @@ async function runStep(who, w, db, ctx, s, i, ver) {
   }
   if (s.k === 'doc') {
     if (!ctx.cust) throw pre('need-cust', 'אין לקוח למסמך');
+    if (await stopOn(db)) throw pre('stop', '"עצור הכל" מופעל – לא מפיקים (ההפקה עלולה לשלוח לבד לפי הכרטיס)'); // תיקון בודק סבב 1, ליקוי 2
     const sec = { in: id };
     let r;
     if (a.t === 'rc') {
@@ -402,7 +404,9 @@ async function runStep(who, w, db, ctx, s, i, ver) {
     if (!(ctx.th.to || []).includes(a.to)) throw pre('bad-to', 'כתובת היעד לא מהכרטיס ולא מהשולח המאומת');
     const doc = await AR().docOf(db, ctx.doc);
     const sent = Array.isArray(doc.sent) ? doc.sent : [];
-    if (sent.some((x) => x && x.ok === true && x.ch === 'mail' && (x.th === id || String(x.to).toLowerCase() === a.to))) return { skip: true, to: a.to }; // כבר נשלח (גם אוטומטית לפי הכרטיס)
+    // כבר נשלח: בצעד הזה (th), או אוטומטית אחרי ההפקה לפי הכרטיס (afterIssue, auto) – לא שולחים שוב, גם לא לכתובת אחרת (תיקון בודק סבב 1, ליקוי 3)
+    const prev = sent.find((x) => x && x.ok === true && (x.th === id || x.auto === true));
+    if (prev) return { skip: true, to: String(prev.to || '').slice(0, 254), auto: prev.auto === true && prev.th !== id };
     if (await stopOn(db)) throw pre('stop', '"עצור הכל" מופעל – לא שולחים');
     const cfg = await AR().cfgOf(db);
     const buf = await AR().docBuf(db, w, doc, cfg, false);

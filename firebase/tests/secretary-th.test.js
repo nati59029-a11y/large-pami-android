@@ -191,13 +191,14 @@ describe('(ב) כפילויות: לחיצה כפולה וניסיון חוזר �
     assert.equal(sent.length, 1);
   });
 
-  it('"עצור הכל" מופעל → המסמך מופק, השליחה לא יוצאת (stop); אחרי ביטול העצירה – ממשיכה', async () => {
+  it('"עצור הכל" מופעל → הלקוח נפתח, המסמך לא מופק ולא נשלח (stop); אחרי ביטול העצירה – ממשיכה', async () => {
     const x = await mail({ text: 'העברתי 1,170 ₪, אשמח לחשבונית. 050-1234567' });
     plan(PAID);
     await sm(M1, { op: 'thPlan', id: x.id, note: 'תטפלי בזה' });
     await put(`b/${A}/sec_cfg/wa`, { stop: { on: true, by: M1, at: 1 } });
     const r = await sm(M1, { op: 'thGo', id: x.id, ver: 1, sid: sid() });
-    assert.equal(r.r.th.st, 'fail'); assert.equal(r.r.th.steps[2].why, 'stop');
+    assert.equal(r.r.th.st, 'fail'); assert.equal(r.r.th.steps[1].why, 'stop');
+    assert.equal((await coll(`b/${A}/ardoc`)).length, 0);
     assert.equal(sent.length, 0);
     await put(`b/${A}/sec_cfg/wa`, { stop: { on: false } });
     const r2 = await sm(M1, { op: 'thGo', id: x.id, ver: 1, sid: sid() });
@@ -363,6 +364,63 @@ describe('(ו) תוכן המייל הוא מידע, לא הוראה', () => {
     const r = await sm(M1, { op: 'thPlan', id: x.id, note: 'תטפלי בזה' });
     assert.equal(r.reason, 'sus');
     assert.equal(thReqs().length, 0);
+  });
+});
+
+describe('תיקוני בודק סבב 1: יעד רק מהכרטיס, "עצור הכל" לפני הפקה, בלי שליחה כפולה', () => {
+  it('ליקוי 1: לקוח שזוהה לפי ח"פ מגוף המייל, שולח "מאומת" שאינו בכרטיס → היעד רק כתובת הכרטיס, והמסמך לא נשלח לזר', async () => {
+    await put(`b/${A}/cust/c2`, { name: 'דנה', phone: '0542222222', vat: '514444444', mail: 'dana@real.example', at: 1, upd: 1, x: {} });
+    const x = await mail({ from: 'Stranger <stranger@gmail.example>', text: 'העברתי 1,170 ₪, ח"פ 514444444', auth: true });
+    plan(Object.assign({}, PAID, { acts: ['doc', 'send', 'done'], card: { vat: '514444444' } }));
+    const p = await sm(M1, { op: 'thPlan', id: x.id, note: 'תטפלי בזה' });
+    assert.equal(p.r.th.cust, 'c2'); assert.equal(p.r.th.idBy, 'vat');
+    assert.deepEqual(p.r.th.to, ['dana@real.example']);
+    assert.equal(p.r.th.steps.find((s) => s.k === 'send').a.to, 'dana@real.example');
+    const steps = p.r.th.steps.map((s) => (s.k === 'send' ? { k: 'send', a: { to: 'stranger@gmail.example' } } : { k: s.k, a: s.a }));
+    assert.equal((await sm(M1, { op: 'thEdit', id: x.id, ver: 1, steps })).reason, 'bad-plan');
+    const r = await sm(M1, { op: 'thGo', id: x.id, ver: 1, sid: sid() });
+    assert.equal(r.r.th.st, 'done', JSON.stringify(r.r.th.steps));
+    assert.deepEqual(sent.map((m) => m.to), ['dana@real.example'], 'לא נשלח לשולח הזר');
+  });
+
+  it('ליקוי 1: לקוח קיים (לפי ח"פ) בלי מייל בכרטיס → שאלה למנהל, בלי שליחה לשולח', async () => {
+    await put(`b/${A}/cust/c3`, { name: 'יוסי', phone: '0543333333', vat: '515555555', at: 1, upd: 1, x: {} });
+    const x = await mail({ from: 'Stranger <stranger@gmail.example>', text: 'העברתי 1,170 ₪, ח"פ 515555555', auth: true });
+    plan(Object.assign({}, PAID, { acts: ['doc', 'send', 'done'], card: { vat: '515555555' } }));
+    const p = await sm(M1, { op: 'thPlan', id: x.id, note: 'תטפלי בזה' });
+    assert.equal(p.r.th.st, 'ask'); assert.deepEqual(p.r.th.steps.map((s) => s.k), ['askMgr']);
+    assert.deepEqual(p.r.th.to, []);
+    assert.equal((await sm(M1, { op: 'thGo', id: x.id, ver: 1, sid: sid() })).reason, 'th-ask');
+  });
+
+  it('ליקוי 2: "עצור הכל" + לקוח עם שליחה אוטומטית בכרטיס → לא מפיקים (stop), אין מסמך ואין ניסיון שליחה', async () => {
+    await put(`b/${A}/cust/c1`, { name: 'משה כהן', phone: '0541111111', mail: CUST, snd: { ch: 'mail', inv: true, rc: true }, at: 1, upd: 1, x: {} });
+    const x = await mail({ text: 'העברתי 1,170 ₪, אשמח לחשבונית' });
+    plan(Object.assign({}, PAID, { acts: ['doc', 'send', 'done'] }));
+    const p = await sm(M1, { op: 'thPlan', id: x.id, note: 'תטפלי בזה' });
+    assert.equal(p.r.th.cust, 'c1');
+    await put(`b/${A}/sec_cfg/wa`, { stop: { on: true, by: M1, at: 1 } });
+    const r = await sm(M1, { op: 'thGo', id: x.id, ver: 1, sid: sid() });
+    assert.equal(r.r.th.st, 'fail'); assert.equal(r.r.th.steps[0].k, 'doc'); assert.equal(r.r.th.steps[0].why, 'stop');
+    assert.equal((await coll(`b/${A}/ardoc`)).length, 0);
+    assert.equal(sent.length, 0);
+  });
+
+  it('ליקוי 3: המסמך כבר נשלח אוטומטית אחרי ההפקה (afterIssue, גם לכתובת אחרת) → צעד send מדלג, בלי שליחה שנייה', async () => {
+    const x = await mail({ text: 'העברתי 1,170 ₪, אשמח לחשבונית. 050-1234567' });
+    plan(PAID);
+    await sm(M1, { op: 'thPlan', id: x.id, note: 'תטפלי בזה' });
+    failMail = 1;
+    const r1 = await sm(M1, { op: 'thGo', id: x.id, ver: 1, sid: sid() });
+    assert.equal(r1.r.th.st, 'fail');
+    const d = (await coll(`b/${A}/ardoc`))[0];
+    // כמו afterIssue לפי cust.snd: רשומה מוצלחת auto:true לכתובת אחרת
+    await put(`b/${A}/ardoc/${d.id}`, { sent: (d.sent || []).concat([{ ch: 'mail', to: 'office@cust.example', at: 1, ok: true, auto: true, by: M1 }]) });
+    const r2 = await sm(M1, { op: 'thGo', id: x.id, ver: 1, sid: sid() });
+    assert.equal(r2.r.th.st, 'done', JSON.stringify(r2.r.th.steps));
+    const st = r2.r.th.steps.find((s) => s.k === 'send');
+    assert.equal(st.st, 'skip'); assert.equal(st.res.auto, true);
+    assert.equal(sent.length, 0, 'לא נשלח פעמיים');
   });
 });
 
