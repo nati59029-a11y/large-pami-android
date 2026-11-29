@@ -6,7 +6,7 @@
 //     תקרה – st 'raw', ai 'cap', בלי Gemini. כשל Gemini – החזר התקציב שנשמר מראש, st 'raw', ai 'err'. בכל מקרה – התראה למנהלים { k:'dr', id }.
 //   drMgr({ op, id, ... }) – מנהל בלבד: notes (שומר tk לפי אינדקס) / approve (מותר גם אחרי אישור – כותב x/w מחדש ושולח שוב;
 //     בלי notes – ההערות מ-x/m) / resum / tk (מצרף מזהי משימות להערה i) / audio.
-//   drSetCfg({ days?, hr?, off?, req? }) – מנהל. drSetCap({ capCents }) – מנהל־על. drRemind – מתוזמנת כל 15 דקות (us-central1 בלבד).
+//   drSetCfg({ days?, hr?, off?, req?, wd? }) – מנהל. drSetCap({ capCents }) – מנהל־על. drRemind – מתוזמנת כל 15 דקות (us-central1 בלבד).
 // רק עסק במבנה b: עסק legacy (תחילית ריקה) נדחה – אחרת הנתונים ייכתבו לשורש.
 // שגיאות (details.reason): legacy, not-required, sat, off, not-day, max, approved, empty, too-long, too-short, too-big, too-many,
 //   bad-audio, bad-image, bad-text, bad-input, busy, not-manager, not-superadmin, bad-id, no-report, bad-op, bad-notes, bad-tk, bad-index,
@@ -158,6 +158,12 @@ async function saveAi(db, id, out, tri, now) {
 }
 
 // ---------- drSubmit ----------
+async function shiftToday(db, uid, day) {
+  const s = T.scope(), biz = s && s.biz;
+  if (!(biz && biz.features && biz.features.tasks === true)) return false;
+  try { return SC.expand(await require('./shifts')._core.loadDefs(db), day, 1).some((x) => x && x.u === uid); }
+  catch (e) { logger.warn('drSubmit: shifts failed', { name: e && e.name, code: e && e.code }); return false; }
+}
 async function submit(request, opts) {
   const o = opts || {};
   const input = inputObject(request);
@@ -166,7 +172,9 @@ async function submit(request, opts) {
   const cfg = D.cfgOf((await db.doc('drcfg/main').get()).data());
   if (cfg.req[who.uid] !== true) throw deny('not-required', 'לא הוגדר לך סיכום יום');
   const info = D.dayInfo(now);
-  const why = D.dayStatus(cfg, info);
+  let why = D.dayStatus(cfg, info, who.uid);
+  // עובד שעבד היום במשמרת – יכול לשלוח גם ביום שלא הוגדר / בחופש (במוצאי שבת – אחרי חלון השקט)
+  if (why && !SC.quiet(now) && (cfg.att || await shiftToday(db, who.uid, info.day))) why = ''; // att: מי שהחתים יציאה – בכל יום
   if (why) throw pre(why, DAY_MSG[why]);
   const inp = D.submitIn(input, { wavInfo: MD.wavInfo, imgMime: MD.imgMime });
   const id = who.uid + '_' + info.key;
@@ -317,8 +325,11 @@ async function setCfg(request) {
   const cfg = await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     const cur = s.exists ? s.data() || {} : {};
-    const next = D.cfgOf(Object.assign({}, cur, c, { req: Object.assign({}, D.cfgOf(cur).req) }));
+    const old = D.cfgOf(cur);
+    const next = D.cfgOf(Object.assign({}, cur, c, { req: Object.assign({}, old.req), wd: Object.assign({}, old.wd) }));
     if (c.req) for (const [u, v] of Object.entries(c.req)) { if (v) next.req[u] = true; else delete next.req[u]; }
+    if (c.wd) for (const [u, v] of Object.entries(c.wd)) { if (v) next.wd[u] = v; else delete next.wd[u]; }
+    if (Object.keys(next.wd).length > D.REQ_MAX) throw bad('bad-days', 'יותר מדי עובדים עם ימים אישיים');
     if (Object.keys(next.req).length > D.REQ_MAX) throw bad('bad-req', 'יותר מדי עובדים ברשימה');
     tx.set(ref, Object.assign({}, next, { upd: Date.now(), updBy: who.uid }));
     return next;
@@ -347,11 +358,15 @@ async function remindBiz(o) {
   const biz = s && s.biz;
   const cfg = D.cfgOf((await db.doc('drcfg/main').get()).data());
   const info = D.dayInfo(now);
-  const why = D.dayStatus(cfg, info);
-  if (why) return { skip: why };
-  if (SC.quiet(now)) return { skip: 'quiet' };
+  if (cfg.att) return remindAttBiz(db, cfg, info, now, s, o);
   const tasks = !!(biz && biz.features && biz.features.tasks === true);
-  if (!tasks && !D.remindDue(cfg, now).go) return { skip: 'early' };
+  // בלי תוספת המשימות (אין משמרות) – כמו קודם. איתה – ההחלטה לכל עובד (remindPlan: משמרת היום / ימי הסיכום)
+  if (!tasks) {
+    const why = D.dayStatus(cfg, info);
+    if (why) return { skip: why };
+    if (SC.quiet(now)) return { skip: 'quiet' };
+    if (!D.remindDue(cfg, now).go) return { skip: 'early' };
+  }
   const uids = Object.keys(cfg.req).slice(0, D.REQ_MAX);
   if (!uids.length) return { sent: 0, n: 0 };
   const remRef = db.doc('drcfg/rem_' + info.key);
@@ -362,14 +377,19 @@ async function remindBiz(o) {
   if (!cand.length) return { n: 0, sent: 0 };
   const SH = tasks ? require('./shifts')._core : null; // עצל – shifts.js מבקש את הקובץ הזה באותה שיטה
   let occs = [];
+  const shf = new Set(); // עובדים עם משמרות בשבוע של היום
   if (SH) {
-    try { occs = SC.expand(await SH.loadDefs(db), info.day, 1); } catch (e) { logger.warn('drRemind: shifts failed', { name: e && e.name, code: e && e.code }); }
+    try {
+      const wk = SC.expand(await SH.loadDefs(db), SC.weekStart(info.day), 7);
+      wk.forEach((x) => { if (x && x.u) shf.add(x.u); });
+      occs = wk.filter((x) => x.day === info.day);
+    } catch (e) { logger.warn('drRemind: shifts failed', { name: e && e.name, code: e && e.code }); }
   }
   let n = 0, sent = 0, due = 0;
   for (const u of cand) {
     const occ = D.remindOcc(occs, u, info.day);
-    const att = occ && !u1[u] && now >= D.attNeedAt(occ, info) ? await SH.attLast(db, biz, u, occ.start, occ.end) : null;
-    const p = D.remindPlan({ cfg, now, occs: occ ? [occ] : [], att, rem: { u: u1, u2 }, uid: u });
+    const att = occ && !u1[u] && now >= D.attNeedAt(occ, info) && !SC.quiet(now) ? await SH.attLast(db, biz, u, occ.start, occ.end) : null;
+    const p = D.remindPlan({ cfg, now, occs: occ ? [occ] : [], att, rem: { u: u1, u2 }, uid: u, shf: shf.has(u) });
     if (!p.stage) continue;
     due++;
     const mine = await db.runTransaction(async (tx) => {
@@ -392,8 +412,93 @@ async function remindBiz(o) {
       : { id: u + '_' + info.key, title: 'סיכום יום – תזכורת', body: 'עדיין לא שלחת את סיכום היום' };
     sent += await pushTo(db, [u], msg, o, s && s.bizId);
   }
+  if (!due) return { skip: (tasks && D.dayStatus(cfg, info)) || 'early' }; // אף אחד לא בתור: הסיבה הכללית (שבת / חופש / לא יום סיכום) כמו קודם
+  return { n, sent };
+}
+// ---------- "רק מי שהחתים יציאה" (cfg.att, 29.11.2026) ----------
+// נוכחות היום לכל העובדים: { uid: { out, inAt } } – out = היציאה האחרונה היום, inAt = הכניסה הפתוחה האחרונה.
+//   שעון הקופה (posclock, בעסק עם תוספת הקופה במבנה החדש): רשומות של היום ושל אתמול (משמרת שחצתה חצות) – יציאה שהיא היום.
+//   כספית (cxHrs, מה שהתוסף העלה היום; שם העובד → uid לפי shfcfg/map של מסך "שעות עובדים"): שורת היום עם o = יציאה; בלי o = עדיין בפנים.
+//   כשל במקור אחד – נרשם ביומן, והמקור השני ממשיך.
+async function attToday(db, biz, info) {
+  const A = {}, at = (u) => (A[u] = A[u] || { out: 0, inAt: 0 });
+  const day0 = SC.atHM(info.day, '00:00'), y = SC.addDays(info.day, -1);
+  if (biz && biz.features && biz.features.pos === true && T.bizPrefix(biz)) {
+    try {
+      const qs = await db.collection('posclock').where('day', 'in', [y.replace(/-/g, ''), info.key]).limit(2000).get();
+      for (const d of qs.docs) {
+        const r = d.data() || {}, u = r.who;
+        if (typeof u !== 'string' || !Number.isFinite(r.in)) continue;
+        if (r.out === null || r.out === undefined) { if (r.in >= day0 - 16 * 3600000) at(u).inAt = Math.max(at(u).inAt, r.in); }
+        else if (Number.isFinite(r.out) && r.out >= day0) at(u).out = Math.max(at(u).out, r.out);
+      }
+    } catch (e) { logger.warn('drRemind: posclock failed', { name: e && e.name, code: e && e.code }); }
+  }
+  try {
+    const ms = await db.doc('shfcfg/map').get();
+    const raw = ms.exists && isO(ms.get('m')) ? ms.get('m') : {};
+    const key = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+    const map = new Map(Object.entries(raw).filter(([, u]) => typeof u === 'string' && D.UID_RE.test(u)).map(([k, u]) => [key(k), u]));
+    if (map.size) {
+      const qs = await db.collection('cxHrs').where('at', '>=', day0).limit(1000).get();
+      const HM = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+      for (const d of qs.docs) {
+        const x = d.data() || {}, u = map.get(key(x.nm));
+        if (!u || !Array.isArray(x.rows)) continue;
+        for (const r of x.rows) {
+          if (!r || !HM.test(r.i || '')) continue;
+          if (r.d === info.day) {
+            if (HM.test(r.o || '')) { if (!r.n) at(u).out = Math.max(at(u).out, SC.atHM(info.day, r.o)); }
+            else at(u).inAt = Math.max(at(u).inAt, SC.atHM(info.day, r.i));
+          } else if (r.d === y && r.n && HM.test(r.o || '')) at(u).out = Math.max(at(u).out, SC.atHM(info.day, r.o));
+        }
+      }
+    }
+  } catch (e) { logger.warn('drRemind: caspit hours failed', { name: e && e.name, code: e && e.code }); }
+  return A;
+}
+async function remindAttBiz(db, cfg, info, now, s, o) {
+  if (SC.quiet(now) && SC.quiet(SC.atHM(info.day, '12:00'))) return { skip: 'quiet' }; // שבת / חג עצמם
+  const uids = Object.keys(cfg.req).slice(0, D.REQ_MAX);
+  if (!uids.length) return { sent: 0, n: 0 };
+  const remRef = db.doc('drcfg/rem_' + info.key);
+  const [rem, ...snaps] = await db.getAll(remRef, ...uids.map((u) => db.doc('dr/' + u + '_' + info.key)), ...uids.map((u) => db.doc('staff/' + u)));
+  const rd = rem.exists ? rem.data() || {} : {};
+  const u1 = isO(rd.u) ? rd.u : {}, u2 = isO(rd.u2) ? rd.u2 : {};
+  const cand = uids.filter((u, k) => !u2[u] && !snaps[k].exists && snaps[uids.length + k].exists && snaps[uids.length + k].get('active') === true);
+  if (!cand.length) return { n: 0, sent: 0 };
+  const A = await attToday(db, s && s.biz, info);
+  let n = 0, sent = 0, due = 0;
+  for (const u of cand) {
+    const a = A[u] || {};
+    const p = D.remindAtt({ now, uid: u, out: a.out, inAt: a.inAt, rem: { u: u1, u2 } });
+    if (!p.stage) continue;
+    due++;
+    if (!(await claim(db, remRef, u, p.stage, now, info))) continue;
+    n++;
+    const msg = p.stage === 1
+      ? { id: u + '_' + info.key, title: 'סיכום יום', body: 'החתמת יציאה – נא למלא את סיכום היום' }
+      : { id: u + '_' + info.key, title: 'סיכום יום – תזכורת', body: 'עדיין לא שלחת את סיכום היום' };
+    sent += await pushTo(db, [u], msg, o, s && s.bizId);
+  }
   if (!due) return { skip: 'early' };
   return { n, sent };
+}
+// תפיסת התזכורת בטרנזקציה (מניעת כפילות בין ריצות במקביל) – כמו ב-remindBiz
+function claim(db, remRef, u, stage, now, info) {
+  return db.runTransaction(async (tx) => {
+    const r = await tx.get(remRef);
+    const x = r.exists ? r.data() || {} : {};
+    const a = isO(x.u) ? x.u : {}, b = isO(x.u2) ? x.u2 : {};
+    if (stage === 1) {
+      if (a[u]) return false;
+      tx.set(remRef, { u: { [u]: now }, day: info.day }, { merge: true });
+      return true;
+    }
+    if (b[u] || !a[u] || now < (Number.isFinite(a[u]) ? a[u] : 0) + D.GAP2) return false;
+    tx.set(remRef, { u2: { [u]: now } }, { merge: true });
+    return true;
+  });
 }
 async function runRemind(opts) {
   const o = opts || {};

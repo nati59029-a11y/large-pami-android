@@ -994,13 +994,16 @@ async function hoursBr(tab, months) {
   const sc = await inIso(tab, empIn, [GUARD, max, null]);
   if (sc && sc.wrong) throw wrongPage();
   if (!sc || !Array.isArray(sc.rows) || !sc.rows.length) throw P.err('hours-list', 'לא נמצאו עובדים עם "שעות לעובד" ברשימה');
-  const out = { emps: [], seen: sc.rows.length, skip: 0, out: 0, pm: { ok: 0, bad: 0, none: 0, why: '' }, grid: !!sc.grid, cnt: sc.cnt || 0, noCtl: sc.noCtl || 0, paged: !!sc.paged };
+  const out = { emps: [], seen: sc.rows.length, skip: 0, wrong: 0, out: 0, pm: { ok: 0, bad: 0, none: 0, why: '' }, grid: !!sc.grid, cnt: sc.cnt || 0, noCtl: sc.noCtl || 0, paged: !!sc.paged };
   const ids = new Set();
-  let inList = true;
+  let inList = true, prev = null;
+  // 0.1.25: הקובץ באמת של העובד? השם בכותרת הקובץ מול השם ברשימה; בלי שם – קובץ זהה לקובץ של העובד הקודם (עם שורות) = לא שלו
+  const whose = (g, nm) => { const s0 = HR.sameName(g.p.nm, nm); if (s0 !== null) return s0; return !(prev && g.p.rows.length && sameBytes(g.f.bytes, prev)); };
+  const grabP = async (ym) => { const f = await hrsGrab(tab), R = rowsOf(f), p = HR.parse(R, ym); if (!p.ok) throw P.err('hours-format', `קובץ השעות מכספית במבנה לא מוכר (${R.length} שורות) – השעות לא נשלחו`, { fmt: hrsFmt(R) }); return { f, R, p }; };
   for (const row of sc.rows) {
     let id = row.id;
     if (id && ids.has(id)) continue;
-    if (id) await navTo(tab, '#/employee-time-tracks/' + id, false, 2500);
+    if (id) { inList = false; if (!(await hrsOpen(tab, id))) { out.skip++; continue; } }
     else {
       if (!inList) await list();
       await guardBo(tab);
@@ -1016,7 +1019,7 @@ async function hoursBr(tab, months) {
     const pg = await runFlow(tab, 'hrsPage', {}, null, true);
     if (!pg.ok) throw P.err('hours-fail', `דף השעות של עובד לא נטען (צעד ${(pg.miss || 0) + 1})`);
     const e = { id: String(id), nm: String(row.nm || '').slice(0, 60), m: {}, z: {} };
-    let moved = false;
+    let moved = false, bad = false;
     for (const ym of [cur].concat(months.filter((x) => x !== cur))) {
       if (ym !== cur) {
         if (out.pm.none) continue; // אין דרך לבחור חודש – לא מנסים שוב בכל עובד
@@ -1026,10 +1029,13 @@ async function hoursBr(tab, months) {
         if (!r || !r.ok) { out.pm.none++; out.pm.why = (r && r.why) || 'fail'; continue; }
         moved = true;
       }
-      const f = await hrsGrab(tab);
-      const R = rowsOf(f);
-      const p = HR.parse(R, ym);
-      if (!p.ok) throw P.err('hours-format', `קובץ השעות מכספית במבנה לא מוכר (${R.length} שורות) – השעות לא נשלחו`, { fmt: hrsFmt(R) });
+      let g = await grabP(ym), ok = whose(g, e.nm);
+      if (!ok && ym === cur) { // ניסיון נוסף: טעינה מלאה של הדף ויצוא מחדש
+        if (await hrsOpen(tab, id)) { const pg2 = await runFlow(tab, 'hrsPage', {}, null, true); if (pg2.ok) { g = await grabP(ym); ok = whose(g, e.nm); } }
+      }
+      if (!ok) { bad = true; out.wrong++; break; } // לא שולחים שעות שאולי של עובד אחר
+      if (ym === cur) prev = g.f.bytes;
+      const p = g.p;
       if (!e.nm && p.nm) e.nm = p.nm.slice(0, 60);
       out.out += p.out;
       if (ym !== cur) { if (p.rows.length) out.pm.ok++; else if (p.out) out.pm.bad++; } // החודש לא התחלף (הקובץ מחודש אחר)
@@ -1045,9 +1051,23 @@ async function hoursBr(tab, months) {
       if (r && r.wrong) throw wrongPage();
       if (!(r && r.ok)) out.zOff = 'month';
     }
-    out.emps.push(e);
+    if (!bad) out.emps.push(e);
   }
   return out;
+}
+const sameBytes = (a, b) => { if (!a || !b || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+// 0.1.25 (29.11.2026, תקלה: כל קובצי השעות יצאו של העובד הראשון – אהרון ברגר): מעבר לעובד הבא בשינוי הכתובת בלבד השאיר את כספית
+// (אפליקציית עמוד אחד) על העובד הקודם. עכשיו – הכתובת ואז טעינה מלאה של הלשונית, ובדיקה שהכתובת היא של העובד המבוקש
+async function hrsOpen(tab, id) {
+  await navTo(tab, '#/employee-time-tracks/' + id, false, 800);
+  await chrome.tabs.reload(tab);
+  const end = Date.now() + 30e3;
+  await sleep(300);
+  for (;;) { const t = await chrome.tabs.get(tab).catch(() => null); if (!t || t.status === 'complete' || Date.now() > end) break; await sleep(300); }
+  await sleep(2500);
+  await guardBo(tab);
+  const t = await chrome.tabs.get(tab).catch(() => null), m = HRS_RE.exec(String((t && t.url) || ''));
+  return !!(m && m[1] === String(id));
 }
 // כל הסניפים: הבית, ואחר כך כל סניף נוסף (inBranch – חזרה לבית תמיד). כישלון בסניף נוסף – הבית נשלח בכל זאת, השגיאה ב-br.
 // wrong-page / needs-login / branch-restore – תמיד נזרקות. → { list:[{ br, r }], br: null | { code, msg, fmt? } }
@@ -1104,7 +1124,7 @@ async function hoursSend(list, months, run, log) {
 function hoursInfo(A, months) {
   const pm = A.list.reduce((a, x) => ({ ok: a.ok + x.r.pm.ok, bad: a.bad + x.r.pm.bad, none: a.none + x.r.pm.none, why: a.why || x.r.pm.why }), { ok: 0, bad: 0, none: 0, why: '' });
   return Object.assign({ m: months, brs: A.list.map((x) => [x.br, x.r.seen, x.r.emps.filter((e) => Object.keys(e.m).length).length, x.r.emps.reduce((s0, e) => s0 + Object.values(e.m).reduce((a, r) => a + r.length, 0), 0)]) },
-    months.length > 1 ? { pm } : {}, A.list.some((x) => x.zw) ? { warn: A.list.find((x) => x.zw).zw } : {}, A.list.some((x) => x.r.skip) ? { skip: A.list.reduce((a, x) => a + x.r.skip, 0) } : {}, A.list.some((x) => x.r.paged) ? { paged: true } : {});
+    months.length > 1 ? { pm } : {}, A.list.some((x) => x.zw) ? { warn: A.list.find((x) => x.zw).zw } : {}, A.list.some((x) => x.r.skip) ? { skip: A.list.reduce((a, x) => a + x.r.skip, 0) } : {}, A.list.some((x) => x.r.wrong) ? { wrong: A.list.reduce((a, x) => a + (x.r.wrong || 0), 0) } : {}, A.list.some((x) => x.r.paged) ? { paged: true } : {});
 }
 
 // ---------- יתרות הקפה (0.1.21) ----------
