@@ -250,9 +250,8 @@ describe('שליחה ידנית: spSend ch:"mail" / ch:"wa" (טקסט ל-wa.me)'
 });
 
 describe('מחירון וקישור לאזור אישי', () => {
-  it('מחירון במייל: ללקוח מהרשימה בלבד, מנהל בלבד; פרטי העסק מההגדרות; הנחה; סוג אחד', async () => {
+  it('מחירון במייל: ללקוח מהרשימה בלבד, גם עובד עם sp; פרטי העסק מההגדרות; הנחה; סוג אחד', async () => {
     const a = await sell();
-    assert.equal((await gcall('spSend', EMP, { kind: 'pl', c: a.c, ch: 'mail', reqId: rid() })).reason, 'not-manager');
     const r = await gcall('spSend', MGR, { kind: 'pl', c: a.c, ch: 'mail', reqId: rid() });
     assert.deepEqual(r.r, { ok: true, st: 'sent', via: 'smtp' });
     const m = X.SENT[0];
@@ -265,7 +264,7 @@ describe('מחירון וקישור לאזור אישי', () => {
     assert.equal((await gcall('spSend', MGR, { kind: 'rep', c: a.c, op: 'text', d: 5 })).reason, 'bad-input');
     assert.equal((await gcall('spSend', MGR, { kind: 'pl', c: 'nope_c', ch: 'mail', reqId: rid() })).r.why, 'no-cust');
   });
-  it('קישור לאזור אישי: בלי קישור פעיל – none/no-link; אחרי spLink – במייל ובטקסט; עובד – not-manager', async () => {
+  it('קישור לאזור אישי: בלי קישור פעיל – none/no-link; אחרי spLink – במייל ובטקסט; גם עובד עם sp', async () => {
     const a = await sell();
     assert.equal((await gcall('spSend', MGR, { kind: 'link', c: a.c, ch: 'mail', reqId: rid() })).r.why, 'no-link');
     const l = await K.call.spLink({ now: NOW })({ auth: { uid: MGR, token: {} }, data: { op: 'make', c: a.c } });
@@ -273,7 +272,10 @@ describe('מחירון וקישור לאזור אישי', () => {
     assert.equal(r.r.st, 'sent'); assert.ok(X.SENT[0].text.includes(l.url));
     const t = await gcall('spSend', MGR, { kind: 'link', c: a.c, op: 'text' });
     assert.ok(t.r.text.includes(l.url));
-    assert.equal((await gcall('spSend', EMP, { kind: 'link', c: a.c, op: 'text' })).reason, 'not-manager');
+    const te = await gcall('spSend', EMP, { kind: 'link', c: a.c, op: 'text' });
+    assert.ok(te.r && te.r.text.includes(l.url), JSON.stringify(te));
+    const pe = await gcall('spSend', EMP, { kind: 'pl', c: a.c, op: 'text' });
+    assert.ok(pe.r && pe.r.st === 'text', JSON.stringify(pe));
   });
 });
 
