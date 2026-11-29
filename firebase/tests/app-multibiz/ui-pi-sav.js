@@ -59,6 +59,9 @@ const M = [{ m: { pid: 'pA', name: 'במבה', price: 5.9, sup: 'אסם', costx:
   await sleep(200);
   const o = await page.evaluate(() => PI.out());
   check('השורות לשליחה כוללות dn/dnN/up', o[0].dn === 'e_b' && o[0].dnN === 'בני' && o[1].up === 'cr', o);
+  await page.evaluate(() => { PI.ed().L[1].qty = 0; ACT.piFin(); }); await sleep(300);
+  check('סבב 1: "צריך זיכוי" בלי כמות – הסיום חסום', await page.evaluate(() => !document.querySelector('#dlg[open] form[data-f="piFinF"]') && document.getElementById('piu1').classList.contains('need')));
+  await page.evaluate(() => { PI.ed().L[1].qty = 5; });
   await page.evaluate(() => ACT.piFin()); await sleep(300);
   check('אחרי הבחירה – חלון הסיום נפתח', await page.evaluate(() => !!document.querySelector('#dlg[open] form[data-f="piFinF"]')));
   await page.evaluate(() => closeDlg());

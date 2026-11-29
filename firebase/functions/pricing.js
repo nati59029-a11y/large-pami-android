@@ -302,9 +302,8 @@ function savPlan(l, cs, sd, vat, EMP, pinv, now) {
   const ch = PC.costChange(newEx, oldEx);
   const segs = segsOf(sd), n0 = JSON.stringify(segs);
   let eff = newEx, keepCost = false, cred = null, segs2 = segs;
-  if (ch === 'down' && l.dn) {
-    const name = (EMP && EMP.get(l.dn)) || l.dnN || 'עובד';
-    segs2 = segs.concat([{ emp: l.dn, name, hi: oldEx, lo: newEx, at: now, pinv }]);
+  if (ch === 'down' && l.dn && EMP && EMP.has(l.dn)) { // סבב 1: רק כרטיס עובד קיים (beh 'emp' ב-cfg/main); אחרת הייחוס לא נרשם, והסיום ממשיך
+    segs2 = segs.concat([{ emp: l.dn, name: EMP.get(l.dn), hi: oldEx, lo: newEx, at: now, pinv }]);
   } else if (ch === 'up') {
     if (l.up === 'cr') { keepCost = true; eff = oldEx; cred = { oldEx, newEx }; }
     else segs2 = segs.filter((g) => PC.ag(g.lo) >= PC.ag(newEx));
@@ -326,8 +325,9 @@ function savWrite(tx, db, w, sv, x) {
       z.sv++;
     });
   }
-  if (sv.cred) {
-    const dA = (PC.ag(sv.cred.newEx) - PC.ag(sv.cred.oldEx)) * x.qty, diffEx = sh2(dA);
+  const dA = sv.cred ? Math.round((PC.ag(sv.cred.newEx) - PC.ag(sv.cred.oldEx)) * x.qty) : 0;
+  if (sv.cred && dA > 0) { // סבב 1: כמות 0 – אין שורת זיכוי של 0 ₪ (העלות הקודמת במלאי בכל זאת נשמרת)
+    const diffEx = sh2(dA);
     tx.set(db.doc(`pcred/${x.pinv}_${x.i}`), Object.assign({ st: 'open', supId: String(x.hd.supId || ''), oldEx: sv.cred.oldEx, newEx: sv.cred.newEx, qty: x.qty, diffEx,
       diffInc: PC.withVat(diffEx, x.vat), vat: x.vat, by: w.uid, byName: w.uname }, base));
     z.cr++;
@@ -408,6 +408,8 @@ async function piCredClose(request) {
     if (!s.exists) throw new HttpsError('not-found', 'שורת הזיכוי לא נמצאה', { reason: 'no-cred' });
     if (s.get('st') === 'done') { dup = true; return; }
     const pc = {};
+    // סבב 1: שורה שהתקבל בה רק חלק – רק מנהל סוגר אותה (גם "התקבל זיכוי" רגיל)
+    if (!part && w.role !== 'manager') { const g = isNum(s.get('lnk')) ? PC.ag(s.get('lnk')) : 0; if (g > 0 && g < PC.ag(s.get('diffInc') || 0) - 100) throw deny('manager-only', 'זיכוי שהתקבל חלקית – רק המנהל סוגר'); }
     if (part) {
       const got = isNum(s.get('lnk')) ? PC.ag(s.get('lnk')) : 0, need = PC.ag(s.get('diffInc') || 0);
       if (!(got > 0 && got < need - 100)) throw pre('not-partial', 'אין כאן זיכוי חלקי לסגירה');

@@ -430,7 +430,8 @@ ACT.piFin=()=>{if(!E||!E.L||E.lost||E.fin)return;
   if(!String(l.n||'').trim()&&!l.pid)return toast(`שורה ${i+1}: חסר שם מוצר`);
   if(E.ord&&!l.pid&&l.price==null)return toast(`שורה ${i+1}: חסר מחיר לצרכן למוצר חדש`);
   if(E.ord&&E.cats&&!l.pid&&!l.cat)return toast(`שורה ${i+1}: בחרו קטגוריה למוצר החדש`);
-  if(E.sv&&E.ord&&l.pid&&cchD(E,i)==='up'&&!l.up){const w=document.getElementById('piu'+i);if(w){w.classList.add('need');try{w.scrollIntoView({block:'center'})}catch(x){}}return toast(`שורה ${i+1}: העלות עלתה – בחרו "המחיר עלה במודע" או "צריך חשבונית זיכוי"`)}}
+  if(E.sv&&E.ord&&l.pid&&cchD(E,i)==='up'&&!l.up){const w=document.getElementById('piu'+i);if(w){w.classList.add('need');try{w.scrollIntoView({block:'center'})}catch(x){}}return toast(`שורה ${i+1}: העלות עלתה – בחרו "המחיר עלה במודע" או "צריך חשבונית זיכוי"`)}
+  if(E.sv&&E.ord&&l.pid&&l.up==='cr'&&cchD(E,i)==='up'&&!(l.qty>0)){const w=document.getElementById('piu'+i);if(w){w.classList.add('need');try{w.scrollIntoView({block:'center'})}catch(x){}}return toast(`שורה ${i+1}: "צריך חשבונית זיכוי" – חסרה כמות`)}}
  const s=sums(E),B=E.ord&&s.q>0&&typeof brList==='function'?brList():[];
  const brH=B.length>1?`<label class="f"><span>לאיזה סניף נכנס המלאי</span><select name="br">${B.map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select></label>`:B.length===1?`<input type="hidden" name="br" value="${esc(B[0].id)}"><p class="note">סניף: ${esc(B[0].name)}</p>`:'';
  const body=E.ord?`<p>יעודכנו <b id="piSU">${s.up}</b> מוצרים קיימים · ייווצרו <b id="piSN">${s.nw}</b> מוצרים חדשים · יתווספו <b id="piSQ">${s.q}</b> יחידות למלאי.</p>`:'<p>החשבונית תיסגר. בעסק בלי הזמנות אין מלאי בענן לעדכן.</p>';

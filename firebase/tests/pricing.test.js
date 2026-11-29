@@ -624,6 +624,14 @@ describe('תמחור – חיסכון לפי עובד וממתין לזיכוי�
     assert.equal(await cost(), 3.89); assert.deepEqual(await segs(), []);
   });
 
+  it('סבב 1: "צריך זיכוי" בכמות 0 – בלי שורת זיכוי, העלות הקודמת נשמרת; עובד שאינו כרטיס עובד – הייחוס לא נרשם והסיום עובר', async () => {
+    await fin({ qty: 10, cost: 2.5 });
+    const f = await fin({ qty: 0, cost: 3.5, up: 'cr' });
+    assert.equal(f.cr, 0); assert.equal((await coll(PFX() + 'pcred')).length, 0); assert.equal(await cost(), 2.95);
+    const g = await fin({ qty: 3, cost: 2, dn: 'e_zz', dnN: 'מומצא' });
+    assert.equal(g.sv, 0); assert.deepEqual(await segs(), []); assert.equal((await led()).length, 0); assert.equal(await cost(), 2.36);
+  });
+
   it('הרשאות זיכויים: מנהל ועובד עם crd – רואים וסוגרים; עובד בלי crd / עובד ישן / עם prc בלבד – נחסמים; קלט לא תקין נדחה', async () => {
     await fin({ qty: 10, cost: 2.5 });
     const f = await fin({ qty: 2, cost: 2.75, up: 'cr' });
@@ -697,6 +705,8 @@ describe('תמחור – חיסכון לפי עובד וממתין לזיכוי�
     assert.equal((await call('piCredClose', MGR, { id: A0, part: true })).reason, 'not-partial', 'עוד לא התקבל כלום');
     assert.equal((await call('piCredLink', MGR, { ids: [A0], txId: 'tp', supId: 's_1', amt: 4 })).result.part, 1);
     assert.equal((await call('piCredClose', CR, { id: A0, part: true })).reason, 'manager-only');
+    assert.equal((await call('piCredClose', CR, { id: A0 })).reason, 'manager-only', 'סבב 1: עובד לא סוגר זיכוי שהתקבל חלקית גם ב"התקבל זיכוי"');
+    assert.equal((await get(PFX() + 'pcred/' + A0)).st, 'open');
     assert.equal((await call('piCredClose', MGR, { id: A0, part: 'כן' })).reason, 'bad-field');
     const r = await call('piCredClose', MGR, { id: A0, part: true, note: 'ז-9' });
     assert.equal(r.status, 'OK', r.text);
