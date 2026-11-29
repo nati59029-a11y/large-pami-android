@@ -31,7 +31,9 @@ async function open(browser, www, S) {
   const wc = { ok: true, connected: false, num: '', link: '', stop: { on: false, auto: false, why: '', at: 0, by: '' }, ack: { on: false, text: '' }, open: { on: false, text: '' }, ackH: { f: '08:00', t: '18:00' }, hour: 30, myNum: '', myReq: '', tpls: [], appr: [] };
   const boxes = [{ id: 'gm0123456789abcdef', addr: 'office@a-business.example', st: 'ok', clean: false, at: now }];
   const mail = { id: MID, from: 'dana@firm.example', name: 'דנה', subj: 'העברה', snip: 'עשיתי העברה של 1,170 ₪, לשלוח קבלה?', t: now - 3600e3, st: 'new', flags: [], box: boxes[0].id, draft: null };
-  const notes = [{ id: 'n1', k: 'rem', typ: 'mq', title: 'המזכירה שואלת לגבי מייל', body: 'שאלה לגבי המייל מ-dana@firm.example: לשלוח קבלה?', mail: MID, at: now - 4e5, t: now - 4e5, seen: true, st: 'open', rep: 0, n: 1 }];
+  const notes = [{ id: 'n1', k: 'rem', typ: 'mq', title: 'המזכירה שואלת לגבי מייל', body: 'שאלה לגבי המייל מ-dana@firm.example: לשלוח קבלה?', mail: MID, at: now - 4e5, t: now - 4e5, seen: true, st: 'open', rep: 0, n: 1 },
+    { id: 'n2', k: 'wa', typ: 'wa', title: 'המזכירה טיפלה לבד לפי כלל', body: 'הופקה חשבונית מס קבלה #1043 ללקוח דנה כהן על ₪1,170. אפשר לבטל את הכלל.', crule: 'c1', at: now - 3e5, t: now - 3e5, seen: true, st: 'open', rep: 0, n: 1 },
+    { id: 'n3', k: 'wa', typ: 'wa', title: 'המזכירה לא הצליחה לטפל לבד', body: 'לא בוצע לבד: מצב חיסכון.', cmail: MID, at: now - 2e5, t: now - 2e5, seen: true, st: 'open', rep: 0, n: 1 }];
   const { ctx, page } = await H.newPage(browser, www, cfg, [], who);
   page.on('pageerror', (e) => errs.push(String(e && e.message || e)));
   const bad = (route, reason) => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'x', details: { reason } } }) });
@@ -50,12 +52,18 @@ async function open(browser, www, S) {
       if (op === 'list') return ok({ ok: true, mails: [mail], boxes, max: 2, cleanN: 0 });
       if (op === 'repGet') return ok({ ok: true, auto: true, cap: 100, drafts: 0, sent: 0, autoDay: 100, held: null });
       if (op === 'get') return ok(Object.assign({ ok: true, mail: Object.assign({}, mail, { text: mail.snip, files: [], rto: '' }), draft: null }, S.old ? {} : { th: S.th || null }));
+      if (/^crule/.test(op)) {
+        if (S.old || S.badOp) return bad(route, 'bad-op');
+        if (op === 'cruleSet') { if (!body.line) return bad(route, 'bad-line'); S.rule = { id: body.cust, cust: body.cust, custN: 'דנה כהן', mails: ['dana@firm.example'], t: body.t, line: body.line, mode: body.mode, on: true, n: 0 }; return ok({ ok: true, rule: S.rule }); }
+        if (op === 'cruleOff') { if (S.rule) S.rule.on = false; return ok({ ok: true, rule: S.rule || {} }); }
+        if (op === 'cruleList') return ok({ ok: true, rules: S.rule ? [S.rule] : [] });
+      }
       if (/^th/.test(op)) {
         if (S.old || S.badOp) return bad(route, 'bad-op');
         if (op === 'thPlan') { S.th = S.askFirst ? mkTh({ st: 'ask', q: 'מצאתי שני לקוחות בשם דנה. לאיזה להפיק?', steps: [{ k: 'askMgr', a: { text: 'x' }, st: 'new' }], cands: [{ id: 'c1', name: 'דנה כהן', bn: '' }], warn: [], miss: [] }) : mkTh(); return ok({ ok: true, th: S.th }); }
         if (op === 'thAns') { if (body.ver !== S.th.ver) return bad(route, 'plan-stale'); S.th = mkTh({ ver: 2, qa: [{ q: 'q', a: body.a, at: now }] }); return ok({ ok: true, th: S.th }); }
         if (op === 'thEdit') { if (body.ver !== S.th.ver) return bad(route, 'plan-stale'); S.th = mkTh({ ver: S.th.ver + 1, warn: [], steps: body.steps.map((s) => ({ k: s.k, a: s.a, st: 'new' })) }); return ok({ ok: true, th: S.th }); }
-        if (op === 'thGo') { S.th = mkTh({ st: 'done', ver: S.th.ver, warn: [], steps: S.th.steps.map((s) => Object.assign({}, s, { st: 'ok', res: s.k === 'doc' ? { id: 'd1', no: 1042, t: 'ir', draft: false } : s.k === 'send' ? { to: 'dana@firm.example', sent: true } : {} })) }); return ok({ ok: true, th: S.th }); }
+        if (op === 'thGo') { S.th = mkTh({ st: 'done', ver: S.th.ver, cust: 'c1', custN: 'דנה כהן', warn: [], steps: S.th.steps.map((s) => Object.assign({}, s, { st: 'ok', res: s.k === 'doc' ? { id: 'd1', no: 1042, t: 'ir', draft: false } : s.k === 'send' ? { to: 'dana@firm.example', sent: true } : {} })) }); return ok({ ok: true, th: S.th }); }
         if (op === 'thNo') { S.th = null; return ok({ ok: true, th: mkTh({ st: 'no' }) }); }
       }
       return ok({ ok: true });
@@ -166,6 +174,55 @@ const openNote = async (page) => { await page.click('[data-a=secNOpen][data-id=n
     S.badOp = true; await page.click('[data-a=secThCard]'); await H.settle(page, 700);
     check('מסך המייל: bad-op בלחיצה – הכרטיס נעלם וההתנהגות הקיימת נשארת', !(await page.$('#secThBox')) && !!(await page.$('[data-a=secMlDraft]')));
     check('בלי שגיאות JS', errs.length === 0, errs);
+    await ctx.close();
+  }
+  // ---- שלב 6: הצעת כלל, ביטול מההתראה, פתיחת תוכנית ----
+  {
+    const S = {};
+    const { ctx, page, bodies, errs } = await open(browser, www, S);
+    await goNotes(page); await openNote(page);
+    await page.click('[data-a=secThAsk]'); await H.settle(page, 600);
+    await page.click('#secThBox [data-a=secThGo]'); await H.settle(page, 300); await page.click('#dlg [data-a=yes]'); await H.settle(page, 900);
+    const o1 = await txt(page, '#dlg');
+    check('אחרי ביצוע מוצלח: מוצעת יצירת כלל', /לטפל בזה אוטומטית בפעם הבאה/.test(o1) && /כל סכום/.test(o1) && !!(await page.$('#secRlMode')) && !!(await page.$('#secRlLine')), o1.slice(0, 200));
+    check('בהצעה אין שדה תקרת סכום', !(await page.$('#secThRule input[name=cap], #secThRule [id*=Cap]')) && !/תקרה|עד איזה סכום/.test(await txt(page, '#secThRule')));
+    check('הצעה: מטרות לחיצה 44px ובלי גלילה לרוחב', (await small(page, '#secThRule button, #secThRule input, #secThRule select')).length === 0 && await noHs(page), await small(page, '#secThRule button, #secThRule input, #secThRule select'));
+    check('הצעה: ברירת מחדל "רק להציע", התיאור מולא מהמסמך', (await page.inputValue('#secRlMode')) === 'offer' && (await page.inputValue('#secRlLine')) === 'תשלום לפי פנייה במייל');
+    if (shots) await page.screenshot({ path: path.join(shots, 'rules-offer-360.png'), fullPage: true });
+    await page.fill('#secRlLine', ''); await page.click('#secThRule [data-a=secThRuleMk]'); await H.settle(page, 300);
+    check('בלי תיאור שורה – לא נשלח כלל', !all(bodies, (b) => b.op === 'cruleSet').length);
+    await page.fill('#secRlLine', 'שירותי ייעוץ'); await page.selectOption('#secRlMode', 'auto'); await page.selectOption('#secRlT', 'ir');
+    await page.click('#secThRule [data-a=secThRuleMk]'); await H.settle(page, 700);
+    const cs = all(bodies, (b) => b.op === 'cruleSet').pop();
+    check('יצירת כלל: cust, mode, t, line ומייל מקור, בלי תקרה', !!cs && cs[1].cust === 'c1' && cs[1].mode === 'auto' && cs[1].t === 'ir' && cs[1].line === 'שירותי ייעוץ' && cs[1].in === MID && !('cap' in cs[1]) && !('max' in cs[1]), cs && cs[1]);
+    check('אחרי יצירה: אישור מוצג וההצעה נעלמה', /נוצר כלל/.test(await txt(page, '#dlg')) && !(await page.$('#secThRule')));
+    await ctx.close();
+  }
+  {
+    const S = { rule: { id: 'c1', cust: 'c1', custN: 'דנה כהן', mails: ['dana@firm.example'], t: 'auto', line: 'ייעוץ', mode: 'auto', on: true, n: 2 } };
+    const { ctx, page, bodies, errs } = await open(browser, www, S);
+    await goNotes(page);
+    await page.click('[data-a=secNOpen][data-id=n2]'); await H.settle(page, 700);
+    check('התראת "בוצע לבד": כפתור "לבטל את הכלל"', !!(await page.$('#secThNoteR [data-a=secThRuleOff]')) && (await small(page, '#dlg button')).length === 0, await small(page, '#dlg button'));
+    if (shots) await page.screenshot({ path: path.join(shots, 'rules-note-360.png'), fullPage: true });
+    await page.click('#secThNoteR [data-a=secThRuleOff]'); await H.settle(page, 300);
+    check('ביטול מההתראה: חלון אישור, עוד לא נשלח', /לבטל את הכלל/.test(await txt(page, '#dlg')) && !all(bodies, (b) => b.op === 'cruleOff').length);
+    await page.click('#dlg [data-a=yes]'); await H.settle(page, 700);
+    const of = all(bodies, (b) => b.op === 'cruleOff').pop();
+    check('ביטול מההתראה: cruleOff עם מזהה הכלל', !!of && of[1].id === 'c1' && !S.rule.on, of && of[1]);
+    await page.click('[data-a=secNOpen][data-id=n3]'); await H.settle(page, 600);
+    check('התראת "לא בוצע לבד": כפתור "פתיחת התוכנית"', !!(await page.$('[data-a=secThOpenMail]')));
+    await page.click('[data-a=secThOpenMail]'); await H.settle(page, 900);
+    check('פתיחת התוכנית: מסך המייל נפתח', await page.evaluate((id) => !!(window.__sec && window.__sec.ml && window.__sec.ml.cur === id), MID) && !!(await page.$('[data-a=secMlDraft]')));
+    check('בלי שגיאות JS', errs.length === 0, errs);
+    await ctx.close();
+  }
+  {
+    const S = { old: true };
+    const { ctx, page, bodies, errs } = await open(browser, www, S);
+    await goNotes(page); await page.click('[data-a=secNOpen][data-id=n2]'); await H.settle(page, 600);
+    await page.click('#secThNoteR [data-a=secThRuleOff]'); await H.settle(page, 300); await page.click('#dlg [data-a=yes]'); await H.settle(page, 600);
+    check('שרת ישן: ביטול כלל (bad-op) לא שובר כלום', errs.length === 0, errs);
     await ctx.close();
   }
   await browser.close();

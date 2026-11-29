@@ -49,7 +49,7 @@ function viewH(id){const o=st(id),th=o.th;if(!th)return '';const stp=th.st,busy=
   return h}
  h+=ch+sh+wh;
  if(stp==='wait')h+=`<p class="note" style="margin:6px 0">המזכירה שאלה את הלקוח וממתינה לתשובה. כשתגיע – התוכנית תתעדכן ותקבלו התראה. שום דבר לא יבוצע לבד.</p>`+`<div class="row">${bt('secThNo','לא לטפל','btn g grow')}</div>`;
- else if(stp==='done')h+=`<p class="note" style="margin:6px 0">✓ המייל טופל לפי התוכנית.</p>${o.ctx==='dlg'?`<div class="row">${bt('secThClose','סגירה','btn g grow')}</div>`:''}`;
+ else if(stp==='done')h+=`<p class="note" style="margin:6px 0">✓ המייל טופל לפי התוכנית.</p>${offerH(id)}${o.ctx==='dlg'?`<div class="row">${bt('secThClose','סגירה','btn g grow')}</div>`:''}`;
  else if(stp==='run')h+=`<p class="note" style="margin:6px 0">הביצוע בדרך…</p><div class="row">${bt('secThGo',busy?'מבצעת…':'להמשיך לבצע')}${bt('secThRe','לרענן','btn g grow')}</div>`;
  else if(o.edit)h+=editH(th);
  else{
@@ -126,6 +126,46 @@ async function probe(){if(SUP===false)return;const nb=document.getElementById('s
   if(document.getElementById('secNMl')!==nb||!document.getElementById('secNMlT'))return;
   if(o.th)nb.innerHTML=`<div id="secThBox" data-id="${E(id)}">${viewH(id)}</div>`;else nb.innerHTML=window.__secNml.ask(document.getElementById('secNMlT').value)}catch(e){}}
 const o0=ACT.secNOpen;if(typeof o0==='function')ACT.secNOpen=function(el){const r=o0.apply(this,arguments);if(SUP!==false)setTimeout(probe,0);return r};
+
+/* ---------- כללי לקוח (שלב 6): הצעת כלל אחרי ביצוע מוצלח, רשימה בכרטיס הלקוח, ביטול (גם מההתראה) ----------
+   השרת: secMail cruleSet / cruleList / cruleOff. אין תקרת סכום (החלטה). תיאור שורת החשבונית – חובה, נקבע ביצירת הכלל.
+   שרת ישן (bad-op) – הכול מוסתר בשקט. */
+const RM={auto:'תמיד לבד',offer:'רק להציע'},RTL={auto:'לפי המייל',inv:'חשבונית מס',ir:'חשבונית מס קבלה',rc:'קבלה'};
+const RL={};/* custId -> {st:'load'|'ok'|'off',rules:[]} */let RLOFF=false;
+const rlErr=(e,id)=>{if(e&&e.reason==='bad-op'){RLOFF=true;return}if(id)RL[id]={st:'off',rules:[]}};
+function rlLoad(cid,force){const c=RL[cid];if(RLOFF||(c&&!force))return;RL[cid]={st:'load',rules:(c&&c.rules)||[]};
+ fnCall('secMail',{op:'cruleList',cust:cid}).then(r=>{if(!r||!Array.isArray(r.rules))throw 0;RL[cid]={st:'ok',rules:r.rules};rerr()}).catch(e=>{rlErr(e,cid);rerr()})}
+function offerH(id){const o=st(id),th=o.th;if(!th||th.st!=='done'||!th.cust||th.rule||th.auto||RLOFF||!can())return '';
+ if(o.rl)return `<div class="secin1" style="margin:6px 0" role="note">✓ נוצר כלל ללקוח ${E(th.custN||'')}: ${E(RM[o.rl.mode]||'')} · ${E(RTL[o.rl.t]||'')} · שורה: ${E(o.rl.line||'')}. אפשר לראות ולבטל בכרטיס החשבון של הלקוח.</div>`;
+ if(o.rlNo)return '';
+ const d=(th.steps||[]).find(s=>s.k==='doc'&&s.st==='ok'),sn=(th.steps||[]).find(s=>s.k==='send'&&s.st==='ok');if(!d||!sn||(d.res&&d.res.draft))return '';
+ const a=d.a||{},ln=o.rlLine!=null?o.rlLine:(a.t==='rc'?'':(a.lines&&a.lines[0]&&a.lines[0].n)||'');
+ return `<div class="card" id="secThRule" style="margin:8px 0"><b>לטפל בזה אוטומטית בפעם הבאה?</b>
+  <p class="note" style="margin:4px 0">כשהלקוח ${E(th.custN||'')} ישלח בקשה דומה, המזכירה תכין את המסמך לפי הכלל הזה. הכלל חל על כל סכום – אין הגבלה. אפשר לבטל בכל רגע.</p>
+  <label class="note" style="display:block;margin:6px 0 2px">מה לעשות</label><select class="secin" id="secRlMode" style="min-height:44px"><option value="offer">רק להציע – היא מכינה ואני מאשרת בלחיצה</option><option value="auto">תמיד לבד – מפיקה ושולחת בלי לשאול</option></select>
+  <label class="note" style="display:block;margin:6px 0 2px">סוג המסמך</label><select class="secin" id="secRlT" style="min-height:44px">${Object.keys(RTL).map(k=>`<option value="${k}"${k===(a.t==='rc'?'rc':'auto')?' selected':''}>${E(RTL[k])}</option>`).join('')}</select>
+  <label class="note" style="display:block;margin:6px 0 2px">תיאור שורת החשבונית (חובה)</label><input class="secin" id="secRlLine" style="min-height:44px" maxlength="80" dir="auto" value="${E(ln)}" placeholder="למשל: שירותי ייעוץ חודשיים">
+  <div class="row" style="margin-top:8px">${bt('secThRuleMk','יצירת הכלל')}${bt('secThRuleNo','לא עכשיו','btn g grow')}</div></div>`}
+ACT.secThRuleNo=()=>{const id=mailId();if(!id)return;st(id).rlNo=1;paint(id)};
+ACT.secThRuleMk=async el=>{const id=mailId();if(!id)return;const o=st(id),th=o.th,ln=(document.getElementById('secRlLine').value||'').trim(),mode=document.getElementById('secRlMode').value,t=document.getElementById('secRlT').value;
+ o.rlLine=ln;if(!ln)return toast('כתבו תיאור לשורת החשבונית');if(!th||!th.cust)return;el.disabled=true;
+ try{const r=await fnCall('secMail',{op:'cruleSet',cust:th.cust,mode,t,line:ln,in:id});o.rl=r&&r.rule||{mode,t,line:ln};delete RL[th.cust];toast('הכלל נוצר');paint(id)}
+ catch(e){el.disabled=false;if(e&&e.reason==='bad-op'){RLOFF=true;paint(id);return}toast(err(e))}};
+const rlDocT=r=>RTL[r.t]||RTL.auto;
+function ruleRowH(r){const on=r.on===true;return `<div class="secli" style="display:block;overflow-wrap:anywhere"><p style="margin:0" dir="auto"><b>${E(RM[r.mode]||'')}</b> <span class="sectags${on?' g':''}">${on?'פעיל':'כבוי'}</span></p>
+ <p class="note" style="margin:2px 0" dir="auto">${E(rlDocT(r))} · שורה: ${E(r.line||'')}${(r.mails||[]).length?' · מכתובת: '+E(r.mails.join(', ')):''}${r.n?' · בוצע '+r.n+' פעמים':''}</p>
+ ${on?`<button type="button" class="btn g w" data-a="secThRuleOff" data-id="${E(r.id)}" style="min-height:44px">ביטול הכלל</button>`:''}</div>`}
+ACT.secThRuleOff=el=>{const rid=el.dataset.id;if(!rid)return;
+ ask('לבטל את הכלל? המייל הבא מהלקוח לא יטופל לבד.',async()=>{try{await fnCall('secMail',{op:'cruleOff',id:rid});toast('הכלל בוטל');delete RL[rid];closeDlg();rerr()}
+  catch(e){closeDlg();if(e&&e.reason==='bad-op'){RLOFF=true;return}toast(err(e))}},'לבטל את הכלל')};
+function noteH(n){if(!n||n.st==='done'||n.st==='gone')return '';
+ if(n.crule&&!RLOFF)return `<div class="card" id="secThNoteR" style="margin:8px 0"><b>בוצע לבד לפי כלל</b><p class="note" style="margin:4px 0 6px">אם זה לא מה שרצית, אפשר לבטל את הכלל – המייל הבא מהלקוח כבר לא יטופל לבד.</p><button type="button" class="btn r w" data-a="secThRuleOff" data-id="${E(n.crule)}" style="min-height:44px">לבטל את הכלל</button></div>`;
+ if(n.cmail)return `<div class="card" style="margin:8px 0"><button type="button" class="btn w" data-a="secThOpenMail" data-id="${E(n.cmail)}" style="min-height:44px">פתיחת התוכנית</button></div>`;
+ return ''}
+ACT.secThOpenMail=el=>{const x=X(),id=el.dataset.id;if(!id||!x)return;closeDlg();x.nml=null;x.set=0;x.edit=0;x.mrv=0;x.tab='mail';x.ml={f:x.ml&&x.ml.f||'all',list:null,cur:id,card:null,clean:null};x.rep=null;go('sec')};
+function rulesH(cid){if(RLOFF||!cid)return '';const c=RL[cid];if(!c){rlLoad(cid);return ''}
+ if(!c.rules||!c.rules.length)return '';
+ return `<div class="sec"><h3>כללים של המזכירה ללקוח הזה</h3></div><div class="card" id="secThRules">${c.rules.map(ruleRowH).join('')}</div>`}
 window.__secTh={
  /* כפתור בחלון ההתראה (רק כשידוע שהשרת תומך) */
  btnH:()=>SUP===true&&can()?'<button type="button" class="btn g w" id="secThB" data-a="secThAsk" style="margin-top:6px;min-height:44px">תטפלי בזה</button>':'',
@@ -134,5 +174,5 @@ window.__secTh={
   const o=st(id);if(R.th&&R.th.st!=='no'&&(!o.th||o.th.ver<R.th.ver))o.th=R.th;o.ctx='card';
   if(o.th&&o.th.st!=='no')return `<div class="card" id="secThBox" data-id="${E(id)}" style="margin:8px 0">${viewH(id)}</div>`;
   return `<div class="card" id="secThBox" data-id="${E(id)}" style="margin:8px 0"><b>תטפלי בזה</b><p class="note" style="margin:4px 0 6px">המזכירה תכין תוכנית (פתיחת לקוח, מסמך, שליחה) ותראה לך אותה. שום דבר לא יבוצע בלי אישור שלך.</p><textarea class="secin" id="secThNote" maxlength="500" dir="auto" aria-label="הנחיה למזכירה" placeholder="אפשר להוסיף הנחיה (לא חובה)"></textarea><button type="button" class="btn w" data-a="secThCard" data-id="${E(id)}" style="margin-top:6px;min-height:44px">תטפלי בזה</button></div>`},
- _s:S};
+ noteH,rulesH,_s:S};
 })();
