@@ -207,7 +207,7 @@ describe('(א) הזרימה המלאה: קישור → אישור אתר → ט�
     assert.ok(g.ok); assert.equal(g.r.th.st, 'fail'); assert.equal(g.r.th.steps[1].why, 'stop');
     assert.equal(BR.calls.filter((c) => c.op === 'submit').length, 0);
     assert.equal((await sm(M1, { op: 'fOpt', id: x.id, ver: 3, web: 'go' })).reason, 'stop');
-    // שלב 7: אחרי השליחה – הצילומים עם פרטי הבנק נמחקים מיד; צילום עמוד התוצאה נשאר
+    // שלב 7: אחרי השליחה – הצילומים עם פרטי הבנק נמחקים מיד; צילום / טקסט עמוד התוצאה לא נשמרים (סבב 2)
     await put(`b/${A}/sec_cfg/wa`, { stop: { on: false, at: 2, by: M1 } });
     const st = require(require.resolve('firebase-admin/storage', { paths: [path.join(H.ROOT, 'functions')] })).getStorage().bucket(H.PROJECT_ID + '.appspot.com');
     const dir = f.out.path.replace(/[^/]+$/, '');
@@ -218,9 +218,13 @@ describe('(א) הזרימה המלאה: קישור → אישור אתר → ט�
     assert.ok(g2.ok, g2.msg); assert.equal(g2.r.th.st, 'done', JSON.stringify(g2.r.th.steps));
     const f2 = await get(`b/${A}/sec_form/${x.id}`);
     assert.equal(f2.st, 'sent'); assert.equal(f2.gone, 'bk'); assert.equal(f2.bkx, false);
-    assert.deepEqual(await shots(), [], 'הצילומים עם הבנק נמחקו'); assert.ok((await ls()).includes('res-v3.jpg'), 'צילום התוצאה נשאר');
+    assert.equal(f2.done.res, 'sent'); assert.equal(f2.done.text, '', 'טקסט עמוד התוצאה לא נשמר'); assert.equal(f2.done.shot, ''); assert.equal(f2.done.bk, true);
+    assert.deepEqual(await shots(), [], 'הצילומים עם הבנק נמחקו'); assert.ok(!(await ls()).includes('res-v3.jpg'), 'צילום התוצאה לא נשמר');
     const fg = await sm(M1, { op: 'fGet', id: x.id });
-    assert.ok(fg.ok, fg.msg); assert.equal(fg.r.form.web.shot, undefined); assert.ok(Buffer.from(fg.r.form.web.rshot, 'base64').equals(JPG));
+    assert.ok(fg.ok, fg.msg); assert.equal(fg.r.form.web.shot, undefined); assert.equal(fg.r.form.web.rshot, undefined);
+    assert.equal(fg.r.form.web.res.st, 'sent'); assert.equal(fg.r.form.web.res.text, ''); assert.equal(fg.r.form.web.res.bk, true);
+    const nt = (await coll(`b/${A}/sec_note/${M1}/n`)).find((v) => v.key === 'th|' + x.id + '|w');
+    assert.ok(nt && /לא נשמר כי היו בטופס פרטי בנק/.test(JSON.stringify(nt)) && !/תודה/.test(JSON.stringify(nt)), 'התראה בלי טקסט / צילום');
   });
 });
 

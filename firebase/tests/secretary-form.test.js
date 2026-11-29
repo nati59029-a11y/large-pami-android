@@ -598,6 +598,8 @@ describe('(ז) שלב 7: ניקוי קבצי טפסים ב-Storage', () => {
     assert.equal(f.gone, 'bk'); assert.equal(f.bkx, false);
     assert.deepEqual(await names(f), ['src']);
     assert.equal(GO.state.sent.length, 0);
+    const gg = await sm(M1, { op: 'thGo', id: a.x.id, ver: a.th.ver, sid: sid(), fver: a.ver });
+    assert.equal(gg.reason, 'form-gone'); assert.match(gg.msg, /פרטי בנק/, 'ההודעה: נמחק בגלל בנק, לא "14 יום"');
     const fs = await sm(M1, { op: 'fSet', id: a.x.id, ver: a.ver, vals: { field: 'קפה' } });
     assert.ok(fs.ok, fs.msg);
     f = await get(`b/${A}/sec_form/${a.x.id}`);
@@ -607,6 +609,9 @@ describe('(ז) שלב 7: ניקוי קבצי טפסים ב-Storage', () => {
   it('הריצה המתוזמנת: טופס בן 14 יום → כל הקבצים נמחקים (המסמך נשאר); טופס עם בנק שהתוכנית שלו הסתיימה → הגרסאות נמחקות', async () => {
     const a = await ready(false);
     const b = await ready(true);
+    const c = await ready(true), d = await ready(true); // "ייתכן שנשלח": c – יותר מ-24 שעות, d – עכשיו
+    await put(`b/${A}/sec_form/${c.x.id}`, { st: 'sending', sAt: Date.now() - 25 * 3600e3 });
+    await put(`b/${A}/sec_form/${d.x.id}`, { st: 'sending', sAt: Date.now() });
     await put(`b/${A}/sec_form/${a.x.id}`, { fx: Date.now() - 1000 });
     await put(`b/${A}/sec_th/${b.x.id}`, { st: 'done' }); // למשל: הצעד דולג – הקבצים עם הבנק לא נשלחו
     let fb = await get(`b/${A}/sec_form/${b.x.id}`);
@@ -618,6 +623,9 @@ describe('(ז) שלב 7: ניקוי קבצי טפסים ב-Storage', () => {
     assert.equal(left.length, 0, 'גם המקור נמחק');
     fb = await get(`b/${A}/sec_form/${b.x.id}`);
     assert.equal(fb.gone, 'bk'); assert.deepEqual(await names(fb), ['src']);
+    const fc = await get(`b/${A}/sec_form/${c.x.id}`), fd = await get(`b/${A}/sec_form/${d.x.id}`);
+    assert.equal(fc.gone, 'bk'); assert.deepEqual(await names(fc), ['src'], '"ייתכן שנשלח" עם בנק – נמחק אחרי 24 שעות');
+    assert.equal(fd.gone, false); assert.equal(fd.bkx, true); assert.equal((await names(fd)).length, 4, 'פחות מ-24 שעות – עוד לא');
     // אחרי מחיקה: תצוגה בלי קובץ, מילוי מחדש / אישור – הודעה ברורה ולא שגיאה כללית
     const fg = await sm(M1, { op: 'fGet', id: a.x.id });
     assert.ok(fg.ok, fg.msg); assert.equal(fg.r.form.pdf, undefined);
