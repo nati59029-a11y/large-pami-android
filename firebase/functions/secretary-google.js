@@ -1239,7 +1239,7 @@ async function staffMail(db, id, x, now, o) {
   if (!who) return {};
   const text = ((x.subj ? 'נושא: ' + x.subj + '\n' : '') + String(x.text || '')).trim();
   return require('./secretary-staff')._core.run(db, { ch: 'mail', addr: G.addrOf(x.from), who, text, name: x.name || '', inId: id, box: x.box, thr: x.thr || '', mid: x.mid || '', subj: x.subj || '',
-    imgs: x.invD ? async () => { const L = await mailImgs(db, x); if (L.length) await db.doc('sec_in/' + id).update({ invD: FieldValue.delete() }); return L; } : null },
+    imgs: x.invD ? () => mailImgs(db, x) : null }, // invD יורד רק אם הצילומים צורפו בפועל (att) – אחרת לתור החשבוניות (סבב 2, IMG_MAX)
   { now, ai: o.ai, push: o.push, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
 }
 
@@ -1275,6 +1275,7 @@ async function mailWorkIn(id, o) {
     if (x.stq) {
       const sr = await staffMail(db, id, x, now, o).catch((e) => { logger.warn('secretary-google: staff flow failed', gWhy(e)); return {}; });
       if (sr.handled) {
+        if (sr.att && x.invD) { await ref.update({ invD: FieldValue.delete() }); x.invD = false; }
         if (x.susI) { // מנהל מאומת ששאל על האפליקציה – הסימון "חשוד" יורד (רק אחרי שזרימת הצוות טיפלה)
           const c = await ref.get();
           await ref.update({ st: c.get('st') === 'replied' ? 'replied' : 'done', flags: (c.get('flags') || []).filter((f) => f !== 'sus' && f !== 'mgrMail') });

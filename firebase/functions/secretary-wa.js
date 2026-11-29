@@ -612,6 +612,7 @@ async function staffWa(db, id, x, o, text, lang, flags, tr) {
   const r = await require('./secretary-staff')._core.run(db, { ch: 'wa', addr: x.from, who, text: x.type === 'other' ? '' : text, name: x.name || '', inId: id, pnid: x.pnid, imgs },
     { now: o.now, ai: o.ai, push: o.push, cost: (fn) => withCost(db, o, fn), send: (t, kind) => sendAuto(db, { pnid: x.pnid, in: id }, x.from, t, kind, o) });
   if (!r.handled) return null;
+  if (img && !r.att && !r.sent) return null; // צילום שלא צורף (למשל כבר יש IMG_MAX) – לזרימה הקיימת (תור החשבוניות), לא לאיבוד
   const b = db.batch();
   b.update(db.doc('sec_in/' + id), Object.assign({ st: r.sent ? 'replied' : 'done', cls: 'other', lang, flags: flags.concat(['staff']).concat(img ? ['file'] : []), stf: r.kind }, tr ? { tr } : {}, r.item ? { appq: r.item } : {}));
   b.set(db.collection('sec_log').doc(), wlog('', 'sec', 'staff', { tgt: id, note: r.kind + (r.sent ? ':sent' : '') }));
