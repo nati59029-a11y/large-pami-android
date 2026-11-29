@@ -448,7 +448,7 @@ function draftDlg(){const d=D.sel.draft;if(!d)return;
  <div class="sp-acts"><button class="btn w" data-a="spDraftSend"${d.busy?' disabled':''}>${d.busy?'שולח…':'שלח'}</button><button class="btn g" data-a="spDraftSkip">אל תשלח</button></div>`)}
 function sendMsg(r){if(!r.ok)return{done:0,msg:'השליחה נכשלה: '+r.msg};const o=r.r||{};
  if(o.st==='sent')return{done:1,msg:(o.via&&(/wa/.test(o.via)||o.fb)?'ההודעה נשלחה ללקוח '+viaTxt(o):'המייל נשלח ללקוח')};if(o.st==='dup')return{done:1,msg:'ההודעה כבר נשלחה'};
- if(o.st==='none')return{done:1,msg:'לא נשלח: '+(MW[o.why]||(o.why==='ch-none'?'ערוץ הלקוח הוא "בלי"':o.why==='no-link'?'אין קישור פעיל – צרו קישור קודם':'אין כתובת מייל ללקוח'))};
+ if(o.st==='none')return{done:1,msg:'לא נשלח: '+(MW[o.why]||(o.wa&&WW[o.why]?'וואטסאפ – '+WW[o.why]:0)||(o.why==='ch-none'?'ערוץ הלקוח הוא "בלי"':o.why==='no-link'?'אין קישור פעיל – צרו קישור קודם':'אין כתובת מייל ללקוח'))};
  if(o.st==='fail'&&o.wa&&o.wa.why)return{done:0,retry:1,msg:'השליחה נכשלה (וואטסאפ: '+(WW[o.wa.why]||o.wa.why)+')'};
  return{done:0,retry:1,msg:'השליחה נכשלה – אפשר לנסות שוב'}}
 ACT.spDraftSend=async()=>{const d=D.sel.draft;if(!d||d.busy)return;d.busy=1;d.res='';draftDlg();
