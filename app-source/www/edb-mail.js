@@ -4,12 +4,13 @@
    PDF – בחירת עמוד ב-pdf.js הקיים), "טופל" (באישור) – מכל מכשיר: st new → done (החוקים: רק זה), ואז מחיקת הקבצים מהענן.
    בתחנת ההדפסה (המחשב שמסומן "תחנת הדפסה"): חלון בולט מעל כל מסך "הגיע דף אכיל מהמייל (N)" עם השולח והמלל, עד "סגירה" (סגירה ≠ טופל).
    מונה על האריח בבית. העובדת לא רואה את תיבת המייל – רק את הקבצים, השולח, הנושא והמלל. אין הדפסה אוטומטית.
-   הרשאה: מנהל / מנהל־על, או עובד עם edb (כמו הדפסת דף אכיל). מפתח במכשיר: lp-edbm-seen|<עסק> – פריטים שהחלון בתחנה כבר נסגר עליהם. */
+   הרשאה: מנהל / מנהל־על, או עובד עם edb (כמו הדפסת דף אכיל). מפתח במכשיר: lp-edbm-seen|<עסק> – פריטים שהחלון בתחנה כבר נסגר עליהם.
+   עסק מושהה (bzSus) – אין שום פנייה לשרת, כמו בשאר התוספות. */
 (function(root){
 'use strict';
 if(typeof window==='undefined'||typeof ACT==='undefined')return;
 const mgr=()=>(typeof isA==='function'&&isA())||!!(SY&&SY.sa);
-const ok=()=>!!SY&&!!SY.refresh&&!SY.mg&&(mgr()||(typeof isW==='function'&&isW()&&!!(SY.perms&&SY.perms.edb===true)));
+const ok=()=>!!SY&&!!SY.refresh&&!SY.mg&&!(typeof bzSus==='function'&&bzSus())&&(mgr()||(typeof isW==='function'&&isW()&&!!(SY.perms&&SY.perms.edb===true)));
 const pre=()=>(typeof bzB==='function'&&bzB()?'b/'+SY.bizId+'/':'');
 const TYPES=['image/png','image/jpeg','image/webp','application/pdf'];
 // נתיב קובץ תקין – רק בתיקייה של העסק הזה
