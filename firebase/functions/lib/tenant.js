@@ -16,7 +16,7 @@ const { getFirestore } = require('firebase-admin/firestore');
 const BIZ0 = 'largpeami';
 const BIZ_RE = /^[a-z0-9-]{3,30}$/;
 // מפתחות התוספות (חוזה, סעיף ו)
-const FEATURES = ['scan', 'shelf', 'feedback', 'tasks', 'suppliers', 'requests', 'cashClose', 'yemot', 'orders', 'cellular', 'ordCard', 'secretary', 'store3d', 'dailyRep', 'groups', 'pos', 'cxSales', 'bake', 'sp'];  // groups – קבוצות התכתבות (17.11.2026, סבב 3)
+const FEATURES = ['scan', 'shelf', 'feedback', 'tasks', 'suppliers', 'requests', 'cashClose', 'yemot', 'orders', 'cellular', 'ordCard', 'secretary', 'store3d', 'dailyRep', 'groups', 'pos', 'cxSales', 'bake', 'sp', 'showHs', 'showLbl', 'showEdb', 'showAct', 'showEnt'];  // groups – קבוצות התכתבות (17.11.2026, סבב 3)
 // ordCard (2026-11-10 11:50): הזנת כרטיס אשראי בטופס ההזמנה – ברירת מחדל פעיל (גם כשהמפתח חסר במסמך); רק מנהל־על מכבה (false)
 // cellular (00:24, ניודים בלקוח) – ברירת מחדל כבוי גם בעסק הישן; רק מנהל־על מפעיל
 // secretary (המזכירה העסקית, שלב 1, 11.11.2026) – כמו cellular: כבוי כברירת מחדל בכל עסק, גם בעסק הישן; רק מנהל־על מפעיל
@@ -26,6 +26,8 @@ const FEATURES = ['scan', 'shelf', 'feedback', 'tasks', 'suppliers', 'requests',
 // cxSales (מכירות כספית, 19.11.2026) – כבוי כברירת מחדל בכל עסק, גם בעסק הישן; רק מנהל־על מפעיל. caspit.js דוחה cxSales/cxLines/cxFix וקליטת דוח מכירות מהטלפון
 // bake (עלות מוצרי אפייה, 26.11.2026) – כבוי כברירת מחדל בכל עסק; רק מנהל־על מפעיל. לא קיים ב-legacy (חוקי bk רק בתוך b/{bizId})
 // sp (ספיישל פרינט – כרטיסיות הדפסה, 29.11.2026) – כבוי כברירת מחדל בכל עסק; רק מנהל־על מפעיל. לא קיים ב-legacy (sp.js דוחה עסק legacy; חוקי spc/spp/spl/spcfg/spm רק בתוך b/{bizId})
+// showHs/showLbl/showEdb/showAct/showEnt (29.11.2026, בקשת בעל העסק): הסתרת מסכים – חוסרים, הדפסת מדבקות, הדפסת דף אכיל, יומן שימוש בעובדים, יומן הכנסות והוצאות.
+// כמו ordCard: ברירת מחדל מוצג (גם כשהמפתח חסר); רק מנהל־על מסתיר (false). הסתרה באפליקציה בלבד – השרת לא בודק אותם
 const OFF_IN_LEGACY = ['cellular', 'secretary', 'store3d', 'dailyRep', 'pos', 'cxSales', 'bake', 'sp'];
 const ALL_ON = Object.freeze(Object.fromEntries(FEATURES.map((k) => [k, !OFF_IN_LEGACY.includes(k)])));
 
@@ -68,7 +70,7 @@ async function loadBiz(bizId) {
     bizId, exists: true,
     status: d.status === 'active' ? 'active' : 'suspended', // חסר או ערך לא מוכר = לא פעיל (כמו בחוקים)
     dataRoot: bizId === BIZ0 && d.dataRoot === 'legacy' ? 'legacy' : 'b', // השורש שייך רק ללארג' פעמי
-    features: Object.fromEntries(FEATURES.map((k) => [k, k === 'ordCard' ? f[k] !== false : f[k] === true])),
+    features: Object.fromEntries(FEATURES.map((k) => [k, (k === 'ordCard' || k.startsWith('show')) ? f[k] !== false : f[k] === true])),
     name: typeof d.name === 'string' ? d.name : '',
   };
 }
