@@ -67,7 +67,7 @@ const INTENT = {
   block: /(חסמ|חסום|תחסמ|לחסום|block)/i,
   delete: /(מחק|תמחק|למחוק|אשפה|לזרוק|delete|trash|remove)/i,
   clean: /(נק[יה]|תנק|לנקות|ניקוי|ספאם|פרסומ|clean|spam)/i,
-  compose: /(שלח|תשלח|לשלוח|כת[בו]|תכת|לכתוב|נסח|תנסח|מייל חדש|send|write|compose|email)/i,
+  compose: /(שלח|תשלח|לשלוח|כתבי|תכתבי|תכתוב|לכתוב|נסח|תנסח|מייל חדש|send|write|compose)/i,
 };
 const intentOf = (text, kind) => !!INTENT[kind] && INTENT[kind].test(String(text || ''));
 
