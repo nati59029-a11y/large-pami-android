@@ -139,6 +139,8 @@ async function secAppQ(request) {
   if (!(await T.isSuper(uid))) throw new HttpsError('permission-denied', 'הפעולה מותרת למנהל המערכת בלבד', { reason: 'not-superadmin' });
   const input = inputObject(request);
   const o = request._t || {}; // בדיקות בלבד (קריאה בתוך התהליך)
+  // 29.11.2026 (בקשות מנהלים, שלב 2): op:'mr' {biz, id, act, v, ...} – פעולות בעל העסק על שיחת בירור (secretary-mrq.js): get / preview / ownReply / ready / setTyp
+  if (input.op === 'mr') return require('./secretary-mrq')._core.appq(uid, input, o);
   const op = ['list', 'img', 'inv', 'answer', 'decide', 'close', 'resend'].includes(input.op) ? input.op : '';
   if (!op) throw bad('bad-op', 'פעולה לא מוכרת');
   const fs = getFirestore();

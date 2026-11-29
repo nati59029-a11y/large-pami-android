@@ -647,7 +647,7 @@ async function staffWa(db, id, x, o, text, lang, flags, tr) {
   if (!r.handled) return null;
   if (img && !r.att && !r.sent) return null; // צילום שלא צורף (למשל כבר יש IMG_MAX) – לזרימה הקיימת (תור החשבוניות), לא לאיבוד
   const b = db.batch();
-  b.update(db.doc('sec_in/' + id), Object.assign({ st: r.sent ? 'replied' : 'done', cls: 'other', lang, flags: flags.concat(['staff']).concat(img ? ['file'] : []), stf: r.kind }, tr ? { tr } : {}, r.item ? (r.kind === 'reqW' ? { ar: r.item } : { appq: r.item }) : {}));
+  b.update(db.doc('sec_in/' + id), Object.assign({ st: r.sent ? 'replied' : 'done', cls: 'other', lang, flags: flags.concat(['staff']).concat(img ? ['file'] : []), stf: r.kind }, tr ? { tr } : {}, r.item ? (r.kind === 'reqW' ? { ar: r.item } : r.kind === 'mrq' ? { mr: r.item } : { appq: r.item }) : {}));
   b.set(db.collection('sec_log').doc(), wlog('', 'sec', 'staff', { tgt: id, note: r.kind + (r.sent ? ':sent' : '') }));
   await b.commit();
   return { staff: r.kind, item: r.item || '', sent: !!r.sent };

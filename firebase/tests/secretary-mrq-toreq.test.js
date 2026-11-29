@@ -137,9 +137,11 @@ describe('שלב 1: secMail toReq ("העבר לבקשות לעדכון האפל�
     const x = await mail({ from: 'בוס <' + MGR_MAIL + '>', subject: 'הדפסה A3' });
     await put(`b/${A}/sec_draft/${x.id}`, { in: x.id, ch: 'mail', st: 'pend', text: 'טיוטה', to: MGR_MAIL, t: 1 });
     const sent0 = GO.state && GO.state.sent ? GO.state.sent.length : 0;
+    // שלב 2: toReq פותח את שיחת הבירור – השאלה הראשונה נשלחת באותו שרשור (מודל מדומה)
+    GM.state.sec = (body) => (JSON.stringify(body).includes('SEC-CHAT-V1 MRQ-CLAR') ? { calls: [{ name: 'mrqTurn', args: { rel: true, typ: 'feat', done: false, reply: 'באיזה מסך תרצה את זה?' } }] } : null);
     const r = await sm(M1, { op: 'toReq', id: x.id });
     assert.ok(r.ok, r.msg);
-    assert.equal(r.r.sent, false);
+    assert.equal(r.r.sent, true);
     const rid = r.r.id;
     assert.match(rid, /^m[0-9a-f]{32}$/);
     const ars = await coll(`b/${A}/appreq`);
@@ -149,21 +151,37 @@ describe('שלב 1: secMail toReq ("העבר לבקשות לעדכון האפל�
     assert.deepEqual([a.uid, a.st, a.src, a.ms, a.mr, a.ttl, a.np], [M2, 'new', 'mgr', 'clar', rid, 'הדפסה A3', 0]);
     assert.ok(!a.txt.includes('A3 לפריטים'), 'ב-appreq (גלוי לצוות) – רק כותרת, בלי תוכן המייל');
     const mq = await get(`b/${A}/sec_mrq/${rid}`);
-    assert.deepEqual([mq.st, mq.ph, mq.v, mq.ch, mq.to, mq.uid, mq.in0, mq.sent, mq.thr], ['clar', 'clar', 1, 'mail', MGR_MAIL, M2, x.id, 'none', x.thr]);
-    const m0 = await coll(`b/${A}/sec_mrq/${rid}/m`);
-    assert.equal(m0.length, 1); assert.equal(m0[0].r, 'm'); assert.ok(m0[0].text.includes('A3 לפריטים'));
+    assert.deepEqual([mq.st, mq.ph, mq.v, mq.ch, mq.to, mq.uid, mq.in0, mq.sent, mq.thr, mq.rounds.clar], ['clar', 'clar', 2, 'mail', MGR_MAIL, M2, x.id, 'sent', x.thr, 1]);
+    const m0 = (await coll(`b/${A}/sec_mrq/${rid}/m`)).sort((a, b) => a.t - b.t);
+    assert.equal(m0.length, 2); assert.equal(m0[0].r, 'm'); assert.ok(m0[0].text.includes('A3 לפריטים')); assert.equal(m0[1].r, 'g');
     const xin = await get(`b/${A}/sec_in/${x.id}`);
     assert.equal(xin.hd, true); assert.equal(xin.mr, rid);
-    assert.equal((await get(`b/${A}/sec_draft/${x.id}`)).st, 'done', 'הטיוטה בוטלה כמו "לא לענות"');
+    const dr = await get(`b/${A}/sec_draft/${x.id}`); // שלב 2: הטיוטה הממתינה בוטלה, ובמקומה נרשמה השאלה הראשונה של גיטי (נשלחה לבד)
+    assert.deepEqual([dr.st, dr.src, dr.sentBy], ['sent', 'staff', 'auto']); assert.notEqual(dr.text, 'טיוטה');
     assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'toReq' && l.tgt === x.id));
     const again = await sm(M1, { op: 'toReq', id: x.id });
     assert.ok(again.ok); assert.equal(again.r.already, true); assert.equal(again.r.id, rid);
     assert.equal((await coll(`b/${A}/appreq`)).length, 1); assert.equal((await coll(`b/${A}/sec_mrq`)).length, 1);
-    if (GO.state && GO.state.sent) assert.equal(GO.state.sent.length, sent0, 'שום מייל לא נשלח');
+    assert.equal(GO.state.sent.length, sent0 + 1, 'שאלה ראשונה אחת בלבד (גם אחרי לחיצה כפולה)');
+    assert.equal(GO.state.sent[sent0].threadId, x.thr); assert.match(GO.state.sent[sent0].raw, new RegExp('To: ' + MGR_MAIL.replace(/\./g, '\\.')));
     // הבקשה כבר "נשלחה למפתח" (fw) – "שלח למפתח האפליקציה" הישן לא יוצר פריט כפול בתור
     const f = await require('../functions/secretary-appq.js')._core.call(req(M1, { op: 'fwd', id: rid }));
     assert.equal(f.dup, true);
     assert.equal((await coll('sec_appq')).length, 0);
+  });
+  it('תיקון בודק (ליקוי 2): מנהל של עסק אחר שכותב ללארג\' פעמי – ב-appreq (גלוי לכל העובדים) בלי שמו, שם העסק שלו והנושא; הפרטים רק ב-sec_mrq', async () => {
+    await put('b/' + R0, { name: 'לארג\' פעמי', status: 'active', dataRoot: 'legacy', schemaVersion: 1, createdAt: 1, createdBy: 'x', features: { secretary: true, requests: true } });
+    await connect(RM, BOX_R);
+    GM.state.sec = () => ({ calls: [{ name: 'mrqTurn', args: { rel: true, typ: 'feat', done: false, reply: 'באיזה מסך?' } }] });
+    const x = await mail({ pre: '', box: BOX_R, from: 'משה כהן <' + OTHER_MAIL + '>', subject: 'הדפסה A3 לדפוס אחר' });
+    const r = await sm(RM, { op: 'toReq', id: x.id });
+    assert.ok(r.ok, r.msg);
+    const a = await get('appreq/' + r.r.id);
+    const pub = JSON.stringify(a);
+    for (const w of ['משה', 'דפוס אחר', 'הדפסה A3', OTHER_MAIL]) assert.ok(!pub.includes(w), 'ב-appreq בלי: ' + w);
+    assert.deepEqual([a.by, a.ttl, a.src, a.uid], ['מנהל מעסק לקוח', 'בקשה ממנהל של עסק לקוח', 'mgr', MO]);
+    const mq = await get('sec_mrq/' + r.r.id);
+    assert.deepEqual([mq.ob, mq.obName, mq.subj, mq.to], [O, 'דפוס אחר', 'הדפסה A3 לדפוס אחר', OTHER_MAIL]);
   });
   it('עובד → not-mgr; לא רשום → not-mgr; לא מאומת → not-auth; חשוד → sus; בלי שום רשומה', async () => {
     const xw = await mail({ from: WRK_MAIL });

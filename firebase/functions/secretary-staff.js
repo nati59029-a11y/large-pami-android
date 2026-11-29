@@ -34,7 +34,7 @@ async function pushSuper(item, doc, o) {
     const fs = getFirestore();
     const sa = await fs.collection('superadmins').limit(10).get();
     if (sa.empty) return 0;
-    const msg = { title: doc.k === 'req' ? 'בקשה חדשה לשינוי באפליקציה' : 'שאלה חדשה על האפליקציה', body: (doc.bizName || doc.biz) + ' · ' + (doc.name || (doc.role === 'admin' ? 'מנהל' : 'עובד')) + ': ' + String(doc.txt || '').slice(0, 80), id: item };
+    const msg = { title: doc.title || (doc.k === 'req' ? 'בקשה חדשה לשינוי באפליקציה' : 'שאלה חדשה על האפליקציה'), body: (doc.bizName || doc.biz) + ' · ' + (doc.name || (doc.role === 'admin' ? 'מנהל' : 'עובד')) + ': ' + String(doc.txt || '').slice(0, 80), id: item };
     const RM = require('./secretary-remind')._core;
     const dbs = [fs].concat(doc.biz ? [T.tdb()] : []);
     const toks = new Set();
@@ -169,6 +169,16 @@ async function run(db, m, o) {
     if (!openReq || !m.imgs || !(now - (Number(st.qT) || 0) < (o.imgMs || IMG_MS))) return { pass: true };
     return (await more(true)) || { pass: true };
   }
+  // 29.11.2026 (בקשות מנהלים, שלב 2): שיחת בירור פעילה בווצאפ (sec_stq.mr) – קודם לכל השאר (גם לבקשת יומן ממספר המנהל). rel:false → הזרימה הקיימת.
+  // התור אצל בעל העסק (own/wait/build/fix) – רק הודעה שמודל הצוות מסווג כבקשה (feature) נשמרת בשיחה; כל השאר – הזרימה הקיימת. במייל הניתוב לפי השרשור (secretary-google)
+  const MR = () => require('./secretary-mrq')._core;
+  const mrId = m.ch === 'wa' && isAdm && typeof st.mr === 'string' && st.mr && Number(st.mrUntil) > now ? st.mr : '';
+  let mrOwn = '';
+  if (mrId) {
+    const cv = await MR().peek(db, mrId);
+    if (cv && cv.uid === m.who.uid && ['clar', 'spec', 'conf'].includes(cv.st)) { const r = await MR().onMsg(db, mrId, m, Object.assign({}, o, { now })); if (!r.pass) return r; }
+    else if (cv && cv.uid === m.who.uid && ['own', 'wait', 'build', 'fix'].includes(cv.st)) mrOwn = mrId;
+  }
   if (only && o.pendOnly && !pq) return { pass: true };
   // סבב שינוי 2: ההודעה הבאה של המנהל אחרי "כרגע זה לא קיים" – הבקשה הממתינה נצרכת עכשיו (רק הודעה אחת)
   if (pend) await db.doc('sec_stq/' + key).set({ pq: FieldValue.delete(), pqT: FieldValue.delete(), pqUntil: FieldValue.delete() }, { merge: true });
@@ -215,16 +225,27 @@ async function run(db, m, o) {
   if (ar.saving) return { pass: true, saving: true };
   const p = S.parse(ar, tt.titles);
   if (p.kind === 'other') return { pass: true };
+  // שלב 2: תקלה שמנהל מדווח עליה (bug) – כשהתכונה פעילה, נכנסת לשיחת הבירור (מסלול תקלה) כמו בקשה. בלי התכונה – בדיוק כמו קודם (kind לא השתנה)
+  const mrqOn = isAdm && cs.exists && cs.get('mrq') === true;
+  const mrK = p.kind === 'feature' || (mrqOn && p.bug && !(p.kind === 'app' && p.sure));
+  if (mrOwn && mrK) { const r = await MR().onMsg(db, mrOwn, m, Object.assign({}, o, { now })); if (!r.pass) return r; }
   // פירוט אחרי "כרגע זה לא קיים": הבקשה הקודמת + ההודעה הזו → לנתי
   if (pend && (p.kind === 'feature' || (p.kind === 'app' && !p.sure))) return toNati((pend + '\n' + text).slice(0, S.TXT_MAX));
   if (pold && !answered && (p.kind === 'feature' || (p.kind === 'app' && !p.sure))) return askIt(text);
   if (only) {
-    if (!(isAdm && p.kind === 'feature')) return { pass: true };
+    if (!(isAdm && (p.kind === 'feature' || (mrqOn && mrK)))) return { pass: true };
   } else if (p.kind === 'app' && p.sure) {
     const r = await say(p.text, 'staffApp');
     return { handled: true, kind: 'app', sent: !!r.sent, text: p.text, att: false };
   }
   if (open) { const r = await more(!!openReq); if (r) return r; }
+  // שלב 2 (בקשות מנהלים): כשהתכונה פעילה בעסק (sec_cfg/main.mrq === true) – מנהל שמבקש שינוי / מדווח על תקלה: גיטי פותחת שיחת בירור מיד (לפני כל אישור).
+  // כבר OPEN_MAX בקשות פתוחות למנהל – הזרימה הקיימת (הנוסח הקבוע)
+  if (mrqOn && mrK) {
+    const r = await MR().start(db, Object.assign({}, m, { text, typ: p.kind === 'feature' ? '' : 'bug' }), Object.assign({}, o, { now }));
+    if (r) return r;
+  }
+  if (o.mrqOnly) return { pass: true }; // מנהל של עסק אחר (secretary-google moMail) – רק שיחת בירור; כל השאר – הזרימה הקיימת
   // מנהל שמבקש משהו שלא קיים – הנוסח הקבוע, והבקשה נשמרת עד ההודעה הבאה שלו
   if (isAdm && p.kind === 'feature') {
     await db.doc('sec_stq/' + key).set({ pq: text, pqT: now, pqUntil: now + S.PEND_KEEP, pc: FieldValue.delete(), pcUntil: FieldValue.delete() }, { merge: true });

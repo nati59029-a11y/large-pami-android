@@ -535,6 +535,20 @@ async function saveMail(db, c, ctx, gid, now, o) {
   // 29.11.2026 (גיטי עונה לצוות): עובד/מנהל מזוהה לפי המייל בכרטיס – רק מייל מאומת (DKIM/DMARC), חדש, לא מכתובת התיבה ובלי ניסיון גלוי לתת הוראות (W.susOf).
   // מייל של מנהל שסומן "חשוד" רק בגלל מילות פעולה (G.isInstr) נשאר חשוד כמו קודם (susI); הסימון יורד רק אם זרימת הצוות טיפלה בו כשאלה על האפליקציה (mailWorkIn)
   const stw = !o.hist && p.auth === true && !!p.from && p.from !== ctx.addr && !W.susOf(all) ? await require('./lib/sec-staff').whoOf(db, { mail: p.from }).catch(() => null) : null;
+  // 29.11.2026 (בקשות מנהלים, שלב 2): תשובה בשרשור של שיחת בירור פעילה (sec_mrq: אותו שרשור, אותה כתובת, מייל מאומת) → לתור, ו-mailWorkIn מעביר לשיחה
+  // (שם נבדק שוב שהשולח הוא אותו מנהל). מנהל של עסק אחר באפליקציה שכותב ללארג' פעמי (החלטת המשתמש: מנהלים בכל העסקים) – רק כשהתכונה פעילה (sec_cfg/main.mrq)
+  let mrq = '', mo = null;
+  if (!o.hist && p.auth === true && !!p.from && p.from !== ctx.addr) {
+    if (p.thr) {
+      const ms = await db.collection('sec_mrq').where('thr', '==', p.thr).limit(5).get().catch(() => null);
+      const d = ms && ms.docs.find((v) => v.get('ch') === 'mail' && v.get('to') === G.addrOf(p.from) && !['done', 'rej', 'stop'].includes(v.get('st')));
+      if (d) mrq = d.id;
+    }
+    if (!mrq && !stw && !W.susOf(all) && SSL().isRootBiz((T.scope() || {}).bizId) && (await db.doc('sec_cfg/main').get()).get('mrq') === true) {
+      const e = await SSL().mgrOther(p.from, (T.scope() || {}).bizId).catch(() => null);
+      if (e && e.uid) mo = { uid: e.uid, biz: e.biz, bizName: e.bizName || '' };
+    }
+  }
   const flags = [];
   if (big) flags.push('big'); if (p.cut) flags.push('cut'); if (kind) flags.push(kind); if (p.files.length) flags.push('file');
   if (sus) flags.push('sus'); if (sus && fromMgr) flags.push('mgrMail'); if (o.hist) flags.push('hist');
@@ -550,12 +564,14 @@ async function saveMail(db, c, ctx, gid, now, o) {
   const stq = !!stw && (!hw || hw === 'self');
   if (stq) doc.stq = { uid: stw.uid, role: stw.role };
   if (stq && sus) doc.susI = true;
+  if (mrq) doc.mrq = mrq;
+  if (mo && !hw) doc.mo = mo;
   // צילומי מסך של איש צוות (כל הקבצים תמונות): לא לתור החשבוניות עכשיו – mailWorkIn מצרף אותם לשאלה/בקשה, או שולח לתור החשבוניות אם הפנייה לא על האפליקציה
   const invD = stq && !sus && wantInv && p.att.length > 0 && p.att.every((a) => /^image\//.test(String(a.mime || '')));
   if (invD) doc.invD = true;
   // "תטפלי בזה" (29.11.2026): גם כשהטיוטות האוטומטיות כבויות – תשובת לקוח בשרשור שבו המזכירה מחכה לו (sec_th wait) נכנסת לתור
   // שלב 5: וגם מייל מלקוח עם כלל לקוח פעיל (sec_crule) – הכלל פועל גם כשהטיוטות האוטומטיות כבויות. אף פעם לא מייל חשוד
-  const toQ = (!hw && !o.hist && !!(ctx.rep && ctx.rep.cap > 0)) || stq
+  const toQ = (!hw && !o.hist && !!(ctx.rep && ctx.rep.cap > 0)) || stq || !!doc.mrq || !!doc.mo
     || (!hw && !o.hist && !sus && ((!!p.thr && await TH().waiting(db, p.thr, p.from).catch(() => false)) || await TH().ruleWants(db, p.from).catch(() => false)));
   if (toQ) Object.assign(doc, { aw: 'q', awAt: now, awN: 0 });
   try { await ref.create(doc); } catch (e) { if (e && e.code === 6) return 'dup'; throw e; }
@@ -983,7 +999,7 @@ async function mailWho(db, x) {
 // מזהה קבוע לפי מזהה המייל + create – לחיצה כפולה לא יוצרת כפילות. המייל מסומן כטופל והטיוטה (אם יש) מבוטלת, כמו "לא לענות".
 // בשלב הזה לא נשלחת שום הודעה למנהל – שיחת הבירור (שלב 2) תתחבר לכאן. כתובת הבירור – רק כתובת השולח שזוהתה בכרטיס (לא מתוכן המייל).
 // appreq גלוי לכל הצוות – לכן שם רק כותרת (נושא המייל) ותקציר קצר; תוכן המייל נשמר רק ב-sec_mrq (שרת בלבד)
-async function toReqOp(who, db, input, now) {
+async function toReqOp(who, db, input, now, o) {
   const { id, x } = await mailDoc(db, input);
   if (x.st === 'sus' || (Array.isArray(x.flags) && x.flags.includes('sus'))) throw pre('sus', 'המייל מסומן כחשוד – אי אפשר להעביר אותו לבקשות');
   if (x.auth !== true) throw pre('not-auth', 'המייל לא מאומת (DKIM/DMARC) – אי אפשר להעביר אותו לבקשות');
@@ -993,13 +1009,14 @@ async function toReqOp(who, db, input, now) {
   const ar = db.doc('appreq/' + rid), mr = db.doc('sec_mrq/' + rid);
   const to = G.addrOf(x.from), name = K.clean(String(x.name || ''), 80) || to;
   const subj = K.clean(String(x.subj || ''), 120) || 'בקשה לעדכון האפליקציה';
-  const by = (name + (w.bizName ? ' · ' + w.bizName : '')).slice(0, 100);
+  // תיקון בודק (סבב 1, ליקוי 2): appreq גלוי לכל עובדי העסק – מנהל של עסק אחר: בלי שמו, שם העסק שלו ונושא המייל (רק תיאור כללי). הפרטים המלאים – רק ב-sec_mrq (שרת בלבד)
+  const pub = w.biz ? require('./secretary-mrq')._core.AR_OTHER : { by: name.slice(0, 100), ttl: subj };
   try {
     await db.runTransaction(async (tx) => {
       const dRef = db.doc('sec_draft/' + id);
       const [a, m, ds] = await Promise.all([tx.get(ar), tx.get(mr), tx.get(dRef)]);
       if (a.exists || m.exists) throw Object.assign(new Error('dup'), { dup: true });
-      tx.create(ar, { uid: w.uid, by, txt: ('בקשה ממנהל: ' + subj).slice(0, 2000), t: now, st: 'new', np: 0, ni: 0, src: 'mgr', ms: 'clar', mr: rid, ttl: subj, fw: now });
+      tx.create(ar, { uid: w.uid, by: pub.by, txt: ('בקשה ממנהל: ' + pub.ttl).slice(0, 2000), t: now, st: 'new', np: 0, ni: 0, src: 'mgr', ms: 'clar', mr: rid, ttl: pub.ttl, fw: now });
       tx.create(mr, { st: 'clar', ph: 'clar', v: 1, ch: 'mail', to, uid: w.uid, name, ob: w.biz || '', obName: w.bizName || '', box: x.box || '', thr: x.thr || '', mid: x.mid || '', subj, in0: id, ar: rid,
         t: now, upd: now, rounds: { clar: 0, spec: 0 }, aiN: 0, sus: 0, dec: [{ act: 'toReq', at: now, by: who.uid }], sent: 'none' });
       tx.create(mr.collection('m').doc('0'), { r: 'm', t: Number(x.t) || now, text: K.clean(String((x.subj ? 'נושא: ' + x.subj + '\n' : '') + (x.text || x.sum || '')), 2000), ph: 'clar', in: id });
@@ -1011,7 +1028,14 @@ async function toReqOp(who, db, input, now) {
     if (e && (e.dup || e.code === 6)) return { ok: true, id: rid, already: true, sent: false };
     throw e;
   }
-  return { ok: true, id: rid, sent: false };
+  // שלב 2: השאלה הראשונה של שיחת הבירור – באותו שרשור, לכתובת השולח שזוהתה (staffMailSend: "עצור הכל", תיבה, פעם אחת למייל, מכסה).
+  // תקלה כאן לא מבטלת את ההעברה – הבקשה נשמרה ובעל העסק רואה אותה
+  let sent = false;
+  try {
+    const r = await require('./secretary-mrq')._core.kick(db, rid, { now, ai: o && o.ai, push: o && o.push, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
+    sent = !!(r && r.sent);
+  } catch (e) { logger.warn('secretary-google: mrq kick failed', gWhy(e)); }
+  return { ok: true, id: rid, sent };
 }
 const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'thPlan', 'thAns', 'thEdit', 'thGo', 'thNo', 'cruleList', 'cruleSet', 'cruleOff', 'fGet', 'fSet', 'fOpt', 'toReq'];
 async function secMail(request) {
@@ -1034,14 +1058,14 @@ async function secMail(request) {
     const { id, x } = await mailDoc(db, input);
     const [d, th] = await Promise.all([db.doc('sec_draft/' + id).get(), db.doc('sec_th/' + id).get()]);
     // 29.11.2026 (בקשות מנהלים, שלב 0): who – "השולח זוהה כ" (רק כשביקשו: input.who === true – חלון "המזכירה שואלת לגבי מייל"; בלי עלות במסך המייל)
-    const wh = input.who === true ? await mailWho(db, x).catch(() => null) : undefined;
+    const wh = input.who === true ? (hasBr ? null : await mailWho(db, x).catch(() => null)) : undefined;
     return Object.assign({ ok: true, mail: Object.assign(mailOut(id, x, d.exists ? d.data() : null), { text: x.text || x.sum || '', files: x.files || [], rto: x.rto || '', inv: await invOf(db, x) }), draft: d.exists ? draftOut(d.id, d.data()) : null,
       th: th.exists && !hasBr ? TH().thOut(id, th.data()) : null }, wh !== undefined ? { who: wh ? { role: wh.role, why: wh.why, txt: wh.txt } : null } : {});
   }
   // שלב 1: "העבר לבקשות לעדכון האפליקציה" – אותו תנאי כמו "תטפלי בזה" (מנהל בלי הגבלת סניפים)
   if (op === 'toReq') {
     if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
-    return toReqOp(who, db, input, now);
+    return toReqOp(who, db, input, now, request._t || {});
   }
   // "תטפלי בזה" (29.11.2026): תוכנית טיפול – רק מנהל בלי הגבלת סניפים; ביצוע רק בלחיצה (thGo). secretary-th.js
   if (op.startsWith('th')) {
@@ -1366,6 +1390,26 @@ async function staffMail(db, id, x, now, o) {
   { now, ai: o.ai, push: o.push, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
 }
 
+// בקשות מנהלים, שלב 2: תשובה בשרשור של שיחת בירור. השולח נבדק שוב עכשיו (אותו מנהל, אותו עסק; מנהל שהושבת – לא), ורק אז onMsg.
+// הזיהוי בלי סימון "חשוד" של מילות פעולה (G.isInstr של מנהל) – ניסיון גלוי לתת הוראות (W.susOf) נבדק בשיחה עצמה
+async function mrqMail(db, id, x, now, o) {
+  const c = await MRQ().peek(db, x.mrq);
+  if (!c || c.ch !== 'mail' || c.thr !== x.thr || G.addrOf(x.from) !== c.to || x.auth !== true) return { pass: true };
+  const w = await mailWho(db, Object.assign({}, x, { st: 'done', flags: [] }));
+  if (w.role !== 'admin' || w.uid !== c.uid || (w.biz || '') !== (c.ob || '')) return { pass: true };
+  return MRQ().onMsg(db, x.mrq, { ch: 'mail', addr: c.to, who: { uid: w.uid, role: 'admin', name: '' }, text: String(x.text || ''), inId: id },
+    { now, ai: o.ai, push: o.push, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
+}
+async function moMail(db, id, x, now, o) {
+  const w = await SSL().mgrOther(G.addrOf(x.from), (T.scope() || {}).bizId).catch(() => null); // שוב, עכשיו
+  if (!w || !w.uid || w.uid !== x.mo.uid || w.biz !== x.mo.biz) return null;
+  const text = ((x.subj ? 'נושא: ' + x.subj + '\n' : '') + String(x.text || '')).trim();
+  return require('./secretary-staff')._core.run(db, { ch: 'mail', addr: G.addrOf(x.from), who: { uid: w.uid, role: 'admin', name: '' }, text, name: x.name || '', inId: id, box: x.box, thr: x.thr || '', mid: x.mid || '', subj: x.subj || '',
+    ob: w.biz, obName: w.bizName || '', imgs: null },
+  { now, ai: o.ai, push: o.push, only: 'feat', mrqOnly: true, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
+}
+const MRQ = () => require('./secretary-mrq')._core;
+
 // secMailWork → mailWork: מייל אחד מהתור. תפיסה חד־פעמית (aw: q → work), טיוטה (בתקרה), משימה, ואז ניסיון שליחה אוטומטית לפי כלל
 async function mailWork(bizId, id, o) {
   const biz = await T.loadBiz(bizId);
@@ -1379,7 +1423,7 @@ async function mailWorkIn(id, o) {
     const s = await tx.get(ref);
     if (!s.exists) return null;
     const v = s.data();
-    if (v.ch !== 'mail' || (v.hum !== true && !v.stq)) return null; // stq – איש צוות מזוהה (29.11.2026)
+    if (v.ch !== 'mail' || (v.hum !== true && !v.stq && !v.mrq)) return null; // stq – איש צוות מזוהה (29.11.2026); mrq – תשובה בשיחת בירור (שלב 2)
     if (!(v.aw === 'q' || (v.aw === 'work' && now - (Number(v.awAt) || 0) > AW_LEASE))) return null;
     tx.update(ref, { aw: 'work', awAt: now });
     return v;
@@ -1392,7 +1436,17 @@ async function mailWorkIn(id, o) {
     const [rs, ds] = await Promise.all([db.doc('sec_cfg/mail_rep').get(), db.doc('sec_draft/' + id).get()]);
     const rep = repOf(rs);
     if (ds.exists) return fin('skip', 'has-draft');
+    // בקשות מנהלים, שלב 2: תשובה בשרשור של שיחת בירור – קודם לכל השאר. לא שייכת (מנהל אחר / rel:false) → הזרימה הקיימת ממשיכה כרגיל
+    if (x.mrq && x.st !== 'replied' && x.hd !== true && x.bg !== true) {
+      const mq = await mrqMail(db, id, x, now, o).catch((e) => { logger.warn('secretary-google: mrq reply failed', gWhy(e)); return null; });
+      if (mq && !mq.pass) { await ref.set({ hd: true, hdAt: now, mr: x.mrq }, { merge: true }); return Object.assign(await fin(mq.sent ? 'auto' : 'skip', mq.sent ? '' : 'mrq'), { mrq: x.mrq }); }
+    }
     if ((x.st === 'sus' && !(x.stq && x.susI)) || x.st === 'replied' || x.hd === true || x.bg === true) return fin('skip', 'state');
+    // מנהל של עסק אחר (mo) שמבקש שינוי / מדווח על תקלה – שיחת בירור חדשה. כל פנייה אחרת – הזרימה הקיימת, בלי שום שינוי
+    if (x.mo && !x.stq && x.st !== 'sus') {
+      const mq = await moMail(db, id, x, now, o).catch((e) => { logger.warn('secretary-google: mrq start failed', gWhy(e)); return null; });
+      if (mq && mq.handled) { await ref.set({ hd: true, hdAt: now, mr: mq.item || '' }, { merge: true }); return Object.assign(await fin(mq.sent ? 'auto' : 'skip', mq.sent ? '' : 'mrq'), { mrq: mq.item || '' }); }
+    }
     // "תטפלי בזה" + שלב 5 – רק כשזה לא מייל צוות ולא חשוד. מייל צוות (stq: שולח מאומת שהמייל שלו בכרטיס עובד/מנהל) הוא פנייה פנימית ולא תשובת לקוח –
     // זרימת הצוות (למטה) קודמת לו, ואם היא לא טיפלה הוא ממשיך לזרימה הרגילה כמו קודם. חשוד (כולל susI של מנהל) – אף פעם לא תוכנית / ביצוע לבד
     if (!x.stq && !x.susI && x.st !== 'sus') {
