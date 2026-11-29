@@ -3092,7 +3092,8 @@ service cloud.firestore {
         }
       }
       match /drcfg/{d} {
-        allow read: if feat('dailyRep') && ((d == 'main' && bStaff()) || (d == 'cap' && bSuper()));
+        // rem_YYYYMMDD (29.11.2026): מי קיבל תזכורת היום – למנהל (רשימת "היום" במסך סיכום יום)
+        allow read: if feat('dailyRep') && ((d == 'main' && bStaff()) || (d == 'cap' && bSuper()) || (d.matches('rem_[0-9]{8}') && bMgr()));
         allow create, update, delete: if false;
       }
 

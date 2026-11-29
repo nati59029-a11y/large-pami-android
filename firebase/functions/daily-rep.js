@@ -174,7 +174,7 @@ async function submit(request, opts) {
   const info = D.dayInfo(now);
   let why = D.dayStatus(cfg, info, who.uid);
   // עובד שעבד היום במשמרת – יכול לשלוח גם ביום שלא הוגדר / בחופש (במוצאי שבת – אחרי חלון השקט)
-  if (why && !SC.quiet(now) && await shiftToday(db, who.uid, info.day)) why = '';
+  if (why && !SC.quiet(now) && (cfg.att || await shiftToday(db, who.uid, info.day))) why = ''; // att: מי שהחתים יציאה – בכל יום
   if (why) throw pre(why, DAY_MSG[why]);
   const inp = D.submitIn(input, { wavInfo: MD.wavInfo, imgMime: MD.imgMime });
   const id = who.uid + '_' + info.key;
@@ -358,6 +358,7 @@ async function remindBiz(o) {
   const biz = s && s.biz;
   const cfg = D.cfgOf((await db.doc('drcfg/main').get()).data());
   const info = D.dayInfo(now);
+  if (cfg.att) return remindAttBiz(db, cfg, info, now, s, o);
   const tasks = !!(biz && biz.features && biz.features.tasks === true);
   // בלי תוספת המשימות (אין משמרות) – כמו קודם. איתה – ההחלטה לכל עובד (remindPlan: משמרת היום / ימי הסיכום)
   if (!tasks) {
@@ -413,6 +414,91 @@ async function remindBiz(o) {
   }
   if (!due) return { skip: 'early' };
   return { n, sent };
+}
+// ---------- "רק מי שהחתים יציאה" (cfg.att, 29.11.2026) ----------
+// נוכחות היום לכל העובדים: { uid: { out, inAt } } – out = היציאה האחרונה היום, inAt = הכניסה הפתוחה האחרונה.
+//   שעון הקופה (posclock, בעסק עם תוספת הקופה במבנה החדש): רשומות של היום ושל אתמול (משמרת שחצתה חצות) – יציאה שהיא היום.
+//   כספית (cxHrs, מה שהתוסף העלה היום; שם העובד → uid לפי shfcfg/map של מסך "שעות עובדים"): שורת היום עם o = יציאה; בלי o = עדיין בפנים.
+//   כשל במקור אחד – נרשם ביומן, והמקור השני ממשיך.
+async function attToday(db, biz, info) {
+  const A = {}, at = (u) => (A[u] = A[u] || { out: 0, inAt: 0 });
+  const day0 = SC.atHM(info.day, '00:00'), y = SC.addDays(info.day, -1);
+  if (biz && biz.features && biz.features.pos === true && T.bizPrefix(biz)) {
+    try {
+      const qs = await db.collection('posclock').where('day', 'in', [y.replace(/-/g, ''), info.key]).limit(2000).get();
+      for (const d of qs.docs) {
+        const r = d.data() || {}, u = r.who;
+        if (typeof u !== 'string' || !Number.isFinite(r.in)) continue;
+        if (r.out === null || r.out === undefined) { if (r.in >= day0 - 16 * 3600000) at(u).inAt = Math.max(at(u).inAt, r.in); }
+        else if (Number.isFinite(r.out) && r.out >= day0) at(u).out = Math.max(at(u).out, r.out);
+      }
+    } catch (e) { logger.warn('drRemind: posclock failed', { name: e && e.name, code: e && e.code }); }
+  }
+  try {
+    const ms = await db.doc('shfcfg/map').get();
+    const raw = ms.exists && isO(ms.get('m')) ? ms.get('m') : {};
+    const key = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+    const map = new Map(Object.entries(raw).filter(([, u]) => typeof u === 'string' && D.UID_RE.test(u)).map(([k, u]) => [key(k), u]));
+    if (map.size) {
+      const qs = await db.collection('cxHrs').where('at', '>=', day0).limit(1000).get();
+      const HM = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+      for (const d of qs.docs) {
+        const x = d.data() || {}, u = map.get(key(x.nm));
+        if (!u || !Array.isArray(x.rows)) continue;
+        for (const r of x.rows) {
+          if (!r || !HM.test(r.i || '')) continue;
+          if (r.d === info.day) {
+            if (HM.test(r.o || '')) { if (!r.n) at(u).out = Math.max(at(u).out, SC.atHM(info.day, r.o)); }
+            else at(u).inAt = Math.max(at(u).inAt, SC.atHM(info.day, r.i));
+          } else if (r.d === y && r.n && HM.test(r.o || '')) at(u).out = Math.max(at(u).out, SC.atHM(info.day, r.o));
+        }
+      }
+    }
+  } catch (e) { logger.warn('drRemind: caspit hours failed', { name: e && e.name, code: e && e.code }); }
+  return A;
+}
+async function remindAttBiz(db, cfg, info, now, s, o) {
+  if (SC.quiet(now) && SC.quiet(SC.atHM(info.day, '12:00'))) return { skip: 'quiet' }; // שבת / חג עצמם
+  const uids = Object.keys(cfg.req).slice(0, D.REQ_MAX);
+  if (!uids.length) return { sent: 0, n: 0 };
+  const remRef = db.doc('drcfg/rem_' + info.key);
+  const [rem, ...snaps] = await db.getAll(remRef, ...uids.map((u) => db.doc('dr/' + u + '_' + info.key)), ...uids.map((u) => db.doc('staff/' + u)));
+  const rd = rem.exists ? rem.data() || {} : {};
+  const u1 = isO(rd.u) ? rd.u : {}, u2 = isO(rd.u2) ? rd.u2 : {};
+  const cand = uids.filter((u, k) => !u2[u] && !snaps[k].exists && snaps[uids.length + k].exists && snaps[uids.length + k].get('active') === true);
+  if (!cand.length) return { n: 0, sent: 0 };
+  const A = await attToday(db, s && s.biz, info);
+  let n = 0, sent = 0, due = 0;
+  for (const u of cand) {
+    const a = A[u] || {};
+    const p = D.remindAtt({ now, uid: u, out: a.out, inAt: a.inAt, rem: { u: u1, u2 } });
+    if (!p.stage) continue;
+    due++;
+    if (!(await claim(db, remRef, u, p.stage, now, info))) continue;
+    n++;
+    const msg = p.stage === 1
+      ? { id: u + '_' + info.key, title: 'סיכום יום', body: 'החתמת יציאה – נא למלא את סיכום היום' }
+      : { id: u + '_' + info.key, title: 'סיכום יום – תזכורת', body: 'עדיין לא שלחת את סיכום היום' };
+    sent += await pushTo(db, [u], msg, o, s && s.bizId);
+  }
+  if (!due) return { skip: 'early' };
+  return { n, sent };
+}
+// תפיסת התזכורת בטרנזקציה (מניעת כפילות בין ריצות במקביל) – כמו ב-remindBiz
+function claim(db, remRef, u, stage, now, info) {
+  return db.runTransaction(async (tx) => {
+    const r = await tx.get(remRef);
+    const x = r.exists ? r.data() || {} : {};
+    const a = isO(x.u) ? x.u : {}, b = isO(x.u2) ? x.u2 : {};
+    if (stage === 1) {
+      if (a[u]) return false;
+      tx.set(remRef, { u: { [u]: now }, day: info.day }, { merge: true });
+      return true;
+    }
+    if (b[u] || !a[u] || now < (Number.isFinite(a[u]) ? a[u] : 0) + D.GAP2) return false;
+    tx.set(remRef, { u2: { [u]: now } }, { merge: true });
+    return true;
+  });
 }
 async function runRemind(opts) {
   const o = opts || {};

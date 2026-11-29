@@ -70,9 +70,9 @@ describe('dailyRep – יום דיווח ושעון ישראל', () => {
     assert.equal(D.remindPlan({ cfg, now: IL(2026, 11, 27, 12), uid: 'b2' }).why, 'not-day'); // שישי – לא יום של b2
   });
   it('cfgOf: ברירות מחדל, ו-6 (שבת) לא נכנס גם אם נשמר', () => {
-    assert.deepEqual(D.cfgOf(undefined), { days: [0, 1, 2, 3, 4], hr: '18:00', off: [], req: {}, wd: {} });
+    assert.deepEqual(D.cfgOf(undefined), { days: [0, 1, 2, 3, 4], hr: '18:00', off: [], req: {}, wd: {}, att: false });
     const c = D.cfgOf({ days: [6, 5, 1], hr: '25:00', off: ['x', '2026-02-30', '2026-12-01'], req: { a1: true, b2: false, 'bad/id': true } });
-    assert.deepEqual(c, { days: [1, 5], hr: '18:00', off: ['2026-12-01'], req: { a1: true }, wd: {} });
+    assert.deepEqual(c, { days: [1, 5], hr: '18:00', off: ['2026-12-01'], req: { a1: true }, wd: {}, att: false });
   });
   it('remindDue: אחרי השעה, בחורף ובקיץ (UTC+2 / UTC+3)', () => {
     const cfg = D.cfgOf({ hr: '18:00' });
@@ -103,6 +103,8 @@ describe('dailyRep – אימות קלט', () => {
     assert.equal(reason(() => D.cfgIn({ wd: { 'bad/id': [1] } })), 'bad-days');
     assert.equal(reason(() => D.cfgIn({ wd: [1] })), 'bad-days');
     assert.deepEqual(D.cfgIn({ wd: { a1: [5, 4, 4], b2: [], c3: null } }), { wd: { a1: [4, 5], b2: null, c3: null } });
+    assert.deepEqual(D.cfgIn({ att: true }), { att: true });
+    assert.equal(reason(() => D.cfgIn({ att: 'yes' })), 'bad-cfg');
   });
   it('submitIn: ריק / טקסט ארוך / יותר מ-3 תמונות / תמונה גדולה / סוג תמונה מזויף / הקלטה ארוכה או לא WAV', () => {
     assert.equal(reason(() => D.submitIn({}, DEP)), 'empty');
@@ -202,6 +204,30 @@ describe('סיכום יום – remindPlan (תזכורת ראשונה ושניי
   const sh = (d, s, e, u) => SC.expand([{ id: 's1', u: u || U, fx: false, d, s, e }], d, 1);
   const P = (now, o) => D.remindPlan(Object.assign({ cfg, now, occs: [], att: null, rem: null, uid: U }, o || {}));
   const H1 = 3600000;
+  it('רק מי שהחתים יציאה (remindAtt): 10 דקות אחרי היציאה, לא אם חזר, שנייה אחרי שעה; ערב שבת כן, שבת לא', () => {
+    const A = (now, o) => D.remindAtt(Object.assign({ now, uid: U, out: 0, inAt: 0, rem: null }, o || {}));
+    const M = 60000;
+    assert.equal(A(IL(2026, 11, 16, 20)).why, 'no-out', 'לא החתים יציאה – אין הודעה (גם אם היה במשמרות)');
+    const out = IL(2026, 11, 16, 9, 0); // שני – גם בשעה מוקדמת
+    assert.equal(A(out + 5 * M, { out }).why, 'early');
+    assert.deepEqual(A(out + 10 * M, { out }), { stage: 1, why: 'go1', at: out + 10 * M });
+    assert.equal(A(out + 20 * M, { out, inAt: out + 15 * M }).why, 'in', 'חזר מהפסקה – ממתינים');
+    const t1 = out + 12 * M;
+    assert.equal(A(t1 + 30 * M, { out, rem: { u: { [U]: t1 } } }).why, 'wait2');
+    assert.equal(A(t1 + 60 * M, { out, rem: { u: { [U]: t1 } } }).stage, 2);
+    assert.equal(A(t1 + 60 * M, { out, inAt: t1 + 5 * M, rem: { u: { [U]: t1 } } }).why, 'in');
+    assert.equal(A(t1 + 90 * M, { out, rem: { u: { [U]: t1 }, u2: { [U]: t1 + 60 * M } } }).why, 'done');
+    // שישי 27.11.2026: יציאה ב-15:00 – הודעה ב-15:10 (אחרי 14:00), עד חצי שעה; השנייה – לא
+    const fo = IL(2026, 11, 27, 15, 0);
+    assert.equal(A(fo + 10 * M, { out: fo }).stage, 1);
+    assert.equal(A(fo + 41 * M, { out: fo }).why, 'quiet');
+    assert.equal(A(fo + 75 * M, { out: fo, rem: { u: { [U]: fo + 10 * M } } }).why, 'quiet');
+    // יציאה ב-13:00 – אחרי 14:00 עדיין עד 14:30
+    assert.equal(A(IL(2026, 11, 27, 14, 20), { out: IL(2026, 11, 27, 13, 0) }).stage, 1);
+    // שבת – לא; מוצאי שבת אחרי 21:00 – כן
+    assert.equal(A(IL(2026, 11, 28, 13, 0), { out: IL(2026, 11, 28, 12, 0) }).why, 'quiet');
+    assert.equal(A(IL(2026, 11, 28, 22, 15), { out: IL(2026, 11, 28, 22, 0) }).stage, 1);
+  });
   it('עובד עם משמרות השבוע (shf): רק משמרת קובעת – בכל יום ובכל שעה; ערב שבת – בסוף המשמרת; לא בשבת', () => {
     const S = (now, occs, o) => P(now, Object.assign({ occs, shf: true }, o || {}));
     // ראשון–חמישי בלבד בהגדרה (ברירת מחדל), שישי 27.11.2026 משמרת 08:00–13:00
