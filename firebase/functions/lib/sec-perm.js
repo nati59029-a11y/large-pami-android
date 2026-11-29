@@ -27,6 +27,8 @@ const TYPES = Object.freeze({
   cmt: Object.freeze({ l: 'אישור התחייבות', auto: true }),
   ord: Object.freeze({ l: 'הזמנה מספק', auto: false, money: true, fixed: 'approve' }),
   app: Object.freeze({ l: 'פעולה על הודעה מאפליקציה / SMS', auto: true }),
+  // 29.11.2026 ("תטפלי בזה" שלב 5): מסמך ללקוח לפי כלל לקוח קבוע (secretary-th.js). בלי תקרת סכום (החלטת בעל העסק, סבב 2) – ולכן לא money
+  doc: Object.freeze({ l: 'הפקת מסמך ללקוח', auto: true }),
 });
 const KEYS = Object.freeze(Object.keys(TYPES));
 const MODES = Object.freeze(['auto', 'approve', 'deny']);

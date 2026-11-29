@@ -497,7 +497,9 @@ async function saveMail(db, c, ctx, gid, now, o) {
   const hw = G.humanOf(p, { fromMgr, sus, hist: !!o.hist, inv: wantInv, now });
   doc.hum = !hw; if (hw) doc.hw = hw;
   // "תטפלי בזה" (29.11.2026): גם כשהטיוטות האוטומטיות כבויות – תשובת לקוח בשרשור שבו המזכירה מחכה לו (sec_th wait) נכנסת לתור
-  const toQ = !hw && !o.hist && (!!(ctx.rep && ctx.rep.cap > 0) || (!sus && !!p.thr && await TH().waiting(db, p.thr, p.from).catch(() => false)));
+  // שלב 5: וגם מייל מלקוח עם כלל לקוח פעיל (sec_crule) – הכלל פועל גם כשהטיוטות האוטומטיות כבויות
+  const toQ = !hw && !o.hist && (!!(ctx.rep && ctx.rep.cap > 0) || (!sus && !!p.thr && await TH().waiting(db, p.thr, p.from).catch(() => false))
+    || (!sus && await TH().ruleWants(db, p.from).catch(() => false)));
   if (toQ) Object.assign(doc, { aw: 'q', awAt: now, awN: 0 });
   try { await ref.create(doc); } catch (e) { if (e && e.code === 6) return 'dup'; throw e; }
   if (toQ) await mailEnqueue(ref.id, now, 0);
@@ -907,7 +909,7 @@ async function refineOp(who, db, mailId, note, now) {
   await b.commit();
   return draftOut(id, Object.assign({}, ds.data(), up, { an: [], mrNo: [] }));
 }
-const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'thPlan', 'thAns', 'thEdit', 'thGo', 'thNo'];
+const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'thPlan', 'thAns', 'thEdit', 'thGo', 'thNo', 'cruleList', 'cruleSet', 'cruleOff'];
 async function secMail(request) {
   const input = inputObject(request);
   const { who, db, hasBr } = await gate(request, { consent: true });
@@ -934,6 +936,11 @@ async function secMail(request) {
   if (op.startsWith('th')) {
     if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
     return TH().thOp(who, db, input, op, now);
+  }
+  // שלב 5: כללי לקוח (sec_crule) – אותו תנאי: מנהל בלי הגבלת סניפים
+  if (op.startsWith('crule')) {
+    if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
+    return TH().cruleOp(who, db, input, op, now);
   }
   if (op === 'draft' || op === 'write') {
     const { id, x } = await mailDoc(db, input);
@@ -1175,6 +1182,10 @@ async function mailWorkIn(id, o) {
     // "תטפלי בזה" (29.11.2026): תשובת הלקוח לשאלה של המזכירה (sec_th במצב wait, אותו שרשור ואותו שולח) – תוכנית מעודכנת והתראה. לא מבוצע לבד
     const tw = await TH().onReply(db, id, x, now, { ai: o.ai }).catch((e) => { logger.warn('secretary-google: th reply failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return null; });
     if (tw) return Object.assign(await fin('th'), { th: tw });
+    // שלב 5: כלל לקוח קבוע – בקשת מסמך מלקוח עם כלל: ביצוע לבד אם כל התנאים עוברים, אחרת תוכנית לאישור + התראה עם הסיבה.
+    // אין כלל / לא בקשת מסמך → null, והזרימה הרגילה ממשיכה. תקלה כאן לא עוצרת את הזרימה הרגילה
+    const ra = await TH().ruleRun(db, id, x, now, { ai: o.ai }).catch((e) => { logger.warn('secretary-google: customer rule failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return null; });
+    if (ra) return Object.assign(await fin('th'), { th: ra.th, auto: ra.auto ? 'crule' : '', no: ra.no || [] });
     if (!G.addrOf(x.rto || x.from)) return fin('skip', 'no-reply-to');
     if (!rep.cap) return fin('skip', 'off');
     let so = await ordThread(db, id, x); // שלב ג/5: תשובה בשרשור של טיוטת הזמנה
@@ -2403,9 +2414,11 @@ async function sendCore(who, db, id, sendId, textIn, mark, now) {
     const b = db.batch();
     b.update(dRef, { st: 'sent', sentAt: now, sentBy: who.uid, gmid, text, edited });
     b.set(db.doc('sec_in/' + id), { st: 'replied' }, { merge: true });
-    b.set(db.collection('sec_log').doc(), glog(who.uid, 'mgr', 'mailSend', { tgt: id, note: (edited ? 'edited' : 'text') + ':' + dr.box }));
+    b.set(db.collection('sec_log').doc(), glog(who.uid, who.auto === true ? 'auto' : 'mgr', 'mailSend', { tgt: id, note: (edited ? 'edited' : 'text') + ':' + dr.box }));
     return b;
   });
+  // "תטפלי בזה" שלב 5: שאלה ללקוח שנשלחה לבד לפי כלל לקוח (who.auto) – לא אישור של מנהל, ולכן בלי למידה ובלי הצעת כלל
+  if (who.auto === true) return { ok: true, id };
   // 15.11.2026: טיוטה שנכתבה לפי כלל אישי ונשלחה בלי שינוי על ידי בעל הכלל – אישור (appr++). תקלה כאן לא פוגעת בשליחה
   await MLC().approved(db, dr, who.uid, edited).catch(() => {});
   // שלב ב: למידה – בפעם השנייה של אותו סוג שאלה עם אותו סגנון תשובה מוחזרת הצעה להפוך לכלל אוטומטי (תקלה כאן לא פוגעת בשליחה)
@@ -3060,7 +3073,8 @@ exports.secCalSync = onSchedule({ region: LEGACY_REGION, schedule: 'every 15 min
   logger.info('secretary-google: sync done', r);
 });
 // שלב ב: תור הטיוטות האוטומטיות (sec_mailq). בלי ניסיון חוזר (מייל שנתקע – mailRequeue בריצה המתוזמנת); רשומת תור תקינה נמחקת אחרי הטיפול
-exports.secMailWork = onDocumentCreated({ document: 'sec_mailq/{qid}', region: NEW_REGION, retry: false, timeoutSeconds: 120, memory: '256MiB', maxInstances: 3, secrets: [...SECRETS, AI.GEMINI_API_KEY] }, async (ev) => {
+// "תטפלי בזה" שלב 5 (29.11.2026): כלל לקוח – מפיק ושולח מסמך לבד (ar-send) – סודות MAIL_* וזיכרון כמו secMail
+exports.secMailWork = onDocumentCreated({ document: 'sec_mailq/{qid}', region: NEW_REGION, retry: false, timeoutSeconds: 120, memory: '512MiB', maxInstances: 3, secrets: [...SECRETS, AI.GEMINI_API_KEY, ...require('./lib/ar-send').MAIL_SECRETS] }, async (ev) => {
   const s = ev.data;
   const d = s && s.data ? s.data() : null;
   // בלי רשומה תקינה – יוצאים בלי למחוק (כמו secWaWork): מחיקה של רשומה ריקה מפעילה שוב את הטריגר באמולטור ויוצרת לולאה
