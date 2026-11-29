@@ -38,7 +38,7 @@ const why = (e) => String((e && e.details && e.details.reason) || (e && e.code) 
 const verOf = (v) => { if (!Number.isInteger(v) || v < 1) throw bad('bad-ver', 'גרסה לא תקינה'); return v; };
 const candOf = (d) => ({ id: d.id, name: String(d.get('name') || '').slice(0, 80), bn: String(d.get('bn') || '').slice(0, 80) });
 // בדיקות בלבד: transport מדומה למייל המסמכים (lib/ar-send.js deps). בפרודקשן null
-const _t = { mail: null };
+const _t = { mail: null, gmail: null }; // gmail – לקוח Gmail מדומה ל-fileSend (בדיקות בלבד)
 
 // ---------- המודל: חילוץ עובדות והצעת פעולות (לא סוג מסמך ולא נמען) ----------
 const TH_SYS = ['SEC-CHAT-V1 MAIL-TH', 'את המזכירה העסקית. המנהל ביקש ממך לטפל במייל שהגיע לתיבת העסק ("תטפלי בזה"). צריך להחזיר תוכנית טיפול – שום דבר לא מתבצע לפני שהמנהל מאשר.',
@@ -453,6 +453,57 @@ async function runStep(who, w, db, ctx, s, i, ver) {
   throw pre('bad-step', 'צעד לא מוכר'); // askMgr לא מבוצע (מצב ask חוסם ביצוע)
 }
 
+// ---------- מילוי טפסים שלב 2 (29.11.2026): קובץ PDF מצורף כתשובה באותו שרשור Gmail ----------
+// נפרד מ-sendCore (לא נוגע בזרימת הטיוטות). o = { id (sec_in), sid (קבוע לצעד), to, allow:[כתובות מותרות – toList], text, fn, buf }
+// המצב נשמר ב-sec_form/{id}: ready|fail → sending → sent. אותו sid שכבר נשלח → already. שליחה שנתקעה / ספק → maybe-sent (לא שולחים שוב לבד).
+const FILE_TXT_MAX = 2000;
+const MID_RE = /^[A-Za-z0-9_-]{1,120}$/;
+async function fileSend(who, db, o, now) {
+  const id = String((o && o.id) || ''), sid = String((o && o.sid) || '');
+  if (!MID_RE.test(id) || !SID_RE.test(sid)) throw bad('bad-input', 'id/sid');
+  const to = G.addrOf(o.to);
+  if (!to || !Array.isArray(o.allow) || !o.allow.includes(o.to)) throw pre('bad-to', 'כתובת היעד לא מהכרטיס ולא מהשולח המאומת');
+  const text = typeof o.text === 'string' ? o.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
+  if (!text || text.length > FILE_TXT_MAX) throw bad('bad-text', 'טקסט: 1 עד ' + FILE_TXT_MAX + ' תווים');
+  const fRef = db.doc('sec_form/' + id);
+  const [fs, xs] = await Promise.all([fRef.get(), db.doc('sec_in/' + id).get()]);
+  if (!fs.exists || !xs.exists) throw pre('not-found', 'הטופס או המייל לא נמצאו');
+  const f = fs.data(), x = xs.data();
+  if (f.st === 'sent') { if (f.done && f.done.sid === sid) return { sent: true, already: true }; throw pre('replied', 'הטופס כבר נשלח'); }
+  if (SG().maybeSent(f, now)) throw pre('maybe-sent', SG().MAYBE_SENT);
+  if (await stopOn(db)) throw pre('stop', '"עצור הכל" מופעל – לא שולחים');
+  // נבנה לפני הסימון "sending": קובץ / שם / כתובת לא תקינים נכשלים בלי לגעת במצב ובמונה
+  const raw = G.mime({ to: o.to, subj: G.reSubj(x.subj || ''), text, inReplyTo: x.mid || '', att: [{ fn: o.fn, mime: 'application/pdf', buf: o.buf }] });
+  await db.runTransaction(async (tx) => {
+    const v = (await tx.get(fRef)).data() || {};
+    if (v.st === 'sent') throw pre('replied', 'הטופס כבר נשלח');
+    if (SG().maybeSent(v, now)) throw pre('maybe-sent', SG().MAYBE_SENT);
+    if (v.st === 'sending') throw pre('in-progress', 'השליחה כבר בדרך');
+    if (!['ready', 'fail'].includes(v.st)) throw pre('not-ready', 'הטופס עוד לא מוכן לשליחה');
+    tx.update(fRef, { st: 'sending', sid, sAt: now, sBy: who.uid });
+  });
+  if (!(await SG().outTake(db, now))) { await fRef.update({ st: 'fail' }); throw pre('out-limit', 'הגעתם למספר המיילים היוצאים המרבי להיום.'); }
+  let r;
+  try {
+    const c = _t.gmail || (await SG().access(db, who.bizId, 'mail', x.box)).c;
+    r = await c.send(raw, x.thr || '');
+  } catch (e) {
+    await fRef.update({ st: 'fail' });
+    await db.collection('sec_log').doc().set(SG().glog(who.uid, 'mgr', 'formSendFail', { tgt: id, note: why(e).slice(0, 30) }));
+    if (e && e.details && e.details.reason) throw e;
+    throw pre('google-error', 'השליחה נכשלה. נסו שוב בעוד דקה.');
+  }
+  const gmid = String((r && r.id) || '').slice(0, 64);
+  await SG().sentWrite(db, fRef, gmid, now, () => {
+    const b = db.batch();
+    b.update(fRef, { st: 'sent', done: { at: now, gmid, sid, to: String(o.to).slice(0, 254), by: who.uid } });
+    b.set(db.doc('sec_in/' + id), { st: 'replied' }, { merge: true });
+    b.set(db.collection('sec_log').doc(), SG().glog(who.uid, 'mgr', 'formSend', { tgt: id, note: 'pdf:' + String(x.box || '').slice(0, 20) }));
+    return b;
+  });
+  return { sent: true, gmid };
+}
+
 // ---------- המשך אחרי תשובת הלקוח (mailWork) ----------
 async function waitOf(db, thr, from) {
   const f = S.mailNorm(from);
@@ -754,4 +805,4 @@ async function ruleTry(db, id, x, doc, m, now) {
 // saveMail (ה-hook): האם להכניס לתור גם כשהטיוטות האוטומטיות כבויות – יש כלל לקוח פעיל שמתאים לשולח
 async function ruleWants(db, from) { return !!(await ruleHit(db, from)); }
 
-module.exports = { thOp, thOut, onReply, waiting, docReq, _t, TH_SYS, cruleOp, ruleRun, ruleWants, ruleHit, RWHY };
+module.exports = { thOp, thOut, onReply, waiting, docReq, _t, TH_SYS, cruleOp, ruleRun, ruleWants, ruleHit, RWHY, fileSend };
