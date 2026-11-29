@@ -8,6 +8,7 @@ const DEF='לטפל במייל לפי הבקשה של הלקוח';
 const DT={inv:'חשבונית מס',ir:'חשבונית מס קבלה',rc:'קבלה'},PM={cash:'מזומן',transfer:'העברה בנקאית',chq:'צ\'ק',card:'כרטיס אשראי',other:'אחר'};
 const IDB={mail:'לפי כתובת המייל בכרטיס',vat:'לפי ח"פ מהמייל',mgr:'נבחר על ידך'};
 const ER={'branch-limited':'הפעולה אינה זמינה למנהל עם הגבלת סניפים','not-manager':'הפעולה למנהלים בלבד','plan-stale':'התוכנית השתנתה בינתיים – נטענה מחדש','plan-miss':'חסרים פרטים בתוכנית – אפשר להשלים בעריכה','th-ask':'המזכירה מחכה לתשובה שלך לפני ביצוע','th-done':'המייל כבר טופל לפי התוכנית','th-started':'חלק מהתוכנית כבר בוצע. אפשר להמשיך או לבטל','in-progress':'הביצוע כבר בדרך – נסו שוב בעוד רגע','sus':'המייל מסומן כחשוד – המזכירה לא מטפלת בו','saving':'מצב חיסכון – אפשר לטפל במייל בעצמך','bad-to':'כתובת היעד חייבת להיות מכרטיס הלקוח או מהשולח','not-paid':'הלקוח לא כתב ששילם – אפשר חשבונית מס בלבד','paid':'הלקוח כתב ששילם – חשבונית מס קבלה או קבלה','need-cust':'קבלה – רק ללקוח קיים','bad-plan':'התוכנית לא תקינה','bad-note':'ההנחיה חייבת להיות באורך 1 עד 500 תווים','bad-answer':'התשובה חייבת להיות באורך 1 עד 500 תווים','no-ask':'אין שאלה פתוחה','no-th':'אין תוכנית טיפול למייל הזה','no-from':'אין כתובת שולח תקינה'};
+Object.assign(ER,{busy:'עסוק, נסו שוב',deadline:'עסוק, נסו שוב','form-ask':'חסרים פרטים בטופס – ענו על השאלות בכרטיס הטופס','form-stale':'הטופס השתנה מאז התצוגה המקדימה. נטענה גרסה חדשה – בדקו ואשרו שוב','form-sent':'הטופס כבר נשלח','bad-fver':'צריך לפתוח את התצוגה המקדימה של הטופס לפני האישור','form-bad':'לא הצלחתי לפתוח או למלא את הקובץ'});
 let SUP=null;const S={};/* mailId -> {th,busy,edit,sid:{v,s},nid} */
 const E=s=>esc(s),X=()=>window.__sec||{};
 const sidN=()=>{try{const a=new Uint8Array(12);crypto.getRandomValues(a);return 's'+Array.from(a,b=>b.toString(16).padStart(2,'0')).join('')}catch(e){return 's'+Date.now().toString(36)+Math.random().toString(36).slice(2,8)}};
@@ -27,10 +28,12 @@ function stepT(s,th){const a=s.a||{};
  if(s.k==='reply')return 'לשלוח ללקוח תשובה: '+(a.text||'');
  if(s.k==='askCust')return 'לשאול את הלקוח: '+(a.text||'');
  if(s.k==='askMgr')return 'לשאול אותך: '+(a.text||'');
+ if(s.k==='form')return 'למלא את הטופס'+(a.fn?': '+a.fn:'');
+ if(s.k==='fsend')return 'לשלוח את הטופס הממולא אל '+(a.to||'')+' (באותו שרשור)';
  if(s.k==='done')return 'לסמן את המייל כטופל';return s.k}
 function resT(s){const r=s.res||{};if(s.st==='fail')return '✗ נכשל'+(s.why?' ('+s.why+')':'');if(s.st==='skip'||r.skip)return '✓ דולג – כבר בוצע';if(s.st!=='ok')return '';
  if(s.k==='cust')return '✓ נפתח לקוח';if(s.k==='doc')return '✓ מסמך '+(r.no!=null?'מספר '+r.no:'')+(r.draft?' (טיוטה)':'')+(r.dup?' (כבר קיים)':'');if(s.k==='send')return '✓ נשלח';return '✓ בוצע'}
-const SL={cust:'פתיחת לקוח חדש',doc:'הפקת מסמך',send:'שליחת המסמך',reply:'תשובה ללקוח',askCust:'שאלה ללקוח',done:'סימון כטופל'};
+const SL={form:'מילוי טופס',fsend:'שליחת הטופס',cust:'פתיחת לקוח חדש',doc:'הפקת מסמך',send:'שליחת המסמך',reply:'תשובה ללקוח',askCust:'שאלה ללקוח',done:'סימון כטופל'};
 const WN={'method-other':'אמצעי התשלום לא זוהה – יירשם "אחר". אפשר לשנות בעריכה.'},MS={phone:'חסר טלפון ללקוח החדש – יש להשלים בעריכה.',cust:'חסר לקוח – יש לבחור בעריכה.'};
 function custT(th){if(th.cust)return 'לקוח קיים: '+E(th.custN||th.cust)+(th.idBy?' <small class="note">('+E(IDB[th.idBy]||th.idBy)+')</small>':'');
  const nc=(th.steps||[]).some(s=>s.k==='cust');return nc?'לקוח חדש – ייפתח כרטיס (פרטים בצעד 1)':''}
@@ -48,13 +51,14 @@ function viewH(id){const o=st(id),th=o.th;if(!th)return '';const stp=th.st,busy=
   h+=`<textarea class="secin" id="secThAns" maxlength="500" dir="auto" aria-label="תשובה למזכירה" placeholder="התשובה שלך">${E(o.ans||'')}</textarea><div class="row" style="margin-top:6px">${bt('secThAns','שליחת תשובה')}${bt('secThNo','לא לטפל','btn g grow')}</div>`;
   return h}
  h+=ch+sh+wh;
+ if(!o.edit&&stp!=='done'&&window.__secForm)h+=window.__secForm.panelH(id,th);
  if(stp==='wait')h+=`<p class="note" style="margin:6px 0">המזכירה שאלה את הלקוח וממתינה לתשובה. כשתגיע – התוכנית תתעדכן ותקבלו התראה. שום דבר לא יבוצע לבד.</p>`+`<div class="row">${bt('secThNo','לא לטפל','btn g grow')}</div>`;
  else if(stp==='done')h+=`<p class="note" style="margin:6px 0">✓ המייל טופל לפי התוכנית.</p>${offerH(id)}${o.ctx==='dlg'?`<div class="row">${bt('secThClose','סגירה','btn g grow')}</div>`:''}`;
  else if(stp==='run')h+=`<p class="note" style="margin:6px 0">הביצוע בדרך…</p><div class="row">${bt('secThGo',busy?'מבצעת…':'להמשיך לבצע')}${bt('secThRe','לרענן','btn g grow')}</div>`;
  else if(o.edit)h+=editH(th);
  else{
   if(stp==='fail')h+=`<p class="note" style="margin:6px 0;color:var(--bad)">אחד הצעדים נכשל. אפשר לנסות שוב – ימשיך מהצעד שנכשל, בלי לשכפל מסמך.</p>`;
-  const blocked=busy||(th.miss||[]).length;
+  const blocked=busy||(th.miss||[]).length||(window.__secForm&&window.__secForm.block(th,id));
   h+=`<div class="row"><button type="button" class="btn grow" data-a="secThGo" style="min-height:44px"${blocked?' disabled':''}>${busy?'מבצעת…':stp==='fail'?'לנסות שוב':'לבצע'}</button>${(stp==='plan'||stp==='fail')?bt('secThEd','עריכה','btn g grow'):''}</div><div class="row" style="margin-top:6px">${bt('secThNo','לא לטפל','btn g grow')}</div>`}
  return h}
 function inp(i,f,v,lab,ty,ex){return `<label class="note" style="display:block;margin:6px 0 2px">${lab}</label><input class="secin" style="min-height:44px" data-i="${i}" data-f="${f}" value="${E(v==null?'':v)}" dir="${ty==='ltr'?'ltr':'auto'}" ${ex||''}>`}
@@ -66,6 +70,7 @@ function editH(th){const L=(th.steps||[]);let h='<p class="note" style="margin:6
   else if(s.k==='doc'){h+=sel(i,'t',a.t,'סוג מסמך',Object.keys(DT).map(k=>[k,DT[k]]));
    if(a.t==='rc')h+=inp(i,'amt',a.amt,'סכום (₪)','ltr','inputmode="decimal"');else(a.lines||[]).forEach((l,j)=>{h+=inp(i,'n'+j,l.n,'שורה '+(j+1)+' – תיאור')+inp(i,'q'+j,l.q,'כמות','ltr','inputmode="decimal"')+inp(i,'p'+j,l.p,'מחיר ליחידה (₪)','ltr','inputmode="decimal"')});
    if(a.t!=='inv')h+=sel(i,'m',(a.pay||{}).method||'other','אמצעי תשלום',Object.keys(PM).map(k=>[k,PM[k]]))}
+  else if(s.k==='fsend')h+=sel(i,'to',a.to,'לשלוח אל',(th.to||[a.to]).map(x=>[x,x]))+`<textarea class="secin" data-i="${i}" data-f="text" maxlength="2000" dir="auto" aria-label="טקסט">${E(a.text||'')}</textarea>`;
   else if(s.k==='send')h+=sel(i,'to',a.to,'לשלוח אל',(th.to||[a.to]).map(x=>[x,x]));
   else if(s.k==='reply'||s.k==='askCust')h+=`<textarea class="secin" data-i="${i}" data-f="text" maxlength="5000" dir="auto" aria-label="טקסט">${E(a.text||'')}</textarea>`;
   h+='</div>'});
@@ -79,7 +84,7 @@ function collect(id){const th=st(id).th,b=box(),v=(i,f)=>{const e=b.querySelecto
    if(t==='rc')out.amt=wasRc?amt:sum({lines});else out.lines=wasRc?[{n:'תשלום לפי פנייה במייל',q:1,p:amt}]:lines;
    if(t!=='inv')out.pay=Object.assign({},a.pay||{},{method:v(i,'m')||(a.pay||{}).method||'other'});
    return {k:s.k,a:out}}
-  else if(s.k==='send'){const x=v(i,'to');if(x)a.to=x}
+  else if(s.k==='send'||s.k==='fsend'){const x=v(i,'to');if(x)a.to=x;if(s.k==='fsend'){const t=v(i,'text');if(t!==undefined)a.text=t}}
   else if(s.k==='reply'||s.k==='askCust'){const x=v(i,'text');if(x!==undefined)a.text=x}
   return {k:s.k,a}});
  return steps}
@@ -107,14 +112,14 @@ ACT.secThNo=()=>{const id=mailId();if(!id)return;const o=st(id),nb=document.getE
  ask('לבטל את הטיפול של המזכירה? המייל יישאר כמו שהוא.',async()=>{try{await fnCall('secMail',{op:'thNo',id});o.th=null;o.edit=0;toast('הטיפול בוטל');
    if(o.ctx==='dlg'&&window.__secNml){closeDlg()}else{paint(id);rerr()}}catch(e){fail(id,e)}},'לא לטפל')};
 ACT.secThClose=()=>{const id=mailId(),o=S[id];closeDlg();if(o&&o.nid&&window.__secNml)window.__secNml.end(o.nid,'המייל טופל לפי התוכנית')};
-ACT.secThGo=()=>{const id=mailId();if(!id)return;const o=st(id),th=o.th;if(!th||(th.miss||[]).length)return;
+ACT.secThGo=()=>{const id=mailId();if(!id)return;const o=st(id),th=o.th;if(!th||(th.miss||[]).length)return;const SF=window.__secForm,hasF=(th.steps||[]).some(s=>s.k==='form')&&SF&&!SF.isOff();if(hasF&&SF.block(th,id))return toast('קודם עברו על הטופס וענו על השאלות');
  const d=(th.steps||[]).find(s=>s.k==='doc'),sn=(th.steps||[]).find(s=>s.k==='send'),nc=(th.steps||[]).some(s=>s.k==='cust');
  const msg='לבצע עכשיו? '+[nc&&'ייפתח לקוח חדש',d&&'יופק מסמך ('+(DT[d.a.t]||'')+') על '+mny(sum(d.a)),sn&&'יישלח אל '+sn.a.to].filter(Boolean).join(', ')+'. אי אפשר לבטל מסמך אחרי ההפקה.';
  if(!o.sid||o.sid.v!==th.ver)o.sid={v:th.ver,s:sidN()};const sd=o.sid.s,ver=th.ver;
  ask(msg,async()=>{
   /* ask() החליף את החלון: בחלון ההתראה מציגים את התוצאה בחלון חדש */
   const inD=o.ctx==='dlg';let r;
-  try{r=await fnCall('secMail',{op:'thGo',id,ver,sid:sd});if(r&&r.th)o.th=r.th}catch(e){if(inD){dlg(`<h3>הביצוע לא הושלם</h3><p class="note">${E(err(e))}</p>${bt('closeDlg','סגירה','btn g w')}`)}else{fail(id,e)}if(e&&e.reason==='plan-stale')await reload(id);return}
+  try{r=await fnCall('secMail',hasF?{op:'thGo',id,ver,sid:sd,fver:SF.fver(id)}:{op:'thGo',id,ver,sid:sd});if(r&&r.th)o.th=r.th}catch(e){if(inD){dlg(`<h3>הביצוע לא הושלם</h3><p class="note">${E(err(e))}</p>${bt('closeDlg','סגירה','btn g w')}`)}else{fail(id,e)}if(e&&e.reason==='plan-stale')await reload(id);if(hasF&&e&&/^form-(stale|ask)$/.test(e.reason))SF.reload(id);return}
   if(inD){dlg(`<h3>${o.th&&o.th.st==='done'?'הטיפול הסתיים':'הביצוע לא הושלם'}</h3><div id="secThBox" data-id="${E(id)}">${viewH(id)}</div>${o.th&&o.th.st==='done'?'':bt('closeDlg','סגירה','btn g w')}`);
    if(o.th&&o.th.st==='done'){try{await fnCall('secNotes',{op:'done',id:o.nid})}catch(e){}X().nl=null}}
   else{paint(id);rerr()}
@@ -174,5 +179,5 @@ window.__secTh={
   const o=st(id);if(R.th&&R.th.st!=='no'&&(!o.th||o.th.ver<R.th.ver))o.th=R.th;o.ctx='card';
   if(o.th&&o.th.st!=='no')return `<div class="card" id="secThBox" data-id="${E(id)}" style="margin:8px 0">${viewH(id)}</div>`;
   return `<div class="card" id="secThBox" data-id="${E(id)}" style="margin:8px 0"><b>תטפלי בזה</b><p class="note" style="margin:4px 0 6px">המזכירה תכין תוכנית (פתיחת לקוח, מסמך, שליחה) ותראה לך אותה. שום דבר לא יבוצע בלי אישור שלך.</p><textarea class="secin" id="secThNote" maxlength="500" dir="auto" aria-label="הנחיה למזכירה" placeholder="אפשר להוסיף הנחיה (לא חובה)"></textarea><button type="button" class="btn w" data-a="secThCard" data-id="${E(id)}" style="margin-top:6px;min-height:44px">תטפלי בזה</button></div>`},
- noteH,rulesH,_s:S};
+ noteH,rulesH,repaint:paint,_s:S};
 })();

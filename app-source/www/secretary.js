@@ -373,6 +373,7 @@ function factsH(S){const R=X.fl;if(!R){if(!X.fb)factsLoad();return '<div class="
  const P=R.price;h+=`<div class="card" style="margin-top:8px" id="secPrice"><b>מחירון</b><p class="note" style="margin:4px 0">${P?`${esc(P.name||'מחירון')} · ${P.rows.length} פריטים · עודכן ${esc(tm(P.at))}`:'עדיין לא הועלה מחירון.'} המחירון משמש לתשובות על מחירים. קובץ CSV או טקסט: בכל שורה פריט ומחיר (ויחידה, לא חובה), מופרדים בפסיק.</p>
  <div class="secrow"><label class="chip" style="cursor:pointer">העלאת מחירון<input type="file" accept=".csv,.txt,text/csv,text/plain" data-c="secPriceF" hidden></label>${P?'<button class="chip" data-a="secPriceV">הצגה</button><button class="chip" data-a="secPriceDel">מחיקה</button>':''}</div></div>`;
  if(R.sens)h+=sensH();
+ try{if(window.__secForm)h+=window.__secForm.cardH()}catch(e){}/* פרטי עסק לטפסים (sec-form.js) */
  return h}
 FRM.secFxF=async f=>{const R=X.fl;if(!R)return;const x=fd(f),b=f.querySelector('button'),F=R.facts||[];b.disabled=true;let n=0;
  try{for(const k of Object.keys(R.fixed||{})){const v=String(x[k]||'').replace(/\s+/g,' ').trim(),o=F.find(z=>z.fx===k);if(v!==(o?o.text:'')){await fnCall('secFacts',{op:'fixed',key:k,text:v});n++}}toast(n?'נשמר':'אין שינוי');X.fl=null;rerender()}catch(e){err(e)}finally{b.disabled=false}};

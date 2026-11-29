@@ -178,9 +178,19 @@ async function fcOp(op, input, who, db) {
   const b = db.batch();
   try {
     if (op === 'fcSet') {
-      const v = FC.readMain(input);
       const cur = await db.doc(FC.P_MAIN).get();
-      const ver = (cur.exists && Number.isInteger(cur.get('ver')) ? cur.get('ver') : 0) + 1;
+      const cv = cur.exists && Number.isInteger(cur.get('ver')) ? cur.get('ver') : 0;
+      let inp = input;
+      // עריכה חלקית מהאפליקציה (שלב 5): ver חייב להתאים (אחרת fc-stale), ו-patch=true ממזג רק את השדות ששונו (ערך ריק מוחק שדה). בלי ver ובלי patch – התנהגות קודמת (החלפה מלאה)
+      if (input.ver != null && input.ver !== cv) throw bad('fc-stale', 'הכרטיס השתנה בינתיים. נטענו הפרטים מחדש');
+      if (input.patch === true) {
+        const f = Object.assign({}, cur.get('f') || {});
+        const src = input.f && typeof input.f === 'object' && !Array.isArray(input.f) ? input.f : {};
+        for (const k of Object.keys(src)) { if (src[k] == null || src[k] === '') delete f[k]; else f[k] = src[k]; }
+        inp = { f, ext: input.ext == null ? cur.get('ext') || [] : input.ext, doms: input.doms == null ? cur.get('doms') || [] : input.doms };
+      }
+      const v = FC.readMain(inp);
+      const ver = cv + 1;
       b.set(db.doc(FC.P_MAIN), { f: v.f, ext: v.ext, doms: v.doms, by: who.uid, t: now, ver });
       log(b, db, who.uid, 'fcSet', { note: 'f=' + Object.keys(v.f).length + ' ext=' + v.ext.length + ' doms=' + v.doms.length });
     } else if (input.del === true) {

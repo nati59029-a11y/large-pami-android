@@ -71,6 +71,17 @@ describe('כרטיס "פרטי עסק לטפסים" (שלב 3)', () => {
     const raw = await get(`b/${A}/sec_fcard/main`);
     assert.deepEqual(Object.keys(raw).sort(), ['by', 'doms', 'ext', 'f', 't', 'ver']);
   });
+  it('עריכה חלקית (patch + ver): משנה רק מה ששלחו, לא דורסת ext/doms/שדות אחרים; ver ישן נדחה', async () => {
+    await seed();
+    await call(M1, { op: 'fcSet', f: { name: 'עסק', vat: '514000000', city: 'חיפה' }, ext: [{ k: 'lic', lab: 'רישיון', v: 'A-17' }], doms: ['a.example.com'] });
+    const p = await call(M2, { op: 'fcSet', patch: true, ver: 1, f: { city: 'עכו', vat: '' } });
+    assert.equal(p.status, 'OK', p.text);
+    assert.deepEqual(p.result.f, { name: 'עסק', city: 'עכו' });
+    assert.deepEqual(p.result.ext, [{ k: 'lic', lab: 'רישיון', v: 'A-17' }]); assert.deepEqual(p.result.doms, ['a.example.com']); assert.equal(p.result.ver, 2);
+    const st = await call(M1, { op: 'fcSet', patch: true, ver: 1, f: { name: 'דריסה' } });
+    assert.equal(st.reason, 'fc-stale'); assert.equal((await get(`b/${A}/sec_fcard/main`)).f.name, 'עסק');
+    assert.equal((await call(M1, { op: 'fcSet', patch: true, ver: 2, f: { pass: 'x' } })).reason, 'bad-field');
+  });
   it('בנק וחתימה – מוצפנים בלבד במסד, לא חוזרים לאפליקציה; נפתחים רק בשרת (openBank/openSig)', async () => {
     await seed();
     const b = await call(M1, Object.assign({ op: 'fcBank' }, BANK));
