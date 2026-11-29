@@ -29,6 +29,9 @@ sed -i 's|<application|<uses-permission android:name="android.permission.UPDATE_
 sed -i 's|<application|<uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <application|' $M
 # Push notifications (12.11.2026): Android 13+ asks the user before showing notifications (the push plugin declares it too; listed here so it is never missing)
 grep -q 'android.permission.POST_NOTIFICATIONS' $M || sed -i 's|<application|<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application|' $M
+# 29.11.2026: group messages without delay - PushGate.battAsk opens Android's own "allow background" question (once, the user decides)
+grep -q 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS' $M || sed -i 's|<application|<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />\n    <application|' $M
+grep -q 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS' $M || { echo "::error::battery: permission missing"; exit 1; }
 grep -q 'fileprovider' $M || echo "::warning::FileProvider not found in manifest"
 # Live dictation (16.11.2026): Android 11+ hides other apps' services unless declared - without this the phone's speech
 # recognizer is "not available" to LpSpeechPlugin. Running twice does not add it twice.
