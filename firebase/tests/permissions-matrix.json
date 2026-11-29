@@ -300,7 +300,7 @@
     },
     "deposits": {
       "source": "אישורי הפקדה – סגירת קופה שלב 2 (2.11.2026): קריא לכל הצוות; המנהל מאשר, דוחה ומוחק",
-      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "קריאה. יצירה בשמו בסטטוס 'new'. בלי עדכון ומחיקה", "manager": "קריאה, יצירה בשמו בסטטוס 'new', שינוי סטטוס (רק שדות הסטטוס) ומחיקה" },
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "קריאה. יצירה בשמו בסטטוס 'new'. בלי עדכון ומחיקה", "manager": "קריאה, יצירה בשמו בסטטוס 'new', שינוי סטטוס (רק שדות הסטטוס), תיקון תאריך בהפקדה ממתינה, ומחיקה" },
       "ops": {
         "get":              "DDDAA",
         "list":             "DDDAA",
@@ -309,6 +309,7 @@
         "create-status-ok": "DDDDD",
         "update-status":    "DDDDA",
         "update-amount":    "DDDDD",
+        "update-date":      "DDDDA",
         "delete":           "DDDDA"
       }
     },
