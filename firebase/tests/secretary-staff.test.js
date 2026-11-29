@@ -511,4 +511,52 @@ describe('סבב שינוי 2: שם המזכירה, בקשה של עובד למ�
     const d = await wa(M1_WA, 'תשלחי הודעה ללקוח שההזמנה מוכנה', { own: 'mgr' });
     assert.equal(d.r.reply, require('../functions/lib/sec-wa').MGR_FIXED.act);
   });
+  it('תיקון בודק 1: בקשה שנמחקה ונוצרה מחדש באותו מזהה – "שלח לנתי" בלי פרטי החזרה של השולח הקודם', async () => {
+    REQ_ON = true; MODEL = FEAT;
+    await wa(E1_WA, 'אפשר מסך לחופשות?');
+    const [ar] = await coll(`b/${A}/appreq`);
+    await prep((d) => d.doc(`b/${A}/appreq/${ar.id}`).delete());
+    await put(`b/${A}/appreq/${ar.id}`, { uid: E2, by: 'רון', txt: 'כפתור הדפסה', t: Date.now() + 5, st: 'new', np: 0 });
+    const f = await qcall(M1, { op: 'fwd', id: ar.id }, { push });
+    assert.ok(f.ok, f.msg);
+    const q = await get('sec_appq/' + f.r.id);
+    assert.equal(q.ch, ''); assert.equal(q.to, ''); assert.equal(q.uid, E2);
+    SENT = [];
+    const r = await qcall(SUPER, { op: 'decide', id: f.r.id, ok: true }, { send, token: 'tok' });
+    assert.equal(r.r.item.sent, 'off'); assert.equal(SENT.length, 0, 'לא נשלח לעובד אחר');
+  });
+  it('תיקון בודק 4: "שלח לנתי" שנכשל באמצע – לחיצה חוזרת משלימה את אותו פריט, בלי כפילות', async () => {
+    REQ_ON = true; MODEL = FEAT;
+    await wa(E1_WA, 'אפשר מסך לחופשות?');
+    await wa(E1_WA, '', { type: 'other', media: { id: 'mz', mime: 'image/jpeg', fn: '' } });
+    const [ar] = await coll(`b/${A}/appreq`);
+    const f1 = await qcall(M1, { op: 'fwd', id: ar.id }, { push, fwFail: true });
+    assert.equal(f1.ok, false);
+    const f2 = await qcall(M1, { op: 'fwd', id: ar.id }, { push });
+    assert.ok(f2.ok, f2.msg); assert.ok(!f2.r.dup);
+    const L = await coll('sec_appq');
+    assert.equal(L.length, 1); assert.equal(L[0].ni, 1); assert.equal(L[0].to, E1_WA);
+    assert.ok((await get(`b/${A}/appreq/${ar.id}`)).fw > 0, 'הבקשה סומנה "נשלחה לנתי"');
+    assert.ok((await qcall(M1, { op: 'fwd', id: ar.id })).r.dup);
+  });
+  it('תיקון בודק 2: ממספר המנהל, בקשת יומן בזמן שיש בקשה ממתינה – ליומן כרגיל, בלי מודל הצוות ובלי פריט לנתי', async () => {
+    MODEL = FEAT;
+    await wa(M1_WA, 'תוסיפו לאפליקציה כפתור לייצוא לאקסל', { own: 'mgr' });
+    AI_LOG.length = 0;
+    const c = await wa(M1_WA, 'תזכירי לי מחר ב-10:00 להתקשר לספק', { own: 'mgr' });
+    assert.equal(c.r.staff, undefined); assert.ok(!AI_LOG.includes('SEC-CHAT-V1 STAFF')); assert.ok(AI_LOG.some((x) => x.includes('WA-MGR')));
+    assert.equal((await coll('sec_appq')).length, 0);
+  });
+  it('תיקון בודק 3: צילום ממספר המנהל מיד אחרי "כן" – מצטרף לפריט; אחרי 15 דקות – לתור החשבוניות כמו היום', async () => {
+    MODEL = FEAT;
+    await wa(M1_WA, 'תוסיפו לאפליקציה כפתור לייצוא לאקסל', { own: 'mgr' });
+    await wa(M1_WA, 'כן', { own: 'mgr' });
+    const a = await wa(M1_WA, '', { own: 'mgr', type: 'other', media: { id: 'mm1', mime: 'image/jpeg', fn: '' } });
+    assert.equal(a.r.staff, 'more'); assert.equal(a.r.reply, S.HELLO + '\n\n' + S.MORE);
+    const [q] = await coll('sec_appq');
+    assert.equal(q.ni, 1); assert.equal((await coll(`b/${A}/sec_inv`)).length, 0);
+    const b = await wa(M1_WA, '', { own: 'mgr', type: 'other', media: { id: 'mm2', mime: 'image/jpeg', fn: '' }, now: Date.now() + 16 * 60e3 });
+    assert.equal(b.r.staff, undefined); assert.equal(b.r.intent, 'inv');
+    assert.equal((await coll(`b/${A}/sec_inv`)).length, 1); assert.equal((await get('sec_appq/' + q.id)).ni, 1);
+  });
 });

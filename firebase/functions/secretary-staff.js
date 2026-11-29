@@ -18,7 +18,8 @@
 //     פרטי הקשר לתשובה (ערוץ, מספר / מייל) – בצד השרת בלבד: sec_stq/a{מזהה הבקשה} { arc:{...} } (appreq גלוי לכל הצוות).
 //     עסק בלי התוספת "בקשות לעדכון האפליקציה" – כמו קודם, ישר לתור של נתי.
 //   • מנהל שמבקש משהו שלא קיים → הנוסח הקבוע S.NOEX, וההודעה הבאה שלו (בתוך S.PEND_MS): "כן" / פירוט → פריט בתור של נתי; "לא" → לא נשלח; אחר → הזרימה הקיימת.
-//   • o.only:'feat' (ווצאפ ממספר המנהל): רק המסלול הזה; כל השאר – { pass } (היומן ממשיך כמו היום). o.pendOnly – בלי פנייה למודל כשאין בקשה ממתינה
+//   • o.only:'feat' (ווצאפ ממספר המנהל): רק המסלול הזה; כל השאר – { pass } (היומן ממשיך כמו היום). o.pendOnly – בלי פנייה למודל כשאין בקשה ממתינה;
+//     o.ynOnly – רק "כן"/"לא" (בקשת יומן); צילום בלי טקסט – לבקשה שנפתחה לפני פחות מ-o.imgMs (אחרת לתור החשבוניות)
 
 const logger = require('firebase-functions/logger');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
@@ -142,7 +143,8 @@ async function run(db, m, o) {
   const st = ss.data() || {};
   const hello = S.helloOf(cs.exists ? cs.data() : null, scope.bizId || '');
   const isAdm = m.who.role === 'admin', only = o.only === 'feat';
-  const open = !only && typeof st.q === 'string' && st.q && Number(st.qUntil) > now ? st.q : '';
+  // only:'feat' (מספר המנהל): פריט פתוח רק לצילום בלי טקסט (תיקון בודק, ליקוי 3), בחלון o.imgMs
+  const open = (!only || !String(m.text || '').trim()) && typeof st.q === 'string' && st.q && Number(st.qUntil) > now ? st.q : '';
   const openReq = open && st.qK === 'req' ? open : '';
   const pend = isAdm && typeof st.pq === 'string' && st.pq && Number(st.pqUntil) > now ? st.pq : '';
   const text = S.clean(m.text, S.TXT_MAX);
@@ -158,7 +160,7 @@ async function run(db, m, o) {
   };
   // רק תמונה, בלי טקסט: צילום מסך לבקשה פתוחה שנפתחה לפני פחות מ-IMG_MS; אחרת – הזרימה הקיימת (חשבונית לתור החשבוניות). בקשה ממתינה של מנהל לא נצרכת
   if (!text) {
-    if (!openReq || !m.imgs || !(now - (Number(st.qT) || 0) < IMG_MS)) return { pass: true };
+    if (!openReq || !m.imgs || !(now - (Number(st.qT) || 0) < (o.imgMs || IMG_MS))) return { pass: true };
     return (await more(true)) || { pass: true };
   }
   if (only && o.pendOnly && !pend) return { pass: true };
@@ -175,6 +177,8 @@ async function run(db, m, o) {
     if (yn === 'yes') return toNati(pend);
     if (yn === 'no') { const r = await say(S.NOEX_NO, 'staffNoexNo'); return { handled: true, kind: 'noexNo', sent: !!r.sent, att: false }; }
   }
+  // תיקון בודק (ליקוי 2): בקשת יומן ממספר המנהל – רק "כן"/"לא" מטופלים כאן; כל השאר ליומן כרגיל, בלי מודל הצוות
+  if (o.ynOnly) return { pass: true };
   const tt = S.turnsOf(text);
   const ar = await o.cost(() => (o.ai || AI.chat)({ tier: 'fast', system: S.SYS, turns: tt.turns, tools: S.DECL, timeoutMs: 30000 }));
   if (ar.saving) return { pass: true, saving: true };

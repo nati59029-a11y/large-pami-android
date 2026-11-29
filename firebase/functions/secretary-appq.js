@@ -74,26 +74,36 @@ async function fwd(request, input, o) {
   if (!as.exists) throw new HttpsError('not-found', 'הבקשה לא נמצאה', { reason: 'not-found' });
   const a = as.data();
   if (a.fw) return { ok: true, dup: true, fw: a.fw };
-  const c = cs.exists && cs.get('arc') && typeof cs.get('arc') === 'object' ? cs.get('arc') : {};
-  const qid = 'f' + require('node:crypto').createHash('sha256').update(who.bizId + '|' + id, 'utf8').digest('hex').slice(0, 30);
+  // תיקון בודק (סבב 1, ליקוי 1): פרטי החזרה רק אם הם שייכים לבקשה הזו בדיוק – נוצרה ע"י המזכירה, אותו שולח ואותו זמן יצירה.
+  // בקשה שנמחקה ונוצרה מחדש באותו מזהה – בלי ערוץ חוזר (לא שולחים לעובד אחר)
+  const c0 = cs.exists && cs.get('arc') && typeof cs.get('arc') === 'object' ? cs.get('arc') : null;
+  const c = c0 && a.src === 'sec' && c0.uid === a.uid && Number(cs.get('t')) === Number(a.t) ? c0 : {};
+  // המזהה כולל את זמן היצירה – בקשה חדשה באותו מזהה מקבלת פריט חדש
+  const qid = 'f' + require('node:crypto').createHash('sha256').update(who.bizId + '|' + id + '|' + (Number(a.t) || 0), 'utf8').digest('hex').slice(0, 30);
   const ref = fs.doc('sec_appq/' + qid);
   const doc = { biz: who.bizId, bizName: String((who.biz && who.biz.name) || '').slice(0, 60), ch: ['wa', 'mail'].includes(c.ch) ? c.ch : '', to: typeof c.to === 'string' ? c.to.slice(0, 300) : '',
     name: S.clean(a.by || '', 80), uid: typeof a.uid === 'string' ? a.uid : '', role: c.role === 'admin' ? 'admin' : 'worker', k: 'req', txt: S.clean(a.txt || '', S.TXT_MAX), more: [], ni: 0, st: 'open',
     t: now, upd: now, in: typeof c.in === 'string' ? c.in : '', ar0: id, fwBy: who.uid };
   for (const f of ['box', 'thr', 'mid', 'subj', 'pnid']) if (typeof c[f] === 'string' && c[f]) doc[f] = c[f].slice(0, 300);
+  // תיקון בודק: לחיצה חוזרת אחרי כשל באמצע – ממשיכים את אותו פריט (בלי כפילות) עד שהבקשה מסומנת fw
+  let fresh = true;
   try { await ref.create(doc); } catch (e) {
-    if (e && (e.code === 6 || /ALREADY_EXISTS/.test(String(e.message)))) return { ok: true, dup: true };
-    throw e;
+    if (!(e && (e.code === 6 || /ALREADY_EXISTS/.test(String(e.message))))) throw e;
+    fresh = false;
   }
-  // הצילומים של הבקשה (כמו באפליקציה: PAGES מפוצל ל-p/{k}) → img/{n} של הפריט
-  let all = '';
-  for (let k = 0; k < Math.min(Number(a.np) || 0, NP_MAX); k++) { const p = await arRef.collection('p').doc(String(k)).get(); all += p.exists ? String(p.get('data') || '') : ''; }
-  const imgs = S.unpack(all).filter(S.imgOk).slice(0, S.IMG_MAX);
-  for (const [i, data] of imgs.entries()) await ref.collection('img').doc(String(i)).set({ data });
-  if (imgs.length) await ref.update({ ni: imgs.length });
+  if (o.fwFail) throw new Error('test'); // בדיקות בלבד: כשל אחרי יצירת הפריט
+  const cur = fresh ? 0 : Number((await ref.get()).get('ni')) || 0;
+  if (!cur) {
+    // הצילומים של הבקשה (כמו באפליקציה: PAGES מפוצל ל-p/{k}) → img/{n} של הפריט
+    let all = '';
+    for (let k = 0; k < Math.min(Number(a.np) || 0, NP_MAX); k++) { const p = await arRef.collection('p').doc(String(k)).get(); all += p.exists ? String(p.get('data') || '') : ''; }
+    const imgs = S.unpack(all).filter(S.imgOk).slice(0, S.IMG_MAX);
+    for (const [i, data] of imgs.entries()) await ref.collection('img').doc(String(i)).set({ data });
+    if (imgs.length) await ref.update({ ni: imgs.length });
+  }
   await arRef.update({ fw: now, fwBy: who.uid });
   await fs.collection(who.bizId === T.BIZ0 ? 'audit' : `b/${who.bizId}/audit`).doc().set({ by: who.uid, t: now, act: 'secAppQFwd', note: 'appreq:' + id + ':' + qid }).catch(() => {});
-  await require('./secretary-staff')._core.pushSuper(qid, doc, o);
+  if (fresh) await require('./secretary-staff')._core.pushSuper(qid, doc, o);
   return { ok: true, id: qid, fw: now };
 }
 async function unhook(x, id) {
