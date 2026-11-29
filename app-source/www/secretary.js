@@ -84,7 +84,7 @@ const ACTS={consent:'אישור תנאי השימוש',setup:'הגדרת שם ו
  factAdd:'נשמרה עובדה',factOk:'אושרה עובדה שהמזכירה הציעה',factNo:'בוטלה הצעה לעובדה',factEdit:'עובדה נערכה',factDel:'עובדה נמחקה',fixed:'עודכנו פרטים קבועים',price:'הועלה מחירון',priceDel:'המחירון נמחק',
  sensRead:'צפייה במידע הרגיש',sensTool:'המזכירה קראה מידע רגיש',sensAdd:'נשמר מידע רגיש',sensEdit:'מידע רגיש נערך',sensDel:'מידע רגיש נמחק',
  ruleAdd:'נוספה תשובה מוכנה',ruleEdit:'תשובה מוכנה נערכה',ruleDel:'תשובה מוכנה נמחקה',bank:'נענתה שאלה מתשובה מוכנה (בלי AI)',import:'ייבוא מהמזכירה הקודמת',
- permSet:'שונתה הרשאה של גיטי (מסך הרשאות)',permOnce:'נענתה שאלת הרשאה – רק הפעם',permUnset:'הרשאה של גיטי חזרה ל"טרם הוגדר"',permAsk:'גיטי שאלה על הרשאה לסוג פעולה חדש',permBlock:'פעולה נחסמה לפי מסך ההרשאות (לא נוצר כלום)', grpOn:'קבוצה פנימית נפתחה לקריאה של גיטי',cmtNew:'זוהתה התחייבות בהודעה (הצעה לאישור)',cmtOk:'אושרה התחייבות – נפתחה משימה / נקבעה תזכורת',cmtNo:'נדחתה הצעת התחייבות',cmtOn:'זיהוי התחייבויות הופעל',cmtOff:'זיהוי התחייבויות כובה',cmtCap:'זיהוי התחייבויות הגיע לתקרה היומית',grpOff:'קבוצה פנימית נסגרה לגיטי',tkpOk:'נפתחה משימה / נקבעה תזכורת מהצעה בשיחה',tkpNo:'בוטלה הצעה למשימה / תזכורת',calAdd:'נוסף אירוע ביומן',calOk:'אושר אירוע שהמזכירה הציעה',calNo:'בוטלה הצעה לאירוע',calEdit:'אירוע נערך',calDel:'אירוע נמחק',calWe:'שונתה הגדרת פגישות בשישי/שבת/חג',
+ permSet:'שונתה הרשאה של גיטי (מסך הרשאות)',permOnce:'נענתה שאלת הרשאה – רק הפעם',permUnset:'הרשאה של גיטי חזרה ל"טרם הוגדר"',permAsk:'גיטי שאלה על הרשאה לסוג פעולה חדש',permBlock:'פעולה נחסמה לפי מסך ההרשאות (לא נוצר כלום)', grpOn:'קבוצה פנימית נפתחה לקריאה של גיטי',cmtNew:'זוהתה התחייבות בהודעה (הצעה לאישור)',cmtOk:'אושרה התחייבות – נפתחה משימה / נקבעה תזכורת',cmtNo:'נדחתה הצעת התחייבות',cmtOn:'זיהוי התחייבויות הופעל',cmtOff:'זיהוי התחייבויות כובה',mrqOn:'שיחות בירור עם מנהלים הופעלו',mrqOff:'שיחות בירור עם מנהלים כובו',cmtCap:'זיהוי התחייבויות הגיע לתקרה היומית',grpOff:'קבוצה פנימית נסגרה לגיטי',tkpOk:'נפתחה משימה / נקבעה תזכורת מהצעה בשיחה',tkpNo:'בוטלה הצעה למשימה / תזכורת',calAdd:'נוסף אירוע ביומן',calOk:'אושר אירוע שהמזכירה הציעה',calNo:'בוטלה הצעה לאירוע',calEdit:'אירוע נערך',calDel:'אירוע נמחק',calWe:'שונתה הגדרת פגישות בשישי/שבת/חג',
  notify:'שונו הגדרות ההתראות והדוחות',remDone:'תזכורת סומנה כטופלה',remReps:'שונה מספר החזרות בתזכורת',remSnooze:'נקבע "תזכירי לי שוב" להתראה',empAlert:'התראה על עובד',report:'נוצר דוח',insightDone:'תובנה סומנה כטופלה',histAsk:'בקשה למחוק היסטוריה',histDel:'ההיסטוריה נמחקה',retention:'ניקוי אוטומטי לפי מדיניות השמירה'};
 const tm=t=>{if(!t)return '';const d=new Date(t);return d.toLocaleDateString('he-IL',{day:'numeric',month:'numeric',year:'2-digit'})+' '+d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})};
 V.sec=()=>{const T='המזכירה';
@@ -282,10 +282,19 @@ function setH(S){return `<div class="card"><b>מראה הכספים בענן</b>
  ${typeof window.__secGrpSetH==='function'?window.__secGrpSetH():''/* 23.11.2026: קבוצות פנימיות שגיטי רשאית לקרוא – sec-comm.js */}
  ${idnH(S)}
  ${typeof window.__secCmtSetH==='function'?window.__secCmtSetH():''/* 24.11.2026: זיהוי התחייבויות – sec-cmt.js */}
+ ${mrqSetH(S)}
  ${typeof window.__secPermSetH==='function'?window.__secPermSetH():''/* 24.11.2026 (סבב 4 חלק א): הרשאות לכל מנהל – sec-perm.js */}
  ${ntH(S)}
  <button class="btn g w" data-a="secEdit" style="margin-top:10px">שינוי שם ואופן פנייה</button><button class="btn g w" data-a="secSetX" style="margin-top:8px">חזרה לשיחה</button>
  <div class="sec"><h3>יומן פעולות</h3></div><div class="card"><p class="note" style="margin:0 0 8px">היומן המלא: חיפוש, סינון לפי סוג ותאריך, ופירוט לכל פעולה.</p><button class="btn w" data-a="hubLog" style="min-height:44px">פתיחת יומן הפעולות המלא</button></div>`}
+/* 29.11.2026 (בקשות מנהלים לעדכון האפליקציה, שלב 4): מתג שיחות הבירור עם מנהלים (sec_cfg/main.mrq, secPrefs op:'mrqOn'). שרת ישן (בלי S.mrq) – בלי הכרטיס */
+function mrqSetH(S){const s=S&&S.mrq;if(!s||typeof s!=='object')return '';
+ return `<div class="card" id="secMrqSet" style="margin-top:8px"><b>בקשות מנהלים לעדכון האפליקציה</b>
+ <p class="note" style="margin:4px 0 8px">כשפעיל, מנהל שמבקש שינוי או תוספת באפליקציה, או מדווח על תקלה, מקבל מגיטי שאלות בירור באותו ערוץ שבו פנה (מייל או ווצאפ). בתוספת – הסיכום מגיע לבעל העסק לבדיקת אפשרות ועלות, ורק אחרי תשובתו גיטי ממשיכה לפירוט. בתקלה – דוח תקלה מועבר מיד לטיפול. גיטי לא מבטיחה מחיר, מועד או ביצוע. נספר בתקרת העלות של המזכירה.</p>
+ <label class="chip" style="min-height:44px;width:100%;justify-content:flex-start"><input type="checkbox" data-c="mrqOn"${s.on?' checked':''}${s.edit?'':' disabled'}> פעיל</label>${s.edit?'':'<p class="note" style="margin:6px 0 0">רק מנהל בלי הגבלת סניפים יכול לשנות.</p>'}</div>`}
+CHG.mrqOn=async el=>{const on=!!el.checked;el.disabled=true;
+ try{await fnCall('secPrefs',{op:'mrqOn',on});if(X.st&&X.st.mrq)X.st.mrq.on=on;toast(on?'✓ שיחות הבירור עם מנהלים פעילות':'✓ שיחות הבירור עם מנהלים כבויות')}
+ catch(e){el.checked=!on;toast(e&&e.message||'השמירה נכשלה')}finally{el.disabled=false}};
 ACT.secSet=()=>{X.set=1;rerender()};
 CHG.secWe=async el=>{const v=el.value;try{await fnCall('secPrefs',{op:'calWe',v});X.st.we=v;toast('נשמר')}catch(e){err(e);rerender()}};
 ACT.secSetX=()=>{X.set=0;rerender()};

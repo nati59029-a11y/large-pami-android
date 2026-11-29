@@ -4,6 +4,10 @@
 //   kick   – "העבר לבקשות לעדכון האפליקציה" (secMail toReq) – הרשומות כבר נוצרו; שאלה ראשונה.
 //   onMsg  – הודעה נוספת של המנהל בשיחה פעילה (ניתוב: מייל – אותו שרשור, אותה כתובת, מאומת, אותו מנהל; ווצאפ – sec_stq.mr).
 //   appq   – פעולות בעל העסק (secAppQ op:'mr', מנהל־על בלבד): preview / ownReply (התשובה שלו נשלחת כמו שהיא בתוך פתיחה וסיום קבועים) / ready / setTyp.
+//            שלב 3: approve (wait → build) / back (own/wait/build/fix → clar או spec, עם הערה; גיטי שולחת שאלת המשך) / rej (נוסח קבוע; ההערה רק עם tell; quiet – בלי הודעה) /
+//            stop / resume (ידני) / resend (ההודעה האחרונה שלא נשלחה) / conv (היסטוריה, עד 60). get – גם המסמך (docTxt).
+//            פעולה עם הודעה למנהל: קודם שליחה, ורק אחרי שליחה מוצלחת המעבר. לא נשלח – נשאר באותו מצב עם pend, ו-resend משלים את המעבר.
+//   mirror – פריט בתור של בעל העסק (sec_appq בשורש, מזהה קבוע mr_<biz>_<id>, k:'mr', mrSt) – לתצוגה ולמיון בלבד; מתעדכן בכל מעבר. הפעולות – רק דרך op:'mr'.
 //   idle   – secDaily: בלי מענה 7 ימים בשלבי גיטי והמנהל → הופסק (בלי הודעה למנהל).
 // מכונת המצבים: clar → own (תוספת) | fix (תקלה); own → spec | rej; spec → conf → wait (או conf → spec בתיקון); fix/build → done; כל מצב לא סופי → stop.
 // כל מעבר בטרנזקציה שבודקת st + v. תשובה אחת לכל הודעה נכנסת (m/i<מזהה ההודעה> נוצר פעם אחת + autoAt של הערוץ). כל שליחה לבד עוברת את בדיקות הערוץ
@@ -46,10 +50,26 @@ const WHY_HE = { stop: '"עצור הכל" פעיל', out: 'ניסוח של גי�
 async function helloOf(db) { const c = await db.doc('sec_cfg/main').get(); return S.helloOf(c.exists ? c.data() : null, bizId()); }
 // התראה לבעל העסק (כל מנהלי־העל) – דרך pushSuper הקיים
 async function push(rid, c, title, o) {
+  await mirror(T.tdb(), rid, Date.now());
   return require('./secretary-staff')._core.pushSuper('mr_' + (bizId() || T.BIZ0) + '_' + rid,
     { title, k: 'mr', biz: bizId(), bizName: c.obName || bizName(), name: c.name || 'מנהל', txt: c.subj || '' }, o || {});
 }
-const arSet = (db, c, up) => (c.ar ? db.doc('appreq/' + c.ar).update(up).catch((e) => logger.warn('secretary-mrq: appreq update failed', { code: e && e.code })) : null);
+// שלב 4: מראה בתור של בעל העסק (sec_appq בשורש – סגור, רק secAppQ). נקרא אחרי כל מעבר; תקלה כאן לא עוצרת את הזרימה
+async function mirror(db, rid, now) {
+  try {
+    const c = await peek(db, rid);
+    if (!c) return;
+    const b = bizId() || T.BIZ0;
+    await require('firebase-admin/firestore').getFirestore().doc('sec_appq/mr_' + b + '_' + rid).set({ k: 'mr', mr: rid, biz: b, bizName: c.obName || bizName(), ch: c.ch || '', to: c.to || '',
+      name: c.name || '', uid: c.uid || '', role: 'admin', txt: String(c.subj || '').slice(0, 200), mrSt: c.st, typ: c.typ || '', st: Q.END_ST.includes(c.st) ? 'closed' : 'open', t: Number(c.t) || now, upd: now }, { merge: true });
+  } catch (e) { logger.warn('secretary-mrq: mirror failed', { code: e && e.code }); }
+}
+const arSet = async (db, c, up) => {
+  if (!c.ar) return null;
+  await db.doc('appreq/' + c.ar).update(up).catch((e) => logger.warn('secretary-mrq: appreq update failed', { code: e && e.code }));
+  if (up.ms) await mirror(db, c.ar, Date.now());
+  return null;
+};
 // ווצאפ: ההודעות הבאות של המנהל מנותבות לשיחה (sec_stq.mr) – עד IDLE_MS מהפעילות האחרונה
 async function route(db, rid, c, now, on) {
   if (c.ch !== 'wa' || !c.to) return;
@@ -85,12 +105,13 @@ async function pause(db, rid, why, o, now) {
 }
 // שליחה בתגובה להודעה נכנסת (o.send של הערוץ: "עצור הכל", תיבה, מכסה, פעם אחת להודעה). לא נשלח → השהיה
 async function sendG(db, rid, body, kind, ph, o, now) {
-  const r = (await o.send((await helloOf(db)) + '\n\n' + body, kind)) || {};
+  const full = (await helloOf(db)) + '\n\n' + body;
+  const r = (await o.send(full, kind)) || {};
   const no = Array.isArray(r.no) ? r.no : [];
-  const sent = r.sent ? 'sent' : r.dup || no.includes('dup') ? 'dup' : r.stopped || no.includes('stop') ? 'stop' : r.limit || no.includes('out') ? 'limit' : r.fail ? 'fail' : 'off';
+  const sent = typeof r.st === 'string' ? r.st : r.sent ? 'sent' : r.dup || no.includes('dup') ? 'dup' : r.stopped || no.includes('stop') ? 'stop' : r.limit || no.includes('out') ? 'limit' : r.fail ? 'fail' : 'off';
   const ref = db.doc('sec_mrq/' + rid);
   await ref.collection('m').doc().set({ r: 'g', t: now, text: body.slice(0, 2000), ph, sent });
-  await ref.update({ sent, upd: now });
+  await ref.update({ sent, msg: full.slice(0, 3000), upd: now });
   if (sent !== 'sent' && sent !== 'dup') await pause(db, rid, sent === 'stop' ? 'stop' : 'send', o, now);
   return sent;
 }
@@ -136,9 +157,10 @@ async function turn(db, rid, o, now, msg) {
   }
   if (ar && ar.saving) { await pause(db, rid, 'saving', o, now); return held(); }
   const p = Q.parse(ar);
+  if (o.back && p.ok) p.done = false; // שלב 3: אחרי "החזר עם הערה" – שאלת המשך אחת (בלי מעבר מיד)
   if (p.ok && msg !== null && !p.rel) return { pass: true, rel: false };
   if (!p.ok) { await log(db, 'mrqBlock', rid, p.why); await pause(db, rid, p.why, o, now); return p.why === 'model' ? held() : H(rid, false, { st: 'stop' }); }
-  const force = rounds + 1 >= Q.ROUNDS_MAX[ph] || (msg !== null && Q.isEnd(msg));
+  const force = !o.back && (rounds + 1 >= Q.ROUNDS_MAX[ph] || (msg !== null && Q.isEnd(msg)));
   // סוג הבקשה: גיטי מסווגת; בספק – שואלת את המנהל (נוסח קבוע). בסוף הסבבים בלי סוג – תוספת (בעל העסק יכול להעביר)
   let typ = c.typ || '', ask = false;
   if (!typ && ph === 'clar') { if (p.typ === 'bug' || p.typ === 'feat') typ = p.typ; else if (force) typ = 'feat'; else ask = true; }
@@ -277,20 +299,25 @@ async function toWait(db, rid, c, o, now) {
 const bad = (reason, message) => new HttpsError('invalid-argument', message, { reason });
 const pre = (reason, message) => new HttpsError('failed-precondition', message, { reason });
 // שליחה בלחיצה של בעל העסק – כמו תשובה בתור ("עצור הכל" לא חוסם; ווצאפ – רק בחלון 24 השעות, אחרת 'window'). היעד – sec_mrq.to בלבד
-async function outSend(db, c, body, now, o) {
-  const full = (await helloOf(db)) + '\n\n' + body;
+async function outSend(db, c, body, now, o) { return outRaw(db, c, (await helloOf(db)) + '\n\n' + body, now, o); }
+async function outRaw(db, c, full, now, o) {
   const it = { to: c.to, box: c.box, subj: c.subj, mid: c.mid, thr: c.thr, in: c.in0 };
   const r = c.ch === 'wa' ? await require('./secretary-wa')._core.appqReply(db, it, full, now, o) : await (o.mail || require('./secretary-google')._core.appqReply)(db, it, full, now, o);
   return r || 'off';
 }
-async function ownAct(db, uid, rid, input, o) {
-  const now = Date.now();
-  const ref = db.doc('sec_mrq/' + rid);
-  const c = await peek(db, rid);
-  if (!c) throw new HttpsError('not-found', 'הבקשה לא נמצאה', { reason: 'not-found' });
+// מצב לחזרה אחרי "המשך": רק מצב לא סופי שהיה לפני ההשהיה
+const RESUME_ST = ['clar', 'spec', 'conf', 'own', 'wait', 'build', 'fix'];
+const arStOf = (st) => (['build', 'fix'].includes(st) ? 'doing' : 'new');
+// ערוץ השליחה לשאלת ההמשך אחרי back (לחיצה של בעל העסק): מונה העלות של הערוץ + שליחה כמו תשובה בתור (ווצאפ – רק בחלון 24 השעות, אחרת 'window')
+function backO(db, c, now, o) {
+  const WAc = require('./secretary-wa')._core, GGc = require('./secretary-google')._core;
+  return Object.assign({}, o, { now, back: true,
+    cost: o.cost || ((fn) => (c.ch === 'wa' ? WAc.withCost(db, { now }, fn) : GGc.mailCost(db, fn))),
+    send: async (full) => { const st = await outRaw(db, c, full, now, o); return { st }; } });
+}
+// המעבר שפעולה של בעל העסק מבקשת: { next, body, up, ar } (או { preview, body }). זורק אם המעבר לא חוקי. משמש גם ל"שלח שוב" של פעולה שעוד לא הושלמה (pend)
+function plan(c, rid, input, uid, now) {
   const act = input.act;
-  if (act === 'get') return { ok: true, mr: { id: rid, st: c.st, typ: c.typ || '', v: c.v, name: c.name, subj: c.subj, ch: c.ch, brief: c.brief || '', docTxt: c.docTxt || '', own: c.own || null, sent: c.sent || '', stopWhy: c.stopWhy || '' } };
-  if (input.v !== c.v) throw pre('stale', 'הבקשה השתנתה בינתיים – רעננו ונסו שוב');
   let next, body = '', up = {}, ar = {};
   if (act === 'preview' || act === 'ownReply') {
     if (c.st !== 'own') throw pre('bad-st', 'אפשר לענות רק כשהבקשה ממתינה לתשובה שלך');
@@ -298,15 +325,38 @@ async function ownAct(db, uid, rid, input, o) {
     if (!text) throw bad('bad-text', 'כתבו תשובה');
     if (!kind) throw bad('bad-kind', 'בחרו סוג תשובה');
     body = Q.ownMsg(text, kind);
-    if (act === 'preview') return { ok: true, text: (await helloOf(db)) + '\n\n' + body };
+    if (act === 'preview') return { preview: true, body };
     next = kind === 'no' ? 'rej' : 'spec'; // "אחר" – ממשיך לאפיון (החלטת המשתמש, סבב 2)
     up = { own: { kind, text, at: now, by: uid } };
     if (next === 'spec') Object.assign(up, { ph: 'spec', 'rounds.spec': 0 });
     ar = next === 'rej' ? { ms: 'rej', st: 'rej' } : { ms: 'spec' };
+  } else if (act === 'approve') {
+    if (c.st !== 'wait') throw pre('bad-st', 'אפשר לאשר לבנייה רק מסמך שממתין לאישור');
+    next = 'build'; body = Q.TXT.build; ar = { ms: 'build', st: 'doing' };
   } else if (act === 'ready') {
     if (!['fix', 'build'].includes(c.st)) throw pre('bad-st', 'אפשר לסמן "מוכן" רק בתקלה בטיפול או בבקשה בבנייה');
     const note = S.clean(input.note || '', 300);
     next = 'done'; body = (c.typ === 'bug' ? Q.TXT.fixed : Q.TXT.ready) + (note ? '\n' + note : ''); up = { rdy: { at: now, note } }; ar = { ms: 'done', st: 'done' };
+  } else if (act === 'back') {
+    if (!Q.OWN_ST.includes(c.st)) throw pre('bad-st', 'אפשר להחזיר רק בקשה שממתינה לך');
+    const note = S.clean(input.note || '', 300);
+    if (!note) throw bad('bad-note', 'כתבו הערה – מה עוד צריך לברר');
+    next = c.st === 'own' || c.st === 'fix' ? 'clar' : (c.ph === 'spec' ? 'spec' : 'clar');
+    const rn = Number((c.rounds || {})[next]) || 0;
+    up = { note, ph: next, ['rounds.' + next]: Math.max(0, Math.min(rn, Q.ROUNDS_MAX[next] - 2)) }; // לפחות 2 סבבים נוספים
+    ar = { ms: next, st: 'new' };
+  } else if (act === 'rej') {
+    if (['done', 'rej'].includes(c.st)) throw pre('bad-st', 'הבקשה כבר סגורה');
+    const note = S.clean(input.note || '', 300);
+    next = 'rej'; up = { note };
+    if (input.quiet !== true) body = Q.TXT.rej + (input.tell === true && note ? '\n' + note : '');
+    ar = { ms: 'rej', st: 'rej' };
+  } else if (act === 'stop') {
+    if (Q.END_ST.includes(c.st)) throw pre('bad-st', 'הבקשה כבר סגורה או מושהית');
+    next = 'stop'; up = { prev: c.st, stopWhy: 'manual' }; ar = { ms: 'stop' };
+  } else if (act === 'resume') {
+    if (c.st !== 'stop' || !RESUME_ST.includes(c.prev)) throw pre('bad-st', 'אין למה לחזור – אפשר רק לסגור');
+    next = c.prev; up = { stopWhy: FieldValue.delete(), sus: 0 }; ar = { ms: next, st: arStOf(next) };
   } else if (act === 'setTyp') {
     const typ = ['bug', 'feat'].includes(input.typ) ? input.typ : '';
     if (!typ || typ === c.typ) throw bad('bad-typ', 'סוג לא תקין');
@@ -318,24 +368,102 @@ async function ownAct(db, uid, rid, input, o) {
     } else if (c.st === 'fix') { next = 'own'; up.brief = c.brief || c.docTxt || ''; ar = { ms: 'own', st: 'new' }; }
     else next = c.st;
   } else throw bad('bad-act', 'פעולה לא מוכרת');
+  return { next, body, up, ar };
+}
+async function ownAct(db, uid, rid, input, o) {
+  const now = Date.now();
+  const ref = db.doc('sec_mrq/' + rid);
+  const c = await peek(db, rid);
+  if (!c) throw new HttpsError('not-found', 'הבקשה לא נמצאה', { reason: 'not-found' });
+  const act = input.act;
+  if (act === 'get') {
+    return { ok: true, mr: { id: rid, st: c.st, typ: c.typ || '', v: c.v, name: c.name, subj: c.subj, ch: c.ch, brief: c.brief || '', docTxt: c.docTxt || '', own: c.own || null, sent: c.sent || '', stopWhy: c.stopWhy || '',
+      prev: c.prev || '', ph: c.ph || 'clar', note: c.note || '', rdy: c.rdy || null, t: Number(c.t) || 0, upd: Number(c.upd) || 0, open: Array.isArray(c.open) ? c.open.slice(0, 12) : [],
+      resend: !!c.msg && !['sent', 'dup', 'none', ''].includes(c.sent || ''), pend: !!(c.pend && c.pend.act), whyHe: c.st === 'stop' ? (WHY_HE[c.stopWhy] || (c.stopWhy === 'manual' ? 'נעצר ידנית' : '')) : '' } };
+  }
+  if (act === 'conv') { // היסטוריית השיחה (נטענת רק בלחיצה): עד 60 האחרונות
+    const s = await db.collection('sec_mrq/' + rid + '/m').orderBy('t', 'desc').limit(60).get();
+    return { ok: true, L: s.docs.map((d) => d.data()).reverse().map((m) => ({ r: ['m', 'g', 'o', 's'].includes(m.r) ? m.r : 's', t: Number(m.t) || 0, text: String(m.text || '').slice(0, 2000), sent: m.sent || '', sus: !!m.sus, rel: m.rel !== false })) };
+  }
+  if (input.v !== c.v) throw pre('stale', 'הבקשה השתנתה בינתיים – רעננו ונסו שוב');
+  if (act === 'resend') { // ההודעה האחרונה למנהל שלא נשלחה (למשל חלון 24 שעות בווצאפ) – אותו טקסט, לאותו יעד
+    if (!c.msg || ['sent', 'dup'].includes(c.sent)) throw pre('no-resend', 'אין הודעה לשליחה חוזרת');
+    if (c.pend && c.pend.act) { // פעולה של בעל העסק שעוד לא הושלמה כי ההודעה לא נשלחה – אחרי שליחה מוצלחת המעבר מושלם
+      const P = plan(c, rid, c.pend, c.pend.by || uid, now);
+      if (!(await lock(db, ref, c, now, {}))) throw pre('stale', 'הבקשה השתנתה בינתיים – רעננו ונסו שוב');
+      return finish(db, rid, Object.assign({}, c, { v: c.v + 1 }), c.pend.act, P, c.msg, now, o, true);
+    }
+    const sent = await outRaw(db, c, c.msg, now, o);
+    await ref.update({ sent, upd: now });
+    await log(db, 'mrqOwn', rid, 'resend:' + sent);
+    return { ok: true, st: c.st, v: c.v, sent, text: c.msg };
+  }
+  const P = plan(c, rid, input, uid, now);
+  if (P.preview) return { ok: true, text: (await helloOf(db)) + '\n\n' + P.body };
+  if (!P.body) { // בלי הודעה למנהל – המעבר מיד
+    const ok = await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists || s.get('st') !== c.st || s.get('v') !== c.v) return false;
+      tx.update(ref, Object.assign({}, P.up, { st: P.next, v: c.v + 1, upd: now, dec: FieldValue.arrayUnion({ act, at: now, by: uid }), pend: FieldValue.delete() }));
+      return true;
+    });
+    if (!ok) throw pre('stale', 'הבקשה השתנתה בינתיים – רעננו ונסו שוב');
+    if (act === 'back' || (act === 'rej' && P.up.note)) await ref.collection('m').doc().set({ r: 'o', t: now, text: P.up.note, ph: c.st, act });
+    await after(db, rid, c, act, P, now);
+    if (act === 'back') return askBack(db, rid, Object.assign({}, c, { v: c.v + 1 }), P, now, o);
+    return { ok: true, st: P.next, v: c.v + 1, sent: '', text: '' };
+  }
+  // יש הודעה למנהל: קודם שולחים (הגרסה מתקדמת כדי שלחיצה כפולה לא תשלח פעמיים), ורק אחרי שליחה מוצלחת עוברים שלב.
+  // לא נשלח ("עצור הכל" / 24 שעות / כשל) – הבקשה נשארת באותו מצב, מסומנת "לא נשלח", ו"שלח שוב" משלים את המעבר (pend)
+  const full = (await helloOf(db)) + '\n\n' + P.body;
+  const pend = { act, by: uid };
+  for (const k of ['text', 'kind', 'note', 'typ']) if (typeof input[k] === 'string') pend[k] = input[k].slice(0, 700);
+  for (const k of ['tell', 'quiet']) if (input[k] === true) pend[k] = true;
+  if (!(await lock(db, ref, c, now, { msg: full.slice(0, 3000), pend, dec: FieldValue.arrayUnion({ act, at: now, by: uid }) }))) throw pre('stale', 'הבקשה השתנתה בינתיים – רעננו ונסו שוב');
+  if (act === 'ownReply') await ref.collection('m').doc().set({ r: 'o', t: now, text: P.up.own.text, ph: 'own' });
+  if (act === 'back' || (act === 'rej' && P.up.note)) await ref.collection('m').doc().set({ r: 'o', t: now, text: P.up.note, ph: c.st, act });
+  return finish(db, rid, Object.assign({}, c, { v: c.v + 1 }), act, P, full, now, o, false);
+}
+// תפיסת הבקשה לשליחה: גרסה +1, sent:'wait' (בלי שינוי מצב)
+async function lock(db, ref, c, now, more) {
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists || s.get('st') !== c.st || s.get('v') !== c.v) return false;
+    tx.update(ref, Object.assign({ v: c.v + 1, upd: now, sent: 'wait' }, more));
+    return true;
+  });
+}
+// שליחה; הצליחה – המעבר (st, up, appreq, מראה, ניתוב); לא – נשאר במצב, sent = הסיבה
+async function finish(db, rid, c, act, P, full, now, o, re) {
+  const ref = db.doc('sec_mrq/' + rid);
+  const sent = await outRaw(db, c, full, now, o);
+  await ref.collection('m').doc().set({ r: 'g', t: now + 1, text: full.slice(0, 2000), ph: c.st, sent });
+  if (sent !== 'sent') {
+    await ref.update({ sent, upd: now });
+    await mirror(db, rid, now);
+    await log(db, 'mrqOwn', rid, act + ':' + c.st + ':' + sent + (re ? ':re' : ''));
+    return { ok: true, st: c.st, v: c.v, sent, text: full, pend: true };
+  }
   const ok = await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists || s.get('st') !== c.st || s.get('v') !== c.v) return false;
-    tx.update(ref, Object.assign(up, { st: next, v: c.v + 1, upd: now, dec: FieldValue.arrayUnion({ act, at: now, by: uid }) }, body ? { sent: 'wait' } : {}));
+    tx.update(ref, Object.assign({}, P.up, { st: P.next, v: c.v + 1, upd: now, sent, pend: FieldValue.delete() }));
     return true;
   });
-  if (!ok) throw pre('stale', 'הבקשה השתנתה בינתיים – רעננו ונסו שוב');
-  if (act === 'ownReply') await ref.collection('m').doc().set({ r: 'o', t: now, text: up.own.text, ph: 'own' });
-  let sent = '';
-  if (body) {
-    sent = await outSend(db, c, body, now, o);
-    await ref.collection('m').doc().set({ r: 'g', t: now + 1, text: body.slice(0, 2000), ph: c.st, sent });
-    await ref.update({ sent });
-  }
-  if (Object.keys(ar).length) await arSet(db, c, ar);
-  await route(db, rid, c, now, !Q.END_ST.includes(next));
-  await log(db, 'mrqOwn', rid, act + ':' + c.st + '>' + next + (sent ? ':' + sent : ''));
-  return { ok: true, st: next, v: c.v + 1, sent, text: body ? (await helloOf(db)) + '\n\n' + body : '' };
+  if (!ok) { await ref.update({ sent }); throw pre('stale', 'הבקשה השתנתה בינתיים – רעננו ונסו שוב'); }
+  await after(db, rid, c, act, P, now, sent);
+  return { ok: true, st: P.next, v: c.v + 1, sent, text: full };
+}
+// back: גיטי שולחת שאלת המשך אחת שנגזרת מההערה (המודל רואה אותה כ"הערת בעל העסק"). לא נשלחה – השיחה מושהית (כמו כל שאלה של גיטי) ובעל העסק מקבל התראה
+async function askBack(db, rid, c, P, now, o) {
+  const r = await turn(db, rid, backO(db, c, now, o), now, null);
+  const cv = await peek(db, rid);
+  return { ok: true, st: (cv && cv.st) || P.next, v: (cv && cv.v) || c.v, sent: (cv && cv.sent) || '', text: '', asked: !!(r && r.sent) };
+}
+async function after(db, rid, c, act, P, now, sent) {
+  if (Object.keys(P.ar).length) await arSet(db, c, P.ar); else await mirror(db, rid, now);
+  await route(db, rid, c, now, !Q.END_ST.includes(P.next));
+  await log(db, 'mrqOwn', rid, act + ':' + c.st + '>' + P.next + (sent ? ':' + sent : ''));
 }
 async function appq(uid, input, o) {
   const biz = typeof input.biz === 'string' && input.biz ? input.biz : T.BIZ0;

@@ -3383,6 +3383,7 @@ Object.defineProperty(exports, '_core', { enumerable: false, value: {
   formOf, formAsk, FM_DAY, // מילוי טפסים שלב 6
   access, appqReply, SECRETS, handleCb, prepConnect, finishConnect, mailHook, ingestBox, histStep, histInvStep, histFill, autoHist, HIST_INV_DAY, HIST_INV_RESERVE, saveMail, invFiles, MAIL_TRIES, requeueInvErr, mailInvRetry, INVQ_TRIES, INVQ_WAIT, INVQ_AGE, gTemp, acctInUse, HIST_PAGE, HIST_RUN, syncOne, syncAll, disconnectBox, disconnectCal, mailCfgOf, gcalOf, inIdOf, MAIL_SYS,
   mailDoc, draftBase, sendCore, glog, BIG_RATE, // secretary-th.js ("תטפלי בזה")
+  mailCost, // secretary-mrq.js – שאלת ההמשך אחרי "החזר עם הערה" (שלב 3)
   outTake, sentWrite, maybeSent, MAYBE_SENT, // secretary-th.js fileSend (מילוי טפסים שלב 2)
   mailWork, mailRequeue, ordDraft, ordCreateFromSec, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
   // לבדיקות בתוך התהליך: אותן פונקציות עטופות כמו ב-onCall (T.scoped + טיפול בשגיאות)

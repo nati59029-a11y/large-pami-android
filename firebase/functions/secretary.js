@@ -13,6 +13,7 @@
 //   sec_cfg/main   + שלב 2: mirror (מתג המראה, 45; ברירת מחדל פעיל), cfTh (סף תזרים שהמנהל אישר, 51), nr { <מפתח רעיון>: עד מתי לא להציע (56) }
 //   sec_cfg/main   + 23.11.2026 (גיטי, סבב 3): grp [gid...] – קבוצות פנימיות שגיטי רשאית לקרוא (אין שדה = אף קבוצה). secPrefs op:'grp' בלבד (lib/sec-grp.js)
 //   sec_cfg/main   + 24.11.2026 (גיטי, סבב 3 חלק ב): cmt – זיהוי התחייבויות (true = פעיל; ברירת מחדל כבוי). secPrefs op:'cmtOn'
+//   sec_cfg/main   + 29.11.2026 (בקשות מנהלים, שלב 4): mrq – שיחת בירור עם מנהל שמבקש שינוי / מדווח על תקלה (true = פעיל; ברירת מחדל כבוי). secPrefs op:'mrqOn'
 //   sec_cfg/main   + 29.11.2026 (גיטי עונה לצוות, סבב שינוי 2): idn { nm (שם המזכירה), of (המזכירה של) } – לכל העסק, לפתיחה בהודעות לצוות. secPrefs op:'idn'.
 //                    אין שדה = ברירת מחדל (לארג' פעמי: גיטי / נתי; עסק אחר: "היי, כאן המזכירה"). lib/sec-staff.js idnOf/helloOf
 //   sec_perm/{uid} + 24.11.2026 (גיטי, סבב 4 חלק א): { perm { <סוג>: { m, cap?, t } }, pq, upd } – הרשאות לפי סוג פעולה, לכל מנהל בנפרד. שרת בלבד (גם לא מנהל אחר);
@@ -101,6 +102,7 @@ function cfgOf(snap, bizId) {
     rate: { hour: Number.isInteger(d.rate && d.rate.hour) ? d.rate.hour : RATE_HOUR, day: Number.isInteger(d.rate && d.rate.day) ? d.rate.day : RATE_DAY },
     // 15.11.2026 ("תגובה למזכירה"): כללים אישיים של מנהל – פעיל כברירת מחדל (החלטת בעל הפרויקט); learn:false במסמך = כבוי בעסק
     learn: d.learn !== false,
+    mrq: d.mrq === true, // 29.11.2026 (בקשות מנהלים, שלב 4): שיחות בירור עם מנהלים – כבוי כברירת מחדל (secretary-mrq.js)
     cmt: d.cmt === true, // 24.11.2026 (גיטי, סבב 3 חלק ב): זיהוי התחייבויות – כבוי כברירת מחדל (lib/sec-cmt.js)
     idn: require('./lib/sec-staff').idnOf(d, bizId), // 29.11.2026 (סבב שינוי 2): שם המזכירה / המזכירה של
     grp: GRP.allowedOf(d), // 23.11.2026: קבוצות פנימיות שפתוחות לגיטי (לתצוגה בלבד – הכלי וה-feed קוראים מחדש בכל קריאה)
@@ -201,7 +203,8 @@ async function secState(request) {
   const grpOn = GRP.grpOn(who);
   out.grp = { on: grpOn, n: grpOn && cfg.grp.length ? (await GRP.allowedGroups(T.tdb(), cfg.grp)).length : 0, edit: !!who.superadmin }; // edit – רק מנהל־העל (24.11.2026, החלטה 5)
   out.idn = { nm: cfg.idn.nm, of: cfg.idn.of, def: !!cfg.idn.def, max: require('./lib/sec-staff').IDN_MAX, edit: !brLimited }; // 29.11.2026 (סבב שינוי 2): שם המזכירה לכל העסק
-  out.cmt = { on: cfg.cmt, edit: !brLimited }; // 24.11.2026: זיהוי התחייבויות (מתג עסקי; מנהל עם הגבלת סניפים – צפייה בלבד)
+  out.cmt = { on: cfg.cmt, edit: !brLimited };
+  out.mrq = { on: cfg.mrq, edit: !brLimited }; // 29.11.2026 (בקשות מנהלים, שלב 4): מתג עסקי, כמו cmt // 24.11.2026: זיהוי התחייבויות (מתג עסקי; מנהל עם הגבלת סניפים – צפייה בלבד)
   out.perm = PERM.stateOf(await PERM.readRec(db, who.uid)); // 24.11.2026 (סבב 4 חלק א): מסך "הרשאות" – ההגדרות של המנהל המחובר בלבד (sec_perm/{uid})
   { // "עצור הכל" (sec_cfg/wa.stop.on) – לכלל "לבד" שרץ במכשיר (התראות מהטלפון, sec-notif.js). קריאה אחת
     const ws = await db.doc('sec_cfg/wa').get();
@@ -527,6 +530,13 @@ async function secPrefs(request) {
     b.set(main, { cmt: input.on, upd: t }, { merge: true });
     b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.on ? 'cmtOn' : 'cmtOff'));
     out = { cmt: input.on };
+  } else if (input.op === 'mrqOn') {
+    // 29.11.2026 (בקשות מנהלים, שלב 4): מתג שיחות הבירור עם מנהלים (secretary-mrq.js) לכל העסק. רק מנהל בלי הגבלת סניפים, כמו cmtOn
+    if (brLimited) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא משנה את ההגדרה הזו');
+    if (typeof input.on !== 'boolean') throw bad('bad-input', 'ערך לא תקין');
+    b.set(main, { mrq: input.on, upd: t }, { merge: true });
+    b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.on ? 'mrqOn' : 'mrqOff'));
+    out = { mrq: input.on };
   } else if (input.op === 'idn') {
     // 29.11.2026 (גיטי עונה לצוות, סבב שינוי 2): "שם המזכירה" ו"המזכירה של" – לכל העסק (נכנסים להודעות שגיטי שולחת לצוות). רק מנהל בלי הגבלת סניפים.
     // אותיות, רווח ומעט סימנים בלבד, עד IDN_MAX – בלי ספרות, נקודות, לוכסנים או @ (בלי קישורים). שני השדות ריקים = חזרה לברירת המחדל

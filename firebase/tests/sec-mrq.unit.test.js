@@ -13,6 +13,10 @@ describe('sec-mrq: שומר יציאה', () => {
     for (const t of ['באיזה מסך זה צריך להופיע?', 'מי ישתמש בזה – מנהל או עובד?', 'אפשר לצרף צילום מסך של התקלה?']) assert.equal(Q.guardOk(t), true, t);
     assert.equal(Q.guardOk(''), false);
   });
+  it('שלבים 3-4: המילים "מחיר" / "עלות" לבדן מותרות (שדה מחיר באפליקציה); סכום / "יעלה X" / קביעה על המחיר – נחסמים', () => {
+    for (const t of ['להוסיף שדה מחיר לפריט', 'איפה צריך להופיע המחיר בפריט?', 'מה העלות שצריך להציג בדוח?']) assert.equal(Q.guardOk(t), true, t);
+    for (const t of ['זה יעלה 200 ₪', 'זה יעלה מאתיים', 'זה עולה 300 שקל', 'המחיר יהיה סביר']) assert.equal(Q.guardOk(t), false, t);
+  });
   it('parse: ניסוח אסור → ok:false why:out (לא נשלח); rel:false – בלי בדיקת ניסוח; בלי קריאה → model', () => {
     assert.deepEqual([Q.parse(call({ rel: true, done: false, reply: 'נבצע עד מחר' })).ok, Q.parse(call({ rel: true, done: false, reply: 'נבצע עד מחר' })).why], [false, 'out']);
     assert.equal(Q.parse(call({ rel: false, done: false })).rel, false);

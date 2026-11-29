@@ -30,7 +30,8 @@ const show = (x) => (x.ch === 'wa' ? require('./lib/sec-wa').waShow(x.to) : Stri
 function out(id, x) {
   return { id, biz: x.biz || '', bizName: x.bizName || '', ch: x.ch || '', to: show(x), name: x.name || '', role: x.role || '', k: x.k || 'q', txt: x.txt || '',
     more: Array.isArray(x.more) ? x.more.slice(0, S.MORE_MAX).map((m) => ({ t: Number(m.t) || 0, text: String(m.text || '') })) : [], ni: Number(x.ni) || 0, st: x.st || 'open',
-    t: x.t || 0, upd: x.upd || 0, ans: x.ans || '', note: x.note || '', sent: x.sent || '', ar: x.ar || '', at: x.ansAt || 0, fw: !!x.ar0 };
+    t: x.t || 0, upd: x.upd || 0, ans: x.ans || '', note: x.note || '', sent: x.sent || '', ar: x.ar || '', at: x.ansAt || 0, fw: !!x.ar0,
+    ...(x.k === 'mr' ? { mr: x.mr || '', mrSt: x.mrSt || '', typ: x.typ || '' } : {}) };
 }
 async function inBiz(bizId, fn) {
   const biz = await T.loadBiz(bizId);
@@ -140,13 +141,15 @@ async function secAppQ(request) {
   const input = inputObject(request);
   const o = request._t || {}; // בדיקות בלבד (קריאה בתוך התהליך)
   // 29.11.2026 (בקשות מנהלים, שלב 2): op:'mr' {biz, id, act, v, ...} – פעולות בעל העסק על שיחת בירור (secretary-mrq.js): get / preview / ownReply / ready / setTyp
+  //   שלב 3: approve / back / rej / stop / resume / resend / conv
   if (input.op === 'mr') return require('./secretary-mrq')._core.appq(uid, input, o);
   const op = ['list', 'img', 'inv', 'answer', 'decide', 'close', 'resend'].includes(input.op) ? input.op : '';
   if (!op) throw bad('bad-op', 'פעולה לא מוכרת');
   const fs = getFirestore();
   if (op === 'list') {
+    // בקשות מנהלים, שלב 4: פריטי k:'mr' (מראה של sec_mrq) – רק לגרסת אפליקציה שמבקשת אותם (mr:true). גרסה ישנה לא מקבלת אותם (אין לה איך לטפל בהם)
     const s = await fs.collection('sec_appq').orderBy('t', 'desc').limit(300).get();
-    return { ok: true, L: s.docs.map((d) => out(d.id, d.data())) };
+    return { ok: true, L: s.docs.filter((d) => input.mr === true || d.get('k') !== 'mr').map((d) => out(d.id, d.data())) };
   }
   const id = typeof input.id === 'string' && ID_RE.test(input.id) ? input.id : '';
   if (!id) throw bad('bad-id', 'מזהה לא תקין');

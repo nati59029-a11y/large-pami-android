@@ -463,15 +463,24 @@ describe('שלב 3: פעולות בעל העסק', () => {
     assert.deepEqual(L.map((v) => [v.id, v.mr, v.mrSt, v.biz, v.st]), [['mr_' + A + '_' + c.id, c.id, 'wait', A, 'open']]);
     const g = (await qcall(SUPER, { op: 'mr', biz: A, id: c.id, act: 'get' })).r.mr;
     assert.match(g.docTxt, /^# בקשת שינוי: שדה מחיר לפריט/); assert.equal(g.st, 'wait'); assert.equal(g.resend, false);
-    // approve → build: appreq בטיפול, הודעה קבועה אחת
+    // הודעה שלא נשלחה (כשל שליחה) – לא עוברים שלב: נשאר wait, pend, "שלח שוב" משלים את המעבר
     const n0 = GO.state.sent.length;
-    const ap = await qcall(SUPER, b({ act: 'approve' }));
+    const fl = await qcall(SUPER, b({ act: 'approve' }), { mail: async () => 'fail' });
+    assert.ok(fl.ok, fl.msg); assert.deepEqual([fl.r.st, fl.r.sent, fl.r.pend], ['wait', 'fail', true]);
+    assert.deepEqual([(await mrqs())[0].st, (await get(`b/${A}/appreq/${c.id}`)).ms, (await mir(c.id)).mrSt], ['wait', 'wait', 'wait']);
+    const g2 = (await qcall(SUPER, { op: 'mr', biz: A, id: c.id, act: 'get' })).r.mr;
+    assert.deepEqual([g2.st, g2.sent, g2.resend, g2.pend], ['wait', 'fail', true, true]);
+    assert.equal(GO.state.sent.length, n0);
+    // "שלח שוב" מצליח → build: appreq בטיפול, הודעה קבועה אחת
+    const ap = await qcall(SUPER, b({ act: 'resend', v: g2.v }));
     assert.ok(ap.ok, ap.msg); assert.deepEqual([ap.r.st, ap.r.sent], ['build', 'sent']);
+    assert.equal((await mrqs())[0].pend, undefined);
     assert.equal(GO.state.sent.length, n0 + 1); assert.ok(body(n0).endsWith(Q.TXT.build)); assert.equal(GO.state.sent[n0].threadId, x.thr);
     assert.deepEqual([(await get(`b/${A}/appreq/${c.id}`)).st, (await get(`b/${A}/appreq/${c.id}`)).ms], ['doing', 'build']);
     assert.equal((await mir(c.id)).mrSt, 'build');
     assert.equal((await qcall(SUPER, b({ act: 'approve', v: ap.r.v }))).reason, 'bad-st', 'פעם אחת');
     assert.equal((await qcall(SUPER, b({ act: 'approve' }))).reason, 'stale');
+    assert.equal((await qcall(SUPER, b({ act: 'resend', v: ap.r.v }))).reason, 'no-resend');
     // back מ-build עם הערה → spec; גיטי שולחת שאלת המשך אחת (גם אם המודל אמר done); ההערה במודל כ"הערת בעל העסק"
     MQ = [{ rel: true, done: true, reply: 'האם צריך את השדה גם במסך ההזמנות?' }];
     const bk = await qcall(SUPER, b({ act: 'back', v: ap.r.v, note: 'צריך לברר אם גם בהזמנות' }), { ai, push });
@@ -508,14 +517,16 @@ describe('שלב 3: פעולות בעל העסק', () => {
     const r = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: c.v, act: 'ownReply', text: 'אפשרי', kind: 'yes' }, { send, token: 'tok' });
     assert.equal(r.r.sent, 'window');
     const g = (await qcall(SUPER, { op: 'mr', biz: A, id: c.id, act: 'get' })).r.mr;
-    assert.deepEqual([g.st, g.sent, g.resend], ['spec', 'window', true]);
+    assert.deepEqual([g.st, g.sent, g.resend, g.pend], ['own', 'window', true, true], 'לא נשלח – נשאר אצל בעל העסק');
     const s0 = SENT.length;
-    assert.equal((await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: g.v, act: 'resend' }, { send, token: 'tok' })).r.sent, 'window');
+    const w2 = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: g.v, act: 'resend' }, { send, token: 'tok' });
+    assert.deepEqual([w2.r.sent, w2.r.st], ['window', 'own']);
     await put(`b/${A}/sec_snd/${M1_WA}`, { lastIn: Date.now() });
-    const rr = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: g.v, act: 'resend' }, { send, token: 'tok' });
-    assert.ok(rr.ok, rr.msg); assert.equal(rr.r.sent, 'sent');
+    const rr = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: w2.r.v, act: 'resend' }, { send, token: 'tok' });
+    assert.ok(rr.ok, rr.msg); assert.deepEqual([rr.r.sent, rr.r.st], ['sent', 'spec']);
     assert.equal(SENT.length, s0 + 1); assert.ok(SENT[s0].text.includes('«אפשרי»'));
-    assert.equal((await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: g.v, act: 'resend' }, { send, token: 'tok' })).reason, 'no-resend');
+    assert.deepEqual([(await mrqs())[0].own.text, (await get(`b/${A}/appreq/${c.id}`)).ms], ['אפשרי', 'spec']);
+    assert.equal((await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: rr.r.v, act: 'resend' }, { send, token: 'tok' })).reason, 'no-resend');
     c = (await mrqs())[0];
     const sp = await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: c.v, act: 'stop' });
     assert.equal(sp.r.st, 'stop');
