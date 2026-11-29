@@ -18,9 +18,27 @@
      (POST /job/<id>/cancel בעוזר). ביטול מהטלפון כשהמחשב מדפיס – התחנה בודקת את המסמך כל 15 שניות בזמן ההדפסה ומבטלת אצלה.
      ביטול אוטומטי אחרי שעתיים (העוזר) – ההודעה אומרת במפורש "ההדפסה בוטלה – עברו שעתיים בלי שהמדפסת הדפיסה (סיבה: …)".
      בשני המקרים ההודעה נשארת עד "אישור" בכל צד (ackA / ackS). הדפסה מהאלבום (sendAlb): עבודה עם alb – בלי העלאת עמודים;
-     התחנה מורידה את הדף מ-edb_album/{alb}/page.png ולא מוחקת אותו. */
+     התחנה מורידה את הדף מ-edb_album/{alb}/page.png ולא מוחקת אותו.
+   28.11.2026 (בקשת בעל העסק): תור הדפסה. הדפסה שנשלחת בזמן שאחרת עדיין מודפסת לא נכשלת – היא ממתינה ומודפסת מיד אחריה.
+     התחנה מדפיסה עבודה אחת בכל פעם, לפי הסדר (at): העבודות מהענן ('new') וההדפסות הישירות מהמחשב עצמו (תור בזיכרון, LQ) – בתור אחד.
+     עבודה ממתינה מוצגת "ממתין בתור (מספר N)" (1 = הבאה בתור) – בטלפון ששלח (שאילתה על edbq: new / taken) ובחלון של התחנה.
+     ביטול עבודה שממתינה בתור: בטלפון – כמו קודם (new → err); בתחנה – הדפסה ישירה שממתינה יוצאת מהתור. אין שינוי בחוקים. */
 (function(root){
 'use strict';
+/* ---------- התור – החלק הטהור (גם ל-Node: firebase/tests/edb-print.unit.test.js) ----------
+   פריט: {at (זמן השליחה), seq (מספר רץ במחשב הזה), id (מסמך בענן) / k (הדפסה ישירה)} */
+const qKey=x=>String(x&&(x.id||x.k)||'');
+const qCmp=(a,b)=>(+a.at||0)-(+b.at||0)||(+a.seq||0)-(+b.seq||0)||(qKey(a)<qKey(b)?-1:qKey(a)>qKey(b)?1:0);
+// המקום בתור (1 = הבאה בתור) של me מבין הממתינות
+const qPos=(wait,me)=>1+(wait||[]).filter(x=>qKey(x)!==qKey(me)&&qCmp(x,me)<0).length;
+// מה להציג: המקום בתור, או 0 כשהעבודה תודפס מיד (אין הדפסה פעילה ואין אף אחת לפניה)
+const qNum=(wait,busy,me)=>{const n=qPos(wait,me);return busy||n>1?n:0};
+// העבודה הבאה: המוקדמת מבין ההדפסות הישירות (loc) והעבודות מהענן (cloud). מחזיר {src:'L'|'C', x} או null
+function qNext(loc,cloud){let b=null;for(const x of loc||[])if(!b||qCmp(x,b.x)<0)b={src:'L',x};for(const x of cloud||[])if(!b||qCmp(x,b.x)<0)b={src:'C',x};return b}
+// הדפסה פעילה: עבודה 'taken' שדווחה בשלוש השעות האחרונות (עבודה תקועה ישנה לא נחשבת)
+const qBusy=(taken,now)=>(taken||[]).some(x=>(now||Date.now())-(+x.ts||+x.at||0)<3*3600e3);
+const EdbQ={qCmp,qPos,qNum,qNext,qBusy};root.EdbQ=EdbQ;
+if(typeof module!=='undefined'&&module.exports)module.exports=EdbQ;
 if(typeof window==='undefined'||typeof ACT==='undefined')return;
 const PRNK='lp-edb-prn',DEF={on:false,name:'L130',port:'17891'},MAXB=30*1024*1024,DAY=864e5;
 // הפורט קבוע (17891): הגדרות האבטחה של האתר (CSP ב-firebase.json) מתירות פנייה רק ל-http://127.0.0.1:17891. פורט אחר דורש גם שינוי שם
@@ -87,6 +105,7 @@ const ST={up:'שולח למחשב…',new:'נשלח – ממתין למחשב',t
 const fin_=st=>st==='done'||st==='err';
 // מצב לתצוגה (טלפון ותחנה): {lv: ok|run|warn|bad, t: כותרת, m: הודעה, d: מה לעשות}
 function view(j){const c=String(j.code||''),P=PS[c];
+ if(j.st==='new'&&+j.q>0)return{lv:'run',t:'ממתין בתור (מספר '+(+j.q)+')',m:+j.q===1?'יודפס מיד אחרי ההדפסה הנוכחית':'לפניו עוד '+(+j.q-1)+' הדפסות בתור – יודפס לבד כשיגיע תורו',d:''}; // 28.11: תור
  if(j.st==='err'&&(c==='canceled'||c==='timeout'))return{lv:'bad',t:'ההדפסה בוטלה',m:j.msg&&j.msg!=='ההדפסה בוטלה'?j.msg:'',d:P.d}; // סבב 5: ביטול ידני / אוטומטי – עד "אישור"
  if(j.st==='done')return{lv:'ok',t:'הודפס בהצלחה',m:j.msg&&!/^הודפס/.test(j.msg)?j.msg:'',d:''};
  if(j.st==='err')return{lv:'bad',t:'ההדפסה נכשלה',m:j.msg||'',d:P&&P.d||''};
@@ -144,10 +163,15 @@ async function mineTick(){clearTimeout(MT);let wait=6000;
   for(const x of act){let d=null;try{d=await fsx('/edbq/'+x.id)}catch(e){if(e&&e.code===404){mineW(mine().filter(y=>y.id!==x.id));continue}}
    const j=d&&d.fields?dec(d):null;if(!j)continue;
    if(j.ackA===true){mineW(mine().filter(y=>y.id!==x.id));continue} // אושר כבר במכשיר אחר
-   mineUp({id:x.id,st:j.st,code:j.code||'',msg:j.msg||''});if(JB&&JB.id===x.id){Object.assign(JB,{st:j.st,code:j.code||'',msg:j.msg||''});jShow()}}
-  bn();if(jsOpen())wait=3000}
+   mineUp({id:x.id,st:j.st,code:j.code||'',msg:j.msg||'',at:+j.at||0});if(JB&&JB.id===x.id){Object.assign(JB,{st:j.st,code:j.code||'',msg:j.msg||''});jShow()}}
+  await mineQ();bn();if(jsOpen())wait=3000}
  catch(e){wait=15000}finally{MT=setTimeout(mineTick,wait)}}
 setTimeout(mineTick,5000);
+// 28.11.2026: המקום בתור של העבודות שלי שממתינות ('new') – שאילתה אחת על edbq (new / taken). כשלון – בלי מספר (כמו קודם)
+async function qList(){const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'edbq'}],where:{fieldFilter:{field:{fieldPath:'st'},op:'IN',value:{arrayValue:{values:[{stringValue:'new'},{stringValue:'taken'}]}}}},limit:50}})});
+ const L=(r||[]).filter(x=>x&&x.document).map(x=>dec(x.document));return{wait:L.filter(x=>x.st==='new'),taken:L.filter(x=>x.st==='taken')}}
+async function mineQ(){const nw=mine().filter(x=>x.st==='new');if(!nw.length)return;let Q=null;try{Q=await qList()}catch(e){return}
+ const busy=qBusy(Q.taken);for(const x of nw){const me=Q.wait.find(y=>y.id===x.id),q=me?qNum(Q.wait,busy,me):0;if((x.q||0)!==q)mineUp({id:x.id,q});if(JB&&JB.id===x.id&&(JB.q||0)!==q){JB.q=q;jShow()}}}
 // סגירת חלון המצב → הפס מופיע מיד
 setTimeout(()=>{const d=document.getElementById('dlg');if(d&&d.addEventListener)d.addEventListener('close',()=>setTimeout(bn,0))},0);
 async function stDel(id,n){const t=await tok();for(let i=0;i<n;i++){try{await fetch(STB()+'/'+encodeURIComponent(fp(id,i)),{method:'DELETE',headers:{Authorization:'Firebase '+t}})}catch(e){}}}
@@ -183,7 +207,7 @@ ACT.edbQx=async el=>{const id=el&&el.dataset.v||(JB&&JB.id);if(!id)return;const 
  mineUp(Object.assign({id,n:j.n||1,name:j.name||''},j.alb?{alb:1}:{},cx));if(!j.alb)stDel(id,j.n||1);jShow()};
 
 /* ---------- התחנה במחשב: לולאה ברקע ---------- */
-const W={busy:0,hp:null,hb:0,hbOn:null,err:'',pr:'',last:'',t:null};
+const W={busy:0,lk:0,hp:null,hb:0,hbOn:null,err:'',pr:'',last:'',t:null,cq:[]}; // cq – העבודות מהענן שממתינות ('new'): [{id, at}] (28.11, תור)
 function dot(){let e=document.getElementById('edbStDot');const c=cfg();
  if(!c.on){if(e)e.remove();return}
  if(!e){e=document.createElement('div');e.id='edbStDot';e.setAttribute('aria-hidden','true');
@@ -200,16 +224,20 @@ const OVK='lp-edb-ov',CURK='lp-edb-cur-job';
 const ovL=()=>{const L=lsJ(OVK,[]);return Array.isArray(L)?L.filter(x=>x&&x.k):[]};
 let OVH='';
 function ovUp(o){const L=ovL(),i=L.findIndex(x=>x.k===o.k);if(i<0)L.push(Object.assign({t:Date.now()},o));else L[i]=Object.assign(L[i],o);lsW(OVK,L.slice(-10));ov()}
-function ov(){const L=ovL().sort((a,b)=>(b.t||0)-(a.t||0)),j=L[0];
+// 28.11: הדפסה ממתינה בתור (הדפסה ישירה מהמחשב הזה) מוצגת רק כשאין הודעה אחרת; אחרת – שורה "ממתינות בתור: N"
+const isQ=x=>x.st==='new'&&x.code==='queue';
+function ov(){const L=ovL().sort((a,b)=>(isQ(a)-isQ(b))||(b.t||0)-(a.t||0)),j=L[0];
  if(!j||!cfg().on){box('edbOv','');return}
- const sig=j.k+'|'+j.st+'|'+j.code;if(OVH===sig&&!fin_(j.st)&&!WAITC.includes(j.code)){box('edbOv','');return}
- const v=view(j),more=L.length-1;
+ const sig=j.k+'|'+j.st+'|'+j.code+'|'+(j.q||0);if(OVH===sig&&!fin_(j.st)&&!WAITC.includes(j.code)){box('edbOv','');return}
+ const nq=L.filter(isQ).length+W.cq.length-(isQ(j)?1:0),v=Object.assign({},view(j)),more=L.filter(x=>!isQ(x)).length-(isQ(j)?0:1);
+ if(nq>0)v.m=(v.m?v.m+' · ':'')+'ממתינות בתור: '+nq+' הדפסות – יודפסו אחת אחרי השנייה';
  box('edbOv',boxHtml(v,(j.id?'נשלח מטלפון':'מהמחשב הזה')+(j.nm?' · '+j.nm:''),(fin_(j.st)?`<button class="btn grow" data-a="edbAckS" data-v="${esc(j.k)}" style="min-height:52px;font-size:1.15rem">אישור</button>`:(WAITC.includes(j.code)?'':`<button class="btn g grow" data-a="edbOvH" data-v="${esc(sig)}">הסתרה</button>`)+cxBtn('edbCxS',j.k))+(more>0?`<span class="note" style="align-self:center">ועוד ${more}</span>`:'')),'top:12px;width:min(600px,94vw);border:4px solid '+LVC[v.lv]+';')}
 ACT.edbAckS=async el=>{const k=el&&el.dataset.v,j=ovL().find(x=>x.k===k);lsW(OVK,ovL().filter(x=>x.k!==k));ov();if(j&&j.id){try{await jAck(j.id,'ackS')}catch(e){}}};
 ACT.edbOvH=el=>{OVH=el&&el.dataset.v||'';ov()};
 // סבב 5: "ביטול הדפסה" בתחנה (אחרי לחיצה שנייה) – העבודה שבמעקב (CURJ), או פריט שנשאר בחלון בלי מעקב
 ACT.edbCxS=async el=>{const k=el&&el.dataset.v,it=ovL().find(x=>x.k===k);if(!it||fin_(it.st))return;
  if(!arm('edbCxS',k,()=>{OVH='';ov()}))return;
+ const qi=LQ.findIndex(x=>x.k===k);if(qi>=0){const J=LQ.splice(qi,1)[0];J.pages=null;ovUp({k,st:'err',code:'canceled',msg:'ההדפסה בוטלה במחשב (לפני שהודפסה)',q:0});qRefresh();return} // 28.11: ממתינה בתור – יוצאת מהתור
  await cxJob(CURJ&&CURJ.k===k?CURJ:{k,id:it.id||'',n:1,hid:''},'ההדפסה בוטלה במחשב',true)};
 
 /* ---------- מעקב אחרי עבודה אצל העוזר (GET /job/<id>), עד done / err ----------
@@ -228,8 +256,9 @@ async function cxJob(J,msg,cloud){if(J.end)return;J.end=1;const c=cfg();let m=St
  ovUp({k:J.k,st:'err',code:'canceled',msg:m});lsW(CURK,null);if(CURJ===J)CURJ=null;W.busy=0;W.err='';dot()}
 async function follow(c,J){let last='',fails=0,k=0,lc='';CURJ=J;
  for(;;){await sleep(3000);if(J.end)return;
-  if(J.id&&++k%5===0){let j=null;try{const d=await fsx('/edbq/'+J.id);j=d&&d.fields?dec(d):null}catch(e){}if(J.end)return;
+  if(++k%5===0){if(J.id){let j=null;try{const d=await fsx('/edbq/'+J.id);j=d&&d.fields?dec(d):null}catch(e){}if(J.end)return;
    if(j&&j.st==='err'&&j.code==='canceled')return cxJob(J,'ההדפסה בוטלה בטלפון',false)}
+   if(navigator.onLine!==false)await qPoll();if(J.end)return} // 28.11: העבודות שממתינות בתור (לחלון של התחנה)
   const r=await hJob(c,J.hid);if(J.end)return;
   if(!r.ok){if(r.st===404||++fails>=40)return fin(J,'err','lost',PS.lost.t);continue}
   fails=0;const x=r.j,code=PS[x.code]?x.code:'error';if(x.state==='waiting'&&WAITC.includes(code))lc=code;
@@ -264,32 +293,61 @@ async function one(c,d){const j=dec(d.document),id=j.id,alb=typeof j.alb==='stri
  J.hid=res.job;lsW(CURK,J);ovUp({k:id,code:'printing',msg:PS.printing.t});
  try{await fsx('/edbq/'+id+'?'+mask(['msg','code','ts'])+'&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:fld({msg:PS.printing.t,code:'printing',ts:Date.now()})})})}catch(e){}
  return follow(c,J)}
-// הדפסה ישירה מהמחשב הזה (התחנה עצמה): העמודים לעוזר, ואז מעקב ברקע עם אותו חלון הודעות (בלי ענן)
-async function local(pages,name){const c=cfg();if(W.busy)throw new Error('המדפסת עסוקה בהדפסה אחרת – נסו שוב בעוד רגע');
- W.busy=1;dot();let r;try{r=await hPrint(c,pages,name)}catch(e){r={ok:false,msg:e&&e.message||String(e)}}
- if(!r.ok){W.busy=0;dot();throw new Error(r.msg)}
- const J={k:'L'+r.job,id:'',n:pages.length,hid:r.job,nm:''};CURJ=J;lsW(CURK,J);ovUp({k:J.k,st:'taken',code:'printing',msg:PS.printing.t});
- follow(c,J).catch(()=>{W.busy=0});return r}
+// הדפסה ישירה מהמחשב הזה (התחנה עצמה). 28.11.2026: נכנסת לתור (LQ) – לא נכשלת כשהמדפסת עסוקה.
+//   אין לפניה כלום: מחכים עד שהעמודים נמסרו לעוזר (כמו קודם – תקלה בעוזר זורקת שגיאה, בלי הודעה בחלון) ומחזירים {ok, job, pr}.
+//   יש לפניה עבודה: מחזירים מיד {ok, queued: N}; המצב ("ממתין בתור (מספר N)" ← מדפיס ← הודפס) – בחלון ההודעות של התחנה
+const LQ=[];let LSEQ=0;
+async function local(pages,name){if(!pages||!pages.length)throw new Error('אין עמודים');
+ const J={k:'L'+rid().slice(0,12),id:'',n:pages.length,hid:'',nm:String(name||'edible').slice(0,40),pages,at:Date.now(),seq:++LSEQ};
+ const q=qNum([...LQ,...W.cq,J],!!W.busy,J);LQ.push(J);
+ if(!q){const p=new Promise((res,rej)=>{J.wait={res,rej}});kick(0);return p}
+ J.q=q;ovUp({k:J.k,st:'new',code:'queue',msg:'',nm:J.nm==='edible'?'':J.nm,q});dot();kick(0);return{ok:true,queued:q}}
+// המקומות בתור של ההדפסות הישירות (אחרי כל שינוי בתור)
+function qRefresh(){const all=[...LQ,...W.cq];for(const J of LQ){if(J.wait)continue;const q=qPos(all,J);if(J.q!==q){J.q=q;ovUp({k:J.k,st:'new',code:'queue',q})}}ov()}
+// כישלון של הדפסה ישירה לפני שנמסרה לעוזר: מי שמחכה (wait) – שגיאה למסך ששלח; אחרת – הודעה בחלון עד "אישור"
+function lFail(J,msg){J.pages=null;if(CURJ===J)CURJ=null;W.busy=0;dot();if(J.wait){const w=J.wait;J.wait=null;lsW(OVK,ovL().filter(x=>x.k!==J.k));ov();w.rej(new Error(msg));return}
+ ovUp({k:J.k,st:'err',code:'print-failed',msg:String(msg).slice(0,200),q:0})}
+async function runLocal(c,J){try{return await runLocal0(c,J)}catch(e){if(!J.hid)return lFail(J,e&&e.message||String(e));W.busy=0;CURJ=null;dot()}}
+async function runLocal0(c,J){CURJ=J;W.busy=1;dot();ovUp({k:J.k,st:'taken',code:'spool',msg:PS.spool.t,nm:J.nm==='edible'?'':J.nm,q:0,t:Date.now()});let r; // t – עכשיו: ההודעה שלה היא החדשה ביותר
+ try{r=await hPrint(c,J.pages,J.nm)}catch(e){r={ok:false,msg:e&&e.message||String(e)}}
+ J.pages=null;
+ if(J.end){if(r.ok)hCancel(c,r.job);if(J.wait){const w=J.wait;J.wait=null;w.rej(new Error('ההדפסה בוטלה'))}return} // בוטל בזמן השליחה לעוזר
+ if(!r.ok)return lFail(J,r.msg);
+ J.hid=r.job;lsW(CURK,{k:J.k,id:'',n:J.n,hid:J.hid,nm:''});ovUp({k:J.k,code:'printing',msg:PS.printing.t});
+ if(J.wait){const w=J.wait;J.wait=null;w.res({ok:true,job:r.job,pr:r.pr})}
+ return follow(c,J)}
+// העבודות מהענן שממתינות – לשורה "ממתינות בתור" ולמספרים בתור (גם בזמן הדפסה, כל 15 שניות)
+async function qPoll(){try{const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'edbq'}],where:{fieldFilter:{field:{fieldPath:'st'},op:'EQUAL',value:{stringValue:'new'}}},limit:10}})});
+ const L=(r||[]).filter(x=>x&&x.document);W.cq=L.map(x=>({id:idOf(x.document),at:+fvj(x.document.fields.at)||0}));qRefresh();return L}catch(e){return null}}
+const kick=ms=>{clearTimeout(W.t);W.t=setTimeout(tick,ms||0)};
 // אחרי רענון / כיבוי באמצע הדפסה: ממשיכים לעקוב (או מסמנים כישלון אם העמודים עוד לא נשלחו לעוזר)
 let RES=0;
 async function resume(c){if(RES)return;RES=1;const J=lsJ(CURK,null);if(!J||!J.k)return;
  if(J.id){let d=null;try{d=await fsx('/edbq/'+J.id)}catch(e){}const j=d&&d.fields?dec(d):null;if(!j||j.st!=='taken'||j.tk!==SY.uid){lsW(CURK,null);return}}
  W.busy=1;dot();if(!J.hid)return fin(J,'err','print-failed','ההדפסה נקטעה במחשב (רענון או כיבוי) לפני שנשלחה למדפסת – שלחו שוב');
  return follow(c,J)}
-async function tick(){let wait=15000;
- try{const c=cfg();dot();ov();if(!c.on||!ok()){W.err='';return}
-  if(navigator.onLine===false){W.err='אין חיבור לאינטרנט';wait=30000;return}
-  if(W.busy){wait=5000;return} // הדפסה ישירה מהמחשב במעקב
+// 28.11: הדפסות ישירות שחיכו בתור לפני רענון / כיבוי – העמודים היו רק בזיכרון. הודעה עד "אישור"
+try{const L=ovL();if(L.some(isQ)){lsW(OVK,L.map(x=>isQ(x)?Object.assign({},x,{st:'err',code:'print-failed',msg:'ההדפסה לא נשלחה – המחשב רוענן לפני שהגיע תורה. שלחו שוב.',q:0}):x))}}catch(e){}
+// הלולאה: עבודה אחת בכל פעם (W.lk – רק לולאה אחת פעילה), לפי הסדר – הדפסה ישירה או עבודה מהענן, המוקדמת ביותר
+async function tick(){let wait=15000,lk=0;
+ try{const c=cfg();dot();ov();if(!c.on||!ok()){W.err='';while(LQ.length)lFail(LQ.shift(),'תחנת ההדפסה כבויה במחשב הזה');return}
+  if(W.busy||W.lk){wait=5000;return}
+  W.lk=lk=1;
+  if(navigator.onLine===false&&!LQ.length){W.err='אין חיבור לאינטרנט';wait=30000;return}
   const h=await hStatus(c);W.hp=h.ok;W.pr=h.ok?String(h.j.chosen||''):W.pr;W.err=h.ok?(h.j.chosen?'':'מדפסת "'+c.name+'" לא נמצאה במחשב'):'עוזר ההדפסה לא עונה';dot();beat();
-  if(!h.ok||!h.j.chosen){wait=30000;return}
+  if(!h.ok||!h.j.chosen){const m=h.ok?'המדפסת "'+c.name+'" לא נמצאה במחשב':'עוזר ההדפסה במחשב לא עונה (בדקו שהחלון של edb-helper פתוח)';while(LQ.length)lFail(LQ.shift(),m);wait=30000;return}
   if(!RES){await resume(c);wait=1000;return}
-  const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'edbq'}],where:{fieldFilter:{field:{fieldPath:'st'},op:'EQUAL',value:{stringValue:'new'}}},limit:10}})});
-  const L=(r||[]).filter(x=>x&&x.document).sort((a,b)=>(+fvj(a.document.fields.at)||0)-(+fvj(b.document.fields.at)||0));
-  if(L.length){await one(c,L[0]);if(L.length>1)wait=1000}}
+  const L=navigator.onLine===false?null:await qPoll();if(!L)W.cq=[];
+  const nx=qNext(LQ,W.cq);if(!nx)return;
+  // הדפסה ישירה שחיכתה למסירה לעוזר, אבל התברר שיש לפניה עבודה מהענן – עוברת להמתנה בתור (המסך ששלח משתחרר)
+  for(const J of LQ)if(J.wait&&J!==nx.x){const w=J.wait;J.wait=null;J.q=qPos([...LQ,...W.cq],J);ovUp({k:J.k,st:'new',code:'queue',msg:'',nm:J.nm==='edible'?'':J.nm,q:J.q});w.res({ok:true,queued:J.q})}
+  wait=1000; // יש עבודה – הבאה בתור מיד אחריה
+  if(nx.src==='L'){LQ.splice(LQ.indexOf(nx.x),1);qRefresh();await runLocal(c,nx.x)}
+  else{const d=L.find(x=>idOf(x.document)===nx.x.id);W.cq=W.cq.filter(x=>x.id!==nx.x.id);qRefresh();await one(c,d)}}
  catch(e){W.busy=0;wait=60000}
- finally{dot();clearTimeout(W.t);W.t=setTimeout(tick,wait)}}
+ finally{if(lk)W.lk=0;dot();clearTimeout(W.t);W.t=setTimeout(tick,wait)}}
 setTimeout(tick,8000);
 function setCfg(o){const was=cfg().on;cfgSet(Object.assign({},o,{port:DEF.port}));dot();ov();if(o.on!==was||o.on){W.hbOn=null;beat(true)}clearTimeout(W.t);W.t=setTimeout(tick,1000)}
 
-root.EdbSt={cfg,setCfg,ok,stn,stnOn,stnTxt,send,sendAlb,local,hStatus,hPrint,hJob,hCancel,HE,PS,view,mtxt,toMsg,W,DEF};
+root.EdbSt={box,cfg,setCfg,ok,stn,stnOn,stnTxt,send,sendAlb,local,LQ,EdbQ,hStatus,hPrint,hJob,hCancel,HE,PS,view,mtxt,toMsg,W,DEF};
 })(typeof window!=='undefined'?window:globalThis);

@@ -93,6 +93,14 @@ jobs:
       - name: ui-edb-blank (edible print – page not blank, album, mocked network)
         if: always()
         run: node tests/app-multibiz/ui-edb-blank.js ../app-source/www
+      # הדפסת דף אכיל (28.11.2026): תור הדפסה – שתי הדפסות ברצף מודפסות אחת אחרי השנייה, "ממתין בתור", 600 DPI
+      - name: ui-edb-queue (edible print – print queue, mocked network)
+        if: always()
+        run: node tests/app-multibiz/ui-edb-queue.js ../app-source/www
+      # דף אכיל מהמייל (28.11.2026): תיבת הקבצים מהמייל – חלון בתחנה, מונה, רשימה, פתיחה להדפסה, "טופל" ממכשיר אחר
+      - name: ui-edbm-inbox (edible print from mail – inbox, open, print, done, mocked network)
+        if: always()
+        run: node tests/app-multibiz/ui-edbm-inbox.js ../app-source/www
       - name: extra (mocked network)
         if: always()
         run: node tests/app-multibiz/extra.js ../app-source/www ../out/extra.json

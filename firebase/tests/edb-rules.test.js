@@ -219,9 +219,14 @@ for (const E of ENVS) {
       for (const u of [E.noe, E.old, E.out, E.oth]) await assertFails(db(u).doc(R('edba/alb_' + u + '_01')).set(alb(u)), u);
       await assertFails(env.unauthenticatedContext().firestore().doc(R('edba/alb_anon_001')).set(alb('x')));
     });
+    it('28.11 (חדות): דף ב-600 DPI (4961×7016) ופריסות 48 – מותרים', async () => {
+      await assertSucceeds(db(E.edb).doc(R('edba/alb_600_0001')).set(alb(E.edb, { w: 4961, h: 7016 })));
+      await assertSucceeds(db(E.edb).doc(R('edba/alb_450_0001')).set(alb(E.edb, { w: 3720, h: 5262, k: 'c48' })));
+      await assertSucceeds(db(E.edb).doc(R('edba/alb_s48_0001')).set(alb(E.edb, { k: 's48', w: 8000, h: 8000 })));
+    });
     it('יצירה: שדות לא תקינים נחסמים (רשימה סגורה ומגבלות)', async () => {
       const bad = [{ st: 'ok' }, { nm: '' }, { nm: 'x'.repeat(61) }, { nm: 5 }, { k: 'c13' }, { k: 'FULL' }, { k: 7 }, { by: E.edb2 }, { at: Date.now() - 11 * 60000 }, { at: Date.now() + 11 * 60000 }, { at: '1' },
-        { w: 0 }, { w: 4001 }, { w: 1.5 }, { h: -1 }, { h: '3508' }, { extra: 1 }, { page: 'edb_album/x/page.png' }, { url: 'https://evil.example/x.png' }];
+        { w: 0 }, { w: 8001 }, { h: 8001 }, { w: 1.5 }, { k: 'c60' }, { k: 's49' }, { h: -1 }, { h: '3508' }, { extra: 1 }, { page: 'edb_album/x/page.png' }, { url: 'https://evil.example/x.png' }];
       for (const x of bad) await assertFails(db(E.edb).doc(R('edba/alb_bad_0001')).set(alb(E.edb, x)), JSON.stringify(x).slice(0, 40));
       for (const k of ['nm', 'k', 'by', 'at', 'w', 'h', 'st']) { const d = alb(E.edb); delete d[k]; await assertFails(db(E.edb).doc(R('edba/alb_bad_0002')).set(d), 'חסר ' + k); }
       await assertFails(db(E.edb).doc(R('edba/short')).set(alb(E.edb)), 'מזהה קצר');

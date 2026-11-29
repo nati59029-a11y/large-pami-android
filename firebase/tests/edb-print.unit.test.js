@@ -106,7 +106,7 @@ describe('edb-print – איכות (DPI)', () => {
   it('הקטנה בטעינה – עד 4000 בצד הארוך; רינדור PDF – 450 לאינץ\' ולא מעבר ל-4000', () => {
     assert.deepEqual(EC.fitCap(8000, 6000), { w: 4000, h: 3000 });
     assert.deepEqual(EC.fitCap(1200, 900), { w: 1200, h: 900 });
-    const s = EC.pdfScale(595, 842, 64.67, 64.67); near(595 * s, 64.67 / 25.4 * 450, 0.01);
+    const s = EC.pdfScale(595, 842, 64.67, 64.67); near(595 * s, 64.67 / 25.4 * 600, 0.01); // 28.11: 600 DPI
     assert.ok(Math.max(595, 842) * EC.pdfScale(595, 842, 200, 287) <= 4000 + 1e-6);
   });
 });
@@ -251,5 +251,97 @@ describe('edb-print – בדיקת דף ריק (28.11.2026)', () => {
     const s = px(62370, [255, 255, 255]); for (let i = 0; i < 20; i++) s.set([0, 0, 0], i * 4); // 210×297, 20 פיקסלים
     assert.ok(EC.inkFrac(s) < EC.BLANK_MIN);
     assert.match(EC.BLANK_MSG, /הדף יצא ריק/);
+  });
+});
+
+// 28.11.2026 (חדות): 600 DPI כשאפשר, נסיגה ל-450 / 300
+describe('edb-print – רזולוציית עמוד ההדפסה (600 DPI ונסיגה)', () => {
+  const MB = 1048576, blob = (mb) => ({ size: Math.round(mb * MB) });
+  it('A4 ב-600 DPI = 4961×7016; ב-300 – 2480×3508', () => {
+    assert.equal(EC.pxD(210, 600), 4961); assert.equal(EC.pxD(297, 600), 7016);
+    assert.equal(EC.pxD(210, 300), 2480); assert.equal(EC.pxD(297), 3508);
+  });
+  it('תוכנית לפי זיכרון המכשיר: לא ידוע / 4GB+ – 600→450→300; 2GB – 450→300; 1GB – 300', () => {
+    assert.deepEqual(EC.dpiPlan(0), [600, 450, 300]); assert.deepEqual(EC.dpiPlan(undefined), [600, 450, 300]);
+    assert.deepEqual(EC.dpiPlan(8), [600, 450, 300]); assert.deepEqual(EC.dpiPlan(4), [600, 450, 300]);
+    assert.deepEqual(EC.dpiPlan(2), [450, 300]); assert.deepEqual(EC.dpiPlan(1), [300]); assert.deepEqual(EC.dpiPlan(0.5), [300]);
+  });
+  it('הצלחה ראשונה – 600, בלי ניסיונות נוספים', async () => {
+    const tried = []; const r = await EC.dpiTry([600, 450, 300], async (d) => { tried.push(d); return blob(12); }, 30 * MB);
+    assert.equal(r.dpi, 600); assert.deepEqual(tried, [600]);
+  });
+  it('קנבס שלא הוקצה / toBlob שמחזיר null / קובץ ריק / חריגה – הרזולוציה הבאה', async () => {
+    let tried = []; let r = await EC.dpiTry([600, 450, 300], async (d) => { tried.push(d); if (d === 600) throw new Error('אין מספיק זיכרון לציור הדף'); return blob(5); });
+    assert.equal(r.dpi, 450); assert.deepEqual(tried, [600, 450]);
+    tried = []; r = await EC.dpiTry([600, 450, 300], async (d) => { tried.push(d); return d === 300 ? blob(5) : d === 600 ? null : { size: 0 }; });
+    assert.equal(r.dpi, 300); assert.deepEqual(tried, [600, 450, 300]);
+  });
+  it('הכול נכשל – השגיאה האחרונה נזרקת', async () => {
+    await assert.rejects(EC.dpiTry([600, 450, 300], async () => { throw new Error('x'); }), /x/);
+    await assert.rejects(EC.dpiTry([600, 450, 300], async () => null), /התמונה לא נוצרה/);
+  });
+  it('דף ריק (blank) – עוצר מיד, בלי ניסיון ברזולוציה אחרת', async () => {
+    const tried = []; await assert.rejects(EC.dpiTry([600, 450, 300], async (d) => { tried.push(d); throw Object.assign(new Error(EC.BLANK_MSG), { blank: true }); }), /הדף יצא ריק/);
+    assert.deepEqual(tried, [600]);
+  });
+  it('מגבלת 30MB (ענן): 24 עיגולים מצילום (נמדד: 51.4 / 27.3 / 12.3MB) – 450; דף מלא (60.7 / 37.5 / 18.5MB) – מדלג ישר ל-300', async () => {
+    const S24 = { 600: 51.4, 450: 27.3, 300: 12.3 }, SF = { 600: 60.7, 450: 37.5, 300: 18.5 };
+    let tried = []; let r = await EC.dpiTry([600, 450, 300], async (d) => { tried.push(d); return blob(S24[d]); }, 30 * MB);
+    assert.equal(r.dpi, 450); assert.deepEqual(tried, [600, 450]);
+    tried = []; r = await EC.dpiTry([600, 450, 300], async (d) => { tried.push(d); return blob(SF[d]); }, 30 * MB);
+    assert.equal(r.dpi, 300); assert.deepEqual(tried, [600, 300]);
+    // בתחנה עצמה (עוזר ההדפסה, 110MB) – 600 תמיד
+    r = await EC.dpiTry([600, 450, 300], async (d) => blob(SF[d]), 110 * MB); assert.equal(r.dpi, 600);
+  });
+  it('גם 300 גדול מהמגבלה – שגיאה ברורה (לא נשלח קובץ שהחוקים ידחו)', async () => {
+    await assert.rejects(EC.dpiTry([600, 450, 300], async () => blob(40), 30 * MB), /גדולה מדי/);
+  });
+  it('dpiNext: הערכה לפי ריבוע ה-DPI; האחרונה ברשימה תמיד נוסה', () => {
+    assert.equal(EC.dpiNext([600, 450, 300], 0, 51.4 * MB, 30 * MB), 1);
+    assert.equal(EC.dpiNext([600, 450, 300], 0, 60.7 * MB, 30 * MB), 2);
+    assert.equal(EC.dpiNext([600, 450, 300], 2, 40 * MB, 30 * MB), -1);
+    assert.equal(EC.dpiNext([600, 450, 300], 0, 0, 30 * MB), 1);
+  });
+  it('DPI של דף מהאלבום לפי הרוחב; התמונה הכללית עד 6000 רק עם 4GB+; תמונת משבצת – לפי 600 DPI', () => {
+    assert.equal(EC.dpiOfW(2480), 300); assert.equal(EC.dpiOfW(3720), 450); assert.equal(EC.dpiOfW(4961), 600); assert.equal(EC.dpiOfW(0), 300);
+    assert.equal(EC.capG(8), 6000); assert.equal(EC.capG(4), 6000); assert.equal(EC.capG(2), 4000); assert.equal(EC.capG(0), 4000);
+    const L = EC.layout('c24'); assert.ok(EC.imgCap(L) >= Math.round(L.w / 25.4 * 600), 'לא מתחת לצורך של 600 DPI');
+    const s = EC.pdfScale(595, 842, 64.67, 64.67); near(595 * s, 64.67 / 25.4 * 600, 0.01);
+  });
+  it('אלבום: מסמך עם 4961×7016 (600 DPI) תקין; מעל 8000 – 0', () => {
+    const a = EC.albNorm({ id: 'abcdefghij', nm: 'x', k: 'c48', w: 4961, h: 7016, st: 'ok' });
+    assert.equal(a.w, 4961); assert.equal(a.h, 7016); assert.equal(a.k, 'c48');
+    assert.equal(EC.albNorm({ id: 'abcdefghij', w: 9000, h: 7016 }).w, 0);
+  });
+});
+
+// 28.11.2026: תור הדפסה בתחנה (edb-station.js, החלק הטהור EdbQ)
+describe('edb-station – תור הדפסה (FIFO)', () => {
+  const Q = require(path.join(WWW, 'edb-station.js'));
+  it('הסדר לפי at; בשוויון – לפי seq ואז המזהה', () => {
+    const L = [{ id: 'c', at: 30 }, { k: 'L2', at: 10, seq: 2 }, { k: 'L1', at: 10, seq: 1 }, { id: 'a', at: 20 }];
+    assert.deepEqual(L.slice().sort(Q.qCmp).map((x) => x.id || x.k), ['L1', 'L2', 'a', 'c']);
+  });
+  it('הבאה לביצוע – המוקדמת מבין ההדפסות הישירות והענן', () => {
+    assert.deepEqual(Q.qNext([{ k: 'L1', at: 50 }], [{ id: 'x', at: 40 }, { id: 'y', at: 60 }]), { src: 'C', x: { id: 'x', at: 40 } });
+    assert.equal(Q.qNext([{ k: 'L1', at: 30 }], [{ id: 'x', at: 40 }]).x.k, 'L1');
+    assert.equal(Q.qNext([], []), null);
+  });
+  it('שתי הדפסות ברצף: הראשונה – "תודפס מיד" (0), השנייה – מספר 2; אחרי שהראשונה נלקחה – השנייה מספר 1', () => {
+    const a = { id: 'a', at: 100 }, b = { id: 'b', at: 101 };
+    assert.equal(Q.qNum([a, b], false, a), 0); assert.equal(Q.qNum([a, b], false, b), 2);
+    assert.equal(Q.qNum([b], true, b), 1); // a מודפסת עכשיו (taken)
+    assert.equal(Q.qNum([b], false, b), 0);
+  });
+  it('הדפסה פעילה = taken שדווחה ב-3 השעות האחרונות', () => {
+    const now = 10 * 3600e3;
+    assert.equal(Q.qBusy([{ ts: now - 60e3 }], now), true);
+    assert.equal(Q.qBusy([{ at: now - 4 * 3600e3 }], now), false);
+    assert.equal(Q.qBusy([], now), false);
+  });
+  it('סימולציה: 3 עבודות (2 מהטלפון, אחת מהמחשב) – מודפסות אחת-אחת לפי הסדר', () => {
+    const loc = [{ k: 'L1', at: 205, seq: 1 }], cloud = [{ id: 'p2', at: 210 }, { id: 'p1', at: 200 }], out = [];
+    for (;;) { const n = Q.qNext(loc, cloud); if (!n) break; out.push(n.x.id || n.x.k); (n.src === 'L' ? loc : cloud).splice((n.src === 'L' ? loc : cloud).indexOf(n.x), 1); }
+    assert.deepEqual(out, ['p1', 'L1', 'p2']);
   });
 });

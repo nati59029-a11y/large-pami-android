@@ -1,7 +1,8 @@
 <#
   Large Pami - edible-ink print helper (edb-helper) for Windows PowerShell 5.1.
   No installs, no admin. Listens ONLY on 127.0.0.1 (loopback) and accepts requests ONLY from the app's own origins.
-  The app (station mode on the labels PC) sends A4 page images (PNG, 300 DPI); the helper prints them silently to the
+  The app (station mode on the labels PC) sends A4 page images (PNG, 600 DPI since 28.11.2026; 450/300 on weak devices);
+  the helper prints them silently to the
   printer whose name contains the configured text (default "L130"), at exact size (210x297 mm, no scaling, margins 0).
 
   Usage:
@@ -46,7 +47,7 @@ $ErrorActionPreference = 'Stop'
 $Dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $DevFile = Join-Path $Dir 'devmode.bin'
 $LogFile = Join-Path $Dir 'edb-helper.log'
-$MaxBody = 120MB
+$MaxBody = 120MB                             # one A4 page at 600 dpi (PNG of a photo) is about 50-65 MB
 $MaxPages = 10
 # The app's origins on the labels PC: the desktop site (Firebase Hosting) only. The phone app cannot reach this PC's
 # 127.0.0.1 at all (phones send through the cloud queue), so no localhost / WebView origins are accepted.
@@ -179,7 +180,10 @@ public class EdbPrintDoc : PrintDocument {
   public static Bitmap Flatten(Image src) {
     Bitmap b = new Bitmap(src.Width, src.Height, PixelFormat.Format24bppRgb);
     try {
-      b.SetResolution(300f, 300f);
+      // 28.11.2026: the real resolution of the page (A4 width = 210 mm), e.g. 600 dpi - metadata only, no resampling here
+      float dpi = src.Width / (210f / 25.4f);
+      if (dpi < 50f || dpi > 2400f) dpi = 300f;
+      b.SetResolution(dpi, dpi);
       using (Graphics g = Graphics.FromImage(b)) {
         g.Clear(Color.White);
         g.CompositingMode = CompositingMode.SourceOver;
@@ -210,8 +214,15 @@ public class EdbPrintDoc : PrintDocument {
       using (Bitmap flat = Flatten(Pages[Index])) {
         Notes.Add(string.Format(CultureInfo.InvariantCulture, "page {0}: flattened {1}x{2} {3}", Index + 1, flat.Width, flat.Height, flat.PixelFormat));
         g.PageUnit = GraphicsUnit.Millimeter;
-        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        // 28.11.2026 (sharpness): the image is drawn at the printer's own resolution (g.DpiX/DpiY = the applied devmode).
+        // Same pixel size as the device (e.g. 600 dpi page on a 600 dpi device) -> NearestNeighbor (pixel-exact, no blur);
+        // otherwise HighQualityBicubic (the best GDI+ resampling).
+        float sx = (g.DpiX / 25.4f) / (flat.Width / 210f), sy = (g.DpiY / 25.4f) / (flat.Height / 297f);
+        bool same = Math.Abs(sx - 1f) < 0.002f && Math.Abs(sy - 1f) < 0.002f;
+        g.InterpolationMode = same ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = same ? PixelOffsetMode.Half : PixelOffsetMode.HighQuality;
+        Notes.Add(string.Format(CultureInfo.InvariantCulture, "page {0}: image {1:0.#} dpi -> device {2}x{3} dpi (scale {4:0.###}x{5:0.###}), {6}",
+          Index + 1, flat.Width / (210f / 25.4f), g.DpiX, g.DpiY, sx, sy, same ? "1:1 NearestNeighbor" : "HighQualityBicubic"));
         g.SmoothingMode = SmoothingMode.HighQuality;
         // origin is the printable-area corner: move back by the hard margins to the physical paper corner
         g.TranslateTransform(-ux * 0.254f, -uy * 0.254f);
@@ -255,6 +266,16 @@ function Print-Pages([string]$name, [object[]]$images, [string]$job) {
       $hi = $doc.PrinterSettings.PrinterResolutions | Where-Object { $_.Kind -eq [System.Drawing.Printing.PrinterResolutionKind]::High } | Select-Object -First 1
       if ($hi) { $doc.DefaultPageSettings.PrinterResolution = $hi; $dmInfo += ', resolution High)' } else { $dmInfo += ')' }
     }
+    # 28.11.2026 (sharpness): log the resolution the driver will really use (Kind / X / Y) and the best one it offers.
+    # The saved settings (-Setup) are NOT overridden - if they are below the best, the log says so (choose a higher quality in -Setup).
+    try {
+      $r = $doc.DefaultPageSettings.PrinterResolution
+      $all = @($doc.PrinterSettings.PrinterResolutions)
+      $best = $all | Where-Object { $_.X -gt 0 -and $_.Y -gt 0 } | Sort-Object { [long]$_.X * [long]$_.Y } -Descending | Select-Object -First 1
+      $resInfo = "resolution: $($r.Kind) X=$($r.X) Y=$($r.Y); offered: " + (($all | ForEach-Object { if ($_.X -gt 0) { "$($_.X)x$($_.Y)" } else { [string]$_.Kind } }) -join ', ')
+      if ($best -and $r.X -gt 0 -and ([long]$r.X * [long]$r.Y) -lt ([long]$best.X * [long]$best.Y)) { $resInfo += " - WARNING: below the best ($($best.X)x$($best.Y)); run edb-helper-setup.bat and choose the highest quality" }
+      Log "print ${job}: $resInfo"
+    } catch { Log "print ${job}: resolution: unknown ($($_.Exception.Message))" }
     $a4 = $doc.PrinterSettings.PaperSizes | Where-Object { $_.Kind -eq [System.Drawing.Printing.PaperKind]::A4 } | Select-Object -First 1
     if ($a4) { $doc.DefaultPageSettings.PaperSize = $a4 }
     $doc.DefaultPageSettings.Landscape = $false

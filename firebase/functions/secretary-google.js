@@ -515,6 +515,9 @@ async function saveMail(db, c, ctx, gid, now, o) {
   }
   // 24.11.2026 (גיטי, סבב 3 חלק ב): זיהוי התחייבויות – רק מייל חדש מאדם (לא היסטוריה, לא פרסומת, לא חשוד). lib/sec-cmt.js בודק את המתג,
   // ו"עצור הכל" בעובד (secRemind); כאן רק סינון מקומי ופריט בתור, בלי AI. תקלה שם לא פוגעת בקליטת המייל
+  // 28.11.2026 (בעל העסק): דף אכיל מהמייל – מייל חדש עם תמונה / PDF שכתוב בו "דף אכיל" או שאין בו מלל → תור הבדיקה (edb-mail.js). תוספת בלבד:
+  // שאר הקליטה (חשבוניות, טיוטה, משימה) לא משתנה. לא זורק – תקלה שם לא פוגעת בקליטת המייל
+  if (!o.hist) await require('./edb-mail')._core.offer(db, { id: ref.id, p, big, sus, kind, now });
   if (doc.hum && !sus && !o.hist) await require('./lib/sec-cmt').safe(db, { ch: 'mail', id: ref.id, from: p.name || p.from, text: (p.subj ? p.subj + '\n' : '') + (doc.text || '') }, { ai: o.ai, now });
   return sus ? 'sus' : 'saved';
 }
@@ -3020,6 +3023,7 @@ async function syncAll(o) {
       try { const h = await histInvStep(db, biz.bizId, now); if (h) out.histInv = (out.histInv || 0) + h.files; } catch (e) { out.errors++; } // חשבוניות ממיילים ישנים – בהדרגה
       try { const h = await mailInvRetry(db, biz.bizId, now); if (h.n) out.invRetry = (out.invRetry || 0) + h.files; } catch (e) { out.errors++; } // 16.11: קבצים של מיילים חדשים שההורדה שלהם נכשלה זמנית
       try { const q = await mailRequeue(db, now); if (q.requeued) out.mailQ = (out.mailQ || 0) + q.requeued; } catch (e) { out.errors++; } // שלב ב: תור הטיוטות שנתקע – חוזר לתור
+      try { const q = await require('./edb-mail')._core.clean(db, now); if (q.old || q.done || q.req) out.edbm = (out.edbm || 0) + q.old + q.done + q.req; } catch (e) { out.errors++; } // דף אכיל מהמייל: קבצים שטופלו, פריטים בני 14 יום, תור שנתקע
     });
   }
   return out;
@@ -3056,7 +3060,7 @@ exports.secMailSend = onCall({ secrets: SECRETS }, wrap('secMailSend', secMailSe
 exports.secAdminMail = onCall({ secrets: SECRETS }, wrap('secAdminMail', secAdminMail));
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: {
-  handleCb, prepConnect, finishConnect, mailHook, ingestBox, histStep, histInvStep, histFill, autoHist, HIST_INV_DAY, HIST_INV_RESERVE, saveMail, invFiles, MAIL_TRIES, requeueInvErr, mailInvRetry, INVQ_TRIES, INVQ_WAIT, INVQ_AGE, gTemp, acctInUse, HIST_PAGE, HIST_RUN, syncOne, syncAll, disconnectBox, disconnectCal, mailCfgOf, gcalOf, inIdOf, MAIL_SYS,
+  access, handleCb, prepConnect, finishConnect, mailHook, ingestBox, histStep, histInvStep, histFill, autoHist, HIST_INV_DAY, HIST_INV_RESERVE, saveMail, invFiles, MAIL_TRIES, requeueInvErr, mailInvRetry, INVQ_TRIES, INVQ_WAIT, INVQ_AGE, gTemp, acctInUse, HIST_PAGE, HIST_RUN, syncOne, syncAll, disconnectBox, disconnectCal, mailCfgOf, gcalOf, inIdOf, MAIL_SYS,
   mailWork, mailRequeue, ordDraft, ordCreateFromSec, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
   // לבדיקות בתוך התהליך: אותן פונקציות עטופות כמו ב-onCall (T.scoped + טיפול בשגיאות)
   call: { secGoogle: wrap('secGoogle', secGoogle), secMail: wrap('secMail', secMail), secMailSend: wrap('secMailSend', secMailSend), secAdminMail: wrap('secAdminMail', secAdminMail) },

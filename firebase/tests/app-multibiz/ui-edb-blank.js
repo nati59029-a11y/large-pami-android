@@ -58,7 +58,7 @@ const inkB64 = (page, b64, type) => page.evaluate(async ([b64, type]) => {
 const pageInk = (page) => page.evaluate(async () => {
   const r = await EdbPrint.build(); try { const b = await EdbPrint.pageBlob(r.pg, r.cvs, true), bm = await createImageBitmap(b), c = document.createElement('canvas'); c.width = 210; c.height = 297; const g = c.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, 210, 297); g.drawImage(bm, 0, 0, 210, 297);
-    return { ink: EdbCore.inkFrac(g.getImageData(0, 0, 210, 297).data), w: bm.width, h: bm.height, draws: r.pg.draws.length, imgs: r.pg.imgs.length, size: b.size };
+    return { ink: EdbCore.inkFrac(g.getImageData(0, 0, 210, 297).data), w: bm.width, h: bm.height, draws: r.pg.draws.length, imgs: r.cvs.length, size: b.size }; // 28.11: תמונות ה-PDF נוצרות רק להדפסה מהטלפון – סופרים את הקנבסים של העיצובים
   } catch (e) { return { err: String(e && e.message || e) }; } finally { r.cvs.forEach((c) => { c.width = 0; c.height = 0; }); }
 });
 // תמונה "כמו צילום" (מעברי צבע, עיגולים, רעש) – JPEG
@@ -117,8 +117,10 @@ async function run(browser, vp, label, station) {
     await page.click('[data-a=edbSt][data-v="3"]'); await H.settle(page, 600);
     await page.click('[data-a=edbPrint]'); await until(page, async () => B.printed.length > 0, 30000);
     const pr = B.printed[0] ? await inkB64(page, B.printed[0].toString('base64'), 'image/png') : null;
-    check(T + '4 הדפסה דרך עוזר ההדפסה: PNG של A4 לא ריק', !!pr && pr.ink > 0.3 && pr.w === 2480, pr);
+    check(T + '4 הדפסה דרך עוזר ההדפסה: PNG של A4 לא ריק, 600 DPI (28.11)', !!pr && pr.ink > 0.3 && pr.w === 4961 && pr.h === 7016, pr);
     await H.settle(page, 1500);
+    const t4 = await toasts(page); // 28.11 (תור): הדפסה ישירה כשהמדפסת פנויה – "נשלח", בלי שגיאה
+    check(T + '4 הדפסה ישירה כשהמדפסת פנויה: "נשלח למדפסת", בלי שגיאה', t4.some((x) => /נשלח למדפסת הדף האכיל/.test(x)) && !t4.some((x) => /נכשלה/.test(x)), t4);
   }
 
   // שמירה לאלבום
@@ -128,7 +130,7 @@ async function run(browser, vp, label, station) {
   await until(page, async () => Object.values(B.edba).some((x) => x.st === 'ok'), 30000);
   const aid = Object.keys(B.edba)[0], pf = aid && B.files['b/biz-o/edb_album/' + aid + '/page.png'], tf = aid && B.files['b/biz-o/edb_album/' + aid + '/thumb.jpg'];
   const pi = pf ? await inkB64(page, pf.b.toString('base64'), 'image/png') : null, ti = tf ? await inkB64(page, tf.b.toString('base64'), 'image/jpeg') : null;
-  check(T + '5 אלבום: page.png לא ריק, thumb.jpg לא ריק', !!pi && !!ti && pi.ink > 0.3 && ti.ink > 0.3 && pi.w === 2480, { pi, ti, st: aid && B.edba[aid].st });
+  check(T + '5 אלבום: page.png לא ריק, thumb.jpg לא ריק; רוחב לפי ה-DPI (600 / 450 / 300) ותואם למסמך', !!pi && !!ti && pi.ink > 0.3 && ti.ink > 0.3 && [4961, 3720, 2480].includes(pi.w) && B.edba[aid].w === pi.w && B.edba[aid].h === pi.h && pf.b.length <= 30 * 1048576, { pi, ti, st: aid && B.edba[aid].st, w: aid && B.edba[aid].w, size: pf && pf.b.length });
 
   // תצוגה מקדימה באלבום + פתיחה לעריכה
   await page.evaluate(() => { EdbPrint.S.st = 1; EdbPrint.redraw(); }); await H.settle(page, 400);
