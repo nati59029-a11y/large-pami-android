@@ -153,6 +153,15 @@ function emptyPick(emps, ym, seen, max) {
   if (z.length === L.length || ids.length > lim) return { ids: [], warn: 'hours-empty-many' };
   return { ids, warn: '' };
 }
-const api = { MAX_ROWS, M_RE, pDate, pTime, pDur, header, parse, monthsFor, titleName, emptyPick };
+// 0.1.25 (29.11.2026, תקלה: כל הקבצים יצאו של העובד הראשון): האם השם בכותרת הקובץ (a) הוא של העובד מהרשימה (b).
+// true – כל המילים של השם הקצר נמצאות בארוך (סדר שם פרטי / משפחה לא משנה); false – שונה; null – אחד השמות חסר (לא ידוע)
+function sameName(a, b) {
+  const w = (x) => norm(x).replace(/["'׳״.,()\-]/g, ' ').split(' ').filter(Boolean);
+  const A = w(a), B = w(b);
+  if (!A.length || !B.length) return null;
+  const [s, l] = A.length <= B.length ? [A, new Set(B)] : [B, new Set(A)];
+  return s.every((x) => l.has(x));
+}
+const api = { MAX_ROWS, M_RE, pDate, pTime, pDur, header, parse, monthsFor, titleName, emptyPick, sameName };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxHours = api;
 })(typeof self !== 'undefined' ? self : this);
