@@ -266,6 +266,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('33 בלי שגיאות JavaScript בדפדפן המנהל', perr.length === 0, perr.slice(0, 5));
   const w = await pm.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
   check('34 360px: בלי גלישה אופקית', w.sw <= w.cw + 1, w);
+  // ---------- 7ג: מסך מחשב (1366px / 1920px) ----------
+  const noHs = (page) => page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  await pm.setViewportSize({ width: 1366, height: 800 }); await wait(pm, 500);
+  for (const [k, nm] of [['home', 'ראשי'], ['cust', 'לקוחות'], ['packs', 'חבילות'], ['print', 'הדפסה'], ['log', 'יומן'], ['types', 'ניהול'], ['mail', 'מייל']]) {
+    await tab(pm, k); await shot(pm, '07-' + nm + '-1366');
+    const dw = await noHs(pm); check('35 1366px ' + nm + ': בלי גלישה אופקית', dw.sw <= dw.cw + 1, dw);
+  }
+  await tab(pm, 'cust'); await pm.click('[data-a=spRep]'); await wait(pm, 800); await shot(pm, '07-דוח-1366');
+  await tab(pm, 'print'); await pm.fill('#sp-pf [name=qty]', '50'); await wait(pm, 400);
+  const lay = await pm.evaluate(() => { const f = document.querySelector('#sp-pf').getBoundingClientRect(), p = document.querySelector('#sp-pv').getBoundingClientRect(), q = document.querySelector('#sp-pf [name=qty]').getBoundingClientRect(); return { fw: f.width, sideBySide: p.right <= q.left + 2 || p.left >= q.right - 2, top: Math.abs(p.top - q.top) < 700 }; });
+  check('36 1366px הדפסה: טופס ותצוגה מקדימה זה לצד זה, רוחב תוכן מוגבל', lay.sideBySide && lay.fw <= 1000, lay);
+  await pm.setViewportSize({ width: 1920, height: 1000 }); await wait(pm, 400); await shot(pm, '08-הדפסה-1920');
+  await tab(pm, 'cust'); await shot(pm, '08-לקוחות-1920');
+  const d19 = await noHs(pm); check('37 1920px: בלי גלישה אופקית ורוחב תוכן מוגבל', d19.sw <= d19.cw + 1 && (await pm.evaluate(() => document.querySelector('main').getBoundingClientRect().width)) <= 1000, d19);
+  await pm.setViewportSize({ width: 360, height: 740 }); await wait(pm, 500);
+  for (const k of ['cust', 'packs', 'print', 'log']) { await tab(pm, k); const d3 = await noHs(pm); check('38 חזרה ל-360px ' + k + ': בלי גלישה אופקית', d3.sw <= d3.cw + 1, d3); }
+  await shot(pm, '09-יומן-360');
+  const perr2 = pm.__errors.concat(pm.__con).filter((e) => !/Failed to load resource|favicon|net::ERR/.test(e));
+  check('39 בלי שגיאות JavaScript גם ברוחב מחשב', perr2.length === 0, perr2.slice(0, 5));
   await cm.close();
 
   await browser.close();

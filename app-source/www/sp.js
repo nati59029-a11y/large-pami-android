@@ -56,7 +56,13 @@ try{if(!document.getElementById('sp-css')){const st=document.createElement('styl
 +'.sp-cb{display:flex;gap:8px;align-items:center;margin:6px 0}.sp-cb input{width:22px;height:22px}'
 +'.sp-draft{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px;margin:8px 0;font-size:.85rem}'
 +'.sp-ok{color:var(--inc);font-weight:600}.sp-url{width:100%;direction:ltr;font-size:.8rem}'
-+'.sp-pdf{position:fixed;left:-10000px;top:0;width:760px;background:#fff;color:#000;direction:rtl;padding:16px;font-family:Arial,sans-serif}.sp-pdf *{color:#000!important;background:transparent!important;border-color:#999!important;box-shadow:none!important}.sp-pdf .btn,.sp-pdf .sp-acts{display:none!important}';
++'.sp-pdf{position:fixed;left:-10000px;top:0;width:760px;background:#fff;color:#000;direction:rtl;padding:16px;font-family:Arial,sans-serif}.sp-pdf *{color:#000!important;background:transparent!important;border-color:#999!important;box-shadow:none!important}.sp-pdf .btn,.sp-pdf .sp-acts{display:none!important}'
++'@media(min-width:901px){.sp-sum{grid-template-columns:repeat(4,minmax(0,1fr))}.sp-tabs .chip{flex:0 1 auto;padding:0 18px}.sp-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}'
++'.sp-grid,#sp-cl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}.sp-grid .sp-pc{margin:0}'
++'#sp-cl .sp-row{border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:10px}#sp-cl .sp-row:last-child{border:1px solid var(--line)}#sp-cl .empty{grid-column:1/-1}'
++'#sp-pf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:20px;align-items:start}#sp-pf>h3{grid-column:1/-1}#sp-pf>label,#sp-pf>#sp-pg{grid-column:1}'
++'#sp-pf>.sp-pv{grid-column:2;grid-row:2/span 8;position:sticky;top:10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:12px;margin:0}#sp-pf>.btn{grid-column:1}'
++'.sp-h{font-size:.9rem}.sp-h th{color:var(--mut);font-weight:700;white-space:nowrap}.sp-h tr:nth-child(even) td{background:color-mix(in srgb,var(--line) 25%,transparent)}.sp-h td{padding:8px 8px}}';
 document.head.appendChild(st)}}catch(e){}
 
 /* ---------- שכבת קריאות לשרת (נקודה אחת להתאמת החוזה) ----------
@@ -277,7 +283,7 @@ function vPacks(){const T=types(),co=custs().map(c=>`<option value="${esc(c.id)}
   <div class="big">${m(p.bal)}</div><div class="sp-bar"><i style="width:${pct}%;background:${esc(colOf(P))}"></i></div>
   <small class="note">מתוך ${m(p.price)} · תוקף עד ${esc(p.exp)} (${dl(p.exp)} ימים)</small>${wipeNote(p)}
   <div class="sp-acts">${links(cu,stmt(p))}<button class="btn g" data-a="spRep" data-id="${esc(p.c)}">📄 דו״ח</button>${mgr()&&!expd(p)?`<button class="btn g" data-a="spAdjDlg" data-id="${esc(p.id)}">תיקון יתרה</button>`:''}</div>${expd(p)?`<p class="sp-er">${EXPM}</p>`:''}</div>`}).join('');
- return renewList()+sell+cards}
+ return renewList()+sell+(cards?'<div class="sp-grid">'+cards+'</div>':'')}
 FRM.spSell2=form=>{sellFlow(fd(form))};
 ACT.spAdjDlg=el=>{const p=pack(el.dataset.id);if(!p||!mgr())return;if(expd(p))return toast(EXPM);
  dlg(`<h3>תיקון יתרה – ${esc((cust(p.c)||{}).n||'')}</h3><p class="note">יתרה נוכחית ${m(p.bal)}. הפעולה נרשמת ביומן.</p><form data-f="spAdj"><input type="hidden" name="p" value="${esc(p.id)}">
