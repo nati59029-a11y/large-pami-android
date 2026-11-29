@@ -79,6 +79,20 @@ function png1() {
   const ih = Buffer.alloc(13); ih.writeUInt32BE(1, 0); ih.writeUInt32BE(1, 4); ih[8] = 8; ih[9] = 2;
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ih), chunk('IDAT', zlib.deflateSync(Buffer.from([0, 200, 160, 40]))), chunk('IEND', Buffer.alloc(0))]);
 }
+// כותרת JPEG מינימלית (APP0 + SOF0 עם המידות) – מספיקה לקריאת המידות
+function jpgHead(w, h) {
+  const app0 = Buffer.from([0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 1, 1, 0, 0, 1, 0, 1, 0, 0]);
+  const sof = Buffer.from([0xff, 0xc0, 0x00, 0x11, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sof, Buffer.from([0xff, 0xd9])]);
+}
+// PNG עם IHDR של מידות ענק (הקובץ עצמו קטן – בלי פיקסלים אמיתיים)
+function pngHead(w, h) { const b = Buffer.from(png1()); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; }
+// PDF ידני עם זרם אובייקטים דחוס שנפתח ל-n בתים (פצצת דחיסה), או עם מסנן אחר
+function objStmPdf(n, filter) {
+  const data = filter === '/LZWDecode' ? Buffer.alloc(100, 1) : zlib.deflateSync(Buffer.alloc(n, 0x20));
+  const head = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>\nendobj\n4 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Filter ' + (filter || '/FlateDecode') + ' /Length ' + data.length + ' >>\nstream\n', 'latin1');
+  return Buffer.concat([head, data, Buffer.from('\nendstream\nendobj\ntrailer\n<< /Root 1 0 R /Size 5 >>\n%%EOF\n', 'latin1')]);
+}
 // טופס בעברית עם שדות: שם עסק (עם תיאור TU), ח"פ, עיר (רשימה), סוג (רדיו), הסכמה (סימון), בנק, ת.ז., שדה צר, שדה חתימה ריק
 async function acroPdf(extra) {
   const d = await L.PDFDocument.create();
@@ -110,8 +124,8 @@ const MAP = { biz_name: { refs: ['card.bn', 'biz.bn'], conf: 0.95 }, vat: { refs
 describe('sec-form: זיהוי סוג קובץ', () => {
   it('לפי תוכן: PDF, PNG, JPEG, docx/xlsx; מאקרו/ישן/לא מוכר/ריק/גדול → לא נתמך', () => {
     assert.equal(F.kindOf(Buffer.from('%PDF-1.7\n....'), 'x.bin').kind, 'pdf');
-    assert.deepEqual(F.kindOf(png1()), { kind: 'img', sub: 'png' });
-    assert.deepEqual(F.kindOf(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0])), { kind: 'img', sub: 'jpg' });
+    assert.deepEqual(F.kindOf(png1()), { kind: 'img', sub: 'png', w: 1, h: 1 });
+    assert.deepEqual(F.kindOf(jpgHead(100, 80)), { kind: 'img', sub: 'jpg', w: 100, h: 80 });
     const zip = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0, 0, 0]);
     assert.deepEqual(F.kindOf(zip, 'טופס.docx'), { kind: 'office', sub: 'docx' });
     assert.deepEqual(F.kindOf(zip, 'a.XLSX'), { kind: 'office', sub: 'xlsx' });
@@ -284,5 +298,42 @@ describe('sec-form: דף "תשובות לטופס"', () => {
     assert.equal((await L.PDFDocument.load(b)).getPageCount(), 3);
     const many = Array.from({ length: 60 }, (_, i) => ({ q: 'שאלה ' + i, a: 'תשובה ארוכה '.repeat(12) }));
     assert.ok((await L.PDFDocument.load(await F.answers(null, many, {}))).getPageCount() > 2);
+  });
+});
+
+describe('sec-form: הגנות זיכרון (סבב 2)', () => {
+  it('פצצת דחיסה: זרם אובייקטים שנפתח ל-60MB → big, מהר ובלי לנפח זיכרון; מסנן אחר → bad; PDF בלי עמודים → bad', async () => {
+    const bomb = objStmPdf(60 * 1024 * 1024);
+    assert.ok(bomb.length < 1024 * 1024);
+    const rss0 = process.memoryUsage().rss, t0 = Date.now();
+    assert.equal((await F.inspect(bomb)).why, 'big');
+    assert.ok(Date.now() - t0 < 5000, 'זמן');
+    assert.ok(process.memoryUsage().rss - rss0 < 300 * 1024 * 1024, 'זיכרון');
+    await assert.rejects(F.fill(bomb, 'flat', [], {}), (e) => e.reason === 'big');
+    await assert.rejects(F.answers(bomb, [{ q: 'a', a: 'b' }], {}), (e) => e.reason === 'big');
+    const hid = Buffer.from(bomb.toString('latin1').replace('/Type /ObjStm', '/Type /Obj#53tm'), 'latin1'); // שם מוסתר ב-#xx
+    assert.equal((await F.inspect(hid)).why, 'big');
+    assert.notEqual((await F.inspect(objStmPdf(1000))).why, 'big'); // זרם קטן – לא נחסם בגלל התקרה
+    assert.equal((await F.inspect(objStmPdf(1000, '/LZWDecode'))).why, 'bad');
+    const none = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\ntrailer\n<< /Root 1 0 R /Size 3 >>\n%%EOF\n', 'latin1');
+    assert.equal((await F.inspect(none)).why, 'bad'); // pdf-lib מוסיף עמוד ריק רק בשמירה של מסמך חדש
+  });
+  it('תמונה ענקית (לפי הכותרת): PNG 30000×30000 / JPEG 6000×6000 → big ב-inspect וב-fill; כותרת פגומה → bad; חתימה ענקית לא נכנסת', async () => {
+    assert.deepEqual(F.imgDims(pngHead(30000, 30000)), { why: 'big' });
+    assert.equal((await F.inspect(pngHead(30000, 30000))).why, 'big');
+    assert.equal((await F.inspect(jpgHead(6000, 6000))).why, 'big');
+    assert.equal(F.kindOf(pngHead(13000, 10)).why, 'big'); // צלע ארוכה מדי
+    assert.equal((await F.inspect(jpgHead(4000, 3000))).kind, 'img');
+    const t0 = Date.now();
+    await assert.rejects(F.fill(pngHead(30000, 30000), 'img', [], {}), (e) => e.reason === 'big');
+    assert.ok(Date.now() - t0 < 1000);
+    const broken = Buffer.from(png1()); broken.write('XXXX', 12, 'latin1');
+    assert.equal(F.kindOf(broken).why, 'bad');
+    assert.equal(F.kindOf(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0])).why, 'bad');
+    const d = await L.PDFDocument.create(); d.addPage([595.28, 841.89]);
+    const flat = Buffer.from(await d.save());
+    const sf = F.resolve([{ id: 'f1', lab: 'חתימה', t: 'sig', pg: 1, box: [600, 800, 900, 860] }], {}, {}, { sig: true }).fields;
+    assert.equal(images((await F.fill(flat, 'flat', sf, { sig: true, sigPng: pngHead(20000, 20000) })).pdf), 0);
+    assert.equal(images((await F.fill(flat, 'flat', sf, { sig: true, sigPng: png1() })).pdf), 1);
   });
 });

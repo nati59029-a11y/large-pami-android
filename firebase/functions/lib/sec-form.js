@@ -15,13 +15,14 @@
 // רגיש: פרטי בנק נכתבים רק עם opt.bank === true, תמונת חתימה רק עם opt.sig === true (נבדק גם ב-resolve וגם ב-fill). ת.ז. – פרט רגיל (החלטת סבב 2).
 
 const fs = require('node:fs');
+const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const P = require('./ar-pdf');
 
 let LIB = null;
 const lib = () => LIB || (LIB = Object.assign({ fontkit: require('@pdf-lib/fontkit') }, require('pdf-lib')));
 
-const LIM = { bytes: 10 * 1024 * 1024, pages: 10, fields: 200, lab: 120, val: 500, opts: 50, refs: 4, sig: 200 * 1024, qa: 100, q: 300, a: 1000 };
+const LIM = { bytes: 10 * 1024 * 1024, inflate: 50 * 1024 * 1024, mpx: 25e6, side: 12000, pages: 10, fields: 200, lab: 120, val: 500, opts: 50, refs: 4, sig: 200 * 1024, qa: 100, q: 300, a: 1000 };
 const CONF_OK = 0.8;
 const MIN_PT = 6, MAX_PT = 12;
 const TYPES = ['txt', 'chk', 'rad', 'sel', 'date', 'sig'];
@@ -52,8 +53,8 @@ function kindOf(buf, fn) {
   if (!Buffer.isBuffer(buf) || buf.length < 8) return { kind: 'none', why: 'bad' };
   if (buf.length > LIM.bytes) return { kind: 'none', why: 'big' };
   if (buf.subarray(0, 1024).includes('%PDF-')) return { kind: 'pdf' };
-  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return { kind: 'img', sub: 'png' };
-  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { kind: 'img', sub: 'jpg' };
+  const im = imgDims(buf);
+  if (im) return im.why ? { kind: 'none', why: im.why } : { kind: 'img', sub: im.sub, w: im.w, h: im.h };
   const ext = extOf(fn);
   if (buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) {
     if (ext === 'docx' || ext === 'xlsx') return { kind: 'office', sub: ext };
@@ -64,9 +65,73 @@ function kindOf(buf, fn) {
   return { kind: 'none', why: 'type' };
 }
 
+// ---------- מידות תמונה מהכותרת (סבב 2, ליקוי 2): תמונה ענקית נדחית לפני פענוח הפיקסלים ----------
+// → null (לא PNG/JPEG) | { sub, w, h } | { why:'big'|'bad' }
+function imgDims(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 8) return null;
+  let sub = null, w = 0, h = 0;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    sub = 'png';
+    if (buf.length < 24 || buf.toString('latin1', 12, 16) !== 'IHDR') return { why: 'bad' };
+    w = buf.readUInt32BE(16); h = buf.readUInt32BE(20);
+  } else if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    sub = 'jpg';
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) return { why: 'bad' };
+      const m = buf[i + 1];
+      if (m === 0xff) { i++; continue; }
+      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+      const len = buf.readUInt16BE(i + 2);
+      if (len < 2) return { why: 'bad' };
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) { h = buf.readUInt16BE(i + 5); w = buf.readUInt16BE(i + 7); break; }
+      if (m === 0xda || m === 0xd9) break; // תחילת הנתונים בלי SOF
+      i += 2 + len;
+    }
+  } else return null;
+  if (!w || !h) return { why: 'bad' };
+  if (w * h > LIM.mpx || w > LIM.side || h > LIM.side) return { why: 'big' };
+  return { sub, w, h };
+}
+
+// ---------- פצצת דחיסה (סבב 2, ליקוי 1) ----------
+// pdf-lib פותח בזמן הטעינה רק זרמי אובייקטים (/ObjStm) וטבלאות הפניה (/XRef). לפני הטעינה פותחים אותם כאן עם תקרה כוללת
+// (LIM.inflate): חריגה → 'big'; מסנן אחר או דחיסה פגומה בזרמים האלה → 'bad'. זרמי תוכן ותמונות לא נפתחים בטעינה ולא כאן.
+function pdfBomb(buf) {
+  const s = buf.toString('latin1');
+  const re = /stream(\r\n|\n|\r)/g;
+  let left = LIM.inflate, m;
+  while ((m = re.exec(s))) {
+    if (s.slice(m.index - 3, m.index) === 'end') continue; // endstream
+    const head = s.slice(Math.max(0, m.index - 4096), m.index);
+    let ob = -1;
+    for (const x of head.matchAll(/\d\s+\d+\s+obj\b/g)) ob = x.index;
+    if (ob < 0) continue;
+    // שמות עם #xx (למשל /Obj#53tm) – מפוענחים כמו ש-pdf-lib מפענח אותם
+    const dict = head.slice(ob).replace(/#([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    if (dict.includes('endobj')) continue;
+    if (!/\/Type\s*\/(ObjStm|XRef)\b/.test(dict)) continue;
+    const st = m.index + m[0].length;
+    let end = s.indexOf('endstream', st);
+    if (end < 0) end = s.length;
+    const fm = /\/Filter\s*(\[[^\]]*\]|\/[A-Za-z0-9]+)/.exec(dict);
+    const fl = fm ? (fm[1].match(/\/[A-Za-z0-9]+/g) || []) : [];
+    if (!fl.length) { left -= end - st; if (left < 0) return 'big'; re.lastIndex = end; continue; }
+    if (fl.length !== 1 || fl[0] !== '/FlateDecode') return 'bad';
+    try { left -= zlib.inflateSync(buf.subarray(st, end), { maxOutputLength: Math.max(1, left) }).length; } catch (e) {
+      return e && (e.code === 'ERR_BUFFER_TOO_LARGE' || e instanceof RangeError) ? 'big' : 'bad';
+    }
+    if (left <= 0) return 'big';
+    re.lastIndex = end;
+  }
+  return null;
+}
+
 // ---------- קריאת PDF ----------
 async function loadPdf(buf) {
   const L = lib();
+  const bomb = pdfBomb(buf);
+  if (bomb) return { why: bomb };
   try { return { doc: await L.PDFDocument.load(buf, { updateMetadata: false }) }; } catch (e) {
     if ((e && e.constructor && e.constructor.name === 'EncryptedPDFError') || /encrypt/i.test(String(e && e.message))) return { why: 'enc' };
     return { why: 'bad' };
@@ -124,6 +189,7 @@ async function inspect0(buf, fn) {
   const { doc, why } = await loadPdf(buf);
   if (!doc) return { kind: 'none', why, pages: 0, sizes: [] };
   const sizes = sizesOf(doc), pages = sizes.length;
+  if (!pages) return { kind: 'none', why: 'bad', pages, sizes }; // סבב 2: PDF בלי עמודים
   if (pages > LIM.pages) return { kind: 'none', why: 'pages', pages, sizes };
   const fw = formWhy(doc);
   if (fw) return { kind: 'none', why: fw, pages, sizes };
@@ -283,7 +349,7 @@ function imgIn(page, img, r) {
   const w = img.width * k, h = img.height * k;
   page.drawImage(img, { x: r.x + (r.width - w) / 2, y: r.y + (r.height - h) / 2, width: w, height: h });
 }
-function sigBuf(b) { return Buffer.isBuffer(b) && b.length <= LIM.sig && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? b : null; }
+function sigBuf(b) { const d = Buffer.isBuffer(b) && b.length <= LIM.sig ? imgDims(b) : null; return d && d.sub === 'png' && !d.why ? b : null; }
 // מסגרת יחסית (0–1000, פינה שמאלית עליונה) → מלבן בנקודות PDF של העמוד
 function rectOf(page, box) {
   const b = page.getMediaBox();
@@ -324,7 +390,7 @@ async function fill(buf, kind, fields, opt) {
   let doc;
   if (kind === 'img') {
     const k = kindOf(buf);
-    if (k.kind !== 'img') throw Object.assign(new Error('sec-form: bad image'), { reason: 'bad' });
+    if (k.kind !== 'img') throw Object.assign(new Error('sec-form: image ' + (k.why || 'bad')), { reason: k.why || 'bad' });
     doc = await L.PDFDocument.create();
     const img = k.sub === 'png' ? await doc.embedPng(buf) : await doc.embedJpg(buf);
     const W = 595.28, H = (W * img.height) / img.width;
@@ -424,4 +490,4 @@ async function answers(base, qa, o) {
   return Buffer.from(await doc.save({ useObjectStreams: false, updateFieldAppearances: false }));
 }
 
-module.exports = { kindOf, inspect, cleanFlat, cleanMap, resolve, fill, answers, boxOk, sha, WHY, LIM, CONF_OK, TYPES };
+module.exports = { kindOf, imgDims, inspect, cleanFlat, cleanMap, resolve, fill, answers, boxOk, sha, WHY, LIM, CONF_OK, TYPES };
