@@ -516,6 +516,17 @@ function agIn(v, label) {
   return a;
 }
 
+// מקור המסמך כשהמזכירה הפיקה אותו ("תטפלי בזה", 29.11.2026): { in: מזהה המייל, rule?: מזהה הכלל כשבוצע לבד }. תוספת בלבד בגוף המסמך
+const SEC_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+function secOf(v) {
+  if (v == null) return null;
+  if (typeof v !== 'object' || Array.isArray(v)) throw bad('bad-field', 'sec: לא תקין');
+  onlyKeys(v, ['in', 'rule'], 'sec');
+  if (typeof v.in !== 'string' || !SEC_ID_RE.test(v.in)) throw bad('bad-field', 'sec.in: לא תקין');
+  if (v.rule != null && (typeof v.rule !== 'string' || !SEC_ID_RE.test(v.rule))) throw bad('bad-field', 'sec.rule: לא תקין');
+  return v.rule != null ? { in: v.in, rule: v.rule } : { in: v.in };
+}
+
 // ---------- arIssue({ reqId, ord, t?, vm?, alloc?, skipAlloc? }) ----------
 async function arIssue(request) {
   const w = await OC.who(request);
@@ -581,9 +592,13 @@ async function arIssue(request) {
 }
 
 // ---------- arReceipt({ reqId, cust, amt, method, chq?, last4?, conf?, note?, proofId?, alloc?:[{inv, amt}] }) ----------
+// הלב – rcCore (29.11.2026, "תטפלי בזה" שלב 1): אותה התנהגות; המזכירה קוראת לה מהשרת. o (פנימי בלבד, לא מהאפליקציה) = { sec } – מקור המסמך
 async function arReceipt(request) {
   const w = await OC.who(request);
-  const input = inputObject(request);
+  return rcCore(w, inputObject(request));
+}
+async function rcCore(w, input, o) {
+  const sec = secOf(o && o.sec);
   onlyKeys(input, ['reqId', 'cust', 'amt', 'method', 'chq', 'last4', 'conf', 'note', 'proofId', 'alloc']);
   const reqId = reqIdOf(input);
   const cid = idOf(input.cust, 'לקוח');
@@ -637,7 +652,7 @@ async function arReceipt(request) {
         return [v, x.amt];
       });
     } else plan = invs.slice().sort((a, b) => String(a.d.dueX || a.d.due || a.d.d).localeCompare(String(b.d.dueX || b.d.due || b.d.d))).map((v) => [v, v.d.open]);
-    const r = B.issue('rc', { cust: cid, custSnap: ARD.custSnap(c.data), lines: [], vm: 'inc', rate: 0, net: amt, vat: 0, gross: amt, pay: ARD.payOf(pay), req: reqId, ...(pf.ok ? { proof: pf.id } : {}) });
+    const r = B.issue('rc', { cust: cid, custSnap: ARD.custSnap(c.data), lines: [], vm: 'inc', rate: 0, net: amt, vat: 0, gross: amt, pay: ARD.payOf(pay), req: reqId, ...(pf.ok ? { proof: pf.id } : {}), ...(sec ? { sec } : {}) });
     for (const [v, a] of plan) { if (r.d.open <= 0) break; B.alloc(r, v, a); }
     if (pf.ok) pf.use(r.id);
     // תיקון סבב 1 (הערה 2): קבלה שסוגרת במלואה את החשבונית של הזמנה – ההזמנה עוברת ל"שולם" / "הושלם" (נשלחה), כמו "שולם".
@@ -657,6 +672,85 @@ async function arReceipt(request) {
     tx.set(markRef(db, reqId), { k: 'arReceipt', key: cid, r: res, t: B.now, by: w.uid });
   }, { maxAttempts: 50 });
   if (!res.dup) { try { res.sent = await afterIssue(w, res.id); } catch (e) { logger.error('ar: arReceipt after failed', { name: e && e.name, msg: String(e && e.message).slice(0, 200) }); } }
+  return res;
+}
+
+// ---------- docDirect(w, { reqId, cust, t:'inv'|'ir', lines:[{n,q,p}], vm, pay?, alloc?, skipAlloc?, note?, sec? }) ----------
+// 29.11.2026 ("תטפלי בזה" שלב 1): חשבונית מס / חשבונית מס קבלה ללקוח קיים בלי הזמנה. פנימי בלבד (אין callable) – המזכירה קוראת מהשרת,
+// אחרי gate של מנהל. אותם כללים כמו arIssue: טרנזקציה אחת, מזהה בקשה (arcfg/req_{reqId}, k:'arDirect'), מסמכים פעילים, מספור רציף בסדרה (D/O),
+// מספר הקצאה ללקוח עסקי מעל הסף (need-alloc), זכות פתוחה מתקזזת בחשבונית מס. אחרי הטרנזקציה – afterIssue (קובץ ושליחה לפי cust.snd), כמו היום.
+const DIR_LINES = 20;
+const DIR_N = 80;
+const DIR_Q_MAX = 100000;
+function dirLines(v) {
+  if (!Array.isArray(v) || !v.length || v.length > DIR_LINES) throw bad('bad-lines', `שורות: 1 עד ${DIR_LINES}`);
+  return v.map((x) => {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) throw bad('bad-lines', 'שורה לא תקינה');
+    onlyKeys(x, ['n', 'q', 'p'], 'שורה');
+    let n;
+    try { n = txtIn(x.n, DIR_N, 'תיאור'); } catch (e) { throw bad('bad-lines', `תיאור השורה: טקסט עד ${DIR_N} תווים`); }
+    if (!n) throw bad('bad-lines', 'תיאור השורה חסר');
+    if (/\d{8,}/.test(n)) throw bad('bad-lines', 'תיאור השורה: בלי מספרים ארוכים (8 ספרות ומעלה)');
+    if (!isNum(x.q) || x.q <= 0 || x.q > DIR_Q_MAX || Math.abs(x.q * 1000 - Math.round(x.q * 1000)) > 1e-6) throw bad('bad-lines', 'כמות: מספר חיובי, עד 3 ספרות אחרי הנקודה');
+    return { n, q: Math.round(x.q * 1000) / 1000, p: agIn(x.p, 'מחיר') / 100 };
+  });
+}
+function dirPay(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad('bad-method', 'חשבונית מס קבלה: אמצעי תשלום חובה');
+  onlyKeys(v, ['method', 'conf', 'last4'], 'תשלום');
+  if (!ARD.PAYM.includes(v.method)) throw bad('bad-method', 'אמצעי תשלום: מזומן, העברה, צ׳ק, אשראי או אחר');
+  const p = { method: v.method };
+  if (v.last4 != null && v.last4 !== '') { if (typeof v.last4 !== 'string' || !/^\d{4}$/.test(v.last4)) throw bad('bad-last4', '4 ספרות'); p.last4 = v.last4; }
+  if (v.conf != null && v.conf !== '') { if (typeof v.conf !== 'string' || !/^[0-9A-Za-z-]{1,20}$/.test(v.conf)) throw bad('bad-conf', 'מספר אישור / אסמכתא: ספרות ואותיות, עד 20'); p.conf = v.conf; }
+  return p;
+}
+async function docDirect(w, input) {
+  mgr(w);
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw bad('bad-field', 'קלט לא תקין');
+  onlyKeys(input, ['reqId', 'cust', 't', 'lines', 'vm', 'pay', 'alloc', 'skipAlloc', 'note', 'sec']);
+  const reqId = reqIdOf(input);
+  const cid = idOf(input.cust, 'לקוח');
+  const t = input.t;
+  if (t !== 'inv' && t !== 'ir') throw bad('bad-type', 'סוג מסמך: חשבונית מס או חשבונית מס קבלה');
+  if (input.vm !== 'ex' && input.vm !== 'inc') throw bad('bad-vm', 'בחרו: מחירים כוללים מע"מ או לפני מע"מ');
+  const lines = dirLines(input.lines);
+  let pay = null;
+  if (t === 'ir') pay = dirPay(input.pay); else if (input.pay != null) throw bad('bad-method', 'אמצעי תשלום – רק בחשבונית מס קבלה');
+  if (input.alloc != null && input.alloc !== '' && (typeof input.alloc !== 'string' || !/^\d{1,20}$/.test(input.alloc))) throw bad('bad-alloc', 'מספר הקצאה: ספרות בלבד, עד 20');
+  if (input.skipAlloc !== undefined && typeof input.skipAlloc !== 'boolean') throw bad('bad-field', 'skipAlloc: כן/לא');
+  const note = input.note != null && input.note !== '' ? txtIn(input.note, 200, 'הערה') : '';
+  const sec = secOf(input.sec);
+  const db = T.tdb();
+  let res = null;
+  await db.runTransaction(async (tx) => {
+    res = null;
+    const m = await tx.get(markRef(db, reqId));
+    const hit = markHit(m, 'arDirect', cid); if (hit) { res = hit; return; }
+    const B = await new ARD.Book(tx, db, w).init();
+    needOn(B.cfg);
+    const c = await B.needCust(cid);
+    if (!c.data || c.data.mv) throw new HttpsError('not-found', 'הלקוח לא נמצא', { reason: 'no-cust' });
+    await B.needSeq(t);
+    const open = t === 'inv' ? await B.openDocs(cid) : [];
+    const rate = B.rateOf();
+    const s = AC.docSums(lines, input.vm, rate, 0);
+    if (!(s.gross > 0) || s.gross > AMT_MAX) throw bad('bad-amt', 'סכום המסמך: גדול מ-0 ועד ₪1,000,000');
+    const body = { cust: cid, custSnap: ARD.custSnap(c.data), lines, vm: input.vm, rate, net: s.net, vat: s.vat, gross: s.gross, br: NB, req: reqId };
+    if (t === 'inv') { const terms = AC.termsOfCust(c.data); body.terms = AC.termsTxt(terms); body.due = ARD.dueFor(terms, B.d); }
+    else if (c.data.wholesale === true) body.terms = AC.termsTxt(AC.termsOfCust(c.data));
+    if (ARD.needAlloc(B, c.data, s.net)) {
+      if (input.alloc) body.alloc = input.alloc; else if (input.skipAlloc === true) body.alq = true; else throw pre('need-alloc', 'נדרש מספר הקצאה מרשות המסים. הקלידו אותו, או בחרו לדלג');
+    } else if (input.alloc) body.alloc = input.alloc;
+    if (t === 'ir') body.pay = ARD.payOf(pay);
+    if (note) body.note = note;
+    if (sec) body.sec = sec;
+    const r = B.issue(t, body);
+    if (t === 'inv') B.offset(r, open);
+    B.flush();
+    res = { t, id: r.id, no: r.d.no, draft: r.d.draft, gross: r.d.gross, due: r.d.due || '', left: r.d.open };
+    tx.set(markRef(db, reqId), { k: 'arDirect', key: cid, r: res, t: B.now, by: w.uid });
+  }, { maxAttempts: 50 });
+  if (!res.dup) { try { res.sent = await afterIssue(w, res.id); } catch (e) { logger.error('ar: docDirect after failed', { name: e && e.name, msg: String(e && e.message).slice(0, 200) }); } }
   return res;
 }
 
@@ -1205,4 +1299,4 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 const FNS = { arOc, arPdf, arSend, setArCfg, arIssue, arReceipt, arCredit, arVoidRc, arProof, arProofGet, arDoc, arMonthly, setArOff, arStatement, setRemCfg };
 const SENDS = ['arOc', 'arSend', 'arIssue', 'arReceipt', 'arCredit', 'arVoidRc', 'arDoc', 'arMonthly', 'arStatement']; // שולחות: סוד ווטסאפ + סודות המייל
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall(SENDS.includes(k) ? { secrets: [WA_ACCESS_TOKEN].concat(S.MAIL_SECRETS), timeoutSeconds: 120, memory: '512MiB' } : { memory: '512MiB' }, wrap(k, f));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { sigOf, linesOf, fileOf, ilDay, afterIssue, docRender, docBuf, docOf, docName, sendDoc, docRecord, CHS, wantDoc, sniffMime, refTxt, rfTxt, cfgOf, bizOf, stmtBuild, monBuild, monSend, targets, custOf, logoOf, WA_ACCESS_TOKEN } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { sigOf, linesOf, fileOf, ilDay, afterIssue, docRender, docBuf, docOf, docName, sendDoc, docRecord, CHS, wantDoc, sniffMime, refTxt, rfTxt, cfgOf, bizOf, stmtBuild, monBuild, monSend, targets, custOf, logoOf, WA_ACCESS_TOKEN, docDirect, rcCore } });

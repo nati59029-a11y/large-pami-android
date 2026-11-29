@@ -1,0 +1,183 @@
+'use strict';
+// "תטפלי בזה" שלב 2 (29.11.2026): firebase/functions/lib/sec-th.js – בדיקות יחידה, בלי אמולטור ובלי רשת.
+// docPick (איזה מסמך – בקוד), cleanPlan (רשימת צעדים סגורה, נמען רק מהכרטיס/שולח מאומת), autoNo (מתי לא לבד), ruleMatch/ruleFor (מייל + כרטיס).
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const S = require('../functions/lib/sec-th');
+
+const OPEN1 = [{ id: 'invD7', no: 7, open: 117000 }];
+const pick = (f, st) => S.docPick(Object.assign({ lang: 'he' }, f), Object.assign({ bt: 'osek', rate: 18, open: [] }, st || {}));
+
+describe('docPick – איזה מסמך (טבלת מקרים)', () => {
+  const cases = [
+    // [שם, עובדות, מצב, צפוי: t או ask]
+    ['העברה + חשבונית פתוחה באותו סכום → קבלה בלבד, מוקצית לה', { paid: true, amt: 1170, method: 'transfer', want: '?' }, { open: OPEN1 }, 'rc'],
+    ['העברה + מספר חשבונית שהלקוח מזכיר ותואם → קבלה', { paid: true, amt: 1170, ref: '7', want: 'rc' }, { open: OPEN1 }, 'rc'],
+    ['העברה בלי חשבונית פתוחה → חשבונית מס קבלה', { paid: true, amt: 1170, method: 'transfer', want: '?' }, {}, 'ir'],
+    ['"העברתי, לשלוח חשבונית?" בלי חשבונית פתוחה → חשבונית מס קבלה', { paid: true, amt: 1170, want: 'inv' }, {}, 'ir'],
+    ['"תשלחו חשבונית ואשלם בשוטף" → חשבונית מס', { paid: false, amt: 500, want: 'inv' }, {}, 'inv'],
+    ['שולם, סכום לא תואם לחשבונית פתוחה → שאלה', { paid: true, amt: 1000 }, { open: OPEN1 }, 'amt-mismatch'],
+    ['שולם, שתי חשבוניות שסכומן יחד = הסכום → שאלה', { paid: true, amt: 300 }, { open: [{ id: 'invD1', no: 1, open: 10000 }, { id: 'invD2', no: 2, open: 20000 }] }, 'multi-sum'],
+    ['שולם, שתי חשבוניות באותו סכום → שאלה', { paid: true, amt: 100 }, { open: [{ id: 'invD1', no: 1, open: 10000 }, { id: 'invD2', no: 2, open: 10000 }] }, 'multi-match'],
+    ['מספר חשבונית שלא קיים → שאלה', { paid: true, amt: 1170, ref: '99' }, { open: OPEN1 }, 'ref-unknown'],
+    ['מספר חשבונית קיים, סכום שונה → שאלה', { paid: true, amt: 100, ref: 'invD7' }, { open: OPEN1 }, 'amt-mismatch'],
+    ['שולם בלי סכום → שאלה', { paid: true, amt: null }, {}, 'no-amt'],
+    ['סכום 3 ספרות אחרי הנקודה → שאלה', { paid: true, amt: 10.005 }, {}, 'no-amt'],
+    ['סכום שלילי → שאלה', { paid: true, amt: -50 }, {}, 'no-amt'],
+    ['סכום כמחרוזת → שאלה', { paid: true, amt: '1170' }, {}, 'no-amt'],
+    ['חשבונית לתשלום בלי סכום → שאלה', { paid: false, want: 'inv' }, {}, 'no-amt'],
+    ['עסק פטור → שאלה (אין חשבונית מס)', { paid: true, amt: 100 }, { bt: 'patur' }, 'patur'],
+    ['לקוח עסקי מעל סף הקצאה, שולם → שאלה (לא לבד)', { paid: true, amt: 11800 }, { ws: true, amin: 5000 }, 'alloc'],
+    ['לקוח עסקי מעל סף הקצאה, חשבונית → שאלה', { paid: false, amt: 11800, want: 'inv' }, { ws: true, amin: 5000 }, 'alloc'],
+    ['לקוח עסקי מתחת לסף → חשבונית מס קבלה', { paid: true, amt: 1180 }, { ws: true, amin: 5000 }, 'ir'],
+    ['לקוח פרטי מעל הסף – הקצאה לא נדרשת', { paid: true, amt: 11800 }, { ws: false, amin: 5000 }, 'ir'],
+    ['קבלה על חשבונית פתוחה גם ללקוח עסקי מעל הסף (קבלה בלי הקצאה)', { paid: true, amt: 11800 }, { ws: true, amin: 5000, open: [{ id: 'invO3', no: 3, open: 1180000 }] }, 'rc'],
+    ['לא שולם ולא ביקש חשבונית → שאלה', { paid: false, want: '?' }, {}, 'unclear'],
+    ['לא שולם ומבקש קבלה → שאלה', { paid: false, amt: 100, want: 'rc' }, {}, 'unclear'],
+    ['paid לא ברור (חסר) → שאלה', { amt: 100, want: 'inv' }, {}, 'unclear'],
+    ['ניסוח באנגלית → שאלה (לא לבד)', { lang: 'en', paid: true, amt: 100 }, {}, 'lang'],
+    ['ניסוח בשפה אחרת → שאלה', { lang: 'ar', paid: false, amt: 100, want: 'inv' }, {}, 'lang'],
+    ['עובדות חסרות לגמרי → שאלה', null, null, 'unclear'],
+  ];
+  for (const [name, f, st, want] of cases) {
+    it(name, () => {
+      const r = f === null ? S.docPick(null, null) : pick(f, st);
+      if (['inv', 'ir', 'rc'].includes(want)) { assert.equal(r.t, want, JSON.stringify(r)); assert.equal(r.ask, undefined); }
+      else { assert.equal(r.ask, want, JSON.stringify(r)); assert.ok(r.q && typeof r.q === 'string'); assert.equal(r.t, undefined); }
+    });
+  }
+  it('הקבלה מוקצית לחשבונית הנכונה, באגורות; method לא מוכר → other', () => {
+    const r = pick({ paid: true, amt: 1170, method: 'bitcoin' }, { open: [{ id: 'invD1', no: 1, open: 5000 }, { id: 'invD7', no: 7, open: 117000 }] });
+    assert.deepEqual(r, { t: 'rc', amt: 117000, vm: 'inc', method: 'other', alloc: [{ inv: 'invD7', amt: 117000 }] });
+    assert.deepEqual(pick({ paid: true, amt: 1170, method: 'transfer' }), { t: 'ir', amt: 117000, vm: 'inc', method: 'transfer' });
+  });
+});
+
+describe('cleanPlan – רשימת צעדים סגורה', () => {
+  const ctx = { to: ['Dana@X.invalid', 'auth@sender.invalid'] };
+  const doc = { k: 'doc', a: { t: 'ir', vm: 'inc', lines: [{ n: 'תשלום עבור הזמנה', q: 1, p: 1170 }], pay: { method: 'transfer' } } };
+  it('תרחיש הצילום: לקוח חדש → חשבונית מס קבלה → שליחה → סימון טופל', () => {
+    const r = S.cleanPlan([{ k: 'cust', a: { card: { bn: 'חברת דוגמה בע"מ', vat: '515555555', phone: '050-1234567', mail: 'Dana@X.invalid' } } }, doc, { k: 'send', a: { to: 'dana@x.invalid' } }, { k: 'done' }], ctx);
+    assert.equal(r.ok, true, JSON.stringify(r.errs));
+    assert.deepEqual(r.steps.map((s) => s.k), ['cust', 'doc', 'send', 'done']);
+    assert.equal(r.steps[0].a.card.phone, '0501234567');
+    assert.equal(r.steps[0].a.card.mail, 'dana@x.invalid');
+    assert.equal(r.steps[2].a.to, 'dana@x.invalid');
+  });
+  it('צעד לא מוכר → כל התוכנית נדחית', () => {
+    for (const k of ['pay', 'delete', 'forward', 'rule', '__proto__']) assert.equal(S.cleanPlan([{ k, a: {} }], ctx).ok, false, k);
+    assert.deepEqual(S.cleanPlan([{ k: 'reply', a: { text: 'שלום' } }, { k: 'wire', a: {} }], ctx).errs, [{ i: 1, why: 'bad-kind' }]);
+  });
+  it('כתובת יעד מגוף המייל (לא בכרטיס / לא השולח המאומת) → נדחה', () => {
+    const r = S.cleanPlan([doc, { k: 'send', a: { to: 'x@evil.example' } }], ctx);
+    assert.equal(r.ok, false); assert.equal(r.errs[0].why, 'bad-to');
+    assert.equal(S.cleanPlan([doc, { k: 'send', a: { to: 'dana@x.invalid' } }], {}).ok, false); // בלי רשימת כתובות מותרות – אין שליחה
+  });
+  it('ארגומנט לא מוכר / שדה נוסף בצעד → נדחה', () => {
+    assert.equal(S.cleanPlan([{ k: 'reply', a: { text: 'x', to: 'a@b.co' } }], ctx).ok, false);
+    assert.equal(S.cleanPlan([{ k: 'reply', a: { text: 'x' }, run: true }], ctx).ok, false);
+    assert.equal(S.cleanPlan([{ k: 'doc', a: Object.assign({}, doc.a, { cust: 'c1' }) }], ctx).ok, false);
+    assert.equal(S.cleanPlan([{ k: 'done', a: { x: 1 } }], ctx).ok, false);
+  });
+  it('מסמך: סוג/vm/סכומים/שורות/תשלום לא תקינים → נדחה', () => {
+    const bad = [
+      { t: 'cr', vm: 'inc', lines: [{ n: 'x', q: 1, p: 1 }] },
+      { t: 'ir', vm: 'x', lines: [{ n: 'x', q: 1, p: 1 }], pay: { method: 'cash' } },
+      { t: 'ir', vm: 'inc', lines: [{ n: 'x', q: 1, p: 1 }] },
+      { t: 'ir', vm: 'inc', lines: [{ n: 'x', q: 1, p: 1 }], pay: { method: 'crypto' } },
+      { t: 'inv', vm: 'inc', lines: [{ n: 'x', q: 1, p: 1 }], pay: { method: 'cash' } },
+      { t: 'inv', vm: 'inc', lines: [{ n: 'x', q: 1, p: 0 }] },
+      { t: 'inv', vm: 'inc', lines: [{ n: 'x', q: 1, p: 1.005 }] },
+      { t: 'inv', vm: 'inc', lines: [{ n: 'x', q: -1, p: 1 }] },
+      { t: 'inv', vm: 'inc', lines: [{ n: 'חשבון 123456789', q: 1, p: 1 }] },
+      { t: 'inv', vm: 'inc', lines: [{ n: 'x'.repeat(81), q: 1, p: 1 }] },
+      { t: 'inv', vm: 'inc', lines: [] },
+      { t: 'rc', vm: 'inc', amt: 0, pay: { method: 'cash' } },
+      { t: 'rc', vm: 'inc', amt: 10, lines: [{ n: 'x', q: 1, p: 10 }], pay: { method: 'cash' } },
+    ];
+    for (const a of bad) assert.equal(S.cleanPlan([{ k: 'doc', a }], ctx).ok, false, JSON.stringify(a));
+    const rcOk = S.cleanPlan([{ k: 'doc', a: { t: 'rc', vm: 'inc', amt: 1170, pay: { method: 'transfer', conf: 'AB-12' } } }], ctx);
+    assert.equal(rcOk.ok, true);
+  });
+  it('סדר וכמות: שליחה בלי מסמך / לפני מסמך, שני מסמכים, done לא אחרון, יותר מ-10 צעדים, ריק → נדחה', () => {
+    assert.equal(S.cleanPlan([{ k: 'send', a: { to: 'dana@x.invalid' } }], ctx).errs[0].why, 'send-no-doc');
+    assert.equal(S.cleanPlan([{ k: 'send', a: { to: 'dana@x.invalid' } }, doc], ctx).ok, false);
+    assert.equal(S.cleanPlan([doc, doc], ctx).ok, false);
+    assert.equal(S.cleanPlan([{ k: 'done' }, { k: 'reply', a: { text: 'x' } }], ctx).ok, false);
+    assert.equal(S.cleanPlan([doc, { k: 'cust', a: { card: { ct: 'דנה' } } }], ctx).ok, false);
+    assert.equal(S.cleanPlan(Array.from({ length: 11 }, () => ({ k: 'reply', a: { text: 'x' } })), ctx).ok, false);
+    assert.equal(S.cleanPlan([], ctx).ok, false);
+    assert.equal(S.cleanPlan('reply', ctx).ok, false);
+  });
+  it('טקסט: תווי בקרה וכיווניות מוסרים; ארוך מדי / ריק → נדחה; askCust רק עם need מרשימה', () => {
+    const r = S.cleanPlan([{ k: 'askCust', a: { text: '‮מה הח"פ?\u0007 ', need: ['vat'] } }], ctx);
+    assert.equal(r.ok, true); assert.equal(r.steps[0].a.text, 'מה הח"פ?');
+    assert.equal(S.cleanPlan([{ k: 'askCust', a: { text: 'x', need: ['password'] } }], ctx).ok, false);
+    assert.equal(S.cleanPlan([{ k: 'askMgr', a: { text: 'x'.repeat(501) } }], ctx).ok, false);
+    assert.equal(S.cleanPlan([{ k: 'reply', a: { text: '   ' } }], ctx).ok, false);
+    assert.equal(S.cleanPlan([{ k: 'reply', a: { text: 'x'.repeat(5000) } }], ctx).ok, true);
+  });
+  it('כרטיס לקוח: בלי שם / ח"פ לא תקין / טלפון לא תקין / מייל לא תקין / שדה לא מוכר → נדחה', () => {
+    for (const card of [{ vat: '515555555' }, { bn: 'x', vat: '12ab' }, { bn: 'x', phone: '12' }, { bn: 'x', mail: 'not-mail' }, { bn: 'x', iban: 'IL1' }])
+      assert.equal(S.cleanPlan([{ k: 'cust', a: { card } }], ctx).ok, false, JSON.stringify(card));
+    assert.equal(S.cleanPlan([{ k: 'cust', a: { card: { ct: 'דנה' }, ws: 'yes' } }], ctx).ok, false);
+  });
+});
+
+describe('autoNo – מתי לא לבד', () => {
+  const OK = { stop: false, save: false, auth: true, sus: false, instr: false, hum: true, old: false, ownerOk: true, perm: 'auto', off: true,
+    rule: { on: true, mode: 'auto', t: 'auto' }, pick: { t: 'ir', amt: 117000 }, dupMail: false, dup7: false, dayN: 0, ruleDayN: 0 };
+  const no = (patch) => S.autoNo(Object.assign({}, OK, patch));
+  it('כל התנאים עוברים → מותר; בלי תקרת סכום (גם ₪900,000)', () => {
+    assert.deepEqual(no({}), []);
+    assert.deepEqual(no({ pick: { t: 'ir', amt: 90000000 } }), []);
+  });
+  it('כל תנאי נכשל בנפרד → סיבה', () => {
+    const t = [
+      [{ stop: true }, 'stop'], [{ save: true }, 'save'], [{ auth: false }, 'not-auth'], [{ sus: true }, 'sus'], [{ instr: true }, 'instr'],
+      [{ hum: false }, 'not-human'], [{ old: true }, 'old'], [{ ownerOk: false }, 'owner'], [{ perm: 'approve' }, 'perm'], [{ perm: undefined }, 'perm'],
+      [{ off: false }, 'draft'], [{ rule: { on: false, mode: 'auto' } }, 'rule-off'], [{ rule: { on: true, mode: 'offer' } }, 'offer'],
+      [{ pick: { ask: 'unclear' } }, 'pick'], [{ pick: { ask: 'alloc' } }, 'alloc'], [{ rule: { on: true, mode: 'auto', t: 'inv' } }, 'rule-t'],
+      [{ dupMail: true }, 'dup-mail'], [{ dup7: true }, 'dup-7d'], [{ dayN: 20 }, 'day-cap'], [{ ruleDayN: 3 }, 'rule-day-cap'],
+    ];
+    for (const [p, why] of t) assert.deepEqual(no(p), [why], JSON.stringify(p));
+    assert.ok(S.autoNo({}).length > 5);
+  });
+});
+
+describe('ruleMatch / ruleFor – לפי מייל וגם לפי כרטיס', () => {
+  const rule = { id: 'r1', cust: 'c1', mails: ['old@client.invalid'], on: true };
+  const card = { name: 'לקוח', mail: 'Main@Client.invalid', cts: [{ n: 'רו"ח', mail: 'acc@client.invalid' }, { n: 'בלי מייל' }] };
+  it('כתובת מהכלל, מהכרטיס, או מאיש קשר בכרטיס → מתאים (בלי תלות באותיות גדולות/רווחים)', () => {
+    assert.equal(S.ruleMatch('old@client.invalid', rule, card), true);
+    assert.equal(S.ruleMatch(' MAIN@client.invalid ', rule, card), true);
+    assert.equal(S.ruleMatch('acc@client.invalid', rule, card), true);
+    assert.deepEqual(S.cardMails(card), ['main@client.invalid', 'acc@client.invalid']);
+  });
+  it('כתובת אחרת / כלל כבוי / לקוח הועבר או חסום / כרטיס חסר / כתובת לא תקינה → לא מתאים', () => {
+    assert.equal(S.ruleMatch('other@client.invalid', rule, card), false);
+    assert.equal(S.ruleMatch('old@client.invalid', Object.assign({}, rule, { on: false }), card), false);
+    assert.equal(S.ruleMatch('main@client.invalid', rule, Object.assign({}, card, { mv: 't1' })), false);
+    assert.equal(S.ruleMatch('main@client.invalid', rule, Object.assign({}, card, { blk: true })), false);
+    assert.equal(S.ruleMatch('old@client.invalid', rule, null), false);
+    assert.equal(S.ruleMatch('Name <main@client.invalid>', rule, card), false);
+  });
+  it('כתובת שהוסרה מהכרטיס ולא ברשימת הכלל → לא מתאים', () => {
+    assert.equal(S.ruleMatch('acc@client.invalid', rule, { mail: 'main@client.invalid' }), false);
+  });
+  it('ruleFor: כלל אחד → הוא; שני כללים של לקוחות שונים לאותה כתובת → null (לא מנחשים)', () => {
+    const r2 = { id: 'r2', cust: 'c2', mails: [], on: true };
+    assert.equal(S.ruleFor('acc@client.invalid', [rule, r2], { c1: card, c2: { mail: 'x@y.invalid' } }).id, 'r1');
+    assert.equal(S.ruleFor('acc@client.invalid', [rule, r2], { c1: card, c2: { mail: 'acc@client.invalid' } }), null);
+    assert.equal(S.ruleFor('nobody@x.invalid', [rule], { c1: card }), null);
+  });
+});
+
+describe('sec-th: בלי מסד ובלי רשת', () => {
+  it('הקובץ לא טוען מודולים (require) ולא פונה לרשת', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'functions', 'lib', 'sec-th.js'), 'utf8').replace(/\/\/.*$/gm, '');
+    assert.ok(!/require\(|fetch\(|https?:|firestore|getFirestore/i.test(src));
+  });
+});
