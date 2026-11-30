@@ -345,3 +345,85 @@ describe('edb-station – תור הדפסה (FIFO)', () => {
     assert.deepEqual(out, ['p1', 'L1', 'p2']);
   });
 });
+
+// 30.11.2026 – טיוטה לפי הוראות המייל: אריזה משולבת (pack), מרכוז על הדמות (focus), הטיוטה (draft), ורשומת פרויקט עם mx
+describe('דף אכיל – טיוטה משולבת מהמייל', () => {
+  const W = EC.PG.w - EC.PG.m, H = EC.PG.h - EC.PG.m, BL = EC.PG.bl;
+  // אין חפיפה (כולל הגלישה 1.5 מ"מ מכל צד) ואין חריגה מהשוליים, בכל דף
+  function packSane(P) {
+    for (const p of P.pages) {
+      for (const q of p.slots) { assert.ok(q.x >= EC.PG.m - 1e-6 && q.y >= EC.PG.m - 1e-6 && q.x + q.w <= W + 1e-6 && q.y + q.h <= H + 1e-6, 'בתוך השוליים ' + JSON.stringify(q)); }
+      for (let i = 0; i < p.slots.length; i++) for (let j = i + 1; j < p.slots.length; j++) {
+        const a = p.slots[i], b = p.slots[j];
+        const sep = a.x + a.w + 2 * BL <= b.x + 1e-6 || b.x + b.w + 2 * BL <= a.x + 1e-6 || a.y + a.h + 2 * BL <= b.y + 1e-6 || b.y + b.h + 2 * BL <= a.y + 1e-6;
+        assert.ok(sep, 'חפיפה ' + JSON.stringify([a, b]));
+      }
+    }
+  }
+  it('המקרה מהמייל: 10 עיגולים 8 ס"מ + עיגול 12 ס"מ → 2 דפים (כולם נארזו); מלבן 30×15 → over ("לא נכנס")', () => {
+    const P = EC.pack([{ sh: 'c', w: 80, n: 10 }, { sh: 'c', w: 120, n: 1 }, { sh: 'r', w: 300, h: 150, n: 1 }]);
+    assert.equal(P.pages.length, 2); assert.equal(P.lb, 2);
+    const all = P.pages.flatMap((p) => p.slots);
+    assert.equal(all.filter((q) => q.item === 0).length, 10); assert.equal(all.filter((q) => q.item === 1).length, 1);
+    assert.ok(all.every((q) => q.sh === 'c' && q.w === q.h));
+    assert.deepEqual(P.over, [2]);
+    packSane(P);
+  });
+  it('12 עיגולים של 5 ס"מ – לא יותר דפים מהפריסה הקיימת (גודל חופשי באותה מידה); מלבן שנכנס רק בסיבוב – מסובב', () => {
+    const P = EC.pack([{ sh: 'c', w: 50, n: 12 }]);
+    assert.ok(P.pages.length <= Math.ceil(12 / EC.layout('cu', { sh: 'c', w: 50 }).n)); packSane(P);
+    const R = EC.pack([{ sh: 'r', w: 250, h: 100, n: 2 }]);
+    assert.equal(R.over.length, 0); assert.ok(R.pages[0].slots.every((q) => q.rot === 1 && q.w === 100 && q.h === 250)); packSane(R);
+    const M = EC.pack([{ sh: 's', w: 60, n: 7 }, { sh: 'c', w: 40, n: 20 }, { sh: 'r', w: 90, h: 45, n: 5 }]); packSane(M);
+    assert.equal(M.pages.flatMap((p) => p.slots).length, 32);
+  });
+  it('פריט לא תקין (בלי צורה / מידה / כמות) – over, בלי קריסה', () => {
+    assert.deepEqual(EC.pack([null, { sh: 'x', w: 10, n: 1 }, { sh: 'c', w: 0, n: 1 }, { sh: 'c', w: 10, n: 0 }]).over, [0, 1, 2, 3]);
+    assert.deepEqual(EC.pack().pages, []);
+  });
+  it('focus: דמות במרכז → 0,0; דמות בקצה → מוגבל, בלי שוליים לבנים; בלי box → 0,0', () => {
+    assert.deepEqual(EC.focus([400, 400, 600, 600], 1000, 1000, 80, 80), { x: 0, y: 0 });
+    // תמונה רוחבית 2000×1000 בעיגול 80: sc=0.08, רוחב התמונה 160 מ"מ – אפשר להזיז עד 0.5 מרוחב המשבצת
+    const a = EC.focus([400, 0, 600, 100], 2000, 1000, 80, 80);
+    assert.equal(a.x, 0.5); assert.equal(a.y, 0);
+    const b = EC.focus([400, 650, 600, 750], 2000, 1000, 80, 80);
+    near(b.x, -0.4); assert.equal(b.y, 0);
+    // בדיקת "בלי לבן": התמונה עדיין מכסה את המשבצת
+    for (const bx of [[0, 0, 10, 10], [990, 990, 1000, 1000]]) { const f = EC.focus(bx, 1200, 1600, 100, 60), sc = Math.max(100 / 1200, 60 / 1600); assert.ok(Math.abs(f.x) * 100 <= (1200 * sc - 100) / 2 + 1e-6 && Math.abs(f.y) * 60 <= (1600 * sc - 60) / 2 + 1e-6); }
+    assert.deepEqual(EC.focus(null, 100, 100, 10, 10), { x: 0, y: 0 }); assert.deepEqual(EC.focus([1, 2, 3], 100, 100, 10, 10), { x: 0, y: 0 });
+  });
+  it('draft: המקרה מהמייל → 2 דפים, עיצוב לכל צירוף (תמונה+מידה), ממורכז; המלבן ופריט חסר – באזהרות', () => {
+    const items = [{ f: 0, sh: 'c', w: 80, h: 80, n: 10, q: '10 עיגולים 8' }, { f: 0, sh: 'c', w: 120, h: 120, n: 1 }, { f: 1, sh: 'r', w: 300, h: 150, n: 1, big: true }, { f: 0, sh: 'c', n: 3 }];
+    const D = EC.draft(items, [{ w: 2000, h: 1500, box: [100, 1200, 400, 1600] }, { w: 3000, h: 1500 }]);
+    assert.equal(D.mx.pages.length, 2); assert.equal(D.ds.length, 2);
+    assert.equal(D.mx.sd.length, 11); assert.deepEqual([0, 1].map((k) => D.mx.sd.filter((d) => d === k).length).sort((x, y) => x - y), [1, 10], 'עיצוב לעיגול 12 (1) ולעיגולי 8 (10)');
+    assert.ok(D.ds.every((d) => d.f === 0 && d.rot === 0 && d.x < 0), 'הדמות מימין – הזזה שמאלה');
+    assert.equal(D.mx.warn.length, 2); assert.ok(D.mx.warn.some((t) => /מלבן 30\.0×15\.0 ס"מ – לא נכנס/.test(t))); assert.ok(D.mx.warn.some((t) => /לבדוק/.test(t)));
+    const N = EC.mxNorm(D.mx, D.ds.length); assert.ok(N); assert.equal(N.sd.length, 11);
+  });
+  it('רשומת פרויקט: עם mx – נשמרת ונפתחת; mx פגום / ישן בלי mx – נפתח כמו קודם (12 עיגולים)', () => {
+    const D = EC.draft([{ f: 0, sh: 'c', w: 80, h: 80, n: 10 }, { f: 0, sh: 'c', w: 120, h: 120, n: 1 }], [{ w: 1000, h: 1000 }]);
+    const imgs = [{ id: 'i1', name: 'baby', w: 1000, h: 1000, cap: 4000 }];
+    const st = { name: 'טיוטה', k: 'mx', cu: { sh: 'c', w: 50, h: 50 }, ds: D.ds.map((x) => Object.assign(EC.newD(0), { im: x.f, x: x.x, y: x.y })), slots: D.mx.sd.map((d) => ({ d })), gi: 0, imgs, mx: D.mx, src: 'edbm:m' + 'a'.repeat(32) };
+    const rec = EC.projPack(st), u = EC.projUnpack(rec);
+    assert.equal(u.k, 'mx'); assert.equal(u.slots.length, 11); assert.deepEqual(u.mx.sd, D.mx.sd); assert.equal(u.src, st.src); assert.equal(u.mx.pages.length, 2);
+    const old = EC.projPack(Object.assign({}, st, { mx: null, src: '' }));
+    assert.equal(old.mx, undefined); assert.equal(old.src, undefined, 'בלי טיוטה – הרשומה כמו קודם');
+    const o2 = EC.projUnpack(Object.assign({}, rec, { mx: undefined })); assert.equal(o2.k, 'c12'); assert.equal(o2.mx, undefined); assert.equal(o2.slots.length, 11);
+    const bad = EC.projUnpack(Object.assign({}, rec, { mx: { pages: [{ slots: [{ x: -5, y: 0, w: 10, h: 10, sh: 'c' }] }], sd: [0] } })); assert.equal(bad.k, 'c12');
+    const bad2 = EC.projUnpack(Object.assign({}, rec, { mx: Object.assign({}, D.mx, { sd: D.mx.sd.map(() => 99) }) })); assert.equal(bad2.k, 'c12');
+    const legacy = EC.projUnpack({ v: 1, name: 'ישן', k: 'c24', ds: [{}], slots: [{ d: 0 }], gi: 0, imgs }); assert.equal(legacy.k, 'c24'); assert.equal(legacy.mx, undefined);
+  });
+  it('mxLay: הדף המוצג, אינדקס כללי j, וגודל המשבצת הנבחרת', () => {
+    const D = EC.draft([{ f: 0, sh: 'c', w: 80, h: 80, n: 10 }, { f: 0, sh: 'c', w: 120, h: 120, n: 1 }], [{ w: 1000, h: 1000 }]);
+    const L0 = EC.mxLay(D.mx, 0, -1), L1 = EC.mxLay(D.mx, 1, L0.n);
+    assert.equal(L0.np, 2); assert.equal(L0.N, 11); assert.equal(L0.n + L1.n, 11); assert.equal(L1.j0, L0.n); assert.equal(L1.slots[0].j, L0.n);
+    assert.equal(L0.w, L0.slots[0].w); assert.match(EC.layTxt(L0), /2 דפים, 11 צורות/);
+  });
+  it('PDF של כמה דפים: /Count 2, שני עמודים בגודל A4; עמוד אחד במערך = בדיוק כמו קודם', () => {
+    const pg = { imgs: [], cuts: [{ c: true, x: 10, y: 10, w: 80, h: 80 }] };
+    const s = Buffer.from(EC.mkPdf([pg, pg])).toString('latin1');
+    assert.match(s, /\/Type \/Pages \/Count 2 \/Kids \[3 0 R 5 0 R\]/); assert.equal((s.match(/\/MediaBox \[0 0 595\.28 841\.89\]/g) || []).length, 2);
+    assert.deepEqual(EC.mkPdf([pg]), EC.mkPdf(pg));
+  });
+});

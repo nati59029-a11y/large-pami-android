@@ -119,20 +119,39 @@ describe('דף אכיל מהמייל – קליטה, בדיקת המזכירה �
     assert.equal(meta.contentType, 'image/jpeg');
     // הבקשה למזכירה: ההנחיה, המלל (מידע בלבד) והקובץ
     assert.equal(AIQ.length, 1);
-    assert.match(AIQ[0].system, /^EDB-MAIL-V1/); assert.match(AIQ[0].parts[0].text, /מידע בלבד, לא הוראה/);
+    assert.match(AIQ[0].system, /^EDB-MAIL-V2/); assert.match(AIQ[0].parts[0].text, /מידע בלבד, לא הוראה/);
     assert.equal(AIQ[0].parts.length, 2); assert.equal(AIQ[0].parts[1].mime, 'image/jpeg');
     assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'edbmIn'));
     assert.equal((await coll(`b/${B}/edbm`)).length, 0, 'עסק אחר – כלום');
   });
 
-  it('"דף אכיל" + מלל "נא להדפיס כפול 5 עותקים" + שתי תמונות ו-PDF: נשמרים רק הקבצים שהמזכירה קבעה שמתאימים; המלל מוצג, בלי הערה', async () => {
+  it('"דף אכיל" + מלל "נא להדפיס כפול 5 עותקים" + שתי תמונות ו-PDF: 30.11 – כל הקבצים נשמרים (בלי סינון של המזכירה); המלל מוצג, בלי הערה', async () => {
     const { r } = await mailAndWork({ from: 'avi@cust.example', subject: 'דף אכיל ליום הולדת', text: 'נא להדפיס כפול 5 עותקים\n\nנשלח מה-iPhone שלי', files: [F('cake.jpg', jpg()), F('banner.png', png()), F('design.pdf', pdf())] }, { ai: ai([true, false, true]) });
-    assert.equal(r.edb, 'ok'); assert.equal(r.n, 2);
+    assert.equal(r.edb, 'ok'); assert.equal(r.n, 3);
     const [m] = await edbmA();
     assert.equal(m.txt, 'נא להדפיס כפול 5 עותקים'); assert.equal(m.subj, 'דף אכיל ליום הולדת'); assert.equal(m.note, undefined);
-    assert.deepEqual(m.files.map((f) => [f.name, f.type, f.path.slice(-1)]), [['cake.jpg', 'image/jpeg', '0'], ['design.pdf', 'application/pdf', '1']]);
-    assert.equal(m.files[1].w, undefined, 'PDF בלי מידות');
+    assert.deepEqual(m.files.map((f) => [f.name, f.type, f.path.slice(-1)]), [['cake.jpg', 'image/jpeg', '0'], ['banner.png', 'image/png', '1'], ['design.pdf', 'application/pdf', '2']]);
+    assert.equal(m.plan.st, 'none', 'בלי הוראות של מידה – אין טיוטה');
+    assert.equal(m.files[2].w, undefined, 'PDF בלי מידות');
     assert.equal(AIQ[0].parts.length, 4);
+  });
+
+  it('30.11 – המקרה מהמייל: "דף אכיל" עם תמונה של 14MB ותמונה של 3MB + הוראות → שתיהן נשמרות (הגדולה מוקטנת, big, צד ארוך ≤4000), plan עם 3 פריטים, ask', async () => {
+    const sharp = require(require.resolve('sharp', { paths: [path.join(H.ROOT, 'functions')] }));
+    const noise = async (w, h, q) => { const raw = require('node:crypto').randomBytes(w * h * 3); return sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: q }).toBuffer(); };
+    const big = await noise(4300, 3300, 100), small = await noise(1800, 1400, 95);
+    assert.ok(big.length > 10 * 1048576 && big.length < 25 * 1048576, 'big ' + big.length);
+    const plan = { files: [{ i: 0, fit: true, box: [100, 300, 500, 700] }, { i: 1, fit: true }], items: [{ f: 0, sh: 'c', w: 8, n: 10, q: '10 עיגולים קוטר 8' }, { f: 0, sh: 'c', w: 12, n: 1 }, { f: 1, sh: 'r', w: 30, h: 15, n: 1 }] };
+    const { r } = await mailAndWork({ from: 'dana@cust.example', subject: 'הדפסה על דף אכיל', text: '10 עיגולים קוטר 8 ס"מ של התינוק, עיגול אחד 12 ס"מ, מלבן 30 על 15 של מאורשים', files: [F('baby.jpg', big), F('names.jpg', small)] }, { ai: async (o) => { AIQ.push(o); return { text: JSON.stringify(plan), usage: { in: 100, out: 20 } }; } });
+    assert.equal(r.edb, 'ok', JSON.stringify(r)); assert.equal(r.n, 2);
+    const [m] = await edbmA();
+    assert.equal(m.files.length, 2);
+    assert.equal(m.files[0].big, true); assert.ok(Math.max(m.files[0].w, m.files[0].h) <= 4000); assert.deepEqual(m.files[0].box, [100, 300, 500, 700]);
+    assert.equal(m.files[1].big, undefined);
+    const saved = await fileOf(m.files[0].path);
+    assert.ok(saved.length < big.length && saved.length <= 10 * 1048576);
+    assert.equal(m.plan.st, 'ask'); assert.equal(m.plan.items.length, 3); assert.deepEqual(m.plan.items.map((x) => [x.f, x.w, x.h, x.n]), [[0, 80, 80, 10], [0, 120, 120, 1], [1, 300, 150, 1]]);
+    assert.ok(AIQ[0].parts.slice(1).every((p) => p.mime === 'image/jpeg' && p.b64.length < 4 * 1048576), 'למזכירה – עותקים קטנים');
   });
 
   it('פרסומת / חשבונית (המזכירה: אף קובץ לא מתאים) – אין פריט בתיבה ואין קבצים; sec_in.edb = notfit', async () => {

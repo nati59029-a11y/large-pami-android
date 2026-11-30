@@ -15,6 +15,9 @@
 //   כתיבה – רק כאן (Admin SDK). באפליקציה: קריאה – מנהל ועובד עם edb; עדכון – רק "טופל" (new → done); מחיקה – מנהל (firestore.rules).
 // מחיקה: "טופל" באפליקציה מוחק את הקבצים מיד (storage.rules מתירים מחיקה כשהמסמך done); גיבוי – clean בריצה המתוזמנת של המזכירה (כל 15 דקות):
 //   קבצים של פריט שטופל, ופריטים (מסמך + קבצים) בני יותר מ-14 יום. גיבוי שלישי – כלל lifecycle ב-bucket (edb_mail/, 14 יום – storage-tmp-lifecycle.yml).
+// 30.11.2026 (טיוטה לפי הוראות המייל): מייל "דף אכיל" – כל הקבצים נשמרים (בלי סינון של המזכירה); תמונה מעל 10MB מוקטנת (sharp, צד ארוך 4000, JPEG 90) ולא מדלגים עליה;
+//   למזכירה נשלח עותק קטן של כל תמונה (צד ארוך 1600) – בלי עצירה על הסך. שדות חדשים (אופציונליים) ב-edbm: files[i].box (מסגרת הדמות, 0–1000),
+//   files[i].big (הוקטן בשרת), plan (ההוראות: lib/edb-mail.js parsePlan). גרסה ישנה של האפליקציה מתעלמת מהם.
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
 const logger = require('firebase-functions/logger');
 const { getFirestore } = require('firebase-admin/firestore');
@@ -27,6 +30,15 @@ const SI = require('./lib/sec-inv');
 const EM = require('./lib/edb-mail');
 const C = require('./secretary')._core;
 const SG = () => require('./secretary-google')._core; // עצלן – secretary-google.js טוען את הקובץ הזה
+let SHARP = null;
+const sharp = () => SHARP || (SHARP = require('sharp')); // עצלן – רק כשיש תמונה לעבד
+// הקטנת תמונה (גם סיבוב לפי EXIF): צד ארוך עד px, JPEG. מחזיר { buf, w, h } או null (לא תמונה / נכשל)
+async function shrink(buf, px, q) {
+  try {
+    const r = await sharp()(buf, { limitInputPixels: 2.7e8 }).rotate().resize({ width: px, height: px, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: q || 90 }).toBuffer({ resolveWithObject: true });
+    return r && r.data && r.data.length ? { buf: r.data, w: r.info.width, h: r.info.height } : null;
+  } catch (e) { return null; }
+}
 
 const KEEP_DAYS = 14, DAY_MAX = 50, RATE = { hour: 30, day: 100 }, LEASE = 5 * 60000, REQ_AGE = 10 * 60000, TRIES = 3;
 const ID_RE = /^g[0-9a-f]{40}$/;
@@ -80,16 +92,18 @@ async function dayTake(db, now) {
     return true;
   });
 }
-// בדיקת המזכירה: קריאה אחת עם כל הקבצים. מחזיר מערך אמת/שקר לפי הסדר, או null (תשובה לא קריאה). זורק בתקלה / מגבלת קצב / מצב חיסכון
+// בדיקת המזכירה: קריאה אחת עם כל הקבצים. מחזיר מערך אמת/שקר לפי הסדר, או null (תשובה לא קריאה). זורק בתקלה / מגבלת קצב / מצב חיסכון.
+// 30.11: o.raw – מחזיר גם את מלל התשובה (להוראות ולמסגרות). files[i].ai – עותק קטן לשליחה (אם יש)
 async function classify(db, subj, txt, files, o) {
   const mt = await C.meter(db, '_edbm', 'fast', true, RATE);
   if (mt.saving) { await C.settle(db, '_edbm', mt, -mt.reserved, false).catch(() => {}); throw Object.assign(new Error('saving'), { code: 'saving' }); }
   let r;
   try {
-    r = await (o.ai || AI.multi)({ system: EM.SYS, parts: [{ text: EM.userText(subj, txt, files.length) }].concat(files.map((f) => ({ mime: f.mime, b64: f.buf.toString('base64') }))), json: true, timeoutMs: 60000 });
+    r = await (o.ai || AI.multi)({ system: EM.SYS, parts: [{ text: EM.userText(subj, txt, files.length) }].concat(files.map((f) => ({ mime: f.ai ? 'image/jpeg' : f.mime, b64: (f.ai || f.buf).toString('base64') }))), json: true, timeoutMs: 60000 });
   } catch (e) { await C.settle(db, '_edbm', mt, -mt.reserved, false).catch(() => {}); throw e; }
   await C.settle(db, '_edbm', mt, AI.costMc('fast', (r && r.usage) || {}) - mt.reserved, false).catch(() => {});
-  return EM.parseAi(r && r.text, files.length);
+  const fit = EM.parseAi(r && r.text, files.length);
+  return o && o.raw ? { fit, text: r && r.text } : fit;
 }
 async function workIn(id, o) {
   const db = T.tdb(), now = o.now || Date.now(), sc = T.scope() || {};
@@ -118,32 +132,49 @@ async function workIn(id, o) {
     const cand = EM.candidate(subj, raw, att);
     if (!cand.ok) return fin('no');
     if (!(await dayTake(db, now))) { await db.collection('sec_log').doc().set(elog('edbmCap', { tgt: id })); return fin('cap'); }
-    const files = [];
+    const files = [], edb = cand.why === 'edb';
     let tot = 0;
     for (const a of cand.atts) {
-      let buf = null;
+      let buf = null, big = null;
       try { const j = await c.att(x.gid, a.id, 30000); buf = Buffer.from(String(j.data || '').replace(/-/g, '+').replace(/_/g, '/'), 'base64'); } catch (e) { logger.warn('edb-mail: attachment download failed', { reason: why(e) }); continue; }
+      // 30.11: תמונה גדולה (רק במייל "דף אכיל", עד 25MB) – מוקטנת לפני כל בדיקה, ונשמרת המוקטנת. PDF גדול – לא (נחסם ב-inspect)
+      if (edb && buf.length > EM.FILE_MAX && buf.length <= EM.BIG_MAX && a.mime !== 'application/pdf') { big = await shrink(buf, EM.CAP_PX, 90); if (!big) continue; buf = big.buf; }
       const chk = SI.inspect(buf); // גודל, חתימת הקובץ, PDF מוצפן / עם פקודות – נחסם
       if (!chk.ok || !EM.MIMES.includes(chk.mime)) continue;
-      if (tot + buf.length > EM.AI_MAX) break;
-      tot += buf.length;
-      files.push({ buf, mime: chk.mime, name: EM.fileName(a.fn, files.length, chk.mime) });
+      // עותק קטן למזכירה (תמונה); לא נוצר – הקובץ עצמו. מעבר לסך AI_MAX – הקובץ לא נשלח לבדיקה (במייל "דף אכיל" – נשמר בכל זאת)
+      const ai = chk.mime === 'application/pdf' ? null : await shrink(buf, EM.AI_PX, 80);
+      const aiLen = ai ? ai.buf.length : buf.length, toAi = tot + aiLen <= EM.AI_MAX;
+      if (toAi) tot += aiLen;
+      else if (!edb) continue;
+      files.push({ buf, mime: chk.mime, name: EM.fileName(a.fn, files.length, chk.mime), ai: ai && ai.buf, toAi, big: big ? { w: big.w, h: big.h } : null });
     }
     if (!files.length) return fin('nofile');
-    let fit = null, err = '';
-    try { fit = await classify(db, subj, txt, files, o); } catch (e) { err = why(e); logger.warn('edb-mail: classify failed', { reason: err }); }
+    const sent = files.filter((f) => f.toAi);
+    let res = null, err = '';
+    try { if (sent.length) res = await classify(db, subj, txt, sent, Object.assign({}, o, { raw: true })); } catch (e) { err = why(e); logger.warn('edb-mail: classify failed', { reason: err }); }
+    const fit0 = res && res.fit;
     // הבדיקה נכשלה (תקלה, מגבלת קצב, מצב חיסכון, תשובה לא קריאה): כשהשולח ביקש במפורש דף אכיל – הקבצים מגיעים עם הערה "לא נבדק"; אחרת – לא
-    const unchecked = !fit;
-    if (unchecked) { if (cand.why !== 'edb') return fin('ai', { why: err || 'bad' }); fit = files.map(() => true); }
-    const keep = files.filter((f, i) => fit[i]);
+    const unchecked = !fit0;
+    if (unchecked && !edb) return fin('ai', { why: err || 'bad' });
+    // 30.11 (בעל העסק): מייל "דף אכיל" – כל הקבצים נשמרים, בלי סינון של המזכירה
+    const fitOf = (f) => edb || fit0[sent.indexOf(f)] === true;
+    const keep = files.filter(fitOf);
     if (!keep.length) { await db.collection('sec_log').doc().set(elog('edbmNo', { tgt: id, note: String(files.length) })); return fin('notfit'); }
+    const boxes = res ? EM.parseBoxes(res.text, sent.length) : [];
     const bucket = bucketOf(o.bucket), out = [];
     for (const [n, f] of keep.entries()) {
       const path = (sc.prefix || '') + 'edb_mail/' + mid + '/' + n;
       await bucket.file(path).save(f.buf, { contentType: f.mime, resumable: false, metadata: { cacheControl: 'private, max-age=0' } });
-      out.push(Object.assign({ path, type: f.mime, name: f.name }, EM.dims(f.buf) || {}));
+      const fo = Object.assign({ path, type: f.mime, name: f.name }, f.big || EM.dims(f.buf) || {});
+      const bx = f.toAi ? boxes[sent.indexOf(f)] : null;
+      if (bx && f.mime !== 'application/pdf') fo.box = bx;
+      if (f.big) fo.big = true;
+      out.push(fo);
     }
     const doc = { from: G.addrOf(x.from) || '', subj, txt, at: now, files: out, st: 'new', ua: x.auth !== true, ai: unchecked ? 'no' : 'ok', gone: false };
+    // ההוראות מהמלל (טיוטה מוכנה במסך ההדפסה). אינדקס הקובץ במודל → אינדקס הקובץ השמור. לא קריא / נכשל – none
+    const plan = res ? EM.parsePlan(res.text, sent.map((f) => keep.indexOf(f))) : null;
+    doc.plan = Object.assign(plan || { v: 1, st: 'none', items: [], miss: [] }, { at: now });
     if (unchecked) doc.note = EM.NOTE_AI; else if (!txt) doc.note = EM.NOTE;
     try { await mref.create(doc); } catch (e) { if (e && e.code === 6) return fin('dup'); throw e; }
     await db.collection('sec_log').doc().set(elog('edbmIn', { tgt: mid, note: out.length + '/' + files.length + (unchecked ? ':unchecked' : '') }));
@@ -195,4 +226,4 @@ exports.secEdbmWork = onDocumentCreated({ document: 'sec_edbq/{qid}', region: NE
   } finally { await s.ref.delete().catch(() => {}); }
 });
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { offer, enqueue, work, workIn, clean, classify, dayTake, midOf, KEEP_DAYS, DAY_MAX, RATE, PATH_RE } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { offer, enqueue, work, workIn, clean, classify, shrink, dayTake, midOf, KEEP_DAYS, DAY_MAX, RATE, PATH_RE } });
