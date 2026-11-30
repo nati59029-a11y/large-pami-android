@@ -141,6 +141,61 @@ describe('גיטי – הרשאת קבוצות (secPrefs op:grp)', () => {
   });
 });
 
+describe('גיטי – לפתוח לגיטי גם קבוצות חדשות (secPrefs op:grpAuto, grpNew)', () => {
+  // 30.11.2026: onNew נקרא ישירות (כמו grp-rcv.test.js) – בלי תלות בזמן ריצת הטריגר באמולטור
+  const NW = () => require('../functions/grp-notify.js')._core.onNew;
+  const addGrp = (gid, name) => prep((d) => d.doc(`b/${A}/grp/${gid}`).set({ name, mem: [], ao: false, md: true, by: M1, t: Date.now() }));
+  it('ברירת מחדל כבוי – קבוצה חדשה נשארת סגורה; מופעל – קבוצה חדשה נפתחת, קיימות לא משתנות; כיבוי – עוצר', async () => {
+    await seed();
+    const g0 = await call('secComm', M1, { op: 'groups' });
+    assert.equal(g0.status, 'OK', g0.text); assert.equal(g0.result.auto, false);
+    const n1 = 'n1x' + GSEQ, n2 = 'n2x' + GSEQ;
+    await addGrp(n1, 'חדשה א');
+    assert.equal((await NW()(A, n1)).r, 'auto-off');
+    assert.equal((await get(`b/${A}/sec_cfg/main`)).grp, undefined);
+    const on = await call('secPrefs', M1, { op: 'grpAuto', on: true });
+    assert.equal(on.status, 'OK', on.text); assert.equal(on.result.auto, true);
+    assert.equal((await get(`b/${A}/sec_cfg/main`)).grpAuto, true);
+    assert.equal((await call('secComm', M2, { op: 'groups' })).result.auto, true, 'מנהל רגיל רואה את המצב');
+    await addGrp(n2, 'חדשה ב');
+    assert.ok(['opened', 'already'].includes((await NW()(A, n2)).r), 'הטריגר באמולטור עשוי להקדים'); // טרנזקציה – נפתחת פעם אחת בלבד
+    assert.equal((await NW()(A, n2)).r, 'already');
+    assert.deepEqual((await get(`b/${A}/sec_cfg/main`)).grp, [n2], 'רק הקבוצה החדשה – G1, G2 ו-n1 לא נפתחו');
+    const L = (await call('secComm', M1, { op: 'groups' })).result.groups;
+    assert.equal(L.find((x) => x.gid === n2).on, true); assert.equal(L.find((x) => x.gid === G1).on, false);
+    const lg = (await coll(`b/${A}/sec_log`)).filter((l) => l.act === 'grpOn' && l.tgt === n2);
+    assert.equal(lg.length, 1); assert.equal(lg[0].who, 'auto'); assert.equal(lg[0].note, 'חדשה ב');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'grpAutoOn' && l.who === 'sa'));
+    assert.equal((await setGrp(M1, n2, false)).status, 'OK', 'כיבוי ידני של קבוצה שנפתחה לבד');
+    assert.deepEqual((await get(`b/${A}/sec_cfg/main`)).grp, []);
+    assert.equal((await call('secPrefs', M1, { op: 'grpAuto', on: false })).status, 'OK');
+    assert.equal((await NW()(A, n1)).r, 'auto-off');
+    assert.deepEqual((await get(`b/${A}/sec_cfg/main`)).grp, []);
+    // הופעל שוב – קבוצה שנוצרה לפני ההפעלה לא נפתחת, גם כשהטריגר שלה רץ באיחור
+    assert.equal((await call('secPrefs', M1, { op: 'grpAuto', on: true })).status, 'OK');
+    assert.equal((await NW()(A, n1)).r, 'before-auto');
+    assert.deepEqual((await get(`b/${A}/sec_cfg/main`)).grp, []);
+  });
+  it('נחסם: מנהל רגיל, עובד, בלי התחברות, קלט לא תקין, תוספת כבויה; תקרה – לא נפתחת ונרשם ביומן', async () => {
+    await seed();
+    assert.equal((await call('secPrefs', M2, { op: 'grpAuto', on: true })).reason, 'not-superadmin');
+    assert.equal((await call('secPrefs', MBR, { op: 'grpAuto', on: true })).reason, 'not-superadmin');
+    assert.equal((await call('secPrefs', E1, { op: 'grpAuto', on: true })).status, 'PERMISSION_DENIED');
+    assert.equal((await call('secPrefs', null, { op: 'grpAuto', on: true })).status, 'UNAUTHENTICATED');
+    assert.equal((await call('secPrefs', M1, { op: 'grpAuto', on: 'yes' })).reason, 'bad-input');
+    assert.equal((await get(`b/${A}/sec_cfg/main`)).grpAuto, undefined, 'שום דבר לא נשמר');
+    assert.equal((await NW()(A, 'a/b')).r, 'bad');
+    await prep((d) => d.doc(`b/${A}/sec_cfg/main`).set({ grpAuto: true, grp: Array.from({ length: 50 }, (_, i) => 'z' + i) }, { merge: true }));
+    const nf = 'nfx' + GSEQ; await addGrp(nf, 'מלאה');
+    assert.equal((await NW()(A, nf)).r, 'too-many');
+    assert.equal((await get(`b/${A}/sec_cfg/main`)).grp.length, 50);
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'grpAutoFull' && l.tgt === nf));
+    await seed({ feat: { tasks: true, secretary: true, groups: false } });
+    assert.equal((await call('secPrefs', M1, { op: 'grpAuto', on: true })).reason, 'feature-off');
+    await prep((d) => d.doc(`b/${A}/sec_cfg/main`).set({ grpAuto: true }, { merge: true }));
+    assert.equal((await NW()(A, G1)).r, 'feature-off');
+  });
+});
 describe('גיטי – הכלי getGroupMessages', () => {
   it('מוצע בצ\'אט (קריאה); לא למנהל עם הגבלת סניפים', () => {
     assert.ok(ST.toolsFor('app', {}).includes('getGroupMessages'));

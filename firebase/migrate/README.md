@@ -61,7 +61,7 @@
   - לקוחות: `cust` (+`p`, כולל כרטיסים מוצפנים כמו שהם), `custcfg`, `custBak` (+`items`), `cardLog`, `cardQ`.
   - מלאי והזמנות: `cat`, `xfer`, `pinv` (+`p`), `stockBak` (+`items`), `impJobs`, `lineplan`, `lineLog`.
   - שונות: `push_tokens`, `fn_rate`, `wv`.
-  - המזכירה העסקית: כל `SEC_COLLS` מ-`functions/secretary.js` (`sec_cfg`, `sec_chat`, `sec_in`, `sec_draft`, `sec_inv`, `sec_facts`, `sec_rules`, `sec_cal`, `sec_mirror`, `sec_rep`, `sec_log`, `sec_usage`, `sec_facts_sensitive`, `sec_note`, `sec_snd`, `sec_clean`, `sec_gcal`, `sec_learn`) ועוד `sec_ord`.
+  - המזכירה העסקית: כל `SEC_COLLS` מ-`functions/secretary.js` (`sec_cfg`, `sec_chat`, `sec_in`, `sec_draft`, `sec_inv`, `sec_facts`, `sec_rules`, `sec_cal`, `sec_mirror`, `sec_rep`, `sec_log`, `sec_usage`, `sec_facts_sensitive`, `sec_note`, `sec_snd`, `sec_clean`, `sec_gcal`, `sec_learn`) ועוד `sec_ord`. נוסף 29.11.2026: `sec_mrq` (בקשות מנהלים לעדכון האפליקציה, שרת בלבד) – גם בגיבוי, כולל תת-האוסף `m` (הודעות השיחה), וגם בהעברה בין עסקים (`m` מועתק עם ההורה).
   - כל תת-אוסף אחר שנמצא מתחתם מועתק גם הוא. בדיקה 13 ב-`migrate-tool.test.js` נכשלת אם נוסף כלל ב-`b/{bizId}` או אוסף ל-`SEC_COLLS` בלי להוסיף אותו כאן.
 - **טבלאות שרת משותפות (`SHARED`), נשארות בשורש:** `sec_route`, `sec_mailroute`, `sec_oauth`, `sec_mailq`, `sec_waq`, `mailRate`, `impQ`. השרת כותב אליהן תמיד בשורש (`getFirestore()`), בשביל כל העסקים, עם מזהה העסק בתוך המסמך. מגובות, לא מועתקות, לא נחשבות "לא ידוע", לא מכשילות את האימות, ולא נכללות ב-`compare-backup` (הן ממשיכות להשתנות גם אחרי המעבר).
 - **מגובים ולא מועתקים (הזמנות אתר, נדחה לסבב נפרד):** `site_income_daily` ואוספי `orders/`. מוצגים עם ספירה.

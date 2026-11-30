@@ -41,7 +41,7 @@ describe('sec-perm: ההחלטה', () => {
       assert.equal(P.parseSet({ type: k, m: 'auto' }, A).m, 'auto');
       assert.equal(P.decide(rec(), k).d, 'ask', 'בפעם הראשונה – שאלה');
     }
-    assert.equal(P.stateOf(rec()).types.filter((t) => t.auto).map((t) => t.k).join(','), 'task,rem,mail,wa,fin,cmt,app');
+    assert.equal(P.stateOf(rec()).types.filter((t) => t.auto).map((t) => t.k).join(','), 'task,rem,mail,wa,fin,cmt,app,doc') // + doc (29.11.2026);
   });
   it('סוג לא מוכר / רשומה פגומה', () => {
     assert.equal(P.decide(rec(), 'pay').d, 'deny');
@@ -90,7 +90,7 @@ describe('sec-perm: שינוי הרשאות – רק המנהל עצמו', () =>
     assert.deepEqual(st.m, { mail: { m: 'auto' } });
     assert.deepEqual(Object.keys(st.q), ['wa']);
     assert.equal(st.types.find((t) => t.k === 'ord').auto, false);
-    assert.equal(st.types.length, 8);
+    assert.equal(st.types.length, 9); // + doc (29.11.2026, "תטפלי בזה" שלב 5)
   });
 });
 

@@ -5,7 +5,7 @@
    הסכומים = t.amt, בדיוק כמו monthIncome/monthExpense, כך שהשורה האחרונה בתצוגת "חודש המסמך" שווה למספרים במסך הבית. מנהל בלבד. */
 (function(){
 const EL={m:'',b:'doc',f:'all',ord:'new'};
-const ok=()=>typeof isA==='function'&&isA();
+const ok=()=>typeof isA==='function'&&isA()&&!(typeof bzOff==='function'&&bzOff('showEnt'));
 const tsN=t=>{const x=t&&t.ts?Date.parse(t.ts):NaN;return Number.isFinite(x)?x:0};
 const day=n=>ilDay(new Date(n));
 const hhmm=n=>{try{return new Date(n).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Jerusalem'})}catch(e){return ''}};

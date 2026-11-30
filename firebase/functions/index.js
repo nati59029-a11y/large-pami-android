@@ -345,6 +345,8 @@ Object.assign(exports, require('./edb-mail'));
 // המזכירה שלב 7 (2026-11-12): secInv (רשימה, קובץ, הגדרות, רשימת ספקים), secDecide (תפיסה חד־פעמית, אישור, דחייה, עיכוב, ביטול, אישור שולח).
 // הזיהוי רץ בטריגר הקיים secWaWork (רשומת תור עם inv:true). secretary-inv.js
 Object.assign(exports, require('./secretary-inv'));
+// גיטי עונה לצוות על האפליקציה (29.11.2026): secAppQ – התור של נתי (מנהל־על): שאלות פתוחות ובקשות מאנשי צוות. secretary-appq.js + secretary-staff.js
+Object.assign(exports, require('./secretary-appq'));
 // "תגובה למזכירה" (15.11.2026): secLearn – תגובה על הודעה של המזכירה, כללים אישיים לכל מנהל, "לעשות את זה מעכשיו לבד?", יומן "נשלח לבד". secretary-learn.js + lib/sec-learn.js
 Object.assign(exports, require('./secretary-learn'));
 // גיטי – מרכז תקשורת (23.11.2026, סבב 3 חלק א): secComm – פיד מאוחד (מייל, ווצאפ, קבוצות פנימיות שפתוחות לגיטי) ורשימת הקבוצות להגדרות. secretary-comm.js
@@ -362,6 +364,8 @@ Object.assign(exports, require('./tasks-send'));
 Object.assign(exports, require('./grp-notify'));
 // שיתוף לקבוצה (26.11.2026): grpTr – תמלול הודעה קולית בקבוצה (רק השולח, k 'aud'; Gemini כמו המזכירה) וכתיבת tr להודעה (grp-tr.js). לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./grp-tr'));
+// 30.11.2026 צ'אט פלוס: grpSum (סיכום AI "מה פספסתי") ו-grpSch (הודעות מתוזמנות, כל 5 דקות) – grp-plus.js
+Object.assign(exports, require('./grp-plus'));
 // התראות משימות (18.11.2026): tkPush / tkPushB – משימה חדשה, הוחזרה, ממתינה לאישור, בוצעה ותגובה; ptkPush / ptkPushB – משימה פרטית חדשה של עובד. בלי שליחה בשבת ובחג (tasks-push.js). לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./tasks-push'));
 // אישור חוסרים (27.11.2026): hsPush / hsPushB – התראה למנהלים ולעובדים עם hsA על חוסר חדש שממתין לאישור (st 'pend'). בלי שליחה בשבת ובחג (hs-push.js). לא מפורסם עד מיזוג ואישור

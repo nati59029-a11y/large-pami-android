@@ -1,0 +1,296 @@
+'use strict';
+// "תטפלי בזה" (29.11.2026, שלב 2): לוגיקה טהורה – בלי מסד ובלי רשת. המזכירה מטפלת בבקשת לקוח מהמייל לפי תוכנית צעדים.
+//   cleanPlan(steps, ctx) – אימות תוכנית הצעדים מרשימה סגורה (STEPS). כל צעד לא מוכר / ארגומנט לא מוכר / כתובת יעד שלא מהכרטיס או מהשולח המאומת
+//                           → התוכנית כולה נדחית (ok:false + errs). תוכן המייל הוא מידע בלבד – לא קובע צעדים, נמען או סוג מסמך.
+//   docPick(facts, st)    – איזה מסמך: inv / ir / rc נקבע כאן בקוד (לא במודל), לפי העובדות שהמודל חילץ ולפי החשבוניות הפתוחות של הלקוח.
+//                           כל ספק → { ask } – שאלה למנהל. מסמך מעל סף מספר הקצאה – תמיד למנהל (alq), גם בלחיצה.
+//   autoNo(x)             – למה לא לבצע לבד לפי כלל לקוח (רשימת סיבות; ריקה = מותר). החלטות סבב 2: בלי תקרת סכום; לבד רק במצב רשמי;
+//                           מסמך שדורש מספר הקצאה – לא לבד.
+//   ruleMatch / ruleFor   – התאמת כתובת השולח לכלל לקוח: לפי הכתובות שבכלל וגם לפי כרטיס הלקוח (mail, cts[].mail). לקוח שהועבר (mv) / חסום (blk) – לא.
+// סכומים פנימיים באגורות (שלמים), כמו בספר המסמכים (lib/ar-doc.js).
+
+const STEPS = Object.freeze(['reply', 'askCust', 'askMgr', 'cust', 'doc', 'send', 'done', 'form', 'fsend', 'web']); // form / fsend – מילוי טופס מצורף ושליחתו בשרשור (מילוי טפסים, שלב 4); web – שליחת טופס באתר (W2)
+const FSEND_MAX = 2000;
+const ATT_I_MAX = 19; // קובץ מצורף לפי מיקום ברשימת הקבצים של המייל (עד 20 – sec-google bodyOf)
+const DOC_T = Object.freeze(['inv', 'ir', 'rc']);
+const PAYM = Object.freeze(['cash', 'transfer', 'chq', 'card', 'other']); // = lib/ar-doc.js PAYM
+const NEED = Object.freeze(['vat', 'name', 'addr', 'phone', 'mail', 'city', 'amt', 'other']);
+const STEPS_MAX = 10;
+const TXT_MAX = 5000;
+const ASK_MAX = 500;
+const LINE_N = 80;
+const LINES_MAX = 20;
+const AMT_MAX = 100000000; // ₪1,000,000 באגורות – כמו ar.js
+const DAY_MAX = 20; // מסמכים לבד ביום לעסק (הנחה בתוכנית)
+const RULE_DAY_MAX = 3; // מסמכים לבד ביום לכלל (הנחה בתוכנית)
+const EMAIL_RE = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/;
+const LONG_NUM = /\d{8,}/;
+const CTRL = /[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/g;
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+
+// ---------- עזר ----------
+// טקסט נקי: בלי תווי בקרה וכיווניות, שורות אחידות, חיתוך רווחים. מחזיר null אם לא טקסט / ארוך מדי / (noNum) עם 8+ ספרות ברצף
+function cleanTxt(v, max, o) {
+  if (typeof v !== 'string') return null;
+  const s = v.replace(/\r\n?/g, '\n').replace(CTRL, '').trim();
+  if (s.length > max) return null;
+  if (o && o.noNum && LONG_NUM.test(s)) return null;
+  return s;
+}
+function mailNorm(v) {
+  if (typeof v !== 'string') return '';
+  const s = v.trim().toLowerCase();
+  return s.length <= 254 && EMAIL_RE.test(s) ? s : '';
+}
+// ₪ → אגורות: חיובי, עד 2 ספרות אחרי הנקודה, עד ₪1,000,000. אחרת null
+function agOf(v) {
+  if (!isNum(v) || v <= 0) return null;
+  const a = Math.round(v * 100);
+  if (Math.abs(v * 100 - a) > 1e-6 || a > AMT_MAX) return null;
+  return a;
+}
+const only = (o, keys) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).every((k) => keys.includes(k));
+
+// ---------- cleanPlan ----------
+// ctx: { to:[כתובות מותרות לשליחה – מהכרטיס ומהשולח המאומת בלבד] }
+// → { ok:true, steps } | { ok:false, errs:[{ i, why }] }
+function cleanStep(s, ctx) {
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return { why: 'bad-step' };
+  if (!only(s, ['k', 'a'])) return { why: 'bad-step' };
+  if (!STEPS.includes(s.k)) return { why: 'bad-kind' };
+  const a = s.a == null ? {} : s.a;
+  if (typeof a !== 'object' || Array.isArray(a)) return { why: 'bad-args' };
+  const k = s.k;
+  if (k === 'reply' || k === 'askMgr') {
+    if (!only(a, ['text'])) return { why: 'bad-args' };
+    const text = cleanTxt(a.text, k === 'reply' ? TXT_MAX : ASK_MAX);
+    if (!text) return { why: 'bad-text' };
+    return { step: { k, a: { text } } };
+  }
+  if (k === 'askCust') {
+    if (!only(a, ['text', 'need'])) return { why: 'bad-args' };
+    const text = cleanTxt(a.text, TXT_MAX);
+    if (!text) return { why: 'bad-text' };
+    const need = a.need == null ? [] : a.need;
+    if (!Array.isArray(need) || need.length > NEED.length || !need.every((x) => NEED.includes(x)) || new Set(need).size !== need.length) return { why: 'bad-need' };
+    return { step: { k, a: { text, need: need.slice() } } };
+  }
+  if (k === 'cust') {
+    if (!only(a, ['card', 'ws'])) return { why: 'bad-args' };
+    const c = a.card;
+    if (!only(c, ['bn', 'vat', 'ct', 'phone', 'mail', 'city', 'st'])) return { why: 'bad-card' };
+    const card = {};
+    const L = { bn: 120, ct: 60, city: 60, st: 120 };
+    for (const [f, n] of Object.entries(L)) {
+      if (c[f] == null || c[f] === '') continue;
+      const t = cleanTxt(c[f], n, { noNum: true });
+      if (t == null) return { why: 'bad-card' };
+      if (t) card[f] = t;
+    }
+    if (c.vat != null && c.vat !== '') { if (typeof c.vat !== 'string' || !/^\d{5,9}$/.test(c.vat.trim())) return { why: 'bad-card' }; card.vat = c.vat.trim(); }
+    if (c.phone != null && c.phone !== '') { const p = typeof c.phone === 'string' ? c.phone.replace(/[\s-]/g, '') : ''; if (!/^\+?\d{9,15}$/.test(p)) return { why: 'bad-card' }; card.phone = p; }
+    if (c.mail != null && c.mail !== '') { const m = mailNorm(c.mail); if (!m) return { why: 'bad-card' }; card.mail = m; }
+    if (!card.bn && !card.ct) return { why: 'bad-card' }; // צריך שם (עסקי או איש קשר)
+    if (a.ws != null && typeof a.ws !== 'boolean') return { why: 'bad-args' };
+    return { step: { k, a: Object.assign({ card }, a.ws != null ? { ws: a.ws } : {}) } };
+  }
+  if (k === 'doc') {
+    if (!only(a, ['t', 'lines', 'amt', 'vm', 'pay'])) return { why: 'bad-args' };
+    if (!DOC_T.includes(a.t)) return { why: 'bad-doc-t' };
+    if (a.vm !== 'inc' && a.vm !== 'ex') return { why: 'bad-vm' };
+    const out = { t: a.t, vm: a.vm };
+    if (a.t === 'rc') {
+      if (a.lines != null) return { why: 'bad-args' };
+      if (agOf(a.amt) == null) return { why: 'bad-amt' };
+      out.amt = a.amt;
+    } else {
+      if (a.amt != null) return { why: 'bad-args' };
+      if (!Array.isArray(a.lines) || !a.lines.length || a.lines.length > LINES_MAX) return { why: 'bad-lines' };
+      out.lines = [];
+      for (const l of a.lines) {
+        if (!only(l, ['n', 'q', 'p'])) return { why: 'bad-lines' };
+        const n = cleanTxt(l.n, LINE_N, { noNum: true });
+        if (!n) return { why: 'bad-lines' };
+        if (!isNum(l.q) || l.q <= 0 || l.q > 100000 || Math.abs(l.q * 1000 - Math.round(l.q * 1000)) > 1e-6) return { why: 'bad-lines' };
+        if (agOf(l.p) == null) return { why: 'bad-amt' };
+        out.lines.push({ n, q: l.q, p: l.p });
+      }
+    }
+    if (a.t === 'inv') { if (a.pay != null) return { why: 'bad-pay' }; } else {
+      const p = a.pay;
+      if (!only(p, ['method', 'conf', 'last4']) || !PAYM.includes(p.method)) return { why: 'bad-pay' };
+      if (p.conf != null && p.conf !== '' && (typeof p.conf !== 'string' || !/^[0-9A-Za-z-]{1,20}$/.test(p.conf))) return { why: 'bad-pay' };
+      if (p.last4 != null && p.last4 !== '' && (typeof p.last4 !== 'string' || !/^\d{4}$/.test(p.last4))) return { why: 'bad-pay' };
+      out.pay = { method: p.method };
+      if (p.conf) out.pay.conf = p.conf;
+      if (p.last4) out.pay.last4 = p.last4;
+    }
+    return { step: { k, a: out } };
+  }
+  if (k === 'send') {
+    if (!only(a, ['to'])) return { why: 'bad-args' };
+    const to = mailNorm(a.to);
+    const ok = (Array.isArray(ctx.to) ? ctx.to : []).map(mailNorm).filter(Boolean);
+    if (!to || !ok.includes(to)) return { why: 'bad-to' }; // לעולם לא כתובת מגוף המייל
+    return { step: { k, a: { to } } };
+  }
+  if (k === 'form' && a.src && a.src.t === 'url') { // טופס באתר (W1/W2): רק הקישור שהשרת בחר מגוף המייל (ctx.urls), לא כתובת מהמודל / מהעריכה
+    if (!only(a, ['src']) || !only(a.src, ['t', 'u']) || typeof a.src.u !== 'string' || !(Array.isArray(ctx.urls) ? ctx.urls : []).includes(a.src.u)) return { why: 'bad-src' };
+    return { step: { k, a: { src: { t: 'url', u: a.src.u } } } };
+  }
+  if (k === 'web') { if (Object.keys(a).length) return { why: 'bad-args' }; return { step: { k, a: {} } }; }
+  if (k === 'form') { // קובץ מצורף. איזה קובץ – נקבע בקוד (pickAtt / pickForm), לא במודל
+    if (!only(a, ['src']) || !only(a.src, ['t', 'i']) || a.src.t !== 'att' || !Number.isInteger(a.src.i) || a.src.i < 0 || a.src.i > ATT_I_MAX) return { why: 'bad-src' };
+    return { step: { k, a: { src: { t: 'att', i: a.src.i } } } };
+  }
+  if (k === 'fsend') {
+    if (!only(a, ['text', 'to'])) return { why: 'bad-args' };
+    const text = cleanTxt(a.text, FSEND_MAX);
+    if (!text) return { why: 'bad-text' };
+    const to = mailNorm(a.to);
+    const ok = (Array.isArray(ctx.to) ? ctx.to : []).map(mailNorm).filter(Boolean);
+    if (!to || !ok.includes(to)) return { why: 'bad-to' }; // יעד רק מהרשימה שהשרת חישב – לעולם לא כתובת מהטופס / מגוף המייל
+    return { step: { k, a: { text, to } } };
+  }
+  // done
+  if (Object.keys(a).length) return { why: 'bad-args' };
+  return { step: { k, a: {} } };
+}
+function cleanPlan(steps, ctx) {
+  ctx = ctx || {};
+  if (!Array.isArray(steps) || !steps.length) return { ok: false, errs: [{ i: -1, why: 'no-steps' }] };
+  if (steps.length > STEPS_MAX) return { ok: false, errs: [{ i: -1, why: 'too-many' }] };
+  const out = [], errs = [];
+  steps.forEach((s, i) => { const r = cleanStep(s, ctx); if (r.why) errs.push({ i, why: r.why }); else out.push(r.step); });
+  if (!errs.length) {
+    const cnt = (k) => out.filter((s) => s.k === k).length;
+    if (cnt('doc') > 1) errs.push({ i: -1, why: 'two-docs' });
+    if (cnt('cust') > 1) errs.push({ i: -1, why: 'two-cust' });
+    if (cnt('done') > 1) errs.push({ i: -1, why: 'two-done' });
+    if (cnt('form') > 1) errs.push({ i: -1, why: 'two-forms' });
+    if (cnt('fsend') > 1) errs.push({ i: -1, why: 'two-fsend' });
+    const fi = out.findIndex((s) => s.k === 'form'), fs = out.findIndex((s) => s.k === 'fsend');
+    if (fs >= 0 && (fi < 0 || fs < fi)) errs.push({ i: fs, why: 'fsend-no-form' }); // שליחה רק של טופס שמולא לפני כן
+    const wi = out.findIndex((s) => s.k === 'web'), isUrl = fi >= 0 && out[fi].a.src.t === 'url';
+    if (cnt('web') > 1) errs.push({ i: -1, why: 'two-web' });
+    if (wi >= 0 && (!isUrl || wi < fi)) errs.push({ i: wi, why: 'web-no-form' }); // שליחה באתר רק לטופס אתר שמולא לפני כן
+    if (fs >= 0 && isUrl) errs.push({ i: fs, why: 'fsend-web' }); // טופס אתר לא נשלח כקובץ במייל
+    const di = out.findIndex((s) => s.k === 'doc'), si = out.findIndex((s) => s.k === 'send'), ci = out.findIndex((s) => s.k === 'cust');
+    if (si >= 0 && (di < 0 || si < di)) errs.push({ i: si, why: 'send-no-doc' }); // שליחה רק של מסמך שהופק לפני כן
+    if (ci >= 0 && di >= 0 && ci > di) errs.push({ i: ci, why: 'cust-after-doc' });
+    const dn = out.findIndex((s) => s.k === 'done');
+    if (dn >= 0 && dn !== out.length - 1) errs.push({ i: dn, why: 'done-not-last' });
+  }
+  return errs.length ? { ok: false, errs } : { ok: true, steps: out };
+}
+
+// ---------- docPick ----------
+// facts (מהמודל): { paid:boolean, amt:₪|null, method?, ref?:מספר חשבונית שהלקוח מזכיר, want:'inv'|'rc'|'ir'|'?', lang?:'he'|... }
+// st (מהמסד, בקוד): { open:[{ id, no, open:אגורות }] – חשבוניות חובה פתוחות של הלקוח (inv / חוב מיובא), bt:'osek'|'co'|'patur',
+//                    ws:לקוח עסקי, amin:₪ סף מספר הקצאה (arcfg/off.amin), rate:% מע"מ }
+// → { t, amt:אגורות, vm:'inc', alloc?:[{inv, amt}], method? } | { ask:<סיבה>, q:<שאלה למנהל> }
+const Q = Object.freeze({
+  lang: 'המייל לא בעברית – מה לעשות?',
+  patur: 'העסק רשום כעוסק פטור – אין חשבונית מס. איזה מסמך להפיק?',
+  'no-amt': 'לא מצאתי במייל סכום ברור. על איזה סכום להפיק?',
+  'ref-unknown': 'הלקוח מזכיר חשבונית שלא מצאתי פתוחה אצלו. מה לעשות?',
+  'amt-mismatch': 'הסכום ששולם לא תואם ליתרה של אף חשבונית פתוחה. להפיק קבלה על חלק, או חשבונית מס קבלה חדשה?',
+  'multi-match': 'יש כמה חשבוניות פתוחות באותו סכום. לאיזו לשייך את התשלום?',
+  'multi-sum': 'הסכום מתאים לכמה חשבוניות פתוחות יחד. לשייך את התשלום לכולן?',
+  alloc: 'לקוח עסקי מעל סף מספר ההקצאה – צריך מספר הקצאה מרשות המסים. הקלידו אותו כדי להפיק',
+  unclear: 'לא ברור מה הלקוח מבקש – חשבונית לתשלום, או שכבר שילם?',
+});
+const ask = (why) => ({ ask: why, q: Q[why] });
+function allocNeed(st, a) {
+  if (!st.ws || !isNum(st.amin) || st.amin <= 0) return false;
+  const r = isNum(st.rate) && st.rate >= 0 ? st.rate : 18;
+  const net = Math.round(a * 100 / (100 + r)); // הסכום מהמייל = כולל מע"מ
+  return net > Math.round(st.amin * 100);
+}
+function docPick(facts, st) {
+  const f = facts && typeof facts === 'object' ? facts : {};
+  st = st && typeof st === 'object' ? st : {};
+  if (!facts || typeof facts !== 'object') return ask('unclear');
+  if (f.lang !== 'he') return ask('lang'); // ניסוח בשפה אחרת – לא מחליטים לבד
+  if (st.bt === 'patur') return ask('patur');
+  const a = agOf(f.amt);
+  const want = ['inv', 'rc', 'ir'].includes(f.want) ? f.want : '?';
+  const method = PAYM.includes(f.method) ? f.method : 'other';
+  const invs = (Array.isArray(st.open) ? st.open : []).filter((x) => x && typeof x.id === 'string' && Number.isInteger(x.open) && x.open > 0);
+  if (f.paid === true) {
+    if (a == null) return ask('no-amt');
+    const ref = f.ref != null ? String(f.ref).trim() : '';
+    if (ref) {
+      const v = invs.find((x) => x.id === ref || String(x.no) === ref);
+      if (!v) return ask('ref-unknown');
+      if (v.open !== a) return ask('amt-mismatch');
+      return { t: 'rc', amt: a, vm: 'inc', method, alloc: [{ inv: v.id, amt: a }] };
+    }
+    const exact = invs.filter((x) => x.open === a);
+    if (exact.length === 1) return { t: 'rc', amt: a, vm: 'inc', method, alloc: [{ inv: exact[0].id, amt: a }] };
+    if (exact.length > 1) return ask('multi-match');
+    if (invs.length > 1 && invs.reduce((s, x) => s + x.open, 0) === a) return ask('multi-sum');
+    if (invs.length) return ask('amt-mismatch'); // יש חוב פתוח בסכום אחר – תשלום חלקי או קנייה חדשה? לא מנחשים
+    // שילם ומבקש "חשבונית" / "קבלה" / לא ציין – חשבונית מס קבלה (היא גם חשבונית מס וגם קבלה)
+    if (allocNeed(st, a)) return ask('alloc');
+    return { t: 'ir', amt: a, vm: 'inc', method };
+  }
+  if (f.paid === false && want === 'inv') {
+    if (a == null) return ask('no-amt');
+    if (allocNeed(st, a)) return ask('alloc');
+    return { t: 'inv', amt: a, vm: 'inc' };
+  }
+  return ask('unclear');
+}
+
+// ---------- autoNo ----------
+// x: { stop, save, auth, sus, instr, hum, old, ownerOk, perm:'auto'|..., rule:{on, mode, t}, pick, off:רשמי, dupMail, dup7, dayN, ruleDayN, newCust }
+// → מערך סיבות (ריק = מותר לבצע לבד). בלי תקרת סכום (החלטת סבב 2).
+function autoNo(x) {
+  x = x || {};
+  const r = x.rule || {};
+  const out = [];
+  if (x.stop) out.push('stop');
+  if (x.save) out.push('save');
+  if (x.auth !== true) out.push('not-auth');
+  if (x.sus) out.push('sus');
+  if (x.instr) out.push('instr');
+  if (x.hum !== true) out.push('not-human');
+  if (x.old) out.push('old');
+  if (r.on !== true) out.push('rule-off');
+  if (r.mode !== 'auto') out.push('offer');
+  if (x.ownerOk !== true) out.push('owner');
+  if (x.perm !== 'auto') out.push('perm');
+  if (x.off !== true) out.push('draft'); // לבד רק במצב רשמי (החלטת סבב 2)
+  const p = x.pick || {};
+  if (!p.t || p.ask) out.push(p.ask === 'alloc' ? 'alloc' : 'pick');
+  else if (r.t && r.t !== 'auto' && r.t !== p.t) out.push('rule-t');
+  if (x.dupMail) out.push('dup-mail');
+  if (x.dup7) out.push('dup-7d');
+  if (Number.isInteger(x.dayN) && x.dayN >= DAY_MAX) out.push('day-cap');
+  if (Number.isInteger(x.ruleDayN) && x.ruleDayN >= RULE_DAY_MAX) out.push('rule-day-cap');
+  return out;
+}
+
+// ---------- התאמת כלל לקוח ----------
+// כתובות הכרטיס: mail + cts[].mail (באותיות קטנות)
+function cardMails(card) {
+  if (!card || typeof card !== 'object') return [];
+  const L = [card.mail].concat(Array.isArray(card.cts) ? card.cts.map((c) => c && c.mail) : []);
+  return [...new Set(L.map(mailNorm).filter(Boolean))];
+}
+// rule: { cust, mails[], on }, card: הכרטיס העדכני (נקרא מחדש). כתובת השולח ∈ כתובות הכלל או ∈ כתובות הכרטיס; הכרטיס קיים, לא הועבר ולא חסום
+function ruleMatch(from, rule, card) {
+  const m = mailNorm(from);
+  if (!m || !rule || rule.on !== true) return false;
+  if (!card || typeof card !== 'object' || card.mv || card.blk === true) return false;
+  const rm = (Array.isArray(rule.mails) ? rule.mails : []).map(mailNorm).filter(Boolean);
+  return rm.includes(m) || cardMails(card).includes(m);
+}
+// rules: [{ id, cust, mails, on }], cards: { [custId]: card }. בדיוק כלל אחד מתאים → הכלל; אף אחד או כמה (לקוחות שונים) → null (לא מנחשים)
+function ruleFor(from, rules, cards) {
+  const hit = (Array.isArray(rules) ? rules : []).filter((r) => r && ruleMatch(from, r, cards && cards[r.cust]));
+  return hit.length === 1 ? hit[0] : null;
+}
+
+module.exports = { STEPS, DOC_T, NEED, PAYM, Q, DAY_MAX, RULE_DAY_MAX, cleanTxt, mailNorm, agOf, cleanPlan, docPick, allocNeed, autoNo, cardMails, ruleMatch, ruleFor };

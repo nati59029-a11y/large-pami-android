@@ -139,7 +139,8 @@ async function spSend(request) {
   if (kind !== 'pl' && (input.t !== undefined || input.d !== undefined)) throw bad('bad-input', 'שדה לא מוכר לסוג הזה');
   if (input.t !== undefined && (typeof input.t !== 'string' || !/^[A-Za-z0-9_]{0,30}$/.test(input.t))) throw bad('bad-input', 'סוג חבילה לא תקין');
   if (input.d !== undefined && !(typeof input.d === 'number' && Number.isFinite(input.d) && input.d >= 0 && input.d <= 100)) throw bad('bad-input', 'הנחה לא תקינה (0–100)');
-  if (['void', 'adj', 'link', 'pl'].includes(kind) && who.role !== 'manager') throw deny('not-manager', 'הפעולה זמינה למנהל בלבד');
+  if (['void', 'adj'].includes(kind) && who.role !== 'manager') // 29.11: מחירון וקישור – גם לעובד עם sp (החלטת המשתמש)
+   throw deny('not-manager', 'הפעולה זמינה למנהל בלבד');
   const o = { bizId: who.bizId, kind, [need]: input[need], by: who.uid, now: Date.now() };
   if (kind === 'pl') Object.assign(o, { t: input.t || '', d: input.d || 0 });
   if (text) return Object.assign({ ok: true }, await M.textOf(db, o));

@@ -28,7 +28,7 @@ const ST = require('./lib/sec-tools');
 const K = require('./lib/sec-know');
 const R = require('./lib/sec-remind');
 // מפתחות התראה (notifyMgrs) שמקורם במייל – ראו secretary-google.js
-const MAIL_KEYS = new Set(['gmailon', 'mailover', 'maillag', 'mailgap', 'mailskip', 'mailerr', 'mailheld', 'draftcap', 'mailask', 'ordre', 'ordauto', 'ordautono', 'ordauto-sent', 'clean', 'histcap']);
+const MAIL_KEYS = new Set(['gmailon', 'mailover', 'maillag', 'mailgap', 'mailskip', 'mailerr', 'mailheld', 'draftcap', 'mailask', 'ordre', 'ordauto', 'ordautono', 'ordauto-sent', 'clean', 'histcap', 'form']);
 const C = require('./secretary')._core;
 const { gate, logData, bad, pre, wrap } = C;
 
@@ -503,6 +503,7 @@ async function dailyBiz(opts) {
   out.log = await delWhere(db, 'sec_log', c24);
   out.log += await delWhere(db, 'sec_mlog', c24); // 15.11.2026: יומן "נשלח לבד" – כמו sec_log, 24 חודשים
   out.inbox = await require('./secretary-wa')._core.shrinkOld(db, c12); // שלב 5: הודעות ווצאפ וטיוטות בנות יותר מ-12 חודשים – רק תקציר (9.5)
+  await require('./secretary-mrq')._core.idle(db, now).catch(() => 0); // 29.11.2026 (בקשות מנהלים): שיחת בירור בלי מענה 7 ימים – הופסקה + התראה
   const iv = await require('./secretary-inv')._core.retention(db, now); // שלב 7: עותק בתור של חשבונית שאושרה / קובץ שנדחה – 30 יום (9.5); תפיסה שלא הושלמה – 24 שעות (4.7)
   if (out.chat || out.notes || out.log || out.inbox || iv.purged) await db.collection('sec_log').doc().set(logData('', 'auto', 'retention', { note: 'chat=' + out.chat + ',notes=' + out.notes + ',log=' + out.log + ',inbox=' + out.inbox + (iv.purged ? ',inv=' + iv.purged : '') }));
   return out;
@@ -558,6 +559,14 @@ async function secNotes(request) {
       // 17.11.2026: "המזכירה שואלת לגבי מייל" – מזהה המייל, כדי לענות לה ולטפל במייל מתוך ההתראה עצמה
       const mk = /^mailask\|(g[0-9a-f]{40})$/.exec(String(x.key || ''));
       if (mk) o.mail = mk[1];
+      // 29.11.2026 (שלב 6): התראות כלל לקוח – מזהה הכלל (בוצע לבד: כפתור ביטול) או מזהה המייל (לא בוצע לבד: פתיחת התוכנית)
+      const cr = /^crule\|([A-Za-z0-9_-]{1,128})\|g[0-9a-f]{40}$/.exec(String(x.key || ''));
+      if (cr) o.crule = cr[1];
+      const cn = /^cruleno\|(g[0-9a-f]{40})\|/.exec(String(x.key || ''));
+      if (cn) o.cmail = cn[1];
+      // 29.11.2026 (מילוי טפסים שלב 6): "יש טופס במייל – למלא?" – מזהה המייל וסוג הטופס (קובץ / קישור), לכפתורים "כן, למלא" / "לא"
+      const fmk = /^form\|(g[0-9a-f]{40})\|(att|url)$/.exec(String(x.key || ''));
+      if (fmk) { o.fmail = fmk[1]; o.fk = fmk[2]; }
       // 23.11.2026: התראות מייל ו-Google נשמרות עם typ 'wa' (notifyMgrs) – המקור לפי תחילית המפתח, לסימון נכון ולכפתור "חיבור מחדש"
       const sk = /^([a-z-]+)\|/.exec(String(x.key || ''));
       if (sk && x.typ === 'wa') {

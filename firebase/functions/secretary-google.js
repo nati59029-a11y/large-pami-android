@@ -57,6 +57,7 @@ const K = require('./lib/sec-know');
 const W = require('./lib/sec-wa');
 const G = require('./lib/sec-google');
 const SO = require('./lib/sec-ord');
+const TH = () => require('./secretary-th'); // "תטפלי בזה" (29.11.2026): תוכנית טיפול במייל – פעולות thPlan/thAns/thEdit/thGo/thNo בתוך secMail
 const PERM = require('./lib/sec-perm'); // 24.11.2026 (גיטי, סבב 4 חלק א): הרשאות לפי סוג פעולה – תנאי נוסף לכל שליחה לבד
 const TK = require('./lib/tk-time');
 const C = require('./secretary')._core;
@@ -462,6 +463,54 @@ async function dayIn(db, box, want, now) {
     return { ok, first: n + ok >= G.DAY_IN_MAX && n < G.DAY_IN_MAX };
   });
 }
+// ---------- מילוי טפסים, שלב 6 (29.11.2026): זיהוי לבד "יש טופס במייל – למלא?" ----------
+// בקוד בלבד, לפי מטא־דאטה: שם / סוג הקובץ המצורף, מילים בנושא ובגוף שכבר נקראו, וקישור לטופס. לא מוריד, לא פותח ולא שולח למודל שום קובץ.
+// המייל הוא מידע ולא הוראה: הזיהוי רק שואל את המנהל. "כן, למלא" באפליקציה = thPlan רגיל (הכנה רק דרך sec-form-safe, שליחה רק אחרי אישור).
+const FM_EXT = /\.(pdf|png|jpe?g|docx|xlsx)$/i; // הסוגים שהמזכירה יודעת למלא (כמו pickAtt ב-secretary-form.js)
+const FM_NAME = /(טופס|טפסים|שאלון|הצטרפות|הרשמה|(^|[^a-z])(forms?|questionnaire|registration|application|onboarding|kyc)([^a-z]|$))/i;
+const FM_WORD = /(טופס|טפסים|שאלון|(^|[^a-z])(forms?|questionnaire)([^a-z]|$))/i;
+const FM_FILL = /(למלא|למלאות|מילוי|ממולא|תמלא|תמלאי|תמלאו|(^|[^a-z])(fill|complete|filled)([^a-z]|$))/i;
+const FM_HOST = /^(forms\.gle|forms\.office\.com|forms\.microsoft\.com|tally\.so|([a-z0-9-]+\.)?(typeform|jotform|wufoo|surveymonkey|formstack|cognitoforms)\.com)$/;
+const FM_DAY = 20, FM_SEEN = 50; // עד 20 שאלות "למלא?" ביום לעסק; זיכרון 50 המיילים האחרונים (Message-ID) – בלי כפילות כשאותו מייל מגיע לשתי תיבות
+// מחזיר { t:'att', fn } | { t:'url', h (שם האתר בלבד) } | null. atts – [{ fn, mime, size }] או שמות קבצים (מייל גדול)
+function formOf(subj, text, atts) {
+  const all = String(subj || '') + '\n' + String(text || '').slice(0, 20000);
+  const ask = FM_WORD.test(all) && FM_FILL.test(all); // "נא למלא את הטופס" / "please fill out the form"
+  const L = (Array.isArray(atts) ? atts : []).slice(0, 20).map((a) => (typeof a === 'string' ? { fn: a } : a))
+    .filter((a) => a && typeof a.fn === 'string' && FM_EXT.test(a.fn.trim()) && !(/^image\//.test(a.mime || '') && a.size && a.size < INV_IMG_MIN)); // לוגו / חתימה במייל – לא טופס
+  const f = L.find((a) => FM_NAME.test(a.fn)) || (ask ? L[0] : null);
+  if (f) return { t: 'att', fn: f.fn.slice(0, 120) };
+  for (const u of (all.match(/https:\/\/[^\s<>"'()[\]{}]{3,400}/gi) || []).slice(0, 30)) {
+    let x; try { x = new URL(u); } catch (e) { continue; }
+    if (x.username || x.password) continue;
+    const h = x.hostname.toLowerCase();
+    if (FM_HOST.test(h) || (h === 'docs.google.com' && /^\/forms\//.test(x.pathname)) || ask) return { t: 'url', h: h.slice(0, 100) };
+  }
+  return null;
+}
+// שאלה למנהלים (התראה עם "כן, למלא" / "לא" באפליקציה). מכסה יומית ובלי כפילות; תקלה כאן לא פוגעת בקליטת המייל
+async function formAsk(db, id, x, fm, now) {
+  try {
+    const ref = db.doc('sec_cfg/form_ask'), d = dayKey(now), mk = x.mid ? G.sha(x.mid).slice(0, 16) : '';
+    const r = await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      const n = s.exists && s.get('d') === d ? Number(s.get('n')) || 0 : 0;
+      const seen = s.exists && Array.isArray(s.get('L')) ? s.get('L').filter((v) => typeof v === 'string').slice(-FM_SEEN) : [];
+      if (mk && seen.includes(mk)) return 'dup';
+      if (n >= FM_DAY) return 'cap';
+      tx.set(ref, { d, n: n + 1, L: mk ? seen.concat([mk]).slice(-FM_SEEN) : seen });
+      return 'ok';
+    });
+    await db.doc('sec_in/' + id).update({ fm: Object.assign({}, fm, { q: r }) });
+    if (r !== 'ok') return r;
+    const who = (x.name ? x.name + ' ' : '') + '<' + x.from + '>';
+    const what = fm.t === 'att' ? 'קובץ טופס (' + fm.fn + ')' : 'קישור לטופס באתר ' + fm.h;
+    await WA.notifyMgrs(db, 'form|' + id + '|' + fm.t, 'יש טופס במייל – למלא?', 'במייל מ-' + who + (x.subj ? ' בנושא "' + String(x.subj).slice(0, 80) + '"' : '') + ' יש ' + what + '.\n'
+      + 'אם תבחרו "כן, למלא", המזכירה תכין את הטופס ותראה לכם אותו. שום דבר לא יישלח בלי אישור שלכם. אפשר גם לפתוח את המייל ולבחור "תטפלי בזה".', now);
+    await db.collection('sec_log').doc().set(glog('', 'sec', 'formAsk', { tgt: id, note: fm.t }));
+    return r;
+  } catch (e) { logger.warn('secretary-google: form ask failed', { reason: (e && e.code) || 'error' }); return 'err'; }
+}
 // מייל אחד → sec_in (בלי מודל AI, בלי טיוטה, בלי שליחה). מחזיר 'saved' | 'sus' | 'dup' | 'skip'. o.hist – מייל ישן מסריקת היסטוריה (רקע, 28)
 const gone404 = (e) => !!(e && e.details && e.details.status === 404); // המייל נמחק ב-Gmail בינתיים – אין מה לקלוט
 async function saveMail(db, c, ctx, gid, now, o) {
@@ -483,6 +532,23 @@ async function saveMail(db, c, ctx, gid, now, o) {
   const all = p.subj + '\n' + (big ? p.snippet : p.text || p.snippet);
   // 10.1 + 29: מייל הוא מידע ולא הוראה. ניסיון גלוי לתת הוראות – חשוד; ממנהל (כל כתובת שלו או של התיבה) – כל "הוראה" חשודה. אין שום כלי ואין טיוטה
   const sus = W.susOf(all) || (fromMgr && G.isInstr(all));
+  // 29.11.2026 (גיטי עונה לצוות): עובד/מנהל מזוהה לפי המייל בכרטיס – רק מייל מאומת (DKIM/DMARC), חדש, לא מכתובת התיבה ובלי ניסיון גלוי לתת הוראות (W.susOf).
+  // מייל של מנהל שסומן "חשוד" רק בגלל מילות פעולה (G.isInstr) נשאר חשוד כמו קודם (susI); הסימון יורד רק אם זרימת הצוות טיפלה בו כשאלה על האפליקציה (mailWorkIn)
+  const stw = !o.hist && p.auth === true && !!p.from && p.from !== ctx.addr && !W.susOf(all) ? await require('./lib/sec-staff').whoOf(db, { mail: p.from }).catch(() => null) : null;
+  // 29.11.2026 (בקשות מנהלים, שלב 2): תשובה בשרשור של שיחת בירור פעילה (sec_mrq: אותו שרשור, אותה כתובת, מייל מאומת) → לתור, ו-mailWorkIn מעביר לשיחה
+  // (שם נבדק שוב שהשולח הוא אותו מנהל). מנהל של עסק אחר באפליקציה שכותב ללארג' פעמי (החלטת המשתמש: מנהלים בכל העסקים) – רק כשהתכונה פעילה (sec_cfg/main.mrq)
+  let mrq = '', mo = null;
+  if (!o.hist && p.auth === true && !!p.from && p.from !== ctx.addr) {
+    if (p.thr) {
+      const ms = await db.collection('sec_mrq').where('thr', '==', p.thr).limit(5).get().catch(() => null);
+      const d = ms && ms.docs.find((v) => v.get('ch') === 'mail' && v.get('to') === G.addrOf(p.from) && !['done', 'rej', 'stop'].includes(v.get('st')));
+      if (d) mrq = d.id;
+    }
+    if (!mrq && !stw && !W.susOf(all) && SSL().isRootBiz((T.scope() || {}).bizId) && (await db.doc('sec_cfg/main').get()).get('mrq') === true) {
+      const e = await SSL().mgrOther(p.from, (T.scope() || {}).bizId).catch(() => null);
+      if (e && e.uid) mo = { uid: e.uid, biz: e.biz, bizName: e.bizName || '' };
+    }
+  }
   const flags = [];
   if (big) flags.push('big'); if (p.cut) flags.push('cut'); if (kind) flags.push(kind); if (p.files.length) flags.push('file');
   if (sus) flags.push('sus'); if (sus && fromMgr) flags.push('mgrMail'); if (o.hist) flags.push('hist');
@@ -493,16 +559,38 @@ async function saveMail(db, c, ctx, gid, now, o) {
   const wantInv = !!(p.att.length || (big && /^multipart\/(mixed|related)/.test(p.ctype)));
   if (o.hist && wantInv) doc.invW = true; // מייל ישן עם קבצים: לתור החשבוניות בהדרגה (histInvStep), בלי הורדה עכשיו
   // שלב ב: "מייל מאדם" – בקוד, בלי AI. רק מייל מאדם מקבל טיוטה אוטומטית, דרך התור sec_mailq (ה-hook נשאר מהיר). תקרה 0 – בלי תור
-  const hw = G.humanOf(p, { fromMgr, sus, hist: !!o.hist, inv: wantInv, now });
+  let hw = G.humanOf(p, { fromMgr, sus, hist: !!o.hist, inv: wantInv, now });
+  // 30.11.2026 (בעל העסק): כלל שולח ("לעשות ככה תמיד" אחרי "מה זה?") – רק מייל חדש, לא מהעסק/מנהל. חשבונית – רק ממייל מאומת (DKIM/DMARC),
+  // כדי שזיוף כתובת לא יכניס מסמכים בכוח לתור החשבוניות. מייל תחת כלל לא מקבל טיוטה אוטומטית (hw 'rule') ומסומן "טופל"
+  const sr = !o.hist && ctx.snd && p.from && !fromMgr && p.from !== ctx.addr ? ctx.snd.get(p.from) : null;
+  const sk = sr && (sr.k !== 'inv' || p.auth === true) ? sr.k : '';
+  if (sk) {
+    if (!hw) hw = 'rule';
+    Object.assign(doc, { hd: true, hdBy: 'rule', hdAt: now, mc: { k: sk, by: 'rule', t: now } });
+    if (sk === 'promo') { doc.cls = 'promo'; if (!flags.includes('promo')) flags.push('promo'); }
+  }
   doc.hum = !hw; if (hw) doc.hw = hw;
-  const toQ = !hw && !o.hist && !!(ctx.rep && ctx.rep.cap > 0);
+  const stq = !!stw && (!hw || hw === 'self');
+  if (stq) doc.stq = { uid: stw.uid, role: stw.role };
+  if (stq && sus) doc.susI = true;
+  if (mrq) doc.mrq = mrq;
+  if (mo && !hw) doc.mo = mo;
+  // צילומי מסך של איש צוות (כל הקבצים תמונות): לא לתור החשבוניות עכשיו – mailWorkIn מצרף אותם לשאלה/בקשה, או שולח לתור החשבוניות אם הפנייה לא על האפליקציה
+  const invD = stq && !sus && wantInv && p.att.length > 0 && p.att.every((a) => /^image\//.test(String(a.mime || '')));
+  if (invD) doc.invD = true;
+  // "תטפלי בזה" (29.11.2026): גם כשהטיוטות האוטומטיות כבויות – תשובת לקוח בשרשור שבו המזכירה מחכה לו (sec_th wait) נכנסת לתור
+  // שלב 5: וגם מייל מלקוח עם כלל לקוח פעיל (sec_crule) – הכלל פועל גם כשהטיוטות האוטומטיות כבויות. אף פעם לא מייל חשוד
+  const toQ = (!hw && !o.hist && !!(ctx.rep && ctx.rep.cap > 0)) || stq || !!doc.mrq || !!doc.mo
+    || (!hw && !o.hist && !sus && ((!!p.thr && await TH().waiting(db, p.thr, p.from).catch(() => false)) || await TH().ruleWants(db, p.from).catch(() => false)));
   if (toQ) Object.assign(doc, { aw: 'q', awAt: now, awN: 0 });
   try { await ref.create(doc); } catch (e) { if (e && e.code === 6) return 'dup'; throw e; }
   if (toQ) await mailEnqueue(ref.id, now, 0);
   if (sus) await db.collection('sec_log').doc().set(glog('', 'sec', 'sus', { tgt: ref.id, note: fromMgr ? 'mgrMail' : '' }));
+  if (sk) await db.collection('sec_log').doc().set(glog('', 'auto', 'mailSndAuto', { tgt: ref.id, note: sk }));
   // שלב 7: קבצים מצורפים → תור החשבוניות. מייל ישן מסריקת היסטוריה – לא כאן אלא בהדרגה, בתקציב יומי (histInvStep). תקלה כאן לא פוגעת בקליטת המייל
-  if (!o.hist && wantInv) {
-    try { const r = await invFiles(db, c, gid, p, big, sus, now); if (r.ids.length || r.names.length) await ref.update(Object.assign({ inv: r.ids }, big && r.names.length ? { files: r.names, flags: [...new Set(flags.concat(['file']))] } : {})); } catch (e) {
+  let attNames = null, invIds = null; // מייל גדול: שמות הקבצים מתוך מבנה המייל (לזיהוי טופס, שלב 6)
+  if (!o.hist && wantInv && !invD) {
+    try { const r = await invFiles(db, c, gid, p, big, sus, now, false, sk === 'inv'); if (big) attNames = r.names; invIds = r.ids; if (r.ids.length || r.names.length) await ref.update(Object.assign({ inv: r.ids }, big && r.names.length ? { files: r.names, flags: [...new Set(flags.concat(['file']))] } : {})); } catch (e) {
       logger.warn('secretary-google: invoice files failed', gWhy(e));
       // 16.11: תקלה זמנית של Google (הרשאה שנדחתה, מכסה, רשת, תקלה בצד Google) – לא כרטיס תקלה מיד: המייל נכנס לתור ומנסים שוב (mailInvRetry)
       let queued = false;
@@ -513,11 +601,22 @@ async function saveMail(db, c, ctx, gid, now, o) {
       }
     }
   }
+  // כלל שולח "חשבונית": לא נקלט שום קובץ (אין קבצים / רק קבצים שאינם מסמך) – גוף המייל נכנס כמסמך PDF. תקלה כאן לא פוגעת בקליטת המייל
+  if (sk === 'inv' && !invD && !(invIds && invIds.some((v) => v[0] === 'f')) && !(wantInv && invIds === null)) {
+    try { const r = await bodyInv(db, Object.assign({}, doc, { gid: p.gid }), now, ''); if (r) await ref.update({ inv: [...new Set((invIds || []).concat([r]))] }); } catch (e) { logger.warn('secretary-google: body invoice failed', { reason: (e && e.code) || 'error' }); }
+  }
   // 24.11.2026 (גיטי, סבב 3 חלק ב): זיהוי התחייבויות – רק מייל חדש מאדם (לא היסטוריה, לא פרסומת, לא חשוד). lib/sec-cmt.js בודק את המתג,
   // ו"עצור הכל" בעובד (secRemind); כאן רק סינון מקומי ופריט בתור, בלי AI. תקלה שם לא פוגעת בקליטת המייל
   // 28.11.2026 (בעל העסק): דף אכיל מהמייל – מייל חדש עם תמונה / PDF שכתוב בו "דף אכיל" או שאין בו מלל → תור הבדיקה (edb-mail.js). תוספת בלבד:
   // שאר הקליטה (חשבוניות, טיוטה, משימה) לא משתנה. לא זורק – תקלה שם לא פוגעת בקליטת המייל
   if (!o.hist) await require('./edb-mail')._core.offer(db, { id: ref.id, p, big, sus, kind, now });
+  // מילוי טפסים שלב 6: "יש טופס – למלא?" – רק מייל חדש מאדם (hum: לא היסטוריה, לא ספאם / פרסומת / דיוור / no-reply, לא חשוד, לא מהמנהל),
+  // משולח מאומת, שלא בשרשור שבו המזכירה כבר מחכה ולא תחת כלל לקוח (שם השאלה "למלא?" כבר נשאלת בתוכנית). בלי הורדה ובלי מודל.
+  // אותם כללים כמו "תטפלי בזה" מול זרימת הצוות: לא מייל צוות (stq – פנייה פנימית) ולא חשוד (כולל susI של מנהל)
+  if (doc.hum && !sus && !kind && !o.hist && p.auth === true && !doc.stq && !doc.susI && doc.st !== 'sus') {
+    const fm = formOf(p.subj, doc.text, p.att.length ? p.att : attNames || p.files);
+    if (fm && !(p.thr && await TH().waiting(db, p.thr, p.from).catch(() => true)) && !(await TH().ruleWants(db, p.from).catch(() => true))) await formAsk(db, ref.id, doc, fm, now);
+  }
   if (doc.hum && !sus && !o.hist) await require('./lib/sec-cmt').safe(db, { ch: 'mail', id: ref.id, from: p.name || p.from, text: (p.subj ? p.subj + '\n' : '') + (doc.text || '') }, { ai: o.ai, now });
   return sus ? 'sus' : 'saved';
 }
@@ -539,14 +638,15 @@ async function invErrCard(db, ref, x, now) {
 const INVQ_TRIES = 5, INVQ_WAIT = 15 * 60000, INVQ_RUN = 20, INVQ_AGE = 2 * 864e5, INVQ_LEASE = 4 * 60000;
 const INVQ_DEL = () => ({ invQH: FieldValue.delete(), invQ: FieldValue.delete(), invQN: FieldValue.delete(), invQT: FieldValue.delete(), invQ0: FieldValue.delete(), invL: FieldValue.delete() });
 const gWhy = (e) => ({ reason: (e && e.details && e.details.reason) || (e && e.code) || 'error', g: (e && e.details && e.details.g) || '' });
-async function invFiles(db, c, gid, p, big, sus, now, hist) {
+// fo (30.11.2026, "מה זה? – חשבונית"): מזהה המנהל – הקבצים נקלטים בכוח (ingest force: לא נדחים לבד כ"לא חשבונית"; קובץ שנדחה כך – חוזר לאישור)
+async function invFiles(db, c, gid, p, big, sus, now, hist, fo) {
   const INV = require('./secretary-inv')._core;
   const SI = require('./lib/sec-inv');
   let atts = p.att;
   if (!atts.length && big) atts = G.attOf(await c.struct(gid));
   const ids = [], names = atts.map((a) => a.fn).slice(0, 20);
   for (const [i, a] of atts.slice(0, INV_ATT_MAX).entries()) {
-    const base = { ch: 'mail', from: p.from, name: p.name, inId: gid, idx: i, fn: a.fn, sus, auth: p.auth === true, now, hist: hist === true };
+    const base = Object.assign({ ch: 'mail', from: p.from, name: p.name, inId: gid, idx: i, fn: a.fn, sus, auth: p.auth === true, now, hist: hist === true }, fo ? { force: true, by: fo === true ? '' : String(fo) } : {});
     const why = SI.badByName(a.fn, a.mime) || (a.size > SI.MAX_FILE ? 'big' : '');
     if (!why && a.mime.startsWith('image/') && a.size && a.size < INV_IMG_MIN) continue;
     let r;
@@ -635,6 +735,146 @@ async function blkOp(who, db, input, op, now) {
   return Object.assign(blkOut(L, m), { addr: a, trashed: r.n, more: r.more, fail: r.fail, noScope: r.skip, rej: input.rej || 0 });
 }
 async function mgrMailsOf(db) { const ad = await db.collection('admins').get(); return new Set(ad.docs.map((d) => G.addrOf(d.get('email'))).filter(Boolean)); }
+// =====================================================================================
+// 30.11.2026 (בעל העסק): "מה זה?" על מייל, כפתור "ספאם", וכללי שולח ("לעשות ככה תמיד לשולח הזה?").
+//   secMail op:'cls' { id, text? (עד 200 תווים, מה שהמנהל כתב), kind? ('inv'|'spam'|'promo'|'ignore' – בחירה מפורשת) }
+//     הכוונה מזוהה קודם בקוד (lib/mail-cls.js – מילות מפתח), ורק אם לא ברור – במודל (mailCost, אותה מכסה של המייל). לא ברור גם אז → { ask, opts }.
+//     inv – הקבצים המצורפים לתור "חשבוניות שהתקבלו" בכוח (גם קובץ שנדחה לבד כ"לא חשבונית" – חוזר לאישור, בלי כפילות); אין קובץ – גוף המייל כמסמך PDF.
+//     spam – רק בבחירה מפורשת (kind:'spam', אחרי אישור במסך): אותה חסימה בדיוק כמו blkAdd (רשימת החסומים, המיילים לאשפה של Gmail – לא מחיקה).
+//     promo – מסומן פרסומת; ignore – מסומן טופל. בכל מקרה: המייל "טופל" (hd), mc = { k, by, t, how }, ונרשם ביומן (mailCls).
+//   sec_cfg/mail_snd { L:[{ a, k ('inv'|'promo'|'ignore'), t, by }] } (עד SND_MAX) – op:'sndRule' { addr | id, kind } / 'sndList' / 'sndDel' { addr }.
+//     חל רק על מייל חדש (saveMail). לא כתובת של העסק או של מנהל. נשמר רק באישור המנהל (המסך שואל בכל פעם).
+// =====================================================================================
+const MC = require('./lib/mail-cls');
+const CLS_HOUR = 60; // פעולות "מה זה?" / כללי שולח לשעה למנהל (כמו קצב החיבור – sec_cfg/mail_use)
+async function clsRate(db, uid, now) {
+  const ref = db.doc('sec_cfg/mail_use'), h = hourKey(now);
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const c = s.exists && s.get('k') && typeof s.get('k') === 'object' && s.get('k')[uid] ? s.get('k')[uid] : {};
+    const n = c.h === h ? c.n || 0 : 0;
+    if (n >= CLS_HOUR) throw new HttpsError('resource-exhausted', 'יותר מדי פעולות בזמן קצר. נסו שוב בעוד שעה.', { reason: 'rate-limit' });
+    tx.set(ref, { k: { [uid]: { h, n: n + 1 } } }, { merge: true });
+  });
+}
+const sndOfS = (s) => MC.sndOf(s, G.addrOf);
+async function sndMap(db) { return new Map(sndOfS(await db.doc('sec_cfg/mail_snd').get()).map((x) => [x.a, x])); }
+const sndOut = (L) => ({ ok: true, list: L.map((x) => ({ a: x.a, k: x.k, kL: MC.LABELS[x.k] || '', t: Number(x.t) || 0 })).sort((p, q) => q.t - p.t), max: MC.SND_MAX });
+async function ownAddr(db, a) {
+  const m = mailCfgOf(await db.doc('sec_cfg/mail').get());
+  return (await mgrMailsOf(db)).has(a) || Object.values(m.boxes).some((b) => b.addr === a);
+}
+async function sndOp(who, db, input, op, now) {
+  const ref = db.doc('sec_cfg/mail_snd');
+  if (op === 'sndList') return sndOut(sndOfS(await ref.get()));
+  let a = '';
+  if (op === 'sndRule' && input.id !== undefined && input.addr === undefined) { const { x } = await mailDoc(db, input); a = G.addrOf(x.from); } else a = G.addrOf(input.addr);
+  if (!a) throw bad('bad-addr', 'כתובת מייל לא תקינה');
+  await clsRate(db, who.uid, now);
+  if (op === 'sndDel') {
+    const L = await db.runTransaction(async (tx) => { const L0 = sndOfS(await tx.get(ref)), L1 = L0.filter((x) => x.a !== a); if (L1.length !== L0.length) tx.set(ref, { L: L1 }, { merge: true }); return L1; });
+    await db.collection('sec_log').doc().set(glog(who.uid, 'mgr', 'mailSndDel', { tgt: a }));
+    return sndOut(L);
+  }
+  const k = MC.RULE_KINDS.includes(input.kind) ? input.kind : null;
+  if (!k) throw bad('bad-kind', 'סוג לא תקין');
+  if (await ownAddr(db, a)) throw pre('own-addr', 'אי אפשר לקבוע כלל לכתובת של העסק או של מנהל');
+  const L = await db.runTransaction(async (tx) => {
+    const L0 = sndOfS(await tx.get(ref));
+    const has = L0.some((x) => x.a === a);
+    if (!has && L0.length >= MC.SND_MAX) throw pre('snd-full', 'רשימת הכללים מלאה (' + MC.SND_MAX + '). מחקו כלל ישן ונסו שוב');
+    const L1 = has ? L0.map((x) => (x.a === a ? { a, k, t: now, by: who.uid } : x)) : L0.concat([{ a, k, t: now, by: who.uid }]);
+    tx.set(ref, { L: L1 }, { merge: true });
+    return L1;
+  });
+  await db.collection('sec_log').doc().set(glog(who.uid, 'mgr', 'mailSndRule', { tgt: a, note: k }));
+  return Object.assign(sndOut(L), { addr: a, kind: k });
+}
+// גוף המייל (שולח, נושא, תאריך, טקסט) כמסמך PDF → תור החשבוניות (בכוח). אותו מייל = אותו קובץ = אותה רשומה. מחזיר את מזהה הרשומה או ''
+async function bodyInv(db, x, now, by) {
+  const INV = require('./secretary-inv')._core;
+  const buf = await MC.mailPdf({ from: x.from, name: x.name, subj: x.subj, t: x.t, text: x.text || x.sum || '' });
+  const fn = ('מייל - ' + String(x.subj || 'בלי נושא').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 100) + '.pdf';
+  const r = await INV.ingest(db, { ch: 'mail', from: x.from, name: x.name, inId: x.gid, idx: 98, fn, buf, sus: x.st === 'sus', auth: x.auth === true, now, hist: Array.isArray(x.flags) && x.flags.includes('hist'), force: true, by: by || '' });
+  return r && r.id ? r.id : '';
+}
+// "חשבונית": הקבצים מהמייל (הורדה מחדש מ-Gmail) בכוח; לא נקלט אף קובץ מסמך – גוף המייל כמסמך
+async function clsInv(who, db, x, now) {
+  let ids = [], gone = false;
+  if (hasFile(x)) {
+    const c = (await access(db, T.scope().bizId, 'mail', x.box)).c;
+    try {
+      let p = G.parseMsg(await c.meta(x.gid));
+      if (p) {
+        const big = p.size > G.FULL_MAX;
+        if (!big) { const f = G.parseMsg(await c.full(x.gid)); if (f) p = f; }
+        ids = (await invFiles(db, c, x.gid, p, big, x.st === 'sus', now, Array.isArray(x.flags) && x.flags.includes('hist'), who.uid)).ids;
+      } else gone = true;
+    } catch (e) { if (gone404(e)) gone = true; else throw e; }
+  }
+  const files = ids.filter((v) => v[0] === 'f').length;
+  let body = '';
+  if (!files) { body = await bodyInv(db, x, now, who.uid); if (body) ids.push(body); }
+  return { ids, files, body: !!body, gone };
+}
+const CLS_SYS = ['SEC-CHAT-V1 MAIL-CLS', 'מנהל העסק כתב הערה קצרה על מייל שהגיע לתיבת העסק. צריך להבין מה הוא רוצה שייעשה במייל. ההערה מהמנהל; אין בה מייל של צד שלישי.',
+  'קראי לכלי mailIntent פעם אחת. k: inv – חשבונית, קבלה, חשבון, מסמך להכניס למערכת או הוצאה; spam – ספאם, לחסום את השולח; promo – פרסומת, דיוור, מבצעים; ignore – לא חשוב, להתעלם, כבר טופל; unk – לא ברור.',
+  'אם יש ספק או יותר מכוונה אחת – unk. אל תנחשי.'].join('\n');
+const CLS_DECL = [{ name: 'mailIntent', description: 'מה המנהל רוצה שייעשה במייל', parameters: { type: 'object', properties: { k: { type: 'string', enum: ['inv', 'spam', 'promo', 'ignore', 'unk'] } }, required: ['k'] } }];
+async function clsAi(db, text) {
+  try {
+    const r = await mailCost(db, () => AI.chat({ tier: 'fast', system: CLS_SYS, turns: [{ role: 'u', text: '<<הערת המנהל>>\n' + text }], tools: CLS_DECL, timeoutMs: 15000 }));
+    if (!r || r.saving) return '';
+    const cc = (r.calls || []).find((v) => v && v.name === 'mailIntent');
+    const k = cc && cc.args ? cc.args.k : '';
+    return MC.KINDS.includes(k) ? k : '';
+  } catch (e) { logger.warn('secretary-google: mail cls ai failed', { reason: (e && e.code) || 'error' }); return ''; }
+}
+async function clsOp(who, db, input, now) {
+  const { id, x } = await mailDoc(db, input);
+  if (input.kind !== undefined && !MC.KINDS.includes(input.kind)) throw bad('bad-kind', 'סוג לא תקין');
+  const text = ctl(input.text, MC.TEXT_MAX + 1);
+  if (text.length > MC.TEXT_MAX) throw bad('bad-text', 'עד ' + MC.TEXT_MAX + ' תווים');
+  if (!input.kind && !text) throw bad('bad-text', 'כתבו מה זה המייל');
+  await clsRate(db, who.uid, now);
+  let kind = input.kind || MC.intentOf(text), how = input.kind ? 'pick' : kind ? 'kw' : '';
+  if (!kind) { kind = await clsAi(db, text); if (kind) how = 'ai'; }
+  const opts = MC.KINDS.map((k) => ({ k, l: MC.LABELS[k] }));
+  if (!kind) return { ok: true, id, ask: true, opts };
+  const a = G.addrOf(x.from);
+  const own = !a || (Array.isArray(x.flags) && x.flags.includes('mgrMail')) || await ownAddr(db, a);
+  // ספאם מטקסט (מילה או מודל) – לא מבצעים לבד: המסך מציג את אותו אישור של כפתור "ספאם" ושולח שוב עם kind:'spam'
+  if (kind === 'spam' && how !== 'pick') return { ok: true, id, confirm: 'spam', how, own, opts };
+  const up = { hd: true, hdBy: who.uid, hdAt: now, mc: { k: kind, by: who.uid, t: now, how } };
+  const out = { ok: true, id, kind, kL: MC.LABELS[kind], how };
+  let note = '';
+  if (kind === 'spam') {
+    if (own) throw pre('own-addr', 'אי אפשר לחסום כתובת של העסק או של מנהל');
+    out.blk = await blkOp(who, db, { addr: a }, 'blkAdd', now);
+  } else if (kind === 'promo') {
+    up.cls = 'promo'; up.flags = FieldValue.arrayUnion('promo');
+  } else if (kind === 'inv') {
+    const r = await clsInv(who, db, x, now);
+    Object.assign(out, { files: r.files, body: r.body, gone: r.gone, n: r.ids.length });
+    if (r.ids.length) up.inv = [...new Set((Array.isArray(x.inv) ? x.inv : []).concat(r.ids))].slice(0, 20);
+    Object.assign(up, { invD: FieldValue.delete(), invW: FieldValue.delete(), invL: FieldValue.delete() });
+    note = ' f' + r.files + (r.body ? ' body' : '') + (r.gone ? ' gone' : '');
+  }
+  const dRef = db.doc('sec_draft/' + id);
+  const ds = await dRef.get();
+  const b = db.batch();
+  if (ds.exists && ['pend', 'fail'].includes(ds.get('st'))) b.update(dRef, { st: 'done', doneBy: who.uid, doneAt: now });
+  b.set(db.doc('sec_in/' + id), up, { merge: true });
+  b.set(db.collection('sec_log').doc(), glog(who.uid, 'mgr', 'mailCls', { tgt: id, note: kind + ':' + how + note }));
+  await b.commit();
+  // "לעשות ככה תמיד?" – רק לחשבונית / פרסומת / לא חשוב, לשולח שאינו של העסק, ורק אם אין כבר אותו כלל
+  if (kind !== 'spam' && !own) {
+    const cur = (await sndMap(db)).get(a);
+    out.sndAsk = !(cur && cur.k === kind);
+    out.addr = a;
+  }
+  return out;
+}
 // קליטה מתיבה (התראה מ-Gmail, או המשך מהריצה המתוזמנת כשנשאר פיגור).
 // 5: נקודת ההמשך (hist) מתקדמת רק עד רשומת ההיסטוריה האחרונה שכל המיילים שלה טופלו בפועל. מה שנשאר – בריצה הבאה (lag:true → secCalSync ממשיך כל 15 דקות).
 async function ingestBox(boxId, addr, o) {
@@ -672,7 +912,7 @@ async function ingestBox(boxId, addr, o) {
   const todo = [];
   ids.forEach((g, k) => { if (ex[k].exists) { done.add(g); out.dup++; } else if (todo.length < G.RUN_MAX) todo.push(g); });
   const cap = await dayIn(db, boxId, todo.length, now);
-  const ctx = { boxId, addr, mgrMails: await mgrMailsOf(db), rep: repOf(await db.doc('sec_cfg/mail_rep').get()), blk: await blkSet(db), clean: bx.clean === true };
+  const ctx = { boxId, addr, mgrMails: await mgrMailsOf(db), rep: repOf(await db.doc('sec_cfg/mail_rep').get()), blk: await blkSet(db), clean: bx.clean === true, snd: await sndMap(db) };
   let err = false, fail = null;
   for (const gid of todo.slice(0, cap.ok)) {
     let r;
@@ -746,6 +986,7 @@ function mailOut(id, x, dr) {
   return { id, from: x.from || '', name: x.name || '', subj: x.subj || x.sum || '', snip: String(x.text || x.sum || '').replace(/\s+/g, ' ').slice(0, 140), t: x.t || 0, st: x.st || '', flags: x.flags || [], box: x.box || '',
     hum: x.hum === true, aw: x.aw || '', task: x.task || '', hd: x.hd === true, // hd: סומן "טופל" (16.11.2026 – למסנן "לטיפול")
     tr: x.trash === true, // 29.11.2026: הועבר לאשפה של Gmail מכרטיס בשיחה עם גיטי
+    th: typeof x.th === 'string' ? x.th : '', // "תטפלי בזה" (29.11.2026): מצב תוכנית הטיפול (sec_th), אם יש
     draft: dr ? { st: dr.st, src: dr.src || '', ad: dr.ad === true, am: dr.am === true } : null };
 }
 function draftOut(id, x) {
@@ -917,10 +1158,14 @@ async function mailList(db) {
   const m = mailCfgOf(ms);
   return { ok: true, mails, boxes: boxesOut(m), max: m.max, cleanN: cl.size };
 }
-async function mailGet(db, input) {
+// hasBr: מנהל עם הגבלת סניפים (secMail). מיזוג main 30.11.2026: th ("תטפלי בזה") ו-who ("השולח זוהה כ") – כמו ב-main
+async function mailGet(db, input, hasBr) {
   const { id, x } = await mailDoc(db, input);
-  const d = await db.doc('sec_draft/' + id).get();
-  return { ok: true, mail: Object.assign(mailOut(id, x, d.exists ? d.data() : null), { text: x.text || x.sum || '', files: x.files || [], rto: x.rto || '', inv: await invOf(db, x) }), draft: d.exists ? draftOut(d.id, d.data()) : null };
+  const [d, th] = await Promise.all([db.doc('sec_draft/' + id).get(), db.doc('sec_th/' + id).get()]);
+  // 29.11.2026 (בקשות מנהלים, שלב 0): who – "השולח זוהה כ" (רק כשביקשו: input.who === true – חלון "המזכירה שואלת לגבי מייל"; בלי עלות במסך המייל)
+  const wh = input.who === true ? (hasBr ? null : await mailWho(db, x).catch(() => null)) : undefined;
+  return Object.assign({ ok: true, mail: Object.assign(mailOut(id, x, d.exists ? d.data() : null), { text: x.text || x.sum || '', files: x.files || [], rto: x.rto || '', inv: await invOf(db, x) }), draft: d.exists ? draftOut(d.id, d.data()) : null,
+    th: th.exists && !hasBr ? TH().thOut(id, th.data()) : null }, wh !== undefined ? { who: wh ? { role: wh.role, why: wh.why, txt: wh.txt } : null } : {});
 }
 async function mailDraft(who, db, input, op, now) {
   const { id, x } = await mailDoc(db, input);
@@ -966,15 +1211,82 @@ async function mailDone(who, db, input, now) {
   await b.commit();
   return { ok: true, id };
 }
-const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'trash', 'route'];
+// 29.11.2026 (בקשות מנהלים, שלב 0): זיהוי השולח של מייל + הסיבה (lib/sec-staff whoWhy). בלארג' פעמי – גם מנהל של עסק אחר (החלטת המשתמש)
+async function mailWho(db, x) {
+  const m = mailCfgOf(await db.doc('sec_cfg/mail').get());
+  return SSL().whoWhy(db, x, { bizId: (T.scope() || {}).bizId || '', boxes: Object.values(m.boxes).map((b) => b.addr) });
+}
+// שלב 1: מייל ממנהל → "בקשות לעדכון האפליקציה". רשומה ב-appreq (src:'mgr', ms:'clar') + שיחת בירור ב-sec_mrq (st:'clar').
+// מזהה קבוע לפי מזהה המייל + create – לחיצה כפולה לא יוצרת כפילות. המייל מסומן כטופל והטיוטה (אם יש) מבוטלת, כמו "לא לענות".
+// בשלב הזה לא נשלחת שום הודעה למנהל – שיחת הבירור (שלב 2) תתחבר לכאן. כתובת הבירור – רק כתובת השולח שזוהתה בכרטיס (לא מתוכן המייל).
+// appreq גלוי לכל הצוות – לכן שם רק כותרת (נושא המייל) ותקציר קצר; תוכן המייל נשמר רק ב-sec_mrq (שרת בלבד)
+async function toReqOp(who, db, input, now, o) {
+  const { id, x } = await mailDoc(db, input);
+  if (x.st === 'sus' || (Array.isArray(x.flags) && x.flags.includes('sus'))) throw pre('sus', 'המייל מסומן כחשוד – אי אפשר להעביר אותו לבקשות');
+  if (x.auth !== true) throw pre('not-auth', 'המייל לא מאומת (DKIM/DMARC) – אי אפשר להעביר אותו לבקשות');
+  const w = await mailWho(db, x);
+  if (w.role !== 'admin') throw pre('not-mgr', 'השולח לא מזוהה כמנהל: ' + (w.role === 'worker' ? 'רשום בכרטיס עובד. בקשה של עובד עוברת קודם למנהל.' : w.txt));
+  const rid = 'm' + id.slice(1, 33);
+  const ar = db.doc('appreq/' + rid), mr = db.doc('sec_mrq/' + rid);
+  const to = G.addrOf(x.from), name = K.clean(String(x.name || ''), 80) || to;
+  const subj = K.clean(String(x.subj || ''), 120) || 'בקשה לעדכון האפליקציה';
+  // תיקון בודק (סבב 1, ליקוי 2): appreq גלוי לכל עובדי העסק – מנהל של עסק אחר: בלי שמו, שם העסק שלו ונושא המייל (רק תיאור כללי). הפרטים המלאים – רק ב-sec_mrq (שרת בלבד)
+  const pub = require('./secretary-mrq')._core.AR_GEN; // סבב 4: שם וטקסט כלליים לכל בקשת מנהל (גם מאותו עסק)
+  try {
+    await db.runTransaction(async (tx) => {
+      const dRef = db.doc('sec_draft/' + id);
+      const [a, m, ds] = await Promise.all([tx.get(ar), tx.get(mr), tx.get(dRef)]);
+      if (a.exists || m.exists) throw Object.assign(new Error('dup'), { dup: true });
+      tx.create(ar, { uid: w.uid, by: pub.by, txt: pub.ttl, t: now, st: 'new', np: 0, ni: 0, src: 'mgr', ms: 'clar', mr: rid, ttl: pub.ttl, fw: now });
+      tx.create(mr, { st: 'clar', ph: 'clar', v: 1, ch: 'mail', to, uid: w.uid, name, ob: w.biz || '', obName: w.bizName || '', box: x.box || '', thr: x.thr || '', mid: x.mid || '', subj, in0: id, ar: rid,
+        t: now, upd: now, rounds: { clar: 0, spec: 0 }, aiN: 0, sus: 0, dec: [{ act: 'toReq', at: now, by: who.uid }], sent: 'none' });
+      tx.create(mr.collection('m').doc('0'), { r: 'm', t: Number(x.t) || now, text: K.clean(String((x.subj ? 'נושא: ' + x.subj + '\n' : '') + (x.text || x.sum || '')), 2000), ph: 'clar', in: id });
+      if (ds.exists && ['pend', 'fail'].includes(ds.get('st'))) tx.update(dRef, { st: 'done', doneBy: who.uid, doneAt: now });
+      tx.set(db.doc('sec_in/' + id), { hd: true, hdBy: who.uid, hdAt: now, mr: rid }, { merge: true });
+      tx.set(db.collection('sec_log').doc(), glog(who.uid, 'mgr', 'toReq', { tgt: id, note: 'mrq:' + rid + (w.biz ? ' biz:' + w.biz : '') }));
+    });
+  } catch (e) {
+    if (e && (e.dup || e.code === 6)) return { ok: true, id: rid, already: true, sent: false };
+    throw e;
+  }
+  // שלב 2: השאלה הראשונה של שיחת הבירור – באותו שרשור, לכתובת השולח שזוהתה (staffMailSend: "עצור הכל", תיבה, פעם אחת למייל, מכסה).
+  // תקלה כאן לא מבטלת את ההעברה – הבקשה נשמרה ובעל העסק רואה אותה
+  let sent = false;
+  try {
+    const r = await require('./secretary-mrq')._core.kick(db, rid, { now, ai: o && o.ai, push: o && o.push, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
+    sent = !!(r && r.sent);
+  } catch (e) { logger.warn('secretary-google: mrq kick failed', gWhy(e)); }
+  return { ok: true, id: rid, sent };
+}
+const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'thPlan', 'thAns', 'thEdit', 'thGo', 'thNo', 'cruleList', 'cruleSet', 'cruleOff', 'fGet', 'fSet', 'fOpt', 'toReq', 'cls', 'sndList', 'sndRule', 'sndDel', 'trash', 'route'];
 async function secMail(request) {
   const input = inputObject(request);
-  const { who, db } = await gate(request, { consent: true });
+  const { who, db, hasBr } = await gate(request, { consent: true });
   const op = MAIL_OPS.includes(input.op) ? input.op : null;
   if (!op) throw bad('bad-op', 'פעולה לא מוכרת');
   const now = Date.now();
   if (op === 'list') return mailList(db);
-  if (op === 'get') return mailGet(db, input);
+  if (op === 'get') return mailGet(db, input, hasBr);
+  // שלב 1: "העבר לבקשות לעדכון האפליקציה" – אותו תנאי כמו "תטפלי בזה" (מנהל בלי הגבלת סניפים)
+  if (op === 'toReq') {
+    if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
+    return toReqOp(who, db, input, now, request._t || {});
+  }
+  // "תטפלי בזה" (29.11.2026): תוכנית טיפול – רק מנהל בלי הגבלת סניפים; ביצוע רק בלחיצה (thGo). secretary-th.js
+  if (op.startsWith('th')) {
+    if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
+    return TH().thOp(who, db, input, op, now);
+  }
+  // מילוי טפסים שלב 4: תצוגה מקדימה / תשובות / מתגי חתימה ובנק לטופס (sec_form) – אותו תנאי. secretary-form.js
+  if (op === 'fGet' || op === 'fSet' || op === 'fOpt') {
+    if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
+    return require('./secretary-form').formOp(who, db, input, op, now);
+  }
+  // שלב 5: כללי לקוח (sec_crule) – אותו תנאי: מנהל בלי הגבלת סניפים
+  if (op.startsWith('crule')) {
+    if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
+    return TH().cruleOp(who, db, input, op, now);
+  }
   if (op === 'draft' || op === 'write') return mailDraft(who, db, input, op, now);
   // לדייק עם הנחיה (החלטה 2): ניסוח מחדש לפי ההנחיה של המנהל – הטיוטה מתעדכנת, ונשלחת רק בלחיצה (secMailSend). לא נספר בתקרה היומית
   if (op === 'refine') {
@@ -990,6 +1302,11 @@ async function secMail(request) {
   if (op === 'trash') return trashOne(who, db, input, now);
   if (op === 'route') return routeFile(db, who, input.id, input.idx, input.to, now);
   if (op.startsWith('blk')) return blkOp(who, db, input, op, now);
+  // 30.11.2026: "מה זה?" / "ספאם" על מייל, וכללי שולח ("לעשות ככה תמיד") – מנהל בלי הגבלת סניפים (כמו חסימת שולחים)
+  if (op === 'cls' || op.startsWith('snd')) {
+    if (hasBr) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא מטפל במיילים דרך המזכירה');
+    return op === 'cls' ? clsOp(who, db, input, now) : sndOp(who, db, input, op, now);
+  }
   if (op === 'cleanList') {
     const s = await db.collection('sec_clean').orderBy('t', 'desc').limit(10).get();
     return { ok: true, lists: s.docs.map((d) => cleanOut(d.id, d.data())) };
@@ -1147,6 +1464,123 @@ async function holdAuto(db, why, now) {
   return true;
 }
 
+// ---------- 29.11.2026 (גיטי עונה לצוות על האפליקציה) – במייל ----------
+const SSL = () => require('./lib/sec-staff');
+async function mailCost(db, fn) {
+  const mt = await C.meter(db, '_mail', 'fast', true, BIG_RATE);
+  if (mt.saving) { await C.settle(db, '_mail', mt, -mt.reserved, false).catch(() => {}); return { saving: true }; }
+  let r;
+  try { r = await fn(); } catch (e) { await C.settle(db, '_mail', mt, -mt.reserved, false).catch(() => {}); throw e; }
+  await C.settle(db, '_mail', mt, AI.costMc('fast', r.usage || {}) - mt.reserved, false).catch(() => {});
+  return r;
+}
+// צילומים שנדחו (invD) → תור החשבוניות, כמו בקליטה. פעם אחת (invD נמחק לפני הקליטה)
+async function invLate(db, id, x, now) {
+  const ref = db.doc('sec_in/' + id);
+  const first = await db.runTransaction(async (tx) => { const c = await tx.get(ref); if (!c.exists || c.get('invD') !== true) return false; tx.update(ref, { invD: FieldValue.delete() }); return true; });
+  if (!first) return;
+  try {
+    const c = (await access(db, T.scope().bizId, 'mail', x.box)).c;
+    const p = G.parseMsg(await c.full(x.gid));
+    if (!p) return;
+    const r = await invFiles(db, c, x.gid, p, false, false, now);
+    if (r.ids.length) await ref.update({ inv: r.ids });
+  } catch (e) {
+    logger.warn('secretary-google: late invoice files failed', gWhy(e));
+    if (gTemp(e)) { await ref.update({ invQ: true, invQN: 1, invQT: now + INVQ_WAIT, invQ0: now }).catch(() => {}); return; }
+    await invErrCard(db, ref, { from: x.from, name: x.name, gid: x.gid, files: x.files || [], sus: false, auth: x.auth === true, flags: x.flags || [] }, now).catch(() => {});
+  }
+}
+// צילומי המסך של המייל (רק תמונות, עד S.IMG_MAX, כל אחד עד S.IMG_CHARS תווים) כ-data:image
+async function mailImgs(db, x) {
+  const c = (await access(db, T.scope().bizId, 'mail', x.box)).c;
+  const p = G.parseMsg(await c.full(x.gid));
+  const out = [];
+  for (const a of (p && p.att ? p.att : []).filter((v) => /^image\/(jpeg|png|webp|gif)$/.test(String(v.mime || '')) && !(v.size > SSL().IMG_CHARS * 0.74)).slice(0, SSL().IMG_MAX)) {
+    const j = await c.att(x.gid, a.id, 15000);
+    const b64 = String(j.data || '').replace(/-/g, '+').replace(/_/g, '/');
+    const u = 'data:' + a.mime + ';base64,' + b64;
+    if (SSL().imgOk(u)) out.push(u);
+  }
+  return out;
+}
+// שליחה לבד לאיש הצוות: "עצור הכל", תיבה מחוברת, פעם אחת להודעה (autoAt), מכסת היוצאים. נשלח לכתובת השולח המאומתת (לא Reply-To). נרשם כטיוטה שנשלחה
+async function staffMailSend(db, id, x, text, kind, now) {
+  const to = G.addrOf(x.from);
+  const [ws, ms] = await Promise.all([db.doc('sec_cfg/wa').get(), db.doc('sec_cfg/mail').get()]);
+  const no = [];
+  if (WA.waCfgOf(ws).stop.on) no.push('stop');
+  const bx = mailCfgOf(ms).boxes[x.box];
+  if (!bx || bx.st !== 'ok') no.push('box');
+  if (!to) no.push('to');
+  if (no.length) { await db.collection('sec_log').doc().set(glog('', 'auto', 'staffNo', { tgt: id, note: kind + ':' + no.join('+') })); return { no }; }
+  const iRef = db.doc('sec_in/' + id);
+  const first = await db.runTransaction(async (tx) => { const c = await tx.get(iRef); if (!c.exists || c.get('autoAt')) return false; tx.update(iRef, { autoAt: now }); return true; });
+  if (!first) return { no: ['dup'] };
+  if (!(await outTake(db, now))) return { no: ['out'] };
+  let res;
+  try {
+    const c = (await access(db, T.scope().bizId, 'mail', x.box)).c;
+    res = await c.send(G.mime({ to, subj: G.reSubj(x.subj || ''), text, inReplyTo: x.mid, auto: true }), x.thr || '');
+  } catch (e) {
+    await db.collection('sec_log').doc().set(glog('', 'auto', 'staffFail', { tgt: id, note: String((e && e.details && e.details.reason) || 'error').slice(0, 30) }));
+    return { fail: true };
+  }
+  const gmid = String((res && res.id) || '').slice(0, 64);
+  await sentWrite(db, db.doc('sec_draft/' + id), gmid, now, () => {
+    const b = db.batch();
+    b.set(db.doc('sec_draft/' + id), Object.assign(draftBase(id, x, now), { to, text, st: 'sent', sentAt: now, sentBy: 'auto', src: 'staff', am: true, gmid, cls: 'other', flags: [] }));
+    b.set(iRef, { st: 'replied' }, { merge: true });
+    b.set(db.collection('sec_log').doc(), glog('', 'auto', 'staffSend', { tgt: id, note: kind }));
+    return b;
+  });
+  return { sent: true };
+}
+// תשובה של נתי (secAppQ) במייל – בלחיצה ("עצור הכל" לא חוסם, כמו שליחה ידנית). באותו שרשור, לכתובת השולח. 'sent' | 'off' | 'limit' | 'fail'
+async function appqReply(db, item, text, now, o) {
+  const to = G.addrOf(item.to);
+  const bx = mailCfgOf(await db.doc('sec_cfg/mail').get()).boxes[item.box];
+  if (!to || !bx || bx.st !== 'ok') return 'off';
+  if (!(await outTake(db, now))) return 'limit';
+  try {
+    const c = (await access(db, T.scope().bizId, 'mail', item.box)).c;
+    await c.send(G.mime({ to, subj: G.reSubj(item.subj || ''), text, inReplyTo: item.mid || '' }), item.thr || '');
+    await db.collection('sec_log').doc().set(glog((o && o.by) || '', 'sa', 'staffAns', { tgt: item.in || '' }));
+    return 'sent';
+  } catch (e) {
+    await db.collection('sec_log').doc().set(glog((o && o.by) || '', 'sa', 'staffAnsFail', { tgt: item.in || '', note: String((e && e.details && e.details.reason) || 'error').slice(0, 30) })).catch(() => {});
+    return 'fail';
+  }
+}
+async function staffMail(db, id, x, now, o) {
+  const who = await SSL().whoOf(db, { mail: x.from }).catch(() => null); // שוב, עכשיו – עובד שהושבת או שהמייל שלו הוחלף בינתיים לא מזוהה
+  if (!who) return {};
+  const text = ((x.subj ? 'נושא: ' + x.subj + '\n' : '') + String(x.text || '')).trim();
+  return require('./secretary-staff')._core.run(db, { ch: 'mail', addr: G.addrOf(x.from), who, text, name: x.name || '', inId: id, box: x.box, thr: x.thr || '', mid: x.mid || '', subj: x.subj || '',
+    imgs: x.invD ? () => mailImgs(db, x) : null }, // invD יורד רק אם הצילומים צורפו בפועל (att) – אחרת לתור החשבוניות (סבב 2, IMG_MAX)
+  { now, ai: o.ai, push: o.push, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
+}
+
+// בקשות מנהלים, שלב 2: תשובה בשרשור של שיחת בירור. השולח נבדק שוב עכשיו (אותו מנהל, אותו עסק; מנהל שהושבת – לא), ורק אז onMsg.
+// הזיהוי בלי סימון "חשוד" של מילות פעולה (G.isInstr של מנהל) – ניסיון גלוי לתת הוראות (W.susOf) נבדק בשיחה עצמה
+async function mrqMail(db, id, x, now, o) {
+  const c = await MRQ().peek(db, x.mrq);
+  if (!c || c.ch !== 'mail' || c.thr !== x.thr || G.addrOf(x.from) !== c.to || x.auth !== true) return { pass: true };
+  const w = await mailWho(db, Object.assign({}, x, { st: 'done', flags: [] }));
+  if (w.role !== 'admin' || w.uid !== c.uid || (w.biz || '') !== (c.ob || '')) return { pass: true };
+  return MRQ().onMsg(db, x.mrq, { ch: 'mail', addr: c.to, who: { uid: w.uid, role: 'admin', name: '' }, text: String(x.text || ''), inId: id },
+    { now, ai: o.ai, push: o.push, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
+}
+async function moMail(db, id, x, now, o) {
+  const w = await SSL().mgrOther(G.addrOf(x.from), (T.scope() || {}).bizId).catch(() => null); // שוב, עכשיו
+  if (!w || !w.uid || w.uid !== x.mo.uid || w.biz !== x.mo.biz) return null;
+  const text = ((x.subj ? 'נושא: ' + x.subj + '\n' : '') + String(x.text || '')).trim();
+  return require('./secretary-staff')._core.run(db, { ch: 'mail', addr: G.addrOf(x.from), who: { uid: w.uid, role: 'admin', name: '' }, text, name: x.name || '', inId: id, box: x.box, thr: x.thr || '', mid: x.mid || '', subj: x.subj || '',
+    ob: w.biz, obName: w.bizName || '', imgs: null },
+  { now, ai: o.ai, push: o.push, only: 'feat', mrqOnly: true, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
+}
+const MRQ = () => require('./secretary-mrq')._core;
+
 // secMailWork → mailWork: מייל אחד מהתור. תפיסה חד־פעמית (aw: q → work), טיוטה (בתקרה), משימה, ואז ניסיון שליחה אוטומטית לפי כלל
 async function mailWork(bizId, id, o) {
   const biz = await T.loadBiz(bizId);
@@ -1160,20 +1594,57 @@ async function mailWorkIn(id, o) {
     const s = await tx.get(ref);
     if (!s.exists) return null;
     const v = s.data();
-    if (v.ch !== 'mail' || v.hum !== true) return null;
+    if (v.ch !== 'mail' || (v.hum !== true && !v.stq && !v.mrq)) return null; // stq – איש צוות מזוהה (29.11.2026); mrq – תשובה בשיחת בירור (שלב 2)
     if (!(v.aw === 'q' || (v.aw === 'work' && now - (Number(v.awAt) || 0) > AW_LEASE))) return null;
     tx.update(ref, { aw: 'work', awAt: now });
     return v;
   });
   if (!x) return { skip: 'taken' };
-  const fin = (aw, why) => ref.update({ aw, awAt: now }).then(() => Object.assign({ aw }, why ? { why } : {}));
+  // 29.11.2026 (סבב 2): צילומים של איש צוות שנדחו (invD) ולא צורפו לבקשה – לתור החשבוניות בכל יציאה (invLate לא עושה כלום אם כבר טופלו)
+  const fin = async (aw, why) => { if (x.invD) await invLate(db, id, x, now).catch(() => {}); await ref.update({ aw, awAt: now }); return Object.assign({ aw }, why ? { why } : {}); };
   let took = false;
   try {
     const [rs, ds] = await Promise.all([db.doc('sec_cfg/mail_rep').get(), db.doc('sec_draft/' + id).get()]);
     const rep = repOf(rs);
     if (ds.exists) return fin('skip', 'has-draft');
-    if (x.st === 'sus' || x.st === 'replied' || x.hd === true || x.bg === true) return fin('skip', 'state');
+    // בקשות מנהלים, שלב 2: תשובה בשרשור של שיחת בירור – קודם לכל השאר. לא שייכת (מנהל אחר / rel:false) → הזרימה הקיימת ממשיכה כרגיל
+    if (x.mrq && x.st !== 'replied' && x.hd !== true && x.bg !== true) {
+      const mq = await mrqMail(db, id, x, now, o).catch((e) => { logger.warn('secretary-google: mrq reply failed', gWhy(e)); return null; });
+      if (mq && !mq.pass) { await ref.set({ hd: true, hdAt: now, mr: x.mrq }, { merge: true }); return Object.assign(await fin(mq.sent ? 'auto' : 'skip', mq.sent ? '' : 'mrq'), { mrq: x.mrq }); }
+    }
+    if ((x.st === 'sus' && !(x.stq && x.susI)) || x.st === 'replied' || x.hd === true || x.bg === true) return fin('skip', 'state');
+    // מנהל של עסק אחר (mo) שמבקש שינוי / מדווח על תקלה – שיחת בירור חדשה. כל פנייה אחרת – הזרימה הקיימת, בלי שום שינוי
+    if (x.mo && !x.stq && x.st !== 'sus') {
+      const mq = await moMail(db, id, x, now, o).catch((e) => { logger.warn('secretary-google: mrq start failed', gWhy(e)); return null; });
+      if (mq && mq.handled) { await ref.set({ hd: true, hdAt: now, mr: mq.item || '' }, { merge: true }); return Object.assign(await fin(mq.sent ? 'auto' : 'skip', mq.sent ? '' : 'mrq'), { mrq: mq.item || '' }); }
+    }
+    // "תטפלי בזה" + שלב 5 – רק כשזה לא מייל צוות ולא חשוד. מייל צוות (stq: שולח מאומת שהמייל שלו בכרטיס עובד/מנהל) הוא פנייה פנימית ולא תשובת לקוח –
+    // זרימת הצוות (למטה) קודמת לו, ואם היא לא טיפלה הוא ממשיך לזרימה הרגילה כמו קודם. חשוד (כולל susI של מנהל) – אף פעם לא תוכנית / ביצוע לבד
+    if (!x.stq && !x.susI && x.st !== 'sus') {
+      // "תטפלי בזה" (29.11.2026): תשובת הלקוח לשאלה של המזכירה (sec_th במצב wait, אותו שרשור ואותו שולח) – תוכנית מעודכנת והתראה. לא מבוצע לבד
+      const tw = await TH().onReply(db, id, x, now, { ai: o.ai }).catch((e) => { logger.warn('secretary-google: th reply failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return null; });
+      if (tw) return Object.assign(await fin('th'), { th: tw });
+      // שלב 5: כלל לקוח קבוע – בקשת מסמך מלקוח עם כלל: ביצוע לבד אם כל התנאים עוברים, אחרת תוכנית לאישור + התראה עם הסיבה.
+      // אין כלל / לא בקשת מסמך → null, והזרימה הרגילה ממשיכה. תקלה כאן לא עוצרת את הזרימה הרגילה
+      const ra = await TH().ruleRun(db, id, x, now, { ai: o.ai }).catch((e) => { logger.warn('secretary-google: customer rule failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return null; });
+      if (ra) return Object.assign(await fin('th'), { th: ra.th, auto: ra.auto ? 'crule' : '', no: ra.no || [] });
+    }
     if (!G.addrOf(x.rto || x.from)) return fin('skip', 'no-reply-to');
+    // 29.11.2026 (גיטי עונה לצוות): שאלה על האפליקציה / בקשה – secretary-staff.js. פנייה אחרת – הזרימה הקיימת (מייל מאדם בלבד)
+    if (x.stq) {
+      const sr = await staffMail(db, id, x, now, o).catch((e) => { logger.warn('secretary-google: staff flow failed', gWhy(e)); return {}; });
+      if (sr.handled) {
+        if (sr.att && x.invD) { await ref.update({ invD: FieldValue.delete() }); x.invD = false; }
+        if (x.susI) { // מנהל מאומת ששאל על האפליקציה – הסימון "חשוד" יורד (רק אחרי שזרימת הצוות טיפלה)
+          const c = await ref.get();
+          await ref.update({ st: c.get('st') === 'replied' ? 'replied' : 'done', flags: (c.get('flags') || []).filter((f) => f !== 'sus' && f !== 'mgrMail') });
+          await db.collection('sec_log').doc().set(glog('', 'sec', 'staffUnsus', { tgt: id }));
+        }
+        const out = await fin(sr.sent ? 'auto' : 'skip', sr.sent ? '' : 'staff'); return Object.assign(out, { staff: sr.kind, item: sr.item || '' });
+      }
+      if (x.invD) await invLate(db, id, x, now);
+      if (x.hum !== true || x.st === 'sus') return fin('skip', 'staff-other');
+    }
     if (!rep.cap) return fin('skip', 'off');
     let so = await ordThread(db, id, x); // שלב ג/5: תשובה בשרשור של טיוטת הזמנה
     const free = !!(so && ['sent', 'mgr'].includes(so.o.st) && G.addrOf(x.from) && G.addrOf(x.from) === G.addrOf(so.o.to)); // סבב 1: רק תשובת הלקוח עצמו לטיוטה פתוחה
@@ -1224,6 +1695,7 @@ async function mailWorkIn(id, o) {
     return Object.assign(out, { draft: id, task, auto: a.sent ? a.rule : '', no: a.no || [], mrNo: ma && !ma.sent ? ma.no || [] : [] });
   } catch (e) {
     if (took) await capTake(db, 0, now, true).catch(() => {});
+    if (x.invD) await invLate(db, id, x, now).catch(() => {}); // צילומים שנדחו – לא הולכים לאיבוד בתקלה
     logger.warn('secretary-google: mail work failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' });
     await db.collection('sec_log').doc().set(glog('', 'auto', 'mailWorkErr', { tgt: id })).catch(() => {});
     await ref.update({ aw: 'err', awAt: now }).catch(() => {});
@@ -2347,15 +2819,19 @@ async function secMailSend(request) {
   if (!id) throw bad('bad-id', 'מזהה לא תקין');
   if (typeof input.sendId !== 'string' || !SEND_ID_RE.test(input.sendId)) throw bad('bad-send-id', 'מזהה שליחה לא תקין');
   const now = Date.now();
-  if (NEW_ID_RE.test(id)) return sendNew(who, db, input, id, now); // 29.11.2026: מייל חדש מכרטיס בשיחה עם גיטי (mlnew)
+  if (NEW_ID_RE.test(id)) return sendNew(who, db, input, id, now); // 29.11.2026: מייל חדש מכרטיס בשיחה עם גיטי (mlnew) – אותן הגנות (sid חד־פעמי, רק מי שהכין, מכסה יומית; outTake/sentWrite/maybeSent של sendCore)
+  return sendCore(who, db, id, input.sendId, input.text, input.mark, now);
+}
+// הלב של secMailSend (29.11.2026, "תטפלי בזה"): אותה התנהגות; גם secretary-th.js שולח דרכו תשובה/שאלה ללקוח (אחרי gate של מנהל, בלחיצה)
+async function sendCore(who, db, id, sendId, textIn, mark, now) {
   const dRef = db.doc('sec_draft/' + id);
   const [ds, ms] = await Promise.all([dRef.get(), db.doc('sec_cfg/mail').get()]);
   const dr = ds.exists ? ds.data() : null;
   if (!dr || dr.ch !== 'mail') throw pre('not-found', 'הטיוטה לא נמצאה');
-  if (dr.st === 'sent' && dr.sid === input.sendId) return { ok: true, already: true, id };
+  if (dr.st === 'sent' && dr.sid === sendId) return { ok: true, already: true, id };
   if (!['pend', 'fail', 'sending'].includes(dr.st)) throw pre('not-pending', dr.st === 'sent' ? 'המייל כבר נשלח' : 'הטיוטה כבר טופלה');
-  if (input.mark !== undefined) {
-    if (input.mark !== true) throw bad('bad-input', 'mark');
+  if (mark !== undefined) {
+    if (mark !== true) throw bad('bad-input', 'mark');
     return markSent(db, dRef, id, who, now);
   }
   if (maybeSent(dr, now)) throw pre('maybe-sent', MAYBE_SENT);
@@ -2367,8 +2843,8 @@ async function secMailSend(request) {
   const bx = mailCfgOf(ms).boxes[dr.box];
   if (!bx || bx.st !== 'ok') throw pre('not-connected', 'התיבה לא מחוברת. אפשר לחבר מחדש בהגדרות המזכירה.');
   let text = dr.text, edited = false;
-  if (input.text !== undefined) {
-    const t = typeof input.text === 'string' ? input.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
+  if (textIn !== undefined) {
+    const t = typeof textIn === 'string' ? textIn.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
     if (!t || t.length > MAIL_MAX) throw bad('bad-text', 'טקסט: 1 עד ' + MAIL_MAX + ' תווים');
     edited = t !== dr.text; text = t;
   }
@@ -2380,7 +2856,7 @@ async function secMailSend(request) {
     if (maybeSent(v, now)) throw pre('maybe-sent', MAYBE_SENT);
     if (v.st === 'sending') throw pre('in-progress', 'השליחה כבר בדרך');
     if (!['pend', 'fail', 'sending'].includes(v.st)) throw pre('not-pending', 'הטיוטה כבר טופלה');
-    tx.update(dRef, { st: 'sending', sid: input.sendId, sAt: now, sBy: who.uid });
+    tx.update(dRef, { st: 'sending', sid: sendId, sAt: now, sBy: who.uid });
   });
   const okOut = await outTake(db, now);
   if (!okOut) { await dRef.update({ st: 'fail' }); throw new HttpsError('resource-exhausted', 'הגעתם למספר המיילים היוצאים המרבי להיום.', { reason: 'out-limit' }); }
@@ -2399,9 +2875,11 @@ async function secMailSend(request) {
     const b = db.batch();
     b.update(dRef, { st: 'sent', sentAt: now, sentBy: who.uid, gmid, text, edited });
     b.set(db.doc('sec_in/' + id), { st: 'replied' }, { merge: true });
-    b.set(db.collection('sec_log').doc(), glog(who.uid, 'mgr', 'mailSend', { tgt: id, note: (edited ? 'edited' : 'text') + ':' + dr.box }));
+    b.set(db.collection('sec_log').doc(), glog(who.uid, who.auto === true ? 'auto' : 'mgr', 'mailSend', { tgt: id, note: (edited ? 'edited' : 'text') + ':' + dr.box }));
     return b;
   });
+  // "תטפלי בזה" שלב 5: שאלה ללקוח שנשלחה לבד לפי כלל לקוח (who.auto) – לא אישור של מנהל, ולכן בלי למידה ובלי הצעת כלל
+  if (who.auto === true) return { ok: true, id };
   // 15.11.2026: טיוטה שנכתבה לפי כלל אישי ונשלחה בלי שינוי על ידי בעל הכלל – אישור (appr++). תקלה כאן לא פוגעת בשליחה
   await MLC().approved(db, dr, who.uid, edited).catch(() => {});
   // שלב ב: למידה – בפעם השנייה של אותו סוג שאלה עם אותו סגנון תשובה מוחזרת הצעה להפוך לכלל אוטומטי (תקלה כאן לא פוגעת בשליחה)
@@ -3268,6 +3746,7 @@ async function syncAll(o) {
       try { const h = await mailInvRetry(db, biz.bizId, now); if (h.n) out.invRetry = (out.invRetry || 0) + h.files; } catch (e) { out.errors++; } // 16.11: קבצים של מיילים חדשים שההורדה שלהם נכשלה זמנית
       try { const q = await mailRequeue(db, now); if (q.requeued) out.mailQ = (out.mailQ || 0) + q.requeued; } catch (e) { out.errors++; } // שלב ב: תור הטיוטות שנתקע – חוזר לתור
       try { const q = await require('./edb-mail')._core.clean(db, now); if (q.old || q.done || q.req) out.edbm = (out.edbm || 0) + q.old + q.done + q.req; } catch (e) { out.errors++; } // דף אכיל מהמייל: קבצים שטופלו, פריטים בני 14 יום, תור שנתקע
+      try { const q = await require('./secretary-form').clean(db, now); if (q.old || q.bk) out.form = (out.form || 0) + q.old + q.bk; } catch (e) { out.errors++; } // מילוי טפסים: קבצים בני 14 יום, קבצים עם בנק אחרי שליחה / ביטול
     });
   }
   return out;
@@ -3289,7 +3768,8 @@ exports.secCalSync = onSchedule({ region: LEGACY_REGION, schedule: 'every 15 min
   logger.info('secretary-google: sync done', r);
 });
 // שלב ב: תור הטיוטות האוטומטיות (sec_mailq). בלי ניסיון חוזר (מייל שנתקע – mailRequeue בריצה המתוזמנת); רשומת תור תקינה נמחקת אחרי הטיפול
-exports.secMailWork = onDocumentCreated({ document: 'sec_mailq/{qid}', region: NEW_REGION, retry: false, timeoutSeconds: 120, memory: '256MiB', maxInstances: 3, secrets: [...SECRETS, AI.GEMINI_API_KEY] }, async (ev) => {
+// "תטפלי בזה" שלב 5 (29.11.2026): כלל לקוח – מפיק ושולח מסמך לבד (ar-send) – סודות MAIL_* וזיכרון כמו secMail
+exports.secMailWork = onDocumentCreated({ document: 'sec_mailq/{qid}', region: NEW_REGION, retry: false, timeoutSeconds: 120, memory: '512MiB', maxInstances: 3, secrets: [...SECRETS, AI.GEMINI_API_KEY, ...require('./lib/ar-send').MAIL_SECRETS] }, async (ev) => {
   const s = ev.data;
   const d = s && s.data ? s.data() : null;
   // בלי רשומה תקינה – יוצאים בלי למחוק (כמו secWaWork): מחיקה של רשומה ריקה מפעילה שוב את הטריגר באמולטור ויוצרת לולאה
@@ -3299,12 +3779,18 @@ exports.secMailWork = onDocumentCreated({ document: 'sec_mailq/{qid}', region: N
   } finally { await s.ref.delete().catch(() => {}); }
 });
 exports.secGoogle = onCall({ secrets: SECRETS }, wrap('secGoogle', secGoogle));
-exports.secMail = onCall({ secrets: [...SECRETS, AI.GEMINI_API_KEY] }, wrap('secMail', secMail));
+// "תטפלי בזה" (29.11.2026): secMail גם מפיק מסמך ושולח אותו במייל המסמכים (ar-send) – סודות MAIL_*, זמן וזיכרון כמו בפונקציות המסמכים
+// מילוי טפסים שלב 4: SEC_SENS_KEY (פתיחת חתימה / בנק לטופס, אחרי אישור המנהל) ו-1GiB (פתיחת הקובץ בתהליך נפרד עד 320MB + המודל)
+exports.secMail = onCall({ secrets: [...SECRETS, AI.GEMINI_API_KEY, ...require('./lib/ar-send').MAIL_SECRETS, require('./lib/sec-sens').SEC_SENS_KEY], timeoutSeconds: 120, memory: '1GiB' }, wrap('secMail', secMail));
 exports.secMailSend = onCall({ secrets: SECRETS }, wrap('secMailSend', secMailSend));
 exports.secAdminMail = onCall({ secrets: SECRETS }, wrap('secAdminMail', secAdminMail));
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: {
-  access, handleCb, prepConnect, finishConnect, mailHook, ingestBox, histStep, histInvStep, histFill, autoHist, HIST_INV_DAY, HIST_INV_RESERVE, saveMail, invFiles, MAIL_TRIES, requeueInvErr, mailInvRetry, INVQ_TRIES, INVQ_WAIT, INVQ_AGE, gTemp, acctInUse, HIST_PAGE, HIST_RUN, syncOne, syncAll, disconnectBox, disconnectCal, mailCfgOf, gcalOf, inIdOf, MAIL_SYS,
+  formOf, formAsk, FM_DAY, // מילוי טפסים שלב 6
+  access, appqReply, SECRETS, handleCb, prepConnect, finishConnect, mailHook, ingestBox, histStep, histInvStep, histFill, autoHist, HIST_INV_DAY, HIST_INV_RESERVE, saveMail, invFiles, MAIL_TRIES, requeueInvErr, mailInvRetry, INVQ_TRIES, INVQ_WAIT, INVQ_AGE, gTemp, acctInUse, HIST_PAGE, HIST_RUN, syncOne, syncAll, disconnectBox, disconnectCal, mailCfgOf, gcalOf, inIdOf, MAIL_SYS,
+  mailDoc, draftBase, sendCore, glog, BIG_RATE, // secretary-th.js ("תטפלי בזה")
+  mailCost, // secretary-mrq.js – שאלת ההמשך אחרי "החזר עם הערה" (שלב 3)
+  outTake, sentWrite, maybeSent, MAYBE_SENT, // secretary-th.js fileSend (מילוי טפסים שלב 2)
   mailApi: { list: mailList, get: mailGet, draft: mailDraft, done: mailDone, refine: refineOp, mailDoc, searchIn, gmailSearch, ensureIn, routeFile, histInfo, trashOne, newDraft, sendNew, mailCfgOf, GX_RE, NEW_ID_RE },
   mailWork, mailRequeue, ordDraft, ordCreateFromSec, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
   // לבדיקות בתוך התהליך: אותן פונקציות עטופות כמו ב-onCall (T.scoped + טיפול בשגיאות)

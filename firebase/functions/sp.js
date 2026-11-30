@@ -204,7 +204,7 @@ function cleanTypes(v) {
     if (!intIn(pay, 1, 36)) throw e('תשלומים');
     const c = rate(P.c), b = rate(P.b), a3c = rate(P.a3c);
     if (c === undefined || b === undefined || a3c === undefined) throw e('מחיר לדף');
-    if (c == null && b == null) throw e('צריך מחיר לצבע או לשחור־לבן');
+    if (c == null && b == null && a3c == null) throw e('צריך לפחות מחיר אחד לדף (A4 צבע, A4 שחור־לבן או A3 צבע)');
     const thin = P.thin === undefined || P.thin === null ? 0 : P.thin, thick = P.thick === undefined || P.thick === null ? 0 : P.thick;
     if (!numIn(thin, 0, 1000) || !numIn(thick, 0, 1000)) throw e('תוספת נייר');
     const col = P.col === undefined || P.col === '' ? 'var(--pr)' : P.col;

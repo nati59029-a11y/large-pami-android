@@ -61,6 +61,21 @@ try{if(!document.getElementById('sp-css')){const st=document.createElement('styl
 +'.sp-ok{color:var(--inc);font-weight:600}.sp-url{width:100%;direction:ltr;font-size:.8rem}'
 +'.sp-wt{border:1px solid var(--line);border-radius:10px;padding:6px 8px;margin:6px 0}.sp-wt b{display:block;margin-bottom:2px}'
 +'.sp-pdf{position:fixed;left:-10000px;top:0;width:760px;background:#fff;color:#000;direction:rtl;padding:16px;font-family:Arial,sans-serif}.sp-pdf *{color:#000!important;background:transparent!important;border-color:#999!important;box-shadow:none!important}.sp-pdf .btn,.sp-pdf .sp-acts{display:none!important}'
++'.spx{--sp1:#00a0e0;--sp2:#e6007e;--sp3:#ffd200;--sp4:#1b1d22;--sp1t:#0b1a22;--sp2t:#fff;--pr:var(--sp1);--pk:var(--sp2);--yl:var(--sp3)}'
++'.sp-cmyk{height:6px;border-radius:3px;margin:0 0 10px;background:linear-gradient(90deg,var(--sp4) 25%,var(--sp3) 25% 50%,var(--sp2) 50% 75%,var(--sp1) 75%)}'
++'.sp-hd{display:flex;align-items:center;gap:10px;margin:0 0 10px}.sp-logo{width:38px;height:38px;border-radius:12px;flex:none;background:conic-gradient(var(--sp1) 0 25%,var(--sp2) 0 50%,var(--sp3) 0 75%,var(--sp4) 0);display:grid;place-items:center}.sp-logo i{width:18px;height:18px;border-radius:50%;background:var(--card)}'
++'.sp-hd b{display:block;font-size:1.05rem}.sp-hd small{display:block;color:var(--mut);font-size:.78rem}'
++'.spx .sp-tabs .chip.on,html[data-ds] .spx .sp-tabs .chip.on{background:var(--sp1);border-color:var(--sp1);color:var(--sp1t)}'
++'.spx .sp-sum>div{border-top:4px solid var(--sp1)}.spx .sp-sum>div:nth-child(2){border-top-color:var(--sp2)}.spx .sp-sum>div:nth-child(3){border-top-color:var(--sp3)}.spx .sp-sum>div:nth-child(4){border-top-color:var(--ink)}'
++'.spx .sp-sum>div:nth-child(1){background:color-mix(in srgb,var(--sp1) 10%,var(--card))}.spx .sp-sum>div:nth-child(2){background:color-mix(in srgb,var(--sp2) 10%,var(--card))}.spx .sp-sum>div:nth-child(3){background:color-mix(in srgb,var(--sp3) 16%,var(--card))}.spx .sp-sum>div:nth-child(4){background:color-mix(in srgb,var(--ink) 7%,var(--card))}'
++'.spx .sp-tile{border-top-width:7px;background:color-mix(in srgb,var(--c,var(--line)) 11%,var(--card))}.spx .sp-tile.on{outline-width:3px;background:color-mix(in srgb,var(--c,var(--line)) 22%,var(--card))}'
++'.spx .sp-tile>div:first-child{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-size:1.5rem;background:color-mix(in srgb,var(--c,var(--line)) 24%,transparent)}'
++'html .spx .sp-tile,html[data-ds] .spx .sp-tile{border-top-color:var(--c,var(--line))}html[data-ds] .spx .sp-tile.on{outline-color:var(--c,var(--line))}'
++'.spx .sp-chips span{background:var(--card)}.spx .sp-pc{background:color-mix(in srgb,var(--c,var(--line)) 8%,var(--card))}'
++'.spx .btn:not(.g):not(.r):not(.sp-wa),html[data-ds] .spx .btn:not(.g):not(.r):not(.sp-wa){background:var(--sp1);border-color:var(--sp1);color:var(--sp1t)}'
++'.spx .btn.g,html[data-ds] .spx .btn.g{background:color-mix(in srgb,var(--sp2) 9%,var(--card));border:2px solid var(--sp2);color:var(--ink)}'
++'.spx .sp-acts .btn:not(.g):not(.r):not(.sp-wa):nth-child(even){background:var(--sp2);border-color:var(--sp2);color:var(--sp2t)}'
++'.spx .tag{color:var(--ink);background:color-mix(in srgb,var(--sp1) 18%,var(--card));border-color:var(--sp1)}.spx .tag.t1{background:color-mix(in srgb,var(--sp3) 40%,var(--card));border-color:var(--sp3)}.spx .tag.t3{background:color-mix(in srgb,var(--inc) 20%,var(--card));border-color:var(--inc)}.spx .tag.t4{background:color-mix(in srgb,var(--bad) 20%,var(--card));border-color:var(--bad)}'
 +'@media(min-width:901px){.sp-sum{grid-template-columns:repeat(4,minmax(0,1fr))}.sp-tabs .chip{flex:0 1 auto;padding:0 18px}.sp-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}'
 +'.sp-grid,#sp-cl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}.sp-grid .sp-pc{margin:0}'
 +'#sp-cl .sp-row{border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:10px}#sp-cl .sp-row:last-child{border:1px solid var(--line)}#sp-cl .empty{grid-column:1/-1}'
@@ -218,7 +233,9 @@ V.sp=()=>{const T='ספיישל פרינט';if(!on())return{t:T,h:'<div class="e
  const body=D.C?({home:vHome,cust:vCust,packs:vPacks,types:vTypes,print:vPrint,log:vLog,rep:vRep,mail:vMail}[tab]||vHome)():(D.err?'':'<div class="empty">טוען…</div>');
  const tabs=TABS.filter(t=>(t[0]!=='types'&&t[0]!=='mail')||mgr()).map(([k,i,l])=>`<button class="chip${tab===k?' on':''}" data-a="spTab" data-k="${k}" aria-pressed="${tab===k}">${i} ${l}</button>`).join('');
  setTimeout(()=>{try{if(tab==='print'){pfRestore();pvUpd()}if(tab==='packs')sellInfo();if(tab==='mail'&&!D.gmTry)gmStatus()}catch(e){}},0);
- return{t:T,s:'כרטיסיות הדפסה',h:head()+`<div class="sp-tabs" role="tablist">${tabs}</div>`+(tab==='home'||tab==='cust'||tab==='packs'?stats():'')+body}};
+ return{t:T,s:'כרטיסיות הדפסה',h:`<div class="spx"${spBr()}><div class="sp-cmyk"></div><div class="sp-hd"><span class="sp-logo"><i></i></span><div><b>${T}</b><small>כרטיסיות הדפסה</small></div></div>`+head()+`<div class="sp-tabs" role="tablist">${tabs}</div>`+(tab==='home'||tab==='cust'||tab==='packs'?stats():'')+body+'</div>'}};
+/* מיתוג עסק (--acc/--acc2 נקבעים על ה-root רק אם יש מיתוג): sp1/sp2 נלקחים מהם; צהוב ושחור נשארים מהמקור */
+function spBr(){try{const s=document.documentElement.style;return s.getPropertyValue('--acc')&&s.getPropertyValue('--acc2')?' style="--sp1:var(--acc);--sp2:var(--acc2);--sp1t:var(--onacc);--sp2t:var(--ink)"':''}catch(e){return''}}
 ACT.spTab=el=>{D.tab=TABS.some(t=>t[0]===el.dataset.k)?el.dataset.k:'home';if(D.tab==='mail'){D.gmTry=0;D.gmS=null;D.gmMsg=''}rerender();window.scrollTo(0,0)};
 ACT.spRe=()=>{D.err='';load(1);rerender()};
 const setTab=k=>{D.tab=k;rerender();window.scrollTo(0,0)};
@@ -257,10 +274,10 @@ CHG.spSellInfo=()=>sellInfo();
 function vCust(){const q=D.q.trim().toLowerCase(),L=custs().filter(c=>!q||(c.n+' '+c.ph+' '+c.em).toLowerCase().includes(q));
  const rows=L.map(c=>{const ps=packsL().filter(p=>p.c===c.id&&live(p));
   return`<div class="sp-row"><div class="m"><b>${esc(c.n)}${c.noMail?' <span class="tag t4">בלי מיילים</span>':''}</b><small>${esc(c.ph||'ללא טלפון')} · ${esc(c.em||'ללא אימייל')}</small><small>${ps.length} חבילות פעילות · ${m(ps.reduce((a,p)=>a+p.bal,0))} · ערוץ: ${esc((CHS.find(x=>x[0]===chOf(c))||[])[1])}</small>
-  <div class="sp-acts">${sendBtns('rep',c.id,1)}<button class="btn" data-a="spSellFor" data-id="${esc(c.id)}">＋ חבילה</button><button class="btn g" data-a="spRep" data-id="${esc(c.id)}">📄 דו״ח</button><button class="btn g" data-a="spCustEd" data-id="${esc(c.id)}">עריכה</button>${mgr()?`<button class="btn g" data-a="spLinkDlg" data-id="${esc(c.id)}">🔗 אזור אישי</button>`:''}</div></div></div>`}).join('');
+  <div class="sp-acts">${sendBtns('rep',c.id,1)}<button class="btn" data-a="spSellFor" data-id="${esc(c.id)}">＋ חבילה</button><button class="btn g" data-a="spRep" data-id="${esc(c.id)}">📄 דו״ח</button><button class="btn g" data-a="spCustEd" data-id="${esc(c.id)}">עריכה</button>${`<button class="btn g" data-a="spLinkDlg" data-id="${esc(c.id)}">🔗 אזור אישי</button>`}</div></div></div>`}).join('');
  return`<form class="card" data-f="spCustAdd"><h3>➕ לקוח חדש</h3>${fld('שם','n','','text','required maxlength="80"')}${fld('טלפון נייד','ph','','tel','dir="ltr" maxlength="20" placeholder="05X-XXXXXXX"')}${fld('אימייל','em','','email','dir="ltr" maxlength="120"')}${chSel('')}<button class="btn w">הוסף לקוח</button></form>
  <div class="card"><h3>הלקוחות שלי</h3><label class="f"><input data-i="spQ" placeholder="🔍 חיפוש לפי שם, טלפון או אימייל" value="${esc(D.q)}"></label>
- <div id="sp-cl">${rows||`<div class="empty">${custs().length?'לא נמצאו לקוחות.':'עדיין אין לקוחות. הוסף את הלקוח הראשון למעלה.'}</div>`}</div></div>`}
+ <div id="sp-cl">${rows||`<div class="empty">${custs().length?'לא נמצאו לקוחות.':'עדיין אין לקוחות. הוסף את הלקוח הראשון למעלה.'}</div>`}</div></div>`+(mgr()?'':pListCard())}
 INP.spQ=el=>{D.q=el.value;const pos=el.selectionStart;rerender();const n=document.querySelector('[data-i=spQ]');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}};
 FRM.spCustAdd=async form=>{const f=fd(form),n=String(f.n||'').trim();if(!n)return toast('יש להזין שם לקוח');
  const nc={n,ph:String(f.ph||'').trim(),em:String(f.em||'').trim()};if(f.ch)nc.ch=f.ch;const r=await API.cust(nc);
@@ -322,7 +339,7 @@ function vPrint(){const act=packsL().filter(live);
  <label class="f"><span>הדפסה</span><select name="mode" data-c="spPv"><option value="c">צבע</option><option value="b">שחור־לבן</option></select></label>
  <label class="f"><span>נייר</span><select name="paper" data-c="spPv"><option value="reg">רגיל</option><option value="thin">כרומו דק</option><option value="thick">כרומו עבה</option></select></label>
  <label class="f"><span>פריט נוסף</span><select name="item" data-c="spPv"><option value="">ללא</option>${itemOpts(t0)}</select></label>
- <label class="f"><span>כמות יחידות (לפריט ביחידות)</span><input name="iq" type="number" min="1" value="1" data-i="spPv"></label></div>
+ <label class="f"><span>כמות</span><input name="iq" type="number" min="1" value="1" data-i="spPv"></label></div>
  <label class="f"><span id="sp-ql">כמות דפים</span><input name="qty" type="number" min="1" value="20" data-i="spPv"></label>
  ${fld('הערה (אופציונלי)','note','','text','maxlength="120"')}<div class="sp-pv" id="sp-pv"></div><button class="btn w" style="margin-top:8px">רשום הדפסה</button></form>`}
 function curPrint(){const F=document.querySelector('#sp-pf');if(!F)return null;const f=fd(F),act=f.act||'';
@@ -359,7 +376,7 @@ function vRep(){const c=cust(D.sel.rep);if(!c){D.tab='cust';return vCust()}
  const ok=L.filter(l=>!l.void&&l.k==='use'),used=ok.reduce((a,l)=>a+l.cost,0),bal=ps.filter(live).reduce((a,p)=>a+p.bal,0);
  const pr=ps.map(p=>`<tr><td>${esc(tn(p.t))}</td><td>${esc(p.start)}</td><td>${esc(p.exp)}</td><td class="n">${m(p.price)}</td><td class="n"><b>${m(p.bal)}</b></td><td>${esc(pkStatus(p)[0])}${p.wiped>0?' (נמחקו '+esc(m(p.wiped))+' בתום התוקף)':''}</td></tr>`).join('')||'<tr><td colspan="6">אין חבילות</td></tr>';
  const lr=L.map(l=>`<tr class="${l.void?'sp-void':''}"><td>${esc(ts(l.at))}</td><td>${esc(tn((pack(l.p)||{}).t))}</td><td>${esc(kn(l))}</td><td class="n">${amtOf(l)}</td><td>${esc(l.note)}</td></tr>`).join('')||'<tr><td colspan="5">אין פעולות</td></tr>';
- return`<div class="sp-acts"><button class="btn g" data-a="spTab" data-k="cust">→ חזרה ללקוחות</button><button class="btn g" data-a="spPdf">⬇️ PDF</button>${sendBtns('rep',c.id,1)}${mgr()?`<button class="btn g" data-a="spLinkDlg" data-id="${esc(c.id)}">🔗 אזור אישי</button>`:''}</div>
+ return`<div class="sp-acts"><button class="btn g" data-a="spTab" data-k="cust">→ חזרה ללקוחות</button><button class="btn g" data-a="spPdf">⬇️ PDF</button>${sendBtns('rep',c.id,1)}${`<button class="btn g" data-a="spLinkDlg" data-id="${esc(c.id)}">🔗 אזור אישי</button>`}</div>
  <div id="sp-rep"><div class="card"><h3>דו״ח פעילות – ${esc(c.n)}</h3><p class="note">${esc(c.ph||'—')} · ${esc(c.em||'—')}</p>
  <div class="sp-sum"><div><small>יתרה בחבילות פעילות</small><b>${m(bal)}</b></div><div><small>סך הכול נוצל</small><b>${m(used)}</b></div></div>
  <div class="sp-acts">${links(c,repMsg(c))}</div></div>
@@ -395,7 +412,7 @@ FRM.spType=async form=>{const f=fd(form),n=String(f.n||'').trim();if(!n)return t
  const g=k=>{const v=num(f[k]);return v},isNew=!f.key,key=isNew?rid('t'):f.key;if(!ID.test(key))return;
  const v={n,price:g('price'),pay:g('pay')==null?1:Math.max(1,Math.round(g('pay'))),c:g('c'),b:g('b'),a3c:g('a3c'),thin:g('thin')==null?(isNew?0.2:0):g('thin'),thick:g('thick')==null?(isNew?0.5:0):g('thick'),ic:String(f.ic||'').trim(),col:f.col||COLS[Object.keys(types()).length%COLS.length]};
  if(Object.entries(v).some(([k,x])=>['price','pay','c','b','a3c','thin','thick'].includes(k)&&typeof x==='number'&&(isNaN(x)||x<0)))return toast('מספר לא תקין');
- if(!(v.price>0))return toast('יש להזין מחיר חבילה');if(isNew&&v.c==null&&v.b==null)return toast('יש להגדיר מחיר לצבע או לשחור־לבן');
+ if(!(v.price>0))return toast('יש להזין מחיר חבילה');if(v.c==null&&v.b==null&&v.a3c==null)return toast('יש להגדיר לפחות מחיר אחד לדף (A4 צבע, A4 שחור־לבן או A3 צבע)');
  const r=await API.cfgType(key,v);if(!r.ok)return toast('השמירה נכשלה: '+r.msg);await load(1);toast('נשמר');rerender()};
 ACT.spTypeDel=el=>{const k=el.dataset.id;if(packsL().some(p=>p.t===k))return toast('לא ניתן למחוק סוג שנמכרו ממנו חבילות');
  ask('למחוק את סוג החבילה?',async()=>{closeDlg();const r=await API.cfgTypeDel(k);if(!r.ok)return toast('המחיקה נכשלה: '+r.msg);await load(1);toast('הסוג נמחק');rerender()},'מחק')};
@@ -473,7 +490,7 @@ async function manual(wa,d,el){if(el)el.disabled=true;
   if(o.st!=='text'||!o.text)return toast('לא התקבל נוסח הודעה');
   waGo(o);if(!/^\d{8,15}$/.test(String(o.wa||'')))toast('אין מספר טלפון תקין בכרטיס הלקוח – בחרו איש קשר בוואטסאפ')}
  finally{if(el)try{el.disabled=false}catch(e){}}}
-function sendBy(wa,el){const k=el.dataset.k,id=el.dataset.id;if(!SK.includes(k)||!ID.test(id||''))return;if(['link','pl'].includes(k)&&!mgr())return;
+function sendBy(wa,el){const k=el.dataset.k,id=el.dataset.id;if(!SK.includes(k)||!ID.test(id||''))return;
  return manual(wa,el.dataset.cu?{kind:k,c:id}:{kind:k,l:id},el)}
 ACT.spSendMail=el=>sendBy(false,el);ACT.spSendWa=el=>sendBy(true,el);
 ACT.spPlSend=el=>{if(!mgr())return;const c=(document.querySelector('#sp-plc')||{}).value,t=(document.querySelector('#sp-plt')||{}).value||'',ds=String((document.querySelector('#sp-pld')||{}).value||'').trim();
@@ -493,12 +510,12 @@ function lkDlg(){const L=D.sel.lk;if(!L)return;const c=cust(L.c);if(!c)return;co
  <div class="sp-acts"><button class="btn" data-a="spLkDo" data-op="make"${b}>צור קישור</button><button class="btn" data-a="spLkDo" data-op="mk-send"${b}${canMail?'':' disabled'}>צור קישור ושלח במייל</button></div>
  <div class="sp-acts">${sendBtns('link',c.id,1)}</div><p class="note">השליחה הידנית דורשת קישור פעיל (לחצו "צור קישור" קודם).</p>
  ${canMail?'':'<p class="note">לשליחה במייל צריך כתובת אימייל בכרטיס הלקוח, והלקוח לא מסומן "בלי מיילים".</p>'}
- <div class="sp-acts"><button class="btn g" data-a="spLkDo" data-op="renew"${b}>קישור חדש (מבטל את הקודמים)</button><button class="btn r" data-a="spLkDo" data-op="void"${b}>בטל את כל הקישורים</button></div>
+ ${mgr()?`<div class="sp-acts"><button class="btn g" data-a="spLkDo" data-op="renew"${b}>קישור חדש (מבטל את הקודמים)</button><button class="btn r" data-a="spLkDo" data-op="void"${b}>בטל את כל הקישורים</button></div>`:''}
  <button class="btn g w" data-a="closeDlg">סגור</button>`)}
-ACT.spLinkDlg=async el=>{const id=el.dataset.id;if(!mgr()||!ID.test(id||'')||!cust(id))return;D.sel.lk={c:id,st:null,url:'',msg:'',busy:0};lkDlg();
+ACT.spLinkDlg=async el=>{const id=el.dataset.id;if(!ID.test(id||'')||!cust(id))return;D.sel.lk={c:id,st:null,url:'',msg:'',busy:0};lkDlg();
  const r=await API.link({op:'status',c:id}),L=D.sel.lk;if(!L||L.c!==id)return;
  if(r.ok)L.st=+(r.r||{}).n||0;else{L.st=0;L.msg='בדיקת המצב נכשלה: '+r.msg}lkDlg()};
-async function lkRun(op){const L=D.sel.lk;if(!L||L.busy||!mgr())return;L.busy=1;L.msg='';L.url='';lkDlg();
+async function lkRun(op){const L=D.sel.lk;if(!L||L.busy||((op==='renew'||op==='void')&&!mgr()))return;L.busy=1;L.msg='';L.url='';lkDlg();
  const sv=op==='mk-send'?'make':op,r=await API.link({op:sv,c:L.c});L.busy=0;
  if(!r.ok){L.msg='הפעולה נכשלה: '+r.msg;return lkDlg()}
  const o=r.r||{};if(o.n!=null)L.st=+o.n||0;
@@ -574,6 +591,7 @@ ACT.spPdf=async el=>{const c=cust(D.sel.rep),src=document.getElementById('sp-rep
  catch(e){toast('יצירת ה-PDF נכשלה')}finally{if(w)w.remove();D.pdf=0;try{el.disabled=false}catch(e){}}};
 
 /* ---------- כניסה ויצוא ---------- */
+/* 29.11.2026: משבצת במסך ה-+ למנהל העסק */window.spTile=()=>on()&&mgr()?`<button class="tile" data-a="addGo" data-v="sp" style="font-size:1rem">${ico('doc')}ספיישל פרינט</button>`:'';
 const opt=()=>`<button class="opt" data-a="go" data-v="sp"><span>ספיישל פרינט<small>לקוחות, חבילות, הדפסות ויומן</small></span>${ico('chev')}</button>`;
 {const o=V.more;if(typeof o==='function')V.more=function(){const r=o.apply(this,arguments);try{if(on()&&r&&typeof r.h==='string'&&r.h.includes('<div class="mlist">')&&!r.h.includes('data-v="sp"'))r.h=r.h.replace('<div class="mlist">',()=>'<div class="mlist">'+opt())}catch(e){}return r}}
 {const o=V.wkMore;if(typeof o==='function')V.wkMore=function(){const r=o.apply(this,arguments);try{if(on()&&r&&typeof r.h==='string'&&!r.h.includes('data-v="sp"'))r.h=`<div class="mlist" style="margin-bottom:12px">${opt()}</div>`+r.h}catch(e){}return r}}

@@ -204,3 +204,65 @@ describe('sec-google / sec-know: מייל מאדם, "אף פעם", תבנית ע
     assert.equal(G.sentAfter(null, t, 'in'), false); assert.equal(G.sentAfter({}, t, 'in'), false); assert.equal(G.sentAfter({ messages: [null, { id: 'y' }] }, t, 'in'), false);
   });
 });
+
+// מילוי טפסים שלב 2 (29.11.2026): קובץ מצורף בתשובה בשרשור. בלי att – הפלט זהה בייט־בבייט לגרסה שלפני השינוי
+// (טביעות SHA-256 נלקחו מהקוד הקודם, לפני ההרחבה)
+describe('sec-google: mime עם קובץ מצורף', () => {
+  const dec = (raw) => Buffer.from(raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+  const h = (s) => require('node:crypto').createHash('sha256').update(s).digest('hex');
+  const CASES = [
+    [{ to: 'yossi@cust.example', subj: 'Re: שעות\r\nBcc: evil@x.example', text: 'שלום\nBcc: evil@x.example', inReplyTo: '<abc@x>' }, '7f6801e9a4c93ad1bae534252f12cb27bc88e28017294dd6d79264fce413759d'],
+    [{ to: 'a@b.example', subj: 's', text: 't' }, '86ac789bc92d71fd4a3f75a6cbab1692d5aa0ee840578ddd199bfee4abb0be27'],
+    [{ to: 'a@b.example', subj: 's', text: 't', auto: true }, 'e2c15e9ab29bb50674e39d8c6558b17149bea36de819770063f7e10c93232efc'],
+    [{ to: 'יוסי <yossi@cust.example>', subj: 'הזמנה מספר 12', text: 'שורה 1\r\nשורה 2\n\nסוף', inReplyTo: '<CAF+x_1@mail.gmail.com>' }, 'a8cbae248a8a317c0a02ded820edcff678a5c1ee51db840e9f5642fa28fb9dba'],
+    [{ to: 'a@b.example', subj: 'x'.repeat(400), text: 'א'.repeat(3000), inReplyTo: 'not-a-mid' }, '19cdd2a20c3d9db448f00babd05be743f4094d08a51a73b25fa932ec1fa9d8d4'],
+    [{ to: 'a@b.example', subj: '', text: '', inReplyTo: '<a b@x>' }, 'bf0a2f389e06eabe5524ab6b7bf7d14b05fac17d63a42aa505fe7d6a91ee477c'],
+    [{ to: 'Dana@Ex.Example', subj: 'Plain ascii subject', text: 'Hello\nworld', inReplyTo: '  <ok@x.y>  ', auto: false }, 'cedd2ad628bef9e54d1e7adc0dae9ec7744669001e6a427484045d354338c6b2'],
+  ];
+  it('בלי att (וגם att ריק / null) – פלט זהה בייט־בבייט לפני השינוי', () => {
+    for (const [o, want] of CASES) {
+      assert.equal(h(G.mime(o)), want, JSON.stringify(o).slice(0, 60));
+      assert.equal(h(G.mime(Object.assign({}, o, { att: [] }))), want);
+      assert.equal(h(G.mime(Object.assign({}, o, { att: null }))), want);
+    }
+  });
+  const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(200, 7), Buffer.from('\n%%EOF')]);
+  it('עם att: multipart/mixed תקין, הטקסט והקובץ נשמרים, In-Reply-To/References ותשובה אוטומטית נשמרים', () => {
+    const raw = dec(G.mime({ to: 'yossi@cust.example', subj: 'Re: טופס', text: 'מצורף הטופס\nתודה', inReplyTo: '<abc@x>', att: [{ fn: 'טופס הצטרפות.pdf', mime: 'application/pdf', buf: PDF }] }));
+    const i = raw.indexOf('\r\n\r\n'), head = raw.slice(0, i), body = raw.slice(i + 4);
+    const bnd = /^Content-Type: multipart\/mixed; boundary="(=_lp_[0-9a-f]{24})"$/m.exec(head)[1];
+    assert.match(head, /^In-Reply-To: <abc@x>$/m); assert.match(head, /^References: <abc@x>$/m); assert.match(head, /^MIME-Version: 1\.0$/m);
+    assert.ok(!/Content-Transfer-Encoding/.test(head));
+    const parts = body.split('--' + bnd);
+    assert.equal(parts[0], ''); assert.equal(parts[3], '--\r\n'); assert.equal(parts.length, 4);
+    const [th, tb] = parts[1].replace(/^\r\n/, '').split('\r\n\r\n');
+    assert.match(th, /text\/plain; charset="UTF-8"/);
+    assert.equal(Buffer.from(tb.replace(/\s/g, ''), 'base64').toString('utf8'), 'מצורף הטופס\r\nתודה');
+    const [ah, ab] = parts[2].replace(/^\r\n/, '').split('\r\n\r\n');
+    assert.match(ah, /^Content-Type: application\/pdf; name="=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?="$/m);
+    assert.match(ah, /^Content-Disposition: attachment; filename="form\.pdf"; filename\*=UTF-8''%D7%98/m);
+    const enc = /filename\*=UTF-8''(\S+)$/m.exec(ah)[1];
+    assert.equal(decodeURIComponent(enc), 'טופס הצטרפות.pdf');
+    assert.ok(Buffer.from(ab.replace(/\s/g, ''), 'base64').equals(PDF));
+    assert.ok(ab.split('\r\n').every((l) => l.length <= 76));
+    assert.match(dec(G.mime({ to: 'a@b.example', subj: 's', text: 't', auto: true, att: [{ fn: 'a.pdf', mime: 'application/pdf', buf: PDF }] })), /^Auto-Submitted: auto-replied$/m);
+  });
+  it('שם קובץ: אין הזרקת כותרות / פרמטרים, תווי כיווניות מוסרים, תמיד .pdf; ASCII נשאר כמו שהוא', () => {
+    const raw = dec(G.mime({ to: 'a@b.example', subj: 's', text: 't', att: [{ fn: 'x"; name=evil.exe\r\nBcc: e@x.example\r\n\r\n.pdf', mime: 'application/pdf', buf: PDF }] }));
+    assert.ok(!/^Bcc:/im.test(raw));
+    const cd = /^Content-Disposition: .*$/m.exec(raw)[0];
+    assert.equal((cd.match(/"/g) || []).length, 2); assert.ok(!/name=evil/.test(cd.replace(/filename="[^"]*"/, '')));
+    assert.equal(G.attFn('\u202Eexe.pdf'), '_exe.pdf'); assert.equal(G.attFn('report'), 'report.pdf'); assert.equal(G.attFn(''), 'form.pdf'); assert.equal(G.attFn('../../a.pdf'), '.._.._a.pdf');
+    assert.match(dec(G.mime({ to: 'a@b.example', subj: 's', text: 't', att: [{ fn: 'form-1.pdf', mime: 'application/pdf', buf: PDF }] })), /^Content-Disposition: attachment; filename="form-1\.pdf"$/m);
+  });
+  it('צרופה לא תקינה / גדולה מדי / סוג לא מותר – נדחית', () => {
+    const base = { to: 'a@b.example', subj: 's', text: 't' };
+    const bad = (att, why) => assert.throws(() => G.mime(Object.assign({ att }, base)), (e) => e.details.reason === why);
+    bad([{ fn: 'a.exe', mime: 'application/x-msdownload', buf: PDF }], 'bad-att');
+    bad([{ fn: 'a.pdf', mime: 'application/pdf', buf: 'not a buffer' }], 'bad-att');
+    bad([{ fn: 'a.pdf', mime: 'application/pdf', buf: Buffer.alloc(0) }], 'bad-att');
+    bad({ fn: 'a.pdf' }, 'bad-att');
+    bad([1, 2, 3, 4].map(() => ({ fn: 'a.pdf', mime: 'application/pdf', buf: PDF })), 'bad-att');
+    bad([{ fn: 'a.pdf', mime: 'application/pdf', buf: Buffer.alloc(G.ATT_MAX + 1) }], 'att-big');
+  });
+});

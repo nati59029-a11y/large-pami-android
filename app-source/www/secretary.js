@@ -84,8 +84,8 @@ const ACTS={consent:'אישור תנאי השימוש',setup:'הגדרת שם ו
  factAdd:'נשמרה עובדה',factOk:'אושרה עובדה שהמזכירה הציעה',factNo:'בוטלה הצעה לעובדה',factEdit:'עובדה נערכה',factDel:'עובדה נמחקה',fixed:'עודכנו פרטים קבועים',price:'הועלה מחירון',priceDel:'המחירון נמחק',
  sensRead:'צפייה במידע הרגיש',sensTool:'המזכירה קראה מידע רגיש',sensAdd:'נשמר מידע רגיש',sensEdit:'מידע רגיש נערך',sensDel:'מידע רגיש נמחק',
  ruleAdd:'נוספה תשובה מוכנה',ruleEdit:'תשובה מוכנה נערכה',ruleDel:'תשובה מוכנה נמחקה',bank:'נענתה שאלה מתשובה מוכנה (בלי AI)',import:'ייבוא מהמזכירה הקודמת',
- permSet:'שונתה הרשאה של גיטי (מסך הרשאות)',permOnce:'נענתה שאלת הרשאה – רק הפעם',permUnset:'הרשאה של גיטי חזרה ל"טרם הוגדר"',permAsk:'גיטי שאלה על הרשאה לסוג פעולה חדש',permBlock:'פעולה נחסמה לפי מסך ההרשאות (לא נוצר כלום)', grpOn:'קבוצה פנימית נפתחה לקריאה של גיטי',cmtNew:'זוהתה התחייבות בהודעה (הצעה לאישור)',cmtOk:'אושרה התחייבות – נפתחה משימה / נקבעה תזכורת',cmtNo:'נדחתה הצעת התחייבות',cmtOn:'זיהוי התחייבויות הופעל',cmtOff:'זיהוי התחייבויות כובה',cmtCap:'זיהוי התחייבויות הגיע לתקרה היומית',grpOff:'קבוצה פנימית נסגרה לגיטי',tkpOk:'נפתחה משימה / נקבעה תזכורת מהצעה בשיחה',tkpNo:'בוטלה הצעה למשימה / תזכורת',calAdd:'נוסף אירוע ביומן',calOk:'אושר אירוע שהמזכירה הציעה',calNo:'בוטלה הצעה לאירוע',calEdit:'אירוע נערך',calDel:'אירוע נמחק',calWe:'שונתה הגדרת פגישות בשישי/שבת/חג',
- notify:'שונו הגדרות ההתראות והדוחות',remDone:'תזכורת סומנה כטופלה',remReps:'שונה מספר החזרות בתזכורת',remSnooze:'נקבע "תזכירי לי שוב" להתראה',empAlert:'התראה על עובד',report:'נוצר דוח',insightDone:'תובנה סומנה כטופלה',histAsk:'בקשה למחוק היסטוריה',histDel:'ההיסטוריה נמחקה',retention:'ניקוי אוטומטי לפי מדיניות השמירה'};
+ permSet:'שונתה הרשאה של גיטי (מסך הרשאות)',permOnce:'נענתה שאלת הרשאה – רק הפעם',permUnset:'הרשאה של גיטי חזרה ל"טרם הוגדר"',permAsk:'גיטי שאלה על הרשאה לסוג פעולה חדש',permBlock:'פעולה נחסמה לפי מסך ההרשאות (לא נוצר כלום)', grpOn:'קבוצה פנימית נפתחה לקריאה של גיטי',cmtNew:'זוהתה התחייבות בהודעה (הצעה לאישור)',cmtOk:'אושרה התחייבות – נפתחה משימה / נקבעה תזכורת',cmtNo:'נדחתה הצעת התחייבות',cmtOn:'זיהוי התחייבויות הופעל',cmtOff:'זיהוי התחייבויות כובה',mrqOn:'שיחות בירור עם מנהלים הופעלו',mrqOff:'שיחות בירור עם מנהלים כובו',cmtCap:'זיהוי התחייבויות הגיע לתקרה היומית',grpOff:'קבוצה פנימית נסגרה לגיטי',grpAutoOn:'הופעלה פתיחה אוטומטית של קבוצות חדשות לגיטי',grpAutoOff:'כובתה פתיחה אוטומטית של קבוצות חדשות לגיטי',grpAutoFull:'קבוצה חדשה לא נפתחה לגיטי – הגעתם לתקרת הקבוצות',tkpOk:'נפתחה משימה / נקבעה תזכורת מהצעה בשיחה',tkpNo:'בוטלה הצעה למשימה / תזכורת',calAdd:'נוסף אירוע ביומן',calOk:'אושר אירוע שהמזכירה הציעה',calNo:'בוטלה הצעה לאירוע',calEdit:'אירוע נערך',calDel:'אירוע נמחק',calWe:'שונתה הגדרת פגישות בשישי/שבת/חג',
+ notify:'שונו הגדרות ההתראות והדוחות',remDone:'תזכורת סומנה כטופלה',remReps:'שונה מספר החזרות בתזכורת',remSnooze:'נקבע "תזכירי לי שוב" להתראה',empAlert:'התראה על עובד',report:'נוצר דוח',insightDone:'תובנה סומנה כטופלה',histAsk:'בקשה למחוק היסטוריה',histDel:'ההיסטוריה נמחקה',mailCls:'"מה זה?" על מייל – המייל טופל לפי מה שהמנהל כתב',mailBlock:'שולח נחסם (ספאם)',mailUnblock:'בוטלה חסימת שולח',mailBlkClean:'ניקוי חוזר של מיילים משולח חסום',mailSndRule:'נשמר כלל שולח ("לעשות ככה תמיד")',mailSndDel:'נמחק כלל שולח',mailSndAuto:'מייל חדש טופל לפי כלל שולח',invForce:'קובץ ממייל הוחזר לחשבוניות לפי בקשת המנהל',retention:'ניקוי אוטומטי לפי מדיניות השמירה'};
 const tm=t=>{if(!t)return '';const d=new Date(t);return d.toLocaleDateString('he-IL',{day:'numeric',month:'numeric',year:'2-digit'})+' '+d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})};
 V.sec=()=>{const T='המזכירה';
  if(!elig())return{t:T,h:'<div class="empty">המזכירה לא מופעלת בעסק הזה</div>'};
@@ -122,6 +122,17 @@ function wizH(S){const st=X.wz===2?2:1;X.wz=st;const nm=X.nm!=null?X.nm:(S.name|
  <div class="chips" role="radiogroup" aria-label="לשון פנייה"><label class="chip" style="min-height:44px"><input type="radio" name="addr" value="m"${ad==='m'?' checked':''}> בלשון זכר</label><label class="chip" style="min-height:44px"><input type="radio" name="addr" value="f"${ad==='f'?' checked':''}> בלשון נקבה</label></div>
  <label class="f" style="margin-top:8px"><span>שם לפנייה (לא חובה)</span><input name="call" maxlength="30" autocomplete="off" value="${esc(call)}" placeholder="למשל: נתי"></label>
  <div class="row" style="margin-top:10px"><button class="btn grow">סיום</button><button type="button" class="btn g grow" data-a="secWzB">חזרה</button></div></form>`}
+/* 29.11.2026 (גיטי עונה לצוות, סבב שינוי 2): "שם המזכירה" ו"המזכירה של" – לכל העסק, לפתיחה בהודעות לצוות ("היי, כאן גיטי, המזכירה של נתי").
+ השרת בודק (secPrefs op:'idn'): רק אותיות, עד 20 תווים, בלי ספרות וקישורים; שני השדות ריקים = ברירת המחדל */
+function idnH(S){const i=S&&S.idn;if(!i)return '';const mx=i.max||20,dis=i.edit?'':' disabled';
+ return `<form class="card" data-f="secIdn" style="margin-top:8px"><b>שם המזכירה בהודעות לצוות</b><p class="note" style="margin:4px 0 8px">כך המזכירה פותחת הודעות לעובדים ולמנהלים בווצאפ ובמייל: "היי, כאן ${esc(i.nm||'…')}, המזכירה של ${esc(i.of||'…')}". השאירו ריק לפתיחה "היי, כאן המזכירה".</p>
+ <label class="f"><span>שם המזכירה</span><input name="nm" maxlength="${mx}" value="${esc(i.def?'':i.nm||'')}" placeholder="${esc(i.def&&i.nm?i.nm:'למשל: גיטי')}"${dis}></label>
+ <label class="f"><span>המזכירה של</span><input name="of" maxlength="${mx}" value="${esc(i.def?'':i.of||'')}" placeholder="${esc(i.def&&i.of?i.of:'שם המנהל')}"${dis}></label>
+ ${i.edit?'<button class="btn w">שמירה</button>':'<p class="note" style="margin:6px 0 0">רק מנהל בלי הגבלת סניפים יכול לשנות.</p>'}</form>`}
+FRM.secIdn=async f=>{const x=fd(f),b=f.querySelector('button'),c=v=>String(v||'').replace(/\s+/g,' ').trim(),nm=c(x.nm),of=c(x.of),ok=v=>!v||(/^[א-תa-zA-Z][א-תa-zA-Z '׳״"-]*$/.test(v)&&v.length<=20);
+ if(!ok(nm)||!ok(of))return toast('שם לא תקין: עד 20 אותיות, בלי ספרות, קישורים או סימנים');if(b)b.disabled=true;
+ try{const r=await fnCall('secPrefs',{op:'idn',nm,of});if(X.st&&X.st.idn&&r&&r.idn)Object.assign(X.st.idn,r.idn);toast('✓ נשמר');rerender()}
+ catch(e){toast(e&&e.message||'השמירה נכשלה')}finally{if(b)b.disabled=false}};
 FRM.secWz1=f=>{const v=String(fd(f).name||'').replace(/\s+/g,' ').trim();if(!v||v.length>30)return toast('שם עד 30 תווים');X.nm=v;X.wz=2;rerender()};
 ACT.secWzB=()=>{const f=document.querySelector('form[data-f=secWz2]');if(f){const x=fd(f);if(x.addr)X.ad=x.addr;X.call=x.call||''}X.wz=1;rerender()};
 ACT.secWzX=()=>{X.edit=0;X.wz=0;X.nm=X.ad=X.call=null;rerender()};
@@ -269,11 +280,21 @@ function setH(S){return `<div class="card"><b>מראה הכספים בענן</b>
  ${mailSetH()}
  ${gSetH()}
  ${typeof window.__secGrpSetH==='function'?window.__secGrpSetH():''/* 23.11.2026: קבוצות פנימיות שגיטי רשאית לקרוא – sec-comm.js */}
+ ${idnH(S)}
  ${typeof window.__secCmtSetH==='function'?window.__secCmtSetH():''/* 24.11.2026: זיהוי התחייבויות – sec-cmt.js */}
+ ${mrqSetH(S)}
  ${typeof window.__secPermSetH==='function'?window.__secPermSetH():''/* 24.11.2026 (סבב 4 חלק א): הרשאות לכל מנהל – sec-perm.js */}
  ${ntH(S)}
  <button class="btn g w" data-a="secEdit" style="margin-top:10px">שינוי שם ואופן פנייה</button><button class="btn g w" data-a="secSetX" style="margin-top:8px">חזרה לשיחה</button>
  <div class="sec"><h3>יומן פעולות</h3></div><div class="card"><p class="note" style="margin:0 0 8px">היומן המלא: חיפוש, סינון לפי סוג ותאריך, ופירוט לכל פעולה.</p><button class="btn w" data-a="hubLog" style="min-height:44px">פתיחת יומן הפעולות המלא</button></div>`}
+/* 29.11.2026 (בקשות מנהלים לעדכון האפליקציה, שלב 4): מתג שיחות הבירור עם מנהלים (sec_cfg/main.mrq, secPrefs op:'mrqOn'). שרת ישן (בלי S.mrq) – בלי הכרטיס */
+function mrqSetH(S){const s=S&&S.mrq;if(!s||typeof s!=='object')return '';
+ return `<div class="card" id="secMrqSet" style="margin-top:8px"><b>בקשות מנהלים לעדכון האפליקציה</b>
+ <p class="note" style="margin:4px 0 8px">כשפעיל, מנהל שמבקש שינוי או תוספת באפליקציה, או מדווח על תקלה, מקבל מגיטי שאלות בירור באותו ערוץ שבו פנה (מייל או ווצאפ). בתוספת – הסיכום מגיע לבעל העסק לבדיקת אפשרות ועלות, ורק אחרי תשובתו גיטי ממשיכה לפירוט. בתקלה – דוח תקלה מועבר מיד לטיפול. גיטי לא מבטיחה מחיר, מועד או ביצוע. נספר בתקרת העלות של המזכירה.</p>
+ <label class="chip" style="min-height:44px;width:100%;justify-content:flex-start"><input type="checkbox" data-c="mrqOn"${s.on?' checked':''}${s.edit?'':' disabled'}> פעיל</label>${s.edit?'':'<p class="note" style="margin:6px 0 0">רק מנהל-על יכול לשנות.</p>'}</div>`}
+CHG.mrqOn=async el=>{const on=!!el.checked;el.disabled=true;
+ try{await fnCall('secPrefs',{op:'mrqOn',on});if(X.st&&X.st.mrq)X.st.mrq.on=on;toast(on?'✓ שיחות הבירור עם מנהלים פעילות':'✓ שיחות הבירור עם מנהלים כבויות')}
+ catch(e){el.checked=!on;toast(e&&e.message||'השמירה נכשלה')}finally{el.disabled=false}};
 ACT.secSet=()=>{X.set=1;rerender()};
 CHG.secWe=async el=>{const v=el.value;try{await fnCall('secPrefs',{op:'calWe',v});X.st.we=v;toast('נשמר')}catch(e){err(e);rerender()}};
 ACT.secSetX=()=>{X.set=0;rerender()};
@@ -374,6 +395,7 @@ function factsH(S){const R=X.fl;if(!R){if(!X.fb)factsLoad();return '<div class="
  const P=R.price;h+=`<div class="card" style="margin-top:8px" id="secPrice"><b>מחירון</b><p class="note" style="margin:4px 0">${P?`${esc(P.name||'מחירון')} · ${P.rows.length} פריטים · עודכן ${esc(tm(P.at))}`:'עדיין לא הועלה מחירון.'} המחירון משמש לתשובות על מחירים. קובץ CSV או טקסט: בכל שורה פריט ומחיר (ויחידה, לא חובה), מופרדים בפסיק.</p>
  <div class="secrow"><label class="chip" style="cursor:pointer">העלאת מחירון<input type="file" accept=".csv,.txt,text/csv,text/plain" data-c="secPriceF" hidden></label>${P?'<button class="chip" data-a="secPriceV">הצגה</button><button class="chip" data-a="secPriceDel">מחיקה</button>':''}</div></div>`;
  if(R.sens)h+=sensH();
+ try{if(window.__secForm)h+=window.__secForm.cardH()}catch(e){}/* פרטי עסק לטפסים (sec-form.js) */
  return h}
 FRM.secFxF=async f=>{const R=X.fl;if(!R)return;const x=fd(f),b=f.querySelector('button'),F=R.facts||[];b.disabled=true;let n=0;
  try{for(const k of Object.keys(R.fixed||{})){const v=String(x[k]||'').replace(/\s+/g,' ').trim(),o=F.find(z=>z.fx===k);if(v!==(o?o.text:'')){await fnCall('secFacts',{op:'fixed',key:k,text:v});n++}}toast(n?'נשמר':'אין שינוי');X.fl=null;rerender()}catch(e){err(e)}finally{b.disabled=false}};
@@ -598,9 +620,10 @@ function noteDlg(id){const R=X.nl,n=R&&!R.err&&(R.notes||[]).find(x=>x.id===id);
  const st=n.st==='done'?'טופל':n.st==='gone'?'כבר לא רלוונטי':n.k==='rem'?'פתוחה – עוד לא סומנה כטופלה'+(n.rep?' · תחזור עוד '+n.rep+' פעמים':' · לא תחזור שוב'):'פתוחה';
  const row=(k,v)=>`<p class="note" style="margin:4px 0"><b>${k}:</b> ${esc(v)}</p>`;
  const todo=n.typ==='close'&&!/מה לעשות/.test(body)?'\nמה לעשות:\n• לבקש מהעובד בסניף לשלוח סגירת קופה, או לפתוח את מסך סגירת הקופה ולהכניס אותה.\n• אם יש הפרש מזומן – לבדוק את הסגירה במסך סגירת הקופה ולברר עם העובד.':'';
- dlg(`<h3 style="overflow-wrap:anywhere">${esc(nFix(n.title,n))}</h3>${nActH(n,0)}${row('סוג',nLab(n,T)||'התראה')}${row('נוצרה',tm(n.t||n.at))}${n.n>1?row('נשלחה',n.n+' פעמים (לאחרונה '+tm(n.at)+')'):''}${row('מצב',st)}
+ dlg(`<h3 style="overflow-wrap:anywhere">${esc(nFix(n.title,n))}</h3>${nActH(n,0)}${window.__secTh&&window.__secTh.noteH?window.__secTh.noteH(n):''}${row('סוג',nLab(n,T)||'התראה')}${row('נוצרה',tm(n.t||n.at))}${n.n>1?row('נשלחה',n.n+' פעמים (לאחרונה '+tm(n.at)+')'):''}${row('מצב',st)}
  ${body||todo?`<div class="card" style="margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere" id="secNBody">${esc(body+todo)}</div>`:''}
- ${nmlCan(n)?nmlH(n):''}${snzCan(n)?`<p class="note" style="margin:10px 0 2px"><b>תזכירי לי שוב:</b></p>${snzH(n.id,1)}`:''}${open?`<button class="btn g w" data-a="secNDoneD" data-id="${esc(n.id)}" style="margin-top:8px">סמן כטופל</button>`:''}<button class="btn g w" data-a="closeDlg" style="margin-top:8px">סגירה</button>`)}
+ ${nmlCan(n)?nmlH(n):''}${snzCan(n)?`<p class="note" style="margin:10px 0 2px"><b>תזכירי לי שוב:</b></p>${snzH(n.id,1)}`:''}${open?`<button class="btn g w" data-a="secNDoneD" data-id="${esc(n.id)}" style="margin-top:8px">סמן כטופל</button>`:''}<button class="btn g w" data-a="closeDlg" style="margin-top:8px">סגירה</button>`);
+ if(nmlCan(n))setTimeout(nmlWho,0)}
 ACT.secNOpen=el=>noteDlg(el.dataset.id);
 /* 17.11.2026: "המזכירה שואלת לגבי מייל" – עונים לה ומטפלים במייל מתוך ההתראה עצמה, בלי להיכנס למסך המייל:
    כותבים מה לענות ← המזכירה מנסחת תשובה (secMail refine) ← רואים אותה, אפשר לערוך, ושולחים בלחיצה (secMailSend). או "לא לענות" (secMail done).
@@ -609,7 +632,7 @@ const NMEX=['תעני בנימוס שכרגע לא צריך, תודה','תעני
 /* מזהה המייל מגיע מהשרת (n.mail). שרת שעוד לא עודכן – לפי כתובת השולח שבגוף ההתראה ("שאלה לגבי המייל מ-<כתובת>:"), ובחיפוש בתיבה */
 const NMT='המזכירה שואלת לגבי מייל',nmlAddr=n=>{const m=/^שאלה לגבי המייל מ-(.+?):\s/.exec(String(n&&n.body||''));const a=m&&/[^\s<>"]+@[^\s<>"]+/.exec(m[1]);return a?a[0].toLowerCase():''};
 const nmlCan=n=>!!(n&&(n.mail||n.title===NMT&&nmlAddr(n))&&n.st!=='done'&&n.st!=='gone'&&!(X.st&&X.st.brLimited));
-const nmlH=n=>`<div class="card" id="secNMl" style="margin:8px 0" data-id="${esc(n.id)}" data-m="${esc(n.mail||'')}" data-ad="${esc(n.mail?'':nmlAddr(n))}" data-t="${+(n.t||n.at)||0}">${nmlAskH()}</div>`;
+const nmlH=n=>`<p class="note" id="secNMlWho" style="margin:8px 0 0;overflow-wrap:anywhere" hidden></p><div class="card" id="secNMl" style="margin:8px 0" data-id="${esc(n.id)}" data-m="${esc(n.mail||'')}" data-ad="${esc(n.mail?'':nmlAddr(n))}" data-t="${+(n.t||n.at)||0}">${nmlAskH()}</div>`;
 async function nmlId(b){if(b.dataset.m)return b.dataset.m;const ad=b.dataset.ad,t0=+b.dataset.t||Date.now();if(!ad)return '';
  const r=await fnCall('secMail',{op:'list'}),L=(r&&r.mails||[]).filter(m=>String(m.from||'').toLowerCase()===ad&&m.draft&&['pend','fail'].includes(m.draft.st)&&(m.t||0)<=t0+60e3).sort((a,b)=>(b.t||0)-(a.t||0));
  const id=L[0]&&L[0].id||'';if(id)b.dataset.m=id;return id}
@@ -617,8 +640,24 @@ const nmlAskH=v=>`<b>לטפל במייל מכאן</b><p class="note" style="marg
  <textarea class="secin" id="secNMlT" maxlength="500" dir="auto" aria-label="מה לענות" placeholder="למשל: ${esc(NMEX[0])}">${esc(v||'')}</textarea>
  <div class="chips" style="margin:6px 0">${NMEX.map(x=>`<button type="button" class="chip" data-a="secNMlEx" data-v="${esc(x)}" style="min-height:44px">${esc(x)}</button>`).join('')}</div>
  <div class="row"><button type="button" class="btn grow" data-a="secNMlGo" style="min-height:44px">הכנת תשובה</button><button type="button" class="btn g grow" data-a="secNMlNo" style="min-height:44px">לא לענות</button></div>
+ ${window.__secTh?window.__secTh.btnH():''}
+ ${NMR!==false?`<button type="button" class="btn g w" data-a="secNMlReq" id="secNMlReqB" style="margin-top:6px;min-height:44px">העבר לבקשות לעדכון האפליקציה</button>`:''}
  <button type="button" class="chip" data-a="secNMlOpen" style="margin-top:6px;min-height:44px">פתיחת המייל המלא</button>`;
 const nmlBox=()=>document.getElementById('secNMl');
+/* 29.11.2026 (בקשות מנהלים, שלבים 0-1): שורת "השולח זוהה כ: מנהל / עובד / לא מזוהה (הסיבה)" (secMail get עם who:true; שרת ישן – בלי השורה),
+   והכפתור "העבר לבקשות לעדכון האפליקציה" (secMail toReq; רק כשהשולח מזוהה כמנהל – השרת בודק). שרת ישן (bad-op) – הכפתור נעלם.
+   בשלב הזה לא נשלחת שום הודעה לשולח: נוצרת בקשה, והמייל מסומן כטופל */
+let NMR=null;const NMW={admin:'מנהל',worker:'עובד'};
+async function nmlWho(){const b=nmlBox(),w=document.getElementById('secNMlWho');if(!b||!w)return;
+ try{const id=await nmlId(b);if(!id)return;const r=await fnCall('secMail',{op:'get',id,who:true}),o=r&&r.who;if(!o||nmlBox()!==b)return;
+  w.textContent='השולח זוהה כ: '+(NMW[o.role]||'לא מזוהה')+(o.txt?' ('+o.txt+')':'');w.hidden=false}catch(e){}}
+ACT.secNMlReq=()=>{const b=nmlBox();if(!b)return;const nid=b.dataset.id;
+ ask('להעביר את המייל לבקשות לעדכון האפליקציה? המייל יסומן כטופל. בשלב הזה לא תישלח הודעה לשולח.',async()=>{
+  try{const id=await nmlId(b);if(!id)throw new Error('לא מצאתי את המייל. אפשר לפתוח אותו בתיבת המייל.');const r=await fnCall('secMail',{op:'toReq',id});
+   await nmlEnd(nid,r&&r.already?'המייל כבר הועבר לבקשות לעדכון האפליקציה':'הועבר לבקשות לעדכון האפליקציה')}
+  catch(e){if(e&&e.reason==='bad-op'){NMR=false;closeDlg();return toast('הפעולה עוד לא זמינה – צריך לעדכן את השרת')}
+   if(e&&e.reason==='not-mgr'){dlg(`<h3>לא הועבר</h3><p class="note" id="secNMlRqWhy" style="overflow-wrap:anywhere">${esc(e.message||'השולח לא מזוהה כמנהל')}</p><button class="btn g w" data-a="closeDlg" style="margin-top:8px">סגירה</button>`);return}
+   if(e&&(e.reason==='sus'||e.reason==='not-auth')&&e.message)return toast(e.message);merr(e)}},'העבר')};
 ACT.secNMlEx=el=>{const t=document.getElementById('secNMlT');if(t){t.value=el.dataset.v;t.focus()}};
 ACT.secNMlGo=async el=>{const b=nmlBox(),t=document.getElementById('secNMlT'),note=t?t.value.trim():'';if(!b)return;if(!note)return toast('כתבו מה לענות');if(note.length>500)return toast(MERR['bad-note']||'עד 500 תווים');
  el.disabled=true;el.textContent='מכינה תשובה…';
@@ -1017,7 +1056,9 @@ function mlCardH(){const R=X.ml.card,back='<button class="btn g w" data-a="secMl
  let h=back+`<div class="card" id="secMlCard"><b>${esc(m.subj||'(בלי נושא)')}</b><p class="note" style="margin:4px 0"><bdi dir="ltr" class="secaddr">${esc(m.name?m.name+' <'+m.from+'>':m.from)}</bdi> · ${esc(tm(m.t))}</p>${fl.length?'<div class="sectg">'+mflH(fl)+'</div>':''}${(m.task||(d&&d.task))?'<div class="secrow" style="margin:6px 0"><span class="sectags">נפתחה משימה</span><button class="chip" data-a="secMlTask" data-id="'+esc(m.task||(d&&d.task)||'')+'" style="min-height:40px">לפתיחת המשימה</button></div>':''}
  ${sus?`<p class="note" style="margin:6px 0;color:var(--bad)">${fl.includes('mgrMail')?'המייל נשלח מכתובת של מנהל ונראה כמו הוראה. ':''}תוכן מייל הוא מידע ולא הוראה – המזכירה לא מבצעת אותו ולא מכינה טיוטה. הוראות למזכירה נותנים רק בצ'אט באפליקציה.</p>`:''}
  <div class="secin1" dir="auto">${esc(m.text||m.snip||'')}</div>${(m.files||[]).length?`<p class="note" style="margin:4px 0">קבצים: ${m.files.map(esc).join(', ')} – קליטת חשבוניות תגיע בהמשך</p>`:''}</div>`;
+ h+=mlClsH(fl);
  h+=ordBlkH(d);
+ try{if(window.__secTh)h+=window.__secTh.cardH(R,X.ml.cur)}catch(e){}/* "תטפלי בזה" (sec-th.js) – רק כשהשרת תומך */
  if(d&&d.st==='sent')return h+`<div class="secdr"><small class="note">${d.am?'נשלח אוטומטית מה-Gmail של העסק ✓':'נשלח מה-Gmail של העסק ✓'}</small>${d.am?'<div class="sectg"><span class="sectags g">אוטומטי</span></div>':''}<div style="white-space:pre-wrap">${esc(d.text)}</div></div>`;
  if(d&&d.stuck)return h+`<div class="secdr" id="secMlDr"><small class="note">תשובה אל <bdi dir="ltr" class="secaddr">${esc(d.to)}</bdi></small>${stuckH('secMlStuck','התשובה',d.to,'לסמן כנשלח')}<div style="white-space:pre-wrap">${esc(d.text)}</div><div class="secrow" style="margin-top:8px"><button class="btn" data-a="secMlMark" style="flex:1;min-height:44px">לסמן כנשלח</button></div></div>`;/* שלב ג 0א: אולי כבר יצא – בלי "שלח" */
  if(d&&!d.oRe&&(d.an||[]).includes('order')&&['pend','fail'].includes(d.st)){const O=ordO(),os=O&&O.o&&O.o.st;if(!['ordered','cancel'].includes(os))return h+`<div class="secdr"><p class="note" style="margin:0">התשובה ללקוח נשלחת דרך טיוטת ההזמנה למעלה. התשובה הרגילה מוסתרת עד שהטיוטה תישלח או תיסגר.</p><div class="secrow" style="margin-top:8px"><button class="chip" data-a="secMlDone" style="min-height:44px">לא לענות</button></div></div>`}/* החלטת המשתמש 15.11: בלי שני כפתורי שליחה */
@@ -1027,6 +1068,25 @@ function mlCardH(){const R=X.ml.card,back='<button class="btn g w" data-a="secMl
   <div class="secrow" style="margin-top:8px"><input class="secin" id="secMlNote" maxlength="500" dir="auto" placeholder="לדייק: הנחיה קצרה לשינוי הטיוטה" aria-label="הנחיה לדיוק הטיוטה" style="flex:1 1 100%;min-height:44px"><button class="chip" data-a="secMlRefine" style="min-height:44px">לדייק</button>${mrBtnH('mail',X.ml.cur)}</div><small class="note">המייל יוצא רק בלחיצה שלך. לשינוי חופשי – ערכו את התשובה למעלה ושלחו.</small></div>`}
  if(X.ml.w)return h+`<form class="secdr" data-f="secMlW"><small class="note">תשובה משלך</small><textarea class="secin" name="text" maxlength="5000" aria-label="תשובה" dir="auto"></textarea><div class="secrow"><button class="btn" style="flex:1">שמירת טיוטה</button><button type="button" class="chip" data-a="secMlWx">ביטול</button></div></form>`;
  return h+`<div class="secrow" style="margin-top:8px">${sus?'':'<button class="btn" data-a="secMlDraft" style="flex:1">טיוטה מהמזכירה</button>'}<button class="chip" data-a="secMlW" style="min-height:44px">לכתוב בעצמי</button><button class="chip" data-a="secMlDone" style="min-height:44px">טופל</button></div>`}
+/* 30.11.2026 (בעל העסק): "מה זה?" + "ספאם" על כל מייל (secMail op:'cls'), ואחרי טיפול – "לעשות ככה תמיד לשולח הזה?" (op:'sndRule', רק באישור) */
+function mlClsH(fl){if(X.st&&X.st.brLimited)return '';const C=X.ml.cls,spam=!(fl||[]).includes('mgrMail');
+ return `<div class="card" id="secMlCls" style="margin-top:8px"><b>מה זה?</b><p class="note" style="margin:4px 0 6px">כתבו מילה או שתיים – למשל "קבלה", "חשבונית", "מסמך להכניס למערכת", "פרסומת", "לא חשוב" – והמזכירה תטפל במייל.</p>
+ <div class="secrow" style="flex-wrap:wrap"><input class="secin" id="secMlClsT" maxlength="200" dir="auto" placeholder="מה זה המייל?" aria-label="מה זה המייל" style="flex:1 1 160px;min-height:44px"><button class="chip" data-a="secMlCls" style="min-height:44px">מה זה?</button>${spam?'<button class="chip" data-a="secMlSpam" style="min-height:44px">ספאם</button>':''}</div>
+ ${C&&C.id===X.ml.cur&&C.ask?`<p class="note" style="margin:8px 0 4px">לא הבנתי בדיוק. מה לעשות עם המייל?</p><div class="chips">${(C.opts||[]).filter(o=>o.k!=='spam'||spam).map(o=>`<button class="chip" data-a="secMlClsK" data-v="${esc(o.k)}" style="min-height:44px">${esc(o.l)}</button>`).join('')}</div>`:''}</div>`}
+const MCLS={inv:'חשבונית / קבלה',promo:'פרסומת',ignore:'לא חשוב'};
+function mlClsMsg(r){if(r.kind==='spam')return blkMsg(r.blk);if(r.kind==='promo')return toast('סומן כפרסומת');if(r.kind==='ignore')return toast('סומן כטופל');
+ let t=r.files?r.files+(r.files===1?' קובץ נשלח':' קבצים נשלחו')+' ל"חשבוניות שהתקבלו"':r.body?'המייל נשמר כמסמך ונשלח ל"חשבוניות שהתקבלו"':'נשלח ל"חשבוניות שהתקבלו"';if(r.gone)t+=' · המייל כבר לא נמצא בג׳ימייל';toast(t+' – ממתין לאישורך')}
+function mlSndAsk(r){if(!r||!r.sndAsk||!r.addr||!MCLS[r.kind])return;ask('לעשות ככה תמיד לשולח הזה? מיילים חדשים מ-'+r.addr+' יטופלו לבד כ"'+MCLS[r.kind]+'". אפשר למחוק את הכלל בהגדרות החשבוניות.',async()=>{try{await fnCall('secMail',{op:'sndRule',addr:r.addr,kind:r.kind});IV.snd=undefined;toast('נשמר – כך יטופלו מיילים חדשים מהשולח')}catch(e){merr(e)}},'כן, תמיד')}
+async function mlCls(data,el){const id=X.ml.cur;if(!id)return;if(el)el.disabled=true;let r=null;
+ try{r=await fnCall('secMail',Object.assign({op:'cls',id},data));
+  if(r.ask){X.ml.cls={id,ask:1,opts:r.opts||[]};r=null;return}
+  X.ml.cls=null;if(r.confirm==='spam'){const own=r.own;r=null;if(own)return toast('אי אפשר לחסום כתובת של העסק או של מנהל');return setTimeout(mlSpamAsk,50)}
+  mlClsMsg(r);if(r.kind==='spam')IV.blk=undefined;X.ml.cur=null;X.ml.card=null;X.ml.list=null;IV.at=0;IV.L=null}
+ catch(e){r=null;merr(e)}finally{if(el)el.disabled=false;rerender();if(r)setTimeout(()=>mlSndAsk(r),50)}}
+function mlSpamAsk(){const c=X.ml.card,m=c&&c.mail,a=m&&m.from||'';ask('לסמן כספאם ולחסום את '+a+'? מיילים חדשים ממנו לא ייכנסו ויועברו לאשפה בג׳ימייל, וגם המיילים הקיימים ממנו (כולל המייל הזה) יועברו לאשפה. ג׳ימייל שומר את האשפה 30 יום, ועד אז אפשר להחזיר משם. אפשר לבטל את החסימה בהגדרות החשבוניות.',()=>mlCls({kind:'spam'}),'ספאם – לחסום')}
+ACT.secMlSpam=()=>mlSpamAsk();
+ACT.secMlCls=el=>{const t=document.getElementById('secMlClsT'),v=t?t.value.trim():'';if(!v)return toast('כתבו מה זה המייל');mlCls({text:v},el)};
+ACT.secMlClsK=el=>{const k=el.dataset.v;if(k==='spam')return mlSpamAsk();mlCls({kind:k},el)};
 ACT.secMlDraft=async el=>{el.disabled=true;try{const r=await fnCall('secMail',{op:'draft',id:X.ml.cur});if(X.ml.card)X.ml.card.draft=r.draft}catch(e){merr(e)}finally{el.disabled=false;rerender()}};
 ACT.secMlW=()=>{X.ml.w=1;rerender()};ACT.secMlWx=()=>{X.ml.w=0;rerender()};
 FRM.secMlW=async f=>{const t=String(fd(f).text||'').trim();if(!t)return toast('כתבו תשובה');const b=f.querySelector('button');b.disabled=true;try{const r=await fnCall('secMail',{op:'write',id:X.ml.cur,text:t});X.ml.w=0;if(X.ml.card)X.ml.card.draft=r.draft}catch(e){merr(e)}finally{b.disabled=false;rerender()}};
@@ -1120,7 +1180,7 @@ function oaH(){const A=X.ml.oa,back='<button class="btn g w" data-a="secMlBack" 
 ACT.secOaOpen=()=>{X.set=0;X.tab='mail';X.ml=X.ml||{f:'all'};X.ml.cur=null;X.ml.card=null;X.ml.clean=null;X.ml.au=null;X.ml.oa={load:1};rerender()};
 ACT.secOaAct=async el=>{const d=el.dataset;el.disabled=true;try{await fnCall('secMail',{op:'ordAuto',act:d.act,custId:d.id});toast(d.act==='on'?'השליחה לבד הופעלה ללקוח':d.act==='off'?'השליחה לבד כובתה':'לא נשלח לבד, לא נשאל שוב');X.ml.oa={load:1}}catch(e){merr(e)}finally{el.disabled=false;rerender()}};
 /* ---------- סבב ממשק שלב ב: דיוק טיוטה, מענה אוטומטי, הצעות כללים, "נשלח אוטומטית", עצירה ---------- */
-const MERR={'need-clean-scope':'כדי להעביר לאשפה צריך לחבר מחדש את תיבת המייל עם הרשאת ניקוי (בהגדרות המזכירה)','not-done':'הפעולה עוד לא בוצעה','not-yours':'רק מי שהכין את המייל יכול לשלוח אותו','in-progress':'השליחה כבר בדרך','out-limit':'הגעתם למספר המיילים היוצאים המרבי להיום','maybe-sent':'ייתכן שהמייל כבר נשלח – בדקו בתיקייה "נשלח" ב-Gmail. אם הוא שם, אל תשלחו שוב.','not-stuck':'אפשר לסמן "נשלח" רק לטיוטה שהשליחה שלה לא הסתיימה','no-draft':'אין טיוטה למייל הזה','not-pending':'הטיוטה כבר לא ממתינה (נשלחה או טופלה)','sus':'המייל מסומן כחשוד – אי אפשר להכין לו טיוטה','saving':'הטיוטה בשמירה כרגע, נסו שוב בעוד רגע','bad-note':'ההנחיה חייבת להיות באורך 1 עד 500 תווים','not-auto':'הכלל הזה אינו אוטומטי','src-missing':'אי אפשר להפעיל: מקור המידע של הכלל חסר בבנק המידע','bad-tpl':'התבנית חייבת לכלול שדה קיים וציבורי בסוגריים מסולסלים, למשל {{hours}}'};
+const MERR={'need-clean-scope':'כדי להעביר לאשפה צריך לחבר מחדש את תיבת המייל עם הרשאת ניקוי (בהגדרות המזכירה)','not-done':'הפעולה עוד לא בוצעה','not-yours':'רק מי שהכין את המייל יכול לשלוח אותו','in-progress':'השליחה כבר בדרך','out-limit':'הגעתם למספר המיילים היוצאים המרבי להיום','maybe-sent':'ייתכן שהמייל כבר נשלח – בדקו בתיקייה "נשלח" ב-Gmail. אם הוא שם, אל תשלחו שוב.','not-stuck':'אפשר לסמן "נשלח" רק לטיוטה שהשליחה שלה לא הסתיימה','no-draft':'אין טיוטה למייל הזה','not-pending':'הטיוטה כבר לא ממתינה (נשלחה או טופלה)','sus':'המייל מסומן כחשוד – אי אפשר להכין לו טיוטה','not-auth':'המייל לא מאומת (DKIM/DMARC) – אי אפשר להעביר אותו לבקשות','saving':'הטיוטה בשמירה כרגע, נסו שוב בעוד רגע','bad-note':'ההנחיה חייבת להיות באורך 1 עד 500 תווים','not-auto':'הכלל הזה אינו אוטומטי','src-missing':'אי אפשר להפעיל: מקור המידע של הכלל חסר בבנק המידע','bad-tpl':'התבנית חייבת לכלול שדה קיים וציבורי בסוגריים מסולסלים, למשל {{hours}}'};
 const merr=e=>toast(e&&e.reason&&MERR[e.reason]||e&&e.message||'הפעולה נכשלה');
 const REPW={cap:'הגעת לתקרת הטיוטות האוטומטיות להיום'};
 async function repLoad(){X.repb=1;try{const r=await fnCall('secMail',{op:'repGet'});X.rep=r&&typeof r.auto==='boolean'?r:{err:'לא נטען'}}catch(e){X.rep={err:e&&e.message||'לא נטען'}}finally{X.repb=0;if(cur().v==='sec'&&!typing())rerender()}}
@@ -1398,7 +1458,7 @@ function ivCard(x){const f=x.f||{},a=ivAmt(x),s=ivSub(x),tg=[],sug=[];let act=''
  const sub=[f.date?dfmt(f.date):'',x.k==='chk'?(f.no?'צ׳ק '+f.no:'')+(f.cdate?' · לפירעון '+dfmt(f.cdate):''):f.num?'מס׳ '+f.num:'',x.fn?x.fn:''].filter(Boolean).join(' · ');
  return `<div class="card secinv" id="secIv_${id}" style="margin-bottom:8px"><div class="ivh"><b>${esc(IVK[x.k]||'מסמך')}${supL?' · '+esc(supL):''}</b>${typeof a==='number'?`<span class="iva">${esc(ils(a))}</span>`:''}</div>
  ${sub?`<small class="note ivs">${esc(sub)}</small>`:''}<small class="note ivs">${esc(ivSrc(x))} · ${esc(tm(x.t))}</small>${tg.length?'<div class="sectg">'+tg.join('')+'</div>':''}${sug.join('')}${act}</div>`}
-function ivSetH(){const R=IV.L;if(!R||R.err||R.br)return '';return ivSetH0()+ivTrH()+ivBlkH()}
+function ivSetH(){const R=IV.L;if(!R||R.err||R.br)return '';return ivSetH0()+ivTrH()+ivBlkH()+ivSndH()}
 /* 24.11.2026 (בעל העסק): שולחים שאושרו ל-PDF עם פקודות – רשימה עם ביטול */
 function ivTrH(){const T=(IV.L.cfg||{}).trust||[];if(!T.length)return '';return `<div class="card"><b>שולחים מאושרים ל-PDF עם פקודות</b><p class="note" style="margin:4px 0">קבצים מהם נקלטים רק כשהמייל מאומת, ותמיד ממתינים לאישור שלך.</p>${T.map(t=>`<div class="secrow"><span style="flex:1" dir="ltr">${esc(t.show)}</span><button class="chip" data-a="secIvUntr" data-k="${esc(t.k)}">ביטול</button></div>`).join('')}</div>`}
 ACT.secIvTrust=el=>{const x=ivX(el);if(!x)return;const fr=((x.src||[])[0]||{}).from||'';ask('לאשר את '+fr+' כשולח מוכר? קבצי PDF עם פקודות ממנו ייקלטו (רק ממייל מאומת), ייסרקו ותמיד ימתינו לאישור שלך. הקובץ הזה יורד שוב מהמייל בדקות הקרובות.',async()=>{try{const r=await fnCall('secDecide',{op:'trust',id:x.id});toast(r&&r.requeued?'✓ השולח אושר. הקובץ יורד שוב מהמייל ויופיע כאן בקרוב':'✓ השולח אושר. קבצים הבאים ממנו ייקלטו')}catch(e){err(e)}finally{IV.at=0;IV.L=null;rerender()}},'אישור')};
@@ -1432,6 +1492,15 @@ ACT.secSpam=el=>{let x=null,it=null;if(el.dataset.x)x=ivX({dataset:{id:el.datase
  const a=ivFrom(x)||(it&&it.secF)||'',sid=x?x.id:it&&it.sec;if(!a)return toast('לא נמצאה כתובת המייל של השולח');
  secBlk(a,async()=>{/* דחייה כמו "דחה": ההוצאה הממתינה במכשיר – דרך inbDrop (מסמן דחייה ומדווח לשרת גם אם הרשת נפלה); כרטיס שעוד לא נלקח – דחייה בשרת */if(it&&typeof window.inbDrop==='function')window.inbDrop(it.id);else if(sid){try{await fnCall('secDecide',{op:'rej',id:sid})}catch(e){}}})};
 window.secSpamOk=()=>!(IV.L&&IV.L.br);
+/* 30.11.2026: כללי שולח ("לעשות ככה תמיד" אחרי "מה זה?" במייל) – צפייה ומחיקה */
+const SNDK={inv:'חשבונית / קבלה',promo:'פרסומת',ignore:'לא חשוב'};
+function ivSndH(){const B=IV.snd;if(B===undefined&&!IV.sndB){IV.sndB=1;fnCall('secMail',{op:'sndList'}).then(r=>{IV.snd=r}).catch(()=>{IV.snd=null}).finally(()=>{IV.sndB=0;rerender()})}
+ const L=B&&B.list||[];
+ return `<details class="card secivset" id="secIvSnd" style="margin-bottom:8px"${IV.so?' open':''}><summary>כללי שולח ("לעשות ככה תמיד")${L.length?' · '+L.length:''}</summary>
+ <p class="note" style="margin:4px 0 8px">מיילים חדשים משולח עם כלל מטופלים לבד: חשבונית / קבלה – הקבצים (או המייל עצמו כמסמך) נשלחים ל"חשבוניות שהתקבלו" וממתינים לאישורך; פרסומת – מסומנים כפרסומת; לא חשוב – מסומנים כטופלו. ספאם – ברשימת השולחים החסומים.</p>
+ ${B===null?'<p class="note" style="margin:8px 0 0">לא ניתן לטעון את הרשימה כרגע. <button type="button" class="chip" data-a="secSndRe" style="min-height:40px">נסה שוב</button></p>':B===undefined?'<p class="note" style="margin:8px 0 0">טוען…</p>':L.length?L.map(b=>`<div class="secrow" style="flex-wrap:wrap;align-items:center"><bdi dir="ltr" style="flex:1;min-width:160px;overflow-wrap:anywhere">${esc(b.a)}</bdi><small class="note">${esc(SNDK[b.k]||b.kL||b.k)}</small><button class="chip" data-a="secSndDel" data-v="${esc(b.a)}" style="min-height:40px">מחיקת הכלל</button></div>`).join(''):'<p class="note" style="margin:8px 0 0">אין כללי שולח. כלל נוסף רק באישור שלך, אחרי "מה זה?" על מייל.</p>'}</details>`}
+ACT.secSndRe=()=>{IV.snd=undefined;IV.so=1;rerender()};
+ACT.secSndDel=el=>{const a=el.dataset.v;IV.so=1;ask('למחוק את הכלל של '+a+'? מיילים חדשים ממנו ייכנסו כרגיל.',async()=>{try{IV.snd=await fnCall('secMail',{op:'sndDel',addr:a});toast('הכלל נמחק')}catch(e){err(e)}finally{rerender()}},'מחיקה')};
 ACT.secBlkRe=()=>{IV.blk=undefined;IV.bo=1;rerender()};
 FRM.secBlkAdd=f=>{const a=String(fd(f).addr||'').trim().toLowerCase();if(!/^[^\s@<>]+@[^\s@<>]+\.[a-z]{2,24}$/.test(a))return toast('כתובת מייל לא תקינה');IV.bo=1;secBlk(a)};
 ACT.secBlkDel=el=>{const a=el.dataset.v;IV.bo=1;ask('לבטל את החסימה של '+a+'? מיילים חדשים ממנו ייכנסו שוב. מיילים שכבר הועברו לאשפה נשארים שם (אפשר להחזיר אותם בג׳ימייל עד 30 יום).',async()=>{try{IV.blk=await fnCall('secMail',{op:'blkDel',addr:a});toast('החסימה בוטלה')}catch(e){err(e)}finally{rerender()}},'ביטול חסימה')};
@@ -2369,7 +2438,15 @@ ACT.secMlCNo=async el=>{const c=mlC(el.dataset.id);if(!c||c.st||c.busy)return;co
  c.busy=1;cxRe();try{if(mid)await fnCall('secPrefs',{op:'mlCard',mid,cid:c.id,st:'no'});c.busy=0;doneSt(c.id,'no')}catch(e){if(e&&e.reason==='not-found'){c.busy=0;doneSt(c.id,'gone')}else err(e)}finally{c.busy=0;cxRe()}};
 ACT.secMlCGo=el=>{const c=mlC(el.dataset.id);if(!c||!c.mail)return;closeDlg();X.set=0;X.edit=0;X.mrv=0;X.tab='mail';X.ml={f:X.ml&&X.ml.f||'all',list:null,cur:c.mail,card:null,clean:null};X.rep=null;go('sec')};
 
-window.__sec=X;
+window.__sec=X;window.__secNml={id:nmlId,end:nmlEnd,ask:nmlAskH};/* sec-th.js: "תטפלי בזה" */
 /* 22.11.2026: ל-sec-notif.js ("התראות מהטלפון") – הלשוניות, ופתיחת משימה באותו קוד בדיוק כמו אישור כרטיס משימה כאן (cxCreate) */
 window.__secTabs=TABS;window.__secCx={on:cxOn,create:cxCreate,staff:cxStaff,rvNow:cxRvNow,dueL:cxDueL,P:cxP};
+/* 30.11.2026: חזרה אחורה מתוך מסכי המשנה של המזכירה (הגדרות, "הכללים שלי") – לחץ החזרה בכותרת, כפתור החזרה של הטלפון והחלקה
+   חוזרים למסך הקודם של המזכירה, ולא יוצאים מהמזכירה. כך גם כניסה חוזרת למזכירה לא נפתחת שוב בהגדרות. חלון פתוח נסגר קודם (goBack המקורי) */
+if(typeof window.goBack==='function'){const g0=window.goBack;window.goBack=function(){
+ try{const d=document.getElementById('dlg');const busy=(d&&d.open)||(document.getElementById('viewer')&&!document.getElementById('viewer').hidden);
+  if(!busy&&cur().v==='sec'){if(X.mrv&&!X.set){ACT.secMrBack();return true}if(X.set){ACT.secSetX();window.scrollTo(0,0);return true}}}catch(e){}
+ return g0.apply(this,arguments)}}
+/* כפתור החזרה בכותרת מוצג תמיד בהגדרות וב"הכללים שלי" – גם כשהמזכירה נפתחה כמסך ראשון (אז render מסתיר אותו) */
+{const v0=V.sec;if(typeof v0==='function')V.sec=function(){const r=v0.apply(this,arguments);try{if(X.set||X.mrv)Promise.resolve().then(()=>{const b=document.getElementById('bk');if(b&&cur().v==='sec'&&(X.set||X.mrv))b.style.display=''})}catch(e){}return r}}
 })();
