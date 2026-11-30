@@ -503,6 +503,7 @@ async function dailyBiz(opts) {
   out.log = await delWhere(db, 'sec_log', c24);
   out.log += await delWhere(db, 'sec_mlog', c24); // 15.11.2026: יומן "נשלח לבד" – כמו sec_log, 24 חודשים
   out.inbox = await require('./secretary-wa')._core.shrinkOld(db, c12); // שלב 5: הודעות ווצאפ וטיוטות בנות יותר מ-12 חודשים – רק תקציר (9.5)
+  await require('./secretary-mrq')._core.idle(db, now).catch(() => 0); // 29.11.2026 (בקשות מנהלים): שיחת בירור בלי מענה 7 ימים – הופסקה + התראה
   const iv = await require('./secretary-inv')._core.retention(db, now); // שלב 7: עותק בתור של חשבונית שאושרה / קובץ שנדחה – 30 יום (9.5); תפיסה שלא הושלמה – 24 שעות (4.7)
   if (out.chat || out.notes || out.log || out.inbox || iv.purged) await db.collection('sec_log').doc().set(logData('', 'auto', 'retention', { note: 'chat=' + out.chat + ',notes=' + out.notes + ',log=' + out.log + ',inbox=' + out.inbox + (iv.purged ? ',inv=' + iv.purged : '') }));
   return out;

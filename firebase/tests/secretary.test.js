@@ -31,7 +31,7 @@ const MGR_FNS = ['secState', 'secConsent', 'secSetup'];
 const SA_FNS = ['secAdminGet', 'secAdminSetCfg', 'secAdminReadChat'];
 const ALL_FNS = MGR_FNS.concat(SA_FNS);
 // כל אוספי sec_* (מסמך לדוגמה בכל אחד) – לבדיקת חסימה ברמת החוקים
-const SAMPLE = ['sec_cfg/main', 'sec_cfg/cap', 'sec_chat/' + M1 + '/m/x1', 'sec_in/i1', 'sec_draft/d1', 'sec_inv/v1', 'sec_inv/v1/p/0', 'sec_facts/f1', 'sec_rules/r1', 'sec_cal/c1', 'sec_mirror/m', 'sec_rep/r1', 'sec_log/l1', 'sec_usage/2026-11', 'sec_facts_sensitive/s1', 'sec_note/' + M1 + '/n/x1', 'sec_snd/972500000001', 'sec_clean/c1', 'sec_gcal/' + M1 + '__c1', 'sec_learn/l1', 'sec_mrule/x1', 'sec_mlog/x1', 'sec_cmt/x1', 'sec_cmtq/x1', 'sec_perm/' + M1, 'sec_th/x1', 'sec_crule/x1', 'sec_fcard/main', 'sec_form/x1'];  // sec_mrule, sec_mlog – "תגובה למזכירה" (15.11.2026; שרת בלבד) // sec_learn – מענה אוטומטי למייל (שרת בלבד); sec_snd – שלב 5 (כרטיס שולח בווצאפ; שרת בלבד); sec_clean, sec_gcal – שלב 6 (רשימות ניקוי ומיפוי יומן Google; שרת בלבד)
+const SAMPLE = ['sec_cfg/main', 'sec_cfg/cap', 'sec_chat/' + M1 + '/m/x1', 'sec_in/i1', 'sec_draft/d1', 'sec_inv/v1', 'sec_inv/v1/p/0', 'sec_facts/f1', 'sec_rules/r1', 'sec_cal/c1', 'sec_mirror/m', 'sec_rep/r1', 'sec_log/l1', 'sec_usage/2026-11', 'sec_facts_sensitive/s1', 'sec_note/' + M1 + '/n/x1', 'sec_snd/972500000001', 'sec_clean/c1', 'sec_gcal/' + M1 + '__c1', 'sec_learn/l1', 'sec_mrule/x1', 'sec_mlog/x1', 'sec_cmt/x1', 'sec_cmtq/x1', 'sec_perm/' + M1, 'sec_th/x1', 'sec_crule/x1', 'sec_fcard/main', 'sec_form/x1', 'sec_mrq/r1', 'sec_mrq/r1/m/1'];  // sec_mrule, sec_mlog – "תגובה למזכירה" (15.11.2026; שרת בלבד) // sec_learn – מענה אוטומטי למייל (שרת בלבד); sec_snd – שלב 5 (כרטיס שולח בווצאפ; שרת בלבד); sec_clean, sec_gcal – שלב 6 (רשימות ניקוי ומיפוי יומן Google; שרת בלבד)
 const CONSENTED = (ver) => ({ cv: ver, ca: 1 });
 
 async function seed(o) {
@@ -270,6 +270,18 @@ describe('מצב "מנהל ראשי בלבד" (6) – נאכף בשרת ובחו
   });
 });
 
+describe('מתג שיחות הבירור עם מנהלים (סבב 4): רק מנהל־על משנה', () => {
+  beforeEach(async () => { await seed({ consent: [M1, SUPADM] }); await prep((d) => d.doc('users/' + SUPADM).set({ bizId: A, role: 'admin', active: true, bizStatus: 'active', email: SUPADM + '@x.invalid' })); });
+  it('מנהל עסק – נדחה ובלי שינוי; מנהל־על – עובד; secState: edit לפי מנהל־על', async () => {
+    assert.equal((await call('secPrefs', M1, { op: 'mrqOn', on: true })).reason, 'super-only');
+    assert.equal((await call('secPrefs', E1, { op: 'mrqOn', on: true })).status, 'PERMISSION_DENIED');
+    assert.equal((await call('secPrefs', SUPADM, { op: 'mrqOn', on: 'yes' })).reason, 'bad-input');
+    assert.equal((await call('secPrefs', SUPADM, { op: 'mrqOn', on: true })).status, 'OK');
+    const st1 = await call('secState', M1, {}), st2 = await call('secState', SUPADM, {});
+    assert.deepEqual([st1.result.mrq.on, st1.result.mrq.edit, st2.result.mrq.on, st2.result.mrq.edit], [true, false, true, true]);
+  });
+});
+
 describe('הגדרות מנהל־על: תקרה, מתג שכר, ניתוח עובדים; רישום ב-audit וב-sec_log', () => {
   beforeEach(() => seed({ consent: [M1] }));
   it('שמירה ובדיקות קלט', async () => {
@@ -304,7 +316,7 @@ describe('הגדרות מנהל־על: תקרה, מתג שכר, ניתוח עו�
 });
 
 describe('מנהל־על כמשתמש במזכירה, ועסק מושהה', () => {
-  beforeEach(() => seed({ consent: [M1, SUPADM] }));
+  beforeEach(async () => { await seed({ consent: [M1, SUPADM] }); await prep((d) => d.doc('users/' + SUPADM).set({ bizId: A, role: 'admin', active: true, bizStatus: 'active', email: SUPADM + '@x.invalid' })); });
   it('מנהל־על שאינו מנהל של העסק – לא משתמש במזכירה של העסק', async () => {
     assert.equal((await call('secState', SUPER, { bizId: A })).reason, 'not-biz-admin');
     assert.equal((await call('secConsent', SUPER, { bizId: A, ver: SEC.CONSENT_VER, ok: true })).reason, 'not-biz-admin');

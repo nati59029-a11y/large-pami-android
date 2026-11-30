@@ -647,7 +647,7 @@ async function staffWa(db, id, x, o, text, lang, flags, tr) {
   if (!r.handled) return null;
   if (img && !r.att && !r.sent) return null; // צילום שלא צורף (למשל כבר יש IMG_MAX) – לזרימה הקיימת (תור החשבוניות), לא לאיבוד
   const b = db.batch();
-  b.update(db.doc('sec_in/' + id), Object.assign({ st: r.sent ? 'replied' : 'done', cls: 'other', lang, flags: flags.concat(['staff']).concat(img ? ['file'] : []), stf: r.kind }, tr ? { tr } : {}, r.item ? (r.kind === 'reqW' ? { ar: r.item } : { appq: r.item }) : {}));
+  b.update(db.doc('sec_in/' + id), Object.assign({ st: r.sent ? 'replied' : 'done', cls: 'other', lang, flags: flags.concat(['staff']).concat(img ? ['file'] : []), stf: r.kind }, tr ? { tr } : {}, r.item ? (r.kind === 'reqW' ? { ar: r.item } : r.kind === 'mrq' ? { mr: r.item } : { appq: r.item }) : {}));
   b.set(db.collection('sec_log').doc(), wlog('', 'sec', 'staff', { tgt: id, note: r.kind + (r.sent ? ':sent' : '') }));
   await b.commit();
   return { staff: r.kind, item: r.item || '', sent: !!r.sent };
@@ -1176,4 +1176,4 @@ exports.secSend = onCall({ secrets: [WA_ACCESS_TOKEN, WT.WA_TOK_KEY] }, wrap('se
 exports.secWaCfg = onCall(wrap('secWaCfg', secWaCfg));
 exports.secAdminWa = onCall(wrap('secAdminWa', secAdminWa));
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { handleHook, ingest, work, workIn, sendAuto, appqReply, WA_ACCESS_TOKEN, secSend, secInbox, shrinkOld, requeue, REQ_MAX, waCfgOf, syncRoute, autoStop, MGR_TOOLS, IN_SYS, notifyMgrs, pubInfo, staffNames, tryMrAutoWa, redraft } }); // notifyMgrs, pubInfo, staffNames – גם לשלב 6 (secretary-google.js)
+Object.defineProperty(exports, '_core', { enumerable: false, value: { handleHook, ingest, work, workIn, sendAuto, appqReply, WA_ACCESS_TOKEN, secSend, secInbox, shrinkOld, requeue, REQ_MAX, waCfgOf, syncRoute, autoStop, MGR_TOOLS, IN_SYS, notifyMgrs, pubInfo, staffNames, tryMrAutoWa, redraft, withCost } }); // notifyMgrs, pubInfo, staffNames – גם לשלב 6 (secretary-google.js)
