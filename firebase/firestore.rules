@@ -264,6 +264,14 @@ service cloud.firestore {
       return (!d.keys().hasAny(['mn']) || (d.mn is list && d.mn.size() <= 20))
         && (!d.keys().hasAny(['rq']) || d.rq == true);
     }
+    // הודעה מתוזמנת: grpSch/{id} = { gid, by, byN, txt, at, t } – השרת (grpSch) שולח כשמגיע at (עד 31 יום קדימה)
+    function schOk(d) {
+      return d.keys().hasAll(['gid', 'by', 'byN', 'txt', 'at', 't']) && d.keys().hasOnly(['gid', 'by', 'byN', 'txt', 'at', 't'])
+        && d.gid is string && d.gid.matches('^[A-Za-z0-9_-]{1,128}$') && d.by == request.auth.uid
+        && d.byN is string && d.byN.size() <= 100 && isMyName(d.byN)
+        && d.txt is string && d.txt.size() > 0 && d.txt.size() <= 2000
+        && d.at is int && d.at > request.time.toMillis() && d.at <= request.time.toMillis() + 2678400000 && nowOk(d.t);
+    }
     // מצב קריאה: { t, mu (רק false), d, u, n } – כולם רשות.
     function rOk(d) {
       return d.keys().hasOnly(['t', 'mu', 'd', 'u', 'n', 'h'])
@@ -893,6 +901,14 @@ service cloud.firestore {
       }
     }
 
+    match /grpSch/{sid} {
+      function sg() { return get(/databases/$(database)/documents/grp/$(request.resource.data.gid)).data; }
+      allow read: if resource.data.by == request.auth.uid;
+      allow create: if lpW() && (schOk(nw()) && exists(/databases/$(database)/documents/grp/$(request.resource.data.gid))
+        && (isManager() || (isActiveEmployee() && request.auth.uid in sg().mem && sg().get('ao', false) != true)));
+      allow update: if false;
+      allow delete: if resource.data.by == request.auth.uid;
+    }
     // ---------- נוכחות (pres) ויומן שימוש (act) – 23.11.2026 ----------
     match /pres/{uid} {
       allow read: if isStaff();
@@ -2509,6 +2525,14 @@ service cloud.firestore {
         }
       }
 
+      match /grpSch/{sid} {
+        function sg() { return get(/databases/$(database)/documents/b/$(bizId)/grp/$(request.resource.data.gid)).data; }
+        allow read: if feat('groups') && resource.data.by == request.auth.uid;
+        allow create: if feat('groups') && (schOk(nw()) && exists(/databases/$(database)/documents/b/$(bizId)/grp/$(request.resource.data.gid))
+          && (bMgr() || (bEmp() && request.auth.uid in sg().mem && sg().get('ao', false) != true)));
+        allow update: if false;
+        allow delete: if feat('groups') && resource.data.by == request.auth.uid;
+      }
       // ---------- נוכחות (pres) ויומן שימוש (act) – 23.11.2026 – העתק של הכלל בשורש (בלי מתג תוספת), עם התפקידים של העסק ----------
       match /pres/{uid} {
         allow read: if bStaff();
