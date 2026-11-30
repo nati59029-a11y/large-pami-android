@@ -427,3 +427,26 @@ describe('דף אכיל – טיוטה משולבת מהמייל', () => {
     assert.deepEqual(EC.mkPdf([pg]), EC.mkPdf(pg));
   });
 });
+
+// תיקון סבב 1 (בודק): תקרת הטיוטה – עד 20 דפים ועד 300 צורות בדף, כדי שהיא תמיד תיפתח מחדש
+describe('דף אכיל – תקרת הטיוטה המשולבת', () => {
+  const round = (D) => {
+    const st = { name: 't', k: 'mx', cu: { sh: 'c', w: 50, h: 50 }, ds: D.ds.map((x) => Object.assign(EC.newD(0), { im: x.f, x: x.x, y: x.y })), slots: D.mx.sd.map((d) => ({ d })), gi: 0, imgs: [{ id: 'i1', name: 'a', w: 1000, h: 1000, cap: 4000 }], mx: D.mx };
+    return EC.projUnpack(EC.projPack(st));
+  };
+  it('400 עיגולים של 1–1.1 ס"מ → לא יותר מ-300 בדף; אחרי שמירה ופתיחה – עדיין mx', () => {
+    const D = EC.draft([{ f: 0, sh: 'c', w: 10, h: 10, n: 200 }, { f: 0, sh: 'c', w: 11, h: 11, n: 200 }], [{ w: 1000, h: 1000 }]);
+    assert.ok(D.mx.pages.every((p) => p.slots.length <= EC.MXS)); assert.equal(D.mx.sd.length, 400);
+    const u = round(D); assert.equal(u.k, 'mx'); assert.equal(u.slots.length, 400);
+  });
+  it('20 פריטים × 200 עיגולים של 5 ס"מ → עד 20 דפים, השאר באזהרה "כמות גדולה – לבדוק"; הטיוטה המרבית נפתחת מחדש', () => {
+    const D = EC.draft(Array.from({ length: 20 }, () => ({ f: 0, sh: 'c', w: 50, h: 50, n: 200 })), [{ w: 1000, h: 1000 }]);
+    assert.ok(D.mx.pages.length <= EC.MXP && D.mx.pages.length >= 1);
+    assert.ok(D.mx.warn.some((t) => /כמות גדולה/.test(t)));
+    const u = round(D); assert.equal(u.k, 'mx'); assert.equal(u.mx.pages.length, D.mx.pages.length);
+  });
+  it('פריט שהשרת סימן many – לא נארז, באזהרה', () => {
+    const D = EC.draft([{ f: 0, sh: 'c', w: 80, h: 80, n: 10 }, { f: 0, sh: 'c', w: 50, h: 50, n: 200, many: true }], [{ w: 1000, h: 1000 }]);
+    assert.equal(D.mx.sd.length, 10); assert.ok(D.mx.warn.some((t) => /כמות גדולה/.test(t)));
+  });
+});

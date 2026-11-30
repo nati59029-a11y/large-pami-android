@@ -72,6 +72,7 @@ const TEXT_MAX = 4000;          // טקסט מייל שנשמר
 const SUBJ_MAX = 200;
 const RESP_MAX = 2 * 1024 * 1024; // תשובה מ-Google
 const ATT_RESP_MAX = 16 * 1024 * 1024; // הורדת קובץ מצורף: עד 10MB (MAX_FILE) אחרי קידוד base64 (×1.34) ועטיפת JSON
+const ATT_BIG_MAX = 36 * 1024 * 1024;  // 30.11 (דף אכיל מהמייל): תמונה עד 25MB (מוקטנת בשרת) – רק כשהקורא מבקש במפורש
 const ATT_TIMEOUT = 15000; // ברירת מחדל כמו כל פנייה; מייל ישן (histInvStep) – 30 שניות
 const OUT_DAY = 200;            // מיילים יוצאים ליום לעסק
 const CLEAN_MAX = 500;          // פריטים ברשימת ניקוי אחת
@@ -516,7 +517,7 @@ function client(u, at) {
     meta: async (id) => (await call('GET', gm + '/messages/' + enc(id) + '?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=Reply-To&metadataHeaders=List-Unsubscribe&metadataHeaders=Content-Type&metadataHeaders=Authentication-Results&metadataHeaders=List-Id&metadataHeaders=Precedence&metadataHeaders=Auto-Submitted')).j || {},
     // שלב 7: מבנה המייל בלבד (שמות ומזהי הקבצים, בלי תוכן) – למייל גדול שיש בו קבצים מצורפים; והורדת קובץ מצורף אחד
     struct: async (id) => (await call('GET', gm + '/messages/' + enc(id) + '?format=full&fields=' + enc('id,payload(mimeType,filename,body(attachmentId,size),parts(mimeType,filename,body(attachmentId,size),parts(mimeType,filename,body(attachmentId,size),parts(mimeType,filename,body(attachmentId,size)))))'))).j || {},
-    att: async (id, attId, to) => (await call('GET', gm + '/messages/' + enc(id) + '/attachments/' + enc(attId), null, null, { to: to || ATT_TIMEOUT, max: ATT_RESP_MAX })).j || {},
+    att: async (id, attId, to, max) => (await call('GET', gm + '/messages/' + enc(id) + '/attachments/' + enc(attId), null, null, { to: to || ATT_TIMEOUT, max: Math.min(Math.max(Number(max) || 0, ATT_RESP_MAX), ATT_BIG_MAX) })).j || {},
     full: async (id) => (await call('GET', gm + '/messages/' + enc(id) + '?format=full')).j || {},
     list: async (q, pageToken, max) => (await call('GET', gm + '/messages?' + form(Object.assign({ maxResults: String(max || 500), includeSpamTrash: 'true', q: (q ? q + ' ' : '') + '-in:trash' }, pageToken ? { pageToken } : {})))).j || {},
     // שלב ג (0ב): השרשור – רק מזהים, תוויות ותאריכים (format=minimal, בלי תוכן)

@@ -171,3 +171,30 @@ describe('דף אכיל מהמייל – הקטנת תמונה בשרת (sharp)'
     assert.equal(await C.shrink(Buffer.from('<html>not an image</html>'), 4000), null);
   });
 });
+
+// תיקון סבב 1 (בודק): חתימת הקובץ לפני ההקטנה; תקרת הטיוטה בשרת
+describe('דף אכיל מהמייל – תיקון סבב 1', () => {
+  const C = require('../functions/edb-mail.js')._core;
+  const sharp = require(require.resolve('sharp', { paths: [require('node:path').join(__dirname, '../functions')] }));
+  it('חתימת קובץ: JPEG / PNG / WEBP בלבד, לפי התוכן; TIFF / GIF בשם .jpg – נדחים (גם ב-shrink)', async () => {
+    const tif = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#f00' } }).tiff().toBuffer();
+    const gif = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#f00' } }).gif().toBuffer();
+    const jpg = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#f00' } }).jpeg().toBuffer();
+    const png = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#f00' } }).png().toBuffer();
+    const webp = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#f00' } }).webp().toBuffer();
+    assert.equal(E.imgMagic(tif), ''); assert.equal(E.imgMagic(gif), ''); assert.equal(E.imgMagic(Buffer.from('<html>' + 'x'.repeat(40))), '');
+    assert.equal(E.imgMagic(jpg), 'image/jpeg'); assert.equal(E.imgMagic(png), 'image/png'); assert.equal(E.imgMagic(webp), 'image/webp');
+    assert.equal(await C.shrink(tif, 4000), null, 'TIFF – לא מפוענח'); assert.equal(await C.shrink(gif, 4000), null, 'GIF – לא מפוענח');
+    assert.ok(await C.shrink(jpg, 4000));
+  });
+  it('תקרת הטיוטה: מעבר ל-20 דפים → הפריט מסומן many, st: check, "כמות גדולה – לבדוק"', () => {
+    const T = JSON.stringify({ files: [{ i: 0, fit: true }], items: Array.from({ length: 20 }, () => ({ f: 0, sh: 'c', w: 5, n: 200 })) });
+    const p = E.parsePlan(T, [0]);
+    assert.equal(p.st, 'check');
+    const ok = p.items.filter((x) => !x.many), many = p.items.filter((x) => x.many);
+    assert.ok(ok.length >= 1 && many.length >= 1);
+    assert.ok(ok.reduce((a, x) => a + x.n * 53 * 53, 0) <= 20 * 203 * 290);
+    assert.ok(p.miss.some((m) => m.includes(E.MANY)));
+    assert.equal(E.parsePlan(JSON.stringify({ items: [{ f: 0, sh: 'c', w: 8, n: 10 }] }), [0]).st, 'ok', 'הזמנה רגילה – לא מושפעת');
+  });
+});

@@ -196,7 +196,7 @@ const calId=c=>{c=calNorm(c);return c.sx===1&&c.sy===1&&c.ox===0&&c.oy===0};
 // "פתח לעריכה": החלק של הדף שבתוך השוליים (5 מ"מ מכל צד) – בפריסת "A4 מלא" הוא חוזר לאותו מקום ובאותו גודל
 function albCrop(w,h){const x=Math.round(w*PG.m/PG.w),y=Math.round(h*PG.m/PG.h);return{x,y,w:Math.max(1,w-2*x),h:Math.max(1,h-2*y)}}
 /* ---------- 30.11.2026: טיוטה לפי הוראות המייל ---------- */
-const SHS=['c','s','r'];
+const SHS=['c','s','r'],MXP=20,MXS=300; // תקרת הטיוטה: עד 20 דפים, עד 300 צורות בדף (כמו mxNorm – אחרת הטיוטה לא תיפתח מחדש)
 // אריזת מדפים: items [{sh,w,h,n}] (מ"מ; עיגול / ריבוע – h=w). החתיכות ממוינות לפי גובה יורד, שורה אחרי שורה בתוך השטח המותר (200×287) עם רווח PG.g
 // (מכסה את הגלישה 1.5 מ"מ מכל צד); מלבן שלא נכנס – מסובב 90° אם כך הוא נכנס (rot); דף חדש כשאין מקום. כל שורה ממורכזת לרוחב.
 // מחזיר {pages:[{slots:[{x,y,w,h,sh,item,rot?}]}], over:[אינדקסים של פריטים שלא נכנסים / לא תקינים], lb (מספר הדפים המינימלי לפי שטח)}
@@ -207,9 +207,9 @@ function pack(items){const W=PG.w-2*PG.m,H=PG.h-2*PG.m,g=PG.g,e=1e-9,P=[],over=[
   for(let k=0;k<n;k++)pcs.push({w:pw,h:ph,sh,item:i,rot});area+=n*(pw+g)*(ph+g)});
  pcs.sort((a,b)=>b.h-a.h||b.w-a.w||a.item-b.item);
  for(const q of pcs){let done=false;
-  for(const p of P){for(const r of p.rows)if(q.h<=r.h+e&&r.x+q.w<=W+e){r.list.push({q,x:r.x});r.x+=q.w+g;done=true;break}
-   if(done)break;if(p.y+q.h<=H+e){p.rows.push({y:p.y,h:q.h,x:q.w+g,list:[{q,x:0}]});p.y+=q.h+g;done=true;break}}
-  if(!done)P.push({rows:[{y:0,h:q.h,x:q.w+g,list:[{q,x:0}]}],y:q.h+g})}
+  for(const p of P){if(p.n>=MXS)continue;for(const r of p.rows)if(q.h<=r.h+e&&r.x+q.w<=W+e){r.list.push({q,x:r.x});r.x+=q.w+g;done=true;break}
+   if(!done&&p.y+q.h<=H+e){p.rows.push({y:p.y,h:q.h,x:q.w+g,list:[{q,x:0}]});p.y+=q.h+g;done=true}if(done){p.n++;break}}
+  if(!done)P.push({n:1,rows:[{y:0,h:q.h,x:q.w+g,list:[{q,x:0}]}],y:q.h+g})}
  const pages=P.map(p=>({slots:p.rows.flatMap(r=>{const dx=(W-(r.x-g))/2;return r.list.map(o=>Object.assign({x:PG.m+dx+o.x,y:PG.m+r.y+(r.h-o.q.h)/2,w:o.q.w,h:o.q.h,sh:o.q.sh,item:o.q.item},o.q.rot?{rot:1}:{}))})}));
  return{pages,over,lb:pcs.length?Math.ceil(area/((W+g)*(H+g))-1e-6):0}}
 // מרכוז על הדמות: box [ymin,xmin,ymax,xmax] (0–1000) בתמונה iw×ih שממלאת (cover, זום 1) משבצת sw×sh → {x,y} (ההזזה של העיצוב, ביחס למשבצת).
@@ -224,15 +224,19 @@ function draft(items,imgs){const ok=[],ref=[],warn=[],L=Array.isArray(items)?ite
  L.forEach((it,i)=>{const sh=it&&SHS.includes(it.sh)?it.sh:'',w=+(it&&it.w),h=sh==='r'?+(it&&it.h):w,n=Math.trunc(+(it&&it.n)),q=it&&typeof it.q==='string'&&it.q.trim()?'"'+it.q.trim().slice(0,80)+'"':'פריט '+(i+1);
   if(!sh||!(w>0)||!(h>0)||!(n>=1&&n<=200)){warn.push(q+' – חסר פרט (צורה / מידה / כמות) – לבדוק');return}
   const im=Number.isInteger(it.f)?I[it.f]:null;if(!im||!(im.w>0&&im.h>0)){warn.push(q+' – לא ברור לאיזו תמונה (או שזה קובץ PDF) – לבדוק');return}
+  if(it.many){warn.push(q+' – כמות גדולה – לבדוק');return}
   ok.push({sh,w,h,n});ref.push(i)});
- const P=pack(ok);P.over.forEach(k=>{const it=ok[k];warn.push(cmT(it.sh,it.w,it.h)+' – לא נכנס בדף A4 (עד 20×28.7 ס"מ) – לברר עם הלקוחה')});
+ // תקרה: פריט שמעביר את הטיוטה מעל 20 דפים – לא נארז ("כמות גדולה – לבדוק")
+ let P=pack(ok);if(P.pages.length>MXP){const keep=[];for(let k=0;k<ok.length;k++){keep.push(k);if(pack(keep.map(x=>ok[x])).pages.length>MXP){keep.pop();const it=L[ref[k]];warn.push((it&&typeof it.q==='string'&&it.q.trim()?'"'+it.q.trim().slice(0,80)+'"':cmT(ok[k].sh,ok[k].w,ok[k].h))+' – כמות גדולה (יותר מ-'+MXP+' דפים) – לבדוק')}}
+  const ok2=keep.map(x=>ok[x]),ref2=keep.map(x=>ref[x]);ok.length=0;ref.length=0;ok.push(...ok2);ref.push(...ref2);P=pack(ok)}
+ P.over.forEach(k=>{const it=ok[k];warn.push(cmT(it.sh,it.w,it.h)+' – לא נכנס בדף A4 (עד 20×28.7 ס"מ) – לברר עם הלקוחה')});
  const ds=[],map={},sd=[];
  const pages=P.pages.map(p=>({slots:p.slots.map(q=>{if(map[q.item]==null){map[q.item]=ds.length;const f=L[ref[q.item]].f,im=I[f],c=q.rot?{x:0,y:0}:focus(im.box,im.w,im.h,q.w,q.h);ds.push({f,x:c.x,y:c.y,rot:q.rot?90:0})}
   sd.push(map[q.item]);return{x:q.x,y:q.y,w:q.w,h:q.h,sh:q.sh}})}));
  return{mx:{pages,sd,warn:warn.slice(0,10)},ds}}
 // mx מהמכשיר (רשומת פרויקט) → נקי, או null: עד 20 דפים, עד 300 משבצות בדף, כל משבצת בתוך הדף, sd – עיצוב תקין לכל משבצת
-function mxNorm(mx,nds){if(!mx||typeof mx!=='object'||!Array.isArray(mx.pages)||!mx.pages.length||mx.pages.length>20)return null;const out=[];
- for(const p of mx.pages){const S0=p&&Array.isArray(p.slots)?p.slots:null;if(!S0||!S0.length||S0.length>300)return null;const sl=[];
+function mxNorm(mx,nds){if(!mx||typeof mx!=='object'||!Array.isArray(mx.pages)||!mx.pages.length||mx.pages.length>MXP)return null;const out=[];
+ for(const p of mx.pages){const S0=p&&Array.isArray(p.slots)?p.slots:null;if(!S0||!S0.length||S0.length>MXS)return null;const sl=[];
   for(const q of S0){const x=+(q&&q.x),y=+(q&&q.y),w=+(q&&q.w),h=+(q&&q.h),sh=q&&SHS.includes(q.sh)?q.sh:'';
    if(!sh||![x,y,w,h].every(isFinite)||w<5||h<5||x<0||y<0||x+w>PG.w+1e-6||y+h>PG.h+1e-6)return null;sl.push({x,y,w,h,sh})}out.push({slots:sl})}
  const N=out.reduce((a,p)=>a+p.slots.length,0),sd=Array.isArray(mx.sd)?mx.sd.slice(0,N):[];if(sd.length!==N||!sd.every(d=>Number.isInteger(d)&&d>=0&&(nds==null||d<nds)))return null;
@@ -241,7 +245,7 @@ function mxNorm(mx,nds){if(!mx||typeof mx!=='object'||!Array.isArray(mx.pages)||
 function mxLay(mx,p,sel){const P=mx&&Array.isArray(mx.pages)?mx.pages:[],pi=clamp(Math.trunc(+p)||0,0,Math.max(0,P.length-1));let j0=0;for(let i=0;i<pi;i++)j0+=P[i].slots.length;
  const slots=(P[pi]?P[pi].slots:[]).map((q,i)=>({x:q.x,y:q.y,w:q.w,h:q.h,sh:q.sh,j:j0+i})),s=slots.find(q=>q.j===sel)||slots[0]||{w:0,h:0,sh:'c'};
  return{k:'mx',p:pi,np:P.length,N:P.reduce((a,q)=>a+q.slots.length,0),j0,n:slots.length,slots,shape:s.sh,w:s.w,h:s.h}}
-const API={PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
+const API={PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
 root.EdbCore=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined')return;

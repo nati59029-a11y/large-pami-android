@@ -35,7 +35,9 @@ const sharp = () => SHARP || (SHARP = require('sharp')); // עצלן – רק כ
 // הקטנת תמונה (גם סיבוב לפי EXIF): צד ארוך עד px, JPEG. מחזיר { buf, w, h } או null (לא תמונה / נכשל)
 async function shrink(buf, px, q) {
   try {
-    const r = await sharp()(buf, { limitInputPixels: 2.7e8 }).rotate().resize({ width: px, height: px, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: q || 90 }).toBuffer({ resolveWithObject: true });
+    const S = sharp(), m = await S(buf, { limitInputPixels: 1.2e8 }).metadata(); // בדיקה שנייה: רק JPEG / PNG / WEBP (גם אחרי חתימת הקובץ)
+    if (!m || !['jpeg', 'png', 'webp'].includes(m.format)) return null;
+    const r = await S(buf, { limitInputPixels: 1.2e8 }).rotate().resize({ width: px, height: px, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: q || 90 }).toBuffer({ resolveWithObject: true });
     return r && r.data && r.data.length ? { buf: r.data, w: r.info.width, h: r.info.height } : null;
   } catch (e) { return null; }
 }
@@ -136,9 +138,9 @@ async function workIn(id, o) {
     let tot = 0;
     for (const a of cand.atts) {
       let buf = null, big = null;
-      try { const j = await c.att(x.gid, a.id, 30000); buf = Buffer.from(String(j.data || '').replace(/-/g, '+').replace(/_/g, '/'), 'base64'); } catch (e) { logger.warn('edb-mail: attachment download failed', { reason: why(e) }); continue; }
+      try { const bg = edb && a.size > EM.FILE_MAX, j = await c.att(x.gid, a.id, bg ? 60000 : 30000, bg ? 36 * 1024 * 1024 : 0); buf = Buffer.from(String(j.data || '').replace(/-/g, '+').replace(/_/g, '/'), 'base64'); } catch (e) { logger.warn('edb-mail: attachment download failed', { reason: why(e) }); continue; }
       // 30.11: תמונה גדולה (רק במייל "דף אכיל", עד 25MB) – מוקטנת לפני כל בדיקה, ונשמרת המוקטנת. PDF גדול – לא (נחסם ב-inspect)
-      if (edb && buf.length > EM.FILE_MAX && buf.length <= EM.BIG_MAX && a.mime !== 'application/pdf') { big = await shrink(buf, EM.CAP_PX, 90); if (!big) continue; buf = big.buf; }
+      if (edb && buf.length > EM.FILE_MAX && buf.length <= EM.BIG_MAX && a.mime !== 'application/pdf') { if (!EM.imgMagic(buf)) continue; big = await shrink(buf, EM.CAP_PX, 90); if (!big) continue; buf = big.buf; } // חתימה לפני כל פענוח; inspect – שוב על התוצאה
       const chk = SI.inspect(buf); // גודל, חתימת הקובץ, PDF מוצפן / עם פקודות – נחסם
       if (!chk.ok || !EM.MIMES.includes(chk.mime)) continue;
       // עותק קטן למזכירה (תמונה); לא נוצר – הקובץ עצמו. מעבר לסך AI_MAX – הקובץ לא נשלח לבדיקה (במייל "דף אכיל" – נשמר בכל זאת)

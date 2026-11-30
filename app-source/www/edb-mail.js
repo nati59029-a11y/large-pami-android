@@ -25,7 +25,7 @@ function norm(x){if(!x||typeof x.id!=='string')return null;
 function boxOf(b){if(!Array.isArray(b)||b.length!==4)return null;const v=b.map(Number);return v.every(n=>Number.isInteger(n)&&n>=0&&n<=1000)&&v[0]<v[2]&&v[1]<v[3]?v:null}
 function planOf(p,nf){if(!p||typeof p!=='object'||!['ok','check','ask'].includes(p.st)||!Array.isArray(p.items))return null;
  const num=(v,a,b)=>typeof v==='number'&&isFinite(v)&&v>=a&&v<=b?v:undefined;
- const items=p.items.slice(0,20).map(it=>{it=it&&typeof it==='object'?it:{};return{f:Number.isInteger(it.f)&&it.f>=0&&it.f<nf?it.f:undefined,sh:['c','s','r'].includes(it.sh)?it.sh:undefined,w:num(it.w,10,1000),h:num(it.h,10,1000),n:Number.isInteger(it.n)?num(it.n,1,200):undefined,q:str(it.q,80)}});
+ const items=p.items.slice(0,20).map(it=>{it=it&&typeof it==='object'?it:{};return{f:Number.isInteger(it.f)&&it.f>=0&&it.f<nf?it.f:undefined,sh:['c','s','r'].includes(it.sh)?it.sh:undefined,w:num(it.w,10,1000),h:num(it.h,10,1000),n:Number.isInteger(it.n)?num(it.n,1,200):undefined,q:str(it.q,80),many:it.many===true}});
  return items.length?{st:p.st,items}:null}
 const dec=d=>Object.assign({id:idOf(d)},Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,fvj(v)])));
 const fld=o=>{const f={};for(const k in o){const v=o[k];f[k]=typeof v==='number'?{integerValue:String(Math.round(v))}:{stringValue:String(v)}}return f};
@@ -82,7 +82,7 @@ const cmS=mm=>(Math.round(mm)/10).toFixed(1).replace(/\.0$/,'');
 const itTxt=it=>{const sz=it.w==null?'מידה לא ברורה':it.sh==='r'?(it.h==null?'מידה לא ברורה':cmS(it.w)+'×'+cmS(it.h)+' ס"מ'):cmS(it.w)+' ס"מ';return (it.n!=null?it.n+' × ':'? × ')+(it.sh==='c'?'עיגול':it.sh==='s'?'ריבוע':it.sh==='r'?'מלבן':'צורה לא ברורה')+' '+sz};
 function planBox(x){const p=x.plan;
  return `<div style="margin-top:8px;padding:10px 12px;border-radius:10px;border:2px solid var(--acc)"><b>ההוראות שנמצאו במייל:</b><ul style="margin:4px 0 0;padding-inline-start:20px">${p.items.map(it=>`<li>${esc(itTxt(it))}</li>`).join('')}</ul>
-${p.st==='check'?'<div style="color:#e6a21a;font-weight:700;margin-top:4px">⚠ חסרים פרטים – לבדוק לפני ההדפסה</div>':p.st==='ask'?'<div style="color:#e6a21a;font-weight:700;margin-top:4px">⚠ יש מידה שלא נכנסת בדף A4 – לברר עם הלקוחה</div>':''}
+${p.items.some(it=>it.many)?'<div style="color:#e0483e;font-weight:700;margin-top:4px">⚠ ההזמנה גדולה מדי – לבדוק (יותר מ-20 דפים)</div>':''}${p.st==='check'?'<div style="color:#e6a21a;font-weight:700;margin-top:4px">⚠ חסרים פרטים – לבדוק לפני ההדפסה</div>':p.st==='ask'?'<div style="color:#e6a21a;font-weight:700;margin-top:4px">⚠ יש מידה שלא נכנסת בדף A4 – לברר עם הלקוחה</div>':''}
 <button class="btn w" data-a="edbmDraft" data-v="${esc(x.id)}" style="margin-top:8px;min-height:52px;font-size:1.1rem">פתח טיוטה מוכנה</button></div>`}
 async function list(){const H3='<h3>דפים אכילים מהמייל</h3>';dlg(H3+'<p class="note">טוען…</p>');
  try{await load()}catch(e){if(!M.L.length){dlg(H3+`<p class="note">${e&&e.offline?'אין חיבור לאינטרנט – הקבצים נמצאים בענן.':'הרשימה לא נטענה.'}</p><button class="btn g w" data-a="closeDlg">סגירה</button>`);return}}

@@ -15,6 +15,16 @@ const BIG_MAX = 25 * 1024 * 1024; // 30.11: במייל "דף אכיל" – תמ�
 const CAP_PX = 4000;             // צד ארוך של תמונה מוקטנת (כמו CAP של מסך ההדפסה)
 const AI_PX = 1600;              // צד ארוך של העותק שנשלח למזכירה
 const AREA = { w: 200, h: 287 }; // שטח ההדפסה בדף A4 (שוליים 5 מ"מ – PG במסך ההדפסה), מ"מ
+const PLAN_PAGES = 20, PLAN_PCS = 6000, GAP = 3; // תקרת הטיוטה – כמו במסך ההדפסה (draft / mxNorm: עד 20 דפים, עד 300 צורות בדף)
+const MANY = 'כמות גדולה – לבדוק';
+// חתימת קובץ תמונה לפי התוכן (לא לפי השם / הסוג המוצהר): JPEG / PNG / WEBP בלבד. אחרת '' – בלי לפענח (לפני הקטנה בשרת)
+function imgMagic(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 16) return '';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.readUInt32BE(0) === 0x89504e47 && buf.readUInt32BE(4) === 0x0d0a1a0a) return 'image/png';
+  if (buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return '';
+}
 const AI_MAX = 12 * 1024 * 1024; // סך הקבצים שנשלחים לבדיקה בקריאה אחת
 const IMG_MIN = 15000;           // תמונה קטנה מזה – לוגו / אייקון של חתימה (כמו INV_IMG_MIN)
 const NOTE = 'קובץ שהתקבל במייל ונראה שזה דף אכיל – אנא בדקו אם מדובר בדף אכיל';
@@ -168,7 +178,8 @@ function parsePlan(text, map) {
   const M = Array.isArray(map) ? map : [];
   const raw = Array.isArray(j.items) ? j.items.slice(0, 20) : [];
   const items = [], miss = [];
-  let chk = false, ask = false;
+  let chk = false, ask = false, pcs = 0, area = 0;
+  const AMAX = PLAN_PAGES * (AREA.w + GAP) * (AREA.h + GAP);
   const cmMm = (v) => { const x = typeof v === 'string' && v.trim() ? Number(v) : v; return typeof x === 'number' && Number.isFinite(x) && x >= 1 && x <= 100 ? Math.round(x * 100) / 10 : null; };
   for (const [k, r] of raw.entries()) {
     if (!r || typeof r !== 'object') continue;
@@ -187,6 +198,8 @@ function parsePlan(text, map) {
     if (q) it.q = q;
     if (bad.length) { chk = true; miss.push(('פריט ' + (k + 1) + ': חסר / לא ברור – ' + bad.join(', ')).slice(0, 120)); }
     else if (!fitsA4(it.w, it.h)) { ask = true; it.big = true; }
+    else if (pcs + it.n > PLAN_PCS || area + it.n * (it.w + GAP) * (it.h + GAP) > AMAX) { chk = true; it.many = true; miss.push(('פריט ' + (k + 1) + ': ' + MANY).slice(0, 120)); } // תקרה: יותר מ-20 דפים
+    else { pcs += it.n; area += it.n * (it.w + GAP) * (it.h + GAP); }
     items.push(it);
   }
   const st = !items.length ? 'none' : ask ? 'ask' : chk ? 'check' : 'ok';
@@ -221,4 +234,4 @@ function dims(buf) {
 }
 const fileName = (fn, i, mime) => { const s = norm(fn).replace(/[\\/]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80); return s || 'קובץ ' + (i + 1) + (mime === 'application/pdf' ? '.pdf' : ''); };
 
-module.exports = { TXT_MAX, SUBJ_MAX, ATT_MAX, FILE_MAX, BIG_MAX, CAP_PX, AI_PX, AREA, AI_MAX, IMG_MIN, readJ, parseBoxes, fitsA4, parsePlan, NOTE, NOTE_AI, MIMES, hasEdb, cleanText, cleanSubj, noText, attMime, pickAtts, candidate, SYS, userText, parseAi, dims, fileName };
+module.exports = { PLAN_PAGES, PLAN_PCS, MANY, imgMagic, TXT_MAX, SUBJ_MAX, ATT_MAX, FILE_MAX, BIG_MAX, CAP_PX, AI_PX, AREA, AI_MAX, IMG_MIN, readJ, parseBoxes, fitsA4, parsePlan, NOTE, NOTE_AI, MIMES, hasEdb, cleanText, cleanSubj, noText, attMime, pickAtts, candidate, SYS, userText, parseAi, dims, fileName };
