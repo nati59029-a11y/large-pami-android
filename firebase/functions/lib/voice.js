@@ -357,6 +357,10 @@ async function callEleven(key, base, s, text) {
 // עד SEG_MIN תווים לפחות, כדי שלא יוקלט משפט של מילה אחת לבד (נשמע קטוע). כל קטע נשמר במטמון בנפרד,
 // ולכן שינוי מילה מקליט מחדש רק את הקטע שלה. השמע הסופי = חיבור הקטעים לפי הסדר.
 const SEG_MIN = 60, SEG_MAX_PARTS = 12, SEG_PARALLEL = 2;
+// זמן כולל: אחרי SEG_BUDGET_MS לא מתחילים קטע חדש (הפונקציה נקטעת אחרי 120 שניות, האפליקציה מחכה 90).
+// הקטעים שלא נשלחו מוחזרים למכסה, ומה שכבר הוקלט נשמר – ניסיון חוזר ממשיך מהמקום שנעצר.
+let SEG_BUDGET_MS = 40000;
+// ידוע: שינוי שמעביר משפט קצר את סף 60 התווים, או נוסח של יותר מ-12 קטעים, יכול להזיז גבולות – ואז מוקלט מחדש יותר ממשפט אחד.
 function segments(text) {
   const t = String(text || '').trim();
   const parts = t.split(/(?<=[.!?…])\s+|\s*\n+\s*/u).map((x) => x.trim()).filter(Boolean);
@@ -369,6 +373,7 @@ function segments(text) {
   if (cur) { if (out.length && cur.length < SEG_MIN) out[out.length - 1] += ' ' + cur; else out.push(cur); }
   // יותר מדי קטעים (נוסח ארוך מאוד) – מצרפים זוגות, כדי לא לפנות לשירות פעמים רבות מדי
   let segs = out.length ? out : [t];
+  if (segs.length === 1) return [String(text)]; // משפט אחד – בדיוק הנוסח, כמו לפני החלוקה
   while (segs.length > SEG_MAX_PARTS) { const m = []; for (let i = 0; i < segs.length; i += 2) m.push(segs.slice(i, i + 2).join(' ')); segs = m; }
   return segs;
 }
@@ -390,8 +395,12 @@ async function synth(text, opts) {
   if (hit) return { buf: hit, cached: true, chars: 0 };
   const segs = segments(text);
   const bufs = await Promise.all(segs.map((g) => (segs.length === 1 ? null : cacheGet(cacheKey(g, s)))));
-  const miss = segs.map((g, i) => (bufs[i] ? -1 : i)).filter((i) => i >= 0);
-  if (!miss.length) { const buf = joinMp3(bufs); await cachePut(name, buf); return { buf, cached: true, chars: 0, parts: segs.length, newParts: 0 }; }
+  // קטע שחוזר פעמיים באותו נוסח – מוקלט ונספר פעם אחת
+  const first = new Map();
+  segs.forEach((g, i) => { if (!first.has(g)) first.set(g, i); });
+  const miss = segs.map((g, i) => (bufs[i] || first.get(g) !== i ? -1 : i)).filter((i) => i >= 0);
+  const fill = () => segs.forEach((g, i) => { if (!bufs[i]) bufs[i] = bufs[first.get(g)]; });
+  if (!miss.length) { fill(); const buf = joinMp3(bufs); await cachePut(name, buf); return { buf, cached: true, chars: 0, parts: segs.length, newParts: 0 }; }
   const key = ELEVENLABS_API_KEY.value();
   if (!key) throw new VoiceError('unavailable', 'no-key');
   const base = elevenBase(P.base.value() || 'https://api.elevenlabs.io');
@@ -400,9 +409,10 @@ async function synth(text, opts) {
   // ייתכן חיוב: קטע שהבקשה שלו הגיעה לשירות (גם אם נכשל באופן לא ודאי). השאר – מוחזרים בכשל.
   const charged = new Set();
   let failure = null, refundOk = true;
-  const queue = miss.slice();
+  const queue = miss.slice(), deadline = Date.now() + SEG_BUDGET_MS;
   const worker = async () => {
     while (queue.length && !failure) {
+      if (Date.now() > deadline) { failure = new VoiceError('unavailable', 'time-budget'); break; }
       const i = queue.shift();
       charged.add(i);
       try {
@@ -422,6 +432,7 @@ async function synth(text, opts) {
     else if (back > 0) await refund(back, q, o, { keepCount: true });
     throw failure;
   }
+  fill();
   const buf = joinMp3(bufs);
   await cachePut(name, buf);
   return { buf, cached: false, chars: n, parts: segs.length, newParts: miss.length };
@@ -492,5 +503,5 @@ module.exports = {
 // לבדיקות בלבד
 Object.defineProperty(module.exports, '_test', {
   enumerable: false,
-  value: { setTextExt(e) { textExt = e; }, setStore(s) { store = s; }, setLineStore(s) { lineStore = s; }, cacheKey, settings, monthKey, segments, joinMp3 },
+  value: { setTextExt(e) { textExt = e; }, setStore(s) { store = s; }, setLineStore(s) { lineStore = s; }, cacheKey, settings, monthKey, segments, joinMp3, setSegBudget(ms) { SEG_BUDGET_MS = ms; } },
 });

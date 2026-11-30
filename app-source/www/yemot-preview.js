@@ -118,7 +118,8 @@ ACT.ypQuota=async el=>{
   let j=null;try{j=await r.json()}catch(e){}
   const v=j&&j.result&&j.result.voice;
   if(!r.ok||!v){show('<span class="note" style="color:var(--warn)">לא הצלחתי לבדוק את המכסה. נסו שוב.</span>');return}
-  if(v.engine!=='elevenlabs'||!v.previewQuota){show('<span class="note">הקול האמיתי לא מופעל כרגע, ולכן "שמע קודם" משמיע בקול הטלפון, בלי מכסה.</span>');return}
+  if(v.engine==='elevenlabs'&&!v.previewQuota){show('<span class="note" style="color:var(--warn)">לא הצלחתי לבדוק את המכסה. נסו שוב.</span>');return}
+  if(v.engine!=='elevenlabs'){show('<span class="note">הקול האמיתי לא מופעל כרגע, ולכן "שמע קודם" משמיע בקול הטלפון, בלי מכסה.</span>');return}
   const q=v.previewQuota,m=v.quota,row=(lbl,used,lim)=>`<div class="row" style="justify-content:space-between;gap:8px;margin:2px 0"><span>${esc(lbl)}</span><span><b>נשאר ${nf(Math.max(0,lim-used))}</b> <small class="note">(נוצלו ${nf(used)} מתוך ${nf(lim)})</small></span></div>`;
   show(`<b>כמה נשאר בקול האמיתי</b>
   ${row('השמעות היום (שלך)',q.dayCount,q.dayCountLimit)}

@@ -400,6 +400,24 @@ describe('שלב 9: הקול המשוכפל (ElevenLabs) – מנוע, גבול 
     assert.equal((await readDoc(env, `voice_usage/m-${MONTH()}`)).previewChars, sentChars);
   });
 
+  it('לפי משפטים: משפט שחוזר פעמיים נשלח ונספר פעם אחת; נגמר הזמן הכולל – הקטעים שלא נשלחו מוחזרים במלואם', async () => {
+    const V = require('../functions/lib/voice')._test;
+    const t = [S1, S2, S1].join(' ');
+    const a = await core(LINE, 'previewItem', 'u_emp', { text: t });
+    assert.equal(a.status, 'OK', a.text);
+    assert.equal(E.state.requests.length, 2);
+    assert.ok(Buffer.compare(Buffer.from(a.result.data, 'base64'), V.joinMp3([S1, S2, S1].map(E.fakeAudio))) === 0);
+    assert.equal((await readDoc(env, 'voice_usage/p-u_emp')).chars, S1.length + S2.length);
+    V.setSegBudget(-1);
+    try {
+      const f = await core(LINE, 'previewItem', 'u_mgr', { text: [S2, S3].join(' ') + ' שונה ' + rid() + '.' });
+      assert.equal(f.error.details.reason, 'voice-unavailable', f.text);
+    } finally { V.setSegBudget(40000); }
+    assert.equal(E.state.requests.length, 2, 'לא נשלח כלום');
+    const d = await readDoc(env, 'voice_usage/p-u_mgr');
+    assert.deepEqual([d.count, d.chars], [0, 0]);
+  });
+
   it('כפתור "כמה נשאר?": getLineState מחזיר לכל עובד את מכסת היום שלו ואת התת-תקרה החודשית; החבילה הכוללת – רק למנהל', async () => {
     await core(LINE, 'previewItem', 'u_emp', { text: 'שלום ' + rid() });
     const e = await core(LINE, 'lineState', 'u_emp', {});
