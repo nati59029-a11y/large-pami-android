@@ -229,7 +229,7 @@ ACT.tkwPf=el=>{const v=+el.dataset.v;W.pf=[7,30,90].includes(v)?v:30;rerender()}
 ACT.tkwTab=el=>{TKT=el.dataset.v||'open';rerender()};
 W.view=(tab,card)=>{if(!on())return '';return tab==='team'?(fbAdmin()?teamView():''):myView(card)};
 /* ---- תגיות ופעולות בכרטיס משימה ---- */
-W.tag=t=>{if(!on())return '';let s=(inMy&&inMy.k==='t'?srcTag(inMy)+' ':'')+xTags(t);
+W.tag=t=>{if(!on())return '';let s=(inMy&&inMy.k==='t'?srcTag(inMy)+' ':'')+W.rqTkTag(t)+xTags(t);
  if(t.sa>0&&t.st==='open')s+=`<span class="tag t3">${icd('clock')} ${t.ow===SY.uid?'התחלתי ב-':'בעבודה אצל '+esc(rnm(t.ow,t.owN)||'עובד')+' מ-'}${hhmm(t.sa)}</span> `;
  if(t.nd>0&&t.st==='open'){if(fbAdmin())s+=`<span class="tag t2">${icd('bell')} נשלחה תזכורת · ${hhmm(t.nd)}</span> `;else if(ndNew(t))s+=`<span class="tag t4">${icd('bell')} תזכורת מהמנהל · ${hhmm(t.nd)}</span> `}return s};
 W.act=t=>{if(!on()||t.st!=='open')return '';const did=esc(t.id),sa=!W.wk()&&rvNew()&&t.ow===SY.uid&&!(t.sa>0)?`<button class="btn g" data-a="tkwSa" data-id="${did}">▶ התחלתי</button>`:'';
@@ -557,6 +557,24 @@ ACT.tkwPromo=async el=>{const key=String(el.dataset.k||''),nm=String(el.dataset.
  if(mk){try{await tkLoad()}catch(e){}if(cur().v==='tk')rerender()}};
 function rqcDone(id){const c=W.rqc;if(!id||!c)return;W.rqc=null;const x=rqGet(c.id);
  docPatch('rq',c.id,{ph:'w',tk:String(id)}).then(()=>{if(x){x.ph='w';x.tk=String(id)}}).catch(()=>toast('המשימה נוצרה, אבל סימון הבקשה "בטיפול" נכשל'))}
+/* 30.11.2026 (בקשת בעל העסק): משימה שנוצרה מבקשה (rq.tk = מזהה המשימה) – בכרטיס המשימה: מי פתח את הבקשה ומה הסטטוס שלה.
+   משימה שבוצעה (st=='done') ← הבקשה נסגרת "טופל" במכשיר המנהל (חוקי rq מתירים רק למנהל לשנות st). כישלון – בשקט, ניסיון חוזר בטעינה הבאה */
+const rqOf=t=>{try{return t&&t.id?RQ.L.concat(RQ.hl,RQ.mine).find(x=>x.tk===t.id)||null:null}catch(e){return null}};
+const rqStTx=x=>x.st==='done'?['טופלה','t3']:x.st==='rej'?['נדחתה','t4']:x.ph==='w'?['בטיפול','t2']:x.ph==='r'?['נקראה','t1']:['נשלחה','t1'];
+const rqAB=new Set();
+function rqAuto(){if(!rqOk()||RQ.sc)return;const T=TK.L||[];
+ RQ.L.filter(x=>x.st==='new'&&x.tk&&!rqAB.has(x.id)).forEach(x=>{const t=T.find(z=>z.id===x.tk);if(!t||t.st!=='done')return;rqAB.add(x.id);
+  const o={st:'done',aBy:fbBy().slice(0,100),aAt:Date.now()};if(!x.ans)o.ans='טופל – המשימה שנוצרה מהבקשה בוצעה';
+  docPatch('rq',x.id,o).then(()=>{Object.assign(x,o);RQ.L=RQ.L.filter(z=>z.id!==x.id);RQ.hl=[x].concat(RQ.hl.filter(z=>z.id!==x.id));try{DC.sput('rq',RQ.L)}catch(e){}
+   if(cur().v==='tk')tkRe();else if(['rq','todo','home'].includes(cur().v))rqRe()}).catch(()=>{rqAB.delete(x.id)})})}
+/* מנהל במסך המשימות: טוען את הבקשות (פתוחות – כל דקה, סגורות – פעם אחת) כדי להציג את הקישור לבקשה */
+let rqTb=0;
+function rqTkLoad(){if(rqTb||!rqOk())return;const n=Date.now(),a=!RQ.at||n-RQ.at>60000,h=!RQ.hat;if(!a&&!h)return;rqTb=1;
+ const sg=()=>RQ.L.concat(RQ.hl).filter(x=>x.tk).map(x=>x.id+x.st+x.ph).join();const s0=sg();
+ Promise.all([a?rqLoad(1):0,h?rqHLoad():0]).catch(()=>{}).then(()=>{rqTb=0;if(cur().v==='tk'&&sg()!==s0)tkRe()})}
+W.rqTkTag=t=>{if(!on())return '';try{if(fbAdmin())rqTkLoad()}catch(e){}const x=rqOf(t);if(!x)return '';const p=rqStTx(x),me=x.owner===SY.uid;
+ return `<span class="tag t2">${icd('chat')} ${me?'מבקשה שלי':'נפתחה מבקשה של '+esc(x.by||'עובד')}</span> <span class="tag tf ${p[1]}">הבקשה: ${p[0]}</span> <button type="button" class="chip" data-a="rqThread" data-id="${esc(x.id)}" style="min-height:28px;padding:0 10px;font-size:.78rem;margin-inline-end:4px">הצג את הבקשה</button> `};
+{const o=rqLoad;rqLoad=async function(){const r=await o.apply(this,arguments);try{rqAuto()}catch(e){}return r}}
 /* ---- יציאה מהחשבון: ביטול ההתראות המקומיות ומחיקת המפתחות של המשתמש מהמכשיר (טלפון משותף). לא זורק שגיאות ---- */
 W.out=u=>{const k=x=>LK(x+'-'+(u||''));clearTimeout(sT);
  try{if(typeof window.__secNfOut==='function')window.__secNfOut(u)}catch(e){}/* התראות מהטלפון (sec-notif.js): כיבוי הקליטה ומחיקת lp-ntf-* של המשתמש */
@@ -568,7 +586,7 @@ W.out=u=>{const k=x=>LK(x+'-'+(u||''));clearTimeout(sT);
  FX=FX0();W.fo=0;W.rqc=null;W.wAll=0;W.fin='';W.cur='';W.ap=null;TPC.L=null;TPC.t=0;TPC.old=0;TPC.err=''};
 /* ---- חיבור לקוד הקיים ---- */
 {const o=tkPatch;tkPatch=async function(id,ob){const r=await o.apply(this,arguments);try{if(ob&&ob.doneBy&&(ob.st==='done'||ob.st==='wait')&&ob.doneBy===fbBy()){const t=tkGet(id);logDone('t',id,t?t.txt:'')}}catch(e){}return r}}
-{const o=tkLoad;tkLoad=async function(){const r=await o.apply(this,arguments);try{W.sched();if(lnQ)lnAct()}catch(e){}return r}}
+{const o=tkLoad;tkLoad=async function(){const r=await o.apply(this,arguments);try{W.sched();if(lnQ)lnAct()}catch(e){}try{rqAuto()}catch(e){}return r}}
 {const o=tkAlert;tkAlert=async function(){await o.apply(this,arguments);try{wcAlert()}catch(e){}}}
 {const o=ACT.tkRefresh;if(o)ACT.tkRefresh=function(){W.rvChk(1);dgF=1;return o.apply(this,arguments)}}
 {const o=ACT.tkTab;if(o)ACT.tkTab=function(){W.fo=0;return o.apply(this,arguments)}}
