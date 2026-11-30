@@ -106,7 +106,7 @@ root.__secCommOpen=openItem;
 
 /* ---------- הגדרות: קבוצות פנימיות ---------- */
 async function grpLoad(){G.b=1;G.err='';
- try{const r=await fnCall('secComm',{op:'groups'});if(!r||!Array.isArray(r.groups))throw new Error('לא נטען');G.L=r.groups;G.edit=!!r.edit;G.max=r.max||50}
+ try{const r=await fnCall('secComm',{op:'groups'});if(!r||!Array.isArray(r.groups))throw new Error('לא נטען');G.L=r.groups;G.edit=!!r.edit;G.max=r.max||50;G.auto=!!r.auto}
  catch(e){G.err=e&&e.message||'לא נטען'}
  finally{G.b=0;re()}}
 root.__secGrpSetH=()=>{const g=X.st&&X.st.grp;if(!g||!g.on)return '';
@@ -115,7 +115,11 @@ root.__secGrpSetH=()=>{const g=X.st&&X.st.grp;if(!g||!g.on)return '';
  const rows=G.L?(L.length?L.map(x=>`<label class="chip" style="min-height:44px;width:100%;justify-content:flex-start;gap:8px"><input type="checkbox" data-c="secGrpT" data-g="${esc(x.gid)}"${x.on?' checked':''}${G.edit?'':' disabled'}> <span dir="auto">${esc(x.name)}</span> <small class="note">· ${x.n===1?'חבר אחד':esc(String(x.n))+' חברים'}</small></label>`).join(''):'<p class="note" style="margin:0">אין עדיין קבוצות בעסק.</p>'):(G.err?`<p class="note">${esc(G.err)}</p><button class="chip" data-a="secGrpRe" style="min-height:40px">נסה שוב</button>`:'<p class="note">טוען…</p>');
  return `<div class="card" id="secGrpSet" style="margin-top:8px"><b>קבוצות פנימיות – מה גיטי רשאית לקרוא</b>
  <p class="note" style="margin:4px 0 8px">כבוי כברירת מחדל. בקבוצה שמסומנת כאן גיטי קוראת את כל ההיסטוריה – לשאלות בשיחה ולמסך "תקשורת". כיבוי עוצר את הקריאה מיד. הקבוצה עצמה והחברים בה לא משתנים.</p>
- ${G.edit||!G.L?'':'<p class="note" style="margin:0 0 6px">רק מנהל־העל יכול לשנות. כאן אפשר לראות אילו קבוצות פתוחות לגיטי.</p>'}<div style="display:grid;gap:6px">${rows}</div></div>`};
+ ${G.edit||!G.L?'':'<p class="note" style="margin:0 0 6px">רק מנהל־העל יכול לשנות. כאן אפשר לראות אילו קבוצות פתוחות לגיטי.</p>'}${G.L/* 30.11.2026: לפתוח לגיטי גם קבוצות חדשות */?`<label class="chip" style="min-height:44px;width:100%;justify-content:flex-start;gap:8px;margin-bottom:6px"><input type="checkbox" data-c="secGrpAuto"${G.auto?' checked':''}${G.edit?'':' disabled'}> <b>לפתוח לגיטי גם קבוצות חדשות</b></label><p class="note" style="margin:0 0 8px">כשמסומן, כל קבוצה שתיפתח מעכשיו תהיה פתוחה לגיטי מיד. הקבוצות שכבר קיימות לא משתנות, ואפשר לכבות כל קבוצה בנפרד.</p>`:''}<div style="display:grid;gap:6px">${rows}</div></div>`};
+CHG.secGrpAuto=async el=>{const on=!!el.checked;el.disabled=true;
+ try{await fnCall('secPrefs',{op:'grpAuto',on});G.auto=on;toast(on?'✓ קבוצות חדשות ייפתחו לגיטי':'✓ קבוצות חדשות לא ייפתחו לגיטי')}
+ catch(e){el.checked=!on;toast(e&&e.message||'השמירה נכשלה')}
+ finally{el.disabled=false}};
 ACT.secGrpRe=()=>{G.L=null;G.err='';grpLoad()};
 CHG.secGrpT=async el=>{const gid=el.dataset.g,on=!!el.checked;el.disabled=true;
  try{await fnCall('secPrefs',{op:'grp',gid,on});const x=(G.L||[]).find(z=>z.gid===gid);if(x)x.on=on;

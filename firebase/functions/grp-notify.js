@@ -239,7 +239,48 @@ async function onMDel(bizId, gid, mid, m, opts) {
   return { ok: true, last, file, pin };
 }
 
+// 30.11.2026: "לפתוח לגיטי גם קבוצות חדשות" – grpNew / grpNewB: קבוצה שנוצרה כשהמתג sec_cfg/main.grpAuto פעיל נוספת ל-sec_cfg/main.grp
+//   (כמו סימון ידני של מנהל־העל; כיבוי – באותו מתג של הקבוצה). קבוצות קיימות לא משתנות. בתקרה (MAX_ALLOWED) – לא נפתחת, ונרשם ביומן grpAutoFull.
+//   אותם תנאי עסק כמו onMsg. טרנזקציה – שתי קבוצות בו-זמנית לא עוברות את התקרה. מסמך הקבוצה לא משתנה
+async function onNew(bizId, gid) {
+  if (!ID_RE.test(String(gid || ''))) return { ok: false, r: 'bad' };
+  const biz = await T.loadBiz(bizId || T.BIZ0);
+  if (!biz || biz.status !== 'active') return { ok: false, r: 'biz' };
+  if (!bizId && biz.dataRoot !== 'legacy') return { ok: false, r: 'not-legacy' };
+  if (bizId && biz.features.groups !== true) return { ok: false, r: 'feature-off' };
+  const GRP = require('./lib/sec-grp');
+  const { FieldValue } = require('firebase-admin/firestore');
+  const prefix = bizId ? 'b/' + bizId + '/' : '';
+  return T.runInBiz({ bizId: biz.bizId, prefix }, () => {
+    const db = T.tdb();
+    const main = db.doc('sec_cfg/main');
+    return db.runTransaction(async (tx) => {
+      const [gs, ms] = await Promise.all([tx.get(db.doc('grp/' + gid)), tx.get(main)]);
+      if (!gs.exists) return { ok: false, r: 'no-group' };
+      const md = ms.exists ? ms.data() : null;
+      if (!GRP.autoOf(md)) return { ok: false, r: 'auto-off' };
+      const at = md && Number.isFinite(md.grpAutoAt) ? md.grpAutoAt : 0; // קבוצה שנוצרה לפני ההפעלה (טריגר באיחור) – לא נפתחת
+      if (!gs.createTime || gs.createTime.toMillis() < at) return { ok: false, r: 'before-auto' };
+      const cur = GRP.allowedOf(md);
+      if (cur.includes(gid)) return { ok: true, r: 'already' };
+      const log = (act) => ({ t: Date.now(), by: '', who: 'auto', act, ch: 'app', tgt: gid, note: GRP.cleanName(gs.get('name')) });
+      if (cur.length >= GRP.MAX_ALLOWED) { tx.set(db.collection('sec_log').doc(), log('grpAutoFull')); return { ok: false, r: 'too-many' }; }
+      tx.set(main, { grp: FieldValue.arrayUnion(gid), upd: Date.now() }, { merge: true });
+      tx.set(db.collection('sec_log').doc(), log('grpOn'));
+      return { ok: true, r: 'opened' };
+    });
+  });
+}
+
 const OPTS = { region: NEW_REGION, retry: false, timeoutSeconds: 120, memory: '256MiB', maxInstances: 5 };
+const nw = (bizId, ev) => onNew(bizId, ev.params.gid).catch((e) => {
+  logger.error('grpNew failed', { reason: 'internal', name: e && e.name, code: e && e.code });
+});
+exports.grpNew = onDocumentCreated(Object.assign({ document: 'grp/{gid}' }, OPTS), (ev) => nw(null, ev));
+exports.grpNewB = onDocumentCreated(Object.assign({ document: 'b/{bizId}/grp/{gid}' }, OPTS), (ev) => {
+  if (!T.BIZ_RE.test(String(ev.params.bizId || ''))) return null;
+  return nw(ev.params.bizId, ev);
+});
 const run = (bizId, ev) => {
   const d = ev.data && typeof ev.data.data === 'function' ? ev.data.data() : null;
   return onMsg(bizId, ev.params.gid, ev.params.mid, d).catch((e) => {
@@ -271,4 +312,4 @@ exports.grpMDelB = onDocumentDeleted(Object.assign({ document: 'b/{bizId}/grp/{g
   if (!T.BIZ_RE.test(String(ev.params.bizId || ''))) return null;
   return mdel(ev.params.bizId, ev);
 });
-Object.defineProperty(exports, '_core', { enumerable: false, value: { onMsg, onDel, onMDel, msgOf, lastTxt, recipients, MAX_TO } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { onMsg, onNew, onDel, onMDel, msgOf, lastTxt, recipients, MAX_TO } });

@@ -496,6 +496,15 @@ async function secPrefs(request) {
       tx.set(db.collection('sec_log').doc(), logData(who.uid, 'sa', input.on ? 'grpOn' : 'grpOff', { tgt: gid, note: gs.exists ? GRP.cleanName(gs.get('name')) : '' }));
     });
     out = { gid, on: input.on };
+  } else if (input.op === 'grpAuto') {
+    // 30.11.2026: "לפתוח לגיטי גם קבוצות חדשות" – כשפעיל, כל קבוצה שנוצרת מעכשיו נפתחת לגיטי מיד (grp-notify.js, grpNew/grpNewB).
+    // קבוצות קיימות לא משתנות. ברירת מחדל: כבוי. רק מנהל־העל, כמו המתג של כל קבוצה. התקרה MAX_ALLOWED נשמרת
+    if (!who.superadmin) throw deny('not-superadmin', 'רק מנהל־העל יכול לשנות את הרשאות הקבוצות');
+    if (!GRP.grpOn(who)) throw pre('feature-off', 'קבוצות ההתכתבות לא פעילות בעסק הזה');
+    if (typeof input.on !== 'boolean') throw bad('bad-input', 'ערך לא תקין');
+    b.set(main, Object.assign({ grpAuto: input.on, upd: t }, input.on ? { grpAutoAt: t } : {}), { merge: true }); // grpAutoAt – רק קבוצה שנוצרה אחרי ההפעלה נפתחת (גם כשהטריגר מתעכב)
+    b.set(db.collection('sec_log').doc(), logData(who.uid, 'sa', input.on ? 'grpAutoOn' : 'grpAutoOff'));
+    out = { auto: input.on };
   } else if (input.op === 'perm') {
     // 24.11.2026 (גיטי, סבב 4 חלק א, עדכון המשתמש): הרשאה לסוג פעולה – לכל מנהל בנפרד. מסך "הרשאות" או תשובה לשאלה בפעם הראשונה.
     // היעד תמיד המנהל המחובר (who.uid מהשרת) – מנהל לא משנה הרשאות של מנהל אחר (uid אחר בבקשה – נדחה).

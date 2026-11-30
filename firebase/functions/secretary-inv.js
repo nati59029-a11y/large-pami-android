@@ -102,7 +102,7 @@ async function ingest(db, o) {
     }
     return true;
   });
-  if (await add()) return { id, dup: true };
+  if (await add()) return o.force ? Object.assign({ id, dup: true }, await force(db, ref, o, now)) : { id, dup: true };
   // חלקי הקובץ קודם (אותו תוכן לאותו מזהה – כתיבה חוזרת לא מזיקה), ואחר כך הרשומה עצמה
   const b64 = o.buf.toString('base64');
   const np = Math.ceil(b64.length / SI.PART);
@@ -121,6 +121,7 @@ async function ingest(db, o) {
   if (lng) doc.long = true;
   if (chk.act) doc.act = true; // PDF עם פקודות משולח מאושר
   if (src.sus) doc.sus = true;
+  if (o.force) doc.frc = true; // 30.11.2026: המנהל אמר שזו חשבונית ("מה זה?" במייל) – הזיהוי לא דוחה אותה לבד כ"לא חשבונית"
   Object.assign(doc, histF);
   try { await ref.create(doc); } catch (e) { if (e && e.code === 6) { await add(); return { id, dup: true }; } throw e; }
   await db.collection('sec_log').doc().set(ilog('', 'sec', man ? 'invLong' : 'invIn', { tgt: id, note: src.ch + (lng ? ':long' : '') + (chk.act ? ':act' : '') + (pslBy ? ':psl-' + pslBy : '') }));
@@ -131,6 +132,38 @@ async function ingest(db, o) {
     await getFirestore().doc('sec_waq/' + bizId + '__' + id).create({ biz: bizId, id, inv: true, t: now }).catch(() => {});
   }
   return pslBy ? { id, psl: pslBy } : { id, long: man };
+}
+
+// 30.11.2026 (בעל העסק): "מה זה? – חשבונית" על מייל. קובץ שכבר בתור: נדחה אוטומטית ("לא חשבונית") או נדחה אצל אותו מנהל – חוזר ל"ממתין לאישור"
+// (hold 'undo', כמו unrej: לא נדחה שוב לבד ולא נכנס לבד). קובץ שנמחק מהתור אחרי 30 יום (purged) – החלקים נכתבים מחדש מהקובץ שהורד עכשיו.
+// נדחה בגלל חסימת השולח (blk) או אצל מנהל אחר – לא נוגעים. קובץ שעוד בזיהוי – מסומן frc. בלי כפילות: אותה רשומה
+async function force(db, ref, o, now) {
+  const s0 = await ref.get();
+  const x0 = s0.exists ? s0.data() : {};
+  const can = (x) => x.st === 'rej' && (x.rejBy === 'auto' || (!!o.by && x.rejBy === o.by));
+  if (['q', 'qw'].includes(x0.st) && x0.frc !== true) { await ref.update({ frc: true }).catch(() => {}); return { frc: true }; }
+  if (!can(x0)) return x0.st === 'rej' ? { kept: 'rej' } : {};
+  let np = Number(x0.np) || 0;
+  if ((x0.purged === true || !(np > 0)) && Buffer.isBuffer(o.buf)) {
+    const b64 = o.buf.toString('base64');
+    np = Math.ceil(b64.length / SI.PART);
+    for (let k = 0; k < np; k += 10) {
+      const b = db.batch();
+      for (let j = k; j < Math.min(np, k + 10); j++) b.set(db.doc(`sec_inv/${ref.id}/p/${j}`), { d: b64.slice(j * SI.PART, (j + 1) * SI.PART) });
+      await b.commit();
+    }
+  }
+  if (!(np > 0)) return { kept: 'rej' };
+  const ok = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists || !can(s.data())) return false;
+    const x = s.data();
+    tx.update(ref, { st: 'new', hold: 'undo', frc: true, el: false, np, why: [...new Set((x.why || []).concat(['hold']))], purged: FieldValue.delete(), rejAt: FieldValue.delete(), rejBy: FieldValue.delete(), purgeAt: FieldValue.delete() });
+    return true;
+  });
+  if (!ok) return { kept: 'rej' };
+  await db.collection('sec_log').doc().set(ilog(o.by || '', o.by ? 'mgr' : 'auto', 'invForce', { tgt: ref.id }));
+  return { restored: true };
 }
 
 // =====================================================================================
@@ -202,7 +235,7 @@ async function workIn(id, o) {
   const sh = CL.shapeClassify(raw, CL.TYPES, {});
   const m = SI.mapClassify(sh);
   // 19.11.2026 (בעל העסק): המזכירה מביאה רק חשבוניות. בטוח שזה לא מסמך ספק ולא צ'ק – נדחה אוטומטית, בלי התראה. בספק – ממשיך כרגיל וממתין
-  const no = SI.sureNotInv(sh, raw);
+  const no = x.frc === true ? '' : SI.sureNotInv(sh, raw); // frc: המנהל אמר שזו חשבונית – לא נדחית לבד, ממתינה לאישור
   if (no) {
     if (!(await live({ st: 'rej', k: 'unk', t0: m.t0, tc: sh.typeConfidence, unr: false, notInv: no, rejAt: now, rejBy: 'auto', el: false, why: ['type'], wk: FieldValue.delete(), qwt: FieldValue.delete(), purgeAt: now + SI.KEEP_DAYS * 864e5 }))) return { skip: 'rej' };
     await db.collection('sec_log').doc().set(ilog('', 'sec', 'invNotInv', { tgt: id, note: no }));

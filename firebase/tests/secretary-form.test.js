@@ -240,7 +240,7 @@ describe('(ב) "עצור הכל", הרשאות, שולח לא מאומת, Word',
     assert.equal(g.r.th.steps.find((s) => s.k === 'fsend').why, 'stop');
     assert.equal(GO.state.sent.length, 0);
   });
-  it('עובד / מנהל עם הגבלת סניפים נדחים; שולח לא מאומת שאינו בכרטיס → שאלה למנהל בלי טופס', async () => {
+  it('עובד / מנהל עם הגבלת סניפים נדחים; שולח לא מאומת שאינו בכרטיס → ממלאים, ושולחים רק עם סימון "בדקתי" (30.11.2026)', async () => {
     mock();
     const { x } = await planned([{ name: 'form.pdf', mime: 'application/pdf', data: await acroPdf() }]);
     assert.equal((await sm(M2, { op: 'fGet', id: x.id })).reason, 'branch-limited');
@@ -249,9 +249,22 @@ describe('(ב) "עצור הכל", הרשאות, שולח לא מאומת, Word',
     const y = await mail({ from: 'זר <stranger@other.example>', auth: false, thread: 'thrF2', files: [{ name: 'f.pdf', mime: 'application/pdf', data: await acroPdf() }] });
     const p = await sm(M1, { op: 'thPlan', id: y.id, note: 'תמלאי את הטופס' });
     assert.ok(p.ok, p.msg);
-    assert.equal(p.r.th.st, 'ask');
-    assert.deepEqual(p.r.th.steps.map((s) => s.k), ['askMgr']);
-    assert.equal(await get(`b/${A}/sec_form/${y.id}`), null);
+    assert.equal(p.r.th.st, 'plan');
+    assert.deepEqual(p.r.th.steps.map((s) => s.k), ['form', 'fsend', 'done']);
+    assert.equal(p.r.th.steps[1].a.to, 'stranger@other.example');
+    assert.deepEqual(p.r.th.to, ['stranger@other.example']);
+    assert.equal(p.r.th.unv, true); assert.ok(p.r.th.warn.includes('to-unverified'));
+    let f = await get(`b/${A}/sec_form/${y.id}`);
+    assert.ok(f, 'הטופס מולא');
+    if (f.st === 'ask') { const fs = await sm(M1, { op: 'fSet', id: y.id, ver: f.ver, vals: Object.fromEntries(f.ask.map((k) => [k, 'x'])) }); assert.ok(fs.ok, fs.msg); f = await get(`b/${A}/sec_form/${y.id}`); }
+    // בלי סימון "בדקתי" – לא נשלח
+    assert.equal((await sm(M1, { op: 'thGo', id: y.id, ver: p.r.th.ver, sid: sid(), fver: f.ver })).reason, 'unv-confirm');
+    assert.equal(GO.state.sent.length, 0);
+    // עם הסימון – נשלח לכתובת השולח
+    const g = await sm(M1, { op: 'thGo', id: y.id, ver: p.r.th.ver, sid: sid(), fver: f.ver, unvOk: true });
+    assert.ok(g.ok, g.msg);
+    assert.equal(GO.state.sent.length, 1);
+    assert.match(GO.state.sent[0].raw, /^To: stranger@other\.example/m);
   });
   it('Word → PDF "תשובות לטופס" נשלח בשרשור', async () => {
     FORM_ANS = { qs: [{ q: 'שם העסק' }, { q: 'ח"פ' }], map: [{ id: 'q1', refs: ['card.name'], conf: 0.95 }, { id: 'q2', refs: ['card.vat'], conf: 0.95 }] };

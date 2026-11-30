@@ -129,8 +129,9 @@ async function secComm(request) {
   if (input.op === 'feed') return feed(who, db, input);
   if (input.op === 'groups') {
     const on = GRP.grpOn(who);
-    if (!on) return { ok: true, on: false, edit: false, groups: [], max: GRP.MAX_ALLOWED };
-    return { ok: true, on: true, edit: !!who.superadmin, groups: await GRP.listGroups(db, await GRP.readAllowed(db)), max: GRP.MAX_ALLOWED };
+    if (!on) return { ok: true, on: false, edit: false, auto: false, groups: [], max: GRP.MAX_ALLOWED };
+    const ms = await db.doc('sec_cfg/main').get(), md = ms.exists ? ms.data() : null; // 30.11.2026: auto – "לפתוח לגיטי גם קבוצות חדשות"
+    return { ok: true, on: true, edit: !!who.superadmin, auto: GRP.autoOf(md), groups: await GRP.listGroups(db, GRP.allowedOf(md)), max: GRP.MAX_ALLOWED };
   }
   if (input.op === 'cmts') {
     // 24.11.2026 (גיטי, סבב 4 חלק א): ההרשאות של המנהל המחובר – "אישור התחייבות" אסור → בלי הצעות אצלו. טרם הוגדר ויש הצעות → שאלה בפעם הראשונה
