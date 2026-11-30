@@ -135,9 +135,15 @@ body.grc .bar,body.grc .wbar{display:none!important}body.grc main{padding-bottom
 `;document.head.appendChild(st);
 
 /* ---- רשימה: קבוצות, מצב קריאה ומונה לא-נקרא (שאילתה מוגבלת, רק לקבוצה שההודעה האחרונה שלה חדשה מהקריאה) ---- */
+/* 30.11.2026 זמני קריאה כמו בוואטסאפ: h = היסטוריה קצרה של "מתי" בכל מסמך r – "זמן.נקרא.התקבל" (base36), עד 50 אחרונים.
+   זמן הקריאה של הודעה = הזמן הראשון שבו "נקרא עד" עבר אותה (וכך גם התקבל). מסמך ישן בלי h – בלי שעה. 403 על h (חוקים ישנים) = ממשיכים בלי h (GR.hOff) */
+const H36=n=>Math.max(0,Math.floor(+n||0)).toString(36);
+function hAdd(h,t,d){const L=String(h||'').split(',').filter(Boolean),z=L.length?L[L.length-1].split('.'):[];if(z[1]===H36(t)&&z[2]===H36(d))return String(h||'');L.push(H36(Date.now())+'.'+H36(t)+'.'+H36(d));return L.slice(-50).join(',')}
+function hAt(h,mt,rd){let b=0;String(h||'').split(',').forEach(e=>{const z=e.split('.');if(z.length!==3)return;const a=parseInt(z[0],36),t=parseInt(z[1],36),d=Math.max(t,parseInt(z[2],36));if((rd?t:d)>=mt&&a&&(!b||a<b))b=a});return b}
+const hFl=(fl,h)=>{if(!GR.hOff)fl.h=sv(h)};
 /* התקבל עד: כותבים d,u,n (ו-mu:false אם היה true) בלי GET נוסף; 403 = שרת ישן, ממשיכים בלי */
-function rdPut(g,uid){const fl={d:iv(Math.max(g.rd||0,g.rt||0,g.last?g.last.t:0)),u:iv(Date.now()),n:sv(fbBy().slice(0,100))};if(g.muw)fl.mu=bv(false);
- fsx('/grp/'+g.id+'/r/'+uid+'?'+Object.keys(fl).map(k=>'updateMask.fieldPaths='+k).join('&'),{method:'PATCH',body:JSON.stringify({fields:fl})}).then(()=>{g.rd=+fl.d.integerValue;g.muw=false}).catch(e=>{if(e&&e.code===403)GR.rdOff=1})}
+function rdPut(g,uid,re){const dv=Math.max(g.rd||0,g.rt||0,g.last?g.last.t:0),fl={d:iv(dv),u:iv(Date.now()),n:sv(fbBy().slice(0,100))};if(g.muw)fl.mu=bv(false);const nh=hAdd(g.h,g.rt||0,dv);hFl(fl,nh);
+ fsx('/grp/'+g.id+'/r/'+uid+'?'+Object.keys(fl).map(k=>'updateMask.fieldPaths='+k).join('&'),{method:'PATCH',body:JSON.stringify({fields:fl})}).then(()=>{g.rd=+fl.d.integerValue;g.muw=false;if(fl.h)g.h=nh}).catch(e=>{if(e&&e.code===403){if(fl.h&&!re){GR.hOff=1;return rdPut(g,uid,1)}GR.rdOff=1}})}
 async function grLoad(){
  if(GR.busy||!on())return;cBoot();GR.busy=1;GR.err='';const uid=SY.uid;let ch=0;
  try{
@@ -146,7 +152,7 @@ async function grLoad(){
   else docs=await qrun('',{from:[{collectionId:'grp'}],where:{fieldFilter:{field:{fieldPath:'mem'},op:'ARRAY_CONTAINS',value:sv(uid)}},limit:100});
   const L=docs.map(gOf).filter(g=>idOk(g.id));
   await Promise.all(L.map(async g=>{
-   try{const r=await fsx('/grp/'+g.id+'/r/'+uid),f=fvj({mapValue:r})||{};g.rt=+f.t||0;g.rd=+f.d||0;g.muw=f.mu===true}catch(e){if(e.code===403)throw e}
+   try{const r=await fsx('/grp/'+g.id+'/r/'+uid),f=fvj({mapValue:r})||{};g.rt=+f.t||0;g.rd=+f.d||0;g.muw=f.mu===true;g.h=String(f.h||'')}catch(e){if(e.code===403)throw e}
    if(!GR.rdOff&&g.mem.includes(uid)&&((g.last&&g.last.t>g.rd)||g.muw))rdPut(g,uid);
    const lt=g.last?g.last.t:g.t;
    if(g.last&&lt>g.rt){try{const q=await qrun('/grp/'+g.id,{from:[{collectionId:'m'}],select:{fields:[{fieldPath:'by'}]},where:tF('GREATER_THAN',g.rt),limit:CNTMAX});g.n=q.filter(d=>gv(d,'by')!==uid).length;g.np=q.length>=CNTMAX}catch(e){if(e.code===403)throw e}}}));
@@ -268,7 +274,7 @@ async function grEnter(c){
 async function grFresh(c){
  let rt=0,dS=0,muw=false,d;
  try{
-  try{const r=await fsx('/grp/'+c.gid+'/r/'+SY.uid),f=fvj({mapValue:r})||{};rt=+f.t||0;dS=+f.d||0;muw=f.mu===true}catch(e){if(e.code!==404)throw e}
+  try{const r=await fsx('/grp/'+c.gid+'/r/'+SY.uid),f=fvj({mapValue:r})||{};rt=+f.t||0;dS=+f.d||0;muw=f.mu===true;c.h=String(f.h||'')}catch(e){if(e.code!==404)throw e}
   d=await qrun('/grp/'+c.gid,{from:[{collectionId:'m'}],orderBy:[{field:{fieldPath:'t'},direction:'DESCENDING'}],limit:PAGE})}
  catch(e){if(GR.c!==c)return;
   if(e&&e.code===403){c.err='אין הרשאה לקבוצה הזו';c.ready=0;c.msgs=[];c.stale=0;c.loading=0;if(cur().v==='grc')grPaint();return}
@@ -298,8 +304,8 @@ function grMark(){const c=GR.c;if(!c||!c.ready||c.stale)return;const nt=c.msgs.r
  const g=gGet(c.gid);if(g&&g!==c.g){g.rt=nt}c.g.rt=nt;c.g.n=0;c.g.np=false;recount();try{wbUp()}catch(e){}}
 /* כותב t,d=max(d,t),u,n (ו-mu:false אם היה true) בבקשה אחת; 403 = שרת ישן ← t בלבד */
 async function rWr(c,t){const p='/grp/'+c.gid+'/r/'+SY.uid,q=o=>'?'+Object.keys(o).map(k=>'updateMask.fieldPaths='+k).join('&');
- if(!GR.rdOff){const d=Math.max(c.dS||0,t),fl={t:iv(t),d:iv(d),u:iv(Date.now()),n:sv(fbBy().slice(0,100))};if(c.muw)fl.mu=bv(false);
-  try{await fsx(p+q(fl),{method:'PATCH',body:JSON.stringify({fields:fl})});c.dS=d;c.muw=0;return}catch(e){if(!e||e.code!==403)return;GR.rdOff=1}}
+ if(!GR.rdOff){const d=Math.max(c.dS||0,t),fl={t:iv(t),d:iv(d),u:iv(Date.now()),n:sv(fbBy().slice(0,100))};if(c.muw)fl.mu=bv(false);const nh=hAdd(c.h,t,d);hFl(fl,nh);
+  try{await fsx(p+q(fl),{method:'PATCH',body:JSON.stringify({fields:fl})});c.dS=d;c.muw=0;if(fl.h)c.h=nh;return}catch(e){if(!e||e.code!==403)return;if(fl.h&&!GR.hOff){GR.hOff=1;return rWr(c,t)}GR.rdOff=1}}
  try{await fsx(p+'?updateMask.fieldPaths=t',{method:'PATCH',body:JSON.stringify({fields:{t:iv(t)}})})}catch(e){}}
 /* ---- וי: רשימת r של הקבוצה (בכניסה), רענון בשאילתה u>maxU-130000 ---- */
 const memOf=(c,m)=>{const sa=GR.sact;return(c.g.mem||[]).filter(u=>u!==m.by&&!(fbAdmin()&&sa&&sa[u]===false))};
@@ -312,8 +318,8 @@ async function grRdLoad(c,full){if(c.rdOff)return;
   if(full)d=((await fsx('/grp/'+c.gid+'/r?pageSize=300')||{}).documents)||[];
   else d=await qrun('/grp/'+c.gid,{from:[{collectionId:'r'}],where:{fieldFilter:{field:{fieldPath:'u'},op:'GREATER_THAN',value:iv(Math.max(0,c.ru-130000))}},limit:300});
   let ch=false;
-  d.forEach(doc=>{const f=fvj({mapValue:doc})||{},id=idOf(doc);if(!idOk(id))return;const t=+f.t||0,dd=+f.d||0,u=+f.u||0,n=String(f.n||'').slice(0,100);if(u>c.ru)c.ru=u;
-   const o=c.rd.get(id);if(o&&o.t===t&&o.d===dd)return;c.rd.set(id,{t,d:dd,u,n});ch=true});
+  d.forEach(doc=>{const f=fvj({mapValue:doc})||{},id=idOf(doc);if(!idOk(id))return;const t=+f.t||0,dd=+f.d||0,u=+f.u||0,n=String(f.n||'').slice(0,100),h=String(f.h||'').slice(0,2000);if(u>c.ru)c.ru=u;
+   const o=c.rd.get(id);if(o&&o.t===t&&o.d===dd&&o.h===h)return;c.rd.set(id,{t,d:dd,u,n,h});ch=true});
   const first=!c.rdOk;c.rdOk=1;if((ch||first)&&GR.c===c&&cur().v==='grc'&&!c.sr)grPaint()}
  catch(e){if(e&&e.code===403){c.rdOff=1;if(GR.c===c&&cur().v==='grc'&&!c.sr)grPaint()}}}
 /* רשימת עובדים פעילים (מנהל בלבד): עובד לא פעיל לא נספר בחישוב הוי */
@@ -329,8 +335,10 @@ function grFast(c){if(!c||c.rdOff)return;c.fu=Date.now()+FAST;if(c.ft)return;
 /* "פרטי הודעה": קראו / קיבלו / עוד לא */
 ACT.grInfo=el=>{const c=GR.c;if(!c)return;const m=c.msgs.find(x=>x.id===el.dataset.id);if(!m||!(mineId(m)||fbAdmin()))return;closeDlg();
  if(c.rdOff||!c.rdOk)return dlg('<h3>פרטי הודעה</h3><p class="note">'+(c.rdOff?'פרטי הקריאה יהיו זמינים בקרוב.':'טוען…')+'</p><button class="btn g w" data-a="closeDlg">סגור</button>');
- const R=[],D=[],N=[];memOf(c,m).forEach(u=>{const x=c.rd.get(u),t=x?x.t:0,d=x?Math.max(x.d,x.t):0,n=nm(u,x&&x.n)||'חבר';(t>=m.t?R:d>=m.t?D:N).push(n)});
- const sec=(h,L)=>L.length?`<b>${h} (${L.length})</b><div class="card" style="padding:2px 12px;margin:4px 0 10px">${L.sort((a,b)=>a.localeCompare(b,'he')).map(n=>`<div class="gr-mem"><span>${esc(n)}</span></div>`).join('')}</div>`:'';
+ const R=[],D=[],N=[],wh=a=>a?dLbl(a)+' '+hm(a):'';memOf(c,m).forEach(u=>{const x=c.rd.get(u),t=x?x.t:0,d=x?Math.max(x.d,x.t):0,n=nm(u,x&&x.n)||'חבר',h=x&&x.h;
+  if(t>=m.t)R.push({n,a:hAt(h,m.t,1)});else if(d>=m.t)D.push({n,a:hAt(h,m.t,0)});else N.push({n,a:0})});
+ /* 30.11.2026: ליד כל שם – מתי קרא / קיבל (כמו בוואטסאפ). מסודר לפי הזמן, ומי שאין לו זמן בסוף לפי שם */
+ const sec=(h,L)=>L.length?`<b>${h} (${L.length})</b><div class="card" style="padding:2px 12px;margin:4px 0 10px">${L.sort((a,b)=>(a.a&&b.a)?a.a-b.a:a.a?-1:b.a?1:a.n.localeCompare(b.n,'he')).map(o=>`<div class="gr-mem" style="display:flex;justify-content:space-between;gap:8px"><span>${esc(o.n)}</span>${o.a?`<span class="note" style="margin:0;white-space:nowrap">${esc(wh(o.a))}</span>`:''}</div>`).join('')}</div>`:'';
  dlg(`<h3>פרטי הודעה</h3>${sec('<span style="color:#3aa8ff">✓✓</span> קראו',R)}${sec('✓✓ קיבלו',D)}${sec('עוד לא',N)}${R.length+D.length+N.length?'':'<p class="note">אין חברים נוספים בקבוצה.</p>'}<button class="btn g w" data-a="closeDlg">סגור</button>`)};
 /* ---- נוכחות בראש השיחה: pres/{uid}; 403 = מוסתרת ---- */
 function prH(c){if(c.prOff||!c.pr)return '';const now=Date.now();

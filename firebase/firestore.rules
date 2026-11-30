@@ -229,7 +229,8 @@ service cloud.firestore {
     }
     // מצב קריאה: { t, mu (רק false), d, u, n } – כולם רשות.
     function rOk(d) {
-      return d.keys().hasOnly(['t', 'mu', 'd', 'u', 'n'])
+      return d.keys().hasOnly(['t', 'mu', 'd', 'u', 'n', 'h'])
+        && (!d.keys().hasAny(['h']) || (d.h is string && d.h.size() <= 2000))
         && (!d.keys().hasAny(['t']) || (d.t is int && d.t >= 0 && d.t <= request.time.toMillis() + 120000))
         && (!d.keys().hasAny(['mu']) || d.mu == false)
         && (!d.keys().hasAny(['d']) || (d.d is int && d.d >= 0 && d.d <= request.time.toMillis() + 120000))
