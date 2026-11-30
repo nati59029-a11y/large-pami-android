@@ -107,7 +107,7 @@ const oobReqs = (log, type) => log.filter((r) => /accounts:sendOobCode/.test(r.u
   let s = await state(page);
   const el1 = oobReqs(logM, 'EMAIL_SIGNIN');
   await shot(page, '03-מחשב-חדש-קישור-נשלח');
-  check('7 מחשב חדש: אחרי סיסמה נכונה החיבור לא נשמר, ונשלח קישור כניסה (EMAIL_SIGNIN) למייל של החשבון', s.gate && /שלחנו קישור אישור/.test(s.gerr) && !s.sync.refresh && !s.sync.idToken && el1.length === 1 && el1[0].email === OWNER && el1[0].canHandleCodeInApp === true && /^http:\/\/127\.0\.0\.1:\d+\/(index\.html)?\?emu=1$/.test(el1[0].continueUrl) && JSON.parse(s.elink || '{}').uid === res1.uid, { gerr: s.gerr, sync: s.sync, sent: el1, elink: s.elink });
+  check('7 (בוטל 30.11) מחשב חדש: אחרי סיסמה נכונה החיבור לא נשמר, ונשלח קישור כניסה (EMAIL_SIGNIN) למייל של החשבון', s.gate && /שלחנו קישור אישור/.test(s.gerr) && !s.sync.refresh && !s.sync.idToken && el1.length === 1 && el1[0].email === OWNER && el1[0].canHandleCodeInApp === true && /^http:\/\/127\.0\.0\.1:\d+\/(index\.html)?\?emu=1$/.test(el1[0].continueUrl) && JSON.parse(s.elink || '{}').uid === res1.uid, { gerr: s.gerr, sync: s.sync, sent: el1, elink: s.elink });
   const link1 = await lastCode(OWNER, 'EMAIL_SIGNIN');
   // קישור שנפתח בדפדפן אחר (אין lp-elink): לא נכנסים, והקישור לא נצרך
   {
