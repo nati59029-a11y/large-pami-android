@@ -148,7 +148,7 @@ describe('שלב 1: secMail toReq ("העבר לבקשות לעדכון האפל�
     assert.equal(ars.length, 1);
     const a = ars[0];
     assert.equal(a.id, rid);
-    assert.deepEqual([a.uid, a.st, a.src, a.ms, a.mr, a.ttl, a.np], [M2, 'new', 'mgr', 'clar', rid, 'הדפסה A3', 0]);
+    assert.deepEqual([a.uid, a.st, a.src, a.ms, a.mr, a.ttl, a.np], [M2, 'new', 'mgr', 'clar', rid, 'בקשה ממנהל', 0]); assert.ok(!JSON.stringify(a).includes('A3'), 'appreq בלי נושא');
     assert.ok(!a.txt.includes('A3 לפריטים'), 'ב-appreq (גלוי לצוות) – רק כותרת, בלי תוכן המייל');
     const mq = await get(`b/${A}/sec_mrq/${rid}`);
     assert.deepEqual([mq.st, mq.ph, mq.v, mq.ch, mq.to, mq.uid, mq.in0, mq.sent, mq.thr, mq.rounds.clar], ['clar', 'clar', 2, 'mail', MGR_MAIL, M2, x.id, 'sent', x.thr, 1]);
@@ -181,7 +181,7 @@ describe('שלב 1: secMail toReq ("העבר לבקשות לעדכון האפל�
     const a = await get('appreq/' + r.r.id);
     const pub = JSON.stringify(a);
     for (const w of ['משה', 'דפוס אחר', 'הדפסה A3', OTHER_MAIL]) assert.ok(!pub.includes(w), 'ב-appreq בלי: ' + w);
-    assert.deepEqual([a.by, a.ttl, a.src, a.uid], ['מנהל מעסק לקוח', 'בקשה ממנהל של עסק לקוח', 'mgr', MO]);
+    assert.ok(a.ttl === 'בקשה ממנהל'); assert.deepEqual([a.by, a.ttl, a.src, a.uid], ['מנהל', 'בקשה ממנהל', 'mgr', MO]);
     const mq = await get('sec_mrq/' + r.r.id);
     assert.deepEqual([mq.ob, mq.obName, mq.subj, mq.to], [O, 'דפוס אחר', 'הדפסה A3 לדפוס אחר', OTHER_MAIL]);
   });
@@ -230,7 +230,7 @@ describe('שלב 2: מנהל מעסק אחר – שיחת בירור אוטומ�
     const r = await CORE.mailWork(R0, x.id, { ai, now: Date.now() });
     return { x, r };
   }
-  const body = (i) => Buffer.from(GO.state.sent[i].raw.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/\r\n/g, '\n').trim();
+  const body = (i) => Buffer.from(GO.state.sent[i].raw.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/\r\n/g, '\n').trim().replace(require('../functions/lib/sec-mrq').FOOT.trim(), '').trim(); // סבב 4: השורה הקבועה נבדקת בנפרד
   beforeEach(async () => {
     STAFFK = 'feature'; MQ = [];
     await put('b/' + R0, { name: 'לארג\' פעמי', status: 'active', dataRoot: 'legacy', schemaVersion: 1, createdAt: 1, createdBy: 'x', features: { secretary: true, requests: true } });
@@ -241,7 +241,7 @@ describe('שלב 2: מנהל מעסק אחר – שיחת בירור אוטומ�
     assert.equal(x.mo, undefined); assert.equal(x.aw, undefined, 'לא נכנס לתור (כמו קודם, תקרת טיוטות 0)'); assert.equal(r.skip, 'taken');
     assert.equal((await coll('sec_mrq')).length, 0); assert.equal(GO.state.sent.length, 0);
   });
-  it('תכונה דולקת: בקשה → שיחה; appreq רק AR_OTHER; מייל רק לכתובת שלו באותו שרשור, בלי פרטי לארג\' פעמי; סיווג אחר → הזרימה הקיימת; מנהל אחר בשרשור / מנהל שהוסר → הזרימה הקיימת; עסק מושהה – לא', async () => {
+  it('תכונה דולקת: בקשה → שיחה; appreq רק AR_GEN; מייל רק לכתובת שלו באותו שרשור, בלי פרטי לארג\' פעמי; סיווג אחר → הזרימה הקיימת; מנהל אחר בשרשור / מנהל שהוסר → הזרימה הקיימת; עסק מושהה – לא', async () => {
     await put('sec_cfg/main', { mrq: true });
     MQ = [{ rel: true, typ: 'feat', done: false, reply: 'באיזה מסך תרצה את זה?' }];
     const { x, r } = await rmail({ from: 'משה <' + OTHER_MAIL + '>', subject: 'הדפסה A3 לדפוס אחר', text: 'האם ניתן להוסיף הדפסה A3?' });
@@ -250,7 +250,7 @@ describe('שלב 2: מנהל מעסק אחר – שיחת בירור אוטומ�
     const [c] = await coll('sec_mrq');
     assert.deepEqual([c.st, c.ob, c.obName, c.to, c.uid, c.thr], ['clar', O, 'דפוס אחר', OTHER_MAIL, MO, x.thr]);
     const a = await get('appreq/' + c.id);
-    assert.deepEqual([a.by, a.ttl], ['מנהל מעסק לקוח', 'בקשה ממנהל של עסק לקוח']);
+    assert.deepEqual([a.by, a.ttl], ['מנהל', 'בקשה ממנהל']);
     for (const w of ['משה', 'דפוס אחר', 'A3', OTHER_MAIL]) assert.ok(!JSON.stringify(a).includes(w), 'appreq בלי ' + w);
     assert.equal(GO.state.sent.length, 1);
     const raw = GO.state.sent[0].raw;

@@ -43,7 +43,7 @@ const BUGK = () => ({ calls: [{ name: 'staffReply', args: { kind: 'app', sure: f
 const nMrq = () => AI_LOG.filter((h) => h.startsWith('SEC-CHAT-V1 MRQ-')).length;
 let SENT = [], PUSH = [];
 const push = async (toks, msg) => { PUSH.push(msg); };
-const send = async (tok, pnid, to, m) => { SENT.push({ to, text: m.text }); return { wamid: 'wamid.OUT' + SENT.length }; };
+const send = async (tok, pnid, to, m) => { SENT.push({ to, text: m.text.replace(Q.FOOT, ''), foot: m.text.endsWith(Q.FOOT) }); return { wamid: 'wamid.OUT' + SENT.length }; };
 let SEQ = 0;
 async function wa(from, text, o) {
   const id = 'w' + (++SEQ) + Date.now().toString(36), now = Date.now();
@@ -75,7 +75,7 @@ async function mail(o) {
   const r = await inA(() => GC.mailWork(A, x.id, { ai, push, now: Date.now() }));
   return { x, r };
 }
-const body = (i) => Buffer.from(GO.state.sent[i].raw.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/\r\n/g, '\n').trim();
+const body = (i) => Buffer.from(GO.state.sent[i].raw.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/\r\n/g, '\n').trim().replace(Q.FOOT.trim(), '').trim(); // סבב 4: השורה הקבועה נבדקת בנפרד
 const mrqs = () => coll(`b/${A}/sec_mrq`);
 const msgs = async (id) => (await coll(`b/${A}/sec_mrq/${id}/m`)).sort((a, b) => a.t - b.t);
 
@@ -119,6 +119,7 @@ describe('תוספת במייל: בירור → בעל העסק → אפיון �
     const [c0] = await mrqs();
     assert.deepEqual([c0.st, c0.typ, c0.ch, c0.to, c0.uid, c0.thr, c0.rounds.clar], ['clar', 'feat', 'mail', M1_MAIL, M1, x.thr, 1]);
     assert.equal(GO.state.sent.length, 1); assert.ok(body(0).startsWith('היי, כאן גיטי, המזכירה של נתי\n\nבאיזה מסך'));
+    assert.ok(Buffer.from(GO.state.sent[0].raw.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/\r\n/g, '\n').trim().endsWith(Q.FOOT.trim()), 'סבב 4: שורה קבועה בסוף');
     assert.equal(GO.state.sent[0].threadId, x.thr); assert.match(GO.state.sent[0].raw, /To: m1@mq-owner\.example/);
     const ar = await get(`b/${A}/appreq/${c0.id}`);
     assert.deepEqual([ar.src, ar.ms, ar.st, ar.mr], ['mgr', 'clar', 'new', c0.id]);
@@ -156,7 +157,7 @@ describe('תוספת במייל: בירור → בעל העסק → אפיון �
     assert.equal((await qcall(SUPER, Object.assign({}, base, { act: 'ready' }))).reason, 'bad-st');
     const OWN = 'אפשרי. 450 ₪ + מע"מ, כשבועיים עבודה.';
     const pv = await qcall(SUPER, Object.assign({ act: 'preview', text: OWN, kind: 'price' }, base));
-    assert.ok(pv.ok, pv.msg); assert.ok(pv.r.text.includes('«' + OWN + '»'));
+    assert.ok(pv.ok, pv.msg); assert.ok(!pv.r.text.includes('הודעה אוטומטית מהמזכירה'), 'תשובת בעל העסק – בלי השורה'); assert.ok(pv.r.text.includes('«' + OWN + '»'));
     const or = await qcall(SUPER, Object.assign({ act: 'ownReply', text: OWN, kind: 'price' }, base));
     assert.ok(or.ok, or.msg); assert.deepEqual([or.r.st, or.r.sent], ['spec', 'sent']);
     assert.equal(body(3), pv.r.text, 'התצוגה המקדימה זהה למה שנשלח'); assert.equal(GO.state.sent[3].threadId, x.thr);
@@ -319,7 +320,7 @@ describe('ווצאפ: ניתוב בלי חטיפה', () => {
     MQ = [{ rel: true, typ: 'feat', done: false, reply: 'באיזה מסך?' }];
     const a = await wa(M1_WA, 'אפשר להוסיף כפתור הדפסה A3?');
     assert.equal(a.r.staff, 'mrq'); assert.equal(a.x.mr.length, 33);
-    assert.equal(SENT.length, 1); assert.ok(SENT[0].text.endsWith('באיזה מסך?')); assert.equal(SENT[0].to, M1_WA);
+    assert.equal(SENT.length, 1); assert.ok(SENT[0].text.endsWith('באיזה מסך?') && SENT[0].foot); assert.equal(SENT[0].to, M1_WA);
     const st = await get(`b/${A}/sec_stq/${S.keyOf('wa', M1_WA)}`);
     assert.equal(st.mr, a.x.mr); assert.ok(st.mrUntil > Date.now());
     AI_LOG = [];
@@ -413,14 +414,14 @@ describe('סבב 2 (תיקוני בודק): נקודות חובה, השהיה ב
     STAFF = FEAT;
     MQ = [{ rel: true, typ: 'feat', done: false, reply: 'באיזה מסך?' }];
     const a = await wa(M1_WA, 'תוסיפו לאפליקציה כפתור לייצוא לאקסל', { own: 'mgr' });
-    assert.equal(a.r.staff, 'mrq'); assert.ok(a.r.reply.endsWith('באיזה מסך?'));
+    assert.equal(a.r.staff, 'mrq'); assert.ok(a.r.reply.endsWith('באיזה מסך?' + Q.FOOT));
     MQ = [{ rel: false, done: false }]; AI_LOG = [];
     const b = await wa(M1_WA, 'תזכירי לי מחר ב-10:00 להתקשר לספק', { own: 'mgr' });
     assert.equal(b.r.staff, undefined); assert.ok(AI_LOG.some((x) => x.includes('WA-MGR')));
     assert.equal((await coll(`b/${A}/sec_cal`)).filter((e) => e.uid === M1).length, 1, 'נרשם ביומן');
     MQ = [{ rel: true, done: false, reply: 'מי ישתמש בזה?' }];
     const c = await wa(M1_WA, 'במסך הדוחות', { own: 'mgr' });
-    assert.equal(c.r.staff, 'mrq'); assert.ok(c.r.reply.endsWith('מי ישתמש בזה?'));
+    assert.equal(c.r.staff, 'mrq'); assert.ok(c.r.reply.endsWith('מי ישתמש בזה?' + Q.FOOT));
     assert.equal(((await mrqs())[0]).rounds.clar, 2);
     await put(`b/${A}/sec_cfg/wa`, { stop: { on: true, at: 1, by: M1 } });
     AI_LOG = [];
@@ -550,7 +551,7 @@ describe('שלב 3 סבב 2: pend לא נדרס על ידי גיטי', () => {
     MQ = [{ rel: true, done: false, reply: 'מי ישתמש בזה?' }];
     await mail({ from: M1_MAIL, subject: 'Re: כפתור', thread: x.thr, text: 'במסך הבית' });
     c = (await mrqs())[0];
-    assert.equal(c.sent, 'sent'); assert.ok(c.msg.endsWith('מי ישתמש בזה?'), 'msg נדרס בשאלת גיטי');
+    assert.equal(c.sent, 'sent'); assert.ok(c.msg.endsWith('מי ישתמש בזה?' + Q.FOOT), 'msg נדרס בשאלת גיטי');
     let g = (await qcall(SUPER, { op: 'mr', biz: A, id: c.id, act: 'get' })).r.mr;
     assert.deepEqual([g.st, g.pend, g.resend], ['clar', true, true], 'הדחייה לא אבדה – עדיין אפשר "שלח שוב"');
     await put(`b/${A}/sec_cfg/wa`, { stop: { on: true, at: 1, by: M1 } });

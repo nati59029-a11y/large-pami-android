@@ -291,7 +291,7 @@ function setH(S){return `<div class="card"><b>מראה הכספים בענן</b>
 function mrqSetH(S){const s=S&&S.mrq;if(!s||typeof s!=='object')return '';
  return `<div class="card" id="secMrqSet" style="margin-top:8px"><b>בקשות מנהלים לעדכון האפליקציה</b>
  <p class="note" style="margin:4px 0 8px">כשפעיל, מנהל שמבקש שינוי או תוספת באפליקציה, או מדווח על תקלה, מקבל מגיטי שאלות בירור באותו ערוץ שבו פנה (מייל או ווצאפ). בתוספת – הסיכום מגיע לבעל העסק לבדיקת אפשרות ועלות, ורק אחרי תשובתו גיטי ממשיכה לפירוט. בתקלה – דוח תקלה מועבר מיד לטיפול. גיטי לא מבטיחה מחיר, מועד או ביצוע. נספר בתקרת העלות של המזכירה.</p>
- <label class="chip" style="min-height:44px;width:100%;justify-content:flex-start"><input type="checkbox" data-c="mrqOn"${s.on?' checked':''}${s.edit?'':' disabled'}> פעיל</label>${s.edit?'':'<p class="note" style="margin:6px 0 0">רק מנהל בלי הגבלת סניפים יכול לשנות.</p>'}</div>`}
+ <label class="chip" style="min-height:44px;width:100%;justify-content:flex-start"><input type="checkbox" data-c="mrqOn"${s.on?' checked':''}${s.edit?'':' disabled'}> פעיל</label>${s.edit?'':'<p class="note" style="margin:6px 0 0">רק מנהל-על יכול לשנות.</p>'}</div>`}
 CHG.mrqOn=async el=>{const on=!!el.checked;el.disabled=true;
  try{await fnCall('secPrefs',{op:'mrqOn',on});if(X.st&&X.st.mrq)X.st.mrq.on=on;toast(on?'✓ שיחות הבירור עם מנהלים פעילות':'✓ שיחות הבירור עם מנהלים כבויות')}
  catch(e){el.checked=!on;toast(e&&e.message||'השמירה נכשלה')}finally{el.disabled=false}};

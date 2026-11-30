@@ -106,7 +106,7 @@ async function pause(db, rid, why, o, now) {
 }
 // שליחה בתגובה להודעה נכנסת (o.send של הערוץ: "עצור הכל", תיבה, מכסה, פעם אחת להודעה). לא נשלח → השהיה
 async function sendG(db, rid, body, kind, ph, o, now) {
-  const full = (await helloOf(db)) + '\n\n' + body;
+  const full = (await helloOf(db)) + '\n\n' + body + Q.FOOT; // סבב 4: שורה קבועה בסוף, אחרי שומר היציאה
   const r = (await o.send(full, kind)) || {};
   const no = Array.isArray(r.no) ? r.no : [];
   const sent = typeof r.st === 'string' ? r.st : r.sent ? 'sent' : r.dup || no.includes('dup') ? 'dup' : r.stopped || no.includes('stop') ? 'stop' : r.limit || no.includes('out') ? 'limit' : r.fail ? 'fail' : 'off';
@@ -202,7 +202,7 @@ async function turn(db, rid, o, now, msg) {
   return H(rid, sent === 'sent', { st: next || ph });
 }
 
-const AR_OTHER = { by: 'מנהל מעסק לקוח', ttl: 'בקשה ממנהל של עסק לקוח' };
+const AR_GEN = { by: 'מנהל', ttl: 'בקשה ממנהל' };
 // רשומה חדשה (appreq + sec_mrq + ההודעה הראשונה), מזהה קבוע לפי ההודעה הנכנסת. { rid, c, dup }
 async function create(db, m, now) {
   const rid = ridOf(m.ch + '|' + m.inId);
@@ -215,9 +215,8 @@ async function create(db, m, now) {
   const dup = await db.runTransaction(async (tx) => {
     const [a, s] = await Promise.all([tx.get(ar), tx.get(mr)]);
     if (a.exists || s.exists) return true;
-    // appreq גלוי לכל הצוות: מנהל של עסק אחר – בלי שמו, שם העסק והנושא (רק תיאור כללי); הפרטים המלאים רק ב-sec_mrq (שרת בלבד)
-    const pub = m.ob ? AR_OTHER : { by: name.slice(0, 100), ttl };
-    tx.create(ar, { uid: m.who.uid, by: pub.by, txt: ('בקשה ממנהל: ' + pub.ttl).slice(0, 2000), t: now, st: 'new', np: 0, ni: 0, src: 'mgr', ms: 'clar', mr: rid, ttl: pub.ttl, fw: now });
+    // appreq גלוי לכל הצוות: סבב 4 – שם וטקסט כלליים "בקשה ממנהל" לכל בקשה (גם מאותו עסק), בלי שם ונושא; הפרטים רק ב-sec_mrq (שרת בלבד) ובתור של בעל העסק
+    tx.create(ar, { uid: m.who.uid, by: AR_GEN.by, txt: AR_GEN.ttl, t: now, st: 'new', np: 0, ni: 0, src: 'mgr', ms: 'clar', mr: rid, ttl: AR_GEN.ttl, fw: now });
     tx.create(mr, c);
     tx.create(mr.collection('m').doc('i' + m.inId), { r: 'm', t: now, text, ph: 'clar', in: m.inId || '' });
     return false;
@@ -300,7 +299,7 @@ async function toWait(db, rid, c, o, now) {
 const bad = (reason, message) => new HttpsError('invalid-argument', message, { reason });
 const pre = (reason, message) => new HttpsError('failed-precondition', message, { reason });
 // שליחה בלחיצה של בעל העסק – כמו תשובה בתור ("עצור הכל" לא חוסם; ווצאפ – רק בחלון 24 השעות, אחרת 'window'). היעד – sec_mrq.to בלבד
-async function outSend(db, c, body, now, o) { return outRaw(db, c, (await helloOf(db)) + '\n\n' + body, now, o); }
+async function outSend(db, c, body, now, o) { return outRaw(db, c, (await helloOf(db)) + '\n\n' + body + Q.FOOT, now, o); }
 async function outRaw(db, c, full, now, o) {
   const it = { to: c.to, box: c.box, subj: c.subj, mid: c.mid, thr: c.thr, in: c.in0 };
   const r = c.ch === 'wa' ? await require('./secretary-wa')._core.appqReply(db, it, full, now, o) : await (o.mail || require('./secretary-google')._core.appqReply)(db, it, full, now, o);
@@ -326,7 +325,7 @@ function plan(c, rid, input, uid, now) {
     if (!text) throw bad('bad-text', 'כתבו תשובה');
     if (!kind) throw bad('bad-kind', 'בחרו סוג תשובה');
     body = Q.ownMsg(text, kind);
-    if (act === 'preview') return { preview: true, body };
+    if (act === 'preview') return { preview: true, body, own: true };
     next = kind === 'no' ? 'rej' : 'spec'; // "אחר" – ממשיך לאפיון (החלטת המשתמש, סבב 2)
     up = { own: { kind, text, at: now, by: uid } };
     if (next === 'spec') Object.assign(up, { ph: 'spec', 'rounds.spec': 0 });
@@ -405,7 +404,7 @@ async function ownAct(db, uid, rid, input, o) {
     return { ok: true, st: c.st, v: c.v, sent, text: c.msg };
   }
   const P = plan(c, rid, input, uid, now);
-  if (P.preview) return { ok: true, text: (await helloOf(db)) + '\n\n' + P.body };
+  if (P.preview) return { ok: true, text: (await helloOf(db)) + '\n\n' + P.body + (P.own ? '' : Q.FOOT) };
   if (!P.body) { // בלי הודעה למנהל – המעבר מיד
     const ok = await db.runTransaction(async (tx) => {
       const s = await tx.get(ref);
@@ -421,7 +420,8 @@ async function ownAct(db, uid, rid, input, o) {
   }
   // יש הודעה למנהל: קודם שולחים (הגרסה מתקדמת כדי שלחיצה כפולה לא תשלח פעמיים), ורק אחרי שליחה מוצלחת עוברים שלב.
   // לא נשלח ("עצור הכל" / 24 שעות / כשל) – הבקשה נשארת באותו מצב, מסומנת "לא נשלח", ו"שלח שוב" משלים את המעבר (pend)
-  const full = (await helloOf(db)) + '\n\n' + P.body;
+  // סבב 4: תשובת בעל העסק (ownReply) נשלחת כמו שהיא – בלי השורה (היא הייתה סותרת את תוכן התשובה); כל שאר ההודעות מקבלות אותה
+  const full = (await helloOf(db)) + '\n\n' + P.body + (act === 'ownReply' ? '' : Q.FOOT);
   const pend = { act, by: uid, msg: full.slice(0, 3000) };
   for (const k of ['text', 'kind', 'note', 'typ']) if (typeof input[k] === 'string') pend[k] = input[k].slice(0, 700);
   for (const k of ['tell', 'quiet']) if (input[k] === true) pend[k] = true;
@@ -487,4 +487,4 @@ async function idle(db, now, o) {
   return n;
 }
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { plan, AR_OTHER, start, kick, onMsg, appq, idle, peek, ridOf, unquote, turn } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { plan, AR_GEN, start, kick, onMsg, appq, idle, peek, ridOf, unquote, turn } });

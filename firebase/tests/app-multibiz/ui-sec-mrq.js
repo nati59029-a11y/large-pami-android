@@ -45,7 +45,7 @@ async function open(browser, www, S) {
     admins: S.worker ? {} : { [`b/${BIZ}/|${who}`]: 1 }, staff: { [`b/${BIZ}/|${who}`]: 1 }, ctx: { hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } } };
   const bodies = [], errs = [];
   const st = { ok: true, consented: true, setupDone: true, name: 'רותי', addr: 'f', call: 'נתי', rows: [], mode: 'all', pay: true, emp: true, sens: false, we: 'warn', mirror: true, mirrorAt: null, cfTh: null, pct: 10, saving: '', types: { mq: 'שאלה' }, unseen: 0, nt: { wd: 0, wh: 8, md: 0, mh: 8, dg: false, dh: 8, q: { on: false, f: '22:00', t: '07:00' }, reps: 3, rt: {} } };
-  if (!S.old) st.mrq = { on: false, edit: true };
+  if (!S.old) st.mrq = { on: false, edit: S.ro ? false : true };
   const wc = { ok: true, connected: false, num: '', link: '', stop: { on: false, auto: false, why: '', at: 0, by: '' }, ack: { on: false, text: '' }, open: { on: false, text: '' }, ackH: { f: '08:00', t: '18:00' }, hour: 30, myNum: '', myReq: '', tpls: [], appr: [] };
   const { ctx, page } = await H.newPage(browser, www, cfg, [], who);
   page.on('pageerror', (e) => errs.push(String(e && e.message || e)));
@@ -53,7 +53,7 @@ async function open(browser, www, S) {
   const bad = (route, reason, message) => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { status: 'FAILED_PRECONDITION', message: message || 'x', details: { reason } } }) });
   // appreq: בקשת מנהל (src:'mgr', ms:'own') + בקשה ישנה
   const S_ = (v) => ({ stringValue: v }), I_ = (v) => ({ integerValue: String(v) });
-  const AR = [['ar1mgr000001', { uid: S_('m1'), by: S_('רותי'), txt: S_('בקשה ממנהל: שדה מחיר'), t: I_(now), st: S_('new'), np: I_(0), src: S_('mgr'), ms: S_('own'), ttl: S_('שדה מחיר') }],
+  const AR = [['ar1mgr000001', { uid: S_('m1'), by: S_('מנהל'), txt: S_('בקשה ממנהל'), t: I_(now), st: S_('new'), np: I_(0), src: S_('mgr'), ms: S_('own'), ttl: S_('בקשה ממנהל') }],
     ['ar2old000002', { uid: S_('e1'), by: S_('דנה'), txt: S_('לתקן את הכפתור'), t: I_(now - 1e6), st: S_('new'), np: I_(0) }]];
   await ctx.route(/:8080\/.*:runQuery/, async (route) => {
     let c = ''; try { c = JSON.parse(route.request().postData()).structuredQuery.from[0].collectionId; } catch (e) { /* */ }
@@ -174,7 +174,7 @@ const acts = (page, id) => page.evaluate((s) => { const c = document.querySelect
     check('בקשת מנהל: תגית "ממתין לתשובת בעל העסק" ו"בקשת מנהל – גיטי מבררת"', /ממתין לתשובת בעל העסק/.test(arT) && /בקשת מנהל – גיטי מבררת/.test(arT), arT.slice(0, 300));
     check('בקשת מנהל: בלי "שלח למפתח האפליקציה"; בקשה ישנה – עם הכפתור', !(await page.$('[data-a=arFwd][data-id=ar1mgr000001]')) && !!(await page.$('[data-a=arFwd][data-id=ar2old000002]')));
     await page.click('[data-a=arF][data-v=mgr]'); await H.settle(page, 300);
-    check('מסנן "בקשות מנהלים" מציג רק את בקשת המנהל', (await page.$$('#arList .card')).length === 1 && /שדה מחיר/.test(await page.innerText('#arList')));
+    check('מסנן "בקשות מנהלים" מציג רק את בקשת המנהל', (await page.$$('#arList .card')).length === 1 && /בקשה ממנהל/.test(await page.innerText('#arList')));
     check('ar: בלי גלילה לרוחב', await noHs(page));
     check('בלי שגיאות JS (בקשות)', errs.length === 0, errs);
     // ---- הגדרות המזכירה: המתג ----
@@ -186,12 +186,21 @@ const acts = (page, id) => page.evaluate((s) => { const c = document.querySelect
     check('בלי שגיאות JS (הגדרות)', errs.length === 0, errs);
     await ctx.close();
   }
+  // ---- סבב 4: מנהל עסק רגיל (לא מנהל-על, edit:false) – המתג לקריאה בלבד ----
+  {
+    const { ctx, page, errs } = await open(browser, www, { ro: true });
+    await page.evaluate(() => go('sec')); await H.settle(page, 900);
+    await page.click('[data-a=secSet]'); await H.settle(page, 700);
+    check('מנהל רגיל: המתג מושבת וההסבר "רק מנהל-על"', !!(await page.$('#secMrqSet input[data-c=mrqOn][disabled]')) && /רק מנהל-על/.test(await page.innerText('#secMrqSet')));
+    check('מנהל רגיל: בלי שגיאות JS', errs.length === 0, errs);
+    await ctx.close();
+  }
   // ---- עובד (לא מנהל): בקשות מנהלים לא מוצגות במסך הבקשות (ש8) ----
   {
     const { ctx, page, errs } = await open(browser, www, { worker: true });
     await page.evaluate(() => go('ar')); await H.settle(page, 1200);
     const t = await page.innerText('#arList').catch(() => '');
-    check('עובד: בלי בקשת המנהל, בלי מסנן "בקשות מנהלים"; הבקשה הרגילה מוצגת', !/שדה מחיר/.test(t) && !/בקשות מנהלים/.test(t) && /לתקן את הכפתור/.test(t) && !(await page.$('[data-a=arF][data-v=mgr]')), t.slice(0, 200));
+    check('עובד: בלי בקשת המנהל, בלי מסנן "בקשות מנהלים"; הבקשה הרגילה מוצגת', !/בקשה ממנהל/.test(t) && !/בקשות מנהלים/.test(t) && /לתקן את הכפתור/.test(t) && !(await page.$('[data-a=arF][data-v=mgr]')), t.slice(0, 200));
     check('עובד: המונה "הכול" סופר רק את מה שמוצג', /הכול \(1\)/.test(t), t.slice(0, 60));
     check('עובד: בלי שגיאות JS', errs.length === 0, errs);
     await ctx.close();

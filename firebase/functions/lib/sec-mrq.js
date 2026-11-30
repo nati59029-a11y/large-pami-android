@@ -31,6 +31,8 @@ const reqOk = (chk, typ) => reqOf(listOf(typ)).every((k) => chk && (chk[k] === '
 const missing = (chk, typ) => listOf(typ).filter((x) => !(chk && (chk[x[0]] === 'y' || chk[x[0]] === 'na'))).map((x) => x[1]);
 
 // נוסחים קבועים (בלי מחיר, מועד או התחייבות)
+// סבב 4 (29.11.2026): שורה קבועה בסוף כל הודעה של גיטי למנהל (חוץ מתשובת בעל העסק שנשלחת כמו שהיא)
+const FOOT = '\n\nהודעה אוטומטית מהמזכירה – אינה מחייבת. מחיר, מועד ואישור – רק מנתי.';
 const TXT = {
   typ: 'כדי שאדע איך להמשיך: מדובר במשהו שהיה עובד באפליקציה והפסיק, או במשהו חדש שתרצה שיתווסף?',
   own: 'קיבלתי, אני מעבירה את הפרטים למפתח האפליקציה לבדיקת אפשרות ועלות. אחזור אליך עם תשובה.',
@@ -181,5 +183,5 @@ function sumOf(doc) {
   return L.join('\n');
 }
 
-module.exports = { ROUNDS_MAX, IDLE_MS, DAY_AI_MAX, OPEN_MAX, REPLY_MAX, Q_MAX, OPEN_ST, OWN_ST, END_ST, ST_HE, CHK, BUG, reqOk, missing, listOf, TXT, ownMsg,
+module.exports = { ROUNDS_MAX, IDLE_MS, DAY_AI_MAX, OPEN_MAX, REPLY_MAX, Q_MAX, OPEN_ST, OWN_ST, END_ST, ST_HE, CHK, BUG, reqOk, missing, listOf, TXT, FOOT, ownMsg,
   SYS_CLAR, SYS_BUG, SYS_SPEC, DECL, PROMISE_RE, guardOk, cap3, isEnd, confYes, parse, docText, bugText, sumOf };

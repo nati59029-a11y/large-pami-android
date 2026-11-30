@@ -1010,13 +1010,13 @@ async function toReqOp(who, db, input, now, o) {
   const to = G.addrOf(x.from), name = K.clean(String(x.name || ''), 80) || to;
   const subj = K.clean(String(x.subj || ''), 120) || 'בקשה לעדכון האפליקציה';
   // תיקון בודק (סבב 1, ליקוי 2): appreq גלוי לכל עובדי העסק – מנהל של עסק אחר: בלי שמו, שם העסק שלו ונושא המייל (רק תיאור כללי). הפרטים המלאים – רק ב-sec_mrq (שרת בלבד)
-  const pub = w.biz ? require('./secretary-mrq')._core.AR_OTHER : { by: name.slice(0, 100), ttl: subj };
+  const pub = require('./secretary-mrq')._core.AR_GEN; // סבב 4: שם וטקסט כלליים לכל בקשת מנהל (גם מאותו עסק)
   try {
     await db.runTransaction(async (tx) => {
       const dRef = db.doc('sec_draft/' + id);
       const [a, m, ds] = await Promise.all([tx.get(ar), tx.get(mr), tx.get(dRef)]);
       if (a.exists || m.exists) throw Object.assign(new Error('dup'), { dup: true });
-      tx.create(ar, { uid: w.uid, by: pub.by, txt: ('בקשה ממנהל: ' + pub.ttl).slice(0, 2000), t: now, st: 'new', np: 0, ni: 0, src: 'mgr', ms: 'clar', mr: rid, ttl: pub.ttl, fw: now });
+      tx.create(ar, { uid: w.uid, by: pub.by, txt: pub.ttl, t: now, st: 'new', np: 0, ni: 0, src: 'mgr', ms: 'clar', mr: rid, ttl: pub.ttl, fw: now });
       tx.create(mr, { st: 'clar', ph: 'clar', v: 1, ch: 'mail', to, uid: w.uid, name, ob: w.biz || '', obName: w.bizName || '', box: x.box || '', thr: x.thr || '', mid: x.mid || '', subj, in0: id, ar: rid,
         t: now, upd: now, rounds: { clar: 0, spec: 0 }, aiN: 0, sus: 0, dec: [{ act: 'toReq', at: now, by: who.uid }], sent: 'none' });
       tx.create(mr.collection('m').doc('0'), { r: 'm', t: Number(x.t) || now, text: K.clean(String((x.subj ? 'נושא: ' + x.subj + '\n' : '') + (x.text || x.sum || '')), 2000), ph: 'clar', in: id });

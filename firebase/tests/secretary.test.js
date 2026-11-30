@@ -270,6 +270,18 @@ describe('מצב "מנהל ראשי בלבד" (6) – נאכף בשרת ובחו
   });
 });
 
+describe('מתג שיחות הבירור עם מנהלים (סבב 4): רק מנהל־על משנה', () => {
+  beforeEach(async () => { await seed({ consent: [M1, SUPADM] }); await prep((d) => d.doc('users/' + SUPADM).set({ bizId: A, role: 'admin', active: true, bizStatus: 'active', email: SUPADM + '@x.invalid' })); });
+  it('מנהל עסק – נדחה ובלי שינוי; מנהל־על – עובד; secState: edit לפי מנהל־על', async () => {
+    assert.equal((await call('secPrefs', M1, { op: 'mrqOn', on: true })).reason, 'super-only');
+    assert.equal((await call('secPrefs', E1, { op: 'mrqOn', on: true })).status, 'PERMISSION_DENIED');
+    assert.equal((await call('secPrefs', SUPADM, { op: 'mrqOn', on: 'yes' })).reason, 'bad-input');
+    assert.equal((await call('secPrefs', SUPADM, { op: 'mrqOn', on: true })).status, 'OK');
+    const st1 = await call('secState', M1, {}), st2 = await call('secState', SUPADM, {});
+    assert.deepEqual([st1.result.mrq.on, st1.result.mrq.edit, st2.result.mrq.on, st2.result.mrq.edit], [true, false, true, true]);
+  });
+});
+
 describe('הגדרות מנהל־על: תקרה, מתג שכר, ניתוח עובדים; רישום ב-audit וב-sec_log', () => {
   beforeEach(() => seed({ consent: [M1] }));
   it('שמירה ובדיקות קלט', async () => {
@@ -304,7 +316,7 @@ describe('הגדרות מנהל־על: תקרה, מתג שכר, ניתוח עו�
 });
 
 describe('מנהל־על כמשתמש במזכירה, ועסק מושהה', () => {
-  beforeEach(() => seed({ consent: [M1, SUPADM] }));
+  beforeEach(async () => { await seed({ consent: [M1, SUPADM] }); await prep((d) => d.doc('users/' + SUPADM).set({ bizId: A, role: 'admin', active: true, bizStatus: 'active', email: SUPADM + '@x.invalid' })); });
   it('מנהל־על שאינו מנהל של העסק – לא משתמש במזכירה של העסק', async () => {
     assert.equal((await call('secState', SUPER, { bizId: A })).reason, 'not-biz-admin');
     assert.equal((await call('secConsent', SUPER, { bizId: A, ver: SEC.CONSENT_VER, ok: true })).reason, 'not-biz-admin');
