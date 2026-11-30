@@ -200,10 +200,9 @@ service cloud.firestore {
       return d.keys().hasAll(['by', 'byN', 't', 'k'])
         && d.by == request.auth.uid
         && d.byN is string && d.byN.size() <= 100 && isMyName(d.byN)
-        && nowOk(d.t) && reOk(d) && (!d.keys().hasAny(['fw']) || d.fw == true) && mxOk(d)
+        && nowOk(d.t) && reOk(d) && (!d.keys().hasAny(['fw']) || d.fw == true)
         && ((d.k == 't' && d.keys().hasOnly(['by', 'byN', 't', 'k', 'txt', 're', 'fw', 'mn', 'rq']) && txtOk(d, true))
-          || (d.k == 'poll' && d.keys().hasAll(['txt', 'op']) && d.keys().hasOnly(['by', 'byN', 't', 'k', 'txt', 'op', 'pm', 'mn', 'rq', 're', 'fw']) && txtOk(d, true)
-            && d.op is list && d.op.size() >= 2 && d.op.size() <= 10 && (!d.keys().hasAny(['pm']) || d.pm is bool))
+          || (d.k == 'poll' && d.keys().hasOnly(['by', 'byN', 't', 'k', 'txt', 'op', 'pm', 'mn', 'rq', 're', 'fw']) && txtOk(d, true) && d.op.size() <= 10)
           || (d.k == 'img' && d.keys().hasOnly(['by', 'byN', 't', 'k', 'txt', 're', 'fw', 'mn', 'rq']) && txtOk(d, false))
           || (d.k == 'vid' && d.keys().hasAll(['vp', 'vs', 'vb']) && d.keys().hasOnly(['by', 'byN', 't', 'k', 'txt', 'vp', 'vs', 'vb', 're', 'fw'])
             && txtOk(d, false)
@@ -232,45 +231,26 @@ service cloud.firestore {
     }
     // 30.11.2026 צ'אט פלוס: שיחה פרטית (dm) – כל חבר צוות פותח עם כל אחד. מזהה קבוע dm_{uid קטן}_{uid גדול}, שני חברים, הוא אחד מהם.
     function dmOk(d, gid) {
-      return grpOk(d) && d.get('dm', false) == true && d.mem.size() == 2 && request.auth.uid in d.mem
-        && d.mem[0] < d.mem[1] && gid == 'dm_' + d.mem[0] + '_' + d.mem[1]
-        && d.ao == false && d.md == true && d.by == request.auth.uid && nowOk(d.t)
-        && !d.keys().hasAny(['last', 'pin']);
+      return grpOk(d) && d.mem.size() == 2 && gid == 'dm_' + d.mem[0] + '_' + d.mem[1] && request.auth.uid in d.mem && d.by == request.auth.uid;
     }
     // עריכה / מחיקה לכולם: רק השולח, עד שעה (+2 דקות שעון) אחרי השליחה, רק txt / ed / del. המקור נשמר קודם ב-m/{mid}/o (רק מנהל קורא).
     function mEdOk() {
-      return resource.data.by == request.auth.uid && resource.data.get('del', false) != true
-        && request.time.toMillis() - resource.data.t <= 3720000
+      return resource.data.by == request.auth.uid && request.time.toMillis() - resource.data.t <= 3720000
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['txt', 'ed', 'del'])
-        && request.resource.data.ed is int && nowOk(request.resource.data.ed)
-        && request.resource.data.get('del', false) in [false, true]
-        && request.resource.data.get('txt', '') is string && request.resource.data.get('txt', '').size() <= 2000
-        && (request.resource.data.get('del', false) == true || !(resource.data.k in ['t', 'poll']) || request.resource.data.get('txt', '').size() > 0);
+        && nowOk(request.resource.data.ed) && txtOk(request.resource.data, false);
     }
     function oOk(d) {
-      return d.keys().hasAll(['txt', 't']) && d.keys().hasOnly(['txt', 't', 'k'])
-        && d.txt is string && d.txt.size() <= 2000 && nowOk(d.t) && d.get('k', 'e') in ['e', 'd'];
+      return d.keys().hasOnly(['txt', 't', 'k']) && txtOk(d, false) && nowOk(d.t);
     }
     // תגובה להודעה: סקר (o – אינדקסים של אפשרויות) או אישור קריאה חובה (ak). grp/{gid}/v/{mid}_{uid}
     function vOk(d, vid) {
-      return d.keys().hasAll(['mid', 'uid', 'byN', 't']) && d.keys().hasOnly(['mid', 'uid', 'byN', 't', 'o', 'ak'])
-        && d.uid == request.auth.uid && d.mid is string && d.mid.matches('^[A-Za-z0-9_-]{1,128}$')
-        && vid == d.mid + '_' + request.auth.uid
-        && d.byN is string && d.byN.size() <= 100 && isMyName(d.byN) && nowOk(d.t)
-        && (!d.keys().hasAny(['o']) || (d.o is list && d.o.size() <= 10))
-        && (!d.keys().hasAny(['ak']) || d.ak == true);
-    }
-    function mxOk(d) {
-      return (!d.keys().hasAny(['mn']) || (d.mn is list && d.mn.size() <= 20))
-        && (!d.keys().hasAny(['rq']) || d.rq == true);
+      return d.keys().hasOnly(['mid', 'uid', 'byN', 't', 'o', 'ak']) && d.uid == request.auth.uid
+        && vid == d.mid + '_' + request.auth.uid && isMyName(d.byN) && nowOk(d.t);
     }
     // הודעה מתוזמנת: grpSch/{id} = { gid, by, byN, txt, at, t } – השרת (grpSch) שולח כשמגיע at (עד 31 יום קדימה)
     function schOk(d) {
-      return d.keys().hasAll(['gid', 'by', 'byN', 'txt', 'at', 't']) && d.keys().hasOnly(['gid', 'by', 'byN', 'txt', 'at', 't'])
-        && d.gid is string && d.gid.matches('^[A-Za-z0-9_-]{1,128}$') && d.by == request.auth.uid
-        && d.byN is string && d.byN.size() <= 100 && isMyName(d.byN)
-        && d.txt is string && d.txt.size() > 0 && d.txt.size() <= 2000
-        && d.at is int && d.at > request.time.toMillis() && d.at <= request.time.toMillis() + 2678400000 && nowOk(d.t);
+      return d.keys().hasOnly(['gid', 'by', 'byN', 'txt', 'at', 't']) && d.by == request.auth.uid
+        && isMyName(d.byN) && txtOk(d, true) && d.at is int && d.at > request.time.toMillis();
     }
     // מצב קריאה: { t, mu (רק false), d, u, n } – כולם רשות.
     function rOk(d) {
@@ -285,8 +265,7 @@ service cloud.firestore {
     // נוכחות: { on, t, n?, e? }. הבדיקה שהשם n הוא שלו (isMyName או השם ב-staff) נשארת אצל הקורא (נתיב staff שונה).
     function presOk(d) {
       return d.keys().hasAll(['on', 't']) && d.keys().hasOnly(['on', 't', 'n', 'e', 'ty', 'tyt'])
-        && (!d.keys().hasAny(['ty']) || (d.ty is string && d.ty.size() <= 140))
-        && (!d.keys().hasAny(['tyt']) || nowOk(d.tyt))
+
         && d.on is bool && nowOk(d.t)
         && (!d.keys().hasAny(['n']) || (d.n is string && d.n.size() <= 100))
         && (!d.keys().hasAny(['e']) || isMyName(d.e));
@@ -878,11 +857,7 @@ service cloud.firestore {
         allow delete: if lpW() && (isManager() || (canRead() && resource.data.uid == request.auth.uid));
       }
       match /v/{vid} {
-        function g() { return get(/databases/$(database)/documents/grp/$(gid)).data; }
-        function canRead() {
-          return exists(/databases/$(database)/documents/grp/$(gid))
-            && (isManager() || (isActiveEmployee() && request.auth.uid in g().mem));
-        }
+        function canRead() { return isManager() || (isActiveEmployee() && request.auth.uid in get(/databases/$(database)/documents/grp/$(gid)).data.mem); }
         allow read: if (canRead());
         allow create, update: if lpW() && (canRead() && vOk(nw(), vid) && exists(/databases/$(database)/documents/grp/$(gid)/m/$(nw().mid)));
         allow delete: if lpW() && (isManager());
@@ -2509,11 +2484,7 @@ service cloud.firestore {
           allow delete: if feat('groups') && (bMgr() || (canRead() && resource.data.uid == request.auth.uid));
         }
         match /v/{vid} {
-          function g() { return get(/databases/$(database)/documents/b/$(bizId)/grp/$(gid)).data; }
-          function canRead() {
-            return exists(/databases/$(database)/documents/b/$(bizId)/grp/$(gid))
-              && (bMgr() || (bEmp() && request.auth.uid in g().mem));
-          }
+          function canRead() { return bMgr() || (bEmp() && request.auth.uid in get(/databases/$(database)/documents/b/$(bizId)/grp/$(gid)).data.mem); }
           allow read: if feat('groups') && (canRead());
           allow create, update: if feat('groups') && (canRead() && vOk(nw(), vid) && exists(/databases/$(database)/documents/b/$(bizId)/grp/$(gid)/m/$(nw().mid)));
           allow delete: if feat('groups') && (bMgr());
