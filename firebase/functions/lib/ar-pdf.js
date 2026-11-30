@@ -344,4 +344,4 @@ function tableRows(tb, cols) {
   }));
 }
 
-module.exports = { render, calc, bidiRuns, visual, bidiType, moneyAg, money, qtyTxt, dateTxt, clean, logoBuf, TITLES, DRAFT_TXT, FONT, FONT_B };
+module.exports = { painter, PAGE, COL, render, calc, bidiRuns, visual, bidiType, moneyAg, money, qtyTxt, dateTxt, clean, logoBuf, TITLES, DRAFT_TXT, FONT, FONT_B };
