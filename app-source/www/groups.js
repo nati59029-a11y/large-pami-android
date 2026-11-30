@@ -912,8 +912,11 @@ try{const C=window.Capacitor,P=C&&C.Plugins&&C.Plugins.PushNotifications,G=C&&C.
   pop.style.top=Math.max(70,r.top-(c.xoff||!tx?48:94))+'px';pop.style.left=Math.max(4,Math.min(innerWidth-w-4,r.left+r.width/2-w/2))+'px';document.body.append(pop)};
  const ok=e=>{const b=e.target.closest&&e.target.closest('#grmsgs .gr-b');return b&&!e.target.closest('.gr-emp')?b:null};
  document.addEventListener('touchstart',e=>{if(!e.target.closest||!e.target.closest('.gr-emp'))emoOff();
-  const b=GR.c&&!GR.c.sel&&cur().v==='grc'&&e.touches.length===1?ok(e):null;if(g){clearTimeout(g.tm);if(g.b)g.b.style.transform=''}g=null;if(!b)return;const t=e.touches[0];
-  g={b,x:t.clientX,y:t.clientY,mid:b.dataset.mid,lp:0,mv:0,tm:setTimeout(()=>{if(g&&!g.mv){g.lp=1;emoOn(g.b,g.mid)}},500)}},{passive:true});
+  const on1=GR.c&&!GR.c.sel&&cur().v==='grc'&&e.touches.length===1;let b=on1?ok(e):null,row=0;
+  /* 30.11.2026 כמו בוואטסאפ: החלקה לתשובה גם מהשטח הריק שבשורה של ההודעה (לא רק על הבועה). לחיצה ארוכה – רק על הבועה */
+  if(on1&&!b&&e.target.closest&&e.target.closest('#grmsgs')&&!e.target.closest('button,a,input,textarea,.gr-emp')){const y=e.touches[0].clientY;b=[...document.querySelectorAll('#grmsgs .gr-b')].find(x=>{const r=x.getBoundingClientRect();return y>=r.top&&y<=r.bottom})||null;row=1}
+  if(g){clearTimeout(g.tm);if(g.b)g.b.style.transform=''}g=null;if(!b)return;const t=e.touches[0];
+  g={b,x:t.clientX,y:t.clientY,mid:b.dataset.mid,lp:0,mv:0,tm:row?0:setTimeout(()=>{if(g&&!g.mv){g.lp=1;emoOn(g.b,g.mid)}},500)}},{passive:true});
  document.addEventListener('touchmove',e=>{if(!g)return;const t=e.touches[0],dx=t.clientX-g.x,dy=t.clientY-g.y;
   if(Math.abs(dx)>10||Math.abs(dy)>10){g.mv=1;clearTimeout(g.tm)}
   if(dx>10&&Math.abs(dy)<dx/2&&!g.lp){g.b.style.transition='none';g.b.style.transform='translateX('+Math.min(dx,80)+'px)'}},{passive:true});
