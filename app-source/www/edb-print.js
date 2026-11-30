@@ -12,7 +12,10 @@
      10 שניות "להמשיך את העבודה הקודמת?". אלבום דפים מוכנים בענן (edba + edb_album/{id}/page.png, thumb.jpg) – משותף לכל המכשירים בעסק:
      "שמור לאלבום" בצעד 3 (רק בלחיצה – תמונות מהגלריה לא עולות לענן), "אלבום" בצעד 1: הדפסה מיד (לתחנה – הפניה alb, בלי העלאה) או פתיחה לעריכה.
    28.11.2026 (חדות, בקשת בעל העסק): עמוד ה-PNG ב-600 DPI כשאפשר (נסיגה ל-450 / 300 בכישלון ציור / קידוד, בזיכרון נמוך, או כשהקובץ חורג מ-30MB
-     בשליחה לענן) – dpiPlan / dpiTry. קווי חיתוך בעובי שלם של פיקסלים. תמונות המקור לא מוקטנות מתחת לצורך של 600 DPI (imgCap, capG). PDF לטלפון – 300 DPI. */
+     בשליחה לענן) – dpiPlan / dpiTry. קווי חיתוך בעובי שלם של פיקסלים. תמונות המקור לא מוקטנות מתחת לצורך של 600 DPI (imgCap, capG). PDF לטלפון – 300 DPI.
+   30.11.2026 (טיוטה לפי הוראות המייל, בקשת בעל העסק): פריסה משולבת k:'mx' – כמה צורות ומידות בדף אחד וכמה דפים (pack – אריזת מדפים), עיצוב אחד לכל
+     צירוף תמונה+מידה+צורה, ממורכז על הדמות (focus). S.mx = {pages:[{slots:[{x,y,w,h,sh}]}], sd (עיצוב לכל משבצת), warn}. נפתחת מהמייל (fromPlan, edb-mail.js).
+     ברשומת הפרויקט במכשיר – שדות אופציונליים mx ו-src (גרסה ישנה פותחת 12 עיגולים). "הדפסה" – כל הדפים במשלוח אחד. */
 (function(root){
 'use strict';
 /* =================== החלק הטהור =================== */
@@ -59,7 +62,7 @@ function fin(L){if(!L.slots)L.slots=L.n>0?place(L.cols,L.rows,L.w,L.h,L.n):[];re
 // גדלים לבעל העסק – בס"מ, ספרה אחת אחרי הנקודה (בקשת בעל העסק, סבב 2)
 const cm=mm=>(Math.round(mm)/10).toFixed(1);
 const laySz=L=>!L||!L.n?'':L.shape==='c'?`קוטר ${cm(L.w)} ס"מ`:L.shape==='s'?`צלע ${cm(L.w)} ס"מ`:`${cm(L.w)}×${cm(L.h)} ס"מ`;
-const layTxt=L=>!L||!L.n?'הגודל לא נכנס בדף':L.shape==='c'?`${L.n} עיגולים בקוטר ${cm(L.w)} ס"מ`:L.shape==='s'?`${L.n} ריבועים בצלע ${cm(L.w)} ס"מ`:`${L.n===1?'דף אחד':L.n+' חלקים'} של ${cm(L.w)}×${cm(L.h)} ס"מ`;
+const layTxt=L=>L&&L.k==='mx'?`טיוטה משולבת מהמייל – ${L.np===1?'דף אחד':L.np+' דפים'}, ${L.N} צורות`:!L||!L.n?'הגודל לא נכנס בדף':L.shape==='c'?`${L.n} עיגולים בקוטר ${cm(L.w)} ס"מ`:L.shape==='s'?`${L.n} ריבועים בצלע ${cm(L.w)} ס"מ`:`${L.n===1?'דף אחד':L.n+' חלקים'} של ${cm(L.w)}×${cm(L.h)} ס"מ`;
 // DPI אפקטיבי: תמונה iw×ih שממלאת (cover) משבצת wMm×hMm, בזום z, בסיבוב rot (90/270 – רוחב וגובה מתחלפים)
 function dpi(iw,ih,wMm,hMm,z,rot){if(!(iw>0&&ih>0&&wMm>0&&hMm>0))return 0;const q=Math.round((+rot||0)/90)%2!==0,a=q?ih:iw,b=q?iw:ih,mmPx=Math.max(wMm/a,hMm/b)*(+z||1);return Math.round(25.4/mmPx)}
 const grade=d=>d>=250?{c:'g',t:'מצוין'}:d>=150?{c:'y',t:'סביר'}:{c:'r',t:'תצא מטושטשת'};
@@ -96,7 +99,8 @@ function content(pg){const X=x=>x*K,Y=(y,h)=>PT.h-(y+(h||0))*K,xf=calXf(pg.cal);
  const C=pg.cuts||[];if(C.length){c+='0.6 G 0.4 w\n';C.forEach(q=>{c+=(q.c?circ(X(q.x+q.w/2),Y(q.y+q.h/2),q.w/2*K):`${n3(X(q.x))} ${n3(Y(q.y,q.h))} ${n3(q.w*K)} ${n3(q.h*K)} re`)+' S\n'})}
  (pg.lines||[]).forEach(l=>{c+=`0 G ${n3((l[4]||0.3)*K)} w ${n3(X(l[0]))} ${n3(Y(l[1]))} m ${n3(X(l[2]))} ${n3(Y(l[3]))} l S\n`});
  return c+'Q\n'}
-function mkPdf(pg){const parts=[],offs=[];let len=0;const I=pg.imgs||[];
+// 30.11: pg יכול להיות גם מערך של עמודים (טיוטה משולבת) – עמוד אחד = בדיוק כמו קודם
+function mkPdf(pg){if(Array.isArray(pg))return pg.length===1?mkPdf(pg[0]):mkPdfN(pg);const parts=[],offs=[];let len=0;const I=pg.imgs||[];
  const enc=s=>{const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i)&255;return u};
  const push=b=>{if(typeof b==='string')b=enc(b);parts.push(b);len+=b.length};
  const obj=(n,f)=>{offs[n]=len;push(n+' 0 obj\n');f();push('\nendobj\n')};
@@ -108,6 +112,21 @@ function mkPdf(pg){const parts=[],offs=[];let len=0;const I=pg.imgs||[];
  obj(4,()=>{push(`<< /Length ${cs.length} >>\nstream\n`);push(cs);push('endstream')});
  // im.flate – RGB גולמי דחוס zlib (בלי איבוד איכות, ברירת המחדל); im.jpg – JPEG (רק כשאין CompressionStream במכשיר)
  I.forEach((im,i)=>obj(5+i,()=>{const b=im.flate||im.jpg;push(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /${im.flate?'FlateDecode':'DCTDecode'} /Length ${b.length} >>\nstream\n`);push(b);push('\nendstream')}));
+ const xr=len;let x=`xref\n0 ${N+1}\n0000000000 65535 f \n`;for(let i=1;i<=N;i++)x+=String(offs[i]).padStart(10,'0')+' 00000 n \n';
+ push(x+`trailer\n<< /Size ${N+1} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF\n`);
+ const out=new Uint8Array(len);let o=0;for(const p of parts){out.set(p,o);o+=p.length}return out}
+function mkPdfN(pgs){const parts=[],offs=[];let len=0;
+ const enc=s=>{const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i)&255;return u};
+ const push=b=>{if(typeof b==='string')b=enc(b);parts.push(b);len+=b.length};
+ const obj=(n,f)=>{offs[n]=len;push(n+' 0 obj\n');f();push('\nendobj\n')};
+ const box=`[0 0 ${PT.w} ${PT.h}]`,P=[];let n=3;pgs.forEach(pg=>{const I=pg.imgs||[];P.push({pg,I,o:n});n+=2+I.length});const N=n-1;
+ push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+ obj(1,()=>push('<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>'));
+ obj(2,()=>push(`<< /Type /Pages /Count ${P.length} /Kids [${P.map(q=>q.o+' 0 R').join(' ')}] >>`));
+ P.forEach(({pg,I,o})=>{const cs=content(pg);
+  obj(o,()=>push(`<< /Type /Page /Parent 2 0 R /MediaBox ${box} /CropBox ${box} /Resources << /XObject << ${I.map((_,i)=>`/Im${i} ${o+2+i} 0 R`).join(' ')} >> >> /Contents ${o+1} 0 R >>`));
+  obj(o+1,()=>{push(`<< /Length ${cs.length} >>\nstream\n`);push(cs);push('endstream')});
+  I.forEach((im,i)=>obj(o+2+i,()=>{const b=im.flate||im.jpg;push(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /${im.flate?'FlateDecode':'DCTDecode'} /Length ${b.length} >>\nstream\n`);push(b);push('\nendstream')}))});
  const xr=len;let x=`xref\n0 ${N+1}\n0000000000 65535 f \n`;for(let i=1;i<=N;i++)x+=String(offs[i]).padStart(10,'0')+' 00000 n \n';
  push(x+`trailer\n<< /Size ${N+1} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF\n`);
  const out=new Uint8Array(len);let o=0;for(const p of parts){out.set(p,o);o+=p.length}return out}
@@ -149,15 +168,16 @@ async function dpiTry(plan,tryFn,lim){let last=null,i=0;const P=plan&&plan.lengt
 // DPI של עמוד A4 לפי רוחב התמונה בפיקסלים (דף מהאלבום): הקרוב ביותר מבין 300 / 450 / 600
 const dpiOfW=w=>{const d=(+w||0)*25.4/PG.w;return DPIS.reduce((a,b)=>Math.abs(b-d)<Math.abs(a-d)?b:a,DPI)};
 // st: {name,k,cu,cut,ds,slots,gi,imgs:[{id,name,w,h,cap}|null]} ← → רשומה לשמירה (בלי תמונות; הקבצים נשמרים בנפרד)
-function projPack(st){st=st||{};return JSON.parse(JSON.stringify({v:1,name:String(st.name||'').slice(0,60),k:st.k,cu:st.cu,cut:st.cut!==false,ds:st.ds||[],slots:st.slots||[],gi:st.gi==null?-1:st.gi,
- imgs:(st.imgs||[]).map(m=>m?{id:String(m.id),name:String(m.name||'').slice(0,60),w:m.w|0,h:m.h|0,cap:m.cap|0}:null)}))}
+// 30.11: mx (טיוטה משולבת) ו-src ('edbm:<מזהה>') – שדות אופציונליים; בלי טיוטה – הרשומה בדיוק כמו קודם
+function projPack(st){st=st||{};const o={v:1,name:String(st.name||'').slice(0,60),k:st.k,cu:st.cu,cut:st.cut!==false,ds:st.ds||[],slots:st.slots||[],gi:st.gi==null?-1:st.gi,
+ imgs:(st.imgs||[]).map(m=>m?{id:String(m.id),name:String(m.name||'').slice(0,60),w:m.w|0,h:m.h|0,cap:m.cap|0}:null)};if(st.mx)o.mx=st.mx;if(st.src)o.src=String(st.src).slice(0,40);return JSON.parse(JSON.stringify(o))}
 function projUnpack(rec){if(!rec||typeof rec!=='object'||!Array.isArray(rec.imgs))return null;
  const imgs=rec.imgs.map(m=>m&&m.id&&m.w>0&&m.h>0?{id:String(m.id),name:String(m.name||'תמונה').slice(0,60),w:m.w|0,h:m.h|0,cap:m.cap>0?m.cap|0:CAP}:null),ok=i=>Number.isInteger(i)&&i>=0&&i<imgs.length&&!!imgs[i];
  let ds=(Array.isArray(rec.ds)?rec.ds:[]).slice(0,64).map(normD);if(!ds.length)ds=[newD(0)];ds.forEach(d=>{if(d.im!=null&&!ok(d.im))delete d.im});
- const cu0=rec.cu||{},cu={sh:cu0.sh==='s'||cu0.sh==='r'?cu0.sh:'c',w:nm(cu0.w,10,200,50),h:nm(cu0.h,10,287,50)},k=rec.k==='cu'||LAYS.some(x=>x[0]===rec.k)?rec.k:'c12';
- const n=layout(k,cu).n,slots=(Array.isArray(rec.slots)?rec.slots:[]).slice(0,n).map(s=>({d:s&&Number.isInteger(+s.d)&&+s.d>=0&&+s.d<ds.length?+s.d:0}));
+ const mx=mxNorm(rec.mx,ds.length),cu0=rec.cu||{},cu={sh:cu0.sh==='s'||cu0.sh==='r'?cu0.sh:'c',w:nm(cu0.w,10,200,50),h:nm(cu0.h,10,287,50)},k=rec.k==='mx'&&mx?'mx':rec.k==='cu'||LAYS.some(x=>x[0]===rec.k)?rec.k:'c12';
+ const n=k==='mx'?mx.sd.length:layout(k,cu).n,slots=(Array.isArray(rec.slots)?rec.slots:[]).slice(0,n).map(s=>({d:s&&Number.isInteger(+s.d)&&+s.d>=0&&+s.d<ds.length?+s.d:0}));
  let gi=ok(rec.gi)?rec.gi:imgs.findIndex(Boolean);
- return{name:String(rec.name||'').slice(0,60),k,cu,cut:rec.cut!==false,ds,slots,gi,imgs}}
+ const o={name:String(rec.name||'').slice(0,60),k,cu,cut:rec.cut!==false,ds,slots,gi,imgs};if(mx)o.mx=mx;const src=/^edbm:m[0-9a-f]{32}$/.test(String(rec.src||''))?rec.src:'';if(mx||src)o.src=src;return o} // 30.11 סבב 2: המקור (פריט מהמייל) נשמר גם בלי טיוטה משולבת – "שלח ללקוחה לאישור"
 /* ---------- סבב 5: אלבום דפים מוכנים ---------- */
 // מסמך edba מהענן (אחרי פענוח) → אובייקט נקי, או null. שם עד 60 תווים, פריסה מוכרת (אחרת 'cu'), מידות בטווח, st: ok | up
 function albNorm(o){if(!o||typeof o!=='object')return null;const id=String(o.id||'');if(!/^[A-Za-z0-9_-]{8,40}$/.test(id))return null;
@@ -175,17 +195,69 @@ const BLANK_MIN=0.002,BLANK_MSG='הדף יצא ריק – התמונות לא צ
 const calId=c=>{c=calNorm(c);return c.sx===1&&c.sy===1&&c.ox===0&&c.oy===0};
 // "פתח לעריכה": החלק של הדף שבתוך השוליים (5 מ"מ מכל צד) – בפריסת "A4 מלא" הוא חוזר לאותו מקום ובאותו גודל
 function albCrop(w,h){const x=Math.round(w*PG.m/PG.w),y=Math.round(h*PG.m/PG.h);return{x,y,w:Math.max(1,w-2*x),h:Math.max(1,h-2*y)}}
-const API={PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
+/* ---------- 30.11.2026: טיוטה לפי הוראות המייל ---------- */
+const SHS=['c','s','r'],MXP=20,MXS=300; // תקרת הטיוטה: עד 20 דפים, עד 300 צורות בדף (כמו mxNorm – אחרת הטיוטה לא תיפתח מחדש)
+// אריזת מדפים: items [{sh,w,h,n}] (מ"מ; עיגול / ריבוע – h=w). החתיכות ממוינות לפי גובה יורד, שורה אחרי שורה בתוך השטח המותר (200×287) עם רווח PG.g
+// (מכסה את הגלישה 1.5 מ"מ מכל צד); מלבן שלא נכנס – מסובב 90° אם כך הוא נכנס (rot); דף חדש כשאין מקום. כל שורה ממורכזת לרוחב.
+// מחזיר {pages:[{slots:[{x,y,w,h,sh,item,rot?}]}], over:[אינדקסים של פריטים שלא נכנסים / לא תקינים], lb (מספר הדפים המינימלי לפי שטח)}
+function pack(items){const W=PG.w-2*PG.m,H=PG.h-2*PG.m,g=PG.g,e=1e-9,P=[],over=[],pcs=[];let area=0;
+ (Array.isArray(items)?items:[]).forEach((it,i)=>{const sh=it&&SHS.includes(it.sh)?it.sh:'',w=+(it&&it.w),h=sh==='r'?+it.h:w,n=Math.min(500,Math.trunc(+(it&&it.n)));
+  if(!sh||!(w>0)||!(h>0)||!(n>=1)){over.push(i);return}
+  let pw=w,ph=h,rot=false;if(!(pw<=W+e&&ph<=H+e)){if(sh==='r'&&h<=W+e&&w<=H+e){pw=h;ph=w;rot=true}else{over.push(i);return}}
+  for(let k=0;k<n;k++)pcs.push({w:pw,h:ph,sh,item:i,rot});area+=n*(pw+g)*(ph+g)});
+ pcs.sort((a,b)=>b.h-a.h||b.w-a.w||a.item-b.item);
+ for(const q of pcs){let done=false;
+  for(const p of P){if(p.n>=MXS)continue;for(const r of p.rows)if(q.h<=r.h+e&&r.x+q.w<=W+e){r.list.push({q,x:r.x});r.x+=q.w+g;done=true;break}
+   if(!done&&p.y+q.h<=H+e){p.rows.push({y:p.y,h:q.h,x:q.w+g,list:[{q,x:0}]});p.y+=q.h+g;done=true}if(done){p.n++;break}}
+  if(!done)P.push({n:1,rows:[{y:0,h:q.h,x:q.w+g,list:[{q,x:0}]}],y:q.h+g})}
+ const pages=P.map(p=>({slots:p.rows.flatMap(r=>{const dx=(W-(r.x-g))/2;return r.list.map(o=>Object.assign({x:PG.m+dx+o.x,y:PG.m+r.y+(r.h-o.q.h)/2,w:o.q.w,h:o.q.h,sh:o.q.sh,item:o.q.item},o.q.rot?{rot:1}:{}))})}));
+ return{pages,over,lb:pcs.length?Math.ceil(area/((W+g)*(H+g))-1e-6):0}}
+// מרכוז על הדמות: box [ymin,xmin,ymax,xmax] (0–1000) בתמונה iw×ih שממלאת (cover, זום 1) משבצת sw×sh → {x,y} (ההזזה של העיצוב, ביחס למשבצת).
+// מוגבל כך שהתמונה עדיין מכסה את כל המשבצת (בלי שוליים לבנים). בלי box תקין – 0,0 (מרכז התמונה)
+function focus(box,iw,ih,sw,sh){if(!Array.isArray(box)||box.length!==4||!(iw>0&&ih>0&&sw>0&&sh>0))return{x:0,y:0};const b=box.map(Number);if(!b.every(v=>isFinite(v)))return{x:0,y:0};
+ const cx=clamp((b[1]+b[3])/2000,0,1),cy=clamp((b[0]+b[2])/2000,0,1),sc=Math.max(sw/iw,sh/ih),mx=Math.max(0,(iw*sc-sw)/(2*sw)),my=Math.max(0,(ih*sc-sh)/(2*sh)),r4=v=>Math.round(v*1e4)/1e4+0;
+ return{x:r4(clamp(-(cx-0.5)*iw*sc/sw,-mx,mx)),y:r4(clamp(-(cy-0.5)*ih*sc/sh,-my,my))}}
+// הטיוטה: items (plan.items מהשרת, מ"מ) + imgs[f] = {w,h,box} (null – אין תמונה / PDF) → {mx:{pages,sd,warn}, ds:[{f,x,y,rot}]}.
+// פריט חסר / בלי תמונה / שלא נכנס – לא נארז, ומופיע ב-warn ("לבדוק" / "לא נכנס"). אין ניחוש של מידות
+const cmT=(sh,w,h)=>sh==='c'?`עיגול ${cm(w)} ס"מ`:sh==='s'?`ריבוע ${cm(w)} ס"מ`:`מלבן ${cm(w)}×${cm(h)} ס"מ`;
+function draft(items,imgs){const ok=[],ref=[],warn=[],L=Array.isArray(items)?items.slice(0,20):[],I=Array.isArray(imgs)?imgs:[];
+ L.forEach((it,i)=>{const sh=it&&SHS.includes(it.sh)?it.sh:'',w=+(it&&it.w),h=sh==='r'?+(it&&it.h):w,n=Math.trunc(+(it&&it.n)),q=it&&typeof it.q==='string'&&it.q.trim()?'"'+it.q.trim().slice(0,80)+'"':'פריט '+(i+1);
+  if(!sh||!(w>0)||!(h>0)||!(n>=1&&n<=200)){warn.push(q+' – חסר פרט (צורה / מידה / כמות) – לבדוק');return}
+  const im=Number.isInteger(it.f)?I[it.f]:null;if(!im||!(im.w>0&&im.h>0)){warn.push(q+' – לא ברור לאיזו תמונה (או שזה קובץ PDF) – לבדוק');return}
+  if(it.many){warn.push(q+' – כמות גדולה – לבדוק');return}
+  ok.push({sh,w,h,n});ref.push(i)});
+ // תקרה: פריט שמעביר את הטיוטה מעל 20 דפים – לא נארז ("כמות גדולה – לבדוק")
+ let P=pack(ok);if(P.pages.length>MXP){const keep=[];for(let k=0;k<ok.length;k++){keep.push(k);if(pack(keep.map(x=>ok[x])).pages.length>MXP){keep.pop();const it=L[ref[k]];warn.push((it&&typeof it.q==='string'&&it.q.trim()?'"'+it.q.trim().slice(0,80)+'"':cmT(ok[k].sh,ok[k].w,ok[k].h))+' – כמות גדולה (יותר מ-'+MXP+' דפים) – לבדוק')}}
+  const ok2=keep.map(x=>ok[x]),ref2=keep.map(x=>ref[x]);ok.length=0;ref.length=0;ok.push(...ok2);ref.push(...ref2);P=pack(ok)}
+ P.over.forEach(k=>{const it=ok[k];warn.push(cmT(it.sh,it.w,it.h)+' – לא נכנס בדף A4 (עד 20×28.7 ס"מ) – לברר עם הלקוחה')});
+ const ds=[],map={},sd=[];
+ const pages=P.pages.map(p=>({slots:p.slots.map(q=>{if(map[q.item]==null){map[q.item]=ds.length;const f=L[ref[q.item]].f,im=I[f],c=q.rot?{x:0,y:0}:focus(im.box,im.w,im.h,q.w,q.h);ds.push({f,x:c.x,y:c.y,rot:q.rot?90:0})}
+  sd.push(map[q.item]);return{x:q.x,y:q.y,w:q.w,h:q.h,sh:q.sh}})}));
+ return{mx:{pages,sd,warn:warn.slice(0,10)},ds}}
+// mx מהמכשיר (רשומת פרויקט) → נקי, או null: עד 20 דפים, עד 300 משבצות בדף, כל משבצת בתוך הדף, sd – עיצוב תקין לכל משבצת
+function mxNorm(mx,nds){if(!mx||typeof mx!=='object'||!Array.isArray(mx.pages)||!mx.pages.length||mx.pages.length>MXP)return null;const out=[];
+ for(const p of mx.pages){const S0=p&&Array.isArray(p.slots)?p.slots:null;if(!S0||!S0.length||S0.length>MXS)return null;const sl=[];
+  for(const q of S0){const x=+(q&&q.x),y=+(q&&q.y),w=+(q&&q.w),h=+(q&&q.h),sh=q&&SHS.includes(q.sh)?q.sh:'';
+   if(!sh||![x,y,w,h].every(isFinite)||w<5||h<5||x<0||y<0||x+w>PG.w+1e-6||y+h>PG.h+1e-6)return null;sl.push({x,y,w,h,sh})}out.push({slots:sl})}
+ const N=out.reduce((a,p)=>a+p.slots.length,0),sd=Array.isArray(mx.sd)?mx.sd.slice(0,N):[];if(sd.length!==N||!sd.every(d=>Number.isInteger(d)&&d>=0&&(nds==null||d<nds)))return null;
+ return{pages:out,sd,warn:(Array.isArray(mx.warn)?mx.warn:[]).slice(0,10).map(t=>String(t||'').slice(0,200)).filter(Boolean)}}
+// הפריסה של דף p בטיוטה המשולבת. j – אינדקס המשבצת בכל העבודה; shape / w / h – של המשבצת sel (אם היא בדף הזה), אחרת של הראשונה בדף (לעורך)
+function mxLay(mx,p,sel){const P=mx&&Array.isArray(mx.pages)?mx.pages:[],pi=clamp(Math.trunc(+p)||0,0,Math.max(0,P.length-1));let j0=0;for(let i=0;i<pi;i++)j0+=P[i].slots.length;
+ const slots=(P[pi]?P[pi].slots:[]).map((q,i)=>({x:q.x,y:q.y,w:q.w,h:q.h,sh:q.sh,j:j0+i})),s=slots.find(q=>q.j===sel)||slots[0]||{w:0,h:0,sh:'c'};
+ return{k:'mx',p:pi,np:P.length,N:P.reduce((a,q)=>a+q.slots.length,0),j0,n:slots.length,slots,shape:s.sh,w:s.w,h:s.h}}
+const API={PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
 root.EdbCore=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined')return;
 
 /* =================== המסך =================== */
 const CALK='lp-edb-cal',T='הדפסת דף אכיל';
-const S={pr:0,alb:null,st:1,k:'c12',cu:{sh:'c',w:50,h:50},L:null,img:null,imgs:[],gi:-1,ds:[newD(0)],slots:[],selS:-1,mode:'all',pvBig:false,cut:true,pdf:null,ptg:-1,busy:0,sel:-1,pid:null,pname:'',saveErr:'',rst:0};
+const S={mx:null,mxp:0,src:'',pr:0,alb:null,st:1,k:'c12',cu:{sh:'c',w:50,h:50},L:null,img:null,imgs:[],gi:-1,ds:[newD(0)],slots:[],selS:-1,mode:'all',pvBig:false,cut:true,pdf:null,ptg:-1,busy:0,sel:-1,pid:null,pname:'',saveErr:'',rst:0};
 const mgr=()=>(typeof isA==='function'&&isA())||!!(SY&&SY.sa);
 const ok=()=>!!SY&&!SY.mg&&!(typeof bzOff==='function'&&bzOff('showEdb'))&&(mgr()||(typeof isW==='function'&&isW()&&!!(SY.perms&&SY.perms.edb===true)));
-const lay=()=>{if(!S.L||S.L.k!==S.k||S.k==='cu')S.L=layout(S.k,S.cu);if(S.slots.length!==S.L.n){S.slots=S.L.slots.map((_,i)=>S.slots[i]||{d:0});if(S.selS>=S.slots.length)S.selS=-1}return S.L};
+// 30.11: טיוטה משולבת (k:'mx') – הפריסה של הדף המוצג (S.mxp); משבצות כל הדפים ב-S.slots, והעיצוב של כל משבצת קבוע (S.mx.sd)
+const lay=()=>{if(S.k==='mx'){if(S.mx){const L=S.L=mxLay(S.mx,S.mxp,S.selS),sd=S.mx.sd;if(S.slots.length!==sd.length||S.slots.some((x,i)=>!x||x.d!==sd[i]))S.slots=sd.map(d=>({d}));if(S.selS>=sd.length)S.selS=-1;return L}S.k='c12'}
+ if(!S.L||S.L.k!==S.k||S.k==='cu')S.L=layout(S.k,S.cu);if(S.slots.length!==S.L.n){S.slots=S.L.slots.map((_,i)=>S.slots[i]||{d:0});if(S.selS>=S.slots.length)S.selS=-1}return S.L};
 const calGet=()=>{try{return calNorm(JSON.parse(localStorage.getItem(CALK)||'null'))}catch(e){return calNorm()}};
 const calSet=c=>{try{localStorage.setItem(CALK,JSON.stringify(calNorm(c)))}catch(e){}};
 const St=()=>root.EdbSt||null,isNatv=()=>!!(typeof shNat==='function'&&shNat());
@@ -195,7 +267,9 @@ const freeCv=c=>{if(c){c.width=0;c.height=0}};
 const freeImg=m=>{if(m){freeCv(m.c);freeCv(m.p)}};
 // סבב 2ב: כל התמונות של העבודה (imgs; האינדקס יציב, מקום ריק = null). S.img = התמונה הכללית (imgs[gi]); לכל עיצוב (ds[i]) אפשר im = תמונה פרטית
 const imgOfD=d=>d&&d.im!=null&&S.imgs[d.im]?S.imgs[d.im]:S.img;
-const curD=()=>{lay();const i=S.selS>=0&&S.selS<S.slots.length?S.selS:0;return S.ds[S.slots[i]?S.slots[i].d:0]||S.ds[0]};
+const curD=()=>{const L=lay(),i=S.selS>=0&&S.selS<S.slots.length?S.selS:(L.j0||0);return S.ds[S.slots[i]?S.slots[i].d:0]||S.ds[0]};
+// גודל המשבצת של עיצוב (טיוטה משולבת: לכל עיצוב מידה משלו) – לעורך / למד האיכות
+const szD=d=>{const L=lay();if(L.k!=='mx')return L;const di=S.ds.indexOf(d),j=di<0?-1:S.slots.findIndex(x=>x.d===di);if(j<0)return L;let p=0,k=j;while(p<S.mx.pages.length&&k>=S.mx.pages[p].slots.length){k-=S.mx.pages[p].slots.length;p++}const q=S.mx.pages[p]&&S.mx.pages[p].slots[k];return q?{w:q.w,h:q.h,shape:q.sh}:L};
 const freeAll=()=>{S.imgs.forEach(freeImg);S.imgs=[];S.gi=-1;S.img=null;try{if(root.EdbEdit)root.EdbEdit.freeKey()}catch(e){}H=mkHist(30)};
 let H=mkHist(30);
 const relPdf=()=>{if(S.pdf&&S.pdf.doc){try{S.pdf.doc.destroy()}catch(e){}}S.pdf=null};
@@ -225,13 +299,18 @@ const nav=(back,next,nextT,dis)=>`<div class="edNav">${back?`<button class="btn 
 function layBar(){const L=lay(),o=(k,t,c)=>`<button class="edO edO2${c?' '+c:''}${S.k===k?' on':''}" data-a="edbLay" data-v="${k}"><span>${t}</span>${k==='cu'?'':`<small>${esc(laySz(layout(k)))}</small>`}</button>`;
  let h=`<div class="edL"><div class="edLh">עיגולים</div><div class="edG">${[6,12,24,36,48].map(n=>o('c'+n,n)).join('')}</div>
 <div class="edLh">ריבועים</div><div class="edG">${[6,12,24,36,48].map(n=>o('s'+n,n)).join('')}</div>
-<div class="edLh">דף שלם / אחר</div><div class="edG">${o('full','A4 מלא')}${o('a5','A5 ×2')}${o('cu','גודל חופשי','w2')}</div>`;
+<div class="edLh">דף שלם / אחר</div><div class="edG">${o('full','A4 מלא')}${o('a5','A5 ×2')}${o('cu','גודל חופשי','w2')}${S.mx?`<button class="edO edO2${S.k==='mx'?' on':''}" data-a="edbLay" data-v="mx" style="grid-column:1/-1"><span>טיוטה מהמייל</span><small>${S.mx.pages.length===1?'דף אחד':S.mx.pages.length+' דפים'}</small></button>`:''}</div>`;
  if(S.k==='cu')h+=`<div style="margin-top:6px"><label class="f"><span>צורה</span><select data-c="edbCu" name="sh">${[['c','עיגול'],['s','ריבוע'],['r','מלבן']].map(([v,t])=>`<option value="${v}"${S.cu.sh===v?' selected':''}>${t}</option>`).join('')}</select></label>
 <div class="edR"><label class="f"><span>${S.cu.sh==='c'?'קוטר':'רוחב'} (מ"מ) – ${cm(S.cu.w)} ס"מ</span><input type="number" inputmode="decimal" min="10" max="200" data-c="edbCu" name="w" value="${S.cu.w}"></label>${S.cu.sh==='r'?`<label class="f"><span>גובה (מ"מ) – ${cm(S.cu.h)} ס"מ</span><input type="number" inputmode="decimal" min="10" max="287" data-c="edbCu" name="h" value="${S.cu.h}"></label>`:''}</div>`;
  return h+`<div style="margin-top:6px;font-weight:700">${esc(layTxt(L))}</div></div>`}
 // צעד 2: פריסה + עורך הצורה + "איך זה ייראה בדף" (הדף האמיתי, ברזולוציה נמוכה)
 const SW=L=>L.shape==='c'?['עיגול','עיגולים']:L.shape==='s'?['ריבוע','ריבועים']:['חלק','החלקים'];
-function slotPanel(L){if(L.n<2)return '';const w=SW(L),i=S.selS,own=i>=0&&S.slots[i]&&S.slots[i].d!==0,pk=(t,ic,acc,cap)=>`<label class="edO" style="min-height:44px;font-size:.9rem"><span>${t}</span><input type="file" accept="${acc}"${cap?' capture="environment"':''} data-c="${ic}" data-t="s" hidden></label>`;
+// 30.11: טיוטה משולבת – מעבר בין הדפים, אזהרות ("לבדוק" / "לא נכנס"), והסבר. אין "תמונה שונה למשבצת" – עריכה חלה על כל הצורות של אותו פריט
+const mxWarn=()=>S.k==='mx'&&S.mx&&S.mx.warn.length?`<div class="edWarn">${S.mx.warn.map(t=>'⚠ '+esc(t)).join('<br>')}<div style="font-weight:400;font-size:.85rem;margin-top:4px">${S.mx.warn.length>1?'הפריטים האלה לא נכנסו':'הפריט הזה לא נכנס'} לטיוטה ולא יודפס.</div></div>`:'';
+function mxPanel(L){return mxWarn()+`<div class="card">${L.np>1?`<div class="edR" style="align-items:center"><button class="btn g s" data-a="edbMxP" data-v="-1"${L.p>0?'':' disabled'}>הדף הקודם</button><b style="text-align:center">דף ${L.p+1} מתוך ${L.np}</b><button class="btn g s" data-a="edbMxP" data-v="1"${L.p<L.np-1?'':' disabled'}>הדף הבא</button></div>`:''}
+<p class="note" style="margin:${L.np>1?'6px':'0'} 0 0">טיוטה מוכנה לפי הוראות המייל. לחצו על צורה בתצוגת הדף כדי לערוך אותה – העריכה חלה על כל הצורות של אותה תמונה באותה מידה.${L.np>1?' "הדפסה" מדפיסה את כל '+L.np+' הדפים.':''}</p></div>`}
+ACT.edbMxP=el=>{if(S.k!=='mx'||!S.mx)return;S.mxp=clamp(S.mxp+(+el.dataset.v||0),0,S.mx.pages.length-1);S.selS=-1;S.sel=-1;S.L=null;if(root.EdbEdit)root.EdbEdit.unmount();rerender()};
+function slotPanel(L){if(L.k==='mx')return mxPanel(L);if(L.n<2)return '';const w=SW(L),i=S.selS,own=i>=0&&S.slots[i]&&S.slots[i].d!==0,pk=(t,ic,acc,cap)=>`<label class="edO" style="min-height:44px;font-size:.9rem"><span>${t}</span><input type="file" accept="${acc}"${cap?' capture="environment"':''} data-c="${ic}" data-t="s" hidden></label>`;
  if(i<0)return `<div class="card"><b>תמונה שונה לכל ${w[0]}</b><p class="note" style="margin:6px 0 0">לחצו על ${w[0]} בתצוגת הדף כדי לבחור אותו: אפשר לתת לו תמונה משלו, עריכה משלו וכיתוב משלו. בלי בחירה – העריכה חלה על כולם.</p></div>`;
  return `<div class="card"><b>${w[0]} ${i+1} נבחר (מסומן בזהב)</b><p class="note" style="margin:4px 0 8px">${own?'העריכה למטה חלה על '+w[0]+' הזה בלבד.':'העריכה למטה חלה על כל ה'+w[1]+' שאין להם עריכה נפרדת.'}</p>
 <div class="edR"><button class="btn ${own?'g ':''}s" data-a="edbMode" data-v="all">תמונה לכל ה${w[1]}</button><button class="btn ${own?'':'g '}s" data-a="edbMode" data-v="one">תמונה שונה ל${w[0]} הזה</button></div>
@@ -247,18 +326,18 @@ let PVT=0;const pvSoon=()=>{if(PVT)return;PVT=setTimeout(()=>{PVT=0;pvDraw()},30
 // תצוגת הדף מצוירת על קנבס c (גם לתמונה הממוזערת של הפרויקט). כל עיצוב בשימוש מצויר פעם אחת בגודל קטן ומשוכפל. hl – סימון המשבצת הנבחרת
 function pgPaint(c,hl){const E=root.EdbEdit,L=lay(),W=c.width,H=c.height,k=W/PG.w,g=c.getContext('2d');
  g.setTransform(1,0,0,1,0,0);g.fillStyle='#fff';g.fillRect(0,0,W,H);if(!L.n||!E)return;const tiles={};
- try{L.slots.forEach((q,i)=>{const di=S.slots[i]?S.slots[i].d:0,d=S.ds[di]||S.ds[0],I=imgOfD(d);if(!I)return;
-  let tc=tiles[di];if(!tc){const sw=Math.max(8,Math.round(L.w*k*1.5)),sh=Math.max(8,Math.round(L.h*k*1.5));tc=tiles[di]=document.createElement('canvas');tc.width=sw;tc.height=sh;
-   E.draw(tc.getContext('2d'),sw,sh,{d,img:I,src:I.p,ox:0,oy:0,ppm:sw/L.w,wMm:L.w,hMm:L.h,shape:L.shape,bl:0})}
+ try{L.slots.forEach((q,i)=>{const j=q.j!=null?q.j:i,di=S.slots[j]?S.slots[j].d:0,d=S.ds[di]||S.ds[0],I=imgOfD(d);if(!I)return;
+  let tc=tiles[di];if(!tc){const sw=Math.max(8,Math.round(q.w*k*1.5)),sh=Math.max(8,Math.round(q.h*k*1.5));tc=tiles[di]=document.createElement('canvas');tc.width=sw;tc.height=sh;
+   E.draw(tc.getContext('2d'),sw,sh,{d,img:I,src:I.p,ox:0,oy:0,ppm:sw/q.w,wMm:q.w,hMm:q.h,shape:q.sh||L.shape,bl:0})}
   g.imageSmoothingQuality='high';g.drawImage(tc,q.x*k,q.y*k,q.w*k,q.h*k)})}finally{Object.values(tiles).forEach(freeCv)}
- if(S.cut){g.strokeStyle='#999';g.lineWidth=1;L.slots.forEach(q=>{g.beginPath();if(L.shape==='c')g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k,0,Math.PI*2);else g.rect(q.x*k,q.y*k,q.w*k,q.h*k);g.stroke()})}
+ if(S.cut){g.strokeStyle='#999';g.lineWidth=1;L.slots.forEach(q=>{g.beginPath();if((q.sh||L.shape)==='c')g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k,0,Math.PI*2);else g.rect(q.x*k,q.y*k,q.w*k,q.h*k);g.stroke()})}
  g.setLineDash([4,3]);g.strokeStyle='#bbb';g.lineWidth=1;g.strokeRect(PG.m*k,PG.m*k,(PG.w-2*PG.m)*k,(PG.h-2*PG.m)*k);g.setLineDash([]);
- const q=hl&&L.n>1&&S.selS>=0?L.slots[S.selS]:null;if(q){g.strokeStyle='#e7b84d';g.lineWidth=4;g.beginPath();if(L.shape==='c')g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k+2,0,Math.PI*2);else g.rect(q.x*k-2,q.y*k-2,q.w*k+4,q.h*k+4);g.stroke()}}
+ const q=hl&&(L.N||L.n)>1&&S.selS>=0?L.slots.find((x,i)=>(x.j!=null?x.j:i)===S.selS):null;if(q){g.strokeStyle='#e7b84d';g.lineWidth=4;g.beginPath();if((q.sh||L.shape)==='c')g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k+2,0,Math.PI*2);else g.rect(q.x*k-2,q.y*k-2,q.w*k+4,q.h*k+4);g.stroke()}}
 function pvDraw(){const c=document.getElementById('edbPg');if(!c||!S.img)return;pgPaint(c,true)}
 // לחיצה על התצוגה: על משבצת = בחירתה (שוב = ביטול הבחירה); מחוץ למשבצות (או בפריסה של משבצת אחת) = הגדלה / הקטנה
 function pgTap(e){const L=lay(),r=e.currentTarget.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*PG.w,y=(e.clientY-r.top)/r.height*PG.h;let hit=-1;
- if(L.n>1)L.slots.forEach((q,i)=>{if(L.shape==='c'?Math.hypot(x-q.x-q.w/2,y-q.y-q.h/2)<=q.w/2:x>=q.x&&x<=q.x+q.w&&y>=q.y&&y<=q.y+q.h)hit=i});
- if(hit<0){S.pvBig=!S.pvBig}else{S.selS=S.selS===hit?-1:hit;S.mode=S.selS>=0&&S.slots[hit].d!==0?'one':'all';S.sel=-1}
+ if((L.N||L.n)>1)L.slots.forEach((q,i)=>{if((q.sh||L.shape)==='c'?Math.hypot(x-q.x-q.w/2,y-q.y-q.h/2)<=q.w/2:x>=q.x&&x<=q.x+q.w&&y>=q.y&&y<=q.y+q.h)hit=q.j!=null?q.j:i});
+ if(hit<0){S.pvBig=!S.pvBig}else{S.selS=S.selS===hit?-1:hit;S.mode=L.k!=='mx'&&S.selS>=0&&S.slots[hit].d!==0?'one':'all';S.sel=-1}
  if(root.EdbEdit)root.EdbEdit.unmount();rerender()}
 function stepImg(){const I=S.img,P=S.pdf;
  let h=`<div class="edBig"><label class="edO"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>מצלמה</span><input type="file" accept="image/*" capture="environment" data-c="edbImg" hidden></label>
@@ -280,10 +359,10 @@ function step4(){const L=lay(),c=calGet(),X=St(),p=X?X.cfg():{on:false,name:'',p
  let h=p.on?`<div class="edWarn">המחשב הזה הוא תחנת ההדפסה: ההדפסה נשלחת ישר למדפסת "${esc(p.name)}" דרך עוזר ההדפסה</div>`
   :`${sOn?`<div class="card" style="font-weight:700">יש תחנת הדפסה במחשב – בלחיצה על "הדפסה" אפשר לבחור: שליחה למחשב או ${nat?'הדפסה מהטלפון':'הדפסה מהמכשיר הזה'}</div>`:''}<div class="edWarn">${sOn?'בהדפסה מהמכשיר הזה: ':''}בחלון ההדפסה בחרו גודל 100% (לא 'התאם לדף')</div>`;
  h+=S.alb?albCard(S.alb):`
-<div class="card"><b>${esc(layTxt(L))}</b>${q?`<div style="margin-top:6px"><span class="edQ ${q.c}"><i></i>איכות: ${q.d} DPI – ${q.t}</span></div>`:''}
+${mxWarn()}<div class="card"><b>${esc(layTxt(L))}</b>${q?`<div style="margin-top:6px"><span class="edQ ${q.c}"><i></i>איכות: ${q.d} DPI – ${q.t}</span></div>`:''}
 <label class="row" style="gap:8px;align-items:center;margin-top:10px;min-height:44px"><input type="checkbox" data-c="edbCut"${S.cut?' checked':''} style="width:24px;height:24px"> קווי חיתוך אפורים</label>
 <button class="btn w" data-a="edbPrint" style="margin-top:8px"${S.img?'':' disabled'}>הדפסה</button>
-<button class="btn g w" data-a="edbAlbSave" style="margin-top:8px"${S.img?'':' disabled'}>שמור לאלבום</button><small class="note" style="display:block;margin-top:4px">שומר את הדף כמו שהוא בענן של העסק, להדפסה מיד מכל טלפון ומחשב בעסק.</small></div>`;
+<button class="btn g w" data-a="edbAlbSave" style="margin-top:8px"${S.img?'':' disabled'}>שמור לאלבום</button><small class="note" style="display:block;margin-top:4px">שומר את הדף כמו שהוא בענן של העסק, להדפסה מיד מכל טלפון ומחשב בעסק.</small></div>${pvBox()}`;
  h+=`
 <details class="card"${c.sx!==1||c.sy!==1||c.ox||c.oy?'':''}><summary>כיול מדפסת</summary>
 <p class="note">מדפיסים דף כיול על נייר רגיל, מודדים בסרגל ומקלידים. הכיול נשמר במכשיר ומוחל על כל ההדפסות.</p>
@@ -356,22 +435,40 @@ async function pickPg(i){const P=S.pdf;if(!P||!P.doc)return;S.busy=1;P.sel=i;red
  catch(e){S.busy=0;toast('העמוד לא נטען');redraw()}}
 ACT.edbPg=el=>pickPg(+el.dataset.v);
 // 28.11.2026 (דף אכיל מהמייל, edb-mail.js): קובץ מהתיבה (תמונה / PDF) נפתח כפרויקט חדש במכשיר – כמו בחירה מהגלריה. העבודה הפתוחה נשמרת קודם
-async function fromBlob(b,name,type){if(S.busy)return;closeDlg();if(root.EdbEdit)root.EdbEdit.unmount();
- try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();rbOff();S.pname=String(name||'').slice(0,60);
- if(type==='application/pdf'){await pdfOpen(b,name,false);if(S.img)S.pname=String(name||'').slice(0,60);return}
+// 30.11 סבב 2: mid – הפריט מהמייל (edbm), ל"שלח ללקוחה לאישור"
+async function fromBlob(b,name,type,mid){if(S.busy)return;closeDlg();if(root.EdbEdit)root.EdbEdit.unmount();
+ try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();rbOff();S.pname=String(name||'').slice(0,60);const src=/^m[0-9a-f]{32}$/.test(String(mid||''))?'edbm:'+mid:'';
+ if(type==='application/pdf'){await pdfOpen(b,name,false);if(S.img){S.pname=String(name||'').slice(0,60);S.src=src}return}
  S.busy=1;redraw();
- try{const im=await loadImg(b);setImg(im,im.naturalWidth,im.naturalHeight,name,b.size<=25e6?b:null);S.pname=String(name||'').slice(0,60);S.st=2;im.src='';S.busy=0;redraw()}
+ try{const im=await loadImg(b);setImg(im,im.naturalWidth,im.naturalHeight,name,b.size<=25e6?b:null);S.pname=String(name||'').slice(0,60);S.src=src;S.st=2;im.src='';S.busy=0;redraw()}
  catch(e){S.busy=0;toast(e&&e.message||'הקובץ לא נפתח');redraw()}}
+/* 30.11.2026 (טיוטה לפי הוראות המייל, edb-mail.js): o = {name, mid, files:[{blob,type,name,box}|null], items (plan.items)} → עבודה חדשה בפריסה המשולבת, צעד 2.
+   העבודה הפתוחה נשמרת קודם. אין מה לארוז (הכול "לבדוק" / "לא נכנס") – התמונה הראשונה נפתחת רגיל, עם האזהרה */
+async function fromPlan(o){if(S.busy||!o)return false;closeDlg();if(root.EdbEdit)root.EdbEdit.unmount();
+ try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();rbOff();S.busy=1;redraw();
+ try{const ims=[];
+  for(const f of Array.isArray(o.files)?o.files:[]){if(!f||!f.blob||f.type==='application/pdf'){ims.push(null);continue}
+   try{const im=await loadImg(f.blob);try{ims.push(mkImg(im,im.naturalWidth,im.naturalHeight,f.name,capG(devMem()),f.blob.size<=25e6?f.blob:null))}finally{im.src=''}}catch(e){ims.push(null)}}
+  if(!ims.some(Boolean))throw new Error('התמונות לא נפתחו');
+  const D=draft(o.items,ims.map((m,i)=>m?{w:m.w,h:m.h,box:o.files[i]&&o.files[i].box}:null));
+  S.imgs=ims;
+  if(D.mx.pages.length){S.ds=D.ds.map(x=>Object.assign(newD(0),{im:x.f,x:x.x,y:x.y,rot:x.rot}));S.gi=D.ds[0].f;S.img=ims[S.gi];S.mx=D.mx;S.k='mx';S.mxp=0;S.slots=D.mx.sd.map(d=>({d}));S.L=null;initProj()}
+  else{const gi=ims.findIndex(Boolean);S.gi=gi;S.img=ims[gi];S.ds=[newD(0)];initProj();toast(D.mx.warn[0]||'אין בטיוטה מה להדפיס')}
+  S.src=/^m[0-9a-f]{32}$/.test(String(o.mid||''))?'edbm:'+o.mid:'';S.pname=String(o.name||'').slice(0,60)||S.pname;S.cut=true;S.st=2;S.busy=0;
+  pvRep(true); // השרת אולי כבר שלח ללקוחה את הטיוטה הזו – זו הגרסה שנשלחה; כל שינוי ממנה יסומן בשרת "שונתה"
+  redraw();return true}
+ catch(e){S.busy=0;toast(e&&e.message||'הטיוטה לא נפתחה');redraw();return false}}
 ACT.edbPgX=()=>{S.ptg=-1;relPdf();closeDlg();redraw()};
 
 /* =================== סבב 2ב: היסטוריה (ביטול / חזרה) =================== */
 // מצב העבודה כפרמטרים בלבד (בלי תמונות). כל שינוי מסמן mark(); 400ms בלי שינוי נוספים = צעד אחד בהיסטוריה (עד 30)
 const snap=()=>{lay();return JSON.stringify({k:S.k,cu:S.cu,ds:S.ds,slots:S.slots,gi:S.gi})};
 let MT=0,AT=0;
-function prune(){if(!S.slots.length)return;const used=new Set([0]);S.slots.forEach(s=>used.add(s.d));if(used.size===S.ds.length)return;const map={},nd=[];S.ds.forEach((d,i)=>{if(used.has(i)){map[i]=nd.length;nd.push(d)}});S.ds=nd;S.slots.forEach(s=>{s.d=map[s.d]})}
+function prune(){if(!S.slots.length||S.mx)return; // 30.11: יש טיוטה משולבת – העיצובים שלה נשמרים גם כשעוברים לפריסה אחרת (אפשר לחזור אליה)
+const used=new Set([0]);S.slots.forEach(s=>used.add(s.d));if(used.size===S.ds.length)return;const map={},nd=[];S.ds.forEach((d,i)=>{if(used.has(i)){map[i]=nd.length;nd.push(d)}});S.ds=nd;S.slots.forEach(s=>{s.d=map[s.d]})}
 function gc(){const ref=new Set(),add=o=>{ref.add(o.gi);(o.ds||[]).forEach(d=>{if(d&&d.im!=null)ref.add(d.im)})};add({ds:S.ds,gi:S.gi});H.all().forEach(x=>{try{add(JSON.parse(x))}catch(e){}});S.imgs.forEach((m,i)=>{if(m&&!ref.has(i)){freeImg(m);S.imgs[i]=null}})}
 const updUR=()=>{const a=document.getElementById('edbUn'),b=document.getElementById('edbRe');if(a)a.disabled=!H.canUndo();if(b)b.disabled=!H.canRedo()};
-function commit(){if(MT){clearTimeout(MT);MT=0}if(!S.pid||!S.img)return;prune();if(H.commit(snap())){S.pr=0;gc();updUR();asv()}} // סבב 5: שינוי אחרי הדפסה – שוב "לא הודפס"
+function commit(){if(MT){clearTimeout(MT);MT=0}if(!S.pid||!S.img)return;prune();if(H.commit(snap())){S.pr=0;gc();updUR();asv();pvChk()}} // סבב 5: שינוי אחרי הדפסה – שוב "לא הודפס"
 function mark(){if(!S.pid)return;clearTimeout(MT);MT=setTimeout(()=>{MT=0;commit()},400)}
 function hstep(dir){commit();const s=dir<0?H.undo():H.redo();if(!s)return;let o;try{o=JSON.parse(s)}catch(e){return}
  S.k=o.k;S.cu=o.cu;S.ds=o.ds;S.slots=o.slots;S.gi=o.gi;S.img=S.imgs[S.gi]||S.img;S.L=null;S.sel=-1;lay();S.mode=S.selS>=0&&S.slots[S.selS]&&S.slots[S.selS].d!==0?'one':'all';
@@ -404,7 +501,7 @@ const asv=()=>{clearTimeout(AT);AT=setTimeout(()=>{save()},1500)};
 let SQ=Promise.resolve();
 // החלק הסינכרוני (הקלטת הפרמטרים, התחלת קידוד התמונות והתמונה הממוזערת) קורה מיד – אפשר לשחרר את הקנבסים מיד אחרי הקריאה
 function save(){if(!S.pid||!S.img)return SQ;const pid=S.pid,ims=S.imgs.slice(),need=ims.filter(m=>m&&!m.stored&&m.c&&m.c.width>0);
- let bl,rec;try{bl=need.map(m=>m.blob?Promise.resolve(m.blob):tb(m.c));rec=root.EdbCore.projPack({name:S.pname||autoName(),k:S.k,cu:S.cu,cut:S.cut,ds:S.ds,slots:S.slots,gi:S.gi,imgs:ims});rec.id=pid;rec.ow=S.ow||own();rec.at=Date.now();rec.th=thumbURL();if(S.pr)rec.pr=1}catch(e){return SQ}
+ let bl,rec;try{bl=need.map(m=>m.blob?Promise.resolve(m.blob):tb(m.c));rec=root.EdbCore.projPack({name:S.pname||autoName(),k:S.k,cu:S.cu,cut:S.cut,ds:S.ds,slots:S.slots,gi:S.gi,imgs:ims,mx:S.mx,src:S.src});rec.id=pid;rec.ow=S.ow||own();rec.at=Date.now();rec.th=thumbURL();if(S.pr)rec.pr=1}catch(e){return SQ}
  const job=async()=>{try{const bs=await Promise.all(bl);
    await dbTx(['proj','img'],'readwrite',t=>{need.forEach((m,i)=>t.objectStore('img').put(bs[i],pid+'|'+m.id));t.objectStore('proj').put(rec)});
    need.forEach(m=>{m.stored=true;m.blob=null});
@@ -413,7 +510,7 @@ function save(){if(!S.pid||!S.img)return SQ;const pid=S.pid,ims=S.imgs.slice(),n
    S.saveErr=''}
   catch(e){const m=quotaErr(e)?'אין מספיק מקום פנוי במכשיר לשמירת הפרויקט. מוחקים פרויקטים ישנים (📁 פרויקטים) או מפנים מקום. העבודה הנוכחית עדיין פתוחה, אבל לא נשמרת.':'שמירת הפרויקט במכשיר נכשלה. העבודה הנוכחית עדיין פתוחה.';if(S.saveErr!==m){S.saveErr=m;try{toast(m)}catch(x){}}}};
  return SQ=SQ.then(job,job)}
-function resetWork(){if(root.EdbEdit)root.EdbEdit.unmount();clearTimeout(MT);MT=0;clearTimeout(AT);freeAll();relPdf();S.pr=0;S.alb=null;S.pid=null;S.ow="";S.pname='';S.st=1;S.ds=[newD(0)];S.slots=[];S.selS=-1;S.sel=-1;S.mode='all';S.L=null;S.ptg=-1;PEND=null}
+function resetWork(){if(root.EdbEdit)root.EdbEdit.unmount();clearTimeout(MT);MT=0;clearTimeout(AT);freeAll();relPdf();S.pr=0;S.alb=null;S.pid=null;S.ow="";S.pname='';S.st=1;S.ds=[newD(0)];S.slots=[];S.selS=-1;S.sel=-1;S.mode='all';S.L=null;S.ptg=-1;PEND=null;S.mx=null;S.mxp=0;S.src='';if(S.k==='mx')S.k='c12'}
 async function openProj(id,silent){if(S.busy)return;S.busy=1;redraw();
  try{if(S.pid&&S.img&&S.pid!==id){commit();await save()}
   const rec=await dbGet('proj',id);if(!mineP(rec))throw new Error('missing');const st=root.EdbCore.projUnpack(rec);if(!st)throw new Error('missing');
@@ -421,7 +518,7 @@ async function openProj(id,silent){if(S.busy)return;S.busy=1;redraw();
   for(const m of st.imgs){if(!m){L.push(null);continue}const b=await dbGet('img',id+'|'+m.id);if(!b){L.push(null);continue}
    const im=await loadImg(b);try{const o=mkImg(im,im.naturalWidth,im.naturalHeight,m.name,m.cap,null);o.id=m.id;o.stored=true;L.push(o)}finally{im.src=''}}
   st.ds.forEach(d=>{if(d.im!=null&&!L[d.im])delete d.im});if(!L[st.gi])st.gi=L.findIndex(Boolean);if(st.gi<0)throw new Error('noimg');
-  S.imgs=L;S.gi=st.gi;S.img=L[st.gi];S.k=st.k;S.cu=st.cu;S.cut=st.cut;S.ds=st.ds;S.slots=st.slots;S.L=null;S.pid=id;S.ow=rec.ow;S.pr=rec.pr===1?1:0;S.pname=st.name||autoName();lsSet(id);
+  S.imgs=L;S.gi=st.gi;S.img=L[st.gi];S.k=st.k;S.cu=st.cu;S.cut=st.cut;S.ds=st.ds;S.slots=st.slots;S.mx=st.mx||null;S.mxp=0;S.src=st.src||'';S.L=null;S.pid=id;S.ow=rec.ow;S.pr=rec.pr===1?1:0;S.pname=st.name||autoName();lsSet(id);
   lay();H=mkHist(30);H.init(snap());S.st=2;S.saveErr='';if(!silent)closeDlg();toast(silent?'ממשיכים מהעבודה האחרונה (פרויקט חדש: בצעד 1)':'הפרויקט נפתח')}
  catch(e){resetWork();if(silent)lsSet('');else toast('הפרויקט לא נפתח')}
  finally{S.busy=0;redraw()}}
@@ -507,11 +604,12 @@ ACT.edbHow=async el=>{const o=PEND;PEND=null;if(!o)return;closeDlg();o.how=el.da
  try{doneMsg(await send(o))}catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}};
 // הדף: כל עיצוב (ds) מרונדר פעם אחת ב-300 DPI עם גלישה של 1.5 מ"מ; משבצות עם אותו עיצוב חולקות תמונה
 // 28.11.2026: dpi (ברירת מחדל 300); pdf – גם תמונות ל-PDF (imgOf, יקר) – רק להדפסה מהטלפון. קנבס שלא הוקצה – שגיאה (רזולוציה נמוכה יותר)
-async function build(dpi,pdf){const L=lay(),E=root.EdbEdit,bl=PG.bl,used=[...new Set(S.slots.map(s=>s.d))],imgs=[],cvs=[],ix={};
- try{for(const di of used){const d=S.ds[di],I=imgOfD(d);if(!d||!I)continue;const W=pxD(L.w+2*bl,dpi),H=pxD(L.h+2*bl,dpi),{c,g}=cvNew(W,H);cvs.push(c);
-  E.draw(g,W,H,{d,img:I,src:I.c,ox:bl*W/(L.w+2*bl),oy:bl*H/(L.h+2*bl),ppm:W/(L.w+2*bl),wMm:L.w,hMm:L.h,shape:L.shape,bl});
+// 30.11: p – דף בטיוטה המשולבת (ברירת מחדל: הדף המוצג); לכל עיצוב – המידה והצורה של המשבצות שלו
+async function build(dpi,pdf,p){const L0=lay(),L=p!=null&&L0.k==='mx'?mxLay(S.mx,p,-1):L0,E=root.EdbEdit,bl=PG.bl,jOf=(q,i)=>q.j!=null?q.j:i,used=[...new Set(L.slots.map((q,i)=>S.slots[jOf(q,i)].d))],imgs=[],cvs=[],ix={};
+ try{for(const di of used){const d=S.ds[di],I=imgOfD(d);if(!d||!I)continue;const q0=L.slots.find((q,i)=>S.slots[jOf(q,i)].d===di),w=q0.w,h=q0.h,W=pxD(w+2*bl,dpi),H=pxD(h+2*bl,dpi),{c,g}=cvNew(W,H);cvs.push(c);
+  E.draw(g,W,H,{d,img:I,src:I.c,ox:bl*W/(w+2*bl),oy:bl*H/(h+2*bl),ppm:W/(w+2*bl),wMm:w,hMm:h,shape:q0.sh||L.shape,bl});
   ix[di]=cvs.length-1;if(pdf)imgs.push(await imgOf(c))}}catch(e){cvs.forEach(freeCv);E.freeKey();throw e}
- const pg={imgs,draws:L.slots.map((q,i)=>({i:ix[S.slots[i].d],x:q.x-bl,y:q.y-bl,w:q.w+2*bl,h:q.h+2*bl})).filter(d=>d.i!=null),cuts:S.cut?L.slots.map(q=>({c:L.shape==='c',x:q.x,y:q.y,w:q.w,h:q.h})):[],cal:calGet()};
+ const pg={imgs,draws:L.slots.map((q,i)=>({i:ix[S.slots[jOf(q,i)].d],x:q.x-bl,y:q.y-bl,w:q.w+2*bl,h:q.h+2*bl})).filter(d=>d.i!=null),cuts:S.cut?L.slots.map(q=>({c:(q.sh||L.shape)==='c',x:q.x,y:q.y,w:q.w,h:q.h})):[],cal:calGet()};
  E.freeKey();return{pg,cvs}}
 let pBusy=0;
 /* 28.11.2026 (חדות): עמוד ה-PNG (לתחנה, לעוזר, לדפדפן ולאלבום) ב-600 DPI כשאפשר, עם נסיגה ל-450 / 300 (dpiPlan, dpiTry).
@@ -519,11 +617,13 @@ let pBusy=0;
    PDF להדפסה מהטלפון (חלון ההדפסה של אנדרואיד) – נשאר 300 DPI: קובץ של 600 DPI גדול פי 4 ועובר כ-base64 – סכנת קריסה בטלפון */
 const ULIM=30*1024*1024,HLIM=110*1024*1024;
 const upLim=()=>{const X=St(),c=X?X.cfg():null;return c&&c.on?HLIM:ULIM};
-async function hiPage(lim,plan){return dpiTry(plan||dpiPlan(devMem()),async d=>{const r=await build(d);try{blankChk(r.pg,r.cvs);return await pageBlob(r.pg,r.cvs,true,d)}finally{r.cvs.forEach(freeCv)}},lim)}
+async function hiPage(lim,plan,p){return dpiTry(plan||dpiPlan(devMem()),async d=>{const r=await build(d,false,p);try{blankChk(r.pg,r.cvs);return await pageBlob(r.pg,r.cvs,true,d)}finally{r.cvs.forEach(freeCv)}},lim)}
 ACT.edbPrint=async el=>{if(pBusy||!S.img)return;pBusy=1;if(el)el.disabled=true;toast('מכין להדפסה…');
  try{const pid=S.pid;
-  const pdfF=async()=>{const r=await build(DPI,true);try{blankChk(r.pg,r.cvs);const pdf=mkPdf(r.pg);API.last={pg:r.pg,size:pdf.length};return pdf}finally{r.cvs.forEach(freeCv)}};
-  doneMsg(await go({pdfF,name:'edible',title:'דף אכיל',pages:async()=>{const p=await hiPage(upLim());API.lastDpi=p.dpi;return[p.b]},onSent:()=>{if(S.pid===pid&&S.img){S.pr=1;save()}}}))}
+  // 30.11: טיוטה משולבת – כל הדפים, במשלוח אחד (PDF אחד / כמה תמונות עמוד)
+  const np=S.k==='mx'&&S.mx?S.mx.pages.length:0,pgs=np?[...Array(np).keys()]:[null];
+  const pdfF=async()=>{const P=[];for(const p of pgs){const r=await build(DPI,true,p);try{blankChk(r.pg,r.cvs);P.push(r.pg)}finally{r.cvs.forEach(freeCv)}}const pdf=mkPdf(P.length===1?P[0]:P);API.last={pg:P[0],size:pdf.length,n:P.length};return pdf};
+  doneMsg(await go({pdfF,name:'edible',title:np>1?'דף אכיל ('+np+' דפים)':'דף אכיל',pages:async()=>{const out=[];for(const p of pgs){const r=await hiPage(upLim(),null,p);API.lastDpi=r.dpi;out.push(r.b)}return out},onSent:()=>{if(S.pid===pid&&S.img){S.pr=1;save()}}}))}
  catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}finally{pBusy=0;if(el)el.disabled=false}};
 // דף כיול: קו אופקי וקו אנכי של 100 מ"מ עם שנתות כל 10 מ"מ, וצלב 20 מ"מ מהקצה השמאלי והעליון. בלי כיול (גולמי)
 function calPage(){const lines=[],H=[55,60],Vx=30,V0=80;lines.push([H[0],H[1],H[0]+100,H[1],0.3]);for(let i=0;i<=10;i++)lines.push([H[0]+i*10,H[1]-(i%5?2:4),H[0]+i*10,H[1],0.2]);
@@ -652,13 +752,55 @@ async function albThumb(page){const im=await loadImg(page),c=document.createElem
 const albPage=plan=>dpiTry(plan||dpiPlan(devMem()),async d=>{const r=await build(d);try{blankChk(r.pg,r.cvs);return await pageBlob(Object.assign({},r.pg,{cal:CAL0}),r.cvs,true,d)}finally{r.cvs.forEach(freeCv)}},ULIM);
 async function albSave(nm){if(pBusy||!S.img)return;pBusy=1;toast('שומר לאלבום…');
  try{let P=await albPage();const th=await albThumb(P.b),id=albRid();
-  const mk=()=>fsx('/edba?documentId='+id,{method:'POST',body:JSON.stringify({fields:fldA({nm,k:S.k==='cu'?'cu':S.k,by:SY.uid,at:Date.now(),w:pxD(PG.w,P.dpi),h:pxD(PG.h,P.dpi),st:'up'})})});
+  const mk=()=>fsx('/edba?documentId='+id,{method:'POST',body:JSON.stringify({fields:fldA({nm,k:S.k==='cu'||S.k==='mx'?'cu':S.k,by:SY.uid,at:Date.now(),w:pxD(PG.w,P.dpi),h:pxD(PG.h,P.dpi),st:'up'})})});
   try{await mk()}catch(e){if(!(e&&e.code===403&&P.dpi>DPI))throw e;P=await albPage([DPI]);await mk()}
   const page=P.b;await stUp(albF(id,'page.png'),page,'image/png');await stUp(albF(id,'thumb.jpg'),th,'image/jpeg');
   await fsx('/edba/'+id+'?updateMask.fieldPaths=st&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:fldA({st:'ok'})})});
   AL.t=0;toast('נשמר לאלבום: '+nm)}
  catch(e){toast('השמירה לאלבום נכשלה: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}
  finally{pBusy=0}}
+/* ---------- 30.11.2026, סבב 2: "שלח ללקוחה לאישור" (עבודה שנפתחה מפריט במייל – S.src 'edbm:<id>'; מנהל או עובד עם הרשאת דף אכיל) ----------
+   כל דף נשמר באלבום ("ממתין לאישור – <שם>", כמו "שמור לאלבום") ואז השרת (secEdbmPv) שולח ללקוחה תמונה של כל דף, באותו שרשור, לכתובת השולח המקורית בלבד.
+   הלקוחה עונה "מאשרת" (בלי הערות) → השרת שולח את הדפים לתחנת ההדפסה לבד. שינוי בטיוטה אחרי השליחה → השרת מסמן "שונתה" (op stale), ואישור ישן לא ידפיס.
+   תיקון בודק סבב 2: הגרסה נבדקת בשרת – כל שמירה של עבודה מפריט במייל (מכל טלפון) שולחת לשרת את חתימת הטיוטה (op 'ver'); השרת משווה לגרסה שנשלחה
+   ומסמן stale. הדיווח נשמר במכשיר עד שהשרת קיבל אותו (בלי אינטרנט – ניסיון חוזר), ורק אז נמחק. מפתח במכשיר: lp-edbm-ver|<פריט> – {h, base, t} */
+const pvMid=()=>{const m=/^edbm:(m[0-9a-f]{32})$/.exec(String(S.src||''));return m?m[1]:''};
+const pvIt=()=>{const id=pvMid(),X=root.EdbMail;return id&&X&&X.item?X.item(id):null};
+const pvK=id=>'lp-edbm-ver|'+id;
+const hsh=t=>{let h=5381;for(let i=0;i<t.length;i++)h=(h*33+t.charCodeAt(i))|0;return String(h>>>0)};
+const lsG=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}};
+let VFT=0;
+async function pvFlush(id){const v=lsG(pvK(id));if(!v||typeof fnCall!=='function')return;clearTimeout(VFT);
+ try{const r=await fnCall('secEdbmPv',{op:'ver',mid:id,h:v.h,base:v.base===true});const c=lsG(pvK(id));if(c&&c.t===v.t){try{localStorage.removeItem(pvK(id))}catch(e){}}
+  const X=root.EdbMail,it=X&&X.item?X.item(id):null;if(it&&it.pv&&r&&r.st)it.pv.st=r.st}
+ catch(e){const g=e&&['gone','bad-input','no-perm','not-staff'].includes(e.reason);if(g){try{localStorage.removeItem(pvK(id))}catch(e2){}return}
+  VFT=setTimeout(()=>pvFlush(id),20000)}} // בלי אינטרנט / תקלה – שוב בעוד 20 שניות (וגם בכל שמירה הבאה)
+// base – פתיחת הטיוטה המוכנה בלי שינוי. בלי פריט ידוע עם תצוגה – לא מדווחים (חוסך קריאות); הרשימה לא נטענה – מדווחים, השרת מחליט
+function pvRep(base){const id=pvMid();if(!id||!S.img)return;const X=root.EdbMail,it=pvIt();if(it&&!it.pv&&X&&X.M&&X.M.L.length)return;
+ const v={h:hsh(snap()),base:!!base,t:Date.now()},o=lsG(pvK(id));if(o&&o.h===v.h&&!base)return;
+ if(o&&o.base===false&&base)return; // דיווח על שינוי שעוד לא נשלח – לא נדרס על ידי "פתיחה"
+ try{localStorage.setItem(pvK(id),JSON.stringify(v))}catch(e){}pvFlush(id)}
+const pvChk=()=>pvRep(false);
+// מכשיר שנסגר לפני שהדיווח הגיע לשרת – שולחים אחרי הפתיחה הבאה
+setTimeout(()=>{try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i)||'',m=/^lp-edbm-ver\|(m[0-9a-f]{32})$/.exec(k);if(m)pvFlush(m[1])}}catch(e){}},15000);
+function pvBox(){if(!S.img||!pvMid())return'';const it=pvIt();if(!it)return'';const v=it.pv,np=S.k==='mx'&&S.mx?S.mx.pages.length:1;
+ const st=v&&(v.st==='sent'||v.st==='sending')?'<div class="note" style="color:var(--acc);font-weight:700">✉ הטיוטה כבר נשלחה ללקוחה. שליחה נוספת מחליפה אותה.</div>':v&&v.st==='stale'?'<div class="edWarn">השינוי לא נשלח ללקוחה – לשלוח שוב?</div>':v&&v.st==='chg'?`<div class="edWarn">הלקוחה ענתה ולא אישרה${v.ans?': "'+esc(v.ans)+'"':''}</div>`:'';
+ return v&&(v.st==='printed'||v.st==='done')?'<div class="card"><b style="color:#3fb950">✓ הלקוחה אישרה – הדף נשלח להדפסה בתחנה</b></div>':`<div class="card">${st}<button class="btn w" data-a="edbPvAsk" style="margin-top:6px;min-height:52px"${pBusy?' disabled':''}>שלח ללקוחה לאישור${np>1?' ('+np+' דפים)':''}</button>
+<small class="note" style="display:block;margin-top:4px">נשלחת תמונה של הדף ל-<b dir="ltr">${esc(it.from||'')}</b>, בתשובה למייל שלה. ${it.ua?'</small><div class="edWarn" style="margin-top:6px">Gmail לא אישר שהמייל באמת נשלח מהכתובת הזו – אישור ממנה לא ידפיס לבד, רק יסומן לבדיקה.</div>':'כשהיא עונה "מאשרת" – הדף יודפס לבד בתחנה.</small>'}</div>`}
+ACT.edbPvAsk=()=>{const it=pvIt();if(!it||!S.img)return;const np=S.k==='mx'&&S.mx?S.mx.pages.length:1;
+ dlg(`<h3>לשלוח ללקוחה לאישור?</h3><p>${np>1?np+' דפים יישלחו':'הדף יישלח'} כתמונה ל-<b dir="ltr">${esc(it.from||'')}</b>, בתשובה למייל "${esc(it.subj||'')}". אחרי שהיא תשיב "מאשרת" – ההדפסה תצא לבד בתחנה.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbPvGo">שליחה</button><button class="btn g w" data-a="closeDlg">ביטול</button></div>`)};
+ACT.edbPvGo=async el=>{if(el)el.disabled=true;closeDlg();const id=pvMid(),it=pvIt();if(!id||!it||pBusy||!S.img)return;commit();pBusy=1;redraw();toast('מכין את הטיוטה ללקוחה…');const ids=[];
+ try{const np=S.k==='mx'&&S.mx?S.mx.pages.length:1,nm=('ממתין לאישור – '+(S.pname||it.subj||'דף אכיל')).slice(0,60);
+  for(let p=0;p<np;p++){const P=await dpiTry(dpiPlan(devMem()),async d=>{const r=await build(d,false,S.k==='mx'?p:null);try{blankChk(r.pg,r.cvs);return await pageBlob(Object.assign({},r.pg,{cal:CAL0}),r.cvs,true,d)}finally{r.cvs.forEach(freeCv)}},ULIM);
+   const th=await albThumb(P.b),aid=albRid();
+   await fsx('/edba?documentId='+aid,{method:'POST',body:JSON.stringify({fields:fldA({nm,k:'cu',by:SY.uid,at:Date.now(),w:pxD(PG.w,P.dpi),h:pxD(PG.h,P.dpi),st:'up'})})});ids.push(aid);
+   await stUp(albF(aid,'page.png'),P.b,'image/png');await stUp(albF(aid,'thumb.jpg'),th,'image/jpeg');
+   await fsx('/edba/'+aid+'?updateMask.fieldPaths=st&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:fldA({st:'ok'})})})}
+  const h=hsh(snap());try{localStorage.removeItem(pvK(id))}catch(e){} // הגרסה שנשלחת עכשיו – דיווחים קודמים כבר לא רלוונטיים
+  const r=await fnCall('secEdbmPv',{op:'send',mid:id,alb:ids,h});
+  it.pv={st:'sent',n:r&&r.n||1,ans:'',why:'',np:ids.length};AL.t=0;toast('נשלח ללקוחה לאישור')}
+ catch(e){toast('השליחה ללקוחה נכשלה: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}
+ finally{pBusy=0;redraw()}};
 // ביציאה מהמסך – משחררים את התמונה ואת קובץ ה-PDF (זיכרון). בדיקה כל 2 שניות כשיש תמונה
 setInterval(()=>{if(S.img&&S.ow&&S.ow!==own()){resetWork();S.rst=0;return} // משתמש / עסק אחר במכשיר – לא שומרים בשמו ולא משאירים בזיכרון
  if(onEdb())return;if(RB)rbOff();if(AL.th.size)albFree(); // סבב 5: יציאה מהמסך – הפס נעלם, התמונות הממוזערות של האלבום משתחררות
@@ -669,5 +811,5 @@ try{document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.pid&
 async function shareIn(f){if(!ok()||!f)return false;try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();S.rst=1;/* בלי השאלה "להמשיך את העבודה הקודמת?" */
  try{if(typeof closeDlg==='function')closeDlg()}catch(e){}if(cur().v!=='edb'&&typeof root.go==='function')root.go('edb');
  const el={files:[f],value:'',dataset:{}};if(String(f.type||'')==='application/pdf')await CHG.edbPdf(el);else await CHG.edbImg(el);return true}
-root.EdbPrint={shareIn,S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
+root.EdbPrint={shareIn,fromPlan,szD,S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
 })(typeof window!=='undefined'?window:globalThis);

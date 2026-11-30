@@ -122,7 +122,7 @@ function kindOf(body) {
   if (typeof si === 'string' && si.startsWith('SEC-INV-RULE-V1')) return 'secrule'; // 26.11.2026: הוראה למזכירה בכתיבה חופשית (secretary-inv.js ruleOp)
   if (typeof si === 'string' && si.startsWith('PAY-RULE-V1')) return 'payrule'; // כלל שכר בכתב חופשי (lib/pay-ai.js)
   if (typeof si === 'string' && si.startsWith('POS-OCR-V1')) return 'posocr'; // POS:M6 – מחירון מצילום (functions/pos-ocr.js)
-  if (typeof si === 'string' && si.startsWith('EDB-MAIL-V1')) return 'edbm'; // דף אכיל מהמייל (28.11.2026, functions/edb-mail.js)
+  if (typeof si === 'string' && /^EDB-MAIL-V\d/.test(si)) return 'edbm'; // דף אכיל מהמייל (28.11.2026, functions/edb-mail.js)
   const t = (((body.contents || [])[0] || {}).parts || [])[0];
   const s = (t && t.text) || '';
   if (s.startsWith('אתה בודק פריט אחד בהקמת חנות')) return 's3bay'; // lib/prompts-bayscan.js (הקמת חנות שלב 5)
