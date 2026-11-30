@@ -502,7 +502,7 @@ async function secPrefs(request) {
     if (!who.superadmin) throw deny('not-superadmin', 'רק מנהל־העל יכול לשנות את הרשאות הקבוצות');
     if (!GRP.grpOn(who)) throw pre('feature-off', 'קבוצות ההתכתבות לא פעילות בעסק הזה');
     if (typeof input.on !== 'boolean') throw bad('bad-input', 'ערך לא תקין');
-    b.set(main, { grpAuto: input.on, upd: t }, { merge: true });
+    b.set(main, Object.assign({ grpAuto: input.on, upd: t }, input.on ? { grpAutoAt: t } : {}), { merge: true }); // grpAutoAt – רק קבוצה שנוצרה אחרי ההפעלה נפתחת (גם כשהטריגר מתעכב)
     b.set(db.collection('sec_log').doc(), logData(who.uid, 'sa', input.on ? 'grpAutoOn' : 'grpAutoOff'));
     out = { auto: input.on };
   } else if (input.op === 'perm') {

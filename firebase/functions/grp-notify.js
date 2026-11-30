@@ -253,6 +253,8 @@ async function onNew(bizId, gid) {
       if (!gs.exists) return { ok: false, r: 'no-group' };
       const md = ms.exists ? ms.data() : null;
       if (!GRP.autoOf(md)) return { ok: false, r: 'auto-off' };
+      const at = md && Number.isFinite(md.grpAutoAt) ? md.grpAutoAt : 0; // קבוצה שנוצרה לפני ההפעלה (טריגר באיחור) – לא נפתחת
+      if (!gs.createTime || gs.createTime.toMillis() < at) return { ok: false, r: 'before-auto' };
       const cur = GRP.allowedOf(md);
       if (cur.includes(gid)) return { ok: true, r: 'already' };
       const log = (act) => ({ t: Date.now(), by: '', who: 'auto', act, ch: 'app', tgt: gid, note: GRP.cleanName(gs.get('name')) });

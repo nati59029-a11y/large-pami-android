@@ -171,6 +171,10 @@ describe('גיטי – לפתוח לגיטי גם קבוצות חדשות (secPr
     assert.equal((await call('secPrefs', M1, { op: 'grpAuto', on: false })).status, 'OK');
     assert.equal((await NW()(A, n1)).r, 'auto-off');
     assert.deepEqual((await get(`b/${A}/sec_cfg/main`)).grp, []);
+    // הופעל שוב – קבוצה שנוצרה לפני ההפעלה לא נפתחת, גם כשהטריגר שלה רץ באיחור
+    assert.equal((await call('secPrefs', M1, { op: 'grpAuto', on: true })).status, 'OK');
+    assert.equal((await NW()(A, n1)).r, 'before-auto');
+    assert.deepEqual((await get(`b/${A}/sec_cfg/main`)).grp, []);
   });
   it('נחסם: מנהל רגיל, עובד, בלי התחברות, קלט לא תקין, תוספת כבויה; תקרה – לא נפתחת ונרשם ביומן', async () => {
     await seed();
