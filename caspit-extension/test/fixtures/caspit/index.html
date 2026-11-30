@@ -107,6 +107,7 @@ function prmViewDlg(id) {
     + '<div class="form-group"><label for="vT">סוג מבצע</label><input id="vT" readonly value="' + p[4] + '"></div>'
     + '<div class="form-group"><label for="vF">מתאריך</label><input id="vF" readonly value="' + p[2] + '"></div><div class="form-group"><label for="vU">עד תאריך</label><input id="vU" readonly value="' + p[3] + '"></div>'
     + '<table class="table"><thead><tr><th>ברקוד</th><th>קוד פריט</th><th>שם פריט</th><th>כמות</th></tr></thead><tbody>' + PRM_IT.filter((x) => x[0] === p[0]).map((x) => '<tr><td>' + x[1] + '</td><td>' + x[2] + '</td><td>' + x[3] + '</td><td>1</td></tr>').join('') + '</tbody></table>'
+    + '<div class="form-group"><label for="vI">פריט</label><select id="vI">' + PRM_IT.filter((x) => x[0] === p[0]).map((x) => '<option>' + x[3] + '</option>').join('') + '</select></div><div class="form-group"><label for="vE">סיום</label><input type="date" id="vE" min="2026-11-01" pattern="2026.*"></div>'
     + '<button class="btn" data-hit="prmv-edit">עריכה</button><button class="btn" data-hit="prmv-close">סגור</button></div>';
   document.body.appendChild(d);
   d.querySelectorAll('[data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); });
@@ -151,6 +152,7 @@ function prmFormHtml(ms) {
     + '<div class="form-group"><label for="prmItem">פריט</label><select id="prmItem">' + Array.from({ length: 80 }, (_, i) => '<option>פריט ' + (i + 1) + '</option>').join('') + '</select></div>'
     + '<div class="form-group"><label for="prmTo">עד תאריך</label><div class="vdp-datepicker"><input id="prmTo" readonly placeholder="עד תאריך"></div></div>'
     + '<fieldset><legend>הזנת פריט לפי</legend><label><input type="radio" name="prmBy" checked> ברקוד</label><label><input type="radio" name="prmBy"> קוד פריט</label></fieldset>'
+    + '<div class="form-group"><label for="prmProd">מוצר</label><select id="prmProd"><option>קוקה קולה פחית</option><option>במבה 80 גרם</option></select></div>'
     + '<div class="form-group"><label for="prmBc">ברקוד</label><input id="prmBc" placeholder="סרוק ברקוד"></div><button type="button" class="btn" data-hit="prm-additem">הוסף פריט</button><table class="table items"><thead><tr><th>ברקוד</th><th>קוד פריט</th><th>שם פריט</th><th>כמות</th></tr></thead><tbody></tbody></table>'
     + '<div class="form-group"><label for="prmNote">הערות</label><textarea id="prmNote" placeholder="הערה פנימית">סוד-פנימי</textarea></div>'
     + '<button type="submit" class="btn btn-primary" data-hit="prm-save">שמור</button><button type="button" class="btn" data-hit="prm-save2">שמור וחדש</button><button type="button" class="btn" data-hit="prm-fcancel">ביטול</button>';

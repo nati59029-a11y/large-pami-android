@@ -1678,10 +1678,12 @@ async function promoForm(tab, pg, l, links, keepNet) {
     }
     if (!r.root) { page.open.err = 'no-form'; return page; }
     page.hash = nh(await inIso(tab, () => location.hash));
+    r.fields = (r.fields || []).map((f) => fSafe(f, false));
     page.form = r;
     if (F.type) {
       const t = (await inIso(tab, formTypesIn, [Object.assign({}, q, { lbl: F.type.lbl || ['סוג מבצע'], max: F.type.max || 12, wait: F.type.wait || 900 }), GUARD])) || {};
       if (t.wrong) throw wrongPage();
+      if (Array.isArray(t.by)) t.by = t.by.map((x) => Object.assign({}, x, x.add ? { add: x.add.map((f) => fSafe(f, false)) } : {}));
       page.types = t;
     }
     page.ok = true;
@@ -1693,6 +1695,24 @@ async function promoForm(tab, pg, l, links, keepNet) {
 // צפייה במבצע קיים (0.1.26, היכרות – קריאה בלבד): רק רכיב צפייה (צפייה / פרטים / הצג / אייקון עין, בלי מילה אסורה) בשורה הראשונה, או לחיצה על תא טקסט
 // בשורה שנראית לחיצה (selectors.js promoView). אם יש רק "עריכה" – בלי לחיצה. קריאה ב-formRead (any: גם תצוגה בלי שדות), כותרות / טקסטים רק דרך
 // הרשימה הלבנה (hdrStrict – שם המבצע לא יוצא), טבלת הפריטים: כותרות, מספר שורות וסוג תא. יציאה – formExit (ניווט בכתובת מלאה)
+// תיקון בודק (צפייה סבב 1): פקד בדוח – בלי ערכים. view (מבצע קיים): בלי אפשרויות (רק מספר), בלי min/max/pattern, תוויות דרך הרשימה הלבנה,
+// name/id/css בלי ספרות. טופס חדש: min/max – תבנית בלבד (ספרה → 9), ורשימה של פריטים / מוצרים / ברקודים – רק מספר האפשרויות
+const IT_RE = /ברקוד|פריט|מוצר|מק"ט|מקט|barcode|item|product|sku/i;
+function fSafe(f, view) {
+  if (!f || typeof f !== 'object') return f;
+  const o = Object.assign({}, f), nd = (v) => String(v).replace(/\d/g, '?');
+  delete o.pat;
+  if (view) {
+    delete o.min; delete o.max;
+    o.lbl = S.hdrCell(o.lbl || ''); if (o.ph) o.ph = S.hdrCell(o.ph); if (o.grp) o.grp = S.hdrCell(o.grp);
+    if (o.name) o.name = nd(o.name); if (o.id) o.id = nd(o.id); if (o.css) o.css = nd(o.css);
+    if (Array.isArray(o.opts)) { o.optN = o.opts.length; delete o.opts; }
+  } else {
+    for (const k of ['min', 'max']) if (o[k] != null) o[k] = nd(o[k]).replace(/\?/g, '9');
+    if (Array.isArray(o.opts) && IT_RE.test([o.lbl, o.ph || '', o.name || '', o.id || ''].join(' '))) { o.optN = o.opts.length; delete o.opts; }
+  }
+  return o;
+}
 const promoViewIn = (o, guard) => (self.CxSel.onPath(window, guard) ? self.CxSel.promoView(document, o, window) : { wrong: true });
 const promoListIn = (guard) => (self.CxSel.onPath(window, guard) ? self.CxSel.promoList(document) : { wrong: true });
 const strictL = (L) => (Array.isArray(L) ? S.hdrStrict(L) || [] : []);
@@ -1718,9 +1738,10 @@ async function promoViewPg(tab, pg, l, keepNet) {
     page.hash = nh(await inIso(tab, () => location.hash));
     r.heads = strictL(r.heads); r.tabs = strictL(r.tabs); r.steps = strictL(r.steps); r.help = strictL(r.help);
     r.tables = (r.tables || []).map((t) => Object.assign({}, t, { th: strictL(t.th) }));
-    r.fields = (r.fields || []).map((f) => Object.assign({}, f, { lbl: S.hdrCell(f.lbl) }, f.ph ? { ph: S.hdrCell(f.ph) } : {}));
+    r.fields = (r.fields || []).map((f) => fSafe(f, true));
+    if (r.items) r.items.fields = (r.items.fields || []).map((f) => Object.assign({}, f, { lbl: S.hdrCell(f.lbl || '') }, f.ph ? { ph: S.hdrCell(f.ph) } : {}));
     r.dates = (r.dates || []).map((f) => Object.assign({}, f, { lbl: S.hdrCell(f.lbl) }, f.ph ? { ph: S.hdrCell(f.ph) } : {}));
-    if (r.code) { r.code.radio = (r.code.radio || []).map((x) => ({ lbl: S.hdrCell(x.lbl), grp: x.grp ? S.hdrCell(x.grp) : undefined })); r.code.cols = strictL(r.code.cols); }
+    if (r.code) { r.code.radio = (r.code.radio || []).map((x) => ({ lbl: S.hdrCell(x.lbl), grp: x.grp ? S.hdrCell(x.grp) : undefined })); r.code.cols = strictL(r.code.cols); r.code.select = (r.code.select || []).map((x) => ({ lbl: S.hdrCell(x.lbl || ''), opts: strictL(x.opts) })); }
     page.form = r;
     page.ok = true;
     return page;

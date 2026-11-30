@@ -316,18 +316,21 @@ function assertPromoForm(pf, kind, tk) {
   assert.equal(fd('הערות').ph, 'הערה פנימית');
   for (const b of ['שמור', 'שמור וחדש', 'ביטול']) assert.ok(F.btns.includes(b), 'הכפתור מתועד (לא נלחץ): ' + b);
   // 0.1.26: ברקוד / פריט בטופס – שדה הסריקה, רשימת הפריטים, וטבלת הפריטים (כותרות, בלי שורות)
-  assert.deepEqual(F.items.fields.map((f) => [f.lbl, f.k, !!f.list]).sort(), [['ברקוד', 'radio', false], ['ברקוד', 'text', false], ['פריט', 'select', true], ['קוד פריט', 'radio', false]], JSON.stringify(F.items));
+  assert.deepEqual(F.items.fields.map((f) => [f.lbl, f.k, !!f.list]).sort(), [['ברקוד', 'radio', false], ['ברקוד', 'text', false], ['מוצר', 'select', true], ['פריט', 'select', true], ['קוד פריט', 'radio', false]], JSON.stringify(F.items));
   assert.deepEqual(F.items.tables.map((i) => [F.tables[i].th, F.tables[i].rows]), [[['ברקוד', 'קוד פריט', 'שם פריט', 'כמות'], 0]]);
   // תאריכים (תבנית בלבד), בחירה בין ברקוד לקוד פריט, ומוצרים מרובים ("הוסף פריט" – מתועד, לא נלחץ)
   assert.deepEqual(F.dates, [{ k: 'datepicker', lbl: 'מתאריך', shape: '99/99/9999' }, { k: 'datepicker', lbl: 'עד תאריך', ph: 'עד תאריך' }], JSON.stringify(F.dates));
   assert.deepEqual(F.code, { radio: [{ lbl: 'ברקוד', grp: 'הזנת פריט לפי' }, { lbl: 'קוד פריט', grp: 'הזנת פריט לפי' }], select: [], barcode: true, itemCode: false, cols: ['ברקוד', 'קוד פריט'] });
   assert.deepEqual(F.multi, { tables: 1, multiField: false, add: ['הוסף פריט'] });
+  // תיקון בודק: רשימת מוצרים בטופס – רק מספר; min – תבנית בלבד
+  assert.deepEqual([fd('מוצר').optN, fd('מוצר').opts], [2, undefined]);
   const T = pf.types;
   assert.equal(T.kind, tk); assert.equal(T.lbl, 'סוג מבצע');
   const by = Object.fromEntries(T.by.map((x) => [x.opt, x.add.map((f) => [f.lbl, f.k, !!f.req])]));
   assert.deepEqual(by, { 'קנה X קבל Y': [['קנה X', 'number', true], ['קבל Y', 'number', true]], 'כמות במחיר': [['כמות', 'number', true], ['מחיר מבצע', 'number', true]], 'הנחה באחוזים': [['אחוז הנחה', 'number', true]], 'מחיר קבוע': [] }, JSON.stringify(T));
   const txt = JSON.stringify(pf);
-  for (const x of ['לקוח-סודי', '0521234567', 'סוד-פנימי', '01/12/2026', 'שלומציון']) assert.ok(!txt.includes(x), 'ערך שמולא מראש / שם לקוח בדוח: ' + x);
+  assert.ok(T.by.find((x) => x.opt === 'כמות במחיר').add.every((f) => f.min === '9'), 'min – תבנית');
+  for (const x of ['לקוח-סודי', '0521234567', 'סוד-פנימי', '01/12/2026', 'שלומציון', 'קוקה', 'במבה']) assert.ok(!txt.includes(x), 'ערך שמולא מראש / שם לקוח בדוח: ' + x);
 }
 
 test('מצב היכרות: דוח מסונן, עד 1MB, בלי סודות שתולים, ניתן להורדה ולשליחה', async () => {
@@ -605,15 +608,18 @@ test('0.1.26 מבצע קיים בצפייה (אייקון עין), טבלת פר
     const F = pv.form;
     assert.equal(F.root.kind, 'dialog');
     assert.deepEqual(F.heads, ['?'], 'שם המבצע בכותרת לא יוצא');
-    assert.deepEqual(F.fields.map((f) => f.lbl), ['שם מבצע', 'סוג מבצע', 'מתאריך', 'עד תאריך']);
+    assert.deepEqual(F.fields.map((f) => f.lbl), ['שם מבצע', 'סוג מבצע', 'מתאריך', 'עד תאריך', 'פריט', 'סיום']);
+    // תיקון בודק (צפייה סבב 1): ברשימה – רק מספר האפשרויות; בלי min / pattern (תאריך המבצע)
+    const fi = F.fields.find((f) => f.lbl === 'פריט'), fe = F.fields.find((f) => f.k === 'date');
+    assert.deepEqual([fi.optN, fi.opts, fe.min, fe.pat], [3, undefined, undefined, undefined]);
     // מבצע עם 3 מוצרים – שניים לפי ברקוד ואחד לפי קוד פריט; תאריכים – רק התבנית
     assert.deepEqual([F.tables[0].th, F.tables[0].rows, F.tables[0].kinds], [['ברקוד', 'קוד פריט', 'שם פריט', 'כמות'], 3, [['num', 'empty', 'text', 'num'], ['empty', 'num', 'text', 'num'], ['num', 'empty', 'text', 'num']]]);
-    assert.deepEqual(F.dates, [{ k: 'text', lbl: 'מתאריך', shape: '99/99/9999' }, { k: 'text', lbl: 'עד תאריך', shape: '99/99/9999' }]);
+    assert.deepEqual(F.dates, [{ k: 'text', lbl: 'מתאריך', shape: '99/99/9999' }, { k: 'text', lbl: 'עד תאריך', shape: '99/99/9999' }, { k: 'date', lbl: 'סיום' }]);
     assert.deepEqual([F.code.cols, F.multi.tables], [['ברקוד', 'קוד פריט'], 1]);
     assert.deepEqual(F.items.tables, [0]);
     assert.deepEqual(pv.exit, { h: '#/catalogs', nav: true, open: false, reload: true });
     const txt = JSON.stringify([pr, pv]);
-    for (const x of ['קוקה', 'במבה', 'ספרייט', '7290000000017', '4411', '01/11/2026', '30/11/2026', 'X+Y']) assert.ok(!txt.includes(x), 'ערך מבצע / ברקוד / תאריך בדוח: ' + x);
+    for (const x of ['קוקה', 'במבה', 'ספרייט', '7290000000017', '4411', '01/11/2026', '30/11/2026', '2026-11-01', 'X+Y']) assert.ok(!txt.includes(x), 'ערך מבצע / ברקוד / תאריך בדוח: ' + x);
     const cp2 = caspitPage();
     assert.equal(await cp2.evaluate(() => localStorage.getItem('prmView')), '301;', 'נפתח רק המבצע הראשון, פעם אחת');
     assert.equal(await cp2.evaluate(() => localStorage.getItem('attHits')), null, 'בלי "עריכה" / "סגור" / הרחבה / מחיקה');

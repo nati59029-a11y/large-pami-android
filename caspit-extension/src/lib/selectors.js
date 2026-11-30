@@ -907,6 +907,9 @@ function cKind(t) {
 const V_TXT = ['צפייה', 'צפיה', 'צפה', 'פרטים', 'הצג', 'הצגה', 'פתח', 'view', 'details', 'show'];
 const V_EYE = /(^|[\s_-])(fa-eye|eye|view|mdi-eye|bi-eye|icon-eye)([\s_-]|$)/i;
 const EDIT_RE = /עריכ|ערוך|\bedit\b/i;
+const V_BAD = /slash|(^|[\s_-])(off|hide|hidden|toggle|switch)([\s_-]|$)/i;
+const V_SW = '.switch,.toggle,[role=switch],.custom-switch,.form-switch,.onoffswitch,.vue-js-switch';
+const C_BAD = /edit|toggle|status|switch|check/i;
 function plMain(doc) {
   return all(doc, 'table').filter((t) => visible(t) && fFree(t.parentElement || t) && !(t.parentElement && t.parentElement.closest('table')) && t.querySelector('th')).map((t) => ({ t, n: all(t, 'tr').filter((r) => r.closest('table') === t && r.querySelector('td')).length })).sort((a, b) => b.n - a.n).map((x) => x.t)[0] || null;
 }
@@ -917,8 +920,15 @@ function plView(row) {
     const cl = el.closest('button,a,[role=button]') || el;
     if (!row.contains(cl) || !visible(cl)) continue;
     const t = norm(own(cl)).toLowerCase(), ti = norm((cl.getAttribute('title') || '') + ' ' + (cl.getAttribute('aria-label') || '')).toLowerCase();
-    const icon = [cl, ...all(cl, 'i,svg,span,use')].some((x) => V_EYE.test(String(typeof x.className === 'string' ? x.className : (x.className && x.className.baseVal) || '')) || /eye/i.test(String(x.getAttribute && (x.getAttribute('href') || x.getAttribute('xlink:href')) || '')));
-    const ok = V_TXT.includes(t) || V_TXT.some((w) => ti.split(/\s+/).includes(w)) || (icon && !t);
+    const clsOf = (x) => String(typeof x.className === 'string' ? x.className : (x.className && x.className.baseVal) || '') + ' ' + String(x.getAttribute && (x.getAttribute('href') || x.getAttribute('xlink:href')) || '');
+    const IC = [cl, ...all(cl, 'i,svg,span,use')];
+    // תיקון בודק (צפייה סבב 1): אייקון "עין חצויה" / off / hide / toggle / switch – מתג הסתרה / הפעלה, לא צפייה; גם רכיב בתוך מתג
+    if (IC.some((x) => V_BAD.test(clsOf(x))) || (cl.closest && cl.closest(V_SW))) continue;
+    // title / aria שאינם מילת צפייה (למשל "הסתר") – לא
+    const tiW = ti.split(/\s+/).filter(Boolean);
+    if (tiW.length && !V_TXT.some((w) => tiW.includes(w))) continue;
+    const icon = IC.some((x) => V_EYE.test(clsOf(x)) || /eye/i.test(String(x.getAttribute && (x.getAttribute('href') || x.getAttribute('xlink:href')) || '')));
+    const ok = V_TXT.includes(t) || V_TXT.some((w) => tiW.includes(w)) || (icon && !t);
     if (ok && !denied(cl) && !EDIT_RE.test(t + ' ' + ti)) return cl;
   }
   return null;
@@ -964,8 +974,15 @@ function promoView(doc, o, win) {
     if (ty === 'submit') { out.err = 'submit'; return out; }
     v.click(); out.done = true; return out;
   }
-  if (L.rowClick) {
-    const c = all(r0, 'td').find((x) => visible(x) && own(x) && !x.querySelector('button,a,input,select,textarea,[role=button]') && !deniedLink(own(x)));
+  // לחיצה על שורה – רק כשאין בה "עריכה" (אחרת השורה כנראה פותחת עריכה), לא בתוך טופס / חלון, ורק על תא טקסט "נקי":
+  // בלי onclick / contenteditable / role / tabindex / מחלקת edit-toggle-status-switch-check משלו, בלי כפתורים / שדות / אייקונים / תוויות בתוכו.
+  // עדיפות לתא שהכותרת שלו "שם" / "תיאור"
+  if (L.rowClick && !L.edit && !(r0.closest('form') || r0.closest(DLG))) {
+    const ths = all(t, 'th').filter((x) => x.closest('table') === t && !x.closest('tfoot')).map((x) => own(x));
+    const clean = (x) => visible(x) && own(x) && !['onclick', 'contenteditable', 'role', 'tabindex'].some((a) => x.hasAttribute(a)) && !C_BAD.test(String(x.className || ''))
+      && !x.querySelector('button,a,input,select,textarea,[role],[onclick],[contenteditable],[tabindex],i,svg,label') && !deniedLink(own(x));
+    const tds = all(r0, 'td').filter((x) => x.closest('tr') === r0);
+    const c = tds.find((x, i) => clean(x) && /שם|תיאור/.test(ths[i] || '')) || tds.find(clean);
     if (c) { out.how = 'row'; c.click(); out.done = true; return out; }
   }
   out.how = L.edit ? 'edit-only' : 'none';
