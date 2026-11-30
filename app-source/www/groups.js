@@ -303,8 +303,10 @@ async function rWr(c,t){const p='/grp/'+c.gid+'/r/'+SY.uid,q=o=>'?'+Object.keys(
  try{await fsx(p+'?updateMask.fieldPaths=t',{method:'PATCH',body:JSON.stringify({fields:{t:iv(t)}})})}catch(e){}}
 /* ---- וי: רשימת r של הקבוצה (בכניסה), רענון בשאילתה u>maxU-130000 ---- */
 const memOf=(c,m)=>{const sa=GR.sact;return(c.g.mem||[]).filter(u=>u!==m.by&&!(fbAdmin()&&sa&&sa[u]===false))};
-function tkS(c,m){if(c.rdOff||!c.rdOk)return 1;const M=memOf(c,m);if(!M.length)return 1;let r=1,d=1;
- M.forEach(u=>{const x=c.rd.get(u),t=x?x.t:0,dd=x?Math.max(x.d,x.t):0;if(t<m.t)r=0;if(dd<m.t)d=0});return r?3:d?2:1}
+/* 30.11.2026: חבר שכתב הודעה אחרי ההודעה – ראה אותה (גם אם אישור הקריאה שלו לא נכתב/לא נטען) */
+const lastBy=c=>{const o={};c.msgs.forEach(m=>{if(!m.pend&&m.by&&!(o[m.by]>=m.t))o[m.by]=m.t});return o};
+function tkS(c,m,L){if(c.rdOff||!c.rdOk)return 1;const M=memOf(c,m);if(!M.length)return 1;let r=1,d=1;L=L||lastBy(c);
+ M.forEach(u=>{const x=c.rd.get(u),w=L[u]||0,t=Math.max(x?x.t:0,w),dd=Math.max(x?Math.max(x.d,x.t):0,w);if(t<m.t)r=0;if(dd<m.t)d=0});return r?3:d?2:1}
 function tkH(c,m){if(m.pend)return '<span class="gr-tk" aria-label="ממתין לשליחה" title="ממתין לשליחה">🕓</span>';if(!(mineId(m)||fbAdmin()))return '';const s=tkS(c,m);return `<button class="gr-tk s${s}" data-a="grInfo" data-id="${esc(m.id)}" aria-label="פרטי הודעה">${s>1?'✓✓':'✓'}</button>`}
 const tkPend=c=>!c.rdOff&&c.msgs.some(m=>!m.pend&&(mineId(m)||fbAdmin())&&tkS(c,m)<3);
 async function grRdLoad(c,full){if(c.rdOff)return;
@@ -329,7 +331,7 @@ function grFast(c){if(!c||c.rdOff)return;c.fu=Date.now()+FAST;if(c.ft)return;
 /* "פרטי הודעה": קראו / קיבלו / עוד לא */
 ACT.grInfo=el=>{const c=GR.c;if(!c)return;const m=c.msgs.find(x=>x.id===el.dataset.id);if(!m||!(mineId(m)||fbAdmin()))return;closeDlg();
  if(c.rdOff||!c.rdOk)return dlg('<h3>פרטי הודעה</h3><p class="note">'+(c.rdOff?'פרטי הקריאה יהיו זמינים בקרוב.':'טוען…')+'</p><button class="btn g w" data-a="closeDlg">סגור</button>');
- const R=[],D=[],N=[];memOf(c,m).forEach(u=>{const x=c.rd.get(u),t=x?x.t:0,d=x?Math.max(x.d,x.t):0,n=nm(u,x&&x.n)||'חבר';(t>=m.t?R:d>=m.t?D:N).push(n)});
+ const R=[],D=[],N=[],L=lastBy(c);memOf(c,m).forEach(u=>{const x=c.rd.get(u),w=L[u]||0,t=Math.max(x?x.t:0,w),d=Math.max(x?Math.max(x.d,x.t):0,w),n=nm(u,x&&x.n)||'חבר';(t>=m.t?R:d>=m.t?D:N).push(n)});
  const sec=(h,L)=>L.length?`<b>${h} (${L.length})</b><div class="card" style="padding:2px 12px;margin:4px 0 10px">${L.sort((a,b)=>a.localeCompare(b,'he')).map(n=>`<div class="gr-mem"><span>${esc(n)}</span></div>`).join('')}</div>`:'';
  dlg(`<h3>פרטי הודעה</h3>${sec('<span style="color:#3aa8ff">✓✓</span> קראו',R)}${sec('✓✓ קיבלו',D)}${sec('עוד לא',N)}${R.length+D.length+N.length?'':'<p class="note">אין חברים נוספים בקבוצה.</p>'}<button class="btn g w" data-a="closeDlg">סגור</button>`)};
 /* ---- נוכחות בראש השיחה: pres/{uid}; 403 = מוסתרת ---- */
