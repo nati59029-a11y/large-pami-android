@@ -27,14 +27,16 @@ const dur=s=>{s=Math.max(0,Math.round(s||0));return Math.floor(s/60)+':'+String(
 const qrun=async(parent,sq)=>{const r=await fsx((parent||'')+':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:sq})});return(r||[]).filter(x=>x.document).map(x=>x.document)};
 const tF=(op,v)=>({fieldFilter:{field:{fieldPath:'t'},op,value:iv(v)}});
 const pOf=p=>p&&typeof p==='object'&&idOk(String(p.mid||''))?{mid:String(p.mid),txt:String(p.txt||'').slice(0,120),byN:String(p.byN||''),t:+p.t||0,k:String(p.k||'t')}:null;
-const gOf=d=>{const f=fvj({mapValue:d})||{},l=f.last&&typeof f.last==='object'?f.last:null;return{id:idOf(d),name:String(f.name||'').slice(0,60),mem:Array.isArray(f.mem)?f.mem.map(String):[],ao:f.ao===true,md:f.md===true,t:+f.t||0,last:l?{txt:String(l.txt||''),byN:String(l.byN||''),t:+l.t||0,k:String(l.k||'t')}:null,rt:0,rd:0,muw:false,n:0,np:false,pin:pOf(f.pin)}};
+const gOf=d=>{const f=fvj({mapValue:d})||{},l=f.last&&typeof f.last==='object'?f.last:null;return{id:idOf(d),name:String(f.name||'').slice(0,60),mem:Array.isArray(f.mem)?f.mem.map(String):[],ao:f.ao===true,md:f.md===true,t:+f.t||0,last:l?{txt:String(l.txt||''),byN:String(l.byN||''),t:+l.t||0,k:String(l.k||'t')}:null,rt:0,rd:0,muw:false,n:0,np:false,pin:pOf(f.pin),dm:f.dm===true}};
 const reOf=r=>r&&typeof r==='object'&&idOk(String(r.mid||''))?{mid:String(r.mid),txt:String(r.txt||'').slice(0,120),byN:String(r.byN||'').slice(0,100),k:r.k==='img'||r.k==='vid'?r.k:'t'}:null;
-const KS=['img','vid','file','aud'];
-const mOf=d=>{const f=fvj({mapValue:d})||{},m={id:idOf(d),by:String(f.by||''),byN:String(f.byN||''),t:+f.t||0,k:KS.includes(f.k)?f.k:'t',txt:String(f.txt||''),vp:String(f.vp||''),vs:+f.vs||0,vb:+f.vb||0,re:reOf(f.re),fw:f.fw===true};return fxOf(m,f)};
+const KS=['img','vid','file','aud','poll'];
+const mOf=d=>{const f=fvj({mapValue:d})||{},m={id:idOf(d),by:String(f.by||''),byN:String(f.byN||''),t:+f.t||0,k:KS.includes(f.k)?f.k:'t',txt:String(f.txt||''),vp:String(f.vp||''),vs:+f.vs||0,vb:+f.vb||0,re:reOf(f.re),fw:f.fw===true};mxOf(m,f);return fxOf(m,f)};
+/* 30.11.2026: ed (נערכה), del (נמחקה לכולם), mn (תיוג), rq (אישור חובה), op/pm (סקר) */
+function mxOf(m,f){m.ed=+f.ed||0;m.del=f.del===true;m.mn=Array.isArray(f.mn)?f.mn.map(String).slice(0,20):[];m.rq=f.rq===true;if(m.k==='poll'){m.op=Array.isArray(f.op)?f.op.map(x=>String(x).slice(0,80)).slice(0,10):[];m.pm=f.pm===true}return m}
 /* שדות של קובץ / הודעה קולית (26.11). שם הקובץ – תווית בלבד */
 const fnOk=n=>String(n==null?'':n).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').replace(/[\\/]/g,'_').trim().slice(0,120);
 function fxOf(m,f){if(m.k!=='file'&&m.k!=='aud')return m;m.fp=String(f.fp||'');m.fs=+f.fs||0;m.fm=String(f.fm||'').slice(0,100);if(m.k==='file')m.fn=fnOk(f.fn)||'קובץ';else{m.dur=+f.dur||0;m.tr=String(f.tr||'').slice(0,4000)}return m}
-const kLbl=m=>m.k==='img'?'📷 תמונה':m.k==='vid'?'🎬 סרטון':m.k==='file'?'📎 '+(m.fn||'קובץ'):m.k==='aud'?'🎤 הודעה קולית':String(m.txt||'');
+const kLbl=m=>m.k==='poll'?'📊 '+String(m.txt||''):m.k==='img'?'📷 תמונה':m.k==='vid'?'🎬 סרטון':m.k==='file'?'📎 '+(m.fn||'קובץ'):m.k==='aud'?'🎤 הודעה קולית':String(m.txt||'');
 /* סימונים: רשימה קבועה (זהה לכללי השרת) */
 const EMO=['👍','❤️','😂','😮','😢','🙏'];
 const mSum=m=>m.k==='t'?String(m.txt||''):kLbl(m)+(m.txt?' '+m.txt:'');
@@ -57,7 +59,7 @@ async function cPut(k,v){try{if(!SY.uid)return;const key=ck(k),d=await cdb();awa
 /* תמונות: עד IMAX במכשיר, הישנה ביותר נמחקת */
 async function imPut(k,du){try{if(!GR.ix){const x=await cGet('ix');GR.ix=Array.isArray(x)?x:[]}if(GR.ix.includes(k))return;GR.ix.push(k);while(GR.ix.length>IMAX)cPut('i:'+GR.ix.shift(),null);cPut('ix',GR.ix.slice());cPut('i:'+k,du)}catch(e){}}
 const gLite=g=>({id:g.id,name:g.name,mem:(g.mem||[]).slice(),ao:!!g.ao,md:!!g.md,t:g.t||0,last:g.last||null,rt:g.rt||0,rd:g.rd||0,muw:false,n:g.n||0,np:!!g.np,pin:g.pin||null});
-const mLite=m=>{const o={id:m.id,by:m.by,byN:m.byN,t:m.t,k:m.k,txt:m.txt,vp:m.vp||'',vs:m.vs||0,vb:m.vb||0,re:m.re||null,fw:!!m.fw};if(m.k==='file'||m.k==='aud'){o.fp=m.fp||'';o.fs=m.fs||0;o.fm=m.fm||'';if(m.k==='file')o.fn=m.fn||'';else{o.dur=m.dur||0;o.tr=m.tr||''}}return o};
+const mLite=m=>{const o={id:m.id,by:m.by,byN:m.byN,t:m.t,k:m.k,txt:m.txt,vp:m.vp||'',vs:m.vs||0,vb:m.vb||0,re:m.re||null,fw:!!m.fw,ed:m.ed||0,del:!!m.del,mn:m.mn||[],rq:!!m.rq};if(m.k==='poll'){o.op=m.op||[];o.pm=!!m.pm}if(m.k==='file'||m.k==='aud'){o.fp=m.fp||'';o.fs=m.fs||0;o.fm=m.fm||'';if(m.k==='file')o.fn=m.fn||'';else{o.dur=m.dur||0;o.tr=m.tr||''}}return o};
 /* פעם אחת אחרי הכניסה: רשימת הקבוצות והתור מהמכשיר (רק אם עוד לא נטען מהשרת) */
 function cBoot(){if(GR.cb||!on()||!SY.uid)return;GR.cb=SY.uid;const u=SY.uid;
  cGet('L').then(L=>{if(SY.uid!==u||GR.L!==null||!Array.isArray(L))return;GR.L=L.filter(g=>g&&idOk(String(g.id||'')));recount();const v=cur().v;if(v==='gr'||['home','wk'].includes(v))rerender();else try{wbUp()}catch(e){}});
@@ -168,11 +170,11 @@ function grKick(id){if(!on()||document.hidden)return;cBoot();qFlush();const c=GR
  if(!GR.busy&&Date.now()-GR.at>2000)grLoad()}
 const grAvatar=n=>`<span class="gr-av" aria-hidden="true">${esc((String(n||'?').trim()[0]||'?'))}</span>`;
 function rowH(g){const n=g.n,lt=g.last?g.last.t:0;
- return `<button class="li gr-row" data-a="grOpen" data-id="${esc(g.id)}">${grAvatar(g.name)}<div class="t"><b>${esc(g.name)}</b><span>${esc(lastTx(g))}</span></div><div class="m"><span>${esc(lTime(lt))}</span>${n?`<span class="gr-cnt">${g.np?(CNTMAX-1)+'+':n>99?'99+':n}</span>`:''}</div></button>`}
+ return `<button class="li gr-row" data-a="grOpen" data-id="${esc(g.id)}">${grAvatar(gName(g))}<div class="t"><b>${g.dm?'💬 ':''}${esc(gName(g))}</b><span>${esc(lastTx(g))}</span></div><div class="m"><span>${esc(lTime(lt))}</span>${n?`<span class="gr-cnt">${g.np?(CNTMAX-1)+'+':n>99?'99+':n}</span>`:''}</div></button>`}
 V.gr=()=>{
  if(!on())return{t:'קבוצות',s:'',h:'<div class="card"><p class="note">המסך הזה לא זמין.</p></div>'};
  cBoot();if(!GR.busy&&(GR.L===null||Date.now()-GR.at>3000))grLoad();
- const adm=fbAdmin(),top=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><span class="note" style="margin:0">${GR.L&&GR.L.length?GR.L.length+' קבוצות':''}</span>${adm?'<button class="chip on" data-a="grNew">＋ קבוצה חדשה</button>':''}</div>`;
+ const adm=fbAdmin(),top=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px"><span class="note" style="margin:0">${GR.L&&GR.L.length?GR.L.length+' קבוצות':''}</span><span style="display:flex;gap:6px"><button class="chip" data-a="grDm">💬 שיחה פרטית</button>${adm?'<button class="chip on" data-a="grNew">＋ קבוצה חדשה</button>':''}</span></div>`;
  if(GR.off)return{t:'קבוצות',s:'',h:`${top}<div class="card"><p class="note" style="margin:0">הקבוצות יופעלו בקרוב.</p></div>`};
  if(GR.L===null)return{t:'קבוצות',s:'',h:`${top}<p class="note">${GR.err?esc(GR.err):'טוען…'}</p>`};
  return{t:'קבוצות',s:GR.n?GR.n+' הודעות שלא נקראו':'',h:`${top}${GR.L.length?GR.L.map(rowH).join(''):`<p class="note">${adm?'עוד אין קבוצות. אפשר ליצור קבוצה חדשה.':'אתה עוד לא חבר באף קבוצה.'}</p>`}${GR.err?`<p class="note">${esc(GR.err)}${GR.L.length?' – מוצג המידע השמור במכשיר':''}</p>`:''}<button class="btn g w" data-a="grRefresh" style="margin-top:8px">רענן</button>`}};
@@ -211,8 +213,9 @@ function msgH(m,c){
  const q=m.re?`<button class="gr-q" data-a="grJump" data-id="${esc(m.re.mid)}"><b>${esc(nmP(m.re.byN))}</b><span>${esc(m.re.k==='img'?'📷 '+(m.re.txt||'תמונה'):m.re.k==='vid'?'🎬 '+(m.re.txt||'סרטון'):m.re.txt)}</span></button>`:'';
  const tr=m.k==='aud'?trH(m):'';
  const sc=c.sel?(c.sel.has(m.id)?' pk':selOk(m)?'':' no'):'';
- const sk=stOf(m);if(sk)b=stH(sk);
- return `<div class="gr-b${me?' me':''}${sc}${sk?' stk':''}" data-mid="${esc(m.id)}"><button class="dl" data-a="grMenu" data-id="${esc(m.id)}" aria-label="אפשרויות הודעה">⋯</button>${me?'':`<div class="who">${esc(nm(m.by,m.byN))}</div>`}${m.fw?'<div class="gr-fw">↪ הועברה</div>':''}${q}${b}${m.txt&&!ct&&!sk?`<div class="tx">${esc(m.txt)}</div>`:''}${tr}${rxH(m,c)}<div class="tm">${isStar(c.gid,m.id)?'<span class="gr-star" aria-label="מסומנת בכוכב">⭐</span>':''}${hm(m.t)}${m.k==='aud'&&!fGone(m)?spdH(m):''}${tkH(c,m)}</div></div>`}
+ const sk=stOf(m);if(sk)b=stH(sk);if(m.k==='poll'&&!m.del)b=pollH(m,c);const adm0=fbAdmin();if(m.del&&!adm0)b='';
+ const dl=m.del?`<div class="gr-del">🚫 ההודעה נמחקה${adm0?` <button class="gr-ed" data-a="grOrig" data-id="${esc(m.id)}">(מנהל: מה היה כתוב)</button>`:''}</div>`:'',edH=m.ed&&!m.del?(adm0?`<button class="gr-ed" data-a="grOrig" data-id="${esc(m.id)}">נערכה</button>`:'<span class="gr-ed">נערכה</span>'):'';
+ return `<div class="gr-b${me?' me':''}${sc}${sk?' stk':''}" data-mid="${esc(m.id)}"><button class="dl" data-a="grMenu" data-id="${esc(m.id)}" aria-label="אפשרויות הודעה">⋯</button>${me?'':`<div class="who">${esc(nm(m.by,m.byN))}</div>`}${m.rq?'<div class="gr-rqb">📢 נדרש אישור קריאה</div>':''}${m.fw?'<div class="gr-fw">↪ הועברה</div>':''}${q}${dl}${b}${m.txt&&!ct&&!sk&&m.k!=='poll'&&!m.del?`<div class="tx">${mnHi(esc(m.txt))}</div>`:''}${tr}${rxH(m,c)}<div class="tm">${edH}${isStar(c.gid,m.id)?'<span class="gr-star" aria-label="מסומנת בכוכב">⭐</span>':''}${hm(m.t)}${m.k==='aud'&&!fGone(m)?spdH(m):''}${tkH(c,m)}</div></div>`}
 /* קובץ: אייקון, שם, גודל, פתיחה/שיתוף ושמירה. הודעה קולית: ▶ (נגן אחד לכל האפליקציה, מחוץ לרשימה – רענון ההודעות לא עוצר אותו) ותמלול מתחת */
 const fGone=m=>!!m.gone||Date.now()-m.t>90*DAY||!m.fp;
 const fsz=n=>{n=+n||0;return n<1024?n+' B':n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1)+' MB'};
@@ -242,17 +245,17 @@ function compH(c){const g=c.g;
  if(!fbAdmin()&&g.ao)return '<div class="gr-lock">🔒 רק המנהל יכול לשלוח הודעות בקבוצה הזו</div>';
  if(REC.on&&REC.gid===c.gid)return `<div class="gr-comp gr-recbar"><button class="gr-circ" data-a="grRecX" aria-label="בטל הקלטה">✕</button><div class="gr-rect"><span class="dot"></span><span>מקליט</span><b id="grrecT" dir="ltr">${dur((Date.now()-REC.t0)/1000)}</b><span class="note" style="margin:0">/ ${AMAX/60}:00</span></div><button class="gr-circ go" data-a="grRecGo" aria-label="שלח הודעה קולית">➤</button></div><p class="note" style="margin:6px 0 0">🎙 מקליט הודעה קולית (עד ${AMAX/60} דקות). ➤ שולח, ✕ מבטל.</p>`;
  const dis=c.sending?' disabled':'',re=c.re?`<div class="gr-rebar"><div class="gr-q"><b>↩ תשובה ל${esc(nmP(c.re.byN))}</b><span>${esc(c.re.k==='img'?'📷 '+(c.re.txt||'תמונה'):c.re.k==='vid'?'🎬 '+(c.re.txt||'סרטון'):c.re.txt)}</span></div><button class="gr-circ" data-a="grReX" aria-label="בטל תשובה" style="width:36px;height:36px">✕</button></div>`:'';
- return `${re}<div class="gr-comp"><button class="gr-circ" data-a="grAtt" aria-label="צרף"${dis}>📎</button><textarea id="grtx" data-i="grDraft" rows="1" maxlength="2000" placeholder="${DT.on?'מדברים… המילים נכתבות כאן':'כתוב הודעה…'}" aria-label="הודעה"${dis}${DT.on?' readonly':''}>${esc(c.draft)}</textarea>${isNat()?`<button class="gr-circ${DT.on?' rec':''}" data-a="grMic" aria-label="${DT.on?'עצור הקלטה':'הקלט והקלד'}"${dis}>${DT.on?'⏹':'🎤'}</button>`:''}${recOk()&&g.md&&!DT.on?`<button class="gr-circ gr-recb" data-a="grRec" aria-label="הקלט הודעה קולית"${dis}>🎙</button>`:''}<button class="gr-circ go" data-a="grSend" aria-label="שלח"${dis}>➤</button></div>${c.sending?`<p class="note" style="margin:6px 0 0">${esc(c.sending)}</p>`:DT.on?'<p class="note" style="margin:6px 0 0">🎤 מקליט – המילים נכתבות בתיבה. לחצו ⏹ לסיום, ואז אפשר לערוך ולשלוח.</p>':''}`}
+ return `<div id="grty">${esc(c.tyH||'')}</div><div id="grmn"></div>${c.rqN?'<div class="gr-rebar"><div class="gr-q"><b>📢 ההודעה הבאה תדרוש אישור קריאה</b></div><button class="gr-circ" data-a="grRqOn" aria-label="בטל" style="width:36px;height:36px">✕</button></div>':''}${re}<div class="gr-comp"><button class="gr-circ" data-a="grAtt" aria-label="צרף"${dis}>📎</button><textarea id="grtx" data-i="grDraft" rows="1" maxlength="2000" placeholder="${DT.on?'מדברים… המילים נכתבות כאן':'כתוב הודעה…'}" aria-label="הודעה"${dis}${DT.on?' readonly':''}>${esc(c.draft)}</textarea>${isNat()?`<button class="gr-circ${DT.on?' rec':''}" data-a="grMic" aria-label="${DT.on?'עצור הקלטה':'הקלט והקלד'}"${dis}>${DT.on?'⏹':'🎤'}</button>`:''}${recOk()&&g.md&&!DT.on?`<button class="gr-circ gr-recb" data-a="grRec" aria-label="הקלט הודעה קולית"${dis}>🎙</button>`:''}<button class="gr-circ go" data-a="grSend" aria-label="שלח"${dis}>➤</button></div>${c.sending?`<p class="note" style="margin:6px 0 0">${esc(c.sending)}</p>`:DT.on?'<p class="note" style="margin:6px 0 0">🎤 מקליט – המילים נכתבות בתיבה. לחצו ⏹ לסיום, ואז אפשר לערוך ולשלוח.</p>':''}`}
 function topH(c){const g=c.g;
  if(c.sel){const n=c.sel.size,d=n?'':' disabled';return `<div class="gr-selbar"><button class="gr-circ" data-a="grSelX" aria-label="סיום בחירה" style="width:38px;height:38px">✕</button><b>${n?'נבחרו '+n:'לחצו על תמונות וסרטונים לבחירה'}</b><button class="chip" data-a="grSelShare"${d}>📤 שיתוף</button><button class="chip" data-a="grSelGal"${d}>⬇ שמירה</button></div>`}
  const sb='<button class="chip" data-a="grSr" aria-label="חיפוש בקבוצה">🔍 חיפוש</button><button class="chip" data-a="grMoreTop" aria-label="עוד">⋯</button>';
- if(fbAdmin())return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px"><span class="note" style="margin:0">${g.mem.length} חברים${g.ao?' · רק המנהל שולח':''}</span><span style="display:flex;gap:6px">${sb}<button class="chip" data-a="grSet" data-id="${esc(g.id)}">⚙ הגדרות</button></span></div><div id="grpr" class="gr-pr">${prH(c)}</div>`;
+ if(fbAdmin())return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px"><span class="note" style="margin:0">${g.mem.length} חברים${g.ao?' · רק המנהל שולח':''}</span><span style="display:flex;gap:6px">${sb}${g.dm?'':`<button class="chip" data-a="grSet" data-id="${esc(g.id)}">⚙ הגדרות</button>`}</span></div><div id="grpr" class="gr-pr">${prH(c)}</div>`;
  return `<div style="display:flex;justify-content:flex-end;margin-bottom:8px">${sb}</div><div id="grpr" class="gr-pr">${prH(c)}</div>`}
 V.grc=gid=>{
  const c=GR.c;if(!on()||!c||c.gid!==gid)return{t:'קבוצה',s:'',h:'<div class="card"><p class="note">הקבוצה לא זמינה.</p></div>'};
  if(!c.started){c.started=1;grEnter(c)}try{uiApply()}catch(e){}
  if(c.sr)return{t:c.g.name,s:'חיפוש',h:srH(c)};
- return{t:c.g.name,s:'קבוצה',h:`<div id="grtop">${topH(c)}</div><div id="grnet"></div><div id="grpin">${pinH(c)}</div><div id="grmsgs">${msgsH(c)}</div><div id="grcomp">${compH(c)}</div>`}};
+ return{t:gName(c.g),s:c.g.dm?'שיחה פרטית':'קבוצה',h:`<div id="grtop">${topH(c)}</div><div id="grnet"></div><div id="grpin">${pinH(c)}</div><div id="grmsgs">${msgsH(c)}</div><div id="grcomp">${compH(c)}</div>`}};
 const atBottom=()=>window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-160;
 function grPaint(opt){const c=GR.c;if(!c||cur().v!=='grc'||cur().a!==c.gid)return;try{celeb(c)}catch(e){}const m=$('#grmsgs');if(!m)return;
  const bot=atBottom(),h0=document.documentElement.scrollHeight;m.innerHTML=msgsH(c);
@@ -340,7 +343,8 @@ ACT.grInfo=el=>{const c=GR.c;if(!c)return;const m=c.msgs.find(x=>x.id===el.datas
   if(t>=m.t)R.push({n,a:hAt(h,m.t,1)});else if(d>=m.t)D.push({n,a:hAt(h,m.t,0)});else N.push({n,a:0})});
  /* 30.11.2026: ליד כל שם – מתי קרא / קיבל (כמו בוואטסאפ). מסודר לפי הזמן, ומי שאין לו זמן בסוף לפי שם */
  const sec=(h,L)=>L.length?`<b>${h} (${L.length})</b><div class="card" style="padding:2px 12px;margin:4px 0 10px">${L.sort((a,b)=>(a.a&&b.a)?a.a-b.a:a.a?-1:b.a?1:a.n.localeCompare(b.n,'he')).map(o=>`<div class="gr-mem" style="display:flex;justify-content:space-between;gap:8px"><span>${esc(o.n)}</span>${o.a?`<span class="note" style="margin:0;white-space:nowrap">${esc(wh(o.a))}</span>`:''}</div>`).join('')}</div>`:'';
- dlg(`<h3>פרטי הודעה</h3>${sec('<span style="color:#3aa8ff">✓✓</span> קראו',R)}${sec('✓✓ קיבלו',D)}${sec('עוד לא',N)}${R.length+D.length+N.length?'':'<p class="note">אין חברים נוספים בקבוצה.</p>'}<button class="btn g w" data-a="closeDlg">סגור</button>`)};
+ const AK=m.rq&&c.v&&c.v.get(m.id)?[...c.v.get(m.id)].filter(([u,x])=>x.ak).map(([u,x])=>({n:nm(u,x.n)||'חבר',a:x.t})):[],akH=m.rq?`<b>📢 אישרו קריאה (${AK.length})</b><div class="card" style="padding:2px 12px;margin:4px 0 10px">${AK.length?AK.map(o=>`<div class="gr-mem" style="display:flex;justify-content:space-between"><span>${esc(o.n)}</span><span class="note" style="margin:0">${esc(wh(o.a))}</span></div>`).join(''):'<p class="note">עוד אף אחד</p>'}</div>`:'';
+ dlg(`<h3>פרטי הודעה</h3>${akH}${sec('<span style="color:#3aa8ff">✓✓</span> קראו',R)}${sec('✓✓ קיבלו',D)}${sec('עוד לא',N)}${R.length+D.length+N.length?'':'<p class="note">אין חברים נוספים בקבוצה.</p>'}<button class="btn g w" data-a="closeDlg">סגור</button>`)};
 /* ---- נוכחות בראש השיחה: pres/{uid}; 403 = מוסתרת ---- */
 function prH(c){if(c.prOff||!c.pr)return '';const now=Date.now();
  return(c.g.mem||[]).filter(u=>u!==SY.uid).map(u=>{const x=c.pr[u],n=nm(u,x&&x.e)||(x&&x.n)||'חבר';
@@ -357,7 +361,7 @@ function grPoll(c,ms){clearTimeout(c.tm);c.tm=setTimeout(async()=>{
  if(document.hidden||c.pb){grPoll(c);return}
  if(c.stale){c.pb=1;try{await grFresh(c)}finally{c.pb=0}return}
  c.pb=1;
- try{c.pt=(c.pt||0)+1;if(c.pt%10===0)grPinGet(c);if(c.pt%2===0&&tkPend(c))grRdLoad(c,false);if(c.pt%20===0)grPres(c);if(c.pt%4===0&&await grRxLoad(c,false)&&GR.c===c)grPaint();if(c.pt%4===2&&await trPoll(c)&&GR.c===c)grPaint();
+ try{c.pt=(c.pt||0)+1;if(c.pt%10===0)grPinGet(c);if(c.pt%2===0&&tkPend(c))grRdLoad(c,false);if(c.pt%20===0)grPres(c);if(c.pt%4===0&&await grRxLoad(c,false)&&GR.c===c)grPaint();if(c.pt%4===2&&await trPoll(c)&&GR.c===c)grPaint();if(c.pt%4===1&&await edPoll(c)&&GR.c===c)grPaint('keep');if(c.pt%2===1)tyLoad(c);if(c.pt%4===3){if(await vLoad(c)&&GR.c===c)grPaint('keep');rqGate(c)}
   qFlush();
   const nw=c.msgs.reduce((a,m)=>m.pend?a:Math.max(a,m.t),0),d=await qrun('/grp/'+c.gid,{from:[{collectionId:'m'}],where:tF('GREATER_THAN',Math.max(0,nw-15000)),orderBy:[{field:{fieldPath:'t'},direction:'ASCENDING'}],limit:PAGE});
   if(GR.c===c){let ch=false;
@@ -370,14 +374,16 @@ async function trPoll(c){const L=c.msgs.filter(m=>m.k==='aud'&&!m.tr&&!m.pend&&D
  for(const m of L){try{const n=mOf(await fsx('/grp/'+c.gid+'/m/'+m.id));if(n.tr){m.tr=n.tr;ch=true}}catch(e){}}return ch}
 /* ---- תור שליחה (טקסט): ההודעה מופיעה מיד עם 🕓, נשלחת ברקע; בלי רשת – נשארת בתור (גם במכשיר) ונשלחת כשהרשת חוזרת.
    אותו מזהה הודעה בכל ניסיון (documentId), ולכן "כבר קיים" (409) = נשלחה. t נקבע בכל ניסיון מחדש (החוקים דורשים זמן אמת ±2 דקות) ---- */
-const qSave=()=>cPut('q',GR.q.map(x=>({gid:x.gid,mid:x.mid,txt:x.txt,re:x.re||null,t:x.t})));
+const qSave=()=>cPut('q',GR.q.map(x=>({gid:x.gid,mid:x.mid,txt:x.txt,re:x.re||null,t:x.t,mn:x.mn||[],rq:!!x.rq})));
 function qMine(c){GR.q.filter(x=>x.gid===c.gid&&!c.msgs.some(m=>m.id===x.mid)).forEach(x=>c.msgs.push({id:x.mid,by:SY.uid,byN:fbBy(),t:x.t,k:'t',txt:x.txt,vp:'',vs:0,vb:0,re:reOf(x.re),fw:false,pend:1}))}
 const netErr=e=>!e||e.offline||!e.code||e.code===429||e.code>=500;
 function qFlush(){if(!on()||!GR.q.length)return;GR.q.forEach(x=>{if(!x.busy)qSend(x)})}
 async function qSend(x){x.busy=1;let ok=false,bad=null;const t=Date.now();
  try{const f={by:sv(SY.uid),byN:sv(fbBy().slice(0,100)),t:iv(t),k:sv('t'),txt:sv(x.txt)},re=reOf(x.re);
   if(re)f.re={mapValue:{fields:{mid:sv(re.mid),txt:sv(cut120(re.txt)),byN:sv(String(re.byN||'').slice(0,100)),k:sv(re.k)}}};
-  await fsx('/grp/'+x.gid+'/m?documentId='+encodeURIComponent(x.mid),{method:'POST',body:JSON.stringify({fields:f})});ok=true}
+  if(Array.isArray(x.mn)&&x.mn.length&&!GR.mnOff)f.mn={arrayValue:{values:x.mn.slice(0,20).map(sv)}};if(x.rq&&!GR.mnOff)f.rq=bv(true);
+  try{await fsx('/grp/'+x.gid+'/m?documentId='+encodeURIComponent(x.mid),{method:'POST',body:JSON.stringify({fields:f})});ok=true}catch(e){if(!(e&&e.code===403&&(f.mn||f.rq)))throw e;GR.mnOff=1;delete f.mn;delete f.rq}
+  if(!ok){await fsx('/grp/'+x.gid+'/m?documentId='+encodeURIComponent(x.mid),{method:'POST',body:JSON.stringify({fields:f})});ok=true}}
  catch(e){if(e&&e.code===409)ok=true;else if(!netErr(e))bad=e}
  x.busy=0;if(!ok&&!bad)return;
  GR.q=GR.q.filter(y=>y!==x);qSave();
@@ -411,7 +417,7 @@ ACT.grVid=async el=>{const c=GR.c;if(!c)return;const m=c.msgs.find(x=>x.id===el.
   v.innerHTML=`<div class="vbar"><button class="btn" data-a="grVidX">חזרה</button></div><div class="vimg"><video controls autoplay playsinline src="${esc(GR.vu)}" style="max-width:100%;max-height:80vh"></video></div>`;document.body.append(v)}
  catch(e){toast(e&&e.offline?e.message:'לא הצלחנו לפתוח את הסרטון')}};
 ACT.grVidX=()=>{const v=document.getElementById('viewer');if(v){const e=v.querySelector('video');if(e){try{e.pause();e.removeAttribute('src');e.load()}catch(x){}}v.remove()}if(GR.vu){URL.revokeObjectURL(GR.vu);GR.vu=''}};
-INP.grDraft=el=>{if(GR.c)GR.c.draft=el.value;grFit(el)};
+INP.grDraft=el=>{const c=GR.c;if(c)c.draft=el.value;grFit(el);if(c){try{mnBar(c,el);if(el.value)tyPing(c)}catch(e){}}};
 /* שליחה */
 const newMid=()=>{const m=uid();return idOk(m)?m:'m'+Date.now().toString(36)};
 async function grPost(c,k,txt,x){
@@ -428,13 +434,13 @@ const reX=c=>c.re?{re:c.re}:null;
 const sendErr=(c,e)=>{c.sending='';grComp();toast(tkErr(e))};
 ACT.grSend=async()=>{const c=GR.c;if(!c||c.sending||!c.ready)return;dtFlush();const tx=$('#grtx'),txt=String((tx?tx.value:c.draft)||'').trim().slice(0,2000);if(!txt)return;
  if(!fbAdmin()&&c.g.ao)return toast('רק המנהל יכול לשלוח הודעות בקבוצה הזו');
- const re=c.re?{mid:c.re.mid,txt:cut120(c.re.txt),byN:String(c.re.byN||'').slice(0,100),k:c.re.k}:null,x={gid:c.gid,mid:newMid(),txt,re,t:Date.now()};
- GR.q.push(x);qSave();c.msgs.push({id:x.mid,by:SY.uid,byN:fbBy(),t:x.t,k:'t',txt,vp:'',vs:0,vb:0,re:reOf(re),fw:false,pend:1});
+ const re=c.re?{mid:c.re.mid,txt:cut120(c.re.txt),byN:String(c.re.byN||'').slice(0,100),k:c.re.k}:null,x={gid:c.gid,mid:newMid(),txt,re,t:Date.now(),mn:mnOf(c,txt),rq:!!(fbAdmin()&&c.rqN)};c.rqN=0;TYW=0;
+ GR.q.push(x);qSave();c.msgs.push({id:x.mid,by:SY.uid,byN:fbBy(),t:x.t,k:'t',txt,vp:'',vs:0,vb:0,re:reOf(re),fw:false,pend:1,mn:x.mn,rq:x.rq});
  c.draft='';if(tx)tx.value='';c.re=null;grComp();grPaint('bottom');qSend(x)};
 /* 📎: תמונות וסרטונים (כמה בבת אחת, עד FMAX) – רק כשמדיה מותרת בקבוצה; איש קשר – תמיד (נשלח כטקסט) */
 const FMAX=30;
 ACT.grAtt=()=>{const c=GR.c;if(!c||c.sending||!canSend(c.g))return;dtFlush();const tx=$('#grtx');if(tx)c.draft=tx.value;
- dlg(`<h3>צירוף</h3>${c.g.md?`<label class="btn g w" style="margin-bottom:8px">🖼 תמונות וסרטונים<input type="file" accept="image/*,video/*" multiple data-c="grFile" hidden></label><p class="note" style="margin:-2px 0 10px">אפשר לבחור כמה ביחד (עד ${FMAX}). כל אחת נשלחת כהודעה נפרדת.</p><label class="btn g w" style="margin-bottom:8px">📄 קובץ (כל סוג, עד 25MB)<input type="file" multiple data-c="grAny" hidden></label>`:''}<button class="btn g w" data-a="grCt" style="margin-bottom:8px">👤 איש קשר</button><button class="btn g w" data-a="grQr" style="margin-bottom:8px">⚡ תשובה מהירה</button><button class="btn g w" data-a="grSt" style="margin-bottom:8px">🏷 סמלים</button><button class="btn g w" data-a="closeDlg">ביטול</button>`)};
+ dlg(`<h3>צירוף</h3>${c.g.md?`<label class="btn g w" style="margin-bottom:8px">🖼 תמונות וסרטונים<input type="file" accept="image/*,video/*" multiple data-c="grFile" hidden></label><p class="note" style="margin:-2px 0 10px">אפשר לבחור כמה ביחד (עד ${FMAX}). כל אחת נשלחת כהודעה נפרדת.</p><label class="btn g w" style="margin-bottom:8px">📄 קובץ (כל סוג, עד 25MB)<input type="file" multiple data-c="grAny" hidden></label>`:''}<button class="btn g w" data-a="grCt" style="margin-bottom:8px">👤 איש קשר</button><button class="btn g w" data-a="grQr" style="margin-bottom:8px">⚡ תשובה מהירה</button><button class="btn g w" data-a="grPoll" style="margin-bottom:8px">📊 סקר</button>${fbAdmin()?`<button class="btn g w" data-a="grRqTg" style="margin-bottom:8px">📢 ${c.rqN?'בטל אישור קריאה חובה':'ההודעה הבאה: אישור קריאה חובה'}</button>`:''}<button class="btn g w" data-a="grSt" style="margin-bottom:8px">🏷 סמלים</button><button class="btn g w" data-a="closeDlg">ביטול</button>`)};
 const isVid=f=>/^video\//.test(f.type||'')||/\.(mp4|webm|3gp|mov)$/i.test(f.name||'');
 /* תמונה אחת: מכווצים, שולחים את ההודעה ואז את התמונה. מחזיר '' או אזהרה (ההודעה נשלחה אבל התמונה לא עלתה) */
 async function grImgUp(c,f,cap,x,st){
@@ -515,7 +521,7 @@ ACT.grMenu=el=>{const c=GR.c;if(!c)return;const id=el.dataset.id,m=c.msgs.find(x
  const r=c.rx&&c.rx.get(id),mine=r&&r.get(SY.uid)?r.get(SY.uid).e:'',I=`data-id="${esc(id)}"`,B=(a,t,cl)=>`<button class="btn ${cl||'g'} w" data-a="${a}" ${I} style="margin-bottom:8px">${t}</button>`;
  const media=m.k==='img'||(m.k==='vid'&&!m.gone&&Date.now()-m.t<=90*DAY);
  dlg(`<h3>אפשרויות הודעה</h3>${c.xoff?'':`<div class="gr-emo">${EMO.map(e=>`<button class="${e===mine?'on':''}" data-a="grReact" ${I} data-e="${e}" aria-label="סמן ${e}">${e}</button>`).join('')}</div>`}`
-  +(canSend(c.g)?B('grRe','↩ השב'):'')+(mineId(m)||adm?B('grInfo','ℹ פרטי הודעה'):'')+(mTxt(m)?B('grCopy','📋 העתקת טקסט'):'')+B('grStar',isStar(c.gid,id)?'☆ הסר כוכב':'⭐ סמן בכוכב')+B('grShare','📤 שיתוף')+(media?B('grSelOn','☑ בחירת כמה תמונות וסרטונים'):'')+B('grFwd','↪ העבר לקבוצה אחרת')+(media?B('grGal',m.k==='img'?'⬇ שמור תמונה בגלריה':'⬇ שמור סרטון בגלריה'):(m.k==='file'||m.k==='aud')&&!fGone(m)?B('grGal','⬇ שמור במכשיר'):'')
+  +(canSend(c.g)?B('grRe','↩ השב'):'')+(mineId(m)||adm?B('grInfo','ℹ פרטי הודעה'):'')+(mTxt(m)?B('grCopy','📋 העתקת טקסט'):'')+(canEd(m)&&(m.k==='t'||m.k==='poll')&&!stOf(m)?B('grEdit','✏ עריכה'):'')+(canEd(m)?B('grDelAll','🗑 מחק לכולם','r'):'')+B('grStar',isStar(c.gid,id)?'☆ הסר כוכב':'⭐ סמן בכוכב')+B('grShare','📤 שיתוף')+(media?B('grSelOn','☑ בחירת כמה תמונות וסרטונים'):'')+B('grFwd','↪ העבר לקבוצה אחרת')+(media?B('grGal',m.k==='img'?'⬇ שמור תמונה בגלריה':'⬇ שמור סרטון בגלריה'):(m.k==='file'||m.k==='aud')&&!fGone(m)?B('grGal','⬇ שמור במכשיר'):'')
   +(adm?B('grPin',pd?'בטל הצמדה':'📌 הצמד')+B('grDel','🗑 מחק הודעה','r'):'')+'<button class="btn g w" data-a="closeDlg">ביטול</button>')};
 /* העתקת טקסט: חלון עם הטקסט שאפשר לסמן בו חלק (לחיצה ארוכה), וכפתור "העתק הכל" */
 const mTxt=m=>String(m.k==='aud'?(m.tr||''):(m.txt||''));
@@ -981,4 +987,81 @@ body[data-grbg="s"] #grmsgs{background:linear-gradient(180deg,color-mix(in srgb,
 .gr-cel{position:fixed;inset:0;pointer-events:none;z-index:9999;overflow:hidden}.gr-cel span{position:absolute;top:-40px;animation:grfall 2.6s ease-in forwards}
 @keyframes grfall{to{transform:translateY(110vh) rotate(540deg);opacity:.3}}
 @media (prefers-reduced-motion:reduce){.gr-cel{display:none}}`;document.head.append(st);uiApply()})();
+/* ===== 30.11.2026 צ'אט פלוס (חבילה ב'): עריכה ומחיקה לכולם (עד שעה, המנהל רואה את המקור), תיוג @, סקר, "מקליד…", אישור קריאה חובה (מנהל), שיחה פרטית ===== */
+const EDW=3600000,canEd=m=>!m.pend&&!m.del&&mineId(m)&&Date.now()-m.t<=EDW;
+const gName=g=>{if(!g||!g.dm)return g?g.name:'';const o=(g.mem||[]).find(u=>u!==SY.uid);return(o&&nm(o,''))||(fbAdmin()&&!g.mem.includes(SY.uid)?(g.mem.map(u=>nm(u,'')).filter(Boolean).join(' ↔ ')||g.name):g.name)||'שיחה פרטית'};
+const mPath=(c,m)=>'/grp/'+c.gid+'/m/'+m.id;
+async function oPut(c,m,k){const t=Date.now();await fsx(mPath(c,m)+'/o?documentId='+k+t,{method:'POST',body:JSON.stringify({fields:{txt:sv(mSum(m).slice(0,2000)),t:iv(t),k:sv(k)}})})}
+async function mPatch(c,m,o){const f={},mask=[];for(const k in o){mask.push('updateMask.fieldPaths='+k);f[k]=typeof o[k]==='boolean'?bv(o[k]):typeof o[k]==='number'?iv(o[k]):sv(o[k])}await fsx(mPath(c,m)+'?'+mask.join('&')+'&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:f})})}
+ACT.grEdit=el=>{const c=GR.c;if(!c)return;const m=c.msgs.find(x=>x.id===el.dataset.id);if(!m||!canEd(m)||!(m.k==='t'||m.k==='poll'))return toast('אפשר לערוך רק עד שעה אחרי השליחה');
+ dlg(`<h3>עריכת הודעה</h3><textarea id="gredt" rows="5" maxlength="2000" style="width:100%">${esc(m.txt)}</textarea><div class="row"><button class="btn grow" data-a="grEditGo" data-id="${esc(m.id)}">שמור</button><button class="btn g grow" data-a="closeDlg">ביטול</button></div>`)};
+ACT.grEditGo=async el=>{const c=GR.c;if(!c)return;const m=c.msgs.find(x=>x.id===el.dataset.id),v=String(($('#gredt')||{}).value||'').trim().slice(0,2000);if(!m||!v||v===m.txt)return closeDlg();if(!canEd(m))return toast('עברה שעה – כבר אי אפשר לערוך');
+ el.disabled=true;try{await oPut(c,m,'e');const ed=Date.now();await mPatch(c,m,{txt:v,ed});m.txt=v;m.ed=ed;closeDlg();grPaint('keep');cSaveC(c)}catch(e){el.disabled=false;toast(e&&e.code===403?'אי אפשר לערוך את ההודעה הזו':netErr(e)?'אין חיבור':'העריכה נכשלה')}};
+ACT.grDelAll=el=>{const c=GR.c;if(!c)return;const m=c.msgs.find(x=>x.id===el.dataset.id);if(!m||!canEd(m))return toast('אפשר למחוק לכולם רק עד שעה אחרי השליחה');closeDlg();
+ ask('למחוק את ההודעה אצל כולם?',async()=>{try{await oPut(c,m,'d');const ed=Date.now();await mPatch(c,m,{del:true,txt:'',ed});m.del=true;m.ed=ed;m.txt='';grPaint('keep');cSaveC(c);toast('ההודעה נמחקה לכולם')}catch(e){toast(e&&e.code===403?'אי אפשר למחוק את ההודעה הזו':netErr(e)?'אין חיבור':'המחיקה נכשלה')}},'מחק לכולם')};
+/* מנהל: מה היה כתוב לפני העריכה / המחיקה */
+ACT.grOrig=async el=>{const c=GR.c;if(!c||!fbAdmin())return;const id=el.dataset.id;dlg('<h3>היסטוריית ההודעה</h3><p class="note">טוען…</p>');
+ try{const d=((await fsx('/grp/'+c.gid+'/m/'+id+'/o?pageSize=50')||{}).documents)||[],L=d.map(x=>fvj({mapValue:x})||{}).sort((a,b)=>(+a.t||0)-(+b.t||0));
+  dlg(`<h3>היסטוריית ההודעה</h3><p class="note">רק מנהל רואה את זה.</p>${L.length?L.map(o=>`<div class="card" style="padding:8px 10px;margin-bottom:6px"><span class="note" style="margin:0">${o.k==='d'?'🗑 לפני המחיקה':'✏ לפני העריכה'} · ${esc(dLbl(+o.t)+' '+hm(+o.t))}</span><div class="tx" style="white-space:pre-wrap">${esc(String(o.txt||'').replace(/^⁣st:[a-z]+⁣/,''))}</div></div>`).join(''):'<p class="note">לא נמצאה היסטוריה.</p>'}<button class="btn g w" data-a="closeDlg">סגור</button>`)}
+ catch(e){dlg('<h3>היסטוריית ההודעה</h3><p class="note">לא הצלחנו לטעון.</p><button class="btn g w" data-a="closeDlg">סגור</button>')}};
+/* רענון עריכות: הודעות שנערכו/נמחקו מאז (ed) */
+async function edPoll(c){if(c.edOff)return false;const L=c.msgs.filter(m=>!m.pend);if(!L.length)return false;if(!c.edM)c.edM=Math.max(0,Math.min(...L.map(m=>m.t))-1);
+ try{const d=await qrun('/grp/'+c.gid,{from:[{collectionId:'m'}],where:{fieldFilter:{field:{fieldPath:'ed'},op:'GREATER_THAN',value:iv(c.edM)}},orderBy:[{field:{fieldPath:'ed'},direction:'ASCENDING'}],limit:50});let ch=false;
+  d.map(mOf).forEach(n=>{if(n.ed>c.edM)c.edM=n.ed;const o=c.msgs.find(x=>x.id===n.id);if(o&&(o.ed!==n.ed||o.del!==n.del)){o.txt=n.txt;o.ed=n.ed;o.del=n.del;ch=true}});if(ch)cSaveC(c);return ch}catch(e){if(e&&(e.code===400||e.code===403))c.edOff=1;return false}}
+/* תיוג @: הצעות מעל שורת הכתיבה */
+function mnCand(c){const s=new Set(c.g.mem||[]);s.delete(SY.uid);return[...s].map(u=>({u,n:nm(u,'')})).filter(x=>x.n)}
+function mnBar(c,el){const b=$('#grmn');if(!b)return;const v=el.value.slice(0,el.selectionStart||el.value.length),x=/(^|\s)@([^\s@]{0,20})$/.exec(v);
+ if(!x||c.g.dm){b.innerHTML='';return}const q=x[2],L=mnCand(c).filter(o=>o.n.includes(q)).slice(0,6);
+ b.innerHTML=L.map(o=>`<button class="chip" data-a="grMnPick" data-n="${esc(o.n)}">@${esc(o.n)}</button>`).join('')}
+ACT.grMnPick=el=>{const t=$('#grtx'),c=GR.c;if(!t||!c)return;const p=t.selectionStart||t.value.length,v=t.value.slice(0,p).replace(/@([^\s@]{0,20})$/,'@'+el.dataset.n.replace(/\s+/g,'_')+' ');t.value=v+t.value.slice(p);c.draft=t.value;t.focus();const b=$('#grmn');if(b)b.innerHTML=''};
+const mnOf=(c,txt)=>mnCand(c).filter(o=>txt.includes('@'+o.n.replace(/\s+/g,'_'))).map(o=>o.u).slice(0,20);
+const mnHi=s=>s.replace(/(^|\s)(@[^\s@<]{1,40})/g,'$1<b class="gr-mn">$2</b>');
+/* "מקליד…": pres/{uid}.ty = הקבוצה, tyt = מתי. כותבים לכל היותר כל 4 שניות */
+let TYW=0;
+function tyPing(c){if(GR.tyOff||!SY.uid||Date.now()-TYW<4000)return;TYW=Date.now();fsx('/pres/'+SY.uid+'?updateMask.fieldPaths=ty&updateMask.fieldPaths=tyt&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:{ty:sv(c.gid),tyt:iv(Date.now())}})}).catch(e=>{if(e&&e.code===403)GR.tyOff=1})}
+async function tyLoad(c){if(GR.tyOff)return;try{const d=await qrun('',{from:[{collectionId:'pres'}],where:{fieldFilter:{field:{fieldPath:'ty'},op:'EQUAL',value:sv(c.gid)}},limit:30}),n=Date.now();
+ const L=d.map(x=>({u:idOf(x),f:fvj({mapValue:x})||{}})).filter(o=>o.u!==SY.uid&&n-(+o.f.tyt||0)<7000).map(o=>nm(o.u,o.f.n)||'מישהו');
+ const h=L.length?(L.length===1?L[0]+' מקליד…':L.length+' מקלידים…'):'';if(h!==c.tyH){c.tyH=h;const e=$('#grty');if(e)e.textContent=h}}catch(e){if(e&&e.code===400)GR.tyOff=1}}
+/* סקר */
+ACT.grPoll=()=>{const c=GR.c;if(!c||!canSend(c.g))return;dlg(`<h3>📊 סקר</h3><input id="grpq" maxlength="300" placeholder="השאלה" style="width:100%;margin-bottom:8px">${[0,1,2,3].map(i=>`<input class="grpo" maxlength="80" placeholder="אפשרות ${i+1}${i>1?' (רשות)':''}" style="width:100%;margin-bottom:6px">`).join('')}<label style="display:flex;gap:6px;align-items:center;margin:6px 0 10px"><input type="checkbox" id="grpm"> אפשר לבחור כמה תשובות</label><div class="row"><button class="btn grow" data-a="grPollGo">שלח</button><button class="btn g grow" data-a="closeDlg">ביטול</button></div>`)};
+ACT.grPollGo=async el=>{const c=GR.c;if(!c)return;const q=String(($('#grpq')||{}).value||'').trim(),op=[...document.querySelectorAll('.grpo')].map(i=>i.value.trim().slice(0,80)).filter(Boolean),pm=!!($('#grpm')||{}).checked;
+ if(!q||op.length<2)return toast('צריך שאלה ולפחות 2 אפשרויות');el.disabled=true;const mid=newMid(),t=Date.now();
+ try{await fsx('/grp/'+c.gid+'/m?documentId='+mid,{method:'POST',body:JSON.stringify({fields:{by:sv(SY.uid),byN:sv(fbBy().slice(0,100)),t:iv(t),k:sv('poll'),txt:sv(q),op:{arrayValue:{values:op.map(sv)}},pm:bv(pm)}})});
+  closeDlg();c.msgs.push({id:mid,by:SY.uid,byN:fbBy(),t,k:'poll',txt:q,op,pm,vp:'',vs:0,vb:0,re:null,fw:false});grPaint('bottom');grMark()}
+ catch(e){el.disabled=false;toast(e&&e.code===403?'הסקר לא נשלח – השרת עוד לא עודכן':netErr(e)?'אין חיבור':'הסקר לא נשלח')}};
+/* תגובות (סקר + אישור קריאה): grp/{gid}/v */
+async function vLoad(c){if(c.voff||!c.msgs.some(m=>m.k==='poll'||m.rq))return false;try{const d=((await fsx('/grp/'+c.gid+'/v?pageSize=300')||{}).documents)||[];const M=new Map();
+ d.forEach(x=>{const f=fvj({mapValue:x})||{};if(!f.mid)return;if(!M.has(f.mid))M.set(f.mid,new Map());M.get(f.mid).set(String(f.uid),{o:Array.isArray(f.o)?f.o.map(Number):[],ak:f.ak===true,n:String(f.byN||''),t:+f.t||0})});
+ const ch=JSON.stringify([...M].map(([k,v])=>[k,[...v]]))!==c.vsig;c.vsig=JSON.stringify([...M].map(([k,v])=>[k,[...v]]));c.v=M;return ch}catch(e){if(e&&e.code===403)c.voff=1;return false}}
+async function vPut(c,mid,o){const my=(c.v&&c.v.get(mid)&&c.v.get(mid).get(SY.uid))||{o:[],ak:false};const n=Object.assign({},my,o),f={mid:sv(mid),uid:sv(SY.uid),byN:sv(fbBy().slice(0,100)),t:iv(Date.now()),o:{arrayValue:{values:n.o.map(iv)}}};if(n.ak)f.ak=bv(true);
+ await fsx('/grp/'+c.gid+'/v/'+mid+'_'+SY.uid,{method:'PATCH',body:JSON.stringify({fields:f})});if(!c.v)c.v=new Map();if(!c.v.has(mid))c.v.set(mid,new Map());c.v.get(mid).set(SY.uid,{o:n.o,ak:n.ak,n:fbBy(),t:Date.now()})}
+function pollH(m,c){const V=(c.v&&c.v.get(m.id))||new Map(),my=V.get(SY.uid),tot=[...V.values()].filter(x=>x.o.length).length;
+ return `<div class="gr-poll"><b>📊 ${esc(m.txt)}</b>${m.pm?'<span class="note" style="margin:0">אפשר לבחור כמה</span>':''}${(m.op||[]).map((o,i)=>{const n=[...V.values()].filter(x=>x.o.includes(i)).length,on=my&&my.o.includes(i),p=tot?Math.round(n*100/tot):0;
+  return `<button class="po${on?' on':''}" data-a="grVote" data-id="${esc(m.id)}" data-i="${i}"><span class="bar" style="width:${p}%"></span><span class="l">${on?'☑':'☐'} ${esc(o)}</span><span class="n">${n}</span></button>`}).join('')}<button class="lnk" data-a="grVotes" data-id="${esc(m.id)}">${tot} הצביעו · מי הצביע</button></div>`}
+ACT.grVote=async el=>{const c=GR.c;if(!c||c.voff)return;const m=c.msgs.find(x=>x.id===el.dataset.id),i=+el.dataset.i;if(!m||m.pend)return;const my=(c.v&&c.v.get(m.id)&&c.v.get(m.id).get(SY.uid))||{o:[]};let o=my.o.slice();
+ if(o.includes(i))o=o.filter(x=>x!==i);else o=m.pm?o.concat(i):[i];try{await vPut(c,m.id,{o});grPaint('keep')}catch(e){toast(netErr(e)?'אין חיבור':'ההצבעה לא נשמרה')}};
+ACT.grVotes=el=>{const c=GR.c;if(!c)return;const m=c.msgs.find(x=>x.id===el.dataset.id);if(!m)return;const V=(c.v&&c.v.get(m.id))||new Map();
+ dlg(`<h3>📊 ${esc(m.txt)}</h3>${(m.op||[]).map((o,i)=>{const L=[...V].filter(([u,x])=>x.o.includes(i)).map(([u,x])=>nm(u,x.n)||'חבר');return `<b>${esc(o)} (${L.length})</b><p class="note" style="margin:2px 0 10px">${L.length?esc(L.join(', ')):'—'}</p>`}).join('')}<button class="btn g w" data-a="closeDlg">סגור</button>`)};
+/* אישור קריאה חובה: מסך שננעל עד "קראתי" */
+function rqGate(c){if(fbAdmin()||c.voff||!c.v)return;const m=c.msgs.find(x=>x.rq&&!x.del&&!mineId(x)&&!(c.v.get(x.id)&&c.v.get(x.id).get(SY.uid)&&c.v.get(x.id).get(SY.uid).ak));if(!m||$('#grrq'))return;
+ const w=document.createElement('div');w.id='grrq';w.className='gr-rq';w.innerHTML=`<div class="card"><h3>📢 הודעה חשובה – נדרש אישור</h3><p class="note">${esc(nm(m.by,m.byN))} · ${esc(dLbl(m.t)+' '+hm(m.t))}</p><div style="white-space:pre-wrap;margin:8px 0 14px">${m.k==='t'||m.k==='poll'?esc(m.txt):esc(mSum(m))}</div><button class="btn w" data-a="grAck" data-id="${esc(m.id)}">✓ קראתי</button></div>`;document.body.append(w)}
+ACT.grAck=async el=>{const c=GR.c;if(!c)return;el.disabled=true;try{await vPut(c,el.dataset.id,{ak:true});const w=$('#grrq');if(w)w.remove();rqGate(c);grPaint('keep')}catch(e){el.disabled=false;toast(netErr(e)?'אין חיבור – נסו שוב':'האישור לא נשמר')}};
+ACT.grRqTg=()=>{const c=GR.c;if(!c||!fbAdmin())return;c.rqN=!c.rqN;closeDlg();grComp();toast(c.rqN?'📢 ההודעה הבאה תדרוש אישור קריאה':'בוטל')};
+ACT.grRqOn=()=>{const c=GR.c;if(!c)return;c.rqN=!c.rqN;grComp()};
+/* שיחה פרטית: בחירת אדם מרשימת הנוכחות (pres – כל הצוות קורא) */
+ACT.grDm=async()=>{dlg('<h3>💬 שיחה פרטית</h3><p class="note">טוען…</p>');let L=[];
+ try{const d=((await fsx('/pres?pageSize=300')||{}).documents)||[];L=d.map(x=>({u:idOf(x),n:nm(idOf(x),(fvj({mapValue:x})||{}).n)})).filter(o=>o.u!==SY.uid&&o.n&&idOk(o.u))}catch(e){}
+ L.sort((a,b)=>a.n.localeCompare(b.n,'he'));dlg(`<h3>💬 שיחה פרטית עם…</h3>${L.length?L.map(o=>`<button class="btn g w" data-a="grDmGo" data-u="${esc(o.u)}" data-n="${esc(o.n)}" style="margin-bottom:6px">${esc(o.n)}</button>`).join(''):'<p class="note">לא נמצאו אנשי צוות.</p>'}<button class="btn g w" data-a="closeDlg">ביטול</button>`)};
+ACT.grDmGo=async el=>{const u=el.dataset.u;if(!idOk(u))return;el.disabled=true;const mem=[SY.uid,u].sort(),id='dm_'+mem[0]+'_'+mem[1],t=Date.now();
+ try{try{await fsx('/grp?documentId='+id,{method:'POST',body:JSON.stringify({fields:{name:sv('שיחה פרטית'),mem:{arrayValue:{values:mem.map(sv)}},ao:bv(false),md:bv(true),by:sv(SY.uid),t:iv(t),dm:bv(true)}})})}catch(e){if(!e||e.code!==409)throw e}
+  closeDlg();await grLoad();grOpenId(id)}catch(e){el.disabled=false;toast(e&&e.code===403?'שיחות פרטיות יופעלו בקרוב':netErr(e)?'אין חיבור':'לא הצלחנו לפתוח שיחה')}};
+(function(){const st=document.createElement('style');st.textContent=`
+.gr-mn{color:var(--acc)}#grmn{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px}#grmn:empty{display:none}
+#grty{font-size:.8rem;color:var(--acc);min-height:1em;margin:2px 4px}
+.gr-poll{display:flex;flex-direction:column;gap:6px;min-width:220px}.gr-poll .po{position:relative;display:flex;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:8px 10px;overflow:hidden;text-align:start;cursor:pointer}
+.gr-poll .po .bar{position:absolute;inset-block:0;inset-inline-start:0;background:color-mix(in srgb,var(--acc) 22%,transparent);z-index:0}.gr-poll .po .l,.gr-poll .po .n{position:relative;z-index:1}.gr-poll .po.on{border-color:var(--acc)}
+.gr-poll .lnk{background:none;border:0;color:var(--acc);text-align:start;padding:0;min-height:0;cursor:pointer;font-size:.8rem}
+.gr-del{font-style:italic;color:var(--mut)}.gr-ed{font-size:.7rem;color:var(--mut);background:none;border:0;padding:0;min-height:0;margin-inline-end:4px;cursor:pointer}
+.gr-rqb{font-size:.72rem;font-weight:800;color:var(--acc);margin-bottom:2px}
+.gr-rq{position:fixed;inset:0;z-index:9998;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}.gr-rq .card{max-width:480px;width:100%;max-height:85vh;overflow:auto}`;document.head.append(st)})();
 })();
