@@ -166,7 +166,7 @@ test('selectors.json: דפי ההיכרות – זרימות קיימות; עו�
   assert.ok(F.find((x) => x.op === 'waitFor' && JSON.stringify(x.t).includes('הוספת כניסה ויציאה')).stop);
   // פרטיות: לא מחכים על הכותרת עם שם העובד
   assert.ok(!JSON.stringify(F).includes('דוח שעות עובד'));
-  assert.equal(SEL.v, 11); // 0.1.21: hkSnap; 0.1.24: importUpd
+  assert.equal(SEL.v, 12); // 0.1.21: hkSnap; 0.1.24: importUpd; 0.1.26: promo-form
 });
 
 test('selectors.json v9 (0.1.14): זרימות השעות – רק קריאה; לא לוחצים "עריכה" / "עובד חדש" / "הוספת כניסה ויציאה" / "הצג רק מנהלים" / יצוא של הרשימה', () => {
@@ -513,4 +513,82 @@ test('selectors.json v11 (0.1.24): importUpd – אותם צעדים כמו impo
   assert.equal(strip(U), strip(N), 'כל השאר זהה (מסך, תור, קובץ, "העלה קבצים והרץ טעינה")');
   assert.equal(N.find((x) => x.op === 'select').option, 'טעינת פריטים חדשים');
   assert.equal(SEL.flows.importPrice.find((x) => x.op === 'select').option, 'עדכון מחיר לצרכן ו/או מחיר עלות לפריטים');
+});
+
+test('selectors.json v12 (0.1.26): promo-form – אחרי "מבצעים", רק "הוסף מבצע" מדויק, בלי זרימה, יציאה לכתובת ב-/bo; promos לא השתנה', () => {
+  const i = SEL.disc.findIndex((x) => x.name === 'promo-form'), p = SEL.disc[i];
+  assert.equal(SEL.disc[i - 1].name, 'promos');
+  assert.deepEqual(p.menu, ['כרטיס הטבות']); assert.deepEqual(p.find, ['מבצעים']);
+  assert.equal(p.flow, undefined); assert.equal(p.promo, undefined); assert.equal(p.priv, undefined);
+  assert.equal(p.form.open, 'הוסף מבצע');
+  assert.ok(/^#\/[\w-]+$/.test(p.form.exit) && p.form.exit !== '#/promotions', p.form.exit);
+  assert.ok(p.form.type.lbl.includes('סוג מבצע') && p.form.type.max <= 12);
+  assert.equal(SEL.disc.filter((x) => x.form).length, 1, 'רק דף אחד עם החריג');
+});
+
+const FORM_DLG = `<!doctype html><html dir="rtl"><body>
+<header><div id="store-switch-field"><select><option>יהודה הנשיא</option></select></div></header>
+<main><input id="search" placeholder="חיפוש"><button id="add2">הוסף מבצע חדש</button><button id="add">הוסף מבצע</button>
+<table><tr><td><button id="addRow">הוסף מבצע</button></td></tr></table></main>
+<script>
+window.ev = []; window.hits = [];
+document.addEventListener('click', (e) => ev.push('click:' + (e.target.id || e.target.className || e.target.tagName)), true);
+document.addEventListener('submit', (e) => { e.preventDefault(); hits.push('submit'); }, true);
+const T = { 'קנה X קבל Y': ['קנה X', 'קבל Y'], 'שמור כטיוטה': ['טיוטה'], 'הנחה': ['אחוז'] };
+document.getElementById('add').onclick = () => {
+  const d = document.createElement('div'); d.className = 'modal show'; d.setAttribute('role', 'dialog'); d.id = 'dlg';
+  d.innerHTML = '<div class="modal-dialog"><h5 class="modal-title">הוספת מבצע</h5><button class="close" aria-label="סגור" data-h="x">×</button><form>'
+    + '<div class="form-group required"><label for="nm">שם</label><input id="nm" value="ערך-סודי-123"></div>'
+    + '<div class="form-group"><label for="ti">סוג מבצע</label><div class="multiselect" tabindex="0" id="ms"><input id="ti" style="display:none"><div class="multiselect__content-wrapper" style="display:none">'
+    + Object.keys(T).map((t) => '<span class="multiselect__option">' + t + '</span>').join('') + '</div></div></div><div id="ex"></div>'
+    + '<div class="form-group"><label for="cu">שם לקוח</label><select id="cu"><option>ישראל ישראלי</option></select></div>'
+    + '<input type="radio" name="kind" id="r1" aria-label="כל הסניפים" checked>'
+    + '<button type="submit" data-h="save">שמור</button><button type="button" data-h="cancel">ביטול</button></form></div>';
+  document.body.appendChild(d);
+  d.querySelectorAll('[data-h]').forEach((b) => b.addEventListener('click', () => hits.push(b.dataset.h)));
+  const ms = d.querySelector('#ms'), w = ms.querySelector('.multiselect__content-wrapper');
+  ms.addEventListener('focus', () => { w.style.display = ''; });
+  ms.querySelectorAll('.multiselect__option').forEach((o) => o.addEventListener('click', () => { hits.push('type:' + o.textContent); w.style.display = 'none'; d.querySelector('#ex').innerHTML = T[o.textContent].map((l, i) => '<label for="e' + i + '">' + l + '</label><input id="e' + i + '" type="number">').join(''); }));
+};
+</script></body></html>`;
+
+test('formOpen / formRead / formTypes (0.1.26): רק "הוסף מבצע" מדויק ופעם אחת; טופס בחלון – פקדים בלי ערכים; סוג מבצע עם מילת שמירה – מדלגים; שמור / ביטול / סגור – אף פעם', async () => {
+  await page.setContent(FORM_DLG); await page.addScriptTag({ content: SRC });
+  await page.evaluate(() => { location.hash = '#/promotions'; });
+  assert.equal((await page.evaluate(() => window.CxSel.formOpen(document, { text: 'הוסף מבצע', at: '#/other' }, window))).err, 'wrong-hash');
+  assert.equal(await page.evaluate(() => window.CxSel.formRead(document, { prev: '#/promotions' }, window).root), null, 'לפני הפתיחה – אין טופס (שדה החיפוש של המסך לא נחשב)');
+  const o = await page.evaluate(() => window.CxSel.formOpen(document, { text: 'הוסף מבצע', at: '#/promotions' }, window));
+  assert.deepEqual([o.found, o.done, o.n, o.el.css], [true, true, 1, 'button#add'], JSON.stringify(o));
+  const r = await page.evaluate(() => window.CxSel.formRead(document, { prev: '#/promotions' }, window));
+  assert.equal(r.root.kind, 'dialog');
+  assert.deepEqual(r.heads, ['הוספת מבצע']);
+  const nm = r.fields.find((f) => f.id === 'nm');
+  assert.deepEqual([nm.k, nm.lbl, nm.req], ['text', 'שם', true]);
+  assert.deepEqual(r.fields.find((f) => f.k === 'multiselect').opts, ['קנה X קבל Y', 'שמור כטיוטה', 'הנחה']);
+  assert.deepEqual([r.fields.find((f) => f.id === 'cu').optN, r.fields.find((f) => f.id === 'cu').opts], [1, undefined], 'רשימת לקוחות – רק המספר');
+  assert.deepEqual(r.fields.find((f) => f.k === 'radio').lbl, 'כל הסניפים');
+  assert.ok(!r.fields.some((f) => /store|search/.test(f.css)), 'בלי פקד הסניף ושדה החיפוש של המסך');
+  assert.ok(!JSON.stringify(r).includes('ערך-סודי') && !JSON.stringify(r).includes('ישראל'), 'בלי ערכים / שמות');
+  const t = await page.evaluate(() => window.CxSel.formTypes(document, { prev: '#/promotions', lbl: ['סוג מבצע'], max: 12, wait: 50 }, { win: window, sleep: (ms) => new Promise((x) => setTimeout(x, ms)) }));
+  assert.deepEqual(t.by.map((x) => [x.opt, x.err || '', (x.add || []).map((f) => f.lbl)]), [['קנה X קבל Y', '', ['קנה X', 'קבל Y']], ['שמור כטיוטה', 'denied', []], ['הנחה', '', ['אחוז']]], JSON.stringify(t));
+  const hits = await page.evaluate(() => window.hits), ev = await page.evaluate(() => window.ev);
+  assert.deepEqual(hits, ['type:קנה X קבל Y', 'type:הנחה'], 'אף כפתור שמירה / ביטול / סגירה, בלי שליחת טופס');
+  assert.ok(!ev.some((e) => /add2|addRow/.test(e)) && ev.filter((e) => e === 'click:add').length === 1, JSON.stringify(ev));
+});
+
+test('formOpen (0.1.26): קישור #/ – בלי לחיצה (ה-hash בלבד); hash עם מילה אסורה / כתובת חיצונית / כפתור submit – לא; בלי התאמה מדויקת – לא נמצא', async () => {
+  const run = (html) => page.setContent('<!doctype html><body>' + html + '<script>window.ev=[];document.addEventListener("click",(e)=>{ev.push(e.target.id);e.preventDefault()},true)</script></body>').then(() => page.addScriptTag({ content: SRC }))
+    .then(() => page.evaluate(() => ({ r: window.CxSel.formOpen(document, { text: 'הוסף מבצע' }, window), ev: window.ev, h: location.hash })));
+  let x = await run('<a id="a" href="#/promotions/new">הוסף מבצע</a>');
+  assert.deepEqual([x.r.link, x.r.done, x.ev], ['#/promotions/new', undefined, []]); assert.notEqual(x.h, '#/promotions/new', 'לא ניווטנו מתוך הדף');
+  x = await run('<a id="a" href="/bo#/promos/add">הוסף מבצע</a>');
+  assert.equal(x.r.link, '#/promos/add');
+  x = await run('<a id="a" href="#/promotions/delete">הוסף מבצע</a>');
+  assert.deepEqual([x.r.err, x.r.link, x.ev], ['bad-hash', undefined, []]);
+  x = await run('<a id="a" href="https://evil.example/x">הוסף מבצע</a>');
+  assert.deepEqual([x.r.err, x.ev], ['bad-href', []]);
+  x = await run('<form><button id="b">הוסף מבצע</button></form>');
+  assert.deepEqual([x.r.err, x.ev], ['submit', []], 'כפתור שמגיש טופס – לא נלחץ');
+  x = await run('<button id="b">הוסף מבצע חדש</button><button id="c">הוספת מבצע</button>');
+  assert.deepEqual([x.r.found, x.ev], [false, []]);
 });

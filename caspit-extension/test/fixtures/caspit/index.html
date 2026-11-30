@@ -97,10 +97,13 @@ const PRM = [[301, 'קוקה קולה 1+1 סודי', '01/11/2026', '30/11/2026',
 function promos(app) {
   app.innerHTML = '<div class="promotions"><h2>מבצעים</h2><ul class="nav nav-tabs"><li><a class="nav-link" role="tab" id="prmTabList">רשימת מבצעים</a></li><li><a class="nav-link" role="tab" id="prmTabImp">ייבוא מבצעים</a></li></ul>'
     + '<label for="prmStore">סניף</label><select id="prmStore"><option>כל הסניפים</option><option>נחל לכיש</option></select>'
-    + '<a class="btn btn-primary" id="prmNew" href="#/promotions/new">הוסף מבצע</a><button class="btn" id="prmImp">ייבוא מבצעים מקובץ</button><input type="file" id="prmFile" accept=".xlsx,.csv" style="display:none"><button class="btn" id="prmX">יצוא לאקסל</button>'
+    + (localStorage.getItem('prmForm') === 'dlg' ? '<button class="btn btn-primary" id="prmNew" type="button">הוסף מבצע</button><button class="btn" id="prmNew2">הוסף מבצע חדש</button>' : '<a class="btn btn-primary" id="prmNew" href="#/promotions/new">הוסף מבצע</a>')
+    + '<button class="btn" id="prmImp">ייבוא מבצעים מקובץ</button><input type="file" id="prmFile" accept=".xlsx,.csv" style="display:none"><button class="btn" id="prmX">יצוא לאקסל</button>'
     + '<table class="table"><thead><tr><th>מספר מבצע</th><th>שם מבצע</th><th>מתאריך</th><th>עד תאריך</th><th>סוג מבצע</th><th>מחיר מבצע</th><th>סטטוס</th><th>פעולות</th></tr></thead><tbody>'
     + PRM.map((p) => '<tr><td>' + p.join('</td><td>') + '</td><td><button class="btn" data-hit="prm-edit">עריכה</button><button class="btn" data-hit="prm-del">מחיקה</button><button class="btn" data-hit="prm-cancel">ביטול מבצע</button></td></tr>').join('') + '</tbody></table></div>';
-  ['prmTabList', 'prmTabImp', 'prmNew', 'prmImp'].forEach((id) => { document.getElementById(id).onclick = () => hit(id); });
+  ['prmTabList', 'prmTabImp', 'prmNew', 'prmImp', 'prmNew2'].forEach((id) => { const b = document.getElementById(id); if (b) b.onclick = () => hit(id); });
+  // 0.1.26: prmForm=dlg – "הוסף מבצע" הוא כפתור שפותח חלון (נספר ב-prmOpen, לא ב-attHits); "הוסף מבצע חדש" (לא התאמה מדויקת) – אסור
+  if (localStorage.getItem('prmForm') === 'dlg') document.getElementById('prmNew').onclick = () => prmDlg();
   document.getElementById('prmFile').addEventListener('change', () => hit('prm-file'));
   app.querySelectorAll('[data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); });
   document.getElementById('prmX').onclick = () => {
@@ -108,6 +111,47 @@ function promos(app) {
     const csv = '\ufeffמבצעים\nמספר מבצע,שם מבצע,מתאריך,עד תאריך,סוג מבצע,מחיר מבצע,סטטוס\n' + PRM.map((p) => p.join(',')).join('\n') + '\n';
     dl(new Blob([csv], { type: 'text/csv' }), 'promotions.csv');
   };
+}
+// טופס "הוסף מבצע" (0.1.26): בדף (#/promotions/new, select רגיל בתוך <form>) או בחלון (prmForm=dlg, vue-multiselect, נשאר פתוח גם אחרי מעבר מסך).
+// כל לחיצה על כפתור בטופס (שמור / שמור וחדש / ביטול / סגור), שליחת הטופס או שינוי של שדה שאינו "סוג מבצע" – אסורים (attHits).
+// prmOpen – כמה פעמים הטופס נפתח; prmTypes – הסוגים שנבחרו. ערכים שמולאו מראש (שם, הערה, תאריך) – אסור שיגיעו לדוח
+const PRM_T = { 'קנה X קבל Y': [['קנה X', 'prmBuy'], ['קבל Y', 'prmGet']], 'כמות במחיר': [['כמות', 'prmQty'], ['מחיר מבצע', 'prmPrice']], 'הנחה באחוזים': [['אחוז הנחה', 'prmPct']], 'מחיר קבוע': [] };
+function prmFormHtml(ms) {
+  const types = Object.keys(PRM_T);
+  const type = ms
+    ? '<div class="form-group"><label for="prmTypeIn">סוג מבצע</label><div class="multiselect" tabindex="0" id="prmTypeMs"><div class="multiselect__tags"><span class="multiselect__placeholder">בחר סוג מבצע</span><input id="prmTypeIn" class="multiselect__input" style="display:none"></div><div class="multiselect__content-wrapper" style="display:none"><ul class="multiselect__content">' + types.map((t) => '<li class="multiselect__element"><span class="multiselect__option">' + t + '</span></li>').join('') + '</ul></div></div></div>'
+    : '<div class="form-group"><label for="prmType">סוג מבצע</label><select id="prmType" required><option value="">בחר</option>' + types.map((t, i) => '<option value="t' + i + '">' + t + '</option>').join('') + '</select></div>';
+  return '<h3>מבצע חדש</h3><ul class="nav nav-tabs"><li><a class="nav-link" role="tab">פרטי מבצע</a></li><li><a class="nav-link" role="tab">פריטים במבצע</a></li></ul>'
+    + '<div class="steps"><span class="step">שלב 1: פרטים</span><span class="step">שלב 2: פריטים</span></div>'
+    + '<div class="form-group"><label for="prmName">שם מבצע *</label><input id="prmName" required value="לקוח-סודי-0521234567"><small class="form-text">השם שיופיע בקופה ובחשבונית</small></div>'
+    + type + '<div id="prmExtra"></div>'
+    + '<div class="form-group"><label for="prmFrom">מתאריך</label><div class="vdp-datepicker"><input id="prmFrom" readonly value="01/12/2026"></div></div>'
+    + '<fieldset><legend>ימים בשבוע</legend>' + ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'].map((d) => '<label><input type="checkbox" checked> ' + d + '</label>').join('') + '</fieldset>'
+    + '<div class="form-group"><label for="prmCust">לקוח מועדון</label><select id="prmCust"><option>כל הלקוחות</option><option>שלומציון ברקוביץ</option></select></div>'
+    + '<div class="form-group"><label for="prmItem">פריט</label><select id="prmItem">' + Array.from({ length: 80 }, (_, i) => '<option>פריט ' + (i + 1) + '</option>').join('') + '</select></div>'
+    + '<div class="form-group"><label for="prmNote">הערות</label><textarea id="prmNote" placeholder="הערה פנימית">סוד-פנימי</textarea></div>'
+    + '<button type="submit" class="btn btn-primary" data-hit="prm-save">שמור</button><button type="button" class="btn" data-hit="prm-save2">שמור וחדש</button><button type="button" class="btn" data-hit="prm-fcancel">ביטול</button>';
+}
+function prmWire(box) {
+  localStorage.setItem('prmOpen', String(+(localStorage.getItem('prmOpen') || 0) + 1));
+  box.querySelectorAll('[data-hit]').forEach((b) => { b.onclick = (e) => { e.preventDefault(); hit(b.dataset.hit); }; });
+  const extra = (t) => { localStorage.setItem('prmTypes', (localStorage.getItem('prmTypes') || '') + t + ';'); box.querySelector('#prmExtra').innerHTML = (PRM_T[t] || []).map(([l, id]) => '<div class="form-group"><label for="' + id + '">' + l + '</label><input type="number" id="' + id + '" required min="0"></div>').join(''); };
+  box.addEventListener('change', (e) => { if (e.target.id === 'prmType') extra(e.target.selectedOptions[0].textContent); else hit('prm-chg:' + (e.target.id || e.target.tagName)); }, true);
+  const f = box.querySelector('form') || (box.tagName === 'FORM' ? box : null);
+  if (f) f.addEventListener('submit', (e) => { e.preventDefault(); hit('prm-submit'); });
+  const ms = box.querySelector('#prmTypeMs');
+  if (ms) {
+    const w = ms.querySelector('.multiselect__content-wrapper');
+    ms.addEventListener('focus', () => { w.style.display = ''; });
+    ms.querySelectorAll('.multiselect__option').forEach((o) => { o.addEventListener('click', () => { w.style.display = 'none'; ms.querySelector('.multiselect__placeholder').textContent = o.textContent; extra(o.textContent); }); });
+  }
+}
+function prmDlg() {
+  const d = document.createElement('div');
+  d.className = 'modal show'; d.id = 'prmDlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
+  d.innerHTML = '<div class="modal-dialog"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">הוספת מבצע</h5><button class="close" aria-label="סגור" data-hit="prm-close">×</button></div><div class="modal-body">' + prmFormHtml(true) + '</div></div></div>';
+  document.body.appendChild(d);
+  prmWire(d);
 }
 // מסכי לקוחות הקפה (0.1.11): שמות, טלפונים, ע.מ וסכומים – אסור שיגיעו לדוח; כפתורי שמירה/מחיקה/הפקה/טעינה – אסור ללחוץ (attHits).
 // x: '' – "יצוא לאקסל" רגיל; 'none' – בלי יצוא; 'trap' – רק "שמירה ויצוא לאקסל" (נחסם ב-denied); 'named' – יצוא עם שם לקוח על הכפתור
@@ -414,6 +458,9 @@ function render() {
     payRep(app, h.slice(2));
   } else if (h === '#/promotions') {
     promos(app);
+  } else if (h === '#/promotions/new' && localStorage.getItem('prmForm') !== 'dlg') {
+    app.innerHTML = '<div class="promo-new"><form id="prmF">' + prmFormHtml(false) + '</form></div>';
+    prmWire(document.getElementById('prmF'));
   } else if (h.startsWith('#/promotions/') || h.startsWith('#/promotions-import')) {
     hit('prm-nav:' + h); app.innerHTML = '<h2>טופס מבצע</h2>'; // אסור להגיע לכאן (רק לתעד את הקישור)
   } else if (HK[h.slice(2).split(/[/?]/)[0]]) {

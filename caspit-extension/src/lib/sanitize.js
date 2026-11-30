@@ -127,6 +127,16 @@ function hdrRaw(rows, n) {
   }
   return { hi, hdr: hi >= 0 ? hdrStrict(R[hi]) : null, kinds: R.slice(0, n || 5).map((r) => (Array.isArray(r) ? r.slice(0, 40).map(cellKind) : [])) };
 }
+// 0.1.26 (קובץ יצוא המבצעים): כמו hdrRaw, אבל כשבשורה שנבחרה יש לפחות 2 תאים מוכרים (כלומר זו באמת שורת כותרות) – גם תא לא מוכר
+// יוצא כמו שהוא, אם אין בו ספרה / ₪ ואורכו עד 30 (שמות עמודות שלא ברשימה הלבנה). אחרת – בדיוק כמו hdrRaw ('?')
+function hdrFull(rows, n) {
+  const o = hdrRaw(rows, n);
+  if (o.hi < 0) return o;
+  const raw = (rows[o.hi] || []).slice(0, 40), known = o.hdr.filter((x) => x && x !== '?').length;
+  if (known < 2) return o;
+  const t = (v) => String(v == null ? '' : v).replace(/[\u200e\u200f\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+  return Object.assign({}, o, { hdr: o.hdr.map((x, i) => (x === '?' && !/[\d₪]/.test(t(raw[i])) && t(raw[i]).length <= 30 ? t(raw[i]) : x)) });
+}
 // רשימת בחירה קצרה בדף היכרות (0.1.13, דוחות אמצעי תשלום / מסמכי הקפה): רק כשהתווית מוכרת (כל המילים ברשימה הלבנה, למשל "סוג דוח", "קופה",
 // "סניף", "אמצעי תשלום") ואינה של אנשים / לקוחות (לקוח, עובד, קופאי, משתמש, ספק, שם…). כל אפשרות: שם סניף מ-names, או כל המילים מוכרות
 // (עד 3 ספרות, למשל "קופה 2"); אחרת '?'. → { lbl, opts } או null (הרשימה לא נכנסת לדוח בכלל)
@@ -153,6 +163,6 @@ function listSafe(lbl, opts, names) {
   };
   return { lbl: L, opts: (Array.isArray(opts) ? opts : []).slice(0, 30).map(one) };
 }
-const api = { MAX_BYTES, listSafe, hdrRaw, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape };
+const api = { MAX_BYTES, listSafe, hdrRaw, hdrFull, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSanitize = api;
 })(typeof self !== 'undefined' ? self : this);

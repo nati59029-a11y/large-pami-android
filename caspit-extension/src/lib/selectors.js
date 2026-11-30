@@ -716,6 +716,149 @@ function rowScan(doc) {
     .filter((x) => visible(x) && !(x.closest && x.closest(DATA))).map((x) => own(x).slice(0, 80)).filter(Boolean).slice(0, 4);
   return { tables, msgs };
 }
-const api = { OPS, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan };
+// ---------- טופס "הוסף מבצע" (0.1.26, היכרות בלבד – אף פעם לא שמירה) ----------
+// formOpen: הלחיצה היחידה – רכיב שהטקסט שלו בדיוק o.text ("הוסף מבצע"), מחוץ לטבלאות, ורק כשה-hash מתחיל ב-o.at (רשימת המבצעים).
+// זה החריג היחיד ל-denied, ורק כאן. קישור #/... – לא לוחצים: מחזירים את ה-hash וה-service worker מנווט אליו בכתובת מלאה בתוך /bo.
+// כפתור submit (או כפתור בתוך <form> בלי type=button) – לא נלחץ. קישור לכתובת אחרת – לא נוגעים.
+const F_OPEN = 'button,a,[role=button],input[type=button]';
+const F_SAVE = /שמור|שמיר|שלח|אישור|סגור|סגיר|ביטול|בטל|מחק|מחיק|\b(save|submit|send|ok|close|cancel|delete|confirm)\b/i;
+function formOpen(doc, o, win) {
+  const T = norm(o && o.text);
+  if (!T) return { found: false, err: 'no-text' };
+  if (o.at && !String((win && win.location.hash) || '').startsWith(o.at)) return { found: false, err: 'wrong-hash' };
+  const cand = all(doc, F_OPEN).filter((el) => visible(el) && !(el.closest && el.closest(DATA)) && (String(el.tagName).toLowerCase() === 'input' ? norm(el.value) : own(el)) === T);
+  if (!cand.length) return { found: false };
+  // קודם רכיב בתוך המסך (לא בתפריט העליון / הצדדי); אחרת – הקישור שבתפריט
+  const el = cand.find((x) => !(x.closest && x.closest(F_SKIP))) || cand[0], tag = String(el.tagName).toLowerCase(), out = { found: true, n: cand.length, el: desc(el) };
+  if (tag === 'a') {
+    const h = String(el.getAttribute('href') || '').trim(), m = /^(?:\/bo\/?)?(#\/.*)$/.exec(h);
+    // hash עם מילה אסורה (מלבד new / add / create / מבצע – שם המסך), למשל #/promotions/delete – לא מנווטים
+    if (m && deniedLink(m[1].replace(/\b(new|add|create)\b/gi, ' '))) { out.err = 'bad-hash'; return out; }
+    if (m) { out.link = m[1].slice(0, 120); return out; }
+    if (h && h !== '#' && !/^javascript:/i.test(h)) { out.err = 'bad-href'; return out; }
+  }
+  const ty = String(el.getAttribute('type') || '').toLowerCase();
+  if (ty === 'submit' || (tag === 'button' && el.form && ty !== 'button')) { out.err = 'submit'; return out; }
+  el.click();
+  out.done = true;
+  return out;
+}
+const F_FIELD = 'input,select,textarea,.multiselect';
+const F_SKIP = 'header,nav,.navbar,.sidebar,#store-switch-field';
+const F_PERSON = /לקוח|עובד|קופאי|משתמש|סוכן|ספק|נציג|איש קשר/;
+const fFree = (el) => !(el.closest && (el.closest(DATA) || el.closest(F_SKIP)));
+function fFields(rootEl) {
+  return all(rootEl, F_FIELD).filter((el) => {
+    if (!fFree(el)) return false;
+    const tag = String(el.tagName).toLowerCase(), ty = String(el.type || '').toLowerCase();
+    if (tag === 'input' && (ty === 'hidden' || ty === 'password')) return false;
+    if (tag !== 'div' && el.closest && el.closest('.multiselect') && !el.classList.contains('multiselect')) return false; // השדה הפנימי של vue-multiselect – פעם אחת (כ-multiselect)
+    return true;
+  });
+}
+// השורש של הטופס: חלון גלוי עם שדות (החיצוני, האחרון = העליון) · אחרת <form> גלוי עם הכי הרבה שדות · אחרת o.main / body (רק אם עברנו מסך – o.prev)
+function formRoot(doc, o, win) {
+  const dl = all(doc, DLG).filter((d) => visible(d) && fFields(d).some(visible));
+  const outer = dl.filter((d) => !dl.some((x) => x !== d && x.contains(d)));
+  if (outer.length) return { el: outer[outer.length - 1], kind: 'dialog' };
+  const fm = all(doc, 'form').filter((f) => visible(f) && fFree(f)).map((f) => ({ f, n: fFields(f).filter(visible).length })).filter((x) => x.n).sort((a, b) => b.n - a.n);
+  if (fm.length && (!o || !o.prev || String(win.location.hash || '') !== o.prev || o.inline)) return { el: fm[0].f, kind: 'form' };
+  if (o && o.prev && win && String(win.location.hash || '') !== o.prev) {
+    const m = (o.main && all(doc, o.main).find(visible)) || doc.body;
+    if (fFields(m).some(visible)) return { el: m, kind: 'page' };
+  }
+  return null;
+}
+function fLabel(doc, el) {
+  const lb0 = (x) => (x ? own(x).slice(0, 60) : '');
+  let lb = null;
+  const inp = el.classList && el.classList.contains('multiselect') ? el.querySelector('input') : el;
+  try { lb = inp && inp.id ? doc.querySelector('label[for="' + inp.id.replace(/["\\]/g, '') + '"]') : null; } catch (e) { lb = null; }
+  if (!lb && el.closest) lb = el.closest('label');
+  if (!lb && el.closest) { const g = el.closest('.form-group,.title-on-top,.field,.form-field,.input-group,.col,.row'); const L = g ? all(g, 'label') : []; if (L.length === 1) lb = L[0]; else if (L.length && fFields(g).length === 1) lb = L[0]; }
+  if (!lb) { const p = el.previousElementSibling; if (p && /^(label|span|b|strong)$/i.test(p.tagName)) lb = p; }
+  return lb0(lb) || norm((inp && inp.getAttribute && inp.getAttribute('aria-label')) || el.getAttribute('aria-label') || '').slice(0, 60);
+}
+// פקד → { k, lbl, ph, req, name, id, css, hid, dis, ro, opts | optN, chk, grp, min, max, step, ml, multi } – בלי value (בלי ערכים שמולאו מראש)
+function fDesc(doc, el) {
+  const tag = String(el.tagName).toLowerCase(), g = (k) => (el.getAttribute ? el.getAttribute(k) : null), ms = tag !== 'input' && tag !== 'select' && tag !== 'textarea';
+  const ty = String(g('type') || (tag === 'input' ? 'text' : '')).toLowerCase();
+  const k = ms ? 'multiselect' : tag === 'select' ? 'select' : tag === 'textarea' ? 'textarea' : el.closest && el.closest('.vdp-datepicker') ? 'datepicker' : ty;
+  const c = { k, lbl: fLabel(doc, el), css: cssPath(el) };
+  const inp = ms ? el.querySelector('input') : el;
+  const ph = ms ? norm((el.querySelector('.multiselect__placeholder') || {}).textContent || (inp && inp.getAttribute('placeholder')) || '') : norm(g('placeholder') || '');
+  if (ph) c.ph = ph.slice(0, 60);
+  const lbEl = (() => { try { return inp && inp.id ? doc.querySelector('label[for="' + inp.id.replace(/["\\]/g, '') + '"]') : null; } catch (e) { return null; } })();
+  const grp = el.closest && el.closest('.form-group,.field,.title-on-top');
+  if ((inp && (inp.required || (inp.getAttribute && inp.getAttribute('aria-required') === 'true'))) || /\*\s*$/.test(c.lbl) || /(^|\s)required(\s|$)/.test(String((lbEl && lbEl.className) || '') + ' ' + String((grp && grp.className) || ''))) c.req = true;
+  for (const a of ['name', 'id']) { const v = inp && inp.getAttribute ? inp.getAttribute(a) : null; if (v) c[a] = String(v).slice(0, 60); }
+  if (!visible(el)) c.hid = true;
+  if ((inp && inp.disabled) || /multiselect--disabled/.test(String(el.className))) c.dis = true;
+  if (inp && inp.readOnly && tag !== 'select') c.ro = true;
+  for (const [a, kk] of [['min', 'min'], ['max', 'max'], ['step', 'step'], ['maxlength', 'ml'], ['pattern', 'pat']]) { const v = g(a); if (v != null && v !== '') c[kk] = String(v).slice(0, 30); }
+  if (ty === 'checkbox' || ty === 'radio') { c.chk = !!el.checked; const fs = el.closest && el.closest('fieldset'); const lg = fs && fs.querySelector('legend'); if (lg) c.grp = own(lg).slice(0, 60); }
+  if (tag === 'select' && el.multiple) c.multi = true;
+  if (ms && /multiselect--multiple|multiple/.test(String(el.className))) c.multi = true;
+  if (tag === 'select' || ms) {
+    const op = tag === 'select' ? Array.from(el.options || []).map((x) => norm(x.textContent)) : all(el, '.multiselect__option').map((x) => norm(x.textContent));
+    // פרטיות: רשימה של אנשים (לקוח / עובד / ספק…) או ארוכה מ-60 – רק המספר
+    if (op.length > 60 || F_PERSON.test(c.lbl) || F_PERSON.test(c.ph || '')) c.optN = op.length; else c.opts = op.map((x) => x.slice(0, 60));
+  }
+  return c;
+}
+const fKey = (c) => [c.k, c.lbl, c.name || '', c.id || '', c.lbl ? '' : c.ph || ''].join('|'); // placeholder רק בלי תווית (ב-multiselect הוא מתחלף בבחירה)
+// קריאת הטופס – קריאה בלבד: שורש, כותרות, לשוניות, שלבים, טקסטי עזרה קצרים, פקדים, כפתורים (רק הטקסט – לא נלחצים), טבלאות (כותרות + מספר שורות)
+function formRead(doc, o, win) {
+  const R = formRoot(doc, o || {}, win);
+  if (!R) return { root: null };
+  const r = R.el, uniq = (L, n, len) => [...new Set(L.map((x) => own(x).slice(0, len || 60)).filter(Boolean))].slice(0, n);
+  const leaf = (L) => L.filter((x) => !L.some((y) => y !== x && x.contains(y)));
+  const vis = (L) => L.filter((x) => visible(x) && !(x.closest && x.closest(DATA)));
+  const out = { root: { kind: R.kind, css: cssPath(r) } };
+  out.heads = uniq(vis(all(r, 'h1,h2,h3,h4,h5,h6,legend,.modal-title,.card-header,.card-title,.panel-title,.section-title')), 20);
+  out.tabs = uniq(vis(all(r, '[role=tab],.nav-tabs a,.nav-tabs li,.nav-link,.tab-title')), 15, 40);
+  out.steps = uniq(leaf(vis(all(r, '.step,.steps li,.wizard-step,.stepper-item,[class*=step-title],[class*=step-label]'))), 12, 40);
+  out.help = uniq(leaf(vis(all(r, 'small,.form-text,.help-block,.text-muted,.hint,[class*=help],.invalid-feedback,.alert,p,.note'))).filter((x) => own(x).length <= 120), 20, 120);
+  out.fields = fFields(r).slice(0, 120).map((el) => fDesc(doc, el));
+  out.btns = [...new Set(vis(all(r, 'button,[role=button],input[type=button],input[type=submit],a.btn')).map((b) => (String(b.tagName).toLowerCase() === 'input' ? norm(b.value) : own(b)).slice(0, 30)).filter(Boolean))].slice(0, 20);
+  out.tables = all(r, 'table,[role=grid]').slice(0, 4).map((t) => ({ rows: all(t, 'tr,[role=row]').filter((x) => x.querySelectorAll('td,[role=gridcell],[role=cell]').length).length, th: all(t, 'th,[role=columnheader]').slice(0, 20).map((x) => own(x).slice(0, 30)) }));
+  return out;
+}
+// formTypes: לכל אפשרות ברשימת "סוג מבצע" (תווית שמכילה אחד מ-o.lbl) – בוחרים אותה (רק בתוך הטופס, בלי לשמור) וקוראים אילו פקדים נוספו / נעלמו.
+// <select> – רק שינוי ערך (בלי לחיצה). vue-multiselect – פוקוס על הרשימה ולחיצה על האפשרות שבתוכה בלבד; אפשרות עם מילת שמירה / אישור / סגירה – מדלגים.
+// בסוף – <select> חוזר לבחירה המקורית. אף לחיצה על כפתור.
+async function formTypes(doc, o, ctx) {
+  const L = (o.lbl || []).map(norm).filter(Boolean), sleep = ctx.sleep, W = ctx.win;
+  const find0 = () => { const R = formRoot(doc, o, W); if (!R) return null; const el = fFields(R.el).find((f) => { const t = String(f.tagName).toLowerCase(); if (t !== 'select' && !(f.classList && f.classList.contains('multiselect'))) return false; const d = fDesc(doc, f); return L.some((x) => d.lbl.includes(x) || (d.ph || '').includes(x)); }); return el ? { R, el } : null; };
+  const st = () => { const R = formRoot(doc, o, W); return R ? fFields(R.el).filter(visible).map((el) => fDesc(doc, el)) : []; };
+  const f0 = find0();
+  if (!f0) return { none: true };
+  const isSel = String(f0.el.tagName).toLowerCase() === 'select';
+  const base = st(), bk = new Set(base.map(fKey));
+  const optsOf = (el) => (isSel ? Array.from(el.options || []).map((x) => ({ t: norm(x.textContent), v: x.value })) : all(el, '.multiselect__option').map((x) => ({ t: norm(x.textContent) })));
+  const opts = optsOf(f0.el).filter((x) => x.t && !/^(בחר|-+|—)/.test(x.t) && !(isSel && x.v === '')).slice(0, o.max || 12);
+  const out = { lbl: fDesc(doc, f0.el).lbl, kind: isSel ? 'select' : 'multiselect', by: [] };
+  const orig = isSel ? f0.el.value : null;
+  for (const op of opts) {
+    const f = find0();
+    if (!f) { out.by.push({ opt: op.t, err: 'gone' }); break; }
+    if (isSel) setValue(f.el, op.v, W);
+    else {
+      try { f.el.focus(); } catch (e) { /* */ }
+      fire(f.el, 'focus', W);
+      await sleep(300);
+      const it = all(f.el, '.multiselect__option').find((x) => norm(x.textContent) === op.t);
+      if (!it || F_SAVE.test(op.t)) { out.by.push({ opt: op.t, err: it ? 'denied' : 'no-option' }); continue; }
+      if (it.closest('button,a,[role=button]')) { out.by.push({ opt: op.t, err: 'denied' }); continue; }
+      fire(it, 'mousedown', W); it.click();
+    }
+    await sleep(o.wait || 900);
+    const now = st(), nk = new Set(now.map(fKey));
+    out.by.push({ opt: op.t, add: now.filter((c) => !bk.has(fKey(c))), gone: base.filter((c) => !nk.has(fKey(c))).map((c) => c.lbl || c.k) });
+  }
+  if (isSel) { const f = find0(); if (f && f.el.value !== orig) setValue(f.el, orig, W); }
+  return out;
+}
+const api = { OPS, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan, formOpen, formRead, formTypes, F_SAVE };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSel = api;
 })(typeof self !== 'undefined' ? self : this);

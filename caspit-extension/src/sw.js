@@ -1645,6 +1645,73 @@ async function discBranch(tab, S0, day) {
   }
   return out;
 }
+// ---------- טופס "הוסף מבצע" (0.1.26, היכרות בלבד – אף פעם לא שמירה) ----------
+// הלחיצה היחידה: "הוסף מבצע" בהתאמה מדויקת (selectors.js formOpen – החריג היחיד ל-denied, רק בדף form). קישור #/... → ניווט בכתובת מלאה בתוך /bo.
+// אחר כך קריאה בלבד (formRead), ושינוי רק של רשימת "סוג מבצע" בתוך הטופס (formTypes). יציאה – תמיד ניווט בכתובת מלאה למסך אחר ב-/bo (form.exit),
+// לא לחיצה על ביטול / שמור / סגור; אם הטופס עדיין פתוח אחרי הניווט (חלון שנשאר) – טעינה מחדש של הלשונית (הטופס נזרק בלי שמירה).
+const formOpenIn = (o, guard) => (self.CxSel.onPath(window, guard) ? self.CxSel.formOpen(document, o, window) : { wrong: true });
+const formReadIn = (o, guard) => (self.CxSel.onPath(window, guard) ? self.CxSel.formRead(document, o, window) : { wrong: true });
+const formTypesIn = (o, guard) => (self.CxSel.onPath(window, guard) ? self.CxSel.formTypes(document, o, { win: window, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) }) : { wrong: true });
+// hash של קישור "הוסף מבצע": רק #/... תקין, ובלי מילה אסורה (מלבד new / add / create / מבצע – שהן שם המסך)
+const formHashOk = (h) => HASH_RE.test(String(h || '')) && !self.CxSel.deniedText(String(h).replace(/\b(new|add|create)\b/gi, ' ').replace(/מבצע[א-ת]*/g, ' '));
+async function promoForm(tab, pg, l, links, keepNet) {
+  const F = pg.form || {}, list = l.h, nh = (h) => String(h || '').replace(/\d+/g, '{n}').slice(0, 80);
+  const page = { name: pg.name, ok: false, list: nh(list) };
+  // קישורי ייבוא בתפריט (למשל "ייבוא מבצעים") – טקסט ו-hash בלבד, בלי ניווט
+  page.imp = (links || []).filter((x) => /ייבוא|יבוא|import/i.test(x.t) && (/מבצע|הטב/.test(x.t) || (pg.menu || []).includes(x.u))).slice(0, 6).map((x) => ({ t: x.t, h: nh(x.h) }));
+  const o = (await inIso(tab, formOpenIn, [{ text: F.open || 'הוסף מבצע', at: list }, GUARD])) || {};
+  if (o.wrong) throw wrongPage();
+  page.open = Object.assign({ found: !!o.found }, o.n > 1 ? { n: o.n } : {}, o.el ? { tag: o.el.tag, css: o.el.css } : {}, o.link ? { how: 'nav', h: nh(o.link) } : o.done ? { how: 'click' } : {}, o.err ? { err: o.err } : {});
+  let opened = false;
+  try {
+    if (o.link) {
+      if (!HASH_RE.test(o.link)) page.open.err = 'bad-hash'; // מילה אסורה ב-hash – כבר נבדק בדף (formOpen)
+      else opened = await navTo(tab, o.link, false, 2500);
+    } else opened = !!o.done;
+    if (!opened) return page;
+    const q = { prev: list, main: F.main || '' };
+    let r = null;
+    for (const end = Date.now() + (F.ms || 8000); ;) {
+      await guardBo(tab);
+      r = (await inIso(tab, formReadIn, [q, GUARD])) || {};
+      if (r.wrong) throw wrongPage();
+      if (r.root || Date.now() > end) break;
+      await sleep(500);
+    }
+    if (!r.root) { page.open.err = 'no-form'; return page; }
+    page.hash = nh(await inIso(tab, () => location.hash));
+    page.form = r;
+    if (F.type) {
+      const t = (await inIso(tab, formTypesIn, [Object.assign({}, q, { lbl: F.type.lbl || ['סוג מבצע'], max: F.type.max || 12, wait: F.type.wait || 900 }), GUARD])) || {};
+      if (t.wrong) throw wrongPage();
+      page.types = t;
+    }
+    page.ok = true;
+    return page;
+  } finally {
+    if (opened) page.exit = await formExit(tab, F.exit || '#/catalogs', list, keepNet);
+  }
+}
+async function formExit(tab, exit, list, keepNet) {
+  const out = { h: exit };
+  out.nav = await navTo(tab, exit, false, 2500);
+  // רק חלון / טופס שנשאר (prev = ה-hash הנוכחי) – לא שדות של המסך החדש
+  const still = async () => { const r = (await inIso(tab, formReadIn, [{ prev: String(await inIso(tab, () => location.hash) || '') }, GUARD])) || {}; if (r.wrong) throw wrongPage(); return !!r.root; };
+  out.open = await still();
+  if (out.open) {
+    // החלון נשאר פתוח: טעינה מחדש (גם זו כתובת מלאה ב-/bo). יומן הרשת נשמר לפני, ומצב ההיכרות (וסימון הפרטיות) מוחזר אחרי
+    await keepNet();
+    await inMain(tab, () => { window.onbeforeunload = null; window.addEventListener('beforeunload', (e) => e.stopImmediatePropagation(), true); }).catch(() => {});
+    await chrome.tabs.reload(tab);
+    await waitLoaded(tab);
+    await guardBo(tab);
+    await inMain(tab, () => window.__cxHook && (window.__cxHook.discover(true), window.__cxHook.privMark && window.__cxHook.privMark(true))).catch(() => {});
+    out.reload = true;
+    out.open = await still();
+  }
+  await guardBo(tab);
+  return out;
+}
 async function runDisc() {
   if (busy) return { ok: false, code: 'busy' };
   busy = true;
@@ -1653,7 +1720,7 @@ async function runDisc() {
   // מסמכי הקפה (0.1.13): החודש הקודם המלא (לפי היום של אתמול באזור הזמן של העסק)
   const pm = (() => { const [y, m] = day.split('-').map(Number), py = m === 1 ? y - 1 : y, pmn = m === 1 ? 12 : m - 1, mm = String(pmn).padStart(2, '0'); return { from: `${py}-${mm}-01`, to: D.addDays(`${y}-${String(m).padStart(2, '0')}-01`, -1) }; })();
   const rep = { v: 1, kind: 'disc', ver: VER, sel: S0.v, at: new Date().toISOString(), ua: (/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1] || '', pages: [], files: [], net: [] };
-  let tab, brUsed = false;
+  let tab, brUsed = false, net0 = [];
   try {
     await set({ discSt: { st: 'run', at: Date.now() } });
     tab = await ownTab(true);
@@ -1694,6 +1761,11 @@ async function runDisc() {
       await guardBo(tab);
       // בחירת סניף (0.1.12): בכל מסך, לפני כל צעד – רק קריאה (בלי select, בלי click, בלי פוקוס על הפקד)
       await branchAdd(tab, rep.branch, pg, S0.branch);
+      if (pg.form) {
+        // 0.1.26: טופס "הוסף מבצע" – לחיצה אחת, קריאה, ויציאה בניווט (promoForm). יומן הרשת נשמר אם הלשונית נטענת מחדש
+        rep.pages.push(await promoForm(tab, pg, l || { h: pg.hash || '' }, links, async () => { net0 = net0.concat((await inMain(tab, () => window.__cxHook && window.__cxHook.netLog()).catch(() => null)) || []); }));
+        continue;
+      }
       if (!pg.flow) {
         // מסך לקריאה בלבד: בלי צעדים ובלי שום לחיצה – רק פקדים, כותרות טבלה, כתובת וכותרת
         if (pg.priv) await privNet(tab);
@@ -1744,7 +1816,8 @@ async function runDisc() {
             // קובץ של דף priv (שעות עובד 0.1.10, לקוחות הקפה 0.1.11): שורת הכותרות רק דרך רשימה לבנה (תא לא מוכר → '?'),
             // ומ-5 השורות הראשונות רק סוג התא – בלי שמות, טלפונים, סכומים או שעות. גם אם הקובץ נראה כמו קטלוג/מכירות
             if (pg.priv || pg.flow === 'empHours') shape = S.fileShape(R, 5);
-            else if (pg.promo || pg.pay) shape = S.hdrRaw(R, 5); // מבצעים / אמצעי תשלום (0.1.12): כותרות כמו שהן + סוג תא, בלי ערכים
+            else if (pg.promo) shape = S.hdrFull(R, 5); // 0.1.26: מבצעים – כותרות מלאות (שורת כותרות אמיתית), בלי ערכים
+            else if (pg.pay) shape = S.hdrRaw(R, 5); // מבצעים / אמצעי תשלום (0.1.12): כותרות כמו שהן + סוג תא, בלי ערכים
             else if (det.kind) hdr = R[det.hi].map((x) => String(x).slice(0, 40));
           } catch (e) { kind = 'unreadable'; }
           rep.files.push(Object.assign({ flow: pg.flow, page: pg.name, ext: (/\.(\w{1,5})$/.exec(f.name || '') || [])[1] || '', mime: f.mime, size: f.size, via: f.via, kind, rows, cols, hdr: shape ? shape.hdr : hdr }, shape ? { hi: shape.hi, kinds: shape.kinds } : {}));
@@ -1774,6 +1847,7 @@ async function runDisc() {
         page.heads = safeHeads(r.heads);
         if (r.scr && Array.isArray(r.scr.tables)) r.scr.tables = r.scr.tables.map((t) => Object.assign({}, t, { th: safeHeads([t.th])[0] || [] }));
         page.scr = r.scr;
+        if (pg.promo && r.scr && Array.isArray(r.scr.tables)) page.rows = r.scr.tables.filter((t) => t.vis).map((t) => t.rows); // 0.1.26: מספר שורות ברשימה (בלי התוכן)
         if (pg.pay) {
           // 0.1.13: רשימות בחירה קצרות (סוג דוח, קופה, סניף, אמצעי תשלום…) – רק תווית מוכרת ולא של אנשים / לקוחות; בלי לפתוח (sanitize.js listSafe)
           const L = (await inIso(tab, (g) => (self.CxSel.onPath(window, g) ? self.CxSel.lists(document) : { wrong: true }), [GUARD])) || [];
@@ -1784,7 +1858,7 @@ async function runDisc() {
       rep.pages.push(page);
     }
     // בקשות שנרשמו מאז הדף הפרטי הראשון (pv): כל מקטע נתיב עם ספרה → '?' (מזהי לקוח/עובד)
-    rep.net = ((await inMain(tab, () => window.__cxHook && window.__cxHook.netLog())) || []).map((e) => (e && e.pv ? Object.assign({}, e, { p: String(e.p || '').split('/').map((x) => (/\d/.test(x) ? '?' : x)).join('/') }) : e));
+    rep.net = net0.concat((await inMain(tab, () => window.__cxHook && window.__cxHook.netLog())) || []).map((e) => (e && e.pv ? Object.assign({}, e, { p: String(e.p || '').split('/').map((x) => (/\d/.test(x) ? '?' : x)).join('/') }) : e));
     // 0.1.13: לקוחות הקפה בנחל לכיש (החלפת סניף רק כאן – אחרי כל הדפים ואחרי יומן הרשת, כי כספית טוענת את הדף מחדש; לא בדפי pay), וחזרה ליהודה הנשיא
     if (S0.discBranch) { brUsed = true; rep.brDisc = await discBranch(tab, S0, day); }
     rep.ok = true;

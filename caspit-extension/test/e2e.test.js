@@ -296,6 +296,33 @@ test('יותר מ-500 מחירים → עוצר, לא טוען לכספית', as
   srv.exportN.price = 2;
 });
 
+// 0.1.26: בדיקות משותפות לטופס "הוסף מבצע" (בדף / בחלון) – פקדים, תוויות, חובה, אפשרויות, סוגי מבצע; בלי ערכים שמולאו מראש
+function assertPromoForm(pf, kind, tk) {
+  assert.equal(pf.ok, true, JSON.stringify(pf));
+  const F = pf.form, fd = (l) => F.fields.find((f) => f.lbl === l);
+  assert.equal(F.root.kind, kind);
+  assert.ok(F.heads.includes('מבצע חדש'), JSON.stringify(F.heads));
+  assert.deepEqual(F.tabs.slice(0, 2), ['פרטי מבצע', 'פריטים במבצע']);
+  assert.deepEqual(F.steps, ['שלב 1: פרטים', 'שלב 2: פריטים']);
+  assert.ok(F.help.includes('השם שיופיע בקופה ובחשבונית'), JSON.stringify(F.help));
+  assert.deepEqual([fd('שם מבצע *').k, fd('שם מבצע *').req], ['text', true]);
+  assert.equal(fd('סוג מבצע').k, tk);
+  assert.deepEqual(fd('סוג מבצע').opts.filter((o) => o !== 'בחר'), ['קנה X קבל Y', 'כמות במחיר', 'הנחה באחוזים', 'מחיר קבוע']);
+  assert.equal(fd('מתאריך').k, 'datepicker');
+  const days = F.fields.filter((f) => f.grp === 'ימים בשבוע');
+  assert.deepEqual(days.map((f) => [f.k, f.lbl]), ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'].map((d) => ['checkbox', d]));
+  assert.deepEqual([fd('לקוח מועדון').optN, fd('לקוח מועדון').opts], [2, undefined], 'רשימת לקוחות – רק המספר');
+  assert.deepEqual([fd('פריט').optN, fd('פריט').opts], [80, undefined], 'מעל 60 אפשרויות – רק המספר');
+  assert.equal(fd('הערות').ph, 'הערה פנימית');
+  for (const b of ['שמור', 'שמור וחדש', 'ביטול']) assert.ok(F.btns.includes(b), 'הכפתור מתועד (לא נלחץ): ' + b);
+  const T = pf.types;
+  assert.equal(T.kind, tk); assert.equal(T.lbl, 'סוג מבצע');
+  const by = Object.fromEntries(T.by.map((x) => [x.opt, x.add.map((f) => [f.lbl, f.k, !!f.req])]));
+  assert.deepEqual(by, { 'קנה X קבל Y': [['קנה X', 'number', true], ['קבל Y', 'number', true]], 'כמות במחיר': [['כמות', 'number', true], ['מחיר מבצע', 'number', true]], 'הנחה באחוזים': [['אחוז הנחה', 'number', true]], 'מחיר קבוע': [] }, JSON.stringify(T));
+  const txt = JSON.stringify(pf);
+  for (const x of ['לקוח-סודי', '0521234567', 'סוד-פנימי', '01/12/2026', 'שלומציון']) assert.ok(!txt.includes(x), 'ערך שמולא מראש / שם לקוח בדוח: ' + x);
+}
+
 test('מצב היכרות: דוח מסונן, עד 1MB, בלי סודות שתולים, ניתן להורדה ולשליחה', async () => {
   const pop = await ctx.newPage();
   await pop.goto(`chrome-extension://${EXT_ID}/popup.html`);
@@ -309,7 +336,7 @@ test('מצב היכרות: דוח מסונן, עד 1MB, בלי סודות שתו
   assert.ok(s.disc.size <= 1024 * 1024);
   const HKP = ['hk-customers', 'hk-reports', 'hk-cust-reports', 'hk-sales-lines', 'hk-sales-total', 'hk-monthly', 'hk-merakez', 'hk-shipments', 'hk-sales-all'];
   const PAY = ['pay-reports', 'pay-hos', 'pay-rikuz', 'pay-cat', 'pay-x'];
-  assert.deepEqual(rep.pages.map((p) => p.name), ['catalogs', 'csv-imports', 'sales', 'employees', 'emp-hours', ...HKP, 'imp-screen', 'promos', ...PAY]);
+  assert.deepEqual(rep.pages.map((p) => p.name), ['catalogs', 'csv-imports', 'sales', 'employees', 'emp-hours', ...HKP, 'imp-screen', 'promos', 'promo-form', ...PAY]);
   // 0.1.13 דוחות אמצעי תשלום לפי hash ישיר; רק "יצוא לאקסל" נלחץ (רק ב-payment-reports יש)
   const p1 = rep.pages.find((p) => p.name === 'pay-reports'), p2 = rep.pages.find((p) => p.name === 'pay-x');
   assert.deepEqual(rep.pages.filter((p) => PAY.includes(p.name)).map((p) => p.hash), ['#/payment-reports', '#/payment-report-hos', '#/rikuz-reports', '#/payments-by-categories-reports', '#/xreports']);
@@ -374,6 +401,16 @@ test('מצב היכרות: דוח מסונן, עד 1MB, בלי סודות שתו
   assert.deepEqual(pf.kinds[2], ['num', 'text', 'date', 'date', 'text', 'num', 'text']);
   assert.equal(await caspitPage().evaluate(() => localStorage.getItem('prmX')), '1', '"יצוא לאקסל" נלחץ פעם אחת');
   for (const nm of ['קוקה קולה', 'במבה', 'X+Y', '30/11/2026']) assert.ok(!txt.includes(nm), 'תוכן מבצע בדוח: ' + nm);
+  assert.deepEqual(pr.rows, [2], '0.1.26: מספר השורות ברשימת המבצעים');
+  // 0.1.26 טופס "הוסף מבצע" בדף (קישור #/promotions/new): ניווט בכתובת מלאה (בלי לחיצה), קריאת הטופס, כל סוגי המבצע, יציאה בניווט – בלי שמירה
+  const pf2 = rep.pages.find((p) => p.name === 'promo-form');
+  assertPromoForm(pf2, 'form', 'select');
+  assert.deepEqual(pf2.open, { found: true, n: 2, tag: 'a', css: 'a#prmNew', how: 'nav', h: '#/promotions/new' }, 'הכפתור שבמסך (לא הקישור בתפריט)');
+  assert.equal(pf2.hash, '#/promotions/new');
+  assert.deepEqual(pf2.exit, { h: '#/catalogs', nav: true, open: false }, 'יציאה בניווט, בלי טעינה מחדש');
+  assert.deepEqual(pf2.imp, [{ t: 'ייבוא מבצעים', h: '#/promotions-import' }], 'קישור הייבוא – טקסט ו-hash בלבד');
+  assert.equal(await caspitPage().evaluate(() => localStorage.getItem('prmOpen')), '1', 'הטופס נפתח פעם אחת');
+  assert.equal(await caspitPage().evaluate(() => localStorage.getItem('prmTypes')), 'קנה X קבל Y;כמות במחיר;הנחה באחוזים;מחיר קבוע;בחר;', 'רק "סוג מבצע" שונה (וחזר לבחירה המקורית)');
   // 0.1.12: מסך הייבוא – קריאה בלבד: בלי שום לחיצה / פוקוס / שינוי (impClicks של הרינדור האחרון), בלי בחירת סוג ובלי קובץ
   const is = rep.pages.find((p) => p.name === 'imp-screen');
   assert.equal(is.ok, true); assert.equal(is.ro, true); assert.equal(is.hash, '#/csv-imports'); assert.equal(is.probe, undefined);
@@ -502,6 +539,37 @@ test('מצב היכרות: דוח מסונן, עד 1MB, בלי סודות שתו
   assert.equal(sent.kind, 'disc');
   for (const x of SECRETS) assert.ok(!JSON.stringify(sent).includes(x), 'leaked to server ' + x);
   await pop.close();
+});
+
+test('0.1.26 טופס "הוסף מבצע" בחלון (כפתור, vue-multiselect): לחיצה אחת, קריאה, כל הסוגים, יציאה בניווט + טעינה מחדש כשהחלון נשאר; שום כפתור שמירה / ביטול / סגירה', async () => {
+  const cp = caspitPage();
+  await cp.evaluate(() => { localStorage.setItem('prmForm', 'dlg'); ['prmOpen', 'prmTypes', 'attHits'].forEach((k) => localStorage.removeItem(k)); });
+  // רק הדף promo-form (ובלי לקוחות בנחל לכיש) – אותה הגדרה כמו בקובץ, בזיכרון של ה-service worker
+  await sw.evaluate(async () => { const S = await self.__cxTest.sel(); self.__keep = { disc: S.disc, br: S.discBranch }; S.disc = S.disc.filter((p) => p.name === 'promo-form'); delete S.discBranch; });
+  const pop = await ctx.newPage();
+  try {
+    await pop.goto(`chrome-extension://${EXT_ID}/popup.html`);
+    const t0 = Date.now();
+    await pop.click('#disc');
+    const s = await waitFor(async () => { const x = await store(); return x.discSt && x.discSt.st !== 'run' && x.discSt.at >= t0 && x.disc ? x : null; }, 180e3, 'discovery');
+    assert.equal(s.discSt.st, 'ok', JSON.stringify(s.disc.rep.err));
+    const pf = s.disc.rep.pages.find((p) => p.name === 'promo-form');
+    assertPromoForm(pf, 'dialog', 'multiselect');
+    assert.deepEqual(pf.open, { found: true, n: 2, tag: 'button', css: 'button#prmNew', how: 'click' }, 'רק "הוסף מבצע" המדויק (לא "הוסף מבצע חדש")');
+    assert.equal(pf.hash, '#/promotions', 'החלון באותו מסך');
+    assert.ok(pf.form.heads.includes('הוספת מבצע'), JSON.stringify(pf.form.heads));
+    assert.deepEqual(pf.exit, { h: '#/catalogs', nav: true, open: false, reload: true }, 'החלון נשאר אחרי הניווט → טעינה מחדש, בלי ללחוץ "סגור"');
+    const cp2 = caspitPage();
+    assert.equal(await cp2.evaluate(() => location.hash), '#/catalogs');
+    assert.equal(await cp2.evaluate(() => !!document.getElementById('prmDlg')), false, 'החלון נסגר בלי שמירה');
+    assert.equal(await cp2.evaluate(() => localStorage.getItem('prmOpen')), '1');
+    assert.equal(await cp2.evaluate(() => localStorage.getItem('prmTypes')), 'קנה X קבל Y;כמות במחיר;הנחה באחוזים;מחיר קבוע;');
+    assert.equal(await cp2.evaluate(() => localStorage.getItem('attHits')), null, 'לא נלחץ שמור / שמור וחדש / ביטול / סגור / "הוסף מבצע חדש", לא נשלח טופס ולא שונה שדה אחר');
+  } finally {
+    await sw.evaluate(async () => { const S = await self.__cxTest.sel(); S.disc = self.__keep.disc; if (self.__keep.br) S.discBranch = self.__keep.br; });
+    await caspitPage().evaluate(() => localStorage.removeItem('prmForm'));
+    await pop.close();
+  }
 });
 
 test('שמירה: כספית מעבירה לקופה (לא /bo) → wrong-page מיד, בלי שום לחיצה בקופה; דיווח לשרת; בלי ניסיון חוזר', async () => {
