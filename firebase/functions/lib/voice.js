@@ -292,7 +292,7 @@ async function reserve(n, s, o) {
   return r;
 }
 // החזרה – רק כשהבקשה בוודאות לא חויבה (ראו refundable)
-async function refund(n, q, o) {
+async function refund(n, q, o, x) {
   const mref = db().doc(`${USAGE}/m-${q.month}`);
   const pref = o && o.preview ? db().doc(`${USAGE}/p-${o.uid}`) : null;
   const now = new Date().toISOString();
@@ -301,7 +301,7 @@ async function refund(n, q, o) {
       const d = await tx.get(mref);
       const p = pref ? await tx.get(pref) : null;
       if (d.exists) tx.update(mref, Object.assign({ chars: Math.max(0, num(d, 'chars') - n), updatedAt: now }, pref ? { previewChars: Math.max(0, num(d, 'previewChars') - n) } : {}));
-      if (p && p.exists && p.get('day') === q.day) tx.update(pref, { count: Math.max(0, num(p, 'count') - 1), chars: Math.max(0, num(p, 'chars') - n), updatedAt: now });
+      if (p && p.exists && p.get('day') === q.day) tx.update(pref, { count: Math.max(0, num(p, 'count') - (x && x.keepCount ? 0 : 1)), chars: Math.max(0, num(p, 'chars') - n), updatedAt: now });
     });
   } catch (e) { logger.error('voice: refund failed', { reason: 'refund-failed' }); }
 }
@@ -312,6 +312,14 @@ async function quotaView() {
   const used = (d.exists && Number(d.get('chars'))) || 0;
   return { month, used, limit: s.monthly, near: used >= s.monthly * 0.9, capHitAt: (d.exists && d.get('capHitAt')) || null,
     previewUsed: num(d, 'previewChars'), previewLimit: s.previewMonthly };
+}
+// מכסת "שמע קודם" של המשתמש (לכל עובד ומנהל, ב-getLineState): היום שלו, והתת-תקרה החודשית המשותפת. מתחדש בחצות / ב-1 לחודש (שעון ישראל).
+async function previewQuotaView(uid) {
+  const s = settings(), month = monthKey(), day = ymd();
+  const [d, p] = await Promise.all([db().doc(`${USAGE}/m-${month}`).get(), uid ? db().doc(`${USAGE}/p-${uid}`).get() : Promise.resolve(null)]);
+  const same = !!(p && p.exists && p.get('day') === day);
+  return { day, month, dayCount: same ? num(p, 'count') : 0, dayCountLimit: s.previewDaily, dayChars: same ? num(p, 'chars') : 0, dayCharsLimit: s.previewDailyChars,
+    monthChars: num(d, 'previewChars'), monthCharsLimit: s.previewMonthly };
 }
 
 // ---------------- ElevenLabs ----------------
@@ -344,27 +352,79 @@ async function callEleven(key, base, s, text) {
   return buf;
 }
 
+// ---------------- חלוקה לקטעים (משימה 2026-11-30) ----------------
+// נוסח ארוך מחולק לקטעים לפי סוף משפט (. ! ? … ואחריהם רווח, או שורה חדשה). משפטים קצרים מצורפים לבאים אחריהם
+// עד SEG_MIN תווים לפחות, כדי שלא יוקלט משפט של מילה אחת לבד (נשמע קטוע). כל קטע נשמר במטמון בנפרד,
+// ולכן שינוי מילה מקליט מחדש רק את הקטע שלה. השמע הסופי = חיבור הקטעים לפי הסדר.
+const SEG_MIN = 60, SEG_MAX_PARTS = 12, SEG_PARALLEL = 2;
+function segments(text) {
+  const t = String(text || '').trim();
+  const parts = t.split(/(?<=[.!?…])\s+|\s*\n+\s*/u).map((x) => x.trim()).filter(Boolean);
+  const out = [];
+  let cur = '';
+  for (const p of parts) {
+    cur = cur ? cur + ' ' + p : p;
+    if (cur.length >= SEG_MIN) { out.push(cur); cur = ''; }
+  }
+  if (cur) { if (out.length && cur.length < SEG_MIN) out[out.length - 1] += ' ' + cur; else out.push(cur); }
+  // יותר מדי קטעים (נוסח ארוך מאוד) – מצרפים זוגות, כדי לא לפנות לשירות פעמים רבות מדי
+  let segs = out.length ? out : [t];
+  while (segs.length > SEG_MAX_PARTS) { const m = []; for (let i = 0; i < segs.length; i += 2) m.push(segs.slice(i, i + 2).join(' ')); segs = m; }
+  return segs;
+}
+// אורך תגית ID3v2 בתחילת קובץ mp3 (0 אם אין). בחיבור קטעים – רק לקטע הראשון נשארת התגית.
+function id3Len(b) {
+  if (b.length < 10 || b.toString('latin1', 0, 3) !== 'ID3') return 0;
+  const size = ((b[6] & 0x7f) << 21) | ((b[7] & 0x7f) << 14) | ((b[8] & 0x7f) << 7) | (b[9] & 0x7f);
+  return Math.min(b.length, 10 + size + ((b[5] & 0x10) ? 10 : 0));
+}
+function joinMp3(bufs) { return bufs.length === 1 ? bufs[0] : Buffer.concat(bufs.map((b, i) => (i ? b.subarray(id3Len(b)) : b))); }
+
 // שמע בקול המשוכפל: מטמון ← מונים (תקרה כוללת; בתצוגה גם תת-תקרה ומגבלה יומית) ← ElevenLabs ← מטמון.
+// משימה 2026-11-30: לפי קטעים. רק קטעים שאינם במטמון נשלחים לשירות, ורק הם נספרים במכסה (הזמנה אחת לכל הבקשה).
 async function synth(text, opts) {
   const o = opts || {};
   const s = settings();
   const name = cacheKey(text, s);
   const hit = await cacheGet(name);
   if (hit) return { buf: hit, cached: true, chars: 0 };
+  const segs = segments(text);
+  const bufs = await Promise.all(segs.map((g) => (segs.length === 1 ? null : cacheGet(cacheKey(g, s)))));
+  const miss = segs.map((g, i) => (bufs[i] ? -1 : i)).filter((i) => i >= 0);
+  if (!miss.length) { const buf = joinMp3(bufs); await cachePut(name, buf); return { buf, cached: true, chars: 0, parts: segs.length, newParts: 0 }; }
   const key = ELEVENLABS_API_KEY.value();
   if (!key) throw new VoiceError('unavailable', 'no-key');
   const base = elevenBase(P.base.value() || 'https://api.elevenlabs.io');
-  const n = text.length;
+  const n = miss.reduce((a, i) => a + segs[i].length, 0);
   const q = await reserve(n, s, o);
-  try {
-    const buf = await callEleven(key, base, s, text);
-    await cachePut(name, buf);
-    return { buf, cached: false, chars: n };
-  } catch (e) {
-    // מחזירים רק כשהבקשה בוודאות לא חויבה: החיבור לא נוצר, או 401/403. פסק זמן, 5xx, תשובה שאינה שמע – ייתכן שחויבה, לא מחזירים.
-    if (e instanceof VoiceError && e.refundable) await refund(n, q, o);
-    throw e;
+  // ייתכן חיוב: קטע שהבקשה שלו הגיעה לשירות (גם אם נכשל באופן לא ודאי). השאר – מוחזרים בכשל.
+  const charged = new Set();
+  let failure = null, refundOk = true;
+  const queue = miss.slice();
+  const worker = async () => {
+    while (queue.length && !failure) {
+      const i = queue.shift();
+      charged.add(i);
+      try {
+        bufs[i] = await callEleven(key, base, s, segs[i]);
+        if (segs.length > 1) await cachePut(cacheKey(segs[i], s), bufs[i]);
+      } catch (e) {
+        if (e instanceof VoiceError && e.refundable) charged.delete(i); else refundOk = false;
+        if (!failure) failure = e;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(SEG_PARALLEL, miss.length) }, worker));
+  if (failure) {
+    const back = miss.filter((i) => !charged.has(i)).reduce((a, i) => a + segs[i].length, 0);
+    // שום קטע לא חויב – החזרה מלאה (כולל ספירת הבקשה ביום). אחרת – רק התווים שבוודאות לא חויבו.
+    if (back === n && refundOk && charged.size === 0) await refund(n, q, o);
+    else if (back > 0) await refund(back, q, o, { keepCount: true });
+    throw failure;
   }
+  const buf = joinMp3(bufs);
+  await cachePut(name, buf);
+  return { buf, cached: false, chars: n, parts: segs.length, newParts: miss.length };
 }
 
 // ---------------- הממשק לשאר הקוד ----------------
@@ -379,7 +439,7 @@ async function render(text, opts) {
 async function preview(text, uid) {
   if (configuredEngine() !== 'elevenlabs') throw new VoiceError('off', 'engine-off');
   const r = await synth(String(text), { preview: true, uid });
-  return { mime: 'audio/mpeg', data: r.buf.toString('base64'), cached: r.cached, chars: r.chars };
+  return { mime: 'audio/mpeg', data: r.buf.toString('base64'), cached: r.cached, chars: r.chars, parts: r.parts || 1, newParts: r.newParts === undefined ? (r.cached ? 0 : 1) : r.newParts };
 }
 function fromRecording(wavBuf) { return { ext: 'wav', kind: 'audio', body: wavBuf, engine: 'recording' }; }
 
@@ -425,12 +485,12 @@ async function upload(ctx, dir, num, rendered) {
 
 module.exports = {
   VOICE_ENGINE, ELEVENLABS_API_KEY, VoiceError, render, preview, fromRecording, fileName, pathOf, extOf, upload, isDeletableContent, DELETABLE_EXTS,
-  pickEngine, extFor, configuredEngine, quotaView, toHttps, cleanCache,
+  pickEngine, extFor, configuredEngine, quotaView, previewQuotaView, toHttps, cleanCache,
   parseWav, readRecording, savedAudioOf, saveLineAudio, lineAudioSize, isAudioFile, readLineAudio, listLineAudio, deleteLineAudio, PURGE_RE,
   isTextFile, isListenable, isSafeFilePath, legacyRendered,
 };
 // לבדיקות בלבד
 Object.defineProperty(module.exports, '_test', {
   enumerable: false,
-  value: { setTextExt(e) { textExt = e; }, setStore(s) { store = s; }, setLineStore(s) { lineStore = s; }, cacheKey, settings, monthKey },
+  value: { setTextExt(e) { textExt = e; }, setStore(s) { store = s; }, setLineStore(s) { lineStore = s; }, cacheKey, settings, monthKey, segments, joinMp3 },
 });
