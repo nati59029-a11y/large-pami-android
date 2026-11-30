@@ -66,6 +66,27 @@ async function order(cust, items, uid) {
   assert.equal(r.status, 'OK', r.text);
   return r.result.id;
 }
+// קריטריון 3: חובה − זכות מכל המסמכים = cust.ar.bal; open/cr תואמים; כל חשבונית: gross − הקצאות = open; כל קבלה/זיכוי: gross − הקצאות = open
+async function balanced(cid) {
+  const docs = (await all('ardoc')).filter((x) => x.cust === cid);
+  const al = (await all('aralloc')).filter((a) => !a.void);
+  let bal = 0, open = 0, cr = 0;
+  for (const x of docs) {
+    if (x.t === 'inv') { bal += x.gross; open += x.open; assert.equal(x.gross - al.filter((a) => a.inv === x.id).reduce((s, a) => s + a.amt, 0), x.open, 'חשבונית ' + x.id); }
+    if (x.t === 'ir') { bal += x.gross - x.gross; assert.equal(x.open, 0); }
+    // החלטה 31: החזר כסף (cr.rf) = חובה שסוגרת את הזכות שנשארה מהזיכוי
+    const rf = x.t === 'cr' && x.rf ? x.rf.amt : 0;
+    if ((x.t === 'rc' && !x.void) || x.t === 'cr') { bal -= x.gross - rf; cr += x.open; assert.equal(x.gross - al.filter((a) => a.rc === x.id).reduce((s, a) => s + a.amt, 0) - rf, x.open, 'זכות ' + x.id); }
+    if (x.t === 'rc' && x.void) assert.equal(x.open, 0);
+    for (const k of ['gross', 'net', 'vat', 'open']) assert.ok(Number.isInteger(x[k]), k + ' שלם');
+  }
+  const c = await get(`b/${A}/cust/${cid}`);
+  const a = (c && c.ar) || { bal: 0, open: 0, cr: 0 };
+  assert.deepEqual({ bal: a.bal, open: a.open, cr: a.cr }, { bal, open, cr }, 'יתרה מחושבת מחדש = cust.ar');
+  assert.equal(bal, open - cr);
+  return a;
+}
+
 const ITEMS = [{ pid: 'pA', qty: 3, price: 89.9 }, { pid: 'pB', qty: 12, price: 6.25 }, { pid: 'pC', qty: 4, price: 5 }];
 const keep = (o, skip) => o.items.filter((x, i) => !skip.includes(i)).map((x) => Object.assign({ pid: x.pid, qty: x.qty, price: x.price }, x.from ? { from: x.from } : {}));
 // הזמנה של לקוח עסקי → אישור הזמנה (→ בטיפול) → ליקוט: pB חסר (להוריד), pC חסר (להזמין מספק – המסך מוריד אותו מההזמנה)
