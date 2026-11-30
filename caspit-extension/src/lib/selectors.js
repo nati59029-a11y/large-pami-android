@@ -753,7 +753,7 @@ const F_SKIP = 'header,nav,.navbar,.sidebar,#store-switch-field';
 const F_PERSON = /לקוח|עובד|קופאי|משתמש|סוכן|ספק|נציג|איש קשר|חבר|מועדון|אחראי|מנהל/;
 const F_BOX = 'fieldset,.form-group,.form-row,.modal-body,.modal-content,.card-body,.form,.input-group,[class*=form-]';
 // מילות פעולה של כפתורים בטופס (כמו screen) – שם עובד / משתמש על כפתור לא נכנס
-const F_ACT = new Set([...SCR_ACT, 'הוסף', 'הוספה', 'הוספת', 'חדש', 'הבא', 'הקודם', 'חזור', 'חזרה', 'שמירה', 'סגירה', 'מבצע', 'פריט', 'פריטים', 'next', 'back', 'save', 'cancel', 'add']);
+const F_ACT = new Set([...SCR_ACT, 'הוסף', 'הוספה', 'הוספת', 'חדש', 'הבא', 'הקודם', 'חזור', 'חזרה', 'שמירה', 'סגירה', 'מבצע', 'פריט', 'פריטים', 'מוצר', 'מוצרים', 'שורה', 'ברקוד', 'next', 'back', 'save', 'cancel', 'add']);
 const fFree = (el) => !(el.closest && (el.closest(DATA) || el.closest(F_SKIP)));
 function fFields(rootEl) {
   return all(rootEl, F_FIELD).filter((el) => {
@@ -766,14 +766,15 @@ function fFields(rootEl) {
 }
 // השורש של הטופס: חלון גלוי עם שדות (החיצוני, האחרון = העליון) · אחרת <form> גלוי עם הכי הרבה שדות · אחרת o.main / body (רק אם עברנו מסך – o.prev)
 function formRoot(doc, o, win) {
-  const dl = all(doc, DLG).filter((d) => visible(d) && fFields(d).some(visible));
+  // o.any (צפייה במבצע קיים, 0.1.26): גם חלון / מסך בלי שדות (תצוגה בלבד)
+  const dl = all(doc, DLG).filter((d) => visible(d) && (fFields(d).some(visible) || (o && o.any && own(d).length)));
   const outer = dl.filter((d) => !dl.some((x) => x !== d && x.contains(d)));
   if (outer.length) return { el: outer[outer.length - 1], kind: 'dialog' };
   const fm = all(doc, 'form').filter((f) => visible(f) && fFree(f)).map((f) => ({ f, n: fFields(f).filter(visible).length })).filter((x) => x.n).sort((a, b) => b.n - a.n);
   if (fm.length && (!o || !o.prev || String(win.location.hash || '') !== o.prev || o.inline)) return { el: fm[0].f, kind: 'form' };
   if (o && o.prev && win && String(win.location.hash || '') !== o.prev) {
     const m = (o.main && all(doc, o.main).find(visible)) || doc.body;
-    if (fFields(m).some(visible)) return { el: m, kind: 'page' };
+    if (fFields(m).some(visible) || (o.any && all(m, 'table,dl,.card,.form-group,label').some((x) => visible(x) && fFree(x)))) return { el: m, kind: 'page' };
   }
   return null;
 }
@@ -828,9 +829,30 @@ function formRead(doc, o, win) {
   out.tabs = uniq(vis(all(r, '[role=tab],.nav-tabs a,.nav-tabs li,.nav-link,.tab-title')), 15, 40);
   out.steps = uniq(leaf(vis(all(r, '.step,.steps li,.wizard-step,.stepper-item,[class*=step-title],[class*=step-label]'))), 12, 40);
   out.help = uniq(leaf(vis(all(r, 'small,.form-text,.help-block,.text-muted,.hint,[class*=help],.invalid-feedback,.alert,p,.note'))).filter((x) => own(x).length <= 120), 20, 120);
-  out.fields = fFields(r).slice(0, 120).map((el) => fDesc(doc, el));
+  const FE = fFields(r).slice(0, 120);
+  out.fields = FE.map((el) => fDesc(doc, el));
   out.btns = [...new Set(vis(all(r, 'button,[role=button],input[type=button],input[type=submit],a.btn')).map(act).filter(Boolean))].slice(0, 20); // רק מילות פעולה
-  out.tables = all(r, 'table,[role=grid]').slice(0, 4).map((t) => ({ rows: all(t, 'tr,[role=row]').filter((x) => x.querySelectorAll('td,[role=gridcell],[role=cell]').length).length, th: all(t, 'th,[role=columnheader]').slice(0, 20).map((x) => own(x).slice(0, 30)) }));
+  // טבלאות בטופס (למשל פריטים / ברקודים במבצע): כותרות, מספר שורות, ומ-3 השורות הראשונות רק סוג התא (בלי ערכים); לא טבלאות של הכותרת העליונה / התפריט
+  out.tables = all(r, 'table,[role=grid]').filter((t) => !(t.closest && t.closest(F_SKIP))).slice(0, 4).map((t) => {
+    const R = all(t, 'tr,[role=row]').filter((x) => x.querySelectorAll('td,[role=gridcell],[role=cell]').length);
+    return { vis: visible(t), rows: R.length, th: all(t, 'th,[role=columnheader]').slice(0, 20).map((x) => own(x).slice(0, 30)), kinds: R.slice(0, 3).map((x) => all(x, 'td,[role=gridcell],[role=cell]').slice(0, 20).map((c) => (c.querySelector('input,select,textarea') ? 'input' : cKind(own(c))))) };
+  });
+  // פריט / ברקוד בטופס (0.1.26): פקדים שהתווית / placeholder / שם שלהם מזכירים ברקוד / פריט / מוצר, וטבלאות שהכותרות שלהן מזכירות אותם
+  const IT = /ברקוד|פריט|מוצר|מק"ט|מקט|barcode|item|product|sku/i;
+  out.items = { fields: out.fields.filter((f) => IT.test([f.lbl, f.ph || '', f.name || '', f.id || ''].join(' '))).map((f) => Object.assign({ k: f.k, lbl: f.lbl }, f.ph ? { ph: f.ph } : {}, f.multi ? { multi: true } : {}, f.opts || f.optN != null ? { list: true } : {}, f.hid ? { hid: true } : {})), tables: out.tables.map((t, i) => (t.th.some((h) => IT.test(h)) ? i : -1)).filter((i) => i >= 0) };
+  // תאריכים (0.1.26): פקדי תאריך / שדות שהתווית שלהם תאריך / תוקף – סוג, תווית, placeholder, ותבנית הערך בלבד (כל ספרה → 9, למשל 99/99/9999), בלי הערך
+  const DT = /תאריך|תוקף|\b(from|to|start|end|date)\b/i;
+  out.dates = out.fields.map((f, i) => [f, FE[i]]).filter(([f]) => /^(date|datepicker|datetime-local|month)$/.test(f.k) || (DT.test(f.lbl + ' ' + (f.ph || '')) && !/^(checkbox|radio|select|multiselect)$/.test(f.k))).slice(0, 6)
+    .map(([f, el]) => { const v = String((el && el.value) || '').trim(); return Object.assign({ k: f.k, lbl: f.lbl }, f.ph ? { ph: f.ph } : {}, /^[\d\s./:-]{6,19}$/.test(v) ? { shape: v.replace(/\d/g, '9') } : {}); });
+  // ברקוד מול קוד פריט (0.1.26): כפתורי בחירה / רשימה עם שתי האפשרויות, שדות נפרדים, ועמודות בטבלאות
+  const BC = /ברקוד|barcode/i, IC = /קוד פריט|מק"ט|מקט|item code|sku/i, both = (t) => BC.test(t) || IC.test(t);
+  out.code = { radio: out.fields.filter((f) => f.k === 'radio' && both(f.lbl)).map((f) => Object.assign({ lbl: f.lbl }, f.grp ? { grp: f.grp } : {})),
+    select: out.fields.filter((f) => (f.opts || []).some((o) => BC.test(o)) && (f.opts || []).some((o) => IC.test(o))).map((f) => ({ lbl: f.lbl, opts: f.opts.filter(both) })),
+    barcode: out.fields.some((f) => !/^(radio|checkbox)$/.test(f.k) && BC.test(f.lbl + ' ' + (f.ph || ''))), itemCode: out.fields.some((f) => !/^(radio|checkbox)$/.test(f.k) && IC.test(f.lbl + ' ' + (f.ph || ''))),
+    cols: [...new Set(out.tables.flatMap((t) => t.th.filter(both)))] };
+  // כמה פריטים במבצע (0.1.26): טבלת פריטים, רשימה מרובה, וכפתור "הוסף פריט / שורה / +" – רק מתועד, לא נלחץ
+  const ADD = /^(\+|.*(הוסף|הוספת|add).*(פריט|מוצר|שורה|ברקוד|item|row|product).*)$/i;
+  out.multi = { tables: out.items.tables.length, multiField: out.items.fields.some((f) => f.multi), add: [...new Set(vis(all(r, 'button,[role=button],input[type=button],a.btn')).map((b) => { const t = (String(b.tagName).toLowerCase() === 'input' ? norm(b.value) : own(b)); return t === '+' ? '+' : ADD.test(t) ? act(b) : ''; }).filter(Boolean))].slice(0, 6) };
   return out;
 }
 // formTypes: לכל אפשרות ברשימת "סוג מבצע" (תווית שמכילה אחד מ-o.lbl) – בוחרים אותה (רק בתוך הטופס, בלי לשמור) וקוראים אילו פקדים נוספו / נעלמו.
@@ -869,6 +891,86 @@ async function formTypes(doc, o, ctx) {
   if (isSel && f0.el.isConnected && f0.el.value !== orig) setValue(f0.el, orig, W); // רק השדה המקורי חוזר לבחירה המקורית
   return out;
 }
-const api = { OPS, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan, formOpen, formRead, formTypes, F_SAVE };
+
+// סוג תא בלי הערך (כמו sanitize.js cellKind)
+function cKind(t) {
+  const x = norm(t);
+  if (!x) return 'empty';
+  if (/^\d{1,3}:\d{2}(:\d{2})?$/.test(x)) return 'time';
+  if (/^(?:\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?|\d{4}[./-]\d{1,2}[./-]\d{1,2})$/.test(x)) return 'date';
+  if (/^[-₪\s]*\d[\d,]*(?:\.\d+)?\s*[%₪]?$/.test(x)) return 'num';
+  return 'text';
+}
+// ---------- רשימת המבצעים הקיימים (0.1.26, היכרות – קריאה בלבד) ----------
+// הטבלה הראשית: כותרות (רק שלה), מספר שורות (בלי שורות פירוט), טבלאות פנימיות (פריטים / ברקודים לכל מבצע) – כמה, האם גלויות, הכותרות של הראשונה,
+// סוג התא בשורה הראשונה שלה; רכיבי הרחבה (aria-expanded / expand / toggle / +); צפייה (view) / עריכה (edit) בשורה; האם השורה נראית לחיצה. בלי טקסט של תאים
+const V_TXT = ['צפייה', 'צפיה', 'צפה', 'פרטים', 'הצג', 'הצגה', 'פתח', 'view', 'details', 'show'];
+const V_EYE = /(^|[\s_-])(fa-eye|eye|view|mdi-eye|bi-eye|icon-eye)([\s_-]|$)/i;
+const EDIT_RE = /עריכ|ערוך|\bedit\b/i;
+function plMain(doc) {
+  return all(doc, 'table').filter((t) => visible(t) && fFree(t.parentElement || t) && !(t.parentElement && t.parentElement.closest('table')) && t.querySelector('th')).map((t) => ({ t, n: all(t, 'tr').filter((r) => r.closest('table') === t && r.querySelector('td')).length })).sort((a, b) => b.n - a.n).map((x) => x.t)[0] || null;
+}
+const plRows = (t) => all(t, 'tr').filter((r) => r.closest('table') === t && r.querySelector('td') && !r.querySelector('table') && !(r.closest('thead')));
+// רכיב צפייה בשורה: טקסט / title / aria מתוך V_TXT, או אייקון עין – בלי מילה אסורה. מחזיר את הרכיב הלחיץ (button / a / role=button)
+function plView(row) {
+  for (const el of all(row, 'button,a,[role=button],i,span,svg')) {
+    const cl = el.closest('button,a,[role=button]') || el;
+    if (!row.contains(cl) || !visible(cl)) continue;
+    const t = norm(own(cl)).toLowerCase(), ti = norm((cl.getAttribute('title') || '') + ' ' + (cl.getAttribute('aria-label') || '')).toLowerCase();
+    const icon = [cl, ...all(cl, 'i,svg,span,use')].some((x) => V_EYE.test(String(typeof x.className === 'string' ? x.className : (x.className && x.className.baseVal) || '')) || /eye/i.test(String(x.getAttribute && (x.getAttribute('href') || x.getAttribute('xlink:href')) || '')));
+    const ok = V_TXT.includes(t) || V_TXT.some((w) => ti.split(/\s+/).includes(w)) || (icon && !t);
+    if (ok && !denied(cl) && !EDIT_RE.test(t + ' ' + ti)) return cl;
+  }
+  return null;
+}
+function promoList(doc) {
+  const t = plMain(doc);
+  if (!t) return { found: false };
+  const rows = plRows(t), sub = all(t, 'table');
+  const out = { found: true, th: all(t, 'th').filter((x) => x.closest('table') === t && !x.closest('tfoot')).slice(0, 20).map((x) => own(x).slice(0, 30)), rows: rows.length };
+  if (sub.length) {
+    const s0 = sub[0], r0 = all(s0, 'tr').find((r) => r.querySelector('td'));
+    out.sub = { n: sub.length, vis: sub.filter(visible).length, th: all(s0, 'th').slice(0, 15).map((x) => own(x).slice(0, 30)), rows: all(s0, 'tr').filter((r) => r.querySelector('td')).length, kinds: r0 ? all(r0, 'td').slice(0, 15).map((c) => cKind(own(c))) : [] };
+  }
+  out.expand = new Set([...all(t, '[aria-expanded],[class*=expand],[class*=toggle],[class*=collapse],[class*=details-control],[data-toggle]'), ...all(t, 'button,a,span').filter((x) => /^[+▸▶►⊕]$/.test(own(x)))].filter((x) => x.closest('table') === t)).size;
+  const r0 = rows[0];
+  if (r0) {
+    const v = plView(r0);
+    out.view = v ? { tag: String(v.tagName).toLowerCase(), css: cssPath(v), h: String(v.getAttribute('href') || '').replace(/\d+/g, '{n}').slice(0, 80) || undefined } : null;
+    out.edit = all(r0, 'button,a,[role=button]').some((b) => EDIT_RE.test(own(b) + ' ' + (b.getAttribute('title') || '') + ' ' + (b.getAttribute('aria-label') || '')));
+    let cs = ''; try { cs = (r0.ownerDocument.defaultView.getComputedStyle(r0) || {}).cursor || ''; } catch (e) { cs = ''; }
+    out.rowClick = cs === 'pointer' || r0.hasAttribute('onclick') || /^(button|link)$/.test(r0.getAttribute('role') || '') || r0.hasAttribute('data-href');
+  }
+  return out;
+}
+// פתיחת מבצע קיים לצפייה (0.1.26): רק בשורה הראשונה, רק כשאין טופס / חלון פתוח. קודם רכיב צפייה (plView; קישור #/ → ה-hash בלבד, ה-SW מנווט),
+// אחרת – אם השורה נראית לחיצה (rowClick) – לחיצה על תא טקסט בלי כפתורים / שדות / קישורים ובלי מילה אסורה. אם יש רק "עריכה" – בלי לחיצה (edit)
+function promoView(doc, o, win) {
+  if (o && o.at && !String((win && win.location.hash) || '').startsWith(o.at)) return { err: 'wrong-hash' };
+  if (formRoot(doc, { inline: true }, win)) return { err: 'form-open' };
+  const L = promoList(doc);
+  if (!L.found || !L.rows) return { err: 'no-rows' };
+  const t = plMain(doc), r0 = plRows(t)[0], v = plView(r0), out = { edit: !!L.edit };
+  if (v) {
+    out.how = 'view'; out.el = { tag: String(v.tagName).toLowerCase(), css: cssPath(v) };
+    if (v.closest('form') || v.closest(DLG)) { out.err = 'in-form'; return out; }
+    if (String(v.tagName).toLowerCase() === 'a') {
+      const h = String(v.getAttribute('href') || '').trim(), m = /^(?:\/bo\/?)?(#\/.*)$/.exec(h);
+      if (m && deniedLink(m[1].replace(/\b(view|show|details)\b/gi, ' ').replace(/\d+/g, ' '))) { out.err = 'bad-hash'; return out; }
+      if (m) { out.link = m[1].slice(0, 120); return out; }
+      if (h && h !== '#' && !/^javascript:/i.test(h)) { out.err = 'bad-href'; return out; }
+    }
+    const ty = String(v.getAttribute('type') || '').toLowerCase();
+    if (ty === 'submit') { out.err = 'submit'; return out; }
+    v.click(); out.done = true; return out;
+  }
+  if (L.rowClick) {
+    const c = all(r0, 'td').find((x) => visible(x) && own(x) && !x.querySelector('button,a,input,select,textarea,[role=button]') && !deniedLink(own(x)));
+    if (c) { out.how = 'row'; c.click(); out.done = true; return out; }
+  }
+  out.how = L.edit ? 'edit-only' : 'none';
+  return out;
+}
+const api = { OPS, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan, formOpen, formRead, formTypes, F_SAVE, promoList, promoView };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSel = api;
 })(typeof self !== 'undefined' ? self : this);

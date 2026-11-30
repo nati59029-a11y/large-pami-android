@@ -626,3 +626,47 @@ test('formRead / formTypes (תיקוני בודק סבב 1): בלי הכותרת
   assert.deepEqual(t.by.map((x) => [x.opt, x.err || '']), [['א', ''], ['ב', 'moved']], JSON.stringify(t));
   assert.equal(await page.evaluate(() => document.getElementById('t2').value), 'x', 'לשדה האחר לא הוזן ערך');
 });
+
+test('selectors.json (0.1.26): promo-view – אחרי promo-form, רק צפייה, יציאה לכתובת ב-/bo', () => {
+  const i = SEL.disc.findIndex((x) => x.name === 'promo-view'), p = SEL.disc[i];
+  assert.equal(SEL.disc[i - 1].name, 'promo-form');
+  assert.deepEqual(p.find, ['מבצעים']); assert.equal(p.flow, undefined); assert.equal(p.form, undefined);
+  assert.ok(/^#\/[\w-]+$/.test(p.view.exit));
+});
+
+test('promoList / promoView (0.1.26): עין בשורה הראשונה נלחצת; רק "עריכה" – בלי לחיצה; שורה לחיצה – תא טקסט; טופס פתוח – כלום; טבלה פנימית מוסתרת בלי ערכים', async () => {
+  const run = (rows, extra) => page.setContent('<!doctype html><body>' + (extra || '') + '<table><thead><tr><th>שם מבצע</th><th>פעולות</th></tr></thead><tbody>' + rows + '</tbody></table><script>window.ev=[];document.addEventListener("click",(e)=>{ev.push(e.target.id||e.target.tagName);e.preventDefault()},true)</script></body>')
+    .then(() => page.addScriptTag({ content: SRC })).then(() => page.evaluate(() => ({ L: window.CxSel.promoList(document), r: window.CxSel.promoView(document, {}, window), ev: window.ev })));
+  const sub = '<tr class="d" style="display:none"><td colspan="2"><table><tr><th>ברקוד</th></tr><tr><td>7290000000017</td></tr></table></td></tr>';
+  let x = await run('<tr><td>קולה סודי</td><td><button id="e1">עריכה</button><button id="v1" title="צפייה"><i class="fa fa-eye"></i></button></td></tr>' + sub + '<tr><td>ב</td><td><button id="v2" title="צפייה"><i class="fa fa-eye"></i></button></td></tr>');
+  assert.deepEqual([x.L.rows, x.L.sub, x.L.edit], [2, { n: 1, vis: 0, th: ['ברקוד'], rows: 1, kinds: ['num'] }, true]);
+  assert.deepEqual([x.r.how, x.r.done, x.ev], ['view', true, ['v1']], 'רק העין בשורה הראשונה');
+  assert.ok(!JSON.stringify(x.L).includes('קולה') && !JSON.stringify(x.L).includes('7290'));
+  x = await run('<tr><td>א</td><td><button id="e1">עריכה</button><button id="d1">מחיקה</button></td></tr>');
+  assert.deepEqual([x.r.how, x.r.edit, x.r.done, x.ev], ['edit-only', true, undefined, []], 'רק עריכה – בלי לחיצה');
+  x = await run('<tr style="cursor:pointer"><td id="c1">מבצע חורף</td><td><button id="e1">עריכה</button></td></tr>');
+  assert.deepEqual([x.r.how, x.ev], ['row', ['c1']], 'שורה לחיצה – תא הטקסט, לא הכפתור');
+  x = await run('<tr style="cursor:pointer"><td id="c1">מבצע חדש</td><td><button id="e1">עריכה</button></td></tr>');
+  assert.deepEqual([x.r.how, x.ev], ['edit-only', []], 'תא עם מילה אסורה – לא');
+  x = await run('<tr><td>א</td><td><a id="v1" href="#/promotions/5/view" title="פרטים"><i class="fa fa-eye"></i></a></td></tr>');
+  assert.deepEqual([x.r.link, x.ev], ['#/promotions/5/view', []], 'קישור – ה-hash בלבד');
+  x = await run('<tr><td>א</td><td><a id="v1" href="#/promotions/5/delete" title="צפייה"><i class="fa fa-eye"></i></a></td></tr>');
+  assert.deepEqual([x.r.err, x.ev], ['bad-hash', []]);
+  x = await run('<tr><td>א</td><td><button id="v1" title="צפייה"><i class="fa fa-eye"></i></button></td></tr>', '<div class="modal show" role="dialog"><input id="q"></div>');
+  assert.deepEqual([x.r.err, x.ev], ['form-open', []]);
+});
+
+test('formRead (0.1.26): תאריכים – רק תבנית; בחירה בין ברקוד לקוד פריט ברשימה; "+" להוספת שורה – מתועד, לא נלחץ', async () => {
+  await page.setContent(`<!doctype html><body><form><div class="form-group"><label for="d1">מתאריך</label><input id="d1" type="date" value="2026-12-01"></div>
+<div class="form-group"><label for="d2">תוקף עד</label><input id="d2" value="31/12/2026 23:59"></div>
+<div class="form-group"><label for="by">חיפוש לפי</label><select id="by"><option>ברקוד</option><option>קוד פריט</option><option>שם</option></select></div>
+<div class="form-group"><label for="ic">קוד פריט</label><input id="ic"></div><button type="button" id="plus">+</button><button type="button" id="ar">הוספת שורה - משה</button></form>
+<script>window.ev=[];document.addEventListener('click',(e)=>ev.push(e.target.id),true)</script></body>`);
+  await page.addScriptTag({ content: SRC });
+  const r = await page.evaluate(() => window.CxSel.formRead(document, { prev: '#/x' }, window));
+  assert.deepEqual(r.dates, [{ k: 'date', lbl: 'מתאריך', shape: '9999-99-99' }, { k: 'text', lbl: 'תוקף עד', shape: '99/99/9999 99:99' }]);
+  assert.deepEqual(r.code, { radio: [], select: [{ lbl: 'חיפוש לפי', opts: ['ברקוד', 'קוד פריט'] }], barcode: false, itemCode: true, cols: [] });
+  assert.deepEqual(r.multi.add, ['+', 'הוספת שורה'], 'בלי שם על הכפתור');
+  assert.ok(!JSON.stringify(r).includes('2026') && !JSON.stringify(r).includes('משה'));
+  assert.deepEqual(await page.evaluate(() => window.ev), []);
+});

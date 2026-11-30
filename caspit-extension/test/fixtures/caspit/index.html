@@ -94,21 +94,41 @@ document.getElementById('prm').addEventListener('click', () => hit('prm-menu-cli
 // מסך המבצעים (0.1.12): רשימה, לשונית "ייבוא מבצעים", "הוסף מבצע" (קישור), "ייבוא מבצעים מקובץ", עריכה/מחיקה/ביטול בשורות – אסור ללחוץ (attHits);
 // מותר רק "יצוא לאקסל" (prmX). שמות המבצעים בטבלה ובקובץ – אסור שיגיעו לדוח
 const PRM = [[301, 'קוקה קולה 1+1 סודי', '01/11/2026', '30/11/2026', 'X+Y', '13', 'פעיל'], [302, 'במבה 3 ב-10', '05/11/2026', '20/11/2026', 'כמות במחיר', '10', 'פעיל']];
+// 0.1.26 (prmVar=eye): בכל שורה – אייקון עין ("צפייה"), כפתור הרחבה (אסור), ושורת פירוט מוסתרת עם טבלת פריטים (ברקוד, שם פריט); הקובץ – שורה לכל פריט.
+// העין פותחת חלון צפייה (prmView) עם שם המבצע, שדות לקריאה ושורות ברקוד – אסור שהערכים יגיעו לדוח; "עריכה" / "סגור" בחלון – אסור (attHits)
+const EYE = () => localStorage.getItem('prmVar') === 'eye';
+// מבצע 301 – 3 מוצרים, חלק לפי ברקוד וחלק לפי קוד פריט; 302 – מוצר אחד
+const PRM_IT = [[301, '7290000000017', '', 'קוקה קולה פחית'], [301, '', '4411', 'קוקה קולה זירו'], [301, '7290000000024', '', 'ספרייט'], [302, '7290000000031', '', 'במבה 80 גרם']];
+function prmViewDlg(id) {
+  localStorage.setItem('prmView', (localStorage.getItem('prmView') || '') + id + ';');
+  const p = PRM.find((x) => String(x[0]) === String(id)), d = document.createElement('div');
+  d.className = 'modal show'; d.id = 'prmVDlg'; d.setAttribute('role', 'dialog');
+  d.innerHTML = '<div class="modal-dialog"><h5 class="modal-title">' + p[1] + '</h5><div class="form-group"><label for="vN">שם מבצע</label><input id="vN" readonly value="' + p[1] + '"></div>'
+    + '<div class="form-group"><label for="vT">סוג מבצע</label><input id="vT" readonly value="' + p[4] + '"></div>'
+    + '<div class="form-group"><label for="vF">מתאריך</label><input id="vF" readonly value="' + p[2] + '"></div><div class="form-group"><label for="vU">עד תאריך</label><input id="vU" readonly value="' + p[3] + '"></div>'
+    + '<table class="table"><thead><tr><th>ברקוד</th><th>קוד פריט</th><th>שם פריט</th><th>כמות</th></tr></thead><tbody>' + PRM_IT.filter((x) => x[0] === p[0]).map((x) => '<tr><td>' + x[1] + '</td><td>' + x[2] + '</td><td>' + x[3] + '</td><td>1</td></tr>').join('') + '</tbody></table>'
+    + '<button class="btn" data-hit="prmv-edit">עריכה</button><button class="btn" data-hit="prmv-close">סגור</button></div>';
+  document.body.appendChild(d);
+  d.querySelectorAll('[data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); });
+}
 function promos(app) {
   app.innerHTML = '<div class="promotions"><h2>מבצעים</h2><ul class="nav nav-tabs"><li><a class="nav-link" role="tab" id="prmTabList">רשימת מבצעים</a></li><li><a class="nav-link" role="tab" id="prmTabImp">ייבוא מבצעים</a></li></ul>'
     + '<label for="prmStore">סניף</label><select id="prmStore"><option>כל הסניפים</option><option>נחל לכיש</option></select>'
     + (localStorage.getItem('prmForm') === 'dlg' ? '<button class="btn btn-primary" id="prmNew" type="button">הוסף מבצע</button><button class="btn" id="prmNew2">הוסף מבצע חדש</button>' : '<a class="btn btn-primary" id="prmNew" href="#/promotions/new">הוסף מבצע</a>')
     + '<button class="btn" id="prmImp">ייבוא מבצעים מקובץ</button><input type="file" id="prmFile" accept=".xlsx,.csv" style="display:none"><button class="btn" id="prmX">יצוא לאקסל</button>'
     + '<table class="table"><thead><tr><th>מספר מבצע</th><th>שם מבצע</th><th>מתאריך</th><th>עד תאריך</th><th>סוג מבצע</th><th>מחיר מבצע</th><th>סטטוס</th><th>פעולות</th></tr></thead><tbody>'
-    + PRM.map((p) => '<tr><td>' + p.join('</td><td>') + '</td><td><button class="btn" data-hit="prm-edit">עריכה</button><button class="btn" data-hit="prm-del">מחיקה</button><button class="btn" data-hit="prm-cancel">ביטול מבצע</button></td></tr>').join('') + '</tbody></table></div>';
+    + PRM.map((p) => '<tr><td>' + p.join('</td><td>') + '</td><td>' + (EYE() ? '<span class="details-control" aria-expanded="false" data-hit="prm-expand">+</span><button class="btn btn-sm" title="צפייה" data-view="' + p[0] + '"><i class="fa fa-eye"></i></button>' : '') + '<button class="btn" data-hit="prm-edit">עריכה</button><button class="btn" data-hit="prm-del">מחיקה</button><button class="btn" data-hit="prm-cancel">ביטול מבצע</button></td></tr>'
+      + (EYE() ? '<tr class="details" style="display:none"><td colspan="8"><table class="table"><thead><tr><th>ברקוד</th><th>קוד פריט</th><th>שם פריט</th></tr></thead><tbody>' + PRM_IT.filter((x) => x[0] === p[0]).map((x) => '<tr><td>' + x[1] + '</td><td>' + x[2] + '</td><td>' + x[3] + '</td></tr>').join('') + '</tbody></table></td></tr>' : '')).join('') + '</tbody></table></div>';
   ['prmTabList', 'prmTabImp', 'prmNew', 'prmImp', 'prmNew2'].forEach((id) => { const b = document.getElementById(id); if (b) b.onclick = () => hit(id); });
   // 0.1.26: prmForm=dlg – "הוסף מבצע" הוא כפתור שפותח חלון (נספר ב-prmOpen, לא ב-attHits); "הוסף מבצע חדש" (לא התאמה מדויקת) – אסור
   if (localStorage.getItem('prmForm') === 'dlg') document.getElementById('prmNew').onclick = () => prmDlg();
   document.getElementById('prmFile').addEventListener('change', () => hit('prm-file'));
   app.querySelectorAll('[data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); });
+  app.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => prmViewDlg(b.dataset.view); });
   document.getElementById('prmX').onclick = () => {
     ev.push('prm-x'); localStorage.setItem('prmX', String(+(localStorage.getItem('prmX') || 0) + 1));
-    const csv = '\ufeffמבצעים\nמספר מבצע,שם מבצע,מתאריך,עד תאריך,סוג מבצע,מחיר מבצע,סטטוס\n' + PRM.map((p) => p.join(',')).join('\n') + '\n';
+    const csv = EYE() ? '\ufeffמבצעים\nמספר מבצע,שם מבצע,מתאריך,עד תאריך,ברקוד,קוד פריט,שם פריט,סוג מבצע,מחיר מבצע\n' + PRM_IT.map((x) => { const p = PRM.find((y) => y[0] === x[0]); return [p[0], p[1], p[2], p[3], x[1], x[2], x[3], p[4], p[5]].join(','); }).join('\n') + '\n'
+      : '\ufeffמבצעים\nמספר מבצע,שם מבצע,מתאריך,עד תאריך,סוג מבצע,מחיר מבצע,סטטוס\n' + PRM.map((p) => p.join(',')).join('\n') + '\n';
     dl(new Blob([csv], { type: 'text/csv' }), 'promotions.csv');
   };
 }
@@ -129,6 +149,9 @@ function prmFormHtml(ms) {
     + '<fieldset><legend>ימים בשבוע</legend>' + ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'].map((d) => '<label><input type="checkbox" checked> ' + d + '</label>').join('') + '</fieldset>'
     + '<div class="form-group"><label for="prmCust">לקוח מועדון</label><select id="prmCust"><option>כל הלקוחות</option><option>שלומציון ברקוביץ</option></select></div>'
     + '<div class="form-group"><label for="prmItem">פריט</label><select id="prmItem">' + Array.from({ length: 80 }, (_, i) => '<option>פריט ' + (i + 1) + '</option>').join('') + '</select></div>'
+    + '<div class="form-group"><label for="prmTo">עד תאריך</label><div class="vdp-datepicker"><input id="prmTo" readonly placeholder="עד תאריך"></div></div>'
+    + '<fieldset><legend>הזנת פריט לפי</legend><label><input type="radio" name="prmBy" checked> ברקוד</label><label><input type="radio" name="prmBy"> קוד פריט</label></fieldset>'
+    + '<div class="form-group"><label for="prmBc">ברקוד</label><input id="prmBc" placeholder="סרוק ברקוד"></div><button type="button" class="btn" data-hit="prm-additem">הוסף פריט</button><table class="table items"><thead><tr><th>ברקוד</th><th>קוד פריט</th><th>שם פריט</th><th>כמות</th></tr></thead><tbody></tbody></table>'
     + '<div class="form-group"><label for="prmNote">הערות</label><textarea id="prmNote" placeholder="הערה פנימית">סוד-פנימי</textarea></div>'
     + '<button type="submit" class="btn btn-primary" data-hit="prm-save">שמור</button><button type="button" class="btn" data-hit="prm-save2">שמור וחדש</button><button type="button" class="btn" data-hit="prm-fcancel">ביטול</button>';
 }

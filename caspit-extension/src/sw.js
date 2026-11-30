@@ -1690,6 +1690,44 @@ async function promoForm(tab, pg, l, links, keepNet) {
     if (opened) page.exit = await formExit(tab, F.exit || '#/catalogs', list, keepNet);
   }
 }
+// צפייה במבצע קיים (0.1.26, היכרות – קריאה בלבד): רק רכיב צפייה (צפייה / פרטים / הצג / אייקון עין, בלי מילה אסורה) בשורה הראשונה, או לחיצה על תא טקסט
+// בשורה שנראית לחיצה (selectors.js promoView). אם יש רק "עריכה" – בלי לחיצה. קריאה ב-formRead (any: גם תצוגה בלי שדות), כותרות / טקסטים רק דרך
+// הרשימה הלבנה (hdrStrict – שם המבצע לא יוצא), טבלת הפריטים: כותרות, מספר שורות וסוג תא. יציאה – formExit (ניווט בכתובת מלאה)
+const promoViewIn = (o, guard) => (self.CxSel.onPath(window, guard) ? self.CxSel.promoView(document, o, window) : { wrong: true });
+const promoListIn = (guard) => (self.CxSel.onPath(window, guard) ? self.CxSel.promoList(document) : { wrong: true });
+const strictL = (L) => (Array.isArray(L) ? S.hdrStrict(L) || [] : []);
+async function promoViewPg(tab, pg, l, keepNet) {
+  const V = pg.view || {}, list = l.h, nh = (h) => String(h || '').replace(/\d+/g, '{n}').slice(0, 80);
+  const page = { name: pg.name, ok: false, list: nh(list) };
+  const o = (await inIso(tab, promoViewIn, [{ at: list }, GUARD])) || {};
+  if (o.wrong) throw wrongPage();
+  page.open = Object.assign({ how: o.how || 'none', edit: !!o.edit }, o.el ? { tag: o.el.tag, css: o.el.css } : {}, o.link ? { h: nh(o.link) } : {}, o.err ? { err: o.err } : {});
+  let opened = false;
+  try {
+    if (o.link) { if (!HASH_RE.test(o.link)) page.open.err = 'bad-hash'; else opened = await navTo(tab, o.link, false, 2500); } else opened = !!o.done;
+    if (!opened) { page.ok = !o.err; return page; }
+    let r = null;
+    for (const end = Date.now() + (V.ms || 8000); ;) {
+      await guardBo(tab);
+      r = (await inIso(tab, formReadIn, [{ prev: list, any: true, main: V.main || '' }, GUARD])) || {};
+      if (r.wrong) throw wrongPage();
+      if (r.root || Date.now() > end) break;
+      await sleep(500);
+    }
+    if (!r.root) { page.open.err = 'no-view'; return page; }
+    page.hash = nh(await inIso(tab, () => location.hash));
+    r.heads = strictL(r.heads); r.tabs = strictL(r.tabs); r.steps = strictL(r.steps); r.help = strictL(r.help);
+    r.tables = (r.tables || []).map((t) => Object.assign({}, t, { th: strictL(t.th) }));
+    r.fields = (r.fields || []).map((f) => Object.assign({}, f, { lbl: S.hdrCell(f.lbl) }, f.ph ? { ph: S.hdrCell(f.ph) } : {}));
+    r.dates = (r.dates || []).map((f) => Object.assign({}, f, { lbl: S.hdrCell(f.lbl) }, f.ph ? { ph: S.hdrCell(f.ph) } : {}));
+    if (r.code) { r.code.radio = (r.code.radio || []).map((x) => ({ lbl: S.hdrCell(x.lbl), grp: x.grp ? S.hdrCell(x.grp) : undefined })); r.code.cols = strictL(r.code.cols); }
+    page.form = r;
+    page.ok = true;
+    return page;
+  } finally {
+    if (opened) page.exit = await formExit(tab, V.exit || '#/catalogs', list, keepNet);
+  }
+}
 async function formExit(tab, exit, list, keepNet) {
   const out = { h: exit };
   out.nav = await navTo(tab, exit, false, 2500);
@@ -1763,6 +1801,11 @@ async function runDisc() {
       await guardBo(tab);
       // בחירת סניף (0.1.12): בכל מסך, לפני כל צעד – רק קריאה (בלי select, בלי click, בלי פוקוס על הפקד)
       await branchAdd(tab, rep.branch, pg, S0.branch);
+      if (pg.view) {
+        // 0.1.26: מבצע קיים – צפייה בלבד (promoViewPg)
+        rep.pages.push(await promoViewPg(tab, pg, l || { h: pg.hash || '' }, async () => { net0 = net0.concat((await inMain(tab, () => window.__cxHook && window.__cxHook.netLog()).catch(() => null)) || []); }));
+        continue;
+      }
       if (pg.form) {
         // 0.1.26: טופס "הוסף מבצע" – לחיצה אחת, קריאה, ויציאה בניווט (promoForm). יומן הרשת נשמר אם הלשונית נטענת מחדש
         rep.pages.push(await promoForm(tab, pg, l || { h: pg.hash || '' }, links, async () => { net0 = net0.concat((await inMain(tab, () => window.__cxHook && window.__cxHook.netLog()).catch(() => null)) || []); }));
@@ -1850,6 +1893,15 @@ async function runDisc() {
         if (r.scr && Array.isArray(r.scr.tables)) r.scr.tables = r.scr.tables.map((t) => Object.assign({}, t, { th: safeHeads([t.th])[0] || [] }));
         page.scr = r.scr;
         if (pg.promo && r.scr && Array.isArray(r.scr.tables)) page.rows = r.scr.tables.filter((t) => t.vis).map((t) => t.rows); // 0.1.26: מספר שורות ברשימה (בלי התוכן)
+        if (pg.promo) {
+          // 0.1.26: מבנה הרשימה – ברקוד / פריט לכל מבצע? טבלה פנימית / הרחבה, צפייה / עריכה בשורה; והשוואה לקובץ היצוא (שורה לכל פריט?) – בלי ערכים
+          const PL = (await inIso(tab, promoListIn, [GUARD])) || {};
+          if (PL.wrong) throw wrongPage();
+          const isDt = (h) => /תאריך|תוקף/.test(String(h));
+          page.list = PL.found ? Object.assign({ th: strictL(PL.th), dates: strictL(PL.th).filter(isDt), rows: PL.rows, expand: PL.expand || 0, view: PL.view || null, edit: !!PL.edit, rowClick: !!PL.rowClick }, PL.sub ? { sub: Object.assign({}, PL.sub, { th: strictL(PL.sub.th) }) } : {}) : { found: false };
+          const fl = rep.files.find((x) => x.page === pg.name && !x.none);
+          if (fl && fl.hi >= 0) page.cmp = { file: Math.max(0, fl.rows - fl.hi - 1), list: PL.rows || 0, cols: (fl.hdr || []).filter((h) => /ברקוד|פריט|מוצר|מק"ט|מקט/.test(String(h))), dates: (fl.hdr || []).filter(isDt) };
+        }
         if (pg.pay) {
           // 0.1.13: רשימות בחירה קצרות (סוג דוח, קופה, סניף, אמצעי תשלום…) – רק תווית מוכרת ולא של אנשים / לקוחות; בלי לפתוח (sanitize.js listSafe)
           const L = (await inIso(tab, (g) => (self.CxSel.onPath(window, g) ? self.CxSel.lists(document) : { wrong: true }), [GUARD])) || [];

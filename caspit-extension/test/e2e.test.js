@@ -315,6 +315,13 @@ function assertPromoForm(pf, kind, tk) {
   assert.deepEqual([fd('פריט').optN, fd('פריט').opts], [80, undefined], 'מעל 60 אפשרויות – רק המספר');
   assert.equal(fd('הערות').ph, 'הערה פנימית');
   for (const b of ['שמור', 'שמור וחדש', 'ביטול']) assert.ok(F.btns.includes(b), 'הכפתור מתועד (לא נלחץ): ' + b);
+  // 0.1.26: ברקוד / פריט בטופס – שדה הסריקה, רשימת הפריטים, וטבלת הפריטים (כותרות, בלי שורות)
+  assert.deepEqual(F.items.fields.map((f) => [f.lbl, f.k, !!f.list]).sort(), [['ברקוד', 'radio', false], ['ברקוד', 'text', false], ['פריט', 'select', true], ['קוד פריט', 'radio', false]], JSON.stringify(F.items));
+  assert.deepEqual(F.items.tables.map((i) => [F.tables[i].th, F.tables[i].rows]), [[['ברקוד', 'קוד פריט', 'שם פריט', 'כמות'], 0]]);
+  // תאריכים (תבנית בלבד), בחירה בין ברקוד לקוד פריט, ומוצרים מרובים ("הוסף פריט" – מתועד, לא נלחץ)
+  assert.deepEqual(F.dates, [{ k: 'datepicker', lbl: 'מתאריך', shape: '99/99/9999' }, { k: 'datepicker', lbl: 'עד תאריך', ph: 'עד תאריך' }], JSON.stringify(F.dates));
+  assert.deepEqual(F.code, { radio: [{ lbl: 'ברקוד', grp: 'הזנת פריט לפי' }, { lbl: 'קוד פריט', grp: 'הזנת פריט לפי' }], select: [], barcode: true, itemCode: false, cols: ['ברקוד', 'קוד פריט'] });
+  assert.deepEqual(F.multi, { tables: 1, multiField: false, add: ['הוסף פריט'] });
   const T = pf.types;
   assert.equal(T.kind, tk); assert.equal(T.lbl, 'סוג מבצע');
   const by = Object.fromEntries(T.by.map((x) => [x.opt, x.add.map((f) => [f.lbl, f.k, !!f.req])]));
@@ -336,7 +343,7 @@ test('מצב היכרות: דוח מסונן, עד 1MB, בלי סודות שתו
   assert.ok(s.disc.size <= 1024 * 1024);
   const HKP = ['hk-customers', 'hk-reports', 'hk-cust-reports', 'hk-sales-lines', 'hk-sales-total', 'hk-monthly', 'hk-merakez', 'hk-shipments', 'hk-sales-all'];
   const PAY = ['pay-reports', 'pay-hos', 'pay-rikuz', 'pay-cat', 'pay-x'];
-  assert.deepEqual(rep.pages.map((p) => p.name), ['catalogs', 'csv-imports', 'sales', 'employees', 'emp-hours', ...HKP, 'imp-screen', 'promos', 'promo-form', ...PAY]);
+  assert.deepEqual(rep.pages.map((p) => p.name), ['catalogs', 'csv-imports', 'sales', 'employees', 'emp-hours', ...HKP, 'imp-screen', 'promos', 'promo-form', 'promo-view', ...PAY]);
   // 0.1.13 דוחות אמצעי תשלום לפי hash ישיר; רק "יצוא לאקסל" נלחץ (רק ב-payment-reports יש)
   const p1 = rep.pages.find((p) => p.name === 'pay-reports'), p2 = rep.pages.find((p) => p.name === 'pay-x');
   assert.deepEqual(rep.pages.filter((p) => PAY.includes(p.name)).map((p) => p.hash), ['#/payment-reports', '#/payment-report-hos', '#/rikuz-reports', '#/payments-by-categories-reports', '#/xreports']);
@@ -402,6 +409,12 @@ test('מצב היכרות: דוח מסונן, עד 1MB, בלי סודות שתו
   assert.equal(await caspitPage().evaluate(() => localStorage.getItem('prmX')), '1', '"יצוא לאקסל" נלחץ פעם אחת');
   for (const nm of ['קוקה קולה', 'במבה', 'X+Y', '30/11/2026']) assert.ok(!txt.includes(nm), 'תוכן מבצע בדוח: ' + nm);
   assert.deepEqual(pr.rows, [2], '0.1.26: מספר השורות ברשימת המבצעים');
+  // 0.1.26: מבנה הרשימה – בלי טבלה פנימית / הרחבה / צפייה; יש רק "עריכה"; הקובץ – שורה לכל מבצע, בלי עמודת ברקוד
+  assert.deepEqual(pr.list, { th: ['מספר מבצע', 'שם מבצע', 'מתאריך', 'עד תאריך', 'סוג מבצע', 'מחיר מבצע', 'סטטוס', 'פעולות'], dates: ['מתאריך', 'עד תאריך'], rows: 2, expand: 0, view: null, edit: true, rowClick: false });
+  assert.deepEqual(pr.cmp, { file: 2, list: 2, cols: [], dates: ['מתאריך', 'עד תאריך'] });
+  // 0.1.26 צפייה במבצע קיים: יש רק "עריכה" → בלי לחיצה (attHits ריק), בלי יציאה
+  const pv = rep.pages.find((p) => p.name === 'promo-view');
+  assert.deepEqual([pv.ok, pv.open, pv.exit], [true, { how: 'edit-only', edit: true }, undefined], JSON.stringify(pv));
   // 0.1.26 טופס "הוסף מבצע" בדף (קישור #/promotions/new): ניווט בכתובת מלאה (בלי לחיצה), קריאת הטופס, כל סוגי המבצע, יציאה בניווט – בלי שמירה
   const pf2 = rep.pages.find((p) => p.name === 'promo-form');
   assertPromoForm(pf2, 'form', 'select');
@@ -568,6 +581,45 @@ test('0.1.26 טופס "הוסף מבצע" בחלון (כפתור, vue-multiselec
   } finally {
     await sw.evaluate(async () => { const S = await self.__cxTest.sel(); S.disc = self.__keep.disc; if (self.__keep.br) S.discBranch = self.__keep.br; });
     await caspitPage().evaluate(() => localStorage.removeItem('prmForm'));
+    await pop.close();
+  }
+});
+
+test('0.1.26 מבצע קיים בצפייה (אייקון עין), טבלת פריטים מוסתרת ברשימה, קובץ עם שורה לכל ברקוד – בלי ערכים, בלי "עריכה" / "סגור" / הרחבה', async () => {
+  const cp = caspitPage();
+  await cp.evaluate(() => { localStorage.setItem('prmVar', 'eye'); ['prmView', 'attHits', 'prmX'].forEach((k) => localStorage.removeItem(k)); });
+  await sw.evaluate(async () => { const S = await self.__cxTest.sel(); self.__keep = { disc: S.disc, br: S.discBranch }; S.disc = S.disc.filter((p) => p.name === 'promos' || p.name === 'promo-view'); delete S.discBranch; });
+  const pop = await ctx.newPage();
+  try {
+    await pop.goto(`chrome-extension://${EXT_ID}/popup.html`);
+    const t0 = Date.now();
+    await pop.click('#disc');
+    const s = await waitFor(async () => { const x = await store(); return x.discSt && x.discSt.st !== 'run' && x.discSt.at >= t0 && x.disc ? x : null; }, 180e3, 'discovery');
+    assert.equal(s.discSt.st, 'ok', JSON.stringify(s.disc.rep.err));
+    const rep = s.disc.rep, pr = rep.pages.find((p) => p.name === 'promos'), pv = rep.pages.find((p) => p.name === 'promo-view');
+    const L = pr.list;
+    assert.deepEqual([L.rows, L.expand, L.edit, L.view.tag], [2, 2, true, 'button'], JSON.stringify(L));
+    assert.deepEqual(L.sub, { n: 2, vis: 0, th: ['ברקוד', 'קוד פריט', 'שם פריט'], rows: 3, kinds: ['num', 'empty', 'text'] });
+    assert.deepEqual(pr.cmp, { file: 4, list: 2, cols: ['ברקוד', 'קוד פריט', 'שם פריט'], dates: ['מתאריך', 'עד תאריך'] }, 'שורה לכל מוצר בקובץ (3 + 1)');
+    assert.deepEqual([pv.ok, pv.open.how, pv.open.tag], [true, 'view', 'button'], JSON.stringify(pv));
+    const F = pv.form;
+    assert.equal(F.root.kind, 'dialog');
+    assert.deepEqual(F.heads, ['?'], 'שם המבצע בכותרת לא יוצא');
+    assert.deepEqual(F.fields.map((f) => f.lbl), ['שם מבצע', 'סוג מבצע', 'מתאריך', 'עד תאריך']);
+    // מבצע עם 3 מוצרים – שניים לפי ברקוד ואחד לפי קוד פריט; תאריכים – רק התבנית
+    assert.deepEqual([F.tables[0].th, F.tables[0].rows, F.tables[0].kinds], [['ברקוד', 'קוד פריט', 'שם פריט', 'כמות'], 3, [['num', 'empty', 'text', 'num'], ['empty', 'num', 'text', 'num'], ['num', 'empty', 'text', 'num']]]);
+    assert.deepEqual(F.dates, [{ k: 'text', lbl: 'מתאריך', shape: '99/99/9999' }, { k: 'text', lbl: 'עד תאריך', shape: '99/99/9999' }]);
+    assert.deepEqual([F.code.cols, F.multi.tables], [['ברקוד', 'קוד פריט'], 1]);
+    assert.deepEqual(F.items.tables, [0]);
+    assert.deepEqual(pv.exit, { h: '#/catalogs', nav: true, open: false, reload: true });
+    const txt = JSON.stringify([pr, pv]);
+    for (const x of ['קוקה', 'במבה', 'ספרייט', '7290000000017', '4411', '01/11/2026', '30/11/2026', 'X+Y']) assert.ok(!txt.includes(x), 'ערך מבצע / ברקוד / תאריך בדוח: ' + x);
+    const cp2 = caspitPage();
+    assert.equal(await cp2.evaluate(() => localStorage.getItem('prmView')), '301;', 'נפתח רק המבצע הראשון, פעם אחת');
+    assert.equal(await cp2.evaluate(() => localStorage.getItem('attHits')), null, 'בלי "עריכה" / "סגור" / הרחבה / מחיקה');
+  } finally {
+    await sw.evaluate(async () => { const S = await self.__cxTest.sel(); S.disc = self.__keep.disc; if (self.__keep.br) S.discBranch = self.__keep.br; });
+    await caspitPage().evaluate(() => localStorage.removeItem('prmVar'));
     await pop.close();
   }
 });
