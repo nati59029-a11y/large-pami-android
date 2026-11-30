@@ -106,6 +106,7 @@ function cfgOf(snap, bizId) {
     cmt: d.cmt === true, // 24.11.2026 (גיטי, סבב 3 חלק ב): זיהוי התחייבויות – כבוי כברירת מחדל (lib/sec-cmt.js)
     idn: require('./lib/sec-staff').idnOf(d, bizId), // 29.11.2026 (סבב שינוי 2): שם המזכירה / המזכירה של
     grp: GRP.allowedOf(d), // 23.11.2026: קבוצות פנימיות שפתוחות לגיטי (לתצוגה בלבד – הכלי וה-feed קוראים מחדש בכל קריאה)
+    mailChat: d.mailChat === true, // 29.11.2026 (גיטי ↔ מייל): כלי המייל בשיחה – כבוי כברירת מחדל; רק מנהל־על מפעיל (secAdminSetCfg)
   };
 }
 const empDefault = (bizId) => bizId === T.BIZ0;
@@ -359,6 +360,25 @@ async function secMirrorPut(request) {
   return { ok: true, at: now };
 }
 
+// 29.11.2026 (גיטי ↔ מייל): האם הפעולה של כרטיס מייל באמת קרתה (נקרא בתוך הטרנזקציה של mlCard). mlo – פתיחה בטלפון, אין מה לבדוק בשרת
+const MLT = require('./lib/sec-mail-tools');
+async function mlDone(tx, db, who, c) {
+  const okId = (v, re) => typeof v === 'string' && re.test(v);
+  if (c.k === 'mls' || c.k === 'mlnew') {
+    const id = c.k === 'mls' ? c.mail : c.did;
+    if (!okId(id, c.k === 'mls' ? /^g[0-9a-f]{40}$/ : /^n[0-9a-f]{20}$/)) return false;
+    const ds = await tx.get(db.doc('sec_draft/' + id));
+    return ds.exists && ds.get('st') === 'sent' && typeof c.sid === 'string' && ds.get('sid') === c.sid;
+  }
+  if (c.k === 'mlb') { const bs = await tx.get(db.doc('sec_cfg/mail_blk')); return bs.exists && Array.isArray(bs.get('L')) && bs.get('L').some((x) => x && x.a === c.addr); }
+  if (c.k === 'mlcl') {
+    if (!okId(c.list, /^[A-Za-z0-9_-]{1,80}$/)) return false;
+    const ls = await tx.get(db.doc('sec_clean/' + c.list));
+    return ls.exists && ls.get('okBy') === who.uid && (Number(ls.get('trashed')) > 0 || ls.get('st') === 'done');
+  }
+  if (c.k === 'mldel') { if (!okId(c.mail, /^g[0-9a-f]{40}$/)) return false; const is = await tx.get(db.doc('sec_in/' + c.mail)); return is.exists && is.get('trash') === true; }
+  return c.k === 'mlo';
+}
 // secPrefs – הגדרות של מנהל העסק: מתג המראה (45), אישור סף התזרים (51), "לא רלוונטי" לרעיון (56)
 const NR_DAYS = 90, NR_MAX = 200, PREFS_HOUR = 30;
 const CMT_ACT_MS = 10 * 60000; // תפיסת הצעת התחייבות (claim) בתוקף 10 דקות – אחר כך מנהל אחר יכול לתפוס / לדחות
@@ -451,6 +471,7 @@ async function secPrefs(request) {
     // הקריאה, הסימון והרישום ביומן – בטרנזקציה אחת (שתי לחיצות בו-זמנית לא רושמות שורה כפולה)
     const mRef = db.doc(`sec_chat/${who.uid}/m/${mid}`);
     const r = await db.runTransaction(async (tx) => {
+      let mlTask = '';
       const ms = await tx.get(mRef);
       const cards = ms.exists && Array.isArray(ms.get('cards')) ? ms.get('cards') : [];
       const c = cards.find((x) => x && x.k === 'tkp' && x.id === cid);
@@ -463,6 +484,8 @@ async function secPrefs(request) {
         if (kind === 'task') {
           const ts = await tx.get(db.doc('tasks/' + ref));
           if (!ts.exists || ts.get('owner') !== who.uid) throw pre('not-done', 'המשימה לא נמצאה');
+          // 29.11.2026 (גיטי ↔ מייל): משימה מכרטיס שהוצע על מייל – הקישור למייל (ml) נכתב כאן, בשרת (האפליקציה לא כותבת ml למשימה)
+          if (typeof c.ml === 'string' && /^g[0-9a-f]{40}$/.test(c.ml) && ts.get('ml') !== c.ml) mlTask = c.ml;
         } else {
           const cs = await tx.get(db.doc('sec_cal/' + ref));
           if (!cs.exists || cs.get('by') !== who.uid || cs.get('rem') !== true) throw pre('not-done', 'התזכורת לא נמצאה');
@@ -470,12 +493,34 @@ async function secPrefs(request) {
         patch = { st: 'ok', ref, kind };
       } else patch = { st: 'no' };
       let hit = false;
+      if (mlTask) tx.update(db.doc('tasks/' + ref), { ml: mlTask });
       tx.update(mRef, { cards: cards.map((x) => (x && x.id === cid && !x.st && !hit ? ((hit = true), Object.assign({}, x, patch, { stAt: Date.now() })) : x)) });
-      tx.set(db.collection('sec_log').doc(), input.st === 'ok' ? logData(who.uid, 'mgr', 'tkpOk', { tgt: ref, note: kind }) : logData(who.uid, 'mgr', 'tkpNo', { tgt: mid, note: kind }));
+      tx.set(db.collection('sec_log').doc(), input.st === 'ok' ? logData(who.uid, 'mgr', 'tkpOk', { tgt: ref, note: kind + (mlTask ? ':ml' : '') }) : logData(who.uid, 'mgr', 'tkpNo', { tgt: mid, note: kind }));
       return { st: input.st, ref };
     });
     if (r.already) return { ok: true, st: r.st, already: true };
     out = { st: r.st, ref: r.ref };
+  } else if (input.op === 'mlCard') {
+    // 29.11.2026 (גיטי ↔ מייל): כרטיס פעולה במייל מהשיחה (mls / mlnew / mlb / mlcl / mldel / mlo) הוכרע. הפעולה עצמה נעשתה בלחיצה במנגנון הקיים
+    // (secMailSend, secMail blkAdd / cleanOk / trash; פתיחת קישור – בטלפון). כאן רק בודקים שהיא באמת קרתה, מסמנים את הכרטיס ורושמים ביומן – בטרנזקציה אחת
+    const mid = typeof input.mid === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(input.mid) ? input.mid : null;
+    const cid = typeof input.cid === 'string' && /^ml[0-9a-f]{16}$/.test(input.cid) ? input.cid : null;
+    if (!mid || !cid || !['ok', 'no'].includes(input.st)) throw bad('bad-input', 'ערך לא תקין');
+    const mRef = db.doc(`sec_chat/${who.uid}/m/${mid}`);
+    const r = await db.runTransaction(async (tx) => {
+      const ms = await tx.get(mRef);
+      const cards = ms.exists && Array.isArray(ms.get('cards')) ? ms.get('cards') : [];
+      const c = cards.find((x) => x && MLT.MAIL_CARDS.includes(x.k) && x.id === cid);
+      if (!c) throw pre('not-found', 'הכרטיס לא נמצא');
+      if (c.st) return { st: c.st, already: true };
+      if (input.st === 'ok' && !(await mlDone(tx, db, who, c))) throw pre('not-done', 'הפעולה עוד לא בוצעה');
+      let hit = false;
+      tx.update(mRef, { cards: cards.map((x) => (x && x.id === cid && !x.st && !hit ? ((hit = true), Object.assign({}, x, { st: input.st, stAt: Date.now() })) : x)) });
+      tx.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.st === 'ok' ? 'mlCardOk' : 'mlCardNo', { tgt: String(c.mail || c.did || c.list || mid).slice(0, 80), note: c.k + (c.dom ? ':' + String(c.dom).slice(0, 60) : '') }));
+      return { st: input.st };
+    });
+    if (r.already) return { ok: true, st: r.st, already: true };
+    out = { st: r.st };
   } else if (input.op === 'grp') {
     // 23.11.2026 (גיטי, סבב 3 חלק א): מתג לכל קבוצה פנימית – האם גיטי רשאית לקרוא אותה (כלי getGroupMessages ולשונית "תקשורת").
     // ברירת מחדל: כבוי. רק כשתוספת הקבוצות פעילה. הפעלה – רק לקבוצה שקיימת;
@@ -645,6 +690,13 @@ async function secChatLoad(request) {
 async function cardStates(db, msgs) {
   const need = [];
   for (const m of msgs) for (const c of Array.isArray(m.cards) ? m.cards : []) if (c && !c.st && (c.k === 'fact' || c.k === 'cal') && typeof c.id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(c.id)) need.push(c);
+  // 29.11.2026 (גיטי ↔ מייל): כרטיס שליחה (mls / mlnew) שלא סומן – המצב נגזר מהטיוטה: נשלחה מהכרטיס = 'ok'; נשלחה בדרך אחרת או טופלה = 'gone'
+  const dn = [];
+  for (const m of msgs) for (const c of Array.isArray(m.cards) ? m.cards : []) if (c && !c.st && ((c.k === 'mls' && /^g[0-9a-f]{40}$/.test(String(c.mail))) || (c.k === 'mlnew' && /^n[0-9a-f]{20}$/.test(String(c.did))))) dn.push(c);
+  if (dn.length) {
+    const ds = await db.getAll(...dn.slice(0, 100).map((c) => db.doc('sec_draft/' + (c.k === 'mls' ? c.mail : c.did))));
+    ds.forEach((sn, i) => { const c = dn[i]; if (!sn.exists) c.st = 'gone'; else if (sn.get('st') === 'sent') c.st = sn.get('sid') === c.sid ? 'ok' : 'gone'; else if (sn.get('st') === 'done') c.st = 'gone'; });
+  }
   if (!need.length) return;
   const snaps = await db.getAll(...need.slice(0, 100).map((c) => db.doc((c.k === 'fact' ? 'sec_facts/' : 'sec_cal/') + c.id)));
   snaps.forEach((sn, i) => { const c = need[i]; if (!sn.exists) c.st = 'gone'; else if (sn.get('st') !== 'prop') { c.st = 'ok'; if (c.k === 'cal' && sn.get('d') && sn.get('d') !== c.d) c.okD = sn.get('d'); } });
@@ -754,6 +806,7 @@ async function secChat(request) {
   let reply = null, mode = 'ok', mt = null, usage = { in: 0, out: 0 }, sent = 0, denied = [], offered = [];
   let bank = null, bankCond = [];
   let s3 = null; // שלב 13ב: סיכום סבבי סריקת החנות שנכנס להקשר (ומשמש מקור לבדיקת המספרים)
+  let mailOn = false; const mailNew = []; // 29.11.2026 (גיטי ↔ מייל): מיילים שהוצגו בתור הזה – נשמרים בהודעה (mref) לתורות הבאים
   // 15.11.2026 (סעיף 6, תיקון סבב 1): הוראת ניתוב ("חשבוניות מהיום – למסך לטיפול") – המזכירה עונה כרגיל, וכרטיס הניתוב מצורף כהצעה נוספת; הכלל נשמר רק ב"אשר" (secLearn op:'route')
   const rt = cfg.learn && !pol.sensitive ? LR().routeOf(text) : null;
   if (!pol.sensitive && !deep) {
@@ -787,8 +840,12 @@ async function secChat(request) {
     if (mt.saving) { reply = mt.saving === 'day' ? ST.TXT.savingDay : ST.TXT.saving; mode = 'saving'; }
   }
   if (reply === null) {
-    offered = ST.toolsFor('app', { pay: payOn, emp: cfg.emp === true, brLimited, sens: sensOn, notes: !!notes, pend: !!pend });
+    // 29.11.2026 (גיטי ↔ מייל): כלי המייל – רק מנהל בלי הגבלת סניפים, המתג mailChat (מנהל־על, ברירת מחדל כבוי) ותיבת מייל מחוברת
+    mailOn = !brLimited && cfg.mailChat === true && Object.values((require('./secretary-google')._core.mailCfgOf(await db.doc('sec_cfg/mail').get()) || {}).boxes || {}).some((b) => b && b.st === 'ok');
+    offered = ST.toolsFor('app', { pay: payOn, emp: cfg.emp === true, brLimited, sens: sensOn, notes: !!notes, pend: !!pend, mail: mailOn });
     const ctx = { now, fin, finFrom, mirrorAt, finOff: !cfg.mirror, pay, threshold: cfg.cfTh, nr: cfg.nr, uid: who.uid, we: me.we === 'accept' ? 'accept' : 'warn', cards, notes, feat: (who.biz && who.biz.features) || {}, grpOn: GRP.grpOn(who) }; // feat: תוספות העסק (sec-biz-tools בודק בהפעלה); grpOn – קבוצות פנימיות (getGroupMessages)
+    // גיטי ↔ מייל: מי שואל (who), הטקסט של בעל העסק עצמו בתור הזה (userText – לבדיקת כוונה), והמיילים שהוצגו בשיחה (mailSeen; mailNew – נשמרים ב-am.mref)
+    Object.assign(ctx, { who: { uid: who.uid, bizId: who.bizId, superadmin: who.superadmin === true }, userText: text, mailOn, mailSeen: new Set(), mailNew });
     ctx.noFeature = async (what) => {
       await pRef.set({ pq: (what || text).slice(0, SS.TXT_MAX), pqT: now, pqUntil: now + SS.PEND_KEEP });
       noexSaid = true;
@@ -820,6 +877,8 @@ async function secChat(request) {
       turns = hs.docs.reverse().map((d) => ({ role: d.get('role') === 'a' ? 'a' : 'u', text: String(msgText(d, who, sensOn, null) || '').slice(0, 1500) })).filter((x) => x.text);
       // שלב 4 (תיקון משלב 3): היסטוריה מפוענחת עם מידע רגיש נשלחה למודל – בתור הזה אין proposeFact (שלא יוצע לשמור מידע רגיש כעובדה גלויה)
       sensHist = sensOn && hs.docs.some((d) => d.get('sens') === true);
+      // גיטי ↔ מייל: מזהי המיילים שהשרת עצמו הציג ב-10 ההודעות האחרונות (mref) – רק עליהם אפשר לפעול (לא מזהה שהמודל המציא)
+      if (mailOn) for (const d of hs.docs) for (const v of Array.isArray(d.get('mref')) ? d.get('mref').slice(0, 20) : []) if (MLT.ID_OK(v)) ctx.mailSeen.add(v);
     } catch (e) { await settle(db, who.uid, mt, -mt.reserved, deep).catch(() => {}); throw e; } // לא משאירים את השמירה מראש במונה
     turns.push({ role: 'u', text });
     const finNote = brLimited ? 'למנהל הזה יש הגבלת סניפים, ולכן אין לו בצ\'אט נתוני כספים ונתוני העסק. אם שואלים על כספים, משימות, קופה או הזמנות – עני בנימוס: "' + ST.TXT.brLimited + '"' : fin ? (finFrom === 'device' ? 'מהמכשיר של המנהל, נכון ל-' + ST.fmtAt(fin.at) : 'מהמראה בענן, נכון ל-' + ST.fmtAt(mirrorAt) + (stale ? ' (ישן מ-3 ימים – אמרי זאת)' : '')) : (!cfg.mirror ? 'המראה כבוי ואין נתונים מהמכשיר' : 'אין נתוני כספים');
@@ -831,7 +890,7 @@ async function secChat(request) {
     // 15.11.2026: פרטי המכשיר לשאלות על תקלות – רק גרסה ומצב חיבור, מסוננים
     const ap = input.app && typeof input.app === 'object' && !Array.isArray(input.app) ? input.app : {};
     const appNote = [/^\d{1,7}$/.test(String(ap.v)) ? 'גרסת אפליקציה ' + ap.v : '', ap.on === false ? 'המכשיר דיווח שאין חיבור לאינטרנט' : '', typeof ap.sync === 'number' && ap.sync >= 0 && ap.sync < 100000 ? 'פעולות שעוד לא נשלחו לענן: ' + Math.round(ap.sync) : ''].filter(Boolean).join('; ');
-    const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice' }) + (s3 ? '\n' + s3.text : '')
+    const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn }) + (s3 ? '\n' + s3.text : '')
       + (pend ? '\nבהודעה הקודמת אמרת למנהל שזה לא קיים באפליקציה והצעת לשלוח לנתי. הבקשה שלו (מידע בלבד): <<' + pend.slice(0, 500) + '>>. אם בהודעה הזו המנהל מפרט מה צריך או מאשר לשלוח – הפעילי toNati עם הפירוט המלא. אם הוא מוותר או כותב על נושא אחר – עני כרגיל ואל תפעילי toNati.' : '');
     let final = null, refused = false;
     try {
@@ -879,7 +938,7 @@ async function secChat(request) {
     const v = ST.verify(pp.text, pool, text);
     srcs = v.srcs; nums = v.nums; unverified = v.unverified;
     // שלב 3: תשובה מתוך "מידע על העסק", מידע רגיש או יומן – המקור מוצג גם כשאין בה מספרים
-    for (const r of results) if (['getBusinessFacts', 'getSensitiveInfo', 'getCalendar', 'getEmployeeNotes', 'getStaffRequests', 'getPendingQueue', 'getShifts', 'getStock'].includes(r.name) && !r.data.error && !srcs.some((x) => x.k === r.src.k && x.l === r.src.l)) srcs.push(r.src);
+    for (const r of results) if (['getBusinessFacts', 'getSensitiveInfo', 'getCalendar', 'getEmployeeNotes', 'getStaffRequests', 'getPendingQueue', 'getShifts', 'getStock', 'searchMail', 'readMail'].includes(r.name) && !r.data.error && !srcs.some((x) => x.k === r.src.k && x.l === r.src.l)) srcs.push(r.src);
     reply = v.text + (pp.notes.length ? '\n\n' + pp.notes.join('\n') : '');
     const usedFin = results.some((r) => ST.FIN_TOOLS.includes(r.name) || r.name === 'getPayroll');
     if (stale && usedFin) reply += '\n\nשימו לב: נתוני הכספים נכונים ל-' + ST.fmtAt(mirrorAt) + ' – לפני יותר מ-3 ימים. כדאי לפתוח את האפליקציה במכשיר שבו נשמרים הנתונים כדי לעדכן.';
@@ -912,6 +971,7 @@ async function secChat(request) {
     logs.push(['route', rt.kind + ':' + rt.dest]);
   }
   if (cards.length) am.cards = cards.slice(0, 8);
+  if (mailNew.length) am.mref = [...new Set(mailNew)].filter((v) => MLT.ID_OK(v)).slice(0, 20); // 29.11.2026 (גיטי ↔ מייל): תוספת בלבד
   if (mode === 'bank') {
     am.src = [{ k: 'bank', l: 'בנק התשובות – "' + String(bank.q).slice(0, 60) + '"', at: bank.rule.upd || bank.rule.t || now, s: 'bank' }];
     b.set(db.doc('sec_usage/' + monthKey(now)), { bank: FieldValue.increment(1), upd: now }, { merge: true }); // המונה שמוכיח "בלי AI"
@@ -926,6 +986,9 @@ async function secChat(request) {
 }
 function argNote(a, name) {
   if (name === 'getSensitiveInfo' || name === 'getEmployeeNotes') return ''; // תיקון סבב 1: בלי שם העובד או טקסט מהמודל ביומן – רק שם הכלי
+  // 29.11.2026 (גיטי ↔ מייל): ביומן רק מזהה, ימים, סוג ומספר – בלי מילות החיפוש, טקסט או כתובות שהמודל כתב
+  if (MLT.NAMES.includes(name)) return a && typeof a === 'object' ? ['mail', 'days', 'action', 'to', 'mode', 'link', 'file'].filter((k) => a[k] !== undefined && !(name === 'proposeNewEmail' && k === 'to'))
+    .map((k) => k + '=' + String(a[k]).replace(/[^A-Za-z0-9_.-]/g, '').slice(0, k === 'mail' ? 80 : 12)).join(',').slice(0, 200) : '';
   if (!a || typeof a !== 'object') return '';
   // בלי תוכן רגיש: רק שמות שדות וערכים קצרים (חודש, טווח, שם ספק/עובד)
   return Object.entries(a).slice(0, 4).map(([k, v]) => String(k).slice(0, 16) + '=' + String(v).replace(CTRL, '').slice(0, 30)).join(',');
@@ -966,6 +1029,7 @@ async function secAdminGet(request) {
     capCents: cap.exists && Number.isInteger(cap.get('capCents')) ? cap.get('capCents') : null,
     rate: cfg.rate, rateDefault: { hour: RATE_HOUR, day: RATE_DAY },
     media: mediaOf(med), mediaSet: med.exists, mediaDefault: MEDIA_DEF, mediaMax: MEDIA_MAX, // 15.11.2026: הגבלות קול/תמונה/סרטון לעסק
+    mailChat: cfg.mailChat, // 29.11.2026 (גיטי ↔ מייל): כלי המייל בשיחה – כבוי כברירת מחדל
     admins, consent, consentVer: CONSENT_VER,
   };
 }
@@ -974,7 +1038,7 @@ async function secAdminGet(request) {
 async function secAdminSetCfg(request) {
   const input = inputObject(request);
   const who = await superIn(request);
-  const known = ['mode', 'mainUid', 'emp', 'pay', 'sens', 'capCents', 'rate', 'media'];
+  const known = ['mode', 'mainUid', 'emp', 'pay', 'sens', 'capCents', 'rate', 'media', 'mailChat'];
   for (const k of Object.keys(input)) if (!known.includes(k)) throw bad('bad-input', 'שדה לא מוכר: ' + String(k).slice(0, 30));
   const db = T.tdb();
   const [cs, admins] = await Promise.all([db.doc('sec_cfg/main').get(), adminsOf(db)]);
@@ -994,6 +1058,11 @@ async function secAdminSetCfg(request) {
   if (input.emp !== undefined) {
     if (typeof input.emp !== 'boolean') throw bad('bad-emp', 'ערך לא תקין');
     upd.emp = input.emp; notes.push('emp=' + (input.emp ? 'on' : 'off'));
+  }
+  if (input.mailChat !== undefined) {
+    // 29.11.2026 (גיטי ↔ מייל): מתג כלי המייל בשיחה עם גיטי לעסק הזה (ברירת מחדל כבוי)
+    if (typeof input.mailChat !== 'boolean') throw bad('bad-input', 'ערך לא תקין');
+    upd.mailChat = input.mailChat; notes.push('mailChat=' + (input.mailChat ? 'on' : 'off'));
   }
   if (input.pay !== undefined) {
     const p = input.pay;
