@@ -35,7 +35,7 @@ function stepT(s,th){const a=s.a||{};
 function resT(s){const r=s.res||{};if(s.st==='fail')return '✗ נכשל'+(s.why?' ('+s.why+')':'');if(s.st==='skip'||r.skip)return '✓ דולג – כבר בוצע';if(s.st!=='ok')return '';
  if(s.k==='cust')return '✓ נפתח לקוח';if(s.k==='doc')return '✓ מסמך '+(r.no!=null?'מספר '+r.no:'')+(r.draft?' (טיוטה)':'')+(r.dup?' (כבר קיים)':'');if(s.k==='send')return '✓ נשלח';if(s.k==='web')return r.res==='unsure'?'⚠ נלחץ "שליחה" – לבדוק באתר':'✓ נשלח באתר';return '✓ בוצע'}
 const SL={form:'מילוי טופס',fsend:'שליחת הטופס',web:'שליחת הטופס באתר',cust:'פתיחת לקוח חדש',doc:'הפקת מסמך',send:'שליחת המסמך',reply:'תשובה ללקוח',askCust:'שאלה ללקוח',done:'סימון כטופל'};
-const WN={'method-other':'אמצעי התשלום לא זוהה – יירשם "אחר". אפשר לשנות בעריכה.'},MS={phone:'חסר טלפון ללקוח החדש – יש להשלים בעריכה.',cust:'חסר לקוח – יש לבחור בעריכה.'};
+const WN={'method-other':'אמצעי התשלום לא זוהה – יירשם "אחר". אפשר לשנות בעריכה.','to-unverified':'השולח לא מזוהה: הכתובת לא מאומתת ולא בכרטיס לקוח. הטופס יישלח אליה רק אחרי שתסמנו שבדקתם.'},MS={phone:'חסר טלפון ללקוח החדש – יש להשלים בעריכה.',cust:'חסר לקוח – יש לבחור בעריכה.'};
 function custT(th){if(th.cust)return 'לקוח קיים: '+E(th.custN||th.cust)+(th.idBy?' <small class="note">('+E(IDB[th.idBy]||th.idBy)+')</small>':'');
  const nc=(th.steps||[]).some(s=>s.k==='cust');return nc?'לקוח חדש – ייפתח כרטיס (פרטים בצעד 1)':''}
 const bt=(a,t,x)=>`<button type="button" class="${x||'btn grow'}" data-a="${a}" style="min-height:44px">${t}</button>`;
@@ -52,6 +52,8 @@ function viewH(id){const o=st(id),th=o.th;if(!th)return '';const stp=th.st,busy=
   h+=`<textarea class="secin" id="secThAns" maxlength="500" dir="auto" aria-label="תשובה למזכירה" placeholder="התשובה שלך">${E(o.ans||'')}</textarea><div class="row" style="margin-top:6px">${bt('secThAns','שליחת תשובה')}${bt('secThNo','לא לטפל','btn g grow')}</div>`;
   return h}
  h+=ch+sh+wh;
+ /* 30.11.2026: טופס לשולח לא מזוהה – סימון מפורש לפני שליחה */
+ if(th.unv&&stp!=='ask'&&stp!=='done'&&stp!=='wait')h+=`<label class="chip" style="min-height:44px;width:100%;justify-content:flex-start;gap:8px;margin:6px 0"><input type="checkbox" data-c="secThUnv"${o.unvOk?' checked':''}> <span>בדקתי את הטופס ואת הכתובת <bdi dir="ltr">${E(th.from||'')}</bdi> – אפשר לשלוח</span></label>`;
  if(!o.edit&&stp!=='done'&&window.__secForm)h+=window.__secForm.panelH(id,th);
  if(stp==='wait')h+=`<p class="note" style="margin:6px 0">המזכירה שאלה את הלקוח וממתינה לתשובה. כשתגיע – התוכנית תתעדכן ותקבלו התראה. שום דבר לא יבוצע לבד.</p>`+`<div class="row">${bt('secThNo','לא לטפל','btn g grow')}</div>`;
  else if(stp==='done')h+=`<p class="note" style="margin:6px 0">✓ המייל טופל לפי התוכנית.</p>${offerH(id)}${o.ctx==='dlg'?`<div class="row">${bt('secThClose','סגירה','btn g grow')}</div>`:''}`;
@@ -113,7 +115,7 @@ ACT.secThNo=()=>{const id=mailId();if(!id)return;const o=st(id),nb=document.getE
  ask('לבטל את הטיפול של המזכירה? המייל יישאר כמו שהוא.',async()=>{try{await fnCall('secMail',{op:'thNo',id});o.th=null;o.edit=0;toast('הטיפול בוטל');
    if(o.ctx==='dlg'&&window.__secNml){closeDlg()}else{paint(id);rerr()}}catch(e){fail(id,e)}},'לא לטפל')};
 ACT.secThClose=()=>{const id=mailId(),o=S[id];closeDlg();if(o&&o.nid&&window.__secNml)window.__secNml.end(o.nid,'המייל טופל לפי התוכנית')};
-ACT.secThGo=()=>{const id=mailId();if(!id)return;const o=st(id),th=o.th;if(!th||(th.miss||[]).length)return;const SF=window.__secForm,hasF=(th.steps||[]).some(s=>s.k==='form')&&SF&&!SF.isOff();if(hasF&&SF.block(th,id))return toast('קודם עברו על הטופס וענו על השאלות');
+ACT.secThGo=()=>{const id=mailId();if(!id)return;const o=st(id),th=o.th;if(!th||(th.miss||[]).length)return;const SF=window.__secForm,hasF=(th.steps||[]).some(s=>s.k==='form')&&SF&&!SF.isOff();if(hasF&&SF.block(th,id))return toast('קודם עברו על הטופס וענו על השאלות');if(th.unv&&!o.unvOk&&(th.steps||[]).some(s=>s.k==='fsend'&&s.st!=='ok'&&s.st!=='skip'))return toast('קודם סמנו שבדקתם את הטופס ואת הכתובת');
  const d=(th.steps||[]).find(s=>s.k==='doc'),sn=(th.steps||[]).find(s=>s.k==='send'),nc=(th.steps||[]).some(s=>s.k==='cust');
  const wf=(th.steps||[]).some(s=>s.k==='web'),wh=(()=>{const f=(th.steps||[]).find(s=>s.k==='form'),u=f&&f.a&&f.a.src&&f.a.src.u;try{return u?new URL(u).hostname:''}catch(e){return ''}})();
  const msg=wf?'לשלוח עכשיו את הטופס באתר '+wh+'? הוא יישלח עם הערכים שבצילום. אי אפשר לבטל שליחה של טופס.':'לבצע עכשיו? '+[nc&&'ייפתח לקוח חדש',d&&'יופק מסמך ('+(DT[d.a.t]||'')+') על '+mny(sum(d.a)),sn&&'יישלח אל '+sn.a.to].filter(Boolean).join(', ')+'. אי אפשר לבטל מסמך אחרי ההפקה.';
@@ -121,7 +123,7 @@ ACT.secThGo=()=>{const id=mailId();if(!id)return;const o=st(id),th=o.th;if(!th||
  ask(msg,async()=>{
   /* ask() החליף את החלון: בחלון ההתראה מציגים את התוצאה בחלון חדש */
   const inD=o.ctx==='dlg';let r;
-  try{r=await fnCall('secMail',hasF?{op:'thGo',id,ver,sid:sd,fver:SF.fver(id)}:{op:'thGo',id,ver,sid:sd});if(r&&r.th)o.th=r.th}catch(e){if(inD){dlg(`<h3>הביצוע לא הושלם</h3><p class="note">${E(err(e))}</p>${bt('closeDlg','סגירה','btn g w')}`)}else{fail(id,e)}if(e&&e.reason==='plan-stale')await reload(id);if(hasF&&e&&/^form-(stale|ask)$/.test(e.reason))SF.reload(id);return}
+  try{r=await fnCall('secMail',Object.assign(hasF?{op:'thGo',id,ver,sid:sd,fver:SF.fver(id)}:{op:'thGo',id,ver,sid:sd},th.unv&&o.unvOk?{unvOk:true}:{}));if(r&&r.th)o.th=r.th}catch(e){if(inD){dlg(`<h3>הביצוע לא הושלם</h3><p class="note">${E(err(e))}</p>${bt('closeDlg','סגירה','btn g w')}`)}else{fail(id,e)}if(e&&e.reason==='plan-stale')await reload(id);if(hasF&&e&&/^form-(stale|ask)$/.test(e.reason))SF.reload(id);return}
   if(inD){dlg(`<h3>${o.th&&o.th.st==='done'?'הטיפול הסתיים':'הביצוע לא הושלם'}</h3><div id="secThBox" data-id="${E(id)}">${viewH(id)}</div>${o.th&&o.th.st==='done'?'':bt('closeDlg','סגירה','btn g w')}`);
    if(o.th&&o.th.st==='done'){try{await fnCall('secNotes',{op:'done',id:o.nid})}catch(e){}X().nl=null}}
   else{paint(id);rerr()}
@@ -192,4 +194,5 @@ window.__secTh={
   if(o.th&&o.th.st!=='no')return `<div class="card" id="secThBox" data-id="${E(id)}" style="margin:8px 0">${viewH(id)}</div>`;
   return `<div class="card" id="secThBox" data-id="${E(id)}" style="margin:8px 0"><b>תטפלי בזה</b><p class="note" style="margin:4px 0 6px">המזכירה תכין תוכנית (פתיחת לקוח, מסמך, שליחה) ותראה לך אותה. שום דבר לא יבוצע בלי אישור שלך.</p><textarea class="secin" id="secThNote" maxlength="500" dir="auto" aria-label="הנחיה למזכירה" placeholder="אפשר להוסיף הנחיה (לא חובה)"></textarea><button type="button" class="btn w" data-a="secThCard" data-id="${E(id)}" style="margin-top:6px;min-height:44px">תטפלי בזה</button></div>`},
  noteH,rulesH,repaint:paint,_s:S};
+if(typeof CHG!=='undefined')CHG.secThUnv=el=>{const id=mailId();if(id)st(id).unvOk=!!el.checked};
 })();

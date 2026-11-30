@@ -171,7 +171,9 @@ async function build(db, th, args) {
   const to = toList(th, cd, out.cust ? null : card);
   const tgt = to.includes(from) ? from : to[0];
   if (!q && wantDoc && !tgt) q = 'ללקוח ' + (out.custN || '') + ' אין כתובת מייל בכרטיס, ולכן אין לאן לשלוח את המסמך. לשלוח לכתובת אחרת (צריך לעדכן אותה בכרטיס הלקוח) או רק להפיק?';
-  const fto = wantForm ? FM().formTo(th, cd) : [];
+  let fto = wantForm ? FM().formTo(th, cd) : [];
+  // 30.11.2026 (בקשת המשתמש): שולח לא מזוהה ולא מאומת – ממלאים בכל זאת, והיעד הוא כתובת השולח. unv – השליחה רק אחרי סימון מפורש של המנהל (goOp, unvOk)
+  if (wantForm && !fto.length && from) { fto = [from]; out.unv = true; }
   const fp = wantForm ? FM().pickForm(th.files, th.fm, th.qa) : { i: -1 }; // שלב 6: הקובץ שהזיהוי סימן; כמה מתאימים – שאלה למנהל
   const fi = fp.i;
   // טופס באתר (W1/W2): הקישור נבחר בקוד מגוף המייל (th.url). קודם לקובץ רק כשאין קובץ מתאים, או כשהזיהוי סימן קישור
@@ -213,7 +215,7 @@ function thOut(id, v) {
     steps: (v.steps || []).map((s) => Object.assign({ k: s.k, a: s.a, st: s.st || 'new' }, s.res ? { res: s.res } : {}, s.why ? { why: s.why } : {})),
     cust: v.cust || '', custN: v.custN || '', idBy: v.idBy || '', cands: v.cands || [], to: v.to || [], warn: v.warn || [], miss: v.miss || [],
     pick: v.pick ? { t: v.pick.t } : null, facts: v.facts || {}, doc: v.doc || '', hist: v.hist || [], at: v.at || 0, upd: v.upd || 0,
-    rule: v.rule || '', auto: v.auto === true, no: v.no || [] }; // rule/auto/no – כלל לקוח (שלב 5): מאיזה כלל, האם בוצע לבד, ולמה לא
+    rule: v.rule || '', auto: v.auto === true, unv: v.unv === true, from: v.unv === true ? String(v.from || '').slice(0, 254) : '', no: v.no || [] }; // rule/auto/no – כלל לקוח (שלב 5): מאיזה כלל, האם בוצע לבד, ולמה לא
 }
 // תכנון (חדש / מחדש): o = { note, by, now, qa, prevVer (null = אין קודם), ai, cur, xs:[מיילים], hist }
 const FORM_WHY = Object.freeze(Object.assign({}, require('./lib/sec-form-safe').WHY, { 'no-file': 'לא מצאתי את הקובץ המצורף', 'no-fields': 'לא מצאתי בקובץ שדות או שאלות למילוי', 'day-cap': 'הגעתם למכסה היומית של טפסים (' + require('./secretary-form').DAY_MAX + ' ביום)' }));
@@ -238,7 +240,7 @@ async function plan(db, id, x, base, o) {
   const ask = b.steps[0].k === 'askMgr';
   const doc = { in: id, cur: o.cur || id, thr: th.thr, from: th.from, name: String(th.name).slice(0, 100), auth: th.auth, st: ask ? 'ask' : 'plan', ver, note: o.note, by: o.by, at: base.at || now, upd: now,
     qa: (o.qa || []).slice(-QA_MAX), steps: b.steps.map((s) => ({ k: s.k, a: s.a, st: 'new' })), facts: b.facts, pick: b.pick || null, cust: b.cust, custN: b.custN, idBy: b.idBy, cands: b.cands, to: b.to,
-    warn: warnOf(b.steps), miss: ask ? [] : missOf(b.steps, b), q: ask ? { to: 'mgr', text: b.steps[0].a.text } : null, hist: (o.hist || []).slice(-HIST_MAX), doc: base.doc || '' };
+    warn: warnOf(b.steps).concat(b.unv ? ['to-unverified'] : []), unv: b.unv === true, miss: ask ? [] : missOf(b.steps, b), q: ask ? { to: 'mgr', text: b.steps[0].a.text } : null, hist: (o.hist || []).slice(-HIST_MAX), doc: base.doc || '' };
   if (b.urls) doc.urls = b.urls; // טופס באתר: הקישור שנבחר מהמייל (thEdit לא יכול להחליף אותו בכתובת אחרת)
   if (o.rule) doc.rule = o.rule; // נוצר מכלל לקוח (sec_crule) – לבד או לאישור
   const ref = db.doc('sec_th/' + id);
@@ -316,7 +318,7 @@ async function thOp(who, db, input, op, now) {
   const raw = Array.isArray(input.steps) ? input.steps : null;
   const nc = raw && raw.find((s) => s && s.k === 'cust');
   const isForm = !!(raw && raw.some((s) => s && s.k === 'form'));
-  const to = isForm ? FM().formTo(v, cd) : toList(v, cd, !cust && nc && nc.a && nc.a.card ? nc.a.card : null); // טופס: כרטיס הלקוח + שולח מאומת (כמו בתכנון)
+  const to = isForm ? [...new Set(FM().formTo(v, cd).concat(v.unv && v.from ? [S.mailNorm(v.from)].filter(Boolean) : []))] : toList(v, cd, !cust && nc && nc.a && nc.a.card ? nc.a.card : null); // טופס: כרטיס הלקוח + שולח מאומת (כמו בתכנון)
   const cp = S.cleanPlan(raw, { to, urls: v.urls || [] });
   if (!cp.ok) throw bad('bad-plan', 'התוכנית לא תקינה: ' + cp.errs.map((e) => e.why).join(', ').slice(0, 200));
   const steps = cp.steps;
@@ -359,6 +361,8 @@ async function goOp(who, db, id, v0, input, now, o) {
     if (t.st === 'run' && now - (Number(t.runAt) || 0) < RUN_LEASE) throw pre('in-progress', 'הביצוע כבר בדרך');
     if (t.st === 'ask') throw pre('th-ask', 'המזכירה מחכה לתשובה שלך לפני ביצוע');
     if (!['plan', 'fail', 'run'].includes(t.st)) throw pre('not-ready', 'אי אפשר לבצע את התוכנית במצב הזה');
+    // 30.11.2026: טופס לכתובת לא מאומתת – רק לחיצת מנהל עם סימון "בדקתי" (לא לבד, לא בלי הסימון)
+    if (t.unv === true && (t.steps || []).some((s) => s.k === 'fsend' && s.st !== 'ok' && s.st !== 'skip') && (au || input.unvOk !== true)) throw pre('unv-confirm', 'הכתובת ' + String(t.from || '') + ' לא מאומתת ולא בכרטיס לקוח. סמנו שבדקתם את הכתובת ואת הטופס, ואשרו שוב');
     if (Array.isArray(t.miss) && t.miss.length) throw pre('plan-miss', 'חסרים פרטים בתוכנית: ' + t.miss.join(', '));
     if (au && (t.rule !== o.rule || t.by || t.edBy)) throw pre('not-rule', 'התוכנית לא נוצרה מהכלל'); // לבד – רק תוכנית שהכלל עצמו בנה, בלי עריכה של מנהל
     if (au && (t.steps || []).some((s) => (s.k === 'askCust' && !tplOk(s.a)) || s.k === 'reply')) throw pre('not-rule', 'לבד – רק שאלה מהתבנית הקבועה'); // ליקוי 1: בלי טקסט חופשי של המודל
