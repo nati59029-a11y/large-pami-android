@@ -23,7 +23,11 @@ const R = { mgr: 'u_mgr', emp: 'u_emp', off: 'u_off' };
 
 const FN_EMU = JSON.parse(fs.readFileSync(path.join(H.ROOT, 'firebase.json'), 'utf8')).emulators.functions;
 const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${name}`;
+// 30.11.2026: טלפון חובה בהוספת עובד / הזמנת מנהל (29.11.2026) – בדיקות שלא בודקות טלפון מקבלות מספר ייחודי
+let PH_SEQ = 0;
+const PH_FNS = new Set(['addStaff', 'inviteBusinessAdmin']);
 async function call(name, uid, data) {
+  if (PH_FNS.has(name) && data && typeof data === 'object' && !Object.hasOwn(data, 'phone')) data = Object.assign({ phone: '052' + String(1000000 + (++PH_SEQ)).slice(-7) }, data);
   const headers = { 'Content-Type': 'application/json' };
   if (uid) headers.Authorization = 'Bearer ' + H.mockToken(uid);
   const r = await fetch(fnUrl(name), { method: 'POST', headers, body: JSON.stringify({ data: data === undefined ? {} : data }) });

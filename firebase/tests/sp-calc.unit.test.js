@@ -141,6 +141,6 @@ describe('sp – tenant / roles', () => {
     assert.equal(R.hasPerm({ role: 'worker', staff: { get: () => undefined } }, 'sp'), false, 'עובד ישן בלי perms');
     assert.equal(R.hasPerm({ role: 'worker', staff: { get: () => ({ sp: true }) } }, 'sp'), true);
     assert.equal(R.hasPerm({ role: 'manager' }, 'sp'), true);
-    assert.match(fs.readFileSync(path.join(FN, 'business.js'), 'utf8'), /sp: \['sp'\] \}\);/);
+    assert.match(fs.readFileSync(path.join(FN, 'business.js'), 'utf8'), /sp: \['sp'\]/);
   });
 });
