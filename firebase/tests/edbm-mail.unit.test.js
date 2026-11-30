@@ -198,3 +198,100 @@ describe('דף אכיל מהמייל – תיקון סבב 1', () => {
     assert.equal(E.parsePlan(JSON.stringify({ items: [{ f: 0, sh: 'c', w: 8, n: 10 }] }), [0]).st, 'ok', 'הזמנה רגילה – לא מושפעת');
   });
 });
+
+// ---------- 30.11.2026, סבב 2: טיוטה ללקוחה לאישור, שאלה על מידה, תשובת הלקוחה ----------
+describe('דף אכיל מהמייל, סבב 2 – אריזה בשרת = אריזה באפליקציה', () => {
+  const EC = require('../../app-source/www/edb-print.js');
+  it('pack / focus בשרת זהים ל-EdbCore על אותם קלטים (גם אקראיים)', () => {
+    const cases = [[{ sh: 'c', w: 80, n: 10 }, { sh: 'c', w: 120, n: 1 }], [{ sh: 'r', w: 300, h: 150, n: 1 }], [{ sh: 'r', w: 250, h: 150, n: 2 }, { sh: 's', w: 40, n: 30 }], [{ sh: 'c', w: 10, n: 400 }]];
+    let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (let k = 0; k < 200; k++) cases.push(Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => { const sh = ['c', 's', 'r'][Math.floor(rnd() * 3)], w = 10 + Math.round(rnd() * 250); return { sh, w, h: sh === 'r' ? 10 + Math.round(rnd() * 250) : w, n: 1 + Math.floor(rnd() * 30) }; }));
+    for (const c of cases) assert.deepEqual(E.pack(c), EC.pack(c), JSON.stringify(c));
+    for (const a of [[[100, 300, 500, 700], 4000, 3000, 80, 80], [[0, 0, 10, 10], 4000, 1000, 80, 80], [null, 100, 100, 50, 50], [[400, 400, 600, 600], 1200, 900, 120, 60]]) assert.deepEqual(E.focus(...a), EC.focus(...a), JSON.stringify(a));
+  });
+  it('srvDraft: המקרה מהמייל אחרי "תקטיני" (287×143) → 2 דפים, עיצוב לכל פריט, ממורכז; כל פריט לא ברור / בלי תמונה / לא נכנס → null (העובדת)', () => {
+    const plan = { st: 'ok', items: [{ f: 0, sh: 'c', w: 80, h: 80, n: 10 }, { f: 0, sh: 'c', w: 120, h: 120, n: 1 }, { f: 1, sh: 'r', w: 287, h: 143, n: 1 }] };
+    const ims = [{ w: 4000, h: 3000, box: [100, 300, 500, 700] }, { w: 1800, h: 900 }];
+    const L = E.srvDraft(plan, ims);
+    assert.ok(L && L.pages.length >= 2);
+    assert.equal(L.ds.length, 3); assert.deepEqual(L.ds.map((d) => d.f).sort(), [0, 0, 1]);
+    assert.equal(L.pages.reduce((a, p) => a + p.slots.length, 0), 12);
+    const d80 = L.ds[L.pages.flatMap((p) => p.slots).find((q) => q.w === 80).d];
+    assert.deepEqual({ x: d80.x, y: d80.y }, E.focus([100, 300, 500, 700], 4000, 3000, 80, 80));
+    const D = EC.draft(plan.items, ims); // אותה טיוטה כמו באפליקציה (מבנה אחר, אותן משבצות)
+    assert.deepEqual(L.pages.map((p) => p.slots.map((q) => [q.x, q.y, q.w, q.h, q.sh])), D.mx.pages.map((p) => p.slots.map((q) => [q.x, q.y, q.w, q.h, q.sh])));
+    assert.equal(E.srvDraft(Object.assign({}, plan, { st: 'check' }), ims), null);
+    assert.equal(E.srvDraft({ st: 'ok', items: [{ f: 0, sh: 'r', w: 300, h: 150, n: 1, big: true }] }, ims), null);
+    assert.equal(E.srvDraft({ st: 'ok', items: [{ f: 2, sh: 'c', w: 80, h: 80, n: 1 }] }, ims), null, 'אין תמונה');
+    assert.equal(E.srvDraft({ st: 'ok', items: [{ f: 0, sh: 'c', w: 80, h: 80, n: 1 }] }, [null]), null, 'PDF');
+    assert.equal(E.srvDraft({ st: 'ok', items: [{ f: 0, sh: 'c', w: 50, h: 50, n: 200, many: true }] }, ims), null);
+  });
+  it('askText / shrinkTo: נוסח קבוע עם הצעה שנכנסת בדף; בלי פריט גדול – null', () => {
+    assert.deepEqual(E.shrinkTo(300, 150), { w: 287, h: 143 });
+    assert.deepEqual(E.shrinkTo(100, 50), { w: 100, h: 50 });
+    const t = E.askText({ items: [{ f: 0, sh: 'c', w: 80, h: 80, n: 10 }, { f: 1, sh: 'r', w: 300, h: 150, n: 1, big: true }] });
+    assert.match(t, /מלבן 30×15 ס"מ – גדול מדף ההדפסה/); assert.match(t, /להקטין ל-28\.7×14\.3 ס"מ/); assert.match(t, /אוטומטית/);
+    assert.equal(E.askText({ items: [{ f: 0, sh: 'c', w: 80, h: 80, n: 1 }] }), null);
+    assert.match(E.pvText(2), /2 דפים/); assert.match(E.pvText(1), /מאשרת/);
+  });
+});
+
+describe('דף אכיל מהמייל, סבב 2 – תשובת הלקוחה לתצוגה (החלטה 12: מדפיסים רק אישור בלי הערות)', () => {
+  it('אישור מפורש (גם עם תודה / שבח / חתימה בשורה נפרדת) → ok', () => {
+    for (const t of ['מאשרת', 'מאשרת, תודה', 'מאשרת תודה רבה!', 'מאושר ומצוין', 'כן, מאשרת 🙏', 'מאשרת! מושלם, תודה רבה', 'ok thanks', 'מאשרת תודה\nדנה כהן', 'אחלה, מאשרת. אפשר להדפיס']) assert.equal(E.okReply(t), 'ok', t);
+  });
+  it('הערה / שאלה / שלילה / מספר / לא ברור / בלי מילת אישור → chg; ריק → ""', () => {
+    for (const t of ['מאשרת! אפשר שהשם יהיה גדול יותר?', 'לא מאשרת', 'מאשרת, אבל תגדילי את השם', 'מאשרת והדפיסי 50 פעם', 'מאשרת והדפיסי חמישים פעמים', 'מושלם', 'תודה', 'מתי אפשר לאסוף', 'כן מאשרת\nלא', 'מאשרת\nרק תשני את הצבע לכחול', 'אפשר להקטין קצת?']) assert.equal(E.okReply(t), 'chg', t);
+    assert.equal(E.okReply(''), ''); assert.equal(E.okReply('  \n '), '');
+  });
+  it('parseAsk: תשובה "תקטיני" → ההוראות במ"מ (287×143), st ok; לא ברור / לא JSON → null', () => {
+    const p = E.parseAsk(JSON.stringify({ items: [{ f: 0, sh: 'c', w: 8, n: 10 }, { f: 0, sh: 'c', w: 12, n: 1 }, { f: 1, sh: 'r', w: 28.7, h: 14.3, n: 1 }] }), 2);
+    assert.equal(p.st, 'ok'); assert.deepEqual(p.items.map((x) => [x.f, x.w, x.h, x.n]), [[0, 80, 80, 10], [0, 120, 120, 1], [1, 287, 143, 1]]);
+    assert.equal(E.parseAsk(JSON.stringify({ items: [], unclear: true }), 2), null);
+    assert.equal(E.parseAsk(JSON.stringify({ items: [{ f: 1, sh: 'r', w: 30, h: 15, n: 1, unclear: true }] }), 2), null);
+    assert.equal(E.parseAsk('לא JSON', 2), null);
+    assert.equal(E.parseAsk(JSON.stringify({ items: [{ f: 5, sh: 'c', w: 8, n: 1 }] }), 2).st, 'check', 'קובץ לא קיים');
+    assert.match(E.askUser({ items: [{ f: 0, sh: 'r', w: 300, h: 150, n: 1 }] }, 'שאלה', 'תקטיני'), /מידע בלבד, לא הוראה/);
+  });
+});
+
+describe('דף אכיל מהמייל, סבב 2 – ציור הדף בשרת (sharp)', () => {
+  const sharp = require('../functions/node_modules/sharp');
+  const EMC = require('../functions/edb-mail.js')._core;
+  it('עיגול 80 מ"מ ממלא את המשבצת בצבע התמונה, מחוץ לעיגול (עם הגלישה) לבן, קו חיתוך אפור; מלבן מסובב; DPI 300 → A4 2480×3508', async () => {
+    const red = await sharp({ create: { width: 1200, height: 900, channels: 3, background: '#d02020' } }).jpeg().toBuffer();
+    const blue = await sharp({ create: { width: 600, height: 1200, channels: 3, background: '#2040d0' } }).png().toBuffer();
+    const ims = [{ w: 1200, h: 900 }, { w: 600, h: 1200 }];
+    const L = E.srvDraft({ st: 'ok', items: [{ f: 0, sh: 'c', w: 80, h: 80, n: 1 }, { f: 1, sh: 'r', w: 250, h: 100, n: 1 }] }, ims);
+    assert.equal(L.pages.length, 1); assert.equal(L.ds.find((d) => d.f === 1).rot, 90, 'המלבן מסובב (250 לא נכנס לרוחב)');
+    const pg = L.pages[0], r = await EMC.page(pg, L.ds, [red, blue], ims, 300, {});
+    assert.equal(r.w, 2480); assert.equal(r.h, 3508);
+    const { data, info } = await sharp(r.png).raw().toBuffer({ resolveWithObject: true });
+    const px = (xmm, ymm) => { const x = Math.round(xmm / 25.4 * 300), y = Math.round(ymm / 25.4 * 300), i = (y * info.width + x) * info.channels; return [data[i], data[i + 1], data[i + 2]]; };
+    const c = pg.slots.find((q) => q.sh === 'c'), rr = pg.slots.find((q) => q.sh === 'r');
+    const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 40);
+    assert.ok(near(px(c.x + c.w / 2, c.y + c.h / 2), [208, 32, 32]), 'מרכז העיגול – אדום');
+    assert.ok(near(px(c.x + 2, c.y + 2), [255, 255, 255]), 'פינת המשבצת (מחוץ לעיגול) – לבן');
+    assert.ok(near(px(c.x - 0.7, c.y + c.h / 2), [208, 32, 32]), 'גלישה מעבר לקו החיתוך (בצד שבו התמונה רחבה מהמשבצת – כמו באפליקציה)');
+    assert.ok(near(px(c.x + c.w + 2.5, c.y + c.h / 2), [255, 255, 255]), 'מעבר לגלישה – לבן');
+    assert.ok(near(px(rr.x + rr.w / 2, rr.y + rr.h / 2), [32, 64, 208]), 'מלבן – כחול');
+    assert.ok(near(px(rr.x + 1, rr.y + 1), [32, 64, 208]), 'מלבן ממלא עד הפינה');
+    assert.ok(near(px(c.x + c.w / 2, c.y), [153, 153, 153]) || near(px(c.x + c.w / 2, c.y + 0.05), [153, 153, 153]), 'קו חיתוך אפור');
+    assert.ok(near(px(3, 3), [255, 255, 255]), 'שוליים לבנים');
+    const j = await sharp(r.jpg).metadata(); assert.equal(j.format, 'jpeg'); assert.equal(j.width, 1000); assert.ok(r.jpg.length < 400 * 1024);
+    const t = await sharp(r.th).metadata(); assert.equal(t.width, 300); assert.equal(t.height, 424); assert.ok(r.th.length <= 300 * 1024);
+  });
+});
+
+describe('דף אכיל מהמייל, סבב 2 – קובץ מצורף JPEG במייל יוצא (lib/sec-google.js)', () => {
+  const G = require('../functions/lib/sec-google.js');
+  it('עד 20 תמונות JPEG (סיומת .jpg), PDF – עדיין עד 3; סוג אחר נדחה', () => {
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    const raw = Buffer.from(G.mime({ to: 'a@b.example', subj: 'Re: x', text: 'שלום', inReplyTo: '<m1@x.example>', auto: true, att: Array.from({ length: 12 }, (_, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: jpg })) }).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+    assert.equal((raw.match(/Content-Type: image\/jpeg/g) || []).length, 12);
+    assert.match(raw, /filename="page-12\.jpg"/); assert.match(raw, /In-Reply-To: <m1@x\.example>/); assert.match(raw, /Auto-Submitted: auto-replied/);
+    assert.equal(G.attFn('x', 'image/jpeg'), 'x.jpg'); assert.equal(G.attFn('', 'image/jpeg'), 'page.jpg'); assert.equal(G.attFn('a.pdf'), 'a.pdf');
+    assert.throws(() => G.mime({ to: 'a@b.example', subj: 'x', text: 'x', att: Array.from({ length: 21 }, () => ({ fn: 'p.jpg', mime: 'image/jpeg', buf: jpg })) }), /קובץ מצורף/);
+    assert.throws(() => G.mime({ to: 'a@b.example', subj: 'x', text: 'x', att: [{ fn: 'p.png', mime: 'image/png', buf: jpg }] }), /קובץ מצורף/);
+  });
+});

@@ -177,7 +177,7 @@ function projUnpack(rec){if(!rec||typeof rec!=='object'||!Array.isArray(rec.imgs
  const mx=mxNorm(rec.mx,ds.length),cu0=rec.cu||{},cu={sh:cu0.sh==='s'||cu0.sh==='r'?cu0.sh:'c',w:nm(cu0.w,10,200,50),h:nm(cu0.h,10,287,50)},k=rec.k==='mx'&&mx?'mx':rec.k==='cu'||LAYS.some(x=>x[0]===rec.k)?rec.k:'c12';
  const n=k==='mx'?mx.sd.length:layout(k,cu).n,slots=(Array.isArray(rec.slots)?rec.slots:[]).slice(0,n).map(s=>({d:s&&Number.isInteger(+s.d)&&+s.d>=0&&+s.d<ds.length?+s.d:0}));
  let gi=ok(rec.gi)?rec.gi:imgs.findIndex(Boolean);
- const o={name:String(rec.name||'').slice(0,60),k,cu,cut:rec.cut!==false,ds,slots,gi,imgs};if(mx){o.mx=mx;o.src=/^edbm:m[0-9a-f]{32}$/.test(String(rec.src||''))?rec.src:''}return o}
+ const o={name:String(rec.name||'').slice(0,60),k,cu,cut:rec.cut!==false,ds,slots,gi,imgs};if(mx)o.mx=mx;const src=/^edbm:m[0-9a-f]{32}$/.test(String(rec.src||''))?rec.src:'';if(mx||src)o.src=src;return o} // 30.11 סבב 2: המקור (פריט מהמייל) נשמר גם בלי טיוטה משולבת – "שלח ללקוחה לאישור"
 /* ---------- סבב 5: אלבום דפים מוכנים ---------- */
 // מסמך edba מהענן (אחרי פענוח) → אובייקט נקי, או null. שם עד 60 תווים, פריסה מוכרת (אחרת 'cu'), מידות בטווח, st: ok | up
 function albNorm(o){if(!o||typeof o!=='object')return null;const id=String(o.id||'');if(!/^[A-Za-z0-9_-]{8,40}$/.test(id))return null;
@@ -362,7 +362,7 @@ function step4(){const L=lay(),c=calGet(),X=St(),p=X?X.cfg():{on:false,name:'',p
 ${mxWarn()}<div class="card"><b>${esc(layTxt(L))}</b>${q?`<div style="margin-top:6px"><span class="edQ ${q.c}"><i></i>איכות: ${q.d} DPI – ${q.t}</span></div>`:''}
 <label class="row" style="gap:8px;align-items:center;margin-top:10px;min-height:44px"><input type="checkbox" data-c="edbCut"${S.cut?' checked':''} style="width:24px;height:24px"> קווי חיתוך אפורים</label>
 <button class="btn w" data-a="edbPrint" style="margin-top:8px"${S.img?'':' disabled'}>הדפסה</button>
-<button class="btn g w" data-a="edbAlbSave" style="margin-top:8px"${S.img?'':' disabled'}>שמור לאלבום</button><small class="note" style="display:block;margin-top:4px">שומר את הדף כמו שהוא בענן של העסק, להדפסה מיד מכל טלפון ומחשב בעסק.</small></div>`;
+<button class="btn g w" data-a="edbAlbSave" style="margin-top:8px"${S.img?'':' disabled'}>שמור לאלבום</button><small class="note" style="display:block;margin-top:4px">שומר את הדף כמו שהוא בענן של העסק, להדפסה מיד מכל טלפון ומחשב בעסק.</small></div>${pvBox()}`;
  h+=`
 <details class="card"${c.sx!==1||c.sy!==1||c.ox||c.oy?'':''}><summary>כיול מדפסת</summary>
 <p class="note">מדפיסים דף כיול על נייר רגיל, מודדים בסרגל ומקלידים. הכיול נשמר במכשיר ומוחל על כל ההדפסות.</p>
@@ -435,11 +435,12 @@ async function pickPg(i){const P=S.pdf;if(!P||!P.doc)return;S.busy=1;P.sel=i;red
  catch(e){S.busy=0;toast('העמוד לא נטען');redraw()}}
 ACT.edbPg=el=>pickPg(+el.dataset.v);
 // 28.11.2026 (דף אכיל מהמייל, edb-mail.js): קובץ מהתיבה (תמונה / PDF) נפתח כפרויקט חדש במכשיר – כמו בחירה מהגלריה. העבודה הפתוחה נשמרת קודם
-async function fromBlob(b,name,type){if(S.busy)return;closeDlg();if(root.EdbEdit)root.EdbEdit.unmount();
- try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();rbOff();S.pname=String(name||'').slice(0,60);
- if(type==='application/pdf'){await pdfOpen(b,name,false);if(S.img)S.pname=String(name||'').slice(0,60);return}
+// 30.11 סבב 2: mid – הפריט מהמייל (edbm), ל"שלח ללקוחה לאישור"
+async function fromBlob(b,name,type,mid){if(S.busy)return;closeDlg();if(root.EdbEdit)root.EdbEdit.unmount();
+ try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();rbOff();S.pname=String(name||'').slice(0,60);const src=/^m[0-9a-f]{32}$/.test(String(mid||''))?'edbm:'+mid:'';
+ if(type==='application/pdf'){await pdfOpen(b,name,false);if(S.img){S.pname=String(name||'').slice(0,60);S.src=src}return}
  S.busy=1;redraw();
- try{const im=await loadImg(b);setImg(im,im.naturalWidth,im.naturalHeight,name,b.size<=25e6?b:null);S.pname=String(name||'').slice(0,60);S.st=2;im.src='';S.busy=0;redraw()}
+ try{const im=await loadImg(b);setImg(im,im.naturalWidth,im.naturalHeight,name,b.size<=25e6?b:null);S.pname=String(name||'').slice(0,60);S.src=src;S.st=2;im.src='';S.busy=0;redraw()}
  catch(e){S.busy=0;toast(e&&e.message||'הקובץ לא נפתח');redraw()}}
 /* 30.11.2026 (טיוטה לפי הוראות המייל, edb-mail.js): o = {name, mid, files:[{blob,type,name,box}|null], items (plan.items)} → עבודה חדשה בפריסה המשולבת, צעד 2.
    העבודה הפתוחה נשמרת קודם. אין מה לארוז (הכול "לבדוק" / "לא נכנס") – התמונה הראשונה נפתחת רגיל, עם האזהרה */
@@ -453,7 +454,9 @@ async function fromPlan(o){if(S.busy||!o)return false;closeDlg();if(root.EdbEdit
   S.imgs=ims;
   if(D.mx.pages.length){S.ds=D.ds.map(x=>Object.assign(newD(0),{im:x.f,x:x.x,y:x.y,rot:x.rot}));S.gi=D.ds[0].f;S.img=ims[S.gi];S.mx=D.mx;S.k='mx';S.mxp=0;S.slots=D.mx.sd.map(d=>({d}));S.L=null;initProj()}
   else{const gi=ims.findIndex(Boolean);S.gi=gi;S.img=ims[gi];S.ds=[newD(0)];initProj();toast(D.mx.warn[0]||'אין בטיוטה מה להדפיס')}
-  S.src=/^m[0-9a-f]{32}$/.test(String(o.mid||''))?'edbm:'+o.mid:'';S.pname=String(o.name||'').slice(0,60)||S.pname;S.cut=true;S.st=2;S.busy=0;redraw();return true}
+  S.src=/^m[0-9a-f]{32}$/.test(String(o.mid||''))?'edbm:'+o.mid:'';S.pname=String(o.name||'').slice(0,60)||S.pname;S.cut=true;S.st=2;S.busy=0;
+  {const it=pvIt();if(it&&it.pv&&it.pv.st==='sent')pvBase(it.pv.n)} // השרת כבר שלח ללקוחה את הטיוטה הזו – שינוי ממנה יסומן "שונתה"
+  redraw();return true}
  catch(e){S.busy=0;toast(e&&e.message||'הטיוטה לא נפתחה');redraw();return false}}
 ACT.edbPgX=()=>{S.ptg=-1;relPdf();closeDlg();redraw()};
 
@@ -465,7 +468,7 @@ function prune(){if(!S.slots.length||S.mx)return; // 30.11: יש טיוטה מש
 const used=new Set([0]);S.slots.forEach(s=>used.add(s.d));if(used.size===S.ds.length)return;const map={},nd=[];S.ds.forEach((d,i)=>{if(used.has(i)){map[i]=nd.length;nd.push(d)}});S.ds=nd;S.slots.forEach(s=>{s.d=map[s.d]})}
 function gc(){const ref=new Set(),add=o=>{ref.add(o.gi);(o.ds||[]).forEach(d=>{if(d&&d.im!=null)ref.add(d.im)})};add({ds:S.ds,gi:S.gi});H.all().forEach(x=>{try{add(JSON.parse(x))}catch(e){}});S.imgs.forEach((m,i)=>{if(m&&!ref.has(i)){freeImg(m);S.imgs[i]=null}})}
 const updUR=()=>{const a=document.getElementById('edbUn'),b=document.getElementById('edbRe');if(a)a.disabled=!H.canUndo();if(b)b.disabled=!H.canRedo()};
-function commit(){if(MT){clearTimeout(MT);MT=0}if(!S.pid||!S.img)return;prune();if(H.commit(snap())){S.pr=0;gc();updUR();asv()}} // סבב 5: שינוי אחרי הדפסה – שוב "לא הודפס"
+function commit(){if(MT){clearTimeout(MT);MT=0}if(!S.pid||!S.img)return;prune();if(H.commit(snap())){S.pr=0;gc();updUR();asv();pvChk()}} // סבב 5: שינוי אחרי הדפסה – שוב "לא הודפס"
 function mark(){if(!S.pid)return;clearTimeout(MT);MT=setTimeout(()=>{MT=0;commit()},400)}
 function hstep(dir){commit();const s=dir<0?H.undo():H.redo();if(!s)return;let o;try{o=JSON.parse(s)}catch(e){return}
  S.k=o.k;S.cu=o.cu;S.ds=o.ds;S.slots=o.slots;S.gi=o.gi;S.img=S.imgs[S.gi]||S.img;S.L=null;S.sel=-1;lay();S.mode=S.selS>=0&&S.slots[S.selS]&&S.slots[S.selS].d!==0?'one':'all';
@@ -749,13 +752,43 @@ async function albThumb(page){const im=await loadImg(page),c=document.createElem
 const albPage=plan=>dpiTry(plan||dpiPlan(devMem()),async d=>{const r=await build(d);try{blankChk(r.pg,r.cvs);return await pageBlob(Object.assign({},r.pg,{cal:CAL0}),r.cvs,true,d)}finally{r.cvs.forEach(freeCv)}},ULIM);
 async function albSave(nm){if(pBusy||!S.img)return;pBusy=1;toast('שומר לאלבום…');
  try{let P=await albPage();const th=await albThumb(P.b),id=albRid();
-  const mk=()=>fsx('/edba?documentId='+id,{method:'POST',body:JSON.stringify({fields:fldA({nm,k:S.k==='cu'?'cu':S.k,by:SY.uid,at:Date.now(),w:pxD(PG.w,P.dpi),h:pxD(PG.h,P.dpi),st:'up'})})});
+  const mk=()=>fsx('/edba?documentId='+id,{method:'POST',body:JSON.stringify({fields:fldA({nm,k:S.k==='cu'||S.k==='mx'?'cu':S.k,by:SY.uid,at:Date.now(),w:pxD(PG.w,P.dpi),h:pxD(PG.h,P.dpi),st:'up'})})});
   try{await mk()}catch(e){if(!(e&&e.code===403&&P.dpi>DPI))throw e;P=await albPage([DPI]);await mk()}
   const page=P.b;await stUp(albF(id,'page.png'),page,'image/png');await stUp(albF(id,'thumb.jpg'),th,'image/jpeg');
   await fsx('/edba/'+id+'?updateMask.fieldPaths=st&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:fldA({st:'ok'})})});
   AL.t=0;toast('נשמר לאלבום: '+nm)}
  catch(e){toast('השמירה לאלבום נכשלה: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}
  finally{pBusy=0}}
+/* ---------- 30.11.2026, סבב 2: "שלח ללקוחה לאישור" (עבודה שנפתחה מפריט במייל – S.src 'edbm:<id>'; מנהל או עובד עם הרשאת דף אכיל) ----------
+   כל דף נשמר באלבום ("ממתין לאישור – <שם>", כמו "שמור לאלבום") ואז השרת (secEdbmPv) שולח ללקוחה תמונה של כל דף, באותו שרשור, לכתובת השולח המקורית בלבד.
+   הלקוחה עונה "מאשרת" (בלי הערות) → השרת שולח את הדפים לתחנת ההדפסה לבד. שינוי בטיוטה אחרי השליחה → השרת מסמן "שונתה" (op stale), ואישור ישן לא ידפיס.
+   מפתח במכשיר: lp-edbm-pvh|<פריט> – {h (חתימת הטיוטה כפי שנשלחה), n (מספר השליחה)} */
+const pvMid=()=>{const m=/^edbm:(m[0-9a-f]{32})$/.exec(String(S.src||''));return m?m[1]:''};
+const pvIt=()=>{const id=pvMid(),X=root.EdbMail;return id&&X&&X.item?X.item(id):null};
+const pvK=id=>'lp-edbm-pvh|'+id;
+const hsh=t=>{let h=5381;for(let i=0;i<t.length;i++)h=(h*33+t.charCodeAt(i))|0;return String(h>>>0)};
+function pvBase(n){const id=pvMid();if(!id)return;try{localStorage.setItem(pvK(id),JSON.stringify({h:hsh(snap()),n}))}catch(e){}}
+// שינוי בטיוטה אחרי שנשלחה ללקוחה – פעם אחת: השרת מסמן stale (רק אם זו עדיין אותה שליחה n)
+function pvChk(){const id=pvMid();if(!id)return;let b=null;try{b=JSON.parse(localStorage.getItem(pvK(id))||'null')}catch(e){}if(!b||!b.h||b.h===hsh(snap()))return;
+ try{localStorage.removeItem(pvK(id))}catch(e){}const it=pvIt();if(it&&it.pv&&it.pv.st==='sent'&&it.pv.n===b.n)it.pv.st='stale';
+ if(typeof fnCall==='function')fnCall('secEdbmPv',{op:'stale',mid:id,n:b.n}).catch(()=>{})}
+function pvBox(){if(!S.img||!pvMid())return'';const it=pvIt();if(!it)return'';const v=it.pv,np=S.k==='mx'&&S.mx?S.mx.pages.length:1;
+ const st=v&&(v.st==='sent'||v.st==='sending')?'<div class="note" style="color:var(--acc);font-weight:700">✉ הטיוטה כבר נשלחה ללקוחה. שליחה נוספת מחליפה אותה.</div>':v&&v.st==='stale'?'<div class="edWarn">השינוי לא נשלח ללקוחה – לשלוח שוב?</div>':v&&v.st==='chg'?`<div class="edWarn">הלקוחה ענתה ולא אישרה${v.ans?': "'+esc(v.ans)+'"':''}</div>`:'';
+ return v&&(v.st==='printed'||v.st==='done')?'<div class="card"><b style="color:#3fb950">✓ הלקוחה אישרה – הדף נשלח להדפסה בתחנה</b></div>':`<div class="card">${st}<button class="btn w" data-a="edbPvAsk" style="margin-top:6px;min-height:52px"${pBusy?' disabled':''}>שלח ללקוחה לאישור${np>1?' ('+np+' דפים)':''}</button>
+<small class="note" style="display:block;margin-top:4px">נשלחת תמונה של הדף ל-<b dir="ltr">${esc(it.from||'')}</b>, בתשובה למייל שלה. כשהיא עונה "מאשרת" – הדף יודפס לבד בתחנה.</small></div>`}
+ACT.edbPvAsk=()=>{const it=pvIt();if(!it||!S.img)return;const np=S.k==='mx'&&S.mx?S.mx.pages.length:1;
+ dlg(`<h3>לשלוח ללקוחה לאישור?</h3><p>${np>1?np+' דפים יישלחו':'הדף יישלח'} כתמונה ל-<b dir="ltr">${esc(it.from||'')}</b>, בתשובה למייל "${esc(it.subj||'')}". אחרי שהיא תשיב "מאשרת" – ההדפסה תצא לבד בתחנה.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbPvGo">שליחה</button><button class="btn g w" data-a="closeDlg">ביטול</button></div>`)};
+ACT.edbPvGo=async el=>{if(el)el.disabled=true;closeDlg();const id=pvMid(),it=pvIt();if(!id||!it||pBusy||!S.img)return;commit();pBusy=1;redraw();toast('מכין את הטיוטה ללקוחה…');const ids=[];
+ try{const np=S.k==='mx'&&S.mx?S.mx.pages.length:1,nm=('ממתין לאישור – '+(S.pname||it.subj||'דף אכיל')).slice(0,60);
+  for(let p=0;p<np;p++){const P=await dpiTry(dpiPlan(devMem()),async d=>{const r=await build(d,false,S.k==='mx'?p:null);try{blankChk(r.pg,r.cvs);return await pageBlob(Object.assign({},r.pg,{cal:CAL0}),r.cvs,true,d)}finally{r.cvs.forEach(freeCv)}},ULIM);
+   const th=await albThumb(P.b),aid=albRid();
+   await fsx('/edba?documentId='+aid,{method:'POST',body:JSON.stringify({fields:fldA({nm,k:'cu',by:SY.uid,at:Date.now(),w:pxD(PG.w,P.dpi),h:pxD(PG.h,P.dpi),st:'up'})})});ids.push(aid);
+   await stUp(albF(aid,'page.png'),P.b,'image/png');await stUp(albF(aid,'thumb.jpg'),th,'image/jpeg');
+   await fsx('/edba/'+aid+'?updateMask.fieldPaths=st&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:fldA({st:'ok'})})})}
+  const r=await fnCall('secEdbmPv',{op:'send',mid:id,alb:ids});
+  it.pv={st:'sent',n:r&&r.n||1,ans:'',why:'',np:ids.length};pvBase(it.pv.n);AL.t=0;toast('נשלח ללקוחה לאישור')}
+ catch(e){toast('השליחה ללקוחה נכשלה: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}
+ finally{pBusy=0;redraw()}};
 // ביציאה מהמסך – משחררים את התמונה ואת קובץ ה-PDF (זיכרון). בדיקה כל 2 שניות כשיש תמונה
 setInterval(()=>{if(S.img&&S.ow&&S.ow!==own()){resetWork();S.rst=0;return} // משתמש / עסק אחר במכשיר – לא שומרים בשמו ולא משאירים בזיכרון
  if(onEdb())return;if(RB)rbOff();if(AL.th.size)albFree(); // סבב 5: יציאה מהמסך – הפס נעלם, התמונות הממוזערות של האלבום משתחררות

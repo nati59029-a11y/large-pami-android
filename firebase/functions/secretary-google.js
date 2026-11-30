@@ -63,6 +63,7 @@ const TK = require('./lib/tk-time');
 const C = require('./secretary')._core;
 const CUS = require('./customers')._core;
 const WA = require('./secretary-wa')._core;
+const EMx = require('./lib/edb-mail'); // 30.11.2026: hasEdb – מייל "דף אכיל" (בלי שליחה אוטומטית כפולה)
 const { gate, logData, bad, deny, pre, wrap, dayKey, hourKey } = C;
 
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
@@ -569,6 +570,10 @@ async function saveMail(db, c, ctx, gid, now, o) {
     Object.assign(doc, { hd: true, hdBy: 'rule', hdAt: now, mc: { k: sk, by: 'rule', t: now } });
     if (sk === 'promo') { doc.cls = 'promo'; if (!flags.includes('promo')) flags.push('promo'); }
   }
+  // 30.11.2026 (דף אכיל, סבב 2): תשובת לקוחה בשרשור שבו נשלחה לה שאלה על מידה / טיוטה לאישור (edbm) – מטופלת רק שם (edb-mail.js replyIn):
+  // בלי טיוטה / מענה אוטומטי של המזכירה (אין תשובה כפולה), ובלי קליטה כדף אכיל חדש. תקלה בבדיקה – כמו קודם
+  const edbR = !o.hist && p.thr && p.from && p.from !== ctx.addr ? await require('./edb-mail')._core.thrOf(db, p.thr).catch(() => '') : '';
+  if (edbR) { if (!hw) hw = 'edb'; doc.edbR = edbR; }
   doc.hum = !hw; if (hw) doc.hw = hw;
   const stq = !!stw && (!hw || hw === 'self');
   if (stq) doc.stq = { uid: stw.uid, role: stw.role };
@@ -609,7 +614,8 @@ async function saveMail(db, c, ctx, gid, now, o) {
   // ו"עצור הכל" בעובד (secRemind); כאן רק סינון מקומי ופריט בתור, בלי AI. תקלה שם לא פוגעת בקליטת המייל
   // 28.11.2026 (בעל העסק): דף אכיל מהמייל – מייל חדש עם תמונה / PDF שכתוב בו "דף אכיל" או שאין בו מלל → תור הבדיקה (edb-mail.js). תוספת בלבד:
   // שאר הקליטה (חשבוניות, טיוטה, משימה) לא משתנה. לא זורק – תקלה שם לא פוגעת בקליטת המייל
-  if (!o.hist) await require('./edb-mail')._core.offer(db, { id: ref.id, p, big, sus, kind, now });
+  if (edbR) await require('./edb-mail')._core.replyQ(db, ref.id, now).catch((e) => logger.warn('secretary-google: edb reply queue failed', { reason: (e && e.code) || 'error' }));
+  else if (!o.hist) await require('./edb-mail')._core.offer(db, { id: ref.id, p, big, sus, kind, now });
   // מילוי טפסים שלב 6: "יש טופס – למלא?" – רק מייל חדש מאדם (hum: לא היסטוריה, לא ספאם / פרסומת / דיוור / no-reply, לא חשוד, לא מהמנהל),
   // משולח מאומת, שלא בשרשור שבו המזכירה כבר מחכה ולא תחת כלל לקוח (שם השאלה "למלא?" כבר נשאלת בתוכנית). בלי הורדה ובלי מודל.
   // אותם כללים כמו "תטפלי בזה" מול זרימת הצוות: לא מייל צוות (stq – פנייה פנימית) ולא חשוד (כולל susI של מנהל)
@@ -1678,7 +1684,9 @@ async function mailWorkIn(id, o) {
     if (ord) { oa = await ordAutoTry(db, id, x, r, now).catch(() => ({ no: ['err'] })); } // שלב ג/7: לקוח שאושר לשליחה לבד
     // 15.11.2026: כלל אישי של מנהל קודם לכלל העסקי – רק במייל שאינו הזמנה (טיוטת הזמנה נשלחת לבד רק דרך ordAutoTry). לא נשלח לבד → בדיקת הכלל העסקי הקיים (tryAuto)
     else if (r.mr && r.mrRule && r.mrRule.auto === true) ma = await tryMrAuto(db, id, Object.assign({}, x, task ? { task } : {}), r, now).catch((e) => { logger.warn('secretary-google: mr auto failed', { reason: (e && e.code) || 'error' }); return { no: ['fail'] }; });
-    const a = ord ? (oa && oa.sent ? { sent: true, rule: 'ord' } : { no: ['order'] }) : ma && ma.sent ? { sent: true, rule: 'mr:' + r.mr } : await tryAuto(db, id, Object.assign({}, x, task ? { task } : {}), r, rep, now);
+    // 30.11.2026 (דף אכיל, סבב 2): מייל "דף אכיל" עם קובץ – התשובה ללקוחה (טיוטה לאישור / שאלה על המידה) נשלחת מ-edb-mail.js; כאן – רק טיוטה, בלי שליחה לבד
+    const edbNo = !ord && !(ma && ma.sent) && (x.files || []).length > 0 && (EMx.hasEdb(x.subj) || EMx.hasEdb(x.text));
+    const a = ord ? (oa && oa.sent ? { sent: true, rule: 'ord' } : { no: ['order'] }) : ma && ma.sent ? { sent: true, rule: 'mr:' + r.mr } : edbNo ? { no: ['edb'] } : await tryAuto(db, id, Object.assign({}, x, task ? { task } : {}), r, rep, now);
     if (!a.sent && !ord && r.mrAsk) await MLC().askNote(db, r.mrRule, now); // מייל הזמנה – כלל אישי לא שולח בו לבד, ולכן גם לא שואלים (בודק המיזוג, הערה 1)
     const out = await fin(a.sent ? 'auto' : 'draft');
     return Object.assign(out, { draft: id, task, auto: a.sent ? a.rule : '', no: a.no || [], mrNo: ma && !ma.sent ? ma.no || [] : [] });

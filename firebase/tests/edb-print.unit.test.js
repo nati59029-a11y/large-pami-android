@@ -413,6 +413,11 @@ describe('דף אכיל – טיוטה משולבת מהמייל', () => {
     const bad = EC.projUnpack(Object.assign({}, rec, { mx: { pages: [{ slots: [{ x: -5, y: 0, w: 10, h: 10, sh: 'c' }] }], sd: [0] } })); assert.equal(bad.k, 'c12');
     const bad2 = EC.projUnpack(Object.assign({}, rec, { mx: Object.assign({}, D.mx, { sd: D.mx.sd.map(() => 99) }) })); assert.equal(bad2.k, 'c12');
     const legacy = EC.projUnpack({ v: 1, name: 'ישן', k: 'c24', ds: [{}], slots: [{ d: 0 }], gi: 0, imgs }); assert.equal(legacy.k, 'c24'); assert.equal(legacy.mx, undefined);
+    assert.equal(legacy.src, undefined, 'רשומה ישנה – בלי src');
+    // 30.11 סבב 2: קובץ מהמייל בלי טיוטה משולבת ("פתח להדפסה") – המקור נשמר ("שלח ללקוחה לאישור"); מקור לא תקין – נופל
+    const one = EC.projUnpack(EC.projPack({ name: 'מהמייל', k: 'c12', ds: [EC.newD(0)], slots: [{ d: 0 }], gi: 0, imgs, src: 'edbm:m' + 'b'.repeat(32) }));
+    assert.equal(one.k, 'c12'); assert.equal(one.mx, undefined); assert.equal(one.src, 'edbm:m' + 'b'.repeat(32));
+    assert.equal(EC.projUnpack(Object.assign({}, legacy, { imgs, src: 'edbm:../x' })).src, undefined);
   });
   it('mxLay: הדף המוצג, אינדקס כללי j, וגודל המשבצת הנבחרת', () => {
     const D = EC.draft([{ f: 0, sh: 'c', w: 80, h: 80, n: 10 }, { f: 0, sh: 'c', w: 120, h: 120, n: 1 }], [{ w: 1000, h: 1000 }]);
