@@ -238,10 +238,10 @@ describe('דף אכיל מהמייל, סבב 2 – אריזה בשרת = ארי�
 
 describe('דף אכיל מהמייל, סבב 2 – תשובת הלקוחה לתצוגה (החלטה 12: מדפיסים רק אישור בלי הערות)', () => {
   it('אישור מפורש (גם עם תודה / שבח / חתימה בשורה נפרדת) → ok', () => {
-    for (const t of ['מאשרת', 'מאשרת, תודה', 'מאשרת תודה רבה!', 'מאושר ומצוין', 'כן, מאשרת 🙏', 'מאשרת! מושלם, תודה רבה', 'ok thanks', 'מאשרת תודה\nדנה כהן', 'אחלה, מאשרת. אפשר להדפיס']) assert.equal(E.okReply(t), 'ok', t);
+    for (const t of ['מאשרת', 'מאשרת, תודה', 'מאשרת תודה רבה!', 'מאושר ומצוין', 'כן, מאשרת 🙏', 'מאשרת! מושלם, תודה רבה', 'ok thanks', 'מאשרת תודה\nדנה כהן', 'אחלה, מאשרת. אפשר להדפיס']) assert.equal(E.okReply(t, 'דנה כהן'), 'ok', t);
   });
   it('החלטה 12 (מעודכנת): שבח / תודה בלבד = אישור (כולל ! ואימוג\'י, ברכה וחתימה); ברכה לבד / מילה אחרת – לא', () => {
-    for (const t of ['מצוין', 'מושלם!!', 'יפה מאוד', 'תודה רבה', 'מעולה תודה 😍', 'שלום, מהמם! תודה רבה\nבברכה,\nדנה', 'perfect, thank you']) assert.equal(E.okReply(t), 'ok', t);
+    for (const t of ['מצוין', 'מושלם!!', 'יפה מאוד', 'תודה רבה', 'מעולה תודה 😍', 'שלום, מהמם! תודה רבה\nבברכה,\nדנה', 'perfect, thank you']) assert.equal(E.okReply(t, 'דנה'), 'ok', t);
     assert.equal(E.okReply(E.cleanText('מצוין, תודה!\n\nOn Mon, Nov 30, 2026 at 10:00 AM Office <office@x.example> wrote:\n> לאישור השיבי "מאשרת". אם צריך לשנות – כתבי מה?\n> 10 עיגולים')), 'ok', 'הציטוט לא נחשב');
     assert.equal(E.okReply(E.cleanText('מושלם\n\nבתאריך יום ב׳, 30 בנוב׳ 2026 ב-10:00 מאת העסק <office@x.example>:\nשאלה 5?')), 'ok');
     for (const t of ['שלום', 'בברכה\nדנה', 'מצוין, אבל השם קטן', 'יפה מאוד, רק להזיז את התינוק', 'מושלם, ותוסיפו עוד עיגול', 'תודה, אני אחשוב על זה']) assert.equal(E.okReply(t), 'chg', t);
@@ -299,5 +299,33 @@ describe('דף אכיל מהמייל, סבב 2 – קובץ מצורף JPEG במ
     assert.equal(G.attFn('x', 'image/jpeg'), 'x.jpg'); assert.equal(G.attFn('', 'image/jpeg'), 'page.jpg'); assert.equal(G.attFn('a.pdf'), 'a.pdf');
     assert.throws(() => G.mime({ to: 'a@b.example', subj: 'x', text: 'x', att: Array.from({ length: 21 }, () => ({ fn: 'p.jpg', mime: 'image/jpeg', buf: jpg })) }), /קובץ מצורף/);
     assert.throws(() => G.mime({ to: 'a@b.example', subj: 'x', text: 'x', att: [{ fn: 'p.png', mime: 'image/png', buf: jpg }] }), /קובץ מצורף/);
+  });
+});
+
+describe('דף אכיל מהמייל, סבב 2 – תיקוני הבודק (סבב 1)', () => {
+  it('okReply: שורה קצרה נפרדת היא הערה; חתימה מותרת רק כשם השולח (בשורה האחרונה) או ברכה; תשובה ארוכה – הערה', () => {
+    for (const t of ['מושלם!\nתגדילי קצת', 'תודה רבה\nרקע ורוד', 'מצוין\nשנו צבע', 'מאשרת\nפעמיים', 'מאשרת\nשתי עותקים', 'מאשרת תודה\nדנה כהן']) assert.equal(E.okReply(t, ''), 'chg', t);
+    assert.equal(E.okReply('מאשרת תודה\nדנה כהן', 'דנה כהן'), 'ok');
+    assert.equal(E.okReply('מצוין תודה\nבברכה\nDana', 'Dana Cohen'), 'ok');
+    assert.equal(E.okReply('דנה מאשרת', 'דנה'), 'chg', 'השם – רק בשורה האחרונה');
+    assert.equal(E.okReply('תודה '.repeat(70) + 'אבל תשני את הצבע'), 'chg');
+    assert.equal(E.okReply('תודה '.repeat(70)), 'chg', 'מעל REPLY_MAX – לא אישור');
+  });
+  it('refOk: אישור רק כשהתשובה על השליחה האחרונה (In-Reply-To, ובלעדיו האחרון ב-References)', () => {
+    const EMC = require('../functions/edb-mail.js')._core, pv = { mid: '<edbm.b@x.example>' };
+    assert.equal(EMC.refOk({ edbRef: { irt: '<edbm.b@x.example>', refs: [] } }, pv), true);
+    assert.equal(EMC.refOk({ edbRef: { irt: '', refs: ['<a@x>', '<edbm.b@x.example>'] } }, pv), true);
+    assert.equal(EMC.refOk({ edbRef: { irt: '<edbm.a@x.example>', refs: ['<edbm.b@x.example>'] } }, pv), false, 'ענתה על גרסה קודמת');
+    assert.equal(EMC.refOk({}, pv), false); assert.equal(EMC.refOk({ edbRef: { irt: '<edbm.b@x.example>' } }, {}), false);
+    assert.ok(['auto', 'list', 'bulk', 'noreply', 'cat', 'spam', 'sus'].every((h) => EMC.BOT_HW.includes(h)));
+  });
+  it('parseMsg: In-Reply-To / References; mime: Message-ID משלנו (רק בפורמט תקין)', () => {
+    const G = require('../functions/lib/sec-google.js');
+    const p = G.parseMsg({ id: 'x1', threadId: 't1', payload: { headers: [{ name: 'From', value: 'a@b.example' }, { name: 'In-Reply-To', value: ' <m1@x.example>' }, { name: 'References', value: '<m0@x.example> <m1@x.example>' }] } });
+    assert.equal(p.irt, '<m1@x.example>'); assert.deepEqual(p.refs, ['<m0@x.example>', '<m1@x.example>']);
+    const raw = (o) => Buffer.from(G.mime(Object.assign({ to: 'a@b.example', subj: 'x', text: 'y' }, o)).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+    assert.match(raw({ msgId: '<edbm.abc@ea-biz.example>' }), /^Message-ID: <edbm\.abc@ea-biz\.example>$/m);
+    assert.doesNotMatch(raw({ msgId: '<bad\r\nBcc: x@y>' }), /Message-ID|Bcc/);
+    assert.doesNotMatch(raw({}), /Message-ID/);
   });
 });

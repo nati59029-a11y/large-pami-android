@@ -271,8 +271,12 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
   const albA = () => coll(`b/${A}/edba`);
   const rwork = (id, o) => EMC.work(A, id, Object.assign({ bucket: BUCKET, k: 'r' }, o || {}));
   const pv = (data, uid) => EMC.pvCall(req(uid || E1, data)).then((r) => ({ ok: true, r }), (e) => ({ ok: false, code: e.code, reason: e.details && e.details.reason }));
+  // תשובה בשרשור. In-Reply-To – כברירת מחדל המייל האחרון שנשלח ללקוחה (pv.mid / Message-ID של המייל האחרון שנשלח); m.irt – אחר / '' בלי
   async function reply(x, m) {
-    GO.addMail(BOX_A, Object.assign({ thread: x.thr, headers: AUTH('cust.example'), from: 'Dana <dana@cust.example>', subject: 'Re: ' + (x.subj || '') }, m));
+    const e = (await edbmA())[0], last = GO.state.sent.length ? (/^Message-ID: (.+)$/m.exec(GO.state.sent[GO.state.sent.length - 1].raw) || [])[1] : '';
+    const irt = m && m.irt !== undefined ? m.irt : (e && e.pv && e.pv.mid) || last || '';
+    const hd = (m && m.headers !== undefined ? m.headers : AUTH('cust.example')).concat(irt ? [{ name: 'In-Reply-To', value: irt }, { name: 'References', value: '<x@y.example> ' + irt }] : []);
+    GO.addMail(BOX_A, Object.assign({ thread: x.thr, from: 'Dana Cohen <dana@cust.example>', subject: 'Re: ' + (x.subj || '') }, m, { headers: hd }));
     await CORE.mailHook(GO.note(BOX_A));
     return (await inA()).sort((p, q) => q.rt - p.rt)[0];
   }
@@ -344,8 +348,10 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
     const cases = [
       [{ text: 'מאשרת! אפשר שהשם יהיה גדול יותר?' }, 'chg', 'chg'],
       [{ text: 'מאשרת והדפיסי 50 פעם' }, 'chg', 'chg'],
-      [{ text: 'מאשרת', from: 'eve@other.example', headers: AUTH('other.example') }, 'chg', 'from'],
-      [{ text: 'מאשרת', headers: [] }, 'chg', 'from'],
+      [{ text: 'מושלם!\nתגדילי קצת' }, 'chg', 'chg'],
+      [{ text: 'תודה '.repeat(70) + 'אבל תשני את הצבע' }, 'chg', 'long'],
+      [{ text: 'מאשרת', irt: '' }, 'chg', 'ref'],
+      [{ text: 'מאשרת', irt: '<old.send@ea-biz.example>' }, 'chg', 'ref'],
     ];
     for (const [m0, st, wy] of cases) {
       await seed(); GO.state.sent.length = 0;
@@ -354,18 +360,33 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
       assert.equal(y.edb, 'rq', JSON.stringify(m0));
       await rwork(y.id);
       const [m] = await edbmA();
-      assert.equal(m.pv.st, st, JSON.stringify(m0)); assert.equal(m.pv.why, wy); assert.equal(m.pv.ans, m0.text);
+      assert.equal(m.pv.st, st, JSON.stringify(m0)); assert.equal(m.pv.why, wy); assert.equal(m.pv.ans, m0.text.slice(0, 300));
       assert.equal((await jobsA()).length, 0, JSON.stringify(m0));
     }
-    // העובדת שינתה את הטיוטה אחרי השליחה → stale; "מאשרת" לא מדפיס
+    // כתובת אחרת / לא מאומת / מענה אוטומטי – לא מדפיס ולא משנה את מצב הטיוטה (pv.oth); אחר כך אישור אמיתי של הלקוחה – כן מדפיס
+    for (const [m0, wy] of [[{ text: 'מאשרת', from: 'eve@other.example', headers: AUTH('other.example') }, 'from'], [{ text: 'מאשרת', headers: [] }, 'from'],
+      [{ text: 'תודה רבה!', headers: AUTH('cust.example').concat([{ name: 'Auto-Submitted', value: 'auto-replied' }]) }, 'auto']]) {
+      await seed(); GO.state.sent.length = 0;
+      const { x } = await okMail();
+      const y = await reply(x, m0);
+      if (wy === 'auto') assert.equal(y.hw, 'auto', 'מענה אוטומטי – hw נשמר (לא edb)');
+      await rwork(y.id);
+      const [m] = await edbmA();
+      assert.equal(m.pv.st, 'sent', wy); assert.equal(m.pv.oth.why, wy); assert.equal((await jobsA()).length, 0);
+      if (wy === 'auto') { await rwork((await reply(x, { text: 'מצוין, תודה רבה!\nDana' })).id); assert.ok((await jobsA()).length >= 2, 'אישור אמיתי אחרי המענה האוטומטי'); }
+    }
+    // העובדת שינתה את הטיוטה אחרי השליחה (מכל טלפון) → stale בשרת; "מאשרת" לא מדפיס
     await seed(); GO.state.sent.length = 0;
     const { x } = await okMail();
     let [m] = await edbmA();
-    assert.deepEqual((await pv({ op: 'stale', mid: m.id, n: 99 })).r, { ok: true, stale: false }, 'שליחה אחרת – בלי שינוי');
-    assert.deepEqual((await pv({ op: 'stale', mid: m.id, n: 1 })).r, { ok: true, stale: true });
+    assert.equal((await pv({ op: 'ver', mid: m.id, h: '111', base: true })).r.st, 'sent', 'פתיחה ראשונה – הגרסה שנשלחה');
+    assert.equal((await pv({ op: 'ver', mid: m.id, h: '111' })).r.st, 'sent', 'אותה גרסה');
+    assert.equal((await pv({ op: 'ver', mid: m.id, h: '999', base: true })).r.st, 'sent', 'פתיחה מחדש – לא שינוי');
+    assert.equal((await pv({ op: 'ver', mid: m.id, h: '222' }, M1)).r.st, 'stale', 'שינוי ממכשיר אחר (מנהל)');
+    assert.equal((await pv({ op: 'ver', mid: m.id, h: 'x' })).reason, 'bad-input');
     await rwork((await reply(x, { text: 'מאשרת' })).id);
     [m] = await edbmA();
-    assert.equal(m.pv.st, 'stale'); assert.equal(m.pv.why, 'stale'); assert.equal((await jobsA()).length, 0);
+    assert.equal(m.pv.st, 'stale'); assert.equal(m.pv.why, 'stale'); assert.equal(m.pv.cur, '222'); assert.equal((await jobsA()).length, 0);
     // "עצור הכל"
     await seed(); GO.state.sent.length = 0;
     const o3 = await okMail();
@@ -424,18 +445,39 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
     assert.equal((await pv({ op: 'send', mid: m.id, alb: ['albAAAAAAAAAAAAAAAA1'] }, MB)).reason, 'gone', 'מנהל של עסק אחר');
     assert.equal((await pv({ op: 'send', mid: m.id, alb: ['albMMMMMMMMMMMMMMMM1'] }, E1)).reason, 'bad-alb', 'דף של משתמש אחר');
     assert.equal((await pv({ op: 'send', mid: m.id, alb: ['../x'] }, E1)).reason, 'bad-input');
-    const a1 = await pv({ op: 'send', mid: m.id, alb: ['albAAAAAAAAAAAAAAAA1'], to: 'evil@bad.example' }, E1);
+    const a1 = await pv({ op: 'send', mid: m.id, alb: ['albAAAAAAAAAAAAAAAA1'], to: 'evil@bad.example', h: '4242' }, E1);
     assert.ok(a1.ok, JSON.stringify(a1)); assert.equal(a1.r.n, 1);
     const a2 = await pv({ op: 'send', mid: m.id, alb: ['albAAAAAAAAAAAAAAAA1'] }, E1);
     assert.equal(a2.r.already, true);
-    const S = sent();
+    let S = sent();
     assert.equal(S.length, 1); assert.equal(S[0].to, 'dana@cust.example'); assert.equal(S[0].jpg, 1); assert.equal(S[0].auto, false);
     const m2 = (await edbmA())[0];
-    assert.equal(m2.pv.st, 'sent'); assert.equal(m2.pv.by, E1); assert.deepEqual(m2.pv.alb, ['albAAAAAAAAAAAAAAAA1']);
+    assert.equal(m2.pv.st, 'sent'); assert.equal(m2.pv.by, E1); assert.deepEqual(m2.pv.alb, ['albAAAAAAAAAAAAAAAA1']); assert.equal(m2.pv.h, '4242'); assert.equal(m2.pv.cur, '4242');
+    assert.match(m2.pv.mid, /^<edbm\.[A-Za-z0-9]{20}@ea-biz\.example>$/); assert.match(S[0].raw, new RegExp('^Message-ID: ' + m2.pv.mid.replace(/[.]/g, '\\.') + '$', 'm'));
+    assert.equal((await pv({ op: 'ver', mid: m.id, h: '4242', base: true })).r.st, 'sent', 'פתיחה של מה שנשלח');
+    // שליחה שנייה (גרסה 2), ואז "מאשרת" על המייל של גרסה 1 → לא מדפיס (ref); "מאשרת" על גרסה 2 → מדפיס
+    await mk('albAAAAAAAAAAAAAAAA2', E1);
+    assert.ok((await pv({ op: 'send', mid: m.id, alb: ['albAAAAAAAAAAAAAAAA2'], h: '5555' }, E1)).ok);
+    const m3 = (await edbmA())[0];
+    assert.equal(m3.pv.n, 2); assert.equal(m3.pv.mids.length, 2); assert.equal(m3.pv.mids[0], m2.pv.mid); assert.equal((await albA()).some((a) => a.id === 'albAAAAAAAAAAAAAAAA1'), false, 'גרסה 1 נמחקה מהאלבום');
+    const xin = (await inA()).find((v) => v.edb === 'ok') || (await inA())[0];
+    await rwork((await reply(xin, { text: 'מאשרת', irt: m2.pv.mid })).id);
+    let m4 = (await edbmA())[0];
+    assert.equal(m4.pv.why, 'ref'); assert.equal((await jobsA()).length, 0);
+    // אחרי 'ref' המצב chg – העובדת שולחת שוב (גרסה 3) והלקוחה מאשרת אותה
+    await mk('albAAAAAAAAAAAAAAAA3', E1);
+    assert.ok((await pv({ op: 'send', mid: m.id, alb: ['albAAAAAAAAAAAAAAAA3'], h: '6666' }, E1)).ok);
+    await rwork((await reply(xin, { text: 'מאשרת, תודה' })).id);
+    m4 = (await edbmA())[0];
+    assert.equal(m4.pv.st, 'printed', JSON.stringify(m4.pv)); assert.deepEqual((await jobsA()).map((j) => j.alb), ['albAAAAAAAAAAAAAAAA3']);
     assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'edbmPv' && l.by === E1));
     // שולח לא מאומת עם הוראות ברורות – בלי שליחה לבד
     await seed(); GO.state.sent.length = 0;
     const u = await okMail({ headers: [] });
     assert.equal(u.r.auto, undefined); assert.equal((await edbmA())[0].pv, undefined); assert.equal(sent().length, 0);
+    // מענה אוטומטי / דיוור עם הוראות ברורות – לא שולחים אליו (מניעת לולאה)
+    await seed(); GO.state.sent.length = 0;
+    const au = await okMail({ headers: AUTH('cust.example').concat([{ name: 'Auto-Submitted', value: 'auto-generated' }]) });
+    assert.equal(au.r.auto, undefined); assert.equal((await edbmA())[0].pv, undefined); assert.equal(sent().length, 0);
   });
 });

@@ -573,7 +573,7 @@ async function saveMail(db, c, ctx, gid, now, o) {
   // 30.11.2026 (דף אכיל, סבב 2): תשובת לקוחה בשרשור שבו נשלחה לה שאלה על מידה / טיוטה לאישור (edbm) – מטופלת רק שם (edb-mail.js replyIn):
   // בלי טיוטה / מענה אוטומטי של המזכירה (אין תשובה כפולה), ובלי קליטה כדף אכיל חדש. תקלה בבדיקה – כמו קודם
   const edbR = !o.hist && p.thr && p.from && p.from !== ctx.addr ? await require('./edb-mail')._core.thrOf(db, p.thr).catch(() => '') : '';
-  if (edbR) { if (!hw) hw = 'edb'; doc.edbR = edbR; }
+  if (edbR) { if (!hw) hw = 'edb'; doc.edbR = edbR; doc.edbRef = { irt: p.irt || '', refs: Array.isArray(p.refs) ? p.refs : [] }; } // על איזה מייל ענתה (אישור רק לשליחה האחרונה)
   doc.hum = !hw; if (hw) doc.hw = hw;
   const stq = !!stw && (!hw || hw === 'self');
   if (stq) doc.stq = { uid: stw.uid, role: stw.role };

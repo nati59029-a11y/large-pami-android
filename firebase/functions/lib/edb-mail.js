@@ -313,26 +313,23 @@ const pvText = (n) => 'שלום,\nמצורפת תצוגה של הדף האכיל
   + 'לאישור – השיבי למייל הזה "מאשרת". אם צריך לשנות משהו – כתבי מה לשנות.\nההדפסה תצא רק אחרי האישור שלך.\n\nההודעה נשלחה אוטומטית.';
 // תשובת הלקוחה לתצוגה (מלל אחרי cleanText – בלי הציטוט של המייל הקודם): 'ok' – אישור או שבח / תודה בלבד; 'chg' – כל דבר אחר (בקשת שינוי, שאלה, לא ברור); '' – ריק.
 // בקוד בלבד (בלי מודל). החלטת בעל העסק 12 (מעודכנת): תשובה שכל תוכנה אישור / שבח / תודה ("מצוין", "מושלם", "יפה מאוד", "תודה רבה", כולל ! ואימוג'י) = אישור.
-// ברכה ("שלום", "בברכה") וחתימה (שורה אחרונה נפרדת של 1–2 מילים) מותרות אבל לא נחשבות אישור לבד. כל מילה אחרת, מספר או סימן שאלה = הערה
+// ברכה ("שלום", "בברכה") מותרת אבל לא נחשבת אישור לבד. חתימה – רק השם של השולח (names – מילים משם התצוגה בכותרת From). כל מילה אחרת, מספר,
+// סימן שאלה, או תשובה ארוכה (מעל REPLY_MAX תווים) = הערה (תיקון בודק סבב 2: גם שורה קצרה נפרדת כמו "תגדילי קצת" היא הערה)
 const OK_W = new Set(['מאשר', 'מאשרת', 'מאשרים', 'מאשרות', 'מאושר', 'מאושרת', 'מאושרים', 'אישור', 'אושר', 'כן', 'בסדר', 'סגור', 'אוקי', 'אוקיי', 'ok', 'okay', 'approved', 'approve', 'yes',
   'תודה', 'תודות', 'מצוין', 'מצויין', 'מצוינת', 'מושלם', 'מושלמת', 'מושלמים', 'אחלה', 'יפה', 'יפהפה', 'מהמם', 'מהממת', 'מהממים', 'מדהים', 'מדהימה', 'נהדר', 'נהדרת', 'נפלא', 'נפלאה',
   'מעולה', 'מעולים', 'מקסים', 'מקסימה', 'thanks', 'thank', 'great', 'perfect', 'beautiful', 'excellent', 'amazing']);
 const NICE_W = new Set(['רבה', 'שלום', 'בברכה', 'ברכה', 'היי', 'הי', 'ממש', 'מאוד', 'מאד', 'סופר', 'לגמרי', 'הכל', 'הכול', 'אפשר', 'להדפיס', 'תדפיסו', 'תדפיסי', 'הדפיסו', 'הדפיסי', 'בבקשה', 'you', 'hi', 'please', 'very', 'much', 'regards', 'so']);
-const NEG_W = /^(?:לא|אל|בלי|אבל|רק|חוץ|במקום|עוד|פחות|יותר|שנה|שני|לשנות|תשני|תשנו|שינוי|שינויים|טעות|לתקן|תקני|תתקני|למה|מתי|איך|כמה|האם|no|not|but|change)$/i;
 const word = (t) => t.replace(/^[ושהבלכמ](?=[א-ת]{3})/, ''); // תחילית (ו/ש/ה…) לפני מילה של 3+ אותיות
-function okReply(text) {
+const REPLY_MAX = 300;
+function okReply(text, names) {
   const t = norm(text).toLowerCase().trim();
   if (!t) return '';
-  if (/[?？0-9]/.test(t)) return 'chg';
-  const lines = t.split('\n').map((l) => l.replace(/[^A-Za-zא-ת'"׳״\s]+/g, ' ').replace(/['"׳״]/g, '').trim()).filter(Boolean);
-  if (!lines.length) return 'chg';
+  if (t.length > REPLY_MAX || /[?？0-9]/.test(t)) return 'chg';
+  const nm = new Set(String(names || '').toLowerCase().replace(/[^A-Za-zא-ת\s]+/g, ' ').split(/\s+/).filter((w) => w.length >= 2));
   let okw = false;
-  const rest = (l) => l.split(/\s+/).filter((w) => { const v = OK_W.has(w) || OK_W.has(word(w)); if (v) okw = true; return !v && !NICE_W.has(w) && !NICE_W.has(word(w)); });
-  const left = lines.map(rest);
-  const last = left.length > 1 ? left[left.length - 1] : [];
-  const sig = left.length > 1 && last.length >= 1 && last.length <= 2 && last.length === lines[lines.length - 1].split(/\s+/).length && last.every((w) => w.length >= 2 && !NEG_W.test(w));
-  const body = sig ? left.slice(0, -1) : left;
-  return okw && body.every((l) => !l.length) ? 'ok' : 'chg';
+  const lines = t.split('\n').map((l) => l.replace(/[^A-Za-zא-ת'"׳״\s]+/g, ' ').replace(/['"׳״]/g, '').split(/\s+/).filter(Boolean)).filter((l) => l.length);
+  const left = lines.flatMap((l, i) => l.filter((w) => { const v = OK_W.has(w) || OK_W.has(word(w)); if (v) okw = true; return !v && !NICE_W.has(w) && !NICE_W.has(word(w)) && !(i === lines.length - 1 && i > 0 && nm.has(w)); }));
+  return okw && !left.length ? 'ok' : 'chg'; // שם השולח – רק בשורה האחרונה (חתימה)
 }
 // תשובת הלקוחה לשאלה על המידה → ההוראות המעודכנות (קריאת מודל אחת, טקסט בלבד). אותו פורמט items כמו EDB-MAIL-V2; parsePlan בודק הכול שוב
 const ASK_SYS = 'EDB-ASK-V1. את המזכירה של עסק שמדפיס "דף אכיל". ללקוחה נשלחה שאלה על מידה שלא נכנסת בדף ההדפסה (עד 20×28.7 ס"מ), והיא ענתה. '
@@ -349,4 +346,4 @@ function parseAsk(text, nf) {
   return parsePlan(text, Array.from({ length: Math.max(0, nf | 0) }, (_, i) => i));
 }
 
-module.exports = { PG, pack, focus, srvDraft, shrinkTo, askText, pvText, okReply, ASK_SYS, askUser, parseAsk, PLAN_PAGES, PLAN_PCS, MANY, imgMagic, TXT_MAX, SUBJ_MAX, ATT_MAX, FILE_MAX, BIG_MAX, CAP_PX, AI_PX, AREA, AI_MAX, IMG_MIN, readJ, parseBoxes, fitsA4, parsePlan, NOTE, NOTE_AI, MIMES, hasEdb, cleanText, cleanSubj, noText, attMime, pickAtts, candidate, SYS, userText, parseAi, dims, fileName };
+module.exports = { REPLY_MAX, PG, pack, focus, srvDraft, shrinkTo, askText, pvText, okReply, ASK_SYS, askUser, parseAsk, PLAN_PAGES, PLAN_PCS, MANY, imgMagic, TXT_MAX, SUBJ_MAX, ATT_MAX, FILE_MAX, BIG_MAX, CAP_PX, AI_PX, AREA, AI_MAX, IMG_MIN, readJ, parseBoxes, fitsA4, parsePlan, NOTE, NOTE_AI, MIMES, hasEdb, cleanText, cleanSubj, noText, attMime, pickAtts, candidate, SYS, userText, parseAi, dims, fileName };

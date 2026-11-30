@@ -455,7 +455,7 @@ async function fromPlan(o){if(S.busy||!o)return false;closeDlg();if(root.EdbEdit
   if(D.mx.pages.length){S.ds=D.ds.map(x=>Object.assign(newD(0),{im:x.f,x:x.x,y:x.y,rot:x.rot}));S.gi=D.ds[0].f;S.img=ims[S.gi];S.mx=D.mx;S.k='mx';S.mxp=0;S.slots=D.mx.sd.map(d=>({d}));S.L=null;initProj()}
   else{const gi=ims.findIndex(Boolean);S.gi=gi;S.img=ims[gi];S.ds=[newD(0)];initProj();toast(D.mx.warn[0]||'אין בטיוטה מה להדפיס')}
   S.src=/^m[0-9a-f]{32}$/.test(String(o.mid||''))?'edbm:'+o.mid:'';S.pname=String(o.name||'').slice(0,60)||S.pname;S.cut=true;S.st=2;S.busy=0;
-  {const it=pvIt();if(it&&it.pv&&it.pv.st==='sent')pvBase(it.pv.n)} // השרת כבר שלח ללקוחה את הטיוטה הזו – שינוי ממנה יסומן "שונתה"
+  pvRep(true); // השרת אולי כבר שלח ללקוחה את הטיוטה הזו – זו הגרסה שנשלחה; כל שינוי ממנה יסומן בשרת "שונתה"
   redraw();return true}
  catch(e){S.busy=0;toast(e&&e.message||'הטיוטה לא נפתחה');redraw();return false}}
 ACT.edbPgX=()=>{S.ptg=-1;relPdf();closeDlg();redraw()};
@@ -762,20 +762,31 @@ async function albSave(nm){if(pBusy||!S.img)return;pBusy=1;toast('שומר לא�
 /* ---------- 30.11.2026, סבב 2: "שלח ללקוחה לאישור" (עבודה שנפתחה מפריט במייל – S.src 'edbm:<id>'; מנהל או עובד עם הרשאת דף אכיל) ----------
    כל דף נשמר באלבום ("ממתין לאישור – <שם>", כמו "שמור לאלבום") ואז השרת (secEdbmPv) שולח ללקוחה תמונה של כל דף, באותו שרשור, לכתובת השולח המקורית בלבד.
    הלקוחה עונה "מאשרת" (בלי הערות) → השרת שולח את הדפים לתחנת ההדפסה לבד. שינוי בטיוטה אחרי השליחה → השרת מסמן "שונתה" (op stale), ואישור ישן לא ידפיס.
-   מפתח במכשיר: lp-edbm-pvh|<פריט> – {h (חתימת הטיוטה כפי שנשלחה), n (מספר השליחה)} */
+   תיקון בודק סבב 2: הגרסה נבדקת בשרת – כל שמירה של עבודה מפריט במייל (מכל טלפון) שולחת לשרת את חתימת הטיוטה (op 'ver'); השרת משווה לגרסה שנשלחה
+   ומסמן stale. הדיווח נשמר במכשיר עד שהשרת קיבל אותו (בלי אינטרנט – ניסיון חוזר), ורק אז נמחק. מפתח במכשיר: lp-edbm-ver|<פריט> – {h, base, t} */
 const pvMid=()=>{const m=/^edbm:(m[0-9a-f]{32})$/.exec(String(S.src||''));return m?m[1]:''};
 const pvIt=()=>{const id=pvMid(),X=root.EdbMail;return id&&X&&X.item?X.item(id):null};
-const pvK=id=>'lp-edbm-pvh|'+id;
+const pvK=id=>'lp-edbm-ver|'+id;
 const hsh=t=>{let h=5381;for(let i=0;i<t.length;i++)h=(h*33+t.charCodeAt(i))|0;return String(h>>>0)};
-function pvBase(n){const id=pvMid();if(!id)return;try{localStorage.setItem(pvK(id),JSON.stringify({h:hsh(snap()),n}))}catch(e){}}
-// שינוי בטיוטה אחרי שנשלחה ללקוחה – פעם אחת: השרת מסמן stale (רק אם זו עדיין אותה שליחה n)
-function pvChk(){const id=pvMid();if(!id)return;let b=null;try{b=JSON.parse(localStorage.getItem(pvK(id))||'null')}catch(e){}if(!b||!b.h||b.h===hsh(snap()))return;
- try{localStorage.removeItem(pvK(id))}catch(e){}const it=pvIt();if(it&&it.pv&&it.pv.st==='sent'&&it.pv.n===b.n)it.pv.st='stale';
- if(typeof fnCall==='function')fnCall('secEdbmPv',{op:'stale',mid:id,n:b.n}).catch(()=>{})}
+const lsG=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}};
+let VFT=0;
+async function pvFlush(id){const v=lsG(pvK(id));if(!v||typeof fnCall!=='function')return;clearTimeout(VFT);
+ try{const r=await fnCall('secEdbmPv',{op:'ver',mid:id,h:v.h,base:v.base===true});const c=lsG(pvK(id));if(c&&c.t===v.t){try{localStorage.removeItem(pvK(id))}catch(e){}}
+  const X=root.EdbMail,it=X&&X.item?X.item(id):null;if(it&&it.pv&&r&&r.st)it.pv.st=r.st}
+ catch(e){const g=e&&['gone','bad-input','no-perm','not-staff'].includes(e.reason);if(g){try{localStorage.removeItem(pvK(id))}catch(e2){}return}
+  VFT=setTimeout(()=>pvFlush(id),20000)}} // בלי אינטרנט / תקלה – שוב בעוד 20 שניות (וגם בכל שמירה הבאה)
+// base – פתיחת הטיוטה המוכנה בלי שינוי. בלי פריט ידוע עם תצוגה – לא מדווחים (חוסך קריאות); הרשימה לא נטענה – מדווחים, השרת מחליט
+function pvRep(base){const id=pvMid();if(!id||!S.img)return;const X=root.EdbMail,it=pvIt();if(it&&!it.pv&&X&&X.M&&X.M.L.length)return;
+ const v={h:hsh(snap()),base:!!base,t:Date.now()},o=lsG(pvK(id));if(o&&o.h===v.h&&!base)return;
+ if(o&&o.base===false&&base)return; // דיווח על שינוי שעוד לא נשלח – לא נדרס על ידי "פתיחה"
+ try{localStorage.setItem(pvK(id),JSON.stringify(v))}catch(e){}pvFlush(id)}
+const pvChk=()=>pvRep(false);
+// מכשיר שנסגר לפני שהדיווח הגיע לשרת – שולחים אחרי הפתיחה הבאה
+setTimeout(()=>{try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i)||'',m=/^lp-edbm-ver\|(m[0-9a-f]{32})$/.exec(k);if(m)pvFlush(m[1])}}catch(e){}},15000);
 function pvBox(){if(!S.img||!pvMid())return'';const it=pvIt();if(!it)return'';const v=it.pv,np=S.k==='mx'&&S.mx?S.mx.pages.length:1;
  const st=v&&(v.st==='sent'||v.st==='sending')?'<div class="note" style="color:var(--acc);font-weight:700">✉ הטיוטה כבר נשלחה ללקוחה. שליחה נוספת מחליפה אותה.</div>':v&&v.st==='stale'?'<div class="edWarn">השינוי לא נשלח ללקוחה – לשלוח שוב?</div>':v&&v.st==='chg'?`<div class="edWarn">הלקוחה ענתה ולא אישרה${v.ans?': "'+esc(v.ans)+'"':''}</div>`:'';
  return v&&(v.st==='printed'||v.st==='done')?'<div class="card"><b style="color:#3fb950">✓ הלקוחה אישרה – הדף נשלח להדפסה בתחנה</b></div>':`<div class="card">${st}<button class="btn w" data-a="edbPvAsk" style="margin-top:6px;min-height:52px"${pBusy?' disabled':''}>שלח ללקוחה לאישור${np>1?' ('+np+' דפים)':''}</button>
-<small class="note" style="display:block;margin-top:4px">נשלחת תמונה של הדף ל-<b dir="ltr">${esc(it.from||'')}</b>, בתשובה למייל שלה. כשהיא עונה "מאשרת" – הדף יודפס לבד בתחנה.</small></div>`}
+<small class="note" style="display:block;margin-top:4px">נשלחת תמונה של הדף ל-<b dir="ltr">${esc(it.from||'')}</b>, בתשובה למייל שלה. ${it.ua?'</small><div class="edWarn" style="margin-top:6px">Gmail לא אישר שהמייל באמת נשלח מהכתובת הזו – אישור ממנה לא ידפיס לבד, רק יסומן לבדיקה.</div>':'כשהיא עונה "מאשרת" – הדף יודפס לבד בתחנה.</small>'}</div>`}
 ACT.edbPvAsk=()=>{const it=pvIt();if(!it||!S.img)return;const np=S.k==='mx'&&S.mx?S.mx.pages.length:1;
  dlg(`<h3>לשלוח ללקוחה לאישור?</h3><p>${np>1?np+' דפים יישלחו':'הדף יישלח'} כתמונה ל-<b dir="ltr">${esc(it.from||'')}</b>, בתשובה למייל "${esc(it.subj||'')}". אחרי שהיא תשיב "מאשרת" – ההדפסה תצא לבד בתחנה.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbPvGo">שליחה</button><button class="btn g w" data-a="closeDlg">ביטול</button></div>`)};
 ACT.edbPvGo=async el=>{if(el)el.disabled=true;closeDlg();const id=pvMid(),it=pvIt();if(!id||!it||pBusy||!S.img)return;commit();pBusy=1;redraw();toast('מכין את הטיוטה ללקוחה…');const ids=[];
@@ -785,8 +796,9 @@ ACT.edbPvGo=async el=>{if(el)el.disabled=true;closeDlg();const id=pvMid(),it=pvI
    await fsx('/edba?documentId='+aid,{method:'POST',body:JSON.stringify({fields:fldA({nm,k:'cu',by:SY.uid,at:Date.now(),w:pxD(PG.w,P.dpi),h:pxD(PG.h,P.dpi),st:'up'})})});ids.push(aid);
    await stUp(albF(aid,'page.png'),P.b,'image/png');await stUp(albF(aid,'thumb.jpg'),th,'image/jpeg');
    await fsx('/edba/'+aid+'?updateMask.fieldPaths=st&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:fldA({st:'ok'})})})}
-  const r=await fnCall('secEdbmPv',{op:'send',mid:id,alb:ids});
-  it.pv={st:'sent',n:r&&r.n||1,ans:'',why:'',np:ids.length};pvBase(it.pv.n);AL.t=0;toast('נשלח ללקוחה לאישור')}
+  const h=hsh(snap());try{localStorage.removeItem(pvK(id))}catch(e){} // הגרסה שנשלחת עכשיו – דיווחים קודמים כבר לא רלוונטיים
+  const r=await fnCall('secEdbmPv',{op:'send',mid:id,alb:ids,h});
+  it.pv={st:'sent',n:r&&r.n||1,ans:'',why:'',np:ids.length};AL.t=0;toast('נשלח ללקוחה לאישור')}
  catch(e){toast('השליחה ללקוחה נכשלה: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}
  finally{pBusy=0;redraw()}};
 // ביציאה מהמסך – משחררים את התמונה ואת קובץ ה-PDF (זיכרון). בדיקה כל 2 שניות כשיש תמונה
