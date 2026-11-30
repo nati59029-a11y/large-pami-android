@@ -70,13 +70,16 @@ async function offer(db, o) {
     if (!o || o.hist || o.sus || o.kind || !o.p) return '';
     const p = o.p;
     let ok;
-    if (p.att && p.att.length) ok = EM.candidate(p.subj, o.big ? p.snippet : p.text, p.att).ok;
+    // 29.11.2026 (גיטי ↔ מייל): force – בעל העסק ביקש בשיחה להעביר את הקבצים לדף אכיל. מדלגים רק על בדיקת המלל ("דף אכיל" / מייל בלי מלל);
+    // שאר התנאים (קובץ תמונה/PDF, לא חשוד, לא פרסומת, תחנת הדפסה) – כרגיל. העובד יודע על זה מ-edbF
+    if (o.force === true) ok = !!(p.att && p.att.length && EM.candidate(p.subj, '', p.att).atts.length);
+    else if (p.att && p.att.length) ok = EM.candidate(p.subj, o.big ? p.snippet : p.text, p.att).ok;
     else if (o.big && /^multipart\/(mixed|related)/.test(p.ctype || '')) ok = EM.hasEdb(p.subj) || EM.hasEdb(p.snippet) || EM.noText(p.subj, EM.cleanText(p.snippet), []); // מייל גדול: הקבצים נבדקים בעובד
     else return '';
     if (!ok) return '';
     if (!(await db.doc('edbs/main').get()).exists) return 'no-station'; // בעסק בלי תחנת הדפסה לדף אכיל – בלי בדיקה ובלי עלות
     const now = o.now || Date.now();
-    await db.doc('sec_in/' + o.id).update({ edb: 'q', edbAt: now, edbN: 0 });
+    await db.doc('sec_in/' + o.id).update(Object.assign({ edb: 'q', edbAt: now, edbN: 0 }, o.force === true ? { edbF: true } : {}));
     await enqueue(o.id, now, 0);
     return 'q';
   } catch (e) { logger.warn('edb-mail: offer failed', { reason: why(e) }); return 'err'; }
@@ -144,7 +147,8 @@ async function workIn(id, o) {
     if (!att) { try { att = G.attOf(await c.struct(x.gid)); } catch (e) { if (gone404(e)) return fin('gone'); throw e; } }
     const raw = (p && p.text) || x.text || '';
     const subj = EM.cleanSubj((p && p.subj) || x.subj || ''), txt = EM.cleanText(raw);
-    const cand = EM.candidate(subj, raw, att);
+    const c0 = EM.candidate(subj, raw, att);
+    const cand = x.edbF === true && c0.atts.length ? Object.assign({}, c0, { ok: true, why: 'edb' }) : c0; // 29.11.2026: בעל העסק ביקש (offer force)
     if (!cand.ok) return fin('no');
     if (!(await dayTake(db, now))) { await db.collection('sec_log').doc().set(elog('edbmCap', { tgt: id })); return fin('cap'); }
     const files = [], edb = cand.why === 'edb';

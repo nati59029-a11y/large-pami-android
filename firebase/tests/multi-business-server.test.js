@@ -347,7 +347,7 @@ describe('שלב 5 – פונקציות ניהול: רק מנהל־על; כל פ
     const T = require('../functions/lib/tenant');
     const prev = process.env.FUNCTIONS_EMULATOR; delete process.env.FUNCTIONS_EMULATOR;
     try {
-      const r = await T.scoped(B5.inviteBusinessAdmin)({ auth: { uid: U.super }, data: { bizId: A, email: 'prod@example.invalid' } });
+      const r = await T.scoped(B5.inviteBusinessAdmin)({ auth: { uid: U.super }, data: { bizId: A, email: 'prod@example.invalid', phone: '0529999001' } });
       assert.deepEqual(Object.keys(r).sort(), ['email', 'ok', 'uid']);
       assert.ok(!JSON.stringify(r).match(/\d{8}/), 'אין קוד בתשובה');
     } finally { if (prev !== undefined) process.env.FUNCTIONS_EMULATOR = prev; }

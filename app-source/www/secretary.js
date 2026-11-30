@@ -350,12 +350,13 @@ const todayS=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMont
 X.done=X.done||{};
 /* SEC:10: כרטיס שהוכרע – "אושר ✓" / "בוטל" בלי כפתורים, גם אחרי טעינה מחדש (המצב נשמר בהודעה בשרת: c.st) */
 const CST={ok:'אושר ✓',no:'בוטל',gone:'כבר טופל'};
-function cardSum(c){if(c.k==='cal')return (c.rem?'תזכורת: ':'')+c.title+' · '+wkD(c.okD||c.d)+' '+dShort(c.okD||c.d)+(c.tm?' '+c.tm:'');if(c.k==='fact')return c.text||'';if(c.k==='route')return rtL(c);if(c.k==='scan')return SCL[c.doc]||'מסמך';if(c.k==='task')return c.txt||'';if(c.k==='tkp')return ((c.kind==='rem'?'תזכורת: ':'משימה: ')+(c.txt||''));return ''}
+function cardSum(c){if(c.k==='cal')return (c.rem?'תזכורת: ':'')+c.title+' · '+wkD(c.okD||c.d)+' '+dShort(c.okD||c.d)+(c.tm?' '+c.tm:'');if(c.k==='fact')return c.text||'';if(c.k==='route')return rtL(c);if(c.k==='scan')return SCL[c.doc]||'מסמך';if(c.k==='task')return c.txt||'';if(c.k==='tkp')return ((c.kind==='rem'?'תזכורת: ':'משימה: ')+(c.txt||''));if(MLK.includes(c.k))return mlSum(c);return ''}
 function cardDone(c){const d=X.done[c.id]||(c.st?{st:c.st}:null);if(!d)return '';const st=CST[d.st]?d.st:'gone';
- const det=st==='ok'?(c.k==='fact'?'נשמר במידע על העסק.':c.k==='cal'?(c.rem?'התזכורת נקבעה – תופיע ב"מול העיניים" ותישלח התראה בזמן.':'נקבע ביומן'+(c.okD&&c.okD!==c.d?' ל-'+dShort(c.okD):'')+'.'):c.k==='route'?'הכלל נשמר ב"הכללים שלי".':c.k==='scan'?'נפתח מסך הסריקה.':c.k==='task'?'המשימה נפתחה.':c.k==='tkp'?(c.kind==='rem'?'התזכורת נקבעה – תופיע ביומן ובתזכורות.':'המשימה נפתחה במסך המשימות.'):''):st==='no'?(c.k==='fact'?'לא נשמר.':c.k==='cal'?'לא נקבע.':c.k==='tkp'?'לא נוצר דבר.':'לא נשמר כלל.'):'';
+ const det=MLK.includes(c.k)?mlDet(c,st):st==='ok'?(c.k==='fact'?'נשמר במידע על העסק.':c.k==='cal'?(c.rem?'התזכורת נקבעה – תופיע ב"מול העיניים" ותישלח התראה בזמן.':'נקבע ביומן'+(c.okD&&c.okD!==c.d?' ל-'+dShort(c.okD):'')+'.'):c.k==='route'?'הכלל נשמר ב"הכללים שלי".':c.k==='scan'?'נפתח מסך הסריקה.':c.k==='task'?'המשימה נפתחה.':c.k==='tkp'?(c.kind==='rem'?'התזכורת נקבעה – תופיע ביומן ובתזכורות.':'המשימה נפתחה במסך המשימות.'):''):st==='no'?(c.k==='fact'?'לא נשמר.':c.k==='cal'?'לא נקבע.':c.k==='tkp'?'לא נוצר דבר.':'לא נשמר כלל.'):'';
  return `<div class="card secdone" style="margin:6px 0 0;padding:8px" data-card="${esc(c.id)}" data-st="${st}"><b>${CST[st]}</b> <small class="note">${esc(cardSum(c))}</small>${det?`<small class="note" style="display:block">${esc(det)}</small>`:''}</div>`}
 function cardH(c,mid){if(c.loc)return cxCardH(c,mid);if(X.done[c.id]||c.st)return cardDone(c);
  if(c.k==='tkp')return tpCardH(c,mid);
+ if(MLK.includes(c.k))return mcCardH(c,mid);/* 29.11.2026: כרטיסי מייל (גיטי ↔ מייל). סוג לא מוכר – '' (גם בגרסה ישנה) */
  if(c.k==='route')return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${esc(c.id)}"><b>כלל ניתוב</b><p style="margin:4px 0">${esc(rtL(c))}</p><div class="secrow"><button class="chip" data-a="secRtOk" data-mid="${esc(mid||'')}" data-id="${esc(c.id)}">אשר</button><button class="chip" data-a="secRtNo" data-mid="${esc(mid||'')}" data-id="${esc(c.id)}">בטל</button></div></div>`;
  if(c.k==='fact'){const cf=(c.conflict||[]).map(x=>`<li>${esc(x.text)}</li>`).join('');
   return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${esc(c.id)}"><b>לשמור במידע על העסק?</b><p style="margin:4px 0">${esc(c.text)}${c.exp?` <span class="sectags">עד ${esc(dShort(c.exp))}</span>`:''}</p>
@@ -528,6 +529,7 @@ const saLoad=id=>{SA[id]=null;fnCall('secAdminGet',{bizId:id}).then(r=>{SA[id]=r
  <p class="note" style="margin:0">${c.empDefault?'עסק הפיילוט: פעיל כברירת מחדל (החלטה פ4).':'בעסק של לקוח – להפעיל רק אחרי חוות דעת עורך דין.'}</p>
  <b style="display:block;margin-top:10px">5. קול, תמונה וסרטון בצ'אט</b><div class="row"><label class="f grow"><span>הקלטה קולית (שניות, 0 = כבוי)</span><input name="ma" inputmode="numeric" dir="ltr" maxlength="3" value="${esc(String(md.aud))}"></label><label class="f grow"><span>סרטון (שניות, 0 = כבוי)</span><input name="mv" inputmode="numeric" dir="ltr" maxlength="2" value="${esc(String(md.vid))}"></label></div>
  <label class="chip" style="min-height:44px;margin:4px 0;width:100%;justify-content:flex-start"><input type="checkbox" name="mi" value="1"${md.img?' checked':''}> שליחת תמונות פעילה</label><small class="note">קול עד 300 שניות, סרטון עד 60. ברירת מחדל: קול ${MDEF.aud}, סרטון ${MDEF.vid}, תמונות פעילות.</small>
+ ${c.mailChat===undefined?'':`<b style="display:block;margin-top:10px">6. גיטי והמייל בשיחה</b><label class="chip" style="min-height:44px;margin:4px 0;width:100%;justify-content:flex-start"><input type="checkbox" name="mlc" value="1"${c.mailChat?' checked':''}> פעיל</label><small class="note">חיפוש וקריאה של מיילים בשיחה, טיוטות ופעולות לבקשת המנהל. שליחה, חסימה, מחיקה וניקוי – רק בלחיצה על כרטיס. רק למנהל בלי הגבלת סניפים ועם תיבת מייל מחוברת. ברירת מחדל: כבוי.</small>`}
  <button class="btn w" style="margin-top:10px">שמירה</button></form>`;
  h+=`<div class="card" style="margin-top:8px"><b>מנהלים ותנאי השימוש</b>${A.map(a=>{const k=c.consent&&c.consent[a.uid];return `<div class="li" style="cursor:default"><div class="m"><b>${nm(a)}</b><small>${k?(k.cur?'אישר/ה ב-'+esc(tm(k.at)):'אישר/ה נוסח קודם'):'עוד לא אישר/ה'}</small></div>${on?`<button class="chip" data-a="secSaChat" data-id="${esc(id)}" data-u="${esc(a.uid)}" style="min-height:44px">צפייה בשיחה</button>`:''}</div>`}).join('')||'<p class="note">אין מנהלים</p>'}
  <p class="note" style="margin:6px 0 0">כל צפייה בשיחה נרשמת ביומן הפעולות, ומנהל העסק רואה אותה.</p></div>`;
@@ -543,6 +545,7 @@ FRM.secSaF=async f=>{const id=f.dataset.id,c=SA[id];if(!c||c.err)return;const x=
  {const ma=String(x.ma==null?'':x.ma).trim(),mv=String(x.mv==null?'':x.mv).trim(),m0=mdOf(c.media);
   if(!/^\d{1,3}$/.test(ma)||+ma>300)return toast('הקלטה קולית: 0 עד 300 שניות');if(!/^\d{1,2}$/.test(mv)||+mv>60)return toast('סרטון: 0 עד 60 שניות');
   const mm={aud:+ma,img:x.mi==='1',vid:+mv};if(mm.aud!==m0.aud||mm.img!==m0.img||mm.vid!==m0.vid||c.mediaSet)data.media=mm}
+ if(c.mailChat!==undefined&&(x.mlc==='1')!==(c.mailChat===true))data.mailChat=x.mlc==='1';/* 29.11.2026: גיטי ↔ מייל – נשלח רק כשהשתנה */
  b.disabled=true;try{const r=await window.fnCall('secAdminSetCfg',data);SA[id]=r;toast('נשמר')}catch(e){err(e)}finally{b.disabled=false;if(cur().v==='sab')rerender()}};
 ACT.secSaChat=el=>{const id=el.dataset.id,u=el.dataset.u;ask('לצפות בשיחה? הצפייה תירשם ביומן הפעולות, ומנהל העסק יראה אותה.',async()=>{
  try{const r=await window.fnCall('secAdminReadChat',{bizId:id,uid:u});const L=r&&r.msgs||[];
@@ -1177,7 +1180,7 @@ function oaH(){const A=X.ml.oa,back='<button class="btn g w" data-a="secMlBack" 
 ACT.secOaOpen=()=>{X.set=0;X.tab='mail';X.ml=X.ml||{f:'all'};X.ml.cur=null;X.ml.card=null;X.ml.clean=null;X.ml.au=null;X.ml.oa={load:1};rerender()};
 ACT.secOaAct=async el=>{const d=el.dataset;el.disabled=true;try{await fnCall('secMail',{op:'ordAuto',act:d.act,custId:d.id});toast(d.act==='on'?'השליחה לבד הופעלה ללקוח':d.act==='off'?'השליחה לבד כובתה':'לא נשלח לבד, לא נשאל שוב');X.ml.oa={load:1}}catch(e){merr(e)}finally{el.disabled=false;rerender()}};
 /* ---------- סבב ממשק שלב ב: דיוק טיוטה, מענה אוטומטי, הצעות כללים, "נשלח אוטומטית", עצירה ---------- */
-const MERR={'maybe-sent':'ייתכן שהמייל כבר נשלח – בדקו בתיקייה "נשלח" ב-Gmail. אם הוא שם, אל תשלחו שוב.','not-stuck':'אפשר לסמן "נשלח" רק לטיוטה שהשליחה שלה לא הסתיימה','no-draft':'אין טיוטה למייל הזה','not-pending':'הטיוטה כבר לא ממתינה (נשלחה או טופלה)','sus':'המייל מסומן כחשוד – אי אפשר להכין לו טיוטה','not-auth':'המייל לא מאומת (DKIM/DMARC) – אי אפשר להעביר אותו לבקשות','saving':'הטיוטה בשמירה כרגע, נסו שוב בעוד רגע','bad-note':'ההנחיה חייבת להיות באורך 1 עד 500 תווים','not-auto':'הכלל הזה אינו אוטומטי','src-missing':'אי אפשר להפעיל: מקור המידע של הכלל חסר בבנק המידע','bad-tpl':'התבנית חייבת לכלול שדה קיים וציבורי בסוגריים מסולסלים, למשל {{hours}}'};
+const MERR={'need-clean-scope':'כדי להעביר לאשפה צריך לחבר מחדש את תיבת המייל עם הרשאת ניקוי (בהגדרות המזכירה)','not-done':'הפעולה עוד לא בוצעה','not-yours':'רק מי שהכין את המייל יכול לשלוח אותו','in-progress':'השליחה כבר בדרך','out-limit':'הגעתם למספר המיילים היוצאים המרבי להיום','maybe-sent':'ייתכן שהמייל כבר נשלח – בדקו בתיקייה "נשלח" ב-Gmail. אם הוא שם, אל תשלחו שוב.','not-stuck':'אפשר לסמן "נשלח" רק לטיוטה שהשליחה שלה לא הסתיימה','no-draft':'אין טיוטה למייל הזה','not-pending':'הטיוטה כבר לא ממתינה (נשלחה או טופלה)','sus':'המייל מסומן כחשוד – אי אפשר להכין לו טיוטה','not-auth':'המייל לא מאומת (DKIM/DMARC) – אי אפשר להעביר אותו לבקשות','saving':'הטיוטה בשמירה כרגע, נסו שוב בעוד רגע','bad-note':'ההנחיה חייבת להיות באורך 1 עד 500 תווים','not-auto':'הכלל הזה אינו אוטומטי','src-missing':'אי אפשר להפעיל: מקור המידע של הכלל חסר בבנק המידע','bad-tpl':'התבנית חייבת לכלול שדה קיים וציבורי בסוגריים מסולסלים, למשל {{hours}}'};
 const merr=e=>toast(e&&e.reason&&MERR[e.reason]||e&&e.message||'הפעולה נכשלה');
 const REPW={cap:'הגעת לתקרת הטיוטות האוטומטיות להיום'};
 async function repLoad(){X.repb=1;try{const r=await fnCall('secMail',{op:'repGet'});X.rep=r&&typeof r.auto==='boolean'?r:{err:'לא נטען'}}catch(e){X.rep={err:e&&e.message||'לא נטען'}}finally{X.repb=0;if(cur().v==='sec'&&!typing())rerender()}}
@@ -2389,6 +2392,51 @@ window.__secTpCancel=cid=>{try{const c=tpC(cid);if(!c||c.st||c.busy||c.ref)retur
 ACT.secTpNo=async el=>{const c=tpC(el.dataset.id);if(!c||c.st||c.busy)return;const mid=el.dataset.mid||(cardMsg(c.id)||{}).id||'';
  if(c.ref)return toast('התזכורת כבר נקבעה. לחצו "אישור" כדי לסיים');
  c.busy=1;cxRe();try{if(mid)await fnCall('secPrefs',{op:'tkCard',mid,cid:c.id,st:'no'});c.busy=0;doneSt(c.id,'no')}catch(e){if(e&&e.reason==='not-found'){c.busy=0;doneSt(c.id,'gone')}else err(e)}finally{c.busy=0;cxRe()}};
+
+/* =====================================================================================
+   29.11.2026 (גיטי ↔ מייל, שלב א): כרטיסי פעולה במייל מהשיחה. שום דבר לא מתבצע בלי לחיצה של בעל העסק (ואישור נוסף בחלון):
+   mls – שליחת תשובה (אפשר לערוך), mlnew – מייל חדש (אפשר לערוך), mlb – חסימת שולח, mlcl – ניקוי ספאם, mldel – מייל אחד לאשפה של Gmail, mlo – פתיחת קישור בטלפון.
+   הביצוע – במנגנונים הקיימים: secMailSend עם ה-sid של הכרטיס (לחיצה כפולה לא שולחת פעמיים), secMail blkAdd / cleanOk / trash. אחר כך secPrefs op:'mlCard':
+   השרת בודק שהפעולה באמת קרתה, מסמן את הכרטיס בהודעה ורושם ביומן. גרסה ישנה של האפליקציה לא מכירה את הסוגים – cardH מחזיר '' (לא מוצג כלום).
+   ===================================================================================== */
+const MLK=['mls','mlnew','mlb','mlcl','mldel','mlo'];
+const mlC=id=>allCards().find(c=>c&&MLK.includes(c.k)&&c.id===id)||null;
+const MLT={mls:'לשלוח את התשובה?',mlnew:'לשלוח מייל חדש?',mlb:'לחסום את השולח?',mlcl:'לנקות את הספאם?',mldel:'להעביר את המייל לאשפה?',mlo:'לפתוח את הקישור?'};
+const MLOK={mls:'שליחה מה-Gmail של העסק',mlnew:'שליחה מה-Gmail של העסק',mlb:'חסימה',mlcl:'אישור הניקוי',mldel:'העברה לאשפה',mlo:'פתיחה בטלפון'};
+const MLB={mls:'שלח',mlnew:'שלח',mlb:'חסום',mlcl:'נקה',mldel:'לאשפה',mlo:'פתח'};
+const MLD={mls:'התשובה נשלחה מה-Gmail של העסק.',mlnew:'המייל נשלח מה-Gmail של העסק.',mlb:'השולח נחסם.',mlcl:'המיילים הועברו לאשפה של Gmail.',mldel:'המייל הועבר לאשפה של Gmail.',mlo:'הקישור נפתח.'};
+function mlSum(c){return c.k==='mls'?'תשובה אל '+(c.to||''):c.k==='mlnew'?'מייל אל '+(c.to||''):c.k==='mlb'?'חסימת '+(c.addr||''):c.k==='mlcl'?'ניקוי ספאם – '+(c.n||0)+' מיילים':c.k==='mldel'?'לאשפה: '+(c.subj||''):c.k==='mlo'?'קישור: '+(c.dom||''):''}
+function mlDet(c,st){return st==='ok'?(MLD[c.k]||''):st==='no'?'לא בוצע דבר.':''}
+function mcCardH(c,mid){const id=esc(c.id),m=esc(mid||''),dis=c.busy?' disabled':'';
+ const B=(a,l)=>`<button class="chip" style="min-height:44px" data-a="${a}" data-id="${id}" data-mid="${m}"${dis}>${l}</button>`;
+ let body='';
+ if(c.k==='mls'||c.k==='mlnew')body=`<p class="note" style="margin:4px 0">אל <bdi dir="ltr" class="secaddr">${esc(c.to||'')}</bdi>${c.k==='mlnew'&&c.from?' · מ-<bdi dir="ltr">'+esc(c.from)+'</bdi>':''}${c.subj?' · <span dir="auto">'+esc(c.subj)+'</span>':''} · אפשר לערוך לפני השליחה</p>${(c.why||[]).length?`<p class="note" style="margin:4px 0">${c.why.map(esc).join(' · ')}</p>`:''}${c.ask?`<div class="secin1" style="margin:6px 0" role="note"><b>❓ גיטי שואלת:</b> <span dir="auto">${esc(c.ask)}</span></div>`:''}<textarea class="secin" data-c="secMlCT" data-i="secMlCT" data-id="${id}" maxlength="5000" dir="auto" aria-label="הטקסט" style="min-height:110px;width:100%;box-sizing:border-box"${dis}>${esc(c.text||'')}</textarea>`;
+ else if(c.k==='mlb')body=`<p style="margin:4px 0"><bdi dir="ltr" class="secaddr">${esc(c.addr||'')}</bdi>${c.name?' <span dir="auto">('+esc(c.name)+')</span>':''}</p><p class="note" style="margin:4px 0">מיילים חדשים מהכתובת לא ייקלטו, והמיילים הקיימים ממנה יעברו לאשפה של Gmail (אפשר להחזיר משם עד 30 יום).</p>`;
+ else if(c.k==='mlcl')body=`<p class="note" style="margin:4px 0">${esc(String(c.n||0))} מיילים מרשימת הניקוי${c.rangeL?' ('+esc(c.rangeL)+')':''} יעברו לאשפה של Gmail. אפשר לבחור פריטים בלשונית "מייל".</p>`;
+ else if(c.k==='mldel')body=`<p style="margin:4px 0" dir="auto">${esc(c.subj||'(בלי נושא)')}</p><p class="note" style="margin:4px 0">מאת <bdi dir="ltr">${esc(c.from||'')}</bdi>. המייל יעבור לאשפה של Gmail – לא מחיקה לצמיתות (אפשר להחזיר עד 30 יום).</p>`;
+ else if(c.k==='mlo')body=`<p style="margin:4px 0">אתר: <b dir="ltr">${esc(c.dom||'')}</b></p><p class="note" style="margin:4px 0;word-break:break-all" dir="ltr">${esc(c.url||'')}</p><p class="note" style="margin:4px 0">הקישור הגיע במייל. פתחו רק אם אתם מכירים את האתר.</p>`;
+ const go=c.mail?`<button class="chip" style="min-height:44px" data-a="secMlCGo" data-id="${id}">פתיחה בלשונית "מייל"</button>`:'';
+ return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${id}"><b>${esc(MLT[c.k]||'')}</b>${body}<div class="secrow" style="flex-wrap:wrap">${B('secMlCOk',esc(MLOK[c.k]||'אישור'))}${B('secMlCNo','בטל')}${go}</div></div>`}
+CHG.secMlCT=el=>{const c=mlC(el.dataset.id);if(c&&!c.st&&!c.busy)c.text=String(el.value||'')};INP.secMlCT=CHG.secMlCT;/* בזמן ההקלדה – כדי שציור מחדש לא יאבד עריכה */
+ACT.secMlCOk=el=>{const c=mlC(el.dataset.id);if(!c||c.st||c.busy)return;const mid=el.dataset.mid||(cardMsg(c.id)||{}).id||'';if(!mid)return toast('הכרטיס לא נמצא. פתחו את השיחה מחדש');
+ const box=el.closest&&el.closest('[data-card]'),ta=box&&box.querySelector('[data-c=secMlCT]');if(ta)c.text=String(ta.value||'');
+ let q='',run=null;
+ if(c.k==='mls'||c.k==='mlnew'){const v=String(c.text||'').trim();if(!v)return toast('הטקסט ריק');if(v.length>5000)return toast('עד 5000 תווים');
+  q='לשלוח את המייל אל '+(c.to||'')+' מה-Gmail של העסק?';run=async()=>{const r=await fnCall('secMailSend',{id:c.k==='mls'?c.mail:c.did,sendId:c.sid,text:v});return r&&r.already?'כבר נשלח':'נשלח מה-Gmail של העסק'}}
+ else if(c.k==='mlb'){q='לחסום את '+(c.addr||'')+'? מיילים חדשים ממנו לא ייקלטו, והקיימים יעברו לאשפה של Gmail.';run=async()=>{const r=await fnCall('secMail',{op:'blkAdd',addr:c.addr});return 'השולח נחסם'+(r&&r.trashed?' · '+r.trashed+' מיילים הועברו לאשפה':'')}}
+ else if(c.k==='mlcl'){q='להעביר '+(c.n||0)+' מיילים לאשפה של Gmail?';run=async()=>{const r=await fnCall('secMail',{op:'cleanOk',id:c.list});return 'הועברו לאשפה: '+((r&&r.trashed)||0)}}
+ else if(c.k==='mldel'){q='להעביר את המייל לאשפה של Gmail? אפשר להחזיר משם עד 30 יום.';run=async()=>{const r=await fnCall('secMail',{op:'trash',id:c.mail});return r&&r.already?'המייל כבר באשפה':'המייל הועבר לאשפה של Gmail'}}
+ else if(c.k==='mlo'){if(!/^https:\/\//i.test(String(c.url||'')))return toast('קישור לא תקין');q='לפתוח בטלפון את הקישור מ-'+(c.dom||'')+'? פתחו רק אם אתם מכירים את האתר.';run=async()=>{window.open(c.url,'_system');return 'הקישור נפתח'}}
+ if(!run)return;
+ ask(q,async()=>{c.busy=1;cxRe();
+  try{const msg=await run();let ok=1;try{await fnCall('secPrefs',{op:'mlCard',mid,cid:c.id,st:'ok'})}catch(e){ok=0}
+   c.busy=0;if(!ok){toast(msg+', אבל הסימון ביומן נכשל. לחצו שוב (לא יתבצע פעמיים)');return}
+   doneSt(c.id,'ok');toast('✓ '+msg);if(X.ml){X.ml.list=null;X.ml.card=null}}
+  catch(e){if(e&&e.reason==='maybe-sent')toast(MERR['maybe-sent']);else merr(e)}
+  finally{c.busy=0;cxRe()}},MLB[c.k]||'אישור')};
+ACT.secMlCNo=async el=>{const c=mlC(el.dataset.id);if(!c||c.st||c.busy)return;const mid=el.dataset.mid||(cardMsg(c.id)||{}).id||'';
+ c.busy=1;cxRe();try{if(mid)await fnCall('secPrefs',{op:'mlCard',mid,cid:c.id,st:'no'});c.busy=0;doneSt(c.id,'no')}catch(e){if(e&&e.reason==='not-found'){c.busy=0;doneSt(c.id,'gone')}else err(e)}finally{c.busy=0;cxRe()}};
+ACT.secMlCGo=el=>{const c=mlC(el.dataset.id);if(!c||!c.mail)return;closeDlg();X.set=0;X.edit=0;X.mrv=0;X.tab='mail';X.ml={f:X.ml&&X.ml.f||'all',list:null,cur:c.mail,card:null,clean:null};X.rep=null;go('sec')};
 
 window.__sec=X;window.__secNml={id:nmlId,end:nmlEnd,ask:nmlAskH};/* sec-th.js: "תטפלי בזה" */
 /* 22.11.2026: ל-sec-notif.js ("התראות מהטלפון") – הלשוניות, ופתיחת משימה באותו קוד בדיוק כמו אישור כרטיס משימה כאן (cxCreate) */
