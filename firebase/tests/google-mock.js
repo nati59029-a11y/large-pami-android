@@ -93,6 +93,8 @@ function qmatch(m, q, now) {
     else if (/^larger:(\d+)M$/.test(x)) ok = m.sizeEstimate >= Number(/^larger:(\d+)M$/.exec(x)[1]) * 1048576;
     else if (/^older_than:(\d+)y$/.test(x)) ok = Number(m.internalDate) < now - Number(/^older_than:(\d+)y$/.exec(x)[1]) * 365 * 864e5;
     else if (/^after:(\d{4})\/(\d{2})\/(\d{2})$/.test(x)) { const [, y, mo, d] = /^after:(\d{4})\/(\d{2})\/(\d{2})$/.exec(x); ok = Number(m.internalDate) >= Date.UTC(+y, +mo - 1, +d); }
+    // 29.11.2026 (גיטי ↔ מייל, חיפוש ישיר): מילה חופשית (בלי ':') – בנושא, בשולח או בתקציר
+    else if (!x.includes(':')) { const hs = (m.payload && m.payload.headers) || []; const hv = (k) => String((hs.find((y) => y.name === k) || {}).value || ''); ok = (hv('Subject') + ' ' + hv('From') + ' ' + (m.snippet || '')).toLowerCase().includes(x.toLowerCase()); }
     if (neg ? ok : !ok) return false;
   }
   return true;
