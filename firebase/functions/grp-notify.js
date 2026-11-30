@@ -30,8 +30,8 @@ const T = require('./lib/tenant');
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_TO = 300; // כמו מגבלת mem בחוקים – לחברים; המנהלים נוספים מעבר לזה (הערה 1 של הבודק)
 const PREV = 100; // אורך תחילת ההודעה בגוף ההתראה
-const KIND_TXT = { img: '📷 תמונה', vid: '🎬 סרטון', aud: '🎤 הודעה קולית' };
-const KINDS = ['t', 'img', 'vid', 'file', 'aud'];
+const KIND_TXT = { img: '📷 תמונה', vid: '🎬 סרטון', aud: '🎤 הודעה קולית', poll: '📊 סקר:' };
+const KINDS = ['t', 'img', 'vid', 'file', 'aud', 'poll'];
 
 const clean = (v) => String(typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim();
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
@@ -44,15 +44,21 @@ function lastTxt(m) {
 }
 
 // גוף ההתראה. m = ההודעה, name = שם השולח, gname = שם הקבוצה
-function msgOf(m, name, gname) {
+function msgOf(m, name, gname, g) {
+  if (g && g.dm === true) gname = name ? '💬 ' + name : 'שיחה פרטית';
   const txt = m.k === 'aud' ? '' : clean(m.txt);
   const head = m.k === 'file' ? '📎 ' + cut(clean(m.fn) || 'קובץ', 60) : KIND_TXT[m.k];
   const what = m.k === 't' ? cut(txt, PREV) : head + (txt ? ' ' + cut(txt, PREV) : '');
-  return { title: cut(clean(gname) || 'קבוצה', 60), body: (name ? cut(name, 40) + ': ' : '') + what };
+  const tag = m.rq === true ? '📢 ' : '';
+  return { title: tag + cut(clean(gname) || 'קבוצה', 60), body: (name ? cut(name, 40) + ': ' : '') + what };
 }
 
 // הנמענים. g = מסמך הקבוצה, admins = רשימת uid של המנהלים, staffOf(uid) → נתוני staff או null, muted(uid) → bool
-async function recipients(g, sender, admins, staffOf, muted) {
+// 30.11.2026: m.mn (תיוג) ו-m.rq (אישור קריאה חובה) – מגיע גם למי שהשתיק. שיחה פרטית (g.dm) – רק שני החברים (מנהל אחר לא מקבל התראה).
+async function recipients(g, sender, admins, staffOf, muted, m) {
+  const mem0 = Array.isArray(g.mem) ? g.mem : [];
+  if (g.dm === true) admins = admins.filter((u) => mem0.includes(u));
+  const force = new Set(m && Array.isArray(m.mn) ? m.mn.filter((u) => typeof u === 'string') : []);
   const adm = new Set(admins);
   const mem = Array.isArray(g.mem) ? g.mem.filter((u) => typeof u === 'string' && ID_RE.test(u)) : [];
   const out = [];
@@ -61,7 +67,7 @@ async function recipients(g, sender, admins, staffOf, muted) {
     if (u === sender) continue;
     if (out.length >= cap) { logger.warn('grpMsg: recipients capped', { cap }); break; }
     if (!adm.has(u)) { const s = await staffOf(u); if (!s || s.active !== true) continue; }
-    if (g.ao !== true && (await muted(u))) continue;
+    if (g.ao !== true && !force.has(u) && !(m && m.rq === true) && (await muted(u))) continue;
     out.push(u);
   }
   return out;
@@ -97,7 +103,7 @@ async function onMsg(bizId, gid, mid, m, opts) {
     const muted = async (u) => { const r = await rOf(u); return !!r && r.mu === true; };
     const snd = await staffOf(m.by);
     const name = clean((snd && snd.name) || m.byN).slice(0, 100);
-    const msg = msgOf(m, name, g.name);
+    const msg = msgOf(m, name, g.name, g);
     const t = Number.isInteger(m.t) ? m.t : (o.now || Date.now());
     // last – לפני השליחה (גם אם אין למי לשלוח)
     try {
@@ -109,7 +115,7 @@ async function onMsg(bizId, gid, mid, m, opts) {
         tx.update(gRef, { last: { txt: lastTxt(m), byN: name, t, k: m.k } });
       });
     } catch (e) { logger.warn('grpMsg: last failed', { bizId: biz.bizId, name: e && e.name, code: e && e.code }); }
-    const to = await recipients(g, m.by, admins, staffOf, muted);
+    const to = await recipients(g, m.by, admins, staffOf, muted, m);
     const RM = require('./secretary-remind')._core;
     const send = o.send || fcmSend;
     let sent = 0;
