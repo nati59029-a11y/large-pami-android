@@ -444,7 +444,7 @@ describe('שלב 3: פעולות בעל העסק', () => {
     assert.equal((await mir(c.id)).mrSt, 'own');
     assert.ok((await qcall(SUPER, { op: 'mr', biz: A, id: c.id, v: c.v, act: 'ownReply', text: 'אפשרי', kind: 'yes' })).ok);
     // "זה הכול" → וידוא: התקציר כולל "שדה מחיר" – לא נחסם (תיקון שומר היציאה) → "כן" → wait
-    MQ = [{ rel: true, done: false, doc: { title: 'שדה מחיר לפריט', goal: 'להציג מחיר', where: 'מסך הפריטים' }, reply: 'עוד משהו?' }];
+    MQ = [{ rel: true, done: false, doc: { title: 'שדה מחיר לפריט', goal: 'שהמנהלים יראו את שדה המחיר', where: 'מסך הפריטים' }, reply: 'עוד משהו?' }];
     await mail({ from: M1_MAIL, subject: 'Re: שדה מחיר', thread: x.thr, text: 'זה הכול' });
     c = (await mrqs())[0];
     assert.equal(c.st, 'conf', 'התקציר עם המילה "מחיר" נשלח (לא הושהה)');
