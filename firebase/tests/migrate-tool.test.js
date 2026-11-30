@@ -490,6 +490,7 @@ describe('כלי העברה – באמולטור עם נתוני דמה', () => 
     const sec = fs.readFileSync(path.join(ROOT, 'functions', 'secretary.js'), 'utf8').match(/const SEC_COLLS = Object\.freeze\(\[([^\]]*)\]/)[1].match(/'([^']+)'/g).map(x => x.slice(1, -1));
     assert.ok(sec.length >= 18);
     assert.deepEqual(sec.filter(c => !COPY.includes(c)), [], 'כל SEC_COLLS מועתקים');
+    assert.ok(sec.includes('sec_mrq') && COPY.includes('sec_mrq'), 'sec_mrq (בקשות מנהלים, 29.11.2026) מגובה ומועתק; תת-האוסף m עם ההורה');
     const secRoot = fs.readFileSync(path.join(ROOT, 'functions', 'secretary.js'), 'utf8').match(/const SEC_ROOT_COLLS = Object\.freeze\(\[([^\]]*)\]/)[1].match(/'([^']+)'/g).map(x => x.slice(1, -1));
     assert.deepEqual(secRoot.filter(c => !SHARED.includes(c)), [], 'טבלאות הניתוב בשורש הן SHARED');
   });

@@ -1596,6 +1596,13 @@ service cloud.firestore {
     match /sec_form/{id} {
       allow read, create, update, delete: if false;
     }
+    // בקשות מנהלים לעדכון האפליקציה (29.11.2026): רק דרך השרת (secretary-mrq.js); תת-האוסף m סגור גם הוא
+    match /sec_mrq/{id} {
+      allow read, create, update, delete: if false;
+      match /m/{n} {
+        allow read, create, update, delete: if false;
+      }
+    }
 
     // ----- סריקת חנות בתלת מימד – store3d (14.11.2026; חוזה: משימות/2026-11-14_סריקת-חנות-תלת-מימד/תוצרים/0-חוזה-נתונים.md) -----
     function s3Uid(v) { return v is string && v.matches('^[A-Za-z0-9_-]{6,128}$'); }
@@ -2897,6 +2904,13 @@ service cloud.firestore {
       // טופס שהמזכירה ממלאת (29.11.2026): רק דרך השרת
       match /sec_form/{id} {
         allow read, create, update, delete: if false;
+      }
+      // בקשות מנהלים לעדכון האפליקציה (29.11.2026): רק דרך השרת
+      match /sec_mrq/{id} {
+        allow read, create, update, delete: if false;
+        match /m/{n} {
+          allow read, create, update, delete: if false;
+        }
       }
 
       // ----- store3d בתוך העסק (14.11.2026): אותם אוספים ותנאים כמו בשורש (הבדיקות המשותפות s3* מוגדרות שם), -----

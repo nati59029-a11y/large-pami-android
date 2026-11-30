@@ -23,7 +23,7 @@ const CH = 'abcdef0123';
 const DOC = '# בקשת שינוי: שדה מחיר לפריט\nעסק: עסק בדיקה · מבקש: רותי (מנהל)\n## 1. מטרה\nלהציג מחיר';
 // פריטי התור: פריט mr לכל סטטוס + שאלה רגילה
 const items = () => ST.map((st, i) => ({ id: 'mr_' + BIZ + '_' + rid(CH[i]), k: 'mr', mr: rid(CH[i]), biz: BIZ, bizName: 'עסק בדיקה', ch: i % 2 ? 'wa' : 'mail', to: i % 2 ? '050-111-0019' : 'm1@x.example', name: 'רותי',
-  role: 'admin', txt: 'בקשה ' + st, mrSt: st, typ: st === 'fix' ? 'bug' : 'feat', st: ['done', 'rej'].includes(st) ? 'closed' : 'open', t: now - (i + 1) * 3600e3, upd: now, more: [], ni: 0 }))
+  role: 'admin', txt: 'שדה מחיר בפריט ' + (i + 1), mrSt: st, typ: st === 'fix' ? 'bug' : 'feat', st: ['done', 'rej'].includes(st) ? 'closed' : 'open', t: now - (i + 1) * 3600e3, upd: now, more: [], ni: 0 }))
   .concat([{ id: 'q1234567890ab', k: 'q', biz: BIZ, bizName: 'עסק בדיקה', ch: 'mail', to: 'e@x.example', name: 'דנה', role: 'worker', txt: 'איך מוסיפים ספק?', more: [], ni: 0, st: 'open', t: now, upd: now }]);
 const detail = (st, i) => ({ id: rid(CH[i]), st, typ: st === 'fix' ? 'bug' : 'feat', v: 5, name: 'רותי', subj: 'בקשה ' + st, ch: 'mail', brief: 'מנהל רוצה שדה מחיר בפריט', docTxt: ['wait', 'build', 'fix', 'done'].includes(st) ? DOC : '',
   own: ['spec', 'conf', 'wait', 'build', 'done'].includes(st) ? { kind: 'price', text: 'אפשרי, 300 ₪' } : null, sent: st === 'build' ? 'window' : 'sent', stopWhy: st === 'stop' ? 'idle' : '', prev: st === 'stop' ? 'spec' : '',
@@ -108,8 +108,11 @@ const acts = (page, id) => page.evaluate((s) => { const c = document.querySelect
     check('"ממתין לך" למעלה (own/wait/build/fix/stop), אחריהם השאר; done/rej לא בסינון "פתוחות"', me.every((s) => ['own', 'wait', 'build', 'fix', 'stop'].includes(s)) && order.length === 9, order);
     check('בקשה מושהית (stop) מופיעה במסנן "פתוחות"', !!(await page.$(`[data-a=saqMrOpen][data-id="${items()[4].id}"]`)));
     check('שום פרט לא נטען לפני "פתח"', !calls(bodies, (b) => b.op === 'mr').length);
-    check('תגית "תקלה ממנהל" לתקלה ו"ממתין לתשובה שלך" ל-own', /תקלה ממנהל/.test(await page.innerText(card(page, items()[3].id))) && /ממתין לתשובה שלך/.test(await page.innerText(card(page, items()[0].id))));
+    check('תגית "תקלה ממנהל" לתקלה ו"ממתין לתשובה שלך" ל-own', /תקלה ממנהל/.test(await page.innerText(card(page, items()[3].id))) && /ממתין לתשובתך/.test(await page.innerText(card(page, items()[0].id))));
+    // תווית בעברית לכל סטטוס, בלי קוד גולמי (29.11.2026)
+    const LBL = { clar: 'בבירור', own: 'ממתין לתשובתך', spec: 'באפיון', conf: 'מוודאת עם המנהל', wait: 'ממתין לאישורך', build: 'בבנייה', done: 'הושלם', rej: 'נדחה', stop: 'הופסק', fix: 'תקלה: לטיפול מיידי' };
     await page.click('[data-a=saqF][data-v=all]'); await H.settle(page, 300);
+    for (const [i, s] of ST.entries()) { const tx = await page.innerText(card(page, items()[i].id)); check('תווית בעברית לסטטוס ' + s, tx.includes(LBL[s]) && !new RegExp('(^|[^a-z])' + s + '([^a-z]|$)').test(tx), tx.slice(0, 80)); }
     // פתיחת כל הכרטיסים: הכפתורים הנכונים לכל סטטוס
     for (const [i, s] of ST.entries()) {
       const id = items()[i].id;
