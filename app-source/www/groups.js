@@ -211,7 +211,8 @@ function msgH(m,c){
  const q=m.re?`<button class="gr-q" data-a="grJump" data-id="${esc(m.re.mid)}"><b>${esc(nmP(m.re.byN))}</b><span>${esc(m.re.k==='img'?'📷 '+(m.re.txt||'תמונה'):m.re.k==='vid'?'🎬 '+(m.re.txt||'סרטון'):m.re.txt)}</span></button>`:'';
  const tr=m.k==='aud'?trH(m):'';
  const sc=c.sel?(c.sel.has(m.id)?' pk':selOk(m)?'':' no'):'';
- return `<div class="gr-b${me?' me':''}${sc}" data-mid="${esc(m.id)}"><button class="dl" data-a="grMenu" data-id="${esc(m.id)}" aria-label="אפשרויות הודעה">⋯</button>${me?'':`<div class="who">${esc(nm(m.by,m.byN))}</div>`}${m.fw?'<div class="gr-fw">↪ הועברה</div>':''}${q}${b}${m.txt&&!ct?`<div class="tx">${esc(m.txt)}</div>`:''}${tr}${rxH(m,c)}<div class="tm">${hm(m.t)}${tkH(c,m)}</div></div>`}
+ const sk=stOf(m);if(sk)b=stH(sk);
+ return `<div class="gr-b${me?' me':''}${sc}${sk?' stk':''}" data-mid="${esc(m.id)}"><button class="dl" data-a="grMenu" data-id="${esc(m.id)}" aria-label="אפשרויות הודעה">⋯</button>${me?'':`<div class="who">${esc(nm(m.by,m.byN))}</div>`}${m.fw?'<div class="gr-fw">↪ הועברה</div>':''}${q}${b}${m.txt&&!ct&&!sk?`<div class="tx">${esc(m.txt)}</div>`:''}${tr}${rxH(m,c)}<div class="tm">${isStar(c.gid,m.id)?'<span class="gr-star" aria-label="מסומנת בכוכב">⭐</span>':''}${hm(m.t)}${m.k==='aud'&&!fGone(m)?spdH(m):''}${tkH(c,m)}</div></div>`}
 /* קובץ: אייקון, שם, גודל, פתיחה/שיתוף ושמירה. הודעה קולית: ▶ (נגן אחד לכל האפליקציה, מחוץ לרשימה – רענון ההודעות לא עוצר אותו) ותמלול מתחת */
 const fGone=m=>!!m.gone||Date.now()-m.t>90*DAY||!m.fp;
 const fsz=n=>{n=+n||0;return n<1024?n+' B':n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1)+' MB'};
@@ -244,16 +245,16 @@ function compH(c){const g=c.g;
  return `${re}<div class="gr-comp"><button class="gr-circ" data-a="grAtt" aria-label="צרף"${dis}>📎</button><textarea id="grtx" data-i="grDraft" rows="1" maxlength="2000" placeholder="${DT.on?'מדברים… המילים נכתבות כאן':'כתוב הודעה…'}" aria-label="הודעה"${dis}${DT.on?' readonly':''}>${esc(c.draft)}</textarea>${isNat()?`<button class="gr-circ${DT.on?' rec':''}" data-a="grMic" aria-label="${DT.on?'עצור הקלטה':'הקלט והקלד'}"${dis}>${DT.on?'⏹':'🎤'}</button>`:''}${recOk()&&g.md&&!DT.on?`<button class="gr-circ gr-recb" data-a="grRec" aria-label="הקלט הודעה קולית"${dis}>🎙</button>`:''}<button class="gr-circ go" data-a="grSend" aria-label="שלח"${dis}>➤</button></div>${c.sending?`<p class="note" style="margin:6px 0 0">${esc(c.sending)}</p>`:DT.on?'<p class="note" style="margin:6px 0 0">🎤 מקליט – המילים נכתבות בתיבה. לחצו ⏹ לסיום, ואז אפשר לערוך ולשלוח.</p>':''}`}
 function topH(c){const g=c.g;
  if(c.sel){const n=c.sel.size,d=n?'':' disabled';return `<div class="gr-selbar"><button class="gr-circ" data-a="grSelX" aria-label="סיום בחירה" style="width:38px;height:38px">✕</button><b>${n?'נבחרו '+n:'לחצו על תמונות וסרטונים לבחירה'}</b><button class="chip" data-a="grSelShare"${d}>📤 שיתוף</button><button class="chip" data-a="grSelGal"${d}>⬇ שמירה</button></div>`}
- const sb='<button class="chip" data-a="grSr" aria-label="חיפוש בקבוצה">🔍 חיפוש</button>';
+ const sb='<button class="chip" data-a="grSr" aria-label="חיפוש בקבוצה">🔍 חיפוש</button><button class="chip" data-a="grMoreTop" aria-label="עוד">⋯</button>';
  if(fbAdmin())return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px"><span class="note" style="margin:0">${g.mem.length} חברים${g.ao?' · רק המנהל שולח':''}</span><span style="display:flex;gap:6px">${sb}<button class="chip" data-a="grSet" data-id="${esc(g.id)}">⚙ הגדרות</button></span></div><div id="grpr" class="gr-pr">${prH(c)}</div>`;
  return `<div style="display:flex;justify-content:flex-end;margin-bottom:8px">${sb}</div><div id="grpr" class="gr-pr">${prH(c)}</div>`}
 V.grc=gid=>{
  const c=GR.c;if(!on()||!c||c.gid!==gid)return{t:'קבוצה',s:'',h:'<div class="card"><p class="note">הקבוצה לא זמינה.</p></div>'};
- if(!c.started){c.started=1;grEnter(c)}
+ if(!c.started){c.started=1;grEnter(c)}try{uiApply()}catch(e){}
  if(c.sr)return{t:c.g.name,s:'חיפוש',h:srH(c)};
  return{t:c.g.name,s:'קבוצה',h:`<div id="grtop">${topH(c)}</div><div id="grnet"></div><div id="grpin">${pinH(c)}</div><div id="grmsgs">${msgsH(c)}</div><div id="grcomp">${compH(c)}</div>`}};
 const atBottom=()=>window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-160;
-function grPaint(opt){const c=GR.c;if(!c||cur().v!=='grc'||cur().a!==c.gid)return;const m=$('#grmsgs');if(!m)return;
+function grPaint(opt){const c=GR.c;if(!c||cur().v!=='grc'||cur().a!==c.gid)return;try{celeb(c)}catch(e){}const m=$('#grmsgs');if(!m)return;
  const bot=atBottom(),h0=document.documentElement.scrollHeight;m.innerHTML=msgsH(c);
  if(opt==='keep')window.scrollBy(0,document.documentElement.scrollHeight-h0);else if(opt==='bottom'||bot)window.scrollTo(0,document.documentElement.scrollHeight);
  grImgs();cSaveC(c)}
@@ -433,7 +434,7 @@ ACT.grSend=async()=>{const c=GR.c;if(!c||c.sending||!c.ready)return;dtFlush();co
 /* 📎: תמונות וסרטונים (כמה בבת אחת, עד FMAX) – רק כשמדיה מותרת בקבוצה; איש קשר – תמיד (נשלח כטקסט) */
 const FMAX=30;
 ACT.grAtt=()=>{const c=GR.c;if(!c||c.sending||!canSend(c.g))return;dtFlush();const tx=$('#grtx');if(tx)c.draft=tx.value;
- dlg(`<h3>צירוף</h3>${c.g.md?`<label class="btn g w" style="margin-bottom:8px">🖼 תמונות וסרטונים<input type="file" accept="image/*,video/*" multiple data-c="grFile" hidden></label><p class="note" style="margin:-2px 0 10px">אפשר לבחור כמה ביחד (עד ${FMAX}). כל אחת נשלחת כהודעה נפרדת.</p><label class="btn g w" style="margin-bottom:8px">📄 קובץ (כל סוג, עד 25MB)<input type="file" multiple data-c="grAny" hidden></label>`:''}<button class="btn g w" data-a="grCt" style="margin-bottom:8px">👤 איש קשר</button><button class="btn g w" data-a="closeDlg">ביטול</button>`)};
+ dlg(`<h3>צירוף</h3>${c.g.md?`<label class="btn g w" style="margin-bottom:8px">🖼 תמונות וסרטונים<input type="file" accept="image/*,video/*" multiple data-c="grFile" hidden></label><p class="note" style="margin:-2px 0 10px">אפשר לבחור כמה ביחד (עד ${FMAX}). כל אחת נשלחת כהודעה נפרדת.</p><label class="btn g w" style="margin-bottom:8px">📄 קובץ (כל סוג, עד 25MB)<input type="file" multiple data-c="grAny" hidden></label>`:''}<button class="btn g w" data-a="grCt" style="margin-bottom:8px">👤 איש קשר</button><button class="btn g w" data-a="grQr" style="margin-bottom:8px">⚡ תשובה מהירה</button><button class="btn g w" data-a="grSt" style="margin-bottom:8px">🏷 סמלים</button><button class="btn g w" data-a="closeDlg">ביטול</button>`)};
 const isVid=f=>/^video\//.test(f.type||'')||/\.(mp4|webm|3gp|mov)$/i.test(f.name||'');
 /* תמונה אחת: מכווצים, שולחים את ההודעה ואז את התמונה. מחזיר '' או אזהרה (ההודעה נשלחה אבל התמונה לא עלתה) */
 async function grImgUp(c,f,cap,x,st){
@@ -514,7 +515,7 @@ ACT.grMenu=el=>{const c=GR.c;if(!c)return;const id=el.dataset.id,m=c.msgs.find(x
  const r=c.rx&&c.rx.get(id),mine=r&&r.get(SY.uid)?r.get(SY.uid).e:'',I=`data-id="${esc(id)}"`,B=(a,t,cl)=>`<button class="btn ${cl||'g'} w" data-a="${a}" ${I} style="margin-bottom:8px">${t}</button>`;
  const media=m.k==='img'||(m.k==='vid'&&!m.gone&&Date.now()-m.t<=90*DAY);
  dlg(`<h3>אפשרויות הודעה</h3>${c.xoff?'':`<div class="gr-emo">${EMO.map(e=>`<button class="${e===mine?'on':''}" data-a="grReact" ${I} data-e="${e}" aria-label="סמן ${e}">${e}</button>`).join('')}</div>`}`
-  +(canSend(c.g)?B('grRe','↩ השב'):'')+(mineId(m)||adm?B('grInfo','ℹ פרטי הודעה'):'')+(mTxt(m)?B('grCopy','📋 העתקת טקסט'):'')+B('grShare','📤 שיתוף')+(media?B('grSelOn','☑ בחירת כמה תמונות וסרטונים'):'')+B('grFwd','↪ העבר לקבוצה אחרת')+(media?B('grGal',m.k==='img'?'⬇ שמור תמונה בגלריה':'⬇ שמור סרטון בגלריה'):(m.k==='file'||m.k==='aud')&&!fGone(m)?B('grGal','⬇ שמור במכשיר'):'')
+  +(canSend(c.g)?B('grRe','↩ השב'):'')+(mineId(m)||adm?B('grInfo','ℹ פרטי הודעה'):'')+(mTxt(m)?B('grCopy','📋 העתקת טקסט'):'')+B('grStar',isStar(c.gid,id)?'☆ הסר כוכב':'⭐ סמן בכוכב')+B('grShare','📤 שיתוף')+(media?B('grSelOn','☑ בחירת כמה תמונות וסרטונים'):'')+B('grFwd','↪ העבר לקבוצה אחרת')+(media?B('grGal',m.k==='img'?'⬇ שמור תמונה בגלריה':'⬇ שמור סרטון בגלריה'):(m.k==='file'||m.k==='aud')&&!fGone(m)?B('grGal','⬇ שמור במכשיר'):'')
   +(adm?B('grPin',pd?'בטל הצמדה':'📌 הצמד')+B('grDel','🗑 מחק הודעה','r'):'')+'<button class="btn g w" data-a="closeDlg">ביטול</button>')};
 /* העתקת טקסט: חלון עם הטקסט שאפשר לסמן בו חלק (לחיצה ארוכה), וכפתור "העתק הכל" */
 const mTxt=m=>String(m.k==='aud'?(m.tr||''):(m.txt||''));
@@ -774,7 +775,7 @@ function apStop(){const id=AP.id;if(AP.a){try{AP.a.pause();AP.a.removeAttribute(
 ACT.grAud=async el=>{const c=GR.c;if(!c)return;const m=c.msgs.find(x=>x.id===el.dataset.id);if(!m||m.k!=='aud'||AP.busy)return;
  if(AP.id===m.id&&AP.a){try{if(AP.a.paused)await AP.a.play();else AP.a.pause()}catch(e){}return apPaint()}
  apStop();if(fGone(m)){m.gone=1;return grPaint()}AP.busy=m.id;apPaint();
- try{const b=await fBlob(m);if(GR.c!==c)return;AP.u=URL.createObjectURL(b);const a=new Audio(AP.u);Object.assign(AP,{a,id:m.id});
+ try{const b=await fBlob(m);if(GR.c!==c)return;AP.u=URL.createObjectURL(b);const a=new Audio(AP.u);try{a.playbackRate=uiG().sp||1}catch(e){}Object.assign(AP,{a,id:m.id});
   a.onplay=a.onpause=apPaint;a.onended=()=>{try{a.currentTime=0}catch(e){}apPaint()};
   a.ontimeupdate=()=>{if(cur().v!=='grc'||GR.c!==c){apStop();return}const e=document.querySelector('[data-apt="'+m.id+'"]');if(e)e.textContent=dur(a.currentTime)+' / '+dur(m.dur)};
   await a.play()}
@@ -929,4 +930,55 @@ try{const C=window.Capacitor,P=C&&C.Plugins&&C.Plugins.PushNotifications,G=C&&C.
   if(Date.now()<sup&&e.target.closest&&e.target.closest('#grmsgs')){e.stopPropagation();e.preventDefault();return}emoOff()},true);
  document.addEventListener('contextmenu',e=>{if(e.target.closest&&e.target.closest('#grmsgs .gr-b'))e.preventDefault()},true);
  window.addEventListener('scroll',emoOff,{passive:true})})();
+/* ===== 30.11.2026 צ'אט פלוס (חבילה א'): כוכב, תשובות מהירות, סמלי העסק עם הלוגו, מהירות הקלטה, רקע וגודל טקסט, אנימציה. הכול במכשיר בלבד ===== */
+const UK=()=>'lp-grui:'+(SY.uid||''),uiG=()=>{try{return JSON.parse(localStorage.getItem(UK()))||{}}catch(e){return{}}},uiS=o=>{try{localStorage.setItem(UK(),JSON.stringify(o))}catch(e){toast('אין מקום לשמור במכשיר')}};
+/* סמלים: טקסט רגיל + סימון נסתר (U+2063). גרסה ישנה רואה רק את הטקסט */
+const STM='⁣',STK={ok:['✅','בוצע'],car:['🚗','בדרך'],thx:['🙏','תודה'],wait:['⏳','רגע'],yes:['👍','מאשר'],no:['✋','לא יכול'],gj:['👏','כל הכבוד'],mz:['🎉','מזל טוב']};
+const stOf=m=>{if(m.k!=='t')return'';const x=/^⁣st:([a-z]+)⁣/.exec(m.txt||'');return x&&STK[x[1]]?x[1]:''};
+const lgUrl=()=>{try{const b=(document.getElementById('lglogo')||{}).style;const u=b&&b.backgroundImage||'';return/^url\(/.test(u)?u:''}catch(e){return''}};
+const stH=k=>{const s=STK[k],u=lgUrl();return `<div class="gr-st">${u?`<span class="lg" style="background-image:${esc(u).replace(/&quot;/g,'"')}"></span>`:''}<span class="e">${s[0]}</span><b>${esc(s[1])}</b></div>`};
+const QR0=['קיבלתי','בטיפול','סיימתי','אחזור אליך','מגיע בעוד 10 דקות'];
+const qrL=()=>{const u=uiG();return Array.isArray(u.qr)&&u.qr.length?u.qr.slice(0,12):QR0};
+function sendTxt(txt){const c=GR.c;if(!c||!c.ready||!canSend(c.g))return;const t=$('#grtx');if(t)t.value=txt;c.draft=txt;closeDlg();ACT.grSend()}
+ACT.grQr=()=>{const L=qrL();dlg(`<h3>תשובה מהירה</h3>${L.map((q,i)=>`<button class="btn g w" data-a="grQrGo" data-i="${i}" style="margin-bottom:6px">${esc(q)}</button>`).join('')}<button class="btn g w" data-a="grQrEd" style="margin-bottom:6px">✏ עריכת הרשימה</button><button class="btn g w" data-a="closeDlg">ביטול</button>`)};
+ACT.grQrGo=el=>{const q=qrL()[+el.dataset.i];if(q)sendTxt(q)};
+ACT.grQrEd=()=>{dlg(`<h3>עריכת תשובות מהירות</h3><p class="note">שורה לכל תשובה (עד 12).</p><textarea id="grqre" rows="8" style="width:100%">${esc(qrL().join('\n'))}</textarea><div class="row"><button class="btn grow" data-a="grQrSv">שמור</button><button class="btn g grow" data-a="closeDlg">ביטול</button></div>`)};
+ACT.grQrSv=()=>{const v=String(($('#grqre')||{}).value||'').split('\n').map(s=>s.trim().slice(0,200)).filter(Boolean).slice(0,12);const u=uiG();u.qr=v;uiS(u);closeDlg();toast('נשמר')};
+ACT.grSt=()=>{dlg(`<h3>סמלים</h3><div class="gr-stp">${Object.keys(STK).map(k=>`<button data-a="grStGo" data-k="${k}" aria-label="${esc(STK[k][1])}">${stH(k)}</button>`).join('')}</div><button class="btn g w" data-a="closeDlg">ביטול</button>`)};
+ACT.grStGo=el=>{const k=el.dataset.k;if(STK[k])sendTxt(STM+'st:'+k+STM+STK[k][0]+' '+STK[k][1])};
+/* כוכב: נשמר במכשיר (עד 300), עם תקציר ההודעה */
+const stars=()=>{const u=uiG();return Array.isArray(u.star)?u.star:[]};
+const isStar=(gid,mid)=>stars().some(s=>s.g===gid&&s.m===mid);
+ACT.grStar=el=>{const c=GR.c;if(!c)return;const m=c.msgs.find(x=>x.id===el.dataset.id);if(!m)return;closeDlg();const u=uiG();let L=Array.isArray(u.star)?u.star:[];
+ if(isStar(c.gid,m.id)){L=L.filter(s=>!(s.g===c.gid&&s.m===m.id));toast('הכוכב הוסר')}else{L.push({g:c.gid,gn:c.g.name,m:m.id,t:m.t,n:nm(m.by,m.byN),x:cut120(mSum(m).replace(/^⁣st:[a-z]+⁣/,''))});L=L.slice(-300);toast('⭐ סומן בכוכב')}
+ u.star=L;uiS(u);grPaint('keep')};
+ACT.grStars=()=>{const L=stars().slice().reverse();dlg(`<h3>⭐ הודעות מסומנות</h3>${L.length?L.map(s=>`<button class="card w" data-a="grStarGo" data-g="${esc(s.g)}" data-m="${esc(s.m)}" style="display:block;text-align:start;margin-bottom:6px;padding:8px 10px"><b>${esc(s.n)}</b> <span class="note" style="margin:0">· ${esc(s.gn||'')} · ${esc(dLbl(s.t)+' '+hm(s.t))}</span><div>${esc(s.x)}</div></button>`).join(''):'<p class="note">אין עדיין הודעות מסומנות. בלחיצה על ⋯ ליד הודעה בוחרים "סמן בכוכב".</p>'}<button class="btn g w" data-a="closeDlg">סגור</button>`)};
+ACT.grStarGo=async el=>{const g=el.dataset.g,m=el.dataset.m;closeDlg();if(!GR.c||GR.c.gid!==g){await grOpenId(g);await new Promise(r=>setTimeout(r,900))}try{grJump(m,1)}catch(e){}};
+/* רקע וגודל טקסט */
+const BGS={'':'רגיל',d:'נקודות',w:'גלים',s:'רך'};
+function uiApply(){const u=uiG(),e=document.body;e.dataset.grbg=u.bg||'';e.style.setProperty('--grfs',(u.fs||100)+'%')}
+ACT.grLook=()=>{const u=uiG();dlg(`<h3>מראה השיחה</h3><b>רקע</b><div class="row" style="flex-wrap:wrap;margin:6px 0 12px">${Object.keys(BGS).map(k=>`<button class="chip${(u.bg||'')===k?' on':''}" data-a="grBg" data-k="${k}">${BGS[k]}</button>`).join('')}</div><b>גודל טקסט</b><div class="row" style="margin:6px 0 12px">${[90,100,115,130].map(n=>`<button class="chip${(u.fs||100)===n?' on':''}" data-a="grFs" data-n="${n}">${n===90?'קטן':n===100?'רגיל':n===115?'גדול':'גדול מאוד'}</button>`).join('')}</div><button class="btn g w" data-a="closeDlg">סגור</button>`)};
+ACT.grBg=el=>{const u=uiG();u.bg=BGS[el.dataset.k]!==undefined?el.dataset.k:'';uiS(u);uiApply();ACT.grLook()};
+ACT.grFs=el=>{const u=uiG();u.fs=+el.dataset.n||100;uiS(u);uiApply();ACT.grLook()};
+ACT.grMoreTop=()=>dlg(`<h3>עוד</h3><button class="btn g w" data-a="grStars" style="margin-bottom:8px">⭐ הודעות מסומנות</button><button class="btn g w" data-a="grLook" style="margin-bottom:8px">🎨 רקע וגודל טקסט</button><button class="btn g w" data-a="grQrEd" style="margin-bottom:8px">⚡ עריכת תשובות מהירות</button><button class="btn g w" data-a="closeDlg">סגור</button>`);
+/* מהירות הקלטה: 1 → 1.5 → 2 */
+ACT.grSpd=()=>{const u=uiG(),v=u.sp===1.5?2:u.sp===2?1:1.5;u.sp=v;uiS(u);if(AP.a)try{AP.a.playbackRate=v}catch(e){}grPaint('keep')};
+const spdH=m=>`<button class="gr-spd" data-a="grSpd" aria-label="מהירות השמעה">×${uiG().sp||1}</button>`;
+/* אנימציה: "מזל טוב" / "כל הכבוד" (פעם אחת להודעה חדשה) */
+const CEL_RE=/מזל טוב|כל הכבוד|יום הולדת שמח|🎉/;const CELD={};
+function celeb(c){const last=c.msgs[c.msgs.length-1];if(!last||last.pend&&!mineId(last))return;if(CELD[last.id]||Date.now()-last.t>60000||!CEL_RE.test(last.txt||''))return;CELD[last.id]=1;
+ const w=document.createElement('div');w.className='gr-cel';w.setAttribute('aria-hidden','true');const E=['🎉','🎊','✨','👏','🥳'];for(let i=0;i<28;i++){const s=document.createElement('span');s.textContent=E[i%E.length];s.style.left=Math.random()*100+'vw';s.style.animationDelay=Math.random()*.6+'s';s.style.fontSize=(18+Math.random()*18)+'px';w.append(s)}document.body.append(w);setTimeout(()=>w.remove(),3200)}
+(function(){const st=document.createElement('style');st.textContent=`
+.gr-st{display:flex;align-items:center;gap:8px;padding:6px 4px}.gr-st .lg{width:36px;height:36px;border-radius:50%;background:center/cover no-repeat;flex:none;box-shadow:0 0 0 2px var(--acc)}.gr-st .e{font-size:2rem;line-height:1}.gr-st b{font-size:1.1rem}
+.gr-b.stk{background:transparent;border:2px dashed var(--acc)}
+.gr-stp{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}.gr-stp button{background:var(--card);border:1px solid var(--line);border-radius:14px;color:var(--ink);cursor:pointer}
+.gr-spd{min-height:0;height:24px;padding:0 8px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:.75rem;font-weight:800;margin-inline-start:6px;cursor:pointer}
+.gr-b .tx,.gr-b .gr-tr{font-size:var(--grfs,100%)}
+body[data-grbg="d"] #grmsgs{background-image:radial-gradient(var(--line) 1.2px,transparent 1.3px);background-size:18px 18px}
+body[data-grbg="w"] #grmsgs{background-image:repeating-linear-gradient(135deg,transparent 0 22px,color-mix(in srgb,var(--acc) 8%,transparent) 22px 24px)}
+body[data-grbg="s"] #grmsgs{background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 10%,var(--bg)),var(--bg))}
+.gr-star{font-size:.75rem;margin-inline-end:4px}
+.gr-cel{position:fixed;inset:0;pointer-events:none;z-index:9999;overflow:hidden}.gr-cel span{position:absolute;top:-40px;animation:grfall 2.6s ease-in forwards}
+@keyframes grfall{to{transform:translateY(110vh) rotate(540deg);opacity:.3}}
+@media (prefers-reduced-motion:reduce){.gr-cel{display:none}}`;document.head.append(st);uiApply()})();
 })();
