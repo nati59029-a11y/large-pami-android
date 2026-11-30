@@ -364,6 +364,8 @@ Object.assign(exports, require('./tasks-send'));
 Object.assign(exports, require('./grp-notify'));
 // שיתוף לקבוצה (26.11.2026): grpTr – תמלול הודעה קולית בקבוצה (רק השולח, k 'aud'; Gemini כמו המזכירה) וכתיבת tr להודעה (grp-tr.js). לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./grp-tr'));
+// 30.11.2026 צ'אט פלוס: grpSum (סיכום AI "מה פספסתי") ו-grpSch (הודעות מתוזמנות, כל 5 דקות) – grp-plus.js
+Object.assign(exports, require('./grp-plus'));
 // התראות משימות (18.11.2026): tkPush / tkPushB – משימה חדשה, הוחזרה, ממתינה לאישור, בוצעה ותגובה; ptkPush / ptkPushB – משימה פרטית חדשה של עובד. בלי שליחה בשבת ובחג (tasks-push.js). לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./tasks-push'));
 // אישור חוסרים (27.11.2026): hsPush / hsPushB – התראה למנהלים ולעובדים עם hsA על חוסר חדש שממתין לאישור (st 'pend'). בלי שליחה בשבת ובחג (hs-push.js). לא מפורסם עד מיזוג ואישור
