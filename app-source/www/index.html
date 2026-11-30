@@ -6137,9 +6137,7 @@ function dvOk(u){const t=dvGet('lp-trust'),n=Date.now();return!!u&&t.uid===u&&+t
 function dvTrust(u){try{localStorage.setItem('lp-trust',JSON.stringify({uid:u,exp:Date.now()+DV_TRUST}))}catch(e){}}
 const dvUrl=()=>location.origin+location.pathname+(EMU?'?emu=1':'');
 /* נקרא מ-syLogin אחרי סיסמה נכונה ולפני שמירת החיבור. עובד, טלפון ומחשב מוכר – ממשיכים כרגיל */
-/* 30.11.2026 (בקשת בעל העסק): מבוטל – מייל וסיסמה מספיקים לכולם (עובד, מנהל, מנהל־על), בלי קישור אישור ממחשב חדש. הקוד נשאר למקרה שירצו להחזיר */
-const DV_ON=false;
-async function dvGate(j){if(!DV_ON||isNat()||dvOk(SY.uid))return;if(SY.role!=='admin'&&!(await bzSA()))return;
+/* 30.11.2026 (בקשת בעל העסק): מבוטל – מייל וסיסמה מספיקים לכולם (עובד, מנהל, מנהל־על), בלי קישור אישור ממחשב חדש. הקוד נשאר למקרה שירצו להחזיר */const DV_ON=false;async function dvGate(j){if(!DV_ON||isNat()||dvOk(SY.uid))return;if(SY.role!=='admin'&&!(await bzSA()))return;
  const em=s_(j&&j.email||SY.email).toLowerCase(),u=SY.uid;SY={};
  await oob({requestType:'EMAIL_SIGNIN',email:em,continueUrl:dvUrl(),canHandleCodeInApp:true});
  try{localStorage.setItem('lp-elink',JSON.stringify({email:em,uid:u,at:Date.now()}))}catch(e){}

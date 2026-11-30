@@ -97,4 +97,3 @@ exports.grpSch = onSchedule({ region: LEGACY_REGION, schedule: 'every 5 minutes'
   if (n) logger.info('grpSch: sent', { n });
 });
 
-exports._core = { sum, due };
