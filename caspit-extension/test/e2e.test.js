@@ -572,6 +572,31 @@ test('0.1.26 טופס "הוסף מבצע" בחלון (כפתור, vue-multiselec
   }
 });
 
+test('0.1.26 (תיקון בודק): היציאה מהטופס נחסמה (הכתובת חזרה לטופס) → מזוהה, טעינה מחדש ושוב ניווט; בלי שמירה', async () => {
+  const cp = caspitPage();
+  await cp.evaluate(() => { localStorage.setItem('prmBlock', '1'); ['prmOpen', 'prmTypes', 'attHits', 'prmBlocked', 'prmForm'].forEach((k) => localStorage.removeItem(k)); });
+  await sw.evaluate(async () => { const S = await self.__cxTest.sel(); self.__keep = { disc: S.disc, br: S.discBranch }; S.disc = S.disc.filter((p) => p.name === 'promo-form'); delete S.discBranch; });
+  const pop = await ctx.newPage();
+  try {
+    await pop.goto(`chrome-extension://${EXT_ID}/popup.html`);
+    const t0 = Date.now();
+    await pop.click('#disc');
+    const s = await waitFor(async () => { const x = await store(); return x.discSt && x.discSt.st !== 'run' && x.discSt.at >= t0 && x.disc ? x : null; }, 180e3, 'discovery');
+    assert.equal(s.discSt.st, 'ok', JSON.stringify(s.disc.rep.err));
+    const pf = s.disc.rep.pages.find((p) => p.name === 'promo-form');
+    assert.equal(pf.ok, true, JSON.stringify(pf));
+    assert.deepEqual(pf.exit, { h: '#/catalogs', nav: true, blocked: true, open: false, reload: true }, JSON.stringify(pf.exit));
+    const cp2 = caspitPage();
+    assert.equal(await cp2.evaluate(() => location.hash), '#/catalogs');
+    assert.equal(await cp2.evaluate(() => localStorage.getItem('prmBlocked')), '1');
+    assert.equal(await cp2.evaluate(() => localStorage.getItem('attHits')), null, 'בלי שמירה / ביטול / שליחת טופס');
+  } finally {
+    await sw.evaluate(async () => { const S = await self.__cxTest.sel(); S.disc = self.__keep.disc; if (self.__keep.br) S.discBranch = self.__keep.br; });
+    await caspitPage().evaluate(() => localStorage.removeItem('prmBlock'));
+    await pop.close();
+  }
+});
+
 test('שמירה: כספית מעבירה לקופה (לא /bo) → wrong-page מיד, בלי שום לחיצה בקופה; דיווח לשרת; בלי ניסיון חוזר', async () => {
   const cp = caspitPage();
   assert.match(cp.url(), /^https:\/\/caspit\.valu\.co\.il\/bo#\//, 'הלשונית של התוסף במשרד האחורי');

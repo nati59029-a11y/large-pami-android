@@ -135,7 +135,7 @@ function prmFormHtml(ms) {
 function prmWire(box) {
   localStorage.setItem('prmOpen', String(+(localStorage.getItem('prmOpen') || 0) + 1));
   box.querySelectorAll('[data-hit]').forEach((b) => { b.onclick = (e) => { e.preventDefault(); hit(b.dataset.hit); }; });
-  const extra = (t) => { localStorage.setItem('prmTypes', (localStorage.getItem('prmTypes') || '') + t + ';'); box.querySelector('#prmExtra').innerHTML = (PRM_T[t] || []).map(([l, id]) => '<div class="form-group"><label for="' + id + '">' + l + '</label><input type="number" id="' + id + '" required min="0"></div>').join(''); };
+  const extra = (t) => { window.__prmDirty = true; localStorage.setItem('prmTypes', (localStorage.getItem('prmTypes') || '') + t + ';'); box.querySelector('#prmExtra').innerHTML = (PRM_T[t] || []).map(([l, id]) => '<div class="form-group"><label for="' + id + '">' + l + '</label><input type="number" id="' + id + '" required min="0"></div>').join(''); };
   box.addEventListener('change', (e) => { if (e.target.id === 'prmType') extra(e.target.selectedOptions[0].textContent); else hit('prm-chg:' + (e.target.id || e.target.tagName)); }, true);
   const f = box.querySelector('form') || (box.tagName === 'FORM' ? box : null);
   if (f) f.addEventListener('submit', (e) => { e.preventDefault(); hit('prm-submit'); });
@@ -326,6 +326,8 @@ function hrsPage(app, id) {
 }
 function render() {
   const h = location.hash || '#/';
+  // 0.1.26 (prmBlock=1): טופס מבצע ששונה בו "סוג מבצע" חוסם יציאה – הכתובת חוזרת לטופס ("יש שינויים שלא נשמרו"); אחרי טעינה מחדש – אין חסימה
+  if (window.__prmDirty && localStorage.getItem('prmBlock') === '1' && h !== '#/promotions/new') { history.replaceState(null, '', '/bo#/promotions/new'); localStorage.setItem('prmBlocked', String(+(localStorage.getItem('prmBlocked') || 0) + 1)); return; }
   // מדמה את כספית האמיתית: מסך מסוים (redir) / כל טעינה (redirLoad) מעבירים אל מחוץ למשרד האחורי (/bo) – לקופה
   if (localStorage.getItem('redirLoad') === '1' || (localStorage.getItem('redir') && h.startsWith(localStorage.getItem('redir')))) { location.href = '/' + h.slice(2).split('/')[0] + h; return; }
   const app = document.getElementById('app');

@@ -728,8 +728,13 @@ function formOpen(doc, o, win) {
   if (o.at && !String((win && win.location.hash) || '').startsWith(o.at)) return { found: false, err: 'wrong-hash' };
   const cand = all(doc, F_OPEN).filter((el) => visible(el) && !(el.closest && el.closest(DATA)) && (String(el.tagName).toLowerCase() === 'input' ? norm(el.value) : own(el)) === T);
   if (!cand.length) return { found: false };
+  // תיקון בודק (סבב 1): אם כבר פתוח טופס / חלון עם שדות – לא לוחצים כלום ("הוסף מבצע" עלול להיות כפתור השמירה שלו)
+  if (formRoot(doc, { inline: true }, win)) return { found: true, n: cand.length, err: 'form-open' };
   // קודם רכיב בתוך המסך (לא בתפריט העליון / הצדדי); אחרת – הקישור שבתפריט
   const el = cand.find((x) => !(x.closest && x.closest(F_SKIP))) || cand[0], tag = String(el.tagName).toLowerCase(), out = { found: true, n: cand.length, el: desc(el) };
+  // רכיב בתוך חלון, בתוך <form> או בתוך מכל של טופס עם שדות – לא נלחץ ולא מנווטים אליו
+  const box = el.closest && el.closest(F_BOX);
+  if ((el.closest && (el.closest(DLG) || el.closest('form'))) || (box && fFields(box).length)) { out.err = 'in-form'; return out; }
   if (tag === 'a') {
     const h = String(el.getAttribute('href') || '').trim(), m = /^(?:\/bo\/?)?(#\/.*)$/.exec(h);
     // hash עם מילה אסורה (מלבד new / add / create / מבצע – שם המסך), למשל #/promotions/delete – לא מנווטים
@@ -745,7 +750,10 @@ function formOpen(doc, o, win) {
 }
 const F_FIELD = 'input,select,textarea,.multiselect';
 const F_SKIP = 'header,nav,.navbar,.sidebar,#store-switch-field';
-const F_PERSON = /לקוח|עובד|קופאי|משתמש|סוכן|ספק|נציג|איש קשר/;
+const F_PERSON = /לקוח|עובד|קופאי|משתמש|סוכן|ספק|נציג|איש קשר|חבר|מועדון|אחראי|מנהל/;
+const F_BOX = 'fieldset,.form-group,.form-row,.modal-body,.modal-content,.card-body,.form,.input-group,[class*=form-]';
+// מילות פעולה של כפתורים בטופס (כמו screen) – שם עובד / משתמש על כפתור לא נכנס
+const F_ACT = new Set([...SCR_ACT, 'הוסף', 'הוספה', 'הוספת', 'חדש', 'הבא', 'הקודם', 'חזור', 'חזרה', 'שמירה', 'סגירה', 'מבצע', 'פריט', 'פריטים', 'next', 'back', 'save', 'cancel', 'add']);
 const fFree = (el) => !(el.closest && (el.closest(DATA) || el.closest(F_SKIP)));
 function fFields(rootEl) {
   return all(rootEl, F_FIELD).filter((el) => {
@@ -813,14 +821,15 @@ function formRead(doc, o, win) {
   if (!R) return { root: null };
   const r = R.el, uniq = (L, n, len) => [...new Set(L.map((x) => own(x).slice(0, len || 60)).filter(Boolean))].slice(0, n);
   const leaf = (L) => L.filter((x) => !L.some((y) => y !== x && x.contains(y)));
-  const vis = (L) => L.filter((x) => visible(x) && !(x.closest && x.closest(DATA)));
+  const vis = (L) => L.filter((x) => visible(x) && fFree(x)); // תיקון בודק: גם בלי הכותרת העליונה / התפריט (F_SKIP)
+  const act = (b) => (String(b.tagName).toLowerCase() === 'input' ? norm(b.value) : own(b)).toLowerCase().split(/[^a-z\u05d0-\u05ea]+/).filter((x) => F_ACT.has(x) || (x.length > 3 && /^[והבל]/.test(x) && F_ACT.has(x.slice(1)))).join(' ').slice(0, 30);
   const out = { root: { kind: R.kind, css: cssPath(r) } };
   out.heads = uniq(vis(all(r, 'h1,h2,h3,h4,h5,h6,legend,.modal-title,.card-header,.card-title,.panel-title,.section-title')), 20);
   out.tabs = uniq(vis(all(r, '[role=tab],.nav-tabs a,.nav-tabs li,.nav-link,.tab-title')), 15, 40);
   out.steps = uniq(leaf(vis(all(r, '.step,.steps li,.wizard-step,.stepper-item,[class*=step-title],[class*=step-label]'))), 12, 40);
   out.help = uniq(leaf(vis(all(r, 'small,.form-text,.help-block,.text-muted,.hint,[class*=help],.invalid-feedback,.alert,p,.note'))).filter((x) => own(x).length <= 120), 20, 120);
   out.fields = fFields(r).slice(0, 120).map((el) => fDesc(doc, el));
-  out.btns = [...new Set(vis(all(r, 'button,[role=button],input[type=button],input[type=submit],a.btn')).map((b) => (String(b.tagName).toLowerCase() === 'input' ? norm(b.value) : own(b)).slice(0, 30)).filter(Boolean))].slice(0, 20);
+  out.btns = [...new Set(vis(all(r, 'button,[role=button],input[type=button],input[type=submit],a.btn')).map(act).filter(Boolean))].slice(0, 20); // רק מילות פעולה
   out.tables = all(r, 'table,[role=grid]').slice(0, 4).map((t) => ({ rows: all(t, 'tr,[role=row]').filter((x) => x.querySelectorAll('td,[role=gridcell],[role=cell]').length).length, th: all(t, 'th,[role=columnheader]').slice(0, 20).map((x) => own(x).slice(0, 30)) }));
   return out;
 }
@@ -842,6 +851,7 @@ async function formTypes(doc, o, ctx) {
   for (const op of opts) {
     const f = find0();
     if (!f) { out.by.push({ opt: op.t, err: 'gone' }); break; }
+    if (f.el !== f0.el) { out.by.push({ opt: op.t, err: 'moved' }); break; } // שדה אחר תפס את המקום – לא מזינים לו ערך
     if (isSel) setValue(f.el, op.v, W);
     else {
       try { f.el.focus(); } catch (e) { /* */ }
@@ -856,7 +866,7 @@ async function formTypes(doc, o, ctx) {
     const now = st(), nk = new Set(now.map(fKey));
     out.by.push({ opt: op.t, add: now.filter((c) => !bk.has(fKey(c))), gone: base.filter((c) => !nk.has(fKey(c))).map((c) => c.lbl || c.k) });
   }
-  if (isSel) { const f = find0(); if (f && f.el.value !== orig) setValue(f.el, orig, W); }
+  if (isSel && f0.el.isConnected && f0.el.value !== orig) setValue(f0.el, orig, W); // רק השדה המקורי חוזר לבחירה המקורית
   return out;
 }
 const api = { OPS, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan, formOpen, formRead, formTypes, F_SAVE };

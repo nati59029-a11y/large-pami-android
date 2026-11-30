@@ -588,7 +588,41 @@ test('formOpen (0.1.26): קישור #/ – בלי לחיצה (ה-hash בלבד);
   x = await run('<a id="a" href="https://evil.example/x">הוסף מבצע</a>');
   assert.deepEqual([x.r.err, x.ev], ['bad-href', []]);
   x = await run('<form><button id="b">הוסף מבצע</button></form>');
-  assert.deepEqual([x.r.err, x.ev], ['submit', []], 'כפתור שמגיש טופס – לא נלחץ');
+  assert.deepEqual([x.r.err, x.ev], ['in-form', []], 'כפתור בתוך טופס – לא נלחץ');
+  x = await run('<button id="b" type="submit">הוסף מבצע</button>');
+  assert.deepEqual([x.r.err, x.ev], ['submit', []], 'כפתור submit – לא נלחץ');
+  // תיקון בודק (סבב 1): חלון פתוח שכפתור השמירה שלו "הוסף מבצע" (type=button), וגם "הוסף מבצע" בתפריט – שום לחיצה
+  x = await run('<header><button id="m">הוסף מבצע</button></header><div class="modal show" role="dialog"><input id="n"><button id="s" type="button">הוסף מבצע</button></div>');
+  assert.deepEqual([x.r.err, x.ev], ['form-open', []]);
+  x = await run('<form><input id="n"></form><div role="button" id="s">הוסף מבצע</div>');
+  assert.deepEqual([x.r.err, x.ev], ['form-open', []], 'טופס מוטמע פתוח בדף');
+  x = await run('<div class="form-group"><input id="n" style="display:none"><span role="button" id="s">הוסף מבצע</span></div>');
+  assert.deepEqual([x.r.err, x.ev], ['in-form', []], 'בתוך מכל של טופס עם שדות');
+  x = await run('<div class="modal show" role="dialog"><button id="s" type="button">הוסף מבצע</button></div>');
+  assert.deepEqual([x.r.err, x.ev], ['in-form', []], 'בתוך חלון (גם בלי שדות)');
   x = await run('<button id="b">הוסף מבצע חדש</button><button id="c">הוספת מבצע</button>');
   assert.deepEqual([x.r.found, x.ev], [false, []]);
+});
+
+test('formRead / formTypes (תיקוני בודק סבב 1): בלי הכותרת העליונה / התפריט, כפתורים רק במילות פעולה, רשימות "חבר / מועדון / מנהל" – רק מספר; שדה סוג שהוחלף – עוצרים', async () => {
+  await page.setContent(`<!doctype html><body><header><button>משה כהן</button><p>שלום משה כהן</p><h3>תפריט ראשי</h3></header><nav><a class="nav-link" role="tab">יוסי לוי</a></nav>
+<main><h2>מבצע חדש</h2><div class="form-group"><label for="a">שם מבצע</label><input id="a"></div>
+<div class="form-group"><label for="m">חברי מועדון</label><select id="m"><option>רונית אברהם</option></select></div>
+<div class="form-group"><label for="g">מנהל אחראי</label><select id="g"><option>דוד מזרחי</option></select></div>
+<div id="tp"><div class="form-group"><label for="t">סוג מבצע</label><select id="t"><option value="">בחר</option><option value="1">א</option><option value="2">ב</option></select></div></div>
+<button>שמור וחדש</button><button>אבי כהן</button><button>שמור - משה כהן</button></main>
+<script>document.getElementById('t').addEventListener('change', () => { const d = document.createElement('div'); d.className = 'form-group'; d.innerHTML = '<label for="t2">סוג הטבה</label><select id="t2"><option>x</option></select>'; document.getElementById('tp').prepend(d); });</script></body>`);
+  await page.addScriptTag({ content: SRC });
+  await page.evaluate(() => { history.replaceState(null, '', '#/promotions/new'); });
+  const r = await page.evaluate(() => window.CxSel.formRead(document, { prev: '#/promotions' }, window));
+  assert.equal(r.root.kind, 'page');
+  const txt = JSON.stringify(r);
+  for (const x of ['משה', 'יוסי', 'אבי', 'תפריט ראשי', 'רונית', 'דוד']) assert.ok(!txt.includes(x), x + ' ' + txt);
+  assert.deepEqual(r.btns, ['שמור וחדש', 'שמור']);
+  assert.deepEqual(r.heads, ['מבצע חדש']);
+  assert.ok(!r.fields.some((f) => /^(button|a)$/.test(f.k)));
+  for (const id of ['m', 'g']) assert.deepEqual([r.fields.find((f) => f.id === id).optN, r.fields.find((f) => f.id === id).opts], [1, undefined], id);
+  const t = await page.evaluate(() => window.CxSel.formTypes(document, { prev: '#/promotions', lbl: ['סוג מבצע', 'סוג הטבה'], max: 5, wait: 30 }, { win: window, sleep: (ms) => new Promise((x) => setTimeout(x, ms)) }));
+  assert.deepEqual(t.by.map((x) => [x.opt, x.err || '']), [['א', ''], ['ב', 'moved']], JSON.stringify(t));
+  assert.equal(await page.evaluate(() => document.getElementById('t2').value), 'x', 'לשדה האחר לא הוזן ערך');
 });

@@ -1652,8 +1652,6 @@ async function discBranch(tab, S0, day) {
 const formOpenIn = (o, guard) => (self.CxSel.onPath(window, guard) ? self.CxSel.formOpen(document, o, window) : { wrong: true });
 const formReadIn = (o, guard) => (self.CxSel.onPath(window, guard) ? self.CxSel.formRead(document, o, window) : { wrong: true });
 const formTypesIn = (o, guard) => (self.CxSel.onPath(window, guard) ? self.CxSel.formTypes(document, o, { win: window, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) }) : { wrong: true });
-// hash של קישור "הוסף מבצע": רק #/... תקין, ובלי מילה אסורה (מלבד new / add / create / מבצע – שהן שם המסך)
-const formHashOk = (h) => HASH_RE.test(String(h || '')) && !self.CxSel.deniedText(String(h).replace(/\b(new|add|create)\b/gi, ' ').replace(/מבצע[א-ת]*/g, ' '));
 async function promoForm(tab, pg, l, links, keepNet) {
   const F = pg.form || {}, list = l.h, nh = (h) => String(h || '').replace(/\d+/g, '{n}').slice(0, 80);
   const page = { name: pg.name, ok: false, list: nh(list) };
@@ -1695,9 +1693,12 @@ async function promoForm(tab, pg, l, links, keepNet) {
 async function formExit(tab, exit, list, keepNet) {
   const out = { h: exit };
   out.nav = await navTo(tab, exit, false, 2500);
+  // הניווט נחסם? (למשל כספית החזירה את הכתובת לטופס – "יש שינויים שלא נשמרו") → טעינה מחדש ושוב ניווט
+  const atExit = async () => String((await inIso(tab, () => location.hash)) || '').startsWith(exit);
+  if (!(await atExit())) out.blocked = true;
   // רק חלון / טופס שנשאר (prev = ה-hash הנוכחי) – לא שדות של המסך החדש
   const still = async () => { const r = (await inIso(tab, formReadIn, [{ prev: String(await inIso(tab, () => location.hash) || '') }, GUARD])) || {}; if (r.wrong) throw wrongPage(); return !!r.root; };
-  out.open = await still();
+  out.open = out.blocked ? true : await still();
   if (out.open) {
     // החלון נשאר פתוח: טעינה מחדש (גם זו כתובת מלאה ב-/bo). יומן הרשת נשמר לפני, ומצב ההיכרות (וסימון הפרטיות) מוחזר אחרי
     await keepNet();
@@ -1707,7 +1708,8 @@ async function formExit(tab, exit, list, keepNet) {
     await guardBo(tab);
     await inMain(tab, () => window.__cxHook && (window.__cxHook.discover(true), window.__cxHook.privMark && window.__cxHook.privMark(true))).catch(() => {});
     out.reload = true;
-    out.open = await still();
+    if (!(await atExit())) out.nav = await navTo(tab, exit, false, 2500);
+    out.open = !(await atExit()) || (await still());
   }
   await guardBo(tab);
   return out;
