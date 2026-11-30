@@ -172,6 +172,9 @@ async function arOc(request) {
       return;
     }
     if (d.status === 'cancel') throw pre('cancelled', 'ההזמנה בוטלה');
+    // 30.11.2026 (תהליך הזמנה ללקוח עסקי): הזמנה "חדשה" של לקוח עסקי עוברת ל"בטיפול" (תור הליקוט) עם אישור ההזמנה. לקוח פרטי – כמו קודם
+    const cs = d.status === 'new' && typeof d.custId === 'string' && OC.ID_RE.test(d.custId) ? await tx.get(db.doc('cust/' + d.custId)) : null;
+    const toWork = !!(cs && cs.exists && cs.get('wholesale') === true);
     const old = d.oc && typeof d.oc === 'object' && Number.isInteger(d.oc.no) ? d.oc : null;
     const vm = d.vm === 'ex' || d.vm === 'inc' ? d.vm : input.vm || (old && old.vm) || null;
     if (!vm) throw pre('need-vm', 'הזמנה ישנה: בחרו אם המחירים כוללים מע"מ');
@@ -179,17 +182,20 @@ async function arOc(request) {
     const sig = sigOf(d, vm, rate);
     const now = Date.now();
     let oc, fresh = false;
-    if (old && old.sig === sig) oc = old;
-    else {
+    if (old && old.sig === sig) {
+      oc = old;
+      if (toWork) tx.update(ref, { status: 'work', upd: now });
+    } else {
       fresh = true;
       const no = old ? old.no : (q.exists && Number.isInteger(q.get('n')) ? q.get('n') : 0) + 1;
       const ed = old ? (old.ed || 1) + 1 : 1;
       if (!old) tx.set(seq, { n: no });
       oc = { no, ed, at: now, d: ilDay(now), by: w.uid, vm, vr: rate, sig, f: fileOf(id, ed), sent: old && Array.isArray(old.sent) ? old.sent : [] };
-      tx.update(ref, { oc });
+      tx.update(ref, Object.assign({ oc }, toWork ? { status: 'work', upd: now } : {}));
       tx.set(logRef(db, id), { t: now, by: w.uid, act: 'oc', note: `אישור הזמנה #${no}${ed > 1 ? ' מהדורה ' + ed : ''}` });
     }
-    res = { no: oc.no, ed: oc.ed, fresh };
+    if (toWork) tx.set(logRef(db, id), { t: now, by: w.uid, act: 'status', note: 'new→work (אישור הזמנה)' });
+    res = Object.assign({ no: oc.no, ed: oc.ed, fresh }, toWork ? { st: 'work' } : {});
     tx.set(mark, { ord: id, k: 'oc', r: res, t: now, by: w.uid });
   }, { maxAttempts: 50 });
   // אחרי הטרנזקציה: קובץ, ושליחה אוטומטית. כשל כאן לא מבטל את המספר (אין חור) – הלחיצה הבאה בונה שוב את הקובץ
@@ -395,8 +401,9 @@ async function bizOf(db, w, cfg) {
   return biz;
 }
 // מסמך PDF מ-ardoc. התוכן קבוע – בנייה חוזרת נותנת אותו מסמך. isVoid – עותק עם "מבוטל" (ביטול קבלה)
-async function docRender(db, w, doc, cfg, isVoid) {
-  const base = { t: doc.t === 'rc' ? 'rc' : doc.t, no: doc.no, d: doc.d, draft: !!doc.draft, biz: await bizOf(db, w, cfg), cust: doc.custSnap || {}, vm: doc.vm, rate: doc.rate, title: titleOf(doc) + (isVoid ? ' – מבוטל' : '') };
+// pv (30.11.2026, ord-fin.js): תצוגה מקדימה לפני ההפקה – אותו מסמך בדיוק, בלי מספר, עם "תצוגה מקדימה" בכותרת ובהערה
+async function docRender(db, w, doc, cfg, isVoid, pv) {
+  const base = { t: doc.t === 'rc' ? 'rc' : doc.t, no: doc.no, d: doc.d, draft: !!doc.draft, biz: await bizOf(db, w, cfg), cust: doc.custSnap || {}, vm: doc.vm, rate: doc.rate, title: titleOf(doc) + (isVoid ? ' – מבוטל' : '') + (pv ? ' – תצוגה מקדימה' : '') };
   const notes = [];
   if (doc.t === 'rc') {
     const p = doc.pay || {};
@@ -436,6 +443,7 @@ async function docRender(db, w, doc, cfg, isVoid) {
   if (doc.alloc) notes.push('מספר הקצאה: ' + doc.alloc);
   if (doc.note) notes.push(String(doc.note));
   if (isVoid && doc.void) notes.push(`המסמך בוטל ב-${shDate(ARD.ilDay(doc.void.at))}. סיבה: ${doc.void.why || ''}`);
+  if (pv) notes.push('תצוגה מקדימה – המסמך עוד לא הופק ואין לו מספר');
   if (notes.length) base.note = notes.join('\n');
   return PDF.render(base);
 }
@@ -467,7 +475,7 @@ async function sendDoc(db, w, doc, ch, to, auto, buf, cfg, isVoid, deps) {
     const lk = await AF.mkLink({ biz: w.bizId, id: ARD.fileOf(doc.id, isVoid), n: docName(doc, isVoid) });
     return S.sendWa(db, { to, tpl: { name: tpl, lang: 'he', params: [nm, String(doc.no), amt] }, link: lk.url, fileName: docName(doc, isVoid), auto, by: w.uid, token: sv(WA_ACCESS_TOKEN), now, send: deps && deps.send });
   }
-  const text = `שלום ${nm},\nמצורף/ת ${title} מס׳ ${doc.no} על סך ${amt}.${doc.draft ? '\n(טיוטה – לא מסמך רשמי)' : ''}\n${cfg.name || ''}`;
+  const text = `שלום ${nm},\nמצורף/ת ${title} מס׳ ${doc.no} על סך ${amt}.${doc.draft ? '\n(טיוטה – לא מסמך רשמי)' : ''}${deps && deps.note ? '\n' + deps.note : ''}\n${cfg.name || ''}`;
   return S.sendMail(w.bizId, { to, subject: `${title} ${doc.no}${cfg.name ? ' – ' + cfg.name : ''}`, text, replyTo: cfg.mail, fromName: cfg.name || '', pdf: buf, fileName: docName(doc, isVoid), by: w.uid, now }, deps && deps.mail);
 }
 async function docRecord(db, id, recs) {
@@ -484,6 +492,7 @@ function wantDoc(snd, t) {
   return !!(snd && typeof snd === 'object' && CHS.includes(snd.ch) && (t === 'rc' ? snd.rc === true : t === 'ir' ? (snd.inv === true || snd.rc === true) : snd.inv === true));
 }
 // אחרי הפקה (גם מ-orders.js): קובץ, ושליחה אוטומטית לפי סימון הלקוח (cust.snd.inv / snd.rc) – גם בתקופת הטיוטה (החלטה 24). "עצור הכל" עוצר.
+// opts.force (30.11.2026, ord-fin.js "טופל"): שליחה בערוץ שבכרטיס (snd.ch) גם בלי הסימון; opts.note – שורה נוספת במייל (מוצרים שחסרו)
 async function afterIssue(w, id, opts) {
   const db = T.tdb();
   const doc = await docOf(db, id);
@@ -492,10 +501,10 @@ async function afterIssue(w, id, opts) {
   const recs = [];
   const c = doc.cust ? await custOf(db, { custId: doc.cust }) : null;
   const snd = c && c.snd && typeof c.snd === 'object' ? c.snd : null;
-  const want = wantDoc(snd, doc.t);
+  const want = opts && opts.force ? !!(snd && CHS.includes(snd.ch)) : wantDoc(snd, doc.t);
   if (want) {
     for (const [ch, to] of targets(snd, { cust: doc.custSnap || {} }, c)) {
-      const r = to ? await sendDoc(db, w, doc, ch, to, true, buf, cfg, !!(opts && opts.isVoid)) : { ch, to: '', at: Date.now(), ok: false, why: 'no-to' };
+      const r = to ? await sendDoc(db, w, doc, ch, to, true, buf, cfg, !!(opts && opts.isVoid), opts && opts.note ? { note: String(opts.note).slice(0, 500) } : undefined) : { ch, to: '', at: Date.now(), ok: false, why: 'no-to' };
       recs.push(Object.assign({}, r, { auto: true, by: w.uid }));
     }
     await docRecord(db, id, recs);

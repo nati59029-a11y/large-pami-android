@@ -165,7 +165,7 @@ async function show(page, v) { await page.evaluate((v) => { if (v === 'wk') { WS
   await B.page.evaluate(() => go('piStf')); await sleep(600);
   const b6f = await B.page.evaluate(() => [...document.querySelectorAll('#main input[data-c="piPrc"]')].map((c) => c.dataset.k + ':' + c.dataset.uid + ':' + c.checked));
   o = await noOverflow(B.page);
-  check('6ד עסק במבנה b: כניסה במסך "עובדים" (לא ב-sync); שני מתגים לעובד, "שלוחות הקו" דולק לדני; בלי גלישה', b6 && !b6s && JSON.stringify(b6f) === JSON.stringify(['prc:w:false', 'yl:w:true', 'hsA:w:false', 'hsD:w:false', 'sav:w:false', 'crd:w:false']) /* + חוסרים (27.11) + השוואת מחירים וזיכויים (29.11) */ && o.sw <= o.W && !o.bad.length, { b6, b6s, b6f, o });
+  check('6ד עסק במבנה b: כניסה במסך "עובדים" (לא ב-sync); שני מתגים לעובד, "שלוחות הקו" דולק לדני; בלי גלישה', b6 && !b6s && JSON.stringify(b6f) === JSON.stringify(['prc:w:false', 'yl:w:true', 'hsA:w:false', 'hsD:w:false', 'sav:w:false', 'crd:w:false', 'dlv:w:false']) /* + חוסרים (27.11) + השוואת מחירים וזיכויים (29.11) */ && o.sw <= o.W && !o.bad.length, { b6, b6s, b6f, o });
   await B.page.click('#main input[data-c="piPrc"][data-k="yl"][data-uid="w"]'); await sleep(400);
   const c6b = S.calls.filter((c) => c.fn === 'setStaffPrc').pop();
   check('6ד2 עסק b: כיבוי "שלוחות הקו" → setStaffPrc({uid:"w", on:false, key:"yl"})', JSON.stringify(c6b.b) === JSON.stringify({ uid: 'w', on: false, key: 'yl' }), c6b);
@@ -179,7 +179,7 @@ async function show(page, v) { await page.evaluate((v) => { if (v === 'wk') { WS
   await K.page.evaluate(() => go('piStf')); await sleep(600);
   const k7 = await K.page.evaluate(() => ({ t: (document.querySelector('header h1, #hdr h1, h1') || {}).innerText || document.title, f: [...document.querySelectorAll('#main input[data-c="piPrc"]')].map((c) => c.dataset.k + ':' + c.dataset.uid + ':' + c.checked), note: /עלות מוצרי אפייה/.test(document.querySelector('#main').innerText), pmk: PMK.some((x) => x[0] === 'bake' && x[1] === 'עלות מוצרי אפייה') }));
   o = await noOverflow(K.page);
-  check('7 תוספת bake דלוקה (עסק b): שלושה מתגים לעובד, "עלות מוצרי אפייה" דולק לדני, הסבר במסך, PMK כולל bake; בלי גלישה', JSON.stringify(k7.f) === JSON.stringify(['prc:w:false', 'yl:w:false', 'bake:w:true', 'hsA:w:false', 'hsD:w:false', 'sav:w:false', 'crd:w:false']) && k7.note && k7.pmk && o.sw <= o.W && !o.bad.length, { k7, o });
+  check('7 תוספת bake דלוקה (עסק b): שלושה מתגים לעובד, "עלות מוצרי אפייה" דולק לדני, הסבר במסך, PMK כולל bake; בלי גלישה', JSON.stringify(k7.f) === JSON.stringify(['prc:w:false', 'yl:w:false', 'bake:w:true', 'hsA:w:false', 'hsD:w:false', 'sav:w:false', 'crd:w:false', 'dlv:w:false']) && k7.note && k7.pmk && o.sw <= o.W && !o.bad.length, { k7, o });
   await K.page.click('#main input[data-c="piPrc"][data-k="bake"][data-uid="w"]'); await sleep(400);
   const c7 = S.calls.filter((c) => c.fn === 'setStaffPrc').pop();
   check('7א כיבוי "עלות מוצרי אפייה" → setStaffPrc({uid:"w", on:false, key:"bake"})', JSON.stringify(c7.b) === JSON.stringify({ uid: 'w', on: false, key: 'bake' }), c7);

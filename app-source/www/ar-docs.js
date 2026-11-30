@@ -49,7 +49,9 @@ function boxH(o){const c=R.cfg||{};
 
 async function ocRun(id,vm,el){const o=ordOf(id);if(!o)return;if(el)el.disabled=true;
  try{const r=await fnCall('arOc',Object.assign({id,reqId:rid()},vm?{vm}:{}));if(r&&r.oc)o.oc=r.oc;if(R.just===id)R.just='';
-  const s=(r&&r.sent)||[];toast(`אישור הזמנה #${r.no}${r.ed>1?' (מהדורה '+r.ed+')':''}${r.fresh?' הופק':''}${s.length?' · '+s.map(sentTxt).join(' · '):''}`);redraw('oxOrd');return r}
+  const s=(r&&r.sent)||[];toast(`אישור הזמנה #${r.no}${r.ed>1?' (מהדורה '+r.ed+')':''}${r.fresh?' הופק':''}${s.length?' · '+s.map(sentTxt).join(' · '):''}${r&&r.st==='work'?' · ההזמנה עברה לטיפול':''}`);
+  if(r&&r.st==='work'){o.status='work';if(window.__oxAfter)window.__oxAfter(id).catch(()=>{})} // 30.11.2026: לקוח עסקי – אישור ההזמנה מעביר ל"בטיפול" (השרת)
+  redraw('oxOrd');return r}
  catch(e){if(el)el.disabled=false;const rs=e&&(e.details&&e.details.reason||e.reason);if(rs==='need-vm')return vmAsk(id);err(e)}}
 function vmAsk(id){dlg(`<h3>הזמנה ישנה: המחירים בה –</h3><p class="note">ההזמנה נוצרה לפני הגרסה הזו, ולכן צריך לבחור פעם אחת איך להציג את המחירים באישור ההזמנה.</p><div class="row"><button class="btn grow" data-a="arVm" data-id="${esc(id)}" data-vm="inc">כוללים מע"מ</button><button class="btn g grow" data-a="arVm" data-id="${esc(id)}" data-vm="ex">לפני מע"מ</button></div><button class="btn g w" style="margin-top:8px" data-a="closeDlg">ביטול</button>`)}
 ACT.arOc=el=>{const o=ordOf(el.dataset.id);if(!o)return;if(!o.vm&&!(o.oc&&o.oc.vm))return vmAsk(o.id);ocRun(o.id,null,el)};
@@ -110,4 +112,6 @@ CHG.arLogo=async el=>{const file=el.files&&el.files[0];el.value='';if(!file)retu
 ACT.arLogoDel=()=>ask('להסיר את הלוגו מהמסמכים?',async()=>{try{await fnCall('setArCfg',{logo:''});await cfgL(true);rerender()}catch(e){err(e)}},'הסר');
 {const f=V.oxCfg;if(f)V.oxCfg=()=>{const r=f();try{if(r&&r.h&&on()&&mgr())r.h+='<button class="btn g w" style="margin-top:10px" data-a="go" data-v="arCfg">הגדרות אישור הזמנה</button>'}catch(e){}return r}}
 window.__arDocs={R,boxH,cfgL};
+/* 30.11.2026 (תהליך הזמנה ללקוח עסקי): מסמכים ללקוח פעילים? (orders-staff.js bizFin). לא נטען עדיין – נטען ברקע ומצייר מחדש */
+window.__arOn=()=>{if(R.cfg===undefined){cfgL().then(()=>{if(R.cfg&&R.cfg.on)['oxOrd','oxPick'].forEach(redraw)});return false}return !!(R.cfg&&R.cfg.on)};
 })();

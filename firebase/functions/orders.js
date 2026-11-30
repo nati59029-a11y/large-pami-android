@@ -1234,6 +1234,8 @@ async function setOrderStatus(request) {
       }
     }
     if (!(NEXT[cur] || []).includes(st)) throw pre('bad-status', 'אי אפשר לעבור מהסטטוס הנוכחי לסטטוס הזה');
+    // 30.11.2026 (ord-fin.js): "ממתין למשלוח" של לקוח עסקי (pkf) – "הגיע" רק מנהל (כאן) או שליח עם המתג dlv (orderArrived)
+    if (s.get('pkf') && st === 'done' && w.role !== 'manager') throw deny('dlv-only', 'רק השליח או מנהל מסמנים "הגיע"');
     if (shp && st === 'work') throw pre('locked', 'ההזמנה נשלחה – אי אפשר להחזיר אותה לטיפול');
     const ar = cur === 'paid' && (st === 'out' || st === 'done') ? await ARD.planOrder(tx, db, w, s, 'out') : null; // שלב 4: לקוח עסקי ששילם – חשבונית מס קבלה כשהסחורה יוצאת
     tx.update(ref, { status: st, upd: Date.now() });
