@@ -13,6 +13,8 @@ const allowedOf = (data) => {
   const a = data && Array.isArray(data.grp) ? data.grp : [];
   return [...new Set(a.filter((g) => typeof g === 'string' && GID_RE.test(g)))].slice(0, MAX_ALLOWED);
 };
+// 30.11.2026: "לפתוח לגיטי גם קבוצות חדשות" – sec_cfg/main.grpAuto (ברירת מחדל: כבוי). רק קבוצה שנוצרת אחרי ההפעלה נפתחת (grp-notify.js, onNew)
+const autoOf = (data) => !!data && data.grpAuto === true;
 // הרשאה עדכנית – קריאה חוזרת של sec_cfg/main בזמן הקריאה (לא מה שנקרא בתחילת השיחה)
 async function readAllowed(db) {
   const s = await db.doc('sec_cfg/main').get();
@@ -35,4 +37,4 @@ async function listGroups(db, allowed) {
 }
 const KIND = { img: 'תמונה', vid: 'סרטון' };
 
-module.exports = { GID_RE, MAX_ALLOWED, grpOn, allowedOf, readAllowed, allowedGroups, listGroups, cleanName, KIND };
+module.exports = { GID_RE, MAX_ALLOWED, grpOn, allowedOf, autoOf, readAllowed, allowedGroups, listGroups, cleanName, KIND };

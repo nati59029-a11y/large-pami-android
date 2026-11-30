@@ -30,7 +30,7 @@ describe('אזורי פונקציות (מעבר לאירופה)', () => {
 
   it('כל פונקציה מיוצאת היא onCall או אחת מהפונקציות המיוחדות', () => {
     const other = entries.filter(([, f]) => !ep(f).callableTrigger).map(([n]) => n).sort();
-    assert.deepEqual(other, ['arFile', 'arRemind', 'cxBot', 'cxBotWatch', 'drRemind', 'expirePromosOnLine', 'grpDel', 'grpDelB', 'grpMDel', 'grpMDelB', 'grpMsg', 'grpMsgB', 'hsPush', 'hsPushB', 'piInbox', 'piInboxB', 'piRetry', 'posBackupDaily', 'posOpsWatch', 'posSaleSend', 'ptkPush', 'ptkPushB', 'publicBrand', 'pushAct', 'recurringTasks', 'runImportChunk', 's3Clean', 's3Rounds', 'secBackupDaily', 'secCalSync', 'secDaily', 'secEdbmWork', 'secMailHook', 'secMailWork', 'secMediaClean', 'secOAuthCb', 'secRemind', 'secWaEsPage', 'secWaHook', 'secWaWork', 'shTick', 'spCard', 'spDaily', 'spOAuthCb', 'syncLegacyAdmin', 'syncLegacyStaff', 'tkPush', 'tkPushB']);
+    assert.deepEqual(other, ['arFile', 'arRemind', 'cxBot', 'cxBotWatch', 'drRemind', 'expirePromosOnLine', 'grpDel', 'grpDelB', 'grpMDel', 'grpMDelB', 'grpMsg', 'grpMsgB', 'grpNew', 'grpNewB', 'hsPush', 'hsPushB', 'piInbox', 'piInboxB', 'piRetry', 'posBackupDaily', 'posOpsWatch', 'posSaleSend', 'ptkPush', 'ptkPushB', 'publicBrand', 'pushAct', 'recurringTasks', 'runImportChunk', 's3Clean', 's3Rounds', 'secBackupDaily', 'secCalSync', 'secDaily', 'secEdbmWork', 'secMailHook', 'secMailWork', 'secMediaClean', 'secOAuthCb', 'secRemind', 'secWaEsPage', 'secWaHook', 'secWaWork', 'shTick', 'spCard', 'spDaily', 'spOAuthCb', 'syncLegacyAdmin', 'syncLegacyStaff', 'tkPush', 'tkPushB']);
     assert.ok(callable.length >= 60, 'נמצאו רק ' + callable.length + ' פונקציות onCall');
   });
 
@@ -82,7 +82,7 @@ describe('אזורי פונקציות (מעבר לאירופה)', () => {
     assert.ok(e.maxInstances >= 1 && e.maxInstances <= 3, 'maxInstances נמוך');
   });
   it('קבוצות התכתבות (17.11.2026): grpMsg / grpMsgB – טריגרי יצירת הודעה, grpDel / grpDelB – מחיקה מדורגת; grpMDel / grpMDelB – מחיקת הודעה; europe-west1 בלבד, בלי ניסיון חוזר', () => {
-    for (const [n, doc] of [['grpMsg', 'grp/{gid}/m/{mid}'], ['grpMsgB', 'b/{bizId}/grp/{gid}/m/{mid}']]) {
+    for (const [n, doc] of [['grpMsg', 'grp/{gid}/m/{mid}'], ['grpMsgB', 'b/{bizId}/grp/{gid}/m/{mid}'], ['grpNew', 'grp/{gid}'], ['grpNewB', 'b/{bizId}/grp/{gid}']]) {
       const e = ep(ex[n]);
       assert.deepEqual(regions(ex[n]), ['europe-west1'], n);
       assert.ok(e.eventTrigger && /document\.v1\.created$/.test(e.eventTrigger.eventType), n + ' – טריגר יצירת מסמך');
