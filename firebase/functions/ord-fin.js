@@ -5,7 +5,7 @@
 //   "הגיע" (orderArrived): out → done. מנהל, או עובד עם המתג dlv ("שליח – מסמן הגיע", כבוי כברירת מחדל). dlvList – רשימת המשלוחים לשליח.
 //
 // נתונים (תוספות בלבד, בלי מיגרציה; הזמנה ישנה / לקוח פרטי / לקוח מיידי – בלי שינוי):
-//   ord/{id}.pkf = { at, by, miss } – "טופל": החשבונית הופקה בסוף הליקוט (miss = מספר המוצרים שחסרו). status:'out' + pkf = "ממתין למשלוח".
+//   ord/{id}.pkf = { at, by, miss, w:true } – "טופל": החשבונית הופקה בסוף הליקוט (miss = מספר המוצרים שחסרו). status:'out' + pkf = "ממתין למשלוח" (w – לסינון ב-dlvList). עריכה בתצוגה מעדכנת גם את פריטי ההזמנה, הסכומים והמלאי.
 //   ord/{id}.dlv = { at, by } – "הגיע" (orderArrived).
 //   ord/{id}.inv – כמו בשלב 4 (lib/ar-doc.js). הזמנה עם inv לא מקבלת חשבונית נוספת (גם לא כשהסטטוס משתנה אחר כך).
 // עריכה בתצוגה המקדימה: lines [{ n, q, p, k? }] – מנהל הכול; עובד רק כמות של שורה מקורית (0 עד הכמות שלוקטה) (k = מיקום השורה המקורית – שומר את המוצר ואת סניף המקור לזיכוי), disc (אחוז).
@@ -50,8 +50,10 @@ function pickState(d) {
 }
 
 // שורות שנערכו בתצוגה המקדימה. k = מיקום השורה המקורית (ARD.ordLines) – המוצר וסניף המקור עוברים ממנה (לא מהקלט). כמות 0 = השורה יורדת.
-// מנהל: הכול (כמות, מחיר, תיאור, שורה חדשה). עובד (החלטת בעל העסק 30.11.2026): רק כמות של שורה מקורית, בין 0 לכמות שלוקטה – בלי מחיר, תיאור או שורה חדשה
-function finLines(v, orig, isMgr) {
+// מנהל: הכול (כמות, מחיר, תיאור, שורה חדשה). עובד (החלטת בעל העסק 30.11.2026): רק כמות של שורת מוצר מקורית, בין 0 לכמות שלוקטה – בלי מחיר, תיאור או שורה חדשה.
+// תיקון סבב 1 (ליקוי 1): עובד שולח את כל השורות המקוריות; שורת התאמה/הנחה (מחיר 0 ומטה, או שורה שאינה פריט בהזמנה – k ≥ nIt) נעולה לו (אותה כמות).
+// בנוסף plan בודק שעריכה של עובד לא מגדילה את הסכום.
+function finLines(v, orig, isMgr, nIt) {
   if (!Array.isArray(v) || !v.length || v.length > MAX_LINES) throw C.bad('bad-lines', `שורות: 1 עד ${MAX_LINES}`);
   const used = new Set();
   const out = v.map((x) => {
@@ -67,6 +69,7 @@ function finLines(v, orig, isMgr) {
       o = orig[x.k];
     }
     if (!isMgr && (!o || x.n !== o.n || Math.round(p * 100) !== Math.round(Number(o.p) * 100) || q > o.q)) throw C.deny('manager-only', 'עובד יכול לשנות רק כמות (עד הכמות שלוקטה). מחיר, תיאור ושורה חדשה – מנהל בלבד');
+    if (!isMgr && (x.k >= nIt || !(Number(o.p) > 0)) && q !== o.q) throw C.deny('manager-only', 'שורת התאמה או הנחה – רק מנהל משנה אותה');
     // תיאור שלא השתנה – כמו בהזמנה (בלי בדיקת הטקסט מחדש); תיאור חדש / שורה חדשה – נבדק (אורך, בלי מספר כרטיס)
     const n = o && x.n === o.n ? o.n : C.txt(x.n, 120, 'bad-lines', 'תיאור השורה', true);
     const l = { n, q, p, u: '' };
@@ -76,9 +79,12 @@ function finLines(v, orig, isMgr) {
       if (o.u && o.q === q) l.u = o.u;
     }
     return l;
-  }).filter((l) => l.q > 0);
-  if (!out.length) throw C.bad('bad-lines', 'לא נשארו שורות בחשבונית. לביטול ההזמנה – "ביטול הזמנה"');
-  return out;
+  });
+  if (!isMgr && used.size !== orig.length) throw C.deny('manager-only', 'עובד שולח את כל שורות החשבונית (כמות 0 = להוריד)');
+  out.forEach((l, i) => { l.k = v[i].k; }); // מיפוי לפריטי ההזמנה (orderPickFin) – נמחק לפני ההפקה
+  const kept = out.filter((l) => l.q > 0);
+  if (!kept.length) throw C.bad('bad-lines', 'לא נשארו שורות בחשבונית. לביטול ההזמנה – "ביטול הזמנה"');
+  return kept;
 }
 function discOf(v) {
   if (v === undefined) return undefined;
@@ -86,8 +92,11 @@ function discOf(v) {
   if (!isNum(v) || v < 0 || v > 100 || Math.abs(Math.round(v * 100) - v * 100) > 1e-6) throw C.bad('bad-disc', 'הנחה כללית: אחוז בין 0 ל-100');
   return v;
 }
-const sigOf = (d, B, body) => crypto.createHash('sha256').update(JSON.stringify([d.upd || 0, B.ser, body.vm, body.rate, body.disc || 0, body.net, body.vat, body.gross, body.note || '',
-  body.lines.map((l) => [l.n, l.q, l.p, l.u || '', l.pid || '', l.fr || ''])])).digest('hex').slice(0, 20);
+// תיקון סבב 1 (ליקוי 2): החתימה על כל המסמך שיופק (כל השדות של המסמך: לקוח, תנאים, מועד, תאריך, סוג עוסק, הקצאה, סניף, שורות, הנחה, מע"מ, סכומים, הערה) + גרסת ההזמנה.
+// כל שינוי (כרטיס הלקוח, תאריך אחרי חצות, סדרת המספור) → pv-stale. stable = מפתחות ממוינים בכל רמה
+const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.keys(v).sort().reduce((o, k) => { o[k] = stable(v[k]); return o; }, {}) : v);
+const docOf = (B, body) => Object.assign({ t: 'inv', d: B.d, bt: B.bt, ser: B.ser, draft: B.ser !== 'O' }, body);
+const sigOf = (d, B, body) => crypto.createHash('sha256').update(JSON.stringify([d.upd || 0, stable(docOf(B, body))])).digest('hex').slice(0, 20);
 
 // התכנון המשותף לתצוגה ולהפקה – קריאות בלבד (בתוך טרנזקציה). edit = שורות/הנחה מהמנהל (או null)
 async function plan(tx, db, w, s, edit) {
@@ -110,12 +119,19 @@ async function plan(tx, db, w, s, edit) {
     body = ob.body;
   } else {
     const orig = ARD.ordLines(d);
-    const lines = edit.lines ? finLines(edit.lines, orig, w.role === 'manager') : orig;
+    const isMgr = w.role === 'manager';
+    const nIt = Array.isArray(d.items) ? d.items.length : 0;
+    const raw = edit.lines ? finLines(edit.lines, orig, isMgr, nIt) : orig.map((l, k) => Object.assign({}, l, { k }));
+    const kmap = raw.map((l) => l.k);
+    const lines = raw.map((l) => { const x = Object.assign({}, l); delete x.k; return x; });
     const vm = d.vm === 'ex' ? 'ex' : 'inc';
     const rate = B.rateOf(d.vr);
-    const disc = edit.disc !== undefined ? edit.disc : (isNum(d.disc) && d.disc > 0 ? d.disc : 0);
+    const disc0 = isNum(d.disc) && d.disc > 0 ? d.disc : 0;
+    const disc = edit.disc !== undefined ? edit.disc : disc0;
     const sm = AC.docSums(lines, vm, rate, disc);
     if (!(sm.gross > 0) || sm.gross > 100000000) throw C.bad('bad-amt', 'סכום החשבונית: גדול מ-0 ועד ₪1,000,000');
+    if (!isMgr && sm.gross > AC.docSums(orig, vm, rate, disc0).gross) throw C.deny('manager-only', 'עובד יכול רק להקטין את החשבונית');
+    edit.kmap = kmap; edit.nIt = nIt;
     const terms = AC.termsOfCust(c.data);
     body = { cust: c.id, custSnap: ARD.custSnap(c.data, d.cust), lines, vm, rate, net: sm.net, vat: sm.vat, gross: sm.gross, ord: [s.id], br: d.br || C.NB, terms: AC.termsTxt(terms), due: ARD.dueFor(terms, B.d) };
     if (disc) body.disc = disc;
@@ -129,6 +145,23 @@ function editOf(w, input) {
   if (input.lines === undefined && input.disc === undefined) return null;
   if (input.disc !== undefined && w.role !== 'manager') throw C.deny('manager-only', 'הנחה בחשבונית – מנהל בלבד');
   return { lines: input.lines === undefined ? null : input.lines, disc: discOf(input.disc) };
+}
+const FV = () => require('firebase-admin/firestore').FieldValue;
+// פריטי ההזמנה והסכומים אחרי עריכה בתצוגה: שורה עם k של פריט – אותו פריט (מוצר, סניף מקור, עלות) עם הכמות/המחיר/התיאור מהחשבונית; כמות 0 – הפריט יורד;
+// שורה חדשה (מנהל) – פריט בלי מוצר; שורת התאמה (k ≥ מספר הפריטים) – לא פריט, נכנסת לסכום. הסכומים = של החשבונית
+function ordFromInv(d, body, edit) {
+  const old = Array.isArray(d.items) ? d.items : [];
+  const items = [];
+  body.lines.forEach((l, i) => {
+    const k = edit.kmap[i];
+    if (Number.isInteger(k) && k < edit.nIt) items.push(Object.assign({}, old[k], { n: l.n, qty: l.q, price: l.p }));
+    else if (!Number.isInteger(k)) items.push({ n: l.n, qty: l.q, price: l.p });
+  });
+  const sum = body.lines.reduce((a, l) => a + Math.round(l.q * l.p * 100), 0);
+  const upd = { items, total: sum / 100, net: body.net / 100, vat: body.vat / 100, gross: body.gross / 100 };
+  if (body.disc) upd.disc = body.disc;
+  const key = (a) => JSON.stringify(a.map((x) => [x.pid || '', x.n, x.qty, x.price]));
+  return { items, upd, stock: key(items) !== key(old) };
 }
 const missTxt = (miss) => (miss.length ? 'מוצרים שלא סופקו (לא חויבו): ' + miss.map((m) => `${m.n}${m.qty ? ' × ' + m.qty : ''}`).join(', ') : '');
 
@@ -176,12 +209,21 @@ async function orderPickFin(request) {
     const p = await plan(tx, db, w, s, edit);
     if (p.sig !== input.sig) throw C.pre('pv-stale', 'החשבונית השתנתה מאז התצוגה המקדימה. פתחו את התצוגה המקדימה שוב');
     const open = await p.B.openDocs(p.c.id);
+    // תיקון סבב 1 (ליקוי 4): עריכה בתצוגה – ההזמנה (פריטים וסכומים) מתעדכנת לפי החשבונית, וההפרש במלאי חוזר (כמו updateOrder), באותה טרנזקציה
+    const ch = edit ? ordFromInv(p.d, p.body, edit) : null;
+    const prods = ch && ch.stock ? await C.loadProds(tx, db, (p.d.items || []).concat(ch.items).filter((x) => x.pid).map((x) => x.pid)) : null;
     const r = p.B.issue('inv', p.body);
     p.B.offset(r, open);
     p.B.flush();
     const now = Date.now();
-    tx.update(ref, { inv: { id: r.id, no: r.d.no, t: 'inv', draft: r.d.draft }, status: 'out', pkf: { at: now, by: w.uid, miss: p.miss.length },
-      'pk.st': 'ok', 'pk.fin': C.pickFin(p.d), upd: now });
+    if (prods) {
+      const has = (x) => !x.pid || prods.has(x.pid);
+      C.applyMoves(tx, db, w, prods, C.invert(C.moves(p.d.br, (p.d.items || []).filter(has)), 'edit').concat(C.moves(p.d.br, ch.items.filter(has))), { ord: id, no: p.d.no }, []);
+    }
+    const nd = ch ? Object.assign({}, p.d, ch.upd) : p.d;
+    tx.update(ref, Object.assign(ch ? ch.upd : {}, ch && !p.body.disc && p.d.disc ? { disc: FV().delete() } : {}, { inv: { id: r.id, no: r.d.no, t: 'inv', draft: r.d.draft }, status: 'out', pkf: { at: now, by: w.uid, miss: p.miss.length, w: true },
+      'pk.st': 'ok', 'pk.fin': C.pickFin(nd), upd: now }));
+    if (ch && ch.stock) tx.set(C.logRef(db, id), C.logData(w, 'edit', 'עריכה בתצוגה המקדימה של החשבונית'));
     tx.set(C.logRef(db, id), C.logData(w, 'ardoc', `חשבונית מס #${r.d.no}${r.d.draft ? ' (טיוטה)' : ''}${edit ? ' · נערכה ע"י מנהל' : ''}`));
     tx.set(C.logRef(db, id), C.logData(w, 'pickfin', 'work→out' + (p.miss.length ? ' · חסרו ' + p.miss.length : '')));
     miss = p.miss;
@@ -227,7 +269,8 @@ async function orderArrived(request) {
 async function dlvList(request) {
   const w = await courier(request);
   C.onlyKeys(inputObject(request), []);
-  const q = await T.tdb().collection('ord').where('status', '==', 'out').limit(DLV_MAX).get();
+  // תיקון סבב 1 (ליקוי 5): הסינון בשאילתה – status 'out' וגם pkf.w (נכתב ב"טופל"). שני תנאי שוויון – בלי אינדקס מורכב
+  const q = await T.tdb().collection('ord').where('status', '==', 'out').where('pkf.w', '==', true).limit(DLV_MAX).get();
   const L = [];
   q.forEach((s) => {
     const d = s.data();
@@ -250,4 +293,4 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 const AR_FNS = ['orderInvPv', 'orderPickFin'];
 const FNS = { orderInvPv, orderPickFin, orderArrived, dlvList };
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall(AR_FNS.includes(k) ? { secrets: AR_SEC, timeoutSeconds: 120, memory: '512MiB' } : {}, wrap(k, f));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { bizTerms, pickState, finLines, sigOf, missTxt } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { bizTerms, pickState, finLines, sigOf, missTxt, ordFromInv } });

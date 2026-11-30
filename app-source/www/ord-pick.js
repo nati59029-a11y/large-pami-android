@@ -200,7 +200,7 @@ ACT.oxSoSt=el=>{const id=el.dataset.id,st=el.dataset.s;const run=async()=>{el.di
 const PV={};
 const pvMgr=()=>mgr();
 async function pvLoad(id,edit){const P=PV[id]||(PV[id]={});P.busy=1;P.err='';if(cur().v==='oxInvPv')rerender();
- try{const r=await fnCall('orderInvPv',Object.assign({id},edit||{}));P.r=r;P.sent=edit||null;P.dirty=0;P.lines=r.lines.map((l,i)=>Object.assign({},l,{k:edit&&edit.lines?(edit.lines.filter(x=>x.q>0)[i]||{}).k:i}));P.disc=r.disc||0}
+ try{const r=await fnCall('orderInvPv',Object.assign({id},edit||{}));P.r=r;P.sent=edit||null;P.dirty=0;P.lines=edit&&edit.lines?edit.lines.map(x=>Object.assign({},x)):r.lines.map((l,i)=>Object.assign({},l,{k:i}));/* תיקון סבב 1: שורה שאופסה נשארת ברשימה (עובד שולח את כל השורות) */P.disc=r.disc||0}
  catch(e){P.err=e&&e.message||'התצוגה המקדימה נכשלה'}finally{P.busy=0;if(cur().v==='oxInvPv'&&!document.querySelector('#dlg[open]'))rerender()}}
 const ilsA=a=>ils(a/100);
 V.oxInvPv=id=>{const T='תצוגה מקדימה – חשבונית מס';if(!on())return{t:T,h:'<div class="empty">אין לך הרשאה להזמנות</div>'};
@@ -209,7 +209,8 @@ V.oxInvPv=id=>{const T='תצוגה מקדימה – חשבונית מס';if(!on(
  const P=PV[id];if(!P||(!P.r&&!P.busy&&!P.err)){pvLoad(id);return{t:T,s:'#'+o.no,h:'<div class="empty">מכין תצוגה מקדימה…</div>'}}
  if(!P.r)return{t:T,s:'#'+o.no,h:P.busy?'<div class="empty">מכין תצוגה מקדימה…</div>':`<div class="card"><p class="note" style="color:var(--bad)">${esc(P.err)}</p></div><button type="button" class="btn g w" data-a="oxPvRe" data-id="${esc(id)}">נסה שוב</button><button type="button" class="btn g w" style="margin-top:6px" data-a="oxPvX">חזרה להזמנה</button>`};
  const r=P.r,M=pvMgr(),c=o.cust||{},vmT=r.vm==='ex'?'לפני מע"מ':'כולל מע"מ';
- const row=(l,i)=>`<div class="card" style="margin:6px 0"><div class="row" style="gap:6px;align-items:flex-end;flex-wrap:wrap">
+ const lk=l=>!M&&(l.k==null||l.k>=(o.items||[]).length||!(+l.p>0));/* תיקון סבב 1: שורת התאמה/הנחה – נעולה לעובד (גם בשרת) */
+ const row=(l,i)=>lk(l)?`<div class="card" style="margin:6px 0"><div class="row" style="gap:6px;justify-content:space-between"><b style="overflow-wrap:anywhere">${esc(l.n)}</b><span class="note">${n3(+l.q)} × ${ils(+l.p)}</span></div></div>`:`<div class="card" style="margin:6px 0"><div class="row" style="gap:6px;align-items:flex-end;flex-wrap:wrap">
   ${M?`<label class="f grow" style="min-width:140px;margin:0"><span>תיאור</span><input data-i="oxPvF" data-id="${esc(id)}" data-n="${i}" data-k="n" maxlength="120" value="${esc(l.n)}"></label>`:`<b class="grow" style="min-width:120px;overflow-wrap:anywhere">${esc(l.n)}</b>`}
   <label class="f" style="width:84px;margin:0"><span>כמות</span><input data-i="oxPvF" data-id="${esc(id)}" data-n="${i}" data-k="q" inputmode="decimal" value="${esc(l.q)}"></label>
   ${M?`<label class="f" style="width:96px;margin:0"><span>מחיר (${vmT})</span><input data-i="oxPvF" data-id="${esc(id)}" data-n="${i}" data-k="p" inputmode="decimal" value="${esc(l.p)}"></label>`:`<span class="note" style="padding-bottom:10px">× ${ils(l.p)}</span>`}

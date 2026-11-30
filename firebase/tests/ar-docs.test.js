@@ -65,9 +65,10 @@ async function order(cust, items, uid) {
   assert.equal(r.status, 'OK', r.text);
   return r.result.id;
 }
+// 30.11.2026 (ord-fin.js, תיקון סבב 1 ליקוי 3): ללקוח עסקי בשוטף "נשלח" מפיק חשבונית רק דרך "טופל"; המסלול הישן – מנהל עם force:true בלבד
 async function ship(id, uid) {
   await ok(call('setOrderStatus', uid || E1, { id, status: 'work' }));
-  return ok(call('setOrderStatus', uid || E1, { id, status: 'out' }));
+  return ok(call('setOrderStatus', MGR, { id, status: 'out', force: true }));
 }
 const JPG = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]).toString('base64');
 async function proof(uid, data) { const r = await ok(call('arProof', uid, { k: 0, np: 1, data: data || JPG })); assert.equal(r.done, true); return r.id; }

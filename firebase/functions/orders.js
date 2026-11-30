@@ -1218,7 +1218,18 @@ async function setOrderStatus(request) {
     const pk = s.get('pk');
     const pkHold = !!(pk && pk.st === 'chg' && ['out', 'wait_pay', 'done'].includes(st) && st !== cur);
     if (pkHold && !(w.role === 'manager' && input.force === true)) throw pre('pick-chg', 'יש שינויים במוצרים שהלקוח עוד לא אישר. התקשרו ללקוח וסמנו "הלקוח אישר את השינויים"');
-    const forced = () => { if (pkHold) tx.set(logRef(db, id), logData(w, 'pickforce', 'מנהל עקף אישור לקוח לשינויים')); }; // אחרי כל הקריאות (טרנזקציה)
+    let finF = '';
+    const forced = () => { if (pkHold) tx.set(logRef(db, id), logData(w, 'pickforce', 'מנהל עקף אישור לקוח לשינויים')); if (finF) tx.set(logRef(db, id), logData(w, 'finforce', finF)); }; // אחרי כל הקריאות (טרנזקציה)
+    // תיקון סבב 1 (ליקוי 3, ord-fin.js): לקוח עסקי בשוטף, הזמנה עם vm ומסמכים פעילים – "נשלח" / "ממתין לתשלום" מ"חדשה"/"בטיפול"/"ממתין לתשלום" לא מפיקים כאן חשבונית;
+    // מסיימים ב"טופל" (תצוגה מקדימה ואישור). מנהל עוקף רק עם force:true (נרשם ביומן). לקוח פרטי / מיידי / מתג כבוי – כמו קודם
+    const finGate = !shp && s.get('vm') && ((st === 'out' && SHIP_FROM.includes(cur)) || (st === 'wait_pay' && ['new', 'work'].includes(cur)));
+    if (finGate) {
+      const cid0 = s.get('custId');
+      const [c0, a0] = await tx.getAll(db.doc('cust/' + (typeof cid0 === 'string' && ID_RE.test(cid0) ? cid0 : '_')), db.doc('arcfg/main'));
+      const bt = c0.exists && c0.get('wholesale') === true && AC.termsOfCust(c0.data()).b !== 'imm' && a0.exists && a0.get('on') === true;
+      if (bt && !(w.role === 'manager' && input.force === true)) throw pre('use-fin', 'ללקוח עסקי בשוטף מסיימים ב"טופל" – תצוגה מקדימה של החשבונית ואישור');
+      if (bt) finF = 'מנהל עקף "טופל": ' + cur + '→' + st; // נרשם ב-forced(), אחרי כל הקריאות
+    }
     if (st === 'out' && SHIP_FROM.includes(cur) && !shp) {
       const cid = s.get('custId');
       const cs = typeof cid === 'string' && ID_RE.test(cid) ? await tx.get(db.doc('cust/' + cid)) : null;

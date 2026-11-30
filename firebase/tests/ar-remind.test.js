@@ -300,7 +300,7 @@ describe('arStatement / setRemCfg (HTTP) + כרטסת = cust.ar.bal', () => {
   it('הזמנה → חשבונית → קבלה חלקית → זיכוי: הכרטסת מהמסמכים = cust.ar.bal; PDF; עובד רואה, בלי הרשאה / לקוח לא קיים – נדחה', async () => {
     const o = await ok(call('createOrder', MGR, { reqId: rid(), cust: { name: 'לקוח c1', phone: '0541111111' }, custId: 'c1', items: [{ pid: 'pA', qty: 3, price: 100 }] }));
     await ok(call('setOrderStatus', MGR, { id: o.id, status: 'work' }));
-    await ok(call('setOrderStatus', MGR, { id: o.id, status: 'out' }));
+    await ok(call('setOrderStatus', MGR, { id: o.id, status: 'out', force: true })); // לקוח עסקי בשוטף – המסלול הישן רק עם force (ord-fin.js)
     let docs = (await adm.collection(P + 'ardoc').where('cust', '==', 'c1').get()).docs.map((s) => Object.assign({ id: s.id }, s.data()));
     const iv = docs.find((x) => x.t === 'inv');
     assert.ok(iv, 'הופקה חשבונית');
