@@ -99,3 +99,42 @@ describe('בקשת המשתמש 29.11: "מפתח האפליקציה" מחוץ ל
     assert.equal(S.confirmOf('תזכירי לי מחר'), '');
   });
 });
+
+// 29.11.2026 (בקשות מנהלים לעדכון האפליקציה, שלב 0): "האם ניתן להוסיף…" של מנהל = feature, גם כשמוזכר מחיר
+describe('בקשות מנהלים שלב 0: ההנחיה ורמז "האם ניתן להוסיף"', () => {
+  it('ההנחיה: "האם ניתן/אפשר להוסיף" = feature גם עם מחיר; other רק לקוח / ספק / הזמנה / נתונים', () => {
+    assert.match(S.SYS, /מנהל ששואל "האם ניתן\/אפשר להוסיף\/לשנות\/לשפר X"[^\n]*על דבר שלא קיים היום באפליקציה – זו feature, גם אם באותה הודעה הוא שואל על מחיר/);
+    // תיקון בודק (סבב 1, ליקוי 1): הסייג – פעולה שקיימת באפליקציה נשארת app, עם דוגמה נגדית
+    assert.match(S.SYS, /שאלה על פעולה שכבר קיימת באפליקציה \(יש לה סעיף במדריך\) היא app גם בניסוח הזה/);
+    assert.match(S.SYS, /"האם אפשר לשנות את הסיסמה\?"[^\n]*= app/);
+    assert.match(S.SYS, /bug:true רק כשמדווחים שמשהו שקיים באפליקציה הפסיק לעבוד/);
+    assert.equal(S.parse({ calls: [{ name: 'staffReply', args: { kind: 'app', bug: true } }] }, []).bug, true);
+    assert.equal(S.parse({ calls: [{ name: 'staffReply', args: { kind: 'other', bug: true } }] }, []).bug === true, false, 'other – אף פעם לא תקלה');
+    assert.match(S.SYS, /other הוא רק שאלה על לקוח, ספק, הזמנה או נתוני העסק/);
+  });
+  it('רמז רק למנהל ורק לניסוח המוגדר (6 משפטים לדוגמה שנתפסים / לא נתפסים)', () => {
+    const yes = ['האם ניתן להוסיף הדפסה בגודל A3 לפריטים, ומה המחיר/התנאים לכך?', 'האם אפשר לשנות את מסך המשימות?', 'שלום, האם ניתן לשפר את הדוח החודשי?',
+      'האם אפשר יהיה להוסיף כפתור הדפסה?', 'האם  ניתן   לעשות מיון לפי תאריך?', 'נושא: הדפסה\nהאם ניתן להוסיף A4 צבע?'];
+    const no = ['כמה עולה הדפסה A3 ללקוח?', 'מה המחיר של הזמנה 1043?', 'איך מוסיפים הוצאה?', 'אפשר להוסיף את החשבונית לתיק?', 'האם הלקוח שילם?', 'תודה רבה'];
+    for (const t of yes) { assert.equal(S.hintOf(t, { mgr: true }), true, t); assert.ok(S.turnsOf(t, { mgr: true }).turns[0].text.includes('<<רמז מהמערכת'), t); }
+    for (const t of no) { assert.equal(S.hintOf(t, { mgr: true }), false, t); assert.ok(!S.turnsOf(t, { mgr: true }).turns[0].text.includes('<<רמז מהמערכת'), t); }
+    assert.equal(S.hintOf(yes[0], { mgr: false }), false, 'עובד – בלי רמז');
+    assert.equal(S.hintOf(yes[0]), false);
+    assert.ok(!S.turnsOf(yes[0]).turns[0].text.includes('<<רמז מהמערכת'), 'בלי o – כמו קודם');
+    const t = S.turnsOf(yes[0], { mgr: true }).turns[0].text;
+    assert.ok(t.indexOf('<<רמז מהמערכת') < t.indexOf('<<הודעה מאיש הצוות'), 'הרמז מחוץ להודעה (לא בתוך תוכן צד שלישי)');
+  });
+  it('parse עם תשובת מודל מדומה: feature למשפט A3; other נשאר other', () => {
+    assert.equal(S.parse({ calls: [{ name: 'staffReply', args: { kind: 'feature' } }] }, []).kind, 'feature');
+    assert.equal(S.parse({ calls: [{ name: 'staffReply', args: { kind: 'other' } }] }, []).kind, 'other');
+  });
+  it('whoWhy: סיבות בלי גישה למסד (כתובת התיבה, לא מאומת, חשוד, בלי שולח)', async () => {
+    const db = { collection: () => { throw new Error('לא אמור לקרוא למסד'); } };
+    assert.equal((await S.whoWhy(db, { from: '' }, {})).why, 'nofrom');
+    assert.equal((await S.whoWhy(db, { from: 'Office@Biz.example', auth: true }, { boxes: ['office@biz.example'] })).why, 'self');
+    const a = await S.whoWhy(db, { from: 'a@b.example', auth: false }, {});
+    assert.deepEqual([a.role, a.why], [null, 'auth']); assert.ok(a.txt.includes('לא מאומת'));
+    assert.equal((await S.whoWhy(db, { from: 'a@b.example', auth: true, st: 'sus' }, {})).why, 'sus');
+    assert.equal((await S.whoWhy(db, { from: 'a@b.example', auth: true, flags: ['sus'] }, {})).why, 'sus');
+  });
+});

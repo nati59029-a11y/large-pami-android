@@ -4907,7 +4907,8 @@ function wvView(){const k=WVW.k,T=WVT[k]?WVT[k][0]:'',head=`<button class="btn g
  ואחרי שהמנהל מעדכן: stBy, stAt, note. רק מנהל משנה סטטוס ומוחק; העובד לא עורך ולא מוחק אחרי השליחה.
  התמונות מוקטנות במכשיר (fbShrink), נשמרות יחד כ-'PAGES:[...]' (כמו viewImg) ומפוצלות ל-appreq/{id}/p/{k}, עד CH תווים לחלק.
  הרשימה נטענת בלי התמונות; התמונות נטענות רק בלחיצה. */
-const ARS={new:['חדש','t2'],doing:['בטיפול','t1'],done:['טופל','t3'],rej:['נדחה','t4']},ARF=['uid','by','txt','t','st','stBy','stAt','note','np','src','fw'],ARMX=4;/* src:'sec' – בקשה שעובד שלח למזכירה בווצאפ/מייל; fw – מתי המנהל העביר לנתי ("שלח למפתח האפליקציה", secAppQ op:'fwd'; 29.11.2026) */
+const ARS={new:['חדש','t2'],doing:['בטיפול','t1'],done:['טופל','t3'],rej:['נדחה','t4']},ARF=['uid','by','txt','t','st','stBy','stAt','note','np','src','fw','ms','ttl'],ARMX=4;/* ms – סטטוס הבירור של בקשת מנהל (src:'mgr', שיחת בירור של גיטי; 29.11.2026). בקשה בלי ms – כמו קודם */
+const ARMS={clar:'בבירור',own:'ממתין לתשובת בעל העסק',spec:'באפיון',conf:'באפיון',wait:'ממתין לאישור',build:'בבנייה',fix:'תקלה – בטיפול',done:'הושלם',rej:'נדחה',stop:'הופסק'};/* src:'sec' – בקשה שעובד שלח למזכירה בווצאפ/מייל; fw – מתי המנהל העביר לנתי ("שלח למפתח האפליקציה", secAppQ op:'fwd'; 29.11.2026) */
 var AR={L:null,b:0,err:'',at:0,f:'',txt:'',pics:[],busy:0};
 const arNew=()=>((AR&&AR.L)||[]).filter(x=>x.st==='new').length;
 /* מונה "חדש" למנהל (בתפריט "עוד"): נטען לכל היותר פעם בדקה */
@@ -4915,7 +4916,7 @@ function arCnt(){if(!AR||!bzF('requests'))return 0;if(fbAdmin()&&!AR.b&&Date.now
 function arTile(){return `<button class="tile" data-a="go" data-v="ar" style="border-color:var(--acc);color:var(--acc);font-size:1.05rem;text-align:center">${sci('pen')}בקשות לעדכון האפליקציה</button>`}
 async function arLoad(){if(AR.b)return;AR.at=Date.now();if(!fbRole()){AR.err='כדי לשלוח ולראות בקשות צריך להתחבר (מסך "סנכרון ועובדים").';arRe();return}AR.b=1;AR.err='';try{
  const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'appreq'}],select:{fields:ARF.map(f=>({fieldPath:f}))},limit:1000}})});
- AR.L=(r||[]).filter(x=>x.document&&idOk(idOf(x.document))).map(x=>{const d=x.document;return{id:idOf(d),uid:gv(d,'uid'),by:gv(d,'by'),txt:gv(d,'txt'),t:gi(d,'t'),st:ARS[gv(d,'st')]?gv(d,'st'):'new',stBy:gv(d,'stBy'),stAt:gi(d,'stAt'),note:gv(d,'note'),np:gi(d,'np'),src:gv(d,'src'),fw:gi(d,'fw')}}).sort((a,b)=>b.t-a.t)}
+ AR.L=(r||[]).filter(x=>x.document&&idOk(idOf(x.document))).map(x=>{const d=x.document;return{id:idOf(d),uid:gv(d,'uid'),by:gv(d,'by'),txt:gv(d,'txt'),t:gi(d,'t'),st:ARS[gv(d,'st')]?gv(d,'st'):'new',stBy:gv(d,'stBy'),stAt:gi(d,'stAt'),note:gv(d,'note'),np:gi(d,'np'),src:gv(d,'src'),fw:gi(d,'fw'),ms:gv(d,'ms')}}).filter(x=>x.src!=='mgr'||fbAdmin()).sort((a,b)=>b.t-a.t)}/* בקשות מנהלים (src:'mgr') – רק למנהלים (ש8) */
  catch(e){AR.err=e.offline?e.message:(e.code===403?'אין הרשאה לצפות בבקשות (ייתכן שהכללים בשרת עוד לא עודכנו)':'הטעינה נכשלה: '+e.message)}
  finally{AR.b=0}arRe()}
 /* רענון בלי לבנות מחדש את הטופס (כדי לא לאבד הקלדה): במסך הבקשות – רק הרשימה; ב"עוד" – המסך כולו */
@@ -4923,11 +4924,11 @@ function arRe(){const v=cur().v;if(v==='more'||v==='todo'){if(!document.querySel
 const arThumbs=()=>AR.pics.length?`<div class="row" style="flex-wrap:wrap;gap:8px;margin:8px 0">${AR.pics.map((u,i)=>`<div style="text-align:center"><img src="${u}" alt="תמונה ${i+1}" style="width:72px;height:96px;object-fit:cover;border:1px solid var(--line);border-radius:6px;display:block"><button type="button" class="chip" style="min-height:36px;margin-top:4px" data-a="arPicDel" data-i="${i}">הסר</button></div>`).join('')}</div>`:'';
 function arListH(){const adm=fbAdmin(),L=AR.L;
  if(!L)return AR.err?`<div class="card"><p class="note" style="color:var(--bad)">${esc(AR.err)}</p><button class="btn g" data-a="arRefresh">נסה שוב</button></div>`:'<p class="note" style="padding:12px">טוען…</p>';
- const F=ARS[AR.f]?AR.f:'',S=F?L.filter(x=>x.st===F):L,chips=[['','הכול',L.length]].concat(Object.keys(ARS).map(k=>[k,ARS[k][0],L.filter(x=>x.st===k).length]));
- const card=x=>{const s=ARS[x.st],mine=x.uid===SY.uid,info=[x.stAt?'עודכן: '+tkDT(x.stAt)+(x.stBy?' · '+esc(x.stBy):''):'',x.note?'הערת המנהל: '+esc(x.note):'',x.src==='sec'?'התקבלה דרך המזכירה':'',x.fw?'נשלחה למפתח האפליקציה: '+tkDT(x.fw):''].filter(Boolean).join('<br>');
-  return `<div class="card" style="${adm&&x.st==='new'?'border-color:var(--acc)':''}"><div class="row" style="justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span class="tag ${s[1]}">${s[0]}</span><span class="note" style="margin:0">${esc(x.by||'—')}${mine?' (אני)':''} · ${tkDT(x.t)}</span></div>
+ const nM=L.filter(x=>x.src==='mgr').length,F=ARS[AR.f]||(AR.f==='mgr'&&nM)?AR.f:'',S=F==='mgr'?L.filter(x=>x.src==='mgr'):F?L.filter(x=>x.st===F):L,chips=[['','הכול',L.length]].concat(Object.keys(ARS).map(k=>[k,ARS[k][0],L.filter(x=>x.st===k).length]),nM?[['mgr','בקשות מנהלים',nM]]:[]);
+ const card=x=>{const s=ARS[x.st],mine=x.uid===SY.uid,info=[x.stAt?'עודכן: '+tkDT(x.stAt)+(x.stBy?' · '+esc(x.stBy):''):'',x.note?'הערת המנהל: '+esc(x.note):'',x.src==='sec'?'התקבלה דרך המזכירה':'',x.src==='mgr'?'בקשת מנהל – גיטי מבררת את הפרטים':'',x.fw?'נשלחה למפתח האפליקציה: '+tkDT(x.fw):''].filter(Boolean).join('<br>');
+  return `<div class="card" style="${adm&&x.st==='new'?'border-color:var(--acc)':''}"><div class="row" style="justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><span><span class="tag ${s[1]}">${s[0]}</span>${x.src==='mgr'&&ARMS[x.ms]?` <span class="tag t2">${ARMS[x.ms]}</span>`:''}</span><span class="note" style="margin:0">${esc(x.by||'—')}${mine?' (אני)':''} · ${tkDT(x.t)}</span></div>
   <div style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px">${esc(x.txt)}</div>${info?`<p class="note" style="margin:6px 0 0;white-space:pre-wrap">${info}</p>`:''}
-  ${x.np||adm?`<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${x.np?`<button class="btn g" data-a="arImg" data-id="${esc(x.id)}">${icd('img')} תמונות</button>`:''}${adm&&!x.fw&&x.st!=='done'&&x.st!=='rej'?`<span style="display:inline-flex;flex-direction:column;max-width:100%"><button class="btn g" data-a="arFwd" data-id="${esc(x.id)}">שלח למפתח האפליקציה</button><small class="note" style="margin:2px 0 0;font-size:.78rem">שליחת הבקשה למפתח האפליקציה, לבדיקת היתכנות ועלות כספית אם יש.</small></span>`:''}${adm?`<button class="btn" data-a="arSt" data-id="${esc(x.id)}">שנה סטטוס</button><button class="btn g" data-a="arDel" data-id="${esc(x.id)}" aria-label="מחק בקשה">${icd('trash')}</button>`:''}</div>`:''}</div>`};
+  ${x.np||adm?`<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${x.np?`<button class="btn g" data-a="arImg" data-id="${esc(x.id)}">${icd('img')} תמונות</button>`:''}${adm&&!x.fw&&x.src!=='mgr'&&x.st!=='done'&&x.st!=='rej'?`<span style="display:inline-flex;flex-direction:column;max-width:100%"><button class="btn g" data-a="arFwd" data-id="${esc(x.id)}">שלח למפתח האפליקציה</button><small class="note" style="margin:2px 0 0;font-size:.78rem">שליחת הבקשה למפתח האפליקציה, לבדיקת היתכנות ועלות כספית אם יש.</small></span>`:''}${adm?`<button class="btn" data-a="arSt" data-id="${esc(x.id)}">שנה סטטוס</button><button class="btn g" data-a="arDel" data-id="${esc(x.id)}" aria-label="מחק בקשה">${icd('trash')}</button>`:''}</div>`:''}</div>`};
  return `<div class="chips" style="margin:12px 0">${chips.map(c=>`<button class="chip ${c[0]===F?'on':''}" data-a="arF" data-v="${c[0]}">${c[1]}${c[2]?' ('+c[2]+')':''}</button>`).join('')}</div>
  ${AR.err?`<p class="note" style="color:var(--bad)">${esc(AR.err)}</p>`:''}${S.length?S.map(card).join(''):`<p class="note">${F?'אין בקשות בסטטוס הזה.':'עוד אין בקשות.'}</p>`}
  <button class="btn g w" data-a="arRefresh" style="margin-top:8px" ${AR.b?'disabled':''}>${AR.b?'טוען…':'רענן'}</button>`}
@@ -6900,10 +6901,10 @@ FRM.admPhoneF=async f=>{const x=fd(f),ph=s_(x.phone),b=f.querySelector('button')
    שאלה: כותבים תשובה → נשלחת לשואל בערוץ שבו פנה. בקשה: אישור → עוברת ל"בקשות לעדכון האפליקציה" של העסק בסטטוס "בטיפול", ודחייה – הודעה לשולח ===== */
 var SAQ={L:null,b:0,err:'',f:'open'};
 const SAQS={open:['פתוח','t2'],ans:['נענה','t3'],ok:['אושר','t3'],rej:['נדחה','t4'],closed:['נסגר','t4']},SAQN={sent:'נשלח לשולח',window:'לא נשלח – עברו 24 שעות מההודעה האחרונה שלו בווצאפ',off:'לא נשלח – הערוץ לא מחובר',limit:'לא נשלח – מכסת ההודעות של היום',fail:'לא נשלח – תקלה בשליחה',wait:'לא ידוע אם נשלח'};
-async function saqLoad(){if(SAQ.b)return;SAQ.b=1;SAQ.err='';try{const r=await fnCall('secAppQ',{op:'list'});SAQ.L=Array.isArray(r&&r.L)?r.L:[]}catch(e){SAQ.err=e.message||'הטעינה נכשלה'}finally{SAQ.b=0}if(cur().v==='saq')rerender()}
+async function saqLoad(){if(SAQ.b)return;SAQ.b=1;SAQ.err='';try{const r=await fnCall('secAppQ',{op:'list',mr:true});SAQ.L=Array.isArray(r&&r.L)?r.L:[]}catch(e){SAQ.err=e.message||'הטעינה נכשלה'}finally{SAQ.b=0}if(cur().v==='saq')rerender()}
 const saqSet=it=>{if(!it||!SAQ.L)return;const i=SAQ.L.findIndex(z=>z.id===it.id);if(i>=0)SAQ.L[i]=it};
 V.saq=()=>{const T='שאלות ובקשות מהצוות';if(!SY.sa)return{t:T,h:'<div class="empty">אין הרשאה</div>'};if(!SAQ.L&&!SAQ.err&&!SAQ.b)saqLoad();
- const L=SAQ.L||[],S=SAQ.f==='open'?L.filter(x=>x.st==='open'):L,op=L.filter(x=>x.st==='open').length;
+ const L=SAQ.L||[],S=(SAQ.f==='open'?L.filter(x=>x.st==='open'):L).slice().sort((a,b)=>(b.k==='mr'&&MR_ME.includes(b.mrSt))-(a.k==='mr'&&MR_ME.includes(a.mrSt))),op=L.filter(x=>x.st==='open').length;/* בקשות מנהלים שממתינות לך – למעלה */
  const card=x=>{const s=SAQS[x.st]||SAQS.open,o=x.st==='open',q=x.k!=='req';
   return`<div class="card" style="${o?'border-color:var(--acc)':''}"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:center"><span><span class="tag ${q?'t1':'t2'}">${q?'שאלה':'בקשה לשינוי'}</span> <span class="tag ${s[1]}">${s[0]}</span></span><span class="note" style="margin:0">${esc(x.bizName||x.biz)} · ${tkDT(x.t)}</span></div>
   <p class="note" style="margin:6px 0 0">${esc(x.name||'—')} (${x.role==='admin'?'מנהל':'עובד'}) · ${x.ch==='wa'?'ווצאפ':x.ch==='mail'?'מייל':x.ch==='app'?'צ\'אט באפליקציה':'בלי ערוץ חוזר'}${x.to?` · <bdi dir="ltr">${esc(x.to)}</bdi>`:''}${x.fw?' · הועבר ע"י מנהל העסק':''}</p>
@@ -6911,11 +6912,11 @@ V.saq=()=>{const T='שאלות ובקשות מהצוות';if(!SY.sa)return{t:T,h
   ${x.ans?`<p class="note" style="margin:6px 0 0;white-space:pre-wrap">התשובה: ${esc(x.ans)}</p>`:''}${x.note?`<p class="note" style="margin:6px 0 0;white-space:pre-wrap">הערה: ${esc(x.note)}</p>`:''}${x.st==='ok'?`<p class="note" style="margin:6px 0 0">${x.ar?'עבר ל"בקשות לעדכון האפליקציה" של העסק (בטיפול)':'<span style="color:var(--bad)">לא נוצרה בקשה בעסק – תקלה</span>'}</p>`:''}${x.sent?`<p class="note" style="margin:6px 0 0;${x.sent==='sent'?'':'color:var(--bad)'}">${esc(SAQN[x.sent]||x.sent)}</p>`:''}
   <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${x.ni?`<button class="btn g" data-a="saqImg" data-id="${esc(x.id)}">${icd('img')} צילומים (${x.ni})</button>`:''}${o&&q?`<button class="btn" data-a="saqAns" data-id="${esc(x.id)}">ענה</button>`:''}${o&&!q?`<button class="btn" data-a="saqDec" data-id="${esc(x.id)}" data-ok="1">אשר</button><button class="btn g" data-a="saqDec" data-id="${esc(x.id)}" data-ok="0">דחה</button>`:''}${o?`<button class="btn g" data-a="saqClose" data-id="${esc(x.id)}">סגור בלי הודעה</button>`:''}${x.sent&&x.sent!=='sent'?`<button class="btn g" data-a="saqResend" data-id="${esc(x.id)}">שלח שוב</button>`:''}</div></div>`};
  return{t:T,s:'גיטי – כל העסקים',h:`<p class="note">שאלות על האפליקציה שגיטי לא ידעה לענות עליהן, ובקשות לשינוי מעובדים ומנהלים, מכל העסקים. רק אתה רואה את המסך הזה.</p><div class="chips" style="margin:12px 0"><button class="chip ${SAQ.f==='open'?'on':''}" data-a="saqF" data-v="open">פתוחות${op?' ('+op+')':''}</button><button class="chip ${SAQ.f!=='open'?'on':''}" data-a="saqF" data-v="all">הכול</button></div>
- ${SAQ.err?`<div class="card"><p>${esc(SAQ.err)}</p></div>`:''}${SAQ.L?(S.length?S.map(card).join(''):'<div class="empty">אין פניות'+(SAQ.f==='open'?' פתוחות':'')+'</div>'):SAQ.err?'':'<div class="empty">טוען…</div>'}
+ ${SAQ.err?`<div class="card"><p>${esc(SAQ.err)}</p></div>`:''}${SAQ.L?(S.length?S.map(x=>x.k==='mr'?mrCard(x):card(x)).join(''):'<div class="empty">אין פניות'+(SAQ.f==='open'?' פתוחות':'')+'</div>'):SAQ.err?'':'<div class="empty">טוען…</div>'}
  <button class="btn g w" data-a="saqRefresh" style="margin-top:8px" ${SAQ.b?'disabled':''}>${SAQ.b?'טוען…':'רענן'}</button>`}};
 {const o=V.sa;V.sa=function(){const r=o();try{if(ADM.sa&&r&&r.h)r.h=`<button class="btn g w" data-a="go" data-v="saq" style="margin-bottom:10px">שאלות ובקשות מהצוות (גיטי)</button>`+r.h}catch(e){}return r}}
 ACT.saqF=el=>{SAQ.f=el.dataset.v==='all'?'all':'open';rerender()};
-ACT.saqRefresh=()=>{saqLoad().catch(()=>{});rerender()};
+ACT.saqRefresh=()=>{SAQ.d={};SAQ.pv=null;saqLoad().catch(()=>{});rerender()};
 const saqOf=id=>(SAQ.L||[]).find(z=>z.id===id);
 /* צילומים בפריט: הצגה, ולכל צילום "העבר לתור החשבוניות" (secAppQ op:'inv' – לתור של העסק של הפריט; הצילום נשאר כאן ומסומן "הועבר") */
 var SAQI={id:'',P:[],M:[]};
@@ -6935,6 +6936,80 @@ FRM.saqDecF=async f=>{const note=String(fd(f).note||'').trim().slice(0,300),ok=f
  try{const r=await fnCall('secAppQ',{op:'decide',id:f.dataset.id,ok,note});saqSet(r&&r.item);closeDlg();toast(ok?'✓ הבקשה אושרה':'הבקשה נדחתה');rerender()}catch(e){b.disabled=false;toast(e.message||'הפעולה נכשלה')}};
 ACT.saqClose=el=>{const x=saqOf(el.dataset.id);if(!x)return;ask('לסגור את הפנייה בלי לשלוח הודעה?',async()=>{try{const r=await fnCall('secAppQ',{op:'close',id:x.id});saqSet(r&&r.item);toast('הפנייה נסגרה')}catch(e){toast(e.message||'הפעולה נכשלה')}rerender()},'סגור')};
 ACT.saqResend=async el=>{const x=saqOf(el.dataset.id);if(!x)return;el.disabled=true;try{const r=await fnCall('secAppQ',{op:'resend',id:x.id});saqSet(r&&r.item);toast(r&&r.item&&r.item.sent==='sent'?'✓ נשלח':'עדיין לא נשלח: '+(SAQN[r&&r.item&&r.item.sent]||''))}catch(e){toast(e.message||'השליחה נכשלה')}finally{el.disabled=false}rerender()};
+/* ===== 29.11.2026 (בקשות מנהלים לעדכון האפליקציה, שלבים 3-4): כרטיס k:'mr' בתור – שיחת בירור של גיטי עם מנהל (secAppQ op:'mr'; השרת בודק מנהל־על, מצב וגרסה).
+   הרשימה מגיעה רק כשמבקשים mr:true (שרת ישן – בלי פריטים כאלה). הפרטים (סיכום, מסמך, מצב השליחה) נטענים בלחיצה "פתח"; ההיסטוריה – בלחיצה נפרדת.
+   תוספת: own – תשובה (טקסט + סוג) עם תצוגה מקדימה לפני שליחה; wait – מסמך דרישות, "העתק ל-Claude", "אשר לבנייה"; build – "סמן מוכן". תקלה (fix): דוח תקלה + "סמן מוכן".
+   בכל מצב פתוח: "החזר עם הערה" (רק כשממתין לך), "דחה", "עצור"/"המשך", העברה בין תקלה לתוספת, "שלח שוב" להודעה שלא נשלחה ===== */
+const MRS={clar:['בבירור','t2'],own:['ממתין לתשובתך','t1'],spec:['באפיון','t2'],conf:['מוודאת עם המנהל','t2'],wait:['ממתין לאישורך','t1'],build:['בבנייה','t1'],fix:['תקלה: לטיפול מיידי','t4'],done:['הושלם','t3'],rej:['נדחה','t4'],stop:['הופסק','t4']};
+const MR_ME=['own','wait','build','fix','stop'],MRK={price:'מחיר',yes:'אפשרי',no:'לא אפשרי',other:'אחר'};
+const MRN={stop:'לא נשלח – "עצור הכל" פעיל',dup:'נשלח',send:'לא נשלח'};
+if(!SAQ.d)Object.assign(SAQ,{d:{},dr:{},pv:null});
+const mrOf=id=>(SAQ.L||[]).find(z=>z.id===id&&z.k==='mr');
+async function mrGet(x){try{const r=await fnCall('secAppQ',{op:'mr',biz:x.biz,id:x.mr,act:'get'});const d=r&&r.mr;if(d){SAQ.d[x.id]=d;x.mrSt=d.st;x.typ=d.typ;x.st=['done','rej'].includes(d.st)?'closed':'open'}}catch(e){SAQ.d[x.id]={err:e&&e.message||'הטעינה נכשלה'}}if(cur().v==='saq')rerender()}
+async function mrAct(x,a,more,okMsg){const d=SAQ.d[x.id];if(!d||d.err)return;
+ try{const r=await fnCall('secAppQ',Object.assign({op:'mr',biz:x.biz,id:x.mr,act:a,v:d.v},more||{}));closeDlg();SAQ.pv=null;
+  const s=r&&r.sent;toast(s&&s!=='sent'&&s!=='dup'?(okMsg||'✓ בוצע')+' · '+(SAQN[s]||MRN[s]||'לא נשלח'):(okMsg||'✓ בוצע'))}
+ catch(e){const st=e&&e.details&&e.details.reason==='stale';toast(e&&e.message||'הפעולה נכשלה');if(!st)return}
+ await mrGet(x)}
+const mrPre=(t,id)=>`<pre${id?` id="${id}"`:''} style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto;margin:6px 0 0;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:.9rem">${esc(t)}</pre>`;
+function mrCard(x){const d=SAQ.d[x.id],st=(d&&!d.err&&d.st)||x.mrSt,s=MRS[st]||MRS.clar,bug=((d&&d.typ)||x.typ)==='bug',me=MR_ME.includes(st),id=esc(x.id);
+ let h=`<div class="card" style="${me?'border-color:var(--acc)':''}"><div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:center"><span><span class="tag ${bug?'t4':'t2'}">${bug?'תקלה ממנהל':'בקשת מנהל לעדכון'}</span> <span class="tag tf ${s[1]}">${s[0]}</span></span><span class="note" style="margin:0">${esc(x.bizName||x.biz)} · ${tkDT(x.t)}</span></div>
+  <p class="note" style="margin:6px 0 0">${esc(x.name||'—')} (מנהל) · ${x.ch==='wa'?'ווצאפ':'מייל'}${x.to?` · <bdi dir="ltr">${esc(x.to)}</bdi>`:''}</p><div style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px;font-weight:700">${esc(x.txt)}</div>`;
+ if(!d)return h+`<div class="row" style="margin-top:8px"><button class="btn grow" data-a="saqMrOpen" data-id="${id}">פתח</button></div></div>`;
+ if(d.err)return h+`<p class="note" style="color:var(--bad)">${esc(d.err)}</p><button class="btn g w" data-a="saqMrOpen" data-id="${id}">נסה שוב</button></div>`;
+ if(d.brief&&['clar','own','spec','conf','stop'].includes(st))h+=`<p class="note" style="margin:8px 0 0"><b>סיכום ראשוני</b></p>${mrPre(d.brief)}`;
+ if(d.own&&d.own.text)h+=`<p class="note" style="margin:6px 0 0;white-space:pre-wrap">התשובה שלך (${esc(MRK[d.own.kind]||'')}): ${esc(d.own.text)}</p>`;
+ if(d.docTxt&&['wait','build','fix','done'].includes(st))h+=`<p class="note" style="margin:8px 0 0"><b>${bug?'דוח תקלה':'מסמך דרישות'}</b></p>${mrPre(d.docTxt,'saqMrDoc')}`;
+ if(st==='stop')h+=`<p class="note" style="margin:6px 0 0;color:var(--bad)">הבירור הושהה${d.whyHe?': '+esc(d.whyHe):''}</p>`;
+ if(d.note&&!['done','rej'].includes(st))h+=`<p class="note" style="margin:6px 0 0;white-space:pre-wrap">ההערה האחרונה שלך: ${esc(d.note)}</p>`;
+ if(d.rdy&&d.rdy.note)h+=`<p class="note" style="margin:6px 0 0;white-space:pre-wrap">הערה למנהל: ${esc(d.rdy.note)}</p>`;
+ if(d.sent&&d.sent!=='none')h+=`<p class="note" style="margin:6px 0 0;${d.sent==='sent'||d.sent==='dup'?'':'color:var(--bad)'}">ההודעה האחרונה למנהל: ${esc(d.sent==='sent'||d.sent==='dup'?'נשלחה':(SAQN[d.sent]||MRN[d.sent]||d.sent))}</p>`;
+ if(d.pend)h+=`<p class="note" style="margin:6px 0 0;color:var(--bad)">הפעולה האחרונה שלך עוד לא הושלמה, כי ההודעה למנהל לא נשלחה. הבקשה תתקדם רק אחרי "שלח שוב" מוצלח.</p>`;
+ if(st==='own'){const dr=SAQ.dr[x.id]||{},pv=SAQ.pv&&SAQ.pv.id===x.id?SAQ.pv:null;
+  h+=`<form data-f="saqMrPvF" data-id="${id}" style="margin-top:8px"><label class="f"><span>התשובה שלך למנהל (תישלח כמו שהיא, בתוך פתיחה וסיום קבועים)</span><textarea name="text" maxlength="600" required data-i="saqMrTxt" data-id="${id}" placeholder="למשל: אפשרי, העלות 300 ₪">${esc(dr.text||'')}</textarea></label>
+  <div class="chips" role="radiogroup" style="margin:0 0 8px;flex-wrap:wrap">${Object.keys(MRK).map(k=>`<label class="chip" style="cursor:pointer"><input type="radio" name="kind" value="${k}" data-c="saqMrKind" data-id="${id}"${dr.kind===k?' checked':''}> ${MRK[k]}</label>`).join('')}</div>
+  <p class="note" style="margin:0 0 8px">"לא אפשרי" סוגר את הבקשה. בכל סוג אחר גיטי ממשיכה לפירוט מדויק עם המנהל.</p>
+  <div id="saqMrPv">${pv?`<p class="note" style="margin:0"><b>כך תיראה ההודעה למנהל:</b></p>${mrPre(pv.out)}<button type="button" class="btn w" style="margin-top:8px" data-a="saqMrSend" data-id="${id}">שלח למנהל</button>`:''}</div>
+  <button class="btn g w" style="margin-top:8px">תצוגה מקדימה</button></form>`}
+ const B=[];
+ if(d.docTxt&&['wait','build','fix','done'].includes(st))B.push(`<button class="btn g" data-a="saqMrCopy" data-id="${id}">העתק ל-Claude</button>`);
+ if(st==='wait')B.push(`<button class="btn" data-a="saqMrAppr" data-id="${id}">אשר לבנייה</button>`);
+ if(st==='build'||st==='fix')B.push(`<button class="btn" data-a="saqMrReady" data-id="${id}">סמן מוכן</button>`);
+ if(['own','wait','build','fix'].includes(st))B.push(`<button class="btn g" data-a="saqMrBack" data-id="${id}">${st==='own'||st==='fix'||d.ph!=='spec'?'החזר לבירור עם הערה':'החזר לאפיון עם הערה'}</button>`);
+ if(st==='stop'&&d.prev&&!['done','rej','stop'].includes(d.prev))B.push(`<button class="btn" data-a="saqMrResume" data-id="${id}">המשך</button>`);
+ if(!['done','rej'].includes(st))B.push(`<button class="btn g" data-a="saqMrRej" data-id="${id}">דחה</button>`);
+ if(st==='stop')B.push(`<button class="btn g" data-a="saqMrQuiet" data-id="${id}">סגור בלי הודעה</button>`);
+ if(!['done','rej','stop'].includes(st))B.push(`<button class="btn g" data-a="saqMrStop" data-id="${id}">עצור</button>`);
+ if(['clar','spec','conf','own','wait','fix'].includes(st))B.push(`<button class="btn g" data-a="saqMrTyp" data-id="${id}" data-t="${bug?'feat':'bug'}">${bug?'העבר לתוספת':'העבר לתקלה'}</button>`);
+ if(d.resend)B.push(`<button class="btn g" data-a="saqMrResend" data-id="${id}">שלח שוב</button>`);
+ B.push(`<button class="btn g" data-a="saqMrConv" data-id="${id}">היסטוריית השיחה</button>`);
+ return h+`<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">${B.join('')}</div></div>`}
+ACT.saqMrOpen=el=>{const x=mrOf(el.dataset.id);if(!x)return;SAQ.d[x.id]=undefined;el.disabled=true;el.textContent='טוען…';mrGet(x)};
+INP.saqMrTxt=el=>{const id=el.dataset.id;SAQ.dr[id]=Object.assign({},SAQ.dr[id],{text:el.value});if(SAQ.pv&&SAQ.pv.id===id){SAQ.pv=null;const b=document.getElementById('saqMrPv');if(b)b.innerHTML=''}};
+CHG.saqMrKind=el=>{const id=el.dataset.id;SAQ.dr[id]=Object.assign({},SAQ.dr[id],{kind:el.value});if(SAQ.pv&&SAQ.pv.id===id){SAQ.pv=null;const b=document.getElementById('saqMrPv');if(b)b.innerHTML=''}};
+FRM.saqMrPvF=async f=>{const x=mrOf(f.dataset.id),d=x&&SAQ.d[x.id];if(!d||d.err)return;const v=fd(f),text=String(v.text||'').trim().slice(0,600),kind=MRK[v.kind]?v.kind:'';
+ if(!text)return toast('כתוב תשובה');if(!kind)return toast('בחר סוג תשובה: מחיר / אפשרי / לא אפשרי / אחר');SAQ.dr[x.id]={text,kind};
+ try{const r=await fnCall('secAppQ',{op:'mr',biz:x.biz,id:x.mr,act:'preview',v:d.v,text,kind});SAQ.pv={id:x.id,text,kind,out:String(r&&r.text||'')};rerender()}catch(e){toast(e&&e.message||'התצוגה המקדימה נכשלה')}};
+ACT.saqMrSend=el=>{const x=mrOf(el.dataset.id),p=SAQ.pv;if(!x||!p||p.id!==x.id)return toast('קודם תצוגה מקדימה');
+ ask(p.kind==='no'?'לשלוח למנהל ולסגור את הבקשה (לא אפשרי)?':'לשלוח את התשובה למנהל? גיטי תמשיך איתו לפירוט מדויק.',async()=>{await mrAct(x,'ownReply',{text:p.text,kind:p.kind},'✓ התשובה נשלחה');SAQ.dr[x.id]={}},'שלח')};
+ACT.saqMrCopy=el=>{const x=mrOf(el.dataset.id),d=x&&SAQ.d[x.id];if(!d||!d.docTxt)return;const t=d.docTxt;
+ (navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('✓ הועתק – אפשר להדביק בשיחה עם Claude'),()=>{try{const e=document.getElementById('saqMrDoc'),r=document.createRange();r.selectNodeContents(e);const s=getSelection();s.removeAllRanges();s.addRange(r);toast('סמן והעתק ידנית')}catch(z){toast('ההעתקה נכשלה')}})};
+ACT.saqMrAppr=el=>{const x=mrOf(el.dataset.id);if(!x)return;ask('לאשר לבנייה? המנהל יקבל הודעה שהבקשה אושרה ועברה לפיתוח (בלי מועד).',()=>mrAct(x,'approve',{},'✓ אושר לבנייה'),'אשר')};
+ACT.saqMrReady=el=>{const x=mrOf(el.dataset.id);if(!x)return;dlg(`<h3>סימון "מוכן"</h3><p class="note">גיטי תעדכן את ${esc(x.name||'המנהל')} ש${x.typ==='bug'?'התקלה תוקנה':'הבקשה מוכנה'}.</p><form data-f="saqMrReadyF" data-id="${esc(x.id)}"><label class="f"><span>הערה קצרה למנהל (לא חובה)</span><textarea name="note" maxlength="300"></textarea></label><div class="row"><button class="btn grow">סמן מוכן</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+FRM.saqMrReadyF=async f=>{const x=mrOf(f.dataset.id);if(!x)return;const b=f.querySelector('button');b.disabled=true;await mrAct(x,'ready',{note:String(fd(f).note||'').trim().slice(0,300)},'✓ סומן מוכן');b.disabled=false};
+ACT.saqMrBack=el=>{const x=mrOf(el.dataset.id);if(!x)return;dlg(`<h3>החזרה עם הערה</h3><p class="note">גיטי תשלח למנהל שאלת המשך לפי ההערה שלך, ותמשיך את הבירור.</p><form data-f="saqMrBackF" data-id="${esc(x.id)}"><label class="f"><span>מה עוד צריך לברר?</span><textarea name="note" maxlength="300" required></textarea></label><div class="row"><button class="btn grow">החזר</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+FRM.saqMrBackF=async f=>{const x=mrOf(f.dataset.id);if(!x)return;const note=String(fd(f).note||'').trim().slice(0,300);if(!note)return toast('כתוב הערה');const b=f.querySelector('button');b.disabled=true;await mrAct(x,'back',{note},'✓ הוחזר לבירור');b.disabled=false};
+ACT.saqMrRej=el=>{const x=mrOf(el.dataset.id);if(!x)return;dlg(`<h3>דחיית הבקשה</h3><p class="note">המנהל יקבל: "בדקתי עם מפתח האפליקציה – כרגע לא נוכל לבצע את הבקשה."</p><form data-f="saqMrRejF" data-id="${esc(x.id)}"><label class="f"><span>הערה (לא חובה)</span><textarea name="note" maxlength="300"></textarea></label><label class="chip" style="min-height:44px;width:100%;justify-content:flex-start;margin-bottom:8px"><input type="checkbox" name="tell" value="1"> לשלוח את ההערה למנהל</label><div class="row"><button class="btn r grow">דחה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+FRM.saqMrRejF=async f=>{const x=mrOf(f.dataset.id);if(!x)return;const v=fd(f),b=f.querySelector('button');b.disabled=true;await mrAct(x,'rej',{note:String(v.note||'').trim().slice(0,300),tell:v.tell==='1'},'הבקשה נדחתה');b.disabled=false};
+ACT.saqMrQuiet=el=>{const x=mrOf(el.dataset.id);if(!x)return;ask('לסגור את הבקשה בלי לשלוח הודעה למנהל?',()=>mrAct(x,'rej',{quiet:true},'הבקשה נסגרה'),'סגור')};
+ACT.saqMrStop=el=>{const x=mrOf(el.dataset.id);if(!x)return;ask('לעצור את הבירור? גיטי לא תענה למנהל עד שתלחץ "המשך".',()=>mrAct(x,'stop',{},'הבירור נעצר'),'עצור')};
+ACT.saqMrResume=el=>{const x=mrOf(el.dataset.id);if(!x)return;el.disabled=true;mrAct(x,'resume',{},'✓ הבירור ממשיך')};
+ACT.saqMrTyp=el=>{const x=mrOf(el.dataset.id),t=el.dataset.t==='bug'?'bug':'feat';if(!x)return;ask(t==='bug'?'להעביר לתקלה? תקלה מטופלת מיד, בלי שלב אפשרות ועלות ובלי אישור מסמך.':'להעביר לתוספת? לפני הפירוט תתבקש לתת תשובה (מחיר / אפשרי / לא אפשרי).',()=>mrAct(x,'setTyp',{typ:t},t==='bug'?'✓ הועבר לתקלה':'✓ הועבר לתוספת'),'העבר')};
+ACT.saqMrResend=el=>{const x=mrOf(el.dataset.id);if(!x)return;el.disabled=true;mrAct(x,'resend',{},'✓ נשלח')};
+ACT.saqMrConv=async el=>{const x=mrOf(el.dataset.id);if(!x)return;el.disabled=true;let L=[];
+ try{const r=await fnCall('secAppQ',{op:'mr',biz:x.biz,id:x.mr,act:'conv'});L=Array.isArray(r&&r.L)?r.L:[]}catch(e){el.disabled=false;return toast(e&&e.message||'הטעינה נכשלה')}el.disabled=false;
+ const W={m:x.name||'המנהל',g:'גיטי',o:'אתה',s:'מערכת'};
+ dlg(`<h3>היסטוריית השיחה</h3>${L.length?L.map(m=>`<div class="card" style="margin:6px 0;${m.r==='g'?'border-color:var(--acc)':''}"><small class="note">${esc(W[m.r]||'')} · ${tkDT(m.t)}${m.sus?' · חשוד – לא נענה':''}${m.rel===false?' · לא שייך לבקשה':''}${m.r==='g'&&m.sent&&m.sent!=='sent'&&m.sent!=='dup'?' · '+esc(SAQN[m.sent]||MRN[m.sent]||'לא נשלח'):''}</small><div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(m.text)}</div></div>`).join(''):'<p class="note">אין הודעות</p>'}<button class="btn g w" data-a="closeDlg">סגירה</button>`)};
 /* סבב 4: מסמך שנפתח מהתור ונשמר מכל מסך (לא רק מהמסך האחיד) – מסומן כטופל אוטומטית.
    MQP = הפריט הפתוח האחרון: {id, uid של העובד, n0 = מספר הרשומות בפתיחה, at}. נבדק בכל save() של המנהל: נוספה רשומה, או נשלחה סגירה/הפקדה → "מי הכניס" = העובד, ו-mqSet פעם אחת (MQP מתאפס לפני הקריאה; החוקים חוסמים פעם שנייה). תוקף: שעתיים, ופריט אחד בכל פעם */
 let MQP=null;const MQP_TTL=2*3600e3;

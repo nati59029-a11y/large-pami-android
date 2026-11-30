@@ -13,6 +13,7 @@
 //   sec_cfg/main   + שלב 2: mirror (מתג המראה, 45; ברירת מחדל פעיל), cfTh (סף תזרים שהמנהל אישר, 51), nr { <מפתח רעיון>: עד מתי לא להציע (56) }
 //   sec_cfg/main   + 23.11.2026 (גיטי, סבב 3): grp [gid...] – קבוצות פנימיות שגיטי רשאית לקרוא (אין שדה = אף קבוצה). secPrefs op:'grp' בלבד (lib/sec-grp.js)
 //   sec_cfg/main   + 24.11.2026 (גיטי, סבב 3 חלק ב): cmt – זיהוי התחייבויות (true = פעיל; ברירת מחדל כבוי). secPrefs op:'cmtOn'
+//   sec_cfg/main   + 29.11.2026 (בקשות מנהלים, שלב 4): mrq – שיחת בירור עם מנהל שמבקש שינוי / מדווח על תקלה (true = פעיל; ברירת מחדל כבוי). secPrefs op:'mrqOn'
 //   sec_cfg/main   + 29.11.2026 (גיטי עונה לצוות, סבב שינוי 2): idn { nm (שם המזכירה), of (המזכירה של) } – לכל העסק, לפתיחה בהודעות לצוות. secPrefs op:'idn'.
 //                    אין שדה = ברירת מחדל (לארג' פעמי: גיטי / נתי; עסק אחר: "היי, כאן המזכירה"). lib/sec-staff.js idnOf/helloOf
 //   sec_perm/{uid} + 24.11.2026 (גיטי, סבב 4 חלק א): { perm { <סוג>: { m, cap?, t } }, pq, upd } – הרשאות לפי סוג פעולה, לכל מנהל בנפרד. שרת בלבד (גם לא מנהל אחר);
@@ -74,7 +75,7 @@ const CONSENT = Object.freeze({
   ok: 'קראתי ואני מסכים/ה',
 });
 
-const SEC_COLLS = Object.freeze(['sec_cfg', 'sec_chat', 'sec_in', 'sec_draft', 'sec_inv', 'sec_facts', 'sec_rules', 'sec_cal', 'sec_mirror', 'sec_rep', 'sec_log', 'sec_usage', 'sec_facts_sensitive', 'sec_note', 'sec_snd', 'sec_clean', 'sec_gcal', 'sec_learn', 'sec_mrule', 'sec_mlog', 'sec_cmt', 'sec_cmtq', 'sec_perm', 'sec_th', 'sec_crule', 'sec_fcard', 'sec_form']); // sec_form – טופס שהמזכירה ממלאת (29.11.2026, secretary-form.js; שרת בלבד; הקבצים ב-Storage זמניים ולא מגובים); // sec_fcard – כרטיס "פרטי עסק לטפסים" (29.11.2026, secretary-know.js; שרת בלבד; בנק וחתימה מגובים מוצפנים – שחזור דורש אותו SEC_SENS_KEY); // sec_crule – כללי לקוח של המזכירה (29.11.2026, secretary-th.js; שרת בלבד); // sec_th – תוכנית "תטפלי בזה" (29.11.2026, secretary-th.js; שרת בלבד); // sec_perm – הרשאות לכל מנהל (24.11.2026, lib/sec-perm.js; שרת בלבד); // sec_cmt – הצעות התחייבות, sec_cmtq – תור הזיהוי (24.11.2026, lib/sec-cmt.js; שרת בלבד); sec_learn (למידה ממיילים שנענו, בלי תוכן אישי) – שלב ב של המייל; sec_note – שלב 4; sec_snd (כרטיס שולח בווצאפ) – שלב 5; sec_clean (רשימות ניקוי ספאם), sec_gcal (מיפוי ליומן Google) – שלב 6; sec_mrule (כללים אישיים של מנהל), sec_mlog (יומן "נשלח לבד") – 15.11.2026. אסימוני Google (private/sec_g*) לא מגובים בכוונה: אחרי שחזור מחברים מחדש
+const SEC_COLLS = Object.freeze(['sec_cfg', 'sec_chat', 'sec_in', 'sec_draft', 'sec_inv', 'sec_facts', 'sec_rules', 'sec_cal', 'sec_mirror', 'sec_rep', 'sec_log', 'sec_usage', 'sec_facts_sensitive', 'sec_note', 'sec_snd', 'sec_clean', 'sec_gcal', 'sec_learn', 'sec_mrule', 'sec_mlog', 'sec_cmt', 'sec_cmtq', 'sec_perm', 'sec_th', 'sec_crule', 'sec_fcard', 'sec_form', 'sec_mrq']); // sec_mrq – בקשות מנהלים לעדכון האפליקציה (29.11.2026, secretary-mrq.js; שרת בלבד; תת-האוסף m = הודעות השיחה, ב-SEC_SUBS); // sec_form – טופס שהמזכירה ממלאת (29.11.2026, secretary-form.js; שרת בלבד; הקבצים ב-Storage זמניים ולא מגובים); // sec_fcard – כרטיס "פרטי עסק לטפסים" (29.11.2026, secretary-know.js; שרת בלבד; בנק וחתימה מגובים מוצפנים – שחזור דורש אותו SEC_SENS_KEY); // sec_crule – כללי לקוח של המזכירה (29.11.2026, secretary-th.js; שרת בלבד); // sec_th – תוכנית "תטפלי בזה" (29.11.2026, secretary-th.js; שרת בלבד); // sec_perm – הרשאות לכל מנהל (24.11.2026, lib/sec-perm.js; שרת בלבד); // sec_cmt – הצעות התחייבות, sec_cmtq – תור הזיהוי (24.11.2026, lib/sec-cmt.js; שרת בלבד); sec_learn (למידה ממיילים שנענו, בלי תוכן אישי) – שלב ב של המייל; sec_note – שלב 4; sec_snd (כרטיס שולח בווצאפ) – שלב 5; sec_clean (רשימות ניקוי ספאם), sec_gcal (מיפוי ליומן Google) – שלב 6; sec_mrule (כללים אישיים של מנהל), sec_mlog (יומן "נשלח לבד") – 15.11.2026. אסימוני Google (private/sec_g*) לא מגובים בכוונה: אחרי שחזור מחברים מחדש
 const SEC_ROOT_COLLS = Object.freeze(['sec_route', 'sec_mailroute']); // טבלאות ניתוב בשורש (שרת בלבד, משותפות לכל העסקים)
 
 function cleanText(v, max) {
@@ -101,6 +102,7 @@ function cfgOf(snap, bizId) {
     rate: { hour: Number.isInteger(d.rate && d.rate.hour) ? d.rate.hour : RATE_HOUR, day: Number.isInteger(d.rate && d.rate.day) ? d.rate.day : RATE_DAY },
     // 15.11.2026 ("תגובה למזכירה"): כללים אישיים של מנהל – פעיל כברירת מחדל (החלטת בעל הפרויקט); learn:false במסמך = כבוי בעסק
     learn: d.learn !== false,
+    mrq: d.mrq === true, // 29.11.2026 (בקשות מנהלים, שלב 4): שיחות בירור עם מנהלים – כבוי כברירת מחדל (secretary-mrq.js)
     cmt: d.cmt === true, // 24.11.2026 (גיטי, סבב 3 חלק ב): זיהוי התחייבויות – כבוי כברירת מחדל (lib/sec-cmt.js)
     idn: require('./lib/sec-staff').idnOf(d, bizId), // 29.11.2026 (סבב שינוי 2): שם המזכירה / המזכירה של
     grp: GRP.allowedOf(d), // 23.11.2026: קבוצות פנימיות שפתוחות לגיטי (לתצוגה בלבד – הכלי וה-feed קוראים מחדש בכל קריאה)
@@ -201,7 +203,8 @@ async function secState(request) {
   const grpOn = GRP.grpOn(who);
   out.grp = { on: grpOn, n: grpOn && cfg.grp.length ? (await GRP.allowedGroups(T.tdb(), cfg.grp)).length : 0, edit: !!who.superadmin }; // edit – רק מנהל־העל (24.11.2026, החלטה 5)
   out.idn = { nm: cfg.idn.nm, of: cfg.idn.of, def: !!cfg.idn.def, max: require('./lib/sec-staff').IDN_MAX, edit: !brLimited }; // 29.11.2026 (סבב שינוי 2): שם המזכירה לכל העסק
-  out.cmt = { on: cfg.cmt, edit: !brLimited }; // 24.11.2026: זיהוי התחייבויות (מתג עסקי; מנהל עם הגבלת סניפים – צפייה בלבד)
+  out.cmt = { on: cfg.cmt, edit: !brLimited };
+  out.mrq = { on: cfg.mrq, edit: !!who.superadmin }; // 29.11.2026 (בקשות מנהלים, שלב 4): מתג עסקי, כמו cmt // 24.11.2026: זיהוי התחייבויות (מתג עסקי; מנהל עם הגבלת סניפים – צפייה בלבד)
   out.perm = PERM.stateOf(await PERM.readRec(db, who.uid)); // 24.11.2026 (סבב 4 חלק א): מסך "הרשאות" – ההגדרות של המנהל המחובר בלבד (sec_perm/{uid})
   { // "עצור הכל" (sec_cfg/wa.stop.on) – לכלל "לבד" שרץ במכשיר (התראות מהטלפון, sec-notif.js). קריאה אחת
     const ws = await db.doc('sec_cfg/wa').get();
@@ -527,6 +530,13 @@ async function secPrefs(request) {
     b.set(main, { cmt: input.on, upd: t }, { merge: true });
     b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.on ? 'cmtOn' : 'cmtOff'));
     out = { cmt: input.on };
+  } else if (input.op === 'mrqOn') {
+    // 29.11.2026 (בקשות מנהלים, שלב 4): מתג שיחות הבירור עם מנהלים (secretary-mrq.js) לכל העסק. סבב 4: רק מנהל-על
+    if (!who.superadmin) throw deny('super-only', 'רק מנהל-על יכול לשנות את ההגדרה הזו');
+    if (typeof input.on !== 'boolean') throw bad('bad-input', 'ערך לא תקין');
+    b.set(main, { mrq: input.on, upd: t }, { merge: true });
+    b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.on ? 'mrqOn' : 'mrqOff'));
+    out = { mrq: input.on };
   } else if (input.op === 'idn') {
     // 29.11.2026 (גיטי עונה לצוות, סבב שינוי 2): "שם המזכירה" ו"המזכירה של" – לכל העסק (נכנסים להודעות שגיטי שולחת לצוות). רק מנהל בלי הגבלת סניפים.
     // אותיות, רווח ומעט סימנים בלבד, עד IDN_MAX – בלי ספרות, נקודות, לוכסנים או @ (בלי קישורים). שני השדות ריקים = חזרה לברירת המחדל
@@ -1095,7 +1105,7 @@ function dec(v, db) {
 // קריאה לפי אוסף, בעמודים של 500 (שאילתה אחת לכל עמוד, לא מסמך־מסמך). תת־אוספים ידועים (SEC_SUBS):
 // sec_chat/{uid}/m ו-sec_inv/{id}/p. מסמך אב "חסר" (רק תת־אוסף, כמו sec_chat/{uid}) נמצא ב-listDocuments (רשימת מזהים בלבד, בלי קריאת תוכן).
 // path – יחסי לתחילית העסק (prefix), כדי שאפשר לשחזר לעסק/סביבה אחרים. תת־אוסף חדש בשלבים הבאים – להוסיף ל-SEC_SUBS (בדיקה ב-secretary.test.js).
-const SEC_SUBS = Object.freeze({ sec_chat: ['m'], sec_inv: ['p'], sec_note: ['n'] });
+const SEC_SUBS = Object.freeze({ sec_chat: ['m'], sec_inv: ['p'], sec_note: ['n'], sec_mrq: ['m'] });
 const PAGE = 500;
 async function pagedColl(db, prefix, rel, out) {
   let last = null;
