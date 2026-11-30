@@ -31,7 +31,7 @@ function fcCardH(){if(FC.off||!can())return '';if(!FC.r){fcLoad();return ''}
  ${ext.length<50?`<p class="note" style="margin:8px 0 2px">להוסיף שדה נוסף (לא חובה)</p><label class="f"><span>שם השדה</span><input name="nl" maxlength="60" autocomplete="off" dir="auto" style="min-height:44px"></label><label class="f"><span>הערך</span><input name="nv" maxlength="300" autocomplete="off" dir="auto" style="min-height:44px"></label>`:''}
  <button class="btn w" style="margin-top:8px;min-height:44px">שמירת הפרטים</button></form>
  <div class="secli" style="display:block;margin-top:10px"><p style="margin:0"><b>פרטי בנק</b> <span class="sectags${bk.has?' g':''}">${bk.has?'קיים · 4 ספרות אחרונות: <bdi dir="ltr">'+E(bk.last4||'')+'</bdi>':'לא הוגדר'}</span></p><div class="row" style="margin-top:6px">${bt('secFcBank',bk.has?'עדכון פרטי בנק':'הוספת פרטי בנק','btn g grow')}${bk.has?bt('secFcBankDel','מחיקה','btn g grow'):''}</div></div>
- <div class="secli" style="display:block;margin-top:6px"><p style="margin:0"><b>חתימה</b> <span class="sectags${sg.has?' g':''}">${sg.has?'קיימת':'לא הועלתה'}</span></p><div class="row" style="margin-top:6px"><label class="btn g grow" style="min-height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer">${sg.has?'החלפת חתימה (PNG)':'העלאת חתימה (PNG)'}<input type="file" accept="image/png" data-c="secFcSig" hidden></label>${sg.has?bt('secFcSigDel','מחיקה','btn g grow'):''}</div><p class="note" style="margin:4px 0 0">תמונת PNG עד 200KB, רצוי על רקע שקוף.</p></div></div>`}
+ <div class="secli" style="display:block;margin-top:6px"><p style="margin:0"><b>חתימה</b> <span class="sectags${sg.has?' g':''}">${sg.has?'קיימת':'לא הועלתה'}</span></p><div class="row" style="margin-top:6px"><label class="btn g grow" style="min-height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer">${sg.has?'החלפת חתימה (PNG)':'העלאת חתימה (PNG)'}<input type="file" accept="image/png" data-c="secFcSig" hidden></label><button type="button" class="btn g grow" data-a="secFcPad" style="min-height:44px">לחתום באצבע</button>${sg.has?bt('secFcSigDel','מחיקה','btn g grow'):''}</div><p class="note" style="margin:4px 0 0">תמונת PNG עד 200KB, רצוי על רקע שקוף.</p></div></div>`}
 async function fcCall(d,ok){if(FC.busy)return false;FC.busy=1;try{const r=await fnCall('secSens',d);if(r&&typeof r.f==='object'){FC.r=r}if(ok)toast(ok);return true}
  catch(e){if(e&&e.reason==='fc-stale'){FC.st='';fcLoad(true)}if(old(e)){FC.off=true}toast(msg(e));return false}finally{FC.busy=0;rr()}}
 FRM.secFcF=async fm=>{const r=FC.r;if(!r)return;const x=fd(fm),ch={};
@@ -48,6 +48,23 @@ FRM.secFcBk=async fm=>{const x=fd(fm),d={op:'fcBank',bank:String(x.bank||'').tri
  if(!/^\d{1,5}$/.test(d.br))return toast('סניף: ספרות בלבד');if(d.acct.replace(/\D/g,'').length<4)return toast('מספר חשבון: לפחות 4 ספרות');
  if(await fcCall(d,'נשמר מוצפן'))closeDlg()};
 ACT.secFcBankDel=()=>ask('למחוק את פרטי הבנק מהכרטיס?',()=>fcCall({op:'fcBank',del:true},'נמחק'),'מחיקה');
+/* 30.11.2026: חתימה באצבע – ציור על משטח ריק, נשמרת כ-PNG שקוף דרך אותה פעולה (fcSig) כמו העלאת קובץ */
+const PAD={c:null,n:0};
+ACT.secFcPad=()=>{dlg(`<h3>חתימה</h3><p class="note" style="margin:0 0 6px">חתמו באצבע בתוך המסגרת.</p><canvas id="secPadC" style="width:100%;height:200px;border:1px dashed var(--line);border-radius:10px;background:#fff;touch-action:none;display:block"></canvas><div class="row" style="margin-top:8px;gap:6px"><button type="button" class="btn grow" data-a="secPadOk" style="min-height:44px">שמירה</button><button type="button" class="btn g grow" data-a="secPadClr" style="min-height:44px">ניקוי</button><button type="button" class="btn g grow" data-a="closeDlg" style="min-height:44px">ביטול</button></div>`);
+ setTimeout(()=>{const c=document.getElementById('secPadC');if(!c)return;const r=c.getBoundingClientRect(),k=Math.min(2,window.devicePixelRatio||1);c.width=Math.round(r.width*k);c.height=Math.round(r.height*k);
+  const x=c.getContext('2d');x.scale(k,k);x.lineWidth=2.6;x.lineCap='round';x.lineJoin='round';x.strokeStyle='#10204a';PAD.c=c;PAD.n=0;let on=false;
+  const pt=e=>{const b=c.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
+  c.addEventListener('pointerdown',e=>{on=true;try{c.setPointerCapture(e.pointerId)}catch(_){}const[a,b]=pt(e);x.beginPath();x.moveTo(a,b);x.lineTo(a+.1,b+.1);x.stroke();PAD.n++;e.preventDefault()});
+  c.addEventListener('pointermove',e=>{if(!on)return;const[a,b]=pt(e);x.lineTo(a,b);x.stroke();PAD.n++;e.preventDefault()});
+  const up=()=>{on=false};c.addEventListener('pointerup',up);c.addEventListener('pointercancel',up)},60)};
+ACT.secPadClr=()=>{const c=PAD.c;if(!c)return;c.getContext('2d').clearRect(0,0,c.width,c.height);PAD.n=0};
+ACT.secPadOk=()=>{const c=PAD.c;if(!c||PAD.n<3)return toast('עוד לא חתמתם');
+ const W=c.width,H=c.height,d=c.getContext('2d').getImageData(0,0,W,H).data;let x0=W,y0=H,x1=-1,y1=-1;
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(d[(y*W+x)*4+3]>8){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+ if(x1<0)return toast('עוד לא חתמתם');const p=8;x0=Math.max(0,x0-p);y0=Math.max(0,y0-p);x1=Math.min(W-1,x1+p);y1=Math.min(H-1,y1+p);
+ const w=x1-x0+1,h=y1-y0+1,o=document.createElement('canvas');o.width=w;o.height=h;o.getContext('2d').drawImage(c,x0,y0,w,h,0,0,w,h);
+ const du=o.toDataURL('image/png');if(du.length*.75>200*1024)return toast('החתימה גדולה מדי – נסו שוב');
+ closeDlg();PAD.c=null;fcCall({op:'fcSig',png:du,w,h},'החתימה נשמרה')};
 ACT.secFcSigDel=()=>ask('למחוק את החתימה מהכרטיס?',()=>fcCall({op:'fcSig',del:true},'נמחקה'),'מחיקה');
 CHG.secFcSig=el=>{const file=el.files&&el.files[0];el.value='';if(!file)return;
  if(file.type!=='image/png')return toast('צריך קובץ PNG');if(file.size>200*1024)return toast('החתימה גדולה מדי (עד 200KB)');
