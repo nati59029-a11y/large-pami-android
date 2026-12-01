@@ -29,7 +29,7 @@ function fakeDb(data) {
         reads.push(col);
         const docs = [...D.keys()].filter((k) => k.startsWith(col + '/') && k.split('/').length === col.split('/').length + 1).sort().map(snap)
           .filter((s) => aft == null || s.id > aft)
-          .filter((s) => filters.every(([f, , v]) => s.get(f) === v)).slice(0, lim || 1e9);
+          .filter((s) => filters.every(([f, op, v]) => (op === 'in' ? v.includes(s.get(f)) : s.get(f) === v))).slice(0, lim || 1e9);
         return { docs, size: docs.length };
       },
       doc: (id) => docRef(col + '/' + (id || 'auto' + Math.random().toString(16).slice(2))),
@@ -39,7 +39,7 @@ function fakeDb(data) {
     D, reads,
     doc: docRef,
     collection: (c) => query(c, [], 0),
-    getAll: async (...refs) => refs.map((r) => { reads.push(r.path); return snap(r.path); }),
+    getAll: async (...refs) => refs.filter((r) => r && typeof r.path === 'string').map((r) => { reads.push(r.path); return snap(r.path); }), // { fieldMask } בסוף – מתעלמים
     runTransaction: async (fn) => fn({ get: async (r) => snap(r.path), set: (r, v, o) => { D.set(r.path, o && o.merge ? deepMerge(D.get(r.path) || {}, v) : v); } }),
   };
 }
@@ -95,14 +95,15 @@ describe('getProducts – קריאה מכל המקורות', () => {
     r = await PT.run('getProducts', {}, ctxOf({ feat: { showLbl: false } })); // סבב 2: מדבקות ידניות – בלי תוספת; כבוי רק כשהמסך מוסתר
     assert.equal(r.error, 'not-available'); assert.equal(db.reads.length, 0);
   });
-  it('קטגוריה שלא קיימת – רשימת הקטגוריות הקיימות; תקרה של 200 מוצרים ל-getProducts', async () => {
+  it('קטגוריה שלא קיימת – רשימת הקטגוריות הקיימות; למודל רק 20 מוצרים (1.12.2026), והספירה המלאה', async () => {
     db = fakeDb(BASE);
     let r = await PT.run('getProducts', { category: 'ירקות', sources: ['catalog'] }, ctxOf());
     assert.equal(r.found, 0); assert.ok(r.categories.includes('שתייה')); assert.equal(r.categoryNotFound, 'ירקות');
     const big = Object.assign({}, BASE); for (let i = 0; i < 260; i++) big['prod/z' + i] = { name: 'מוצר ' + i, price: i, cat: 'c3' };
     db = fakeDb(big);
     r = await PT.run('getProducts', { sources: ['catalog'] }, ctxOf());
-    assert.equal(r.shown, 200); assert.equal(r.truncated, true); assert.ok(r.found > 200);
+    assert.equal(r.shown, 20); assert.equal(r.items.length, 20); assert.equal(r.truncated, true); assert.equal(r.found, 263); assert.equal(r.moreNames, undefined);
+    assert.match(r.note, /makeProductList/);
   });
   it('הכלים מוצעים: getProducts – מנהל רגיל כן, הגבלת סניפים לא; קבצים – רק עם כלי המייל', () => {
     assert.ok(ST.toolsFor('app', {}).includes('getProducts'));
@@ -163,15 +164,14 @@ describe('סבב 2: קטגוריה – כל הצאצאים, כספית, כל ה�
     assert.equal(r.items.find((i) => i.name === 'גליליות שוקולד').category, 'מוצרי אפייה / גליליות (בכספית)');
     assert.ok(!JSON.stringify(r).match(/"cost"/));
   });
-  it('יותר מ-3000 מוצרים – הכול נקרא (בדפים); found נכון; מעל 60 – שמות בלבד ב-moreNames', async () => {
+  it('יותר מ-3000 מוצרים – כל מוצרי הקטגוריה נקראים (בדפים); found נכון; למודל רק 20', async () => {
     const big = Object.assign({}, CATS); for (let i = 0; i < 3450; i++) big['prod/z' + String(i).padStart(5, '0')] = { name: 'גלילית ' + i, price: 5, cat: i % 2 ? 'k2' : 'k4' };
     big['prod/zz-last'] = { name: 'גלילית אחרונה', price: 9, cat: 'k3' };
     db = fakeDb(big);
     const r = await PT.run('getProducts', { category: 'מוצרי אפייה', sources: ['catalog'] }, ctxOf({ feat: F }));
     assert.equal(r.found, 1726, 'כל המוצרים מהקטגוריה ומהצאצאים, גם אחרי 3000');
-    assert.equal(r.items.length, PT.FULL_N); assert.equal(r.items.length + r.moreNames.length, 200); assert.equal(r.shown, 200);
-    assert.ok(r.moreNames.every((n) => typeof n === 'string'));
-    assert.ok(db.reads.filter((x) => x === 'prod').length >= 4, 'קריאה בדפים');
+    assert.equal(r.items.length, PT.FULL_N); assert.equal(PT.FULL_N, 20); assert.equal(r.shown, 20); assert.equal(r.moreNames, undefined);
+    assert.ok(db.reads.filter((x) => x === 'prod').length >= 2, 'קריאה בדפים');
     const L = await PT.run('makeProductList', { category: 'מוצרי אפייה', sources: ['catalog'] }, ctxOf({ feat: F }));
     assert.equal(L.found, 1726); assert.ok(L.categoriesIncluded.length >= 2);
   });
@@ -402,8 +402,10 @@ describe('סבב 2: makeProductSticker – מדבקת מוצר עם הלוגו �
     db = fakeDb(BIZ);
     const c = ctxOf();
     await PT.run('getProducts', { category: 'מוצרי אפייה' }, c);
+    const n0 = db.reads.filter((x) => x === 'prod').length;
     await PT.run('makeProductList', { category: 'מוצרי אפייה' }, c);
-    assert.equal(db.reads.filter((x) => x === 'prod').length, 1, db.reads.join(','));
+    assert.equal(db.reads.filter((x) => x === 'prod').length, n0, 'makeProductList לא קורא שוב: ' + db.reads.join(','));
+    assert.ok(n0 >= 1 && n0 <= 2, 'cat in + sub in: ' + db.reads.join(','));
     const big = Object.assign({}, BASE); for (let i = 0; i < 30; i++) big['prod/q' + String(i).padStart(3, '0')] = { name: 'פריט ' + i, price: 1, cat: 'c3' };
     const R0 = Object.assign({}, PT.RD); Object.assign(PT.RD, { PAGE: 10, MAX: 20 });
     try {
@@ -441,5 +443,59 @@ describe('סבב 2: makeProductSticker – מדבקת מוצר עם הלוגו �
     assert.match(sp, /makeProductSticker/); assert.match(sp, /לא ברור איזה מהשניים – שאלי/);
     assert.ok(ST.toolsFor('app', { mail: true }).includes('makeProductSticker')); assert.ok(ST.toolsFor('app', {}).includes('makeProductSticker')); assert.ok(!ST.toolsFor('app', { brLimited: true }).includes('makeProductSticker'));
     assert.doesNotMatch(ST.systemPrompt({ name: 'גיטי', today: '2026-12-01', q: 'x', pol: {}, mail: false, prod: true }), /proposeNewEmail/);
+  });
+});
+
+// 1.12.2026 (תיקון זמן תגובה): קטגוריה – רק המוצרים שלה (where cat/sub in), ותוצאה זהה לקריאת כל הקטלוג
+describe('getProducts מהיר: שאילתה לפי קטגוריה – אותה תוצאה כמו קריאת כל הקטלוג', () => {
+  const CATS = {
+    'cat/k1': { name: 'מוצרי אפייה' }, 'cat/k2': { name: 'גליליות', parent: 'k1' }, 'cat/k3': { name: 'עוגיות', parent: 'k2' }, 'cat/k4': { name: 'שתייה' },
+  };
+  const D = Object.assign({}, CATS, {
+    'prod/a1': { name: 'לחמניה', price: 3, cat: 'k1' }, 'prod/a2': { name: 'גליליות וניל', price: 12, cat: 'k2' },
+    'prod/a3': { name: 'עוגיות חמאה', price: 15, cat: 'k1', sub: 'k3' }, 'prod/a4': { name: 'מיץ', price: 6, cat: 'k4' },
+    'prod/a5': { name: 'כבוי', price: 6, cat: 'k1', on: false }, 'prod/a6': { name: 'עוגיות תות', price: 7, cat: 'k4', sub: 'k3' },
+    'prod/b1': { name: 'גליליות שוקולד', price: 14, cat: 'k4' }, 'prod/b2': { name: 'גליליות תות', price: 14 },
+    'cxItem/100': { c: '100', pid: 'b1', ct: { fb: 'מוצרי אפייה›גליליות', ab: 'שתייה' } },
+    'cxItem/101': { c: '101', pid: 'b2', ct: { fb: null, pd: 'מוצרי אפיה' } },
+    'cxItem/102': { c: '102', pid: 'a2', ct: { fb: 'מוצרי אפייה' } }, 'cxItem/103': { c: '103', pid: 'nope', ct: { fb: 'מוצרי אפייה' } },
+    'lblp/m1': { name: 'עוגיות ידניות', price: 22 }, 'lblp/m2': { name: 'מיץ ידני', price: 5 },
+  });
+  for (let i = 0; i < 40; i++) D['cat/q' + i] = { name: 'אפייה ' + i, parent: i ? 'q' + (i - 1) : 'k1' }; // יותר מ-30 צאצאים – כמה שאילתות
+  for (let i = 0; i < 40; i++) D['prod/q' + String(i).padStart(2, '0')] = { name: 'פריט ' + i, price: i, cat: i % 2 ? 'q' + i : 'k4', sub: i % 2 ? undefined : 'q' + i };
+  for (let i = 0; i < 200; i++) D['prod/zz' + i] = { name: 'אחר ' + i, price: 1, cat: 'k4' };
+  const F = { orders: true };
+  const run = async (a, by) => {
+    const R0 = Object.assign({}, PT.RD); Object.assign(PT.RD, { PAGE: 7 }, by === undefined ? {} : { BY: by });
+    try { db = fakeDb(D); const c = ctxOf({ feat: F }); const r = await PT.collect(db, c, a, 500); return { r, docs: c._prodDocs, reads: db.reads.slice() }; } finally { Object.assign(PT.RD, R0); }
+  };
+  for (const a of [{ category: 'מוצרי אפייה' }, { category: 'גליליות' }, { category: 'עוגיות' }, { category: 'אפייה', query: 'פריט' }, { category: 'שתייה', sources: ['catalog'] }, { category: 'ירקות' }]) {
+    it('זהה: ' + JSON.stringify(a), async () => {
+      const full = await run(a, -1), fast = await run(a);
+      const pick = (x) => ({ items: x.items, count: x.count, byCat: x.byCat, hit: x.hit, catMiss: x.catMiss, cats: x.cats, partial: x.partial, raw: x.raw });
+      assert.deepEqual(pick(fast.r), pick(full.r));
+      if (!full.r.catMiss) assert.ok(fast.docs < full.docs, 'נקראו פחות מסמכים: ' + fast.docs + ' < ' + full.docs);
+    });
+  }
+  it('מוצר בקטגוריה ממתינה בכספית (pd) ומוצר מהכספית – נכללים; cxItem למוצר שלא קיים – מדלגים; lblp לפי השם', async () => {
+    const { r } = await run({ category: 'מוצרי אפייה' });
+    const n = r.items.map((i) => i.name);
+    assert.ok(n.includes('גליליות שוקולד') && n.includes('גליליות תות'), n.join(','));
+    assert.equal(r.items.find((i) => i.name === 'גליליות תות').cat, 'מוצרי אפיה (בכספית)');
+    assert.ok(!n.includes('כבוי') && !n.includes('אחר 1'));
+    const m = await run({ category: 'עוגיות' });
+    assert.ok(m.r.items.some((i) => i.name === 'עוגיות ידניות' && i.src === 'manual'));
+  });
+  it('קטלוג שכבר נקרא במלואו בתור (חיפוש מוצר למדבקה) – לא קוראים שוב לפי קטגוריה', async () => {
+    db = fakeDb(D); const c = ctxOf({ feat: F });
+    await PT.collect(db, c, { query: 'לחמניה', sources: ['catalog'] }, 50);
+    const n0 = db.reads.filter((x) => x === 'prod').length;
+    const r = await PT.collect(db, c, { category: 'מוצרי אפייה', sources: ['catalog'] }, 500);
+    assert.equal(db.reads.filter((x) => x === 'prod').length, n0); assert.ok(r.count > 3);
+  });
+  it('תקרת הבטיחות בשאילתה לפי קטגוריה – מסומן partial', async () => {
+    const R0 = Object.assign({}, PT.RD); Object.assign(PT.RD, { PAGE: 5, MAX: 50 }); // 44 קטגוריות נקראות במלואן; מוצרי הקטגוריה – מעל 50
+    const D2 = Object.assign({}, D); for (let i = 0; i < 60; i++) D2['prod/k' + String(i).padStart(2, '0')] = { name: 'לחם ' + i, price: 1, cat: 'k1' };
+    try { db = fakeDb(D2); const r = await PT.collect(db, ctxOf({ feat: F }), { category: 'אפייה' }, 500); assert.equal(r.partial, true, r.count + ' ' + db.reads.join(',')); } finally { Object.assign(PT.RD, R0); }
   });
 });

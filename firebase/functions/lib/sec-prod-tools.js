@@ -23,7 +23,7 @@ const PRICE_RE = /^\s*(?:₪\s*)?(\d{1,7}(?:[.,]\d{1,2})?)\s*(?:₪|ש["״]ח|ש
 const N = (v) => { const m = typeof v === 'string' ? PRICE_RE.exec(v) : null; const x = typeof v === 'number' ? v : m ? parseFloat(m[1].replace(',', '.')) : NaN; return Number.isFinite(x) && x >= 0 && x < 1e7 ? Math.round(x * 100) / 100 : null; };
 const SRC = ['catalog', 'bake', 'shelf', 'manual'];
 const SRCL = { catalog: 'קטלוג המוצרים', bake: 'מוצרי אפייה', shelf: 'פתקי מחיר למדף', manual: 'מדבקות (ידני)' }; // manual (סבב 2) – lblp: מוצרים שהוקלדו ידנית במסך הדפסת המדבקות
-const OUT_MAX = 200, FULL_N = 60, LIST_MAX = 500, CAND_MAX = 10, ATT_TURN = 3, ATT_DAY = 30, ATT_DAYS = 7, ATT_BYTES = 900 * 1024;
+const OUT_MAX = 20, FULL_N = 20, LIST_MAX = 500, CAND_MAX = 10, ATT_TURN = 3, ATT_DAY = 30, ATT_DAYS = 7, ATT_BYTES = 900 * 1024;
 const ATT_RE = /^a[0-9a-f]{20}$/;
 const BAKE_CAT = 'מוצרי אפייה';
 
@@ -49,18 +49,24 @@ function srcOn(k, ctx) {
 // ---------- קריאה מכל המקורות (משותף לשלושת הכלים) ----------
 // 1.12.2026 (סבב 2, "מוצרי אפייה" החזיר 28 מתוך הרבה יותר): קוראים את כל הקטלוג בדפים (בלי תקרת 3000), קטגוריה שנמצאה כוללת את כל
 // הצאצאים שלה (cat.parent, כל עומק), ומוצר שהקטגוריה שלו בכספית (cxItem.ct – fb = בכספית, pd = נשלח וטרם נקלט) מתאימה – נכלל גם כשבאפליקציה הוא בקטגוריה אחרת.
-const RD = { PAGE: 1000, MAX: 60000 }; // תקרת בטיחות בלבד (לא תקרה עסקית). אובייקט – כדי שהבדיקה תוכל להקטין
+const RD = { PAGE: 1000, MAX: 60000, BY: 300 }; // BY – מעל כמה קטגוריות קוראים את כל הקטלוג (byCat) // תקרת בטיחות בלבד (לא תקרה עסקית). אובייקט – כדי שהבדיקה תוכל להקטין
 // סבב בדיקה 1: תוצאה נשמרת ב-ctx לאורך התור (getProducts ואחריו makeProductList – קריאה אחת); cut = הגענו לתקרת הבטיחות
 function readAll(db, col, fields, ctx) {
-  if (!ctx) return readAll0(db, col, fields);
+  if (!ctx) return readAll0(db, col, fields, null);
   // המפתח – הנתיב המלא של האוסף (כולל תחילית העסק; T.tdb() מחזיר עטיפה חדשה בכל קריאה). בלי path (מסד מדומה) – לפי זהות המסד
   const C = ctx._prodRd || (ctx._prodRd = new Map()), ref = db.collection(col), tag = typeof ref.path === 'string' ? ref.path : null;
   if (!tag && C.db !== db) { C.clear(); C.db = db; }
   const k = (tag || col) + ':' + (fields || []).join(',');
-  if (!C.has(k)) C.set(k, readAll0(db, col, fields));
+  if (!C.has(k)) C.set(k, readAll0(db, col, fields, ctx));
   return C.get(k);
 }
-async function readAll0(db, col, fields) {
+// קריאה שכבר נעשתה בתור הזה (אותו אוסף ואותם שדות), או null
+readAll.cached = (db, col, fields, ctx) => {
+  const C = ctx && ctx._prodRd, ref = db.collection(col), tag = typeof ref.path === 'string' ? ref.path : null;
+  if (!C || (!tag && C.db !== db)) return null;
+  return C.get((tag || col) + ':' + (fields || []).join(',')) || null;
+};
+async function readAll0(db, col, fields, ctx) {
   const { FieldPath } = require('firebase-admin/firestore');
   const out = [];
   let last = null;
@@ -70,11 +76,56 @@ async function readAll0(db, col, fields) {
     q = q.orderBy(FieldPath.documentId());
     if (last) q = q.startAfter(last);
     const s = await q.limit(RD.PAGE).get();
+    cnt(ctx, s.docs.length);
     out.push(...s.docs);
     if (s.docs.length < RD.PAGE) break;
     if (out.length >= RD.MAX) { out.cut = true; break; }
     last = s.docs[s.docs.length - 1].id;
   }
+  return out;
+}
+// מונה קריאות (ליומן השרת בלבד – secretary.js): כמה מסמכים נקראו בתור הזה
+const cnt = (ctx, n) => { if (ctx) ctx._prodDocs = (ctx._prodDocs || 0) + n; };
+const PROD_F = ['name', 'price', 'cat', 'sub', 'on', 'barcode', 'pack'];
+const CX_F = ['pid', 'ct.fb', 'ct.pd']; // רק שני שדות הקטגוריה מתוך ct (בלי ab / ai)
+// 1.12.2026 (תיקון זמן תגובה): מוצרי הקטגוריות שנמצאו בלבד – where cat/sub in (עד 30 מזהים בשאילתה), בדפים, ועוד מוצרים שהקטגוריה שלהם
+// בכספית התאימה (getAll לפי מזהה). אותה תוצאה כמו קריאת כל הקטלוג וסינון: סדר לפי מזהה המסמך, אותה תקרת בטיחות (cut).
+// קטלוג שכבר נקרא במלואו בתור הזה – משתמשים בו. הרבה קטגוריות (מעל RD.BY) – קוראים את כל הקטלוג. אינדקס: שדה יחיד (אוטומטי) – אין צורך באינדקס מורכב
+function byCat(db, ids, pids, ctx) {
+  const full = readAll.cached(db, 'prod', PROD_F, ctx);
+  if (full) return full;
+  if (ids.size > RD.BY) return readAll(db, 'prod', PROD_F, ctx);
+  const C = ctx ? ctx._prodRd || (ctx._prodRd = new Map()) : new Map(), ref = db.collection('prod');
+  const k = (typeof ref.path === 'string' ? ref.path : 'prod') + ':by:' + [...ids].sort().join(',') + '|' + [...pids].sort().join(',');
+  if (!C.has(k)) C.set(k, byCat0(db, [...ids], pids, ctx));
+  return C.get(k);
+}
+async function byCat0(db, ids, pids, ctx) {
+  const { FieldPath } = require('firebase-admin/firestore');
+  const M = new Map();
+  let cut = false;
+  const page = async (f, ch) => {
+    let last = null;
+    for (;;) {
+      let q = db.collection('prod').where(f, 'in', ch).select(...PROD_F).orderBy(FieldPath.documentId());
+      if (last) q = q.startAfter(last);
+      const s = await q.limit(RD.PAGE).get();
+      cnt(ctx, s.docs.length);
+      for (const d of s.docs) M.set(d.id, d);
+      if (s.docs.length < RD.PAGE) return;
+      if (M.size >= RD.MAX) { cut = true; return; }
+      last = s.docs[s.docs.length - 1].id;
+    }
+  };
+  for (let i = 0; i < ids.length && !cut; i += 30) { const ch = ids.slice(i, i + 30); await Promise.all([page('cat', ch), page('sub', ch)]); }
+  const miss = pids.filter((id) => !M.has(id));
+  for (let i = 0; i < miss.length && !cut; i += 100) {
+    const ss = await db.getAll(...miss.slice(i, i + 100).map((id) => db.doc('prod/' + id)), { fieldMask: PROD_F });
+    cnt(ctx, ss.length);
+    for (const d of ss) if (d.exists) M.set(d.id, d);
+  }
+  const out = [...M.values()].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  if (cut) out.cut = true;
   return out;
 }
 // קטגוריות שנמצאו + כל הצאצאים שלהן (בלי לולאה אינסופית גם אם parent מעגלי)
@@ -96,8 +147,8 @@ async function collect(db, ctx, a, cap) {
   for (const k of srcs) if (!srcOn(k, ctx)) out.off.push(k);
   const use = (k) => srcs.includes(k) && !out.off.includes(k);
   if (use('catalog')) {
-    const [ps, cs] = await Promise.all([readAll(db, 'prod', ['name', 'price', 'cat', 'sub', 'on', 'barcode', 'pack'], ctx), readAll(db, 'cat', null, ctx)]);
-    if (ps.cut) out.partial = true;
+    // 1.12.2026 (תיקון זמן תגובה): עם קטגוריה – קודם הקטגוריות ו-cxItem, ואז רק המוצרים שלהן (byCat); בלי קטגוריה – כל הקטלוג (כמו קודם)
+    const cs = await readAll(db, 'cat', null, ctx);
     const C = new Map(cs.map((d) => [d.id, clean(d.get('name'), 60)]));
     const P = new Map(cs.map((d) => [d.id, d.get('parent')]));
     const path = (id) => { const n = [], seen = new Set(); for (let x = id; x && C.has(x) && !seen.has(x) && n.length < 6; x = P.get(x)) { seen.add(x); n.unshift(C.get(x)); } return n.filter(Boolean).join(' / '); };
@@ -108,7 +159,7 @@ async function collect(db, ctx, a, cap) {
       out.hit = [...new Set(hit.map(path).filter(Boolean))];
       // הקטגוריה בכספית (שמות "ראשית›משנית"), כשהיא שונה מהאפליקציה: pid → שם הקטגוריה בכספית שהתאימה
       cx = new Map();
-      for (const d of await readAll(db, 'cxItem', ['pid', 'ct'], ctx)) {
+      for (const d of await readAll(db, 'cxItem', CX_F, ctx)) {
         const pid = d.get('pid'), ct = d.get('ct');
         if (typeof pid !== 'string' || !pid || !ct || typeof ct !== 'object') continue;
         for (const v of [ct.pd, ct.fb]) {
@@ -119,6 +170,8 @@ async function collect(db, ctx, a, cap) {
       }
       if (!ids.size && !cx.size && !bakeWord(catQ)) { out.catMiss = true; out.cats = [...new Set([...C.values()].filter(Boolean))].slice(0, 50); }
     }
+    const ps = ids ? await byCat(db, ids, [...cx.keys()], ctx) : await readAll(db, 'prod', PROD_F, ctx);
+    if (ps.cut) out.partial = true;
     for (const d of ps) {
       if (d.get('on') === false) continue;
       const cat = d.get('cat'), sub = d.get('sub');
@@ -224,7 +277,7 @@ const S = (props, req) => ({ type: 'object', properties: props, required: req ||
 const str = (d) => ({ type: 'string', description: d });
 const FILTER = { category: str('קטגוריה, למשל "מוצרי אפייה" (לא חובה)'), query: str('מילה בשם המוצר (לא חובה)'), sources: { type: 'array', items: { type: 'string', enum: SRC }, description: 'מקורות: catalog = קטלוג המוצרים, bake = מוצרי אפייה, shelf = פתקי המחיר למדף, manual = מוצרים שהוקלדו ידנית במסך הדפסת המדבקות. ברירת מחדל: כל מה שפעיל' } };
 const DECL = {
-  getProducts: { description: 'רשימת המוצרים של העסק מהנתונים: קטלוג המוצרים (עם קטגוריות), מוצרי האפייה ופתקי המחיר למדף. סינון לפי קטגוריה ו/או מילה בשם. קטגוריה כוללת את כל תתי־הקטגוריות שלה ואת המוצרים שהקטגוריה שלהם בכספית מתאימה. מחזיר לכל מוצר שם, מחיר, קטגוריה ומקור (60 הראשונים; עד 200 – השאר בשמות בלבד), ואת הקטגוריות שנכללו עם מספר המוצרים בכל אחת (categoriesIncluded).', parameters: S(FILTER) },
+  getProducts: { description: 'רשימת המוצרים של העסק מהנתונים: קטלוג המוצרים (עם קטגוריות), מוצרי האפייה ופתקי המחיר למדף. סינון לפי קטגוריה ו/או מילה בשם. קטגוריה כוללת את כל תתי־הקטגוריות שלה ואת המוצרים שהקטגוריה שלהם בכספית מתאימה. מחזיר את מספר המוצרים שנמצאו, 20 הראשונים (שם, מחיר, קטגוריה ומקור; הרשימה המלאה – בקובץ makeProductList), ואת הקטגוריות שנכללו עם מספר המוצרים בכל אחת (categoriesIncluded).', parameters: S(FILTER) },
   makeProductList: { description: 'הכנת קובץ PDF של רשימת המוצרים (אותו סינון כמו getProducts), מהנתונים עצמם. הקובץ מוצג לבעל העסק בשיחה (כפתור "הצגה"), ואם כלי המייל פעילים – אפשר לצרף למייל חדש (proposeNewEmail עם attach). לא שולח כלום.', parameters: S(FILTER) },
   makeShelfLabel: { description: 'פתק מחיר למדף (לא מדבקה): הכנת פתק מחיר לדוגמה (PDF) למוצר אחד, מהנתונים: השם והמחיר כפי שנשמרו (פתק מדף קיים, אחר כך הקטלוג, אחר כך מוצרי האפייה). כמה מוצרים מתאימים או אף אחד – מחזיר רשימת מועמדים ולא יוצר קובץ. הקובץ מוצג לבעל העסק בשיחה (כפתור "הצגה"); עם כלי המייל – אפשר גם לצרף למייל (proposeNewEmail עם attach). לא שולח כלום.', parameters: S({ product: str('שם המוצר') }, ['product']) },
 };
@@ -250,10 +303,11 @@ async function run(name, a0, ctx) {
     case 'getProducts': {
       const r = await collect(db, ctx, a, OUT_MAX);
       if (r.off.length === r.srcs.length) return { error: 'not-available', note: 'התוספות של נתוני המוצרים לא פעילות בעסק הזה.' };
-      // רשימה ארוכה (סבב 2, תשובה ריקה כשהפלט גדול): FULL_N הראשונים מלאים, השאר – שמות בלבד (הרשימה המלאה נכנסת לקובץ ב-makeProductList)
-      const full = r.items.slice(0, FULL_N), rest = r.items.slice(FULL_N);
-      const out = { found: r.count, shown: r.items.length, truncated: r.count > r.items.length, items: full.map((i) => ({ name: i.name, price: i.price, category: i.cat, source: SRCL[i.src] })), note: NOTE_VAT + ' רשימה כקובץ PDF – makeProductList.', _at: now };
-      if (rest.length) Object.assign(out, { moreNames: rest.map((i) => i.name), note: out.note + ' ב-items רק ' + full.length + ' הראשונים עם מחיר; ב-moreNames שמות בלבד. ברשימה ארוכה – עני בקצרה (כמה נמצאו ומאילו קטגוריות) והציעי קובץ, בלי להעתיק את כל הרשימה.' });
+      // 1.12.2026 (תיקון זמן תגובה – פלט גדול האט את המודל עד חריגת זמן): למודל רק הספירה, סיכום הקטגוריות ו-FULL_N (20) הראשונים.
+      // הרשימה המלאה נכנסת רק לקובץ (makeProductList קורא את הנתונים עצמו, מהזיכרון של התור – לא דרך המודל)
+      const full = r.items.slice(0, FULL_N);
+      const out = { found: r.count, shown: full.length, truncated: r.count > full.length, items: full.map((i) => ({ name: i.name, price: i.price, category: i.cat, source: SRCL[i.src] })), note: NOTE_VAT + ' רשימה כקובץ PDF – makeProductList.', _at: now };
+      if (r.count > full.length) out.note += ' ב-items רק ' + full.length + ' הראשונים מתוך ' + r.count + '. עני בקצרה (כמה נמצאו ומאילו קטגוריות, ודוגמאות ספורות) והציעי קובץ עם הרשימה המלאה (makeProductList), בלי להעתיק רשימה.';
       if (r.byCat.length && (a.category || r.byCat.length > 1)) out.categoriesIncluded = r.byCat.slice(0, 30);
       if (r.hit.length > 1) Object.assign(out, { categoriesMatched: r.hit.slice(0, 20), note: out.note + ' כמה קטגוריות התאימו למילים (' + r.hit.slice(0, 8).join(', ') + ') – כולן נכללו. אמרי זאת לבעל העסק ושאלי אם להשאיר רק חלק.' });
       if (a.category && r.byCat.length) out.note += ' אמרי לבעל העסק אילו קטגוריות נכללו וכמה מוצרים בכל אחת (categoriesIncluded); "(בכספית)" = הקטגוריה של המוצר בכספית שונה מזו שבאפליקציה.';

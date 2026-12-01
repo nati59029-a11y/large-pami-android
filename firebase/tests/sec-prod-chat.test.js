@@ -53,7 +53,7 @@ function model(steps) {
     return typeof f === 'function' ? f(body) : f;
   };
 }
-const chat = (uid, text) => SECF.secChat.run(req(uid, { text }));
+const chat = (uid, text, deep) => SECF.secChat.run(req(uid, deep ? { text, deep: true } : { text }));
 const lastMsg = async (uid) => (await coll(`b/${A}/sec_chat/${uid}/m`)).filter((m) => m.role === 'a').sort((p, q) => q.t - p.t)[0];
 const j = (o) => JSON.stringify(o);
 
@@ -306,5 +306,75 @@ describe('יומן בקשות שגיטי לא ביצעה (sec_unmet) ותצוג�
     assert.equal(cl.r.item.st, 'closed');
     assert.equal((await fn('secAppQ', SUPER, { op: 'unmet' })).r.L.length, 0, 'פתוחות בלבד');
     assert.equal((await fn('secAppQ', SUPER, { op: 'unmet', st: 'all' })).r.L.length, 1);
+  });
+});
+
+// 1.12.2026 (תקלה 1.12 21:40 UTC – "שירות ה-AI לא ענה בזמן"): פלט קטן למודל, שומר תקציב ותשובה קצרה אחרי חריגת זמן
+describe('זמן תגובה: פלט קטן, שומר תקציב, ותשובה קצרה אחרי חריגת זמן', () => {
+  let T0;
+  before(() => { T0 = Object.assign({}, SEC.CHAT_T); });
+  beforeEach(async () => { Object.assign(SEC.CHAT_T, T0); GM.state.delayMs = 0; await seed({ box: false }); });
+  after(() => { Object.assign(SEC.CHAT_T, T0); GM.state.delayMs = 0; });
+  const secReqs = () => GM.state.requests.filter((r) => r.kind === 'sec' && !JSON.stringify(r.body.systemInstruction).includes('MAIL-IN'));
+  const many = async (n) => prep(async (d) => { const b = d.batch(); for (let i = 0; i < n; i++) b.set(d.doc(`b/${A}/prod/m${String(i).padStart(3, '0')}`), { name: 'עוגיה ' + i, price: 5, cat: 'c2', on: true }); await b.commit(); });
+  it('getProducts מחזיר למודל ספירה, קטגוריות ו-20 בלבד; makeProductList – כל הרשימה בקובץ', async () => {
+    await many(70);
+    const R = {};
+    model([{ calls: [{ name: 'getProducts', args: { category: 'מוצרי אפייה' } }] },
+      (b) => { R.get = resp(b, 'getProducts'); return { calls: [{ name: 'makeProductList', args: { category: 'מוצרי אפייה' } }] }; },
+      (b) => { R.list = resp(b, 'makeProductList'); return { text: 'נמצאו 73 מוצרים, הכנתי קובץ.' }; }]);
+    const r = await chat(M1, 'רשימת מוצרי אפייה');
+    assert.equal(r.mode, 'ok');
+    assert.equal(R.get.found, 73); assert.equal(R.get.items.length, 20); assert.equal(R.get.moreNames, undefined);
+    assert.ok(R.get.categoriesIncluded.length >= 2);
+    assert.ok(Buffer.byteLength(JSON.stringify(R.get)) < 6000, 'פלט קטן: ' + Buffer.byteLength(JSON.stringify(R.get)));
+    assert.equal(R.list.products, 73);
+  });
+  it('חריגת זמן בסבב שאחרי הכלים → תשובה קצרה במודל המהיר, בלי כלים, עם תוצאות מקוצרות; לא נכשל', async () => {
+    Object.assign(SEC.CHAT_T, { call: 800, fallback: 5000 });
+    let k = 0;
+    GM.state.sec = (body) => {
+      const si = body.systemInstruction.parts[0].text;
+      if (si.startsWith('SEC-CHAT-V1 MAIL-IN')) return { text: 'x' };
+      k++;
+      if (k === 1) { GM.state.delayMs = 2000; return { calls: [{ name: 'getProducts', args: { category: 'מוצרי אפייה' } }] }; } // הבקשה הבאה תתעכב
+      GM.state.delayMs = 0;
+      if (k === 2) return { calls: [{ name: 'getProducts', args: {} }] }; // מגיע אחרי שהזמן נגמר – לא נקרא
+      return { text: 'נמצאו 3 מוצרי אפייה.' };
+    };
+    const r = await chat(M1, 'רשימת מוצרי אפייה', true);
+    assert.equal(r.mode, 'ok', JSON.stringify(r)); assert.match(r.reply, /נמצאו 3/);
+    const L = secReqs();
+    assert.equal(L.length, 3);
+    assert.match(L[0].model, /pro/, 'חשבי לעומק'); assert.match(L[2].model, /flash/, 'התשובה הקצרה – במודל המהיר');
+    assert.equal(L[2].body.toolConfig.functionCallingConfig.mode, 'NONE');
+    assert.match(L[2].body.systemInstruction.parts[0].text, /עני עכשיו במילים, בקצרה/);
+  });
+  it('חריגת זמן לפני שהכלים החזירו נתונים – השגיאה כמו קודם (deadline-exceeded, ai-timeout); השמירה מראש מוחזרת', async () => {
+    Object.assign(SEC.CHAT_T, { call: 600 });
+    GM.state.delayMs = 1500;
+    GM.state.sec = () => ({ text: 'מאוחר' });
+    const r = await fn('secChat', M1, { text: 'שלום' });
+    GM.state.delayMs = 0;
+    assert.equal(r.ok, false); assert.equal(r.code, 'deadline-exceeded'); assert.equal(r.reason, 'ai-timeout');
+  });
+  it('שומר תקציב: אחרי budget – לא עוד סבב כלים; תשובה קצרה אחת ממה שנאסף', async () => {
+    Object.assign(SEC.CHAT_T, { budget: 0 });
+    let k = 0;
+    GM.state.sec = (body) => {
+      const si = body.systemInstruction.parts[0].text;
+      if (si.startsWith('SEC-CHAT-V1 MAIL-IN')) return { text: 'x' };
+      k++;
+      return k === 1 ? { calls: [{ name: 'getProducts', args: { category: 'מוצרי אפייה' } }] } : { text: 'יש 3 מוצרים.' };
+    };
+    const r = await chat(M1, 'כמה מוצרי אפייה יש?');
+    assert.equal(r.mode, 'ok'); assert.match(r.reply, /יש 3/);
+    const L = secReqs();
+    assert.equal(L.length, 2);
+    assert.equal(L[1].body.toolConfig.functionCallingConfig.mode, 'NONE');
+  });
+  it('compactData: רשימות עד 10, מחרוזות עד 300, עומק 3', () => {
+    const c = SEC.compactData({ a: 'x'.repeat(500), L: Array.from({ length: 25 }, (_, i) => ({ n: i, d: { e: { f: 1 } } })) }, 0);
+    assert.equal(c.a.length, 300); assert.equal(c.L.length, 11); assert.match(c.L[10], /ועוד 15/); assert.equal(c.L[0].d, '{…}');
   });
 });
