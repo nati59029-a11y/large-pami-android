@@ -84,7 +84,9 @@ const u2m = (q) => new URLSearchParams(q).getAll('updateMask.fieldPaths').sort()
   t = await sheetTile(mp);
   check('1 מנהל: משבצת "חוסרים" במסך ה-+ עם מונה פתוחים (2)', t && t.a === 'addGo' && /חוסרים/.test(t.txt) && t.n === '2', t);
   const q1 = LOG.filter((l) => l.coll === 'hsr');
-  check('1א המונה – שאילתה אחת על hsr עם st == open ו-limit', q1.length === 1 && q1[0].body.structuredQuery.where.fieldFilter.value.stringValue === 'open' && q1[0].body.structuredQuery.limit <= 500, q1.length);
+  // מ-27.11.2026 (hsA): הממתינים לאישור נטענים יחד עם הפתוחים – שתי שאילתות על hsr: st == open (עד 500) ו-st == pend (עד 300), בלי שאילתה נוספת
+  const qv = (l) => [l.body.structuredQuery.where.fieldFilter.value.stringValue, l.body.structuredQuery.limit].join(':');
+  check('1א המונה – שתי שאילתות בלבד על hsr: st == open עם limit ‏≤ 500 ו-st == pend עם limit ‏≤ 300', q1.length === 2 && q1.map(qv).sort().join() === 'open:500,pend:300', q1.map(qv));
   await mp.click('#sheet .tile[data-v=hs]'); await waitFor(() => mp.evaluate(() => document.querySelectorAll('.hs-it').length === 2));
   let mt = await mainT(mp);
   check('2 רשימה: 2 פתוחים, תווית "כללי – מופיע לכל הספקים", מי הוסיף ומתי, כמות', /קוטג 5%/.test(mt) && /שקיות גדולות/.test(mt) && /כללי – מופיע לכל הספקים/.test(mt) && /נוסף ע"י w1/.test(mt) && /כמות 4/.test(mt) && !/במבה/.test(mt), mt.slice(0, 300));
@@ -204,6 +206,7 @@ const u2m = (q) => new URLSearchParams(q).getAll('updateMask.fieldPaths').sort()
   check('18 עובד שמר: by=w1, byN=w1, np=1, ואז p/1 עם img (jpeg), t, uid=w1', wf && wf.by.stringValue === 'w1' && wf.byN.stringValue === 'w1' && wf.np.integerValue === '1' && wpi && /^data:image\/jpeg;base64,/.test(wpi.body.fields.img.stringValue) && wpi.body.fields.uid.stringValue === 'w1' && Object.keys(wpi.body.fields).sort().join() === 'img,t,uid' && wpi.R === '/hsr/' + posts()[0].q.split('documentId=')[1] + '/p/1', wpi && wpi.R);
   await waitFor(() => wp.evaluate(() => cur().v === 'hs'));
   const nw = posts()[0].q.split('documentId=')[1];
+  await wp.click('[data-a=hsTab][data-v=pend]'); // 27.11.2026: חוסר שעובד פותח (בלי hsD) ממתין לאישור המנהל – נמצא בלשונית "ממתינים"
   await wp.click(`[data-a=hsImg][data-id=${nw}]`); await waitFor(() => wp.evaluate(() => !!document.querySelector('#dlg[open] img')));
   check('18א "תמונה": תצוגה מלאה עם כפתור שיתוף', await wp.evaluate(() => !!document.querySelector('#dlg[open] img') && !!document.querySelector('#dlg [data-a=hsImgShare]')));
   await wp.evaluate(() => closeDlg());

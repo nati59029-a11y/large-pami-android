@@ -96,7 +96,7 @@ const tab = async (page, v) => { await page.click(`#secTabs [data-v=${v}]`); awa
     await tab(page, 'facts');
     const tf = await txt(page);
     check(`${w}: מידע על העסק – הסבר, "המזכירה הציעה לשמור (1)", נושאים, מחירון, מידע רגיש`, /המזכירה הציעה לשמור \(1\)/.test(tf) && /ספקים/.test(tf) && /מטרות/.test(tf) && /מחירון/.test(tf) && /מידע רגיש על עובדים/.test(tf) && /בתוקף עד/.test(tf), tf.slice(0, 300));
-    check(`${w}: מידע רגיש לא נטען בלי לחיצה`, !bodies.some((b) => b[0] === 'secSens'));
+    check(`${w}: מידע רגיש לא נטען בלי לחיצה`, !bodies.some((b) => b[0] === 'secSens' && b[1].op === 'list')); // רשימת המידע הרגיש (op list). קריאות fc* של כרטיס "פרטי עסק לטפסים" (29.11.2026) הן נפרדות
     await page.click('#secPend [data-a=secFOk][data-id=p1]'); await H.settle(page, 500);
     check(`${w}: אישור הצעה מהמסך`, !!last(bodies, 'secFacts', (b) => b.op === 'approve' && b.id === 'p1'));
     // עובדה חדשה – סתירה: שואלת איזו נכונה
@@ -180,7 +180,7 @@ const tab = async (page, v) => { await page.click(`#secTabs [data-v=${v}]`); awa
     const { ctx, page, bodies } = await open(browser, www, { w: 360, sens: false });
     await page.evaluate(() => { NAV = [{ v: 'home' }]; go('sec'); }); await H.settle(page, 500);
     await tab(page, 'facts');
-    check('בלי הרשאה: אין חלק "מידע רגיש" ואין קריאה ל-secSens', !/מידע רגיש על עובדים/.test(await txt(page)) && !bodies.some((b) => b[0] === 'secSens'));
+    check('בלי הרשאה: אין חלק "מידע רגיש" ואין קריאה ל-secSens', !/מידע רגיש על עובדים/.test(await txt(page)) && !bodies.some((b) => b[0] === 'secSens' && b[1].op === 'list'));
     check('בלי הרשאה: בלי שגיאות JS', page.__errors.length === 0, page.__errors);
     await ctx.close();
   }

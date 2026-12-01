@@ -104,26 +104,11 @@ const oobReqs = (log, type) => log.filter((r) => /accounts:sendOobCode/.test(r.u
   const logM = []; ({ ctx, page } = await ctxOpen(logM, 'owner'));
   page.__step = 'login-new-pc';
   await H.login(page, OWNER, { trust: false, pw: NEWPW });
+  // 30.11.2026 (בקשת בעל העסק): אימות במייל בכניסה ממחשב חדש בוטל (DV_ON=false) – מייל וסיסמה מספיקים לכולם. הבדיקות 7-9 ו-17-19 עודכנו להתנהגות החדשה
+  await until(() => page.evaluate(() => !document.getElementById('gate') && typeof SY === 'object' && SY.bizId === 'newco').catch(() => false), 20000); await wait(page, 1500);
   let s = await state(page);
   const el1 = oobReqs(logM, 'EMAIL_SIGNIN');
-  await shot(page, '03-מחשב-חדש-קישור-נשלח');
-  check('7 (בוטל 30.11) מחשב חדש: אחרי סיסמה נכונה החיבור לא נשמר, ונשלח קישור כניסה (EMAIL_SIGNIN) למייל של החשבון', s.gate && /שלחנו קישור אישור/.test(s.gerr) && !s.sync.refresh && !s.sync.idToken && el1.length === 1 && el1[0].email === OWNER && el1[0].canHandleCodeInApp === true && /^http:\/\/127\.0\.0\.1:\d+\/(index\.html)?\?emu=1$/.test(el1[0].continueUrl) && JSON.parse(s.elink || '{}').uid === res1.uid, { gerr: s.gerr, sync: s.sync, sent: el1, elink: s.elink });
-  const link1 = await lastCode(OWNER, 'EMAIL_SIGNIN');
-  // קישור שנפתח בדפדפן אחר (אין lp-elink): לא נכנסים, והקישור לא נצרך
-  {
-    const lg = []; const o = await ctxOpen(lg, 'other-browser');
-    await o.page.goto(H.ORIGIN + '/?emu=1&mode=signIn&oobCode=' + encodeURIComponent(link1.oobCode) + '&apiKey=fake&lang=he'); await wait(o.page, 2500);
-    const so = await state(o.page);
-    check('8 הקישור בדפדפן אחר: "פתחו את הקישור באותו מחשב", אין חיבור, הקוד נמחק משורת הכתובת, ולא נשלחה בקשת כניסה', so.gate && /באותו מחשב/.test(so.gerr) && !so.sync.refresh && so.search === '?emu=1' && !lg.some((r) => /signInWithEmailLink/.test(r.url)), { gerr: so.gerr, search: so.search });
-    await o.ctx.close();
-  }
-  page.__step = 'link';
-  await page.goto(H.ORIGIN + '/?emu=1&mode=signIn&oobCode=' + encodeURIComponent(link1.oobCode) + '&apiKey=fake&lang=he');
-  await until(() => page.evaluate(() => !document.getElementById('gate') && typeof SY === 'object' && SY.bizId === 'newco').catch(() => false), 20000);
-  await wait(page, 2500);
-  s = await state(page);
-  const tr = JSON.parse(s.trust || '{}');
-  check('9 פתיחת הקישור באותו דפדפן: המנהל נכנס לעסק שלו, המחשב נרשם כמוכר ל-30 יום, והקוד לא נשאר בשורת הכתובת', !s.gate && s.bizId === 'newco' && s.role === 'admin' && !!s.sync.refresh && tr.uid === res1.uid && Math.abs(tr.exp - Date.now() - 30 * 864e5) < 120e3 && !s.elink && !/oobCode/.test(s.search), { bizId: s.bizId, role: s.role, trustDays: tr.exp && ((tr.exp - Date.now()) / 864e5).toFixed(2), search: s.search, elink: s.elink });
+  check('7 מחשב חדש: אחרי סיסמה נכונה המנהל נכנס ישר לעסק שלו, בלי קישור במייל (אין EMAIL_SIGNIN)', !s.gate && s.bizId === 'newco' && s.role === 'admin' && !!s.sync.refresh && el1.length === 0 && !s.elink && !/oobCode/.test(s.search), { gate: s.gate, bizId: s.bizId, role: s.role, elink: s.elink, search: s.search, emailSignin: el1.length });
   await blank(page); await wait(page, 500);
   const dom = await page.evaluate(() => { const txt = () => document.getElementById('main').innerText; const r = {}; NAV = [{ v: 'more' }]; render(0); r.more = txt(); NAV = [{ v: 'home' }]; render(0); r.home = txt(); NAV = [{ v: 'settings' }]; render(0); r.settings = txt(); r.bio = !!document.querySelector('[data-a=bioTog]'); openAdd(); r.add = document.getElementById('sheet').innerText; sheetClose(); return r; });
   const must = ['הוצאות קבועות', 'הלוואות', 'כרטיסי אשראי', 'ייבוא מאקסל', 'גיבוי ושחזור', 'השוואות', 'הגדרות']; // 11.11.2026: חשבוניות לתשלום / סריקה / סנכרון / ממתין לסיווג / חשבוניות לטיפול / צילום העברה – למנהל מהבית, מ"לטיפול" ומההגדרות, לא ב"עוד"
@@ -182,28 +167,31 @@ const oobReqs = (log, type) => log.filter((r) => /accounts:sendOobCode/.test(r.u
   const bk = await (await fetch(`http://${ST}/v0/b/${P}/o?prefix=${encodeURIComponent('b/newco/app_backups/' + res1.uid + '/')}`, { headers: { Authorization: 'Bearer owner' } })).json().catch(() => ({}));
   check('14 התנתקות בדפדפן: הודעת אישור שמסבירה שהנתונים יימחקו מהמחשב', /יימחקו מהמחשב/.test(askTxt), askTxt);
   check('15 לפני המחיקה נשמר גיבוי מוצפן בענן (היו שינויים שלא גובו)', (bk.items || []).length >= 1 && logM.some((r) => r.step === 'logout' && /getBackupKey/.test(r.url)), { items: (bk.items || []).map((x) => x.name), bucketQueryError: bk.error && bk.error.message });
-  check('16 אחרי ההתנתקות לא נשאר כלום במחשב: localStorage, sessionStorage ו-IndexedDB של האפליקציה (רשימה לפני ואחרי)', keysBefore.ls.length > 3 && keysBefore.ls.includes('lp-trust') && keysBefore.ls.includes('newco:large-pami-v2') && keysBefore.idb.some((n) => /^lp-files/.test(n)) && keysAfter.ls.filter((k) => k !== 'lp-last-act').length === 0 && keysAfter.ss.length === 0 && !keysAfter.idb.some((n) => /^lp-files|firebaseLocalStorageDb/.test(n)) && keysAfter.gate, { before: keysBefore, after: keysAfter });
+  check('16 (lp-trust כבר לא נרשם – אימות המייל בוטל 30.11.2026) אחרי ההתנתקות לא נשאר כלום במחשב: localStorage, sessionStorage ו-IndexedDB של האפליקציה (רשימה לפני ואחרי)', keysBefore.ls.length > 3 && keysBefore.ls.includes('newco:large-pami-v2') && keysBefore.idb.some((n) => /^lp-files/.test(n)) && keysAfter.ls.filter((k) => k !== 'lp-last-act').length === 0 && keysAfter.ss.length === 0 && !keysAfter.idb.some((n) => /^lp-files|firebaseLocalStorageDb/.test(n)) && keysAfter.gate, { before: keysBefore, after: keysAfter });
   await shot(page, '06-אחרי-התנתקות');
 
   // ---------- 6. אחרי התנתקות, ובתוקף שפג: שוב נדרש קישור ----------
   const nEl = oobReqs(logM, 'EMAIL_SIGNIN').length;
   await H.login(page, OWNER, { trust: false, pw: NEWPW });
+  await until(() => page.evaluate(() => !document.getElementById('gate') && typeof SY === 'object' && SY.bizId === 'newco').catch(() => false), 20000);
   s = await state(page);
-  check('17 אחרי התנתקות: כניסה עם סיסמה דורשת שוב קישור במייל', s.gate && /שלחנו קישור אישור/.test(s.gerr) && !s.sync.refresh && oobReqs(logM, 'EMAIL_SIGNIN').length === nEl + 1, { gerr: s.gerr });
+  check('17 אחרי התנתקות: כניסה עם סיסמה נכנסת ישר, בלי קישור במייל (30.11.2026)', !s.gate && s.bizId === 'newco' && !!s.sync.refresh && oobReqs(logM, 'EMAIL_SIGNIN').length === nEl, { gate: s.gate, bizId: s.bizId });
   {
     const lg = []; const o = await ctxOpen(lg, 'expired');
     await o.page.goto(H.ORIGIN + '/?emu=1'); await o.page.waitForSelector('#gform');
     await o.page.evaluate((u) => localStorage.setItem('lp-trust', JSON.stringify({ uid: u, exp: Date.now() - 1000 })), res1.uid);
     await H.login(o.page, OWNER, { trust: false, pw: NEWPW });
+    await until(() => o.page.evaluate(() => !document.getElementById('gate') && typeof SY === 'object' && SY.bizId === 'newco').catch(() => false), 20000);
     const se = await state(o.page);
-    check('18 מחשב שהיה מוכר ותוקפו (30 יום) פג: שוב נדרש קישור', se.gate && /שלחנו קישור אישור/.test(se.gerr) && !se.sync.refresh && oobReqs(lg, 'EMAIL_SIGNIN').length === 1, { gerr: se.gerr });
+    check('18 רשומת "מחשב מוכר" שתוקפה פג אינה משפיעה: נכנסים ישר, בלי קישור (30.11.2026)', !se.gate && se.bizId === 'newco' && !!se.sync.refresh && oobReqs(lg, 'EMAIL_SIGNIN').length === 0, { gate: se.gate, bizId: se.bizId });
     await o.ctx.close();
   }
   {
     const lg = []; const o = await ctxOpen(lg, 'sa-new-pc');
     await H.login(o.page, 'sa@x.co', { trust: false });
+    await until(() => o.page.evaluate(() => !document.getElementById('gate') && typeof SY === 'object').catch(() => false), 20000);
     const ss = await state(o.page);
-    check('19 גם מנהל־על במחשב חדש צריך קישור במייל', ss.gate && /שלחנו קישור אישור/.test(ss.gerr) && oobReqs(lg, 'EMAIL_SIGNIN').length === 1 && oobReqs(lg, 'EMAIL_SIGNIN')[0].email === 'sa@x.co', { gerr: ss.gerr });
+    check('19 גם מנהל־על במחשב חדש נכנס ישר עם מייל וסיסמה, בלי קישור (30.11.2026)', !ss.gate && !!ss.sync.refresh && oobReqs(lg, 'EMAIL_SIGNIN').length === 0, { gate: ss.gate });
     await o.ctx.close();
   }
   // "שכחתי סיסמה": הודעה אחידה למייל קיים ולמייל שלא קיים
