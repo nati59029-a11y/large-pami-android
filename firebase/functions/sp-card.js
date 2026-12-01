@@ -98,7 +98,8 @@ function what(l) {
     let s;
     if (l.item) s = (l.itemName || 'פריט') + (Number.isInteger(l.iq) && l.iq > 1 ? ' × ' + l.iq : '');
     else if (l.act) s = (l.actName || 'פעילות') + ' – ' + (Number.isInteger(l.qty) ? l.qty : '') + ' דפים';
-    else s = 'הדפסה – ' + (Number.isInteger(l.qty) ? l.qty : '') + ' דפים ' + (SIZE[l.size] || '') + ' ' + (MODE[l.mode] || '') + (PAPER[l.paper] ? ', ' + PAPER[l.paper] : '');
+    else s = 'הדפסה – ' + (Number.isInteger(l.qty) ? l.qty : '') + ' דפים ' + (SIZE[l.size] || '') + ' ' + (MODE[l.mode] || '') + (l.pn || PAPER[l.paper] ? ', ' + (typeof l.pn === 'string' && l.pn ? l.pn : PAPER[l.paper]) : '')
+      + (Array.isArray(l.items) && l.items.length ? ' + ' + l.items.map((y) => String((y && y.name) || 'פריט') + (y && Number.isInteger(y.iq) && y.iq > 1 ? ' × ' + y.iq : '')).join(', ') : '');
     return l.void ? s + ' (בוטלה)' : s;
   }
   if (l.k === 'void') return 'ביטול הדפסה';
@@ -153,29 +154,44 @@ async function cardOf(tok, now) {
   return { n: String(cs.get('n') || ''), bizName: String(bizName).slice(0, 60), packs, wiped: wiped.slice(0, 10), logs, today };
 }
 
-const CSS = `*{box-sizing:border-box}body{margin:0;background:#14110b;color:#f3ead7;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
-main{max-width:640px;margin:0 auto;padding:16px}h1{font-size:20px;margin:0 0 4px;color:#d4af37}h2{font-size:17px;margin:20px 0 8px;color:#d4af37}
-.sub{color:#bfb39a;font-size:14px;margin:0 0 12px}.card{background:#211c13;border:1px solid #4a3d22;border-radius:12px;padding:12px;margin:0 0 10px}
-.row{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.big{font-size:24px;font-weight:700;color:#f5d77a}
-.st{font-size:13px;padding:2px 8px;border-radius:10px;background:#2f6b3a}.st.warn{background:#8a5a12}.st.bad{background:#7a2323}
-table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px 4px;border-bottom:1px solid #3a3020;text-align:right;vertical-align:top}
-th{color:#bfb39a;font-weight:400}td.n{white-space:nowrap}.empty{color:#bfb39a}footer{color:#8c8270;font-size:12px;margin-top:24px}`;
+// 1.12.2026: המראה לפי print-cards_17.html (האזור האישי שבקובץ): רקע בהיר / כהה לפי הטלפון, פס CMYK, לוגו, אריחי סיכום, כרטיסי חבילה. הנתונים והקישורים – כמו קודם
+const CSS = `:root{--bg:#f2f4f8;--card:#fff;--tx:#1b1d22;--mu:#6b7280;--bd:#e5e7ec;--pr:#00a0e0;--pk:#e6007e;--yl:#ffd200;--ok:#15803d;--er:#c8102e;--sh:0 2px 10px #0000000d}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#1a1d23;--tx:#f1f2f4;--mu:#9aa0ab;--bd:#2b2f37;--sh:none}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font-family:"Noto Sans Hebrew","Segoe UI",Arial,sans-serif;font-size:15px}
+.cmyk{height:6px;background:linear-gradient(90deg,#1b1d22 25%,var(--yl) 25% 50%,var(--pk) 50% 75%,var(--pr) 75%)}
+main{max-width:640px;margin:0 auto;padding:0 16px 40px}header{display:flex;align-items:center;gap:12px;padding:18px 0 12px}
+.logo{width:42px;height:42px;flex:none;border-radius:12px;background:conic-gradient(var(--pr) 0 25%,var(--pk) 0 50%,var(--yl) 0 75%,#1b1d22 0);display:grid;place-items:center}.logo i{width:20px;height:20px;border-radius:50%;background:var(--card)}
+h1{margin:0;font-size:20px}header small{color:var(--mu);display:block;font-size:13px}h2{margin:0 0 12px;font-size:17px}
+.mu,.sub{color:var(--mu);font-size:13px}.sub{margin:0 0 12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.stt{background:var(--card);border-radius:14px;padding:12px 14px;box-shadow:var(--sh);border:1px solid var(--bd)}.stt span{color:var(--mu);font-size:13px}.stt b{display:block;font-size:22px;margin-top:2px}
+.stt.ok{border-top:4px solid var(--ok)}.stt.ok b{color:var(--ok)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-bottom:14px}
+.pc{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;box-shadow:var(--sh);border-top:5px solid var(--pr)}.pc.x{border-top-color:var(--er)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;margin-bottom:14px;box-shadow:var(--sh)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.big{font-size:26px;font-weight:700}
+.st{display:inline-block;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:600;background:#15803d22;color:var(--ok)}.st.warn{background:#ffd20033;color:#a16207}.st.bad{background:#c8102e22;color:var(--er)}
+.tw{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:right;padding:9px 8px;border-bottom:1px solid var(--bd);vertical-align:top}th{color:var(--mu);font-size:13px;font-weight:400}td.n{white-space:nowrap}
+.empty{text-align:center;color:var(--mu);padding:24px}footer{color:var(--mu);font-size:12px;margin-top:24px}`;
 
 function page(d) {
-  const packs = d.packs.length ? d.packs.map((p) => `<div class="card"><div class="row"><b>${esc(p.tn || 'כרטיסייה')}</b><span class="st ${esc(p.st[1])}">${esc(p.st[0])}</span></div>
-<div class="big">${esc(shekel(p.bal))}</div><div class="sub">בתוקף עד ${esc(dmy(p.exp))}${p.days <= 60 ? ` (עוד ${esc(p.days)} ימים)` : ''}</div></div>`).join('\n')
-    : '<p class="empty">אין כרטיסיות פעילות כרגע.</p>';
-  const wp = (d.wiped || []).map((p) => `<div class="card"><div class="row"><b>${esc(p.tn || 'כרטיסייה')}</b><span class="st bad">פג תוקף</span></div>
-<div class="sub">היתרה (${esc(shekel(p.amt))}) נמחקה בתום התוקף (${esc(dmy(p.exp))})</div></div>`).join('\n');
-  const logs = d.logs.length ? `<table><thead><tr><th>תאריך</th><th>פעולה</th><th>יתרה אחרי</th></tr></thead><tbody>
+  const packs = d.packs.length ? '<div class="grid">' + d.packs.map((p) => `<div class="pc"><div class="row"><b>${esc(p.tn || 'כרטיסייה')}</b><span class="st ${esc(p.st[1])}">${esc(p.st[0])}</span></div>
+<div class="big">${esc(shekel(p.bal))}</div><div class="mu">בתוקף עד ${esc(dmy(p.exp))}${p.days <= 60 ? ` (עוד ${esc(p.days)} ימים)` : ''}</div></div>`).join('\n') + '</div>'
+    : '<div class="card empty">אין כרטיסיות פעילות כרגע.</div>';
+  const wp = (d.wiped || []).length ? '<div class="grid">' + d.wiped.map((p) => `<div class="pc x"><div class="row"><b>${esc(p.tn || 'כרטיסייה')}</b><span class="st bad">פג תוקף</span></div>
+<div class="mu" style="color:var(--er)">היתרה (${esc(shekel(p.amt))}) נמחקה בתום התוקף (${esc(dmy(p.exp))})</div></div>`).join('\n') + '</div>' : '';
+  const logs = d.logs.length ? `<div class="tw"><table><thead><tr><th>תאריך</th><th>פעולה</th><th>יתרה אחרי</th></tr></thead><tbody>
 ${d.logs.map((l) => `<tr><td class="n">${esc(atDay(l.at))}</td><td>${esc(l.w)}</td><td class="n">${l.bal == null ? '' : esc(shekel(l.bal))}</td></tr>`).join('\n')}
-</tbody></table>` : '<p class="empty">אין פעולות עדיין.</p>';
+</tbody></table></div>` : '<div class="empty">אין פעולות עדיין.</div>';
+  const tot = d.packs.reduce((a, p) => a + (Number(p.bal) || 0), 0);
+  const stats = `<div class="stats"><div class="stt ok"><span>יתרה בחבילות פעילות</span><b>${esc(shekel(tot))}</b></div><div class="stt"><span>חבילות פעילות</span><b>${esc(d.packs.length)}</b></div></div>`;
   return `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${esc(d.bizName || 'האזור האישי')}</title><style>${CSS}</style></head>
-<body><main><h1>${esc(d.bizName || 'האזור האישי')}</h1><p class="sub">שלום ${esc(d.n)} – כאן אפשר לראות את הכרטיסיות שלך ואת הפעולות האחרונות.</p>
+<body><div class="cmyk"></div><main><header><div class="logo"><i></i></div><div><h1>${esc(d.bizName || 'האזור האישי')}</h1><small>האזור האישי של ${esc(d.n)}</small></div></header>
+<p class="sub">שלום ${esc(d.n)} – כאן אפשר לראות את הכרטיסיות שלך ואת הפעולות האחרונות.</p>${stats}
 <h2>הכרטיסיות שלי</h2>${packs}${wp}
-<h2>פעולות אחרונות</h2>${logs}
-<footer>מעודכן ל-${esc(dmy(d.today))}. הקישור אישי – אין להעביר אותו לאחרים.</footer></main></body></html>`;
+<div class="card"><h2>פעולות אחרונות</h2>${logs}</div>
+<footer>מעודכן ל-${esc(dmy(d.today))}. הקישור אישי – אין להעביר אותו לאחרים. הסכומים לפני מע״מ.</footer></main></body></html>`;
 }
 
 const NF = 'not found';

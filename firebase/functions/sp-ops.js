@@ -121,12 +121,15 @@ const NT = (v) => v && typeof v === 'object' && !Array.isArray(v) && Object.keys
   && Object.entries(v).every(([k, x]) => /^[A-Za-z0-9]{1,8}$/.test(k) && (typeof x === 'boolean' || typeof x === 'string' && x.length <= 8 || (typeof x === 'number' && Number.isFinite(x))));
 const OWN = (v) => Array.isArray(v) && v.length <= 50 && v.every((x) => x && typeof x === 'object' && !Array.isArray(x)
   && Object.keys(x).every((k) => ['from', 'to', 'at', 'by'].includes(k)) && ID(x.from) && ID(x.to) && INT(x.at) && S(128)(x.by));
+// תוספות של הדפסה (1.12.2026): [{ id, name, iq }]
+const ITS = (v) => Array.isArray(v) && v.length <= 30 && v.every((x) => x && typeof x === 'object' && !Array.isArray(x)
+  && Object.keys(x).every((k) => ['id', 'name', 'iq'].includes(k)) && ID(x.id) && S(60)(x.name) && (x.iq === undefined || INT(x.iq)));
 const MAX_BAL = 1e9; // אגורות (10 מיליון ₪) – תקרה לשחזור
 const SCHEMA = {
   spc: { req: ['n'], f: { n: S(80), ph: S(20), em: S(200), noMail: BOOL, ch: (v) => ['mail', 'wa', 'both', 'none'].includes(v), at: INT, by: S(128), ut: INT, uby: S(128), off: BOOL, offAt: INT, offBy: S(128), imp: S(64) } },
   spp: { req: ['c', 't', 'exp', 'bal'], f: { c: ID, t: S(30), tn: S(60), start: DAY, exp: DAY, price: INT, bal: INT, pay: INT, nt: NT, at: INT, by: S(128), ut: INT, owners: OWN, imp: S(64), wiped: INT, wipedOn: DAY } },
   spl: { req: ['p', 'c', 'k'], f: { p: ID, c: ID, k: (v) => ['use', 'load', 'void', 'adj', 'imp', 'exp'].includes(v), amt: INT, bal: INT, at: INT, by: S(128), reqId: S(80), note: S(200),
-    size: S(4), mode: S(2), paper: S(5), qty: INT, cost: INT, act: S(100), actName: S(60), item: S(100), itemName: S(60), iq: INT, void: BOOL, voidAt: INT, voidBy: S(128), voidId: S(100),
+    size: S(4), mode: S(2), paper: S(20), pn: S(60), pq: INT, items: ITS, qty: INT, cost: INT, act: S(100), actName: S(60), item: S(100), itemName: S(60), iq: INT, void: BOOL, voidAt: INT, voidBy: S(128), voidId: S(100),
     of: S(100), from: S(100), to: S(100), tn: S(60), exp: S(10), wiped: INT, imp: S(64), added: INT, made: INT, skipped: INT, errN: INT } },
 };
 // מסמך אחד → אובייקט נקי או null

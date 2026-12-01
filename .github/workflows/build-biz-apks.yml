@@ -5,6 +5,7 @@ name: Build business APKs
 # בנייה: בכל דחיפה שנוגעת בקוד, ובהפעלה ידנית. פרסום (release + Storage): רק מ-main (דחיפה, או ידני עם publish) – כמו main.yml.
 # 9.11: תמיד נבנית גם האפליקציה הכללית "ניהול עסק" (business: com.largepami.business, release business-latest/business.apk).
 # כך כל עדכון ב-main יוצא לכל העסקים. אין כאן פרסום של חוקים או פונקציות.
+# 1.12.2026: תמיד נבנית גם אפליקציית "ספיישל פרינט" (sp: com.largepami.finance.sp, release sp-latest/sp.apk) – רק מסכי ספיישל פרינט (LP_APP='sp').
 on:
   push:
     paths: ["app-source/**", "large-pami-android-project.zip", ".github/workflows/build-biz-apks.yml"]
@@ -51,7 +52,7 @@ jobs:
         env:
           ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.only || '' }}
         run: |
-          IDS=$(python3 -c 'import json,re,os,sys;c=json.load(open("app-source/brands/build-biz.json"));ids=["business"]+[b["bizId"] for b in c.get("businesses",[]) if re.fullmatch(r"[a-z0-9-]{3,30}",str(b.get("bizId",""))) and b.get("bizId")!="business"];o=os.environ.get("ONLY","")
+          IDS=$(python3 -c 'import json,re,os,sys;c=json.load(open("app-source/brands/build-biz.json"));ids=["business","sp"]+[b["bizId"] for b in c.get("businesses",[]) if re.fullmatch(r"[a-z0-9-]{3,30}",str(b.get("bizId",""))) and b.get("bizId")!="business"];o=os.environ.get("ONLY","")
           if o:
             if not re.fullmatch(r"[a-z0-9-]{3,30}",o) or o=="business" or o not in ids: sys.exit("only: business not found or not ready: "+repr(o[:40]))
             ids=[o]
@@ -110,6 +111,8 @@ jobs:
       # התראות לטלפון (12.11.2026): google-services.json לחבילה של העסק (com.largepami.finance.b.<bizId> / com.largepami.business),
       # אוטומטית – כולל עסק חדש. בלי הסוד או בכשל – בונים בלי התראות (לא נכשלים). ראו scripts/fcm-config.sh
       - name: Push notifications settings (google-services.json, automatic)
+        # ספיישל פרינט: רק ב-main (אחרי אישור). בענף – בלי התראות, כדי שבנייה מענף לא תיצור אפליקציה חדשה בפרויקט Firebase
+        if: matrix.biz != 'sp' || github.ref == 'refs/heads/main'
         timeout-minutes: 6
         continue-on-error: true
         env:
@@ -124,6 +127,14 @@ jobs:
             grep -q '"name":"ניהול עסק"' $W/biz-default.js && ! grep -q 'לארג' $W/biz-default.js || { echo "::error::$W/biz-default.js"; exit 1; }
           done
           ! grep -q 'לארג' android/app/src/main/res/values/strings.xml || { echo "::error::strings.xml mentions Large Pami"; exit 1; }
+      - name: Special Print app – only the Special Print screens
+        if: matrix.biz == 'sp'
+        run: |
+          for W in www android/app/src/main/assets/public; do
+            grep -q '<title>ספיישל פרינט</title>' $W/index.html && grep -q '<script src="biz-default.js"></script>' $W/index.html && grep -q '<script src="sp-app-host.js"></script>' $W/index.html || { echo "::error::$W: title/biz-default/sp-app-host missing"; exit 1; }
+            grep -q "window.LP_APP='sp'" $W/biz-default.js && [ -f $W/sp-app.html ] || { echo "::error::$W: LP_APP / sp-app.html missing"; exit 1; }
+          done
+          grep -q 'applicationId "com.largepami.finance.sp"' android/app/build.gradle || { echo "::error::sp applicationId"; exit 1; }
       - name: Use the fixed signing key
         run: mkdir -p ~/.android && cp keystore/debug.keystore ~/.android/debug.keystore
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
@@ -161,6 +172,8 @@ jobs:
           VC=$((1000 + GITHUB_RUN_NUMBER)); T="biz-${{ matrix.biz }}"; F="$T"
           # האפליקציה הכללית "ניהול עסק": release business-latest, קובץ business.apk
           if [ "${{ matrix.biz }}" = "business" ]; then T="business-latest"; F="business"; fi
+          # ספיישל פרינט: release sp-latest, קובץ sp.apk
+          if [ "${{ matrix.biz }}" = "sp" ]; then T="sp-latest"; F="sp"; fi
           cp apk/app-debug.apk "$F.apk"
           gh release delete "$T" --yes --cleanup-tag || true
           gh release create "$T" "$F.apk" --title "$T" --notes "versionCode: $VC"
@@ -172,10 +185,10 @@ jobs:
           if [ -z "$FIREBASE_SERVICE_ACCOUNT" ] || [ -z "$BUCKET" ]; then echo "::notice::Storage upload skipped (דולג)"; exit 0; fi
           umask 077; printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"; trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
           python3 scripts/upload-apk-to-storage.py --apk apk/app-debug.apk --version-code $((1000 + GITHUB_RUN_NUMBER)) \
-            --bucket "$BUCKET" --sa "$RUNNER_TEMP/sa.json" --prefix "$([ "${{ matrix.biz }}" = business ] && echo app_releases/business/ || echo "app_releases/biz-${{ matrix.biz }}/")" --summary "$GITHUB_STEP_SUMMARY"
+            --bucket "$BUCKET" --sa "$RUNNER_TEMP/sa.json" --prefix "$([ "${{ matrix.biz }}" = business ] && echo app_releases/business/ || { [ "${{ matrix.biz }}" = sp ] && echo app_releases/sp/; } || echo "app_releases/biz-${{ matrix.biz }}/")" --summary "$GITHUB_STEP_SUMMARY"
       # 12.11.2026: אחרי שה-APK של העסק פורסם – דף ההזמנה ומייל ההזמנה יפנו אליו (b/<bizId>.apkTag = biz-<bizId>). לא לאפליקציה הכללית
       - name: Point the business to its own APK (apkTag)
-        if: matrix.biz != 'business'
+        if: matrix.biz != 'business' && matrix.biz != 'sp'
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           # "לשלוח קישור מעודכן?" רק אחרי בנייה של עסק אחד (only) – לא בכל פרסום כללי

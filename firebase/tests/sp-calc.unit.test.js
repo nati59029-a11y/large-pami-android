@@ -63,8 +63,9 @@ describe('sp-calc – עלות זהה למקור', () => {
   it('דוגמאות ידועות: 20 דפי בסיס צבע = ₪16.00; 33 A3 צבע = ₪52.80; פרסום A3 צבע = a3c; כרומו עבה A3 כפול', () => {
     assert.equal(C.totAg({ size: 'A4', mode: 'c', paper: 'reg', qty: 20 }, C.DEF.basic, []), 1600);
     assert.equal(C.totAg({ size: 'A3', mode: 'c', paper: 'reg', qty: 33 }, C.DEF.basic, []), 5280);
-    assert.equal(C.totAg({ size: 'A3', mode: 'c', paper: 'reg', qty: 20 }, C.DEF.ads, []), 1900);
-    assert.equal(C.totAg({ size: 'A3', mode: 'c', paper: 'thick', qty: 20 }, C.DEF.ads, []), 3900);
+    // 1.12.2026 (print-cards_17): ברירת המחדל של פרסום – A3 צבע 0.90 (היה 0.95)
+    assert.equal(C.totAg({ size: 'A3', mode: 'c', paper: 'reg', qty: 20 }, C.DEF.ads, []), 1800);
+    assert.equal(C.totAg({ size: 'A3', mode: 'c', paper: 'thick', qty: 20 }, C.DEF.ads, []), 3800);
     assert.equal(C.totAg({ size: 'A4', mode: 'c', paper: 'reg', qty: 20 }, C.DEF.bw, []), null);
   });
 });

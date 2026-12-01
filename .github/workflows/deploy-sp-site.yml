@@ -1,0 +1,97 @@
+# 1.12.2026: אתר ספיישל פרינט למחשב (הכנה בלבד – לא רץ לבד).
+# אותו קוד כמו גרסת המחשב (deploy-desktop.yml), עם מיתוג ספיישל פרינט ו-LP_APP='sp' (scripts/web-sp-brand.sh): אחרי הכניסה רק מסכי ספיישל פרינט.
+# רץ רק בהפעלה ידנית מ-main, ורק אחרי שבעל הפרויקט:
+#   1. אישר לפתוח אתר Hosting חדש (למשל עם create-desktop-site.yml, בשם אחר) וכתב את שמו ב-firebase/sp-site.txt;
+#   2. הוסיף את הדומיין של האתר לדומיינים המורשים של ההתחברות (Firebase Auth), כמו auth-desktop-domain.yml.
+# מפרסם רק Hosting לאתר שבקובץ – בלי פונקציות ובלי חוקים. לא האתר הראשי, לא אתר העדכון החי ולא אתר גרסת המחשב.
+# הבדל אחד בכותרות של האתר הזה: המסכים נטענים בתוך מסגרת מאותו אתר (sp-app.html), ולכן frame-ancestors 'self' / SAMEORIGIN
+# (במקום 'none' / DENY). אתרים אחרים עדיין לא יכולים להציג אותו בתוך מסגרת.
+name: Deploy Special Print site (manual)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-firebase-largpeami
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  hosting:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: firebase-prod
+    env:
+      P: largpeami
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+
+      - name: Check that app-source matches the project ZIP
+        run: python3 scripts/verify-source-matches-zip.py large-pami-android-project.zip app-source
+
+      - name: Site name (only from firebase/sp-site.txt)
+        id: site
+        env:
+          LIVE: ${{ vars.LIVE_UPDATE_SITE }}
+          DESK: ${{ vars.DESKTOP_SITE }}
+        run: |
+          [ -f firebase/sp-site.txt ] || { echo "::error::חסר הקובץ firebase/sp-site.txt (שם האתר של ספיישל פרינט, אחרי אישור בעל הפרויקט)"; exit 1; }
+          SITE=$(tr -d ' \r\n' < firebase/sp-site.txt)
+          echo "$SITE" | grep -Eq '^[a-z0-9][a-z0-9-]{4,28}[a-z0-9]$' || { echo "::error::שם אתר לא תקין"; exit 1; }
+          [ "$SITE" != "$P" ] || { echo "::error::אסור לפרסם לאתר הראשי של הפרויקט"; exit 1; }
+          [ -z "$LIVE" ] || [ "$SITE" != "$LIVE" ] || { echo "::error::אסור לפרסם לאתר של העדכון החי"; exit 1; }
+          D2=""; [ -f firebase/desktop-site.txt ] && D2=$(tr -d ' \r\n' < firebase/desktop-site.txt)
+          { [ -z "$DESK" ] || [ "$SITE" != "$DESK" ]; } && { [ -z "$D2" ] || [ "$SITE" != "$D2" ]; } || { echo "::error::אסור לפרסם לאתר גרסת המחשב"; exit 1; }
+          echo "site=$SITE" >> "$GITHUB_OUTPUT"
+
+      - name: Build the web files (before the service account exists on disk)
+        env:
+          SITE_BACKEND: "off"
+        run: |
+          pip install pillow==10.4.0
+          rm -rf app && mkdir app && cp -a app-source/. app/
+          (cd app && npm install --ignore-scripts --no-audit --no-fund && node scripts/prepare.js)
+          if grep -q "largpeami-test-f4691" app/www/index.html; then echo "::error::גרסת הייצור מפנה לפרויקט הבדיקה"; exit 1; fi
+          bash scripts/web-sp-brand.sh app/www
+          rm -rf firebase/hosting-public && cp -a app/www firebase/hosting-public
+          echo "קבצים לפרסום: $(find firebase/hosting-public -type f | wc -l)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install firebase-tools (before the service account exists on disk)
+        run: npm install -g firebase-tools@15.34.1 --no-audit --no-fund && firebase --version
+
+      - name: Service account (temporary file, must belong to the project)
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          [ -n "$SA" ] || { echo "::error::חסר הסוד FIREBASE_SERVICE_ACCOUNT"; exit 1; }
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          SP=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("project_id",""))' "$RUNNER_TEMP/sa.json")
+          [ "$SP" = "$P" ] || { rm -f "$RUNNER_TEMP/sa.json"; echo "::error::חשבון השירות שייך לפרויקט אחר"; exit 1; }
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+
+      - name: Deploy hosting
+        working-directory: firebase
+        env:
+          SITE: ${{ steps.site.outputs.site }}
+        run: |
+          # עותק בבנייה בלבד: שם האתר, ומסגרת מאותו אתר (sp-app.html בתוך index.html)
+          node -e '
+          const fs=require("fs"),f="firebase.json",j=JSON.parse(fs.readFileSync(f));j.hosting.site=process.argv[1];let n=0;
+          for(const h of j.hosting.headers||[])for(const x of h.headers||[]){
+            if(x.key==="Content-Security-Policy"&&x.value.includes("frame-ancestors \x27none\x27")){x.value=x.value.replace("frame-ancestors \x27none\x27","frame-ancestors \x27self\x27");n++}
+            if(x.key==="X-Frame-Options"&&x.value==="DENY"){x.value="SAMEORIGIN";n++}}
+          if(n!==2){console.error("::error::expected 2 frame headers, found "+n);process.exit(1)}
+          fs.writeFileSync(f,JSON.stringify(j,null,2))' "$SITE"
+          firebase deploy --only hosting --project "$P" --non-interactive
+          echo "פורסם אתר ספיישל פרינט: https://$SITE.web.app" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the service account file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
