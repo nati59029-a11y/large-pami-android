@@ -38,7 +38,8 @@ function text(g,t,o,wp,hp){if(!t||!String(t.s||'').trim())return;const px=(+t.sz
   const ch=C.visual(t.s),ws=ch.map(c=>g.measureText(c).width),tot=ws.reduce((a,b)=>a+b,0)/R,top=t.arc!=='bot';let acc=0;
   ch.forEach((c,i)=>{const m=(acc+ws[i]/2)/R;acc+=ws[i];const a=top?-Math.PI/2-tot/2+m:Math.PI/2+tot/2-m;g.save();g.translate(cx+R*Math.cos(a),cy+R*Math.sin(a));g.rotate(top?a+Math.PI/2:a-Math.PI/2);paint(g,t,c,0,0,px);g.restore()});return}
  g.direction='rtl';paint(g,t,String(t.s),o.ox+t.x*wp,o.oy+t.y*hp,px)}
-function quality(d){const L=P().lay(),I=P().imgOfD(d);if(!I||!d)return null;const v=C.dpi(I.w,I.h,L.w,L.h,d.z,d.rot);return Object.assign({d:v},C.grade(v))}
+function quality(d){const L=P().szD?P().szD(d):P().lay(),I=P().imgOfD(d); // 30.11: בטיוטה משולבת – המידה של המשבצות של העיצוב הזה
+if(!I||!d)return null;const v=C.dpi(I.w,I.h,L.w,L.h,d.z,d.rot);return Object.assign({d:v},C.grade(v))}
 
 /* ---------- המסך ---------- */
 const E={cv:null,pad:0,ppm:1,raf:0,ptr:new Map(),drag:null,pin:null,ro:null};

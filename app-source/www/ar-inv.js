@@ -59,14 +59,25 @@ function invH(o){if(!live()||o.status==='cancel')return '';const v=o.inv&&o.inv.
 {const f=V.oxOrd;if(f)V.oxOrd=id=>{const r=f(id);try{if(!r||!r.h||!on()||R.cfg===undefined)return r;const o=ordOf(id);if(!o)return r;const h=invH(o);if(!h)return r;
  const i=r.h.indexOf('<div class="sec"><h3>תשלום</h3>'),j=r.h.indexOf('<div class="sec"><h3>היסטוריה</h3>'),k=i>=0?i:j;r.h=k>=0?r.h.slice(0,k)+h+r.h.slice(k):r.h+h}catch(e){}return r}}
 async function issue(id,x,el){const o=ordOf(id);if(el)el.disabled=true;
- try{const r=await fnCall('arIssue',Object.assign({reqId:rid(),ord:id},x||{}));if(o)o.inv={id:r.id,no:r.no,t:r.t,draft:r.draft};
+ try{const r=await fnCall('arIssue',Object.assign({reqId:rid(),ord:id},BILL?{billTo:BILL}:{},x||{}));BILL=null;if(o)o.inv={id:r.id,no:r.no,t:r.t,draft:r.draft};
   toast(`${TN[r.t]} #${r.no} הופקה${r.draft?' (טיוטה)':''}${(r.sent||[]).length?' · נשלחה ללקוח':''}`);closeDlg();redraw('oxOrd')}
- catch(e){if(el)el.disabled=false;const rs=reasonOf(e);
+ catch(e){if(el)el.disabled=false;const rs=reasonOf(e);if(rs!=='need-vm'&&rs!=='need-alloc')BILL=null;
   if(rs==='need-vm')return dlg(`<h3>הזמנה ישנה: המחירים בה –</h3><div class="row"><button class="btn grow" data-a="arIssX" data-id="${esc(id)}" data-vm="inc">כוללים מע"מ</button><button class="btn g grow" data-a="arIssX" data-id="${esc(id)}" data-vm="ex">לפני מע"מ</button></div><button class="btn g w" style="margin-top:8px" data-a="closeDlg">ביטול</button>`);
   if(rs==='need-alloc')return dlg(`<h3>מספר הקצאה</h3><p class="note">לחשבונית ללקוח עסקי בסכום הזה נדרש מספר הקצאה מרשות המסים (לא מאומת – לבדיקה עם רואה החשבון).</p><form data-f="arAllocF"><input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="vm" value="${esc((x&&x.vm)||'')}">
    <label class="f"><span>מספר הקצאה</span><input name="al" inputmode="numeric" maxlength="20" pattern="\\d{1,20}" dir="ltr"></label><div class="row"><button class="btn grow">הפק</button><button type="button" class="btn g grow" data-a="arAllocSkip" data-id="${esc(id)}" data-vm="${esc((x&&x.vm)||'')}">דלג</button></div></form>`);
   err(e)}}
-ACT.arIss=el=>{const o=ordOf(el.dataset.id);if(!o)return;ask(`להפיק ${o.paid?'חשבונית מס קבלה':'חשבונית מס'} להזמנה #${o.no}? אחרי ההפקה ההזמנה ננעלת, ותיקון – רק בזיכוי.`,()=>issue(o.id,null,el),'הפק')};
+ACT.arIss=el=>{const o=ordOf(el.dataset.id);if(!o)return;const tn=o.paid?'חשבונית מס קבלה':'חשבונית מס';
+ dlg(`<h3>להפיק ${tn} להזמנה #${esc(o.no)}?</h3><p class="note">אחרי ההפקה ההזמנה ננעלת, ותיקון – רק בזיכוי.</p>
+ <form data-f="arIssF"><input type="hidden" name="id" value="${esc(o.id)}">
+ <details><summary>על שם אחר (חד-פעמי)</summary><p class="note">רק החשבונית הזו תצא על השם הזה. החוב נשאר אצל הלקוח, והכרטיס שלו לא משתנה.</p>
+ <label class="f"><span>שם על החשבונית</span><input name="bnm" maxlength="120"></label>
+ <label class="f"><span>ח.פ / ע.מ (לא חובה)</span><input name="bbn" inputmode="numeric" maxlength="9" dir="ltr"></label>
+ <label class="f"><span>כתובת (לא חובה)</span><input name="bad" maxlength="160"></label></details>
+ <div class="row"><button class="btn r grow">הפק</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+let BILL=null;
+FRM.arIssF=f=>{const x=fd(f);BILL=null;const name=String(x.bnm||'').trim(),bn=String(x.bbn||'').trim();if(name||bn||x.bad){
+ if(!name)return toast('הקלידו שם לחשבונית');if(bn&&!/^\d{9}$/.test(bn))return toast('ח.פ / ע.מ: 9 ספרות');
+ BILL={name,bn,addr:String(x.bad||'').trim()}}closeDlg();issue(x.id,null)};
 ACT.arIssX=el=>{closeDlg();issue(el.dataset.id,{vm:el.dataset.vm})};
 FRM.arAllocF=f=>{const x=fd(f);if(!/^\d{1,20}$/.test(x.al||''))return toast('ספרות בלבד');issue(x.id,Object.assign({alloc:x.al},x.vm?{vm:x.vm}:{}))};
 ACT.arAllocSkip=el=>issue(el.dataset.id,Object.assign({skipAlloc:true},el.dataset.vm?{vm:el.dataset.vm}:{}));
