@@ -152,7 +152,7 @@ const namesFor = (p) => ['getProducts'].concat(p && p.mail === true ? FILE_TOOLS
 const SCREEN = { getProducts: '', makeProductList: '', makeShelfLabel: '' };
 const LABEL = { getProducts: (a) => 'מוצרים' + (a && typeof a.category === 'string' && a.category.trim() ? ' – ' + clean(a.category, 40) : ''), makeProductList: () => 'קובץ רשימת מוצרים (PDF)', makeShelfLabel: () => 'פתק מחיר לדוגמה (PDF)' };
 const WHERE = { getProducts: 'נתוני המוצרים', makeProductList: 'קובץ מנתוני המוצרים', makeShelfLabel: 'קובץ מנתוני המוצרים' };
-const NOTE_VAT = 'המחירים כפי שנשמרו בנתונים. אל תזכירי מע"מ, עלות או רווח, אלא אם בעל העסק ביקש במפורש (אם ביקש: מחירי הקטלוג ופתקי המדף כוללים מע"מ, מחירי מוצרי האפייה לפני מע"מ).';
+const NOTE_VAT = 'המחירים כפי שנשמרו בנתונים. אל תזכירי מע"מ, עלות או רווח, אלא אם בעל העסק ביקש במפורש (אם ביקש: כל המחירים – בקטלוג, בפתקי המדף ובמוצרי האפייה – כוללים מע"מ (החלטת בעל העסק 1.12.2026)).';
 
 // ---------- ביצוע ----------
 async function run(name, a0, ctx) {
