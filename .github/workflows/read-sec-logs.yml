@@ -31,3 +31,10 @@ jobs:
           echo "== Count by function and severity =="
           gcloud logging read "$BASE AND severity>=WARNING" --project "$PROJECT" --limit 1000 \
             --format='value(resource.labels.service_name,severity)' | sort | uniq -c | sort -rn
+          echo "== secInv 1.12 14:30-15:40 UTC: requests (time, status, latency) =="
+          W='timestamp>="2026-12-01T14:30:00Z" AND timestamp<="2026-12-01T15:40:00Z" AND resource.type="cloud_run_revision"'
+          gcloud logging read "$W AND resource.labels.service_name=\"secinv\" AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 50 \
+            --format='value(timestamp,httpRequest.status,httpRequest.latency)' | mask
+          echo "== secInv + sec-ai logs in the same window (all severities) =="
+          gcloud logging read "$W AND (resource.labels.service_name=\"secinv\" OR jsonPayload.message:\"sec-ai\")" --project "$PROJECT" --limit 60 \
+            --format='value(timestamp,resource.labels.service_name,severity,textPayload,jsonPayload.message,jsonPayload.reason,jsonPayload.status,jsonPayload.model,jsonPayload.msg)' | mask
