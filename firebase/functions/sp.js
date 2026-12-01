@@ -138,7 +138,7 @@ async function spCust(request) {
   const { who, db } = await gate(request);
   const input = inputObject(request);
   const op = input.op;
-  if (op === 'del' && who.role !== 'manager') throw deny('not-manager', 'הפעולה זמינה למנהל בלבד');
+  if (['del', 'undel', 'delAll'].includes(op) && who.role !== 'manager') throw deny('not-manager', 'הפעולה זמינה למנהל בלבד');
   const now = Date.now();
   if (op === 'add') {
     onlyKeys(input, ['op', 'n', 'ph', 'em', 'noMail', 'ch', 'reqId']);
@@ -172,18 +172,58 @@ async function spCust(request) {
     });
     return { ok: true, id };
   }
+  // מחיקה רכה (2.12.2026, משוב בעל העסק): off:true בלבד – גם ללקוח עם חבילות. החבילות, היתרות ויומן הפעולות לא נמחקים ולא משתנים,
+  // ואפשר לשחזר (undel). לקוח מחוק: לא מקבל מיילים, האזור האישי שלו נסגר, ואי אפשר למכור לו או להעביר אליו חבילה (כמו קודם).
   if (op === 'del') {
     onlyKeys(input, ['op', 'id']);
     const id = idOf(input.id);
     const ref = db.doc('spc/' + id);
-    const has = await db.collection('spp').where('c', '==', id).limit(1).get();
-    if (!has.empty) throw pre('has-packs', 'לא ניתן למחוק לקוח שיש לו חבילות');
     await db.runTransaction(async (tx) => {
       const s = await tx.get(ref);
       if (!s.exists || s.get('off') === true) throw nf('no-cust', 'הלקוח לא נמצא');
       tx.update(ref, { off: true, offAt: now, offBy: who.uid });
     });
     return { ok: true, id };
+  }
+  // "מחיקת כל הלקוחות": מחיקה רכה לכל הלקוחות הפעילים, עם סימון קבוצה (offB) כדי שאפשר יהיה לשחזר את כולם בבת אחת.
+  // דורש sure === 'all' (אישור כפול במסך) ו-reqId. ריצה חוזרת – רק מי שעדיין פעיל
+  if (op === 'delAll') {
+    onlyKeys(input, ['op', 'sure', 'reqId']);
+    const reqId = reqIdOf(input.reqId);
+    if (input.sure !== 'all') throw bad('not-sure', 'צריך אישור למחיקת כל הלקוחות');
+    const batch = 'b_' + reqId;
+    const L = (await db.collection('spc').get()).docs.filter((d) => d.get('off') !== true);
+    for (let i = 0; i < L.length; i += 400) {
+      const b = db.batch();
+      for (const d of L.slice(i, i + 400)) b.update(d.ref, { off: true, offAt: now, offBy: who.uid, offB: batch });
+      await b.commit();
+    }
+    logger.info('sp: delAll', { n: L.length });
+    return { ok: true, n: L.length, batch };
+  }
+  // שחזור לקוח שנמחק (id), או כל הלקוחות שנמחקו ב"מחיקת כל הלקוחות" אחת (batch)
+  if (op === 'undel') {
+    onlyKeys(input, ['op', 'id', 'batch']);
+    if ((input.id === undefined) === (input.batch === undefined)) throw bad('bad-input', 'צריך לקוח אחד או קבוצה אחת');
+    const up = { off: false, offB: FieldValue.delete(), unAt: now, unBy: who.uid };
+    if (input.id !== undefined) {
+      const id = idOf(input.id), ref = db.doc('spc/' + id);
+      await db.runTransaction(async (tx) => {
+        const s = await tx.get(ref);
+        if (!s.exists || s.get('off') !== true) throw nf('no-cust', 'הלקוח לא נמצא ברשימת הלקוחות שנמחקו');
+        tx.update(ref, up);
+      });
+      return { ok: true, id, n: 1 };
+    }
+    const batch = typeof input.batch === 'string' && /^b_[A-Za-z0-9_-]{8,64}$/.test(input.batch) ? input.batch : null;
+    if (!batch) throw bad('bad-input', 'קבוצת מחיקה לא תקינה');
+    const L = (await db.collection('spc').where('offB', '==', batch).get()).docs.filter((d) => d.get('off') === true);
+    for (let i = 0; i < L.length; i += 400) {
+      const b = db.batch();
+      for (const d of L.slice(i, i + 400)) b.update(d.ref, up);
+      await b.commit();
+    }
+    return { ok: true, n: L.length };
   }
   throw bad('bad-op', 'פעולה לא מוכרת');
 }
@@ -507,9 +547,10 @@ async function spAdj(request, o) {
   const { who, db } = await gate(request, { mgr: true });
   const input = inputObject(request);
   const mail = takeMail(input);
-  onlyKeys(input, ['p', 'delta', 'to', 'note', 'reqId']);
+  onlyKeys(input, ['p', 'delta', 'to', 'start', 'note', 'reqId']);
   const reqId = reqIdOf(input.reqId);
   const p = idOf(input.p, 'no-pack');
+  if (input.start !== undefined) return spStart(who, db, input, reqId, p, o);
   const isMove = input.to !== undefined;
   if (isMove === (input.delta !== undefined)) throw bad('bad-input', 'צריך תיקון יתרה או העברה – אחד מהם');
   const to = isMove ? idOf(input.to, 'no-cust') : null;
@@ -543,6 +584,41 @@ async function spAdj(request, o) {
   if (r.dup) return { ok: true, dup: true, id: r.id, bal: r.bal, c: r.c };
   const h = await runHook(o, { kind: 'adj', bizId: who.bizId, biz: who.biz, uid: who.uid, role: who.role, p: r.p, c: r.c, l: r.id, mail, now });
   return Object.assign({ ok: true, id: r.id, bal: r.bal, c: r.c }, h);
+}
+
+// שינוי תאריך הרכישה של חבילה (2.12.2026, בקשת בעל העסק): spAdj({ p, start, note?, reqId }). מנהל.
+// התוקף מחושב מחדש מהתאריך החדש לפי אותו כלל של spLoad (start + C.YEARS שנים). המחיר והיתרה לא משתנים.
+// חסום: חבילה שפג תוקפה (כולל כזו שהיתרה שלה נמחקה בתום התוקף), ותאריך שהתוקף החדש שלו כבר עבר (היה מוחק את היתרה).
+// נרשם ביומן: k:'adj', amt:0, start/start0, exp/exp0. בלי מייל ללקוח. התזכורות על תפוגה (nt.e30/e7) מתאפסות, כי התאריך השתנה.
+async function spStart(who, db, input, reqId, p, o) {
+  const now = (o && o.now) || Date.now();
+  const today = C.ilDay(now);
+  const start = input.start;
+  if (typeof start !== 'string' || !C.validDay(start) || start < '2000-01-01' || start > C.addYears(today, 1)) throw bad('bad-start', 'תאריך הרכישה לא תקין');
+  if (input.delta !== undefined || input.to !== undefined) throw bad('bad-input', 'שינוי תאריך – בלי תיקון יתרה או העברה באותה פעולה');
+  const note = noteOf(input.note, false);
+  const exp = C.addYears(start, C.YEARS);
+  if (C.daysLeft(exp, today) < 0) throw bad('start-expired', 'בתאריך הזה התוקף של החבילה כבר עבר. בחר תאריך מאוחר יותר');
+  await W.wipeOne(db, p, now, who.uid); // חבילה שפגה: היתרה נמחקת כמו בכל פעולה, והשינוי נחסם למטה
+  const logRef = db.doc('spl/r_' + reqId), pRef = db.doc('spp/' + p);
+  const r = await db.runTransaction(async (tx) => {
+    const [ls, ps] = await Promise.all([tx.get(logRef), tx.get(pRef)]);
+    const d = dupOf(ls, 'adj', (v) => v.p === p && v.start === start);
+    if (d) return { dup: true, id: logRef.id, c: d.c, bal: d.bal, start: d.start, exp: d.exp };
+    if (!ps.exists) throw nf('no-pack', 'החבילה לא נמצאה');
+    const pk = ps.data() || {};
+    if (Number.isInteger(pk.wiped) && pk.wiped > 0) throw pre('wiped', 'תוקף החבילה פג והיתרה נמחקה – אי אפשר לשנות את תאריך הרכישה');
+    if (!C.validDay(pk.exp) || C.daysLeft(pk.exp, today) < 0) throw pre('expired', EXPIRED_MSG);
+    if (pk.start === start) throw bad('same-start', 'זה כבר תאריך הרכישה של החבילה');
+    tx.update(pRef, { start, exp, ut: now, 'nt.e30': FieldValue.delete(), 'nt.e7': FieldValue.delete(), 'nt.e30F': FieldValue.delete(), 'nt.e7F': FieldValue.delete() });
+    const rec = { p, c: pk.c, k: 'adj', amt: 0, bal: pk.bal, start, exp, at: now, by: who.uid, reqId };
+    if (C.validDay(pk.start)) rec.start0 = pk.start;
+    if (C.validDay(pk.exp)) rec.exp0 = pk.exp;
+    if (note) rec.note = note;
+    tx.create(logRef, rec);
+    return { id: logRef.id, c: pk.c, bal: pk.bal, start, exp };
+  });
+  return Object.assign({ ok: true }, r);
 }
 
 // =====================================================================================

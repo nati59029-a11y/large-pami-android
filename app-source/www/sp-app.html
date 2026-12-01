@@ -126,13 +126,15 @@ function itTagOf(o){const L=Array.isArray(o.items)?o.items.map(y=>y&&y.name?y.na
 async function reload(){if(!H)return;
  const[c,p,l,g]=await Promise.all([listAll('/spc'),listAll('/spp'),listAll('/spl','&orderBy=at%20desc'),cfgGet()]);
  const cf=cfgOf(g);
- const cu=c.map(plainOf).filter(x=>x.off!==true).sort((a,b)=>tms(b.at)-tms(a.at)).map(x=>({id:x.id,name:String(x.n||''),phone:String(x.ph||''),email:String(x.em||'')}));
- const pk=p.map(plainOf).sort((a,b)=>tms(a.at)-tms(b.at)).map(x=>({id:x.id,custId:String(x.c||''),type:String(x.t||''),tn:String(x.tn||''),start:d10(x.start),expiry:d10(x.exp),price:(+x.price||0)/100,balance:(+x.bal||0)/100,wipedAmount:(+x.wiped||0)/100,wipedOn:d10(x.wipedOn)}));
+ const ca=c.map(plainOf),offc=ca.filter(x=>x.off===true).sort((a,b)=>tms(b.offAt)-tms(a.offAt)).map(x=>({id:x.id,name:String(x.n||''),offB:String(x.offB||''),offAt:+x.offAt||0})),offI=new Set(offc.map(x=>x.id));/* 2.12: מחיקה רכה – הלקוח, החבילות והפעולות שלו מוסתרים (לא נמחקים); שחזור בלשונית גיבוי */
+ const cu=ca.filter(x=>x.off!==true).sort((a,b)=>tms(b.at)-tms(a.at)).map(x=>({id:x.id,name:String(x.n||''),phone:String(x.ph||''),email:String(x.em||'')}));
+ const pk=p.map(plainOf).filter(x=>!offI.has(String(x.c||''))).sort((a,b)=>tms(a.at)-tms(b.at)).map(x=>({id:x.id,custId:String(x.c||''),type:String(x.t||''),tn:String(x.tn||''),start:d10(x.start),expiry:d10(x.exp),price:(+x.price||0)/100,balance:(+x.bal||0)/100,wipedAmount:(+x.wiped||0)/100,wipedOn:d10(x.wipedOn)}));
  pk.forEach(x=>{if(!cf.types[x.type])cf.types[x.type]={n:x.tn||'?',price:x.price,pay:1,c:null,b:null,col:'#9aa0a6',papers:[{k:'reg',n:'נייר רגיל',p:0}],_gone:1}});/* סוג שנמחק מהמחירון (לא אמור לקרות – השרת חוסם) – רק לתצוגה */
- const lg=l.map(plainOf).filter(x=>x.k==='use').sort((a,b)=>tms(b.at)-tms(a.at)).map(x=>({id:x.id,packId:String(x.p||''),date:isoL(tms(x.at)),
+ const pkI=new Set(pk.map(x=>x.id)),hidP=new Set(p.map(x=>H.idOf(x)).filter(id=>!pkI.has(id)));
+ const lg=l.map(plainOf).filter(x=>x.k==='use'&&!hidP.has(String(x.p||''))).sort((a,b)=>tms(b.at)-tms(a.at)).map(x=>({id:x.id,packId:String(x.p||''),date:isoL(tms(x.at)),
   size:x.act?String(x.actName||'פעילות')+(x.size==='A3'?' A3':''):String(x.size||''),mode:x.act?'a':String(x.mode||''),paper:x.act?'':String(x.paper||'reg'),pn:String(x.pn||''),act:String(x.act||''),
   pq:+x.pq||0,qty:+x.qty||0,cost:(+x.cost||0)/100,note:(String(x.note||'')+itTagOf(x)).trim(),void:x.void===true}));
- S={cust:cu,packs:pk,log:lg,items:cf.items,types:cf.types};PK=S.types;ST.ok=1;ST.err='';ST.at=Date.now()}
+ S={cust:cu,packs:pk,log:lg,items:cf.items,types:cf.types,offCust:offc};PK=S.types;ST.ok=1;ST.err='';ST.at=Date.now()}
 async function boot(){if(!H){ST.err='open';render();return}
  try{await reload()}catch(e){ST.err=e&&e.code===403?'no':(e&&e.offline?'off':'load')}render()}
 /* פעולה בשרת: SP.api (sp.js) – reqId לפעולות כסף, חסימת לחיצה כפולה, אין חיבור. אחרי הצלחה – טעינה מחדש מהשרת */
@@ -259,7 +261,7 @@ function vPacks(){
  const cards=[...S.packs].sort((a,b)=>a.expiry<b.expiry?-1:1).map(p=>{const[s,c]=pkStatus(p),P=PK[p.type],pct=Math.max(0,Math.min(100,p.balance/p.price*100));
  return`<div class="pc" style="--c:${P.col}"><div class="row" style="justify-content:space-between;align-items:center"><b>${esc(cust(p.custId)?.name||'?')}</b><span class="tag ${c}">${s}</span></div>
  <div class="mu">${P.n}</div><div class="big">${m(p.balance)}</div><div class="bar"><i style="width:${pct}%;background:${P.col}"></i></div>
- <div class="mu">מתוך ${m(p.price)} · תוקף עד ${p.expiry} (${daysLeft(p.expiry)} ימים)</div>${p.wipedAmount?`<div class="mu" style="color:var(--er)">היתרה (${m(p.wipedAmount)}) נמחקה בתום התוקף</div>`:''}${p.forfeited?`<div class="mu" style="color:var(--er)">פקעה יתרה של ${m(p.forfeited)} בתאריך ${p.forfeitedOn}</div>`:''}<div class="acts">${sendBtns(p)}<button class="btn g" data-a="rep" data-id="${p.custId}">📄 דו״ח</button></div><div class="acts" style="align-items:center;border-top:1px solid var(--bd);padding-top:10px"><span class="mu">בעלים:</span><select data-own="${p.id}" style="flex:1;min-width:120px;padding:7px">${S.cust.map(c=>`<option value="${c.id}" ${c.id==p.custId?'selected':''}>${esc(c.name)}</option>`).join('')}</select><button class="btn g" data-a="chown" data-id="${p.id}">העבר חבילה</button></div></div>`}).join('');
+ <div class="mu">מתוך ${m(p.price)} · תוקף עד ${p.expiry} (${daysLeft(p.expiry)} ימים)</div>${p.wipedAmount?`<div class="mu" style="color:var(--er)">היתרה (${m(p.wipedAmount)}) נמחקה בתום התוקף</div>`:''}${p.forfeited?`<div class="mu" style="color:var(--er)">פקעה יתרה של ${m(p.forfeited)} בתאריך ${p.forfeitedOn}</div>`:''}<div class="acts">${sendBtns(p)}<button class="btn g" data-a="rep" data-id="${p.custId}">📄 דו״ח</button></div><div class="acts" style="align-items:center;border-top:1px solid var(--bd);padding-top:10px"><span class="mu">בעלים:</span><select data-own="${p.id}" style="flex:1;min-width:120px;padding:7px">${S.cust.map(c=>`<option value="${c.id}" ${c.id==p.custId?'selected':''}>${esc(c.name)}</option>`).join('')}</select><button class="btn g" data-a="chown" data-id="${p.id}">העבר חבילה</button></div>${isMgr()&&!p.wipedAmount&&daysLeft(p.expiry)>=0?`<div class="acts" style="align-items:center"><span class="mu">תאריך רכישה:</span><input type="date" data-pst="${p.id}" value="${esc(p.start)}" style="flex:1;min-width:120px;padding:7px"><button class="btn g" data-a="chstart" data-id="${p.id}">עדכן תאריך</button></div>`:''}</div>`}).join('');
  return renewList()+sell+(cards?`<div class="grid">${cards}</div>`:'')}
 function sellInfo(){
  const s=$('#st');if(!s)return;const P=PK[s.value],t=P.price*(1+VAT);
@@ -413,9 +415,13 @@ function vBak(){
  <div class="row" style="margin-top:10px"><button class="btn pk" data-a="doImport">ייבא</button><button class="btn g" data-a="tpl" data-k="c">⬇️ תבנית לקוחות</button><button class="btn g" data-a="tpl" data-k="p">⬇️ תבנית חבילות</button></div>
  ${sel.impres?`<div class="prev">${sel.impres}</div>`:''}
  <p class="mu" style="margin-top:10px">בחבילות: סוג החבילה נקבע לפי השם (למשל "בסיס A4"). התאריך בפורמט 31/12/2026 או 2026-12-31, ותוקף של 5 שנים יחושב ממנו. היתרה ריקה = יתרה מלאה. לקוח שלא קיים ייווצר אוטומטית. לקוח עם אותו שם או טלפון לא ייווצר פעמיים.</p></div>
- <div class="card" style="border-top:5px solid var(--er)"><h2>🗑️ מחיקת נתונים</h2><p class="mu">מוחק את כל הלקוחות, החבילות שנרכשו ויומן הפעולות. סוגי החבילות, המחירים והמוצרים נשארים. הפעולה אינה הפיכה, ולכן מומלץ לייצא גיבוי לפני.</p>
- <button class="btn g d" data-a="wipe">מחק את כל הלקוחות והחבילות</button></div>${acctCard()}`;
+ <div class="card" style="border-top:5px solid var(--er)"><h2>🗑️ מחיקת נתונים</h2><p class="mu">מוחק את כל הלקוחות (למנהל בלבד). זו מחיקה רכה: הלקוחות, החבילות שלהם ויומן הפעולות מוסתרים מכל המסכים, אבל נשמרים בשרת ואפשר לשחזר אותם כאן. סוגי החבילות, המחירים והמוצרים נשארים.</p>
+ <button class="btn g d" data-a="wipe">מחק את כל הלקוחות</button>${offList()}</div>${acctCard()}`;
 }
+/* 2.12: לקוחות שנמחקו (מחיקה רכה) – שחזור לקוח, או כל מי שנמחק יחד ב"מחק את כל הלקוחות" האחרון */
+const isMgr=()=>!!(H&&H.me&&H.me().mgr);
+function offList(){const L=S.offCust||[];if(!L.length)return'';const b=(L.find(x=>x.offB)||{}).offB,nb=b?L.filter(x=>x.offB===b).length:0;
+ return`<h3 style="margin:16px 0 6px">לקוחות שנמחקו (${L.length})</h3>${nb>1?`<button class="btn g" data-a="undelAll" data-b="${esc(b)}">↩️ שחזור כל ${nb} הלקוחות שנמחקו יחד</button>`:''}${L.slice(0,200).map(c=>`<div class="item"><div><b>${esc(c.name)}</b>${c.offAt?`<div class="mu">נמחק ${esc(isoL(c.offAt).slice(0,10))}</div>`:''}</div><button class="btn g" data-a="undel" data-id="${esc(c.id)}">↩️ שחזור</button></div>`).join('')}`}
 /* תוספת לאפליקציה המחוברת: מי מחובר, התנתקות, ולמנהל־על – מעבר לעסק אחר עם ספיישל פרינט */
 function acctCard(){const u=H&&H.me?H.me():{};
  return`<div class="card"><h2>👤 החשבון שלי</h2><p class="mu">${esc(u.email||'')}${u.biz?' · '+esc(u.biz):''}</p><div class="row">${u.sa?'<button class="btn g" data-a="bizPick">החלפת עסק</button>':''}<button class="btn g d" data-a="logout">התנתקות</button></div></div>`}
@@ -627,7 +633,7 @@ function vTypes(){
  <button class="btn g d" data-a="delT" data-id="${k}">מחק סוג</button></div>
  <div style="margin-top:12px"><b>סוגי נייר ותוספת מחיר לדף</b>${(P.papers||[]).map((x,i)=>`<div class="item"><div class="in"><input value="${esc(x.n)}" data-pk="${k}" data-pi="${i}" data-pg="n" ${x.k==='reg'?'disabled':''}><input type="number" step="any" min="0" value="${x.p}" data-pk="${k}" data-pi="${i}" data-pg="p" title="A4" ${x.k==='reg'?'disabled':''}><input type="number" step="any" min="0" value="${x.a3??''}" placeholder="A3 (ריק = כפול)" data-pk="${k}" data-pi="${i}" data-pg="a3" ${x.k==='reg'?'disabled':''}><label style="flex:0 0 auto;min-width:0;flex-direction:row;align-items:center;gap:4px"><input type="checkbox" style="width:auto" data-pk="${k}" data-pi="${i}" data-pg="h" ${x.h?'checked':''} ${x.k==='reg'?'disabled':''}>כבד</label></div>${x.k==='reg'?'':`<button class="btn g d" data-a="delPap" data-id="${k}" data-i="${i}">מחק</button>`}</div>`).join('')}
  <button class="btn g" style="margin-top:8px" data-a="addPap" data-id="${k}">➕ הוסף סוג נייר</button></div></div>`).join('');
- return`${itemsSection()}<div class="card"><h2>➕ סוג חבילה חדש</h2><div class="row" id="addt">
+ return`${logoCard()}${itemsSection()}<div class="card"><h2>➕ סוג חבילה חדש</h2><div class="row" id="addt">
  <label style="flex:2">שם<input id="tn" placeholder="למשל: חבילת מודעות A4"></label>
  <label>מחיר (ללא מע״מ)<input id="tp" type="number" step="any"></label>
  <label>תשלומים<input id="ty" type="number" value="10"></label>
@@ -636,6 +642,15 @@ function vTypes(){
  <button class="btn" data-a="addT">הוסף סוג חבילה</button></div>
  <p class="mu">הערה: A3 מחושב כפול מ־A4 אלא אם הוגדר מחיר A3 מפורש. שינוי מחיר משפיע רק על מכירות חדשות ועל חישובי הדפסה, ולא על יתרות קיימות.</p></div>`+rows;
 }
+/* 2.12: לוגו העסק (מנהל) – אותו מיתוג של האפליקציה (b/{bizId}/brand/logo). מוצג בכותרת במקום העיגול */
+function logoCard(){if(!isMgr())return'';const u=H.logo();
+ return`<div class="card"><h2>🏷️ לוגו העסק</h2><p class="mu">הלוגו מוצג בראש האפליקציה ובאתר, במקום הסמל הצבעוני. קובץ PNG, JPEG או WEBP.</p><div class="row" style="align-items:center">${u?`<img src="${esc(u)}" alt="הלוגו הנוכחי" style="width:42px;height:42px;object-fit:contain;border-radius:12px;border:1px solid var(--bd);background:#fff">`:''}<label>${u?'החלפת הלוגו':'העלאת לוגו'}<input type="file" id="lgf" accept="image/png,image/jpeg,image/webp"></label>${u?'<button class="btn g d" data-a="lgDel">הסר לוגו</button>':''}</div></div>`}
+let LGU='-';
+function logoUp(){const u=H&&H.logo?H.logo():'';if(u===LGU)return;LGU=u;const e=document.querySelector('header .logo');if(!e)return;
+ if(u){e.style.background='#fff url("'+u.replace(/["\\]/g,'')+'") center/contain no-repeat';e.style.border='1px solid var(--bd)';e.innerHTML=''}else{e.style.background='';e.style.border='';e.innerHTML='<i></i>'}}
+async function logoDo(f){if(ST.busy){toast('פעולה קודמת עדיין מתבצעת',false);return}ST.busy=1;toast(f?'מעלה את הלוגו…':'מסיר את הלוגו…');
+ try{await H.logoSet(f);for(let i=0;i<20&&!!H.logo()!==!!f;i++)await new Promise(r=>setTimeout(r,250));LGU='-';logoUp();render();toast(f?'הלוגו נשמר':'הלוגו הוסר')}
+ catch(e){toast(String(e&&e.message||'שמירת הלוגו נכשלה'),false)}finally{ST.busy=0}}
 async function repPdf(c,pre='דוח-'){
  const r=$('#report');if(!r)throw new Error('noreport');
  if(!(await need('h2p')))throw new Error('nolib');
@@ -670,8 +685,9 @@ async function sendVia(kind){
  const closeWin=()=>{try{win&&win.close()}catch(e){}};
  try{
   const {blob,fn}=await repPdf({name:x.name},x.pre);
+  if(H&&H.share&&await H.share(fn,blob,x.title,x.text)){closeWin();return}/* 2.12: בטלפון – חלון השיתוף של המכשיר: Gmail / וואטסאפ מצרפים את ה-PDF עם הטקסט */
   const file=new File([blob],fn,{type:'application/pdf'});
-  if(navigator.canShare&&navigator.canShare({files:[file]})){
+  if(!H&&navigator.canShare&&navigator.canShare({files:[file]})){
    try{await navigator.share({files:[file],title:x.title,text:x.text});closeWin();return}
    catch(e){if(e&&e.name==='AbortError'){closeWin();return}}
   }
@@ -813,10 +829,23 @@ const act={
   const n=$('#qn').value.trim();if(!n){toast('יש להזין שם לקוח',false);$('#qn').focus();return}
   const r=await srv(A=>A.cust({n,ph:$('#qp').value.trim(),em:$('#qe').value.trim()}));if(!r)return;q='';render();toast(`הלקוח "${n}" נוסף`);
  },
- async delC(d){
-  if(S.packs.some(p=>p.custId==d.id)){toast('לא ניתן למחוק לקוח שיש לו חבילות',false);return}
-  const r=await srv(A=>A.cust({id:d.id,off:true}));if(!r)return;render();toast('הלקוח נמחק');
+ async delC(d){const c=cust(d.id);if(!c)return;
+  if(!isMgr()){toast('מחיקת לקוח – למנהל בלבד',false);return}
+  const ps=S.packs.filter(p=>p.custId==c.id),bal=ps.reduce((a,p)=>a+p.balance,0);
+  if(!confirm(`למחוק את הלקוח "${c.name}"?`+(ps.length?`\nיש לו ${ps.length} חבילות (יתרה ${m(bal)}). החבילות, היתרות והיומן לא נמחקים – הם רק מוסתרים, ואפשר לשחזר את הלקוח בלשונית "גיבוי".`:`\nאפשר לשחזר אותו בלשונית "גיבוי".`)))return;
+  if(!confirm(`אישור אחרון: למחוק את "${c.name}"?`))return;
+  const r=await srv(A=>A.cust({id:c.id,off:true}));if(!r)return;render();toast('הלקוח נמחק. אפשר לשחזר בלשונית "גיבוי"');
  },
+ async undel(d){const c=(S.offCust||[]).find(x=>x.id===d.id);if(!c)return;
+  const r=await srv(A=>A.undel({id:c.id}));if(!r)return;render();toast(`הלקוח "${c.name}" שוחזר`)},
+ async undelAll(d){if(!d.b||!confirm('לשחזר את כל הלקוחות שנמחקו יחד?'))return;
+  const r=await srv(A=>A.undel({batch:d.b}));if(!r)return;render();toast(`שוחזרו ${+r.n||0} לקוחות`)},
+ async chstart(d){const p=pack(d.id),i=document.querySelector(`[data-pst="${d.id}"]`);if(!p||!i)return;const v=i.value;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v)){toast('בחר תאריך',false);return}if(v===p.start){toast('זה כבר תאריך הרכישה',false);return}
+  const ex=addYears(v,YEARS);if(daysLeft(ex)<0){toast('בתאריך הזה התוקף כבר עבר',false);i.value=p.start;return}
+  if(!confirm(`לשנות את תאריך הרכישה של החבילה (${cust(p.custId)?.name||''}) מ־${p.start} ל־${v}?\nהתוקף יחושב מחדש: עד ${ex}. היתרה והמחיר לא משתנים.`)){i.value=p.start;return}
+  const r=await srv(A=>A.adj({p:p.id,start:v}));if(!r){render();return}render();toast('תאריך הרכישה עודכן. תוקף עד '+(r.exp||ex))},
+ lgDel(){if(confirm('להסיר את הלוגו? יוצג שוב הסמל הצבעוני.'))logoDo(null)},
  sellFor(d){sel.cust=d.id;tab='packs';render();window.scrollTo(0,0)},
  async doSell(){
   const c=$('#sc').value,t=$('#st').value,d=$('#sd').value||today();
@@ -858,8 +887,12 @@ const act={
   if(r.err.length)h+=`<div style="color:var(--er);margin-top:6px;font-weight:600">${r.err.length} שורות לא יובאו:<br>${r.err.slice(0,15).map(esc).join('<br>')}${r.err.length>15?'<br>...':''}</div>`;
   sel.impres=h;render();toast(`יובאו ${r.added} ${mode==='c'?'לקוחות':'חבילות'}`,r.added>0);
  },
- wipe(){
-  toast('מחיקת כל הנתונים אינה זמינה באפליקציה המחוברת לשרת. לא נמחק דבר.',false);/* אין פעולה מקבילה בשרת (בכוונה) */
+ async wipe(){/* 2.12: מחיקה רכה של כל הלקוחות (spCust delAll) – מנהל בלבד, אישור כפול. החבילות, היתרות והיומן נשמרים; שחזור – למטה */
+  if(!isMgr()){toast('מחיקת כל הלקוחות – למנהל בלבד',false);return}
+  const n=S.cust.length;if(!n){toast('אין לקוחות למחיקה',false);return}
+  if(!confirm(`למחוק את כל ${n} הלקוחות?\nזו מחיקה רכה: החבילות, היתרות ויומן הפעולות נשמרים בשרת, ואפשר לשחזר את כולם בלשונית הזו.`))return;
+  if(!confirm(`אישור אחרון: למחוק את כל ${n} הלקוחות?`))return;
+  const r=await srv(A=>A.custAll());if(!r)return;render();toast(`נמחקו ${+r.n||0} לקוחות. אפשר לשחזר למטה`);
  },
  async xl(){
   const sh=xlData(),base='ספיישל-פרינט-נתונים-'+today();
@@ -906,6 +939,7 @@ document.addEventListener('change',e=>{
  else if(t.id==='plcs'){const v=t.value.trim(),cc=S.cust.find(x=>x.name===v)||(v&&S.cust.find(x=>x.name.includes(v)));sel.plc=cc?cc.id:null;render()}
  else if(t.id==='pld'){sel.pld=t.value;render()}
  else if(t.id==='st')sellInfo();
+ else if(t.id==='lgf'&&t.files[0]){const f=t.files[0];t.value='';logoDo(f)}
  else if(t.id==='impf'&&t.files[0]){const f=t.files[0],r=new FileReader();r.onload=()=>{let tx=String(r.result||'');if(tx.includes('\uFFFD')){const r2=new FileReader();r2.onload=()=>{$('#impt').value=String(r2.result||'');toast('הקובץ נטען – לחץ "ייבא"')};r2.readAsText(f,'windows-1255')}else{$('#impt').value=tx;toast('הקובץ נטען – לחץ "ייבא"')}};r.readAsText(f)}
  else if(t.id==='imp'&&t.files[0]){const r=new FileReader();r.onload=async()=>{const B=H&&H.SPBK();let x=null;try{const d=JSON.parse(r.result);x=B&&(B.pick(d)||(B.ok(d)?d:null))}catch(e){}t.value='';
   if(!x){toast('קובץ לא תקין',false);return}/* גיבוי של האפליקציה (spx). קובץ הגיבוי הישן של הדפדפן (cust/packs/log) לא נתמך – דרך "ייבוא נתונים" */
@@ -915,7 +949,7 @@ document.addEventListener('change',e=>{
   catch(e){toast(String(e&&e.message||'השחזור נכשל'),false)}finally{ST.busy=0}};r.readAsText(t.files[0])}
  else if(t.closest&&t.closest('#pf'))prevCost();
 });
-render();boot();
+render();boot();setInterval(logoUp,1500);
 /* רענון מהשרת (פעולות של משתמשים אחרים): בחזרה לאפליקציה, וכל דקה – רק במסכים בלי טופס פתוח ובלי הקלדה */
 const typing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))};
 async function refresh(){if(!ST.ok||ST.busy||document.hidden||typing()||!['home','packs','log','stats','cust'].includes(tab)||(tab==='home'&&sel.sellT)||(tab==='cust'&&q))return;

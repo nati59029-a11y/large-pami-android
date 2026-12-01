@@ -12,13 +12,28 @@ const nat=()=>{try{return typeof isNat==='function'&&!!isNat()}catch(e){return f
 const openExt=u=>{if(!/^(https:|mailto:|tel:)/.test(String(u)))return;try{if(nat())window.open(u,'_system');else window.open(u,'_blank','noopener')}catch(e){}};
 const sa=()=>!!(SY&&SY.sa);
 window.SPAPP={
- fsx:(p,o,r)=>fsx(p,o,r),fvj:v=>fvj(v),idOf:d=>idOf(d),fnCall:(n,d)=>fnCall(n,d),
+ fsx:(p,o,r)=>fsx(p,o,r),fvj:v=>fvj(v),idOf:d=>idOf(d),fnCall:(n,d)=>window.SP&&SP.fn?SP.fn(n,d):fnCall(n,d),
  api:()=>window.SP&&window.SP.api,SpCalc:()=>window.SpCalc,SPBK:()=>window.SPBK||null,
  native:nat,openExt,saveFile:(n,d,t)=>saveFile(n,d,t),
- me:()=>({email:String(SY&&SY.email||''),biz:String((SY&&SY.biz&&SY.biz.name)||''),sa:sa()}),
+ me:()=>({email:String(SY&&SY.email||''),biz:String((SY&&SY.biz&&SY.biz.name)||''),sa:sa(),mgr:!!(window.SP&&SP.mgr&&SP.mgr())}),
+ /* 2.12.2026: לוגו העסק (מיתוג b/{bizId}/brand/logo, נטען ע"י bzLogo של האפליקציה) – כתובת blob או '' */
+ logo:()=>{try{return document.documentElement.hasAttribute('data-bzl')&&typeof BZLG==='string'?BZLG:''}catch(e){return''}},
+ /* העלאת לוגו (מנהל): מוקטן ל-512px לכל היותר, נשלח ל-spLogo, ומיתוג העסק בזיכרון מתעדכן (bzLogo טוען מחדש). file=null – הסרת הלוגו */
+ logoSet:async file=>{let d={op:'clear'};if(file){const b=await logoSmall(file);const u=new Uint8Array(await b.arrayBuffer());let x='';for(let i=0;i<u.length;i+=8192)x+=String.fromCharCode.apply(null,u.subarray(i,i+8192));d={op:'set',type:b.type,img:btoa(x)}}
+  const r=await (window.SP&&SP.fn?SP.fn('spLogo',d):fnCall('spLogo',d)),B=r&&r.brand&&typeof r.brand==='object'?r.brand:null;if(B&&SY.biz){SY.biz=Object.assign({},SY.biz,{brand:B});try{syS()}catch(e){}try{bzLogo()}catch(e){}}return r},
+ /* שיתוף קובץ (דו"ח PDF) עם טקסט: בטלפון – חלון השיתוף של המכשיר (Gmail / וואטסאפ מצרפים את הקובץ); בדפדפן – Web Share אם יש. false = לא זמין */
+ share:async(name,blob,title,text)=>{const C=window.Capacitor;
+  if(nat()&&C&&C.Plugins&&C.Plugins.Filesystem&&C.Plugins.Share){const u=new Uint8Array(await blob.arrayBuffer());let x='';for(let i=0;i<u.length;i+=8192)x+=String.fromCharCode.apply(null,u.subarray(i,i+8192));
+   const f=await C.Plugins.Filesystem.writeFile({path:String(name).replace(/[\\/:*?"<>|]+/g,'-'),data:btoa(x),directory:'CACHE'});
+   try{await C.Plugins.Share.share({title:title||name,text:text||'',files:[f.uri],dialogTitle:'שליחת הדו״ח'})}catch(e){if(/cancel/i.test(String(e&&e.message)))return true;throw e}return true}
+  try{const fl=new File([blob],name,{type:blob.type||'application/pdf'});if(navigator.canShare&&navigator.canShare({files:[fl]})){try{await navigator.share({files:[fl],title:title||name,text:text||''})}catch(e){if(e&&e.name==='AbortError')return true;return false}return true}}catch(e){}
+  return false},
  logout:()=>{try{ACT.syOut()}catch(e){}},
  pick:()=>{PK.force=1;PK.L=null;show('pick')}
 };
+function logoSmall(f){return new Promise((ok,no)=>{if(!f||!/^image\/(png|jpeg|webp)$/.test(f.type))return no(new Error('הלוגו חייב להיות תמונה מסוג PNG, JPEG או WEBP'));
+ const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{try{const z=512,r=Math.min(1,z/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*r));c.height=Math.max(1,Math.round(im.height*r));c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);
+  c.toBlob(b=>{if(b&&b.size<=900000)return ok(b);c.toBlob(j=>j&&j.size<=1048576?ok(j):no(new Error('הלוגו גדול מדי')),'image/jpeg',0.9)},'image/png')}catch(e){URL.revokeObjectURL(u);no(e)}};im.onerror=()=>{URL.revokeObjectURL(u);no(new Error('התמונה לא נפתחה'))};im.src=u})}
 const st=document.createElement('style');
 st.textContent='#spapp{position:fixed;left:0;right:0;top:0;bottom:0;z-index:2147483000;background:#f2f4f8;display:none;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);box-sizing:border-box}'
 +'@media (prefers-color-scheme:dark){#spapp{background:#0f1115}}#spapp.on{display:block}#spapp iframe{border:0;width:100%;height:100%;display:block;background:transparent}'
