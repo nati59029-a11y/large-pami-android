@@ -29,6 +29,29 @@ for(const W of ["www","android/app/src/main/assets/public"]){if(!fs.existsSync(W
  sub(W+"/index.html","/releases/download/latest/large-pami.apk`","/releases/download/business-latest/business.apk`")}
 console.log("BUSINESS APP:",pkg,nm);
 '
+# 1.12.2026: "sp" = אפליקציית ספיישל פרינט: applicationId com.largepami.finance.sp, השם "ספיישל פרינט", סמל CMYK (brands/sp/logo.png).
+# window.LP_APP='sp' – אחרי הכניסה רק מסכי ספיישל פרינט (sp-app-host.js + sp-app.html). release sp-latest / sp.apk, Storage app_releases/sp/.
+# "sp" (2 אותיות) לא יכול להיות bizId (3–30 תווים), ולכן לא מתנגש בעסק.
+elif [ "$B" = "sp" ]; then
+python3 scripts/biz-icons.py brands/sp/logo.png android/app/src/main/res www/biz-logo.png
+node -e '
+const fs=require("fs"),nm="ספיישל פרינט",pkg="com.largepami.finance.sp",old=JSON.parse(fs.readFileSync("capacitor.config.json","utf8")).appName;
+const sub=(f,from,to)=>{const t=fs.readFileSync(f,"utf8"),n=t.split(from).length-1;if(n!==1){console.error("::error::sp app: expected 1 match in "+f+", found "+n+": "+from);process.exit(1)}fs.writeFileSync(f,t.replace(from,()=>to))};
+sub("android/app/build.gradle","applicationId \"com.largepami.finance\"","applicationId \""+pkg+"\"");
+const S="android/app/src/main/res/values/strings.xml";
+sub(S,"<string name=\"app_name\">"+old+"</string>","<string name=\"app_name\">"+nm+"</string>");
+sub(S,"<string name=\"title_activity_main\">"+old+"</string>","<string name=\"title_activity_main\">"+nm+"</string>");
+const logo="data:image/png;base64,"+fs.readFileSync("www/biz-logo.png").toString("base64");
+fs.writeFileSync("www/biz-default.js","/* נכתב בבנייה (scripts/make-biz-app.sh sp) */\nwindow.LP_BIZ="+JSON.stringify({id:"sp",name:nm,logo})+";\nwindow.LP_APP=\x27sp\x27;\n");
+for(const W of ["www","android/app/src/main/assets/public"]){if(!fs.existsSync(W+"/index.html"))continue;
+ if(W!=="www")fs.copyFileSync("www/biz-default.js",W+"/biz-default.js");
+ sub(W+"/index.html","<script src=\"orders/site-backend.js\"></script>\n","<script src=\"orders/site-backend.js\"></script>\n<script src=\"biz-default.js\"></script>\n");
+ sub(W+"/index.html","<title>לארג׳ פעמי</title>","<title>"+nm+"</title>");
+ sub(W+"/index.html","const UPD_DIR=\x27app_releases/latest/\x27;","const UPD_DIR=\x27app_releases/sp/\x27;");
+ sub(W+"/index.html","/releases/tags/latest`","/releases/tags/sp-latest`");
+ sub(W+"/index.html","/releases/download/latest/large-pami.apk`","/releases/download/sp-latest/sp.apk`")}
+console.log("SP APP:",pkg,nm);
+'
 else
 echo "$B" | grep -Eq '^[a-z0-9-]{3,30}$' || { echo "::error::biz app: bad bizId '$B'"; exit 1; }
 [ "$B" != "largpeami" ] || { echo "::error::biz app: largpeami is the regular app"; exit 1; }
