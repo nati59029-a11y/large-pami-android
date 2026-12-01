@@ -527,11 +527,13 @@ function secOf(v) {
   return v.rule != null ? { in: v.in, rule: v.rule } : { in: v.in };
 }
 
-// ---------- arIssue({ reqId, ord, t?, vm?, alloc?, skipAlloc? }) ----------
+// ---------- arIssue({ reqId, ord, t?, vm?, alloc?, skipAlloc?, billTo?:{name,bn?,addr?} }) ----------
+// billTo: חד-פעמי – החשבונית יוצאת על שם אחר (שם/ח.פ/כתובת במסמך בלבד). החוב והכרטיס נשארים של הלקוח המקורי, הכרטיס לא משתנה.
 async function arIssue(request) {
   const w = await OC.who(request);
   const input = inputObject(request);
-  onlyKeys(input, ['reqId', 'ord', 't', 'vm', 'alloc', 'skipAlloc']);
+  onlyKeys(input, ['reqId', 'ord', 't', 'vm', 'alloc', 'skipAlloc', 'billTo']);
+  const billTo = billToOf(input.billTo);
   const reqId = reqIdOf(input);
   const ordId = idOf(input.ord, 'הזמנה');
   if (input.t != null && input.t !== 'inv' && input.t !== 'ir') throw bad('bad-type', 'סוג מסמך: חשבונית מס או חשבונית מס קבלה');
@@ -579,6 +581,7 @@ async function arIssue(request) {
     } else if (input.alloc) ob.body.alloc = input.alloc;
     if (t === 'ir') ob.body.pay = ARD.payOf(d.paid);
     ob.body.req = reqId;
+    if (billTo) { ob.body.custSnap = Object.assign({}, ob.body.custSnap || {}, billTo); ob.body.billTo = true; }
     const r = B.issue(t, ob.body);
     if (t === 'inv') B.offset(r, open);
     B.flush();
@@ -703,6 +706,18 @@ function dirPay(v) {
   if (v.last4 != null && v.last4 !== '') { if (typeof v.last4 !== 'string' || !/^\d{4}$/.test(v.last4)) throw bad('bad-last4', '4 ספרות'); p.last4 = v.last4; }
   if (v.conf != null && v.conf !== '') { if (typeof v.conf !== 'string' || !/^[0-9A-Za-z-]{1,20}$/.test(v.conf)) throw bad('bad-conf', 'מספר אישור / אסמכתא: ספרות ואותיות, עד 20'); p.conf = v.conf; }
   return p;
+}
+// על שם אחר (חד-פעמי): שם חובה, ח.פ/ע.מ 9 ספרות (לא חובה), כתובת (לא חובה)
+function billToOf(v) {
+  if (v == null || v === '') return null;
+  if (typeof v !== 'object' || Array.isArray(v)) throw bad('bad-billto', 'פרטי "על שם" לא תקינים');
+  onlyKeys(v, ['name', 'bn', 'addr'], 'על שם');
+  const name = typeof v.name === 'string' ? v.name.trim() : '';
+  if (!name || name.length > 120) throw bad('bad-billto', 'שם על החשבונית: חובה, עד 120 תווים');
+  const bn = typeof v.bn === 'string' ? v.bn.trim() : '';
+  if (bn && !/^\d{9}$/.test(bn)) throw bad('bad-billto', 'ח.פ / ע.מ: 9 ספרות');
+  const addr = typeof v.addr === 'string' ? v.addr.trim().slice(0, 160) : '';
+  return { name, bn, addr };
 }
 async function docDirect(w, input) {
   mgr(w);
