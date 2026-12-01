@@ -84,7 +84,7 @@ async function aiPlan(db, xs, o) {
         + (o.prev ? '\n<<התוכנית הקודמת (מהמערכת)>>\n' + String(o.prev).slice(0, small ? 600 : 1500) : '');
     };
     r = await AI.chatRetry({ tier: 'fast', system: TH_SYS, turns: [{ role: 'u', text: mk(false) }], tools: TH_DECL, timeoutMs: AI_T.call },
-      () => ({ turns: [{ role: 'u', text: mk(true) }], timeoutMs: AI_T.retry }), o.tag || 'thPlan', o.ai);
+      () => ({ turns: [{ role: 'u', text: mk(true) }], timeoutMs: AI_T.retry }), o.tag || 'thPlan', o.ai, { dl: o.dl }); // dl – מועד הסיום של mailWork (סבב בדיקה 1)
   } catch (e) { await C.settle(db, '_mail', mt, -mt.reserved, false).catch(() => {}); throw e; }
   await C.settle(db, '_mail', mt, AI.costMc('fast', r.usage || {}) - mt.reserved, false).catch(() => {});
   const out = { denied: [] };
@@ -287,7 +287,7 @@ const FORM_WHY = Object.freeze(Object.assign({}, require('./lib/sec-form-safe').
 async function plan(db, id, x, base, o) {
   const now = o.now;
   const th = Object.assign({}, base, { in: id, thr: x.thr || '', from: G.addrOf(x.from), name: x.name || '', auth: x.auth === true, files: x.files || [], fm: x.fm || null, qa: o.qa || [], url: WEB().pickUrl(x.text || '') });
-  const r = o.pre || await aiPlan(db, o.xs, { note: o.note, qa: o.qa, ai: o.ai, prev: o.prev, tag: o.op || 'thAuto' }); // o.pre – תשובת המודל שכבר התקבלה (כלל לקוח, שלב 5)
+  const r = o.pre || await aiPlan(db, o.xs, { note: o.note, qa: o.qa, ai: o.ai, prev: o.prev, tag: o.op || 'thAuto', dl: o.dl }); // o.pre – תשובת המודל שכבר התקבלה (כלל לקוח, שלב 5)
   if (r.saving) throw pre('saving', 'מצב חיסכון – הגעתם לתקרת העלות. אפשר לטפל במייל בעצמך.');
   // כלל לקוח (שלב 5): תיאור שורת החשבונית – הקבוע שהמנהל כתב בכלל (החלטת סבב 2), לא מה שהמודל הציע
   const own = o.by ? [o.note].concat((o.qa || []).map((v) => v && v.a)).filter((v) => typeof v === 'string').join('\n') : ''; // טקסט של בעל העסק בלבד
@@ -687,7 +687,7 @@ async function onReply(db, id, x, now, o) {
   // עם כל אותן בדיקות (ruleTry); תנאי שנכשל → לאישור עם הסיבה
   const m = v.rule && v.auto === true ? await ruleHit(db, x.from) : null;
   const rm = m && m.rule.id === v.rule && m.rule.cust === v.cust ? m : null;
-  const doc = await plan(db, d.id, os.data(), { at: v.at, cust: v.cust, idBy: v.idBy, doc: v.doc }, Object.assign({ note: v.note, by: '', now, qa: v.qa || [], prevVer: v.ver, xs: [os.data(), x], cur: id, hist, ai: o && o.ai },
+  const doc = await plan(db, d.id, os.data(), { at: v.at, cust: v.cust, idBy: v.idBy, doc: v.doc }, Object.assign({ note: v.note, by: '', now, qa: v.qa || [], prevVer: v.ver, xs: [os.data(), x], cur: id, hist, ai: o && o.ai, dl: o && o.dl },
     rm ? { fix: ruleFix(rm.rule, rm.card), rule: rm.rule.id } : {}));
   if (rm) { await ruleTry(db, d.id, x, doc, rm, now); return d.id; }
   await WA.notifyMgrs(db, 'thre|' + d.id + '|' + doc.ver, 'הלקוח ענה – התוכנית מוכנה לאישור', 'הלקוח ' + String(x.from || '').slice(0, 120) + ' ענה לשאלה של המזכירה. התוכנית עודכנה וממתינה לאישור שלך.', now).catch(() => {});
@@ -880,7 +880,7 @@ async function ruleRun(db, id, x, now, o) {
   const { rule, card } = m;
   if ((await db.doc('sec_th/' + id).get()).exists) return null; // המנהל כבר טיפל / טריגר אחר כבר תכנן
   const note = ruleNote(rule);
-  const r = await aiPlan(db, [x], { note, qa: [], ai: o && o.ai, tag: 'thRule' });
+  const r = await aiPlan(db, [x], { note, qa: [], ai: o && o.ai, tag: 'thRule', dl: o && o.dl });
   if (r.saving) return null;
   const acts = r.args && Array.isArray(r.args.acts) ? r.args.acts : [];
   if (!acts.includes('doc') && !acts.includes('askCust')) {

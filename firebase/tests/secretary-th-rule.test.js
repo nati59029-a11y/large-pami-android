@@ -440,3 +440,46 @@ describe('סבב 2 – השלמה: אחרי שאלה לבד, תשובת הלקו
     assert.ok((await notes()).some((v) => v.key === 'thre|' + f.x.id + '|2'));
   });
 });
+
+// סבב בדיקה 1 (1.12.2026, חריגת זמן): כלל לקוח (תכנון) ואחריו טיוטה – שתי הקריאות למודל חורגות מהזמן. כל ה-AI נגמר בתוך MW_T.ai,
+// השמירה מראש של העלות מתקזזת (mc = 0) ותקרת הטיוטות מוחזרת (dr.n = 0), בלי ניסיון שני כשאין זמן
+describe('(ז) מועד סיום ל-mailWork: תכנון + טיוטה חורגים מהזמן', () => {
+  let W0, T0;
+  before(() => { W0 = Object.assign({}, CORE.MW_T); T0 = Object.assign({}, TH.AI_T); });
+  after(() => { Object.assign(CORE.MW_T, W0); Object.assign(TH.AI_T, T0); GM.state.delayMs = 0; });
+  it('הכול בתוך המגבלה; עלות ותקרה משתחררות; אין מסמך ואין טיוטה', async () => {
+    await rule();
+    await put(`b/${A}/sec_cfg/mail_rep`, { cap: 5 });
+    Object.assign(CORE.MW_T, { ai: 6000 }); Object.assign(TH.AI_T, { call: 30000, retry: 25000 });
+    const x = await mail({ text: 'שלום, העברתי היום 1,170 ₪ בהעברה בנקאית. אשמח לחשבונית.' });
+    plan(PAY);
+    const S0 = GM.state.sec;
+    GM.state.sec = (b) => { const si = JSON.stringify(b.systemInstruction || ''); if (si.includes('MAIL-IN')) return { calls: [{ name: 'prepareReplyDraft', args: { text: 'תודה', cls: 'other' } }] }; return S0(b); };
+    GM.state.delayMs = 20000;
+    const n0 = GM.state.requests.filter((r) => r.kind === 'sec').length;
+    const t0 = Date.now();
+    let w;
+    try { w = await CORE.mailWork(A, x.id, {}); } finally { GM.state.delayMs = 0; }
+    const ms = Date.now() - t0;
+    assert.ok(ms < 6000 + 2500, 'בתוך המגבלה: ' + ms);
+    assert.equal(w.aw, 'err', JSON.stringify(w));
+    const L = GM.state.requests.filter((r) => r.kind === 'sec').slice(n0);
+    assert.equal(L.length, 1, 'רק קריאת התכנון יצאה; לא ניסיון שני ולא טיוטה כשאין זמן');
+    assert.equal((await docs()).length, 0); assert.equal(await get(`b/${A}/sec_draft/${x.id}`), null);
+    const u = await get(`b/${A}/sec_cfg/mail_use`);
+    assert.equal(((u || {}).dr || {}).n || 0, 0, 'תקרת הטיוטות הוחזרה');
+    const use = await get(`b/${A}/sec_cfg/use`);
+    assert.equal((use || {}).mc || 0, 0, 'השמירה מראש התקזזה: ' + JSON.stringify(use));
+  });
+  it('זמן מספיק לניסיון שני: התכנון חורג פעם אחת ומצליח בניסיון המקוצר', async () => {
+    await rule();
+    Object.assign(CORE.MW_T, { ai: 20000 }); Object.assign(TH.AI_T, { call: 1500, retry: 8000 });
+    const x = await mail({ text: 'שלום, העברתי היום 1,170 ₪ בהעברה בנקאית. אשמח לחשבונית.' });
+    plan(PAY);
+    const S0 = GM.state.sec; let k = 0;
+    GM.state.delayMs = 3000; GM.state.sec = (b) => { if (++k >= 1) GM.state.delayMs = 0; return S0(b); };
+    const w = await CORE.mailWork(A, x.id, {});
+    assert.equal(w.aw, 'th', JSON.stringify(w));
+    assert.equal(thReqs().length, 2);
+  });
+});

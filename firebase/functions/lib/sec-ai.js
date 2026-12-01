@@ -175,10 +175,25 @@ async function timedChat(o, tag, fn, n) {
     throw e;
   }
 }
-async function chatRetry(o, small, tag, fn) {
-  try { return await timedChat(o, tag, fn, 1); } catch (e) {
+// lim (סבב בדיקה 1): { dl – מועד סיום (ms) לכל קריאות ה-AI של הפעולה, margin (ברירת מחדל 2000), min (3000) }. כל קריאה – לכל היותר הזמן שנותר פחות margin;
+// נותר פחות מ-min – לא שולחים בכלל (ai-timeout מיד, בלי עלות), וכך גם הניסיון השני. בלי dl – כמו קודם
+const leftOf = (lim) => (lim && lim.dl ? lim.dl - Date.now() - (lim.margin == null ? 2000 : lim.margin) : Infinity);
+function late(tag, n) {
+  logger.warn('sec-ai: no time left', { tag, try: n });
+  const e = new HttpsError('deadline-exceeded', 'המזכירה לא זמינה כרגע. נסו שוב בעוד דקה.', { reason: 'ai-timeout' });
+  e.sent = 0;
+  return e;
+}
+async function chatRetry(o, small, tag, fn, lim) {
+  const MIN = (lim && lim.min) || 3000;
+  let l = leftOf(lim);
+  if (l < MIN) throw late(tag, 1);
+  try { return await timedChat(Object.assign({}, o, { timeoutMs: Math.min(o.timeoutMs || 45000, l) }), tag, fn, 1); } catch (e) {
     if (!isTimeout(e) || typeof small !== 'function') throw e;
+    l = leftOf(lim);
+    if (l < MIN) { logger.warn('sec-ai: no time for retry', { tag }); throw e; }
     const o2 = Object.assign({}, o, small(), { tier: 'fast' });
+    o2.timeoutMs = Math.min(o2.timeoutMs || 45000, l);
     return timedChat(o2, tag, fn, 2);
   }
 }

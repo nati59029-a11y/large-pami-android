@@ -936,7 +936,9 @@ async function secChat(request) {
     // 1.12.2026 (תיקון זמן תגובה): כל קריאה למודל – עם תקרת זמן שלא חוצה את CHAT_T.hard, ויומן שרת (בלי טקסט של המשתמש): סבב, מודל, זמן, טוקנים, סיבת סיום, גודל הבקשה
     const ai = async (o, round) => {
       const t1 = Date.now();
-      const tmo = Math.max(1000, Math.min(o.timeoutMs, now + CHAT_T.hard - t1));
+      // סבב בדיקה 1: פחות מ-3 שניות עד CHAT_T.hard – לא שולחים בכלל (קריאה כזו כמעט בטוח תיכשל): חריגת זמן מיד, בלי עלות
+      if (now + CHAT_T.hard - t1 < 3000) { logger.warn('secChat: no time left', { round, tier: o.tier }); const e = new HttpsError('deadline-exceeded', 'המזכירה לא זמינה כרגע. נסו שוב בעוד דקה.', { reason: 'ai-timeout' }); e.sent = 0; throw e; }
+      const tmo = Math.min(o.timeoutMs, now + CHAT_T.hard - t1);
       try {
         const r = await AI.chat(Object.assign({}, o, { timeoutMs: tmo }));
         logger.info('secChat: ai', { round, tier: o.tier, ms: Date.now() - t1, inTokens: r.usage.in, outTokens: r.usage.out, finishReason: r.finish || '', reqBytes: r.bytes || 0 });

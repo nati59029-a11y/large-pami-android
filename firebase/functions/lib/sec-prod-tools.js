@@ -118,7 +118,8 @@ async function byCat0(db, ids, pids, ctx) {
     }
   };
   for (let i = 0; i < ids.length && !cut; i += 30) { const ch = ids.slice(i, i + 30); await Promise.all([page('cat', ch), page('sub', ch)]); }
-  const miss = pids.filter((id) => !M.has(id));
+  // סבב בדיקה 1: רק מזהה מסמך תקין (בלי '/', לא '.' / '..' / __שמור__) – מזהה פגום מכספית לא מפיל את הכלי
+  const miss = pids.filter((id) => typeof id === 'string' && /^[^/]{1,700}$/.test(id) && id !== '.' && id !== '..' && !/^__.*__$/.test(id) && !M.has(id));
   for (let i = 0; i < miss.length && !cut; i += 100) {
     const ss = await db.getAll(...miss.slice(i, i + 100).map((id) => db.doc('prod/' + id)), { fieldMask: PROD_F });
     cnt(ctx, ss.length);
