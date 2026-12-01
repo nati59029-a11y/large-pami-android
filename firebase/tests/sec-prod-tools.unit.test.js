@@ -92,7 +92,7 @@ describe('getProducts – קריאה מכל המקורות', () => {
     T.scope = () => ({ bizId: 'bz', prefix: 'b/bz/' });
     assert.ok(!db.reads.includes('bake'), 'legacy – אין קריאת bake');
     db = fakeDb(BASE);
-    r = await PT.run('getProducts', {}, ctxOf({ feat: {} }));
+    r = await PT.run('getProducts', {}, ctxOf({ feat: { showLbl: false } })); // סבב 2: מדבקות ידניות – בלי תוספת; כבוי רק כשהמסך מוסתר
     assert.equal(r.error, 'not-available'); assert.equal(db.reads.length, 0);
   });
   it('קטגוריה שלא קיימת – רשימת הקטגוריות הקיימות; תקרה של 200 מוצרים ל-getProducts', async () => {
@@ -108,8 +108,9 @@ describe('getProducts – קריאה מכל המקורות', () => {
     assert.ok(ST.toolsFor('app', {}).includes('getProducts'));
     assert.ok(!ST.toolsFor('app', { brLimited: true }).includes('getProducts'));
     assert.ok(!ST.toolsFor('app', { brLimited: true, mail: true }).some((n) => PT.NAMES.includes(n)));
-    assert.ok(PT.FILE_TOOLS.every((n) => !ST.toolsFor('app', {}).includes(n)));
+    assert.ok(PT.FILE_TOOLS.every((n) => ST.toolsFor('app', {}).includes(n)), 'סבב 2: קבצים גם בלי כלי המייל');
     assert.ok(PT.FILE_TOOLS.every((n) => ST.toolsFor('app', { mail: true }).includes(n)));
+    assert.ok(PT.FILE_TOOLS.every((n) => !ST.toolsFor('app', { brLimited: true }).includes(n)));
     for (const ch of ['wa', 'in']) assert.deepEqual(ST.toolsFor(ch, { mail: true }), []);
     assert.ok(ST.declsOf(ST.toolsFor('app', { mail: true })).every((d) => d.description && d.parameters));
     assert.ok(!('price' in PT.DECL.makeShelfLabel.parameters.properties), 'אין למודל פרמטר מחיר');
@@ -244,7 +245,14 @@ describe('makeShelfLabel / makeProductList – קובץ מהנתונים בלב�
     assert.equal((await PT.run('makeShelfLabel', { product: 'בורקס גבינה' }, c)).error, 'too-many');
     db = fakeDb(Object.assign({}, BASE, { 'sec_cfg/mail_use': { att: { u1: { d: '2026-12-01', n: 30 } } } }));
     assert.equal((await PT.run('makeShelfLabel', { product: 'רוגלך' }, ctxOf())).error, 'limit');
-    assert.equal((await PT.run('makeShelfLabel', { product: 'רוגלך' }, ctxOf({ mailOn: false }))).error, 'not-available');
+    assert.equal((await PT.run('makeShelfLabel', { product: 'רוגלך' }, ctxOf({ brLimited: true }))).error, 'not-available');
+    // סבב 2: בלי כלי המייל – הקובץ נוצר, נרשם ל-attFiles (כרטיס "הצגה"), וההערה לא מזכירה proposeNewEmail
+    db = fakeDb(BASE);
+    const c2 = ctxOf({ mailOn: false });
+    const r2 = await PT.run('makeShelfLabel', { product: 'רוגלך' }, c2);
+    assert.ok(r2.file, JSON.stringify(r2)); assert.deepEqual(c2.attFiles, [{ id: r2.file.id, fn: r2.file.name }]);
+    assert.doesNotMatch(r2.note, /proposeNewEmail/); assert.match(r2.note, /הצגה/);
+    assert.match((await PT.run('makeProductList', {}, ctxOf({ mailOn: true }))).note, /proposeNewEmail/);
   });
 });
 
@@ -365,7 +373,7 @@ describe('סבב 2: makeProductSticker – מדבקת מוצר עם הלוגו �
     assert.equal((await PT.run('makeProductSticker', { product: 'פיצה' }, c)).error, 'not-found');
     assert.equal((await PT.run('makeProductSticker', { product: 'עוגת' }, c)).error, 'ambiguous');
     assert.equal(c.attNew.length, 0);
-    assert.equal((await PT.run('makeProductSticker', { product: 'רוגלך' }, ctxOf({ mailOn: false }))).error, 'not-available');
+    assert.equal((await PT.run('makeProductSticker', { product: 'רוגלך' }, ctxOf({ brLimited: true }))).error, 'not-available');
   });
   it('כל 5 התבניות המקוריות ושם ארוך / בלי מחיר / ברקוד לא תקין – PDF תקין', async () => {
     const LT = require('../functions/lib/lbl-tpl');
@@ -409,11 +417,29 @@ describe('סבב 2: makeProductSticker – מדבקת מוצר עם הלוגו �
     try { r = await PT.run('makeProductSticker', { product: 'חלה מתוקה' }, ctxOf()); } finally { T.scope = () => ({ bizId: 'bz', prefix: 'b/bz/' }); }
     assert.equal(r.logo, true); assert.equal(r.stamp, true);
   });
+  it('סבב 2: מוצרים שהוקלדו ידנית במסך המדבקות (lblp) – מקור "מדבקות (ידני)", בלי עלות; מדבקה עם הברקוד שלהם; אותו שם עם נתונים שונים מהקטלוג – ambiguous', async () => {
+    const D = Object.assign({}, BIZ, { 'lblp/m1': { name: 'עוגיות שוקולד', price: 22, barcode: '7290000000035', pack: '300 גרם', at: 1, by: 'u1', cost: 9 }, 'lblp/m2': { name: '', price: 1 } });
+    db = fakeDb(D);
+    let r = await PT.run('getProducts', { query: 'עוגיות' }, ctxOf());
+    assert.deepEqual(r.items.map((i) => [i.name, i.price, i.source]), [['עוגיות שוקולד', 22, 'מדבקות (ידני)']]);
+    assert.ok(!JSON.stringify(r).match(/"cost"|7290000000035/), 'בלי עלות ובלי ברקוד בפלט למודל');
+    db = fakeDb(D);
+    r = await PT.run('makeProductSticker', { product: 'עוגיות שוקולד' }, ctxOf());
+    assert.equal(r.source, 'מדבקות (ידני)'); assert.match(PX.extract(db.D.get('sec_att/' + r.file.id).data).join('\n'), /7290000000035/);
+    db = fakeDb(Object.assign({}, D, { 'lblp/m3': { name: 'חלה מתוקה', price: 19.9, barcode: '7290000000011', pack: '500 גרם' } }));
+    const c = ctxOf();
+    r = await PT.run('makeProductSticker', { product: 'חלה מתוקה' }, c);
+    assert.equal(r.error, 'ambiguous', JSON.stringify(r)); assert.equal(r.candidates.length, 2); assert.equal(c.attNew.length, 0);
+    db = fakeDb(D);
+    r = await PT.run('getProducts', {}, ctxOf({ feat: { orders: true, showLbl: false } }));
+    assert.ok(!db.reads.includes('lblp'), 'מסך המדבקות מוסתר – lblp לא נקרא');
+  });
   it('תיאורי הכלים: "מדבקה" → makeProductSticker, "פתק מחיר למדף" → makeShelfLabel; ההנחיה אומרת לשאול כשלא ברור', () => {
     assert.match(PT.DECL.makeProductSticker.description, /מדבקה/); assert.match(PT.DECL.makeProductSticker.description, /makeShelfLabel/);
     assert.match(PT.DECL.makeShelfLabel.description, /^פתק מחיר למדף \(לא מדבקה\)/);
     const sp = ST.systemPrompt({ name: 'גיטי', today: '2026-12-01', q: 'x', pol: {}, mail: true, prod: true });
     assert.match(sp, /makeProductSticker/); assert.match(sp, /לא ברור איזה מהשניים – שאלי/);
-    assert.ok(ST.toolsFor('app', { mail: true }).includes('makeProductSticker')); assert.ok(!ST.toolsFor('app', {}).includes('makeProductSticker'));
+    assert.ok(ST.toolsFor('app', { mail: true }).includes('makeProductSticker')); assert.ok(ST.toolsFor('app', {}).includes('makeProductSticker')); assert.ok(!ST.toolsFor('app', { brLimited: true }).includes('makeProductSticker'));
+    assert.doesNotMatch(ST.systemPrompt({ name: 'גיטי', today: '2026-12-01', q: 'x', pol: {}, mail: false, prod: true }), /proposeNewEmail/);
   });
 });

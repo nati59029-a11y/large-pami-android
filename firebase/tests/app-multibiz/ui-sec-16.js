@@ -1,6 +1,7 @@
 // גיטי – רשימת מוצרים ופתק מחיר לדוגמה (1.12.2026): רשת מדומה (בלי שרת), ברוחב 360px.
 //  - כרטיס "מייל חדש" (mlnew) עם קבצים מצורפים: שורת "קובץ מצורף" לכל קובץ וכפתור "הצגה" → secMail op:'attView' { did, att } → ה-PDF נפתח בתצוגה.
 //    כרטיס בלי att – בדיוק כמו קודם (בלי שורת קובץ, why מוצג). שליחה – secMailSend כמו קודם (הקבצים בשרת, לא נשלחים מהמכשיר).
+//  - סבב 2: קובץ שגיטי הכינה בלי מייל – כרטיס "הצגה" בתשובה (files) → secPrefs op:'attGet' { id } → ה-PDF נפתח; פג תוקף – הודעה; מזהה לא תקין – לא מוצג.
 //  - "התור של נתי" (saq, מנהל־על): לשונית "בקשות שגיטי לא ביצעה" – נטענת רק כשפותחים אותה (secAppQ op:'unmet'), "סגור" → unmetClose; שרת ישן (bad-op) – "עוד לא זמין".
 //  - RTL, בלי גלילה לרוחב, מטרות לחיצה 44px (כפתורי הכרטיס), תוכן זדוני מוצג כטקסט, בלי שגיאות JS. צילום אחד לכל מסך (רק אם ניתנה תיקייה).
 // שימוש: node ui-sec-16.js <www-dir> [shots-dir]
@@ -49,7 +50,9 @@ async function open(browser, www, S) {
     if (n === 'secMailSend') return ok({ ok: true, id: body.id });
     if (n === 'secMail' && body.op === 'attView') return ok({ ok: true, fn: 'פתק.pdf', mime: 'application/pdf', b64: PDF });
     if (n === 'secMail') return ok(body.op === 'list' ? { ok: true, mails: [], boxes: [], max: 1, cleanN: 0 } : { ok: true });
+    if (n === 'secPrefs' && body.op === 'attGet') return S.old ? bad(route, 'bad-op') : body.id === A2 ? bad(route, 'att-missing') : ok({ ok: true, fn: 'מדבקה - עוגת שמרים.pdf', mime: 'application/pdf', b64: PDF });
     if (n === 'secPrefs') return ok({ ok: true, st: body.st });
+    if (n === 'secChat') return ok({ ok: true, id: 'a9', reply: 'הכנתי מדבקה לעוגת שמרים.', mode: 'ok', src: [], cards: [], files: [{ id: A1, fn: 'מדבקה - עוגת שמרים.pdf' }, { id: A2, fn: 'פתק מחיר - ' + XSS + '.pdf' }, { id: '../bad', fn: 'x.pdf' }], pct: 10, saving: false });
     if (n === 'secAppQ' && (body.op === 'unmet' || body.op === 'unmetClose') && S.old) return bad(route, 'bad-op');
     if (n === 'secAppQ' && body.op === 'unmet') return ok({ ok: true, L: UNMET() });
     if (n === 'secAppQ' && body.op === 'unmetClose') return ok({ ok: true, item: Object.assign(UNMET().find((x) => x.id === body.id) || {}, { st: 'closed' }) });
@@ -95,6 +98,28 @@ const cardTxt = (page, id) => page.evaluate((x) => { const c = document.querySel
     await page.click('#dlg [data-a=yes]'); await H.settle(page, 600);
     const s = last(bodies, 'secMailSend');
     check('שליחה: secMailSend עם מזהה הטיוטה וה-sid בלבד (הקבצים נשארים בשרת)', s && s[1].id === DID && s[1].sendId === 's' + '3'.repeat(24) && Object.keys(s[1]).sort().join() === 'id,sendId,text', s && s[1]);
+    check('בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
+    await ctx.close();
+  }
+  // ---- סבב 2: כרטיס קובץ בתשובה (בלי מייל) ----
+  {
+    const { ctx, page, bodies } = await open(browser, www, {});
+    await page.evaluate(() => go('sec')); await H.settle(page, 800);
+    await page.evaluate(() => { window.__sec.tab = 'chat'; window.__sec.set = 0; window.__sec.msgs = []; rerender(); }); await H.settle(page, 300);
+    await page.evaluate(() => window.__secAsk('תכיני מדבקה לעוגת שמרים', false)); await H.settle(page, 900);
+    const fc = await page.evaluate(() => [...document.querySelectorAll('#secChat .secmsg.a [data-a=secAtt]')].map((b) => [b.dataset.id, b.closest('.card').innerText]));
+    check('תשובה עם קבצים: כרטיס "הצגה" לכל קובץ תקין (מזהה לא תקין – לא מוצג)', fc.length === 2 && fc[0][0] === A1 && /מדבקה - עוגת שמרים\.pdf/.test(fc[0][1]), fc);
+    check('שם קובץ זדוני מוצג כטקסט', await page.evaluate(() => !window.__xss));
+    check('בלי קריאה לשרת לפני לחיצה', !last(bodies, 'secPrefs', (b) => b.op === 'attGet'));
+    check('מטרות לחיצה – 40px לפחות, בלי גלילה לרוחב', (await small(page, '[data-a=secAtt]')).length === 0 && await noHs(page));
+    if (shots) await page.screenshot({ path: path.join(shots, 'sec16-file-card-360.png'), fullPage: true });
+    await page.click(`[data-a=secAtt][data-id="${A1}"]`); await H.settle(page, 1500);
+    const g = last(bodies, 'secPrefs', (b) => b.op === 'attGet');
+    check('"הצגה": secPrefs attGet עם מזהה הקובץ בלבד', g && g[1].id === A1 && Object.keys(g[1]).sort().join() === 'id,op', g && g[1]);
+    check('"הצגה": ה-PDF נפתח בתצוגה', await page.evaluate(() => !!document.getElementById('viewer')));
+    await page.evaluate(() => { if (typeof vwClose === 'function') vwClose(); window.__toasts && (window.__toasts.length = 0); }); await H.settle(page, 300);
+    await page.click(`[data-a=secAtt][data-id="${A2}"]`); await H.settle(page, 800);
+    check('קובץ שפג תוקפו: הודעה "כבר לא זמין"', await page.evaluate(() => /כבר לא זמין/.test(document.body.innerText + JSON.stringify(window.__toasts || []))));
     check('בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
     await ctx.close();
   }

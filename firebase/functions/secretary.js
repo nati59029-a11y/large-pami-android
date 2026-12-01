@@ -415,6 +415,17 @@ async function secPrefs(request) {
     }
   }
   if (input.op === 'tkCard' && input.st === 'chk') return { ok: true };
+  if (input.op === 'attGet') { // קריאה בלבד – לפני מונה השינויים (PREFS_HOUR)
+    // סבב 2 (החלטת בעל העסק): קובץ שגיטי הכינה (sec_att בתוך העסק) – לתצוגה בכרטיס "הצגה" בשיחה. רק מי שהכין (by), בתוקף, PDF
+    const id = typeof input.id === 'string' && MLT.ATT_RE.test(input.id) ? input.id : '';
+    if (!id) throw bad('bad-id', 'מזהה לא תקין');
+    const s = await db.doc('sec_att/' + id).get();
+    if (!s.exists) throw pre('att-missing', 'הקובץ כבר לא זמין (קבצים נשמרים 7 ימים). בקשו מגיטי להכין אותו מחדש.');
+    if (s.get('by') !== who.uid) throw deny('not-yours', 'רק מי שביקש את הקובץ יכול לראות אותו');
+    const buf = s.get('data');
+    if (!(Number(s.get('exp')) > t) || s.get('mime') !== 'application/pdf' || !Buffer.isBuffer(buf) || !buf.length) throw pre('att-missing', 'הקובץ כבר לא זמין (קבצים נשמרים 7 ימים). בקשו מגיטי להכין אותו מחדש.');
+    return { ok: true, fn: String(s.get('fn') || 'file.pdf'), mime: 'application/pdf', b64: buf.toString('base64') };
+  }
   // קצב (10.3): כל שינוי נרשם ביומן שאי אפשר למחוק – עד PREFS_HOUR שינויים בשעה לכל מנהל. תפיסת הצעת התחייבות (cmt claim) – לא נרשמת ולא נספרת
   if (!(input.op === 'cmt' && input.st === 'claim')) await db.runTransaction(async (tx) => {
     const ref = db.doc('sec_cfg/use');
@@ -730,7 +741,7 @@ function msgOut(id, x, text) {
   const o = { id, t: x.t || null, role: x.role === 'a' ? 'a' : 'u', text: text !== undefined ? text : typeof x.text === 'string' ? x.text : '' };
   if (x.sens === true) o.sens = true;
   if (Array.isArray(x.src)) o.src = x.src.slice(0, 12);
-  for (const k of ['asOf', 'mode', 'deep', 'stale', 'ideas', 'th', 'cards', 'via', 'mvia']) if (x[k] !== undefined && x[k] !== null) o[k] = x[k];
+  for (const k of ['asOf', 'mode', 'deep', 'stale', 'ideas', 'th', 'cards', 'via', 'mvia', 'files']) if (x[k] !== undefined && x[k] !== null) o[k] = x[k];
   return o;
 }
 
@@ -812,6 +823,7 @@ async function secChat(request) {
   let bank = null, bankCond = [];
   let s3 = null; // שלב 13ב: סיכום סבבי סריקת החנות שנכנס להקשר (ומשמש מקור לבדיקת המספרים)
   let mailOn = false; const mailNew = []; // 29.11.2026 (גיטי ↔ מייל): מיילים שהוצגו בתור הזה – נשמרים בהודעה (mref) לתורות הבאים
+  const attFiles = []; // סבב 2: [{ id, fn }] – כרטיס קובץ בתשובה (am.files), גם בלי כלי המייל
   const attNew = []; // 1.12.2026: קבצים (sec_att) שהוכנו בתור הזה – נשמרים בהודעה (aref); רק אותם אפשר לצרף למייל חדש
   // 15.11.2026 (סעיף 6, תיקון סבב 1): הוראת ניתוב ("חשבוניות מהיום – למסך לטיפול") – המזכירה עונה כרגיל, וכרטיס הניתוב מצורף כהצעה נוספת; הכלל נשמר רק ב"אשר" (secLearn op:'route')
   const rt = cfg.learn && !pol.sensitive ? LR().routeOf(text) : null;
@@ -852,7 +864,7 @@ async function secChat(request) {
     const ctx = { now, fin, finFrom, mirrorAt, finOff: !cfg.mirror, pay, threshold: cfg.cfTh, nr: cfg.nr, uid: who.uid, we: me.we === 'accept' ? 'accept' : 'warn', cards, notes, feat: (who.biz && who.biz.features) || {}, grpOn: GRP.grpOn(who) }; // feat: תוספות העסק (sec-biz-tools בודק בהפעלה); grpOn – קבוצות פנימיות (getGroupMessages)
     // גיטי ↔ מייל: מי שואל (who), הטקסט של בעל העסק עצמו בתור הזה (userText – לבדיקת כוונה), והמיילים שהוצגו בשיחה (mailSeen; mailNew – נשמרים ב-am.mref)
     Object.assign(ctx, { who: { uid: who.uid, bizId: who.bizId, superadmin: who.superadmin === true }, userText: text, mailOn, mailSeen: new Set(), mailNew });
-    Object.assign(ctx, { attNew, attSeen: new Set() }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
+    Object.assign(ctx, { attNew, attFiles, attSeen: new Set(), brLimited }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
     ctx.noFeature = async (what) => {
       await pRef.set({ pq: (what || text).slice(0, SS.TXT_MAX), pqT: now, pqUntil: now + SS.PEND_KEEP });
       noexSaid = true;
@@ -998,6 +1010,7 @@ async function secChat(request) {
   }
   if (cards.length) am.cards = cards.slice(0, 8);
   if (mailNew.length) am.mref = [...new Set(mailNew)].filter((v) => MLT.ID_OK(v)).slice(0, 20); // 29.11.2026 (גיטי ↔ מייל): תוספת בלבד
+  if (attFiles.length) am.files = attFiles.filter((f) => f && MLT.ATT_RE.test(f.id)).slice(0, 10).map((f) => ({ id: f.id, fn: String(f.fn || 'file.pdf').slice(0, 120) })); // סבב 2: כרטיס "הצגה" – תוספת בלבד
   if (attNew.length) am.aref = attNew.filter((v) => MLT.ATT_RE.test(v)).slice(0, 10); // 1.12.2026: קבצים שהוכנו בתור הזה – תוספת בלבד
   if (mode === 'bank') {
     am.src = [{ k: 'bank', l: 'בנק התשובות – "' + String(bank.q).slice(0, 60) + '"', at: bank.rule.upd || bank.rule.t || now, s: 'bank' }];
@@ -1025,7 +1038,7 @@ async function secChat(request) {
   const props = (am.cards || []).filter((c) => c.k === 'fact' || c.k === 'cal');
   if (props.length) { const b2 = db.batch(); for (const c of props) b2.update(db.doc((c.k === 'fact' ? 'sec_facts/' : 'sec_cal/') + c.id), { mid: aa.id }); await b2.commit().catch((e) => logger.warn('secChat: card mid failed', { code: e && e.code })); }
   if (unmetP) await unmetP;
-  return { ok: true, id: aa.id, reply, mode, deep, src: am.src, cards: am.cards || [], nums, unverified, asOf: am.asOf || null, asOfText: am.asOf ? ST.fmtAt(am.asOf) : '', finFrom, stale, ideas, th: am.th || null, pct: u.pct, saving: u.saving, tools: results.map((r) => r.name), offered, denied, brLimited };
+  return { ok: true, id: aa.id, reply, mode, deep, src: am.src, cards: am.cards || [], files: am.files || [], nums, unverified, asOf: am.asOf || null, asOfText: am.asOf ? ST.fmtAt(am.asOf) : '', finFrom, stale, ideas, th: am.th || null, pct: u.pct, saving: u.saving, tools: results.map((r) => r.name), offered, denied, brLimited };
 }
 function argNote(a, name) {
   if (name === 'getSensitiveInfo' || name === 'getEmployeeNotes') return ''; // תיקון סבב 1: בלי שם העובד או טקסט מהמודל ביומן – רק שם הכלי

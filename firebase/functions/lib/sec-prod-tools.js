@@ -6,7 +6,7 @@
 //   makeProductSticker (סבב 2) – מדבקת מוצר להדפסה (PDF) עם הלוגו וחותמת הכשרות (cfg/lbl), לפי תבנית המדבקה של העסק (lbls/main.def, או תבנית בשם –
 //                    lblt). השם, המחיר, הברקוד וגודל האריזה – מהנתונים בלבד (קטלוג, אחר כך פתק מדף, אחר כך מוצרי אפייה). הציור – lib/lbl-pdf.js.
 //                    "מדבקה" = הכלי הזה; "פתק מחיר / פתק מדף" = makeShelfLabel.
-// מתי מוצעים: getProducts – כל מנהל בלי הגבלת סניפים (כמו getStock). שני כלי הקבצים – רק כשכלי המייל פעילים (mailOn), כי הקובץ נועד לצרופה.
+// מתי מוצעים: כל מנהל בלי הגבלת סניפים (כמו getStock) – גם כלי הקבצים, גם בלי כלי המייל (סבב 2: כרטיס "הצגה" בשיחה; עם מייל – גם צרופה).
 // כל מקור נקרא רק כשהתוספת שלו פעילה בעסק (קטלוג: orders/pos; אפייה: bake, ולא בעסק legacy; מדף: shelf). מקור כבוי לא נקרא בכלל (off).
 // הקבצים נשמרים ב-sec_att/{id} בתוך העסק (רק השרת קורא וכותב – אין כלל Firestore, ולכן נסגר בכלל האחרון):
 //   { by, t, exp (7 ימים), fn, mime:'application/pdf', data (Bytes), n, k:'label'|'list'|'sticker', src }. עד 3 קבצים בתור, עד 30 ביום למנהל (sec_cfg/mail_use.att).
@@ -21,8 +21,8 @@ const clean = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f
 // מחיר: מספר, או מחרוזת שהיא מחיר אחד נקי ("39.90", "₪12", "12,90 ש״ח"). טקסט אחר ("2 ב-10", "3/20") – בלי מחיר (סבב בדיקה 1: לא מדביקים ספרות)
 const PRICE_RE = /^\s*(?:₪\s*)?(\d{1,7}(?:[.,]\d{1,2})?)\s*(?:₪|ש["״]ח|שח)?\s*$/;
 const N = (v) => { const m = typeof v === 'string' ? PRICE_RE.exec(v) : null; const x = typeof v === 'number' ? v : m ? parseFloat(m[1].replace(',', '.')) : NaN; return Number.isFinite(x) && x >= 0 && x < 1e7 ? Math.round(x * 100) / 100 : null; };
-const SRC = ['catalog', 'bake', 'shelf'];
-const SRCL = { catalog: 'קטלוג המוצרים', bake: 'מוצרי אפייה', shelf: 'פתקי מחיר למדף' };
+const SRC = ['catalog', 'bake', 'shelf', 'manual'];
+const SRCL = { catalog: 'קטלוג המוצרים', bake: 'מוצרי אפייה', shelf: 'פתקי מחיר למדף', manual: 'מדבקות (ידני)' }; // manual (סבב 2) – lblp: מוצרים שהוקלדו ידנית במסך הדפסת המדבקות
 const OUT_MAX = 200, FULL_N = 60, LIST_MAX = 500, CAND_MAX = 10, ATT_TURN = 3, ATT_DAY = 30, ATT_DAYS = 7, ATT_BYTES = 900 * 1024;
 const ATT_RE = /^a[0-9a-f]{20}$/;
 const BAKE_CAT = 'מוצרי אפייה';
@@ -42,6 +42,7 @@ function srcOn(k, ctx) {
   if (k === 'catalog') return f.orders === true || f.pos === true;
   if (k === 'bake') return f.bake === true && !legacy();
   if (k === 'shelf') return f.shelf === true;
+  if (k === 'manual') return f.showLbl !== false; // מסך הדפסת המדבקות – בלי תוספת; מוסתר רק כשמנהל־על הסתיר אותו
   return false;
 }
 
@@ -154,6 +155,13 @@ async function collect(db, ctx, a, cap) {
       }
     }
   }
+  if (use('manual')) {
+    for (const d of await readAll(db, 'lblp', ['name', 'price', 'barcode', 'pack'], ctx)) {
+      const name = clean(d.get('name'), 80);
+      if (!name || (qTok.length && !hitT(qTok, name)) || (cTok.length && !hitT(cTok, name))) continue;
+      L.push({ name, price: N(d.get('price')), cat: '', src: 'manual', bc: clean(d.get('barcode'), 40), pk: clean(d.get('pack'), 30) });
+    }
+  }
   // בלי כפילויות (סבב בדיקה 1): אותו שם מנורמל – שורה אחת בלבד, מהמקור הראשון לפי הסדר: קטלוג (מחיר לצרכן), מוצרי אפייה, פתקי מדף
   out.raw = L; // לפני הסרת הכפילויות – למדבקה ולפתק (אותו שם, נתונים שונים)
   const seen = new Set();
@@ -161,7 +169,7 @@ async function collect(db, ctx, a, cap) {
   out.count = out.items.length;
   // כמה מוצרים מכל קטגוריה (כדי שגיטי תגיד לבעל העסק מה נכלל)
   const bc = new Map();
-  for (const it of out.items) { const k = it.cat || (it.src === 'shelf' ? SRCL.shelf + ' (לפי השם)' : 'בלי קטגוריה'); bc.set(k, (bc.get(k) || 0) + 1); }
+  for (const it of out.items) { const k = it.cat || (it.src === 'shelf' || it.src === 'manual' ? SRCL[it.src] + ' (לפי השם)' : 'בלי קטגוריה'); bc.set(k, (bc.get(k) || 0) + 1); }
   out.byCat = [...bc].map(([name, count]) => ({ name, count })).sort((x, y) => y.count - x.count);
   out.items = out.items.slice(0, cap);
   return out;
@@ -171,13 +179,13 @@ async function collect(db, ctx, a, cap) {
 // אותו שם בכמה מקורות – אחד, לפי הסדר: פתק מדף קיים, הקטלוג, מוצרי האפייה
 async function findProduct(db, ctx, q, order) {
   const qn = norm(q), L = [], R = [];
-  for (const k of order || ['shelf', 'catalog', 'bake']) if (srcOn(k, ctx)) { const c = await collect(db, ctx, { query: q, sources: [k] }, 50); L.push(...c.items); R.push(...c.raw); }
+  for (const k of order || ['shelf', 'catalog', 'bake', 'manual']) if (srcOn(k, ctx)) { const c = await collect(db, ctx, { query: q, sources: [k] }, 50); L.push(...c.items); R.push(...c.raw); }
   const one = (A) => { const m = new Map(); for (const i of A) if (!m.has(norm(i.name))) m.set(norm(i.name), i); return [...m.values()]; };
   const ex = one(L.filter((i) => norm(i.name) === qn));
   if (ex.length) {
     // סבב בדיקה 1: כמה רשומות בקטלוג באותו שם עם ברקוד / מחיר / גודל אריזה שונים – לא בוחרים שרירותית (ברקוד שגוי = מכירה שגויה בקופה)
     const seen = new Map();
-    for (const i of R.filter((x) => x.src === 'catalog' && norm(x.name) === qn)) { const k = [i.bc || '', i.price, i.pk || ''].join('|'); if (!seen.has(k)) seen.set(k, i); }
+    for (const i of R.filter((x) => (x.src === 'catalog' || x.src === 'manual') && norm(x.name) === qn)) { const k = [i.bc || '', i.price, i.pk || ''].join('|'); if (!seen.has(k)) seen.set(k, i); }
     if (seen.size > 1) return { items: [...seen.values()], exact: false, same: true };
   }
   return ex.length ? { items: ex, exact: true } : { items: one(L), exact: false };
@@ -206,23 +214,28 @@ async function saveAtt(db, ctx, o, now) {
   await db.doc('sec_att/' + id).set({ by: String(ctx.uid), t: now, exp: now + ATT_DAYS * 864e5, fn: o.fn, mime: 'application/pdf', data: o.buf, n: o.n, k: o.k, src: o.src });
   await db.collection('sec_log').doc().set({ t: Date.now(), by: String(ctx.uid), who: 'sec', act: 'attMake', ch: 'app', tgt: id, note: o.k + ':' + o.buf.length });
   ctx.attNew.push(id);
+  if (!Array.isArray(ctx.attFiles)) ctx.attFiles = [];
+  ctx.attFiles.push({ id, fn: o.fn }); // סבב 2: כרטיס קובץ בתשובה (am.files)
   return { id };
 }
 
 // ---------- הצהרות (מה המודל רואה) ----------
 const S = (props, req) => ({ type: 'object', properties: props, required: req || [] });
 const str = (d) => ({ type: 'string', description: d });
-const FILTER = { category: str('קטגוריה, למשל "מוצרי אפייה" (לא חובה)'), query: str('מילה בשם המוצר (לא חובה)'), sources: { type: 'array', items: { type: 'string', enum: SRC }, description: 'מקורות: catalog = קטלוג המוצרים, bake = מוצרי אפייה, shelf = פתקי המחיר למדף. ברירת מחדל: כל מה שפעיל' } };
+const FILTER = { category: str('קטגוריה, למשל "מוצרי אפייה" (לא חובה)'), query: str('מילה בשם המוצר (לא חובה)'), sources: { type: 'array', items: { type: 'string', enum: SRC }, description: 'מקורות: catalog = קטלוג המוצרים, bake = מוצרי אפייה, shelf = פתקי המחיר למדף, manual = מוצרים שהוקלדו ידנית במסך הדפסת המדבקות. ברירת מחדל: כל מה שפעיל' } };
 const DECL = {
   getProducts: { description: 'רשימת המוצרים של העסק מהנתונים: קטלוג המוצרים (עם קטגוריות), מוצרי האפייה ופתקי המחיר למדף. סינון לפי קטגוריה ו/או מילה בשם. קטגוריה כוללת את כל תתי־הקטגוריות שלה ואת המוצרים שהקטגוריה שלהם בכספית מתאימה. מחזיר לכל מוצר שם, מחיר, קטגוריה ומקור (60 הראשונים; עד 200 – השאר בשמות בלבד), ואת הקטגוריות שנכללו עם מספר המוצרים בכל אחת (categoriesIncluded).', parameters: S(FILTER) },
-  makeProductList: { description: 'הכנת קובץ PDF של רשימת המוצרים (אותו סינון כמו getProducts), מהנתונים עצמם – כדי לצרף למייל חדש (proposeNewEmail עם attach). מחזיר מזהה קובץ. לא שולח כלום.', parameters: S(FILTER) },
-  makeShelfLabel: { description: 'פתק מחיר למדף (לא מדבקה): הכנת פתק מחיר לדוגמה (PDF) למוצר אחד, מהנתונים: השם והמחיר כפי שנשמרו (פתק מדף קיים, אחר כך הקטלוג, אחר כך מוצרי האפייה). כמה מוצרים מתאימים או אף אחד – מחזיר רשימת מועמדים ולא יוצר קובץ. מחזיר מזהה קובץ לצירוף למייל (proposeNewEmail עם attach). לא שולח כלום.', parameters: S({ product: str('שם המוצר') }, ['product']) },
+  makeProductList: { description: 'הכנת קובץ PDF של רשימת המוצרים (אותו סינון כמו getProducts), מהנתונים עצמם. הקובץ מוצג לבעל העסק בשיחה (כפתור "הצגה"), ואם כלי המייל פעילים – אפשר לצרף למייל חדש (proposeNewEmail עם attach). לא שולח כלום.', parameters: S(FILTER) },
+  makeShelfLabel: { description: 'פתק מחיר למדף (לא מדבקה): הכנת פתק מחיר לדוגמה (PDF) למוצר אחד, מהנתונים: השם והמחיר כפי שנשמרו (פתק מדף קיים, אחר כך הקטלוג, אחר כך מוצרי האפייה). כמה מוצרים מתאימים או אף אחד – מחזיר רשימת מועמדים ולא יוצר קובץ. הקובץ מוצג לבעל העסק בשיחה (כפתור "הצגה"); עם כלי המייל – אפשר גם לצרף למייל (proposeNewEmail עם attach). לא שולח כלום.', parameters: S({ product: str('שם המוצר') }, ['product']) },
 };
-DECL.makeProductSticker = { description: 'מדבקת מוצר להדפסה (PDF) – כשבעל העסק מבקש "מדבקה" (למשל "מדבקה עם הלוגו והכשרות"). לפי תבנית המדבקה של העסק (ברירת המחדל, או תבנית בשם שבעל העסק ציין), עם הלוגו וחותמת הכשרות שהוגדרו ב"הגדרות מדבקות". השם, המחיר, הברקוד וגודל האריזה – מהנתונים בלבד. כמה מוצרים מתאימים או אף אחד – מחזיר מועמדים ולא יוצר קובץ. מחזיר מזהה קובץ לצירוף למייל (proposeNewEmail עם attach). לא שולח כלום. לפתק מחיר למדף – makeShelfLabel. לא ברור אם מדבקה או פתק מדף – שאלי.', parameters: S({ product: str('שם המוצר'), template: str('שם תבנית המדבקה (לא חובה; ברירת מחדל – תבנית ברירת המחדל של העסק)') }, ['product']) };
+DECL.makeProductSticker = { description: 'מדבקת מוצר להדפסה (PDF) – כשבעל העסק מבקש "מדבקה" (למשל "מדבקה עם הלוגו והכשרות"). לפי תבנית המדבקה של העסק (ברירת המחדל, או תבנית בשם שבעל העסק ציין), עם הלוגו וחותמת הכשרות שהוגדרו ב"הגדרות מדבקות". השם, המחיר, הברקוד וגודל האריזה – מהנתונים בלבד. כמה מוצרים מתאימים או אף אחד – מחזיר מועמדים ולא יוצר קובץ. הקובץ מוצג לבעל העסק בשיחה (כפתור "הצגה"); עם כלי המייל – אפשר גם לצרף למייל (proposeNewEmail עם attach). לא שולח כלום. לפתק מחיר למדף – makeShelfLabel. לא ברור אם מדבקה או פתק מדף – שאלי.', parameters: S({ product: str('שם המוצר'), template: str('שם תבנית המדבקה (לא חובה; ברירת מחדל – תבנית ברירת המחדל של העסק)') }, ['product']) };
 const NAMES = Object.keys(DECL);
 const FILE_TOOLS = ['makeProductList', 'makeShelfLabel', 'makeProductSticker'];
-// getProducts – תמיד (הקורא toolsFor כבר מסנן מנהל עם הגבלת סניפים). קבצים – רק כשכלי המייל פעילים
-const namesFor = (p) => ['getProducts'].concat(p && p.mail === true ? FILE_TOOLS : []);
+// getProducts והקבצים – לכל מנהל בלי הגבלת סניפים (הקורא toolsFor כבר מסנן). סבב 2 (החלטת בעל העסק): קבצים גם בלי כלי המייל –
+// הקובץ מוצג בתשובה בכרטיס "הצגה" (secPrefs op:'attGet', רק למי שהכין). עם כלי המייל – אפשר גם לצרף למייל חדש
+const namesFor = () => ['getProducts'].concat(FILE_TOOLS);
+// מה לומר אחרי שקובץ נוצר: עם מייל – הדרך לצרף; תמיד – הכרטיס בשיחה
+const sentNote = (ctx, id) => 'הקובץ מוכן ולא נשלח, ומוצג מתחת לתשובה עם כפתור "הצגה" (פתיחה, שיתוף והדפסה).' + (ctx.mailOn === true ? ' כדי לשלוח במייל – proposeNewEmail עם attach: ["' + id + '"].' : '') + ' אל תכתבי "שלחתי".';
 const SCREEN = { getProducts: '', makeProductList: '', makeShelfLabel: '', makeProductSticker: '' };
 const LABEL = { getProducts: (a) => 'מוצרים' + (a && typeof a.category === 'string' && a.category.trim() ? ' – ' + clean(a.category, 40) : ''), makeProductList: () => 'קובץ רשימת מוצרים (PDF)', makeShelfLabel: () => 'פתק מחיר לדוגמה (PDF)', makeProductSticker: () => 'מדבקת מוצר (PDF)' };
 const WHERE = { getProducts: 'נתוני המוצרים', makeProductList: 'קובץ מנתוני המוצרים', makeShelfLabel: 'קובץ מנתוני המוצרים', makeProductSticker: 'קובץ מנתוני המוצרים' };
@@ -232,14 +245,14 @@ const NOTE_VAT = 'המחירים כפי שנשמרו בנתונים. אל תזכ
 async function run(name, a0, ctx) {
   const a = a0 && typeof a0 === 'object' ? a0 : {};
   const db = T.tdb(), now = ctx.now || Date.now();
-  if (FILE_TOOLS.includes(name) && ctx.mailOn !== true) return { error: 'not-available', note: 'הכלי לא זמין' }; // הגנה כפולה: הכלי גם לא מוצע
+  if (FILE_TOOLS.includes(name) && (ctx.brLimited === true || !ctx.uid)) return { error: 'not-available', note: 'הכלי לא זמין' }; // הגנה כפולה: הכלי גם לא מוצע
   switch (name) {
     case 'getProducts': {
       const r = await collect(db, ctx, a, OUT_MAX);
       if (r.off.length === r.srcs.length) return { error: 'not-available', note: 'התוספות של נתוני המוצרים לא פעילות בעסק הזה.' };
       // רשימה ארוכה (סבב 2, תשובה ריקה כשהפלט גדול): FULL_N הראשונים מלאים, השאר – שמות בלבד (הרשימה המלאה נכנסת לקובץ ב-makeProductList)
       const full = r.items.slice(0, FULL_N), rest = r.items.slice(FULL_N);
-      const out = { found: r.count, shown: r.items.length, truncated: r.count > r.items.length, items: full.map((i) => ({ name: i.name, price: i.price, category: i.cat, source: SRCL[i.src] })), note: NOTE_VAT + ' לשליחת הרשימה כקובץ במייל – makeProductList.', _at: now };
+      const out = { found: r.count, shown: r.items.length, truncated: r.count > r.items.length, items: full.map((i) => ({ name: i.name, price: i.price, category: i.cat, source: SRCL[i.src] })), note: NOTE_VAT + ' רשימה כקובץ PDF – makeProductList.', _at: now };
       if (rest.length) Object.assign(out, { moreNames: rest.map((i) => i.name), note: out.note + ' ב-items רק ' + full.length + ' הראשונים עם מחיר; ב-moreNames שמות בלבד. ברשימה ארוכה – עני בקצרה (כמה נמצאו ומאילו קטגוריות) והציעי קובץ, בלי להעתיק את כל הרשימה.' });
       if (r.byCat.length && (a.category || r.byCat.length > 1)) out.categoriesIncluded = r.byCat.slice(0, 30);
       if (r.hit.length > 1) Object.assign(out, { categoriesMatched: r.hit.slice(0, 20), note: out.note + ' כמה קטגוריות התאימו למילים (' + r.hit.slice(0, 8).join(', ') + ') – כולן נכללו. אמרי זאת לבעל העסק ושאלי אם להשאיר רק חלק.' });
@@ -259,14 +272,14 @@ async function run(name, a0, ctx) {
       const s = await saveAtt(db, ctx, { buf, fn, n: title, k: 'list', src: { cat: clean(a.category, 80), q: clean(a.query, 80), count: r.items.length } }, now);
       if (s.error) return s;
       const cut = r.count > r.items.length || r.partial; // סבב בדיקה 1 (וקטלוג מעל תקרת הקריאה): רשימה שנחתכה – מסומן גם בתוצאה וגם בקובץ
-      return { file: { id: s.id, name: fn }, products: r.items.length, found: r.count, truncated: cut, categoriesIncluded: r.byCat.slice(0, 30), note: (r.partial ? 'הקטלוג גדול מתקרת הקריאה – ייתכן שהרשימה חלקית; אמרי זאת. ' : '') + (r.count > r.items.length ? 'שימי לב: בקובץ רק ' + r.items.length + ' מתוך ' + r.count + ' המוצרים – אמרי זאת לבעל העסק והציעי לצמצם (קטגוריה או מילה בשם). ' : '') + 'הקובץ מוכן ולא נשלח. כדי לשלוח – proposeNewEmail עם attach: ["' + s.id + '"]. אל תכתבי "שלחתי".', _at: now };
+      return { file: { id: s.id, name: fn }, products: r.items.length, found: r.count, truncated: cut, categoriesIncluded: r.byCat.slice(0, 30), note: (r.partial ? 'הקטלוג גדול מתקרת הקריאה – ייתכן שהרשימה חלקית; אמרי זאת. ' : '') + (r.count > r.items.length ? 'שימי לב: בקובץ רק ' + r.items.length + ' מתוך ' + r.count + ' המוצרים – אמרי זאת לבעל העסק והציעי לצמצם (קטגוריה או מילה בשם). ' : '') + sentNote(ctx, s.id), _at: now };
     }
     case 'makeShelfLabel': {
       const q = clean(a.product, 80);
       if (!q) return { error: 'bad-input', note: 'צריך שם מוצר.' };
       const fp = await findProduct(db, ctx, q), uniq = fp.items;
       if (!uniq.length) return { error: 'not-found', note: 'לא מצאתי בנתונים מוצר בשם הזה – לא נוצר קובץ. שאלי את בעל העסק לשם המדויק.' };
-      if (fp.same) return { error: 'ambiguous', candidates: candOf(uniq), note: 'יש בקטלוג כמה מוצרים בשם הזה בדיוק, עם מחיר, ברקוד או גודל אריזה שונים – אי אפשר לדעת לאיזה מהם. לא נוצר קובץ. אמרי לבעל העסק ושאלי לאיזה (לפי המחיר / גודל האריזה); כדאי לתת להם בקטלוג שמות שונים.' };
+      if (fp.same) return { error: 'ambiguous', candidates: candOf(uniq), note: 'יש בקטלוג (או במדבקות הידניות) כמה מוצרים בשם הזה בדיוק, עם מחיר, ברקוד או גודל אריזה שונים – אי אפשר לדעת לאיזה מהם. לא נוצר קובץ. אמרי לבעל העסק ושאלי לאיזה (לפי המחיר / גודל האריזה); כדאי לתת להם בקטלוג שמות שונים.' };
       if (uniq.length > 1 || !fp.exact) return { error: 'ambiguous', candidates: candOf(uniq), note: 'אין מוצר בשם הזה בדיוק, או שיש כמה מתאימים – שאלי את בעל העסק לאיזה מהם להכין פתק. לא נוצר קובץ.' };
       const it = uniq[0];
       const SP = require('./shelf-pdf');
@@ -274,16 +287,16 @@ async function run(name, a0, ctx) {
       const fn = 'פתק מחיר - ' + it.name.slice(0, 60) + '.pdf';
       const s = await saveAtt(db, ctx, { buf, fn, n: it.name, k: 'label', src: { k: it.src, name: it.name, price: it.price } }, now);
       if (s.error) return s;
-      return { file: { id: s.id, name: fn }, product: it.name, price: it.price, source: SRCL[it.src], note: (it.price === null ? 'אין מחיר שמור למוצר – בפתק יש מקום ריק למחיר. ' : '') + 'הקובץ מוכן ולא נשלח. כדי לשלוח – proposeNewEmail עם attach: ["' + s.id + '"]. אל תכתבי "שלחתי".', _at: now };
+      return { file: { id: s.id, name: fn }, product: it.name, price: it.price, source: SRCL[it.src], note: (it.price === null ? 'אין מחיר שמור למוצר – בפתק יש מקום ריק למחיר. ' : '') + sentNote(ctx, s.id), _at: now };
     }
     case 'makeProductSticker': {
       const q = clean(a.product, 80);
       if (!q) return { error: 'bad-input', note: 'צריך שם מוצר.' };
       const tp = await stickerTpl(db, clean(a.template, 40));
       if (tp.error) return tp;
-      const fp = await findProduct(db, ctx, q, ['catalog', 'shelf', 'bake']), uniq = fp.items;
+      const fp = await findProduct(db, ctx, q, ['catalog', 'manual', 'shelf', 'bake']), uniq = fp.items;
       if (!uniq.length) return { error: 'not-found', note: 'לא מצאתי בנתונים מוצר בשם הזה – לא נוצר קובץ. שאלי את בעל העסק לשם המדויק.' };
-      if (fp.same) return { error: 'ambiguous', candidates: candOf(uniq), note: 'יש בקטלוג כמה מוצרים בשם הזה בדיוק, עם מחיר, ברקוד או גודל אריזה שונים – אי אפשר לדעת לאיזה מהם. לא נוצר קובץ. אמרי לבעל העסק ושאלי לאיזה (לפי המחיר / גודל האריזה); כדאי לתת להם בקטלוג שמות שונים.' };
+      if (fp.same) return { error: 'ambiguous', candidates: candOf(uniq), note: 'יש בקטלוג (או במדבקות הידניות) כמה מוצרים בשם הזה בדיוק, עם מחיר, ברקוד או גודל אריזה שונים – אי אפשר לדעת לאיזה מהם. לא נוצר קובץ. אמרי לבעל העסק ושאלי לאיזה (לפי המחיר / גודל האריזה); כדאי לתת להם בקטלוג שמות שונים.' };
       if (uniq.length > 1 || !fp.exact) return { error: 'ambiguous', candidates: candOf(uniq), note: 'אין מוצר בשם הזה בדיוק, או שיש כמה מתאימים – שאלי את בעל העסק לאיזה מהם להכין מדבקה. לא נוצר קובץ.' };
       const it = uniq[0], br = await stickerBrand(db);
       const buf = await require('./lbl-pdf').stickerPdf({ T: tp.T, it: { name: it.name, price: it.price, code: it.bc || '', pack: it.pk || it.d || '' }, brand: br });
@@ -292,7 +305,7 @@ async function run(name, a0, ctx) {
       if (s.error) return s;
       const miss = [br.logo ? '' : 'לוגו', br.stamp ? '' : 'חותמת כשרות'].filter(Boolean);
       return { file: { id: s.id, name: fn }, product: it.name, price: it.price, template: tp.T.name, size: tp.T.w + '×' + tp.T.h + ' מ"מ', logo: !!br.logo, stamp: !!br.stamp, source: SRCL[it.src],
-        note: (it.price === null ? 'אין מחיר שמור למוצר – במדבקה אין מחיר. ' : '') + (miss.length ? 'במדבקה אין ' + miss.join(' ו') + (br.off ? ' (הלוגו והכשרות כבויים ב"הגדרות מדבקות")' : ' (לא הוגדרו ב"הגדרות מדבקות")') + ' – אמרי זאת לבעל העסק. ' : '') + 'הקובץ מוכן ולא נשלח. כדי לשלוח – proposeNewEmail עם attach: ["' + s.id + '"]. אל תכתבי "שלחתי".', _at: now };
+        note: (it.price === null ? 'אין מחיר שמור למוצר – במדבקה אין מחיר. ' : '') + (miss.length ? 'במדבקה אין ' + miss.join(' ו') + (br.off ? ' (הלוגו והכשרות כבויים ב"הגדרות מדבקות")' : ' (לא הוגדרו ב"הגדרות מדבקות")') + ' – אמרי זאת לבעל העסק. ' : '') + sentNote(ctx, s.id), _at: now };
     }
     default: return { error: 'unknown-tool' };
   }

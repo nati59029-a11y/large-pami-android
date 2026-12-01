@@ -172,7 +172,7 @@ describe('הבקשה המקורית: רשימת מוצרים ופתק לדוגמ
     r = await chat(M1, 'תשלחי את הפתק ל-' + TO);
     assert.equal(P.error, 'att-unknown'); assert.ok(!r.cards.some((x) => x.k === 'mlnew'));
   });
-  it('מוצר שלא קיים – לא נוצר קובץ; מנהל עם הגבלת סניפים – בלי כלי המוצרים; בלי כלי המייל – getProducts בלבד', async () => {
+  it('מוצר שלא קיים – לא נוצר קובץ; מנהל עם הגבלת סניפים – בלי כלי המוצרים; בלי כלי המייל – כלי הקבצים כן (סבב 2), כלי המייל לא', async () => {
     let L;
     model([{ calls: [{ name: 'makeShelfLabel', args: { product: 'פיצה משפחתית' } }] }, (b) => { L = resp(b, 'makeShelfLabel'); return { text: 'לא מצאתי.' }; }]);
     await chat(M1, 'תכיני פתק לפיצה משפחתית');
@@ -184,7 +184,28 @@ describe('הבקשה המקורית: רשימת מוצרים ופתק לדוגמ
     await seed({ mailChat: false, box: false });
     model([{ text: 'שלום' }]);
     r = await chat(M1, 'שלום');
-    assert.ok(r.offered.includes('getProducts')); assert.ok(!r.offered.includes('makeShelfLabel') && !r.offered.includes('makeProductList'));
+    assert.ok(r.offered.includes('getProducts')); assert.ok(['makeShelfLabel', 'makeProductList', 'makeProductSticker'].every((n) => r.offered.includes(n))); assert.ok(!r.offered.includes('proposeNewEmail'));
+  });
+});
+
+describe('סבב 2: קבצים בלי כלי המייל – כרטיס "הצגה" בתשובה (secPrefs attGet)', () => {
+  beforeEach(() => seed({ mailChat: false, box: false }));
+  it('מדבקה בלי מייל: הקובץ נוצר, מוחזר ב-files ונשמר בהודעה; "הצגה" – רק למי שביקש, בתוקף; מזהה לא תקין / לא קיים – נדחה', async () => {
+    let S;
+    model([{ calls: [{ name: 'makeProductSticker', args: { product: 'עוגת שמרים' } }] }, (b) => { S = resp(b, 'makeProductSticker'); return { text: 'הכנתי מדבקה.' }; }]);
+    const r = await chat(M1, 'תכיני מדבקה לעוגת שמרים עם הלוגו והכשרות');
+    assert.ok(S && S.file, JSON.stringify(S)); assert.doesNotMatch(S.note, /proposeNewEmail/);
+    assert.deepEqual(r.files, [{ id: S.file.id, fn: S.file.name }]);
+    assert.deepEqual((await lastMsg(M1)).files, [{ id: S.file.id, fn: S.file.name }]);
+    const ld = await fn('secChatLoad', M1, { limit: 5 });
+    assert.ok(ld.ok && ld.r.msgs.some((m) => Array.isArray(m.files) && m.files[0].id === S.file.id), 'נטען שוב עם הכרטיס');
+    const v = await fn('secPrefs', M1, { op: 'attGet', id: S.file.id });
+    assert.ok(v.ok, JSON.stringify(v)); assert.equal(Buffer.from(v.r.b64, 'base64').subarray(0, 5).toString(), '%PDF-'); assert.equal(v.r.fn, S.file.name);
+    assert.equal((await fn('secPrefs', M2, { op: 'attGet', id: S.file.id })).reason, 'not-yours');
+    assert.equal((await fn('secPrefs', M1, { op: 'attGet', id: 'a' + '0'.repeat(20) })).reason, 'att-missing');
+    assert.equal((await fn('secPrefs', M1, { op: 'attGet', id: '../x' })).reason, 'bad-id');
+    await put(`b/${A}/sec_att/${S.file.id}`, { exp: Date.now() - 1 }, true);
+    assert.equal((await fn('secPrefs', M1, { op: 'attGet', id: S.file.id })).reason, 'att-missing');
   });
 });
 
@@ -242,7 +263,7 @@ describe('יומן בקשות שגיטי לא ביצעה (sec_unmet) ותצוג�
     await chat(M1, 'מה דעתך על הבחירות?');
     model([{ calls: [{ name: 'searchMail', args: { query: 'x' } }] }, { text: 'x' }]); // כלי המייל לא מוצעים (אין תיבה)
     await chat(M1, 'תחפשי מייל');
-    await prep((d) => d.doc('b/' + A).update({ features: { tasks: true, secretary: true } }));
+    await prep((d) => d.doc('b/' + A).update({ features: { tasks: true, secretary: true, showLbl: false } })); // סבב 2: גם מסך המדבקות מוסתר – אין שום מקור מוצרים
     model([{ calls: [{ name: 'getProducts', args: {} }] }, { text: 'x' }]);
     await chat(M1, 'מה המוצרים שלי?');
     L = (await unmet()).sort((p, q) => p.t - q.t);
