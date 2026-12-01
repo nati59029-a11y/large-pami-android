@@ -1130,7 +1130,7 @@ function hoursInfo(A, months) {
 // ---------- יתרות הקפה (0.1.21) ----------
 // בריצה הלילית בלבד (לא בשעתית): "יצוא לאקסל" של #/hakafa-customers (capture: נקודת קצה אם הוגדרה, אחרת המסך – הזרימה hkSnap),
 // פענוח (lib/hk.js) ושליחה לשרת: op 'hkSnap' { run, day, rows:[{ xc, tz, name, ph, addr, bal }] } – רק השדות האלה.
-// הרשימה זהה בשני הסניפים → פעם אחת, בסניף הבית (brHome לפני). דגל: selectors.json hkSync:true.
+// 0.1.26: הרשימה שונה בין הסניפים → מכל הסניפים (בית + נוספים), איחוד לפי מספר לקוח. דגל: selectors.json hkSync:true.
 // כישלון לא מפיל את הריצה: נרשם ב-flags.hk ({ code, msg }) ונשלח בדיווח (info.flags.hk, info.hk) – הריצה עצמה "הצליחה".
 // נזרקות (כמו בשעות): wrong-page / needs-login / branch-restore / auth; תקלה זמנית (רשת, שרת, זמן) – ניסיון חוזר רגיל, ובניסיון האחרון – flags.hk.
 const HK = self.CxHk;
@@ -1141,12 +1141,28 @@ async function hkStep(run) {
   let stage = 'get';
   try {
     // 0.1.23: בסניף שמוצג (הרשימה זהה בשני הסניפים), בלי החלפה
-    const f = await capture(tab, 'hkSnap', {}, 120e3);
-    stage = 'parse';
-    let R;
-    try { R = U.readRows(f.bytes, f.name, self.XLSX, C); } catch (e) { throw P.err('hk-format', 'לא הצלחנו לקרוא את קובץ לקוחות ההקפה מכספית'); }
-    const X = HK.parse(R);
-    if (!X.ok) { const sh = S.fileShape(R, 0); throw P.err('hk-format', undefined, { fmt: { rows: R.length, hi: sh.hi, hdr: sh.hdr, why: X.why } }); }
+    // 0.1.26: הרשימה שונה בין הסניפים (לקוחות נחל לכיש לא הופיעו) → סניף הבית + כל סניף נוסף, איחוד לפי מספר לקוח
+    const one = async () => {
+      stage = 'get';
+      const f = await capture(tab, 'hkSnap', {}, 120e3);
+      stage = 'parse';
+      let R;
+      try { R = U.readRows(f.bytes, f.name, self.XLSX, C); } catch (e) { throw P.err('hk-format', 'לא הצלחנו לקרוא את קובץ לקוחות ההקפה מכספית'); }
+      const X = HK.parse(R);
+      if (!X.ok) { const sh = S.fileShape(R, 0); throw P.err('hk-format', undefined, { fmt: { rows: R.length, hi: sh.hi, hdr: sh.hdr, why: X.why } }); }
+      return Object.assign(X, { via: f.via });
+    };
+    const bc = await brCfg();
+    const parts = [await one()];
+    if (bc) for (const nm of bc.names.filter((n) => n !== bc.home)) parts.push(await inBranch(tab, nm, one));
+    const byXc = new Map();
+    for (const P0 of parts) for (const r of P0.rows) {
+      const o = byXc.get(r.xc);
+      if (!o) byXc.set(r.xc, Object.assign({}, r));
+      else if (o.bal !== r.bal) o.bal += r.bal; // אותו לקוח בשני הסניפים עם יתרה שונה – יתרה לכל סניף, מחברים
+    }
+    const X = { rows: [...byXc.values()], skip: parts.reduce((a, x) => a + x.skip, 0), bad: parts.reduce((a, x) => a + x.bad, 0), dup: parts.reduce((a, x) => a + x.dup, 0) };
+    const f = { via: parts.map((x) => x.via).join('/') };
     if (!X.rows.length) throw P.err('hk-empty');
     if (X.rows.length > HK.MAX_ROWS) throw P.err('hk-limit', `${X.rows.length} לקוחות הקפה – מעל המגבלה (${HK.MAX_ROWS}). לא נשלח.`);
     stage = 'send';
