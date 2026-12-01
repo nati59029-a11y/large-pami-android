@@ -31,10 +31,10 @@ jobs:
           echo "== Count by function and severity =="
           gcloud logging read "$BASE AND severity>=WARNING" --project "$PROJECT" --limit 1000 \
             --format='value(resource.labels.service_name,severity)' | sort | uniq -c | sort -rn
-          echo "== secChat/secPrefs 1.12 17:30-18:15 UTC: requests =="
-          W='timestamp>="2026-12-01T17:30:00Z" AND timestamp<="2026-12-01T18:15:00Z" AND resource.type="cloud_run_revision"'
-          gcloud logging read "$W AND (resource.labels.service_name=\"secchat\" OR resource.labels.service_name=\"secprefs\" OR resource.labels.service_name=\"secmail\") AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 60 \
-            --format='value(timestamp,resource.labels.service_name,httpRequest.status,httpRequest.latency)' | mask
-          echo "== secChat/secPrefs/sec-ai logs same window (all severities) =="
-          gcloud logging read "$W AND (resource.labels.service_name=\"secchat\" OR resource.labels.service_name=\"secprefs\" OR jsonPayload.message:\"sec-ai\")" --project "$PROJECT" --limit 80 \
-            --format='value(timestamp,resource.labels.service_name,severity,textPayload,jsonPayload.message,jsonPayload.reason,jsonPayload.status,jsonPayload.model,jsonPayload.msg,jsonPayload.err,jsonPayload.code)' | mask
+          echo "== secChat 1.12 21:35-21:50 UTC: requests =="
+          W='timestamp>="2026-12-01T21:35:00Z" AND timestamp<="2026-12-01T21:50:00Z" AND resource.type="cloud_run_revision"'
+          gcloud logging read "$W AND resource.labels.service_name=\"secchat\" AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 20 \
+            --format='value(timestamp,httpRequest.status,httpRequest.latency)' | mask
+          echo "== secChat logs same window (all severities, json) =="
+          gcloud logging read "$W AND resource.labels.service_name=\"secchat\" AND severity>=INFO" --project "$PROJECT" --limit 60 \
+            --format=json | python3 -c "import json,sys,re;[print(re.sub(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+','<email>',(e.get('timestamp','')+' '+e.get('severity','')+' '+(e.get('textPayload') or json.dumps(e.get('jsonPayload',{}),ensure_ascii=False)))[:400])) for e in json.load(sys.stdin)]"
