@@ -10,7 +10,8 @@
 // spCust({ op:'del', id }) → { ok, id }                                          – מנהל. מחיקה רכה (off:true); לקוח עם כרטיסיות – has-packs
 // spCfgSet({ types?, items?, biz?, mail?, wa? }) → { ok, keys }                       – מנהל. types מחליף את כל המפה; סוג שנמכר ממנו – type-in-use
 // spLoad({ c | cust:{n,ph?,em?,noMail?}, t, start?, reqId, mail? }) → { ok, id, p, c, price, bal, exp, dup? } – מכירת כרטיסייה. מנהל / עובד sp
-// spUse({ p, size, mode, paper, qty, act?, item?, iq?, note?, reqId, mail? }) → { ok, id, cost, bal, low, dup? } – רישום הדפסה. מנהל / עובד sp
+// spUse({ p, size, mode, paper, qty, pq?, act?, items?:[{id,iq?}] | item?+iq?, note?, reqId, mail? }) → { ok, id, cost, bal, low, dup? } – רישום הדפסה. מנהל / עובד sp
+//   (1.12.2026, print-cards_17: paper = מפתח מרשימת הנייר של הסוג; pq = כמות גיליונות חלקית; items = כמה תוספות יחד; item+iq – האפליקציה הקודמת)
 // spVoid({ l, note?, reqId, mail? }) → { ok, id, cost, bal, dup? }                – ביטול הדפסה (רק k:'use', פעם אחת). מנהל
 // spAdj({ p, delta, note, reqId, mail? }) → { ok, id, bal, dup? }                 – תיקון יתרה (אגורות, ±). מנהל. יתרה שלילית – neg-balance
 // spAdj({ p, to, note?, reqId, mail? }) → { ok, id, c, dup? }                     – העברת כרטיסייה ללקוח אחר. מנהל
@@ -21,9 +22,10 @@
 //   spc/{id}  { n, ph, em, noMail, ch?, at, by, ut?, uby?, off?, offAt?, offBy?, imp? }
 //   spp/{id}  { c, t, tn, start, exp, price, bal, pay, nt:{}, at, by, ut?, owners?:[{from,to,at,by}], imp? }   (price, bal – אגורות)
 //   spl/{id}  { p, c, k:'use'|'load'|'void'|'adj'|'imp', amt (שינוי היתרה, אגורות, ±), bal (היתרה אחרי), at, by, reqId, note?,
-//              use: size, mode, paper, qty, cost, act?, actName?, item?, itemName?, iq?, void?, voidAt?, voidBy?, voidId?;  void: of, cost;
+//              use: size, mode, paper, pn? (שם הנייר), pq?, qty, cost, act?, actName?, item?, itemName?, iq?, items?:[{id,name,iq}], void?, voidAt?, voidBy?, voidId?;  void: of, cost;
 //              adj: from?, to?;  load: tn, imp?;  imp (סיכום ייבוא, amt 0): mode, added, made, skipped, errN }
-//   spcfg/main { types, items, biz, mail?, gm? (שלב 4), wa? (תבניות ווצאפ, lib/sp-wa.js), ut, uby }
+//   spcfg/main { types, items, mig? (הגירת mig25–27, lib/sp-calc.js migCfg), biz, mail?, gm? (שלב 4), wa? (תבניות ווצאפ, lib/sp-wa.js), ut, uby }
+//   הגירה (1.12.2026): נקראת תמיד דרך migCfg (בזיכרון; גם המסך). נשמרת בפועל רק ב-spCfgSet (mig: 27) – רשומות ויתרות לא משתנות.
 //   ch (ערוץ ההודעות, המשך 29.11) – נשמר רק כשנבחר במפורש (spCust / לקוח חדש ב-spLoad / עמודה 4 בייבוא לקוחות). חסר = 'mail' אם יש em, אחרת 'none' (מחושב, לא נכתב)
 // מזהי מסמכים: 'r_' + reqId לרשומת היומן של הפעולה; מכירה: 'p_' + reqId (כרטיסייה), 'c_' + reqId (לקוח חדש); ייבוא: 'i_' + reqId + '_' + n.
 //
@@ -32,7 +34,7 @@
 //   כשל / חריגה במייל לעולם לא מכשילים את הפעולה (mail:{ st:'err' }). mail = מה שהאפליקציה שלחה (input.mail), כמו שהוא – sp-mail בודק.
 //   spCfgSet({ mail }) – רק אם SPM.cfgMail(value) קיים (מחזיר ערך נקי או זורק HttpsError); אחרת mail-not-ready.
 // שגיאות (details.reason): legacy, no-perm, not-manager, bad-input, bad-op, bad-id, bad-req, reqid-reused, bad-name, bad-phone, bad-email,
-//   bad-note, no-cust, has-packs, bad-type, bad-start, no-pack, bad-size, bad-mode, bad-paper, bad-qty, bad-iq, bad-item, min-pages, expired,
+//   bad-note, no-cust, has-packs, bad-type, bad-start, no-pack, bad-size, bad-mode, bad-paper, bad-qty, bad-pq, bad-iq, bad-item, min-pages, expired, no-price,
 //   no-color, no-bw, no-item, item-pack, low-balance, not-use, already-void, bad-delta, neg-balance, same-cust, bad-types, bad-items, bad-biz,
 //   type-in-use, bad-mode-imp, bad-rows, mail-not-ready, feature-off (requireStaff), internal. ההודעה בעברית.
 
@@ -54,6 +56,7 @@ const nf = (reason, msg) => new HttpsError('not-found', msg, { reason });
 const REQ_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 const KEY_RE = /^[A-Za-z0-9_]{1,30}$/;
+const PAPER_RE = /^[A-Za-z0-9_]{1,20}$/;
 const EM_RE = /^[^\s@<>()",;:\\[\]]{1,64}@[A-Za-z0-9.-]{1,180}\.[A-Za-z]{2,24}$/;
 const PH_RE = /^[0-9+\-() ]{0,20}$/;
 const COL_RE = /^(#[0-9a-fA-F]{3,8}|var\(--[a-z]{1,10}\))$/;
@@ -114,9 +117,11 @@ function onlyKeys(input, keys) {
 }
 
 // הגדרות העסק: סוגי כרטיסיות (ברירת מחדל = המקור) ופריטים
+// (1.12.2026) אחרי הגירת mig25–27 בזיכרון (C.migCfg). mig0 = הגרסה השמורה (0 = עוד לא נשמרה)
 function cfgFrom(snap) {
   const d = snap && snap.exists ? snap.data() || {} : {};
-  return { types: d.types && typeof d.types === 'object' && !Array.isArray(d.types) ? d.types : C.defTypes(), items: Array.isArray(d.items) ? d.items : [] };
+  const m = C.migCfg(d);
+  return { types: m.types, items: m.items, mig: m.mig, mig0: Number.isInteger(d.mig) ? d.mig : 0 };
 }
 // רשומת היומן של reqId: קיימת מאותו סוג → התשובה הקודמת (dup); מסוג אחר → reqid-reused
 function dupOf(snap, k, same) {
@@ -196,7 +201,7 @@ function cleanTypes(v) {
     const e = (why) => bad('bad-types', 'סוג כרטיסייה לא תקין (' + String(k).slice(0, 30) + '): ' + why);
     if (!KEY_RE.test(k)) throw e('מזהה');
     if (!P || typeof P !== 'object' || Array.isArray(P)) throw e('מבנה');
-    for (const f of Object.keys(P)) if (!['n', 'price', 'pay', 'c', 'b', 'a3c', 'thin', 'thick', 'col', 'ic'].includes(f)) throw e('שדה לא מוכר ' + String(f).slice(0, 10));
+    for (const f of Object.keys(P)) if (!['n', 'price', 'pay', 'c', 'b', 'a3c', 'thin', 'thick', 'papers', 'col', 'ic'].includes(f)) throw e('שדה לא מוכר ' + String(f).slice(0, 10));
     const n = typeof P.n === 'string' ? P.n.trim() : '';
     if (!n || n.length > 40) throw e('שם');
     if (!numIn(P.price, 0.01, 1e6)) throw e('מחיר');
@@ -212,9 +217,28 @@ function cleanTypes(v) {
     const o = { n, price: P.price, pay, c, b, thin, thick, col };
     if (a3c != null) o.a3c = a3c;
     if (P.ic !== undefined && P.ic !== '') { if (typeof P.ic !== 'string' || P.ic.length > 8 || /[<>"'&]/.test(P.ic)) throw e('סמל'); o.ic = P.ic; }
+    if (P.papers !== undefined && P.papers !== null) o.papers = cleanPapers(P.papers, e);
     out[k] = o;
   }
   return out;
+}
+// רשימת הנייר של סוג (1.12.2026): [{ k, n, p, a3?, h? }] – 1 עד 30, מפתחות שונים
+function cleanPapers(v, e) {
+  if (!Array.isArray(v) || !v.length || v.length > 30) throw e('רשימת נייר (1 עד 30)');
+  const ks = new Set();
+  return v.map((x) => {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) throw e('נייר');
+    for (const f of Object.keys(x)) if (!['k', 'n', 'p', 'a3', 'h'].includes(f)) throw e('שדה לא מוכר בנייר');
+    if (typeof x.k !== 'string' || !PAPER_RE.test(x.k) || ks.has(x.k)) throw e('מזהה נייר');
+    ks.add(x.k);
+    const n = typeof x.n === 'string' ? x.n.trim() : '';
+    if (!n || n.length > 60) throw e('שם נייר');
+    if (!numIn(x.p, 0, 1000)) throw e('תוספת נייר');
+    const o = { k: x.k, n, p: x.p };
+    if (x.a3 !== undefined && x.a3 !== null && x.a3 !== '') { if (!numIn(x.a3, 0, 1000)) throw e('תוספת נייר A3'); o.a3 = x.a3; }
+    if (x.h !== undefined && x.h !== null) { if (x.h !== 0 && x.h !== 1 && typeof x.h !== 'boolean') throw e('נייר כבד'); if (x.h) o.h = 1; }
+    return o;
+  });
 }
 function cleanItems(v, types) {
   if (!Array.isArray(v) || v.length > 200) throw bad('bad-items', 'רשימת הפריטים לא תקינה (עד 200)');
@@ -222,14 +246,16 @@ function cleanItems(v, types) {
   return v.map((it) => {
     const e = (why) => bad('bad-items', 'פריט לא תקין: ' + why);
     if (!it || typeof it !== 'object' || Array.isArray(it)) throw e('מבנה');
-    for (const f of Object.keys(it)) if (!['id', 'name', 'price', 'mode', 'pk'].includes(f)) throw e('שדה לא מוכר');
+    for (const f of Object.keys(it)) if (!['id', 'name', 'price', 'a3', 'mode', 'pk', 'ic'].includes(f)) throw e('שדה לא מוכר');
     if (typeof it.id !== 'string' || !/^[A-Za-z0-9_-]{1,30}$/.test(it.id) || ids.has(it.id)) throw e('מזהה');
     ids.add(it.id);
     const name = typeof it.name === 'string' ? it.name.trim() : '';
     if (!name || name.length > 60) throw e('שם');
     if (!numIn(it.price, 0, 1e5)) throw e('מחיר');
-    if (!['page', 'unit'].includes(it.mode)) throw e('אופן חיוב');
+    if (!['page', 'unit', 'batch'].includes(it.mode)) throw e('אופן חיוב');
     const o = { id: it.id, name, price: it.price, mode: it.mode };
+    if (it.a3 !== undefined && it.a3 !== null && it.a3 !== '') { if (!numIn(it.a3, 0, 1e5)) throw e('מחיר A3'); o.a3 = it.a3; }
+    if (it.ic !== undefined && it.ic !== '' && it.ic !== null) { if (typeof it.ic !== 'string' || it.ic.length > 8 || /[<>"'&]/.test(it.ic)) throw e('סמל'); o.ic = it.ic; }
     if (it.pk !== undefined && it.pk !== '' && it.pk !== null) { if (typeof it.pk !== 'string' || !types[it.pk]) throw e('סוג כרטיסייה'); o.pk = it.pk; }
     return o;
   });
@@ -248,6 +274,29 @@ function cleanBiz(v) {
   }
   return out;
 }
+// האפליקציה הקודמת שולחת סוגים בלי papers ופריטים בלי a3 / ic: שומרים את מה שכבר שמור, כדי שעריכה במסך הישן לא תמחק אותם.
+// thin / thick שהשתנו במסך הישן מעדכנים את "כרומו דק" / "כרומו עבה" ברשימה השמורה.
+function keepPapers(out, raw, curTypes) {
+  for (const [k, P] of Object.entries(out)) {
+    const C0 = curTypes && curTypes[k];
+    if (P.papers || raw[k].papers !== undefined || !C0 || !Array.isArray(C0.papers)) continue;
+    P.papers = C0.papers.map((x) => {
+      const y = Object.assign({}, x);
+      if ((x.k === 'thin' || x.k === 'thick') && P[x.k] !== (C0[x.k] == null ? 0 : C0[x.k])) y.p = P[x.k];
+      return y;
+    });
+  }
+  return out;
+}
+function keepItemFields(out, raw, curItems) {
+  return out.map((o, j) => {
+    const old = (curItems || []).find((i) => i.id === o.id);
+    if (!old) return o;
+    if (raw[j].a3 === undefined && old.a3 != null && old.a3 !== '') o.a3 = old.a3;
+    if (raw[j].ic === undefined && old.ic) o.ic = old.ic;
+    return o;
+  });
+}
 async function spCfgSet(request) {
   const { who, db } = await gate(request, { mgr: true });
   const input = inputObject(request);
@@ -256,7 +305,7 @@ async function spCfgSet(request) {
   const cur = cfgFrom(await ref.get());
   const upd = {};
   if (input.types !== undefined) {
-    upd.types = cleanTypes(input.types);
+    upd.types = keepPapers(cleanTypes(input.types), input.types, cur.types);
     for (const k of Object.keys(cur.types)) {
       if (upd.types[k]) continue;
       const used = await db.collection('spp').where('t', '==', k).limit(1).get();
@@ -264,7 +313,7 @@ async function spCfgSet(request) {
     }
   }
   const types = upd.types || cur.types;
-  if (input.items !== undefined) upd.items = cleanItems(input.items, types);
+  if (input.items !== undefined) upd.items = keepItemFields(cleanItems(input.items, types), input.items, cur.items);
   else if (upd.types && cur.items.some((it) => it.pk && !types[it.pk])) throw bad('bad-items', 'יש פריטים ששייכים לסוג שנמחק');
   if (input.biz !== undefined) upd.biz = cleanBiz(input.biz);
   if (input.mail !== undefined) {
@@ -275,6 +324,12 @@ async function spCfgSet(request) {
   if (input.wa !== undefined) upd.wa = require('./lib/sp-wa').cfgWa(input.wa);
   const keys = Object.keys(upd);
   if (!keys.length) throw bad('bad-input', 'אין מה לעדכן');
+  // הגירה (mig25–27) נשמרת עם השמירה הראשונה של המנהל: הסוגים והפריטים אחרי ההגירה, ו-mig – כדי שלא תוחל שוב (פריט שנמחק לא חוזר)
+  if (cur.mig0 < cur.mig) {
+    if (!upd.types) { upd.types = cur.types; keys.push('types'); }
+    if (!upd.items) { upd.items = cur.items; keys.push('items'); }
+    upd.mig = cur.mig; keys.push('mig');
+  }
   await ref.set(Object.assign(upd, { ut: Date.now(), uby: who.uid }), { mergeFields: keys.concat(['ut', 'uby']) });
   return { ok: true, keys };
 }
@@ -334,7 +389,7 @@ async function spUse(request, o) {
   const { who, db } = await gate(request);
   const input = inputObject(request);
   const mail = takeMail(input);
-  onlyKeys(input, ['p', 'size', 'mode', 'paper', 'qty', 'act', 'item', 'iq', 'note', 'reqId']);
+  onlyKeys(input, ['p', 'size', 'mode', 'paper', 'qty', 'pq', 'act', 'item', 'iq', 'items', 'note', 'reqId']);
   const reqId = reqIdOf(input.reqId);
   const p = idOf(input.p, 'no-pack');
   const act = input.act === undefined || input.act === '' || input.act === null ? '' : idOf(input.act, 'bad-item');
@@ -344,12 +399,32 @@ async function spUse(request, o) {
   const mode = input.mode === undefined && act ? 'c' : input.mode;
   if (!['c', 'b'].includes(mode)) throw bad('bad-mode', 'סוג הדפסה לא תקין');
   const paper = input.paper === undefined ? 'reg' : input.paper;
-  if (!['reg', 'thin', 'thick'].includes(paper)) throw bad('bad-paper', 'סוג נייר לא תקין');
+  if (typeof paper !== 'string' || !PAPER_RE.test(paper)) throw bad('bad-paper', 'סוג נייר לא תקין');
   if (!intIn(input.qty, 1, 100000)) throw bad('bad-qty', 'כמות לא תקינה');
   const iq = input.iq === undefined || input.iq === null ? 1 : input.iq;
   if (!intIn(iq, 1, 10000)) throw bad('bad-iq', 'כמות יחידות לא תקינה');
+  // pq – כמות גיליונות הנייר (ריק / 0 = כמות הדפים). כמו בקובץ: נשמר רק כשהוא קטן מכמות הדפים; בסוג פעילות – לא רלוונטי
+  const pq0 = input.pq === undefined || input.pq === null ? 0 : input.pq;
+  if (!intIn(pq0, 0, 100000)) throw bad('bad-pq', 'כמות גיליונות לא תקינה');
+  const pq = !act && pq0 > 0 && pq0 < input.qty ? pq0 : 0;
+  // items – כמה תוספות להדפסה רגילה (הקובץ); item + iq – תוספת אחת (האפליקציה הקודמת). לא שניהם
+  let its = null;
+  if (input.items !== undefined && input.items !== null) {
+    if (input.item !== undefined && input.item !== '' && input.item !== null) throw bad('bad-input', 'תוספת אחת או רשימה – לא שניהם');
+    if (!Array.isArray(input.items) || input.items.length > 30) throw bad('bad-item', 'רשימת התוספות לא תקינה');
+    const seen = new Set();
+    its = act ? [] : input.items.map((y) => {
+      if (!y || typeof y !== 'object' || Array.isArray(y) || Object.keys(y).some((k) => !['id', 'iq'].includes(k))) throw bad('bad-item', 'תוספת לא תקינה');
+      const id = idOf(y.id, 'bad-item');
+      if (seen.has(id)) throw bad('bad-item', 'תוספת כפולה');
+      seen.add(id);
+      const q = y.iq === undefined || y.iq === null ? 1 : y.iq;
+      if (!intIn(q, 1, 10000)) throw bad('bad-iq', 'כמות יחידות לא תקינה');
+      return { id, iq: q };
+    });
+  }
   const note = noteOf(input.note);
-  const x = { act, item, iq, size, mode, paper, qty: input.qty };
+  const x = its ? { act, items: its, size, mode, paper, qty: input.qty, pq } : { act, item, iq, size, mode, paper, qty: input.qty, pq };
   const now = (o && o.now) || Date.now();
   const today = C.ilDay(now);
 
@@ -362,6 +437,7 @@ async function spUse(request, o) {
     if (!ps.exists) throw nf('no-pack', 'החבילה לא נמצאה');
     const pk = ps.data();
     const cfg = cfgFrom(cfs), P = cfg.types[pk.t];
+    if (!act && P && !C.paperOk(P, paper)) throw bad('bad-paper', 'סוג נייר לא תקין');
     const err = C.checkUse(x, { t: pk.t, bal: pk.bal, exp: pk.exp }, P, cfg.items, today);
     if (err) throw pre(err.reason, err.msg);
     const cost = C.totAg(x, P, cfg.items);
@@ -369,7 +445,9 @@ async function spUse(request, o) {
     const low = !(pk.bal * 10 <= pk.price) && bal * 10 <= pk.price;
     const rec = { p, c: pk.c, k: 'use', size, mode, paper, qty: x.qty, cost, amt: -cost, bal, note, at: now, by: who.uid, reqId, void: false };
     if (act) { const it = cfg.items.find((i) => i.id === act); Object.assign(rec, { act, actName: it.name }); }
-    if (item) { const it = cfg.items.find((i) => i.id === item); if (it) Object.assign(rec, { item, itemName: it.name, iq }); }
+    if (item && !its) { const it = cfg.items.find((i) => i.id === item); if (it) Object.assign(rec, { item, itemName: it.name, iq }); }
+    if (its && its.length) { const L = its.map((y) => { const it = cfg.items.find((i) => i.id === y.id); return it ? { id: y.id, name: it.name, iq: y.iq } : null; }).filter(Boolean); if (L.length) rec.items = L; }
+    if (!act) { if (pq) rec.pq = pq; const pp = C.papersOf(P).find((z) => z.k === paper); if (pp && paper !== 'reg') rec.pn = pp.n; }
     tx.update(pRef, { bal, ut: now });
     tx.create(logRef, rec);
     return { id: logRef.id, p, c: pk.c, cost, bal, low };

@@ -98,7 +98,8 @@ function what(l) {
     let s;
     if (l.item) s = (l.itemName || 'פריט') + (Number.isInteger(l.iq) && l.iq > 1 ? ' × ' + l.iq : '');
     else if (l.act) s = (l.actName || 'פעילות') + ' – ' + (Number.isInteger(l.qty) ? l.qty : '') + ' דפים';
-    else s = 'הדפסה – ' + (Number.isInteger(l.qty) ? l.qty : '') + ' דפים ' + (SIZE[l.size] || '') + ' ' + (MODE[l.mode] || '') + (PAPER[l.paper] ? ', ' + PAPER[l.paper] : '');
+    else s = 'הדפסה – ' + (Number.isInteger(l.qty) ? l.qty : '') + ' דפים ' + (SIZE[l.size] || '') + ' ' + (MODE[l.mode] || '') + (l.pn || PAPER[l.paper] ? ', ' + (typeof l.pn === 'string' && l.pn ? l.pn : PAPER[l.paper]) : '')
+      + (Array.isArray(l.items) && l.items.length ? ' + ' + l.items.map((y) => String((y && y.name) || 'פריט') + (y && Number.isInteger(y.iq) && y.iq > 1 ? ' × ' + y.iq : '')).join(', ') : '');
     return l.void ? s + ' (בוטלה)' : s;
   }
   if (l.k === 'void') return 'ביטול הדפסה';

@@ -145,10 +145,11 @@ const decP=d=>{const f=d.fields||{};return{id:idOf(d),c:String(fvj(f.c)||''),t:S
 const decL=d=>{const f=d.fields||{};return{id:idOf(d),p:String(fvj(f.p)||''),c:String(fvj(f.c)||''),k:String(fvj(f.k)||'use'),size:String(fvj(f.size)||''),mode:String(fvj(f.mode)||''),paper:String(fvj(f.paper)||'reg'),qty:+fvj(f.qty)||0,cost:+fvj(f.cost)||0,item:String(fvj(f.item)||''),act:String(fvj(f.act)||''),actName:String(fvj(f.actName)||''),itemName:String(fvj(f.itemName)||''),iq:+fvj(f.iq)||0,amt:+fvj(f.amt)||0,bal:+fvj(f.bal)||0,wiped:+fvj(f.wiped)||0,note:String(fvj(f.note)||''),at:tms(fvj(f.at)),by:String(fvj(f.by)||''),void:fvj(f.void)===true,reqId:String(fvj(f.reqId)||'')}};
 function decCfg(d){const f=(d&&d.fields)||{},o={};Object.keys(f).forEach(k=>{o[k]=fvj(f[k])});
  const tp={};Object.entries(o.types||{}).forEach(([k,v])=>{if(ID.test(k)&&v&&typeof v==='object')tp[k]=v});
- const it=[];const src=o.items;/* בשרת: מערך {id,name,price,mode,pk?}; בתצוגה n=name */
- if(Array.isArray(src))src.forEach(v=>{if(v&&typeof v==='object'&&ID.test(String(v.id||'')))it.push(Object.assign({},v,{n:String(v.name||v.n||'')}))});
  const dt=!Object.keys(tp).length;/* אין מחירון שמור: השרת משתמש בסוגי ברירת המחדל של המקור */
- return Object.assign({},o,{types:dt?SpCalc.defTypes():tp,items:it,defTypes:dt})}
+ const mg=SpCalc.migCfg({types:dt?null:tp,items:Array.isArray(o.items)?o.items:[],mig:o.mig});/* 1.12.2026: הגירת mig25–27 בזיכרון, כמו בשרת */
+ const it=[];const src=mg.items;/* בשרת: מערך {id,name,price,a3?,mode,pk?,ic?}; בתצוגה n=name */
+ src.forEach(v=>{if(v&&typeof v==='object'&&ID.test(String(v.id||'')))it.push(Object.assign({},v,{n:String(v.name||v.n||'')}))});
+ return Object.assign({},o,{types:mg.types,items:it,defTypes:dt})}
 const LP={ps:300};
 async function listAll(path,q){const out=[];let tk='';
  for(let i=0;i<1000;i++){const j=await fsx(path+'?pageSize='+LP.ps+(q||'')+(tk?'&pageToken='+encodeURIComponent(tk):''));((j&&j.documents)||[]).forEach(d=>out.push(d));tk=j&&j.nextPageToken;if(!tk)break}
@@ -390,7 +391,7 @@ function vTypes(){const T=types();
   ${fld('אייקון','ic',icOf(k,P),'text','maxlength="4"')}${fld('שם החבילה','n',P.n,'text','required maxlength="60"')}${fl('מחיר החבילה (ללא מע״מ)','price',P.price)}${fl('מס׳ תשלומים מקסימלי','pay',P.pay)}
   ${fl('A4 צבע, ₪ לדף','c',P.c,'לא כלול')}${fl('A4 ש״ל, ₪ לדף','b',P.b,'לא כלול')}${fl('A3 צבע, ₪ לדף','a3c',P.a3c,'ריק = כפול מ־A4')}${fl('תוספת כרומו דק, ₪ לדף','thin',P.thin)}${fl('תוספת כרומו עבה, ₪ לדף','thick',P.thick)}
   <div class="sp-acts"><button class="btn">שמור</button><button type="button" class="btn r" data-a="spTypeDel" data-id="${esc(k)}">מחק סוג</button></div></form>`).join('');
- const mo=v=>`<option value="page"${v==='page'?' selected':''}>לכל דף (A3 כפול)</option><option value="unit"${v==='unit'?' selected':''}>ליחידה</option>`;
+ const mo=v=>`<option value="page"${v==='page'?' selected':''}>לכל דף (A3 כפול)</option><option value="unit"${v==='unit'?' selected':''}>ליחידה</option><option value="batch"${v==='batch'?' selected':''}>לכל 250 דף</option>`;
  const pkO=sel=>'<option value="">לכל החבילות</option>'+Object.entries(T).map(([k,P])=>`<option value="${esc(k)}"${sel===k?' selected':''}>${esc(P.n)}</option>`).join('');
  const irows=items().map(it=>`<form class="sp-row" data-f="spItem" style="align-items:flex-end"><input type="hidden" name="id" value="${esc(it.id)}"><div class="m">
   ${fld('שם','n',it.n,'text','required maxlength="60"')}${fl('מחיר ₪','price',it.price)}<label class="f"><span>חיוב</span><select name="mode">${mo(it.mode)}</select></label><label class="f"><span>שייך לחבילה</span><select name="pk">${pkO(it.pk||'')}</select></label>
@@ -417,7 +418,7 @@ FRM.spType=async form=>{const f=fd(form),n=String(f.n||'').trim();if(!n)return t
 ACT.spTypeDel=el=>{const k=el.dataset.id;if(packsL().some(p=>p.t===k))return toast('לא ניתן למחוק סוג שנמכרו ממנו חבילות');
  ask('למחוק את סוג החבילה?',async()=>{closeDlg();const r=await API.cfgTypeDel(k);if(!r.ok)return toast('המחיקה נכשלה: '+r.msg);await load(1);toast('הסוג נמחק');rerender()},'מחק')};
 FRM.spItem=async form=>{const f=fd(form),n=String(f.n||'').trim(),pr=num(f.price);if(!n||pr==null||isNaN(pr)||pr<0)return toast('יש להזין שם ומחיר');
- const id=ID.test(f.id||'')?f.id:rid('i'),v={n,price:pr,mode:f.mode==='unit'?'unit':'page'};if(f.pk&&ID.test(f.pk))v.pk=f.pk;
+ const id=ID.test(f.id||'')?f.id:rid('i'),v={n,price:pr,mode:f.mode==='unit'||f.mode==='batch'?f.mode:'page'};if(f.pk&&ID.test(f.pk))v.pk=f.pk;
  const r=await API.cfgItem(id,v);if(!r.ok)return toast('השמירה נכשלה: '+r.msg);await load(1);toast('נשמר');rerender()};
 ACT.spItemDel=el=>{const id=el.dataset.id;ask('למחוק את המוצר?',async()=>{closeDlg();const r=await API.cfgItemDel(id);if(!r.ok)return toast('המחיקה נכשלה: '+r.msg);await load(1);toast('המוצר נמחק');rerender()},'מחק')};
 
