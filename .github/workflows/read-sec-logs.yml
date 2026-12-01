@@ -31,10 +31,10 @@ jobs:
           echo "== Count by function and severity =="
           gcloud logging read "$BASE AND severity>=WARNING" --project "$PROJECT" --limit 1000 \
             --format='value(resource.labels.service_name,severity)' | sort | uniq -c | sort -rn
-          echo "== secChat 1.12 21:35-21:50 UTC: requests =="
-          W='timestamp>="2026-12-01T21:35:00Z" AND timestamp<="2026-12-01T21:50:00Z" AND resource.type="cloud_run_revision"'
-          gcloud logging read "$W AND resource.labels.service_name=\"secchat\" AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 20 \
-            --format='value(timestamp,httpRequest.status,httpRequest.latency)' | mask
-          echo "== secChat logs same window (all severities, json) =="
-          gcloud logging read "$W AND resource.labels.service_name=\"secchat\" AND severity>=INFO" --project "$PROJECT" --limit 60 \
-            --format=json | python3 -c "import json,sys,re;[print(re.sub(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+','<email>',(e.get('timestamp','')+' '+e.get('severity','')+' '+(e.get('textPayload') or json.dumps(e.get('jsonPayload',{}),ensure_ascii=False)))[:400])) for e in json.load(sys.stdin)]"
+          echo "== secMail/secChat 1.12 21:43-21:50 UTC: requests =="
+          W='timestamp>="2026-12-01T21:43:00Z" AND timestamp<="2026-12-01T21:50:00Z" AND resource.type="cloud_run_revision"'
+          gcloud logging read "$W AND (resource.labels.service_name=\"secmail\" OR resource.labels.service_name=\"secchat\") AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 20 \
+            --format='value(timestamp,resource.labels.service_name,httpRequest.status,httpRequest.latency)' | mask
+          echo "== logs same window (fields) =="
+          gcloud logging read "$W AND (resource.labels.service_name=\"secmail\" OR resource.labels.service_name=\"secchat\") AND severity>=WARNING" --project "$PROJECT" --limit 40 \
+            --format='value(timestamp,resource.labels.service_name,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.status,jsonPayload.code,jsonPayload.err,jsonPayload.error,jsonPayload.ms,jsonPayload.fn,jsonPayload.op,textPayload)' | sed 's/[A-Za-z0-9._%+-]*@[A-Za-z0-9.-]*/<email>/g' | cut -c1-300
