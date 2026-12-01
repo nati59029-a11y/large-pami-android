@@ -13,6 +13,9 @@
 //     החלטה על פריט כזה מעדכנת את הסטטוס של אותה בקשה (doing / rej) במקום ליצור רשומה חדשה.
 //   הפתיחה בהודעות – לפי "שם המזכירה" / "המזכירה של" של העסק (S.helloOf). פריט מהצ'אט באפליקציה (ch:'app') – התשובה מגיעה למנהל כהתראה במזכירה.
 
+// 1.12.2026 (גיטי – בקשות שלא בוצעו): op:'unmet' {st?:'open'|'all'} – רשימת sec_unmet (בקשות שמנהלים כתבו לגיטי בצ'אט באפליקציה והיא סירבה בפועל:
+//   noFeature / offTopic / toolDenied / notAvail – secretary.js). נשמרות 180 יום: בכל טעינה נמחקות עד 100 רשומות ישנות מ-180 יום (החלטת בעל העסק 5).
+//   op:'unmetClose' {id} – סימון "טופל" (st:'closed'). מנהל־על בלבד, כמו כל שאר הפעולות כאן.
 const { HttpsError } = require('firebase-functions/v2/https');
 const logger = require('firebase-functions/logger');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
@@ -143,6 +146,7 @@ async function secAppQ(request) {
   // 29.11.2026 (בקשות מנהלים, שלב 2): op:'mr' {biz, id, act, v, ...} – פעולות בעל העסק על שיחת בירור (secretary-mrq.js): get / preview / ownReply / ready / setTyp
   //   שלב 3: approve / back / rej / stop / resume / resend / conv
   if (input.op === 'mr') return require('./secretary-mrq')._core.appq(uid, input, o);
+  if (input.op === 'unmet' || input.op === 'unmetClose') return unmetOp(uid, input);
   const op = ['list', 'img', 'inv', 'answer', 'decide', 'close', 'resend'].includes(input.op) ? input.op : '';
   if (!op) throw bad('bad-op', 'פעולה לא מוכרת');
   const fs = getFirestore();
@@ -224,6 +228,32 @@ async function secAppQ(request) {
   return { ok: true, item: out(id, Object.assign({}, x, up, { sent, ansAt: now })) };
 }
 
+// ---------- בקשות שגיטי לא ביצעה (sec_unmet) – נקרא רק אחרי T.isSuper ----------
+const UNMET_KEEP = 180 * 864e5;
+const unmetOut = (id, x) => ({ id, t: Number(x.t) || 0, biz: String(x.biz || ''), bizName: String(x.bizName || ''), name: String(x.name || ''), text: String(x.text || ''),
+  why: Array.isArray(x.why) ? x.why.slice(0, 6).map(String) : [], tools: Array.isArray(x.tools) ? x.tools.slice(0, 10).map(String) : [], st: x.st === 'closed' ? 'closed' : 'open' });
+async function unmetOp(uid, input) {
+  const fs = getFirestore(), now = Date.now();
+  if (input.op === 'unmetClose') {
+    const id = typeof input.id === 'string' && ID_RE.test(input.id) ? input.id : '';
+    if (!id) throw bad('bad-id', 'מזהה לא תקין');
+    const ref = fs.doc('sec_unmet/' + id);
+    const s = await ref.get();
+    if (!s.exists) throw new HttpsError('not-found', 'הרשומה לא נמצאה', { reason: 'not-found' });
+    if (s.get('st') !== 'closed') await ref.update({ st: 'closed', cAt: now, cBy: uid });
+    return { ok: true, item: unmetOut(id, Object.assign({}, s.data(), { st: 'closed' })) };
+  }
+  // ניקוי: רשומות ישנות מ-180 יום (עד 100 בכל טעינה). כשל – הרשימה עדיין נטענת
+  try {
+    const old = await fs.collection('sec_unmet').where('t', '<', now - UNMET_KEEP).limit(100).get();
+    if (old.size) { const b = fs.batch(); old.docs.forEach((d) => b.delete(d.ref)); await b.commit(); }
+  } catch (e) { logger.warn('secAppQ: unmet cleanup failed', { reason: (e && e.code) || 'error' }); }
+  // סבב בדיקה 1: "פתוחות" – סינון בשאילתה עצמה (שוויון בשדה אחד, בלי אינדקס מורכב) לפני ההגבלה, ומיון כאן; "הכול" – 200 האחרונות
+  const s = input.st === 'all' ? await fs.collection('sec_unmet').orderBy('t', 'desc').limit(200).get() : await fs.collection('sec_unmet').where('st', '==', 'open').limit(500).get();
+  const L = s.docs.map((d) => unmetOut(d.id, d.data())).filter((x) => x.t >= now - UNMET_KEEP && (input.st === 'all' || x.st === 'open')).sort((p, q) => q.t - p.t).slice(0, 200);
+  return { ok: true, L };
+}
+
 const wrap = (name, fn) => T.scoped(async (request) => {
   try { return await fn(request); } catch (e) {
     if (e instanceof HttpsError) throw e;
@@ -233,4 +263,4 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 });
 const SECRETS = [require('./secretary-wa')._core.WA_ACCESS_TOKEN, ...require('./secretary-google')._core.SECRETS];
 exports.secAppQ = onCall({ secrets: SECRETS, timeoutSeconds: 120 }, wrap('secAppQ', secAppQ));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { secAppQ, reply, toAppreq, call: wrap('secAppQ', secAppQ) } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { secAppQ, reply, toAppreq, unmetOp, call: wrap('secAppQ', secAppQ) } });

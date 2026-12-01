@@ -1264,7 +1264,7 @@ async function toReqOp(who, db, input, now, o) {
   } catch (e) { logger.warn('secretary-google: mrq kick failed', gWhy(e)); }
   return { ok: true, id: rid, sent };
 }
-const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'thPlan', 'thAns', 'thEdit', 'thGo', 'thNo', 'cruleList', 'cruleSet', 'cruleOff', 'fGet', 'fSet', 'fOpt', 'toReq', 'cls', 'sndList', 'sndRule', 'sndDel', 'trash', 'route'];
+const MAIL_OPS = ['list', 'get', 'draft', 'write', 'done', 'refine', 'repGet', 'repSet', 'stop', 'autoList', 'ruleAuto', 'offers', 'ruleOk', 'ruleNo', 'cleanList', 'cleanOk', 'cleanNo', 'ordGet', 'ordEdit', 'ordCust', 'ordSend', 'ordReset', 'ordAuto', 'ordPhone', 'blkList', 'blkAdd', 'blkDel', 'blkClean', 'thPlan', 'thAns', 'thEdit', 'thGo', 'thNo', 'cruleList', 'cruleSet', 'cruleOff', 'fGet', 'fSet', 'fOpt', 'toReq', 'cls', 'sndList', 'sndRule', 'sndDel', 'trash', 'route', 'attView'];
 async function secMail(request) {
   const input = inputObject(request);
   const { who, db, hasBr } = await gate(request, { consent: true });
@@ -1307,6 +1307,7 @@ async function secMail(request) {
   // 29.11.2026 (גיטי ↔ מייל): מייל אחד לאשפה של Gmail (כרטיס mldel בשיחה), וקובץ מצורף לקליטת החשבוניות / לדף אכיל
   if (op === 'trash') return trashOne(who, db, input, now);
   if (op === 'route') return routeFile(db, who, input.id, input.idx, input.to, now);
+  if (op === 'attView') return attView(who, db, input, now); // 1.12.2026: קובץ מצורף בכרטיס מייל חדש (רק מי שהכין)
   if (op.startsWith('blk')) return blkOp(who, db, input, op, now);
   // 30.11.2026: "מה זה?" / "ספאם" על מייל, וכללי שולח ("לעשות ככה תמיד") – מנהל בלי הגבלת סניפים (כמו חסימת שולחים)
   if (op === 'cls' || op.startsWith('snd')) {
@@ -3063,7 +3064,37 @@ async function trashOne(who, db, input, now) {
   await b.commit();
   return { ok: true, id, trashed: !gone, gone };
 }
-// מייל חדש (לא תשובה) – טיוטה בלבד. נשלחת רק ב-secMailSend בלחיצה של מי שהכין אותה. o: { to (כתובת שכבר נבדקה), subj, text }
+// קבצים מצורפים למייל חדש (1.12.2026): sec_att/{id} בתוך העסק (lib/sec-prod-tools.js). נטענים ונבדקים שוב לפני כל שליחה ותצוגה:
+// קיים, של מי ששולח (by), בתוקף (exp), PDF, ובסך הכול עד 5MB. כשל – att-missing, והמייל לא נשלח
+const ATT_ID_RE = /^a[0-9a-f]{20}$/, ATT_TOT = 5 * 1024 * 1024;
+const ATT_GONE = 'הקובץ המצורף כבר לא זמין (קבצים נשמרים 7 ימים). בקשו מגיטי להכין אותו מחדש.';
+async function attLoad(db, uid, ids, now) {
+  const L = (Array.isArray(ids) ? ids : []).filter((v) => ATT_ID_RE.test(v)).slice(0, 3);
+  if (!L.length) return [];
+  const ss = await db.getAll(...L.map((id) => db.doc('sec_att/' + id)));
+  let tot = 0;
+  const out = ss.map((s) => {
+    const buf = s.exists ? s.get('data') : null;
+    if (!s.exists || s.get('by') !== uid || !(Number(s.get('exp')) > now) || s.get('mime') !== 'application/pdf' || !Buffer.isBuffer(buf) || !buf.length) throw pre('att-missing', ATT_GONE);
+    tot += buf.length;
+    return { id: s.id, fn: String(s.get('fn') || 'file.pdf'), mime: 'application/pdf', buf };
+  });
+  if (tot > ATT_TOT) throw pre('att-missing', ATT_GONE);
+  return out;
+}
+// mailnew – תצוגת קובץ מצורף (secMail op:'attView' { did, att }): רק מי שהכין את הטיוטה, ורק קובץ שמוזכר בה
+async function attView(who, db, input, now) {
+  const did = typeof input.did === 'string' && NEW_ID_RE.test(input.did) ? input.did : '';
+  const id = typeof input.att === 'string' && ATT_ID_RE.test(input.att) ? input.att : '';
+  if (!did || !id) throw bad('bad-id', 'מזהה לא תקין');
+  const ds = await db.doc('sec_draft/' + did).get();
+  const dr = ds.exists ? ds.data() : null;
+  if (!dr || dr.ch !== 'mailnew' || !Array.isArray(dr.att) || !dr.att.includes(id)) throw pre('not-found', 'הקובץ לא נמצא');
+  if (dr.by !== who.uid) throw deny('not-yours', 'רק מי שהכין את המייל יכול לראות את הקובץ');
+  const [f] = await attLoad(db, who.uid, [id], now);
+  return { ok: true, fn: f.fn, mime: f.mime, b64: f.buf.toString('base64') };
+}
+// מייל חדש (לא תשובה) – טיוטה בלבד. נשלחת רק ב-secMailSend בלחיצה של מי שהכין אותה. o: { to (כתובת שכבר נבדקה), subj, text, att? (מזהי sec_att שנבדקו) }
 async function newDraft(db, who, o, now) {
   const m = mailCfgOf(await db.doc('sec_cfg/mail').get());
   const box = Object.keys(m.boxes).sort().find((k) => m.boxes[k].st === 'ok');
@@ -3074,6 +3105,8 @@ async function newDraft(db, who, o, now) {
   if (!text) throw bad('bad-text', 'טקסט: 1 עד ' + MAIL_MAX + ' תווים');
   const id = 'n' + require('node:crypto').randomBytes(10).toString('hex');
   const doc = { ch: 'mailnew', kind: 'new', box, to, subj, text, st: 'new', t: now, tf: now, by: who.uid, src: 'chat' };
+  // 1.12.2026: קבצים מצורפים – רק מזהי sec_att שכלי המייל כבר בדק (lib/sec-mail-tools.js). שדה רשות; בלעדיו המסמך כמו קודם
+  if (Array.isArray(o.att) && o.att.length) doc.att = o.att.filter((v) => ATT_ID_RE.test(v)).slice(0, 3);
   const b = db.batch();
   b.set(db.doc('sec_draft/' + id), doc);
   b.set(db.collection('sec_log').doc(), glog(who.uid, 'sec', 'newDraft', { tgt: id, note: box }));
@@ -3100,6 +3133,8 @@ async function sendNew(who, db, input, id, now) {
     if (!t || t.length > MAIL_MAX) throw bad('bad-text', 'טקסט: 1 עד ' + MAIL_MAX + ' תווים');
     edited = t !== dr.text; text = t;
   }
+  // 1.12.2026: קבצים מצורפים – נטענים ונבדקים לפני הסימון 'sending' (כשל – att-missing, שום דבר לא נשלח והטיוטה לא משתנה)
+  const att = Array.isArray(dr.att) && dr.att.length ? await attLoad(db, who.uid, dr.att, now) : [];
   await db.runTransaction(async (tx) => {
     const v = (await tx.get(dRef)).data();
     if (v.st === 'sent') throw pre('not-pending', 'המייל כבר נשלח');
@@ -3112,7 +3147,7 @@ async function sendNew(who, db, input, id, now) {
   let r;
   try {
     const { c } = await access(db, who.bizId, 'mail', dr.box);
-    r = await c.send(G.mime({ to: dr.to, subj: dr.subj, text }), '');
+    r = await c.send(G.mime(Object.assign({ to: dr.to, subj: dr.subj, text }, att.length ? { att: att.map((f) => ({ fn: f.fn, mime: f.mime, buf: f.buf })) } : {})), '');
   } catch (e) {
     await dRef.update({ st: 'nfail' });
     await db.collection('sec_log').doc().set(glog(who.uid, 'mgr', 'sendFail', { tgt: id, note: 'new:' + String((e.details && e.details.reason) || 'error').slice(0, 30) }));
@@ -3123,7 +3158,7 @@ async function sendNew(who, db, input, id, now) {
   await sentWrite(db, dRef, gmid, now, () => {
     const b = db.batch();
     b.update(dRef, { st: 'sent', sentAt: now, sentBy: who.uid, gmid, text, edited });
-    b.set(db.collection('sec_log').doc(), glog(who.uid, 'mgr', 'mailSend', { tgt: id, note: 'new:' + (edited ? 'edited' : 'text') + ':' + dr.box }));
+    b.set(db.collection('sec_log').doc(), glog(who.uid, 'mgr', 'mailSend', { tgt: id, note: 'new:' + (edited ? 'edited' : 'text') + ':' + dr.box + (att.length ? ' att:' + att.length : '') }));
     return b;
   });
   return { ok: true, id };

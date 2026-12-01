@@ -15,6 +15,8 @@
 //   - קישור = מספר ברשימה שהשרת חילץ מהמייל (https בלבד, עד 20) – לעולם לא כתובת חופשית. ההורדה – lib/safe-fetch.js (נגד SSRF), עד 30 ביום למנהל.
 //   - חיפוש: ברירת מחדל 365 ימים אחורה (עד 3650 לבקשה). בלי גוף המייל – תקציר עד 160 תווים. לא נמצא – חיפוש ישיר ב-Gmail של העסק (קריאה בלבד, מטא־דאטה),
 //     ומייל שנמצא שם נקלט קודם ל-sec_in (בדרך הקליטה הקיימת) לפני כל פעולה עליו.
+//   - צרופה למייל חדש (1.12.2026): רק מזהה קובץ של השרת (sec_att, lib/sec-prod-tools.js) שנוצר בשיחה הזו (ctx.attNew / am.aref) על ידי אותו משתמש, עד 3 –
+//     לעולם לא תוכן, קישור או שם קובץ מהמודל. נבדק שוב בשליחה (sendNew: by, תוקף, PDF, גודל), והשליחה – רק בלחיצה של בעל העסק, כמו כל מייל חדש.
 const crypto = require('node:crypto');
 const T = require('./tenant');
 const G = require('./sec-google');
@@ -90,7 +92,7 @@ const DECL = {
   routeMailFile: { description: 'העברת קובץ מצורף ממייל לקליטת החשבוניות (inv) או לתור הדף האכיל (edb). רק כשבעל העסק ביקש.', parameters: S({ mail: mailP, file: numP('מספר הקובץ ברשימת הקבצים של readMail (1, 2, …)'), to: { type: 'string', enum: ['inv', 'edb'], description: 'inv = קליטת חשבוניות, edb = דף אכיל' } }, ['mail', 'file', 'to']) },
   fetchMailLink: { description: 'הורדת קישור מתוך מייל (לפי המספר ברשימת הקישורים של readMail): read – קריאת הדף (מידע בלבד), file – הורדת קובץ PDF / תמונה לקליטת החשבוניות. רק כשבעל העסק ביקש.', parameters: S({ mail: mailP, link: numP('מספר הקישור ברשימה של readMail'), mode: { type: 'string', enum: ['read', 'file'], description: 'read = לקרוא את הדף, file = להוריד קובץ לקליטת החשבוניות' } }, ['mail', 'link', 'mode']) },
   proposeMailAction: { description: 'הצעת פעולה במייל שמתבצעת רק כשבעל העסק לוחץ על הכרטיס: send – שליחת טיוטת התשובה שכבר הוכנה, block – חסימת השולח, delete – העברת המייל לאשפה של Gmail, openLink – פתיחת קישור בטלפון, clean – אישור רשימת ניקוי הספאם. שום דבר לא קורה בלי הלחיצה.', parameters: S({ action: { type: 'string', enum: ['send', 'block', 'delete', 'openLink', 'clean'] }, mail: str('מזהה המייל (בכל פעולה חוץ מ-clean)'), link: numP('מספר הקישור (רק ב-openLink)') }, ['action']) },
-  proposeNewEmail: { description: 'הכנת מייל חדש (לא תשובה) מה-Gmail של העסק. נוצר כרטיס לעריכה ולשליחה בלחיצה – שום דבר לא נשלח בלי הלחיצה. הנמען רק כתובת שבעל העסק כתב בעצמו בהודעה שלו, או כתובת מהמידע על העסק. לתשובה למייל – draftMailReply.', parameters: S({ to: str('כתובת המייל המדויקת של הנמען'), subject: str('נושא'), text: str('הטקסט של המייל') }, ['to', 'subject', 'text']) },
+  proposeNewEmail: { description: 'הכנת מייל חדש (לא תשובה) מה-Gmail של העסק. נוצר כרטיס לעריכה ולשליחה בלחיצה – שום דבר לא נשלח בלי הלחיצה. הנמען רק כתובת שבעל העסק כתב בעצמו בהודעה שלו, או כתובת מהמידע על העסק. לתשובה למייל – draftMailReply. קבצים מצורפים (לא חובה) – רק מזהי קבצים שהוכנו בשיחה הזו (makeProductList / makeShelfLabel), עד 3.', parameters: S({ to: str('כתובת המייל המדויקת של הנמען'), subject: str('נושא'), text: str('הטקסט של המייל'), attach: { type: 'array', items: { type: 'string' }, description: 'מזהי הקבצים לצירוף (file.id שחזר מ-makeProductList / makeShelfLabel), עד 3. לא חובה' } }, ['to', 'subject', 'text']) },
 };
 const NAMES = Object.keys(DECL);
 const SCREEN = Object.fromEntries(NAMES.map((n) => [n, '']));
@@ -119,6 +121,10 @@ function pushCard(ctx, c) {
   ctx.cards.push(Object.assign({ id: rid('ml', 8) }, c));
   return true;
 }
+// צרופות (1.12.2026): רק מזהה שהשרת יצר בשיחה הזו (בתור הזה – attNew, או ב-10 ההודעות האחרונות – attSeen מ-am.aref)
+const ATT_RE = /^a[0-9a-f]{20}$/, ATT_N = 3;
+const attKnown = (ctx, id) => typeof id === 'string' && ATT_RE.test(id) && ((Array.isArray(ctx.attNew) && ctx.attNew.includes(id)) || (ctx.attSeen instanceof Set && ctx.attSeen.has(id)));
+const ATT_UNKNOWN = { error: 'att-unknown', note: 'אפשר לצרף רק קובץ שהוכן בשיחה הזו (makeProductList / makeShelfLabel) ועוד בתוקף – עם ה-id שחזר. לא נוצר כרטיס.' };
 const TOO_MANY = { error: 'too-many', note: 'כבר הוצעו כמה כרטיסים בתשובה הזו. בקשי מבעל העסק לטפל בהם קודם.' };
 // מכסת הורדות קישורים ליום לכל מנהל (sec_cfg/mail_use.fx)
 async function fxTake(db, uid, now) {
@@ -302,9 +308,20 @@ async function run(name, a, ctx) {
         if (!(await recipientOk(db, ctx, to))) return { error: 'recipient-unverified', note: 'אפשר לשלוח מייל חדש רק לכתובת שבעל העסק כתב בעצמו בהודעה שלו, או לכתובת שהוא שמר במידע על העסק. שאלי את בעל העסק לכתובת המדויקת (לתשובה למייל – draftMailReply).' };
         const subj = clean(a.subject, 200), text = typeof a.text === 'string' ? a.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, 5000) : '';
         if (!text) return { error: 'bad-input', note: 'חסר טקסט למייל.' };
-        const d = await API().newDraft(db, who, { to, subj, text }, now);
-        pushCard(ctx, { k: 'mlnew', did: d.id, to: d.to, subj: d.subj, text: d.text, from: d.from, sid: rid('s', 12) });
-        return { proposed: true, needsApproval: true, to: d.to, from: d.from, note: 'נוצר כרטיס עם המייל. שום דבר לא נשלח – בעל העסק יכול לערוך ולשלוח בלחיצה. אל תכתבי "שלחתי".' };
+        // צרופות: רק מזהים מהשיחה הזו, של המשתמש הזה, בתוקף (נבדק שוב בשליחה – sendNew)
+        const al = a.attach === undefined || a.attach === null ? [] : Array.isArray(a.attach) ? a.attach : [a.attach];
+        if (al.length > ATT_N || al.some((v) => !attKnown(ctx, v))) return ATT_UNKNOWN;
+        const ids = [...new Set(al)], att = [];
+        if (ids.length) {
+          for (const s of await db.getAll(...ids.map((id) => db.doc('sec_att/' + id)))) {
+            if (!s.exists || s.get('by') !== String(ctx.uid) || !(Number(s.get('exp')) > now) || s.get('mime') !== 'application/pdf') return ATT_UNKNOWN;
+            att.push({ id: s.id, fn: clean(s.get('fn'), 120) });
+          }
+        }
+        const d = await API().newDraft(db, who, Object.assign({ to, subj, text }, ids.length ? { att: ids } : {}), now);
+        // why – גם גרסה ישנה של האפליקציה מציגה אותו בכרטיס, כך שבעל העסק יודע שיש קובץ מצורף
+        pushCard(ctx, Object.assign({ k: 'mlnew', did: d.id, to: d.to, subj: d.subj, text: d.text, from: d.from, sid: rid('s', 12) }, att.length ? { att, why: att.map((f) => 'מצורף: ' + f.fn) } : {}));
+        return Object.assign({ proposed: true, needsApproval: true, to: d.to, from: d.from, note: 'נוצר כרטיס עם המייל. שום דבר לא נשלח – בעל העסק יכול לערוך ולשלוח בלחיצה. אל תכתבי "שלחתי".' }, att.length ? { attached: att.map((f) => f.fn) } : {});
       }
       default: return { error: 'unknown-tool' };
     }
@@ -314,4 +331,4 @@ async function run(name, a, ctx) {
   }
 }
 
-module.exports = { DECL, NAMES, SCREEN, LABEL, WHERE, run, tokens, hit, linksOf, intentOf, addrsIn, MAIL_CARDS, ID_OK, CARDS_MAX, FX_DAY, DAYS_DEF, DAYS_MAX };
+module.exports = { DECL, NAMES, SCREEN, LABEL, WHERE, run, tokens, hit, linksOf, intentOf, addrsIn, MAIL_CARDS, ID_OK, CARDS_MAX, FX_DAY, DAYS_DEF, DAYS_MAX, ATT_RE, attKnown };
