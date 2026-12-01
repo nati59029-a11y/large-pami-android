@@ -1159,7 +1159,7 @@ async function hkStep(run) {
     for (const P0 of parts) for (const r of P0.rows) {
       const o = byXc.get(r.xc);
       if (!o) byXc.set(r.xc, Object.assign({}, r));
-      else if (o.bal !== r.bal) o.bal += r.bal; // אותו לקוח בשני הסניפים עם יתרה שונה – יתרה לכל סניף, מחברים
+      else o.bal += r.bal; // אותו לקוח בשני הסניפים – חוב אחד: מחברים את היתרות
     }
     const X = { rows: [...byXc.values()], skip: parts.reduce((a, x) => a + x.skip, 0), bad: parts.reduce((a, x) => a + x.bad, 0), dup: parts.reduce((a, x) => a + x.dup, 0) };
     const f = { via: parts.map((x) => x.via).join('/') };
