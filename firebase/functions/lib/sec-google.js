@@ -72,6 +72,7 @@ const TEXT_MAX = 4000;          // טקסט מייל שנשמר
 const SUBJ_MAX = 200;
 const RESP_MAX = 2 * 1024 * 1024; // תשובה מ-Google
 const ATT_RESP_MAX = 16 * 1024 * 1024; // הורדת קובץ מצורף: עד 10MB (MAX_FILE) אחרי קידוד base64 (×1.34) ועטיפת JSON
+const ATT_BIG_MAX = 36 * 1024 * 1024;  // 30.11 (דף אכיל מהמייל): תמונה עד 25MB (מוקטנת בשרת) – רק כשהקורא מבקש במפורש
 const ATT_TIMEOUT = 15000; // ברירת מחדל כמו כל פנייה; מייל ישן (histInvStep) – 30 שניות
 const OUT_DAY = 200;            // מיילים יוצאים ליום לעסק
 const CLEAN_MAX = 500;          // פריטים ברשימת ניקוי אחת
@@ -192,6 +193,8 @@ function parseMsg(m) {
     att: b.att || [], ctype: clean(h['content-type'] || '', 100).toLowerCase(), auth: authOf(h['authentication-results'], addrOf(h.from)),
     // שלב ב (מענה אוטומטי): כותרות של דיוור / מענה אוטומטי – לזיהוי "מייל מאדם" (humanOf)
     listId: !!h['list-id'], prec: clean(h.precedence || '', 30).toLowerCase(), autoSub: clean(h['auto-submitted'] || '', 60).toLowerCase(),
+    // 30.11.2026 (דף אכיל, סבב 2): על איזה מייל ענו – לקישור אישור הלקוחה לגרסה שנשלחה
+    irt: (/<[^<>\s]{3,300}>/.exec(String(h['in-reply-to'] || '')) || [''])[0], refs: (String(h.references || '').match(/<[^<>\s]{3,300}>/g) || []).slice(-20),
   };
 }
 // כותרת בקידוד =?UTF-8?B?...?= / =?UTF-8?Q?...?=
@@ -310,24 +313,26 @@ const taskLine = (v, n) => clean(String(v == null ? '' : v), 400).replace(/https
 const hdr = (v) => String(v == null ? '' : v).replace(/[\r\n]+/g, ' ').trim();
 const encWord = (s) => (/^[\x20-\x7e]*$/.test(s) ? s : '=?UTF-8?B?' + Buffer.from(s, 'utf8').toString('base64') + '?=');
 // מילוי טפסים שלב 2 (29.11.2026): צרופה – o.att = [{ fn, mime:'application/pdf', buf }] → multipart/mixed. בלי att (או רשימה ריקה) – הפלט זהה בייט־בבייט לקודם.
-const ATT_MAX = 5 * 1024 * 1024, ATT_N = 3, ATT_MIME = ['application/pdf'];
+// 30.11.2026 (דף אכיל – תצוגה ללקוחה לאישור): גם תמונות JPEG (סיומת .jpg), עד ATT_NJ כשכל הקבצים תמונות. PDF – כמו קודם (עד 3)
+const ATT_MAX = 5 * 1024 * 1024, ATT_N = 3, ATT_NJ = 20, ATT_MIME = ['application/pdf', 'image/jpeg'];
 // eslint-disable-next-line no-control-regex
 const FN_BAD = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff"\\/;:<>*?|=]/g;
-function attFn(v) {
+function attFn(v, mime) {
   let n = String(v == null ? '' : v).replace(FN_BAD, '_').replace(/\s+/g, ' ').trim().slice(0, 100);
-  if (!n || /^[._ ]+$/.test(n)) n = 'form';
-  return /\.pdf$/i.test(n) ? n : n.replace(/\.+$/, '') + '.pdf';
+  const ext = mime === 'image/jpeg' ? '.jpg' : '.pdf';
+  if (!n || /^[._ ]+$/.test(n)) n = ext === '.jpg' ? 'page' : 'form';
+  return n.toLowerCase().endsWith(ext) ? n : n.replace(/\.+$/, '') + ext;
 }
 const pct5987 = (s) => encodeURIComponent(s).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 function attList(v) {
   if (v == null || (Array.isArray(v) && !v.length)) return null;
-  if (!Array.isArray(v) || v.length > ATT_N) throw new HttpsError('invalid-argument', 'קובץ מצורף לא תקין', { reason: 'bad-att' });
+  if (!Array.isArray(v) || v.length > (v.every((a) => a && a.mime === 'image/jpeg') ? ATT_NJ : ATT_N)) throw new HttpsError('invalid-argument', 'קובץ מצורף לא תקין', { reason: 'bad-att' });
   let tot = 0;
   const out = v.map((a) => {
     if (!a || !Buffer.isBuffer(a.buf) || !a.buf.length || !ATT_MIME.includes(a.mime)) throw new HttpsError('invalid-argument', 'קובץ מצורף לא תקין', { reason: 'bad-att' });
     tot += a.buf.length;
-    const fn = attFn(a.fn);
-    return { fn, ascii: /^[\x20-\x7e]+$/.test(fn) ? fn : 'form.pdf', mime: a.mime, buf: a.buf };
+    const fn = attFn(a.fn, a.mime);
+    return { fn, ascii: /^[\x20-\x7e]+$/.test(fn) ? fn : a.mime === 'image/jpeg' ? 'page.jpg' : 'form.pdf', mime: a.mime, buf: a.buf };
   });
   if (tot > ATT_MAX) throw new HttpsError('invalid-argument', 'הקובץ המצורף גדול מדי (עד 5MB)', { reason: 'att-big' });
   return out;
@@ -359,7 +364,8 @@ function mime(o) {
     const part = (ct, t) => '--' + bd + '\r\nContent-Type: ' + ct + '; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + b64(t) + '\r\n';
     return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + part('text/plain', o.text) + part('text/html', o.html) + '--' + bd + '--\r\n', 'utf8'));
   }
-  if (o.auto) lines.push('Auto-Submitted: auto-replied'); // שלב ב: תשובה אוטומטית מסומנת (RFC 3834) – מונע לולאה מול מענה אוטומטי של הצד השני
+  if (o.auto) lines.push('Auto-Submitted: auto-replied');
+  if (typeof o.msgId === 'string' && /^<[A-Za-z0-9._-]{3,100}@[A-Za-z0-9.-]{3,100}>$/.test(o.msgId)) lines.push('Message-ID: ' + o.msgId); // 30.11 (דף אכיל): מזהה ידוע של המייל היוצא // שלב ב: תשובה אוטומטית מסומנת (RFC 3834) – מונע לולאה מול מענה אוטומטי של הצד השני
   const mid = hdr(o.inReplyTo).replace(/\s/g, '');
   if (/^<[^<>\s]{3,300}>$/.test(mid)) lines.push('In-Reply-To: ' + mid, 'References: ' + mid);
   const body = Buffer.from(String(o.text || '').replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
@@ -513,10 +519,10 @@ function client(u, at) {
     watch: async (topic) => (await call('POST', gm + '/watch', { topicName: topic, labelIds: ['INBOX'], labelFilterBehavior: 'include' })).j || {},
     stop: async () => { await call('POST', gm + '/stop', {}); return true; },
     history: async (start, pageToken) => (await call('GET', gm + '/history?' + form(Object.assign({ startHistoryId: String(start), historyTypes: 'messageAdded', labelId: 'INBOX', maxResults: '100' }, pageToken ? { pageToken } : {})), null, [404])),
-    meta: async (id) => (await call('GET', gm + '/messages/' + enc(id) + '?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=Reply-To&metadataHeaders=List-Unsubscribe&metadataHeaders=Content-Type&metadataHeaders=Authentication-Results&metadataHeaders=List-Id&metadataHeaders=Precedence&metadataHeaders=Auto-Submitted')).j || {},
+    meta: async (id) => (await call('GET', gm + '/messages/' + enc(id) + '?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=Reply-To&metadataHeaders=List-Unsubscribe&metadataHeaders=Content-Type&metadataHeaders=Authentication-Results&metadataHeaders=List-Id&metadataHeaders=Precedence&metadataHeaders=Auto-Submitted&metadataHeaders=In-Reply-To&metadataHeaders=References')).j || {},
     // שלב 7: מבנה המייל בלבד (שמות ומזהי הקבצים, בלי תוכן) – למייל גדול שיש בו קבצים מצורפים; והורדת קובץ מצורף אחד
     struct: async (id) => (await call('GET', gm + '/messages/' + enc(id) + '?format=full&fields=' + enc('id,payload(mimeType,filename,body(attachmentId,size),parts(mimeType,filename,body(attachmentId,size),parts(mimeType,filename,body(attachmentId,size),parts(mimeType,filename,body(attachmentId,size)))))'))).j || {},
-    att: async (id, attId, to) => (await call('GET', gm + '/messages/' + enc(id) + '/attachments/' + enc(attId), null, null, { to: to || ATT_TIMEOUT, max: ATT_RESP_MAX })).j || {},
+    att: async (id, attId, to, max) => (await call('GET', gm + '/messages/' + enc(id) + '/attachments/' + enc(attId), null, null, { to: to || ATT_TIMEOUT, max: Math.min(Math.max(Number(max) || 0, ATT_RESP_MAX), ATT_BIG_MAX) })).j || {},
     full: async (id) => (await call('GET', gm + '/messages/' + enc(id) + '?format=full')).j || {},
     list: async (q, pageToken, max) => (await call('GET', gm + '/messages?' + form(Object.assign({ maxResults: String(max || 500), includeSpamTrash: 'true', q: (q ? q + ' ' : '') + '-in:trash' }, pageToken ? { pageToken } : {})))).j || {},
     // שלב ג (0ב): השרשור – רק מזהים, תוויות ותאריכים (format=minimal, בלי תוכן)
