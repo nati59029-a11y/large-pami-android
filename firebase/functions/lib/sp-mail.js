@@ -184,20 +184,18 @@ async function linkFor(db, bizId, cid) {
 const sh = (v) => '₪' + (Number(v) || 0).toFixed(2);
 const ICONS = { basic: '🖨️', inst: '🏫', ads: '📢', bw: '⚫' };
 const icOf = (k, P) => (P && typeof P.ic === 'string' && P.ic) || ICONS[k] || '📦';
-const modeL = (v) => (v === 'unit' ? 'ליחידה' : 'לכל דף A4 (A3 כפול)');
 function rateRows(P, d) {
   const r = [], f = (v) => sh(v * (1 - d));
   if (P.c != null) { r.push(['הדפסת צבע A4', f(P.c)]); r.push(['הדפסת צבע A3', f(P.a3c != null ? P.a3c : P.c * 2)]); }
   else if (P.a3c != null) r.push(['הדפסת צבע A3', f(P.a3c)]);
   if (P.b != null) { r.push(['הדפסה שחור־לבן A4', f(P.b)]); r.push(['הדפסה שחור־לבן A3', f(P.b * 2)]); }
-  if (P.c != null && P.b == null && !P.thin) r.push(['נייר כרומו דק', 'כלול בחבילה']);
-  else if (P.thin > 0) r.push(['תוספת נייר כרומו דק (לדף A4)', '+' + f(P.thin)]);
-  if (P.thick > 0) r.push(['תוספת נייר כרומו עבה (לדף A4)', '+' + f(P.thick)]);
+  // 1.12.2026 (print-cards_17): שורה לכל נייר מהרשימה של הסוג (סוג ישן – נגזרת מ-thin / thick)
+  C.papersOf(P).filter((x) => x.k !== 'reg').forEach((x) => r.push(['נייר: ' + x.n, x.p > 0 ? `+${f(x.p)} לדף A4 · +${f(C.papA3(x))} לדף A3` : 'ללא תוספת']));
   return r;
 }
 function plText(cfgD, name, t, dPct) {
-  const types = isObj(cfgD.types) && Object.keys(cfgD.types).length ? cfgD.types : C.defTypes();
-  const items = Array.isArray(cfgD.items) ? cfgD.items : [];
+  const M = C.migCfg({ types: isObj(cfgD.types) && Object.keys(cfgD.types).length ? cfgD.types : null, items: cfgD.items, mig: cfgD.mig }); // כמו בשרת (הגירת mig25–27)
+  const types = M.types, items = M.items;
   const d = Math.min(100, Math.max(0, Number(dPct) || 0)) / 100;
   const ks = t && types[t] ? [t] : Object.keys(types);
   let s = `שלום ${name},\nמחירון מיוחד עבורך` + (d > 0 ? `\nהנחה מיוחדת: ${Math.round(d * 100)}%` : '') + '\n(המחירים לפני מע״מ)';
@@ -205,10 +203,10 @@ function plText(cfgD, name, t, dPct) {
     const P = types[x], pr = P.price * (1 - d);
     s += `\n\n${icOf(x, P)} ${P.n} – ${sh(pr)}${d > 0 ? ` (במקום ${sh(P.price)})` : ''} · ${sh(pr * (1 + C.VAT))} כולל מע״מ\n` + rateRows(P, d).map(([a, b]) => `• ${a}: ${b}`).join('\n') + `\n• תוקף ${C.YEARS} שנים · עד ${P.pay || 1} תשלומים`;
     const L = items.filter((i) => i.pk === x);
-    if (L.length) s += '\nמוצרים נוספים:\n' + L.map((i) => `• ${i.name}: ${sh(i.price * (1 - d))} ${modeL(i.mode)}`).join('\n');
+    if (L.length) s += '\nמוצרים נוספים:\n' + L.map((i) => `• ${i.name}: ${C.itStr(i, d)}`).join('\n');
   });
   const g = items.filter((i) => !i.pk);
-  if (g.length) s += '\n\nתוספות לכל החבילות:\n' + g.map((i) => `• ${i.name}: ${sh(i.price * (1 - d))} ${modeL(i.mode)}`).join('\n');
+  if (g.length) s += '\n\nתוספות לכל החבילות:\n' + g.map((i) => `• ${i.name}: ${C.itStr(i, d)}`).join('\n');
   const line = ks.map((x) => `${types[x].n} – ${sh(types[x].price * (1 - d))}`).join(' · ') + (d > 0 ? ` (הנחה ${Math.round(d * 100)}%)` : '') + ' + מע״מ';
   return { text: s, line };
 }

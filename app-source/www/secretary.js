@@ -1670,7 +1670,7 @@ ACT.secIvRuleL=el=>o0(el)}
 ACT.secIvRuleDel=el=>{const k=el.dataset.k;ask('למחוק את ההוראה? מסמכים מ-'+ivSkShow(k)+' יחכו שוב לבדיקה שלך.',()=>{ivRuleDel2(k);toast('ההוראה נמחקה');rerender()},'מחיקה')};
 FRM.secIvAi=async f=>{const v=fd(f),x=(IV.L&&IV.L.items||[]).find(z=>z.id===v.id);if(!x||!ivRuleCan2(x))return closeDlg();const t=String(v.t||'').trim();if(t.length<2)return toast('כתבו מה לעשות');
  const b=f.querySelector('button:not([type])');if(b){b.disabled=true;b.textContent='המזכירה חושבת…'}
- let r=null;try{r=await fnCall('secInv',{op:'rule',text:t,snd:ivSkShow(ivSk(x)),subs:ivAiSubs()})}catch(e){if(b){b.disabled=false;b.textContent='שהמזכירה תבין'}return err(e)}
+ let r=null;try{r=await fnCall('secInv',{op:'rule',text:t,snd:ivSkShow(ivSk(x)),subs:ivAiSubs()})}catch(e){if(b){b.disabled=false;b.textContent='שהמזכירה תבין'}/* 1.12.2026: פרטי התקלה המדויקים בהודעה (קוד הסיבה מהשרת) */return toast((e&&e.message||'הפעולה נכשלה')+(e&&e.reason?' · פרטי התקלה: '+e.reason:''))}
  ivAiRes(x,t,r||{})};
 /* התשובה: שאלה אחת (עם כפתורי בחירה), או אישור לפני שמירה */
 function ivAiRes(x,t,r){const k=ivSk(x),sk=esc(ivSkShow(k));IV.ai={id:x.id,t};

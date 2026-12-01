@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ספיישל פרינט – ניהול כרטיסיות הדפסה</title>
+<style>
+:root{--bg:#f2f4f8;--card:#fff;--tx:#1b1d22;--mu:#6b7280;--bd:#e5e7ec;--pr:#00a0e0;--pk:#e6007e;--yl:#ffd200;--ok:#15803d;--er:#c8102e;--sh:0 2px 10px #0000000d;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--card:#1a1d23;--tx:#f1f2f4;--mu:#9aa0ab;--bd:#2b2f37;--sh:none}}
+:root[data-theme="dark"]{--bg:#0f1115;--card:#1a1d23;--tx:#f1f2f4;--mu:#9aa0ab;--bd:#2b2f37;--sh:none}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:"Noto Sans Hebrew","Segoe UI",Arial,sans-serif;font-size:15px}
+.cmyk{height:6px;background:linear-gradient(90deg,#1b1d22 25%,var(--yl) 25% 50%,var(--pk) 50% 75%,var(--pr) 75%)}
+.wrap{max-width:1020px;margin:auto;padding:0 16px 40px}
+header{display:flex;align-items:center;gap:12px;padding:18px 0 12px}
+.logo{width:42px;height:42px;border-radius:12px;background:conic-gradient(var(--pr) 0 25%,var(--pk) 0 50%,var(--yl) 0 75%,#1b1d22 0);display:grid;place-items:center}
+.logo i{width:20px;height:20px;border-radius:50%;background:var(--card)}
+h1{margin:0;font-size:20px}header small{color:var(--mu);display:block;font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.st{background:var(--card);border-radius:14px;padding:12px 14px;box-shadow:var(--sh);border:1px solid var(--bd)}
+.st b{display:block;font-size:22px;margin-top:2px}
+.st.ok{border-top:4px solid var(--ok)}.st.ok b{color:var(--ok)}.st.pk{border-top:4px solid var(--pk)}.st.pk b{color:var(--pk)}.st span{color:var(--mu);font-size:13px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:2px 0 12px}
+nav button{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:10px 16px;border-radius:12px;cursor:pointer;font:inherit;white-space:nowrap;box-shadow:var(--sh)}
+nav button.on{background:var(--tx);color:var(--bg);border-color:var(--tx)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;margin-bottom:14px;box-shadow:var(--sh)}
+h2{margin:0 0 12px;font-size:17px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+label{display:flex;flex-direction:column;font-size:13px;color:var(--mu);gap:4px;flex:1;min-width:140px}
+input,select{font:inherit;padding:10px 12px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);width:100%}
+input:focus,select:focus{outline:2px solid var(--pr);outline-offset:0}
+.btn{background:var(--pr);color:#fff;border:0;padding:11px 20px;border-radius:10px;cursor:pointer;font:inherit;font-weight:600;text-decoration:none;display:inline-block}
+.btn.pk{background:var(--pk)}.btn.g{background:transparent;color:var(--tx);border:1px solid var(--bd);padding:7px 12px;font-weight:400;font-size:13px}
+.btn.d{color:var(--er)}.btn.wa{background:#25d366;padding:7px 12px;font-size:13px}.btn.ml{background:#6366f1;padding:7px 12px;font-size:13px}
+.item{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--bd)}
+.item:first-of-type{border-top:0}
+.item .in{display:flex;gap:8px;flex-wrap:wrap;flex:1;min-width:240px}.item .in input{flex:1;min-width:120px}
+.mu{color:var(--mu);font-size:13px}.big{font-size:26px;font-weight:700}
+.tag{display:inline-block;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:600}
+.ok{background:#15803d22;color:var(--ok)}.warn{background:#ffd20033;color:#a16207}.bad{background:#c8102e22;color:var(--er)}
+.bar{height:8px;border-radius:6px;background:var(--bd);overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;border-radius:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+.pc{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;box-shadow:var(--sh);border-top:5px solid var(--c)}
+.pc .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.prev{background:var(--bg);border:1px dashed var(--bd);border-radius:12px;padding:12px;margin-top:12px}
+.tw{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:right;padding:9px 8px;border-bottom:1px solid var(--bd);white-space:nowrap}th{color:var(--mu);font-size:13px}
+.empty{text-align:center;color:var(--mu);padding:24px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px;margin-bottom:18px}
+.tile{position:relative;background:var(--card);border:1px solid var(--bd);border-radius:22px;padding:22px 18px 18px;text-align:center;cursor:pointer;box-shadow:var(--sh);overflow:hidden;transition:transform .15s,box-shadow .15s;font:inherit;color:var(--tx)}
+.tile::before{content:"";position:absolute;inset:0 0 auto 0;height:7px;background:var(--c)}
+.tile:hover{transform:translateY(-4px);box-shadow:0 10px 26px #0002}
+.tile.on{outline:3px solid var(--c);outline-offset:2px}
+.tile .ic{width:76px;height:76px;margin:6px auto 12px;border-radius:50%;display:grid;place-items:center;font-size:38px;background:color-mix(in srgb,var(--c) 18%,transparent)}
+.tile h3{margin:0 0 4px;font-size:18px}.tile .pr{font-size:32px;font-weight:800;line-height:1.1}.tile .pr small{font-size:13px;font-weight:400;color:var(--mu)}
+.tile .chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:12px 0}
+.chip{background:var(--bg);border:1px solid var(--bd);border-radius:20px;padding:3px 10px;font-size:12px}
+.tile .go{display:block;margin-top:10px;padding:9px;border-radius:12px;background:var(--c);color:#fff;font-weight:700}
+.tile.dk .go{color:#fff}.tile[style*="ffd200"] .go{color:#1b1d22}
+.tile .ic{position:relative}
+.gear{position:absolute;bottom:-4px;right:-6px;width:30px;height:30px;border-radius:50%;border:2px solid var(--card);background:var(--tx);color:var(--bg);font-size:14px;cursor:pointer;display:grid;place-items:center;padding:0;box-shadow:0 2px 6px #0003}
+.gear:hover{transform:rotate(45deg)}
+.bigprint{display:flex;align-items:center;gap:18px;width:100%;margin:0 0 18px;padding:26px 24px;border:0;border-radius:22px;cursor:pointer;font:inherit;color:#fff;text-align:right;background:linear-gradient(135deg,var(--pk),var(--pr));box-shadow:0 10px 28px #e6007e40;transition:transform .15s,box-shadow .15s}
+.bigprint:hover{transform:translateY(-3px);box-shadow:0 14px 34px #e6007e55}
+.bigprint .bi{width:72px;height:72px;flex:0 0 72px;border-radius:50%;display:grid;place-items:center;font-size:38px;background:#ffffff33}
+.bigprint b{display:block;font-size:26px;line-height:1.2}.bigprint small{display:block;font-size:14px;opacity:.9;margin-top:4px}
+.bigprint .ar{margin-inline-start:auto;font-size:34px;font-weight:700}
+.chks{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px;margin-top:8px}
+.chk{display:flex;align-items:center;gap:8px;border:1px solid var(--bd);border-radius:10px;padding:8px 10px;background:var(--bg)}
+.chk label{flex-direction:row;align-items:center;gap:6px;color:var(--tx);font-size:14px;min-width:0}.chk label input{width:auto}.chk input[type=number]{width:70px;flex:0 0 70px;padding:6px}
+#pf label .aic,.aic{font-size:20px;line-height:1;display:inline-block;vertical-align:middle}
+#toast{position:fixed;top:calc(14px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:20;padding:12px 20px;border-radius:12px;color:#fff;font-weight:600;box-shadow:0 6px 24px #0004;display:none;max-width:90%}
+#warn{background:#ffd20033;color:#a16207;padding:10px 14px;border-radius:10px;margin-bottom:12px;display:none}
+@media print{:root:root:root{--bg:#fff;--card:#fff;--tx:#000;--mu:#555;--bd:#ccc;--sh:none}.noprint{display:none!important}.card{box-shadow:none;border:0;padding:0}.wrap{max-width:none;padding:0}}
+</style>
+<!-- אפליקציית ספיישל פרינט (LP_APP='sp'): העיצוב של print-cards_17.html כמו שהוא. הנתונים מהשרת דרך האפליקציה המארחת (sp-app-host.js → window.SPAPP),
+     בלי localStorage. כל פעולת כסף – פונקציות השרת (spLoad / spUse / spVoid / spAdj), דרך SP.api של sp.js (reqId, חסימת לחיצה כפולה, אין חיבור).
+     html2pdf ו-xlsx – עותקים מקומיים, נטענים רק בלחיצה (במקום cdnjs). -->
+</head>
+<body>
+<div class="cmyk"></div>
+<div id="toast"></div>
+<div class="wrap">
+<header class="noprint"><div class="logo"><i></i></div><div><h1>ספיישל פרינט</h1><small>ניהול כרטיסיות הדפסה</small></div></header>
+<div id="warn">שים לב: הדפדפן חוסם שמירה, ולכן הנתונים יישמרו רק עד סגירת הדף. השתמש ב״ייצוא גיבוי״ לפני הסגירה.</div>
+<div class="stats noprint" id="stats"></div>
+<nav id="nav" class="noprint"></nav>
+<main id="app"></main>
+</div>
+<script>
+const VAT=0.18,MINP=20,YEARS=5;
+const PORTAL=false,PMAX=60;/* האזור האישי ללקוח – קישור השרת (spCard / spLink), לא קישור מקומי */
+const b64u=s=>{const b=new TextEncoder().encode(s);let x='';for(let i=0;i<b.length;i+=8192)x+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(x).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const unb64u=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');const x=atob(s);return new TextDecoder().decode(Uint8Array.from(x,c=>c.charCodeAt(0)))};
+const DEF={
+ basic:{n:'בסיס A4',price:800,pay:10,c:0.80,b:0.18,thin:0.20,thick:0.50,col:'var(--pr)'},
+ inst:{n:'מוסדית A4',price:4800,pay:12,c:0.48,b:0.15,thin:0.20,thick:0.50,col:'var(--pk)'},
+ ads:{n:'פרסום A3',price:950,pay:10,c:0.65,a3c:0.9,b:null,thin:0,thick:0.50,col:'var(--yl)'},
+ bw:{n:'שחור־לבן A4',price:1400,pay:10,c:null,b:0.14,thin:0,thick:0,col:'#1b1d22'}
+};
+let PK=DEF;
+const TABS=[['home','🏠','ראשי'],['cust','👥','לקוחות'],['packs','📦','חבילות'],['types','⚙️','ניהול'],['print','🖨️','הדפסה חדשה'],['log','📋','יומן פעולות'],['stats','📊','סטטיסטיקות'],['bak','💾','גיבוי']];
+let S={cust:[],packs:[],log:[],items:[]},tab='home',sel={},q='',persist=true;
+S.types=JSON.parse(JSON.stringify(DEF));PK=S.types;
+const $=s=>document.querySelector(s);
+/* ---------- שרת (במקום localStorage) ----------
+   H = האפליקציה המארחת (sp-app-host.js). הנתונים נקראים מ-b/{bizId}/spc,spp,spl,spcfg (קריאה בלבד), וכל כתיבה – רק בפונקציות השרת.
+   כסף בשרת באגורות; כאן (כמו בקובץ) בשקלים. העלות שמוצגת לפני הרישום היא הערכה (זהה לשרת); השרת מחשב ומחייב. */
+const H=(()=>{try{return window.parent&&window.parent!==window&&window.parent.SPAPP||null}catch(e){return null}})();
+let ST={ok:0,err:'',busy:0,at:0};
+const save=()=>{};/* אין שמירה מקומית */
+const tms=v=>typeof v==='number'?v:(Date.parse(v)||0);
+const d10=v=>typeof v==='string'?v.slice(0,10):'';
+const isoL=at=>{const d=new Date(at||0);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString()};
+const plainOf=d=>{const o=H.fvj({mapValue:d})||{};o.id=H.idOf(d);return o};
+async function listAll(path,qs){const out=[];let tk='';
+ for(let i=0;i<1000;i++){const j=await H.fsx(path+'?pageSize=300'+(qs||'')+(tk?'&pageToken='+encodeURIComponent(tk):''));((j&&j.documents)||[]).forEach(d=>out.push(d));tk=j&&j.nextPageToken;if(!tk)break}
+ return out}
+const cfgGet=()=>H.fsx('/spcfg/main').catch(e=>{if(e&&e.code===404)return null;throw e});
+function cfgOf(g){const o=g?(H.fvj({mapValue:g})||{}):{};const tp={};Object.entries(o.types&&typeof o.types==='object'?o.types:{}).forEach(([k,v])=>{if(v&&typeof v==='object')tp[k]=v});
+ const mg=H.SpCalc().migCfg({types:Object.keys(tp).length?tp:null,items:Array.isArray(o.items)?o.items:[],mig:o.mig});
+ Object.values(mg.types).forEach(P=>{if(!Array.isArray(P.papers))P.papers=H.SpCalc().papersOf(P).map(x=>Object.assign({},x));if(P.col==null)P.col='var(--pr)'});
+ return{types:mg.types,items:mg.items.filter(i=>i&&typeof i==='object'&&i.id).map(i=>Object.assign({},i,{a3:i.a3==null||i.a3===''?null:i.a3}))}}
+function itTagOf(o){const L=Array.isArray(o.items)?o.items.map(y=>y&&y.name?y.name+(y.iq>1?' ×'+y.iq:''):'').filter(Boolean):(o.item&&o.itemName?[o.itemName+(o.iq>1?' ×'+o.iq:'')]:[]);return L.length?' ['+L.join(', ')+']':''}
+async function reload(){if(!H)return;
+ const[c,p,l,g]=await Promise.all([listAll('/spc'),listAll('/spp'),listAll('/spl','&orderBy=at%20desc'),cfgGet()]);
+ const cf=cfgOf(g);
+ const cu=c.map(plainOf).filter(x=>x.off!==true).sort((a,b)=>tms(b.at)-tms(a.at)).map(x=>({id:x.id,name:String(x.n||''),phone:String(x.ph||''),email:String(x.em||'')}));
+ const pk=p.map(plainOf).sort((a,b)=>tms(a.at)-tms(b.at)).map(x=>({id:x.id,custId:String(x.c||''),type:String(x.t||''),tn:String(x.tn||''),start:d10(x.start),expiry:d10(x.exp),price:(+x.price||0)/100,balance:(+x.bal||0)/100,wipedAmount:(+x.wiped||0)/100,wipedOn:d10(x.wipedOn)}));
+ pk.forEach(x=>{if(!cf.types[x.type])cf.types[x.type]={n:x.tn||'?',price:x.price,pay:1,c:null,b:null,col:'#9aa0a6',papers:[{k:'reg',n:'נייר רגיל',p:0}],_gone:1}});/* סוג שנמחק מהמחירון (לא אמור לקרות – השרת חוסם) – רק לתצוגה */
+ const lg=l.map(plainOf).filter(x=>x.k==='use').sort((a,b)=>tms(b.at)-tms(a.at)).map(x=>({id:x.id,packId:String(x.p||''),date:isoL(tms(x.at)),
+  size:x.act?String(x.actName||'פעילות')+(x.size==='A3'?' A3':''):String(x.size||''),mode:x.act?'a':String(x.mode||''),paper:x.act?'':String(x.paper||'reg'),pn:String(x.pn||''),act:String(x.act||''),
+  pq:+x.pq||0,qty:+x.qty||0,cost:(+x.cost||0)/100,note:(String(x.note||'')+itTagOf(x)).trim(),void:x.void===true}));
+ S={cust:cu,packs:pk,log:lg,items:cf.items,types:cf.types};PK=S.types;ST.ok=1;ST.err='';ST.at=Date.now()}
+async function boot(){if(!H){ST.err='open';render();return}
+ try{await reload()}catch(e){ST.err=e&&e.code===403?'no':(e&&e.offline?'off':'load')}render()}
+/* פעולה בשרת: SP.api (sp.js) – reqId לפעולות כסף, חסימת לחיצה כפולה, אין חיבור. אחרי הצלחה – טעינה מחדש מהשרת */
+async function srv(fn){if(ST.busy){toast('פעולה קודמת עדיין מתבצעת',false);return null}ST.busy=1;
+ try{const r=await fn(H.api());if(!r||!r.ok){toast((r&&r.msg)||'הפעולה נכשלה',false);return null}
+  try{await reload()}catch(e){}return r.r||{}}
+ catch(e){toast(String(e&&e.message||'הפעולה נכשלה'),false);return null}
+ finally{ST.busy=0}}
+/* מחירון (מנהל): קוראים את ההגדרות העדכניות מהשרת, משנים רק את מה שנדרש, ושולחים (spCfgSet מחליף את כל המפה / הרשימה) */
+const TF=['n','price','pay','c','b','a3c','thin','thick','papers','col','ic'],IF=['id','name','price','a3','mode','pk','ic'];
+const cleanT=T=>Object.fromEntries(Object.entries(T).filter(([k,P])=>!P._gone).map(([k,P])=>{const o={};TF.forEach(f=>{if(P[f]!==undefined)o[f]=f==='papers'?P.papers.map(x=>{const y={k:x.k,n:x.n,p:+x.p||0};if(x.a3!=null&&x.a3!=='')y.a3=+x.a3;if(x.h)y.h=1;return y}):P[f]});return[k,o]}));
+const cleanI=L=>L.map(i=>{const o={};IF.forEach(f=>{if(i[f]!==undefined&&i[f]!==null&&i[f]!=='')o[f]=i[f]});return o});
+let CQ=Promise.resolve();
+function cfgDo(mut,okMsg,rr){CQ=CQ.then(async()=>{
+ try{const cf=cfgOf(await cfgGet()),e=mut(cf.types,cf.items);if(e){toast(e,false);try{await reload()}catch(x){}render();return}
+  await H.fnCall('spCfgSet',{types:cleanT(cf.types),items:cleanI(cf.items)});try{await reload()}catch(x){}if(rr)render();toast(okMsg||'נשמר')}
+ catch(e){toast(String(e&&e.message||'השמירה נכשלה'),false);try{await reload()}catch(x){}render()}});return CQ}
+const LKU={};/* קישור לאזור האישי שנוצר בשיחה הזו (השרת מציג קישור רק פעם אחת) */
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const m=n=>'₪'+Number(n).toFixed(2);
+const today=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
+const addYears=(d,y)=>{const[Y,M,D]=d.split('-').map(Number),ny=Y+y;const ok=!(M===2&&D===29)||((ny%4===0&&ny%100!==0)||ny%400===0);return `${ny}-${String(M).padStart(2,'0')}-${String(ok?D:28).padStart(2,'0')}`};
+const daysLeft=d=>Math.ceil((new Date(d)-new Date(today()))/864e5);
+const cust=id=>S.cust.find(c=>c.id==id);
+const pack=id=>S.packs.find(p=>p.id==id);
+const INST_PAPERS=[{k:'reg',n:'נייר לבן 80 גרם',p:0},{k:'rec',n:'ממוחזר',p:0},{k:'thin',n:'כרומו 115–130 גרם',p:0.2},{k:'g170',n:'170–200 גרם',p:0.3,a3:0.5},{k:'g300',n:'300 גרם',p:0.3,a3:1,h:1},{k:'cr200',n:'200 קרם',p:0.35},{k:'thick',n:'כרומו עבה 250–300 גרם',p:0.5,h:1},{k:'lam300',n:'כרומו 300 דמוי למינציה',p:0,h:1},{k:'met',n:'מטאלי',p:2.3},{k:'stw',n:'מדבקה לבנה',p:1.8},{k:'stc',n:'מדבקה שקופה',p:2.8}];
+const INST_ITEMS=[['ספירלה מתכת/פלסטיק',0,0,'unit'],['הידוק לחוברת',0.35,0.35,'unit'],['הידוק צד',0.15,0.15,'unit'],['פריט כללי 0.85',0.85,0,'unit'],['פריט כללי 1',1,0,'unit'],['ביגים',30,25,'unit'],['חיתוך',30,30,'unit'],['למינציה – ציפוי בגלילים',1,2,'page'],['למינציה – קפסולציה',1.5,3,'page'],['משלוח פנימי עד ארגז אחד',30,30,'unit'],['משלוח רחבי הארץ עד ארגז',50,50,'unit']];
+const BASIC_PAPERS=[{k:'reg',n:'נייר רגיל',p:0},{k:'wf',n:'נטול עץ',p:0},{k:'col',n:'נייר צבעוני',p:0.15},{k:'thin',n:'כרומו עד 130 גרם',p:0.2},{k:'thick',n:'כרומו 250–300 גרם',p:0.5,h:1},{k:'bri',n:'בריסטול נטול עץ עד 200 גרם',p:0.85,a3:1.6},{k:'met',n:'נייר מטאלי',p:2},{k:'stw',n:'מדבקה לבנה',p:1.8},{k:'stc',n:'מדבקה שקופה',p:3}];
+const BASIC_ITEMS=[['פריט כללי',1,1,'unit'],['חיתוך לפי בקשת לקוח',32,32,'batch'],['כריכת דבק חם',23,23,'unit'],['ספירלה',20,20,'unit'],['הידוק צד בודד',0.15,0.5,'unit'],['הידוק צד כפול',0.35,1,'unit'],['למינציה – קפסולציה',2,4,'page']];
+function normTypes(){Object.values(PK).forEach(P=>{if(!Array.isArray(P.papers))P.papers=[{k:'reg',n:'נייר רגיל',p:0}].concat(P.thin>0||(P.thin===0&&P.c!=null&&P.b==null)?[{k:'thin',n:'כרומו דק',p:P.thin||0}]:[],P.thick>0?[{k:'thick',n:'כרומו עבה',p:P.thick,h:1}]:[])})}
+/* הגירות mig25–27 של הקובץ: בשרת ובזיכרון (SpCalc.migCfg ב-cfgOf), לא כאן */
+const OLDPN={reg:'רגיל',thin:'כרומו דק',thick:'כרומו עבה'};
+const papN=(t,k,pn)=>(PK[t]?.papers||[]).find(x=>x.k===k)?.n||pn||OLDPN[k]||k||'';
+const pnT=(l,t)=>papN(t,l.paper,l.pn)+(l.pq>0&&l.pq<l.qty?` (${l.pq} גיליונות)`:'');
+const papA3=pp=>pp.a3!=null&&pp.a3!==''?+pp.a3:pp.p*2;
+function paperAdd(P,k,size){const pp=(P.papers||[]).find(x=>x.k===k);if(!pp)return 0;return size==='A3'?papA3(pp):+pp.p||0}
+const papOpts=(t,cur)=>(PK[t]?.papers||[{k:'reg',n:'נייר רגיל',p:0}]).map(x=>`<option value="${esc(x.k)}" ${x.k===cur?'selected':''}>${esc(x.n)}${x.p>0?` (+${m(x.p)} / A3 +${m(papA3(x))})`:''}</option>`).join('');
+const hasA3=i=>i.a3!=null&&i.a3!=='';
+function itPrice(i,size){if(size==='A3')return hasA3(i)?+i.a3:(i.mode==='page'?i.price*2:i.price);return +i.price}
+function itStr(i,d=0){const f=v=>m(v*(1-d));
+ if(i.mode==='unit')return `${f(i.price)} ליחידה`+(hasA3(i)&&+i.a3!==+i.price?` · A3: ${f(i.a3)}`:'');
+ if(i.mode==='batch')return `${f(i.price)} לכל 250 דף (150 דף בכרומו 250 גרם ומעלה)`+(hasA3(i)&&+i.a3!==+i.price?` · A3: ${f(i.a3)}`:'');
+ return `${f(i.price)} לדף A4 · ${f(itPrice(i,'A3'))} לדף A3`}
+const ICS=['🖨️','📄','🎨','🖤','📇','🪧','🏷️','📚','📎','🔖','🖼️','📜','✂️','🧾','🌀','🕳️','📑','⭕','✨','🚚','✉️','📦'];
+const icoGuess=n=>{n=(n||'').toLowerCase();const R=[[/משלוח/,'🚚'],[/למינצ|קפסול|ציפוי/,'🧾'],[/ספירלה|טבעות/,'🌀'],[/הידוק|סיכ|שיכול/,'📎'],[/ביגים|קיפול|קמט|ניקוד/,'📑'],[/כריכ|ספר|חוברת/,'📚'],[/חיתוך|גזיר|קאט/,'✂️'],[/חור|נקב/,'🕳️'],[/מדבק|סטיקר|תווית|הדבק/,'🏷️'],[/כרטיס|ביקור/,'📇'],[/בנר|שלט|פוסטר|כרזה/,'🪧'],[/סריק|scan/,'📠'],[/זהב|הבלטה|מטאלי/,'✨'],[/תמונ|צבע/,'🖼️'],[/שחור|ש"?ל/,'🖤'],[/a3/,'📐'],[/a4|a5|דף|הדפס/,'📄']];for(const[r,i]of R)if(r.test(n))return i;return'📦'};
+const ico=it=>(it&&it.ic)||icoGuess(it&&it.name);
+const icOpts=cur=>'<option value="">אוטומטי</option>'+ICS.map(i=>`<option value="${i}" ${i===cur?'selected':''}>${i}</option>`).join('');
+const opT=l=>l.mode==='a'?`${l.qty} × ${l.size}`:`${l.qty} × ${l.size} ${l.mode==='c'?'צבע':'ש״ל'}`;
+const opM=l=>l.mode==='a'?`${l.qty} × ${l.size}`:`${l.qty} דפי ${l.size} ${l.mode==='c'?'צבע':'ש״ל'}`;
+const actOpts=t=>'<option value="">🖨️ הדפסה רגילה (A4 / A3)</option>'+S.items.filter(i=>!i.pk||i.pk===t).map(i=>`<option value="${i.id}">${ico(i)} ${esc(i.name)} – ${i.price>0?esc(itStr(i)):'⚠️ הגדר מחיר'}</option>`).join('');
+function actCost(x,it){const pr=itPrice(it,x.size);if(it.mode==='batch')return pr*Math.ceil(x.qty/250);return pr*x.qty}
+function syncAct(){
+ const a=$('#pt')&&$('#pt').value;
+ {const ic=$('#pti');if(ic)ic.textContent=a?ico(S.items.find(i=>i.id===a)):'🖨️'}
+ {const e=$('#pm'),l=e&&e.closest('label');if(l)l.style.display=a?'none':''}
+ {const w=$('#ppw');if(w)w.style.display=a?'none':''}
+ {const p2=$('#pq2'),dx=$('#pdx');if(p2)p2.placeholder=(dx&&dx.checked)?'אוטומטי: '+Math.ceil((parseInt($('#pq').value)||0)/2):'ריק = כמות הדפים'}
+ const w=$('#pisw');if(w)w.style.display=a?'none':'';
+ const q=$('#pq');if(q&&q.closest('label')&&q.closest('label').firstChild)q.closest('label').firstChild.textContent=a?'🔢 כמות':'🔢 כמות דפים';
+}
+function itemsBox(t){
+ const L=S.items.filter(i=>!i.pk||i.pk===t);if(!L.length)return'<div class="mu">אין תוספות לחבילה זו.</div>';
+ return L.map(i=>`<div class="chk"><label><input type="checkbox" data-it="${i.id}"> <span class="aic">${ico(i)}</span> ${esc(i.name)} <span class="mu">${esc(itStr(i))}</span></label>${i.mode==='unit'?`<input type="number" min="1" value="1" data-iq="${i.id}" title="כמות יחידות">`:''}</div>`).join('')}
+function refreshOpts(t){const pt=$('#pt');if(pt){const v=pt.value;pt.innerHTML=actOpts(t);if([...pt.options].some(o=>o.value===v))pt.value=v}const pa=$('#pa');if(pa){const v=pa.value;pa.innerHTML=papOpts(t,v)}const b=$('#pis');if(b)b.innerHTML=itemsBox(t)}
+function toast(t,ok=true){const e=$('#toast');e.textContent=t;e.style.background=ok?'#15803d':'#c8102e';e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',3200)}
+function cost(pk,size,mode,paper,qty,pq){
+ const P=PK[pk.type],f=size==='A3'?2:1,r=mode==='c'?P.c:P.b;
+ if(r==null)return null;
+ const add=paperAdd(P,paper,size);
+ const base=size==='A3'?(mode==='c'&&P.a3c!=null?P.a3c:r*2):r;
+ const pn=pq>0?Math.min(qty,pq):qty;return Math.round((qty*base+pn*add)*100)/100;
+}
+function pkStatus(p){
+ const d=daysLeft(p.expiry);
+ if(d<0)return['פג תוקף','bad'];
+ if(p.balance<=0.0001)return['אזלה','bad'];
+ if(d<=60||p.balance<p.price*0.1)return['לתשומת לב','warn'];
+ return['פעילה','ok'];
+}
+const live=p=>pkStatus(p)[1]!=='bad';
+function render(){
+ if(!ST.ok){const M={open:'יש להיכנס דרך אפליקציית ספיישל פרינט.',no:'אין לך הרשאה לספיישל פרינט בחשבון הזה.',off:'אין חיבור לאינטרנט. התחבר ונסה שוב.',load:'הטעינה מהשרת נכשלה.'};
+  $('#nav').innerHTML='';$('#stats').innerHTML='';$('#app').innerHTML=ST.err?`<div class="card"><h2>שגיאה בטעינת הנתונים</h2><p class="mu">${esc(M[ST.err]||ST.err)}</p>${ST.err==='open'?'':'<button class="btn" data-a="reset">נסה שוב</button>'}</div>`:'<div class="card empty">טוען…</div>';return}
+ try{render0()}catch(e){$('#app').innerHTML=`<div class="card"><h2>שגיאה בטעינת הנתונים</h2><p class="mu">${esc(e.message)}</p><button class="btn d" data-a="reset">נסה שוב</button></div>`}
+}
+/* תפוגת חבילות ומחיקת היתרה – בשרת (spDaily, ולפני כל פעולה). כאן רק מציגים */
+function expireAll(){return false}
+function wipeExpired(){return false}
+function render0(){
+ $('#nav').innerHTML=TABS.map(([k,i,l])=>`<button class="${tab===k?'on':''}" data-a="tab" data-t="${k}">${i} ${l}</button>`).join('');
+ const lv=S.packs.filter(live);
+ const used=S.log.filter(l=>!l.void).reduce((a,l)=>a+l.cost,0);
+ $('#stats').innerHTML=[['לקוחות',S.cust.length,''],['חבילות פעילות',lv.length,''],['יתרת לקוחות כוללת',m(lv.reduce((a,p)=>a+p.balance,0)),'ok'],['עד כה נוצלו סך',m(used),'pk'],['דורשות תשומת לב',S.packs.filter(p=>pkStatus(p)[1]==='warn').length,'']]
+  .map(([l,v,c])=>`<div class="st ${c}"><span>${l}</span><b>${v}</b></div>`).join('');
+ $('#warn').style.display=persist?'none':'block';
+ $('#app').innerHTML={home:vHome,pm:vPm,pl:vPl,cust:vCust,packs:vPacks,types:vTypes,rep:vRep,print:vPrint,log:vLog,stats:vStats,bak:vBak}[tab]();
+ if(tab==='print')prevCost();if(tab==='packs')sellInfo();
+}
+function vCust(){
+ const t=q.trim().toLowerCase();
+ const list=S.cust.filter(c=>!t||(c.name+' '+c.phone+' '+(c.email||'')).toLowerCase().includes(t));
+ return`<div class="card"><h2>➕ לקוח חדש</h2><div class="row" id="addf">
+ <label>שם<input id="qn" placeholder="שם הלקוח"></label>
+ <label>טלפון נייד<input id="qp" type="tel" placeholder="05X-XXXXXXX"></label>
+ <label>אימייל<input id="qe" type="email" placeholder="name@mail.com"></label>
+ <button class="btn" data-a="addC">הוסף לקוח</button></div></div>
+ <div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0;flex:1">הלקוחות שלי</h2>
+ <label style="flex:1"><input id="sq" placeholder="🔍 חיפוש לפי שם, טלפון או אימייל" value="${esc(q)}"></label></div><div id="clist">${custList(list)}</div></div>`;
+}
+function custList(list){
+ if(!list.length)return`<div class="empty">${S.cust.length?'לא נמצאו לקוחות.':'עדיין אין לקוחות. הוסף את הלקוח הראשון למעלה.'}</div>`;
+ return list.map(c=>{const ps=S.packs.filter(p=>p.custId==c.id&&live(p));return`<div class="item"><div style="min-width:130px"><b>${esc(c.name)}</b><div class="mu">${ps.length} חבילות פעילות · ${m(ps.reduce((a,p)=>a+p.balance,0))}</div></div>
+ <div class="in"><input value="${esc(c.phone)}" type="tel" placeholder="טלפון" data-u="${c.id}" data-f="phone"><input value="${esc(c.email||'')}" type="email" placeholder="אימייל" data-u="${c.id}" data-f="email"></div>
+ <div><a class="btn g" href="#" data-a="portal" data-id="${esc(c.id)}">👤 אזור אישי</a> <button class="btn g" data-a="plink" data-id="${esc(c.id)}">🔗 העתק קישור</button> <button class="btn" data-a="sellFor" data-id="${c.id}">＋ חבילה</button> <button class="btn g" data-a="rep" data-id="${c.id}">📄 דו״ח</button> <button class="btn g d" data-a="delC" data-id="${c.id}">מחק</button></div></div>`}).join('');
+}
+function vPacks(){
+ const co=S.cust.map(c=>`<option value="${c.id}" ${sel.cust==c.id?'selected':''}>${esc(c.name)}</option>`).join('');
+ const po=Object.entries(PK).map(([k,v])=>`<option value="${k}">${v.n} – ${m(v.price)} + מע״מ</option>`).join('');
+ const sell=S.cust.length?`<div class="card"><h2>🛒 מכירת חבילה</h2><div class="row">
+ <label>לקוח<select id="sc">${co}</select></label><label>חבילה<select id="st">${po}</select></label>
+ <label>תאריך רכישה<input type="date" id="sd" value="${today()}"></label><button class="btn pk" data-a="doSell">מכור חבילה</button></div>
+ <div class="prev" id="si"></div></div>`:`<div class="card empty">כדי למכור חבילה יש להוסיף לקוח קודם.</div>`;
+ const cards=[...S.packs].sort((a,b)=>a.expiry<b.expiry?-1:1).map(p=>{const[s,c]=pkStatus(p),P=PK[p.type],pct=Math.max(0,Math.min(100,p.balance/p.price*100));
+ return`<div class="pc" style="--c:${P.col}"><div class="row" style="justify-content:space-between;align-items:center"><b>${esc(cust(p.custId)?.name||'?')}</b><span class="tag ${c}">${s}</span></div>
+ <div class="mu">${P.n}</div><div class="big">${m(p.balance)}</div><div class="bar"><i style="width:${pct}%;background:${P.col}"></i></div>
+ <div class="mu">מתוך ${m(p.price)} · תוקף עד ${p.expiry} (${daysLeft(p.expiry)} ימים)</div>${p.wipedAmount?`<div class="mu" style="color:var(--er)">היתרה (${m(p.wipedAmount)}) נמחקה בתום התוקף</div>`:''}${p.forfeited?`<div class="mu" style="color:var(--er)">פקעה יתרה של ${m(p.forfeited)} בתאריך ${p.forfeitedOn}</div>`:''}<div class="acts">${sendBtns(p)}<button class="btn g" data-a="rep" data-id="${p.custId}">📄 דו״ח</button></div><div class="acts" style="align-items:center;border-top:1px solid var(--bd);padding-top:10px"><span class="mu">בעלים:</span><select data-own="${p.id}" style="flex:1;min-width:120px;padding:7px">${S.cust.map(c=>`<option value="${c.id}" ${c.id==p.custId?'selected':''}>${esc(c.name)}</option>`).join('')}</select><button class="btn g" data-a="chown" data-id="${p.id}">העבר חבילה</button></div></div>`}).join('');
+ return renewList()+sell+(cards?`<div class="grid">${cards}</div>`:'')}
+function sellInfo(){
+ const s=$('#st');if(!s)return;const P=PK[s.value],t=P.price*(1+VAT);
+ $('#si').innerHTML=`מחיר כולל מע״מ: <b>${m(t)}</b> · עד ${P.pay} תשלומים של <b>${m(t/P.pay)}</b> · תוקף ${YEARS} שנים · יתרת פתיחה ${m(P.price)}`;
+}
+function waNum(t){let d=String(t||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.startsWith('0'))d='972'+d.slice(1);return d}
+function stmt(p){
+ const c=cust(p.custId)||{},P=PK[p.type],dl=daysLeft(p.expiry);
+ let t=`שלום ${c.name||''},\nעדכון יתרה – ספיישל פרינט\nחבילה: ${P.n}\nיתרה נוכחית: ${m(p.balance)} (מתוך ${m(p.price)}, לפני מע״מ)\nתוקף עד: ${p.expiry}`;
+ if(dl<0)t+='\nתוקף החבילה פג.';else if(dl<=60)t+=`\nשימו לב: נותרו ${dl} ימים לתוקף החבילה.`;
+ if(p.balance<p.price*0.1)t+='\nהיתרה עומדת להיגמר – אפשר לחדש חבילה.';
+ return t+hist(p)+lnk(c)+'\nלפרטים: 051-5005011';
+}
+function sendBtns(p){
+ const c=cust(p.custId)||{},t=stmt(p),o=[],w=waNum(c.phone);
+ if(w.length>=11)o.push(`<a class="btn wa" target="_blank" rel="noopener" href="${esc('https://wa.me/'+w+'?text='+encodeURIComponent(t))}">וואטסאפ</a>`);
+ if(c.email&&c.email.includes('@'))o.push(mailBtns(c,t,'עדכון יתרה – ספיישל פרינט'));o.push(copyBtn(t));
+ return o.length?o.join(''):'<span class="mu">להוספת שליחה: הזן טלפון/אימייל ללקוח</span>';
+}
+function packOpts(q,selId){
+ const t=(q||'').trim().toLowerCase();
+ return S.packs.filter(live).filter(p=>{const c=cust(p.custId)||{};return !t||(c.name+' '+(c.phone||'')+' '+(c.email||'')).toLowerCase().includes(t)})
+  .map(p=>`<option value="${p.id}" ${p.id===selId?'selected':''}>${esc(cust(p.custId)?.name||'?')} · ${PK[p.type].n} · יתרה ${m(p.balance)}</option>`).join('');
+}
+function vPrint(){
+ const act=S.packs.filter(live);
+ if(!act.length)return'<div class="card empty">אין חבילות זמינות להדפסה. מכור חבילה ללקוח קודם.</div>';
+ const o=packOpts('',sel.pack),T0=(act.find(p=>p.id===sel.pack)||act[0]).type;
+ return`${renewCard()}${lastCard()}<div class="card" id="pf"><h2>🖨️ רישום הדפסה</h2><div class="row">
+ <label style="flex:2">🔍 חיפוש לקוח<input id="pcq" placeholder="שם, טלפון או אימייל" autocomplete="off"></label><label style="flex:3">🎫 חבילה<select id="pp">${o}</select></label>
+ <label style="flex:2"><span id="pti" class="aic">🖨️</span> סוג פעילות<select id="pt">${actOpts(T0)}</select></label>
+ <label>📐 גודל<select id="ps"><option value="A4">📄 A4</option><option value="A3">📐 A3</option></select></label>
+ <label>🎨 הדפסה<select id="pm"><option value="c">🎨 צבע</option><option value="b">🖤 שחור־לבן</option></select></label>
+ <label>🔢 כמות דפים<input type="number" id="pq" min="1" value="20"></label></div>
+ <div class="row" style="margin-top:14px;align-items:flex-start">
+ <div id="ppw" style="flex:1;min-width:250px"><b>📜 נייר מיוחד</b><div style="margin-top:8px;border:1px solid var(--bd);border-radius:12px;padding:10px;background:var(--bg);display:flex;flex-direction:column;gap:8px"><div class="mu" style="font-size:12px">ברירת מחדל: נייר רגיל. בחר כאן רק אם הלקוח רוצה נייר אחר.</div><label style="min-width:0">סוג נייר<select id="pa">${papOpts(T0)}</select></label><label style="min-width:0">כמות גיליונות נייר<input type="number" id="pq2" min="1" placeholder="ריק = כמות הדפים"></label><label style="min-width:0;flex-direction:row;align-items:center;gap:6px;color:var(--tx)"><input type="checkbox" id="pdx" style="width:auto"> 🔁 הדפסה דו־צדדית (חצי כמות נייר)</label></div></div>
+ <div id="pisw" style="flex:2;min-width:260px"><b>✨ תוספות וגימורים</b><div id="pis" class="chks">${itemsBox(T0)}</div></div></div>
+ <div class="row" style="margin-top:12px"><label style="flex:3">הערה (אופציונלי)<input id="pn"></label><button class="btn pk" data-a="doPrint">רשום הדפסה</button></div>
+ <div class="prev" id="pv"></div></div>`;
+}
+function itemCost(x){return (x.items||[]).reduce((a,y)=>{const it=S.items.find(i=>i.id===y.id);if(!it)return a;const pr=itPrice(it,x.size);
+ if(it.mode==='unit')return a+pr*(y.iq||1);
+ if(it.mode==='batch'){const pp=(PK[x.p.type]?.papers||[]).find(z=>z.k===x.paper);return a+pr*Math.ceil(x.qty/(pp&&pp.h?150:250))}
+ return a+pr*x.qty},0)}
+function itemTag(x){const L=(x.items||[]).map(y=>{const it=S.items.find(i=>i.id===y.id);return it?it.name+(it.mode==='unit'&&y.iq>1?' ×'+y.iq:''):''}).filter(Boolean);return L.length?' ['+L.join(', ')+']':''}
+function tot(x){if(x.act){const it=S.items.find(i=>i.id===x.act);return it?Math.round(actCost(x,it)*100)/100:null}const c=cost(x.p,x.size,x.mode,x.paper,x.qty,x.pq);return c==null?null:Math.round((c+itemCost(x))*100)/100}
+function itemsSection(){
+ const mo=v=>`<option value="page" ${v==='page'?'selected':''}>לכל דף</option><option value="unit" ${v==='unit'?'selected':''}>ליחידה</option><option value="batch" ${v==='batch'?'selected':''}>לכל 250 דף</option>`;
+ const rows=S.items.map(it=>`<div class="item"><div class="in"><span class="aic">${ico(it)}</span><input value="${esc(it.name)}" data-i="${it.id}" data-g="name"><input type="number" step="any" min="0" value="${it.price}" data-i="${it.id}" data-g="price" title="מחיר A4"><input type="number" step="any" min="0" value="${hasA3(it)?it.a3:''}" placeholder="A3 (ריק = אוטומטי)" data-i="${it.id}" data-g="a3" title="מחיר A3"><select data-i="${it.id}" data-g="mode">${mo(it.mode)}</select><select data-i="${it.id}" data-g="ic" title="אייקון" style="flex:0 0 84px;min-width:84px">${icOpts(it.ic)}</select></div><button class="btn g d" data-a="delI" data-id="${it.id}">מחק</button></div>`).join('')||'<div class="empty">עדיין אין פריטים נוספים. הוסף את הראשון למעלה.</div>';
+ return`<div class="card"><h2>🧩 הוספת פריט לחבילות</h2><p class="mu">פריט הוא תוספת שאפשר לחייב מיתרת כל חבילה בעת הדפסה, כמו למינציה, כריכה או נייר מיוחד. הפריטים מסומנים במסך "הדפסה חדשה" (אפשר כמה יחד) והעלות שלהם נוספת להדפסה. מחיר A3 ריק = כפול מ־A4 בחיוב לדף, וזהה ל־A4 בחיוב ליחידה. חיוב "לכל 250 דף" מחושב לפי 150 דף בנייר מסומן ככבד.</p><div class="row" id="addi"><label style="flex:2">שם הפריט<input id="in_n" placeholder="למשל: למינציה, כריכה, נייר צבעוני"></label><label>מחיר A4 ₪<input id="in_p" type="number" step="any" min="0"></label><label>מחיר A3 ₪<input id="in_a" type="number" step="any" min="0" placeholder="ריק = אוטומטי"></label><label style="flex:0 0 90px;min-width:90px">אייקון<select id="in_i">${icOpts()}</select></label><label>חיוב<select id="in_m">${mo('page')}</select></label><button class="btn" data-a="addI">➕ הוסף פריט</button></div></div>
+ <div class="card"><h2>הפריטים שלי</h2>${rows}</div>`;
+}
+function curPrint(){const act=$('#pt')?$('#pt').value:'';return{act,p:pack($('#pp').value),size:$('#ps').value,mode:$('#pm').value,paper:$('#pa').value,qty:parseInt($('#pq').value)||0,pq:act?0:((parseInt($('#pq2')&&$('#pq2').value)||0)||(($('#pdx')&&$('#pdx').checked)?Math.ceil((parseInt($('#pq').value)||0)/2):0)),items:act?[]:[...document.querySelectorAll('#pis [data-it]:checked')].map(b=>{const q=document.querySelector(`#pis [data-iq="${b.dataset.it}"]`);return{id:b.dataset.it,iq:Math.max(1,parseInt(q&&q.value)||1)}})}}
+function check(x){
+ if(!x.p)return'לא נבחרה חבילה.';
+ if(x.act){const it=S.items.find(i=>i.id===x.act);if(!it)return'המוצר לא נמצא.';if(it.pk&&it.pk!==x.p.type)return'המוצר אינו שייך לחבילה זו.';if(!(it.price>0))return'יש להגדיר מחיר למוצר בלשונית ניהול.';if(x.qty<1)return'יש להזין כמות.'}
+ else if(x.qty<MINP)return`מינימום להדפסה: ${MINP} דפים.`;
+ if(daysLeft(x.p.expiry)<0)return'תוקף החבילה פג.';
+ const c=tot(x);
+ if(c==null)return x.act?'המוצר לא נמצא.':x.mode==='c'?'החבילה אינה כוללת הדפסת צבע.':'החבילה אינה כוללת הדפסת שחור־לבן.';
+ if(c>x.p.balance+0.0001)return`היתרה (${m(x.p.balance)}) אינה מספיקה לעלות ${m(c)}.`;
+ return null;
+}
+function prevCost(){
+ const el=$('#pv');if(!el||!$('#pp'))return;syncAct();const x=curPrint();if(!x.p){el.textContent='';return}
+ const c=tot(x),e=check(x);
+ el.innerHTML=(c!=null?`עלות: <b>${m(c)}</b> · יתרה אחרי: <b>${m(x.p.balance-c)}</b>`:'שילוב לא זמין בחבילה זו')+(e?`<div style="color:var(--er);font-weight:600;margin-top:4px">${esc(e)}</div>`:'');
+}
+function hbars(rows,col){
+ if(!rows.length)return'<div class="empty">אין נתונים בתקופה זו.</div>';
+ const mx=Math.max(...rows.map(r=>r[1]),0.0001);
+ return rows.map(([n,v,x])=>`<div style="display:flex;align-items:center;gap:8px;margin:6px 0"><div style="flex:0 0 38%;min-width:90px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(n)}">${esc(n)}</div><div style="flex:1;background:var(--bd);border-radius:6px;height:14px;overflow:hidden"><i style="display:block;height:100%;width:${Math.max(2,v/mx*100)}%;background:${col||'var(--pr)'};border-radius:6px"></i></div><div style="flex:0 0 auto;font-size:13px;font-weight:700;min-width:70px;text-align:left">${m(v)}</div>${x!=null?`<div class="mu" style="flex:0 0 auto;min-width:60px;text-align:left">${esc(x)}</div>`:''}</div>`).join('');
+}
+function vStats(){
+ const p=sel.stp||'all',t=today();
+ const from=p==='m'?t.slice(0,8)+'01':p==='y'?t.slice(0,5)+'01-01':p==='30'?(()=>{const x=new Date(t);x.setDate(x.getDate()-30);return x.toISOString().slice(0,10)})():'';
+ const inP=d=>!from||String(d).slice(0,10)>=from;
+ const lgAll=S.log.filter(l=>!l.void),lg=lgAll.filter(l=>inP(l.date)),sales=S.packs.filter(x=>inP(x.start));
+ const used=lg.reduce((a,l)=>a+l.cost,0),pages=lg.filter(l=>l.mode!=='a').reduce((a,l)=>a+l.qty,0);
+ const custSet=new Set(lg.map(l=>pack(l.packId)?.custId).filter(Boolean));
+ const lost=S.packs.reduce((a,x)=>a+(+x.forfeited||+x.wipedAmount||0),0);
+ const lv=S.packs.filter(live);
+ const tiles=[['נוצל בתקופה',m(used),'pk'],['מספר הדפסות',lg.length,''],['ממוצע להדפסה',m(lg.length?used/lg.length:0),''],['דפים שהודפסו',pages.toLocaleString('he-IL'),''],['חבילות שנמכרו',sales.length,''],['הכנסה ממכירת חבילות',m(sales.reduce((a,x)=>a+x.price,0)),'ok'],['לקוחות פעילים',custSet.size,''],['יתרה פתוחה אצל לקוחות',m(lv.reduce((a,x)=>a+x.balance,0)),'ok'],['יתרות שפקעו (סה״כ)',m(lost),'']]
+  .map(([l,v,c])=>`<div class="st ${c}"><span>${l}</span><b>${v}</b></div>`).join('');
+ // monthly, last 12 months
+ const mk=[];{const d=new Date(t.slice(0,8)+'01');for(let i=11;i>=0;i--){const x=new Date(d);x.setMonth(x.getMonth()-i);mk.push(x.getFullYear()+'-'+pad2(x.getMonth()+1))}}
+ const mu=Object.fromEntries(mk.map(k=>[k,0])),ms=Object.fromEntries(mk.map(k=>[k,0]));
+ lgAll.forEach(l=>{const k=l.date.slice(0,7);if(k in mu)mu[k]+=l.cost});
+ S.packs.forEach(x=>{const k=String(x.start).slice(0,7);if(k in ms)ms[k]+=x.price});
+ const mx=Math.max(...mk.map(k=>Math.max(mu[k],ms[k])),0.0001);
+ const MH=['ינו','פבר','מרץ','אפר','מאי','יוני','יולי','אוג','ספט','אוק','נוב','דצמ'];
+ const chart=`<div style="display:flex;gap:6px;align-items:flex-end;height:170px;margin-top:8px">${mk.map(k=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;height:100%;justify-content:flex-end;min-width:0"><div style="display:flex;gap:2px;align-items:flex-end;height:140px;width:100%;justify-content:center"><i title="נוצל ${m(mu[k])}" style="display:block;width:42%;max-width:18px;height:${mu[k]/mx*100}%;min-height:${mu[k]>0?2:0}px;background:var(--pk);border-radius:4px 4px 0 0"></i><i title="נמכר ${m(ms[k])}" style="display:block;width:42%;max-width:18px;height:${ms[k]/mx*100}%;min-height:${ms[k]>0?2:0}px;background:var(--pr);border-radius:4px 4px 0 0"></i></div><div class="mu" style="font-size:11px;margin-top:4px">${MH[+k.slice(5)-1]}</div></div>`).join('')}</div><div class="mu" style="margin-top:6px"><span style="color:var(--pk)">■</span> נוצל &nbsp; <span style="color:var(--pr)">■</span> נמכר (חבילות) · 12 חודשים אחרונים</div>`;
+ // by pack type
+ const bt={};lg.forEach(l=>{const n=PK[pack(l.packId)?.type]?.n||'אחר';(bt[n]=bt[n]||[0,0]);bt[n][0]+=l.cost;bt[n][1]++});
+ const byType=Object.entries(bt).sort((a,b)=>b[1][0]-a[1][0]).map(([n,v])=>[n,v[0],v[1]+' הדפסות']);
+ // by kind
+ const bk={};lg.forEach(l=>{const n=l.mode==='a'?'🧩 '+String(l.size).replace(/ A3$/,''):`${l.size} ${l.mode==='c'?'🎨 צבע':'🖤 ש״ל'}`;(bk[n]=bk[n]||[0,0]);bk[n][0]+=l.cost;bk[n][1]+=l.qty});
+ const byKind=Object.entries(bk).sort((a,b)=>b[1][0]-a[1][0]).map(([n,v])=>[n,v[0],v[1].toLocaleString('he-IL')+' כמות']);
+ // top customers
+ const bc={};lg.forEach(l=>{const c=cust(pack(l.packId)?.custId);const n=c?c.name:'?';(bc[n]=bc[n]||[0,0]);bc[n][0]+=l.cost;bc[n][1]++});
+ const topC=Object.entries(bc).sort((a,b)=>b[1][0]-a[1][0]).slice(0,10).map(([n,v])=>[n,v[0],v[1]+' הדפסות']);
+ // add-ons used (from notes) 
+ const bi={};lg.forEach(l=>{const mt=String(l.note||'').match(/\[(.*?)\]\s*$/);if(mt)mt[1].split(', ').forEach(n=>{n=n.replace(/ ×\d+$/,'');bi[n]=(bi[n]||0)+1})});
+ const topI=Object.entries(bi).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([n,v])=>[n,v]);
+ const itBox=topI.length?topI.map(([n,v])=>`<div class="item"><span>${esc(n)}</span><b>${v} פעמים</b></div>`).join(''):'<div class="empty">אין תוספות בתקופה זו.</div>';
+ const opt=[['all','כל התקופה'],['m','החודש הנוכחי'],['30','30 הימים האחרונים'],['y','השנה הנוכחית']].map(([k,l])=>`<option value="${k}" ${p===k?'selected':''}>${l}</option>`).join('');
+ return`<div class="card"><div class="row" style="align-items:center"><h2 style="margin:0;flex:2">📊 סטטיסטיקות</h2><label style="flex:1">תקופה<select id="stp">${opt}</select></label><button class="btn ok" style="background:#15803d" data-a="xl">📗 ייצוא לאקסל</button></div><p class="mu" style="margin:8px 0 0">הסכומים לפני מע״מ. הפעולות שבוטלו אינן נספרות.</p></div>
+ <div class="stats">${tiles}</div>
+ <div class="card"><h2>מגמה חודשית</h2>${chart}</div>
+ <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">
+ <div class="card"><h2>לפי חבילה</h2>${hbars(byType,'var(--pr)')}</div>
+ <div class="card"><h2>לפי סוג הדפסה ופעילות</h2>${hbars(byKind,'var(--pk)')}<div class="mu" style="margin-top:6px">כולל נייר ותוספות</div></div>
+ <div class="card"><h2>🏆 הלקוחות המובילים</h2>${hbars(topC,'var(--ok)')}</div>
+ <div class="card"><h2>✨ תוספות פופולריות</h2>${itBox}</div></div>`;
+}
+const r2=v=>Math.round((+v||0)*100)/100;
+function xlData(){
+ const H=(a)=>[a];
+ const cu=[['שם','טלפון','אימייל','חבילות פעילות','יתרה פעילה ₪','סה״כ נוצל ₪','מספר הדפסות']];
+ S.cust.forEach(c=>{const ps=S.packs.filter(p=>p.custId==c.id),ids=new Set(ps.map(p=>p.id)),lg=S.log.filter(l=>!l.void&&ids.has(l.packId)),lv=ps.filter(live);
+  cu.push([c.name,c.phone||'',c.email||'',lv.length,r2(lv.reduce((a,p)=>a+p.balance,0)),r2(lg.reduce((a,l)=>a+l.cost,0)),lg.length])});
+ const pk=[['לקוח','חבילה','תאריך רכישה','תוקף עד','מחיר ₪','יתרה ₪','סטטוס','יתרה שפקעה ₪']];
+ S.packs.forEach(p=>pk.push([cust(p.custId)?.name||'?',PK[p.type]?.n||'',p.start,p.expiry,r2(p.price),r2(p.balance),pkStatus(p)[0],r2(p.forfeited||p.wipedAmount||0)]));
+ const lo=[['תאריך','שעה','לקוח','חבילה','פעולה','נייר','עלות ₪','הערה','סטטוס']];
+ S.log.forEach(l=>{const p=pack(l.packId);lo.push([l.date.slice(0,10),l.date.slice(11,16),cust(p?.custId)?.name||'?',PK[p?.type]?.n||'',opT(l),l.mode==='a'?'':pnT(l,p?.type),r2(l.cost),l.note||'',l.void?'בוטל':'תקין'])});
+ const mo={};S.log.filter(l=>!l.void).forEach(l=>{const k=l.date.slice(0,7);(mo[k]=mo[k]||{u:0,n:0,s:0,c:0}).u+=l.cost;mo[k].n++});
+ S.packs.forEach(p=>{const k=String(p.start).slice(0,7);(mo[k]=mo[k]||{u:0,n:0,s:0,c:0}).s+=p.price;mo[k].c++});
+ const mm=[['חודש','נוצל ₪','מספר הדפסות','חבילות שנמכרו','הכנסה ממכירת חבילות ₪']];
+ Object.keys(mo).sort().forEach(k=>mm.push([k,r2(mo[k].u),mo[k].n,mo[k].c,r2(mo[k].s)]));
+ return [['לקוחות',cu],['חבילות',pk],['יומן הדפסות',lo],['סיכום חודשי',mm]];
+}
+function xlsXml(sheets){
+ const x=v=>String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const ws=sheets.map(([n,rows])=>`<Worksheet ss:Name="${x(n)}"><Table>${rows.map((r,i)=>`<Row>${r.map(v=>typeof v==='number'?`<Cell${i?'':' ss:StyleID="h"'}><Data ss:Type="Number">${v}</Data></Cell>`:`<Cell${i?'':' ss:StyleID="h"'}><Data ss:Type="String">${x(v)}</Data></Cell>`).join('')}</Row>`).join('')}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><DisplayRightToLeft/></WorksheetOptions></Worksheet>`).join('');
+ return `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="h"><Font ss:Bold="1"/><Interior ss:Color="#DDDDDD" ss:Pattern="Solid"/></Style></Styles>${ws}</Workbook>`;
+}
+function vLog(){
+ if(!S.log.length)return'<div class="card empty">אין עדיין פעולות.</div>';
+ const r=S.log.slice(0,300).map(l=>{const p=pack(l.packId);return`<tr style="${l.void?'opacity:.5;text-decoration:line-through':''}"><td>${l.date.slice(0,16).replace('T',' ')}</td><td>${esc(cust(p?.custId)?.name||'?')}</td><td>${p?PK[p.type].n:''}</td><td>${opT(l)}</td><td>${esc(pnT(l,p?.type))}</td><td>${m(l.cost)}</td><td class="mu">${esc(l.note)}</td><td>${l.void?'':logSend(l)}</td><td>${l.void?'<span class="tag bad">בוטל</span>':`<button class="btn g d" data-a="voidL" data-id="${l.id}">ביטול</button>`}</td></tr>`}).join('');
+ return`<div class="card"><h2>יומן פעולות</h2><div class="tw"><table><tr><th>זמן</th><th>לקוח</th><th>חבילה</th><th>פעולה</th><th>נייר</th><th>עלות</th><th>הערה</th><th>שליחה</th><th></th></tr>${r}</table></div></div>`;
+}
+function vBak(){
+ return`<div class="card"><h2>💾 גיבוי ושחזור</h2><p class="mu">הנתונים נשמרים בשרת. מומלץ לייצא גיבוי באופן קבוע ולשמור אותו בקובץ.</p>
+ <button class="btn" data-a="exp">ייצוא גיבוי</button> <button class="btn g" data-a="xl">📗 ייצוא לאקסל</button><hr style="border:0;border-top:1px solid var(--bd);margin:16px 0">
+ <label>שחזור מקובץ<input type="file" id="imp" accept=".json"></label></div>
+ <div class="card"><h2>📥 ייבוא נתונים</h2>
+ <p class="mu">ייבוא לקוחות או חבילות מקובץ CSV (שמירה מאקסל בבחירת "CSV UTF-8"), או הדבקה ישירה מאקסל. השורה הראשונה יכולה להיות כותרות.</p>
+ <div class="row"><label>מה לייבא<select id="impm"><option value="c">לקוחות (שם, טלפון, אימייל)</option><option value="p">חבילות (שם לקוח, סוג חבילה, תאריך רכישה, יתרה)</option></select></label>
+ <label>קובץ CSV<input type="file" id="impf" accept=".csv,.tsv,.txt"></label></div>
+ <label style="margin-top:10px">או הדבק כאן שורות מאקסל<textarea id="impt" rows="6" style="font:inherit;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);width:100%" placeholder="דני כהן&#9;0501234567&#9;dani@mail.com"></textarea></label>
+ <div class="row" style="margin-top:10px"><button class="btn pk" data-a="doImport">ייבא</button><button class="btn g" data-a="tpl" data-k="c">⬇️ תבנית לקוחות</button><button class="btn g" data-a="tpl" data-k="p">⬇️ תבנית חבילות</button></div>
+ ${sel.impres?`<div class="prev">${sel.impres}</div>`:''}
+ <p class="mu" style="margin-top:10px">בחבילות: סוג החבילה נקבע לפי השם (למשל "בסיס A4"). התאריך בפורמט 31/12/2026 או 2026-12-31, ותוקף של 5 שנים יחושב ממנו. היתרה ריקה = יתרה מלאה. לקוח שלא קיים ייווצר אוטומטית. לקוח עם אותו שם או טלפון לא ייווצר פעמיים.</p></div>
+ <div class="card" style="border-top:5px solid var(--er)"><h2>🗑️ מחיקת נתונים</h2><p class="mu">מוחק את כל הלקוחות, החבילות שנרכשו ויומן הפעולות. סוגי החבילות, המחירים והמוצרים נשארים. הפעולה אינה הפיכה, ולכן מומלץ לייצא גיבוי לפני.</p>
+ <button class="btn g d" data-a="wipe">מחק את כל הלקוחות והחבילות</button></div>${acctCard()}`;
+}
+/* תוספת לאפליקציה המחוברת: מי מחובר, התנתקות, ולמנהל־על – מעבר לעסק אחר עם ספיישל פרינט */
+function acctCard(){const u=H&&H.me?H.me():{};
+ return`<div class="card"><h2>👤 החשבון שלי</h2><p class="mu">${esc(u.email||'')}${u.biz?' · '+esc(u.biz):''}</p><div class="row">${u.sa?'<button class="btn g" data-a="bizPick">החלפת עסק</button>':''}<button class="btn g d" data-a="logout">התנתקות</button></div></div>`}
+function mailBtns(c,t,sj){
+ const q='&su='+encodeURIComponent(sj)+'&body='+encodeURIComponent(t);
+ return `<a class="btn ml" target="_blank" rel="noopener" href="${esc('https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(c.email)+q)}">Gmail</a><a class="btn g" target="_blank" rel="noopener" href="${esc('mailto:'+c.email+'?subject='+encodeURIComponent(sj)+'&body='+encodeURIComponent(t))}">אפליקציית מייל</a>`;
+}
+function copyBtn(t,lb){return `<button class="btn g" data-a="copy" data-x="${esc(encodeURIComponent(t))}">${lb||'📋 העתק הודעה'}</button>`}
+function portalData(c){
+ const ps=S.packs.filter(p=>p.custId==c.id),ids=new Set(ps.map(p=>p.id)),lg=S.log.filter(l=>ids.has(l.packId)&&!l.void);
+ return{v:1,n:c.name,g:today(),u:Math.round(lg.reduce((a,l)=>a+l.cost,0)*100)/100,k:lg.length,
+  p:ps.map(p=>[PK[p.type]?.n||'',p.start,p.expiry,p.price,p.balance,p.forfeited||p.wipedAmount||0]),
+  l:lg.slice(0,PMAX).map(l=>[l.date.slice(0,10),PK[pack(l.packId)?.type]?.n||'',l.qty,l.size,l.mode,pnT(l,pack(l.packId)?.type),l.cost,l.note||''])};
+}
+function portalUrl(c){return location.href.split('#')[0]+'#c='+b64u(JSON.stringify(portalData(c)))}
+function lnk(c){return c&&c.id&&LKU[c.id]?'\n\nהאזור האישי שלך – יתרות והיסטוריית הדפסות:\n'+LKU[c.id]:''}/* רק קישור שנוצר בשרת בשיחה הזו (👤 אזור אישי / 🔗 העתק קישור) */
+function portal(){
+ document.title='האזור האישי – ספיישל פרינט';
+ ['#nav','#stats','#warn'].forEach(s=>{const e=$(s);if(e)e.remove()});
+ let D=null;try{D=JSON.parse(unb64u(location.hash.slice(3)))}catch(e){}
+ if(!D||!Array.isArray(D.p)||!Array.isArray(D.l)){$('header small').textContent='האזור האישי';$('#app').innerHTML='<div class="card empty">הקישור אינו תקין. אפשר לבקש קישור חדש מספיישל פרינט: 051-5005011</div>';return}
+ $('header small').textContent='האזור האישי של '+D.n;
+ const ps=D.p.map(([n,s,e,pr,b,f])=>({n,s,e,pr:+pr||0,b:+b||0,f:+f||0}));
+ const st=p=>{const d=daysLeft(p.e);if(d<0)return['פג תוקף','bad'];if(p.b<=0.0001)return['אזלה','bad'];if(d<=60||p.b<p.pr*0.1)return['לתשומת לב','warn'];return['פעילה','ok']};
+ const lv=ps.filter(p=>st(p)[1]!=='bad'),bal=lv.reduce((a,p)=>a+p.b,0);
+ const stats=[['יתרה בחבילות פעילות',m(bal),'ok'],['סך הכול נוצל',m(D.u||0),'pk'],['מספר הדפסות',D.k||D.l.length,''],['חבילות פעילות',lv.length,'']].map(([l,v,c])=>`<div class="st ${c}"><span>${l}</span><b>${v}</b></div>`).join('');
+ const cards=ps.map(p=>{const[s,c]=st(p),pct=p.pr?Math.max(0,Math.min(100,p.b/p.pr*100)):0,d=daysLeft(p.e);
+  return`<div class="pc" style="--c:var(--pr)"><div class="row" style="justify-content:space-between;align-items:center"><b>${esc(p.n)}</b><span class="tag ${c}">${s}</span></div>
+  <div class="big">${m(p.b)}</div><div class="bar"><i style="width:${pct}%;background:var(--pr)"></i></div>
+  <div class="mu">מתוך ${m(p.pr)} · נרכשה ${esc(p.s)} · בתוקף עד ${esc(p.e)}${d>=0?` (${d} ימים)`:''}</div>${p.f?`<div class="mu" style="color:var(--er)">יתרה של ${m(p.f)} פקעה בתום התוקף</div>`:''}</div>`}).join('')||'<div class="card empty">אין חבילות.</div>';
+ const rows=D.l.map(([d,n,q,sz,md,pa,c,nt])=>`<tr><td>${esc(d)}</td><td>${esc(n)}</td><td>${esc(q)} × ${esc(sz)}${md==='a'?'':' '+(md==='c'?'צבע':'ש״ל')}</td><td>${esc(OLDPN[pa]||pa||'')}</td><td>${m(c)}</td><td class="mu">${esc(nt)}</td></tr>`).join('');
+ const more=(D.k||0)>D.l.length?`<p class="mu">מוצגות ${D.l.length} ההדפסות האחרונות מתוך ${D.k}.</p>`:'';
+ $('#app').innerHTML=`<p class="mu" style="margin:0 0 12px">הנתונים נכונים לתאריך ${esc(D.g)}. בכל עדכון מספיישל פרינט תקבלו קישור מעודכן. הסכומים לפני מע״מ.</p>
+ <div class="stats">${stats}</div><h2>החבילות שלי</h2><div class="grid" style="margin-bottom:14px">${cards}</div>
+ <div class="card"><h2>היסטוריית הדפסות</h2>${rows?`<div class="tw"><table><tr><th>תאריך</th><th>חבילה</th><th>פעולה</th><th>נייר</th><th>עלות</th><th>הערה</th></tr>${rows}</table></div>${more}`:'<div class="empty">עדיין אין הדפסות.</div>'}</div>
+ <div class="card noprint"><h2>יצירת קשר</h2><p class="mu">ספיישל פרינט · אחיה השילוני 1, בית שמש</p><div class="row"><a class="btn wa" style="padding:11px 18px;font-size:15px" target="_blank" rel="noopener" href="https://wa.me/972515005011">💬 וואטסאפ</a><a class="btn g" href="tel:0515005011">📞 051-5005011</a></div></div>`;
+}
+function hist(p){
+ const L=S.log.filter(l=>l.packId===p.id&&!l.void).slice(0,5);
+ return L.length?'\n\nהיסטוריה אחרונה:\n'+L.map(l=>`• ${l.date.slice(0,10)} – ${opM(l)} – ${m(l.cost)}`).join('\n'):'';
+}
+function useMsg(l){
+ const p=pack(l.packId)||{},c=cust(p.custId)||{},P=PK[p.type]||{};
+ return `שלום ${c.name||''},\nהשתמשת כעת בחבילת ההדפסה (${P.n}) בסך ${m(l.cost)} – ${l.mode==='a'?l.qty+' × '+l.size:l.qty+' דפי '+l.size+' '+(l.mode==='c'?'צבע':'שחור־לבן')}.\n\nיתרתך: ${m(p.balance)}\nהחבילה בתוקף עד: ${p.expiry}`+hist(p)+lnk(c)+'\n\nספיישל פרינט · 051-5005011';
+}
+function links(c,t,sj){
+ const o=[],w=waNum(c.phone);
+ if(w.length>=11)o.push(`<a class="btn wa" target="_blank" rel="noopener" href="${esc('https://wa.me/'+w+'?text='+encodeURIComponent(t))}">וואטסאפ</a>`);
+ if(c.email&&c.email.includes('@'))o.push(mailBtns(c,t,sj||'עדכון הדפסה ויתרה – ספיישל פרינט'));o.push(copyBtn(t));
+ return o.length?o.join(' '):'<span class="mu">חסר טלפון/אימייל ללקוח</span>';
+}
+function logSend(l){const p=pack(l.packId);return links(cust(p?.custId)||{},useMsg(l))}
+const low=p=>live(p)&&p.balance<=p.price*0.1+1e-9;
+function renewMsg(p){
+ const c=cust(p.custId)||{},P=PK[p.type]||{};
+ return `שלום ${c.name||''},\nיתרת חבילת ההדפסה שלך (${P.n}) ירדה ל־${m(p.balance)} בלבד – כ־${Math.round(p.balance/p.price*100)}% מהחבילה.\nהתוקף עד: ${p.expiry}\n\nהאם תרצה לחדש את החבילה?\nנשמח לעמוד לרשותך.`+lnk(c)+'\n\nספיישל פרינט · 051-5005011';
+}
+const renewBtns=p=>links(cust(p.custId)||{},renewMsg(p));
+function renewCard(){
+ const p=pack(sel.renew);if(!p||!low(p))return'';
+ return`<div class="card" style="border-top:5px solid var(--er)"><h2>⚠️ היתרה ירדה ל־10% – שלח ללקוח הצעת חידוש</h2><p class="mu">${esc(cust(p.custId)?.name||'')} · ${PK[p.type]?.n} · נותרו ${m(p.balance)}</p><div style="display:flex;gap:8px;flex-wrap:wrap">${renewBtns(p)}</div></div>`;
+}
+function renewList(){
+ const L=S.packs.filter(low);if(!L.length)return'';
+ return`<div class="card" style="border-top:5px solid var(--er)"><h2>🔔 חבילות עם יתרה של 10% ומטה – הצעת חידוש</h2>`+L.map(p=>`<div class="item"><div><b>${esc(cust(p.custId)?.name||'?')}</b><div class="mu">${PK[p.type]?.n} · ${m(p.balance)} מתוך ${m(p.price)}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">${renewBtns(p)}</div></div>`).join('')+'</div>';
+}
+function lastCard(){
+ const l=S.log.find(x=>x.id===sel.last&&!x.void);if(!l)return'';
+ return`<div class="card" style="border-top:5px solid var(--ok)"><h2>✅ נרשם – שלח הודעה ללקוח</h2><div style="display:flex;gap:8px;flex-wrap:wrap">${logSend(l)}</div></div>`;
+}
+function repMsg(c,ps,lg){
+ const lv=ps.filter(live),bal=lv.reduce((a,p)=>a+p.balance,0),ok=lg.filter(l=>!l.void),used=ok.reduce((a,l)=>a+l.cost,0);
+ let t=`שלום ${c.name},\nעדכון פעילות בחבילות ההדפסה שלך:\n\nיתרה כוללת: ${m(bal)}\nסה״כ נוצל: ${m(used)}`;
+ lv.forEach(p=>{t+=`\n• ${PK[p.type]?.n||''}: יתרה ${m(p.balance)}, בתוקף עד ${p.expiry}`});
+ if(ok.length)t+='\n\nהדפסות אחרונות:\n'+ok.slice(0,8).map(l=>`• ${l.date.slice(0,10)} – ${opM(l)} – ${m(l.cost)}`).join('\n');
+ return t+lnk(c)+'\n\nספיישל פרינט · 051-5005011';
+}
+const plC=()=>cust(sel.plc)||null;
+const plD=()=>Math.min(100,Math.max(0,parseFloat(sel.pld)||0))/100;
+function rateRows(P,d=0){
+ const r=[],f=v=>m(v*(1-d));
+ if(P.c!=null){r.push(['הדפסת צבע A4',f(P.c)]);r.push(['הדפסת צבע A3',f(P.a3c!=null?P.a3c:P.c*2)])}
+ if(P.b!=null){r.push(['הדפסה שחור־לבן A4',f(P.b)]);r.push(['הדפסה שחור־לבן A3',f(P.b*2)])}
+ (P.papers||[]).filter(x=>x.k!=='reg').forEach(x=>r.push(['נייר: '+x.n,x.p>0?`+${f(x.p)} לדף A4 · +${f(papA3(x))} לדף A3`:'ללא תוספת']));
+ return r;
+}
+function plMsg(k,c,d=0){
+ const ks=k&&PK[k]?[k]:Object.keys(PK);
+ let t=(c?`שלום ${c.name},\nמחירון מיוחד עבורך – ספיישל פרינט`:'מחירון ספיישל פרינט')+(d>0?`\nהנחה מיוחדת: ${Math.round(d*100)}%`:'')+'\n(המחירים לפני מע״מ)';
+ ks.forEach(x=>{const P=PK[x],pr=P.price*(1-d);t+=`\n\n${icOf(x,P)} ${P.n} – ${m(pr)}${d>0?` (במקום ${m(P.price)})`:''} · ${m(pr*(1+VAT))} כולל מע״מ\n`+rateRows(P,d).map(([a,b])=>`• ${a}: ${b}`).join('\n')+`\n• תוקף ${YEARS} שנים · עד ${P.pay} תשלומים`;
+  const L=S.items.filter(i=>i.pk===x);if(L.length)t+='\nמוצרים נוספים:\n'+L.map(i=>`• ${i.name}: ${itStr(i,d)}`).join('\n')});
+ const g=S.items.filter(i=>!i.pk);if(g.length)t+='\n\nתוספות לכל החבילות:\n'+g.map(i=>`• ${i.name}: ${itStr(i,d)}`).join('\n');
+ return t+'\n\nספיישל פרינט · 051-5005011';
+}
+function plLinks(t){
+ return`<a class="btn wa" target="_blank" rel="noopener" href="${esc('https://wa.me/?text='+encodeURIComponent(t))}">וואטסאפ</a><a class="btn ml" target="_blank" rel="noopener" href="${esc('https://mail.google.com/mail/?view=cm&fs=1&su='+encodeURIComponent('מחירון – ספיישל פרינט')+'&body='+encodeURIComponent(t))}">Gmail</a><a class="btn g" target="_blank" rel="noopener" href="${esc('mailto:?subject='+encodeURIComponent('מחירון – ספיישל פרינט')+'&body='+encodeURIComponent(t))}">אפליקציית מייל</a>`+copyBtn(t);
+}
+function vPm(){
+ const k=sel.pm,P=PK[k];if(!P){tab='home';return vHome()}
+ const L=S.items.filter(i=>i.pk===k);
+ const mo=v=>`<option value="page" ${v==='page'?'selected':''}>לכל דף</option><option value="unit" ${v==='unit'?'selected':''}>ליחידה</option><option value="batch" ${v==='batch'?'selected':''}>לכל 250 דף</option>`;
+ const rows=L.map(it=>`<div class="item"><div class="in"><span class="aic">${ico(it)}</span><input value="${esc(it.name)}" data-i="${it.id}" data-g="name"><input type="number" step="any" min="0" value="${it.price}" data-i="${it.id}" data-g="price" title="מחיר A4"><input type="number" step="any" min="0" value="${hasA3(it)?it.a3:''}" placeholder="A3 (ריק = אוטומטי)" data-i="${it.id}" data-g="a3" title="מחיר A3"><select data-i="${it.id}" data-g="mode">${mo(it.mode)}</select><select data-i="${it.id}" data-g="ic" title="אייקון" style="flex:0 0 84px;min-width:84px">${icOpts(it.ic)}</select></div><button class="btn g d" data-a="delI" data-id="${it.id}">מחק</button></div>`).join('')||'<div class="empty">עדיין אין מוצרים בחבילה זו. הוסף את הראשון למעלה.</div>';
+ return`<div class="row" style="margin-bottom:12px"><button class="btn g" data-a="tab" data-t="home">→ חזרה לראשי</button><button class="btn" data-a="pl" data-id="${k}">📑 הפק מחירון לחבילה זו</button><button class="btn g" data-a="pl" data-id="">📑 מחירון כל החבילות</button></div>
+ <div class="card" style="border-top:5px solid ${P.col}"><h2>${esc(icOf(k,P))} ${esc(P.n)} – ניהול מוצרים</h2><p class="mu">מוצרים שנוספים כאן שייכים לחבילה הזו: הם נבחרים בעת הדפסה מהחבילה ומופיעים במחירון שלה.</p>
+ <div class="row"><label style="flex:2">שם המוצר<input id="pm_n" placeholder="למשל: למינציה, כריכה, נייר צבעוני"></label><label>מחיר A4 ₪<input id="pm_p" type="number" step="any" min="0"></label><label>מחיר A3 ₪<input id="pm_a" type="number" step="any" min="0" placeholder="ריק = אוטומטי"></label><label style="flex:0 0 90px;min-width:90px">אייקון<select id="pm_i">${icOpts()}</select></label><label>חיוב<select id="pm_m">${mo('page')}</select></label><button class="btn" data-a="addP">➕ הוסף מוצר</button></div></div>
+ <div class="card"><h2>מוצרי החבילה</h2>${rows}</div>`;
+}
+function vPl(){
+ const k=sel.plk&&PK[sel.plk]?sel.plk:'',keys=k?[k]:Object.keys(PK),c=plC(),d=plD();
+ const opt='<option value="">כל החבילות</option>'+Object.entries(PK).map(([x,P])=>`<option value="${x}" ${k===x?'selected':''}>${esc(P.n)}</option>`).join('');
+ const tb=r=>`<table class="t"><tr><th>פריט</th><th>מחיר</th></tr>${r.map(([a,b])=>`<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>`;
+ const sec=keys.map(x=>{const P=PK[x],L=S.items.filter(i=>i.pk===x),pr=P.price*(1-d),t=pr*(1+VAT);
+  return`<h3>${esc(icOf(x,P))} ${esc(P.n)} – ${d>0?`<s style="color:#777">${m(P.price)}</s> `:''}${m(pr)} + מע״מ</h3><div style="font-size:13px;margin-bottom:6px">כולל מע״מ ${m(t)} · עד ${P.pay} תשלומים של ${m(t/P.pay)} · תוקף ${YEARS} שנים · מינימום ${MINP} דפים להדפסה</div>`+tb(rateRows(P,d))+(L.length?`<div style="margin:8px 0 4px;font-weight:700">מוצרים נוספים בחבילה</div>`+tb(L.map(i=>[i.name,itStr(i,d)])):'')}).join('');
+ const g=S.items.filter(i=>!i.pk);
+ const txt=plMsg(k,c,d),lk=c?links(c,txt,'מחירון מיוחד – ספיישל פרינט'):plLinks(txt);
+ return`<div class="noprint row" style="margin-bottom:12px"><button class="btn g" data-a="tab" data-t="home">→ חזרה לראשי</button><button class="btn" data-a="dl">⬇️ הורד PDF</button><button class="btn g" data-a="prt">🖨️ הדפסה</button></div>
+ <div class="noprint card"><h2>🎯 התאמה אישית ושליחה</h2><div class="row">
+ <label>חבילה במחירון<select id="plsel">${opt}</select></label>
+ <label style="flex:2">מחירון מיוחד ללקוח (חיפוש לפי שם)<input id="plcs" list="plcl" value="${esc(c?c.name:'')}" placeholder="הקלד שם לקוח, או השאר ריק למחירון כללי" autocomplete="off"><datalist id="plcl">${S.cust.map(x=>`<option value="${esc(x.name)}"></option>`).join('')}</datalist></label>
+ <label style="flex:0 0 150px;min-width:120px">הנחה מיוחדת %<input id="pld" type="number" min="0" max="100" step="any" value="${esc(sel.pld||'')}" placeholder="0"></label></div>
+ <div class="row" id="sendrow" style="margin-top:12px;align-items:center"><b>${c?`שליחה אל ${esc(c.name)}:`:'שליחת המחירון:'}</b><button class="btn wa" style="padding:11px 18px;font-size:15px" data-a="sendw">💬 שלח בוואטסאפ עם PDF</button><button class="btn ml" style="padding:11px 18px;font-size:15px" data-a="sendm">✉️ שלח במייל עם PDF</button>${copyBtn(txt)}</div>
+ <p class="mu" style="margin:10px 0 0">לחיצה אחת מכינה את ה־PDF ושולחת. אם הדפדפן תומך, הקובץ מצורף אוטומטית; אחרת הוא יורד ונפתחת ההודעה, ורק מצרפים אותו. בחירת לקוח מוסיפה למחירון את שמו ומפנה את הכפתורים לטלפון ולאימייל שלו. ההנחה מוחלת על מחירי החבילה, ההדפסות והמוצרים.</p></div>
+ <div class="rp" id="report"><div class="lh"><div><div class="br">ספיישל פרינט</div><div class="bs">SPECIAL PRINT · בית דפוס</div></div><div class="no">תאריך: ${today()}${c?`<br>עבור: ${esc(c.name)}`:''}</div></div>
+ <h1>${c||d>0?'מחירון מיוחד':'מחירון'}${c?` – ${esc(c.name)}`:''}</h1><div class="sub">${d>0?`הנחה מיוחדת ${Math.round(d*100)}% · `:''}חבילות הדפסה ומוצרים</div>${sec}${g.length?`<h3>תוספות לכל החבילות</h3>`+tb(g.map(i=>[i.name,itStr(i,d)])):''}
+ <div style="font-size:12px;color:#555;margin-top:8px">כל המחירים לפני מע״מ, אלא אם צוין אחרת.</div>
+ <div class="ft"><div>ספיישל פרינט · אחיה השילוני 1, בית שמש<br>טלפון / וואטסאפ: 051-5005011 · a025798781@gmail.com</div><div style="font-size:12px">מחירון בתוקף ליום ההפקה</div></div></div>`;
+}
+const REPCSS=`.rp{background:#fff;color:#111;font-family:"David","Times New Roman",Georgia,serif;padding:32px 36px;border:1px solid #cfcfcf;max-width:820px;margin:0 auto;font-size:15px;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact;direction:rtl}
+.rp *{color:inherit}
+.rp .lh{display:flex;justify-content:space-between;align-items:center;border-bottom:3px double #1b1d22;padding-bottom:12px;margin-bottom:18px}
+.rp .br{font-size:28px;font-weight:700;letter-spacing:.5px}.rp .bs{font-size:12px;color:#555!important}
+.rp .no{text-align:left;font-size:13px;color:#333!important}
+.rp h1{text-align:center;font-size:24px;margin:6px 0 2px;letter-spacing:1px}
+.rp .sub{text-align:center;color:#555!important;font-size:13px;margin-bottom:16px}
+.rp .meta{width:100%;border-collapse:collapse;margin-bottom:14px}
+.rp .meta td{border:1px solid #999;padding:6px 10px;text-align:right}
+.rp .meta td.k{background:#f1f1f1;font-weight:700;width:16%}
+.rp h3{font-size:16px;margin:18px 0 6px;padding-bottom:3px;border-bottom:1px solid #111}
+.rp table.t{width:100%;border-collapse:collapse;font-size:14px}
+.rp .t th{background:#1b1d22;color:#fff!important;border:1px solid #1b1d22;padding:7px 8px;text-align:right}
+.rp .t td{border:1px solid #999;padding:6px 8px;text-align:right;white-space:normal}
+.rp .t tr:nth-child(even) td{background:#f7f7f7}
+.rp .t tr.tot td{background:#e9e9e9;font-weight:700;border-top:2px solid #111}
+.rp .sum{display:flex;border:1px solid #111;margin:6px 0 4px}
+.rp .sum div{flex:1;padding:8px 12px;border-left:1px solid #111}.rp .sum div:last-child{border-left:0}
+.rp .sum b{display:block;font-size:20px}
+.rp .ft{margin-top:28px;display:flex;justify-content:space-between;align-items:flex-end;border-top:1px solid #111;padding-top:10px;font-size:12px;color:#444!important}
+.rp .sg{width:200px;border-top:1px solid #111;text-align:center;padding-top:4px;margin-top:30px}
+@media print{.rp{border:0;padding:0}}`;
+document.head.insertAdjacentHTML('beforeend','<style>'+REPCSS+'</style>');
+function vRep(){
+ const c=cust(sel.rep);if(!c){tab='cust';return vCust()}
+ const ps=S.packs.filter(p=>p.custId==c.id),ids=new Set(ps.map(p=>p.id)),lg=S.log.filter(l=>ids.has(l.packId)&&!l.void);
+ const used=lg.filter(l=>!l.void).reduce((a,l)=>a+l.cost,0),bal=ps.filter(live).reduce((a,p)=>a+p.balance,0);
+ const pr=ps.map((p,i)=>`<tr><td>${i+1}</td><td>${esc(PK[p.type]?.n||'?')}</td><td>${p.start}</td><td>${p.expiry}</td><td>${m(p.price)}</td><td><b>${m(p.balance)}</b></td><td>${pkStatus(p)[0]}${p.forfeited?' – נמחקה יתרה '+m(p.forfeited):''}</td></tr>`).join('')||'<tr><td colspan="7">אין חבילות</td></tr>';
+ const lr=lg.map((l,i)=>{const p=pack(l.packId);return`<tr style="${l.void?'text-decoration:line-through;color:#888':''}"><td>${lg.length-i}</td><td>${l.date.slice(0,10)}</td><td>${esc(PK[p?.type]?.n||'')}</td><td>${opT(l)}</td><td>${esc(pnT(l,p?.type))}</td><td>${m(l.cost)}</td><td>${esc(l.note)}${l.void?' (בוטל)':''}</td></tr>`}).join('')||'<tr><td colspan="7">אין הדפסות</td></tr>';
+ return`<div class="noprint row" style="margin-bottom:12px"><button class="btn g" data-a="tab" data-t="cust">→ חזרה ללקוחות</button><button class="btn" data-a="dl">⬇️ הורד PDF</button><button class="btn g" data-a="prt">🖨️ הדפסה</button><a class="btn g" href="#" data-a="portal" data-id="${esc(c.id)}">👤 אזור אישי</a><button class="btn g" data-a="plink" data-id="${esc(c.id)}">🔗 העתק קישור לאזור האישי</button></div>
+ <div class="noprint row" id="sendrow" style="margin-bottom:12px;align-items:center"><b>שליחת הדו״ח ללקוח:</b><button class="btn wa" style="padding:11px 18px;font-size:15px" data-a="sendw">💬 שלח בוואטסאפ עם PDF</button><button class="btn ml" style="padding:11px 18px;font-size:15px" data-a="sendm">✉️ שלח במייל עם PDF</button>${copyBtn(repMsg(c,ps,lg))}</div>
+ <div class="noprint mu" style="margin-bottom:12px">לחיצה אחת מכינה את ה־PDF ושולחת. אם הדפדפן תומך, הקובץ מצורף אוטומטית; אחרת הוא יורד ונפתחת ההודעה, ורק מצרפים אותו.</div>
+ <div class="rp" id="report"><div class="lh"><div><div class="br">ספיישל פרינט</div><div class="bs">SPECIAL PRINT · בית דפוס</div></div><div class="no">מס׳ דו״ח: R-${today().replace(/-/g,'')}-${String(c.id).slice(-4).toUpperCase()}<br>תאריך הפקה: ${today()}</div></div>
+ <h1>דו״ח פעילות לקוח</h1><div class="sub">פירוט חבילות, יתרות והיסטוריית הדפסות</div>
+ <table class="meta"><tr><td class="k">שם הלקוח</td><td>${esc(c.name)}</td><td class="k">טלפון</td><td>${esc(c.phone)||'—'}</td></tr><tr><td class="k">אימייל</td><td colspan="3">${esc(c.email||'—')}</td></tr></table>
+ <div class="sum"><div>יתרה בחבילות פעילות<b>${m(bal)}</b></div><div>סך הכול נוצל<b>${m(used)}</b></div><div>מספר הדפסות<b>${lg.filter(l=>!l.void).length}</b></div></div>
+ <div style="font-size:12px;color:#555">הסכומים לפני מע״מ.</div>
+ <h3>חבילות</h3><table class="t"><tr><th>#</th><th>חבילה</th><th>תאריך רכישה</th><th>תוקף עד</th><th>מחיר</th><th>יתרה</th><th>סטטוס</th></tr>${pr}</table>
+ <h3>היסטוריית הדפסות</h3><table class="t"><tr><th>#</th><th>תאריך</th><th>חבילה</th><th>פעולה</th><th>נייר</th><th>עלות</th><th>הערה</th></tr>${lr}<tr class="tot"><td colspan="5">סה״כ</td><td>${m(used)}</td><td></td></tr></table>
+ <div class="ft"><div>ספיישל פרינט · אחיה השילוני 1, בית שמש<br>טלפון / וואטסאפ: 051-5005011 · a025798781@gmail.com</div><div class="sg">חתימה וחותמת</div></div></div>`;
+}
+const ICONS={basic:'🖨️',inst:'🏫',ads:'📢',bw:'⚫'};
+const icOf=(k,P)=>P.ic||ICONS[k]||'📦';
+function vHome(){
+ const k0=sel.sellT,P0=PK[k0];
+ let panel='';
+ if(P0){
+  const t=P0.price*(1+VAT);
+  const co=S.cust.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  panel=`<div class="card" style="border-top:5px solid ${P0.col}"><h2>${icOf(k0,P0)} מכירת ${esc(P0.n)} – ${m(P0.price)} + מע״מ</h2><div class="row">
+  ${S.cust.length?`<label>לקוח קיים<select id="hc">${co}</select></label>`:''}
+  <label>${S.cust.length?'או לקוח חדש – שם':'שם הלקוח'}<input id="hn" placeholder="שם הלקוח"></label>
+  <label>טלפון (ללקוח חדש)<input id="hp" type="tel"></label><label>אימייל (ללקוח חדש)<input id="hm" type="email" placeholder="name@mail.com"></label>
+  <label>תאריך רכישה<input type="date" id="hd" value="${today()}"></label></div>
+  <div class="prev">כולל מע״מ: <b>${m(t)}</b> · עד ${P0.pay} תשלומים של <b>${m(t/P0.pay)}</b> · תוקף ${YEARS} שנים</div>
+  <div class="row" style="margin-top:12px"><button class="btn pk" data-a="sellTile">✔ מכור חבילה</button><button class="btn g" data-a="cancelT">ביטול</button></div></div>`;
+ }
+ const tiles=Object.entries(PK).map(([k,P])=>{
+  const ch=[];
+  if(P.c!=null)ch.push(`A4 צבע ${m(P.c)}`);
+  if(P.a3c!=null)ch.push(`A3 צבע ${m(P.a3c)}`);
+  if(P.b!=null)ch.push(`A4 ש״ל ${m(P.b)}`);
+  const n=S.packs.filter(p=>p.type===k).length;
+  return`<div class="tile ${k0===k?'on':''}" role="button" tabindex="0" style="--c:${P.col}" data-a="pickT" data-id="${k}"><div class="ic">${esc(icOf(k,P))}<button class="gear" data-a="pm" data-id="${k}" title="ניהול מוצרים והפקת מחירון">⚙️</button></div><h3>${esc(P.n)}</h3>
+  <div class="pr">${m(P.price)} <small>+ מע״מ</small></div>
+  <div class="chips">${ch.map(x=>`<span class="chip">${x}</span>`).join('')}<span class="chip">${YEARS} שנים</span><span class="chip">עד ${P.pay} תשלומים</span></div>
+  <div class="mu">${n?`נמכרו ${n}`:'עדיין לא נמכרה'}</div><span class="go">מכור חבילה ←</span></div>`}).join('');
+ const rc=[...S.packs].reverse().slice(0,5).map(p=>`<div class="item"><div><b>${esc(cust(p.custId)?.name||'?')}</b><div class="mu">${esc(PK[p.type]?.n||'')} · ${p.start}</div></div><div><b>${m(p.balance)}</b> <span class="mu">יתרה</span></div></div>`).join('');
+ return panel+`<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px"><b>בחר חבילה למכירה, או לחץ על ⚙️ שעל האייקון לניהול מוצרי החבילה</b><button class="btn g" data-a="pl" data-id="">📑 הפק מחירון</button></div><div class="tiles">${tiles}</div><button class="bigprint" data-a="tab" data-t="print"><span class="bi">🖨️</span><span><b>הדפסה חדשה</b><small>רישום הדפסה וניכוי מיתרת החבילה של הלקוח</small></span><span class="ar">←</span></button>`+(rc?`<div class="card"><h2>מכירות אחרונות</h2>${rc}</div>`:'');
+}
+const COLS=['#00a0e0','#e6007e','#ffd200','#1b1d22','#7c3aed','#f97316','#16a34a'];
+function vTypes(){
+ const num=(k,g,v,ph)=>`<input type="number" step="any" min="0" value="${v??''}" placeholder="${ph||''}" data-k="${k}" data-g="${g}">`;
+ const rows=Object.entries(PK).map(([k,P])=>`<div class="card" style="border-top:5px solid ${P.col}"><div class="row">
+ <label style="flex:0 0 80px;min-width:80px">אייקון<input value="${esc(icOf(k,P))}" data-k="${k}" data-g="ic" style="text-align:center;font-size:20px"></label><label style="flex:2">שם החבילה<input value="${esc(P.n)}" data-k="${k}" data-g="n"></label>
+ <label>מחיר החבילה (ללא מע״מ)${num(k,'price',P.price)}</label>
+ <label>מס׳ תשלומים מקסימלי${num(k,'pay',P.pay)}</label></div>
+ <div class="row" style="margin-top:10px">
+ <label>A4 צבע, ₪ לדף${num(k,'c',P.c,'לא כלול')}</label>
+ <label>A4 ש״ל, ₪ לדף${num(k,'b',P.b,'לא כלול')}</label>
+ <label>A3 צבע, ₪ לדף${num(k,'a3c',P.a3c,'ריק = כפול מ־A4')}</label>
+ <button class="btn g d" data-a="delT" data-id="${k}">מחק סוג</button></div>
+ <div style="margin-top:12px"><b>סוגי נייר ותוספת מחיר לדף</b>${(P.papers||[]).map((x,i)=>`<div class="item"><div class="in"><input value="${esc(x.n)}" data-pk="${k}" data-pi="${i}" data-pg="n" ${x.k==='reg'?'disabled':''}><input type="number" step="any" min="0" value="${x.p}" data-pk="${k}" data-pi="${i}" data-pg="p" title="A4" ${x.k==='reg'?'disabled':''}><input type="number" step="any" min="0" value="${x.a3??''}" placeholder="A3 (ריק = כפול)" data-pk="${k}" data-pi="${i}" data-pg="a3" ${x.k==='reg'?'disabled':''}><label style="flex:0 0 auto;min-width:0;flex-direction:row;align-items:center;gap:4px"><input type="checkbox" style="width:auto" data-pk="${k}" data-pi="${i}" data-pg="h" ${x.h?'checked':''} ${x.k==='reg'?'disabled':''}>כבד</label></div>${x.k==='reg'?'':`<button class="btn g d" data-a="delPap" data-id="${k}" data-i="${i}">מחק</button>`}</div>`).join('')}
+ <button class="btn g" style="margin-top:8px" data-a="addPap" data-id="${k}">➕ הוסף סוג נייר</button></div></div>`).join('');
+ return`${itemsSection()}<div class="card"><h2>➕ סוג חבילה חדש</h2><div class="row" id="addt">
+ <label style="flex:2">שם<input id="tn" placeholder="למשל: חבילת מודעות A4"></label>
+ <label>מחיר (ללא מע״מ)<input id="tp" type="number" step="any"></label>
+ <label>תשלומים<input id="ty" type="number" value="10"></label>
+ <label>A4 צבע ₪<input id="tc" type="number" step="any" placeholder="ריק = לא כלול"></label>
+ <label>A4 ש״ל ₪<input id="tb" type="number" step="any" placeholder="ריק = לא כלול"></label>
+ <button class="btn" data-a="addT">הוסף סוג חבילה</button></div>
+ <p class="mu">הערה: A3 מחושב כפול מ־A4 אלא אם הוגדר מחיר A3 מפורש. שינוי מחיר משפיע רק על מכירות חדשות ועל חישובי הדפסה, ולא על יתרות קיימות.</p></div>`+rows;
+}
+async function repPdf(c,pre='דוח-'){
+ const r=$('#report');if(!r)throw new Error('noreport');
+ if(!(await need('h2p')))throw new Error('nolib');
+ const fn=pre+c.name.replace(/[^\w\u0590-\u05ff]+/g,'-')+'-'+today()+'.pdf';
+ toast('מכין את ה־PDF...');
+ const blob=await html2pdf().set({margin:[8,8,8,8],image:{type:'jpeg',quality:0.98},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff'},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['css','legacy'],avoid:['tr','h3']}}).from(r).outputPdf('blob');
+ return{blob,fn};
+}
+function sendCtx(){
+ if(tab==='pl'){const c=plC(),k=sel.plk;return{c,pre:'מחירון-',name:c?c.name:'ספיישל-פרינט',text:plMsg(k,c,plD()),title:c?'מחירון מיוחד – ספיישל פרינט':'מחירון – ספיישל פרינט'}}
+ const c=cust(sel.rep);if(!c)return null;
+ const ps=S.packs.filter(p=>p.custId==c.id),ids=new Set(ps.map(p=>p.id)),lg=S.log.filter(l=>ids.has(l.packId)&&!l.void);
+ return{c,pre:'דוח-',name:c.name,text:repMsg(c,ps,lg),title:'דו״ח פעילות – ספיישל פרינט'};
+}
+async function saveBlob(blob,fn){
+ if(H&&H.native()){await H.saveFile(fn,new Uint8Array(await blob.arrayBuffer()),blob.type||'application/octet-stream');return}/* בטלפון: שמירה / שיתוף של האפליקציה */
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;a.click()
+}
+/* html2pdf / xlsx – עותקים מקומיים (במקום cdnjs), נטענים רק כשצריך */
+const LIBS={h2p:['vendor/html2pdf/html2pdf.bundle.min.js','html2pdf'],xl:['xlsx.full.min.js','XLSX']};
+function need(k){const[src,g]=LIBS[k];if(window[g])return Promise.resolve(true);
+ return new Promise(ok=>{const s=document.createElement('script');s.src=src;s.onload=()=>ok(!!window[g]);s.onerror=()=>{s.remove();ok(false)};document.head.appendChild(s)})}
+const openU=u=>{if(H&&H.native())H.openExt(u);else window.open(u,'_blank','noopener')};
+async function sendVia(kind){
+ const x=sendCtx();if(!x)return;
+ const c=x.c||{},ph=waNum(c.phone),em=(c.email&&c.email.includes('@'))?c.email:'';
+ if(kind==='m'&&!em&&x.c)toast('ללקוח אין אימייל – תבחר נמען בחלון ההודעה');
+ const url=kind==='w'
+  ?'https://wa.me/'+(ph.length>=11?ph:'')+'?text='+encodeURIComponent(x.text)
+  :'https://mail.google.com/mail/?view=cm&fs=1'+(em?'&to='+encodeURIComponent(em):'')+'&su='+encodeURIComponent(x.title)+'&body='+encodeURIComponent(x.text);
+ let win=null;if(!(H&&H.native()))try{win=window.open('','_blank')}catch(e){}
+ const closeWin=()=>{try{win&&win.close()}catch(e){}};
+ try{
+  const {blob,fn}=await repPdf({name:x.name},x.pre);
+  const file=new File([blob],fn,{type:'application/pdf'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+   try{await navigator.share({files:[file],title:x.title,text:x.text});closeWin();return}
+   catch(e){if(e&&e.name==='AbortError'){closeWin();return}}
+  }
+  await saveBlob(blob,fn);
+  if(win&&!win.closed)win.location.href=url;else openU(url);
+  toast('ה־PDF נשמר. צרף אותו להודעה שנפתחה (קליפס, או גרירה לחלון)');
+ }catch(e){closeWin();if(e&&e.code==='declined')return;toast(e&&e.message==='nolib'?'רכיב ה־PDF לא נטען. בדוק חיבור לאינטרנט':'יצירת ה־PDF נכשלה',false)}
+}
+function parseTable(txt){
+ txt=String(txt||'').replace(/^﻿/,'');
+ const first=(txt.split(/\r?\n/).find(l=>l.trim())||'');
+ const delim=first.includes('\t')?'\t':((first.split(';').length>first.split(',').length)?';':',');
+ const rows=[];let row=[],cur='',inq=false;
+ for(let i=0;i<txt.length;i++){
+  const ch=txt[i];
+  if(inq){if(ch==='"'){if(txt[i+1]==='"'){cur+='"';i++}else inq=false}else cur+=ch}
+  else if(ch==='"'&&cur==='')inq=true;
+  else if(ch===delim){row.push(cur);cur=''}
+  else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&txt[i+1]==='\n')i++;row.push(cur);cur='';rows.push(row);row=[]}
+  else cur+=ch;
+ }
+ if(cur!==''||row.length){row.push(cur);rows.push(row)}
+ return rows.map(r=>r.map(c=>c.trim())).filter(r=>r.some(c=>c!==''));
+}
+const pad2=v=>String(v).padStart(2,'0');
+function normDate(v){
+ v=String(v||'').trim();if(!v)return today();
+ let y,mo,da,m=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+ if(m){y=+m[1];mo=+m[2];da=+m[3]}
+ else{m=v.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/);if(!m)return null;y=+m[3];if(y<100)y+=2000;mo=+m[2];da=+m[1]}
+ const t=new Date(y,mo-1,da);
+ if(t.getFullYear()!==y||t.getMonth()!==mo-1||t.getDate()!==da)return null;
+ return `${y}-${pad2(mo)}-${pad2(da)}`;
+}
+const normPh=t=>String(t||'').replace(/\D/g,'').replace(/^972/,'0');
+function findCust(name,phone){
+ const n=String(name||'').trim().toLowerCase(),ph=normPh(phone);
+ return S.cust.find(c=>(n&&c.name.trim().toLowerCase()===n)||(ph&&normPh(c.phone)===ph));
+}
+function findType(name){
+ const n=String(name||'').trim().toLowerCase();if(!n)return null;
+ return Object.entries(PK).find(([k,P])=>P.n.toLowerCase()===n)||Object.entries(PK).find(([k,P])=>P.n.toLowerCase().includes(n)||n.includes(P.n.toLowerCase()))||null;
+}
+function importRows(mode,rows){
+ const err=[];let added=0,skipped=0,made=0;
+ let off=1;
+ if(rows.length&&/שם|לקוח|name|customer/i.test(rows[0][0]||'')&&!/^\d/.test(rows[0][0])){rows=rows.slice(1);off=2}
+ rows.forEach((r,i)=>{
+  const ln=i+off;
+  if(mode==='c'){
+   const name=r[0],phone=r[1]||'',email=r[2]||'';
+   if(!name){err.push(`שורה ${ln}: חסר שם`);return}
+   if(findCust(name,phone)){skipped++;return}
+   S.cust.push({id:uid(),name,phone,email,link:(/^https:\/\//.test(r[3]||'')?r[3]:'')});added++;
+  }else{
+   const name=r[0];if(!name){err.push(`שורה ${ln}: חסר שם לקוח`);return}
+   const t=findType(r[1]);if(!t){err.push(`שורה ${ln}: סוג חבילה לא מוכר "${r[1]||''}"`);return}
+   const d=normDate(r[2]);if(!d){err.push(`שורה ${ln}: תאריך לא תקין "${r[2]}"`);return}
+   const P=t[1];let bal=P.price;
+   if((r[3]||'')!==''){bal=parseFloat(String(r[3]).replace(/[₪,\s]/g,''));if(!(bal>=0)){err.push(`שורה ${ln}: יתרה לא תקינה "${r[3]}"`);return}}
+   let c=findCust(name,'');if(!c){c={id:uid(),name,phone:'',email:''};S.cust.push(c);made++}
+   S.packs.push({id:uid(),custId:c.id,type:t[0],start:d,expiry:addYears(d,YEARS),price:P.price,balance:Math.round(bal*100)/100});added++;
+  }
+ });
+ return {added,skipped,made,err};
+}
+const act={
+ copy(d){
+  const t=decodeURIComponent(d.x);
+  const ok=()=>toast(/^https?:|^file:/.test(t)?'הקישור לאזור האישי הועתק':'ההודעה הועתקה – אפשר להדביק במייל או בוואטסאפ');
+  const fb=()=>{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');ok()}catch(e){toast('ההעתקה נחסמה בדפדפן',false)}a.remove()};
+  try{navigator.clipboard.writeText(t).then(ok,fb)}catch(e){fb()}
+ },
+ rep(d){sel.rep=d.id;tab='rep';render();window.scrollTo(0,0)},
+ prt(){try{window.print()}catch(e){toast('ההדפסה חסומה בתצוגה זו – השתמש בהורדה כקובץ',false)}},
+ addI(){const n=$('#in_n').value.trim(),pr=parseFloat($('#in_p').value);if(!n||!(pr>=0)){toast('יש להזין שם ומחיר לפריט',false);return}const a3=$('#in_a').value.trim();const it={id:uid(),name:n,price:pr,a3:a3===''?null:parseFloat(a3),mode:$('#in_m').value,ic:$('#in_i').value};cfgDo((T,I)=>{I.push(it)},`הפריט "${n}" נוסף`,1)},
+ delI(d){cfgDo((T,I)=>{const i=I.findIndex(x=>x.id===d.id);if(i<0)return'הפריט לא נמצא';I.splice(i,1)},'הפריט נמחק',1)},
+ async chown(d){
+  const p=pack(d.id),sl=document.querySelector(`[data-own="${d.id}"]`);if(!p||!sl)return;
+  const nid=sl.value;if(nid==p.custId){toast('בחר לקוח אחר כדי להעביר אליו את החבילה',false);return}
+  const from=cust(p.custId)?.name||'?',to=cust(nid)?.name||'?';
+  const r=await srv(A=>A.adj({p:p.id,to:nid}));if(!r)return;render();toast(`החבילה הועברה מ${from} אל ${to}`);
+ },
+ pm(d){sel.pm=d.id;tab='pm';render();window.scrollTo(0,0)},
+ pl(d){sel.plk=d.id||'';tab='pl';render();window.scrollTo(0,0)},
+ addP(){const n=$('#pm_n').value.trim(),pr=parseFloat($('#pm_p').value);if(!n||!(pr>=0)){toast('יש להזין שם ומחיר למוצר',false);return}const a3=$('#pm_a').value.trim();const it={id:uid(),name:n,price:pr,a3:a3===''?null:parseFloat(a3),mode:$('#pm_m').value,ic:$('#pm_i').value,pk:sel.pm};cfgDo((T,I)=>{if(!T[it.pk])return'סוג החבילה לא נמצא';I.push(it)},`המוצר "${n}" נוסף לחבילה`,1)},
+ pickT(d){sel.sellT=d.id;render();window.scrollTo(0,0)},
+ cancelT(){sel.sellT=null;render()},
+ async sellTile(){
+  const k=sel.sellT,P=PK[k];if(!P)return;
+  let cid=$('#hc')?$('#hc').value:'';
+  const n=$('#hn').value.trim();let nc=null;
+  if(n)nc={n,ph:$('#hp').value.trim(),em:$('#hm').value.trim()};
+  if(!cid&&!nc){toast('בחר לקוח או הזן שם לקוח חדש',false);return}
+  const d=$('#hd').value||today();
+  const r=await srv(A=>A.load(Object.assign(nc?{cust:nc}:{c:cid},{t:k,start:d})));if(!r)return;
+  sel.sellT=null;render();toast(`החבילה "${P.n}" נמכרה ל${nc?n:(cust(cid)?.name||'')}`);
+ },
+ sendw(){sendVia('w')},
+ sendm(){sendVia('m')},
+ async dl(){
+  const pl=tab==='pl',c=pl?{name:(plC()?plC().name:'ספיישל-פרינט')}:cust(sel.rep);if(!c)return;
+  try{
+   const {blob,fn}=await repPdf(c,pl?'מחירון-':'דוח-');
+   await saveBlob(blob,fn);toast('ה־PDF הורד')
+  }catch(e){if(e&&e.code==='declined')return;toast(e&&e.message==='nolib'?'רכיב ה־PDF לא נטען. בדוק חיבור לאינטרנט':'יצירת ה־PDF נכשלה. נסה את כפתור ההדפסה',false)}
+ },
+ async share(){
+  const pl=tab==='pl',c=pl?{name:(plC()?plC().name:'ספיישל-פרינט')}:cust(sel.rep);if(!c)return;
+  try{
+   const {blob,fn}=await repPdf(c,pl?'מחירון-':'דוח-');
+   let text,title;
+   if(pl){text=plMsg(sel.plk,plC(),plD());title='מחירון – ספיישל פרינט'}
+   else{const ps=S.packs.filter(p=>p.custId==c.id),ids=new Set(ps.map(p=>p.id)),lg=S.log.filter(l=>ids.has(l.packId));text=repMsg(c,ps,lg);title='דו״ח פעילות – ספיישל פרינט'}
+   const file=new File([blob],fn,{type:'application/pdf'});
+   if(navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file],title,text});return}catch(e){if(e&&e.name==='AbortError')return}
+   }
+   toast('שיתוף עם קובץ מצורף לא נתמך בתצוגה או בדפדפן הזה. השתמש ב״הורד PDF״ וצרף ידנית',false);
+  }catch(e){toast(e&&e.message==='nolib'?'רכיב ה־PDF לא נטען. בדוק חיבור לאינטרנט':'יצירת ה־PDF נכשלה',false)}
+ },
+ reset(){ST.err='';render();boot()},
+ addT(){
+  const n=$('#tn').value.trim(),p=parseFloat($('#tp').value);
+  if(!n||!(p>0)){toast('יש להזין שם ומחיר',false);return}
+  const f=id=>{const v=$(id).value.trim();return v===''?null:parseFloat(v)};
+  const c=f('#tc'),b=f('#tb');if(c==null&&b==null){toast('יש להגדיר מחיר לצבע או לשחור־לבן',false);return}
+  const key='t'+uid(),nt={n,price:p,pay:parseInt($('#ty').value)||1,c,b,papers:[{k:'reg',n:'נייר רגיל',p:0},{k:'thin',n:'כרומו דק',p:0.2},{k:'thick',n:'כרומו עבה',p:0.5,h:1}],col:COLS[Object.keys(PK).length%COLS.length]};
+  cfgDo(T=>{T[key]=nt},`סוג החבילה "${n}" נוסף`,1);
+ },
+ delT(d){
+  if(S.packs.some(p=>p.type===d.id)){toast('לא ניתן למחוק סוג שנמכרו ממנו חבילות',false);return}
+  cfgDo((T,I)=>{if(I.some(i=>i.pk===d.id))return'יש מוצרים ששייכים לסוג הזה. מחקו אותם קודם.';delete T[d.id];if(!Object.keys(T).length)return'חייב להישאר סוג חבילה אחד לפחות'},'הסוג נמחק',1);
+ },
+ tab(d){tab=d.t;render()},
+ addPap(d){const P=PK[d.id];if(!P)return;const k='p'+uid();cfgDo(T=>{const X=T[d.id];if(!X)return'סוג החבילה לא נמצא';X.papers.push({k,n:'נייר חדש',p:0})},'נשמר',1)},
+ delPap(d){const P=PK[d.id],x=P&&P.papers[+d.i];if(!x)return;cfgDo(T=>{const X=T[d.id],i=X?X.papers.findIndex(z=>z.k===x.k):-1;if(i<0)return'סוג הנייר לא נמצא';if(x.k==='reg')return'אי אפשר למחוק נייר רגיל';X.papers.splice(i,1)},'סוג הנייר נמחק',1)},
+ async addC(){
+  const n=$('#qn').value.trim();if(!n){toast('יש להזין שם לקוח',false);$('#qn').focus();return}
+  const r=await srv(A=>A.cust({n,ph:$('#qp').value.trim(),em:$('#qe').value.trim()}));if(!r)return;q='';render();toast(`הלקוח "${n}" נוסף`);
+ },
+ async delC(d){
+  if(S.packs.some(p=>p.custId==d.id)){toast('לא ניתן למחוק לקוח שיש לו חבילות',false);return}
+  const r=await srv(A=>A.cust({id:d.id,off:true}));if(!r)return;render();toast('הלקוח נמחק');
+ },
+ sellFor(d){sel.cust=d.id;tab='packs';render();window.scrollTo(0,0)},
+ async doSell(){
+  const c=$('#sc').value,t=$('#st').value,d=$('#sd').value||today();
+  const r=await srv(A=>A.load({c,t,start:d}));if(!r)return;
+  render();toast('החבילה נמכרה ונרשמה');
+ },
+ async doPrint(){
+  const x=curPrint(),e=check(x);if(e){toast(e,false);return}
+  const was=x.p.balance,P0=x.p.price,pid=x.p.id;
+  const o={p:pid,size:x.size,mode:x.mode,qty:x.qty,note:$('#pn').value.trim()};
+  if(x.act)o.act=x.act;else{o.paper=x.paper||'reg';if(x.pq>0&&x.pq<x.qty)o.pq=x.pq;o.items=x.items.map(y=>{const it=S.items.find(i=>i.id===y.id);return it&&it.mode==='unit'?{id:y.id,iq:y.iq}:{id:y.id}})}
+  const r=await srv(A=>A.use(o));if(!r)return;
+  const c=(+r.cost||0)/100,bal=(+r.bal||0)/100;sel.pack=pid;const lw=was>P0*0.1&&bal<=P0*0.1+1e-9;if(lw)sel.renew=pid;
+  sel.last=r.id||'';render();toast(`נרשם. נוכה ${m(c)}, יתרה ${m(bal)}`+(lw?' · היתרה ירדה ל־10%!':''));
+ },
+ async voidL(d){
+  const l=S.log.find(x=>x.id===d.id);if(!l||l.void)return;
+  const r=await srv(A=>A.void({l:l.id}));if(!r)return;
+  render();toast('הפעולה בוטלה והסכום הוחזר');
+ },
+ async portal(d){const c=cust(d.id);if(!c)return;let win=null;if(!(H&&H.native()))try{win=window.open('','_blank')}catch(e){}
+  const u=await plinkOf(c);if(!u){try{win&&win.close()}catch(e){}return}
+  if(win&&!win.closed)win.location.href=u;else openU(u)},
+ async plink(d){const c=cust(d.id);if(!c)return;const u=await plinkOf(c);if(u)act.copy({x:encodeURIComponent(u)})},
+ logout(){if(H)H.logout()},
+ bizPick(){if(H)H.pick()},
+ tpl(d){
+  const csv='﻿'+(d.k==='c'?'שם,טלפון,אימייל\nדני כהן,0501234567,dani@mail.com\n':'שם לקוח,סוג חבילה,תאריך רכישה,יתרה\nדני כהן,בסיס A4,15/03/2026,640\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=d.k==='c'?'תבנית-לקוחות.csv':'תבנית-חבילות.csv';a.click();
+ },
+ async doImport(){
+  const mode=$('#impm').value,txt=$('#impt').value;
+  if(!txt.trim()){toast('הדבק שורות או בחר קובץ לפני הייבוא',false);return}
+  let rows=parseTable(txt),hdr=false;
+  if(rows.length&&/שם|לקוח|name|customer/i.test(rows[0][0]||'')&&!/^\d/.test(rows[0][0])){rows=rows.slice(1);hdr=true}
+  if(!rows.length){toast('אין שורות לייבוא',false);return}
+  const r=await srv(A=>A.imp(mode,rows,hdr));if(!r)return;r.err=Array.isArray(r.err)?r.err:[];
+  let h=`<b>${r.added}</b> ${mode==='c'?'לקוחות':'חבילות'} יובאו`+(r.made?` · נוצרו ${r.made} לקוחות חדשים`:'')+(r.skipped?` · ${r.skipped} דולגו (כבר קיימים)`:'');
+  if(r.err.length)h+=`<div style="color:var(--er);margin-top:6px;font-weight:600">${r.err.length} שורות לא יובאו:<br>${r.err.slice(0,15).map(esc).join('<br>')}${r.err.length>15?'<br>...':''}</div>`;
+  sel.impres=h;render();toast(`יובאו ${r.added} ${mode==='c'?'לקוחות':'חבילות'}`,r.added>0);
+ },
+ wipe(){
+  toast('מחיקת כל הנתונים אינה זמינה באפליקציה המחוברת לשרת. לא נמחק דבר.',false);/* אין פעולה מקבילה בשרת (בכוונה) */
+ },
+ async xl(){
+  const sh=xlData(),base='ספיישל-פרינט-נתונים-'+today();
+  try{
+   if(await need('xl')){
+    const wb=XLSX.utils.book_new();
+    sh.forEach(([n,rows])=>{const w=XLSX.utils.aoa_to_sheet(rows);w['!cols']=rows[0].map((_,i)=>({wch:Math.min(40,Math.max(10,...rows.map(r=>String(r[i]??'').length+2)))}));XLSX.utils.book_append_sheet(wb,w,n)});
+    wb.Workbook={Views:[{RTL:true}]};
+    const out=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+    await saveBlob(new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),base+'.xlsx');toast('קובץ האקסל נשמר');
+   }else{
+    await saveBlob(new Blob(['\ufeff'+xlsXml(sh)],{type:'application/vnd.ms-excel'}),base+'.xls');toast('קובץ האקסל נשמר (פורמט XLS)');
+   }
+  }catch(e){if(e&&e.code==='declined')return;toast('הייצוא לאקסל נכשל',false)}
+ },
+ async exp(){const B=H&&H.SPBK();if(!B){toast('הגיבוי אינו זמין',false);return}
+  try{const x=await B.collect();if(!x){toast('ייצוא גיבוי זמין למנהל בלבד',false);return}
+   await saveBlob(new Blob([JSON.stringify({v:1,app:'sp',at:Date.now(),spx:x})],{type:'application/json'}),'print-backup-'+today()+'.json');toast('הגיבוי נשמר')}
+  catch(e){toast('ייצוא הגיבוי נכשל',false)}}
+};
+/* קישור לאזור האישי (spLink בשרת). השרת מחזיר את הקישור רק פעם אחת – נשמר בזיכרון עד סגירת האפליקציה */
+async function plinkOf(c){if(LKU[c.id])return LKU[c.id];const r=await srv(A=>A.link({op:'make',c:c.id}));const u=r&&r.url;
+ if(!u||!/^https:\/\/[^\s<>"]+$/.test(u)){if(r)toast('לא התקבל קישור',false);return''}LKU[c.id]=u;return u}
+window.spBack=()=>{if(tab==='home'&&!sel.sellT)return false;if(tab==='home')sel.sellT=null;else tab=tab==='rep'?'cust':'home';render();window.scrollTo(0,0);return true};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&act[b.dataset.a]){if(b.tagName==='A')e.preventDefault();act[b.dataset.a](b.dataset);return}
+ const a=e.target.closest('a[target="_blank"][href]');if(a&&H&&H.native()){e.preventDefault();H.openExt(a.href)}});/* בטלפון: וואטסאפ / Gmail / מייל נפתחים מחוץ לאפליקציה */
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.closest('#addf'))act.addC()});
+document.addEventListener('input',e=>{
+ if(e.target.id==='sq'){q=e.target.value;const t=q.trim().toLowerCase();$('#clist').innerHTML=custList(S.cust.filter(c=>!t||(c.name+' '+c.phone+' '+(c.email||'')).toLowerCase().includes(t)))}
+ else if(e.target.id==='pcq'){const h=packOpts(e.target.value,sel.pack);$('#pp').innerHTML=h||'<option value="">לא נמצאו לקוחות</option>';const pp=pack($('#pp').value);if(pp){sel.pack=pp.id;refreshOpts(pp.type)}prevCost()}
+ else if(e.target.closest('#pf')){if(e.target.id==='pp'){sel.pack=e.target.value;const pp=pack(sel.pack);if(pp)refreshOpts(pp.type)}prevCost()}
+});
+document.addEventListener('change',e=>{
+ const t=e.target;
+ if(t.dataset.u){const c=cust(t.dataset.u);if(c){const f=t.dataset.f,v=t.value.trim();srv(A=>A.cust(Object.assign({id:c.id},f==='phone'?{ph:v}:{em:v}))).then(r=>{if(r)toast('נשמר');else render()})}}
+ else if(t.dataset.i){const id=t.dataset.i,g=t.dataset.g,v=t.value;
+  cfgDo((T,I)=>{const it=I.find(x=>x.id===id);if(!it)return'הפריט לא נמצא';if(g==='name'){if(v.trim())it.name=v.trim()}else if(g==='mode')it.mode=v;else if(g==='ic')it.ic=v;else if(g==='a3')it.a3=v.trim()===''?null:parseFloat(v);else it.price=parseFloat(v)||0},'נשמר',g==='ic')}
+ else if(t.dataset.pk){const P=PK[t.dataset.pk],x0=P&&P.papers[+t.dataset.pi];if(x0){const k=t.dataset.pk,pk=x0.k,g=t.dataset.pg,v=t.value.trim(),ch=t.checked;
+  cfgDo(T=>{const x=T[k]&&T[k].papers.find(z=>z.k===pk);if(!x)return'סוג הנייר לא נמצא';if(g==='n'){if(v)x.n=v}else if(g==='h')x.h=ch?1:0;else if(g==='a3')x.a3=v===''?null:parseFloat(v);else x.p=parseFloat(v)||0},'נשמר')}}
+ else if(t.dataset.k){const k=t.dataset.k,g=t.dataset.g,v=t.value.trim();if(PK[k])
+  cfgDo(T=>{const P=T[k];if(!P)return'סוג החבילה לא נמצא';if(g==='n'){if(v)P.n=v}else if(g==='ic'){P.ic=v}else P[g]=v===''?(['c','b','a3c'].includes(g)?null:0):parseFloat(v)},'נשמר')}
+ else if(t.id==='stp'){sel.stp=t.value;render()}
+ else if(t.id==='plsel'){sel.plk=t.value;render()}
+ else if(t.id==='plcs'){const v=t.value.trim(),cc=S.cust.find(x=>x.name===v)||(v&&S.cust.find(x=>x.name.includes(v)));sel.plc=cc?cc.id:null;render()}
+ else if(t.id==='pld'){sel.pld=t.value;render()}
+ else if(t.id==='st')sellInfo();
+ else if(t.id==='impf'&&t.files[0]){const f=t.files[0],r=new FileReader();r.onload=()=>{let tx=String(r.result||'');if(tx.includes('\uFFFD')){const r2=new FileReader();r2.onload=()=>{$('#impt').value=String(r2.result||'');toast('הקובץ נטען – לחץ "ייבא"')};r2.readAsText(f,'windows-1255')}else{$('#impt').value=tx;toast('הקובץ נטען – לחץ "ייבא"')}};r.readAsText(f)}
+ else if(t.id==='imp'&&t.files[0]){const r=new FileReader();r.onload=async()=>{const B=H&&H.SPBK();let x=null;try{const d=JSON.parse(r.result);x=B&&(B.pick(d)||(B.ok(d)?d:null))}catch(e){}t.value='';
+  if(!x){toast('קובץ לא תקין',false);return}/* גיבוי של האפליקציה (spx). קובץ הגיבוי הישן של הדפדפן (cust/packs/log) לא נתמך – דרך "ייבוא נתונים" */
+  if(!confirm(`השחזור מוסיף לשרת רק רשומות שחסרות (${x.c.length} לקוחות, ${x.p.length} חבילות, ${x.l.length} פעולות בקובץ). לא מוחק ולא משנה נתונים קיימים. להמשיך?`))return;
+  if(ST.busy){toast('פעולה קודמת עדיין מתבצעת',false);return}ST.busy=1;
+  try{const o=await B.restore(x);try{await reload()}catch(e){}tab='cust';render();toast('השחזור הסתיים: נוצרו '+o.made+(o.dup?', '+o.dup+' כבר קיימים':'')+(o.bad?', '+o.bad+' נכשלו':''),!o.bad)}
+  catch(e){toast(String(e&&e.message||'השחזור נכשל'),false)}finally{ST.busy=0}};r.readAsText(t.files[0])}
+ else if(t.closest&&t.closest('#pf'))prevCost();
+});
+render();boot();
+/* רענון מהשרת (פעולות של משתמשים אחרים): בחזרה לאפליקציה, וכל דקה – רק במסכים בלי טופס פתוח ובלי הקלדה */
+const typing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))};
+async function refresh(){if(!ST.ok||ST.busy||document.hidden||typing()||!['home','packs','log','stats','cust'].includes(tab)||(tab==='home'&&sel.sellT)||(tab==='cust'&&q))return;
+ try{await reload();render()}catch(e){}}
+document.addEventListener('visibilitychange',refresh);setInterval(refresh,60000);
+</script>
+</body>
+</html>
