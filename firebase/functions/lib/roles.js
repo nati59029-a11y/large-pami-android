@@ -73,8 +73,9 @@ function inputObject(request) {
 // sp (29.11.2026, ספיישל פרינט, sp.js + חוקי b/{bizId}/spc,spp,spl,spcfg,spm): עובד שרואה לקוחות וכרטיסיות, רושם הדפסות ומוכר כרטיסיות. ביטול, תיקון יתרה, מחירון והגדרות – מנהל בלבד. כבוי כברירת מחדל, גם לעובד ישן בלי perms.
 // crd (29.11.2026, pricing.js piCredList / piCredClose): "רואה ממתין לזיכויים" – עובד שרואה את שורות הזיכוי מספקים ומסמן "התקבל זיכוי". כבוי כברירת מחדל, גם לעובד ישן בלי perms. לא בחוקים (רק דרך השרת).
 // sav (29.11.2026, pricing.js piSavList): "רואה השוואת מחירים" – עובד שרואה כמה כל עובד חסך לחנות. כבוי כברירת מחדל, גם לעובד ישן בלי perms. לא בחוקים.
-const PERM_KEYS = Object.freeze(['incR', 'incW', 'expR', 'expW', 'sup', 'sal', 'rep', 'ord', 'trf', 'bal', 'ordP', 'prc', 's3m', 'pos', 'posMgr', 'shf', 'yl', 'tkS', 'lbl', 'edb', 'bake', 'hsA', 'hsD', 'crd', 'sav', 'sp']);
-const DEFAULT_PERMS = Object.freeze({ incR: false, incW: true, expR: true, expW: true, sup: true, sal: false, rep: false, ord: true, trf: false, bal: false, ordP: false, prc: false, s3m: false, pos: false, posMgr: false, shf: false, yl: false, tkS: false, lbl: false, edb: false, bake: false, hsA: false, hsD: false, crd: false, sav: false, sp: false });
+// dlv (30.11.2026, ord-fin.js orderArrived / dlvList): "שליח – מסמן הגיע" – רק רשימת המשלוחים ו"הגיע", בלי הרשאת הזמנות. כבוי כברירת מחדל, גם לעובד ישן בלי perms. לא בחוקים.
+const PERM_KEYS = Object.freeze(['incR', 'incW', 'expR', 'expW', 'sup', 'sal', 'rep', 'ord', 'trf', 'bal', 'ordP', 'prc', 's3m', 'pos', 'posMgr', 'shf', 'yl', 'tkS', 'lbl', 'edb', 'bake', 'hsA', 'hsD', 'crd', 'sav', 'sp', 'dlv']);
+const DEFAULT_PERMS = Object.freeze({ incR: false, incW: true, expR: true, expW: true, sup: true, sal: false, rep: false, ord: true, trf: false, bal: false, ordP: false, prc: false, s3m: false, pos: false, posMgr: false, shf: false, yl: false, tkS: false, lbl: false, edb: false, bake: false, hsA: false, hsD: false, crd: false, sav: false, sp: false, dlv: false });
 // 18.11.2026 (הכרעת בעל העסק): קופה – רק מנהל־על מחליט מי מקבל, גם מנהלים. pos / posMgr של מנהל עסק = admins/{uid}.perms
 // (רק השרת כותב: setStaffPerms, מנהל־על בלבד). מנהל־על (גם כשהוא מנהל בעסק) = הכול, כמו היום. שאר ההרשאות של מנהל לא השתנו.
 // אותה הגדרה בדיוק כמו perm() בכללי Firestore של b/{bizId}.

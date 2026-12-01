@@ -1218,7 +1218,19 @@ async function setOrderStatus(request) {
     const pk = s.get('pk');
     const pkHold = !!(pk && pk.st === 'chg' && ['out', 'wait_pay', 'done'].includes(st) && st !== cur);
     if (pkHold && !(w.role === 'manager' && input.force === true)) throw pre('pick-chg', 'יש שינויים במוצרים שהלקוח עוד לא אישר. התקשרו ללקוח וסמנו "הלקוח אישר את השינויים"');
-    const forced = () => { if (pkHold) tx.set(logRef(db, id), logData(w, 'pickforce', 'מנהל עקף אישור לקוח לשינויים')); }; // אחרי כל הקריאות (טרנזקציה)
+    let finF = '';
+    const forced = () => { if (pkHold) tx.set(logRef(db, id), logData(w, 'pickforce', 'מנהל עקף אישור לקוח לשינויים')); if (finF) tx.set(logRef(db, id), logData(w, 'finforce', finF)); }; // אחרי כל הקריאות (טרנזקציה)
+    // תיקון סבב 1 (ליקוי 3, ord-fin.js): לקוח עסקי (מ-1.12.2026 גם מיידי), הזמנה עם vm ומסמכים פעילים – "נשלח" / "ממתין לתשלום" מ"חדשה"/"בטיפול"/"ממתין לתשלום" לא מפיקים כאן חשבונית;
+    // מסיימים ב"טופל" (תצוגה מקדימה ואישור). מנהל עוקף רק עם force:true (נרשם ביומן). לקוח פרטי / מיידי / מתג כבוי – כמו קודם
+    // 1.12.2026 (החלטת בעל העסק): גם לקוח עסקי מיידי; וגם "שולם" → "יצא"/"הושלם" בלי חשבונית (היה מפיק חשבונית מס קבלה) – רק דרך "טופל" / מנהל עם force
+    const finGate = !shp && s.get('vm') && ((st === 'out' && SHIP_FROM.includes(cur)) || (st === 'wait_pay' && ['new', 'work'].includes(cur)) || (cur === 'paid' && ['out', 'done'].includes(st) && !s.get('inv')));
+    if (finGate) {
+      const cid0 = s.get('custId');
+      const [c0, a0] = await tx.getAll(db.doc('cust/' + (typeof cid0 === 'string' && ID_RE.test(cid0) ? cid0 : '_')), db.doc('arcfg/main'));
+      const bt = c0.exists && c0.get('wholesale') === true && a0.exists && a0.get('on') === true;
+      if (bt && !(w.role === 'manager' && input.force === true)) throw pre('use-fin', 'ללקוח עסקי מסיימים ב"טופל" – תצוגה מקדימה של החשבונית ואישור');
+      if (bt) finF = 'מנהל עקף "טופל": ' + cur + '→' + st; // נרשם ב-forced(), אחרי כל הקריאות
+    }
     if (st === 'out' && SHIP_FROM.includes(cur) && !shp) {
       const cid = s.get('custId');
       const cs = typeof cid === 'string' && ID_RE.test(cid) ? await tx.get(db.doc('cust/' + cid)) : null;
@@ -1234,6 +1246,8 @@ async function setOrderStatus(request) {
       }
     }
     if (!(NEXT[cur] || []).includes(st)) throw pre('bad-status', 'אי אפשר לעבור מהסטטוס הנוכחי לסטטוס הזה');
+    // 30.11.2026 (ord-fin.js): "ממתין למשלוח" של לקוח עסקי (pkf) – "הגיע" רק מנהל (כאן) או שליח עם המתג dlv (orderArrived)
+    if (s.get('pkf') && st === 'done' && w.role !== 'manager') throw deny('dlv-only', 'רק השליח או מנהל מסמנים "הגיע"');
     if (shp && st === 'work') throw pre('locked', 'ההזמנה נשלחה – אי אפשר להחזיר אותה לטיפול');
     const ar = cur === 'paid' && (st === 'out' || st === 'done') ? await ARD.planOrder(tx, db, w, s, 'out') : null; // שלב 4: לקוח עסקי ששילם – חשבונית מס קבלה כשהסחורה יוצאת
     tx.update(ref, { status: st, upd: Date.now() });
@@ -1273,7 +1287,8 @@ const pickFin = (d) => ({ due: AC.payOf(d), k: pickKey(d && d.items) });
 async function markOrderPaid(request) {
   const w = await who(request);
   const input = inputObject(request);
-  onlyKeys(input, ['id', 'method', 'last4', 'conf', 'note', 'proofId', 'amt']); // proofId (שלב 4): אסמכתא לקבלה על חשבונית פתוחה (עובד – חובה, החלטה 25)
+  onlyKeys(input, ['id', 'method', 'last4', 'conf', 'note', 'proofId', 'amt', 'force']); // force (1.12.2026): מנהל עוקף "תשלום עסקי מכרטיס הלקוח"; proofId (שלב 4): אסמכתא לקבלה על חשבונית פתוחה (עובד – חובה, החלטה 25)
+  if (input.force !== undefined && input.force !== true) throw bad('bad-field', 'force לא תקין');
   const id = idOf(input.id, 'הזמנה');
   if (!PAY_METHODS.includes(input.method)) throw bad('bad-method', 'בחרו אמצעי תשלום');
   const amtIn = input.amt === undefined ? undefined : money(input.amt, 'סכום החיוב');
@@ -1298,6 +1313,17 @@ async function markOrderPaid(request) {
     ordAccess(w, s.exists ? s.data() : null);
     const cur = s.get('status');
     if (cur === 'paid' || cur === 'out' || cur === 'done') { res = { ok: true, dup: true }; return; }
+    // 1.12.2026 (החלטה 4 של בעל העסק, ord-fin.js): לקוח עסקי, הזמנה עם vm, מסמכים פעילים ובלי חשבונית – התשלום נרשם מכרטיס הלקוח (קבלה), לא כאן.
+    // מנהל עוקף רק עם force:true (נרשם ביומן). הזמנה שכבר יש לה חשבונית (מסלול "נשלח" הישן) – כמו קודם: קבלה על החשבונית
+    let payF = false;
+    if (!s.get('inv') && s.get('vm')) {
+      const cid1 = s.get('custId');
+      const [c1, a1] = await tx.getAll(db.doc('cust/' + (typeof cid1 === 'string' && ID_RE.test(cid1) ? cid1 : '_')), db.doc('arcfg/main'));
+      if (c1.exists && c1.get('wholesale') === true && a1.exists && a1.get('on') === true) {
+        if (!(w.role === 'manager' && input.force === true)) throw pre('use-card', 'תשלום של לקוח עסקי נרשם מכרטיס הלקוח (קבלה). את ההזמנה מסיימים ב"טופל"');
+        payF = true;
+      }
+    }
     if (!PAYABLE.includes(cur)) throw pre('bad-status', 'ההזמנה בוטלה');
     if (amtIn === undefined && paid.method === 'link' && pp.exists && pp.get('after') === true) throw pre('use-charge', "בעסק הזה החיוב בקישור נעשה דרך 'חויב' אחרי הליקוט");
     // החלטה 36: עסק עם "חיוב אחרי ליקוט" – כל רישום תשלום (גם מזומן/העברה/טלפון/אחר) רק אחרי שהליקוט הסתיים (pk.st 'ok') ולא השתנה מאז (pk.fin).
@@ -1350,6 +1376,7 @@ async function markOrderPaid(request) {
     }
     res = { ok: true, dup: false };
     if (ar) { const r = ar.write(); if (r && r.t === 'rc' && r.id) paid.rc = r.id; } // לפני עדכון ההזמנה – כדי ש-paid.rc יישמר
+    if (payF) tx.set(logRef(db, id), logData(w, 'finforce', 'מנהל עקף "תשלום מכרטיס הלקוח"'));
     tx.update(ref, { status: s.get('shp') ? 'done' : 'paid', paid, upd: now }); // משוב סבב 2 (החלטה 15): הזמנה שנשלחה ושולמה – ישר "הושלם"
     tx.set(logRef(db, id), logData(w, 'paid', `${paid.method} ₪${paid.amt}${paid.last4 ? ' ****' + paid.last4 : ''}${paid.conf ? ' אישור ' + paid.conf : ''}${paid.fr != null ? ' (מסגרת ₪' + paid.fr + ')' : ''}`));
     if (ar && ar.res) { res.ar = ar.res; if (ar.res.id) tx.set(logRef(db, id), logData(w, 'ardoc', `${{ ir: 'חשבונית מס קבלה', rc: 'קבלה' }[ar.res.t] || ar.res.t} #${ar.res.no}${ar.res.draft ? ' (טיוטה)' : ''}`)); }

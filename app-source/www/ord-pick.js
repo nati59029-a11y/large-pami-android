@@ -35,6 +35,7 @@ const after=async id=>{if(window.__oxAfter)await window.__oxAfter(id)};
 const OPEN=['new','work','wait_pay'];
 const canPick=o=>!!(o&&OPEN.includes(o.status)&&!o.shp&&(o.items||[]).length);
 const back=()=>{if(cur().v==='oxPick'){NAV.pop();render(0)}};
+const bizFin=o=>!!(window.__oxBizFin&&window.__oxBizFin(o)); // 30.11.2026: לקוח עסקי בשוטף – "טופל" = תצוגה מקדימה של חשבונית המס ואז הפקה (ord-fin.js)
 // מחיר משוער למוצר החלופי (להצגה בלבד – המחיר הסופי נקבע בשרת לפי כללי המחיר: מחיר קבוע ← סיטונאי ← רגיל)
 const estP=(o,pid)=>{try{const b=window.__obBiz;if(b&&b.defOf)return b.defOf({custId:o.custId||'',br:o.br,wholesale:o.vm==='ex'},pid)}catch(e){}return unitP(prod(pid),o.br)};
 
@@ -65,7 +66,7 @@ function lineH(o,s,i){const it=s.it[i],x=s.l[i],p=it.pid?prod(it.pid):null;
   if(x.act==='ord'){const sp=supOf(it);
    h+=`<label class="f" style="margin-top:6px"><span>ספק${sp?' (זוהה לפי המוצר – אפשר לשנות)':' (לא זוהה – כתבו את שם הספק)'}</span><input data-i="oxPkF" data-k="sup" data-id="${esc(o.id)}" data-n="${i}" maxlength="60" value="${esc(x.sup)}" list="oxSupDL" autocomplete="off"></label>${window.supDL?window.supDL('oxSupDL'):''}
    <div class="row" style="gap:8px"><label class="f grow"><span>כמות</span><input data-i="oxPkF" data-k="qty" data-id="${esc(o.id)}" data-n="${i}" inputmode="decimal" value="${esc(x.qty)}"></label><label class="f grow"><span>תאריך צפי (רשות)</span><input type="date" data-i="oxPkF" data-k="eta" data-id="${esc(o.id)}" data-n="${i}" value="${esc(x.eta)}"></label></div>
-   <p class="note" style="margin:0">נכנס לרשימה "להזמין מספקים". לא נשלח לספק, והמוצר נשאר בהזמנה.</p>`}
+   <p class="note" style="margin:0">נכנס לרשימה "להזמין מספקים". לא נשלח לספק, ${bizFin(o)?'והמוצר יורד מההזמנה ומהחשבונית (הלקוח מקבל הודעה על החוסר).':'והמוצר נשאר בהזמנה.'}</p>`}
  }
  return h+'</div>'}
 V.oxPick=id=>{const T='טיפול בהזמנה';if(!on())return{t:T,h:'<div class="empty">אין לך הרשאה להזמנות</div>'};
@@ -79,7 +80,7 @@ V.oxPick=id=>{const T='טיפול בהזמנה';if(!on())return{t:T,h:'<div clas
  <button type="button" class="btn g w" data-a="oxPkAll" data-id="${esc(id)}" style="margin-top:8px">✓ הכול במלאי</button>
  ${s.l.map((x,i)=>lineH(o,s,i)).join('')}
  ${s.err?`<p class="note" style="color:var(--bad)">${esc(s.err)}</p>`:''}
- <button type="button" class="btn w" data-a="oxPkDone" data-id="${esc(id)}" style="margin-top:8px">סיום וסיכום</button>
+ <button type="button" class="btn w" data-a="oxPkDone" data-id="${esc(id)}" style="margin-top:8px">${bizFin(o)?'טופל – תצוגה מקדימה של החשבונית':'סיום וסיכום'}</button>
  <button type="button" class="btn g s w" data-a="oxPkBack" style="margin-top:6px">חזרה בלי לשמור</button>`}};
 const S_=el=>{const o=ordOf(el.dataset.id);if(!o)return null;const s=sess(o),i=+el.dataset.n;return{o,s,i,x:s.l[i]}};
 ACT.oxPkYes1=el=>{const r=S_(el);if(!r)return;Object.assign(r.x,{ok:true,act:''});rerender()};
@@ -101,24 +102,29 @@ ACT.oxPkDone=async el=>{const id=el.dataset.id,o=ordOf(id);if(!o)return;const s=
   if(x.act==='rep')m.pid=x.pid;
   if(x.act==='ord'){const sp=String(x.sup||'').trim(),qt=num(x.qty);if(!sp)return toast(`"${n}": כתבו את שם הספק`);if(!(qt>0))return toast(`"${n}": כמות לא תקינה`);m.sup=sp;m.qty=qt;if(x.eta)m.eta=x.eta}
   L.push(m)}
- if(L.every(m=>m.act==='rm'))return toast('כל המוצרים מסומנים להורדה. לביטול ההזמנה – "ביטול הזמנה" בכרטיס ההזמנה');
+ const bf=bizFin(o),drop=a=>a==='rm'||(bf&&a==='ord'); // לקוח עסקי (30.11.2026): "להזמין מספק" יורד מההזמנה – החשבונית רק על מה שקיים
+ if(L.every(m=>drop(m.act)))return toast('כל המוצרים מסומנים להורדה. לביטול ההזמנה – "ביטול הזמנה" בכרטיס ההזמנה');
  el.disabled=true;s.err='';
  // 19.11.2026: מוצרים שסומנו "להזמין מספק" – אחרי השמירה שואלים אם להוסיף גם לחוסרים (hs.js, window.hsAskSo). אותו מוצר פעמיים – שורה אחת, הכמויות מצטרפות (כמו בשרת)
  const SOQ=[];s.l.forEach((x,i)=>{if(x.act!=='ord')return;const it=s.it[i],k=it.pid?'p:'+it.pid:'n:'+it.n,q=num(x.qty),e=SOQ.find(y=>y.k===k);if(e){e.qty=n3(e.qty+q);e.sup=String(x.sup||'').trim()}else SOQ.push({k,n:it.n,qty:q,sup:String(x.sup||'').trim()})});
  try{const r=await fnCall('orderPick',Object.assign({id,reqId:s.rq,l:L},typeof s.upd==='number'?{upd:s.upd}:{}));s.sent=1;
-  if(s.l.some(x=>x.act==='rm'||x.act==='rep')&&!(r&&r.applied)){
-   const items=[];s.it.forEach((it,i)=>{const x=s.l[i];if(x.act==='rm')return;if(x.act==='rep'){items.push({pid:x.pid,qty:it.qty});return}
+  if(s.l.some(x=>drop(x.act)||x.act==='rep')&&!(r&&r.applied)){
+   const items=[];s.it.forEach((it,i)=>{const x=s.l[i];if(drop(x.act))return;if(x.act==='rep'){items.push({pid:x.pid,qty:it.qty});return}
     const w={qty:it.qty,price:it.price};if(it.pid){w.pid=it.pid;if(it.from)w.from=it.from}else{w.n=it.n;if(typeof it.c==='number')w.c=it.c;if(it.lb)w.lb=it.lb}items.push(w)});
    try{const u=await fnCall('updateOrder',Object.assign({id,items},r&&typeof r.upd==='number'?{ver:r.upd}:{}));if(u&&u.warn&&u.warn.length)setTimeout(()=>toast('שים לב: אין מספיק במלאי – '+u.warn.map(w=>w.n).join(', ')),2700)}
    catch(e){el.disabled=false;if(e&&e.reason==='stale')return stale(id);s.err=(e&&e.message||'הפעולה נכשלה')+' – השינויים במוצרים לא נשמרו. תקנו ולחצו שוב "סיום וסיכום".';toast(s.err);rerender();return}}
   delete PS[id];await after(id);
-  if(r&&r.st==='ok'){toast('הכול במלאי – אפשר להמשיך');back()}else rerender();
+  if(bf&&!s.l.some(x=>x.act==='rep')){back();go('oxInvPv',id)}
+  else if(r&&r.st==='ok'){toast('הכול במלאי – אפשר להמשיך');back()}else rerender();
   if(SOQ.length&&typeof window.hsAskSo==='function')try{window.hsAskSo(ordOf(id)||o,SOQ)}catch(e){}}
  catch(e){el.disabled=false;if(e&&e.reason==='stale')return stale(id);err(e)}};
 // תיקון אחרי בדיקה: עובד אחר שינה את ההזמנה בזמן הסימון – לא דורסים. טוענים מחדש ומתחילים סימון חדש
 async function stale(id){toast('ההזמנה השתנתה בינתיים (מישהו אחר עדכן אותה). נטען מחדש – סמנו שוב.');delete PS[id];await after(id);const o=ordOf(id);if(o&&canPick(o))sess(o);rerender()}
 
 /* ---------- סיכום השינויים ואישור הלקוח ---------- */
+// 30.11.2026: "טופל" ללקוח עסקי – רק בהזמנה "בטיפול", עם ליקוט, בלי מוצר חלופי שממתין לאישור הלקוח, ובלי חשבונית קודמת
+const finOk=o=>!!(o&&bizFin(o)&&o.status==='work'&&!o.inv&&o.pk&&o.pk.l&&!(o.pk.st==='chg'&&(o.pk.l||[]).some(x=>x.act==='rep')));
+const finBtn=o=>finOk(o)?`<button type="button" class="btn w" data-a="go" data-v="oxInvPv" data-arg="${esc(o.id)}" style="margin-top:8px">טופל – תצוגה מקדימה של החשבונית</button>`:'';
 function sumV(o){const pk=o.pk,B=pk.sum||{it:[]},c=o.cust||{},chg=pk.st==='chg';
  const used=new Set();
  const rows=(pk.l||[]).filter(x=>!x.ok).map(x=>{const b=B.it[x.i]||{n:'',qty:0,price:0};
@@ -137,6 +143,7 @@ function sumV(o){const pk=o.pk,B=pk.sum||{it:[]},c=o.cust||{},chg=pk.st==='chg';
   <p class="note" style="margin:6px 0 0">עד האישור אי אפשר לסמן "נשלח" או "ממתין לתשלום".</p></div>`
   :`<p class="note">${pk.okAt?'הלקוח אישר את השינויים · '+tm(pk.okAt):'אין שינויים שדורשים אישור.'}</p>`}
  ${!chg&&OPEN.includes(o.status)&&!o.shp&&!(o.custId&&window.__onTerms&&window.__onTerms(o.custId))&&window.__oxAuthH?window.__oxAuthH(o):''}
+ ${finBtn(o)}
  ${canPick(o)&&!chg?`<button type="button" class="btn g s w" data-a="oxPkRe" data-id="${esc(o.id)}" style="margin-top:8px">סימון מלאי מחדש</button>`:''}
  <button type="button" class="btn g w" data-a="oxPkBack" style="margin-top:6px">חזרה להזמנה</button>`}}
 ACT.oxPkOk=async el=>{const id=el.dataset.id;el.disabled=true;try{await fnCall('orderPickOk',{id});toast('נרשם: הלקוח אישר את השינויים');await after(id);back()}catch(e){el.disabled=false;err(e)}};
@@ -146,8 +153,8 @@ ACT.oxPkGo=el=>{const o=ordOf(el.dataset.id);if(!o||!canPick(o))return toast('א
 
 /* ---------- כרטיס ההזמנה: כניסה לליקוט, מצב השינויים, וחסימת "נשלח" עד אישור ---------- */
 {const f=V.oxOrd;if(f)V.oxOrd=id=>{const r=f(id);try{if(!r||!r.h||!on())return r;const o=ordOf(id);if(!o)return r;const pk=o.pk;let h='';
- if(pk&&pk.st==='chg')h=`<div class="card" style="border-color:var(--acc)"><b>יש שינויים שממתינים לאישור הלקוח</b><p class="note" style="margin:4px 0 0">עד האישור אי אפשר לסמן "נשלח" או "ממתין לתשלום".</p><button type="button" class="btn w" data-a="go" data-v="oxPick" data-arg="${esc(id)}" style="margin-top:6px">סיכום השינויים ואישור הלקוח</button></div>`;
- else if(canPick(o)&&o.status==='work')h=`<button type="button" class="btn w" data-a="go" data-v="oxPick" data-arg="${esc(id)}">${pk?'סימון מלאי מחדש':'טיפול בהזמנה – סימון מלאי'}</button>${pk?`<p class="note" style="margin:4px 0 0">${pk.okAt?'הלקוח אישר את השינויים · '+tm(pk.okAt):'הליקוט הושלם'}</p>`:''}`;
+ if(pk&&pk.st==='chg'&&!finOk(o))h=`<div class="card" style="border-color:var(--acc)"><b>יש שינויים שממתינים לאישור הלקוח</b><p class="note" style="margin:4px 0 0">עד האישור אי אפשר לסמן "נשלח" או "ממתין לתשלום".</p><button type="button" class="btn w" data-a="go" data-v="oxPick" data-arg="${esc(id)}" style="margin-top:6px">סיכום השינויים ואישור הלקוח</button></div>`;
+ else if(canPick(o)&&o.status==='work')h=`${finBtn(o)}<button type="button" class="btn${finOk(o)?' g':''} w" data-a="go" data-v="oxPick" data-arg="${esc(id)}"${finOk(o)?' style="margin-top:6px"':''}>${pk?'סימון מלאי מחדש':'טיפול בהזמנה – סימון מלאי'}</button>${pk?`<p class="note" style="margin:4px 0 0">${pk.okAt?'הלקוח אישר את השינויים · '+tm(pk.okAt):'הליקוט הושלם'}</p>`:''}`;
  else if(pk&&pk.okAt)h=`<p class="note">הלקוח אישר את השינויים · ${tm(pk.okAt)}</p>`;
  const k='<div class="sec"><h3>פריטים</h3>';const at=r.h.indexOf(k);if(h&&at>=0)r.h=r.h.slice(0,at)+h+r.h.slice(at)}catch(e){}return r}}
 {const f=ACT.oxStat;if(f)ACT.oxStat=async el=>{const id=el.dataset.id,s=el.dataset.s,o=ordOf(id);
@@ -186,5 +193,76 @@ ACT.oxSoSt=el=>{const id=el.dataset.id,st=el.dataset.s;const run=async()=>{el.di
 // כניסה מרשימת ההזמנות
 {const f=V.ox;if(f)V.ox=()=>{const r=f();try{if(!r||!r.h||!on())return r;if(SO.L===null&&!SO.busy&&!SO.err&&O.L){soFill();soLoad()}const n=SO.L?SO.L.length:0;
  const a0=r.h.indexOf('data-v="oxStock"'),at=a0>=0?r.h.indexOf('</div>',a0)+6:-1;if(at>5)r.h=r.h.slice(0,at)+`<button type="button" class="btn g s w" data-a="go" data-v="oxSup" style="margin-bottom:6px">להזמין מספקים${n?` (${n})`:''}</button>`+r.h.slice(at)}catch(e){}return r}} // אחרי שורת "הזמנה חדשה / מלאי / לקוחות"
+/* ---------- 30.11.2026: "טופל" ללקוח עסקי – תצוגה מקדימה של חשבונית המס, ורק אחרי "אשר והפק" הפקה ושליחה (functions/ord-fin.js) ----------
+   התצוגה לא צורכת מספר ולא כותבת כלום. עובד: משנה רק כמות (0 = השורה יורדת), עד הכמות שלוקטה. מנהל: גם מחיר, תיאור, שורה חדשה והנחה.
+   כל שינוי → "עדכן תצוגה" (השרת מחשב מחדש). "אשר והפק" שולח את אותן שורות ואת החתימה של התצוגה – השרת מפיק רק אם הן זהות (אחרת pv-stale).
+   "בטל" – לא מופק כלום, ההזמנה נשארת "בטיפול". */
+const PV={};
+const pvMgr=()=>mgr();
+async function pvLoad(id,edit){const P=PV[id]||(PV[id]={});P.busy=1;P.err='';if(cur().v==='oxInvPv')rerender();
+ try{const r=await fnCall('orderInvPv',Object.assign({id},edit||{}));P.r=r;P.sent=edit||null;P.dirty=0;P.lines=edit&&edit.lines?edit.lines.map(x=>Object.assign({},x)):r.lines.map((l,i)=>Object.assign({},l,{k:i}));{const nw=r.lines.filter(l=>l.k==null&&l.pid);let j=0;P.lines.forEach(l=>{if(l.pid&&l.k==null&&+l.q>0){const s0=nw[j++];if(s0){l.n=s0.n;if(!l.pe)l.p=s0.p}}})}/* סבב 2: מוצר חדש – השם והמחיר מהשרת *//* תיקון סבב 1: שורה שאופסה נשארת ברשימה (עובד שולח את כל השורות) */P.disc=r.disc||0}
+ catch(e){P.err=e&&e.message||'התצוגה המקדימה נכשלה'}finally{P.busy=0;if(cur().v==='oxInvPv'&&!document.querySelector('#dlg[open]'))rerender()}}
+const ilsA=a=>ils(a/100);
+V.oxInvPv=id=>{const T='תצוגה מקדימה – חשבונית מס';if(!on())return{t:T,h:'<div class="empty">אין לך הרשאה להזמנות</div>'};
+ const o=ordOf(id);if(!o)return{t:T,h:'<div class="empty">ההזמנה לא נמצאה</div>'};
+ if(o.inv)return{t:T,s:'#'+o.no,h:`<div class="empty">להזמנה כבר יש חשבונית (#${esc(o.inv.no)})</div><button type="button" class="btn g w" data-a="oxPvX">חזרה להזמנה</button>`};
+ const P=PV[id];if(!P||(!P.r&&!P.busy&&!P.err)){pvLoad(id);return{t:T,s:'#'+o.no,h:'<div class="empty">מכין תצוגה מקדימה…</div>'}}
+ if(!P.r)return{t:T,s:'#'+o.no,h:P.busy?'<div class="empty">מכין תצוגה מקדימה…</div>':`<div class="card"><p class="note" style="color:var(--bad)">${esc(P.err)}</p></div><button type="button" class="btn g w" data-a="oxPvRe" data-id="${esc(id)}">נסה שוב</button><button type="button" class="btn g w" style="margin-top:6px" data-a="oxPvX">חזרה להזמנה</button>`};
+ const r=P.r,M=pvMgr(),c=o.cust||{},vmT=r.vm==='ex'?'לפני מע"מ':'כולל מע"מ';
+ const lk=l=>!M&&!(l.pid&&l.k==null)&&(l.k==null||l.k>=(o.items||[]).length||!(+l.p>0));/* תיקון סבב 1: שורת התאמה/הנחה – נעולה לעובד (גם בשרת) */
+ const row=(l,i)=>lk(l)?`<div class="card" style="margin:6px 0"><div class="row" style="gap:6px;justify-content:space-between"><b style="overflow-wrap:anywhere">${esc(l.n)}</b><span class="note">${n3(+l.q)} × ${ils(+l.p)}</span></div></div>`:`<div class="card" style="margin:6px 0"><div class="row" style="gap:6px;align-items:flex-end;flex-wrap:wrap">
+  ${M?`<label class="f grow" style="min-width:140px;margin:0"><span>תיאור</span><input data-i="oxPvF" data-id="${esc(id)}" data-n="${i}" data-k="n" maxlength="120" value="${esc(l.n)}"></label>`:`<b class="grow" style="min-width:120px;overflow-wrap:anywhere">${esc(l.n)}</b>`}
+  <label class="f" style="width:84px;margin:0"><span>כמות</span><input data-i="oxPvF" data-id="${esc(id)}" data-n="${i}" data-k="q" inputmode="decimal" value="${esc(l.q)}"></label>
+  ${M?`<label class="f" style="width:96px;margin:0"><span>מחיר (${vmT})</span><input data-i="oxPvF" data-id="${esc(id)}" data-n="${i}" data-k="p" inputmode="decimal" value="${esc(l.p==null?'':l.p)}" placeholder="מחירון"></label>`:`<span class="note" style="padding-bottom:10px">× ${l.p==null?'לפי המחירון':ils(l.p)}</span>`}
+  <button type="button" class="btn g s" data-a="oxPvRm" data-id="${esc(id)}" data-n="${i}" aria-label="הסר שורה">✕</button></div></div>`;
+ const miss=(r.miss||[]).length?`<div class="card" style="border-color:var(--acc)"><b>חסרו בליקוט – לא בחשבונית</b>${r.miss.map(m=>`<div class="note">${esc(m.n)}${m.qty?' × '+n3(m.qty):''}</div>`).join('')}<p class="note" style="margin:4px 0 0">הלקוח יקבל הודעה על החוסר.</p></div>`:'';
+ return{t:T,s:'הזמנה #'+o.no,h:`<div class="card"><b>#${o.no} · ${esc(c.name||'')}</b><p class="note" style="margin:4px 0 0">זו תצוגה מקדימה בלבד – עוד לא הופקה חשבונית ולא נשלח כלום.${r.draft?' החשבונית תצא כטיוטה (מסמכים רשמיים כבויים).':''}</p></div>
+ ${miss}<div class="sec"><h3>שורות החשבונית</h3></div>${P.lines.map(row).join('')}
+ <label class="f" style="margin-top:6px"><span>הוספת מוצר מהקטלוג</span><input data-i="oxPvQ" data-id="${esc(id)}" value="${esc(P.q||'')}" autocomplete="off"></label><div id="oxpvh">${pvHits(o,P.q)}</div>
+ ${M?`<button type="button" class="btn g s w" data-a="oxPvAdd" data-id="${esc(id)}">＋ שורה חופשית</button><label class="f" style="margin-top:6px"><span>הנחה כללית (%)</span><input data-i="oxPvD" data-id="${esc(id)}" inputmode="decimal" value="${esc(P.disc||'')}"></label>`:'<p class="note">אפשר לשנות כמות (0 = להוריד את השורה) ולהוסיף מוצרים מהקטלוג – במחיר של הלקוח. מחיר, תיאור והנחה – מנהל.</p>'}
+ ${P.dirty?`<p class="note" style="color:var(--bad)">שיניתם את החשבונית – לחצו "עדכן תצוגה" לפני ההפקה.</p><button type="button" class="btn w" data-a="oxPvRe" data-id="${esc(id)}"${P.busy?' disabled':''}>עדכן תצוגה</button>`:
+ `<div class="card" style="margin-top:8px"><div class="row" style="justify-content:space-between"><span>לפני מע"מ</span><b>${ilsA(r.net)}</b></div><div class="row" style="justify-content:space-between"><span>מע"מ</span><b>${ilsA(r.vat)}</b></div>${r.disc?`<p class="note" style="margin:0">כולל הנחה ${r.disc}%</p>`:''}<div class="row" style="justify-content:space-between"><span>סה״כ</span><b class="amt">${ilsA(r.gross)}</b></div></div>
+ <button type="button" class="btn g w" data-a="oxPvShow" data-id="${esc(id)}" style="margin-top:8px">הצג את החשבונית (כמו שתצא)</button>
+ <button type="button" class="btn w" data-a="oxPvOk" data-id="${esc(id)}" style="margin-top:8px"${P.busy?' disabled':''}>אשר והפק</button>`}
+ ${P.err?`<p class="note" style="color:var(--bad)">${esc(P.err)}</p>`:''}
+ <button type="button" class="btn g w" data-a="oxPvX" data-id="${esc(id)}" style="margin-top:6px">בטל – לא להפיק</button>`}};
+const pvP=el=>{const P=PV[el.dataset.id];return P&&P.r?P:null};
+const pvHits=(o,t)=>{t=String(t||'').trim();if(!t)return '';const I=ix();const R=(I?ProdMatch.search(I,t,{limit:7}).map(r=>r.p):(O.P||[]).filter(p=>p.on!==false&&String(p.name).includes(t))).filter(p=>p&&p.on!==false).slice(0,6);
+ return R.length?R.map(p=>`<button type="button" class="li" data-a="oxPvPick" data-id="${esc(o.id)}" data-p="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b><small>במלאי${hasBr()&&o.br!==NB?' ב'+esc(brNm(o.br)):''}: ${n3(q(p,o.br))}</small></div>${ico('plus')}</button>`).join(''):'<p class="note">לא נמצא מוצר.</p>'};
+INP.oxPvQ=el=>{const P=pvP(el),o=ordOf(el.dataset.id);if(!P||!o)return;P.q=el.value;const h=document.getElementById('oxpvh');if(h)h.innerHTML=pvHits(o,el.value)};
+ACT.oxPvPick=el=>{const P=pvP(el),p=prod(el.dataset.p);if(!P||!p)return;P.lines.push({pid:p.id,n:String(p.name||''),q:1,p:null,k:undefined});P.q='';P.dirty=1;rerender()};
+INP.oxPvF=el=>{const P=pvP(el);if(!P)return;const l=P.lines[+el.dataset.n];if(!l)return;const k=el.dataset.k;l[k]=el.value;if(k==='p')l.pe=1;P.dirty=1;const b=document.querySelector('[data-a="oxPvOk"]');if(b){b.disabled=true;b.textContent='עדכנו תצוגה קודם'}};
+INP.oxPvD=el=>{const P=pvP(el);if(!P)return;P.disc=el.value;P.dirty=1;const b=document.querySelector('[data-a="oxPvOk"]');if(b){b.disabled=true;b.textContent='עדכנו תצוגה קודם'}};
+ACT.oxPvRm=el=>{const P=pvP(el);if(!P)return;const i=+el.dataset.n;if(pvMgr())P.lines.splice(i,1);else P.lines[i].q=0;P.dirty=1;rerender()};
+ACT.oxPvAdd=el=>{const P=pvP(el);if(!P||!pvMgr())return;P.lines.push({n:'',q:1,p:0,k:undefined});P.dirty=1;rerender()};
+// הקלט לשרת מהשורות במסך. בלי שינוי – בלי lines (החשבונית מההזמנה כמו שהיא)
+function pvEdit(P){const L=[];for(const l of P.lines){const q=num(l.q),p=num(l.p);if(!(q>=0))throw new Error('כמות לא תקינה');
+  if(l.pid&&l.k==null){const x={pid:l.pid,q:n3(q)};if(pvMgr()&&l.pe){if(!isFinite(p))throw new Error('מחיר לא תקין');x.p=Math.round(p*100)/100}L.push(x);continue} /* סבב 2: מוצר חדש – המחיר מהשרת (מנהל רשאי לשנות) */
+  if(pvMgr()&&!isFinite(p))throw new Error('מחיר לא תקין');
+  const x={n:String(l.n||'').trim(),q:n3(q),p:pvMgr()?Math.round(p*100)/100:l.p};if(l.k!=null)x.k=l.k;if(pvMgr()&&!x.n)throw new Error('חסר תיאור לשורה');L.push(x)}
+ const e={lines:L};if(pvMgr()){const d=String(P.disc==null?'':P.disc).trim();const dv=d===''?0:num(d);if(!(dv>=0&&dv<=100))throw new Error('הנחה: אחוז בין 0 ל-100');e.disc=dv}return e}
+ACT.oxPvRe=el=>{const id=el.dataset.id,P=PV[id];if(!P||!P.r){delete PV[id];pvLoad(id);return}let e;try{e=pvEdit(P)}catch(x){return toast(x.message)}pvLoad(id,e)};
+ACT.oxPvShow=async el=>{const P=pvP(el);if(!P)return;const du='data:application/pdf;base64,'+P.r.b64;try{if(typeof pdfView==='function'&&await pdfView(du,'תצוגה מקדימה – חשבונית מס'))return;if(typeof dxShareDU==='function')await dxShareDU(du,'תצוגה מקדימה – חשבונית מס')}catch(e){err(e)}};
+ACT.oxPvX=el=>{const id=el.dataset&&el.dataset.id;if(id)delete PV[id];if(cur().v==='oxInvPv'){NAV.pop();render(0)}};
+ACT.oxPvOk=el=>{const id=el.dataset.id,P=pvP(el),o=ordOf(id);if(!P||P.dirty||!o)return;
+ ask(`להפיק חשבונית מס על ${ilsA(P.r.gross)} ולשלוח ללקוח? ההזמנה תעבור ל"ממתין למשלוח".`,async()=>{P.busy=1;rerender();
+  try{const r=await fnCall('orderPickFin',Object.assign({id,sig:P.r.sig},P.sent||{}));delete PV[id];
+   const s=(r.ar&&r.ar.sent)||[],ok=s.some(x=>x.ok);toast(`חשבונית מס #${r.ar&&r.ar.no}${r.ar&&r.ar.draft?' (טיוטה)':''} הופקה · ${s.length?(ok?'נשלחה ללקוח':'לא נשלחה – אפשר לשלוח מכרטיס הלקוח'):'ללקוח אין ערוץ שליחה – שלחו מכרטיס הלקוח'}`);
+   await after(id);if(cur().v==='oxInvPv'){NAV.pop();render(0)}
+   const ms=r.miss||[],ph=String((o.cust||{}).phone||'').replace(/\D/g,'');
+   if(ms.length&&ph)dlg(`<h3>הודעה ללקוח על החוסר</h3><p class="note">החשבונית במייל כוללת את רשימת החוסרים. אפשר לשלוח גם בווטסאפ:</p><a class="btn w" style="display:flex;align-items:center;justify-content:center;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${esc(ph.replace(/^0/,'972'))}?text=${encodeURIComponent('שלום, בהזמנה #'+o.no+' חסרו המוצרים הבאים ולא חויבו: '+ms.map(m=>m.n+(m.qty?' × '+n3(m.qty):'')).join(', '))}">שלח בווטסאפ</a><button type="button" class="btn g w" style="margin-top:8px" data-a="closeDlg">סגור</button>`)}
+  catch(e){P.busy=0;P.err=e&&e.message||'ההפקה נכשלה';if(e&&e.reason==='pv-stale'){delete PV[id];pvLoad(id)}else rerender();err(e)}},'כן, הפק')};
+
+/* ---------- 30.11.2026: משלוחים – שליח (עובד עם המתג dlv, בלי הרשאת הזמנות) ומנהל: רשימת "ממתין למשלוח" ו"הגיע" (dlvList / orderArrived) ---------- */
+const DV={L:null,busy:0,err:''};
+const dvOn=()=>(isA()||isW()||!!(SY&&SY.sa))&&bzF('orders')&&(mgr()||wp('dlv'));
+async function dvLoad(){if(DV.busy)return;DV.busy=1;DV.err='';try{DV.L=(await fnCall('dlvList',{})).L||[]}catch(e){DV.err=e&&e.message||'הטעינה נכשלה'}finally{DV.busy=0;if(cur().v==='dlv')rerender()}}
+V.dlv=()=>{const T='משלוחים';if(!dvOn())return{t:T,h:'<div class="empty">אין לך הרשאה למשלוחים</div>'};
+ if(!DV.L){if(!DV.busy&&!DV.err)dvLoad();return{t:T,h:DV.err?`<div class="card"><p class="note">${esc(DV.err)}</p></div><button type="button" class="btn g w" data-a="dlvRe">נסה שוב</button>`:'<div class="empty">טוען…</div>'}}
+ return{t:T,s:DV.L.length+' ממתינים למשלוח',h:(DV.L.length?DV.L.map(x=>`<div class="card" style="margin:6px 0"><b>#${x.no} · ${esc(x.name)}</b>${x.addr?`<p style="margin:4px 0 0">${esc(x.addr)}</p>`:''}${x.phone?`<p style="margin:4px 0 0"><a href="tel:${esc(x.phone)}" dir="ltr" style="color:var(--acc)">${esc(x.phone)}</a></p>`:''}<p class="note" style="margin:4px 0 0">${x.n} פריטים${hasBr()&&x.br&&x.br!==NB?' · '+esc(brNm(x.br)):''} · ${tm(x.at)}</p><button type="button" class="btn w" data-a="dlvArr" data-id="${esc(x.id)}" style="margin-top:6px">הגיע</button></div>`).join(''):'<div class="empty">אין הזמנות שממתינות למשלוח</div>')+'<button type="button" class="btn g s w" data-a="dlvRe" style="margin-top:8px">רענן</button>'}};
+ACT.dlvRe=()=>{DV.L=null;DV.err='';dvLoad();rerender()};
+ACT.dlvArr=el=>{const id=el.dataset.id;ask('ההזמנה הגיעה ללקוח? ההזמנה תיסגר.',async()=>{try{await fnCall('orderArrived',{id});DV.L=(DV.L||[]).filter(x=>x.id!==id);toast('נרשם: הגיע');rerender();if(O.L)after(id).catch(()=>{})}catch(e){err(e)}},'כן, הגיע')};
+// כניסה: שורה ב"עוד" לשליח ולמנהל
+{const m=V.more;if(m)V.more=()=>{const r=m();try{if(dvOn()&&r&&r.h&&r.h.includes('<div class="mlist">'))r.h=r.h.replace('<div class="mlist">',`<div class="mlist"><button class="opt" data-a="go" data-v="dlv"><span>משלוחים<small>הזמנות שממתינות למשלוח – סימון "הגיע"</small></span>${ico('chev')}</button>`)}catch(e){}return r}}
 window.__oxPick={PS,sess,SO};
 })();

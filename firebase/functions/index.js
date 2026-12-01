@@ -291,6 +291,8 @@ Object.assign(exports, require('./invite-mail'));
 Object.assign(exports, require('./orders'));
 // מסך טיפול/ליקוט (14.11.2026, משוב סבב 3): orderPick, orderPickOk, supOrdSet – ord-pick.js; orderAuth ("המסגרת אושרה", החלטה 32, 15.11.2026)
 Object.assign(exports, require('./ord-pick'));
+// תהליך הזמנה ללקוח עסקי (30.11.2026): orderInvPv (תצוגה מקדימה), orderPickFin ("טופל" – חשבונית ו"ממתין למשלוח"), orderArrived ("הגיע"), dlvList – ord-fin.js
+Object.assign(exports, require('./ord-fin'));
 // הצעת מחיר ללקוח (24.11.2026): qtSave, qtSet (ובהמשך כל פונקציה שנוספת ל-FNS ב-quotes.js – מיוצאת אוטומטית). quotes.js. לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./quotes'));
 // הצעת מחיר – PDF ושליחה (24.11.2026, שלב 4): qtPdf, qtSend – quotes-pdf.js
