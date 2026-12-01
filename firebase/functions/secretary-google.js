@@ -1139,7 +1139,8 @@ async function mailTask(db, id, x, task, now) {
 // secMail – מנהל העסק: תיבת המייל, טיוטה, דיוק (refine), "טופל", מענה אוטומטי (הגדרות, רשימה, כיבוי, הצעות לכלל), ורשימות ניקוי הספאם (פ3)
 // =====================================================================================
 // לדייק עם הנחיה (החלטה 2) – גם מ"תגובה למזכירה" (secretary-learn.js). הטיוטה מתעדכנת, ונשלחת רק בלחיצה (secMailSend). לא נספר בתקרה היומית
-async function refineOp(who, db, mailId, note, now) {
+// o.noSug – ההנחיה לא נכתבה בידי בעל העסק (ניסוח של גיטי בשיחה) → בלי הצעת פרטי בנק ממנה (תיקון בודק סבב 1, ליקוי 3)
+async function refineOp(who, db, mailId, note, now, o) {
   const { id, x } = await mailDoc(db, { id: mailId });
   if (x.st === 'sus') throw pre('sus', 'תוכן חשוד – אין טיוטה אוטומטית. אפשר לכתוב תשובה בעצמך.');
   const dRef = db.doc('sec_draft/' + id);
@@ -1150,7 +1151,7 @@ async function refineOp(who, db, mailId, note, now) {
   const r = await aiDraft(db, x, { now, notes, prev: ds.get('text') || '' });
   if (r.saving) throw pre('saving', 'מצב חיסכון – הגעתם לתקרת העלות. אפשר לכתוב תשובה בעצמך.');
   // פרטי בנק שהמנהל מסר ועוד לא שמורים כמידע ציבורי → הצעה לשמור ב"מידע על העסק" (fsug). נשמר רק בלחיצת המנהל (secFacts add)
-  const fsug = K.bankFact(note, Object.values(r.fm || {}).join('\n'));
+  const fsug = o && o.noSug ? '' : K.bankFact(note, Object.values(r.fm || {}).join('\n'));
   const up = Object.assign(aiDoc(r), { src: 'refine', st: 'pend', t: now, by: who.uid, notes, fsug: fsug || FieldValue.delete(), an: FieldValue.delete(), mrNo: FieldValue.delete() });
   const b = db.batch();
   b.update(dRef, up);

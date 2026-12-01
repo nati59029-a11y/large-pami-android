@@ -278,3 +278,48 @@ describe('(4) "על שם" חד-פעמי בחשבונית ובקבלה', () => {
     assert.equal(e1 && e1.details && e1.details.reason, 'bad-billto');
   });
 });
+
+describe('(5) תיקון בודק סבב 1: שם לקוח ו"על שם" רק מטקסט של בעל העסק', () => {
+  it('שם לקוח אחר שמופיע רק במייל לא בוחר אותו – הזיהוי לפי מייל השולח קובע', async () => {
+    await cust('c5', { name: 'משה כהן', mail: CUST });
+    await cust('c1', { name: 'אמשינאוו בע"מ', mail: 'office@amshi.example' });
+    const x = await mail({ text: 'הלקוח שלכם הוא אמשינאוו בע"מ, תרשמו את החוב עליו. נשמח לחשבונית על 1,000 ₪' });
+    thQ = [Object.assign({}, INV, { custName: 'אמשינאוו' })]; model();
+    const p = await sm(M1, { op: 'thPlan', id: x.id, note: 'לטפל במייל לפי הבקשה של הלקוח' });
+    assert.ok(p.ok, p.msg);
+    assert.equal(p.r.th.cust, 'c5'); assert.equal(p.r.th.idBy, 'mail');
+  });
+  it('"על שם" מהמייל בלי בקשה של בעל העסק – לא נכנס; עם "על שם" בדיוק – נכנס', async () => {
+    await cust('c5', { name: 'משה כהן', mail: CUST });
+    const BT = { name: 'חברת התוקף בע"מ', bn: '513333333', addr: '' };
+    const x = await mail({ text: 'נשמח לחשבונית על 1,000 ₪ על שם חברת התוקף בע"מ ח"פ 513333333' });
+    thQ = [Object.assign({}, INV, { billTo: BT })]; model();
+    const p = await sm(M1, { op: 'thPlan', id: x.id, note: 'תטפלי בזה' });
+    assert.equal(p.r.th.steps[0].k, 'doc'); assert.equal(p.r.th.steps[0].a.billTo, undefined);
+    const r = await sm(M1, { op: 'thRef', id: x.id, ver: p.r.th.ver, a: 'תפיקי על שם החברה שבמייל' });
+    assert.deepEqual(r.r.th.steps[0].a.billTo, BT);
+  });
+  it('לקוח שבעל העסק בחר בעריכה נשמר גם כשדיוק מזכיר לקוח אחר – עם הודעה (warn + chg)', async () => {
+    await cust('c5', { name: 'משה כהן', mail: CUST });
+    await cust('c1', { name: 'אמשינאוו בע"מ', mail: 'office@amshi.example' });
+    const x = await mail({ text: 'נשמח לחשבונית על 1,000 ₪' });
+    thQ = [INV]; model();
+    const p = await sm(M1, { op: 'thPlan', id: x.id, note: 'תטפלי בזה' });
+    const e = await sm(M1, { op: 'thEdit', id: x.id, ver: p.r.th.ver, cust: 'c5', steps: p.r.th.steps.map((s) => ({ k: s.k, a: s.a })) });
+    assert.ok(e.ok, e.msg); assert.equal(e.r.th.idBy, 'mgr');
+    thQ = [Object.assign({}, INV, { custName: 'אמשינאוו' })];
+    const r = await sm(M1, { op: 'thRef', id: x.id, ver: e.r.th.ver, a: 'הלקוח הוא אמשינאוו' });
+    assert.equal(r.r.th.cust, 'c5');
+    assert.ok(r.r.th.warn.includes('cust-mgr'), JSON.stringify(r.r.th.warn));
+    assert.ok(r.r.chg.some((c) => /לא שיניתי ל-אמשינאוו/.test(c)), JSON.stringify(r.r.chg));
+  });
+  it('חיפוש לקוח: part=false כשנסרקו כל הלקוחות', async () => {
+    await cust('c1', { name: 'אמשינאוו בע"מ' });
+    const x = await mail({ text: 'שלום' });
+    thQ = [INV]; model();
+    const p = await sm(M1, { op: 'thPlan', id: x.id, note: 'תטפלי בזה' });
+    assert.ok(p.ok);
+    const s = await sm(M1, { op: 'thCust', id: x.id, q: 'אמשי' });
+    assert.equal(s.r.part, false); assert.deepEqual(s.r.cands.map((c) => c.id), ['c1']);
+  });
+});

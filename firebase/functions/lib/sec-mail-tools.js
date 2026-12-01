@@ -154,9 +154,11 @@ async function recipientOk(db, ctx, to) {
   return '';
 }
 
-// 1.12.2026: פרטי בנק שבעל העסק מסר בהנחיה (טיוטה / תוכנית) ועוד לא שמורים → הצעה לשמור ב"מידע על העסק" כמידע לפונים מבחוץ (pub).
-// נוצרת הצעה (st:'prop') + כרטיס – נשמר רק כשבעל העסק לוחץ "אשר" (secFacts approve). מחזיר את הטקסט או ''
-async function bankCard(db, ctx, note, now) {
+// 1.12.2026: פרטי בנק שבעל העסק עצמו כתב בהודעה שלו (ctx.userText – לא טקסט של המודל ולא מהמייל; תיקון בודק סבב 1, ליקוי 3) ועוד לא שמורים →
+// הצעה לשמור ב"מידע על העסק" כמידע לפונים מבחוץ (pub). נוצרת הצעה (st:'prop') + כרטיס – נשמר רק כשבעל העסק לוחץ "אשר" (secFacts approve). מחזיר את הטקסט או ''
+async function bankCard(db, ctx, now) {
+  const note = typeof ctx.userText === 'string' ? ctx.userText : '';
+  if (!note) return '';
   const fs = (await db.collection('sec_facts').limit(K.FACTS_MAX + K.PROP_MAX + 10).get()).docs.filter((d) => d.id !== 'price');
   const prop = fs.filter((d) => d.get('st') === 'prop');
   const t = K.bankFact(note, Object.values(K.factMap(fs, K.dayOf(now))).join('\n') + '\n' + prop.map((d) => String(d.get('text') || '')).join('\n'));
@@ -219,13 +221,14 @@ async function run(name, a, ctx) {
         if (ds.exists && ['sent', 'sending'].includes(ds.get('st'))) return { error: 'already-sent', note: 'כבר נשלחה תשובה למייל הזה.' };
         const note = clean(a.note, 500);
         let d;
-        if (note && ds.exists && ['pend', 'fail'].includes(ds.get('st'))) d = await API().refine(who, db, id, note, now);
+        // noSug: ההנחיה כאן נוסחה על ידי המודל – בלי הצעת פרטי בנק מתוכה (ההצעה רק מההודעה של בעל העסק – bankCard)
+        if (note && ds.exists && ['pend', 'fail'].includes(ds.get('st'))) d = await API().refine(who, db, id, note, now, { noSug: true });
         else {
           d = (await API().draft(who, db, { id }, 'draft', now)).draft;
-          if (note) d = await API().refine(who, db, id, note, now);
+          if (note) d = await API().refine(who, db, id, note, now, { noSug: true });
         }
         pushCard(ctx, { k: 'mls', mail: id, to: d.to, subj: d.subj, text: d.text, sid: rid('s', 12), why: (d.why || []).slice(0, 5), ask: d.ask || '' });
-        const fact = note ? await bankCard(db, ctx, note, now) : '';
+        const fact = note ? await bankCard(db, ctx, now) : '';
         return Object.assign({ drafted: true, planChanged: false, to: d.to, subject: d.subj, needsApproval: true, untrusted: { draft: d.text }, ask: d.ask || '', note: 'נוצר כרטיס עם הטיוטה. שום דבר לא נשלח – בעל העסק יכול לערוך ולשלוח בלחיצה. אל תכתבי "שלחתי". רק טיוטת התשובה עודכנה – תוכנית הטיפול במייל (אם יש) לא השתנתה; אל תגידי שהתוכנית השתנתה.' },
           fact ? { factCard: true, factNote: 'נוצר גם כרטיס: לשמור את פרטי הבנק ב"מידע על העסק" (גלוי לפונים מבחוץ). נשמר רק אם בעל העסק ילחץ "אשר".' } : {});
       }
@@ -322,7 +325,8 @@ async function run(name, a, ctx) {
       case 'refineMailPlan': {
         if (!seenOk(ctx, a.mail)) return NOT_SEEN;
         if (!intentOf(ctx.userText, 'plan')) return noIntent(db, ctx, name);
-        const note = clean(a.note, 500);
+        // הדיוק שנשמר בתוכנית = ההודעה של בעל העסק עצמו (ctx.userText), לא ניסוח של המודל: שם לקוח / "על שם" מתקבלים רק מטקסט של בעל העסק
+        const note = clean(ctx.userText, 500) || '';
         if (!note) return { error: 'bad-input', note: 'חסר הדיוק – מה בעל העסק ביקש לשנות בתוכנית.' };
         const { id } = await API().ensureIn(db, ctx.uid, a.mail, now);
         addSeen(ctx, id);
@@ -330,7 +334,7 @@ async function run(name, a, ctx) {
         if (!ts.exists || ['no', 'done', 'wait', 'run'].includes(ts.get('st'))) return { error: 'no-plan', planChanged: false, note: 'אין למייל הזה תוכנית טיפול פתוחה ("תטפלי בזה") שאפשר לדייק. אפשר להכין תוכנית במסך המייל. אם בעל העסק ביקש לשנות את טיוטת התשובה – draftMailReply.' };
         const r = await TH().thOp(who, db, { id, ver: ts.get('ver'), a: note }, 'thRef', now);
         const chg = Array.isArray(r.chg) ? r.chg : [];
-        const fact = await bankCard(db, ctx, note, now);
+        const fact = await bankCard(db, ctx, now);
         return Object.assign({ refined: true, planChanged: chg.length > 0, changed: chg, status: r.th.st === 'ask' ? 'המזכירה שואלת שאלה' : 'ממתינה לאישור', plan: TH().sumOf(r.th), needsApproval: true,
           note: 'רק התוכנית עודכנה – שום דבר לא בוצע ולא נשלח, וטיוטת התשובה לא השתנתה. הביצוע רק כשבעל העסק לוחץ "לבצע" בתוכנית (מסך המייל). אמרי לו בדיוק מה השתנה לפי changed; אם changed ריק – אמרי שהתוכנית לא השתנתה. אל תכתבי "הפקתי" או "שלחתי".' },
           fact ? { factCard: true, factNote: 'נוצר גם כרטיס: לשמור את פרטי הבנק ב"מידע על העסק" (גלוי לפונים מבחוץ). נשמר רק אם בעל העסק ילחץ "אשר".' } : {});

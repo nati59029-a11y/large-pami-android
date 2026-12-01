@@ -102,7 +102,7 @@ const txt1 = (v, n) => { const t = S.cleanTxt(typeof v === 'string' ? v.replace(
 // 1.12.2026: כתובת השולח – (1) mail בכרטיס בדיוק; (2) סריקה מוגבלת של הכרטיסים: כמה כתובות בשדה אחד, רישיות שונות, אנשי קשר (cts), מייל שסומן "לא תקין" (bml);
 // (3) לקוח שכבר טופל ממייל מאותו שולח ("תטפלי בזה" קודם). לקוח אחד → נבחר (המנהל רואה איך זוהה); כמה → מועמדים ושאלה למנהל. בלי שינוי בנתונים
 const SCAN_MAX = 3000;
-const scanner = (db) => { let p = null; return () => (p = p || db.collection('cust').select('name', 'bn', 'vat', 'mail', 'bml', 'cts', 'mv').limit(SCAN_MAX).get().then((s) => s.docs.filter((d) => !d.get('mv')))); };
+const scanner = (db) => { let p = null; return () => (p = p || db.collection('cust').select('name', 'bn', 'vat', 'mail', 'bml', 'cts', 'mv').limit(SCAN_MAX).get().then((s) => { const L = s.docs.filter((d) => !d.get('mv')); L.n = s.size; return L; })); };
 const one = async (db, L, by) => {
   if (L.length > 1) return { cands: L.slice(0, 5).map(candOf) };
   if (!L.length) return null;
@@ -176,7 +176,9 @@ function warnOf(steps) {
 }
 
 // ---------- בניית התוכנית (בקוד) ----------
-async function build(db, th, args) {
+// own – טקסט שמקורו בבעל העסק בלבד (ההוראה שלו + תשובות ודיוקים ב-qa), רק בתכנון שהמנהל הפעיל (by). ריק בתכנון בלי מנהל (תשובת לקוח, כלל)
+const BILL_RE = /על\s*שם|חד[\s-]*פעמי|שם\s*אחר|bill\s*to|in\s+the\s+name/i;
+async function build(db, th, args, own) {
   const a = args || {};
   const acts = new Set((Array.isArray(a.acts) ? a.acts : []).filter((k) => S.STEPS.includes(k)));
   const facts = factsOf(a.facts);
@@ -192,8 +194,13 @@ async function build(db, th, args) {
   const out = { facts, cust: '', custN: '', idBy: '', cands: [], pick: null };
   const scan = scanner(db);
   let cd = th.cust ? await custGet(db, th.cust) : null;
-  // שם לקוח שהמנהל ציין: גובר על זיהוי אוטומטי (לא על בחירה מפורשת של המנהל בעריכה – idBy 'mgr')
-  const cn = cd && th.idBy === 'mgr' ? {} : await custByName(db, txt1(a.custName, 120), scan);
+  // שם לקוח – רק כשבעל העסק עצמו כתב אותו (תיקון בודק סבב 1, ליקוי 1): השם שהמודל החזיר חייב להופיע בטקסט של בעל העסק (own).
+  // שם מתוך המייל בלבד – לא נחשב, וזיהוי לפי מייל השולח קובע. בחירה מפורשת של המנהל בעריכה (idBy 'mgr') – לא משתנה, אבל מודיעים לו (warn 'cust-mgr')
+  const ownN = S.nameNorm(own || '');
+  const cName = txt1(a.custName, 120);
+  const nameOk = !!(ownN && cName && S.nameNorm(cName).length >= 2 && ownN.includes(S.nameNorm(cName)));
+  let cn = nameOk ? await custByName(db, cName, scan) : {};
+  if (cd && th.idBy === 'mgr') { if (cn.id && cn.id !== th.cust) out.mgrKeep = String(cn.d.name || cn.d.bn || '').slice(0, 80); cn = {}; }
   if (cn.id && cn.id !== th.cust) { cd = cn.d; out.cust = cn.id; out.idBy = 'name'; } else if (cd) { out.cust = th.cust; out.idBy = th.idBy || 'mgr'; } else if (cn.cands) out.cands = cn.cands; else {
     const f = await custFind(db, from, card.vat, scan);
     if (f.id) { cd = f.d; out.cust = f.id; out.idBy = f.by; } else if (f.cands) out.cands = f.cands;
@@ -236,7 +243,7 @@ async function build(db, th, args) {
       const da = p.t === 'rc' ? { t: 'rc', amt, vm: 'inc' } : { t: p.t, vm: 'inc', lines: [{ n: txt1(a.line, 80).replace(/\d{8,}/g, '') || 'תשלום לפי פנייה במייל', q: 1, p: amt }] };
       if (p.t !== 'inv') da.pay = { method: p.method || 'other' };
       const bt = a.billTo && typeof a.billTo === 'object' ? S.billToOf({ name: a.billTo.name, bn: typeof a.billTo.bn === 'string' ? a.billTo.bn.replace(/\D/g, '') : '', addr: a.billTo.addr || '' }) : null;
-      if (bt && !/\d{8,}/.test(bt.name)) da.billTo = bt; // "על שם" חד-פעמי – רק כשהמנהל ביקש (TH_SYS); לא תקין → בלי
+      if (bt && !/\d{8,}/.test(bt.name) && own && BILL_RE.test(own)) da.billTo = bt; // "על שם" חד-פעמי – רק כשבעל העסק ביקש בטקסט שלו (ליקוי 2); הפרטים יכולים לבוא מהמייל
       steps.push({ k: 'doc', a: da });
       steps.push({ k: 'send', a: { to: tgt } });
     } else if (acts.has('cust') && !out.cust) steps.push({ k: 'cust', a: { card } });
@@ -260,7 +267,7 @@ function thOut(id, v) {
     steps: (v.steps || []).map((s) => Object.assign({ k: s.k, a: s.a, st: s.st || 'new' }, s.res ? { res: s.res } : {}, s.why ? { why: s.why } : {})),
     cust: v.cust || '', custN: v.custN || '', idBy: v.idBy || '', cands: v.cands || [], to: v.to || [], warn: v.warn || [], miss: v.miss || [],
     pick: v.pick ? { t: v.pick.t } : null, facts: v.facts || {}, doc: v.doc || '', hist: v.hist || [], at: v.at || 0, upd: v.upd || 0,
-    rule: v.rule || '', auto: v.auto === true, unv: v.unv === true, from: v.unv === true ? String(v.from || '').slice(0, 254) : '', no: v.no || [] }; // rule/auto/no – כלל לקוח (שלב 5): מאיזה כלל, האם בוצע לבד, ולמה לא
+    rule: v.rule || '', auto: v.auto === true, unv: v.unv === true, from: v.unv === true ? String(v.from || '').slice(0, 254) : '', no: v.no || [], mgrKeep: v.mgrKeep || '' }; // rule/auto/no – כלל לקוח (שלב 5): מאיזה כלל, האם בוצע לבד, ולמה לא
 }
 // תכנון (חדש / מחדש): o = { note, by, now, qa, prevVer (null = אין קודם), ai, cur, xs:[מיילים], hist }
 const FORM_WHY = Object.freeze(Object.assign({}, require('./lib/sec-form-safe').WHY, { 'no-file': 'לא מצאתי את הקובץ המצורף', 'no-fields': 'לא מצאתי בקובץ שדות או שאלות למילוי', 'day-cap': 'הגעתם למכסה היומית של טפסים (' + require('./secretary-form').DAY_MAX + ' ביום)' }));
@@ -270,7 +277,8 @@ async function plan(db, id, x, base, o) {
   const r = o.pre || await aiPlan(db, o.xs, { note: o.note, qa: o.qa, ai: o.ai, prev: o.prev }); // o.pre – תשובת המודל שכבר התקבלה (כלל לקוח, שלב 5)
   if (r.saving) throw pre('saving', 'מצב חיסכון – הגעתם לתקרת העלות. אפשר לטפל במייל בעצמך.');
   // כלל לקוח (שלב 5): תיאור שורת החשבונית – הקבוע שהמנהל כתב בכלל (החלטת סבב 2), לא מה שהמודל הציע
-  const b = await build(db, th, o.fix ? o.fix(r.args) : r.args); // o.fix – כלל לקוח: תיאור השורה מהכלל ושאלה ללקוח מתבנית (ruleFix)
+  const own = o.by ? [o.note].concat((o.qa || []).map((v) => v && v.a)).filter((v) => typeof v === 'string').join('\n') : ''; // טקסט של בעל העסק בלבד
+  const b = await build(db, th, o.fix ? o.fix(r.args) : r.args, own); // o.fix – כלל לקוח: תיאור השורה מהכלל ושאלה ללקוח מתבנית (ruleFix)
   const ver = (o.prevVer || 0) + 1;
   // מילוי טפסים שלב 4: הטופס מוכן כבר בתכנון (תצוגה מקדימה + שאלות למנהל). לא נתמך → המזכירה שואלת את המנהל. שום דבר לא נשלח כאן
   // סבב 2 (ליקוי 2): בלי "כן" של המנהל לא פותחים ולא ממלאים. מסלול אוטומטי (כלל לקוח / תשובת לקוח ב-secMailWork, by ריק) – רק שואלים "למלא?"
@@ -285,7 +293,7 @@ async function plan(db, id, x, base, o) {
   const ask = b.steps[0].k === 'askMgr';
   const doc = { in: id, cur: o.cur || id, thr: th.thr, from: th.from, name: String(th.name).slice(0, 100), auth: th.auth, st: ask ? 'ask' : 'plan', ver, note: o.note, by: o.by, at: base.at || now, upd: now,
     qa: (o.qa || []).slice(-QA_MAX), steps: b.steps.map((s) => ({ k: s.k, a: s.a, st: 'new' })), facts: b.facts, pick: b.pick || null, cust: b.cust, custN: b.custN, idBy: b.idBy, cands: b.cands, to: b.to,
-    warn: warnOf(b.steps).concat(b.unv ? ['to-unverified'] : []), unv: b.unv === true, miss: ask ? [] : missOf(b.steps, b), q: ask ? { to: 'mgr', text: b.steps[0].a.text } : null, hist: (o.hist || []).slice(-HIST_MAX), doc: base.doc || '' };
+    warn: warnOf(b.steps).concat(b.unv ? ['to-unverified'] : [], b.mgrKeep ? ['cust-mgr'] : []), mgrKeep: b.mgrKeep || '', unv: b.unv === true, miss: ask ? [] : missOf(b.steps, b), q: ask ? { to: 'mgr', text: b.steps[0].a.text } : null, hist: (o.hist || []).slice(-HIST_MAX), doc: base.doc || '' };
   if (b.urls) doc.urls = b.urls; // טופס באתר: הקישור שנבחר מהמייל (thEdit לא יכול להחליף אותו בכתובת אחרת)
   if (o.rule) doc.rule = o.rule; // נוצר מכלל לקוח (sec_crule) – לבד או לאישור
   const ref = db.doc('sec_th/' + id);
@@ -327,6 +335,7 @@ function chgOf(v, d) {
   const a0 = ((v.steps || []).find((x) => x.k === 'doc') || {}).a, a1 = ((d.steps || []).find((x) => x.k === 'doc') || {}).a;
   if (a1 && (!a0 || a0.t !== a1.t || docAmt(a0) !== docAmt(a1))) out.push('המסמך: ' + DOCL[a1.t] + ' על ₪' + Math.round(docAmt(a1) * 100) / 100);
   if (a1 && JSON.stringify((a0 || {}).billTo || null) !== JSON.stringify(a1.billTo || null)) out.push(a1.billTo ? 'על שם: ' + a1.billTo.name + (a1.billTo.bn ? ' (' + a1.billTo.bn + ')' : '') : 'בלי "על שם"');
+  if (d.mgrKeep) out.push('הלקוח נשאר ' + (d.custN || '') + ' (בחרת אותו בעריכה) – לא שיניתי ל-' + d.mgrKeep + '. אפשר לבחור לקוח אחר בעריכה');
   if (d.st === 'ask' && d.q) out.push('המזכירה שואלת: ' + (d.q.text || ''));
   return out;
 }
@@ -360,13 +369,14 @@ async function thOp(who, db, input, op, now) {
     return { ok: true, th: thOut(id, Object.assign({}, v, { st: 'no' })) };
   }
   if (op === 'thGo') return goOp(who, db, id, v, input, now);
-  // 1.12.2026: חיפוש לקוח קיים לעריכת התוכנית (שם / שם עסק / מייל / טלפון). קריאה בלבד
+  // 1.12.2026: חיפוש לקוח קיים לעריכת התוכנית (שם / שם עסק / מייל / ח"פ). קריאה בלבד. part – נסרקו SCAN_MAX כרטיסים (ייתכן שלא כולם)
   if (op === 'thCust') {
     const q = S.cleanTxt(input.q, 80);
     if (!q || q.length < 2) throw bad('bad-q', 'כתבו לפחות 2 תווים');
     const n = S.nameNorm(q), ml = q.toLowerCase(), ph = q.replace(/\D/g, '');
-    const L = (await scanner(db)()).filter((d) => [S.nameNorm(d.get('name')), S.nameNorm(d.get('bn'))].some((x) => n && x.includes(n)) || S.custMails(d.data()).some((m) => m.includes(ml)) || (ph.length >= 5 && String(d.get('vat') || '').includes(ph)));
-    return { ok: true, cands: L.slice(0, 8).map(candOf) };
+    const all = await scanner(db)();
+    const L = all.filter((d) => [S.nameNorm(d.get('name')), S.nameNorm(d.get('bn'))].some((x) => n && x.includes(n)) || S.custMails(d.data()).some((m) => m.includes(ml)) || (ph.length >= 5 && String(d.get('vat') || '').includes(ph)));
+    return { ok: true, cands: L.slice(0, 8).map(candOf), part: all.n >= SCAN_MAX };
   }
   const ver = verOf(input.ver);
   if (v.ver !== ver) throw pre('plan-stale', 'התוכנית השתנתה בינתיים. פתחו אותה מחדש');

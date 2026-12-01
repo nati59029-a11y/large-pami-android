@@ -193,7 +193,11 @@ const openNote = async (page) => { await page.click('[data-a=secNOpen][data-id=n
     const cs = all(bodies, (b) => b.op === 'thCust').pop();
     check('חיפוש: thCust עם המחרוזת', !!cs && cs[1].q === 'אמש' && cs[1].id === MID, cs && cs[1]);
     check('חיפוש: תוצאה אחת נבחרת', (await page.inputValue('#secThBox [data-f=cust]')) === 'c9');
-    await page.fill('#secThBox [data-i="1"][data-f=btn]', 'חברת האם בע"מ'); await page.fill('#secThBox [data-i="1"][data-f=btb]', '513333333');
+    await page.fill('#secThBox [data-i="1"][data-f=btn]', 'חברת האם בע"מ'); await page.fill('#secThBox [data-i="1"][data-f=btb]', '12');
+    const n0 = all(bodies, (b) => b.op === 'thEdit').length;
+    await page.click('#secThBox [data-a=secThSave]'); await H.settle(page, 300);
+    check('"על שם" עם ח"פ לא תקין: הודעה בעברית, לא נשלח', all(bodies, (b) => b.op === 'thEdit').length === n0 && /9 ספרות/.test(await txt(page, 'body')));
+    await page.fill('#secThBox [data-i="1"][data-f=btb]', '513333333');
     check('עריכה: מטרות לחיצה 44px ובלי גלילה לרוחב', (await small(page, '#dlg input, #dlg select, #dlg button')).length === 0 && await noHs(page), await small(page, '#dlg input, #dlg select, #dlg button'));
     if (shots) await page.screenshot({ path: path.join(shots, 'th-cust-360.png'), fullPage: true });
     await page.click('#secThBox [data-a=secThSave]'); await H.settle(page, 600);
