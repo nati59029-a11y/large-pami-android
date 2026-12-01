@@ -1284,7 +1284,7 @@ test('0.1.14 שעות בסנכרון הלילי: אחרי המכירות (0.1.23
     const { s, rep } = await syncOneDay();
     assert.equal(s.st.lastRun.st, 'ok', JSON.stringify(s.st.lastRun));
     const calls = srv.calls.slice(n0), ix = (f) => calls.findIndex(f);
-    const up = hrsUps(n0);
+    const up = hrsUps(n0).filter((u) => u.m === curYm()); // בימים 1–5 בחודש נשלח גם החודש הקודם (monthsFor)
     assert.equal(up.length, 2, JSON.stringify(up.map((u) => [u.br, u.m])));
     const iH = ix((c) => c.kind === 'hours'), iS = calls.map((c, i) => (c.op === 'upload' && c.kind === 'sales' ? i : -1)).filter((i) => i >= 0).pop(), iE = ix((c) => c.op === 'export');
     assert.ok(iE < iH && (iS === undefined || iS < iH), `סדר (0.1.23): העלאות לכספית ${iE} → מכירות ${iS} → שעות ${iH}`);
@@ -1302,10 +1302,11 @@ test('0.1.14 שעות בסנכרון הלילי: אחרי המכירות (0.1.23
     const X = await caspitPage().evaluate(() => localStorage.getItem('hrsX') || '');
     for (const id of ['12', '13', '14', '15']) assert.ok(X.includes(id + '|' + m + '|יהודה הנשיא;'), 'יהודה הנשיא ' + id + ': ' + X);
     assert.ok(!/(^|;)11\|/.test(X), 'עובד לא פעיל לא נפתח: ' + X);
-    assert.equal((X.match(/\|נחל לכיש;/g) || []).length, 4);
+    assert.equal((X.match(new RegExp('\\|' + m + '\\|נחל לכיש;', 'g')) || []).length, 4);
     assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null, 'לא נלחצו "עריכה" / "עובד חדש" / "הוספת כניסה ויציאה" / "הצג רק מנהלים" / יצוא הרשימה');
     assert.equal(await store0(), 'יהודה הנשיא');
-    assert.deepEqual(rep.info.hrs.brs, [['יהודה הנשיא', 4, 2, 4], ['נחל לכיש', 4, 1, 1]]);
+    const cut = rep.info.hrs.m.length > 1 ? 3 : 4; // בימים 1–5 העמודה הרביעית כוללת גם את שורות החודש הקודם
+    assert.deepEqual(rep.info.hrs.brs.map((x) => x.slice(0, cut)), [['יהודה הנשיא', 4, 2, 4], ['נחל לכיש', 4, 1, 1]].map((x) => x.slice(0, cut)));
     const txt = JSON.stringify(rep) + JSON.stringify(s.st.lastRun);
     for (const w of HRS_NAMES) assert.ok(!txt.includes(w), 'שם / שעה בדיווח: ' + w);
   } finally { await hrsOff(); }
@@ -1448,26 +1449,26 @@ async function hkOff() {
   await ls({ hkXlsx: null, hkXs: null, store: 'יהודה הנשיא' });
   await sw.evaluate(async () => { const S = await self.__cxTest.sel(); S.hkSync = false; S.flows.hkSnap[1].ms = 30000; });
 }
-test('0.1.21 יתרות הקפה בריצה הלילית: hkSnap פעם אחת (0.1.23: בסניף שמוצג, בלי החלפה), רק xc/tz/name/ph/addr/bal (באגורות), בלי עמודות אחרות; הריצה הצליחה', async () => {
+test('0.1.21 יתרות הקפה בריצה הלילית: hkSnap פעם אחת (0.1.27: מכל הסניפים, החל מהסניף שמוצג, איחוד וסכום יתרות), רק xc/tz/name/ph/addr/bal (באגורות), בלי עמודות אחרות; הריצה הצליחה', async () => {
   await hkOn('1');
   try {
     const n0 = srv.calls.length;
     const { s, rep } = await syncOneDay();
     assert.equal(s.st.lastRun.st, 'ok', JSON.stringify(s.st.lastRun));
     const up = hkUps(n0);
-    assert.equal(up.length, 1, 'פעם אחת (לא לכל סניף)');
+    assert.equal(up.length, 1, 'שליחה אחת מאוחדת (לא לכל סניף)');
     const b = up[0];
     assert.deepEqual(Object.keys(b).sort(), ['day', 'op', 'rows', 'run', 'ver'], JSON.stringify(Object.keys(b)));
     assert.match(b.run, /^[A-Za-z0-9_-]{8,40}$/); assert.ok([today, D.dayStr(Date.now(), 'Asia/Jerusalem')].includes(b.day), b.day); // ריצה שחוצה חצות (שעון העסק)
-    assert.deepEqual(b.rows, fx.HK_WANT);
+    assert.deepEqual(b.rows, fx.HK_WANT.map((r) => Object.assign({}, r, { bal: r.bal * 2 })), 'אותה רשימה בשני הסניפים → חוב אחד = סכום היתרות');
     const txt = JSON.stringify(srv.calls.slice(n0)) + JSON.stringify(s.st.lastRun);
     for (const w of fx.HK_SECRETS) assert.ok(!txt.includes(w), 'עמודה שאסור לשלוח: ' + w);
     assert.ok(!JSON.stringify(rep).includes('ברקוביץ'), 'בדיווח – רק מספרים');
-    assert.deepEqual([rep.info.hk.n, rep.info.hk.skip, rep.info.hk.bad], [3, 2, 0], JSON.stringify(rep.info.hk));
+    assert.deepEqual([rep.info.hk.n, rep.info.hk.skip, rep.info.hk.bad], [3, 4, 0], JSON.stringify(rep.info.hk));
     assert.ok(!rep.info.flags.hk);
     const sl = rep.steps.map((x) => x.s);
     assert.ok(sl.indexOf('exportUpd') < sl.indexOf('hours') && sl.indexOf('hours') < sl.indexOf('hk'), sl.join(',')); // 0.1.23: ההעלאות לכספית ראשונות
-    assert.equal(await caspitPage().evaluate(() => localStorage.getItem('hkXs')), 'נחל לכיש;', 'יצוא אחד, בסניף שמוצג');
+    assert.equal(await caspitPage().evaluate(() => localStorage.getItem('hkXs')), 'נחל לכיש;יהודה הנשיא;', 'יצוא בכל סניף פעם אחת, קודם בסניף שמוצג');
     assert.equal(await store0(), 'נחל לכיש', 'חזרה לסניף שהיה מוצג בתחילת הריצה');
     assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null, 'בלי "לקוח חדש" / "טעינת לקוחות" / "עריכה"');
   } finally { await hkOff(); }
