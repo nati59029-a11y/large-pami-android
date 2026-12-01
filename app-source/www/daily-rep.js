@@ -33,8 +33,8 @@ const wkOf=ymd=>{const d=new Date(ymd+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-
 const shOn=()=>{try{return bzF('tasks')}catch(e){return false}};
 function shLoad(ymd){const f=wkOf(ymd);if(!shOn()){D.shw={from:f,occ:[]};return}if(D.shw&&D.shw.from===f)return;
  load('shw',async()=>{let occ=[];try{const w=await fnCall('shApi',{op:'week',from:f});occ=Array.isArray(w&&w.occ)?w.occ:[]}catch(e){}D.shw={from:f,occ}})}
-/* null = עוד נטען; אחרת: האם u חייב ביום ymd, והאם זה לפי משמרת */
-function reqOn(ymd,c,u){if(!D.shw||D.shw.from!==wkOf(ymd)){shLoad(ymd);if(!D.shw||D.shw.from!==wkOf(ymd))return null}
+/* עד שהמשמרות נטענות מהשרת (או בלי קליטה): לפי ימי הסיכום, בלי החלק של המשמרות – הכרטיס מוצג מיד ומתעדכן כשהשרת עונה. תמיד מחזיר: האם u חייב ביום ymd, והאם זה לפי משמרת */
+function reqOn(ymd,c,u){if(!D.shw||D.shw.from!==wkOf(ymd)){shLoad(ymd);if(!D.shw||D.shw.from!==wkOf(ymd))return{on:isRepDay(ymd,c,u),sh:0}}
  const mine=D.shw.occ.filter(o=>o&&o.u===u);if(mine.length)return{on:mine.some(o=>o.day===ymd),sh:1};return{on:isRepDay(ymd,c,u),sh:0}}
 const tm=t=>{if(!t)return '';const d=new Date(t);return d.toLocaleDateString('he-IL',{day:'numeric',month:'numeric'})+' '+d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})};
 const mmss=s=>{s=Math.max(0,Math.round(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
