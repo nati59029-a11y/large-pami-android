@@ -331,7 +331,8 @@ async function spCfgSet(request) {
   if (cur.mig0 < cur.mig) {
     const sentMig = Array.isArray(upd.items) && upd.items.some((i) => /^(m25b|m26i|m27b)\d+$/.test(i.id));
     const M = C.migCfg({ types: upd.types || cur.types, items: upd.items || cur.items, mig: cur.mig0 });
-    upd.types = M.types; if (!keys.includes('types')) keys.push('types');
+    // אפליקציה חדשה ששלחה סוגים אחרי הגירה – נשמרים כמו שנשלחו (מחיר שהמנהל קבע, גם 0.75, לא נדרס)
+    if (!sentMig || !upd.types) { upd.types = M.types; if (!keys.includes('types')) keys.push('types'); }
     if (!sentMig) { upd.items = M.items; if (!keys.includes('items')) keys.push('items'); }
     upd.mig = cur.mig; keys.push('mig');
   }

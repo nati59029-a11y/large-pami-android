@@ -449,4 +449,11 @@ describe('ספיישל פרינט – תמחור חדש (print-cards_17)', () =>
     assert.equal(cfg.mig, 27); assert.equal(cfg.items.length, 18); assert.ok(!cfg.items.some((i) => i.id === 'm25b1'));
     assert.equal(cfg.types.ads.c, 0.65);
   });
+  it('שמירה ראשונה מאפליקציה חדשה עם מחיר פרסום 0.75 שהמנהל קבע – לא נדרס ל-0.65', async () => {
+    const M = C.migCfg({});
+    const types = JSON.parse(JSON.stringify(M.types)); types.ads.c = 0.75; types.ads.a3c = 0.95;
+    assert.ok((await call('spCfgSet', MGR, { types, items: M.items })).ok);
+    const cfg = await get(`b/${A}/spcfg/main`);
+    assert.equal(cfg.mig, 27); assert.equal(cfg.types.ads.c, 0.75); assert.equal(cfg.types.ads.a3c, 0.95);
+  });
 });
