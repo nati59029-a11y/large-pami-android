@@ -209,6 +209,12 @@ describe('סבב 2: תשובה ריקה (mode:"empty") – סבב הצלה אח�
     r = await chat(M1, 'ספרי לי הכול על העסק');
     assert.equal(r.mode, 'empty'); assert.equal(n, 2, 'לכל היותר קריאה נוספת אחת');
   });
+  it('סבב בדיקה 1: כל 5 הסבבים נוצלו (המודל ממשיך לבקש כלים) – אין קריאה שישית מעבר לשמירה מראש', async () => {
+    let n = 0;
+    model([(b) => { n++; return { calls: [{ name: 'getProducts', args: { query: 'חלה' } }] }; }]);
+    const r = await chat(M1, 'אילו חלות יש?');
+    assert.equal(n, 5, 'בדיוק MAX_ROUNDS קריאות'); assert.equal(r.mode, 'empty');
+  });
   it('תשובה ריקה בלי נתונים ובלי MAX_TOKENS – אין קריאה נוספת; טקסט שהגיע יחד עם קריאה לכלי נשמר כשאין תשובה אחרת', async () => {
     let n = 0;
     model([(b) => { n++; return { text: '' }; }]);

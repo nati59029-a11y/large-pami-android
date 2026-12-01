@@ -932,7 +932,7 @@ async function secChat(request) {
       // כשהכלים כבר החזירו נתונים – "עני בקצרה ממה שנאסף"; כשהפלט נחתך (MAX_TOKENS) – אותה בקשה, בקצרה. לכל היותר קריאה נוספת אחת
       if (!refused && (final === null || !String(final).trim())) {
         logger.warn('secChat: empty answer', { finish: lastFin, usage: lastUse, rounds, tools: results.map((x) => x.name).slice(0, 10), withText: !!callText });
-        if (results.length || lastFin === 'MAX_TOKENS') {
+        if ((results.length || lastFin === 'MAX_TOKENS') && rounds < MAX_ROUNDS) { // סבב בדיקה 1: רק בתוך השמירה מראש (reserveOf = MAX_ROUNDS סבבים)
           const brief = results.length ? EMPTY_DATA : EMPTY_LONG;
           const r = await AI.chat({ tier, system: system + '\n' + brief, turns, tools: ST.declsOf(offered), timeoutMs: 45000, noCalls: true });
           sent += r.sent || 0; usage.in += r.usage.in; usage.out += r.usage.out;

@@ -48,8 +48,18 @@ function srcOn(k, ctx) {
 // ---------- קריאה מכל המקורות (משותף לשלושת הכלים) ----------
 // 1.12.2026 (סבב 2, "מוצרי אפייה" החזיר 28 מתוך הרבה יותר): קוראים את כל הקטלוג בדפים (בלי תקרת 3000), קטגוריה שנמצאה כוללת את כל
 // הצאצאים שלה (cat.parent, כל עומק), ומוצר שהקטגוריה שלו בכספית (cxItem.ct – fb = בכספית, pd = נשלח וטרם נקלט) מתאימה – נכלל גם כשבאפליקציה הוא בקטגוריה אחרת.
-const PAGE = 1000, READ_MAX = 60000; // תקרת בטיחות בלבד (לא תקרה עסקית)
-async function readAll(db, col, fields) {
+const RD = { PAGE: 1000, MAX: 60000 }; // תקרת בטיחות בלבד (לא תקרה עסקית). אובייקט – כדי שהבדיקה תוכל להקטין
+// סבב בדיקה 1: תוצאה נשמרת ב-ctx לאורך התור (getProducts ואחריו makeProductList – קריאה אחת); cut = הגענו לתקרת הבטיחות
+function readAll(db, col, fields, ctx) {
+  if (!ctx) return readAll0(db, col, fields);
+  // המפתח – הנתיב המלא של האוסף (כולל תחילית העסק; T.tdb() מחזיר עטיפה חדשה בכל קריאה). בלי path (מסד מדומה) – לפי זהות המסד
+  const C = ctx._prodRd || (ctx._prodRd = new Map()), ref = db.collection(col), tag = typeof ref.path === 'string' ? ref.path : null;
+  if (!tag && C.db !== db) { C.clear(); C.db = db; }
+  const k = (tag || col) + ':' + (fields || []).join(',');
+  if (!C.has(k)) C.set(k, readAll0(db, col, fields));
+  return C.get(k);
+}
+async function readAll0(db, col, fields) {
   const { FieldPath } = require('firebase-admin/firestore');
   const out = [];
   let last = null;
@@ -58,9 +68,10 @@ async function readAll(db, col, fields) {
     if (fields) q = q.select(...fields);
     q = q.orderBy(FieldPath.documentId());
     if (last) q = q.startAfter(last);
-    const s = await q.limit(PAGE).get();
+    const s = await q.limit(RD.PAGE).get();
     out.push(...s.docs);
-    if (s.docs.length < PAGE || out.length >= READ_MAX) break;
+    if (s.docs.length < RD.PAGE) break;
+    if (out.length >= RD.MAX) { out.cut = true; break; }
     last = s.docs[s.docs.length - 1].id;
   }
   return out;
@@ -79,12 +90,13 @@ async function collect(db, ctx, a, cap) {
   const want = Array.isArray(a.sources) ? SRC.filter((k) => a.sources.includes(k)) : [];
   const srcs = want.length ? want : SRC;
   const catQ = clean(a.category, 80), cTok = toks(catQ), qTok = toks(clean(a.query, 80));
-  const out = { items: [], count: 0, srcs, off: [], catMiss: false, cats: null, hit: [], byCat: [] };
+  const out = { items: [], count: 0, srcs, off: [], catMiss: false, cats: null, hit: [], byCat: [], raw: null, partial: false };
   const L = [];
   for (const k of srcs) if (!srcOn(k, ctx)) out.off.push(k);
   const use = (k) => srcs.includes(k) && !out.off.includes(k);
   if (use('catalog')) {
-    const [ps, cs] = await Promise.all([readAll(db, 'prod', ['name', 'price', 'cat', 'sub', 'on', 'barcode', 'pack']), readAll(db, 'cat')]);
+    const [ps, cs] = await Promise.all([readAll(db, 'prod', ['name', 'price', 'cat', 'sub', 'on', 'barcode', 'pack'], ctx), readAll(db, 'cat', null, ctx)]);
+    if (ps.cut) out.partial = true;
     const C = new Map(cs.map((d) => [d.id, clean(d.get('name'), 60)]));
     const P = new Map(cs.map((d) => [d.id, d.get('parent')]));
     const path = (id) => { const n = [], seen = new Set(); for (let x = id; x && C.has(x) && !seen.has(x) && n.length < 6; x = P.get(x)) { seen.add(x); n.unshift(C.get(x)); } return n.filter(Boolean).join(' / '); };
@@ -95,7 +107,7 @@ async function collect(db, ctx, a, cap) {
       out.hit = [...new Set(hit.map(path).filter(Boolean))];
       // הקטגוריה בכספית (שמות "ראשית›משנית"), כשהיא שונה מהאפליקציה: pid → שם הקטגוריה בכספית שהתאימה
       cx = new Map();
-      for (const d of await readAll(db, 'cxItem', ['pid', 'ct'])) {
+      for (const d of await readAll(db, 'cxItem', ['pid', 'ct'], ctx)) {
         const pid = d.get('pid'), ct = d.get('ct');
         if (typeof pid !== 'string' || !pid || !ct || typeof ct !== 'object') continue;
         for (const v of [ct.pd, ct.fb]) {
@@ -143,6 +155,7 @@ async function collect(db, ctx, a, cap) {
     }
   }
   // בלי כפילויות (סבב בדיקה 1): אותו שם מנורמל – שורה אחת בלבד, מהמקור הראשון לפי הסדר: קטלוג (מחיר לצרכן), מוצרי אפייה, פתקי מדף
+  out.raw = L; // לפני הסרת הכפילויות – למדבקה ולפתק (אותו שם, נתונים שונים)
   const seen = new Set();
   for (const it of L) { const k = norm(it.name); if (seen.has(k)) continue; seen.add(k); out.items.push(it); }
   out.count = out.items.length;
@@ -157,12 +170,20 @@ async function collect(db, ctx, a, cap) {
 // מוצר אחד לפתק (סבב בדיקה 1): קודם שם זהה (מנורמל) בכל המקורות; רק אם אין – התאמות חלקיות (ואז תמיד שואלים – exact:false).
 // אותו שם בכמה מקורות – אחד, לפי הסדר: פתק מדף קיים, הקטלוג, מוצרי האפייה
 async function findProduct(db, ctx, q, order) {
-  const qn = norm(q), L = [];
-  for (const k of order || ['shelf', 'catalog', 'bake']) if (srcOn(k, ctx)) L.push(...(await collect(db, ctx, { query: q, sources: [k] }, 50)).items);
+  const qn = norm(q), L = [], R = [];
+  for (const k of order || ['shelf', 'catalog', 'bake']) if (srcOn(k, ctx)) { const c = await collect(db, ctx, { query: q, sources: [k] }, 50); L.push(...c.items); R.push(...c.raw); }
   const one = (A) => { const m = new Map(); for (const i of A) if (!m.has(norm(i.name))) m.set(norm(i.name), i); return [...m.values()]; };
   const ex = one(L.filter((i) => norm(i.name) === qn));
+  if (ex.length) {
+    // סבב בדיקה 1: כמה רשומות בקטלוג באותו שם עם ברקוד / מחיר / גודל אריזה שונים – לא בוחרים שרירותית (ברקוד שגוי = מכירה שגויה בקופה)
+    const seen = new Map();
+    for (const i of R.filter((x) => x.src === 'catalog' && norm(x.name) === qn)) { const k = [i.bc || '', i.price, i.pk || ''].join('|'); if (!seen.has(k)) seen.set(k, i); }
+    if (seen.size > 1) return { items: [...seen.values()], exact: false, same: true };
+  }
   return ex.length ? { items: ex, exact: true } : { items: one(L), exact: false };
 }
+
+const candOf = (A) => A.slice(0, CAND_MAX).map((i) => Object.assign({ name: i.name, price: i.price, source: SRCL[i.src] }, i.pk ? { pack: i.pk } : {}, i.d ? { details: i.d } : {}));
 
 // ---------- שמירת קובץ (sec_att) – מכסות ----------
 async function attTake(db, uid, now) {
@@ -224,6 +245,7 @@ async function run(name, a0, ctx) {
       if (r.hit.length > 1) Object.assign(out, { categoriesMatched: r.hit.slice(0, 20), note: out.note + ' כמה קטגוריות התאימו למילים (' + r.hit.slice(0, 8).join(', ') + ') – כולן נכללו. אמרי זאת לבעל העסק ושאלי אם להשאיר רק חלק.' });
       if (a.category && r.byCat.length) out.note += ' אמרי לבעל העסק אילו קטגוריות נכללו וכמה מוצרים בכל אחת (categoriesIncluded); "(בכספית)" = הקטגוריה של המוצר בכספית שונה מזו שבאפליקציה.';
       if (r.off.length) out.sourcesOff = r.off.map((k) => SRCL[k]);
+      if (r.partial) Object.assign(out, { partialRead: true, truncated: true, note: out.note + ' הקטלוג גדול מתקרת הקריאה (' + RD.MAX + ' מוצרים) – ייתכן שהרשימה חלקית; אמרי זאת.' });
       if (r.catMiss) Object.assign(out, { categoryNotFound: clean(a.category, 80), categories: r.cats, note: out.note + ' הקטגוריה לא נמצאה בקטלוג – הציגי לבעל העסק את הקטגוריות הקיימות ושאלי.' });
       return out;
     }
@@ -236,15 +258,16 @@ async function run(name, a0, ctx) {
       const fn = title.replace(/ – /g, ' - ') + '.pdf';
       const s = await saveAtt(db, ctx, { buf, fn, n: title, k: 'list', src: { cat: clean(a.category, 80), q: clean(a.query, 80), count: r.items.length } }, now);
       if (s.error) return s;
-      const cut = r.count > r.items.length; // סבב בדיקה 1: רשימה שנחתכה – מסומן גם בתוצאה וגם בקובץ
-      return { file: { id: s.id, name: fn }, products: r.items.length, found: r.count, truncated: cut, categoriesIncluded: r.byCat.slice(0, 30), note: (cut ? 'שימי לב: בקובץ רק ' + r.items.length + ' מתוך ' + r.count + ' המוצרים – אמרי זאת לבעל העסק והציעי לצמצם (קטגוריה או מילה בשם). ' : '') + 'הקובץ מוכן ולא נשלח. כדי לשלוח – proposeNewEmail עם attach: ["' + s.id + '"]. אל תכתבי "שלחתי".', _at: now };
+      const cut = r.count > r.items.length || r.partial; // סבב בדיקה 1 (וקטלוג מעל תקרת הקריאה): רשימה שנחתכה – מסומן גם בתוצאה וגם בקובץ
+      return { file: { id: s.id, name: fn }, products: r.items.length, found: r.count, truncated: cut, categoriesIncluded: r.byCat.slice(0, 30), note: (r.partial ? 'הקטלוג גדול מתקרת הקריאה – ייתכן שהרשימה חלקית; אמרי זאת. ' : '') + (r.count > r.items.length ? 'שימי לב: בקובץ רק ' + r.items.length + ' מתוך ' + r.count + ' המוצרים – אמרי זאת לבעל העסק והציעי לצמצם (קטגוריה או מילה בשם). ' : '') + 'הקובץ מוכן ולא נשלח. כדי לשלוח – proposeNewEmail עם attach: ["' + s.id + '"]. אל תכתבי "שלחתי".', _at: now };
     }
     case 'makeShelfLabel': {
       const q = clean(a.product, 80);
       if (!q) return { error: 'bad-input', note: 'צריך שם מוצר.' };
       const fp = await findProduct(db, ctx, q), uniq = fp.items;
       if (!uniq.length) return { error: 'not-found', note: 'לא מצאתי בנתונים מוצר בשם הזה – לא נוצר קובץ. שאלי את בעל העסק לשם המדויק.' };
-      if (uniq.length > 1 || !fp.exact) return { error: 'ambiguous', candidates: uniq.slice(0, CAND_MAX).map((i) => ({ name: i.name, price: i.price, source: SRCL[i.src] })), note: 'אין מוצר בשם הזה בדיוק, או שיש כמה מתאימים – שאלי את בעל העסק לאיזה מהם להכין פתק. לא נוצר קובץ.' };
+      if (fp.same) return { error: 'ambiguous', candidates: candOf(uniq), note: 'יש בקטלוג כמה מוצרים בשם הזה בדיוק, עם מחיר, ברקוד או גודל אריזה שונים – אי אפשר לדעת לאיזה מהם. לא נוצר קובץ. אמרי לבעל העסק ושאלי לאיזה (לפי המחיר / גודל האריזה); כדאי לתת להם בקטלוג שמות שונים.' };
+      if (uniq.length > 1 || !fp.exact) return { error: 'ambiguous', candidates: candOf(uniq), note: 'אין מוצר בשם הזה בדיוק, או שיש כמה מתאימים – שאלי את בעל העסק לאיזה מהם להכין פתק. לא נוצר קובץ.' };
       const it = uniq[0];
       const SP = require('./shelf-pdf');
       const buf = await SP.slipPdf({ n: it.name, d: it.d || '', p: it.price });
@@ -260,7 +283,8 @@ async function run(name, a0, ctx) {
       if (tp.error) return tp;
       const fp = await findProduct(db, ctx, q, ['catalog', 'shelf', 'bake']), uniq = fp.items;
       if (!uniq.length) return { error: 'not-found', note: 'לא מצאתי בנתונים מוצר בשם הזה – לא נוצר קובץ. שאלי את בעל העסק לשם המדויק.' };
-      if (uniq.length > 1 || !fp.exact) return { error: 'ambiguous', candidates: uniq.slice(0, CAND_MAX).map((i) => ({ name: i.name, price: i.price, source: SRCL[i.src] })), note: 'אין מוצר בשם הזה בדיוק, או שיש כמה מתאימים – שאלי את בעל העסק לאיזה מהם להכין מדבקה. לא נוצר קובץ.' };
+      if (fp.same) return { error: 'ambiguous', candidates: candOf(uniq), note: 'יש בקטלוג כמה מוצרים בשם הזה בדיוק, עם מחיר, ברקוד או גודל אריזה שונים – אי אפשר לדעת לאיזה מהם. לא נוצר קובץ. אמרי לבעל העסק ושאלי לאיזה (לפי המחיר / גודל האריזה); כדאי לתת להם בקטלוג שמות שונים.' };
+      if (uniq.length > 1 || !fp.exact) return { error: 'ambiguous', candidates: candOf(uniq), note: 'אין מוצר בשם הזה בדיוק, או שיש כמה מתאימים – שאלי את בעל העסק לאיזה מהם להכין מדבקה. לא נוצר קובץ.' };
       const it = uniq[0], br = await stickerBrand(db);
       const buf = await require('./lbl-pdf').stickerPdf({ T: tp.T, it: { name: it.name, price: it.price, code: it.bc || '', pack: it.pk || it.d || '' }, brand: br });
       const fn = 'מדבקה - ' + it.name.slice(0, 60) + '.pdf';
@@ -290,8 +314,8 @@ async function stickerTpl(db, want) {
   }
   const def = ls.exists ? LT.lblsOk(ls.data()).def : '';
   const m = /^b([1-5])$/.exec(def);
-  const T = m ? all[+m[1] - 1] : A.find((t) => t.id === def) || all[0];
-  return T ? { T } : { error: 'no-template', templates: names(), note: 'לא נמצאה תבנית מדבקה.' };
+  const tp = m ? all[+m[1] - 1] : A.find((t) => t.id === def) || all[0];
+  return tp ? { T: tp } : { error: 'no-template', templates: names(), note: 'לא נמצאה תבנית מדבקה.' };
 }
 // לוגו וחותמת: cfg/lbl (on:false – בלי). העסק הרגיל (legacy, לארג' פעמי) – הלוגו וחותמת הבד"ץ מ-assets/ כשאין בהגדרה שדה logo / stamp (כמו lpDef באפליקציה)
 const IMG_OK = (v) => typeof v === 'string' && v.length <= 40000 && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(v);
@@ -299,11 +323,13 @@ async function stickerBrand(db) {
   const s = await db.doc('cfg/lbl').get(), raw = s.exists ? s.data() || {} : {};
   if (raw.on === false) return { off: true, logo: '', stamp: '' };
   const out = { lay: raw.lay === 'bot' ? 'bot' : 'top', logo: IMG_OK(raw.logo) ? raw.logo : '', stamp: IMG_OK(raw.stamp) ? raw.stamp : '' };
-  if (legacy()) {
+  // כמו isLP() באפליקציה: לארג' פעמי (largpeami) בלבד – גם ב-legacy (בלי תחילית) וגם אם יעבור ל-b/largpeami. עסק אחר – לעולם לא
+  const sc = T.scope();
+  if (legacy() || (sc && sc.bizId === 'largpeami')) {
     const fs = require('node:fs'), path = require('node:path');
     for (const [k, f] of [['logo', 'lp-logo.png'], ['stamp', 'edah-stamp.png']]) if (typeof raw[k] !== 'string') { try { out[k] = fs.readFileSync(path.join(__dirname, '..', 'assets', f)); } catch (e) { /* בלי */ } }
   }
   return out; // בלי לוגו ובלי חותמת – lbl-pdf מצייר בלי פריסת לוגו (כמו באפליקציה)
 }
 
-module.exports = { stickerTpl, stickerBrand, readAll, withKids, FULL_N, DECL, NAMES, FILE_TOOLS, SCREEN, LABEL, WHERE, namesFor, run, collect, findProduct, saveAtt, norm, toks, hitT, bakeWord, srcOn, ATT_RE, ATT_TURN, ATT_DAY, ATT_DAYS, OUT_MAX, LIST_MAX };
+module.exports = { RD, stickerTpl, stickerBrand, readAll, withKids, FULL_N, DECL, NAMES, FILE_TOOLS, SCREEN, LABEL, WHERE, namesFor, run, collect, findProduct, saveAtt, norm, toks, hitT, bakeWord, srcOn, ATT_RE, ATT_TURN, ATT_DAY, ATT_DAYS, OUT_MAX, LIST_MAX };

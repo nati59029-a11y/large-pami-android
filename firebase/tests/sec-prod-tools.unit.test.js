@@ -375,6 +375,40 @@ describe('סבב 2: makeProductSticker – מדבקת מוצר עם הלוגו �
       const m = box(b); assert.ok(Math.abs(m[0] - 50 * MM) < 0.5 && Math.abs(m[1] - 25 * MM) < 0.5);
     }
   });
+  it('סבב בדיקה 1: אותו שם בקטלוג עם ברקוד / מחיר / אריזה שונים – ambiguous עם מועמדים, בלי קובץ (מדבקה ופתק); אותו שם ואותם נתונים – קובץ', async () => {
+    const D = Object.assign({}, BIZ, { 'prod/p8': { name: 'חלה מתוקה', price: 24.9, cat: 'c1', barcode: '7290000000028', pack: '750 גרם' } });
+    db = fakeDb(D);
+    const c = ctxOf();
+    for (const t of ['makeProductSticker', 'makeShelfLabel']) {
+      const r = await PT.run(t, { product: 'חלה מתוקה' }, c);
+      assert.equal(r.error, 'ambiguous', t + ' ' + JSON.stringify(r));
+      assert.deepEqual(r.candidates.map((x) => [x.price, x.pack]).sort(), [[18.9, '500 גרם'], [24.9, '750 גרם']].sort());
+      assert.match(r.note, /כמה מוצרים בשם הזה בדיוק/);
+    }
+    assert.equal(c.attNew.length, 0); assert.ok(![...db.D.keys()].some((k) => k.startsWith('sec_att/')));
+    db = fakeDb(Object.assign({}, BIZ, { 'prod/p8': { name: 'חלה  מתוקה', price: 18.9, cat: 'c1', barcode: '7290000000011', pack: '500 גרם' } }));
+    const r = await PT.run('makeProductSticker', { product: 'חלה מתוקה' }, ctxOf());
+    assert.ok(r.file, JSON.stringify(r));
+  });
+  it('סבב בדיקה 1: קריאה אחת של הקטלוג לתור (getProducts ואחריו makeProductList); תקרת הקריאה – מסומן "חלקית"; לוגו ברירת המחדל גם ל-largpeami בתוך b/', async () => {
+    db = fakeDb(BIZ);
+    const c = ctxOf();
+    await PT.run('getProducts', { category: 'מוצרי אפייה' }, c);
+    await PT.run('makeProductList', { category: 'מוצרי אפייה' }, c);
+    assert.equal(db.reads.filter((x) => x === 'prod').length, 1, db.reads.join(','));
+    const big = Object.assign({}, BASE); for (let i = 0; i < 30; i++) big['prod/q' + String(i).padStart(3, '0')] = { name: 'פריט ' + i, price: 1, cat: 'c3' };
+    const R0 = Object.assign({}, PT.RD); Object.assign(PT.RD, { PAGE: 10, MAX: 20 });
+    try {
+      db = fakeDb(big);
+      const r = await PT.run('getProducts', { sources: ['catalog'] }, ctxOf());
+      assert.equal(r.partialRead, true); assert.equal(r.truncated, true); assert.match(r.note, /ייתכן שהרשימה חלקית/);
+    } finally { Object.assign(PT.RD, R0); }
+    const B3 = Object.assign({}, BIZ); delete B3['cfg/lbl'];
+    db = fakeDb(B3); T.scope = () => ({ bizId: 'largpeami', prefix: 'b/largpeami/' });
+    let r;
+    try { r = await PT.run('makeProductSticker', { product: 'חלה מתוקה' }, ctxOf()); } finally { T.scope = () => ({ bizId: 'bz', prefix: 'b/bz/' }); }
+    assert.equal(r.logo, true); assert.equal(r.stamp, true);
+  });
   it('תיאורי הכלים: "מדבקה" → makeProductSticker, "פתק מחיר למדף" → makeShelfLabel; ההנחיה אומרת לשאול כשלא ברור', () => {
     assert.match(PT.DECL.makeProductSticker.description, /מדבקה/); assert.match(PT.DECL.makeProductSticker.description, /makeShelfLabel/);
     assert.match(PT.DECL.makeShelfLabel.description, /^פתק מחיר למדף \(לא מדבקה\)/);
