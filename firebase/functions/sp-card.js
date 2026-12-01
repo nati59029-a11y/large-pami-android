@@ -105,7 +105,7 @@ function what(l) {
   if (l.k === 'void') return 'ביטול הדפסה';
   if (l.k === 'load') return 'רכישת כרטיסייה' + (l.tn ? ' – ' + l.tn : '');
   if (l.k === 'exp') return 'היתרה נמחקה בתום התוקף';
-  if (l.k === 'adj') return l.to ? 'הכרטיסייה הועברה אליך' : 'עדכון יתרה';
+  if (l.k === 'adj') return l.to ? 'הכרטיסייה הועברה אליך' : l.start && !l.amt ? 'עדכון תאריך הרכישה' : 'עדכון יתרה';
   return '';
 }
 

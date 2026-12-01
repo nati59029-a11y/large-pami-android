@@ -89,6 +89,19 @@ document.head.appendChild(st)}}catch(e){}
    שמות השדות הם ההנחה של שלב 7א; אם החוזה בשרת שונה – משנים רק את המילונים שכאן. */
 const SPN={cust:'spCust',cfgSet:'spCfgSet',load:'spLoad',use:'spUse',void:'spVoid',adj:'spAdj',imp:'spImport',send:'spSend',gmail:'spGmail',link:'spLink'};
 const PQ={};/* reqId שנשמר עד שהתקבלה תשובה מהשרת: ניסיון חוזר באותה פעולה לא יחייב פעמיים */
+/* 2.12.2026 (משוב: "כל פעולה – אין חיבור לאינטרנט"): fnCall מסמן offline על כל כישלון של fetch – גם כשהאינטרנט תקין והשרת ענה בלי כותרות CORS
+   (למשל 403/429/5xx של תשתית הפונקציות, לפני שהקוד רץ). כאן, רק כשהמכשיר מחובר: בדיקה שהשרת עונה בכלל (no-cors – תשובה "אטומה" = יש רשת),
+   ואז ניסיון אחד באזור הישן (us-central1, אותו קוד בדיוק; reqId זהה – אין חיוב כפול). אם גם הוא נכשל – הודעה שמבחינה בין "אין אינטרנט" לבין "השרת לא ענה". */
+const FN_OLD=()=>`https://us-central1-${FB.projectId}.cloudfunctions.net`;
+async function fnOld(name,d){const t=await tok();let r,j=null;
+ try{r=await fetch(FN_OLD()+'/'+name,{method:'POST',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({data:d||{}})})}catch(e){const x=new Error('srv-net');x.offline=true;throw x}
+ try{j=await r.json()}catch(e){}
+ if(!r.ok||!j||j.error){const er=(j&&j.error)||{},x=new Error(admMsg(er,r.status));x.reason=er.details&&er.details.reason||'';throw x}return j.result}
+async function fnSafe(name,d){try{return await fnCall(name,d)}catch(e){
+ if(!(e&&e.offline)||navigator.onLine===false||EMU)throw e;
+ let up=false;try{await fetch(FNB()+'/'+name,{method:'GET',mode:'no-cors',cache:'no-store'});up=true}catch(x){}
+ if(!up)throw e;/* באמת אין רשת (או שהשרת חסום ברשת הזו) */
+ try{return await fnOld(name,d)}catch(x){if(x&&x.offline){const y=new Error('השרת לא ענה לפעולה ('+name+'). זו לא בעיית אינטרנט – נסה שוב בעוד דקה; אם זה חוזר, צריך לבדוק את פונקציות השרת');y.srv=1;y.reason='srv-down';throw y}throw x}}}
 async function call(name,data,money){
  if(!on())return{ok:false,msg:'אין הרשאה'};
  if(D.busy&&Date.now()-D.busy<45e3)return{ok:false,msg:'פעולה קודמת עדיין מתבצעת'};/* חיבור תקוע לא נועל את המסך יותר מ־45 שניות */
@@ -96,8 +109,8 @@ async function call(name,data,money){
  const d=Object.assign({},data);let sg='';
  if(money&&!d.reqId){sg=name+'|'+JSON.stringify(d);d.reqId=PQ[sg]||(PQ[sg]=rid('r'))}
  const bt=D.busy=Date.now();
- try{const r=await fnCall(SPN[name]||name,d);if(sg)delete PQ[sg];return{ok:true,r,reqId:d.reqId}}
- catch(e){if(sg&&e&&e.reason&&e.reason!=='internal')delete PQ[sg];if(e&&e.reason==='expired'){setTimeout(()=>{try{load(1)}catch(x){}},0);return{ok:false,msg:EXPM,reason:'expired'}}
+ try{const r=await fnSafe(SPN[name]||name,d);if(sg)delete PQ[sg];return{ok:true,r,reqId:d.reqId}}
+ catch(e){if(sg&&e&&e.reason&&e.reason!=='internal'&&e.reason!=='srv-down')delete PQ[sg];if(e&&e.reason==='expired'){setTimeout(()=>{try{load(1)}catch(x){}},0);return{ok:false,msg:EXPM,reason:'expired'}}
   return{ok:false,msg:(e&&e.offline)?'אין חיבור לאינטרנט':String((e&&e.message)||e),reason:(e&&e.reason)||'',offline:!!(e&&e.offline)}}
  finally{if(D.busy===bt)D.busy=0}}
 /* הגדרות (מחירון, פריטים, מייל): השרת מחליף את כל המפה / הרשימה, לכן קוראים קודם את המצב העדכני ומשנים רק את הנדרש */
@@ -119,6 +132,8 @@ async function importRows(mode,rows,hdr){/* השרת מקבל עד 100 שורו�
  return{ok:true,r:out}}
 const API={
  cust:d=>d.id?(d.off?call('cust',{op:'del',id:d.id}):call('cust',Object.assign({op:'set'},d))):call('cust',Object.assign({op:'add'},d),1),
+ custAll:()=>call('cust',{op:'delAll',sure:'all'},1),            /* 2.12: מחיקה רכה של כל הלקוחות (מנהל) -> {n,batch} */
+ undel:d=>call('cust',Object.assign({op:'undel'},d)),               /* 2.12: {id} | {batch} – שחזור לקוח שנמחק (מנהל) -> {n} */
  cfgType:(key,v)=>cfgWrite(b=>{const t=Object.assign({},b.types);t[key]=v;return{d:{types:srvTypes(t)}}}),   /* v:{n,ic,price,pay,c,b,a3c,thin,thick,col} (שקלים) */
  cfgTypeDel:key=>cfgWrite(b=>{if(b.items.some(i=>i.pk===key))return{err:'יש מוצרים ששייכים לסוג הזה. מחקו אותם קודם.'};const t=Object.assign({},b.types);delete t[key];
   return Object.keys(t).length?{d:{types:srvTypes(t)}}:{err:'חייב להישאר סוג חבילה אחד לפחות'}}),
@@ -129,7 +144,7 @@ const API={
  load:d=>call('load',d,1),                                  /* {c | cust:{n,ph,em}, t, start} -> {id,p,c,price,bal,exp,mail?} */
  use:d=>call('use',d,1),                                    /* {p,size,mode,paper,qty,act?,item?,iq?,note} -> {id,cost,bal,low,mail?} */
  void:d=>call('void',d,1),                                  /* {l} -> {id,cost,bal,mail?} */
- adj:d=>call('adj',d,1),                                    /* {p, delta(אגורות), note} או {p, to, note} -> {id,bal,c,mail?} */
+ adj:d=>call('adj',d,1),                                    /* {p, delta(אגורות), note} או {p, to, note} או (2.12) {p, start} -> {id,bal,c,mail?,exp?} */
  imp:(mode,rows,hdr)=>importRows(mode,rows,hdr),            /* -> {added,skipped,made,err[]} */
  send:d=>call('send',d,1),                                  /* {kind:'use|load|void|adj|rep|link|pl',l|c,reqId,ch?:'mail',op?:'text'} -> {st:'sent|fail|none|dup|text',via?,fb?,wa?} */
  gmail:d=>call('gmail',d),                                  /* {op:'status|connect|disconnect|test'} (מנהל) */
@@ -596,7 +611,7 @@ ACT.spPdf=async el=>{const c=cust(D.sel.rep),src=document.getElementById('sp-rep
 const opt=()=>`<button class="opt" data-a="go" data-v="sp"><span>ספיישל פרינט<small>לקוחות, חבילות, הדפסות ויומן</small></span>${ico('chev')}</button>`;
 {const o=V.more;if(typeof o==='function')V.more=function(){const r=o.apply(this,arguments);try{if(on()&&r&&typeof r.h==='string'&&r.h.includes('<div class="mlist">')&&!r.h.includes('data-v="sp"'))r.h=r.h.replace('<div class="mlist">',()=>'<div class="mlist">'+opt())}catch(e){}return r}}
 {const o=V.wkMore;if(typeof o==='function')V.wkMore=function(){const r=o.apply(this,arguments);try{if(on()&&r&&typeof r.h==='string'&&!r.h.includes('data-v="sp"'))r.h=`<div class="mlist" style="margin-bottom:12px">${opt()}</div>`+r.h}catch(e){}return r}}
-window.SP={on,feat,mgr,api:API,names:SPN,load,menuHtml:opt,st:()=>D,reset:()=>{D=fresh()},preview:{cost:pvCost,check:pvCheck},parseTable};
+window.SP={on,feat,mgr,api:API,fn:fnSafe,names:SPN,load,menuHtml:opt,st:()=>D,reset:()=>{D=fresh()},preview:{cost:pvCost,check:pvCheck},parseTable};
 window.addEventListener('online',()=>{try{D.off=0;if(on()&&isBk())load(1)}catch(e){}});
 document.addEventListener('visibilitychange',()=>{try{if(!document.hidden&&on()&&isBk()){load(1);if(D.tab==='mail'&&mgr())gmStatus()}}catch(e){}});
 })();

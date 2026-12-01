@@ -34,10 +34,12 @@ const cfgOf = () => C.migCfg(ST.cfg || {});
 const err = (code, reason, message) => { const e = new Error(message); e.code = code; e.reason = reason; return e; };
 const FN = {
   spCust(d) {
+    if (d.op === 'delAll') { const L = Object.values(ST.c).filter((c) => !c.off); L.forEach((c) => { c.off = true; c.offAt = Date.now(); c.offB = 'b_' + d.reqId; }); return { ok: true, n: L.length, batch: 'b_' + d.reqId }; }
+    if (d.op === 'undel') { const L = Object.values(ST.c).filter((c) => c.off && (d.id ? ST.c[d.id] === c : c.offB === d.batch)); L.forEach((c) => { c.off = false; delete c.offB; }); return { ok: true, n: L.length }; }
     if (d.op === 'add') { const id = 'c_' + d.reqId; if (!ST.c[id]) ST.c[id] = { n: d.n, ph: d.ph || '', em: d.em || '', noMail: false, at: Date.now(), by: 'mgr' }; return { ok: true, id }; }
     const c = ST.c[d.id]; if (!c || c.off) throw err(404, 'no-cust', 'הלקוח לא נמצא');
     if (d.op === 'set') { ['n', 'ph', 'em'].forEach((k) => { if (d[k] !== undefined) c[k] = d[k]; }); return { ok: true, id: d.id }; }
-    if (d.op === 'del') { if (Object.values(ST.p).some((p) => p.c === d.id)) throw err(400, 'has-packs', 'לא ניתן למחוק לקוח שיש לו חבילות'); c.off = true; return { ok: true, id: d.id }; }
+    if (d.op === 'del') { c.off = true; c.offAt = Date.now(); return { ok: true, id: d.id }; } // 2.12: מחיקה רכה גם עם חבילות
     throw err(400, 'bad-op', 'פעולה לא מוכרת');
   },
   spLoad(d) {
@@ -63,9 +65,10 @@ const FN = {
     return { ok: true, id: 'r_' + d.reqId, cost, bal, low };
   },
   spVoid(d) { const l = ST.l[d.l]; if (!l || l.k !== 'use') throw err(400, 'not-use', 'לא ניתן לבטל'); if (l.void) throw err(400, 'already-void', 'כבר בוטל'); l.void = true; ST.p[l.p].bal += l.cost; return { ok: true, id: 'r_' + d.reqId, cost: l.cost, bal: ST.p[l.p].bal }; },
-  spAdj(d) { const p = ST.p[d.p]; if (d.to) { if (d.to === p.c) throw err(400, 'same-cust', 'בחר לקוח אחר'); p.c = d.to; } return { ok: true, id: 'r_' + d.reqId, bal: p.bal, c: p.c }; },
+  spAdj(d) { const p = ST.p[d.p]; if (d.start) { p.start = d.start; p.exp = C.addYears(d.start, 5); return { ok: true, id: 'r_' + d.reqId, bal: p.bal, c: p.c, start: p.start, exp: p.exp }; } if (d.to) { if (d.to === p.c) throw err(400, 'same-cust', 'בחר לקוח אחר'); p.c = d.to; } return { ok: true, id: 'r_' + d.reqId, bal: p.bal, c: p.c }; },
   spCfgSet(d) { const cur = cfgOf(); ST.cfg = { types: d.types || cur.types, items: d.items || cur.items, mig: 27 }; return { ok: true, keys: Object.keys(d) }; },
   spImport(d) { let added = 0; d.rows.slice(1).forEach((r) => { if (r[0]) { ST.c['i_' + d.reqId + '_' + added] = { n: r[0], ph: r[1] || '', em: r[2] || '', at: Date.now() }; added++; } }); return { ok: true, added, made: 0, skipped: 0, err: [] }; },
+  spLogo(d) { ST.logo = d.op === 'set' ? d : null; return { ok: true, brand: { name: 'ספיישל פרינט', logoPath: d.op === 'set' ? 'b/spb/brand/logo' : '', updatedAt: Date.now() } }; },
   spLink(d) { return { ok: true, url: 'https://europe-west1-demo.cloudfunctions.net/spCard?t=' + 'T'.repeat(43), n: 1 }; },
 };
 // Firestore REST
@@ -81,6 +84,7 @@ async function route(page) {
       if (/\/documents\/b\/spb\/spcfg\/main$/.test(u.pathname)) return ST.cfg ? rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(docOf(`b/${BIZ}/spcfg/main`, ST.cfg)) }) : rt.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 404, message: 'NOT_FOUND' } }) });
       if (/\/documents\/b$/.test(u.pathname)) return rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ documents: [docOf('b/spb', { name: 'ספיישל פרינט', status: 'active', dataRoot: 'b', features: { sp: true } }), docOf('b/other', { name: 'עסק אחר', status: 'active', dataRoot: 'b', features: {} })] }) });
     }
+    if (u.port === '9199' && /brand%2Flogo|brand\/logo/.test(u.pathname + u.search) && ST.logo) return rt.fulfill({ status: 200, contentType: ST.logo.type, body: Buffer.from(ST.logo.img, 'base64') });
     const f = u.port === '5001' && u.pathname.match(/\/(sp[A-Za-z]+)$/);
     if (f && FN[f[1]]) {
       let d = {}; try { d = JSON.parse(rt.request().postData() || '{}').data || {}; } catch (e) { /* */ }
@@ -175,8 +179,9 @@ const TABS = ['home', 'cust', 'packs', 'types', 'print', 'log', 'stats', 'bak'];
     cmp[t] = await diff(page, a, b, path.join(shots, 'diff-' + String(i + 1).padStart(2, '0') + '-' + t + '.png'));
   }
   fs.writeFileSync(path.join(shots, 'השוואה.json'), JSON.stringify(cmp, null, 1));
-  check('8א השוואה ויזואלית לקובץ המקורי: 0% פיקסלים שונים בכל לשונית חוץ מגיבוי (שם השינויים המכוונים)', Object.entries(cmp).every(([k, x]) => k === 'bak' || x.pct === 0), Object.fromEntries(Object.entries(cmp).map(([k, v]) => [k, v.pct])));
-  const same = (t) => { const a = f.evaluate((k) => { tab = k; render(); return document.getElementById('app').innerText.replace(/\s+/g, ' '); }, t), b = og.evaluate((k) => { tab = k; render(); return document.getElementById('app').innerText.replace(/\s+/g, ' '); }, t); return Promise.all([a, b]); };
+  // 2.12.2026 (משוב בעל העסק): שינויים מכוונים גם בניהול (כרטיס "לוגו העסק" למנהל) ובחבילות (שינוי תאריך רכישה למנהל)
+  check('8א השוואה ויזואלית לקובץ המקורי: 0% פיקסלים שונים בכל לשונית חוץ מגיבוי, ניהול וחבילות (שם השינויים המכוונים)', Object.entries(cmp).every(([k, x]) => ['bak', 'types', 'packs'].includes(k) || x.pct === 0), Object.fromEntries(Object.entries(cmp).map(([k, v]) => [k, v.pct])));
+  const same = (t) => { const a = f.evaluate((k) => { tab = k; render(); document.querySelectorAll('[data-pst]').forEach((x) => x.closest('.acts').remove()); return document.getElementById('app').innerText.replace(/\s+/g, ' '); }, t), b = og.evaluate((k) => { tab = k; render(); return document.getElementById('app').innerText.replace(/\s+/g, ' '); }, t); return Promise.all([a, b]); };
   for (const t of ['home', 'packs', 'print', 'stats']) { const [a, b] = await same(t); check('8 טקסט זהה לקובץ המקורי (אותם נתונים): ' + t, a === b, a === b ? cmp[t] : { app: a.slice(0, 200), orig: b.slice(0, 200) }); }
   const css = await Promise.all([f.evaluate(() => document.querySelector('style').textContent), og.evaluate(() => document.querySelector('style').textContent)]);
   check('9 ה-CSS של הקובץ ללא שינוי', css[0] === css[1]);
@@ -212,8 +217,33 @@ const TABS = ['home', 'cust', 'packs', 'types', 'print', 'log', 'stats', 'bak'];
   check('16 הוספת פריט → spCfgSet עם כל הפריטים והסוגים (כולל papers)', cs && cs[1].items.some((i) => i.name === 'פריט בדיקה' && i.price === 2.5) && Array.isArray(cs[1].types.basic.papers) && cs[1].types.basic.papers.length === 9, cs && Object.keys(cs[1]));
   await go('cust'); await f.click('[data-a=plink] >> nth=0'); await page.waitForTimeout(700);
   check('17 קישור לאזור אישי → spLink make (קישור השרת)', ST.calls.some(([n, d]) => n === 'spLink' && d.op === 'make'));
-  await go('bak'); await f.click('[data-a=wipe]'); await page.waitForTimeout(300);
-  check('18 "מחיקת כל הנתונים" לא מוחקת (אין פעולה כזו בשרת)', /לא נמחק דבר/.test(await toasts(f)) && Object.keys(ST.c).length >= 4);
+  // ---------- 2.12.2026: מחיקה רכה ושחזור, תאריך רכישה, לוגו, שליחת דו"ח כקובץ ----------
+  const dlg = []; page.on('dialog', (d) => { dlg.push(d.message()); d.accept().catch(() => {}); });
+  await go('packs'); await f.fill('[data-pst=p1]', '2026-06-15'); await f.click('[data-a=chstart][data-id=p1]'); await page.waitForTimeout(800);
+  const stc = ST.calls.filter(([n, d]) => n === 'spAdj' && d.start).pop();
+  check('25 שינוי תאריך רכישה (מנהל) → spAdj {p,start} עם אישור; התוקף החדש מוצג', stc && stc[1].p === 'p1' && stc[1].start === '2026-06-15' && stc[1].reqId && /2031-06-15/.test(await f.evaluate(() => document.getElementById('app').innerText)) && dlg.some((m) => /תאריך הרכישה/.test(m)), stc);
+  dlg.length = 0;
+  await go('cust'); await f.click('[data-a=delC][data-id=c2]'); await page.waitForTimeout(800);
+  check('26 מחיקת לקוח עם חבילות: אישור כפול → spCust del; הלקוח וחבילותיו מוסתרים', dlg.length === 2 && ST.c.c2.off === true && !(await f.evaluate(() => S.cust.some((c) => c.id === 'c2') || S.packs.some((p) => p.custId === 'c2'))) && ST.p.p2.bal === 30000, dlg);
+  await go('bak'); await f.click('[data-a=undel][data-id=c2]'); await page.waitForTimeout(800);
+  check('27 שחזור לקוח שנמחק → spCust undel; חוזר עם החבילה', ST.c.c2.off === false && await f.evaluate(() => S.packs.some((p) => p.custId === 'c2')));
+  dlg.length = 0; const nC = Object.values(ST.c).filter((c) => !c.off).length;
+  await go('bak'); await f.click('[data-a=wipe]'); await page.waitForTimeout(800);
+  const da = ST.calls.filter(([n, d]) => n === 'spCust' && d.op === 'delAll').pop();
+  check('18 "מחק את כל הלקוחות": אישור כפול → spCust delAll (מחיקה רכה); החבילות נשארות בשרת; רשימת שחזור', dlg.length === 2 && da && da[1].sure === 'all' && Object.values(ST.c).every((c) => c.off) && Object.keys(ST.p).length >= 4 && await f.evaluate(() => S.cust.length === 0 && !!document.querySelector('[data-a=undelAll]')), { dlg, n: nC });
+  await f.click('[data-a=undelAll]'); await page.waitForTimeout(800);
+  check('18ב שחזור כל הלקוחות שנמחקו יחד → spCust undel {batch}', Object.values(ST.c).filter((c) => !c.off).length === nC && await f.evaluate((n) => S.cust.length === n, nC));
+  await go('types');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await f.setInputFiles('#lgf', { name: 'logo.png', mimeType: 'image/png', buffer: png }); await page.waitForTimeout(2500);
+  const lg = await f.evaluate(() => ({ bg: document.querySelector('header .logo').style.background, card: /לוגו העסק/.test(document.getElementById('app').innerText) }));
+  check('28 לוגו העסק (מנהל, לשונית ניהול) → spLogo set (PNG); הלוגו מוצג בכותרת במקום העיגול', ST.logo && ST.logo.type === 'image/png' && /blob:/.test(lg.bg) && lg.card, lg);
+  await go('cust'); await f.click('[data-a=rep] >> nth=0'); await page.waitForTimeout(500);
+  await page.evaluate(() => { window.__sh = null; window.Capacitor = { isNativePlatform: () => true, Plugins: { Filesystem: { writeFile: async (a) => ({ uri: 'file:///cache/' + a.path }) }, Share: { share: async (a) => { window.__sh = a; } } } }; });
+  await f.click('[data-a=sendm]'); await page.waitForTimeout(6000);
+  const sh = await page.evaluate(() => window.__sh);
+  await page.evaluate(() => { delete window.Capacitor; }); await go('bak');
+  check('29 שליחת דו"ח במייל בטלפון: ה-PDF משותף דרך חלון השיתוף (קובץ + טקסט), לא Gmail באתר', sh && Array.isArray(sh.files) && /\.pdf$/.test(sh.files[0]) && /דו״ח/.test(sh.title) && sh.text.length > 10, sh);
   const acct = await f.evaluate(() => document.getElementById('app').innerText.includes('התנתקות'));
   check('19 התנתקות זמינה (לשונית גיבוי)', acct);
   const back = { r1: await page.evaluate(() => goBack()), tab: await f.evaluate(() => tab) };

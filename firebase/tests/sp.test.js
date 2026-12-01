@@ -128,7 +128,12 @@ describe('ספיישל פרינט – לקוחות והגדרות', () => {
     assert.ok((await call('spCust', MGR, { op: 'set', id: a.r.id, noMail: true })).ok);
     assert.equal((await get(`b/${A}/spc/${a.r.id}`)).noMail, true);
     const pk = await sell();
-    assert.equal((await call('spCust', MGR, { op: 'del', id: pk.c })).reason, 'has-packs');
+    // 2.12.2026: מחיקה רכה גם ללקוח עם חבילות – החבילה והיומן לא משתנים
+    const pk0 = await get(`b/${A}/spp/${pk.p}`), nl0 = await count(`b/${A}/spl`);
+    assert.ok((await call('spCust', MGR, { op: 'del', id: pk.c })).ok);
+    assert.deepEqual(await get(`b/${A}/spp/${pk.p}`), pk0);
+    assert.equal(await count(`b/${A}/spl`), nl0);
+    assert.equal((await get(`b/${A}/spc/${pk.c}`)).off, true);
     assert.ok((await call('spCust', MGR, { op: 'del', id: a.r.id })).ok);
     const del = await get(`b/${A}/spc/${a.r.id}`);
     assert.equal(del.off, true); assert.equal(del.n, 'שרה', 'מחיקה רכה – הרשומה נשארת');
@@ -455,5 +460,104 @@ describe('ספיישל פרינט – תמחור חדש (print-cards_17)', () =>
     assert.ok((await call('spCfgSet', MGR, { types, items: M.items })).ok);
     const cfg = await get(`b/${A}/spcfg/main`);
     assert.equal(cfg.mig, 27); assert.equal(cfg.types.ads.c, 0.75); assert.equal(cfg.types.ads.a3c, 0.95);
+  });
+});
+
+// ---------------- 2.12.2026 (משוב בעל העסק): מחיקה רכה ושחזור, "מחיקת כל הלקוחות", שינוי תאריך רכישה ----------------
+describe('ספיישל פרינט – מחיקה רכה ושחזור (2.12)', () => {
+  it('undel: לקוח שנמחק חוזר עם החבילות שלו; עובד נחסם; לקוח פעיל – no-cust', async () => {
+    const pk = await sell();
+    assert.ok((await call('spCust', MGR, { op: 'del', id: pk.c })).ok);
+    assert.equal((await call('spCust', EMP, { op: 'undel', id: pk.c })).reason, 'not-manager');
+    const u = await call('spCust', MGR, { op: 'undel', id: pk.c });
+    assert.ok(u.ok, JSON.stringify(u));
+    const c = await get(`b/${A}/spc/${pk.c}`);
+    assert.equal(c.off, false); assert.equal(c.unBy, MGR); assert.equal(c.offB, undefined);
+    assert.equal((await call('spCust', MGR, { op: 'undel', id: pk.c })).reason, 'no-cust');
+    assert.equal((await call('spCust', MGR, { op: 'undel', id: pk.c, batch: 'b_xxxxxxxxxx' })).reason, 'bad-input');
+    assert.ok((await print(pk.p)).ok, 'אחרי שחזור – החבילה פעילה כרגיל');
+  });
+  it('delAll: מנהל בלבד, דורש sure, מסמן קבוצה; לא נוגע בחבילות וביומן ובעסק אחר; שחזור הקבוצה מחזיר רק אותה', async () => {
+    const p1 = await sell(), p2 = await sell();
+    const solo = await call('spCust', MGR, { op: 'add', n: 'נמחק קודם', reqId: rid() });
+    assert.ok((await call('spCust', MGR, { op: 'del', id: solo.r.id })).ok);
+    await put(`b/${B}/spc/cb`, { n: 'לקוח של B', at: 1, by: MB });
+    const spp0 = await count(`b/${A}/spp`), spl0 = await count(`b/${A}/spl`), b1 = await get(`b/${A}/spp/${p1.p}`);
+    assert.equal((await call('spCust', EMP, { op: 'delAll', sure: 'all', reqId: rid() })).reason, 'not-manager');
+    assert.equal((await call('spCust', MGR, { op: 'delAll', reqId: rid() })).reason, 'not-sure');
+    const d = await call('spCust', MGR, { op: 'delAll', sure: 'all', reqId: rid() });
+    assert.ok(d.ok, JSON.stringify(d)); assert.equal(d.r.n, 2);
+    for (const id of [p1.c, p2.c]) { const c = await get(`b/${A}/spc/${id}`); assert.equal(c.off, true); assert.equal(c.offB, d.r.batch); }
+    assert.equal(await count(`b/${A}/spp`), spp0); assert.equal(await count(`b/${A}/spl`), spl0);
+    assert.deepEqual(await get(`b/${A}/spp/${p1.p}`), b1);
+    assert.equal((await get(`b/${B}/spc/cb`)).off, undefined, 'עסק אחר לא נפגע');
+    const again = await call('spCust', MGR, { op: 'delAll', sure: 'all', reqId: rid() });
+    assert.equal(again.r.n, 0);
+    const u = await call('spCust', MGR, { op: 'undel', batch: d.r.batch });
+    assert.ok(u.ok); assert.equal(u.r.n, 2);
+    assert.equal((await get(`b/${A}/spc/${p1.c}`)).off, false);
+    assert.equal((await get(`b/${A}/spc/${solo.r.id}`)).off, true, 'מי שנמחק לפני כן – לא חוזר עם הקבוצה');
+  });
+});
+
+describe('ספיישל פרינט – שינוי תאריך רכישה (2.12)', () => {
+  it('מנהל: התוקף מחושב מחדש (5 שנים), יתרה ומחיר לא משתנים, נרשם ביומן, אותו reqId = פעם אחת, בלי מייל', async () => {
+    const pk = await sell();
+    await print(pk.p);
+    const before = await get(`b/${A}/spp/${pk.p}`);
+    await put(`b/${A}/spp/${pk.p}`, Object.assign({}, before, { nt: { e30: true, e7: 'skip', low: true } }));
+    HOOK = [];
+    const r = rid();
+    const x = await call('spAdj', MGR, { p: pk.p, start: '2026-06-15', note: 'תיקון תאריך', reqId: r }, { now: NOW });
+    assert.ok(x.ok, JSON.stringify(x));
+    const after = await get(`b/${A}/spp/${pk.p}`);
+    assert.equal(after.start, '2026-06-15'); assert.equal(after.exp, C.addYears('2026-06-15', C.YEARS));
+    assert.equal(after.bal, before.bal); assert.equal(after.price, before.price); assert.equal(after.c, before.c);
+    assert.deepEqual(after.nt, { low: true }, 'רק התזכורות על תפוגה מתאפסות');
+    const l = await get(`b/${A}/spl/r_${r}`);
+    assert.equal(l.k, 'adj'); assert.equal(l.amt, 0); assert.equal(l.start, '2026-06-15'); assert.equal(l.start0, '2026-11-01'); assert.equal(l.exp0, before.exp); assert.equal(l.bal, before.bal);
+    assert.equal(HOOK.length, 0, 'בלי מייל ללקוח');
+    const dup = await call('spAdj', MGR, { p: pk.p, start: '2026-06-15', reqId: r }, { now: NOW });
+    assert.ok(dup.ok && dup.r.dup);
+    assert.equal((await call('spAdj', MGR, { p: pk.p, start: '2026-06-16', reqId: r }, { now: NOW })).reason, 'reqid-reused');
+    assert.equal((await call('spAdj', MGR, { p: pk.p, start: '2026-06-15', reqId: rid() }, { now: NOW })).reason, 'same-start');
+  });
+  it('חסום: עובד, תאריך לא תקין / עתידי מדי / שהתוקף שלו כבר עבר, חבילה שפגה ונמחקה, שילוב עם תיקון יתרה', async () => {
+    const pk = await sell();
+    assert.equal((await call('spAdj', EMP, { p: pk.p, start: '2026-06-15', reqId: rid() }, { now: NOW })).reason, 'not-manager');
+    assert.equal((await call('spAdj', MGR, { p: pk.p, start: '15/06/2026', reqId: rid() }, { now: NOW })).reason, 'bad-start');
+    assert.equal((await call('spAdj', MGR, { p: pk.p, start: '2028-01-01', reqId: rid() }, { now: NOW })).reason, 'bad-start');
+    assert.equal((await call('spAdj', MGR, { p: pk.p, start: '2020-01-01', reqId: rid() }, { now: NOW })).reason, 'start-expired');
+    assert.equal((await call('spAdj', MGR, { p: pk.p, start: '2026-06-15', delta: 5, note: 'x', reqId: rid() }, { now: NOW })).reason, 'bad-input');
+    assert.equal((await call('spAdj', MGR, { p: 'nope', start: '2026-06-15', reqId: rid() }, { now: NOW })).reason, 'no-pack');
+    // חבילה שפג תוקפה: היתרה נמחקת (כמו בכל פעולה) והשינוי נחסם
+    const old = await sell('basic', { start: '2021-11-01' });
+    const r = await call('spAdj', MGR, { p: old.p, start: '2026-06-15', reqId: rid() }, { now: NOW });
+    assert.equal(r.reason, 'wiped');
+    const o2 = await get(`b/${A}/spp/${old.p}`);
+    assert.equal(o2.start, '2021-11-01'); assert.equal(o2.bal, 0); assert.ok(o2.wiped > 0);
+  });
+});
+
+describe('ספיישל פרינט – לוגו העסק spLogo (2.12)', () => {
+  const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
+  const BUCKET = (JSON.parse(process.env.FIREBASE_CONFIG || '{}').storageBucket) || `${H.PROJECT_ID}.appspot.com`;
+  const logo = async (uid, data) => { try { return { ok: true, r: await require('../functions/sp-ops.js')._core.call.spLogo({ bucket: BUCKET })(req(uid, data)) }; } catch (e) { return { ok: false, reason: e.details && e.details.reason }; } };
+  it('מנהל: הלוגו נשמר בנתיב המיתוג, brand.logoPath מתעדכן ושאר המיתוג נשמר; audit; clear; עובד וקובץ לא תקין – נחסמים', async () => {
+    await prep((d) => d.doc('b/' + A).update({ brand: { name: 'ספיישל', colors: { acc: '#112233' }, theme: 'b', base: 'dark-gold', logoPath: '' } }));
+    assert.equal((await logo(EMP, { op: 'set', type: 'image/png', img: PNG.toString('base64') })).reason, 'not-manager');
+    assert.equal((await logo(MGR, { op: 'set', type: 'image/gif', img: PNG.toString('base64') })).reason, 'bad-logo');
+    assert.equal((await logo(MGR, { op: 'set', type: 'image/png', img: Buffer.from('<svg/>').toString('base64') })).reason, 'bad-logo');
+    assert.equal((await logo(MGR, { op: 'set', type: 'image/png', img: PNG.toString('base64'), path: 'x' })).reason, 'bad-input');
+    assert.equal((await logo(MOFF, { op: 'clear' })).reason, 'feature-off');
+    const r = await logo(MGR, { op: 'set', type: 'image/png', img: PNG.toString('base64') });
+    assert.ok(r.ok, JSON.stringify(r));
+    const b = (await get('b/' + A)).brand;
+    assert.equal(b.logoPath, `b/${A}/brand/logo`); assert.equal(b.name, 'ספיישל'); assert.deepEqual(b.colors, { acc: '#112233' }); assert.equal(b.theme, 'b'); assert.equal(b.updatedBy, MGR);
+    const [buf] = await require(require.resolve('firebase-admin/storage', { paths: [require('path').join(__dirname, '../functions')] })).getStorage().bucket(BUCKET).file(`b/${A}/brand/logo`).download();
+    assert.ok(buf.equals(PNG));
+    assert.ok(await count(`b/${A}/audit`, ['act', 'spLogo']) >= 1);
+    assert.ok((await logo(MGR, { op: 'clear' })).ok);
+    assert.equal((await get('b/' + A)).brand.logoPath, '');
   });
 });
