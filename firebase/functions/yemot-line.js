@@ -666,6 +666,8 @@ async function lineState(request) {
   const engine = voice.configuredEngine();
   const vInfo = { engine, preview: engine === 'elevenlabs' ? 'voice' : 'phone' };
   if (mgr && engine === 'elevenlabs') { try { vInfo.quota = await voice.quotaView(); } catch (e) { vInfo.quota = null; } }
+  // משימה 2026-11-30: מכסת "שמע קודם" של המשתמש (לכפתור "כמה נשאר") – לכל עובד ומנהל
+  if (engine === 'elevenlabs') { try { vInfo.previewQuota = await voice.previewQuotaView(who.uid); } catch (e) { vInfo.previewQuota = null; } }
   return {
     voice: vInfo, layout,
     ok: true, role: who.role, slots, lexicon: lx.exists && typeof lx.get('text') === 'string' ? lx.get('text') : '',
@@ -693,7 +695,7 @@ async function previewItem(request) {
   const spoken = applyLexicon(clean, await loadLexicon(T.tdb()));
   try {
     const r = await voice.preview(spoken, who.uid);
-    return { ok: true, mime: r.mime, data: r.data, cached: r.cached, spoken };
+    return { ok: true, mime: r.mime, data: r.data, cached: r.cached, spoken, parts: r.parts, newParts: r.newParts };
   } catch (e) {
     if (e instanceof voice.VoiceError) throw voice.toHttps(e, who.role === 'manager');
     throw e;

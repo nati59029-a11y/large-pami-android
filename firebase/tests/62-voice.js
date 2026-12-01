@@ -344,6 +344,95 @@ describe('שלב 9: הקול המשוכפל (ElevenLabs) – מנוע, גבול 
     assert.deepEqual([q.result.voice.quota.previewUsed, q.result.voice.quota.previewLimit], [28, 30]);
   });
 
+  // ---------------- משימה 2026-11-30: הקלטה לפי משפטים, וכפתור "כמה נשאר?" ----------------
+  const S1 = 'המבצע היומי להיום בלבד! מארז שתי תבניות שחור זהב ענק בשתים עשרה שקל ותשעים אגורות!';
+  const S2 = 'מארז שתי תבניות שחור זהב גדול בתשעה שקלים ותשעים אגורות בלבד, עד גמר המלאי.';
+  const S3 = 'מחכים לכם בלארג פעמי, יהודה הנשיא שתיים, עד השעה עשר בלילה. כל הקודם זוכה.';
+  it('שמע קודם לפי משפטים: שינוי מילה מקליט מחדש רק את המשפט שלה, ונספר במכסה רק הוא; שליחה של אותו נוסח – בלי פנייה', async () => {
+    const V = require('../functions/lib/voice')._test;
+    assert.deepEqual(V.segments([S1, S2, S3].join(' ')), [S1, S2, S3]);
+    const a = await core(LINE, 'previewItem', 'u_emp', { text: [S1, S2, S3].join(' ') });
+    assert.equal(a.status, 'OK', a.text);
+    assert.deepEqual([a.result.parts, a.result.newParts], [3, 3]);
+    assert.equal(E.state.requests.length, 3);
+    assert.deepEqual(E.state.requests.map((r) => r.body.text).sort(), [S1, S2, S3].sort());
+    const audio = Buffer.from(a.result.data, 'base64');
+    assert.ok(Buffer.compare(audio, V.joinMp3([S1, S2, S3].map(E.fakeAudio))) === 0, 'השמע = חיבור המשפטים לפי הסדר');
+    const d1 = await readDoc(env, 'voice_usage/p-u_emp');
+    assert.deepEqual([d1.count, d1.chars], [1, S1.length + S2.length + S3.length]);
+    // שינוי מילה במשפט האמצעי
+    const S2b = S2.replace('גדול', 'בינוני');
+    const b = await core(LINE, 'previewItem', 'u_emp', { text: [S1, S2b, S3].join(' ') });
+    assert.equal(b.status, 'OK', b.text);
+    assert.deepEqual([b.result.parts, b.result.newParts], [3, 1]);
+    assert.equal(E.state.requests.length, 4);
+    assert.equal(E.state.requests[3].body.text, S2b, 'רק המשפט שהשתנה נשלח לשירות');
+    const d2 = await readDoc(env, 'voice_usage/p-u_emp');
+    assert.deepEqual([d2.count, d2.chars], [2, d1.chars + S2b.length]);
+    assert.equal((await readDoc(env, `voice_usage/m-${MONTH()}`)).previewChars, d2.chars);
+    // שליחה לקו של הנוסח החדש – מהשמירה, בלי פנייה נוספת ובלי חיוב
+    const sent = await core(LINE, 'publishItem', 'u_emp', item('recipes', { text: [S1, S2b, S3].join(' ') }));
+    assert.equal(sent.status, 'OK', sent.text);
+    assert.equal(E.state.requests.length, 4);
+    // החזרה למשפט הקודם – כל המשפטים כבר שמורים
+    const c = await core(LINE, 'previewItem', 'u_emp', { text: [S1, S2, S3].join(' ') });
+    assert.equal(c.result.cached, true);
+    assert.equal(E.state.requests.length, 4);
+  });
+
+  it('לפי משפטים: חיבור הקטעים משאיר תגית ID3 רק לראשון; משפטים קצרים מצורפים; כשל באמצע – מוחזרים רק תווים שלא נשלחו', async () => {
+    const V = require('../functions/lib/voice')._test;
+    const id3 = (n) => Buffer.concat([Buffer.from('ID3\x04\x00\x00\x00\x00\x00\x02', 'latin1'), Buffer.alloc(2, 9), Buffer.alloc(n, n)]);
+    const j = V.joinMp3([id3(3), id3(4)]);
+    assert.equal(j.length, 15 + 4);
+    assert.deepEqual(V.segments('שלום. כן. לא! ' + S1), ['שלום. כן. לא! ' + S1]);
+    assert.deepEqual(V.segments(S1 + ' קצר.'), [S1 + ' קצר.']);
+    assert.equal(V.segments('א'.repeat(70) + '. ').length, 1);
+    // 4 משפטים, השירות נכשל (500): שני הראשונים נשלחו (במקביל) ונספרים; השניים האחרים לא נשלחו ומוחזרים
+    const S4 = 'משפט רביעי לבדיקת כשל באמצע ההקלטה, עם מספיק מילים כדי לעבור שישים תווים.';
+    E.setMode('http500');
+    const f = await core(LINE, 'previewItem', 'u_mgr', { text: [S1, S2, S3, S4].join(' ') });
+    assert.equal(f.error.details.reason, 'voice-unavailable', f.text);
+    assert.equal(E.state.requests.length, 2);
+    const sentChars = E.state.requests.reduce((a, r) => a + r.body.text.length, 0);
+    const d = await readDoc(env, 'voice_usage/p-u_mgr');
+    assert.deepEqual([d.count, d.chars], [1, sentChars]);
+    assert.equal((await readDoc(env, `voice_usage/m-${MONTH()}`)).previewChars, sentChars);
+  });
+
+  it('לפי משפטים: משפט שחוזר פעמיים נשלח ונספר פעם אחת; נגמר הזמן הכולל – הקטעים שלא נשלחו מוחזרים במלואם', async () => {
+    const V = require('../functions/lib/voice')._test;
+    const t = [S1, S2, S1].join(' ');
+    const a = await core(LINE, 'previewItem', 'u_emp', { text: t });
+    assert.equal(a.status, 'OK', a.text);
+    assert.equal(E.state.requests.length, 2);
+    assert.ok(Buffer.compare(Buffer.from(a.result.data, 'base64'), V.joinMp3([S1, S2, S1].map(E.fakeAudio))) === 0);
+    assert.equal((await readDoc(env, 'voice_usage/p-u_emp')).chars, S1.length + S2.length);
+    V.setSegBudget(-1);
+    try {
+      const f = await core(LINE, 'previewItem', 'u_mgr', { text: [S2, S3].join(' ') + ' שונה ' + rid() + '.' });
+      assert.equal(f.error.details.reason, 'voice-unavailable', f.text);
+    } finally { V.setSegBudget(40000); }
+    assert.equal(E.state.requests.length, 2, 'לא נשלח כלום');
+    const d = await readDoc(env, 'voice_usage/p-u_mgr');
+    assert.deepEqual([d.count, d.chars], [0, 0]);
+  });
+
+  it('כפתור "כמה נשאר?": getLineState מחזיר לכל עובד את מכסת היום שלו ואת התת-תקרה החודשית; החבילה הכוללת – רק למנהל', async () => {
+    await core(LINE, 'previewItem', 'u_emp', { text: 'שלום ' + rid() });
+    const e = await core(LINE, 'lineState', 'u_emp', {});
+    assert.equal(e.status, 'OK', e.text);
+    const q = e.result.voice.previewQuota;
+    assert.deepEqual([q.dayCount, q.dayCountLimit, q.dayCharsLimit, q.monthCharsLimit], [1, 30, 3000, 10000]);
+    assert.ok(q.dayChars > 0 && q.monthChars === q.dayChars);
+    assert.equal(e.result.voice.quota, undefined, 'עובד לא רואה את החבילה הכוללת');
+    const m = await core(LINE, 'lineState', 'u_mgr', {});
+    assert.deepEqual([m.result.voice.previewQuota.dayCount, m.result.voice.previewQuota.monthChars], [0, q.monthChars]);
+    assert.ok(m.result.voice.quota && m.result.voice.quota.limit === 36000);
+    const off = await core(LINE, 'lineState', 'u_emp', {}, { VOICE_ENGINE: 'yemot-tts' });
+    assert.equal(off.result.voice.previewQuota, undefined);
+  });
+
   it('אותו נוסח בקול אחר: מבצע שבקו בקול הממוחשב מוקרא מחדש בקול המשוכפל; אותו נוסח באותו קול – בלי פנייה', async () => {
     const key = 'pk_eng_' + rid(), text = 'מבצע זהה ' + rid();
     const t = await core(PROMO, 'sendPromo', 'u_mgr', promo({ promoKey: key, text, engine: 'tts' }));

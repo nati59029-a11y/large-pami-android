@@ -63,7 +63,7 @@ window.ypVoice=async text=>{ // הקול האמיתי מהשרת. כל כשל = 
   let j=null;try{j=await r.json()}catch(e){}
   if(!r.ok||!j||j.error||!j.result||typeof j.result.data!=='string'){const er=(j&&j.error)||{};return{ok:false,reason:(er.details&&er.details.reason)||'error',message:he(er.message)?er.message:''}}
   const bin=atob(j.result.data),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
-  return{ok:true,url:URL.createObjectURL(new Blob([u8],{type:j.result.mime||'audio/mpeg'})),cached:!!j.result.cached}
+  return{ok:true,url:URL.createObjectURL(new Blob([u8],{type:j.result.mime||'audio/mpeg'})),cached:!!j.result.cached,parts:j.result.parts|0,newParts:j.result.newParts|0}
  }catch(e){return{ok:false,reason:e&&e.name==='AbortError'?'timeout':'offline',message:''}}
  finally{clearTimeout(tm)}};
 window.ypSpeak=async(text,opts)=>{
@@ -80,7 +80,7 @@ window.ypSpeak=async(text,opts)=>{
   u.onend=end;u.onerror=end;SPEAKING=true;speechSynthesis.speak(u);
   return{ok:true,lexicon:LX.loaded,said}
  }catch(e){SPEAKING=false;return{ok:false,reason:'error',message:'ההשמעה המקדימה נכשלה. אפשר לשלוח, ולהקשיב בקו.'}}};
-window.ypButton=id=>`<button type="button" class="btn g s" data-a="ypPlay" data-t="${esc(id)}">▶ שמע קודם</button><span class="note" data-yp-msg="${esc(id)}" aria-live="polite" style="display:block;margin:4px 0 0">${YP_HINT}</span>`;
+window.ypButton=id=>`<button type="button" class="btn g s" data-a="ypPlay" data-t="${esc(id)}">▶ שמע קודם</button> <button type="button" class="btn g s" data-a="ypQuota" data-t="${esc(id)}">כמה נשאר?</button><span class="note" data-yp-msg="${esc(id)}" aria-live="polite" style="display:block;margin:4px 0 0">${YP_HINT}</span><div data-yp-q="${esc(id)}" hidden style="margin:6px 0 0;padding:8px;border:1px solid var(--line);border-radius:10px"></div>`;
 ACT.ypPlay=async el=>{
  const id=el.dataset.t,box=document.getElementById(id),msg=document.querySelector(`[data-yp-msg="${CSS.escape(id)}"]`);
  const say=(t,bad)=>{if(msg){msg.textContent=t;msg.style.color=bad?'var(--warn)':''}};
@@ -92,7 +92,7 @@ ACT.ypPlay=async el=>{
  const v=await window.ypVoice(box.value);
  if(v.ok){
   try{const a=new Audio(v.url);AUD={a,url:v.url};const end=()=>{if(AUD&&AUD.a===a){URL.revokeObjectURL(v.url);AUD=null;SPEAKING=false;idle()}};
-   a.onended=end;a.onerror=end;SPEAKING=true;await a.play();el.disabled=false;el.textContent='■ עצור';last=YP_REAL;say(YP_REAL);return}
+   a.onended=end;a.onerror=end;SPEAKING=true;await a.play();el.disabled=false;el.textContent='■ עצור';last=YP_REAL+partsNote(v);say(last);return}
   catch(e){window.ypStop()} // ההשמעה בטלפון נכשלה – ממשיכים לקול הטלפון
  }
  // 2. נפילה לקול הטלפון (קירוב). voice-off = הקול האמיתי לא מופעל בשרת – בלי הודעה מיוחדת
@@ -103,6 +103,32 @@ ACT.ypPlay=async el=>{
  if(!r.ok){say(why+r.message,true);return}
  last=why+(ok?YP_NOTE:'המילון לא נטען, ולכן ההשמעה היא בלי מילון ההגייה. '+YP_NOTE);
  el.textContent='■ עצור';say(last,!ok||!!why)};
+// ---------- כפתור "כמה נשאר?" – מכסת ההשמעות בקול האמיתי (משימה 2026-11-30) ----------
+// משימה 2026-11-30: הנוסח נשמר בשרת לפי משפטים. אחרי שינוי מילה מוקלט מחדש רק המשפט שלה.
+function partsNote(v){return v&&v.parts>1&&!v.cached?(v.newParts<v.parts?` (הוקלטו מחדש רק ${v.newParts} מתוך ${v.parts} חלקים)`:''):v&&v.cached?' (מהשמירה – לא נספר במכסה)':''}
+const nf=n=>Number(n||0).toLocaleString('he-IL');
+// מוצג בתוך החלון הפתוח (לא בחלון חדש – כדי לא לאבד את הנוסח שבעריכה). לחיצה שנייה מסתירה.
+ACT.ypQuota=async el=>{
+ const box=document.querySelector(`[data-yp-q="${CSS.escape(el.dataset.t||'')}"]`);if(!box)return;
+ if(!box.hidden){box.hidden=true;return}
+ const show=h=>{box.innerHTML=h;box.hidden=false};
+ el.disabled=true;show('<span class="note">בודק…</span>');
+ try{
+  const t=await tok(),r=await fetch(base()+'/getLineState',{method:'POST',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({data:{slots:[]}})});
+  let j=null;try{j=await r.json()}catch(e){}
+  const v=j&&j.result&&j.result.voice;
+  if(!r.ok||!v){show('<span class="note" style="color:var(--warn)">לא הצלחתי לבדוק את המכסה. נסו שוב.</span>');return}
+  if(v.engine==='elevenlabs'&&!v.previewQuota){show('<span class="note" style="color:var(--warn)">לא הצלחתי לבדוק את המכסה. נסו שוב.</span>');return}
+  if(v.engine!=='elevenlabs'){show('<span class="note">הקול האמיתי לא מופעל כרגע, ולכן "שמע קודם" משמיע בקול הטלפון, בלי מכסה.</span>');return}
+  const q=v.previewQuota,m=v.quota,row=(lbl,used,lim)=>`<div class="row" style="justify-content:space-between;gap:8px;margin:2px 0"><span>${esc(lbl)}</span><span><b>נשאר ${nf(Math.max(0,lim-used))}</b> <small class="note">(נוצלו ${nf(used)} מתוך ${nf(lim)})</small></span></div>`;
+  show(`<b>כמה נשאר בקול האמיתי</b>
+  ${row('השמעות היום (שלך)',q.dayCount,q.dayCountLimit)}
+  ${row('תווים היום (שלך)',q.dayChars,q.dayCharsLimit)}
+  ${row('תווים החודש (כל ההשמעות)',q.monthChars,q.monthCharsLimit)}
+  ${m?row('חבילה חודשית כוללת (השמעות + שליחות לקו)',m.used,m.limit):''}
+  <p class="note" style="margin:6px 0 0">המכסה היומית מתחדשת בחצות, והחודשית ב-1 לחודש. השמעה חוזרת של אותו נוסח, וחלקים שלא השתנו, לא נספרים.</p>`);
+ }catch(e){show('<span class="note" style="color:var(--warn)">לא הצלחתי לבדוק את המכסה. נסו שוב.</span>')}
+ finally{el.disabled=false}};
 // ---------- "הקול האנושי לא זמין": שתי אפשרויות, בלי מעבר אוטומטי ----------
 let VC=null;
 window.ypIsVoiceErr=e=>!!e&&(e.reason==='voice-unavailable'||e.reason==='voice-quota');
