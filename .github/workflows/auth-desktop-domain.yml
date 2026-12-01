@@ -9,6 +9,10 @@ on:
         description: "להפעיל כניסה בקישור במייל (yes/no)"
         required: true
         default: "no"
+      site_file:
+        description: "קובץ שם האתר: desktop (firebase/desktop-site.txt) או sp (firebase/sp-site.txt)"
+        required: false
+        default: "desktop"
 
 permissions:
   contents: read
@@ -36,7 +40,8 @@ jobs:
           EL: ${{ inputs.enable_email_link }}
         run: |
           pip install -q google-auth requests
-          SITE=$(tr -d ' \r\n' < firebase/desktop-site.txt)
+          F=firebase/desktop-site.txt; [ "${{ inputs.site_file }}" = "sp" ] && F=firebase/sp-site.txt
+          SITE=$(tr -d ' \r\n' < "$F")
           python3 - "$SITE" "$EL" <<'PY'
           import sys, json
           from google.oauth2 import service_account
