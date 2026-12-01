@@ -1220,14 +1220,15 @@ async function setOrderStatus(request) {
     if (pkHold && !(w.role === 'manager' && input.force === true)) throw pre('pick-chg', 'יש שינויים במוצרים שהלקוח עוד לא אישר. התקשרו ללקוח וסמנו "הלקוח אישר את השינויים"');
     let finF = '';
     const forced = () => { if (pkHold) tx.set(logRef(db, id), logData(w, 'pickforce', 'מנהל עקף אישור לקוח לשינויים')); if (finF) tx.set(logRef(db, id), logData(w, 'finforce', finF)); }; // אחרי כל הקריאות (טרנזקציה)
-    // תיקון סבב 1 (ליקוי 3, ord-fin.js): לקוח עסקי בשוטף, הזמנה עם vm ומסמכים פעילים – "נשלח" / "ממתין לתשלום" מ"חדשה"/"בטיפול"/"ממתין לתשלום" לא מפיקים כאן חשבונית;
+    // תיקון סבב 1 (ליקוי 3, ord-fin.js): לקוח עסקי (מ-1.12.2026 גם מיידי), הזמנה עם vm ומסמכים פעילים – "נשלח" / "ממתין לתשלום" מ"חדשה"/"בטיפול"/"ממתין לתשלום" לא מפיקים כאן חשבונית;
     // מסיימים ב"טופל" (תצוגה מקדימה ואישור). מנהל עוקף רק עם force:true (נרשם ביומן). לקוח פרטי / מיידי / מתג כבוי – כמו קודם
-    const finGate = !shp && s.get('vm') && ((st === 'out' && SHIP_FROM.includes(cur)) || (st === 'wait_pay' && ['new', 'work'].includes(cur)));
+    // 1.12.2026 (החלטת בעל העסק): גם לקוח עסקי מיידי; וגם "שולם" → "יצא"/"הושלם" בלי חשבונית (היה מפיק חשבונית מס קבלה) – רק דרך "טופל" / מנהל עם force
+    const finGate = !shp && s.get('vm') && ((st === 'out' && SHIP_FROM.includes(cur)) || (st === 'wait_pay' && ['new', 'work'].includes(cur)) || (cur === 'paid' && ['out', 'done'].includes(st) && !s.get('inv')));
     if (finGate) {
       const cid0 = s.get('custId');
       const [c0, a0] = await tx.getAll(db.doc('cust/' + (typeof cid0 === 'string' && ID_RE.test(cid0) ? cid0 : '_')), db.doc('arcfg/main'));
-      const bt = c0.exists && c0.get('wholesale') === true && AC.termsOfCust(c0.data()).b !== 'imm' && a0.exists && a0.get('on') === true;
-      if (bt && !(w.role === 'manager' && input.force === true)) throw pre('use-fin', 'ללקוח עסקי בשוטף מסיימים ב"טופל" – תצוגה מקדימה של החשבונית ואישור');
+      const bt = c0.exists && c0.get('wholesale') === true && a0.exists && a0.get('on') === true;
+      if (bt && !(w.role === 'manager' && input.force === true)) throw pre('use-fin', 'ללקוח עסקי מסיימים ב"טופל" – תצוגה מקדימה של החשבונית ואישור');
       if (bt) finF = 'מנהל עקף "טופל": ' + cur + '→' + st; // נרשם ב-forced(), אחרי כל הקריאות
     }
     if (st === 'out' && SHIP_FROM.includes(cur) && !shp) {

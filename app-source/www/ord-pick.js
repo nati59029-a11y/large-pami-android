@@ -200,7 +200,7 @@ ACT.oxSoSt=el=>{const id=el.dataset.id,st=el.dataset.s;const run=async()=>{el.di
 const PV={};
 const pvMgr=()=>mgr();
 async function pvLoad(id,edit){const P=PV[id]||(PV[id]={});P.busy=1;P.err='';if(cur().v==='oxInvPv')rerender();
- try{const r=await fnCall('orderInvPv',Object.assign({id},edit||{}));P.r=r;P.sent=edit||null;P.dirty=0;P.lines=edit&&edit.lines?edit.lines.map(x=>Object.assign({},x)):r.lines.map((l,i)=>Object.assign({},l,{k:i}));/* תיקון סבב 1: שורה שאופסה נשארת ברשימה (עובד שולח את כל השורות) */P.disc=r.disc||0}
+ try{const r=await fnCall('orderInvPv',Object.assign({id},edit||{}));P.r=r;P.sent=edit||null;P.dirty=0;P.lines=edit&&edit.lines?edit.lines.map(x=>Object.assign({},x)):r.lines.map((l,i)=>Object.assign({},l,{k:i}));{const nw=r.lines.filter(l=>l.k==null&&l.pid);let j=0;P.lines.forEach(l=>{if(l.pid&&l.k==null&&+l.q>0){const s0=nw[j++];if(s0){l.n=s0.n;if(!l.pe)l.p=s0.p}}})}/* סבב 2: מוצר חדש – השם והמחיר מהשרת *//* תיקון סבב 1: שורה שאופסה נשארת ברשימה (עובד שולח את כל השורות) */P.disc=r.disc||0}
  catch(e){P.err=e&&e.message||'התצוגה המקדימה נכשלה'}finally{P.busy=0;if(cur().v==='oxInvPv'&&!document.querySelector('#dlg[open]'))rerender()}}
 const ilsA=a=>ils(a/100);
 V.oxInvPv=id=>{const T='תצוגה מקדימה – חשבונית מס';if(!on())return{t:T,h:'<div class="empty">אין לך הרשאה להזמנות</div>'};
@@ -209,16 +209,17 @@ V.oxInvPv=id=>{const T='תצוגה מקדימה – חשבונית מס';if(!on(
  const P=PV[id];if(!P||(!P.r&&!P.busy&&!P.err)){pvLoad(id);return{t:T,s:'#'+o.no,h:'<div class="empty">מכין תצוגה מקדימה…</div>'}}
  if(!P.r)return{t:T,s:'#'+o.no,h:P.busy?'<div class="empty">מכין תצוגה מקדימה…</div>':`<div class="card"><p class="note" style="color:var(--bad)">${esc(P.err)}</p></div><button type="button" class="btn g w" data-a="oxPvRe" data-id="${esc(id)}">נסה שוב</button><button type="button" class="btn g w" style="margin-top:6px" data-a="oxPvX">חזרה להזמנה</button>`};
  const r=P.r,M=pvMgr(),c=o.cust||{},vmT=r.vm==='ex'?'לפני מע"מ':'כולל מע"מ';
- const lk=l=>!M&&(l.k==null||l.k>=(o.items||[]).length||!(+l.p>0));/* תיקון סבב 1: שורת התאמה/הנחה – נעולה לעובד (גם בשרת) */
+ const lk=l=>!M&&!(l.pid&&l.k==null)&&(l.k==null||l.k>=(o.items||[]).length||!(+l.p>0));/* תיקון סבב 1: שורת התאמה/הנחה – נעולה לעובד (גם בשרת) */
  const row=(l,i)=>lk(l)?`<div class="card" style="margin:6px 0"><div class="row" style="gap:6px;justify-content:space-between"><b style="overflow-wrap:anywhere">${esc(l.n)}</b><span class="note">${n3(+l.q)} × ${ils(+l.p)}</span></div></div>`:`<div class="card" style="margin:6px 0"><div class="row" style="gap:6px;align-items:flex-end;flex-wrap:wrap">
   ${M?`<label class="f grow" style="min-width:140px;margin:0"><span>תיאור</span><input data-i="oxPvF" data-id="${esc(id)}" data-n="${i}" data-k="n" maxlength="120" value="${esc(l.n)}"></label>`:`<b class="grow" style="min-width:120px;overflow-wrap:anywhere">${esc(l.n)}</b>`}
   <label class="f" style="width:84px;margin:0"><span>כמות</span><input data-i="oxPvF" data-id="${esc(id)}" data-n="${i}" data-k="q" inputmode="decimal" value="${esc(l.q)}"></label>
-  ${M?`<label class="f" style="width:96px;margin:0"><span>מחיר (${vmT})</span><input data-i="oxPvF" data-id="${esc(id)}" data-n="${i}" data-k="p" inputmode="decimal" value="${esc(l.p)}"></label>`:`<span class="note" style="padding-bottom:10px">× ${ils(l.p)}</span>`}
+  ${M?`<label class="f" style="width:96px;margin:0"><span>מחיר (${vmT})</span><input data-i="oxPvF" data-id="${esc(id)}" data-n="${i}" data-k="p" inputmode="decimal" value="${esc(l.p==null?'':l.p)}" placeholder="מחירון"></label>`:`<span class="note" style="padding-bottom:10px">× ${l.p==null?'לפי המחירון':ils(l.p)}</span>`}
   <button type="button" class="btn g s" data-a="oxPvRm" data-id="${esc(id)}" data-n="${i}" aria-label="הסר שורה">✕</button></div></div>`;
  const miss=(r.miss||[]).length?`<div class="card" style="border-color:var(--acc)"><b>חסרו בליקוט – לא בחשבונית</b>${r.miss.map(m=>`<div class="note">${esc(m.n)}${m.qty?' × '+n3(m.qty):''}</div>`).join('')}<p class="note" style="margin:4px 0 0">הלקוח יקבל הודעה על החוסר.</p></div>`:'';
  return{t:T,s:'הזמנה #'+o.no,h:`<div class="card"><b>#${o.no} · ${esc(c.name||'')}</b><p class="note" style="margin:4px 0 0">זו תצוגה מקדימה בלבד – עוד לא הופקה חשבונית ולא נשלח כלום.${r.draft?' החשבונית תצא כטיוטה (מסמכים רשמיים כבויים).':''}</p></div>
  ${miss}<div class="sec"><h3>שורות החשבונית</h3></div>${P.lines.map(row).join('')}
- ${M?`<button type="button" class="btn g s w" data-a="oxPvAdd" data-id="${esc(id)}">＋ שורה</button><label class="f" style="margin-top:6px"><span>הנחה כללית (%)</span><input data-i="oxPvD" data-id="${esc(id)}" inputmode="decimal" value="${esc(P.disc||'')}"></label>`:'<p class="note">אפשר לשנות כמות בלבד (0 = להוריד את השורה). מחיר ותיאור – מנהל.</p>'}
+ <label class="f" style="margin-top:6px"><span>הוספת מוצר מהקטלוג</span><input data-i="oxPvQ" data-id="${esc(id)}" value="${esc(P.q||'')}" autocomplete="off"></label><div id="oxpvh">${pvHits(o,P.q)}</div>
+ ${M?`<button type="button" class="btn g s w" data-a="oxPvAdd" data-id="${esc(id)}">＋ שורה חופשית</button><label class="f" style="margin-top:6px"><span>הנחה כללית (%)</span><input data-i="oxPvD" data-id="${esc(id)}" inputmode="decimal" value="${esc(P.disc||'')}"></label>`:'<p class="note">אפשר לשנות כמות (0 = להוריד את השורה) ולהוסיף מוצרים מהקטלוג – במחיר של הלקוח. מחיר, תיאור והנחה – מנהל.</p>'}
  ${P.dirty?`<p class="note" style="color:var(--bad)">שיניתם את החשבונית – לחצו "עדכן תצוגה" לפני ההפקה.</p><button type="button" class="btn w" data-a="oxPvRe" data-id="${esc(id)}"${P.busy?' disabled':''}>עדכן תצוגה</button>`:
  `<div class="card" style="margin-top:8px"><div class="row" style="justify-content:space-between"><span>לפני מע"מ</span><b>${ilsA(r.net)}</b></div><div class="row" style="justify-content:space-between"><span>מע"מ</span><b>${ilsA(r.vat)}</b></div>${r.disc?`<p class="note" style="margin:0">כולל הנחה ${r.disc}%</p>`:''}<div class="row" style="justify-content:space-between"><span>סה״כ</span><b class="amt">${ilsA(r.gross)}</b></div></div>
  <button type="button" class="btn g w" data-a="oxPvShow" data-id="${esc(id)}" style="margin-top:8px">הצג את החשבונית (כמו שתצא)</button>
@@ -226,12 +227,18 @@ V.oxInvPv=id=>{const T='תצוגה מקדימה – חשבונית מס';if(!on(
  ${P.err?`<p class="note" style="color:var(--bad)">${esc(P.err)}</p>`:''}
  <button type="button" class="btn g w" data-a="oxPvX" data-id="${esc(id)}" style="margin-top:6px">בטל – לא להפיק</button>`}};
 const pvP=el=>{const P=PV[el.dataset.id];return P&&P.r?P:null};
-INP.oxPvF=el=>{const P=pvP(el);if(!P)return;const l=P.lines[+el.dataset.n];if(!l)return;const k=el.dataset.k;l[k]=k==='n'?el.value:el.value;P.dirty=1;const b=document.querySelector('[data-a="oxPvOk"]');if(b){b.disabled=true;b.textContent='עדכנו תצוגה קודם'}};
+const pvHits=(o,t)=>{t=String(t||'').trim();if(!t)return '';const I=ix();const R=(I?ProdMatch.search(I,t,{limit:7}).map(r=>r.p):(O.P||[]).filter(p=>p.on!==false&&String(p.name).includes(t))).filter(p=>p&&p.on!==false).slice(0,6);
+ return R.length?R.map(p=>`<button type="button" class="li" data-a="oxPvPick" data-id="${esc(o.id)}" data-p="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b><small>במלאי${hasBr()&&o.br!==NB?' ב'+esc(brNm(o.br)):''}: ${n3(q(p,o.br))}</small></div>${ico('plus')}</button>`).join(''):'<p class="note">לא נמצא מוצר.</p>'};
+INP.oxPvQ=el=>{const P=pvP(el),o=ordOf(el.dataset.id);if(!P||!o)return;P.q=el.value;const h=document.getElementById('oxpvh');if(h)h.innerHTML=pvHits(o,el.value)};
+ACT.oxPvPick=el=>{const P=pvP(el),p=prod(el.dataset.p);if(!P||!p)return;P.lines.push({pid:p.id,n:String(p.name||''),q:1,p:null,k:undefined});P.q='';P.dirty=1;rerender()};
+INP.oxPvF=el=>{const P=pvP(el);if(!P)return;const l=P.lines[+el.dataset.n];if(!l)return;const k=el.dataset.k;l[k]=el.value;if(k==='p')l.pe=1;P.dirty=1;const b=document.querySelector('[data-a="oxPvOk"]');if(b){b.disabled=true;b.textContent='עדכנו תצוגה קודם'}};
 INP.oxPvD=el=>{const P=pvP(el);if(!P)return;P.disc=el.value;P.dirty=1;const b=document.querySelector('[data-a="oxPvOk"]');if(b){b.disabled=true;b.textContent='עדכנו תצוגה קודם'}};
 ACT.oxPvRm=el=>{const P=pvP(el);if(!P)return;const i=+el.dataset.n;if(pvMgr())P.lines.splice(i,1);else P.lines[i].q=0;P.dirty=1;rerender()};
 ACT.oxPvAdd=el=>{const P=pvP(el);if(!P||!pvMgr())return;P.lines.push({n:'',q:1,p:0,k:undefined});P.dirty=1;rerender()};
 // הקלט לשרת מהשורות במסך. בלי שינוי – בלי lines (החשבונית מההזמנה כמו שהיא)
-function pvEdit(P){const L=[];for(const l of P.lines){const q=num(l.q),p=num(l.p);if(!(q>=0))throw new Error('כמות לא תקינה');if(pvMgr()&&!isFinite(p))throw new Error('מחיר לא תקין');
+function pvEdit(P){const L=[];for(const l of P.lines){const q=num(l.q),p=num(l.p);if(!(q>=0))throw new Error('כמות לא תקינה');
+  if(l.pid&&l.k==null){const x={pid:l.pid,q:n3(q)};if(pvMgr()&&l.pe){if(!isFinite(p))throw new Error('מחיר לא תקין');x.p=Math.round(p*100)/100}L.push(x);continue} /* סבב 2: מוצר חדש – המחיר מהשרת (מנהל רשאי לשנות) */
+  if(pvMgr()&&!isFinite(p))throw new Error('מחיר לא תקין');
   const x={n:String(l.n||'').trim(),q:n3(q),p:pvMgr()?Math.round(p*100)/100:l.p};if(l.k!=null)x.k=l.k;if(pvMgr()&&!x.n)throw new Error('חסר תיאור לשורה');L.push(x)}
  const e={lines:L};if(pvMgr()){const d=String(P.disc==null?'':P.disc).trim();const dv=d===''?0:num(d);if(!(dv>=0&&dv<=100))throw new Error('הנחה: אחוז בין 0 ל-100');e.disc=dv}return e}
 ACT.oxPvRe=el=>{const id=el.dataset.id,P=PV[id];if(!P||!P.r){delete PV[id];pvLoad(id);return}let e;try{e=pvEdit(P)}catch(x){return toast(x.message)}pvLoad(id,e)};

@@ -1,5 +1,5 @@
 'use strict';
-// 30.11.2026 (משימה 2026-11-30_תהליך-הזמנה-לקוח-עסקי): תהליך הזמנה ללקוח עסקי בשוטף (cust.wholesale + תנאי תשלום שאינם מיידי).
+// 30.11.2026 (משימה 2026-11-30_תהליך-הזמנה-לקוח-עסקי): תהליך הזמנה ללקוח עסקי (cust.wholesale; מ-1.12.2026 גם בתשלום מיידי – חשבונית מס, התשלום נרשם מכרטיס הלקוח).
 //   "טופל" בסוף הליקוט: תצוגה מקדימה של חשבונית המס (orderInvPv – בלי מספר ובלי כתיבה), ורק אחרי "אשר והפק" (orderPickFin):
 //   חשבונית מס על מה שנשאר בהזמנה אחרי הליקוט (מוצר חסר – כבר הוסר מההזמנה), שליחה ללקוח בערוץ שבכרטיס שלו, והזמנה במצב out ("ממתין למשלוח").
 //   "הגיע" (orderArrived): out → done. מנהל, או עובד עם המתג dlv ("שליח – מסמן הגיע", כבוי כברירת מחדל). dlvList – רשימת המשלוחים לשליח.
@@ -28,8 +28,8 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const MAX_LINES = 50;
 const DLV_MAX = 200;
 
-// לקוח עסקי בשוטף – רק לו התהליך החדש
-const bizTerms = (c) => !!(c && c.wholesale === true && AC.termsOfCust(c).b !== 'imm');
+// לקוח עסקי (סיטונאי) – בשוטף וגם מיידי (החלטת בעל העסק 1.12.2026) – רק לו התהליך החדש. לקוח פרטי – כמו קודם
+const bizTerms = (c) => !!(c && c.wholesale === true);
 
 // מצב הליקוט: חייב להיות סימון לכל מוצר, ופריטי ההזמנה = מה שסומן "יש" (+ מוצר חלופי). מחזיר את המוצרים שחסרו (להודעה ללקוח)
 const keyOf = (it) => (it && it.pid ? 'p:' + it.pid : 'n:' + String((it && it.n) || ''));
@@ -50,25 +50,35 @@ function pickState(d) {
 }
 
 // שורות שנערכו בתצוגה המקדימה. k = מיקום השורה המקורית (ARD.ordLines) – המוצר וסניף המקור עוברים ממנה (לא מהקלט). כמות 0 = השורה יורדת.
-// מנהל: הכול (כמות, מחיר, תיאור, שורה חדשה). עובד (החלטת בעל העסק 30.11.2026): רק כמות של שורת מוצר מקורית, בין 0 לכמות שלוקטה – בלי מחיר, תיאור או שורה חדשה.
+// מנהל: הכול (כמות, מחיר, תיאור, שורה חדשה). עובד (החלטות בעל העסק 30.11 ו-1.12.2026): כמות של שורת מוצר מקורית (גם הגדלה), ומוצר חדש מהקטלוג
+// ({ pid, q } – השם והמחיר מהשרת, plan → priceNew). מחיר, תיאור, שורה חופשית והנחה – מנהל בלבד.
 // תיקון סבב 1 (ליקוי 1): עובד שולח את כל השורות המקוריות; שורת התאמה/הנחה (מחיר 0 ומטה, או שורה שאינה פריט בהזמנה – k ≥ nIt) נעולה לו (אותה כמות).
-// בנוסף plan בודק שעריכה של עובד לא מגדילה את הסכום.
+// מחיר כל שורה של עובד = המחיר שהשרת קבע: שורה מקורית – המחיר בהזמנה (נקבע בשרת ביצירה); מוצר חדש – מחיר הלקוח מהתמחור הקיים.
 function finLines(v, orig, isMgr, nIt) {
   if (!Array.isArray(v) || !v.length || v.length > MAX_LINES) throw C.bad('bad-lines', `שורות: 1 עד ${MAX_LINES}`);
   const used = new Set();
   const out = v.map((x) => {
     if (!x || typeof x !== 'object' || Array.isArray(x)) throw C.bad('bad-lines', 'שורה לא תקינה');
-    C.onlyKeys(x, ['n', 'q', 'p', 'k'], 'שורה');
+    C.onlyKeys(x, ['n', 'q', 'p', 'k', 'pid'], 'שורה');
     if (!isNum(x.q) || x.q < 0 || x.q > 100000 || Math.abs(x.q * 1000 - Math.round(x.q * 1000)) > 1e-6) throw C.bad('bad-lines', 'כמות: מספר לא שלילי, עד 3 ספרות אחרי הנקודה');
-    if (!isNum(x.p) || Math.abs(x.p) > 1000000 || Math.abs(x.p * 100 - Math.round(x.p * 100)) > 1e-6) throw C.bad('bad-lines', 'מחיר: עד שתי ספרות אחרי הנקודה, ועד ₪1,000,000');
-    const q = Math.round(x.q * 1000) / 1000, p = Math.round(x.p * 100) / 100;
+    const q = Math.round(x.q * 1000) / 1000;
+    const pIn = x.p === undefined || x.p === null ? null : x.p;
+    if (pIn !== null && (!isNum(pIn) || Math.abs(pIn) > 1000000 || Math.abs(pIn * 100 - Math.round(pIn * 100)) > 1e-6)) throw C.bad('bad-lines', 'מחיר: עד שתי ספרות אחרי הנקודה, ועד ₪1,000,000');
+    const p = pIn === null ? null : Math.round(pIn * 100) / 100;
+    // מוצר חדש מהקטלוג (עובד ומנהל): השם והמחיר נקבעים בשרת; מנהל רשאי לשלוח מחיר אחר
+    if (x.pid !== undefined) {
+      if (x.k !== undefined && x.k !== null) throw C.bad('bad-lines', 'שורה לא תקינה');
+      if (x.n !== undefined && !isMgr) throw C.deny('manager-only', 'תיאור – מנהל בלבד');
+      return { nw: true, pid: C.idOf(x.pid, 'מוצר'), q, p: isMgr ? p : null, pIn: p, n: '', u: '' };
+    }
+    if (p === null) throw C.bad('bad-lines', 'מחיר חסר');
     let o = null;
     if (x.k !== undefined && x.k !== null) {
       if (!Number.isInteger(x.k) || x.k < 0 || x.k >= orig.length || used.has(x.k)) throw C.bad('bad-lines', 'שורה מקורית לא תקינה');
       used.add(x.k);
       o = orig[x.k];
     }
-    if (!isMgr && (!o || x.n !== o.n || Math.round(p * 100) !== Math.round(Number(o.p) * 100) || q > o.q)) throw C.deny('manager-only', 'עובד יכול לשנות רק כמות (עד הכמות שלוקטה). מחיר, תיאור ושורה חדשה – מנהל בלבד');
+    if (!isMgr && (!o || x.n !== o.n || Math.round(p * 100) !== Math.round(Number(o.p) * 100))) throw C.deny('manager-only', 'עובד משנה רק כמות ומוסיף מוצרים מהקטלוג. מחיר, תיאור ושורה חופשית – מנהל בלבד');
     if (!isMgr && (x.k >= nIt || !(Number(o.p) > 0)) && q !== o.q) throw C.deny('manager-only', 'שורת התאמה או הנחה – רק מנהל משנה אותה');
     // תיאור שלא השתנה – כמו בהזמנה (בלי בדיקת הטקסט מחדש); תיאור חדש / שורה חדשה – נבדק (אורך, בלי מספר כרטיס)
     const n = o && x.n === o.n ? o.n : C.txt(x.n, 120, 'bad-lines', 'תיאור השורה', true);
@@ -85,6 +95,28 @@ function finLines(v, orig, isMgr, nIt) {
   const kept = out.filter((l) => l.q > 0);
   if (!kept.length) throw C.bad('bad-lines', 'לא נשארו שורות בחשבונית. לביטול ההזמנה – "ביטול הזמנה"');
   return kept;
+}
+// מוצר חדש בתצוגה (סבב 2, החלטה 5): שם ומחיר מהתמחור הקיים של ההזמנה (priceCtx + defPrice – מחיר קבוע ללקוח ← סיטונאי ← מחיר הסניף), בתוך הטרנזקציה.
+// עובד ששלח מחיר אחר – נדחה. מוצר לא קיים / לא זמין – נדחה
+async function priceNew(tx, db, w, d, lines) {
+  const nw = lines.filter((l) => l.nw);
+  if (!nw.length) return;
+  const pids = [...new Set(nw.map((l) => l.pid))];
+  const [cm, ...ps] = await tx.getAll(db.doc('ordcfg/main'), ...pids.map((x) => db.doc('prod/' + x)));
+  const P = new Map(ps.filter((x) => x.exists).map((x) => [x.id, x.data()]));
+  const pc = await C.priceCtx(tx, db, typeof d.custId === 'string' && C.ID_RE.test(d.custId) ? d.custId : '', pids, cm);
+  for (const l of nw) {
+    const pr = P.get(l.pid);
+    if (!pr) throw new HttpsError('not-found', 'מוצר לא נמצא', { reason: 'no-prod' });
+    if (pr.on === false) throw C.pre('prod-off', `המוצר "${String(pr.name || '')}" לא זמין`);
+    const cp = pc.cp.get(l.pid);
+    const def = AC.defPrice({ cp: cp ? AC.cpConv(cp.p, cp.vm, pc.vm, pc.vat) : undefined, wp: pc.wp.get(l.pid), price: C.brPrice(pr, d.br || C.NB), vm: pc.vm, vat: pc.vat });
+    if (!isNum(def)) throw C.pre('no-price', `למוצר "${String(pr.name || '')}" אין מחיר`);
+    if (w.role !== 'manager' && l.pIn !== null && Math.round(l.pIn * 100) !== Math.round(def * 100)) throw C.deny('manager-only', 'מחיר המוצר נקבע לפי המחירון של הלקוח – שינוי מחיר מנהל בלבד');
+    l.n = String(pr.name || '').slice(0, 80);
+    if (l.p === null) l.p = def;
+    delete l.nw; delete l.pIn;
+  }
 }
 function discOf(v) {
   if (v === undefined) return undefined;
@@ -109,7 +141,7 @@ async function plan(tx, db, w, s, edit) {
   if (!B.on) throw C.pre('ar-off', 'מסמכים ללקוח כבויים. מנהל מפעיל אותם בהגדרות ההזמנות');
   const cid = typeof d.custId === 'string' && C.ID_RE.test(d.custId) ? d.custId : '';
   const c = cid ? await B.needCust(cid) : null;
-  if (!c || !c.data || !bizTerms(c.data)) throw C.pre('not-biz', 'חשבונית בסוף הליקוט – רק ללקוח עסקי בשוטף');
+  if (!c || !c.data || !bizTerms(c.data)) throw C.pre('not-biz', 'חשבונית בסוף הליקוט – רק ללקוח עסקי');
   const miss = pickState(d);
   await B.needSeq('inv');
   let body;
@@ -122,6 +154,7 @@ async function plan(tx, db, w, s, edit) {
     const isMgr = w.role === 'manager';
     const nIt = Array.isArray(d.items) ? d.items.length : 0;
     const raw = edit.lines ? finLines(edit.lines, orig, isMgr, nIt) : orig.map((l, k) => Object.assign({}, l, { k }));
+    await priceNew(tx, db, w, d, raw);
     const kmap = raw.map((l) => l.k);
     const lines = raw.map((l) => { const x = Object.assign({}, l); delete x.k; return x; });
     const vm = d.vm === 'ex' ? 'ex' : 'inc';
@@ -130,7 +163,6 @@ async function plan(tx, db, w, s, edit) {
     const disc = edit.disc !== undefined ? edit.disc : disc0;
     const sm = AC.docSums(lines, vm, rate, disc);
     if (!(sm.gross > 0) || sm.gross > 100000000) throw C.bad('bad-amt', 'סכום החשבונית: גדול מ-0 ועד ₪1,000,000');
-    if (!isMgr && sm.gross > AC.docSums(orig, vm, rate, disc0).gross) throw C.deny('manager-only', 'עובד יכול רק להקטין את החשבונית');
     edit.kmap = kmap; edit.nIt = nIt;
     const terms = AC.termsOfCust(c.data);
     body = { cust: c.id, custSnap: ARD.custSnap(c.data, d.cust), lines, vm, rate, net: sm.net, vat: sm.vat, gross: sm.gross, ord: [s.id], br: d.br || C.NB, terms: AC.termsTxt(terms), due: ARD.dueFor(terms, B.d) };
@@ -155,7 +187,7 @@ function ordFromInv(d, body, edit) {
   body.lines.forEach((l, i) => {
     const k = edit.kmap[i];
     if (Number.isInteger(k) && k < edit.nIt) items.push(Object.assign({}, old[k], { n: l.n, qty: l.q, price: l.p }));
-    else if (!Number.isInteger(k)) items.push({ n: l.n, qty: l.q, price: l.p });
+    else if (!Number.isInteger(k)) items.push(Object.assign(l.pid ? { pid: l.pid } : {}, { n: l.n, qty: l.q, price: l.p })); // שורה חדשה: מוצר מהקטלוג (המלאי יורד) או שורה חופשית
   });
   const sum = body.lines.reduce((a, l) => a + Math.round(l.q * l.p * 100), 0);
   const upd = { items, total: sum / 100, net: body.net / 100, vat: body.vat / 100, gross: body.gross / 100 };
@@ -185,7 +217,7 @@ async function orderInvPv(request) {
   const cfg = await AR.cfgOf(db);
   const doc = Object.assign({ t: 'inv', no: '', d: p.B.d, draft: p.B.ser !== 'O', bt: p.B.bt }, p.body);
   const buf = await AR.docRender(db, w, doc, cfg, false, true);
-  return { b64: Buffer.from(buf).toString('base64'), sig: p.sig, lines: p.body.lines.map((l) => ({ n: l.n, q: l.q, p: l.p, u: l.u || '' })), vm: p.body.vm, rate: p.body.rate,
+  return { b64: Buffer.from(buf).toString('base64'), sig: p.sig, lines: p.body.lines.map((l, i) => Object.assign({ n: l.n, q: l.q, p: l.p, u: l.u || '' }, l.pid ? { pid: l.pid } : {}, edit ? (Number.isInteger(edit.kmap[i]) ? { k: edit.kmap[i] } : {}) : { k: i })), vm: p.body.vm, rate: p.body.rate,
     disc: p.body.disc || 0, net: p.body.net, vat: p.body.vat, gross: p.body.gross, miss: p.miss, ed: !!edit, draft: doc.draft };
 }
 
