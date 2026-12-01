@@ -325,9 +325,14 @@ async function spCfgSet(request) {
   const keys = Object.keys(upd);
   if (!keys.length) throw bad('bad-input', 'אין מה לעדכן');
   // הגירה (mig25–27) נשמרת עם השמירה הראשונה של המנהל: הסוגים והפריטים אחרי ההגירה, ו-mig – כדי שלא תוחל שוב (פריט שנמחק לא חוזר)
+  // אפליקציה ישנה (בלי הגירה בזיכרון) שולחת סוגים / פריטים לפני ההגירה – לכן ההגירה מוחלת על מה שנשמר בפועל.
+  // migCfg אידמפוטנטית (נייר רק לסוג בלי papers, מחיר רק אם הוא ברירת המחדל הישנה, פריט רק אם חסר לפי סוג + שם).
+  // פריטים: אם האפליקציה שלחה כבר פריטי הגירה (m25b / m26i / m27b1) – היא עבדה אחרי ההגירה, ופריט שהמנהל מחק לא מוחזר.
   if (cur.mig0 < cur.mig) {
-    if (!upd.types) { upd.types = cur.types; keys.push('types'); }
-    if (!upd.items) { upd.items = cur.items; keys.push('items'); }
+    const sentMig = Array.isArray(upd.items) && upd.items.some((i) => /^(m25b|m26i|m27b)\d+$/.test(i.id));
+    const M = C.migCfg({ types: upd.types || cur.types, items: upd.items || cur.items, mig: cur.mig0 });
+    upd.types = M.types; if (!keys.includes('types')) keys.push('types');
+    if (!sentMig) { upd.items = M.items; if (!keys.includes('items')) keys.push('items'); }
     upd.mig = cur.mig; keys.push('mig');
   }
   await ref.set(Object.assign(upd, { ut: Date.now(), uby: who.uid }), { mergeFields: keys.concat(['ut', 'uby']) });

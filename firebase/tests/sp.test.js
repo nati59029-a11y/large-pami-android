@@ -141,7 +141,7 @@ describe('ספיישל פרינט – לקוחות והגדרות', () => {
     const r = await call('spCfgSet', MGR, { types, items, biz: { name: 'ספיישל פרינט', phone: '03-0000000', email: 'sp@x.example' } });
     assert.ok(r.ok, JSON.stringify(r));
     const cfg = await get(`b/${A}/spcfg/main`);
-    assert.equal(cfg.types.a5.price, 300); assert.equal(cfg.items.length, 2); assert.equal(cfg.biz.name, 'ספיישל פרינט');
+    assert.equal(cfg.types.a5.price, 300); assert.equal(cfg.items.length, 2 + 19, 'שמירה ראשונה: + פריטי ההגירה (1.12.2026)'); assert.ok(['lam', 'bc'].every((x) => cfg.items.some((i) => i.id === x))); assert.equal(cfg.biz.name, 'ספיישל פרינט');
     const pk = await sell('a5');
     assert.equal(pk.price, 30000);
     const u = await print(pk.p, { qty: 20, paper: 'thin', item: 'lam' });
@@ -421,5 +421,32 @@ describe('ספיישל פרינט – תמחור חדש (print-cards_17)', () =>
     assert.equal((await call('spCfgSet', MGR, { types: bad })).reason, 'bad-types');
     assert.equal((await call('spCfgSet', MGR, { items: [{ id: 'z', name: 'z', price: 1, mode: 'batch', a3: -2 }] })).reason, 'bad-items');
     assert.ok((await call('spCfgSet', MGR, { items: [{ id: 'z', name: 'z', price: 1, mode: 'batch', a3: 2, ic: '✂️' }] })).ok);
+  });
+  it('שמירה ראשונה מאפליקציה ישנה (סוגים / פריטים לפני ההגירה): ההגירה מוחלת על מה שנשמר – פרסום 0.65, פריטי ההגירה נשמרים; מחיר ששונה נשאר', async () => {
+    const T = JSON.parse(JSON.stringify(C.DEF)); T.ads.c = 0.75; T.ads.a3c = 0.95; T.basic.c = 0.9;
+    const mine = { id: 'mine', name: 'כריכה', price: 7, mode: 'unit' };
+    await put(`b/${A}/spcfg/main`, { types: T, items: [mine] });
+    // כמו cfgItem באפליקציה הישנה: הרשימה השמורה (בלי הגירה) + פריט חדש, וגם הסוגים הגולמיים (cfgType)
+    const r = await call('spCfgSet', MGR, { types: T, items: [mine, { id: 'nw', name: 'חדש', price: 2, mode: 'page' }] });
+    assert.ok(r.ok, JSON.stringify(r));
+    const cfg = await get(`b/${A}/spcfg/main`);
+    assert.equal(cfg.mig, 27);
+    assert.deepEqual([cfg.types.ads.c, cfg.types.ads.a3c, cfg.types.basic.c], [0.65, 0.9, 0.9]);
+    assert.equal(cfg.types.inst.papers.length, 11);
+    for (const x of ['mine', 'nw', 'm25b1', 'm26i1', 'm27b1']) assert.ok(cfg.items.some((i) => i.id === x), x);
+    assert.equal(cfg.items.length, 21);
+    const ads = await sell('ads');
+    assert.equal((await print(ads.p, { size: 'A4', mode: 'c', qty: 20 })).r.cost, 1300);
+    // שמירה נוספת מהאפליקציה הישנה (כבר mig 27): לא נוגעים
+    assert.ok((await call('spCfgSet', MGR, { items: [mine] })).ok);
+    assert.equal((await get(`b/${A}/spcfg/main`)).items.length, 1);
+  });
+  it('שמירה ראשונה מאפליקציה חדשה (כבר אחרי הגירה בזיכרון) שמחקה פריט הגירה – הפריט לא מוחזר', async () => {
+    const M = C.migCfg({});
+    const items = M.items.filter((i) => i.id !== 'm25b1');
+    assert.ok((await call('spCfgSet', MGR, { items })).ok);
+    const cfg = await get(`b/${A}/spcfg/main`);
+    assert.equal(cfg.mig, 27); assert.equal(cfg.items.length, 18); assert.ok(!cfg.items.some((i) => i.id === 'm25b1'));
+    assert.equal(cfg.types.ads.c, 0.65);
   });
 });
