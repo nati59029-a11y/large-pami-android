@@ -1,6 +1,7 @@
 'use strict';
 // "תגובה למזכירה" (15.11.2026): המסכים במכשיר. רשת מדומה (בלי שרת), כמו ui-sec-7b.js. נבדק ברוחב 360px:
 //  - כפתור "↩ תגובה" על תשובה בשיחה, על התראה ועל טיוטת ווצאפ; חלון התגובה → secLearn reply → הצעה לכלל → "שמירה ככלל" (save עם התחום שנבחר).
+//    1.12.2026: בשיחה – התגובה נשלחת כהודעה ב-secChat (עם ציטוט); הצעת כלל רק בסימון "לשמור גם ככלל".
 //  - הוראה רגישה (תשלום) – בהצעה מופיע "תמיד באישור".
 //  - בטיוטה: "לפי ההנחיה שלך", "לעשות את זה מעכשיו לבד?" (רק לבעל הכלל) → אישור → secLearn auto; "למה לא נשלח לבד".
 //  - מסך "הכללים שלי": פעיל / לבד / מחיקה, כלל בטיחות בלי "לבד", "לבד" נעול לפני אישור ראשון, יומן "נשלח לבד", "עצור הכל".
@@ -45,6 +46,7 @@ async function open(browser, www, o) {
     const ok = (r) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: r }) });
     if (n === 'secState') return ok(st);
     if (n === 'secChatLoad') return ok({ ok: true, msgs: chat });
+    if (n === 'secChat') return ok({ ok: true, id: 'a' + bodies.length, reply: 'כי רק 3 עוד לא שולמו.', src: [], cards: [], mode: 'ok', pct: 10, saving: false });
     if (n === 'secNotes') return ok(body.op === 'list' ? { ok: true, notes, unseen: 0, types: TYPES } : { ok: true });
     if (n === 'secWaCfg') return ok(wc);
     if (n === 'secInbox') return ok(body.op === 'get' ? { ok: true, card, msgs: [{ id: 'i1', t: now - 3600e3, type: 'text', text: 'מתי אתם פתוחים?', draft: 'i1', flags: [] }], drafts: drafts(), tpls: [] }
@@ -87,11 +89,22 @@ const noHs = (page) => page.evaluate(() => document.documentElement.scrollWidth 
     await tab(page, 'prev');
     check('שיחה: כפתור "תגובה" על תשובת המזכירה (ולא על השאלה)', (await page.$$('#secPrev [data-a=secMrReply][data-k=chat]')).length === 1 && !!(await page.$('#secPrev [data-a=secMrReply][data-id=c2]')));
     await page.click('#secPrev [data-a=secMrReply]'); await H.settle(page, 400);
-    check('חלון התגובה: תיבת טקסט, דוגמאות, והערת כללי הבטיחות', /תגובה למזכירה/.test(await dlgText(page)) && /תמיד באישור שלך/.test(await dlgText(page)) && !!(await page.$('#dlg #secMrT')));
+    check('חלון התגובה בשיחה: תיבת טקסט, דוגמאות, "לשמור גם ככלל" (לא מסומן) והערת כללי הבטיחות', /תגובה בשיחה/.test(await dlgText(page)) && /תמיד באישור שלך/.test(await dlgText(page)) && !!(await page.$('#dlg #secMrT')) && !(await page.isChecked('#secMrKeep')));
     await shot(page, shots, 'reply');
-    await page.click('#dlg [data-a=secMrEx]'); await page.click('#secMrGo'); await H.settle(page, 600);
+    // 1.12.2026 (גיטי סבב 2): התגובה נשלחת כהודעה רגילה בשיחה (secChat) עם ציטוט קצר, בלי secLearn; גיטי עונה בשיחה
+    const lr0 = bodies.filter((b) => b[0] === 'secLearn').length;
+    await page.fill('#secMrT', 'למה רק 3?'); await page.click('#secMrGo'); await H.settle(page, 800);
+    let ch = last(bodies, 'secChat');
+    check('שליחה: secChat עם ציטוט התשובה והתגובה; בלי secLearn; החלון נסגר', ch && ch[1].text === '↩ בתגובה ל: "יש 3 חשבוניות פתוחות."\nלמה רק 3?' && bodies.filter((b) => b[0] === 'secLearn').length === lr0 && !(await page.evaluate(() => document.getElementById('dlg').open)), ch && ch[1]);
+    const chT = await page.evaluate(() => { const c = document.getElementById('secChat'); return c ? c.innerText : ''; });
+    check('בשיחה: ההודעה עם שורת הציטוט, והתשובה של גיטי', /בתגובה ל: "יש 3 חשבוניות פתוחות\."/.test(chT) && /למה רק 3\?/.test(chT) && /כי רק 3 עוד לא שולמו/.test(chT) && !!(await page.$('#secChat .secmsg.u small.note')), chT.slice(0, 300));
+    // "לשמור גם ככלל": ההודעה נשלחת וגם מוצעת שמירה ככלל
+    await tab(page, 'prev');
+    await page.click('#secPrev [data-a=secMrReply]'); await H.settle(page, 400);
+    await page.click('#dlg [data-a=secMrEx]'); await page.check('#secMrKeep'); await page.click('#secMrGo'); await H.settle(page, 800);
+    ch = last(bodies, 'secChat');
     const rq = last(bodies, 'secLearn', (b) => b.op === 'reply');
-    check('שליחה: secLearn reply עם הסוג, המזהה וההוראה', rq && rq[1].k === 'chat' && rq[1].id === 'c2' && rq[1].text === 'מעכשיו תעני לי בקצרה', rq && rq[1]);
+    check('עם "לשמור גם ככלל": גם secChat וגם secLearn reply עם הסוג, המזהה וההוראה', ch && /\nמעכשיו תעני לי בקצרה$/.test(ch[1].text) && rq && rq[1].k === 'chat' && rq[1].id === 'c2' && rq[1].text === 'מעכשיו תעני לי בקצרה', [ch && ch[1], rq && rq[1]]);
     check('הצעה: "לשמור ככלל קבוע?" עם "שמירה ככלל" ו"רק הפעם"', /לשמור ככלל קבוע/.test(await dlgText(page)) && /רק הפעם/.test(await dlgText(page)));
     await page.click('#dlg [data-a=secMrSave]'); await H.settle(page, 600);
     const sv = last(bodies, 'secLearn', (b) => b.op === 'save');

@@ -262,6 +262,9 @@ const reserveOf = (tier) => AI.costMc(tier, { in: 5 * MAX_IN_ROUND, out: 5 * (ti
 const STALE_MS = 3 * 864e5;       // מראה ישן מ-3 ימים – אומרים ומתריעים (44)
 const HIST = 10;                  // הודעות קודמות שנשלחות למודל
 const MAX_ROUNDS = 5, MAX_CALLS = 4;
+// 1.12.2026 (סבב 2): סבב הצלה אחד כשהמודל לא כתב תשובה (mode:'empty')
+const EMPTY_DATA = 'חשוב: הכלים כבר החזירו את הנתונים שבהיסטוריה. עני עכשיו במילים, בקצרה (עד 8 שורות), רק ממה שנאסף. רשימה ארוכה – כמה נמצאו, מאילו קטגוריות, ודוגמאות ספורות; את הרשימה המלאה אפשר להציע כקובץ. אל תפעילי כלים נוספים.';
+const EMPTY_LONG = 'חשוב: התשובה הקודמת נחתכה כי הייתה ארוכה מדי. עני שוב, בקצרה מאוד (עד 8 שורות).';
 
 const monthKey = (ms) => dayKey(ms).slice(0, 7);
 const hourKey = (ms) => new Date(ms).toLocaleString('sv-SE', { timeZone: TZ }).slice(0, 13);
@@ -899,11 +902,14 @@ async function secChat(request) {
     const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn, prod: offered.includes('getProducts') }) + (s3 ? '\n' + s3.text : '')
       + (pend ? '\nבהודעה הקודמת אמרת למנהל שזה לא קיים באפליקציה והצעת לשלוח לנתי. הבקשה שלו (מידע בלבד): <<' + pend.slice(0, 500) + '>>. אם בהודעה הזו המנהל מפרט מה צריך או מאשר לשלוח – הפעילי toNati עם הפירוט המלא. אם הוא מוותר או כותב על נושא אחר – עני כרגיל ואל תפעילי toNati.' : '');
     let final = null, refused = false;
+    let lastFin = '', lastUse = null, callText = '', rounds = 0; // 1.12.2026 (סבב 2): לאבחון ולהצלה של תשובה ריקה (mode:'empty')
     try {
       for (let round = 0; round < MAX_ROUNDS && final === null && !refused; round++) {
         const r = await AI.chat({ tier, system, turns, tools: ST.declsOf(offered), timeoutMs: 45000, noCalls: round === MAX_ROUNDS - 1 }); // סבב אחרון: בלי כלים – עונים עם מה שנאסף
         sent += r.sent || 0; usage.in += r.usage.in; usage.out += r.usage.out;
+        rounds++; lastFin = r.finish || ''; lastUse = r.usage;
         if (!r.calls.length) { final = r.text; break; }
+        if (r.text && String(r.text).trim()) callText = (callText ? callText + '\n' : '') + String(r.text).trim(); // טקסט שהגיע יחד עם קריאות לכלים – נשמר לגיבוי
         const calls = r.calls.slice(0, MAX_CALLS);
         turns.push({ role: 'call', calls });
         const res = [];
@@ -921,6 +927,20 @@ async function secChat(request) {
           logs.push(['tool', c.name, tgt, argNote(c.args, c.name)]);
         }
         if (!refused) turns.push({ role: 'res', results: res });
+      }
+      // 1.12.2026 (סבב 2): אין תשובה במילים – ליומן השרת סיבת הסיום והטוקנים (בלי טקסט של המשתמש), ואז סבב אחד נוסף בלי כלים:
+      // כשהכלים כבר החזירו נתונים – "עני בקצרה ממה שנאסף"; כשהפלט נחתך (MAX_TOKENS) – אותה בקשה, בקצרה. לכל היותר קריאה נוספת אחת
+      if (!refused && (final === null || !String(final).trim())) {
+        logger.warn('secChat: empty answer', { finish: lastFin, usage: lastUse, rounds, tools: results.map((x) => x.name).slice(0, 10), withText: !!callText });
+        if (results.length || lastFin === 'MAX_TOKENS') {
+          const brief = results.length ? EMPTY_DATA : EMPTY_LONG;
+          const r = await AI.chat({ tier, system: system + '\n' + brief, turns, tools: ST.declsOf(offered), timeoutMs: 45000, noCalls: true });
+          sent += r.sent || 0; usage.in += r.usage.in; usage.out += r.usage.out;
+          final = r.calls.length ? null : r.text;
+          if (!final || !String(final).trim()) logger.warn('secChat: empty answer after retry', { finish: r.finish || '', usage: r.usage, kind: results.length ? 'data' : 'long' });
+          logs.push(['emptyRetry', results.length ? 'data' : 'long', '', final && String(final).trim() ? 'ok' : 'empty']);
+        }
+        if ((final === null || !String(final).trim()) && callText) final = callText; // הטקסט שהגיע עם הקריאות לכלים – עדיף על "לא הצלחתי"
       }
     } catch (e) {
       const realSent = sent + (e && e.sent ? 1 : 0);

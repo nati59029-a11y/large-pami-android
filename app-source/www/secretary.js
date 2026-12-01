@@ -250,7 +250,8 @@ const SCR={due:'due',cf:'cf',tasks:'tk',zc:'zc',rq:'rq',mq:'mq',facts:'@facts',c
 const fmtAt=t=>{if(!t)return '';const d=new Date(t);return d.toLocaleDateString('he-IL',{day:'numeric',month:'numeric'})+' '+d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})};
 /* 13.11.2026: סימני עיצוב שהמודל מוסיף (Markdown) – מוצגים כעיצוב ולא ככוכביות. רץ על טקסט שכבר עבר esc, ומוסיף רק <b> */
 const mdLite=t=>t.split('\n').map(l=>{if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(l))return null;const h=/^\s*#{1,6}\s+(.*)$/.exec(l);if(h)return '<b>'+h[1].replace(/\*\*/g,'')+'</b>';return l.replace(/^(\s*)[-*•]\s+/,'$1• ')}).filter(l=>l!==null).join('\n').replace(/\*\*([^*\n]+?)\*\*/g,'<b>$1</b>').replace(/__([^_\n]+?)__/g,'<b>$1</b>').replace(/\n{3,}/g,'\n\n').replace(/^\n+|\n+$/g,'');
-function bub(m,i){if(m.role!=='a')return `<div class="secmsg u">${m.via==='voice'?'🎤 ':m.via==='image'?'📷 ':m.via==='video'?'🎬 ':m.via==='pdf'?'📄 ':''}${esc(m.text)}</div>`;
+function bub(m,i){if(m.role!=='a'){const t=String(m.text||''),q=t.startsWith('↩ בתגובה ל: ')&&t.indexOf('\n')>0?t.indexOf('\n'):-1;/* 1.12.2026: ציטוט של "↩ תגובה" – שורה קטנה מעל ההודעה */
+  return `<div class="secmsg u">${q>0?`<small class="note" style="display:block;margin:0 0 4px;white-space:normal">${esc(t.slice(0,q))}</small>`:''}${m.via==='voice'?'🎤 ':m.via==='image'?'📷 ':m.via==='video'?'🎬 ':m.via==='pdf'?'📄 ':''}${esc(q>0?t.slice(q+1):t)}</div>`}
  const tx=mdLite(esc(m.text)).replace(/\[(\d{1,2})\]/g,'<sup>$1</sup>');
  const src=(m.src||[]).map((s,k)=>`<li><b>${k+1}.</b> לפי ${esc(s.l||'')}${s.at?', נכון ל-'+esc(fmtAt(s.at)):''}${SCR[s.s]&&(SCR[s.s][0]==='@'||V[SCR[s.s]])?` <button class="chip" data-a="secGo" data-v="${SCR[s.s]}" style="min-height:32px">למסך</button>`:''}</li>`).join('');
  const ideas=(m.ideas||[]).filter(x=>!(X.nr||{})[x.key]).map(x=>`<div class="card" style="margin:6px 0 0;padding:8px"><small>${esc(x.seen||'')}</small><button class="chip" data-a="secNr" data-k="${esc(x.key)}" style="min-height:40px;margin-top:4px">לא רלוונטי – לא להציע 90 יום</button></div>`).join('');
@@ -1781,15 +1782,26 @@ const MRERR={'branch-limited':'כללים על מייל וווצאפ זמיני�
 const mrErr=e=>toast(e&&e.reason&&MRERR[e.reason]||e&&e.message||'הפעולה נכשלה');
 function mrBtnH(k,id){if(!id||!mrOn()||(X.st.brLimited&&(k==='mail'||k==='wa')))return '';
  return `<button type="button" class="chip" data-a="secMrReply" data-k="${esc(k)}" data-id="${esc(id)}" style="min-height:44px" aria-label="תגובה למזכירה – להגיד לה מה לעשות">↩ תגובה</button>`}
-ACT.secMrReply=el=>{const k=el.dataset.k,id=el.dataset.id;if(!MRCH[k]||!id)return;X.mrp={k,id};
- dlg(`<h3>תגובה למזכירה</h3><p class="note" style="margin:0 0 6px">כתבו מה לעשות${k==='mail'||k==='wa'?' – אכין טיוטה חדשה לפי ההוראה (היא לא תישלח בלי לחיצה שלך)':''}. אחר כך אפשר לשמור את ההוראה ככלל קבוע.</p>
+/* 1.12.2026 (גיטי סבב 2): "↩ תגובה" על תשובה בשיחה (k='chat') – התגובה נשלחת כהודעה רגילה בשיחה (secChat, עם ציטוט קצר של התשובה), וגיטי עונה.
+   שמירה ככלל קבוע – רק בסימון "לשמור גם ככלל" (ואז גם ההודעה נשלחת). מייל / ווצאפ / התראות – כמו קודם */
+ACT.secMrReply=el=>{const k=el.dataset.k,id=el.dataset.id;if(!MRCH[k]||!id)return;X.mrp={k,id};const ch=k==='chat';
+ dlg(`<h3>${ch?'תגובה בשיחה':'תגובה למזכירה'}</h3><p class="note" style="margin:0 0 6px">${ch?'כתבו תגובה – היא תישלח לגיטי בשיחה, עם ציטוט של התשובה, והיא תענה.':`כתבו מה לעשות${k==='mail'||k==='wa'?' – אכין טיוטה חדשה לפי ההוראה (היא לא תישלח בלי לחיצה שלך)':''}. אחר כך אפשר לשמור את ההוראה ככלל קבוע.`}</p>
  <form data-f="secMrF"><textarea class="secin" name="t" id="secMrT" maxlength="300" dir="auto" aria-label="מה לעשות" placeholder="למשל: ${esc(MREX[k][0])}"></textarea>
  ${micOk()?`<div class="secrow"><button type="button" class="chip" data-a="secMrMic" style="min-height:44px">${micLbl()}</button></div><p class="note" style="margin:0 0 6px">${PRIV}</p>`:''}
  <div class="chips" style="margin:6px 0">${MREX[k].map(x=>`<button type="button" class="chip" data-a="secMrEx" data-v="${esc(x)}" style="min-height:44px">${esc(x)}</button>`).join('')}</div>
+ ${ch?'<label class="chip" style="min-height:44px;margin:0 0 6px"><input type="checkbox" name="keep" id="secMrKeep"> לשמור גם ככלל קבוע (לשאלות הבאות)</label>':''}
  <p class="note" style="margin:0 0 8px">תשלום או העברת כסף, מחיקת נתונים ושליחת סיסמאות או פרטים רגישים – תמיד באישור שלך, גם אם תכתבו אחרת.</p>
  <div class="row"><button class="btn grow" id="secMrGo">שליחה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+/* ציטוט קצר של התשובה שעליה מגיבים (שורה ראשונה, עד 70 תווים) – נשמר בהודעה עצמה, כך שגם גיטי רואה למה מתייחסים */
+const MRQ='↩ בתגובה ל: ';
+function mrQuote(id){const m=(X.msgs||[]).concat(X.pc&&X.pc.L||[]).find(x=>x&&x.role==='a'&&x.id===id);if(!m)return '';
+ const t=String(m.text||'').replace(/[*_#`]/g,'').replace(/\s+/g,' ').trim();if(!t)return '';return MRQ+'"'+(t.length>70?t.slice(0,70).trim()+'…':t)+'"\n'}
 ACT.secMrEx=el=>{const t=document.getElementById('secMrT');if(t){t.value=el.dataset.v;t.focus()}};
 FRM.secMrF=async f=>{if(RC.on&&RC.tgt==='mr'){if(RC.live){try{RC.P&&RC.P.cancel().catch(()=>{})}catch(e){}liveEnd('',1)}else micCancel()}/* 16.11.2026: בהכתבה חיה הטקסט כבר בתיבה – נשמר */const p=X.mrp;if(!p)return;const text=String(f.t.value||'').trim();if(!text)return toast('כתבו מה לעשות');if(text.length>300)return toast('עד 300 תווים');
+ if(p.k==='chat'){if(X.sending)return toast('רגע – גיטי עוד עונה על ההודעה הקודמת');const keep=!!(f.keep&&f.keep.checked);closeDlg();X.mrp=null;X.tab='chat';
+  ask2(mrQuote(p.id)+text,false);/* ההודעה נשלחת תמיד; הצעת הכלל – רק בסימון, ולא במקום ההודעה */
+  if(keep){try{const r=await fnCall('secLearn',{op:'reply',k:'chat',id:p.id,text});p.text=text;p.prop=r.prop;X.mrp=p;mrPropDlg(p,false)}catch(e){mrErr(e)}}
+  return}
  const b=document.getElementById('secMrGo');if(b){b.disabled=true;b.textContent=p.k==='mail'||p.k==='wa'?'מכינה טיוטה…':'רגע…'}
  try{const r=await fnCall('secLearn',{op:'reply',k:p.k,id:p.id,text});p.text=text;p.prop=r.prop;
   if(r.snz){closeDlg();X.mrp=null;toast('אזכיר לך שוב '+r.snz.l);X.nl=null;try{eyStale()}catch(e){}rerender();return}

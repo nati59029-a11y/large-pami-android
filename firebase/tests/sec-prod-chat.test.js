@@ -188,6 +188,38 @@ describe('הבקשה המקורית: רשימת מוצרים ופתק לדוגמ
   });
 });
 
+describe('סבב 2: תשובה ריקה (mode:"empty") – סבב הצלה אחד', () => {
+  beforeEach(() => seed({ box: false }));
+  const sys = (b) => b.systemInstruction.parts[0].text;
+  it('הכלים החזירו נתונים והמודל לא כתב כלום – סבב נוסף בלי כלים עם "עני בקצרה ממה שנאסף"', async () => {
+    let extra = null;
+    model([{ calls: [{ name: 'getProducts', args: { category: 'מוצרי אפייה' } }] }, { text: '' }, (b) => { extra = b; return { text: 'נמצאו 3 מוצרי אפייה.' }; }]);
+    const r = await chat(M1, 'אילו מוצרי אפייה יש?');
+    assert.equal(r.mode, 'ok', JSON.stringify(r)); assert.match(r.reply, /נמצאו 3/);
+    assert.match(sys(extra), /עני עכשיו במילים, בקצרה/);
+    assert.equal(extra.toolConfig.functionCallingConfig.mode, 'NONE');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'emptyRetry' && /data/.test(l.note) && /ok/.test(l.note)));
+  });
+  it('MAX_TOKENS בלי טקסט ובלי כלים – ניסיון חוזר אחד "בקצרה"; עדיין ריק – "לא הצלחתי"', async () => {
+    let n = 0, extra = null;
+    model([{ text: '', finish: 'MAX_TOKENS' }, (b) => { extra = b; return { text: 'תשובה קצרה.' }; }]);
+    let r = await chat(M1, 'ספרי לי הכול על העסק');
+    assert.equal(r.reply, 'תשובה קצרה.'); assert.match(sys(extra), /נחתכה/);
+    model([(b) => { n++; return { text: '', finish: 'MAX_TOKENS' }; }]);
+    r = await chat(M1, 'ספרי לי הכול על העסק');
+    assert.equal(r.mode, 'empty'); assert.equal(n, 2, 'לכל היותר קריאה נוספת אחת');
+  });
+  it('תשובה ריקה בלי נתונים ובלי MAX_TOKENS – אין קריאה נוספת; טקסט שהגיע יחד עם קריאה לכלי נשמר כשאין תשובה אחרת', async () => {
+    let n = 0;
+    model([(b) => { n++; return { text: '' }; }]);
+    let r = await chat(M1, 'שלום');
+    assert.equal(r.mode, 'empty'); assert.equal(n, 1);
+    model([{ text: 'הנה מוצרי האפייה: חלה מתוקה, עוגת שמרים, רוגלך.', calls: [{ name: 'getProducts', args: { category: 'מוצרי אפייה' } }] }, { text: '' }, { text: '' }]);
+    r = await chat(M1, 'אילו מוצרי אפייה יש?');
+    assert.equal(r.mode, 'ok', JSON.stringify(r)); assert.match(r.reply, /חלה מתוקה/);
+  });
+});
+
 describe('יומן בקשות שגיטי לא ביצעה (sec_unmet) ותצוגה למנהל־על', () => {
   beforeEach(() => seed({ box: false }));
   const unmet = () => coll('sec_unmet');
