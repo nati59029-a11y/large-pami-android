@@ -23,6 +23,8 @@ const G = require('./sec-google');
 const SF = require('./safe-fetch');
 
 const API = () => require('../secretary-google')._core.mailApi; // עצלן – בלי תלות מעגלית
+const TH = () => require('../secretary-th'); // 1.12.2026: refineMailPlan – דיוק תוכנית הטיפול ("תטפלי בזה")
+const K = require('./sec-know');
 const TZ = 'Asia/Jerusalem';
 const dayOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ });
 const fmtAt = (ms) => { if (!ms) return ''; const d = new Date(ms); return d.toLocaleDateString('he-IL', { timeZone: TZ, day: 'numeric', month: 'numeric', year: 'numeric' }) + ' ' + d.toLocaleTimeString('he-IL', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }); };
@@ -73,6 +75,7 @@ const INTENT = {
   delete: W_('מחקי|תמחקי|תמחק|למחוק|זרקי|תזרקי|לזרוק|delete|trash|remove'),
   clean: W_('נקי|תנקי|לנקות|ניקוי|clean'),
   compose: W_('שלחי|תשלחי|תשלח|לשלוח|כתבי|תכתבי|תכתוב|לכתוב|נסחי|תנסחי|לנסח|send|write|compose'),
+  plan: W_('דייקי|תדייקי|לדייק|דיוק|תקני|תתקני|לתקן|שני|תשני|לשנות|עדכני|תעדכני|לעדכן|הוסיפי|תוסיפי|להוסיף|תפיקי|הפיקי|להפיק|תוכנית|תכנית|plan|update|change|fix|refine'),
 };
 const wordsOf = (text) => norm(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const intentOf = (text, kind) => !!INTENT[kind] && wordsOf(text).some((w) => INTENT[kind].test(w));
@@ -92,6 +95,7 @@ const DECL = {
   routeMailFile: { description: 'העברת קובץ מצורף ממייל לקליטת החשבוניות (inv) או לתור הדף האכיל (edb). רק כשבעל העסק ביקש.', parameters: S({ mail: mailP, file: numP('מספר הקובץ ברשימת הקבצים של readMail (1, 2, …)'), to: { type: 'string', enum: ['inv', 'edb'], description: 'inv = קליטת חשבוניות, edb = דף אכיל' } }, ['mail', 'file', 'to']) },
   fetchMailLink: { description: 'הורדת קישור מתוך מייל (לפי המספר ברשימת הקישורים של readMail): read – קריאת הדף (מידע בלבד), file – הורדת קובץ PDF / תמונה לקליטת החשבוניות. רק כשבעל העסק ביקש.', parameters: S({ mail: mailP, link: numP('מספר הקישור ברשימה של readMail'), mode: { type: 'string', enum: ['read', 'file'], description: 'read = לקרוא את הדף, file = להוריד קובץ לקליטת החשבוניות' } }, ['mail', 'link', 'mode']) },
   proposeMailAction: { description: 'הצעת פעולה במייל שמתבצעת רק כשבעל העסק לוחץ על הכרטיס: send – שליחת טיוטת התשובה שכבר הוכנה, block – חסימת השולח, delete – העברת המייל לאשפה של Gmail, openLink – פתיחת קישור בטלפון, clean – אישור רשימת ניקוי הספאם. שום דבר לא קורה בלי הלחיצה.', parameters: S({ action: { type: 'string', enum: ['send', 'block', 'delete', 'openLink', 'clean'] }, mail: str('מזהה המייל (בכל פעולה חוץ מ-clean)'), link: numP('מספר הקישור (רק ב-openLink)') }, ['action']) },
+  refineMailPlan: { description: 'דיוק תוכנית הטיפול במייל ("תטפלי בזה") לפי בקשת בעל העסק – למשל לקוח קיים אחר, מסמך על שם אחר, סוג מסמך. רק התוכנית מתעדכנת (הפיך) – שום דבר לא מבוצע; הביצוע רק בלחיצה של בעל העסק על "לבצע". לטיוטת התשובה – draftMailReply. מחזיר changed – מה בדיוק השתנה בתוכנית.', parameters: S({ mail: mailP, note: str('מה בעל העסק ביקש לשנות בתוכנית, במילים שלו') }, ['mail', 'note']) },
   proposeNewEmail: { description: 'הכנת מייל חדש (לא תשובה) מה-Gmail של העסק. נוצר כרטיס לעריכה ולשליחה בלחיצה – שום דבר לא נשלח בלי הלחיצה. הנמען רק כתובת שבעל העסק כתב בעצמו בהודעה שלו, או כתובת מהמידע על העסק. לתשובה למייל – draftMailReply. קבצים מצורפים (לא חובה) – רק מזהי קבצים שהוכנו בשיחה הזו (makeProductList / makeShelfLabel / makeProductSticker), עד 3.', parameters: S({ to: str('כתובת המייל המדויקת של הנמען'), subject: str('נושא'), text: str('הטקסט של המייל'), attach: { type: 'array', items: { type: 'string' }, description: 'מזהי הקבצים לצירוף (file.id שחזר מ-makeProductList / makeShelfLabel / makeProductSticker), עד 3. לא חובה' } }, ['to', 'subject', 'text']) },
 };
 const NAMES = Object.keys(DECL);
@@ -99,9 +103,9 @@ const SCREEN = Object.fromEntries(NAMES.map((n) => [n, '']));
 const LABEL = {
   searchMail: () => 'חיפוש במייל', readMail: () => 'מייל', draftMailReply: () => 'טיוטת תשובה למייל (ממתינה לשליחה בלחיצה)', markMailDone: () => 'סימון מייל כטופל',
   routeMailFile: (a) => 'העברת קובץ ממייל ל' + (a && a.to === 'edb' ? 'דף אכיל' : 'קליטת החשבוניות'), fetchMailLink: () => 'קישור ממייל',
-  proposeMailAction: () => 'הצעת פעולה במייל (ממתינה ללחיצה)', proposeNewEmail: () => 'מייל חדש (ממתין לשליחה בלחיצה)',
+  proposeMailAction: () => 'הצעת פעולה במייל (ממתינה ללחיצה)', proposeNewEmail: () => 'מייל חדש (ממתין לשליחה בלחיצה)', refineMailPlan: () => 'דיוק תוכנית הטיפול במייל (ממתינה לביצוע בלחיצה)',
 };
-const WHERE = { searchMail: 'המייל של העסק', readMail: 'המייל של העסק', draftMailReply: 'הצעה', markMailDone: 'המייל של העסק', routeMailFile: 'המייל של העסק', fetchMailLink: 'קישור מהמייל', proposeMailAction: 'הצעה', proposeNewEmail: 'הצעה' };
+const WHERE = { searchMail: 'המייל של העסק', readMail: 'המייל של העסק', draftMailReply: 'הצעה', markMailDone: 'המייל של העסק', routeMailFile: 'המייל של העסק', fetchMailLink: 'קישור מהמייל', proposeMailAction: 'הצעה', proposeNewEmail: 'הצעה', refineMailPlan: 'הצעה' };
 
 // ---------- עזרים ----------
 const rid = (p, n) => p + crypto.randomBytes(n).toString('hex');
@@ -148,6 +152,19 @@ async function recipientOk(db, ctx, to) {
   const fs = await db.collection('sec_facts').limit(300).get();
   if (fs.docs.some((d) => d.get('st') !== 'prop' && addrsIn(d.get('text')).has(t))) return 'facts';
   return '';
+}
+
+// 1.12.2026: פרטי בנק שבעל העסק מסר בהנחיה (טיוטה / תוכנית) ועוד לא שמורים → הצעה לשמור ב"מידע על העסק" כמידע לפונים מבחוץ (pub).
+// נוצרת הצעה (st:'prop') + כרטיס – נשמר רק כשבעל העסק לוחץ "אשר" (secFacts approve). מחזיר את הטקסט או ''
+async function bankCard(db, ctx, note, now) {
+  const fs = (await db.collection('sec_facts').limit(K.FACTS_MAX + K.PROP_MAX + 10).get()).docs.filter((d) => d.id !== 'price');
+  const prop = fs.filter((d) => d.get('st') === 'prop');
+  const t = K.bankFact(note, Object.values(K.factMap(fs, K.dayOf(now))).join('\n') + '\n' + prop.map((d) => String(d.get('text') || '')).join('\n'));
+  if (!t || prop.length >= K.PROP_MAX || !Array.isArray(ctx.cards)) return '';
+  const ref = db.collection('sec_facts').doc();
+  await ref.set({ topic: 'general', text: t, st: 'prop', src: 'chat', by: String(ctx.uid || ''), t: now, pub: true });
+  ctx.cards.push({ k: 'fact', id: ref.id, topic: 'general', text: t, pub: true });
+  return t;
 }
 
 // ---------- ביצוע ----------
@@ -208,7 +225,9 @@ async function run(name, a, ctx) {
           if (note) d = await API().refine(who, db, id, note, now);
         }
         pushCard(ctx, { k: 'mls', mail: id, to: d.to, subj: d.subj, text: d.text, sid: rid('s', 12), why: (d.why || []).slice(0, 5), ask: d.ask || '' });
-        return { drafted: true, to: d.to, subject: d.subj, needsApproval: true, untrusted: { draft: d.text }, ask: d.ask || '', note: 'נוצר כרטיס עם הטיוטה. שום דבר לא נשלח – בעל העסק יכול לערוך ולשלוח בלחיצה. אל תכתבי "שלחתי".' };
+        const fact = note ? await bankCard(db, ctx, note, now) : '';
+        return Object.assign({ drafted: true, planChanged: false, to: d.to, subject: d.subj, needsApproval: true, untrusted: { draft: d.text }, ask: d.ask || '', note: 'נוצר כרטיס עם הטיוטה. שום דבר לא נשלח – בעל העסק יכול לערוך ולשלוח בלחיצה. אל תכתבי "שלחתי". רק טיוטת התשובה עודכנה – תוכנית הטיפול במייל (אם יש) לא השתנתה; אל תגידי שהתוכנית השתנתה.' },
+          fact ? { factCard: true, factNote: 'נוצר גם כרטיס: לשמור את פרטי הבנק ב"מידע על העסק" (גלוי לפונים מבחוץ). נשמר רק אם בעל העסק ילחץ "אשר".' } : {});
       }
       case 'markMailDone': {
         if (!seenOk(ctx, a.mail)) return NOT_SEEN;
@@ -299,6 +318,22 @@ async function run(name, a, ctx) {
         if (!l) return { error: 'bad-link', note: 'אין קישור במספר הזה. הקישורים: ' + (L.map((z) => z.n + ' ' + z.dom).join(', ') || 'אין') };
         pushCard(ctx, { k: 'mlo', mail: id, url: l.url, dom: l.dom });
         return { proposed: true, needsApproval: true, domain: l.dom, note: 'נוצר כרטיס לפתיחת הקישור (' + l.dom + ') בטלפון – רק בלחיצה של בעל העסק.' };
+      }
+      case 'refineMailPlan': {
+        if (!seenOk(ctx, a.mail)) return NOT_SEEN;
+        if (!intentOf(ctx.userText, 'plan')) return noIntent(db, ctx, name);
+        const note = clean(a.note, 500);
+        if (!note) return { error: 'bad-input', note: 'חסר הדיוק – מה בעל העסק ביקש לשנות בתוכנית.' };
+        const { id } = await API().ensureIn(db, ctx.uid, a.mail, now);
+        addSeen(ctx, id);
+        const ts = await db.doc('sec_th/' + id).get();
+        if (!ts.exists || ['no', 'done', 'wait', 'run'].includes(ts.get('st'))) return { error: 'no-plan', planChanged: false, note: 'אין למייל הזה תוכנית טיפול פתוחה ("תטפלי בזה") שאפשר לדייק. אפשר להכין תוכנית במסך המייל. אם בעל העסק ביקש לשנות את טיוטת התשובה – draftMailReply.' };
+        const r = await TH().thOp(who, db, { id, ver: ts.get('ver'), a: note }, 'thRef', now);
+        const chg = Array.isArray(r.chg) ? r.chg : [];
+        const fact = await bankCard(db, ctx, note, now);
+        return Object.assign({ refined: true, planChanged: chg.length > 0, changed: chg, status: r.th.st === 'ask' ? 'המזכירה שואלת שאלה' : 'ממתינה לאישור', plan: TH().sumOf(r.th), needsApproval: true,
+          note: 'רק התוכנית עודכנה – שום דבר לא בוצע ולא נשלח, וטיוטת התשובה לא השתנתה. הביצוע רק כשבעל העסק לוחץ "לבצע" בתוכנית (מסך המייל). אמרי לו בדיוק מה השתנה לפי changed; אם changed ריק – אמרי שהתוכנית לא השתנתה. אל תכתבי "הפקתי" או "שלחתי".' },
+          fact ? { factCard: true, factNote: 'נוצר גם כרטיס: לשמור את פרטי הבנק ב"מידע על העסק" (גלוי לפונים מבחוץ). נשמר רק אם בעל העסק ילחץ "אשר".' } : {});
       }
       case 'proposeNewEmail': {
         if (!intentOf(ctx.userText, 'compose')) return noIntent(db, ctx, name);

@@ -51,7 +51,7 @@ async function open(browser, www, S) {
       const op = body.op || '';
       if (op === 'list') return ok({ ok: true, mails: [mail], boxes, max: 2, cleanN: 0 });
       if (op === 'repGet') return ok({ ok: true, auto: true, cap: 100, drafts: 0, sent: 0, autoDay: 100, held: null });
-      if (op === 'get') return ok(Object.assign({ ok: true, mail: Object.assign({}, mail, { text: mail.snip, files: [], rto: '' }), draft: null }, S.old ? {} : { th: S.th || null }));
+      if (op === 'get') return ok(Object.assign({ ok: true, mail: Object.assign({}, mail, { text: mail.snip, files: [], rto: '' }), draft: S.draft || null }, S.old ? {} : { th: S.th || null }));
       if (/^crule/.test(op)) {
         if (S.old || S.badOp) return bad(route, 'bad-op');
         if (op === 'cruleSet') { if (!body.line) return bad(route, 'bad-line'); S.rule = { id: body.cust, cust: body.cust, custN: 'דנה כהן', mails: ['dana@firm.example'], t: body.t, line: body.line, mode: body.mode, on: true, n: 0 }; return ok({ ok: true, rule: S.rule }); }
@@ -65,6 +65,8 @@ async function open(browser, www, S) {
         if (op === 'thEdit') { if (body.ver !== S.th.ver) return bad(route, 'plan-stale'); S.th = mkTh({ ver: S.th.ver + 1, warn: [], steps: body.steps.map((s) => ({ k: s.k, a: s.a, st: 'new' })) }); return ok({ ok: true, th: S.th }); }
         if (op === 'thGo') { S.th = mkTh({ st: 'done', ver: S.th.ver, cust: 'c1', custN: 'דנה כהן', warn: [], steps: S.th.steps.map((s) => Object.assign({}, s, { st: 'ok', res: s.k === 'doc' ? { id: 'd1', no: 1042, t: 'ir', draft: false } : s.k === 'send' ? { to: 'dana@firm.example', sent: true } : {} })) }); return ok({ ok: true, th: S.th }); }
         if (op === 'thNo') { S.th = null; return ok({ ok: true, th: mkTh({ st: 'no' }) }); }
+        if (op === 'thRef') { if (body.ver !== S.th.ver) return bad(route, 'plan-stale'); S.th = mkTh({ ver: S.th.ver + 1, cust: 'c1', custN: 'אמשינאוו', idBy: 'name', warn: [], qa: (S.th.qa || []).concat([{ q: 'דיוק', a: body.a, at: now, r: true }]), steps: S.th.steps.filter((x) => x.k !== 'cust') }); return ok({ ok: true, th: S.th, chg: ['הלקוח: אמשינאוו'] }); }
+        if (op === 'thCust') return ok({ ok: true, cands: /אמש/.test(body.q) ? [{ id: 'c9', name: 'אמשינאוו בע"מ', bn: '' }] : [] });
       }
       return ok({ ok: true });
     }
@@ -155,6 +157,67 @@ const openNote = async (page) => { await page.click('[data-a=secNOpen][data-id=n
     await page.click('#secThBox [data-a=secThNo]'); await H.settle(page, 300);
     await page.click('#dlg [data-a=yes]'); await H.settle(page, 600);
     check('"לא לטפל": thNo נשלח והחלון נסגר', !!all(bodies, (b) => b.op === 'thNo').length && !(await page.evaluate(() => document.getElementById('dlg').open)));
+    check('בלי שגיאות JS', errs.length === 0, errs);
+    await ctx.close();
+  }
+  // ---- 1.12.2026: "לדייק" את התוכנית, חיפוש לקוח קיים בעריכה, "על שם" ----
+  {
+    const S = {};
+    const { ctx, page, bodies, errs } = await open(browser, www, S);
+    await goNotes(page); await openNote(page);
+    await page.click('[data-a=secThAsk]'); await H.settle(page, 700);
+    check('לדייק: שדה וכפתור מוצגים בתוכנית', !!(await page.$('#secThBox #secThRef')) && !!(await page.$('#secThBox [data-a=secThRefGo]')));
+    await page.click('#secThBox [data-a=secThRefGo]'); await H.settle(page, 300);
+    check('לדייק בלי טקסט – לא נשלח', !all(bodies, (b) => b.op === 'thRef').length);
+    await page.fill('#secThRef', 'הלקוח הוא אמשינאוו'); await page.click('#secThBox [data-a=secThRefGo]'); await H.settle(page, 700);
+    const rf = all(bodies, (b) => b.op === 'thRef').pop();
+    check('לדייק: thRef עם ver והטקסט', !!rf && rf[1].ver === 1 && rf[1].a === 'הלקוח הוא אמשינאוו', rf && rf[1]);
+    const t1 = await txt(page, '#secThBox');
+    check('אחרי דיוק: הלקוח הקיים ואיך זוהה, הדיוק ברשימה, בלי פתיחת לקוח', /לקוח קיים: אמשינאוו/.test(t1) && /לפי השם שציינת/.test(t1) && /הדיוקים שלך \(1\)/.test(t1) && !/לפתוח לקוח חדש/.test(t1), t1.slice(0, 300));
+    await page.fill('#secThRef', 'שורה: ייעוץ'); await page.click('#secThBox [data-a=secThRefGo]'); await H.settle(page, 700);
+    check('דיוק שני: שני הדיוקים מוצגים', /הדיוקים שלך \(2\)/.test(await txt(page, '#secThBox')));
+    check('לדייק: מטרות לחיצה 44px ובלי גלילה לרוחב', (await small(page, '#secThBox button, #secThBox textarea')).length === 0 && await noHs(page), await small(page, '#secThBox button, #secThBox textarea'));
+    if (shots) await page.screenshot({ path: path.join(shots, 'th-refine-360.png'), fullPage: true });
+    check('בלי שגיאות JS', errs.length === 0, errs);
+    await ctx.close();
+  }
+  {
+    const S = {};
+    const { ctx, page, bodies, errs } = await open(browser, www, S);
+    await goNotes(page); await openNote(page);
+    await page.click('[data-a=secThAsk]'); await H.settle(page, 700);
+    await page.click('#secThBox [data-a=secThEd]'); await H.settle(page, 300);
+    check('עריכה: בחירת לקוח וחיפוש גם בלי מועמדים', !!(await page.$('#secThBox [data-f=cust]')) && !!(await page.$('#secThCq')) && !!(await page.$('#secThBox [data-a=secThCs]')));
+    check('עריכה: שדות "על שם" בצעד המסמך', !!(await page.$('#secThBox [data-i="1"][data-f=btn]')) && !!(await page.$('#secThBox [data-i="1"][data-f=btb]')));
+    await page.fill('#secThCq', 'אמש'); await page.click('#secThBox [data-a=secThCs]'); await H.settle(page, 600);
+    const cs = all(bodies, (b) => b.op === 'thCust').pop();
+    check('חיפוש: thCust עם המחרוזת', !!cs && cs[1].q === 'אמש' && cs[1].id === MID, cs && cs[1]);
+    check('חיפוש: תוצאה אחת נבחרת', (await page.inputValue('#secThBox [data-f=cust]')) === 'c9');
+    await page.fill('#secThBox [data-i="1"][data-f=btn]', 'חברת האם בע"מ'); await page.fill('#secThBox [data-i="1"][data-f=btb]', '513333333');
+    check('עריכה: מטרות לחיצה 44px ובלי גלילה לרוחב', (await small(page, '#dlg input, #dlg select, #dlg button')).length === 0 && await noHs(page), await small(page, '#dlg input, #dlg select, #dlg button'));
+    if (shots) await page.screenshot({ path: path.join(shots, 'th-cust-360.png'), fullPage: true });
+    await page.click('#secThBox [data-a=secThSave]'); await H.settle(page, 600);
+    const ed = all(bodies, (b) => b.op === 'thEdit').pop();
+    check('שמירה: לקוח קיים נשלח, הצעד "פתיחת לקוח" הוסר, "על שם" בצעד המסמך', !!ed && ed[1].cust === 'c9' && !ed[1].steps.some((x) => x.k === 'cust') && ed[1].steps[0].k === 'doc' && ed[1].steps[0].a.billTo && ed[1].steps[0].a.billTo.name === 'חברת האם בע"מ' && ed[1].steps[0].a.billTo.bn === '513333333', ed && JSON.stringify(ed[1]).slice(0, 400));
+    check('תצוגה: "על שם" בתיאור המסמך', /על שם: חברת האם/.test(await txt(page, '#secThBox')));
+    check('בלי שגיאות JS', errs.length === 0, errs);
+    await ctx.close();
+  }
+  // ---- 1.12.2026: טיוטה – ההנחיות שנאספו, והצעה לשמור פרטי בנק (רק בלחיצה) ----
+  {
+    const S = { old: true, draft: { id: MID, to: 'dana@firm.example', subj: 'Re: העברה', text: 'אפשר להעביר לבנק לאומי סניף 800 חשבון 123456', src: 'refine', st: 'pend', flags: [], why: [], an: [], anL: [], notes: ['תכתבי שאפשר בהעברה', 'בנק לאומי סניף 800 חשבון 123456'], fsug: 'בנק לאומי סניף 800 חשבון 123456' } };
+    const { ctx, page, bodies, errs } = await open(browser, www, S);
+    await page.evaluate(() => go('sec')); await H.settle(page, 700);
+    await page.click('#secTabs [data-v=mail]'); await H.settle(page, 600);
+    await page.click(`[data-a=secMlOpen][data-id=${MID}]`); await H.settle(page, 700);
+    const t = await txt(page, '#secMlDr');
+    check('טיוטה: שתי ההנחיות מוצגות', /ההנחיות שנלקחו בחשבון \(2\)/.test(t) && /תכתבי שאפשר בהעברה/.test(t), t.slice(0, 300));
+    check('טיוטה: הצעה לשמור פרטי בנק – בלי שמירה לפני לחיצה', !!(await page.$('#secMlFs [data-a=secMlFact]')) && !bodies.some((b) => b[0] === 'secFacts'));
+    check('הצעה: מטרות לחיצה 44px ובלי גלילה לרוחב', (await small(page, '#secMlFs button')).length === 0 && await noHs(page), await small(page, '#secMlFs button'));
+    await page.click('#secMlFs [data-a=secMlFact]'); await H.settle(page, 600);
+    const f = bodies.filter((b) => b[0] === 'secFacts' && b[1].op === 'add').pop();
+    check('לחיצה: secFacts add עם הטקסט ו-pub', !!f && f[1].text === S.draft.fsug && f[1].pub === true && f[1].topic === 'general', f && f[1]);
+    check('אחרי שמירה: ההצעה נעלמת', !(await page.$('#secMlFs')));
     check('בלי שגיאות JS', errs.length === 0, errs);
     await ctx.close();
   }

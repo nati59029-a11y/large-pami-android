@@ -95,7 +95,7 @@ function cleanStep(s, ctx) {
     return { step: { k, a: Object.assign({ card }, a.ws != null ? { ws: a.ws } : {}) } };
   }
   if (k === 'doc') {
-    if (!only(a, ['t', 'lines', 'amt', 'vm', 'pay'])) return { why: 'bad-args' };
+    if (!only(a, ['t', 'lines', 'amt', 'vm', 'pay', 'billTo'])) return { why: 'bad-args' };
     if (!DOC_T.includes(a.t)) return { why: 'bad-doc-t' };
     if (a.vm !== 'inc' && a.vm !== 'ex') return { why: 'bad-vm' };
     const out = { t: a.t, vm: a.vm };
@@ -125,6 +125,7 @@ function cleanStep(s, ctx) {
       if (p.conf) out.pay.conf = p.conf;
       if (p.last4) out.pay.last4 = p.last4;
     }
+    if (a.billTo != null) { const b = billToOf(a.billTo); if (!b) return { why: 'bad-billto' }; out.billTo = b; }
     return { step: { k, a: out } };
   }
   if (k === 'send') {
@@ -274,6 +275,33 @@ function autoNo(x) {
 
 // ---------- התאמת כלל לקוח ----------
 // כתובות הכרטיס: mail + cts[].mail (באותיות קטנות)
+// 1.12.2026: "על שם" חד-פעמי במסמך (כמו billToOf ב-ar.js): שם חובה (עד 120), ח.פ / ע.מ 9 ספרות (לא חובה), כתובת עד 160. לא תקין → null
+function billToOf(v) {
+  if (!only(v, ['name', 'bn', 'addr'])) return null;
+  const name = cleanTxt(typeof v.name === 'string' ? v.name.replace(/\s+/g, ' ') : v.name, 120);
+  if (!name) return null;
+  const bn = v.bn == null || v.bn === '' ? '' : typeof v.bn === 'string' ? v.bn.replace(/[\s-]/g, '') : null;
+  if (bn == null || (bn && !/^\d{9}$/.test(bn))) return null;
+  const addr = v.addr == null || v.addr === '' ? '' : cleanTxt(typeof v.addr === 'string' ? v.addr.replace(/\s+/g, ' ') : v.addr, 160);
+  if (addr == null) return null;
+  return { name, bn, addr };
+}
+// 1.12.2026 (זיהוי לקוח לפי מייל): כל הכתובות שבכרטיס – mail (גם כמה כתובות בשדה אחד, מופרדות בפסיק / נקודה-פסיק / רווח, ובכל רישיות),
+// אנשי קשר (cts[].mail), והערך המקורי של מייל שסומן "לא תקין" בייבוא (bml – לרוב כמה כתובות בשדה אחד). רק לזיהוי ולבדיקת יעד – הכרטיס לא משתנה
+const ADDR_G = /[^\s@<>"',;:()[\]]{1,64}@[^\s@<>"',;:()[\]]+\.[^\s@<>"',;:()[\]]{2,}/g;
+function custMails(card) {
+  if (!card || typeof card !== 'object') return [];
+  const raw = [card.mail, card.bml].concat(Array.isArray(card.cts) ? card.cts.map((c) => c && c.mail) : []);
+  const L = [];
+  for (const r of raw) for (const m of (typeof r === 'string' ? r.match(ADDR_G) || [] : [])) { const n = mailNorm(m.replace(/^mailto:/i, '').replace(/\.+$/, '')); if (n) L.push(n); }
+  return [...new Set(L)];
+}
+// שם לקוח לחיפוש: בלי ניקוד, גרשיים ופיסוק, אותיות סופיות → רגילות, בלי "בע"מ" / ltd, רווחים אחידים
+const FIN_L = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
+function nameNorm(v) {
+  return String(v || '').normalize('NFKC').toLowerCase().replace(/[֑-ׇ]/g, '').replace(/בע["'״׳]?מ/g, ' ').replace(/[ךםןףץ]/g, (c) => FIN_L[c])
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\b(ltd|inc|llc)\b/g, ' ').replace(/\s+/g, ' ').trim();
+}
 function cardMails(card) {
   if (!card || typeof card !== 'object') return [];
   const L = [card.mail].concat(Array.isArray(card.cts) ? card.cts.map((c) => c && c.mail) : []);
@@ -293,4 +321,4 @@ function ruleFor(from, rules, cards) {
   return hit.length === 1 ? hit[0] : null;
 }
 
-module.exports = { STEPS, DOC_T, NEED, PAYM, Q, DAY_MAX, RULE_DAY_MAX, cleanTxt, mailNorm, agOf, cleanPlan, docPick, allocNeed, autoNo, cardMails, ruleMatch, ruleFor };
+module.exports = { billToOf, custMails, nameNorm, STEPS, DOC_T, NEED, PAYM, Q, DAY_MAX, RULE_DAY_MAX, cleanTxt, mailNorm, agOf, cleanPlan, docPick, allocNeed, autoNo, cardMails, ruleMatch, ruleFor };

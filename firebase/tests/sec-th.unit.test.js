@@ -182,3 +182,42 @@ describe('sec-th: בלי מסד ובלי רשת', () => {
     assert.ok(!/require\(|fetch\(|https?:|firestore|getFirestore/i.test(src));
   });
 });
+
+describe('1.12.2026: "על שם", כתובות הכרטיס, שם לקוח, פרטי בנק', () => {
+  const K = require('../functions/lib/sec-know');
+  it('billToOf: שם חובה, ח"פ 9 ספרות (רווחים / מקפים מנוקים), כתובת עד 160; לא תקין → null', () => {
+    assert.deepEqual(S.billToOf({ name: ' חברת האם  בע"מ ', bn: '51-333 3333', addr: 'הרצל 1' }), { name: 'חברת האם בע"מ', bn: '513333333', addr: 'הרצל 1' });
+    assert.deepEqual(S.billToOf({ name: 'א' }), { name: 'א', bn: '', addr: '' });
+    assert.equal(S.billToOf({ name: '' }), null);
+    assert.equal(S.billToOf({ name: 'א', bn: '123' }), null);
+    assert.equal(S.billToOf({ name: 'א', x: 1 }), null);
+    assert.equal(S.billToOf({ name: 'א', addr: 'x'.repeat(161) }), null);
+  });
+  it('cleanPlan: billTo בצעד doc – נשמר מנוקה (גם בקבלה); לא תקין → bad-billto', () => {
+    const inv = { k: 'doc', a: { t: 'inv', vm: 'inc', lines: [{ n: 'ייעוץ', q: 1, p: 100 }], billTo: { name: 'חברה', bn: '513333333', addr: '' } } };
+    const r = S.cleanPlan([inv, { k: 'done', a: {} }], { to: [] });
+    assert.ok(r.ok, JSON.stringify(r.errs)); assert.deepEqual(r.steps[0].a.billTo, { name: 'חברה', bn: '513333333', addr: '' });
+    const rc = S.cleanPlan([{ k: 'doc', a: { t: 'rc', vm: 'inc', amt: 100, pay: { method: 'cash' }, billTo: { name: 'חברה' } } }], { to: [] });
+    assert.ok(rc.ok); assert.equal(rc.steps[0].a.billTo.name, 'חברה');
+    const bad = S.cleanPlan([{ k: 'doc', a: Object.assign({}, inv.a, { billTo: { name: 'x', bn: '1' } }) }], { to: [] });
+    assert.equal(bad.ok, false); assert.equal(bad.errs[0].why, 'bad-billto');
+  });
+  it('custMails: כמה כתובות בשדה, רישיות, אנשי קשר, bml; cardMails לא השתנה', () => {
+    const c = { mail: 'Moshe@Cust.example; billing@cust.example', cts: [{ n: 'דנה', mail: 'DANA@x.example' }], bml: 'a@b.example, mailto:c@d.example.' };
+    assert.deepEqual(S.custMails(c).sort(), ['a@b.example', 'billing@cust.example', 'c@d.example', 'dana@x.example', 'moshe@cust.example']);
+    assert.deepEqual(S.custMails(null), []);
+    assert.deepEqual(S.cardMails({ mail: 'a@b.example' }), ['a@b.example']);
+  });
+  it('nameNorm: בלי בע"מ / גרשיים / סופיות / רישיות', () => {
+    assert.equal(S.nameNorm('אמשינאוו בע"מ'), 'אמשינאוו');
+    assert.equal(S.nameNorm('דנה  כהן'), S.nameNorm('דנה כהנ'));
+    assert.equal(S.nameNorm('ACME Ltd.'), 'acme');
+  });
+  it('bankFact: רק כשיש מילת בנק ומספר 4+ ספרות שעוד לא שמור', () => {
+    assert.equal(K.bankFact('פרטי הבנק: לאומי סניף 800 חשבון 123456', ''), 'פרטי הבנק: לאומי סניף 800 חשבון 123456');
+    assert.equal(K.bankFact('פרטי הבנק: לאומי סניף 800 חשבון 123456', 'חשבון 123456 בלאומי'), '');
+    assert.equal(K.bankFact('תכתבי יותר בנימוס', ''), '');
+    assert.equal(K.bankFact('חשבון', ''), '');
+    assert.equal(K.bankFact('IBAN IL62-0108-0000-0009-9999-999', ''), 'IBAN IL62-0108-0000-0009-9999-999');
+  });
+});

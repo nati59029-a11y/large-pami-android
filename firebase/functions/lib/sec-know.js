@@ -241,7 +241,18 @@ function parseImport(raw, today) {
   return { rules, events, bad, past };
 }
 
-module.exports = {
+// 1.12.2026 ("לדייק" טיוטה עם פרטי בנק): הנחיית מנהל שנראית כמו פרטי חשבון בנק (מילת בנק + מספר של 2+ ספרות, ולפחות מספר אחד של 4+ ספרות)
+// ושעוד לא שמורה כעובדה ציבורית → הטקסט להצעת שמירה ב"מידע על העסק" (רק בלחיצת המנהל). אחרת ''
+const BANK_RE = /(בנק|סניף|חשבון|ח-ן|ח"ן|iban|swift|bank|branch|account)/i;
+function bankFact(text, pubText) {
+  const t = clean(text, FACT_MAX);
+  if (!t || t.length > FACT_MAX || !BANK_RE.test(t)) return '';
+  const nums = t.match(/\d[\d-]{2,}\d/g) || [];
+  if (!nums.some((n) => n.replace(/\D/g, '').length >= 4)) return '';
+  const have = String(pubText || '').replace(/\D/g, ' ');
+  return nums.every((n) => have.includes(n.replace(/\D/g, ''))) ? '' : t;
+}
+module.exports = { bankFact,
   TOPICS, FIXED, FACT_MAX, FACTS_MAX, PROP_MAX, PRICE_ROWS, normHe, tokens, variants, tokMatch, conflictsOf, overlap, factOut, expired, cleanPrice, validDay,
   RULE_Q_MAX, RULE_A_MAX, RULE_COND_MAX, RULES_MAX, BANK_CTX, ruleHits, bankMatch, cleanRule,
   TPL_RE, FACT_KEY_RE, factMap, tplKeys, hasTpl, fillTpl, tplOf, factsOverlap, cleanQk,
