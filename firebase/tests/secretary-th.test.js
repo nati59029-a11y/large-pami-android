@@ -263,7 +263,7 @@ describe('(ד) המזכירה שואלת את המנהל', () => {
     assert.equal(a.r.th.st, 'plan'); assert.equal(a.r.th.ver, 2);
     assert.equal(a.r.th.qa.length, 1); assert.equal(a.r.th.qa[0].a, '1,170 ₪ – חשבונית מס קבלה');
     const last = thReqs().pop();
-    assert.match(JSON.stringify(last.body.contents), /שאלות ותשובות קודמות עם המנהל/);
+    assert.match(JSON.stringify(last.body.contents), /שאלות, תשובות ודיוקים קודמים של המנהל/);
     assert.match(JSON.stringify(last.body.contents), /1,170 ₪ – חשבונית מס קבלה/);
     assert.equal((await sm(M1, { op: 'thAns', id: x.id, ver: 2, a: 'שוב' })).reason, 'no-ask');
   });

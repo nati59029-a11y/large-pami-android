@@ -85,7 +85,7 @@ describe('גיטי – כלי קריאה: בקשות עובדים, ממתין ל
   it('הכלים מוצעים בצ\'אט (רק קריאה / הצעה); מנהל עם הגבלת סניפים – לא', async () => {
     const L = ST.toolsFor('app', {});
     for (const n of ['getStaffRequests', 'getPendingQueue', 'getShifts', 'getStock', 'proposeTask']) assert.ok(L.includes(n), n);
-    assert.ok(L.every((n) => /^(get|simulate|loanCalc|refuseOffTopic|propose|noFeature$)/.test(n))); // noFeature – 29.11.2026 (סבב שינוי 2)
+    assert.ok(L.every((n) => /^(get|simulate|loanCalc|refuseOffTopic|propose|noFeature$|makeProductList$|makeShelfLabel$|makeProductSticker$)/.test(n))); // 1.12.2026: make* – רק יצירת קובץ PDF מנתוני העסק (sec_att, לפי מזהה, למי שיצר); לא שולח, לא משלם, לא מוחק ולא משנה נתונים // noFeature – 29.11.2026 (סבב שינוי 2)
     const lim = ST.toolsFor('app', { brLimited: true });
     for (const n of ['getStaffRequests', 'getPendingQueue', 'getShifts', 'getStock', 'proposeTask']) assert.ok(!lim.includes(n), n);
     await seed();

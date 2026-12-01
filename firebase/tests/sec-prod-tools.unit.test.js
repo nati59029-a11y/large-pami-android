@@ -17,14 +17,18 @@ function fakeDb(data) {
   const reads = [];
   const snap = (p) => { const v = D.get(p); return { id: p.split('/').pop(), exists: v !== undefined, ref: { path: p }, data: () => (v === undefined ? undefined : Object.assign({}, v)), get: (k) => (v ? v[k] : undefined) }; };
   const docRef = (p) => ({ path: p, id: p.split('/').pop(), get: async () => { reads.push(p); return snap(p); }, set: async (v, o) => { D.set(p, o && o.merge ? Object.assign({}, D.get(p) || {}, v) : v); } });
-  function query(col, filters, lim) {
+  // orderBy / startAfter (סבב 2: קריאה בדפים) – לפי מזהה המסמך; pages = כמה דפים נקראו מכל אוסף
+  function query(col, filters, lim, aft) {
     return {
-      where: (f, op, v) => query(col, filters.concat([[f, op, v]]), lim),
-      select: () => query(col, filters, lim),
-      limit: (n) => query(col, filters, n),
+      where: (f, op, v) => query(col, filters.concat([[f, op, v]]), lim, aft),
+      select: () => query(col, filters, lim, aft),
+      orderBy: () => query(col, filters, lim, aft),
+      startAfter: (id) => query(col, filters, lim, id),
+      limit: (n) => query(col, filters, n, aft),
       get: async () => {
         reads.push(col);
-        const docs = [...D.keys()].filter((k) => k.startsWith(col + '/') && k.split('/').length === col.split('/').length + 1).map(snap)
+        const docs = [...D.keys()].filter((k) => k.startsWith(col + '/') && k.split('/').length === col.split('/').length + 1).sort().map(snap)
+          .filter((s) => aft == null || s.id > aft)
           .filter((s) => filters.every(([f, , v]) => s.get(f) === v)).slice(0, lim || 1e9);
         return { docs, size: docs.length };
       },
@@ -88,7 +92,7 @@ describe('getProducts – קריאה מכל המקורות', () => {
     T.scope = () => ({ bizId: 'bz', prefix: 'b/bz/' });
     assert.ok(!db.reads.includes('bake'), 'legacy – אין קריאת bake');
     db = fakeDb(BASE);
-    r = await PT.run('getProducts', {}, ctxOf({ feat: {} }));
+    r = await PT.run('getProducts', {}, ctxOf({ feat: { showLbl: false } })); // סבב 2: מדבקות ידניות – בלי תוספת; כבוי רק כשהמסך מוסתר
     assert.equal(r.error, 'not-available'); assert.equal(db.reads.length, 0);
   });
   it('קטגוריה שלא קיימת – רשימת הקטגוריות הקיימות; תקרה של 200 מוצרים ל-getProducts', async () => {
@@ -104,8 +108,9 @@ describe('getProducts – קריאה מכל המקורות', () => {
     assert.ok(ST.toolsFor('app', {}).includes('getProducts'));
     assert.ok(!ST.toolsFor('app', { brLimited: true }).includes('getProducts'));
     assert.ok(!ST.toolsFor('app', { brLimited: true, mail: true }).some((n) => PT.NAMES.includes(n)));
-    assert.ok(PT.FILE_TOOLS.every((n) => !ST.toolsFor('app', {}).includes(n)));
+    assert.ok(PT.FILE_TOOLS.every((n) => ST.toolsFor('app', {}).includes(n)), 'סבב 2: קבצים גם בלי כלי המייל');
     assert.ok(PT.FILE_TOOLS.every((n) => ST.toolsFor('app', { mail: true }).includes(n)));
+    assert.ok(PT.FILE_TOOLS.every((n) => !ST.toolsFor('app', { brLimited: true }).includes(n)));
     for (const ch of ['wa', 'in']) assert.deepEqual(ST.toolsFor(ch, { mail: true }), []);
     assert.ok(ST.declsOf(ST.toolsFor('app', { mail: true })).every((d) => d.description && d.parameters));
     assert.ok(!('price' in PT.DECL.makeShelfLabel.parameters.properties), 'אין למודל פרמטר מחיר');
@@ -115,6 +120,67 @@ describe('getProducts – קריאה מכל המקורות', () => {
     const data = await PT.run('getProducts', { query: 'רוגלך' }, ctxOf());
     const v = ST.verify('הרוגלך עולה 30 ₪', [{ name: 'getProducts', data, src: ST.sourceOf('getProducts', {}, ctxOf(), 1) }], 'כמה עולה רוגלך?');
     assert.deepEqual(v.unverified, []); assert.equal(v.srcs[0].k, 'getProducts');
+  });
+});
+
+describe('סבב 2: קטגוריה – כל הצאצאים, כספית, כל הקטלוג', () => {
+  const CATS = {
+    'cat/k1': { name: 'מוצרי אפייה' }, 'cat/k2': { name: 'גליליות', parent: 'k1' }, 'cat/k3': { name: 'עוגיות', parent: 'k2' }, 'cat/k4': { name: 'שתייה' },
+    'cat/k5': { name: 'כלי אפייה' }, 'cat/kx': { name: 'מעגלי', parent: 'ky' }, 'cat/ky': { name: 'מעגלי 2', parent: 'kx' },
+  };
+  const F = { orders: true };
+  it('תת־קטגוריה בכל עומק; מוצר שה-cat שלו הוא רק מזהה של צאצא (בלי sub); parent מעגלי לא תוקע', async () => {
+    db = fakeDb(Object.assign({}, CATS, {
+      'prod/a1': { name: 'לחמניה', price: 3, cat: 'k1' },
+      'prod/a2': { name: 'גליליות וניל', price: 12, cat: 'k2' },
+      'prod/a3': { name: 'עוגיות חמאה', price: 15, cat: 'k1', sub: 'k3' },
+      'prod/a4': { name: 'מיץ', price: 6, cat: 'k4' },
+      'prod/a5': { name: 'מוצר מעגלי', price: 1, cat: 'kx' },
+    }));
+    const r = await PT.run('getProducts', { category: 'מוצרי אפייה', sources: ['catalog'] }, ctxOf({ feat: F }));
+    assert.deepEqual(r.items.map((i) => i.name).sort(), ['גליליות וניל', 'לחמניה', 'עוגיות חמאה'].sort(), JSON.stringify(r));
+    assert.equal(r.items.find((i) => i.name === 'עוגיות חמאה').category, 'מוצרי אפייה / גליליות / עוגיות');
+    assert.equal(r.items.find((i) => i.name === 'גליליות וניל').category, 'מוצרי אפייה / גליליות');
+    assert.deepEqual(r.categoriesIncluded.map((x) => x.count).reduce((p, q) => p + q, 0), 3);
+    assert.ok(r.categoriesIncluded.some((x) => x.name === 'מוצרי אפייה / גליליות' && x.count === 1));
+    assert.match(r.note, /אילו קטגוריות נכללו/);
+    const r2 = await PT.run('getProducts', { category: 'מעגלי', sources: ['catalog'] }, ctxOf({ feat: F }));
+    assert.deepEqual(r2.items.map((i) => i.name), ['מוצר מעגלי']);
+  });
+  it('קטגוריה ממתינה בכספית (cxItem.ct pd / fb) שונה מהאפליקציה – נכלל ומסומן "(בכספית)"; cxItem בלי pid / ct פגום – מדלגים', async () => {
+    db = fakeDb(Object.assign({}, CATS, {
+      'prod/b1': { name: 'גליליות שוקולד', price: 14, cat: 'k4' },
+      'prod/b2': { name: 'גליליות תות', price: 14 },
+      'prod/b3': { name: 'קולה', price: 8, cat: 'k4' },
+      'cxItem/100': { c: '100', pid: 'b1', ct: { fb: 'מוצרי אפייה›גליליות', ab: 'שתייה' } },
+      'cxItem/101': { c: '101', pid: 'b2', ct: { fb: null, ab: null, pd: 'מוצרי אפיה' } },
+      'cxItem/102': { c: '102', pid: 'b3', ct: { fb: 'שתייה', ab: 'שתייה' } },
+      'cxItem/103': { c: '103', ct: { fb: 'מוצרי אפייה' } },
+      'cxItem/104': { c: '104', pid: 'b3', ct: 'מוצרי אפייה' },
+    }));
+    const r = await PT.run('getProducts', { category: 'מוצרי אפייה', sources: ['catalog'] }, ctxOf({ feat: F }));
+    assert.deepEqual(r.items.map((i) => i.name).sort(), ['גליליות שוקולד', 'גליליות תות'].sort(), JSON.stringify(r));
+    assert.equal(r.items.find((i) => i.name === 'גליליות שוקולד').category, 'מוצרי אפייה / גליליות (בכספית)');
+    assert.ok(!JSON.stringify(r).match(/"cost"/));
+  });
+  it('יותר מ-3000 מוצרים – הכול נקרא (בדפים); found נכון; מעל 60 – שמות בלבד ב-moreNames', async () => {
+    const big = Object.assign({}, CATS); for (let i = 0; i < 3450; i++) big['prod/z' + String(i).padStart(5, '0')] = { name: 'גלילית ' + i, price: 5, cat: i % 2 ? 'k2' : 'k4' };
+    big['prod/zz-last'] = { name: 'גלילית אחרונה', price: 9, cat: 'k3' };
+    db = fakeDb(big);
+    const r = await PT.run('getProducts', { category: 'מוצרי אפייה', sources: ['catalog'] }, ctxOf({ feat: F }));
+    assert.equal(r.found, 1726, 'כל המוצרים מהקטגוריה ומהצאצאים, גם אחרי 3000');
+    assert.equal(r.items.length, PT.FULL_N); assert.equal(r.items.length + r.moreNames.length, 200); assert.equal(r.shown, 200);
+    assert.ok(r.moreNames.every((n) => typeof n === 'string'));
+    assert.ok(db.reads.filter((x) => x === 'prod').length >= 4, 'קריאה בדפים');
+    const L = await PT.run('makeProductList', { category: 'מוצרי אפייה', sources: ['catalog'] }, ctxOf({ feat: F }));
+    assert.equal(L.found, 1726); assert.ok(L.categoriesIncluded.length >= 2);
+  });
+  it('כמה קטגוריות שונות מתאימות למילים – כולן נכללות, ונאמר במפורש', async () => {
+    db = fakeDb(Object.assign({}, CATS, { 'prod/c1': { name: 'לחם', price: 8, cat: 'k1' }, 'prod/c2': { name: 'תבנית', price: 30, cat: 'k5' } }));
+    const r = await PT.run('getProducts', { category: 'אפייה', sources: ['catalog'] }, ctxOf({ feat: F }));
+    assert.deepEqual(r.items.map((i) => i.name).sort(), ['לחם', 'תבנית'].sort());
+    assert.deepEqual(r.categoriesMatched.sort(), ['כלי אפייה', 'מוצרי אפייה'].sort());
+    assert.match(r.note, /כמה קטגוריות התאימו/);
   });
 });
 
@@ -179,7 +245,14 @@ describe('makeShelfLabel / makeProductList – קובץ מהנתונים בלב�
     assert.equal((await PT.run('makeShelfLabel', { product: 'בורקס גבינה' }, c)).error, 'too-many');
     db = fakeDb(Object.assign({}, BASE, { 'sec_cfg/mail_use': { att: { u1: { d: '2026-12-01', n: 30 } } } }));
     assert.equal((await PT.run('makeShelfLabel', { product: 'רוגלך' }, ctxOf())).error, 'limit');
-    assert.equal((await PT.run('makeShelfLabel', { product: 'רוגלך' }, ctxOf({ mailOn: false }))).error, 'not-available');
+    assert.equal((await PT.run('makeShelfLabel', { product: 'רוגלך' }, ctxOf({ brLimited: true }))).error, 'not-available');
+    // סבב 2: בלי כלי המייל – הקובץ נוצר, נרשם ל-attFiles (כרטיס "הצגה"), וההערה לא מזכירה proposeNewEmail
+    db = fakeDb(BASE);
+    const c2 = ctxOf({ mailOn: false });
+    const r2 = await PT.run('makeShelfLabel', { product: 'רוגלך' }, c2);
+    assert.ok(r2.file, JSON.stringify(r2)); assert.deepEqual(c2.attFiles, [{ id: r2.file.id, fn: r2.file.name }]);
+    assert.doesNotMatch(r2.note, /proposeNewEmail/); assert.match(r2.note, /הצגה/);
+    assert.match((await PT.run('makeProductList', {}, ctxOf({ mailOn: true }))).note, /proposeNewEmail/);
   });
 });
 
@@ -221,5 +294,152 @@ describe('proposeNewEmail – צרופה רק ממזהה שנוצר בשיחה �
     const o = { to: 'dan@x.example', subj: 'שלום', text: 'היי' };
     assert.equal(G.mime(Object.assign({}, o, {})), G.mime(o));
     assert.equal(G.mime(Object.assign({}, o, { att: [] })), G.mime(o));
+  });
+});
+
+describe('סבב 2: makeProductSticker – מדבקת מוצר עם הלוגו והכשרות, לפי תבנית העסק', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const ROOT = path.join(__dirname, '..', '..');
+  const LP = require('../functions/lib/lbl-pdf');
+  const PX = require('./pdf-text');
+  const LOGO = 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'app-source', 'www', 'lbl-def', 'lp-logo.png')).toString('base64');
+  const STAMP = 'data:image/png;base64,' + fs.readFileSync(path.join(ROOT, 'app-source', 'www', 'lbl-def', 'edah-stamp.png')).toString('base64');
+  const TPL = { v: 1, name: 'מדבקה גדולה', w: 60, h: 40, j: j({ grid: 12, brand: 'lay', els: [
+    { id: 'n', t: 'name', x: 14, y: 14, w: 680, h: 70, fs: 60, min: 20 }, { id: 'p', t: 'price', x: 14, y: 90, w: 680, h: 120, fs: 110 },
+    { id: 'k', t: 'pack', x: 14, y: 215, w: 300, h: 40, fs: 36 }, { id: 'u', t: 'unit', x: 320, y: 215, w: 380, h: 40, fs: 30 },
+    { id: 'b', t: 'bc', x: 60, y: 270, w: 590, h: 110, dg: 24 }, { id: 't', t: 'text', txt: 'כשר לפסח', x: 14, y: 410, w: 680, h: 40, fs: 34 },
+    { id: 'l', t: 'line', x: 14, y: 262, w: 680, h: 6 }, { id: 'r', t: 'rect', x: 2, y: 2, w: 704, h: 468 }, { id: 'x', t: 'box', txt: 'חדש', x: 560, y: 14, w: 140, h: 50 }] }) };
+  const BIZ = Object.assign({}, BASE, {
+    'prod/p1': { name: 'חלה מתוקה', price: 18.9, cat: 'c1', barcode: '7290000000011', pack: '500 גרם' },
+    'lblt/t1': TPL, 'lbls/main': { def: 't1', sz: [] }, 'cfg/lbl': { logo: LOGO, stamp: STAMP, lay: 'top', on: true },
+  });
+  const box = (b) => { const m = /\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(b.toString('latin1')); return m ? [+m[1], +m[2]] : null; };
+  const MM = 72 / 25.4;
+  it('הקבצים המשותפים זהים לאפליקציה: lib/lbl-tpl.js, הלוגו והחותמת; טבלת Code128 וברקודים כמו lbl-print.js', () => {
+    assert.equal(fs.readFileSync(path.join(ROOT, 'firebase', 'functions', 'lib', 'lbl-tpl.js'), 'utf8'), fs.readFileSync(path.join(ROOT, 'app-source', 'www', 'lbl-tpl.js'), 'utf8'));
+    for (const f of ['lp-logo.png', 'edah-stamp.png']) assert.ok(fs.readFileSync(path.join(ROOT, 'firebase', 'functions', 'assets', f)).equals(fs.readFileSync(path.join(ROOT, 'app-source', 'www', 'lbl-def', f))), f);
+    const LPR = require(path.join(ROOT, 'app-source', 'www', 'lbl-print.js'));
+    assert.deepEqual(LP.P128, LPR.P128);
+    for (const c of ['7290000000011', '96385074', 'ABC-123', '12345', 'א']) assert.equal(LP.barsFor(c), LPR.barsFor(c).bars, c);
+    assert.deepEqual(LP.unitPrice(18.9, '500 גרם'), LPR.unitPrice(18.9, '500 גרם'));
+  });
+  it('תבנית ברירת המחדל של העסק (60×40): PDF תקין, עמוד אחד בגודל התבנית, קטן, עם השם בעברית; השם, המחיר והברקוד מהנתונים; נשמר ב-sec_att', async () => {
+    db = fakeDb(BIZ);
+    const c = ctxOf();
+    const r = await PT.run('makeProductSticker', { product: 'חלה מתוקה', price: 1 }, c);
+    assert.ok(r.file && PT.ATT_RE.test(r.file.id), JSON.stringify(r));
+    assert.equal(r.price, 18.9); assert.equal(r.template, 'מדבקה גדולה'); assert.equal(r.size, '60×40 מ"מ'); assert.equal(r.logo, true); assert.equal(r.stamp, true);
+    const x = db.D.get('sec_att/' + r.file.id);
+    assert.equal(x.k, 'sticker'); assert.equal(x.by, 'u1'); assert.deepEqual(x.src, { k: 'catalog', name: 'חלה מתוקה', price: 18.9, tpl: 'מדבקה גדולה' });
+    const b = x.data;
+    assert.equal(b.subarray(0, 5).toString(), '%PDF-'); assert.ok(b.length > 2000 && b.length < 300 * 1024, String(b.length));
+    const { PDFDocument } = require('../functions/node_modules/pdf-lib');
+    const d = await PDFDocument.load(b);
+    assert.equal(d.getPageCount(), 1);
+    const { width, height } = d.getPage(0).getSize();
+    assert.ok(Math.abs(width - 60 * MM) < 0.5 && Math.abs(height - 40 * MM) < 0.5, width + 'x' + height);
+    assert.equal((b.toString('latin1').match(/\/Subtype \/Image/g) || []).length >= 2, true, 'לוגו וחותמת');
+    const t = PX.extract(b).join('\n');
+    assert.match(t, /18\.9/); assert.match(t, /7290000000011/); assert.match(t, /חלה מתוקה|הקותמ הלח/); assert.match(t, /500/);
+    assert.ok(!('price' in PT.DECL.makeProductSticker.parameters.properties), 'אין למודל פרמטר מחיר');
+  });
+  it('תבנית בשם; תבנית שלא קיימת – רשימת תבניות בלי קובץ; בלי lbls/main – תבנית 1 (50×25); לוגו כבוי – בלי תמונות ונאמר', async () => {
+    db = fakeDb(BIZ);
+    let r = await PT.run('makeProductSticker', { product: 'חלה מתוקה', template: 'מבצע' }, ctxOf());
+    assert.equal(r.template, 'מבצע'); assert.equal(r.size, '50×25 מ"מ');
+    db = fakeDb(BIZ);
+    const c = ctxOf();
+    r = await PT.run('makeProductSticker', { product: 'חלה מתוקה', template: 'תבנית שלא קיימת' }, c);
+    assert.equal(r.error, 'template-not-found'); assert.ok(r.templates.includes('מדבקה גדולה') && r.templates.includes('ברקוד ומחיר')); assert.equal(c.attNew.length, 0);
+    const B2 = Object.assign({}, BIZ, { 'cfg/lbl': { logo: LOGO, stamp: STAMP, on: false } }); delete B2['lbls/main'];
+    db = fakeDb(B2);
+    r = await PT.run('makeProductSticker', { product: 'רוגלך' }, ctxOf());
+    assert.equal(r.template, 'ברקוד ומחיר'); assert.equal(r.logo, false); assert.match(r.note, /כבויים/);
+    const b = db.D.get('sec_att/' + r.file.id).data;
+    const m = box(b); assert.ok(Math.abs(m[0] - 50 * MM) < 0.5 && Math.abs(m[1] - 25 * MM) < 0.5);
+    assert.ok(!/\/Subtype \/Image/.test(b.toString('latin1')));
+  });
+  it('העסק הרגיל (legacy) בלי לוגו בהגדרות – הלוגו וחותמת הבד"ץ מ-assets; עסק אחר – בלי; מוצר לא קיים / כמה מתאימים – בלי קובץ', async () => {
+    const B3 = Object.assign({}, BIZ); delete B3['cfg/lbl'];
+    db = fakeDb(B3); T.scope = () => ({ bizId: 'largpeami', prefix: '' });
+    let r;
+    try { r = await PT.run('makeProductSticker', { product: 'חלה מתוקה' }, ctxOf({ feat: { orders: true } })); } finally { T.scope = () => ({ bizId: 'bz', prefix: 'b/bz/' }); }
+    assert.equal(r.logo, true, JSON.stringify(r)); assert.equal(r.stamp, true);
+    db = fakeDb(B3);
+    r = await PT.run('makeProductSticker', { product: 'חלה מתוקה' }, ctxOf());
+    assert.equal(r.logo, false); assert.match(r.note, /לא הוגדרו/);
+    db = fakeDb(BIZ);
+    const c = ctxOf();
+    assert.equal((await PT.run('makeProductSticker', { product: 'פיצה' }, c)).error, 'not-found');
+    assert.equal((await PT.run('makeProductSticker', { product: 'עוגת' }, c)).error, 'ambiguous');
+    assert.equal(c.attNew.length, 0);
+    assert.equal((await PT.run('makeProductSticker', { product: 'רוגלך' }, ctxOf({ brLimited: true }))).error, 'not-available');
+  });
+  it('כל 5 התבניות המקוריות ושם ארוך / בלי מחיר / ברקוד לא תקין – PDF תקין', async () => {
+    const LT = require('../functions/lib/lbl-tpl');
+    for (let n = 1; n <= 5; n++) for (const it of [{ name: 'עוגת שמרים שוקולד גדולה במיוחד '.repeat(3), price: 39.9, code: '7290000000011', pack: '1 ק"ג' }, { name: 'לחם', price: null, code: 'שגוי' }]) {
+      const b = await LP.stickerPdf({ T: LT.builtin(n), it, brand: { lay: n % 2 ? 'bot' : 'top', logo: LOGO, stamp: '' } });
+      assert.equal(b.subarray(0, 5).toString(), '%PDF-');
+      const m = box(b); assert.ok(Math.abs(m[0] - 50 * MM) < 0.5 && Math.abs(m[1] - 25 * MM) < 0.5);
+    }
+  });
+  it('סבב בדיקה 1: אותו שם בקטלוג עם ברקוד / מחיר / אריזה שונים – ambiguous עם מועמדים, בלי קובץ (מדבקה ופתק); אותו שם ואותם נתונים – קובץ', async () => {
+    const D = Object.assign({}, BIZ, { 'prod/p8': { name: 'חלה מתוקה', price: 24.9, cat: 'c1', barcode: '7290000000028', pack: '750 גרם' } });
+    db = fakeDb(D);
+    const c = ctxOf();
+    for (const t of ['makeProductSticker', 'makeShelfLabel']) {
+      const r = await PT.run(t, { product: 'חלה מתוקה' }, c);
+      assert.equal(r.error, 'ambiguous', t + ' ' + JSON.stringify(r));
+      assert.deepEqual(r.candidates.map((x) => [x.price, x.pack]).sort(), [[18.9, '500 גרם'], [24.9, '750 גרם']].sort());
+      assert.match(r.note, /כמה מוצרים בשם הזה בדיוק/);
+    }
+    assert.equal(c.attNew.length, 0); assert.ok(![...db.D.keys()].some((k) => k.startsWith('sec_att/')));
+    db = fakeDb(Object.assign({}, BIZ, { 'prod/p8': { name: 'חלה  מתוקה', price: 18.9, cat: 'c1', barcode: '7290000000011', pack: '500 גרם' } }));
+    const r = await PT.run('makeProductSticker', { product: 'חלה מתוקה' }, ctxOf());
+    assert.ok(r.file, JSON.stringify(r));
+  });
+  it('סבב בדיקה 1: קריאה אחת של הקטלוג לתור (getProducts ואחריו makeProductList); תקרת הקריאה – מסומן "חלקית"; לוגו ברירת המחדל גם ל-largpeami בתוך b/', async () => {
+    db = fakeDb(BIZ);
+    const c = ctxOf();
+    await PT.run('getProducts', { category: 'מוצרי אפייה' }, c);
+    await PT.run('makeProductList', { category: 'מוצרי אפייה' }, c);
+    assert.equal(db.reads.filter((x) => x === 'prod').length, 1, db.reads.join(','));
+    const big = Object.assign({}, BASE); for (let i = 0; i < 30; i++) big['prod/q' + String(i).padStart(3, '0')] = { name: 'פריט ' + i, price: 1, cat: 'c3' };
+    const R0 = Object.assign({}, PT.RD); Object.assign(PT.RD, { PAGE: 10, MAX: 20 });
+    try {
+      db = fakeDb(big);
+      const r = await PT.run('getProducts', { sources: ['catalog'] }, ctxOf());
+      assert.equal(r.partialRead, true); assert.equal(r.truncated, true); assert.match(r.note, /ייתכן שהרשימה חלקית/);
+    } finally { Object.assign(PT.RD, R0); }
+    const B3 = Object.assign({}, BIZ); delete B3['cfg/lbl'];
+    db = fakeDb(B3); T.scope = () => ({ bizId: 'largpeami', prefix: 'b/largpeami/' });
+    let r;
+    try { r = await PT.run('makeProductSticker', { product: 'חלה מתוקה' }, ctxOf()); } finally { T.scope = () => ({ bizId: 'bz', prefix: 'b/bz/' }); }
+    assert.equal(r.logo, true); assert.equal(r.stamp, true);
+  });
+  it('סבב 2: מוצרים שהוקלדו ידנית במסך המדבקות (lblp) – מקור "מדבקות (ידני)", בלי עלות; מדבקה עם הברקוד שלהם; אותו שם עם נתונים שונים מהקטלוג – ambiguous', async () => {
+    const D = Object.assign({}, BIZ, { 'lblp/m1': { name: 'עוגיות שוקולד', price: 22, barcode: '7290000000035', pack: '300 גרם', at: 1, by: 'u1', cost: 9 }, 'lblp/m2': { name: '', price: 1 } });
+    db = fakeDb(D);
+    let r = await PT.run('getProducts', { query: 'עוגיות' }, ctxOf());
+    assert.deepEqual(r.items.map((i) => [i.name, i.price, i.source]), [['עוגיות שוקולד', 22, 'מדבקות (ידני)']]);
+    assert.ok(!JSON.stringify(r).match(/"cost"|7290000000035/), 'בלי עלות ובלי ברקוד בפלט למודל');
+    db = fakeDb(D);
+    r = await PT.run('makeProductSticker', { product: 'עוגיות שוקולד' }, ctxOf());
+    assert.equal(r.source, 'מדבקות (ידני)'); assert.match(PX.extract(db.D.get('sec_att/' + r.file.id).data).join('\n'), /7290000000035/);
+    db = fakeDb(Object.assign({}, D, { 'lblp/m3': { name: 'חלה מתוקה', price: 19.9, barcode: '7290000000011', pack: '500 גרם' } }));
+    const c = ctxOf();
+    r = await PT.run('makeProductSticker', { product: 'חלה מתוקה' }, c);
+    assert.equal(r.error, 'ambiguous', JSON.stringify(r)); assert.equal(r.candidates.length, 2); assert.equal(c.attNew.length, 0);
+    db = fakeDb(D);
+    r = await PT.run('getProducts', {}, ctxOf({ feat: { orders: true, showLbl: false } }));
+    assert.ok(!db.reads.includes('lblp'), 'מסך המדבקות מוסתר – lblp לא נקרא');
+  });
+  it('תיאורי הכלים: "מדבקה" → makeProductSticker, "פתק מחיר למדף" → makeShelfLabel; ההנחיה אומרת לשאול כשלא ברור', () => {
+    assert.match(PT.DECL.makeProductSticker.description, /מדבקה/); assert.match(PT.DECL.makeProductSticker.description, /makeShelfLabel/);
+    assert.match(PT.DECL.makeShelfLabel.description, /^פתק מחיר למדף \(לא מדבקה\)/);
+    const sp = ST.systemPrompt({ name: 'גיטי', today: '2026-12-01', q: 'x', pol: {}, mail: true, prod: true });
+    assert.match(sp, /makeProductSticker/); assert.match(sp, /לא ברור איזה מהשניים – שאלי/);
+    assert.ok(ST.toolsFor('app', { mail: true }).includes('makeProductSticker')); assert.ok(ST.toolsFor('app', {}).includes('makeProductSticker')); assert.ok(!ST.toolsFor('app', { brLimited: true }).includes('makeProductSticker'));
+    assert.doesNotMatch(ST.systemPrompt({ name: 'גיטי', today: '2026-12-01', q: 'x', pol: {}, mail: false, prod: true }), /proposeNewEmail/);
   });
 });

@@ -20,7 +20,7 @@ const GO = require('./google-mock');
 const A = 'biz-mlc';
 const M1 = 'mc_m1', M2 = 'mc_m2', MBR = 'mc_mbr', SUPER = 'mc_super';
 const BOX = 'office@mlc-biz.example';
-const MAIL_TOOLS = ['searchMail', 'readMail', 'draftMailReply', 'markMailDone', 'routeMailFile', 'fetchMailLink', 'proposeMailAction', 'proposeNewEmail'];
+const MAIL_TOOLS = ['searchMail', 'readMail', 'draftMailReply', 'markMailDone', 'routeMailFile', 'fetchMailLink', 'proposeMailAction', 'proposeNewEmail', 'refineMailPlan'];
 const pdfB = (i) => Buffer.from('%PDF-1.4\n1 0 obj<</Type /Catalog /Pages 2 0 R>>endobj\n2 0 obj<</Type /Pages /Count 1>>endobj\n3 0 obj<</Type /Page /Parent 2 0 R>>endobj\n%uniq mlc ' + i + '\ntrailer<<>>\n%%EOF', 'latin1');
 
 let env, GC, SEC, SECF;
@@ -356,5 +356,78 @@ describe('סבב בדיקה 1: תיקוני אבטחה', () => {
     assert.equal((await fn('secMailSend', M1, { id: did, sendId: 's' + 'c'.repeat(24) })).reason, 'feature-off');
     assert.equal(GO.state.sent.length, 0); assert.equal(GO.state.trashed.length, 0);
     assert.equal((await get(`b/${A}/sec_draft/${did}`)).st, 'new');
+  });
+});
+
+// 1.12.2026: refineMailPlan – דיוק תוכנית "תטפלי בזה" מהשיחה (רק התוכנית, הביצוע בלחיצה), "מה השתנה", וכרטיס שמירת פרטי בנק (רק בלחיצה)
+describe('refineMailPlan ופרטי בנק', () => {
+  beforeEach(() => seed());
+  const TH_ARGS = (amt) => ({ acts: ['cust', 'doc', 'send', 'done'], facts: { paid: false, amt, want: 'inv', lang: 'he' }, line: 'ייעוץ', card: { bn: 'אבי בע"מ', phone: '0501234567' } });
+  function model2(amt, steps) {
+    let i = 0;
+    GM.state.sec = (body) => {
+      const si = body.systemInstruction.parts[0].text;
+      if (si.startsWith('SEC-CHAT-V1 MAIL-TH')) return { calls: [{ name: 'planMailActions', args: TH_ARGS(amt()) }] };
+      if (si.startsWith('SEC-CHAT-V1 MAIL-IN')) return { calls: [{ name: 'prepareReplyDraft', args: { text: 'DRAFT-TEXT שלום', cls: 'other', qk: 'שאלה' } }] };
+      const f = steps[Math.min(i++, steps.length - 1)];
+      return typeof f === 'function' ? f(body) : f;
+    };
+  }
+  it('דיוק התוכנית: changed מדויק, שום דבר לא בוצע; פרטי בנק → כרטיס הצעה (pub) שנשמר רק באישור; בלי בקשה – לא קורה כלום', async () => {
+    const id = await mail({ subject: 'חשבונית ייעוץ', text: 'נשמח לחשבונית על 1,000 ₪' });
+    let amt = 1000;
+    model2(() => amt, [{ calls: [{ name: 'searchMail', args: { query: 'ייעוץ' } }] }, { text: 'מצאתי' }]);
+    await chat(M1, 'תמצאי את המייל ייעוץ');
+    const p = await fn('secMail', M1, { op: 'thPlan', id, note: 'תטפלי בזה' });
+    assert.ok(p.ok, p.msg); assert.equal(p.r.th.ver, 1);
+    // בלי בקשה של בעל העסק – לא מדייקים
+    let R;
+    model2(() => amt, [{ calls: [{ name: 'refineMailPlan', args: { mail: id, note: 'הסכום 1,200' } }] }, (b) => { R = resp(b, 'refineMailPlan'); return { text: 'x' }; }]);
+    await chat(M1, 'מה שלומך היום?');
+    assert.equal(R.error, 'need-owner-request');
+    assert.equal((await get(`b/${A}/sec_th/${id}`)).ver, 1);
+    amt = 1200;
+    model2(() => amt, [{ calls: [{ name: 'refineMailPlan', args: { mail: id, note: 'הסכום 1,200. פרטי הבנק להעברה: בנק לאומי סניף 800 חשבון 123456' } }] }, (b) => { R = resp(b, 'refineMailPlan'); return { text: 'עדכנתי את התוכנית: המסמך על 1,200 ₪.' }; }]);
+    const r = await chat(M1, 'תדייקי את התוכנית: הסכום 1,200. פרטי הבנק להעברה: בנק לאומי סניף 800 חשבון 123456');
+    assert.equal(R.refined, true, JSON.stringify(R)); assert.equal(R.planChanged, true);
+    assert.ok(R.changed.some((c) => /1200/.test(c)), JSON.stringify(R.changed));
+    assert.match(R.note, /שום דבר לא בוצע/);
+    const th = await get(`b/${A}/sec_th/${id}`);
+    assert.equal(th.ver, 2); assert.equal(th.st, 'plan'); assert.equal(th.qa.filter((q) => q.r).length, 1);
+    assert.equal((await coll(`b/${A}/ardoc`)).length, 0); assert.equal((await coll(`b/${A}/cust`)).length, 0);
+    assert.equal(R.factCard, true);
+    const fc = r.cards.find((c) => c.k === 'fact');
+    assert.ok(fc && fc.pub === true && /123456/.test(fc.text), JSON.stringify(r.cards));
+    let f = await get(`b/${A}/sec_facts/${fc.id}`);
+    assert.equal(f.st, 'prop', 'לא נשמר בלי לחיצה');
+    const ok = await require('../functions/index.js').secFacts.run(req(M1, { op: 'approve', id: fc.id }));
+    assert.ok(ok.id);
+    f = await get(`b/${A}/sec_facts/${fc.id}`);
+    assert.equal(f.st, 'ok'); assert.equal(f.pub, true);
+    // טיוטה עם אותם פרטים – כבר שמורים, בלי כרטיס נוסף; planChanged:false
+    model2(() => amt, [{ calls: [{ name: 'draftMailReply', args: { mail: id, note: 'תכתבי את פרטי הבנק: בנק לאומי סניף 800 חשבון 123456' } }] }, (b) => { R = resp(b, 'draftMailReply'); return { text: 'הכנתי טיוטה.' }; }]);
+    const r2 = await chat(M1, 'תעני לו עם פרטי הבנק: בנק לאומי סניף 800 חשבון 123456');
+    assert.equal(R.drafted, true); assert.equal(R.planChanged, false); assert.equal(R.factCard, undefined);
+    assert.ok(!r2.cards.some((c) => c.k === 'fact'));
+    assert.equal((await get(`b/${A}/sec_th/${id}`)).ver, 2, 'טיוטה לא משנה את התוכנית');
+  });
+  it('פרטי בנק מהמייל + "תדייקי לפי המייל" → בלי כרטיס שמירה (רק מההודעה של בעל העסק); הדיוק שנשמר = ההודעה של בעל העסק', async () => {
+    const id = await mail({ subject: 'חשבון חדש', text: 'חשבון הבנק החדש שלנו: בנק הפועלים סניף 600 חשבון 987654. נא להעביר אליו.' });
+    let amt = 1000, R;
+    model2(() => amt, [{ calls: [{ name: 'searchMail', args: { query: 'חשבון' } }] }, { text: 'מצאתי' }]);
+    await chat(M1, 'תמצאי את המייל חשבון חדש');
+    assert.ok((await fn('secMail', M1, { op: 'thPlan', id, note: 'תטפלי בזה' })).ok);
+    model2(() => amt, [{ calls: [{ name: 'refineMailPlan', args: { mail: id, note: 'פרטי הבנק: בנק הפועלים סניף 600 חשבון 987654' } }] }, (b) => { R = resp(b, 'refineMailPlan'); return { text: 'x' }; }]);
+    const r = await chat(M1, 'תדייקי לפי המייל');
+    assert.equal(R.refined, true, JSON.stringify(R)); assert.equal(R.factCard, undefined);
+    assert.ok(!r.cards.some((c) => c.k === 'fact'));
+    assert.equal((await coll(`b/${A}/sec_facts`)).filter((f) => /987654/.test(f.text || '')).length, 0);
+    const th = await get(`b/${A}/sec_th/${id}`);
+    assert.deepEqual(th.qa.filter((q) => q.r).map((q) => q.a), ['תדייקי לפי המייל']);
+    // טיוטה עם הנחיה שגיטי ניסחה ממספרים מהמייל – בלי הצעה בטיוטה (fsug) ובלי כרטיס
+    model2(() => amt, [{ calls: [{ name: 'draftMailReply', args: { mail: id, note: 'חשבון 987654 בבנק הפועלים סניף 600' } }] }, (b) => { R = resp(b, 'draftMailReply'); return { text: 'x' }; }]);
+    await chat(M1, 'תעני לו לפי המייל');
+    assert.equal(R.factCard, undefined);
+    assert.equal((await get(`b/${A}/sec_draft/${id}`)).fsug, undefined);
   });
 });

@@ -341,7 +341,7 @@ describe('רק נושאי עסק; ערוץ והרשאות (5.5) נאכפים ב�
   });
   it('אין אף כלי ששולח, משלם, מוחק או משנה; ערוצים אחרים – בלי כלי כספים, שכר ועובדים', () => {
     const all = ST.toolsFor('app', { pay: true, emp: true });
-    assert.ok(all.every((n) => /^(get|simulate|loanCalc|refuseOffTopic|propose|noFeature$)/.test(n)), all.join(',')); // noFeature (29.11.2026) – רק נוסח קבוע ושמירת הבקשה עד ההודעה הבאה; toNati מוצע רק עם בקשה ממתינה (פריט פנימי בתור של נתי) // propose* (שלב 3) – רק הצעה ממתינה, נשמרת באישור המנהל
+    assert.ok(all.every((n) => /^(get|simulate|loanCalc|refuseOffTopic|propose|noFeature$|makeProductList$|makeShelfLabel$|makeProductSticker$)/.test(n)), all.join(',')); // 1.12.2026: make* – רק יצירת קובץ PDF מנתוני העסק (sec_att, לפי מזהה, למי שיצר); לא שולח, לא משלם, לא מוחק ולא משנה נתונים // noFeature (29.11.2026) – רק נוסח קבוע ושמירת הבקשה עד ההודעה הבאה; toNati מוצע רק עם בקשה ממתינה (פריט פנימי בתור של נתי) // propose* (שלב 3) – רק הצעה ממתינה, נשמרת באישור המנהל
     for (const ch of ['wa', 'in', '', 'x']) assert.deepEqual(ST.toolsFor(ch, { pay: true, emp: true }), []);
     assert.ok(!ST.toolsFor('app', {}).includes('getPayroll') && !ST.toolsFor('app', {}).includes('getEmployeeActivity'));
   });

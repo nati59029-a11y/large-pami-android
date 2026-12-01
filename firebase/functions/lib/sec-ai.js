@@ -1,6 +1,6 @@
 'use strict';
 // המזכירה – נקודת ההחלפה של ספק ה-AI (אפיון 9.3). זה הקובץ היחיד במזכירה שמכיר את מבנה הבקשה של ספק מסוים.
-// ממשק אחיד: chat({ tier: 'fast'|'deep', system, turns, tools, timeoutMs }) → { text, calls: [{ name, args }], usage: { in, out }, model, sent }
+// ממשק אחיד: chat({ tier: 'fast'|'deep', system, turns, tools, timeoutMs }) → { text, calls: [{ name, args }], usage: { in, out }, model, sent, finish }
 //   turns: [{ role: 'u'|'a', text }] | { role: 'call', calls:[{name,args}] } | { role: 'res', results:[{ name, data }] }
 //   tools: [{ name, description, parameters (JSON Schema פשוט) }]
 // ספק פעיל: SEC_AI_PROVIDER (ברירת מחדל 'gemini' – כבר קיים בפרויקט, אותו מפתח בכספת GEMINI_API_KEY). ספק נוסף = פונקציה נוספת ב-PROVIDERS.
@@ -143,7 +143,7 @@ async function gemini(o) {
     const usage = { in: +um.promptTokenCount || 0, out: (+um.candidatesTokenCount || 0) + (+um.thoughtsTokenCount || 0) };
     // 15.11.2026: טוקנים של אודיו בקלט, אם Gemini מחזיר פירוט לפי סוג (promptTokensDetails; לא מאומת שתמיד מוחזר)
     if (Array.isArray(um.promptTokensDetails)) { const a = um.promptTokensDetails.filter((x) => x && x.modality === 'AUDIO').reduce((n, x) => n + (+x.tokenCount || 0), 0); usage.aud = a; }
-    return { text, calls, usage, model, sent: 1 };
+    return { text, calls, usage, model, sent: 1, finish: typeof c.finishReason === 'string' ? c.finishReason.slice(0, 40) : '' }; // 1.12.2026 (סבב 2): סיבת הסיום – לאבחון תשובה ריקה ולניסיון חוזר ב-MAX_TOKENS
   } finally { clearTimeout(tm); }
 }
 

@@ -57,8 +57,8 @@ describe('sec-mail-tools: חיפוש בעברית, קישורים, כוונה, �
     assert.ok(!MT.NAMES.some((n) => base.includes(n)));
     const on = ST.toolsFor('app', { mail: true });
     assert.ok(MT.NAMES.every((n) => on.includes(n)));
-    // 1.12.2026: עם כלי המייל נוספים גם כלי הקבצים של גיטי (makeProductList / makeShelfLabel – lib/sec-prod-tools.js), שנועדו לצרופה במייל חדש
-    assert.deepEqual(on.filter((n) => !MT.NAMES.includes(n) && !require('../functions/lib/sec-prod-tools').FILE_TOOLS.includes(n)), base);
+    // סבב 2 (1.12.2026): כלי הקבצים של גיטי מוצעים גם בלי כלי המייל (כרטיס "הצגה") – עם המתג נוספים רק כלי המייל
+    assert.deepEqual(on.filter((n) => !MT.NAMES.includes(n)), base);
     assert.ok(!MT.NAMES.some((n) => ST.toolsFor('app', { mail: true, brLimited: true }).includes(n)));
     for (const ch of ['wa', 'in']) assert.deepEqual(ST.toolsFor(ch, { mail: true }), []);
     assert.ok(!on.includes('webAction'), 'שלב ב (מילוי טפסים) – לא מוצע');

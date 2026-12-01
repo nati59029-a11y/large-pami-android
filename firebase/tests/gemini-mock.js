@@ -150,8 +150,9 @@ function kindOf(body) {
 function secAnswer(body) {
   let r = { text: 'שלום' };
   try { if (typeof state.sec === 'function') r = state.sec(body) || r; } catch (e) { r = { text: 'mock error: ' + e.message }; }
-  const parts = r.calls && r.calls.length ? r.calls.map((c, i) => Object.assign({ functionCall: { name: c.name, args: c.args || {} } }, state.strict ? { thoughtSignature: 'SIG-' + i } : {})) : [{ text: String(r.text || '') }];
-  return { candidates: [{ content: { parts, role: 'model' }, finishReason: 'STOP' }], usageMetadata: state.secUsage };
+  // 1.12.2026: { calls, text } – טקסט יחד עם הקריאות; { finish: 'MAX_TOKENS' } – סיבת סיום אחרת
+  const parts = r.calls && r.calls.length ? (r.text ? [{ text: String(r.text) }] : []).concat(r.calls.map((c, i) => Object.assign({ functionCall: { name: c.name, args: c.args || {} } }, state.strict ? { thoughtSignature: 'SIG-' + i } : {}))) : [{ text: String(r.text || '') }];
+  return { candidates: [{ content: { parts, role: 'model' }, finishReason: r.finish || 'STOP' }], usageMetadata: state.secUsage };
 }
 function ordPayload(body) { try { return JSON.parse(body.contents[0].parts[0].text); } catch (e) { return []; } }
 function ordAnswer(body) {

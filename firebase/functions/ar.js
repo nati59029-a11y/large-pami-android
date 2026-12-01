@@ -609,8 +609,10 @@ async function arReceipt(request) {
   const w = await OC.who(request);
   return rcCore(w, inputObject(request));
 }
+// o.billTo (פנימי בלבד, 1.12.2026 – "תטפלי בזה"): קבלה "על שם" אחר – רק השם / ח.פ / כתובת במסמך; הלקוח, החוב וההקצאות – של הלקוח המקורי
 async function rcCore(w, input, o) {
   const sec = secOf(o && o.sec);
+  const billTo = billToOf(o && o.billTo);
   onlyKeys(input, ['reqId', 'cust', 'amt', 'method', 'chq', 'last4', 'conf', 'note', 'proofId', 'alloc']);
   const reqId = reqIdOf(input);
   const cid = idOf(input.cust, 'לקוח');
@@ -664,7 +666,7 @@ async function rcCore(w, input, o) {
         return [v, x.amt];
       });
     } else plan = invs.slice().sort((a, b) => String(a.d.dueX || a.d.due || a.d.d).localeCompare(String(b.d.dueX || b.d.due || b.d.d))).map((v) => [v, v.d.open]);
-    const r = B.issue('rc', { cust: cid, custSnap: ARD.custSnap(c.data), lines: [], vm: 'inc', rate: 0, net: amt, vat: 0, gross: amt, pay: ARD.payOf(pay), req: reqId, ...(pf.ok ? { proof: pf.id } : {}), ...(sec ? { sec } : {}) });
+    const r = B.issue('rc', { cust: cid, custSnap: billTo ? Object.assign({}, ARD.custSnap(c.data), billTo) : ARD.custSnap(c.data), ...(billTo ? { billTo: true } : {}), lines: [], vm: 'inc', rate: 0, net: amt, vat: 0, gross: amt, pay: ARD.payOf(pay), req: reqId, ...(pf.ok ? { proof: pf.id } : {}), ...(sec ? { sec } : {}) });
     for (const [v, a] of plan) { if (r.d.open <= 0) break; B.alloc(r, v, a); }
     if (pf.ok) pf.use(r.id);
     // תיקון סבב 1 (הערה 2): קבלה שסוגרת במלואה את החשבונית של הזמנה – ההזמנה עוברת ל"שולם" / "הושלם" (נשלחה), כמו "שולם".
@@ -687,7 +689,7 @@ async function rcCore(w, input, o) {
   return res;
 }
 
-// ---------- docDirect(w, { reqId, cust, t:'inv'|'ir', lines:[{n,q,p}], vm, pay?, alloc?, skipAlloc?, note?, sec? }) ----------
+// ---------- docDirect(w, { reqId, cust, t:'inv'|'ir', lines:[{n,q,p}], vm, pay?, alloc?, skipAlloc?, note?, sec?, billTo? }) ----------
 // 29.11.2026 ("תטפלי בזה" שלב 1): חשבונית מס / חשבונית מס קבלה ללקוח קיים בלי הזמנה. פנימי בלבד (אין callable) – המזכירה קוראת מהשרת,
 // אחרי gate של מנהל. אותם כללים כמו arIssue: טרנזקציה אחת, מזהה בקשה (arcfg/req_{reqId}, k:'arDirect'), מסמכים פעילים, מספור רציף בסדרה (D/O),
 // מספר הקצאה ללקוח עסקי מעל הסף (need-alloc), זכות פתוחה מתקזזת בחשבונית מס. אחרי הטרנזקציה – afterIssue (קובץ ושליחה לפי cust.snd), כמו היום.
@@ -731,7 +733,8 @@ function billToOf(v) {
 async function docDirect(w, input) {
   mgr(w);
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw bad('bad-field', 'קלט לא תקין');
-  onlyKeys(input, ['reqId', 'cust', 't', 'lines', 'vm', 'pay', 'alloc', 'skipAlloc', 'note', 'sec']);
+  onlyKeys(input, ['reqId', 'cust', 't', 'lines', 'vm', 'pay', 'alloc', 'skipAlloc', 'note', 'sec', 'billTo']);
+  const billTo = billToOf(input.billTo); // 1.12.2026: "על שם" חד-פעמי – כמו arIssue (החוב והכרטיס של הלקוח המקורי)
   const reqId = reqIdOf(input);
   const cid = idOf(input.cust, 'לקוח');
   const t = input.t;
@@ -768,6 +771,7 @@ async function docDirect(w, input) {
     if (t === 'ir') body.pay = ARD.payOf(pay);
     if (note) body.note = note;
     if (sec) body.sec = sec;
+    if (billTo) { body.custSnap = Object.assign({}, body.custSnap, billTo); body.billTo = true; }
     const r = B.issue(t, body);
     if (t === 'inv') B.offset(r, open);
     B.flush();

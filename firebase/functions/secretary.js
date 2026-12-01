@@ -262,6 +262,9 @@ const reserveOf = (tier) => AI.costMc(tier, { in: 5 * MAX_IN_ROUND, out: 5 * (ti
 const STALE_MS = 3 * 864e5;       // מראה ישן מ-3 ימים – אומרים ומתריעים (44)
 const HIST = 10;                  // הודעות קודמות שנשלחות למודל
 const MAX_ROUNDS = 5, MAX_CALLS = 4;
+// 1.12.2026 (סבב 2): סבב הצלה אחד כשהמודל לא כתב תשובה (mode:'empty')
+const EMPTY_DATA = 'חשוב: הכלים כבר החזירו את הנתונים שבהיסטוריה. עני עכשיו במילים, בקצרה (עד 8 שורות), רק ממה שנאסף. רשימה ארוכה – כמה נמצאו, מאילו קטגוריות, ודוגמאות ספורות; את הרשימה המלאה אפשר להציע כקובץ. אל תפעילי כלים נוספים.';
+const EMPTY_LONG = 'חשוב: התשובה הקודמת נחתכה כי הייתה ארוכה מדי. עני שוב, בקצרה מאוד (עד 8 שורות).';
 
 const monthKey = (ms) => dayKey(ms).slice(0, 7);
 const hourKey = (ms) => new Date(ms).toLocaleString('sv-SE', { timeZone: TZ }).slice(0, 13);
@@ -412,6 +415,17 @@ async function secPrefs(request) {
     }
   }
   if (input.op === 'tkCard' && input.st === 'chk') return { ok: true };
+  if (input.op === 'attGet') { // קריאה בלבד – לפני מונה השינויים (PREFS_HOUR)
+    // סבב 2 (החלטת בעל העסק): קובץ שגיטי הכינה (sec_att בתוך העסק) – לתצוגה בכרטיס "הצגה" בשיחה. רק מי שהכין (by), בתוקף, PDF
+    const id = typeof input.id === 'string' && MLT.ATT_RE.test(input.id) ? input.id : '';
+    if (!id) throw bad('bad-id', 'מזהה לא תקין');
+    const s = await db.doc('sec_att/' + id).get();
+    if (!s.exists) throw pre('att-missing', 'הקובץ כבר לא זמין (קבצים נשמרים 7 ימים). בקשו מגיטי להכין אותו מחדש.');
+    if (s.get('by') !== who.uid) throw deny('not-yours', 'רק מי שביקש את הקובץ יכול לראות אותו');
+    const buf = s.get('data');
+    if (!(Number(s.get('exp')) > t) || s.get('mime') !== 'application/pdf' || !Buffer.isBuffer(buf) || !buf.length) throw pre('att-missing', 'הקובץ כבר לא זמין (קבצים נשמרים 7 ימים). בקשו מגיטי להכין אותו מחדש.');
+    return { ok: true, fn: String(s.get('fn') || 'file.pdf'), mime: 'application/pdf', b64: buf.toString('base64') };
+  }
   // קצב (10.3): כל שינוי נרשם ביומן שאי אפשר למחוק – עד PREFS_HOUR שינויים בשעה לכל מנהל. תפיסת הצעת התחייבות (cmt claim) – לא נרשמת ולא נספרת
   if (!(input.op === 'cmt' && input.st === 'claim')) await db.runTransaction(async (tx) => {
     const ref = db.doc('sec_cfg/use');
@@ -727,7 +741,7 @@ function msgOut(id, x, text) {
   const o = { id, t: x.t || null, role: x.role === 'a' ? 'a' : 'u', text: text !== undefined ? text : typeof x.text === 'string' ? x.text : '' };
   if (x.sens === true) o.sens = true;
   if (Array.isArray(x.src)) o.src = x.src.slice(0, 12);
-  for (const k of ['asOf', 'mode', 'deep', 'stale', 'ideas', 'th', 'cards', 'via', 'mvia']) if (x[k] !== undefined && x[k] !== null) o[k] = x[k];
+  for (const k of ['asOf', 'mode', 'deep', 'stale', 'ideas', 'th', 'cards', 'via', 'mvia', 'files']) if (x[k] !== undefined && x[k] !== null) o[k] = x[k];
   return o;
 }
 
@@ -809,6 +823,7 @@ async function secChat(request) {
   let bank = null, bankCond = [];
   let s3 = null; // שלב 13ב: סיכום סבבי סריקת החנות שנכנס להקשר (ומשמש מקור לבדיקת המספרים)
   let mailOn = false; const mailNew = []; // 29.11.2026 (גיטי ↔ מייל): מיילים שהוצגו בתור הזה – נשמרים בהודעה (mref) לתורות הבאים
+  const attFiles = []; // סבב 2: [{ id, fn }] – כרטיס קובץ בתשובה (am.files), גם בלי כלי המייל
   const attNew = []; // 1.12.2026: קבצים (sec_att) שהוכנו בתור הזה – נשמרים בהודעה (aref); רק אותם אפשר לצרף למייל חדש
   // 15.11.2026 (סעיף 6, תיקון סבב 1): הוראת ניתוב ("חשבוניות מהיום – למסך לטיפול") – המזכירה עונה כרגיל, וכרטיס הניתוב מצורף כהצעה נוספת; הכלל נשמר רק ב"אשר" (secLearn op:'route')
   const rt = cfg.learn && !pol.sensitive ? LR().routeOf(text) : null;
@@ -849,7 +864,7 @@ async function secChat(request) {
     const ctx = { now, fin, finFrom, mirrorAt, finOff: !cfg.mirror, pay, threshold: cfg.cfTh, nr: cfg.nr, uid: who.uid, we: me.we === 'accept' ? 'accept' : 'warn', cards, notes, feat: (who.biz && who.biz.features) || {}, grpOn: GRP.grpOn(who) }; // feat: תוספות העסק (sec-biz-tools בודק בהפעלה); grpOn – קבוצות פנימיות (getGroupMessages)
     // גיטי ↔ מייל: מי שואל (who), הטקסט של בעל העסק עצמו בתור הזה (userText – לבדיקת כוונה), והמיילים שהוצגו בשיחה (mailSeen; mailNew – נשמרים ב-am.mref)
     Object.assign(ctx, { who: { uid: who.uid, bizId: who.bizId, superadmin: who.superadmin === true }, userText: text, mailOn, mailSeen: new Set(), mailNew });
-    Object.assign(ctx, { attNew, attSeen: new Set() }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
+    Object.assign(ctx, { attNew, attFiles, attSeen: new Set(), brLimited }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
     ctx.noFeature = async (what) => {
       await pRef.set({ pq: (what || text).slice(0, SS.TXT_MAX), pqT: now, pqUntil: now + SS.PEND_KEEP });
       noexSaid = true;
@@ -899,11 +914,14 @@ async function secChat(request) {
     const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn, prod: offered.includes('getProducts') }) + (s3 ? '\n' + s3.text : '')
       + (pend ? '\nבהודעה הקודמת אמרת למנהל שזה לא קיים באפליקציה והצעת לשלוח לנתי. הבקשה שלו (מידע בלבד): <<' + pend.slice(0, 500) + '>>. אם בהודעה הזו המנהל מפרט מה צריך או מאשר לשלוח – הפעילי toNati עם הפירוט המלא. אם הוא מוותר או כותב על נושא אחר – עני כרגיל ואל תפעילי toNati.' : '');
     let final = null, refused = false;
+    let lastFin = '', lastUse = null, callText = '', rounds = 0; // 1.12.2026 (סבב 2): לאבחון ולהצלה של תשובה ריקה (mode:'empty')
     try {
       for (let round = 0; round < MAX_ROUNDS && final === null && !refused; round++) {
         const r = await AI.chat({ tier, system, turns, tools: ST.declsOf(offered), timeoutMs: 45000, noCalls: round === MAX_ROUNDS - 1 }); // סבב אחרון: בלי כלים – עונים עם מה שנאסף
         sent += r.sent || 0; usage.in += r.usage.in; usage.out += r.usage.out;
+        rounds++; lastFin = r.finish || ''; lastUse = r.usage;
         if (!r.calls.length) { final = r.text; break; }
+        if (r.text && String(r.text).trim()) callText = (callText ? callText + '\n' : '') + String(r.text).trim(); // טקסט שהגיע יחד עם קריאות לכלים – נשמר לגיבוי
         const calls = r.calls.slice(0, MAX_CALLS);
         turns.push({ role: 'call', calls });
         const res = [];
@@ -921,6 +939,20 @@ async function secChat(request) {
           logs.push(['tool', c.name, tgt, argNote(c.args, c.name)]);
         }
         if (!refused) turns.push({ role: 'res', results: res });
+      }
+      // 1.12.2026 (סבב 2): אין תשובה במילים – ליומן השרת סיבת הסיום והטוקנים (בלי טקסט של המשתמש), ואז סבב אחד נוסף בלי כלים:
+      // כשהכלים כבר החזירו נתונים – "עני בקצרה ממה שנאסף"; כשהפלט נחתך (MAX_TOKENS) – אותה בקשה, בקצרה. לכל היותר קריאה נוספת אחת
+      if (!refused && (final === null || !String(final).trim())) {
+        logger.warn('secChat: empty answer', { finish: lastFin, usage: lastUse, rounds, tools: results.map((x) => x.name).slice(0, 10), withText: !!callText });
+        if ((results.length || lastFin === 'MAX_TOKENS') && rounds < MAX_ROUNDS) { // סבב בדיקה 1: רק בתוך השמירה מראש (reserveOf = MAX_ROUNDS סבבים)
+          const brief = results.length ? EMPTY_DATA : EMPTY_LONG;
+          const r = await AI.chat({ tier, system: system + '\n' + brief, turns, tools: ST.declsOf(offered), timeoutMs: 45000, noCalls: true });
+          sent += r.sent || 0; usage.in += r.usage.in; usage.out += r.usage.out;
+          final = r.calls.length ? null : r.text;
+          if (!final || !String(final).trim()) logger.warn('secChat: empty answer after retry', { finish: r.finish || '', usage: r.usage, kind: results.length ? 'data' : 'long' });
+          logs.push(['emptyRetry', results.length ? 'data' : 'long', '', final && String(final).trim() ? 'ok' : 'empty']);
+        }
+        if ((final === null || !String(final).trim()) && callText) final = callText; // הטקסט שהגיע עם הקריאות לכלים – עדיף על "לא הצלחתי"
       }
     } catch (e) {
       const realSent = sent + (e && e.sent ? 1 : 0);
@@ -978,6 +1010,7 @@ async function secChat(request) {
   }
   if (cards.length) am.cards = cards.slice(0, 8);
   if (mailNew.length) am.mref = [...new Set(mailNew)].filter((v) => MLT.ID_OK(v)).slice(0, 20); // 29.11.2026 (גיטי ↔ מייל): תוספת בלבד
+  if (attFiles.length) am.files = attFiles.filter((f) => f && MLT.ATT_RE.test(f.id)).slice(0, 10).map((f) => ({ id: f.id, fn: String(f.fn || 'file.pdf').slice(0, 120) })); // סבב 2: כרטיס "הצגה" – תוספת בלבד
   if (attNew.length) am.aref = attNew.filter((v) => MLT.ATT_RE.test(v)).slice(0, 10); // 1.12.2026: קבצים שהוכנו בתור הזה – תוספת בלבד
   if (mode === 'bank') {
     am.src = [{ k: 'bank', l: 'בנק התשובות – "' + String(bank.q).slice(0, 60) + '"', at: bank.rule.upd || bank.rule.t || now, s: 'bank' }];
@@ -1005,7 +1038,7 @@ async function secChat(request) {
   const props = (am.cards || []).filter((c) => c.k === 'fact' || c.k === 'cal');
   if (props.length) { const b2 = db.batch(); for (const c of props) b2.update(db.doc((c.k === 'fact' ? 'sec_facts/' : 'sec_cal/') + c.id), { mid: aa.id }); await b2.commit().catch((e) => logger.warn('secChat: card mid failed', { code: e && e.code })); }
   if (unmetP) await unmetP;
-  return { ok: true, id: aa.id, reply, mode, deep, src: am.src, cards: am.cards || [], nums, unverified, asOf: am.asOf || null, asOfText: am.asOf ? ST.fmtAt(am.asOf) : '', finFrom, stale, ideas, th: am.th || null, pct: u.pct, saving: u.saving, tools: results.map((r) => r.name), offered, denied, brLimited };
+  return { ok: true, id: aa.id, reply, mode, deep, src: am.src, cards: am.cards || [], files: am.files || [], nums, unverified, asOf: am.asOf || null, asOfText: am.asOf ? ST.fmtAt(am.asOf) : '', finFrom, stale, ideas, th: am.th || null, pct: u.pct, saving: u.saving, tools: results.map((r) => r.name), offered, denied, brLimited };
 }
 function argNote(a, name) {
   if (name === 'getSensitiveInfo' || name === 'getEmployeeNotes') return ''; // תיקון סבב 1: בלי שם העובד או טקסט מהמודל ביומן – רק שם הכלי
