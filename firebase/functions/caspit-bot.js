@@ -131,6 +131,15 @@ function brdOne(v, src) {
   const tr = (t) => ({ pre: brdDiag(o(t).pre), post: brdDiag(o(t).post), after: brdDiag(o(t).after), ev: sArr(o(t).ev, 8, (x) => str(x, 10)).filter((x) => BRD_EV.includes(x)), shown: o(t).shown === true, rel: ['cx', 'own'].includes(o(t).rel) ? o(t).rel : '' });
   return { src, want: str(v.want, 40), big: v.big === true, n: sNum(v.n), tries: v.big ? (v.last ? [tr(v.last)] : []) : sArr(v.tries, 3, tr) };
 }
+// 1.12.2026: תקלות "רכות" של הריצה (לקוחות הקפה / שעות / פריטים חדשים) – כדי שיוצגו ב"הריצות האחרונות" גם כשהתקלה הראשית אחרת. קוד והודעה בלבד
+const FL_KEYS = ['hk', 'hrs', 'nw'];
+function flOf(info, err) {
+  const f = info && typeof info === 'object' && info.flags && typeof info.flags === 'object' ? info.flags : null;
+  if (!f) return null;
+  const ec = err && err.code;
+  const L = FL_KEYS.map((k) => f[k]).filter((v) => v && typeof v === 'object' && typeof v.code === 'string' && v.code !== ec).map((v) => ({ code: str(v.code, 40), msg: str(v.msg, 300) }));
+  return L.length ? L : null;
+}
 function brdOf(info) {
   const f = info && typeof info === 'object' && info.flags && typeof info.flags === 'object' ? info.flags : null;
   if (!f) return null;
@@ -205,7 +214,7 @@ async function cxBotTok(w, input) {
       tp: d.h && d.tp && d.tp.d === ilDay(Date.now()) ? d.tp : null, // מכירות היום – רק של היום (שעון ישראל)
       tf: d.h && d.tf && typeof d.tf.s === 'string' && d.tf.s.slice(0, 10) === ilDay(Date.now()) ? d.tf : null, // 0.1.19: עדכון שעתי שנכשל היום
       hrl: d.h ? d.hrl || null : null, // 0.1.14: העלאת השעות האחרונה (מספרים בלבד)
-      runs: runs.docs.map((x) => { const r = x.data(); return { id: x.id, at: r.at, end: r.end || null, st: r.st, manual: !!r.manual, req: !!r.req, days: r.days || [], err: r.err || null, imp: r.imp || null, scr: r.st !== 'ok' && r.info ? scrOut(r.info.scr) : null, brd: brdOf(r.info) }; }),
+      runs: runs.docs.map((x) => { const r = x.data(); return { id: x.id, at: r.at, end: r.end || null, st: r.st, manual: !!r.manual, req: !!r.req, days: r.days || [], err: r.err || null, imp: r.imp || null, scr: r.st !== 'ok' && r.info ? scrOut(r.info.scr) : null, brd: brdOf(r.info), fl: flOf(r.info, r.err) }; }),
     };
     if (w.superadmin) out.disc = (await db.collection('cxBotDisc').orderBy('at', 'desc').limit(5).get()).docs.map((x) => ({ id: x.id, at: x.get('at'), size: x.get('size') }));
     return out;
@@ -592,7 +601,8 @@ async function reportRun(w, b, x, o) {
     });
     const info = b.info && typeof b.info === 'object' && !Array.isArray(b.info) ? b.info : {};
     let lite = JSON.parse(JSON.stringify(info));
-    if (JSON.stringify(lite).length > 8000) lite = { days: (Array.isArray(info.days) ? info.days : []).filter((d) => typeof d === 'string' && CX.DATE_RE.test(d)).slice(0, MAX_DAYS) };
+    if (JSON.stringify(lite).length > 8000) lite = { days: (Array.isArray(info.days) ? info.days : []).filter((d) => typeof d === 'string' && CX.DATE_RE.test(d)).slice(0, MAX_DAYS)  };
+    if (lite.days && flOf(info, null)) lite.flags = Object.fromEntries(FL_KEYS.filter((k) => info.flags[k] && typeof info.flags[k].code === 'string').map((k) => [k, { code: str(info.flags[k].code, 40), msg: str(info.flags[k].msg, 300) }]));
     const ref = runRef(b.run), rs = await ref.get();
     const rv = Object.assign({ st, err: e, steps, info: lite, end: x.now, ver: x.ver, dev: x.dev.id }, rs.exists ? {} : { at: x.now, d: ilDay(x.now), days: [] });
     await ref.set(rv, { mergeFields: Object.keys(rv) }); // כל שדה מוחלף במלואו (info בלי שאריות מדיווח קודם)
