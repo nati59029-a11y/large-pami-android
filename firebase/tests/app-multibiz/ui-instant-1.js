@@ -111,11 +111,9 @@ const tileTxt = (pg) => pg.evaluate(() => { const b = document.querySelector('[d
     check('5ג אחרי התשובה מהשרת – לחיצה על משמרת פותחת אותה כרגיל', sc5b);
     // 6. סיכום יום: העותק השמור (ה – "ממתין לאישור", נשמר כשמשבצת הבית נטענת) מיד, ואז החדש (ו – "אושר")
     await home(pg); await waitFor(async () => /סיכום יום\s*ממתין לאישור/.test(await main(pg)), 5000); await sleep(400);
-    // מ-29.11.2026 כרטיס "היום" של העובד תלוי בנתוני משמרות/ימים אישיים מהשרת (reqOn) ולכן מציג "טוען…" עד שהשרת עונה; העותק השמור מוצג מיד בלשונית "היסטוריה" (אותו עותק, אותו סטטוס)
-    VER = 'ו'; await reload(pg); await pg.evaluate(() => go('dr')); await pg.click('[data-a=drTab][data-v=hist]');
+    VER = 'ו'; await reload(pg); await pg.evaluate(() => go('dr'));
     const t6 = await waitFor(async () => /ממתין לאישור/.test(await main(pg)) && !/טוען/.test(await main(pg)), 2500); const a6 = answered('dr', 'drcfg');
     check('6 סיכום יום אחרי טעינה מחדש: מוצג מיד מהעותק השמור', t6 >= 0 && a6 === 0, { t6, a6, m: (await main(pg)).slice(0, 200) });
-    await pg.click('[data-a=drTab][data-v=today]');
     const t6b = await waitFor(async () => /סיכום היום אושר/.test(await main(pg)), 5000);
     check('6א אחר כך סיכום היום מתעדכן מהשרת (אושר)', t6b >= 0, (await main(pg)).slice(0, 200));
     await pg.evaluate(() => go('rq')); await waitFor(async () => /בקשה ו/.test(await main(pg)), 5000); await home(pg);
