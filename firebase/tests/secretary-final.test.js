@@ -158,11 +158,14 @@ describe('קריטריון 4: תזכורות 7.3 על sec_in (חלון 24 השע
     await run('2026-11-12T08:05');
     await run('2026-11-12T12:00');
     let L = byKey(await notes(M1), /^inv:/);
+    // '5' (נתקע בזיהוי, st:'q'): אחרי ההחזרה לתור, כשאמולטור הפונקציות רץ (CI) הטריגר של sec_waq מעבד אותה מיד, ובלי קובץ שמור היא עוברת ל'new' (הזיהוי לא הצליח – לטיפול ידני) –
+    // ואז היא באמת "מחכה לאישור" ונספרת (ובסניף 1 גם אצל M3). בלי אמולטור פונקציות היא נשארת 'q' ולא נספרת. הבדיקה מתאימה את הספירה למצב האמיתי שלה (תוקן 1.12.2026)
+    const f5 = (await get(`b/${A}/sec_inv/f${'5'.repeat(40)}`)).st === 'new';
     assert.equal(L.length, 1, 'אחת ביום'); assert.equal(L[0].key, 'inv:2026-11-12');
-    assert.match(L[0].title, /3 חשבוניות מחכות לאישור/); assert.match(L[0].body, /מאפיית כהן – 450/); assert.match(L[0].body, /ספק החלב/); assert.match(L[0].body, /2026-11-10/);
+    assert.match(L[0].title, f5 ? /4 חשבוניות מחכות לאישור/ : /3 חשבוניות מחכות לאישור/); assert.match(L[0].body, /מאפיית כהן – 450/); assert.match(L[0].body, /ספק החלב/); assert.match(L[0].body, /2026-11-10/);
     assert.equal(L[0].rep, 0);
     const m3 = byKey(await notes(M3), /^inv:/);
-    assert.equal(m3.length, 1); assert.match(m3[0].title, /חשבונית אחת/); assert.doesNotMatch(m3[0].body, /ספק החלב/, 'מנהל של סניף 1 – רק את סניף 1');
+    assert.equal(m3.length, 1); assert.match(m3[0].title, f5 ? /2 חשבוניות מחכות לאישור/ : /חשבונית אחת/); assert.doesNotMatch(m3[0].body, /ספק החלב/, 'מנהל של סניף 1 – רק את סניף 1');
     assert.equal(byKey(await notes(M2), /^inv:/).length, 0, 'כיבה את הסוג');
     assert.ok(PUSH.some((p) => /חשבוניות מחכות לאישור/.test(p.msg.title)), 'התראת הטלפון – עם הכותרת (16.11.2026)');
     await run('2026-11-13T09:00'); // שישי

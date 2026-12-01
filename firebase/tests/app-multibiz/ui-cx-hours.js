@@ -12,7 +12,7 @@ const ALL = Object.fromEntries(['scan', 'shelf', 'feedback', 'tasks', 'suppliers
 const F = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 const wall = (t) => { const p = F.formatToParts(new Date(t)), g = (k) => p.find((z) => z.type === k).value; return { d: g('year') + '-' + g('month') + '-' + g('day'), hm: g('hour') + ':' + g('minute') }; };
 const IL = (d, hm) => { const z = Date.parse(d + 'T' + hm + ':00Z'); let t = z; for (let k = 0; k < 2; k++) { const w = wall(t); t += z - Date.parse(w.d + 'T' + w.hm + ':00Z'); } return t; };
-const M = wall(Date.now()).d.slice(0, 7);
+const M = wall(H.T0).d.slice(0, 7); // שעון הדף קבוע (H.T0, 3.11.2026) – לא השעון האמיתי, אחרת הבדיקה נשברת בכל חילופי חודש (תוקן 1.12.2026)
 const [D1, D2, D3, D4] = ['02', '03', '04', '05'].map((x) => M + '-' + x);
 const STAFF = [{ uid: 'm', name: 'המנהל', mgr: true }, { uid: 'w', name: 'דנה כהן', mgr: false }, { uid: 'w2', name: 'יוסי לוי', mgr: false }, { uid: 'w3', name: 'משה', mgr: false }];
 const LIST = [
@@ -64,7 +64,7 @@ const dayTxt = (page, k, d) => page.evaluate(([k2, d2]) => { const b = document.
   await page.click('[data-a=cxhGo]'); await H.settle(page, 900);
   v = await q(page);
   check('1 המסך: חודש נוכחי, עובדים, ימים לבדוק, התאמות; RTL, מגע ≥44, בלי גלילה לצד',
-    /דנה כהן/.test(v.text) && /ימים לבדוק/.test(v.text) && /עוד לא הותאמו/.test(v.text) && fine(v) && calls.some((c) => c.n === 'cxBotTok' && c.d.op === 'hours' && c.d.m === wall(Date.now()).d.slice(0, 7)) && calls.some((c) => c.n === 'posClock' && c.d.op === 'list'), { small: v.small, sw: v.sw, t: v.text.slice(0, 300) });
+    /דנה כהן/.test(v.text) && /ימים לבדוק/.test(v.text) && /עוד לא הותאמו/.test(v.text) && fine(v) && calls.some((c) => c.n === 'cxBotTok' && c.d.op === 'hours' && c.d.m === wall(H.T0).d.slice(0, 7)) && calls.some((c) => c.n === 'posClock' && c.d.op === 'list'), { small: v.small, sw: v.sw, t: v.text.slice(0, 300) });
   await page.click('[data-a=cxhTog][data-k="u:w"]'); await H.settle(page, 300);
   if (shots) { await page.evaluate(() => document.querySelector('#main [data-a=cxhTog][data-k="u:w"]').closest('.card').scrollIntoView()); await H.settle(page, 200); await page.screenshot({ path: path.join(shots, 'cx-hours.png') }); }
   const t1 = await dayTxt(page, 'u:w', D1), t2 = await dayTxt(page, 'u:w', D2), t3 = await dayTxt(page, 'u:w', D3), t4 = await dayTxt(page, 'u:w', D4);

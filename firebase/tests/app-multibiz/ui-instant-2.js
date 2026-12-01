@@ -31,7 +31,7 @@ const DB = () => {
   };
 };
 // פונקציות שרת לקריאה בלבד (לא נספרות כפעולה)
-const RD = ['ordProfit', 'tkStaffNames', 'secState', 'secChatLoad', 'cxHist', 'cxCfg', 'arImpList'];
+const RD = ['ordProfit', 'tkStaffNames', 'secState', 'secChatLoad', 'cxHist', 'cxCfg', 'arImpList', 'piCredList']; // piCredList: קריאת רשימה בלבד (ממתין לזיכויים, 29.11.2026) – לא כתיבה
 const val = (v) => (v.stringValue !== undefined ? v.stringValue : v.integerValue !== undefined ? +v.integerValue : v.doubleValue);
 function match(w, f) {
   if (!w) return true;
