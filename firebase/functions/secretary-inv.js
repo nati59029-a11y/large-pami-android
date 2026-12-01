@@ -368,7 +368,10 @@ async function ruleOp(db, who, input, now) {
     r = await AI.multi({ system: RULE_SYS, parts: [{ text: JSON.stringify({ instr: text, sender: snd, list: subs.map((x, i) => ({ i, n: x.n, k: x.k })) }) }], timeoutMs: 30000 });
   } catch (e) {
     if (!e || !e.sent) await db.runTransaction(async (tx) => { const s = await tx.get(uref); if (s.exists && s.get('day') === day && s.get('n') > 0) tx.update(uref, { n: s.get('n') - 1 }); }).catch(() => {});
-    if (e instanceof HttpsError) throw new HttpsError(e.code, 'המזכירה לא זמינה כרגע. אפשר לבחור מהרשימה.', e.details);
+    // 1.12.2026: סיבה מדויקת בהודעה (בעל העסק ביקש לראות את פרטי התקלה)
+    const WHY = { 'no-key': 'מפתח שירות הבינה המלאכותית לא זמין לפונקציה בשרת', 'ai-quota': 'הגעתם למכסת השימוש של שירות הבינה המלאכותית', 'ai-timeout': 'שירות הבינה המלאכותית לא ענה בזמן', 'no-provider': 'שירות הבינה המלאכותית לא מוגדר בשרת', 'ai-network': 'אין חיבור לשירות הבינה המלאכותית', 'ai-overloaded': 'שירות הבינה המלאכותית עמוס או בתקלה זמנית', 'ai-model': 'דגם הבינה המלאכותית לא נמצא' };
+    const rs = e && e.details && e.details.reason, why = WHY[rs] || (rs ? 'קוד ' + rs : '') + (e && e.details && e.details.status ? ' (סטטוס ' + e.details.status + ')' : '');
+    if (e instanceof HttpsError) throw new HttpsError(e.code, 'המזכירה לא זמינה כרגע' + (why ? ': ' + why : '') + '. אפשר לבחור מהרשימה.', e.details);
     throw e;
   }
   let j = null;
@@ -709,7 +712,8 @@ async function retention(db, now) {
   return out;
 }
 
-exports.secInv = onCall(wrap('secInv', secInv));
+// 1.12.2026: תיקון – "הוראה למזכירה" (op:'rule') ופענוח חשבוניות קוראים ל-AI, והמפתח לא הוצהר לפונקציה ("No value found for secret GEMINI_API_KEY" → "המזכירה לא זמינה כרגע")
+exports.secInv = onCall({ secrets: [AI.GEMINI_API_KEY] }, wrap('secInv', secInv));
 exports.secDecide = onCall(wrap('secDecide', secDecide));
 // שלב 8 (בדיקת עומס): קובץ שהזיהוי שלו נקטע (תקלה זמנית, עומס על מונה הסריקה, הפונקציה נעצרה) או שרשומת התור שלו לא נוצרה – נשאר ב-'q'/'qw'
 // ולא היה חוזר לבד (הטריגר בלי ניסיון חוזר). כאן: אחרי 10 דקות – חוזר לתור, עד 3 פעמים; אחר כך – כרטיס "הזיהוי לא הצליח – אפשר להזין ידנית".
