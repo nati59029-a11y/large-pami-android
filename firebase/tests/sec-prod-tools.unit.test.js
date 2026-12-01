@@ -131,6 +131,32 @@ describe('makeShelfLabel / makeProductList – קובץ מהנתונים בלב�
     assert.equal(c.attNew.length, 0);
     assert.ok(![...db.D.keys()].some((k) => k.startsWith('sec_att/')));
   });
+  it('סבב בדיקה 1: שם זהה בכל המקורות קודם להתאמה חלקית ("חלה" במדף רק "חלה מתוקה", בקטלוג "חלה"); התאמה חלקית יחידה – שואלים, בלי קובץ', async () => {
+    const D = Object.assign({}, BASE, { 'shelf/price': { data: j({ items: [{ id: 'x9', n: 'חלה מתוקה', d: '', p: '18.90' }], next: 1, at: 1 }), at: 1 }, 'prod/p1': { name: 'חלה', price: 15, cat: 'c1' } });
+    db = fakeDb(D);
+    let c = ctxOf();
+    let r = await PT.run('makeShelfLabel', { product: 'חלה' }, c);
+    assert.equal(r.product, 'חלה', JSON.stringify(r)); assert.equal(r.price, 15); assert.equal(r.source, 'קטלוג המוצרים');
+    db = fakeDb(D); c = ctxOf();
+    r = await PT.run('makeShelfLabel', { product: 'מתוקה' }, c);
+    assert.equal(r.error, 'ambiguous'); assert.deepEqual(r.candidates.map((x) => x.name), ['חלה מתוקה']);
+    assert.equal(c.attNew.length, 0);
+  });
+  it('סבב בדיקה 1: אותו שם בקטלוג ובמוצרי האפייה – שורה אחת, במחיר הקטלוג; מחיר מדף שאינו מספר נקי ("2 ב-10") – בלי מחיר', async () => {
+    db = fakeDb(Object.assign({}, BASE, { 'bake/b5': { t: 'p', j: j({ n: 'חלה  מתוקה', sp: 16 }) }, 'shelf/imp': { data: j({ items: [{ n: 'במבה', p: '2 ב-10' }, { n: 'ביסלי', p: '₪7.90' }, { n: 'אפרופו', p: '3/20' }] }), at: 1 } }));
+    let r = await PT.run('getProducts', { category: 'מוצרי אפייה' }, ctxOf());
+    const ch = r.items.filter((i) => i.name.replace(/\s+/g, ' ') === 'חלה מתוקה');
+    assert.equal(ch.length, 1, JSON.stringify(r.items)); assert.equal(ch[0].price, 18.9); assert.equal(ch[0].source, 'קטלוג המוצרים');
+    r = await PT.run('getProducts', { sources: ['shelf'] }, ctxOf());
+    const pr = Object.fromEntries(r.items.map((i) => [i.name, i.price]));
+    assert.equal(pr['במבה'], null); assert.equal(pr['אפרופו'], null); assert.equal(pr['ביסלי'], 7.9);
+  });
+  it('סבב בדיקה 1: רשימה שנחתכה (500) – מסומן בתוצאה', async () => {
+    const big = Object.assign({}, BASE); for (let i = 0; i < 520; i++) big['prod/z' + i] = { name: 'מוצר ' + i, price: i, cat: 'c3' };
+    db = fakeDb(big);
+    const r = await PT.run('makeProductList', { sources: ['catalog'] }, ctxOf());
+    assert.equal(r.products, 500); assert.equal(r.truncated, true); assert.ok(r.found > 500); assert.match(r.note, /רק 500 מתוך/);
+  });
   it('פתק: השם והמחיר מהנתונים (גם כשהמודל שולח מחיר אחר); נשמר ב-sec_att בתוך העסק עם by, תוקף 7 ימים ו-PDF', async () => {
     db = fakeDb(BASE);
     const c = ctxOf();

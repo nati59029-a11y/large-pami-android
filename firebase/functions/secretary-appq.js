@@ -248,8 +248,9 @@ async function unmetOp(uid, input) {
     const old = await fs.collection('sec_unmet').where('t', '<', now - UNMET_KEEP).limit(100).get();
     if (old.size) { const b = fs.batch(); old.docs.forEach((d) => b.delete(d.ref)); await b.commit(); }
   } catch (e) { logger.warn('secAppQ: unmet cleanup failed', { reason: (e && e.code) || 'error' }); }
-  const s = await fs.collection('sec_unmet').orderBy('t', 'desc').limit(200).get();
-  const L = s.docs.map((d) => unmetOut(d.id, d.data())).filter((x) => x.t >= now - UNMET_KEEP && (input.st === 'all' || x.st === 'open'));
+  // סבב בדיקה 1: "פתוחות" – סינון בשאילתה עצמה (שוויון בשדה אחד, בלי אינדקס מורכב) לפני ההגבלה, ומיון כאן; "הכול" – 200 האחרונות
+  const s = input.st === 'all' ? await fs.collection('sec_unmet').orderBy('t', 'desc').limit(200).get() : await fs.collection('sec_unmet').where('st', '==', 'open').limit(500).get();
+  const L = s.docs.map((d) => unmetOut(d.id, d.data())).filter((x) => x.t >= now - UNMET_KEEP && (input.st === 'all' || x.st === 'open')).sort((p, q) => q.t - p.t).slice(0, 200);
   return { ok: true, L };
 }
 

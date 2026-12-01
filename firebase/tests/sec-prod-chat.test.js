@@ -211,6 +211,21 @@ describe('יומן בקשות שגיטי לא ביצעה (sec_unmet) ותצוג�
     assert.deepEqual(L.map((x) => x.why), [['noFeature'], ['offTopic'], ['toolDenied'], ['notAvail']]);
     assert.deepEqual(L[2].tools, ['searchMail']); assert.deepEqual(L[3].tools, ['getProducts']);
   });
+  it('סבב בדיקה 1: כשל בכתיבה ל-sec_unmet – התשובה חוזרת כרגיל', async () => {
+    const W = SEC.UNMET.write;
+    SEC.UNMET.write = () => Promise.reject(Object.assign(new Error('boom'), { code: 'unavailable' }));
+    try {
+      model([{ calls: [{ name: 'noFeature', args: { what: 'מונית' } }] }, { text: 'x' }]);
+      const r = await chat(M1, 'תזמיני לי מונית');
+      assert.equal(r.ok, true); assert.ok(r.reply && r.id);
+      SEC.UNMET.write = () => { throw new Error('sync boom'); };
+      model([{ calls: [{ name: 'refuseOffTopic', args: {} }] }]);
+      const r2 = await chat(M1, 'מה דעתך על הבחירות?');
+      assert.equal(r2.ok, true); assert.equal(r2.mode, 'offTopic');
+    } finally { SEC.UNMET.write = W; }
+    assert.equal((await unmet()).length, 0);
+    assert.ok(await lastMsg(M1), 'השיחה נשמרה');
+  });
   it('תור עם מידע רגיש בהיסטוריה – לא נכתב', async () => {
     await seed({ box: false, sens: true });
     const SENS = require('../functions/lib/sec-sens');

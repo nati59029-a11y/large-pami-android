@@ -108,7 +108,8 @@ async function listPdf(o) {
   P.text(title, { b: true, size: 18, color: COL.gold, x: L, w: W, y }); y += 26;
   const at = Number(x.at) > 0 ? new Date(Number(x.at)) : null;
   const atTxt = at ? at.toLocaleDateString('he-IL', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\./g, '/') : '';
-  P.text((atTxt ? 'נכון ל-' + atTxt + ' · ' : '') + rows.length + ' מוצרים', { size: 10, color: COL.mute, x: L, w: W, y }); y += 18;
+  const tot = Number(x.total) > rows.length ? Number(x.total) : 0; // רשימה שנחתכה – "מוצגים X מתוך Y"
+  P.text((atTxt ? 'נכון ל-' + atTxt + ' · ' : '') + (tot ? 'מוצגים ' + rows.length + ' מתוך ' + tot + ' מוצרים (רשימה חלקית)' : rows.length + ' מוצרים'), { size: 10, color: COL.mute, x: L, w: W, y }); y += 18;
   pdf.moveTo(L, y).lineTo(R, y).lineWidth(1).strokeColor(COL.gold).stroke(); y += 10;
   // עמודות מימין לשמאל: # | שם המוצר | קטגוריה | מחיר
   const cols = [{ h: '#', w: 30 }, { h: 'שם המוצר', w: W - 30 - 150 - 80 }, { h: 'קטגוריה', w: 150 }, { h: 'מחיר', w: 80, num: true }];

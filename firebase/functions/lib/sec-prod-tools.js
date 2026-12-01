@@ -15,7 +15,9 @@ const T = require('./tenant');
 const TZ = 'Asia/Jerusalem';
 const dayOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ });
 const clean = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n || 80) : '');
-const N = (v) => { const x = typeof v === 'number' ? v : typeof v === 'string' ? parseFloat(v.replace(/[^\d.]/g, '')) : NaN; return Number.isFinite(x) && x >= 0 && x < 1e7 ? Math.round(x * 100) / 100 : null; };
+// מחיר: מספר, או מחרוזת שהיא מחיר אחד נקי ("39.90", "₪12", "12,90 ש״ח"). טקסט אחר ("2 ב-10", "3/20") – בלי מחיר (סבב בדיקה 1: לא מדביקים ספרות)
+const PRICE_RE = /^\s*(?:₪\s*)?(\d{1,7}(?:[.,]\d{1,2})?)\s*(?:₪|ש["״]ח|שח)?\s*$/;
+const N = (v) => { const m = typeof v === 'string' ? PRICE_RE.exec(v) : null; const x = typeof v === 'number' ? v : m ? parseFloat(m[1].replace(',', '.')) : NaN; return Number.isFinite(x) && x >= 0 && x < 1e7 ? Math.round(x * 100) / 100 : null; };
 const SRC = ['catalog', 'bake', 'shelf'];
 const SRCL = { catalog: 'קטלוג המוצרים', bake: 'מוצרי אפייה', shelf: 'פתקי מחיר למדף' };
 const OUT_MAX = 200, LIST_MAX = 500, CAND_MAX = 10, ATT_TURN = 3, ATT_DAY = 30, ATT_DAYS = 7, ATT_BYTES = 900 * 1024;
@@ -92,25 +94,22 @@ async function collect(db, ctx, a, cap) {
       }
     }
   }
-  // בלי כפילויות: אותו שם (מנורמל) ואותו מחיר – פעם אחת (לפי סדר המקורות)
+  // בלי כפילויות (סבב בדיקה 1): אותו שם מנורמל – שורה אחת בלבד, מהמקור הראשון לפי הסדר: קטלוג (מחיר לצרכן), מוצרי אפייה, פתקי מדף
   const seen = new Set();
-  for (const it of L) { const k = norm(it.name) + '|' + it.price; if (seen.has(k)) continue; seen.add(k); out.items.push(it); }
+  for (const it of L) { const k = norm(it.name); if (seen.has(k)) continue; seen.add(k); out.items.push(it); }
   out.count = out.items.length;
   out.items = out.items.slice(0, cap);
   return out;
 }
 
-// מוצר אחד לפתק: קודם פתק מדף קיים, אחר כך הקטלוג, אחר כך מוצרי האפייה. שם זהה (מנורמל) קודם להתאמה חלקית
+// מוצר אחד לפתק (סבב בדיקה 1): קודם שם זהה (מנורמל) בכל המקורות; רק אם אין – התאמות חלקיות (ואז תמיד שואלים – exact:false).
+// אותו שם בכמה מקורות – אחד, לפי הסדר: פתק מדף קיים, הקטלוג, מוצרי האפייה
 async function findProduct(db, ctx, q) {
-  const qn = norm(q);
-  for (const k of ['shelf', 'catalog', 'bake']) {
-    if (!srcOn(k, ctx)) continue;
-    const r = await collect(db, ctx, { query: q, sources: [k] }, 50);
-    if (!r.items.length) continue;
-    const ex = r.items.filter((i) => norm(i.name) === qn);
-    return ex.length ? ex : r.items;
-  }
-  return [];
+  const qn = norm(q), L = [];
+  for (const k of ['shelf', 'catalog', 'bake']) if (srcOn(k, ctx)) L.push(...(await collect(db, ctx, { query: q, sources: [k] }, 50)).items);
+  const one = (A) => { const m = new Map(); for (const i of A) if (!m.has(norm(i.name))) m.set(norm(i.name), i); return [...m.values()]; };
+  const ex = one(L.filter((i) => norm(i.name) === qn));
+  return ex.length ? { items: ex, exact: true } : { items: one(L), exact: false };
 }
 
 // ---------- שמירת קובץ (sec_att) – מכסות ----------
@@ -174,19 +173,19 @@ async function run(name, a0, ctx) {
       if (!r.count) return Object.assign({ error: 'no-products', note: 'לא נמצאו מוצרים לפי הסינון הזה – לא נוצר קובץ.' }, r.catMiss ? { categories: r.cats } : {});
       const SP = require('./shelf-pdf');
       const title = 'רשימת מוצרים' + (clean(a.category, 40) ? ' – ' + clean(a.category, 40) : '');
-      const buf = await SP.listPdf({ title, at: now, rows: r.items });
+      const buf = await SP.listPdf({ title, at: now, rows: r.items, total: r.count });
       const fn = title.replace(/ – /g, ' - ') + '.pdf';
       const s = await saveAtt(db, ctx, { buf, fn, n: title, k: 'list', src: { cat: clean(a.category, 80), q: clean(a.query, 80), count: r.items.length } }, now);
       if (s.error) return s;
-      return { file: { id: s.id, name: fn }, products: r.items.length, truncated: r.count > r.items.length, note: 'הקובץ מוכן ולא נשלח. כדי לשלוח – proposeNewEmail עם attach: ["' + s.id + '"]. אל תכתבי "שלחתי".', _at: now };
+      const cut = r.count > r.items.length; // סבב בדיקה 1: רשימה שנחתכה – מסומן גם בתוצאה וגם בקובץ
+      return { file: { id: s.id, name: fn }, products: r.items.length, found: r.count, truncated: cut, note: (cut ? 'שימי לב: בקובץ רק ' + r.items.length + ' מתוך ' + r.count + ' המוצרים – אמרי זאת לבעל העסק והציעי לצמצם (קטגוריה או מילה בשם). ' : '') + 'הקובץ מוכן ולא נשלח. כדי לשלוח – proposeNewEmail עם attach: ["' + s.id + '"]. אל תכתבי "שלחתי".', _at: now };
     }
     case 'makeShelfLabel': {
       const q = clean(a.product, 80);
       if (!q) return { error: 'bad-input', note: 'צריך שם מוצר.' };
-      const c = await findProduct(db, ctx, q);
-      if (!c.length) return { error: 'not-found', note: 'לא מצאתי בנתונים מוצר בשם הזה – לא נוצר קובץ. שאלי את בעל העסק לשם המדויק.' };
-      const uniq = [...new Map(c.map((i) => [norm(i.name) + '|' + i.price, i])).values()];
-      if (uniq.length > 1) return { error: 'ambiguous', candidates: uniq.slice(0, CAND_MAX).map((i) => ({ name: i.name, price: i.price, source: SRCL[i.src] })), note: 'יש כמה מוצרים מתאימים – שאלי את בעל העסק לאיזה מהם להכין פתק. לא נוצר קובץ.' };
+      const fp = await findProduct(db, ctx, q), uniq = fp.items;
+      if (!uniq.length) return { error: 'not-found', note: 'לא מצאתי בנתונים מוצר בשם הזה – לא נוצר קובץ. שאלי את בעל העסק לשם המדויק.' };
+      if (uniq.length > 1 || !fp.exact) return { error: 'ambiguous', candidates: uniq.slice(0, CAND_MAX).map((i) => ({ name: i.name, price: i.price, source: SRCL[i.src] })), note: 'אין מוצר בשם הזה בדיוק, או שיש כמה מתאימים – שאלי את בעל העסק לאיזה מהם להכין פתק. לא נוצר קובץ.' };
       const it = uniq[0];
       const SP = require('./shelf-pdf');
       const buf = await SP.slipPdf({ n: it.name, d: it.d || '', p: it.price });
