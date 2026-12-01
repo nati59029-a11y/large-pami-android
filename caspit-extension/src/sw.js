@@ -1152,9 +1152,17 @@ async function hkStep(run) {
       if (!X.ok) { const sh = S.fileShape(R, 0); throw P.err('hk-format', undefined, { fmt: { rows: R.length, hi: sh.hi, hdr: sh.hdr, why: X.why } }); }
       return Object.assign(X, { via: f.via });
     };
+    // 0.1.27: מתחילים בסניף שמוצג (לא בהכרח הבית), עוברים לכל סניף אחר וחוזרים לסניף שהיה מוצג – כל סניף פעם אחת
     const bc = await brCfg();
+    let cur = '';
+    if (bc) { cur = await brNow(tab); if (!cur) { await brHome(tab); cur = bc.home; } }
     const parts = [await one()];
-    if (bc) for (const nm of bc.names.filter((n) => n !== bc.home)) parts.push(await inBranch(tab, nm, one));
+    if (bc) for (const nm of bc.names.filter((n) => n !== cur)) {
+      const r = await inBranchBack(tab, nm, cur, one);
+      if (r.err) throw r.err;
+      if (r.back) throw P.err('branch-restore', r.back.msg);
+      parts.push(r.res);
+    }
     const byXc = new Map();
     for (const P0 of parts) for (const r of P0.rows) {
       const o = byXc.get(r.xc);
