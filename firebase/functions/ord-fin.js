@@ -8,8 +8,10 @@
 //   ord/{id}.pkf = { at, by, miss, w:true } – "טופל": החשבונית הופקה בסוף הליקוט (miss = מספר המוצרים שחסרו). status:'out' + pkf = "ממתין למשלוח" (w – לסינון ב-dlvList). עריכה בתצוגה מעדכנת גם את פריטי ההזמנה, הסכומים והמלאי.
 //   ord/{id}.dlv = { at, by } – "הגיע" (orderArrived).
 //   ord/{id}.inv – כמו בשלב 4 (lib/ar-doc.js). הזמנה עם inv לא מקבלת חשבונית נוספת (גם לא כשהסטטוס משתנה אחר כך).
-// עריכה בתצוגה המקדימה: lines [{ n, q, p, k? }] – מנהל הכול; עובד רק כמות של שורה מקורית (0 עד הכמות שלוקטה) (k = מיקום השורה המקורית – שומר את המוצר ואת סניף המקור לזיכוי), disc (אחוז).
-//   החשבונית שמופקת = בדיוק מה שאושר: התצוגה מחזירה sig (חתימה על השורות, הסכומים, גרסת ההזמנה וסדרת המספור), וההפקה מחשבת אותה מחדש
+// עריכה בתצוגה המקדימה: lines [{ n, q, p, k? } | { pid, q, p? }] (k = מיקום השורה המקורית – שומר את המוצר ואת סניף המקור לזיכוי), disc (אחוז, מנהל).
+//   מנהל – הכול; עובד – כמות (גם הגדלה) ומוצר מהקטלוג במחיר שהשרת קובע (החלטה 5, 1.12.2026). הפריטים נבדקים כמו ב-updateOrder (itemsOf):
+//   מחיר ללקוח, מינימום ועלות לעובד, קרטונים שלמים, סניף מקור, לקוח חסום.
+//   החשבונית שמופקת = בדיוק מה שאושר: התצוגה מחזירה sig (חתימה על כל המסמך וגרסת ההזמנה), וההפקה מחשבת אותה מחדש
 //   בתוך הטרנזקציה. שונה (ההזמנה השתנתה, השורות שנשלחו שונות) → pv-stale, בלי הפקה.
 
 const crypto = require('node:crypto');
@@ -51,7 +53,7 @@ function pickState(d) {
 
 // שורות שנערכו בתצוגה המקדימה. k = מיקום השורה המקורית (ARD.ordLines) – המוצר וסניף המקור עוברים ממנה (לא מהקלט). כמות 0 = השורה יורדת.
 // מנהל: הכול (כמות, מחיר, תיאור, שורה חדשה). עובד (החלטות בעל העסק 30.11 ו-1.12.2026): כמות של שורת מוצר מקורית (גם הגדלה), ומוצר חדש מהקטלוג
-// ({ pid, q } – השם והמחיר מהשרת, plan → priceNew). מחיר, תיאור, שורה חופשית והנחה – מנהל בלבד.
+// ({ pid, q } – השם והמחיר מהשרת, plan → itemsOf, כמו updateOrder). מחיר, תיאור, שורה חופשית והנחה – מנהל בלבד.
 // תיקון סבב 1 (ליקוי 1): עובד שולח את כל השורות המקוריות; שורת התאמה/הנחה (מחיר 0 ומטה, או שורה שאינה פריט בהזמנה – k ≥ nIt) נעולה לו (אותה כמות).
 // מחיר כל שורה של עובד = המחיר שהשרת קבע: שורה מקורית – המחיר בהזמנה (נקבע בשרת ביצירה); מוצר חדש – מחיר הלקוח מהתמחור הקיים.
 function finLines(v, orig, isMgr, nIt) {
@@ -96,27 +98,54 @@ function finLines(v, orig, isMgr, nIt) {
   if (!kept.length) throw C.bad('bad-lines', 'לא נשארו שורות בחשבונית. לביטול ההזמנה – "ביטול הזמנה"');
   return kept;
 }
-// מוצר חדש בתצוגה (סבב 2, החלטה 5): שם ומחיר מהתמחור הקיים של ההזמנה (priceCtx + defPrice – מחיר קבוע ללקוח ← סיטונאי ← מחיר הסניף), בתוך הטרנזקציה.
-// עובד ששלח מחיר אחר – נדחה. מוצר לא קיים / לא זמין – נדחה
-async function priceNew(tx, db, w, d, lines) {
-  const nw = lines.filter((l) => l.nw);
-  if (!nw.length) return;
-  const pids = [...new Set(nw.map((l) => l.pid))];
-  const [cm, ...ps] = await tx.getAll(db.doc('ordcfg/main'), ...pids.map((x) => db.doc('prod/' + x)));
-  const P = new Map(ps.filter((x) => x.exists).map((x) => [x.id, x.data()]));
-  const pc = await C.priceCtx(tx, db, typeof d.custId === 'string' && C.ID_RE.test(d.custId) ? d.custId : '', pids, cm);
-  for (const l of nw) {
-    const pr = P.get(l.pid);
-    if (!pr) throw new HttpsError('not-found', 'מוצר לא נמצא', { reason: 'no-prod' });
-    if (pr.on === false) throw C.pre('prod-off', `המוצר "${String(pr.name || '')}" לא זמין`);
-    const cp = pc.cp.get(l.pid);
-    const def = AC.defPrice({ cp: cp ? AC.cpConv(cp.p, cp.vm, pc.vm, pc.vat) : undefined, wp: pc.wp.get(l.pid), price: C.brPrice(pr, d.br || C.NB), vm: pc.vm, vat: pc.vat });
-    if (!isNum(def)) throw C.pre('no-price', `למוצר "${String(pr.name || '')}" אין מחיר`);
-    if (w.role !== 'manager' && l.pIn !== null && Math.round(l.pIn * 100) !== Math.round(def * 100)) throw C.deny('manager-only', 'מחיר המוצר נקבע לפי המחירון של הלקוח – שינוי מחיר מנהל בלבד');
-    l.n = String(pr.name || '').slice(0, 80);
-    if (l.p === null) l.p = def;
-    delete l.nw; delete l.pIn;
+// סבב 3 (תיקון בודק): פריטי ההזמנה אחרי העריכה – באותה דרך בדיוק כמו updateOrder (orders.js): resolveItems (שם, סניף מקור לפי ordcfg/main.src),
+// priceCtx עם vm ו-vr של ההזמנה, priceRun (מחיר ללקוח למוצר חדש; לעובד – מינימום ועלות, staffOk), snapCosts (עלות ביום ההזמנה), cartons (קרטונים שלמים
+// ללקוח סיטונאי; ct מחושב מחדש לפי הכמות). שורת התאמה (k ≥ nIt) – לא פריט. מחזיר את הפריטים ואת שורות החשבונית (באותו סדר של הקלט)
+async function itemsOf(tx, db, w, d, raw, nIt) {
+  const isMgr = w.role === 'manager';
+  const old = Array.isArray(d.items) ? d.items : [];
+  const br = d.br || C.NB;
+  const R = [], at = [], src0 = []; // src0 = סניף המקור של פריט קיים (נשמר). R = קלט לפריטים (כמו updateOrder), at[i] = מיקום ב-R של השורה i (או -1 לשורת התאמה)
+  for (const l of raw) {
+    if (Number.isInteger(l.k) && l.k >= nIt) { at.push(-1); continue; }
+    const o = Number.isInteger(l.k) ? old[l.k] : null;
+    let x;
+    if (l.nw) x = Object.assign({ pid: l.pid, qty: l.q }, l.p !== null ? { price: l.p } : {});
+    else if (o && o.pid) x = Object.assign({ pid: o.pid, qty: l.q, price: l.p }, o.from ? { from: o.from } : {});
+    else x = Object.assign({ n: l.n, qty: l.q, price: l.p }, o && typeof o.c === 'number' ? { c: o.c } : {}, o && o.lb ? { lb: o.lb } : {});
+    at.push(R.length); R.push(x); src0.push(o && o.pid ? (o.from || '') : null);
   }
+  const pids = R.filter((x) => x.pid).map((x) => x.pid);
+  const [cm] = await tx.getAll(db.doc('ordcfg/main'));
+  const prods = await C.loadProds(tx, db, pids.concat(old.filter((x) => x && x.pid).map((x) => x.pid)));
+  for (const x of R) {
+    if (!x.pid) continue;
+    const pr = prods.get(x.pid);
+    if (!pr) throw new HttpsError('not-found', 'מוצר לא נמצא', { reason: 'no-prod' });
+    if (pr.get('on') === false && !old.some((y) => y && y.pid === x.pid)) throw C.pre('prod-off', `המוצר "${String(pr.get('name') || '')}" לא זמין`);
+  }
+  const pd = C.plain(prods);
+  const costs = await C.loadCosts(tx, db, pids);
+  const pc = await C.priceCtx(tx, db, typeof d.custId === 'string' && C.ID_RE.test(d.custId) ? d.custId : '', pids, cm);
+  if (d.vm === 'ex' || d.vm === 'inc') pc.vm = d.vm; // כמו updateOrder: אופן המחירים ואחוז המע"מ של ההזמנה
+  if (isNum(d.vr)) pc.vat = d.vr;
+  if (pc.blk && !isMgr) throw C.deny('cust-blocked', 'הלקוח חסום. רק מנהל יכול לשנות לו הזמנה');
+  const src = cm.exists && cm.get('src') && typeof cm.get('src') === 'object' ? cm.get('src')[br] : null;
+  const { items } = C.resolveItems(w, br, R, pd, src);
+  items.forEach((it, i) => { if (src0[i] === null) return; if (src0[i]) it.from = src0[i]; else delete it.from; }); // פריט קיים – אותו סניף מקור (כמו בהזמנה); מוצר חדש – לפי ordcfg/main.src
+  C.priceRun(w, items, R, pc, pd, br, costs, new Set(old.filter((x) => x && x.pid).map((x) => x.pid + '|' + x.price + '|' + x.qty)));
+  C.snapCosts(items, costs, old);
+  items.forEach((it) => { delete it.ct; });
+  C.cartons(items, pd, true, old, d.cell, d.cell); // התהליך – ללקוח סיטונאי בלבד
+  const lines = raw.map((l, i) => {
+    if (at[i] < 0) return { n: l.n, q: l.q, p: l.p, u: l.u || '' };
+    const it = items[at[i]];
+    if (l.nw && !isMgr && l.pIn !== null && Math.round(l.pIn * 100) !== Math.round(it.price * 100)) throw C.deny('manager-only', 'מחיר המוצר נקבע לפי המחירון של הלקוח – שינוי מחיר מנהל בלבד');
+    if (it.pid && !l.nw) it.n = l.n; // תיאור השורה (מנהל רשאי לשנות) – זהה בהזמנה ובחשבונית
+    const q = Number(it.qty), ct = Number(it.ct);
+    return Object.assign({ n: String(it.n || '').slice(0, 120), q, p: Number(it.price), u: ct > 0 && Number.isInteger(q / ct) ? `${q / ct} קרטונים × ${ct}` : '' }, it.pid ? { pid: it.pid } : {}, it.from ? { fr: it.from } : {});
+  });
+  return { items, lines };
 }
 function discOf(v) {
   if (v === undefined) return undefined;
@@ -154,9 +183,10 @@ async function plan(tx, db, w, s, edit) {
     const isMgr = w.role === 'manager';
     const nIt = Array.isArray(d.items) ? d.items.length : 0;
     const raw = edit.lines ? finLines(edit.lines, orig, isMgr, nIt) : orig.map((l, k) => Object.assign({}, l, { k }));
-    await priceNew(tx, db, w, d, raw);
     const kmap = raw.map((l) => l.k);
-    const lines = raw.map((l) => { const x = Object.assign({}, l); delete x.k; return x; });
+    const io = await itemsOf(tx, db, w, d, raw, nIt);
+    const lines = io.lines;
+    edit.items = io.items;
     const vm = d.vm === 'ex' ? 'ex' : 'inc';
     const rate = B.rateOf(d.vr);
     const disc0 = isNum(d.disc) && d.disc > 0 ? d.disc : 0;
@@ -183,16 +213,11 @@ const FV = () => require('firebase-admin/firestore').FieldValue;
 // שורה חדשה (מנהל) – פריט בלי מוצר; שורת התאמה (k ≥ מספר הפריטים) – לא פריט, נכנסת לסכום. הסכומים = של החשבונית
 function ordFromInv(d, body, edit) {
   const old = Array.isArray(d.items) ? d.items : [];
-  const items = [];
-  body.lines.forEach((l, i) => {
-    const k = edit.kmap[i];
-    if (Number.isInteger(k) && k < edit.nIt) items.push(Object.assign({}, old[k], { n: l.n, qty: l.q, price: l.p }));
-    else if (!Number.isInteger(k)) items.push(Object.assign(l.pid ? { pid: l.pid } : {}, { n: l.n, qty: l.q, price: l.p })); // שורה חדשה: מוצר מהקטלוג (המלאי יורד) או שורה חופשית
-  });
+  const items = edit.items; // מ-itemsOf (אותם כללים כמו updateOrder)
   const sum = body.lines.reduce((a, l) => a + Math.round(l.q * l.p * 100), 0);
   const upd = { items, total: sum / 100, net: body.net / 100, vat: body.vat / 100, gross: body.gross / 100 };
   if (body.disc) upd.disc = body.disc;
-  const key = (a) => JSON.stringify(a.map((x) => [x.pid || '', x.n, x.qty, x.price]));
+  const key = (a) => JSON.stringify(a.map((x) => [x.pid || '', x.n, x.qty, x.price, x.from || '']));
   return { items, upd, stock: key(items) !== key(old) };
 }
 const missTxt = (miss) => (miss.length ? 'מוצרים שלא סופקו (לא חויבו): ' + miss.map((m) => `${m.n}${m.qty ? ' × ' + m.qty : ''}`).join(', ') : '');
@@ -325,4 +350,4 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 const AR_FNS = ['orderInvPv', 'orderPickFin'];
 const FNS = { orderInvPv, orderPickFin, orderArrived, dlvList };
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall(AR_FNS.includes(k) ? { secrets: AR_SEC, timeoutSeconds: 120, memory: '512MiB' } : {}, wrap(k, f));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { bizTerms, pickState, finLines, sigOf, missTxt, ordFromInv } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { bizTerms, pickState, finLines, sigOf, missTxt, ordFromInv, itemsOf } });

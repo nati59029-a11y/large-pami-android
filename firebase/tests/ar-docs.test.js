@@ -167,7 +167,7 @@ describe('הפקה אוטומטית מההזמנה (החלטה 22)', () => {
     assert.equal((await call('unpayOrder', MGR, { id: p, reason: 'x' })).reason, 'locked');
     await balanced(PR);
     const w = await order(WI);
-    const m = await ok(call('markOrderPaid', E1, { id: w, method: 'transfer' }));
+    const m = await ok(call('markOrderPaid', MGR, { id: w, method: 'transfer', force: true })); // סבב 3 (ord-fin.js): לקוח עסקי – "שולם" רק מנהל עם force
     assert.equal(m.ar, undefined);
     assert.equal((await get(`b/${A}/ord/${w}`)).inv, undefined);
     const o = await ok(call('setOrderStatus', MGR, { id: w, status: 'out', force: true })); // סבב 2 (ord-fin.js): לקוח עסקי – המסלול הישן רק מנהל עם force
@@ -399,7 +399,7 @@ describe('זיכוי (72, 73, החלטה 11)', () => {
     const a = await balanced(WS); assert.equal(a.bal, before.bal); assert.equal(a.cr, before.cr);
   });
   it('זיכוי לחשבונית מס קבלה (שולמה) – זכות פתוחה ללקוח; זיכוי מלא בלי זיכויים קודמים = בדיוק סכום החשבונית', async () => {
-    const p = await order(WI); await ok(call('markOrderPaid', E1, { id: p, method: 'cash' }));
+    const p = await order(WI); await ok(call('markOrderPaid', MGR, { id: p, method: 'cash', force: true })); // סבב 3 (ord-fin.js): לקוח עסקי – "שולם" רק מנהל עם force
     const ir = await ok(call('setOrderStatus', MGR, { id: p, status: 'out', force: true })); // סבב 2 (ord-fin.js): לקוח עסקי – המסלול הישן רק מנהל עם force
     const g = (await get(`b/${A}/ardoc/${ir.ar.id}`)).gross;
     const c = await ok(call('arCredit', MGR, { reqId: rid(), inv: ir.ar.id, mode: 'full', reason: 'החזרה' }));

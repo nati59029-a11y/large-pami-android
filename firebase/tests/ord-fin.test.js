@@ -48,6 +48,10 @@ async function seed(extra) {
     b.set(d.doc(`b/${A}/staff/${COUR}`), { name: COUR, role: 'employee', active: true, perms: Object.assign({}, NONE, { dlv: true }) });
     b.set(d.doc(`b/${A}/prod/pC`), { name: 'מפית', price: 5, barcode: '', on: true, q: { br1: 1000, br2: 1000 } });
     b.set(d.doc(`b/${A}/prod/pX`), { name: 'לא זמין', price: 6, barcode: '', on: false, q: { br1: 10 } });
+    b.set(d.doc(`b/${A}/prod/pY`), { name: 'בלי מחיר', price: 0, barcode: '', on: true, q: { br1: 10, br2: 10 } });
+    b.set(d.doc(`b/${A}/prod/pY/p/cost`), { cost: 5 });
+    b.set(d.doc(`b/${A}/prod/pK`), { name: 'קרטון כוסות', price: 10, barcode: '', on: true, cto: true, ct: 6, q: { br1: 100, br2: 100 } });
+    b.set(d.doc(`b/${A}/prod/pK/p/cost`), { cost: 3 });
     for (const [u, role] of [[MGR, 'admin'], [E1, 'worker'], [E2, 'worker'], [NOORD, 'worker'], [COUR, 'worker']]) b.set(d.doc('users/' + u), { bizId: A, role, active: true, bizStatus: 'active', email: u + '@x.invalid', createdAt: 1 });
     b.set(d.doc(`b/${A}/prod/pA`), { name: 'מגש עמוק', price: 89.9, barcode: '', on: true, q: { br1: 1000, br2: 1000 } });
     b.set(d.doc(`b/${A}/prod/pB`), { name: 'כוס', price: 6.25, barcode: '', on: true, q: { br1: 1000, br2: 1000 } });
@@ -255,6 +259,57 @@ describe('"טופל": תצוגה מקדימה → אשר והפק', () => {
     assert.equal((await get(`b/${A}/prod/pA`)).q.br1, q0.pA - 2); assert.equal((await get(`b/${A}/prod/pC`)).q.br1, q0.pC - 2);
   });
 
+  it('סבב 3: מחיר מוצר חדש לפי vm/vr של ההזמנה; מינימום ועלות לעובד; קרטונים שלמים; עלות; סניף מקור; לקוח חסום', async () => {
+    const id = await order(WS, [{ pid: 'pA', qty: 3, price: 89.9 }, { pid: 'pK', qty: 6, price: 10 }]);
+    await ok(call('arOc', E1, { id, reqId: rid() }));
+    await ok(call('orderPick', E1, { id, reqId: rid(), l: [{ i: 0, ok: true }, { i: 1, ok: true }] }));
+    const base = [{ n: 'מגש עמוק', q: 3, p: 89.9, k: 0 }, { n: 'קרטון כוסות', q: 6, p: 10, k: 1 }];
+    const pv = (lines, uid) => call('orderInvPv', uid || E1, { id, lines });
+    // 1. vm / vr של ההזמנה (לא של הלקוח היום): ex + 18% → 5/1.18 = 4.24; ex + 10% → 4.55; inc → 5
+    assert.equal((await ok(pv(base.concat([{ pid: 'pC', q: 1 }])))).lines[2].p, 4.24);
+    await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ vr: 10 }));
+    assert.equal((await ok(pv(base.concat([{ pid: 'pC', q: 1 }])))).lines[2].p, 4.55);
+    await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ vm: 'inc', vr: 18 }));
+    assert.equal((await ok(pv(base.concat([{ pid: 'pC', q: 1 }])))).lines[2].p, 5);
+    await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ vm: 'ex' }));
+    // 2. מוצר בלי מחיר עם עלות – עובד נדחה (price-floor), מנהל – מותר
+    assert.equal((await pv(base.concat([{ pid: 'pY', q: 1 }]))).reason, 'price-floor');
+    assert.equal((await pv(base.concat([{ pid: 'pY', q: 1 }]), MGR)).status, 'OK');
+    // 3. קרטונים שלמים: הגדלה ל-7 / מוצר חדש בכמות 1 – נדחים; 12 – מותר, ct מחושב
+    assert.equal((await pv([base[0], Object.assign({}, base[1], { q: 7 })])).reason, 'cto-qty');
+    assert.equal((await pv(base.concat([{ pid: 'pK', q: 1 }]))).reason, 'cto-qty');
+    // 6. לקוח חסום – עובד נדחה
+    await prep((d) => d.doc(`b/${A}/cust/${WS}`).update({ blk: true }));
+    assert.equal((await pv(base)).reason, 'cust-blocked');
+    await prep((d) => d.doc(`b/${A}/cust/${WS}`).update({ blk: false }));
+    // 5. סניף מקור קבוע (ordcfg/main.src) – מוצר חדש יורד מ-br2
+    await prep((d) => d.doc(`b/${A}/ordcfg/main`).set({ vat: 18, src: { br1: 'br2' } }));
+    const q2 = (await get(`b/${A}/prod/pC`)).q.br2;
+    const lines = [base[0], Object.assign({}, base[1], { q: 12 }), { pid: 'pC', q: 2 }];
+    const p = await ok(pv(lines));
+    assert.equal(p.lines[1].u, '2 קרטונים × 6');
+    const r = await ok(call('orderPickFin', E1, { id, sig: p.sig, lines }));
+    const o = await get(`b/${A}/ord/${id}`);
+    const k = o.items.find((x) => x.pid === 'pK'), c = o.items.find((x) => x.pid === 'pC');
+    assert.equal(k.qty, 12); assert.equal(k.ct, 6); assert.equal(k.c, 3, '4. עלות ביום ההזמנה נשמרת');
+    assert.equal(c.from, 'br2'); assert.equal((await get(`b/${A}/prod/pC`)).q.br2, q2 - 2);
+    const inv = await get(`b/${A}/ardoc/${r.ar.id}`);
+    assert.deepEqual(inv.lines.map((l) => [l.pid, l.q, l.fr || '']), [['pA', 3, ''], ['pK', 12, ''], ['pC', 2, 'br2']]);
+    assert.equal(Math.round(o.gross * 100), inv.gross);
+  });
+
+  it('סבב 3: הזמנה עסקית ב"שולם" (מלפני השינוי) – מנהל מבטל "שולם", "בטיפול", ומסיימים ב"טופל"', async () => {
+    const id = await order(WI, ITEMS);
+    await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ status: 'paid', paid: { method: 'cash', at: 1, by: E1 } }));
+    assert.equal((await call('unpayOrder', E1, { id, reason: 'x' })).reason, 'manager-only');
+    await ok(call('unpayOrder', MGR, { id, reason: 'לקוח עסקי – תשלום מכרטיס הלקוח' }));
+    assert.equal((await ok(call('setOrderStatus', E1, { id, status: 'work' }))).status, 'work');
+    await ok(call('orderPick', E1, { id, reqId: rid(), l: [{ i: 0, ok: true }, { i: 1, ok: true }, { i: 2, ok: true }] }));
+    const pv = await ok(call('orderInvPv', E1, { id }));
+    const r = await ok(call('orderPickFin', E1, { id, sig: pv.sig }));
+    assert.equal(r.ar.t, 'inv'); assert.equal((await get(`b/${A}/ord/${id}`)).status, 'out');
+  });
+
   it('תיקון סבב 1: שורת התאמה (חבילה) נעולה לעובד', async () => {
     const id = await order(WS, [{ pid: 'pA', qty: 3, price: 89.9 }, { pid: 'pB', qty: 12, price: 6.25 }]);
     await ok(call('arOc', E1, { id, reqId: rid() }));
@@ -309,7 +364,11 @@ describe('"טופל": תצוגה מקדימה → אשר והפק', () => {
     assert.equal((await call('setOrderStatus', E1, { id: i, status: 'wait_pay' })).reason, 'use-fin');
     assert.equal((await call('setOrderStatus', E1, { id: i, status: 'out' })).reason, 'use-fin');
     const ip = await order(WI);
-    await ok(call('markOrderPaid', E1, { id: ip, method: 'cash' }));
+    // סבב 3: "שולם" בהזמנה עסקית בלי חשבונית – נחסם בשרת (התשלום מכרטיס הלקוח); מנהל עם force – נרשם ביומן
+    assert.equal((await call('markOrderPaid', E1, { id: ip, method: 'cash' })).reason, 'use-card');
+    assert.equal((await call('markOrderPaid', MGR, { id: ip, method: 'cash' })).reason, 'use-card');
+    await ok(call('markOrderPaid', MGR, { id: ip, method: 'cash', force: true }));
+    assert.ok((await all(`ord/${ip}/log`)).some((x) => x.act === 'finforce'));
     assert.equal((await call('setOrderStatus', E1, { id: ip, status: 'out' })).reason, 'use-fin');
     assert.equal((await call('setOrderStatus', E1, { id: ip, status: 'done' })).reason, 'use-fin');
     assert.equal((await ok(call('setOrderStatus', MGR, { id: ip, status: 'out', force: true }))).ar.t, 'ir');

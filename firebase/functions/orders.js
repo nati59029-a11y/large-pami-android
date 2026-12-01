@@ -1287,7 +1287,8 @@ const pickFin = (d) => ({ due: AC.payOf(d), k: pickKey(d && d.items) });
 async function markOrderPaid(request) {
   const w = await who(request);
   const input = inputObject(request);
-  onlyKeys(input, ['id', 'method', 'last4', 'conf', 'note', 'proofId', 'amt']); // proofId (שלב 4): אסמכתא לקבלה על חשבונית פתוחה (עובד – חובה, החלטה 25)
+  onlyKeys(input, ['id', 'method', 'last4', 'conf', 'note', 'proofId', 'amt', 'force']); // force (1.12.2026): מנהל עוקף "תשלום עסקי מכרטיס הלקוח"; proofId (שלב 4): אסמכתא לקבלה על חשבונית פתוחה (עובד – חובה, החלטה 25)
+  if (input.force !== undefined && input.force !== true) throw bad('bad-field', 'force לא תקין');
   const id = idOf(input.id, 'הזמנה');
   if (!PAY_METHODS.includes(input.method)) throw bad('bad-method', 'בחרו אמצעי תשלום');
   const amtIn = input.amt === undefined ? undefined : money(input.amt, 'סכום החיוב');
@@ -1312,6 +1313,17 @@ async function markOrderPaid(request) {
     ordAccess(w, s.exists ? s.data() : null);
     const cur = s.get('status');
     if (cur === 'paid' || cur === 'out' || cur === 'done') { res = { ok: true, dup: true }; return; }
+    // 1.12.2026 (החלטה 4 של בעל העסק, ord-fin.js): לקוח עסקי, הזמנה עם vm, מסמכים פעילים ובלי חשבונית – התשלום נרשם מכרטיס הלקוח (קבלה), לא כאן.
+    // מנהל עוקף רק עם force:true (נרשם ביומן). הזמנה שכבר יש לה חשבונית (מסלול "נשלח" הישן) – כמו קודם: קבלה על החשבונית
+    let payF = false;
+    if (!s.get('inv') && s.get('vm')) {
+      const cid1 = s.get('custId');
+      const [c1, a1] = await tx.getAll(db.doc('cust/' + (typeof cid1 === 'string' && ID_RE.test(cid1) ? cid1 : '_')), db.doc('arcfg/main'));
+      if (c1.exists && c1.get('wholesale') === true && a1.exists && a1.get('on') === true) {
+        if (!(w.role === 'manager' && input.force === true)) throw pre('use-card', 'תשלום של לקוח עסקי נרשם מכרטיס הלקוח (קבלה). את ההזמנה מסיימים ב"טופל"');
+        payF = true;
+      }
+    }
     if (!PAYABLE.includes(cur)) throw pre('bad-status', 'ההזמנה בוטלה');
     if (amtIn === undefined && paid.method === 'link' && pp.exists && pp.get('after') === true) throw pre('use-charge', "בעסק הזה החיוב בקישור נעשה דרך 'חויב' אחרי הליקוט");
     // החלטה 36: עסק עם "חיוב אחרי ליקוט" – כל רישום תשלום (גם מזומן/העברה/טלפון/אחר) רק אחרי שהליקוט הסתיים (pk.st 'ok') ולא השתנה מאז (pk.fin).
@@ -1364,6 +1376,7 @@ async function markOrderPaid(request) {
     }
     res = { ok: true, dup: false };
     if (ar) { const r = ar.write(); if (r && r.t === 'rc' && r.id) paid.rc = r.id; } // לפני עדכון ההזמנה – כדי ש-paid.rc יישמר
+    if (payF) tx.set(logRef(db, id), logData(w, 'finforce', 'מנהל עקף "תשלום מכרטיס הלקוח"'));
     tx.update(ref, { status: s.get('shp') ? 'done' : 'paid', paid, upd: now }); // משוב סבב 2 (החלטה 15): הזמנה שנשלחה ושולמה – ישר "הושלם"
     tx.set(logRef(db, id), logData(w, 'paid', `${paid.method} ₪${paid.amt}${paid.last4 ? ' ****' + paid.last4 : ''}${paid.conf ? ' אישור ' + paid.conf : ''}${paid.fr != null ? ' (מסגרת ₪' + paid.fr + ')' : ''}`));
     if (ar && ar.res) { res.ar = ar.res; if (ar.res.id) tx.set(logRef(db, id), logData(w, 'ardoc', `${{ ir: 'חשבונית מס קבלה', rc: 'קבלה' }[ar.res.t] || ar.res.t} #${ar.res.no}${ar.res.draft ? ' (טיוטה)' : ''}`)); }
