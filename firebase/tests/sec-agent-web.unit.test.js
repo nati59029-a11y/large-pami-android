@@ -54,7 +54,7 @@ beforeEach(() => {
   WEB.deps.fetch = (u, o) => { fetched.push(u); return SF.fetchSafe(u.replace(/^https:\/\/(site|gov)\.example/, 'http://127.0.0.1:' + pPort), o); };
 });
 
-const ctxOf = (o) => Object.assign({ agent: true, now: 1764633600000, userText: '', web: { use: { mc: 0 }, room: () => true, left: () => 120000 } }, o || {});
+const ctxOf = (o) => Object.assign({ agent: true, now: 1764633600000, userText: '', web: { use: { mc: 0 }, sx: [], room: () => true, left: () => 120000 } }, o || {});
 
 describe('דגל כבוי = כמו main', () => {
   it('namesFor: בלי agent – [] (שום כלי חדש לא מוצע); דלוק – webSearch ו-readPage', () => {
@@ -75,7 +75,7 @@ describe('דגל כבוי = כמו main', () => {
   it('השמירה מראש כשהדגל כבוי – בלי שינוי (reserveOf כמו קודם); כשהוא דלוק – נוספת עלות כל החיפושים האפשריים', () => {
     assert.equal(SEC.reserveOf('fast'), AI.costMc('fast', { in: 5 * 20000, out: 5 * 2048 }));
     assert.equal(WEB.feeMc(), 3500, 'ברירת מחדל SEC_PRICE_SEARCH = 0.035$ (לא מאומת)');
-    assert.equal(WEB.searchMaxMc(), 3500 + AI.costMc('fast', { in: 8000, out: AI.SEARCH_OUT }));
+    assert.equal(WEB.searchMaxMc(), WEB.Q_EST * 3500 + AI.costMc('fast', { in: 8000, out: AI.SEARCH_OUT }), 'תיקון סבב 1: לפי שאילתות');
     assert.equal(WEB.reserveMc(), WEB.SEARCH_MAX * WEB.searchMaxMc());
     const src = fs.readFileSync(path.join(__dirname, '../functions/secretary.js'), 'utf8');
     assert.match(src, /agent \? reserveOf\(tier, LIM\.rounds, LIM\.think\) \+ WEB\.reserveMc\(\) : undefined/);
@@ -106,8 +106,23 @@ describe('webSearch – קריאה נפרדת, רק השאילתה יוצאת', 
     assert.equal(r.summary, undefined, 'הטקסט רק בתוך untrusted');
     // עלות: מחיר החיפוש + הטוקנים
     assert.equal(c.web.use.mc, WEB.feeMc() + AI.costMc('fast', { in: 100, out: 50 }));
+    // תיקון סבב 1: הצעות החיפוש (renderedContent) נאספו ל-ctx.web.sx – ולא נמסרו למודל
+    assert.deepEqual(c.web.sx, ['<div>chips</div>']);
+    assert.ok(!JSON.stringify(r).includes('chips'));
     // כתובת המקור נכנסה ל"נראו בתור הזה"
     assert.ok(WEB.stOf(c).seen.has('https://gov.example/licensing'));
+  });
+  it('תיקון סבב 1: עלות לפי מספר השאילתות שחזרו (webSearchQueries), לפחות 1', async () => {
+    gm.reply.candidates[0].groundingMetadata.webSearchQueries = ['א', 'ב', 'ג'];
+    const c = ctxOf();
+    await WEB.run('webSearch', { query: 'מזג אוויר' }, c);
+    assert.equal(c.web.use.mc, 3 * WEB.feeMc() + AI.costMc('fast', { in: 100, out: 50 }));
+    delete gm.reply.candidates[0].groundingMetadata.webSearchQueries;
+    delete gm.reply.candidates[0].groundingMetadata.searchEntryPoint;
+    const c2 = ctxOf();
+    await WEB.run('webSearch', { query: 'מזג אוויר' }, c2);
+    assert.equal(c2.web.use.mc, WEB.feeMc() + AI.costMc('fast', { in: 100, out: 50 }));
+    assert.deepEqual(c2.web.sx, [], 'בלי הצעות – אין מה להציג');
   });
   it('גוף הבקשה הרגיל (chat) לא השתנה – grounding רק כשמבקשים', () => {
     const b = AI.geminiBody({ tier: 'fast', system: 's', turns: [{ role: 'u', text: 'q' }], tools: [{ name: 't', description: 'd', parameters: {} }] });
@@ -118,7 +133,7 @@ describe('webSearch – קריאה נפרדת, רק השאילתה יוצאת', 
       phone: ['מי זה 050-1234567', 'טלפון 02 999 8877', '+972 52 123 4567', 'ת"ז 123456789', 'כרטיס 4580 1234 5678 9012'],
       email: ['מי זה moshe@example.com', 'a.b@x.co.il מה זה'],
       amount: ['הוצאה של 250 ₪ על קמח', 'שילמתי ₪1,200 לספק', '300 ש"ח לחודש זה הרבה?', 'הלוואה 50 אלף', '$40 כמה זה בשקלים'],
-      number: ['חשבונית 12345', 'הכנסה 1,250,000 בשנה', 'סכום 98765.5'],
+      number: ['חשבונית 12345', 'הכנסה 1,250,000 בשנה', 'סכום 98765.5', 'לקוח ישראל ישראלי חייב 3,500', 'מחיר 4999', 'מבצע 12.90', 'קוד 123', 'שנת 2150'],
     };
     for (const [why, L] of Object.entries(bad)) for (const q of L) {
       const r = await WEB.run('webSearch', { query: q }, ctxOf());
@@ -126,7 +141,7 @@ describe('webSearch – קריאה נפרדת, רק השאילתה יוצאת', 
     }
     assert.equal(gm.reqs.length, 0);
     // מותר: שנה, תאריך, מספר קטן, טקסט רגיל
-    for (const q of ['חגים 2026', 'מה קרה ב-2.12.2026', 'שעות פתיחה 2026-12-02', 'מתכון ל-3 עוגות', 'מחיר קמח בשוק']) assert.equal(WEB.cleanQuery(q).q, q, q);
+    for (const q of ['חגים 2026', 'חוק משנת 1998', 'מה קרה ב-2.12.2026', 'שעות פתיחה 2026-12-02', 'מתכון ל-3 עוגות', 'iPhone 15', 'מחיר קמח בשוק', '2.5 ק"ג קמח']) assert.equal(WEB.cleanQuery(q).q, q, q);
     assert.equal(WEB.cleanQuery('').why, 'empty');
     assert.equal(WEB.cleanQuery('א'.repeat(WEB.Q_MAX + 1)).why, 'long');
     assert.equal(WEB.cleanQuery('  שלום‮  עולם ').q, 'שלום עולם');

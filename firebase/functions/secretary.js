@@ -764,7 +764,7 @@ function msgOut(id, x, text) {
   const o = { id, t: x.t || null, role: x.role === 'a' ? 'a' : 'u', text: text !== undefined ? text : typeof x.text === 'string' ? x.text : '' };
   if (x.sens === true) o.sens = true;
   if (Array.isArray(x.src)) o.src = x.src.slice(0, 12);
-  for (const k of ['asOf', 'mode', 'deep', 'stale', 'ideas', 'th', 'cards', 'via', 'mvia', 'files']) if (x[k] !== undefined && x[k] !== null) o[k] = x[k];
+  for (const k of ['asOf', 'mode', 'deep', 'stale', 'ideas', 'th', 'cards', 'via', 'mvia', 'files', 'sx']) if (x[k] !== undefined && x[k] !== null) o[k] = x[k];
   return o;
 }
 
@@ -847,7 +847,8 @@ async function secChat(request) {
   const cards = []; // שלב 3: כרטיסי אישור (עובדה / אירוע) שהכלים propose* יצרו
   let reply = null, mode = 'ok', mt = null, usage = { in: 0, out: 0 }, sent = 0, denied = [], offered = [];
   const usageF = { in: 0, out: 0 }; // 1.12.2026: התשובה הקצרה אחרי חריגת זמן – תמיד במודל המהיר (במחיר שלו)
-  const webUse = { mc: 0 }; // 2.12.2026 (גיטי כסוכנת, שלב 3): עלות החיפושים באינטרנט בתור (webSearch) – נשאר 0 כשהדגל כבוי
+  const webUse = { mc: 0 }, webSx = []; // תיקון סבב 1: webSx – "הצעות החיפוש" של Google (HTML) מהחיפושים בתור, להצגה באפליקציה (am.sx)
+  // 2.12.2026 (גיטי כסוכנת, שלב 3): עלות החיפושים באינטרנט בתור (webSearch) – נשאר 0 כשהדגל כבוי
   const costNow = () => AI.costMc(tier, usage) + (usageF.in || usageF.out ? AI.costMc('fast', usageF) : 0) + webUse.mc;
   let bank = null, bankCond = [];
   let s3 = null; // שלב 13ב: סיכום סבבי סריקת החנות שנכנס להקשר (ומשמש מקור לבדיקת המספרים)
@@ -975,7 +976,7 @@ async function secChat(request) {
     const inEst = () => Math.max(MAX_IN_ROUND, 2 * ((lastUse && lastUse.in) || 0));
     const fastEst = () => AI.costMc('fast', { in: inEst(), out: 2048 });
     // 2.12.2026 (גיטי כסוכנת, שלב 3): חיפוש באינטרנט נספר ב-costNow (webUse), ונשלח רק כשנשאר לו מקום בשמירה מראש יחד עם תשובה קצרה, ובתוך זמן התור
-    if (agent) ctx.web = { use: webUse, room: (mc) => costNow() + mc + fastEst() <= mt.reserved, left: () => now + CHAT_T.hard - Date.now() };
+    if (agent) ctx.web = { use: webUse, sx: webSx, room: (mc) => costNow() + mc + fastEst() <= mt.reserved, left: () => now + CHAT_T.hard - Date.now() };
     let slow = '', slowErr = null, fb = false; // slow: 'timeout' (קריאה חרגה מהזמן אחרי שהכלים כבר החזירו נתונים) | 'budget' (עבר CHAT_T.budget)
     try {
       for (let round = 0; round < LIM.rounds && final === null && !refused; round++) {
@@ -1105,6 +1106,7 @@ async function secChat(request) {
   }
   if (cards.length) am.cards = cards.slice(0, 8);
   if (mailNew.length) am.mref = [...new Set(mailNew)].filter((v) => MLT.ID_OK(v)).slice(0, 20); // 29.11.2026 (גיטי ↔ מייל): תוספת בלבד
+  if (webSx.length) am.sx = webSx.slice(0, 3); // 2.12.2026 (שלב 3, תיקון סבב 1): הצעות החיפוש של Google – חובה להציג עם תשובה שמבוססת על חיפוש. תוספת בלבד
   if (attFiles.length) am.files = attFiles.filter((f) => f && MLT.ATT_RE.test(f.id)).slice(0, 10).map((f) => ({ id: f.id, fn: String(f.fn || 'file.pdf').slice(0, 120) })); // סבב 2: כרטיס "הצגה" – תוספת בלבד
   if (attNew.length) am.aref = attNew.filter((v) => MLT.ATT_RE.test(v)).slice(0, 10); // 1.12.2026: קבצים שהוכנו בתור הזה – תוספת בלבד
   if (mode === 'bank') {
@@ -1133,7 +1135,7 @@ async function secChat(request) {
   const props = (am.cards || []).filter((c) => c.k === 'fact' || c.k === 'cal');
   if (props.length) { const b2 = db.batch(); for (const c of props) b2.update(db.doc((c.k === 'fact' ? 'sec_facts/' : 'sec_cal/') + c.id), { mid: aa.id }); await b2.commit().catch((e) => logger.warn('secChat: card mid failed', { code: e && e.code })); }
   if (unmetP) await unmetP;
-  return { ok: true, id: aa.id, reply, mode, deep, src: am.src, cards: am.cards || [], files: am.files || [], nums, unverified, asOf: am.asOf || null, asOfText: am.asOf ? ST.fmtAt(am.asOf) : '', finFrom, stale, ideas, th: am.th || null, pct: u.pct, saving: u.saving, tools: results.map((r) => r.name), offered, denied, brLimited };
+  return { ok: true, id: aa.id, reply, mode, deep, src: am.src, cards: am.cards || [], files: am.files || [], ...(am.sx ? { sx: am.sx } : {}), nums, unverified, asOf: am.asOf || null, asOfText: am.asOf ? ST.fmtAt(am.asOf) : '', finFrom, stale, ideas, th: am.th || null, pct: u.pct, saving: u.saving, tools: results.map((r) => r.name), offered, denied, brLimited };
 }
 function argNote(a, name) {
   if (name === 'getSensitiveInfo' || name === 'getEmployeeNotes') return ''; // תיקון סבב 1: בלי שם העובד או טקסט מהמודל ביומן – רק שם הכלי
