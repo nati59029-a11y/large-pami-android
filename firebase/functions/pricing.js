@@ -244,12 +244,12 @@ async function matches(db, d, vat) {
     const c = cost.has(s.id) ? cost.get(s.id) : null;
     const o = { pid: s.id, name: x.name || '', al: Array.isArray(x.al) ? x.al.filter((a) => typeof a === 'string').slice(0, 20) : [], price: isNum(x.price) ? x.price : null, barcode: x.barcode || '', sup: x.sup || '', on: x.on !== false,
       pk: x.pk || null, ct: x.ct || null, cto: x.cto === true, q: x.q && typeof x.q === 'object' ? x.q : {}, cost: c, costx: c == null ? null : PC.noVat(c, vat),
-      wp: wp.has(s.id) ? wp.get(s.id) : null };
+      wp: wp.has(s.id) ? wp.get(s.id) : null, cat: typeof x.cat === 'string' ? x.cat : '', sub: typeof x.sub === 'string' ? x.sub : '' }; // cat/sub (2.12.2026): הקטגוריה הנוכחית – לבחירה גם במוצר קיים
     return o;
   };
   return res.map((r, i) => {
     const m = r.m ? view(r.m) : null;
-    return { m, k: r.k, nosup: r.nosup, oth: r.oth.map((s) => { const v = view(s); return { pid: v.pid, name: v.name, sup: v.sup, price: v.price, costx: v.costx, wp: v.wp }; }),
+    return { m, k: r.k, nosup: r.nosup, oth: r.oth.map((s) => { const v = view(s); return { pid: v.pid, name: v.name, sup: v.sup, price: v.price, costx: v.costx, wp: v.wp, cat: v.cat, sub: v.sub }; }),
       cch: m ? PC.costChange(L[i].cost, m.costx) : '' };
   });
 }
@@ -516,7 +516,8 @@ async function piClaim(request) {
   // 26.11.2026: רשימת הקטגוריות לבחירה במוצר חדש (עובד עם prc לא תמיד קורא את cat ישירות). השדה הוא גם הסימן לאפליקציה שהשרת מכיר cat/sub בשורה
   const cats = w.ord ? (await db.collection('cat').limit(1000).get()).docs.map((x) => ({ id: x.id, name: String(x.get('name') || ''), parent: x.get('parent') || '', ord: Number(x.get('ord')) || 0 })) : null;
   // sav: 1 (29.11.2026) – הסימן לאפליקציה שהשרת מכיר dn / dnN / up בשורה (מסך חדש מול שרת ישן לא שולח אותם)
-  return Object.assign({ ok: true, id, inv, rev: revOf(d), lk: d.lk, until: now + LOCK_MS, vat, ord: w.ord, m, sav: 1 }, cats ? { cats } : {});
+  // pcat: 1 (2.12.2026) – השרת מעדכן קטגוריה גם במוצר קיים (cat/sub בשורה עם pid). pro: 1 – יש piPromo (מבצע מתוך התמחור)
+  return Object.assign({ ok: true, id, inv, rev: revOf(d), lk: d.lk, until: now + LOCK_MS, vat, ord: w.ord, m, sav: 1 }, cats ? { cats, pcat: 1 } : {}, w.ord ? { pro: 1 } : {});
 }
 
 // piBeat({ id }) – "עדיין בטיפול" (כל דקה מהמסך): מחדש את הנעילה
@@ -589,7 +590,7 @@ async function piFinish(request) {
   if (w.ord) { // 26.11.2026: מוצר חדש – קטגוריה חובה (תת קטגוריה רשות, מתוך הקטגוריה)
     const chk = new Map();
     for (const { l, i } of act) {
-      if (l.pid) continue;
+      if (l.pid && !l.cat) continue; // 2.12.2026: מוצר קיים – קטגוריה רק כשהמסך שינה אותה (נבדקת כמו במוצר חדש)
       if (!l.cat) throw new HttpsError('invalid-argument', `שורה ${i + 1}: חסרה קטגוריה למוצר חדש`, { reason: 'bad-cat' });
       const k = l.cat + '|' + (l.sub || '');
       if (!chk.has(k)) chk.set(k, i);
@@ -643,7 +644,8 @@ async function piFinish(request) {
             if (sv && sv.keepCost) delete ext.cost; // "צריך חשבונית זיכוי": במלאי נשארת העלות הקודמת
             const price = l.price != null ? l.price : o.price;
             const name = l.nm && l.nm !== o.name ? l.nm : o.name; // שינוי שם (שלב 2): השם הקודם והשם בחשבונית – לכינויים
-            const c = O.prodClean(w, Object.assign({ name, price, barcode: o.barcode || l.bc || '', on: o.on !== false }, ext, !o.sup && supOk ? { sup: supOk } : {}));
+            const cs = l.cat ? { cat: l.cat, sub: l.sub || null } : {}; // 2.12.2026: שינוי קטגוריה במוצר קיים (sub ריק = נמחקת)
+            const c = O.prodClean(w, Object.assign({ name, price, barcode: o.barcode || l.bc || '', on: o.on !== false }, ext, cs, !o.sup && supOk ? { sup: supOk } : {}));
             const extra = qty ? { [`q.${br}`]: O.r3(O.qOf(o, br) + qty) } : {};
             if (name !== o.name) extra.al = alMerge(o.al, [o.name, l.n], c.name);
             O.prodPut(tx, db, w, l.pid, o, c, now, extra);
@@ -739,6 +741,108 @@ async function imgCore(id, du) {
   return np;
 }
 
+// piPromo – מבצע ללקוחות פרטיים מתוך תמחור חשבונית (2.12.2026, בקשת בעל העסק). אותו אוסף promo של מבצעי הקופה,
+//   אותו ניקוי ובדיקה (pos-sale.js promoClean + lib/pos-promo.js check). מי: מנהל, או עובד עם prc (החלטת בעל העסק). רק עסק עם הזמנות (מלאי בענן).
+//   סוגים מכאן: fixed (מחיר ליחידה), nForX (כמות במחיר – הכמות ב-cnt), pct (אחוז). מחירים באגורות. מבצע מסוג אחר – רק מוצג.
+//   op:'get' { pids[] } → { pr:[מבצע + mine:[pid…]] (מבצעים שעוד לא הסתיימו ונוגעים במוצרים – לפי pids או לפי הקטגוריה), all:[מבצעים פעילים/עתידיים מהסוגים שלמעלה, לצירוף] }
+//   op:'set' { id?, pid, p:{ n, type, pct?|price?, cnt?, from?, to?, on } } – חדש (pids:[pid]) / עריכה (שאר השדות – pids, cats, מועדון – נשמרים)
+//   op:'att' { id, pid } – צירוף המוצר למבצע קיים. op:'det' { id, pid } – הוצאת המוצר ממבצע (לא המוצר האחרון – אז מכבים)
+//   כל כתיבה: cx:'q' – ממתין להעברה לכספית (שלב ב', אחרי היכרות טופס המבצע בכספית). מבצע שכבר חל על מכירות לא משנה אותן (נ13).
+const PRO_T = ['fixed', 'nForX', 'pct'];
+const PRO_V = ['id', 'n', 'type', 'on', 'from', 'to', 'pct', 'price', 'cnt', 'clubOnly'];
+const PID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+const proView = (s) => { const x = s.data() || {}; const o = { id: s.id }; for (const k of PRO_V.slice(1)) if (x[k] !== undefined) o[k] = x[k];
+  if (x.type === 'nForX' && o.cnt === undefined && Number.isInteger(x.n)) { o.cnt = x.n; o.n = ''; } // נתון ישן: n = הכמות
+  o.np = Array.isArray(x.pids) ? x.pids.length : 0; o.nc = Array.isArray(x.cats) ? x.cats.length : 0; o.ed = PRO_T.includes(x.type); o.cx = x.cx || ''; return o; };
+async function piPromo(request) {
+  const w = await pw(request);
+  if (!w.ord) throw pre('no-orders', 'מבצע מתוך התמחור – רק בעסק עם מלאי (הזמנות)');
+  const input = inputObject(request);
+  const op = input.op;
+  const db = T.tdb();
+  const now = Date.now();
+  const today = new Date(now).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+  const live = (x) => !(typeof x.to === 'string' && x.to && x.to < today); // לא הסתיים
+  if (op === 'get') {
+    O.onlyKeys(input, ['op', 'pids']);
+    const pids = Array.isArray(input.pids) ? [...new Set(input.pids)] : null;
+    if (!pids || pids.length > MAX_LINES || pids.some((p) => typeof p !== 'string' || !PID_RE.test(p))) throw bad('bad-input', 'רשימת מוצרים לא תקינה');
+    const [ps, all] = await Promise.all([pids.length ? db.getAll(...pids.map((p) => db.doc('prod/' + p))) : [], db.collection('promo').limit(500).get()]);
+    const cat = new Map(ps.filter((s) => s.exists).map((s) => [s.id, [s.get('cat'), s.get('sub')].filter((c) => typeof c === 'string' && c)]));
+    const pr = [], att = [];
+    for (const s of all.docs) {
+      const x = s.data() || {};
+      if (!live(x)) continue;
+      const P = Array.isArray(x.pids) ? x.pids : [], C = Array.isArray(x.cats) ? x.cats : [];
+      const mine = pids.filter((p) => P.includes(p) || (cat.get(p) || []).some((c) => C.includes(c)));
+      if (mine.length) pr.push(Object.assign(proView(s), { mine }));
+      if (PRO_T.includes(x.type) && P.length && !C.length) att.push(proView(s));
+    }
+    const by = (a, b) => String(a.from || '').localeCompare(String(b.from || '')) || String(a.n || '').localeCompare(String(b.n || ''), 'he');
+    return { ok: true, pr: pr.sort(by), all: att.sort(by).slice(0, 200), today };
+  }
+  if (!['set', 'att', 'det'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
+  O.onlyKeys(input, op === 'set' ? ['op', 'id', 'pid', 'p'] : ['op', 'id', 'pid']);
+  const pid = input.pid;
+  if (typeof pid !== 'string' || !PID_RE.test(pid)) throw bad('bad-input', 'מוצר לא תקין');
+  if (input.id != null && (typeof input.id !== 'string' || !PID_RE.test(input.id))) throw bad('bad-input', 'מבצע לא תקין');
+  if (op !== 'set' && !input.id) throw bad('bad-input', 'מבצע לא תקין');
+  const { promoClean } = require('./pos-sale')._core; // טעינה מאוחרת – בלי תלות מעגלית בטעינת הקבצים
+  let p = null;
+  if (op === 'set') {
+    p = input.p;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) throw bad('bad-input', 'פרטי המבצע חסרים');
+    O.onlyKeys(p, ['n', 'type', 'pct', 'price', 'cnt', 'from', 'to', 'on'], 'מבצע');
+    if (!PRO_T.includes(p.type)) throw bad('bad-type', 'סוג מבצע לא נתמך כאן');
+    if (typeof p.on !== 'boolean') throw bad('bad-promo', 'פעיל – כן/לא');
+    if (p.type === 'pct' && !(typeof p.pct === 'number' && p.pct > 0 && p.pct < 100)) throw bad('bad-pct', 'אחוז ההנחה – בין 1 ל-99');
+    if (p.type !== 'pct' && !(Number.isInteger(p.price) && p.price > 0 && p.price <= 10000000)) throw bad('bad-price', 'מחיר המבצע לא תקין');
+    if (p.type === 'nForX' && !(Number.isInteger(p.cnt) && p.cnt >= 2 && p.cnt <= 100)) throw bad('bad-n', 'כמות – 2 עד 100');
+    if (!input.id && typeof p.to === 'string' && p.to && p.to < today) throw bad('bad-promo', 'תאריך הסיום כבר עבר');
+  }
+  const ref = input.id ? db.doc('promo/' + input.id) : db.collection('promo').doc();
+  let res = null;
+  await db.runTransaction(async (tx) => {
+    const [s, ps] = await tx.getAll(ref, db.doc('prod/' + pid));
+    if (!ps.exists) throw new HttpsError('not-found', 'המוצר לא נמצא', { reason: 'no-prod' });
+    if (input.id && !s.exists) throw new HttpsError('not-found', 'המבצע לא נמצא', { reason: 'no-promo' });
+    const x = s.exists ? s.data() || {} : {};
+    const P = Array.isArray(x.pids) ? x.pids.slice() : [];
+    let o;
+    if (op === 'set') {
+      if (s.exists && !PRO_T.includes(x.type)) throw pre('promo-kind', 'מבצע מהסוג הזה נערך רק ב"ניהול מכירה" בקופה');
+      if (s.exists && !P.length && !(Array.isArray(x.cats) && x.cats.length)) throw pre('promo-kind', 'מבצע על כל המוצרים נערך רק ב"ניהול מכירה" בקופה');
+      const keep = {};
+      for (const k of ['pids', 'cats', 'clubOnly', 'custGrp', 'maxPerCust', 'prio', 'auto']) if (x[k] !== undefined) keep[k] = x[k];
+      if (!(Array.isArray(keep.cats) && keep.cats.length) && !P.includes(pid)) keep.pids = P.concat(pid); // מבצע על קטגוריה – המוצר כבר בתחום
+      if (!s.exists) keep.pids = [pid];
+      const v = { n: p.n, type: p.type, on: p.on };
+      if (p.type === 'pct') v.pct = p.pct; else v.price = p.price;
+      if (p.type === 'nForX') v.cnt = p.cnt;
+      if (typeof p.from === 'string' && p.from) v.from = p.from;
+      if (typeof p.to === 'string' && p.to) v.to = p.to;
+      o = promoClean(Object.assign(keep, v));
+      o = Object.assign(o, { upd: now, by: w.uid, cx: 'q' }, s.exists ? { at: x.at || now } : { at: now, src: 'pinv' });
+      if (s.exists && x.dupOf) o.dupOf = x.dupOf;
+      tx.set(ref, o);
+    } else {
+      if (!PRO_T.includes(x.type) || (Array.isArray(x.cats) && x.cats.length)) throw pre('promo-kind', 'מבצע מהסוג הזה נערך רק ב"ניהול מכירה" בקופה');
+      if (op === 'att') {
+        if (!live(x)) throw pre('promo-ended', 'המבצע הזה כבר הסתיים');
+        if (P.includes(pid)) { res = { ok: true, id: ref.id, dup: true }; return; }
+        if (P.length >= 500) throw bad('bad-promo', 'במבצע כבר 500 מוצרים');
+        tx.update(ref, { pids: FieldValue.arrayUnion(pid), upd: now, by: w.uid, cx: 'q' });
+      } else {
+        if (!P.includes(pid)) { res = { ok: true, id: ref.id, dup: true }; return; }
+        const rest = P.filter((q) => q !== pid);
+        tx.update(ref, rest.length ? { pids: rest, upd: now, by: w.uid, cx: 'q' } : { on: false, upd: now, by: w.uid, cx: 'q' }); // המוצר האחרון – המבצע נכבה (לא נשאר מבצע על כל המוצרים)
+      }
+    }
+    res = { ok: true, id: ref.id };
+  });
+  return res;
+}
+
 const wrap = (name, fn) => T.scoped(async (request) => {
   try { return await fn(request); } catch (e) {
     if (e instanceof HttpsError) throw e;
@@ -746,6 +850,6 @@ const wrap = (name, fn) => T.scoped(async (request) => {
     throw new HttpsError('internal', 'שגיאה בפעולה. נסו שוב.', { reason: 'internal' });
   }
 });
-const FNS = { piCreate, piClaim, piBeat, piRelease, piDraft, piFinish, piVoid, piImg, piSavList, piCredList, piCredClose, piCredLink };
+const FNS = { piCreate, piClaim, piBeat, piRelease, piDraft, piFinish, piVoid, piImg, piSavList, piCredList, piCredClose, piCredLink, piPromo };
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall({}, wrap(k, f));
 Object.defineProperty(exports, '_core', { enumerable: false, value: { cleanLine, cleanLines, soft, normSup, matches, alMerge, LOCK_MS, MAX_LINES, IMG_CH, IMG_MAX, feats, createCore, imgCore, savPlan, segsOf, ymAdd } });

@@ -1130,7 +1130,7 @@ async function giftIn(request) {
 }
 
 // ---------- מבצעים (ניהול, ב נ1–נ3) ----------
-const PROMO_F = ['type', 'n', 'on', 'auto', 'from', 'to', 'pids', 'cats', 'clubOnly', 'custGrp', 'maxPerCust', 'prio', 'pct', 'amt', 'price', 'buy', 'get', 'bn', 'gn', 'getPct', 'need', 'minAmt', 'giftPid', 'upsell'];
+const PROMO_F = ['type', 'n', 'cnt', 'on', 'auto', 'from', 'to', 'pids', 'cats', 'clubOnly', 'custGrp', 'maxPerCust', 'prio', 'pct', 'amt', 'price', 'buy', 'get', 'bn', 'gn', 'getPct', 'need', 'minAmt', 'giftPid', 'upsell'];
 function promoClean(p) {
   const o = {};
   for (const k of PROMO_F) if (p[k] !== undefined && p[k] !== null) o[k] = p[k];
@@ -1157,7 +1157,7 @@ async function promoIn(request) {
     if (!idOk(input.id) || typeof input.on !== 'boolean') throw bad('bad-input', 'קלט לא תקין');
     const ref = db.doc('promo/' + input.id);
     if (!(await ref.get()).exists) throw nf('no-promo', 'המבצע לא נמצא');
-    await ref.update({ on: input.on, upd: now, by: who.uid });
+    await ref.update({ on: input.on, upd: now, by: who.uid, cx: 'q' }); // cx:'q' (2.12.2026) – ממתין להעברה לכספית (שלב ב')
     return { ok: true, id: input.id, on: input.on };
   }
   if (op === 'dup') {
@@ -1168,7 +1168,7 @@ async function promoIn(request) {
     if (!s.exists) throw nf('no-promo', 'המבצע לא נמצא');
     const o = promoClean(Object.assign({}, s.data(), { from: input.from, to: input.to, on: false }));
     const ref = db.collection('promo').doc();
-    await ref.set(Object.assign(o, { at: now, upd: now, by: who.uid, dupOf: input.id }));
+    await ref.set(Object.assign(o, { at: now, upd: now, by: who.uid, dupOf: input.id, cx: 'q' }));
     return { ok: true, id: ref.id };
   }
   keysOk(input, ['op', 'id', 'p']);
@@ -1177,7 +1177,7 @@ async function promoIn(request) {
   // מבצע שכבר חל על מכירות לא משתנה בהן (נ13): המכירה שומרת את ההנחה בשורה, והקבלה לא נבנית מחדש מהמבצע
   const ref = input.id ? (idOk(input.id) ? db.doc('promo/' + input.id) : null) : db.collection('promo').doc();
   if (!ref) throw bad('bad-input', 'קלט לא תקין');
-  await ref.set(Object.assign(o, { upd: now, by: who.uid }, input.id ? {} : { at: now }), { merge: false });
+  await ref.set(Object.assign(o, { upd: now, by: who.uid, cx: 'q' }, input.id ? {} : { at: now }), { merge: false });
   return { ok: true, id: ref.id };
 }
 
@@ -1191,6 +1191,6 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 const FNS = { posSale: saleIn, posReturn: retIn, posPark: parkIn, posDebtPay: debtIn, posCouponUse: cpnIn, posGift: giftIn, posPromo: promoIn };
 for (const [n, f] of Object.entries(FNS)) exports[n] = onCall(wrap(n, f));
 Object.defineProperty(exports, '_core', { enumerable: false, value: {
-  CFG0, PAYM, cfgOf, luhn, cardIn, hasCard, paysIn, closeOk, byMethod, linesIn, compute, discCheck, apsCheck, retLines, retAlloc, targets, QON,
+  promoClean, CFG0, PAYM, cfgOf, luhn, cardIn, hasCard, paysIn, closeOk, byMethod, linesIn, compute, discCheck, apsCheck, retLines, retAlloc, targets, QON,
   call: Object.fromEntries(Object.entries(FNS).map(([n, f]) => [n, () => wrap(n, f)])),
 } });

@@ -274,6 +274,81 @@ describe('תמחור חשבונית ספק – שרת', () => {
     } finally { AUTO_CAT.on = true; }
   });
 
+  it('2.12.2026: קטגוריה גם במוצר קיים – piClaim מחזיר cat/sub ו-pcat; שינוי נשמר במוצר (תת ריקה נמחקת); תת לא שייכת – נדחה; בלי cat – לא נוגעים', async () => {
+    const id = await mk(MGR, [LINES[0], LINES[1]]);
+    const cl = await call('piClaim', P1, { id });
+    assert.equal(cl.status, 'OK', cl.text);
+    assert.equal(cl.result.pcat, 1); assert.equal(cl.result.pro, 1);
+    assert.equal(cl.result.m[0].m.cat, 'c_x');
+    const L0 = Object.assign({}, LINES[0], { pid: 'pA' }), L1 = Object.assign({}, LINES[1], { pid: 'pN' });
+    assert.equal((await call('piFinish', P1, { id, reqId: rid(), br: 'br1', lines: [Object.assign({ cat: 'c_pi2', sub: 's_pi' }, L0), L1] })).reason, 'bad-cat');
+    await prep((d) => d.doc(PFX() + 'prod/pN').set({ sub: 'old' }, { merge: true }));
+    const f = await call('piFinish', P1, { id, reqId: rid(), br: 'br1', lines: [Object.assign({ cat: 'c_pi', sub: 's_pi' }, L0), Object.assign({ cat: 'c_pi2' }, L1)] });
+    assert.equal(f.status, 'OK', f.text);
+    const a = await get(PFX() + 'prod/pA'), n = await get(PFX() + 'prod/pN');
+    assert.deepEqual([a.cat, a.sub], ['c_pi', 's_pi']);
+    assert.deepEqual([n.cat, n.sub], ['c_pi2', undefined], 'תת ריקה – נמחקת');
+    assert.equal(a.note, 'הערה'); assert.deepEqual(a.bp, { br2: 6.5 }, 'שאר השדות לא נפגעו');
+    const id2 = await mk(MGR, [LINES[0]]);
+    assert.equal((await call('piFinish', P1, { id: id2, reqId: rid(), br: 'br1', lines: [L0] })).status, 'OK');
+    assert.equal((await get(PFX() + 'prod/pA')).cat, 'c_pi', 'בלי cat בשורה – הקטגוריה לא משתנה');
+  });
+
+  it('2.12.2026: piPromo – מבצע מהתמחור: חדש / עריכה / צירוף / הוצאה; מנהל ועובד עם prc; בלי prc / בלי הזמנות – נחסם; קלט לא תקין – נדחה', async () => {
+    const pr = (u, d) => call('piPromo', u, d);
+    const a = await pr(P1, { op: 'set', pid: 'pA', p: { n: 'במבה 3 ב-10', type: 'nForX', cnt: 3, price: 1000, from: '2026-12-01', to: '2099-12-31', on: true } });
+    assert.equal(a.status, 'OK', a.text);
+    let d = await get(PFX() + 'promo/' + a.result.id);
+    assert.deepEqual([d.n, d.type, d.cnt, d.price, d.cx, d.src, d.on], ['במבה 3 ב-10', 'nForX', 3, 1000, 'q', 'pinv', true]);
+    assert.deepEqual(d.pids, ['pA']);
+    // עריכה – שאר המוצרים ושדות הקופה נשמרים
+    await prep((x) => x.doc(PFX() + 'promo/' + a.result.id).set({ pids: ['pA', 'pO'], clubOnly: true, cx: 'done' }, { merge: true }));
+    const e = await pr(MGR, { op: 'set', id: a.result.id, pid: 'pA', p: { n: 'במבה 4 ב-10', type: 'nForX', cnt: 4, price: 1000, to: '2099-12-31', on: true } });
+    assert.equal(e.status, 'OK', e.text);
+    d = await get(PFX() + 'promo/' + a.result.id);
+    assert.deepEqual([d.n, d.cnt, d.clubOnly, d.cx, d.from], ['במבה 4 ב-10', 4, true, 'q', undefined]); assert.deepEqual(d.pids, ['pA', 'pO']);
+    // get: המבצע על המוצר + לצירוף
+    const g = await pr(P1, { op: 'get', pids: ['pA', 'pN'] });
+    assert.equal(g.status, 'OK', g.text);
+    assert.deepEqual(g.result.pr.map((x) => [x.id, x.mine]), [[a.result.id, ['pA']]]);
+    assert.ok(g.result.all.some((x) => x.id === a.result.id && x.np === 2 && x.ed === true));
+    // צירוף, צירוף כפול, הוצאה
+    assert.equal((await pr(P1, { op: 'att', id: a.result.id, pid: 'pN' })).status, 'OK');
+    assert.equal((await pr(P1, { op: 'att', id: a.result.id, pid: 'pN' })).result.dup, true);
+    assert.deepEqual((await get(PFX() + 'promo/' + a.result.id)).pids, ['pA', 'pO', 'pN']);
+    assert.equal((await pr(P1, { op: 'det', id: a.result.id, pid: 'pO' })).status, 'OK');
+    assert.deepEqual((await get(PFX() + 'promo/' + a.result.id)).pids, ['pA', 'pN']);
+    // המוצר האחרון – המבצע נכבה ולא הופך למבצע על כל המוצרים
+    const b = await pr(P1, { op: 'set', pid: 'pN', p: { n: 'ביסלי', type: 'fixed', price: 490, on: true } });
+    assert.equal((await pr(P1, { op: 'det', id: b.result.id, pid: 'pN' })).status, 'OK');
+    d = await get(PFX() + 'promo/' + b.result.id); assert.equal(d.on, false); assert.deepEqual(d.pids, ['pN']);
+    // מבצע מסוג אחר / על כל המוצרים / קטגוריה – לא נערך מכאן
+    await prep(async (x) => { await x.doc(PFX() + 'promo/px').set({ n: 'סל', type: 'basket', minAmt: 10000, pct: 5, on: true }); await x.doc(PFX() + 'promo/pall').set({ n: 'הכול', type: 'pct', pct: 5, on: true }); await x.doc(PFX() + 'promo/pcat').set({ n: 'קטגוריה', type: 'pct', pct: 5, on: true, cats: ['c_x'] }); });
+    assert.equal((await pr(MGR, { op: 'set', id: 'px', pid: 'pA', p: { n: 'x', type: 'pct', pct: 5, on: true } })).reason, 'promo-kind');
+    assert.equal((await pr(MGR, { op: 'set', id: 'pall', pid: 'pA', p: { n: 'x', type: 'pct', pct: 5, on: true } })).reason, 'promo-kind');
+    assert.equal((await pr(MGR, { op: 'att', id: 'pcat', pid: 'pN' })).reason, 'promo-kind');
+    const g2 = await pr(P1, { op: 'get', pids: ['pA'] });
+    assert.ok(g2.result.pr.some((x) => x.id === 'pcat' && x.nc === 1), 'מבצע על הקטגוריה של המוצר – מוצג');
+    assert.ok(!g2.result.all.some((x) => ['px', 'pall', 'pcat'].includes(x.id)), 'לא מוצעים לצירוף');
+    // קלט לא תקין
+    for (const [p, why] of [[{ n: 'x', type: 'amt', amt: 100, on: true }, 'bad-field'], [{ n: 'x', type: 'bxgy', on: true }, 'bad-type'], [{ n: 'x', type: 'pct', pct: 100, on: true }, 'bad-pct'], [{ n: 'x', type: 'fixed', price: 4.9, on: true }, 'bad-price'],
+      [{ n: 'x', type: 'nForX', cnt: 1, price: 100, on: true }, 'bad-n'], [{ n: '', type: 'fixed', price: 100, on: true }, 'bad-name'], [{ n: 'x', type: 'fixed', price: 100, on: true, from: '2099-01-02', to: '2099-01-01' }, 'bad-promo'], [{ n: 'x', type: 'fixed', price: 100, on: true, to: '2020-01-01' }, 'bad-promo'], [{ n: 'x', type: 'fixed', price: 100 }, 'bad-promo']]) {
+      assert.equal((await pr(MGR, { op: 'set', pid: 'pA', p })).reason, why, JSON.stringify(p));
+    }
+    assert.equal((await pr(MGR, { op: 'set', pid: 'nope', p: { n: 'x', type: 'fixed', price: 100, on: true } })).reason, 'no-prod');
+    assert.equal((await pr(MGR, { op: 'att', id: 'nope', pid: 'pA' })).reason, 'no-promo');
+    assert.equal((await pr(MGR, { op: 'get', pids: ['a/b'] })).reason, 'bad-input');
+    assert.equal((await pr(MGR, { op: 'zap', pid: 'pA' })).reason, 'bad-op');
+    // הרשאות
+    assert.equal((await pr(NOP, { op: 'get', pids: ['pA'] })).reason, 'no-perm');
+    assert.equal((await pr(OLD, { op: 'set', pid: 'pA', p: { n: 'x', type: 'fixed', price: 100, on: true } })).reason, 'no-perm');
+    assert.equal((await pr(SP, { op: 'get', pids: [] })).reason, 'no-orders', 'מדף בלבד – אין מלאי');
+    assert.equal((await pr(null, { op: 'get', pids: [] })).status, 'UNAUTHENTICATED');
+    // החוקים: עובד עם prc לא קורא ולא כותב promo ישירות
+    await assertFails(db(P1).doc(PFX() + 'promo/' + a.result.id).get());
+    await assertFails(db(P1).doc(PFX() + 'promo/zz').set({ n: 'x', type: 'pct', pct: 50, on: true }));
+  });
+
   it('שינוי שם וכינויים (שלב 2): "שם במלאי" הופך לשם הראשי והישן נשמר ככינוי בלי כפילות; מוצר חדש בשם אחר; שורה בשם ישן מקבלת הצעה למוצר', async () => {
     await prep((d) => d.doc(PFX() + 'prod/pR').set({ name: 'צלחות עמוקות ירוקות', price: 12, barcode: '', on: true, q: { br1: 1 }, sup: 'אסם', al: ['צלחת ירוקה'] }));
     // piCreate (מהזיהוי) לא שומר nm – רק המסך של מי שמטפל
