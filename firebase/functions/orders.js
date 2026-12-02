@@ -1325,7 +1325,7 @@ async function setOrderStatus(request) {
         tx.update(ref, Object.assign({ status: 'wait_pay', shp: { at: now, by: w.uid }, upd: now }, xOut()));
         tx.set(logRef(db, id), logData(w, 'ship', cur + '→wait_pay'));
         forced();
-        res = Object.assign({ ok: true, status: 'wait_pay' }, xw.length ? { warn: xw } : {});
+        res = { ok: true, status: 'wait_pay' };
         arDoc(tx, db, w, id, ar, res);
         return;
       }
@@ -1339,7 +1339,6 @@ async function setOrderStatus(request) {
     tx.set(logRef(db, id), logData(w, 'status', cur + '→' + st));
     forced();
     if (ar) { res = { ok: true, status: st }; arDoc(tx, db, w, id, ar, res); }
-    if (xw.length) res = Object.assign(res || { ok: true, status: st }, { warn: xw });
   });
   await arAfter(w, res);
   return res || { ok: true, status: st };

@@ -179,7 +179,7 @@ describe('שלב ג/6: הזמנה מהמזכירה (ordCreateFromSec)', () => {
     const r = await make(secOrd({ lines: [okLine('pB', 2)] }));
     const d = await get(`b/${A}/ord/${r.id}`);
     assert.equal(d.items[0].from, 'br2'); assert.equal(d.items[0].price, 4);
-    assert.deepEqual((await get(`b/${A}/prod/pB`)).q, { br1: 0, br2: 3 });
+    assert.deepEqual([avl(await get(`b/${A}/prod/pB`), 'br1'), avl(await get(`b/${A}/prod/pB`), 'br2')], [0, 3]); // 2.12.2026: הזמין
   });
 
   it('סבב 1/4: custId של עסק אחר – ord-blocked, ושום דבר לא נוצר', async () => {

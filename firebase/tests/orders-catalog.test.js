@@ -58,7 +58,7 @@ describe('קטלוג: מוצר ישן, מחיר לסניף, שדות חדשים'
     const r = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pOld', qty: 1 }, { pid: 'pOld', qty: 1, price: 9 }] });
     assert.equal(r.status, 'OK', r.text); assert.equal(r.result.total, 19);
     const p = await get(`b/${A}/prod/pOld`);
-    assert.equal(p.price, 10); assert.equal(p.bp, undefined); assert.equal(p.q.br1, 3);
+    assert.equal(p.price, 10); assert.equal(p.bp, undefined); assert.equal(p.q.br1 - ((p.r && p.r.br1) || 0), 3); // 2.12.2026: הזמין (q פחות השמור)
   });
   it('(2) מחיר לסניף B: הזמנה ב-B מקבלת אותו, ב-A את הבסיס; עריכה עם מחיר ריק מוחקת את מחיר הסניף', async () => {
     const s = await call('saveProduct', MGR, { id: 'pB', name: 'לחם', price: 7.5, bp: { br2: 9 }, pk: 6, ct: 24, home: 'br2' });

@@ -57,7 +57,7 @@ async function releaseOne(db, ref, now) {
     if (!C.rsvOn(d) || now < C.rsvDue(d)) return null;
     const items = (Array.isArray(d.items) ? d.items : []).filter((x) => x && x.pid);
     const prods = await C.loadProds(tx, db, items.map((x) => x.pid));
-    C.applyRsv(tx, db, SYS, prods, C.rsvMoves(d.br, items.filter((x) => prods.has(x.pid)), -1, 'rsvexp'), { ord: s.id, no: d.no });
+    C.applyRsv(tx, db, SYS, prods, C.rsvMoves(d.br, items.filter((x) => prods.has(x.pid)), -1, 'rsvexp'), { ord: s.id, no: d.no, at: now });
     tx.update(ref, { rsv: Object.assign({}, d.rsv, { on: false, rel: now }), upd: now });
     tx.set(C.logRef(db, s.id), { t: now, by: SYS.uid, act: 'rsvexp', note: `המלאי השמור שוחרר אוטומטית ב-${fmt(now)} – ההזמנה לא התקדמה ${C.RSV_DAYS} ימים` });
     return { d };
