@@ -446,8 +446,10 @@ async function secPrefs(request) {
     if (!s.exists) throw pre('att-missing', 'הקובץ כבר לא זמין (קבצים נשמרים 7 ימים). בקשו מגיטי להכין אותו מחדש.');
     if (s.get('by') !== who.uid) throw deny('not-yours', 'רק מי שביקש את הקובץ יכול לראות אותו');
     const buf = s.get('data');
-    if (!(Number(s.get('exp')) > t) || s.get('mime') !== 'application/pdf' || !Buffer.isBuffer(buf) || !buf.length) throw pre('att-missing', 'הקובץ כבר לא זמין (קבצים נשמרים 7 ימים). בקשו מגיטי להכין אותו מחדש.');
-    return { ok: true, fn: String(s.get('fn') || 'file.pdf'), mime: 'application/pdf', b64: buf.toString('base64') };
+    // 2.12.2026 (גיטי כסוכנת, שלב 4): גם xlsx (makeDocument). mime מהרשימה הסגורה; רשומה ישנה בלי mime – PDF; ערך אחר – כמו קודם (לא זמין)
+    const mm = s.get('mime'), mime = mm === undefined || mm === null ? 'application/pdf' : require('./lib/sec-prod-tools').ATT_MIMES.includes(mm) ? mm : '';
+    if (!(Number(s.get('exp')) > t) || !mime || !Buffer.isBuffer(buf) || !buf.length) throw pre('att-missing', 'הקובץ כבר לא זמין (קבצים נשמרים 7 ימים). בקשו מגיטי להכין אותו מחדש.');
+    return { ok: true, fn: String(s.get('fn') || (mime === 'application/pdf' ? 'file.pdf' : 'file.xlsx')), mime, b64: buf.toString('base64') };
   }
   // קצב (10.3): כל שינוי נרשם ביומן שאי אפשר למחוק – עד PREFS_HOUR שינויים בשעה לכל מנהל. תפיסת הצעת התחייבות (cmt claim) – לא נרשמת ולא נספרת
   if (!(input.op === 'cmt' && input.st === 'claim')) await db.runTransaction(async (tx) => {
