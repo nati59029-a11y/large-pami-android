@@ -88,6 +88,8 @@ describe('דגל דלוק', () => {
     assert.equal(on.replace(AG.RULE1, '#'), off.replace(ruleLine(off, 1), '#'));
     assert.match(AG.RULE1, /ידע כללי, לא מהנתונים שלך/);
     assert.match(AG.RULE1, /שומר תורה ומצוות/);
+    assert.ok(AG.RULE1.includes('אם במדריך אין תשובה – אמרי זאת והציעי לפנות למנהל המערכת עם צילום מסך ותיאור.'), 'המשפט מהנוסח הקודם נשמר');
+    assert.match(AG.RULE1, /שאלה הלכתית – מידע כללי בלבד, בלי לפסוק הלכה למעשה, וכתבי שלהכרעה יש לשאול רב/);
   });
   it('refuseOffTopic: אותו שם, תיאור "רק לתוכן לא ראוי"; שאר הכלים – בלי שינוי', () => {
     const on = ST.declsOf(TOOLS, { agent: true }), off = ST.declsOf(TOOLS);

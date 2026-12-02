@@ -315,7 +315,7 @@ async function meter(db, uid, tier, reserve, rate, maxMc) {
     if (r.n >= RL.hour || r.dn >= RL.day) throw new HttpsError('resource-exhausted', 'יותר מדי הודעות בזמן קצר. נסו שוב מאוחר יותר.', { reason: 'rate-limit' });
     r.n++; r.dn++;
     const upd = { m: u.m, mc: u.mc, d: u.day, dmc: u.dmc, r: Object.assign({}, d.r && typeof d.r === 'object' ? d.r : {}, { [uid]: r }) };
-    let reserved = 0;
+    let reserved = 0, low = '';
     if (reserve && !u.saving) {
       // מה שנשאר מהתקרה (החודשית והיומית). "חשבי לעומק" רק כשנשאר מספיק לעלות המרבית; מהיר – עד מה שנשאר
       const left = Math.min(u.capMc - u.mc, u.capMc / DAY_CAP_DIV - u.dmc);
@@ -323,9 +323,10 @@ async function meter(db, uid, tier, reserve, rate, maxMc) {
       if (tier === 'deep' && left < max) throw new HttpsError('resource-exhausted', 'לא נשאר מספיק מתקרת השימוש ל"חשבי לעומק". אפשר לשאול שאלה רגילה.', { reason: 'deep-over-cap' });
       reserved = Math.max(1, Math.min(max, Math.floor(left)));
       upd.mc += reserved; upd.dmc += reserved;
+      low = u.capMc - u.mc <= u.capMc / DAY_CAP_DIV - u.dmc ? 'month' : 'day'; // 2.12.2026: איזו תקרה קרובה יותר (לגיטי כסוכנת – יתרה קטנה מסבב אחד)
     }
     tx.set(useRef, upd, { merge: true });
-    return { saving: reserve ? u.saving : '', reserved, m: u.m, day: u.day, capMc: u.capMc };
+    return { saving: reserve ? u.saving : '', reserved, m: u.m, day: u.day, capMc: u.capMc, low };
   });
 }
 // אחרי הקריאה: מעדכנים לעלות בפועל (delta יכול להיות שלילי). התראה ב-80% וב-100% – פעם בחודש, ביומן (התראת push – שלב 4)
@@ -886,6 +887,12 @@ async function secChat(request) {
       try { mt = await meter(db, who.uid, 'deep', true, cfg.rate, reserveOf('deep', L2.rounds, L2.think)); tier = 'deep'; auto = true; LIM = L2; } catch (e) { if (!(e && e.details && e.details.reason === 'deep-over-cap')) throw e; }
     }
     if (!mt) mt = await meter(db, who.uid, tier, true, cfg.rate, agent ? reserveOf(tier, LIM.rounds, LIM.think) : undefined);
+    // תיקון סבב 1 (בודק, ליקוי 2): הדגל דלוק והיתרה בתקרה קטנה מסבב אחד במגבלות המקסימום – לא פונים למודל (מצב חיסכון), והשמירה מראש מוחזרת
+    if (agent && !mt.saving && mt.reserved < AI.costMc(tier, { in: MAX_IN_ROUND, out: outMaxOf(tier, LIM.think) })) {
+      await settle(db, who.uid, mt, -mt.reserved, false).catch(() => {});
+      logs.push(['agentCost', 'first']);
+      mt = { saving: mt.low === 'month' ? 'month' : 'day', reserved: 0 };
+    }
     if (mt.saving) { reply = mt.saving === 'day' ? ST.TXT.savingDay : ST.TXT.saving; mode = 'saving'; }
   }
   if (reply === null) {
@@ -961,13 +968,16 @@ async function secChat(request) {
         throw e;
       }
     };
+    // 2.12.2026 (גיטי כסוכנת): הערכת קלט לסבב הבא (פי 2 מהאחרון, לא פחות מ-MAX_IN_ROUND), ועלות מרבית של תשובה קצרה במודל המהיר בלי חשיבה
+    const inEst = () => Math.max(MAX_IN_ROUND, 2 * ((lastUse && lastUse.in) || 0));
+    const fastEst = () => AI.costMc('fast', { in: inEst(), out: 2048 });
     let slow = '', slowErr = null, fb = false; // slow: 'timeout' (קריאה חרגה מהזמן אחרי שהכלים כבר החזירו נתונים) | 'budget' (עבר CHAT_T.budget)
     try {
       for (let round = 0; round < LIM.rounds && final === null && !refused; round++) {
         // שומר תקציב: אחרי CHAT_T.budget – לא עוד סבב כלים; עונים בקצרה ממה שנאסף (למטה)
         if (round > 0 && results.length && Date.now() - now > CHAT_T.budget) { slow = 'budget'; break; }
         // 2.12.2026 (גיטי כסוכנת, רק כשהדגל דלוק): שומר עלות – סבב נוסף ועוד תשובה קצרה לא חוצים את השמירה מראש (גם אם הקלט גדל מעבר ל-MAX_IN_ROUND)
-        if (agent && round > 0 && results.length && costNow() + AI.costMc(tier, { in: Math.max(MAX_IN_ROUND, 2 * ((lastUse && lastUse.in) || 0)), out: outMaxOf(tier, LIM.think) }) + AI.costMc('fast', { in: Math.max(MAX_IN_ROUND, 2 * ((lastUse && lastUse.in) || 0)), out: 2048 }) > mt.reserved) { slow = 'budget'; logs.push(['agentCost']); break; }
+        if (agent && round > 0 && results.length && costNow() + AI.costMc(tier, { in: inEst(), out: outMaxOf(tier, LIM.think) }) + fastEst() > mt.reserved) { slow = 'budget'; logs.push(['agentCost']); break; }
         let r;
         try {
           r = await ai(Object.assign({ tier, system, turns, tools: ST.declsOf(offered, { agent }), timeoutMs: CHAT_T.call, noCalls: round === LIM.rounds - 1 }, LIM.think ? { think: LIM.think } : {}), round); // סבב אחרון: בלי כלים – עונים עם מה שנאסף
@@ -1018,10 +1028,14 @@ async function secChat(request) {
       // כשהכלים כבר החזירו נתונים – "עני בקצרה ממה שנאסף"; כשהפלט נחתך (MAX_TOKENS) – אותה בקשה, בקצרה. לכל היותר קריאה נוספת אחת
       if (!refused && (final === null || !String(final).trim())) {
         logger.warn('secChat: empty answer', { finish: lastFin, usage: lastUse, rounds, tools: results.map((x) => x.name).slice(0, 10), withText: !!callText });
-        if ((results.length || lastFin === 'MAX_TOKENS') && rounds < LIM.rounds && !fb) { // סבב בדיקה 1: רק בתוך השמירה מראש (reserveOf = MAX_ROUNDS סבבים); אחרי התשובה הקצרה – לא עוד ניסיון
+        // תיקון סבב 1 (בודק, ליקוי 1): הדגל דלוק – הניסיון החוזר במודל המהיר בלי חשיבה (במחיר שלו, usageF), ורק אם הוא נכנס בשמירה מראש
+        const agentNoRoom = agent && costNow() + fastEst() > mt.reserved;
+        if (agentNoRoom) logs.push(['agentCost', 'retry']);
+        if ((results.length || lastFin === 'MAX_TOKENS') && rounds < LIM.rounds && !fb && !agentNoRoom) { // סבב בדיקה 1: רק בתוך השמירה מראש (reserveOf = MAX_ROUNDS סבבים); אחרי התשובה הקצרה – לא עוד ניסיון
           const brief = results.length ? EMPTY_DATA : EMPTY_LONG;
-          const r = await ai(Object.assign({ tier, system: system + '\n' + brief, turns, tools: ST.declsOf(offered, { agent }), timeoutMs: CHAT_T.call, noCalls: true }, LIM.think ? { think: LIM.think } : {}), rounds);
-          sent += r.sent || 0; usage.in += r.usage.in; usage.out += r.usage.out;
+          const r = await ai({ tier: agent ? 'fast' : tier, system: system + '\n' + brief, turns, tools: ST.declsOf(offered, { agent }), timeoutMs: CHAT_T.call, noCalls: true }, rounds);
+          sent += r.sent || 0;
+          if (agent) { usageF.in += r.usage.in; usageF.out += r.usage.out; } else { usage.in += r.usage.in; usage.out += r.usage.out; }
           final = r.calls.length ? null : r.text;
           if (!final || !String(final).trim()) logger.warn('secChat: empty answer after retry', { finish: r.finish || '', usage: r.usage, kind: results.length ? 'data' : 'long' });
           logs.push(['emptyRetry', results.length ? 'data' : 'long', '', final && String(final).trim() ? 'ok' : 'empty']);

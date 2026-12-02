@@ -181,3 +181,40 @@ describe('מעבר אוטומטי למודל האיכותי', () => {
     assert.equal(err && err.details && err.details.reason, 'deep-over-cap');
   });
 });
+
+describe('תיקון סבב 1 – שומר העלות (הדגל דלוק)', () => {
+  const useMc = async () => ((await get(`b/${A}/sec_cfg/use`)) || {}).mc || 0;
+  it('ניסיון חוזר אחרי תשובה ריקה: במודל המהיר בלי חשיבה – גם אחרי מעבר אוטומטי ל-deep', async () => {
+    await seed();
+    await on([M1]);
+    model([{ text: '', finish: 'MAX_TOKENS' }, { text: 'ניתוח קצר.' }]);
+    const r = await chat(M1, 'תנתחי לי את ההוצאות של השנה ותכנני תוכנית חיסכון');
+    assert.equal(r.mode, 'ok'); assert.equal(r.reply, 'ניתוח קצר.');
+    const q = secReqs();
+    assert.equal(q.length, 2);
+    assert.equal(q[0].model, 'gemini-2.5-pro');
+    assert.equal(q[1].model, 'gemini-2.5-flash');
+    assert.deepEqual(q[1].body.generationConfig, { temperature: 0.2, maxOutputTokens: 2048, thinkingConfig: { thinkingBudget: 0 } });
+  });
+  it('תקרה נמוכה: אין מקום לניסיון החוזר – לא נשלח; העלות במונה ≤ השמירה מראש', async () => {
+    await seed({ capCents: 19 }); // יומית 1,900 מילי־סנט: מספיק לסבב ראשון (1,880), לא לסבב + ניסיון חוזר
+    await on([M1]);
+    GM.state.secUsage = { promptTokenCount: 15000, candidatesTokenCount: 200 }; // 500 מילי־סנט; הערכת הניסיון החוזר 1,412
+    model([{ text: '', finish: 'MAX_TOKENS' }, { text: 'לא אמור להישלח' }]);
+    const r = await chat(M1, 'שלום');
+    assert.equal(secReqs().length, 1, 'רק הסבב הראשון');
+    assert.equal(r.mode, 'empty');
+    const mc = await useMc();
+    assert.ok(mc <= 1900, 'mc=' + mc); assert.equal(mc, 500);
+  });
+  it('יתרה קטנה מסבב אחד: הדגל דלוק – מצב חיסכון בלי פנייה למודל ובלי עלות; כבוי – כמו קודם (פונה למודל)', async () => {
+    await seed({ capCents: 18 }); // יומית 1,800 < 1,880
+    await on([M1]);
+    model([{ text: 'תשובה' }]);
+    let r = await chat(M1, 'שלום');
+    assert.equal(r.mode, 'saving'); assert.equal(r.reply, ST.TXT.savingDay);
+    assert.equal(secReqs().length, 0); assert.equal(await useMc(), 0);
+    r = await chat(M2, 'שלום');
+    assert.equal(r.mode, 'ok'); assert.equal(secReqs().length, 1);
+  });
+});
