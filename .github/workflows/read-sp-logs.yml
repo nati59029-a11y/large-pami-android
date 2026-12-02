@@ -1,5 +1,5 @@
 name: Read Special Print function logs (read-only)
-# (2.12 ריצה 2) קריאה בלבד (באישור בעל הפרויקט 1.12): בקשות ושגיאות של פונקציות sp* ב-24 השעות האחרונות. לא משנה דבר.
+# (2.12 ריצה 3) קריאה בלבד (באישור בעל הפרויקט 1.12): בקשות ושגיאות של פונקציות sp* ב-24 השעות האחרונות. לא משנה דבר.
 on:
   push:
     branches: ["diag/sp-logs"]
@@ -26,7 +26,7 @@ jobs:
             --format='value(resource.labels.service_name,resource.labels.location,httpRequest.status,httpRequest.requestMethod)' | sort | uniq -c | sort -rn
           echo "== Last 40 requests (time, fn, region, status, method, latency) =="
           gcloud logging read "$BASE AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 40 \
-            --format='value(timestamp,resource.labels.service_name,resource.labels.location,httpRequest.status,httpRequest.requestMethod,httpRequest.latency)'
+            --format='value(timestamp,resource.labels.service_name,resource.labels.location,httpRequest.status,httpRequest.requestMethod,httpRequest.latency,httpRequest.responseSize,httpRequest.userAgent,httpRequest.referer)' | cut -c1-330
           echo "== Errors/warnings (24h, newest first, max 60) =="
           gcloud logging read "$BASE AND severity>=WARNING" --project "$PROJECT" --limit 40 \
             --format='value(timestamp,resource.labels.service_name,resource.labels.location,severity,textPayload,jsonPayload.message,jsonPayload.reason,jsonPayload.name,httpRequest.status)' | mask
