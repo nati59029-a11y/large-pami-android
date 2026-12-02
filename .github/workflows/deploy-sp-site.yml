@@ -88,6 +88,9 @@ jobs:
             if(x.key==="Content-Security-Policy"&&x.value.includes("frame-ancestors \x27none\x27")){x.value=x.value.replace("frame-ancestors \x27none\x27","frame-ancestors \x27self\x27");n++}
             if(x.key==="X-Frame-Options"&&x.value==="DENY"){x.value="SAMEORIGIN";n++}}
           if(n!==2){console.error("::error::expected 2 frame headers, found "+n);process.exit(1)}
+          // 2.12.2026: פונקציות sp* דרך כתובת האתר (/fn/<שם>) – אותו מקור (ראו web-sp-brand.sh). רק באתר הזה
+          const SPF=["spCust","spCfgSet","spLoad","spUse","spVoid","spAdj","spImport","spSend","spGmail","spLink","spRestore","spLogo"];
+          j.hosting.rewrites=SPF.map(id=>({source:"/fn/"+id,function:{functionId:id,region:"europe-west1"}})).concat(j.hosting.rewrites||[]);
           fs.writeFileSync(f,JSON.stringify(j,null,2))' "$SITE"
           firebase deploy --only hosting --project "$P" --non-interactive
           echo "פורסם אתר ספיישל פרינט: https://$SITE.web.app" >> "$GITHUB_STEP_SUMMARY"
