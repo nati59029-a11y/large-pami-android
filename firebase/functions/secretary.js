@@ -45,6 +45,7 @@ const { requireStaff, inputObject } = require('./lib/roles');
 const AI = require('./lib/sec-ai');
 const ST = require('./lib/sec-tools');
 const AG = require('./lib/sec-agent'); // 2.12.2026: גיטי כסוכנת כללית – הדגל agent (agentOn), גבולות, מעבר אוטומטי למודל האיכותי
+const WEB = require('./lib/sec-agent-web'); // 2.12.2026 (שלב 3): חיפוש באינטרנט – עלות החיפושים בתור ובשמירה מראש (רק כשהדגל דלוק)
 const SK = require('./lib/sec-know');   // שלב 3: בנק תשובות
 const SENS = require('./lib/sec-sens'); // שלב 3: מידע רגיש (מוצפן)
 const RM = require('./lib/sec-remind'); // שלב 4: הגדרות התראות ודוחות
@@ -846,7 +847,8 @@ async function secChat(request) {
   const cards = []; // שלב 3: כרטיסי אישור (עובדה / אירוע) שהכלים propose* יצרו
   let reply = null, mode = 'ok', mt = null, usage = { in: 0, out: 0 }, sent = 0, denied = [], offered = [];
   const usageF = { in: 0, out: 0 }; // 1.12.2026: התשובה הקצרה אחרי חריגת זמן – תמיד במודל המהיר (במחיר שלו)
-  const costNow = () => AI.costMc(tier, usage) + (usageF.in || usageF.out ? AI.costMc('fast', usageF) : 0);
+  const webUse = { mc: 0 }; // 2.12.2026 (גיטי כסוכנת, שלב 3): עלות החיפושים באינטרנט בתור (webSearch) – נשאר 0 כשהדגל כבוי
+  const costNow = () => AI.costMc(tier, usage) + (usageF.in || usageF.out ? AI.costMc('fast', usageF) : 0) + webUse.mc;
   let bank = null, bankCond = [];
   let s3 = null; // שלב 13ב: סיכום סבבי סריקת החנות שנכנס להקשר (ומשמש מקור לבדיקת המספרים)
   let mailOn = false; const mailNew = []; // 29.11.2026 (גיטי ↔ מייל): מיילים שהוצגו בתור הזה – נשמרים בהודעה (mref) לתורות הבאים
@@ -884,9 +886,9 @@ async function secChat(request) {
     // 2.12.2026 (גיטי כסוכנת): הדגל דלוק ושאלה מורכבת (AG.autoDeep – כלל בקוד) → המודל האיכותי. לא נשאר מספיק בתקרה ל-deep → המודל המהיר, בלי שגיאה
     if (agent && !deep && AG.autoDeep(text)) {
       const L2 = AG.limitsOf(true, 'deep');
-      try { mt = await meter(db, who.uid, 'deep', true, cfg.rate, reserveOf('deep', L2.rounds, L2.think)); tier = 'deep'; auto = true; LIM = L2; } catch (e) { if (!(e && e.details && e.details.reason === 'deep-over-cap')) throw e; }
+      try { mt = await meter(db, who.uid, 'deep', true, cfg.rate, reserveOf('deep', L2.rounds, L2.think) + WEB.reserveMc()); tier = 'deep'; auto = true; LIM = L2; } catch (e) { if (!(e && e.details && e.details.reason === 'deep-over-cap')) throw e; }
     }
-    if (!mt) mt = await meter(db, who.uid, tier, true, cfg.rate, agent ? reserveOf(tier, LIM.rounds, LIM.think) : undefined);
+    if (!mt) mt = await meter(db, who.uid, tier, true, cfg.rate, agent ? reserveOf(tier, LIM.rounds, LIM.think) + WEB.reserveMc() : undefined); // 2.12.2026 (שלב 3): + כל החיפושים האפשריים בתור
     // תיקון סבב 1 (בודק, ליקוי 2): הדגל דלוק והיתרה בתקרה קטנה מסבב אחד במגבלות המקסימום – לא פונים למודל (מצב חיסכון), והשמירה מראש מוחזרת
     if (agent && !mt.saving && mt.reserved < AI.costMc(tier, { in: MAX_IN_ROUND, out: outMaxOf(tier, LIM.think) })) {
       await settle(db, who.uid, mt, -mt.reserved, false).catch(() => {});
@@ -971,6 +973,8 @@ async function secChat(request) {
     // 2.12.2026 (גיטי כסוכנת): הערכת קלט לסבב הבא (פי 2 מהאחרון, לא פחות מ-MAX_IN_ROUND), ועלות מרבית של תשובה קצרה במודל המהיר בלי חשיבה
     const inEst = () => Math.max(MAX_IN_ROUND, 2 * ((lastUse && lastUse.in) || 0));
     const fastEst = () => AI.costMc('fast', { in: inEst(), out: 2048 });
+    // 2.12.2026 (גיטי כסוכנת, שלב 3): חיפוש באינטרנט נספר ב-costNow (webUse), ונשלח רק כשנשאר לו מקום בשמירה מראש יחד עם תשובה קצרה, ובתוך זמן התור
+    if (agent) ctx.web = { use: webUse, room: (mc) => costNow() + mc + fastEst() <= mt.reserved, left: () => now + CHAT_T.hard - Date.now() };
     let slow = '', slowErr = null, fb = false; // slow: 'timeout' (קריאה חרגה מהזמן אחרי שהכלים כבר החזירו נתונים) | 'budget' (עבר CHAT_T.budget)
     try {
       for (let round = 0; round < LIM.rounds && final === null && !refused; round++) {
