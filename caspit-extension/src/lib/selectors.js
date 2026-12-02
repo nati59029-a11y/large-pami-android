@@ -716,6 +716,161 @@ function rowScan(doc) {
     .filter((x) => visible(x) && !(x.closest && x.closest(DATA))).map((x) => own(x).slice(0, 80)).filter(Boolean).slice(0, 4);
   return { tables, msgs };
 }
-const api = { OPS, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan };
+// ---------- טופסי מבצע (0.1.28, היכרות בלבד – החלטת בעל העסק 2.12) ----------
+// רשימת המבצעים: הטבלה הגלויה הראשונה שלא בתוך חלון; מספר השורות בלבד (-1 = אין טבלה). אחרי כל טופס סופרים שוב – שינוי = אזעקה
+// הלחיצות היחידות: "הוסף מבצע" (טקסט מדויק מהרשימה הקצרה, אף פעם לא "ייבוא") ו"עריכה" בשורה הראשונה. בטופס – רק פתיחת רשימות לקריאה, בלי בחירה, בלי הקלדה, בלי כפתורים
+const PROMO_ADD = ['הוסף מבצע', 'הוספת מבצע', 'מבצע חדש'];
+const PROMO_EDIT = 'עריכה';
+const PROMO_NAV = 'header,nav,aside,.navbar,.sidebar,[role=navigation],[role=menu],[role=menubar]';
+const promoTable = (doc) => all(doc, 'table,[role=grid]').filter(visible).find((t) => !(t.closest && t.closest(DLG))) || null;
+const promoDataRows = (t) => all(t, 'tbody tr,[role=row]').filter((r) => r.querySelectorAll('td,[role=gridcell],[role=cell]').length);
+function promoRows(doc) { const t = promoTable(doc); return t ? promoDataRows(t).length : -1; }
+// חלון גלוי שיש בו שדות (טופס במודל) – או null
+function promoModal(doc) {
+  const dl = all(doc, DLG).filter(visible).filter((d) => d.querySelector('input,select,textarea,.multiselect,[role=combobox]'));
+  return dl.filter((d) => !dl.some((x) => x !== d && x.contains(d)))[0] || null;
+}
+// מותר ללחוץ רק על רכיב שלא שולח טופס ושלא יוצא מ-/bo: קישור – רק #/..., # או ריק; כפתור בתוך form – רק type=button
+function promoSafeClick(el) {
+  const tag = String(el.tagName).toLowerCase(), ty = String(el.getAttribute('type') || '').toLowerCase();
+  if (tag === 'a') { const h = String(el.getAttribute('href') || ''); if (h && h !== '#' && !/^#\/[\w\-/?=&.%]*$/.test(h) && !/^javascript:\s*void\(0\);?$/i.test(h)) return 'bad-href'; }
+  if (tag === 'input' && ty !== 'button') return 'submit';
+  if (tag === 'button' && ty !== 'button' && el.closest && el.closest('form')) return 'submit';
+  return '';
+}
+const promoClickDesc = (el, extra) => Object.assign({ tag: String(el.tagName).toLowerCase(), css: cssPath(el) }, String(el.tagName).toLowerCase() === 'a' && /^#\//.test(String(el.getAttribute('href') || '')) ? { h: String(el.getAttribute('href')).slice(0, 80) } : {}, extra || {});
+// "הוסף מבצע": טקסט מדויק בלבד (הרשימה הקצרה), מחוץ לטבלאות; קודם בתוכן הדף, ורק אם אין – גם בתפריט. לחיצה אחת בלבד
+function promoAdd(doc) {
+  const tx = (el) => norm(String(el.tagName).toLowerCase() === 'input' ? el.value : own(el));
+  const cand = all(doc, 'button,a,[role=button],input[type=button]').filter(visible).filter((el) => !(el.closest && el.closest(DATA)) && PROMO_ADD.includes(tx(el)));
+  const page = cand.filter((el) => !(el.closest && el.closest(PROMO_NAV)));
+  const el = page[0] || cand[0];
+  if (!el) return { found: false };
+  const bad = promoSafeClick(el);
+  const d = promoClickDesc(el, { t: tx(el), where: page.length ? 'page' : 'menu', n: cand.length });
+  if (bad) return { found: true, done: false, err: bad, el: d };
+  el.click();
+  return { found: true, done: true, el: d };
+}
+// "עריכה" בשורה הראשונה של הרשימה: טקסט "עריכה", או סמל שה-title / aria-label שלו "עריכה". לחיצה אחת בלבד
+function promoEdit(doc) {
+  const t = promoTable(doc);
+  if (!t) return { found: false, list: false };
+  const r = promoDataRows(t)[0];
+  if (!r) return { found: false, rows: 0 };
+  const is = (el) => norm(own(el)) === PROMO_EDIT || norm(el.getAttribute('title')) === PROMO_EDIT || norm(el.getAttribute('aria-label')) === PROMO_EDIT;
+  const hit = all(r, 'a,button,[role=button],i,span,svg,img').filter(visible).find(is);
+  if (!hit) return { found: false };
+  const el = (hit.closest && hit.closest('a,button,[role=button]')) || hit;
+  if (!r.contains(el) || (/[A-Za-z\u05d0-\u05ea]/.test(norm(own(el))) && norm(own(el)) !== PROMO_EDIT)) return { found: true, done: false, err: 'mixed', el: promoClickDesc(el) };
+  const bad = promoSafeClick(el);
+  const d = promoClickDesc(el, { by: norm(own(hit)) === PROMO_EDIT ? 'text' : 'title' });
+  if (bad) return { found: true, done: false, err: bad, el: d };
+  el.click();
+  return { found: true, done: true, el: d };
+}
+// צורת ערך (בלי הערך): תאריך → תבנית (dd/mm/yyyy, yyyy-mm-dd, + HH:MM), אחרת null
+function dateFmt(v) {
+  const t = norm(v);
+  let m = /^(\d{1,2})([./-])(\d{1,2})\2(\d{2}|\d{4})(?:[ T](\d{1,2}):(\d{2})(?::\d{2})?)?$/.exec(t);
+  if (m) return 'dd' + m[2] + 'mm' + m[2] + (m[4].length === 4 ? 'yyyy' : 'yy') + (m[5] ? ' HH:MM' : '');
+  m = /^(\d{4})([./-])(\d{1,2})\2(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::\d{2})?)?$/.exec(t);
+  if (m) return 'yyyy' + m[2] + 'mm' + m[2] + 'dd' + (m[5] ? ' HH:MM' : '');
+  if (/^(dd|mm|yyyy|yy)([./-](dd|mm|yyyy|yy)){2}$/i.test(t)) return t.toLowerCase();
+  return null;
+}
+// הטופס שנפתח (חלון או מסך): כותרות, שדות, כפתורים – גולמיים (קצרים); הסינון ברשימה הלבנה – ב-service worker (sanitize.js promoField).
+// מערכי ערכים לא יוצאים: לכל שדה רק filled (יש ערך / מסומן) ו-fmt (תבנית תאריך). רשימה נפתחת: פוקוס / לחיצה על החץ, קריאה, Escape – בלי לבחור
+async function promoForm(doc, o) {
+  const opt = o || {}, sl = opt.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const modal = promoModal(doc);
+  const root = modal || doc.querySelector('#app,main,[role=main],.main-content,.content') || doc.body;
+  const skip = (el) => !!(el.closest && (el.closest('#store-switch-field') || (!modal && el.closest(PROMO_NAV))));
+  const lblOf = (el) => {
+    let lb = null;
+    try { lb = el.id ? doc.querySelector('label[for="' + el.id.replace(/["\\]/g, '') + '"]') : null; } catch (e) { lb = null; }
+    if (!lb && el.closest) lb = el.closest('label');
+    if (!lb && el.closest) { const g = el.closest('.form-group,.field,.title-on-top,.input-group,.form-item,.el-form-item,.form-field'); lb = g && g.querySelector('label,legend,.label,.control-label,.title'); }
+    if (!lb) { const p = el.previousElementSibling; if (p && /^(label|legend)$/i.test(p.tagName)) lb = p; }
+    if (!lb && el.parentElement) { const p = el.parentElement.previousElementSibling; if (p && /^(label|legend)$/i.test(p.tagName)) lb = p; }
+    return norm((lb && lb.textContent) || el.getAttribute('aria-label') || '');
+  };
+  const req = (el, l) => !!(el.required || el.getAttribute('aria-required') === 'true' || /\*/.test(l) || (el.classList && el.classList.contains('required')));
+  const fields = [], used = new Set();
+  const optsOf = (L) => { const t = L.map((x) => norm(x.textContent)).filter(Boolean); return { n: t.length, opts: t.slice(0, 30).map((x) => x.slice(0, 40)) }; };
+  const isOpen = (w) => !!w && visible(w) && getComputedStyle(w).display !== 'none';
+  const esc = (el) => { for (const ty of ['keydown', 'keyup']) el.dispatchEvent(new KeyboardEvent(ty, { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: false })); if (el.blur) el.blur(); };
+  for (const el of all(root, 'input,select,textarea,.multiselect,.v-select,[role=combobox]')) {
+    if (fields.length >= 40) break;
+    if (used.has(el) || skip(el) || isPass(el)) continue;
+    const tag = String(el.tagName).toLowerCase(), ty = String(el.getAttribute('type') || (tag === 'input' ? 'text' : '')).toLowerCase();
+    if (tag === 'input' && /^(hidden|button|submit|reset|image)$/.test(ty)) continue;
+    const ms = el.classList && (el.classList.contains('multiselect') || el.classList.contains('v-select'));
+    if (!ms && el.closest && el.closest('.multiselect,.v-select') !== null && el.closest('.multiselect,.v-select') !== el) continue; // שדה החיפוש של רשימה – חלק מהרשימה
+    const raw = lblOf(ms ? (el.querySelector('input') && el.querySelector('input').id ? el.querySelector('input') : el) : el);
+    const f = { lbl: raw.replace(/\*/g, '').trim().slice(0, 40), req: req(el, raw), vis: visible(el) };
+    if (tag === 'select') {
+      Object.assign(f, { kind: 'select' }, el.multiple ? { multi: true } : {}, optsOf(Array.from(el.options || [])));
+      f.filled = el.selectedIndex >= 0 && norm(el.value) !== '' && !(el.selectedIndex === 0 && /^(בחר|-|—)/.test(norm(el.options[0].textContent)));
+    } else if (ms) {
+      all(el, '*').forEach((x) => used.add(x));
+      const inp = el.querySelector('input'), w = el.querySelector('.multiselect__content-wrapper,.vs__dropdown-menu,[role=listbox]');
+      f.kind = el.classList.contains('multiselect') ? 'multiselect' : 'vselect';
+      f.search = !!(inp && String(inp.getAttribute('type') || 'text').toLowerCase() === 'text' && !inp.readOnly);
+      if (el.querySelector('.multiselect__tags-wrap,.multiselect__tag')) f.multi = true;
+      f.filled = !!el.querySelector('.multiselect__single,.multiselect__tag,.vs__selected') && !!norm((el.querySelector('.multiselect__single,.multiselect__tag,.vs__selected') || {}).textContent);
+      const ph = el.querySelector('.multiselect__placeholder') || inp;
+      if (ph) f.ph = norm(ph.getAttribute && ph.getAttribute('placeholder') || (ph.classList && ph.classList.contains('multiselect__placeholder') ? ph.textContent : '')).slice(0, 40);
+      // פתיחה לקריאה בלבד: פוקוס; אם לא נפתח – אירוע עכבר על החץ (לא על אפשרות). אחר כך Escape + blur – אף אפשרות לא נבחרת
+      const fe = el.tabIndex >= 0 ? el : inp || el;
+      if (!isOpen(w)) { fe.focus(); await sl(350); }
+      if (!isOpen(w)) { fe.dispatchEvent(new FocusEvent('focus')); await sl(350); } // לשונית ברקע: focus() לבד לא תמיד מפעיל את האירוע
+      if (!isOpen(w)) { const tg = el.querySelector('.multiselect__select,.vs__open-indicator,.vs__actions'); if (tg) { for (const t of ['mousedown', 'mouseup']) tg.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true })); await sl(350); } }
+      f.opened = isOpen(w);
+      const L = all(el, '.multiselect__option,.vs__dropdown-option,[role=option]').filter((x) => !(x.closest('li') && x.closest('li').style.display === 'none') && (!f.opened || visible(x)) && !x.classList.contains('multiselect__option--group'));
+      Object.assign(f, optsOf(L));
+      f.async = !!el.querySelector('.multiselect__spinner,.vs__spinner') || (f.search && f.n === 0);
+      if (f.opened) {
+        esc(inp || el); if (inp) esc(el);
+        if (doc.activeElement && el.contains(doc.activeElement) && doc.activeElement.blur) doc.activeElement.blur();
+        await sl(250);
+        if (isOpen(w)) { fe.dispatchEvent(new FocusEvent('blur')); await sl(250); }
+        f.closed = !isOpen(w);
+      }
+    } else if (tag === 'textarea') {
+      Object.assign(f, { kind: 'textarea', filled: el.value !== '' });
+    } else if (tag === 'input') {
+      f.kind = ty === 'checkbox' || ty === 'radio' ? ty : ty === 'date' || ty === 'datetime-local' ? 'date' : ty === 'number' ? 'number' : 'text';
+      if (f.kind !== 'text' && f.kind !== 'number' && f.kind !== 'date' && f.kind !== 'checkbox' && f.kind !== 'radio') f.kind = 'text';
+      if (!/^(text|number|date|checkbox|radio|datetime-local)$/.test(ty)) f.type = ty.slice(0, 20);
+      const dp = el.closest && (el.closest('.vdp-datepicker') ? 'vdp' : el.closest('.mx-datepicker') ? 'mx' : el.classList.contains('flatpickr-input') ? 'flatpickr' : el.closest('.el-date-editor') ? 'el' : el.closest('[class*=datepicker],[class*=date-picker],.vc-container') ? 'other' : ty === 'date' ? 'native' : '');
+      if (dp) { f.kind = 'date'; f.dp = dp; }
+      if (el.readOnly) f.ro = true;
+      f.filled = f.kind === 'checkbox' || f.kind === 'radio' ? !!el.checked : el.value !== '';
+      const fm = f.kind === 'checkbox' || f.kind === 'radio' ? null : dateFmt(el.value) || (ty === 'date' ? 'yyyy-mm-dd' : null);
+      if (fm) f.fmt = fm;
+      const ph = el.getAttribute('placeholder'); if (ph) f.ph = norm(ph).slice(0, 40);
+      if (f.kind === 'radio' && el.name) f.group = String(el.name).replace(/\d{3,}/g, '{n}').slice(0, 30);
+    } else {
+      // רכיב בחירה אחר ([role=combobox]) – בלי לפתוח: רק מספר האפשרויות שכבר ב-DOM
+      all(el, '*').forEach((x) => used.add(x));
+      Object.assign(f, { kind: 'custom', filled: false }, optsOf(all(el, '[role=option]')));
+    }
+    if (el.disabled) f.dis = true;
+    if (el.closest && el.closest(DATA)) f.inData = true;
+    fields.push(f);
+  }
+  const heads = [], hs = new Set();
+  for (const el of all(root, SCR_HEAD)) { if (heads.length >= 15) break; if (!visible(el) || skip(el)) continue; const t = own(el).slice(0, 60); if (t && !hs.has(t)) { hs.add(t); heads.push(t); } }
+  const btns = [], bs = new Set();
+  for (const el of all(root, 'button,[role=button],input[type=button],input[type=submit],a.btn')) {
+    if (btns.length >= 20) break;
+    if (!visible(el) || skip(el) || (el.closest && el.closest('.multiselect,.v-select'))) continue;
+    const t = norm(String(el.tagName).toLowerCase() === 'input' ? el.value : own(el) || el.getAttribute('title') || el.getAttribute('aria-label')).slice(0, 40);
+    if (t && !bs.has(t)) { bs.add(t); btns.push(t); }
+  }
+  return { kind: modal ? 'modal' : 'route', hash: String((doc.defaultView && doc.defaultView.location && doc.defaultView.location.hash) || ''), heads, fields, btns };
+}
+const api = { OPS, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoModal, promoAdd, promoEdit, promoForm, dateFmt };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSel = api;
 })(typeof self !== 'undefined' ? self : this);

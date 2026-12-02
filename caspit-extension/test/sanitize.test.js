@@ -106,3 +106,18 @@ test('listSafe (0.1.13): רק תווית מוכרת שאינה של אנשים; 
   assert.deepEqual(S.listSafe('סניף', ["לארג' פעמי-נחל לכיש"], ['יהודה הנשיא', 'נחל לכיש']).opts, ['נחל לכיש']);
   for (const l of ['קופאי', 'לקוח', 'שם עובד', 'בחר משתמש', 'סוכן', 'בלבלה', '', 'קופה 3']) assert.equal(S.listSafe(l, ['מזומן']), null, l);
 });
+
+test('promoText / promoField (0.1.28, טופסי מבצע): תווית / כותרת / כפתור רק דרך הרשימה הלבנה; placeholder – צורה; אפשרויות רק לרשימה מוכרת שאינה של אנשים / פריטים', () => {
+  for (const t of ['סוג מבצע', 'מתאריך', 'עד תאריך', 'שם מבצע', 'פרטי מבצע', 'מוצרים במבצע', 'שמור', 'ביטול', 'מחק מבצע', 'הוספת מבצע', 'כל הימים', 'קנה 2 קבל 1']) assert.equal(S.promoText(t), t, t);
+  for (const t of ['עריכת מבצע – קוקה קולה 1+1', 'מחיר 13.90', '₪ 10', 'משה כהן', '0521234567', 'a'.repeat(41)]) assert.equal(S.promoText(t), '?', t);
+  assert.equal(S.promoShape('050-1234567'), '999-9999999'); assert.equal(S.promoShape('dd/mm/yyyy'), 'dd/mm/yyyy'); assert.equal(S.promoShape('הקלד שם לקוח'), 'א א א');
+  const f = S.promoField({ lbl: 'סוג מבצע זלמן', kind: 'select', req: true, vis: true, filled: true, n: 4, opts: ['בחר סוג', 'מחיר קבוע', 'מחיר 12.90', '1234567'] });
+  assert.deepEqual(f, { lbl: '?', kind: 'select', req: true, vis: true, filled: true, n: 4 }, 'תווית לא מוכרת → ? ובלי אפשרויות (רק המספר)');
+  const g = S.promoField({ lbl: 'סוג מבצע', kind: 'select', n: 4, opts: ['בחר סוג', 'מחיר קבוע', 'מחיר 12.90', '1234567'] });
+  assert.deepEqual(g.opts, ['בחר סוג', 'מחיר קבוע', '?', '?']);
+  for (const l of ['מועדון לקוחות', 'לקוח', 'מוצרים', 'פריט', 'חברי מועדון']) assert.equal(S.promoField({ lbl: l, kind: 'select', n: 2, opts: ['א', 'ב'] }).opts, undefined, l);
+  assert.equal(S.promoField({ lbl: 'סוג הטבה', kind: 'multiselect', search: true, async: true, n: 0, opts: [] }).opts, undefined, 'אסינכרונית – רק המספר');
+  const d = S.promoField({ lbl: 'מתאריך', kind: 'date', dp: 'vdp', fmt: 'dd/mm/yyyy', ph: '01/11/2026', filled: true, value: '01/11/2026', cur: 'x' });
+  assert.equal(d.fmt, 'dd/mm/yyyy'); assert.equal(d.phShape, '99/99/9999'); assert.equal(d.value, undefined); assert.equal(d.cur, undefined);
+  assert.equal(S.promoField({ fmt: '01/11/2026' }).fmt, undefined, 'fmt שאינו תבנית – לא יוצא');
+});
