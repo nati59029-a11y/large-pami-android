@@ -17,6 +17,8 @@
 //   op:'text' או ch:'wa' – לא שולח: מחזיר { st:'text', kind, subj, text, wa (מספר מהכרטיס, או ''), ch } לפתיחת wa.me בממשק. reqId לא נדרש.
 //   pl: t = מפתח סוג ('' / חסר = כל החבילות), d = הנחה % (0–100). link: רק קישור פעיל (spLink make) – אחרת none/no-link.
 //   הנמען תמיד מהכרטיס (אין שדה כתובת/טלפון בקלט). אותו reqId שוב – לא נשלח שוב (dup).
+//   pdf (2.12.2026, דו"ח מהמחשב): base64 של קובץ PDF אחד – רק ב-kind:'rep' עם ch:'mail' (שליחה). %PDF בתחילת הקובץ, עד 4MB. מצורף למייל כ"דוח-<שם הלקוח>.pdf";
+//   לא נשמר בשום מקום (לא ב-spm, לא ביומן). שגיאות: bad-pdf (לא PDF / base64 לא תקין), pdf-big (גדול מדי), bad-input (בסוג אחר).
 // אוספים: b/{bizId}/private/sp_gsend { box, at } (אף אחד מהאפליקציה), spcfg/main.gm, spm (יומן בלי תוכן);
 //   בשורש (שרת בלבד): sp_oauth/{sha256(state)} בקשת חיבור, sp_oauth/c_{sha256(אסימון האישור)} חיבור שממתין לאישור (האסימון מוצפן), sp_oauth/r_<bizId>_<uid> מונה ניסיונות.
 
@@ -34,6 +36,18 @@ const pre = (reason, msg) => new HttpsError('failed-precondition', msg, { reason
 const bad = (reason, msg) => new HttpsError('invalid-argument', msg, { reason });
 const REQ_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
+const PDF_MAX = 4 * 1024 * 1024; // הקובץ אחרי פענוח. base64 ≈ 5.6MB – מתחת למגבלת הבקשה של onCall (10MB)
+const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+// pdf מהאפליקציה → Buffer, או HttpsError. לא נשמר ולא נרשם ביומן
+function pdfOf(v) {
+  if (typeof v !== 'string' || !v.length) throw bad('bad-pdf', 'קובץ ה-PDF לא תקין');
+  if (v.length > Math.ceil(PDF_MAX / 3) * 4) throw bad('pdf-big', 'הדו״ח גדול מדי לשליחה במייל (עד 4MB). הורידו את ה-PDF ושלחו אותו ידנית.');
+  if (v.length % 4 !== 0 || !B64_RE.test(v)) throw bad('bad-pdf', 'קובץ ה-PDF לא תקין');
+  const buf = Buffer.from(v, 'base64');
+  if (buf.length > PDF_MAX) throw bad('pdf-big', 'הדו״ח גדול מדי לשליחה במייל (עד 4MB). הורידו את ה-PDF ושלחו אותו ידנית.');
+  if (buf.length < 8 || buf.subarray(0, 5).toString('latin1') !== '%PDF-') throw bad('bad-pdf', 'הקובץ אינו PDF');
+  return buf;
+}
 const SECRETS = [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET];
 const keyOf = () => G.sv(G.SEC_GOOGLE_KEY);
 const spGate = (request, o) => require('./sp')._core.gate(request, o);
@@ -122,7 +136,7 @@ async function spGmail(request) {
 async function spSend(request) {
   const input = inputObject(request);
   const { who, db } = await spGate(request);
-  for (const k of Object.keys(input)) if (!['kind', 'l', 'p', 'c', 'reqId', 'ch', 'op', 't', 'd'].includes(k)) throw bad('bad-input', 'שדה לא מוכר: ' + String(k).slice(0, 20));
+  for (const k of Object.keys(input)) if (!['kind', 'l', 'p', 'c', 'reqId', 'ch', 'op', 't', 'd', 'pdf'].includes(k)) throw bad('bad-input', 'שדה לא מוכר: ' + String(k).slice(0, 20));
   const kind = input.kind;
   const op = input.op === undefined ? 'send' : input.op;
   if (!['send', 'text'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
@@ -139,6 +153,9 @@ async function spSend(request) {
   if (kind !== 'pl' && (input.t !== undefined || input.d !== undefined)) throw bad('bad-input', 'שדה לא מוכר לסוג הזה');
   if (input.t !== undefined && (typeof input.t !== 'string' || !/^[A-Za-z0-9_]{0,30}$/.test(input.t))) throw bad('bad-input', 'סוג חבילה לא תקין');
   if (input.d !== undefined && !(typeof input.d === 'number' && Number.isFinite(input.d) && input.d >= 0 && input.d <= 100)) throw bad('bad-input', 'הנחה לא תקינה (0–100)');
+  // דו"ח PDF מצורף: רק דו"ח, רק שליחה במייל (לא טקסט / ווצאפ / ערוץ הלקוח)
+  if (input.pdf !== undefined && (kind !== 'rep' || text || input.ch !== 'mail')) throw bad('bad-input', 'קובץ מצורף מותר רק בשליחת דו״ח במייל');
+  const pdf = input.pdf === undefined ? null : pdfOf(input.pdf);
   if (['void', 'adj'].includes(kind) && who.role !== 'manager') // 29.11: מחירון וקישור – גם לעובד עם sp (החלטת המשתמש)
    throw deny('not-manager', 'הפעולה זמינה למנהל בלבד');
   const o = { bizId: who.bizId, kind, [need]: input[need], by: who.uid, now: Date.now() };
@@ -147,7 +164,7 @@ async function spSend(request) {
   // בלי ערוץ מפורש (טיוטת "לשאול" / שליחה חוזרת) – לפי ערוץ הלקוח, וכפוף למצב הכבוי. ch:'mail' – שליחה ידנית, גם כשהמצב האוטומטי כבוי
   const cs = await db.doc('spcfg/main').get();
   if (input.ch === undefined && M.KINDS.includes(kind) && M.mailCfg(cs.exists ? cs.get('mail') : null).modes[kind] === 'off') throw pre('mail-off', 'המייל לסוג הפעולה הזה כבוי בהגדרות המייל');
-  const r = await M.deliver(db, Object.assign(o, { mid: 's_' + input.reqId, auto: false }, input.ch === 'mail' ? { ch: 'mail' } : {}));
+  const r = await M.deliver(db, Object.assign(o, { mid: 's_' + input.reqId, auto: false }, input.ch === 'mail' ? { ch: 'mail' } : {}, pdf ? { pdf } : {}));
   if (r.st === 'dup') return { ok: true, st: 'dup', dup: true };
   return Object.assign({ ok: true }, r);
 }

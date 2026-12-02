@@ -672,8 +672,32 @@ const LIBS={h2p:['vendor/html2pdf/html2pdf.bundle.min.js','html2pdf'],xl:['xlsx.
 function need(k){const[src,g]=LIBS[k];if(window[g])return Promise.resolve(true);
  return new Promise(ok=>{const s=document.createElement('script');s.src=src;s.onload=()=>ok(!!window[g]);s.onerror=()=>{s.remove();ok(false)};document.head.appendChild(s)})}
 const openU=u=>{if(H&&H.native())H.openExt(u);else window.open(u,'_blank','noopener')};
+/* 2.12: דו״ח במייל מהמחשב (או בדפדפן בלי שיתוף קבצים) – השרת שולח ללקוח, לכתובת שבכרטיס, עם ה־PDF מצורף (spSend rep + pdf). בטלפון – חלון השיתוף כמו קודם */
+const canFiles=()=>{try{return!!(navigator.canShare&&navigator.canShare({files:[new File(['%PDF-'],'a.pdf',{type:'application/pdf'})]}))}catch(e){return false}};
+const isDesk=()=>{const u=navigator.userAgent||'';return!/Android|iPhone|iPad|iPod|Mobile/i.test(u)&&!(/Macintosh/.test(u)&&navigator.maxTouchPoints>1)};
+const REPW={'no-addr':'ללקוח אין כתובת מייל בכרטיס','no-mail':'הלקוח מסומן "בלי מיילים"','no-cust':'הלקוח לא נמצא',rate:'הגעתם למגבלת המיילים לשעה. נסו שוב מאוחר יותר'};
+async function repMailSrv(x){
+ const c=x.c,em=(c.email&&c.email.includes('@'))?c.email:'';
+ if(!em){toast('ללקוח אין כתובת מייל בכרטיס. הוסף מייל לכרטיס הלקוח, או לחץ "הורד PDF" ושלח ידנית',false);return}
+ if(ST.busy){toast('פעולה קודמת עדיין מתבצעת',false);return}
+ ST.busy=1;
+ try{
+  const {blob}=await repPdf({name:x.name},x.pre);
+  if(blob.size>4*1024*1024){toast('הדו״ח גדול מדי לשליחה במייל (עד 4MB). לחץ "הורד PDF" ושלח ידנית',false);return}
+  const u=new Uint8Array(await blob.arrayBuffer());let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));
+  toast('שולח את הדו״ח במייל…');
+  const r=await H.api().send({kind:'rep',c:c.id,ch:'mail',reqId:'rp'+uid()+uid(),pdf:btoa(s)});
+  if(!r||!r.ok){toast('השליחה נכשלה: '+((r&&r.msg)||'שגיאה'),false);return}
+  const o=r.r||{};
+  if(o.st==='sent'||o.st==='dup'){toast('הדו״ח נשלח במייל ל־'+em);return}
+  if(o.st==='none'){toast('לא נשלח: '+(REPW[o.why]||'אין כתובת מייל ללקוח')+'. אפשר ללחוץ "הורד PDF" ולשלוח ידנית',false);return}
+  toast('שליחת המייל נכשלה'+(REPW[o.why]?': '+REPW[o.why]:'. נסה שוב, או לחץ "הורד PDF" ושלח ידנית'),false);
+ }catch(e){toast(e&&e.message==='nolib'?'רכיב ה־PDF לא נטען. בדוק חיבור לאינטרנט':'יצירת ה־PDF נכשלה. לחץ "הורד PDF" או נסה שוב',false)}
+ finally{ST.busy=0}
+}
 async function sendVia(kind){
  const x=sendCtx();if(!x)return;
+ if(kind==='m'&&tab!=='pl'&&x.c&&H&&!H.native()&&H.api&&H.api()&&(isDesk()||!canFiles()))return repMailSrv(x);
  const c=x.c||{},ph=waNum(c.phone),em=(c.email&&c.email.includes('@'))?c.email:'';
  if(kind==='m'&&!em&&x.c)toast('ללקוח אין אימייל – תבחר נמען בחלון ההודעה');
  const url=kind==='w'
