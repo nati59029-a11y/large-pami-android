@@ -101,7 +101,7 @@ async function fnSafe(name,d){try{return await fnCall(name,d)}catch(e){
  if(!(e&&e.offline)||navigator.onLine===false||EMU)throw e;
  let up=false;try{await fetch(FNB()+'/'+name,{method:'GET',mode:'no-cors',cache:'no-store'});up=true}catch(x){}
  if(!up)throw e;/* באמת אין רשת (או שהשרת חסום ברשת הזו) */
- try{return await fnOld(name,d)}catch(x){if(x&&x.offline){const y=new Error('השרת לא ענה לפעולה ('+name+'). זו לא בעיית אינטרנט – נסה שוב בעוד דקה; אם זה חוזר, צריך לבדוק את פונקציות השרת');y.srv=1;y.reason='srv-down';throw y}throw x}}}
+ const y=new Error('הפעולה נשלחה לשרת אבל התשובה לא הגיעה לדפדפן. ייתכן שהיא בוצעה – בדוק ברשימה לפני שתנסה שוב. פרטים: '+e.raw);y.srv=1;y.reason='srv-down';throw y}}
 async function call(name,data,money){
  if(!on())return{ok:false,msg:'אין הרשאה'};
  if(D.busy&&Date.now()-D.busy<45e3)return{ok:false,msg:'פעולה קודמת עדיין מתבצעת'};/* חיבור תקוע לא נועל את המסך יותר מ־45 שניות */
@@ -216,7 +216,7 @@ function useMsg(l){const p=pack(l.p)||{},c=cust(p.c)||{};
 function renewMsg(p){const c=cust(p.c)||{};
  return 'שלום '+(c.n||'')+',\nיתרת חבילת ההדפסה שלך ('+tn(p.t)+') ירדה ל־'+m(p.bal)+' בלבד – כ־'+Math.round(p.bal/(p.price||1)*100)+'% מהחבילה.\nהתוקף עד: '+p.exp+'\n\nהאם תרצה לחדש את החבילה?\nנשמח לעמוד לרשותך.'+sign()}
 function stmt(p){const c=cust(p.c)||{},d=dl(p.exp);
- let t='שלום '+(c.n||'')+',\nעדכון יתרה – '+biz().n+'\nחבילה: '+tn(p.t)+'\nיתרה נוכחית: '+m(p.bal)+' (מתוך '+m(p.price)+', לפני מע״מ)\nתוקף עד: '+p.exp;
+ let t='שלום '+(c.n||'')+',\nעדכון יתרה – '+biz().n+'\nחבילה: '+tn(p.t)+'\nיתרה נוכחית: '+m(p.bal)+' (מתוך '+m(p.price)+')\nתוקף עד: '+p.exp;
  if(d<0)t+='\nתוקף החבילה פג.';else if(d<=60)t+='\nשימו לב: נותרו '+d+' ימים לתוקף החבילה.';
  if(p.bal<p.price*0.1)t+='\nהיתרה עומדת להיגמר – אפשר לחדש חבילה.';
  return t+hist(p)+sign()}
@@ -260,15 +260,15 @@ const setTab=k=>{D.tab=k;rerender();window.scrollTo(0,0)};
 function vHome(){const k0=D.sel.sellT,P0=types()[k0],T=types();let panel='';
  if(P0){const pr=ag(P0.price),t=Math.round(pr*(1+VAT));
   const co=custs().map(c=>`<option value="${esc(c.id)}">${esc(c.n)}</option>`).join('');
-  panel=`<form class="card" data-f="spSell" style="border-top:5px solid ${esc(colOf(P0))}"><h3>${esc(icOf(k0,P0))} מכירת ${esc(P0.n)} – ${m(pr)} + מע״מ</h3><input type="hidden" name="t" value="${esc(k0)}">
+  panel=`<form class="card" data-f="spSell" style="border-top:5px solid ${esc(colOf(P0))}"><h3>${esc(icOf(k0,P0))} מכירת ${esc(P0.n)} – ${m(pr)}</h3><input type="hidden" name="t" value="${esc(k0)}">
   ${custs().length?`<label class="f"><span>לקוח קיים</span><select name="c"><option value="">—</option>${co}</select></label>`:''}
   ${fld(custs().length?'או לקוח חדש – שם':'שם הלקוח','n','','text','maxlength="80"')}${fld('טלפון (ללקוח חדש)','ph','','tel','dir="ltr" maxlength="20"')}${fld('אימייל (ללקוח חדש)','em','','email','dir="ltr" maxlength="120"')}${chSel('','ch').replace('ללקוח','ללקוח חדש')}${fld('תאריך רכישה','d',today(),'date','required')}
-  <p class="note">כולל מע״מ: <b>${m(t)}</b> · עד ${+P0.pay||1} תשלומים של <b>${m(t/(+P0.pay||1))}</b> · תוקף ${YEARS} שנים</p>
+  <p class="note">לתשלום: <b>${m(t)}</b> · עד ${+P0.pay||1} תשלומים של <b>${m(t/(+P0.pay||1))}</b> · תוקף ${YEARS} שנים</p>
   <div class="sp-acts"><button class="btn w">✔ מכור חבילה</button><button type="button" class="btn g" data-a="spCancelT">ביטול</button></div></form>`}
  const tiles=Object.entries(T).map(([k,P])=>{const ch=[];
   if(P.c!=null)ch.push('A4 צבע '+ms(P.c));if(P.a3c!=null)ch.push('A3 צבע '+ms(P.a3c));if(P.b!=null)ch.push('A4 ש״ל '+ms(P.b));
   const n=packsL().filter(p=>p.t===k).length;
-  return`<button class="sp-tile${k0===k?' on':''}" style="--c:${esc(colOf(P))}" data-a="spPickT" data-id="${esc(k)}"><div>${esc(icOf(k,P))}</div><h3>${esc(P.n)}</h3><div class="pr">${ms(P.price)} <small>+ מע״מ</small></div>
+  return`<button class="sp-tile${k0===k?' on':''}" style="--c:${esc(colOf(P))}" data-a="spPickT" data-id="${esc(k)}"><div>${esc(icOf(k,P))}</div><h3>${esc(P.n)}</h3><div class="pr">${ms(P.price)}</div>
   <div class="sp-chips">${ch.map(x=>`<span>${esc(x)}</span>`).join('')}<span>${YEARS} שנים</span><span>עד ${+P.pay||1} תשלומים</span></div><div class="note">${n?'נמכרו '+n:'עדיין לא נמכרה'}</div></button>`}).join('');
  const rc=packsL().sort((a,b)=>b.at-a.at).slice(0,5).map(p=>`<div class="sp-row"><div class="m"><b>${esc((cust(p.c)||{}).n||'?')}</b><small>${esc(tn(p.t))} · ${esc(p.start)}</small></div><div class="v">${m(p.bal)}<small>יתרה</small></div></div>`).join('');
  return renewList()+panel+(tiles?`<p><b>בחר חבילה למכירה</b></p><div class="sp-tiles">${tiles}</div>`:'<div class="empty">עדיין לא הוגדרו סוגי חבילות'+(mgr()?'. אפשר להוסיף בלשונית "ניהול".':'. פנה למנהל.')+'</div>')+(rc?`<div class="card"><h3>מכירות אחרונות</h3>${rc}</div>`:'')}
@@ -283,7 +283,7 @@ async function sellFlow(f){/* f: t, c?, n?, ph?, em?, d */
  const mm=(r.r||{}).mail;D.sel.sellT=null;await load(1);toast('החבילה "'+P.n+'" נמכרה'+mailSfx(mm));rerender();mailDraft(mm)}
 FRM.spSell=form=>{sellFlow(fd(form))};
 function sellInfo(){const s=document.querySelector('#sp-st'),o=document.querySelector('#sp-si');if(!s||!o)return;const P=types()[s.value];if(!P)return;
- const pr=ag(P.price),t=Math.round(pr*(1+VAT));o.innerHTML='מחיר כולל מע״מ: <b>'+m(t)+'</b> · עד '+(+P.pay||1)+' תשלומים של <b>'+m(t/(+P.pay||1))+'</b> · תוקף '+YEARS+' שנים · יתרת פתיחה '+m(pr)}
+ const pr=ag(P.price),t=Math.round(pr*(1+VAT));o.innerHTML='לתשלום: <b>'+m(t)+'</b> · עד '+(+P.pay||1)+' תשלומים של <b>'+m(t/(+P.pay||1))+'</b> · תוקף '+YEARS+' שנים · יתרת פתיחה '+m(pr)}
 CHG.spSellInfo=()=>sellInfo();
 
 /* לקוחות */
@@ -312,7 +312,7 @@ ACT.spRep=el=>{D.sel.rep=el.dataset.id;D.tab='rep';rerender();window.scrollTo(0,
 
 /* חבילות */
 function vPacks(){const T=types(),co=custs().map(c=>`<option value="${esc(c.id)}"${D.sel.cust===c.id?' selected':''}>${esc(c.n)}</option>`).join('');
- const po=Object.entries(T).map(([k,v])=>`<option value="${esc(k)}">${esc(v.n)} – ${ms(v.price)} + מע״מ</option>`).join('');
+ const po=Object.entries(T).map(([k,v])=>`<option value="${esc(k)}">${esc(v.n)} – ${ms(v.price)}</option>`).join('');
  const sell=custs().length&&po?`<form class="card" data-f="spSell2"><h3>🛒 מכירת חבילה</h3><label class="f"><span>לקוח</span><select name="c">${co}</select></label>
   <label class="f"><span>חבילה</span><select name="t" id="sp-st" data-c="spSellInfo">${po}</select></label>${fld('תאריך רכישה','d',today(),'date','required')}<div class="sp-pv" id="sp-si"></div><button class="btn w" style="margin-top:8px">מכור חבילה</button></form>`
   :'<div class="card empty">כדי למכור חבילה צריך לקוח וסוג חבילה.</div>';
@@ -403,7 +403,7 @@ function vRep(){const c=cust(D.sel.rep);if(!c){D.tab='cust';return vCust()}
 function vTypes(){const T=types();
  const fl=(l,n,v,ph)=>fld(l,n,v==null?'':v,'text',`inputmode="decimal" dir="ltr" placeholder="${esc(ph||'')}"`);
  const rows=Object.entries(T).map(([k,P])=>`<form class="card" data-f="spType" style="border-top:5px solid ${esc(colOf(P))}"><input type="hidden" name="key" value="${esc(k)}"><input type="hidden" name="col" value="${esc(P.col||'')}">
-  ${fld('אייקון','ic',icOf(k,P),'text','maxlength="4"')}${fld('שם החבילה','n',P.n,'text','required maxlength="60"')}${fl('מחיר החבילה (ללא מע״מ)','price',P.price)}${fl('מס׳ תשלומים מקסימלי','pay',P.pay)}
+  ${fld('אייקון','ic',icOf(k,P),'text','maxlength="4"')}${fld('שם החבילה','n',P.n,'text','required maxlength="60"')}${fl('מחיר החבילה','price',P.price)}${fl('מס׳ תשלומים מקסימלי','pay',P.pay)}
   ${fl('A4 צבע, ₪ לדף','c',P.c,'לא כלול')}${fl('A4 ש״ל, ₪ לדף','b',P.b,'לא כלול')}${fl('A3 צבע, ₪ לדף','a3c',P.a3c,'ריק = כפול מ־A4')}${fl('תוספת כרומו דק, ₪ לדף','thin',P.thin)}${fl('תוספת כרומו עבה, ₪ לדף','thick',P.thick)}
   <div class="sp-acts"><button class="btn">שמור</button><button type="button" class="btn r" data-a="spTypeDel" data-id="${esc(k)}">מחק סוג</button></div></form>`).join('');
  const mo=v=>`<option value="page"${v==='page'?' selected':''}>לכל דף (A3 כפול)</option><option value="unit"${v==='unit'?' selected':''}>ליחידה</option><option value="batch"${v==='batch'?' selected':''}>לכל 250 דף</option>`;
@@ -415,7 +415,7 @@ function vTypes(){const T=types();
  ${fld('שם','n','','text','required maxlength="60"')}${fl('מחיר ₪','price','')}<label class="f"><span>חיוב</span><select name="mode">${mo('page')}</select></label><label class="f"><span>שייך לחבילה</span><select name="pk">${pkO('')}</select></label><button class="btn w">➕ הוסף</button></form>
  <div class="card"><h3>המוצרים וסוגי הפעילות</h3>${irows}</div>
  ${pListCard()}
- <form class="card" data-f="spType"><h3>➕ סוג חבילה חדש</h3><input type="hidden" name="key" value="">${fld('שם','n','','text','required maxlength="60" placeholder="למשל: חבילת מודעות A4"')}${fl('מחיר (ללא מע״מ)','price','')}${fl('תשלומים','pay','10')}${fl('A4 צבע ₪','c','','ריק = לא כלול')}${fl('A4 ש״ל ₪','b','','ריק = לא כלול')}
+ <form class="card" data-f="spType"><h3>➕ סוג חבילה חדש</h3><input type="hidden" name="key" value="">${fld('שם','n','','text','required maxlength="60" placeholder="למשל: חבילת מודעות A4"')}${fl('מחיר','price','')}${fl('תשלומים','pay','10')}${fl('A4 צבע ₪','c','','ריק = לא כלול')}${fl('A4 ש״ל ₪','b','','ריק = לא כלול')}
  <button class="btn w">הוסף סוג חבילה</button><p class="note">A3 מחושב כפול מ־A4 אלא אם הוגדר מחיר A3. שינוי מחיר משפיע רק על מכירות חדשות והדפסות, לא על יתרות קיימות.</p></form>`+rows+vImport()}
 function pListCard(){const co=custs().map(c=>`<option value="${esc(c.id)}">${esc(c.n)}</option>`).join('');
  if(!co)return'<div class="card"><h3>📤 שלח מחירון ללקוח</h3><div class="empty">אין לקוחות ברשימה</div></div>';

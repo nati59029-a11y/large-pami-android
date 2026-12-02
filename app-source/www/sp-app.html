@@ -141,7 +141,7 @@ async function boot(){if(!H){ST.err='open';render();return}
 async function srv(fn){if(ST.busy){toast('פעולה קודמת עדיין מתבצעת',false);return null}ST.busy=1;
  try{const r=await fn(H.api());if(!r||!r.ok){toast((r&&r.msg)||'הפעולה נכשלה',false);return null}
   try{await reload()}catch(e){}return r.r||{}}
- catch(e){toast(String(e&&e.message||'הפעולה נכשלה'),false);return null}
+ catch(e){toast(String(e&&e.message||'הפעולה נכשלה'),false);try{await reload()}catch(e2){}return null}
  finally{ST.busy=0}}
 /* מחירון (מנהל): קוראים את ההגדרות העדכניות מהשרת, משנים רק את מה שנדרש, ושולחים (spCfgSet מחליף את כל המפה / הרשימה) */
 const TF=['n','price','pay','c','b','a3c','thin','thick','papers','col','ic'],IF=['id','name','price','a3','mode','pk','ic'];
@@ -253,7 +253,7 @@ function custList(list){
 }
 function vPacks(){
  const co=S.cust.map(c=>`<option value="${c.id}" ${sel.cust==c.id?'selected':''}>${esc(c.name)}</option>`).join('');
- const po=Object.entries(PK).map(([k,v])=>`<option value="${k}">${v.n} – ${m(v.price)} + מע״מ</option>`).join('');
+ const po=Object.entries(PK).map(([k,v])=>`<option value="${k}">${v.n} – ${m(v.price)}</option>`).join('');
  const sell=S.cust.length?`<div class="card"><h2>🛒 מכירת חבילה</h2><div class="row">
  <label>לקוח<select id="sc">${co}</select></label><label>חבילה<select id="st">${po}</select></label>
  <label>תאריך רכישה<input type="date" id="sd" value="${today()}"></label><button class="btn pk" data-a="doSell">מכור חבילה</button></div>
@@ -265,12 +265,12 @@ function vPacks(){
  return renewList()+sell+(cards?`<div class="grid">${cards}</div>`:'')}
 function sellInfo(){
  const s=$('#st');if(!s)return;const P=PK[s.value],t=P.price*(1+VAT);
- $('#si').innerHTML=`מחיר כולל מע״מ: <b>${m(t)}</b> · עד ${P.pay} תשלומים של <b>${m(t/P.pay)}</b> · תוקף ${YEARS} שנים · יתרת פתיחה ${m(P.price)}`;
+ $('#si').innerHTML=`לתשלום: <b>${m(t)}</b> · עד ${P.pay} תשלומים של <b>${m(t/P.pay)}</b> · תוקף ${YEARS} שנים · יתרת פתיחה ${m(P.price)}`;
 }
 function waNum(t){let d=String(t||'').replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.startsWith('0'))d='972'+d.slice(1);return d}
 function stmt(p){
  const c=cust(p.custId)||{},P=PK[p.type],dl=daysLeft(p.expiry);
- let t=`שלום ${c.name||''},\nעדכון יתרה – ספיישל פרינט\nחבילה: ${P.n}\nיתרה נוכחית: ${m(p.balance)} (מתוך ${m(p.price)}, לפני מע״מ)\nתוקף עד: ${p.expiry}`;
+ let t=`שלום ${c.name||''},\nעדכון יתרה – ספיישל פרינט\nחבילה: ${P.n}\nיתרה נוכחית: ${m(p.balance)} (מתוך ${m(p.price)})\nתוקף עד: ${p.expiry}`;
  if(dl<0)t+='\nתוקף החבילה פג.';else if(dl<=60)t+=`\nשימו לב: נותרו ${dl} ימים לתוקף החבילה.`;
  if(p.balance<p.price*0.1)t+='\nהיתרה עומדת להיגמר – אפשר לחדש חבילה.';
  return t+hist(p)+lnk(c)+'\nלפרטים: 051-5005011';
@@ -368,7 +368,7 @@ function vStats(){
  const topI=Object.entries(bi).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([n,v])=>[n,v]);
  const itBox=topI.length?topI.map(([n,v])=>`<div class="item"><span>${esc(n)}</span><b>${v} פעמים</b></div>`).join(''):'<div class="empty">אין תוספות בתקופה זו.</div>';
  const opt=[['all','כל התקופה'],['m','החודש הנוכחי'],['30','30 הימים האחרונים'],['y','השנה הנוכחית']].map(([k,l])=>`<option value="${k}" ${p===k?'selected':''}>${l}</option>`).join('');
- return`<div class="card"><div class="row" style="align-items:center"><h2 style="margin:0;flex:2">📊 סטטיסטיקות</h2><label style="flex:1">תקופה<select id="stp">${opt}</select></label><button class="btn ok" style="background:#15803d" data-a="xl">📗 ייצוא לאקסל</button></div><p class="mu" style="margin:8px 0 0">הסכומים לפני מע״מ. הפעולות שבוטלו אינן נספרות.</p></div>
+ return`<div class="card"><div class="row" style="align-items:center"><h2 style="margin:0;flex:2">📊 סטטיסטיקות</h2><label style="flex:1">תקופה<select id="stp">${opt}</select></label><button class="btn ok" style="background:#15803d" data-a="xl">📗 ייצוא לאקסל</button></div><p class="mu" style="margin:8px 0 0">הפעולות שבוטלו אינן נספרות.</p></div>
  <div class="stats">${tiles}</div>
  <div class="card"><h2>מגמה חודשית</h2>${chart}</div>
  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">
@@ -454,7 +454,7 @@ function portal(){
   <div class="mu">מתוך ${m(p.pr)} · נרכשה ${esc(p.s)} · בתוקף עד ${esc(p.e)}${d>=0?` (${d} ימים)`:''}</div>${p.f?`<div class="mu" style="color:var(--er)">יתרה של ${m(p.f)} פקעה בתום התוקף</div>`:''}</div>`}).join('')||'<div class="card empty">אין חבילות.</div>';
  const rows=D.l.map(([d,n,q,sz,md,pa,c,nt])=>`<tr><td>${esc(d)}</td><td>${esc(n)}</td><td>${esc(q)} × ${esc(sz)}${md==='a'?'':' '+(md==='c'?'צבע':'ש״ל')}</td><td>${esc(OLDPN[pa]||pa||'')}</td><td>${m(c)}</td><td class="mu">${esc(nt)}</td></tr>`).join('');
  const more=(D.k||0)>D.l.length?`<p class="mu">מוצגות ${D.l.length} ההדפסות האחרונות מתוך ${D.k}.</p>`:'';
- $('#app').innerHTML=`<p class="mu" style="margin:0 0 12px">הנתונים נכונים לתאריך ${esc(D.g)}. בכל עדכון מספיישל פרינט תקבלו קישור מעודכן. הסכומים לפני מע״מ.</p>
+ $('#app').innerHTML=`<p class="mu" style="margin:0 0 12px">הנתונים נכונים לתאריך ${esc(D.g)}. בכל עדכון מספיישל פרינט תקבלו קישור מעודכן.</p>
  <div class="stats">${stats}</div><h2>החבילות שלי</h2><div class="grid" style="margin-bottom:14px">${cards}</div>
  <div class="card"><h2>היסטוריית הדפסות</h2>${rows?`<div class="tw"><table><tr><th>תאריך</th><th>חבילה</th><th>פעולה</th><th>נייר</th><th>עלות</th><th>הערה</th></tr>${rows}</table></div>${more}`:'<div class="empty">עדיין אין הדפסות.</div>'}</div>
  <div class="card noprint"><h2>יצירת קשר</h2><p class="mu">ספיישל פרינט · אחיה השילוני 1, בית שמש</p><div class="row"><a class="btn wa" style="padding:11px 18px;font-size:15px" target="_blank" rel="noopener" href="https://wa.me/972515005011">💬 וואטסאפ</a><a class="btn g" href="tel:0515005011">📞 051-5005011</a></div></div>`;
@@ -510,8 +510,8 @@ function rateRows(P,d=0){
 }
 function plMsg(k,c,d=0){
  const ks=k&&PK[k]?[k]:Object.keys(PK);
- let t=(c?`שלום ${c.name},\nמחירון מיוחד עבורך – ספיישל פרינט`:'מחירון ספיישל פרינט')+(d>0?`\nהנחה מיוחדת: ${Math.round(d*100)}%`:'')+'\n(המחירים לפני מע״מ)';
- ks.forEach(x=>{const P=PK[x],pr=P.price*(1-d);t+=`\n\n${icOf(x,P)} ${P.n} – ${m(pr)}${d>0?` (במקום ${m(P.price)})`:''} · ${m(pr*(1+VAT))} כולל מע״מ\n`+rateRows(P,d).map(([a,b])=>`• ${a}: ${b}`).join('\n')+`\n• תוקף ${YEARS} שנים · עד ${P.pay} תשלומים`;
+ let t=(c?`שלום ${c.name},\nמחירון מיוחד עבורך – ספיישל פרינט`:'מחירון ספיישל פרינט')+(d>0?`\nהנחה מיוחדת: ${Math.round(d*100)}%`:'');
+ ks.forEach(x=>{const P=PK[x],pr=P.price*(1-d);t+=`\n\n${icOf(x,P)} ${P.n} – ${m(pr)}${d>0?` (במקום ${m(P.price)})`:''}\n`+rateRows(P,d).map(([a,b])=>`• ${a}: ${b}`).join('\n')+`\n• תוקף ${YEARS} שנים · עד ${P.pay} תשלומים`;
   const L=S.items.filter(i=>i.pk===x);if(L.length)t+='\nמוצרים נוספים:\n'+L.map(i=>`• ${i.name}: ${itStr(i,d)}`).join('\n')});
  const g=S.items.filter(i=>!i.pk);if(g.length)t+='\n\nתוספות לכל החבילות:\n'+g.map(i=>`• ${i.name}: ${itStr(i,d)}`).join('\n');
  return t+'\n\nספיישל פרינט · 051-5005011';
@@ -534,7 +534,7 @@ function vPl(){
  const opt='<option value="">כל החבילות</option>'+Object.entries(PK).map(([x,P])=>`<option value="${x}" ${k===x?'selected':''}>${esc(P.n)}</option>`).join('');
  const tb=r=>`<table class="t"><tr><th>פריט</th><th>מחיר</th></tr>${r.map(([a,b])=>`<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>`;
  const sec=keys.map(x=>{const P=PK[x],L=S.items.filter(i=>i.pk===x),pr=P.price*(1-d),t=pr*(1+VAT);
-  return`<h3>${esc(icOf(x,P))} ${esc(P.n)} – ${d>0?`<s style="color:#777">${m(P.price)}</s> `:''}${m(pr)} + מע״מ</h3><div style="font-size:13px;margin-bottom:6px">כולל מע״מ ${m(t)} · עד ${P.pay} תשלומים של ${m(t/P.pay)} · תוקף ${YEARS} שנים · מינימום ${MINP} דפים להדפסה</div>`+tb(rateRows(P,d))+(L.length?`<div style="margin:8px 0 4px;font-weight:700">מוצרים נוספים בחבילה</div>`+tb(L.map(i=>[i.name,itStr(i,d)])):'')}).join('');
+  return`<h3>${esc(icOf(x,P))} ${esc(P.n)} – ${d>0?`<s style="color:#777">${m(P.price)}</s> `:''}${m(pr)}</h3><div style="font-size:13px;margin-bottom:6px">עד ${P.pay} תשלומים · תוקף ${YEARS} שנים · מינימום ${MINP} דפים להדפסה</div>`+tb(rateRows(P,d))+(L.length?`<div style="margin:8px 0 4px;font-weight:700">מוצרים נוספים בחבילה</div>`+tb(L.map(i=>[i.name,itStr(i,d)])):'')}).join('');
  const g=S.items.filter(i=>!i.pk);
  const txt=plMsg(k,c,d),lk=c?links(c,txt,'מחירון מיוחד – ספיישל פרינט'):plLinks(txt);
  return`<div class="noprint row" style="margin-bottom:12px"><button class="btn g" data-a="tab" data-t="home">→ חזרה לראשי</button><button class="btn" data-a="dl">⬇️ הורד PDF</button><button class="btn g" data-a="prt">🖨️ הדפסה</button></div>
@@ -546,7 +546,6 @@ function vPl(){
  <p class="mu" style="margin:10px 0 0">לחיצה אחת מכינה את ה־PDF ושולחת. אם הדפדפן תומך, הקובץ מצורף אוטומטית; אחרת הוא יורד ונפתחת ההודעה, ורק מצרפים אותו. בחירת לקוח מוסיפה למחירון את שמו ומפנה את הכפתורים לטלפון ולאימייל שלו. ההנחה מוחלת על מחירי החבילה, ההדפסות והמוצרים.</p></div>
  <div class="rp" id="report"><div class="lh"><div><div class="br">ספיישל פרינט</div><div class="bs">SPECIAL PRINT · בית דפוס</div></div><div class="no">תאריך: ${today()}${c?`<br>עבור: ${esc(c.name)}`:''}</div></div>
  <h1>${c||d>0?'מחירון מיוחד':'מחירון'}${c?` – ${esc(c.name)}`:''}</h1><div class="sub">${d>0?`הנחה מיוחדת ${Math.round(d*100)}% · `:''}חבילות הדפסה ומוצרים</div>${sec}${g.length?`<h3>תוספות לכל החבילות</h3>`+tb(g.map(i=>[i.name,itStr(i,d)])):''}
- <div style="font-size:12px;color:#555;margin-top:8px">כל המחירים לפני מע״מ, אלא אם צוין אחרת.</div>
  <div class="ft"><div>ספיישל פרינט · אחיה השילוני 1, בית שמש<br>טלפון / וואטסאפ: 051-5005011 · a025798781@gmail.com</div><div style="font-size:12px">מחירון בתוקף ליום ההפקה</div></div></div>`;
 }
 const REPCSS=`.rp{background:#fff;color:#111;font-family:"David","Times New Roman",Georgia,serif;padding:32px 36px;border:1px solid #cfcfcf;max-width:820px;margin:0 auto;font-size:15px;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact;direction:rtl}
@@ -585,7 +584,6 @@ function vRep(){
  <h1>דו״ח פעילות לקוח</h1><div class="sub">פירוט חבילות, יתרות והיסטוריית הדפסות</div>
  <table class="meta"><tr><td class="k">שם הלקוח</td><td>${esc(c.name)}</td><td class="k">טלפון</td><td>${esc(c.phone)||'—'}</td></tr><tr><td class="k">אימייל</td><td colspan="3">${esc(c.email||'—')}</td></tr></table>
  <div class="sum"><div>יתרה בחבילות פעילות<b>${m(bal)}</b></div><div>סך הכול נוצל<b>${m(used)}</b></div><div>מספר הדפסות<b>${lg.filter(l=>!l.void).length}</b></div></div>
- <div style="font-size:12px;color:#555">הסכומים לפני מע״מ.</div>
  <h3>חבילות</h3><table class="t"><tr><th>#</th><th>חבילה</th><th>תאריך רכישה</th><th>תוקף עד</th><th>מחיר</th><th>יתרה</th><th>סטטוס</th></tr>${pr}</table>
  <h3>היסטוריית הדפסות</h3><table class="t"><tr><th>#</th><th>תאריך</th><th>חבילה</th><th>פעולה</th><th>נייר</th><th>עלות</th><th>הערה</th></tr>${lr}<tr class="tot"><td colspan="5">סה״כ</td><td>${m(used)}</td><td></td></tr></table>
  <div class="ft"><div>ספיישל פרינט · אחיה השילוני 1, בית שמש<br>טלפון / וואטסאפ: 051-5005011 · a025798781@gmail.com</div><div class="sg">חתימה וחותמת</div></div></div>`;
@@ -598,12 +596,12 @@ function vHome(){
  if(P0){
   const t=P0.price*(1+VAT);
   const co=S.cust.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
-  panel=`<div class="card" style="border-top:5px solid ${P0.col}"><h2>${icOf(k0,P0)} מכירת ${esc(P0.n)} – ${m(P0.price)} + מע״מ</h2><div class="row">
+  panel=`<div class="card" style="border-top:5px solid ${P0.col}"><h2>${icOf(k0,P0)} מכירת ${esc(P0.n)} – ${m(P0.price)}</h2><div class="row">
   ${S.cust.length?`<label>לקוח קיים<select id="hc">${co}</select></label>`:''}
   <label>${S.cust.length?'או לקוח חדש – שם':'שם הלקוח'}<input id="hn" placeholder="שם הלקוח"></label>
   <label>טלפון (ללקוח חדש)<input id="hp" type="tel"></label><label>אימייל (ללקוח חדש)<input id="hm" type="email" placeholder="name@mail.com"></label>
   <label>תאריך רכישה<input type="date" id="hd" value="${today()}"></label></div>
-  <div class="prev">כולל מע״מ: <b>${m(t)}</b> · עד ${P0.pay} תשלומים של <b>${m(t/P0.pay)}</b> · תוקף ${YEARS} שנים</div>
+  <div class="prev">לתשלום: <b>${m(t)}</b> · עד ${P0.pay} תשלומים של <b>${m(t/P0.pay)}</b> · תוקף ${YEARS} שנים</div>
   <div class="row" style="margin-top:12px"><button class="btn pk" data-a="sellTile">✔ מכור חבילה</button><button class="btn g" data-a="cancelT">ביטול</button></div></div>`;
  }
  const tiles=Object.entries(PK).map(([k,P])=>{
@@ -613,7 +611,7 @@ function vHome(){
   if(P.b!=null)ch.push(`A4 ש״ל ${m(P.b)}`);
   const n=S.packs.filter(p=>p.type===k).length;
   return`<div class="tile ${k0===k?'on':''}" role="button" tabindex="0" style="--c:${P.col}" data-a="pickT" data-id="${k}"><div class="ic">${esc(icOf(k,P))}<button class="gear" data-a="pm" data-id="${k}" title="ניהול מוצרים והפקת מחירון">⚙️</button></div><h3>${esc(P.n)}</h3>
-  <div class="pr">${m(P.price)} <small>+ מע״מ</small></div>
+  <div class="pr">${m(P.price)}</div>
   <div class="chips">${ch.map(x=>`<span class="chip">${x}</span>`).join('')}<span class="chip">${YEARS} שנים</span><span class="chip">עד ${P.pay} תשלומים</span></div>
   <div class="mu">${n?`נמכרו ${n}`:'עדיין לא נמכרה'}</div><span class="go">מכור חבילה ←</span></div>`}).join('');
  const rc=[...S.packs].reverse().slice(0,5).map(p=>`<div class="item"><div><b>${esc(cust(p.custId)?.name||'?')}</b><div class="mu">${esc(PK[p.type]?.n||'')} · ${p.start}</div></div><div><b>${m(p.balance)}</b> <span class="mu">יתרה</span></div></div>`).join('');
@@ -624,7 +622,7 @@ function vTypes(){
  const num=(k,g,v,ph)=>`<input type="number" step="any" min="0" value="${v??''}" placeholder="${ph||''}" data-k="${k}" data-g="${g}">`;
  const rows=Object.entries(PK).map(([k,P])=>`<div class="card" style="border-top:5px solid ${P.col}"><div class="row">
  <label style="flex:0 0 80px;min-width:80px">אייקון<input value="${esc(icOf(k,P))}" data-k="${k}" data-g="ic" style="text-align:center;font-size:20px"></label><label style="flex:2">שם החבילה<input value="${esc(P.n)}" data-k="${k}" data-g="n"></label>
- <label>מחיר החבילה (ללא מע״מ)${num(k,'price',P.price)}</label>
+ <label>מחיר החבילה${num(k,'price',P.price)}</label>
  <label>מס׳ תשלומים מקסימלי${num(k,'pay',P.pay)}</label></div>
  <div class="row" style="margin-top:10px">
  <label>A4 צבע, ₪ לדף${num(k,'c',P.c,'לא כלול')}</label>
@@ -635,7 +633,7 @@ function vTypes(){
  <button class="btn g" style="margin-top:8px" data-a="addPap" data-id="${k}">➕ הוסף סוג נייר</button></div></div>`).join('');
  return`${logoCard()}${itemsSection()}<div class="card"><h2>➕ סוג חבילה חדש</h2><div class="row" id="addt">
  <label style="flex:2">שם<input id="tn" placeholder="למשל: חבילת מודעות A4"></label>
- <label>מחיר (ללא מע״מ)<input id="tp" type="number" step="any"></label>
+ <label>מחיר<input id="tp" type="number" step="any"></label>
  <label>תשלומים<input id="ty" type="number" value="10"></label>
  <label>A4 צבע ₪<input id="tc" type="number" step="any" placeholder="ריק = לא כלול"></label>
  <label>A4 ש״ל ₪<input id="tb" type="number" step="any" placeholder="ריק = לא כלול"></label>
