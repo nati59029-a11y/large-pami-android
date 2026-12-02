@@ -1,7 +1,8 @@
 /* הדפסת דף אכיל (26.11.2026) – העורך (סבב 2: חלק מצעד 2 "עריכה ופריסה"), וציור משבצת (גם להדפסה ב-300 DPI, edb-print.js).
    תצוגה חיה בצורה המדויקת (עיגול / ריבוע / מלבן) עם החשכה מחוץ לקו החיתוך; גרירה, זום בשתי אצבעות, סיבוב (±90 ומחוון), היפוך;
    "שיפור אוטומטי" (רמות) + בהירות / ניגודיות / רוויה; כיתובים (גופנים מקומיים, גודל, צבע, מסגרת, צל, גרירה, קשת עליונה / תחתונה בעיגול);
-   מד איכות לפי DPI אפקטיבי בגודל ההדפסה. התצוגה מציירת מעותק קטן של התמונה (עד 1024) – מהיר בטלפון חלש. */
+   מד איכות לפי DPI אפקטיבי בגודל ההדפסה. התצוגה מציירת מעותק קטן של התמונה (עד 1024) – מהיר בטלפון חלש.
+   2.12.2026 (בקשת בעל העסק): התמונה תמיד ממלאת את כל הצורה (cov) – זום מינימלי 1, הזזה מוגבלת, בלי "כל התמונה". */
 (function(root){
 'use strict';
 if(typeof window==='undefined'||typeof ACT==='undefined'||!root.EdbCore)return;
@@ -11,6 +12,13 @@ const P=()=>root.EdbPrint,S=()=>P().S,D=()=>P().cd(); // D = העיצוב של �
 const newT=()=>({s:'מזל טוב',f:'Rubik',b:true,sz:10,col:'#ffffff',ol:'#000000',ow:3,sh:true,x:0.5,y:0.5,arc:''});
 /* ---------- ציור משבצת ----------
    o: {d (עיצוב), img ({w,h,lv}), src (קנבס מקור), ox,oy (פיקסלים – פינת קו החיתוך), ppm (פיקסלים למ"מ), wMm,hMm, shape, bl (מ"מ, הדפסה), prev (תצוגה)} */
+// 2.12.2026 (בקשת בעל העסק): התמונה תמיד ממלאת את כל הצורה (כולל הגלישה bp) – בלי שטח ריק / צד ישר לבן. זום קטן מדי מוגדל, והזזה רחוקה מדי מוגבלת.
+// מחזיר sc (פיקסלים לפיקסל מקור) ו-tx,ty (מרכז התמונה ביחס למרכז הצורה, פיקסלים). עובד גם בסיבוב חופשי (כל 4 פינות התיבה בתוך המלבן המסובב)
+function cov(I,d,wp,hp,bp){const q=Math.round((+d.rot||0)/90)%2!==0,a=q?I.h:I.w,b=q?I.w:I.h,an=(+d.rot||0)*DEG,co=Math.cos(an),si=Math.sin(an),A=wp/2+(bp||0),B=hp/2+(bp||0);
+ const need=(tx,ty)=>{let m=0;for(const sx of [-1,1])for(const sy of [-1,1]){const x=sx*A-tx,y=sy*B-ty,u=x*co+y*si,v=-x*si+y*co;m=Math.max(m,2*Math.abs(u)/I.w,2*Math.abs(v)/I.h)}return m};
+ const sc=Math.max(Math.max(wp/a,hp/b)*(+d.z||1),need(0,0)),X=(+d.x||0)*wp,Y=(+d.y||0)*hp;let t=1;
+ if(need(X,Y)>sc*(1+1e-9)){let lo=0,hi=1;for(let i=0;i<30;i++){const m=(lo+hi)/2;if(need(X*m,Y*m)<=sc*(1+1e-9))lo=m;else hi=m}t=lo}
+ return{sc,tx:X*t,ty:Y*t}}
 function shapePath(g,shape,x,y,w,h,grow){g.beginPath();if(shape==='c')g.arc(x+w/2,y+h/2,w/2+grow,0,Math.PI*2);else g.rect(x-grow,y-grow,w+2*grow,h+2*grow)}
 // הסרת רקע לפי צבע (d.kc, רגישות d.kt): עותק של התמונה עם שקיפות; מטמון קטן (עד 6 עותקים / 6 מיליון פיקסלים) – התמונה עצמה לא משתנה
 const KCH=[];
@@ -21,8 +29,8 @@ function keyed(src,kc,kt){const rgb=C.hexRgb(kc);if(!rgb||!src||!src.width)retur
 function freeKey(){while(KCH.length){const e=KCH.pop();e.cv.width=e.cv.height=0}}
 function draw(g,W,H,o){const d=o.d,I=o.img,wp=o.wMm*o.ppm,hp=o.hMm*o.ppm,SRC=d.kc&&o.src?keyed(o.src,d.kc,+d.kt||25):o.src;
  g.save();g.setTransform(1,0,0,1,0,0);g.fillStyle='#fff';g.fillRect(0,0,W,H);
- if(I&&SRC){const q=Math.round((+d.rot||0)/90)%2!==0,a=q?I.h:I.w,b=q?I.w:I.h,sc=Math.max(wp/a,hp/b)*(+d.z||1);
-  g.translate(o.ox+wp/2+d.x*wp,o.oy+hp/2+d.y*hp);g.rotate((+d.rot||0)*DEG);g.scale(d.fl?-1:1,1);g.imageSmoothingQuality='high';
+ if(I&&SRC){const f=cov(I,d,wp,hp,(o.bl||0)*o.ppm),sc=f.sc;
+  g.translate(o.ox+wp/2+f.tx,o.oy+hp/2+f.ty);g.rotate((+d.rot||0)*DEG);g.scale(d.fl?-1:1,1);g.imageSmoothingQuality='high';
   g.drawImage(SRC,-I.w*sc/2,-I.h*sc/2,I.w*sc,I.h*sc);g.setTransform(1,0,0,1,0,0)}
  if(C.adjNeeded(d)){const L=C.luts(I&&I.lv,d.auto,d.br,d.ct);for(let y=0;y<H;y+=256){const h=Math.min(256,H-y),id=g.getImageData(0,y,W,h);C.adjust(id.data,L,d.sat);g.putImageData(id,0,y)}}
  (d.tx||[]).forEach(t=>{try{text(g,t,o,wp,hp)}catch(e){}});
@@ -39,7 +47,7 @@ function text(g,t,o,wp,hp){if(!t||!String(t.s||'').trim())return;const px=(+t.sz
   ch.forEach((c,i)=>{const m=(acc+ws[i]/2)/R;acc+=ws[i];const a=top?-Math.PI/2-tot/2+m:Math.PI/2+tot/2-m;g.save();g.translate(cx+R*Math.cos(a),cy+R*Math.sin(a));g.rotate(top?a+Math.PI/2:a-Math.PI/2);paint(g,t,c,0,0,px);g.restore()});return}
  g.direction='rtl';paint(g,t,String(t.s),o.ox+t.x*wp,o.oy+t.y*hp,px)}
 function quality(d){const L=P().szD?P().szD(d):P().lay(),I=P().imgOfD(d); // 30.11: בטיוטה משולבת – המידה של המשבצות של העיצוב הזה
-if(!I||!d)return null;const v=C.dpi(I.w,I.h,L.w,L.h,d.z,d.rot);return Object.assign({d:v},C.grade(v))}
+if(!I||!d)return null;const v=C.dpi(I.w,I.h,L.w,L.h,Math.max(1,+d.z||1),d.rot);return Object.assign({d:v},C.grade(v))}
 
 /* ---------- המסך ---------- */
 const E={cv:null,pad:0,ppm:1,raf:0,ptr:new Map(),drag:null,pin:null,ro:null};
@@ -49,8 +57,8 @@ function html(s){const d=D(),L=P().lay(),sel=s.sel,t=d.tx[sel];
 <div style="text-align:center;margin:8px 0" id="edbQ"></div>
 <p class="note" style="text-align:center;margin:0 0 6px">גוררים עם אצבע, מגדילים בשתי אצבעות. ${L.n>1&&!(S().selS>=0)?'התמונה תחזור על כל '+L.n+' החלקים.':''}</p>
 <div class="card"><div class="edR"><button class="btn g s" data-a="edbRot" data-v="-90">⟲ 90°</button><button class="btn g s" data-a="edbRot" data-v="90">⟳ 90°</button><button class="btn g s" data-a="edbFl">היפוך</button></div>
-${rng('rot','סיבוב',-180,180,1,d.rot)}${rng('z','זום',0.3,6,0.01,(+d.z).toFixed(2))}
-<div class="edR"><button class="btn g s" data-a="edbFit" data-v="cover">מילוי</button><button class="btn g s" data-a="edbFit" data-v="contain">כל התמונה</button><button class="btn g s" data-a="edbFit" data-v="reset">איפוס</button></div></div>
+${rng('rot','סיבוב',-180,180,1,d.rot)}${rng('z','זום',1,6,0.01,Math.max(1,+d.z||1).toFixed(2))}
+<div class="edR"><button class="btn g s" data-a="edbFit" data-v="cover">מילוי</button><button class="btn g s" data-a="edbFit" data-v="reset">איפוס</button></div></div>
 <div class="card"><button class="btn ${d.auto?'':'g '}w" data-a="edbAuto">✨ שיפור אוטומטי${d.auto?' – פעיל':''}</button>
 ${rng('br','בהירות',-100,100,1,d.br)}${rng('ct','ניגודיות',-100,100,1,d.ct)}${rng('sat','רוויה',-100,100,1,d.sat)}</div>
 <div class="card"><b>הסרת רקע לפי צבע</b><p class="note" style="margin:4px 0 8px">לוחצים על צבע בתמונה, וצבעים דומים הופכים לשקופים (בהדפסה: בלי דיו, כלומר לבן).</p>
@@ -84,18 +92,18 @@ const cp=e=>{const r=E.cv.getBoundingClientRect(),k=E.cv.width/r.width;return{x:
 function hit(p){const d=D(),L=P().lay(),g=E.cv.getContext('2d'),wp=L.w*E.ppm,hp=L.h*E.ppm,o=E.pad*E.ppm;
  for(let i=d.tx.length-1;i>=0;i--){const t=d.tx[i];if(t.arc&&L.shape==='c')continue;const px=t.sz*E.ppm;tStyle(g,t,px);const w=g.measureText(String(t.s||'')).width/2+px*0.3,cx=o+t.x*wp,cy=o+t.y*hp;if(Math.abs(p.x-cx)<=w&&Math.abs(p.y-cy)<=px*0.7)return i}return -1}
 // דגימת צבע: נקודה בקנבס → נקודה בתמונת המקור (הפוך מהציור: הזזה, סיבוב, היפוך, זום) → ממוצע 5×5 מהעותק הקטן
-function sample(p){const d=D(),I=P().imgOfD(d),L=P().lay();if(!I||!I.p||!I.p.width)return null;const wp=L.w*E.ppm,hp=L.h*E.ppm,o=E.pad*E.ppm,q=Math.round((+d.rot||0)/90)%2!==0,a=q?I.h:I.w,b=q?I.w:I.h,sc=Math.max(wp/a,hp/b)*(+d.z||1),
- dx=p.x-(o+wp/2+d.x*wp),dy=p.y-(o+hp/2+d.y*hp),an=-(+d.rot||0)*DEG;let ux=dx*Math.cos(an)-dy*Math.sin(an);const uy=dx*Math.sin(an)+dy*Math.cos(an);if(d.fl)ux=-ux;
+function sample(p){const d=D(),I=P().imgOfD(d),L=P().lay();if(!I||!I.p||!I.p.width)return null;const wp=L.w*E.ppm,hp=L.h*E.ppm,o=E.pad*E.ppm,f=cov(I,d,wp,hp,0),sc=f.sc,
+ dx=p.x-(o+wp/2+f.tx),dy=p.y-(o+hp/2+f.ty),an=-(+d.rot||0)*DEG;let ux=dx*Math.cos(an)-dy*Math.sin(an);const uy=dx*Math.sin(an)+dy*Math.cos(an);if(d.fl)ux=-ux;
  const ix=ux/sc+I.w/2,iy=uy/sc+I.h/2;if(ix<0||iy<0||ix>=I.w||iy>=I.h)return null;const pc=I.p,x=Math.floor(ix*pc.width/I.w),y=Math.floor(iy*pc.height/I.h),x0=Math.max(0,x-2),y0=Math.max(0,y-2),w=Math.min(pc.width-x0,5),h=Math.min(pc.height-y0,5);
  const v=pc.getContext('2d').getImageData(x0,y0,w,h).data;let r=0,g=0,bl=0,n=0;for(let i=0;i<v.length;i+=4){r+=v[i];g+=v[i+1];bl+=v[i+2];n++}if(!n)return null;const h2=c=>('0'+Math.round(c/n).toString(16)).slice(-2);return '#'+h2(r)+h2(g)+h2(bl)}
 function pd(e){if(!E.cv)return;
  if(E.pick){E.pick=false;const c=sample(cp(e)),d=D();if(c){d.kc=c;d.kt=+d.kt||25;toast('הצבע נבחר – אפשר לשנות רגישות')}else toast('לחצו על נקודה בתוך התמונה');P().redraw();return}try{E.cv.setPointerCapture(e.pointerId)}catch(x){}E.ptr.set(e.pointerId,cp(e));
  if(E.ptr.size===1){const p=cp(e),i=hit(p);E.drag={p,t:i};if(i>=0&&S().sel!==i){S().sel=i;P().redraw()}}
- else if(E.ptr.size===2){const [a,b]=[...E.ptr.values()];E.pin={d0:Math.hypot(a.x-b.x,a.y-b.y)||1,z0:+D().z||1};E.drag=null}}
+ else if(E.ptr.size===2){const [a,b]=[...E.ptr.values()];E.pin={d0:Math.hypot(a.x-b.x,a.y-b.y)||1,z0:Math.max(1,+D().z||1)};E.drag=null}}
 function pm(e){if(!E.cv||!E.ptr.has(e.pointerId))return;const p=cp(e);E.ptr.set(e.pointerId,p);const d=D(),L=P().lay(),wp=L.w*E.ppm,hp=L.h*E.ppm;
- if(E.pin&&E.ptr.size>=2){const [a,b]=[...E.ptr.values()];d.z=Math.min(6,Math.max(0.3,E.pin.z0*Math.hypot(a.x-b.x,a.y-b.y)/E.pin.d0));sync();soon();return}
+ if(E.pin&&E.ptr.size>=2){const [a,b]=[...E.ptr.values()];d.z=Math.min(6,Math.max(1,E.pin.z0*Math.hypot(a.x-b.x,a.y-b.y)/E.pin.d0));sync();soon();return}
  if(!E.drag)return;const dx=p.x-E.drag.p.x,dy=p.y-E.drag.p.y;E.drag.p=p;
- if(E.drag.t>=0){const t=d.tx[E.drag.t];if(t){t.x=Math.min(1.1,Math.max(-0.1,t.x+dx/wp));t.y=Math.min(1.1,Math.max(-0.1,t.y+dy/hp))}}else{d.x+=dx/wp;d.y+=dy/hp}soon()}
+ if(E.drag.t>=0){const t=d.tx[E.drag.t];if(t){t.x=Math.min(1.1,Math.max(-0.1,t.x+dx/wp));t.y=Math.min(1.1,Math.max(-0.1,t.y+dy/hp))}}else{d.x+=dx/wp;d.y+=dy/hp;const I=P().imgOfD(d);if(I&&I.w&&I.h){const f=cov(I,d,wp,hp,0);d.x=f.tx/wp;d.y=f.ty/hp}}soon()}
 function pu(e){E.ptr.delete(e.pointerId);if(E.ptr.size<2)E.pin=null;if(!E.ptr.size)E.drag=null}
 // עדכון ערכי המחוונים בלי לבנות את המסך מחדש
 function sync(){const d=D();document.querySelectorAll('#edbW [data-k="z"]').forEach(i=>{i.value=d.z});const b=document.querySelector('[data-edb-v="z"]');if(b)b.textContent=(+d.z).toFixed(2);

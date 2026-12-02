@@ -455,3 +455,20 @@ describe('דף אכיל – תקרת הטיוטה המשולבת', () => {
     assert.equal(D.mx.sd.length, 10); assert.ok(D.mx.warn.some((t) => /כמות גדולה/.test(t)));
   });
 });
+
+// 2.12.2026: בפריסת 36 (חלת דבש) הריבוע של כל משבצת (עם הגלישה) עולה על העיגול השכן – בלי חיתוך לעיגול, הפינות הלבנות "חתכו" את העיגולים בהדפסה
+describe('דף אכיל – משבצת עגולה נחתכת לעיגול לפני הציור', () => {
+  it('ב-36 הריבועים אכן חופפים לעיגולים שכנים (לכן חובה חיתוך)', () => {
+    const L = EC.layout('c36'), bl = EC.PG.bl; let hit = 0;
+    for (const a of L.slots) for (const b of L.slots) { if (a === b) continue;
+      const cx = a.x + a.w / 2, cy = a.y + a.h / 2, qx = Math.max(b.x - bl, Math.min(cx, b.x + b.w + bl)), qy = Math.max(b.y - bl, Math.min(cy, b.y + b.h + bl));
+      if (Math.hypot(cx - qx, cy - qy) < a.w / 2) hit++; }
+    assert.ok(L.st && hit > 0);
+  });
+  it('PDF: ציור עם c – מסלול חיתוך (W n) לפני התמונה; בלי c – בלי חיתוך', () => {
+    const im = { w: 2, h: 2, flate: new Uint8Array([120, 156, 99, 0, 0, 0, 1, 0, 1]) };
+    const s1 = Buffer.from(EC.mkPdf({ imgs: [im], draws: [{ i: 0, x: 10, y: 10, w: 40, h: 40, c: 1 }], cal: EC.CAL0 })).toString('latin1');
+    const s0 = Buffer.from(EC.mkPdf({ imgs: [im], draws: [{ i: 0, x: 10, y: 10, w: 40, h: 40 }], cal: EC.CAL0 })).toString('latin1');
+    assert.match(s1, / c h W n [\d.]+ 0 0 [\d.]+ [\d.]+ [\d.]+ cm \/Im0 Do Q/); assert.doesNotMatch(s0, / W n /);
+  });
+});
