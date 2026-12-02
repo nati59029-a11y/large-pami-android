@@ -22,6 +22,10 @@ const brs=()=>brAll().filter(b=>b.on);
 const hasBr=()=>brs().length>0;
 const q=(p,br)=>{const v=p&&p.q&&typeof p.q==='object'?p.q[br]:0;return typeof v==='number'?v:0};
 const qAll=p=>Object.values(p&&p.q||{}).reduce((s,v)=>s+(typeof v==='number'?v:0),0);
+/* 2.12.2026 (מלאי שמור): זמין = q פחות השמור להזמנות (p.r) – כמו orders-staff.js */
+const rAll=p=>Object.values(p&&p.r||{}).reduce((s,v)=>s+(typeof v==='number'?v:0),0);
+const av=(p,br)=>{const r=p&&p.r&&typeof p.r==='object'&&typeof p.r[br]==='number'?p.r[br]:0;return n3(q(p,br)-r)};
+const avAll=p=>n3(qAll(p)-rAll(p));
 const unitP=(p,br)=>{const v=p&&p.bp&&typeof p.bp==='object'?p.bp[br]:undefined;return typeof v==='number'?v:(+(p&&p.price)||0)};
 const ctoOf=p=>p&&p.cto===true&&Number.isInteger(p.ct)&&p.ct>=2?p.ct:0;
 const wsOf=D=>!!(D&&D.custId&&D.wholesale===true);
@@ -33,13 +37,13 @@ const IX={src:null,idx:null},BT={k:null,s:null};
 const ix=()=>{if(IX.src!==O.P){IX.src=O.P;IX.idx=PMx.index((O.P||[]).filter(p=>p.on!==false))}return IX.idx};
 // מה שהלקוח הזה קנה בעבר – מההזמנות שכבר נטענו (O.L, עד 500 האחרונות)
 const boughtOf=D=>{const id=D&&D.custId||'';if(!id)return new Set();if(BT.k===id&&BT.L===O.L)return BT.s;const s=new Set();(O.L||[]).forEach(o=>{if(o.custId===id)(o.items||[]).forEach(it=>{if(it&&it.pid)s.add(it.pid)})});BT.k=id;BT.L=O.L;BT.s=s;return s};
-const stockTxt=(p,D)=>hasBr()?(D&&D.br?'במלאי ב'+esc(brNm(D.br))+': '+n3(q(p,D.br))+' · ':'')+'סה״כ '+n3(qAll(p)):'במלאי: '+n3(q(p,NB));
+const stockTxt=(p,D)=>hasBr()?(D&&D.br?'זמין ב'+esc(brNm(D.br))+': '+av(p,D.br)+' · ':'')+'סה״כ זמין '+avAll(p):'זמין: '+av(p,NB);
 const hitH=(r,D)=>{const p=r.p,ct=ctoOf(p);
  const info=[r.k==='al'?'שם קודם: '+esc(r.n):r.k==='bc'?'לפי ברקוד':r.k==='sku'?'לפי קוד פריט':'',p.cat?esc(catNm(p.cat))+(p.sub?' / '+esc(catNm(p.sub)):''):'',p.pk?'במארז '+p.pk:'',ct?'בקרטון '+ct+' מארזים':'',stockTxt(p,D)].filter(Boolean).join(' · ');
  return `<button type="button" class="li" data-a="oxAdd" data-id="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b>${r.b?' <span class="tag t1">קנה בעבר</span>':''}${typeof p.lin==='number'&&Date.now()-p.lin<WEEK?' <span class="tag">הגיע השבוע</span>':''}${ct?' <span class="tag">נמכר בקרטון</span>':''}<small>${info}</small></div><b class="a">${ils(priceOf(D,p))}</b></button>`};
 // סדר עדיפות (29.11.2026, בקשת בעל הפרויקט): 1. הלקוח קנה בעבר  2. לקוח עסקי – "נמכר רק בקרטון סגור"  3. הגיע בשבוע האחרון (p.lin)  4. יש במלאי
 const WEEK=7*864e5;
-const priOf=D=>{const stk=p=>D&&D.br?q(p,D.br):hasBr()?qAll(p):q(p,NB),ws=wsOf(D),bt=boughtOf(D),now=Date.now();
+const priOf=D=>{const stk=p=>D&&D.br?av(p,D.br):hasBr()?avAll(p):av(p,NB),ws=wsOf(D),bt=boughtOf(D),now=Date.now();
  return p=>(bt.has(p.id)?8:0)+(ws&&ctoOf(p)?4:0)+(typeof p.lin==='number'&&now-p.lin<WEEK&&now>=p.lin-864e5?2:0)+(stk(p)>0?1:0)};
 const hitsH=D=>{const t=String(D&&D.q||'').trim();if(!t)return '';const R=PMx.search(ix(),t,{limit:8,bought:boughtOf(D),pri:priOf(D),priHead:true});return R.length?R.map(r=>hitH(r,D)).join(''):'<p class="note">לא נמצא מוצר. אפשר להדביק רשימה, להוסיף שורה חופשית או מוצר חדש במסך המלאי.</p>'};
 window.__osHits=(D,t)=>PMx.search(ix(),t,{limit:8,bought:boughtOf(D),pri:priOf(D),priHead:true}); // לבדיקות

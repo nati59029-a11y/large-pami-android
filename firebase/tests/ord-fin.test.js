@@ -7,6 +7,8 @@ const fsm = require('node:fs');
 const path = require('node:path');
 const { assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const H = require('./helpers');
+// 2.12.2026 (מלאי שמור): זמין = q פחות השמור (r). הזמנה חדשה שומרת ולא מורידה q – הבדיקות בודקות את הזמין (שווה ל-q של המודל הקודם)
+const avl = (p, br) => Math.round(((p && p.q && p.q[br]) || 0) * 1000 - ((p && p.r && p.r[br]) || 0) * 1000) / 1000;
 const WM = require('./wa-mock');
 
 const A = 'biz-fin';
@@ -194,7 +196,7 @@ describe('"טופל": תצוגה מקדימה → אשר והפק', () => {
     const ou = await get(`b/${A}/ord/${id}`);
     assert.deepEqual(ou.items.map((x) => [x.pid || '', x.n, x.qty, x.price]), [['pA', 'מגש עמוק', 2, 80], ['', 'דמי משלוח', 1, 20]]);
     assert.equal(ou.disc, 10); assert.equal(Math.round(ou.gross * 100), 19116); assert.equal(ou.total, 180);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 998);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 998);
     await balanced(WS);
     // קלט לא תקין
     const id2 = await picked();
@@ -225,7 +227,7 @@ describe('"טופל": תצוגה מקדימה → אשר והפק', () => {
     assert.deepEqual(o.items.map((x) => [x.pid, x.qty, x.price]), [['pA', 2, 89.9]]);
     assert.equal(Math.round(o.gross * 100), inv.gross); assert.equal(Math.round(o.net * 100), inv.net); assert.equal(o.total, 179.8);
     assert.equal(Math.round(o.pk.fin.due * 100), inv.gross);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 998); assert.equal((await get(`b/${A}/prod/pB`)).q.br1, 1000);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 998); assert.equal(avl(await get(`b/${A}/prod/pB`), 'br1'), 1000);
     // עובד לא שולח חלק מהשורות (כדי "להוריד" שורה בלי לשלוח אותה)
     const id2 = await order(WS, [{ pid: 'pA', qty: 3, price: 89.9 }, { pid: 'pB', qty: 12, price: 6.25 }]);
     await ok(call('arOc', E1, { id: id2, reqId: rid() }));
@@ -241,7 +243,7 @@ describe('"טופל": תצוגה מקדימה → אשר והפק', () => {
     const ref = await ok(call('createOrder', E1, { reqId: rid(), br: 'br1', cust: { name: 'מסעדת הים', phone: '0541111111' }, custId: WS, items: [{ pid: 'pC', qty: 1 }] }));
     const pC = (await get(`b/${A}/ord/${ref.id}`)).items[0].price;
     await ok(call('cancelOrder', MGR, { id: ref.id, reason: 'בדיקה' }));
-    const q0 = { pA: (await get(`b/${A}/prod/pA`)).q.br1, pC: (await get(`b/${A}/prod/pC`)).q.br1 };
+    const q0 = { pA: avl(await get(`b/${A}/prod/pA`), 'br1'), pC: avl(await get(`b/${A}/prod/pC`), 'br1') };
     const lines = [{ n: 'מגש עמוק', q: 5, p: 89.9, k: 0 }, { n: 'כוס', q: 12, p: 6.25, k: 1 }, { pid: 'pC', q: 2 }];
     const pv = await ok(call('orderInvPv', E1, { id, lines }));
     assert.deepEqual(pv.lines.map((l) => [l.n, l.q, l.p]), [['מגש עמוק', 5, 89.9], ['כוס', 12, 6.25], ['מפית', 2, pC]]);
@@ -256,7 +258,7 @@ describe('"טופל": תצוגה מקדימה → אשר והפק', () => {
     const o = await get(`b/${A}/ord/${id}`);
     assert.deepEqual(o.items.map((x) => [x.pid, x.qty, x.price]), [['pA', 5, 89.9], ['pB', 12, 6.25], ['pC', 2, pC]]);
     assert.equal(Math.round(o.gross * 100), inv.gross);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, q0.pA - 2); assert.equal((await get(`b/${A}/prod/pC`)).q.br1, q0.pC - 2);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), q0.pA - 2); assert.equal(avl(await get(`b/${A}/prod/pC`), 'br1'), q0.pC - 2);
   });
 
   it('סבב 3: מחיר מוצר חדש לפי vm/vr של ההזמנה; מינימום ועלות לעובד; קרטונים שלמים; עלות; סניף מקור; לקוח חסום', async () => {
@@ -284,7 +286,7 @@ describe('"טופל": תצוגה מקדימה → אשר והפק', () => {
     await prep((d) => d.doc(`b/${A}/cust/${WS}`).update({ blk: false }));
     // 5. סניף מקור קבוע (ordcfg/main.src) – מוצר חדש יורד מ-br2
     await prep((d) => d.doc(`b/${A}/ordcfg/main`).set({ vat: 18, src: { br1: 'br2' } }));
-    const q2 = (await get(`b/${A}/prod/pC`)).q.br2;
+    const q2 = avl(await get(`b/${A}/prod/pC`), 'br2');
     const lines = [base[0], Object.assign({}, base[1], { q: 12 }), { pid: 'pC', q: 2 }];
     const p = await ok(pv(lines));
     assert.equal(p.lines[1].u, '2 קרטונים × 6');
@@ -292,7 +294,7 @@ describe('"טופל": תצוגה מקדימה → אשר והפק', () => {
     const o = await get(`b/${A}/ord/${id}`);
     const k = o.items.find((x) => x.pid === 'pK'), c = o.items.find((x) => x.pid === 'pC');
     assert.equal(k.qty, 12); assert.equal(k.ct, 6); assert.equal(k.c, 3, '4. עלות ביום ההזמנה נשמרת');
-    assert.equal(c.from, 'br2'); assert.equal((await get(`b/${A}/prod/pC`)).q.br2, q2 - 2);
+    assert.equal(c.from, 'br2'); assert.equal(avl(await get(`b/${A}/prod/pC`), 'br2'), q2 - 2);
     const inv = await get(`b/${A}/ardoc/${r.ar.id}`);
     assert.deepEqual(inv.lines.map((l) => [l.pid, l.q, l.fr || '']), [['pA', 3, ''], ['pK', 12, ''], ['pC', 2, 'br2']]);
     assert.equal(Math.round(o.gross * 100), inv.gross);

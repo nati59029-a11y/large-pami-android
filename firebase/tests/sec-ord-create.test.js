@@ -4,6 +4,8 @@
 const { describe, it, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const H = require('./helpers');
+// 2.12.2026 (מלאי שמור): זמין = q פחות השמור (r). הזמנה חדשה שומרת ולא מורידה q – הבדיקות בודקות את הזמין (שווה ל-q של המודל הקודם)
+const avl = (p, br) => Math.round(((p && p.q && p.q[br]) || 0) * 1000 - ((p && p.r && p.r[br]) || 0) * 1000) / 1000;
 
 const A = 'biz-so6', XB = 'biz-so6x';
 const MAIL = 'g' + 'a'.repeat(30);
@@ -68,9 +70,9 @@ describe('שלב ג/6: הזמנה מהמזכירה (ordCreateFromSec)', () => {
     assert.deepEqual(d.cust, { name: 'דנה', phone: '0501234567' });
     assert.equal(d.items.length, 1); assert.equal(d.items[0].pid, 'pA'); assert.equal(d.items[0].price, 12, 'bp[br1] – לא pr:1 של הטיוטה');
     assert.equal(d.total, 24); assert.equal(r.total, 24);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 3, 'המלאי ירד ב-2');
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 3, 'המלאי ירד ב-2');
     const st = await coll(`b/${A}/stockLog`);
-    assert.equal(st.length, 1); assert.equal(st[0].by, 'sec'); assert.equal(st[0].ord, r.id); assert.equal(st[0].delta, -2);
+    assert.equal(st.length, 1); assert.equal(st[0].by, 'sec'); assert.equal(st[0].ord, r.id); assert.deepEqual([st[0].why, st[0].delta, st[0].rd], ['rsv', 0, 2]); // 2.12.2026: שמירה (q יורד ביציאה)
     const lg = await coll(`b/${A}/ord/${r.id}/log`);
     assert.equal(lg.length, 1); assert.equal(lg[0].by, 'sec'); assert.equal(lg[0].act, 'create');
   });
@@ -80,7 +82,7 @@ describe('שלב ג/6: הזמנה מהמזכירה (ordCreateFromSec)', () => {
     const b = await make(secOrd());
     assert.equal(b.dup, true); assert.equal(b.id, a.id);
     assert.equal((await coll(`b/${A}/ord`)).length, 1);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 3);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 3);
     assert.equal((await get(`b/${A}/ordcfg/seq`)).n, 1);
     await prep((d) => d.doc(`b/${A}/sec_ord/${MAIL}`).update({ ordId: null }));
     const c = await make(secOrd({ ver: 2 }));
@@ -108,7 +110,7 @@ describe('שלב ג/6: הזמנה מהמזכירה (ordCreateFromSec)', () => {
     // הטיוטה תקינה, אבל לפי הקטלוג הנוכחי המוצר אזל – לא נוצרת
     await fails(secOrd({ lines: [okLine('pZ', 1)] }), 'ord-blocked');
     assert.equal((await coll(`b/${A}/ord`)).length, 0);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 5, 'המלאי לא השתנה');
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 5, 'המלאי לא השתנה');
     assert.equal((await coll(`b/${A}/stockLog`)).length, 0);
   });
 
@@ -139,10 +141,10 @@ describe('שלב ג/6: הזמנה מהמזכירה (ordCreateFromSec)', () => {
 
   it('סבב 1/1: הזמנה שגמרה את המלאי – קריאה חוזרת עם אותה טיוטה ואותה ver מחזירה dup:true ולא מורידה שוב', async () => {
     const a = await make(secOrd({ lines: [okLine('pA', 5)] }));
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 0);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 0);
     const b = await make(secOrd({ lines: [okLine('pA', 5)] }));
     assert.deepEqual(b, { id: a.id, no: 1, total: 60, dup: true, warn: [] });
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 0);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 0);
     assert.equal((await coll(`b/${A}/stockLog`)).length, 1);
     // גם אחרי שהטלפון נמחק מהכרטיס – עדיין dup ולא חסימה
     await prep((d) => d.doc(`b/${A}/cust/c1`).update({ phone: '' }));
@@ -192,7 +194,7 @@ describe('שלב ג/6: הזמנה מהמזכירה (ordCreateFromSec)', () => {
     assert.equal(rs.filter((x) => x.r && !x.r.dup).length, 1, JSON.stringify(rs));
     for (const x of rs) if (!x.r) assert.ok(['busy', 'already-ordered'].includes(x.reason), JSON.stringify(x));
     assert.equal((await coll(`b/${A}/ord`)).length, 1);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 3);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 3);
     const so = await get(`b/${A}/sec_ord/${MAIL}`);
     assert.ok(so.ordId); assert.equal(so.lk, undefined, 'הנעילה נמחקה');
     // נעילה טרייה של reqId אחר – busy; ישנה (מעל 120 שניות) – לא חוסמת; של אותו reqId – לא חוסמת
@@ -221,7 +223,7 @@ describe('שלב ג/6: הזמנה מהמזכירה (ordCreateFromSec)', () => {
     await prep((d) => d.doc(S).set(Object.assign(secOrd(), { lk: { reqId: 'sec' + MAIL + 'v1', at: Date.now() - 121000 } })));
     await fails(secOrd({ ver: 2 }), 'already-ordered');
     assert.equal((await coll(`b/${A}/ord`)).length, 1);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 3);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 3);
     const so = await get(S);
     assert.equal(so.ordId, a.id); assert.equal(so.st, 'ordered'); assert.equal(so.lk, undefined);
     await fails(secOrd({ ver: 3 }), 'already-ordered');

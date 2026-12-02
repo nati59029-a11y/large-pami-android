@@ -6,6 +6,8 @@ const fsm = require('node:fs');
 const path = require('node:path');
 const { assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const H = require('./helpers');
+// 2.12.2026 (מלאי שמור): זמין = q פחות השמור (r). הזמנה חדשה שומרת ולא מורידה q – הבדיקות בודקות את הזמין (שווה ל-q של המודל הקודם)
+const avl = (p, br) => Math.round(((p && p.q && p.q[br]) || 0) * 1000 - ((p && p.r && p.r[br]) || 0) * 1000) / 1000;
 
 const A = 'biz-o';
 const B2 = 'biz-p';
@@ -432,7 +434,7 @@ describe('חבילות ניוד – מבצע בחבילה ו"סה"כ הנחה"',
     const d = await get(`b/${A}/ord/${r.result.id}`);
     assert.deepEqual(d.cell.calc, { store: 60, sug: 10, disc: 10, gift: 10 }); assert.equal(d.cell.lines[0].gift, 'pA');
     assert.equal(d.items.find((it) => it.pid === 'pA').price, 10);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 2);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 2);
     const L3 = L2(pN); L3[0].gift = 'pB';
     assert.equal((await order(E1, { lines: L3 }, { items: [{ pid: 'pB', qty: 1, price: 5 }] })).reason, 'bad-gift');
   });
