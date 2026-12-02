@@ -118,6 +118,11 @@ describe('חיפוש וקריאת דפים בשיחה (שלב 3)', () => {
     assert.deepEqual(s[0].body, AI.searchBody('שעות פתיחה משרד הרישוי בית שמש'));
     assert.ok(!JSON.stringify(s[0].body).includes('functionDeclarations') && !JSON.stringify(s[0].body).includes('SEC-CHAT'));
     assert.match(r.src.map((x) => x.l).join('|'), /חיפוש באינטרנט: .* · אתרים חיצוניים/);
+    // תיקון סבב 1: הצעות החיפוש של Google – בתשובה ובהודעה השמורה (להצגה באפליקציה), לא בטקסט ולא למודל
+    assert.deepEqual(r.sx, ['<div/>']);
+    let saved = null; await prep(async (d) => { saved = (await d.doc(`b/${A}/sec_chat/${M1}/m/${r.id}`).get()).data(); });
+    assert.deepEqual(saved.sx, ['<div/>']);
+    for (const q of secReqs()) assert.ok(!JSON.stringify(q.body).includes('<div/>'), 'ה-HTML לא נשלח למודל');
     const exp = AI.costMc('fast', { in: 2 * 1000, out: 2 * 200 }) + WEB.feeMc() + AI.costMc('fast', { in: 100, out: 50 });
     assert.equal(await useMc(), exp, 'שני סבבי מודל + חיפוש אחד');
   });
@@ -142,5 +147,6 @@ describe('חיפוש וקריאת דפים בשיחה (שלב 3)', () => {
     assert.ok(!d0.includes('webSearch') && !d0.includes('readPage'));
     assert.ok(!secReqs()[0].body.systemInstruction.parts[0].text.includes(WEB.PROMPT));
     assert.equal(searchReqs().length, 0);
+    assert.equal(r.sx, undefined, 'כבוי – התשובה בלי שדה חדש');
   });
 });
