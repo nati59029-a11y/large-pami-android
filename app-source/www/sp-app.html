@@ -100,6 +100,7 @@ const DEF={
  bw:{n:'שחור־לבן A4',price:1400,pay:10,c:null,b:0.14,thin:0,thick:0,col:'#1b1d22'}
 };
 let PK=DEF;
+const minp=()=>Number.isInteger(S.minp)?S.minp:MINP;/* 2.12: מינימום דפים להדפסה – מהגדרות המנהל (spcfg/main.minp), חסר = 20 */
 const TABS=[['home','🏠','ראשי'],['cust','👥','לקוחות'],['packs','📦','חבילות'],['types','⚙️','ניהול'],['print','🖨️','הדפסה חדשה'],['log','📋','יומן פעולות'],['stats','📊','סטטיסטיקות'],['bak','💾','גיבוי']];
 let S={cust:[],packs:[],log:[],items:[]},tab='home',sel={},q='',persist=true;
 S.types=JSON.parse(JSON.stringify(DEF));PK=S.types;
@@ -121,7 +122,7 @@ const cfgGet=()=>H.fsx('/spcfg/main').catch(e=>{if(e&&e.code===404)return null;t
 function cfgOf(g){const o=g?(H.fvj({mapValue:g})||{}):{};const tp={};Object.entries(o.types&&typeof o.types==='object'?o.types:{}).forEach(([k,v])=>{if(v&&typeof v==='object')tp[k]=v});
  const mg=H.SpCalc().migCfg({types:Object.keys(tp).length?tp:null,items:Array.isArray(o.items)?o.items:[],mig:o.mig});
  Object.values(mg.types).forEach(P=>{if(!Array.isArray(P.papers))P.papers=H.SpCalc().papersOf(P).map(x=>Object.assign({},x));if(P.col==null)P.col='var(--pr)'});
- return{types:mg.types,items:mg.items.filter(i=>i&&typeof i==='object'&&i.id).map(i=>Object.assign({},i,{a3:i.a3==null||i.a3===''?null:i.a3}))}}
+ return{types:mg.types,items:mg.items.filter(i=>i&&typeof i==='object'&&i.id).map(i=>Object.assign({},i,{a3:i.a3==null||i.a3===''?null:i.a3})),minp:H.SpCalc().minpOf(o.minp)}}
 function itTagOf(o){const L=Array.isArray(o.items)?o.items.map(y=>y&&y.name?y.name+(y.iq>1?' ×'+y.iq:''):'').filter(Boolean):(o.item&&o.itemName?[o.itemName+(o.iq>1?' ×'+o.iq:'')]:[]);return L.length?' ['+L.join(', ')+']':''}
 async function reload(){if(!H)return;
  const[c,p,l,g]=await Promise.all([listAll('/spc'),listAll('/spp'),listAll('/spl','&orderBy=at%20desc'),cfgGet()]);
@@ -134,7 +135,7 @@ async function reload(){if(!H)return;
  const lg=l.map(plainOf).filter(x=>x.k==='use'&&!hidP.has(String(x.p||''))).sort((a,b)=>tms(b.at)-tms(a.at)).map(x=>({id:x.id,packId:String(x.p||''),date:isoL(tms(x.at)),
   size:x.act?String(x.actName||'פעילות')+(x.size==='A3'?' A3':''):String(x.size||''),mode:x.act?'a':String(x.mode||''),paper:x.act?'':String(x.paper||'reg'),pn:String(x.pn||''),act:String(x.act||''),
   pq:+x.pq||0,qty:+x.qty||0,cost:(+x.cost||0)/100,note:(String(x.note||'')+itTagOf(x)).trim(),void:x.void===true}));
- S={cust:cu,packs:pk,log:lg,items:cf.items,types:cf.types,offCust:offc};PK=S.types;ST.ok=1;ST.err='';ST.at=Date.now()}
+ S={cust:cu,packs:pk,log:lg,items:cf.items,types:cf.types,offCust:offc,minp:cf.minp};PK=S.types;ST.ok=1;ST.err='';ST.at=Date.now()}
 async function boot(){if(!H){ST.err='open';render();return}
  try{await reload()}catch(e){ST.err=e&&e.code===403?'no':(e&&e.offline?'off':'load')}render()}
 /* פעולה בשרת: SP.api (sp.js) – reqId לפעולות כסף, חסימת לחיצה כפולה, אין חיבור. אחרי הצלחה – טעינה מחדש מהשרת */
@@ -295,7 +296,7 @@ function vPrint(){
  <label style="flex:2"><span id="pti" class="aic">🖨️</span> סוג פעילות<select id="pt">${actOpts(T0)}</select></label>
  <label>📐 גודל<select id="ps"><option value="A4">📄 A4</option><option value="A3">📐 A3</option></select></label>
  <label>🎨 הדפסה<select id="pm"><option value="c">🎨 צבע</option><option value="b">🖤 שחור־לבן</option></select></label>
- <label>🔢 כמות דפים<input type="number" id="pq" min="1" value="20"></label></div>
+ <label>🔢 כמות דפים<input type="number" id="pq" min="0" value="20"></label></div>
  <div class="row" style="margin-top:14px;align-items:flex-start">
  <div id="ppw" style="flex:1;min-width:250px"><b>📜 נייר מיוחד</b><div style="margin-top:8px;border:1px solid var(--bd);border-radius:12px;padding:10px;background:var(--bg);display:flex;flex-direction:column;gap:8px"><div class="mu" style="font-size:12px">ברירת מחדל: נייר רגיל. בחר כאן רק אם הלקוח רוצה נייר אחר.</div><label style="min-width:0">סוג נייר<select id="pa">${papOpts(T0)}</select></label><label style="min-width:0">כמות גיליונות נייר<input type="number" id="pq2" min="1" placeholder="ריק = כמות הדפים"></label><label style="min-width:0;flex-direction:row;align-items:center;gap:6px;color:var(--tx)"><input type="checkbox" id="pdx" style="width:auto"> 🔁 הדפסה דו־צדדית (חצי כמות נייר)</label></div></div>
  <div id="pisw" style="flex:2;min-width:260px"><b>✨ תוספות וגימורים</b><div id="pis" class="chks">${itemsBox(T0)}</div></div></div>
@@ -318,10 +319,11 @@ function curPrint(){const act=$('#pt')?$('#pt').value:'';return{act,p:pack($('#p
 function check(x){
  if(!x.p)return'לא נבחרה חבילה.';
  if(x.act){const it=S.items.find(i=>i.id===x.act);if(!it)return'המוצר לא נמצא.';if(it.pk&&it.pk!==x.p.type)return'המוצר אינו שייך לחבילה זו.';if(!(it.price>0))return'יש להגדיר מחיר למוצר בלשונית ניהול.';if(x.qty<1)return'יש להזין כמות.'}
- else if(x.qty<MINP)return`מינימום להדפסה: ${MINP} דפים.`;
+ else{if(x.qty<0)return'יש להזין כמות.';if(x.qty<minp())return`מינימום להדפסה: ${minp()} דפים.`;if(x.qty<1&&!(x.items||[]).length)return'יש להזין כמות או תוספת.'}
  if(daysLeft(x.p.expiry)<0)return'תוקף החבילה פג.';
  const c=tot(x);
  if(c==null)return x.act?'המוצר לא נמצא.':x.mode==='c'?'החבילה אינה כוללת הדפסת צבע.':'החבילה אינה כוללת הדפסת שחור־לבן.';
+ if(!x.act&&x.qty<1&&!(c>0))return'יש להזין כמות או תוספת.';
  if(c>x.p.balance+0.0001)return`היתרה (${m(x.p.balance)}) אינה מספיקה לעלות ${m(c)}.`;
  return null;
 }
@@ -534,7 +536,7 @@ function vPl(){
  const opt='<option value="">כל החבילות</option>'+Object.entries(PK).map(([x,P])=>`<option value="${x}" ${k===x?'selected':''}>${esc(P.n)}</option>`).join('');
  const tb=r=>`<table class="t"><tr><th>פריט</th><th>מחיר</th></tr>${r.map(([a,b])=>`<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>`;
  const sec=keys.map(x=>{const P=PK[x],L=S.items.filter(i=>i.pk===x),pr=P.price*(1-d),t=pr*(1+VAT);
-  return`<h3>${esc(icOf(x,P))} ${esc(P.n)} – ${d>0?`<s style="color:#777">${m(P.price)}</s> `:''}${m(pr)}</h3><div style="font-size:13px;margin-bottom:6px">עד ${P.pay} תשלומים · תוקף ${YEARS} שנים · מינימום ${MINP} דפים להדפסה</div>`+tb(rateRows(P,d))+(L.length?`<div style="margin:8px 0 4px;font-weight:700">מוצרים נוספים בחבילה</div>`+tb(L.map(i=>[i.name,itStr(i,d)])):'')}).join('');
+  return`<h3>${esc(icOf(x,P))} ${esc(P.n)} – ${d>0?`<s style="color:#777">${m(P.price)}</s> `:''}${m(pr)}</h3><div style="font-size:13px;margin-bottom:6px">עד ${P.pay} תשלומים · תוקף ${YEARS} שנים · מינימום ${minp()} דפים להדפסה</div>`+tb(rateRows(P,d))+(L.length?`<div style="margin:8px 0 4px;font-weight:700">מוצרים נוספים בחבילה</div>`+tb(L.map(i=>[i.name,itStr(i,d)])):'')}).join('');
  const g=S.items.filter(i=>!i.pk);
  const txt=plMsg(k,c,d),lk=c?links(c,txt,'מחירון מיוחד – ספיישל פרינט'):plLinks(txt);
  return`<div class="noprint row" style="margin-bottom:12px"><button class="btn g" data-a="tab" data-t="home">→ חזרה לראשי</button><button class="btn" data-a="dl">⬇️ הורד PDF</button><button class="btn g" data-a="prt">🖨️ הדפסה</button></div>
@@ -631,7 +633,7 @@ function vTypes(){
  <button class="btn g d" data-a="delT" data-id="${k}">מחק סוג</button></div>
  <div style="margin-top:12px"><b>סוגי נייר ותוספת מחיר לדף</b>${(P.papers||[]).map((x,i)=>`<div class="item"><div class="in"><input value="${esc(x.n)}" data-pk="${k}" data-pi="${i}" data-pg="n" ${x.k==='reg'?'disabled':''}><input type="number" step="any" min="0" value="${x.p}" data-pk="${k}" data-pi="${i}" data-pg="p" title="A4" ${x.k==='reg'?'disabled':''}><input type="number" step="any" min="0" value="${x.a3??''}" placeholder="A3 (ריק = כפול)" data-pk="${k}" data-pi="${i}" data-pg="a3" ${x.k==='reg'?'disabled':''}><label style="flex:0 0 auto;min-width:0;flex-direction:row;align-items:center;gap:4px"><input type="checkbox" style="width:auto" data-pk="${k}" data-pi="${i}" data-pg="h" ${x.h?'checked':''} ${x.k==='reg'?'disabled':''}>כבד</label></div>${x.k==='reg'?'':`<button class="btn g d" data-a="delPap" data-id="${k}" data-i="${i}">מחק</button>`}</div>`).join('')}
  <button class="btn g" style="margin-top:8px" data-a="addPap" data-id="${k}">➕ הוסף סוג נייר</button></div></div>`).join('');
- return`${logoCard()}${itemsSection()}<div class="card"><h2>➕ סוג חבילה חדש</h2><div class="row" id="addt">
+ return`${logoCard()}${minpCard()}${itemsSection()}<div class="card"><h2>➕ סוג חבילה חדש</h2><div class="row" id="addt">
  <label style="flex:2">שם<input id="tn" placeholder="למשל: חבילת מודעות A4"></label>
  <label>מחיר<input id="tp" type="number" step="any"></label>
  <label>תשלומים<input id="ty" type="number" value="10"></label>
@@ -640,6 +642,9 @@ function vTypes(){
  <button class="btn" data-a="addT">הוסף סוג חבילה</button></div>
  <p class="mu">הערה: A3 מחושב כפול מ־A4 אלא אם הוגדר מחיר A3 מפורש. שינוי מחיר משפיע רק על מכירות חדשות ועל חישובי הדפסה, ולא על יתרות קיימות.</p></div>`+rows;
 }
+/* 2.12: מינימום דפים להדפסה (מנהל) – נשמר בשרת (spCfgSet minp), חל על כל הדפסה רגילה */
+function minpCard(){if(!isMgr())return'';
+ return`<div class="card"><h2>📄 מינימום דפים להדפסה</h2><p class="mu">הדפסה רגילה עם פחות דפים מהמספר הזה לא תירשם (סוג פעילות – בלי מינימום). 0 = בלי מינימום: אפשר לרשום גם תוספת בלבד (למשל כריכה) בלי דפים.</p><div class="row" style="align-items:flex-end"><label>מספר דפים (0–1000)<input type="number" id="mnp" min="0" max="1000" step="1" value="${minp()}"></label><button class="btn" data-a="saveMinp">שמור</button></div></div>`}
 /* 2.12: לוגו העסק (מנהל) – אותו מיתוג של האפליקציה (b/{bizId}/brand/logo). מוצג בכותרת במקום העיגול */
 function logoCard(){if(!isMgr())return'';const u=H.logo();
  return`<div class="card"><h2>🏷️ לוגו העסק</h2><p class="mu">הלוגו מוצג בראש האפליקציה ובאתר, במקום הסמל הצבעוני. קובץ PNG, JPEG או WEBP.</p><div class="row" style="align-items:center">${u?`<img src="${esc(u)}" alt="הלוגו הנוכחי" style="width:42px;height:42px;object-fit:contain;border-radius:12px;border:1px solid var(--bd);background:#fff">`:''}<label>${u?'החלפת הלוגו':'העלאת לוגו'}<input type="file" id="lgf" accept="image/png,image/jpeg,image/webp"></label>${u?'<button class="btn g d" data-a="lgDel">הסר לוגו</button>':''}</div></div>`}
@@ -867,6 +872,9 @@ const act={
   const ex=addYears(v,YEARS);if(daysLeft(ex)<0){toast('בתאריך הזה התוקף כבר עבר',false);i.value=p.start;return}
   if(!confirm(`לשנות את תאריך הרכישה של החבילה (${cust(p.custId)?.name||''}) מ־${p.start} ל־${v}?\nהתוקף יחושב מחדש: עד ${ex}. היתרה והמחיר לא משתנים.`)){i.value=p.start;return}
   const r=await srv(A=>A.adj({p:p.id,start:v}));if(!r){render();return}render();toast('תאריך הרכישה עודכן. תוקף עד '+(r.exp||ex))},
+ async saveMinp(){if(!isMgr()){toast('למנהל בלבד',false);return}const t=String($('#mnp')&&$('#mnp').value||'').trim(),v=Number(t);
+  if(!/^\d{1,4}$/.test(t)||!Number.isInteger(v)||v>1000){toast('יש להזין מספר שלם בין 0 ל־1000',false);return}
+  const r=await srv(A=>A.cfgMinp(v));if(!r)return;render();toast('נשמר: מינימום '+minp()+' דפים')},
  lgDel(){if(confirm('להסיר את הלוגו? יוצג שוב הסמל הצבעוני.'))logoDo(null)},
  sellFor(d){sel.cust=d.id;tab='packs';render();window.scrollTo(0,0)},
  async doSell(){

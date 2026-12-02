@@ -153,7 +153,11 @@ const isLow = (pk, today) => live(pk, today) && pk.bal * 10 <= pk.price;
 
 // ---- בדיקת הדפסה לפני חיוב (כמו check במקור). מחזיר null או { reason, msg }. pk = { t, bal (אגורות), exp } ----
 const fmt = (a) => '₪' + (a / 100).toFixed(2);
-function checkUse(x, pk, P, items, today) {
+// מינימום דפים להדפסה רגילה: spcfg/main.minp (מנהל, 2.12.2026) – מספר שלם 0–1000; חסר / לא תקין = MINP (20, כמו תמיד)
+const MINP_MAX = 1000;
+const minpOf = (v) => (Number.isInteger(v) && v >= 0 && v <= MINP_MAX ? v : MINP);
+// minp – מההגדרות (חסר = 20). כשהוא 0: הדפסה של 0 דפים מותרת רק עם תוספת שעלותה גדולה מ-0
+function checkUse(x, pk, P, items, today, minp) {
   const e = (reason, msg) => ({ reason, msg });
   if (!pk) return e('no-pack', 'לא נבחרה חבילה.');
   if (x.act) {
@@ -163,13 +167,17 @@ function checkUse(x, pk, P, items, today) {
     if (!(it.price > 0)) return e('no-price', 'יש להגדיר מחיר למוצר בלשונית ניהול.');
     if (!(x.qty >= 1)) return e('bad-qty', 'יש להזין כמות.');
   } else {
-    if (!(x.qty >= MINP)) return e('min-pages', `מינימום להדפסה: ${MINP} דפים.`);
+    const mp = minpOf(minp);
+    if (!(x.qty >= 0)) return e('bad-qty', 'יש להזין כמות.');
+    if (!(x.qty >= mp)) return e('min-pages', `מינימום להדפסה: ${mp} דפים.`);
+    if (!(x.qty >= 1) && !itemsOf(x).length) return e('bad-qty', 'יש להזין כמות או תוספת.');
     // תוספת של סוג אחר (המסך מציג רק את התוספות של החבילה; השרת לא מחייב תוספת של חבילה אחרת)
     if (itemsOf(x).some((y) => { const it = (items || []).find((i) => i.id === y.id); return it && it.pk && it.pk !== pk.t; })) return e('item-pack', 'התוספת אינה שייכת לחבילה זו.');
   }
   if (daysLeft(pk.exp, today) < 0) return e('expired', 'תוקף החבילה פג.');
   const c = totAg(x, P, items);
   if (c == null) return x.act ? e('no-item', 'המוצר לא נמצא.') : x.mode === 'c' ? e('no-color', P && P.c == null && P.a3c != null ? 'בחבילה הזו הדפסת צבע זמינה רק בגודל A3.' : 'החבילה אינה כוללת הדפסת צבע.') : e('no-bw', 'החבילה אינה כוללת הדפסת שחור־לבן.');
+  if (!x.act && !(x.qty >= 1) && !(c > 0)) return e('bad-qty', 'יש להזין כמות או תוספת.');
   if (c > pk.bal) return e('low-balance', `היתרה (${fmt(pk.bal)}) אינה מספיקה לעלות ${fmt(c)}.`);
   return null;
 }
@@ -220,7 +228,7 @@ function parseBal(v) {
   return n >= 0 && Number.isFinite(n) ? Math.round(n * 100) : NaN;
 }
 
-const api = { VAT, MINP, YEARS, TZ, DEF, defTypes, MIG, INST_PAPERS, INST_ITEMS, BASIC_PAPERS, BASIC_ITEMS, LEGACY_PAPERS, papersOf, papA3, paperAdd, paperOk, hasA3, itPrice, itemsOf, itStr, migCfg, cost, actCost, itemCost, tot, ag, totAg, ilDay, addYears, daysLeft, validDay, pkStatus, live, isLow, checkUse, fmt, parseTable, normDate, normPh, findCust, findType, parseBal };
+const api = { VAT, MINP, MINP_MAX, minpOf, YEARS, TZ, DEF, defTypes, MIG, INST_PAPERS, INST_ITEMS, BASIC_PAPERS, BASIC_ITEMS, LEGACY_PAPERS, papersOf, papA3, paperAdd, paperOk, hasA3, itPrice, itemsOf, itStr, migCfg, cost, actCost, itemCost, tot, ag, totAg, ilDay, addYears, daysLeft, validDay, pkStatus, live, isLow, checkUse, fmt, parseTable, normDate, normPh, findCust, findType, parseBal };
 // שרת (Node) – module.exports; המסך (דפדפן) – window.SpCalc. אותו קובץ בדיוק: app-source/www/sp-calc.js
 if (typeof module === 'object' && module.exports) module.exports = api; else root.SpCalc = api;
 })(typeof self !== 'undefined' ? self : this);
