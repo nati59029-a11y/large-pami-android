@@ -1069,7 +1069,8 @@ async function secChat(request) {
     const v = ST.verify(pp.text, pool, text);
     srcs = v.srcs; nums = v.nums; unverified = v.unverified;
     // שלב 3: תשובה מתוך "מידע על העסק", מידע רגיש או יומן – המקור מוצג גם כשאין בה מספרים
-    for (const r of results) if (['getBusinessFacts', 'getSensitiveInfo', 'getCalendar', 'getEmployeeNotes', 'getStaffRequests', 'getPendingQueue', 'getShifts', 'getStock', 'searchMail', 'readMail'].includes(r.name) && !r.data.error && !srcs.some((x) => x.k === r.src.k && x.l === r.src.l)) srcs.push(r.src);
+    // 2.12.2026 (גיטי כסוכנת, שלב 3): גם חיפוש באינטרנט וקריאת דף – המקור מוצג גם בלי מספרים (הכלים מוצעים רק כשהדגל דלוק)
+    for (const r of results) if (['getBusinessFacts', 'getSensitiveInfo', 'getCalendar', 'getEmployeeNotes', 'getStaffRequests', 'getPendingQueue', 'getShifts', 'getStock', 'searchMail', 'readMail', 'webSearch', 'readPage'].includes(r.name) && !r.data.error && !srcs.some((x) => x.k === r.src.k && x.l === r.src.l)) srcs.push(r.src);
     reply = v.text + (pp.notes.length ? '\n\n' + pp.notes.join('\n') : '');
     const usedFin = results.some((r) => ST.FIN_TOOLS.includes(r.name) || r.name === 'getPayroll');
     if (stale && usedFin) reply += '\n\nשימו לב: נתוני הכספים נכונים ל-' + ST.fmtAt(mirrorAt) + ' – לפני יותר מ-3 ימים. כדאי לפתוח את האפליקציה במכשיר שבו נשמרים הנתונים כדי לעדכן.';

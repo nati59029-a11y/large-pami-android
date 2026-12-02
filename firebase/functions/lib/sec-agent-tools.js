@@ -2,4 +2,4 @@
 // 2.12.2026 – גיטי כסוכנת כללית: רשימת מודולי הכלים של הסוכנת. sec-tools.js מחבר כל מודול כאן באופן כללי – מודול חדש = שורה אחת ברשימה.
 // ממשק כל מודול: NAMES, DECL, SCREEN, LABEL, WHERE?, namesFor(p) ([] כשהדגל כבוי – p.agent !== true), declFor?(name, p), run(name, a, ctx)
 //   (בודק שוב את ההרשאות ואת ctx.agent בעצמו), srcOf?(name, a, ctx, at0) → { where, at }, PROMPT? (שורות להנחיה – רק כשהדגל דלוק).
-module.exports = [require('./sec-agent-data')];
+module.exports = [require('./sec-agent-data'), require('./sec-agent-web')];

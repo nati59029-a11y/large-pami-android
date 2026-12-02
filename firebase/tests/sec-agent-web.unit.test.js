@@ -243,3 +243,30 @@ describe('בדיקה סטטית של המודול', () => {
     assert.equal(WEB.LABEL.readPage({ url: 'https://site.example/x' }), 'דף אינטרנט: site.example');
   });
 });
+
+describe('אחרי חיבור (sec-agent-tools): דגל כבוי = main, גם עם שני המודולים', () => {
+  const ST = require('../functions/lib/sec-tools');
+  const OPTS = [{}, { pay: true, emp: true, sens: true, notes: true, pend: true, mail: true }, { brLimited: true }];
+  it('כבוי: אין webSearch / readPage ברשימה, ההצהרות וההנחיה זהות לבלי agent', () => {
+    for (const o of OPTS) {
+      const a = ST.toolsFor('app', o), b = ST.toolsFor('app', Object.assign({ agent: false }, o));
+      assert.deepEqual([...a], [...b]);
+      assert.ok(!a.includes('webSearch') && !a.includes('readPage'), JSON.stringify(o));
+      assert.deepEqual(ST.declsOf(a), ST.declsOf(b));
+    }
+    const P = { name: 'גיטי', addr: 'f', today: '2026-12-02', q: 'x', pol: ST.policyOf('x'), mr: [] };
+    assert.equal(ST.systemPrompt(P), ST.systemPrompt(Object.assign({ agent: false }, P)));
+    assert.ok(!ST.systemPrompt(P).includes(WEB.PROMPT));
+  });
+  it('דלוק: שני הכלים מוצעים (גם במנהל עם הגבלת סניפים), לפני refuseOffTopic; PROMPT בהנחיה; ניתוב ומקור דרך sec-tools', async () => {
+    for (const o of OPTS) {
+      const L = ST.toolsFor('app', Object.assign({ agent: true, feat: {} }, o));
+      assert.deepEqual(L.slice(-3), ['webSearch', 'readPage', 'refuseOffTopic'], JSON.stringify(o));
+    }
+    assert.ok(ST.systemPrompt({ name: 'גיטי', addr: 'f', today: '2026-12-02', q: 'x', pol: ST.policyOf('x'), mr: [], agent: true }).includes(WEB.PROMPT));
+    assert.equal((await ST.runTool('readPage', { url: 'http://x.example/' }, ctxOf())).why, 'http');
+    assert.equal((await ST.runTool('webSearch', { query: 'x' }, ctxOf({ agent: false }))).error, 'not-available');
+    assert.match(ST.sourceOf('webSearch', { query: 'שעות פתיחה' }, { now: 5 }).l, /^חיפוש באינטרנט: שעות פתיחה · אתרים חיצוניים$/);
+    assert.match(ST.sourceOf('readPage', { url: 'https://site.example/a' }, { now: 5 }).l, /^דף אינטרנט: site\.example · אתר חיצוני$/);
+  });
+});
