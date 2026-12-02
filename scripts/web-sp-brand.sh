@@ -15,6 +15,9 @@ const logo="data:image/png;base64,"+fs.readFileSync(W+"/biz-logo.png").toString(
 fs.writeFileSync(W+"/biz-default.js","/* נכתב בבנייה (scripts/web-sp-brand.sh) */\nwindow.LP_BIZ="+JSON.stringify({id:"sp",name:nm,logo})+";\nwindow.LP_APP=\x27sp\x27;\n");
 sub(W+"/index.html","<script src=\"orders/site-backend.js\"></script>\n","<script src=\"orders/site-backend.js\"></script>\n<script src=\"biz-default.js\"></script>\n");
 sub(W+"/index.html","<title>לארג׳ פעמי</title>","<title>"+nm+"</title>");
+// 2.12.2026: בדפדפן במחשב של בעל העסק התשובות מ-cloudfunctions.net נחסמו (Failed to fetch, השרת כן קיבל). לכן באתר הזה בלבד
+// פונקציות sp* נקראות דרך כתובת האתר עצמו (/fn/<שם>, rewrite ב-deploy-sp-site.yml לאזור europe-west1) – אותו מקור, בלי CORS.
+sub(W+"/index.html","fetch(FNB()+\x27/\x27+name,{method:\x27POST\x27","fetch((/^sp[A-Z]/.test(name)&&!EMU?location.origin+\x27/fn\x27:FNB())+\x27/\x27+name,{method:\x27POST\x27");
 ' "$W"
 rm -rf "$TMP"
 echo "אתר ספיישל פרינט: מיתוג ספיישל פרינט ו-LP_APP=sp"
