@@ -198,16 +198,16 @@ function plText(cfgD, name, t, dPct) {
   const types = M.types, items = M.items;
   const d = Math.min(100, Math.max(0, Number(dPct) || 0)) / 100;
   const ks = t && types[t] ? [t] : Object.keys(types);
-  let s = `שלום ${name},\nמחירון מיוחד עבורך` + (d > 0 ? `\nהנחה מיוחדת: ${Math.round(d * 100)}%` : '') + '\n(המחירים לפני מע״מ)';
+  let s = `שלום ${name},\nמחירון מיוחד עבורך` + (d > 0 ? `\nהנחה מיוחדת: ${Math.round(d * 100)}%` : '') + '';
   ks.forEach((x) => {
     const P = types[x], pr = P.price * (1 - d);
-    s += `\n\n${icOf(x, P)} ${P.n} – ${sh(pr)}${d > 0 ? ` (במקום ${sh(P.price)})` : ''} · ${sh(pr * (1 + C.VAT))} כולל מע״מ\n` + rateRows(P, d).map(([a, b]) => `• ${a}: ${b}`).join('\n') + `\n• תוקף ${C.YEARS} שנים · עד ${P.pay || 1} תשלומים`;
+    s += `\n\n${icOf(x, P)} ${P.n} – ${sh(pr)}${d > 0 ? ` (במקום ${sh(P.price)})` : ''}\n` + rateRows(P, d).map(([a, b]) => `• ${a}: ${b}`).join('\n') + `\n• תוקף ${C.YEARS} שנים · עד ${P.pay || 1} תשלומים`;
     const L = items.filter((i) => i.pk === x);
     if (L.length) s += '\nמוצרים נוספים:\n' + L.map((i) => `• ${i.name}: ${C.itStr(i, d)}`).join('\n');
   });
   const g = items.filter((i) => !i.pk);
   if (g.length) s += '\n\nתוספות לכל החבילות:\n' + g.map((i) => `• ${i.name}: ${C.itStr(i, d)}`).join('\n');
-  const line = ks.map((x) => `${types[x].n} – ${sh(types[x].price * (1 - d))}`).join(' · ') + (d > 0 ? ` (הנחה ${Math.round(d * 100)}%)` : '') + ' + מע״מ';
+  const line = ks.map((x) => `${types[x].n} – ${sh(types[x].price * (1 - d))}`).join(' · ') + (d > 0 ? ` (הנחה ${Math.round(d * 100)}%)` : '');
   return { text: s, line };
 }
 // טוען את הנתונים ובונה { cust, subj, body, vals, fromName, replyTo } – בלי בדיקת ערוץ/נמען (mailTo / sp-wa בודקים) – או { why } כשאין מה לשלוח.
