@@ -139,6 +139,7 @@ const API={
   return Object.keys(t).length?{d:{types:srvTypes(t)}}:{err:'חייב להישאר סוג חבילה אחד לפחות'}}),
  cfgItem:(id,v)=>cfgWrite(b=>{const o=Object.assign({id},v);const L=b.items.some(i=>i.id===id)?b.items.map(i=>i.id===id?o:i):b.items.concat([o]);return{d:{items:L.map(srvItem)}}}),   /* v:{n,price,mode:'page'|'unit',pk?} */
  cfgItemDel:id=>cfgWrite(b=>({d:{items:b.items.filter(i=>i.id!==id).map(srvItem)}})),
+ cfgMinp:v=>call('cfgSet',{minp:v}),   /* 2.12: מינימום דפים להדפסה רגילה, 0–1000 (מנהל) */
  cfgMail:v=>call('cfgSet',{mail:v}),
  cfgMsg:(mail,wa)=>call('cfgSet',{mail:mail,wa:wa}),   /* הודעות ללקוח: מצבי מייל + תבניות וואטסאפ (wa מחליף את כל המפה) */
  load:d=>call('load',d,1),                                  /* {c | cust:{n,ph,em}, t, start} -> {id,p,c,price,bal,exp,mail?} */
@@ -199,7 +200,7 @@ const EXPM='הכרטיסייה פגה – אפשר למכור כרטיסייה �
 const low=p=>SpCalc.isLow(p,td());
 function pvCost(x){/* אגורות או null – SpCalc, זהה לשרת (תצוגה בלבד) */
  const t=pack(x.p);if(!t)return null;return SpCalc.totAg(x,types()[t.t],items())}
-function pvCheck(x){const t=pack(x.p);if(!t)return'לא נבחרה חבילה.';const e=SpCalc.checkUse(x,t,types()[t.t],items(),td());return e?e.msg:null}
+function pvCheck(x){const t=pack(x.p);if(!t)return'לא נבחרה חבילה.';const e=SpCalc.checkUse(x,t,types()[t.t],items(),td(),D.cfg&&D.cfg.minp);return e?e.msg:null}
 const opT=l=>l.act?l.qty+' × '+(l.actName||'פעילות'):l.qty+' × '+l.size+' '+(l.mode==='c'?'צבע':'ש״ל')+(l.item?' + '+(l.itemName||'פריט'):'');
 const opM=l=>l.act?l.qty+' × '+(l.actName||'פעילות'):l.qty+' דפי '+l.size+' '+(l.mode==='c'?'צבע':'ש״ל')+(l.item?' + '+(l.itemName||'פריט'):'');
 const KN={load:'טעינה',adj:'תיקון יתרה',void:'ביטול',exp:'נמחקה בתום התוקף',imp:'ייבוא'};
@@ -356,7 +357,7 @@ function vPrint(){const act=packsL().filter(live);
  <label class="f"><span>נייר</span><select name="paper" data-c="spPv"><option value="reg">רגיל</option><option value="thin">כרומו דק</option><option value="thick">כרומו עבה</option></select></label>
  <label class="f"><span>פריט נוסף</span><select name="item" data-c="spPv"><option value="">ללא</option>${itemOpts(t0)}</select></label>
  <label class="f"><span>כמות</span><input name="iq" type="number" min="1" value="1" data-i="spPv"></label></div>
- <label class="f"><span id="sp-ql">כמות דפים</span><input name="qty" type="number" min="1" value="20" data-i="spPv"></label>
+ <label class="f"><span id="sp-ql">כמות דפים</span><input name="qty" type="number" min="0" value="20" data-i="spPv"></label>
  ${fld('הערה (אופציונלי)','note','','text','maxlength="120"')}<div class="sp-pv" id="sp-pv"></div><button class="btn w" style="margin-top:8px">רשום הדפסה</button></form>`}
 function curPrint(){const F=document.querySelector('#sp-pf');if(!F)return null;const f=fd(F),act=f.act||'';
  return{p:f.p||'',size:f.size||'A4',mode:f.mode||'c',paper:f.paper||'reg',qty:parseInt(f.qty)||0,act,item:act?'':(f.item||''),iq:parseInt(f.iq)||1,note:String(f.note||'').trim()}}

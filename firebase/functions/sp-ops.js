@@ -158,6 +158,7 @@ async function cleanCfg(d) {
     if (d.biz) out.biz = A.cleanBiz(d.biz);
     if (d.mail) out.mail = await mail().cfgMail(d.mail);
     if (d.wa) out.wa = require('./lib/sp-wa').cfgWa(d.wa);
+    if (Number.isInteger(d.minp) && d.minp >= 0 && d.minp <= 1000) out.minp = d.minp; // 2.12.2026: מינימום דפים (לא תקין – לא משוחזר)
   } catch (e) { return null; }
   return Object.keys(out).length ? out : null;
 }

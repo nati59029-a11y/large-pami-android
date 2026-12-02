@@ -86,6 +86,34 @@ describe('sp-calc – בדיקת הדפסה, תאריכים ומצב', () => {
     assert.equal(C.checkUse(x({ act: 'a5', qty: 5 }), pk, C.DEF.basic, ITEMS, '2026-11-29'), null, 'סוג פעילות – בלי מינימום 20');
     assert.equal(C.checkUse(x({ act: 'nope', qty: 5 }), pk, C.DEF.basic, ITEMS, '2026-11-29').reason, 'no-item');
   });
+  it('checkUse: מינימום דפים מההגדרות (minp, 2.12) – חסר / לא תקין = 20; 0 = רק עם תוספת בעלות; בלי NaN', () => {
+    const x = (o) => Object.assign({ size: 'A4', mode: 'c', paper: 'reg', qty: 20, act: '', item: '', iq: 1 }, o);
+    const T = '2026-11-29', P = C.DEF.basic;
+    for (const v of [undefined, null, -1, 1.5, '5', 1001, NaN]) assert.equal(C.minpOf(v), 20, String(v));
+    assert.equal(C.minpOf(0), 0); assert.equal(C.minpOf(1000), 1000);
+    assert.equal(C.checkUse(x({ qty: 19 }), pk, P, ITEMS, T, undefined).reason, 'min-pages');
+    assert.equal(C.checkUse(x({ qty: 4 }), pk, P, ITEMS, T, 5).reason, 'min-pages');
+    assert.match(C.checkUse(x({ qty: 4 }), pk, P, ITEMS, T, 5).msg, /5 דפים/);
+    assert.equal(C.checkUse(x({ qty: 5 }), pk, P, ITEMS, T, 5), null);
+    // minp 0: 0 דפים + תוספת ליחידה – עובר, העלות = התוספת בלבד
+    const z = x({ qty: 0, items: [{ id: 'bind', iq: 2 }] });
+    assert.equal(C.checkUse(z, pk, P, ITEMS, T, 0), null);
+    assert.equal(C.totAg(z, P, ITEMS), 1580);
+    assert.equal(C.totAg(x({ qty: 0, item: 'bind', iq: 1 }), P, ITEMS), 790, 'האפליקציה הקודמת (item + iq)');
+    // 0 דפים בלי תוספת, או עם תוספות שעלותן 0 (לכל דף / לכל 250 דף) – נדחה
+    assert.equal(C.checkUse(x({ qty: 0 }), pk, P, ITEMS, T, 0).reason, 'bad-qty');
+    assert.equal(C.checkUse(x({ qty: 0, items: [] }), pk, P, ITEMS, T, 0).reason, 'bad-qty');
+    assert.equal(C.checkUse(x({ qty: 0, items: [{ id: 'lam' }] }), pk, P, ITEMS, T, 0).reason, 'bad-qty');
+    assert.equal(C.totAg(x({ qty: 0, items: [{ id: 'lam' }] }), P, ITEMS), 0);
+    assert.equal(C.checkUse(x({ qty: -1, items: [{ id: 'bind' }] }), pk, P, ITEMS, T, 0).reason, 'bad-qty');
+    assert.equal(C.checkUse(x({ qty: 0, items: [{ id: 'bind' }] }), pk, P, ITEMS, T, 20).reason, 'min-pages');
+    // 0 דפים + תוספת + pq / A3 – בלי NaN
+    assert.equal(C.totAg(x({ qty: 0, pq: 5, size: 'A3', paper: 'thick', items: [{ id: 'bind' }] }), P, ITEMS), 790);
+    assert.equal(C.checkUse(x({ qty: 1 }), pk, P, ITEMS, T, 0), null, 'דף אחד בלי תוספת – מותר כשהמינימום 0');
+    // יתרה לא מספיקה לתוספת – low-balance; סוג פעילות לא מושפע (כמות 0 נדחית)
+    assert.equal(C.checkUse(x({ qty: 0, items: [{ id: 'bind', iq: 3 }] }), Object.assign({}, pk, { bal: 2000 }), P, ITEMS, T, 0).reason, 'low-balance');
+    assert.equal(C.checkUse(x({ act: 'a5', qty: 0 }), pk, P, ITEMS, T, 0).reason, 'bad-qty');
+  });
   it('addYears (29.2), daysLeft, ilDay לפי שעון ישראל, validDay', () => {
     assert.equal(C.addYears('2026-11-29', 5), '2031-11-29');
     assert.equal(C.addYears('2028-02-29', 5), '2033-02-28');
