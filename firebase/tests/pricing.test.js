@@ -290,6 +290,7 @@ describe('תמחור חשבונית ספק – שרת', () => {
     assert.deepEqual([n.cat, n.sub], ['c_pi2', undefined], 'תת ריקה – נמחקת');
     assert.equal(a.note, 'הערה'); assert.deepEqual(a.bp, { br2: 6.5 }, 'שאר השדות לא נפגעו');
     const id2 = await mk(MGR, [LINES[0]]);
+    assert.equal((await call('piClaim', P1, { id: id2 })).status, 'OK');
     assert.equal((await call('piFinish', P1, { id: id2, reqId: rid(), br: 'br1', lines: [L0] })).status, 'OK');
     assert.equal((await get(PFX() + 'prod/pA')).cat, 'c_pi', 'בלי cat בשורה – הקטגוריה לא משתנה');
   });
