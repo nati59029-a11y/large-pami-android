@@ -72,3 +72,22 @@ let T=0;const maybe=()=>{if(!(AD.R.cfg&&AD.R.cfg.on===true)||Date.now()-T<120000
 for(const k of ['home','ox','oxOrd']){const h=V[k];if(h)V[k]=(...a)=>{const r=h(...a);try{if(AD.R.cfg&&AD.R.cfg.on===true&&isA()&&bzF('orders'))setTimeout(maybe,2500)}catch(e){}return r}}
 window.__arInc={arInc,incOf,offOf};
 })();
+/* 02.12.2026 (בעל העסק): בפרטי תנועת הכנסה מחשבונית (ar_) – "צפייה בחשבונית" ו"כרטיס לקוח" */
+(function(){
+'use strict';
+if(typeof window.txDlg!=='function'||typeof ACT==='undefined')return;
+const fc=(n,d)=>{if(typeof SY!=='undefined'&&SY&&SY.sa&&SY.bizId)d=Object.assign({bizId:SY.bizId},d);return window.fnCall(n,d)};
+const er=e=>toast(e&&e.message||'הפעולה נכשלה');
+const docId=id=>{const t=S.tx.find(x=>x.id===id);return t&&t.ardoc?t.ardoc:(t&&typeof t.id==='string'&&t.id.indexOf('ar_')===0?t.id.slice(3):'')};
+const f0=window.txDlg;
+window.txDlg=function(id){const r=f0.apply(this,arguments);try{const d=docId(id);if(!d)return r;
+ const box=document.querySelector('#dlg[open]')||document.getElementById('dlg');const cl=box&&box.querySelector('[data-a="closeDlg"]');if(!cl||box.querySelector('[data-a="arTxV"]'))return r;
+ const w=document.createElement('div');w.className='row';w.style.marginTop='10px';
+ w.innerHTML=`<button class="btn grow" data-a="arTxV" data-id="${esc(d)}">${typeof ico==='function'?ico('eye'):''} צפייה בחשבונית</button><button class="btn g grow" data-a="arTxC" data-id="${esc(d)}">כרטיס לקוח</button>`;
+ cl.parentNode.insertBefore(w,cl)}catch(e){}return r};
+ACT.arTxV=async el=>{if(el.dataset.busy)return;el.dataset.busy='1';const t0=el.innerHTML;el.textContent='טוען…';
+ try{const r=await fc('arDoc',{id:el.dataset.id,op:'pdf'}),du='data:application/pdf;base64,'+r.b64,nm=String(r.name||'חשבונית').replace(/\.pdf$/,'');
+  if(!(typeof pdfView==='function'&&await pdfView(du,nm)))await dxShareDU(du,nm)}catch(e){er(e)}finally{delete el.dataset.busy;el.innerHTML=t0}};
+ACT.arTxC=async el=>{if(el.dataset.busy)return;el.dataset.busy='1';
+ try{const x=await fsx('/ardoc/'+el.dataset.id);const c=x&&x.fields&&x.fields.cust&&fvj(x.fields.cust);if(!c)return toast('הלקוח לא נמצא');closeDlg();go('ocCard',c)}catch(e){er(e)}finally{delete el.dataset.busy}};
+})();
