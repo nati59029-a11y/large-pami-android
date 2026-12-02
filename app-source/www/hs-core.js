@@ -218,7 +218,8 @@ function fits(c, l) {
 }
 // c1 כלול ב-c2 (כל מילה ומספר של c1 נמצאים ב-c2)
 const sub = (c1, c2) => c1.w.every((a) => c2.w.some((b) => wEq(a, b))) && c1.n.every((a) => c2.n.some((b) => nEq(a, b)));
-function matchInv(items, inv, PM) {
+// opts.any (2.12.2026): גם פריטים של ספק אחר (הצעה בלבד – העובד מאשר); so בתוצאה = ספק החשבונית הוא ספק הפריט
+function matchInv(items, inv, PM, opts) {
   if (!PM || typeof PM.words !== 'function') return [];
   inv = inv || {};
   const pid = String(inv.id || ''); if (!ID.test(pid)) return [];
@@ -233,7 +234,7 @@ function matchInv(items, inv, PM) {
   const done = (x) => hh(x).some((e) => e.pinv === pid);
   const back = (x) => hh(x).some((e) => ['undo', 'unp', 'res'].includes(e.k) && typeof e.t === 'number' && e.t >= at);
   const C = (Array.isArray(items) ? items : []).filter((x) => x && typeof x.id === 'string' && ID.test(x.id) && typeof x.n === 'string'
-    && (done(x) || (x.st === 'open' && typeof x.t === 'number' && x.t <= at && !back(x) && supOk(x))))
+    && (done(x) || (x.st === 'open' && typeof x.t === 'number' && x.t <= at && !back(x) && ((opts && opts.any) || supOk(x)))))
     .map((x) => Object.assign({ x, cl: done(x) }, toks(PM, x.n))).filter((c) => c.w.length);
   if (!C.some((c) => !c.cl)) return [];
   const got = new Map(); // id → { q, unk, ln }
@@ -246,7 +247,7 @@ function matchInv(items, inv, PM) {
   });
   const out = [];
   C.forEach(({ x, cl }) => { const g = got.get(x.id); if (!g || cl) return;
-    const base = { id: x.id, it: x, got: r3(g.q), ln: g.ln };
+    const base = { id: x.id, it: x, got: r3(g.q), ln: g.ln, so: !!supOk(x) };
     if (!(typeof x.q === 'number' && x.q > 0)) { out.push(Object.assign(base, { k: 'inv' })); return; }
     if (!(g.q > 0)) return; // יש כמות נדרשת ואין כמות ידועה בחשבונית – לא מורידים
     const nq = r3(x.q - g.q);
