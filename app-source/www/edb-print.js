@@ -91,11 +91,12 @@ function adjust(data,L,sat){const s=(+sat||0)/100+1,R=L[0],G=L[1],B=L[2];
 // סדר תצוגה לכיתוב על קשת (אות אחרי אות, משמאל לימין): עברית הפוכה, רצפים של ספרות / אותיות לטיניות נשארים בסדרם
 function visual(s){s=String(s||'');if(!/[֐-׿]/.test(s))return[...s];const seg=s.match(/[A-Za-z0-9.,:%₪$+\-/]+|[^A-Za-z0-9.,:%₪$+\-/]/g)||[];return seg.reverse().flatMap(x=>x.length>1?[...x]:[x])}
 /* ---------- PDF: עמוד A4 אחד ---------- */
-// pg: {imgs:[{w,h,flate|jpg:Uint8Array}], draws:[{i,x,y,w,h}] (מ"מ, פינה עליונה שמאלית), cuts:[{c (עיגול),x,y,w,h}], lines:[[x1,y1,x2,y2,עובי מ"מ]], cal}
+// pg: {imgs:[{w,h,flate|jpg:Uint8Array}], draws:[{i,x,y,w,h,c?}] (מ"מ, פינה עליונה שמאלית), cuts:[{c (עיגול),x,y,w,h}], lines:[[x1,y1,x2,y2,עובי מ"מ]], cal}
 const n3=x=>String(Math.round(x*1000)/1000);
 function circ(cx,cy,r){const k=0.5523*r;return `${n3(cx+r)} ${n3(cy)} m ${n3(cx+r)} ${n3(cy+k)} ${n3(cx+k)} ${n3(cy+r)} ${n3(cx)} ${n3(cy+r)} c ${n3(cx-k)} ${n3(cy+r)} ${n3(cx-r)} ${n3(cy+k)} ${n3(cx-r)} ${n3(cy)} c ${n3(cx-r)} ${n3(cy-k)} ${n3(cx-k)} ${n3(cy-r)} ${n3(cx)} ${n3(cy-r)} c ${n3(cx+k)} ${n3(cy-r)} ${n3(cx+r)} ${n3(cy-k)} ${n3(cx+r)} ${n3(cy)} c h`}
 function content(pg){const X=x=>x*K,Y=(y,h)=>PT.h-(y+(h||0))*K,xf=calXf(pg.cal);let c=`q ${xf.map(n3).join(' ')} cm\n`;
- (pg.draws||[]).forEach(d=>{c+=`q ${n3(d.w*K)} 0 0 ${n3(d.h*K)} ${n3(X(d.x))} ${n3(Y(d.y,d.h))} cm /Im${d.i} Do Q\n`});
+ // 2.12.2026: משבצת עגולה (d.c) – חיתוך לעיגול (כולל הגלישה) לפני הציור, כדי שהפינות הלבנות של הריבוע לא יכסו עיגול שכן (פריסה משולבת / 36)
+ (pg.draws||[]).forEach(d=>{c+=`q ${d.c?circ(X(d.x+d.w/2),Y(d.y+d.h/2),d.w/2*K)+' W n ':''}${n3(d.w*K)} 0 0 ${n3(d.h*K)} ${n3(X(d.x))} ${n3(Y(d.y,d.h))} cm /Im${d.i} Do Q\n`});
  const C=pg.cuts||[];if(C.length){c+='0.6 G 0.4 w\n';C.forEach(q=>{c+=(q.c?circ(X(q.x+q.w/2),Y(q.y+q.h/2),q.w/2*K):`${n3(X(q.x))} ${n3(Y(q.y,q.h))} ${n3(q.w*K)} ${n3(q.h*K)} re`)+' S\n'})}
  (pg.lines||[]).forEach(l=>{c+=`0 G ${n3((l[4]||0.3)*K)} w ${n3(X(l[0]))} ${n3(Y(l[1]))} m ${n3(X(l[2]))} ${n3(Y(l[3]))} l S\n`});
  return c+'Q\n'}
@@ -329,7 +330,7 @@ function pgPaint(c,hl){const E=root.EdbEdit,L=lay(),W=c.width,H=c.height,k=W/PG.
  try{L.slots.forEach((q,i)=>{const j=q.j!=null?q.j:i,di=S.slots[j]?S.slots[j].d:0,d=S.ds[di]||S.ds[0],I=imgOfD(d);if(!I)return;
   let tc=tiles[di];if(!tc){const sw=Math.max(8,Math.round(q.w*k*1.5)),sh=Math.max(8,Math.round(q.h*k*1.5));tc=tiles[di]=document.createElement('canvas');tc.width=sw;tc.height=sh;
    E.draw(tc.getContext('2d'),sw,sh,{d,img:I,src:I.p,ox:0,oy:0,ppm:sw/q.w,wMm:q.w,hMm:q.h,shape:q.sh||L.shape,bl:0})}
-  g.imageSmoothingQuality='high';g.drawImage(tc,q.x*k,q.y*k,q.w*k,q.h*k)})}finally{Object.values(tiles).forEach(freeCv)}
+  g.imageSmoothingQuality='high';const cc=(q.sh||L.shape)==='c';if(cc){g.save();g.beginPath();g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k,0,Math.PI*2);g.clip()}g.drawImage(tc,q.x*k,q.y*k,q.w*k,q.h*k);if(cc)g.restore()})}finally{Object.values(tiles).forEach(freeCv)}
  if(S.cut){g.strokeStyle='#999';g.lineWidth=1;L.slots.forEach(q=>{g.beginPath();if((q.sh||L.shape)==='c')g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k,0,Math.PI*2);else g.rect(q.x*k,q.y*k,q.w*k,q.h*k);g.stroke()})}
  g.setLineDash([4,3]);g.strokeStyle='#bbb';g.lineWidth=1;g.strokeRect(PG.m*k,PG.m*k,(PG.w-2*PG.m)*k,(PG.h-2*PG.m)*k);g.setLineDash([]);
  const q=hl&&(L.N||L.n)>1&&S.selS>=0?L.slots.find((x,i)=>(x.j!=null?x.j:i)===S.selS):null;if(q){g.strokeStyle='#e7b84d';g.lineWidth=4;g.beginPath();if((q.sh||L.shape)==='c')g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k+2,0,Math.PI*2);else g.rect(q.x*k-2,q.y*k-2,q.w*k+4,q.h*k+4);g.stroke()}}
@@ -558,7 +559,7 @@ function cvNew(W,H){const c=document.createElement('canvas');c.width=W;c.height=
  if(a!==255){freeCv(c);throw new Error('אין מספיק זיכרון לציור הדף')}return{c,g}}
 async function pageBlob(pg,srcs,chk,dpi){const W=pxD(PG.w,dpi),H=pxD(PG.h,dpi),k=W/PG.w,{c,g}=cvNew(W,H),m=calMap(pg.cal);
  g.setTransform(m.a*k,0,0,m.d*k,m.e*k,m.f*k);g.imageSmoothingQuality='high';
- (pg.draws||[]).forEach(d=>{const s=srcs[d.i];if(s)g.drawImage(s,d.x,d.y,d.w,d.h)});
+ (pg.draws||[]).forEach(d=>{const s=srcs[d.i];if(!s)return;if(d.c){g.save();g.beginPath();g.arc(d.x+d.w/2,d.y+d.h/2,d.w/2,0,Math.PI*2);g.clip()}g.drawImage(s,d.x,d.y,d.w,d.h);if(d.c)g.restore()}); // d.c – חיתוך לעיגול (ראו content)
  if(chk&&(pg.draws||[]).some(d=>srcs[d.i])&&inkOf(q=>q.drawImage(c,0,0,PG.w,PG.h))<BLANK_MIN){freeCv(c);throw Object.assign(new Error(BLANK_MSG),{blank:true})} // גם עמוד ה-PNG עצמו (לתחנה / לעוזר / לאלבום)
  // קווי החיתוך (28.11): בפיקסלים של הדף – עובי שלם (כ-0.14 מ"מ: 3 פיקסלים ב-600 DPI), ומלבנים מיושרים לרשת הפיקסלים – קו חד, בלי מריחה
  const lw=Math.max(1,Math.round(0.14*k)),o=lw%2?0.5:0,X=x=>(m.e+m.a*x)*k,Y=y=>(m.f+m.d*y)*k;
@@ -609,7 +610,7 @@ async function build(dpi,pdf,p){const L0=lay(),L=p!=null&&L0.k==='mx'?mxLay(S.mx
  try{for(const di of used){const d=S.ds[di],I=imgOfD(d);if(!d||!I)continue;const q0=L.slots.find((q,i)=>S.slots[jOf(q,i)].d===di),w=q0.w,h=q0.h,W=pxD(w+2*bl,dpi),H=pxD(h+2*bl,dpi),{c,g}=cvNew(W,H);cvs.push(c);
   E.draw(g,W,H,{d,img:I,src:I.c,ox:bl*W/(w+2*bl),oy:bl*H/(h+2*bl),ppm:W/(w+2*bl),wMm:w,hMm:h,shape:q0.sh||L.shape,bl});
   ix[di]=cvs.length-1;if(pdf)imgs.push(await imgOf(c))}}catch(e){cvs.forEach(freeCv);E.freeKey();throw e}
- const pg={imgs,draws:L.slots.map((q,i)=>({i:ix[S.slots[jOf(q,i)].d],x:q.x-bl,y:q.y-bl,w:q.w+2*bl,h:q.h+2*bl})).filter(d=>d.i!=null),cuts:S.cut?L.slots.map(q=>({c:(q.sh||L.shape)==='c',x:q.x,y:q.y,w:q.w,h:q.h})):[],cal:calGet()};
+ const pg={imgs,draws:L.slots.map((q,i)=>Object.assign({i:ix[S.slots[jOf(q,i)].d],x:q.x-bl,y:q.y-bl,w:q.w+2*bl,h:q.h+2*bl},(q.sh||L.shape)==='c'?{c:1}:{})).filter(d=>d.i!=null),cuts:S.cut?L.slots.map(q=>({c:(q.sh||L.shape)==='c',x:q.x,y:q.y,w:q.w,h:q.h})):[],cal:calGet()};
  E.freeKey();return{pg,cvs}}
 let pBusy=0;
 /* 28.11.2026 (חדות): עמוד ה-PNG (לתחנה, לעוזר, לדפדפן ולאלבום) ב-600 DPI כשאפשר, עם נסיגה ל-450 / 300 (dpiPlan, dpiTry).
