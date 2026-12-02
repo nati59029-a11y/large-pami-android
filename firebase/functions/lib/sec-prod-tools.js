@@ -265,7 +265,8 @@ async function saveAtt(db, ctx, o, now) {
   if (!o.buf || o.buf.length > ATT_BYTES) return { error: 'too-big', note: 'הקובץ גדול מדי. אפשר לצמצם את הרשימה (קטגוריה או מילה בשם).' };
   if (!(await attTake(db, String(ctx.uid), now))) return { error: 'limit', note: 'הגעת למכסת הקבצים להיום (' + ATT_DAY + ').' };
   const id = 'a' + crypto.randomBytes(10).toString('hex');
-  await db.doc('sec_att/' + id).set({ by: String(ctx.uid), t: now, exp: now + ATT_DAYS * 864e5, fn: o.fn, mime: 'application/pdf', data: o.buf, n: o.n, k: o.k, src: o.src });
+  // 2.12.2026 (החלטת בעל העסק): del – תאריך מחיקה כ-Timestamp, למדיניות TTL של Firestore על קבוצת האוספים sec_att (firestore-ttl-sec-att.yml)
+  await db.doc('sec_att/' + id).set({ by: String(ctx.uid), t: now, exp: now + ATT_DAYS * 864e5, del: require('firebase-admin/firestore').Timestamp.fromMillis(now + ATT_DAYS * 864e5), fn: o.fn, mime: 'application/pdf', data: o.buf, n: o.n, k: o.k, src: o.src });
   await db.collection('sec_log').doc().set({ t: Date.now(), by: String(ctx.uid), who: 'sec', act: 'attMake', ch: 'app', tgt: id, note: o.k + ':' + o.buf.length });
   ctx.attNew.push(id);
   if (!Array.isArray(ctx.attFiles)) ctx.attFiles = [];

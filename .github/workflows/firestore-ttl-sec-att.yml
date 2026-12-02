@@ -1,0 +1,49 @@
+name: Firestore – auto-delete Gitti files after 7 days (manual)
+# 2.12.2026 (החלטת בעל העסק): קבצי PDF שגיטי מכינה (sec_att – רשימת מוצרים, פתק מחיר, מדבקה) נשמרים 7 ימים.
+# מדיניות TTL של Firestore על קבוצת האוספים sec_att, לפי השדה del (Timestamp = exp). Firestore מוחק מסמך שעבר את del
+# (בדרך כלל עד 24 שעות אחרי). קבצים שנוצרו לפני 2.12.2026 (בלי del) לא נמחקים אוטומטית. משנה רק את מדיניות ה-TTL, לא נתונים.
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "הפרויקט (בדיקה או ייצור)"
+        required: true
+        type: choice
+        options: [largpeami-test-f4691, largpeami]
+      confirm:
+        description: "הקלד ttl-sec-att-<פרויקט>, למשל ttl-sec-att-largpeami"
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  ttl:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.project == 'largpeami' && 'firebase-prod' || 'firebase-test' }}
+    steps:
+      - name: Guard (main only, typed confirmation)
+        env:
+          P: ${{ inputs.project }}
+          C: ${{ inputs.confirm }}
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::מותר להפעיל רק מ-main"; exit 1; }
+          case "$P" in largpeami|largpeami-test-f4691) ;; *) echo "::error::פרויקט לא מוכר"; exit 1 ;; esac
+          [ "$C" = "ttl-sec-att-$P" ] || { echo "::error::קלט האישור צריך להיות בדיוק ttl-sec-att-$P"; exit 1; }
+      - name: Service account (temporary file, must belong to the chosen project)
+        env:
+          SA: ${{ inputs.project == 'largpeami' && secrets.FIREBASE_SERVICE_ACCOUNT || secrets.FIREBASE_SERVICE_ACCOUNT_TEST }}
+          P: ${{ inputs.project }}
+        run: |
+          umask 077
+          [ -n "$SA" ] || { echo "::error::חסר הסוד של חשבון השירות"; exit 1; }
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          SP=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("project_id",""))' "$RUNNER_TEMP/sa.json")
+          [ "$SP" = "$P" ] || { rm -f "$RUNNER_TEMP/sa.json"; echo "::error::חשבון השירות שייך לפרויקט אחר"; exit 1; }
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+      - name: Enable TTL on sec_att.del
+        env:
+          P: ${{ inputs.project }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
+          gcloud firestore fields ttls update del --collection-group=sec_att --enable-ttl --project "$P" --quiet
+          gcloud firestore fields ttls list --project "$P" --format='value(name,ttlConfig.state)'
