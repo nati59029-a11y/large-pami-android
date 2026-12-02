@@ -166,34 +166,56 @@ const PROMO_WORDS = new Set(('הוספת הוסף הוספה עריכת עריכ
 const PROMO_PERSON = /לקוח|עובד|קופאי|משתמש|מוכר|סוכן|איש|חבר|מועדון|מנהל|נציג|טלפון|נייד|כתובת|דוא"ל|מייל/;
 const PROMO_ITEMS = /מוצר|פריט|ברקוד|מק"ט/;
 const pNorm = (v) => String(v == null ? '' : v).replace(/[‎‏﻿]/g, '').replace(/[”“״]/g, '"').replace(/[׳`’]/g, "'").replace(/\s+/g, ' ').trim();
+// מילים בלבד: כל מילה ברשימה הלבנה (גם עם תחילית ו/ה/ב/ל/מ/ש). בלי ספרות בכלל
+function promoWords(t) {
+  if (!t || t.length > 40 || /\d/.test(t)) return false;
+  const words = t.split(/[\s()\-–/.,:+*!?]+/).filter(Boolean);
+  const kn = (w) => HDR_WORDS.has(w) || LIST_EXTRA.has(w) || PROMO_WORDS.has(w.toLowerCase());
+  const ok = (w) => kn(w) || (/^[והבלמש]/.test(w) && w.length > 2 && kn(w.slice(1))) || (/^ה[בל]/.test(w) && w.length > 3 && kn(w.slice(2)));
+  return words.length > 0 && words.every(ok);
+}
+// 0.1.28 (תיקון בודק 1): טקסט חופשי מהטופס (תווית, כותרת, כפתור, placeholder) – כל ספרה, %, ₪ או "שקל" → '?' (שם מבצע / סכום / אחוז); אחרת רק מילים מהרשימה הלבנה
+const PROMO_NUM = /[\d%₪]|שקל/;
 function promoText(v) {
   const t = pNorm(v);
   if (!t) return '';
-  if (t.length > 40 || /₪|\d[.,]\d/.test(t) || (t.match(/\d/g) || []).length > 3) return '?';
-  const words = t.split(/[\s()\-–/.,:+%*!?]+/).filter(Boolean);
-  const kn = (w) => HDR_WORDS.has(w) || LIST_EXTRA.has(w) || PROMO_WORDS.has(w.toLowerCase()) || /^\d{1,3}$/.test(w);
-  const ok = (w) => kn(w) || (/^[והבלמש]/.test(w) && w.length > 2 && kn(w.slice(1))) || (/^ה[בל]/.test(w) && w.length > 3 && kn(w.slice(2)));
-  return words.length && words.every(ok) ? t : '?';
+  return !PROMO_NUM.test(t) && promoWords(t) ? t : '?';
+}
+// כותרת בטופס העריכה: רק רצף המילים המבניות שבתחילתה (עריכת / מבצע / פרטי / תנאי…); מה שאחריהן (למשל שם המבצע) → '?'
+const PROMO_HEAD = new Set(('עריכת עריכה ערוך הוספת הוסף מבצע מבצעים פרטי פרטים כללי כלליות הגדרות הגדרה תנאי תנאים זמנים זמינות ימים שעות תוקף ' +
+  'מוצרים מוצר פריטים פריט הטבה הטבות סניפים סניף סוג קטגוריות מחלקות').split(' '));
+function promoHead(v, edit) {
+  const t = pNorm(v);
+  if (!t) return '';
+  if (!edit) return promoText(t);
+  const words = t.split(/\s+/), keep = [];
+  const st = (w) => PROMO_HEAD.has(w) || (/^[הבלו]/.test(w) && w.length > 2 && PROMO_HEAD.has(w.slice(1))) || (/^ה[בל]|^ב[ה]/.test(w) && w.length > 3 && PROMO_HEAD.has(w.slice(2)));
+  for (const w of words) { const x = w.replace(/^[(\-–:]+|[)\-–:,.]+$/g, ''); if (!x || !st(x)) break; keep.push(x); }
+  if (!keep.length) return '?';
+  return keep.join(' ') + (keep.length < words.filter((w) => w.replace(/[\-–:]/g, '')).length ? ' ?' : '');
 }
 // צורה בלבד (placeholder שלא עבר את הרשימה הלבנה): ספרה → 9, מילה עברית → א, מילה לועזית → a (חוץ מ-dd / mm / yyyy / hh)
 const promoShape = (v) => pNorm(v).replace(/\d/g, '9').replace(/[א-ת"']+/g, 'א').replace(/[A-Za-z]+/g, (m) => (/^(dd|mm|yy|yyyy|hh)$/i.test(m) ? m.toLowerCase() : 'a')).slice(0, 40);
-// אפשרות ברשימה (רק כשהתווית מוכרת, ולא של אנשים / לקוחות / מועדון / פריטים): עד 40 תווים, בלי סכום (₪, עשרוני, יותר מ-3 ספרות), אחרי scrub
-const promoOpt = (v) => { const t = pNorm(v); return !t ? '' : /₪|\d[.,]\d/.test(t) || (t.match(/\d/g) || []).length > 3 ? '?' : scrub(t).slice(0, 40); };
+// 0.1.28 (תיקון בודק 2): אפשרויות יוצאות רק לרשימה שהתווית שלה היא סוג מבצע / הנחה / הטבה / ימים (רשימה לבנה חיובית),
+// וכל אפשרות – רק מילים מהרשימה הלבנה בלי ספרות; עם ספרה → צורה בלבד (9, א); אחרת '?'. כל רשימה אחרת – רק מספר האפשרויות
+const PROMO_OPT_LBL = /^(סוג|סוגי|אופן|שיטת)( ה?(מבצע|מבצעים|הנחה|ההנחה|הטבה|ההטבה|מחיר|חישוב))?$|^ימים( בשבוע)?$|^ימי ה?(מבצע|שבוע)$/;
+const promoOpt = (v) => { const t = pNorm(v); return !t ? '' : /[\d%₪]/.test(t) ? promoShape(t) : promoWords(t) ? t.slice(0, 40) : '?'; };
 // שדה מהטופס (promoForm ב-selectors.js) → רק צורה: תווית דרך הרשימה הלבנה, סוג, חובה, גלוי, יש ערך, תבנית תאריך; אפשרויות – לפי התנאים, אחרת רק המספר
 function promoField(f) {
   const x = f || {}, o = { lbl: promoText(x.lbl), kind: String(x.kind || '?').slice(0, 20), req: !!x.req, vis: !!x.vis };
-  if (typeof x.filled === 'boolean') o.filled = x.filled;
+  // תיקון בודק 3: בתיבת סימון / רדיו "יש ערך" = מה שמסומן (ערך נוכחי) – לא יוצא
+  if (typeof x.filled === 'boolean' && o.kind !== 'checkbox' && o.kind !== 'radio') o.filled = x.filled;
   for (const k of ['type', 'dp', 'group']) if (x[k]) o[k] = String(x[k]).replace(/\d{3,}/g, '{n}').slice(0, 30);
   if (x.fmt && /^(dd|mm|yy|yyyy)([./-](dd|mm|yy|yyyy)){2}( HH:MM)?$/.test(String(x.fmt))) o.fmt = String(x.fmt);
   for (const k of ['multi', 'search', 'async', 'opened', 'closed', 'ro', 'dis', 'inData']) if (x[k]) o[k] = true;
   if (x.ph) { const p = promoText(x.ph); if (p && p !== '?') o.ph = p; else o.phShape = promoShape(x.ph); }
   if (typeof x.n === 'number') {
     o.n = x.n;
-    const lbl = pNorm(x.lbl);
-    if (Array.isArray(x.opts) && o.lbl && o.lbl !== '?' && !PROMO_PERSON.test(lbl) && !PROMO_ITEMS.test(lbl) && !x.async) o.opts = x.opts.slice(0, 30).map(promoOpt);
+    const lbl = pNorm(x.lbl).replace(/\*/g, '').trim();
+    if (Array.isArray(x.opts) && PROMO_OPT_LBL.test(lbl) && !PROMO_PERSON.test(lbl) && !PROMO_ITEMS.test(lbl) && !x.async) o.opts = x.opts.slice(0, 30).map(promoOpt);
   }
   return o;
 }
-const api = { MAX_BYTES, promoText, promoShape, promoOpt, promoField, listSafe, hdrRaw, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape };
+const api = { MAX_BYTES, promoText, promoHead, promoShape, promoOpt, promoField, listSafe, hdrRaw, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSanitize = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -1675,7 +1675,7 @@ async function discBranch(tab, S0, day) {
 // (2) "עריכה" בשורה הראשונה – לחיצה אחת, קריאת הצורה בלבד (בלי הערכים הנוכחיים), יציאה בלי ללחוץ.
 // בטופס: לא מקלידים, לא בוחרים אפשרות, לא לוחצים שום כפתור. יציאה = מעבר לכתובת הרשימה, ואם הטופס עדיין פתוח – טעינה מחדש של דף המבצעים.
 // לפני ואחרי כל טופס – מספר השורות ברשימה; שינוי (או רשימה שנעלמה) → alarm ועוצרים. רכיב שלא נמצא → not-found ועוצרים
-const prmRowsIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return { n: X.promoRows(document), h: location.hash, modal: !!X.promoModal(document) }; };
+const prmRowsIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return Object.assign(X.promoCount(document), { h: location.hash, modal: !!X.promoModal(document) }); };
 const prmAddIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.promoAdd(document); };
 const prmEditIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.promoEdit(document); };
 const prmFormIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.promoForm(document, {}); };
@@ -1689,22 +1689,24 @@ function idHash(h) {
 }
 async function promoForms(tab, hash) {
   const out = { form: null, edit: null, alarm: false };
-  const peek = async () => { await guardBo(tab); const r = await inIso(tab, prmRowsIn, [GUARD]).catch(() => null); if (r && r.wrong) throw wrongPage(); return r || { n: -1, h: '', modal: false }; };
+  const fault = (k) => !!(self.__cxTest && self.__cxTest.fault === k); // בדיקות בלבד (Playwright): תקלה מדומה אחרי הלחיצה
+  const peek = async () => { await guardBo(tab); const r = await inIso(tab, prmRowsIn, [GUARD]).catch(() => null); if (r && r.wrong) throw wrongPage(); return r || { n: -1, total: null, pager: false, h: '', modal: false }; };
   const onList = (r) => !r.modal && r.h === hash;
-  // מספר השורות – רק במסך הרשימה בלי חלון פתוח, אחרי שתי קריאות זהות (הטבלה סיימה להיטען); אחרת -1
+  // מספר השורות (והמספר הכולל אם מוצג) – רק במסך הרשימה בלי חלון פתוח, אחרי שתי קריאות זהות (הטבלה סיימה להיטען); אחרת n = -1
   const rows = async (ms) => {
     const end = Date.now() + (ms || 10e3);
     let last = null;
     for (;;) {
       const r = await peek();
-      const n = onList(r) && r.n >= 0 ? r.n : null;
-      if (n != null && n === last) return n;
-      last = n;
-      if (Date.now() > end) return n == null ? -1 : n;
+      const k = onList(r) && r.n >= 0 ? r.n + '|' + r.total : null;
+      if (k != null && k === last) return { n: r.n, total: r.total, pager: !!r.pager };
+      last = k;
+      if (Date.now() > end) return k == null ? { n: -1, total: null, pager: false } : { n: r.n, total: r.total, pager: !!r.pager };
       await sleep(700);
     }
   };
   const leave = async () => {
+    if (fault('leave')) throw P.err('timeout', 'test fault (leave)');
     await navTo(tab, hash, false, 2000);
     if (onList(await peek())) return 'nav';
     // הטופס עדיין פתוח (חלון על הרשימה / הכתובת לא השתנתה): טעינה מחדש של דף המבצעים – בלי ללחוץ
@@ -1720,50 +1722,67 @@ async function promoForms(tab, hash) {
     const rec = { st: 'ok' };
     // fresh: דרך #/ – הרשימה נטענת מחדש גם כשכבר היינו בה (ספירה מעודכנת)
     if (!(await navTo(tab, hash, true, 2000))) return Object.assign(rec, { st: 'not-found', what: 'list' });
-    const before = await rows(10e3);
-    rec.before = before;
-    if (before < 0) return Object.assign(rec, { st: 'not-found', what: 'list' });
+    const b0 = await rows(10e3);
+    rec.before = b0.n;
+    if (b0.n < 0) return Object.assign(rec, { st: 'not-found', what: 'list' });
+    if (b0.total != null) rec.totalBefore = b0.total;
+    else if (b0.pager || [10, 15, 20, 25, 30, 50, 100].includes(b0.n)) rec.countPartial = true; // עמוד מלא / מחלק עמודים בלי מספר כולל – שורה חדשה בעמוד אחר לא תיראה
     await guardBo(tab);
     const c = await inIso(tab, clickIn, [GUARD]).catch(() => null);
     if (c && c.wrong) throw wrongPage();
-    if (!c) {
-      // הסקריפט נכשל (אולי אחרי הלחיצה) – לא יודעים אם נלחץ: יוצאים בלי ללחוץ, סופרים, ועוצרים
-      rec.st = 'unknown'; rec.leave = await leave(); rec.after = rec.leave === 'stuck' ? -1 : await rows(10e3); rec.alarm = rec.after !== before;
-      return rec;
-    }
-    if (!c.found) return Object.assign(rec, { st: 'not-found', what: which });
-    rec.click = elOut(c.el);
-    if (!c.done) return Object.assign(rec, { st: 'refused', err: String(c.err || '').slice(0, 20) });
-    // הטופס: חלון עם שדות, או מסך אחר (הכתובת השתנתה) – עד 8 שניות, ועד 3 קריאות עד שיש שדות
-    let f = null;
-    for (const end = Date.now() + 8e3; ;) {
-      await sleep(800);
-      const r = await peek();
-      if (r.modal || r.h !== hash) {
-        for (let k = 0; k < 3; k++) {
-          await sleep(800); await guardBo(tab);
-          f = await inIso(tab, prmFormIn, [GUARD]).catch(() => null);
-          if (f && f.wrong) throw wrongPage();
-          if (f && (f.fields || []).length) break;
+    if (c && !c.found) return Object.assign(rec, { st: 'not-found', what: which });
+    if (c) { rec.click = elOut(c.el); if (!c.done) return Object.assign(rec, { st: 'refused', err: String(c.err || '').slice(0, 20) }); }
+    // מכאן ייתכן שנלחץ: הכול בתוך try/finally – תמיד יציאה בלי לחיצה וספירה חוזרת; תקלה כאן = אזעקה
+    let postErr = null;
+    try {
+      if (!c) rec.st = 'unknown'; // הסקריפט נכשל (אולי אחרי הלחיצה) – לא יודעים אם נלחץ
+      else {
+        // הטופס: חלון עם שדות, או מסך אחר (הכתובת השתנתה) – עד 8 שניות, ועד 3 קריאות עד שיש שדות
+        let f = null;
+        for (const end = Date.now() + 8e3; ;) {
+          await sleep(800);
+          const r = await peek();
+          if (r.modal || r.h !== hash) {
+            for (let k = 0; k < 3; k++) {
+              await sleep(800); await guardBo(tab);
+              f = await inIso(tab, prmFormIn, [GUARD]).catch(() => null);
+              if (f && f.wrong) throw wrongPage();
+              if (f && (f.fields || []).length) break;
+            }
+            break;
+          }
+          if (Date.now() > end) break;
         }
-        break;
+        if (fault('read')) throw P.err('timeout', 'test fault (read)');
+        // כותרות בעריכה – רק המילים המבניות שבתחילתן (שם המבצע לא יוצא); כפתורים / כותרות – בלי ספרה, %, ₪ או "שקל"
+        if (f) Object.assign(rec, { kind: f.kind === 'modal' ? 'modal' : 'route', hash: idHash(f.hash), heads: (f.heads || []).map((t) => S.promoHead(t, which === 'edit')), fields: (f.fields || []).map(S.promoField), btns: (f.btns || []).map(S.promoText) });
+        else rec.st = 'no-form';
       }
-      if (Date.now() > end) break;
+    } catch (e) {
+      postErr = e; rec.st = 'err'; rec.err = { code: e.code || 'fail', msg: String(e.message || '').slice(0, 120) };
+    } finally {
+      try {
+        rec.leave = await leave();
+        const a = rec.leave === 'stuck' ? { n: -1, total: null } : await rows(10e3);
+        rec.after = a.n;
+        if (a.total != null) rec.totalAfter = a.total;
+      } catch (e) {
+        rec.leave = 'err'; rec.after = -1; rec.leaveErr = String(e.code || 'fail').slice(0, 30);
+        if (e.code === 'wrong-page' && !postErr) postErr = e;
+      }
     }
-    if (f) Object.assign(rec, { kind: f.kind === 'modal' ? 'modal' : 'route', hash: idHash(f.hash), heads: (f.heads || []).map(S.promoText), fields: (f.fields || []).map(S.promoField), btns: (f.btns || []).map(S.promoText) });
-    else rec.st = 'no-form';
-    rec.leave = await leave();
-    rec.after = rec.leave === 'stuck' ? -1 : await rows(10e3);
-    rec.alarm = rec.after !== before;
+    rec.alarm = rec.after !== rec.before || (rec.totalBefore != null && rec.totalAfter !== rec.totalBefore) || ['unknown', 'err'].includes(rec.st) || ['stuck', 'err'].includes(rec.leave);
+    if (postErr && postErr.code === 'wrong-page') throw postErr;
     return rec;
   };
   try {
     out.form = await one('add', prmAddIn);
     out.alarm = !!out.form.alarm;
-    if (out.alarm || !['ok', 'no-form'].includes(out.form.st) || out.form.leave === 'stuck') { out.edit = { st: 'stopped' }; return out; }
+    if (out.alarm || !['ok', 'no-form'].includes(out.form.st)) { out.edit = { st: 'stopped' }; return out; }
     out.edit = await one('edit', prmEditIn);
-    out.alarm = out.alarm || !!out.edit.alarm;
+    out.alarm = !!out.edit.alarm;
   } catch (e) {
+    // תקלה לפני לחיצה (מעבר מסך, ספירה) – בלי אזעקה, עוצרים
     if (e.code === 'wrong-page') throw e;
     const err = { code: e.code || 'fail', msg: String(e.message || '').slice(0, 120) };
     if (!out.form) out.form = { st: 'err', err }; else if (!out.edit) out.edit = { st: 'err', err };
@@ -1916,7 +1935,8 @@ async function runDisc() {
     if ((S0.disc || []).some((p) => p.form)) {
       const pf = promoAt ? await promoForms(tab, promoAt) : { form: { st: 'not-found', what: 'list' }, edit: { st: 'stopped' }, alarm: false };
       rep.promoForm = pf.form; rep.promoEdit = pf.edit;
-      if (pf.alarm) rep.promoAlarm = true;
+      // תיקון בודק 4: אזעקה (השורות השתנו / תקלה אחרי לחיצה / לא יצאנו מהטופס) – עוצרים את ההיכרות (בלי discBranch), discSt 'promo-alarm'
+      if (pf.alarm) { rep.promoAlarm = true; rep.ok = false; throw P.err('promo-alarm'); }
     }
     // 0.1.13: לקוחות הקפה בנחל לכיש (החלפת סניף רק כאן – אחרי כל הדפים ואחרי יומן הרשת, כי כספית טוענת את הדף מחדש; לא בדפי pay), וחזרה ליהודה הנשיא
     if (S0.discBranch) { brUsed = true; rep.brDisc = await discBranch(tab, S0, day); }
@@ -1934,7 +1954,7 @@ async function runDisc() {
   }
   const clean = S.clean(rep);
   const out = { at: Date.now(), size: S.size(clean), rep: clean };
-  await set({ disc: out, discSt: { st: rep.ok ? 'ok' : 'fail', at: Date.now(), code: rep.err && rep.err.code } });
+  await set({ disc: out, discSt: { st: rep.ok ? 'ok' : rep.promoAlarm ? 'promo-alarm' : 'fail', at: Date.now(), code: rep.err && rep.err.code } });
   return { ok: !!rep.ok, code: rep.err && rep.err.code };
 }
 

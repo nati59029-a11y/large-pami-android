@@ -580,3 +580,19 @@ document.addEventListener('keydown',(e)=>{if(e.key!=='Escape')ev.push('key')},tr
   const X = require('../src/lib/selectors.js');
   assert.equal(X.dateFmt('1/2/26'), 'dd/mm/yy'); assert.equal(X.dateFmt('2026-11-30 10:00'), 'yyyy-mm-dd HH:MM'); assert.equal(X.dateFmt('13.90'), null); assert.equal(X.dateFmt('קוקה'), null);
 });
+
+test('תיקוני בודק 0.1.28 (סבב 1): promoForm – תיבת סימון / רדיו בלי filled; כפתור עם form= / type=submit לא נלחץ; ספירה – מספר כולל ומחלק עמודים', async () => {
+  const H = (body) => page.setContent('<!doctype html><html dir="rtl"><body>' + body + '<script>window.ev=[];document.addEventListener("click",(e)=>ev.push(e.target.id||e.target.tagName),true)</script></body></html>').then(() => page.addScriptTag({ content: SRC }));
+  await H('<div id="app"><h3>עריכת מבצע</h3><div class="form-group"><input type="checkbox" id="a" checked><label for="a">פעיל</label></div><label><input type="radio" name="r" checked> כל הימים</label><input id="q" value="3"></div>');
+  const r = await page.evaluate(() => CxSel.promoForm(document, {}));
+  assert.deepEqual(r.fields.map((f) => [f.kind, f.filled]), [['checkbox', undefined], ['radio', undefined], ['text', true]]);
+  await H('<form id="f1"></form><button id="b1" form="f1" type="button">הוסף מבצע</button>');
+  let c = await page.evaluate(() => CxSel.promoAdd(document)); assert.deepEqual([c.done, c.err], [false, 'submit']);
+  await H('<button id="b2" type="submit">הוסף מבצע</button>');
+  c = await page.evaluate(() => CxSel.promoAdd(document)); assert.deepEqual([c.done, c.err], [false, 'submit']);
+  assert.deepEqual(await page.evaluate(() => ev), []);
+  await H('<table><tbody><tr><td>1</td></tr><tr><td>2</td></tr></tbody></table><div class="pagination"><span>מציג 1-2 מתוך 37</span></div>');
+  assert.deepEqual(await page.evaluate(() => CxSel.promoCount(document)), { n: 2, total: 37, pager: true });
+  await H('<table><tbody><tr><td>1</td></tr></tbody></table>');
+  assert.deepEqual(await page.evaluate(() => CxSel.promoCount(document)), { n: 1, total: null, pager: false });
+});
