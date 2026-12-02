@@ -900,11 +900,12 @@ async function secChat(request) {
   if (reply === null) {
     // 29.11.2026 (גיטי ↔ מייל): כלי המייל – רק מנהל בלי הגבלת סניפים, המתג mailChat (מנהל־על, ברירת מחדל כבוי) ותיבת מייל מחוברת
     mailOn = !brLimited && cfg.mailChat === true && Object.values((require('./secretary-google')._core.mailCfgOf(await db.doc('sec_cfg/mail').get()) || {}).boxes || {}).some((b) => b && b.st === 'ok');
-    offered = ST.toolsFor('app', { pay: payOn, emp: cfg.emp === true, brLimited, sens: sensOn, notes: !!notes, pend: !!pend, mail: mailOn });
+    offered = ST.toolsFor('app', Object.assign({ pay: payOn, emp: cfg.emp === true, brLimited, sens: sensOn, notes: !!notes, pend: !!pend, mail: mailOn }, agent ? { agent, feat: (who.biz && who.biz.features) || {} } : {})); // 2.12.2026 (גיטי כסוכנת, שלב 2): agent + תוספות העסק – רק כשהדגל דלוק (כבוי = בדיוק כמו קודם)
     const ctx = { now, fin, finFrom, mirrorAt, finOff: !cfg.mirror, pay, threshold: cfg.cfTh, nr: cfg.nr, uid: who.uid, we: me.we === 'accept' ? 'accept' : 'warn', cards, notes, feat: (who.biz && who.biz.features) || {}, grpOn: GRP.grpOn(who) }; // feat: תוספות העסק (sec-biz-tools בודק בהפעלה); grpOn – קבוצות פנימיות (getGroupMessages)
     // גיטי ↔ מייל: מי שואל (who), הטקסט של בעל העסק עצמו בתור הזה (userText – לבדיקת כוונה), והמיילים שהוצגו בשיחה (mailSeen; mailNew – נשמרים ב-am.mref)
     Object.assign(ctx, { who: { uid: who.uid, bizId: who.bizId, superadmin: who.superadmin === true }, userText: text, mailOn, mailSeen: new Set(), mailNew });
     Object.assign(ctx, { attNew, attFiles, attSeen: new Set(), brLimited }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
+    ctx.agent = agent; // 2.12.2026 (גיטי כסוכנת, שלב 2): מודולי הסוכנת (lib/sec-agent-tools.js) בודקים שוב את הדגל בהפעלה
     ctx.noFeature = async (what) => {
       await pRef.set({ pq: (what || text).slice(0, SS.TXT_MAX), pqT: now, pqUntil: now + SS.PEND_KEEP });
       noexSaid = true;

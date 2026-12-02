@@ -248,7 +248,7 @@ ACT.oxPvOk=el=>{const id=el.dataset.id,P=pvP(el),o=ordOf(id);if(!P||P.dirty||!o)
  ask(`להפיק חשבונית מס על ${ilsA(P.r.gross)} ולשלוח ללקוח? ההזמנה תעבור ל"ממתין למשלוח".`,async()=>{P.busy=1;rerender();
   try{const r=await fnCall('orderPickFin',Object.assign({id,sig:P.r.sig},P.sent||{}));delete PV[id];
    const s=(r.ar&&r.ar.sent)||[],ok=s.some(x=>x.ok);toast(`חשבונית מס #${r.ar&&r.ar.no}${r.ar&&r.ar.draft?' (טיוטה)':''} הופקה · ${s.length?(ok?'נשלחה ללקוח':'לא נשלחה – אפשר לשלוח מכרטיס הלקוח'):'ללקוח אין ערוץ שליחה – שלחו מכרטיס הלקוח'}`);
-   await after(id);if(cur().v==='oxInvPv'){NAV.pop();render(0)}
+   await after(id);{const i=NAV.findIndex(n=>n.v==='ox');if(i>=0){NAV.length=i+1;render(0)}else go('ox')}
    const ms=r.miss||[],ph=String((o.cust||{}).phone||'').replace(/\D/g,'');
    if(ms.length&&ph)dlg(`<h3>הודעה ללקוח על החוסר</h3><p class="note">החשבונית במייל כוללת את רשימת החוסרים. אפשר לשלוח גם בווטסאפ:</p><a class="btn w" style="display:flex;align-items:center;justify-content:center;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${esc(ph.replace(/^0/,'972'))}?text=${encodeURIComponent('שלום, בהזמנה #'+o.no+' חסרו המוצרים הבאים ולא חויבו: '+ms.map(m=>m.n+(m.qty?' × '+n3(m.qty):'')).join(', '))}">שלח בווטסאפ</a><button type="button" class="btn g w" style="margin-top:8px" data-a="closeDlg">סגור</button>`)}
   catch(e){P.busy=0;P.err=e&&e.message||'ההפקה נכשלה';if(e&&e.reason==='pv-stale'){delete PV[id];pvLoad(id)}else rerender();err(e)}},'כן, הפק')};

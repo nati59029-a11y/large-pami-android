@@ -58,9 +58,10 @@ function invH(o){if(!live()||o.status==='cancel')return '';const v=o.inv&&o.inv.
   <button class="btn g w" style="margin-top:8px" data-a="arCr" data-id="${esc(v.id)}">זיכוי</button></div>`}
 {const f=V.oxOrd;if(f)V.oxOrd=id=>{const r=f(id);try{if(!r||!r.h||!on()||R.cfg===undefined)return r;const o=ordOf(id);if(!o)return r;const h=invH(o);if(!h)return r;
  const i=r.h.indexOf('<div class="sec"><h3>תשלום</h3>'),j=r.h.indexOf('<div class="sec"><h3>היסטוריה</h3>'),k=i>=0?i:j;r.h=k>=0?r.h.slice(0,k)+h+r.h.slice(k):r.h+h}catch(e){}return r}}
+const toOx=()=>{closeDlg();const i=NAV.findIndex(n=>n.v==='ox');if(i>=0){NAV.length=i+1;render(0)}else go('ox')};
 async function issue(id,x,el){const o=ordOf(id);if(el)el.disabled=true;
  try{const r=await fnCall('arIssue',Object.assign({reqId:rid(),ord:id},BILL?{billTo:BILL}:{},x||{}));BILL=null;if(o)o.inv={id:r.id,no:r.no,t:r.t,draft:r.draft};
-  toast(`${TN[r.t]} #${r.no} הופקה${r.draft?' (טיוטה)':''}${(r.sent||[]).length?' · נשלחה ללקוח':''}`);closeDlg();redraw('oxOrd')}
+  toast(`${TN[r.t]} #${r.no} הופקה${r.draft?' (טיוטה)':''}${(r.sent||[]).length?' · נשלחה ללקוח':''}`);toOx()}
  catch(e){if(el)el.disabled=false;const rs=reasonOf(e);if(rs!=='need-vm'&&rs!=='need-alloc')BILL=null;
   if(rs==='need-vm')return dlg(`<h3>הזמנה ישנה: המחירים בה –</h3><div class="row"><button class="btn grow" data-a="arIssX" data-id="${esc(id)}" data-vm="inc">כוללים מע"מ</button><button class="btn g grow" data-a="arIssX" data-id="${esc(id)}" data-vm="ex">לפני מע"מ</button></div><button class="btn g w" style="margin-top:8px" data-a="closeDlg">ביטול</button>`);
   if(rs==='need-alloc')return dlg(`<h3>מספר הקצאה</h3><p class="note">לחשבונית ללקוח עסקי בסכום הזה נדרש מספר הקצאה מרשות המסים (לא מאומת – לבדיקה עם רואה החשבון).</p><form data-f="arAllocF"><input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="vm" value="${esc((x&&x.vm)||'')}">

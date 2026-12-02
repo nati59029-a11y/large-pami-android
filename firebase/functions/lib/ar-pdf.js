@@ -255,7 +255,7 @@ async function render(docIn, opts) {
   // --- טבלה ---
   // עמודות מימין לשמאל. מסמך עם שורות: # | תיאור | כמות | מחיר ליח׳ | סה״כ
   const cols = hasTable ? tableCols(doc.table, W) : [
-    { h: '#', w: 26 }, { h: 'תיאור', w: W - 26 - 60 - 85 - 90 }, { h: 'כמות', w: 60, num: true }, { h: k.vm === 'ex' ? 'מחיר ליח׳ (לפני מע״מ)' : 'מחיר ליח׳ (כולל מע״מ)', w: 85, num: true }, { h: 'סה״כ', w: 90, num: true },
+    { h: '#', w: 26 }, { h: 'תיאור', w: W - 26 - 60 - 85 - 90 }, { h: 'כמות', w: 60, num: true }, { h: k.vm === 'ex' ? 'מחיר ליח׳' : 'מחיר ליח׳ (כולל מע״מ)', w: 85, num: true }, { h: 'סה״כ', w: 90, num: true },
   ];
   const head = () => {
     pdf.rect(L, y, W, 20).fill(COL.head);
