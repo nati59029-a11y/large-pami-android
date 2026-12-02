@@ -25,6 +25,8 @@ const WA_WAIT = ['no-wa', 'no-link', 'no-tpl', 'no-token', 'no-phone', 'stopped'
 //     החיבור פג (invalid_grant) → gm.st='expired' (פעם אחת) + התראה לכל המנהלים + נפילה ל-SMTP הכללי.
 //     שגיאה אחרת של Gmail → נפילה ל-SMTP. בלי Gmail → SMTP.
 //   - SMTP: nodemailer, אותם סודות כמו מייל ההזמנה (MAIL_USER / MAIL_APP_PASSWORD, MAIL_HOST/PORT/FROM), בלי קובץ מצורף.
+//   - חריג (2.12.2026): o.pdf (Buffer, נבדק ב-spSend) בדו"ח (rep) – PDF אחד מצורף, "דוח-<שם הלקוח>.pdf", ב-Gmail (multipart/mixed, בלי HTML) וב-SMTP.
+//     הקובץ לא נשמר ולא נרשם (spm בלי תוכן, כמו תמיד).
 //     From = שם העסק + כתובת המערכת; Reply-To = כתובת ה-Gmail שחוברה, או אימייל העסק (spcfg/main.biz.email).
 //     ar-send.js ו-invite-mail.js לא משתנים (רק קריאה ל-headerSafe / smtpOk / secretsOk / esc).
 //   - הגבלת קצב: spMailRate/b-<bizId> (בשורש, שרת בלבד) – 30 לשעה, 200 ליום לעסק. גם מייל הבדיקה נספר.
@@ -198,16 +200,16 @@ function plText(cfgD, name, t, dPct) {
   const types = M.types, items = M.items;
   const d = Math.min(100, Math.max(0, Number(dPct) || 0)) / 100;
   const ks = t && types[t] ? [t] : Object.keys(types);
-  let s = `שלום ${name},\nמחירון מיוחד עבורך` + (d > 0 ? `\nהנחה מיוחדת: ${Math.round(d * 100)}%` : '') + '\n(המחירים לפני מע״מ)';
+  let s = `שלום ${name},\nמחירון מיוחד עבורך` + (d > 0 ? `\nהנחה מיוחדת: ${Math.round(d * 100)}%` : '') + '';
   ks.forEach((x) => {
     const P = types[x], pr = P.price * (1 - d);
-    s += `\n\n${icOf(x, P)} ${P.n} – ${sh(pr)}${d > 0 ? ` (במקום ${sh(P.price)})` : ''} · ${sh(pr * (1 + C.VAT))} כולל מע״מ\n` + rateRows(P, d).map(([a, b]) => `• ${a}: ${b}`).join('\n') + `\n• תוקף ${C.YEARS} שנים · עד ${P.pay || 1} תשלומים`;
+    s += `\n\n${icOf(x, P)} ${P.n} – ${sh(pr)}${d > 0 ? ` (במקום ${sh(P.price)})` : ''}\n` + rateRows(P, d).map(([a, b]) => `• ${a}: ${b}`).join('\n') + `\n• תוקף ${C.YEARS} שנים · עד ${P.pay || 1} תשלומים`;
     const L = items.filter((i) => i.pk === x);
     if (L.length) s += '\nמוצרים נוספים:\n' + L.map((i) => `• ${i.name}: ${C.itStr(i, d)}`).join('\n');
   });
   const g = items.filter((i) => !i.pk);
   if (g.length) s += '\n\nתוספות לכל החבילות:\n' + g.map((i) => `• ${i.name}: ${C.itStr(i, d)}`).join('\n');
-  const line = ks.map((x) => `${types[x].n} – ${sh(types[x].price * (1 - d))}`).join(' · ') + (d > 0 ? ` (הנחה ${Math.round(d * 100)}%)` : '') + ' + מע״מ';
+  const line = ks.map((x) => `${types[x].n} – ${sh(types[x].price * (1 - d))}`).join(' · ') + (d > 0 ? ` (הנחה ${Math.round(d * 100)}%)` : '');
   return { text: s, line };
 }
 // טוען את הנתונים ובונה { cust, subj, body, vals, fromName, replyTo } – בלי בדיקת ערוץ/נמען (mailTo / sp-wa בודקים) – או { why } כשאין מה לשלוח.
@@ -319,7 +321,8 @@ async function viaGmail(db, bizId, gm, msg, now) {
     if (!tok || typeof tok.rt !== 'string') return { ok: false, why: 'gmail-none' };
     const u = G.urls(), cfg = G.oauthCfg();
     const at = await G.refresh(u, cfg, tok.rt);
-    await G.client(u, at).send(G.mime({ to: msg.to, subj: msg.subj, text: msg.text, html: htmlOf(msg.text), from: gm.addr, fromName: msg.fromName }));
+    // עם צרופה – טקסט בלבד (G.mime לא משלב צרופה ו-HTML)
+    await G.client(u, at).send(G.mime(Object.assign({ to: msg.to, subj: msg.subj, text: msg.text, from: gm.addr, fromName: msg.fromName }, msg.att ? { att: [msg.att] } : { html: htmlOf(msg.text) })));
     return { ok: true };
   } catch (e) {
     const r = (e && e.details && typeof e.details.reason === 'string' && e.details.reason) || 'err';
@@ -338,6 +341,7 @@ async function viaSmtp(msg, replyTo) {
   if (!smtp) return { ok: false, why: 'no-smtp' };
   const mail = { from: { name: IM.headerSafe(msg.fromName), address: smtp.from }, to: msg.to, subject: IM.headerSafe(msg.subj), text: msg.text, html: htmlOf(msg.text) };
   if (replyTo) mail.replyTo = replyTo;
+  if (msg.att) mail.attachments = [{ filename: msg.att.fn, content: msg.att.buf, contentType: 'application/pdf' }];
   try {
     const tr = D.transport({ host: smtp.host, port: smtp.port, secure: smtp.secure, requireTLS: !smtp.secure, auth: { user: sec.user, pass: sec.pass }, connectionTimeout: 15000, greetingTimeout: 10000, socketTimeout: 30000, logger: false, debug: false });
     await tr.sendMail(mail);
@@ -375,14 +379,15 @@ async function mailOne(db, o, cfgD, msg, now) {
   const mt = mailTo(msg.cust);
   if (mt.why) return { ok: false, via: '', why: mt.why, none: true };
   if (!(await takeRate(o.bizId, now))) return { ok: false, via: '', why: 'rate', to: mt.to };
-  const r = await sendMsg(db, o.bizId, cfgD, { to: mt.to, subj: msg.subj, text: mailText(msg.body), fromName: msg.fromName, replyTo: msg.replyTo }, now);
+  const att = o.kind === 'rep' && Buffer.isBuffer(o.pdf) ? { fn: G.attFn('דוח-' + String(msg.cust.n || '').replace(/[\r\n]+/g, ' ').slice(0, 80), 'application/pdf'), mime: 'application/pdf', buf: o.pdf } : null;
+  const r = await sendMsg(db, o.bizId, cfgD, Object.assign({ to: mt.to, subj: msg.subj, text: mailText(msg.body), fromName: msg.fromName, replyTo: msg.replyTo }, att ? { att } : {}), now);
   return { ok: r.ok, via: r.via, why: r.why, to: mt.to };
 }
 const waOne = (db, o, cfgD, msg, now) => {
   const D = deps();
   return WA.viaWa(db, { kind: o.kind, ph: msg.cust.ph, vals: msg.vals, cfgD, auto: o.auto !== false, by: o.by || '', now, token: D.waToken(), send: D.waSend });
 };
-// o = { bizId, kind, l? | p? | c?, mid, by, now, days?, ch?:'mail', auto?:bool (ברירת מחדל true – "עצור הכל" של ווצאפ חל), t?, d? (מחירון) }
+// o = { bizId, kind, l? | p? | c?, mid, by, now, days?, ch?:'mail', auto?:bool (ברירת מחדל true – "עצור הכל" של ווצאפ חל), t?, d? (מחירון), pdf?:Buffer (rep בלבד) }
 // מייל בלבד → { st:'sent', via } / { st:'fail', via, why } / { st:'none', why } / { st:'dup' } – בדיוק כמו קודם.
 // עם ווצאפ → { st, via ('wa' | 'gmail' | 'smtp' | 'wa+gmail' …), why?, wa:{ ok, why? }, mail?:{ ok, via?, why? }, fb?:true (גיבוי למייל) }
 async function deliver(db, o) {

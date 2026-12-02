@@ -105,7 +105,7 @@ function what(l) {
   if (l.k === 'void') return 'ביטול הדפסה';
   if (l.k === 'load') return 'רכישת כרטיסייה' + (l.tn ? ' – ' + l.tn : '');
   if (l.k === 'exp') return 'היתרה נמחקה בתום התוקף';
-  if (l.k === 'adj') return l.to ? 'הכרטיסייה הועברה אליך' : 'עדכון יתרה';
+  if (l.k === 'adj') return l.to ? 'הכרטיסייה הועברה אליך' : l.start && !l.amt ? 'עדכון תאריך הרכישה' : 'עדכון יתרה';
   return '';
 }
 
@@ -191,7 +191,7 @@ ${d.logs.map((l) => `<tr><td class="n">${esc(atDay(l.at))}</td><td>${esc(l.w)}</
 <p class="sub">שלום ${esc(d.n)} – כאן אפשר לראות את הכרטיסיות שלך ואת הפעולות האחרונות.</p>${stats}
 <h2>הכרטיסיות שלי</h2>${packs}${wp}
 <div class="card"><h2>פעולות אחרונות</h2>${logs}</div>
-<footer>מעודכן ל-${esc(dmy(d.today))}. הקישור אישי – אין להעביר אותו לאחרים. הסכומים לפני מע״מ.</footer></main></body></html>`;
+<footer>מעודכן ל-${esc(dmy(d.today))}. הקישור אישי – אין להעביר אותו לאחרים.</footer></main></body></html>`;
 }
 
 const NF = 'not found';

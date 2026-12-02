@@ -198,3 +198,72 @@ describe('נפילה ל-SMTP וחיבור שפג', () => {
     for (const k of E.allTokens()) assert.ok(!all.includes(k));
   });
 });
+
+// 2.12.2026: דו"ח מהמחשב – spSend { kind:'rep', ch:'mail', pdf } – PDF אחד מצורף, נמען רק מהכרטיס, הקובץ לא נשמר
+describe('spSend – דו"ח עם PDF מצורף', () => {
+  const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(3000, 0x41), Buffer.from('\n%%EOF\n')]);
+  const b64 = PDF.toString('base64');
+  const rep = (c, o, uid) => gcall('spSend', uid || EMP, Object.assign({ kind: 'rep', c, ch: 'mail', reqId: rid(), pdf: b64 }, o || {}));
+
+  it('Gmail: נשלח ללקוח מהכרטיס, MIME עם צרופת PDF בשם "דוח-<שם>.pdf"; ביומן אין את הקובץ', async () => {
+    await connect(MGR);
+    const pk = await sell();
+    const r = await rep(pk.c);
+    assert.deepEqual(r.r, { ok: true, st: 'sent', via: 'gmail' });
+    assert.equal(GO.state.sent.length, 1);
+    const raw = E.rawOf(GO.state.sent[0]);
+    assert.match(raw, /^To: cust@client\.example$/m);
+    assert.match(raw, /multipart\/mixed/);
+    assert.match(raw, /^Content-Type: application\/pdf; name="=\?UTF-8\?B\?/m);
+    assert.ok(raw.includes("filename*=UTF-8''" + encodeURIComponent('דוח-רינה כהן.pdf')), 'שם הקובץ');
+    assert.ok(raw.replace(/\n/g, '').includes(b64), 'תוכן הקובץ');
+    const all = JSON.stringify(await coll(`b/${A}/spm`));
+    assert.ok(!all.includes(b64.slice(0, 40)), 'הקובץ לא נשמר ביומן');
+  });
+
+  it('SMTP (בלי Gmail): הצרופה עוברת ל-nodemailer', async () => {
+    const pk = await sell();
+    const r = await rep(pk.c);
+    assert.deepEqual(r.r, { ok: true, st: 'sent', via: 'smtp' });
+    const m = X.SENT[0];
+    assert.equal(m.to, CUST);
+    assert.equal(m.attachments.length, 1);
+    assert.deepEqual([m.attachments[0].filename, m.attachments[0].contentType], ['דוח-רינה כהן.pdf', 'application/pdf']);
+    assert.ok(Buffer.isBuffer(m.attachments[0].content) && m.attachments[0].content.equals(PDF));
+  });
+
+  it('Gmail נופל ל-SMTP: הצרופה נשמרת', async () => {
+    await connect(MGR);
+    const pk = await sell();
+    GO.state.mode.expired = true;
+    const r = await rep(pk.c);
+    assert.deepEqual(r.r, { ok: true, st: 'sent', via: 'smtp' });
+    assert.ok(X.SENT[0].attachments[0].content.equals(PDF));
+  });
+
+  it('נדחה: לא PDF, base64 לא תקין, גדול מדי, סוג אחר, בלי ch:mail / op:text; שום דבר לא נשלח', async () => {
+    const pk = await sell();
+    const u = await print(pk.p);
+    assert.equal((await rep(pk.c, { pdf: Buffer.from('hello world, not a pdf').toString('base64') })).reason, 'bad-pdf');
+    assert.equal((await rep(pk.c, { pdf: 'abc$%^==' })).reason, 'bad-pdf');
+    assert.equal((await rep(pk.c, { pdf: '' })).reason, 'bad-pdf');
+    assert.equal((await rep(pk.c, { pdf: 123 })).reason, 'bad-pdf');
+    const big = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(4 * 1024 * 1024, 0x41)]).toString('base64');
+    assert.equal((await rep(pk.c, { pdf: big })).reason, 'pdf-big');
+    assert.equal((await gcall('spSend', EMP, { kind: 'use', l: u.r.id, ch: 'mail', reqId: rid(), pdf: b64 })).reason, 'bad-input');
+    assert.equal((await gcall('spSend', MGR, { kind: 'pl', c: pk.c, ch: 'mail', reqId: rid(), pdf: b64 })).reason, 'bad-input');
+    assert.equal((await gcall('spSend', EMP, { kind: 'rep', c: pk.c, reqId: rid(), pdf: b64 })).reason, 'bad-input', 'בלי ch:mail');
+    assert.equal((await gcall('spSend', EMP, { kind: 'rep', c: pk.c, op: 'text', pdf: b64 })).reason, 'bad-input');
+    assert.equal(GO.state.sent.length + X.SENT.length, 0);
+  });
+
+  it('ללקוח אין מייל – none/no-addr; עסק אחר / בלי הרשאה – לא נשלח', async () => {
+    const pk = await sell({ cust: { n: 'בלי מייל', ph: '050-1111111' } });
+    assert.deepEqual((await rep(pk.c)).r, { ok: true, st: 'none', why: 'no-addr' });
+    const pk2 = await sell();
+    const o = await rep(pk2.c, {}, MB);
+    assert.ok(!o.ok || o.r.st !== 'sent', JSON.stringify(o));
+    assert.equal((await rep(pk2.c, {}, E.NOS)).ok, false);
+    assert.equal(GO.state.sent.length + X.SENT.length, 0);
+  });
+});

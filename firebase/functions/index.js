@@ -442,5 +442,5 @@ Object.assign(exports, require('./sp'));
 Object.assign(exports, require('./sp-google'));
 // ספיישל פרינט שלב 5 (29.11.2026): spCard – אזור אישי ללקוח (קישור עם אסימון, us-central1 בלבד); spLink – ניהול הקישורים (מנהל). sp-card.js
 Object.assign(exports, require('./sp-card'));
-// ספיישל פרינט שלבים 6+8 (29.11.2026): spDaily – מחיקת יתרה בתום תוקף ותזכורות מייל (כל יום 08:00, us-central1 בלבד); spRestore – שחזור מגיבוי (מנהל, יוצר רק חסרים). sp-ops.js
+// ספיישל פרינט שלבים 6+8 (29.11.2026): spDaily – מחיקת יתרה בתום תוקף ותזכורות מייל (כל יום 08:00, us-central1 בלבד); spRestore – שחזור מגיבוי (מנהל, יוצר רק חסרים); spLogo (2.12) – לוגו העסק (מנהל). sp-ops.js
 Object.assign(exports, require('./sp-ops'));

@@ -18,6 +18,8 @@
 const { HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const logger = require('firebase-functions/logger');
+const { getFirestore } = require('firebase-admin/firestore');
+const { getStorage } = require('firebase-admin/storage');
 const { onCall, LEGACY_REGION } = require('./lib/region');
 const { inputObject } = require('./lib/roles');
 const T = require('./lib/tenant');
@@ -126,11 +128,11 @@ const ITS = (v) => Array.isArray(v) && v.length <= 30 && v.every((x) => x && typ
   && Object.keys(x).every((k) => ['id', 'name', 'iq'].includes(k)) && ID(x.id) && S(60)(x.name) && (x.iq === undefined || INT(x.iq)));
 const MAX_BAL = 1e9; // אגורות (10 מיליון ₪) – תקרה לשחזור
 const SCHEMA = {
-  spc: { req: ['n'], f: { n: S(80), ph: S(20), em: S(200), noMail: BOOL, ch: (v) => ['mail', 'wa', 'both', 'none'].includes(v), at: INT, by: S(128), ut: INT, uby: S(128), off: BOOL, offAt: INT, offBy: S(128), imp: S(64) } },
+  spc: { req: ['n'], f: { n: S(80), ph: S(20), em: S(200), noMail: BOOL, ch: (v) => ['mail', 'wa', 'both', 'none'].includes(v), at: INT, by: S(128), ut: INT, uby: S(128), off: BOOL, offAt: INT, offBy: S(128), offB: S(70), unAt: INT, unBy: S(128), imp: S(64) } },
   spp: { req: ['c', 't', 'exp', 'bal'], f: { c: ID, t: S(30), tn: S(60), start: DAY, exp: DAY, price: INT, bal: INT, pay: INT, nt: NT, at: INT, by: S(128), ut: INT, owners: OWN, imp: S(64), wiped: INT, wipedOn: DAY } },
   spl: { req: ['p', 'c', 'k'], f: { p: ID, c: ID, k: (v) => ['use', 'load', 'void', 'adj', 'imp', 'exp'].includes(v), amt: INT, bal: INT, at: INT, by: S(128), reqId: S(80), note: S(200),
     size: S(4), mode: S(2), paper: S(20), pn: S(60), pq: INT, items: ITS, qty: INT, cost: INT, act: S(100), actName: S(60), item: S(100), itemName: S(60), iq: INT, void: BOOL, voidAt: INT, voidBy: S(128), voidId: S(100),
-    of: S(100), from: S(100), to: S(100), tn: S(60), exp: S(10), wiped: INT, imp: S(64), added: INT, made: INT, skipped: INT, errN: INT } },
+    of: S(100), from: S(100), to: S(100), tn: S(60), exp: S(10), start: S(10), start0: S(10), exp0: S(10), wiped: INT, imp: S(64), added: INT, made: INT, skipped: INT, errN: INT } },
 };
 // מסמך אחד → אובייקט נקי או null
 function cleanDoc(kind, id, d) {
@@ -197,10 +199,51 @@ async function spRestore(request) {
 const wrap = (fn) => T.scoped(async (request) => {
   try { return await fn(request); } catch (e) {
     if (e instanceof HttpsError) throw e;
-    logger.error('sp: spRestore failed', { name: e && e.name, code: e && e.code });
+    logger.error('sp: spRestore/spLogo failed', { name: e && e.name, code: e && e.code });
     throw new HttpsError('internal', 'שגיאה בפעולה. נסו שוב.', { reason: 'internal' });
   }
 });
 exports.spRestore = onCall(wrap((r) => spRestore(r)));
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { runAll, runBiz, dueOf, cleanDoc, cleanCfg, FAIL_MAX, call: { spRestore: () => wrap((r) => spRestore(r)) } } });
+// ---------------------------------------------------------------------------------
+// spLogo (2.12.2026, בקשת בעל העסק): לוגו העסק מתוך אפליקציית ספיישל פרינט – מנהל בעסק עם התוספת sp (השער של sp.js).
+// אותו מנגנון של מסך "מיתוג": הקובץ ב-Storage בנתיב b/{bizId}/brand/logo, ו-b/{bizId}.brand.logoPath. שם התצוגה, הצבעים והערכה לא משתנים.
+// הכתיבה רק כאן (Admin) – כללי Storage לא השתנו (שם רק מנהל־על כותב). נרשם ב-audit של העסק.
+//   { op:'set', type:'image/png'|'image/jpeg'|'image/webp', img:<base64> } (עד 1MB, נבדקת חתימת הקובץ) | { op:'clear' } (הלוגו לא מוצג; הקובץ לא נמחק)
+// ---------------------------------------------------------------------------------
+const LOGO_MAX = 1024 * 1024;
+const LOGO_SIG = { 'image/png': (b) => b.length > 8 && b.readUInt32BE(0) === 0x89504e47, 'image/jpeg': (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/webp': (b) => b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' };
+async function spLogo(request, o) {
+  const { who } = await sp().gate(request, { mgr: true });
+  const input = inputObject(request);
+  for (const k of Object.keys(input)) if (!['op', 'type', 'img'].includes(k)) throw bad('bad-input', 'שדה לא מוכר: ' + String(k).slice(0, 20));
+  const bizId = who.bizId, lp = `b/${bizId}/brand/logo`;
+  let logoPath;
+  if (input.op === 'set') {
+    const type = input.type;
+    if (!LOGO_SIG[type]) throw bad('bad-logo', 'הלוגו חייב להיות תמונה מסוג PNG, JPEG או WEBP');
+    if (typeof input.img !== 'string' || input.img.length > Math.ceil(LOGO_MAX / 3) * 4 + 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(input.img)) throw bad('bad-logo', 'הלוגו לא תקין או גדול מ-1MB');
+    const buf = Buffer.from(input.img, 'base64');
+    if (!buf.length || buf.length > LOGO_MAX || !LOGO_SIG[type](buf)) throw bad('bad-logo', 'הלוגו לא תקין או גדול מ-1MB');
+    const bucket = o && o.bucket ? getStorage().bucket(o.bucket) : getStorage().bucket();
+    await bucket.file(lp).save(buf, { contentType: type, resumable: false });
+    logoPath = lp;
+  } else if (input.op === 'clear') logoPath = '';
+  else throw bad('bad-op', 'פעולה לא מוכרת');
+  const db = getFirestore(), ref = db.doc('b/' + bizId);
+  let brand = null;
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw new HttpsError('not-found', 'העסק לא נמצא', { reason: 'no-biz' });
+    const old = s.get('brand') && typeof s.get('brand') === 'object' ? s.get('brand') : {};
+    brand = Object.assign({}, old, { logoPath, updatedAt: Date.now(), updatedBy: who.uid });
+    if (typeof brand.name !== 'string') brand.name = String(s.get('name') || '');
+    tx.update(ref, { brand });
+    tx.set(db.collection(`b/${bizId}/audit`).doc(), { by: who.uid, t: Date.now(), act: 'spLogo', note: 'logo=' + (logoPath ? 'on' : 'off') });
+  });
+  return { ok: true, brand };
+}
+exports.spLogo = onCall(wrap((r) => spLogo(r)));
+
+Object.defineProperty(exports, '_core', { enumerable: false, value: { runAll, runBiz, dueOf, cleanDoc, cleanCfg, FAIL_MAX, call: { spRestore: () => wrap((r) => spRestore(r)), spLogo: (o) => wrap((r) => spLogo(r, o)) } } });
