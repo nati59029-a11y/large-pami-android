@@ -1,5 +1,5 @@
 name: Read Special Print function logs (read-only)
-# (2.12 ריצה 4) בדיקת דפדפן בלבד: טוען את אתר ספיישל פרינט ושולח קריאה בלי התחברות (נדחית כ-unauthenticated). לא משנה דבר.
+# (2.12 ריצה 5) בדיקת דפדפן בלבד: טוען את אתר ספיישל פרינט ושולח קריאה בלי התחברות (נדחית כ-unauthenticated). לא משנה דבר.
 on:
   push:
     branches: ["diag/sp-logs"]
@@ -21,11 +21,11 @@ jobs:
           (async()=>{const b=await chromium.launch();
           for(const site of process.argv.slice(2)){const p=await b.newPage();const msgs=[];p.on('console',m=>msgs.push(m.type()+': '+m.text().slice(0,300)));
            try{const r=await p.goto(site,{waitUntil:'domcontentloaded',timeout:60000});console.log('==',site,r&&r.status(),'CSP:',(r.headers()['content-security-policy']||'').slice(0,400));}catch(e){console.log('== goto fail',site,e.message);continue}
-           const test=async(ctx,label)=>{const out=await ctx.evaluate(async()=>{const res={};for(const u of ['https://europe-west1-largpeami.cloudfunctions.net/spCust','https://europe-west1-largpeami.cloudfunctions.net/spLoad']){
+           const test=async(ctx,label)=>{const out=await ctx.evaluate(async()=>{const res={};for(const u of [location.origin+'/fn/spCust',location.origin+'/fn/spLink']){
              try{const r=await fetch(u,{method:'POST',headers:{Authorization:'Bearer x','Content-Type':'application/json'},body:'{"data":{}}'});res[u]=r.status+' '+(await r.text()).slice(0,120)}catch(e){res[u]='REJECT '+e.name+': '+e.message}}return res});console.log(label,JSON.stringify(out))};
            await test(p,'top');
            try{const fr=await p.evaluate(()=>new Promise(ok=>{const f=document.createElement('iframe');f.src='sp-app.html';f.onload=()=>ok(1);document.body.appendChild(f);setTimeout(()=>ok(0),15000)}));const f=p.frames()[1];if(f)await test(f,'iframe');}catch(e){console.log('iframe err',e.message)}
            await p.waitForTimeout(1000);console.log(msgs.filter(m=>/error|refused|CORS|blocked/i.test(m)).slice(0,8).join('\n'));}
           await b.close()})();
           JS
-          node p.js https://special-print-cards.web.app/ "https://$D.web.app/"
+          node p.js https://special-print-cards.web.app/
