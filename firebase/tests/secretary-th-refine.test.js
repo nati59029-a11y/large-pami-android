@@ -323,3 +323,61 @@ describe('(5) תיקון בודק סבב 1: שם לקוח ו"על שם" רק מ�
     assert.equal(s.r.part, false); assert.deepEqual(s.r.cands.map((c) => c.id), ['c1']);
   });
 });
+
+// 1.12.2026 (תיקון "המזכירה לא זמינה" ב"לדייק"): חריגת זמן בקריאה למודל – ניסיון אחד נוסף במודל המהיר עם קלט מקוצר, ורק אחר כך שגיאה עם הסיבה
+describe('(4) חריגת זמן בתכנון ובטיוטה – ניסיון נוסף עם קלט מקוצר', () => {
+  let T0;
+  before(() => { T0 = Object.assign({}, TH.AI_T); Object.assign(TH.AI_T, { call: 700, retry: 4000 }); });
+  after(() => { Object.assign(TH.AI_T, T0); GM.state.delayMs = 0; });
+  // הבקשה הראשונה מתעכבת (delayMs), והשרת המדומה מאפס את העיכוב – כך שהבקשה הבאה מהירה
+  const slowOnce = (n) => { const S0 = GM.state.sec; let k = 0; GM.state.delayMs = 1500; GM.state.sec = (b) => { if (++k >= (n || 1)) GM.state.delayMs = 0; return S0(b); }; };
+  const LONG = 'שלום, נשמח לחשבונית על 1,000 ₪ עבור ייעוץ\n\nOn Mon, 1 Dec 2026 at 10:00 Biz <office@th-biz.example> wrote:\n> ציטוט ישן ' + 'x'.repeat(3000);
+  it('thRef: הקריאה הראשונה חורגת מהזמן → ניסיון שני מקוצר (בלי הציטוט) מצליח; התוכנית נשמרת', async () => {
+    const x = await mail({ text: LONG });
+    thQ = [INV]; model();
+    const p = await sm(M1, { op: 'thPlan', id: x.id, note: 'תפיקי חשבונית' });
+    assert.ok(p.ok, p.msg);
+    const n0 = thReqs().length;
+    thQ = [Object.assign({}, INV, { facts: Object.assign({}, INV.facts, { amt: 1200 }) })]; model(); slowOnce();
+    const r = await sm(M1, { op: 'thRef', id: x.id, ver: p.r.th.ver, a: 'הסכום הוא 1,200' });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal(r.r.th.steps.find((s) => s.k === 'doc').a.lines[0].p, 1200);
+    const L = thReqs().slice(n0);
+    assert.equal(L.length, 2, 'ניסיון אחד נוסף');
+    const t1 = JSON.stringify(L[0].body.contents), t2 = JSON.stringify(L[1].body.contents);
+    assert.match(t1, /ציטוט ישן/); assert.doesNotMatch(t2, /ציטוט ישן/, 'בלי ההיסטוריה המצוטטת');
+    assert.ok(t2.length < t1.length / 2, t2.length + ' < ' + t1.length);
+    assert.match(t2, /דיוק של המנהל: הסכום הוא 1,200/); assert.match(t2, /התוכנית הקודמת/);
+    assert.match(L[1].model, /flash/);
+  });
+  it('thRef: גם הניסיון השני חורג → deadline-exceeded עם הסיבה ai-timeout; התוכנית לא השתנתה', async () => {
+    const x = await mail({ text: 'שלום, נשמח לחשבונית על 1,000 ₪' });
+    thQ = [INV]; model();
+    const p = await sm(M1, { op: 'thPlan', id: x.id, note: 'תפיקי חשבונית' });
+    const R0 = TH.AI_T.retry; TH.AI_T.retry = 700;
+    try {
+      slowOnce(5);
+      const r = await sm(M1, { op: 'thRef', id: x.id, ver: p.r.th.ver, a: 'הסכום הוא 1,200' });
+      assert.equal(r.ok, false); assert.equal(r.code, 'deadline-exceeded'); assert.equal(r.reason, 'ai-timeout');
+    } finally { TH.AI_T.retry = R0; GM.state.delayMs = 0; }
+    assert.equal((await get(`b/${A}/sec_th/${x.id}`)).ver, p.r.th.ver);
+  });
+  it('refine (טיוטה): חריגת זמן → ניסיון שני מקוצר מצליח, וההנחיה נשמרת', async () => {
+    model();
+    const x = await mail({ text: LONG });
+    assert.ok((await sm(M1, { op: 'draft', id: x.id })).ok);
+    const n0 = mailReqs().length;
+    slowOnce();
+    const r = await sm(M1, { op: 'refine', id: x.id, note: 'תכתבי שאפשר לשלם בהעברה' });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.deepEqual(r.r.draft.notes, ['תכתבי שאפשר לשלם בהעברה']);
+    const L = mailReqs().slice(n0);
+    assert.equal(L.length, 2);
+    assert.doesNotMatch(JSON.stringify(L[1].body.contents), /ציטוט ישן/); assert.match(JSON.stringify(L[1].body.contents), /תכתבי שאפשר לשלם בהעברה/);
+  });
+  it('noQuote: חותך היסטוריה מצוטטת ושורות "> "; מייל בלי ציטוט – כמו שהוא', () => {
+    assert.equal(TH.noQuote('שלום\nתודה'), 'שלום\nתודה');
+    assert.equal(TH.noQuote('שלום רב, אשמח לחשבונית בבקשה ותודה רבה\n> ישן\nעוד שורה'), 'שלום רב, אשמח לחשבונית בבקשה ותודה רבה\nעוד שורה');
+    assert.doesNotMatch(TH.noQuote(LONG), /ציטוט ישן|wrote/);
+  });
+});

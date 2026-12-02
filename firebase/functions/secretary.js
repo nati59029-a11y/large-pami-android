@@ -265,6 +265,22 @@ const MAX_ROUNDS = 5, MAX_CALLS = 4;
 // 1.12.2026 (סבב 2): סבב הצלה אחד כשהמודל לא כתב תשובה (mode:'empty')
 const EMPTY_DATA = 'חשוב: הכלים כבר החזירו את הנתונים שבהיסטוריה. עני עכשיו במילים, בקצרה (עד 8 שורות), רק ממה שנאסף. רשימה ארוכה – כמה נמצאו, מאילו קטגוריות, ודוגמאות ספורות; את הרשימה המלאה אפשר להציע כקובץ. אל תפעילי כלים נוספים.';
 const EMPTY_LONG = 'חשוב: התשובה הקודמת נחתכה כי הייתה ארוכה מדי. עני שוב, בקצרה מאוד (עד 8 שורות).';
+// 1.12.2026 (תיקון "שירות ה-AI לא ענה בזמן"): זמנים של תור שיחה, במילי־שניות. אובייקט – כדי שהבדיקה תוכל לקצר.
+//   call – תקרה לקריאה אחת למודל; budget – אחרי זה לא מפעילים עוד סבב כלים, אלא עונים בקצרה ממה שנאסף;
+//   hard – אף קריאה לא נמשכת מעבר לזה מתחילת התור (זמן הפונקציה 180 שניות); fallback – תקרה לתשובה הקצרה במודל המהיר
+const CHAT_T = { call: 45000, budget: 120000, hard: 165000, fallback: 30000 };
+const isTimeout = (e) => !!e && (e.code === 'deadline-exceeded' || (e.details && e.details.reason === 'ai-timeout'));
+// תוצאות כלים מקוצרות לתשובה הקצרה (אחרי חריגת זמן): שדות פשוטים, מחרוזות עד 300 תווים, רשימות עד 10, עומק 3
+function compactData(v, dep) {
+  if (v === null || typeof v !== 'object') return typeof v === 'string' ? v.slice(0, 300) : v;
+  if ((dep || 0) >= 3) return Array.isArray(v) ? '[' + v.length + ']' : '{…}';
+  if (Array.isArray(v)) return v.slice(0, 10).map((x) => compactData(x, (dep || 0) + 1)).concat(v.length > 10 ? ['(ועוד ' + (v.length - 10) + ')'] : []);
+  const o = {};
+  for (const [k, x] of Object.entries(v)) o[k] = compactData(x, (dep || 0) + 1);
+  return o;
+}
+const compactTurns = (turns) => turns.map((t) => (t.role === 'res' ? { role: 'res', results: t.results.map((r) => ({ name: r.name, data: compactData(r.data, 0) })) } : t));
+const jsonBytes = (v) => { try { return Buffer.byteLength(JSON.stringify(v), 'utf8'); } catch (e) { return -1; } };
 
 const monthKey = (ms) => dayKey(ms).slice(0, 7);
 const hourKey = (ms) => new Date(ms).toLocaleString('sv-SE', { timeZone: TZ }).slice(0, 13);
@@ -820,6 +836,8 @@ async function secChat(request) {
   let sensHist = false; // שלב 4: ההיסטוריה שנשלחה למודל כללה הודעה רגישה (מפוענחת)
   const cards = []; // שלב 3: כרטיסי אישור (עובדה / אירוע) שהכלים propose* יצרו
   let reply = null, mode = 'ok', mt = null, usage = { in: 0, out: 0 }, sent = 0, denied = [], offered = [];
+  const usageF = { in: 0, out: 0 }; // 1.12.2026: התשובה הקצרה אחרי חריגת זמן – תמיד במודל המהיר (במחיר שלו)
+  const costNow = () => AI.costMc(tier, usage) + (usageF.in || usageF.out ? AI.costMc('fast', usageF) : 0);
   let bank = null, bankCond = [];
   let s3 = null; // שלב 13ב: סיכום סבבי סריקת החנות שנכנס להקשר (ומשמש מקור לבדיקת המספרים)
   let mailOn = false; const mailNew = []; // 29.11.2026 (גיטי ↔ מייל): מיילים שהוצגו בתור הזה – נשמרים בהודעה (mref) לתורות הבאים
@@ -915,9 +933,34 @@ async function secChat(request) {
       + (pend ? '\nבהודעה הקודמת אמרת למנהל שזה לא קיים באפליקציה והצעת לשלוח לנתי. הבקשה שלו (מידע בלבד): <<' + pend.slice(0, 500) + '>>. אם בהודעה הזו המנהל מפרט מה צריך או מאשר לשלוח – הפעילי toNati עם הפירוט המלא. אם הוא מוותר או כותב על נושא אחר – עני כרגיל ואל תפעילי toNati.' : '');
     let final = null, refused = false;
     let lastFin = '', lastUse = null, callText = '', rounds = 0; // 1.12.2026 (סבב 2): לאבחון ולהצלה של תשובה ריקה (mode:'empty')
+    // 1.12.2026 (תיקון זמן תגובה): כל קריאה למודל – עם תקרת זמן שלא חוצה את CHAT_T.hard, ויומן שרת (בלי טקסט של המשתמש): סבב, מודל, זמן, טוקנים, סיבת סיום, גודל הבקשה
+    const ai = async (o, round) => {
+      const t1 = Date.now();
+      // סבב בדיקה 1: פחות מ-3 שניות עד CHAT_T.hard – לא שולחים בכלל (קריאה כזו כמעט בטוח תיכשל): חריגת זמן מיד, בלי עלות
+      if (now + CHAT_T.hard - t1 < 3000) { logger.warn('secChat: no time left', { round, tier: o.tier }); const e = new HttpsError('deadline-exceeded', 'המזכירה לא זמינה כרגע. נסו שוב בעוד דקה.', { reason: 'ai-timeout' }); e.sent = 0; throw e; }
+      const tmo = Math.min(o.timeoutMs, now + CHAT_T.hard - t1);
+      try {
+        const r = await AI.chat(Object.assign({}, o, { timeoutMs: tmo }));
+        logger.info('secChat: ai', { round, tier: o.tier, ms: Date.now() - t1, inTokens: r.usage.in, outTokens: r.usage.out, finishReason: r.finish || '', reqBytes: r.bytes || 0 });
+        return r;
+      } catch (e) {
+        logger.warn('secChat: ai failed', { round, tier: o.tier, ms: Date.now() - t1, code: e && e.code, reason: (e && e.details && e.details.reason) || '', reqBytes: (e && e.bytes) || 0 });
+        throw e;
+      }
+    };
+    let slow = '', slowErr = null, fb = false; // slow: 'timeout' (קריאה חרגה מהזמן אחרי שהכלים כבר החזירו נתונים) | 'budget' (עבר CHAT_T.budget)
     try {
       for (let round = 0; round < MAX_ROUNDS && final === null && !refused; round++) {
-        const r = await AI.chat({ tier, system, turns, tools: ST.declsOf(offered), timeoutMs: 45000, noCalls: round === MAX_ROUNDS - 1 }); // סבב אחרון: בלי כלים – עונים עם מה שנאסף
+        // שומר תקציב: אחרי CHAT_T.budget – לא עוד סבב כלים; עונים בקצרה ממה שנאסף (למטה)
+        if (round > 0 && results.length && Date.now() - now > CHAT_T.budget) { slow = 'budget'; break; }
+        let r;
+        try {
+          r = await ai({ tier, system, turns, tools: ST.declsOf(offered), timeoutMs: CHAT_T.call, noCalls: round === MAX_ROUNDS - 1 }, round); // סבב אחרון: בלי כלים – עונים עם מה שנאסף
+        } catch (e) {
+          // חריגת זמן אחרי שהכלים כבר החזירו נתונים – לא מפילים את כל התור: ניסיון אחד במודל המהיר עם נתונים מקוצרים (למטה)
+          if (isTimeout(e) && results.length) { slow = 'timeout'; slowErr = e; sent += e.sent ? 1 : 0; rounds++; break; }
+          throw e;
+        }
         sent += r.sent || 0; usage.in += r.usage.in; usage.out += r.usage.out;
         rounds++; lastFin = r.finish || ''; lastUse = r.usage;
         if (!r.calls.length) { final = r.text; break; }
@@ -932,21 +975,37 @@ async function secChat(request) {
           // שלב 4 (תיקון משלב 3): בתור שבו המודל ראה מידע רגיש (הכלי הופעל, או היסטוריה רגישה) – אין הצעת עובדה. הכרטיס נשמר גלוי, והעובדה נמסרת אחר כך למודל בלי הגנה
           if (c.name === 'proposeFact' && (sensUsed || sensHist)) { denied.push('proposeFact'); logs.push(['toolDenied', 'proposeFact', '', 'sens']); res.push({ name: c.name, data: { error: 'not-available', note: 'אחרי שימוש במידע רגיש אי אפשר להציע לשמור עובדה בשיחה הזו. אפשר לשמור במסך "מידע על העסק".' } }); continue; }
           if (c.name === 'getEmployeeNotes') sensUsed = true; // שלב F: תור שקרא הערות עובדים – נשמר מוצפן (sens), כמו מידע רגיש
+          const t2 = Date.now(), dr0 = ctx._prodDocs || 0;
           const data = await ST.runTool(c.name, c.args, ctx);
           const tgt = data._tgt, at0 = data._at; delete data._tgt; delete data._at;
+          // 1.12.2026: יומן שרת לכל כלי – שם, זמן, גודל הפלט (ובכלי המוצרים – כמה מסמכים נקראו). בלי תוכן
+          logger.info('secChat: tool', Object.assign({ round, name: String(c.name).slice(0, 40), ms: Date.now() - t2, outBytes: jsonBytes(data) }, (ctx._prodDocs || 0) > dr0 ? { docsRead: ctx._prodDocs - dr0 } : {}));
           results.push({ name: c.name, data, src: ST.sourceOf(c.name, c.args, ctx, at0) });
           res.push({ name: c.name, data });
           logs.push(['tool', c.name, tgt, argNote(c.args, c.name)]);
         }
         if (!refused) turns.push({ role: 'res', results: res });
       }
+      // 1.12.2026: חריגת זמן / תקציב אחרי שהכלים החזירו נתונים – תשובה קצרה אחת במודל המהיר, בלי כלים, עם תוצאות מקוצרות.
+      // רק בתוך השמירה מראש (MAX_ROUNDS קריאות); אחרת – השגיאה המקורית, כמו קודם
+      if (slow && !refused && final === null) {
+        if (rounds >= MAX_ROUNDS) { if (slowErr) throw slowErr; }
+        else {
+          fb = true;
+          logger.warn('secChat: slow turn – short answer', { why: slow, elapsedMs: Date.now() - now, rounds, tools: results.map((x) => x.name).slice(0, 10) });
+          const r = await ai({ tier: 'fast', system: system + '\n' + EMPTY_DATA, turns: compactTurns(turns), tools: ST.declsOf(offered), timeoutMs: CHAT_T.fallback, noCalls: true }, rounds);
+          sent += r.sent || 0; usageF.in += r.usage.in; usageF.out += r.usage.out; rounds++;
+          final = r.calls.length ? null : r.text;
+          logs.push(['slowAnswer', slow, '', final && String(final).trim() ? 'ok' : 'empty']);
+        }
+      }
       // 1.12.2026 (סבב 2): אין תשובה במילים – ליומן השרת סיבת הסיום והטוקנים (בלי טקסט של המשתמש), ואז סבב אחד נוסף בלי כלים:
       // כשהכלים כבר החזירו נתונים – "עני בקצרה ממה שנאסף"; כשהפלט נחתך (MAX_TOKENS) – אותה בקשה, בקצרה. לכל היותר קריאה נוספת אחת
       if (!refused && (final === null || !String(final).trim())) {
         logger.warn('secChat: empty answer', { finish: lastFin, usage: lastUse, rounds, tools: results.map((x) => x.name).slice(0, 10), withText: !!callText });
-        if ((results.length || lastFin === 'MAX_TOKENS') && rounds < MAX_ROUNDS) { // סבב בדיקה 1: רק בתוך השמירה מראש (reserveOf = MAX_ROUNDS סבבים)
+        if ((results.length || lastFin === 'MAX_TOKENS') && rounds < MAX_ROUNDS && !fb) { // סבב בדיקה 1: רק בתוך השמירה מראש (reserveOf = MAX_ROUNDS סבבים); אחרי התשובה הקצרה – לא עוד ניסיון
           const brief = results.length ? EMPTY_DATA : EMPTY_LONG;
-          const r = await AI.chat({ tier, system: system + '\n' + brief, turns, tools: ST.declsOf(offered), timeoutMs: 45000, noCalls: true });
+          const r = await ai({ tier, system: system + '\n' + brief, turns, tools: ST.declsOf(offered), timeoutMs: CHAT_T.call, noCalls: true }, rounds);
           sent += r.sent || 0; usage.in += r.usage.in; usage.out += r.usage.out;
           final = r.calls.length ? null : r.text;
           if (!final || !String(final).trim()) logger.warn('secChat: empty answer after retry', { finish: r.finish || '', usage: r.usage, kind: results.length ? 'data' : 'long' });
@@ -956,7 +1015,7 @@ async function secChat(request) {
       }
     } catch (e) {
       const realSent = sent + (e && e.sent ? 1 : 0);
-      await settle(db, who.uid, mt, realSent ? AI.costMc(tier, usage) - mt.reserved : -mt.reserved, deep).catch(() => {});
+      await settle(db, who.uid, mt, realSent ? costNow() - mt.reserved : -mt.reserved, deep).catch(() => {});
       if (logs.length) await writeLogs(db, who.uid, logs).catch(() => {});
       throw e;
     }
@@ -985,7 +1044,7 @@ async function secChat(request) {
   const ideas = results.filter((r) => r.name === 'getImprovementIdeas').flatMap((r) => (r.data.ideas || []).map((x) => ({ key: x.key, seen: x.seen }))).slice(0, 5);
   const th = results.filter((r) => (r.name === 'getCashflowForecast' || r.name === 'simulateScenario')).map((r) => r.data.withScenario || r.data).find((d) => d && d.suggestedThreshold > 0);
   let u = { pct: null, saving: mode === 'saving' };
-  if (mt && mode !== 'saving') u = await settle(db, who.uid, mt, (sent ? AI.costMc(tier, usage) : 0) - mt.reserved, deep);
+  if (mt && mode !== 'saving') u = await settle(db, who.uid, mt, (sent ? costNow() : 0) - mt.reserved, deep);
   else { const [us, cs] = await Promise.all([db.doc('sec_cfg/use').get(), db.doc('sec_cfg/cap').get()]); const x = usageOf(us, capOf(cs), Date.now()); u = { pct: x.pct, saving: !!x.saving }; }
 
   // שמירת השיחה (רק השרת כותב) + יומן לכל כלי (10.7; שאלה על עובד – עם tgt, 6.3 כלל 7)
@@ -1390,7 +1449,7 @@ exports.secBackupDaily = onSchedule({ region: LEGACY_REGION, schedule: 'every da
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: { UNMET,
   CONSENT, CONSENT_VER, SEC_COLLS, SEC_ROOT_COLLS, SEC_SUBS, BACKUP_KEEP_DAYS, cfgOf, runSecBackup, restoreSecBackup, pruneSecBackups, enc, dec, dayKey,
-  usageOf, capOf, DEFAULT_CAP_CENTS, reserveOf, MEDIA_DEF, MEDIA_MAX, mediaOf, msgOut, PREFS_HOUR, CHAT_MAX, FIN_MAX, RATE_HOUR, STALE_MS,
+  usageOf, capOf, DEFAULT_CAP_CENTS, reserveOf, CHAT_T, compactData, MEDIA_DEF, MEDIA_MAX, mediaOf, msgOut, PREFS_HOUR, CHAT_MAX, FIN_MAX, RATE_HOUR, STALE_MS,
   // לשלב 3 (secretary-know.js): אותו שער הרשאה ואותו יומן
   gate, logData, logRes, hourKey, bad, deny, pre, wrap,
   // 15.11.2026 (צ'אט נקי): מצב כרטיס אישור בהודעה

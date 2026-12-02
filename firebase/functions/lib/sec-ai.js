@@ -94,21 +94,23 @@ async function gemini(o) {
   let model = goodModel[tier] || modelOf(o.tier);
   const ctl = new AbortController();
   const tm = setTimeout(() => ctl.abort(), o.timeoutMs || 45000);
-  const out = { sent: 0 };
+  const out = { sent: 0, bytes: 0 }; // bytes – גודל הבקשה האחרונה (ליומן השרת: אבחון זמן תגובה, 1.12.2026)
   const bodyObj = o.rawBody || geminiBody(o);
   const bodyFor = (m) => { if (!noThinkCfg.has(m) || !bodyObj.generationConfig || !bodyObj.generationConfig.thinkingConfig) return JSON.stringify(bodyObj); const g = Object.assign({}, bodyObj.generationConfig); delete g.thinkingConfig; return JSON.stringify(Object.assign({}, bodyObj, { generationConfig: g })); };
   const post = async (m) => {
     try {
       out.sent = 1;
+      const body = bodyFor(m);
+      out.bytes = Buffer.byteLength(body, 'utf8');
       return await fetch(`${base}/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: bodyFor(m), signal: ctl.signal,
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body, signal: ctl.signal,
       });
     } catch (e) {
       clearTimeout(tm);
       const codes = [e && e.code, e && e.cause && e.cause.code];
       if (codes.some((c) => ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(c))) out.sent = 0;
       const err = new HttpsError(e && e.name === 'AbortError' ? 'deadline-exceeded' : 'unavailable', 'המזכירה לא זמינה כרגע. נסו שוב בעוד דקה.', { reason: e && e.name === 'AbortError' ? 'ai-timeout' : 'ai-network' });
-      err.sent = out.sent;
+      err.sent = out.sent; err.bytes = out.bytes;
       throw err;
     }
   };
@@ -129,7 +131,7 @@ async function gemini(o) {
       const reason = r.status === 429 ? 'ai-quota' : r.status === 404 ? 'ai-model' : [500, 502, 503, 504].includes(r.status) ? 'ai-overloaded' : (r.status === 400 || r.status === 403) ? 'ai-rejected' : 'ai-error';
       // לא מעבירים את גוף השגיאה הלאה (עלול להכיל פרטים פנימיים)
       const err = new HttpsError(reason === 'ai-quota' ? 'resource-exhausted' : 'unavailable', 'המזכירה לא זמינה כרגע. נסו שוב בעוד דקה.', { reason, status: r.status });
-      err.sent = 1;
+      err.sent = 1; err.bytes = out.bytes;
       throw err;
     }
     if (model !== modelOf(o.tier)) goodModel[tier] = model;
@@ -143,7 +145,11 @@ async function gemini(o) {
     const usage = { in: +um.promptTokenCount || 0, out: (+um.candidatesTokenCount || 0) + (+um.thoughtsTokenCount || 0) };
     // 15.11.2026: טוקנים של אודיו בקלט, אם Gemini מחזיר פירוט לפי סוג (promptTokensDetails; לא מאומת שתמיד מוחזר)
     if (Array.isArray(um.promptTokensDetails)) { const a = um.promptTokensDetails.filter((x) => x && x.modality === 'AUDIO').reduce((n, x) => n + (+x.tokenCount || 0), 0); usage.aud = a; }
-    return { text, calls, usage, model, sent: 1, finish: typeof c.finishReason === 'string' ? c.finishReason.slice(0, 40) : '' }; // 1.12.2026 (סבב 2): סיבת הסיום – לאבחון תשובה ריקה ולניסיון חוזר ב-MAX_TOKENS
+    return { text, calls, usage, model, sent: 1, bytes: out.bytes, finish: typeof c.finishReason === 'string' ? c.finishReason.slice(0, 40) : '' }; // 1.12.2026 (סבב 2): סיבת הסיום – לאבחון תשובה ריקה ולניסיון חוזר ב-MAX_TOKENS
+  } catch (e) {
+    // 1.12.2026: הזמן נגמר בזמן קריאת גוף התשובה (אחרי שהכותרות הגיעו) – אותה שגיאה כמו חריגת זמן בשליחה
+    if (e && e.name === 'AbortError') { const err = new HttpsError('deadline-exceeded', 'המזכירה לא זמינה כרגע. נסו שוב בעוד דקה.', { reason: 'ai-timeout' }); err.sent = 1; err.bytes = out.bytes; throw err; }
+    throw e;
   } finally { clearTimeout(tm); }
 }
 
@@ -153,6 +159,43 @@ async function chat(o) {
   const fn = Object.hasOwn(PROVIDERS, name) ? PROVIDERS[name] : null;
   if (!fn) throw new HttpsError('failed-precondition', 'ספק AI לא מוגדר', { reason: 'no-provider' });
   return fn(o);
+}
+
+// 1.12.2026 (תיקון "המזכירה לא זמינה" – חריגת זמן בתכנון ובטיוטה של מייל): קריאה אחת עם יומן שרת (בלי תוכן): תג, ניסיון, מודל, זמן, טוקנים, סיבת סיום, גודל הבקשה.
+// בחריגת זמן – ניסיון אחד נוסף במודל המהיר עם קלט מקוצר (small() מחזיר את הבקשה המקוצרת), ורק אחר כך השגיאה. fn – לבדיקות (ברירת מחדל chat)
+const isTimeout = (e) => !!e && (e.code === 'deadline-exceeded' || (e.details && e.details.reason === 'ai-timeout'));
+async function timedChat(o, tag, fn, n) {
+  const t1 = Date.now();
+  try {
+    const r = await (fn || chat)(o);
+    logger.info('sec-ai: call', { tag, try: n || 1, tier: o.tier, ms: Date.now() - t1, inTokens: (r.usage || {}).in || 0, outTokens: (r.usage || {}).out || 0, finishReason: r.finish || '', reqBytes: r.bytes || 0 });
+    return r;
+  } catch (e) {
+    logger.warn('sec-ai: call failed', { tag, try: n || 1, tier: o.tier, ms: Date.now() - t1, code: e && e.code, reason: (e && e.details && e.details.reason) || '', reqBytes: (e && e.bytes) || 0 });
+    throw e;
+  }
+}
+// lim (סבב בדיקה 1): { dl – מועד סיום (ms) לכל קריאות ה-AI של הפעולה, margin (ברירת מחדל 2000), min (3000) }. כל קריאה – לכל היותר הזמן שנותר פחות margin;
+// נותר פחות מ-min – לא שולחים בכלל (ai-timeout מיד, בלי עלות), וכך גם הניסיון השני. בלי dl – כמו קודם
+const leftOf = (lim) => (lim && lim.dl ? lim.dl - Date.now() - (lim.margin == null ? 2000 : lim.margin) : Infinity);
+function late(tag, n) {
+  logger.warn('sec-ai: no time left', { tag, try: n });
+  const e = new HttpsError('deadline-exceeded', 'המזכירה לא זמינה כרגע. נסו שוב בעוד דקה.', { reason: 'ai-timeout' });
+  e.sent = 0;
+  return e;
+}
+async function chatRetry(o, small, tag, fn, lim) {
+  const MIN = (lim && lim.min) || 3000;
+  let l = leftOf(lim);
+  if (l < MIN) throw late(tag, 1);
+  try { return await timedChat(Object.assign({}, o, { timeoutMs: Math.min(o.timeoutMs || 45000, l) }), tag, fn, 1); } catch (e) {
+    if (!isTimeout(e) || typeof small !== 'function') throw e;
+    l = leftOf(lim);
+    if (l < MIN) { logger.warn('sec-ai: no time for retry', { tag }); throw e; }
+    const o2 = Object.assign({}, o, small(), { tier: 'fast' });
+    o2.timeoutMs = Math.min(o2.timeoutMs || 45000, l);
+    return timedChat(o2, tag, fn, 2);
+  }
 }
 
 // שלב 5 (18, 19, פ2): תמלול הודעה קולית – אותו ספק ואותו מפתח. התמליל הוא מידע בלבד (10.1 סעיף 7).
@@ -191,4 +234,4 @@ async function multi(o) {
   return { text: String(r.text || ''), usage: r.usage, sent: r.sent };
 }
 
-module.exports = { _goodModel: goodModel, _noThinkCfg: noThinkCfg, chat, transcribe, see, multi, STT_SYS, costMc, modelOf, geminiBody, GEMINI_API_KEY, PROVIDERS };
+module.exports = { _goodModel: goodModel, _noThinkCfg: noThinkCfg, chat, chatRetry, timedChat, isTimeout, transcribe, see, multi, STT_SYS, costMc, modelOf, geminiBody, GEMINI_API_KEY, PROVIDERS };

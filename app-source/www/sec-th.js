@@ -18,7 +18,10 @@ const sum=a=>a.t==='rc'?+a.amt||0:(a.lines||[]).reduce((t,l)=>t+(+l.q||0)*(+l.p|
 const can=()=>!(X().st&&X().st.brLimited);
 const box=()=>document.getElementById('secThBox');
 const st=id=>S[id]||(S[id]={th:null,busy:0,edit:0});
-const err=e=>(e&&/bad-billto/.test(String(e.message||''))&&ER['bad-billto'])||e&&e.reason&&ER[e.reason]||e&&e.message||'הפעולה נכשלה';
+/* 1.12.2026: תקלה בשירות ה-AI – הסיבה המדויקת בהודעה (אותם נוסחים כמו AIR בשיחה עם גיטי, secretary.js); סיבה לא מוכרת – הקוד מהשרת */
+const AIR={'ai-quota':'נגמרה המכסה או אין חיוב פעיל בחשבון ה-AI','ai-rejected':'שירות ה-AI דחה את הבקשה – מפתח או מודל לא תקינים','ai-model':'מודל ה-AI לא נמצא בשירות','ai-overloaded':'עומס זמני בשירות ה-AI','ai-timeout':'שירות ה-AI לא ענה בזמן','ai-network':'אין חיבור מהשרת לשירות ה-AI','ai-error':'שגיאה לא מוכרת בשירות ה-AI'};
+const aiWhy=e=>{const r=e&&e.reason;if(typeof r!=='string'||!/^ai-/.test(r))return '';return ' (סיבה: '+(Object.prototype.hasOwnProperty.call(AIR,r)?AIR[r]:r)+')'};
+const err=e=>((e&&/bad-billto/.test(String(e.message||''))&&ER['bad-billto'])||e&&e.reason&&ER[e.reason]||e&&e.message||'הפעולה נכשלה')+aiWhy(e);
 const fail=(id,e)=>{if(e&&e.reason==='bad-op'){SUP=false;S[id]=null;paint(id);const b=window.__secNml&&document.getElementById('secNMl');if(b&&document.getElementById('secThB'))b.innerHTML=window.__secNml.ask();return}
  toast(err(e));if(e&&e.reason==='plan-stale')reload(id)};
 async function reload(id){try{const r=await fnCall('secMail',{op:'get',id});if(r&&r.th!==undefined){st(id).th=r.th;st(id).edit=0;paint(id)}}catch(e){}}
