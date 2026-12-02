@@ -14,7 +14,7 @@ async function listAll(path){const out=[];let tk='';
  for(let i=0;i<1000;i++){const j=await fsx(path+'?pageSize=300'+(tk?'&pageToken='+encodeURIComponent(tk):''));((j&&j.documents)||[]).forEach(d=>out.push(d));tk=j&&j.nextPageToken;if(!tk)break}
  return out}
 const plain=d=>{const d2={};Object.entries(d.fields||{}).forEach(([k,v])=>{const x=fvj(v);if(x!==null&&x!==undefined)d2[k]=x});return{id:idOf(d),d:d2}};
-const CFG=['types','items','biz','mail'];
+const CFG=['types','items','biz','mail','minp'];
 let RST=null;
 window.SPBK={
  collect:async()=>{if(!mgr()||!feat())return undefined;

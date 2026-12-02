@@ -464,6 +464,52 @@ describe('ספיישל פרינט – תמחור חדש (print-cards_17)', () =>
 });
 
 // ---------------- 2.12.2026 (משוב בעל העסק): מחיקה רכה ושחזור, "מחיקת כל הלקוחות", שינוי תאריך רכישה ----------------
+describe('ספיישל פרינט – מינימום דפים להדפסה (minp, 2.12)', () => {
+  it('חסר = 20; מנהל קובע 0–1000; ערכים לא תקינים ועובד – נחסמים; שמירה בלי minp לא דורסת אותו', async () => {
+    const pk = await sell();
+    assert.equal((await print(pk.p, { qty: 19 })).reason, 'min-pages', 'בלי הגדרה – 20');
+    assert.equal((await print(pk.p, { qty: 0 })).reason, 'min-pages');
+    assert.equal((await call('spCfgSet', EMP, { minp: 0 })).reason, 'not-manager');
+    for (const v of [-1, 1001, 2.5, '5', null, true, {}]) assert.equal((await call('spCfgSet', MGR, { minp: v })).reason, 'bad-minp', JSON.stringify(v));
+    assert.equal((await get(`b/${A}/spcfg/main`)), null, 'שום דבר לא נשמר');
+    assert.ok((await call('spCfgSet', MGR, { minp: 5 })).ok);
+    assert.equal((await get(`b/${A}/spcfg/main`)).minp, 5);
+    const r4 = await print(pk.p, { qty: 4 });
+    assert.equal(r4.reason, 'min-pages'); assert.match(r4.msg, /5 דפים/);
+    const r5 = await print(pk.p, { qty: 5 });
+    assert.ok(r5.ok, JSON.stringify(r5)); assert.equal(r5.r.cost, 400);
+    // אפליקציה ישנה / שמירה אחרת בלי minp – הערך נשאר
+    assert.ok((await call('spCfgSet', MGR, { biz: { name: 'ספיישל פרינט' } })).ok);
+    assert.equal((await get(`b/${A}/spcfg/main`)).minp, 5);
+    assert.equal((await call('spCfgSet', EMP, { minp: 0 })).reason, 'not-manager');
+    assert.equal((await get(`b/${A}/spcfg/main`)).minp, 5);
+  });
+  it('minp 0: 0 דפים + תוספת – עובר והעלות = התוספת; 0 דפים בלי תוספת – נדחה; סוג פעילות – לא 0', async () => {
+    const types = C.defTypes();
+    const items = [{ id: 'bind', name: 'כריכה', price: 7.9, mode: 'unit' }, { id: 'lam', name: 'למינציה', price: 1.5, mode: 'page' }, { id: 'bc', name: 'כרטיסי ביקור', price: 0.2, mode: 'unit' }];
+    assert.ok((await call('spCfgSet', MGR, { types, items, minp: 0 })).ok);
+    assert.equal((await get(`b/${A}/spcfg/main`)).minp, 0);
+    const pk = await sell();
+    const u = await print(pk.p, { qty: 0, items: [{ id: 'bind', iq: 2 }] });
+    assert.ok(u.ok, JSON.stringify(u));
+    assert.equal(u.r.cost, 1580); assert.equal(u.r.bal, 80000 - 1580);
+    const l = await get(`b/${A}/spl/${u.r.id}`);
+    assert.deepEqual([l.qty, l.cost, l.amt, l.items.length], [0, 1580, -1580, 1]);
+    const u2 = await print(pk.p, { qty: 0, item: 'bind', iq: 1 });
+    assert.ok(u2.ok, JSON.stringify(u2)); assert.equal(u2.r.cost, 790);
+    const b0 = (await get(`b/${A}/spp/${pk.p}`)).bal;
+    for (const o of [{ qty: 0 }, { qty: 0, items: [] }, { qty: 0, items: [{ id: 'lam' }] }]) {
+      const r = await print(pk.p, o);
+      assert.equal(r.reason, 'bad-qty', JSON.stringify(o)); assert.match(r.msg, /כמות או תוספת/);
+    }
+    assert.equal((await print(pk.p, { qty: -1, items: [{ id: 'bind' }] })).reason, 'bad-qty');
+    assert.equal((await print(pk.p, { act: 'bc', qty: 0 })).reason, 'bad-qty');
+    assert.equal((await get(`b/${A}/spp/${pk.p}`)).bal, b0, 'שום חיוב לא עבר');
+    const one = await print(pk.p, { qty: 1 });
+    assert.ok(one.ok, JSON.stringify(one)); assert.equal(one.r.cost, 80);
+  });
+});
+
 describe('ספיישל פרינט – מחיקה רכה ושחזור (2.12)', () => {
   it('undel: לקוח שנמחק חוזר עם החבילות שלו; עובד נחסם; לקוח פעיל – no-cust', async () => {
     const pk = await sell();

@@ -55,7 +55,11 @@ function geminiBody(o) {
   }
   const body = { systemInstruction: { parts: [{ text: o.system }] }, contents, generationConfig: o.tier === 'deep'
     ? { temperature: 0.3, maxOutputTokens: 8192 } // מודל איכותי: "חשיבה" פעילה (נספרת בעלות)
-    : { temperature: 0.2, maxOutputTokens: 2048, thinkingConfig: { thinkingBudget: 0 } } }; // מהיר וזול: בלי "חשיבה" (לא מאומת: שם השדה בכל גרסת מודל)
+    : Number.isInteger(o.think) && o.think > 0
+      // 2.12.2026 (גיטי כסוכנת, שלב 1 – רק כשהדגל agent דלוק): "חשיבה" מוגבלת במודל המהיר; maxOutputTokens גדל בתקציב החשיבה כדי שהחשיבה לא "תאכל" את התשובה.
+      // (לא מאומת: אם החשיבה נספרת בתוך maxOutputTokens; ואם בדגמי Gemini 3 השדה הוא thinkingLevel. מודל שדוחה את ההגדרה – noThinkCfg, למטה)
+      ? { temperature: 0.2, maxOutputTokens: 2048 + Math.min(o.think, 4096), thinkingConfig: { thinkingBudget: Math.min(o.think, 4096) } }
+      : { temperature: 0.2, maxOutputTokens: 2048, thinkingConfig: { thinkingBudget: 0 } } }; // מהיר וזול: בלי "חשיבה" (לא מאומת: שם השדה בכל גרסת מודל)
   if (o.tools && o.tools.length) {
     body.tools = [{ functionDeclarations: o.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }];
     body.toolConfig = { functionCallingConfig: { mode: o.noCalls ? 'NONE' : 'AUTO' } }; // 22.11.2026: noCalls – סבב אחרון, המודל חייב לענות במילים (ההצהרות נשארות בגלל קריאות קודמות בהיסטוריה)

@@ -8,7 +8,8 @@
 // spCust({ op:'add', n, ph?, em?, noMail?, ch?, reqId }) → { ok, id, dup? }       – מנהל / עובד sp. מזהה: 'c_' + reqId
 // spCust({ op:'set', id, n?, ph?, em?, noMail?, ch? }) → { ok, id }              – מנהל / עובד sp. ch: 'mail'|'wa'|'both'|'none' (bad-ch)
 // spCust({ op:'del', id }) → { ok, id }                                          – מנהל. מחיקה רכה (off:true); לקוח עם כרטיסיות – has-packs
-// spCfgSet({ types?, items?, biz?, mail?, wa? }) → { ok, keys }                       – מנהל. types מחליף את כל המפה; סוג שנמכר ממנו – type-in-use
+// spCfgSet({ types?, items?, biz?, mail?, wa?, minp? }) → { ok, keys }                – מנהל. types מחליף את כל המפה; סוג שנמכר ממנו – type-in-use
+//   minp (2.12.2026) – מינימום דפים להדפסה רגילה, מספר שלם 0–1000 (bad-minp). לא נשלח – לא משתנה; חסר במסמך = 20
 // spLoad({ c | cust:{n,ph?,em?,noMail?}, t, start?, reqId, mail? }) → { ok, id, p, c, price, bal, exp, dup? } – מכירת כרטיסייה. מנהל / עובד sp
 // spUse({ p, size, mode, paper, qty, pq?, act?, items?:[{id,iq?}] | item?+iq?, note?, reqId, mail? }) → { ok, id, cost, bal, low, dup? } – רישום הדפסה. מנהל / עובד sp
 //   (1.12.2026, print-cards_17: paper = מפתח מרשימת הנייר של הסוג; pq = כמות גיליונות חלקית; items = כמה תוספות יחד; item+iq – האפליקציה הקודמת)
@@ -24,7 +25,7 @@
 //   spl/{id}  { p, c, k:'use'|'load'|'void'|'adj'|'imp', amt (שינוי היתרה, אגורות, ±), bal (היתרה אחרי), at, by, reqId, note?,
 //              use: size, mode, paper, pn? (שם הנייר), pq?, qty, cost, act?, actName?, item?, itemName?, iq?, items?:[{id,name,iq}], void?, voidAt?, voidBy?, voidId?;  void: of, cost;
 //              adj: from?, to?;  load: tn, imp?;  imp (סיכום ייבוא, amt 0): mode, added, made, skipped, errN }
-//   spcfg/main { types, items, mig? (הגירת mig25–27, lib/sp-calc.js migCfg), biz, mail?, gm? (שלב 4), wa? (תבניות ווצאפ, lib/sp-wa.js), ut, uby }
+//   spcfg/main { types, items, mig? (הגירת mig25–27, lib/sp-calc.js migCfg), biz, minp? (חסר = 20), mail?, gm? (שלב 4), wa? (תבניות ווצאפ, lib/sp-wa.js), ut, uby }
 //   הגירה (1.12.2026): נקראת תמיד דרך migCfg (בזיכרון; גם המסך). נשמרת בפועל רק ב-spCfgSet (mig: 27) – רשומות ויתרות לא משתנות.
 //   ch (ערוץ ההודעות, המשך 29.11) – נשמר רק כשנבחר במפורש (spCust / לקוח חדש ב-spLoad / עמודה 4 בייבוא לקוחות). חסר = 'mail' אם יש em, אחרת 'none' (מחושב, לא נכתב)
 // מזהי מסמכים: 'r_' + reqId לרשומת היומן של הפעולה; מכירה: 'p_' + reqId (כרטיסייה), 'c_' + reqId (לקוח חדש); ייבוא: 'i_' + reqId + '_' + n.
@@ -34,7 +35,7 @@
 //   כשל / חריגה במייל לעולם לא מכשילים את הפעולה (mail:{ st:'err' }). mail = מה שהאפליקציה שלחה (input.mail), כמו שהוא – sp-mail בודק.
 //   spCfgSet({ mail }) – רק אם SPM.cfgMail(value) קיים (מחזיר ערך נקי או זורק HttpsError); אחרת mail-not-ready.
 // שגיאות (details.reason): legacy, no-perm, not-manager, bad-input, bad-op, bad-id, bad-req, reqid-reused, bad-name, bad-phone, bad-email,
-//   bad-note, no-cust, has-packs, bad-type, bad-start, no-pack, bad-size, bad-mode, bad-paper, bad-qty, bad-pq, bad-iq, bad-item, min-pages, expired, no-price,
+//   bad-note, no-cust, has-packs, bad-type, bad-start, no-pack, bad-size, bad-mode, bad-paper, bad-qty, bad-pq, bad-iq, bad-item, min-pages, bad-minp, expired, no-price,
 //   no-color, no-bw, no-item, item-pack, low-balance, not-use, already-void, bad-delta, neg-balance, same-cust, bad-types, bad-items, bad-biz,
 //   type-in-use, bad-mode-imp, bad-rows, mail-not-ready, feature-off (requireStaff), internal. ההודעה בעברית.
 
@@ -121,7 +122,7 @@ function onlyKeys(input, keys) {
 function cfgFrom(snap) {
   const d = snap && snap.exists ? snap.data() || {} : {};
   const m = C.migCfg(d);
-  return { types: m.types, items: m.items, mig: m.mig, mig0: Number.isInteger(d.mig) ? d.mig : 0 };
+  return { types: m.types, items: m.items, mig: m.mig, mig0: Number.isInteger(d.mig) ? d.mig : 0, minp: C.minpOf(d.minp) };
 }
 // רשומת היומן של reqId: קיימת מאותו סוג → התשובה הקודמת (dup); מסוג אחר → reqid-reused
 function dupOf(snap, k, same) {
@@ -340,7 +341,7 @@ function keepItemFields(out, raw, curItems) {
 async function spCfgSet(request) {
   const { who, db } = await gate(request, { mgr: true });
   const input = inputObject(request);
-  onlyKeys(input, ['types', 'items', 'biz', 'mail', 'wa']);
+  onlyKeys(input, ['types', 'items', 'biz', 'mail', 'wa', 'minp']);
   const ref = db.doc('spcfg/main');
   const cur = cfgFrom(await ref.get());
   const upd = {};
@@ -362,6 +363,10 @@ async function spCfgSet(request) {
     upd.mail = await M.cfgMail(input.mail);
   }
   if (input.wa !== undefined) upd.wa = require('./lib/sp-wa').cfgWa(input.wa);
+  if (input.minp !== undefined) {
+    if (!intIn(input.minp, 0, C.MINP_MAX)) throw bad('bad-minp', `מינימום הדפים: מספר שלם בין 0 ל-${C.MINP_MAX}`);
+    upd.minp = input.minp;
+  }
   const keys = Object.keys(upd);
   if (!keys.length) throw bad('bad-input', 'אין מה לעדכן');
   // הגירה (mig25–27) נשמרת עם השמירה הראשונה של המנהל: הסוגים והפריטים אחרי ההגירה, ו-mig – כדי שלא תוחל שוב (פריט שנמחק לא חוזר)
@@ -446,7 +451,8 @@ async function spUse(request, o) {
   if (!['c', 'b'].includes(mode)) throw bad('bad-mode', 'סוג הדפסה לא תקין');
   const paper = input.paper === undefined ? 'reg' : input.paper;
   if (typeof paper !== 'string' || !PAPER_RE.test(paper)) throw bad('bad-paper', 'סוג נייר לא תקין');
-  if (!intIn(input.qty, 1, 100000)) throw bad('bad-qty', 'כמות לא תקינה');
+  // qty 0 – רק בהדפסה רגילה (לא סוג פעילות); checkUse מאשר אותו רק כשהמינימום בהגדרות 0 ויש תוספת בעלות גדולה מ-0
+  if (!intIn(input.qty, act ? 1 : 0, 100000)) throw bad('bad-qty', 'כמות לא תקינה');
   const iq = input.iq === undefined || input.iq === null ? 1 : input.iq;
   if (!intIn(iq, 1, 10000)) throw bad('bad-iq', 'כמות יחידות לא תקינה');
   // pq – כמות גיליונות הנייר (ריק / 0 = כמות הדפים). כמו בקובץ: נשמר רק כשהוא קטן מכמות הדפים; בסוג פעילות – לא רלוונטי
@@ -484,7 +490,7 @@ async function spUse(request, o) {
     const pk = ps.data();
     const cfg = cfgFrom(cfs), P = cfg.types[pk.t];
     if (!act && P && !C.paperOk(P, paper)) throw bad('bad-paper', 'סוג נייר לא תקין');
-    const err = C.checkUse(x, { t: pk.t, bal: pk.bal, exp: pk.exp }, P, cfg.items, today);
+    const err = C.checkUse(x, { t: pk.t, bal: pk.bal, exp: pk.exp }, P, cfg.items, today, cfg.minp);
     if (err) throw pre(err.reason, err.msg);
     const cost = C.totAg(x, P, cfg.items);
     const bal = pk.bal - cost;
