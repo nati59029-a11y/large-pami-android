@@ -182,7 +182,7 @@ function toolsFor(ch, o) {
 function agNames(p) { return p.agent === true ? AGM.flatMap((m) => m.namesFor(p)).filter((n) => DECL[n] && agMod(n)) : []; }
 function agentList(L, p) { if (p.agent === true) Object.defineProperty(L, 'agentP', { value: Object.freeze(Object.assign({}, p)), enumerable: false }); return L; }
 // 2.12.2026 (גיטי כסוכנת, שלב 1): o.agent – הדגל דלוק (lib/sec-agent.js agentOn): refuseOffTopic רק לתוכן לא ראוי. בלי o – כמו קודם
-const declOf = (n, names) => { const m = agMod(n); return m && m.declFor && names && names.agentP ? m.declFor(n, names.agentP) || DECL[n] : DECL[n]; };
+const declOf = (n, names) => { const m = agMod(n); return m && m.declFor ? m.declFor(n, (names && names.agentP) || null) || DECL[n] : DECL[n]; }; // בלי agentP (למשל עותק של הרשימה) – המודול מחזיר הצהרה סגורה
 const declsOf = (names, o) => names.map((n) => Object.assign({ name: n }, declOf(n, names), o && o.agent === true && n === 'refuseOffTopic' ? { description: AG.REFUSE_DESC } : {}));
 
 // ---------- ביצוע ----------

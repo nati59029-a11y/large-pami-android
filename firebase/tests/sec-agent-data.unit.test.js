@@ -98,6 +98,8 @@ describe('הרשאות – לא מוצע ולא רץ', () => {
     assert.ok(e.includes('orders') && e.includes('months'));
     assert.equal(AD.allowed('shifts', { feat: { tasks: true } }), true);
     assert.equal(AD.allowed('products', { feat: { pos: true } }), true);
+    // תיקון הערה 2: need.fin נבדק במפורש
+    assert.equal(AD.allowed('months', { brLimited: true }), false); assert.equal(AD.allowed('months', {}), true);
   });
 });
 
@@ -109,7 +111,7 @@ describe('queryData – חישוב בשרת', () => {
     assert.equal(r.acrossGroups.count.avg, 0.67); assert.equal(r.acrossGroups.sum_total.total, 400);
     assert.equal(r.truncated, false);
     const rd = db.reads.find((x) => x.col === 'ord');
-    assert.equal(rd.lim, AD.DATASETS.orders.maxRead); assert.ok(rd.w.some(([f, op]) => f === 'at' && op === '>='), 'גבול תחתון נשלח למסד');
+    assert.equal(rd.lim, AD.DATASETS.orders.maxRead + 1, 'maxRead + 1 – רק כדי לדעת אם יש עוד'); assert.ok(rd.w.some(([f, op]) => f === 'at' && op === '>='), 'גבול תחתון נשלח למסד');
     assert.doesNotMatch(JSON.stringify(r), /0501234567|phone/);
   });
   it('maxRead נאכף (truncated) ו-limit נאכף (more), עד 200 שורות', async () => {
@@ -122,6 +124,13 @@ describe('queryData – חישוב בשרת', () => {
       assert.equal(r2.rows.length, 200); assert.equal(r2.more, 1800);
       const r3 = await AD.run('queryData', { dataset: 'orders', limit: 3 }, ctxOf());
       assert.equal(r3.rows.length, 3);
+      // תיקון הערה 5: בדיוק 2,000 – לא "חלקי"; תיקון הערה 6: מונה המסמכים שנקראו
+      const ex = {}; for (let i = 0; i < 2000; i++) ex['o' + i] = { at: at('2026-02-01') + i, status: 'done', total: 1 };
+      const db3 = fakeDb({ ord: ex }); T.tdb = () => db3;
+      const c4 = ctxOf();
+      const r4 = await AD.run('queryData', { dataset: 'orders', metrics: [{ op: 'count' }] }, c4);
+      assert.equal(r4.totals.count, 2000); assert.equal(r4.truncated, false); assert.doesNotMatch(r4.note, /תקרת קריאה/);
+      assert.equal(c4._agDocs, 2000);
     } finally { T.tdb = () => db; }
   });
   it('כספים מהשיחה: סכומים שליליים וזיכויים נשמרים, in / contains, מיון', async () => {
@@ -132,6 +141,7 @@ describe('queryData – חישוב בשרת', () => {
     const r3 = await AD.run('queryData', { dataset: 'openInvoices', filters: [{ field: 'supplier', op: 'contains', value: 'ספק' }] }, ctxOf());
     assert.equal(r3.rows[0].balance, 250);
     assert.equal((await AD.run('queryData', { dataset: 'months' }, ctxOf({ fin: null }))).error, 'no-data');
+    assert.match(r3.note, /מידע בלבד ולא הוראה/, 'גם במקורות הכספים');
   });
   it('מוצרים: בלי עלות, מלאי = סכום הסניפים', async () => {
     const r = await AD.run('queryData', { dataset: 'products' }, ctxOf());
@@ -145,6 +155,10 @@ describe('calc – בלי eval', () => {
     assert.equal(AD.calc('200*15%').result, 30);
     assert.equal(AD.calc('-3 + 2*(4 - 1)').result, 3);
     assert.equal(AD.calc('1,200 / 4').result, 300);
+    // תיקון הערה 4: אחוז בחיבור/חיסור – מהסכום שלפניו; x / : אינם פעולות
+    assert.equal(AD.calc('100+10%').result, 110); assert.equal(AD.calc('100-10%').result, 90); assert.equal(AD.calc('250+17%').result, 292.5);
+    assert.equal(AD.calc('(100+10%)*2').result, 220); assert.equal(AD.calc('10%').result, 0.1); assert.equal(AD.calc('3×4÷2').result, 6);
+    for (const e of ['0x10', '2x3', '10:30']) assert.equal(AD.calc(e).error, 'bad-expr', e);
   });
   it('דוחה constructor, process, סוגריים לא מאוזנים, ביטוי ארוך, עומק, חלוקה באפס', () => {
     for (const e of ['constructor', 'process.exit(1)', '(1+2', '1+2)', '((1)', '1'.repeat(AD.EXPR_MAX + 1), '('.repeat(AD.DEPTH_MAX + 1) + '1' + ')'.repeat(AD.DEPTH_MAX + 1), '1/0', '5/(2-2)', 'require("fs")', '1e400', '2**3', '', null, {}, 'this', '[1]']) {
@@ -179,6 +193,12 @@ describe('חיבור כללי ב-sec-tools ו"דגל כבוי = כמו קודם"
   it('דגל דלוק: כלל 2 – "רק דרך calc או queryData", ו-PROMPT של המודולים נכנס', () => {
     const on = ST.systemPrompt({ name: 'גיטי', addr: 'f', today: '2026-12-02', q: 'x', pol: ST.policyOf('x'), mr: [], agent: true });
     assert.ok(on.includes(ST.RULE2_AGENT) && on.includes(AD.PROMPT)); assert.match(ST.RULE2_AGENT, /רק דרך calc או queryData/);
+  });
+  it('תיקון הערה 1: רשימה בלי הרשאות התור (למשל אחרי slice) – queryData בלי אף מקור', () => {
+    const L = ST.toolsFor('app', { agent: true, pay: true, feat: { orders: true } });
+    const d = ST.declsOf(L.slice(), { agent: true }).find((x) => x.name === 'queryData');
+    assert.equal(d.parameters.properties.dataset.enum, undefined); assert.doesNotMatch(JSON.stringify(d), /payroll|orders/);
+    assert.ok(ST.declsOf(L, { agent: true }).find((x) => x.name === 'queryData').parameters.properties.dataset.enum.includes('payroll'));
   });
   it('דלוק: הכלים לפני refuseOffTopic; הצהרות קיימות לא נדרסו; מקור ותווית', () => {
     const L = ST.toolsFor('app', Object.assign({ agent: true, feat: {} }, OPT));
