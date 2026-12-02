@@ -83,9 +83,11 @@ describe('דגל דלוק', () => {
   it('כלל 1 מוחלף בנוסח "עוזרת כללית"; כל שאר ההנחיה – מילה במילה (כולל כללים 2 ו-3)', () => {
     const off = ST.systemPrompt(BASE), on = ST.systemPrompt(Object.assign({}, BASE, { agent: true }));
     assert.equal(ruleLine(on, 1), AG.RULE1);
-    assert.equal(ruleLine(on, 2), ruleLine(off, 2));
+    // שלב 2 (2.12.2026): כשהדגל דלוק כלל 2 מפנה ל-calc / queryData, ונוספות שורות ההנחיה של מודולי הסוכנת (lib/sec-agent-tools.js). כלל 3 – מילה במילה
+    assert.equal(ruleLine(off, 2), ST.RULE2); assert.equal(ruleLine(on, 2), ST.RULE2_AGENT);
     assert.equal(ruleLine(on, 3), ruleLine(off, 3));
-    assert.equal(on.replace(AG.RULE1, '#'), off.replace(ruleLine(off, 1), '#'));
+    const agLines = require('../functions/lib/sec-agent-tools').map((m) => m.PROMPT).filter(Boolean);
+    assert.equal(agLines.reduce((t, l) => t.replace(l + '\n', ''), on.replace(AG.RULE1, '#').replace(ST.RULE2_AGENT, '#2')), off.replace(ruleLine(off, 1), '#').replace(ST.RULE2, '#2'));
     assert.match(AG.RULE1, /ידע כללי, לא מהנתונים שלך/);
     assert.match(AG.RULE1, /שומר תורה ומצוות/);
     assert.ok(AG.RULE1.includes('אם במדריך אין תשובה – אמרי זאת והציעי לפנות למנהל המערכת עם צילום מסך ותיאור.'), 'המשפט מהנוסח הקודם נשמר');
