@@ -267,7 +267,7 @@ ACT.piDel=el=>{const id=el.dataset.id,x=lsGet(id);if(!x||!ID_OK(id)||!canDel())r
   LS.at=0;try{if(cur().v==='pi'){rerender();lload(true)}}catch(e){}},'כן, מחק')};
 
 /* ---------- עריכה: מצב ---------- */
-let E=null;PI.ed=()=>E;PI.shelfOk=shelfOk;
+let E=null;PI.ed=()=>E;PI.shelfOk=()=>!!E&&!!E.L&&!E.lost&&!E.fin&&shelfOk();
 const prodOf=(e,i)=>{const l=e.L[i],m=e.M[i]||{};if(!l||!l.pid)return null;if(m.m&&m.m.pid===l.pid)return m.m;return(m.oth||[]).find(o=>o.pid===l.pid)||null};
 /* הצעות קישור לשורה: ההתאמה של השרת (ברקוד+ספק / קוד ספק / שם) ואותו ברקוד אצל ספק אחר */
 const cands=(e,i)=>{const m=e.M[i]||{},L=[];if(m.m&&m.k!=='pid')L.push(m.m);else if(m.m&&m.k==='pid'&&e.S0[i])L.push(m.m);for(const o of m.oth||[])if(!L.some(x=>x.pid===o.pid))L.push(o);return L};
@@ -360,7 +360,7 @@ const wsrc=l=>l.wpSrc==='stock'?'מהמלאי':l.wpSrc==='auto'?'חושב אוט
 const fld=(lb,i,k,v,a)=>`<label class="pf"><span>${lb}</span><input data-i="piF" data-x="${i}" data-k="${k}" value="${esc(money(v))}" autocomplete="off" ${a||''}${E&&E.lost?' disabled':''}></label>`;
 /* 26.11.2026: מוצר חדש – קטגוריה חובה, תת קטגוריה רשות, ואפשר לפתוח חדשה (cat-pick.js). רק כשהשרת שולח את רשימת הקטגוריות */
 if(window.CatPick)CatPick.reg('pi',{cats:()=>E&&E.cats||[],set:(cat,sub,b)=>{if(!E||!E.L||E.lost)return;const w=b&&b.closest('.pil'),i=w?+String(w.id).replace('pil',''):-1,l=E.L[i];if(!l)return;
- const p=l.pid?prodOf(E,i):null,n0=p?CatPick.norm(E.cats,p.cat,p.sub):null;/* 2.12.2026: מוצר קיים – נשלח רק שינוי; חזרה לקטגוריה שבמלאי / "בחרו" = בלי שינוי */
+ const p=l.pid?prodOf(E,i):null,n0=p?CatPick.norm(E.cats,p.cat,p.sub):{cat:'',sub:''};/* 2.12.2026: מוצר קיים – נשלח רק שינוי; חזרה לקטגוריה שבמלאי / "בחרו" = בלי שינוי */
  if(l.pid&&(!cat||(n0.cat===cat&&(n0.sub||'')===(sub||'')))){if(l.cat==null&&l.sub==null)return;delete l.cat;delete l.sub;dirty();return}
  if((l.cat||'')===(cat||'')&&(l.sub||'')===(sub||''))return;if(cat)l.cat=cat;else delete l.cat;if(sub)l.sub=sub;else delete l.sub;dirty()}});
 const catH=(e,l,i)=>{if(!e.ord||!e.cats||!window.CatPick)return'';if(!l.pid)return CatPick.h('pi',l.cat,l.sub,{nm:false});if(!e.pcat)return'';

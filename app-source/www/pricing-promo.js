@@ -76,7 +76,7 @@ V.piPro=a=>{const T='מבצע ללקוחות פרטיים',e=PI.ed();
  const back='<button type="button" class="btn g w" data-a="piProB" style="margin-top:8px">חזרה לתמחור</button>';
  if(F.mode==='done'){const pr=F.done,can=typeof PI.shelfOk==='function'&&PI.shelfOk();
   return{t:T,s:name,h:top+`<div class="card" role="status"><h3 style="margin-top:0">✓ ${e_(F.msg||'המבצע נשמר')}</h3>${pr?card(pr,t,''):''}<p class="note">יעבור לכספית בשלב הבא (מסומן "ממתין לכספית").</p>
-   ${pr&&can&&pr.on?'<button type="button" class="btn w" data-a="piProP">הדפס מבצע</button>':''}${back}</div>`}}
+   ${pr&&can&&pr.on?'<button type="button" class="btn w" data-a="piProP">הדפס מבצע</button>':pr&&pr.on&&e.lost?'<p class="note">החשבונית כבר לא אצלך – אי אפשר להדפיס מכאן. אפשר להדפיס מ"מבצע למדף".</p>':''}${back}</div>`}}
  if(!e.PR)return{t:T,s:name,h:top+'<div class="empty">טוען מבצעים…</div>'+back};
  const M=mine(e,F.pid),ids=new Set(M.map(x=>x.id));
  const mH=M.length?M.map(x=>card(x,t,(x.ed?`<button type="button" class="btn s g" data-a="piProE" data-id="${e_(x.id)}">עריכה</button>`:'<small class="note">נערך ב"ניהול מכירה"</small>')

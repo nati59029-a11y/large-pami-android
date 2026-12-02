@@ -306,7 +306,7 @@ describe('תמחור חשבונית ספק – שרת', () => {
     const e = await pr(MGR, { op: 'set', id: a.result.id, pid: 'pA', p: { n: 'במבה 4 ב-10', type: 'nForX', cnt: 4, price: 1000, to: '2099-12-31', on: true } });
     assert.equal(e.status, 'OK', e.text);
     d = await get(PFX() + 'promo/' + a.result.id);
-    assert.deepEqual([d.n, d.cnt, d.clubOnly, d.cx, d.from], ['במבה 4 ב-10', 4, true, 'q', undefined]); assert.deepEqual(d.pids, ['pA', 'pO']);
+    assert.deepEqual([d.n, d.cnt, d.clubOnly, d.cx, d.from, d.src], ['במבה 4 ב-10', 4, true, 'q', undefined, 'pinv']); assert.deepEqual(d.pids, ['pA', 'pO']);
     // get: המבצע על המוצר + לצירוף
     const g = await pr(P1, { op: 'get', pids: ['pA', 'pN'] });
     assert.equal(g.status, 'OK', g.text);
@@ -329,6 +329,8 @@ describe('תמחור חשבונית ספק – שרת', () => {
     assert.equal((await pr(MGR, { op: 'att', id: 'pcat', pid: 'pN' })).reason, 'promo-kind');
     const g2 = await pr(P1, { op: 'get', pids: ['pA'] });
     assert.ok(g2.result.pr.some((x) => x.id === 'pcat' && x.nc === 1), 'מבצע על הקטגוריה של המוצר – מוצג');
+    await prep(async (x) => { await x.doc(PFX() + 'prod/pA').set({ sub: 's_x' }, { merge: true }); await x.doc(PFX() + 'promo/psub').set({ n: 'תת', type: 'pct', pct: 5, on: true, cats: ['s_x'] }); });
+    assert.ok(!(await pr(P1, { op: 'get', pids: ['pA'] })).result.pr.some((x) => x.id === 'psub'), 'מבצע על תת הקטגוריה – לא מוצג (הקופה בודקת רק cat)');
     assert.ok(!g2.result.all.some((x) => ['px', 'pall', 'pcat'].includes(x.id)), 'לא מוצעים לצירוף');
     // קלט לא תקין
     for (const [p, why] of [[{ n: 'x', type: 'amt', amt: 100, on: true }, 'bad-field'], [{ n: 'x', type: 'bxgy', on: true }, 'bad-type'], [{ n: 'x', type: 'pct', pct: 100, on: true }, 'bad-pct'], [{ n: 'x', type: 'fixed', price: 4.9, on: true }, 'bad-price'],

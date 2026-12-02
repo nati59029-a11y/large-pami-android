@@ -28,7 +28,7 @@ const crypto = require('crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
 const { onCall } = require('./lib/region');
 const logger = require('firebase-functions/logger');
-const { FieldValue } = require('firebase-admin/firestore');
+const { FieldValue, FieldPath } = require('firebase-admin/firestore');
 const T = require('./lib/tenant');
 const { requireStaff, inputObject, hasPerm } = require('./lib/roles');
 const PC = require('./lib/pricing-calc');
@@ -767,10 +767,21 @@ async function piPromo(request) {
     O.onlyKeys(input, ['op', 'pids']);
     const pids = Array.isArray(input.pids) ? [...new Set(input.pids)] : null;
     if (!pids || pids.length > MAX_LINES || pids.some((p) => typeof p !== 'string' || !PID_RE.test(p))) throw bad('bad-input', 'רשימת מוצרים לא תקינה');
-    const [ps, all] = await Promise.all([pids.length ? db.getAll(...pids.map((p) => db.doc('prod/' + p))) : [], db.collection('promo').limit(500).get()]);
-    const cat = new Map(ps.filter((s) => s.exists).map((s) => [s.id, [s.get('cat'), s.get('sub')].filter((c) => typeof c === 'string' && c)]));
+        const ps = pids.length ? await db.getAll(...pids.map((p) => db.doc('prod/' + p))) : [];
+    // רק cat של המוצר – כמו מנוע המבצעים בקופה (pos-promo.js scoped: l.cat), כדי שלא יוצג "במבצע" על מבצע שלא חל בקופה (סבב בדיקה 1)
+    const cat = new Map(ps.filter((s) => s.exists).map((s) => [s.id, [s.get('cat')].filter((c) => typeof c === 'string' && c)]));
+    // כל המבצעים, בעמודים (מבצעים לא נמחקים ו"שכפול לשבוע הבא" מוסיף – בלי תקרה שמפספסת מבצעים חדשים; סבב בדיקה 1). עד 20,000 – הגנה
+    const docs = [];
+    for (let last = null; docs.length < 20000;) {
+      let q = db.collection('promo').orderBy(FieldPath.documentId()).limit(1000);
+      if (last) q = q.startAfter(last);
+      const g = await q.get();
+      docs.push(...g.docs);
+      if (g.size < 1000) break;
+      last = g.docs[g.size - 1].id;
+    }
     const pr = [], att = [];
-    for (const s of all.docs) {
+    for (const s of docs) {
       const x = s.data() || {};
       if (!live(x)) continue;
       const P = Array.isArray(x.pids) ? x.pids : [], C = Array.isArray(x.cats) ? x.cats : [];
@@ -822,7 +833,7 @@ async function piPromo(request) {
       if (typeof p.from === 'string' && p.from) v.from = p.from;
       if (typeof p.to === 'string' && p.to) v.to = p.to;
       o = promoClean(Object.assign(keep, v));
-      o = Object.assign(o, { upd: now, by: w.uid, cx: 'q' }, s.exists ? { at: x.at || now } : { at: now, src: 'pinv' });
+      o = Object.assign(o, { upd: now, by: w.uid, cx: 'q' }, s.exists ? Object.assign({ at: x.at || now }, x.src ? { src: x.src } : {}) : { at: now, src: 'pinv' });
       if (s.exists && x.dupOf) o.dupOf = x.dupOf;
       tx.set(ref, o);
     } else {
