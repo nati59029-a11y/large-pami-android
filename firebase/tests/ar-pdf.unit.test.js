@@ -92,7 +92,7 @@ describe('ar-pdf: קובץ PDF – חילוץ טקסט מהקובץ עצמו', (
     assert.ok(row('סה״כ לפני מע״מ', '₪632.41'));
     assert.ok(row('מע״מ 18%', '₪113.83'));
     assert.ok(row('לתשלום', '₪746.24'));
-    assert.ok(has(pg, P.visual('מחיר ליח׳ (לפני מע״מ)')));
+    assert.ok(has(pg, P.visual('מחיר ליח׳')) && !has(pg, P.visual('מחיר ליח׳ (לפני מע״מ)')));
     assert.ok(has(pg, '₪269.70') && has(pg, '₪291.00') && has(pg, '₪75.00') && has(pg, '₪30.00') && has(pg, '₪89.90'));
     assert.ok(has(pg, 'Coca Cola 1.5L'));
     assert.ok(has(pg, P.visual('ישיבת אור החיים')) && has(pg, '580012345'));
