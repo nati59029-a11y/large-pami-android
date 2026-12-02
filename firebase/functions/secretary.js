@@ -45,6 +45,7 @@ const { requireStaff, inputObject } = require('./lib/roles');
 const AI = require('./lib/sec-ai');
 const ST = require('./lib/sec-tools');
 const AG = require('./lib/sec-agent'); // 2.12.2026: גיטי כסוכנת כללית – הדגל agent (agentOn), גבולות, מעבר אוטומטי למודל האיכותי
+const WEB = require('./lib/sec-agent-web'); // 2.12.2026 (שלב 3): חיפוש באינטרנט – עלות החיפושים בתור ובשמירה מראש (רק כשהדגל דלוק)
 const SK = require('./lib/sec-know');   // שלב 3: בנק תשובות
 const SENS = require('./lib/sec-sens'); // שלב 3: מידע רגיש (מוצפן)
 const RM = require('./lib/sec-remind'); // שלב 4: הגדרות התראות ודוחות
@@ -763,7 +764,7 @@ function msgOut(id, x, text) {
   const o = { id, t: x.t || null, role: x.role === 'a' ? 'a' : 'u', text: text !== undefined ? text : typeof x.text === 'string' ? x.text : '' };
   if (x.sens === true) o.sens = true;
   if (Array.isArray(x.src)) o.src = x.src.slice(0, 12);
-  for (const k of ['asOf', 'mode', 'deep', 'stale', 'ideas', 'th', 'cards', 'via', 'mvia', 'files']) if (x[k] !== undefined && x[k] !== null) o[k] = x[k];
+  for (const k of ['asOf', 'mode', 'deep', 'stale', 'ideas', 'th', 'cards', 'via', 'mvia', 'files', 'sx']) if (x[k] !== undefined && x[k] !== null) o[k] = x[k];
   return o;
 }
 
@@ -846,7 +847,9 @@ async function secChat(request) {
   const cards = []; // שלב 3: כרטיסי אישור (עובדה / אירוע) שהכלים propose* יצרו
   let reply = null, mode = 'ok', mt = null, usage = { in: 0, out: 0 }, sent = 0, denied = [], offered = [];
   const usageF = { in: 0, out: 0 }; // 1.12.2026: התשובה הקצרה אחרי חריגת זמן – תמיד במודל המהיר (במחיר שלו)
-  const costNow = () => AI.costMc(tier, usage) + (usageF.in || usageF.out ? AI.costMc('fast', usageF) : 0);
+  const webUse = { mc: 0 }, webSx = []; // תיקון סבב 1: webSx – "הצעות החיפוש" של Google (HTML) מהחיפושים בתור, להצגה באפליקציה (am.sx)
+  // 2.12.2026 (גיטי כסוכנת, שלב 3): עלות החיפושים באינטרנט בתור (webSearch) – נשאר 0 כשהדגל כבוי
+  const costNow = () => AI.costMc(tier, usage) + (usageF.in || usageF.out ? AI.costMc('fast', usageF) : 0) + webUse.mc;
   let bank = null, bankCond = [];
   let s3 = null; // שלב 13ב: סיכום סבבי סריקת החנות שנכנס להקשר (ומשמש מקור לבדיקת המספרים)
   let mailOn = false; const mailNew = []; // 29.11.2026 (גיטי ↔ מייל): מיילים שהוצגו בתור הזה – נשמרים בהודעה (mref) לתורות הבאים
@@ -884,9 +887,9 @@ async function secChat(request) {
     // 2.12.2026 (גיטי כסוכנת): הדגל דלוק ושאלה מורכבת (AG.autoDeep – כלל בקוד) → המודל האיכותי. לא נשאר מספיק בתקרה ל-deep → המודל המהיר, בלי שגיאה
     if (agent && !deep && AG.autoDeep(text)) {
       const L2 = AG.limitsOf(true, 'deep');
-      try { mt = await meter(db, who.uid, 'deep', true, cfg.rate, reserveOf('deep', L2.rounds, L2.think)); tier = 'deep'; auto = true; LIM = L2; } catch (e) { if (!(e && e.details && e.details.reason === 'deep-over-cap')) throw e; }
+      try { mt = await meter(db, who.uid, 'deep', true, cfg.rate, reserveOf('deep', L2.rounds, L2.think) + WEB.reserveMc()); tier = 'deep'; auto = true; LIM = L2; } catch (e) { if (!(e && e.details && e.details.reason === 'deep-over-cap')) throw e; }
     }
-    if (!mt) mt = await meter(db, who.uid, tier, true, cfg.rate, agent ? reserveOf(tier, LIM.rounds, LIM.think) : undefined);
+    if (!mt) mt = await meter(db, who.uid, tier, true, cfg.rate, agent ? reserveOf(tier, LIM.rounds, LIM.think) + WEB.reserveMc() : undefined); // 2.12.2026 (שלב 3): + כל החיפושים האפשריים בתור
     // תיקון סבב 1 (בודק, ליקוי 2): הדגל דלוק והיתרה בתקרה קטנה מסבב אחד במגבלות המקסימום – לא פונים למודל (מצב חיסכון), והשמירה מראש מוחזרת
     if (agent && !mt.saving && mt.reserved < AI.costMc(tier, { in: MAX_IN_ROUND, out: outMaxOf(tier, LIM.think) })) {
       await settle(db, who.uid, mt, -mt.reserved, false).catch(() => {});
@@ -898,11 +901,12 @@ async function secChat(request) {
   if (reply === null) {
     // 29.11.2026 (גיטי ↔ מייל): כלי המייל – רק מנהל בלי הגבלת סניפים, המתג mailChat (מנהל־על, ברירת מחדל כבוי) ותיבת מייל מחוברת
     mailOn = !brLimited && cfg.mailChat === true && Object.values((require('./secretary-google')._core.mailCfgOf(await db.doc('sec_cfg/mail').get()) || {}).boxes || {}).some((b) => b && b.st === 'ok');
-    offered = ST.toolsFor('app', { pay: payOn, emp: cfg.emp === true, brLimited, sens: sensOn, notes: !!notes, pend: !!pend, mail: mailOn });
+    offered = ST.toolsFor('app', Object.assign({ pay: payOn, emp: cfg.emp === true, brLimited, sens: sensOn, notes: !!notes, pend: !!pend, mail: mailOn }, agent ? { agent, feat: (who.biz && who.biz.features) || {} } : {})); // 2.12.2026 (גיטי כסוכנת, שלב 2): agent + תוספות העסק – רק כשהדגל דלוק (כבוי = בדיוק כמו קודם)
     const ctx = { now, fin, finFrom, mirrorAt, finOff: !cfg.mirror, pay, threshold: cfg.cfTh, nr: cfg.nr, uid: who.uid, we: me.we === 'accept' ? 'accept' : 'warn', cards, notes, feat: (who.biz && who.biz.features) || {}, grpOn: GRP.grpOn(who) }; // feat: תוספות העסק (sec-biz-tools בודק בהפעלה); grpOn – קבוצות פנימיות (getGroupMessages)
     // גיטי ↔ מייל: מי שואל (who), הטקסט של בעל העסק עצמו בתור הזה (userText – לבדיקת כוונה), והמיילים שהוצגו בשיחה (mailSeen; mailNew – נשמרים ב-am.mref)
     Object.assign(ctx, { who: { uid: who.uid, bizId: who.bizId, superadmin: who.superadmin === true }, userText: text, mailOn, mailSeen: new Set(), mailNew });
     Object.assign(ctx, { attNew, attFiles, attSeen: new Set(), brLimited }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
+    ctx.agent = agent; // 2.12.2026 (גיטי כסוכנת, שלב 2): מודולי הסוכנת (lib/sec-agent-tools.js) בודקים שוב את הדגל בהפעלה
     ctx.noFeature = async (what) => {
       await pRef.set({ pq: (what || text).slice(0, SS.TXT_MAX), pqT: now, pqUntil: now + SS.PEND_KEEP });
       noexSaid = true;
@@ -971,6 +975,8 @@ async function secChat(request) {
     // 2.12.2026 (גיטי כסוכנת): הערכת קלט לסבב הבא (פי 2 מהאחרון, לא פחות מ-MAX_IN_ROUND), ועלות מרבית של תשובה קצרה במודל המהיר בלי חשיבה
     const inEst = () => Math.max(MAX_IN_ROUND, 2 * ((lastUse && lastUse.in) || 0));
     const fastEst = () => AI.costMc('fast', { in: inEst(), out: 2048 });
+    // 2.12.2026 (גיטי כסוכנת, שלב 3): חיפוש באינטרנט נספר ב-costNow (webUse), ונשלח רק כשנשאר לו מקום בשמירה מראש יחד עם תשובה קצרה, ובתוך זמן התור
+    if (agent) ctx.web = { use: webUse, sx: webSx, room: (mc) => costNow() + mc + fastEst() <= mt.reserved, left: () => now + CHAT_T.hard - Date.now() };
     let slow = '', slowErr = null, fb = false; // slow: 'timeout' (קריאה חרגה מהזמן אחרי שהכלים כבר החזירו נתונים) | 'budget' (עבר CHAT_T.budget)
     try {
       for (let round = 0; round < LIM.rounds && final === null && !refused; round++) {
@@ -1064,7 +1070,8 @@ async function secChat(request) {
     const v = ST.verify(pp.text, pool, text);
     srcs = v.srcs; nums = v.nums; unverified = v.unverified;
     // שלב 3: תשובה מתוך "מידע על העסק", מידע רגיש או יומן – המקור מוצג גם כשאין בה מספרים
-    for (const r of results) if (['getBusinessFacts', 'getSensitiveInfo', 'getCalendar', 'getEmployeeNotes', 'getStaffRequests', 'getPendingQueue', 'getShifts', 'getStock', 'searchMail', 'readMail'].includes(r.name) && !r.data.error && !srcs.some((x) => x.k === r.src.k && x.l === r.src.l)) srcs.push(r.src);
+    // 2.12.2026 (גיטי כסוכנת, שלב 3): גם חיפוש באינטרנט וקריאת דף – המקור מוצג גם בלי מספרים (הכלים מוצעים רק כשהדגל דלוק)
+    for (const r of results) if (['getBusinessFacts', 'getSensitiveInfo', 'getCalendar', 'getEmployeeNotes', 'getStaffRequests', 'getPendingQueue', 'getShifts', 'getStock', 'searchMail', 'readMail', 'webSearch', 'readPage'].includes(r.name) && !r.data.error && !srcs.some((x) => x.k === r.src.k && x.l === r.src.l)) srcs.push(r.src);
     reply = v.text + (pp.notes.length ? '\n\n' + pp.notes.join('\n') : '');
     const usedFin = results.some((r) => ST.FIN_TOOLS.includes(r.name) || r.name === 'getPayroll');
     if (stale && usedFin) reply += '\n\nשימו לב: נתוני הכספים נכונים ל-' + ST.fmtAt(mirrorAt) + ' – לפני יותר מ-3 ימים. כדאי לפתוח את האפליקציה במכשיר שבו נשמרים הנתונים כדי לעדכן.';
@@ -1099,6 +1106,7 @@ async function secChat(request) {
   }
   if (cards.length) am.cards = cards.slice(0, 8);
   if (mailNew.length) am.mref = [...new Set(mailNew)].filter((v) => MLT.ID_OK(v)).slice(0, 20); // 29.11.2026 (גיטי ↔ מייל): תוספת בלבד
+  if (webSx.length) am.sx = webSx.slice(0, 3); // 2.12.2026 (שלב 3, תיקון סבב 1): הצעות החיפוש של Google – חובה להציג עם תשובה שמבוססת על חיפוש. תוספת בלבד
   if (attFiles.length) am.files = attFiles.filter((f) => f && MLT.ATT_RE.test(f.id)).slice(0, 10).map((f) => ({ id: f.id, fn: String(f.fn || 'file.pdf').slice(0, 120) })); // סבב 2: כרטיס "הצגה" – תוספת בלבד
   if (attNew.length) am.aref = attNew.filter((v) => MLT.ATT_RE.test(v)).slice(0, 10); // 1.12.2026: קבצים שהוכנו בתור הזה – תוספת בלבד
   if (mode === 'bank') {
@@ -1127,7 +1135,7 @@ async function secChat(request) {
   const props = (am.cards || []).filter((c) => c.k === 'fact' || c.k === 'cal');
   if (props.length) { const b2 = db.batch(); for (const c of props) b2.update(db.doc((c.k === 'fact' ? 'sec_facts/' : 'sec_cal/') + c.id), { mid: aa.id }); await b2.commit().catch((e) => logger.warn('secChat: card mid failed', { code: e && e.code })); }
   if (unmetP) await unmetP;
-  return { ok: true, id: aa.id, reply, mode, deep, src: am.src, cards: am.cards || [], files: am.files || [], nums, unverified, asOf: am.asOf || null, asOfText: am.asOf ? ST.fmtAt(am.asOf) : '', finFrom, stale, ideas, th: am.th || null, pct: u.pct, saving: u.saving, tools: results.map((r) => r.name), offered, denied, brLimited };
+  return { ok: true, id: aa.id, reply, mode, deep, src: am.src, cards: am.cards || [], files: am.files || [], ...(am.sx ? { sx: am.sx } : {}), nums, unverified, asOf: am.asOf || null, asOfText: am.asOf ? ST.fmtAt(am.asOf) : '', finFrom, stale, ideas, th: am.th || null, pct: u.pct, saving: u.saving, tools: results.map((r) => r.name), offered, denied, brLimited };
 }
 function argNote(a, name) {
   if (name === 'getSensitiveInfo' || name === 'getEmployeeNotes') return ''; // תיקון סבב 1: בלי שם העובד או טקסט מהמודל ביומן – רק שם הכלי

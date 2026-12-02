@@ -442,19 +442,33 @@ async function invApply(r,m,d,again){const x=r.x,ut=nextUt(x),ub=fbBy().slice(0,
   return{x:Object.assign({},x,f),u:j&&j.updateTime||''}}
  catch(e){/* הפריט השתנה בינתיים (תנאי הגרסה – 400, או הכללים דחו כי h כבר לא ההמשך – 403): קוראים מחדש, בודקים שעדיין פתוח ומתאים, ומנסים פעם אחת */
   if(again||!e||![400,403,409,412].includes(e.code))return null;
-  try{const doc=await fsx('/hsr/'+x.id),y=DEC(doc);if(!valid(y))return null;const m2=C.matchInv([y],d,PM())[0];return m2?invApply({x:y,u:doc.updateTime||''},m2,d,1):null}catch(e2){return null}}}
+  try{const doc=await fsx('/hsr/'+x.id),y=DEC(doc);if(!valid(y))return null;const m2=C.matchInv([y],d,PM(),{any:1})[0];return m2?invApply({x:y,u:doc.updateTime||''},m2,d,1):null}catch(e2){return null}}}
+/* 2.12.2026 (בקשת בעל העסק): לא מורידים לבד – מציעים. אחרי קליטת חשבונית לתמחור נפתח חלון עם המוצרים מהחוסרים שזוהו בה,
+   העובד מסמן ומאשר, ורק מה שאושר נרשם כ"הגיע" (או "הגיע חלקית" – היתרה נשארת פתוחה). התאמה לפי שם; פריט של ספק החשבונית
+   (או כללי) מופיע ראשון ומסומן מראש, פריט של ספק אחר מופיע לא מסומן עם התגית "ספק אחר". */
 async function invRun(L){if(!on()||!PM()||!Array.isArray(L)||!L.length)return;
  let R;try{R=await qrunU(stQ('open',500))}catch(e){return}
- const M=new Map(R.filter(r=>valid(r.x)).map(r=>[r.x.id,r])),done=[];let A=null;/* פריטים שהגיעו – רק אם יש התאמה, כדי שפריט שכבר ירד באותה חשבונית "יתפוס" את השורות שלו */
- for(const d of L){let ms=[];try{ms=C.matchInv([...M.values()].map(r=>r.x),d,PM());
-   if(ms.length){if(!A){try{A=(await qrun(stQ('arr',300))).filter(valid)}catch(e){A=[]}}ms=C.matchInv([...M.values()].map(r=>r.x).concat(A.filter(a=>!M.has(a.id))),d,PM())}}catch(e){continue}
-  for(const m of ms){const r=M.get(m.id);if(!r)continue;const w=await invApply(r,m,d);if(!w)continue;
-   if(w.x.st==='open')M.set(w.x.id,w);else{M.delete(w.x.id);if(A)A=[w.x].concat(A.filter(a=>a.id!==w.x.id))}upLocal(w.x);done.push({id:w.x.id,n:w.x.n,k:m.k,q:m.q,inv:String(d.inv||'').slice(0,30)})}}
- if(!done.length)return;tilePaint();paint();invMsg(done)}
+ const M=new Map(R.filter(r=>valid(r.x)).map(r=>[r.x.id,r])),P=[],seen=new Set();let A=null;
+ for(const d of L){let ms=[];try{ms=C.matchInv([...M.values()].map(r=>r.x),d,PM(),{any:1});
+   if(ms.length){if(!A){try{A=(await qrun(stQ('arr',300))).filter(valid)}catch(e){A=[]}}ms=C.matchInv([...M.values()].map(r=>r.x).concat(A.filter(a=>!M.has(a.id))),d,PM(),{any:1})}}catch(e){continue}
+  for(const m of ms){const r=M.get(m.id);if(!r||seen.has(m.id))continue;seen.add(m.id);P.push({r,m,d})}}
+ if(!P.length)return;P.sort((a,b)=>(b.m.so?1:0)-(a.m.so?1:0));HS.iq=P;invAsk(0)}
+function invAsk(n){if(!HS.iq)return;if(dOpen()){if(n<40)setTimeout(()=>invAsk(n+1),1500);return}
+ const P=HS.iq,invs=[...new Set(P.map(p=>String(p.d.inv||'')).filter(Boolean))];
+ dlg(`<h3>מוצרים מהחוסרים בחשבונית${invs.length?' '+esc(invs.join(', ')):''}</h3><p class="note">סמנו מה הגיע. רק מה שתסמנו יירשם כ"הגיע".</p>
+ <div style="max-height:55vh;overflow:auto">${P.map((p,i)=>{const m=p.m;return `<label class="row" style="gap:8px;align-items:flex-start;border-top:1px solid var(--line);padding:8px 0"><input type="checkbox" data-hsi="${i}" ${m.so?'checked':''} style="margin-top:4px"><span style="min-width:0;overflow-wrap:anywhere"><b>${esc(m.it.n)}</b>${m.so?'':' <span class="hs-tg">ספק אחר</span>'}<br><small class="note" style="margin:0">${m.k==='part'?'הגיע חלקית – יישארו '+esc(C.fmtQ(m.q))+' בחוסרים':'הגיע כולו'} · בחשבונית: ${esc((m.ln||[]).join(' | '))}</small></span></label>`}).join('')}</div>
+ <div class="row" style="margin-top:10px"><button type="button" class="btn grow" data-a="hsInvOk">עדכן שהגיע</button><button type="button" class="btn g grow" data-a="hsInvNo">לא עכשיו</button></div>`)}
+ACT.hsInvNo=()=>{HS.iq=null;closeDlg()};
+ACT.hsInvOk=async el=>{const P=HS.iq;if(!P||el.disabled)return;
+ const S=[...document.querySelectorAll('#dlg [data-hsi]')].filter(c=>c.checked).map(c=>P[+c.dataset.hsi]).filter(Boolean);
+ if(!S.length){toast('לא סומן אף מוצר');return}el.disabled=true;const done=[];
+ for(const p of S){const w=await invApply(p.r,p.m,p.d);if(!w)continue;upLocal(w.x);done.push({id:w.x.id,n:w.x.n,k:p.m.k,q:p.m.q,inv:String(p.d.inv||'').slice(0,30)})}
+ HS.iq=null;closeDlg();if(!done.length){toast('העדכון לא נשמר – נסו מהמסך "חוסרים"');return}
+ if(done.length<S.length)toast('עודכנו '+done.length+' מתוך '+S.length);tilePaint();paint();invMsg(done)};
 /* הודעה שלא חוסמת את המסך (גם כשחלון פתוח), עם "בטל" */
 function invMsg(D){HS.bn=D;let e=document.getElementById('hsBn');if(!e){e=document.createElement('div');e.id='hsBn';e.className='card hs-bn';e.setAttribute('role','status');document.body.appendChild(e)}
  const invs=[...new Set(D.map(x=>x.inv).filter(Boolean))];
- e.innerHTML=`<b>ירדו מהחוסרים${invs.length?' (חשבונית '+esc(invs.join(', '))+')':''}:</b><div style="margin:6px 0">${D.map(x=>'• '+esc(x.n)+(x.k==='part'?` – הגיע חלקית, נשארו ${esc(C.fmtQ(x.q))}`:'')).join('<br>')}</div>
+ e.innerHTML=`<b>עודכן שהגיע${invs.length?' (חשבונית '+esc(invs.join(', '))+')':''}:</b><div style="margin:6px 0">${D.map(x=>'• '+esc(x.n)+(x.k==='part'?` – הגיע חלקית, נשארו ${esc(C.fmtQ(x.q))}`:'')).join('<br>')}</div>
  <div class="row"><button type="button" class="btn g grow" data-a="hsInvUndo">בטל</button><button type="button" class="btn grow" data-a="hsBnX">סגור</button></div>`;
  clearTimeout(HS.bt);HS.bt=setTimeout(ACT.hsBnX,15000)}
 ACT.hsBnX=()=>{const b=document.getElementById('hsBn');if(b)b.remove()};
@@ -466,7 +480,7 @@ ACT.hsInvUndo=async el=>{const D=HS.bn||[];if(el.disabled||!D.length)return;el.d
  for(const d of D){const x=find(d.id);if(!x)continue;if(d.k==='inv'?x.st==='arr'&&await setSt(d.id,'open','undo'):await unp(d.id))n++}
  HS.bn=null;ACT.hsBnX();toast(n===D.length?'בוטל – הפריטים חזרו לחוסרים':'בוטלו '+n+' מתוך '+D.length);paint()};
 /* המנהל: חשבוניות חדשות מ-pinv (שכבר נקראו ב-xBuild) – רק מ-30 הימים האחרונים ולא מבוטלות */
-function invFill(L){try{const cut=Date.now()-30*864e5,P=L.filter(p=>p&&idOk(String(p.id||''))&&p.st!=='void'&&+p.at>cut).map(p=>({id:p.id,sup:p.sup,supId:p.supId,inv:p.inv,at:+p.at,lines:p.lines}));if(P.length)invQ(P)}catch(e){}}
+function invFill(L){return;/* 2.12.2026: בלי השלמה ברקע – רק העובד מאשר בקליטה */try{const cut=Date.now()-30*864e5,P=L.filter(p=>p&&idOk(String(p.id||''))&&p.st!=='void'&&+p.at>cut).map(p=>({id:p.id,sup:p.sup,supId:p.supId,inv:p.inv,at:+p.at,lines:p.lines}));if(P.length)invQ(P)}catch(e){}}
 window.hsOnInv=d=>{try{if(!d||!idOk(String(d.id||''))||!on())return;const v={id:d.id,sup:d.sup,supId:d.supId,inv:d.inv,at:Date.now(),lines:d.lines};setTimeout(()=>invQ([v]),0)}catch(e){}};
 /* ---------- 19.11.2026: אחרי "להזמין מספק" בליקוט – שואלים אם להוסיף גם לחוסרים (בקשת בעל הפרויקט: "שיהיה אפשרות לשאול, שהוא לא יכניס לבד") ----------
    ord-pick.js קורא ל-window.hsAskSo(o, rows) אחרי orderPick מוצלח, בלי לחכות (ההזמנה כבר נשמרה). o – ההזמנה ({id,no,cust,custId}); rows – [{n,qty,sup}].

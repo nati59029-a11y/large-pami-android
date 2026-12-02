@@ -232,6 +232,7 @@ window.secMirSched=mirSched;
 const css2=document.createElement('style');
 css2.textContent='.secmsg{max-width:88%;padding:10px 12px;border-radius:14px;margin:8px 0;white-space:pre-wrap;line-height:1.55;overflow-wrap:anywhere;border:1px solid var(--line);background:var(--card);color:var(--ink)}'
 +'.secmsg.a{margin-inline-end:auto;border-color:var(--acc)}.secmsg.u{margin-inline-start:auto}.secmsg sup{color:var(--acc);font-weight:700;font-size:.72em;margin-inline-start:1px}'
++'.secsx{display:block;width:100%;height:64px;border:0;margin:6px 0 0;background:transparent;color-scheme:normal}'
 +'.secsrc{margin-top:8px;font-size:.85rem}.secsrc summary{cursor:pointer;color:var(--acc);min-height:32px;display:flex;align-items:center}.secsrc li{margin:4px 0}'
 +'.secbar{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:.85rem;margin:0 0 6px}.secin{width:100%;min-height:72px;resize:vertical;font:inherit;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);box-sizing:border-box}'
 +'.secwarn{border-color:var(--acc)!important}'
@@ -259,6 +260,10 @@ ACT.secAtt=async el=>{const id=el.dataset.id;if(!ATT_OK.test(id||''))return;el.d
   if(typeof pdfView==='function'&&await pdfView(du,nm))return;viewImg('',nm,du)}
  catch(e){toast(e&&e.reason==='bad-op'?'התצוגה עוד לא זמינה (השרת לא עודכן)':e&&e.reason==='att-missing'?'הקובץ כבר לא זמין (נשמר 7 ימים). בקשו מגיטי להכין אותו מחדש':(e&&e.message)||'הטעינה נכשלה')}
  finally{el.disabled=false}};
+/* 2.12.2026 (גיטי כסוכנת, שלב 3 – תיקון סבב 1): "הצעות החיפוש" של Google (searchEntryPoint) – חובה להציג אותן מתחת לתשובה שמבוססת על חיפוש באינטרנט.
+   ה-HTML מגיע מ-Google דרך השרת (am.sx) ולא נכנס לדף עצמו: iframe עם sandbox בלי סקריפטים ובלי same-origin (srcdoc), וקישור נפתח בחלון חיצוני (base target=_blank + allow-popups) */
+const SX_MAX=40000;
+const sxH=m=>(Array.isArray(m.sx)?m.sx:[]).filter(h=>typeof h==='string'&&h&&h.length<=SX_MAX).slice(0,3).map(h=>`<iframe class="secsx" title="הצעות חיפוש ב-Google" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" srcdoc="${esc('<!doctype html><meta charset="utf-8"><base target="_blank"><style>html,body{margin:0;background:transparent}</style>'+h)}"></iframe>`).join('');
 function bub(m,i){if(m.role!=='a'){const t=String(m.text||''),q=t.startsWith('↩ בתגובה ל: ')&&t.indexOf('\n')>0?t.indexOf('\n'):-1;/* 1.12.2026: ציטוט של "↩ תגובה" – שורה קטנה מעל ההודעה */
   return `<div class="secmsg u">${q>0?`<small class="note" style="display:block;margin:0 0 4px;white-space:normal">${esc(t.slice(0,q))}</small>`:''}${m.via==='voice'?'🎤 ':m.via==='image'?'📷 ':m.via==='video'?'🎬 ':m.via==='pdf'?'📄 ':''}${esc(q>0?t.slice(q+1):t)}</div>`}
  const tx=mdLite(esc(m.text)).replace(/\[(\d{1,2})\]/g,'<sup>$1</sup>');
@@ -266,7 +271,7 @@ function bub(m,i){if(m.role!=='a'){const t=String(m.text||''),q=t.startsWith('�
  const ideas=(m.ideas||[]).filter(x=>!(X.nr||{})[x.key]).map(x=>`<div class="card" style="margin:6px 0 0;padding:8px"><small>${esc(x.seen||'')}</small><button class="chip" data-a="secNr" data-k="${esc(x.key)}" style="min-height:40px;margin-top:4px">לא רלוונטי – לא להציע 90 יום</button></div>`).join('');
  const th=m.th&&X.st&&X.st.cfTh!=null?`<div class="card" style="margin:6px 0 0;padding:8px"><small><b>אושר ✓</b> סף התראת תזרים: ${esc(Number(X.st.cfTh).toLocaleString('he-IL'))} ₪</small></div>`:m.th&&X.st&&X.st.cfTh==null?`<div class="card" style="margin:6px 0 0;padding:8px"><small>סף מוצע להתראת תזרים: ${esc(Number(m.th).toLocaleString('he-IL'))} ₪</small><div class="row" style="margin-top:4px"><button class="chip" data-a="secTh" data-v="${esc(String(m.th))}" style="min-height:40px">לאשר את הסף</button><button class="chip" data-a="secThEd" style="min-height:40px">סף אחר</button></div></div>`:'';
  const cards=(m.cards||[]).map(c=>cardH(c,m.id)).join('');
- return `<div class="secmsg a${m.stale?' secwarn':''}">${tx}${cards}${fileH(m)}${src?`<details class="secsrc"><summary>מקורות (${(m.src||[]).length})</summary><ol style="margin:4px 0;padding-inline-start:18px;list-style:none">${src}</ol></details>`:''}${ideas}${th}${m.id?`<div class="secrow">${mrBtnH('chat',m.id)}</div>`:''}</div>`}
+ return `<div class="secmsg a${m.stale?' secwarn':''}">${tx}${cards}${fileH(m)}${sxH(m)}${src?`<details class="secsrc"><summary>מקורות (${(m.src||[]).length})</summary><ol style="margin:4px 0;padding-inline-start:18px;list-style:none">${src}</ol></details>`:''}${ideas}${th}${m.id?`<div class="secrow">${mrBtnH('chat',m.id)}</div>`:''}</div>`}
 function chatH(S){const pct=Number.isFinite(S.pct)?S.pct:null,fin=!!secFinOk();
  const bar=`<div class="secbar" id="secBar"><span>${fin?'נתוני הכספים: מהמכשיר, נכונים ל-'+esc(fmtAt(Date.now())):S.mirror===false?'מראה הכספים כבוי':S.mirrorAt?'נתוני הכספים נכונים ל-'+esc(fmtAt(S.mirrorAt)):'אין נתוני כספים במכשיר הזה'}</span>${pct!=null?`<span id="secPct">ניצול החודש: <bdi dir="ltr">${pct}%</bdi></span>`:''}<button class="chip" data-a="secSet" style="min-height:36px;margin-inline-start:auto">הגדרות</button></div>`;
  const warn=S.saving?`<div class="card secwarn" id="secSaving"><small>${S.saving==='day'?'הגעתם לתקרת השימוש היומית – אפשר להמשיך מחר.':'הגעתם לתקרת השימוש החודשית – המזכירה במצב חיסכון עד תחילת החודש או הגדלת התקרה.'}</small></div>`:pct>=80?`<div class="card secwarn"><small>ניצלתם ${pct}% מתקרת השימוש החודשית.</small></div>`:'';
@@ -326,7 +331,7 @@ async function ask2(q,deep,via){q=q.replace(/\s+$/,'');if(!q.trim()||X.sending)r
  X.msgs=X.msgs||[];X.msgs.push({role:'u',text:q,via:via==='voice'?'voice':undefined,t:Date.now()});X.sending=1;X.deep=deep;X.draft='';X.vdr=0;rerender();scrollEnd();
  try{const fin=secFin({pay:!!X.st.pay,rec:true,notes:X.st.sens===true});const d={text:q,deep};if(via==='voice')d.via='voice';if(fin)d.fin=fin;/* 15.11.2026: לשאלות על תקלות – גרסה ומצב חיבור בלבד */try{const vc=typeof APP_VC!=='undefined'?String(APP_VC):'';d.app={on:navigator.onLine!==false};if(/^\d{1,7}$/.test(vc))d.app.v=vc}catch(e){}
   const r=await fnCall('secChat',d);
-  X.msgs.push({role:'a',id:r.id||'',text:r.reply,src:r.src||[],ideas:r.ideas||[],th:r.th||null,cards:r.cards||[],files:r.files||[],stale:!!r.stale,mode:r.mode,t:Date.now()});if((r.cards||[]).length){X.fl=null;X.cl=null;eyStale()}
+  X.msgs.push({role:'a',id:r.id||'',text:r.reply,src:r.src||[],ideas:r.ideas||[],th:r.th||null,cards:r.cards||[],files:r.files||[],sx:Array.isArray(r.sx)?r.sx:[],stale:!!r.stale,mode:r.mode,t:Date.now()});if((r.cards||[]).length){X.fl=null;X.cl=null;eyStale()}
   /* 24.11.2026 (גיטי סבב 4, החלטה 2): כרטיס משימה / תזכורת שהשרת סימן auto ("לבד" במסך ההרשאות) – מאושר מיד באותה זרימה */
   (r.cards||[]).filter(c=>c&&c.k==='tkp'&&c.auto===true).forEach(c=>setTimeout(()=>window.__secTpAuto(c.id),300));
   if(Number.isFinite(r.pct))X.st.pct=r.pct;X.st.saving=r.saving?(X.st.saving||'month'):'';if(r.mode==='saving')X.st.saving=X.st.saving||'month'}
