@@ -25,6 +25,14 @@ describe('קבצים משותפים', () => {
 
 describe('מבצעים (ב 5.13)', () => {
   const P = (o) => Object.assign({ on: true }, o);
+  it('2.12.2026: nForX עם cnt (n = שם המבצע) – אותה תוצאה, ו-promoClean שומר שם + כמות', () => {
+    const r = PP.apply([{ pid: 'a', qty: 3, unit: 500 }], [P({ id: 'p1', type: 'nForX', n: '3 ב-10', cnt: 3, price: 1000, pids: ['a'] })], { at: AT });
+    assert.equal(r.lines[0].pdisc, 500);
+    assert.equal(PP.check({ type: 'nForX', n: 'שם', cnt: 3, price: 1000 }), null);
+    assert.equal(PP.check({ type: 'nForX', n: 'שם', price: 1000 }), 'bad-n');
+    const o = S.promoClean({ n: '3 ב-10', type: 'nForX', cnt: 3, price: 1000, on: true, pids: ['a'] });
+    assert.equal(o.n, '3 ב-10'); assert.equal(o.cnt, 3);
+  });
   it('2 ב-X (nForX) – הדוגמה מהאפיון: 2 × 12.50 ₪ במבצע 2 ב-20 ₪ → pdisc 500', () => {
     const r = PP.apply([{ pid: 'a', qty: 2, unit: 1250 }], [P({ id: 'p1', type: 'nForX', n: 2, price: 2000, pids: ['a'] })], { at: AT });
     assert.equal(r.lines[0].pdisc, 500); assert.equal(r.lines[0].promo, 'p1');

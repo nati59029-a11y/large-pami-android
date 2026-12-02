@@ -267,7 +267,7 @@ ACT.piDel=el=>{const id=el.dataset.id,x=lsGet(id);if(!x||!ID_OK(id)||!canDel())r
   LS.at=0;try{if(cur().v==='pi'){rerender();lload(true)}}catch(e){}},'כן, מחק')};
 
 /* ---------- עריכה: מצב ---------- */
-let E=null;PI.ed=()=>E;
+let E=null;PI.ed=()=>E;PI.shelfOk=()=>!!E&&!!E.L&&!E.lost&&!E.fin&&shelfOk();
 const prodOf=(e,i)=>{const l=e.L[i],m=e.M[i]||{};if(!l||!l.pid)return null;if(m.m&&m.m.pid===l.pid)return m.m;return(m.oth||[]).find(o=>o.pid===l.pid)||null};
 /* הצעות קישור לשורה: ההתאמה של השרת (ברקוד+ספק / קוד ספק / שם) ואותו ברקוד אצל ספק אחר */
 const cands=(e,i)=>{const m=e.M[i]||{},L=[];if(m.m&&m.k!=='pid')L.push(m.m);else if(m.m&&m.k==='pid'&&e.S0[i])L.push(m.m);for(const o of m.oth||[])if(!L.some(x=>x.pid===o.pid))L.push(o);return L};
@@ -289,17 +289,17 @@ function supSet(inv){const out=new Set(),n0=normSup(inv&&inv.sup),id=inv&&inv.su
 function supAlias(M,inv){try{const set=supSet(inv);if(!set.size)return;
  for(const m of M){if(!m||m.m||m.k!=='otherSup'||!Array.isArray(m.oth))continue;const j=m.oth.findIndex(o=>o&&set.has(normSup(o.sup)));if(j<0)continue;
   m.m=m.oth[j];m.k='bc';m.oth=m.oth.filter((o,k)=>k!==j)}}catch(x){}}
-function init(e,r){const inv=r.inv||{};e.inv=inv;e.cats=Array.isArray(r.cats)?r.cats:null;e.sv=r.sav===1;e.rev=Number.isInteger(r.rev)&&r.rev>=0?r.rev:0;e.gen=(e.gen||0)+1;e.vat=typeof r.vat==='number'?r.vat:PC.VAT0;e.ord=r.ord!==false;e.until=r.until||0;
+function init(e,r){const inv=r.inv||{};e.inv=inv;e.cats=Array.isArray(r.cats)?r.cats:null;e.sv=r.sav===1;e.rev=Number.isInteger(r.rev)&&r.rev>=0?r.rev:0;e.gen=(e.gen||0)+1;e.vat=typeof r.vat==='number'?r.vat:PC.VAT0;e.ord=r.ord!==false;e.until=r.until||0;e.pcat=r.pcat===1&&!!e.cats;e.pro=r.pro===1&&e.ord;/* 2.12.2026: קטגוריה גם במוצר קיים / מבצע מהשורה (pricing-promo.js) – רק מול שרת שמכיר */
  e.M=Array.isArray(r.m)?r.m:[];e.S0=[];e.B=[];supAlias(e.M,inv);
  e.L=[];(Array.isArray(inv.lines)?inv.lines:[]).forEach((l0,i)=>{const l={};for(const k of KEYS)if(l0&&l0[k]!=null)l[k]=l0[k];e.L[i]=l;const m=e.M[i]||{};
   e.S0[i]=m.m&&['bc','sku','name','al'].includes(m.k)?m.k:(m.k==='pid'?'pid':'');
-  if(!l.pid&&!l.nw&&m.m&&['bc','sku','name','al'].includes(m.k))link(e,i,m.m);/* הצעה – מקושרת כברירת מחדל; אפשר לבטל ("מוצר חדש") */
+  if(!l.pid&&!l.nw&&m.m&&['bc','sku','name','al'].includes(m.k)){link(e,i,m.m);delete l.cat;delete l.sub}/* הצעה – מקושרת כברירת מחדל; אפשר לבטל ("מוצר חדש") */
   else if(l.pid&&m.m&&m.m.pid===l.pid)link(e,i,m.m);
   if(!e.ord){delete l.wp;delete l.wpSrc;delete l.cto;delete l.nm}else autoWp(e,l);
   e.B[i]=l.unit==='ct'?{n:l.ct?l.qty/l.ct:l.qty,cp:l.ct&&l.cost!=null?l.cost*l.ct:null}:null})}/* שורת קרטונים: מספר הקרטונים ומחיר קרטון – לשינוי כמות בקרטון */
 /* השורות לשליחה (piDraft / piFinish): רק השדות שהשרת מכיר, בלי ערכים ריקים. עסק בלי הזמנות (מדף בלבד) – בלי כמות, מארז וקרטון (אין מלאי) */
 const NO_STOCK=['qty','pk','ct','wp','wpSrc','cto','nm'];
-function out(e){return e.L.map(l=>{const o={};for(const k of KEYS){const v=l[k];if(v==null||v==='')continue;if((k==='cat'||k==='sub')&&(!e.cats||!e.ord||l.pid))continue;if((k==='dn'||k==='dnN'||k==='up')&&(!e.sv||!e.ord||!l.pid))continue;if(!e.ord&&NO_STOCK.includes(k))continue;if(k==='nw'||k==='skip'){if(v===true)o[k]=true;continue}if(k==='cto'){if(e.ord&&typeof v==='boolean')o[k]=v;continue}
+function out(e){return e.L.map(l=>{const o={};for(const k of KEYS){const v=l[k];if(v==null||v==='')continue;if((k==='cat'||k==='sub')&&(!e.cats||!e.ord||(l.pid&&!e.pcat)))continue;if((k==='dn'||k==='dnN'||k==='up')&&(!e.sv||!e.ord||!l.pid))continue;if(!e.ord&&NO_STOCK.includes(k))continue;if(k==='nw'||k==='skip'){if(v===true)o[k]=true;continue}if(k==='cto'){if(e.ord&&typeof v==='boolean')o[k]=v;continue}
   if((k==='wp'||k==='wpSrc')&&!e.ord)continue;if(k==='bc'&&!BC_RE.test(v))continue;o[k]=v}if(!o.n)o.n='';if(e.ord&&o.qty==null)o.qty=0;return o})}
 PI.out=()=>E?out(E):null;
 async function start(id){const e={id,rq:rid(),busy:1};E=e;
@@ -360,8 +360,11 @@ const wsrc=l=>l.wpSrc==='stock'?'מהמלאי':l.wpSrc==='auto'?'חושב אוט
 const fld=(lb,i,k,v,a)=>`<label class="pf"><span>${lb}</span><input data-i="piF" data-x="${i}" data-k="${k}" value="${esc(money(v))}" autocomplete="off" ${a||''}${E&&E.lost?' disabled':''}></label>`;
 /* 26.11.2026: מוצר חדש – קטגוריה חובה, תת קטגוריה רשות, ואפשר לפתוח חדשה (cat-pick.js). רק כשהשרת שולח את רשימת הקטגוריות */
 if(window.CatPick)CatPick.reg('pi',{cats:()=>E&&E.cats||[],set:(cat,sub,b)=>{if(!E||!E.L||E.lost)return;const w=b&&b.closest('.pil'),i=w?+String(w.id).replace('pil',''):-1,l=E.L[i];if(!l)return;
+ const p=l.pid?prodOf(E,i):null,n0=p?CatPick.norm(E.cats,p.cat,p.sub):{cat:'',sub:''};/* 2.12.2026: מוצר קיים – נשלח רק שינוי; חזרה לקטגוריה שבמלאי / "בחרו" = בלי שינוי */
+ if(l.pid&&(!cat||(n0.cat===cat&&(n0.sub||'')===(sub||'')))){if(l.cat==null&&l.sub==null)return;delete l.cat;delete l.sub;dirty();return}
  if((l.cat||'')===(cat||'')&&(l.sub||'')===(sub||''))return;if(cat)l.cat=cat;else delete l.cat;if(sub)l.sub=sub;else delete l.sub;dirty()}});
-const catH=(e,l,i)=>e.ord&&e.cats&&!l.pid&&window.CatPick?CatPick.h('pi',l.cat,l.sub,{nm:false}):'';
+const catH=(e,l,i)=>{if(!e.ord||!e.cats||!window.CatPick)return'';if(!l.pid)return CatPick.h('pi',l.cat,l.sub,{nm:false});if(!e.pcat)return'';
+ const p=prodOf(e,i)||{};return CatPick.h('pi',l.cat||p.cat,l.cat?l.sub:p.sub,{nm:false,req:false})+(l.cat?'<small class="sm" style="margin-top:-4px">הקטגוריה תשתנה במלאי בסיום</small>':'')};/* 2.12.2026: גם מוצר קיים – הקטגוריה שבמלאי, ואפשר לשנות */
 function lineH(e,l,i){const dis=e.lost?' disabled':'',p=prodOf(e,i);
  const L=`<div><div class="hd"><span class="no">${i+1}.</span>${tagH(e,i)}<button type="button" class="lkb" data-a="piSkip" data-x="${i}" data-v="1"${dis}>דלג על השורה</button></div>${l.chk?`<span class="tag t1">לבדיקה: ${esc(l.chk)}</span>`:''}
   ${fld('שם',i,'n',l.n,'maxlength="60"')}
@@ -373,7 +376,7 @@ function lineH(e,l,i){const dis=e.lost?' disabled':'',p=prodOf(e,i);
  const R=`<div class="pr">${fld('מחיר לצרכן כולל מע"מ',i,'price',l.price,'inputmode="decimal"')}<b class="mg" id="pim${i}">${mgH(e,i)}</b>
   ${e.ord?`${fld('מחיר סיטונאי לפני מע"מ',i,'wp',l.wp,'inputmode="decimal"')}<small class="sm" id="pis${i}" style="margin-top:-4px;margin-bottom:6px">${wsrc(l)}</small>
   <label class="cb"><input type="checkbox" data-c="piCto" data-x="${i}"${l.cto?' checked':''}${dis}>רק קרטונים סגורים</label>`:''}
-  ${shelfOk()?`<div class="bt"><button type="button" class="btn g s" data-a="piPrP" data-x="${i}"${dis}>הדפס מחיר</button><button type="button" class="btn g s" data-a="piPrS" data-x="${i}"${dis}>הדפס מבצע</button></div>`:''}</div>`;
+  ${shelfOk()?`<div class="bt"><button type="button" class="btn g s" data-a="piPrP" data-x="${i}"${dis}>הדפס מחיר</button><button type="button" class="btn g s" data-a="piPrS" data-x="${i}"${dis}>הדפס מבצע</button></div>`:''}${e.pro&&PI.proH?PI.proH(e,l,i):''}</div>`;
  return`<div class="pil${l.chk?' ck':''}" id="pil${i}">${L}${R}</div>`}
 /* שורה שדילגו עליה (פיקדון, דמי משלוח…): מעומעמת, עם "החזר". לא נספרת בסיום, לא נוצר ממנה מוצר ולא נוספת כמות (skip בשרת) */
 function lineX(e,l,i){if(!l.skip)return lineH(e,l,i);const dis=e.lost?' disabled':'';
@@ -412,9 +415,9 @@ CHG.piCto=el=>{if(!E||!E.L||E.lost)return;const l=E.L[+el.dataset.x];if(!l)retur
 ACT.piSkip=el=>{if(!E||!E.L||E.lost)return;const l=E.L[+el.dataset.x];if(!l)return;if(el.dataset.v==='1')l.skip=true;else delete l.skip;dirty();rerender()};
 ACT.piUnl=el=>{if(!E||E.lost)return;const i=+el.dataset.x;if(!E.L[i])return;unlink(E,i);dirty();rerender()};
 ACT.piLnk=el=>{if(!E||E.lost)return;const i=+el.dataset.x,C=cands(E,i);if(!C.length)return;
- if(C.length===1){link(E,i,C[0]);dirty();rerender();return}
+ if(C.length===1){link(E,i,C[0]);delete E.L[i].cat;delete E.L[i].sub;dirty();rerender();return}
  dlg(`<h3>קישור למוצר קיים</h3><p class="note">${esc(E.L[i].n||'')}</p>${C.map(p=>`<button type="button" class="li" data-a="piLnk2" data-x="${i}" data-id="${esc(p.pid)}"><div class="m"><b>${esc(p.name)}</b><small>${p.sup?'ספק: '+esc(p.sup):'בלי ספק'}${p.price!=null?' · '+ils(p.price):''}</small></div></button>`).join('')}<button type="button" class="btn g w" data-a="closeDlg">ביטול</button>`)};
-ACT.piLnk2=el=>{if(!E||E.lost)return;const i=+el.dataset.x,p=cands(E,i).find(x=>x.pid===el.dataset.id);closeDlg();if(!p)return;link(E,i,p);dirty();rerender()};
+ACT.piLnk2=el=>{if(!E||E.lost)return;const i=+el.dataset.x,p=cands(E,i).find(x=>x.pid===el.dataset.id);closeDlg();if(!p)return;link(E,i,p);delete E.L[i].cat;delete E.L[i].sub;dirty();rerender()};
 ACT.piPrP=el=>PI.prP(+el.dataset.x);
 ACT.piPrS=el=>PI.prS(+el.dataset.x);
 ACT.piImgV=async()=>{if(!E||!E.inv)return;const id=E.id,np=+E.inv.np||0;
@@ -457,18 +460,24 @@ FRM.piFinF=async f=>{if(!E||!E.L||E.fin)return;const e=E,x=fd(f),b=f.querySelect
 let RT=null;PI.rt=()=>RT;
 const rtOk=v=>{if(!RT||!E||E.id!==RT.id||RT.v!==v||cur().v!==v)return false;const p=NAV[NAV.length-2];return!!p&&p.v==='piEd'&&p.a===RT.id};
 function rtBack(r){if(RT!==r)return;RT=null;if(cur().v!==r.v)return;goBack();if(cur().v==='piEd'&&cur().a===r.id)window.scrollTo(0,r.y)}
-function toShelf(i,k){if(!E||!E.L||E.lost||E.fin||!shelfOk())return;const l=E.L[i];if(!l||l.skip)return;
+function toShelf(i,k,pr){if(!E||!E.L||E.lost||E.fin||!shelfOk())return;const l=E.L[i];if(!l||l.skip)return;
  if(E.dirty)draft(E);
  const bc=BC_RE.test(l.bc||'')?l.bc:'',n=String(l.n||'').trim().slice(0,60),p=l.price!=null?String(l.price):'';
  let d='';try{const m=bc&&SH.bc&&SH.bc[bc];d=m&&m.d||((SH.cat||[]).find(x=>x&&x.n===n&&x.d)||{}).d||''}catch(e){}
  try{shSync().catch(()=>{})}catch(e){}
  SHS={price:{},promo:{}};
  if(k==='price')SHF={mode:'form',n,d,p,edit:-1,bc};
- else SHP=Object.assign(shpNew(),{mode:'form',kind:'B',n,d,bc,reg:p,now:''});/* הנחה: מבצע לפריט, "מחיר רגיל" = המחיר שבשורה */
+ else{SHP=Object.assign(shpNew(),{mode:'form',kind:'B',n,d,bc,reg:p,now:''});/* הנחה: מבצע לפריט, "מחיר רגיל" = המחיר שבשורה */
+  /* 2.12.2026: מבצע שמור (pricing-promo.js) – הפתק מתמלא ממנו: כמות במחיר → "3 ב-10", מחיר / אחוז → מחיר מבצע לפריט; "בתוקף עד" = סוף המבצע */
+  try{if(pr&&typeof pr==='object'){const P=x=>String(r2(x/100));if(pr.type==='nForX'&&pr.cnt>=2&&pr.price>0)Object.assign(SHP,{kind:'A',k:String(pr.cnt),tot:P(pr.price),unit:'',uTouched:0});
+   else if(pr.type==='fixed'&&pr.price>0)SHP.now=P(pr.price);else if(pr.type==='pct'&&pr.pct>0&&l.price>0)SHP.now=String(r2(l.price*(100-pr.pct)/100));
+   if(typeof pr.to==='string'&&pr.to)SHP.vf=pr.to}}catch(e){}}
  const v=k==='price'?'shAdd':'shPromo';RT={id:E.id,i,k,v,gen:E.gen,y:window.scrollY||0};
  go(v,'pi')}
 PI.prP=i=>toShelf(i,'price');
-PI.prS=i=>toShelf(i,'promo');
+PI.prS=(i,pr)=>toShelf(i,'promo',pr===undefined&&PI.proOf?PI.proOf(i):pr);
+/* 2.12.2026: גישה למסך המבצע (pricing-promo.js) – החשבונית הפתוחה, המוצר בשורה, טיוטה וציור מחדש */
+PI.ed=()=>E;PI.prodOf=i=>E?prodOf(E,i):null;PI.save=()=>{if(E&&E.dirty)draft(E)};
 /* אישור הפתק: f0 מוסיף לטיוטה וקורא ל-fin מיד, או (דף מלא) פותח חלון ו-fin רץ ב"המשך" (SHW.go). הפתק נוסף = SHF/SHP הוחלף */
 function wrapF(name,v,st){const f0=FRM[name];if(typeof f0!=='function')return;
  FRM[name]=function(){if(!rtOk(v))return f0.apply(this,arguments);

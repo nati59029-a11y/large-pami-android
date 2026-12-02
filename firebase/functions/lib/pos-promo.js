@@ -8,6 +8,7 @@
 //   'amt'      { amt }                    – הנחה בסכום ליחידה (לא יותר ממחיר היחידה).
 //   'fixed'    { price }                  – מחיר קבוע ליחידה.
 //   'nForX'    { n, price }               – N יחידות (מתוך התחום, גם משורות שונות) במחיר price. היחידות היקרות קודם – הכי משתלם ללקוח.
+//              (2.12.2026) הכמות בשדה cnt – כי n הוא גם שם המבצע (promoClean), ולכן "N ב-X" לא נשמר. n מספר – רק לתאימות (נתונים ישנים / בדיקות).
 //   'bxgy'     { buy[], get[], bn?, gn?, getPct? } – קנה bn מ-buy, קבל gn מ-get ב-getPct% הנחה (ברירת מחדל 1, 1, 100 = חינם). 1+1: buy = get.
 //                                          היחידות הזולות מקבלות את ההנחה.
 //   'bundle'   { pids[], need?{pid:n}, price } – חבילה: יחידה (או need) מכל מוצר במחיר אחד.
@@ -28,6 +29,7 @@ const TYPES = ['pct', 'amt', 'fixed', 'nForX', 'bxgy', 'bundle', 'basket', 'bask
 const ITEM = ['pct', 'amt', 'fixed', 'nForX', 'bxgy', 'bundle'];
 const isInt = (v) => Number.isInteger(v);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const cntOf = (p) => (isInt(p.cnt) ? p.cnt : p.n); // nForX: הכמות (cnt; n מספר – ישן)
 const arr = (v) => (Array.isArray(v) ? v : []);
 const dayOf = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
 
@@ -92,11 +94,12 @@ function evalItem(p, lines) {
       });
     }
     case 'nForX': {
-      if (!isInt(p.n) || p.n < 2 || !isInt(p.price) || p.price < 0) return z;
+      const N = cntOf(p);
+      if (!isInt(N) || N < 2 || !isInt(p.price) || p.price < 0) return z;
       const u = units(lines, pick, p);
-      const g = Math.floor(u.length / p.n);
+      const g = Math.floor(u.length / N);
       if (!g) return z;
-      const grp = u.slice(0, g * p.n);
+      const grp = u.slice(0, g * N);
       const full = grp.reduce((s, x) => s + x.u, 0);
       const disc = full - g * p.price;
       if (disc <= 0) return z;
@@ -233,7 +236,7 @@ function check(p) {
     case 'pct': return isNum(p.pct) && p.pct > 0 && p.pct <= 100 ? null : 'bad-pct';
     case 'amt': return isInt(p.amt) && p.amt > 0 ? null : 'bad-amt';
     case 'fixed': return pos(p.price) ? null : 'bad-price';
-    case 'nForX': return isInt(p.n) && p.n >= 2 && pos(p.price) ? null : 'bad-n';
+    case 'nForX': return isInt(cntOf(p)) && cntOf(p) >= 2 && pos(p.price) ? null : 'bad-n';
     case 'bxgy': return arr(p.buy).length && arr(p.get).length ? null : 'bad-bxgy';
     case 'bundle': return arr(p.pids).length >= 2 && pos(p.price) ? null : 'bad-bundle';
     case 'basket': return pos(p.minAmt) && ((isNum(p.pct) && p.pct > 0 && p.pct <= 100) || (isInt(p.amt) && p.amt > 0)) ? null : 'bad-basket';

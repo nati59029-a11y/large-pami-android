@@ -29,7 +29,7 @@ const csv=s=>String(s||'').split(/[,\s]+/).map(x=>x.trim()).filter(Boolean);
 const ag=s=>{const n=Number(String(s||'').replace(',','.'));return Number.isFinite(n)?Math.round(n*100):NaN};
 const deny=T=>({t:T,h:'<div class="empty">התכונה לא פעילה בעסק הזה</div>'});
 const loading=T=>({t:T,h:P.err?`<div class="card"><p class="note" style="margin:0">${esc(P.err)}</p><button class="btn g w" data-a="psaRe" style="margin-top:10px">נסה שוב</button></div>`:'<div class="empty">טוען…</div>'});
-function promoTxt(p){const v=p.type==='pct'||p.type==='basket'&&p.pct?p.pct+'%':p.type==='amt'||p.type==='basket'?sh(p.amt)+' ₪':p.type==='fixed'?sh(p.price)+' ₪':p.type==='nForX'?p.n+' ב-'+sh(p.price)+' ₪':p.type==='bundle'?sh(p.price)+' ₪':p.type==='basketGift'?'מעל '+sh(p.minAmt)+' ₪':'';
+function promoTxt(p){const v=p.type==='pct'||p.type==='basket'&&p.pct?p.pct+'%':p.type==='amt'||p.type==='basket'?sh(p.amt)+' ₪':p.type==='fixed'?sh(p.price)+' ₪':p.type==='nForX'?(Number.isInteger(p.cnt)?p.cnt:p.n)+' ב-'+sh(p.price)+' ₪':p.type==='bundle'?sh(p.price)+' ₪':p.type==='basketGift'?'מעל '+sh(p.minAmt)+' ₪':'';
  return `${TYPE_N[p.type]||p.type} ${esc(v)}${p.from||p.to?` · ${esc(p.from||'')}–${esc(p.to||'')}`:''}${p.clubOnly?' · מועדון':''}`}
 const tabs=()=>`<div class="seg" style="margin-bottom:10px">${[['promo','מבצעים'],['cpn','קופונים'],['rpt','דוחות'],['rcpt','קבלה']].map(([k,n])=>`<button class="btn s ${P.tab===k?'':'g'}" data-a="psaTab" data-t="${k}">${n}</button>`).join(' ')}</div>`;
 
@@ -93,7 +93,7 @@ ACT.psaDup=async el=>{const d=new Date();d.setDate(d.getDate()+(7-d.getDay())%7|
 FRM.psaPromo=async f=>{const g=n=>String((f.elements[n]&&f.elements[n].value)||'').trim();const t=g('type');const p={n:g('n'),type:t,on:!!f.elements.on.checked};
  const v=Number(g('v').replace(',','.'));
  if(t==='pct')p.pct=v;else if(t==='amt')p.amt=ag(g('v'));else if(['fixed','nForX','bundle'].includes(t))p.price=ag(g('v'));
- if(t==='nForX')p.n=Number.parseInt(g('cnt'),10);
+ if(t==='nForX')p.cnt=Number.parseInt(g('cnt'),10);/* 2.12.2026: הכמות ב-cnt – n הוא שם המבצע */
  if(t==='basket'){p.minAmt=ag(g('min'));if(g('v').includes('%'))p.pct=Number(g('v').replace('%',''));else p.amt=ag(g('v'))}
  if(t==='basketGift'){p.minAmt=ag(g('min'));p.giftPid=g('gift')}
  for(const k of['pids','cats','buy','get'])if(g(k))p[k]=csv(g(k));
