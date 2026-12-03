@@ -70,16 +70,19 @@ async function run(browser, www, shots, W) {
   const t1 = await page.evaluate((c) => S.tx.find((t) => t.id === c) || null, C1.id);
   check(T + 'נקלט מיד אחרי התשובה: רשומה אחת במזהה הקבוע, ₪50, שונות, תיאור והערה', (await cnt(C1.id)) === 1 && t1 && t1.amt === 50 && t1.cat === 'e_misc' && t1.desc === 'מונית' && t1.note === 'לפגישה' && t1.t === 'exp' && (await page.evaluate(() => S.tx.length)) === n0 + 1, t1);
   // מבנה זהה לרישום ידני: אותם שדות ש-readTx בונה מאותו טופס
-  const man = await page.evaluate(() => { const c = cat('e_misc'); const f = { amt: '50', date: today(), desc: 'מונית', note: 'לפגישה' }; const r = readTx(f, c, null, null); return r.t ? Object.keys(r.t).sort() : null; });
+  // הרישום הידני: readTx מהטופס + push + save() (save מוסיף ts/eu לרשומה חדשה), ואז מוחקים אותו
+  const man = await page.evaluate(() => { const c = cat('e_misc'); const f = { amt: '50', date: today(), desc: 'מונית ידנית', note: 'לפגישה' }; const r = readTx(f, c, null, null); if (!r.t) return null; S.tx.push(r.t); save(); const k = Object.keys(S.tx.find((t) => t.id === r.t.id)).sort(); S.tx = S.tx.filter((t) => t.id !== r.t.id); save(); return k; });
   check(T + 'מבנה כמו רישום ידני (אותם שדות כמו readTx מהטופס)', t1 && JSON.stringify(Object.keys(t1).sort()) === JSON.stringify(man), { auto: t1 && Object.keys(t1).sort(), man });
   const seq = calls.map((c) => c.op).filter((o) => o.startsWith('act'));
-  check(T + 'actQ → actClaim → actFin (בלי actAuto / actDone)', seq.join().startsWith('actQ,actClaim,actFin') && !seq.includes('actAuto') && !seq.includes('actDone'), seq);
+  check(T + 'actQ → actClaim → actFin (בלי actAuto / actDone), תפיסה אחת', seq.indexOf('actClaim') > seq.indexOf('actQ') && seq.indexOf('actFin') > seq.indexOf('actClaim') && seq.filter((o) => o === 'actClaim').length === 1 && !seq.includes('actAuto') && !seq.includes('actDone'), seq);
   const k1 = await cardT(C1.id);
   check(T + 'הכרטיס: "נרשם לבד ✓", נכנס לרשימה, כפתור "בטל רישום"', k1 && /נרשם לבד ✓/.test(k1.t) && /נכנס לרשימת ההוצאות/.test(k1.t) && k1.b.join() === 'בטל רישום', k1);
   if (shots && W === 360) await page.screenshot({ path: path.join(shots, 'sec-actq-card-360.png') });
   await page.evaluate(() => go('exp')); await H.settle(page, 700);
-  const inList = await page.evaluate(() => document.querySelector('#app, main, body').innerText.includes('מונית'));
-  check(T + 'מופיע ברשימת ההוצאות', inList);
+  // מסך ההוצאות מציג סכום ומספר רישומים לכל קטגוריה; פרטי הקטגוריה – ברשימה שלה
+  const misc = () => page.evaluate(() => { const m = /שונות\n(\d+) רישומים\n\u200f([\d.,]+)/.exec(document.body.innerText); return m ? { n: +m[1], sum: m[2] } : null; });
+  const l1 = await misc();
+  check(T + 'מופיע ברשימת ההוצאות (שונות: רישום אחד, ₪50)', l1 && l1.n === 1 && l1.sum === '50.00', l1);
   if (shots && W === 360) await page.screenshot({ path: path.join(shots, 'sec-actq-list-360.png') });
 
   // 2. קליטה שנייה – לא מכפילה: ריצה חוזרת, actFin שנכשל ואז הצליח, וטעינה מחדש של האפליקציה
@@ -96,8 +99,8 @@ async function run(browser, www, shots, W) {
   await page.evaluate(() => { go('exp'); window.__secActQ.ms = 1500; }); await H.settle(page, 500);
   const C3 = id(3); Q[C3] = { a: 'exp', f: { amt: 3300, cat: 'שונות', desc: 'דמי משלוח מטאב אחר' }, st: 'new', t: Date.now() };
   await page.waitForTimeout(7000);
-  const live = await page.evaluate(() => ({ v: cur().v, has: document.body.innerText.includes('דמי משלוח מטאב אחר') }));
-  check(T + 'נוצר בזמן שהאפליקציה פתוחה – מופיע ברשימה בלי רענון ובלי מעבר מסך', live.v === 'exp' && live.has && (await cnt(C3)) === 1, live);
+  const live = Object.assign({ v: await page.evaluate(() => cur().v) }, await misc());
+  check(T + 'נוצר בזמן שהאפליקציה פתוחה – מופיע ברשימה בלי רענון ובלי מעבר מסך (שונות: 3 רישומים, ₪105)', live.v === 'exp' && live.n === 3 && live.sum === '105.00' && (await cnt(C3)) === 1, live);
   await page.evaluate(() => { window.__secActQ.ms = 30000; });
   // מעבר למסך הדוחות – בדיקה
   const q0 = nQ(); await page.waitForTimeout(5200); await page.evaluate(() => go('rep')); await H.settle(page, 800);

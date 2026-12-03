@@ -196,7 +196,8 @@ async function kick(c,mid){let r=null;try{r=await fnCall('secPrefs',{op:'actAuto
  allAct(c.id).forEach(x=>{x.ast='cl'});openFor(c,mid,true);if(!Q.open||Q.open.id!==c.id){endOpen(c.id);if(!doneL()[c.id]&&!Q.self[c.id])toManual(c.id,'')}}
 
 /* ---------- 4. שלב 7ב: "לבד" בתור בענן – קליטה אוטומטית ל-S.tx ---------- */
-const GQ=root.__secActQ={st:{},b:0,at:0,again:0,busy:{},ms:30000,tm:0,v:''};
+const GQ=root.__secActQ={st:{},b:0,at:-1e9,again:0,busy:{},ms:30000,tm:0,v:''};
+const mono=()=>{try{return performance.now()}catch(e){return Date.now()}};/* שעון מונוטוני להשהיות – לא מושפע משינוי שעון במכשיר */
 const sy=()=>typeof SY!=='undefined'&&SY?SY:{};
 const GQK=()=>'lp-gactq:'+(sy().bizId||'')+'|'+(sy().uid||'');
 function gqHint(v){try{if(v===undefined)return localStorage.getItem(GQK())==='1';if(v)localStorage.setItem(GQK(),'1');else localStorage.removeItem(GQK())}catch(e){}return false}
@@ -245,7 +246,7 @@ async function gqOne(x){const id=x.id;
  S.tx.push(b2.t);gqLedSet(id);save();gqSet(id,{st:'ok',mine:true,tid:id});
  await gqFin(id);/* כישלון – בפעם הבאה הרישום כבר כאן, ורק הסימון נשלח שוב */
  return 'in'}
-async function gqRun(){if(!gqOk())return;if(GQ.b){GQ.again=1;return}GQ.b=1;GQ.at=Date.now();let n=0,m=0,L=[];
+async function gqRun(){if(!gqOk())return;if(GQ.b){GQ.again=1;return}GQ.b=1;GQ.at=mono();let n=0,m=0,L=[];
  try{const r=await fnCall('secPrefs',{op:'actQ',dev:dev()});L=r&&Array.isArray(r.items)?r.items:[];
   gqHint(!!(r&&r.on===true)||L.length>0);L.forEach(x=>{if(x&&typeof x.id==='string')GQ.st[x.id]=x});
   for(const x of L){if(!x||!(x.st==='new'||(x.st==='cl'&&x.mine)))continue;const k=await gqOne(x);if(k==='in')n++;else if(k==='man')m++}}
@@ -255,7 +256,7 @@ async function gqRun(){if(!gqOk())return;if(GQ.b){GQ.again=1;return}GQ.b=1;GQ.at
  if(n||m){try{if(!(typeof typing==='function'&&typing()))rerender()}catch(e){}}else re();
  if(GQ.again){GQ.again=0;setTimeout(gqRun,500)}}
 /* מתי: force – תשובה חדשה של גיטי / כרטיס חדש; אחרת רק עם הרמז, ולא יותר מפעם ב-5 שניות */
-function gqKick(force){if(!force&&!gqHint())return;if(!force&&Date.now()-GQ.at<5000)return;if(!gqOk())return;gqRun()}
+function gqKick(force){if(!force&&!gqHint())return;if(!force&&mono()-GQ.at<5000)return;if(!gqOk())return;gqRun()}
 const gqSoon=ms=>{clearTimeout(GQ.tm);GQ.tm=setTimeout(()=>gqKick(1),ms||600)};
 /* בפתיחה: מחכים שהנתונים והמשתמש ייטענו (עד 30 שניות), ואז קליטה מיד */
 {let i=0;const t=setInterval(()=>{i++;if(gqOk()){clearInterval(t);gqKick(0)}else if(i>60)clearInterval(t)},500)}
@@ -263,7 +264,7 @@ const gqSoon=ms=>{clearTimeout(GQ.tm);GQ.tm=setTimeout(()=>gqKick(1),ms||600)};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')gqKick(0)});
 root.addEventListener('online',()=>gqKick(0));
 /* בזמן שהאפליקציה פתוחה ומוצגת: בדיקה כל GQ.ms (אין האזנה ישירה – התור נגיש רק דרך השרת) */
-(function tick(){setTimeout(()=>{try{if(document.visibilityState==='visible'&&Date.now()-GQ.at>=GQ.ms)gqKick(0)}catch(e){}tick()},5000)})();
+(function tick(){setTimeout(()=>{try{if(document.visibilityState==='visible'&&mono()-GQ.at>=GQ.ms)gqKick(0)}catch(e){}tick()},5000)})();
 /* מעבר מסך (רשימה, דוחות, בית…) – קליטה לפני שמציגים; וגם רמז מ"משימות ברקע" (jobList on:true = הדגל דלוק למשתמש) */
 {const r0=root.render;if(typeof r0==='function')root.render=function(){const r=r0.apply(this,arguments);try{let v='';try{v=cur().v}catch(e){}
  const J=root.__secJobS;if(J&&J.list&&J.list.on===true&&!gqHint())gqHint(1);
