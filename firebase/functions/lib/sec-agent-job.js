@@ -209,7 +209,8 @@ function header(j) {
   L.push('ריצה ' + (+j.runs || 1) + ' מתוך עד ' + RUNS_MAX + '.');
   return L.join('\n');
 }
-const poolOf = (notes) => (Array.isArray(notes) ? notes : []).filter((n) => n && n.src && typeof n.d === 'string').map((n) => ({ name: n.n, data: n.d, src: n.src }));
+const parsed = (d) => { try { const v = JSON.parse(d); return v && typeof v === 'object' ? v : d; } catch (e) { return d; } }; // נחתך – כטקסט
+const poolOf = (notes) => (Array.isArray(notes) ? notes : []).filter((n) => n && n.src && typeof n.d === 'string').map((n) => ({ name: n.n, data: parsed(n.d), src: n.src }));
 // כל "לבד" הופך לכרטיס לאישור (גם אם המשתמש הגדיר "לבד" לסוג): הסימון auto נמחק מהכרטיס, ו-needsApproval בתשובה לכלי
 function noAuto(cards, data) {
   for (const c of cards) if (c && typeof c === 'object' && 'auto' in c) delete c.auto;
