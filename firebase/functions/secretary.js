@@ -952,6 +952,7 @@ async function secChat(request) {
       turns = hs.docs.reverse().map((d) => ({ role: d.get('role') === 'a' ? 'a' : 'u', text: String(msgText(d, who, sensOn, null) || '').slice(0, 1500) })).filter((x) => x.text);
       // שלב 4 (תיקון משלב 3): היסטוריה מפוענחת עם מידע רגיש נשלחה למודל – בתור הזה אין proposeFact (שלא יוצע לשמור מידע רגיש כעובדה גלויה)
       sensHist = sensOn && hs.docs.some((d) => d.get('sens') === true);
+      if (agent && sensHist) { const i = offered.indexOf('proposeJob'); if (i >= 0) offered.splice(i, 1); } // 3.12.2026 (שלב 6, תיקון סבב 1): אחרי מידע רגיש – אין משימה ברקע (המטרה נשמרת גלויה)
       if (agent && hs.docs.some((d) => MEM.thirdIn(d.data()))) { thirdUsed = true; for (const n of require('./lib/sec-agent-act').BLOCK3) { const i = offered.indexOf(n); if (i >= 0) offered.splice(i, 1); } } // שלב 5, תיקון סבב 1: לא מוצע (splice – שומר את agentP של הרשימה); שלב 7: גם proposeAppAction (BLOCK3)
       // גיטי ↔ מייל: מזהי המיילים שהשרת עצמו הציג ב-10 ההודעות האחרונות (mref) – רק עליהם אפשר לפעול (לא מזהה שהמודל המציא)
       if (mailOn) for (const d of hs.docs) for (const v of Array.isArray(d.get('mref')) ? d.get('mref').slice(0, 20) : []) if (MLT.ID_OK(v)) ctx.mailSeen.add(v);
@@ -1021,6 +1022,7 @@ async function secChat(request) {
           // שלב 4 (תיקון משלב 3): בתור שבו המודל ראה מידע רגיש (הכלי הופעל, או היסטוריה רגישה) – אין הצעת עובדה. הכרטיס נשמר גלוי, והעובדה נמסרת אחר כך למודל בלי הגנה
           if (c.name === 'proposeFact' && (sensUsed || sensHist)) { denied.push('proposeFact'); logs.push(['toolDenied', 'proposeFact', '', 'sens']); res.push({ name: c.name, data: { error: 'not-available', note: 'אחרי שימוש במידע רגיש אי אפשר להציע לשמור עובדה בשיחה הזו. אפשר לשמור במסך "מידע על העסק".' } }); continue; }
           if (require('./lib/sec-agent-act').BLOCK3.includes(c.name) && (sensUsed || sensHist || thirdUsed)) { const mem = c.name === 'proposeMemory'; denied.push(c.name); logs.push(['toolDenied', c.name, '', 'sens']); res.push({ name: c.name, data: { error: 'not-available', note: thirdUsed ? (mem ? 'אחרי קריאת מייל, דף או הודעות של אחרים אי אפשר להציע לזכור בשיחה הזו. אם בעל העסק רוצה – שיכתוב בעצמו בהודעה חדשה מה לזכור.' : 'אחרי קריאת מייל, דף או הודעות של אחרים אי אפשר להכין פעולה בשיחה הזו. אם בעל העסק רוצה – שיכתוב בעצמו בהודעה חדשה מה לרשום.') : (mem ? 'אחרי שימוש במידע רגיש אי אפשר להציע לזכור בשיחה הזו.' : 'אחרי שימוש במידע רגיש אי אפשר להכין פעולה בשיחה הזו.') } }); continue; } // 2.12.2026 (שלב 5): הכרטיס נשמר גלוי; 3.12.2026 (שלב 7): BLOCK3 – גם proposeAppAction
+          if (c.name === 'proposeJob' && (sensUsed || sensHist)) { denied.push('proposeJob'); logs.push(['toolDenied', 'proposeJob', '', 'sens']); res.push({ name: c.name, data: { error: 'not-available', note: 'אחרי שימוש במידע רגיש אי אפשר להציע משימה ברקע בשיחה הזו.' } }); continue; } // 3.12.2026 (שלב 6, תיקון סבב 1): כמו proposeFact
           if (c.name === 'getEmployeeNotes') sensUsed = true; // שלב F: תור שקרא הערות עובדים – נשמר מוצפן (sens), כמו מידע רגיש
           if (agent && MEM.THIRD.has(c.name)) { thirdUsed = true; for (const n of require('./lib/sec-agent-act').BLOCK3) { const i = offered.indexOf(n); if (i >= 0) offered.splice(i, 1); } } // שלב 5, תיקון סבב 1: מהסבב הבא – הכלי לא מוצע; שלב 7: גם proposeAppAction (BLOCK3)
           const t2 = Date.now(), dr0 = ctx._prodDocs || 0;
@@ -1031,6 +1033,7 @@ async function secChat(request) {
           results.push({ name: c.name, data, src: ST.sourceOf(c.name, c.args, ctx, at0) });
           res.push({ name: c.name, data });
           logs.push(['tool', c.name, tgt, argNote(c.args, c.name)]);
+          if (agent && sensUsed) { const i = offered.indexOf('proposeJob'); if (i >= 0) offered.splice(i, 1); } // 3.12.2026 (שלב 6, תיקון סבב 1): מהסבב הבא proposeJob לא מוצע
         }
         if (!refused) turns.push({ role: 'res', results: res });
       }

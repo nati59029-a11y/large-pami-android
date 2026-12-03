@@ -25,6 +25,7 @@ const STs = () => require('./sec-tools'); // בעצלתיים – sec-tools טו
 const JOB_PCT = 5;                 // תקציב לכל משימה: 5% מהתקרה החודשית של העסק (נקבע בהגשה)
 const ACTIVE_MAX = 2;              // משימות פעילות (queued/run) לכל משתמש
 const EXP_MS = 24 * 3600e3;        // תפוגה: 24 שעות מההגשה
+const FROZEN_MS = 3600e3;          // 3.12.2026 (תיקון סבב 1): משימה שלא נגעו בה שעה (הדגל היה כבוי לכל העסק) ופג תוקפה – נסגרת בהודעה בצ'אט בלבד, בלי התראה
 const RUNS_MAX = 8;                // ריצות מתוזמנות לכל משימה
 const BUDGET_MS = 120000;          // תקציב זמן לכל המשימות בריצה אחת של secRemind (כל העסקים יחד; הריצה כולה 300 שניות)
 const AI_MS = 30000;               // תקרה לקריאה אחת למודל; לא מתחילים קריאה כשנשאר פחות מזה
@@ -244,7 +245,7 @@ function claim(db, ref, now) {
     const end = now > (+j.exp || 0) ? 'exp' : (+j.runs || 0) >= RUNS_MAX ? 'runs' : '';
     const runs = (+j.runs || 0) + (end ? 0 : 1);
     tx.update(ref, { lease: now + LEASE_MS, lk, state: 'run', runs, upd: now });
-    return { j: Object.assign({}, j, { runs, lk }), lk, end };
+    return { j: Object.assign({}, j, { runs, lk }), lk, end, quiet: end === 'exp' && now - (+j.upd || 0) > FROZEN_MS };
   });
 }
 // עדכון בטרנזקציה, רק אם התפיסה עדיין שלנו ולא בוטלה. delta – תוספת ל-spent (תמיד נרשמת, גם אחרי ביטול). מחזיר את המצב
@@ -266,7 +267,7 @@ function noteDoc(kind, now, me) {
   return { k: 'rem', typ: 'job', key: 'job|' + kind, title: PUSH[kind].title, body: PUSH[kind].body, t: now, at: now, pend: true, pushAt: R.pushAtOf(now, R.ntOf(me || {}).q), n: 1, rep: 0, st: 'open', seen: false };
 }
 // סיום / עצירה – הודעה בצ'אט + התראה, באותה טרנזקציה עם המצב (מזהים קבועים – ריצה כפולה לא מכפילה)
-function closeJob(db, ref, id, lk, kind, msg, why, env, me) {
+function closeJob(db, ref, id, lk, kind, msg, why, env, me, quiet) {
   const now = env.now();
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
@@ -275,7 +276,7 @@ function closeJob(db, ref, id, lk, kind, msg, why, env, me) {
     if (x.state !== 'run' || x.lk !== lk) return false; // בוטלה בינתיים / תפיסה של ריצה אחרת – לא שומרים תוצאה
     const mRef = db.doc(`sec_chat/${x.uid}/m/j${id}`);
     tx.set(mRef, Object.assign({ t: now, role: 'a', mode: 'ok', deep: false, k: 'job', job: id }, msg));
-    if (why !== 'user') tx.set(db.doc(`sec_note/${x.uid}/n/${nidOf(x.uid, 'job|' + id)}`), Object.assign(noteDoc(kind, now, me), { key: 'job|' + id, ref: id }));
+    if (why !== 'user' && !quiet) tx.set(db.doc(`sec_note/${x.uid}/n/${nidOf(x.uid, 'job|' + id)}`), Object.assign(noteDoc(kind, now, me), { key: 'job|' + id, ref: id }));
     tx.update(ref, Object.assign({ state: kind === 'done' ? 'done' : why === 'fail' ? 'fail' : 'stop', why: why || '', lease: 0, end: now, upd: now, mid: 'j' + id }, kind === 'done' ? { notes: [] } : {}));
     return true;
   });
@@ -284,21 +285,24 @@ function stopMsg(why, notes) {
   const L = [...new Set((notes || []).map((n) => clean(n.l || n.n, 80)).filter(Boolean))].slice(0, 10);
   return { text: 'עצרתי את המשימה שעבדתי עליה ברקע: ' + (REASON[why] || 'סיבה לא ידועה') + '. ' + (L.length ? 'עד עכשיו בדקתי: ' + L.join('; ') + '.' : 'עוד לא נאסף מידע.') + ' אפשר לבקש ממני בשיחה להמשיך.' };
 }
-async function stopJob(db, ref, id, lk, why, j, env, me) {
-  const ok = await closeJob(db, ref, id, lk, 'stop', stopMsg(why, j.notes), why, env, me);
+async function stopJob(db, ref, id, lk, why, j, env, me, quiet) {
+  const ok = await closeJob(db, ref, id, lk, 'stop', stopMsg(why, j.notes), why, env, me, quiet);
   return ok ? 'stop-' + why : 'gone';
 }
 
 // משימה אחת. env = { C, bizId, scope, now(), left(), ai, runTool, toolsFor, rounds }
 async function runOne(db, id, env) {
-  const ST = STs();
   const ref = jobRef(db, id);
   const c = await claim(db, ref, env.now());
   if (!c) return 'gone';
   if (c.busy) return 'busy';
+  try { return await runClaimed(db, id, env, ref, c); } catch (e) { await save(db, ref, c.lk, { lease: 0 }, 0, env.now()).catch(() => {}); throw e; } // תיקון סבב 1: משחררים רק תפיסה שלנו (save בודק lk)
+}
+async function runClaimed(db, id, env, ref, c) {
+  const ST = STs();
   let j = c.j;
   const lk = c.lk;
-  if (c.end) return stopJob(db, ref, id, lk, c.end, j, env, null);
+  if (c.end) return stopJob(db, ref, id, lk, c.end, j, env, null, c.quiet); // משימה שהוקפאה ופג תוקפה – בלי התראה (החלטת המתאם, תיקון סבב 1)
   const chk = await checkNow(db, j, env);
   if (chk.why) return stopJob(db, ref, id, lk, chk.why, j, env, chk.me);
   if ((+j.spent || 0) >= (+j.budget || 0)) return stopJob(db, ref, id, lk, 'budget', j, env, chk.me);
@@ -409,6 +413,7 @@ async function runOne(db, id, env) {
         data = data && typeof data === 'object' ? data : { value: data };
         const at0 = data._at; delete data._tgt; delete data._at;
         noAuto(cards, data);
+        if (cards.length > CARDS_MAX) { logger.warn('sec-job: card dropped (CARDS_MAX)', { name: nm, over: cards.length - CARDS_MAX }); cards.length = CARDS_MAX; } // תיקון סבב 1: כרטיס מעבר לתקרה – נרשם ביומן השרת (בלי תוכן)
         const src = ST.sourceOf(cl.name, cl.args, ctx, at0);
         results.push({ name: cl.name, data, src });
         tl.add(nm);
@@ -476,7 +481,6 @@ async function jobRun(db, o) {
     try { r = await runOne(db, d.id, env); } catch (e) {
       r = 'err';
       logger.warn('sec-job: run failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' });
-      await jobRef(db, d.id).update({ lease: 0 }).catch(() => {});
     }
     add(r);
     if (r === 'rate') break;
@@ -488,5 +492,5 @@ const runSafe = async (db, o) => { try { return await jobRun(db, o); } catch (e)
 module.exports = {
   NAMES, DECL, SCREEN, LABEL, WHERE, PROMPT, namesFor, run, srcOf, MORE_STEPS,
   OPS, list, prefs, jobRun, runSafe, runOne, claim, parseJob, header, noteText, PUSH, REASON, BLOCK3, BG_DENY0,
-  JOB_PCT, ACTIVE_MAX, EXP_MS, RUNS_MAX, BUDGET_MS, AI_MS, LEASE_MS, ROUNDS_RUN, JOBS_BIZ, GOAL_MAX, STEPS_MAX, STEP_MAX, RATE,
+  JOB_PCT, ACTIVE_MAX, EXP_MS, FROZEN_MS, RUNS_MAX, BUDGET_MS, AI_MS, LEASE_MS, ROUNDS_RUN, JOBS_BIZ, GOAL_MAX, STEPS_MAX, STEP_MAX, RATE,
 };

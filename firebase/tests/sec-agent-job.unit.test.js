@@ -402,6 +402,41 @@ describe('חיבור (סבב 6-ב)', () => {
     const off = SECJS.split('\n').filter((l) => l.includes("run('proposeJob'"));
     assert.equal(off.length, 1); assert.match(off[0], /^\s*if \(agent && !refused && \(slow \|\| rounds >= LIM\.rounds\) && results\.length && !sensUsed && !sensHist/);
   });
+  it('תיקון סבב 1 (א): תקלה באמצע ריצה משחררת רק תפיסה שלנו', async () => {
+    const A = 'jb' + 'c'.repeat(16);
+    const boom = () => { throw new Error('boom'); };
+    const db = fakeDb(base({ ['sec_job/' + A]: job() }));
+    assert.deepEqual(await J.jobRun(db, opts(db, { ai: aiOf([]), toolsFor: boom })), { err: 1 });
+    let j = (await db.doc('sec_job/' + A).get()).data();
+    assert.equal(j.lease, 0, 'התפיסה שלנו – משתחררת');
+    // ריצה אחרת תפסה בינתיים (lk אחר) ואז תקלה – התפיסה שלה נשארת
+    const db2 = fakeDb(base({ ['sec_job/' + A]: job() }));
+    const wrap = Object.assign({}, db2, { doc: (p) => {
+      const r = db2.doc(p);
+      if (p !== 'admins/' + UID) return r;
+      return Object.assign({}, r, { get: async () => { await db2.doc('sec_job/' + A).update({ lk: 'other', lease: T0 + 99e6 }); throw new Error('boom'); } });
+    } });
+    assert.deepEqual(await J.jobRun(wrap, opts(db2, { ai: aiOf([]) })), { err: 1 });
+    j = (await db2.doc('sec_job/' + A).get()).data();
+    assert.ok(j.lk === 'other' && j.lease === T0 + 99e6, JSON.stringify({ lk: j.lk, lease: j.lease }));
+    assert.ok(!/update\(\{ lease: 0 \}\)/.test(SRC), 'אין שחרור בלי בדיקת lk');
+  });
+  it('תיקון סבב 1 (ו): כרטיס מעבר ל-8 – נזרק ונרשם ביומן השרת', async () => {
+    const A = 'jb' + 'd'.repeat(16);
+    const db = fakeDb(base({ ['sec_job/' + A]: job({ tools0: ['proposeTask'] }) }));
+    const rt = async (name, args, ctx) => { for (let i = 0; i < 10; i++) ctx.cards.push({ k: 'task', id: 'tk' + i }); return { proposed: true }; };
+    const logger = require(require.resolve('firebase-functions/logger', { paths: [FN] }));
+    const w0 = logger.warn, seen = [];
+    logger.warn = (m, d) => seen.push([m, d]);
+    try { await J.jobRun(db, opts(db, { ai: aiOf([R([call('proposeTask', {})]), R([], 'סיום')]), runTool: rt, toolsFor: () => withAgentP(['proposeTask']) })); } finally { logger.warn = w0; }
+    assert.equal(chatMsgs(db)[0].cards.length, J.CARDS_MAX || 8);
+    assert.ok(seen.some(([m, d]) => /card dropped/.test(m) && d.over === 2), JSON.stringify(seen));
+  });
+  it('תיקון סבב 1 (ז): proposeJob נדחה ולא מוצע אחרי מידע רגיש בתור (כמו proposeFact)', () => {
+    assert.match(SECJS, /if \(c\.name === 'proposeJob' && \(sensUsed \|\| sensHist\)\) \{ denied\.push\('proposeJob'\);/);
+    assert.match(SECJS, /if \(agent && sensUsed\) \{ const i = offered\.indexOf\('proposeJob'\); if \(i >= 0\) offered\.splice\(i, 1\); \}/);
+    assert.match(SECJS, /if \(agent && sensHist\) \{ const i = offered\.indexOf\('proposeJob'\); if \(i >= 0\) offered\.splice\(i, 1\); \}/);
+  });
   it('פעולה עם "לבד" (proposeAppAction auto) ברקע – כרטיס לאישור', async () => {
     const A = 'jb' + 'a'.repeat(16);
     const db = fakeDb(base({ ['sec_job/' + A]: job({ tools0: ['proposeAppAction'] }) }));

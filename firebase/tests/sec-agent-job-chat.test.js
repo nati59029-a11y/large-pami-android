@@ -166,7 +166,7 @@ describe('עיבוד ברקע (secRemind)', () => {
     // ריצה נוספת – לא עושה כלום
     assert.deepEqual(await inBiz(() => JOB.runSafe(T.tdb(), { rounds: 2 })), {});
   });
-  it('כיבוי הדגל באמצע / "עצור הכל" – עצירה עם הודעה, בלי קריאה נוספת למודל', async () => {
+  it('כיבוי באמצע: דגל כבוי לכל העסק – המשימה מוקפאת (בלי הודעה); "עצור הכל" או כבוי רק למשתמש – עצירה עם הודעה; בלי קריאה נוספת למודל', async () => {
     for (const how of ['flag', 'stop']) {
       await seed({ agentUids: [M1] });
       const { id } = await startJob(M1);
@@ -188,6 +188,49 @@ describe('עיבוד ברקע (secRemind)', () => {
     await prep((d) => d.doc(`b/${A}/sec_cfg/main`).update({ agentUids: [M2] }));
     assert.deepEqual(await inBiz(() => JOB.runSafe(T.tdb(), { rounds: 2 })), { 'stop-flag': 1 });
     assert.match((await get(`b/${A}/sec_chat/${M1}/m/j${id}`)).text, /כבויה/);
+  });
+  it('הקפאה (החלטת המתאם): הדלקה מחדש בתוך 24 שעות – ממשיכה; אחרי התפוגה – נסגרת בהודעה בצ\'אט בלבד, בלי התראה', async () => {
+    const H1 = 3600e3;
+    const off = () => prep((d) => d.doc(`b/${A}/sec_cfg/main`).update({ agentUids: [] }));
+    const on = () => prep((d) => d.doc(`b/${A}/sec_cfg/main`).update({ agentUids: [M1] }));
+    // בתוך 24 שעות – ממשיכה מאיפה שעצרה
+    await seed({ agentUids: [M1] });
+    let { id } = await startJob(M1);
+    GM.state.sec = (b) => (isBg(b) ? { text: 'סיום' } : { text: 'x' });
+    await off();
+    assert.deepEqual(await inBiz(() => JOB.runSafe(T.tdb(), {})), { off: 1 });
+    assert.equal((await get(`b/${A}/sec_job/${id}`)).state, 'queued', 'מוקפאת – לא נסגרה');
+    await on();
+    assert.deepEqual(await inBiz(() => JOB.runSafe(T.tdb(), { now: () => Date.now() + 3 * H1 })), { done: 1 });
+    // אחרי התפוגה – הודעה בצ'אט, בלי התראה
+    await seed({ agentUids: [M1] });
+    ({ id } = await startJob(M1));
+    let n = 0;
+    GM.state.sec = (b) => { if (isBg(b)) n++; return { text: 'x' }; };
+    await off(); await inBiz(() => JOB.runSafe(T.tdb(), {})); await on();
+    assert.deepEqual(await inBiz(() => JOB.runSafe(T.tdb(), { now: () => Date.now() + JOB.EXP_MS + 2 * H1 })), { 'stop-exp': 1 });
+    const j = await get(`b/${A}/sec_job/${id}`);
+    assert.equal(j.state, 'stop'); assert.equal(j.why, 'exp');
+    assert.match((await get(`b/${A}/sec_chat/${M1}/m/j${id}`)).text, /24 שעות/);
+    assert.equal((await list(`b/${A}/sec_note/${M1}/n`)).length, 0, 'אין התראה למשימה שהוקפאה');
+    assert.equal(n, 0, 'אין קריאה למודל');
+    // תפוגה רגילה (נגעו במשימה לאחרונה) – עם התראה, כמו קודם
+    await seed({ agentUids: [M1] });
+    ({ id } = await startJob(M1));
+    const late = Date.now() + JOB.EXP_MS + 2 * H1;
+    await prep((d) => d.doc(`b/${A}/sec_job/${id}`).update({ upd: late - 10 * 60e3 }));
+    assert.deepEqual(await inBiz(() => JOB.runSafe(T.tdb(), { now: () => late })), { 'stop-exp': 1 });
+    assert.equal((await list(`b/${A}/sec_note/${M1}/n`)).length, 1);
+  });
+  it('היסטוריה עם מידע רגיש – proposeJob לא מוצע ונדחה (תיקון סבב 1)', async () => {
+    await seed({ agentUids: [M1] });
+    await prep((d) => d.doc(`b/${A}/sec_cfg/main`).update({ emp: true, sens: { [M1]: true } }));
+    await put(`b/${A}/sec_chat/${M1}/m/s1`, { t: Date.now() - 2000, role: 'u', text: '', sens: true, box: 'x' });
+    let i = 0;
+    GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeJob', args: { goal: GOAL, steps: STEPS } }] } : { text: 'בסדר' });
+    const r = await chat(M1, GOAL);
+    assert.ok(!r.offered.includes('proposeJob'), JSON.stringify(r.offered));
+    assert.ok(!(r.cards || []).some((c) => c.k === 'job'), 'אין כרטיס משימה');
   });
   it('שתי ריצות במקביל – רק אחת מעבדת (תפיסה בטרנזקציה)', async () => {
     const { id } = await startJob(M1);
