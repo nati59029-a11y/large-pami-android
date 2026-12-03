@@ -15,7 +15,7 @@ const FEAT = { scan: true, tasks: true, secretary: true };
 const NT = { wd: 0, wh: 8, md: 0, mh: 8, dg: false, dh: 8, q: { on: false, f: '22:00', t: '07:00' }, reps: 3, rt: {} };
 const ID1 = 'mm' + 'a'.repeat(16), ID0 = 'mm' + 'b'.repeat(16);
 
-async function run(browser, www, shots, memOn) {
+async function run(browser, www, shots, memOn, delOnly) {
   const who = 'm';
   const cfg = { mode: 'new', users: { [who]: BIZ }, sa: {}, biz: { [BIZ]: { dataRoot: 'b', features: FEAT, name: 'עסק בדיקה' } },
     admins: { [`b/${BIZ}/|${who}`]: 1 }, staff: { [`b/${BIZ}/|${who}`]: 1 }, ctx: { hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } } };
@@ -33,10 +33,10 @@ async function run(browser, www, shots, memOn) {
     if (n === 'cxBotTok') return ok({ dev: null, runs: [] });
     if (n === 'secChatLoad') return ok({ ok: true, msgs: [{ id: 'old1', t: H.T0 - 5000, role: 'a', text: 'קודם', mode: 'ok', cards: [{ k: 'mem', id: ID0, text: 'הספק של הקמח הוא טוחנות הצפון', mst: 'ok' }] }], more: false });
     if (n === 'secLearn') return ok({ ok: true, since: H.T0 - 864e5, now: H.T0, today: '2026-12-02', open: [], openN: 0, did: [], didN: 0, hold: [], holdOn: false, routes: {}, items: [], rules: [] });
-    if (n === 'secChat') return ok({ ok: true, id: 'a1', reply: 'אשמח לזכור. אשרו בכרטיס.', mode: 'ok', src: [], cards: [{ k: 'mem', id: ID1, text: 'אני מעדיף תשובות קצרות' }], files: [], pct: 11, saving: false });
+    if (n === 'secChat') return ok({ ok: true, id: 'a1', reply: 'אשמח לזכור. אשרו בכרטיס.', mode: 'ok', src: [], cards: [{ k: 'mem', id: ID1, text: 'הספק של השמרים הוא X' }], files: [], pct: 11, saving: false });
     if (n === 'secPrefs') {
       calls.push(data);
-      if (data.op === 'memList') return ok(memOn ? { ok: true, on: true, items, max: 60, full: false } : { ok: true, on: false });
+      if (data.op === 'memList') return ok(memOn ? { ok: true, on: true, items, max: 60, full: false } : delOnly ? { ok: true, on: false, delOnly: true, items } : { ok: true, on: false });
       if (data.op === 'memAdd') return ok({ ok: true, id: data.id, st: 'ok' });
       if (data.op === 'memDel') { items = items.filter((i) => i.id !== data.id); return ok({ ok: true, id: data.id, deleted: true }); }
       if (data.op === 'memClear') { items = []; return ok({ ok: true, deleted: 2 }); }
@@ -51,9 +51,9 @@ async function run(browser, www, shots, memOn) {
   check((memOn ? '[דלוק] ' : '[כבוי] ') + 'sec-agent.js נטען', await page.evaluate(() => !!window.__secMem && typeof ACT.secMemOk === 'function'));
   if (memOn) {
     await page.evaluate(() => { window.__sec.tab = 'chat'; window.__sec.set = 0; rerender(); }); await H.settle(page, 400);
-    await page.fill('#secForm textarea', 'תזכרי שאני מעדיף תשובות קצרות'); await page.click('#secForm button[value=n]'); await H.settle(page, 1200);
+    await page.fill('#secForm textarea', 'תזכרי שהספק של השמרים הוא X'); await page.click('#secForm button[value=n]'); await H.settle(page, 1200);
     const card = await page.evaluate((id) => { const c = document.querySelector(`#secChat [data-card="${id}"]`); return c ? { t: c.innerText, b: [...c.querySelectorAll('button')].map((x) => x.innerText) } : null; }, ID1);
-    check('כרטיס "לזכור?" עם הטקסט ועם אשר/בטל', card && /לזכור\?/.test(card.t) && /תשובות קצרות/.test(card.t) && card.b.join() === 'אשר,בטל', card);
+    check('כרטיס "לזכור?" עם הטקסט ועם אשר/בטל', card && /לזכור\?/.test(card.t) && /השמרים/.test(card.t) && card.b.join() === 'אשר,בטל', card);
     if (shots) { await page.evaluate((id) => document.querySelector(`#secChat [data-card="${id}"]`).scrollIntoView({ block: 'center' }), ID1); await H.settle(page, 200); await page.screenshot({ path: path.join(shots, 'sec-mem-card-360.png') }); }
     await page.click(`#secChat [data-card="${ID1}"] button[data-a="secMemOk"]`); await H.settle(page, 800);
     const add = calls.find((c) => c.op === 'memAdd');
@@ -65,7 +65,14 @@ async function run(browser, www, shots, memOn) {
   // הגדרות
   await page.evaluate(() => { window.__sec.set = 1; rerender(); }); await H.settle(page, 1000);
   const has = await page.evaluate(() => !!document.getElementById('secMemSet'));
-  check((memOn ? '[דלוק] ' : '[כבוי] ') + 'כרטיס "מה גיטי זוכרת" בהגדרות ' + (memOn ? 'מוצג' : 'לא מוצג'), has === memOn);
+  check((memOn ? '[דלוק] ' : delOnly ? '[כבוי עם פריטים] ' : '[כבוי] ') + 'כרטיס "מה גיטי זוכרת" בהגדרות ' + (memOn || delOnly ? 'מוצג' : 'לא מוצג'), has === !!(memOn || delOnly));
+  if (delOnly) {
+    await page.click('#secMemSet [data-a="secMemTg"]'); await H.settle(page, 800);
+    const t = await page.evaluate(() => document.getElementById('secMemSet').innerText);
+    check('[כבוי עם פריטים] "גיטי לא משתמשת כרגע בזיכרון" + רשימה עם מחיקה', /לא משתמשת כרגע בזיכרון/.test(t) && (await page.evaluate(() => document.querySelectorAll('#secMemSet [data-a="secMemDel"]').length)) === 2, t.slice(0, 200));
+    await page.click(`#secMemSet [data-a="secMemDel"][data-id="${ID0}"]`); await H.settle(page, 800);
+    check('[כבוי עם פריטים] מחיקה → memDel', calls.some((c) => c.op === 'memDel' && c.id === ID0));
+  }
   check((memOn ? '[דלוק] ' : '[כבוי] ') + 'memList נקרא', calls.some((c) => c.op === 'memList'));
   if (memOn) {
     await page.click('#secMemSet [data-a="secMemTg"]'); await H.settle(page, 800);
@@ -92,6 +99,7 @@ async function run(browser, www, shots, memOn) {
   const browser = await H.launch();
   await run(browser, www, shots, false);
   await run(browser, www, shots, true);
+  await run(browser, www, null, false, true);
   await browser.close();
   console.log(fail ? `נכשלו ${fail}` : 'הכול עבר');
   process.exit(fail ? 1 : 0);

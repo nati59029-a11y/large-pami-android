@@ -851,6 +851,7 @@ async function secChat(request) {
   const results = [];
   let sensUsed = false; // תיקון סבב 1: התור הזה הפעיל את getSensitiveInfo
   let sensHist = false; // שלב 4: ההיסטוריה שנשלחה למודל כללה הודעה רגישה (מפוענחת)
+  let thirdUsed = false; // 2.12.2026 (שלב 5, תיקון סבב 1): בתור / בהיסטוריה הוצג תוכן של צד שלישי (מייל, דף, עובדים) – אין proposeMemory
   const cards = []; // שלב 3: כרטיסי אישור (עובדה / אירוע) שהכלים propose* יצרו
   let reply = null, mode = 'ok', mt = null, usage = { in: 0, out: 0 }, sent = 0, denied = [], offered = [];
   const usageF = { in: 0, out: 0 }; // 1.12.2026: התשובה הקצרה אחרי חריגת זמן – תמיד במודל המהיר (במחיר שלו)
@@ -947,6 +948,7 @@ async function secChat(request) {
       turns = hs.docs.reverse().map((d) => ({ role: d.get('role') === 'a' ? 'a' : 'u', text: String(msgText(d, who, sensOn, null) || '').slice(0, 1500) })).filter((x) => x.text);
       // שלב 4 (תיקון משלב 3): היסטוריה מפוענחת עם מידע רגיש נשלחה למודל – בתור הזה אין proposeFact (שלא יוצע לשמור מידע רגיש כעובדה גלויה)
       sensHist = sensOn && hs.docs.some((d) => d.get('sens') === true);
+      if (agent && hs.docs.some((d) => MEM.thirdIn(d.data()))) { thirdUsed = true; const i = offered.indexOf('proposeMemory'); if (i >= 0) offered.splice(i, 1); } // שלב 5, תיקון סבב 1: לא מוצע (splice – שומר את agentP של הרשימה)
       // גיטי ↔ מייל: מזהי המיילים שהשרת עצמו הציג ב-10 ההודעות האחרונות (mref) – רק עליהם אפשר לפעול (לא מזהה שהמודל המציא)
       if (mailOn) for (const d of hs.docs) for (const v of Array.isArray(d.get('mref')) ? d.get('mref').slice(0, 20) : []) if (MLT.ID_OK(v)) ctx.mailSeen.add(v);
       // 1.12.2026: קבצים שהשרת עצמו הכין ב-10 ההודעות האחרונות (aref) – רק אותם אפשר לצרף (sendNew בודק שוב by ותוקף)
@@ -1014,8 +1016,9 @@ async function secChat(request) {
           if (c.name === 'refuseOffTopic') { refused = true; break; }
           // שלב 4 (תיקון משלב 3): בתור שבו המודל ראה מידע רגיש (הכלי הופעל, או היסטוריה רגישה) – אין הצעת עובדה. הכרטיס נשמר גלוי, והעובדה נמסרת אחר כך למודל בלי הגנה
           if (c.name === 'proposeFact' && (sensUsed || sensHist)) { denied.push('proposeFact'); logs.push(['toolDenied', 'proposeFact', '', 'sens']); res.push({ name: c.name, data: { error: 'not-available', note: 'אחרי שימוש במידע רגיש אי אפשר להציע לשמור עובדה בשיחה הזו. אפשר לשמור במסך "מידע על העסק".' } }); continue; }
-          if (c.name === 'proposeMemory' && (sensUsed || sensHist)) { denied.push('proposeMemory'); logs.push(['toolDenied', 'proposeMemory', '', 'sens']); res.push({ name: c.name, data: { error: 'not-available', note: 'אחרי שימוש במידע רגיש אי אפשר להציע לזכור בשיחה הזו.' } }); continue; } // 2.12.2026 (שלב 5): הכרטיס נשמר גלוי
+          if (c.name === 'proposeMemory' && (sensUsed || sensHist || thirdUsed)) { denied.push('proposeMemory'); logs.push(['toolDenied', 'proposeMemory', '', 'sens']); res.push({ name: c.name, data: { error: 'not-available', note: thirdUsed ? 'אחרי קריאת מייל, דף או הודעות של אחרים אי אפשר להציע לזכור בשיחה הזו. אם בעל העסק רוצה – שיכתוב בעצמו בהודעה חדשה מה לזכור.' : 'אחרי שימוש במידע רגיש אי אפשר להציע לזכור בשיחה הזו.' } }); continue; } // 2.12.2026 (שלב 5): הכרטיס נשמר גלוי
           if (c.name === 'getEmployeeNotes') sensUsed = true; // שלב F: תור שקרא הערות עובדים – נשמר מוצפן (sens), כמו מידע רגיש
+          if (agent && MEM.THIRD.has(c.name)) { thirdUsed = true; const i = offered.indexOf('proposeMemory'); if (i >= 0) offered.splice(i, 1); } // שלב 5, תיקון סבב 1: מהסבב הבא – הכלי לא מוצע
           const t2 = Date.now(), dr0 = ctx._prodDocs || 0;
           const data = await ST.runTool(c.name, c.args, ctx);
           const tgt = data._tgt, at0 = data._at; delete data._tgt; delete data._at;
@@ -1099,6 +1102,7 @@ async function secChat(request) {
   const ua = col.doc(), aa = col.doc();
   const am = { t: now + 1, role: 'a', text: reply, mode, deep, src: srcs.map((x) => ({ k: x.k, l: x.l, at: x.at, s: x.s })) };
   if (auto) am.auto = true; // 2.12.2026 (גיטי כסוכנת): מעבר אוטומטי למודל האיכותי – ליומן
+  if (agent && mode !== 'saving') am.tl = [...new Set(results.map((r) => String(r.name).slice(0, 40)))].slice(0, 20); // 2.12.2026 (שלב 5, תיקון סבב 1): שמות הכלים שהופעלו בתור (בלי תוכן) – לסינון הסיכום היומי ולחסימת proposeMemory. תוספת בלבד, רק כשהדגל דלוק
   if (sensUsed) {
     // תיקון סבב 1: תור שהשתמש במידע רגיש – שאלה ותשובה נשמרות מוצפנות (sec-sens, AAD = נתיב ההודעה), בלי טקסט קריא במסד ובגיבוי
     const key = SENS.SEC_SENS_KEY.value();

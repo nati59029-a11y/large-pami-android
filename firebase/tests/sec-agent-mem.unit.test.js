@@ -22,9 +22,9 @@ describe('proposeMemory – רק כרטיס', () => {
   it('הרצה: כרטיס עם מזהה קבוע, בלי גישה למסד; טקסט ארוך / ריק / פרטי – נדחה; דגל כבוי – לא רץ', async () => {
     const trap = new Proxy({}, { get() { throw new Error('אסור לגשת למסד'); } });
     const ctx = { agent: true, cards: [], db: trap, mem: { items: [] } };
-    const r = await MEM.run('proposeMemory', { text: '  אני מעדיף   תשובות קצרות ' }, ctx);
+    const r = await MEM.run('proposeMemory', { text: '  הספק של   הקמח הוא X ' }, ctx);
     assert.equal(r.proposed, true); assert.equal(r.needsApproval, true);
-    assert.equal(ctx.cards.length, 1); assert.match(ctx.cards[0].id, /^mm[0-9a-f]{16}$/); assert.equal(ctx.cards[0].text, 'אני מעדיף תשובות קצרות');
+    assert.equal(ctx.cards.length, 1); assert.match(ctx.cards[0].id, /^mm[0-9a-f]{16}$/); assert.equal(ctx.cards[0].text, 'הספק של הקמח הוא X');
     assert.equal((await MEM.run('proposeMemory', { text: 'א'.repeat(301) }, ctx)).error, 'bad-input');
     assert.equal((await MEM.run('proposeMemory', { text: '' }, ctx)).error, 'bad-input');
     for (const t of ['הטלפון של הספק 050-123-4567', 'ת"ז 123456782', 'כרטיס 4580 1234 5678 9012', 'חשבון בנק 12345 סניף 678', 'הסיסמה שלי היא abc', 'קוד כניסה 1234'])
@@ -104,9 +104,20 @@ describe('דגל כבוי = main (secretary.js)', () => {
 
 describe('סיכום יומי – סינון התורות', () => {
   const u = (text, x) => Object.assign({ t: 1000, role: 'u', text }, x || {});
-  const a = (x) => Object.assign({ t: 1001, role: 'a', text: 'תשובה' }, x || {});
+  const a = (x) => Object.assign({ t: 1001, role: 'a', text: 'תשובה', tl: [] }, x || {});
+  it('תיקון סבב 1: כרטיס "לזכור?" בכל מצב, כלי עובדים/קבוצות בלי מספרים (לפי tl), ותור בלי tl – לא נכנסים', () => {
+    for (const mst of [undefined, 'ok', 'no']) assert.equal(MEM.blocked(u('תזכרי שהספק הוא X'), a({ tl: ['proposeMemory'], cards: [{ k: 'mem', id: 'mm1', text: 'X', mst }] })), true, String(mst));
+    for (const n of ['getEmployeeActivity', 'getGroupMessages', 'getStaffRequests', 'readPage']) assert.equal(MEM.blocked(u('x'), a({ tl: [n], src: [] })), true, n);
+    assert.equal(MEM.blocked(u('x'), a({ src: [], tl: undefined })), true, 'בלי tl');
+    assert.equal(MEM.blocked(u('x'), a({ tl: [] })), false);
+    assert.equal(MEM.thirdIn({ tl: ['getGroupMessages'] }), true); assert.equal(MEM.thirdIn({ mref: ['g1'] }), true); assert.equal(MEM.thirdIn({ tl: ['getOrders'] }), false);
+  });
+  it('תיקון סבב 1 (ליקוי 4): תיאור הכלי בלי דוגמת סגנון, ומפנה ל"תגובה"', () => {
+    const d = MEM.DECL.proposeMemory.description;
+    assert.doesNotMatch(d, /תשובות קצרות|מעדיף/); assert.match(d, /תגובה/); assert.match(MEM.PROMPT, /תגובה/);
+  });
   it('רגיש, מייל, חיפוש, עובדים, מדיניות – לא נכנסים; רגיל – כן', () => {
-    assert.equal(MEM.blocked(u('רגיל'), a({ src: [{ k: 'getOrders' }] })), false);
+    assert.equal(MEM.blocked(u('רגיל'), a({ tl: ['getOrders'], src: [{ k: 'getOrders' }] })), false);
     assert.equal(MEM.blocked(u('', { sens: true, box: 'x' }), a()), true);
     assert.equal(MEM.blocked(u('x'), a({ sens: true })), true);
     assert.equal(MEM.blocked(u('x'), a({ mref: ['g1'] })), true);

@@ -19,7 +19,7 @@ const allMem=id=>(X.msgs||[]).concat(X.pc&&X.pc.L||[]).flatMap(m=>m.cards||[]).f
 const setSt=(id,st)=>{allMem(id).forEach(c=>{c.mst=st;c.busy=0});if(st==='ok')M.list=null;re()};
 function cardH(c,mid){const id=esc(c.id||''),m=esc(mid||'');
  if(c.mst==='ok'||c.mst==='no')return `<div class="card secdone" style="margin:6px 0 0;padding:8px" data-card="${id}" data-st="${c.mst}"><b>${c.mst==='ok'?'נשמר ✓':'לא נשמר'}</b> <small class="note">${esc(c.text||'')}</small>${c.mst==='ok'?'<small class="note" style="display:block">אפשר לראות ולמחוק בהגדרות ← "מה גיטי זוכרת".</small>':''}</div>`;
- return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${id}"><b>לזכור?</b><p style="margin:4px 0">${esc(c.text||'')}</p>${c.full?'<p class="note" style="margin:4px 0">הזיכרון מלא – אפשר למחוק פריטים בהגדרות ← "מה גיטי זוכרת" ואז לאשר.</p>':'<p class="note" style="margin:4px 0">גיטי תזכור את זה גם בשיחות הבאות. רק אתם רואים את זה.</p>'}<div class="secrow"><button class="chip" style="min-height:44px" data-a="secMemOk" data-id="${id}" data-mid="${m}"${c.busy?' disabled':''}>אשר</button><button class="chip" style="min-height:44px" data-a="secMemNo" data-id="${id}" data-mid="${m}"${c.busy?' disabled':''}>בטל</button></div></div>`}
+ return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${id}"><b>לזכור?</b><p style="margin:4px 0">${esc(c.text||'')}</p>${c.full?'<p class="note" style="margin:4px 0">הזיכרון מלא – אפשר למחוק פריטים בהגדרות ← "מה גיטי זוכרת" ואז לאשר.</p>':'<p class="note" style="margin:4px 0">גיטי תזכור את זה גם בשיחות הבאות. לא מוצג למנהלים אחרים בעסק.</p>'}<div class="secrow"><button class="chip" style="min-height:44px" data-a="secMemOk" data-id="${id}" data-mid="${m}"${c.busy?' disabled':''}>אשר</button><button class="chip" style="min-height:44px" data-a="secMemNo" data-id="${id}" data-mid="${m}"${c.busy?' disabled':''}>בטל</button></div></div>`}
 root.__secMem={cardH};
 async function decide(el,op){const id=el.dataset.id,mid=el.dataset.mid;if(!id||!mid)return;const L=allMem(id);if(L.some(c=>c.busy||c.mst))return;
  L.forEach(c=>c.busy=1);re();
@@ -29,21 +29,21 @@ ACT.secMemOk=el=>decide(el,'memAdd');
 ACT.secMemNo=el=>decide(el,'memNo');
 
 /* ---------- 2. "מה גיטי זוכרת" ---------- */
-async function load(){if(M.ld)return;M.ld=1;try{const r=await fnCall('secPrefs',{op:'memList'});M.list=r&&r.on===true?{on:true,items:Array.isArray(r.items)?r.items:[],full:!!r.full,max:r.max||60}:{on:false}}catch(e){M.list={err:msg(e)}}finally{M.ld=0;re()}}
+async function load(){if(M.ld)return;M.ld=1;try{const r=await fnCall('secPrefs',{op:'memList'});M.list=r&&(r.on===true||r.delOnly===true)?{on:r.on===true,del:r.delOnly===true,items:Array.isArray(r.items)?r.items:[],full:!!r.full,max:r.max||60}:{on:false}}catch(e){M.list={err:msg(e)}}finally{M.ld=0;re()}}
 function setH(){
  if(!M.list){load();return ''}
- const L=M.list;if(L.on!==true)return '';/* דגל כבוי או שגיאה – המסך מוסתר */
+ const L=M.list;if(L.on!==true&&!L.del)return '';/* דגל כבוי (בלי פריטים) או שגיאה – המסך מוסתר. כבוי עם פריטים – מחיקה בלבד */
  const it=L.items||[];
  const rows=it.map(i=>`<div class="secli" style="display:block"><p style="margin:0"><span class="sectags${i.k==='pref'?' g':''}">${i.k==='pref'?'העדפה':'סיכום שיחות'}</span> <small class="note">${esc(dS(i.t))}</small></p><p style="margin:4px 0">${esc(i.text)}</p><button class="chip" style="min-height:44px" data-a="secMemDel" data-id="${esc(i.id)}"${M.busy?' disabled':''}>מחיקה</button></div>`).join('');
  return `<div class="card" id="secMemSet" style="margin-top:8px"><b>מה גיטי זוכרת</b>
- <p class="note" style="margin:4px 0">דברים שאישרתם לגיטי לזכור, וסיכום קצר של השיחות מכל יום. רק אתם רואים את זה – לא מנהלים אחרים. ${it.length} מתוך ${L.max||60}${L.full?' – הזיכרון מלא':''}.</p>
+ <p class="note" style="margin:4px 0">${L.on?`דברים שאישרתם לגיטי לזכור, וסיכום קצר של השיחות מכל יום. לא מוצג למנהלים אחרים בעסק. ${it.length} מתוך ${L.max||60}${L.full?' – הזיכרון מלא':''}.`:'גיטי לא משתמשת כרגע בזיכרון. אפשר למחוק את מה שנשמר.'} מחיקה נמחקת מיד; עותקי הגיבוי היומי נמחקים אוטומטית אחרי 35 יום.</p>
  <button class="chip" style="min-height:44px" data-a="secMemTg">${M.open?'הסתרה':'הצגת הרשימה'}</button>
  ${M.open?(it.length?rows+`<button class="btn r w" data-a="secMemClr" style="margin-top:8px;min-height:44px"${M.busy?' disabled':''}>מחקי הכול</button>`:'<p class="note" style="margin:8px 0 0">גיטי עוד לא זוכרת כלום. אפשר לבקש בשיחה: "תזכרי ש…".</p>'):''}</div>`}
 const p0=root.__secPermSetH;
 root.__secPermSetH=()=>{let h='';try{h=typeof p0==='function'?p0():''}catch(e){}let m='';try{m=setH()}catch(e){}return h+m};
-ACT.secMemTg=()=>{M.open=M.open?0:1;if(M.open){M.list=M.list&&M.list.on?M.list:null;if(M.list)load()}re()};
+ACT.secMemTg=()=>{M.open=M.open?0:1;if(M.open&&M.list&&(M.list.on||M.list.del))load();re()};
 ACT.secMemDel=async el=>{const id=el.dataset.id;if(!id||M.busy)return;M.busy=1;re();
  try{await fnCall('secPrefs',{op:'memDel',id});if(M.list&&M.list.items)M.list.items=M.list.items.filter(i=>i.id!==id);M.list.full=false;toast('✓ נמחק')}catch(e){toast(msg(e))}finally{M.busy=0;re()}};
 ACT.secMemClr=()=>{ask('למחוק את כל מה שגיטי זוכרת עליך? אי אפשר לשחזר',async()=>{M.busy=1;re();
- try{await fnCall('secPrefs',{op:'memClear',sure:true});if(M.list&&M.list.on)Object.assign(M.list,{items:[],full:false});toast('✓ הזיכרון נמחק')}catch(e){toast(msg(e))}finally{M.busy=0;re()}},'כן, למחוק הכול')};
+ try{await fnCall('secPrefs',{op:'memClear',sure:true});if(M.list&&(M.list.on||M.list.del))Object.assign(M.list,{items:[],full:false});toast('✓ הזיכרון נמחק')}catch(e){toast(msg(e))}finally{M.busy=0;re()}},'כן, למחוק הכול')};
 })(window);

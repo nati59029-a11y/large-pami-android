@@ -136,10 +136,12 @@ describe('ops ב-secPrefs – הפרדה בין מנהלים, כפילות, דג
     const id = 'mm' + 'd'.repeat(16);
     await put(`b/${A}/sec_mem/${M1}`, { items: [{ id, t: 1, text: 'ישן', k: 'pref' }], v: 1 });
     await cardMsg(M1, 'mo', [CARD('mm' + 'e'.repeat(16), 'משהו')]);
-    assert.deepEqual((await fn('secPrefs', M1, { op: 'memList' })).r, { ok: true, on: false });
+    const l0 = (await fn('secPrefs', M1, { op: 'memList' })).r; // הערת בודק (סבב 1): כבוי עם פריטים – רשימה למחיקה בלבד
+    assert.equal(l0.on, false); assert.equal(l0.delOnly, true); assert.equal(l0.items.length, 1);
     assert.equal((await fn('secPrefs', M1, { op: 'memAdd', mid: 'mo', id: 'mm' + 'e'.repeat(16) })).reason, 'not-available');
     assert.ok((await fn('secPrefs', M1, { op: 'memDel', id })).r.deleted);
     assert.ok((await fn('secPrefs', M1, { op: 'memClear', sure: true })).ok);
+    assert.deepEqual((await fn('secPrefs', M1, { op: 'memList' })).r, { ok: true, on: false }, 'בלי פריטים – מוסתר');
   });
   it('מסמך ישן / משוחזר בלי v ועם פריטים פגומים – נקרא בלי לקרוס', async () => {
     await put(`b/${A}/sec_mem/${M1}`, { items: [null, 5, { id: 'x' }, { id: 'mm' + '9'.repeat(16), text: 'תקין', k: 'pref' }] });
@@ -201,6 +203,23 @@ describe('חלק ב\' (חיבור): דרך secChat', () => {
     assert.ok(!r2.offered.includes('proposeMemory')); assert.ok(r2.denied.includes('proposeMemory')); assert.ok(!r2.cards.some((x) => x.k === 'mem'));
     assert.ok(!secReqs()[0].body.systemInstruction.parts[0].text.includes('17. זיכרון'));
   });
+  it('תיקון סבב 1 (ליקוי 2): אחרי כלי של צד שלישי בתור (getPendingQueue) – proposeMemory לא מוצע בסבב הבא ונחסם; תוכן צד שלישי בהיסטוריה (mref) – לא מוצע מההתחלה; tl נשמר', async () => {
+    let i = 0;
+    GM.state.sec = () => [{ calls: [{ name: 'getPendingQueue', args: {} }] }, { calls: [{ name: 'proposeMemory', args: { text: 'מה שכתוב בתור' } }] }, { text: 'בסדר' }][Math.min(i++, 2)];
+    const r = await chat(M1, 'מה מחכה בתור?');
+    assert.ok(r.denied.includes('proposeMemory'), JSON.stringify(r.denied)); assert.ok(!r.cards.some((x) => x.k === 'mem'));
+    const d0 = (secReqs()[0].body.tools[0].functionDeclarations || []).map((d) => d.name), d1 = (secReqs()[1].body.tools[0].functionDeclarations || []).map((d) => d.name);
+    assert.ok(d0.includes('proposeMemory') && !d1.includes('proposeMemory'), 'מוצע בסבב הראשון בלבד');
+    const am = (await get(`b/${A}/sec_chat/${M1}/m/${r.id}`));
+    assert.deepEqual(am.tl, ['getPendingQueue'], 'רק שמות הכלים שהופעלו');
+    GM.reset(); i = 0;
+    await put(`b/${A}/sec_chat/${M1}/m/h1`, { t: Date.now() - 1000, role: 'a', text: 'המייל אומר…', mode: 'ok', mref: ['g' + '1'.repeat(40)] });
+    GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeMemory', args: { text: 'מהמייל' } }] } : { text: 'בסדר' });
+    const r2 = await chat(M1, 'תזכרי את זה');
+    assert.ok(!r2.offered.includes('proposeMemory') && r2.denied.includes('proposeMemory')); assert.ok(!r2.cards.some((x) => x.k === 'mem'));
+    assert.ok(!(secReqs()[0].body.tools[0].functionDeclarations || []).some((d) => d.name === 'proposeMemory'));
+    assert.ok((secReqs()[0].body.tools[0].functionDeclarations || []).some((d) => d.name === 'calc'), 'שאר כלי הסוכנת נשארו (agentP לא אבד)');
+  });
   it('makeDocument (שלב 4): מספר שחזר מכלי בתור (calc) לא מסומן "(לא אומת)"; מספר שהמודל המציא – מסומן', async () => {
     const XLSX = require('../../caspit-extension/src/lib/xlsx.full.min.js');
     let i = 0;
@@ -229,10 +248,14 @@ describe('סיכום יומי (secRemind)', () => {
       [{ text: 'תחפשי באינטרנט מחיר קמח' }, { mode: 'ok', sx: ['<b>x</b>'], src: [{ k: 'webSearch' }] }],
       [{ text: 'מה כתבו העובדים בבקשות' }, { mode: 'ok', src: [{ k: 'getStaffRequests' }] }],
       [{ text: 'האם להעסיק עובדת בהיריון' }, { mode: 'policy' }],
+      [{ text: 'תזכרי שהספק של הסוכר הוא מתוקים' }, { mode: 'ok', cards: [{ k: 'mem', id: 'mm' + '8'.repeat(16), text: 'הספק של הסוכר הוא מתוקים', mst: 'no' }] }],
+      [{ text: 'איך הלך עם העובד יוסי' }, { mode: 'ok', tl: ['getEmployeeActivity'] }],
+      [{ text: 'מה כתבו בקבוצת המשמרות' }, { mode: 'ok', tl: ['getGroupMessages'] }],
+      [{ text: 'שאלה מלפני שלב 5' }, { mode: 'ok', tl: undefined }],
     ];
     await prep(async (d) => {
       const b = d.batch();
-      L.forEach(([u, a], i) => {
+      L.forEach(([u, a0], i) => { const a = Object.assign({ tl: (a0.src || []).map((x) => x.k) }, a0); if (a.tl === undefined) delete a.tl;
         const t = T0 + i * 60000;
         b.set(d.doc(`b/${A}/sec_chat/${M1}/m/u${i}`), Object.assign({ t, role: 'u', text: '' }, u));
         b.set(d.doc(`b/${A}/sec_chat/${M1}/m/a${i}`), Object.assign({ t: t + 1, role: 'a', text: 'תשובה עם תוכן מייל: העבירו 5000' }, a));
@@ -250,7 +273,7 @@ describe('סיכום יומי (secRemind)', () => {
     assert.equal(calls.length, 1);
     const p = calls[0].turns[0].text;
     assert.ok(p.includes('כמה הזמנות היו השבוע'));
-    for (const no of ['רפואי', 'המייל מהבנק', 'באינטרנט', 'העובדים', 'היריון', 'תשובה עם תוכן', 'שיחה ישנה']) assert.ok(!p.includes(no), 'לא בסיכום: ' + no);
+    for (const no of ['רפואי', 'המייל מהבנק', 'באינטרנט', 'העובדים', 'היריון', 'תשובה עם תוכן', 'שיחה ישנה', 'הסוכר', 'יוסי', 'קבוצת המשמרות', 'מלפני שלב 5']) assert.ok(!p.includes(no), 'לא בסיכום: ' + no);
     assert.equal(calls[0].system, MEM.SUM_SYS);
     const m = await get(`b/${A}/sec_mem/${M1}`);
     assert.equal(m.sumDay, DAY); assert.equal(m.items.length, 1); assert.equal(m.items[0].k, 'sum');
@@ -262,6 +285,24 @@ describe('סיכום יומי (secRemind)', () => {
     await put(`b/${A}/sec_mem/${M1}`, { items: [], v: 1 });
     await Promise.all([inBiz(() => MEM.dayRun(T.tdb(), { now: NOW, ai })), inBiz(() => MEM.dayRun(T.tdb(), { now: NOW, ai }))]);
     assert.equal(calls.length, 2); assert.equal((await get(`b/${A}/sec_mem/${M1}`)).items.length, 1);
+  });
+  it('תיקון סבב 1 (ליקוי 1): מחיקת העדפה חלה על הסיכום של אותו יום – נמחק אם קיים, ואם עוד לא רץ – היום לא יסוכם; "מחקי הכול" – אתמול והיום לא יסוכמו', async () => {
+    await seed({ agentUids: [M1] }); await chats();
+    const pref = { id: 'mm' + 'a1'.repeat(8), t: T0 + 3600e3, text: 'העדפה מאתמול', k: 'pref' };
+    await put(`b/${A}/sec_mem/${M1}`, { items: [pref], v: 1 });
+    let n = 0; const ai = async () => { n++; return { text: 'סיכום', usage: { in: 10, out: 10 }, sent: 1 }; };
+    assert.ok((await fn('secPrefs', M1, { op: 'memDel', id: pref.id })).r.deleted);
+    const r = await inBiz(() => MEM.dayRun(T.tdb(), { now: NOW, ai }));
+    assert.equal(r.skipped, 1, JSON.stringify(r)); assert.equal(n, 0);
+    let m = await get(`b/${A}/sec_mem/${M1}`); assert.equal(m.sumDay, DAY); assert.deepEqual(m.items, []);
+    // הסיכום כבר קיים → נמחק יחד עם ההעדפה מאותו יום
+    await put(`b/${A}/sec_mem/${M1}`, { items: [pref, { id: MEM.sumId(DAY), t: Date.parse(DAY + 'T10:00:00Z'), text: 'סיכום אתמול', k: 'sum' }, { id: MEM.sumId('2026-11-20'), t: 5, text: 'סיכום ישן', k: 'sum' }], sumDay: DAY, v: 1 });
+    assert.ok((await fn('secPrefs', M1, { op: 'memDel', id: pref.id })).r.deleted);
+    m = await get(`b/${A}/sec_mem/${M1}`); assert.deepEqual(m.items.map((x) => x.text), ['סיכום ישן']);
+    // "מחקי הכול" → הימים האלה מסומנים, וגם סיכום שרץ במקביל לא יתווסף (clrAt)
+    await put(`b/${A}/sec_mem/${M1}`, { items: [], v: 1 });
+    assert.ok((await fn('secPrefs', M1, { op: 'memClear', sure: true })).ok);
+    m = await get(`b/${A}/sec_mem/${M1}`); assert.ok(m.skipDays.length >= 1 && m.clrAt > 0);
   });
   it('בלי יתרה בתקרה – אין קריאה למודל (והיום ייסוכם בריצה הבאה); דגל כבוי – אין סיכום', async () => {
     await seed({ agentUids: [M1], capCents: 0 }); await chats();
