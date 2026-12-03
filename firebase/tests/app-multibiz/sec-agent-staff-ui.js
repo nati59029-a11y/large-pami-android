@@ -24,8 +24,8 @@ async function base(browser, www, who, isMgr, route) {
     const n = new URL(r.request().url()).pathname.split('/').pop();
     const data = (JSON.parse(r.request().postData() || '{}') || {}).data || {};
     const ok = (x) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: x }) });
-    const v = await route(n, data, ok, r);
-    if (v !== undefined) return v;
+    const v = route(n, data, ok, r);
+    if (v !== undefined) return v; // הבטחה של fulfill – כבר טופל
     return ok(n === 'getBackupKey' ? { key: Buffer.alloc(32, 7).toString('base64') } : n === 'cxBotTok' ? { dev: null, runs: [] } : {});
   });
   await H.login(page, who + '@x.co');
