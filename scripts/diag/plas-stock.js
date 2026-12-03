@@ -2,7 +2,7 @@
 const admin = require('firebase-admin');
 admin.initializeApp({ credential: admin.credential.cert(require(process.env.SA)) });
 const fs = admin.firestore();
-const HIT = /מגבונ|מגבוני|פלאס|plas/i;
+const HIT = /מגב|פ[א]?לאס|plas|1759372/i;
 const since = Date.now() - 48 * 3600e3;
 const j = (o) => JSON.stringify(o);
 async function biz(label, base) {
