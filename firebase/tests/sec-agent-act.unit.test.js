@@ -293,3 +293,104 @@ describe('דגל כבוי = main; חיבור', () => {
     assert.doesNotMatch(SECJS, /indexOf\('proposeMemory'\)/, 'השורות הישנות הוחלפו');
   });
 });
+
+// ---------- שלב 7ב: "לבד" בתור בענן (sec_actq) – המכשיר קולט לבד, פעם אחת ----------
+describe('7ב: רישום "לבד" בתור בענן', () => {
+  const P = { fin: { m: 'auto', cap: 500 } };
+  const DEV = 'dDEVICE0001', DEV2 = 'dDEVICE0002';
+  it('מזהה קבוע: אותה בקשה באותו תור → כרטיס אחד ורשומת תור אחת במזהה הכרטיס; queueOf רק לכרטיס q תקין', async () => {
+    seed(P); const c = ctx0();
+    const r1 = await ACTM.run('proposeAppAction', { action: 'exp', fields: { amt: 120, sup: 'טחנות', inv: '77' } }, c);
+    const r2 = await ACTM.run('proposeAppAction', { action: 'exp', fields: { amt: '120.00', sup: 'טחנות', inv: '77' } }, c);
+    assert.equal(r1.recorded, true); assert.equal(r1.needsApproval, false); assert.equal(r2.duplicate, true); assert.equal(c.cards.length, 1);
+    assert.match(r1.note, /נרשם/);
+    const q = ACTM.queueOf(c.cards, U, NOW, 'a1');
+    assert.equal(q.length, 1); assert.equal(q[0].id, c.cards[0].id);
+    assert.deepEqual(q[0].doc, { v: 1, uid: U, a: 'exp', f: { amt: 12000, sup: 'טחנות', inv: '77' }, st: 'new', t: NOW, mid: 'a1' });
+    assert.deepEqual(ACTM.queueOf([{ k: 'act', id: c.cards[0].id, a: 'exp', f: { amt: 1 } }], U, NOW, 'a1'), [], 'בלי q – לא לתור');
+    assert.deepEqual(ACTM.queueOf([{ k: 'act', id: 'bad', a: 'exp', f: { amt: 1 }, q: true }, { k: 'act', id: 'ac' + '2'.repeat(16), a: 'sup', f: { name: 'x' }, q: true }, { k: 'act', id: 'ac' + '3'.repeat(16), a: 'inc', f: { amt: 1.5 }, q: true }], U, NOW, 'a1'), [], 'מזהה / פעולה / סכום לא תקינים');
+    assert.deepEqual(ACTM.queueOf(c.cards, '../x', NOW, 'a1'), []);
+    assert.equal(ACTM.queueOf(c.cards, U, NOW, '../m')[0].doc.mid, '');
+  });
+  it('לא "לבד" (כרטיס רגיל / דחייה): מעל התקרה, approve, בלי הגדרה, deny, "עצור הכל", ברקע, אחרי צד שלישי, חסר ספק/קטגוריה, תור מלא', async () => {
+    const q0 = async (o, fields, a) => { const c = ctx0(o); const r = await ACTM.run('proposeAppAction', { action: a || 'exp', fields: fields || { amt: 120, sup: 'X' } }, c); return { r, q: c.cards.some((k) => k.q === true) }; };
+    seed({ fin: { m: 'auto', cap: 100 } }); let x = await q0({}, { amt: 100.01, sup: 'X' }); assert.equal(x.r.recorded, false); assert.equal(x.q, false);
+    seed({ fin: { m: 'approve' } }); x = await q0(); assert.equal(x.q, false); assert.equal(x.r.needsApproval, true);
+    seed(null, { 'sec_cfg/main': { mgr: { [U]: { cv: 1 } } } }); x = await q0(); assert.equal(x.q, false, 'בלי הגדרה – שאלה, כרטיס');
+    seed({ fin: { m: 'deny' } }); x = await q0(); assert.equal(x.r.error, 'no-perm'); assert.equal(x.q, false);
+    seed(P, { 'sec_cfg/wa': { stop: { on: true } } }); x = await q0(); assert.equal(x.r.error, 'no-perm'); assert.equal(x.q, false);
+    seed(P); x = await q0({ bg: true }); assert.equal(x.q, false, 'משימה ברקע – תמיד כרטיס');
+    seed(P); x = await q0({ third: true }); assert.equal(x.q, false, 'אחרי תוכן צד שלישי');
+    seed(P); x = await q0({}, { amt: 120 }); assert.equal(x.q, false); assert.match(x.r.note, /חסר ספק או קטגוריה/);
+    seed(P); x = await q0({}, { amt: 120 }, 'inc'); assert.equal(x.q, false); assert.match(x.r.note, /חסרה קטגוריה/);
+    seed(P); x = await q0({}, { amt: 120, cat: 'קופה' }, 'inc'); assert.equal(x.q, true);
+    const full = {}; for (let i = 0; i < ACTM.QMAX; i++) full['sec_actq/ac' + String(i).padStart(16, '0')] = { uid: U, st: 'new', a: 'exp', f: { amt: 1 }, t: NOW };
+    seed(P, full); x = await q0(); assert.equal(x.q, false, 'תור מלא'); assert.match(x.r.note, /ממתינים/);
+    const other = {}; for (let i = 0; i < ACTM.QMAX; i++) other['sec_actq/ac' + String(i).padStart(16, '0')] = { uid: 'u2', st: 'new', a: 'exp', f: { amt: 1 }, t: NOW };
+    seed(P, other); x = await q0(); assert.equal(x.q, true, 'תור של משתמש אחר לא נספר');
+    seed(P); x = await q0({ agent: false }); assert.equal(x.r.error, 'not-available', 'דגל כבוי – אין כלי ואין תור');
+  });
+  const CID = 'ac' + 'a'.repeat(16);
+  const item = (o) => ({ [`sec_actq/${CID}`]: Object.assign({ v: 1, uid: U, a: 'exp', f: { amt: 12000, sup: 'X' }, st: 'new', t: NOW - 1000, mid: 'a1' }, o || {}) });
+  const op = (o, uid, on) => ACTM.prefs(db, uid || U, o, on === undefined ? true : on, NOW);
+  it('שני מכשירים קולטים יחד → תפיסה אחת (השני taken / already); סימון רק מהמכשיר שקלט', async () => {
+    seed(null, item());
+    const L = await op({ op: 'actQ', dev: DEV });
+    assert.equal(L.on, true); assert.deepEqual(L.items.map((i) => [i.id, i.st, i.f.amt]), [[CID, 'new', 12000]]);
+    const a = await op({ op: 'actClaim', id: CID, dev: DEV }), b = await op({ op: 'actClaim', id: CID, dev: DEV2 }); // במקביל באמת – בבדיקת האמולטור (sec-agent-act-chat)
+    assert.equal(a.ok, true); assert.equal(a.item.f.amt, 12000); assert.equal(b.taken, true); assert.equal(b.ok, undefined);
+    assert.equal(db.docs[`sec_actq/${CID}`].st, 'cl'); assert.equal(db.docs[`sec_actq/${CID}`].dev, DEV);
+    assert.equal((await op({ op: 'actClaim', id: CID, dev: DEV })).again, true, 'אותו מכשיר – ממשיך (נסגר באמצע)');
+    await assert.rejects(op({ op: 'actFin', id: CID, dev: DEV2, tid: CID }), /לא נתפס במכשיר הזה/);
+    assert.equal((await op({ op: 'actFin', id: CID, dev: DEV, tid: CID })).st, 'ok');
+    assert.equal(db.docs[`sec_actq/${CID}`].tid, CID); assert.ok(db.docs[`sec_actq/${CID}`].purgeAt > NOW);
+    assert.equal((await op({ op: 'actFin', id: CID, dev: DEV, tid: CID })).again, true);
+    const b2 = await op({ op: 'actClaim', id: CID, dev: DEV2 }); assert.equal(b2.already, true); assert.equal(b2.mine, false);
+    const L2 = await op({ op: 'actQ', dev: DEV2 }); assert.equal(L2.items[0].st, 'ok'); assert.equal(L2.items[0].mine, false);
+  });
+  it('אפליקציה סגורה – הרשומה מחכה בתור (new), גם אם הדגל כובה בינתיים; משתמש אחר לא רואה ולא תופס', async () => {
+    seed(null, item({ t: NOW - 20 * 864e5 }));
+    const L = await op({ op: 'actQ', dev: DEV }, U, false); assert.equal(L.on, false); assert.equal(L.items.length, 1, 'ישן מ-7 ימים אבל עוד ממתין');
+    assert.deepEqual((await op({ op: 'actQ', dev: DEV }, 'u2')).items, []);
+    await assert.rejects(op({ op: 'actClaim', id: CID, dev: DEV }, 'u2'), /לא נמצא/);
+    await assert.rejects(op({ op: 'actQ' }), /ערך לא תקין/, 'בלי מזהה מכשיר');
+    await assert.rejects(op({ op: 'actClaim', id: '../x', dev: DEV }), /ערך לא תקין/);
+  });
+  it('"בטל רישום": לפני קליטה → מבוטל בשרת ולא נקלט; אחרי קליטה → absorbed (המכשיר פותח את הרשומה)', async () => {
+    seed(null, item());
+    const c = await op({ op: 'actCancel', id: CID }); assert.equal(c.cancelled, true); assert.equal(db.docs[`sec_actq/${CID}`].st, 'can');
+    assert.equal((await op({ op: 'actClaim', id: CID, dev: DEV })).st, 'can'); assert.equal(db.docs[`sec_actq/${CID}`].st, 'can', 'לא נתפס');
+    assert.equal((await op({ op: 'actCancel', id: CID })).already, true);
+    seed(null, item({ st: 'cl', dev: DEV })); const m = await op({ op: 'actCancel', id: CID, dev: DEV }); assert.equal(m.absorbing, true); assert.equal(m.mine, true);
+    seed(null, item({ st: 'ok', dev: DEV, tid: CID })); const o = await op({ op: 'actCancel', id: CID, dev: DEV2 }); assert.equal(o.absorbed, true); assert.equal(o.mine, false); assert.equal(o.tid, CID);
+    assert.equal(db.docs[`sec_actq/${CID}`].st, 'ok', 'רשומה שנקלטה לא משתנה');
+    await assert.rejects(op({ op: 'actCancel', id: CID }, 'u2'), /לא נמצא/);
+  });
+  it('חסר פרט במכשיר → man (לא נקלט לבד); שמירה בטופס (actDone על כרטיס q) → ext, לא נקלט שוב', async () => {
+    seed(null, item({ st: 'cl', dev: DEV }));
+    assert.equal((await op({ op: 'actMan', id: CID, dev: DEV, why: 'req' })).st, 'man'); assert.equal(db.docs[`sec_actq/${CID}`].why, 'req');
+    assert.equal((await op({ op: 'actClaim', id: CID, dev: DEV })).st, 'man');
+    const L = await op({ op: 'actQ', dev: DEV2 }); assert.equal(L.items[0].st, 'man'); assert.equal(L.items[0].why, 'req');
+    seed(null, Object.assign(item({ st: 'man' }), { [`sec_chat/${U}/m/a1`]: { t: NOW - 1000, role: 'a', cards: [{ k: 'act', id: CID, a: 'exp', f: { amt: 12000, sup: 'X' }, q: true }] } }));
+    await op({ op: 'actDone', mid: 'a1', id: CID, man: true });
+    assert.equal(db.docs[`sec_actq/${CID}`].st, 'ext'); assert.equal(db.docs[`sec_chat/${U}/m/a1`].cards[0].ast, 'ok');
+    assert.equal((await op({ op: 'actClaim', id: CID, dev: DEV })).st, 'ext');
+    seed(null, item({ st: 'new' })); assert.equal((await op({ op: 'actMan', id: CID, dev: DEV, why: '<x>' })).st, 'man'); assert.equal(db.docs[`sec_actq/${CID}`].why, 'other', 'why מרשימה סגורה');
+    seed(null, item({ st: 'cl', dev: DEV2 })); assert.equal((await op({ op: 'actMan', id: CID, dev: DEV })).st, 'cl', 'תפיסה של מכשיר אחר – לא משתנה');
+  });
+  it('actQ מנקה רק רשומות שהסתיימו ופג תוקפן; new לא נמחק לעולם', async () => {
+    seed(null, Object.assign(item(), { ['sec_actq/ac' + 'b'.repeat(16)]: { uid: U, st: 'ok', t: NOW - 40 * 864e5, purgeAt: NOW - 1 }, ['sec_actq/ac' + 'c'.repeat(16)]: { uid: U, st: 'new', t: NOW - 90 * 864e5, purgeAt: NOW - 1 } }));
+    const L = await op({ op: 'actQ', dev: DEV });
+    assert.ok(!db.docs['sec_actq/ac' + 'b'.repeat(16)]); assert.ok(db.docs['sec_actq/ac' + 'c'.repeat(16)]);
+    assert.deepEqual(L.items.map((i) => i.id).sort(), [CID, 'ac' + 'c'.repeat(16)].sort());
+  });
+  it('secretary.js: התור נכתב ב-create באותו batch של התשובה, רק מ-am.cards; SEC_COLLS; actQ לא נרשם ביומן', () => {
+    assert.match(SECJS, /for \(const q of require\('\.\/lib\/sec-agent-act'\)\.queueOf\(am\.cards \|\| \[\], who\.uid, now, aa\.id\)\) b\.create\(db\.doc\('sec_actq\/' \+ q\.id\), q\.doc\);/);
+    assert.ok(SECJS.indexOf('queueOf(am.cards') > SECJS.indexOf('if (cards.length) am.cards = cards.slice(0, 8);'));
+    assert.doesNotMatch(SECJS, /sec_actq\/' \+ q\.id\), q\.doc\)[^\n]*b\.set/);
+    assert.match(SECJS, /const SEC_COLLS = Object\.freeze\(\[[^\]]*'sec_actq'/);
+    assert.match(SECJS, /if \(input\.op !== 'actQ'\) b\.set\(db\.collection\('sec_log'\)/);
+    const rules = fs.readFileSync(path.join(__dirname, '../firestore.rules'), 'utf8');
+    assert.doesNotMatch(rules, /sec_actq/, 'אין כלל – הכלל הסוגר חוסם את המכשיר');
+  });
+});

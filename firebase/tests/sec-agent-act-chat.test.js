@@ -123,30 +123,55 @@ describe('proposeAppAction דרך secChat', () => {
   });
 });
 
-describe('"לבד" (החלטה 17) – תפיסה אחת', () => {
-  it('fin "לבד" עד 500: הכרטיס auto; actAuto פעמיים → פעם אחת auto, בשנייה taken; actDone → aok; מעל התקרה – לא auto', async () => {
+describe('"לבד" (החלטה 17, שלב 7ב) – נרשם מיד בתור בענן, נקלט פעם אחת', () => {
+  const qDocs = async () => { const L = []; await prep(async (d) => { (await d.collection(`b/${A}/sec_actq`).get()).forEach((x) => L.push(Object.assign({ id: x.id }, x.data()))); }); return L; };
+  it('fin "לבד" עד 500: הכרטיס q (לא auto) והרשומה בתור יחד עם התשובה; אפליקציה סגורה – מחכה; שני מכשירים במקביל → קליטה אחת; actFin רק מהמכשיר שקלט', async () => {
     await seed({ agentUids: [M1], perm: { fin: { m: 'auto', cap: 500 } } });
-    let i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 120, cat: 'שונות' } } }] } : { text: 'הכנתי.' });
-    const r = await chat(M1, 'תרשמי הוצאה 120 לשונות');
-    const c = r.cards.find((x) => x.k === 'act'); assert.equal(c.auto, true);
-    const [a1, a2] = await Promise.all([fn('secPrefs', M1, { op: 'actAuto', mid: r.id, id: c.id, dev: 'dDEV00000001' }), fn('secPrefs', M1, { op: 'actAuto', mid: r.id, id: c.id, dev: 'dDEV00000002' })]);
-    const autos = [a1, a2].filter((x) => x.ok && x.r.auto === true);
-    assert.equal(autos.length, 1, JSON.stringify([a1, a2]));
-    const tk = [a1, a2].find((x) => !(x.ok && x.r.auto === true)); // תיקון סבב 1: המכשיר השני מקבל taken ו-mine:false (לא אותו מכשיר)
-    assert.ok(tk.ok && tk.r.taken === true && tk.r.mine === false, JSON.stringify(tk));
-    assert.equal((await get(`b/${A}/sec_chat/${M1}/m/${r.id}`)).cards.find((x) => x.id === c.id).adev, a1 === autos[0] ? 'dDEV00000001' : 'dDEV00000002');
-    assert.ok((await fn('secPrefs', M1, { op: 'actDone', mid: r.id, id: c.id, tid: 't9' })).ok);
-    const k = (await get(`b/${A}/sec_chat/${M1}/m/${r.id}`)).cards.find((x) => x.id === c.id);
-    assert.equal(k.ast, 'ok'); assert.equal(k.aok, true);
+    const before0 = await bizDocs();
+    let i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 120, cat: 'שונות', desc: 'מונית' } } }] } : { text: 'נרשם.' });
+    const r = await chat(M1, 'תרשמי הוצאה 120 לשונות, מונית');
+    const c = r.cards.find((x) => x.k === 'act'); assert.equal(c.q, true); assert.equal(c.auto, undefined);
+    let Q = await qDocs();
+    assert.equal(Q.length, 1); assert.equal(Q[0].id, c.id); assert.equal(Q[0].st, 'new'); assert.equal(Q[0].uid, M1); assert.equal(Q[0].mid, r.id); assert.deepEqual(Q[0].f, { amt: 12000, cat: 'שונות', desc: 'מונית' });
+    assert.deepEqual(await bizDocs(), before0, 'השרת לא כותב הוצאה לאוספי העסק – רק לתור');
+    // אפליקציה סגורה: אף מכשיר לא קרא – הרשומה ממתינה; כשנפתחת – actQ מחזיר אותה
+    const L = await fn('secPrefs', M1, { op: 'actQ', dev: 'dDEV00000001' });
+    assert.ok(L.ok && L.r.on === true && L.r.items.length === 1 && L.r.items[0].st === 'new', JSON.stringify(L));
+    assert.equal((await fn('secPrefs', M2, { op: 'actQ', dev: 'dDEV00000009' })).r.items.length, 0, 'מנהל אחר לא רואה');
+    // המסלול הישן (actAuto) לא תופס כרטיס q – מכשיר ישן לא רושם לבד
+    assert.equal((await fn('secPrefs', M1, { op: 'actAuto', mid: r.id, id: c.id, dev: 'dDEV00000003' })).r.auto, false);
+    const [a1, a2] = await Promise.all([fn('secPrefs', M1, { op: 'actClaim', id: c.id, dev: 'dDEV00000001' }), fn('secPrefs', M1, { op: 'actClaim', id: c.id, dev: 'dDEV00000002' })]);
+    const won = [a1, a2].filter((x) => x.ok && x.r.ok === true);
+    assert.equal(won.length, 1, JSON.stringify([a1, a2]));
+    const lose = [a1, a2].find((x) => x !== won[0]); assert.ok(lose.ok && lose.r.taken === true, JSON.stringify(lose));
+    const wdev = won[0] === a1 ? 'dDEV00000001' : 'dDEV00000002', ldev = wdev === 'dDEV00000001' ? 'dDEV00000002' : 'dDEV00000001';
+    assert.equal((await fn('secPrefs', M1, { op: 'actFin', id: c.id, dev: ldev, tid: c.id })).reason, 'not-mine');
+    assert.ok((await fn('secPrefs', M1, { op: 'actFin', id: c.id, dev: wdev, tid: c.id })).ok);
+    Q = await qDocs(); assert.equal(Q[0].st, 'ok'); assert.equal(Q[0].dev, wdev); assert.equal(Q[0].tid, c.id);
+    const again = await fn('secPrefs', M1, { op: 'actClaim', id: c.id, dev: ldev }); assert.ok(again.ok && again.r.already === true && again.r.mine === false, 'המכשיר השני לא מוסיף שוב');
     const lg = []; await prep(async (d) => { (await d.collection(`b/${A}/sec_log`).get()).forEach((x) => lg.push(x.data())); });
-    assert.ok(lg.some((x) => x.act === 'actAuto' && x.who === 'auto'), 'יומן sec_log');
-    GM.reset(); i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 500.01 } } }] } : { text: 'x' });
+    assert.ok(lg.some((x) => x.act === 'actFin' && x.who === 'auto'), 'יומן sec_log לקליטה'); assert.ok(!lg.some((x) => x.act === 'actQ'), 'actQ (רשימה) לא נרשם ביומן');
+    // המכשיר לא קורא את התור ישירות (הכלל הסוגר)
+    let denied = false; try { await env.authenticatedContext(M1).firestore().doc(`b/${A}/sec_actq/${c.id}`).get(); } catch (e) { denied = true; }
+    assert.ok(denied, 'sec_actq חסום למכשיר');
+  });
+  it('מעל התקרה / "עצור הכל" / approve – כרטיס בלי תור; כפילות באותו תור – רשומה אחת; "בטל רישום" לפני קליטה – מבוטל ולא נקלט', async () => {
+    await seed({ agentUids: [M1], perm: { fin: { m: 'auto', cap: 500 } } });
+    let i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 500.01, cat: 'שונות' } } }] } : { text: 'x' });
     const r2 = await chat(M1, 'תרשמי הוצאה 500.01');
-    assert.equal(r2.cards.find((x) => x.k === 'act').auto, undefined);
-    // תיקון סבב 1 (ליקוי 2): אותה פעולה פעמיים באותו תור → כרטיס "לבד" אחד
-    GM.reset(); i = 0; const dupCall = { name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 60, cat: 'שונות' } } };
-    GM.state.sec = () => (i++ === 0 ? { calls: [dupCall, { name: 'proposeAppAction', args: { action: 'exp', fields: { amt: '60.00', cat: ' שונות ' } } }] } : { text: 'x' });
+    const k2 = r2.cards.find((x) => x.k === 'act'); assert.equal(k2.q, undefined); assert.equal((await qDocs()).length, 0);
+    GM.reset(); i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 60, cat: 'שונות' } } }, { name: 'proposeAppAction', args: { action: 'exp', fields: { amt: '60.00', cat: ' שונות ' } } }] } : { text: 'x' });
     const r3 = await chat(M1, 'תרשמי 60 לשונות');
     assert.equal(r3.cards.filter((x) => x.k === 'act').length, 1, JSON.stringify(r3.cards));
+    let Q = await qDocs(); assert.equal(Q.length, 1, 'רשומה אחת בתור');
+    const cid = Q[0].id;
+    const cc = await fn('secPrefs', M1, { op: 'actCancel', id: cid }); assert.ok(cc.ok && cc.r.cancelled === true, JSON.stringify(cc));
+    const cl = await fn('secPrefs', M1, { op: 'actClaim', id: cid, dev: 'dDEV00000001' }); assert.ok(cl.ok && cl.r.st === 'can' && !cl.r.ok);
+    await seed({ agentUids: [M1], perm: { fin: { m: 'auto', cap: 500 } }, stop: true });
+    i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 10, cat: 'שונות' } } }] } : { text: 'x' });
+    await chat(M1, 'תרשמי 10'); assert.equal((await qDocs()).length, 0, '"עצור הכל"');
+    await seed({ agentUids: [M1], perm: { fin: { m: 'approve' } } });
+    i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 10, cat: 'שונות' } } }] } : { text: 'x' });
+    const r4 = await chat(M1, 'תרשמי 10'); assert.equal((await qDocs()).length, 0, 'approve'); assert.equal(r4.cards.find((x) => x.k === 'act').q, undefined);
   });
 });
