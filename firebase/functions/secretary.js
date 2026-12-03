@@ -431,6 +431,7 @@ async function secPrefs(request) {
   const { who, cfg, me, db, brLimited } = await gate(request, { consent: true, staff: true });
   const t = Date.now();
   if (who.role !== 'manager' && !STF.opsFor(who).includes(input.op)) throw deny('not-manager', 'המזכירה זמינה למנהלי העסק בלבד'); // 3.12.2026 (שלב 8): עובד – רק ops מהרשימה הסגורה, כולם על who.uid
+  if (input.op === 'stfUse' && brLimited) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא רואה את הניצול של העובדים'); // תיקון סבב 1 (שלב 8): כמו stfOn
   if (input.op === 'stfUse') return Object.assign({ ok: true }, await STF.useOf(db, monthKey(t), capOf(await db.doc('sec_cfg/cap').get()))); // 3.12.2026 (שלב 8): ניצול לכל עובד – למנהל, קריאה בלבד, מספרים בלבד
   if (input.op === 'jobList') return require('./lib/sec-agent-job').list(db, who.uid, AG.agentOn(cfg, who.uid)); // 3.12.2026 (שלב 6, החלטה 19): משימות ברקע – קריאה בלבד, רק של המשתמש עצמו (לפני מונה השינויים)
   if (input.op === 'memList') return MEM.list(db, who.uid, AG.agentOn(cfg, who.uid)); // 2.12.2026 (שלב 5): "מה גיטי זוכרת" – קריאה בלבד, רק של המשתמש עצמו (לפני מונה השינויים)
@@ -894,7 +895,7 @@ async function secChat(request) {
   const attNew = []; // 1.12.2026: קבצים (sec_att) שהוכנו בתור הזה – נשמרים בהודעה (aref); רק אותם אפשר לצרף למייל חדש
   // 15.11.2026 (סעיף 6, תיקון סבב 1): הוראת ניתוב ("חשבוניות מהיום – למסך לטיפול") – המזכירה עונה כרגיל, וכרטיס הניתוב מצורף כהצעה נוספת; הכלל נשמר רק ב"אשר" (secLearn op:'route')
   const rt = cfg.learn && !pol.sensitive && !stf ? LR().routeOf(text) : null;
-  if (!pol.sensitive && !deep) {
+  if (!pol.sensitive && !deep && !stf) { // תיקון סבב 1 (שלב 8): בנק התשובות (sec_rules) – רק למנהלים, כמו בחוקים; לעובד גם לא כ-bankNote (bankCond נשאר ריק)
     // בנק תשובות (3.5): לפני כל פנייה למודל. התאמה בלי תנאים = התשובה השמורה, בלי AI ובלי עלות (נספר ב-sec_usage.bank).
     // "חשבי לעומק" – תמיד למודל. כלל עם תנאים – עובר למודל כמידע (עד 40)
     const rs = await db.collection('sec_rules').limit(SK.RULES_MAX).get();
@@ -1060,7 +1061,7 @@ async function secChat(request) {
           logger.info('secChat: tool', Object.assign({ round, name: String(c.name).slice(0, 40), ms: Date.now() - t2, outBytes: jsonBytes(data) }, (ctx._prodDocs || 0) > dr0 ? { docsRead: ctx._prodDocs - dr0 } : {}));
           results.push({ name: c.name, data, src: ST.sourceOf(c.name, c.args, ctx, at0) });
           res.push({ name: c.name, data });
-          logs.push(stf ? ['tool', c.name] : ['tool', c.name, tgt, argNote(c.args, c.name)]); // 3.12.2026 (שלב 8): עובד – ביומן (שמנהלים רואים) רק שם הכלי, בלי ארגומנטים
+          logs.push(['tool', c.name, tgt, argNote(c.args, c.name)]);
           if (agent && sensUsed) { const i = offered.indexOf('proposeJob'); if (i >= 0) offered.splice(i, 1); } // 3.12.2026 (שלב 6, תיקון סבב 1): מהסבב הבא proposeJob לא מוצע
         }
         if (!refused) turns.push({ role: 'res', results: res });
@@ -1100,7 +1101,7 @@ async function secChat(request) {
       const realSent = sent + (e && e.sent ? 1 : 0);
       await settle(db, who.uid, mt, realSent ? costNow() - mt.reserved : -mt.reserved, deep || auto).catch(() => {});
       if (stf) await STF.useAdd(db, FieldValue, monthKey(now), who.uid, realSent ? costNow() : 0).catch(() => {}); // 3.12.2026 (שלב 8)
-      if (logs.length) await writeLogs(db, who.uid, logs).catch(() => {});
+      if (logs.length && !stf) await writeLogs(db, who.uid, logs).catch(() => {}); // תיקון סבב 1 (שלב 8): עובד – שום שורה ביומן (מנהלים קוראים אותו)
       throw e;
     }
     // 3.12.2026 (גיטי כסוכנת, שלב 6): התור נגמר בלי סיום (תקציב זמן/עלות או כל הסבבים) והדגל דלוק – כרטיס "להמשיך ברקע?" (proposeJob, בלי כתיבה). לא אחרי מידע רגיש
@@ -1132,8 +1133,8 @@ async function secChat(request) {
   const th = results.filter((r) => (r.name === 'getCashflowForecast' || r.name === 'simulateScenario')).map((r) => r.data.withScenario || r.data).find((d) => d && d.suggestedThreshold > 0);
   let u = { pct: null, saving: mode === 'saving' };
   if (mt && mode !== 'saving') u = await settle(db, who.uid, mt, (sent ? costNow() : 0) - mt.reserved, deep || auto);
-  if (stf) await STF.useAdd(db, FieldValue, monthKey(now), who.uid, mt && mode !== 'saving' && sent ? costNow() : 0).catch((e) => logger.warn('secChat: staff usage failed', { code: e && e.code })); // 3.12.2026 (שלב 8): ניצול לכל עובד (מספרים בלבד)
   else { const [us, cs] = await Promise.all([db.doc('sec_cfg/use').get(), db.doc('sec_cfg/cap').get()]); const x = usageOf(us, capOf(cs), Date.now()); u = { pct: x.pct, saving: !!x.saving }; }
+  if (stf) await STF.useAdd(db, FieldValue, monthKey(now), who.uid, mt && mode !== 'saving' && sent ? costNow() : 0).catch((e) => logger.warn('secChat: staff usage failed', { code: e && e.code })); // 3.12.2026 (שלב 8): ניצול לכל עובד (מספרים בלבד). תיקון סבב 1: שורה נפרדת אחרי ה-if/else של settle – מסלול המנהל כמו ב-main
 
   // שמירת השיחה (רק השרת כותב) + יומן לכל כלי (10.7; שאלה על עובד – עם tgt, 6.3 כלל 7)
   const b = db.batch();
@@ -1168,7 +1169,9 @@ async function secChat(request) {
     b.set(db.doc('sec_usage/' + monthKey(now)), { bank: FieldValue.increment(1), upd: now }, { merge: true }); // המונה שמוכיח "בלי AI"
   }
   { const sealed = am.sealed; delete am.sealed; b.set(aa, sealed ? Object.assign({}, am, sealed) : am); } // התשובה עכשיו (למנהל עם הרשאה) – בטקסט; במסד – מוצפנת
-  for (const l of logs) b.set(db.collection('sec_log').doc(), logData(who.uid, l[0] === 'tool' || l[0] === 'toolDenied' || l[0] === 'sensTool' ? 'sec' : 'auto', l[0], { tgt: l[2], note: [l[1], l[3]].filter(Boolean).join(' ') }));
+  // תיקון סבב 1 (שלב 8, ליקוי 2): הודעה של עובד לא נרשמת ב-sec_log – שם כלי, toolDenied, policy, offTopic, bank + מזהה כלל מעידים על התוכן, וכל מנהל קורא את היומן.
+  //   מה שהמנהל רואה על עובד: ניצול בלבד (sec_usage.st, op stfUse)
+  for (const l of stf ? [] : logs) b.set(db.collection('sec_log').doc(), logData(who.uid, l[0] === 'tool' || l[0] === 'toolDenied' || l[0] === 'sensTool' ? 'sec' : 'auto', l[0], { tgt: l[2], note: [l[1], l[3]].filter(Boolean).join(' ') }));
   // 1.12.2026: יומן "בקשות שגיטי לא ביצעה" (sec_unmet בשורש, מנהל־על בלבד – secAppQ op:'unmet'). רק סירוב בפועל לפי הכלים (לא ניחוש מהטקסט):
   // noFeature, refuseOffTopic, כלי שלא הוצע (toolDenied), כלי שהחזיר not-available. לא בתור עם מידע רגיש. כשל – ליומן השרת בלבד, התשובה לא נפגעת
   // סבב בדיקה 1: הכתיבה רצה במקביל לשמירת השיחה (לא מעכבת את התשובה), וכשל בה לא מפיל אותה

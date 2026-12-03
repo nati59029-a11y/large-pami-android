@@ -178,15 +178,36 @@ function calc(expr0) {
 // ---------- קריאת הרשומות לכל מקור (קריאה בלבד) ----------
 // lo = גבול תחתון לתאריך (YYYY-MM-DD) מהמסננים, כשאפשר לשלוח אותו למסד (ts). מחזיר { rows, read, capped }
 const tsOf = (day) => { const [y, m, d] = day.split('-').map(Number); return Date.UTC(y, m - 1, d) - 864e5; }; // יום אחד מרווח לאזור הזמן; הסינון המדויק בקוד
+const keyOf = (ds) => (ds.path === 'ord' ? 'orders' : ds.path === 'stockLog' ? 'stockMoves' : ds.path);
 async function fsRead(db, ds, lo, fields, ctx) {
+  if (ctx.staff && STF.ownQs(keyOf(ds), ctx.staff)) return staffRead(db, ds, lo, fields, ctx);
   let q = db.collection(ds.path);
   if (fields) q = q.select(...fields);
   if (ds.ts) { q = q.orderBy(ds.ts, 'desc'); if (lo) q = q.where(ds.ts, '>=', tsOf(lo)); } else if (ds.ord) q = q.orderBy(ds.ord, 'desc');
   // maxRead + 1: המסמך הנוסף רק מגלה אם יש עוד ("חלקי"), ולא נכנס לחישוב – כך 2,000 בדיוק לא מסומן כחלקי
   const s = await q.limit(ds.maxRead + 1).get();
   reads(ctx, s.size);
-  const own = ctx.staff ? STF.rowOk(ds.path === 'ord' ? 'orders' : ds.path === 'stockLog' ? 'stockMoves' : ds.path, ctx.staff) : null; // 3.12.2026 (שלב 8): עובד – רק שלו / רק הסניפים שלו (כמו החוקים)
-  return { docs: s.docs.slice(0, ds.maxRead).filter((d) => !own || own(d.data())), read: Math.min(s.size, ds.maxRead), capped: s.size > ds.maxRead };
+  return { docs: s.docs.slice(0, ds.maxRead), read: Math.min(s.size, ds.maxRead), capped: s.size > ds.maxRead };
+}
+// 3.12.2026 (שלב 8, תיקון סבב 1 – ליקוי 3): עובד – רק שלו / רק הסניפים שלו, כבר בשאילתה (שוויון על ow / owner / br – בלי אינדקס מורכב).
+// read ו-capped נספרים רק מהרשומות שלו (אחרי rowOk), כך שהמודל לא לומד כמה רשומות יש לאחרים, ורשומות שלו לא נחתכות בגלל רשומות של אחרים
+async function staffRead(db, ds, lo, fields, ctx) {
+  const key = keyOf(ds), own = STF.rowOk(key, ctx.staff) || (() => true);
+  const qs = STF.ownQs(key, ctx.staff);
+  const snaps = await Promise.all(qs.map(([f, v]) => {
+    let q = db.collection(ds.path).where(f, '==', v);
+    if (fields) q = q.select(...new Set(fields.concat([f, ds.ts].filter(Boolean))));
+    return q.limit(ds.maxRead + 1).get();
+  }));
+  const seen = {};
+  let capped = false;
+  for (const s of snaps) { reads(ctx, s.size); if (s.size > ds.maxRead) capped = true; s.docs.slice(0, ds.maxRead).forEach((d) => { seen['_' + d.id] = d; }); }
+  const k = ds.ts || ds.ord;
+  let docs = Object.values(seen).filter((d) => own(d.data()));
+  if (ds.ts && lo) docs = docs.filter((d) => +d.get(ds.ts) >= tsOf(lo)); // כמו הסינון במסד אצל מנהל; הסינון המדויק – בקוד אחר כך
+  if (k) docs.sort((a, b) => (+b.get(k) || 0) - (+a.get(k) || 0));
+  if (docs.length > ds.maxRead) { docs = docs.slice(0, ds.maxRead); capped = true; }
+  return { docs, read: docs.length, capped };
 }
 // מונה מסמכים שנקראו בתור (ctx._agDocs) – ליומן ולהערכת עלות. לא נספר בתקרה (ראו דוח השלב)
 const reads = (ctx, n) => { if (ctx) ctx._agDocs = (ctx._agDocs || 0) + (n || 0); };
@@ -266,7 +287,8 @@ async function rowsOf(id, ctx, lo) {
     const today = dayOf(now);
     const own = ctx.staff ? STF.rowOk('shifts', ctx.staff) : null; // 3.12.2026 (שלב 8): עובד בלי shf – רק המשמרות שלו (כמו shifts.js)
     const occ = SC.expand(defs, SC.addDays(today, SHIFT_DAYS[0]), SHIFT_DAYS[1] - SHIFT_DAYS[0] + 1).filter((o) => !own || own(o));
-    return { read: Math.min(s.size, ds.maxRead), capped: s.size > ds.maxRead, rows: occ.map((o) => ({ date: o.day, month: o.day.slice(0, 7), employee: o.u ? clean(o.nm, 60) || 'עובד' : '', from: o.s, to: o.e, hasEmployee: !!o.u })) };
+    // תיקון סבב 1 (ליקוי 3): לעובד בלי shf – read = המופעים שלו בלבד, בלי סימון "חלקי" (שמגלה כמה הגדרות משמרת יש בעסק)
+    return { read: own ? occ.length : Math.min(s.size, ds.maxRead), capped: own ? false : s.size > ds.maxRead, rows: occ.map((o) => ({ date: o.day, month: o.day.slice(0, 7), employee: o.u ? clean(o.nm, 60) || 'עובד' : '', from: o.s, to: o.e, hasEmployee: !!o.u })) };
   }
   return { rows: [], read: 0, capped: false };
 }

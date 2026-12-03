@@ -6,7 +6,7 @@
 // actDone רק על כרטיס שלו, actAuto / actQ לא לעובד; 31 הודעות בשעה – ה-31 נחסמת בלי קריאה למודל; עובד שהושבת בין שתי הודעות – נחסם;
 // ניצול לכל עובד למנהל (מספרים בלבד); תיקון השכר: מנהל שמתג השכר שלו כבוי לא מקבל payroll מהמראה, ומנהל שהמתג דלוק – כמו קודם.
 process.env.FUNCTIONS_EMULATOR = 'true';
-process.env.GEMINI_API_BASE = 'http://127.0.0.1:9799';
+process.env.GEMINI_API_BASE = 'http://127.0.0.1:' + (Number(process.env.GEMINI_MOCK_PORT) || 9799);
 process.env.GEMINI_API_KEY = 'dummy-gemini-key-for-emulator';
 process.env.SEC_SENS_KEY = Buffer.from('test-only-sec-sens-key-32-bytes!').toString('base64');
 
@@ -196,5 +196,34 @@ describe('תיקון השכר (החלטה 27.2)', () => {
     const q = await ask();
     assert.ok(!q.error, JSON.stringify(q));
     assert.ok(JSON.stringify(q).includes('7000'), JSON.stringify(q));
+  });
+});
+
+describe('תיקון סבב 1, ליקוי 2: הודעות של עובד לא נרשמות ב-sec_log (מנהלים קוראים אותו)', () => {
+  beforeEach(() => seed({ consent: true }));
+  async function logs() { let L = []; await prep(async (d) => { L = (await d.collection(`b/${A}/sec_log`).get()).docs.map((x) => x.data()); }); return L; }
+  it('getPayroll שנחסם, שאלה רגישה, בנק התשובות – אין שורה ביומן; אצל מנהל – היומן כמו קודם', async () => {
+    await upd(`b/${A}/sec_rules/r1`, { q: ['שעות פתיחה'], a: 'פתוחים 8–16', on: true, t: 1 });
+    let i = 0;
+    GM.state.sec = () => (i++ % 2 === 0 ? { calls: [{ name: 'getPayroll', args: {} }, { name: 'calc', args: { expr: '1+1' } }] } : { text: 'אין לי גישה לשכר.' });
+    assert.ok((await chat(E1, 'כמה מרוויח דוד?')).ok);
+    const r2 = await chat(E1, 'כדאי לפטר את דוד כי הוא חולה?');
+    assert.ok(r2.ok, JSON.stringify(r2));
+    GM.state.sec = () => ({ text: 'לא יודעת.' });
+    const r3 = await chat(E1, 'מה שעות פתיחה?');
+    assert.ok(r3.ok && r3.r.mode !== 'bank' && !String(r3.r.reply).includes('פתוחים 8–16'), 'בנק התשובות לא לעובד: ' + JSON.stringify(r3.r && r3.r.mode));
+    assert.ok(!JSON.stringify(secReqs().map((x) => x.body.systemInstruction)).includes('פתוחים 8–16'), 'גם לא כ-bankNote');
+    const L = await logs();
+    const mine = L.filter((x) => x.by === E1 && x.act !== 'stfConsent');
+    assert.deepEqual(mine, [], JSON.stringify(mine));
+    assert.ok(!JSON.stringify(L).includes('getPayroll') && !JSON.stringify(L).includes('toolDenied') && !JSON.stringify(L).includes('sensitive') && !JSON.stringify(L).includes('r1'), JSON.stringify(L));
+    // מנהל – היומן נכתב כמו קודם (שם הכלי)
+    i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'calc', args: { expr: '2+2' } }] } : { text: '4' });
+    assert.ok((await chat(M1, 'כמה זה 2+2?')).ok);
+    assert.ok((await logs()).some((x) => x.by === M1 && x.act === 'tool' && String(x.note || '').includes('calc')));
+  });
+  it('stfUse – רק למנהל בלי הגבלת סניפים', async () => {
+    await upd(`b/${A}/admins/${M1}`, { br: ['b1'] });
+    assert.equal((await fn('secPrefs', M1, { op: 'stfUse' })).reason, 'branch-limited');
   });
 });

@@ -137,6 +137,14 @@ function rowOk(id, s) {
   if ((id === 'orders' || id === 'stockMoves') && s.brs) return (x) => !!x && typeof x.br === 'string' && s.brs.includes(x.br); // brOk בחוקים
   return null;
 }
+// תיקון סבב 1 (ליקוי 3): לעובד עם סינון – שאילתות שוויון במסד (בלי orderBy, בלי אינדקס מורכב), כדי שהספירה תהיה רק של שלו
+// ושרשומות שלו מעבר לתקרה לא ילכו לאיבוד. כל פריט: [שדה, ערך] – שאילתה נפרדת; האיחוד עובר גם את rowOk. null = בלי סינון
+function ownQs(id, s) {
+  if (!s) return null;
+  if (id === 'tasks') return [['ow', s.uid]].concat(s.tkS === true ? [['owner', s.uid]] : []);
+  if ((id === 'orders' || id === 'stockMoves') && s.brs) return s.brs.slice(0, 30).map((b) => ['br', b]);
+  return null;
+}
 // secPrefs: op שלא ברשימה – not-manager, בדיוק כמו היום
 const opsFor = (who) => (who && who.role === 'employee' ? STAFF.ops.slice() : []);
 
@@ -187,5 +195,5 @@ async function useOf(db, month, capCents) {
 
 module.exports = {
   STAFF, ACT_ON, EMP_ACTS, RATE, CONSENT, CONSENT_VER, PROMPT_STAFF, NOT_STAFF,
-  cfgFields, staffOn, staffOf, actionsOf, toolOk, dsOk, baseOpts, cut, rowOk, opsFor, gate, stateOf, useAdd, useOf,
+  cfgFields, staffOn, staffOf, actionsOf, toolOk, dsOk, baseOpts, cut, rowOk, ownQs, opsFor, gate, stateOf, useAdd, useOf,
 };

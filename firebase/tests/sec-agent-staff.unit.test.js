@@ -534,3 +534,80 @@ describe('חלק ב\': סיכום הזיכרון היומי – גם לעובד�
     });
   }
 });
+
+// ---------- תיקוני סבב 1 (3.12.2026) ----------
+describe('תיקון סבב 1, ליקוי 3: queryData לעובד – הספירה רק מהרשומות שלו, ורשומות שלו לא נחתכות בגלל אחרים', () => {
+  let old;
+  const at = (day) => Date.parse(day + 'T09:00:00Z');
+  function mockDb(COLS, seen) {
+    function q(col, st) {
+      const nx = (o) => q(col, Object.assign({}, st, o));
+      return { select: () => nx({}), orderBy: (f, d) => nx({ ob: f, dir: d }), where: (f, op, v) => nx({ w: (st.w || []).concat([[f, op, v]]) }), limit: (n) => nx({ lim: n }),
+        get: async () => {
+          seen.push({ col, w: st.w || [], ob: st.ob || '' });
+          let L = Object.entries(COLS[col] || {}).map(([id, d]) => ({ id, d }));
+          for (const [f, op, v] of st.w || []) L = L.filter((x) => (op === '>=' ? x.d[f] >= v : x.d[f] === v));
+          if (st.ob) L.sort((a, b) => (b.d[st.ob] || 0) - (a.d[st.ob] || 0));
+          if (st.lim) L = L.slice(0, st.lim);
+          const docs = L.map((x) => ({ id: x.id, data: () => x.d, get: (f) => x.d[f] }));
+          return { docs, size: docs.length, empty: !docs.length };
+        } };
+    }
+    return { collection: (c) => q(c, {}) };
+  }
+  before(() => { old = T.tdb; });
+  after(() => { T.tdb = old; });
+  const big = (n, mk) => Object.fromEntries(Array.from({ length: n }, (_, i) => ['x' + i, mk(i)]));
+  it('עובד עם סניף b1: 2,500 הזמנות חדשות בסניף b2 לא נספרות ולא דוחקות את 3 ההזמנות הישנות שלו', async () => {
+    const seen = [];
+    const ord = Object.assign(big(2500, (i) => ({ at: at('2026-11-20') + i, status: 'done', total: 1, br: 'b2' })), { m1: { at: at('2026-01-02'), status: 'done', total: 10, br: 'b1' }, m2: { at: at('2026-01-03'), status: 'done', total: 20, br: 'b1' }, m3: { at: at('2026-01-04'), status: 'done', total: 30, br: 'b1' } });
+    const db = mockDb({ ord, staff: {} }, seen); T.tdb = () => db;
+    const s = STF.staffOf(brEmp({ ord: true }, ['b1']));
+    const ctx = { agent: true, now: T0, uid: EMP, who: { uid: EMP }, feat: FEAT, staff: s, brLimited: false, fin: null, pay: null, cards: [] };
+    const r = await ST.runTool('queryData', { dataset: 'orders', op: 'sum', field: 'total' }, ctx);
+    assert.ok(!r.error, JSON.stringify(r));
+    assert.equal(r.read, 3); assert.equal(r.matched, 3); assert.equal(r.truncated, false);
+    assert.deepEqual((r.rows || []).map((x) => x.total).sort(), [10, 20, 30], JSON.stringify(r));
+    const { _at, ...r0 } = r; assert.ok(!/2000|2500|2501|נקראו רק/.test(JSON.stringify(r0)), 'בלי מספר שמשקף את הסניף האחר');
+    assert.ok(seen.every((x) => x.col !== 'ord' || x.w.some(([f, op, v]) => f === 'br' && op === '==' && v === 'b1')), 'הסינון נשלח למסד');
+    // מנהל באותו מסד – כמו קודם: נקראות 2,000 האחרונות, ומסומן חלקי
+    const m = await ST.runTool('queryData', { dataset: 'orders', op: 'count' }, Object.assign({}, ctx, { staff: undefined, uid: MGR, who: { uid: MGR } }));
+    assert.equal(m.read, 2000); assert.equal(m.truncated, true);
+  });
+  it('משימות: עובד בלי tkS – read = רק שלו (2), גם כשיש 2,100 משימות של אחרים; עם tkS – גם מה ששלח', async () => {
+    const seen = [];
+    const tasks = Object.assign(big(2100, (i) => ({ cr: at('2026-11-20') + i, st: 'open', ow: EMP2, txt: 'אחר' })), { a: { cr: at('2026-01-02'), st: 'open', ow: EMP, txt: 'שלי 1' }, b: { cr: at('2026-01-03'), st: 'open', ow: EMP, txt: 'שלי 2' }, c: { cr: at('2026-01-04'), st: 'open', ow: EMP2, owner: EMP, dg: '1', txt: 'ששלחתי' } });
+    const db = mockDb({ tasks, staff: {} }, seen); T.tdb = () => db;
+    const ctx = (s) => ({ agent: true, now: T0, uid: EMP, who: { uid: EMP }, feat: FEAT, staff: s, brLimited: false, fin: null, pay: null, cards: [] });
+    const r = await ST.runTool('queryData', { dataset: 'tasks', op: 'count' }, ctx(STF.staffOf(emp())));
+    assert.equal(r.read, 2, JSON.stringify(r)); assert.equal(r.truncated, false);
+    const { _at, ...r0 } = r; assert.ok(!/2100|2000|נקראו רק/.test(JSON.stringify(r0)));
+    const r2 = await ST.runTool('queryData', { dataset: 'tasks', op: 'count' }, ctx(STF.staffOf(emp({ tkS: true }))));
+    assert.equal(r2.read, 3, JSON.stringify(r2));
+  });
+  it('משמרות: עובד בלי shf – read = המופעים שלו, בלי "חלקי"', async () => {
+    const shf = { s1: { u: EMP, nm: 'רחל', s: '08:00', e: '12:00', d: dayOf0(T0) }, s2: { u: EMP2, nm: 'דוד', s: '12:00', e: '16:00', d: dayOf0(T0) }, s3: { u: EMP2, nm: 'דוד', s: '16:00', e: '20:00', d: dayOf0(T0) } };
+    const db = mockDb({ shf, staff: {} }, []); T.tdb = () => db;
+    const r = await ST.runTool('queryData', { dataset: 'shifts', op: 'count' }, { agent: true, now: T0, uid: EMP, who: { uid: EMP }, feat: FEAT, staff: STF.staffOf(emp()), brLimited: false, fin: null, pay: null, cards: [] });
+    assert.ok(!r.error, JSON.stringify(r));
+    assert.equal(r.read, r.matched, JSON.stringify(r)); assert.equal(r.truncated, false);
+  });
+});
+function dayOf0(ms) { return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }); }
+
+describe('תיקון סבב 1, ליקוי 1 והערות: מבנה הקוד ב-secChat / secPrefs', () => {
+  const body = SRC_SEC.slice(SRC_SEC.indexOf('async function secChat('), SRC_SEC.indexOf('async function writeLogs('));
+  it('ה-else של settle צמוד ל-if שלו (כמו ב-main), ו-useAdd של עובד בשורה נפרדת אחריו', () => {
+    const L = body.split('\n');
+    const i = L.findIndex((l) => l.startsWith("  if (mt && mode !== 'saving') u = await settle("));
+    assert.ok(i > 0);
+    assert.ok(L[i + 1].startsWith("  else { const [us, cs] = await Promise.all([db.doc('sec_cfg/use').get(), db.doc('sec_cfg/cap').get()]);"), L[i + 1]);
+    assert.ok(L[i + 2].startsWith('  if (stf) await STF.useAdd('), L[i + 2]);
+  });
+  it('עובד: בלי שורות ביומן, בלי בנק התשובות; stfUse – לא למנהל עם הגבלת סניפים', () => {
+    assert.match(body, /for \(const l of stf \? \[\] : logs\) b\.set\(db\.collection\('sec_log'\)/);
+    assert.match(body, /if \(logs\.length && !stf\) await writeLogs\(/);
+    assert.match(body, /if \(!pol\.sensitive && !deep && !stf\) \{/);
+    assert.match(SRC_SEC, /if \(input\.op === 'stfUse' && brLimited\) throw deny\('branch-limited'/);
+  });
+});

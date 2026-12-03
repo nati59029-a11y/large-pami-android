@@ -94,7 +94,7 @@ function setH(){const S=X.st;if(!S||!S.stf)return '';const st=S.stf;
  return `<div class="card" id="gstfSet" style="margin-top:8px"><b>גיטי לעובדים</b>
  <p class="note" style="margin:4px 0">עובדים פעילים יוכלו לשאול את גיטי שאלות כלליות, לכתוב ולחפש, ולקבל רק מה שמותר להם באפליקציה – בלי כספים, שכר ונתונים של עובדים אחרים. עד 30 הודעות בשעה לעובד; העלות נספרת בתקרה של העסק. את תוכן השיחות שלהם לא רואים – רק ניצול.</p>
  <label class="chip" style="min-height:44px;width:100%;justify-content:flex-start"><input type="checkbox" data-c="gstfTg"${st.on?' checked':''}${st.edit&&!G.tgBusy?'':' disabled'}> גיטי לעובדים – ${st.on?'פעיל':'כבוי'}</label>
- <button class="chip" style="min-height:44px;margin-top:6px" data-a="gstfUse"${G.useLd?' disabled':''}>${U?'רענון הניצול':'ניצול לפי עובד (החודש)'}</button>${rows}</div>`}
+ ${st.edit?`<button class="chip" style="min-height:44px;margin-top:6px" data-a="gstfUse"${G.useLd?' disabled':''}>${U?'רענון הניצול':'ניצול לפי עובד (החודש)'}</button>${rows}`:''}</div>`}/* תיקון סבב 1: הניצול – רק למנהל בלי הגבלת סניפים (edit), כמו בשרת */
 function hookSet(){const p0=root.__secPermSetH;if(p0&&p0.__gstf)return;
  const f=()=>{let h='';try{h=typeof p0==='function'?p0():''}catch(e){}let m='';try{m=setH()}catch(e){}return h+m};f.__gstf=1;root.__secPermSetH=f}
 hookSet();
