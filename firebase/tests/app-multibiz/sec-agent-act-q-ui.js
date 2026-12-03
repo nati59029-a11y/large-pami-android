@@ -1,0 +1,146 @@
+// גיטי כסוכנת כללית – שלב 7ב ("לבד" עובד כל הזמן, 3.12.2026): הרישום נשמר בתור בענן (sec_actq), והמכשיר קולט אותו לבד ל-S.tx. רשת מדומה, רוחב 360.
+//  - תשובה של גיטי עם כרטיס q → נקלט מיד, בלי לחיצה; מופיע ברשימת ההוצאות; במבנה של רישום ידני (readTx) ובמזהה הקבוע.
+//  - קליטה שנייה (ריצה חוזרת / טעינה מחדש של האפליקציה / actFin שנכשל) – לא מכפילה.
+//  - רישום שנעשה בזמן שהאפליקציה פתוחה (טאב / מכשיר אחר) – מופיע ברשימה בלי רענון ובלי מעבר מסך.
+//  - פתיחת האפליקציה (טעינה מחדש) – קליטה מיד; מעבר למסך הדוחות/הרשימה – בדיקה.
+//  - חסר פרט (מספר חשבונית לספק) → actMan, הכרטיס "חסר פרט – פתח טופס", שום רשומה לא נוספה.
+//  - "בטל רישום": לפני קליטה → actCancel, לא נקלט; אחרי קליטה → פרטי הרשומה עם כפתור המחיקה הקיים.
+//  - בלי רמז (הדגל לא נראה במכשיר) – אין שום קריאת actQ. RTL, בלי גלילה לרוחב, בלי שגיאות JS.
+// שימוש: node sec-agent-act-q-ui.js <www-dir> [shots-dir]
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const H = require('./harness');
+let fail = 0;
+const check = (name, ok, info) => { if (!ok) fail++; console.log((ok ? 'עבר  ' : 'נכשל ') + name + (info !== undefined ? ' | ' + JSON.stringify(info).slice(0, 400) : '')); };
+const ALL = Object.fromEntries(['scan', 'tasks', 'suppliers', 'orders', 'secretary'].map((k) => [k, true]));
+const id = (n) => 'ac' + String(n).repeat(16).slice(0, 16);
+
+async function run(browser, www, shots, W) {
+  const cfg = { mode: 'new', biz: { largpeami: { dataRoot: 'legacy', features: ALL } }, admins: { '|m': 1 }, staff: { '|w': 1 } };
+  const { ctx, page } = await H.newPage(browser, www, cfg, [], 'm'); await page.setViewportSize({ width: W, height: 740 });
+  const calls = [], hist = [];
+  const Q = {}; // התור בשרת המדומה – אותה לוגיקה של תפיסה אטומית (JS בתהליך אחד)
+  let reply = { cards: [] }, failFin = 0;
+  const out = (k, x, dev) => ({ id: k, a: x.a, f: x.f, t: x.t, st: x.st, mine: !!dev && x.dev === dev, tid: x.st === 'ok' ? x.tid || '' : '', why: x.why || '' });
+  await ctx.route(/:5001\/.*/, async (route) => {
+    const n = new URL(route.request().url()).pathname.split('/').pop();
+    const data = (JSON.parse(route.request().postData() || '{}') || {}).data || {};
+    const ok = (r) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: Object.assign({ ok: true }, r) }) });
+    if (n === 'secState') return ok({ ok: true, consented: true, setupDone: true, name: 'גיטי', addr: 'f', call: 'נתי', rows: [], mode: 'all', pay: true, emp: true, sens: false, we: 'warn', mirror: true, pct: 10, saving: '', nt: { wd: 0, wh: 8, md: 0, mh: 8, dg: false, dh: 8, q: { on: false, f: '22:00', t: '07:00' }, reps: 3, rt: {} }, types: {}, unseen: 0, learn: true, brLimited: false });
+    if (n === 'secChatLoad') return ok({ msgs: JSON.parse(JSON.stringify(hist)), more: false });
+    if (n === 'secLearn') return ok({ since: H.T0, now: H.T0, today: '2026-11-03', open: [], openN: 0, did: [], didN: 0, hold: [], holdOn: false, routes: {}, items: [], rules: [] });
+    if (n === 'secGoogle') return ok({ configured: true, max: 3, boxes: [], cal: { connected: false } });
+    if (n === 'secChat') {
+      const mid = 'a' + (hist.length + 1);
+      for (const c of reply.cards) if (c.q) Q[c.id] = { a: c.a, f: c.f, st: 'new', t: Date.now() }; // כמו בשרת: התור נכתב יחד עם התשובה
+      hist.push({ id: mid, t: Date.now(), role: 'a', text: 'נרשם.', mode: 'ok', cards: JSON.parse(JSON.stringify(reply.cards)) });
+      return ok({ id: mid, reply: 'נרשם.', mode: 'ok', src: [], cards: reply.cards, files: [], nums: [], unverified: [], asOf: null, asOfText: '', finFrom: '', stale: false, pct: 10, saving: false, offered: [], tools: [], denied: [] });
+    }
+    if (n === 'secPrefs') {
+      calls.push(data); const x = Q[data.id];
+      if (data.op === 'actQ') return ok({ on: true, items: Object.entries(Q).map(([k, v]) => out(k, v, data.dev)) });
+      if (data.op === 'actClaim') { if (!x) return ok({ id: data.id, st: 'gone' }); if (x.st === 'new') { x.st = 'cl'; x.dev = data.dev; return ok({ id: data.id, claimed: true, item: out(data.id, x, data.dev) }); } if (x.st === 'cl' && x.dev === data.dev) return ok({ id: data.id, claimed: true, again: true, item: out(data.id, x, data.dev) }); if (x.st === 'cl') return ok({ id: data.id, taken: true }); if (x.st === 'ok') return ok({ id: data.id, already: true, mine: x.dev === data.dev }); return ok({ id: data.id, st: x.st }); }
+      if (data.op === 'actFin') { if (failFin > 0) { failFin--; return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { status: 'UNAVAILABLE', message: 'offline' } }) }); } if (x && x.st === 'ok' && x.dev === data.dev) return ok({ id: data.id, st: 'ok', again: true }); if (!x || x.st !== 'cl' || x.dev !== data.dev) return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { status: 'FAILED_PRECONDITION', message: 'not-mine' } }) }); x.st = 'ok'; x.tid = data.tid; return ok({ id: data.id, st: 'ok', auto: true }); }
+      if (data.op === 'actMan') { if (x && (x.st === 'new' || (x.st === 'cl' && x.dev === data.dev))) { x.st = 'man'; x.why = data.why; } return ok({ id: data.id, st: x && x.st }); }
+      if (data.op === 'actCancel') { if (x && (x.st === 'new' || x.st === 'man')) { x.st = 'can'; return ok({ id: data.id, st: 'can', cancelled: true }); } if (x && x.st === 'cl') return ok({ id: data.id, absorbing: true, mine: x.dev === data.dev }); return ok({ id: data.id, st: x && x.st, absorbed: true, mine: !!x && x.dev === data.dev, tid: x && x.tid }); }
+      if (data.op === 'jobList' || data.op === 'memList') return ok({ on: true, items: [] });
+      return ok({});
+    }
+    return ok(n === 'getBackupKey' ? { key: Buffer.alloc(32, 7).toString('base64') } : {});
+  });
+  const T = `[${W}] `;
+  const nQ = () => calls.filter((c) => c.op === 'actQ').length;
+  const cnt = (cid) => page.evaluate((c) => S.tx.filter((t) => t.id === c).length, cid);
+  const cardT = (cid) => page.evaluate((c) => { const e = document.querySelector(`#secChat [data-card="${c}"]`); return e ? { t: e.innerText, b: [...e.querySelectorAll('button')].map((x) => x.innerText), q: e.dataset.q } : null; }, cid);
+  const ask1 = async (txt, cards) => { reply = { cards }; await page.evaluate(() => { if (!document.getElementById('sheet').hidden) sheetClose(); closeDlg(); go('sec'); window.__sec.tab = 'chat'; rerender(); }); await H.settle(page, 400); await page.fill('#secForm textarea', txt); await page.click('#secForm button[value=n]'); };
+
+  await H.login(page, 'm@x.co'); await H.settle(page, 600);
+  await page.evaluate(() => { if (!document.getElementById('sheet').hidden) sheetClose(); S.subs.push({ id: 'sX', cat: 'e_sup', name: 'ספק X' }); save(); localStorage.removeItem('lp-gactq:' + (SY.bizId || '') + '|' + SY.uid); });
+  // בלי רמז – אין קריאה (דגל כבוי = כמו main). jobList מחזיר on:true רק במסך גיטי – לכן בודקים לפני
+  await page.evaluate(() => { go('exp'); }); await H.settle(page, 400); await page.evaluate(() => { go('home'); }); await H.settle(page, 400);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await H.settle(page, 300);
+  check(T + 'בלי רמז (הדגל לא נראה במכשיר) – אין קריאת actQ במעבר מסך / חזרה מרקע', nQ() === 0, nQ());
+  check(T + 'sec-agent-act.js (7ב) נטען', await page.evaluate(() => !!window.__secActQf && typeof ACT.secQUndo === 'function'));
+
+  // 1. תשובה עם כרטיס q – נקלט מיד, בלי לחיצה
+  const C1 = { k: 'act', id: id(1), a: 'exp', f: { amt: 5000, cat: 'שונות', desc: 'מונית', note: 'לפגישה' }, q: true };
+  const n0 = await page.evaluate(() => S.tx.length);
+  await ask1('תרשמי הוצאה 50 על מונית', [C1]); await H.settle(page, 2500);
+  const t1 = await page.evaluate((c) => S.tx.find((t) => t.id === c) || null, C1.id);
+  check(T + 'נקלט מיד אחרי התשובה: רשומה אחת במזהה הקבוע, ₪50, שונות, תיאור והערה', (await cnt(C1.id)) === 1 && t1 && t1.amt === 50 && t1.cat === 'e_misc' && t1.desc === 'מונית' && t1.note === 'לפגישה' && t1.t === 'exp' && (await page.evaluate(() => S.tx.length)) === n0 + 1, t1);
+  // מבנה זהה לרישום ידני: אותם שדות ש-readTx בונה מאותו טופס
+  const man = await page.evaluate(() => { const c = cat('e_misc'); const f = { amt: '50', date: today(), desc: 'מונית', note: 'לפגישה' }; const r = readTx(f, c, null, null); return r.t ? Object.keys(r.t).sort() : null; });
+  check(T + 'מבנה כמו רישום ידני (אותם שדות כמו readTx מהטופס)', t1 && JSON.stringify(Object.keys(t1).sort()) === JSON.stringify(man), { auto: t1 && Object.keys(t1).sort(), man });
+  const seq = calls.map((c) => c.op).filter((o) => o.startsWith('act'));
+  check(T + 'actQ → actClaim → actFin (בלי actAuto / actDone)', seq.join().startsWith('actQ,actClaim,actFin') && !seq.includes('actAuto') && !seq.includes('actDone'), seq);
+  const k1 = await cardT(C1.id);
+  check(T + 'הכרטיס: "נרשם לבד ✓", נכנס לרשימה, כפתור "בטל רישום"', k1 && /נרשם לבד ✓/.test(k1.t) && /נכנס לרשימת ההוצאות/.test(k1.t) && k1.b.join() === 'בטל רישום', k1);
+  if (shots && W === 360) await page.screenshot({ path: path.join(shots, 'sec-actq-card-360.png') });
+  await page.evaluate(() => go('exp')); await H.settle(page, 700);
+  const inList = await page.evaluate(() => document.querySelector('#app, main, body').innerText.includes('מונית'));
+  check(T + 'מופיע ברשימת ההוצאות', inList);
+  if (shots && W === 360) await page.screenshot({ path: path.join(shots, 'sec-actq-list-360.png') });
+
+  // 2. קליטה שנייה – לא מכפילה: ריצה חוזרת, actFin שנכשל ואז הצליח, וטעינה מחדש של האפליקציה
+  await page.evaluate(() => window.__secActQf.gqRun()); await H.settle(page, 800);
+  check(T + 'ריצה חוזרת – עדיין רשומה אחת', (await cnt(C1.id)) === 1);
+  const C2 = { k: 'act', id: id(2), a: 'exp', f: { amt: 2200, cat: 'שונות', desc: 'חניה' }, q: true };
+  failFin = 1;
+  await ask1('תרשמי 22 חניה', [C2]); await H.settle(page, 2500);
+  check(T + 'actFin נכשל – נקלט פעם אחת, והתור נשאר "נתפס במכשיר הזה"', (await cnt(C2.id)) === 1 && Q[C2.id].st === 'cl', Q[C2.id]);
+  await page.reload(); await H.settle(page, 3500);
+  check(T + 'טעינה מחדש (פתיחת האפליקציה) – קליטה מיד: הסימון נשלח, בלי רשומה שנייה', (await cnt(C2.id)) === 1 && (await cnt(C1.id)) === 1 && Q[C2.id].st === 'ok', Q[C2.id]);
+
+  // 3. רישום שנעשה בזמן שהאפליקציה פתוחה (טאב / מכשיר אחר) – מופיע ברשימה בלי רענון
+  await page.evaluate(() => { go('exp'); window.__secActQ.ms = 1500; }); await H.settle(page, 500);
+  const C3 = id(3); Q[C3] = { a: 'exp', f: { amt: 3300, cat: 'שונות', desc: 'דמי משלוח מטאב אחר' }, st: 'new', t: Date.now() };
+  await page.waitForTimeout(7000);
+  const live = await page.evaluate(() => ({ v: cur().v, has: document.body.innerText.includes('דמי משלוח מטאב אחר') }));
+  check(T + 'נוצר בזמן שהאפליקציה פתוחה – מופיע ברשימה בלי רענון ובלי מעבר מסך', live.v === 'exp' && live.has && (await cnt(C3)) === 1, live);
+  await page.evaluate(() => { window.__secActQ.ms = 30000; });
+  // מעבר למסך הדוחות – בדיקה
+  const q0 = nQ(); await page.waitForTimeout(5200); await page.evaluate(() => go('rep')); await H.settle(page, 800);
+  check(T + 'מעבר למסך הדוחות – בדיקת התור', nQ() > q0, { before: q0, after: nQ() });
+  // שני "מכשירים": התור כבר נתפס במכשיר אחר → לא נקלט כאן
+  const C4 = id(4); Q[C4] = { a: 'exp', f: { amt: 4400, cat: 'שונות', desc: 'אחר' }, st: 'cl', dev: 'dOTHER00001', t: Date.now() };
+  await page.evaluate(() => window.__secActQf.gqRun()); await H.settle(page, 800);
+  check(T + 'נתפס במכשיר אחר – לא נקלט כאן', (await cnt(C4)) === 0);
+
+  // 4. חסר פרט: ספק עם חשבונית חובה, בלי מספר חשבונית → actMan, כרטיס "חסר פרט"
+  const C5 = { k: 'act', id: id(5), a: 'exp', f: { amt: 12000, sup: 'ספק X' }, q: true };
+  const nb = await page.evaluate(() => S.tx.length);
+  await ask1('תרשמי 120 לספק X', [C5]); await H.settle(page, 2500);
+  const k5 = await cardT(C5.id), m5 = calls.filter((c) => c.op === 'actMan' && c.id === C5.id);
+  check(T + 'חסר מספר חשבונית – לא נקלט, actMan(req), כרטיס "נרשם – חסר פרט" עם "פתח טופס"', (await page.evaluate(() => S.tx.length)) === nb && m5.length === 1 && m5[0].why === 'req' && k5 && /חסר פרט/.test(k5.t) && k5.b.includes('פתח טופס'), { m5, k5 });
+  if (shots && W === 360) await page.screenshot({ path: path.join(shots, 'sec-actq-man-360.png') });
+
+  // 5. "בטל רישום" לפני קליטה (הטופס פתוח – הקליטה מחכה) → בוטל ולא נקלט
+  const C6 = { k: 'act', id: id(6), a: 'exp', f: { amt: 600, cat: 'שונות', desc: 'קפה' }, q: true };
+  await ask1('תרשמי 6 קפה', [C6]);
+  await page.evaluate(() => openAdd({ type: 'exp', cat: 'e_misc' })); await H.settle(page, 1500); // טופס פתוח – הקליטה ממתינה
+  await page.evaluate(() => sheetClose()); await page.evaluate(() => ACT.secQUndo({ dataset: { id: 'ac6666666666666666' } })); await H.settle(page, 800);
+  await page.evaluate(() => window.__secActQf.gqRun()); await H.settle(page, 800);
+  check(T + '"בטל רישום" לפני קליטה – actCancel, התור "בוטל", אין רשומה', Q[C6.id].st === 'can' && (await cnt(C6.id)) === 0 && calls.some((c) => c.op === 'actCancel' && c.id === C6.id), Q[C6.id]);
+  await page.evaluate(() => { go('sec'); window.__sec.tab = 'chat'; rerender(); }); await H.settle(page, 400);
+  // 6. "בטל רישום" אחרי קליטה → פרטי הרשומה עם כפתור המחיקה הקיים
+  await page.evaluate((c) => ACT.secQUndo({ dataset: { id: c } }), C1.id); await H.settle(page, 600);
+  const dlg = await page.evaluate(() => { const d = document.getElementById('dlg'); return d && d.open ? { t: d.innerText.slice(0, 200), del: !!d.querySelector('[data-a*="del" i],[data-a*="Del"]') } : null; });
+  check(T + '"בטל רישום" אחרי קליטה – נפתחים פרטי הרשומה עם מחיקה', dlg && /50/.test(dlg.t) && dlg.del, dlg);
+  await page.evaluate(() => closeDlg()); await H.settle(page, 200);
+
+  const lay = await page.evaluate(() => ({ dir: document.documentElement.dir || document.body.dir || getComputedStyle(document.body).direction, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  check(T + 'RTL, בלי גלילה לרוחב', lay.dir === 'rtl' && lay.sw <= lay.cw + 1, lay);
+  check(T + 'בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
+  await ctx.close();
+}
+
+(async () => {
+  const [www, shots] = process.argv.slice(2);
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const browser = await H.launch();
+  await run(browser, www, shots, 360);
+  await browser.close();
+  console.log(fail ? `נכשלו ${fail}` : 'הכול עבר');
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

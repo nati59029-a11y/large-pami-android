@@ -263,7 +263,7 @@ const gqSoon=ms=>{clearTimeout(GQ.tm);GQ.tm=setTimeout(()=>gqKick(1),ms||600)};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')gqKick(0)});
 root.addEventListener('online',()=>gqKick(0));
 /* בזמן שהאפליקציה פתוחה ומוצגת: בדיקה כל GQ.ms (אין האזנה ישירה – התור נגיש רק דרך השרת) */
-(function tick(){setTimeout(()=>{try{if(document.visibilityState==='visible')gqKick(0)}catch(e){}tick()},GQ.ms)})();
+(function tick(){setTimeout(()=>{try{if(document.visibilityState==='visible'&&Date.now()-GQ.at>=GQ.ms)gqKick(0)}catch(e){}tick()},5000)})();
 /* מעבר מסך (רשימה, דוחות, בית…) – קליטה לפני שמציגים; וגם רמז מ"משימות ברקע" (jobList on:true = הדגל דלוק למשתמש) */
 {const r0=root.render;if(typeof r0==='function')root.render=function(){const r=r0.apply(this,arguments);try{let v='';try{v=cur().v}catch(e){}
  const J=root.__secJobS;if(J&&J.list&&J.list.on===true&&!gqHint())gqHint(1);
