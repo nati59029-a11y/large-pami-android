@@ -2504,3 +2504,4 @@ if(typeof window.goBack==='function'){const g0=window.goBack;window.goBack=funct
 })();
 {const s=document.createElement('script');s.src='sec-agent-act.js';document.head.appendChild(s)}/* 3.12.2026 (גיטי, שלב 7): פעולות בכרטיס – "פתח טופס" לטופס הקיים (sec-agent-act.js, אחרי window.__sec) */
 {const s=document.createElement('script');s.src='sec-agent-job.js';document.head.appendChild(s)}/* 3.12.2026 (גיטי, שלב 6): משימות ברקע – כרטיס "להמשיך ברקע?" ושורת "גיטי עובדת על זה ברקע…" (sec-agent-job.js, אחרי window.__sec) */
+{const s=document.createElement('script');s.src='sec-agent-staff.js';document.head.appendChild(s)}/* 3.12.2026 (גיטי, שלב 8): גיטי לעובדים – כפתור ומסך לעובד, מתג "גיטי לעובדים" וניצול למנהל (sec-agent-staff.js, אחרי window.__sec) */
