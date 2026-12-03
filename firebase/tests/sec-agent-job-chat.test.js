@@ -174,7 +174,7 @@ describe('עיבוד ברקע (secRemind)', () => {
       GM.state.sec = (b) => { if (!isBg(b)) return { text: 'x' }; n++; return { calls: [{ name: 'getAppHelp', args: {} }] }; };
       const r1 = await inBiz(() => JOB.runSafe(T.tdb(), { rounds: 1 }));
       assert.deepEqual(r1, { more: 1 });
-      if (how === 'flag') await prep((d) => d.doc(`b/${A}/sec_cfg/main`).update({ agentUids: [M2] }));
+      if (how === 'flag') await prep((d) => d.doc(`b/${A}/sec_cfg/main`).update({ agentUids: [] })); // כבוי לכולם
       else await put(`b/${A}/sec_cfg/wa`, { stop: { on: true } });
       const r2 = await inBiz(() => JOB.runSafe(T.tdb(), { rounds: 2 }));
       const j = await get(`b/${A}/sec_job/${id}`);
