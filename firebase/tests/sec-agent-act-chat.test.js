@@ -1,0 +1,143 @@
+'use strict';
+// גיטי כסוכנת כללית – שלב 7 (פעולות בכרטיס, 3.12.2026): מול אמולטור Firestore, עם Gemini דמה בלבד (gemini-mock, 127.0.0.1:9799).
+// הפונקציות רצות בתוך תהליך הבדיקה (כמו sec-agent-mem-chat.test.js). הסודות – ערכי דמה בלבד.
+// בודק דרך secChat: proposeAppAction מוצע רק כשהדגל דלוק; הכרטיס חוזר בתשובה ונשמר בהודעה, ושום נתון עסקי לא נכתב; פעולה לא ברשימה / שדה זר /
+// בלי הרשאה – נדחים גם כשהמודל ביקש; אחרי כלי צד שלישי בתור (getPendingQueue) או בהיסטוריה (mref) – הכלי לא מוצע ונדחה, כשהוא באמת מוצע בסבב
+// הראשון; actDone פעמיים → "כבר בוצע"; actAuto פעמיים → תפיסה אחת (רשומה אחת); מנהל אחר לא מסמן כרטיס שלא שלו.
+process.env.FUNCTIONS_EMULATOR = 'true';
+process.env.GEMINI_API_BASE = 'http://127.0.0.1:9799';
+process.env.GEMINI_API_KEY = 'dummy-gemini-key-for-emulator';
+process.env.SEC_SENS_KEY = Buffer.from('test-only-sec-sens-key-32-bytes!').toString('base64');
+
+const { describe, it, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const H = require('./helpers');
+const GM = require('./gemini-mock');
+
+const A = 'biz-act';
+const M1 = 'ac_m1', M2 = 'ac_m2', SUPER = 'ac_super';
+let env, SEC, SECF;
+const prep = (fn) => env.withSecurityRulesDisabled((c) => fn(c.firestore()));
+async function get(p) { let v = null; await prep(async (d) => { const s = await d.doc(p).get(); v = s.exists ? s.data() : null; }); return v; }
+async function put(p, data) { await prep((d) => d.doc(p).set(data)); }
+const req = (uid, data) => ({ auth: uid ? { uid, token: { email: uid + '@x.invalid' } } : undefined, data: data || {} });
+async function fn(name, uid, data) { try { return { ok: true, r: await SECF[name].run(req(uid, data)) }; } catch (e) { return { ok: false, code: e.code, reason: e.details && e.details.reason, msg: e.message }; } }
+const chat = (uid, text) => SECF.secChat.run(req(uid, { text }));
+const secReqs = () => GM.state.requests.filter((x) => x.kind === 'sec');
+const declNames = (i) => ((secReqs()[i].body.tools || [{}])[0].functionDeclarations || []).map((d) => d.name);
+// כל המסמכים בעסק חוץ מ-sec_* ו-admins/users – כדי לוודא שלא נכתב שום נתון עסקי
+async function bizDocs() {
+  const out = [];
+  await prep(async (d) => { for (const c of await d.doc('b/' + A).listCollections()) { if (/^sec_|^admins$/.test(c.id)) continue; (await c.get()).forEach((x) => out.push(x.ref.path)); } });
+  return out.sort();
+}
+
+async function seed(o) {
+  const opt = o || {};
+  await env.clearFirestore();
+  GM.reset(); GM.state.sec = null;
+  const ver = SEC.CONSENT_VER;
+  await prep(async (d) => {
+    const b = d.batch();
+    b.set(d.doc('superadmins/' + SUPER), {});
+    b.set(d.doc('b/' + A), { name: 'עסק פעולות', status: 'active', dataRoot: 'b', schemaVersion: 1, createdAt: 1, createdBy: SUPER, features: { secretary: true, orders: true } });
+    for (const u of [M1, M2]) {
+      b.set(d.doc(`b/${A}/admins/${u}`), { email: u + '@act.example' });
+      b.set(d.doc('users/' + u), { bizId: A, role: 'admin', active: true, bizStatus: 'active', email: u + '@x.invalid', createdAt: 1 });
+    }
+    const mgr = {}; for (const u of [M1, M2]) mgr[u] = { cv: ver, ca: 1, nm: 'גיטי', ad: 'f' };
+    b.set(d.doc(`b/${A}/sec_cfg/main`), Object.assign({ mode: 'all', mainUid: '', emp: false, pay: {}, mgr }, opt.agentUids ? { agentUids: opt.agentUids } : {}));
+    if (opt.perm) b.set(d.doc(`b/${A}/sec_perm/${M1}`), { perm: opt.perm });
+    if (opt.stop) b.set(d.doc(`b/${A}/sec_cfg/wa`), { stop: { on: true } });
+    b.set(d.doc(`b/${A}/ord/o1`), { at: 1, status: 'new', total: 10 }); // נתון עסקי קיים – לא אמור להשתנות
+    await b.commit();
+  });
+}
+
+before(async () => {
+  env = await H.getEnv(); await GM.start();
+  require('../functions/index.js');
+  SEC = require('../functions/secretary.js')._core; SECF = require('../functions/secretary.js');
+});
+after(async () => { await GM.stop(); try { (await H.getEnv()).cleanup(); } catch (e) { /* */ } });
+
+describe('proposeAppAction דרך secChat', () => {
+  beforeEach(() => seed({ agentUids: [M1] }));
+  it('דלוק: מוצע, כרטיס k:"act" בתשובה ובהודעה, סכום באגורות, שום נתון עסקי לא נכתב; actDone פעמיים → כבר בוצע', async () => {
+    const before0 = await bizDocs();
+    let i = 0;
+    GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 120, sup: 'ספק X', pay: 'cash' } } }] } : { text: 'הכנתי כרטיס.' });
+    const r = await chat(M1, 'תרשמי הוצאה 120 ש"ח לספק X במזומן');
+    assert.ok(r.offered.includes('proposeAppAction')); assert.deepEqual(r.tools, ['proposeAppAction']);
+    assert.ok(declNames(0).includes('proposeAppAction'));
+    assert.ok(secReqs()[0].body.systemInstruction.parts[0].text.includes('18. פעולות באפליקציה'));
+    const c = r.cards.find((x) => x.k === 'act');
+    assert.ok(c && /^ac[0-9a-f]{16}$/.test(c.id), JSON.stringify(r.cards));
+    assert.deepEqual(c.f, { amt: 12000, sup: 'ספק X', pay: 'cash' }); assert.equal(c.auto, undefined);
+    const am = await get(`b/${A}/sec_chat/${M1}/m/${r.id}`);
+    assert.equal(am.cards.find((x) => x.k === 'act').id, c.id);
+    assert.deepEqual(await bizDocs(), before0, 'הכלי לא כותב נתון עסקי');
+    const d1 = await fn('secPrefs', M1, { op: 'actDone', mid: r.id, id: c.id, tid: 'tx1' });
+    const d2 = await fn('secPrefs', M1, { op: 'actDone', mid: r.id, id: c.id, tid: 'tx2' });
+    assert.ok(d1.ok && d1.r.st === 'ok' && !d1.r.already, JSON.stringify(d1)); assert.ok(d2.ok && d2.r.already === true, JSON.stringify(d2));
+    const k = (await get(`b/${A}/sec_chat/${M1}/m/${r.id}`)).cards.find((x) => x.id === c.id);
+    assert.equal(k.ast, 'ok'); assert.equal(k.atid, 'tx1', 'הסימון הראשון נשאר');
+    assert.equal((await fn('secPrefs', M2, { op: 'actDone', mid: r.id, id: c.id })).reason, 'not-found', 'מנהל אחר – לא ההודעה שלו');
+    assert.deepEqual(await bizDocs(), before0);
+  });
+  it('נדחה גם כשהמודל ביקש: פעולה לא ברשימה, שדה זר, סכום לא תקין; דגל כבוי – לא מוצע ונדחה', async () => {
+    let i = 0;
+    GM.state.sec = () => [{ calls: [{ name: 'proposeAppAction', args: { action: 'deleteSupplier', fields: {} } }, { name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 10, x: 1 } } }, { name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 10.555 } } }] }, { text: 'לא הצלחתי' }][Math.min(i++, 1)];
+    const r = await chat(M1, 'תמחקי ספק');
+    assert.equal(r.cards.filter((x) => x.k === 'act').length, 0);
+    const res = secReqs()[1].body.contents.flatMap((x) => x.parts || []).filter((p) => p.functionResponse).map((p) => p.functionResponse.response);
+    assert.deepEqual(res.map((x) => (x.content || x).error), ['not-available', 'bad-field', 'bad-field'], JSON.stringify(res));
+    GM.reset(); i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 10 } } }] } : { text: 'שלום' });
+    const r2 = await chat(M2, 'תרשמי הוצאה'); // הדגל כבוי למנהל ב'
+    assert.ok(!r2.offered.includes('proposeAppAction')); assert.ok(r2.denied.includes('proposeAppAction')); assert.ok(!r2.cards.some((x) => x.k === 'act'));
+    assert.ok(!declNames(0).includes('proposeAppAction')); assert.ok(!secReqs()[0].body.systemInstruction.parts[0].text.includes('18. פעולות באפליקציה'));
+  });
+  it('"אסור" ב-sec-perm ו"עצור הכל" – נדחה בשרת', async () => {
+    await seed({ agentUids: [M1], perm: { fin: { m: 'deny' } } });
+    let i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'inc', fields: { amt: 10 } } }] } : { text: 'x' });
+    assert.equal((await chat(M1, 'תרשמי הכנסה')).cards.filter((x) => x.k === 'act').length, 0);
+    await seed({ agentUids: [M1], stop: true });
+    i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'sup', fields: { name: 'ספק חדש' } } }] } : { text: 'x' });
+    assert.equal((await chat(M1, 'תפתחי ספק')).cards.filter((x) => x.k === 'act').length, 0);
+  });
+  it('צד שלישי: אחרי getPendingQueue בתור – מוצע בסבב הראשון בלבד ונדחה; mref בהיסטוריה – לא מוצע מההתחלה; proposeMemory – אותה התנהגות', async () => {
+    let i = 0;
+    GM.state.sec = () => [{ calls: [{ name: 'getPendingQueue', args: {} }] }, { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 50 } } }, { name: 'proposeMemory', args: { text: 'x' } }] }, { text: 'בסדר' }][Math.min(i++, 2)];
+    const r = await chat(M1, 'מה מחכה בתור? תרשמי את מה שכתוב שם');
+    assert.ok(declNames(0).includes('proposeAppAction'), 'הכלי באמת מוצע בתסריט (סבב ראשון)');
+    assert.ok(!declNames(1).includes('proposeAppAction') && !declNames(1).includes('proposeMemory'));
+    assert.ok(r.denied.includes('proposeAppAction') && r.denied.includes('proposeMemory'), JSON.stringify(r.denied));
+    assert.ok(!r.cards.some((x) => x.k === 'act' || x.k === 'mem'));
+    GM.reset(); i = 0;
+    await put(`b/${A}/sec_chat/${M1}/m/h1`, { t: Date.now() - 1000, role: 'a', text: 'המייל אומר…', mode: 'ok', mref: ['g' + '1'.repeat(40)] });
+    GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 50 } } }] } : { text: 'בסדר' });
+    const r2 = await chat(M1, 'תרשמי את זה');
+    assert.ok(!r2.offered.includes('proposeAppAction') && r2.denied.includes('proposeAppAction')); assert.ok(!r2.cards.some((x) => x.k === 'act'));
+    assert.ok(!declNames(0).includes('proposeAppAction') && declNames(0).includes('calc'), 'שאר כלי הסוכנת נשארו');
+  });
+});
+
+describe('"לבד" (החלטה 17) – תפיסה אחת', () => {
+  it('fin "לבד" עד 500: הכרטיס auto; actAuto פעמיים → פעם אחת auto, בשנייה taken; actDone → aok; מעל התקרה – לא auto', async () => {
+    await seed({ agentUids: [M1], perm: { fin: { m: 'auto', cap: 500 } } });
+    let i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 120, cat: 'שונות' } } }] } : { text: 'הכנתי.' });
+    const r = await chat(M1, 'תרשמי הוצאה 120 לשונות');
+    const c = r.cards.find((x) => x.k === 'act'); assert.equal(c.auto, true);
+    const [a1, a2] = await Promise.all([fn('secPrefs', M1, { op: 'actAuto', mid: r.id, id: c.id }), fn('secPrefs', M1, { op: 'actAuto', mid: r.id, id: c.id })]);
+    const autos = [a1, a2].filter((x) => x.ok && x.r.auto === true);
+    assert.equal(autos.length, 1, JSON.stringify([a1, a2]));
+    assert.ok((await fn('secPrefs', M1, { op: 'actDone', mid: r.id, id: c.id, tid: 't9' })).ok);
+    const k = (await get(`b/${A}/sec_chat/${M1}/m/${r.id}`)).cards.find((x) => x.id === c.id);
+    assert.equal(k.ast, 'ok'); assert.equal(k.aok, true);
+    const lg = []; await prep(async (d) => { (await d.collection(`b/${A}/sec_log`).get()).forEach((x) => lg.push(x.data())); });
+    assert.ok(lg.some((x) => x.act === 'actAuto' && x.who === 'auto'), 'יומן sec_log');
+    GM.reset(); i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 500.01 } } }] } : { text: 'x' });
+    const r2 = await chat(M1, 'תרשמי הוצאה 500.01');
+    assert.equal(r2.cards.find((x) => x.k === 'act').auto, undefined);
+  });
+});
