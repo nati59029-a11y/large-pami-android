@@ -21,7 +21,7 @@ async function run(browser, www, shots, W) {
   const { ctx, page } = await H.newPage(browser, www, cfg, [], 'm'); await page.setViewportSize({ width: W, height: 740 });
   const calls = [], hist = [];
   const Q = {}; // התור בשרת המדומה – אותה לוגיקה של תפיסה אטומית (JS בתהליך אחד)
-  let reply = { cards: [] }, failFin = 0, HOME = false; // HOME – לאותו מנהל יש אפליקציית Android פעילה (תיקון סבב 1, ליקוי 6)
+  let reply = { cards: [] }, failFin = 0, HOME = false, OLDSRV = false; // HOME – לאותו מנהל יש אפליקציית Android פעילה (תיקון סבב 1, ליקוי 6)
   const chats = [];
   const out = (k, x, dev) => ({ id: k, a: x.a, f: x.f, t: x.t, st: x.st, mine: !!dev && x.dev === dev, stale: !!x.stale, tid: x.st === 'ok' ? x.tid || '' : '', why: x.why || '' });
   const PEND = ['new', 'man', 'cl'];
@@ -42,6 +42,7 @@ async function run(browser, www, shots, W) {
     }
     if (n === 'secPrefs') {
       calls.push(data); const x = Q[data.id];
+      if (OLDSRV && data.op === 'actQ') return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'פעולה לא מוכרת', details: { reason: 'bad-op' } } }) });
       if (data.op === 'actQ') { // כמו בשרת אחרי סבב 1: רק פתוחים ב-items; מצב של ids ב-known / gone; may לפי סוג המכשיר
         const ids = Array.isArray(data.ids) ? data.ids : [];
         return ok({ on: true, items: Object.entries(Q).filter(([, v]) => PEND.includes(v.st)).map(([k, v]) => out(k, v, data.dev)), known: ids.filter((k) => Q[k] && !PEND.includes(Q[k].st)).map((k) => out(k, Q[k], data.dev)), gone: ids.filter((k) => !Q[k]), may: data.k === 'and' || (data.k === 'web' && !HOME) });
@@ -183,6 +184,11 @@ async function run(browser, www, shots, W) {
   await ask1('זיכוי 50 מספק X', [C12]); await H.settle(page, 3000);
   const m12 = calls.filter((c) => c.op === 'actMan' && c.id === C12.id);
   check(T + 'הערה 3: זיכוי – actMan(credit), לא נקלט לבד', (await cnt(C12.id)) === 0 && m12.length === 1 && m12[0].why === 'credit', m12);
+  // ליקוי 4 (סדר עדכון): APK חדש מול שרת ישן – actQ נדחה (bad-op, ושם כל קריאה נספרת במונה) → המכשיר מפסיק לבדוק עד הפתיחה הבאה
+  OLDSRV = true; const o0 = nQ(); await page.reload(); await H.settle(page, 3000);
+  await page.evaluate(() => { window.__secActQ.ms = 1500; go('exp'); }); await page.waitForTimeout(7000); await page.evaluate(() => { go('rep'); }); await H.settle(page, 600);
+  check(T + 'ליקוי 4: שרת ישן (bad-op) – קריאת actQ אחת ואז הפסקה', nQ() - o0 === 1, nQ() - o0);
+  OLDSRV = false;
 
   const lay = await page.evaluate(() => ({ dir: document.documentElement.dir || document.body.dir || getComputedStyle(document.body).direction, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
   check(T + 'RTL, בלי גלילה לרוחב', lay.dir === 'rtl' && lay.sw <= lay.cw + 1, lay);

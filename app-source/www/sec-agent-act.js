@@ -261,7 +261,7 @@ async function gqRun(){if(!gqOk())return;if(GQ.b){GQ.again=1;return}GQ.b=1;GQ.at
   gqHint(!!(r&&r.on===true)||L.length>0);L.concat(r&&Array.isArray(r.known)?r.known:[]).forEach(x=>{if(x&&typeof x.id==='string')GQ.st[x.id]=x});
   (r&&Array.isArray(r.gone)?r.gone:[]).forEach(id=>{if(typeof id==='string'&&!GQ.st[id])GQ.st[id]={id,st:'gone'}});
   for(const x of L){if(!x||!(x.st==='new'||(x.st==='cl'&&x.mine)))continue;const k=await gqOne(x);if(k==='in')n++;else if(k==='man')m++}}
- catch(e){}finally{GQ.b=0}
+ catch(e){if(e&&(e.reason==='bad-op'||e.reason==='rate-limit'))GQ.off=1}finally{GQ.b=0}/* שרת ישן שלא מכיר את התור – מפסיקים לבדוק עד הפתיחה הבאה (שם כל קריאה נספרת במונה) */
  if(n)toast(n===1?'נרשם לבד מגיטי ונכנס לרשימה ✓':'נכנסו '+n+' רישומים של גיטי לרשימה ✓');
  if(m)toast('גיטי רשמה, אבל חסר פרט – אפשר להשלים בכרטיס בשיחה עם גיטי');
  if(n||m){try{if(!(typeof typing==='function'&&typing()))rerender()}catch(e){}}else re();
@@ -270,7 +270,7 @@ async function gqRun(){if(!gqOk())return;if(GQ.b){GQ.again=1;return}GQ.b=1;GQ.at
 const QFIN=['ok','can','ext','man','gone'];
 function gqIds(){const o=[];try{const M=(X.msgs||[]).concat(X.pc&&X.pc.L||[]);for(let i=M.length-1;i>=0&&o.length<40;i--)(M[i]&&M[i].cards||[]).forEach(c=>{if(c&&c.k==='act'&&c.q===true&&typeof c.id==='string'&&!o.includes(c.id)&&!hasTx(c.id)&&!gqLed()[c.id]&&!(GQ.st[c.id]&&QFIN.includes(GQ.st[c.id].st))&&!QFIN.includes(c.qst)&&o.length<40)o.push(c.id)})}catch(e){}return o}
 /* מתי: force – תשובה חדשה של גיטי / כרטיס חדש; אחרת רק עם הרמז, ולא יותר מפעם ב-5 שניות */
-function gqKick(force){if(!force&&!gqHint())return;if(!force&&mono()-GQ.at<5000)return;if(!gqOk())return;gqRun()}
+function gqKick(force){if(GQ.off)return;if(!force&&!gqHint())return;if(!force&&mono()-GQ.at<5000)return;if(!gqOk())return;gqRun()}
 function gqSoon(ms){if(GQ.tm)return;GQ.tm=setTimeout(()=>{GQ.tm=0;const d=mono()-GQ.at;if(d<2000)return gqSoon(2000-d);gqKick(1)},ms||600)}/* טיימר אחד בכל פעם (רינדור חוזר לא דוחה אותו); גם בכפייה – לא יותר מפעם בשתי שניות */
 /* בפתיחה: מחכים שהנתונים והמשתמש ייטענו (עד 30 שניות), ואז קליטה מיד */
 {let i=0;const t=setInterval(()=>{i++;if(gqOk()){clearInterval(t);gqKick(0)}else if(i>60)clearInterval(t)},500)}
