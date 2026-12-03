@@ -21,4 +21,4 @@ jobs:
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
           trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
           mkdir -p "$RUNNER_TEMP/d" && cd "$RUNNER_TEMP/d" && npm init -y >/dev/null && npm i --no-audit --no-fund firebase-admin@12 >/dev/null
-          cp "$GITHUB_WORKSPACE"/scripts/diag/plas-*.js . && SA="$RUNNER_TEMP/sa.json" APPLY=0 node plas-fix.js
+          cp "$GITHUB_WORKSPACE"/scripts/diag/plas-*.js . && SA="$RUNNER_TEMP/sa.json" APPLY=1 node plas-fix.js
