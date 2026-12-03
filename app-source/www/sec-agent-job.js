@@ -26,7 +26,8 @@ async function decide(el,op){const id=el.dataset.id,mid=el.dataset.mid;if(!id||!
  L.forEach(c=>c.busy=1);re();
  try{const r=await fnCall('secPrefs',{op,mid,id});
   if(r&&r.full){L.forEach(c=>c.busy=0);re();toast(r.note||'כבר יש משימות פעילות');return}
-  setSt(id,r&&r.st==='no'?'no':'start');if(op==='jobStart'){J.list=null;toast(r&&r.already?'✓ כבר התחילה':'✓ גיטי התחילה לעבוד ברקע')}}
+  if(op==='jobStart')J.list=null;/* לפני הרינדור – כדי ששורת הסטטוס תיטען מחדש */
+  setSt(id,r&&r.st==='no'?'no':'start');if(op==='jobStart'){toast(r&&r.already?'✓ כבר התחילה':'✓ גיטי התחילה לעבוד ברקע')}}
  catch(e){L.forEach(c=>c.busy=0);if(e&&e.reason==='not-pending')setSt(id,'no');else{re();toast(msg(e))}}}
 ACT.secJobGo=el=>decide(el,'jobStart');
 ACT.secJobNo=el=>decide(el,'jobNo');
