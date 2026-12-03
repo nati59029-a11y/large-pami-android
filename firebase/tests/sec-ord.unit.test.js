@@ -186,3 +186,14 @@ describe('שלב 2: aiOrder – ניקוי השדה order מהמודל (פלט �
     assert.deepEqual(O.aiOrder({ lines: [{ txt: 'צלחת' }], cust: 'x' }).cust, {});
   });
 });
+
+describe('isOut – מלאי שמור (2.12.2026)', () => {
+  it('"אזל" לפי הזמין: q פחות השמור (r); מוצר בלי r – כמו קודם', () => {
+    assert.equal(O.isOut({ q: { b1: 3 } }, 'b1'), false);
+    assert.equal(O.isOut({ q: { b1: 3 }, r: { b1: 3 } }, 'b1'), true);
+    assert.equal(O.isOut({ q: { b1: 3 }, r: { b1: 2 } }, 'b1'), false);
+    assert.equal(O.isOut({ q: { b1: 3 }, r: { b2: 5 } }, 'b1'), false, 'שמור בסניף אחר לא נספר');
+    assert.equal(O.isOut({ q: { b1: 1 }, r: { b1: 4 } }, 'b1'), true, 'זמין שלילי = אזל');
+    assert.equal(O.isOut({ r: { b1: 1 } }, 'b1'), false, 'בלי q – לא בודקים מלאי');
+  });
+});

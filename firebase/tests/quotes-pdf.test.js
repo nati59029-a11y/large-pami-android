@@ -117,7 +117,7 @@ describe('qtPdf – המסמך', () => {
     // 3×80 + 12×5.5 = 306; הנחה 5% = 15.30 → 290.70; מע"מ 52.33 (52.326); לתשלום 343.03
     assert.equal(q.gross, 343.03);
     assert.ok(pg.some((l) => l.startsWith('₪343.03') && l.endsWith(rev('לתשלום'))), pg.join('\n'));
-    assert.ok(has(pg, '515555555') && has(pg, PDF.visual('מחיר ליח׳ (לפני מע״מ)')));
+    assert.ok(has(pg, '515555555') && has(pg, PDF.visual('מחיר ליח׳')) && !has(pg, PDF.visual('מחיר ליח׳ (לפני מע״מ)')));
     const q2 = await wsQuote();
     await set('qt/' + q2.id, { gross: 343.04 }, true);
     assert.equal((await pdf(MGR, { id: q2.id })).reason, 'sum-mismatch');

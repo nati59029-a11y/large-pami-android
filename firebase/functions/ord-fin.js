@@ -268,18 +268,21 @@ async function orderPickFin(request) {
     const open = await p.B.openDocs(p.c.id);
     // תיקון סבב 1 (ליקוי 4): עריכה בתצוגה – ההזמנה (פריטים וסכומים) מתעדכנת לפי החשבונית, וההפרש במלאי חוזר (כמו updateOrder), באותה טרנזקציה
     const ch = edit ? ordFromInv(p.d, p.body, edit) : null;
-    const prods = ch && ch.stock ? await C.loadProds(tx, db, (p.d.items || []).concat(ch.items).filter((x) => x.pid).map((x) => x.pid)) : null;
+    // 2.12.2026 (מלאי שמור): הזמנה במודל החדש (rv) שהסחורה שלה עוד לא יצאה – "טופל" (status out) מוריד עכשיו את המלאי הפיזי ומשחרר את השמירה
+    const rx = !C.stkOut(p.d);
+    const prods = (ch && ch.stock) || rx ? await C.loadProds(tx, db, (p.d.items || []).concat(ch ? ch.items : []).filter((x) => x.pid).map((x) => x.pid)) : null;
     const r = p.B.issue('inv', p.body);
     p.B.offset(r, open);
     p.B.flush();
     const now = Date.now();
-    if (prods) {
+    const rsv = rx ? C.rsvExit(tx, db, w, p.d, id, prods, ch ? ch.items : null, []) : null;
+    if (prods && !rx) { // הזמנה ישנה (או שהמלאי שלה כבר ירד) – כמו קודם: ההפרש במלאי הפיזי
       const has = (x) => !x.pid || prods.has(x.pid);
       C.applyMoves(tx, db, w, prods, C.invert(C.moves(p.d.br, (p.d.items || []).filter(has)), 'edit').concat(C.moves(p.d.br, ch.items.filter(has))), { ord: id, no: p.d.no }, []);
     }
     const nd = ch ? Object.assign({}, p.d, ch.upd) : p.d;
     tx.update(ref, Object.assign(ch ? ch.upd : {}, ch && !p.body.disc && p.d.disc ? { disc: FV().delete() } : {}, { inv: { id: r.id, no: r.d.no, t: 'inv', draft: r.d.draft }, status: 'out', pkf: { at: now, by: w.uid, miss: p.miss.length, w: true },
-      'pk.st': 'ok', 'pk.fin': C.pickFin(nd), upd: now }));
+      'pk.st': 'ok', 'pk.fin': C.pickFin(nd), upd: now }, rsv ? { rsv } : {}));
     if (ch && ch.stock) tx.set(C.logRef(db, id), C.logData(w, 'edit', 'עריכה בתצוגה המקדימה של החשבונית'));
     tx.set(C.logRef(db, id), C.logData(w, 'ardoc', `חשבונית מס #${r.d.no}${r.d.draft ? ' (טיוטה)' : ''}${edit ? ' · נערכה ע"י מנהל' : ''}`));
     tx.set(C.logRef(db, id), C.logData(w, 'pickfin', 'work→out' + (p.miss.length ? ' · חסרו ' + p.miss.length : '')));

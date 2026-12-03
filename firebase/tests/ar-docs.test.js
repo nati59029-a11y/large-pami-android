@@ -8,6 +8,8 @@ const fsm = require('node:fs');
 const path = require('node:path');
 const { assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const H = require('./helpers');
+// 2.12.2026 (מלאי שמור): זמין = q פחות השמור (r). הזמנה חדשה שומרת ולא מורידה q – הבדיקות בודקות את הזמין (שווה ל-q של המודל הקודם)
+const avl = (p, br) => Math.round(((p && p.q && p.q[br]) || 0) * 1000 - ((p && p.r && p.r[br]) || 0) * 1000) / 1000;
 const WM = require('./wa-mock');
 
 const A = 'biz-ard';
@@ -267,20 +269,20 @@ describe('זיכוי (72, 73, החלטה 11)', () => {
   it('זיכוי חלקי לפי שורות עם החזרה למלאי, זיכוי סכום, זיכוי מלא של היתרה; מעבר לחשבונית – נדחה; עובד מסניף אחר – נדחה', async () => {
     const id = await order(WS); await ship(id);
     const inv = await get(`b/${A}/ardoc/invD1`);
-    const q0 = (await get(`b/${A}/prod/pB`)).q.br1;
+    const q0 = avl(await get(`b/${A}/prod/pB`), 'br1');
     assert.equal((await call('arCredit', E2, { reqId: rid(), inv: 'invD1', mode: 'full', reason: 'x' })).reason, 'foreign-br');
     assert.equal((await call('arCredit', E1, { reqId: rid(), inv: 'invD1', mode: 'full', reason: '' })).reason, 'bad-reason');
     // 2 כוסות מתוך 12, עם החזרה למלאי
     const c1 = await ok(call('arCredit', E1, { reqId: rid(), inv: 'invD1', mode: 'lines', lines: [{ i: 1, q: 2 }], restock: true, reason: 'שבורות' }));
     assert.equal(c1.gross, 1475); // 2×6.25 = 12.50 + 18% = 14.75
-    assert.equal((await get(`b/${A}/prod/pB`)).q.br1, q0 + 2);
+    assert.equal(avl(await get(`b/${A}/prod/pB`), 'br1'), q0 + 2);
     const cr = await get(`b/${A}/ardoc/${c1.id}`);
     assert.equal(cr.ref, 'invD1'); assert.deepEqual(cr.li, [{ i: 1, q: 2 }]); assert.equal(cr.rs, true);
     assert.equal((await get(`b/${A}/ardoc/invD1`)).open, inv.gross - 1475);
     // יותר מהכמות שנשארה – נדחה; בלי החזרה למלאי – המלאי לא זז
     assert.equal((await call('arCredit', E1, { reqId: rid(), inv: 'invD1', mode: 'lines', lines: [{ i: 1, q: 11 }], reason: 'x' })).reason, 'too-much');
     await ok(call('arCredit', MGR, { reqId: rid(), inv: 'invD1', mode: 'lines', lines: [{ i: 1, q: 1 }], reason: 'x' }));
-    assert.equal((await get(`b/${A}/prod/pB`)).q.br1, q0 + 2);
+    assert.equal(avl(await get(`b/${A}/prod/pB`), 'br1'), q0 + 2);
     // סכום
     const c3 = await ok(call('arCredit', MGR, { reqId: rid(), inv: 'invD1', mode: 'amt', amt: 10, reason: 'הנחה בדיעבד' }));
     assert.equal(c3.gross, 1000);

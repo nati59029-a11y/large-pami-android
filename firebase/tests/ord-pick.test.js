@@ -62,7 +62,8 @@ async function mk(items, extra) {
   await prep((d) => d.doc(`b/${A}/ord/${r.result.id}`).update({ status: 'work' }));
   return r.result.id;
 }
-const q = async (pid, br) => (await get(`b/${A}/prod/${pid}`)).q[br];
+// 2.12.2026 (מלאי שמור): הזמין = q פחות השמור (r) – שווה ל-q של המודל הקודם
+const q = async (pid, br) => { const p = await get(`b/${A}/prod/${pid}`); return Math.round(((p.q && p.q[br]) || 0) * 1000 - ((p.r && p.r[br]) || 0) * 1000) / 1000; };
 const keep = (o) => o.items.map((x) => Object.assign({ pid: x.pid, qty: x.qty, price: x.price }, x.from ? { from: x.from } : {}));
 
 describe('ליקוט – יש / להוריד / להזמין, סכום ומלאי (קריטריון ההצלחה)', () => {
