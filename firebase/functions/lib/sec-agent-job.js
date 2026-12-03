@@ -221,11 +221,28 @@ function noAuto(cards, data) {
 }
 
 // בדיקות טריות (לפני כל סבב). '' = אפשר להמשיך
+// 3.12.2026 (שלב 8): עובד שמשימה שלו רצה ברקע – staff/{uid} עם active === true (כמו requireStaff), "גיטי לעובדים" + agent דלוקים, הסכמה בנוסח הנוכחי. null = לעצור
+async function staffNow(db, uid, cfg, env) {
+  const STF = require('./sec-agent-staff');
+  const s = await db.doc('staff/' + uid).get();
+  if (!s.exists || s.get('active') !== true) return null;
+  const who = { uid, role: 'employee', staff: s, biz: (env.scope && env.scope.biz) || {} };
+  const me = cfg.stc && cfg.stc[uid];
+  if (!STF.staffOn(cfg, who) || !me || me.cv !== STF.CONSENT_VER) return null;
+  return STF.staffOf(who);
+}
 async function checkNow(db, j, env) {
   const C = env.C;
   const [ms, ad, ws, us, cp] = await Promise.all([db.doc('sec_cfg/main').get(), db.doc('admins/' + j.uid).get(), db.doc('sec_cfg/wa').get(), db.doc('sec_cfg/use').get(), db.doc('sec_cfg/cap').get()]);
   const cfg = C.cfgOf(ms, env.bizId);
   if (!AG.agentOn(cfg, j.uid)) return { why: 'flag' };
+  if (!ad.exists) { // 3.12.2026 (שלב 8): עובד – עובד פעיל (רשומה טרייה), המתג דלוק, הסכמה של עובד; הכלים – STAFF של עכשיו
+    const sw = await staffNow(db, j.uid, cfg, env);
+    if (!sw) return { why: 'user' };
+    if (ws.exists && ws.get('stop') && ws.get('stop').on === true) return { why: 'stop' };
+    if (C.usageOf(us, C.capOf(cp), env.now()).saving) return { why: 'cap' };
+    return { why: '', cfg, me: {}, ad: null, sw };
+  }
   const me = cfg.mgr[j.uid] && typeof cfg.mgr[j.uid] === 'object' ? cfg.mgr[j.uid] : {};
   if (!ad.exists || me.cv !== C.CONSENT_VER || (cfg.mode === 'main' && cfg.mainUid !== j.uid)) return { why: 'user' };
   if (ws.exists && ws.get('stop') && ws.get('stop').on === true) return { why: 'stop' };
@@ -308,20 +325,21 @@ async function runClaimed(db, id, env, ref, c) {
   if ((+j.spent || 0) >= (+j.budget || 0)) return stopJob(db, ref, id, lk, 'budget', j, env, chk.me);
   const C = env.C, { cfg, me, ad } = chk;
   const uid = j.uid;
-  const brLimited = Array.isArray(ad.get('br'));
-  const payOn = cfg.pay[uid] === true && !brLimited;
+  const sw0 = chk.sw || null; // 3.12.2026 (שלב 8): משימה של עובד
+  const brLimited = sw0 ? true : Array.isArray(ad.get('br'));
+  const payOn = !sw0 && cfg.pay[uid] === true && !brLimited;
   const feat = (env.scope && env.scope.biz && env.scope.biz.features) || {};
   let third = j.third === true;
   const T3 = third3();
   // הכלים: החיתוך של מה שהיה מותר בהגשה (tools0) עם מה שמותר עכשיו – אף פעם לא יותר ממה שהיה בהגשה
-  const toolsOf = (cf, a, mine) => {
-    const now0 = env.toolsFor('app', { pay: cf.pay[uid] === true && !Array.isArray(a.get('br')), emp: cf.emp === true, brLimited: Array.isArray(a.get('br')), sens: false, notes: false, pend: false, mail: false, agent: true, feat });
+  const toolsOf = (cf, a, mine, sw) => {
+    const now0 = sw ? env.toolsFor('app', { agent: true, feat, staff: sw }) : env.toolsFor('app', { pay: cf.pay[uid] === true && !Array.isArray(a.get('br')), emp: cf.emp === true, brLimited: Array.isArray(a.get('br')), sens: false, notes: false, pend: false, mail: false, agent: true, feat });
     const deny0 = bgDeny();
     const t0 = new Set(Array.isArray(j.tools0) ? j.tools0 : []);
     return withP(now0.filter((n) => t0.has(n) && !deny0.has(n) && !(mine.third && BLOCK3.includes(n))), now0.agentP);
   };
   const st3 = { third };
-  let tools = toolsOf(cfg, ad, st3);
+  let tools = toolsOf(cfg, ad, st3, sw0);
   // נתוני כספים – רק מהמראה בענן (אין מכשיר ברקע), כמו בשיחה
   let fin = null, mirrorAt = 0, pay = null;
   if (!brLimited && cfg.mirror) {
@@ -343,11 +361,12 @@ async function runClaimed(db, id, env, ref, c) {
   const ctx = { now, fin, finFrom: fin ? 'mirror' : '', mirrorAt, finOff: !cfg.mirror, pay, threshold: cfg.cfTh, nr: cfg.nr, uid, we: me.we === 'accept' ? 'accept' : 'warn', cards, notes: null, feat,
     grpOn: GRP.grpOn({ prefix: env.scope ? env.scope.prefix : '', biz: env.scope ? env.scope.biz : null }), who: { uid, bizId: env.bizId, superadmin: false }, userText: j.goal, mailOn: false, mailSeen: new Set(), mailNew: [],
     attNew, attFiles, attSeen: new Set(), brLimited, agent: true, results, mem: null, bg: true };
+  if (sw0) Object.assign(ctx, { staff: sw0, brLimited: false, fin: null, pay: null, grpOn: false }); // 3.12.2026 (שלב 8): עובד – runTool בודק שוב מול STAFF
   ctx.noFeature = async () => ({ error: 'not-available', note: 'ברקע אין בקשות לנתי.' });
   ctx.web = { use: webUse, sx, room: (mc) => webUse.mc + mc <= room, left: () => env.left() };
   const pol = ST.policyOf(j.goal);
   const think = AG.limitsOf(true, 'fast').think;
-  const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: C.dayKey(now), q: j.goal, pol, finNote: brLimited ? 'למנהל הזה יש הגבלת סניפים, ולכן אין נתוני כספים.' : fin ? 'מהמראה בענן, נכון ל-' + ST.fmtAt(mirrorAt) : 'אין נתוני כספים', mr: [], agent: true, prod: tools.includes('getProducts'), mail: false }) + '\n' + JOB_SYS;
+  const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: C.dayKey(now), q: j.goal, pol, finNote: brLimited ? 'למנהל הזה יש הגבלת סניפים, ולכן אין נתוני כספים.' : fin ? 'מהמראה בענן, נכון ל-' + ST.fmtAt(mirrorAt) : 'אין נתוני כספים', mr: [], agent: true, prod: tools.includes('getProducts'), mail: false, staff: !!sw0 }) + '\n' + JOB_SYS;
   const turns = [{ role: 'u', text: header(j) }];
   let spent = +j.spent || 0;
   const budget = +j.budget || 0;
@@ -359,7 +378,8 @@ async function runClaimed(db, id, env, ref, c) {
     if (round > 0) {
       const ck = await checkNow(db, j, env);
       if (ck.why) return stopJob(db, ref, id, lk, ck.why, Object.assign({}, j, { notes }), env, ck.me || me);
-      tools = toolsOf(ck.cfg, ck.ad, st3); // הרשאות טריות גם בתוך הריצה
+      tools = toolsOf(ck.cfg, ck.ad, st3, ck.sw); // הרשאות טריות גם בתוך הריצה (עובד – STAFF של עכשיו)
+      if (ck.sw) ctx.staff = ck.sw;
     }
     const decls = ST.declsOf(tools, { agent: true });
     let inEst = IN_MIN;
