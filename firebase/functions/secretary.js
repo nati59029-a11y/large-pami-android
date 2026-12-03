@@ -914,6 +914,7 @@ async function secChat(request) {
     Object.assign(ctx, { who: { uid: who.uid, bizId: who.bizId, superadmin: who.superadmin === true }, userText: text, mailOn, mailSeen: new Set(), mailNew });
     Object.assign(ctx, { attNew, attFiles, attSeen: new Set(), brLimited }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
     ctx.agent = agent; // 2.12.2026 (גיטי כסוכנת, שלב 2): מודולי הסוכנת (lib/sec-agent-tools.js) בודקים שוב את הדגל בהפעלה
+    if (agent) ctx.results = results; // 2.12.2026 (שלב 4, makeDocument): מספרים במסמך נבדקים מול תוצאות הכלים בתור הזה (אותו מערך – מתעדכן בלולאה)
     if (agent) ctx.mem = await MEM.load(db, who.uid).catch((e) => { logger.warn('secChat: memory load failed', { code: e && e.code }); return null; }); // 2.12.2026 (שלב 5): קריאה אחת של sec_mem/{uid}; כבוי – אין קריאה
     ctx.noFeature = async (what) => {
       await pRef.set({ pq: (what || text).slice(0, SS.TXT_MAX), pqT: now, pqUntil: now + SS.PEND_KEEP });

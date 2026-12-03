@@ -180,6 +180,45 @@ describe('proposeMemory לא כותב; הנחיה ושמירה מראש לפי �
   });
 });
 
+describe('חלק ב\' (חיבור): דרך secChat', () => {
+  beforeEach(() => seed({ agentUids: [M1] }));
+  it('proposeMemory מוצע רק כשהדגל דלוק; הכרטיס חוזר בתשובה ובהודעה, שום דבר לא נשמר עד "אשר"; "אשר" עם mid + id שומר פריט אחד', async () => {
+    let i = 0;
+    GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeMemory', args: { text: 'הספק של הקמח הוא טוחנות הצפון' } }] } : { text: 'אשרו בכרטיס.' });
+    const r = await chat(M1, 'תזכרי שהספק של הקמח הוא טוחנות הצפון');
+    assert.ok(r.offered.includes('proposeMemory')); assert.deepEqual(r.tools, ['proposeMemory']);
+    const c = r.cards.find((x) => x.k === 'mem');
+    assert.ok(c && /^mm[0-9a-f]{16}$/.test(c.id) && c.text === 'הספק של הקמח הוא טוחנות הצפון', JSON.stringify(r.cards));
+    assert.equal(await get(`b/${A}/sec_mem/${M1}`), null, 'לא נשמר לפני אישור');
+    const decl = (secReqs()[0].body.tools[0].functionDeclarations || []).map((d) => d.name);
+    assert.ok(decl.includes('proposeMemory')); assert.ok(secReqs()[0].body.systemInstruction.parts[0].text.includes('17. זיכרון'));
+    assert.ok((await fn('secPrefs', M1, { op: 'memAdd', mid: r.id, id: c.id })).ok);
+    assert.ok((await fn('secPrefs', M1, { op: 'memAdd', mid: r.id, id: c.id })).ok);
+    assert.equal((await get(`b/${A}/sec_mem/${M1}`)).items.length, 1);
+    // מנהל ב' (דגל כבוי): הכלי לא מוצע, ובקשה של המודל נדחית
+    GM.reset(); i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeMemory', args: { text: 'x' } }] } : { text: 'שלום' });
+    const r2 = await chat(M2, 'תזכרי משהו');
+    assert.ok(!r2.offered.includes('proposeMemory')); assert.ok(r2.denied.includes('proposeMemory')); assert.ok(!r2.cards.some((x) => x.k === 'mem'));
+    assert.ok(!secReqs()[0].body.systemInstruction.parts[0].text.includes('17. זיכרון'));
+  });
+  it('makeDocument (שלב 4): מספר שחזר מכלי בתור (calc) לא מסומן "(לא אומת)"; מספר שהמודל המציא – מסומן', async () => {
+    const XLSX = require('../../caspit-extension/src/lib/xlsx.full.min.js');
+    let i = 0;
+    GM.state.sec = () => [{ calls: [{ name: 'calc', args: { expr: '1200+650' } }] },
+      { calls: [{ name: 'makeDocument', args: { kind: 'xlsx', title: 'סיכום', table: { head: ['פריט', 'סכום'], rows: [['מחושב', { num: 1850 }], ['מומצא', { num: 4321 }]] } } }] },
+      { text: 'הכנתי.' }][Math.min(i++, 2)];
+    const r = await chat(M1, 'תחשבי 1200 ועוד 650 ותכיני טבלה באקסל');
+    assert.deepEqual(r.tools, ['calc', 'makeDocument'], JSON.stringify(r.tools));
+    const atts = []; await prep(async (d) => { (await d.collection(`b/${A}/sec_att`).get()).forEach((x) => atts.push(x.data())); });
+    assert.equal(atts.length, 1);
+    const wb = XLSX.read(Buffer.from(atts[0].data.toUint8Array ? atts[0].data.toUint8Array() : atts[0].data), { type: 'buffer' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const all = Object.keys(ws).filter((k) => k[0] !== '!').map((k) => ws[k]);
+    assert.ok(all.some((c) => c.t === 'n' && c.v === 1850), 'המספר מ-calc נשאר מספר, בלי סימון');
+    assert.ok(all.some((c) => c.t === 's' && c.v === '4321 (לא אומת)'), 'המספר המומצא מסומן');
+  });
+});
+
 describe('סיכום יומי (secRemind)', () => {
   const NOW = Date.parse('2026-12-02T08:00:00Z'), DAY = '2026-12-01', T0 = Date.parse('2026-12-01T09:00:00Z');
   async function chats() {
