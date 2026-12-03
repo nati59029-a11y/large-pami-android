@@ -380,6 +380,7 @@ function cardH(c,mid){if(c.loc)return cxCardH(c,mid);if(X.done[c.id]||c.st)retur
  if(c.k==='mem')return window.__secMem?window.__secMem.cardH(c,mid):'';/* 2.12.2026 (גיטי, שלב 5): כרטיס "לזכור?" – sec-agent.js (המצב בשדה mst, לא st) */
  if(c.k==='tkp')return tpCardH(c,mid);
  if(MLK.includes(c.k))return mcCardH(c,mid);/* 29.11.2026: כרטיסי מייל (גיטי ↔ מייל). סוג לא מוכר – '' (גם בגרסה ישנה) */
+ if(c.k==='act')return window.__secAct?window.__secAct.cardH(c,mid):'';/* 3.12.2026 (גיטי, שלב 7): כרטיס פעולה – sec-agent-act.js (המצב בשדה ast, לא st) */
  if(c.k==='route')return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${esc(c.id)}"><b>כלל ניתוב</b><p style="margin:4px 0">${esc(rtL(c))}</p><div class="secrow"><button class="chip" data-a="secRtOk" data-mid="${esc(mid||'')}" data-id="${esc(c.id)}">אשר</button><button class="chip" data-a="secRtNo" data-mid="${esc(mid||'')}" data-id="${esc(c.id)}">בטל</button></div></div>`;
  if(c.k==='fact'){const cf=(c.conflict||[]).map(x=>`<li>${esc(x.text)}</li>`).join('');
   return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${esc(c.id)}"><b>לשמור במידע על העסק?</b>${c.pub?'<small class="note" style="display:block">יישמר כמידע לפונים מבחוץ (המזכירה תוכל לכתוב אותו בתשובות)</small>':''}<p style="margin:4px 0">${esc(c.text)}${c.exp?` <span class="sectags">עד ${esc(dShort(c.exp))}</span>`:''}</p>
@@ -2500,3 +2501,4 @@ if(typeof window.goBack==='function'){const g0=window.goBack;window.goBack=funct
 {const v0=V.sec;if(typeof v0==='function')V.sec=function(){const r=v0.apply(this,arguments);try{if(X.set||X.mrv)Promise.resolve().then(()=>{const b=document.getElementById('bk');if(b&&cur().v==='sec'&&(X.set||X.mrv))b.style.display=''})}catch(e){}return r}}
 {const s=document.createElement('script');s.src='sec-agent.js';document.head.appendChild(s)}/* 2.12.2026 (גיטי, שלב 5): זיכרון – כרטיס "לזכור?" ו"מה גיטי זוכרת" (sec-agent.js, אחרי window.__sec) */
 })();
+{const s=document.createElement('script');s.src='sec-agent-act.js';document.head.appendChild(s)}/* 3.12.2026 (גיטי, שלב 7): פעולות בכרטיס – "פתח טופס" לטופס הקיים (sec-agent-act.js, אחרי window.__sec) */
