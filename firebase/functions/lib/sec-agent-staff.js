@@ -113,13 +113,8 @@ const dsOk = (id, s) => !!s && Array.isArray(s.ds) && s.ds.includes(id);
 // toolsFor: החיתוך של STAFF עם מה שמוצע היום (base – הרשימה של מנהל בלי הגבלות אישיות: בלי שכר, מידע רגיש, הערות, מייל ובקשה ממתינה)
 const baseOpts = (p) => ({ pay: false, emp: false, brLimited: false, sens: false, notes: false, pend: false, mail: false, agent: p.agent === true, feat: p.feat || {} });
 const cut = (L, s) => L.filter((n) => toolOk(n, s));
-// sec-agent-tools.js: כל מודול עטוף – namesFor ו-run בודקים שוב את STAFF כשהתור הוא של עובד (p.staff / ctx.staff). מנהל – בדיוק המודול המקורי
-function wrap(mods) {
-  return mods.map((m) => Object.assign({}, m, {
-    namesFor: (p) => { const L = m.namesFor(p); return p && p.staff ? L.filter((n) => toolOk(n, p.staff)) : L; },
-    run: (name, a, ctx) => (ctx && ctx.staff && !toolOk(name, ctx.staff) ? { error: 'not-available', note: 'הכלי לא זמין' } : m.run(name, a, ctx)),
-  }));
-}
+// הבדיקה החוזרת בביצוע: sec-tools.js runTool (לפני כל כלי – כולל מודולי הסוכנת, שמופעלים רק דרכו), ובמקורות – sec-agent-data.js allowed().
+// (לא עוטפים את המודולים ב-sec-agent-tools.js: הבדיקות הקיימות של שלב 7 בודקות שהמודול ברשימה הוא אותו אובייקט.)
 // sec-agent-data.js: סינון "רק שלו" / סניפים על הרשומה הגולמית (לפני המיפוי). null = בלי סינון (מנהל, או עובד עם הרשאת "של כולם")
 function rowOk(id, s) {
   if (!s) return null;
@@ -175,5 +170,5 @@ async function useOf(db, month, capCents) {
 
 module.exports = {
   STAFF, ACT_ON, RATE, CONSENT, CONSENT_VER, PROMPT_STAFF, NOT_STAFF,
-  cfgFields, staffOn, staffOf, actionsOf, toolOk, dsOk, baseOpts, cut, wrap, rowOk, opsFor, gate, stateOf, useAdd, useOf,
+  cfgFields, staffOn, staffOf, actionsOf, toolOk, dsOk, baseOpts, cut, rowOk, opsFor, gate, stateOf, useAdd, useOf,
 };
