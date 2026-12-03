@@ -196,20 +196,25 @@ async function kick(c,mid){let r=null;try{r=await fnCall('secPrefs',{op:'actAuto
  allAct(c.id).forEach(x=>{x.ast='cl'});openFor(c,mid,true);if(!Q.open||Q.open.id!==c.id){endOpen(c.id);if(!doneL()[c.id]&&!Q.self[c.id])toManual(c.id,'')}}
 
 /* ---------- 4. שלב 7ב: "לבד" בתור בענן – קליטה אוטומטית ל-S.tx ---------- */
-const GQ=root.__secActQ={st:{},b:0,at:-1e9,again:0,busy:{},ms:30000,tm:0,v:''};
+const GQ=root.__secActQ={st:{},b:0,at:-1e9,again:0,busy:{},ms:30000,tm:0,v:'',may:null,pg:0,tried:{},cf:{}};
 const mono=()=>{try{return performance.now()}catch(e){return Date.now()}};/* שעון מונוטוני להשהיות – לא מושפע משינוי שעון במכשיר */
 const sy=()=>typeof SY!=='undefined'&&SY?SY:{};
 const GQK=()=>'lp-gactq:'+(sy().bizId||'')+'|'+(sy().uid||'');
 function gqHint(v){try{if(v===undefined)return localStorage.getItem(GQK())==='1';if(v)localStorage.setItem(GQK(),'1');else localStorage.removeItem(GQK())}catch(e){}return false}
-const GL='gactQ';/* פנקס מקומי: רישומים שנקלטו במכשיר הזה (גם אם הרשומה נמחקה אחר כך – לא נקלטת שוב) */
-const gqLed=()=>{try{return JSON.parse(localStorage.getItem(GL)||'{}')||{}}catch(e){return {}}};
-const gqLedSet=id=>{try{const m=gqLed();m[id]=Date.now();const k=Object.keys(m).sort((a,b)=>m[b]-m[a]).slice(0,300),o={};k.forEach(x=>o[x]=m[x]);localStorage.setItem(GL,JSON.stringify(o))}catch(e){}};
+/* פנקס מקומי: רישומים שנקלטו במכשיר הזה (גם אם הרשומה נמחקה אחר כך – לא נקלטת שוב). תיקון סבב 1: מפתח לפי עסק ומשתמש; המפתח הקודם (gactQ) עדיין נקרא ולא נמחק */
+const GL0='gactQ',GLK=()=>'gactQ:'+(sy().bizId||'')+'|'+(sy().uid||'');
+const gqRd=k=>{try{return JSON.parse(localStorage.getItem(k)||'{}')||{}}catch(e){return {}}};
+const gqLed=()=>Object.assign({},gqRd(GL0),gqRd(GLK()));
+const gqLedSet=id=>{try{const m=gqRd(GLK());m[id]=Date.now();const k=Object.keys(m).sort((a,b)=>m[b]-m[a]).slice(0,300),o={};k.forEach(x=>o[x]=m[x]);localStorage.setItem(GLK(),JSON.stringify(o))}catch(e){}};
+/* תיקון סבב 1, ליקוי 6: סוג המכשיר – and (אפליקציית Android) / web. מחשב / דפדפן לא קולט כשלמנהל יש Android פעיל (השרת מחליט: may) */
+const GK=()=>{try{return typeof isNat==='function'&&isNat()?'and':'web'}catch(e){return 'web'}};
 const hasTx=id=>typeof S!=='undefined'&&S&&Array.isArray(S.tx)&&S.tx.some(t=>t&&t.id===id);
 const gqOk=()=>{try{const b=sy().biz;return typeof S!=='undefined'&&!!S&&Array.isArray(S.tx)&&!!sy().uid&&typeof isA==='function'&&isA()&&!(typeof isW==='function'&&isW())&&!!(b&&b.features&&b.features.secretary===true)&&(typeof bzF!=='function'||bzF('secretary'))}catch(e){return false}};
-const QWHY={sup:'הספק לא נמצא בדיוק באפליקציה',cat:'הקטגוריה לא נמצאה או שחסר ספק',req:'חסר פרט חובה בטופס (למשל מספר חשבונית או סניף)',form:'הטופס הקיים לא אישר את הפרטים',dup:'נראה שהרישום כבר קיים',aw:'יש תשלום שממתין לחשבונית מהספק הזה',act:'פעולה לא מוכרת',other:'חסר פרט'};
+const QWHY={sup:'הספק לא נמצא בדיוק באפליקציה',cat:'הקטגוריה לא נמצאה או שחסר ספק',req:'חסר פרט חובה בטופס (למשל מספר חשבונית או סניף)',form:'הטופס הקיים לא אישר את הפרטים',dup:'נראה שהרישום כבר קיים',aw:'יש תשלום שממתין לחשבונית מהספק הזה',act:'פעולה לא מוכרת',credit:'זיכוי (סכום שלילי) נרשם רק בטופס – כדי לבדוק התאמה לחשבונית',rel:'מכשיר אחר התחיל לקלוט את הרישום ולא סיים. בדקו ברשימה שם לפני שמשלימים, כדי שלא יירשם פעמיים',other:'חסר פרט'};
 /* בניית הרשומה בדיוק כמו "שמור" בטופס הקיים (FRM.addsave), בלי להציג טופס. { t } | { err, why } | { wait } (טופס פתוח – מנסים שוב אחר כך) */
 function gqBuild(x){const def=ACTIONS[x&&x.a],f=x&&x.f||{};
  if(!def||!['exp','inc'].includes(def.id)||!Number.isSafeInteger(f.amt))return {err:1,why:'act'};
+ if(f.amt<0)return {err:1,why:'credit'};/* תיקון סבב 1 (הערה 3): זיכוי עובר בטופס – שם רצה התאמת הזיכוי לחשבונית (crChk) */
  if(typeof readTx!=='function'||typeof detHtml!=='function'||typeof fd!=='function')return {err:1,why:'form'};
  if(sheetA()||dlgOpen())return {wait:1};
  const type=def.id;let c=null,sub=null;
@@ -217,6 +222,7 @@ function gqBuild(x){const def=ACTIONS[x&&x.a],f=x&&x.f||{};
  if(type==='exp'&&f.sup){const L=S.subs.filter(z=>!z.off&&norm(z.name)===norm(f.sup)&&cat(z.cat)&&cat(z.cat).kind==='exp');if(L.length!==1)return {err:1,why:'sup'};c=cat(L[0].cat);sub=L[0].id}
  else if(f.cat){const L=catsOf(type).filter(z=>norm(z.name)===norm(f.cat));if(L.length!==1)return {err:1,why:'cat'};c=L[0];if(f.sub){const s2=subsOf(c.id).filter(z=>norm(z.name)===norm(f.sub));if(s2.length!==1)return {err:1,why:'cat'};sub=s2[0].id}}
  if(!c||c.kind!==type||(!sub&&c.beh!=='free'))return {err:1,why:'cat'};
+ if(c.beh==='emp')return {err:1,why:'form'};/* משכורת – רק בטופס (חודש משכורת, אמצעי תשלום, תלושים) */
  const form=document.createElement('form');form.dataset.f='addsave';
  try{A={step:'det',type,cat:c.id,sub};form.innerHTML=detHtml(c,null)}catch(e){return {err:1,why:'form'}}finally{A=null}
  /* מילוי כמו בטופס: ערך + פעולת השינוי הקיימת של השדה (CHG – למשל תאריך מעדכן את חודש התשלום) */
@@ -227,19 +233,21 @@ function gqBuild(x){const def=ACTIONS[x&&x.a],f=x&&x.f||{};
  if(!form.checkValidity())return {err:1,why:'req'};/* שדה חובה ריק – כמו שהדפדפן חוסם "שמור" */
  const r=readTx(fd(form),c,sub,null);
  if(!r||r.errs||!r.t||r.ccl||r.t.x)return {err:1,why:'form'};
+ if(r.t.kind==='credit')return {err:1,why:'credit'};
  if(c.kind==='exp'){let mm=[];try{mm=dupMsg(dupOf(dupT(r.t)))}catch(e){}if(mm&&mm.length)return {err:1,why:'dup'}}
  if((c.beh==='sup'||c.beh==='fixed')&&r.t.kind==='inv'&&!r.t.dn&&!(r.t.pays||[]).length&&r.t.sub&&typeof awFor==='function'&&awFor(r.t.sub).length)return {err:1,why:'aw'};
  r.t.id=x.id;/* המזהה הקבוע של הכרטיס – אותו רישום לא נכנס פעמיים */
  return {t:r.t}}
 const gqSet=(id,o)=>{GQ.st[id]=Object.assign({},GQ.st[id]||{id},o)};
 async function gqFin(id){try{await fnCall('secPrefs',{op:'actFin',id,dev:dev(),tid:id});gqSet(id,{st:'ok',mine:true,tid:id});return true}catch(e){return false}}
-async function gqMan(id,why){try{await fnCall('secPrefs',{op:'actMan',id,dev:dev(),why})}catch(e){}gqSet(id,{st:'man',why});allAct(id).forEach(c=>{c.auto=false})}
+async function gqMan(id,why){if(GQ.may!==true)return;/* רק המכשיר שקולט (הערה 4) */try{await fnCall('secPrefs',{op:'actMan',id,dev:dev(),why})}catch(e){}gqSet(id,{st:'man',why});allAct(id).forEach(c=>{c.auto=false})}
 /* רישום אחד: 'in' נקלט עכשיו | 'man' עבר להשלמה | '' לא עכשיו */
 async function gqOne(x){const id=x.id;
  if(hasTx(id)||gqLed()[id]){await gqFin(id);return ''}
+ if(GQ.may!==true)return '';/* ליקוי 6: לא המכשיר שקולט – לא נוגעים */
  const b=gqBuild(x);if(b.wait)return '';if(b.err){await gqMan(id,b.why);return 'man'}
- let c=null;try{c=await fnCall('secPrefs',{op:'actClaim',id,dev:dev()})}catch(e){return ''}
- if(!c||c.claimed!==true){if(c&&c.already)gqSet(id,{st:'ok',mine:!!c.mine});else if(c&&c.taken)gqSet(id,{st:'cl',mine:false});else if(c&&c.st)gqSet(id,{st:c.st});return ''}
+ let c=null;try{c=await fnCall('secPrefs',{op:'actClaim',id,dev:dev(),k:GK()})}catch(e){return ''}
+ if(!c||c.claimed!==true){if(c&&c.home){GQ.may=false;return ''}if(c&&c.already)gqSet(id,{st:'ok',mine:!!c.mine});else if(c&&c.taken)gqSet(id,{st:'cl',mine:false});else if(c&&c.st)gqSet(id,{st:c.st,why:c.why||''});return c&&c.why==='rel'?'man':''}
  if(hasTx(id)||gqLed()[id]){await gqFin(id);return ''}
  const b2=gqBuild(c.item||x);if(b2.wait)return '';/* נתפס כאן – יושלם בפעם הבאה (cl של המכשיר הזה) */
  if(b2.err){await gqMan(id,b2.why);return 'man'}
@@ -247,14 +255,20 @@ async function gqOne(x){const id=x.id;
  await gqFin(id);/* כישלון – בפעם הבאה הרישום כבר כאן, ורק הסימון נשלח שוב */
  return 'in'}
 async function gqRun(){if(!gqOk())return;if(GQ.b){GQ.again=1;return}GQ.b=1;GQ.at=mono();let n=0,m=0,L=[];
- try{const r=await fnCall('secPrefs',{op:'actQ',dev:dev()});L=r&&Array.isArray(r.items)?r.items:[];
-  gqHint(!!(r&&r.on===true)||L.length>0);L.forEach(x=>{if(x&&typeof x.id==='string')GQ.st[x.id]=x});
+ try{const ids=gqIds(),pg=!GQ.pg;/* purge – פעם אחת בכל פתיחה */
+  const r=await fnCall('secPrefs',{op:'actQ',dev:dev(),k:GK(),...(ids.length?{ids}:{}),...(pg?{purge:true}:{})});if(pg)GQ.pg=1;
+  L=r&&Array.isArray(r.items)?r.items:[];GQ.may=!!(r&&r.may===true);
+  gqHint(!!(r&&r.on===true)||L.length>0);L.concat(r&&Array.isArray(r.known)?r.known:[]).forEach(x=>{if(x&&typeof x.id==='string')GQ.st[x.id]=x});
+  (r&&Array.isArray(r.gone)?r.gone:[]).forEach(id=>{if(typeof id==='string'&&!GQ.st[id])GQ.st[id]={id,st:'gone'}});
   for(const x of L){if(!x||!(x.st==='new'||(x.st==='cl'&&x.mine)))continue;const k=await gqOne(x);if(k==='in')n++;else if(k==='man')m++}}
  catch(e){}finally{GQ.b=0}
  if(n)toast(n===1?'נרשם לבד מגיטי ונכנס לרשימה ✓':'נכנסו '+n+' רישומים של גיטי לרשימה ✓');
  if(m)toast('גיטי רשמה, אבל חסר פרט – אפשר להשלים בכרטיס בשיחה עם גיטי');
  if(n||m){try{if(!(typeof typing==='function'&&typing()))rerender()}catch(e){}}else re();
  if(GQ.again){GQ.again=0;setTimeout(gqRun,500)}}
+/* תיקון סבב 1, ליקוי 2: מזהי כרטיסי "לבד" בשיחה שהמצב שלהם עוד לא ידוע במכשיר (עד 40, החדשים קודם) */
+const QFIN=['ok','can','ext','man','gone'];
+function gqIds(){const o=[];try{const M=(X.msgs||[]).concat(X.pc&&X.pc.L||[]);for(let i=M.length-1;i>=0&&o.length<40;i--)(M[i]&&M[i].cards||[]).forEach(c=>{if(c&&c.k==='act'&&c.q===true&&typeof c.id==='string'&&!o.includes(c.id)&&!hasTx(c.id)&&!gqLed()[c.id]&&!(GQ.st[c.id]&&QFIN.includes(GQ.st[c.id].st))&&!QFIN.includes(c.qst)&&o.length<40)o.push(c.id)})}catch(e){}return o}
 /* מתי: force – תשובה חדשה של גיטי / כרטיס חדש; אחרת רק עם הרמז, ולא יותר מפעם ב-5 שניות */
 function gqKick(force){if(!force&&!gqHint())return;if(!force&&mono()-GQ.at<5000)return;if(!gqOk())return;gqRun()}
 function gqSoon(ms){if(GQ.tm)return;GQ.tm=setTimeout(()=>{GQ.tm=0;const d=mono()-GQ.at;if(d<2000)return gqSoon(2000-d);gqKick(1)},ms||600)}/* טיימר אחד בכל פעם (רינדור חוזר לא דוחה אותו); גם בכפייה – לא יותר מפעם בשתי שניות */
@@ -269,26 +283,36 @@ root.addEventListener('online',()=>gqKick(0));
 {const r0=root.render;if(typeof r0==='function')root.render=function(){const r=r0.apply(this,arguments);try{let v='';try{v=cur().v}catch(e){}
  const J=root.__secJobS;if(J&&J.list&&J.list.on===true&&!gqHint())gqHint(1);
  if(v!==GQ.v){GQ.v=v;gqKick(0)}}catch(e){}return r}}
-/* הכרטיס בשיחה */
-function qCardH(c,mid,def,sh){const id=esc(c.id||''),m=esc(mid||''),x=GQ.st[c.id],here=hasTx(c.id)||!!gqLed()[c.id];
+/* הכרטיס בשיחה. המצב: נקלט כאן ← ידוע מהשרת (GQ.st) ← נשמר בכרטיס (qst, תיקון סבב 1 ליקוי 2) ← לא ידוע */
+function qCardH(c,mid,def,sh){const id=esc(c.id||''),m=esc(mid||''),here=hasTx(c.id)||!!gqLed()[c.id];
+ let x=GQ.st[c.id];if((!x||x.st==='gone')&&QFIN.includes(c.qst))x={id:c.id,st:c.qst,why:c.qwhy||''};
  const st=here?'in':x?x.st:'',busy=GQ.busy[c.id]?' disabled':'',lst=def.id==='inc'?'ההכנסות':'ההוצאות';
- if(!gqHint())gqHint(1);if(!here&&(!x||x.st==='new'))gqSoon(600);
- const und=`<div class="secrow"><button class="chip" style="min-height:44px" data-a="secQUndo" data-id="${id}"${busy}>בטל רישום</button></div>`;
+ if(!gqHint())gqHint(1);
+ /* קליטה מיד רק לתשובה חדשה (10 דקות), ופעם אחת לכרטיס – כרטיס ישן לא מפעיל לולאת קריאות; הוא מתעדכן עם הבדיקה הרגילה */
+ if(!here&&(!x||x.st==='new')&&!GQ.tried[c.id]){const mm=msgOf(mid);if(mm&&Date.now()-(mm.t||0)<10*60000){GQ.tried[c.id]=1;gqSoon(600)}}
+ const und=(cf)=>`<div class="secrow"><button class="chip" style="min-height:44px" data-a="secQUndo" data-id="${id}"${cf?' data-cf="1"':''}${busy}>${cf&&GQ.cf[c.id]?'לחצו שוב לביטול':'בטל רישום'}</button></div>`;
  const box=(b,p,extra,ds)=>`<div class="card${ds?' secdone':''}" style="margin:6px 0 0;padding:8px" data-card="${id}" data-q="${esc(st||'new')}"><b>${b}</b> <small class="note">${esc(def.label)}</small>${sh}${p?`<p class="note" style="margin:4px 0">${p}</p>`:''}${extra||''}</div>`;
- if(st==='in'||(st==='ok'&&x&&x.mine))return box('נרשם לבד ✓','נכנס לרשימת '+lst+'. "בטל רישום" פותח את הרשומה עם כפתור המחיקה.',und,1);
- if(st==='ok'||st==='cl')return box('נרשם לבד ✓','נקלט ברשימה במכשיר אחר שלך.',und,1);
+ if(st==='in'||(st==='ok'&&x&&x.mine))return box('נרשם לבד ✓','נכנס לרשימת '+lst+'. "בטל רישום" פותח את הרשומה עם כפתור המחיקה.',und(),1);
+ if(st==='ok')return box('נרשם לבד ✓','נקלט ברשימה במכשיר אחר שלך.',und(),1);
+ if(st==='cl'&&x&&x.stale)return box('תקוע – לא אושר שנקלט','מכשיר אחר שלך התחיל לקלוט את הרישום לפני יותר מ-24 שעות ולא סיים. בדקו ברשימת '+lst+' שם. אם הוא לא שם – אפשר לבטל.',und(1));
+ if(st==='cl'&&!(x&&x.mine))return box('בטיפול במכשיר אחר','עוד לא אושר שנקלט ברשימה. אם המכשיר האחר לא יסיים תוך 24 שעות – אפשר יהיה לבטל או להשלים.','',0);
  if(st==='can')return box('בוטל','הרישום בוטל ולא נכנס לרשימה.','',1);
  if(st==='ext')return box('בוצע ✓','נשמר בטופס.','',1);
  if(st==='man')return box('נרשם – חסר פרט',esc(QWHY[x.why]||QWHY.other)+'. פתחו את הטופס, השלימו ושמרו – או בטלו.',`<div class="secrow"><button class="chip" style="min-height:44px" data-a="secActGo" data-id="${id}" data-mid="${m}"${busy}>פתח טופס</button><button class="chip" style="min-height:44px" data-a="secQUndo" data-id="${id}"${busy}>בטל</button></div>`);
- return box('נרשם לבד ✓','נכנס לרשימת '+lst+' באפליקציה…',und,1)}
+ if(st==='new'&&GQ.may===false)return box('נרשם לבד ✓','ייקלט ברשימת '+lst+' באפליקציה בטלפון Android שלך, כשהיא תיפתח.',und(),1);
+ if(st==='gone'||(!st&&!(GQ.tried[c.id])))return box('נרשם לבד','לפרטים ראו את רשימת '+lst+'.',und(),1);
+ return box('נרשם לבד ✓','נכנס לרשימת '+lst+' באפליקציה…',und(),1)}
 /* "בטל רישום": נקלט במכשיר הזה → פרטי הרשומה עם המחיקה הקיימת; לא נקלט → ביטול בשרת (אם בינתיים נקלט – אותו דבר) */
 ACT.secQUndo=async el=>{const id=el.dataset.id;if(!id||GQ.busy[id])return;
  if(hasTx(id)){try{txDlg(id)}catch(e){toast(msg(e))}return}
+ if(el.dataset.cf==='1'&&!GQ.cf[id]){GQ.cf[id]=1;re();return toast('מכשיר אחר התחיל לקלוט את הרישום. אם הוא כבר ברשימה שם – מחקו אותו שם. לביטול כאן לחצו שוב.')}
  GQ.busy[id]=1;re();
  try{const r=await fnCall('secPrefs',{op:'actCancel',id,dev:dev()});
   if(r&&r.cancelled){gqSet(id,{st:'can'});toast('הרישום בוטל – לא נכנס לרשימה')}
   else if(r&&r.absorbing){toast(r.mine?'הרישום נכנס לרשימה ממש עכשיו – לחצו שוב כדי לפתוח ולמחוק':'הרישום נקלט עכשיו במכשיר אחר שלך – מחקו אותו שם');gqSoon(300)}
   else if(r&&r.absorbed){gqSet(id,{st:r.st||'ok',mine:!!r.mine});if(hasTx(id))txDlg(id);else toast(r.st==='ext'?'הרישום נשמר בטופס – אפשר למחוק אותו מרשימת ההוצאות וההכנסות':'הרישום נקלט במכשיר אחר שלך – מחקו אותו שם (פתיחת הרשומה ← מחיקה)')}}
  catch(e){toast(msg(e))}finally{delete GQ.busy[id];re()}};
+/* תיקון סבב 1, ליקוי 4: האפליקציה הזו מכירה את התור – secChat מקבל aq:1. בלי זה (APK ישן) השרת חוזר להתנהגות של שלב 7 */
+{const fc=root.fnCall;if(typeof fc==='function')root.fnCall=function(n,d){if(n==='secChat'&&d&&typeof d==='object'&&!('aq'in d))arguments[1]=Object.assign({},d,{aq:1});return fc.apply(this,arguments)}}
 root.__secActQf={gqRun,gqBuild,gqKick};
 })(window);
