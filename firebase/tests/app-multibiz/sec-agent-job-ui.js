@@ -1,6 +1,5 @@
 // גיטי כסוכנת כללית – שלב 6 (משימות ברקע, 3.12.2026): כרטיס "להמשיך ברקע?" ושורת הסטטוס "גיטי עובדת על זה ברקע…". רשת מדומה (בלי שרת), ברוחב 360px.
-// סבב 6-א: הקובץ www/sec-agent-job.js עוד לא מחובר ל-secretary.js (בסבב 6-ב), ולכן הבדיקה טוענת אותו ישירות לדף האפליקציה (addScriptTag)
-// ומציגה את window.__secJob.cardH / barH בראש השיחה אחרי כל רינדור.
+// סבב 6-ב: דרך החיבור האמיתי ב-www/secretary.js – הכרטיס מגיע בתשובת secChat (cards), ושורת הסטטוס מעל #secChat.
 //  - jobList on:false → אין שורת סטטוס; on:true עם משימה פעילה → שורה עם "עצרי".
 //  - כרטיס: המטרה, השלבים, "התחילי" / "בטל". לחיצה כפולה מהירה → jobStart אחד, עם mid + id בלבד (בלי מטרה מהמכשיר). אחרי – "גיטי עובדת על זה ברקע" בלי כפתורים.
 //  - full (כבר 2 פעילות) → הודעה, והכפתורים נשארים. "עצרי" → חלון אישור → jobCancel עם id.
@@ -34,6 +33,7 @@ async function run(browser, www, shots, on, full) {
     if (n === 'secGoogle') return ok({ ok: true, configured: true, max: 3, boxes: [], cal: { connected: false } });
     if (n === 'secWaCfg') return ok({ ok: true, connected: false });
     if (n === 'cxBotTok') return ok({ dev: null, runs: [] });
+    if (n === 'secChat') return ok({ ok: true, id: 'a1', reply: 'זה ייקח כמה שלבים.', mode: 'ok', src: [], cards: [CARD], files: [], pct: 11, saving: false });
     if (n === 'secChatLoad') return ok({ ok: true, msgs: [{ id: 'old1', t: H.T0 - 5000, role: 'a', text: 'שלום', mode: 'ok' }], more: false });
     if (n === 'secLearn') return ok({ ok: true, since: H.T0 - 864e5, now: H.T0, today: '2026-12-03', open: [], openN: 0, did: [], didN: 0, hold: [], holdOn: false, routes: {}, items: [], rules: [] });
     if (n === 'secPrefs') {
@@ -50,47 +50,41 @@ async function run(browser, www, shots, on, full) {
   await H.settle(page, 500);
   await page.evaluate(() => go('sec')); await H.settle(page, 800);
   await page.evaluate(() => { window.__sec.tab = 'chat'; window.__sec.set = 0; rerender(); }); await H.settle(page, 400);
-  await page.addScriptTag({ url: H.ORIGIN + '/sec-agent-job.js' });
-  // סבב 6-א: הצגה בראש השיחה (בסבב 6-ב – שתי שורות חיבור ב-secretary.js)
-  await page.evaluate((card) => {
-    window.__sec.msgs = (window.__sec.msgs || []).concat([{ id: 'a1', t: Date.now(), role: 'a', text: 'זה ייקח כמה שלבים.', mode: 'ok', cards: [card] }]);
-    const c = window.__sec.msgs[window.__sec.msgs.length - 1].cards[0];
-    // rerender הוא const באפליקציה – במקום לעטוף אותו: אחרי כל רינדור (#secChat חדש בלי #jobT) מוסיפים את הכרטיס והשורה מחדש
-    const put = () => { const ch = document.getElementById('secChat'); if (!ch || document.getElementById('jobT')) return; const h = document.createElement('div'); h.id = 'jobT'; h.innerHTML = window.__secJob.barH() + window.__secJob.cardH(c, 'a1'); ch.prepend(h); };
-    new MutationObserver(put).observe(document.body, { childList: true, subtree: true });
-    rerender();
-  }, CARD);
+  const tag0 = on ? (full ? '[מלא] ' : '[דלוק] ') : '[כבוי] ';
+  check(tag0 + 'sec-agent-job.js נטען מ-secretary.js', await page.evaluate(() => !!window.__secJob && typeof ACT.secJobGo === 'function'));
+  await page.evaluate(() => rerender()); await H.settle(page, 600);
+  if (on) { await page.fill('#secForm textarea', 'תבדקי את כל הספקים שעלו במחיר השנה ותכיני לי דוח PDF'); await page.click('#secForm button[value=n]'); await H.settle(page, 1200); }
   await H.settle(page, 800);
   const tag = on ? (full ? '[מלא] ' : '[דלוק] ') : '[כבוי] ';
   check(tag + 'sec-agent-job.js נטען', await page.evaluate(() => !!window.__secJob && typeof ACT.secJobGo === 'function' && typeof ACT.secJobStop === 'function'));
   check(tag + 'jobList נקרא', calls.some((c) => c.op === 'jobList'));
-  const bar = await page.evaluate(() => [...document.querySelectorAll('#jobT [data-jobbar]')].map((x) => ({ t: x.innerText, b: [...x.querySelectorAll('button')].map((y) => y.innerText) })));
+  const bar = await page.evaluate(() => [...document.querySelectorAll('[data-jobbar]')].map((x) => ({ t: x.innerText, b: [...x.querySelectorAll('button')].map((y) => y.innerText) })));
   check(tag + 'שורת סטטוס ' + (on ? 'מוצגת עם "עצרי"' : 'לא מוצגת'), on ? bar.length === 1 && /גיטי עובדת על זה ברקע/.test(bar[0].t) && bar[0].b.join() === 'עצרי' : bar.length === 0, bar);
   if (!on) { check(tag + 'בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3)); await ctx.close(); return; }
-  const card = await page.evaluate((id) => { const c = document.querySelector(`#jobT [data-card="${id}"]`); return c ? { t: c.innerText, li: c.querySelectorAll('li').length, b: [...c.querySelectorAll('button')].map((x) => x.innerText) } : null; }, ID1);
+  const card = await page.evaluate((id) => { const c = document.querySelector(`#secChat [data-card="${id}"]`); return c ? { t: c.innerText, li: c.querySelectorAll('li').length, b: [...c.querySelectorAll('button')].map((x) => x.innerText) } : null; }, ID1);
   check(tag + 'כרטיס "להמשיך ברקע?" עם המטרה, 3 שלבים ו"התחילי"/"בטל"', card && /להמשיך ברקע\?/.test(card.t) && /הספקים שעלו במחיר/.test(card.t) && card.li === 3 && card.b.join() === 'התחילי,בטל', card);
   check(tag + 'RTL, בלי גלילה לרוחב', await page.evaluate(() => (document.documentElement.dir === 'rtl' || getComputedStyle(document.body).direction === 'rtl') && document.documentElement.scrollWidth - window.innerWidth <= 1));
-  if (shots && !full) { await page.evaluate(() => document.getElementById('jobT').scrollIntoView({ block: 'start' })); await H.settle(page, 200); await page.screenshot({ path: path.join(shots, 'sec-job-card-360.png') }); }
+  if (shots && !full) { await page.evaluate(() => document.querySelector('[data-jobbar]').scrollIntoView({ block: 'start' })); await H.settle(page, 200); await page.screenshot({ path: path.join(shots, 'sec-job-card-360.png') }); }
   // לחיצה כפולה מהירה
-  await page.evaluate((id) => { const b = document.querySelector(`#jobT [data-card="${id}"] button[data-a="secJobGo"]`); b.click(); b.click(); }, ID1);
+  await page.evaluate((id) => { const b = document.querySelector(`#secChat [data-card="${id}"] button[data-a="secJobGo"]`); b.click(); b.click(); }, ID1);
   await H.settle(page, 1200);
   const starts = calls.filter((c) => c.op === 'jobStart');
   check(tag + 'לחיצה כפולה → jobStart אחד, עם mid + id בלבד', starts.length === 1 && starts[0].mid === 'a1' && starts[0].id === ID1 && starts[0].goal === undefined && starts[0].steps === undefined, starts);
-  const after = await page.evaluate((id) => { const c = document.querySelector(`#jobT [data-card="${id}"]`); return c ? { t: c.innerText, n: c.querySelectorAll('button').length } : null; }, ID1);
+  const after = await page.evaluate((id) => { const c = document.querySelector(`#secChat [data-card="${id}"]`); return c ? { t: c.innerText, n: c.querySelectorAll('button').length } : null; }, ID1);
   if (full) {
     check(tag + 'מלא: הכפתורים נשארים (אפשר לנסות שוב)', after && after.n === 2 && /להמשיך ברקע\?/.test(after.t), after);
   } else {
     check(tag + 'אחרי "התחילי": "גיטי עובדת על זה ברקע" בלי כפתורים', after && /גיטי עובדת על זה ברקע/.test(after.t) && after.n === 0, after);
     await H.settle(page, 600);
-    const bars = await page.evaluate(() => document.querySelectorAll('#jobT [data-jobbar]').length);
+    const bars = await page.evaluate(() => document.querySelectorAll('[data-jobbar]').length);
     check(tag + 'הרשימה רועננה – שתי משימות פעילות בשורת הסטטוס', bars === 2, bars);
-    if (shots) { await page.evaluate(() => document.getElementById('jobT').scrollIntoView({ block: 'start' })); await H.settle(page, 200); await page.screenshot({ path: path.join(shots, 'sec-job-bar-360.png') }); }
-    await page.click(`#jobT [data-jobbar="${ID2}"] button[data-a="secJobStop"]`); await H.settle(page, 400);
+    if (shots) { await page.evaluate(() => document.querySelector('[data-jobbar]').scrollIntoView({ block: 'start' })); await H.settle(page, 200); await page.screenshot({ path: path.join(shots, 'sec-job-bar-360.png') }); }
+    await page.click(`[data-jobbar="${ID2}"] button[data-a="secJobStop"]`); await H.settle(page, 400);
     const dlgT = await page.evaluate(() => { const d = document.getElementById('dlg'); return d && d.open ? d.innerText : ''; });
     check(tag + '"עצרי" – חלון אישור', /לעצור את המשימה\?/.test(dlgT), dlgT);
     check(tag + 'לפני אישור – לא נשלח jobCancel', !calls.some((c) => c.op === 'jobCancel'));
     await page.click('#dlg [data-a="yes"]'); await H.settle(page, 800);
-    check(tag + 'אחרי אישור → jobCancel עם id, והשורה יורדת', calls.some((c) => c.op === 'jobCancel' && c.id === ID2 && c.uid === undefined) && (await page.evaluate((id) => !document.querySelector(`#jobT [data-jobbar="${id}"]`), ID2)));
+    check(tag + 'אחרי אישור → jobCancel עם id, והשורה יורדת', calls.some((c) => c.op === 'jobCancel' && c.id === ID2 && c.uid === undefined) && (await page.evaluate((id) => !document.querySelector(`[data-jobbar="${id}"]`), ID2)));
   }
   check(tag + 'בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
   await ctx.close();

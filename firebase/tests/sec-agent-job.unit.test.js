@@ -117,6 +117,7 @@ function coreSpy() {
 }
 let clock = T0;
 const opts = (db, x) => Object.assign({ core: coreSpy(), now: () => clock, deadline: Number.MAX_SAFE_INTEGER, runTool, toolsFor: ST.toolsFor, bizId: 'large-pami', scope: { bizId: 'large-pami', prefix: '', biz: { features: { secretary: true, tasks: true } } } }, x || {});
+const withAgentP = (L) => { Object.defineProperty(L, 'agentP', { value: { agent: true }, enumerable: false }); return L; };
 const useMc = (db) => (db.D.get('sec_cfg/use') || {}).mc || 0;
 const chatMsgs = (db, uid) => [...db.D.keys()].filter((k) => k.startsWith(`sec_chat/${uid || UID}/m/j`)).map((k) => db.D.get(k));
 const notesOf = (db, uid) => [...db.D.keys()].filter((k) => k.startsWith(`sec_note/${uid || UID}/n/`)).map((k) => db.D.get(k));
@@ -370,12 +371,46 @@ describe('דגל כבוי = main', () => {
     assert.doesNotMatch(SRC, /onCall|onSchedule|exports\.[a-z]+\s*=/);
     assert.ok(J.BUDGET_MS + 45000 + 60000 < 300000, 'תקציבי הזמן של secRemind (משימות + זיכרון + התחייבויות) בתוך 300 שניות');
   });
-  it('בלי הדגל הכלי לא מוצע; רשימת הכלים, ההנחיה והשמירה מראש של השיחה – ללא שינוי (secretary.js ו-sec-tools לא נגעו בחלק א)', () => {
+  it('בלי הדגל הכלי לא מוצע; רשימת הכלים, ההנחיה והשמירה מראש של השיחה – ללא שינוי', () => {
     assert.deepEqual(J.namesFor({ agent: false }), []);
     const off = { pay: true, emp: true, brLimited: false, sens: false, notes: false, pend: false, mail: false };
     const L = ST.toolsFor('app', off);
     assert.ok(!L.includes('proposeJob'));
     assert.ok(!ST.systemPrompt({ today: '2026-12-03', q: 'x', pol: ST.policyOf('x') }).includes('proposeJob'));
     assert.equal(SEC.reserveOf('fast'), AI.costMc('fast', { in: 5 * 20000, out: 5 * 2048 }), 'reserveOf ללא שינוי');
+  });
+});
+
+describe('חיבור (סבב 6-ב)', () => {
+  const SECJS = fs.readFileSync(path.join(FN, 'secretary.js'), 'utf8');
+  it('BLOCK3 – אותה רשימה כמו בשיחה (lib/sec-agent-act.js); המודול ברשימת מודולי הסוכנת, אחרי sec-agent-act', () => {
+    assert.equal(J.BLOCK3, require(path.join(FN, 'lib', 'sec-agent-act')).BLOCK3);
+    const L = require(path.join(FN, 'lib', 'sec-agent-tools'));
+    assert.ok(L.includes(J)); assert.equal(L.indexOf(J), L.indexOf(require(path.join(FN, 'lib', 'sec-agent-act'))) + 1);
+    assert.ok(ST.toolsFor('app', { agent: true, feat: {} }).includes('proposeJob'));
+  });
+  it('thirdIn קורא את jt3 (הודעת סיום של משימה עם תוכן צד שלישי)', () => {
+    const MEM = require(path.join(FN, 'lib', 'sec-agent-mem'));
+    assert.equal(MEM.thirdIn({ jt3: true }), true); assert.equal(MEM.thirdIn({ jt3: false, tl: [] }), false);
+  });
+  it('secretary.js: jobList לפני מונה השינויים, ops על who.uid, sec_job ב-SEC_COLLS, ctx.offered/third והצעה אוטומטית – רק כשהדגל דלוק', () => {
+    assert.match(SECJS, /if \(input\.op === 'jobList'\) return require\('\.\/lib\/sec-agent-job'\)\.list\(db, who\.uid, AG\.agentOn\(cfg, who\.uid\)\);/);
+    assert.ok(SECJS.indexOf("input.op === 'jobList'") < SECJS.indexOf('if (n >= PREFS_HOUR)'));
+    assert.match(SECJS, /require\('\.\/lib\/sec-agent-job'\)\.OPS\.includes\(input\.op\)\) \{ out = await require\('\.\/lib\/sec-agent-job'\)\.prefs\(db, who\.uid, input, AG\.agentOn\(cfg, who\.uid\), t\);/);
+    assert.ok(SECJS.includes("'sec_form', 'sec_job', 'sec_mrq', 'sec_mem']"), 'sec_job ב-SEC_COLLS (לפני sec_mrq – כדי לא לשנות את סוף הרשימה)');
+    assert.match(SECJS, /if \(agent\) \{ ctx\.offered = offered; Object\.defineProperty\(ctx, 'third', \{ get: \(\) => thirdUsed/);
+    const off = SECJS.split('\n').filter((l) => l.includes("run('proposeJob'"));
+    assert.equal(off.length, 1); assert.match(off[0], /^\s*if \(agent && !refused && \(slow \|\| rounds >= LIM\.rounds\) && results\.length && !sensUsed && !sensHist/);
+  });
+  it('פעולה עם "לבד" (proposeAppAction auto) ברקע – כרטיס לאישור', async () => {
+    const A = 'jb' + 'a'.repeat(16);
+    const db = fakeDb(base({ ['sec_job/' + A]: job({ tools0: ['proposeAppAction'] }) }));
+    const rt = async (name, args, ctx) => { ctx.cards.push({ k: 'act', id: 'ac' + 'b'.repeat(16), a: 'exp', auto: true }); return { proposed: true, needsApproval: false, auto: true }; };
+    const ai = aiOf([R([call('proposeAppAction', { action: 'exp', fields: { amt: 10 } })]), R([], 'סיום')]);
+    await J.jobRun(db, opts(db, { ai, runTool: rt, toolsFor: () => withAgentP(['proposeAppAction']) }));
+    const res = ai.log[1].turns.find((t) => t.role === 'res').results[0].data;
+    assert.equal(res.needsApproval, true); assert.equal(res.auto, false);
+    const m = chatMsgs(db)[0];
+    assert.equal('auto' in m.cards[0], false);
   });
 });

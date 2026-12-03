@@ -78,7 +78,7 @@ const CONSENT = Object.freeze({
   ok: 'קראתי ואני מסכים/ה',
 });
 
-const SEC_COLLS = Object.freeze(['sec_cfg', 'sec_chat', 'sec_in', 'sec_draft', 'sec_inv', 'sec_facts', 'sec_rules', 'sec_cal', 'sec_mirror', 'sec_rep', 'sec_log', 'sec_usage', 'sec_facts_sensitive', 'sec_note', 'sec_snd', 'sec_clean', 'sec_gcal', 'sec_learn', 'sec_mrule', 'sec_mlog', 'sec_cmt', 'sec_cmtq', 'sec_perm', 'sec_th', 'sec_crule', 'sec_fcard', 'sec_form', 'sec_mrq', 'sec_mem']); // sec_mem – זיכרון אישי של גיטי לכל משתמש (2.12.2026, lib/sec-agent-mem.js; שרת בלבד – הכלל הסוגר בחוקים); // sec_mrq – בקשות מנהלים לעדכון האפליקציה (29.11.2026, secretary-mrq.js; שרת בלבד; תת-האוסף m = הודעות השיחה, ב-SEC_SUBS); // sec_form – טופס שהמזכירה ממלאת (29.11.2026, secretary-form.js; שרת בלבד; הקבצים ב-Storage זמניים ולא מגובים); // sec_fcard – כרטיס "פרטי עסק לטפסים" (29.11.2026, secretary-know.js; שרת בלבד; בנק וחתימה מגובים מוצפנים – שחזור דורש אותו SEC_SENS_KEY); // sec_crule – כללי לקוח של המזכירה (29.11.2026, secretary-th.js; שרת בלבד); // sec_th – תוכנית "תטפלי בזה" (29.11.2026, secretary-th.js; שרת בלבד); // sec_perm – הרשאות לכל מנהל (24.11.2026, lib/sec-perm.js; שרת בלבד); // sec_cmt – הצעות התחייבות, sec_cmtq – תור הזיהוי (24.11.2026, lib/sec-cmt.js; שרת בלבד); sec_learn (למידה ממיילים שנענו, בלי תוכן אישי) – שלב ב של המייל; sec_note – שלב 4; sec_snd (כרטיס שולח בווצאפ) – שלב 5; sec_clean (רשימות ניקוי ספאם), sec_gcal (מיפוי ליומן Google) – שלב 6; sec_mrule (כללים אישיים של מנהל), sec_mlog (יומן "נשלח לבד") – 15.11.2026. אסימוני Google (private/sec_g*) לא מגובים בכוונה: אחרי שחזור מחברים מחדש
+const SEC_COLLS = Object.freeze(['sec_cfg', 'sec_chat', 'sec_in', 'sec_draft', 'sec_inv', 'sec_facts', 'sec_rules', 'sec_cal', 'sec_mirror', 'sec_rep', 'sec_log', 'sec_usage', 'sec_facts_sensitive', 'sec_note', 'sec_snd', 'sec_clean', 'sec_gcal', 'sec_learn', 'sec_mrule', 'sec_mlog', 'sec_cmt', 'sec_cmtq', 'sec_perm', 'sec_th', 'sec_crule', 'sec_fcard', 'sec_form', 'sec_job', 'sec_mrq', 'sec_mem']); // sec_job – משימות ברקע של גיטי (3.12.2026, lib/sec-agent-job.js; שרת בלבד – הכלל הסוגר בחוקים); // sec_mem – זיכרון אישי של גיטי לכל משתמש (2.12.2026, lib/sec-agent-mem.js; שרת בלבד – הכלל הסוגר בחוקים); // sec_mrq – בקשות מנהלים לעדכון האפליקציה (29.11.2026, secretary-mrq.js; שרת בלבד; תת-האוסף m = הודעות השיחה, ב-SEC_SUBS); // sec_form – טופס שהמזכירה ממלאת (29.11.2026, secretary-form.js; שרת בלבד; הקבצים ב-Storage זמניים ולא מגובים); // sec_fcard – כרטיס "פרטי עסק לטפסים" (29.11.2026, secretary-know.js; שרת בלבד; בנק וחתימה מגובים מוצפנים – שחזור דורש אותו SEC_SENS_KEY); // sec_crule – כללי לקוח של המזכירה (29.11.2026, secretary-th.js; שרת בלבד); // sec_th – תוכנית "תטפלי בזה" (29.11.2026, secretary-th.js; שרת בלבד); // sec_perm – הרשאות לכל מנהל (24.11.2026, lib/sec-perm.js; שרת בלבד); // sec_cmt – הצעות התחייבות, sec_cmtq – תור הזיהוי (24.11.2026, lib/sec-cmt.js; שרת בלבד); sec_learn (למידה ממיילים שנענו, בלי תוכן אישי) – שלב ב של המייל; sec_note – שלב 4; sec_snd (כרטיס שולח בווצאפ) – שלב 5; sec_clean (רשימות ניקוי ספאם), sec_gcal (מיפוי ליומן Google) – שלב 6; sec_mrule (כללים אישיים של מנהל), sec_mlog (יומן "נשלח לבד") – 15.11.2026. אסימוני Google (private/sec_g*) לא מגובים בכוונה: אחרי שחזור מחברים מחדש
 const SEC_ROOT_COLLS = Object.freeze(['sec_route', 'sec_mailroute']); // טבלאות ניתוב בשורש (שרת בלבד, משותפות לכל העסקים)
 
 function cleanText(v, max) {
@@ -415,6 +415,7 @@ async function secPrefs(request) {
   const input = inputObject(request);
   const { who, cfg, me, db, brLimited } = await gate(request, { consent: true });
   const t = Date.now();
+  if (input.op === 'jobList') return require('./lib/sec-agent-job').list(db, who.uid, AG.agentOn(cfg, who.uid)); // 3.12.2026 (שלב 6, החלטה 19): משימות ברקע – קריאה בלבד, רק של המשתמש עצמו (לפני מונה השינויים)
   if (input.op === 'memList') return MEM.list(db, who.uid, AG.agentOn(cfg, who.uid)); // 2.12.2026 (שלב 5): "מה גיטי זוכרת" – קריאה בלבד, רק של המשתמש עצמו (לפני מונה השינויים)
   // 24.11.2026 (גיטי, סבב 4 חלק א; תיקון סבב 1, ליקוי 3): "אסור" במסך ההרשאות של המנהל הזה – נבדק לפני שנוצר משהו, ונרשם ביומן (permBlock):
   //   tkCard st:'chk' – בדיקה מקדימה שהאפליקציה עושה לפני שהיא יוצרת את המשימה מכרטיס בשיחה (בלי מונה הקצב); cmt claim – לפני יצירה מהתחייבות;
@@ -709,6 +710,7 @@ async function secPrefs(request) {
     if (r.already) return { ok: true, st: r.st, ref: r.ref, already: true };
     out = { st: r.st, ref: r.ref || '' };
   } else if (MEM.OPS.includes(input.op)) { out = await MEM.prefs(db, who.uid, input, AG.agentOn(cfg, who.uid), t); b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.op, { tgt: out.id || '' })); // 2.12.2026 (שלב 5): זיכרון – רק על who.uid; בלי הטקסט ביומן
+  } else if (require('./lib/sec-agent-job').OPS.includes(input.op)) { out = await require('./lib/sec-agent-job').prefs(db, who.uid, input, AG.agentOn(cfg, who.uid), t); b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.op, { tgt: out.id || '', note: out.full ? 'full' : out.already ? 'already' : '' })); // 3.12.2026 (שלב 6): משימות ברקע – רק על who.uid; בלי המטרה ביומן
   } else if (require('./lib/sec-agent-act').OPS.includes(input.op)) { out = await require('./lib/sec-agent-act').prefs(db, who.uid, input, AG.agentOn(cfg, who.uid), t); b.set(db.collection('sec_log').doc(), logData(who.uid, out.auto ? 'auto' : 'mgr', input.op, { tgt: out.id || '', note: out.already ? 'already' : out.why || '' })); // 3.12.2026 (שלב 7): פעולות בכרטיס – רק על who.uid; בלי נתוני הפעולה ביומן
   } else throw bad('bad-op', 'פעולה לא מוכרת');
   await b.commit();
@@ -916,6 +918,7 @@ async function secChat(request) {
     Object.assign(ctx, { who: { uid: who.uid, bizId: who.bizId, superadmin: who.superadmin === true }, userText: text, mailOn, mailSeen: new Set(), mailNew });
     Object.assign(ctx, { attNew, attFiles, attSeen: new Set(), brLimited }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
     ctx.agent = agent; // 2.12.2026 (גיטי כסוכנת, שלב 2): מודולי הסוכנת (lib/sec-agent-tools.js) בודקים שוב את הדגל בהפעלה
+    if (agent) { ctx.offered = offered; Object.defineProperty(ctx, 'third', { get: () => thirdUsed, enumerable: false }); } // 3.12.2026 (שלב 6): proposeJob שומר בכרטיס את הכלים של התור (tl0) ואם הוצג תוכן של צד שלישי (t3)
     if (agent) ctx.results = results; // 2.12.2026 (שלב 4, makeDocument): מספרים במסמך נבדקים מול תוצאות הכלים בתור הזה (אותו מערך – מתעדכן בלולאה)
     if (agent) ctx.mem = await MEM.load(db, who.uid).catch((e) => { logger.warn('secChat: memory load failed', { code: e && e.code }); return null; }); // 2.12.2026 (שלב 5): קריאה אחת של sec_mem/{uid}; כבוי – אין קריאה
     ctx.noFeature = async (what) => {
@@ -1068,6 +1071,8 @@ async function secChat(request) {
       if (logs.length) await writeLogs(db, who.uid, logs).catch(() => {});
       throw e;
     }
+    // 3.12.2026 (גיטי כסוכנת, שלב 6): התור נגמר בלי סיום (תקציב זמן/עלות או כל הסבבים) והדגל דלוק – כרטיס "להמשיך ברקע?" (proposeJob, בלי כתיבה). לא אחרי מידע רגיש
+    if (agent && !refused && (slow || rounds >= LIM.rounds) && results.length && !sensUsed && !sensHist && !natiDone && offered.includes('proposeJob') && !cards.some((c) => c && c.k === 'job') && text.length >= 3) { const jr = await require('./lib/sec-agent-job').run('proposeJob', { goal: text.slice(0, require('./lib/sec-agent-job').GOAL_MAX), steps: require('./lib/sec-agent-job').MORE_STEPS }, ctx).catch(() => null); if (jr && jr.proposed) logs.push(['jobOffer']); }
     if (refused) { reply = agent ? ST.TXT.offTopicAgent : ST.TXT.offTopic; mode = 'offTopic'; logs.push(['offTopic']); } // 2.12.2026: הדגל דלוק – הנוסח החדש
     else if (final === null || !String(final).trim()) { reply = 'לא הצלחתי להשלים את התשובה. נסו לשאול שוב, בקצרה.'; mode = 'empty'; }
     else reply = final;
