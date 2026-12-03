@@ -244,6 +244,9 @@ async function gqMan(id,why){if(GQ.may!==true)return;/* רק המכשיר שקו
 /* רישום אחד: 'in' נקלט עכשיו | 'man' עבר להשלמה | '' לא עכשיו */
 async function gqOne(x){const id=x.id;
  if(hasTx(id)||gqLed()[id]){await gqFin(id);return ''}
+ /* תיקון סבב 2, ליקוי 1: תפיסה תקועה (24 שעות) של מכשיר אחר – המכשיר הקולט מבקש לשחרר. השרת מעביר ל"חסר פרט" עם אזהרה (rel) ולא קולטים לבד – אולי כבר נקלט שם */
+ if(x.st==='cl'&&!x.mine){if(!x.stale||GQ.may!==true)return '';let c=null;try{c=await fnCall('secPrefs',{op:'actClaim',id,dev:dev(),k:GK()})}catch(e){return ''}
+  if(c&&c.st){gqSet(id,{st:c.st,why:c.why||'',stale:false});allAct(id).forEach(k=>{k.auto=false});return c.st==='man'?'man':''}return ''}
  if(GQ.may!==true)return '';/* ליקוי 6: לא המכשיר שקולט – לא נוגעים */
  const b=gqBuild(x);if(b.wait)return '';if(b.err){await gqMan(id,b.why);return 'man'}
  let c=null;try{c=await fnCall('secPrefs',{op:'actClaim',id,dev:dev(),k:GK()})}catch(e){return ''}
@@ -260,7 +263,7 @@ async function gqRun(){if(!gqOk())return;if(GQ.b){GQ.again=1;return}GQ.b=1;GQ.at
   L=r&&Array.isArray(r.items)?r.items:[];GQ.may=!!(r&&r.may===true);
   gqHint(!!(r&&r.on===true)||L.length>0);L.concat(r&&Array.isArray(r.known)?r.known:[]).forEach(x=>{if(x&&typeof x.id==='string')GQ.st[x.id]=x});
   (r&&Array.isArray(r.gone)?r.gone:[]).forEach(id=>{if(typeof id==='string'&&!GQ.st[id])GQ.st[id]={id,st:'gone'}});
-  for(const x of L){if(!x||!(x.st==='new'||(x.st==='cl'&&x.mine)))continue;const k=await gqOne(x);if(k==='in')n++;else if(k==='man')m++}}
+  for(const x of L){if(!x||!(x.st==='new'||(x.st==='cl'&&(x.mine||(x.stale&&GQ.may===true)))))continue;const k=await gqOne(x);if(k==='in')n++;else if(k==='man')m++}}
  catch(e){if(e&&(e.reason==='bad-op'||e.reason==='rate-limit'))GQ.off=1}finally{GQ.b=0}/* שרת ישן שלא מכיר את התור – מפסיקים לבדוק עד הפתיחה הבאה (שם כל קריאה נספרת במונה) */
  if(n)toast(n===1?'נרשם לבד מגיטי ונכנס לרשימה ✓':'נכנסו '+n+' רישומים של גיטי לרשימה ✓');
  if(m)toast('גיטי רשמה, אבל חסר פרט – אפשר להשלים בכרטיס בשיחה עם גיטי');
@@ -294,13 +297,15 @@ function qCardH(c,mid,def,sh){const id=esc(c.id||''),m=esc(mid||''),here=hasTx(c
  const box=(b,p,extra,ds)=>`<div class="card${ds?' secdone':''}" style="margin:6px 0 0;padding:8px" data-card="${id}" data-q="${esc(st||'new')}"><b>${b}</b> <small class="note">${esc(def.label)}</small>${sh}${p?`<p class="note" style="margin:4px 0">${p}</p>`:''}${extra||''}</div>`;
  if(st==='in'||(st==='ok'&&x&&x.mine))return box('נרשם לבד ✓','נכנס לרשימת '+lst+'. "בטל רישום" פותח את הרשומה עם כפתור המחיקה.',und(),1);
  if(st==='ok')return box('נרשם לבד ✓','נקלט ברשימה במכשיר אחר שלך.',und(),1);
- if(st==='cl'&&x&&x.stale)return box('תקוע – לא אושר שנקלט','מכשיר אחר שלך התחיל לקלוט את הרישום לפני יותר מ-24 שעות ולא סיים. בדקו ברשימת '+lst+' שם. אם הוא לא שם – אפשר לבטל.',und(1));
+ if(st==='cl'&&x&&x.stale&&!x.mine)return box('תקוע – לא אושר שנקלט','מכשיר אחר שלך התחיל לקלוט את הרישום לפני יותר מ-24 שעות ולא סיים. בדקו ברשימת '+lst+' שם. אם הוא לא שם – אפשר לבטל.',und(1));
  if(st==='cl'&&!(x&&x.mine))return box('בטיפול במכשיר אחר','עוד לא אושר שנקלט ברשימה. אם המכשיר האחר לא יסיים תוך 24 שעות – אפשר יהיה לבטל או להשלים.','',0);
  if(st==='can')return box('בוטל','הרישום בוטל ולא נכנס לרשימה.','',1);
  if(st==='ext')return box('בוצע ✓','נשמר בטופס.','',1);
  if(st==='man')return box('נרשם – חסר פרט',esc(QWHY[x.why]||QWHY.other)+'. פתחו את הטופס, השלימו ושמרו – או בטלו.',`<div class="secrow"><button class="chip" style="min-height:44px" data-a="secActGo" data-id="${id}" data-mid="${m}"${busy}>פתח טופס</button><button class="chip" style="min-height:44px" data-a="secQUndo" data-id="${id}"${busy}>בטל</button></div>`);
  if(st==='new'&&GQ.may===false)return box('נרשם לבד ✓','ייקלט ברשימת '+lst+' באפליקציה בטלפון Android שלך, כשהיא תיפתח.',und(),1);
- if(st==='gone'||(!st&&!(GQ.tried[c.id])))return box('נרשם לבד','לפרטים ראו את רשימת '+lst+'.',und(),1);
+ if(st==='cl')return box('נרשם לבד ✓','נכנס לרשימת '+lst+' באפליקציה…','',1);/* תיקון סבב 2, ליקוי 2: נתפס במכשיר הזה (גם אם עבר זמן) – בלי ביטול, השרת היה עונה "נכנס עכשיו" */
+ if(st==='gone')return box('נרשם לבד','הרישום כבר לא בתור. לפרטים ראו את רשימת '+lst+' – ואם צריך למחוק, מוחקים משם.','',1);/* תיקון סבב 2 (הערה 2): בלי "בטל רישום" – השרת כבר לא מכיר את הרישום */
+ if(!st&&!(GQ.tried[c.id]))return box('נרשם לבד','לפרטים ראו את רשימת '+lst+'.',und(),1);
  return box('נרשם לבד ✓','נכנס לרשימת '+lst+' באפליקציה…',und(),1)}
 /* "בטל רישום": נקלט במכשיר הזה → פרטי הרשומה עם המחיקה הקיימת; לא נקלט → ביטול בשרת (אם בינתיים נקלט – אותו דבר) */
 ACT.secQUndo=async el=>{const id=el.dataset.id;if(!id||GQ.busy[id])return;

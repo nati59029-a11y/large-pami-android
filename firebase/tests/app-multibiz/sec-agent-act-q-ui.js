@@ -48,7 +48,7 @@ async function run(browser, www, shots, W) {
         return ok({ on: true, items: Object.entries(Q).filter(([, v]) => PEND.includes(v.st)).map(([k, v]) => out(k, v, data.dev)), known: ids.filter((k) => Q[k] && !PEND.includes(Q[k].st)).map((k) => out(k, Q[k], data.dev)), gone: ids.filter((k) => !Q[k]), may: data.k === 'and' || (data.k === 'web' && !HOME) });
       }
       if (data.op === 'actClaim' && HOME && data.k === 'web' && x && x.st === 'new') return ok({ id: data.id, home: true });
-      if (data.op === 'actClaim') { if (!x) return ok({ id: data.id, st: 'gone' }); if (x.st === 'new') { x.st = 'cl'; x.dev = data.dev; return ok({ id: data.id, claimed: true, item: out(data.id, x, data.dev) }); } if (x.st === 'cl' && x.dev === data.dev) return ok({ id: data.id, claimed: true, again: true, item: out(data.id, x, data.dev) }); if (x.st === 'cl') return ok({ id: data.id, taken: true }); if (x.st === 'ok') return ok({ id: data.id, already: true, mine: x.dev === data.dev }); return ok({ id: data.id, st: x.st }); }
+      if (data.op === 'actClaim') { if (!x) return ok({ id: data.id, st: 'gone' }); if (x.st === 'cl' && x.stale && x.dev !== data.dev) { x.st = 'man'; x.why = 'rel'; x.stale = false; return ok({ id: data.id, st: 'man', why: 'rel' }); } if (x.st === 'new') { x.st = 'cl'; x.dev = data.dev; return ok({ id: data.id, claimed: true, item: out(data.id, x, data.dev) }); } if (x.st === 'cl' && x.dev === data.dev) return ok({ id: data.id, claimed: true, again: true, item: out(data.id, x, data.dev) }); if (x.st === 'cl') return ok({ id: data.id, taken: true }); if (x.st === 'ok') return ok({ id: data.id, already: true, mine: x.dev === data.dev }); return ok({ id: data.id, st: x.st }); }
       if (data.op === 'actFin') { if (failFin > 0) { failFin--; return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { status: 'UNAVAILABLE', message: 'offline' } }) }); } if (x && x.st === 'ok' && x.dev === data.dev) return ok({ id: data.id, st: 'ok', again: true }); if (!x || x.st !== 'cl' || x.dev !== data.dev) return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { status: 'FAILED_PRECONDITION', message: 'not-mine' } }) }); x.st = 'ok'; x.tid = data.tid; return ok({ id: data.id, st: 'ok', auto: true }); }
       if (data.op === 'actMan') { if (x && (x.st === 'new' || (x.st === 'cl' && x.dev === data.dev))) { x.st = 'man'; x.why = data.why; } return ok({ id: data.id, st: x && x.st }); }
       if (data.op === 'actCancel') { if (x && (x.st === 'new' || x.st === 'man' || (x.st === 'cl' && x.stale))) { x.st = 'can'; return ok({ id: data.id, st: 'can', cancelled: true }); } if (x && x.st === 'cl') return ok({ id: data.id, absorbing: true, mine: x.dev === data.dev }); return ok({ id: data.id, st: x && x.st, absorbed: true, mine: !!x && x.dev === data.dev, tid: x && x.tid }); }
@@ -150,14 +150,20 @@ async function run(browser, www, shots, W) {
   // ליקוי 5: תפיסה תקועה של מכשיר אחר (יותר מ-24 שעות)
   const C7 = { k: 'act', id: id(7), a: 'exp', f: { amt: 700, cat: 'שונות', desc: 'תקוע' }, q: true };
   Q[C7.id] = { a: 'exp', f: C7.f, st: 'cl', dev: 'dOTHER00001', stale: true, t: OLD };
-  hist.push({ id: 'a99', t: Date.now() - 2 * 864e5, role: 'a', text: 'נרשם.', mode: 'ok', cards: [C7] });
+  // סבב 2, ליקוי 2: תפיסה תקועה של המכשיר הזה עצמו – לא "תקוע – מכשיר אחר", בלי ביטול
+  const C14 = { k: 'act', id: 'ac' + 'e'.repeat(16), a: 'exp', f: { amt: 1400, cat: 'שונות', desc: 'שלי' }, q: true };
+  Q[C14.id] = { a: 'exp', f: C14.f, st: 'cl', dev: await page.evaluate(() => localStorage.getItem('lp-secdev')), stale: true, t: OLD };
+  hist.push({ id: 'a99', t: Date.now() - 2 * 864e5, role: 'a', text: 'נרשם.', mode: 'ok', cards: [C7, C14] });
+  HOME = true; // הדפדפן לא קולט (may:false) – כך רואים את "תקוע" כמו במכשיר שאינו קולט, ואת התפיסה של המכשיר עצמו בלי שתיקלט
   await page.reload(); await H.settle(page, 3000);
   await page.evaluate(() => { if (!document.getElementById('sheet').hidden) sheetClose(); go('sec'); window.__sec.tab = 'chat'; rerender(); ACT.secTab({ dataset: { v: 'prev' } }); }); await H.settle(page, 1500); // כרטיסים ישנים – בלשונית "צ'אט קודם"
   const c0 = calls.length;
   await page.evaluate(() => { window.__secActQ.ms = 1500; }); await page.waitForTimeout(7000); await page.evaluate(() => { window.__secActQ.ms = 30000; });
   const k8 = await cardT(C8), k9 = await cardT(C9), late = calls.slice(c0);
   check(T + 'ליקוי 2: כרטיס ישן שבוטל – "בוטל" (מהכרטיס עצמו, גם כשהרשומה כבר לא בתור)', k8 && /בוטל/.test(k8.t) && !k8.b.length, k8);
-  check(T + 'ליקוי 2: כרטיס ישן שהרשומה שלו נמחקה – טקסט ניטרלי, בלי "נכנס…"', k9 && /לפרטים ראו את רשימת ההוצאות/.test(k9.t) && !/באפליקציה…/.test(k9.t), k9);
+  check(T + 'ליקוי 2 + סבב 2 הערה 2: כרטיס ישן שהרשומה שלו נמחקה – טקסט ברור, בלי "נכנס…" ובלי "בטל רישום"', k9 && /כבר לא בתור/.test(k9.t) && /לפרטים ראו את רשימת ההוצאות/.test(k9.t) && !/באפליקציה…/.test(k9.t) && !k9.b.length, k9);
+  const k14 = await cardT(C14.id);
+  check(T + 'סבב 2, ליקוי 2: תפיסה תקועה של המכשיר עצמו – "נכנס לרשימה…", לא "תקוע", בלי ביטול', k14 && /נכנס לרשימת ההוצאות באפליקציה…/.test(k14.t) && !/תקוע|מכשיר אחר/.test(k14.t.replace(C14.f.desc, '')) && !k14.b.length && k14.q === 'cl', k14);
   check(T + 'ליקוי 2: אין לולאת קליטה לכרטיסים ישנים – אין actClaim, והמזהים שלהם לא נשלחים שוב ושוב', !late.some((c) => c.op === 'actClaim' && [C8, C9].includes(c.id)) && late.filter((c) => c.op === 'actQ' && (c.ids || []).includes(C9)).length <= 1 && !late.some((c) => (c.ids || []).includes(C8)), late.map((c) => c.op + ':' + (c.ids || []).length));
   const k7 = await cardT(C7.id);
   check(T + 'ליקוי 5: תפיסה תקועה – "תקוע", לא נקלט כאן, אפשר לבטל', k7 && /תקוע/.test(k7.t) && k7.b.join() === 'בטל רישום' && (await cnt(C7.id)) === 0, k7);
@@ -165,6 +171,7 @@ async function run(browser, www, shots, W) {
   const k7b = await cardT(C7.id), can1 = calls.filter((c) => c.op === 'actCancel' && c.id === C7.id).length;
   await page.click(`[data-card="${C7.id}"] [data-a="secQUndo"]`); await H.settle(page, 800);
   check(T + 'ליקוי 5: ביטול של תקוע – לחיצה ראשונה מבקשת אישור, השנייה מבטלת', can1 === 0 && k7b && /לחצו שוב/.test(k7b.b.join()) && Q[C7.id].st === 'can' && /בוטל/.test((await cardT(C7.id)).t), { can1, k7b, st: Q[C7.id].st });
+  HOME = false;
   // ליקוי 5: בטיפול במכשיר אחר (לא תקוע) – סטטוס נכון
   const C10 = { k: 'act', id: 'ac' + 'b'.repeat(16), a: 'exp', f: { amt: 1000, cat: 'שונות' }, q: true };
   Q[C10.id] = { a: 'exp', f: C10.f, st: 'cl', dev: 'dOTHER00001', t: Date.now() };
@@ -172,6 +179,14 @@ async function run(browser, www, shots, W) {
   await page.reload(); await H.settle(page, 3000); await page.evaluate(() => { if (!document.getElementById('sheet').hidden) sheetClose(); go('sec'); window.__sec.tab = 'chat'; rerender(); ACT.secTab({ dataset: { v: 'prev' } }); }); await H.settle(page, 2500);
   const k10 = await cardT(C10.id);
   check(T + 'ליקוי 5: נתפס במכשיר אחר – "בטיפול במכשיר אחר", עוד לא אושר שנקלט', k10 && /בטיפול במכשיר אחר/.test(k10.t) && /עוד לא אושר/.test(k10.t) && !/נקלט ברשימה במכשיר אחר/.test(k10.t), k10);
+  // סבב 2, ליקוי 1: המסלול האמיתי – המכשיר הקולט (may:true) מבקש לשחרר תפיסה תקועה של מכשיר אחר → "חסר פרט" עם אזהרה ו"פתח טופס"
+  const C13 = { k: 'act', id: 'ac' + 'f'.repeat(16), a: 'exp', f: { amt: 1300, cat: 'שונות', desc: 'שוחרר' }, q: true };
+  Q[C13.id] = { a: 'exp', f: C13.f, st: 'cl', dev: 'dOTHER00001', stale: true, t: OLD };
+  hist.push({ id: 'a101', t: Date.now() - 2 * 864e5, role: 'a', text: 'נרשם.', mode: 'ok', cards: [C13] });
+  const c13 = calls.length;
+  await page.reload(); await H.settle(page, 3000); await page.evaluate(() => { if (!document.getElementById('sheet').hidden) sheetClose(); go('sec'); window.__sec.tab = 'chat'; rerender(); ACT.secTab({ dataset: { v: 'prev' } }); }); await H.settle(page, 2500);
+  const k13 = await cardT(C13.id), cl13 = calls.slice(c13).filter((c) => c.op === 'actClaim' && c.id === C13.id);
+  check(T + 'סבב 2, ליקוי 1: תקוע של מכשיר אחר – המכשיר הקולט שולח actClaim, הרישום עובר ל"חסר פרט" (rel) עם אזהרה ו"פתח טופס", ולא נקלט לבד', cl13.length === 1 && cl13[0].k === 'web' && Q[C13.id].st === 'man' && Q[C13.id].why === 'rel' && (await cnt(C13.id)) === 0 && k13 && /חסר פרט/.test(k13.t) && /מכשיר אחר התחיל לקלוט/.test(k13.t) && k13.b.includes('פתח טופס'), { cl13, st: Q[C13.id], k13 });
   // ליקוי 6: למנהל יש Android פעיל – הדפדפן לא קולט ולא מסמן man
   HOME = true; const c6 = calls.length;
   const C11 = { k: 'act', id: 'ac' + 'c'.repeat(16), a: 'exp', f: { amt: 1100, cat: 'שונות', desc: 'בטלפון' }, q: true };
