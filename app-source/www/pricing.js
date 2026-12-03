@@ -446,7 +446,7 @@ FRM.piFinF=async f=>{if(!E||!E.L||E.fin)return;const e=E,x=fd(f),b=f.querySelect
  const d={id:e.id,reqId:e.rq,rev:e.rev,lines:out(e)};if(x.br)d.br=x.br;
  try{const r=await chain(e,()=>fnc('piFinish',d));e.fin=1;clearInterval(e.bt);closeDlg();
   toast(e.ord?`נשמר: ${r&&r.updated||0} עודכנו, ${r&&r.added||0} נוספו, ${r&&r.qty||0} יחידות למלאי`+(r&&r.cr?` · ${r.cr===1?'שורה אחת נוספה':r.cr+' שורות נוספו'} ל"ממתין לזיכויים"`:''):'החשבונית נסגרה');
-  if(LS.L)LS.L=LS.L.filter(y=>y.id!==e.id);LS.at=0;
+  if(LS.L)LS.L=LS.L.filter(y=>y.id!==e.id);LS.at=0;if(e.ord&&typeof window.__oxReload==='function')window.__oxReload(); /* 3.12.2026: המלאי החדש מופיע מיד בחיפוש בהזמנה */
   if(cur().v==='piEd'&&NAV.length>1)goBack();else{E=null;rerender()}}
  catch(y){b.disabled=false;const st=await resync(e,y);if(e.lost||st==='reloaded')closeDlg();
   toast(st==='reloaded'?e.note:st==='same'?'החיבור לחשבונית חודש – לחצו שוב על "אישור ושמירה"':(y&&y.message||'השמירה נכשלה'))}};
