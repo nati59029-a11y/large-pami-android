@@ -392,7 +392,7 @@ describe('7ב: רישום "לבד" בתור בענן', () => {
     assert.ok(SECJS.indexOf('queueOf(am.cards') > SECJS.indexOf('if (cards.length) am.cards = cards.slice(0, 8);'));
     assert.doesNotMatch(SECJS, /sec_actq\/' \+ q\.id\), q\.doc\)[^\n]*b\.set/);
     assert.match(SECJS, /const SEC_COLLS = Object\.freeze\(\[[^\]]*'sec_actq'/);
-    assert.match(SECJS, /if \(input\.op !== 'actQ'\) b\.set\(db\.collection\('sec_log'\)/);
+    assert.match(SECJS, /if \(input\.op !== 'actQ' && who\.role === 'manager'\) b\.set\(db\.collection\('sec_log'\)/); // שלב 8ב: לעובד – בלי שורה ביומן
     assert.match(SECJS, /QPRE\.includes\(input\.op\)\) return Object\.assign\(\{ ok: true \}, await require\('\.\/lib\/sec-agent-act'\)\.qpre\(db, who\.uid, input,/);
     const rules = fs.readFileSync(path.join(__dirname, '../firestore.rules'), 'utf8');
     assert.doesNotMatch(rules, /sec_actq/, 'אין כלל – הכלל הסוגר חוסם את המכשיר');

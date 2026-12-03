@@ -1,5 +1,5 @@
 /* גיטי כסוכנת כללית – שלב 8 (גיטי לעובדים, 3.12.2026). נטען מ-secretary.js (שורת טעינה בסוף הקובץ), אחרי ש-window.__sec קיים.
-   (חלק ב': כרטיסי פעולה k:'act' – אותו כרטיס של sec-agent-act.js; לעובד השרת מציע רק cust / ordC / prc / open, בלי "לבד".)
+   (חלק ב': כרטיסי פעולה k:'act' – אותו כרטיס של sec-agent-act.js; לעובד השרת מציע רק cust / ordC / prc / open, ומשלב 8ב גם exp / inc – למסלול הקיים של העובד, סעיף 1ב; בלי "לבד".)
    1. לעובד (isW): כפתור צף "גיטי" ומסך משלו בתוך V.sec – הסכמה (נוסח של עובדים, מהשרת) ואותו צ'אט כמו אצל מנהל, בלי מסכי כספים, הגדרות או לשוניות.
       מוצג רק כשהשרת מחזיר staff:true ב-secState (הדגל agent + המתג "גיטי לעובדים" דלוקים לו). כשהמתג כבוי – אין כפתור ואין מסך.
       בדיקת המצב בשרת: לכל היותר פעם ב-12 שעות לכל עובד (נשמר במכשיר רק "דלוק/כבוי" ומתי נבדק – בלי תוכן), ורק כשתוספת המזכירה פעילה בעסק.
@@ -86,6 +86,48 @@ FRM.gstfAskF=async f=>{const q=String(fd(f).q||'').trim();if(!q||G.sending)retur
   hookSet();
  }catch(e){}
  return v0.apply(this,arguments)}}
+
+/* ---------- 1ב. שלב 8ב: כרטיסי פעולה של עובד – המסלול הקיים של העובד (sec-agent-act.js קורא ל-window.__secActW.of) ----------
+   הוצאה → טופס ההוצאה של העובד (V.wk, "הכנסה ידנית"), ממולא: סכום, תאריך, קטגוריה / ספק לפי שם מדויק (ספק שלא קיים – "＋ ספק / פירוט חדש" עם השם),
+   מספר חשבונית והערה. הצילום – חובה, והשליחה בכפתור "שלח" הקיים (wkSubmit → תור המנהל). "בוצע" רק כשהשליחה הצליחה (WK אופס).
+   הכנסה → מסך סגירת הקופה (V.zc), בלי מילוי (הסכומים מהדוח והספירה). "בוצע" רק כשהסגירה נשלחה (ZC חדש עם sent).
+   ספק חדש / הזמנה מספק – אין מסלול עובד: הסבר. שאר הפעולות (הזמנות, לקוחות, מחיר, פתיחת מסך) – אותו מסלול כמו אצל מנהל. אין "לבד" ואין תור. */
+const AW={p:null};
+const nm0=s=>String(s||'').replace(/\s+/g,' ').trim().toLowerCase();
+const ag2s=ag=>{if(!Number.isSafeInteger(ag))return '';const a=Math.abs(ag),w=Math.floor(a/100),c=a%100;return (ag<0?'-':'')+w+(c?'.'+String(c).padStart(2,'0'):'')};
+const TID=/^[A-Za-z0-9_-]{1,40}$/;
+const live=k=>AW.p&&AW.p.k===k&&Date.now()<AW.p.until?AW.p:null;
+function hookSave(){
+ if(typeof FRM==='undefined')return;
+ for(const k of ['wksave','wkscok']){const o=FRM[k];if(typeof o!=='function'||o.__gstf)continue;
+  const f=async function(){const p=live('exp'),own=!!(p&&typeof WK!=='undefined'&&WK&&WK.id===p.wid);const r=await o.apply(this,arguments);
+   try{if(own&&live('exp')===p&&!(WK&&WK.id===p.wid)){AW.p=null;p.cb.done(p.wid)}}catch(e){}return r};
+  f.__gstf=1;FRM[k]=f}
+ const z=FRM.zcSend;if(typeof z==='function'&&!z.__gstf){const f=async function(){const p=live('inc'),z0=typeof ZC!=='undefined'?ZC:null;const r=await z.apply(this,arguments);
+   try{const z1=typeof ZC!=='undefined'?ZC:null;if(p&&live('inc')===p&&z0&&z1&&z1!==z0&&z1.sent===1){AW.p=null;const t=String(z0.id||'');p.cb.done(TID.test(t)?t:'')}}catch(e){}return r};
+  f.__gstf=1;FRM.zcSend=f}}
+function expOpen(def,c,cb){
+ if(typeof WK==='undefined'||typeof V.wk!=='function'){cb.end();return toast('טופס ההוצאה לא זמין')}
+ const f=c.f||{},cs=(typeof cfgLocal==='function'&&(cfgLocal()||{}).cats)||[];let cat='',sub='',nsub=false,nsn='',miss='';
+ if(f.sup){const m=[];cs.forEach(x=>(x.subs||[]).forEach(y=>{if(nm0(y.name)===nm0(f.sup))m.push([x.id,y.id])}));if(m.length===1){cat=m[0][0];sub=m[0][1]}}
+ if(!cat&&f.cat){const m=cs.filter(x=>nm0(x.name)===nm0(f.cat));if(m.length===1){cat=m[0].id;if(f.sup&&m[0].beh!=='free'){nsub=true;nsn=String(f.sup).slice(0,60)}}}
+ if(!cat&&(f.sup||f.cat))miss=(f.sup?'הספק "'+f.sup+'"':'הקטגוריה "'+f.cat+'"')+' לא נמצא בדיוק – בחרו בטופס';
+ const wid='w'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+ WK={cat,sub,amt:ag2s(f.amt),date:/^\d{4}-\d{2}-\d{2}$/.test(String(f.date||''))?f.date:today(),note:[f.desc,f.note].filter(Boolean).join(' – ').slice(0,300),pages:[],inv:String(f.inv||'').slice(0,40),dn:false,rcp:false,id:wid};
+ if(nsub){WK.nsub=true;WK.nsn=nsn}
+ hookSave();AW.p={k:'exp',wid,cb,until:Date.now()+60*60000};
+ WS='manual';NAV=[{v:'wk'}];P.open=false;render(0);toast(miss||'צרפו צילום של החשבונית ולחצו "שלח" – ההוצאה תישלח למנהל')}
+function incOpen(def,c,cb){
+ if(typeof V.zc!=='function'){cb.end();return toast('מסך סגירת הקופה לא זמין')}
+ hookSave();AW.p={k:'inc',cb,until:Date.now()+60*60000};go('zc')}
+root.__secActW={of(def){
+ const p=k=>{try{return typeof wp==='function'&&wp(k)}catch(e){return false}},b=k=>{try{return typeof bzF==='function'&&bzF(k)}catch(e){return false}};
+ if(!def)return null;
+ if(def.id==='exp')return p('expW')?{open:expOpen,lbl:'פתח את טופס ההוצאה',note:'טופס ההוצאה שלך ייפתח ממולא. צריך לצרף צילום של החשבונית (או של דף ההוצאה) וללחוץ "שלח" – ההוצאה נשלחת למנהל לבדיקה.'}:{no:'אין לך הרשאה להזין הוצאות באפליקציה.'};
+ if(def.id==='inc')return b('cashClose')&&p('incW')?{open:incOpen,lbl:'פתח את סגירת הקופה',note:'ייפתח מסך סגירת הקופה. ממלאים לפי הדוח, מצלמים ושולחים למנהל.'}:{no:'אין לך מסך להזנת הכנסה (סגירת קופה) באפליקציה.'};
+ if(def.id==='sup')return {no:'לעובד אין מסך "ספק חדש". אפשר להוסיף ספק חדש בתוך הוצאה: הוצאה ← הכנסה ידנית ← "＋ ספק / פירוט חדש".'};
+ if(def.id==='ordS')return {no:'הזמנה מספק נעשית אצל מנהל העסק.'};
+ return null}};
 
 /* ---------- 2. מנהל: מתג "גיטי לעובדים" וניצול לכל עובד ---------- */
 function setH(){const S=X.st;if(!S||!S.stf)return '';const st=S.stf;

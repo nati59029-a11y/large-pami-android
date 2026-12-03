@@ -296,12 +296,12 @@ async function run(name, a, ctx) {
       : 'נוצר כרטיס' + (miss ? ' (לא נרשם לבד: ' + miss + ')' : '') + '. שום דבר לא נשמר עד שבעל העסק יפתח את הטופס וישמור.' };
 }
 // שלב 8 חלק ב' (גיטי לעובדים): העובד הוא לא מנהל – אין לו admins/{uid}, אין מסך הרשאות של גיטי, ואין "לבד".
-// בדיקות: הפעולה ברשימה שלו (EMP_ACTS ∩ hasPerm – sec-agent-staff.js) → עובד פעיל בלי הגבלת סניפים ו-hasPerm מהרשומה הטרייה → "עצור הכל" כבוי
+// בדיקות: הפעולה ברשימה שלו (EMP_ACTS ∩ hasPerm – sec-agent-staff.js) → עובד פעיל ו-hasPerm מהרשומה הטרייה (שלב 8ב: גם עם הגבלת סניפים) → "עצור הכל" כבוי
 async function runStaff(db, uid, def, f, need, now, ctx) {
   const sw = ctx.staff;
-  if (!sw || sw.uid !== uid || !Array.isArray(sw.acts) || !sw.acts.includes(def.id)) return NO('no-perm', 'הפעולה הזו לא זמינה לך דרך גיטי. אפשר לעשות אותה במסך הרגיל של האפליקציה, או לפנות למנהל העסק.');
+  if (!sw || sw.uid !== uid || !Array.isArray(sw.acts) || !sw.acts.includes(def.id)) return NO('no-perm', require('./sec-agent-staff').EMP_NO[def.id] || 'אין לך הרשאה לפעולה הזו באפליקציה, או שהתוספת לא פעילה בעסק. אפשר לפנות למנהל העסק.');
   const [st, ws] = await Promise.all([db.doc('staff/' + uid).get(), db.doc('sec_cfg/wa').get()]);
-  if (!st.exists || st.get('active') !== true || Array.isArray(st.get('br')) || !hasPerm({ role: 'employee', staff: st }, need)) return NO('no-perm', 'אין לך הרשאה לפעולה הזו באפליקציה');
+  if (!st.exists || st.get('active') !== true || !hasPerm({ role: 'employee', staff: st }, need)) return NO('no-perm', 'אין לך הרשאה לפעולה הזו באפליקציה'); // שלב 8ב: גם עם הגבלת סניפים – המסלול של העובד מגביל לסניפים שלו
   if (stopOn(ws)) return NO('no-perm', '"עצור הכל" פעיל – גיטי לא מכינה פעולות עכשיו.');
   const cards = Array.isArray(ctx.cards) ? ctx.cards : [];
   const cid = cardId(uid, now, def, f);
@@ -309,7 +309,8 @@ async function runStaff(db, uid, def, f, need, now, ctx) {
   if (dup) return { proposed: true, duplicate: true, needsApproval: true, action: def.id, show: showOf(def, f), note: 'הכרטיס הזה כבר הוכן בתשובה הזו – לא נוסף כרטיס שני.' };
   if (cards.filter((x) => x && x.k === 'act').length >= CARDS_MAX) return NO('too-many', 'כבר הוכנו כמה פעולות בתשובה הזו.');
   cards.push({ k: 'act', id: cid, a: def.id, f });
-  return { proposed: true, needsApproval: true, action: def.id, show: showOf(def, f), note: 'נוצר כרטיס. שום דבר לא נשמר עד שהעובד יפתח את הטופס וישמור.' };
+  return { proposed: true, needsApproval: true, action: def.id, show: showOf(def, f), note: def.id === 'exp' ? 'נוצר כרטיס: טופס ההוצאה של העובד ייפתח ממולא; הוא מצרף צילום של החשבונית ושולח למנהל לבדיקה. שום דבר לא נשלח עד אז – אל תכתבי "נרשם".'
+    : def.id === 'inc' ? 'נוצר כרטיס: ייפתח מסך סגירת הקופה; העובד ממלא ושולח למנהל. שום דבר לא נשלח עד אז – אל תכתבי "נרשם".' : 'נוצר כרטיס. שום דבר לא נשמר עד שהעובד יפתח את הטופס וישמור.' };
 }
 // 7ב: מהכרטיסים שנשמרים בתשובה – הרשומות לתור (secretary.js: b.create באותו batch של התשובה). רק כרטיס q של exp/inc שעבר את הבדיקה של run
 function queueOf(cards, uid, now, mid) {

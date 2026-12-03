@@ -161,6 +161,58 @@ async function staffAct(browser, www, shots) {
   await ctx.close();
 }
 
+// שלב 8ב: כרטיס "רישום הוצאה" לעובד → טופס ההוצאה של העובד (V.wk, הכנסה ידנית) ממולא; בלי צילום – לא נשלח ולא "בוצע";
+// עם צילום ו"שלח" – נכנס לתור השליחה שלו (wkSubmit) ורק אז actDone עם מזהה הטופס; אין קריאה לתור של גיטי. כרטיס "רישום הכנסה" (עם סגירת קופה) → מסך סגירת הקופה.
+async function staffExp(browser, www, shots) {
+  const calls = [];
+  const CID = 'ac00112233445566ee', CID2 = 'ac00112233445566ff';
+  let cards = [{ k: 'act', id: CID, a: 'exp', f: { amt: 5000, sup: 'ספק החלב', inv: 'A123', date: '2026-12-01', desc: 'חלב' } }];
+  const { ctx, page } = await base(browser, www, 'w', false, (n, data, ok) => {
+    calls.push(Object.assign({ n }, data));
+    if (n === 'secState') return ok({ ok: true, staff: true, bizId: BIZ, consented: true, consentVer: CONSENT.ver, name: 'גיטי', rate: 30 });
+    if (n === 'secChatLoad') return ok({ ok: true, msgs: [], more: false });
+    if (n === 'secChat') return ok({ ok: true, id: cards[0].id === CID ? 'a1' : 'a2', reply: 'הכנתי כרטיס.', mode: 'ok', src: [], cards, files: [], pct: 0, saving: false });
+    if (n === 'secPrefs' && data.op === 'actDone') return ok({ ok: true, id: data.id, st: 'ok', auto: false });
+    if (n === 'secPrefs' && data.op === 'jobList') return ok({ ok: true, on: true, items: [], active: 0, max: 2 });
+    return undefined;
+  }, Object.assign({}, FEAT, { orders: true, cashClose: true }));
+  const L = '[עובד, כרטיס הוצאה] ';
+  await page.evaluate(() => { localStorage.setItem(CK, JSON.stringify(Object.assign(cfgLocal(), { cats: [{ id: 'c1', name: 'חומרי גלם', beh: 'sup', subs: [{ id: 's1', name: 'ספק החלב' }] }] }))); if (typeof rerender === 'function') rerender(); });
+  await H.settle(page, 800);
+  await page.click('#secfabw'); await H.settle(page, 800);
+  await page.fill('#gstfForm textarea', 'תרשמי הוצאה 50 לספק החלב'); await page.click('#gstfForm button'); await H.settle(page, 1200);
+  const card = await page.evaluate((id) => { const c = document.querySelector('#secChat [data-card="' + id + '"]'); return c ? { t: c.innerText, b: [...c.querySelectorAll('button')].map((x) => x.innerText) } : null; }, CID);
+  check(L + 'כרטיס: טופס ההוצאה של העובד, צילום, נשלח למנהל; בלי "לבד"', !!card && /צילום/.test(card.t) && /למנהל/.test(card.t) && !/נרשם לבד/.test(card.t) && card.b.includes('פתח את טופס ההוצאה') && card.b.includes('בטל'), card);
+  if (shots) await page.screenshot({ path: path.join(shots, 'sec-staff-exp-card-' + W + '.png') });
+  await page.click('#secChat [data-card="' + CID + '"] [data-a="secActGo"]'); await H.settle(page, 1200);
+  const st = await page.evaluate(() => ({ v: cur().v, ws: WS, cat: WK.cat, sub: WK.sub, amt: WK.amt, inv: WK.inv, date: WK.date, note: WK.note, id: WK.id, fa: (document.querySelector('[data-f="wksave"] [name="amt"]') || {}).value, fi: (document.querySelector('[data-f="wksave"] [name="inv"]') || {}).value }));
+  check(L + 'נפתח טופס ההוצאה של העובד (הכנסה ידנית) ממולא', st.v === 'wk' && st.ws === 'manual' && st.cat === 'c1' && st.sub === 's1' && st.amt === '50' && st.inv === 'A123' && st.date === '2026-12-01' && st.note === 'חלב' && st.fa === '50' && st.fi === 'A123', st);
+  check(L + 'RTL ובלי גלילה לרוחב (טופס)', await noHScroll(page));
+  if (shots) await page.screenshot({ path: path.join(shots, 'sec-staff-exp-form-' + W + '.png') });
+  check(L + 'לפני שליחה – אין actDone', !calls.some((c) => c.op === 'actDone'));
+  await page.click('[data-f="wksave"] button:not([type="button"])'); await H.settle(page, 800);
+  check(L + 'בלי צילום – לא נשלח ולא "בוצע" (הטופס נשאר)', await page.evaluate((id) => WK.id === id && WS === 'manual', st.id) && !calls.some((c) => c.op === 'actDone'));
+  await page.evaluate(() => { WK.pages = ['data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==']; rerender(); });
+  await H.settle(page, 600);
+  await page.click('[data-f="wksave"] button:not([type="button"])'); await H.settle(page, 1500);
+  const ob = await page.evaluate((id) => ({ q: obGet().some((z) => z.id === id), ws: WS }), st.id);
+  check(L + 'עם צילום – נכנס לתור השליחה של העובד (wkSubmit) וחוזר לבית', ob.q || ob.ws === 'home', ob);
+  const d = calls.find((c) => c.n === 'secPrefs' && c.op === 'actDone');
+  check(L + 'actDone אחרי שליחה מוצלחת, על ההודעה והכרטיס שלו, עם מזהה הטופס', !!d && d.mid === 'a1' && d.id === CID && d.tid === st.id, d);
+  // הכנסה → סגירת קופה
+  cards = [{ k: 'act', id: CID2, a: 'inc', f: { amt: 120000, cat: 'מכירות' } }];
+  await page.evaluate(() => { WS = 'home'; NAV = [{ v: 'wk' }]; render(0); }); await H.settle(page, 600);
+  await page.click('#secfabw'); await H.settle(page, 800);
+  await page.fill('#gstfForm textarea', 'תרשמי הכנסה 1200'); await page.click('#gstfForm button'); await H.settle(page, 1200);
+  const c2 = await page.evaluate((id) => { const c = document.querySelector('#secChat [data-card="' + id + '"]'); return c ? { t: c.innerText, b: [...c.querySelectorAll('button')].map((x) => x.innerText) } : null; }, CID2);
+  check(L + 'כרטיס הכנסה: סגירת הקופה', !!c2 && /סגירת הקופה/.test(c2.t) && c2.b.includes('פתח את סגירת הקופה'), c2);
+  await page.click('#secChat [data-card="' + CID2 + '"] [data-a="secActGo"]'); await H.settle(page, 1200);
+  check(L + 'נפתח מסך סגירת הקופה', await page.evaluate(() => cur().v === 'zc'));
+  check(L + 'אין קריאה לתור (actQ / actClaim / actAuto)', !calls.some((c) => c.n === 'secPrefs' && ['actQ', 'actClaim', 'actAuto', 'actFin', 'actMan'].includes(c.op)), calls.filter((c) => c.n === 'secPrefs').map((c) => c.op));
+  check(L + 'בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
+  await ctx.close();
+}
+
 (async () => {
   const [www, shots, w] = process.argv.slice(2);
   if (Number(w) > 0) W = Number(w);
@@ -170,6 +222,7 @@ async function staffAct(browser, www, shots) {
   await staffOn(browser, www, shots);
   await staffOff(browser, www, shots);
   await staffAct(browser, www, shots);
+  await staffExp(browser, www, shots);
   await manager(browser, www, shots, true);
   await manager(browser, www, null, false);
   await browser.close();

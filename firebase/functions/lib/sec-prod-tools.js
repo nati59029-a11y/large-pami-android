@@ -271,7 +271,8 @@ async function saveAtt(db, ctx, o, now) {
   const id = 'a' + crypto.randomBytes(10).toString('hex');
   // 2.12.2026 (החלטת בעל העסק): del – תאריך מחיקה כ-Timestamp, למדיניות TTL של Firestore על קבוצת האוספים sec_att (firestore-ttl-sec-att.yml)
   await db.doc('sec_att/' + id).set({ by: String(ctx.uid), t: now, exp: now + ATT_DAYS * 864e5, del: require('firebase-admin/firestore').Timestamp.fromMillis(now + ATT_DAYS * 864e5), fn: o.fn, mime, data: o.buf, n: o.n, k: o.k, src: o.src });
-  await db.collection('sec_log').doc().set({ t: Date.now(), by: String(ctx.uid), who: 'sec', act: 'attMake', ch: 'app', tgt: id, note: o.k + ':' + o.buf.length });
+  // שלב 8ב (החלטה 28.2): קובץ שעובד הכין – בלי שורה ב-sec_log (מנהלים קוראים אותו); הקובץ עצמו ב-sec_att עם by שלו
+  if (!ctx.staff) await db.collection('sec_log').doc().set({ t: Date.now(), by: String(ctx.uid), who: 'sec', act: 'attMake', ch: 'app', tgt: id, note: o.k + ':' + o.buf.length });
   ctx.attNew.push(id);
   if (!Array.isArray(ctx.attFiles)) ctx.attFiles = [];
   ctx.attFiles.push({ id, fn: o.fn }); // סבב 2: כרטיס קובץ בתשובה (am.files)

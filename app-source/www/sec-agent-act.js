@@ -73,6 +73,8 @@ const doneL=()=>{try{return JSON.parse(localStorage.getItem(DK)||'{}')||{}}catch
 const doneSet=(id,tid)=>{try{const m=doneL();m[id]={tid:tid||'',t:Date.now()};const k=Object.keys(m).sort((a,b)=>m[b].t-m[a].t).slice(0,200),o={};k.forEach(x=>o[x]=m[x]);localStorage.setItem(DK,JSON.stringify(o))}catch(e){}};
 const allAct=id=>(X.msgs||[]).concat(X.pc&&X.pc.L||[]).flatMap(m=>m.cards||[]).filter(c=>c&&c.k==='act'&&c.id===id);
 const msgOf=mid=>(X.msgs||[]).find(m=>m&&m.id===mid);
+/* שלב 8ב: אצל עובד (isW) – מה שהמסלול שלו אומר על הפעולה: { open } – פותח את המסך של העובד; { no } – אין לו מסלול (הסבר); null – כמו אצל מנהל */
+const empW=def=>{try{return typeof isW==='function'&&isW()&&root.__secActW&&typeof root.__secActW.of==='function'?root.__secActW.of(def):null}catch(e){return null}};
 const permOk=def=>{const need=def.need;try{return !need||typeof wp!=='function'||wp(need)}catch(e){return true}};
 const featOk=def=>{try{return !def.feat||typeof bzF!=='function'||bzF(def.feat)}catch(e){return true}};
 
@@ -86,10 +88,12 @@ function cardH(c,mid){const def=ACTIONS[c.a];if(!def||!c.f||typeof c.f!=='object
   return `<div class="card secdone" style="margin:6px 0 0;padding:8px" data-card="${id}" data-st="ok"><b>${c.aok?'נרשם לבד ✓':'בוצע ✓'}</b> <small class="note">${esc(def.label)}</small>${sh}${und?`<div class="secrow"><button class="chip" style="min-height:44px" data-a="secActUndo" data-tid="${esc(tid)}">בטל רישום</button></div>`:''}${Q.sync[c.id]||(loc&&c.ast!=='ok')?`<p class="note" style="margin:4px 0">נשמר באפליקציה, אבל הסימון בשיחה עוד לא עודכן.</p><div class="secrow"><button class="chip" style="min-height:44px" data-a="secActSync" data-id="${id}" data-mid="${m}">נסה שוב לעדכן</button></div>`:''}</div>`}
  if(Q.no[c.id])return `<div class="card secdone" style="margin:6px 0 0;padding:8px" data-card="${id}" data-st="no"><b>בוטל</b> <small class="note">${esc(def.label)} – לא נשמר כלום.</small></div>`;
  if(c.auto===true&&!c.ast){autoKick(c,mid);return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${id}"><b>${esc(def.label)} – ${Q.arun===c.id?'נרשם לבד לפי ההרשאה שלך…':'ממתין לרישום לבד (אחד אחרי השני)…'}</b>${sh}<p class="note" style="margin:4px 0">הטופס הקיים ייפתח וישמר. אם חסר פרט – הרישום לבד מתבטל והכרטיס עובר לאישור שלך.</p></div>`}
- const lbl=def.id==='open'?'פתח את המסך':def.id==='ordS'?'הכן טיוטת הזמנה':'פתח טופס';
- const why=!featOk(def)?'התוספת לא פעילה בעסק.':!permOk(def)?'אין לך הרשאה לפעולה הזו באפליקציה.':'';
+ const lbl0=def.id==='open'?'פתח את המסך':def.id==='ordS'?'הכן טיוטת הזמנה':'פתח טופס';
+ const W=empW(def);/* שלב 8ב: עובד – המסלול שלו (www/sec-agent-staff.js: window.__secActW) */
+ const lbl=W&&W.lbl?W.lbl:lbl0;
+ const why=W&&W.no?W.no:!featOk(def)?'התוספת לא פעילה בעסק.':!permOk(def)?'אין לך הרשאה לפעולה הזו באפליקציה.':'';
  return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${id}"><b>${esc(def.label)}${def.id==='open'?': '+esc((SCREENS[c.f.scr]||{}).label||''):''}?</b>${sh}
- <p class="note" style="margin:4px 0">${why?esc(why):def.id==='open'?'המסך ייפתח.':def.id==='ordS'?'תיווצר טיוטה במרכז האישורים – באישור שלך נפתחת משימה. שום דבר לא נשלח לספק.':'הטופס הקיים ייפתח ממולא. אפשר לשנות כל שדה; נשמר רק כשלוחצים "שמור".'}${c.ast==='cl'?(Q.self[c.id]?' (הרישום לבד נעצר – לא נשמר כלום. אפשר להשלים בטופס.)':' <b>בטיפול במכשיר אחר / ייתכן שכבר נרשם.</b> בדקו ברשימת ההוצאות וההכנסות לפני שפותחים טופס.'):''}</p>
+ <p class="note" style="margin:4px 0">${why?esc(why):W&&W.note?esc(W.note):def.id==='open'?'המסך ייפתח.':def.id==='ordS'?'תיווצר טיוטה במרכז האישורים – באישור שלך נפתחת משימה. שום דבר לא נשלח לספק.':'הטופס הקיים ייפתח ממולא. אפשר לשנות כל שדה; נשמר רק כשלוחצים "שמור".'}${c.ast==='cl'?(Q.self[c.id]?' (הרישום לבד נעצר – לא נשמר כלום. אפשר להשלים בטופס.)':' <b>בטיפול במכשיר אחר / ייתכן שכבר נרשם.</b> בדקו ברשימת ההוצאות וההכנסות לפני שפותחים טופס.'):''}</p>
  <div class="secrow"><button class="chip" style="min-height:44px" data-a="secActGo" data-id="${id}" data-mid="${m}"${Q.busy[c.id]||why?' disabled':''}>${lbl}</button><button class="chip" style="min-height:44px" data-a="secActNo" data-id="${id}"${Q.busy[c.id]?' disabled':''}>בטל</button></div></div>`}
 root.__secAct={cardH};
 
@@ -113,8 +117,11 @@ const fire=el=>{try{el.dispatchEvent(new Event('input',{bubbles:true}));el.dispa
 function setV(f,n,v){if(!f||v===undefined||v===null||v==='')return false;const el=f.elements&&f.elements[n];if(!el||el.type==='hidden'||el.readOnly)return false;el.value=String(v);fire(el);return true}
 const wait=async(fn,ms)=>{for(let i=0;i<(ms||5000)/100;i++){const r=fn();if(r)return r;await new Promise(z=>setTimeout(z,100))}return null};
 async function openFor(c,mid,auto){const def=ACTIONS[c.a];if(!def)return;
+ const W=empW(def);if(W&&W.no)return toast(W.no);
  if(!featOk(def))return toast('התוספת לא פעילה בעסק');if(!permOk(def))return toast('אין לך הרשאה לפעולה הזו באפליקציה');
  Q.open={id:c.id,mid,a:c.a,f:c.f,auto:!!auto,filled:0,A:null,until:Date.now()+30*60000};Q.watch=null;
+ /* שלב 8ב: עובד – הוצאה / הכנסה במסלול של העובד (טופס ההוצאה שלו / סגירת קופה). "בוצע" רק אחרי שליחה מוצלחת שם */
+ if(W&&W.open){try{return W.open(def,c,{done:tid=>done(c.id,mid,tid||''),end:()=>endOpen(c.id)})}catch(e){endOpen(c.id);return toast(msg(e))}}
  try{
   if(def.id==='exp'||def.id==='inc')return finOpen(def.id,c.f);
   if(def.id==='sup')return supOpen(c.f);
