@@ -1287,6 +1287,7 @@ async function updateOrder(request) {
       delete r0.rel; delete r0.wn;
       upd.rsv = Object.assign(r0, { on: true, re: upd.upd });
       notes.push('המלאי נשמר מחדש');
+      out = Object.assign(out || {}, { re: true });
     }
     // סכום: מחושב מחדש כשהפריטים או הניוד השתנו. הזמנה בלי חבילות חדשות – סכום הפריטים (כמו קודם)
     if (raw || cell !== undefined) {
@@ -1312,7 +1313,7 @@ async function updateOrder(request) {
     tx.set(logRef(db, id), logData(w, 'edit', notes.join('; ') || 'פרטים'));
     if (reDone) tx.set(logRef(db, id), logData(w, 'rsvre', `המלאי נשמר מחדש בעריכה (השמירה שוחררה ב-${new Date(d.rsv.rel).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' })}). ספירת ${RSV_DAYS} הימים מתחילה מחדש`));
   });
-  return Object.assign({ ok: true }, out || {}, reDone ? { re: true } : {});
+  return Object.assign({ ok: true }, out || {});
 }
 
 // setOrderStatus({ id, status }) – לפי טבלת NEXT.
