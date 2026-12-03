@@ -25,10 +25,11 @@ async function fn(name, uid, data) { try { return { ok: true, r: await SECF[name
 const chat = (uid, text) => SECF.secChat.run(req(uid, { text }));
 const secReqs = () => GM.state.requests.filter((x) => x.kind === 'sec');
 const declNames = (i) => ((secReqs()[i].body.tools || [{}])[0].functionDeclarations || []).map((d) => d.name);
-// כל המסמכים בעסק חוץ מ-sec_* ו-admins/users – כדי לוודא שלא נכתב שום נתון עסקי
+// המסמכים באוספי העסק (וגם הצעות במרכז האישורים, זיכרון, עובדות, יומן) – כדי לוודא שלא נכתב שום נתון עסקי
 async function bizDocs() {
   const out = [];
-  await prep(async (d) => { for (const c of await d.doc('b/' + A).listCollections()) { if (/^sec_|^admins$/.test(c.id)) continue; (await c.get()).forEach((x) => out.push(x.ref.path)); } });
+  const COLLS = ['ord', 'cust', 'prod', 'stockLog', 'tasks', 'inbox', 'chunks', 'bk', 'tx', 'sup', 'sec_cmt', 'sec_mem', 'sec_facts', 'sec_cal'];
+  await prep(async (d) => { for (const c of COLLS) (await d.collection(`b/${A}/${c}`).get()).forEach((x) => out.push(x.ref.path + JSON.stringify(x.data()))); });
   return out.sort();
 }
 
