@@ -115,7 +115,7 @@ const ORG = M({ v: N(1), branches: A([M({ id: S('br1'), name: S('נחל לכיש
   check('6 סימון שולם: אמצעי + 4 ספרות + אישור; אין שדה מספר כרטיס מלא; מגע', !!mp && mp.d.last4 === '4242' && mp.d.conf === 'A123' && mp.d.id === 'o1' && dl.small.length === 0 && !/תוקף|CVV/i.test(await page.evaluate(() => [...document.querySelectorAll('#dlg input')].map((i) => i.name).join())), { mp: mp && mp.d, small: dl.small });
   // 7. מלאי
   const st = await screen('מלאי', () => goV('oxStock'));
-  check('7 מלאי: הכנסת מלאי, מוצר חדש, נגמר במלאי, תיקון (מנהל), היסטוריה, כמויות לכל סניף; מגע/ניגודיות/גלילה', okAll(st) && /הכנסת מלאי/.test(st.a.text) && /נגמר במלאי/.test(st.a.text) && /תיקון כמות/.test(st.a.text) && /יהודה הנשיא: 1/.test(st.a.text), sum(st));
+  check('7 מלאי: הכנסת מלאי, מוצר חדש, נגמר במלאי, תיקון (מנהל), היסטוריה, כמויות לכל סניף; מגע/ניגודיות/גלילה', okAll(st) && /הכנסת מלאי/.test(st.a.text) && /נגמר במלאי/.test(st.a.text) && /תיקון כמות/.test(st.a.text) && /יהודה הנשיא: פיזי 1 · שמור 0 · זמין/.test(st.a.text), sum(st));
   { const n0 = calls.length; await page.click('#main [data-a=oxWipe]'); await H.settle(page, 200); const wt = await page.innerText('#dlg');
     await page.fill('#dlg input[name=cf]', 'לא'); await page.click('#dlg form button.r'); await H.settle(page, 300); const blk = calls.slice(n0).every((c) => c.n !== 'wipeStock');
     await page.fill('#dlg input[name=cf]', 'מחק'); await page.click('#dlg form button.r'); await H.settle(page, 500); const wc = calls.slice(n0).find((c) => c.n === 'wipeStock');
