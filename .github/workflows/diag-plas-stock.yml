@@ -1,0 +1,24 @@
+name: Diag – Plas invoice stock (read-only)
+# קריאה בלבד: חשבוניות ספק מ-48 השעות האחרונות ומוצרי מגבונים/פלאס עם המלאי ותנועות המלאי. לא משנה כלום. אושר ע"י בעל הפרויקט 3.12.2026.
+on:
+  push:
+    branches: ["ccr-0ca01a36-rdhihm"]
+    paths: [".github/workflows/diag-plas-stock.yml", "scripts/diag/plas-stock.js"]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Read
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
+          mkdir -p "$RUNNER_TEMP/d" && cd "$RUNNER_TEMP/d" && npm init -y >/dev/null && npm i --no-audit --no-fund firebase-admin@12 >/dev/null
+          cp "$GITHUB_WORKSPACE/scripts/diag/plas-stock.js" . && SA="$RUNNER_TEMP/sa.json" node plas-stock.js
