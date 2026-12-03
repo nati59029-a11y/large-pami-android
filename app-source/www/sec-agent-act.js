@@ -257,7 +257,7 @@ async function gqRun(){if(!gqOk())return;if(GQ.b){GQ.again=1;return}GQ.b=1;GQ.at
  if(GQ.again){GQ.again=0;setTimeout(gqRun,500)}}
 /* מתי: force – תשובה חדשה של גיטי / כרטיס חדש; אחרת רק עם הרמז, ולא יותר מפעם ב-5 שניות */
 function gqKick(force){if(!force&&!gqHint())return;if(!force&&mono()-GQ.at<5000)return;if(!gqOk())return;gqRun()}
-const gqSoon=ms=>{clearTimeout(GQ.tm);GQ.tm=setTimeout(()=>gqKick(1),ms||600)};
+function gqSoon(ms){if(GQ.tm)return;GQ.tm=setTimeout(()=>{GQ.tm=0;const d=mono()-GQ.at;if(d<2000)return gqSoon(2000-d);gqKick(1)},ms||600)}/* טיימר אחד בכל פעם (רינדור חוזר לא דוחה אותו); גם בכפייה – לא יותר מפעם בשתי שניות */
 /* בפתיחה: מחכים שהנתונים והמשתמש ייטענו (עד 30 שניות), ואז קליטה מיד */
 {let i=0;const t=setInterval(()=>{i++;if(gqOk()){clearInterval(t);gqKick(0)}else if(i>60)clearInterval(t)},500)}
 /* חזרה מרקע / חזרת אינטרנט */
