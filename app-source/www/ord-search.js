@@ -38,15 +38,28 @@ const ix=()=>{if(IX.src!==O.P){IX.src=O.P;IX.idx=PMx.index((O.P||[]).filter(p=>p
 // מה שהלקוח הזה קנה בעבר – מההזמנות שכבר נטענו (O.L, עד 500 האחרונות)
 const boughtOf=D=>{const id=D&&D.custId||'';if(!id)return new Set();if(BT.k===id&&BT.L===O.L)return BT.s;const s=new Set();(O.L||[]).forEach(o=>{if(o.custId===id)(o.items||[]).forEach(it=>{if(it&&it.pid)s.add(it.pid)})});BT.k=id;BT.L=O.L;BT.s=s;return s};
 const stockTxt=(p,D)=>hasBr()?(D&&D.br?'זמין ב'+esc(brNm(D.br))+': '+av(p,D.br)+' · ':'')+'סה״כ זמין '+avAll(p):'זמין: '+av(p,NB);
-const hitH=(r,D)=>{const p=r.p,ct=ctoOf(p);
- const info=[r.k==='al'?'שם קודם: '+esc(r.n):r.k==='bc'?'לפי ברקוד':r.k==='sku'?'לפי קוד פריט':'',p.cat?esc(catNm(p.cat))+(p.sub?' / '+esc(catNm(p.sub)):''):'',p.pk?'במארז '+p.pk:'',ct?'בקרטון '+ct+' מארזים':'',stockTxt(p,D)].filter(Boolean).join(' · ');
+const hitH=(r,D,sup)=>{const p=r.p,ct=ctoOf(p);
+ const info=[sup&&p.sup?'ספק: '+esc(p.sup):'',r.k==='al'?'שם קודם: '+esc(r.n):r.k==='bc'?'לפי ברקוד':r.k==='sku'?'לפי קוד פריט':'',p.cat?esc(catNm(p.cat))+(p.sub?' / '+esc(catNm(p.sub)):''):'',p.pk?'במארז '+p.pk:'',ct?'בקרטון '+ct+' מארזים':'',stockTxt(p,D)].filter(Boolean).join(' · ');
  return `<button type="button" class="li" data-a="oxAdd" data-id="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b>${r.b?' <span class="tag t1">קנה בעבר</span>':''}${typeof p.lin==='number'&&Date.now()-p.lin<WEEK?' <span class="tag">הגיע השבוע</span>':''}${ct?' <span class="tag">נמכר בקרטון</span>':''}<small>${info}</small></div><b class="a">${ils(priceOf(D,p))}</b></button>`};
 // סדר עדיפות (29.11.2026, בקשת בעל הפרויקט): 1. הלקוח קנה בעבר  2. לקוח עסקי – "נמכר רק בקרטון סגור"  3. הגיע בשבוע האחרון (p.lin)  4. יש במלאי
 const WEEK=7*864e5;
-const priOf=D=>{const stk=p=>D&&D.br?av(p,D.br):hasBr()?avAll(p):av(p,NB),ws=wsOf(D),bt=boughtOf(D),now=Date.now();
- return p=>(bt.has(p.id)?8:0)+(ws&&ctoOf(p)?4:0)+(typeof p.lin==='number'&&now-p.lin<WEEK&&now>=p.lin-864e5?2:0)+(stk(p)>0?1:0)};
-const hitsH=D=>{const t=String(D&&D.q||'').trim();if(!t)return '';const R=PMx.search(ix(),t,{limit:8,bought:boughtOf(D),pri:priOf(D),priHead:true});return R.length?R.map(r=>hitH(r,D)).join(''):'<p class="note">לא נמצא מוצר. אפשר להדביק רשימה, להוסיף שורה חופשית או מוצר חדש במסך המלאי.</p>'};
-window.__osHits=(D,t)=>PMx.search(ix(),t,{limit:8,bought:boughtOf(D),pri:priOf(D),priHead:true}); // לבדיקות
+// 3.12.2026 (בקשת בעל הפרויקט): 0. מוצר של הספק שנכתב בחיפוש ("מגבונים פלאס") – ראשון. ובכל רמה – קודם מה שיש ממנו יותר במלאי (שבר קטן, לא עוקף רמה)
+const priOf=(D,sp)=>{const stk=p=>D&&D.br?av(p,D.br):hasBr()?avAll(p):av(p,NB),ws=wsOf(D),bt=boughtOf(D),now=Date.now();
+ return p=>{const k=stk(p);return(sp&&sp(p)?16:0)+(bt.has(p.id)?8:0)+(ws&&ctoOf(p)?4:0)+(typeof p.lin==='number'&&now-p.lin<WEEK&&now>=p.lin-864e5?2:0)+(k>0?1+Math.min(k,99999)/1e6:0)}};
+/* ספק בחיפוש: מילה (3+ אותיות) שמופיעה בשם ספק של מוצר כלשהו (p.sup) – מוסרת מהחיפוש, ומוצרי הספק הזה עולים ראשונים.
+   מילה בלבד ("פלאס") – נשארת בחיפוש (גם שם מוצר), ומוצרי הספק עולים. אוצר מילות הספקים נבנה פעם אחת לכל טעינה של O.P */
+const SX={src:null,w:null};
+const supW=()=>{if(SX.src!==O.P){SX.src=O.P;const W=new Set();(O.P||[]).forEach(p=>{if(p&&typeof p.sup==='string')PMx.words(p.sup).forEach(w=>{if(w.length>=3&&!/^\d+$/.test(w))W.add(w)})});SX.w=[...W]}return SX.w};
+const supOf=t=>{const W=supW();if(!W.length)return null;const Q=PMx.words(t),hit=[],rest=[];
+ Q.forEach(q=>{const m=q.length>=3&&!/^\d+$/.test(q)?W.filter(w=>w===q||PMx.tokScore(q,w)>=0.95):[];if(m.length)hit.push(m);else rest.push(q)});
+ if(!hit.length)return null;const ok=p=>{if(!p)return false;const pw=PMx.words((typeof p.sup==='string'?p.sup:'')+' '+(p.name||''));return hit.every(m=>m.some(w=>pw.includes(w)))}; // הספק במוצר, או שמו בשם המוצר
+ return{t:rest.length?rest.join(' '):t,ok,only:!rest.length}};
+const find=(D,t)=>{const sp=supOf(t),pr=priOf(D,sp&&sp.ok);let R=PMx.search(ix(),sp?sp.t:t,{limit:8,bought:boughtOf(D),pri:pr,priHead:true});
+ if(sp&&sp.only){const bt=boughtOf(D),seen=new Set(R.map(r=>r.id)),S=(O.P||[]).filter(p=>p.on!==false&&!seen.has(p.id)&&sp.ok(p)).map(p=>({id:p.id,p,s:0,k:'name',n:p.name,b:bt.has(p.id),v:pr(p)})).sort((a,b)=>b.v-a.v).slice(0,8);
+  R.forEach(r=>{r.v=pr(r.p)});R=R.concat(S).sort((a,b)=>b.v-a.v).slice(0,8);R.forEach(r=>delete r.v)} // רק שם ספק ("פלאס") – גם מוצרי הספק שבשמם אין את המילה, הכי הרבה מלאי קודם
+ return{sp,R}};
+const hitsH=D=>{const t=String(D&&D.q||'').trim();if(!t)return '';const{sp,R}=find(D,t);return R.length?R.map(r=>hitH(r,D,sp&&sp.ok(r.p))).join(''):'<p class="note">לא נמצא מוצר. אפשר להדביק רשימה, להוסיף שורה חופשית או מוצר חדש במסך המלאי.</p>'};
+window.__osHits=(D,t)=>find(D,t).R; // לבדיקות
 const LBTN='<button type="button" class="btn g s w" data-a="osOpen">＋ רשימה חופשית (הדבקה / ווטסאפ / צילום)</button>';
 {const nw=V.oxNew;if(nw)V.oxNew=()=>{const r=nw();try{const D=O.draft;if(!r||!r.h||!D||!on())return r;
  const a=r.h.indexOf('<div id="oxhits">'),b=r.h.indexOf('<button type="button" class="btn g s w" data-a="oxFree">');
