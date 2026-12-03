@@ -7,6 +7,8 @@ const fsm = require('node:fs');
 const path = require('node:path');
 const { assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const H = require('./helpers');
+// 2.12.2026 (מלאי שמור): זמין = q פחות השמור (r). הזמנה חדשה שומרת ולא מורידה q – הבדיקות בודקות את הזמין (שווה ל-q של המודל הקודם)
+const avl = (p, br) => Math.round(((p && p.q && p.q[br]) || 0) * 1000 - ((p && p.r && p.r[br]) || 0) * 1000) / 1000;
 
 const A = 'biz-q';
 const ALL = { scan: true, shelf: true, feedback: true, tasks: true, suppliers: true, requests: true, cashClose: true, yemot: true, orders: true };
@@ -321,7 +323,7 @@ describe('qtConvert – המרת הצעה להזמנה', () => {
     const ol = await coll(`${P}ord/${r.result.ord.id}/log`);
     assert.ok(ol.some((x) => x.act === 'quote' && x.note.includes('#' + q0.no)), JSON.stringify(ol));
     const pA = await get(P + 'prod/pA'), pB = await get(P + 'prod/pB');
-    assert.equal(pA.q.br1, 1, 'עוגה: 3 − 2'); assert.equal(pB.q.br2, 5, 'לחם: מסניף 2 (אין בסניף 1)');
+    assert.equal(avl(pA, 'br1'), 1, 'עוגה: 3 − 2'); assert.equal(avl(pB, 'br2'), 5, 'לחם: מסניף 2 (אין בסניף 1)');
   });
   it('לחיצה כפולה (3 קריאות במקביל) → הזמנה אחת, המלאי יורד פעם אחת וההצעה מסומנת פעם אחת; הצעה conv לא מומרת שוב', async () => {
     const id = await mk();
@@ -333,10 +335,10 @@ describe('qtConvert – המרת הצעה להזמנה', () => {
     assert.equal((await get(P + 'ordcfg/seq')).n, 1);
     assert.equal((await qlog(id, 'conv')).length, 1);
     assert.equal((await coll(`${P}ord/${rs[0].result.ord.id}/log`)).filter((x) => x.act === 'quote').length, 1);
-    assert.equal((await get(P + 'prod/pA')).q.br1, 1);
+    assert.equal(avl(await get(P + 'prod/pA'), 'br1'), 1);
     const again = await call('qtConvert', MGR, { id });
     assert.equal(again.status, 'OK', again.text); assert.equal(again.result.dup, true); assert.equal(again.result.ord.id, rs[0].result.ord.id);
-    assert.equal((await ords()).length, 1); assert.equal((await get(P + 'prod/pA')).q.br1, 1);
+    assert.equal((await ords()).length, 1); assert.equal(avl(await get(P + 'prod/pA'), 'br1'), 1);
   });
   it('פג תוקף: עובד בלי אישור → quote-approval (exp), שום דבר לא נוצר; עם אישור מנהל → עובר; מנהל → עובר', async () => {
     const id = await mk(), id2 = await mk();
@@ -456,12 +458,12 @@ describe('qtConvert – המרת הצעה להזמנה', () => {
     });
     const r = await call('qtSave', 'ql_emp', { reqId: rid(), cust, items: [{ pid: 'pA', qty: 2, price: 9 }] });
     assert.equal(r.status, 'OK', r.text);
-    assert.equal((await get('prod/pA')).q._, 5);
+    assert.equal(avl(await get('prod/pA'), '_'), 5);
     const c = await call('qtConvert', 'ql_emp', { id: r.result.id });
     assert.equal(c.status, 'OK', c.text);
     const o = await get('ord/' + c.result.ord.id);
     assert.equal(o.total, 18); assert.equal(o.items[0].price, 9);
-    assert.equal((await get('prod/pA')).q._, 3);
+    assert.equal(avl(await get('prod/pA'), '_'), 3);
     assert.equal((await get('qt/' + r.result.id)).st, 'conv');
     assert.equal(await get(`b/largpeami/ord/${c.result.ord.id}`), null);
   });

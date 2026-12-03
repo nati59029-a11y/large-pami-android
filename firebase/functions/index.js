@@ -293,6 +293,8 @@ Object.assign(exports, require('./orders'));
 Object.assign(exports, require('./ord-pick'));
 // תהליך הזמנה ללקוח עסקי (30.11.2026): orderInvPv (תצוגה מקדימה), orderPickFin ("טופל" – חשבונית ו"ממתין למשלוח"), orderArrived ("הגיע"), dlvList – ord-fin.js
 Object.assign(exports, require('./ord-fin'));
+// מלאי שמור – תפוגה (2.12.2026): ordRsvTick – שחרור אוטומטי של מלאי שמור להזמנה שלא התקדמה 7 ימים, והתראה למנהלים יום לפני – ord-rsv.js
+Object.assign(exports, require('./ord-rsv'));
 // הצעת מחיר ללקוח (24.11.2026): qtSave, qtSet (ובהמשך כל פונקציה שנוספת ל-FNS ב-quotes.js – מיוצאת אוטומטית). quotes.js. לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./quotes'));
 // הצעת מחיר – PDF ושליחה (24.11.2026, שלב 4): qtPdf, qtSend – quotes-pdf.js
