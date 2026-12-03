@@ -15,6 +15,7 @@
 const T = require('./tenant');
 const TKT = require('./tk-time');
 const SC = require('./shifts-core');
+const STF = require('./sec-agent-staff'); // 3.12.2026 (שלב 8): לעובד – המקורות ו"רק שלו" לפי STAFF.datasets (need לכל מקור, נגזר מ-hasPerm)
 
 const TZ = 'Asia/Jerusalem';
 const dayOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ });
@@ -60,6 +61,7 @@ const NEED_KEYS = Object.freeze(['fin', 'pay', 'feat']);
 function allowed(id, p) {
   const ds = Object.prototype.hasOwnProperty.call(DATASETS, id) ? DATASETS[id] : null;
   const q = p || {};
+  if (q.staff) return !!ds && ds.src !== 'fin' && STF.dsOk(id, q.staff); // 3.12.2026 (שלב 8): עובד – רק מקורות ברשימה הסגורה; מקור fin – לעולם לא
   if (!ds || q.brLimited === true) return false;
   const nd = ds.need || {};
   if (Object.keys(nd).some((k) => !NEED_KEYS.includes(k))) return false; // תנאי לא מוכר – חסום (allow-list)
@@ -70,7 +72,7 @@ function allowed(id, p) {
 }
 const allowedIds = (p) => IDS.filter((id) => allowed(id, p));
 // ההרשאות מתוך ctx (הגנה כפולה ב-run). ctx.pay קיים רק כשמתג השכר של המנהל פעיל (secretary.js מאפס אותו אחרת)
-const permOf = (ctx) => ({ brLimited: ctx.brLimited === true, pay: !!(ctx.pay && typeof ctx.pay === 'object' && Object.keys(ctx.pay).length), feat: ctx.feat || {} });
+const permOf = (ctx) => Object.assign({ brLimited: ctx.brLimited === true, pay: !!(ctx.pay && typeof ctx.pay === 'object' && Object.keys(ctx.pay).length), feat: ctx.feat || {} }, ctx.staff ? { staff: ctx.staff } : {}); // staff – רק בתור של עובד (שלב 8)
 
 // ---------- הצהרות ----------
 const S = (props, req) => ({ type: 'object', properties: props, required: req || [] });
@@ -183,7 +185,8 @@ async function fsRead(db, ds, lo, fields, ctx) {
   // maxRead + 1: המסמך הנוסף רק מגלה אם יש עוד ("חלקי"), ולא נכנס לחישוב – כך 2,000 בדיוק לא מסומן כחלקי
   const s = await q.limit(ds.maxRead + 1).get();
   reads(ctx, s.size);
-  return { docs: s.docs.slice(0, ds.maxRead), read: Math.min(s.size, ds.maxRead), capped: s.size > ds.maxRead };
+  const own = ctx.staff ? STF.rowOk(ds.path === 'ord' ? 'orders' : ds.path === 'stockLog' ? 'stockMoves' : ds.path, ctx.staff) : null; // 3.12.2026 (שלב 8): עובד – רק שלו / רק הסניפים שלו (כמו החוקים)
+  return { docs: s.docs.slice(0, ds.maxRead).filter((d) => !own || own(d.data())), read: Math.min(s.size, ds.maxRead), capped: s.size > ds.maxRead };
 }
 // מונה מסמכים שנקראו בתור (ctx._agDocs) – ליומן ולהערכת עלות. לא נספר בתקרה (ראו דוח השלב)
 const reads = (ctx, n) => { if (ctx) ctx._agDocs = (ctx._agDocs || 0) + (n || 0); };
@@ -227,7 +230,7 @@ async function rowsOf(id, ctx, lo) {
     return r;
   }
   if (id === 'tasks') {
-    const [r, names] = await Promise.all([fsRead(db, ds, lo, ['cr', 'dl', 'due', 'st', 'late', 'pri', 'ow', 'owner', 'owN', 'doneBy', 'txt'], ctx), staffNames(db, ctx)]);
+    const [r, names] = await Promise.all([fsRead(db, ds, lo, ['cr', 'dl', 'due', 'st', 'late', 'pri', 'ow', 'owner', 'owN', 'doneBy', 'txt'].concat(ctx.staff ? ['dg'] : []), ctx), staffNames(db, ctx)]);
     r.rows = r.docs.map((d) => d.data()).filter((t) => +t.cr > 0).map((t) => {
       const day = dayOf(+t.cr), dl = +TKT.tkDl(t);
       return { created: day, month: day.slice(0, 7), due: Number.isFinite(dl) && dl > 0 ? dayOf(dl) : '', status: clean(t.st, 10), late: t.late === '1' || !!TKT.tkLateAt(t, now), urgent: t.pri === 'h', employee: names[t.ow] || names[t.owner] || clean(t.owN || t.doneBy || '', 60), task: clean(t.txt, 60) };
@@ -261,7 +264,8 @@ async function rowsOf(id, ctx, lo) {
     reads(ctx, s.size);
     const defs = s.docs.slice(0, ds.maxRead).map((x) => Object.assign({ id: x.id }, x.data()));
     const today = dayOf(now);
-    const occ = SC.expand(defs, SC.addDays(today, SHIFT_DAYS[0]), SHIFT_DAYS[1] - SHIFT_DAYS[0] + 1);
+    const own = ctx.staff ? STF.rowOk('shifts', ctx.staff) : null; // 3.12.2026 (שלב 8): עובד בלי shf – רק המשמרות שלו (כמו shifts.js)
+    const occ = SC.expand(defs, SC.addDays(today, SHIFT_DAYS[0]), SHIFT_DAYS[1] - SHIFT_DAYS[0] + 1).filter((o) => !own || own(o));
     return { read: Math.min(s.size, ds.maxRead), capped: s.size > ds.maxRead, rows: occ.map((o) => ({ date: o.day, month: o.day.slice(0, 7), employee: o.u ? clean(o.nm, 60) || 'עובד' : '', from: o.s, to: o.e, hasEmployee: !!o.u })) };
   }
   return { rows: [], read: 0, capped: false };

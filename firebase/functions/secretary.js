@@ -51,6 +51,7 @@ const SK = require('./lib/sec-know');   // שלב 3: בנק תשובות
 const SENS = require('./lib/sec-sens'); // שלב 3: מידע רגיש (מוצפן)
 const RM = require('./lib/sec-remind'); // שלב 4: הגדרות התראות ודוחות
 const GRP = require('./lib/sec-grp');   // 23.11.2026 (גיטי, סבב 3): הרשאת קריאה לקבוצות פנימיות
+const STF = require('./lib/sec-agent-staff'); // 3.12.2026 (שלב 8): גיטי לעובדים – מתג, הסכמה, רשימה סגורה (STAFF), קצב 30 לשעה, ניצול לכל עובד
 const PERM = require('./lib/sec-perm'); // 24.11.2026 (גיטי, סבב 4 חלק א): הרשאות לפי סוג פעולה
 
 const bad = (reason, message) => new HttpsError('invalid-argument', message, { reason });
@@ -110,6 +111,7 @@ function cfgOf(snap, bizId) {
     idn: require('./lib/sec-staff').idnOf(d, bizId), // 29.11.2026 (סבב שינוי 2): שם המזכירה / המזכירה של
     grp: GRP.allowedOf(d), // 23.11.2026: קבוצות פנימיות שפתוחות לגיטי (לתצוגה בלבד – הכלי וה-feed קוראים מחדש בכל קריאה)
     mailChat: d.mailChat === true, // 29.11.2026 (גיטי ↔ מייל): כלי המייל בשיחה – כבוי כברירת מחדל; רק מנהל־על מפעיל (secAdminSetCfg)
+    ...STF.cfgFields(d), // 3.12.2026 (שלב 8): stf – "גיטי לעובדים" (כבוי כברירת מחדל), stc – הסכמה של כל עובד
     ...AG.cfgFields(d), // 2.12.2026 (גיטי כסוכנת): agent (לכל העסק) / agentUids (רק למשתמשים האלה) – כבוי כברירת מחדל; ההחלטה רק ב-AG.agentOn
   };
 }
@@ -155,7 +157,7 @@ function logData(by, who, act, extra) {
 async function gate(request, opts) {
   const o = opts || {};
   const who = await requireStaff(request, { feature: 'secretary' });
-  if (who.role !== 'manager') throw deny('not-manager', 'המזכירה זמינה למנהלי העסק בלבד');
+  if (who.role !== 'manager') { if (o.staff === true) return STF.gate(who, { o, cfgOf, T, deny, pre }); throw deny('not-manager', 'המזכירה זמינה למנהלי העסק בלבד'); } // 3.12.2026 (שלב 8): עובד – רק בפונקציות שביקשו { staff: true }, ורק כשגיטי לעובדים דלוקה לו
   // requireStaff נותן למנהל־על גישה גם לעסק מושהה – כאן חוסמים גם אותו (2.2)
   if (who.biz.status !== 'active') throw deny('biz-suspended', 'החשבון מושהה – פנה לספק');
   const db = T.tdb();
@@ -178,7 +180,9 @@ async function gate(request, opts) {
 // secState: מה האפליקציה צריכה כדי להציג כפתור, כרטיס, הסכמה ואשף. לא דורש הסכמה (כדי להציג את מסך ההסכמה).
 async function secState(request) {
   inputObject(request);
-  const { who, cfg, me, consented, sensOn, brLimited } = await gate(request);
+  const g0 = await gate(request, { staff: true });
+  if (g0.stf) return STF.stateOf(g0); // 3.12.2026 (שלב 8): עובד – רק הסכמה ומצב
+  const { who, cfg, me, consented, sensOn, brLimited } = g0;
   const out = {
     ok: true, bizId: who.bizId, mode: cfg.mode, isMain: cfg.mode === 'main',
     consented, consentAt: consented && Number.isFinite(me.ca) ? me.ca : null, consentVer: CONSENT_VER,
@@ -210,6 +214,7 @@ async function secState(request) {
   out.idn = { nm: cfg.idn.nm, of: cfg.idn.of, def: !!cfg.idn.def, max: require('./lib/sec-staff').IDN_MAX, edit: !brLimited }; // 29.11.2026 (סבב שינוי 2): שם המזכירה לכל העסק
   out.cmt = { on: cfg.cmt, edit: !brLimited };
   out.mrq = { on: cfg.mrq, edit: !!who.superadmin }; // 29.11.2026 (בקשות מנהלים, שלב 4): מתג עסקי, כמו cmt // 24.11.2026: זיהוי התחייבויות (מתג עסקי; מנהל עם הגבלת סניפים – צפייה בלבד)
+  if (AG.agentOn(cfg, who.uid)) out.stf = { on: cfg.stf === true, edit: !brLimited }; // 3.12.2026 (שלב 8): מתג "גיטי לעובדים" – רק כשגיטי החדשה דלוקה למנהל
   out.perm = PERM.stateOf(await PERM.readRec(db, who.uid)); // 24.11.2026 (סבב 4 חלק א): מסך "הרשאות" – ההגדרות של המנהל המחובר בלבד (sec_perm/{uid})
   { // "עצור הכל" (sec_cfg/wa.stop.on) – לכלל "לבד" שרץ במכשיר (התראות מהטלפון, sec-notif.js). קריאה אחת
     const ws = await db.doc('sec_cfg/wa').get();
@@ -221,7 +226,17 @@ async function secState(request) {
 
 async function secConsent(request) {
   const input = inputObject(request);
-  const { who, consented, db } = await gate(request);
+  const { who, consented, db, stf } = await gate(request, { staff: true });
+  if (stf) { // 3.12.2026 (שלב 8): הסכמה של עובד – לנוסח של עובדים, ב-stc.<uid> (לא ב-mgr)
+    if (input.ver !== STF.CONSENT_VER) throw bad('bad-consent-ver', 'נוסח התנאים התעדכן. פתחו את המסך מחדש ואשרו שוב.');
+    if (input.ok !== true) throw bad('bad-consent', 'צריך לסמן אישור');
+    if (consented) return { ok: true, ver: STF.CONSENT_VER, already: true };
+    const t = Date.now(), b = db.batch();
+    b.set(db.doc('sec_cfg/main'), { stc: { [who.uid]: { cv: STF.CONSENT_VER, ca: t } } }, { merge: true });
+    b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', 'stfConsent', { note: STF.CONSENT_VER }));
+    await b.commit();
+    return { ok: true, ver: STF.CONSENT_VER, at: t };
+  }
   if (input.ver !== CONSENT_VER) throw bad('bad-consent-ver', 'נוסח התנאים התעדכן. פתחו את המסך מחדש ואשרו שוב.');
   if (input.ok !== true) throw bad('bad-consent', 'צריך לסמן אישור');
   if (consented) return { ok: true, ver: CONSENT_VER, already: true };
@@ -413,8 +428,10 @@ const NR_DAYS = 90, NR_MAX = 200, PREFS_HOUR = 30;
 const CMT_ACT_MS = 10 * 60000; // תפיסת הצעת התחייבות (claim) בתוקף 10 דקות – אחר כך מנהל אחר יכול לתפוס / לדחות
 async function secPrefs(request) {
   const input = inputObject(request);
-  const { who, cfg, me, db, brLimited } = await gate(request, { consent: true });
+  const { who, cfg, me, db, brLimited } = await gate(request, { consent: true, staff: true });
   const t = Date.now();
+  if (who.role !== 'manager' && !STF.opsFor(who).includes(input.op)) throw deny('not-manager', 'המזכירה זמינה למנהלי העסק בלבד'); // 3.12.2026 (שלב 8): עובד – רק ops מהרשימה הסגורה, כולם על who.uid
+  if (input.op === 'stfUse') return Object.assign({ ok: true }, await STF.useOf(db, monthKey(t), capOf(await db.doc('sec_cfg/cap').get()))); // 3.12.2026 (שלב 8): ניצול לכל עובד – למנהל, קריאה בלבד, מספרים בלבד
   if (input.op === 'jobList') return require('./lib/sec-agent-job').list(db, who.uid, AG.agentOn(cfg, who.uid)); // 3.12.2026 (שלב 6, החלטה 19): משימות ברקע – קריאה בלבד, רק של המשתמש עצמו (לפני מונה השינויים)
   if (input.op === 'memList') return MEM.list(db, who.uid, AG.agentOn(cfg, who.uid)); // 2.12.2026 (שלב 5): "מה גיטי זוכרת" – קריאה בלבד, רק של המשתמש עצמו (לפני מונה השינויים)
   if (require('./lib/sec-agent-act').QPRE.includes(input.op)) return Object.assign({ ok: true }, await require('./lib/sec-agent-act').qpre(db, who.uid, input, AG.agentOn(cfg, who.uid), t, (tx, act, tgt) => tx.set(db.collection('sec_log').doc(), logData(who.uid, 'auto', act, { tgt })))); // 3.12.2026 (שלב 7ב, תיקון סבב 1, ליקוי 1): תור "לבד" – בדיקה / קליטה במכשיר, לפני מונה השינויים ובלי כתיבה ל-sec_cfg/use; ביומן רק כשהמצב משתנה
@@ -629,6 +646,13 @@ async function secPrefs(request) {
     b.set(main, { cmt: input.on, upd: t }, { merge: true });
     b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.on ? 'cmtOn' : 'cmtOff'));
     out = { cmt: input.on };
+  } else if (input.op === 'stfOn') {
+    // 3.12.2026 (שלב 8, החלטה 26): "גיטי לעובדים" לכל העסק – מנהל העסק (בלי הגבלת סניפים). בנוסף לדגל agent; ברירת מחדל כבוי
+    if (brLimited) throw deny('branch-limited', 'מנהל עם הגבלת סניפים לא משנה את ההגדרה הזו');
+    if (typeof input.on !== 'boolean') throw bad('bad-input', 'ערך לא תקין');
+    b.set(main, { stf: input.on, upd: t }, { merge: true });
+    b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.on ? 'stfOn' : 'stfOff'));
+    out = { stf: input.on };
   } else if (input.op === 'mrqOn') {
     // 29.11.2026 (בקשות מנהלים, שלב 4): מתג שיחות הבירור עם מנהלים (secretary-mrq.js) לכל העסק. סבב 4: רק מנהל-על
     if (!who.superadmin) throw deny('super-only', 'רק מנהל-על יכול לשנות את ההגדרה הזו');
@@ -721,7 +745,7 @@ async function secPrefs(request) {
 // secChatLoad({ limit? }) – השיחה של המנהל עצמו, דרך השרת (גם למנהל־על שהוא מנהל של העסק – החוקים חוסמים אותו מקריאה ישירה)
 async function secChatLoad(request) {
   const input = inputObject(request);
-  const { who, db, sensOn } = await gate(request, { consent: true });
+  const { who, db, sensOn } = await gate(request, { consent: true, staff: true }); // 3.12.2026 (שלב 8): גם עובד – רק sec_chat/{uid} שלו
   const lim = input.limit === undefined ? 50 : input.limit;
   if (!Number.isInteger(lim) || lim < 1 || lim > 200) throw bad('bad-limit', 'מספר הודעות: 1 עד 200');
   // 15.11.2026 (צ'אט נקי): "צ'אט קודם" נטען בדפים – before = זמן ההודעה הוותיקה ביותר שכבר מוצגת
@@ -786,7 +810,7 @@ const CTRL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f‪-‮⁦-⁩]/g;
 // secChat({ text, deep?, fin? }) – צ'אט עם כלים. הכלים נקבעים כאן לפי ערוץ (app) והרשאות – לא לפי בקשת המודל (5.5)
 async function secChat(request) {
   const input = inputObject(request);
-  const { who, cfg, me, db, brLimited, sensOn, brs } = await gate(request, { consent: true });
+  const { who, cfg, me, db, brLimited, sensOn, brs, stf } = await gate(request, { consent: true, staff: true }); // 3.12.2026 (שלב 8): stf – עובד (רשימה סגורה); מנהל – undefined, הכול כמו קודם
   if (typeof input.text !== 'string') throw bad('bad-text', 'כתבו שאלה');
   if (input.text.length > CHAT_MAX) throw bad('too-long', 'השאלה ארוכה מדי (עד ' + CHAT_MAX + ' תווים)');
   const text = input.text.replace(CTRL, '').trim();
@@ -845,8 +869,9 @@ async function secChat(request) {
     if (ms.exists) { fin = ST.cleanFin(parseJ(ms.get('data'))); if (fin) { finFrom = 'mirror'; mirrorAt = ms.get('at') || fin.at; } }
   }
   if (!payOn) pay = null; // מתג השכר כבוי – שום נתון שכר לא נכנס לשיחה
+  // 3.12.2026 (שלב 8 חלק ב', החלטה 27.2): המראה של השכר נטענת רק כשמתג השכר דלוק (קודם – גם כשהוא כבוי, כשאין fin.rec מהמכשיר / מהמראה)
   if (!payOn && fin && Array.isArray(fin.rec)) fin.rec = fin.rec.filter((r) => r[9] !== 1); // גם לא דרך רשימת הפעולות האחרונות
-  else if (!pay && cfg.mirror) { const ps = await db.doc('sec_mirror/pay').get(); if (ps.exists) pay = (ST.cleanFin({ v: 1, at: 1, pay: parseJ(ps.get('data')) }) || {}).pay || null; }
+  else if (payOn && !pay && cfg.mirror) { const ps = await db.doc('sec_mirror/pay').get(); if (ps.exists) pay = (ST.cleanFin({ v: 1, at: 1, pay: parseJ(ps.get('data')) }) || {}).pay || null; }
   const asOf = finFrom === 'mirror' ? mirrorAt : fin ? fin.at : null;
   const stale = finFrom === 'mirror' && now - mirrorAt > STALE_MS;
 
@@ -868,7 +893,7 @@ async function secChat(request) {
   const attFiles = []; // סבב 2: [{ id, fn }] – כרטיס קובץ בתשובה (am.files), גם בלי כלי המייל
   const attNew = []; // 1.12.2026: קבצים (sec_att) שהוכנו בתור הזה – נשמרים בהודעה (aref); רק אותם אפשר לצרף למייל חדש
   // 15.11.2026 (סעיף 6, תיקון סבב 1): הוראת ניתוב ("חשבוניות מהיום – למסך לטיפול") – המזכירה עונה כרגיל, וכרטיס הניתוב מצורף כהצעה נוספת; הכלל נשמר רק ב"אשר" (secLearn op:'route')
-  const rt = cfg.learn && !pol.sensitive ? LR().routeOf(text) : null;
+  const rt = cfg.learn && !pol.sensitive && !stf ? LR().routeOf(text) : null;
   if (!pol.sensitive && !deep) {
     // בנק תשובות (3.5): לפני כל פנייה למודל. התאמה בלי תנאים = התשובה השמורה, בלי AI ובלי עלות (נספר ב-sec_usage.bank).
     // "חשבי לעומק" – תמיד למודל. כלל עם תנאים – עובר למודל כמידע (עד 40)
@@ -913,11 +938,12 @@ async function secChat(request) {
   if (reply === null) {
     // 29.11.2026 (גיטי ↔ מייל): כלי המייל – רק מנהל בלי הגבלת סניפים, המתג mailChat (מנהל־על, ברירת מחדל כבוי) ותיבת מייל מחוברת
     mailOn = !brLimited && cfg.mailChat === true && Object.values((require('./secretary-google')._core.mailCfgOf(await db.doc('sec_cfg/mail').get()) || {}).boxes || {}).some((b) => b && b.st === 'ok');
-    offered = ST.toolsFor('app', Object.assign({ pay: payOn, emp: cfg.emp === true, brLimited, sens: sensOn, notes: !!notes, pend: !!pend, mail: mailOn }, agent ? { agent, feat: (who.biz && who.biz.features) || {} } : {})); // 2.12.2026 (גיטי כסוכנת, שלב 2): agent + תוספות העסק – רק כשהדגל דלוק (כבוי = בדיוק כמו קודם)
+    offered = ST.toolsFor('app', Object.assign({ pay: payOn, emp: cfg.emp === true, brLimited, sens: sensOn, notes: !!notes, pend: !!pend, mail: mailOn }, agent ? { agent, feat: (who.biz && who.biz.features) || {} } : {}, stf ? { staff: stf } : {})); // 2.12.2026 (גיטי כסוכנת, שלב 2): agent + תוספות העסק – רק כשהדגל דלוק (כבוי = בדיוק כמו קודם)
     const ctx = { now, fin, finFrom, mirrorAt, finOff: !cfg.mirror, pay, threshold: cfg.cfTh, nr: cfg.nr, uid: who.uid, we: me.we === 'accept' ? 'accept' : 'warn', cards, notes, feat: (who.biz && who.biz.features) || {}, grpOn: GRP.grpOn(who) }; // feat: תוספות העסק (sec-biz-tools בודק בהפעלה); grpOn – קבוצות פנימיות (getGroupMessages)
     // גיטי ↔ מייל: מי שואל (who), הטקסט של בעל העסק עצמו בתור הזה (userText – לבדיקת כוונה), והמיילים שהוצגו בשיחה (mailSeen; mailNew – נשמרים ב-am.mref)
     Object.assign(ctx, { who: { uid: who.uid, bizId: who.bizId, superadmin: who.superadmin === true }, userText: text, mailOn, mailSeen: new Set(), mailNew });
     Object.assign(ctx, { attNew, attFiles, attSeen: new Set(), brLimited }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
+    if (stf) Object.assign(ctx, { staff: stf, brLimited: false, fin: null, pay: null, notes: null, grpOn: false }); // 3.12.2026 (שלב 8): עובד – הכלים נבדקים מול STAFF (ctx.staff); בלי נתוני כספים ושכר בהקשר
     ctx.aq = input.aq === 1; // 3.12.2026 (שלב 7ב, תיקון סבב 1, ליקוי 4): רק אפליקציה שמכירה את התור שולחת aq:1; בלי זה – "לבד" כמו בשלב 7
     ctx.agent = agent; // 2.12.2026 (גיטי כסוכנת, שלב 2): מודולי הסוכנת (lib/sec-agent-tools.js) בודקים שוב את הדגל בהפעלה
     if (agent) { ctx.offered = offered; Object.defineProperty(ctx, 'third', { get: () => thirdUsed, enumerable: false }); } // 3.12.2026 (שלב 6): proposeJob שומר בכרטיס את הכלים של התור (tl0) ואם הוצג תוכן של צד שלישי (t3)
@@ -965,13 +991,13 @@ async function secChat(request) {
     const finNote = brLimited ? 'למנהל הזה יש הגבלת סניפים, ולכן אין לו בצ\'אט נתוני כספים ונתוני העסק. אם שואלים על כספים, משימות, קופה או הזמנות – עני בנימוס: "' + ST.TXT.brLimited + '"' : fin ? (finFrom === 'device' ? 'מהמכשיר של המנהל, נכון ל-' + ST.fmtAt(fin.at) : 'מהמראה בענן, נכון ל-' + ST.fmtAt(mirrorAt) + (stale ? ' (ישן מ-3 ימים – אמרי זאת)' : '')) : (!cfg.mirror ? 'המראה כבוי ואין נתונים מהמכשיר' : 'אין נתוני כספים');
     const bankNote = bankCond.length ? JSON.stringify(bankCond.map((r) => ({ q: r.q, a: r.a, cond: r.cond }))).slice(0, 12000) : '';
     // שלב 13ב: סיכום סבבי סריקת החנות (רק כשהתוספת פעילה; מנהל עם הגבלת סניפים – רק הסניפים שלו). כשל – בלי הסיכום, השיחה ממשיכה
-    s3 = await require('./store3d-extra')._x.secBrief(db, who, brs, now).catch((e) => { logger.warn('secChat: store3d brief failed', { code: e && e.code }); return null; });
+    s3 = stf ? null : await require('./store3d-extra')._x.secBrief(db, who, brs, now).catch((e) => { logger.warn('secChat: store3d brief failed', { code: e && e.code }); return null; });
     // 15.11.2026: ההנחיות הקבועות של המנהל הזה בלבד (sec_mrule, ערוץ השיחה) – גוברות על ברירת המחדל בסגנון, לא על הכללים המחייבים. כשל – בלי ההנחיות
     const mr = cfg.learn ? await require('./secretary-learn')._core.chatRules(db, who.uid).catch(() => []) : [];
     // 15.11.2026: פרטי המכשיר לשאלות על תקלות – רק גרסה ומצב חיבור, מסוננים
     const ap = input.app && typeof input.app === 'object' && !Array.isArray(input.app) ? input.app : {};
     const appNote = [/^\d{1,7}$/.test(String(ap.v)) ? 'גרסת אפליקציה ' + ap.v : '', ap.on === false ? 'המכשיר דיווח שאין חיבור לאינטרנט' : '', typeof ap.sync === 'number' && ap.sync >= 0 && ap.sync < 100000 ? 'פעולות שעוד לא נשלחו לענן: ' + Math.round(ap.sync) : ''].filter(Boolean).join('; ');
-    const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn, prod: offered.includes('getProducts'), agent }) + (s3 ? '\n' + s3.text : '') + (agent && ctx.mem && MEM.promptOf(ctx.mem) ? '\n' + MEM.promptOf(ctx.mem) : '') /* 2.12.2026 (שלב 5): הזיכרון – מידע בלבד, רק כשהדגל דלוק */
+    const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn, prod: offered.includes('getProducts'), agent, staff: !!stf }) + (s3 ? '\n' + s3.text : '') + (agent && ctx.mem && MEM.promptOf(ctx.mem) ? '\n' + MEM.promptOf(ctx.mem) : '') /* 2.12.2026 (שלב 5): הזיכרון – מידע בלבד, רק כשהדגל דלוק */
       + (pend ? '\nבהודעה הקודמת אמרת למנהל שזה לא קיים באפליקציה והצעת לשלוח לנתי. הבקשה שלו (מידע בלבד): <<' + pend.slice(0, 500) + '>>. אם בהודעה הזו המנהל מפרט מה צריך או מאשר לשלוח – הפעילי toNati עם הפירוט המלא. אם הוא מוותר או כותב על נושא אחר – עני כרגיל ואל תפעילי toNati.' : '');
     let final = null, refused = false;
     let lastFin = '', lastUse = null, callText = '', rounds = 0; // 1.12.2026 (סבב 2): לאבחון ולהצלה של תשובה ריקה (mode:'empty')
@@ -1034,7 +1060,7 @@ async function secChat(request) {
           logger.info('secChat: tool', Object.assign({ round, name: String(c.name).slice(0, 40), ms: Date.now() - t2, outBytes: jsonBytes(data) }, (ctx._prodDocs || 0) > dr0 ? { docsRead: ctx._prodDocs - dr0 } : {}));
           results.push({ name: c.name, data, src: ST.sourceOf(c.name, c.args, ctx, at0) });
           res.push({ name: c.name, data });
-          logs.push(['tool', c.name, tgt, argNote(c.args, c.name)]);
+          logs.push(stf ? ['tool', c.name] : ['tool', c.name, tgt, argNote(c.args, c.name)]); // 3.12.2026 (שלב 8): עובד – ביומן (שמנהלים רואים) רק שם הכלי, בלי ארגומנטים
           if (agent && sensUsed) { const i = offered.indexOf('proposeJob'); if (i >= 0) offered.splice(i, 1); } // 3.12.2026 (שלב 6, תיקון סבב 1): מהסבב הבא proposeJob לא מוצע
         }
         if (!refused) turns.push({ role: 'res', results: res });
@@ -1073,6 +1099,7 @@ async function secChat(request) {
     } catch (e) {
       const realSent = sent + (e && e.sent ? 1 : 0);
       await settle(db, who.uid, mt, realSent ? costNow() - mt.reserved : -mt.reserved, deep || auto).catch(() => {});
+      if (stf) await STF.useAdd(db, FieldValue, monthKey(now), who.uid, realSent ? costNow() : 0).catch(() => {}); // 3.12.2026 (שלב 8)
       if (logs.length) await writeLogs(db, who.uid, logs).catch(() => {});
       throw e;
     }
@@ -1105,6 +1132,7 @@ async function secChat(request) {
   const th = results.filter((r) => (r.name === 'getCashflowForecast' || r.name === 'simulateScenario')).map((r) => r.data.withScenario || r.data).find((d) => d && d.suggestedThreshold > 0);
   let u = { pct: null, saving: mode === 'saving' };
   if (mt && mode !== 'saving') u = await settle(db, who.uid, mt, (sent ? costNow() : 0) - mt.reserved, deep || auto);
+  if (stf) await STF.useAdd(db, FieldValue, monthKey(now), who.uid, mt && mode !== 'saving' && sent ? costNow() : 0).catch((e) => logger.warn('secChat: staff usage failed', { code: e && e.code })); // 3.12.2026 (שלב 8): ניצול לכל עובד (מספרים בלבד)
   else { const [us, cs] = await Promise.all([db.doc('sec_cfg/use').get(), db.doc('sec_cfg/cap').get()]); const x = usageOf(us, capOf(cs), Date.now()); u = { pct: x.pct, saving: !!x.saving }; }
 
   // שמירת השיחה (רק השרת כותב) + יומן לכל כלי (10.7; שאלה על עובד – עם tgt, 6.3 כלל 7)
@@ -1151,7 +1179,7 @@ async function secChat(request) {
   if (denied.length) { why.push('toolDenied'); tl.push(...denied); }
   const na = results.filter((r) => r.data && r.data.error === 'not-available' && r.name !== 'toNati').map((r) => r.name);
   if (na.length) { why.push('notAvail'); tl.push(...na); }
-  if (why.length && !pol.sensitive && !sensUsed && !sensHist) {
+  if (why.length && !pol.sensitive && !sensUsed && !sensHist && !stf) { // 3.12.2026 (שלב 8): עובד – לא נרשם (הטקסט שלו לא מוצג לאף מנהל)
     const an = who.admin && who.admin.exists && typeof who.admin.get('name') === 'string' ? who.admin.get('name').slice(0, 80) : '';
     unmetP = Promise.resolve().then(() => UNMET.write({ t: now, biz: String(who.bizId || ''), bizName: String((who.biz && who.biz.name) || '').slice(0, 80), uid: who.uid, name: an, text: text.slice(0, 500), why, tools: [...new Set(tl)].map((x) => String(x).slice(0, 40)).slice(0, 10), st: 'open' }))
       .catch((e) => logger.warn('secChat: unmet log failed', { code: e && e.code }));
