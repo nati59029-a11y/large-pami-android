@@ -684,6 +684,7 @@ const runCmt = (opts) => forAll((o) => require('./lib/sec-cmt').runSafe(T.tdb(),
 exports.secRemind = onSchedule({ region: LEGACY_REGION, schedule: 'every 15 minutes', timeZone: R.TZ, timeoutSeconds: 300, memory: '256MiB', secrets: [require('./lib/sec-ai').GEMINI_API_KEY] }, async () => {
   const r = await runRemind({});
   try { await runCmt({}); } catch (e) { logger.warn('secretary: commitments queue failed', { name: e && e.name, code: e && e.code }); }
+  try { await forAll((o) => require('./lib/sec-agent-mem').daySafe(T.tdb(), o), { deadline: Date.now() + require('./lib/sec-agent-mem').BUDGET_MS }, 'mem'); } catch (e) { logger.warn('secretary: memory summary failed', { name: e && e.name, code: e && e.code }); } // 2.12.2026 (גיטי, שלב 5): סיכום יומי לזיכרון – רק למי שהדגל agent דלוק לו
   logger.info('secretary: remind done', { bizzes: Object.keys(r.res).length, errors: r.errors.length });
   if (r.errors.length) throw new Error('secretary remind: ' + r.errors.length + ' errors');
 });
