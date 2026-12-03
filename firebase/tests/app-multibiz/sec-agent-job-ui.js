@@ -55,9 +55,10 @@ async function run(browser, www, shots, on, full) {
   await page.evaluate((card) => {
     window.__sec.msgs = (window.__sec.msgs || []).concat([{ id: 'a1', t: Date.now(), role: 'a', text: 'זה ייקח כמה שלבים.', mode: 'ok', cards: [card] }]);
     const c = window.__sec.msgs[window.__sec.msgs.length - 1].cards[0];
-    const r0 = window.rerender;
-    window.rerender = function () { r0.apply(this, arguments); const ch = document.getElementById('secChat'); if (!ch) return; let h = document.getElementById('jobT'); if (!h) { h = document.createElement('div'); h.id = 'jobT'; ch.prepend(h); } h.innerHTML = window.__secJob.barH() + window.__secJob.cardH(c, 'a1'); };
-    window.rerender();
+    // rerender הוא const באפליקציה – במקום לעטוף אותו: אחרי כל רינדור (#secChat חדש בלי #jobT) מוסיפים את הכרטיס והשורה מחדש
+    const put = () => { const ch = document.getElementById('secChat'); if (!ch || document.getElementById('jobT')) return; const h = document.createElement('div'); h.id = 'jobT'; h.innerHTML = window.__secJob.barH() + window.__secJob.cardH(c, 'a1'); ch.prepend(h); };
+    new MutationObserver(put).observe(document.body, { childList: true, subtree: true });
+    rerender();
   }, CARD);
   await H.settle(page, 800);
   const tag = on ? (full ? '[מלא] ' : '[דלוק] ') : '[כבוי] ';
