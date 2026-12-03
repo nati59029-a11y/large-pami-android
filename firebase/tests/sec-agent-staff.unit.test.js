@@ -377,7 +377,7 @@ describe('חלק ב\': פעולות לעובד – הביצוע (run)', () => {
     'sec_cfg/main': { agentUids: [EMP], stf: true, stc: { [EMP]: { cv: STF.CONSENT_VER } }, mgr: {} },
     [`staff/${EMP}`]: { active: true, name: 'רחל', perms: { ord: true, expW: true, incW: true, sup: true } },
     // "לבד" לסוג fin עם תקרה גבוהה – גם על ה-uid של העובד (אם מישהו כתב) וגם של המנהל: לעובד זה לא משנה כלום
-    [`sec_perm/${EMP}`]: { p: { fin: { m: 'auto', cap: 1000 } } }, [`sec_perm/${MGR}`]: { p: { fin: { m: 'auto', cap: 1000 } } },
+    [`sec_perm/${EMP}`]: { perm: { fin: { m: 'auto', cap: 1000 } } }, [`sec_perm/${MGR}`]: { perm: { fin: { m: 'auto', cap: 1000 } } },
   }, x || {});
   const ctxOf = (s, x) => Object.assign({ agent: true, now: T0, uid: EMP, who: { uid: EMP, bizId: 'large-pami', superadmin: false }, feat: FEAT, cards: [], brLimited: false, staff: s, aq: true, fin: null, pay: null }, x || {});
   before(() => { old = T.tdb; });
