@@ -41,6 +41,8 @@ CHG.repFrom=el=>{Q.from=el.value};
 CHG.repTo=el=>{Q.to=el.value};
 ACT.repP=el=>{if(el.dataset.k==='c'&&Q.p!=='c'){const[f,t]=range();Q.from=f;Q.to=t}Q.p=el.dataset.k;Q.d=null;rerender()};
 ACT.repGo=()=>{if(!Q.busy)run()};
+/* 4.12.2026: פתיחת דוח מהעוזר הניהולי (ai-assist.js) – אותו דוח ואותו טווח שהשרת חישב */
+window.repOpen=(r,from,to)=>{if(!REPS.some(x=>x[0]===r))return go('rep');Q.r=r;Q.p='c';Q.from=from;Q.to=to;Q.d=null;go('rep');run()};
 
 /* ---------- ייצוא ---------- */
 const fname=ext=>`דוח-${repN(Q.d.r)}-${Q.d.from}${Q.d.from!==Q.d.to?'_'+Q.d.to:''}.${ext}`.replace(/[\\/:*?"<>|]/g,'-');

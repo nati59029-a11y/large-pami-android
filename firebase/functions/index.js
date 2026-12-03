@@ -303,6 +303,8 @@ Object.assign(exports, require('./dlv'));
 Object.assign(exports, require('./comm'));
 // דוחות ניהוליים (3.12.2026, פרק 15): repRun – reports.js
 Object.assign(exports, require('./reports'));
+// עוזר ניהולי (4.12.2026, פרק 12): aiAsk, aiRecs, aiCfg, aiAuto – ai-assist.js. המלצות בלבד, בלי פונקציות כתיבה
+Object.assign(exports, require('./ai-assist'));
 // הצעת מחיר ללקוח (24.11.2026): qtSave, qtSet (ובהמשך כל פונקציה שנוספת ל-FNS ב-quotes.js – מיוצאת אוטומטית). quotes.js. לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./quotes'));
 // הצעת מחיר – PDF ושליחה (24.11.2026, שלב 4): qtPdf, qtSend – quotes-pdf.js

@@ -261,4 +261,4 @@ const wrap = (name, fn) => T.scoped(async (request) => {
   }
 });
 exports.repRun = onCall({ timeoutSeconds: 120, memory: '512MiB' }, wrap('repRun', repRun));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { REPS, FIN_ONLY, RUN, netOf } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { REPS, FIN_ONLY, RUN, netOf, repRun, costsFor, ncOf } }); // repRun / costsFor / ncOf – גם לעוזר הניהולי (ai-assist.js), קריאה בלבד
