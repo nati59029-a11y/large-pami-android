@@ -922,8 +922,10 @@ function rsvExit(tx, db, w, d, id, prods, items, warn) {
 // מהשורות (crLess) – כך שאותה כמות לא משתחררת פעמיים ולא יוצאת מהמלאי. הזמנה בלי cq – בדיוק כמו קודם.
 const crKey = (pid, br) => pid + '|' + br;
 function crLess(d, items) {
-  const cq = d && d.rsv && d.rsv.cq && typeof d.rsv.cq === 'object' ? Object.assign({}, d.rsv.cq) : null;
-  if (!cq || !Object.keys(cq).length) return items || [];
+  // 3.12.2026 (משלוחים, dlv.js): גם rsv.dq – כמות שכבר סופקה במסירה חלקית (השמירה שלה שוחררה והיא כבר ירדה מהמלאי). cq + dq מצטרפים
+  const rs = d && d.rsv ? d.rsv : null, cq = {};
+  for (const m of [rs && rs.cq, rs && rs.dq]) if (m && typeof m === 'object') for (const [k, v] of Object.entries(m)) if (typeof v === 'number') cq[k] = r3((cq[k] || 0) + v);
+  if (!Object.keys(cq).length) return items || [];
   const out = [];
   for (const it of items || []) {
     if (!it || !it.pid) { out.push(it); continue; }
@@ -1224,6 +1226,7 @@ async function updateOrder(request) {
     if (!PAYABLE.includes(d.status)) throw pre('locked', d.status === 'cancel' ? 'ההזמנה בוטלה' : 'ההזמנה שולמה – אי אפשר לשנות פריטים או סכום');
     if (d.shp) throw pre('locked', 'ההזמנה נשלחה – אי אפשר לשנות פריטים, סכום או פרטים. תיקון – בזיכוי'); // משוב סבב 2 (החלטה 16)
     if (d.inv) throw pre('locked', 'להזמנה יש חשבונית – אי אפשר לשנות אותה. תיקון – בזיכוי'); // שלב 4
+    if (d.dv && Array.isArray(d.dv.dl)) throw pre('locked', 'חלק מההזמנה כבר סופק – אי אפשר לשנות פריטים. תיקון – בזיכוי'); // 3.12.2026 (משלוחים, dlv.js)
     if (input.ver !== undefined && d.upd !== input.ver) throw pre('stale', 'ההזמנה השתנתה בינתיים. טענו אותה מחדש ונסו שוב');
     // 14.11.2026: מחיר ברירת מחדל ומינימום – כמו ביצירה. הזמנה עם vm שומרת את אופן המחירים ואחוז המע"מ שלה; הזמנה ישנה בלי vm – בלי שדות חדשים
     const prc = await priceCtx(tx, db, typeof d.custId === 'string' && ID_RE.test(d.custId) ? d.custId : '', raw ? raw.filter((x) => x.pid).map((x) => x.pid) : [], c);
@@ -1584,6 +1587,7 @@ async function cancelOrder(request) {
     // הזמנה שלא נשלחה – כמו קודם (restock לא משנה כלום, המלאי חוזר תמיד)
     if (d.inv) throw pre('locked', 'להזמנה יש חשבונית – אי אפשר לבטל אותה. תיקון – בזיכוי');
     if (d.shp && w.role !== 'manager') throw pre('locked', 'ההזמנה נשלחה – רק מנהל יכול לבטל אותה');
+    if (d.dv && Array.isArray(d.dv.dl)) throw pre('locked', 'ההזמנה סופקה (כולה או חלקה) – אי אפשר לבטל אותה. תיקון – בזיכוי'); // 3.12.2026 (משלוחים, dlv.js)
     const back = !d.shp || input.restock === true;
     if (d.status === 'paid') mgr(w); // 18:56: "יצא למשלוח" – גם עובד; "שולם" (לפני משלוח) – מנהל, כמו קודם
     const items = Array.isArray(d.items) ? d.items : [];

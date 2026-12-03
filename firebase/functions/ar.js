@@ -906,7 +906,7 @@ async function arCredit(request) {
       for (const it of d.items || []) if (it && it.pid) { const k = OC.crKey(it.pid, it.from || d.br); held.set(k, OC.r3((held.get(k) || 0) + it.qty)); }
       for (const l of back) {
         const bk = l.fr || d.br, k = OC.crKey(l.pid, bk);
-        const left = OC.r3((held.get(k) || 0) - (cq[k] || 0)), q = Math.min(l.q, Math.max(0, left));
+        const left = OC.r3((held.get(k) || 0) - (cq[k] || 0) - ((d.rsv && d.rsv.dq && d.rsv.dq[k]) || 0)), /* 3.12.2026: מה שכבר סופק (dlv.js) לא שמור */ q = Math.min(l.q, Math.max(0, left));
         if (q <= 0) continue;
         cq[k] = OC.r3((cq[k] || 0) + q);
         if (on && prods.has(l.pid)) rm.push({ pid: l.pid, br: bk, rd: -q, why: 'credit' });
