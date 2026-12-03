@@ -129,9 +129,12 @@ describe('"לבד" (החלטה 17) – תפיסה אחת', () => {
     let i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 120, cat: 'שונות' } } }] } : { text: 'הכנתי.' });
     const r = await chat(M1, 'תרשמי הוצאה 120 לשונות');
     const c = r.cards.find((x) => x.k === 'act'); assert.equal(c.auto, true);
-    const [a1, a2] = await Promise.all([fn('secPrefs', M1, { op: 'actAuto', mid: r.id, id: c.id }), fn('secPrefs', M1, { op: 'actAuto', mid: r.id, id: c.id })]);
+    const [a1, a2] = await Promise.all([fn('secPrefs', M1, { op: 'actAuto', mid: r.id, id: c.id, dev: 'dDEV00000001' }), fn('secPrefs', M1, { op: 'actAuto', mid: r.id, id: c.id, dev: 'dDEV00000002' })]);
     const autos = [a1, a2].filter((x) => x.ok && x.r.auto === true);
     assert.equal(autos.length, 1, JSON.stringify([a1, a2]));
+    const tk = [a1, a2].find((x) => !(x.ok && x.r.auto === true)); // תיקון סבב 1: המכשיר השני מקבל taken ו-mine:false (לא אותו מכשיר)
+    assert.ok(tk.ok && tk.r.taken === true && tk.r.mine === false, JSON.stringify(tk));
+    assert.equal((await get(`b/${A}/sec_chat/${M1}/m/${r.id}`)).cards.find((x) => x.id === c.id).adev, a1 === autos[0] ? 'dDEV00000001' : 'dDEV00000002');
     assert.ok((await fn('secPrefs', M1, { op: 'actDone', mid: r.id, id: c.id, tid: 't9' })).ok);
     const k = (await get(`b/${A}/sec_chat/${M1}/m/${r.id}`)).cards.find((x) => x.id === c.id);
     assert.equal(k.ast, 'ok'); assert.equal(k.aok, true);
@@ -140,5 +143,10 @@ describe('"לבד" (החלטה 17) – תפיסה אחת', () => {
     GM.reset(); i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 500.01 } } }] } : { text: 'x' });
     const r2 = await chat(M1, 'תרשמי הוצאה 500.01');
     assert.equal(r2.cards.find((x) => x.k === 'act').auto, undefined);
+    // תיקון סבב 1 (ליקוי 2): אותה פעולה פעמיים באותו תור → כרטיס "לבד" אחד
+    GM.reset(); i = 0; const dupCall = { name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 60, cat: 'שונות' } } };
+    GM.state.sec = () => (i++ === 0 ? { calls: [dupCall, { name: 'proposeAppAction', args: { action: 'exp', fields: { amt: '60.00', cat: ' שונות ' } } }] } : { text: 'x' });
+    const r3 = await chat(M1, 'תרשמי 60 לשונות');
+    assert.equal(r3.cards.filter((x) => x.k === 'act').length, 1, JSON.stringify(r3.cards));
   });
 });
