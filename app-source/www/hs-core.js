@@ -169,6 +169,7 @@ function custText(it, biz) {
 
 // ---------- שלב 2: הורדה אוטומטית בקליטת חשבונית ספק ----------
 // matchInv(items, inv, PM) → [{ id, it, k: 'inv' (הגיע כולו) | 'part' (חלקי, נשאר ההפרש), got, q0?, q?, ln: [שמות השורות] }]
+// שם השורה נשמר ב-nm, כי toks מחזיר n = מספרים (3.12.2026: ליד "בחשבונית:" הופיעו קודים כמו 5|%).
 // inv: { id ('i'+בקשה), sup, supId?, inv, at? (מ"ש), lines: [{ n, qty }] }. סף מחמיר – עדיף לפספס מאשר להוריד בטעות (סבב בדיקה 1, 19.11.2026):
 //  • רק פריט פתוח, שנוסף לפני החשבונית (t ≤ at), שלא טופל כבר באותה חשבונית (h עם pinv), שלא הוחזר ידנית אחרי החשבונית
 //    (undo / unp / res עם t ≥ at), ושספק החשבונית הוא אחד מספקיו (לפי supId; אין supId – לפי שם מנורמל) או פריט כללי.
@@ -226,7 +227,7 @@ function matchInv(items, inv, PM, opts) {
   const sid = typeof inv.supId === 'string' && ID.test(inv.supId) ? inv.supId : '';
   const sk = clean(inv.sup, 60) ? keyOf(clean(inv.sup, 60), PM) : '';
   const at = typeof inv.at === 'number' && isFinite(inv.at) ? inv.at : Date.now();
-  const lines = (Array.isArray(inv.lines) ? inv.lines : []).slice(0, 200).map((l) => Object.assign({ n: clean(l && l.n, 300), qty: l && typeof l.qty === 'number' && isFinite(l.qty) && l.qty > 0 ? l.qty : 0 }, toks(PM, l && l.n)))
+  const lines = (Array.isArray(inv.lines) ? inv.lines : []).slice(0, 200).map((l) => Object.assign({ nm: clean(l && l.n, 300), qty: l && typeof l.qty === 'number' && isFinite(l.qty) && l.qty > 0 ? l.qty : 0 }, toks(PM, l && l.n)))
     .filter((l) => l.w.length);
   if (!lines.length) return [];
   const supOk = (x) => x.gen || (Array.isArray(x.sups) && (sid ? x.sups.includes(sid) : !!sk && (Array.isArray(x.supN) ? x.supN : []).some((n) => clean(n) && keyOf(clean(n, 60), PM) === sk)));
@@ -243,7 +244,7 @@ function matchInv(items, inv, PM, opts) {
     const top = T.filter((c) => T.every((d) => sub(d, c))); // פריט שכל השאר כלולים בו
     if (top.length !== 1) return; // לא כלולים זה בזה, או זהים – לא מורידים אף אחד
     const c = top[0]; if (c.cl || !fits(c, l)) return;
-    const g = got.get(c.x.id) || { q: 0, unk: 0, ln: [] }; if (l.qty) g.q += l.qty; else g.unk++; if (g.ln.length < 5) g.ln.push(l.n); got.set(c.x.id, g);
+    const g = got.get(c.x.id) || { q: 0, unk: 0, ln: [] }; if (l.qty) g.q += l.qty; else g.unk++; if (g.ln.length < 5 && l.nm) g.ln.push(l.nm); got.set(c.x.id, g);
   });
   const out = [];
   C.forEach(({ x, cl }) => { const g = got.get(x.id); if (!g || cl) return;
