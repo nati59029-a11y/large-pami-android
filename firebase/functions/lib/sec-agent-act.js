@@ -36,7 +36,7 @@ const SCREENS = deepFreeze({
 });
 const ACTIONS = deepFreeze({
   exp: { id: 'exp', label: 'רישום הוצאה', need: 'expW', permType: 'fin', money: true, screen: 'add:exp',
-    fields: { amt: { t: 'agorot', req: true, min: -AG_MAX, max: AG_MAX, neg: 'sup' }, date: { t: 'date' }, sup: REF(60), cat: REF(60), inv: STR(30), desc: STR(80), note: STR(200), pay: { t: 'enum', vals: PAY } } },
+    fields: { amt: { t: 'agorot', req: true, min: -AG_MAX, max: AG_MAX, neg: 'sup', nz: true }, date: { t: 'date' }, sup: REF(60), cat: REF(60), inv: STR(30), desc: STR(80), note: STR(200), pay: { t: 'enum', vals: PAY } } },
   inc: { id: 'inc', label: 'רישום הכנסה', need: 'incW', permType: 'fin', money: true, screen: 'add:inc',
     fields: { amt: { t: 'agorot', req: true, min: 1, max: AG_MAX }, date: { t: 'date' }, cat: REF(60), sub: REF(60), desc: STR(80), note: STR(200) } },
   sup: { id: 'sup', label: 'ספק חדש', need: 'sup', money: false, screen: 'add:sub',
@@ -61,6 +61,8 @@ const MID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const CID_RE = /^ac[0-9a-f]{16}$/;
 const TID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const DEV_RE = /^[A-Za-z0-9_-]{6,64}$/; // מזהה המכשיר (lp-secdev ב-secretary.js)
+const AUTO_MS = 10 * 60000;
 const CTRL = /[\u0000-\u001f\u007f‪-‮⁦-⁩]/g;
 const clean = (v, n) => (typeof v === 'string' ? v.replace(CTRL, ' ').replace(/\s+/g, ' ').trim().slice(0, n) : '');
 const TZ = 'Asia/Jerusalem';
@@ -68,17 +70,21 @@ const dayOf = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ })
 
 // ₪ (מספר או מחרוזת, עד 2 ספרות אחרי הנקודה) → אגורות שלמות. null = לא תקין. בלי חישוב צף בתוצאה (0.1+0.2 → 30)
 function toAgorot(v) {
+  // תיקון סבב 1: מספר – סבולת קבועה (מיליונית אגורה) ולא יחסית: 12345.678 / 10000.005 נדחים ולא מעוגלים, 0.1+0.2 → 30.
+  // מחרוזת – פסיק רק כמפריד אלפים (1,200.05); "1,20" / "1,2,3" וכל צורה אחרת – נדחים
   if (typeof v === 'number') {
-    if (!Number.isFinite(v)) return null;
+    if (!Number.isFinite(v) || Math.abs(v) > 1e12) return null;
     const x = v * 100, r = Math.round(x);
-    if (Math.abs(x - r) > 1e-6 * Math.max(1, Math.abs(x))) return null; // יותר מ-2 ספרות אחרי הנקודה
+    if (Math.abs(x - r) > 1e-6) return null;
     return Number.isSafeInteger(r) ? (Object.is(r, -0) ? 0 : r) : null;
   }
   if (typeof v !== 'string') return null;
-  const s = v.replace(/[\s,₪]/g, '').replace(/ש["״']?ח$/, '');
-  const m = /^(-?)(\d{1,12})(?:\.(\d{1,2}))?$/.exec(s);
+  const s = v.replace(/\s/g, '').replace(/₪/g, '').replace(/ש["״']?ח$/, '');
+  const m = /^(-?)(\d{1,3}(?:,\d{3})+|\d{1,12})(?:\.(\d{1,2}))?$/.exec(s);
   if (!m) return null;
-  const r = Number(m[2]) * 100 + Number(((m[3] || '') + '00').slice(0, 2));
+  const w = m[2].replace(/,/g, '');
+  if (w.length > 12) return null;
+  const r = Number(w) * 100 + Number(((m[3] || '') + '00').slice(0, 2));
   if (!Number.isSafeInteger(r)) return null;
   return m[1] && r ? -r : r;
 }
@@ -113,7 +119,7 @@ function checkFields(def, raw, now) {
     if (s.t === 'agorot') {
       const ag = toAgorot(v);
       if (ag === null || !Number.isSafeInteger(ag)) return { bad: k, why: 'not-amount' };
-      if (ag < s.min || ag > s.max) return { bad: k, why: 'range' };
+      if (ag < s.min || ag > s.max || (s.nz && ag === 0)) return { bad: k, why: s.nz && ag === 0 ? 'zero' : 'range' };
       f[k] = ag;
     } else if (s.t === 'date') {
       if (!dateOk(v, now)) return { bad: k, why: 'date' };
@@ -200,7 +206,12 @@ function declFor(name, p) {
   d.parameters.properties.action.enum = ids;
   return d;
 }
-const newId = () => 'ac' + crypto.randomBytes(8).toString('hex');
+// תיקון סבב 1: מזהה קבוע לכרטיס – אותו משתמש, אותו תור (ctx.now), אותה פעולה ואותם שדות מנורמלים (אחרי checkFields, בסדר הסכמה) → אותו מזהה.
+// כרטיס זהה שני באותו תור לא נוסף (run מחזיר את הראשון)
+function cardId(uid, turn, def, f) {
+  const key = [uid, String(turn), def.id, JSON.stringify(Object.keys(def.fields).filter((k) => f[k] !== undefined).map((k) => [k, f[k]]))].join('|');
+  return 'ac' + crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
+}
 const NO = (error, note) => ({ error, note });
 
 // הגנה כפולה: בלי הדגל לא רץ. אין כאן שום כתיבה לנתוני העסק – רק כרטיס בתשובה (ctx.cards), וקריאות להרשאות
@@ -211,7 +222,7 @@ async function run(name, a, ctx) {
   if (!def) return NO('not-available', 'הפעולה לא ברשימה. אם בעל העסק ביקש פעולה שלא קיימת באפליקציה – הפעילי noFeature.');
   const now = Number.isFinite(ctx.now) ? ctx.now : Date.now();
   const c = checkFields(def, a.fields, now);
-  if (c.bad) return NO('bad-field', 'שדה לא תקין: ' + c.bad + (c.why === 'unknown' ? ' (לא קיים בפעולה הזו)' : c.why === 'missing' ? ' (חסר)' : c.why === 'negative' ? ' (מינוס רק בחשבונית זיכוי מספק)' : '') + '. שאלי את בעל העסק או תקני.');
+  if (c.bad) return NO('bad-field', 'שדה לא תקין: ' + c.bad + (c.why === 'unknown' ? ' (לא קיים בפעולה הזו)' : c.why === 'missing' ? ' (חסר)' : c.why === 'negative' ? ' (מינוס רק בחשבונית זיכוי מספק)' : c.why === 'zero' ? ' (סכום 0)' : '') + '. שאלי את בעל העסק או תקני.');
   const f = c.f;
   const uid = (ctx.who && ctx.who.uid) || ctx.uid;
   if (typeof uid !== 'string' || !UID_RE.test(uid)) return NO('no-perm', 'לא מזוהה משתמש');
@@ -227,8 +238,11 @@ async function run(name, a, ctx) {
   if (def.permType && PERM.decide(rec, def.permType).d === 'deny') return NO('no-perm', 'לפי מסך ההרשאות שלך גיטי לא רשאית להכין ' + def.label + '. אפשר לשנות בהגדרות המזכירה ← הרשאות.');
   if (stopOn(ws)) return NO('no-perm', '"עצור הכל" פעיל – גיטי לא מכינה פעולות עכשיו.');
   const cards = Array.isArray(ctx.cards) ? ctx.cards : [];
+  const cid = cardId(uid, now, def, f);
+  const dup = cards.find((x) => x && x.k === 'act' && x.id === cid);
+  if (dup) return { proposed: true, duplicate: true, needsApproval: dup.auto !== true, auto: dup.auto === true, action: def.id, show: showOf(def, f), note: 'הכרטיס הזה כבר הוכן בתשובה הזו – לא נוסף כרטיס שני.' };
   if (cards.filter((x) => x && x.k === 'act').length >= CARDS_MAX) return NO('too-many', 'כבר הוכנו כמה פעולות בתשובה הזו.');
-  const card = { k: 'act', id: newId(), a: def.id, f };
+  const card = { k: 'act', id: cid, a: def.id, f };
   let auto = false;
   if (AUTO_IDS.includes(def.id)) {
     const ad2 = autoOf(def, f, rec, false);
@@ -263,7 +277,7 @@ function cardIn(ms, id) {
 }
 const mark = (cards, i, patch) => cards.map((c, j) => (j === i ? Object.assign({}, c, patch) : c));
 // uid – תמיד who.uid מהשער (secretary.js). on – AG.agentOn(cfg, uid). מחזיר את out של secPrefs; זורק HttpsError
-async function prefs(db, uid, input, on, t) {
+async function prefs(db, uid, input, on, t, sa) {
   if (typeof uid !== 'string' || !UID_RE.test(uid)) throw new HttpsError('permission-denied', 'משתמש לא תקין', { reason: 'bad-user' });
   const mid = typeof input.mid === 'string' && MID_RE.test(input.mid) ? input.mid : '';
   const id = typeof input.id === 'string' && CID_RE.test(input.id) ? input.id : '';
@@ -276,25 +290,34 @@ async function prefs(db, uid, input, on, t) {
       const k = cardIn(ms, id);
       if (!k.c) throw pre('not-found', 'הכרטיס לא נמצא');
       if (k.c.ast === 'ok') return { id, st: 'ok', already: true };
-      tx.update(mRef, { cards: mark(k.cards, k.i, Object.assign({ ast: 'ok', astAt: t }, k.c.ast === 'cl' ? { aok: true } : {}, tid ? { atid: tid } : {})) });
-      return { id, st: 'ok', auto: k.c.ast === 'cl' };
+      const aok = k.c.ast === 'cl' && input.man !== true; // man – הטופס נשמר בידי בעל העסק (הרישום לבד נעצר באמצע) – "בוצע" ולא "נרשם לבד"
+      tx.update(mRef, { cards: mark(k.cards, k.i, Object.assign({ ast: 'ok', astAt: t }, aok ? { aok: true } : {}, tid ? { atid: tid } : {})) });
+      return { id, st: 'ok', auto: aok };
     });
   }
   if (input.op === 'actAuto') {
     if (!on) return { id, auto: false, why: 'off' };
+    const dev = typeof input.dev === 'string' && DEV_RE.test(input.dev) ? input.dev : '';
+    if (!dev) throw bad('bad-input', 'ערך לא תקין'); // תיקון סבב 1: התפיסה נקשרת למכשיר
     return db.runTransaction(async (tx) => {
-      const [ms, ps, mn, ws] = await Promise.all([tx.get(mRef), tx.get(db.doc(PERM.COLL + '/' + uid)), tx.get(db.doc('sec_cfg/main')), tx.get(db.doc('sec_cfg/wa'))]);
+      const [ms, ps, mn, ws, ad0] = await Promise.all([tx.get(mRef), tx.get(db.doc(PERM.COLL + '/' + uid)), tx.get(db.doc('sec_cfg/main')), tx.get(db.doc('sec_cfg/wa')), tx.get(db.doc('admins/' + uid))]);
       const k = cardIn(ms, id);
       if (!k.c) throw pre('not-found', 'הכרטיס לא נמצא');
       if (k.c.ast === 'ok') return { id, auto: false, already: true };
-      if (k.c.ast === 'cl') return { id, auto: false, taken: true }; // תפיסה שנייה – לא רושמים פעמיים
+      if (k.c.ast === 'cl') return { id, auto: false, taken: true, mine: k.c.adev === dev }; // תפיסה שנייה – לא רושמים פעמיים; המכשיר מזהיר ומבקש אישור
       const def = ACTIONS[k.c.a];
       if (k.c.auto !== true || !def) return { id, auto: false, why: 'not-auto' };
+      const off = (why) => { tx.update(mRef, { cards: mark(k.cards, k.i, { auto: false }) }); return { id, auto: false, why }; };
+      const mt = ms.get('t');
+      if (!(typeof mt === 'number' && t - mt >= 0 && t - mt < AUTO_MS)) return off('stale'); // תיקון סבב 1: "לבד" רק לתשובה טרייה (10 דקות)
+      // תיקון סבב 1: ההרשאה באפליקציה נבדקת שוב (כמו ב-run) – מנהל שהוסרה לו ההרשאה או שהוגבל לסניפים לא נרשם לבד
+      const need = needOf(def, k.c.f || {});
+      if (!ad0.exists || (sa !== true && Array.isArray(ad0.get('br'))) || !need || !hasPerm({ role: 'manager', admin: ad0, superadmin: sa === true }, need)) return off('no-perm');
       const chk = checkStored(def, k.c.f, t); // הכרטיס השמור – סכומים כבר באגורות
       const rec = PERM.recFrom(ps, mn.exists ? mn.data() : {}, uid);
       const ad = chk.f ? autoOf(def, chk.f, rec, stopOn(ws)) : { d: 'approve', why: 'bad' };
-      if (ad.d !== 'auto') { tx.update(mRef, { cards: mark(k.cards, k.i, { auto: false }) }); return { id, auto: false, why: ad.why || 'pmApr' }; }
-      tx.update(mRef, { cards: mark(k.cards, k.i, { ast: 'cl', astAt: t }) });
+      if (ad.d !== 'auto') return off(ad.why || 'pmApr');
+      tx.update(mRef, { cards: mark(k.cards, k.i, { ast: 'cl', astAt: t, adev: dev }) });
       return { id, auto: true };
     });
   }
@@ -303,5 +326,5 @@ async function prefs(db, uid, input, on, t) {
 
 module.exports = {
   NAMES, DECL, SCREEN, LABEL, WHERE, PROMPT, namesFor, declFor, run, srcOf,
-  ACTIONS, SCREENS, IDS, AUTO_IDS, BLOCK3, OPS, prefs, checkFields, checkStored, toAgorot, agStr, autoOf, showOf, CARDS_MAX, AG_MAX, PRICE_MAX,
+  ACTIONS, SCREENS, IDS, AUTO_IDS, BLOCK3, OPS, prefs, checkFields, checkStored, toAgorot, agStr, autoOf, showOf, CARDS_MAX, AG_MAX, PRICE_MAX, cardId, AUTO_MS,
 };

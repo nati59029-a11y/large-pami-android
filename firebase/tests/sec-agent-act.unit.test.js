@@ -180,8 +180,8 @@ describe('אין כתיבה עסקית ואין מסלול כתיבה חדש', (
 });
 
 describe('ops actDone / actAuto', () => {
-  const MID = 'a1', CID = 'ac' + '1'.repeat(16);
-  const msg = (card) => ({ [`sec_chat/${U}/m/${MID}`]: { t: 1, role: 'a', cards: [Object.assign({ k: 'act', id: CID, a: 'exp', f: { amt: 12000 } }, card || {})] } });
+  const MID = 'a1', CID = 'ac' + '1'.repeat(16), DEV = 'dDEVICE0001';
+  const msg = (card) => ({ [`sec_chat/${U}/m/${MID}`]: { t: NOW - 60000, role: 'a', cards: [Object.assign({ k: 'act', id: CID, a: 'exp', f: { amt: 12000 } }, card || {})] } });
   it('actDone: מסמן ast:"ok"; כבר מסומן → already; כרטיס של מישהו אחר / מזהה לא תקין → נדחה', async () => {
     seed(null, msg());
     const r = await ACTM.prefs(db, U, { op: 'actDone', mid: MID, id: CID, tid: 'tx_1' }, true, NOW);
@@ -193,14 +193,73 @@ describe('ops actDone / actAuto', () => {
   });
   it('actAuto: רק כרטיס auto, דגל דלוק, הרשאה טרייה; תפיסה שנייה → taken (רשומה אחת); הגדרה שהשתנתה → לא auto', async () => {
     seed({ fin: { m: 'auto', cap: 500 } }, msg({ auto: true }));
-    assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID }, true, NOW)).auto, true);
+    assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, true, NOW)).auto, true);
     seed({ fin: { m: 'auto', cap: 500 } }, msg({ auto: true, ast: 'cl' }));
-    const r2 = await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID }, true, NOW); assert.equal(r2.auto, false); assert.equal(r2.taken, true);
-    seed({ fin: { m: 'auto', cap: 50 } }, msg({ auto: true })); assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID }, true, NOW)).auto, false, 'התקרה ירדה');
-    seed({ fin: { m: 'auto', cap: 500 } }, Object.assign(msg({ auto: true }), { 'sec_cfg/wa': { stop: { on: true } } })); assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID }, true, NOW)).auto, false, '"עצור הכל"');
-    seed({ fin: { m: 'auto', cap: 500 } }, msg()); assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID }, true, NOW)).auto, false, 'כרטיס בלי auto');
-    seed({ fin: { m: 'auto', cap: 500 } }, msg({ auto: true })); assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID }, false, NOW)).auto, false, 'דגל כבוי');
-    seed({ fin: { m: 'auto', cap: 500 } }, msg({ auto: true, a: 'sup', f: { name: 'x' } })); assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID }, true, NOW)).auto, false, 'לא exp/inc');
+    const r2 = await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, true, NOW); assert.equal(r2.auto, false); assert.equal(r2.taken, true);
+    seed({ fin: { m: 'auto', cap: 50 } }, msg({ auto: true })); assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, true, NOW)).auto, false, 'התקרה ירדה');
+    seed({ fin: { m: 'auto', cap: 500 } }, Object.assign(msg({ auto: true }), { 'sec_cfg/wa': { stop: { on: true } } })); assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, true, NOW)).auto, false, '"עצור הכל"');
+    seed({ fin: { m: 'auto', cap: 500 } }, msg()); assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, true, NOW)).auto, false, 'כרטיס בלי auto');
+    seed({ fin: { m: 'auto', cap: 500 } }, msg({ auto: true })); assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, false, NOW)).auto, false, 'דגל כבוי');
+    seed({ fin: { m: 'auto', cap: 500 } }, msg({ auto: true, a: 'sup', f: { name: 'x' } })); assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, true, NOW)).auto, false, 'לא exp/inc');
+  });
+});
+
+describe('תיקוני סבב 1 (שרת)', () => {
+  const MID = 'a1', CID = 'ac' + '1'.repeat(16), DEV = 'dDEVICE0001', DEV2 = 'dDEVICE0002';
+  const msg = (card, t) => ({ [`sec_chat/${U}/m/${MID}`]: { t: t === undefined ? NOW - 60000 : t, role: 'a', cards: [Object.assign({ k: 'act', id: CID, a: 'exp', f: { amt: 12000 }, auto: true }, card || {})] } });
+  const upd = () => (db.writes.find((w) => w[0] === 'tx.update') || [])[2];
+  it('ליקוי 4 – ₪: סבולת קבועה; פסיק רק מפריד אלפים', () => {
+    for (const v of [12345.678, 10000.005, 499999.995, 0.001, '1,20', '1,2,3', '12,34', '1,2345', ',100', '100,', '1.2.3']) assert.equal(ACTM.toAgorot(v), null, JSON.stringify(v));
+    assert.equal(ACTM.toAgorot('1,200.05'), 120005); assert.equal(ACTM.toAgorot('1,234,567.50 ₪'), 123456750); assert.equal(ACTM.toAgorot(0.1 + 0.2), 30);
+    assert.equal(ACTM.toAgorot(499999.99), 49999999); assert.equal(ACTM.toAgorot(1234.56), 123456);
+  });
+  it('ליקוי 4 – בכלי: 12345.678 / "1,20" נדחים (bad-field, בלי כרטיס); 0 בהוצאה נדחה', async () => {
+    seed();
+    for (const amt of [12345.678, '1,20', '1,2,3', 10000.005, 0, '0.00']) { const c = ctx0(); assert.equal((await ACTM.run('proposeAppAction', { action: 'exp', fields: { amt } }, c)).error, 'bad-field', String(amt)); assert.equal(c.cards.length, 0); }
+    const c = ctx0(); assert.equal((await ACTM.run('proposeAppAction', { action: 'exp', fields: { amt: '1,200.05' } }, c)).proposed, true); assert.equal(c.cards[0].f.amt, 120005);
+  });
+  it('ליקוי 2 – מזהה קבוע (משתמש + תור + פעולה + שדות מנורמלים); כרטיס זהה באותו תור לא נוסף', async () => {
+    seed({ fin: { m: 'auto', cap: 500 } });
+    const c = ctx0();
+    const r1 = await ACTM.run('proposeAppAction', { action: 'exp', fields: { amt: 120, sup: 'טחנות' } }, c);
+    const r2 = await ACTM.run('proposeAppAction', { action: 'exp', fields: { sup: ' טחנות ', amt: '120.00' } }, c); // אותם שדות אחרי נרמול, בסדר אחר
+    assert.equal(r1.auto, true); assert.equal(r2.duplicate, true); assert.equal(c.cards.length, 1, 'כרטיס "לבד" אחד – לא שניים');
+    const id = c.cards[0].id;
+    assert.equal(id, ACTM.cardId(U, NOW, ACTM.ACTIONS.exp, { amt: 12000, sup: 'טחנות' }));
+    const c2 = ctx0(); await ACTM.run('proposeAppAction', { action: 'exp', fields: { amt: 120, sup: 'טחנות' } }, c2); assert.equal(c2.cards[0].id, id, 'דטרמיניסטי');
+    const c3 = ctx0({ now: NOW + 1 }); await ACTM.run('proposeAppAction', { action: 'exp', fields: { amt: 120, sup: 'טחנות' } }, c3); assert.notEqual(c3.cards[0].id, id, 'תור אחר');
+    await ACTM.run('proposeAppAction', { action: 'exp', fields: { amt: 121, sup: 'טחנות' } }, c); assert.equal(c.cards.length, 2, 'סכום אחר – כרטיס אחר');
+    assert.notEqual(ACTM.cardId('u2', NOW, ACTM.ACTIONS.exp, { amt: 12000, sup: 'טחנות' }), id);
+  });
+  it('ליקוי 3 – התפיסה נקשרת למכשיר (adev); מכשיר שני → taken, mine:false; בלי מזהה מכשיר → נדחה', async () => {
+    seed({ fin: { m: 'auto', cap: 500 } }, msg());
+    assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, true, NOW)).auto, true);
+    assert.equal(upd().cards[0].ast, 'cl'); assert.equal(upd().cards[0].adev, DEV);
+    seed({ fin: { m: 'auto', cap: 500 } }, msg({ ast: 'cl', adev: DEV }));
+    const r = await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV2 }, true, NOW); assert.equal(r.taken, true); assert.equal(r.mine, false); assert.deepEqual(db.writes, []);
+    assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, true, NOW)).mine, true);
+    await assert.rejects(ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID }, true, NOW), /ערך לא תקין/);
+    await assert.rejects(ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: '../x' }, true, NOW), /ערך לא תקין/);
+  });
+  it('actDone אחרי "לבד" שנעצר (man) → "בוצע" ולא "נרשם לבד"', async () => {
+    seed(null, msg({ ast: 'cl', adev: DEV })); const r = await ACTM.prefs(db, U, { op: 'actDone', mid: MID, id: CID, man: true }, true, NOW);
+    assert.equal(r.auto, false); assert.equal(upd().cards[0].aok, undefined); assert.equal(upd().cards[0].ast, 'ok');
+    seed(null, msg({ ast: 'cl', adev: DEV })); assert.equal((await ACTM.prefs(db, U, { op: 'actDone', mid: MID, id: CID }, true, NOW)).auto, true); assert.equal(upd().cards[0].aok, true);
+  });
+  it('הערות: actAuto בודק שוב hasPerm / הגבלת סניפים; מגבלת זמן לתפיסה (10 דקות)', async () => {
+    const P = { fin: { m: 'auto', cap: 500 } };
+    seed(P, msg()); delete db.docs['admins/' + U];
+    let r = await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, true, NOW); assert.equal(r.auto, false); assert.equal(r.why, 'no-perm'); assert.equal(upd().cards[0].auto, false);
+    seed(P, Object.assign(msg(), { ['admins/' + U]: { br: ['b1'] } }));
+    r = await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, true, NOW); assert.equal(r.why, 'no-perm', 'הגבלת סניפים');
+    seed(P, Object.assign(msg(), { ['admins/' + U]: { br: ['b1'] } }));
+    assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, true, NOW, true)).auto, true, 'מנהל־על');
+    seed(P, msg({}, NOW - ACTM.AUTO_MS - 1));
+    r = await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, true, NOW); assert.equal(r.auto, false); assert.equal(r.why, 'stale');
+    seed(P, msg({}, NOW - ACTM.AUTO_MS + 1000)); assert.equal((await ACTM.prefs(db, U, { op: 'actAuto', mid: MID, id: CID, dev: DEV }, true, NOW)).auto, true);
+  });
+  it('הערה: ctx.brLimited אכן מוגדר ב-ctx של secChat (הבדיקה בכלי לא מתה)', () => {
+    assert.match(SECJS, /Object\.assign\(ctx, \{ attNew, attFiles, attSeen: new Set\(\), brLimited \}\)/);
   });
 });
 
@@ -223,7 +282,7 @@ describe('דגל כבוי = main; חיבור', () => {
   });
   it('secretary.js: BLOCK3 בשלוש השורות של thirdUsed; ניתוב ops אחד על who.uid; אין פונקציה חדשה', () => {
     assert.equal(SECJS.split('\n').filter((l) => l.includes("require('./lib/sec-agent-act').BLOCK3")).length, 3);
-    assert.match(SECJS, /require\('\.\/lib\/sec-agent-act'\)\.OPS\.includes\(input\.op\)\) \{ out = await require\('\.\/lib\/sec-agent-act'\)\.prefs\(db, who\.uid, input, AG\.agentOn\(cfg, who\.uid\), t\);/);
+    assert.match(SECJS, /require\('\.\/lib\/sec-agent-act'\)\.OPS\.includes\(input\.op\)\) \{ out = await require\('\.\/lib\/sec-agent-act'\)\.prefs\(db, who\.uid, input, AG\.agentOn\(cfg, who\.uid\), t, who\.superadmin === true\);/);
     assert.doesNotMatch(SRC, /onCall|onSchedule|exports\.[a-z]+\s*=/);
     assert.doesNotMatch(SECJS, /indexOf\('proposeMemory'\)/, 'השורות הישנות הוחלפו');
   });

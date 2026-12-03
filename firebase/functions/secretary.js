@@ -709,7 +709,7 @@ async function secPrefs(request) {
     if (r.already) return { ok: true, st: r.st, ref: r.ref, already: true };
     out = { st: r.st, ref: r.ref || '' };
   } else if (MEM.OPS.includes(input.op)) { out = await MEM.prefs(db, who.uid, input, AG.agentOn(cfg, who.uid), t); b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.op, { tgt: out.id || '' })); // 2.12.2026 (שלב 5): זיכרון – רק על who.uid; בלי הטקסט ביומן
-  } else if (require('./lib/sec-agent-act').OPS.includes(input.op)) { out = await require('./lib/sec-agent-act').prefs(db, who.uid, input, AG.agentOn(cfg, who.uid), t); b.set(db.collection('sec_log').doc(), logData(who.uid, out.auto ? 'auto' : 'mgr', input.op, { tgt: out.id || '', note: out.already ? 'already' : out.why || '' })); // 3.12.2026 (שלב 7): פעולות בכרטיס – רק על who.uid; בלי נתוני הפעולה ביומן
+  } else if (require('./lib/sec-agent-act').OPS.includes(input.op)) { out = await require('./lib/sec-agent-act').prefs(db, who.uid, input, AG.agentOn(cfg, who.uid), t, who.superadmin === true); b.set(db.collection('sec_log').doc(), logData(who.uid, out.auto ? 'auto' : 'mgr', input.op, { tgt: out.id || '', note: out.already ? 'already' : out.why || '' })); // 3.12.2026 (שלב 7): פעולות בכרטיס – רק על who.uid; בלי נתוני הפעולה ביומן
   } else throw bad('bad-op', 'פעולה לא מוכרת');
   await b.commit();
   return Object.assign({ ok: true }, out);
