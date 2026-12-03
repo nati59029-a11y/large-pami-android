@@ -82,9 +82,11 @@ function qtyOk(v) {
 
 // מלאי: אזל אם q נמסר והכמות בסניף ≤ 0. qOf – העתק מדויק של orders.js (סניף שלא מופיע / לא מספר = 0)
 const qOf = (p, br) => { const q = p && p.q && typeof p.q === 'object' ? p.q[br] : 0; return typeof q === 'number' ? q : 0; };
+// 2.12.2026 (מלאי שמור): הכמות הזמינה = q פחות השמור להזמנות (p.r, כמו avOf ב-orders.js). מוצר בלי r – r=0, כמו קודם
+const rOf = (p, br) => { const r = p && p.r && typeof p.r === 'object' ? p.r[br] : 0; return typeof r === 'number' ? r : 0; };
 function isOut(p, br) {
   if (!p || p.q == null) return false;
-  return !(qOf(p, br) > 0);
+  return !(qOf(p, br) - rOf(p, br) > 0);
 }
 
 // קרטונים (כמו ctoOf ב-orders.js): רק ללקוח סיטונאי ומוצר cto עם ct ≥ 2 – כמות שאינה כפולה של ct = אזהרה וחסימה. הכמות לא משתנה.

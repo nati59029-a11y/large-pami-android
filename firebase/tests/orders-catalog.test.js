@@ -58,7 +58,7 @@ describe('קטלוג: מוצר ישן, מחיר לסניף, שדות חדשים'
     const r = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pOld', qty: 1 }, { pid: 'pOld', qty: 1, price: 9 }] });
     assert.equal(r.status, 'OK', r.text); assert.equal(r.result.total, 19);
     const p = await get(`b/${A}/prod/pOld`);
-    assert.equal(p.price, 10); assert.equal(p.bp, undefined); assert.equal(p.q.br1, 3);
+    assert.equal(p.price, 10); assert.equal(p.bp, undefined); assert.equal(p.q.br1 - ((p.r && p.r.br1) || 0), 3); // 2.12.2026: הזמין (q פחות השמור)
   });
   it('(2) מחיר לסניף B: הזמנה ב-B מקבלת אותו, ב-A את הבסיס; עריכה עם מחיר ריק מוחקת את מחיר הסניף', async () => {
     const s = await call('saveProduct', MGR, { id: 'pB', name: 'לחם', price: 7.5, bp: { br2: 9 }, pk: 6, ct: 24, home: 'br2' });
@@ -213,22 +213,28 @@ describe('getWsPrices למנהל בעמודים (מעל 2000 מוצרים)', () 
 });
 
 describe('העברה פנימית', () => {
-  it('(4) הזמנה ב-B על פריט שיש רק ב-A: A יורד, B לא משתנה, xfer אחד; סך לפני = אחרי + הכמות; reqId כפול = אחד; ביטול מחזיר ל-A עם xfer הפוך', async () => {
+  it('(4) הזמנה ב-B על פריט שיש רק ב-A: נשמר ב-A, וביציאה A יורד, B לא משתנה, xfer אחד; סך לפני = אחרי + הכמות; reqId כפול = אחד; ביטול מחזיר ל-A עם xfer הפוך', async () => {
     const t0 = await total('pOld');
     const q = rid();
     const d = { reqId: q, br: 'br2', cust, items: [{ pid: 'pOld', qty: 2 }] };
     const rs = await Promise.all([call('createOrder', E2, d), call('createOrder', E2, d)]);
     assert.ok(rs.every((x) => x.status === 'OK'), rs.map((x) => x.text).join());
-    const p = await get(`b/${A}/prod/pOld`); assert.equal(p.q.br1, 3); assert.equal(p.q.br2, 0);
+    // 2.12.2026 (מלאי שמור): ביצירה – רק שמירה בסניף המקור (A), בלי xfer; ההעברה נרשמת כשהסחורה יוצאת
+    let p = await get(`b/${A}/prod/pOld`); assert.equal(p.q.br1, 5); assert.equal(p.r.br1, 2); assert.equal(p.q.br2, 0);
+    assert.equal(await total('pOld'), t0);
+    assert.equal((await coll(`b/${A}/xfer`)).length, 0);
+    await call('markOrderPaid', E2, { id: rs[0].result.id, method: 'cash' });
+    assert.equal((await call('setOrderStatus', E2, { id: rs[0].result.id, status: 'out' })).status, 'OK');
+    p = await get(`b/${A}/prod/pOld`); assert.equal(p.q.br1, 3); assert.equal(p.r.br1, 0); assert.equal(p.q.br2, 0);
     assert.equal(await total('pOld'), t0 - 2);
     let X = await coll(`b/${A}/xfer`);
-    assert.equal(X.length, 1); assert.equal(X[0].from, 'br1'); assert.equal(X[0].to, 'br2'); assert.equal(X[0].qty, 2); assert.equal(X[0].why, 'order'); assert.equal(X[0].ord, rs[0].result.id); assert.equal(X[0].reqId, q);
+    assert.equal(X.length, 1); assert.equal(X[0].from, 'br1'); assert.equal(X[0].to, 'br2'); assert.equal(X[0].qty, 2); assert.equal(X[0].why, 'order'); assert.equal(X[0].ord, rs[0].result.id); assert.ok(typeof X[0].reqId === 'string' && X[0].reqId);
     await assertSucceeds(db(E2).doc(`b/${A}/xfer/${X[0].id}`).get());
     await assertSucceeds(db(E1).doc(`b/${A}/xfer/${X[0].id}`).get());
     await call('cancelOrder', E2, { id: rs[0].result.id, reason: 'x' });
     assert.equal((await get(`b/${A}/prod/pOld`)).q.br1, 5); assert.equal(await total('pOld'), t0);
     X = await coll(`b/${A}/xfer`);
-    assert.equal(X.length, 2); const back = X.find((x) => x.why === 'cancel'); assert.equal(back.from, 'br2'); assert.equal(back.to, 'br1'); assert.ok(typeof back.reqId === 'string' && back.reqId && back.reqId !== q);
+    assert.equal(X.length, 2); const back = X.find((x) => x.why === 'cancel'); assert.equal(back.from, 'br2'); assert.equal(back.to, 'br1'); assert.ok(typeof back.reqId === 'string' && back.reqId && back.reqId !== X.find((x) => x.why === 'order').reqId);
   });
   it('(5) העברה ידנית: עובד מסניפו – כן; עובד מסניף זר – לא (שרת + חוקים); סך נשמר; reqId כפול', async () => {
     const t0 = await total('pB');

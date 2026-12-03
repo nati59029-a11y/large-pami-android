@@ -1029,12 +1029,14 @@ async function stockOf(db, x) {
   const biz = (T.scope() || {}).biz;
   if (!biz || !biz.features || biz.features.orders !== true) return '';
   const all = String(x.subj || '') + ' ' + String(x.text || '');
-  const s = await db.collection('prod').select('name', 'q', 'on').limit(300).get();
+  const s = await db.collection('prod').select('name', 'q', 'r', 'on').limit(300).get();
   const out = [];
   for (const d of s.docs) {
     const nm = typeof d.get('name') === 'string' ? d.get('name').trim() : '';
     if (!nm || d.get('on') === false || K.overlap(nm, all) < 0.6) continue;
-    const q = d.get('q') && typeof d.get('q') === 'object' ? Object.values(d.get('q')).reduce((a, v) => a + (Number(v) > 0 ? Number(v) : 0), 0) : 0;
+    // 2.12.2026: לפי הזמין בכל סניף (q פחות השמור להזמנות, r). מוצר בלי r – כמו קודם
+    const rr = d.get('r') && typeof d.get('r') === 'object' ? d.get('r') : {};
+    const q = d.get('q') && typeof d.get('q') === 'object' ? Object.entries(d.get('q')).reduce((a, [b, v]) => { const n = Number(v) - (Number(rr[b]) || 0); return a + (n > 0 ? n : 0); }, 0) : 0;
     out.push(nm.slice(0, 80) + ' – ' + (q > 0 ? 'יש במלאי' : 'אזל במלאי'));
     if (out.length >= 15) break;
   }
@@ -1763,8 +1765,8 @@ async function ordBrs(biz) {
   const org = bd && bd.exists && bd.get('org') && typeof bd.get('org') === 'object' ? bd.get('org') : {};
   return (Array.isArray(org.branches) ? org.branches : []).filter((b) => b && typeof b.id === 'string' && b.id);
 }
-const PROD_F = ['name', 'price', 'bp', 'on', 'cto', 'ct', 'sku', 'barcode', 'q'];
-const prodOf = (d, br) => { const p = { id: d.id }; for (const k of PROD_F) if (d.get(k) !== undefined) p[k] = d.get(k); if (!br) delete p.q; return p; };
+const PROD_F = ['name', 'price', 'bp', 'on', 'cto', 'ct', 'sku', 'barcode', 'q', 'r']; // r – מלאי שמור להזמנות (2.12.2026), "אזל" לפי הזמין
+const prodOf = (d, br) => { const p = { id: d.id }; for (const k of PROD_F) if (d.get(k) !== undefined) p[k] = d.get(k); if (!br) { delete p.q; delete p.r; } return p; };
 // שורות מול הקטלוג (SO.build). ws – רק ללקוח סיטונאי שזהותו אושרה (זיהוי מאומת או בחירת/אישור מנהל). pid שהמנהל בחר – נקרא גם אם מחוץ ל-300
 async function ordCalc(db, items, br, ws) {
   // קטלוג – אותה מגבלה כמו stockOf (300), מוצר כבוי לא נכנס. נחתך – catCut. סניף לא ידוע – לא בודקים מלאי (אחרת הכול "אזל")
@@ -1903,7 +1905,7 @@ async function ordCreateFromSec(db, o, opt) {
   const { b } = await ordCalc(db, src.map((l) => ({ txt: l.txt, qty: l.qty, unit: l.unit, pid: l.id })), br, st.ws); // מחיר לפי סניף ההזמנה (כמו brPrice)
   if (b.lines.some((l) => l.st !== 'ok' || l.ctw || typeof l.id !== 'string')) throw pre('ord-blocked', 'יש בטיוטה שורה חוסמת (לפי הקטלוג הנוכחי)');
   const pd = await db.getAll(...[...new Set(b.lines.map((l) => l.id))].map((i) => db.doc('prod/' + i)));
-  if (pd.some((d) => !d.exists || SO.isOut({ q: d.get('q') }, stockBr))) throw pre('ord-blocked', 'מוצר בטיוטה אזל במלאי');
+  if (pd.some((d) => !d.exists || SO.isOut({ q: d.get('q'), r: d.get('r') }, stockBr))) throw pre('ord-blocked', 'מוצר בטיוטה אזל במלאי');
   const items = b.lines.map((l) => Object.assign({ pid: l.id, qty: l.qty, price: l.pr / 100 }, brs.length && !fixed ? { from: br } : {}));
   const cust = ORD.cleanCust({ name: st.custName || (o.custNew && o.custNew.bn) || '', phone: st.phone }); // טלפון/שם חסר – bad-phone/bad-name
   const raw = ORD.rawItems(items);

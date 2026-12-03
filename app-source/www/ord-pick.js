@@ -26,6 +26,8 @@ const ordOf=id=>(O.L||[]).find(o=>o.id===id);
 const brs=()=>brAll().filter(b=>b.on);
 const hasBr=()=>brs().length>0;
 const q=(p,br)=>{const v=p&&p.q&&typeof p.q==='object'?p.q[br]:0;return typeof v==='number'?v:0};
+/* 2.12.2026 (מלאי שמור): מוצר חלופי / מוצר שמוסיפים – לפי הזמין (q פחות השמור להזמנות, p.r). שורה שכבר בהזמנה – המלאי הפיזי (מה שיש על המדף) */
+const av=(p,br)=>{const r=p&&p.r&&typeof p.r==='object'&&typeof p.r[br]==='number'?p.r[br]:0;return n3(q(p,br)-r)};
 const unitP=(p,br)=>{const v=p&&p.bp&&typeof p.bp==='object'?p.bp[br]:undefined;return typeof v==='number'?v:(+(p&&p.price)||0)};
 const amtOf=o=>o&&(o.vm==='ex'||o.vm==='inc')&&typeof o.gross==='number'?o.gross:(o&&o.total||0);
 const lineT=it=>Math.round((+it.qty||0)*(+it.price||0)*100)/100;
@@ -49,7 +51,7 @@ const IX={src:null,idx:null};
 const ix=()=>{if(!window.ProdMatch)return null;if(IX.src!==O.P){IX.src=O.P;IX.idx=ProdMatch.index((O.P||[]).filter(p=>p.on!==false))}return IX.idx};
 function hits(o,i,t){t=String(t||'').trim();if(!t)return[];const not=o.items[i]&&o.items[i].pid;const I=ix();
  const R=I?ProdMatch.search(I,t,{limit:7}).map(r=>r.p):(O.P||[]).filter(p=>p.on!==false&&String(p.name).includes(t)).slice(0,7);return R.filter(p=>p&&p.id!==not).slice(0,6)}
-const hitsH=(o,i,t)=>{const H=hits(o,i,t);return H.length?H.map(p=>`<button type="button" class="li" data-a="oxPkRep" data-id="${esc(o.id)}" data-n="${i}" data-p="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b><small>במלאי${hasBr()&&o.br!==NB?' ב'+esc(brNm(o.br)):''}: ${n3(q(p,o.br))}</small></div><b class="a">${ils(estP(o,p.id))}</b></button>`).join(''):(String(t||'').trim()?'<p class="note">לא נמצא מוצר.</p>':'')};
+const hitsH=(o,i,t)=>{const H=hits(o,i,t);return H.length?H.map(p=>`<button type="button" class="li" data-a="oxPkRep" data-id="${esc(o.id)}" data-n="${i}" data-p="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b><small>זמין${hasBr()&&o.br!==NB?' ב'+esc(brNm(o.br)):''}: ${av(p,o.br)}</small></div><b class="a">${ils(estP(o,p.id))}</b></button>`).join(''):(String(t||'').trim()?'<p class="note">לא נמצא מוצר.</p>':'')};
 
 /* ---------- מסך הליקוט ---------- */
 const chip=(on,a,o,i,k,t)=>`<button type="button" class="chip${on?' on':''}" data-a="${a}" data-id="${esc(o.id)}" data-n="${i}"${k?` data-k="${k}"`:''} aria-pressed="${!!on}">${t}</button>`;
@@ -228,7 +230,7 @@ V.oxInvPv=id=>{const T='תצוגה מקדימה – חשבונית מס';if(!on(
  <button type="button" class="btn g w" data-a="oxPvX" data-id="${esc(id)}" style="margin-top:6px">בטל – לא להפיק</button>`}};
 const pvP=el=>{const P=PV[el.dataset.id];return P&&P.r?P:null};
 const pvHits=(o,t)=>{t=String(t||'').trim();if(!t)return '';const I=ix();const R=(I?ProdMatch.search(I,t,{limit:7}).map(r=>r.p):(O.P||[]).filter(p=>p.on!==false&&String(p.name).includes(t))).filter(p=>p&&p.on!==false).slice(0,6);
- return R.length?R.map(p=>`<button type="button" class="li" data-a="oxPvPick" data-id="${esc(o.id)}" data-p="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b><small>במלאי${hasBr()&&o.br!==NB?' ב'+esc(brNm(o.br)):''}: ${n3(q(p,o.br))}</small></div>${ico('plus')}</button>`).join(''):'<p class="note">לא נמצא מוצר.</p>'};
+ return R.length?R.map(p=>`<button type="button" class="li" data-a="oxPvPick" data-id="${esc(o.id)}" data-p="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b><small>זמין${hasBr()&&o.br!==NB?' ב'+esc(brNm(o.br)):''}: ${av(p,o.br)}</small></div>${ico('plus')}</button>`).join(''):'<p class="note">לא נמצא מוצר.</p>'};
 INP.oxPvQ=el=>{const P=pvP(el),o=ordOf(el.dataset.id);if(!P||!o)return;P.q=el.value;const h=document.getElementById('oxpvh');if(h)h.innerHTML=pvHits(o,el.value)};
 ACT.oxPvPick=el=>{const P=pvP(el),p=prod(el.dataset.p);if(!P||!p)return;P.lines.push({pid:p.id,n:String(p.name||''),q:1,p:null,k:undefined});P.q='';P.dirty=1;rerender()};
 INP.oxPvF=el=>{const P=pvP(el);if(!P)return;const l=P.lines[+el.dataset.n];if(!l)return;const k=el.dataset.k;l[k]=el.value;if(k==='p')l.pe=1;P.dirty=1;const b=document.querySelector('[data-a="oxPvOk"]');if(b){b.disabled=true;b.textContent='עדכנו תצוגה קודם'}};

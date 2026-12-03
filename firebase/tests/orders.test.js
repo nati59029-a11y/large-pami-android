@@ -46,6 +46,8 @@ async function seed(features) {
   });
 }
 const cust = { name: 'דנה', phone: '050-1234567' };
+// 2.12.2026 (מלאי שמור): זמין = q פחות השמור (r). הזמנה חדשה שומרת ולא מורידה q – הבדיקות הקיימות בודקות את הזמין (שווה ל-q של המודל הקודם)
+const avl = (p, br) => Math.round(((p && p.q && p.q[br]) || 0) * 1000 - ((p && p.r && p.r[br]) || 0) * 1000) / 1000;
 before(async () => { env = await H.getEnv(); require('../functions/index.js'); });
 after(async () => { try { (await H.getEnv()).cleanup(); } catch (e) { /* */ } });
 beforeEach(() => seed());
@@ -57,7 +59,7 @@ describe('הזמנות – יצירה, סכום, מספור, idempotency', () =>
     assert.equal(r.result.no, 1); assert.equal(r.result.total, 34.8);
     const o = await get(`b/${A}/ord/${r.result.id}`);
     assert.equal(o.total, 34.8); assert.equal(o.br, 'br1'); assert.equal(o.status, 'new'); assert.equal(o.cust.phone, '0501234567');
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 1);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 1);
     const r2 = await call('createOrder', MGR, { reqId: rid(), br: 'br2', cust, items: [{ pid: 'pB', qty: 1, price: 7.5 }] });
     assert.equal(r2.result.no, 2);
   });
@@ -66,7 +68,7 @@ describe('הזמנות – יצירה, סכום, מספור, idempotency', () =>
     assert.equal(r.status, 'OK', r.text); assert.equal(r.result.total, 45);
     const o = await get(`b/${A}/ord/${r.result.id}`);
     assert.equal(o.items[0].c, 12); assert.equal(o.items[0].lb, undefined); assert.equal(o.items[1].c, undefined);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 3);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 3);
     assert.equal((await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ n: 'זר', qty: 1, price: 1, lb: 'br2' }] })).reason, 'foreign-br');
     const m = await call('createOrder', MGR, { reqId: rid(), br: 'br1', cust, items: [{ n: 'זר', qty: 1, price: 1, lb: 'br2' }] });
     assert.equal(m.status, 'OK', m.text); assert.equal((await get(`b/${A}/ord/${m.result.id}`)).items[0].lb, 'br2');
@@ -79,18 +81,18 @@ describe('הזמנות – יצירה, סכום, מספור, idempotency', () =>
     const rs = await Promise.all([call('createOrder', E1, d), call('createOrder', E1, d)]);
     assert.ok(rs.every((x) => x.status === 'OK'), rs.map((x) => x.text).join());
     assert.equal((await coll(`b/${A}/ord`)).length, 1);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 2);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 2);
   });
   it('שתי הזמנות שונות במקביל על אותו מוצר – הכמות נכונה, מספרים 1 ו-2', async () => {
     const rs = await Promise.all([1, 2].map(() => call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pA', qty: 1, price: 10 }] })));
     assert.deepEqual(rs.map((x) => x.result.no).sort(), [1, 2]);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 1);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 1);
   });
   it('אין מספיק במלאי: נשמרת, מינוס, ואזהרה', async () => {
     await prep((d) => d.doc(`b/${A}/ordcfg/main`).set({ src: { br1: 'br1' } }));
     const r = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pA', qty: 5, price: 10 }] });
     assert.equal(r.status, 'OK', r.text);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, -2);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), -2);
     assert.equal(r.result.warn.length, 1);
   });
   it('ולידציה: טלפון, מספר כרטיס בהערה/שם, פריטים ריקים, שדה לא מוכר, סניף זר', async () => {
@@ -116,16 +118,18 @@ describe('מלאי בין סניפים (אפשרות ב)', () => {
     assert.equal(r.status, 'OK', r.text);
     const o = await get(`b/${A}/ord/${r.result.id}`);
     assert.equal(o.items[0].from, 'br2');
-    const p = await get(`b/${A}/prod/pB`); assert.equal(p.q.br2, 6); assert.equal(p.q.br1, 0);
+    const p = await get(`b/${A}/prod/pB`); assert.equal(avl(p, 'br2'), 6); assert.equal(avl(p, 'br1'), 0);
+    // 2.12.2026: ביצירה – רק שמירה בסניף המקור (q לא זז); xout/xin/order – כשהסחורה יוצאת (ראו "מלאי שמור" למטה)
+    assert.equal(p.q.br2, 10); assert.equal(p.r.br2, 4);
     const L = await coll(`b/${A}/stockLog`);
-    assert.deepEqual(L.map((x) => x.why + ':' + x.br + ':' + x.delta).sort(), ['order:br1:-4', 'xin:br1:4', 'xout:br2:-4']);
-    // ביטול מחזיר
+    assert.deepEqual(L.map((x) => x.why + ':' + x.br + ':' + x.delta + ':' + x.rd).sort(), ['rsv:br2:0:4']);
+    // ביטול משחרר
     assert.equal((await call('cancelOrder', E1, { id: r.result.id, reason: 'טעות' })).status, 'OK');
-    const p2 = await get(`b/${A}/prod/pB`); assert.equal(p2.q.br2, 10); assert.equal(p2.q.br1, 0);
+    const p2 = await get(`b/${A}/prod/pB`); assert.equal(avl(p2, 'br2'), 10); assert.equal(avl(p2, 'br1'), 0); assert.equal(p2.q.br2, 10); assert.equal(p2.r.br2, 0);
   });
   it('העובד בוחר סניף מקור אחר (from); מקור קבוע בהגדרה גובר', async () => {
     let r = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pA', qty: 1, price: 10, from: 'br2' }] });
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br2, -1);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br2'), -1);
     assert.equal((await call('setOrderCfg', E1, { src: { br1: 'br2' } })).reason, 'manager-only');
     assert.equal((await call('setOrderCfg', MGR, { src: { br1: 'br2' } })).status, 'OK');
     r = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pA', qty: 1, price: 10, from: 'br1' }] });
@@ -164,7 +168,7 @@ describe('סטטוסים, תשלום, נעילה', () => {
     const id = await mk();
     const r = await call('updateOrder', E1, { id, items: [{ pid: 'pA', qty: 3, price: 8 }] });
     assert.equal(r.status, 'OK', r.text); assert.equal(r.result.total, 24);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 0);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 0);
   });
   it('עובד סניף 2 לא רואה ולא משנה הזמנה של סניף 1 (שרת + חוקים)', async () => {
     const id = await mk();
@@ -290,6 +294,8 @@ describe('החלטות 19:27', () => {
   it('עובד סניף 1 מוריד מלאי מסניף 2 (לא שלו) – מותר, ונרשם ביומן עם שמו והזמנה', async () => {
     const r = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pB', qty: 3, price: 7.5, from: 'br2' }] });
     assert.equal(r.status, 'OK', r.text);
+    await call('markOrderPaid', E1, { id: r.result.id, method: 'cash' }); // 2.12.2026: xout נרשם כשהסחורה יוצאת
+    assert.equal((await call('setOrderStatus', E1, { id: r.result.id, status: 'out' })).status, 'OK');
     const L = (await coll(`b/${A}/stockLog`)).filter((x) => x.ord === r.result.id);
     const xo = L.find((x) => x.why === 'xout');
     assert.ok(xo); assert.equal(xo.br, 'br2'); assert.equal(xo.delta, -3); assert.equal(xo.by, E1); assert.equal(xo.to, 'br1'); assert.equal(xo.no, r.result.no);
@@ -302,7 +308,7 @@ describe('החלטות 19:27', () => {
     assert.equal((await call('unpayOrder', MGR, { id, reason: 'x' })).reason, 'bad-status');
     assert.equal((await get(`b/${A}/ord/${id}`)).status, 'out');
     assert.equal((await call('cancelOrder', E1, { id, reason: 'החזרה' })).status, 'OK');
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 3);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 3);
   });
 });
 
@@ -310,12 +316,12 @@ describe('ביטול הזמנה שיצאה למשלוח (18:56)', () => {
   it('עובד מבטל הזמנה במצב "יצא למשלוח": מלאי חוזר, זיכוי void; "הושלם" – לא', async () => {
     await call('setBusinessPayLink', SUPER, { bizId: A, mode: 'link', link: 'https://pay.example.com/x', sup: { id: 's1', name: 'ספק' } });
     const id = (await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pA', qty: 2, price: 10 }] })).result.id;
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 1);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 1);
     await call('markOrderPaid', E1, { id, method: 'link' });
     assert.equal((await call('setOrderStatus', E1, { id, status: 'out' })).status, 'OK');
     const r = await call('cancelOrder', E1, { id, reason: 'הלקוח החזיר' });
     assert.equal(r.status, 'OK', r.text);
-    assert.equal((await get(`b/${A}/prod/pA`)).q.br1, 3);
+    assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), 3);
     assert.equal((await get(`b/${A}/ordpay/${id}`)).st, 'void');
     const id2 = (await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ n: 'x', qty: 1, price: 1 }] })).result.id;
     await prep((d) => d.doc(`b/${A}/ord/${id2}`).update({ status: 'done' }));
@@ -370,11 +376,11 @@ describe('מלאי', () => {
     assert.equal((await call('stockIn', E1, { reqId: q, br: 'br1', lines: [{ pid, qty: 5 }] })).result.q[pid], 8);
     assert.equal((await call('stockIn', E1, { reqId: q, br: 'br1', lines: [{ pid, qty: 5 }] })).result.dup, true);
     const o = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ pid, qty: 2, price: 12 }] });
-    assert.equal((await get(`b/${A}/prod/${pid}`)).q.br1, 6);
+    assert.equal(avl(await get(`b/${A}/prod/${pid}`), 'br1'), 6);
     await call('cancelOrder', E1, { id: o.result.id, reason: 'x' });
-    assert.equal((await get(`b/${A}/prod/${pid}`)).q.br1, 8);
+    assert.equal(avl(await get(`b/${A}/prod/${pid}`), 'br1'), 8);
     assert.equal((await call('stockSet', E1, { reqId: rid(), pid, br: 'br1', qty: 0 })).status, 'OK');
-    assert.equal((await get(`b/${A}/prod/${pid}`)).q.br1, 0);
+    assert.equal(avl(await get(`b/${A}/prod/${pid}`), 'br1'), 0);
     const L = (await coll(`b/${A}/stockLog`)).filter((x) => x.prod === pid && x.br === 'br1');
     assert.equal(Math.round(L.reduce((s, x) => s + x.delta, 0) * 1000) / 1000, 0);
   });
@@ -480,11 +486,11 @@ describe('קרטונים סגורים ללקוח סיטונאי (cto)', () => {
     assert.equal(r.result.total, 60);
     const o = await get(`b/${A}/ord/${r.result.id}`);
     assert.deepEqual([o.items[0].qty, o.items[0].price, o.items[0].ct, o.items[0].c], [12, 5, 6, 3]);
-    assert.equal((await get(`b/${A}/prod/pC`)).q.br1, 18);
+    assert.equal(avl(await get(`b/${A}/prod/pC`), 'br1'), 18);
     const lg = (await coll(`b/${A}/stockLog`)).filter((x) => x.ord === r.result.id);
-    assert.deepEqual(lg.map((x) => x.delta), [-12]);
+    assert.deepEqual(lg.map((x) => x.why + ':' + x.delta + ':' + x.rd), ['rsv:0:12']); // 2.12.2026: שמירה של 12 (q יורד ביציאה)
     for (const q of [5, 1, 13, 6.5]) assert.equal((await mk('cW', [{ pid: 'pC', qty: q, price: 5 }])).reason, 'cto-qty', 'qty ' + q);
-    assert.equal((await get(`b/${A}/prod/pC`)).q.br1, 18);
+    assert.equal(avl(await get(`b/${A}/prod/pC`), 'br1'), 18);
   });
   it('לקוח רגיל / בלי לקוח / מוצר בלי ct תקין / בלי cto – כמו קודם (מארז אחד, בלי ct בשורה)', async () => {
     for (const [cid, pid] of [['cR', 'pC'], [undefined, 'pC'], ['cW', 'pD'], ['cW', 'pE']]) {
@@ -504,7 +510,7 @@ describe('קרטונים סגורים ללקוח סיטונאי (cto)', () => {
     assert.equal(u.status, 'OK', u.text); assert.equal(u.result.total, 126);
     const o = await get(`b/${A}/ord/${id}`);
     assert.deepEqual([o.items[0].qty, o.items[0].ct], [18, 6]);
-    assert.equal((await get(`b/${A}/prod/pC`)).q.br1, 12);
+    assert.equal(avl(await get(`b/${A}/prod/pC`), 'br1'), 12);
   });
   it('עריכה: שורה ישנה שאינה קרטון שלם פוטרת רק את עצמה – 3 שורות של 5 נדחות, 2 שורות ישנות של 5 עוברות', async () => {
     const r = await mk('cR', [{ pid: 'pC', qty: 5, price: 6 }, { pid: 'pC', qty: 5, price: 6 }]);
@@ -512,7 +518,7 @@ describe('קרטונים סגורים ללקוח סיטונאי (cto)', () => {
     const id = r.result.id, L = (n) => Array.from({ length: n }, () => ({ pid: 'pC', qty: 5, price: 6 }));
     assert.equal((await call('updateOrder', E1, { id, items: L(3) })).reason, 'cto-qty');
     assert.equal((await get(`b/${A}/ord/${id}`)).items.length, 2);
-    assert.equal((await get(`b/${A}/prod/pC`)).q.br1, 20);
+    assert.equal(avl(await get(`b/${A}/prod/pC`), 'br1'), 20);
     assert.equal((await call('updateOrder', E1, { id, items: L(2) })).status, 'OK');
     assert.equal((await call('updateOrder', E1, { id, items: L(1) })).status, 'OK');
     assert.equal((await call('updateOrder', E1, { id, items: L(2) })).reason, 'cto-qty'); // אחרי הצמצום – רק שורה ישנה אחת
@@ -530,7 +536,7 @@ describe('קרטונים סגורים ללקוח סיטונאי (cto)', () => {
     const o = await get(`b/${A}/ord/${r.result.id}`);
     assert.deepEqual(o.items.map((x) => [x.qty, x.ct]), [[12, 6], [1, undefined]]);
     assert.equal(o.cell.calc.gift, 5);
-    assert.equal((await get(`b/${A}/prod/pC`)).q.br1, 30 - 13);
+    assert.equal(avl(await get(`b/${A}/prod/pC`), 'br1'), 30 - 13);
     // קו אחד עם מתנה פוטר שורה אחת בלבד, ורק בכמות 1
     assert.equal((await go([{ pid: 'pC', qty: 1, price: 5 }, { pid: 'pC', qty: 1, price: 5 }])).reason, 'cto-qty');
     assert.equal((await go([{ pid: 'pC', qty: 2, price: 5 }])).reason, 'cto-qty');
@@ -539,7 +545,7 @@ describe('קרטונים סגורים ללקוח סיטונאי (cto)', () => {
     // עריכה בלי לשלוח cell (הקווים השמורים בהזמנה) – שורת המתנה נשארת מארז אחד
     const u = await call('updateOrder', E1, { id: r.result.id, items: [{ pid: 'pC', qty: 18, price: 5 }, { pid: 'pC', qty: 1, price: 5 }] });
     assert.equal(u.status, 'OK', u.text);
-    assert.equal((await get(`b/${A}/prod/pC`)).q.br1, 30 - 19);
+    assert.equal(avl(await get(`b/${A}/prod/pC`), 'br1'), 30 - 19);
   });
   it('החלטה 9 (תיקון): שורת מתנה שמורה לא מקבלת גם פטור "שורה ישנה" – עריכה ל-12+1+1 נדחית; ביטול הניוד עם אותם פריטים נדחה; הנחת המתנה = המארז היקר בשני הסדרים', async () => {
     await prep(async (d) => {
@@ -559,11 +565,11 @@ describe('קרטונים סגורים ללקוח סיטונאי (cto)', () => {
     assert.equal((await call('updateOrder', E1, { id, items: G, cell: { lines: [{ phone: '0521111111', plan: 'lpG' }] } })).reason, 'cto-qty');
     assert.equal((await get(`b/${A}/ord/${id}`)).items.length, 2);
     // סבב 2: ביטול הניוד בלי items – נבדקים הפריטים השמורים; נדחה, הסכום והמלאי לא משתנים. הזמנה בלי cto – לא נחסמת
-    const o0 = await get(`b/${A}/ord/${id}`), q0 = (await get(`b/${A}/prod/pC`)).q.br1;
+    const o0 = await get(`b/${A}/ord/${id}`), q0 = avl(await get(`b/${A}/prod/pC`), 'br1');
     assert.equal((await call('updateOrder', E1, { id, cell: null })).reason, 'cto-qty');
     assert.equal((await call('updateOrder', E1, { id, cell: { lines: [{ phone: '0521111111', plan: 'lpG' }] } })).reason, 'cto-qty');
     const o1 = await get(`b/${A}/ord/${id}`);
-    assert.deepEqual([o1.total, o1.items.length, !!o1.cell, (await get(`b/${A}/prod/pC`)).q.br1], [o0.total, 2, true, q0]);
+    assert.deepEqual([o1.total, o1.items.length, !!o1.cell, avl(await get(`b/${A}/prod/pC`), 'br1')], [o0.total, 2, true, q0]);
     const r2 = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, custId: 'cW', items: [{ pid: 'pE', qty: 1, price: 6 }], cell: { lines: [{ phone: '0521111112', plan: 'lpG' }] } });
     assert.equal(r2.status, 'OK', r2.text);
     assert.equal((await call('updateOrder', E1, { id: r2.result.id, cell: null })).status, 'OK');
@@ -597,7 +603,7 @@ describe('לארג\' פעמי במצב legacy (שורש)', () => {
     const r = await call('createOrder', LE, { reqId: rid(), cust, items: [{ pid: 'pA', qty: 2, price: 10 }] });
     assert.equal(r.status, 'OK', r.text); assert.equal(r.result.no, 1);
     const o = await get('ord/' + r.result.id); assert.equal(o.br, '_'); assert.equal(o.total, 20);
-    assert.equal((await get('prod/pA')).q._, 3);
+    assert.equal(avl(await get('prod/pA'), '_'), 3);
     assert.equal(await get(`b/largpeami/ord/${r.result.id}`), null);
     assert.equal((await call('setBusinessPayLink', SUPER, { bizId: 'largpeami', mode: 'link', link: 'https://pay.example.com/l', sup: { id: 's1', name: 'ספק' } })).status, 'OK');
     assert.equal((await call('getPayLink', LE, { id: r.result.id })).result.link, 'https://pay.example.com/l');
@@ -1048,14 +1054,14 @@ describe('לקוח בשוטף – נשלח, נעילה ושולם (משוב סב
     const id = await mk('cV');
     await setSt(id, 'work');
     assert.equal((await call('setOrderStatus', E1, { id, status: 'out' })).status, 'OK');
-    const q0 = (await get(`b/${A}/prod/pA`)).q.br1;
+    const q0 = avl(await get(`b/${A}/prod/pA`), 'br1');
     for (const u of [E1, MGR]) {
       assert.equal((await call('updateOrder', u, { id, items: [{ pid: 'pA', qty: 2, price: 10 }] })).reason, 'locked');
       assert.equal((await call('updateOrder', u, { id, note: 'x' })).reason, 'locked');
       assert.equal((await call('setOrderStatus', u, { id, status: 'work' })).reason, 'locked');
     }
     const o = await get(`b/${A}/ord/${id}`);
-    assert.equal(o.status, 'wait_pay'); assert.equal(o.total, 10); assert.equal((await get(`b/${A}/prod/pA`)).q.br1, q0);
+    assert.equal(o.status, 'wait_pay'); assert.equal(o.total, 10); assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), q0);
   });
   it('נשלח ושולם ← ישר "הושלם", נספר כשולם בסיכום; מנהל מבטל "שולם" ← ממתין לתשלום וה-shp נשאר; עובד – לא', async () => {
     await seedT();
@@ -1081,7 +1087,7 @@ describe('לקוח בשוטף – נשלח, נעילה ושולם (משוב סב
   });
   it('החלטה 21: הזמנה שנשלחה – עובד locked; מנהל מבטל בלי החזרת מלאי, ועם restock מחזיר; עם inv – locked לכולם; לפני "נשלח" – כמו קודם', async () => {
     await seedT();
-    const q = async () => (await get(`b/${A}/prod/pA`)).q.br1;
+    const q = async () => avl(await get(`b/${A}/prod/pA`), 'br1');
     const sent = async () => { const id = await mk('cT'); await setSt(id, 'work'); assert.equal((await call('setOrderStatus', E1, { id, status: 'out' })).status, 'OK'); return id; };
     const id = await sent(); const q0 = await q();
     assert.equal((await call('cancelOrder', E1, { id, reason: 'x' })).reason, 'locked');
