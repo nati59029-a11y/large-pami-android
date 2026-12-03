@@ -1,0 +1,144 @@
+// גיטי כסוכנת כללית – שלב 8 חלק א' (גיטי לעובדים, 3.12.2026): מסכי עובד ומנהל. רשת מדומה (בלי שרת), ברוחב 360px.
+//  - עובד, השרת מחזיר staff:true: כפתור צף "גיטי" → מסך הסכמה (נוסח מהשרת) → secConsent → צ'אט; שליחה → secChat עם text בלבד (בלי נתוני כספים מהמכשיר).
+//  - עובד, "גיטי לעובדים" כבויה (not-manager): אין כפתור ואין מסך; secState נקרא פעם אחת בלבד (ואז נשמר "כבוי" במכשיר ל-12 שעות).
+//  - מנהל עם stf: מתג "גיטי לעובדים" בהגדרות → stfOn; ניצול → stfUse, טבלה בלי תוכן. מנהל בלי stf – אין כרטיס.
+//  - בדיקת עשן (לקח 3.11): בלי שגיאות JS ויש תוכן, אצל עובד ואצל מנהל; RTL ובלי גלילה לרוחב. צילום אחד לכל מסך (רק אם ניתנה תיקייה).
+// שימוש: node sec-agent-staff-ui.js <www-dir> [shots-dir]
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const H = require('./harness');
+let fail = 0;
+const check = (name, ok, info) => { if (!ok) fail++; console.log((ok ? 'עבר  ' : 'נכשל ') + name + (info !== undefined ? ' | ' + JSON.stringify(info).slice(0, 400) : '')); };
+const BIZ = 'biz-stf';
+const FEAT = { scan: true, tasks: true, secretary: true };
+const NT = { wd: 0, wh: 8, md: 0, mh: 8, dg: false, dh: 8, q: { on: false, f: '22:00', t: '07:00' }, reps: 3, rt: {} };
+const CONSENT = { ver: 'sec-staff-2026-12-v1', title: 'לפני שמתחילים לעבוד עם גיטי', items: ['פריט א', 'מנהל העסק לא רואה את תוכן השיחות שלך'], ok: 'קראתי ואני מסכים/ה' };
+const errBody = (status, message, reason) => JSON.stringify({ error: { status, message, details: { reason } } });
+
+async function base(browser, www, who, isMgr, route) {
+  const cfg = { mode: 'new', users: { [who]: BIZ }, sa: {}, biz: { [BIZ]: { dataRoot: 'b', features: FEAT, name: 'עסק בדיקה' } },
+    admins: isMgr ? { [`b/${BIZ}/|${who}`]: 1 } : {}, staff: { [`b/${BIZ}/|${who}`]: 1 }, ctx: { hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } } };
+  const { ctx, page } = await H.newPage(browser, www, cfg, [], who);
+  await ctx.route(/:5001\/.*/, async (r) => {
+    const n = new URL(r.request().url()).pathname.split('/').pop();
+    const data = (JSON.parse(r.request().postData() || '{}') || {}).data || {};
+    const ok = (x) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: x }) });
+    const v = await route(n, data, ok, r);
+    if (v !== undefined) return v;
+    return ok(n === 'getBackupKey' ? { key: Buffer.alloc(32, 7).toString('base64') } : n === 'cxBotTok' ? { dev: null, runs: [] } : {});
+  });
+  await H.login(page, who + '@x.co');
+  await page.evaluate(() => { const s = document.getElementById('sheet'); if (s && !s.hidden && ACT.startBlank) ACT.startBlank(); });
+  await H.settle(page, 800);
+  return { ctx, page };
+}
+const noHScroll = (page) => page.evaluate(() => (document.documentElement.dir === 'rtl' || getComputedStyle(document.body).direction === 'rtl') && document.documentElement.scrollWidth - window.innerWidth <= 1);
+const hasContent = (page) => page.evaluate(() => { const m = document.getElementById('main') || document.body; return m.innerText.trim().length > 20; });
+
+async function staffOn(browser, www, shots) {
+  const calls = [];
+  let consented = false;
+  const { ctx, page } = await base(browser, www, 'w', false, (n, data, ok) => {
+    calls.push(Object.assign({ n }, data));
+    if (n === 'secState') return ok(Object.assign({ ok: true, staff: true, bizId: BIZ, consented, consentVer: CONSENT.ver, name: 'גיטי', rate: 30 }, consented ? {} : { consent: CONSENT }));
+    if (n === 'secConsent') { consented = true; return ok({ ok: true, ver: data.ver }); }
+    if (n === 'secChatLoad') return ok({ ok: true, msgs: [], more: false });
+    if (n === 'secChat') return ok({ ok: true, id: 'a1', reply: 'שלום! **ידע כללי, לא מהנתונים שלך**: ירושלים היא בירת ישראל.', mode: 'ok', src: [], cards: [], files: [], pct: 0, saving: false });
+    if (n === 'secPrefs' && data.op === 'jobList') return ok({ ok: true, on: true, items: [], active: 0, max: 2 });
+    return undefined;
+  });
+  await page.evaluate(() => { if (typeof rerender === 'function') rerender(); }); await H.settle(page, 800);
+  check('[עובד, דלוק] בדיקת עשן: יש תוכן בבית', await hasContent(page));
+  const fab = await page.evaluate(() => { const b = document.getElementById('secfabw'); return b ? b.innerText : null; });
+  check('[עובד, דלוק] כפתור צף "גיטי"', fab === 'גיטי', fab);
+  check('[עובד, דלוק] אין כפתור המזכירה של מנהל', await page.evaluate(() => !document.getElementById('secfab')));
+  await page.click('#secfabw'); await H.settle(page, 800);
+  const ct = await page.evaluate(() => { const f = document.querySelector('[data-f="gstfConsF"]'); return f ? f.innerText : ''; });
+  check('[עובד] מסך הסכמה עם הנוסח מהשרת', /לפני שמתחילים לעבוד עם גיטי/.test(ct) && /לא רואה את תוכן השיחות/.test(ct), ct.slice(0, 120));
+  if (shots) await page.screenshot({ path: path.join(shots, 'sec-staff-consent-360.png') });
+  await page.check('[data-f="gstfConsF"] input[name=ok]'); await page.click('[data-f="gstfConsF"] button'); await H.settle(page, 1200);
+  const cs = calls.find((c) => c.n === 'secConsent');
+  check('[עובד] secConsent עם הנוסח של עובדים', cs && cs.ver === CONSENT.ver && cs.ok === true, cs);
+  check('[עובד] אחרי הסכמה – צ\'אט', await page.evaluate(() => !!document.querySelector('#gstfForm textarea') && !document.querySelector('#secTabs') && !document.getElementById('secBar')));
+  await page.fill('#gstfForm textarea', 'מה בירת ישראל?'); await page.click('#gstfForm button'); await H.settle(page, 1200);
+  const sc = calls.find((c) => c.n === 'secChat');
+  check('[עובד] secChat עם text בלבד (בלי fin, בלי deep)', sc && sc.text === 'מה בירת ישראל?' && sc.fin === undefined && sc.deep === undefined, sc);
+  const msgs = await page.evaluate(() => [...document.querySelectorAll('#secChat .secmsg')].map((x) => x.className + ':' + x.innerText));
+  check('[עובד] השאלה והתשובה מוצגות', msgs.length === 2 && /u:מה בירת/.test(msgs[0]) && /a:.*ירושלים/.test(msgs[1]), msgs);
+  check('[עובד] בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
+  check('[עובד] RTL ובלי גלילה לרוחב', await noHScroll(page));
+  if (shots) await page.screenshot({ path: path.join(shots, 'sec-staff-chat-360.png') });
+  await ctx.close();
+}
+
+async function staffOff(browser, www, shots) {
+  const calls = [];
+  const { ctx, page } = await base(browser, www, 'w2', false, (n, data, ok, r) => {
+    calls.push(n);
+    if (n === 'secState') return r.fulfill({ status: 403, contentType: 'application/json', body: errBody('PERMISSION_DENIED', 'המזכירה זמינה למנהלי העסק בלבד', 'not-manager') });
+    return undefined;
+  });
+  for (let i = 0; i < 3; i++) { await page.evaluate(() => { if (typeof rerender === 'function') rerender(); }); await H.settle(page, 400); }
+  check('[עובד, כבוי] בדיקת עשן: יש תוכן', await hasContent(page));
+  check('[עובד, כבוי] אין כפתור גיטי', await page.evaluate(() => !document.getElementById('secfabw') && !document.getElementById('secfab')));
+  check('[עובד, כבוי] secState נקרא פעם אחת בלבד (ואז "כבוי" נשמר במכשיר)', calls.filter((n) => n === 'secState').length === 1, calls.filter((n) => /^sec/.test(n)));
+  check('[עובד, כבוי] אין קריאה אחרת לגיטי', !calls.some((n) => ['secChat', 'secChatLoad', 'secConsent', 'secPrefs'].includes(n)));
+  check('[עובד, כבוי] בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
+  if (shots) await page.screenshot({ path: path.join(shots, 'sec-staff-off-360.png') });
+  await ctx.close();
+}
+
+async function manager(browser, www, shots, withStf) {
+  const calls = [];
+  const st = { ok: true, consented: true, setupDone: true, name: 'גיטי', addr: 'f', call: 'נתי', rows: [], mode: 'all', pay: true, emp: true, sens: false, we: 'warn', mirror: true, mirrorAt: null, cfTh: null, pct: 10, saving: '', nt: NT, types: {}, unseen: 0,
+    media: { aud: 0, img: false, vid: 0 }, grp: { on: false, n: 0, edit: false }, idn: { nm: 'גיטי', of: 'נתי', def: true, max: 20, edit: true }, cmt: { on: false, edit: true }, mrq: { on: false, edit: false }, perm: { types: [] }, stop: false, learn: true, brLimited: false };
+  if (withStf) st.stf = { on: false, edit: true };
+  let on = false;
+  const { ctx, page } = await base(browser, www, 'm', true, (n, data, ok) => {
+    if (n === 'secPrefs') calls.push(data);
+    if (n === 'secState') return ok(st);
+    if (n === 'secGoogle') return ok({ ok: true, configured: true, max: 3, boxes: [], cal: { connected: false } });
+    if (n === 'secWaCfg') return ok({ ok: true, connected: false });
+    if (n === 'secChatLoad') return ok({ ok: true, msgs: [], more: false });
+    if (n === 'secLearn') return ok({ ok: true, since: H.T0 - 864e5, now: H.T0, today: '2026-12-02', open: [], openN: 0, did: [], didN: 0, hold: [], holdOn: false, routes: {}, items: [], rules: [] });
+    if (n === 'secPrefs' && data.op === 'stfOn') { on = data.on; return ok({ ok: true, stf: on }); }
+    if (n === 'secPrefs' && data.op === 'stfUse') return ok({ ok: true, month: '2026-11', items: [{ name: 'רחל', n: 12, usd: 2.5, pct: 25 }, { name: 'דוד', n: 3, usd: 0.01, pct: 0.1 }] });
+    if (n === 'secPrefs') return ok({ ok: true, on: false });
+    return undefined;
+  });
+  const L = withStf ? '[מנהל, דלוק] ' : '[מנהל, בלי גיטי החדשה] ';
+  await page.evaluate(() => go('sec')); await H.settle(page, 800);
+  check(L + 'בדיקת עשן: יש תוכן', await hasContent(page));
+  check(L + 'אין כפתור עובד', await page.evaluate(() => !document.getElementById('secfabw')));
+  await page.evaluate(() => { window.__sec.set = 1; rerender(); }); await H.settle(page, 1000);
+  const has = await page.evaluate(() => !!document.getElementById('gstfSet'));
+  check(L + 'כרטיס "גיטי לעובדים" בהגדרות ' + (withStf ? 'מוצג' : 'לא מוצג'), has === withStf);
+  if (withStf) {
+    const t0 = await page.evaluate(() => document.getElementById('gstfSet').innerText);
+    check(L + 'כבוי כברירת מחדל', /גיטי לעובדים – כבוי/.test(t0) && !(await page.evaluate(() => document.querySelector('#gstfSet input[data-c="gstfTg"]').checked)), t0.slice(0, 200));
+    await page.click('#gstfSet input[data-c="gstfTg"]'); await H.settle(page, 800);
+    check(L + 'הדלקה → stfOn on:true', calls.some((c) => c.op === 'stfOn' && c.on === true) && /גיטי לעובדים – פעיל/.test(await page.evaluate(() => document.getElementById('gstfSet').innerText)));
+    await page.click('#gstfSet [data-a="gstfUse"]'); await H.settle(page, 800);
+    const rows = await page.evaluate(() => [...document.querySelectorAll('#gstfSet .secli')].map((x) => x.innerText.replace(/\s+/g, ' ')));
+    check(L + 'ניצול: שם, הודעות ועלות לכל עובד', rows.length === 2 && /רחל/.test(rows[0]) && /12/.test(rows[0]) && /\$2\.50/.test(rows[0]), rows);
+    check(L + 'stfUse נשלח בלי פרמטרים נוספים', calls.some((c) => c.op === 'stfUse' && Object.keys(c).length === 1));
+    if (shots) { await page.evaluate(() => document.getElementById('gstfSet').scrollIntoView({ block: 'start' })); await H.settle(page, 200); await page.screenshot({ path: path.join(shots, 'sec-staff-mgr-set-360.png') }); }
+    check(L + 'RTL ובלי גלילה לרוחב', await noHScroll(page));
+  }
+  check(L + 'בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
+  await ctx.close();
+}
+
+(async () => {
+  const [www, shots] = process.argv.slice(2);
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const browser = await H.launch();
+  await staffOn(browser, www, shots);
+  await staffOff(browser, www, shots);
+  await manager(browser, www, shots, true);
+  await manager(browser, www, null, false);
+  await browser.close();
+  console.log(fail ? `נכשלו ${fail}` : 'הכול עבר');
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
