@@ -132,6 +132,17 @@ function checkFields(def, raw, now) {
   return { f };
 }
 
+// שדות של כרטיס שמור (סכומים באגורות שלמות) – אותה בדיקה בדיוק, דרך המחרוזת של הסכום (בלי צף)
+function checkStored(def, f, now) {
+  if (!f || typeof f !== 'object' || Array.isArray(f)) return { bad: 'fields', why: 'not-object' };
+  const raw = {};
+  for (const [k, v] of Object.entries(f)) {
+    const s0 = def.fields[k];
+    if (s0 && s0.t === 'agorot') { if (!Number.isSafeInteger(v)) return { bad: k, why: 'not-amount' }; raw[k] = agStr(v); } else raw[k] = v;
+  }
+  return checkFields(def, raw, now);
+}
+
 // ההרשאה לפעולה: need של הפריט (ב-open – של המסך)
 const needOf = (def, f) => (def.id === 'open' ? (SCREENS[f.scr] || {}).need : def.need);
 const featOf = (def, f) => (def.id === 'open' ? (SCREENS[f.scr] || {}).feat : def.feat);
@@ -279,7 +290,7 @@ async function prefs(db, uid, input, on, t) {
       if (k.c.ast === 'cl') return { id, auto: false, taken: true }; // תפיסה שנייה – לא רושמים פעמיים
       const def = ACTIONS[k.c.a];
       if (k.c.auto !== true || !def) return { id, auto: false, why: 'not-auto' };
-      const chk = checkFields(def, k.c.f, t);
+      const chk = checkStored(def, k.c.f, t); // הכרטיס השמור – סכומים כבר באגורות
       const rec = PERM.recFrom(ps, mn.exists ? mn.data() : {}, uid);
       const ad = chk.f ? autoOf(def, chk.f, rec, stopOn(ws)) : { d: 'approve', why: 'bad' };
       if (ad.d !== 'auto') { tx.update(mRef, { cards: mark(k.cards, k.i, { auto: false }) }); return { id, auto: false, why: ad.why || 'pmApr' }; }
@@ -292,5 +303,5 @@ async function prefs(db, uid, input, on, t) {
 
 module.exports = {
   NAMES, DECL, SCREEN, LABEL, WHERE, PROMPT, namesFor, declFor, run, srcOf,
-  ACTIONS, SCREENS, IDS, AUTO_IDS, BLOCK3, OPS, prefs, checkFields, toAgorot, agStr, autoOf, showOf, CARDS_MAX, AG_MAX, PRICE_MAX,
+  ACTIONS, SCREENS, IDS, AUTO_IDS, BLOCK3, OPS, prefs, checkFields, checkStored, toAgorot, agStr, autoOf, showOf, CARDS_MAX, AG_MAX, PRICE_MAX,
 };
