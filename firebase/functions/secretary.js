@@ -709,6 +709,7 @@ async function secPrefs(request) {
     if (r.already) return { ok: true, st: r.st, ref: r.ref, already: true };
     out = { st: r.st, ref: r.ref || '' };
   } else if (MEM.OPS.includes(input.op)) { out = await MEM.prefs(db, who.uid, input, AG.agentOn(cfg, who.uid), t); b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.op, { tgt: out.id || '' })); // 2.12.2026 (שלב 5): זיכרון – רק על who.uid; בלי הטקסט ביומן
+  } else if (require('./lib/sec-agent-act').OPS.includes(input.op)) { out = await require('./lib/sec-agent-act').prefs(db, who.uid, input, AG.agentOn(cfg, who.uid), t); b.set(db.collection('sec_log').doc(), logData(who.uid, out.auto ? 'auto' : 'mgr', input.op, { tgt: out.id || '', note: out.already ? 'already' : out.why || '' })); // 3.12.2026 (שלב 7): פעולות בכרטיס – רק על who.uid; בלי נתוני הפעולה ביומן
   } else throw bad('bad-op', 'פעולה לא מוכרת');
   await b.commit();
   return Object.assign({ ok: true }, out);
@@ -948,7 +949,7 @@ async function secChat(request) {
       turns = hs.docs.reverse().map((d) => ({ role: d.get('role') === 'a' ? 'a' : 'u', text: String(msgText(d, who, sensOn, null) || '').slice(0, 1500) })).filter((x) => x.text);
       // שלב 4 (תיקון משלב 3): היסטוריה מפוענחת עם מידע רגיש נשלחה למודל – בתור הזה אין proposeFact (שלא יוצע לשמור מידע רגיש כעובדה גלויה)
       sensHist = sensOn && hs.docs.some((d) => d.get('sens') === true);
-      if (agent && hs.docs.some((d) => MEM.thirdIn(d.data()))) { thirdUsed = true; const i = offered.indexOf('proposeMemory'); if (i >= 0) offered.splice(i, 1); } // שלב 5, תיקון סבב 1: לא מוצע (splice – שומר את agentP של הרשימה)
+      if (agent && hs.docs.some((d) => MEM.thirdIn(d.data()))) { thirdUsed = true; for (const n of require('./lib/sec-agent-act').BLOCK3) { const i = offered.indexOf(n); if (i >= 0) offered.splice(i, 1); } } // שלב 5, תיקון סבב 1: לא מוצע (splice – שומר את agentP של הרשימה); שלב 7: גם proposeAppAction (BLOCK3)
       // גיטי ↔ מייל: מזהי המיילים שהשרת עצמו הציג ב-10 ההודעות האחרונות (mref) – רק עליהם אפשר לפעול (לא מזהה שהמודל המציא)
       if (mailOn) for (const d of hs.docs) for (const v of Array.isArray(d.get('mref')) ? d.get('mref').slice(0, 20) : []) if (MLT.ID_OK(v)) ctx.mailSeen.add(v);
       // 1.12.2026: קבצים שהשרת עצמו הכין ב-10 ההודעות האחרונות (aref) – רק אותם אפשר לצרף (sendNew בודק שוב by ותוקף)
@@ -1016,9 +1017,9 @@ async function secChat(request) {
           if (c.name === 'refuseOffTopic') { refused = true; break; }
           // שלב 4 (תיקון משלב 3): בתור שבו המודל ראה מידע רגיש (הכלי הופעל, או היסטוריה רגישה) – אין הצעת עובדה. הכרטיס נשמר גלוי, והעובדה נמסרת אחר כך למודל בלי הגנה
           if (c.name === 'proposeFact' && (sensUsed || sensHist)) { denied.push('proposeFact'); logs.push(['toolDenied', 'proposeFact', '', 'sens']); res.push({ name: c.name, data: { error: 'not-available', note: 'אחרי שימוש במידע רגיש אי אפשר להציע לשמור עובדה בשיחה הזו. אפשר לשמור במסך "מידע על העסק".' } }); continue; }
-          if (c.name === 'proposeMemory' && (sensUsed || sensHist || thirdUsed)) { denied.push('proposeMemory'); logs.push(['toolDenied', 'proposeMemory', '', 'sens']); res.push({ name: c.name, data: { error: 'not-available', note: thirdUsed ? 'אחרי קריאת מייל, דף או הודעות של אחרים אי אפשר להציע לזכור בשיחה הזו. אם בעל העסק רוצה – שיכתוב בעצמו בהודעה חדשה מה לזכור.' : 'אחרי שימוש במידע רגיש אי אפשר להציע לזכור בשיחה הזו.' } }); continue; } // 2.12.2026 (שלב 5): הכרטיס נשמר גלוי
+          if (require('./lib/sec-agent-act').BLOCK3.includes(c.name) && (sensUsed || sensHist || thirdUsed)) { const mem = c.name === 'proposeMemory'; denied.push(c.name); logs.push(['toolDenied', c.name, '', 'sens']); res.push({ name: c.name, data: { error: 'not-available', note: thirdUsed ? (mem ? 'אחרי קריאת מייל, דף או הודעות של אחרים אי אפשר להציע לזכור בשיחה הזו. אם בעל העסק רוצה – שיכתוב בעצמו בהודעה חדשה מה לזכור.' : 'אחרי קריאת מייל, דף או הודעות של אחרים אי אפשר להכין פעולה בשיחה הזו. אם בעל העסק רוצה – שיכתוב בעצמו בהודעה חדשה מה לרשום.') : (mem ? 'אחרי שימוש במידע רגיש אי אפשר להציע לזכור בשיחה הזו.' : 'אחרי שימוש במידע רגיש אי אפשר להכין פעולה בשיחה הזו.') } }); continue; } // 2.12.2026 (שלב 5): הכרטיס נשמר גלוי; 3.12.2026 (שלב 7): BLOCK3 – גם proposeAppAction
           if (c.name === 'getEmployeeNotes') sensUsed = true; // שלב F: תור שקרא הערות עובדים – נשמר מוצפן (sens), כמו מידע רגיש
-          if (agent && MEM.THIRD.has(c.name)) { thirdUsed = true; const i = offered.indexOf('proposeMemory'); if (i >= 0) offered.splice(i, 1); } // שלב 5, תיקון סבב 1: מהסבב הבא – הכלי לא מוצע
+          if (agent && MEM.THIRD.has(c.name)) { thirdUsed = true; for (const n of require('./lib/sec-agent-act').BLOCK3) { const i = offered.indexOf(n); if (i >= 0) offered.splice(i, 1); } } // שלב 5, תיקון סבב 1: מהסבב הבא – הכלי לא מוצע; שלב 7: גם proposeAppAction (BLOCK3)
           const t2 = Date.now(), dr0 = ctx._prodDocs || 0;
           const data = await ST.runTool(c.name, c.args, ctx);
           const tgt = data._tgt, at0 = data._at; delete data._tgt; delete data._at;
