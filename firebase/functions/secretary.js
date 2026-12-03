@@ -417,6 +417,7 @@ async function secPrefs(request) {
   const t = Date.now();
   if (input.op === 'jobList') return require('./lib/sec-agent-job').list(db, who.uid, AG.agentOn(cfg, who.uid)); // 3.12.2026 (שלב 6, החלטה 19): משימות ברקע – קריאה בלבד, רק של המשתמש עצמו (לפני מונה השינויים)
   if (input.op === 'memList') return MEM.list(db, who.uid, AG.agentOn(cfg, who.uid)); // 2.12.2026 (שלב 5): "מה גיטי זוכרת" – קריאה בלבד, רק של המשתמש עצמו (לפני מונה השינויים)
+  if (require('./lib/sec-agent-act').QPRE.includes(input.op)) return Object.assign({ ok: true }, await require('./lib/sec-agent-act').qpre(db, who.uid, input, AG.agentOn(cfg, who.uid), t, (tx, act, tgt) => tx.set(db.collection('sec_log').doc(), logData(who.uid, 'auto', act, { tgt })))); // 3.12.2026 (שלב 7ב, תיקון סבב 1, ליקוי 1): תור "לבד" – בדיקה / קליטה במכשיר, לפני מונה השינויים ובלי כתיבה ל-sec_cfg/use; ביומן רק כשהמצב משתנה
   // 24.11.2026 (גיטי, סבב 4 חלק א; תיקון סבב 1, ליקוי 3): "אסור" במסך ההרשאות של המנהל הזה – נבדק לפני שנוצר משהו, ונרשם ביומן (permBlock):
   //   tkCard st:'chk' – בדיקה מקדימה שהאפליקציה עושה לפני שהיא יוצרת את המשימה מכרטיס בשיחה (בלי מונה הקצב); cmt claim – לפני יצירה מהתחייבות;
   //   tkCard/cmt st:'ok' – שוב, כהגנה. תזכורת מכרטיס נחסמת גם ב-secCal op:'add' (secretary-know.js) לפני הכתיבה
@@ -917,6 +918,7 @@ async function secChat(request) {
     // גיטי ↔ מייל: מי שואל (who), הטקסט של בעל העסק עצמו בתור הזה (userText – לבדיקת כוונה), והמיילים שהוצגו בשיחה (mailSeen; mailNew – נשמרים ב-am.mref)
     Object.assign(ctx, { who: { uid: who.uid, bizId: who.bizId, superadmin: who.superadmin === true }, userText: text, mailOn, mailSeen: new Set(), mailNew });
     Object.assign(ctx, { attNew, attFiles, attSeen: new Set(), brLimited }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
+    ctx.aq = input.aq === 1; // 3.12.2026 (שלב 7ב, תיקון סבב 1, ליקוי 4): רק אפליקציה שמכירה את התור שולחת aq:1; בלי זה – "לבד" כמו בשלב 7
     ctx.agent = agent; // 2.12.2026 (גיטי כסוכנת, שלב 2): מודולי הסוכנת (lib/sec-agent-tools.js) בודקים שוב את הדגל בהפעלה
     if (agent) { ctx.offered = offered; Object.defineProperty(ctx, 'third', { get: () => thirdUsed, enumerable: false }); } // 3.12.2026 (שלב 6): proposeJob שומר בכרטיס את הכלים של התור (tl0) ואם הוצג תוכן של צד שלישי (t3)
     if (agent) ctx.results = results; // 2.12.2026 (שלב 4, makeDocument): מספרים במסמך נבדקים מול תוצאות הכלים בתור הזה (אותו מערך – מתעדכן בלולאה)
