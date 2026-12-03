@@ -1,4 +1,5 @@
 /* גיטי כסוכנת כללית – שלב 8 (גיטי לעובדים, 3.12.2026). נטען מ-secretary.js (שורת טעינה בסוף הקובץ), אחרי ש-window.__sec קיים.
+   (חלק ב': כרטיסי פעולה k:'act' – אותו כרטיס של sec-agent-act.js; לעובד השרת מציע רק cust / ordC / prc / open, בלי "לבד".)
    1. לעובד (isW): כפתור צף "גיטי" ומסך משלו בתוך V.sec – הסכמה (נוסח של עובדים, מהשרת) ואותו צ'אט כמו אצל מנהל, בלי מסכי כספים, הגדרות או לשוניות.
       מוצג רק כשהשרת מחזיר staff:true ב-secState (הדגל agent + המתג "גיטי לעובדים" דלוקים לו). כשהמתג כבוי – אין כפתור ואין מסך.
       בדיקת המצב בשרת: לכל היותר פעם ב-12 שעות לכל עובד (נשמר במכשיר רק "דלוק/כבוי" ומתי נבדק – בלי תוכן), ורק כשתוספת המזכירה פעילה בעסק.
@@ -54,7 +55,7 @@ const SX_MAX=20000,ATT_OK=/^[A-Za-z0-9_-]{8,80}$/;
 const md=t=>esc(t).replace(/\*\*([^*\n]+?)\*\*/g,'<b>$1</b>').replace(/\[(\d{1,2})\]/g,'<sup>$1</sup>');
 function bub(m){
  if(m.role!=='a')return `<div class="secmsg u">${esc(String(m.text||''))}</div>`;
- const cards=(m.cards||[]).map(c=>c&&c.k==='mem'&&root.__secMem?root.__secMem.cardH(c,m.id):c&&c.k==='job'&&root.__secJob?root.__secJob.cardH(c,m.id):'').join('');
+ const cards=(m.cards||[]).map(c=>c&&c.k==='mem'&&root.__secMem?root.__secMem.cardH(c,m.id):c&&c.k==='job'&&root.__secJob?root.__secJob.cardH(c,m.id):c&&c.k==='act'&&root.__secAct?root.__secAct.cardH(c,m.id):'').join('');/* act – כרטיס פעולה (sec-agent-act.js): אצל עובד תמיד כרטיס רגיל, "בוצע" רק אחרי שמירה בטופס */
  const files=(Array.isArray(m.files)?m.files:[]).filter(f=>f&&ATT_OK.test(String(f.id||''))).slice(0,10).map(f=>`<div class="card" style="margin:6px 0 0;padding:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span aria-hidden="true">📄</span><bdi dir="auto" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(f.fn||'קובץ')}</bdi><button type="button" class="chip" style="min-height:44px" data-a="secAtt" data-id="${esc(f.id)}" data-fn="${esc(f.fn||'')}">הצגה</button></div>`).join('');
  const sx=(Array.isArray(m.sx)?m.sx:[]).filter(h=>typeof h==='string'&&h&&h.length<=SX_MAX).slice(0,3).map(h=>`<iframe class="secsx" title="הצעות חיפוש ב-Google" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" srcdoc="${esc('<!doctype html><meta charset="utf-8"><base target="_blank"><style>html,body{margin:0;background:transparent}</style>'+h)}"></iframe>`).join('');
  const src=(m.src||[]).map((s,k)=>`<li><b>${k+1}.</b> לפי ${esc(s.l||'')}${s.at&&typeof fmtAt==='function'?', נכון ל-'+esc(fmtAt(s.at)):''}</li>`).join('');
@@ -69,7 +70,7 @@ function chatH(S){
  return (root.__secJob?root.__secJob.barH():'')+`<div id="secChat">${body}${busy}</div>
  <form data-f="gstfAskF" id="gstfForm" style="margin-top:10px"><textarea class="secin" name="q" maxlength="2000" placeholder="כתבו שאלה…" aria-label="שאלה לגיטי">${esc(G.draft||'')}</textarea>
  <div class="row" style="margin-top:8px"><button class="btn grow" style="min-height:44px"${G.sending?' disabled':''}>שליחה</button></div></form>
- <p class="note" style="margin:6px 0 0">עד ${esc(String(S.rate||30))} הודעות בשעה. גיטי עלולה לטעות – לפני החלטה חשובה כדאי לבדוק עם המנהל. מנהל העסק לא רואה את תוכן השיחה.</p>`}
+ <p class="note" style="margin:6px 0 0">עד ${esc(String(S.rate||30))} הודעות בשעה. גיטי עלולה לטעות – לפני החלטה חשובה כדאי לבדוק עם המנהל. מנהל העסק לא רואה את תוכן השיחה; מנהל המערכת יכול לקרוא אותה לצורך תמיכה.</p>`}
 FRM.gstfAskF=async f=>{const q=String(fd(f).q||'').trim();if(!q||G.sending)return;
  X.msgs=X.msgs||[];X.msgs.push({role:'u',text:q,t:Date.now()});G.sending=1;G.draft='';rerender();
  try{const r=await fnCall('secChat',{text:q});X.msgs.push({role:'a',id:r.id||'',text:r.reply,src:r.src||[],cards:r.cards||[],files:r.files||[],sx:Array.isArray(r.sx)?r.sx:[],t:Date.now()})}

@@ -37,7 +37,7 @@ const STAFF = deepFreeze({
     getOrders: { need: 'ord', feat: ['orders'], noBr: true },
     getStock: { need: 'ord', feat: ['orders'], noBr: true },
     getShifts: { need: 'shf', feat: ['tasks'] },
-    // proposeAppAction (שלב 7) – רק אחרי חלק ב' (sec-agent-act.js בודק היום admins/{uid}); בינתיים לא ברשימה המוצעת. ACTIONS לפי need – actionsOf
+    proposeAppAction: { always: true }, // שלב 8 חלק ב': רק כשיש לו לפחות פעולה אחת מ-EMP_ACTS (actionsOf); כרטיס רגיל בלבד – בלי "לבד", בלי תור
   },
   datasets: {
     orders: { need: 'ord', feat: ['orders'], br: true },
@@ -47,9 +47,14 @@ const STAFF = deepFreeze({
     shifts: { always: true, feat: ['tasks'], own: true, full: 'shf' }, // בלי shf – רק המשמרות שלו (כמו shifts.js)
   },
   // ops מותרים ב-secPrefs – כולם פועלים רק על who.uid (המודולים מקבלים uid רק מהשער)
-  ops: ['memList', 'memAdd', 'memNo', 'memDel', 'memClear', 'jobList', 'jobStart', 'jobNo', 'jobCancel', 'attGet'],
+  // actDone – סימון "בוצע" אחרי שמירה בטופס, רק על כרטיס בהודעה שלו (sec_chat/{uid}). שאר ops הפעולות (actAuto, התור) – לא לעובד
+  ops: ['memList', 'memAdd', 'memNo', 'memDel', 'memClear', 'jobList', 'jobStart', 'jobNo', 'jobCancel', 'attGet', 'actDone'],
 });
-const ACT_ON = false; // חלק ב': פעולות בכרטיס לעובד (אחרי שינוי מינימלי ב-sec-agent-act.js). כבוי = proposeAppAction לא מוצע לעובד
+const ACT_ON = true; // שלב 8 חלק ב': פעולות בכרטיס לעובד (sec-agent-act.js run בודק staff/{uid} טרי)
+// פעולות שאפשר להציע לעובד: רק כאלה שהטופס שלהן באפליקציה זהה לעובד ולמנהל (מודול ההזמנות – orders-cust.js / orders-staff.js, need ord / prc).
+// לא לעובד: exp / inc (אצל עובד הוצאה עוברת בשליחה עם צילום לתור של המנהל, והכנסה – בסגירת קופה; הטופס של הכרטיס רושם במכשיר המנהל),
+// sup (טופס ספקים של המנהל), ordS (לשונית הניתוחים של המנהל)
+const EMP_ACTS = Object.freeze(['cust', 'ordC', 'prc', 'open']);
 
 // ---------- הגדרות ----------
 const RATE = Object.freeze({ hour: 30, day: Number.MAX_SAFE_INTEGER }); // החלטה 26: עד 30 בשעה, בלי מגבלה יומית
@@ -61,7 +66,8 @@ const CONSENT = Object.freeze({
     'גיטי היא עוזרת ממוחשבת. היא עונה, מסבירה, כותבת ומחפשת – ושום דבר לא נשלח, לא משולם ולא נמחק בלי אישור שלך.',
     'כדי לענות, גיטי שולחת את השאלה ואת הנתונים הנדרשים לה לשירות בינה מלאכותית חיצוני (ספק AI מחוץ לאפליקציה, ייתכן שבחו"ל). נשלח רק מה שנחוץ לשאלה.',
     'גיטי רואה רק מה שמותר לך לראות באפליקציה עצמה. אין לה גישה לכספים, לשכר, לרווחים ולנתונים של עובדים אחרים.',
-    'מנהל העסק לא רואה את תוכן השיחות שלך – רק כמה הודעות נשלחו ומה העלות. מנהל המערכת (בעל האפליקציה) רשאי לקרוא שיחות לצורך תמיכה, וכל צפייה נרשמת ביומן.',
+    'מנהל העסק לא רואה את תוכן השיחות שלך – רק כמה הודעות נשלחו ומה העלות.',
+    'מנהל המערכת (מי שמפעיל את האפליקציה – לא מנהל העסק) יכול לקרוא את השיחות שלך עם גיטי, לצורך תמיכה ובדיקת תקלות. כל קריאה כזו נרשמת ביומן.',
     'השיחות נשמרות עד 12 חודשים. בנוסף נשמר עותק גיבוי יומי בשרת, וכל עותק גיבוי נמחק אוטומטית אחרי 35 יום.',
     'עד 30 הודעות בשעה. גיטי עלולה לטעות – לפני החלטה חשובה כדאי לבדוק עם המנהל.',
   ]),
@@ -69,7 +75,8 @@ const CONSENT = Object.freeze({
 });
 const PROMPT_STAFF = 'חשוב: את מדברת עכשיו עם עובד בעסק, לא עם המנהל. כל מקום בהנחיה שכתוב בו "המנהל" או "בעל העסק" – הכוונה לעובד שמולך. '
   + 'אין לך גישה לכספים, לשכר, לרווחים ולרווחיות, להערות ולמידע רגיש על עובדים, ולנתונים של עובדים אחרים. אם מבקשים – סרבי בנימוס, בלי לנחש ובלי לרמוז על הנתונים, והפני למנהל העסק. '
-  + 'ידע כללי, כתיבה וניסוח, חיפוש באינטרנט והסבר על האפליקציה – פתוחים לו. בקשה לתכונה שלא קיימת באפליקציה – הציעי לפנות למנהל העסק.';
+  + 'ידע כללי, כתיבה וניסוח, חיפוש באינטרנט והסבר על האפליקציה – פתוחים לו. בקשה לתכונה שלא קיימת באפליקציה – הציעי לפנות למנהל העסק. '
+  + 'רישום הוצאה או הכנסה, ספק חדש והזמנה מספק – לא דרך גיטי: הסבירי איך עושים את זה במסך הרגיל של האפליקציה (getAppHelp), בלי proposeAppAction.';
 const NOT_STAFF = 'המזכירה זמינה למנהלי העסק בלבד'; // אותו נוסח בדיוק כמו היום (not-manager) כשגיטי לעובדים כבויה
 
 // מהמסמך הגולמי (sec_cfg/main) – ערכים תקינים בלבד
@@ -96,15 +103,22 @@ function staffOf(who) {
   const one = (r) => !!r && (r.always === true || perm(r.need)) && featOk(r.feat) && !(r.noBr === true && brs);
   const ok = (r) => (Array.isArray(r.any) ? r.any.some(one) && featOk(r.feat) : one(r));
   const ds = Object.keys(STAFF.datasets).filter((id) => ok(STAFF.datasets[id]));
-  const tools = Object.keys(STAFF.tools).filter((n) => ok(STAFF.tools[n]) && (n !== 'queryData' || ds.length));
-  return deepFreeze({ uid: who.uid, tools, ds, brs, shf: perm('shf'), tkS: perm('tkS'), ops: STAFF.ops.slice(), acts: ACT_ON ? actionsOf(who) : [] });
+  const acts = ACT_ON && !brs ? actionsOf(who) : []; // עם הגבלת סניפים – בלי פעולות (כמו מנהל עם הגבלת סניפים בשלב 7)
+  const tools = Object.keys(STAFF.tools).filter((n) => ok(STAFF.tools[n]) && (n !== 'queryData' || ds.length) && (n !== 'proposeAppAction' || acts.length));
+  return deepFreeze({ uid: who.uid, tools, ds, brs, shf: perm('shf'), tkS: perm('tkS'), ops: STAFF.ops.slice(), acts });
 }
-// פעולות (שלב 7) שה-need שלהן מותר לעובד לפי hasPerm. פעולה בלי need (פתיחת מסך) – לא נכללת (אין need = אין החלטה)
+// פעולות (שלב 7) מתוך EMP_ACTS שה-need שלהן מותר לעובד לפי hasPerm (ב-open – לפחות מסך אחד מותר), והתוספת פעילה
 function actionsOf(who) {
-  const ACTIONS = require('./sec-agent-act').ACTIONS;
+  const AA = require('./sec-agent-act');
   const perm = permOf(who);
   const feat = (who && who.biz && who.biz.features) || {};
-  return Object.keys(ACTIONS).filter((id) => { const a = ACTIONS[id]; return typeof a.need === 'string' && perm(a.need) && (!a.feat || feat[a.feat] === true); });
+  const one = (need, fe) => typeof need === 'string' && perm(need) && (!fe || feat[fe] === true);
+  return EMP_ACTS.filter((id) => {
+    const a = AA.ACTIONS[id];
+    if (!a) return false;
+    if (id === 'open') return Object.keys(AA.SCREENS).some((k) => one(AA.SCREENS[k].need, AA.SCREENS[k].feat));
+    return one(a.need, a.feat);
+  });
 }
 
 // ---------- חיבורים ----------
@@ -147,10 +161,13 @@ async function gate(who, h) {
 const stateOf = (g) => Object.assign({ ok: true, staff: true, bizId: g.who.bizId, consented: g.consented, consentAt: g.consented && Number.isFinite(g.me.ca) ? g.me.ca : null, consentVer: CONSENT_VER, name: 'גיטי', rate: RATE.hour }, g.consented ? {} : { consent: CONSENT });
 
 // ---------- ניצול לכל עובד (למנהל: מספרים בלבד, בלי תוכן) ----------
-function useAdd(db, FieldValue, month, uid, mc) {
+// cnt – הודעות להוספה (1 בשיחה; 0 במשימה ברקע – רק העלות נוספת לעובד)
+function useAdd(db, FieldValue, month, uid, mc, cnt) {
   if (!UID_RE.test(String(uid || '')) || !/^\d{4}-\d{2}$/.test(String(month || ''))) return Promise.resolve();
   const n = Number.isFinite(mc) && mc > 0 ? Math.round(mc) : 0;
-  return db.doc('sec_usage/' + month).set({ st: { [uid]: { n: FieldValue.increment(1), mc: FieldValue.increment(n) } } }, { merge: true });
+  const k = cnt === 0 ? 0 : 1;
+  if (!k && !n) return Promise.resolve();
+  return db.doc('sec_usage/' + month).set({ st: { [uid]: { n: FieldValue.increment(k), mc: FieldValue.increment(n) } } }, { merge: true });
 }
 // op 'stfUse' (מנהל בלבד, קריאה בלבד): לכל עובד – שם תצוגה, מספר הודעות ועלות בחודש. אין כאן שום קריאה של sec_chat
 async function useOf(db, month, capCents) {
@@ -169,6 +186,6 @@ async function useOf(db, month, capCents) {
 }
 
 module.exports = {
-  STAFF, ACT_ON, RATE, CONSENT, CONSENT_VER, PROMPT_STAFF, NOT_STAFF,
+  STAFF, ACT_ON, EMP_ACTS, RATE, CONSENT, CONSENT_VER, PROMPT_STAFF, NOT_STAFF,
   cfgFields, staffOn, staffOf, actionsOf, toolOk, dsOk, baseOpts, cut, rowOk, opsFor, gate, stateOf, useAdd, useOf,
 };

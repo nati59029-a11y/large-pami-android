@@ -224,7 +224,8 @@ const namesFor = (p) => (p && p.agent === true && p.brLimited !== true ? NAMES.s
 function declFor(name, p) {
   if (name !== 'proposeAppAction') return null;
   const feat = (p && p.feat) || {};
-  const ids = IDS.filter((k) => !ACTIONS[k].feat || feat[ACTIONS[k].feat] === true);
+  const sa = p && p.staff && Array.isArray(p.staff.acts) ? p.staff.acts : null; // שלב 8 חלק ב': לעובד – רק הפעולות שלו
+  const ids = IDS.filter((k) => (!ACTIONS[k].feat || feat[ACTIONS[k].feat] === true) && (!sa || sa.includes(k)));
   const d = JSON.parse(JSON.stringify(DECL.proposeAppAction));
   d.parameters.properties.action.enum = ids;
   return d;
@@ -255,6 +256,8 @@ async function run(name, a, ctx) {
   if (fe && !(ctx.feat && ctx.feat[fe] === true)) return NO('not-available', 'התוספת לא פעילה בעסק');
   if (ctx.brLimited === true) return NO('no-perm', 'למנהל עם הגבלת סניפים אין פעולות דרך גיטי');
   const db = T.tdb();
+  // שלב 8 חלק ב': עובד – רק פעולה מהרשימה שלו (ctx.staff.acts), ההרשאה מול staff/{uid} טרי, ותמיד כרטיס רגיל: בלי "לבד", בלי q ובלי sec_actq
+  if (ctx.staff) return runStaff(db, uid, def, f, need, now, ctx);
   const ad = await db.doc('admins/' + uid).get();
   if (!ad.exists || !hasPerm({ role: 'manager', admin: ad, superadmin: !!(ctx.who && ctx.who.superadmin) }, need)) return NO('no-perm', 'אין לך הרשאה לפעולה הזו באפליקציה');
   const [rec, ws] = await Promise.all([PERM.readRec(db, uid), db.doc('sec_cfg/wa').get()]);
@@ -291,6 +294,22 @@ async function run(name, a, ctx) {
   return { proposed: true, needsApproval: !auto, recorded: auto, action: def.id, show: showOf(def, f),
     note: auto ? 'נרשם לפי ההרשאה "לבד" (עד התקרה). כתבי "נרשם" – הרישום ייכנס לרשימה באפליקציה מיד כשהיא פתוחה (או בפתיחה הבאה), ואפשר לבטל בכרטיס.'
       : 'נוצר כרטיס' + (miss ? ' (לא נרשם לבד: ' + miss + ')' : '') + '. שום דבר לא נשמר עד שבעל העסק יפתח את הטופס וישמור.' };
+}
+// שלב 8 חלק ב' (גיטי לעובדים): העובד הוא לא מנהל – אין לו admins/{uid}, אין מסך הרשאות של גיטי, ואין "לבד".
+// בדיקות: הפעולה ברשימה שלו (EMP_ACTS ∩ hasPerm – sec-agent-staff.js) → עובד פעיל בלי הגבלת סניפים ו-hasPerm מהרשומה הטרייה → "עצור הכל" כבוי
+async function runStaff(db, uid, def, f, need, now, ctx) {
+  const sw = ctx.staff;
+  if (!sw || sw.uid !== uid || !Array.isArray(sw.acts) || !sw.acts.includes(def.id)) return NO('no-perm', 'הפעולה הזו לא זמינה לך דרך גיטי. אפשר לעשות אותה במסך הרגיל של האפליקציה, או לפנות למנהל העסק.');
+  const [st, ws] = await Promise.all([db.doc('staff/' + uid).get(), db.doc('sec_cfg/wa').get()]);
+  if (!st.exists || st.get('active') !== true || Array.isArray(st.get('br')) || !hasPerm({ role: 'employee', staff: st }, need)) return NO('no-perm', 'אין לך הרשאה לפעולה הזו באפליקציה');
+  if (stopOn(ws)) return NO('no-perm', '"עצור הכל" פעיל – גיטי לא מכינה פעולות עכשיו.');
+  const cards = Array.isArray(ctx.cards) ? ctx.cards : [];
+  const cid = cardId(uid, now, def, f);
+  const dup = cards.find((x) => x && x.k === 'act' && x.id === cid);
+  if (dup) return { proposed: true, duplicate: true, needsApproval: true, action: def.id, show: showOf(def, f), note: 'הכרטיס הזה כבר הוכן בתשובה הזו – לא נוסף כרטיס שני.' };
+  if (cards.filter((x) => x && x.k === 'act').length >= CARDS_MAX) return NO('too-many', 'כבר הוכנו כמה פעולות בתשובה הזו.');
+  cards.push({ k: 'act', id: cid, a: def.id, f });
+  return { proposed: true, needsApproval: true, action: def.id, show: showOf(def, f), note: 'נוצר כרטיס. שום דבר לא נשמר עד שהעובד יפתח את הטופס וישמור.' };
 }
 // 7ב: מהכרטיסים שנשמרים בתשובה – הרשומות לתור (secretary.js: b.create באותו batch של התשובה). רק כרטיס q של exp/inc שעבר את הבדיקה של run
 function queueOf(cards, uid, now, mid) {

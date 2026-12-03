@@ -326,6 +326,8 @@ async function runClaimed(db, id, env, ref, c) {
   const C = env.C, { cfg, me, ad } = chk;
   const uid = j.uid;
   const sw0 = chk.sw || null; // 3.12.2026 (שלב 8): משימה של עובד
+  // שלב 8 חלק ב' (החלטה 27.7): העלות של משימה ברקע של עובד נספרת גם לו בטבלת הניצול (sec_usage/{חודש}.st.<uid>.mc – בלי הוספת הודעה). התקרה של העסק – כמו קודם ('_job')
+  const stUse = (m, mc) => (sw0 && mc > 0 ? require('./sec-agent-staff').useAdd(db, require('firebase-admin/firestore').FieldValue, m, uid, mc, 0).catch(() => {}) : null);
   const brLimited = sw0 ? true : Array.isArray(ad.get('br'));
   const payOn = !sw0 && cfg.pay[uid] === true && !brLimited;
   const feat = (env.scope && env.scope.biz && env.scope.biz.features) || {};
@@ -408,6 +410,7 @@ async function runClaimed(db, id, env, ref, c) {
     } catch (e) {
       const charge = e && e.sent ? mt.reserved : 0; // נשלח ולא חזר – נספר כמלוא השמירה מראש (שמרני)
       await C.settle(db, '_job', mt, charge - mt.reserved, false).catch(() => {});
+      await stUse(mt.m, charge);
       spent += charge - mt.reserved;
       const er = (+j.err || 0) + 1;
       logger.warn('sec-job: ai failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' });
@@ -445,6 +448,7 @@ async function runClaimed(db, id, env, ref, c) {
     const actual = a + webUse.mc;
     webUse.mc = 0;
     await C.settle(db, '_job', mt, actual - mt.reserved, false).catch(() => {});
+    await stUse(mt.m, actual);
     spent += actual - mt.reserved;
     if (final !== null) {
       const pool = poolOf(notes);
