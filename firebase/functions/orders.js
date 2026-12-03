@@ -13,6 +13,7 @@
 //   stockLog/{id}      { prod, name, br, delta, why, ord?, no?, by, at }             – כל תנועת מלאי. why: in/set/zero/order/xout/xin/cancel/edit
 //                        + שמירה (2.12.2026): { delta: 0, rd: ±כמות } why: rsv (נשמר) / edit / rsvout (יצא – השמירה שוחררה, q יורד ברשומות order/xout/xin) /
 //                          rsvcancel (ביטול) / rsvexp (תפוגה, ord-rsv.js). delta 0 – סכומי התנועות של המלאי הפיזי לא משתנים
+//                          + 3.12.2026: rsvre (שמירה מחדש בעריכה אחרי תפוגה) / credit עם delta 0 ו-rd שלילי (זיכוי עם החזרה למלאי לפני יציאה, ar.js)
 //   ord/{id}           { no, src:'staff', br, cust, items:[{pid?,n,qty,price,from?,c?,ct?}], total, status, paid?, calledAt?, shp?:{at,by}, by, byName, at, upd, cancel? }  – shp: "נשלח" ללקוח בשוטף (משוב סבב 2); cancel.rs: בביטול הזמנה שנשלחה – האם המלאי הוחזר (החלטה 21)
 //   ord/{id}           + pk?: סימוני ליקוט ואישור הלקוח (משוב סבב 3) – ראו ord-pick.js; כאן רק החסימה ב-setOrderStatus
 //   ord/{id}           + inv?: { id, no, t:'inv'|'ir', draft } – חשבונית של ההזמנה (שלב 4, lib/ar-doc.js), paid.rc – קבלה שנרשמה ב"שולם". רק כש-arcfg/main.on;
@@ -24,7 +25,8 @@
 //                        תפוגה (ord-rsv.js, כל שעה): rsv.on ו-upd לא השתנה 7 ימים → שחרור (rsv.rel, upd), יומן ו-stockLog, התראה למנהלים; יום לפני – התראה (rsv.wn = upd).
 //                        הזמנה ששוחררה ויוצאת – q יורד כרגיל. הזמנה ישנה בלי rv – בדיוק כמו קודם בכל המעברים (q ירד ביצירה), בלי מיגרציה.
 //                        חריגה מהזמין – אזהרה בלבד (warn), הזמין יכול לרדת מתחת לאפס
-//   ord/{id}/log/{k}   { t, by, act, note }                                         – act גם rsvwarn / rsvexp (ord-rsv.js)
+//   ord/{id}           + rsv.re?, rsv.cq? – 3.12.2026: re = מתי נשמר מחדש בעריכה אחרי תפוגה (updateOrder); cq = כמות שזוכתה לפני היציאה (crLess)
+//   ord/{id}/log/{k}   { t, by, act, note }                                         – act גם rsvwarn / rsvexp (ord-rsv.js), rsvre (updateOrder)
 //   ordcfg/main        { pay: { mode: 'link'|'phone', has }, src: { <br>: 'stock' | <br> }, upd }   – הקישור עצמו לא כאן
 //                        15.11.2026 (החלטה 32, חלק א) – תוספות ב-pay, רק כשאינן ברירת מחדל: kind:'both' (פרטי אשראי וגם קישור), after:true (חיוב אחרי ליקוט),
 //                        mg (אחוז מרווח למסגרת, ברירת מחדל 10), chg:'auto' (נשמר בלבד – בלי חיבור לחברת הסליקה מתנהג כמו 'man'). עסק בלי השדות – כמו קודם
@@ -910,9 +912,28 @@ function rsvExit(tx, db, w, d, id, prods, items, warn) {
   if (stkOut(d)) return null;
   const has = (x) => !x.pid || prods.has(x.pid);
   const ex = { ord: id, no: d.no };
-  if (rsvOn(d)) applyRsv(tx, db, w, prods, rsvMoves(d.br, (d.items || []).filter(has), -1, 'rsvout'), ex);
-  applyMoves(tx, db, w, prods, moves(d.br, (items || d.items || []).filter(has)), ex, warn);
+  // 3.12.2026: כמות שזוכתה עם "החזרה למלאי" לפני היציאה (rsv.cq) – השמירה שלה כבר שוחררה בזיכוי, והיא גם לא יוצאת מהמלאי
+  if (rsvOn(d)) applyRsv(tx, db, w, prods, rsvMoves(d.br, crLess(d, (d.items || []).filter(has)), -1, 'rsvout'), ex);
+  applyMoves(tx, db, w, prods, moves(d.br, crLess(d, (items || d.items || []).filter(has))), ex, warn);
   return Object.assign({}, d.rsv || {}, { on: false, out: Date.now() });
+}
+// 3.12.2026 (החלטת בעל העסק): זיכוי עם "החזרה למלאי" בהזמנה rv:1 שהסחורה שלה עוד לא יצאה (ar.js arCredit) – q לא עולה; השמירה של הכמות
+// שזוכתה משתחררת, והכמות נרשמת ב-ord.rsv.cq = { '<pid>|<סניף המקור>': כמות }. כל שחרור/יציאה אחר כך (rsvExit, תפוגה, ביטול) מוריד אותה
+// מהשורות (crLess) – כך שאותה כמות לא משתחררת פעמיים ולא יוצאת מהמלאי. הזמנה בלי cq – בדיוק כמו קודם.
+const crKey = (pid, br) => pid + '|' + br;
+function crLess(d, items) {
+  const cq = d && d.rsv && d.rsv.cq && typeof d.rsv.cq === 'object' ? Object.assign({}, d.rsv.cq) : null;
+  if (!cq || !Object.keys(cq).length) return items || [];
+  const out = [];
+  for (const it of items || []) {
+    if (!it || !it.pid) { out.push(it); continue; }
+    const k = crKey(it.pid, it.from || d.br), c = typeof cq[k] === 'number' ? cq[k] : 0;
+    if (c <= 0) { out.push(it); continue; }
+    const take = Math.min(c, it.qty);
+    cq[k] = r3(c - take);
+    if (r3(it.qty - take) > 0) out.push(Object.assign({}, it, { qty: r3(it.qty - take) }));
+  }
+  return out;
 }
 // התפוגה הצפויה (לתצוגה ולפונקציה המתוזמנת): upd + 7 ימים
 const rsvDue = (d) => (typeof (d && d.upd) === 'number' ? d.upd : 0) + RSV_DAYS * 864e5;
@@ -1214,6 +1235,10 @@ async function updateOrder(request) {
     const upd = { upd: Date.now() };
     const warn = [];
     const notes = [];
+    // 3.12.2026 (החלטת בעל העסק): עריכה של הזמנה rv:1 שהשמירה שלה פגה (rsv.rel) ועוד לא יצאה/בוטלה – שומרים מלאי מחדש לכל הכמויות,
+    // מאפסים את מצב השחרור (rel, wn) ואת ספירת 7 הימים (upd = עכשיו). יומן ההזמנה (act 'rsvre') ו-stockLog (why 'rsvre')
+    const reRsv = isRv(d) && !rsvOn(d) && !!(d.rsv && d.rsv.rel) && !d.rsv.out && !d.rsv.cx;
+    let reDone = false;
     if (raw) {
       const oldItems = Array.isArray(d.items) ? d.items : [];
       const prods = await loadProds(tx, db, raw.filter((x) => x.pid).map((x) => x.pid).concat(oldItems.filter((x) => x.pid).map((x) => x.pid)));
@@ -1232,8 +1257,11 @@ async function updateOrder(request) {
       if (!isRv(d)) { // הזמנה ישנה – כמו קודם: המלאי הפיזי לפי ההפרש
         const mv = invert(moves(d.br, oldItems.filter((x) => !x.pid || prods.has(x.pid))), 'edit').concat(moves(d.br, items).map((x) => Object.assign(x, { why: x.why === 'order' ? 'order' : x.why })));
         applyMoves(tx, db, w, prods, mv, { ord: id, no: d.no }, warn);
-      } else if (rsvOn(d)) { // 2.12.2026 (החלטה 3): הקטנה משחררת, הגדלה שומרת עוד. השמירה שפגה (rsv.on false) – לא חוזרת בעריכה
+      } else if (rsvOn(d)) { // 2.12.2026 (החלטה 3): הקטנה משחררת, הגדלה שומרת עוד
         applyRsv(tx, db, w, prods, rsvMoves(d.br, oldItems.filter((x) => x.pid && prods.has(x.pid)), -1, 'edit').concat(rsvMoves(d.br, items, 1, 'edit')), { ord: id, no: d.no }, warn);
+      } else if (reRsv) { // 3.12.2026: השמירה פגה – העריכה שומרת מחדש את כל הכמויות של ההזמנה (הפריטים החדשים)
+        applyRsv(tx, db, w, prods, rsvMoves(d.br, items.filter((x) => x.pid && prods.has(x.pid)), 1, 'rsvre'), { ord: id, no: d.no }, warn);
+        reDone = true;
       }
       upd.items = items;
       const pc = items.filter((it, i) => oldItems[i] && oldItems[i].pid === it.pid && oldItems[i].price !== it.price).map((it) => `${it.n}: ₪${oldItems[items.indexOf(it)].price} → ₪${it.price}`);
@@ -1246,6 +1274,19 @@ async function updateOrder(request) {
       const its = d.items.map((x) => Object.assign({}, x));
       const ws = await isWs(tx, db, d.custId);
       if (ws) cartons(its, plain(await loadProds(tx, db, its.filter((x) => x.pid).map((x) => x.pid))), ws, d.items, cell, d.cell);
+    }
+    if (reRsv && !raw) { // עריכה בלי שינוי פריטים (פרטים / הערה / ניוד) – שומרים מחדש את הפריטים הקיימים. אחרי כל הקריאות
+      const its = (Array.isArray(d.items) ? d.items : []).filter((x) => x && x.pid);
+      const pr = await loadProds(tx, db, its.map((x) => x.pid));
+      applyRsv(tx, db, w, pr, rsvMoves(d.br, its.filter((x) => pr.has(x.pid)), 1, 'rsvre'), { ord: id, no: d.no }, warn);
+      out = Object.assign(out || {}, { warn });
+      reDone = true;
+    }
+    if (reDone) {
+      const r0 = Object.assign({}, d.rsv);
+      delete r0.rel; delete r0.wn;
+      upd.rsv = Object.assign(r0, { on: true, re: upd.upd });
+      notes.push('המלאי נשמר מחדש');
     }
     // סכום: מחושב מחדש כשהפריטים או הניוד השתנו. הזמנה בלי חבילות חדשות – סכום הפריטים (כמו קודם)
     if (raw || cell !== undefined) {
@@ -1269,8 +1310,9 @@ async function updateOrder(request) {
     if (cell !== undefined) { upd.cell = cell && cell.n + Object.keys(cell).length > 2 ? cell : FV().delete(); notes.push('פרטי ניוד'); }
     tx.update(ref, upd);
     tx.set(logRef(db, id), logData(w, 'edit', notes.join('; ') || 'פרטים'));
+    if (reDone) tx.set(logRef(db, id), logData(w, 'rsvre', `המלאי נשמר מחדש בעריכה (השמירה שוחררה ב-${new Date(d.rsv.rel).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' })}). ספירת ${RSV_DAYS} הימים מתחילה מחדש`));
   });
-  return Object.assign({ ok: true }, out || {});
+  return Object.assign({ ok: true }, out || {}, reDone ? { re: true } : {});
 }
 
 // setOrderStatus({ id, status }) – לפי טבלת NEXT.
@@ -1551,7 +1593,7 @@ async function cancelOrder(request) {
     const out0 = stkOut(d);
     if (out0 && back) applyMoves(tx, db, w, prods, invert(moves(d.br, items.filter((x) => !x.pid || prods.has(x.pid)))), { ord: id, no: d.no });
     const rel = rsvOn(d);
-    if (rel) applyRsv(tx, db, w, prods, rsvMoves(d.br, items.filter((x) => x.pid && prods.has(x.pid)), -1, 'rsvcancel'), { ord: id, no: d.no });
+    if (rel) applyRsv(tx, db, w, prods, rsvMoves(d.br, crLess(d, items.filter((x) => x.pid && prods.has(x.pid))), -1, 'rsvcancel'), { ord: id, no: d.no });
     if (['paid', 'out'].includes(d.status) && d.paid && d.paid.sup) tx.set(db.doc('ordpay/' + id), { st: 'void', upd: Date.now(), why: 'cancel' }, { merge: true });
     const now = Date.now();
     tx.update(ref, Object.assign({ status: 'cancel', cancel: Object.assign({ at: now, by: w.uid, reason, from: d.status }, d.shp ? { rs: back } : {}), upd: now }, rel ? { rsv: Object.assign({}, d.rsv, { on: false, cx: now }) } : {}));
@@ -2382,6 +2424,6 @@ const SEC = ['getPayLink', 'setBusinessPayLink']; // 2026-11-12: פרטי הכנ
 const AIF = ['ordParse']; // 14.11.2026: זיהוי חכם של רשימת הזמנה – אותו מפתח Gemini של המזכירה (sec-ai.js)
 const ARF = ['setOrderStatus', 'markOrderPaid']; // 15.11.2026 (שלב 4): מפיקות חשבונית/קבלה ושולחות ללקוח (PDF + ווטסאפ/מייל)
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall(BIG.includes(k) ? { timeoutSeconds: 540, memory: '512MiB' } : SEC.includes(k) ? { secrets: [CARD_ENC_KEY] } : AIF.includes(k) ? { secrets: [AI.GEMINI_API_KEY], timeoutSeconds: 60, memory: '512MiB' } : ARF.includes(k) ? { secrets: AR_SEC, timeoutSeconds: 120, memory: '512MiB' } : {}, wrap(k, f));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { who, withBr, createCore, cleanCust, rawItems, prodClean, prodPut, catChk, NO_CAT, stockRef, priceRef, snapAll, ixDrop, qOf, r3, money, qtyOf, idOf, reqIdOf, onlyKeys, brOf, hasBranches, NB, ID_RE, bad, deny, pre, prodRows, prodBr, MAX_IMPORT, wipeAll, restoreAll, phsOf, MAX_PHS, custParts, CPART_KEYS, NAME_MAX, ADDR_MAX, digRun, cardLike, cardAt, NEXT, STATUSES, PAYABLE, PAY_METHODS, WS_SHOW, txt, totalOf, moves, invert, resolveItems, brPrice, catIdOf, priceCtx, cpPre, cpAlert, discIn, alJoin, opLines, opQty, OP_SURE, OP_GAP, applyMoves, loadProds, ordAccess, rOf, avOf, isRv, rsvOn, stkOut, rsvMoves, applyRsv, rsvExit, rsvDue, RSV_DAYS, logRef, logData, pickFin,
+Object.defineProperty(exports, '_core', { enumerable: false, value: { who, withBr, createCore, cleanCust, rawItems, prodClean, prodPut, catChk, NO_CAT, stockRef, priceRef, snapAll, ixDrop, qOf, r3, money, qtyOf, idOf, reqIdOf, onlyKeys, brOf, hasBranches, NB, ID_RE, bad, deny, pre, prodRows, prodBr, MAX_IMPORT, wipeAll, restoreAll, phsOf, MAX_PHS, custParts, CPART_KEYS, NAME_MAX, ADDR_MAX, digRun, cardLike, cardAt, NEXT, STATUSES, PAYABLE, PAY_METHODS, WS_SHOW, txt, totalOf, moves, invert, resolveItems, brPrice, catIdOf, priceCtx, cpPre, cpAlert, discIn, alJoin, opLines, opQty, OP_SURE, OP_GAP, applyMoves, loadProds, ordAccess, rOf, avOf, isRv, rsvOn, stkOut, rsvMoves, applyRsv, rsvExit, rsvDue, RSV_DAYS, crLess, crKey, logRef, logData, pickFin,
   // 24.11.2026 (הצעת מחיר, quotes.js): ייצוא בלבד – אותו תמחור ואותו ניקוי כמו createCore, בלי שינוי התנהגות
   priceRun, discOk, cartons, loadCosts, snapCosts, plain, freeHits, freeCheck, sums } });

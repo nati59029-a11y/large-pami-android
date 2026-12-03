@@ -295,6 +295,8 @@ Object.assign(exports, require('./ord-pick'));
 Object.assign(exports, require('./ord-fin'));
 // מלאי שמור – תפוגה (2.12.2026): ordRsvTick – שחרור אוטומטי של מלאי שמור להזמנה שלא התקדמה 7 ימים, והתראה למנהלים יום לפני – ord-rsv.js
 Object.assign(exports, require('./ord-rsv'));
+// רכש מספקים (3.12.2026, פרק 10): poSave, poAct, poRecv, poImg, poList, poGet, poSuggest, poMin, poPdf – po.js
+Object.assign(exports, require('./po'));
 // הצעת מחיר ללקוח (24.11.2026): qtSave, qtSet (ובהמשך כל פונקציה שנוספת ל-FNS ב-quotes.js – מיוצאת אוטומטית). quotes.js. לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./quotes'));
 // הצעת מחיר – PDF ושליחה (24.11.2026, שלב 4): qtPdf, qtSend – quotes-pdf.js

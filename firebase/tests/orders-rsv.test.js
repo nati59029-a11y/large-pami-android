@@ -194,14 +194,36 @@ describe('מלאי שמור – תפוגה (ord-rsv.js)', () => {
     // שוב – כלום
     out = await R.runAll({ only: A, now: tRel + DAY, send });
     assert.deepEqual([out[A].warn, out[A].rel], [0, 0]);
-    // עריכה אחרי שחרור – לא שומרת מחדש; יציאה – q יורד כרגיל, r לא יורד מתחת לאפס
-    await call('updateOrder', E1, { id, items: [{ pid: 'pA', qty: 3, price: 10 }] });
-    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 0]);
+    // 3.12.2026 (החלטת בעל העסק): עריכה אחרי שחרור – שומרת מחדש את כל הכמויות, מאפסת את השחרור ואת ספירת 7 הימים
+    const t0 = Date.now();
+    const ue = await call('updateOrder', E1, { id, items: [{ pid: 'pA', qty: 3, price: 10 }] });
+    assert.equal(ue.status, 'OK', ue.text); assert.equal(ue.result.re, true);
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 3]);
+    o = await ord(id);
+    assert.equal(o.rsv.on, true); assert.equal(o.rsv.rel, undefined); assert.equal(o.rsv.wn, undefined);
+    assert.ok(o.upd >= t0 && o.rsv.re === o.upd, 'ספירת 7 הימים מתחילה מחדש');
+    assert.ok((await coll(`b/${A}/ord/${id}/log`)).some((x) => x.act === 'rsvre'));
+    assert.ok((await coll(`b/${A}/stockLog`)).some((x) => x.ord === id && x.why === 'rsvre' && x.rd === 3 && x.delta === 0));
+    // עריכה נוספת – רגילה (הפרש), בלי שמירה כפולה
+    assert.equal((await call('updateOrder', E1, { id, items: [{ pid: 'pA', qty: 2, price: 10 }] })).result.re, undefined);
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 2]);
+    // יציאה – q יורד, השמירה משתחררת
     await call('markOrderPaid', E1, { id, method: 'cash' });
     assert.equal((await call('setOrderStatus', E1, { id, status: 'out' })).status, 'OK');
-    assert.deepEqual(qr(await prod('pA'), 'br1'), [2, 0]);
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [3, 0]);
     o = await ord(id);
-    assert.equal(typeof o.rsv.out, 'number'); assert.equal(o.rsv.rel, tRel);
+    assert.equal(typeof o.rsv.out, 'number'); assert.equal(o.rsv.on, false);
+  });
+  it('עריכה בלי שינוי פריטים (הערה) אחרי תפוגה – שומרת מחדש את הפריטים הקיימים; הזמנה שבוטלה – לא', async () => {
+    const id = (await mk([{ pid: 'pA', qty: 2, price: 10 }])).result.id;
+    const o0 = await ord(id);
+    await R.runAll({ only: A, now: o0.upd + 7 * DAY + 1, send: pushes() });
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 0]);
+    const r = await call('updateOrder', E1, { id, note: 'להתקשר לפני' });
+    assert.equal(r.status, 'OK', r.text); assert.equal(r.result.re, true);
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 2]);
+    const o = await ord(id);
+    assert.equal(o.rsv.on, true); assert.equal(o.rsv.rel, undefined);
   });
   it('הזמנה שהתקדמה (upd השתנה) – לא משתחררת; הזמנה שבוטלה / יצאה – לא נבחרת', async () => {
     const id = (await mk([{ pid: 'pA', qty: 1, price: 10 }])).result.id;
@@ -221,5 +243,59 @@ describe('מלאי שמור – תפוגה (ord-rsv.js)', () => {
     assert.equal(rs.reduce((s, x) => s + x[A].rel, 0), 1);
     assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 0]);
     assert.equal((await coll(`b/${A}/stockLog`)).filter((x) => x.ord === id && x.why === 'rsvexp').length, 1);
+  });
+});
+
+describe('מלאי שמור – זיכוי עם החזרה למלאי (3.12.2026)', () => {
+  const arOn = () => prep((d) => d.doc(`b/${A}/arcfg/main`).set({ on: true, name: 'עסק בדיקה', bn: '512345678', addr: 'הרצל 1', phone: '08-1234567', mail: 'b@x.invalid', foot: '' }));
+  const paidInv = async (id) => { const m = await call('markOrderPaid', E1, { id, method: 'cash' }); assert.equal(m.status, 'OK', m.text); assert.ok(m.result.ar && m.result.ar.id, 'הופקה חשבונית'); return m.result.ar.id; };
+  const credit = (inv, q) => call('arCredit', E1, { reqId: rid(), inv, mode: 'lines', lines: [{ i: 0, q }], restock: true, reason: 'החזרה' });
+  it('לפני שהסחורה יצאה: q לא עולה, השמירה של הכמות משתחררת; זיכוי שני – רק מה שנשאר; ביציאה יוצא רק מה שלא זוכה', async () => {
+    await arOn();
+    const id = (await mk([{ pid: 'pA', qty: 3, price: 10 }])).result.id;
+    const inv = await paidInv(id);
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 3]);
+    const c1 = await credit(inv, 1);
+    assert.equal(c1.status, 'OK', c1.text); assert.equal(c1.result.rs, true);
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 2]);
+    assert.deepEqual((await ord(id)).rsv.cq, { 'pA|br1': 1 });
+    assert.ok((await coll(`b/${A}/stockLog`)).some((x) => x.ord === id && x.why === 'credit' && x.delta === 0 && x.rd === -1));
+    assert.ok((await coll(`b/${A}/ord/${id}/log`)).some((x) => x.act === 'ardoc' && /השמירה שוחררה/.test(x.note)));
+    // אותו reqId – לא משחרר שוב
+    const rq = rid();
+    await call('arCredit', E1, { reqId: rq, inv, mode: 'lines', lines: [{ i: 0, q: 1 }], restock: true, reason: 'x' });
+    await call('arCredit', E1, { reqId: rq, inv, mode: 'lines', lines: [{ i: 0, q: 1 }], restock: true, reason: 'x' });
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 1]);
+    assert.deepEqual((await ord(id)).rsv.cq, { 'pA|br1': 2 });
+    // יציאה: השמירה שנשארה (1) משתחררת, q יורד ב-1 בלבד
+    assert.equal((await call('setOrderStatus', E1, { id, status: 'out' })).status, 'OK');
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [4, 0]);
+    // אחרי היציאה – זיכוי עם החזרה מעלה q כמו קודם
+    const c3 = await credit(inv, 1);
+    assert.equal(c3.status, 'OK', c3.text);
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 0]);
+  });
+  it('שמירה שפגה ועוד לא יצאה: זיכוי לא משנה q ו-r, ותפוגה/יציאה לא משחררות פעמיים', async () => {
+    await arOn();
+    const id = (await mk([{ pid: 'pA', qty: 2, price: 10 }])).result.id;
+    const inv = await paidInv(id);
+    const o0 = await ord(id);
+    await R.runAll({ only: A, now: o0.upd + 7 * DAY + 1, send: pushes() });
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 0]);
+    assert.equal((await credit(inv, 2)).status, 'OK');
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 0]);
+    assert.equal((await call('setOrderStatus', E1, { id, status: 'out' })).status, 'OK');
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 0], 'הכמות זוכתה – לא יוצאת');
+  });
+  it('זיכוי לפני יציאה ואחר כך תפוגה – התפוגה משחררת רק את מה שנשאר שמור', async () => {
+    await arOn();
+    const id = (await mk([{ pid: 'pA', qty: 3, price: 10 }])).result.id;
+    const inv = await paidInv(id);
+    assert.equal((await credit(inv, 2)).status, 'OK');
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 1]);
+    const o0 = await ord(id);
+    await R.runAll({ only: A, now: o0.upd + 7 * DAY + 1, send: pushes() });
+    assert.deepEqual(qr(await prod('pA'), 'br1'), [5, 0]);
+    assert.ok((await coll(`b/${A}/stockLog`)).some((x) => x.ord === id && x.why === 'rsvexp' && x.rd === -1));
   });
 });
