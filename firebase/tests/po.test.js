@@ -203,3 +203,57 @@ describe('הצעות להשלמת מלאי ורף מינימום', () => {
     assert.deepEqual((await prod('pB')).min, {});
   });
 });
+
+// 3.12.2026 (החלטת בעל העסק): קליטה מול הזמנת רכש גוברת – תמחור חשבונית של אותו ספק לא מעלה שוב את המלאי של מה שנקלט (porx, pricing.js piFinish / piPoRx)
+describe('קליטה מול הזמנת רכש גוברת על תמחור חשבונית', () => {
+  async function received() {
+    const id = (await ok(mk())).id;
+    await ok(call('poAct', MGR, { id, act: 'approve' }));
+    await ok(call('poRecv', E1, { id, reqId: rid(), lines: [{ i: 0, qty: 1 }, { i: 1, qty: 5 }] })); // pA: 4 יחידות מלאי, pB: 5
+    return id;
+  }
+  const today = () => new Date().toISOString().slice(0, 10);
+  async function inv(extra, lines) {
+    const c = await ok(call('piCreate', MGR, Object.assign({ reqId: rid(), sup: 'תנובה', inv: 'T-1', date: today() }, extra || {})));
+    await ok(call('piClaim', MGR, { id: c.id }));
+    const rev = ((await get(`b/${A}/pinv/${c.id}`)) || {}).rev || 0;
+    return { id: c.id, fin: (more) => call('piFinish', MGR, Object.assign({ id: c.id, reqId: rid(), rev, br: 'br1', lines: lines || [{ n: 'קולה', qty: 6, unit: 'u', pid: 'pA' }, { n: 'לחם', qty: 5, unit: 'u', pid: 'pB' }] }, more || {})) };
+  }
+  it('אוטומטי לפי ספק, מוצר ותאריך: רק העודף עולה במלאי; הקישור מתועד בשני הצדדים; חשבונית נוספת לא מקזזת שוב', async () => {
+    const po = await received();
+    assert.equal((await prod('pA')).q.br1, 6); assert.equal((await prod('pB')).q.br1, 15);
+    const rx = await call('piPoRx', MGR, { id: (await inv({ supId: SUP.id })).id, br: 'br1' });
+    assert.equal(rx.status, 'OK', rx.text);
+    assert.deepEqual(rx.result.L.map((x) => [x.pid, x.no, x.q]).sort(), [['pA', 1, 4], ['pB', 1, 5]]);
+    const a = await inv({ supId: SUP.id });
+    const f = await a.fin();
+    assert.equal(f.status, 'OK', f.text);
+    assert.equal(f.result.po, 9); assert.equal(f.result.qty, 2);
+    assert.equal((await prod('pA')).q.br1, 8, '6 + עודף 2'); assert.equal((await prod('pB')).q.br1, 15, 'כל הכמות כבר נקלטה');
+    const pi = await get(`b/${A}/pinv/${a.id}`);
+    assert.deepEqual(pi.lines[0].po, [{ po, no: 1, q: 4 }]); assert.deepEqual(pi.lines[1].po, [{ po, no: 1, q: 5 }]);
+    const R = (await coll(`b/${A}/porx`)).sort((x, y) => x.i - y.i);
+    assert.deepEqual(R.map((x) => [x.pid, x.q, x.used, x.op, x.lk.length, x.lk[0].pinv]), [['pA', 4, 4, false, 1, a.id], ['pB', 5, 5, false, 1, a.id]]);
+    const L = (await coll(`b/${A}/stockLog`)).filter((x) => x.pinv === a.id).map((x) => [x.prod, x.delta]);
+    assert.deepEqual(L, [['pA', 2]]);
+    const b = await inv({ supId: SUP.id });
+    assert.equal((await b.fin()).result.po, 0, 'הקליטה כבר נוצלה');
+    assert.equal((await prod('pA')).q.br1, 14);
+  });
+  it('חשבונית בלי ספק מזוהה – כמו קודם; בחירה ידנית של הזמנת רכש – מקזזת; ספק אחר לא מקזז', async () => {
+    const po = await received();
+    const a = await inv({}, [{ n: 'קולה', qty: 3, unit: 'u', pid: 'pA' }]);
+    assert.equal((await a.fin()).result.po, 0);
+    assert.equal((await prod('pA')).q.br1, 9);
+    const o = await inv({ supId: 'sup_other' }, [{ n: 'קולה', qty: 3, unit: 'u', pid: 'pA' }]);
+    assert.equal((await o.fin()).result.po, 0, 'ספק אחר');
+    assert.equal((await prod('pA')).q.br1, 12);
+    const m = await inv({}, [{ n: 'קולה', qty: 3, unit: 'u', pid: 'pA' }]);
+    const f = await m.fin({ po: [po] });
+    assert.equal(f.status, 'OK', f.text); assert.equal(f.result.po, 3);
+    assert.equal((await prod('pA')).q.br1, 12, 'נקלט כבר – לא עולה');
+    const R = (await coll(`b/${A}/porx`)).find((x) => x.pid === 'pA');
+    assert.equal(R.used, 3); assert.equal(R.op, true, 'נשארה יתרה 1');
+    assert.equal((await call('piFinish', MGR, { id: m.id, reqId: rid(), rev: 0, br: 'br1', lines: [], po: 'x' })).reason, 'bad-po');
+  });
+});

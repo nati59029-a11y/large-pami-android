@@ -571,13 +571,43 @@ async function piDraft(request) {
   return { ok: true, until: now + LOCK_MS, rev: rev + 1 };
 }
 
+// ---------- 3.12.2026 (החלטת בעל העסק): קליטה מול הזמנת רכש גוברת ----------
+// שורה בחשבונית של מוצר קיים, שכבר נקלט מול הזמנת רכש של אותו ספק (porx, po.js poRecv) ועוד לא קוזז מול חשבונית קודמת –
+// התמחור לא מעלה שוב את המלאי של הכמות שנקלטה; רק מה שעובר אותה. הקישור נרשם בשני הצדדים (porx.lk, pinv.lines[i].po) – קליטה לא מקוזזת פעמיים.
+// אוטומטי: אותו ספק (supId = po.sup.id), אותו מוצר ואותו סניף, קליטה מ-RX_DAYS ימים לפני תאריך החשבונית ועד היום. הישן קודם.
+// ידני: po:[מזהי הזמנות רכש] ב-piFinish / piPoRx – רק הקליטות של ההזמנות שנבחרו (אותו מוצר וסניף), בלי תנאי ספק ותאריך.
+// קליטה ישנה (לפני השינוי, בלי porx) – לא מקוזזת. חשבונית בלי ספק מזוהה (supId) ובלי בחירה ידנית – כמו קודם.
+const RX_DAYS = 30;
+const RX_MAX = 300;
+function poIdsIn(v) {
+  if (v === undefined || v === null) return null;
+  if (!Array.isArray(v) || v.length > 10) throw bad('bad-po', 'עד 10 הזמנות רכש');
+  return [...new Set(v.map((x) => O.idOf(x, 'הזמנת רכש')))];
+}
+function rxFrom(date, now) {
+  const t = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(date + 'T00:00:00Z') : NaN;
+  return (Number.isFinite(t) ? Math.min(t, now) : now) - RX_DAYS * 864e5;
+}
+// מועמדים (מחוץ לטרנזקציה – רק מזהים; הטרנזקציה קוראת אותם שוב)
+async function rxCands(db, supId, date, poIds, now) {
+  let docs = [];
+  if (poIds && poIds.length) {
+    for (const po of poIds) docs = docs.concat((await db.collection('porx').where('po', '==', po).limit(RX_MAX).get()).docs);
+  } else if (supId) {
+    const from = rxFrom(date, now);
+    docs = (await db.collection('porx').where('sup', '==', supId).where('op', '==', true).limit(RX_MAX).get()).docs.filter((x) => (x.get('t') || 0) >= from);
+  }
+  return docs.filter((x) => x.get('op') === true).map((x) => x.ref);
+}
+const rxLeft = (d) => O.r3((d.q || 0) - (d.used || 0));
 // piFinish({ id, reqId, rev, lines, br?, sup?, inv?, date?, supId? }) – סיום ושמירה: מעדכן/יוצר מוצרים ומוסיף כמויות למלאי, וסוגר.
 async function piFinish(request) {
   const w = await pw(request);
   const input = inputObject(request);
-  O.onlyKeys(input, ['id', 'reqId', 'rev', 'lines', 'br', 'sup', 'inv', 'date', 'supId']);
+  O.onlyKeys(input, ['id', 'reqId', 'rev', 'lines', 'br', 'sup', 'inv', 'date', 'supId', 'po']);
   const id = O.idOf(input.id, 'חשבונית');
   const reqId = O.reqIdOf(input);
+  const poIds = poIdsIn(input.po); // 3.12.2026: בחירה ידנית של הזמנות רכש לקיזוז
   const rev = revIn(input);
   const lines = cleanLines(input.lines, true, false);
   const h = cleanHdr(input);
@@ -602,9 +632,17 @@ async function piFinish(request) {
   }
   const EMP = w.ord && act.some((x) => x.l.pid && x.l.dn) ? await empMap(db) : null; // 29.11.2026: שמות העובדים (משכורות) לחיסכון
   const cp0 = w.ord ? await O.cpPre(db, act.filter((x) => x.l.pid && (x.l.wp != null || x.l.price != null)).map((x) => x.l.pid)) : null; // 14.11.2026: התראה על מחיר קבוע ללקוח
+  // 3.12.2026: קליטות מול הזמנות רכש לקיזוז – הספק והתאריך לפי מה שנשלח, אחרת לפי החשבונית (נבדק שוב בטרנזקציה)
+  let rxRefs = [], rxSup = '';
+  if (w.ord && br) {
+    const d0 = (await ref.get()).data() || {};
+    rxSup = h.supId !== undefined ? h.supId : (d0.supId || '');
+    rxRefs = await rxCands(db, rxSup, h.date !== undefined ? h.date : (d0.date || ''), poIds, now);
+  }
   await db.runTransaction(async (tx) => {
     // טרנזקציה יכולה לרוץ שוב (התנגשות) – כל מה שמשתנה בתוכה מתחיל מחדש בכל ניסיון
-    res = { ok: true, id, dup: false, added: 0, updated: 0, qty: 0, sv: 0, cr: 0 };
+    res = { ok: true, id, dup: false, added: 0, updated: 0, qty: 0, sv: 0, cr: 0, po: 0 };
+    const RX = rxRefs.length ? await tx.getAll(...rxRefs) : [];
     const out = lines.map((l) => Object.assign({}, l));
     const pids = w.ord ? [...new Set(act.map((x) => x.l.pid).filter(Boolean))] : [];
     // 29.11.2026: גם העלות הקודמת במלאי (p/cost) והחלקים של העובדים (psav) – כל הקריאות לפני הכתיבות
@@ -616,6 +654,24 @@ async function piFinish(request) {
     holder(d, w, now);
     if (revOf(d) !== rev) throw conflict();
     const sup = h.sup !== undefined ? h.sup : (d.sup || '');
+    if (w.ord && rxRefs.length && !poIds && (h.supId !== undefined ? h.supId : (d.supId || '')) !== rxSup) throw conflict();
+    // 3.12.2026: יתרות הקליטות (הישנה קודם), לפי מוצר; רק אותו סניף ושעוד לא נוצלו
+    const rxBy = new Map(), rxUse = new Map();
+    RX.filter((x) => x.exists && x.get('op') === true && x.get('br') === br && rxLeft(x.data()) > 0).sort((a, b) => (a.get('t') || 0) - (b.get('t') || 0))
+      .forEach((x) => { const p = x.get('pid'); if (!rxBy.has(p)) rxBy.set(p, []); rxBy.get(p).push(x); });
+    const rxTake = (pid, qty) => {
+      const L = rxBy.get(pid) || [], got = [];
+      let need = qty;
+      for (const x of L) {
+        if (need <= 0) break;
+        const u = rxUse.get(x.id) || 0, left = O.r3(rxLeft(x.data()) - u);
+        if (left <= 0) continue;
+        const t = Math.min(left, need);
+        rxUse.set(x.id, O.r3(u + t)); need = O.r3(need - t);
+        got.push({ po: x.get('po'), no: x.get('no') || 0, rx: x.id, q: O.r3(t) });
+      }
+      return got;
+    };
     if (w.ord) {
       const v = cfg.exists ? cfg.get('vat') : null;
       const vat = isNum(v) && v >= 0 && v <= 100 ? v : PC.VAT0;
@@ -630,7 +686,11 @@ async function piFinish(request) {
         const k = keyOf(Object.assign({ i }, l));
         if (done.has(k)) continue; // שורה נוספת לאותו מוצר – הכמות כבר נספרה
         done.add(k);
-        const qty = br ? qBy.get(k) : 0;
+        let qty = br ? qBy.get(k) : 0;
+        // 3.12.2026: מה שכבר נקלט מול הזמנת רכש לא עולה שוב במלאי; רק העודף
+        const rxg = qty && l.pid ? rxTake(l.pid, qty) : [];
+        const rxq = O.r3(rxg.reduce((a, x) => a + x.q, 0));
+        if (rxq) { qty = O.r3(qty - rxq); out[i].po = rxg.map((x) => ({ po: x.po, no: x.no, q: x.q })); res.po = O.r3(res.po + rxq); }
         const ext = {};
         for (const f of ['pk', 'ct', 'wp']) if (l[f] != null) ext[f] = l[f];
         if (typeof l.cto === 'boolean') ext.cto = l.cto;
@@ -669,7 +729,14 @@ async function piFinish(request) {
         }
       }
     }
-    const fin = { by: w.uid, name: w.uname, t: now, rq: reqId, br: br || '', res: { added: res.added, updated: res.updated, qty: res.qty, sv: res.sv, cr: res.cr } };
+    // 3.12.2026: קישור הקליטות לחשבונית (porx.used / lk), אחרי כל הקריאות
+    for (const x of RX) {
+      const u = rxUse.get(x.id);
+      if (!u) continue;
+      const d1 = x.data(), used = O.r3((d1.used || 0) + u);
+      tx.update(x.ref, { used, op: used < (d1.q || 0), lk: (Array.isArray(d1.lk) ? d1.lk : []).concat([{ pinv: id, q: u, t: now }]).slice(-20) });
+    }
+    const fin = { by: w.uid, name: w.uname, t: now, rq: reqId, br: br || '', res: { added: res.added, updated: res.updated, qty: res.qty, sv: res.sv, cr: res.cr, po: res.po } };
     tx.update(ref, Object.assign({ st: 'done', lines: out, n: out.length, fin, lk: FieldValue.delete(), upd: now, rev: rev + 1 }, h));
   });
   if (cp0 && !res.dup) await O.cpAlert(db, w, cp0);
@@ -861,6 +928,27 @@ const wrap = (name, fn) => T.scoped(async (request) => {
     throw new HttpsError('internal', 'שגיאה בפעולה. נסו שוב.', { reason: 'internal' });
   }
 });
-const FNS = { piCreate, piClaim, piBeat, piRelease, piDraft, piFinish, piVoid, piImg, piSavList, piCredList, piCredClose, piCredLink, piPromo };
+// piPoRx({ id, br?, po?:[...] }) → { L:[{ pid, po, no, q, t }], sup } – מה שנקלט ועוד לא קוזז, למסך התמחור ("נקלט כבר בהזמנת רכש מס' X").
+//   בלי po – לפי ספק החשבונית ותאריכה (אוטומטי); עם po – ההזמנות שנבחרו. רק לצפייה; הקיזוז עצמו – ב-piFinish
+async function piPoRx(request) {
+  const w = await pw(request);
+  const input = inputObject(request);
+  O.onlyKeys(input, ['id', 'br', 'po', 'supId']);
+  const id = O.idOf(input.id, 'חשבונית');
+  const poIds = poIdsIn(input.po);
+  if (!w.ord) return { L: [], sup: '' };
+  const db = T.tdb();
+  const s = await db.doc('pinv/' + id).get();
+  if (!s.exists) throw new HttpsError('not-found', 'החשבונית לא נמצאה', { reason: 'no-inv' });
+  const d = s.data();
+  const br = O.brOf(w, input.br);
+  const sup = input.supId !== undefined && input.supId !== null && input.supId !== '' ? O.idOf(input.supId, 'ספק') : (d.supId || '');
+  const refs = await rxCands(db, sup, d.date || '', poIds, Date.now());
+  const ss = refs.length ? await db.getAll(...refs) : [];
+  const L = ss.filter((x) => x.exists && x.get('br') === br && rxLeft(x.data()) > 0).map((x) => ({ pid: x.get('pid'), po: x.get('po'), no: x.get('no') || 0, q: rxLeft(x.data()), t: x.get('t') || 0 })).sort((a, b) => a.t - b.t);
+  return { L, sup };
+}
+
+const FNS = { piPoRx, piCreate, piClaim, piBeat, piRelease, piDraft, piFinish, piVoid, piImg, piSavList, piCredList, piCredClose, piCredLink, piPromo };
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall({}, wrap(k, f));
 Object.defineProperty(exports, '_core', { enumerable: false, value: { cleanLine, cleanLines, soft, normSup, matches, alMerge, LOCK_MS, MAX_LINES, IMG_CH, IMG_MAX, feats, createCore, imgCore, savPlan, segsOf, ymAdd } });

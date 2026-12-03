@@ -11,6 +11,8 @@
 //   po/{id}/log/{k}  { t, by, name, act, note }   – כל שינוי (create / edit / submit / approve / back / sent / recv / cancel)
 //   po/{id}/rv/{reqId} { t, by, name, lines:[{ i, pid, n, q, sq, ord, tot, pe?, pa?, dq, dp? }], inv?, np?, img? }  – קליטה (reqId – פעם אחת)
 //   po/{id}/rv/{reqId}/p/{k} { data }             – צילום חשבונית הספק בחלקים (כמו piImg בתמחור)
+//   porx/{poId}_{reqId}_{i} { sup, pid, br, q, used, op, po, no, rq, i, t, lk?:[{ pinv, q, t }] } – 3.12.2026 (קליטה גוברת): כל שורה שנקלטה, ביחידות מלאי.
+//                    תמחור חשבונית של אותו ספק (pricing.js piFinish) מקזז ממנה (used עולה, op:false כשנוצלה כולה), כדי שהמלאי לא יעלה פעמיים
 //   pocfg/seq      { n }                          – מספור רץ לכל עסק
 //   pprice/{supId}_{pid} { sup, supN, pid, n, last, lastAt, prev?, prevAt?, po, no } – מחיר קנייה אחרון וקודם לכל ספק ומוצר (לפני מע"מ, ליחידת מלאי)
 //   prod/{id}.min? { <br> | '*': כמות }           – רף מינימום (רשות; '*' = כללי לכל הסניפים). נכתב רק ב-poMin
@@ -267,6 +269,8 @@ async function poRecv(request) {
     }
     // כתיבות
     const note = `הזמנת רכש #${d.no} · ${String(sup.name || '').slice(0, 60)}`;
+    // 3.12.2026 (החלטת בעל העסק – קליטה מול הזמנת רכש גוברת): רישום הכמות שנקלטה לקיזוז בתמחור החשבונית (pricing.js)
+    for (const r of rows) tx.set(db.doc(`porx/${id}_${reqId}_${r.i}`), { sup: String(sup.id || ''), pid: r.pid, br, q: r.sq, used: 0, op: true, po: id, no: d.no, rq: reqId, i: r.i, t: now });
     for (const [pid, q] of addQ) {
       const p = P.get(pid);
       const nq = r3(O.qOf(p.data(), br) + q);

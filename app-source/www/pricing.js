@@ -436,16 +436,33 @@ ACT.piFin=()=>{if(!E||!E.L||E.lost||E.fin)return;
   if(E.sv&&E.ord&&l.pid&&cchD(E,i)==='up'&&!l.up){const w=document.getElementById('piu'+i);if(w){w.classList.add('need');try{w.scrollIntoView({block:'center'})}catch(x){}}return toast(`שורה ${i+1}: העלות עלתה – בחרו "המחיר עלה במודע" או "צריך חשבונית זיכוי"`)}
   if(E.sv&&E.ord&&l.pid&&l.up==='cr'&&cchD(E,i)==='up'&&!(l.qty>0)){const w=document.getElementById('piu'+i);if(w){w.classList.add('need');try{w.scrollIntoView({block:'center'})}catch(x){}}return toast(`שורה ${i+1}: "צריך חשבונית זיכוי" – חסרה כמות`)}}
  const s=sums(E),B=E.ord&&s.q>0&&typeof brList==='function'?brList():[];
- const brH=B.length>1?`<label class="f"><span>לאיזה סניף נכנס המלאי</span><select name="br">${B.map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select></label>`:B.length===1?`<input type="hidden" name="br" value="${esc(B[0].id)}"><p class="note">סניף: ${esc(B[0].name)}</p>`:'';
+ const brH=B.length>1?`<label class="f"><span>לאיזה סניף נכנס המלאי</span><select name="br" data-c="piRxBr">${B.map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select></label>`:B.length===1?`<input type="hidden" name="br" value="${esc(B[0].id)}"><p class="note">סניף: ${esc(B[0].name)}</p>`:'';
  const body=E.ord?`<p>יעודכנו <b id="piSU">${s.up}</b> מוצרים קיימים · ייווצרו <b id="piSN">${s.nw}</b> מוצרים חדשים · יתווספו <b id="piSQ">${s.q}</b> יחידות למלאי.</p>`:'<p>החשבונית תיסגר. בעסק בלי הזמנות אין מלאי בענן לעדכן.</p>';
- dlg(`<h3>סיום ושמירה</h3>${body}<form data-f="piFinF">${brH}<p class="note">אחרי הסיום החשבונית יוצאת מהרשימה לכולם.</p><div class="row"><button class="btn grow">אישור ושמירה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+ dlg(`<h3>סיום ושמירה</h3>${body}<form data-f="piFinF">${brH}${E.ord&&s.q>0?'<div id="piRx" class="note" style="margin:6px 0">בודק קליטות מול הזמנות רכש…</div>':''}<p class="note">אחרי הסיום החשבונית יוצאת מהרשימה לכולם.</p><div class="row"><button class="btn grow">אישור ושמירה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`);if(E.ord&&s.q>0)rxShow(E)};
+/* 3.12.2026 (החלטת בעל העסק – קליטה מול הזמנת רכש גוברת): מה שכבר נקלט מול הזמנת רכש של אותו ספק לא נכנס שוב למלאי.
+   piPoRx מחזיר את הקליטות שעוד לא קוזזו (אוטומטי לפי ספק, מוצר ותאריך; או לפי הזמנות שנבחרו ידנית – e.rxPo). הקיזוז עצמו – בשרת, ב-piFinish */
+function rxBr(){const f=document.querySelector('#dlg form[data-f="piFinF"]'),b=f&&f.elements.br;return b?b.value:undefined}
+async function rxShow(e){const box=()=>document.getElementById('piRx');let r=null;
+ try{const d={id:e.id};const br=rxBr();if(br)d.br=br;if(e.rxPo&&e.rxPo.length)d.po=e.rxPo;r=await fnc('piPoRx',d)}catch(x){const b=box();if(b)b.textContent='';return}/* שרת ישן / שגיאה – בלי הודעה; הקיזוז נעשה בשרת ממילא */
+ const b=box();if(!b||E!==e)return;const need=new Map();e.L.forEach(l=>{if(!l.skip&&l.pid&&l.qty>0)need.set(l.pid,r3((need.get(l.pid)||0)+l.qty))});
+ const by=new Map();(r.L||[]).forEach(x=>{if(!need.has(x.pid))return;if(!by.has(x.pid))by.set(x.pid,[]);by.get(x.pid).push(x)});
+ const rows=[];let tot=0;for(const [pid,L] of by){let q=need.get(pid),take=0;const nos=[];for(const x of L){if(q<=0)break;const t=Math.min(q,x.q);q=r3(q-t);take=r3(take+t);nos.push(x.no)}if(!take)continue;tot=r3(tot+take);const l=e.L.find(y=>y.pid===pid);rows.push(`<div>${esc(l&&(l.nm||l.n)||'')}: נקלט כבר בהזמנת רכש מס' ${[...new Set(nos)].join(', ')} – ${take} יחידות לא ייכנסו שוב למלאי</div>`)}
+ const man=`<button type="button" class="btn g s" style="margin-top:6px" data-a="piRxPick">${e.rxPo&&e.rxPo.length?'שינוי הזמנות רכש שנבחרו ('+e.rxPo.length+')':'בחירת הזמנת רכש ידנית'}</button>`;
+ b.innerHTML=(rows.length?`<b>קליטה מול הזמנת רכש</b>${rows.join('')}<div>סה"כ ${tot} יחידות כבר במלאי; רק העודף ייכנס.</div>`:(e.rxPo&&e.rxPo.length?'אין בהזמנות שנבחרו קליטה פתוחה למוצרים האלה.':'לא נמצאה קליטה מול הזמנת רכש לשורות האלה.'))+man;
+ const q=document.getElementById('piSQ');if(q)q.textContent=String(r3(Math.max(0,sums(e).q-tot)))}
+ACT.piRxPick=async el=>{const e=E;if(!e)return;el.disabled=true;let L=[];try{const r=await fnc('poList',{});L=(r.L||[]).filter(x=>x.st==='part'||x.st==='rcv').slice(0,30)}catch(x){el.disabled=false;return toast(x&&x.message||'הטעינה נכשלה')}el.disabled=false;
+ const b=document.getElementById('piRx');if(!b)return;const sel=new Set(e.rxPo||[]);
+ b.insertAdjacentHTML('beforeend',`<div id="piRxL" style="margin-top:6px">${L.length?L.map(x=>`<label style="display:flex;gap:6px;align-items:center;min-height:40px"><input type="checkbox" value="${esc(x.id)}"${sel.has(x.id)?' checked':''}> #${x.no} · ${esc(x.sup&&x.sup.name||'')}${x.st==='part'?' · חלקית':''}</label>`).join('')+'<button type="button" class="btn s" data-a="piRxOk">החלה</button> <button type="button" class="btn g s" data-a="piRxAuto">אוטומטי (לפי ספק)</button>':'<p class="note">אין הזמנות רכש שנקלטו</p>'}</div>`);el.remove()};
+ACT.piRxOk=()=>{const e=E;if(!e)return;e.rxPo=[...document.querySelectorAll('#piRxL input:checked')].map(i=>i.value).slice(0,10);rxShow(e)};
+ACT.piRxAuto=()=>{const e=E;if(!e)return;e.rxPo=[];rxShow(e)};
+CHG.piRxBr=()=>{if(E)rxShow(E)};
 FRM.piFinF=async f=>{if(!E||!E.L||E.fin)return;const e=E,x=fd(f),b=f.querySelector('button');b.disabled=true;clearTimeout(e.dt);
  /* קודם הטיוטה שבדרך (כל שמירה מעלה את rev); אם בינתיים נטענה גרסה של עובד אחר – לא מסיימים, המשתמש בודק קודם */
  const g0=e.gen;try{if(e.dirty)await draft(e);else await e.q}catch(z){}
  if(e.lost||e.gen!==g0){closeDlg();if(e.gen!==g0)toast(e.note||'החשבונית נטענה מחדש');return}
- const d={id:e.id,reqId:e.rq,rev:e.rev,lines:out(e)};if(x.br)d.br=x.br;
+ const d={id:e.id,reqId:e.rq,rev:e.rev,lines:out(e)};if(x.br)d.br=x.br;if(e.rxPo&&e.rxPo.length)d.po=e.rxPo;/* 3.12.2026: הזמנות רכש שנבחרו ידנית לקיזוז */
  try{const r=await chain(e,()=>fnc('piFinish',d));e.fin=1;clearInterval(e.bt);closeDlg();
-  toast(e.ord?`נשמר: ${r&&r.updated||0} עודכנו, ${r&&r.added||0} נוספו, ${r&&r.qty||0} יחידות למלאי`+(r&&r.cr?` · ${r.cr===1?'שורה אחת נוספה':r.cr+' שורות נוספו'} ל"ממתין לזיכויים"`:''):'החשבונית נסגרה');
+  toast(e.ord?`נשמר: ${r&&r.updated||0} עודכנו, ${r&&r.added||0} נוספו, ${r&&r.qty||0} יחידות למלאי`+(r&&r.po?` · ${r.po} כבר נקלטו בהזמנת רכש`:'')+(r&&r.cr?` · ${r.cr===1?'שורה אחת נוספה':r.cr+' שורות נוספו'} ל"ממתין לזיכויים"`:''):'החשבונית נסגרה');
   if(LS.L)LS.L=LS.L.filter(y=>y.id!==e.id);LS.at=0;
   if(cur().v==='piEd'&&NAV.length>1)goBack();else{E=null;rerender()}}
  catch(y){b.disabled=false;const st=await resync(e,y);if(e.lost||st==='reloaded')closeDlg();
