@@ -319,7 +319,12 @@ async function dayRun(db, o) {
   const mgr = d.mgr && typeof d.mgr === 'object' ? d.mgr : {};
   const C = opt.core || core();
   // הערת בודק: רק מי שעדיין יכול להשתמש במזכירה – הסכמה בנוסח הנוכחי, ובמצב "מנהל ראשי בלבד" – רק המנהל הראשי
-  const cands = (cfg.agent ? Object.keys(mgr) : cfg.agentUids).filter((u) => UID_RE.test(u) && AG.agentOn(cfg, u) && mgr[u] && mgr[u].cv === C.CONSENT_VER && (d.mode !== 'main' || d.mainUid === u));
+  const cands0 = (cfg.agent ? Object.keys(mgr) : cfg.agentUids).filter((u) => UID_RE.test(u) && AG.agentOn(cfg, u) && mgr[u] && mgr[u].cv === C.CONSENT_VER && (d.mode !== 'main' || d.mainUid === u));
+  // 3.12.2026 (שלב 8 חלק ב', החלטה 27.7): גם עובדים – רק כש"גיטי לעובדים" דלוקה, הדגל דלוק לו והסכמה בנוסח של עובדים (stc). אחרי המנהלים
+  const STF = require('./sec-agent-staff');
+  const stc = d.stf === true && d.stc && typeof d.stc === 'object' && !Array.isArray(d.stc) ? d.stc : {};
+  const emp = new Set(Object.keys(stc).filter((u) => UID_RE.test(u) && !cands0.includes(u) && AG.agentOn(cfg, u) && stc[u] && stc[u].cv === STF.CONSENT_VER));
+  const cands = cands0.concat([...emp]);
   const day = dayOf(now - 864e5);
   const out = {};
   const add = (k) => { out[k] = (out[k] || 0) + 1; };
@@ -328,7 +333,10 @@ async function dayRun(db, o) {
     if (n >= USERS_MAX) { add('later'); continue; }
     if (opt.deadline && Date.now() > opt.deadline - AI_MS) { add('later'); continue; } // תקציב הזמן – בריצה הבאה
     const ad = await db.doc('admins/' + uid).get();
-    if (!ad.exists) { add('not-admin'); continue; }
+    if (emp.has(uid)) { // עובד: לא מנהל, ועובד פעיל (רשומה טרייה, כמו requireStaff)
+      const st = ad.exists ? null : await db.doc('staff/' + uid).get();
+      if (!st || !st.exists || st.get('active') !== true) { add('not-staff'); continue; }
+    } else if (!ad.exists) { add('not-admin'); continue; }
     const r = await sumOne(db, uid, day, Object.assign({}, opt, { now }));
     if (r !== 'done-before') n++;
     add(r);

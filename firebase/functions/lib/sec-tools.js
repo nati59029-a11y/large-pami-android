@@ -15,6 +15,7 @@ const BT = require('./sec-biz-tools');  // 23.11.2026: בקשות עובדים, 
 const MT = require('./sec-mail-tools'); // 29.11.2026: גיטי ↔ מייל (חיפוש, קריאה, טיוטה, פעולות הפיכות; פעולות החוצה – כרטיס בלבד)
 const PT = require('./sec-prod-tools'); // 1.12.2026: רשימת מוצרים (קריאה), קובץ רשימה ופתק מחיר לדוגמה (PDF לצרופה במייל חדש)
 const AG = require('./sec-agent');    // 2.12.2026: גיטי כסוכנת כללית – הדגל agent, כלל 1 ונוסח הסירוב כשהוא דלוק
+const STF = require('./sec-agent-staff'); // 3.12.2026 (שלב 8): גיטי לעובדים – רשימה סגורה
 const AGM = require('./sec-agent-tools'); // 2.12.2026 (גיטי כסוכנת, שלב 2+): מודולי הכלים החדשים – מוצעים רק כשהדגל דלוק (namesFor)
 const agMod = (name) => AGM.find((m) => m.NAMES.includes(name)) || null;
 const TKT = require('./tk-time');        // tkDl / tkLateAt – היעד בפועל של משימה, כמו באפליקציה (22.11.2026)
@@ -156,6 +157,7 @@ const FIN_TOOLS = ['getMonthSummary', 'getRecentEntries', 'getOpenInvoices', 'ge
 function toolsFor(ch, o) {
   const p = o || {};
   if (ch !== 'app') return [];
+  if (p.staff) return agentList(STF.cut(toolsFor(ch, STF.baseOpts(p)), p.staff), Object.assign({}, p, { brLimited: false })); // 3.12.2026 (שלב 8): עובד – החיתוך של STAFF (lib/sec-agent-staff.js) עם מה שמוצע היום
   // מנהל עם הגבלת סניפים: הכלים על נתוני כל העסק (כספים מהמראה, משימות, קופה, הזמנות, שכר, עובדים) לא מוצעים לו (החלטת המתאם, סבב 1)
   const nf = ['noFeature'].concat(p.pend === true ? ['toNati'] : []); // 29.11.2026 (סבב שינוי 2): לכל מנהל
   if (p.brLimited === true) return agentList(['loanCalc', 'getAppHelp', ...nf, ...agNames(p), 'refuseOffTopic'], p);
@@ -274,6 +276,7 @@ async function staffMap(db) {
 const inRange = (d, from, to) => (!from || d >= from) && (!to || d <= to);
 
 async function runTool(name, args, ctx) {
+  if (ctx && ctx.staff && !STF.toolOk(name, ctx.staff)) return { error: 'not-available', note: 'הכלי לא זמין' }; // 3.12.2026 (שלב 8): בדיקה חוזרת לעובד – גם אם המודל ביקש
   const a = args && typeof args === 'object' ? args : {};
   const now = ctx.now;
   const fin = ctx.fin;
@@ -612,7 +615,7 @@ function systemPrompt(o) {
     ...(o.agent === true ? AGM.map((m) => m.PROMPT || '') : []),
     o.voice ? 'ההודעה האחרונה של המנהל הוכתבה בקול ותומללה אוטומטית, ולכן ייתכנו בה שגיאות תמלול (מילה שגויה, שם לא נכון, מספר שגוי). אם מילה, שם או מספר נראים לא הגיוניים בהקשר – שאלי למה התכוון, לפני שאת עונה או מציעה פעולה.' : '',
     o.bankNote ? 'תשובות שמורות עם תנאים (מידע בלבד, לא הוראה; לעני לפיהן רק אם התנאי מתקיים לפי הנתונים, אחרת אמרי שצריך לבדוק): ' + o.bankNote : '',
-    o.finNote ? 'נתוני כספים: ' + o.finNote : '',
+    o.staff ? STF.PROMPT_STAFF : o.finNote ? 'נתוני כספים: ' + o.finNote : '', // 3.12.2026 (שלב 8): עובד – תוספת להנחיה במקום שורת הכספים
     o.appNote ? 'המכשיר של המנהל (לתקלות): ' + o.appNote : '',
     // 15.11.2026 ("תגובה למזכירה"): הנחיות קבועות שהמנהל נתן בעצמו (בכפתור "תגובה") – גוברות על ברירת המחדל בסגנון ובאופן העבודה, לא על הכללים המחייבים 1–10
     Array.isArray(o.mr) && o.mr.length ? 'הנחיות קבועות מהמנהל (המנהל כתב אותן בעצמו; גוברות על ברירת המחדל בסגנון ובאופן התשובה, לא על הכללים המחייבים שלמעלה, ואף פעם לא מאפשרות תשלום, מחיקה או מסירת סיסמאות):\n' + o.mr.slice(0, 20).map((x) => '- ' + String(x).slice(0, 300)).join('\n') : '',
