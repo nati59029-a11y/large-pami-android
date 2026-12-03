@@ -338,7 +338,7 @@ describe('7ב: רישום "לבד" בתור בענן', () => {
     const L = await op({ op: 'actQ', dev: DEV });
     assert.equal(L.on, true); assert.deepEqual(L.items.map((i) => [i.id, i.st, i.f.amt]), [[CID, 'new', 12000]]);
     const a = await op({ op: 'actClaim', id: CID, dev: DEV }), b = await op({ op: 'actClaim', id: CID, dev: DEV2 }); // במקביל באמת – בבדיקת האמולטור (sec-agent-act-chat)
-    assert.equal(a.ok, true); assert.equal(a.item.f.amt, 12000); assert.equal(b.taken, true); assert.equal(b.ok, undefined);
+    assert.equal(a.claimed, true); assert.equal(a.item.f.amt, 12000); assert.equal(b.taken, true); assert.equal(b.claimed, undefined);
     assert.equal(db.docs[`sec_actq/${CID}`].st, 'cl'); assert.equal(db.docs[`sec_actq/${CID}`].dev, DEV);
     assert.equal((await op({ op: 'actClaim', id: CID, dev: DEV })).again, true, 'אותו מכשיר – ממשיך (נסגר באמצע)');
     await assert.rejects(op({ op: 'actFin', id: CID, dev: DEV2, tid: CID }), /לא נתפס במכשיר הזה/);

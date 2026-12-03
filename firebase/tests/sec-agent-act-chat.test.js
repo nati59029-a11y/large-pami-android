@@ -141,7 +141,7 @@ describe('"לבד" (החלטה 17, שלב 7ב) – נרשם מיד בתור בע
     // המסלול הישן (actAuto) לא תופס כרטיס q – מכשיר ישן לא רושם לבד
     assert.equal((await fn('secPrefs', M1, { op: 'actAuto', mid: r.id, id: c.id, dev: 'dDEV00000003' })).r.auto, false);
     const [a1, a2] = await Promise.all([fn('secPrefs', M1, { op: 'actClaim', id: c.id, dev: 'dDEV00000001' }), fn('secPrefs', M1, { op: 'actClaim', id: c.id, dev: 'dDEV00000002' })]);
-    const won = [a1, a2].filter((x) => x.ok && x.r.ok === true);
+    const won = [a1, a2].filter((x) => x.ok && x.r.claimed === true);
     assert.equal(won.length, 1, JSON.stringify([a1, a2]));
     const lose = [a1, a2].find((x) => x !== won[0]); assert.ok(lose.ok && lose.r.taken === true, JSON.stringify(lose));
     const wdev = won[0] === a1 ? 'dDEV00000001' : 'dDEV00000002', ldev = wdev === 'dDEV00000001' ? 'dDEV00000002' : 'dDEV00000001';
@@ -166,7 +166,7 @@ describe('"לבד" (החלטה 17, שלב 7ב) – נרשם מיד בתור בע
     let Q = await qDocs(); assert.equal(Q.length, 1, 'רשומה אחת בתור');
     const cid = Q[0].id;
     const cc = await fn('secPrefs', M1, { op: 'actCancel', id: cid }); assert.ok(cc.ok && cc.r.cancelled === true, JSON.stringify(cc));
-    const cl = await fn('secPrefs', M1, { op: 'actClaim', id: cid, dev: 'dDEV00000001' }); assert.ok(cl.ok && cl.r.st === 'can' && !cl.r.ok);
+    const cl = await fn('secPrefs', M1, { op: 'actClaim', id: cid, dev: 'dDEV00000001' }); assert.ok(cl.ok && cl.r.st === 'can' && !cl.r.claimed);
     await seed({ agentUids: [M1], perm: { fin: { m: 'auto', cap: 500 } }, stop: true });
     i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 10, cat: 'שונות' } } }] } : { text: 'x' });
     await chat(M1, 'תרשמי 10'); assert.equal((await qDocs()).length, 0, '"עצור הכל"');

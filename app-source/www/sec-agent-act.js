@@ -238,7 +238,7 @@ async function gqOne(x){const id=x.id;
  if(hasTx(id)||gqLed()[id]){await gqFin(id);return ''}
  const b=gqBuild(x);if(b.wait)return '';if(b.err){await gqMan(id,b.why);return 'man'}
  let c=null;try{c=await fnCall('secPrefs',{op:'actClaim',id,dev:dev()})}catch(e){return ''}
- if(!c||!c.ok){if(c&&c.already)gqSet(id,{st:'ok',mine:!!c.mine});else if(c&&c.taken)gqSet(id,{st:'cl',mine:false});else if(c&&c.st)gqSet(id,{st:c.st});return ''}
+ if(!c||c.claimed!==true){if(c&&c.already)gqSet(id,{st:'ok',mine:!!c.mine});else if(c&&c.taken)gqSet(id,{st:'cl',mine:false});else if(c&&c.st)gqSet(id,{st:c.st});return ''}
  if(hasTx(id)||gqLed()[id]){await gqFin(id);return ''}
  const b2=gqBuild(c.item||x);if(b2.wait)return '';/* נתפס כאן – יושלם בפעם הבאה (cl של המכשיר הזה) */
  if(b2.err){await gqMan(id,b2.why);return 'man'}

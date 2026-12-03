@@ -386,8 +386,8 @@ async function qprefs(db, uid, input, on, t) {
     if (!s.exists || s.get('uid') !== uid) throw pre('not-found', 'הרישום לא נמצא');
     const x = s.data(), mine = !!dev && x.dev === dev;
     if (input.op === 'actClaim') {
-      if (x.st === 'new') { tx.update(ref, { st: 'cl', dev, clAt: t }); return { id, ok: true, item: qOut(id, Object.assign({}, x, { st: 'cl', dev }), dev) }; }
-      if (x.st === 'cl' && mine) return { id, ok: true, again: true, item: qOut(id, x, dev) };
+      if (x.st === 'new') { tx.update(ref, { st: 'cl', dev, clAt: t }); return { id, claimed: true, item: qOut(id, Object.assign({}, x, { st: 'cl', dev }), dev) }; } // claimed ולא ok – secPrefs מוסיף ok:true לכל תשובה
+      if (x.st === 'cl' && mine) return { id, claimed: true, again: true, item: qOut(id, x, dev) };
       if (x.st === 'cl') return { id, taken: true };
       if (x.st === 'ok') return { id, already: true, mine };
       return { id, st: x.st }; // can / man / ext – לא נקלט לבד
