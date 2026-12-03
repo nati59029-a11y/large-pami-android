@@ -213,7 +213,7 @@ const CAP_DAY = 50;           // קריאות סיכום לכל עסק ביום 
 const SUM_IN = 6000, SUM_OUT = 2048; // השמירה מראש: קלט מרבי (הנחיה + עד IN_MAX תווים, טוקן לכל תו) ומגבלת הפלט של המודל המהיר
 const IN_MAX = 4000, MSGS_MAX = 120;
 // תיקון סבב 1: כלים שמביאים תוכן של צד שלישי (מייל, דפים, טקסט של עובדים/קבוצות). אחרי שהופעל אחד מהם בתור – proposeMemory לא מוצע ולא רץ (secretary.js)
-const THIRD = new Set(['searchMail', 'readMail', 'webSearch', 'readPage', 'getStaffRequests', 'getGroupMessages', 'getPendingQueue', 'getEmployeeNotes']);
+const THIRD = new Set(['searchMail', 'readMail', 'webSearch', 'readPage', 'getStaffRequests', 'getGroupMessages', 'getPendingQueue', 'getEmployeeNotes', 'fetchMailLink']);
 const BLOCK_SRC = new Set([...THIRD, 'getSensitiveInfo', 'getEmployeeActivity']);
 // היסטוריה (הודעות קודמות) שבה הוצג תוכן של צד שלישי: מיילים (mref), חיפוש (sx), או כלי מ-THIRD ברשימת הכלים שהופעלו (tl)
 const thirdIn = (x) => !!x && ((Array.isArray(x.mref) && x.mref.length > 0) || (Array.isArray(x.sx) && x.sx.length > 0) || (Array.isArray(x.tl) && x.tl.some((n) => THIRD.has(n))));
