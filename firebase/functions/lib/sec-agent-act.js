@@ -15,6 +15,12 @@
 // 3. ops ב-secPrefs (שורת ניתוב אחת ב-secretary.js), תמיד על who.uid ועל ההודעה שלו בלבד (sec_chat/{uid}/m/{mid}):
 //    actAuto – תפיסה לרישום "לבד" (טרנזקציה: הכרטיס auto, לא נתפס, הדגל, ההרשאה וה"עצור הכל" טריים). actDone – אחרי שמירה מוצלחת בטופס: הכרטיס מסומן
 //    "בוצע" (ast:'ok') בטרנזקציה; כבר מסומן → { already: true }. "בטל" במכשיר לא שולח כלום.
+// 4. שלב 7ב (3.12.2026, החלטה 21 – "לבד" עובד כל הזמן, גם כשהאפליקציה סגורה): כשההחלטה היא "לבד", הרישום נשמר מיד בשרת בתור מוגן sec_actq/{מזהה הכרטיס}
+//    (שרת בלבד – הכלל הסוגר בחוקים; מגובה ב-SEC_COLLS ומועתק ב-migrate.js). הכתיבה נעשית יחד עם שמירת התשובה (secretary.js – אותו batch, create),
+//    כך שתור שנכשל לא משאיר רישום בלי תשובה, ואין רישום כפול כשבעל העסק שולח שוב. הכרטיס מסומן q:true (ולא auto – מכשיר ישן לא מפעיל את המסלול של שלב 7).
+//    המכשיר קולט לבד ל-S.tx (www/sec-agent-act.js): actQ (הרשימה של המשתמש) → actClaim (תפיסה אטומית למכשיר אחד) → רישום במבנה של רישום ידני (readTx)
+//    במזהה הקבוע → actFin. חסר פרט במכשיר → actMan (הכרטיס עובר להשלמה ידנית). "בטל רישום" → actCancel: לא נקלט – מבוטל בשרת; נקלט – פתיחת הרשומה במכשיר.
+//    sec_actq/{id} { v, uid, a:'exp'|'inc', f (סכומים באגורות), st:'new'|'cl'|'ok'|'man'|'can'|'ext', t, mid, dev, clAt, okAt, tid, why, purgeAt }
 const crypto = require('node:crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
 const T = require('./tenant');
@@ -63,6 +69,15 @@ const TID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const DEV_RE = /^[A-Za-z0-9_-]{6,64}$/; // מזהה המכשיר (lp-secdev ב-secretary.js)
 const AUTO_MS = 10 * 60000;
+// 7ב: התור בענן
+const QCOLL = 'sec_actq';
+const QMAX = 20; // רישומי "לבד" שעוד לא נקלטו, למשתמש – מעבר לזה כרטיס רגיל (הגנה מלולאה)
+const QKEEP = 30 * 864e5; // רשומה שהסתיימה (נקלטה / בוטלה / הושלמה ידנית) נמחקת מהתור אחרי 30 יום
+const QDAYS = 7 * 864e5; // actQ מחזיר את הסטטוס של רישומים מ-7 הימים האחרונים (לכרטיס בשיחה), ואת כל מה שעוד ממתין
+const QOPS = Object.freeze(['actQ', 'actClaim', 'actFin', 'actMan', 'actCancel']);
+const QWHY = Object.freeze(['sup', 'cat', 'req', 'form', 'dup', 'aw', 'br', 'act', 'other']);
+// פרט הכרחי שהשרת יכול לבדוק: הוצאה – ספק או קטגוריה; הכנסה – קטגוריה. השאר (מספר חשבונית לספק, סניף, כפילות) נבדק במכשיר מול הטופס הקיים
+const reqOk = (def, f) => (def.id === 'exp' ? !!(f.sup || f.cat) : def.id === 'inc' ? !!f.cat : false);
 const CTRL = /[\u0000-\u001f\u007f‪-‮⁦-⁩]/g;
 const clean = (v, n) => (typeof v === 'string' ? v.replace(CTRL, ' ').replace(/\s+/g, ' ').trim().slice(0, n) : '');
 const TZ = 'Asia/Jerusalem';
@@ -193,7 +208,7 @@ const SCREEN = { proposeAppAction: '' };
 const LABEL = { proposeAppAction: (a) => 'הצעת פעולה' + (a && ACTIONS[a.action] ? ': ' + ACTIONS[a.action].label : '') + ' (ממתינה לאישור)' };
 const WHERE = { proposeAppAction: 'הצעה' };
 const PROMPT = '18. פעולות באפליקציה: כשבעל העסק מבקש לרשום הוצאה או הכנסה, לפתוח ספק או לקוח, להכין הזמנה, לעדכן מחיר מוצר או לפתוח מסך – proposeAppAction. '
-  + 'זו הצעה בלבד: בעל העסק פותח את הטופס ושומר בעצמו, אז אל תכתבי "רשמתי", "שמרתי" או "עדכנתי". אם הכרטיס חזר עם auto – כתבי "הכנתי, והאפליקציה תרשום לפי ההרשאה שהגדרת". '
+  + 'זו הצעה בלבד: בעל העסק פותח את הטופס ושומר בעצמו, אז אל תכתבי "רשמתי", "שמרתי" או "עדכנתי". רק אם הכלי חזר עם recorded – כתבי "נרשם" (לפי ההרשאה "לבד"; אפשר לבטל בכרטיס). '
   + '"הזמנה" לא ברורה (לקוח או ספק) – שאלי. פעולה שאינה ברשימה – noFeature.';
 // מוצע רק כשהדגל דלוק, ולא למנהל עם הגבלת סניפים (הנחה לגל הראשון). ההרשאות לכל פעולה נבדקות שוב ב-run
 const namesFor = (p) => (p && p.agent === true && p.brLimited !== true ? NAMES.slice() : []);
@@ -240,7 +255,7 @@ async function run(name, a, ctx) {
   const cards = Array.isArray(ctx.cards) ? ctx.cards : [];
   const cid = cardId(uid, now, def, f);
   const dup = cards.find((x) => x && x.k === 'act' && x.id === cid);
-  if (dup) return { proposed: true, duplicate: true, needsApproval: dup.auto !== true, auto: dup.auto === true, action: def.id, show: showOf(def, f), note: 'הכרטיס הזה כבר הוכן בתשובה הזו – לא נוסף כרטיס שני.' };
+  if (dup) return { proposed: true, duplicate: true, needsApproval: dup.q !== true, recorded: dup.q === true, action: def.id, show: showOf(def, f), note: 'הכרטיס הזה כבר הוכן בתשובה הזו – לא נוסף כרטיס שני.' };
   if (cards.filter((x) => x && x.k === 'act').length >= CARDS_MAX) return NO('too-many', 'כבר הוכנו כמה פעולות בתשובה הזו.');
   const card = { k: 'act', id: cid, a: def.id, f };
   let auto = false;
@@ -249,10 +264,25 @@ async function run(name, a, ctx) {
     if (ad2.d === 'auto') auto = true;
     else if (ad2.why === 'pmAsk') await PERM.ask(db, uid, 'fin', 'רישום הוצאה / הכנסה מגיטי').catch(() => {});
   }
-  if (auto) card.auto = true;
+  // 7ב: "לבד" = רישום בתור בענן (נכתב עם שמירת התשובה). לא ברקע (משימה – תמיד כרטיס), לא אחרי תוכן צד שלישי, וחסר פרט הכרחי / תור מלא – כרטיס רגיל
+  let miss = '';
+  if (auto && (ctx.bg === true || ctx.third === true)) auto = false;
+  if (auto && !reqOk(def, f)) { auto = false; miss = def.id === 'exp' ? 'חסר ספק או קטגוריה' : 'חסרה קטגוריה'; }
+  if (auto) {
+    const qs = await db.collection(QCOLL).where('uid', '==', uid).where('st', '==', 'new').limit(QMAX).get();
+    if (qs.size >= QMAX) { auto = false; miss = 'יש כבר הרבה רישומים שממתינים לקליטה במכשיר'; }
+  }
+  if (auto) card.q = true;
   cards.push(card);
-  return { proposed: true, needsApproval: !auto, auto, action: def.id, show: showOf(def, f),
-    note: auto ? 'הכרטיס יירשם באפליקציה לפי ההרשאה "לבד" (עד התקרה). אל תכתבי שנרשם – האפליקציה תציג.' : 'נוצר כרטיס. שום דבר לא נשמר עד שבעל העסק יפתח את הטופס וישמור.' };
+  return { proposed: true, needsApproval: !auto, recorded: auto, action: def.id, show: showOf(def, f),
+    note: auto ? 'נרשם לפי ההרשאה "לבד" (עד התקרה). כתבי "נרשם" – הרישום ייכנס לרשימה באפליקציה מיד כשהיא פתוחה (או בפתיחה הבאה), ואפשר לבטל בכרטיס.'
+      : 'נוצר כרטיס' + (miss ? ' (לא נרשם לבד: ' + miss + ')' : '') + '. שום דבר לא נשמר עד שבעל העסק יפתח את הטופס וישמור.' };
+}
+// 7ב: מהכרטיסים שנשמרים בתשובה – הרשומות לתור (secretary.js: b.create באותו batch של התשובה). רק כרטיס q של exp/inc שעבר את הבדיקה של run
+function queueOf(cards, uid, now, mid) {
+  if (!Array.isArray(cards) || typeof uid !== 'string' || !UID_RE.test(uid)) return [];
+  return cards.filter((c) => c && c.k === 'act' && c.q === true && AUTO_IDS.includes(c.a) && typeof c.id === 'string' && CID_RE.test(c.id) && c.f && typeof c.f === 'object' && Number.isSafeInteger(c.f.amt))
+    .map((c) => ({ id: c.id, doc: { v: 1, uid, a: c.a, f: c.f, st: 'new', t: now, mid: typeof mid === 'string' && MID_RE.test(mid) ? mid : '' } }));
 }
 // הצגה בעברית של השדות (גם לתשובת הכלי וגם לתצוגה במכשיר – באותו קובץ תאום)
 const FL = { amt: 'סכום', date: 'תאריך', sup: 'ספק', cat: 'קטגוריה', sub: 'תת-קטגוריה', inv: 'חשבונית', desc: 'תיאור', note: 'הערה', pay: 'תשלום', name: 'שם', fn: 'שם פרטי', ln: 'שם משפחה', phone: 'טלפון', mail: 'מייל', st: 'רחוב', city: 'עיר', q: 'מוצר', prod: 'מוצר', price: 'מחיר', scr: 'מסך' };
@@ -267,7 +297,7 @@ function showOf(def, f) {
 const srcOf = () => ({ where: 'הצעה' });
 
 // ---------- ops ב-secPrefs ----------
-const OPS = Object.freeze(['actAuto', 'actDone']);
+const OPS = Object.freeze(['actAuto', 'actDone', ...QOPS]);
 const bad = (reason, message) => new HttpsError('invalid-argument', message, { reason });
 const pre = (reason, message) => new HttpsError('failed-precondition', message, { reason });
 function cardIn(ms, id) {
@@ -279,6 +309,7 @@ const mark = (cards, i, patch) => cards.map((c, j) => (j === i ? Object.assign({
 // uid – תמיד who.uid מהשער (secretary.js). on – AG.agentOn(cfg, uid). מחזיר את out של secPrefs; זורק HttpsError
 async function prefs(db, uid, input, on, t, sa) {
   if (typeof uid !== 'string' || !UID_RE.test(uid)) throw new HttpsError('permission-denied', 'משתמש לא תקין', { reason: 'bad-user' });
+  if (QOPS.includes(input.op)) return qprefs(db, uid, input, on, t);
   const mid = typeof input.mid === 'string' && MID_RE.test(input.mid) ? input.mid : '';
   const id = typeof input.id === 'string' && CID_RE.test(input.id) ? input.id : '';
   if (!mid || !id) throw bad('bad-input', 'ערך לא תקין');
@@ -289,6 +320,10 @@ async function prefs(db, uid, input, on, t, sa) {
       const ms = await tx.get(mRef);
       const k = cardIn(ms, id);
       if (!k.c) throw pre('not-found', 'הכרטיס לא נמצא');
+      // 7ב: כרטיס שנרשם בתור ונשמר בטופס (השלמה ידנית / מכשיר ישן) – הרשומה בתור נסגרת (ext), כדי שלא תיקלט שוב
+      const qRef = k.c.q === true ? db.doc(QCOLL + '/' + id) : null;
+      const qs = qRef ? await tx.get(qRef) : null;
+      if (qs && qs.exists && qs.get('uid') === uid && ['new', 'man'].includes(qs.get('st'))) tx.update(qRef, { st: 'ext', extAt: t, purgeAt: t + QKEEP });
       if (k.c.ast === 'ok') return { id, st: 'ok', already: true };
       const aok = k.c.ast === 'cl' && input.man !== true; // man – הטופס נשמר בידי בעל העסק (הרישום לבד נעצר באמצע) – "בוצע" ולא "נרשם לבד"
       tx.update(mRef, { cards: mark(k.cards, k.i, Object.assign({ ast: 'ok', astAt: t }, aok ? { aok: true } : {}, tid ? { atid: tid } : {})) });
@@ -324,7 +359,61 @@ async function prefs(db, uid, input, on, t, sa) {
   throw bad('bad-op', 'פעולה לא מוכרת');
 }
 
+// ---------- 7ב: התור בענן (ops ב-secPrefs, תמיד על who.uid) ----------
+// הרשומה כבר הוחלטה ונרשמה ("נרשם"), ולכן הקליטה לא תלויה בדגל: גם אם הדגל כובה בינתיים, מה שנרשם נקלט / מבוטל. כשהדגל כבוי ואין רשומות – אין כלום
+const qOut = (id, x, dev) => ({ id, a: x.a, f: x.f, t: x.t, st: x.st, mine: !!dev && x.dev === dev, tid: x.st === 'ok' && typeof x.tid === 'string' ? x.tid : '', why: x.st === 'man' && typeof x.why === 'string' ? x.why : '' });
+async function qprefs(db, uid, input, on, t) {
+  const dev = typeof input.dev === 'string' && DEV_RE.test(input.dev) ? input.dev : '';
+  if (input.op === 'actQ') {
+    if (!dev) throw bad('bad-input', 'ערך לא תקין');
+    const s = await db.collection(QCOLL).where('uid', '==', uid).limit(200).get();
+    const items = [], old = [];
+    for (const d of s.docs) {
+      const x = d.data();
+      if (x.st !== 'new' && typeof x.purgeAt === 'number' && x.purgeAt < t) { old.push(d.ref); continue; }
+      if (['new', 'man'].includes(x.st) || (x.st === 'cl' && x.dev === dev) || t - (+x.t || 0) < QDAYS) items.push(qOut(d.id, x, dev));
+    }
+    if (old.length) { const b = db.batch(); old.slice(0, 50).forEach((r) => b.delete(r)); await b.commit().catch(() => {}); } // ניקוי – רק רשומות שהסתיימו
+    items.sort((a, b) => (a.t || 0) - (b.t || 0));
+    return { on: !!on, items: items.slice(-60) };
+  }
+  const id = typeof input.id === 'string' && CID_RE.test(input.id) ? input.id : '';
+  if (!id) throw bad('bad-input', 'ערך לא תקין');
+  if (input.op !== 'actCancel' && !dev) throw bad('bad-input', 'ערך לא תקין');
+  const ref = db.doc(QCOLL + '/' + id);
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists || s.get('uid') !== uid) throw pre('not-found', 'הרישום לא נמצא');
+    const x = s.data(), mine = !!dev && x.dev === dev;
+    if (input.op === 'actClaim') {
+      if (x.st === 'new') { tx.update(ref, { st: 'cl', dev, clAt: t }); return { id, ok: true, item: qOut(id, Object.assign({}, x, { st: 'cl', dev }), dev) }; }
+      if (x.st === 'cl' && mine) return { id, ok: true, again: true, item: qOut(id, x, dev) };
+      if (x.st === 'cl') return { id, taken: true };
+      if (x.st === 'ok') return { id, already: true, mine };
+      return { id, st: x.st }; // can / man / ext – לא נקלט לבד
+    }
+    if (input.op === 'actFin') {
+      const tid = typeof input.tid === 'string' && TID_RE.test(input.tid) ? input.tid : '';
+      if (x.st === 'ok' && mine) return { id, st: 'ok', again: true };
+      if (x.st !== 'cl' || !mine || !tid) throw pre('not-mine', 'הרישום לא נתפס במכשיר הזה');
+      tx.update(ref, { st: 'ok', okAt: t, tid, purgeAt: t + QKEEP });
+      return { id, st: 'ok', auto: true };
+    }
+    if (input.op === 'actMan') {
+      const why = QWHY.includes(input.why) ? input.why : 'other';
+      if (x.st === 'new' || (x.st === 'cl' && mine)) { tx.update(ref, { st: 'man', why, manAt: t }); return { id, st: 'man' }; }
+      return { id, st: x.st, mine };
+    }
+    // actCancel – "בטל רישום"
+    if (x.st === 'new' || x.st === 'man') { tx.update(ref, { st: 'can', canAt: t, purgeAt: t + QKEEP }); return { id, st: 'can', cancelled: true }; }
+    if (x.st === 'can') return { id, st: 'can', cancelled: true, already: true };
+    if (x.st === 'cl') return { id, st: 'cl', absorbing: true, mine };
+    return { id, st: x.st, absorbed: true, mine, tid: typeof x.tid === 'string' ? x.tid : '' }; // ok / ext – נקלט: המכשיר פותח את הרשומה עם המחיקה הקיימת
+  });
+}
+
 module.exports = {
   NAMES, DECL, SCREEN, LABEL, WHERE, PROMPT, namesFor, declFor, run, srcOf,
   ACTIONS, SCREENS, IDS, AUTO_IDS, BLOCK3, OPS, prefs, checkFields, checkStored, toAgorot, agStr, autoOf, showOf, CARDS_MAX, AG_MAX, PRICE_MAX, cardId, AUTO_MS,
+  QCOLL, QOPS, QMAX, QKEEP, queueOf, reqOk,
 };
