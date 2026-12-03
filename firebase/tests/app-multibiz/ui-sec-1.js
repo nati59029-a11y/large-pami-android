@@ -117,7 +117,9 @@ async function overlaps(page) {
     const { ctx, page, calls } = await open(browser, www, { sec: true, who: 'w', w: 320, h: 640 });
     const r = await page.evaluate(() => ({ w: typeof isW === 'function' && isW(), fab: !!document.getElementById('secfab'), card: !!document.getElementById('secHome') }));
     check('עובד: אין כפתור צף ואין כרטיס', r.w && !r.fab && !r.card, r);
-    check('עובד: אין שום קריאה לפונקציות המזכירה', secCalls(calls).length === 0, secCalls(calls));
+    // 3.12.2026 (גיטי לעובדים, שלב 8): מותרת בדיקה אחת של secState (האם המתג "גיטי לעובדים" דלוק; נשמרת במכשיר ל-12 שעות) – ושום קריאה אחרת
+    const wc = secCalls(calls);
+    check('עובד: לכל היותר secState אחד, בלי שום קריאה אחרת לפונקציות המזכירה', wc.length <= 1 && wc.every((n) => n === 'secState'), wc);
     await ctx.close();
   }
 
