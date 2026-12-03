@@ -30,17 +30,20 @@ async function run(browser, www, shots, W) {
   const { ctx, page } = await H.newPage(browser, www, cfg, [], 'm'); await page.setViewportSize({ width: W, height: 740 });
   const calls = [], fns = [];
   let reply = { cards: CARDS };
+  const hist = []; // כמו בשרת: ההודעות נשמרות עם הכרטיסים, ו-actDone מסמן את הכרטיס (secChatLoad מחזיר אותן)
+  const cardOf = (cid) => hist.flatMap((m) => m.cards).find((c) => c.id === cid);
   await ctx.route(/:5001\/.*/, async (route) => {
     const n = new URL(route.request().url()).pathname.split('/').pop();
     const data = (JSON.parse(route.request().postData() || '{}') || {}).data || {};
     fns.push(n);
     const ok = (r) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: r }) });
     if (n === 'secState') return ok({ ok: true, consented: true, setupDone: true, name: 'גיטי', addr: 'f', call: 'נתי', rows: [], mode: 'all', pay: true, emp: true, sens: false, we: 'warn', mirror: true, pct: 10, saving: '', nt: { wd: 0, wh: 8, md: 0, mh: 8, dg: false, dh: 8, q: { on: false, f: '22:00', t: '07:00' }, reps: 3, rt: {} }, types: {}, unseen: 0, learn: true, brLimited: false });
-    if (n === 'secChatLoad') return ok({ ok: true, msgs: [], more: false });
+    if (n === 'secChatLoad') return ok({ ok: true, msgs: JSON.parse(JSON.stringify(hist)), more: false });
     if (n === 'secLearn') return ok({ ok: true, since: H.T0, now: H.T0, today: '2026-11-03', open: [], openN: 0, did: [], didN: 0, hold: [], holdOn: false, routes: {}, items: [], rules: [] });
     if (n === 'secGoogle') return ok({ ok: true, configured: true, max: 3, boxes: [], cal: { connected: false } });
-    if (n === 'secChat') return ok({ ok: true, id: 'a1', reply: 'הכנתי.', mode: 'ok', src: [], cards: reply.cards, files: [], pct: 11, saving: false });
-    if (n === 'secPrefs') { calls.push(data); if (data.op === 'actAuto') return ok({ ok: true, id: data.id, auto: true }); if (data.op === 'actDone') return ok({ ok: true, id: data.id, st: 'ok' }); return ok({ ok: true }); }
+    if (n === 'secChat') { const mid = 'a' + (hist.length + 1); hist.push({ id: mid, t: H.T0 + hist.length, role: 'a', text: 'הכנתי.', mode: 'ok', cards: JSON.parse(JSON.stringify(reply.cards)) }); return ok({ id: mid,  ok: true, reply: 'הכנתי.', mode: 'ok', src: [], cards: reply.cards, files: [], pct: 11, saving: false }); }
+    if (n === 'secPrefs') { calls.push(data); if (data.op === 'actDone') { const c = cardOf(data.id); if (c && c.ast === 'ok') return ok({ ok: true, id: data.id, st: 'ok', already: true }); if (c) Object.assign(c, { ast: 'ok' }, data.tid ? { atid: data.tid } : {}, c.ast === 'cl' ? { aok: true } : {}); return ok({ ok: true, id: data.id, st: 'ok' }); }
+      if (data.op === 'actAuto') { const c = cardOf(data.id); if (!c || c.ast) return ok({ ok: true, id: data.id, auto: false, taken: true }); c.ast = 'cl'; return ok({ ok: true, id: data.id, auto: true }); } return ok({ ok: true }); }
     if (n === 'saveCust') return ok({ ok: true, id: 'c1' });
     if (n === 'saveProduct') return ok({ ok: true, id: 'p1' });
     return ok(n === 'getBackupKey' ? { key: Buffer.alloc(32, 7).toString('base64') } : {});
@@ -59,6 +62,8 @@ async function run(browser, www, shots, W) {
   const sheetShot = async (name) => { if (shots && W === 360) await page.screenshot({ path: path.join(shots, name) }); };
   const go1 = async (cid) => { await page.click(`#secChat [data-card="${cid}"] button[data-a="secActGo"]`); await H.settle(page, 900); };
   const nTx = () => page.evaluate(() => S.tx.length);
+  // אחרי מעבר למסך אחר הצ'אט נפתח נקי (התנהגות קיימת – ההודעה ב"צ'אט קודם"); שולחים שוב כדי לקבל את הכרטיסים
+  const resend = async () => { await page.evaluate(() => { go('sec'); window.__sec.tab = 'chat'; rerender(); }); await H.settle(page, 500); await page.fill('#secForm textarea', 'שוב'); await page.click('#secForm button[value=n]'); await H.settle(page, 1000); };
   const dones = () => calls.filter((c) => c.op === 'actDone').map((c) => c.id);
 
   // הוצאה – ביטול
@@ -110,7 +115,7 @@ async function run(browser, www, shots, W) {
   check(T + 'לקוח חדש: ביטול – אין saveCust ואין actDone', !fns.includes('saveCust') && !dones().includes(id(4)));
 
   // הזמנת לקוח
-  await page.evaluate(() => go('sec')); await H.settle(page, 500);
+  await resend();
   await go1(id(5)); await H.settle(page, 800);
   const oc = await page.evaluate(() => ({ v: cur().v, ph: (document.querySelector('[data-i=oxD][data-k=phone]') || {}).value, fn: (document.querySelector('[data-i=oxD][data-k=fn]') || {}).value }));
   check(T + 'הזמנת לקוח: מסך "הזמנה חדשה" הקיים, שם וטלפון ממולאים', oc.v === 'oxNew' && oc.ph === '0527654321' && oc.fn === 'שרה', oc);
@@ -118,8 +123,8 @@ async function run(browser, www, shots, W) {
   check(T + 'הזמנת לקוח: אין createOrder בלי לחיצה', !fns.includes('createOrder'));
 
   // עדכון מחיר
-  await page.evaluate(async () => { if (window.__oxLoadAll) await window.__oxLoadAll(); window.__ox.P = (window.__ox.P || []).concat([{ id: 'p1', name: 'חלה', price: 18, on: true }]); go('sec'); });
-  await H.settle(page, 600);
+  await page.evaluate(async () => { if (window.__oxLoadAll) await window.__oxLoadAll(); window.__ox.P = (window.__ox.P || []).concat([{ id: 'p1', name: 'חלה', price: 18, on: true }]); });
+  await resend();
   await go1(id(6)); await H.settle(page, 600);
   const pr = await page.evaluate(() => { const f = document.querySelector('#dlg form[data-f=oxPF]'); return f ? { name: f.elements.name.value, price: f.elements.price.value } : null; });
   check(T + 'עדכון מחיר: טופס המוצר הקיים, מחיר "19.90"', pr && pr.name === 'חלה' && pr.price === '19.90', pr);
@@ -128,12 +133,12 @@ async function run(browser, www, shots, W) {
   check(T + 'עדכון מחיר: ביטול – אין saveProduct ואין actDone', !fns.includes('saveProduct') && !dones().includes(id(6)));
 
   // פתיחת מסך
-  await page.evaluate(() => go('sec')); await H.settle(page, 500);
+  await resend();
   await go1(id(7));
   check(T + 'פתיחת מסך: "רשימת ההזמנות" נפתח, והכרטיס מסומן', (await page.evaluate(() => cur().v)) === 'ox' && dones().includes(id(7)));
 
   // הזמנה מספק – בלי היסטוריה: הודעה, בלי ordDraft
-  await page.evaluate(() => go('sec')); await H.settle(page, 500);
+  await resend();
   await go1(id(8));
   check(T + 'הזמנה מספק: בלי היסטוריה – אין ordDraft ואין actDone', !calls.some((c) => c.op === 'ordDraft') && !dones().includes(id(8)));
 
