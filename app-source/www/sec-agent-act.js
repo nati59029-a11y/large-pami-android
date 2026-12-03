@@ -128,7 +128,7 @@ function finOpen(type,f){let o={type},miss='';const P=Q.open;
  openAdd(o);if(P&&Q.open===P)P.A=sheetA();if(miss)toast(miss);fillDet()}
 function supOpen(f){const L=catsOf('exp').filter(x=>x.beh==='sup'),m=f.cat?L.filter(x=>norm(x.name)===norm(f.cat)):[],c=m.length===1?m[0]:L.length===1?L[0]:null;
  if(!c){openAdd({type:'exp'});toast('בחרו קטגוריית ספקים, ואז "ספק חדש"');return}
- openAdd({type:'exp',cat:c.id});const P=Q.open;if(P&&P.a==='sup')P.A=sheetA();if(A&&A.step!=='sub'){A.step='sub';sheetDraw()}}
+ openAdd({type:'exp',cat:c.id});const P=Q.open;if(P&&P.a==='sup')P.A=sheetA();if(A&&A.step!=='sub'){A.step='sub';sheetDraw()}else fillDet()}
 /* תיקון סבב 1: ממלאים רק את הטופס שנפתח מהכרטיס (אותו אובייקט A של openAdd), פעם אחת, ובזמן מוגבל. טופס שנפתח אחר כך ידנית – ריק */
 function fillDet(){const P=Q.open;if(!P||typeof A==='undefined'||!A||A.edit)return;if(Date.now()>P.until)return endOpen(P.id);if(!P.A||A!==P.A||P.filled)return;const s=document.querySelector('#sheet');if(!s)return;
  if(P.a==='sup'){const f=s.querySelector('form[data-f=subnew]');if(f&&!f.dataset.gact){f.dataset.gact=P.id;setV(f,'name',P.f.name);P.filled=1}return}

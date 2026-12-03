@@ -3,6 +3,7 @@
 //  - הסכום מוצג נכון ב-₪ (12050 אגורות → ₪120.50 בכרטיס, "120.50" בשדה הטופס).
 //  - "בטל" וסגירת הטופס בלי שמירה – לא נשלח actDone ולא נוספה רשומה. שמירה בכפתור הקיים → רשומה אחת + actDone, הכרטיס "בוצע ✓" ולא נפתח שוב.
 //  - "לבד": כרטיס auto → actAuto → הטופס הקיים נשמר בכפתור שלו → רשומה אחת + actDone.
+//  - תיקוני סבב 1: "לבד" שנעצר / נסגר → טופס ידני אחר כך ריק ובלי שליחה; חסר פרט → כרטיס רגיל; תור לשני כרטיסי "לבד"; מכשיר אחר → אזהרה ואישור; כישלון actDone → "נסה שוב לעדכן".
 //  - RTL, בלי גלילה לרוחב, בלי שגיאות JS. צילום אחד לכל טופס ברוחב 360 (רק אם ניתנה תיקייה).
 // שימוש: node sec-agent-act-ui.js <www-dir> [shots-dir]
 'use strict';
@@ -30,6 +31,7 @@ async function run(browser, www, shots, W) {
   const { ctx, page } = await H.newPage(browser, www, cfg, [], 'm'); await page.setViewportSize({ width: W, height: 740 });
   const calls = [], fns = [];
   let reply = { cards: CARDS };
+  const other = new Set(); let failDone = 0; // תיקוני סבב 1: מכשיר אחר תפס / כישלון רשת ב-actDone
   const hist = []; // כמו בשרת: ההודעות נשמרות עם הכרטיסים, ו-actDone מסמן את הכרטיס (secChatLoad מחזיר אותן)
   const cardOf = (cid) => hist.flatMap((m) => m.cards).find((c) => c.id === cid);
   await ctx.route(/:5001\/.*/, async (route) => {
@@ -42,8 +44,9 @@ async function run(browser, www, shots, W) {
     if (n === 'secLearn') return ok({ ok: true, since: H.T0, now: H.T0, today: '2026-11-03', open: [], openN: 0, did: [], didN: 0, hold: [], holdOn: false, routes: {}, items: [], rules: [] });
     if (n === 'secGoogle') return ok({ ok: true, configured: true, max: 3, boxes: [], cal: { connected: false } });
     if (n === 'secChat') { const mid = 'a' + (hist.length + 1); hist.push({ id: mid, t: H.T0 + hist.length, role: 'a', text: 'הכנתי.', mode: 'ok', cards: JSON.parse(JSON.stringify(reply.cards)) }); return ok({ id: mid,  ok: true, reply: 'הכנתי.', mode: 'ok', src: [], cards: reply.cards, files: [], pct: 11, saving: false }); }
+    if (n === 'secPrefs' && data.op === 'actDone' && failDone > 0) { failDone--; calls.push(Object.assign({ failed: 1 }, data)); return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { status: 'UNAVAILABLE', message: 'offline' } }) }); }
     if (n === 'secPrefs') { calls.push(data); if (data.op === 'actDone') { const c = cardOf(data.id); if (c && c.ast === 'ok') return ok({ ok: true, id: data.id, st: 'ok', already: true }); if (c) Object.assign(c, { ast: 'ok' }, data.tid ? { atid: data.tid } : {}, c.ast === 'cl' ? { aok: true } : {}); return ok({ ok: true, id: data.id, st: 'ok' }); }
-      if (data.op === 'actAuto') { const c = cardOf(data.id); if (!c || c.ast) return ok({ ok: true, id: data.id, auto: false, taken: true }); c.ast = 'cl'; return ok({ ok: true, id: data.id, auto: true }); } return ok({ ok: true }); }
+      if (data.op === 'actAuto') { const c = cardOf(data.id); if (!c || c.ast) return ok({ ok: true, id: data.id, auto: false, taken: true, mine: !!c && c.adev === data.dev }); if (other.has(data.id)) { c.ast = 'cl'; c.adev = 'dOTHER00001'; return ok({ ok: true, id: data.id, auto: false, taken: true, mine: false }); } c.ast = 'cl'; c.adev = data.dev; return ok({ ok: true, id: data.id, auto: true }); } return ok({ ok: true }); }
     if (n === 'saveCust') return ok({ ok: true, id: 'c1' });
     if (n === 'saveProduct') return ok({ ok: true, id: 'p1' });
     return ok(n === 'getBackupKey' ? { key: Buffer.alloc(32, 7).toString('base64') } : {});
@@ -162,6 +165,70 @@ async function run(browser, www, shots, W) {
   check(T + '"לבד": "נרשם לבד ✓" + "בטל רישום"', c9 && /נרשם לבד ✓/.test(c9.t) && c9.b.includes('בטל רישום'), c9);
   await page.click(`#secChat [data-card="${id(9)}"] button[data-a="secActUndo"]`); await H.settle(page, 500);
   check(T + '"בטל רישום" פותח את פרטי הרשומה עם "מחיקה" הקיימת', await page.evaluate(() => { const d = document.getElementById('dlg'); return !!(d && d.open && d.querySelector('[data-a="txDel"]')); }));
+  await page.evaluate(() => closeDlg()); await H.settle(page, 300);
+
+  // ---------- תיקוני סבב 1 ----------
+  const sheetOpen = () => page.evaluate(() => !document.getElementById('sheet').hidden);
+  const ask1 = async (txt, cards) => { reply = { cards }; await page.evaluate(() => { if (!document.getElementById('sheet').hidden) sheetClose(); closeDlg(); go('sec'); window.__sec.tab = 'chat'; rerender(); }); await H.settle(page, 400); await page.fill('#secForm textarea', txt); await page.click('#secForm button[value=n]'); };
+  // ליקוי 1א: "לבד" שלא נשמר (השליחה האוטומטית לא עברה) → נסגר בלי שמירה → הוספת הוצאה ידנית: טופס ריק, בלי שליחה
+  const A1 = { k: 'act', id: id('b'), a: 'exp', f: { amt: 7700, cat: 'שונות', desc: 'חניה' }, auto: true };
+  n0 = await nTx();
+  await page.evaluate(() => { window.__rs = HTMLFormElement.prototype.requestSubmit; HTMLFormElement.prototype.requestSubmit = function () {}; });
+  await ask1('תרשמי חניה 77', [A1]); await H.settle(page, 2000);
+  await page.evaluate(() => { HTMLFormElement.prototype.requestSubmit = window.__rs; });
+  const a1 = await page.evaluate(() => { const f = document.querySelector('#sheet form[data-f=addsave]'); return { open: !!f, amt: f && f.elements.amt.value, auto: !!(window.__secActS.open && window.__secActS.open.auto) }; });
+  check(T + 'ליקוי 1: "לבד" שלא נשמר – הטופס נשאר פתוח להשלמה, "לבד" בוטל (אין שליחה נוספת)', a1.open && a1.amt === '77' && !a1.auto && (await nTx()) === n0, a1);
+  await page.evaluate(() => sheetClose()); await H.settle(page, 300);
+  check(T + 'ליקוי 1: סגירה בלי שמירה – המצב נוקה (אין טופס פתוח של כרטיס, אין actDone)', await page.evaluate(() => !window.__secActS.open && !window.__secActS.arun) && !dones().includes(A1.id));
+  await page.evaluate(() => openAdd({ type: 'exp', cat: 'e_misc' })); await H.settle(page, 1200);
+  const man = await page.evaluate(() => { const f = document.querySelector('#sheet form[data-f=addsave]'); return f ? { amt: f.elements.amt.value, desc: f.elements.desc.value, g: f.dataset.gact || '' } : null; });
+  check(T + 'ליקוי 1: הוספת הוצאה ידנית אחרי זה – טופס ריק, לא נשלח לבד', man && man.amt === '' && man.desc === '' && !man.g && (await nTx()) === n0 && (await sheetOpen()), man);
+  await page.evaluate(() => sheetClose()); await H.settle(page, 200);
+  const cA1 = await cardT(A1.id);
+  check(T + 'ליקוי 1: הכרטיס עבר לכרטיס רגיל ("פתח טופס"), בלי אזהרת מכשיר אחר', cA1 && cA1.b.includes('פתח טופס') && /נעצר/.test(cA1.t) && !/מכשיר אחר/.test(cA1.t), cA1);
+  // ליקוי 1ב: חסר פרט (ספק לא קיים / בלי ספק וקטגוריה) – לא נפתח טופס, לא נשלח, כרטיס רגיל
+  n0 = await nTx();
+  const A2 = { k: 'act', id: id('c'), a: 'exp', f: { amt: 3000, sup: 'ספק שלא קיים' }, auto: true }, A3 = { k: 'act', id: id('d'), a: 'exp', f: { amt: 2000 }, auto: true };
+  await ask1('תרשמי', [A2, A3]); await H.settle(page, 3500);
+  const c23 = [await cardT(A2.id), await cardT(A3.id)];
+  check(T + 'ליקוי 1: חסר פרט – אין טופס, אין רשומה, שני הכרטיסים "פתח טופס"', !(await sheetOpen()) && (await nTx()) === n0 && c23.every((c) => c && c.b.includes('פתח טופס')) && !dones().includes(A2.id) && !dones().includes(A3.id), c23);
+  await go1(A3.id);
+  await page.evaluate(() => { A.cat = 'e_misc'; A.step = 'det'; sheetDraw(); }); await H.settle(page, 900);
+  const a3 = await page.evaluate(() => { const f = document.querySelector('#sheet form[data-f=addsave]'); return f ? f.elements.amt.value : null; });
+  check(T + 'ליקוי 1: אחרי שבעל העסק בחר קטגוריה – ממולא, ולא נשלח אוטומטית', a3 === '20' && (await nTx()) === n0, a3);
+  await page.evaluate(() => sheetClose()); await H.settle(page, 200);
+  // ליקוי 2: שני כרטיסי "לבד" – בתור, אחד אחרי השני, שתי רשומות שונות
+  n0 = await nTx(); const nA0 = calls.length;
+  const Q1 = { k: 'act', id: id('e'), a: 'exp', f: { amt: 1100, cat: 'שונות', desc: 'א' }, auto: true }, Q2 = { k: 'act', id: id('f'), a: 'exp', f: { amt: 2200, cat: 'שונות', desc: 'ב' }, auto: true };
+  await ask1('תרשמי שתיים', [Q1, Q2]); await H.settle(page, 5000);
+  const seq = calls.slice(nA0).map((c) => c.op + ':' + c.id.slice(-1));
+  const two = await page.evaluate((k) => S.tx.slice(-2).map((t) => [t.amt, t.desc]), n0);
+  check(T + 'ליקוי 2: תור – actAuto(1) → actDone(1) → actAuto(2) → actDone(2); שתי רשומות (₪11, ₪22)', seq.join() === 'actAuto:e,actDone:e,actAuto:f,actDone:f' && (await nTx()) === n0 + 2 && JSON.stringify(two) === JSON.stringify([[11, 'א'], [22, 'ב']]), { seq, two });
+  // ליקוי 3: מכשיר אחר תפס → אזהרה + אישור לפני טופס
+  const O1 = { k: 'act', id: id('7a'), a: 'exp', f: { amt: 4400, cat: 'שונות', desc: 'דמי משלוח' }, auto: true }; other.add(O1.id);
+  n0 = await nTx();
+  await ask1('תרשמי 44', [O1]); await H.settle(page, 2000);
+  const co = await cardT(O1.id);
+  check(T + 'ליקוי 3: נתפס במכשיר אחר – "בטיפול במכשיר אחר / ייתכן שכבר נרשם", בלי טופס ובלי רשומה', co && /בטיפול במכשיר אחר \/ ייתכן שכבר נרשם/.test(co.t) && !(await sheetOpen()) && (await nTx()) === n0, co);
+  if (shots && W === 360) { await page.evaluate((c) => document.querySelector(`#secChat [data-card="${c}"]`).scrollIntoView({ block: 'center' }), O1.id); await H.settle(page, 200); await page.screenshot({ path: path.join(shots, 'sec-act-other-360.png') }); }
+  await page.click(`#secChat [data-card="${O1.id}"] button[data-a="secActGo"]`); await H.settle(page, 400);
+  const dq = await page.evaluate(() => { const d = document.getElementById('dlg'); return d && d.open ? d.innerText : ''; });
+  check(T + 'ליקוי 3: "פתח טופס" – קודם שאלת אישור, הטופס לא נפתח', /ייתכן שכבר נרשם/.test(dq) && !(await sheetOpen()), dq.slice(0, 80));
+  await page.evaluate(() => closeDlg()); await H.settle(page, 300);
+  check(T + 'ליקוי 3: "ביטול" בשאלה – לא נפתח טופס', !(await sheetOpen()));
+  await page.click(`#secChat [data-card="${O1.id}"] button[data-a="secActGo"]`); await H.settle(page, 300); await page.click('#dlg [data-a="yes"]'); await H.settle(page, 900);
+  check(T + 'ליקוי 3: אישור – הטופס נפתח ממולא, בלי שליחה אוטומטית', (await sheetOpen()) && (await page.evaluate(() => document.querySelector('#sheet form[data-f=addsave]').elements.amt.value)) === '44' && (await nTx()) === n0);
+  // ליקוי 3: כישלון actDone לא נבלע – הודעה וכפתור "נסה שוב לעדכן"; ניסיון חוזר מצליח
+  failDone = 2;
+  await page.click('#sheet form[data-f=addsave] button[name=go][value=done]'); await H.settle(page, 1200);
+  const cf = await cardT(O1.id);
+  check(T + 'ליקוי 3: actDone נכשל – רשומה אחת, הכרטיס "בוצע" עם "נסה שוב לעדכן"', (await nTx()) === n0 + 1 && cf && /לא עודכן/.test(cf.t) && cf.b.includes('נסה שוב לעדכן'), cf);
+  await page.waitForTimeout(8500); await H.settle(page, 300);
+  const cf2 = await cardT(O1.id);
+  check(T + 'ליקוי 3: אחרי ניסיון אוטומטי שנכשל – הכפתור עדיין שם', cf2 && cf2.b.includes('נסה שוב לעדכן'), cf2);
+  await page.click(`#secChat [data-card="${O1.id}"] button[data-a="secActSync"]`); await H.settle(page, 800);
+  const cf3 = await cardT(O1.id), okD = calls.filter((c) => c.op === 'actDone' && c.id === O1.id && !c.failed);
+  check(T + 'ליקוי 3: "נסה שוב לעדכן" → actDone עבר (man:true), הכפתור נעלם', okD.length === 1 && okD[0].man === true && cf3 && !cf3.b.includes('נסה שוב לעדכן'), { okD, cf3 });
   check(T + 'בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
   await ctx.close();
 }
