@@ -370,6 +370,7 @@ function cardDone(c){const d=X.done[c.id]||(c.st?{st:c.st}:null);if(!d)return ''
  const det=MLK.includes(c.k)?mlDet(c,st):st==='ok'?(c.k==='fact'?'נשמר במידע על העסק.':c.k==='cal'?(c.rem?'התזכורת נקבעה – תופיע ב"מול העיניים" ותישלח התראה בזמן.':'נקבע ביומן'+(c.okD&&c.okD!==c.d?' ל-'+dShort(c.okD):'')+'.'):c.k==='route'?'הכלל נשמר ב"הכללים שלי".':c.k==='scan'?'נפתח מסך הסריקה.':c.k==='task'?'המשימה נפתחה.':c.k==='tkp'?(c.kind==='rem'?'התזכורת נקבעה – תופיע ביומן ובתזכורות.':'המשימה נפתחה במסך המשימות.'):''):st==='no'?(c.k==='fact'?'לא נשמר.':c.k==='cal'?'לא נקבע.':c.k==='tkp'?'לא נוצר דבר.':'לא נשמר כלל.'):'';
  return `<div class="card secdone" style="margin:6px 0 0;padding:8px" data-card="${esc(c.id)}" data-st="${st}"><b>${CST[st]}</b> <small class="note">${esc(cardSum(c))}</small>${det?`<small class="note" style="display:block">${esc(det)}</small>`:''}</div>`}
 function cardH(c,mid){if(c.loc)return cxCardH(c,mid);if(X.done[c.id]||c.st)return cardDone(c);
+ if(c.k==='mem')return window.__secMem?window.__secMem.cardH(c,mid):'';/* 2.12.2026 (גיטי, שלב 5): כרטיס "לזכור?" – sec-agent.js (המצב בשדה mst, לא st) */
  if(c.k==='tkp')return tpCardH(c,mid);
  if(MLK.includes(c.k))return mcCardH(c,mid);/* 29.11.2026: כרטיסי מייל (גיטי ↔ מייל). סוג לא מוכר – '' (גם בגרסה ישנה) */
  if(c.k==='route')return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${esc(c.id)}"><b>כלל ניתוב</b><p style="margin:4px 0">${esc(rtL(c))}</p><div class="secrow"><button class="chip" data-a="secRtOk" data-mid="${esc(mid||'')}" data-id="${esc(c.id)}">אשר</button><button class="chip" data-a="secRtNo" data-mid="${esc(mid||'')}" data-id="${esc(c.id)}">בטל</button></div></div>`;
@@ -2490,4 +2491,5 @@ if(typeof window.goBack==='function'){const g0=window.goBack;window.goBack=funct
  return g0.apply(this,arguments)}}
 /* כפתור החזרה בכותרת מוצג תמיד בהגדרות וב"הכללים שלי" – גם כשהמזכירה נפתחה כמסך ראשון (אז render מסתיר אותו) */
 {const v0=V.sec;if(typeof v0==='function')V.sec=function(){const r=v0.apply(this,arguments);try{if(X.set||X.mrv)Promise.resolve().then(()=>{const b=document.getElementById('bk');if(b&&cur().v==='sec'&&(X.set||X.mrv))b.style.display=''})}catch(e){}return r}}
+{const s=document.createElement('script');s.src='sec-agent.js';document.head.appendChild(s)}/* 2.12.2026 (גיטי, שלב 5): זיכרון – כרטיס "לזכור?" ו"מה גיטי זוכרת" (sec-agent.js, אחרי window.__sec) */
 })();

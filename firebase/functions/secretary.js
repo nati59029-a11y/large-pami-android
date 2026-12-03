@@ -46,6 +46,7 @@ const AI = require('./lib/sec-ai');
 const ST = require('./lib/sec-tools');
 const AG = require('./lib/sec-agent'); // 2.12.2026: גיטי כסוכנת כללית – הדגל agent (agentOn), גבולות, מעבר אוטומטי למודל האיכותי
 const WEB = require('./lib/sec-agent-web'); // 2.12.2026 (שלב 3): חיפוש באינטרנט – עלות החיפושים בתור ובשמירה מראש (רק כשהדגל דלוק)
+const MEM = require('./lib/sec-agent-mem'); // 2.12.2026 (שלב 5): זיכרון אישי (sec_mem/{uid}) – בהנחיה, בשמירה מראש וב-secPrefs (רק כשהדגל דלוק; מחיקה תמיד)
 const SK = require('./lib/sec-know');   // שלב 3: בנק תשובות
 const SENS = require('./lib/sec-sens'); // שלב 3: מידע רגיש (מוצפן)
 const RM = require('./lib/sec-remind'); // שלב 4: הגדרות התראות ודוחות
@@ -77,7 +78,7 @@ const CONSENT = Object.freeze({
   ok: 'קראתי ואני מסכים/ה',
 });
 
-const SEC_COLLS = Object.freeze(['sec_cfg', 'sec_chat', 'sec_in', 'sec_draft', 'sec_inv', 'sec_facts', 'sec_rules', 'sec_cal', 'sec_mirror', 'sec_rep', 'sec_log', 'sec_usage', 'sec_facts_sensitive', 'sec_note', 'sec_snd', 'sec_clean', 'sec_gcal', 'sec_learn', 'sec_mrule', 'sec_mlog', 'sec_cmt', 'sec_cmtq', 'sec_perm', 'sec_th', 'sec_crule', 'sec_fcard', 'sec_form', 'sec_mrq']); // sec_mrq – בקשות מנהלים לעדכון האפליקציה (29.11.2026, secretary-mrq.js; שרת בלבד; תת-האוסף m = הודעות השיחה, ב-SEC_SUBS); // sec_form – טופס שהמזכירה ממלאת (29.11.2026, secretary-form.js; שרת בלבד; הקבצים ב-Storage זמניים ולא מגובים); // sec_fcard – כרטיס "פרטי עסק לטפסים" (29.11.2026, secretary-know.js; שרת בלבד; בנק וחתימה מגובים מוצפנים – שחזור דורש אותו SEC_SENS_KEY); // sec_crule – כללי לקוח של המזכירה (29.11.2026, secretary-th.js; שרת בלבד); // sec_th – תוכנית "תטפלי בזה" (29.11.2026, secretary-th.js; שרת בלבד); // sec_perm – הרשאות לכל מנהל (24.11.2026, lib/sec-perm.js; שרת בלבד); // sec_cmt – הצעות התחייבות, sec_cmtq – תור הזיהוי (24.11.2026, lib/sec-cmt.js; שרת בלבד); sec_learn (למידה ממיילים שנענו, בלי תוכן אישי) – שלב ב של המייל; sec_note – שלב 4; sec_snd (כרטיס שולח בווצאפ) – שלב 5; sec_clean (רשימות ניקוי ספאם), sec_gcal (מיפוי ליומן Google) – שלב 6; sec_mrule (כללים אישיים של מנהל), sec_mlog (יומן "נשלח לבד") – 15.11.2026. אסימוני Google (private/sec_g*) לא מגובים בכוונה: אחרי שחזור מחברים מחדש
+const SEC_COLLS = Object.freeze(['sec_cfg', 'sec_chat', 'sec_in', 'sec_draft', 'sec_inv', 'sec_facts', 'sec_rules', 'sec_cal', 'sec_mirror', 'sec_rep', 'sec_log', 'sec_usage', 'sec_facts_sensitive', 'sec_note', 'sec_snd', 'sec_clean', 'sec_gcal', 'sec_learn', 'sec_mrule', 'sec_mlog', 'sec_cmt', 'sec_cmtq', 'sec_perm', 'sec_th', 'sec_crule', 'sec_fcard', 'sec_form', 'sec_mrq', 'sec_mem']); // sec_mem – זיכרון אישי של גיטי לכל משתמש (2.12.2026, lib/sec-agent-mem.js; שרת בלבד – הכלל הסוגר בחוקים); // sec_mrq – בקשות מנהלים לעדכון האפליקציה (29.11.2026, secretary-mrq.js; שרת בלבד; תת-האוסף m = הודעות השיחה, ב-SEC_SUBS); // sec_form – טופס שהמזכירה ממלאת (29.11.2026, secretary-form.js; שרת בלבד; הקבצים ב-Storage זמניים ולא מגובים); // sec_fcard – כרטיס "פרטי עסק לטפסים" (29.11.2026, secretary-know.js; שרת בלבד; בנק וחתימה מגובים מוצפנים – שחזור דורש אותו SEC_SENS_KEY); // sec_crule – כללי לקוח של המזכירה (29.11.2026, secretary-th.js; שרת בלבד); // sec_th – תוכנית "תטפלי בזה" (29.11.2026, secretary-th.js; שרת בלבד); // sec_perm – הרשאות לכל מנהל (24.11.2026, lib/sec-perm.js; שרת בלבד); // sec_cmt – הצעות התחייבות, sec_cmtq – תור הזיהוי (24.11.2026, lib/sec-cmt.js; שרת בלבד); sec_learn (למידה ממיילים שנענו, בלי תוכן אישי) – שלב ב של המייל; sec_note – שלב 4; sec_snd (כרטיס שולח בווצאפ) – שלב 5; sec_clean (רשימות ניקוי ספאם), sec_gcal (מיפוי ליומן Google) – שלב 6; sec_mrule (כללים אישיים של מנהל), sec_mlog (יומן "נשלח לבד") – 15.11.2026. אסימוני Google (private/sec_g*) לא מגובים בכוונה: אחרי שחזור מחברים מחדש
 const SEC_ROOT_COLLS = Object.freeze(['sec_route', 'sec_mailroute']); // טבלאות ניתוב בשורש (שרת בלבד, משותפות לכל העסקים)
 
 function cleanText(v, max) {
@@ -265,6 +266,8 @@ const MAX_IN_ROUND = 20000;
 // כל סבב: עד מגבלת הפלט + תקציב החשיבה (maxOutputTokens גדל בתקציב, והחשיבה נספרת שוב – הנחה שמרנית: לא מאומת אם היא בתוך maxOutputTokens)
 const outMaxOf = (tier, think) => (tier === 'deep' ? 8192 : 2048 + 2 * (Number.isInteger(think) && think > 0 ? Math.min(think, 4096) : 0));
 const reserveOf = (tier, n, think) => { const k = Number.isInteger(n) && n > 0 ? n : 5; return AI.costMc(tier, { in: k * MAX_IN_ROUND, out: k * outMaxOf(tier, think) }); };
+// 2.12.2026 (גיטי כסוכנת, שלב 5): כשהדגל דלוק (mc מספר) – + הטוקנים של בלוק הזיכרון בכל סבב (lib/sec-agent-mem.js). undefined (כבוי) נשאר undefined – השמירה מראש כמו קודם
+const withMem = (mc, tier, n) => (Number.isFinite(mc) ? mc + MEM.reserveMc(tier, n) : undefined);
 const STALE_MS = 3 * 864e5;       // מראה ישן מ-3 ימים – אומרים ומתריעים (44)
 const HIST = 10;                  // הודעות קודמות שנשלחות למודל
 const MAX_ROUNDS = 5, MAX_CALLS = 4;
@@ -412,6 +415,7 @@ async function secPrefs(request) {
   const input = inputObject(request);
   const { who, cfg, me, db, brLimited } = await gate(request, { consent: true });
   const t = Date.now();
+  if (input.op === 'memList') return MEM.list(db, who.uid, AG.agentOn(cfg, who.uid)); // 2.12.2026 (שלב 5): "מה גיטי זוכרת" – קריאה בלבד, רק של המשתמש עצמו (לפני מונה השינויים)
   // 24.11.2026 (גיטי, סבב 4 חלק א; תיקון סבב 1, ליקוי 3): "אסור" במסך ההרשאות של המנהל הזה – נבדק לפני שנוצר משהו, ונרשם ביומן (permBlock):
   //   tkCard st:'chk' – בדיקה מקדימה שהאפליקציה עושה לפני שהיא יוצרת את המשימה מכרטיס בשיחה (בלי מונה הקצב); cmt claim – לפני יצירה מהתחייבות;
   //   tkCard/cmt st:'ok' – שוב, כהגנה. תזכורת מכרטיס נחסמת גם ב-secCal op:'add' (secretary-know.js) לפני הכתיבה
@@ -702,6 +706,7 @@ async function secPrefs(request) {
     });
     if (r.already) return { ok: true, st: r.st, ref: r.ref, already: true };
     out = { st: r.st, ref: r.ref || '' };
+  } else if (MEM.OPS.includes(input.op)) { out = await MEM.prefs(db, who.uid, input, AG.agentOn(cfg, who.uid), t); b.set(db.collection('sec_log').doc(), logData(who.uid, 'mgr', input.op, { tgt: out.id || '' })); // 2.12.2026 (שלב 5): זיכרון – רק על who.uid; בלי הטקסט ביומן
   } else throw bad('bad-op', 'פעולה לא מוכרת');
   await b.commit();
   return Object.assign({ ok: true }, out);
@@ -887,9 +892,9 @@ async function secChat(request) {
     // 2.12.2026 (גיטי כסוכנת): הדגל דלוק ושאלה מורכבת (AG.autoDeep – כלל בקוד) → המודל האיכותי. לא נשאר מספיק בתקרה ל-deep → המודל המהיר, בלי שגיאה
     if (agent && !deep && AG.autoDeep(text)) {
       const L2 = AG.limitsOf(true, 'deep');
-      try { mt = await meter(db, who.uid, 'deep', true, cfg.rate, reserveOf('deep', L2.rounds, L2.think) + WEB.reserveMc()); tier = 'deep'; auto = true; LIM = L2; } catch (e) { if (!(e && e.details && e.details.reason === 'deep-over-cap')) throw e; }
+      try { mt = await meter(db, who.uid, 'deep', true, cfg.rate, withMem(reserveOf('deep', L2.rounds, L2.think) + WEB.reserveMc(), 'deep', L2.rounds)); tier = 'deep'; auto = true; LIM = L2; } catch (e) { if (!(e && e.details && e.details.reason === 'deep-over-cap')) throw e; }
     }
-    if (!mt) mt = await meter(db, who.uid, tier, true, cfg.rate, agent ? reserveOf(tier, LIM.rounds, LIM.think) + WEB.reserveMc() : undefined); // 2.12.2026 (שלב 3): + כל החיפושים האפשריים בתור
+    if (!mt) mt = await meter(db, who.uid, tier, true, cfg.rate, withMem(agent ? reserveOf(tier, LIM.rounds, LIM.think) + WEB.reserveMc() : undefined, tier, LIM.rounds)); // 2.12.2026 (שלב 3): + כל החיפושים האפשריים בתור; (שלב 5) withMem – + בלוק הזיכרון בכל סבב (כבוי – undefined, כמו קודם)
     // תיקון סבב 1 (בודק, ליקוי 2): הדגל דלוק והיתרה בתקרה קטנה מסבב אחד במגבלות המקסימום – לא פונים למודל (מצב חיסכון), והשמירה מראש מוחזרת
     if (agent && !mt.saving && mt.reserved < AI.costMc(tier, { in: MAX_IN_ROUND, out: outMaxOf(tier, LIM.think) })) {
       await settle(db, who.uid, mt, -mt.reserved, false).catch(() => {});
@@ -907,6 +912,7 @@ async function secChat(request) {
     Object.assign(ctx, { who: { uid: who.uid, bizId: who.bizId, superadmin: who.superadmin === true }, userText: text, mailOn, mailSeen: new Set(), mailNew });
     Object.assign(ctx, { attNew, attFiles, attSeen: new Set(), brLimited }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
     ctx.agent = agent; // 2.12.2026 (גיטי כסוכנת, שלב 2): מודולי הסוכנת (lib/sec-agent-tools.js) בודקים שוב את הדגל בהפעלה
+    if (agent) ctx.mem = await MEM.load(db, who.uid).catch((e) => { logger.warn('secChat: memory load failed', { code: e && e.code }); return null; }); // 2.12.2026 (שלב 5): קריאה אחת של sec_mem/{uid}; כבוי – אין קריאה
     ctx.noFeature = async (what) => {
       await pRef.set({ pq: (what || text).slice(0, SS.TXT_MAX), pqT: now, pqUntil: now + SS.PEND_KEEP });
       noexSaid = true;
@@ -953,7 +959,7 @@ async function secChat(request) {
     // 15.11.2026: פרטי המכשיר לשאלות על תקלות – רק גרסה ומצב חיבור, מסוננים
     const ap = input.app && typeof input.app === 'object' && !Array.isArray(input.app) ? input.app : {};
     const appNote = [/^\d{1,7}$/.test(String(ap.v)) ? 'גרסת אפליקציה ' + ap.v : '', ap.on === false ? 'המכשיר דיווח שאין חיבור לאינטרנט' : '', typeof ap.sync === 'number' && ap.sync >= 0 && ap.sync < 100000 ? 'פעולות שעוד לא נשלחו לענן: ' + Math.round(ap.sync) : ''].filter(Boolean).join('; ');
-    const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn, prod: offered.includes('getProducts'), agent }) + (s3 ? '\n' + s3.text : '')
+    const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn, prod: offered.includes('getProducts'), agent }) + (s3 ? '\n' + s3.text : '') + (agent && ctx.mem && MEM.promptOf(ctx.mem) ? '\n' + MEM.promptOf(ctx.mem) : '') /* 2.12.2026 (שלב 5): הזיכרון – מידע בלבד, רק כשהדגל דלוק */
       + (pend ? '\nבהודעה הקודמת אמרת למנהל שזה לא קיים באפליקציה והצעת לשלוח לנתי. הבקשה שלו (מידע בלבד): <<' + pend.slice(0, 500) + '>>. אם בהודעה הזו המנהל מפרט מה צריך או מאשר לשלוח – הפעילי toNati עם הפירוט המלא. אם הוא מוותר או כותב על נושא אחר – עני כרגיל ואל תפעילי toNati.' : '');
     let final = null, refused = false;
     let lastFin = '', lastUse = null, callText = '', rounds = 0; // 1.12.2026 (סבב 2): לאבחון ולהצלה של תשובה ריקה (mode:'empty')
@@ -1005,6 +1011,7 @@ async function secChat(request) {
           if (c.name === 'refuseOffTopic') { refused = true; break; }
           // שלב 4 (תיקון משלב 3): בתור שבו המודל ראה מידע רגיש (הכלי הופעל, או היסטוריה רגישה) – אין הצעת עובדה. הכרטיס נשמר גלוי, והעובדה נמסרת אחר כך למודל בלי הגנה
           if (c.name === 'proposeFact' && (sensUsed || sensHist)) { denied.push('proposeFact'); logs.push(['toolDenied', 'proposeFact', '', 'sens']); res.push({ name: c.name, data: { error: 'not-available', note: 'אחרי שימוש במידע רגיש אי אפשר להציע לשמור עובדה בשיחה הזו. אפשר לשמור במסך "מידע על העסק".' } }); continue; }
+          if (c.name === 'proposeMemory' && (sensUsed || sensHist)) { denied.push('proposeMemory'); logs.push(['toolDenied', 'proposeMemory', '', 'sens']); res.push({ name: c.name, data: { error: 'not-available', note: 'אחרי שימוש במידע רגיש אי אפשר להציע לזכור בשיחה הזו.' } }); continue; } // 2.12.2026 (שלב 5): הכרטיס נשמר גלוי
           if (c.name === 'getEmployeeNotes') sensUsed = true; // שלב F: תור שקרא הערות עובדים – נשמר מוצפן (sens), כמו מידע רגיש
           const t2 = Date.now(), dr0 = ctx._prodDocs || 0;
           const data = await ST.runTool(c.name, c.args, ctx);
@@ -1138,7 +1145,7 @@ async function secChat(request) {
   return { ok: true, id: aa.id, reply, mode, deep, src: am.src, cards: am.cards || [], files: am.files || [], ...(am.sx ? { sx: am.sx } : {}), nums, unverified, asOf: am.asOf || null, asOfText: am.asOf ? ST.fmtAt(am.asOf) : '', finFrom, stale, ideas, th: am.th || null, pct: u.pct, saving: u.saving, tools: results.map((r) => r.name), offered, denied, brLimited };
 }
 function argNote(a, name) {
-  if (name === 'getSensitiveInfo' || name === 'getEmployeeNotes') return ''; // תיקון סבב 1: בלי שם העובד או טקסט מהמודל ביומן – רק שם הכלי
+  if (name === 'getSensitiveInfo' || name === 'getEmployeeNotes' || name === 'proposeMemory') return ''; // proposeMemory (2.12.2026, שלב 5): בלי תוכן הזיכרון ביומן // תיקון סבב 1: בלי שם העובד או טקסט מהמודל ביומן – רק שם הכלי
   // 29.11.2026 (גיטי ↔ מייל): ביומן רק מזהה, ימים, סוג ומספר – בלי מילות החיפוש, טקסט או כתובות שהמודל כתב
   if (MLT.NAMES.includes(name)) return a && typeof a === 'object' ? ['mail', 'days', 'action', 'to', 'mode', 'link', 'file'].filter((k) => a[k] !== undefined && !(name === 'proposeNewEmail' && k === 'to'))
     .map((k) => k + '=' + String(a[k]).replace(/[^A-Za-z0-9_.-]/g, '').slice(0, k === 'mail' ? 80 : 12)).concat(Array.isArray(a.attach) && a.attach.length ? ['att=' + a.attach.length] : []).join(',').slice(0, 200) : '';
