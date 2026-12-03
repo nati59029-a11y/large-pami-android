@@ -3,7 +3,8 @@
 //  - עובד, "גיטי לעובדים" כבויה (not-manager): אין כפתור ואין מסך; secState נקרא פעם אחת בלבד (ואז נשמר "כבוי" במכשיר ל-12 שעות).
 //  - מנהל עם stf: מתג "גיטי לעובדים" בהגדרות → stfOn; ניצול → stfUse, טבלה בלי תוכן. מנהל בלי stf – אין כרטיס.
 //  - בדיקת עשן (לקח 3.11): בלי שגיאות JS ויש תוכן, אצל עובד ואצל מנהל; RTL ובלי גלילה לרוחב. צילום אחד לכל מסך (רק אם ניתנה תיקייה).
-// שימוש: node sec-agent-staff-ui.js <www-dir> [shots-dir]
+// חלק ב': כרטיס פעולה (k:'act') בצ'אט של עובד – כרטיס רגיל, "פתח את המסך" → actDone על ההודעה שלו; העובד לא קורא ל-actQ / actClaim. רוחב: ארגומנט שלישי (ברירת מחדל 360).
+// שימוש: node sec-agent-staff-ui.js <www-dir> [shots-dir] [width]
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -16,9 +17,10 @@ const NT = { wd: 0, wh: 8, md: 0, mh: 8, dg: false, dh: 8, q: { on: false, f: '2
 const CONSENT = { ver: 'sec-staff-2026-12-v1', title: 'לפני שמתחילים לעבוד עם גיטי', items: ['פריט א', 'מנהל העסק לא רואה את תוכן השיחות שלך'], ok: 'קראתי ואני מסכים/ה' };
 const errBody = (status, message, reason) => JSON.stringify({ error: { status, message, details: { reason } } });
 
-async function base(browser, www, who, isMgr, route) {
-  const cfg = { mode: 'new', users: { [who]: BIZ }, sa: {}, biz: { [BIZ]: { dataRoot: 'b', features: FEAT, name: 'עסק בדיקה' } },
-    admins: isMgr ? { [`b/${BIZ}/|${who}`]: 1 } : {}, staff: { [`b/${BIZ}/|${who}`]: 1 }, ctx: { hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } } };
+let W = 360;
+async function base(browser, www, who, isMgr, route, feat) {
+  const cfg = { mode: 'new', users: { [who]: BIZ }, sa: {}, biz: { [BIZ]: { dataRoot: 'b', features: feat || FEAT, name: 'עסק בדיקה' } },
+    admins: isMgr ? { [`b/${BIZ}/|${who}`]: 1 } : {}, staff: { [`b/${BIZ}/|${who}`]: 1 }, ctx: { hasTouch: true, isMobile: true, viewport: { width: W, height: 740 } } };
   const { ctx, page } = await H.newPage(browser, www, cfg, [], who);
   await ctx.route(/:5001\/.*/, async (r) => {
     const n = new URL(r.request().url()).pathname.split('/').pop();
@@ -56,7 +58,7 @@ async function staffOn(browser, www, shots) {
   await page.click('#secfabw'); await H.settle(page, 800);
   const ct = await page.evaluate(() => { const f = document.querySelector('[data-f="gstfConsF"]'); return f ? f.innerText : ''; });
   check('[עובד] מסך הסכמה עם הנוסח מהשרת', /לפני שמתחילים לעבוד עם גיטי/.test(ct) && /לא רואה את תוכן השיחות/.test(ct), ct.slice(0, 120));
-  if (shots) await page.screenshot({ path: path.join(shots, 'sec-staff-consent-360.png') });
+  if (shots) await page.screenshot({ path: path.join(shots, 'sec-staff-consent-' + W + '.png') });
   await page.check('[data-f="gstfConsF"] input[name=ok]'); await page.click('[data-f="gstfConsF"] button'); await H.settle(page, 1200);
   const cs = calls.find((c) => c.n === 'secConsent');
   check('[עובד] secConsent עם הנוסח של עובדים', cs && cs.ver === CONSENT.ver && cs.ok === true, cs);
@@ -68,7 +70,7 @@ async function staffOn(browser, www, shots) {
   check('[עובד] השאלה והתשובה מוצגות', msgs.length === 2 && /u:מה בירת/.test(msgs[0]) && /a:.*ירושלים/.test(msgs[1]), msgs);
   check('[עובד] בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
   check('[עובד] RTL ובלי גלילה לרוחב', await noHScroll(page));
-  if (shots) await page.screenshot({ path: path.join(shots, 'sec-staff-chat-360.png') });
+  if (shots) await page.screenshot({ path: path.join(shots, 'sec-staff-chat-' + W + '.png') });
   await ctx.close();
 }
 
@@ -85,7 +87,7 @@ async function staffOff(browser, www, shots) {
   check('[עובד, כבוי] secState נקרא פעם אחת בלבד (ואז "כבוי" נשמר במכשיר)', calls.filter((n) => n === 'secState').length === 1, calls.filter((n) => /^sec/.test(n)));
   check('[עובד, כבוי] אין קריאה אחרת לגיטי', !calls.some((n) => ['secChat', 'secChatLoad', 'secConsent', 'secPrefs'].includes(n)));
   check('[עובד, כבוי] בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
-  if (shots) await page.screenshot({ path: path.join(shots, 'sec-staff-off-360.png') });
+  if (shots) await page.screenshot({ path: path.join(shots, 'sec-staff-off-' + W + '.png') });
   await ctx.close();
 }
 
@@ -123,19 +125,51 @@ async function manager(browser, www, shots, withStf) {
     const rows = await page.evaluate(() => [...document.querySelectorAll('#gstfSet .secli')].map((x) => x.innerText.replace(/\s+/g, ' ')));
     check(L + 'ניצול: שם, הודעות ועלות לכל עובד', rows.length === 2 && /רחל/.test(rows[0]) && /12/.test(rows[0]) && /\$2\.50/.test(rows[0]), rows);
     check(L + 'stfUse נשלח בלי פרמטרים נוספים', calls.some((c) => c.op === 'stfUse' && Object.keys(c).length === 1));
-    if (shots) { await page.evaluate(() => document.getElementById('gstfSet').scrollIntoView({ block: 'start' })); await H.settle(page, 200); await page.screenshot({ path: path.join(shots, 'sec-staff-mgr-set-360.png') }); }
+    if (shots) { await page.evaluate(() => document.getElementById('gstfSet').scrollIntoView({ block: 'start' })); await H.settle(page, 200); await page.screenshot({ path: path.join(shots, 'sec-staff-mgr-set-' + W + '.png') }); }
     check(L + 'RTL ובלי גלילה לרוחב', await noHScroll(page));
   }
   check(L + 'בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
   await ctx.close();
 }
 
+async function staffAct(browser, www, shots) {
+  const calls = [];
+  const CID = 'ac0123456789abcdef';
+  const { ctx, page } = await base(browser, www, 'w', false, (n, data, ok) => {
+    calls.push(Object.assign({ n }, data));
+    if (n === 'secState') return ok({ ok: true, staff: true, bizId: BIZ, consented: true, consentVer: CONSENT.ver, name: 'גיטי', rate: 30 });
+    if (n === 'secChatLoad') return ok({ ok: true, msgs: [], more: false });
+    if (n === 'secChat') return ok({ ok: true, id: 'a1', reply: 'הכנתי כרטיס.', mode: 'ok', src: [], cards: [{ k: 'act', id: CID, a: 'open', f: { scr: 'ocList' } }], files: [], pct: 0, saving: false });
+    if (n === 'secPrefs' && data.op === 'actDone') return ok({ ok: true, id: CID, st: 'ok', auto: false });
+    if (n === 'secPrefs' && data.op === 'jobList') return ok({ ok: true, on: true, items: [], active: 0, max: 2 });
+    return undefined;
+  }, Object.assign({}, FEAT, { orders: true }));
+  const L = '[עובד, כרטיס פעולה] ';
+  await page.evaluate(() => { if (typeof rerender === 'function') rerender(); }); await H.settle(page, 800);
+  await page.click('#secfabw'); await H.settle(page, 800);
+  await page.fill('#gstfForm textarea', 'תפתחי לי את רשימת הלקוחות'); await page.click('#gstfForm button'); await H.settle(page, 1200);
+  const card = await page.evaluate((id) => { const c = document.querySelector('#secChat [data-card="' + id + '"]'); return c ? { t: c.innerText, b: [...c.querySelectorAll('button')].map((x) => x.innerText + (x.disabled ? '(disabled)' : '')) } : null; }, CID);
+  check(L + 'כרטיס רגיל מוצג בצ\'אט', !!card && /פתיחת מסך/.test(card.t) && /לקוחות/.test(card.t) && !/נרשם לבד/.test(card.t), card);
+  check(L + 'כפתורים "פתח את המסך" ו"בטל"', !!card && card.b.includes('פתח את המסך') && card.b.includes('בטל'), card && card.b);
+  check(L + 'RTL ובלי גלילה לרוחב', await noHScroll(page));
+  if (shots) await page.screenshot({ path: path.join(shots, 'sec-staff-act-' + W + '.png') });
+  await page.click('#secChat [data-card="' + CID + '"] [data-a="secActGo"]'); await H.settle(page, 1500);
+  const d = calls.find((c) => c.n === 'secPrefs' && c.op === 'actDone');
+  check(L + 'actDone נשלח על ההודעה והכרטיס שלו', !!d && d.mid === 'a1' && d.id === CID, d);
+  check(L + 'אין קריאה לתור (actQ / actClaim / actAuto)', !calls.some((c) => c.n === 'secPrefs' && ['actQ', 'actClaim', 'actAuto', 'actFin', 'actMan'].includes(c.op)), calls.filter((c) => c.n === 'secPrefs').map((c) => c.op));
+  check(L + 'בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
+  await ctx.close();
+}
+
 (async () => {
-  const [www, shots] = process.argv.slice(2);
+  const [www, shots, w] = process.argv.slice(2);
+  if (Number(w) > 0) W = Number(w);
+  console.log('רוחב ' + W);
   if (shots) fs.mkdirSync(shots, { recursive: true });
   const browser = await H.launch();
   await staffOn(browser, www, shots);
   await staffOff(browser, www, shots);
+  await staffAct(browser, www, shots);
   await manager(browser, www, shots, true);
   await manager(browser, www, null, false);
   await browser.close();
