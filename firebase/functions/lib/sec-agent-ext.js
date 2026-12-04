@@ -32,6 +32,8 @@ const RES = { draft: 30000 };
 const CLAIM_MS = 3 * 60e3;      // תפיסה (xp) שלא שוחררה – פגה אחרי 3 דקות
 const PASS = 'passToManager';
 const PASS_TXT = 'PASS';        // בסבב האחרון (בלי כלים) – תשובה שהיא רק המילה הזו = העברה למנהל
+// סבב 2: גם PASS. / pass / "PASS" / PASS – דיווח – העברה למנהל (לא נשלח לעובד כטקסט)
+const isPass = (t) => typeof t === 'string' && /^[\s"'`*_.:()\[\]\-–—]*pass(?![a-z])/i.test(t);
 const OUT_MAX = 1500;           // הנחה 1
 const DUP_MS = 10 * 60e3;       // אותה הודעה מאותו שולח בתוך 10 דקות – לא עונים שוב (לולאת "לא זמין")
 const NOTE = 'שיחות בווצאפ ובמייל של העסק נראות למנהל. התשובה נשמרת גם בשיחה שלך עם גיטי באפליקציה.';
@@ -183,7 +185,7 @@ async function answer(db, m, o) {
       usage.in += Number(u.in) || 0; usage.out += Number(u.out) || 0;
       const cs = Array.isArray(r && r.calls) ? r.calls : [];
       if (cs.some((c) => c && c.name === PASS)) { why = 'pass'; break; } // תיקון סבב 1: גיטי מעבירה למנהל – הזרימה הקיימת (שאר הקריאות באותו סבב לא מבוצעות)
-      if (!cs.length || last) { final = r && typeof r.text === 'string' ? r.text : ''; if (final.trim() === PASS_TXT) { final = null; why = 'pass'; } break; }
+      if (!cs.length || last) { final = r && typeof r.text === 'string' ? r.text : ''; if (isPass(final)) { final = null; why = 'pass'; } break; }
       const take = cs.slice(0, LIM.calls - calls);
       calls += take.length;
       turns.push({ role: 'call', calls: take });
@@ -227,4 +229,4 @@ async function answer(db, m, o) {
   return { handled: true, kind: 'ext', sent: true, att: false };
 }
 
-module.exports = { EXT, LIM, BUDGET, RES, PASS, PASS_TXT, CLAIM_MS, OUT_MAX, DUP_MS, NOTE, MONEY, MONEY_F, PROMPT_EXT, eligible, toolsExt, outExt, scrub, moneyArgs, runExt, declsExt, answer };
+module.exports = { EXT, LIM, BUDGET, RES, PASS, PASS_TXT, isPass, CLAIM_MS, OUT_MAX, DUP_MS, NOTE, MONEY, MONEY_F, PROMPT_EXT, eligible, toolsExt, outExt, scrub, moneyArgs, runExt, declsExt, answer };

@@ -73,6 +73,8 @@ describe('ניקוי כסף מתוצאות הכלים', () => {
     assert.deepEqual(d.map((x) => x.name), EXT.toolsExt(s).concat([EXT.PASS]), 'תיקון סבב 1: תמיד גם passToManager (בסוף)');
     assert.ok(!EXT.EXT.includes(EXT.PASS), 'passToManager אינו כלי שמבוצע');
     assert.ok(EXT.PROMPT_EXT.includes(EXT.PASS) && EXT.PROMPT_EXT.includes('דיווח'), 'ההנחיה: דיווח / בקשה / פעולה – למנהל');
+    for (const t of ['PASS', ' PASS ', 'PASS.', 'pass', '"PASS"', 'PASS – דיווח', '**Pass**']) assert.ok(EXT.isPass(t), 'סבב 2: העברה – ' + t);
+    for (const t of ['המשמרת שלך מחר', 'passport', 'שלום pass', '', null]) assert.ok(!EXT.isPass(t), 'סבב 2: לא העברה – ' + t);
   });
 });
 
