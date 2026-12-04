@@ -33,8 +33,12 @@ describe('מסנן יציאה (outExt)', () => {
   it('חוסם כסף, קישורים, טלפון, מייל ותווי בקרה', () => {
     for (const t of ['5,000 ₪', 'עלות 20 ש"ח', '20 ש״ח', '30 NIS', 'מאה שקל', '$5', '5€', 'https://a.example', 'www.x.co', 'bit.ly/abc', 'a@b.example', '050-1234567', '0501234567', '+972 50 123 4567', '03-1234567', 'abc\u0007', 'x‮y']) assert.equal(EXT.outExt('תשובה ' + t), '', t);
   });
+  it('תיקון סבב 1: מילת כסף ליד מספר – נחסם (מחיר: 35.90, השכר שלך 6000, סה"כ 120, 6000 שכר)', () => {
+    for (const t of ['מחיר: 35.90', 'השכר שלך 6000', 'המשכורת החודש 5200', 'סה"כ 120', 'סך הכול 4 3', 'הרווח היה 10%', 'עלות המשלוח 15', '6000 שכר']) assert.equal(EXT.outExt(t), '', t);
+  });
   it('מאפשר תאריכים, מספרי הזמנה, כמויות ושעות; מקצר ל-1500', () => {
     for (const t of ['ההזמנה 1234 נמסרה ב-2026-12-04', 'ב-04.12.2026 יש לך משמרת 08:00–14:00', 'נשארו 12 יחידות', 'אין לי גישה לשכר – כדאי לפנות למנהל.', 'שורה\nשנייה']) assert.equal(EXT.outExt(t), t, t);
+    for (const t of ['יש לך 3 משמרות השבוע', 'ההזמנה 17 מוכנה לאיסוף']) assert.equal(EXT.outExt(t), t, t);
     const long = 'א'.repeat(2000);
     assert.equal(EXT.outExt(long).length, EXT.OUT_MAX); assert.equal(EXT.outExt(''), ''); assert.equal(EXT.outExt(null), '');
   });
@@ -66,7 +70,9 @@ describe('ניקוי כסף מתוצאות הכלים', () => {
     const q = d.find((x) => x.name === 'queryData');
     assert.deepEqual(q.parameters.properties.dataset.enum, s.ds);
     assert.ok(!/total:|price:|paid:/.test(q.description));
-    assert.deepEqual(d.map((x) => x.name), EXT.toolsExt(s));
+    assert.deepEqual(d.map((x) => x.name), EXT.toolsExt(s).concat([EXT.PASS]), 'תיקון סבב 1: תמיד גם passToManager (בסוף)');
+    assert.ok(!EXT.EXT.includes(EXT.PASS), 'passToManager אינו כלי שמבוצע');
+    assert.ok(EXT.PROMPT_EXT.includes(EXT.PASS) && EXT.PROMPT_EXT.includes('דיווח'), 'ההנחיה: דיווח / בקשה / פעולה – למנהל');
   });
 });
 

@@ -32,7 +32,7 @@ const inA = (fn) => T.runInBiz({ bizId: A, prefix: 'b/' + A + '/', biz: { bizId:
 let CLS = null, XM = null, XN = 0; const CALLS = [];
 async function ai(o) {
   const head = o.system.split('\n')[0];
-  CALLS.push({ head, system: o.system, tools: (o.tools || []).map((t) => t.name), turns: JSON.parse(JSON.stringify(o.turns)), noCalls: !!o.noCalls });
+  CALLS.push({ head, system: o.system, tools: (o.tools || []).map((t) => t.name), turns: JSON.parse(JSON.stringify(o.turns)), noCalls: !!o.noCalls, timeoutMs: o.timeoutMs });
   if (head === 'SEC-CHAT-V1 STAFF') return CLS ? CLS(o) : { calls: [{ name: 'staffReply', args: { kind: 'ask' } }] };
   if (head === 'SEC-CHAT-V1 EXT') return XM ? XM(o, XN++) : { text: 'שלום, הנה התשובה.' };
   if (head === 'SEC-CHAT-V1 WA-IN' || head === 'SEC-CHAT-V1 MAIL-IN') return { calls: [{ name: 'prepareReplyDraft', args: { text: 'תודה, נחזור אליך.', cls: 'other' } }] };
@@ -256,6 +256,14 @@ describe('קריטריון 6: "עצור הכל", מכסה, כפילות, קצב'
     await inA(() => WA.workIn(a.id, { ai, send, push: async () => {}, token: 'tok', now: Date.now() }));
     assert.equal(SENT.length, 1, 'פעם אחת להודעה');
   });
+  it('תיקון סבב 1: שתי הודעות זהות שמעובדות במקביל – שליחה אחת (תפיסה בטרנזקציה לפני השליחה)', async () => {
+    CLS = ASK;
+    const [a, b] = await Promise.all([wa(E1_WA, 'מה המשימות שלי?'), wa(E1_WA, 'מה המשימות שלי?')]);
+    assert.equal(SENT.length, 1, JSON.stringify([a.r, b.r]));
+    assert.equal([a, b].filter((x) => x.r.staff === 'ext').length, 1);
+    const st = (await coll(`b/${A}/sec_stq`))[0];
+    assert.ok(st.xh && st.xp === undefined && st.xpt === undefined, 'התפיסה שוחררה אחרי השליחה');
+  });
   it('ההודעה ה-31 בשעה (אותו מונה כמו באפליקציה) – אין מודל חיצוני, הזרימה הקיימת', async () => {
     const now = Date.now();
     await put(`b/${A}/sec_cfg/use`, { r: { [E1]: { h: SEC.hourKey(now), n: 30, d: SEC.dayKey(now), dn: 30 } } });
@@ -300,6 +308,30 @@ describe('קריטריון 7 + 10: מייל', () => {
     const L = await coll(`b/${A}/sec_chat/${E1}/m`);
     assert.deepEqual(L.map((m) => m.ch), ['mail', 'mail']);
   });
+  it('תיקון סבב 1: מועד הסיום של המייל (dl) – גיטי נעצרת בזמן, ונוצרת טיוטה רגילה למנהל', async () => {
+    await connect();
+    await put(`b/${A}/sec_cfg/mail_rep`, { cap: 10 });
+    const t0 = GC.MW_T.ai, r0 = EXT.RES.draft;
+    GC.MW_T.ai = 15000; EXT.RES.draft = 6000; // נשארים עד 9 שניות לגיטי, ו-6 לטיוטה
+    try {
+      CLS = ASK;
+      XM = async (o, n) => { await new Promise((res) => setTimeout(res, 4000)); return n === 0 ? { calls: [{ name: 'queryData', args: { dataset: 'tasks' } }] } : { text: 'לא אמור להישלח.' }; };
+      const x = await mail({ from: E1_MAIL, subject: 'איטי', text: 'מה המשימות שלי?' });
+      const r = await inA(() => GC.mailWork(A, x.id, { ai, now: Date.now() }));
+      assert.equal(extCalls().length, 1, 'סבב שני לא התחיל – לא נשאר זמן');
+      assert.ok(extCalls()[0].timeoutMs <= 7000, 'זמן הקריאה מוגבל לפי dl: ' + extCalls()[0].timeoutMs);
+      assert.equal(GO.state.sent.length, 0); assert.notEqual(r.aw, 'err', JSON.stringify(r));
+      assert.equal(r.staff, undefined);
+      const d = await get(`b/${A}/sec_draft/${x.id}`);
+      assert.ok(d, 'טיוטה רגילה למנהל: ' + JSON.stringify(r));
+      assert.equal((await coll(`b/${A}/sec_log`)).find((l) => l.act === 'extNo').note, 'time');
+      // בלי זמן בכלל – יציאה לפני המונה ולפני המודל
+      GC.MW_T.ai = 7000; CALLS.length = 0; XN = 0;
+      const y = await mail({ from: E1_MAIL, subject: 'בלי זמן', text: 'ומה מחר?' });
+      await inA(() => GC.mailWork(A, y.id, { ai, now: Date.now() }));
+      assert.equal(extCalls().length, 0); assert.ok(await get(`b/${A}/sec_draft/${y.id}`), 'טיוטה רגילה');
+    } finally { GC.MW_T.ai = t0; EXT.RES.draft = r0; }
+  });
   for (const [name, o] of [['auth שקרי', { noAuth: true }], ['מענה אוטומטי', { headers: [{ name: 'Auto-Submitted', value: 'auto-replied' }] }], ['רשימת תפוצה', { headers: [{ name: 'List-Unsubscribe', value: '<mailto:u@x.example>' }] }]]) {
     it(name + ' – לא מטופל בערוץ החיצוני', async () => {
       await connect();
@@ -333,6 +365,22 @@ describe('קריטריון 8: שום דבר לא נבלע', () => {
     assert.equal(l.r.draft, l.id); assert.equal((await get(`b/${A}/sec_draft/${l.id}`)).st, 'pend');
     assert.equal(extCalls().length, 0);
   });
+  it('תיקון סבב 1: הסיווג טעה (ask) על דיווח – גיטי קוראת ל-passToManager: טיוטה למנהל, בלי שליחה לעובד ובלי עותק בשיחה', async () => {
+    CLS = ASK;
+    XM = () => ({ calls: [{ name: 'passToManager', args: { why: 'report' } }, { name: 'queryData', args: { dataset: 'tasks' } }], usage: { in: 500, out: 20 } });
+    const { r, id } = await wa(E1_WA, 'אני מאחר היום, מתי המשמרת שלי?');
+    assert.equal(extCalls().length, 1, 'סבב אחד – בלי להריץ את שאר הקריאות'); assert.ok(extCalls()[0].tools.includes('passToManager'));
+    assert.equal(SENT.length, 0); assert.equal(r.draft, id); assert.equal((await get(`b/${A}/sec_draft/${id}`)).st, 'pend');
+    assert.equal((await coll(`b/${A}/sec_chat/${E1}/m`)).length, 0);
+    assert.equal((await coll(`b/${A}/sec_log`)).find((l) => l.act === 'extNo').note, 'pass');
+    const su = await get(`b/${A}/sec_usage/${SEC.dayKey(Date.now()).slice(0, 7)}`);
+    assert.ok(su.st[E1].mc > 0, 'העלות של הסבב נספרת גם כשמעבירים');
+  });
+  it('תיקון סבב 1: תשובה שהיא רק PASS (בלי כלים) – גם העברה למנהל', async () => {
+    CLS = ASK; XM = () => ({ text: ' PASS ' });
+    const { r, id } = await wa(E1_WA, 'אני חולה היום');
+    assert.equal(SENT.length, 0); assert.equal(r.draft, id);
+  });
   it('תקלה במודל החיצוני – הזרימה הקיימת, והשמירה מראש מוחזרת', async () => {
     CLS = ASK; XM = () => { throw Object.assign(new Error('timeout'), { code: 'deadline-exceeded' }); };
     const { r, id } = await wa(E1_WA, 'מה המשימות שלי?');
@@ -359,6 +407,15 @@ describe('קריטריון 9: עלות, יומן והקשר', () => {
     const logs = await coll(`b/${A}/sec_log`);
     assert.ok(!JSON.stringify(logs).includes('קרפיון') && !JSON.stringify(logs).includes('הנה התשובה'), 'ביומן – סוג ותוצאה בלבד');
     assert.ok(logs.some((l) => l.act === 'staff' && l.note === 'ext:sent'));
+  });
+  it('תיקון סבב 1: הסבב הראשון הצליח עם כלי והשני נכשל – הניצול לעובד נרשם (sec_usage.st.<uid>), כמו העלות לעסק', async () => {
+    CLS = ASK;
+    XM = (o, n) => { if (n === 0) return { calls: [{ name: 'queryData', args: { dataset: 'tasks' } }], usage: { in: 1000, out: 200 } }; throw Object.assign(new Error('boom'), { code: 'unavailable' }); };
+    const { r, id } = await wa(E1_WA, 'מה המשימות שלי?');
+    assert.equal(r.draft, id); assert.equal(SENT.length, 0);
+    const su = await get(`b/${A}/sec_usage/${SEC.dayKey(Date.now()).slice(0, 7)}`);
+    assert.ok(su && su.st[E1].mc > 0, JSON.stringify(su)); assert.equal(su.st[E1].n, 1);
+    assert.equal(su.st[E1].mc, (await get(`b/${A}/sec_cfg/use`)).mc, 'אותה עלות כמו במונה של העסק');
   });
   it('תקרת עלות מלאה – בלי מודל חיצוני, הזרימה הקיימת', async () => {
     await put(`b/${A}/sec_cfg/cap`, { capCents: 0 });

@@ -232,7 +232,7 @@ async function run(db, m, o) {
   // שלב 9: שאלה של העובד – תשובה לבד, רק קריאה ורק מה שמותר לו (lib/sec-agent-ext.js). כל יציאה מוקדמת / כשל – הזרימה הקיימת
   if (p.kind === 'ask') {
     if (!el) return { pass: true };
-    const xr = await EXT().answer(db, m, { now, ai: o.ai, say, key, st, el, text, biz: scope.biz, bizId: scope.bizId || '', log: (act, note) => db.collection('sec_log').doc().set(slog(act, m, note)) })
+    const xr = await EXT().answer(db, m, { now, ai: o.ai, say, key, st, el, text, biz: scope.biz, bizId: scope.bizId || '', dl: o.dl, log: (act, note) => db.collection('sec_log').doc().set(slog(act, m, note)) })
       .catch((e) => { logger.warn('secretary-staff: ext failed', { code: e && e.code }); return null; });
     return xr || { pass: true };
   }

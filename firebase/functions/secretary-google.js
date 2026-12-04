@@ -1579,7 +1579,7 @@ async function staffMail(db, id, x, now, o) {
   const text = ((x.subj ? 'נושא: ' + x.subj + '\n' : '') + String(x.text || '')).trim();
   return require('./secretary-staff')._core.run(db, { ch: 'mail', addr: G.addrOf(x.from), who, text, name: x.name || '', inId: id, box: x.box, thr: x.thr || '', mid: x.mid || '', subj: x.subj || '',
     imgs: x.invD ? () => mailImgs(db, x) : null, ext: x.auth === true && x.hum === true && !x.susI && x.st !== 'sus' }, // ext – שלב 9 (4.12.2026): רק מייל מאומת מאדם, לא חשוד. invD יורד רק אם הצילומים צורפו בפועל (att) – אחרת לתור החשבוניות (סבב 2, IMG_MAX)
-  { now, ai: o.ai, push: o.push, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
+  { now, ai: o.ai, push: o.push, dl: o.dl, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) }); // dl – תיקון סבב 1 (שלב 9): גיטי לעובד לא עוברת את מועד הסיום של mailWork
 }
 
 // בקשות מנהלים, שלב 2: תשובה בשרשור של שיחת בירור. השולח נבדק שוב עכשיו (אותו מנהל, אותו עסק; מנהל שהושבת – לא), ורק אז onMsg.
@@ -1656,7 +1656,7 @@ async function mailWorkIn(id, o) {
     if (!G.addrOf(x.rto || x.from)) return fin('skip', 'no-reply-to');
     // 29.11.2026 (גיטי עונה לצוות): שאלה על האפליקציה / בקשה – secretary-staff.js. פנייה אחרת – הזרימה הקיימת (מייל מאדם בלבד)
     if (x.stq) {
-      const sr = await staffMail(db, id, x, now, o).catch((e) => { logger.warn('secretary-google: staff flow failed', gWhy(e)); return {}; });
+      const sr = await staffMail(db, id, x, now, Object.assign({}, o, { dl })).catch((e) => { logger.warn('secretary-google: staff flow failed', gWhy(e)); return {}; });
       if (sr.handled) {
         if (sr.att && x.invD) { await ref.update({ invD: FieldValue.delete() }); x.invD = false; }
         if (x.susI) { // מנהל מאומת ששאל על האפליקציה – הסימון "חשוד" יורד (רק אחרי שזרימת הצוות טיפלה)
