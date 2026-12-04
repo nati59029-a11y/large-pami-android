@@ -1578,7 +1578,7 @@ async function staffMail(db, id, x, now, o) {
   if (!who) return {};
   const text = ((x.subj ? 'נושא: ' + x.subj + '\n' : '') + String(x.text || '')).trim();
   return require('./secretary-staff')._core.run(db, { ch: 'mail', addr: G.addrOf(x.from), who, text, name: x.name || '', inId: id, box: x.box, thr: x.thr || '', mid: x.mid || '', subj: x.subj || '',
-    imgs: x.invD ? () => mailImgs(db, x) : null }, // invD יורד רק אם הצילומים צורפו בפועל (att) – אחרת לתור החשבוניות (סבב 2, IMG_MAX)
+    imgs: x.invD ? () => mailImgs(db, x) : null, ext: x.auth === true && x.hum === true && !x.susI && x.st !== 'sus' }, // ext – שלב 9 (4.12.2026): רק מייל מאומת מאדם, לא חשוד. invD יורד רק אם הצילומים צורפו בפועל (att) – אחרת לתור החשבוניות (סבב 2, IMG_MAX)
   { now, ai: o.ai, push: o.push, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
 }
 
