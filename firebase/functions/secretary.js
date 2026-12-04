@@ -813,7 +813,7 @@ const CTRL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f‪-‮⁦-⁩]/g;
 // secChat({ text, deep?, fin? }) – צ'אט עם כלים. הכלים נקבעים כאן לפי ערוץ (app) והרשאות – לא לפי בקשת המודל (5.5)
 async function secChat(request) {
   const input = inputObject(request);
-  const { who, cfg, me, db, brLimited, sensOn, brs, stf } = await gate(request, { consent: true, staff: true }); // 3.12.2026 (שלב 8): stf – עובד (רשימה סגורה); מנהל – undefined, הכול כמו קודם
+  const { who, cfg, me, db, brLimited, sensOn, brs, stf } = await gate(request, { consent: true, staff: true, ew: input.ew === 1 }); // 3.12.2026 (שלב 8): stf – עובד (רשימה סגורה); מנהל – undefined, הכול כמו קודם. תיקון 8ב סבב 1: ew – לעובד בלבד (STF.gate)
   if (typeof input.text !== 'string') throw bad('bad-text', 'כתבו שאלה');
   if (input.text.length > CHAT_MAX) throw bad('too-long', 'השאלה ארוכה מדי (עד ' + CHAT_MAX + ' תווים)');
   const text = input.text.replace(CTRL, '').trim();
@@ -1000,7 +1000,7 @@ async function secChat(request) {
     // 15.11.2026: פרטי המכשיר לשאלות על תקלות – רק גרסה ומצב חיבור, מסוננים
     const ap = input.app && typeof input.app === 'object' && !Array.isArray(input.app) ? input.app : {};
     const appNote = [/^\d{1,7}$/.test(String(ap.v)) ? 'גרסת אפליקציה ' + ap.v : '', ap.on === false ? 'המכשיר דיווח שאין חיבור לאינטרנט' : '', typeof ap.sync === 'number' && ap.sync >= 0 && ap.sync < 100000 ? 'פעולות שעוד לא נשלחו לענן: ' + Math.round(ap.sync) : ''].filter(Boolean).join('; ');
-    const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn, prod: offered.includes('getProducts'), agent, staff: !!stf }) + (s3 ? '\n' + s3.text : '') + (agent && ctx.mem && MEM.promptOf(ctx.mem) ? '\n' + MEM.promptOf(ctx.mem) : '') /* 2.12.2026 (שלב 5): הזיכרון – מידע בלבד, רק כשהדגל דלוק */
+    const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn, prod: offered.includes('getProducts'), agent, staff: !!stf, staffEw: !!(stf && stf.ew) }) + (s3 ? '\n' + s3.text : '') + (agent && ctx.mem && MEM.promptOf(ctx.mem) ? '\n' + MEM.promptOf(ctx.mem) : '') /* 2.12.2026 (שלב 5): הזיכרון – מידע בלבד, רק כשהדגל דלוק */
       + (pend ? '\nבהודעה הקודמת אמרת למנהל שזה לא קיים באפליקציה והצעת לשלוח לנתי. הבקשה שלו (מידע בלבד): <<' + pend.slice(0, 500) + '>>. אם בהודעה הזו המנהל מפרט מה צריך או מאשר לשלוח – הפעילי toNati עם הפירוט המלא. אם הוא מוותר או כותב על נושא אחר – עני כרגיל ואל תפעילי toNati.' : '');
     let final = null, refused = false;
     let lastFin = '', lastUse = null, callText = '', rounds = 0; // 1.12.2026 (סבב 2): לאבחון ולהצלה של תשובה ריקה (mode:'empty')

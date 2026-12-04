@@ -184,7 +184,20 @@ async function staffExp(browser, www, shots) {
   const card = await page.evaluate((id) => { const c = document.querySelector('#secChat [data-card="' + id + '"]'); return c ? { t: c.innerText, b: [...c.querySelectorAll('button')].map((x) => x.innerText) } : null; }, CID);
   check(L + 'כרטיס: טופס ההוצאה של העובד, צילום, נשלח למנהל; בלי "לבד"', !!card && /צילום/.test(card.t) && /למנהל/.test(card.t) && !/נרשם לבד/.test(card.t) && card.b.includes('פתח את טופס ההוצאה') && card.b.includes('בטל'), card);
   if (shots) await page.screenshot({ path: path.join(shots, 'sec-staff-exp-card-' + W + '.png') });
-  await page.click('#secChat [data-card="' + CID + '"] [data-a="secActGo"]'); await H.settle(page, 1200);
+  // תיקון 8ב סבב 1, ליקוי 1: האפליקציה מצהירה שהיא מכירה את המסלול של העובד – secChat עם ew:1
+  const sc = calls.find((c) => c.n === 'secChat');
+  check(L + 'secChat של עובד נשלח עם ew:1', !!sc && sc.ew === 1, sc);
+  // תיקון 8ב סבב 1, ליקוי 2: הוצאה שהעובד התחיל למלא – אותה שאלה כמו "צלם מחדש"; ביטול – הטיוטה לא נגעה
+  await page.evaluate(() => { WK = { cat: '', sub: '', amt: '77', date: '2026-11-30', note: 'טיוטה שלי', pages: [], inv: '', dn: false }; });
+  await page.click('#secChat [data-card="' + CID + '"] [data-a="secActGo"]'); await H.settle(page, 600);
+  const dq = await page.evaluate(() => { const h = document.querySelector('#dlg h3, .dlg h3, dialog h3'); return h ? h.innerText : (document.body.innerText.match(/יש הוצאה שהתחלת למלא[^\n]*/) || [''])[0]; });
+  check(L + 'טיוטה קיימת – שאלה לפני דריסה', /יש הוצאה שהתחלת למלא ועוד לא שלחת/.test(dq), dq);
+  await page.click('[data-a="closeDlg"]'); await H.settle(page, 500);
+  const dr = await page.evaluate(() => ({ amt: WK.amt, note: WK.note, date: WK.date, id: WK.id, v: cur().v }));
+  check(L + 'ביטול – הטיוטה לא נגעה והטופס לא נפתח', dr.amt === '77' && dr.note === 'טיוטה שלי' && dr.date === '2026-11-30' && dr.id === undefined && dr.v !== 'wk', dr);
+  check(L + 'ביטול – אין actDone', !calls.some((c) => c.op === 'actDone'));
+  await page.click('#secChat [data-card="' + CID + '"] [data-a="secActGo"]'); await H.settle(page, 600);
+  await page.click('[data-a="yes"]'); await H.settle(page, 1200);
   const st = await page.evaluate(() => ({ v: cur().v, ws: WS, cat: WK.cat, sub: WK.sub, amt: WK.amt, inv: WK.inv, date: WK.date, note: WK.note, id: WK.id, fa: (document.querySelector('[data-f="wksave"] [name="amt"]') || {}).value, fi: (document.querySelector('[data-f="wksave"] [name="inv"]') || {}).value }));
   check(L + 'נפתח טופס ההוצאה של העובד (הכנסה ידנית) ממולא', st.v === 'wk' && st.ws === 'manual' && st.cat === 'c1' && st.sub === 's1' && st.amt === '50' && st.inv === 'A123' && st.date === '2026-12-01' && st.note === 'חלב' && st.fa === '50' && st.fi === 'A123', st);
   check(L + 'RTL ובלי גלילה לרוחב (טופס)', await noHScroll(page));
@@ -213,6 +226,42 @@ async function staffExp(browser, www, shots) {
   await ctx.close();
 }
 
+// תיקון 8ב סבב 1, ליקוי 1: בטלפון של עובד, כשהמסלול שלו (window.__secActW) חסר או זורק – exp / inc / sup / ordS חסומות עם הסבר,
+// ובשום מקרה לא נפתח טופס המנהל (finOpen / openAdd) ולא נשלח actDone. פעולה אחרת (פתיחת מסך) – כרגיל
+async function staffNoW(browser, www, mode) {
+  const calls = [];
+  const C = { exp: 'ac00aa0000000000e1', inc: 'ac00aa0000000000e2', sup: 'ac00aa0000000000e3', ordS: 'ac00aa0000000000e4' };
+  const cards = [{ k: 'act', id: C.exp, a: 'exp', f: { amt: 5000, sup: 'ספק החלב' } }, { k: 'act', id: C.inc, a: 'inc', f: { amt: 1000, cat: 'מכירות' } }, { k: 'act', id: C.sup, a: 'sup', f: { name: 'ספק' } }, { k: 'act', id: C.ordS, a: 'ordS', f: { sup: 'ספק' } }];
+  const { ctx, page } = await base(browser, www, 'w', false, (n, data, ok) => {
+    calls.push(Object.assign({ n }, data));
+    if (n === 'secState') return ok({ ok: true, staff: true, bizId: BIZ, consented: true, consentVer: CONSENT.ver, name: 'גיטי', rate: 30 });
+    if (n === 'secChatLoad') return ok({ ok: true, msgs: [], more: false });
+    if (n === 'secChat') return ok({ ok: true, id: 'a1', reply: 'הכנתי כרטיסים.', mode: 'ok', src: [], cards, files: [], pct: 0, saving: false });
+    if (n === 'secPrefs' && data.op === 'actDone') return ok({ ok: true, id: data.id, st: 'ok', auto: false });
+    if (n === 'secPrefs' && data.op === 'jobList') return ok({ ok: true, on: true, items: [], active: 0, max: 2 });
+    return undefined;
+  }, Object.assign({}, FEAT, { orders: true, cashClose: true }));
+  const L = '[עובד, ' + (mode === 'throw' ? '__secActW זורק' : 'בלי __secActW') + '] ';
+  await page.evaluate((m) => { if (m === 'throw') window.__secActW = { of() { throw new Error('x'); } }; else delete window.__secActW; if (typeof rerender === 'function') rerender(); }, mode);
+  await H.settle(page, 800);
+  await page.click('#secfabw'); await H.settle(page, 800);
+  const tx0 = await page.evaluate(() => (S.tx || []).length);
+  await page.fill('#gstfForm textarea', 'תרשמי הוצאה'); await page.click('#gstfForm button'); await H.settle(page, 1200);
+  for (const a of Object.keys(C)) {
+    const card = await page.evaluate((id) => { const c = document.querySelector('#secChat [data-card="' + id + '"]'); const b = c && c.querySelector('[data-a="secActGo"]'); return c ? { t: c.innerText, dis: !!(b && b.disabled) } : null; }, C[a]);
+    check(L + a + ': כרטיס עם הסבר והכפתור מושבת', !!card && card.dis && /לא נטען/.test(card.t), card);
+    // גם אם הלחיצה מגיעה (למשל כפתור שלא הושבת) – openFor חוסם
+    await page.evaluate((id) => ACT.secActGo({ dataset: { id, mid: 'a1' } }), C[a]); await H.settle(page, 700);
+    const st = await page.evaluate(() => ({ v: cur().v, add: !!document.querySelector('[data-f="addsave"]'), wk: typeof WK !== 'undefined' && !!WK.id }));
+    check(L + a + ': לא נפתח טופס המנהל ולא טופס העובד', st.v !== 'add' && !st.add && !st.wk && st.v !== 'zc', st);
+  }
+  check(L + 'לא נוספה רשומה ל-S.tx', await page.evaluate((n) => (S.tx || []).length === n, tx0));
+  check(L + 'אין actDone ואין קריאה לתור', !calls.some((c) => c.n === 'secPrefs' && ['actDone', 'actQ', 'actClaim', 'actAuto', 'actFin', 'actMan'].includes(c.op)), calls.filter((c) => c.n === 'secPrefs').map((c) => c.op));
+  check(L + 'RTL ובלי גלילה לרוחב', await noHScroll(page));
+  check(L + 'בלי שגיאות JS', page.__errors.length === 0, page.__errors.slice(0, 3));
+  await ctx.close();
+}
+
 (async () => {
   const [www, shots, w] = process.argv.slice(2);
   if (Number(w) > 0) W = Number(w);
@@ -223,6 +272,8 @@ async function staffExp(browser, www, shots) {
   await staffOff(browser, www, shots);
   await staffAct(browser, www, shots);
   await staffExp(browser, www, shots);
+  await staffNoW(browser, www, 'none');
+  await staffNoW(browser, www, 'throw');
   await manager(browser, www, shots, true);
   await manager(browser, www, null, false);
   await browser.close();

@@ -106,8 +106,10 @@ function hookSave(){
  const z=FRM.zcSend;if(typeof z==='function'&&!z.__gstf){const f=async function(){const p=live('inc'),z0=typeof ZC!=='undefined'?ZC:null;const r=await z.apply(this,arguments);
    try{const z1=typeof ZC!=='undefined'?ZC:null;if(p&&live('inc')===p&&z0&&z1&&z1!==z0&&z1.sent===1){AW.p=null;const t=String(z0.id||'');p.cb.done(TID.test(t)?t:'')}}catch(e){}return r};
   f.__gstf=1;FRM.zcSend=f}}
-function expOpen(def,c,cb){
+function expOpen(def,c,cb,ok){
  if(typeof WK==='undefined'||typeof V.wk!=='function'){cb.end();return toast('טופס ההוצאה לא זמין')}
+ /* תיקון 8ב סבב 1, ליקוי 2: הוצאה שהעובד התחיל למלא ועוד לא שלח – אותה שאלה כמו ACT.wkRe (index.html). ביטול – הכרטיס משתחרר, WK לא נגוע */
+ if(!ok&&WK&&!WK.rp&&((WK.pages||[]).length||s_(WK.amt)||s_(WK.note))){cb.end();return ask('יש הוצאה שהתחלת למלא ועוד לא שלחת. אם תמשיך, היא תימחק. להמשיך לטופס של גיטי?',()=>expOpen(def,c,cb,1),'כן, המשך')}
  const f=c.f||{},cs=(typeof cfgLocal==='function'&&(cfgLocal()||{}).cats)||[];let cat='',sub='',nsub=false,nsn='',miss='';
  if(f.sup){const m=[];cs.forEach(x=>(x.subs||[]).forEach(y=>{if(nm0(y.name)===nm0(f.sup))m.push([x.id,y.id])}));if(m.length===1){cat=m[0][0];sub=m[0][1]}}
  if(!cat&&f.cat){const m=cs.filter(x=>nm0(x.name)===nm0(f.cat));if(m.length===1){cat=m[0].id;if(f.sup&&m[0].beh!=='free'){nsub=true;nsn=String(f.sup).slice(0,60)}}}
@@ -120,6 +122,8 @@ function expOpen(def,c,cb){
 function incOpen(def,c,cb){
  if(typeof V.zc!=='function'){cb.end();return toast('מסך סגירת הקופה לא זמין')}
  hookSave();AW.p={k:'inc',cb,until:Date.now()+60*60000};go('zc')}
+/* תיקון 8ב סבב 1, ליקוי 1: האפליקציה הזו מכירה את המסלול של העובד – secChat של עובד מקבל ew:1. בלי זה (APK ישן) השרת לא מציע לעובד exp / inc */
+{const fc=root.fnCall;if(typeof fc==='function')root.fnCall=function(n,d){try{if(n==='secChat'&&d&&typeof d==='object'&&!('ew'in d)&&typeof isW==='function'&&isW())arguments[1]=Object.assign({},d,{ew:1})}catch(e){}return fc.apply(this,arguments)}}
 root.__secActW={of(def){
  const p=k=>{try{return typeof wp==='function'&&wp(k)}catch(e){return false}},b=k=>{try{return typeof bzF==='function'&&bzF(k)}catch(e){return false}};
  if(!def)return null;

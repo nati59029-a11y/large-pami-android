@@ -299,6 +299,7 @@ async function run(name, a, ctx) {
 // בדיקות: הפעולה ברשימה שלו (EMP_ACTS ∩ hasPerm – sec-agent-staff.js) → עובד פעיל ו-hasPerm מהרשומה הטרייה (שלב 8ב: גם עם הגבלת סניפים) → "עצור הכל" כבוי
 async function runStaff(db, uid, def, f, need, now, ctx) {
   const sw = ctx.staff;
+  if (sw && sw.uid === uid && Array.isArray(sw.old) && sw.old.includes(def.id)) return NO('no-perm', require('./sec-agent-staff').EW_OLD); // תיקון 8ב סבב 1: אפליקציה בלי ew:1 – הסבר, בלי כרטיס
   if (!sw || sw.uid !== uid || !Array.isArray(sw.acts) || !sw.acts.includes(def.id)) return NO('no-perm', require('./sec-agent-staff').EMP_NO[def.id] || 'אין לך הרשאה לפעולה הזו באפליקציה, או שהתוספת לא פעילה בעסק. אפשר לפנות למנהל העסק.');
   const [st, ws] = await Promise.all([db.doc('staff/' + uid).get(), db.doc('sec_cfg/wa').get()]);
   if (!st.exists || st.get('active') !== true || !hasPerm({ role: 'employee', staff: st }, need)) return NO('no-perm', 'אין לך הרשאה לפעולה הזו באפליקציה'); // שלב 8ב: גם עם הגבלת סניפים – המסלול של העובד מגביל לסניפים שלו

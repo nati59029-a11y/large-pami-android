@@ -74,7 +74,13 @@ const doneSet=(id,tid)=>{try{const m=doneL();m[id]={tid:tid||'',t:Date.now()};co
 const allAct=id=>(X.msgs||[]).concat(X.pc&&X.pc.L||[]).flatMap(m=>m.cards||[]).filter(c=>c&&c.k==='act'&&c.id===id);
 const msgOf=mid=>(X.msgs||[]).find(m=>m&&m.id===mid);
 /* שלב 8ב: אצל עובד (isW) – מה שהמסלול שלו אומר על הפעולה: { open } – פותח את המסך של העובד; { no } – אין לו מסלול (הסבר); null – כמו אצל מנהל */
-const empW=def=>{try{return typeof isW==='function'&&isW()&&root.__secActW&&typeof root.__secActW.of==='function'?root.__secActW.of(def):null}catch(e){return null}};
+/* תיקון 8ב סבב 1, ליקוי 1: כשל סגור – אצל עובד, אם המסלול שלו (__secActW) חסר / זורק / לא החזיר מסך, exp / inc / sup / ordS חסומות עם הסבר. אף פעם לא finOpen / supOpen אצל עובד */
+const EW_IDS=['exp','inc','sup','ordS'];
+const empW=def=>{let w=false;try{w=typeof isW==='function'&&!!isW()}catch(e){}if(!w||!def)return null;
+ const fin=EW_IDS.includes(def.id);let r=null;try{const A=root.__secActW;r=A&&typeof A.of==='function'?A.of(def):null}catch(e){r=null}
+ if(!fin)return r&&typeof r==='object'?r:null;
+ if(r&&typeof r==='object'&&(typeof r.open==='function'||(typeof r.no==='string'&&r.no)))return r;
+ return {no:'המסך של העובד לפעולה הזו לא נטען. אפשר לעשות אותה במסך הרגיל של האפליקציה, או לסגור ולפתוח את האפליקציה.'}};
 const permOk=def=>{const need=def.need;try{return !need||typeof wp!=='function'||wp(need)}catch(e){return true}};
 const featOk=def=>{try{return !def.feat||typeof bzF!=='function'||bzF(def.feat)}catch(e){return true}};
 
