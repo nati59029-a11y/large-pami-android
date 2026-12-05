@@ -325,7 +325,9 @@ async function autoBiz(o) {
     res.unpaid = { n: un.length, sum: Math.round(un.reduce((a, x) => a + AC.payOf(x), 0)), rem: !!(R.exists && R.get('on') === true), L: un.slice(0, 20).map((x) => ({ no: x.no || 0, name: String((x.cust && x.cust.name) || '').slice(0, 60), amt: AC.payOf(x) })) };
   }
   if (cfg.short) {
-    const w = { mine: null, branches: ((biz.org && Array.isArray(biz.org.branches)) ? biz.org.branches : []).filter((b) => b && typeof b.id === 'string') };
+    const bd = s && s.bizId ? await require('firebase-admin/firestore').getFirestore().doc('b/' + s.bizId).get() : null; // הסניפים – כמו O.withBr (org לא נטען ב-loadBiz)
+    const org = bd && bd.exists && bd.get('org') && typeof bd.get('org') === 'object' ? bd.get('org') : (biz.org || {});
+    const w = { mine: null, branches: (Array.isArray(org.branches) ? org.branches : []).filter((b) => b && typeof b.id === 'string') };
     const sh = await REP()._core.RUN.short(db, w, null, null);
     res.short = { n: sh.rows.length, L: sh.rows.slice(0, 20).map((x) => ({ name: x.name, br: x.br, gap: x.gap })) };
   }
