@@ -770,7 +770,8 @@ describe('רובוט כספית – מכירות היום (חלקי) ו"עדכו
 
   it('"עדכון המחשב": רק מנהל; תוסף ישן → old-ext; בקשה → poll מחזיר uq רק לתוסף 0.1.10+, ו-caps תמיד; ack נשמר פעם אחת; pending; info; upd ב-poll – רק כשהשתנה', async () => {
     const ref = adm().doc(`b/${A}/private/cxbot`);
-    await ref.set({ ver: '0.1.9', ureq: null, req: null }, { merge: true });
+    // tp קבוע של אתמול: הבדיקה הקודמת משאירה tp של תאריך קבוע (למשל שבת 2026-12-05), שבאותו יום אמיתי הוא "היום"
+    await ref.set({ ver: '0.1.9', ureq: null, req: null, tp: { d: yday, hm: '20:58', at: Date.now() - 864e5, n: 1 } }, { merge: true });
     assert.equal((await call('cxBotTok', E1, { op: 'upd' })).reason, 'manager-only');
     assert.equal((await call('cxBotTok', MB, { op: 'upd' })).reason, 'no-dev');
     const o1 = await call('cxBotTok', MGR, { op: 'upd' });
