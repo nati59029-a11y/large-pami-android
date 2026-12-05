@@ -53,6 +53,7 @@ const { profitOf, ilDayStart } = require('./lib/ord-profit'); // 2026-11-12: ר�
 const { defineSecret } = require('firebase-functions/params');
 const CARD = require('./lib/card');
 const AC = require('./lib/ar-calc'); // 14.11.2026: לקוח עסקי ומחירים (מחיר ברירת מחדל ללקוח, מינימום, סכומי מע"מ)
+const OPR = require('./lib/ord-promo'); // 5.12.2026: מבצעי הקופה על הזמנות
 const PM = require('./lib/prod-match'); // 14.11.2026 (שלב 2 חלק ב'): כינויים (PM.key) וחיפוש מוצר לרשימה חופשית (ordParse)
 const AI = require('./lib/sec-ai');
 const ARD = require('./lib/ar-doc'); // 15.11.2026 (שלב 4): חשבונית ב"נשלח" / "שולם" / "יצא" – רק כש-arcfg/main.on
@@ -1088,6 +1089,37 @@ function priceRun(w, items, raw, pc, pd, br, costs, keep, floorOk) {
   });
   return notes;
 }
+// 5.12.2026 – מבצעי הקופה על הזמנות (lib/ord-promo.js מעל PosPromo): רק ללקוח פרטי, לא בהזמנת ניוד קווים. מבצעים פעילים בתאריך ההזמנה ובסניף שלה.
+// promoPre – לפני priceRun: שורה שהמחיר שנשלח בה הוא מחיר המבצע (או המחיר הרגיל / בלי מחיר) נשלחת ל-priceRun בלי מחיר, כך שבדיקת המינימום של העובד
+// רצה על המחיר הרגיל; promoPost – אחריו: המחיר בשורה = מחיר המבצע, ו-it.pr = { id, n, op } (המבצע שהופעל והמחיר בלעדיו). מחיר אישי נמוך יותר – גובר (calc).
+// keep – שורות שלא השתנו בעריכה ושכבר יש להן pr: נשארות כמו שהן (שינוי מבצע אחר כך לא משנה הזמנה קיימת).
+async function promosOf(db) { const q = await db.collection('promo').limit(500).get(); return q.docs.map((d) => Object.assign({}, d.data(), { id: d.id })); }
+function promoPre(items, raw, pc, pd, br, promos, at, keep) {
+  const raw2 = raw.map((x) => Object.assign({}, x));
+  const L = items.map((it, i) => {
+    if (!it.pid || (keep && keep.get(i))) return { pid: it.pid, qty: it.qty, base: it.price || 0, def: it.price || 0, elig: false };
+    const p = pd.get(it.pid) || {}, base = brPrice(p, br);
+    const def = AC.defPrice({ cp: cpOf(pc, it.pid), wp: pc.wp.get(it.pid), price: base, vm: pc.vm, vat: pc.vat });
+    const rp = raw[i] ? raw[i].price : null;
+    return { pid: it.pid, cat: p.cat, qty: it.qty, base, def, rp, elig: rp == null || AC.ag(rp) <= AC.ag(def) };
+  });
+  const R = OPR.calc(L, promos, { at, br });
+  const res = R.map((r, i) => {
+    const l = L[i];
+    if (!r || !(l.rp == null || AC.ag(l.rp) === AC.ag(l.def) || AC.ag(l.rp) === AC.ag(r.unit))) return null;
+    if (raw2[i]) raw2[i].price = null;
+    return { unit: r.unit, id: r.id, n: r.n, op: l.def };
+  });
+  return { raw2, res };
+}
+function promoPost(items, pre, keep) {
+  items.forEach((it, i) => {
+    const k = keep && keep.get(i);
+    if (k) { it.pr = k; return; }
+    const r = pre.res[i];
+    if (r) { it.price = r.unit; it.pr = { id: r.id, n: r.n, op: r.op }; } else delete it.pr;
+  });
+}
 // הנחה כללית על ההזמנה (27, 28): אחוז 0–100 (עד שתי ספרות), מנהל בלבד, עד ordcfg/price.disc אם הוגדר. 0 / null = בלי הנחה
 function discIn(v) {
   if (v === undefined) return undefined;
@@ -1176,7 +1208,9 @@ async function createCore(db, w, p) {
     const pd = plain(prods);
     const { items } = resolveItems(w, br, raw, pd, src);
     freeCheck(raw, pc.vm === 'ex' ? fh : null, null);
-    const pnotes = priceRun(w, items, raw, pc, pd, br, costs, null, p.floorOk === true);
+    const ppre = !pc.biz && !cell ? promoPre(items, raw, pc, pd, br, await promosOf(db), Date.now(), null) : null; // 5.12.2026: מבצעים – לקוח פרטי
+    const pnotes = priceRun(w, items, ppre ? ppre.raw2 : raw, pc, pd, br, costs, null, p.floorOk === true);
+    if (ppre) promoPost(items, ppre, null);
     snapCosts(items, costs);
     cartons(items, pd, await isWs(tx, db, custId), null, cell);
     for (const it of items) if (it.pid && prods.get(it.pid).get('on') === false) throw pre('prod-off', `המוצר "${it.n}" לא זמין`);
@@ -1254,7 +1288,13 @@ async function updateOrder(request) {
       const costs = await loadCosts(tx, db, raw.filter((x) => x.pid).map((x) => x.pid));
       const { items } = resolveItems(w, d.br, raw, pd, src);
       freeCheck(raw, prc.vm === 'ex' ? fh : null, oldItems);
-      priceRun(w, items, raw, prc, pd, d.br, costs, new Set(oldItems.filter((x) => x && x.pid).map((x) => x.pid + '|' + x.price + '|' + x.qty)));
+      // 5.12.2026: מבצעים – לקוח פרטי, לפי תאריך ההזמנה; שורה שלא השתנתה ושכבר הופעל בה מבצע – נשארת כמו שהיא
+      const pkeep = new Map();
+      items.forEach((it, i) => { const o = oldItems.find((x) => x && x.pid && x.pr && x.pid === it.pid && x.qty === it.qty && raw[i] && raw[i].price != null && AC.ag(x.price) === AC.ag(raw[i].price)); if (o) pkeep.set(i, o.pr); });
+      const cellNow = cell !== undefined ? cell : d.cell;
+      const ppre = !prc.biz && !cellNow ? promoPre(items, raw, prc, pd, d.br, await promosOf(db), d.at || Date.now(), pkeep) : null;
+      priceRun(w, items, ppre ? ppre.raw2 : raw, prc, pd, d.br, costs, new Set(oldItems.filter((x) => x && x.pid).map((x) => x.pid + '|' + x.price + '|' + x.qty)));
+      if (ppre) promoPost(items, ppre, pkeep);
       snapCosts(items, costs, oldItems);
       cartons(items, pd, await isWs(tx, db, d.custId), oldItems, cell !== undefined ? cell : d.cell, d.cell);
       if (!isRv(d)) { // הזמנה ישנה – כמו קודם: המלאי הפיזי לפי ההפרש

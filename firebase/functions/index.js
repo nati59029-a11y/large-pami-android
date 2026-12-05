@@ -305,6 +305,8 @@ Object.assign(exports, require('./comm'));
 Object.assign(exports, require('./reports'));
 // עוזר ניהולי (4.12.2026, פרק 12): aiAsk, aiRecs, aiCfg, aiAuto – ai-assist.js. המלצות בלבד, בלי פונקציות כתיבה
 Object.assign(exports, require('./ai-assist'));
+// מבצעי הקופה בהזמנות (5.12.2026): ordPromos, ordPromoTick – ord-promo.js
+Object.assign(exports, require('./ord-promo'));
 // הצעת מחיר ללקוח (24.11.2026): qtSave, qtSet (ובהמשך כל פונקציה שנוספת ל-FNS ב-quotes.js – מיוצאת אוטומטית). quotes.js. לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./quotes'));
 // הצעת מחיר – PDF ושליחה (24.11.2026, שלב 4): qtPdf, qtSend – quotes-pdf.js

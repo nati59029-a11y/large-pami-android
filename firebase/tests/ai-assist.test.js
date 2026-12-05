@@ -168,7 +168,7 @@ describe('אוטומציות (aiCfg / aiAuto)', () => {
     const yest = new Date(t - DAY).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
     await seed({ ords: [ord('l1', { dv: { d: yest, st: 'wait' } }), ord('u1', { no: 2, at: t - 10 * DAY })] });
     const c0 = await ok(call('aiCfg', MGR, {}));
-    assert.deepEqual(c0.cfg, { late: false, unpaid: false, short: false, again: false });
+    assert.deepEqual(c0.cfg, { late: false, unpaid: false, short: false, again: false, promo: true });
     assert.equal((await call('aiCfg', E1, { late: true })).status, 'PERMISSION_DENIED');
     const AA = require('../functions/ai-assist.js')._core;
     const T = require('../functions/lib/tenant.js');

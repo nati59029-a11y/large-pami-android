@@ -271,6 +271,24 @@ async function recProf(db, w) {
   up.sort((a, b) => b.pct - a.pct);
   return { low: low.slice(0, 30), disc: disc.slice(0, 30), up: up.slice(0, 30), lowPct: LOW_PCT, discLim: Math.round(lim * 10) / 10, upPct: UP_PCT };
 }
+// 5.12.2026: לקוחות (פרטיים) שקונים מוצר שבמבצע עכשיו – לפי ההזמנות של 90 הימים האחרונים. המלצה בלבד: אין שליחה ללקוחות
+async function recPromo(db, w) {
+  const now = Date.now();
+  const OPR = require('./lib/ord-promo');
+  const act = OPR.live((await db.collection('promo').limit(500).get()).docs.map((d) => Object.assign({}, d.data(), { id: d.id })), { at: now }).filter((p) => p.clubOnly !== true && !p.custGrp);
+  const P = new Map();
+  for (const p of act) for (const L of [p.pids, p.buy, p.get]) for (const pid of Array.isArray(L) ? L : []) if (!P.has(pid)) P.set(pid, p);
+  if (!P.size) return { L: [], n: act.length };
+  const V = live(await ordsSince(db, now - 90 * 864e5)).filter((o) => o.custId && o.vm !== 'ex' && (!w.mine || w.mine.includes(o.br || NB)));
+  const M = new Map();
+  for (const o of V) for (const it of o.items || []) {
+    if (!it || !P.has(it.pid)) continue;
+    const k = o.custId + '|' + it.pid;
+    if (!M.has(k)) M.set(k, { custId: o.custId, name: String((o.cust && o.cust.name) || '').slice(0, 60), pid: it.pid, pn: String(it.n || '').slice(0, 60), promo: String(P.get(it.pid).n || '').slice(0, 80), c: 0, last: 0 });
+    const g = M.get(k); g.c++; g.last = Math.max(g.last, o.at || 0);
+  }
+  return { L: [...M.values()].sort((a, b) => b.c - a.c || b.last - a.last).slice(0, 50), n: act.length };
+}
 async function aiRecs(request) {
   const w = await O.who(request);
   const input = inputObject(request);
@@ -278,6 +296,7 @@ async function aiRecs(request) {
   const db = T.tdb();
   if (input.k === 'cust') return Object.assign({ k: 'cust', rec: true }, await recCust(db, w, input));
   if (input.k === 'stock') return Object.assign({ k: 'stock', rec: true }, await recStock(db, w, input));
+  if (input.k === 'promo') return Object.assign({ k: 'promo', rec: true }, await recPromo(db, w));
   if (input.k === 'prof') return Object.assign({ k: 'prof', rec: true }, await recProf(db, w));
   throw bad('bad-k', 'סוג המלצה לא מוכר');
 }
@@ -288,7 +307,7 @@ const cfgOf = (d) => Object.fromEntries(AUTO.map((k) => [k, !!(d && d[k] === tru
 async function aiCfg(request) {
   const w = await O.who(request);
   const input = inputObject(request);
-  O.onlyKeys(input, AUTO);
+  O.onlyKeys(input, AUTO.concat(['promo']));
   const db = T.tdb();
   const ref = db.doc('aicfg/main');
   const ks = Object.keys(input);
@@ -298,7 +317,7 @@ async function aiCfg(request) {
     await ref.set(Object.assign({}, input, { upd: Date.now(), by: w.uid }), { merge: true });
   }
   const [s, last] = await Promise.all([ref.get(), isMgr(w) ? db.collection('aiauto').orderBy('at', 'desc').limit(1).get() : null]);
-  return { cfg: cfgOf(s.exists ? s.data() : null), mgr: isMgr(w), last: last && last.size ? last.docs[0].data() : null };
+  return { cfg: Object.assign(cfgOf(s.exists ? s.data() : null), { promo: !(s.exists && s.get('promo') === false) }), mgr: isMgr(w), last: last && last.size ? last.docs[0].data() : null };
 }
 
 const UNPAID_DAYS = 7, AGAIN_MIN = 3;
@@ -380,4 +399,4 @@ exports.aiAsk = onCall({ secrets: [AI.GEMINI_API_KEY], timeoutSeconds: 120, memo
 exports.aiRecs = onCall({ timeoutSeconds: 120, memory: '512MiB' }, wrap('aiRecs', aiRecs));
 exports.aiCfg = onCall({}, wrap('aiCfg', aiCfg));
 exports.aiAuto = onSchedule({ region: LEGACY_REGION, schedule: '30 8 * * *', timeZone: TK.TZ, timeoutSeconds: 540, memory: '512MiB' }, async () => { await runAuto({}); });
-Object.defineProperty(exports, '_core', { enumerable: false, value: { TOOLS, toolDefs, periodOf, digest, SYS, AUTO, runAuto, autoBiz, recCust, recStock, recProf } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { recPromo, TOOLS, toolDefs, periodOf, digest, SYS, AUTO, runAuto, autoBiz, recCust, recStock, recProf } });

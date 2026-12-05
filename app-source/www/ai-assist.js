@@ -13,14 +13,14 @@ const ils=x=>'₪'+(Math.round((+x||0)*100)/100).toLocaleString('he-IL',{maximum
 const num=x=>(+x||0).toLocaleString('he-IL',{maximumFractionDigits:3});
 const REC='<p class="note" style="margin:6px 0 0">💡 המלצה בלבד – שום דבר לא מתבצע אוטומטית.</p>';
 const EX=['כמה מכרנו השבוע?','איזה עובד קיבל הכי הרבה הזמנות?','מה לא סופק?','מי חייב כסף?','מה צריך להזמין?','מה הרווח החודש?'];
-const AU=[['late','הזמנה שהתעכבה במשלוח'],['unpaid','לקוח שלא שילם (מעל 7 ימים)'],['short','חוסרים – מוצרים מתחת למינימום'],['again','לקוח שכדאי לחזור אליו (הזמנה חוזרת)']];
-const Q={t:'ask',busy:0,a:null,err:'',st:null,pf:null,cfg:null,br:''};
+const AU=[['promo','מבצע חדש התחיל (לעובדים עם הרשאת הזמנות)'],['late','הזמנה שהתעכבה במשלוח'],['unpaid','לקוח שלא שילם (מעל 7 ימים)'],['short','חוסרים – מוצרים מתחת למינימום'],['again','לקוח שכדאי לחזור אליו (הזמנה חוזרת)']];
+const Q={t:'ask',busy:0,a:null,err:'',st:null,pf:null,pm:null,cfg:null,br:''};
 const brs=()=>(brAll()||[]).filter(b=>b.on);
 const fmt=(v,f)=>v==null?'':f==='m'?ils(v):f==='n'?num(v):String(v);
 async function ask(q){Q.busy=1;Q.err='';Q.a=null;rerender();
  try{Q.a=await fnCall('aiAsk',{q})}catch(e){Q.err=e&&e.message||'העוזר לא זמין כרגע'}finally{Q.busy=0;if(cur().v==='aia')rerender()}}
 async function recs(k){Q.busy=1;Q.err='';rerender();
- try{const d=await fnCall('aiRecs',Object.assign({k},k==='stock'&&Q.br?{br:Q.br}:{}));if(k==='stock')Q.st=d;else Q.pf=d}catch(e){Q.err=e&&e.message||'החישוב נכשל'}finally{Q.busy=0;if(cur().v==='aia')rerender()}}
+ try{const d=await fnCall('aiRecs',Object.assign({k},k==='stock'&&Q.br?{br:Q.br}:{}));if(k==='stock')Q.st=d;else if(k==='promo')Q.pm=d;else Q.pf=d}catch(e){Q.err=e&&e.message||'החישוב נכשל'}finally{Q.busy=0;if(cur().v==='aia')rerender()}}
 async function cfg(set){Q.busy=1;rerender();
  try{Q.cfg=await fnCall('aiCfg',set||{})}catch(e){Q.err=e&&e.message||'הפעולה נכשלה'}finally{Q.busy=0;if(cur().v==='aia')rerender()}}
 const tbl=(cols,rows)=>rows&&rows.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr>${cols.map(c=>`<th style="text-align:start;padding:4px;border-bottom:1px solid var(--line,#ccc)">${esc(c.l)}</th>`).join('')}</tr>${rows.map(x=>`<tr>${cols.map(c=>`<td style="padding:4px;border-bottom:1px solid var(--line,#eee)"${c.f==='m'||c.f==='n'?' dir="ltr"':''}>${esc(fmt(x[c.k],c.f))}</td>`).join('')}</tr>`).join('')}</table></div>`:'';
@@ -43,6 +43,8 @@ function stockV(){const b=brs();if(b.length&&!Q.br)Q.br=b[0].id;
   <button type="button" class="btn g s w" style="margin-top:6px" data-a="go" data-v="poSug">למסך "מה להזמין" (רכש)</button>${REC}</div>`;
  h+=`<div class="card"><b>לא נמכרו ב-${d.deadDays} הימים האחרונים (${d.nDead})</b>${d.dead.length?tbl([{k:'n',l:'מוצר'},{k:'free',l:'במלאי',f:'n'}],d.dead):'<p class="note">אין</p>'}</div>`;
  return h}
+function promoV(){let h=`<button type="button" class="btn w" data-a="aiaRec" data-k="promo"${Q.busy?' disabled':''}>לקוחות שקונים מוצר שבמבצע</button>`;const d=Q.pm;if(!d)return h;
+ return h+`<div class="card"><b>לקוחות פרטיים שקנו ב-90 הימים האחרונים מוצר שבמבצע עכשיו</b>${d.L.length?tbl([{k:'name',l:'לקוח'},{k:'pn',l:'מוצר'},{k:'promo',l:'מבצע'},{k:'c',l:'הזמנות',f:'n'}],d.L):'<p class="note">אין</p>'}${REC}<p class="note">לא נשלחת הודעה ללקוחות – אפשר לפנות אליהם בעצמכם.</p></div>`}
 function profV(){let h=`<button type="button" class="btn w" data-a="aiaRec" data-k="prof"${Q.busy?' disabled':''}>חשב המלצות רווחיות (30 יום)</button>`;const d=Q.pf;if(!d)return h;
  h+=`<div class="card"><b>הזמנות עם רווח נמוך (מתחת ל-${d.lowPct}%)</b>${d.low.length?tbl([{k:'no',l:'הזמנה',f:'n'},{k:'name',l:'לקוח'},{k:'total',l:'סכום',f:'m'},{k:'profit',l:'רווח',f:'m'},{k:'pct',l:'%',f:'n'}],d.low):'<p class="note">אין</p>'}</div>`;
  h+=`<div class="card"><b>הנחות חריגות (${d.discLim}% ומעלה)</b>${d.disc.length?tbl([{k:'no',l:'הזמנה',f:'n'},{k:'name',l:'לקוח'},{k:'disc',l:'הנחה %',f:'n'},{k:'by',l:'עובד'}],d.disc):'<p class="note">אין</p>'}</div>`;
@@ -57,9 +59,9 @@ function autoV(){const c=Q.cfg;if(!c){if(!Q.busy)setTimeout(()=>{if(!Q.cfg&&!Q.b
  return h+REC}
 
 V.aia=()=>{const T='עוזר ניהולי';if(!on())return{t:T,h:'<div class="empty">אין לך הרשאה</div>'};
- const tabs=[['ask','שאלה'],['stock','מלאי']].concat(mgr()?[['prof','רווחיות'],['auto','התראות']]:[]);
+ const tabs=[['ask','שאלה'],['stock','מלאי'],['promo','מבצעים']].concat(mgr()?[['prof','רווחיות'],['auto','התראות']]:[]);
  const tb=`<div class="chips scroll-x nw" role="tablist" style="margin-bottom:8px">${tabs.map(([k,l])=>`<button type="button" class="chip${Q.t===k?' on':''}" data-a="aiaT" data-k="${k}">${l}</button>`).join('')}</div>`;
- const body=Q.t==='stock'?stockV():Q.t==='prof'&&mgr()?profV():Q.t==='auto'&&mgr()?autoV():askV();
+ const body=Q.t==='stock'?stockV():Q.t==='promo'?promoV():Q.t==='prof'&&mgr()?profV():Q.t==='auto'&&mgr()?autoV():askV();
  return{t:T,h:tb+(Q.busy?'<div class="empty">מחשב…</div>':'')+(Q.err?`<div class="card"><p class="note">${esc(Q.err)}</p></div>`:'')+body}};
 ACT.aiaT=el=>{Q.t=el.dataset.k;Q.err='';rerender()};
 ACT.aiaAsk=()=>{const e=document.getElementById('aiaQ');const q=e?e.value.trim():'';if(!q)return toast('כתבו שאלה');if(!Q.busy)ask(q)};
@@ -71,7 +73,7 @@ CHG.aiaCfg=el=>{if(!Q.cfg||!Q.cfg.mgr)return;cfg({[el.dataset.k]:!!el.checked})}
 window.aiaOpen=t=>{Q.t=t||'ask';go('aia')};
 
 /* ---------- כרטיס בהזמנה חדשה: מה הלקוח מזמין בדרך כלל + אזהרה ---------- */
-const CR={k:'',d:null,ld:0};
+const CR={k:'',d:null,ld:0};window.__aiaCR=()=>CR.d; /* 5.12.2026: ord-promo.js – "במבצע עכשיו" למוצר שהלקוח קונה בדרך כלל */
 function custCard(){const O=window.__ox,D=O&&O.draft;if(!D||!D.custId)return'';
  const items=(D.items||[]).filter(it=>it&&it.pid&&+it.qty>0).map(it=>({pid:it.pid,qty:+it.qty}));
  const k=D.custId+'|'+items.map(x=>x.pid+':'+x.qty).join(',');
