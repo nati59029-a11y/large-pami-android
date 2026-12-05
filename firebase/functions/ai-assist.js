@@ -349,7 +349,7 @@ async function autoBiz(o) {
   let sent = 0;
   if (parts.length) {
     const DR = require('./daily-rep')._core;
-    sent = await DR.pushMgrs(db, { uid: '', bizId: s && s.bizId }, 'aia', '', { send: o.send, msg: { k: 'aia', id: day, title: 'עוזר ניהולי', body: parts.join(' · ') } }).catch(() => 0);
+    sent = await DR.pushMgrs(db, { uid: '', bizId: s && s.bizId }, 'aia', '', { send: o.send, msg: { k: 'aia', id: day, title: 'עוזר ניהולי', body: parts.join(' · ') } }).catch((e) => { logger.warn('aiAuto: push failed', { code: e && e.code, msg: String(e && e.message).slice(0, 200) }); res.perr = String(e && e.message).slice(0, 200); return 0; });
   }
   await lock.set({ at: now, day, st: 'ok', res, sent }, { merge: true });
   return { res, sent };

@@ -182,7 +182,7 @@ describe('אוטומציות (aiCfg / aiAuto)', () => {
     assert.equal(r.res.late.n, 1);
     assert.equal(r.res.unpaid.n, 1);
     assert.equal(r.res.short.n, 1);
-    assert.equal(PUSH.length, 1); assert.equal(PUSH[0].k, 'aia');
+    assert.equal(PUSH.length, 1, JSON.stringify(r)); assert.equal(PUSH[0].k, 'aia');
     assert.match(PUSH[0].body, /באיחור/);
     assert.deepEqual((await AA.runAuto({ bizzes: [biz], send }))[A], { skip: 'done' });
     assert.equal(PUSH.length, 1);
