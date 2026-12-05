@@ -91,12 +91,7 @@ const SPN={cust:'spCust',cfgSet:'spCfgSet',load:'spLoad',use:'spUse',void:'spVoi
 const PQ={};/* reqId שנשמר עד שהתקבלה תשובה מהשרת: ניסיון חוזר באותה פעולה לא יחייב פעמיים */
 /* 2.12.2026 (משוב: "כל פעולה – אין חיבור לאינטרנט"): fnCall מסמן offline על כל כישלון של fetch – גם כשהאינטרנט תקין והשרת ענה בלי כותרות CORS
    (למשל 403/429/5xx של תשתית הפונקציות, לפני שהקוד רץ). כאן, רק כשהמכשיר מחובר: בדיקה שהשרת עונה בכלל (no-cors – תשובה "אטומה" = יש רשת),
-   ואז ניסיון אחד באזור הישן (us-central1, אותו קוד בדיוק; reqId זהה – אין חיוב כפול). אם גם הוא נכשל – הודעה שמבחינה בין "אין אינטרנט" לבין "השרת לא ענה". */
-const FN_OLD=()=>`https://us-central1-${FB.projectId}.cloudfunctions.net`;
-async function fnOld(name,d){const t=await tok();let r,j=null;
- try{r=await fetch(FN_OLD()+'/'+name,{method:'POST',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({data:d||{}})})}catch(e){const x=new Error('srv-net');x.offline=true;throw x}
- try{j=await r.json()}catch(e){}
- if(!r.ok||!j||j.error){const er=(j&&j.error)||{},x=new Error(admMsg(er,r.status));x.reason=er.details&&er.details.reason||'';throw x}return j.result}
+   ואז הודעה שמבחינה בין "אין אינטרנט" לבין "השרת לא ענה". בלי שליחה חוזרת לאזור אחר (2.12.2026) – הפעולה אולי כבר בוצעה. */
 async function fnSafe(name,d){try{return await fnCall(name,d)}catch(e){
  if(!(e&&e.offline)||navigator.onLine===false||EMU)throw e;
  let up=false;try{await fetch(FNB()+'/'+name,{method:'GET',mode:'no-cors',cache:'no-store'});up=true}catch(x){}
