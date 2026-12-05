@@ -23,7 +23,7 @@ const ok = async (p) => { const r = await p; assert.equal(r.status, 'OK', r.text
 let env, n = 0;
 const rid = () => 'op' + Date.now().toString(36) + (n++) + 'xx';
 const prep = (fn) => env.withSecurityRulesDisabled((c) => fn(c.firestore()));
-const get = (p) => prep(async (d) => (await d.doc(p).get()).data());
+const get = async (p) => { let v; await prep(async (d) => { v = (await d.doc(p).get()).data(); }); return v; }; // withSecurityRulesDisabled לא מחזירה ערך
 const PROMO = { n: 'הנחה 30%', type: 'pct', pct: 30, pids: ['pA'], on: true };
 
 async function seed(o) {
@@ -71,8 +71,8 @@ describe('מבצעי הקופה בהזמנות', () => {
     const o2 = await get(`b/${A}/ord/${r2.id}`);
     assert.equal(o2.items[0].price, 7); assert.equal(o2.items[0].pr.id, 'p30');
     assert.equal(o2.items[1].price, 5); assert.equal(o2.items[1].pr, undefined);
-    const pf = await ok(call('ordProfit', MGR, { id: r.id }));
-    assert.ok(JSON.stringify(pf).includes('6'), 'רווח 14 − 8 = 6');
+    const pf = require('../functions/lib/ord-profit').profitOf(o, new Map(), 'skip');
+    assert.equal(pf.profit, 600, 'רווח 14 − 8 = 6 (לפי המחיר בפועל והעלות שנשמרה)');
   });
   it('לקוח עסקי – בלי מבצע', async () => {
     const r = await mk(E1, { custId: WS, cust: { name: 'מסעדה', phone: '0541111111' } });

@@ -22,6 +22,7 @@ async function call(name, uid, data) {
 const ok = async (p) => { const r = await p; assert.equal(r.status, 'OK', r.text); return r.result; };
 let env;
 const prep = (fn) => env.withSecurityRulesDisabled((c) => fn(c.firestore()));
+const get = async (p) => { let v; await prep(async (d) => { v = (await d.doc(p).get()).data(); }); return v; };
 const DAY = 864e5;
 const asks = () => GM.state.requests.filter((r) => r.kind === 'aiask');
 const PHONE = '050-9876543';
@@ -177,7 +178,8 @@ describe('אוטומציות (aiCfg / aiAuto)', () => {
     const send = async (tokens, msg) => { PUSH.push(msg); return tokens.map((x) => ({ token: x, ok: true })); };
     assert.deepEqual((await AA.runAuto({ bizzes: [biz], send }))[A], { skip: 'off' });
     await ok(call('aiCfg', MGR, { late: true, unpaid: true, short: true }));
-    const before0 = await prep(async (d) => (await d.doc(`b/${A}/ord/l1`).get()).data());
+    const before0 = await get(`b/${A}/ord/l1`);
+    assert.ok(before0 && before0.no === 1);
     const r = (await AA.runAuto({ bizzes: [biz], send }))[A];
     assert.equal(r.res.late.n, 1);
     assert.equal(r.res.unpaid.n, 1);
@@ -186,7 +188,7 @@ describe('אוטומציות (aiCfg / aiAuto)', () => {
     assert.match(PUSH[0].body, /באיחור/);
     assert.deepEqual((await AA.runAuto({ bizzes: [biz], send }))[A], { skip: 'done' });
     assert.equal(PUSH.length, 1);
-    const after0 = await prep(async (d) => (await d.doc(`b/${A}/ord/l1`).get()).data());
+    const after0 = await get(`b/${A}/ord/l1`);
     assert.deepEqual(after0, before0, 'האוטומציה לא כותבת להזמנות');
     const c1 = await ok(call('aiCfg', MGR, {}));
     assert.equal(c1.cfg.late, true); assert.equal(c1.last.res.late.n, 1);
