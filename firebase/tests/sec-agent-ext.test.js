@@ -131,9 +131,9 @@ describe('קריטריון 2: עובד מזוהה – רק מה שמותר לו'
     const rows = lastRes()[0].data.rows;
     assert.deepEqual(rows.map((t) => t.task), ['לסדר את המדפים'], 'לא של עובד אחר');
     assert.equal(SENT.length, 1); assert.equal(SENT[0].to, E1_WA);
-    assert.ok(SENT[0].text.startsWith('היי, כאן גיטי, המזכירה של נתי\n\nיש לך משימה אחת')); assert.ok(SENT[0].text.endsWith(EXT.NOTE));
+    assert.ok(SENT[0].text.startsWith('היי, כאן גיטי, המזכירה של נתי\n\nיש לך משימה אחת')); assert.ok(!SENT[0].text.includes(EXT.NOTE), 'החלטה 31: בלי שורת הסבר');
     const L = (await coll(`b/${A}/sec_chat/${E1}/m`)).sort((a, b) => a.t - b.t);
-    assert.deepEqual(L.map((m) => [m.role, m.ch, m.jt3]), [['u', 'wa', true], ['a', 'wa', true]]);
+    assert.deepEqual(L.map((m) => [m.role, m.ch, m.jt3]), [['u', 'wa', undefined], ['a', 'wa', undefined]], 'החלטה 31: בלי jt3 – אין חסימת זיכרון/פעולות');
     assert.match(L[1].text, /^נשלח בווצאפ:\nיש לך משימה אחת/);
     XN = 0;
     await wa(E1_WA, 'ומה עוד?');
