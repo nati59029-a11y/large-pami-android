@@ -338,7 +338,7 @@ describe('עיבוד ברקע', () => {
     assert.ok(o.core.res[0] >= AI.costMc('fast', { in: 20000, out: SEC.outMaxOf('fast', require(path.join(FN, 'lib', 'sec-agent')).limitsOf(true, 'fast').think) }));
   });
   it('התקרה של העסק קטנה מקריאה אחת – לא פונים למודל, השמירה מוחזרת', async () => {
-    const u = SEC.usageOf(null, 1000, clock);
+    const u = SEC.usageOf(null, 1000, Date.now()); // C.meter בודק לפי השעון האמיתי (לא clock) – אחרת הבדיקה נכשלת מחצות 3.12 (שעון ישראל)
     const db = fakeDb(base({ ['sec_job/' + A]: job(), 'sec_cfg/use': { m: u.m, mc: 0, d: u.day, dmc: 1000 * 100 - 50 } }));
     const ai = aiOf([]);
     assert.deepEqual(await J.jobRun(db, opts(db, { ai })), { 'stop-cap': 1 });

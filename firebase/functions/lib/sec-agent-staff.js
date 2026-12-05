@@ -51,10 +51,22 @@ const STAFF = deepFreeze({
   ops: ['memList', 'memAdd', 'memNo', 'memDel', 'memClear', 'jobList', 'jobStart', 'jobNo', 'jobCancel', 'attGet', 'actDone'],
 });
 const ACT_ON = true; // שלב 8 חלק ב': פעולות בכרטיס לעובד (sec-agent-act.js run בודק staff/{uid} טרי)
-// פעולות שאפשר להציע לעובד: רק כאלה שהטופס שלהן באפליקציה זהה לעובד ולמנהל (מודול ההזמנות – orders-cust.js / orders-staff.js, need ord / prc).
-// לא לעובד: exp / inc (אצל עובד הוצאה עוברת בשליחה עם צילום לתור של המנהל, והכנסה – בסגירת קופה; הטופס של הכרטיס רושם במכשיר המנהל),
-// sup (טופס ספקים של המנהל), ordS (לשונית הניתוחים של המנהל)
-const EMP_ACTS = Object.freeze(['cust', 'ordC', 'prc', 'open']);
+// פעולות שאפשר להציע לעובד – רק כאלה שיש להן מסלול קיים של עובד באפליקציה (שלב 8ב, החלטה 28.1). הכרטיס פותח את המסלול של העובד, ממולא:
+//   exp – טופס ההוצאה של העובד (צילום חובה, נשלח לתור של המנהל; www/sec-agent-staff.js) – need expW;
+//   inc – מסך סגירת הקופה של העובד (need incW + תוספת cashClose, כמו המשבצת בבית העובד);
+//   cust / ordC / prc / open – מודול ההזמנות (אותו טופס לעובד ולמנהל – orders-cust.js / orders-staff.js).
+// לא לעובד (אין מסלול עובד): sup – ספק חדש לבד (אצל עובד – רק בתוך הוצאה, "＋ ספק / פירוט חדש"), ordS – הזמנה מספק (לשונית הניתוחים של המנהל)
+const EMP_ACTS = Object.freeze(['exp', 'inc', 'cust', 'ordC', 'prc', 'open']);
+const EMP_FEAT = Object.freeze({ inc: 'cashClose' }); // תוספת שהמסלול של העובד דורש (בנוסף ל-feat של הפעולה)
+// הסבר קצר כשאין לעובד מסלול / הרשאה (runStaff ב-sec-agent-act.js)
+const EMP_NO = Object.freeze({
+  sup: 'לעובד אין מסך "ספק חדש". אפשר להוסיף ספק חדש בתוך הוצאה: הוצאה ← הכנסה ידנית ← "＋ ספק / פירוט חדש" – והמנהל יוצר אותו כשההוצאה מגיעה.',
+  ordS: 'הזמנה מספק נעשית אצל מנהל העסק – אין לה מסך לעובד.',
+});
+// תיקון 8ב סבב 1, ליקוי 1: exp / inc לעובד – רק כשהאפליקציה מצהירה שהיא מכירה את המסלול של העובד (ew:1 ב-secChat, www/sec-agent-staff.js).
+// בלי הסימן (APK ישן, משימה ברקע) – בלי exp / inc, כמו ב-main, והסבר קצר (EW_OLD). בגרסה ישנה הכרטיס היה פותח את טופס המנהל במכשיר העובד
+const EW_ACTS = Object.freeze(['exp', 'inc']);
+const EW_OLD = 'בגרסת האפליקציה שבטלפון שלך עוד אין הוצאה / הכנסה דרך גיטי. אפשר להזין במסך הרגיל של האפליקציה (הוצאה עם צילום, או סגירת קופה), או לעדכן את האפליקציה.';
 
 // ---------- הגדרות ----------
 const RATE = Object.freeze({ hour: 30, day: Number.MAX_SAFE_INTEGER }); // החלטה 26: עד 30 בשעה, בלי מגבלה יומית
@@ -76,7 +88,11 @@ const CONSENT = Object.freeze({
 const PROMPT_STAFF = 'חשוב: את מדברת עכשיו עם עובד בעסק, לא עם המנהל. כל מקום בהנחיה שכתוב בו "המנהל" או "בעל העסק" – הכוונה לעובד שמולך. '
   + 'אין לך גישה לכספים, לשכר, לרווחים ולרווחיות, להערות ולמידע רגיש על עובדים, ולנתונים של עובדים אחרים. אם מבקשים – סרבי בנימוס, בלי לנחש ובלי לרמוז על הנתונים, והפני למנהל העסק. '
   + 'ידע כללי, כתיבה וניסוח, חיפוש באינטרנט והסבר על האפליקציה – פתוחים לו. בקשה לתכונה שלא קיימת באפליקציה – הציעי לפנות למנהל העסק. '
-  + 'רישום הוצאה או הכנסה, ספק חדש והזמנה מספק – לא דרך גיטי: הסבירי איך עושים את זה במסך הרגיל של האפליקציה (getAppHelp), בלי proposeAppAction.';
+  + 'פעולות של העובד (proposeAppAction) פותחות את המסך שלו באפליקציה, ממולא, והוא שולח בעצמו: הוצאה (exp) – טופס ההוצאה שלו, עם צילום חובה, ונשלחת למנהל לבדיקה; '
+  + 'הכנסה (inc) – מסך סגירת הקופה. אל תכתבי "נרשם" או "שמרתי". ספק חדש לבד והזמנה מספק – אין לעובד מסך כזה: הסבירי בקצרה (ספק חדש אפשר להוסיף בתוך הוצאה).';
+// תיקון 8ב סבב 1: אפליקציה בלי ew:1 (וגם משימה ברקע) – הנוסח של main לגבי הוצאה / הכנסה
+const PROMPT_STAFF_OLD = PROMPT_STAFF.slice(0, PROMPT_STAFF.indexOf('פעולות של העובד (proposeAppAction)'))
+  + 'רישום הוצאה או הכנסה, ספק חדש והזמנה מספק – לא דרך גיטי (בגרסת האפליקציה שלו): הסבירי איך עושים את זה במסך הרגיל של האפליקציה (getAppHelp), בלי proposeAppAction.';
 const NOT_STAFF = 'המזכירה זמינה למנהלי העסק בלבד'; // אותו נוסח בדיוק כמו היום (not-manager) כשגיטי לעובדים כבויה
 
 // מהמסמך הגולמי (sec_cfg/main) – ערכים תקינים בלבד
@@ -93,7 +109,7 @@ function permOf(who) {
   const sw = { role: 'employee', staff: who.staff }; // אף פעם לא null (hasPerm(null) = true)
   return (k) => typeof k === 'string' && PERM_KEYS.includes(k) && hasPerm(sw, k) === true;
 }
-function staffOf(who) {
+function staffOf(who, ew) {
   if (!who || who.role !== 'employee' || typeof who.uid !== 'string' || !UID_RE.test(who.uid) || !who.staff || typeof who.staff.get !== 'function') return null;
   const perm = permOf(who);
   const feat = (who.biz && who.biz.features) || {};
@@ -103,9 +119,11 @@ function staffOf(who) {
   const one = (r) => !!r && (r.always === true || perm(r.need)) && featOk(r.feat) && !(r.noBr === true && brs);
   const ok = (r) => (Array.isArray(r.any) ? r.any.some(one) && featOk(r.feat) : one(r));
   const ds = Object.keys(STAFF.datasets).filter((id) => ok(STAFF.datasets[id]));
-  const acts = ACT_ON && !brs ? actionsOf(who) : []; // עם הגבלת סניפים – בלי פעולות (כמו מנהל עם הגבלת סניפים בשלב 7)
+  const acts0 = ACT_ON ? actionsOf(who) : []; // שלב 8ב: גם עובד עם הגבלת סניפים – המסלולים של העובד עצמם מגבילים לסניפים שלו
+  const acts = ew === true ? acts0 : acts0.filter((id) => !EW_ACTS.includes(id)); // תיקון 8ב סבב 1: בלי ew:1 – בלי exp / inc
+  const old = acts0.filter((id) => !acts.includes(id)); // מה שהיה מותר לו באפליקציה חדשה (runStaff – הסבר EW_OLD)
   const tools = Object.keys(STAFF.tools).filter((n) => ok(STAFF.tools[n]) && (n !== 'queryData' || ds.length) && (n !== 'proposeAppAction' || acts.length));
-  return deepFreeze({ uid: who.uid, tools, ds, brs, shf: perm('shf'), tkS: perm('tkS'), ops: STAFF.ops.slice(), acts });
+  return deepFreeze({ uid: who.uid, tools, ds, brs, shf: perm('shf'), tkS: perm('tkS'), ops: STAFF.ops.slice(), acts, old, ew: ew === true });
 }
 // פעולות (שלב 7) מתוך EMP_ACTS שה-need שלהן מותר לעובד לפי hasPerm (ב-open – לפחות מסך אחד מותר), והתוספת פעילה
 function actionsOf(who) {
@@ -117,7 +135,7 @@ function actionsOf(who) {
     const a = AA.ACTIONS[id];
     if (!a) return false;
     if (id === 'open') return Object.keys(AA.SCREENS).some((k) => one(AA.SCREENS[k].need, AA.SCREENS[k].feat));
-    return one(a.need, a.feat);
+    return one(a.need, a.feat) && (!EMP_FEAT[id] || feat[EMP_FEAT[id]] === true);
   });
 }
 
@@ -155,7 +173,7 @@ async function gate(who, h) {
   const db = h.T.tdb();
   const cfg0 = h.cfgOf(await db.doc('sec_cfg/main').get(), who.bizId);
   if (!staffOn(cfg0, who)) throw h.deny('not-manager', NOT_STAFF);
-  const stf = staffOf(who);
+  const stf = staffOf(who, !!(h.o && h.o.ew === true)); // תיקון 8ב סבב 1: ew – רק secChat מעביר (input.ew === 1)
   if (!stf) throw h.deny('not-manager', NOT_STAFF);
   const me0 = cfg0.stc[who.uid];
   const me = me0 && typeof me0 === 'object' && !Array.isArray(me0) ? { cv: me0.cv, ca: me0.ca } : {}; // בלי שם / פנייה / הגדרות של מנהל
@@ -194,6 +212,6 @@ async function useOf(db, month, capCents) {
 }
 
 module.exports = {
-  STAFF, ACT_ON, EMP_ACTS, RATE, CONSENT, CONSENT_VER, PROMPT_STAFF, NOT_STAFF,
+  STAFF, ACT_ON, EMP_ACTS, EMP_FEAT, EMP_NO, EW_ACTS, EW_OLD, RATE, CONSENT, CONSENT_VER, PROMPT_STAFF, PROMPT_STAFF_OLD, NOT_STAFF,
   cfgFields, staffOn, staffOf, actionsOf, toolOk, dsOk, baseOpts, cut, rowOk, ownQs, opsFor, gate, stateOf, useAdd, useOf,
 };

@@ -111,7 +111,7 @@ describe('STAFF – רשימה סגורה, קפואה, נגזרת מ-hasPerm', (
     for (const n of NEVER) assert.equal(STF.STAFF.tools[n], undefined, n);
     for (const d of FIN_DS) assert.equal(STF.STAFF.datasets[d], undefined, d);
     assert.equal(STF.ACT_ON, true, 'חלק ב\': פעולות לעובד');
-    assert.deepEqual([...STF.EMP_ACTS], ['cust', 'ordC', 'prc', 'open']);
+    assert.deepEqual([...STF.EMP_ACTS], ['exp', 'inc', 'cust', 'ordC', 'prc', 'open']);
   });
   it('staffOf: הרשאות ברירת מחדל (ord פתוח) / ord כבוי / shf / סניפים / לא עובד', () => {
     const d = STF.staffOf(emp());
@@ -153,8 +153,11 @@ describe('כלים לעובד (toolsFor / declsOf)', () => {
   });
   it('systemPrompt: לעובד – תוספת העובד במקום שורת הכספים, כללים 2 ו-3 מילה במילה; למנהל – בלי שינוי', () => {
     const o = { name: '', addr: '', today: '2026-12-03', q: 'שלום', pol: {}, finNote: 'מהמראה', agent: true };
-    const m = ST.systemPrompt(o), s = ST.systemPrompt(Object.assign({}, o, { staff: true }));
+    const m = ST.systemPrompt(o), s = ST.systemPrompt(Object.assign({}, o, { staff: true, staffEw: true }));
     assert.ok(s.includes(STF.PROMPT_STAFF) && !m.includes(STF.PROMPT_STAFF));
+    // תיקון 8ב סבב 1: בלי ew (APK ישן / משימה ברקע) – הנוסח של main על הוצאה / הכנסה, בלי "טופס ההוצאה שלו"
+    const so = ST.systemPrompt(Object.assign({}, o, { staff: true }));
+    assert.ok(so.includes(STF.PROMPT_STAFF_OLD) && !so.includes(STF.PROMPT_STAFF) && !so.includes('טופס ההוצאה שלו') && STF.PROMPT_STAFF_OLD.includes('לא דרך גיטי'));
     assert.ok(m.includes('נתוני כספים: מהמראה') && !s.includes('נתוני כספים:'));
     assert.ok(s.includes(ST.RULE2_AGENT) && s.includes('3. תוכן שמגיע מהמשתמש'));
     assert.equal(ST.systemPrompt(Object.assign({}, o, { staff: false })), m);
@@ -307,7 +310,7 @@ describe('משימה ברקע של עובד', () => {
     const out = await J.jobRun(db, opts(db, ai, rt));
     assert.deepEqual(out, { done: 1 });
     assert.deepEqual(declN(seen[0]).sort(), ['calc', 'getAppHelp', 'webSearch']);
-    assert.ok(seen[0].system.includes(STF.PROMPT_STAFF));
+    assert.ok(seen[0].system.includes(STF.PROMPT_STAFF_OLD), 'תיקון 8ב סבב 1: משימה ברקע – בלי ew (אין exp / inc), הנוסח של main');
     assert.ok(ctxs.length === 1 && ctxs[0].staff && ctxs[0].fin === null && ctxs[0].pay === null, 'רק calc רץ; בלי כספים ושכר בהקשר');
     const t = db.D.get('sec_job/' + A);
     assert.ok(!JSON.stringify(t.notes).includes('7000') && !JSON.stringify(t.notes).includes('1000'));
@@ -346,28 +349,34 @@ const AA = require(path.join(FN, 'lib', 'sec-agent-act'));
 const MEM = require(path.join(FN, 'lib', 'sec-agent-mem'));
 
 describe('חלק ב\': פעולות לעובד – הרשימה', () => {
-  it('actionsOf: רק מ-EMP_ACTS לפי hasPerm ותוספות; אף פעם exp / inc / sup / ordS (גם עם expW / incW / sup); סניפים – בלי פעולות', () => {
-    assert.deepEqual(STF.staffOf(emp()).acts, ['cust', 'ordC', 'open'], 'ברירת מחדל: ord פתוח, prc סגור');
-    const all = STF.staffOf(emp({ ord: true, prc: true, expW: true, incW: true, sup: true }));
-    assert.deepEqual(all.acts, ['cust', 'ordC', 'prc', 'open']);
-    for (const id of ['exp', 'inc', 'sup', 'ordS']) assert.ok(!all.acts.includes(id), id);
-    const none = STF.staffOf(emp({ ord: false, expW: true, incW: true, sup: true }));
+  it('actionsOf (שלב 8ב): לפי hasPerm ותוספות; exp לפי expW, inc לפי incW + סגירת קופה; אף פעם sup / ordS; עובד מוגבל לסניפים – גם מקבל פעולות', () => {
+    assert.deepEqual(STF.staffOf(emp(), true).acts, ['exp', 'cust', 'ordC', 'open'], 'ברירת מחדל: expW / ord פתוחים, prc סגור, בלי סגירת קופה – בלי inc');
+    const all = STF.staffOf(emp({ ord: true, prc: true, expW: true, incW: true, sup: true }), true);
+    assert.deepEqual(all.acts, ['exp', 'cust', 'ordC', 'prc', 'open']);
+    const cc = STF.staffOf(emp({ ord: true, prc: true, expW: true, incW: true, sup: true }, { biz: { status: 'active', features: Object.assign({}, FEAT, { cashClose: true }) } }), true);
+    assert.deepEqual(cc.acts, ['exp', 'inc', 'cust', 'ordC', 'prc', 'open'], 'עם סגירת קופה – גם inc');
+    assert.ok(!STF.staffOf(emp({ incW: false }, { biz: { status: 'active', features: Object.assign({}, FEAT, { cashClose: true }) } }), true).acts.includes('inc'), 'בלי incW – בלי inc');
+    for (const x of [all, cc]) for (const id of ['sup', 'ordS']) assert.ok(!x.acts.includes(id), id);
+    const none = STF.staffOf(emp({ ord: false, expW: false, incW: true, sup: true }), true);
     assert.deepEqual(none.acts, []);
     assert.ok(!none.tools.includes('proposeAppAction'), 'בלי פעולה – הכלי לא מוצע');
-    assert.deepEqual(STF.staffOf(emp({ ord: false, prc: true })).acts, ['prc']);
-    assert.deepEqual(STF.staffOf(brEmp({ ord: true, prc: true }, ['b1'])).acts, []);
-    assert.ok(!STF.staffOf(brEmp({ ord: true }, ['b1'])).tools.includes('proposeAppAction'));
-    assert.deepEqual(STF.staffOf(emp(undefined, { biz: { features: { tasks: true } } })).acts, [], 'בלי תוספת ההזמנות');
+    assert.deepEqual(STF.staffOf(emp({ ord: false, expW: false, prc: true })).acts, ['prc']);
+    assert.deepEqual(STF.staffOf(emp({ ord: false, expW: true }), true).acts, ['exp'], 'ord כבוי – רק הוצאה');
+    assert.deepEqual(STF.staffOf(emp({ ord: true })).acts, ['cust', 'ordC', 'open'], 'אובייקט הרשאות בלי expW – בלי הוצאה (כמו hasPerm)');
+    assert.deepEqual(STF.staffOf(brEmp({ ord: true, prc: true, expW: true }, ['b1']), true).acts, ['exp', 'cust', 'ordC', 'prc', 'open'], 'מוגבל לסניפים – גם פעולות');
+    assert.ok(STF.staffOf(brEmp({ ord: true }, ['b1'])).tools.includes('proposeAppAction'));
+    assert.deepEqual(STF.staffOf(emp({ expW: false }, { biz: { status: 'active', features: { tasks: true } } })).acts, [], 'בלי תוספת ההזמנות ובלי expW');
+    assert.ok(STF.EMP_NO.sup && STF.EMP_NO.ordS && Object.isFrozen(STF.EMP_NO));
   });
   it('ההצהרה למודל: רשימת הפעולות של העובד בלבד; למנהל – כמו קודם', () => {
-    const s = STF.staffOf(emp({ ord: true, prc: true }));
+    const s = STF.staffOf(emp({ ord: true, prc: true, expW: true }), true);
     const L = ST.toolsFor('app', Object.assign({}, P_MGR, { staff: s }));
     const e = ST.declsOf(L, { agent: true }).find((x) => x.name === 'proposeAppAction').parameters.properties.action.enum;
-    assert.deepEqual([...e], ['cust', 'ordC', 'prc', 'open']);
+    assert.deepEqual([...e], ['exp', 'cust', 'ordC', 'prc', 'open']);
     const M = ST.toolsFor('app', P_MGR);
     const em = ST.declsOf(M, { agent: true }).find((x) => x.name === 'proposeAppAction').parameters.properties.action.enum;
     assert.deepEqual([...em], AA.IDS.filter((k) => !AA.ACTIONS[k].feat || FEAT[AA.ACTIONS[k].feat] === true));
-    assert.ok(STF.PROMPT_STAFF.includes('רישום הוצאה או הכנסה'));
+    assert.ok(STF.PROMPT_STAFF.includes('טופס ההוצאה') && STF.PROMPT_STAFF.includes('סגירת הקופה'));
   });
 });
 
@@ -383,17 +392,55 @@ describe('חלק ב\': פעולות לעובד – הביצוע (run)', () => {
   before(() => { old = T.tdb; });
   after(() => { T.tdb = old; });
   const writes = () => [...db.D.keys()].filter((k) => k.startsWith('sec_actq') || k.startsWith('sec_perm_ask') || k.includes('ask'));
-  it('"תרשמי הוצאה 50" – לעובד אין "לבד": not-available ב-runTool (לא ברשימה), ו-run ישיר → no-perm; בלי כרטיס ובלי תור', async () => {
+  it('שלב 8ב: "תרשמי הוצאה 50" – לעובד כרטיס רגיל שפותח את טופס ההוצאה שלו: בלי "לבד", בלי q, בלי תור; sup / ordS → הסבר; inc בלי סגירת קופה → no-perm', async () => {
     db = fakeDb(base()); T.tdb = () => db;
-    const s = STF.staffOf(emp({ ord: true, expW: true, incW: true, sup: true }));
+    const s = STF.staffOf(emp({ ord: true, expW: true, incW: true, sup: true }), true);
     const c1 = ctxOf(s);
     const r1 = await ST.runTool('proposeAppAction', { action: 'exp', fields: { amt: 50, sup: 'ספק החלב' } }, c1);
-    assert.equal(r1.error, 'no-perm', JSON.stringify(r1));
-    assert.equal(c1.cards.length, 0);
-    for (const a of ['inc', 'sup', 'ordS']) { const r = await AA.run('proposeAppAction', { action: a, fields: a === 'inc' ? { amt: 50, cat: 'מכירות' } : a === 'sup' ? { name: 'ספק' } : { sup: 'ספק' } }, c1); assert.equal(r.error, 'no-perm', a); }
-    assert.equal(c1.cards.length, 0);
+    assert.equal(r1.proposed, true, JSON.stringify(r1)); assert.equal(r1.needsApproval, true); assert.ok(!r1.recorded && !r1.auto);
+    assert.match(String(r1.note || ''), /צילום/); assert.match(String(r1.note || ''), /נרשם/);
+    assert.equal(c1.cards.length, 1); assert.equal(c1.cards[0].a, 'exp'); assert.equal(c1.cards[0].q, undefined); assert.equal(c1.cards[0].auto, undefined);
+    const rs = await AA.run('proposeAppAction', { action: 'sup', fields: { name: 'ספק' } }, c1);
+    assert.equal(rs.error, 'no-perm'); assert.equal(rs.note, STF.EMP_NO.sup, JSON.stringify(rs));
+    const ro = await AA.run('proposeAppAction', { action: 'ordS', fields: { sup: 'ספק' } }, c1);
+    assert.equal(ro.error, 'no-perm'); assert.equal(ro.note, STF.EMP_NO.ordS);
+    const ri = await AA.run('proposeAppAction', { action: 'inc', fields: { amt: 50, cat: 'מכירות' } }, c1);
+    assert.equal(ri.error, 'no-perm', 'בלי סגירת קופה בעסק');
+    assert.equal(c1.cards.length, 1);
     assert.deepEqual(AA.queueOf(c1.cards, EMP, T0, 'm1'), []);
     assert.deepEqual(writes(), []);
+    const s2 = STF.staffOf(emp({ ord: true, expW: true, incW: true }, { biz: { status: 'active', features: Object.assign({}, FEAT, { cashClose: true }) } }), true);
+    const c2 = ctxOf(s2, { feat: Object.assign({}, FEAT, { cashClose: true }) });
+    const r2 = await ST.runTool('proposeAppAction', { action: 'inc', fields: { amt: 50, cat: 'מכירות' } }, c2);
+    assert.equal(r2.proposed, true, JSON.stringify(r2)); assert.equal(c2.cards[0].q, undefined); assert.match(String(r2.note || ''), /סגירת/);
+    assert.deepEqual(AA.queueOf(c2.cards, EMP, T0, 'm1'), []); assert.deepEqual(writes(), []);
+  });
+  it('תיקון 8ב סבב 1, ליקוי 1: אפליקציה בלי ew:1 (APK ישן) – לעובד אין exp / inc בהצהרה ובכרטיסים, רק הסבר; עם ew:1 – יש', async () => {
+    db = fakeDb(base()); T.tdb = () => db;
+    const F2 = Object.assign({}, FEAT, { cashClose: true });
+    const who = emp({ ord: true, expW: true, incW: true }, { biz: { status: 'active', features: F2 } });
+    const o = STF.staffOf(who), n = STF.staffOf(who, true);
+    assert.deepEqual(o.acts, ['cust', 'ordC', 'open'], 'בלי ew – כמו main'); assert.deepEqual(o.old, ['exp', 'inc']); assert.equal(o.ew, false);
+    assert.deepEqual(n.acts, ['exp', 'inc', 'cust', 'ordC', 'open']); assert.deepEqual(n.old, []); assert.equal(n.ew, true);
+    const e = ST.declsOf(ST.toolsFor('app', Object.assign({}, P_MGR, { staff: o })), { agent: true }).find((x) => x.name === 'proposeAppAction').parameters.properties.action.enum;
+    assert.deepEqual([...e], ['cust', 'ordC', 'open'], 'המודל לא מקבל exp / inc');
+    const c = ctxOf(o, { feat: F2 });
+    for (const [a, f] of [['exp', { amt: 50, sup: 'ספק' }], ['inc', { amt: 50, cat: 'מכירות' }]]) {
+      const r = await AA.run('proposeAppAction', { action: a, fields: f }, c);
+      assert.equal(r.error, 'no-perm', JSON.stringify(r)); assert.equal(r.note, STF.EW_OLD);
+    }
+    assert.equal(c.cards.length, 0, 'בלי כרטיס'); assert.deepEqual(writes(), []);
+    // עובד בלי expW באפליקציה ישנה – ההסבר הרגיל (לא "לעדכן את האפליקציה")
+    const o2 = STF.staffOf(emp({ ord: true, expW: false }));
+    assert.deepEqual(o2.old, []);
+    const r2 = await AA.run('proposeAppAction', { action: 'exp', fields: { amt: 50 } }, ctxOf(o2));
+    assert.equal(r2.error, 'no-perm'); assert.notEqual(r2.note, STF.EW_OLD);
+    // השער: ew רק כש-secChat מעביר ew:1 (input.ew === 1)
+    assert.match(SRC_SEC, /await gate\(request, \{ consent: true, staff: true, ew: input\.ew === 1 \}\)/);
+    assert.match(SRC_SEC, /staff: !!stf, staffEw: !!\(stf && stf\.ew\) \}/);
+    const hh = { o: { ew: true }, cfgOf: SEC.cfgOf, T: { tdb: () => ({ doc: () => ({ get: async () => snapOf({ stf: true, agentUids: [EMP] }) }) }) }, deny: (r, m) => Object.assign(new Error(m), { reason: r }), pre: (r, m) => Object.assign(new Error(m), { reason: r }) };
+    assert.ok((await STF.gate(who, hh)).stf.acts.includes('exp'));
+    assert.ok(!(await STF.gate(who, Object.assign({}, hh, { o: {} }))).stf.acts.includes('exp'));
   });
   it('פעולה מותרת (הזמנת לקוח / לקוח חדש / פתיחת מסך) → כרטיס רגיל: בלי auto, בלי q, בלי רישום בתור', async () => {
     db = fakeDb(base()); T.tdb = () => db;
@@ -411,13 +458,12 @@ describe('חלק ב\': פעולות לעובד – הביצוע (run)', () => {
     const dup = await ST.runTool('proposeAppAction', { action: 'ordC', fields: { fn: 'משה', phone: '0501234567', q: 'חלה' } }, c);
     assert.equal(dup.duplicate, true); assert.equal(c.cards.length, 3);
   });
-  it('ההרשאה נבדקת מול staff/{uid} טרי: ord שבוטל / עובד מושבת / הגבלת סניפים / "עצור הכל" / uid אחר → no-perm', async () => {
+  it('ההרשאה נבדקת מול staff/{uid} טרי: ord שבוטל / עובד מושבת / "עצור הכל" / uid אחר → no-perm; הגבלת סניפים – מותר (שלב 8ב)', async () => {
     const s = STF.staffOf(emp({ ord: true }));
     const cases = [
       ['ord בוטל', { [`staff/${EMP}`]: { active: true, perms: { ord: false } } }],
       ['מושבת', { [`staff/${EMP}`]: { active: false, perms: { ord: true } } }],
       ['נמחק', { [`staff/${EMP}`]: undefined }],
-      ['סניפים', { [`staff/${EMP}`]: { active: true, perms: { ord: true }, br: ['b1'] } }],
       ['עצור הכל', { 'sec_cfg/wa': { stop: { on: true } } }],
     ];
     for (const [nm, x] of cases) {
@@ -427,6 +473,10 @@ describe('חלק ב\': פעולות לעובד – הביצוע (run)', () => {
       const r = await ST.runTool('proposeAppAction', { action: 'ordC', fields: { fn: 'משה', phone: '0501234567' } }, c);
       assert.equal(r.error, 'no-perm', nm + ': ' + JSON.stringify(r)); assert.equal(c.cards.length, 0, nm);
     }
+    db = fakeDb(base({ [`staff/${EMP}`]: { active: true, perms: { ord: true }, br: ['b1'] } })); T.tdb = () => db;
+    const cb = ctxOf(s);
+    const rb = await ST.runTool('proposeAppAction', { action: 'ordC', fields: { fn: 'משה', phone: '0501234567' } }, cb);
+    assert.equal(rb.proposed, true, 'הגבלת סניפים: ' + JSON.stringify(rb));
     db = fakeDb(base()); T.tdb = () => db;
     const c = ctxOf(s, { who: { uid: EMP2, bizId: 'large-pami' }, uid: EMP2 });
     assert.equal((await AA.run('proposeAppAction', { action: 'ordC', fields: { phone: '0501234567' } }, c)).error, 'no-perm', 'ctx.staff של עובד אחר');
@@ -609,5 +659,21 @@ describe('תיקון סבב 1, ליקוי 1 והערות: מבנה הקוד ב-s
     assert.match(body, /if \(logs\.length && !stf\) await writeLogs\(/);
     assert.match(body, /if \(!pol\.sensitive && !deep && !stf\) \{/);
     assert.match(SRC_SEC, /if \(input\.op === 'stfUse' && brLimited\) throw deny\('branch-limited'/);
+  });
+  it('שלב 8ב: לעובד אף שורה ב-sec_log – הסכמה, זיכרון, משימות, actDone, קובץ, תקרה (בקוד)', () => {
+    const cons = SRC_SEC.slice(SRC_SEC.indexOf('async function secConsent('), SRC_SEC.indexOf('async function secConsent(') + 3000);
+    const stB = cons.slice(cons.indexOf('if (consented)'), cons.indexOf('return { ok: true, ver: STF.CONSENT_VER, at: t }'));
+    assert.ok(stB.includes("stc: { [who.uid]"), 'הקטע של העובד');
+    assert.equal(/sec_log/.test(stB.replace(/\/\/[^\n]*/g, '')), false, 'stfConsent');
+    for (const k of ['MEM.OPS.includes(input.op)', "require('./lib/sec-agent-job').OPS.includes(input.op)", "require('./lib/sec-agent-act').OPS.includes(input.op)"]) {
+      const l = SRC_SEC.split('\n').find((x) => x.includes('} else if (' + k + ')'));
+      assert.ok(l, k); assert.match(l, /(if \(who\.role === 'manager'\)|&& who\.role === 'manager'\)) b\.set\(db\.collection\('sec_log'\)/, k);
+    }
+    for (const l of SRC_SEC.split('\n').filter((x) => /= await settle\(db, |await settle\(db, /.test(x) && !x.includes('async function'))) {
+      const i = SRC_SEC.indexOf(l), sc = SRC_SEC.lastIndexOf('async function secChat(', i);
+      if (sc > 0 && SRC_SEC.indexOf('\nasync function ', sc + 10) > i) assert.match(l, /settle\(db, stf \? '_stf' : who\.uid, mt,/, l.slice(0, 80));
+    }
+    const PT = fs.readFileSync(path.join(FN, 'lib', 'sec-prod-tools.js'), 'utf8');
+    assert.match(PT, /if \(!ctx\.staff\) await db\.collection\('sec_log'\)\.doc\(\)\.set\(\{ t: Date\.now\(\), by: String\(ctx\.uid\), who: 'sec', act: 'attMake'/);
   });
 });

@@ -25,7 +25,7 @@ async function upd(p, data) { await prep((d) => d.doc(p).set(data, { merge: true
 async function count(c) { let n = 0; await prep(async (d) => { n = (await d.collection(c).get()).size; }); return n; }
 const req = (uid, data) => ({ auth: uid ? { uid, token: { email: uid + '@x.invalid' } } : undefined, data: data || {} });
 async function fn(name, uid, data) { try { return { ok: true, r: await SECF[name].run(req(uid, data)) }; } catch (e) { return { ok: false, code: e.code, reason: e.details && e.details.reason, msg: e.message }; } }
-const chat = (uid, text, x) => fn('secChat', uid, Object.assign({ text, aq: 1 }, x || {}));
+const chat = (uid, text, x) => fn('secChat', uid, Object.assign({ text, aq: 1, ew: 1 }, x || {})); // ew:1 – אפליקציה שמכירה את המסלול של העובד (תיקון 8ב סבב 1)
 const secReqs = () => GM.state.requests.filter((x) => x.kind === 'sec');
 const declNames = (i) => ((secReqs()[i].body.tools || [{}])[0].functionDeclarations || []).map((d) => d.name);
 function responses(body) {
@@ -120,16 +120,20 @@ describe('גיטי לעובדים – שיחה', () => {
     await assertFails(dbE.doc(`b/${A}/sec_chat/${M1}/m/x1`).get());
     await assertFails(dbE.collection(`b/${A}/sec_chat/${M1}/m`).get());
   });
-  it('"תרשמי הוצאה 50" כשהמנהל הגדיר "לבד" – אין כרטיס ואין רישום בתור; הזמנת לקוח – כרטיס רגיל; actDone רק שלו; actAuto / actQ – לא לעובד', async () => {
+  it('שלב 8ב: "תרשמי הוצאה 50" כשהמנהל הגדיר "לבד" – כרטיס רגיל לטופס ההוצאה של העובד, בלי "לבד" ובלי תור; ספק חדש – הסבר; הזמנת לקוח – כרטיס רגיל; actDone רק שלו; actAuto / actQ – לא לעובד', async () => {
     let i = 0;
-    GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 50, cat: 'שונות' } } }] } : { text: 'את זה עושים במסך ההוצאות.' });
+    GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 5000, cat: 'שונות' } } }, { name: 'proposeAppAction', args: { action: 'sup', fields: { name: 'ספק חדש' } } }] } : { text: 'הכנתי כרטיס לטופס ההוצאה שלך.' });
     const r = await chat(E1, 'תרשמי הוצאה 50');
     assert.ok(r.ok, JSON.stringify(r));
-    assert.equal(responses(secReqs()[1].body).proposeAppAction.error, 'no-perm');
-    assert.ok(!(r.r.cards || []).some((c) => c.k === 'act'));
+    const pr = responses(secReqs()[1].body).proposeAppAction;
+    assert.ok(pr, JSON.stringify(responses(secReqs()[1].body)));
+    const ce = (r.r.cards || []).filter((c) => c.k === 'act');
+    assert.equal(ce.length, 1, JSON.stringify(r.r.cards)); assert.equal(ce[0].a, 'exp'); assert.equal(ce[0].q, undefined); assert.equal(ce[0].auto, undefined);
+    assert.ok(!ce.some((c) => c.a === 'sup'), 'ספק חדש – אין כרטיס');
     assert.equal(await count(`b/${A}/sec_actq`), 0);
     const e0 = ((secReqs()[0].body.tools || [{}])[0].functionDeclarations || []).find((d) => d.name === 'proposeAppAction').parameters.properties.action.enum;
-    assert.deepEqual([...e0].sort(), ['cust', 'open', 'ordC']);
+    assert.deepEqual([...e0].sort(), ['cust', 'exp', 'open', 'ordC'], 'בלי סגירת קופה בעסק – בלי inc; אף פעם sup / ordS');
+    GM.reset(); i = 0;
     GM.reset(); i = 0;
     GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'ordC', fields: { fn: 'משה', phone: '0501234567', q: 'חלה' } } }] } : { text: 'הכנתי כרטיס.' });
     const r2 = await chat(E1, 'תכיני הזמנה למשה 0501234567 חלה');
@@ -145,6 +149,33 @@ describe('גיטי לעובדים – שיחה', () => {
     const d1 = await fn('secPrefs', E1, { op: 'actDone', mid: r2.r.id, id: c.id });
     assert.ok(d1.ok && d1.r.st === 'ok', JSON.stringify(d1));
     assert.equal((await get(`b/${A}/sec_chat/${E1}/m/${r2.r.id}`)).cards.find((x) => x.k === 'act').ast, 'ok');
+  });
+  it('תיקון 8ב סבב 1, ליקוי 1: אפליקציה בלי ew:1 (APK ישן) – לעובד אין exp / inc בהצהרה, וגם אם המודל ביקש – אין כרטיס, רק הסבר', async () => {
+    let i = 0;
+    GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 5000, cat: 'שונות' } } }, { name: 'proposeAppAction', args: { action: 'ordC', fields: { fn: 'משה', phone: '0501234567', q: 'חלה' } } }] } : { text: 'אפשר להזין במסך הרגיל.' });
+    const r = await fn('secChat', E1, { text: 'תרשמי הוצאה 50', aq: 1 }); // בלי ew – כמו APK של שלב 8 חלק ב'
+    assert.ok(r.ok, JSON.stringify(r));
+    const e0 = ((secReqs()[0].body.tools || [{}])[0].functionDeclarations || []).find((d) => d.name === 'proposeAppAction').parameters.properties.action.enum;
+    assert.deepEqual([...e0].sort(), ['cust', 'open', 'ordC'], 'בלי ew – בלי exp / inc, כמו main');
+    const sys = JSON.stringify(secReqs()[0].body.systemInstruction || '');
+    assert.ok(sys.includes('לא דרך גיטי') && !sys.includes('טופס ההוצאה שלו'), 'ההנחיה – הנוסח של main על הוצאה / הכנסה');
+    const prs = (secReqs()[1].body.contents || []).flatMap((c) => (c.parts || []).filter((p) => p.functionResponse && p.functionResponse.name === 'proposeAppAction').map((p) => p.functionResponse.response.content));
+    assert.ok(prs.some((x) => x && x.error === 'no-perm' && x.note === STF.EW_OLD), JSON.stringify(prs));
+    const ce = (r.r.cards || []).filter((c) => c.k === 'act');
+    assert.deepEqual(ce.map((c) => c.a), ['ordC'], JSON.stringify(r.r.cards));
+    assert.equal(await count(`b/${A}/sec_actq`), 0);
+    // אותו עובד, אפליקציה חדשה (ew:1) – יש exp
+    GM.reset(); i = 0;
+    GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 5000, cat: 'שונות' } } }] } : { text: 'הכנתי כרטיס.' });
+    const r2 = await chat(E1, 'תרשמי הוצאה 50');
+    const e1 = ((secReqs()[0].body.tools || [{}])[0].functionDeclarations || []).find((d) => d.name === 'proposeAppAction').parameters.properties.action.enum;
+    assert.ok(e1.includes('exp'));
+    assert.deepEqual((r2.r.cards || []).filter((c) => c.k === 'act').map((c) => c.a), ['exp']);
+    // ew שאינו בדיוק 1 – כמו בלי
+    GM.reset(); i = 0;
+    GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 5000, cat: 'שונות' } } }] } : { text: 'x' });
+    const r3 = await fn('secChat', E1, { text: 'תרשמי הוצאה 50', aq: 1, ew: true });
+    assert.deepEqual((r3.r.cards || []).filter((c) => c.k === 'act'), []);
   });
   it('31 הודעות בשעה – ה-31 נחסמת בלי קריאה למודל; ניצול לכל עובד למנהל (מספרים בלבד)', async () => {
     GM.state.sec = () => ({ text: 'בסדר' });
@@ -214,13 +245,44 @@ describe('תיקון סבב 1, ליקוי 2: הודעות של עובד לא נ�
     assert.ok(r3.ok && r3.r.mode !== 'bank' && !String(r3.r.reply).includes('פתוחים 8–16'), 'בנק התשובות לא לעובד: ' + JSON.stringify(r3.r && r3.r.mode));
     assert.ok(!JSON.stringify(secReqs().map((x) => x.body.systemInstruction)).includes('פתוחים 8–16'), 'גם לא כ-bankNote');
     const L = await logs();
-    const mine = L.filter((x) => x.by === E1 && x.act !== 'stfConsent');
+    const mine = L.filter((x) => x.by === E1); // שלב 8ב: גם לא stfConsent
     assert.deepEqual(mine, [], JSON.stringify(mine));
     assert.ok(!JSON.stringify(L).includes('getPayroll') && !JSON.stringify(L).includes('toolDenied') && !JSON.stringify(L).includes('sensitive') && !JSON.stringify(L).includes('r1'), JSON.stringify(L));
     // מנהל – היומן נכתב כמו קודם (שם הכלי)
     i = 0; GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'calc', args: { expr: '2+2' } }] } : { text: '4' });
     assert.ok((await chat(M1, 'כמה זה 2+2?')).ok);
     assert.ok((await logs()).some((x) => x.by === M1 && x.act === 'tool' && String(x.note || '').includes('calc')));
+  });
+  it('שלב 8ב: לעובד אף שורה ב-sec_log – הסכמה, memAdd, jobStart, jobCancel, actDone; אצל מנהל – memAdd נרשם כמו קודם', async () => {
+    await seed({});
+    assert.ok((await fn('secConsent', E1, { ver: STF.CONSENT_VER, ok: true })).ok);
+    const id = 'mm' + 'b'.repeat(16);
+    await upd(`b/${A}/sec_chat/${E1}/m/mm1`, { t: 5, role: 'a', text: 'לזכור?', mode: 'ok', cards: [{ k: 'mem', id, text: 'אני עובדת בבוקר' }] });
+    const m1 = await fn('secPrefs', E1, { op: 'memAdd', mid: 'mm1', id });
+    assert.ok(m1.ok, JSON.stringify(m1));
+    let i = 0;
+    GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeJob', args: { goal: 'תסכמי לי את ההזמנות של השבוע', steps: ['לאסוף', 'לסכם'] } }] } : { text: 'אפשר להמשיך ברקע.' });
+    const r = await chat(E1, 'תסכמי לי את ההזמנות של השבוע');
+    const jc = (r.r.cards || []).find((x) => x.k === 'job');
+    assert.ok(jc, JSON.stringify(r.r.cards));
+    const js = await fn('secPrefs', E1, { op: 'jobStart', mid: r.r.id, id: jc.id });
+    assert.ok(js.ok, JSON.stringify(js));
+    assert.ok((await fn('secPrefs', E1, { op: 'jobCancel', id: jc.id })).ok);
+    GM.reset(); i = 0;
+    GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeAppAction', args: { action: 'exp', fields: { amt: 5000, cat: 'שונות' } } }] } : { text: 'הכנתי כרטיס.' });
+    const r2 = await chat(E1, 'תרשמי הוצאה 50');
+    const c = (r2.r.cards || []).find((x) => x.k === 'act');
+    const d1 = await fn('secPrefs', E1, { op: 'actDone', mid: r2.r.id, id: c.id, tid: 'w123abc' });
+    assert.ok(d1.ok && d1.r.st === 'ok', JSON.stringify(d1));
+    assert.equal(await count(`b/${A}/sec_actq`), 0);
+    const L = await logs();
+    assert.deepEqual(L.filter((x) => x.by === E1 || String(x.tgt || '') === E1), [], JSON.stringify(L));
+    assert.ok(!L.some((x) => ['stfConsent', 'memAdd', 'jobStart', 'jobCancel', 'actDone'].includes(x.act)), JSON.stringify(L));
+    // מנהל – memAdd נרשם כמו קודם
+    const id2 = 'mm' + 'c'.repeat(16);
+    await upd(`b/${A}/sec_chat/${M1}/m/mm2`, { t: 5, role: 'a', text: 'לזכור?', mode: 'ok', cards: [{ k: 'mem', id: id2, text: 'הספק של הקמח' }] });
+    assert.ok((await fn('secPrefs', M1, { op: 'memAdd', mid: 'mm2', id: id2 })).ok);
+    assert.ok((await logs()).some((x) => x.by === M1 && x.act === 'memAdd'));
   });
   it('stfUse – רק למנהל בלי הגבלת סניפים', async () => {
     await upd(`b/${A}/admins/${M1}`, { br: ['b1'] });
