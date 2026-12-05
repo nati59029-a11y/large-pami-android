@@ -7,7 +7,7 @@
 //   • כסף ושכר לא יוצאים החוצה: אין כלי כספים / שכר; בתוצאות הכלים נמחקים שדות של סכומים (MONEY); queryData על שדה כסף – נדחה; מסנן יציאה (outExt).
 //   • אין פעולות (כרטיסים), קבצים, זיכרון, משימות ברקע, חיפוש באינטרנט וקריאת דף. בלי היסטוריית האפליקציה, בלי זיכרון ובלי נתוני כספים בהקשר.
 //   • עלות וקצב: אותו מונה 30 לשעה כמו באפליקציה (r.<uid> ב-sec_cfg/use), השמירה מראש ב-'_stf', ניצול לעובד (STF.useAdd).
-//   • שקיפות: תשובה שנשלחה נכתבת גם ב-sec_chat/{uid}/m (ch, jt3 – תוכן של ערוץ חיצוני), ובפעם הראשונה בכל ערוץ – שורת הסבר (NOTE).
+//   • שקיפות: תשובה שנשלחה נכתבת גם ב-sec_chat/{uid}/m (ch). החלטה 31: בלי jt3 ובלי שורת הסבר (NOTE נשאר לא בשימוש).
 // מבנה (תוספת בלבד): sec_stq/{key} (קיים) + xh (טביעת ההודעה האחרונה שנענתה), xt (מתי), xn (שורת ההסבר כבר נשלחה בערוץ הזה),
 //   xp / xpt (תיקון סבב 1: תפיסה לפני השליחה, בטרנזקציה – שתי הודעות זהות במקביל לא יקבלו שתי תשובות; נמחק אחרי השליחה או הכישלון).
 // תיקוני סבב 1: passToManager (גיטי מחזירה למנהל: דיווח / בקשה / פעולה → הזרימה הקיימת); ניצול לעובד גם בשגיאה; במייל – תקציב הזמן עד o.dl פחות RES.draft.
@@ -216,14 +216,14 @@ async function answer(db, m, o) {
   }).catch((e) => { logger.warn('sec-ext: claim failed', { code: e && e.code }); return false; });
   if (!got) return no('dup');
   const FV = require('firebase-admin/firestore').FieldValue;
-  const first = !(o.st && o.st.xn === true);
-  const r = (await o.say(out + (first ? '\n\n' + NOTE : ''), 'staffExt').catch((e) => { logger.warn('sec-ext: send failed', { code: e && e.code }); return null; })) || {};
+  const first = !(o.st && o.st.xn === true); // החלטה 31 (5.12.2026): בלי שורת הסבר ובלי חסימת זיכרון/פעולות אחרי ערוץ חיצוני
+  const r = (await o.say(out, 'staffExt').catch((e) => { logger.warn('sec-ext: send failed', { code: e && e.code }); return null; })) || {};
   if (!r.sent) { await ref.set({ xp: FV.delete(), xpt: FV.delete() }, { merge: true }).catch(() => {}); return no('notSent'); }
-  // שקיפות לעובד: ההודעה והתשובה בשיחה שלו באפליקציה (jt3 – תוכן מערוץ חיצוני: באפליקציה אחר כך בלי זיכרון / פעולות בתור הבא, כמו תוכן של צד שלישי)
+  // שקיפות לעובד: ההודעה והתשובה בשיחה שלו באפליקציה (החלטה 31: בלי jt3 – אין חסימת זיכרון / פעולות אחר כך)
   const col = db.collection(`sec_chat/${uid}/m`);
   const b = db.batch();
-  b.set(col.doc(), { t: now, role: 'u', text: 'התקבל ' + CH_NAME[m.ch] + ':\n' + text, ch: m.ch, jt3: true });
-  b.set(col.doc(), { t: now + 1, role: 'a', text: 'נשלח ' + CH_NAME[m.ch] + ':\n' + out, ch: m.ch, jt3: true, mode: 'ext' });
+  b.set(col.doc(), { t: now, role: 'u', text: 'התקבל ' + CH_NAME[m.ch] + ':\n' + text, ch: m.ch });
+  b.set(col.doc(), { t: now + 1, role: 'a', text: 'נשלח ' + CH_NAME[m.ch] + ':\n' + out, ch: m.ch, mode: 'ext' });
   b.set(ref, Object.assign({ xh: h, xt: now, xp: FV.delete(), xpt: FV.delete() }, first ? { xn: true } : {}), { merge: true });
   await b.commit().catch((e) => logger.warn('sec-ext: chat copy failed', { code: e && e.code }));
   return { handled: true, kind: 'ext', sent: true, att: false };
