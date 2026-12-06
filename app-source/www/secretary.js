@@ -255,8 +255,15 @@ const mdLite=t=>t.split('\n').map(l=>{if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(l))re
    secPrefs op:'attGet' – השרת מחזיר רק למי שביקש, בתוקף (7 ימים). פתיחה / שיתוף / הדפסה – במציג ה-PDF הקיים */
 const ATT_OK=/^a[0-9a-f]{20}$/;
 const fileH=m=>(Array.isArray(m.files)?m.files:[]).filter(f=>f&&ATT_OK.test(String(f.id||''))).slice(0,10).map(f=>`<div class="card" style="margin:6px 0 0;padding:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span aria-hidden="true">📄</span><bdi dir="auto" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(f.fn||'קובץ.pdf')}</bdi><button type="button" class="chip" style="min-height:44px" data-a="secAtt" data-id="${esc(f.id)}" data-fn="${esc(f.fn||'')}">הצגה</button></div>`).join('');
+/* 2.12.2026 (גיטי כסוכנת, שלב 4): קובץ Excel (makeDocument) – לפי mime שהשרת החזיר: חלון "פתיחה או שיתוף" של המכשיר (אקסל / Sheets / ווצאפ). בלי mime או PDF – כמו קודם */
+const ATT_XLSX='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+async function secAttXlsx(b,fn){const nm=(String(fn||'').replace(/\.xlsx$/i,'').replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ').trim().slice(0,80)||'file')+'.xlsx',C=window.Capacitor;
+ if(C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.Filesystem&&C.Plugins.Share){try{const w=await C.Plugins.Filesystem.writeFile({path:nm,data:b,directory:'CACHE'});await C.Plugins.Share.share({title:nm,url:w.uri,dialogTitle:'פתיחה או שיתוף של הקובץ'})}catch(e){if(!/cancel/i.test(String(e&&(e.message||e))))toast('הפתיחה נכשלה: '+((e&&e.message)||''))}return}
+ const bin=atob(b),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);const blob=new Blob([u],{type:ATT_XLSX});
+ try{const f=new File([blob],nm,{type:ATT_XLSX});if(navigator.canShare&&navigator.share&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:nm});return}}catch(e){if(e&&e.name==='AbortError')return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nm;document.body.append(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(a.href)},1500)}
 ACT.secAtt=async el=>{const id=el.dataset.id;if(!ATT_OK.test(id||''))return;el.disabled=true;
- try{const r=await fnCall('secPrefs',{op:'attGet',id});const b=String(r&&r.b64||'');if(!/^[A-Za-z0-9+/=]+$/.test(b))return toast('הקובץ לא תקין');const du='data:application/pdf;base64,'+b,nm=String(r.fn||el.dataset.fn||'file.pdf').replace(/\.pdf$/i,'');
+ try{const r=await fnCall('secPrefs',{op:'attGet',id});const b=String(r&&r.b64||'');if(!/^[A-Za-z0-9+/=]+$/.test(b))return toast('הקובץ לא תקין');if(r&&r.mime===ATT_XLSX)return await secAttXlsx(b,r.fn||el.dataset.fn);const du='data:application/pdf;base64,'+b,nm=String(r.fn||el.dataset.fn||'file.pdf').replace(/\.pdf$/i,'');
   if(typeof pdfView==='function'&&await pdfView(du,nm))return;viewImg('',nm,du)}
  catch(e){toast(e&&e.reason==='bad-op'?'התצוגה עוד לא זמינה (השרת לא עודכן)':e&&e.reason==='att-missing'?'הקובץ כבר לא זמין (נשמר 7 ימים). בקשו מגיטי להכין אותו מחדש':(e&&e.message)||'הטעינה נכשלה')}
  finally{el.disabled=false}};
@@ -279,7 +286,7 @@ function chatH(S){const pct=Number.isFinite(S.pct)?S.pct:null,fin=!!secFinOk();
  const L=X.msgs||[];
  const body=X.mb&&!L.length?'<div class="empty">טוען…</div>':(L.length?L.map(bub).join(''):`<div class="secmsg a">${hi}אני ${esc(S.name)}. אפשר לשאול אותי על הכספים, הספקים, העובדים, המשימות וההזמנות של העסק, על היומן, על כל שאלה בניהול העסק – וגם איך עושים משהו באפליקציה או מה לעשות כשמשהו לא עובד.</div>`)+(X.msgErr?`<p class="note">${esc(X.msgErr)}</p>`:'');
  const busy=X.sending||X.mst?`<div class="secmsg a sectyp" id="secWait" role="status" aria-live="polite"><span class="sectypt">${X.mst?esc(String(X.mst).replace(/…$/,'')):X.deep?'חושבת לעומק':'כותבת'}</span><span class="sectypd" aria-hidden="true"><i></i><i></i><i></i></span></div>`:'';
- return bar+warn+`<div id="secChat">${body}${busy}</div>
+ return bar+warn+(window.__secJob?window.__secJob.barH():'')+`<div id="secChat">${body}${busy}</div>
  <div class="chips" style="margin:10px 0 6px">${qsL().map(q=>`<button class="chip" data-a="secQ" data-v="${esc(q)}" style="min-height:40px">${esc(q)}</button>`).join('')}</div>
  <form data-f="secAskF" id="secForm"><textarea class="secin" name="q" maxlength="2000" placeholder="כתבו שאלה על העסק…" aria-label="שאלה למזכירה"${typeof RC!=='undefined'&&RC.live&&RC.tgt==='chat'?' readonly':''}>${esc(X.draft||'')}</textarea>
  ${mediaH()}
@@ -370,8 +377,11 @@ function cardDone(c){const d=X.done[c.id]||(c.st?{st:c.st}:null);if(!d)return ''
  const det=MLK.includes(c.k)?mlDet(c,st):st==='ok'?(c.k==='fact'?'נשמר במידע על העסק.':c.k==='cal'?(c.rem?'התזכורת נקבעה – תופיע ב"מול העיניים" ותישלח התראה בזמן.':'נקבע ביומן'+(c.okD&&c.okD!==c.d?' ל-'+dShort(c.okD):'')+'.'):c.k==='route'?'הכלל נשמר ב"הכללים שלי".':c.k==='scan'?'נפתח מסך הסריקה.':c.k==='task'?'המשימה נפתחה.':c.k==='tkp'?(c.kind==='rem'?'התזכורת נקבעה – תופיע ביומן ובתזכורות.':'המשימה נפתחה במסך המשימות.'):''):st==='no'?(c.k==='fact'?'לא נשמר.':c.k==='cal'?'לא נקבע.':c.k==='tkp'?'לא נוצר דבר.':'לא נשמר כלל.'):'';
  return `<div class="card secdone" style="margin:6px 0 0;padding:8px" data-card="${esc(c.id)}" data-st="${st}"><b>${CST[st]}</b> <small class="note">${esc(cardSum(c))}</small>${det?`<small class="note" style="display:block">${esc(det)}</small>`:''}</div>`}
 function cardH(c,mid){if(c.loc)return cxCardH(c,mid);if(X.done[c.id]||c.st)return cardDone(c);
+ if(c.k==='mem')return window.__secMem?window.__secMem.cardH(c,mid):'';/* 2.12.2026 (גיטי, שלב 5): כרטיס "לזכור?" – sec-agent.js (המצב בשדה mst, לא st) */
  if(c.k==='tkp')return tpCardH(c,mid);
  if(MLK.includes(c.k))return mcCardH(c,mid);/* 29.11.2026: כרטיסי מייל (גיטי ↔ מייל). סוג לא מוכר – '' (גם בגרסה ישנה) */
+ if(c.k==='act')return window.__secAct?window.__secAct.cardH(c,mid):'';/* 3.12.2026 (גיטי, שלב 7): כרטיס פעולה – sec-agent-act.js (המצב בשדה ast, לא st) */
+ if(c.k==='job')return window.__secJob?window.__secJob.cardH(c,mid):'';/* 3.12.2026 (גיטי, שלב 6): כרטיס "להמשיך ברקע?" – sec-agent-job.js (המצב בשדה jst) */
  if(c.k==='route')return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${esc(c.id)}"><b>כלל ניתוב</b><p style="margin:4px 0">${esc(rtL(c))}</p><div class="secrow"><button class="chip" data-a="secRtOk" data-mid="${esc(mid||'')}" data-id="${esc(c.id)}">אשר</button><button class="chip" data-a="secRtNo" data-mid="${esc(mid||'')}" data-id="${esc(c.id)}">בטל</button></div></div>`;
  if(c.k==='fact'){const cf=(c.conflict||[]).map(x=>`<li>${esc(x.text)}</li>`).join('');
   return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${esc(c.id)}"><b>לשמור במידע על העסק?</b>${c.pub?'<small class="note" style="display:block">יישמר כמידע לפונים מבחוץ (המזכירה תוכל לכתוב אותו בתשובות)</small>':''}<p style="margin:4px 0">${esc(c.text)}${c.exp?` <span class="sectags">עד ${esc(dShort(c.exp))}</span>`:''}</p>
@@ -2490,4 +2500,8 @@ if(typeof window.goBack==='function'){const g0=window.goBack;window.goBack=funct
  return g0.apply(this,arguments)}}
 /* כפתור החזרה בכותרת מוצג תמיד בהגדרות וב"הכללים שלי" – גם כשהמזכירה נפתחה כמסך ראשון (אז render מסתיר אותו) */
 {const v0=V.sec;if(typeof v0==='function')V.sec=function(){const r=v0.apply(this,arguments);try{if(X.set||X.mrv)Promise.resolve().then(()=>{const b=document.getElementById('bk');if(b&&cur().v==='sec'&&(X.set||X.mrv))b.style.display=''})}catch(e){}return r}}
+{const s=document.createElement('script');s.src='sec-agent.js';document.head.appendChild(s)}/* 2.12.2026 (גיטי, שלב 5): זיכרון – כרטיס "לזכור?" ו"מה גיטי זוכרת" (sec-agent.js, אחרי window.__sec) */
 })();
+{const s=document.createElement('script');s.src='sec-agent-act.js';document.head.appendChild(s)}/* 3.12.2026 (גיטי, שלב 7): פעולות בכרטיס – "פתח טופס" לטופס הקיים (sec-agent-act.js, אחרי window.__sec) */
+{const s=document.createElement('script');s.src='sec-agent-job.js';document.head.appendChild(s)}/* 3.12.2026 (גיטי, שלב 6): משימות ברקע – כרטיס "להמשיך ברקע?" ושורת "גיטי עובדת על זה ברקע…" (sec-agent-job.js, אחרי window.__sec) */
+{const s=document.createElement('script');s.src='sec-agent-staff.js';document.head.appendChild(s)}/* 3.12.2026 (גיטי, שלב 8): גיטי לעובדים – כפתור ומסך לעובד, מתג "גיטי לעובדים" וניצול למנהל (sec-agent-staff.js, אחרי window.__sec) */

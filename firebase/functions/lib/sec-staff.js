@@ -134,8 +134,15 @@ const SYS = ['SEC-CHAT-V1 STAFF', 'את גיטי, המזכירה של נתי. פ
   'ב-app: עני בעברית פשוטה, בצעדים קצרים ממוספרים, רק לפי סעיפי המדריך שתחת <<מדריך>>. אל תמציאי כפתורים, מסכים או הגדרות. אל תכתבי סכומים, מספרים או נתונים של העסק – רק הסבר איך עושים.',
   'sure:true רק אם הסעיפים עונים על השאלה במלואה, ואז ב-src כתבי את כותרות הסעיפים שעליהם התשובה מבוססת (בדיוק כמו שהן). אחרת sure:false.',
   'בלי ברכת פתיחה ובלי חתימה – הפתיחה נוספת לבד. עד ' + ANS_MAX + ' תווים.'].join('\n');
+// 4.12.2026 (גיטי כסוכנת, שלב 9): עובד מזוהה בווצאפ / במייל כשגיטי לעובדים דלוקה לו (lib/sec-agent-ext.js eligible) – אותה הנחיה, ועוד סוג אחד: ask.
+// מנהל / מתג כבוי – SYS / DECL בדיוק כמו קודם
+const ASK_W = 'ask – (רק בהנחיה הזו) העובד שואל כדי לקבל מידע או עזרה שגיטי יכולה לתת לבד: על המשימות או המשמרות שלו, על הזמנות או מלאי, שאלה כללית, ניסוח או חישוב. '
+  + 'לא ask (אלא other): דיווח או בקשה שצריכים את המנהל או פעולה (מאחר / לא מגיע / חופש / מחלה, חשבונית או קבלה, לקוח או ספק שצריך טיפול, בקשה לאישור, לשינוי או לרישום), ושאלה על כסף, מחירים, שכר או רווחים.';
+const SYS_W = SYS.split('\n').map((l) => (l.startsWith('kind: app') ? l.replace('other – כל דבר אחר (עניין עסקי, לקוח, ספק, הזמנה, חשבונית, שאלה על נתונים של העסק).', 'other – כל דבר אחר (עניין עסקי, לקוח, ספק, חשבונית, בקשה מהמנהל).') + '\n' + ASK_W : l)).join('\n');
 const DECL = [{ name: 'staffReply', description: 'מסווגת את הפנייה ומחזירה תשובה לפי המדריך (לא שולחת).', parameters: { type: 'object', properties: {
   kind: { type: 'string', enum: ['app', 'feature', 'other'] }, sure: { type: 'boolean' }, bug: { type: 'boolean' }, text: { type: 'string' }, src: { type: 'array', items: { type: 'string' } } }, required: ['kind'] } }];
+
+const DECL_W = [{ name: 'staffReply', description: DECL[0].description, parameters: Object.assign({}, DECL[0].parameters, { properties: Object.assign({}, DECL[0].parameters.properties, { kind: { type: 'string', enum: ['app', 'feature', 'other', 'ask'] } }) }) }];
 
 // ההודעה + סעיפי המדריך שנמצאו לפי מילות ההודעה (חיפוש בקוד, בלי נתוני עסק).
 // 29.11.2026 (בקשות מנהלים, שלב 0): o.mgr – מנהל שכתב "האם ניתן/אפשר להוסיף…" – שורת רמז לפני ההודעה (ההחלטה נשארת של המודל; בלי קריאה נוספת)
@@ -152,11 +159,12 @@ function turnsOf(text, o) {
 const OUT_BAD = [/(?:https?|ftp):\/\//i, /\bwww\./i, /@/, /\b[a-z0-9-]+\.(?:com|co|il|ly|io|net|org|me|app|link|info|biz|xyz|to|gl|site)\b/i, /₪|ש"ח|ש״ח|NIS/i, /\d[\d,.]{4,}/, /\d[\d\s\-().+]{7,}\d/];
 const outOk = (t) => !OUT_BAD.some((r) => r.test(t));
 // פענוח תשובת המודל → { kind, sure, text }. sure נקבע בקוד: app + המודל בטוח + מקור מתוך הסעיפים שנשלחו + טקסט נקי
-function parse(r, titles) {
+// ext (שלב 9) – רק כשנשלחו SYS_W / DECL_W: גם ask. בלי ext – ask (או כל ערך אחר) = other, כמו קודם
+function parse(r, titles, ext) {
   let a = null;
   for (const c of ((r && r.calls) || []).slice(0, 3)) if (c && c.name === 'staffReply') { a = c.args || {}; break; }
   if (!a) return { kind: 'other', sure: false, text: '' };
-  const kind = ['app', 'feature', 'other'].includes(a.kind) ? a.kind : 'other';
+  const kind = ['app', 'feature', 'other'].includes(a.kind) || (ext === true && a.kind === 'ask') ? a.kind : 'other';
   const text = typeof a.text === 'string' ? a.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, ANS_MAX) : '';
   const src = Array.isArray(a.src) ? a.src.filter((x) => typeof x === 'string').slice(0, 6) : [];
   const sure = kind === 'app' && a.sure === true && !!text && src.length > 0 && src.every((s) => titles.includes(s.trim())) && outOk(text);
@@ -175,4 +183,4 @@ const unpack = (all) => { try { const P = String(all || '').startsWith('PAGES:')
 const imgOk = (u) => typeof u === 'string' && u.length <= IMG_CHARS && /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(u);
 
 module.exports = { FEAT_W, NOEX, NOEX_SENT, NOEX_NO, NOEX_SENT_APP, PEND_MS, PEND_KEEP, askOf, confirmOf, DEV, forBiz, yesNo, IDN_MAX, idnName, idnOf, helloOf, isRootBiz, PG_CH, PG_MAX, pack, unpack,
-  HELLO, UNSURE, FEAT, MORE, OPEN_MS, IMG_MAX, IMG_CHARS, MORE_MAX, TXT_MAX, ANS_MAX, SYS, DECL, localPhone, mailOf, keyOf, whoOf, whoWhy, mgrOther, WHY, FEAT_HINT, hintOf, turnsOf, parse, outOk, clean, imgOk };
+  HELLO, UNSURE, FEAT, MORE, OPEN_MS, IMG_MAX, IMG_CHARS, MORE_MAX, TXT_MAX, ANS_MAX, SYS, DECL, SYS_W, DECL_W, ASK_W, localPhone, mailOf, keyOf, whoOf, whoWhy, mgrOther, WHY, FEAT_HINT, hintOf, turnsOf, parse, outOk, clean, imgOk };

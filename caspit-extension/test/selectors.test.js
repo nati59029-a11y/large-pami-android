@@ -166,7 +166,7 @@ test('selectors.json: דפי ההיכרות – זרימות קיימות; עו�
   assert.ok(F.find((x) => x.op === 'waitFor' && JSON.stringify(x.t).includes('הוספת כניסה ויציאה')).stop);
   // פרטיות: לא מחכים על הכותרת עם שם העובד
   assert.ok(!JSON.stringify(F).includes('דוח שעות עובד'));
-  assert.equal(SEL.v, 11); // 0.1.21: hkSnap; 0.1.24: importUpd
+  assert.equal(SEL.v, 12); // 0.1.21: hkSnap; 0.1.24: importUpd; 0.1.28: טופסי המבצע (promos form)
 });
 
 test('selectors.json v9 (0.1.14): זרימות השעות – רק קריאה; לא לוחצים "עריכה" / "עובד חדש" / "הוספת כניסה ויציאה" / "הצג רק מנהלים" / יצוא של הרשימה', () => {
@@ -513,4 +513,86 @@ test('selectors.json v11 (0.1.24): importUpd – אותם צעדים כמו impo
   assert.equal(strip(U), strip(N), 'כל השאר זהה (מסך, תור, קובץ, "העלה קבצים והרץ טעינה")');
   assert.equal(N.find((x) => x.op === 'select').option, 'טעינת פריטים חדשים');
   assert.equal(SEL.flows.importPrice.find((x) => x.op === 'select').option, 'עדכון מחיר לצרכן ו/או מחיר עלות לפריטים');
+});
+
+test('טופסי מבצע (0.1.28): promoRows / promoAdd (טקסט מדויק, לא ייבוא, לא submit, לא מחוץ ל-/bo) / promoEdit (טקסט או title) – לחיצה אחת בלבד', async () => {
+  const X = require('../src/lib/selectors.js');
+  assert.deepEqual(X.PROMO_ADD, ['הוסף מבצע', 'הוספת מבצע', 'מבצע חדש']);
+  assert.equal(SEL.disc.find((p) => p.name === 'promos').form, true); assert.equal(SEL.disc.filter((p) => p.form).length, 1, 'רק דף המבצעים');
+  const H = (body) => page.setContent('<!doctype html><html dir="rtl"><body>' + body + '<script>window.ev=[];document.addEventListener("click",(e)=>ev.push(e.target.id||e.target.tagName),true)</script></body></html>').then(() => page.addScriptTag({ content: SRC }));
+  const row = (ed) => '<tr><td>301</td><td>קוקה</td><td>' + ed + '<button id="del">מחיקה</button></td></tr>';
+  await H('<header><a id="mnu" href="#/promotions/new">הוסף מבצע</a></header><div id="app"><button id="imp">ייבוא מבצעים</button><button id="add2">הוסף מבצע חדש</button><button id="add" type="button">הוסף מבצע</button>'
+    + '<table><tbody>' + row('<i title="עריכה" id="ed" style="display:inline-block;width:9px;height:9px"></i>') + row('<button id="ed2">עריכה</button>') + '</tbody></table></div>');
+  assert.equal(await page.evaluate(() => CxSel.promoRows(document)), 2);
+  let r = await page.evaluate(() => CxSel.promoAdd(document));
+  assert.equal(r.done, true); assert.equal(r.el.where, 'page'); assert.equal(r.el.t, 'הוסף מבצע'); assert.equal(r.el.n, 2);
+  r = await page.evaluate(() => CxSel.promoEdit(document));
+  assert.equal(r.done, true); assert.equal(r.el.by, 'title');
+  assert.deepEqual(await page.evaluate(() => ev), ['add', 'ed'], 'רק "הוסף מבצע" שבדף ו"עריכה" של השורה הראשונה');
+  // "הוסף מבצע" רק בתפריט → נלחץ שם (where menu); אין בכלל / רק "ייבוא" → not found; כפתור submit בטופס / קישור החוצה → לא נלחץ
+  await H('<header><a id="mnu" href="#/promotions/new">הוסף מבצע</a></header><div id="app"><button>ייבוא מבצעים</button></div>');
+  r = await page.evaluate(() => CxSel.promoAdd(document)); assert.equal(r.el.where, 'menu'); assert.equal(r.el.h, '#/promotions/new');
+  await H('<div id="app"><button>ייבוא מבצעים</button><button>הוסף מבצעים</button><table><tbody><tr><td>1</td><td><button>מחיקה</button></td></tr></tbody></table></div>');
+  assert.equal((await page.evaluate(() => CxSel.promoAdd(document))).found, false);
+  assert.equal((await page.evaluate(() => CxSel.promoEdit(document))).found, false);
+  await H('<form><button id="s">הוסף מבצע</button></form>');
+  r = await page.evaluate(() => CxSel.promoAdd(document)); assert.equal(r.done, false); assert.equal(r.err, 'submit');
+  await H('<a id="x" href="https://example.com/promo">מבצע חדש</a><table><tbody><tr><td>1</td><td><a id="y" href="https://example.com/e" title="עריכה">✎</a></td></tr></tbody></table>');
+  r = await page.evaluate(() => CxSel.promoAdd(document)); assert.equal(r.err, 'bad-href');
+  r = await page.evaluate(() => CxSel.promoEdit(document)); assert.equal(r.err, 'bad-href');
+  await H('<p>אין טבלה</p>');
+  assert.equal(await page.evaluate(() => CxSel.promoRows(document)), -1);
+  assert.deepEqual(await page.evaluate(() => ev), [], 'בשום מקרה מסוכן – לא נלחץ');
+});
+
+test('promoForm (0.1.28): צורת הטופס בחלון – בלי ערכים; רשימה נפתחת בפוקוס ונסגרת ב-Escape, בלי בחירה ובלי הקלדה; dateFmt', async () => {
+  await page.setContent(`<!doctype html><html dir="rtl"><body><div id="app"><table><tbody><tr><td>1</td></tr></tbody></table></div>
+<div class="modal show" role="dialog"><h5 class="modal-title">עריכת מבצע – קוקה קולה</h5><fieldset><legend>פרטי מבצע</legend>
+<div class="form-group"><label for="n">שם מבצע *</label><input id="n" required value="קוקה קולה סודי" placeholder="שם המבצע"></div>
+<div class="form-group"><label for="t">סוג מבצע</label><select id="t"><option value="">בחר סוג</option><option selected>כמות במחיר</option></select></div>
+<div class="form-group"><label>סוג הטבה</label><div class="multiselect" id="k" tabindex="0"><div class="multiselect__select"></div><div class="multiselect__tags"><span class="multiselect__single">מחיר מבצע</span></div><div class="multiselect__content-wrapper" style="display:none"><ul><li><span class="multiselect__option">הנחה בשקלים</span></li><li><span class="multiselect__option">מחיר מבצע</span></li></ul></div></div></div>
+<div class="form-group"><label for="p">מחיר מבצע</label><input id="p" type="number" value="13.90"></div>
+<div class="form-group"><label for="f">מתאריך</label><div class="vdp-datepicker"><input id="f" readonly value="01/11/2026"></div></div>
+<div class="form-group"><label for="d">עד תאריך</label><input id="d" type="date" value="2026-11-30"></div>
+<div class="form-group"><label>מוצרים</label><div class="multiselect" id="it"><div class="multiselect__tags"><input class="multiselect__input" type="text" placeholder="הקלד לחיפוש פריט"></div><div class="multiselect__content-wrapper" style="display:none"><ul></ul></div></div></div>
+</fieldset><button type="button" id="sv">שמור</button><button type="button" id="cn">ביטול</button></div>
+<script>window.ev=[];const k=document.getElementById('k'),w=k.querySelector('.multiselect__content-wrapper');
+k.addEventListener('focus',()=>{w.style.display='block';ev.push('open')});k.addEventListener('keyup',(e)=>{if(e.key==='Escape'){w.style.display='none';ev.push('esc')}});
+for(const t of ['click','mousedown','input','change'])document.addEventListener(t,(e)=>ev.push(t+':'+(e.target.id||e.target.className)),true);
+document.addEventListener('keydown',(e)=>{if(e.key!=='Escape')ev.push('key')},true);</script></body></html>`);
+  await page.addScriptTag({ content: SRC });
+  const r = await page.evaluate(() => CxSel.promoForm(document, {}));
+  assert.equal(r.kind, 'modal');
+  const by = Object.fromEntries(r.fields.map((f) => [f.lbl, f]));
+  assert.deepEqual(Object.keys(by), ['שם מבצע', 'סוג מבצע', 'סוג הטבה', 'מחיר מבצע', 'מתאריך', 'עד תאריך', 'מוצרים']);
+  assert.equal(by['שם מבצע'].req, true); assert.equal(by['שם מבצע'].filled, true); assert.equal(by['שם מבצע'].ph, 'שם המבצע');
+  assert.equal(by['סוג מבצע'].kind, 'select'); assert.equal(by['סוג מבצע'].filled, true); assert.equal(by['סוג מבצע'].n, 2);
+  assert.equal(by['סוג הטבה'].kind, 'multiselect'); assert.equal(by['סוג הטבה'].opened, true); assert.equal(by['סוג הטבה'].closed, true); assert.deepEqual(by['סוג הטבה'].opts, ['הנחה בשקלים', 'מחיר מבצע']);
+  assert.equal(by['מתאריך'].kind, 'date'); assert.equal(by['מתאריך'].dp, 'vdp'); assert.equal(by['מתאריך'].fmt, 'dd/mm/yyyy');
+  assert.equal(by['עד תאריך'].dp, 'native'); assert.equal(by['עד תאריך'].fmt, 'yyyy-mm-dd');
+  assert.equal(by['מוצרים'].search, true); assert.equal(by['מוצרים'].async, true); assert.equal(by['מוצרים'].n, 0);
+  assert.deepEqual(r.btns, ['שמור', 'ביטול']);
+  const txt = JSON.stringify(r);
+  for (const v of ['קוקה קולה סודי', '13.90', '01/11/2026', '2026-11-30']) assert.ok(!txt.includes(v), 'ערך נוכחי בתוצאה: ' + v);
+  const ev = await page.evaluate(() => ev);
+  assert.ok(ev.includes('open') && ev.includes('esc'), JSON.stringify(ev));
+  assert.ok(!ev.some((e) => /^(click|input|change|key)/.test(e) || e === 'mousedown:multiselect__option'), 'בלי לחיצה, בחירה או הקלדה: ' + JSON.stringify(ev));
+  const X = require('../src/lib/selectors.js');
+  assert.equal(X.dateFmt('1/2/26'), 'dd/mm/yy'); assert.equal(X.dateFmt('2026-11-30 10:00'), 'yyyy-mm-dd HH:MM'); assert.equal(X.dateFmt('13.90'), null); assert.equal(X.dateFmt('קוקה'), null);
+});
+
+test('תיקוני בודק 0.1.28 (סבב 1): promoForm – תיבת סימון / רדיו בלי filled; כפתור עם form= / type=submit לא נלחץ; ספירה – מספר כולל ומחלק עמודים', async () => {
+  const H = (body) => page.setContent('<!doctype html><html dir="rtl"><body>' + body + '<script>window.ev=[];document.addEventListener("click",(e)=>ev.push(e.target.id||e.target.tagName),true)</script></body></html>').then(() => page.addScriptTag({ content: SRC }));
+  await H('<div id="app"><h3>עריכת מבצע</h3><div class="form-group"><input type="checkbox" id="a" checked><label for="a">פעיל</label></div><label><input type="radio" name="r" checked> כל הימים</label><input id="q" value="3"></div>');
+  const r = await page.evaluate(() => CxSel.promoForm(document, {}));
+  assert.deepEqual(r.fields.map((f) => [f.kind, f.filled]), [['checkbox', undefined], ['radio', undefined], ['text', true]]);
+  await H('<form id="f1"></form><button id="b1" form="f1" type="button">הוסף מבצע</button>');
+  let c = await page.evaluate(() => CxSel.promoAdd(document)); assert.deepEqual([c.done, c.err], [false, 'submit']);
+  await H('<button id="b2" type="submit">הוסף מבצע</button>');
+  c = await page.evaluate(() => CxSel.promoAdd(document)); assert.deepEqual([c.done, c.err], [false, 'submit']);
+  assert.deepEqual(await page.evaluate(() => ev), []);
+  await H('<table><tbody><tr><td>1</td></tr><tr><td>2</td></tr></tbody></table><div class="pagination"><span>מציג 1-2 מתוך 37</span></div>');
+  assert.deepEqual(await page.evaluate(() => CxSel.promoCount(document)), { n: 2, total: 37, pager: true });
+  await H('<table><tbody><tr><td>1</td></tr></tbody></table>');
+  assert.deepEqual(await page.evaluate(() => CxSel.promoCount(document)), { n: 1, total: null, pager: false });
 });

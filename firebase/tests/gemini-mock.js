@@ -5,7 +5,7 @@
 
 const http = require('node:http');
 
-const PORT = 9799;
+const PORT = Number(process.env.GEMINI_MOCK_PORT) || 9799; // GEMINI_MOCK_PORT – כשכמה סוכנים מריצים בדיקות במקביל באותה מכונה
 const MODELS = [
   { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
   { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
