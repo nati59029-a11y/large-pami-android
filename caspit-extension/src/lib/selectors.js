@@ -725,6 +725,17 @@ const PROMO_NAV = 'header,nav,aside,.navbar,.sidebar,[role=navigation],[role=men
 const promoTable = (doc) => all(doc, 'table,[role=grid]').filter(visible).find((t) => !(t.closest && t.closest(DLG))) || null;
 const promoDataRows = (t) => all(t, 'tbody tr,[role=row]').filter((r) => r.querySelectorAll('td,[role=gridcell],[role=cell]').length);
 function promoRows(doc) { const t = promoTable(doc); return t ? promoDataRows(t).length : -1; }
+// 0.1.29: שורת הסיכום של ag-grid – .ag-paging-row-summary-panel (ref / data-ref: lbFirstRowOnPage / lbLastRowOnPage / lbRecordCount),
+// ו-.ag-paging-page-summary-panel (lbCurrent / lbTotal). רק מספרים; "more" (לא ידוע) → null
+function agSum(doc) {
+  const num = (e) => { const t = e ? norm(own(e)).replace(/[,\s]/g, '') : ''; return /^\d{1,6}$/.test(t) ? +t : null; };
+  const pick = (root, k) => (root ? root.querySelector('[ref=' + k + '],[data-ref=' + k + ']') : null);
+  const rs = all(doc, '.ag-paging-row-summary-panel').find(visible) || null, ps = all(doc, '.ag-paging-page-summary-panel').find(visible) || null;
+  const nums = rs ? all(rs, '.ag-paging-row-summary-panel-number') : [];
+  const o = { first: num(pick(rs, 'lbFirstRowOnPage') || nums[0]), last: num(pick(rs, 'lbLastRowOnPage') || nums[1]), total: num(pick(rs, 'lbRecordCount') || nums[2]), page: num(pick(ps, 'lbCurrent')), pages: num(pick(ps, 'lbTotal')) };
+  if (rs) o.txt = own(rs).slice(0, 80);
+  return o;
+}
 // 0.1.28 (הערת בודק): הרשימה עלולה להיות מחולקת לעמודים – גם המספר הכולל אם מוצג ("סה"כ 12", "מתוך 12", "12 רשומות"), והאם יש מחלק עמודים
 const PROMO_TOTAL = /(?:סה"?כ|סך הכל|מתוך|total|of)\s*:?\s*(\d{1,6})|(\d{1,6})\s*(?:רשומות|שורות|מבצעים|תוצאות|records|rows|entries)/i;
 function promoCount(doc) {
@@ -732,8 +743,9 @@ function promoCount(doc) {
   if (!t) return { n: -1, total: null, pager: false };
   const n = promoDataRows(t).length;
   const pager = all(doc, '.pagination,[class*=paginat],[aria-label*=pagination i],.page-item,.ag-paging-panel').some((e) => visible(e) && !(e.closest && e.closest(DLG)));
-  let total = null;
-  for (const e of all(doc, '.pagination,[class*=paginat],.ag-paging-panel,.total,[class*=total],[class*=count],small,span,div,p,label')) {
+  // 0.1.29: ag-grid (כספית האמיתית) – המספר הכולל משורת הסיכום של מחלק העמודים ("1 עד 19 מתוך 57"), לפני החיפוש הכללי
+  let total = agSum(doc).total;
+  if (total == null) for (const e of all(doc, '.pagination,[class*=paginat],.ag-paging-panel,.total,[class*=total],[class*=count],small,span,div,p,label')) {
     if (!visible(e) || (e.closest && (e.closest(DATA) || e.closest(DLG) || e.closest(PROMO_NAV)))) continue;
     const tx = own(e);
     if (!tx || tx.length > 60) continue;
@@ -770,22 +782,65 @@ function promoAdd(doc) {
   el.click();
   return { found: true, done: true, el: d };
 }
-// "עריכה" בשורה הראשונה של הרשימה: טקסט "עריכה", או סמל שה-title / aria-label שלו "עריכה". לחיצה אחת בלבד
+// "עריכה" בשורה הראשונה של הרשימה. 0.1.29 (דוח 0.1.28: נלחץ span בתוך תא ag-grid, ולא הכפתור – הטופס לא נפתח):
+// מועמדים = כפתורים / קישורים בשורה, וסמל עם title / aria-label של עריכה שאינו בתוך כפתור. סימן עריכה: טקסט / title / aria-label עם "עריכ" / "ערוך" / edit,
+// או class של סמל עיפרון / עריכה. לוחצים רק על מועמד יחיד עם סימן עריכה (ובלי מילה של מחיקה / ביטול / שכפול);
+// בלי סימן – רק כשיש בשורה כפתור אחד בלבד, והוא הכפתור של ag-grid (.ag-cell-value button.btn-primary). אחרת – רק רישום המועמדים, בלי לחיצה
+const EDIT_SIG = /עריכ|ערוך|\bedit\b/i, EDIT_ICON = /pencil|edit/i;
+const EDIT_BAD = /מחק|מחיק|ביטול|בטל|שכפ|העתק|הדפס|הסר|delete|remove|trash|cancel|times|close|copy|clone|print|danger/i;
+const clsOf = (e) => String(e && typeof e.className === 'string' ? e.className : (e && e.getAttribute && e.getAttribute('class')) || '').replace(/\d{3,}/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+const iconOf = (el) => { const i = [el].concat(all(el, 'i,svg,span,img')).find((x) => /(^|[\s-])(fa|icon|glyphicon|mdi|bi|material|pencil|edit|trash)/i.test(clsOf(x)) && x !== el) || null; return i ? clsOf(i) : ''; };
+function colOf(doc, el) {
+  const cell = el.closest && el.closest('[role=gridcell],td,.ag-cell');
+  if (!cell) return '';
+  const id = cell.getAttribute('col-id');
+  if (id) { const h = all(doc, '.ag-header-cell[col-id]').find((x) => x.getAttribute('col-id') === id); return h ? own(h.querySelector('.ag-header-cell-text') || h).slice(0, 40) : ''; }
+  const t = cell.closest('table'), i = Array.prototype.indexOf.call(cell.parentElement.children, cell), th = t ? all(t, 'thead th')[i] : null;
+  return th ? own(th).slice(0, 40) : '';
+}
 function promoEdit(doc) {
   const t = promoTable(doc);
   if (!t) return { found: false, list: false };
   const r = promoDataRows(t)[0];
   if (!r) return { found: false, rows: 0 };
-  const is = (el) => norm(own(el)) === PROMO_EDIT || norm(el.getAttribute('title')) === PROMO_EDIT || norm(el.getAttribute('aria-label')) === PROMO_EDIT;
-  const hit = all(r, 'a,button,[role=button],i,span,svg,img').filter(visible).find(is);
-  if (!hit) return { found: false };
-  const el = (hit.closest && hit.closest('a,button,[role=button]')) || hit;
-  if (!r.contains(el) || (/[A-Za-z\u05d0-\u05ea]/.test(norm(own(el))) && norm(own(el)) !== PROMO_EDIT)) return { found: true, done: false, err: 'mixed', el: promoClickDesc(el) };
+  const at = (el, k) => norm(el.getAttribute(k) || '');
+  let C = all(r, 'button,a,[role=button],input[type=button]').filter(visible);
+  C = C.concat(all(r, '[title],[aria-label]').filter(visible).filter((e) => !C.includes(e) && !(e.closest && e.closest('button,a,[role=button]')) && EDIT_SIG.test(at(e, 'title') + ' ' + at(e, 'aria-label'))));
+  C = C.filter((e) => !C.some((x) => x !== e && x.contains(e)));
+  const info = C.slice(0, 8).map((el) => {
+    const tx = norm(String(el.tagName).toLowerCase() === 'input' ? el.value : own(el)), ti = at(el, 'title'), ar = at(el, 'aria-label'), ic = iconOf(el);
+    const by = EDIT_SIG.test(tx) ? 'text' : EDIT_SIG.test(ti) ? 'title' : EDIT_SIG.test(ar) ? 'aria' : EDIT_ICON.test(ic) ? 'icon' : '';
+    const bad = EDIT_BAD.test([tx, ti, ar, ic, clsOf(el)].join(' '));
+    return { el, by, bad, d: Object.assign({ tag: String(el.tagName).toLowerCase(), cls: clsOf(el) }, tx ? { t: tx.slice(0, 40) } : {}, ti ? { title: ti.slice(0, 40) } : {}, ar ? { aria: ar.slice(0, 40) } : {}, ic ? { icon: ic } : {}, { col: colOf(doc, el) }, by ? { sig: by } : {}, bad ? { bad: true } : {}) };
+  });
+  const cands = info.map((x) => x.d);
+  const P = info.filter((x) => x.by && !x.bad);
+  let hit = P.length === 1 ? P[0] : null;
+  if (!hit && !P.length && info.length === 1 && !info[0].bad && info[0].el.matches('button.btn-primary') && info[0].el.closest('.ag-cell-value')) hit = Object.assign({}, info[0], { by: 'only' });
+  if (!hit) return P.length > 1 ? { found: true, done: false, err: 'ambiguous', cands } : { found: false, cands };
+  const el = hit.el;
   const bad = promoSafeClick(el);
-  const d = promoClickDesc(el, { by: norm(own(hit)) === PROMO_EDIT ? 'text' : 'title' });
-  if (bad) return { found: true, done: false, err: bad, el: d };
+  const d = promoClickDesc(el, { by: hit.by });
+  if (bad) return { found: true, done: false, err: bad, el: d, cands };
   el.click();
-  return { found: true, done: true, el: d };
+  return { found: true, done: true, el: d, cands };
+}
+// רשימת המבצעים (0.1.29): כותרות העמודות כמו שהן, שורת הסיכום של ag-grid, ותוויות המסננים / תיבות הסימון של הרשימה (ממשק קבוע, לא נתונים)
+function promoList(doc) {
+  const t = promoTable(doc);
+  const cols = t ? all(t, '.ag-header-cell-text,[role=columnheader],thead th').filter(visible).filter((e, i, A) => !A.some((x) => x !== e && x.contains(e))).map((e) => own(e).slice(0, 80)).slice(0, 40) : [];
+  const out = [], seen = new Set();
+  for (const e of all(doc, 'label,.checkbox,.filter-label,input[placeholder]')) {
+    if (out.length >= 20) break;
+    if (!visible(e) || (e.closest && (e.closest(DATA) || e.closest(DLG) || e.closest(PROMO_NAV) || e.closest('#store-switch-field,.ag-root-wrapper')))) continue;
+    const isIn = String(e.tagName).toLowerCase() === 'input';
+    const x = isIn ? norm(e.getAttribute('placeholder')) : own(e);
+    const cb = !isIn && !!e.querySelector('input[type=checkbox],input[type=radio]');
+    const k = (isIn ? 'ph' : cb ? 'cb' : 'lbl') + '|' + x;
+    if (!x || x.length > 120 || seen.has(k) || (String(e.tagName).toLowerCase() === 'label' && e.closest('.checkbox') && seen.has('cb|' + x))) continue;
+    seen.add(k); out.push(Object.assign({ k: isIn ? 'ph' : cb ? 'cb' : 'lbl', t: x.slice(0, 80) }));
+  }
+  return { cols, ag: !!(t && t.closest && t.closest('.ag-root-wrapper,.ag-root')), sum: agSum(doc), filters: out };
 }
 // צורת ערך (בלי הערך): תאריך → תבנית (dd/mm/yyyy, yyyy-mm-dd, + HH:MM), אחרת null
 function dateFmt(v) {
@@ -797,13 +852,52 @@ function dateFmt(v) {
   if (/^(dd|mm|yyyy|yy)([./-](dd|mm|yyyy|yy)){2}$/i.test(t)) return t.toLowerCase();
   return null;
 }
+// לשוניות / מתגים בתוך הטופס (0.1.29, החלטת בעל העסק: כך מוצאים את סוג המבצע): role=tab, .nav-tabs a, .nav-pills a, כפתורים בתוך .btn-group.
+// לעולם לא: כפתור ששולח טופס, קישור שיוצא מהטופס (רק בלי href / # / #עוגן / javascript:void(0)), טקסט / title / aria-label עם מילת שמירה / ביטול / מחיקה וכו'
+// (denied, בלי המילה "מבצע" עצמה), סגור / X / close / data-dismiss, ורכיב בתוך רשימה נפתחת או טבלה. edit: בלי on (הלשונית הפעילה בעריכה = ערך נוכחי)
+const TAB_CSS = '[role=tab],.nav-tabs a,.nav-pills a,.btn-group > button,.btn-group > .btn,.btn-group > label.btn,.btn-group > a.btn';
+const TAB_BAD = /סגור|סגירה|נקה|איפוס|אפס|close|clear|reset|dismiss/i;
+function promoFormRoot(doc) {
+  const modal = promoModal(doc);
+  return { modal, root: modal || doc.querySelector('#app,main,[role=main],.main-content,.content') || doc.body };
+}
+function promoTabs(doc, o) {
+  const { modal, root } = promoFormRoot(doc), edit = !!(o && o.edit);
+  const L = [], seen = new Set();
+  for (const el of all(root, TAB_CSS)) {
+    if (L.length >= 12) break;
+    if (seen.has(el) || !visible(el) || (el.closest && (el.closest('.multiselect,.v-select,#store-switch-field') || el.closest(DATA) || (!modal && el.closest(PROMO_NAV))))) continue;
+    seen.add(el);
+    const tag = String(el.tagName).toLowerCase(), ty = String(el.getAttribute('type') || '').toLowerCase();
+    const tx = norm(tag === 'input' ? el.value : own(el)), ti = norm(el.getAttribute('title') || ''), ar = norm(el.getAttribute('aria-label') || '');
+    const kind = el.closest('.btn-group') && !el.matches('[role=tab],.nav-tabs a,.nav-pills a') ? 'toggle' : 'tab';
+    const all3 = [tx, ti, ar].join(' ');
+    let bad = '';
+    if (!tx && !ti && !ar) bad = 'empty';
+    else if (deniedLink(all3) || TAB_BAD.test(all3) || /^[xX×✕✖]$/.test(tx) || el.hasAttribute('data-dismiss') || el.hasAttribute('data-bs-dismiss') || (el.classList && el.classList.contains('close'))) bad = 'denied';
+    else if (tag === 'a') { const h = String(el.getAttribute('href') || ''); if (h && h !== '#' && !/^#[A-Za-z][\w-]*$/.test(h) && !/^javascript:\s*void\(0\);?$/i.test(h)) bad = 'href'; }
+    else if (tag === 'input' || el.hasAttribute('form') || (tag === 'button' && (ty === 'submit' || (ty !== 'button' && el.closest('form'))))) bad = 'submit';
+    const on = !edit && !!((el.classList && el.classList.contains('active')) || el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-pressed') === 'true' || (el.parentElement && el.parentElement.classList && el.parentElement.classList.contains('active')));
+    L.push(Object.assign({ el, t: (tx || ti || ar).slice(0, 80), kind, sig: kind + '|' + (tx || ti || ar).slice(0, 80) }, ti && tx ? { title: ti.slice(0, 80) } : {}, bad ? { bad } : {}, on ? { on: true } : {}));
+  }
+  return L;
+}
+const promoTabList = (doc, o) => promoTabs(doc, o).map(({ el, ...x }) => x);
+// לחיצה על לשונית אחת (לפי sig מהרשימה – אם הטופס התרנדר מחדש), רק אם עדיין מותרת. לחיצה אחת בלבד
+function promoTabClick(doc, sig, o) {
+  const T = promoTabs(doc, o).filter((x) => x.sig === sig);
+  if (!T.length) return { found: false };
+  if (T[0].bad) return { found: true, done: false, err: T[0].bad };
+  T[0].el.click();
+  return { found: true, done: true, n: T.length };
+}
 // הטופס שנפתח (חלון או מסך): כותרות, שדות, כפתורים – גולמיים (קצרים); הסינון ברשימה הלבנה – ב-service worker (sanitize.js promoField).
 // מערכי ערכים לא יוצאים: לכל שדה רק filled (יש ערך / מסומן) ו-fmt (תבנית תאריך). רשימה נפתחת: פוקוס / לחיצה על החץ, קריאה, Escape – בלי לבחור
 async function promoForm(doc, o) {
   const opt = o || {}, sl = opt.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
-  const modal = promoModal(doc);
-  const root = modal || doc.querySelector('#app,main,[role=main],.main-content,.content') || doc.body;
+  const { modal, root } = promoFormRoot(doc), edit = !!opt.edit;
   const skip = (el) => !!(el.closest && (el.closest('#store-switch-field') || (!modal && el.closest(PROMO_NAV))));
+  let lbEl = null; // התווית שנמצאה לשדה האחרון (ל-title ולהקשר)
   const lblOf = (el) => {
     let lb = null;
     try { lb = el.id ? doc.querySelector('label[for="' + el.id.replace(/["\\]/g, '') + '"]') : null; } catch (e) { lb = null; }
@@ -811,11 +905,48 @@ async function promoForm(doc, o) {
     if (!lb && el.closest) { const g = el.closest('.form-group,.field,.title-on-top,.input-group,.form-item,.el-form-item,.form-field'); lb = g && g.querySelector('label,legend,.label,.control-label,.title'); }
     if (!lb) { const p = el.previousElementSibling; if (p && /^(label|legend)$/i.test(p.tagName)) lb = p; }
     if (!lb && el.parentElement) { const p = el.parentElement.previousElementSibling; if (p && /^(label|legend)$/i.test(p.tagName)) lb = p; }
+    lbEl = lb;
     return norm((lb && lb.textContent) || el.getAttribute('aria-label') || '');
   };
   const req = (el, l) => !!(el.required || el.getAttribute('aria-required') === 'true' || /\*/.test(l) || (el.classList && el.classList.contains('required')));
   const fields = [], used = new Set();
-  const optsOf = (L) => { const t = L.map((x) => norm(x.textContent)).filter(Boolean); return { n: t.length, opts: t.slice(0, 30).map((x) => x.slice(0, 40)) }; };
+  // 0.1.29: עד 40 אפשרויות, עד 80 תווים (הסינון – לקוחות / מועדון → רק המספר – ב-sanitize.js promoField)
+  const optsOf = (L) => { const t = L.map((x) => norm(x.textContent)).filter(Boolean); return { n: t.length, opts: t.slice(0, 40).map((x) => x.slice(0, 80)) }; };
+  // 0.1.29 – הקשר של שדה: הקבוצה (fieldset / panel / card – הכותרת שלה), התווית / הכותרת הקרובה מעליו, טקסט עזרה, title, טקסט ההורה (תיבת סימון / רדיו)
+  const GRP = 'fieldset,.panel,.card,.form-section,.section,.box,.tab-pane';
+  const GRP_H = ':scope > legend,:scope > .panel-heading,:scope > .card-header,:scope > h1,:scope > h2,:scope > h3,:scope > h4,:scope > h5,:scope > .title';
+  const NEAR = 'h1,h2,h3,h4,h5,h6,legend,label,.control-label,.panel-heading,.panel-title,.title,strong,b';
+  const CTRL = 'input:not([type=hidden]),select,textarea,.multiselect,.v-select';
+  const isH = (c) => /^(h\d|legend)$/i.test(c.tagName) || c.matches('.panel-heading,.panel-title,.card-header,.modal-title');
+  const grpOf = (el) => {
+    for (let g = el.closest && el.closest(GRP); g && root.contains(g); g = g.parentElement && g.parentElement.closest(GRP)) { let h = null; try { h = g.querySelector(GRP_H); } catch (e) { h = null; } if (h && own(h)) return own(h).slice(0, 120); }
+    return '';
+  };
+  const nearOf = (el, lb) => {
+    for (let p = el, k = 0; p && p !== root && k < 5; p = p.parentElement, k++) {
+      // אחים קודמים בלי שדות (שדה אחר ותווית שלו – מדלגים עליהם), עד 8; אחר כך רמה אחת למעלה
+      for (let x = p.previousElementSibling, j = 0; x && j < 8; x = x.previousElementSibling, j++) {
+        if (x.matches(CTRL) || x.querySelector(CTRL)) continue;
+        const c = x.matches(NEAR) ? x : all(x, NEAR).pop();
+        if (c && c !== lb && visible(c) && own(c) && own(c).length <= 120) return { t: own(c), h: isH(c) };
+      }
+    }
+    return null;
+  };
+  const extra = (el, f, ty) => {
+    const x = {}, lb = lbEl, g = el.closest && el.closest('.form-group,.field,.title-on-top,.input-group,.form-item,.el-form-item,.form-field');
+    const gr = grpOf(el); if (gr) x.grp = gr;
+    const nr = nearOf(g && g !== root && root.contains(g) ? g : el, lb); if (nr) { x.near = nr.t; if (nr.h) x.nearH = true; }
+    const hp = g && all(g, '.help-block,.form-text,.hint,.help,.text-muted,small').find((e) => visible(e) && e !== lb && !e.querySelector(CTRL)); if (hp && own(hp)) x.help = own(hp).slice(0, 120);
+    const ti = [el.getAttribute('title'), lb && lb.getAttribute('title')].concat(lb ? all(lb, '[title]').map((e) => e.getAttribute('title')) : []).map(norm).filter(Boolean); if (ti.length) x.title = ti.join(' | ').slice(0, 120);
+    const inp = el.matches('input,select,textarea') ? el : el.querySelector('input,select,textarea');
+    const nm = (inp && inp.getAttribute('name')) || el.getAttribute('name'), id = el.id || (inp && inp.id); if (nm) x.name = String(nm).slice(0, 40); if (id) x.id = String(id).slice(0, 40);
+    if (f.kind === 'checkbox' || f.kind === 'radio') { for (let p = el.parentElement, k = 0; p && k < 2; p = p.parentElement, k++) { if (p.querySelectorAll(CTRL).length > 1) break; const t = own(p); if (t) { x.ptxt = t.slice(0, 120); break; } } }
+    if (ty === 'number') for (const k of ['min', 'max', 'step']) { const v = el.getAttribute(k); if (v != null && v !== '') x[k] = String(v).slice(0, 12); }
+    // ברירת מחדל – רק בטופס ההוספה (חדש וריק), ורק מספר; תאריך – רק התבנית (fmt). בעריכה – אף פעם לא
+    if (!edit && (f.kind === 'number' || f.kind === 'text') && /^-?\d{1,6}([.,]\d{1,4})?$/.test(String(el.value || '').trim())) x.def = String(el.value).trim();
+    return x;
+  };
   const isOpen = (w) => !!w && visible(w) && getComputedStyle(w).display !== 'none';
   // Escape: גם keyCode / which (vue-select ממפה לפי keyCode, וב-KeyboardEvent הוא לא נקבע מה-init)
   const esc = (el) => { for (const ty of ['keydown', 'keyup']) { const e = new KeyboardEvent(ty, { key: 'Escape', code: 'Escape', bubbles: false }); try { Object.defineProperty(e, 'keyCode', { get: () => 27 }); Object.defineProperty(e, 'which', { get: () => 27 }); } catch (x) { /* */ } el.dispatchEvent(e); } if (el.blur) el.blur(); };
@@ -827,7 +958,7 @@ async function promoForm(doc, o) {
     const ms = el.classList && (el.classList.contains('multiselect') || el.classList.contains('v-select'));
     if (!ms && el.closest && el.closest('.multiselect,.v-select') !== null && el.closest('.multiselect,.v-select') !== el) continue; // שדה החיפוש של רשימה – חלק מהרשימה
     const raw = lblOf(ms ? (el.querySelector('input') && el.querySelector('input').id ? el.querySelector('input') : el) : el);
-    const f = { lbl: raw.replace(/\*/g, '').trim().slice(0, 40), req: req(el, raw), vis: visible(el) };
+    const f = { lbl: raw.replace(/\*/g, '').trim().slice(0, 120), req: req(el, raw), vis: visible(el) };
     if (tag === 'select') {
       Object.assign(f, { kind: 'select' }, el.multiple ? { multi: true } : {}, optsOf(Array.from(el.options || [])));
       f.filled = el.selectedIndex >= 0 && norm(el.value) !== '' && !(el.selectedIndex === 0 && /^(בחר|-|—)/.test(norm(el.options[0].textContent)));
@@ -879,19 +1010,26 @@ async function promoForm(doc, o) {
     }
     if (el.disabled) f.dis = true;
     if (el.closest && el.closest(DATA)) f.inData = true;
+    Object.assign(f, extra(el, f, ty), { ord: fields.length });
     fields.push(f);
   }
   const heads = [], hs = new Set();
-  for (const el of all(root, SCR_HEAD)) { if (heads.length >= 15) break; if (!visible(el) || skip(el)) continue; const t = own(el).slice(0, 60); if (t && !hs.has(t)) { hs.add(t); heads.push(t); } }
-  const btns = [], bs = new Set();
+  for (const el of all(root, SCR_HEAD)) { if (heads.length >= 15) break; if (!visible(el) || skip(el)) continue; const t = own(el).slice(0, 120); if (t && !hs.has(t)) { hs.add(t); heads.push(t); } }
+  const btns = [], bs = new Set(), icons = [];
   for (const el of all(root, 'button,[role=button],input[type=button],input[type=submit],a.btn')) {
     if (btns.length >= 20) break;
     if (!visible(el) || skip(el) || (el.closest && el.closest('.multiselect,.v-select'))) continue;
-    const t = norm(String(el.tagName).toLowerCase() === 'input' ? el.value : own(el) || el.getAttribute('title') || el.getAttribute('aria-label')).slice(0, 40);
+    const t = norm(String(el.tagName).toLowerCase() === 'input' ? el.value : own(el) || el.getAttribute('title') || el.getAttribute('aria-label')).slice(0, 120);
     if (t && !bs.has(t)) { bs.add(t); btns.push(t); }
+    // 0.1.29: כפתור בלי מילים (סמל / X / ?) – גם title, aria-label ו-class של הסמל
+    const tx = norm(own(el));
+    if (icons.length < 20 && !/[A-Za-z\u05d0-\u05ea]{2,}/.test(tx)) icons.push(Object.assign({ t: tx.slice(0, 20) }, el.getAttribute('title') ? { title: norm(el.getAttribute('title')).slice(0, 120) } : {}, el.getAttribute('aria-label') ? { aria: norm(el.getAttribute('aria-label')).slice(0, 120) } : {}, iconOf(el) ? { icon: iconOf(el) } : {}, { cls: clsOf(el) }));
   }
-  return { kind: modal ? 'modal' : 'route', hash: String((doc.defaultView && doc.defaultView.location && doc.defaultView.location.hash) || ''), heads, fields, btns };
+  // tooltips (title) של רכיבים שאינם שדות / כפתורים
+  const tips = [], ts = new Set();
+  for (const el of all(root, '[title]')) { if (tips.length >= 20) break; if (!visible(el) || skip(el) || el.matches('input,select,textarea,button,[role=button],a.btn') || (el.closest && el.closest('.multiselect,.v-select,button'))) continue; const t = norm(el.getAttribute('title')).slice(0, 120); if (t && !ts.has(t)) { ts.add(t); tips.push(t); } }
+  return { kind: modal ? 'modal' : 'route', hash: String((doc.defaultView && doc.defaultView.location && doc.defaultView.location.hash) || ''), heads, fields, btns, icons, tips };
 }
-const api = { OPS, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt };
+const api = { OPS, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSel = api;
 })(typeof self !== 'undefined' ? self : this);
