@@ -1,11 +1,14 @@
 'use strict';
 // ספיישל פרינט (29.11.2026, שלבים 6+8 + מחיקת יתרה בתפוגה + קישור אזור אישי במייל):
 //   spDaily (מחיקת יתרה בתום תוקף, תזכורות פעם אחת לכל סף), spRestore (שחזור יוצר רק חסרים), spUse/spAdj על כרטיסייה שפגה, קישור מוצפן במייל.
-// אמולטור Firestore; SMTP מדומה (sp-mail-env). אין שליחה אמיתית.
+// אמולטור Firestore; Google ו-SMTP מדומים (sp-mail-env). אין שליחה אמיתית. מיילים ללקוח – רק דרך Gmail (6.12.2026).
 const E = require('./sp-mail-env');
-const { describe, it, before, after, beforeEach } = require('node:test');
+const { describe, it, before, after, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { X, A, B, OFF, MGR, MB, EMP, get, coll, put, scall, rid } = E;
+const { X, A, B, OFF, MGR, MB, EMP, get, coll, put, scall, rid, connect } = E;
+// 6.12.2026: מיילים ללקוח רק מה-Gmail של העסק (בלי SMTP) – בבדיקות של מיילים שיוצאים מחברים Gmail וקוראים את ההודעות מ-google-mock
+const GS = () => E.gsent();
+const gmailOnly = () => { beforeEach(() => connect(MGR)); afterEach(() => assert.equal(X.SENT.length, 0, 'בלי SMTP')); };
 
 let OPS, K;
 before(async () => { await E.start(); OPS = require('../functions/sp-ops.js'); K = require('../functions/sp-card.js')._core; });
@@ -100,11 +103,12 @@ describe('מחיקת יתרה בתום התוקף (כמו במקור)', () => {
 });
 
 describe('spDaily – תזכורות', () => {
+  gmailOnly();
   it('ברירת מחדל (כבוי): לא נשלח ולא מסומן', async () => {
     const a = await sell();
     await patch(`b/${A}/spp/${a.p}`, { exp: day(5), bal: 100 });
     await daily();
-    assert.equal(X.SENT.length, 0);
+    assert.equal(GS().length, 0);
     assert.deepEqual((await pk(a.p)).nt, {});
   });
   it('תפוגה 30 ו-7 ימים ויתרה נמוכה – פעם אחת לכל סף', async () => {
@@ -112,26 +116,26 @@ describe('spDaily – תזכורות', () => {
     const a = await sell();
     await patch(`b/${A}/spp/${a.p}`, { exp: day(20) });
     await daily();
-    assert.equal(X.SENT.length, 1);
-    assert.match(X.SENT[0].subject, /תוקף/);
+    assert.equal(GS().length, 1);
+    assert.match(GS()[0].subject, /תוקף/);
     assert.equal((await pk(a.p)).nt.e30, true);
     await daily(); await daily({ now: NOW + 864e5 });
-    assert.equal(X.SENT.length, 1, 'e30 פעם אחת בלבד');
+    assert.equal(GS().length, 1, 'e30 פעם אחת בלבד');
     await patch(`b/${A}/spp/${a.p}`, { exp: day(6) });
     await daily({ now: NOW + 3600e3 });
-    assert.equal(X.SENT.length, 2);
+    assert.equal(GS().length, 2);
     assert.equal((await pk(a.p)).nt.e7, true);
     await daily({ now: NOW + 7200e3 });
-    assert.equal(X.SENT.length, 2, 'e7 פעם אחת בלבד');
+    assert.equal(GS().length, 2, 'e7 פעם אחת בלבד');
     // יתרה נמוכה (10% ומטה)
     const b = await sell({ cust: { n: 'נמוכה', em: 'low@x.example' } });
     await patch(`b/${A}/spp/${b.p}`, { bal: Math.floor(b.price / 10) });
     await daily({ now: NOW + 8000e3 });
-    assert.equal(X.SENT.length, 3);
-    assert.match(X.SENT[2].subject, /להיגמר/);
+    assert.equal(GS().length, 3);
+    assert.match(GS()[2].subject, /להיגמר/);
     assert.equal((await pk(b.p)).nt.low, true);
     await daily({ now: NOW + 9000e3 });
-    assert.equal(X.SENT.length, 3);
+    assert.equal(GS().length, 3);
     assert.equal((await spm()).filter((s) => s.ok).length, 3);
   });
   it('כרטיסייה שנכנסה ישר לחלון 7 הימים – רק e7 (e30 דולג)', async () => {
@@ -139,11 +143,11 @@ describe('spDaily – תזכורות', () => {
     const a = await sell();
     await patch(`b/${A}/spp/${a.p}`, { exp: day(3) });
     await daily();
-    assert.equal(X.SENT.length, 1);
+    assert.equal(GS().length, 1);
     const nt = (await pk(a.p)).nt;
     assert.equal(nt.e7, true); assert.equal(nt.e30, 'skip');
     await daily({ now: NOW + 3600e3 });
-    assert.equal(X.SENT.length, 1);
+    assert.equal(GS().length, 1);
   });
   it('כבוי למצב אחד (low) – לא נשלח; יתרה 0 / פג תוקף – אין תזכורת', async () => {
     await modes({ low: 'off', exp: 'auto' });
@@ -152,7 +156,7 @@ describe('spDaily – תזכורות', () => {
     const b = await sell({ cust: { n: 'ריקה', em: 'z@x.example' } });
     await patch(`b/${A}/spp/${b.p}`, { bal: 0, exp: day(5) });
     await daily();
-    assert.equal(X.SENT.length, 0);
+    assert.equal(GS().length, 0);
     assert.deepEqual((await pk(a.p)).nt, {});
   });
   it('לקוח noMail / בלי כתובת – לא נשלח ולא מסומן', async () => {
@@ -161,7 +165,7 @@ describe('spDaily – תזכורות', () => {
     const b = await sell({ cust: { n: 'בלי מייל', em: '' } });
     for (const x of [a, b]) await patch(`b/${A}/spp/${x.p}`, { exp: day(10) });
     const r = await daily();
-    assert.equal(X.SENT.length, 0);
+    assert.equal(GS().length, 0);
     assert.equal(r[A].none, 2);
     assert.deepEqual((await pk(a.p)).nt, {}); assert.deepEqual((await pk(b.p)).nt, {});
   });
@@ -172,7 +176,7 @@ describe('spDaily – תזכורות', () => {
     await put(`b/${OFF}/spcfg/main`, { mail: { modes: { exp: 'auto' } } });
     const r = await OPS._core.runAll({ now: NOW });
     assert.ok(!(OFF in r));
-    assert.equal(X.SENT.length, 0);
+    assert.equal(GS().length, 0);
     assert.deepEqual((await get(`b/${OFF}/spp/zz1`)).nt, {});
   });
   it('כשל שליחה בכרטיסייה אחת לא עוצר את הלולאה; הכשל נספר, וניסיון חוזר ביום הבא (עד 3)', async () => {
@@ -180,8 +184,8 @@ describe('spDaily – תזכורות', () => {
     const a = await sell(), b = await sell({ cust: { n: 'שנייה', em: 'two@x.example' } });
     for (const x of [a, b]) await patch(`b/${A}/spp/${x.p}`, { exp: day(10) });
     let first = true;
-    X.M.setDeps({ secrets: () => ({ user: 'system@mail.example', pass: 'dummy' }), smtp: () => ({ host: 'smtp.example.com', port: '465', from: '' }), push: async () => 1,
-      transport: () => ({ sendMail: async (m) => { if (first) { first = false; throw new Error('boom'); } X.SENT.push(m); return {}; }, close() {} }) });
+    // השליחה הראשונה ב-Gmail נכשלת (500 מהדמה), השנייה עוברת
+    Object.defineProperty(E.GO.state.mode, '/gmail/v1/users/me/messages/send', { configurable: true, enumerable: true, get() { if (first) { first = false; return 'fail'; } return undefined; } });
     const r = await daily();
     assert.equal(r[A].sent, 1); assert.equal(r[A].fail, 1);
     const ps = [await pk(a.p), await pk(b.p)];
@@ -194,6 +198,7 @@ describe('spDaily – תזכורות', () => {
 });
 
 describe('קישור לאזור אישי בתוך המייל (מוצפן)', () => {
+  gmailOnly();
   it('הקישור שנוצר ב-spLink מצורף לטיוטה; האסימון לא נשמר בגלוי; ביטול מסיר', async () => {
     const a = await sell();
     const l = await link(a.c);
@@ -208,14 +213,14 @@ describe('קישור לאזור אישי בתוך המייל (מוצפן)', () =
     await modes({ use: 'auto' });
     const u2 = await scall('spUse', EMP, { p: a.p, size: 'A4', mode: 'c', paper: 'reg', qty: 20, reqId: rid() }, { now: NOW });
     assert.equal(u2.r.mail.st, 'sent');
-    assert.ok(String(X.SENT[X.SENT.length - 1].text).includes(l.url), 'הקישור במייל שנשלח');
+    assert.ok(String(GS()[GS().length - 1].text).includes(l.url), 'הקישור במייל שנשלח');
     assert.ok(!JSON.stringify(await spm()).includes(tok), 'האסימון לא ביומן המיילים');
     // ביטול
     const v = await link(a.c, 'void');
     assert.ok(v.ok);
     assert.equal((await get('splink/' + h)).box, undefined);
     const u3 = await scall('spUse', EMP, { p: a.p, size: 'A4', mode: 'c', paper: 'reg', qty: 20, reqId: rid() }, { now: NOW });
-    assert.ok(!String(X.SENT[X.SENT.length - 1].text).includes('spCard'), 'אחרי ביטול – בלי קישור');
+    assert.ok(!String(GS()[GS().length - 1].text).includes('spCard'), 'אחרי ביטול – בלי קישור');
     void u3;
   });
   it('התוכן "קישור" כבוי (inc.link=false) – בלי קישור; עסק אחר לא רואה קישור של עסק זה', async () => {

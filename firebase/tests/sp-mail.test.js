@@ -1,6 +1,6 @@
 'use strict';
 // ספיישל פרינט (29.11.2026, שלב 4): מיילים ללקוח – lib/sp-mail.js דרך פעולות הכסף של sp.js (after) ו-spSend, מול אמולטור Firestore + Google מדומה.
-// SMTP והתראות הטלפון מדומים (setDeps). אין שליחה אמיתית.
+// SMTP והתראות הטלפון מדומים (setDeps). אין שליחה אמיתית. מ-6.12.2026 מיילים ללקוח רק דרך Gmail – SMTP מדומה רק כדי לוודא שלא נשלח דרכו.
 const E = require('./sp-mail-env');
 const { describe, it, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -141,15 +141,33 @@ describe('spSend – שליחת טיוטה', () => {
   });
 });
 
-describe('נפילה ל-SMTP וחיבור שפג', () => {
-  it('בלי Gmail: SMTP הכללי, From = שם העסק + כתובת המערכת, Reply-To = אימייל העסק, בלי קובץ מצורף', async () => {
+// 6.12.2026 (החלטת המשתמש): מיילים ללקוח יוצאים רק מה-Gmail של העסק – אין נפילה ל-SMTP הכללי (כתובת המערכת)
+describe('רק Gmail של העסק (בלי SMTP) וחיבור שפג', () => {
+  it('בלי Gmail: המייל לא נשלח (fail / gmail-none), כלום לא יוצא ב-SMTP, והפעולה נשמרת', async () => {
     await setModes({ load: 'auto' });
     const r = await scall('spLoad', MGR, { cust: { n: 'אבי', em: CUST }, t: 'basic', reqId: rid() }, { now: NOW });
-    assert.deepEqual(r.r.mail, { st: 'sent', via: 'smtp' });
-    assert.equal(X.SENT.length, 1);
-    const m = X.SENT[0];
-    assert.deepEqual([m.to, m.from.address, m.from.name, m.replyTo], [CUST, 'system@mail.example', 'דפוס הצפון', 'office@sp-biz.example']);
-    assert.ok(!m.attachments);
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.deepEqual(r.r.mail, { st: 'fail', via: '', why: 'gmail-none' });
+    assert.equal(X.SENT.length, 0, 'בלי SMTP');
+    assert.equal(GO.state.sent.length, 0);
+    const pk = await get(`b/${A}/spp/${r.r.p}`);
+    assert.ok(pk && pk.c === r.r.c, 'הכרטיסייה נשמרה');
+    const log = await spm();
+    assert.equal(log.length, 1);
+    assert.deepEqual([log[0].ok, log[0].why], [false, 'gmail-none']);
+  });
+
+  it('מייל ברכה דרך Gmail: From = שם העסק + הכתובת שחוברה, To מהכרטיס, בלי קובץ מצורף; הנוסח וה-HTML', async () => {
+    await connect(MGR);
+    await setModes({ load: 'auto' });
+    const r = await scall('spLoad', MGR, { cust: { n: 'אבי', em: CUST }, t: 'basic', reqId: rid() }, { now: NOW });
+    assert.deepEqual(r.r.mail, { st: 'sent', via: 'gmail' });
+    assert.equal(X.SENT.length, 0, 'בלי SMTP');
+    assert.equal(GO.state.sent.length, 1);
+    const m = E.gsent()[0];
+    assert.equal(m.to, CUST);
+    assert.equal(m.from, 'דפוס הצפון <' + SHOP + '>');
+    assert.ok(!/multipart\/mixed/.test(m.raw), 'בלי קובץ מצורף');
     // 6.12.2026: מייל ברכה – הנוסח, המחירון של החבילה שנקנתה, והשורה על האזור האישי בגדול (HTML). בלי לוגו – בלי תמונה
     assert.ok(m.text.includes('אנו מברכים אותך על רכישת חבילת הדפסות משתלמת') && m.text.includes('מהיום תתחילו לחסוך ובגדול!'));
     assert.ok(m.text.includes('המחירון של החבילה שלך') && m.text.includes('הדפסת צבע A4'));
@@ -158,7 +176,7 @@ describe('נפילה ל-SMTP וחיבור שפג', () => {
     assert.ok(!m.html.includes('cid:splogo'));
   });
 
-  it('invalid_grant: החיוב נשמר, gm.st=expired, התראה אחת למנהלים, נשלח ב-SMTP עם Reply-To של ה-Gmail; בפעם הבאה ישר SMTP', async () => {
+  it('invalid_grant: החיוב נשמר, gm.st=expired, התראה אחת למנהלים, המייל לא נשלח (gmail-expired) ולא דרך SMTP; בפעם הבאה – בלי פנייה ל-Google', async () => {
     await connect(MGR);
     await setModes({ use: 'auto' });
     const pk = await sell();
@@ -166,30 +184,36 @@ describe('נפילה ל-SMTP וחיבור שפג', () => {
     const u = await print(pk.p);
     assert.ok(u.ok, JSON.stringify(u));
     assert.equal((await get(`b/${A}/spp/${pk.p}`)).bal, u.r.bal, 'החיוב נשמר');
-    assert.deepEqual(u.r.mail, { st: 'sent', via: 'smtp' });
+    assert.deepEqual(u.r.mail, { st: 'fail', via: 'gmail', why: 'gmail-expired' });
     assert.equal((await get(`b/${A}/spcfg/main`)).gm.st, 'expired');
-    assert.equal(X.PUSH.filter((p) => p.id === 'gmexp').length, 1);
-    assert.equal(X.SENT[0].replyTo, SHOP);
+    const push = X.PUSH.filter((p) => p.id === 'gmexp');
+    assert.equal(push.length, 1);
+    assert.ok(push[0].body.includes('לא נשלחים') && push[0].body.includes(SHOP), push[0].body);
+    assert.equal(X.SENT.length, 0, 'בלי SMTP');
+    assert.equal(GO.state.sent.length, 0);
     const log = await spm();
     assert.match(log[0].why, /gmail-expired/);
     const before = GO.state.requests.length;
     const u2 = await print(pk.p);
-    assert.deepEqual(u2.r.mail, { st: 'sent', via: 'smtp' });
+    assert.ok(u2.ok);
+    assert.deepEqual(u2.r.mail, { st: 'fail', via: '', why: 'gmail-expired' });
     assert.equal(GO.state.requests.length, before, 'בלי פנייה ל-Google כשהחיבור פג');
     assert.equal(X.PUSH.filter((p) => p.id === 'gmexp').length, 1, 'התראה פעם אחת');
+    assert.equal(X.SENT.length, 0, 'גם בפעם השנייה – בלי SMTP');
     assert.equal((await gcall('spGmail', MGR, { op: 'status' })).r.gm.st, 'expired');
   });
 
-  it('גם כשהמייל נכשל לגמרי (אין סודות SMTP) – החיוב נשמר והתשובה תקינה', async () => {
+  it('שגיאה אחרת של Gmail (לא פג): המייל נכשל בלי נפילה ל-SMTP, החיוב נשמר והתשובה תקינה', async () => {
+    await connect(MGR);
     await setModes({ use: 'auto' });
-    X.M.setDeps(Object.assign({}, { secrets: () => null, push: async () => 0 }));
-    try {
-      const pk = await sell();
-      const u = await print(pk.p);
-      assert.ok(u.ok);
-      assert.deepEqual([u.r.mail.st, u.r.mail.why], ['fail', 'no-secrets']);
-      assert.equal((await get(`b/${A}/spp/${pk.p}`)).bal, u.r.bal);
-    } finally { await E.start(); }
+    const pk = await sell();
+    GO.state.mode['/gmail/v1/users/me/messages/send'] = 'fail';
+    const u = await print(pk.p);
+    assert.ok(u.ok);
+    assert.equal(u.r.mail.st, 'fail'); assert.equal(u.r.mail.via, 'gmail'); assert.match(u.r.mail.why, /^gmail-/);
+    assert.equal((await get(`b/${A}/spp/${pk.p}`)).bal, u.r.bal);
+    assert.equal(X.SENT.length, 0, 'בלי SMTP');
+    assert.equal((await get(`b/${A}/spcfg/main`)).gm.st, 'ok', 'החיבור לא סומן כפג');
   });
 
   it('אסימון לא מופיע בתשובות, ביומן המיילים או בהגדרות', async () => {
@@ -226,24 +250,24 @@ describe('spSend – דו"ח עם PDF מצורף', () => {
     assert.ok(!all.includes(b64.slice(0, 40)), 'הקובץ לא נשמר ביומן');
   });
 
-  it('SMTP (בלי Gmail): הצרופה עוברת ל-nodemailer', async () => {
+  it('בלי Gmail: הדו"ח לא נשלח (gmail-none), כלום לא יוצא ב-SMTP', async () => {
     const pk = await sell();
     const r = await rep(pk.c);
-    assert.deepEqual(r.r, { ok: true, st: 'sent', via: 'smtp' });
-    const m = X.SENT[0];
-    assert.equal(m.to, CUST);
-    assert.equal(m.attachments.length, 1);
-    assert.deepEqual([m.attachments[0].filename, m.attachments[0].contentType], ['דוח-רינה כהן.pdf', 'application/pdf']);
-    assert.ok(Buffer.isBuffer(m.attachments[0].content) && m.attachments[0].content.equals(PDF));
+    assert.deepEqual(r.r, { ok: true, st: 'fail', via: '', why: 'gmail-none' });
+    assert.equal(X.SENT.length, 0, 'בלי SMTP');
+    assert.equal(GO.state.sent.length, 0);
+    const all = JSON.stringify(await coll(`b/${A}/spm`));
+    assert.ok(!all.includes(b64.slice(0, 40)), 'הקובץ לא נשמר ביומן');
   });
 
-  it('Gmail נופל ל-SMTP: הצרופה נשמרת', async () => {
+  it('Gmail פג: הדו"ח לא נשלח (gmail-expired) ולא דרך SMTP', async () => {
     await connect(MGR);
     const pk = await sell();
     GO.state.mode.expired = true;
     const r = await rep(pk.c);
-    assert.deepEqual(r.r, { ok: true, st: 'sent', via: 'smtp' });
-    assert.ok(X.SENT[0].attachments[0].content.equals(PDF));
+    assert.deepEqual(r.r, { ok: true, st: 'fail', via: 'gmail', why: 'gmail-expired' });
+    assert.equal(X.SENT.length, 0, 'בלי SMTP');
+    assert.equal(GO.state.sent.length, 0);
   });
 
   it('נדחה: לא PDF, base64 לא תקין, גדול מדי, סוג אחר, בלי ch:mail / op:text; שום דבר לא נשלח', async () => {
