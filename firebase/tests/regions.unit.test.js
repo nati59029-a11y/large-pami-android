@@ -196,7 +196,12 @@ describe('אזור הפונקציות באפליקציה', () => {
   });
 
   it('אין us-central1 בשום קובץ של האפליקציה (חוץ מ-vendor)', () => {
-    const hits = walk(WWW).filter((f) => /\.(html|js|json|css)$/.test(f) && fs.readFileSync(f, 'utf8').includes('us-central1')).map((f) => path.relative(WWW, f));
+    // חריג יחיד ומכוון: sp.js – ניסיון אחד באזור הישן כשהשרת לא ענה (2.12.2026, משוב "אין חיבור"; FN_OLD בלבד)
+    const OLD_OK = { 'sp.js': /^const FN_OLD=\(\)=>`https:\/\/us-central1-\$\{FB\.projectId\}\.cloudfunctions\.net`;$/ };
+    const hits = walk(WWW).filter((f) => /\.(html|js|json|css)$/.test(f)).filter((f) => {
+      const rel = path.relative(WWW, f), lines = fs.readFileSync(f, 'utf8').split('\n').filter((l) => l.includes('us-central1'));
+      return lines.length && !(OLD_OK[rel] && lines.every((l) => OLD_OK[rel].test(l.trim()) || /^\s*(\/\*|\*|\/\/)|^\s*ואז ניסיון/.test(l)));
+    }).map((f) => path.relative(WWW, f));
     assert.deepEqual(hits, []);
   });
 });
