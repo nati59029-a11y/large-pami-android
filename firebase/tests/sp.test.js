@@ -170,7 +170,7 @@ describe('ספיישל פרינט – לקוחות והגדרות', () => {
     assert.equal((await call('spCfgSet', MGR, { mail: { modes: { low: 'ask' } } })).reason, 'bad-mail');
     assert.equal((await call('spCfgSet', EMP, { mail: { modes: { use: 'auto' } } })).reason, 'not-manager');
     assert.ok((await call('spCfgSet', MGR, { mail: { modes: { use: 'auto' }, inc: { hist: false } } })).ok);
-    assert.deepEqual((await get(`b/${A}/spcfg/main`)).mail, { modes: { use: 'auto', load: 'ask', void: 'ask', adj: 'ask', low: 'off', exp: 'off' }, inc: { bal: true, hist: false, exp: true, link: true }, name: '' });
+    assert.deepEqual((await get(`b/${A}/spcfg/main`)).mail, { modes: { use: 'auto', load: 'auto', void: 'ask', adj: 'ask', low: 'off', exp: 'off' }, inc: { bal: true, hist: false, exp: true, link: true }, name: '' });
     assert.equal((await call('spCfgSet', MGR, { other: 1 })).reason, 'bad-input');
   });
 });

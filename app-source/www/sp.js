@@ -547,7 +547,7 @@ const WP=['n','biz','link','tn','bal','exp','what','amt','pct','days','tot','use
 const WN=/^[a-z0-9_]{1,512}$/,WL=/^[a-z]{2,3}(_[A-Za-z]{2})?$/;
 const waTpl=k=>{const t=D.cfg&&D.cfg.wa&&D.cfg.wa.tpl&&D.cfg.wa.tpl[k];return t&&typeof t==='object'?{n:String(t.n||''),lang:String(t.lang||''),p:Array.isArray(t.p)?t.p.join(','):''}:{n:'',lang:'',p:''}};
 const MI=[['bal','היתרה'],['hist','היסטוריה אחרונה'],['exp','תוקף החבילה'],['link','קישור לאזור האישי (אם נוצר ללקוח)']];
-const MDEF={modes:{use:'ask',load:'ask',void:'ask',adj:'ask',low:'off',exp:'off'},inc:{bal:true,hist:true,exp:true,link:true},name:''};
+const MDEF={modes:{use:'ask',load:'auto',void:'ask',adj:'ask',low:'off',exp:'off'},inc:{bal:true,hist:true,exp:true,link:true},name:''};
 function mailCfg(){const x=(D.cfg&&D.cfg.mail)||{},o={modes:{},inc:{},name:typeof x.name==='string'?x.name:''};
  MK.forEach(([k])=>{const v=x.modes&&x.modes[k];o.modes[k]=['auto','ask','off'].includes(v)&&!((k==='low'||k==='exp')&&v==='ask')?v:MDEF.modes[k]});
  MI.forEach(([k])=>{o.inc[k]=x.inc&&typeof x.inc[k]==='boolean'?x.inc[k]:MDEF.inc[k]});return o}

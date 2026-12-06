@@ -56,7 +56,7 @@ const ACT = ['use', 'load', 'void', 'adj'];
 const KINDS = ['use', 'load', 'void', 'adj', 'low', 'exp'];
 const SEND_KINDS = ['use', 'load', 'void', 'adj', 'low', 'exp', 'rep', 'link', 'pl']; // spSend (link, pl – ידני בלבד)
 const MODES = ['auto', 'ask', 'off'];
-const DEF = Object.freeze({ modes: { use: 'ask', load: 'ask', void: 'ask', adj: 'ask', low: 'off', exp: 'off' }, inc: { bal: true, hist: true, exp: true, link: true }, name: '' });
+const DEF = Object.freeze({ modes: { use: 'ask', load: 'auto', void: 'ask', adj: 'ask', low: 'off', exp: 'off' }, inc: { bal: true, hist: true, exp: true, link: true }, name: '' });
 const LIMITS = [{ k: 'h', win: 3600e3, max: 30 }, { k: 'd', win: 864e5, max: 200 }];
 const TEXT_MAX = 8000;
 const keyOf = () => G.sv(G.SEC_GOOGLE_KEY);
@@ -159,7 +159,7 @@ async function takeRate(bizId, now) {
 // ---------- תוכן (התבניות של המקור: useMsg, renewMsg, repMsg) ----------
 const m = (ag) => C.fmt(Number(ag) || 0);
 const opM = (l) => (l.actName ? `${l.qty} × ${l.actName}` : `${l.qty} דפי ${l.size} ${l.mode === 'c' ? 'צבע' : 'ש״ל'}`);
-const SUBJ = { use: 'עדכון הדפסה ויתרה', load: 'חבילת הדפסה חדשה', void: 'ביטול רישום הדפסה', adj: 'עדכון בחבילת ההדפסה', low: 'היתרה בחבילת ההדפסה עומדת להיגמר', exp: 'תוקף חבילת ההדפסה מסתיים בקרוב', rep: 'עדכון פעילות בחבילות ההדפסה', link: 'האזור האישי שלך', pl: 'מחירון מיוחד', test: 'בדיקת חיבור' };
+const SUBJ = { use: 'עדכון הדפסה ויתרה', load: 'ברכות על רכישת חבילת ההדפסות', void: 'ביטול רישום הדפסה', adj: 'עדכון בחבילת ההדפסה', low: 'היתרה בחבילת ההדפסה עומדת להיגמר', exp: 'תוקף חבילת ההדפסה מסתיים בקרוב', rep: 'עדכון פעילות בחבילות ההדפסה', link: 'האזור האישי שלך', pl: 'מחירון מיוחד', test: 'בדיקת חיבור' };
 const UNSUB = 'לא רוצים לקבל מאיתנו מיילים? השיבו למייל הזה ונסיר אתכם מהרשימה.';
 const escH = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const htmlOf = (text) => '<div dir="rtl" style="font-family:Arial,sans-serif;white-space:pre-wrap;line-height:1.6">' + escH(text) + '</div>';
@@ -212,6 +212,30 @@ function plText(cfgD, name, t, dPct) {
   const line = ks.map((x) => `${types[x].n} – ${sh(types[x].price * (1 - d))}`).join(' · ') + (d > 0 ? ` (הנחה ${Math.round(d * 100)}%)` : '');
   return { text: s, line };
 }
+// מייל ברכה ברכישת חבילה (6.12.2026, בקשת בעל העסק): המחירון של סוג החבילה שנקנתה, בלי הנחה ובלי פתיחה. '' = הסוג לא נמצא
+function packRates(cfgD, t) {
+  const M = C.migCfg({ types: isObj(cfgD.types) && Object.keys(cfgD.types).length ? cfgD.types : null, items: cfgD.items, mig: cfgD.mig });
+  const P = t && M.types[t];
+  if (!P) return '';
+  let s = `${icOf(t, P)} ${P.n} – ${sh(P.price)}\n` + rateRows(P, 0).map(([a, b]) => `• ${a}: ${b}`).join('\n') + `\n• תוקף ${C.YEARS} שנים`;
+  const L = M.items.filter((i) => i.pk === t);
+  if (L.length) s += '\nמוצרים נוספים:\n' + L.map((i) => `• ${i.name}: ${C.itStr(i, 0)}`).join('\n');
+  const g = M.items.filter((i) => !i.pk);
+  if (g.length) s += '\nתוספות:\n' + g.map((i) => `• ${i.name}: ${C.itStr(i, 0)}`).join('\n');
+  return s;
+}
+const WEL_A = 'אנו מברכים אותך על רכישת חבילת הדפסות משתלמת.\nמהיום תתחילו לחסוך ובגדול!';
+const WEL_B = 'בכל עת תוכלו לצפות ולעקוב אחרי העבודות שלכם באיזור האישי';
+// HTML של מייל הברכה: לוגו (cid:splogo, רק אם יש), הטקסט, והשורה על האזור האישי בגדול (עם הקישור, אם יש)
+function welHtml(top, rates, lnk, rest, logo) {
+  const P = 'font-family:Arial,sans-serif;line-height:1.6;';
+  return '<div dir="rtl" style="' + P + 'max-width:600px">' + (logo ? '<div style="text-align:center;margin:0 0 16px"><img src="cid:splogo" alt="" style="max-width:160px;max-height:110px"></div>' : '')
+    + '<div style="white-space:pre-wrap;font-size:16px">' + escH(top) + '</div>'
+    + (rates ? '<div style="white-space:pre-wrap;margin:16px 0;padding:12px 14px;border:1px solid #ddd;border-radius:10px;background:#fafafa">' + escH(rates) + '</div>' : '')
+    + '<div style="font-size:24px;font-weight:bold;margin:20px 0 8px">' + escH(WEL_B) + '</div>'
+    + (lnk ? '<div style="margin:0 0 16px"><a href="' + escH(lnk) + '" style="font-size:18px">לכניסה לאזור האישי</a></div>' : '')
+    + '<div style="white-space:pre-wrap;color:#555">' + escH(rest) + '</div></div>';
+}
 // טוען את הנתונים ובונה { cust, subj, body, vals, fromName, replyTo } – בלי בדיקת ערוץ/נמען (mailTo / sp-wa בודקים) – או { why } כשאין מה לשלוח.
 // body = התוכן + חתימה (ווצאפ ידני / wa.me); המייל = body + שורת הסרה (mailText). vals = ערכי הפרמטרים לתבנית ווצאפ (sp-wa.PARAMS)
 async function compose(db, o, cfgD, today) {
@@ -239,15 +263,18 @@ async function compose(db, o, cfgD, today) {
   const vals = { n: name, biz: bname, tn, bal: p ? m(p.bal) : '', exp: p ? p.exp || '' : '' };
   const balL = p && inc.bal ? `\n\nיתרתך: ${m(p.bal)}` : '';
   const expL = p && inc.exp ? `\nהחבילה בתוקף עד: ${p.exp}` : '';
-  let t;
+  let t, wel = null;
   if (o.kind === 'use') {
     let hist = '';
     if (inc.hist) { const L = (await packHist(db, l.p)).slice(0, 5); if (L.length) hist = '\n\nהיסטוריה אחרונה:\n' + L.map((x) => `• ${day(x)} – ${opM(x)} – ${m(x.cost)}`).join('\n'); }
     t = `שלום ${name},\nהשתמשת כעת בחבילת ההדפסה (${tn}) בסך ${m(l.cost)} – ${opM(l)}.` + balL + expL + hist;
     Object.assign(vals, { what: opM(l), amt: m(l.cost) });
   } else if (o.kind === 'load') {
-    t = `שלום ${name},\nתודה שרכשת חבילת הדפסה (${tn}) בסך ${m(l.amt)}.` + balL + expL;
+    const rates = packRates(cfgD, p && p.t);
+    const top = `שלום ${name},\n${WEL_A}`;
+    t = top + (rates ? '\n\nהמחירון של החבילה שלך:\n' + rates : '') + balL + expL + '\n\n' + WEL_B;
     vals.amt = m(l.amt);
+    wel = { top, rates, rest: (balL + expL).replace(/^\n+/, '') };
   } else if (o.kind === 'void') {
     const os = l.of ? await db.doc('spl/' + l.of).get() : null;
     const w = os && os.exists ? opM(os.data()) : '';
@@ -283,12 +310,14 @@ async function compose(db, o, cfgD, today) {
   } else return { why: 'bad-kind' };
   // קישור לאזור האישי: בסוג link – תמיד (בלי קישור פעיל אין מה לשלוח); בשאר – לפי inc.link
   const lnk = o.kind === 'link' || o.kind !== 'pl' ? await linkFor(db, o.bizId, cid) : '';
-  if (o.kind === 'link') { if (!lnk) return { why: 'no-link' }; t += '\n' + lnk; } else if (lnk && inc.link && o.kind !== 'pl') t += '\n\nהאזור האישי שלך (יתרה והיסטוריה): ' + lnk;
+  if (o.kind === 'link') { if (!lnk) return { why: 'no-link' }; t += '\n' + lnk; } else if (wel) { if (lnk) t += '\n' + lnk; } else if (lnk && inc.link && o.kind !== 'pl') t += '\n\nהאזור האישי שלך (יתרה והיסטוריה): ' + lnk;
   vals.link = lnk;
   const sig = [bname, G.hdr(biz.phone || '')].filter(Boolean).join(' · ');
   const body = (t + '\n\n' + sig).slice(0, TEXT_MAX - UNSUB.length - 2);
   const subj = o.kind === 'pl' ? 'מחירון מיוחד – ' + bname : SUBJ[o.kind] + ' – ' + bname;
-  return { cust: Object.assign({ id: cid }, cust), subj, body, vals, fromName: mc.name || bname, replyTo: G.addrOf(biz.email) };
+  const out = { cust: Object.assign({ id: cid }, cust), subj, body, vals, fromName: mc.name || bname, replyTo: G.addrOf(biz.email) };
+  if (wel) out.wel = Object.assign(wel, { lnk, sig });
+  return out;
 }
 // מייל ללקוח: רק מכתובת הכרטיס, ורק אם noMail כבוי
 function mailTo(cust) {
@@ -297,6 +326,21 @@ function mailTo(cust) {
   return to ? { to } : { why: 'no-addr' };
 }
 const mailText = (body) => body + '\n\n' + UNSUB;
+// לוגו העסק למייל הברכה (מיתוג b/{bizId}.brand.logoPath, Storage). אין / נכשל → null (המייל יוצא בלי לוגו)
+const LOGO_MIME = ['image/png', 'image/jpeg', 'image/webp'];
+async function logoOf(db, bizId) {
+  try {
+    if (OVR.logo) return await OVR.logo(bizId);
+    const b = await getFirestore().doc('b/' + bizId).get();
+    const lp = b.exists && b.get('brand') && b.get('brand').logoPath;
+    if (lp !== `b/${bizId}/brand/logo`) return null;
+    const f = require('firebase-admin/storage').getStorage().bucket().file(lp);
+    const [md] = await f.getMetadata();
+    if (!LOGO_MIME.includes(md.contentType) || !(Number(md.size) <= 1048576)) return null;
+    const [buf] = await f.download();
+    return { buf, mime: md.contentType };
+  } catch (e) { logger.warn('sp-mail: logo failed', { name: e && e.name, code: e && e.code }); return null; }
+}
 
 // ---------- שליחה ----------
 // החיבור פג: פעם אחת בלבד (רק אם היה 'ok') – סימון, יומן והתראה למנהלים
@@ -322,7 +366,7 @@ async function viaGmail(db, bizId, gm, msg, now) {
     const u = G.urls(), cfg = G.oauthCfg();
     const at = await G.refresh(u, cfg, tok.rt);
     // עם צרופה – טקסט בלבד (G.mime לא משלב צרופה ו-HTML)
-    await G.client(u, at).send(G.mime(Object.assign({ to: msg.to, subj: msg.subj, text: msg.text, from: gm.addr, fromName: msg.fromName }, msg.att ? { att: [msg.att] } : { html: htmlOf(msg.text) })));
+    await G.client(u, at).send(G.mime(Object.assign({ to: msg.to, subj: msg.subj, text: msg.text, from: gm.addr, fromName: msg.fromName }, msg.att ? { att: [msg.att] } : { html: msg.html || htmlOf(msg.text) }, !msg.att && msg.logo ? { inline: msg.logo } : {})));
     return { ok: true };
   } catch (e) {
     const r = (e && e.details && typeof e.details.reason === 'string' && e.details.reason) || 'err';
@@ -339,7 +383,8 @@ async function viaSmtp(msg, replyTo) {
   const sm = D.smtp() || {};
   const smtp = IM.smtpOk(sm.host, sm.port, sm.from, sec.user);
   if (!smtp) return { ok: false, why: 'no-smtp' };
-  const mail = { from: { name: IM.headerSafe(msg.fromName), address: smtp.from }, to: msg.to, subject: IM.headerSafe(msg.subj), text: msg.text, html: htmlOf(msg.text) };
+  const mail = { from: { name: IM.headerSafe(msg.fromName), address: smtp.from }, to: msg.to, subject: IM.headerSafe(msg.subj), text: msg.text, html: msg.html || htmlOf(msg.text) };
+  if (msg.logo && !msg.att) mail.attachments = [{ filename: 'logo', content: msg.logo.buf, contentType: msg.logo.mime, cid: 'splogo' }];
   if (replyTo) mail.replyTo = replyTo;
   if (msg.att) mail.attachments = [{ filename: msg.att.fn, content: msg.att.buf, contentType: 'application/pdf' }];
   try {
@@ -369,7 +414,7 @@ async function sendMsg(db, bizId, cfgD, msg, now) {
 function routeOf(o, cust) {
   if (o.ch === 'mail') return ['mail'];
   const ch = WA.chOf(cust);
-  if (ch === 'wa') return ['wa'];
+  if (ch === 'wa') return o.kind === 'load' && cust.noMail !== true && G.addrOf(cust.em) ? ['wa', 'mail'] : ['wa']; // 6.12: מייל הברכה ברכישה – גם ללקוח ווצאפ עם כתובת
   if (ch === 'both') return ['wa', 'mail'];
   if (ch === 'none' && WA.chSet(cust)) return [];
   return ['mail'];
@@ -380,7 +425,9 @@ async function mailOne(db, o, cfgD, msg, now) {
   if (mt.why) return { ok: false, via: '', why: mt.why, none: true };
   if (!(await takeRate(o.bizId, now))) return { ok: false, via: '', why: 'rate', to: mt.to };
   const att = o.kind === 'rep' && Buffer.isBuffer(o.pdf) ? { fn: G.attFn('דוח-' + String(msg.cust.n || '').replace(/[\r\n]+/g, ' ').slice(0, 80), 'application/pdf'), mime: 'application/pdf', buf: o.pdf } : null;
-  const r = await sendMsg(db, o.bizId, cfgD, Object.assign({ to: mt.to, subj: msg.subj, text: mailText(msg.body), fromName: msg.fromName, replyTo: msg.replyTo }, att ? { att } : {}), now);
+  let welX = {};
+  if (msg.wel && !att) { const lg = await logoOf(db, o.bizId); welX = { html: welHtml(msg.wel.top, msg.wel.rates, msg.wel.lnk, [msg.wel.rest, msg.wel.sig, UNSUB].filter(Boolean).join('\n\n'), !!lg) }; if (lg) welX.logo = lg; }
+  const r = await sendMsg(db, o.bizId, cfgD, Object.assign({ to: mt.to, subj: msg.subj, text: mailText(msg.body), fromName: msg.fromName, replyTo: msg.replyTo }, att ? { att } : {}, welX), now);
   return { ok: r.ok, via: r.via, why: r.why, to: mt.to };
 }
 const waOne = (db, o, cfgD, msg, now) => {
