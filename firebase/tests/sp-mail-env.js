@@ -91,5 +91,16 @@ async function stop() { await GO.stop(); try { (await H.getEnv()).cleanup(); } c
 // כל האסימונים שהדמה הנפיקה – לבדיקה שהם לא מופיעים בשום מקום
 const allTokens = () => [...Object.keys(GO.state.rts), ...Object.keys(GO.state.ats)];
 const rawOf = (s) => s.raw.replace(/\r\n/g, '\n');
+// 6.12.2026: מיילים ללקוח יוצאים רק מה-Gmail של העסק (בלי SMTP) – פענוח ההודעות שנשלחו דרך google-mock לבדיקת התוכן
+// מחזיר לכל הודעה { to, from, subject, text, html, raw } (text/html מפוענחים מ-base64)
+function gmMsg(s) {
+  const raw = rawOf(s);
+  const head = raw.split('\n\n')[0];
+  const h = (k) => { const m = new RegExp('^' + k + ': (.*)$', 'm').exec(head); return m ? m[1] : ''; };
+  const dec = (v) => v.replace(/(\?=)\s+(?==\?UTF-8\?B\?)/g, '$1').replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b) => Buffer.from(b, 'base64').toString('utf8'));
+  const part = (ct) => { const m = new RegExp('Content-Type: ' + ct + '; charset="UTF-8"\nContent-Transfer-Encoding: base64\n\n([A-Za-z0-9+/=\n]+)').exec(raw); return m ? Buffer.from(m[1].replace(/\n/g, ''), 'base64').toString('utf8').replace(/\r\n/g, '\n') : ''; };
+  return { to: h('To'), from: dec(h('From')), subject: dec(h('Subject')), text: part('text/plain'), html: part('text/html'), raw };
+}
+const gsent = () => GO.state.sent.map(gmMsg);
 
-module.exports = { X, GO, A, B, OFF, MGR, MGR2, EMP, NOS, MB, MOFF, SUPER, SHOP, SHOP2, SC, SP_SCOPE, get, coll, put, del, gcall, scall, rid, fakeRes, cb, confirmCb, confirmTok, connect, seed, start, stop, allTokens, rawOf };
+module.exports = { X, GO, A, B, OFF, MGR, MGR2, EMP, NOS, MB, MOFF, SUPER, SHOP, SHOP2, SC, SP_SCOPE, get, coll, put, del, gcall, scall, rid, fakeRes, cb, confirmCb, confirmTok, connect, seed, start, stop, allTokens, rawOf, gsent };
