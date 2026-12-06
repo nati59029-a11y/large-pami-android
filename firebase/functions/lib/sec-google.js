@@ -362,7 +362,15 @@ function mime(o) {
     const i = lines.indexOf('Content-Type: text/plain; charset="UTF-8"');
     lines.splice(i, 2, 'Content-Type: multipart/alternative; boundary="' + bd + '"');
     const part = (ct, t) => '--' + bd + '\r\nContent-Type: ' + ct + '; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + b64(t) + '\r\n';
-    return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + part('text/plain', o.text) + part('text/html', o.html) + '--' + bd + '--\r\n', 'utf8'));
+    const alt = part('text/plain', o.text) + part('text/html', o.html) + '--' + bd + '--\r\n';
+    // 6.12.2026 (ספיישל פרינט, מייל ברכה): תמונה אחת בתוך המייל (cid:splogo) – multipart/related. בלי inline – הפלט זהה לקודם
+    const im = o.inline && Buffer.isBuffer(o.inline.buf) && /^image\/(png|jpeg|webp)$/.test(o.inline.mime) ? o.inline : null;
+    if (!im) return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + alt, 'utf8'));
+    const rb = 'spr_' + crypto.randomBytes(12).toString('hex');
+    lines[lines.indexOf('Content-Type: multipart/alternative; boundary="' + bd + '"')] = 'Content-Type: multipart/related; boundary="' + rb + '"';
+    const rel = '--' + rb + '\r\nContent-Type: multipart/alternative; boundary="' + bd + '"\r\n\r\n' + alt
+      + '--' + rb + '\r\nContent-Type: ' + im.mime + '\r\nContent-ID: <splogo>\r\nContent-Disposition: inline; filename="logo"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + b64Lines(im.buf) + '\r\n--' + rb + '--\r\n';
+    return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + rel, 'utf8'));
   }
   if (o.auto) lines.push('Auto-Submitted: auto-replied');
   if (typeof o.msgId === 'string' && /^<[A-Za-z0-9._-]{3,100}@[A-Za-z0-9.-]{3,100}>$/.test(o.msgId)) lines.push('Message-ID: ' + o.msgId); // 30.11 (דף אכיל): מזהה ידוע של המייל היוצא // שלב ב: תשובה אוטומטית מסומנת (RFC 3834) – מונע לולאה מול מענה אוטומטי של הצד השני

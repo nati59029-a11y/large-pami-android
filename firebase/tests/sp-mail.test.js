@@ -150,7 +150,12 @@ describe('נפילה ל-SMTP וחיבור שפג', () => {
     const m = X.SENT[0];
     assert.deepEqual([m.to, m.from.address, m.from.name, m.replyTo], [CUST, 'system@mail.example', 'דפוס הצפון', 'office@sp-biz.example']);
     assert.ok(!m.attachments);
-    assert.ok(m.text.includes('תודה שרכשת'));
+    // 6.12.2026: מייל ברכה – הנוסח, המחירון של החבילה שנקנתה, והשורה על האזור האישי בגדול (HTML). בלי לוגו – בלי תמונה
+    assert.ok(m.text.includes('אנו מברכים אותך על רכישת חבילת הדפסות משתלמת') && m.text.includes('מהיום תתחילו לחסוך ובגדול!'));
+    assert.ok(m.text.includes('המחירון של החבילה שלך') && m.text.includes('הדפסת צבע A4'));
+    assert.ok(m.text.includes('בכל עת תוכלו לצפות ולעקוב אחרי העבודות שלכם באיזור האישי'));
+    assert.ok(/font-size:24px;font-weight:bold;margin:20px 0 8px">בכל עת תוכלו/.test(m.html));
+    assert.ok(!m.html.includes('cid:splogo'));
   });
 
   it('invalid_grant: החיוב נשמר, gm.st=expired, התראה אחת למנהלים, נשלח ב-SMTP עם Reply-To של ה-Gmail; בפעם הבאה ישר SMTP', async () => {
