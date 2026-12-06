@@ -26,6 +26,7 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const T = require('./lib/tenant');
 const AI = require('./lib/sec-ai');
 const S = require('./lib/sec-staff');
+const EXT = () => require('./lib/sec-agent-ext'); // 4.12.2026 (שלב 9): עובדים בווצאפ / במייל
 const slog = (act, m, note) => Object.assign(require('./secretary')._core.logData('', 'auto', act, { tgt: m.inId || '', note }), { ch: m.ch });
 
 // התראת push לנתי (כל מנהלי־העל) על פריט חדש. הטוקנים – בשורש (legacy) ובעסק של הפריט. o.push – בדיקות בלבד. תקלה לא עוצרת
@@ -222,10 +223,19 @@ async function run(db, m, o) {
   // תיקון בודק (ליקוי 2): בקשת יומן ממספר המנהל – רק "כן"/"לא" מטופלים כאן; כל השאר ליומן כרגיל, בלי מודל הצוות
   if (o.ynOnly) return { pass: true };
   const tt = S.turnsOf(text, { mgr: isAdm }); // שלב 0 (בקשות מנהלים): רמז "האם ניתן להוסיף…" למנהל
-  const ar = await o.cost(() => (o.ai || AI.chat)({ tier: 'fast', system: S.SYS, turns: tt.turns, tools: S.DECL, timeoutMs: 30000 }));
+  // 4.12.2026 (גיטי כסוכנת, שלב 9): עובד מזוהה שגיטי לעובדים דלוקה לו (בדיקה טרייה בכל הודעה) – גם הסוג ask. אחרת (מנהל, מתג כבוי, לא אישר) – בדיוק כמו קודם
+  const el = !isAdm && !only ? await EXT().eligible(db, m, cs.exists ? cs.data() : null, scope.biz).catch((e) => { logger.warn('secretary-staff: ext check failed', { code: e && e.code }); return null; }) : null;
+  const ar = await o.cost(() => (o.ai || AI.chat)({ tier: 'fast', system: el ? S.SYS_W : S.SYS, turns: tt.turns, tools: el ? S.DECL_W : S.DECL, timeoutMs: 30000 }));
   if (ar.saving) return { pass: true, saving: true };
-  const p = S.parse(ar, tt.titles);
+  const p = S.parse(ar, tt.titles, !!el);
   if (p.kind === 'other') return { pass: true };
+  // שלב 9: שאלה של העובד – תשובה לבד, רק קריאה ורק מה שמותר לו (lib/sec-agent-ext.js). כל יציאה מוקדמת / כשל – הזרימה הקיימת
+  if (p.kind === 'ask') {
+    if (!el) return { pass: true };
+    const xr = await EXT().answer(db, m, { now, ai: o.ai, say, key, st, el, text, biz: scope.biz, bizId: scope.bizId || '', dl: o.dl, log: (act, note) => db.collection('sec_log').doc().set(slog(act, m, note)) })
+      .catch((e) => { logger.warn('secretary-staff: ext failed', { code: e && e.code }); return null; });
+    return xr || { pass: true };
+  }
   // שלב 2: תקלה שמנהל מדווח עליה (bug) – כשהתכונה פעילה, נכנסת לשיחת הבירור (מסלול תקלה) כמו בקשה. בלי התכונה – בדיוק כמו קודם (kind לא השתנה)
   const mrqOn = isAdm && cs.exists && cs.get('mrq') === true;
   const mrK = p.kind === 'feature' || (mrqOn && p.bug && !(p.kind === 'app' && p.sure));

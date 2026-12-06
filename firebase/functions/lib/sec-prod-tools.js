@@ -9,7 +9,7 @@
 // מתי מוצעים: כל מנהל בלי הגבלת סניפים (כמו getStock) – גם כלי הקבצים, גם בלי כלי המייל (סבב 2: כרטיס "הצגה" בשיחה; עם מייל – גם צרופה).
 // כל מקור נקרא רק כשהתוספת שלו פעילה בעסק (קטלוג: orders/pos; אפייה: bake, ולא בעסק legacy; מדף: shelf). מקור כבוי לא נקרא בכלל (off).
 // הקבצים נשמרים ב-sec_att/{id} בתוך העסק (רק השרת קורא וכותב – אין כלל Firestore, ולכן נסגר בכלל האחרון):
-//   { by, t, exp (7 ימים), fn, mime:'application/pdf', data (Bytes), n, k:'label'|'list'|'sticker', src }. עד 3 קבצים בתור, עד 30 ביום למנהל (sec_cfg/mail_use.att).
+//   { by, t, exp (7 ימים), fn, mime:'application/pdf' (או xlsx – makeDocument, sec-agent-doc.js), data (Bytes), n, k:'label'|'list'|'sticker'|'doc', src }. עד 3 קבצים בתור, עד 30 ביום למנהל (sec_cfg/mail_use.att).
 //   המזהה נכנס ל-ctx.attNew (ונשמר בהודעה – aref), ורק מזהים כאלה אפשר לצרף למייל חדש (proposeNewEmail – sec-mail-tools.js).
 // בלי עלות ובלי רווח. בלי מע"מ בתשובה, אלא אם בעל העסק ביקש במפורש (החלטת בעל העסק 3).
 const crypto = require('node:crypto');
@@ -259,15 +259,20 @@ async function attTake(db, uid, now) {
     return true;
   });
 }
+// 2.12.2026 (גיטי כסוכנת, שלב 4 – makeDocument): mime – רשימה סגורה. בלי o.mime – PDF בדיוק כמו קודם; ערך אחר – נדחה (לא נשמר)
+const ATT_MIMES = ['application/pdf', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
 async function saveAtt(db, ctx, o, now) {
+  if (o.mime !== undefined && !ATT_MIMES.includes(o.mime)) return { error: 'bad-mime', note: 'סוג קובץ לא נתמך.' };
+  const mime = o.mime === undefined ? 'application/pdf' : o.mime;
   if (!Array.isArray(ctx.attNew)) ctx.attNew = [];
   if (ctx.attNew.length >= ATT_TURN) return { error: 'too-many', note: 'כבר הוכנו ' + ATT_TURN + ' קבצים בתשובה הזו.' };
   if (!o.buf || o.buf.length > ATT_BYTES) return { error: 'too-big', note: 'הקובץ גדול מדי. אפשר לצמצם את הרשימה (קטגוריה או מילה בשם).' };
   if (!(await attTake(db, String(ctx.uid), now))) return { error: 'limit', note: 'הגעת למכסת הקבצים להיום (' + ATT_DAY + ').' };
   const id = 'a' + crypto.randomBytes(10).toString('hex');
   // 2.12.2026 (החלטת בעל העסק): del – תאריך מחיקה כ-Timestamp, למדיניות TTL של Firestore על קבוצת האוספים sec_att (firestore-ttl-sec-att.yml)
-  await db.doc('sec_att/' + id).set({ by: String(ctx.uid), t: now, exp: now + ATT_DAYS * 864e5, del: require('firebase-admin/firestore').Timestamp.fromMillis(now + ATT_DAYS * 864e5), fn: o.fn, mime: 'application/pdf', data: o.buf, n: o.n, k: o.k, src: o.src });
-  await db.collection('sec_log').doc().set({ t: Date.now(), by: String(ctx.uid), who: 'sec', act: 'attMake', ch: 'app', tgt: id, note: o.k + ':' + o.buf.length });
+  await db.doc('sec_att/' + id).set({ by: String(ctx.uid), t: now, exp: now + ATT_DAYS * 864e5, del: require('firebase-admin/firestore').Timestamp.fromMillis(now + ATT_DAYS * 864e5), fn: o.fn, mime, data: o.buf, n: o.n, k: o.k, src: o.src });
+  // שלב 8ב (החלטה 28.2): קובץ שעובד הכין – בלי שורה ב-sec_log (מנהלים קוראים אותו); הקובץ עצמו ב-sec_att עם by שלו
+  if (!ctx.staff) await db.collection('sec_log').doc().set({ t: Date.now(), by: String(ctx.uid), who: 'sec', act: 'attMake', ch: 'app', tgt: id, note: o.k + ':' + o.buf.length });
   ctx.attNew.push(id);
   if (!Array.isArray(ctx.attFiles)) ctx.attFiles = [];
   ctx.attFiles.push({ id, fn: o.fn }); // סבב 2: כרטיס קובץ בתשובה (am.files)
@@ -401,4 +406,4 @@ async function stickerBrand(db) {
   return out; // בלי לוגו ובלי חותמת – lbl-pdf מצייר בלי פריסת לוגו (כמו באפליקציה)
 }
 
-module.exports = { RD, stickerTpl, stickerBrand, readAll, withKids, FULL_N, DECL, NAMES, FILE_TOOLS, SCREEN, LABEL, WHERE, namesFor, run, collect, findProduct, saveAtt, norm, toks, hitT, bakeWord, srcOn, ATT_RE, ATT_TURN, ATT_DAY, ATT_DAYS, OUT_MAX, LIST_MAX };
+module.exports = { ATT_BYTES, ATT_MIMES, RD, stickerTpl, stickerBrand, readAll, withKids, FULL_N, DECL, NAMES, FILE_TOOLS, SCREEN, LABEL, WHERE, namesFor, run, collect, findProduct, saveAtt, norm, toks, hitT, bakeWord, srcOn, ATT_RE, ATT_TURN, ATT_DAY, ATT_DAYS, OUT_MAX, LIST_MAX };

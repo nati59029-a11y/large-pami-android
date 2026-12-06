@@ -290,13 +290,24 @@ function supAlias(M,inv){try{const set=supSet(inv);if(!set.size)return;
  for(const m of M){if(!m||m.m||m.k!=='otherSup'||!Array.isArray(m.oth))continue;const j=m.oth.findIndex(o=>o&&set.has(normSup(o.sup)));if(j<0)continue;
   m.m=m.oth[j];m.k='bc';m.oth=m.oth.filter((o,k)=>k!==j)}}catch(x){}}
 function init(e,r){const inv=r.inv||{};e.inv=inv;e.cats=Array.isArray(r.cats)?r.cats:null;e.sv=r.sav===1;e.rev=Number.isInteger(r.rev)&&r.rev>=0?r.rev:0;e.gen=(e.gen||0)+1;e.vat=typeof r.vat==='number'?r.vat:PC.VAT0;e.ord=r.ord!==false;e.until=r.until||0;e.pcat=r.pcat===1&&!!e.cats;e.pro=r.pro===1&&e.ord;/* 2.12.2026: קטגוריה גם במוצר קיים / מבצע מהשורה (pricing-promo.js) – רק מול שרת שמכיר */
- e.M=Array.isArray(r.m)?r.m:[];e.S0=[];e.B=[];supAlias(e.M,inv);
+ e.M=Array.isArray(r.m)?r.m:[];e.S0=[];e.B=[];supAlias(e.M,inv);const AB=[];
  e.L=[];(Array.isArray(inv.lines)?inv.lines:[]).forEach((l0,i)=>{const l={};for(const k of KEYS)if(l0&&l0[k]!=null)l[k]=l0[k];e.L[i]=l;const m=e.M[i]||{};
   e.S0[i]=m.m&&['bc','sku','name','al'].includes(m.k)?m.k:(m.k==='pid'?'pid':'');
-  if(!l.pid&&!l.nw&&m.m&&['bc','sku','name','al'].includes(m.k)){link(e,i,m.m);delete l.cat;delete l.sub}/* הצעה – מקושרת כברירת מחדל; אפשר לבטל ("מוצר חדש") */
+  if(!l.pid&&!l.nw&&m.m&&['bc','sku','name','al'].includes(m.k)){link(e,i,m.m);delete l.cat;delete l.sub;if(m.k==='bc')AB.push(i)}/* הצעה – מקושרת כברירת מחדל; אפשר לבטל ("מוצר חדש") */
   else if(l.pid&&m.m&&m.m.pid===l.pid)link(e,i,m.m);
   if(!e.ord){delete l.wp;delete l.wpSrc;delete l.cto;delete l.nm}else autoWp(e,l);
-  e.B[i]=l.unit==='ct'?{n:l.ct?l.qty/l.ct:l.qty,cp:l.ct&&l.cost!=null?l.cost*l.ct:null}:null})}/* שורת קרטונים: מספר הקרטונים ומחיר קרטון – לשינוי כמות בקרטון */
+  e.B[i]=l.unit==='ct'?{n:l.ct?l.qty/l.ct:l.qty,cp:l.ct&&l.cost!=null?l.cost*l.ct:null}:null});bcChk(e,AB)}/* שורת קרטונים: מספר הקרטונים ומחיר קרטון – לשינוי כמות בקרטון */
+/* 3.12.2026 (חשבונית פאלאס 1759372: שורת מגבונים קיבלה בסריקה את הברקוד של צלחת מרק ונכנסה למלאי שלה): בדיקת שיוך לפי ברקוד שנעשה עכשיו (AB).
+   1. כמה שורות עם אותו ברקוד ושמות שונים – רק השורה שהכי דומה בשם למוצר נשארת מקושרת; השאר – "מוצר חדש" + "לבדיקה" (אפשר "קשר למוצר קיים").
+   2. השם בחשבונית לא דומה בכלל לשם במלאי (ProdMatch, ציון < 0.35) – נשאר מקושר, מסומן "לבדיקה", ואזהרה במסך הסיום. */
+const BCX='ברקוד זהה לשורה אחרת בחשבונית – לבדוק לאיזה מוצר שייכת השורה',BCN='השם בחשבונית שונה מהמוצר שנמצא לפי הברקוד – לבדוק את ההתאמה';
+function bcSim(n,m){try{const P=window.ProdMatch;if(!P||!m)return 1;const r=P.search(P.index([{id:'x',name:m.name||'',al:m.al||[]}]),n,{min:0,limit:1})[0];return r?r.s:0}catch(x){return 1}}
+function bcChk(e,AB){try{if(!AB.length)return;const K=window.ProdMatch?window.ProdMatch.key:(x=>String(x||'').trim());e.BK=e.BK||new Set();
+ const by=new Map();e.L.forEach((l,i)=>{if(l.bc&&!l.skip){if(!by.has(l.bc))by.set(l.bc,[]);by.get(l.bc).push(i)}});
+ for(const i of AB){const l=e.L[i],m=(e.M[i]||{}).m;if(!l.pid||!m||l.pid!==m.pid)continue;
+  const G=(by.get(l.bc)||[]).filter(j=>K(e.L[j].n)!==K(l.n));
+  if(G.length){const best=[i].concat(G).map(j=>[j,bcSim(e.L[j].n,m)]).sort((a,b)=>b[1]-a[1])[0][0];if(best!==i){unlink(e,i);l.chk=BCX;e.BK.add(i);continue}}
+  if(bcSim(l.n,m)<0.35){l.chk=BCN;e.BK.add(i)}}}catch(x){}}
 /* השורות לשליחה (piDraft / piFinish): רק השדות שהשרת מכיר, בלי ערכים ריקים. עסק בלי הזמנות (מדף בלבד) – בלי כמות, מארז וקרטון (אין מלאי) */
 const NO_STOCK=['qty','pk','ct','wp','wpSrc','cto','nm'];
 function out(e){return e.L.map(l=>{const o={};for(const k of KEYS){const v=l[k];if(v==null||v==='')continue;if((k==='cat'||k==='sub')&&(!e.cats||!e.ord||(l.pid&&!e.pcat)))continue;if((k==='dn'||k==='dnN'||k==='up')&&(!e.sv||!e.ord||!l.pid))continue;if(!e.ord&&NO_STOCK.includes(k))continue;if(k==='nw'||k==='skip'){if(v===true)o[k]=true;continue}if(k==='cto'){if(e.ord&&typeof v==='boolean')o[k]=v;continue}
@@ -437,7 +448,9 @@ ACT.piFin=()=>{if(!E||!E.L||E.lost||E.fin)return;
   if(E.sv&&E.ord&&l.pid&&l.up==='cr'&&cchD(E,i)==='up'&&!(l.qty>0)){const w=document.getElementById('piu'+i);if(w){w.classList.add('need');try{w.scrollIntoView({block:'center'})}catch(x){}}return toast(`שורה ${i+1}: "צריך חשבונית זיכוי" – חסרה כמות`)}}
  const s=sums(E),B=E.ord&&s.q>0&&typeof brList==='function'?brList():[];
  const brH=B.length>1?`<label class="f"><span>לאיזה סניף נכנס המלאי</span><select name="br" data-c="piRxBr">${B.map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select></label>`:B.length===1?`<input type="hidden" name="br" value="${esc(B[0].id)}"><p class="note">סניף: ${esc(B[0].name)}</p>`:'';
- const body=E.ord?`<p>יעודכנו <b id="piSU">${s.up}</b> מוצרים קיימים · ייווצרו <b id="piSN">${s.nw}</b> מוצרים חדשים · יתווספו <b id="piSQ">${s.q}</b> יחידות למלאי.</p>`:'<p>החשבונית תיסגר. בעסק בלי הזמנות אין מלאי בענן לעדכן.</p>';
+ const bk=E.BK?[...E.BK].filter(i=>E.L[i]&&!E.L[i].skip&&E.L[i].chk).map(i=>i+1):[];/* 3.12.2026: שורות ששויכו לפי ברקוד ונראות חשודות */
+ const bkH=bk.length?`<p style="color:var(--bad);font-weight:700">שימו לב: ${bk.length===1?'שורה '+bk[0]+' מסומנת':'שורות '+bk.join(', ')+' מסומנות'} "לבדיקה" – שיוך לפי ברקוד שנראה לא מתאים. ודאו שהמלאי נכנס למוצר הנכון.</p>`:'';
+ const body=bkH+(E.ord?`<p>יעודכנו <b id="piSU">${s.up}</b> מוצרים קיימים · ייווצרו <b id="piSN">${s.nw}</b> מוצרים חדשים · יתווספו <b id="piSQ">${s.q}</b> יחידות למלאי.</p>`:'<p>החשבונית תיסגר. בעסק בלי הזמנות אין מלאי בענן לעדכן.</p>');
  dlg(`<h3>סיום ושמירה</h3>${body}<form data-f="piFinF">${brH}${E.ord&&s.q>0?'<div id="piRx" class="note" style="margin:6px 0">בודק קליטות מול הזמנות רכש…</div>':''}<p class="note">אחרי הסיום החשבונית יוצאת מהרשימה לכולם.</p><div class="row"><button class="btn grow">אישור ושמירה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`);if(E.ord&&s.q>0)rxShow(E)};
 /* 3.12.2026 (החלטת בעל העסק – קליטה מול הזמנת רכש גוברת): מה שכבר נקלט מול הזמנת רכש של אותו ספק לא נכנס שוב למלאי.
    piPoRx מחזיר את הקליטות שעוד לא קוזזו (אוטומטי לפי ספק, מוצר ותאריך; או לפי הזמנות שנבחרו ידנית – e.rxPo). הקיזוז עצמו – בשרת, ב-piFinish */
@@ -463,7 +476,7 @@ FRM.piFinF=async f=>{if(!E||!E.L||E.fin)return;const e=E,x=fd(f),b=f.querySelect
  const d={id:e.id,reqId:e.rq,rev:e.rev,lines:out(e)};if(x.br)d.br=x.br;if(e.rxPo&&e.rxPo.length)d.po=e.rxPo;/* 3.12.2026: הזמנות רכש שנבחרו ידנית לקיזוז */
  try{const r=await chain(e,()=>fnc('piFinish',d));e.fin=1;clearInterval(e.bt);closeDlg();
   toast(e.ord?`נשמר: ${r&&r.updated||0} עודכנו, ${r&&r.added||0} נוספו, ${r&&r.qty||0} יחידות למלאי`+(r&&r.po?` · ${r.po} כבר נקלטו בהזמנת רכש`:'')+(r&&r.cr?` · ${r.cr===1?'שורה אחת נוספה':r.cr+' שורות נוספו'} ל"ממתין לזיכויים"`:''):'החשבונית נסגרה');
-  if(LS.L)LS.L=LS.L.filter(y=>y.id!==e.id);LS.at=0;
+  if(LS.L)LS.L=LS.L.filter(y=>y.id!==e.id);LS.at=0;if(e.ord&&typeof window.__oxReload==='function')window.__oxReload(); /* 3.12.2026: המלאי החדש מופיע מיד בחיפוש בהזמנה */
   if(cur().v==='piEd'&&NAV.length>1)goBack();else{E=null;rerender()}}
  catch(y){b.disabled=false;const st=await resync(e,y);if(e.lost||st==='reloaded')closeDlg();
   toast(st==='reloaded'?e.note:st==='same'?'החיבור לחשבונית חודש – לחצו שוב על "אישור ושמירה"':(y&&y.message||'השמירה נכשלה'))}};

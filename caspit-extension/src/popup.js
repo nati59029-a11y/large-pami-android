@@ -19,7 +19,9 @@ async function load() {
   $('disc').disabled = s.busy;
   $('dl').classList.toggle('hide', !s.disc);
   $('send').classList.toggle('hide', !s.disc || !s.connected);
-  if (s.disc && s.discSt && s.discSt.st !== 'run' && !$('msg').textContent) {
+  // 0.1.28: אזעקה בהיכרות טופסי המבצע – הודעה בולטת (גם אם יש הודעה אחרת)
+  if (s.discSt && s.discSt.st === 'promo-alarm' && !s.busy) msg(self.CxPlan.msgOf('promo-alarm'), 'bad');
+  else if (s.disc && s.discSt && s.discSt.st !== 'run' && !$('msg').textContent) {
     msg(s.disc.login ? 'כספית ביקשה התחברות. התחברו בלשונית של כספית ולחצו שוב "מצב היכרות".' : 'דוח היכרות מוכן (' + Math.ceil(s.disc.size / 1024) + ' KB). אפשר להוריד ולבדוק לפני שליחה.', s.disc.login ? 'bad' : 'ok');
   }
   clearTimeout(timer);
