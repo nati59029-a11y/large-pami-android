@@ -107,28 +107,33 @@ service cloud.firestore {
           ? hSameOk(n[n.size() - 1], o, resource.data.get('q', 0), request.resource.data.get('q', 0), px)
           : hMoveOk(n[n.size() - 1], st, px)));
     }
+    // 6.12.2026: k = המפתחות פעם אחת (חיסכון בביטויים – מגבלת 1,000 לבקשה); pr – המוצר מהמלאי (רשות), נבדק ב-prOk רק כשקיים
+    function prOk(p) {
+      return p is map && p.keys().hasOnly(['id', 'bc', 'sku']) && p.get('id', '') is string && p.get('id', '').size() <= 80
+        && p.get('bc', '') is string && p.get('bc', '').size() <= 80 && p.get('sku', '') is string && p.get('sku', '').size() <= 80;
+    }
     function itOk(d) {
-      return d.keys().hasAll(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'np', 'st', 'by', 'byN', 't'])
-        && d.keys().hasOnly(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'q', 'cust', 'ord', 'np', 'st', 'by', 'byN', 't', 'ub', 'ut', 'h', 'od', 'rj', 'or', 'pr'])
-        && (!d.keys().hasAny(['pr']) || (d.pr is map && d.pr.keys().hasOnly(['id', 'bc', 'sku']) && d.pr.get('id', '') is string && d.pr.get('id', '').size() <= 80
-          && d.pr.get('bc', '') is string && d.pr.get('bc', '').size() <= 80 && d.pr.get('sku', '') is string && d.pr.get('sku', '').size() <= 80))
+      let k = d.keys();
+      return k.hasAll(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'np', 'st', 'by', 'byN', 't'])
+        && k.hasOnly(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'q', 'cust', 'ord', 'np', 'st', 'by', 'byN', 't', 'ub', 'ut', 'h', 'od', 'rj', 'or', 'pr'])
         && d.n is string && d.n.size() > 0 && d.n.size() <= 80
         && d.nk is string && d.nk.size() <= 200
         && d.gen is bool
         && supsOk(d)
         && (d.gen == false || d.sups.size() == 0)
         && d.why in ['store', 'order', 'both']
-        && (!d.keys().hasAny(['q']) || (d.q is number && d.q > 0 && d.q <= 100000))
-        && (!d.keys().hasAny(['cust']) || (d.cust is map && d.cust.keys().hasOnly(['nm', 'ph', 'cid'])
+        && (!k.hasAny(['q']) || (d.q is number && d.q > 0 && d.q <= 100000))
+        && (!k.hasAny(['cust']) || (d.cust is map && d.cust.keys().hasOnly(['nm', 'ph', 'cid'])
           && d.cust.get('nm', '') is string && d.cust.get('nm', '').size() <= 60
           && d.cust.get('ph', '') is string && d.cust.get('ph', '').matches('^[0-9]{0,15}$')
           && d.cust.get('cid', '') is string && d.cust.get('cid', '').size() <= 80))
-        && (!d.keys().hasAny(['ord']) || (d.ord is map && d.ord.keys().hasOnly(['id', 'no'])
+        && (!k.hasAny(['ord']) || (d.ord is map && d.ord.keys().hasOnly(['id', 'no'])
           && d.ord.get('id', '') is string && d.ord.get('id', '').matches('^[A-Za-z0-9_-]{1,80}$') && d.ord.get('no', 0) is int))
         && d.np in [0, 1]
         && d.st in ['open', 'arr', 'del', 'pend', 'rej'] && rjOk(d)
         && d.by is string && d.byN is string && d.byN.size() <= 100 && d.t is int
-        && (!d.keys().hasAny(['h']) || (d.h is list && d.h.size() <= 30));
+        && (!k.hasAny(['h']) || (d.h is list && d.h.size() <= 30))
+        && (!k.hasAny(['pr']) || prOk(d.pr));
     }
     // שלב 2 (19.11.2026, חיסכון בחישוב – מגבלת 1,000 ביטויים לבקשה): עדכון שמשנה רק st / q / h / ub / ut (הגיע, החזר, מחיקה רכה,
     function odOk(d) {
