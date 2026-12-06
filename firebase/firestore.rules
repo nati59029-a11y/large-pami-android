@@ -70,7 +70,7 @@ service cloud.firestore {
     }
     // היסטוריה (h): לא נשלחת ביצירה. בעדכון – או שלא השתנתה (וגם st לא השתנה), או שנוספה רשומה אחת בדיוק בסוף, והקודמות זהות
     function hInv(e, px) {
-      return e.keys().hasAll(['pinv', 'inv', 'sup']) && e.keys().hasOnly(['k', 't', 'byN', 'u', 'pinv', 'inv', 'sup', 'q0', 'q'])
+      return e.keys().hasAll(['pinv', 'inv', 'sup']) && e.keys().hasOnly(['k', 't', 'byN', 'u', 'pinv', 'inv', 'sup', 'q0', 'q', 'au']) && e.get('au', true) == true
         && e.pinv is string && e.pinv.matches('^[A-Za-z0-9_-]{1,80}$') && e.inv is string && e.inv.size() <= 30 && e.sup is string && e.sup.size() <= 60
         && pinvOk(e.pinv, px);
     }
@@ -109,7 +109,9 @@ service cloud.firestore {
     }
     function itOk(d) {
       return d.keys().hasAll(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'np', 'st', 'by', 'byN', 't'])
-        && d.keys().hasOnly(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'q', 'cust', 'ord', 'np', 'st', 'by', 'byN', 't', 'ub', 'ut', 'h', 'od', 'rj', 'or'])
+        && d.keys().hasOnly(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'q', 'cust', 'ord', 'np', 'st', 'by', 'byN', 't', 'ub', 'ut', 'h', 'od', 'rj', 'or', 'pr'])
+        && (!d.keys().hasAny(['pr']) || (d.pr is map && d.pr.keys().hasOnly(['id', 'bc', 'sku']) && d.pr.get('id', '') is string && d.pr.get('id', '').size() <= 80
+          && d.pr.get('bc', '') is string && d.pr.get('bc', '').size() <= 80 && d.pr.get('sku', '') is string && d.pr.get('sku', '').size() <= 80))
         && d.n is string && d.n.size() > 0 && d.n.size() <= 80
         && d.nk is string && d.nk.size() <= 200
         && d.gen is bool

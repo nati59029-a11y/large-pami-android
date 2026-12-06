@@ -255,9 +255,9 @@ const u2m = (q) => new URLSearchParams(q).getAll('updateMask.fieldPaths').sort()
   check('24 אותה חשבונית שוב – מוצע רק היוגורט (לא מסומן), "לא עכשיו" – אין שום עדכון נוסף', onlyYog(ask2) && LOG.filter((l) => l.m === 'PATCH').length === n0, { ask2, d: LOG.filter((l) => l.m === 'PATCH').length - n0 });
   mt = await mainT(mp);
   check('24א רשימת הפתוחים מתעדכנת: קוטג עם "הגיע חלקית בחשבונית #5001 … נשארו 2 מתוך 4" וכפתור ביטול', /הגיע חלקית בחשבונית #5001 · [^\n]* · מנהל · נשארו 2 מתוך 4/.test(mt) && await mp.evaluate(() => !!document.querySelector('[data-a=hsUnp][data-id=a1]') && !document.querySelector('[data-hs=b1]')), mt.slice(0, 400));
-  await mp.click('[data-a=hsTab][data-v=arr]'); await waitFor(() => mp.evaluate(() => /ירד אוטומטית/.test(document.getElementById('main').innerText)), 4000);
+  await mp.click('[data-a=hsTab][data-v=arr]'); await waitFor(() => mp.evaluate(() => /עודכן שהגיע מחשבונית/.test(document.getElementById('main').innerText)), 4000);
   mt = await mainT(mp);
-  check('24ב "הגיעו": "ירד אוטומטית מחשבונית #5001 של תנובה" עם "החזר לחוסרים"', /ירד אוטומטית מחשבונית #5001 של תנובה · [^\n]* · מנהל/.test(mt) && await mp.evaluate(() => !!document.querySelector('[data-a=hsUndo][data-id=b1]')), mt.slice(0, 300));
+  check('24ב "הגיעו": "עודכן שהגיע מחשבונית #5001 של תנובה" (אושר בחלון, לא אוטומטי) עם "החזר לחוסרים"', /עודכן שהגיע מחשבונית #5001 של תנובה · [^\n]* · מנהל/.test(mt) && await mp.evaluate(() => !!document.querySelector('[data-a=hsUndo][data-id=b1]')), mt.slice(0, 300));
   // "בטל" בהודעה: הכול חוזר בדיוק למצב הקודם (הכמות 4, open), עם רשומות undo / unp
   LOG.length = 0; await mp.click('#hsBn [data-a=hsInvUndo]'); await waitFor(async () => stOf('b1') === 'open' && stOf('g1') === 'open' && qOf('a1') === 4, 4000);
   check('25 "בטל": חלב ושקיות חזרו לפתוחים (undo), קוטג חזר לכמות 4 (unp); ההודעה נסגרה', stOf('b1') === 'open' && hv('b1').slice(-1)[0].k === 'undo' && stOf('g1') === 'open' && qOf('a1') === 4 && hv('a1').slice(-1)[0].k === 'unp' && u2m(pt('a1')[0].q) === 'h,q,ub,ut' && await mp.evaluate(() => !document.getElementById('hsBn')), { b1: stOf('b1'), a1: qOf('a1'), h: hv('a1').slice(-1) });
@@ -283,6 +283,29 @@ const u2m = (q) => new URLSearchParams(q).getAll('updateMask.fieldPaths').sort()
   await mp.evaluate((d) => window.hsOnInv(d), Object.assign({}, INV1, { id: 'iRQ3' })); await sleep(800); F403 = false;
   check('27 403 בזמן ההורדה – שום דבר לא נשבר, אין הודעה, אין שגיאות JS', await mp.evaluate(() => !document.getElementById('hsBn')) && mp.__errors.length === 0, mp.__errors);
   check('27א קלט פגום ל-hsOnInv (מזהה עם נתיב / null) – בלי בקשות ובלי שגיאות', await mp.evaluate(() => { window.hsOnInv(null); window.hsOnInv({ id: '../x', lines: [] }); return true; }) && mp.__errors.length === 0);
+  // ---- 6.12.2026 (החלטת בעל העסק): התאמה בטוחה יורדת אוטומטית; חלון רק ללא בטוחות, ובו גם מה שכבר ירד, עם ביטול ----
+  const auOf = (id) => { const h = DB.hsr[id].h; const e = h && h.arrayValue.values.slice(-1)[0].mapValue.fields; return e ? { k: e.k.stringValue, au: e.au && e.au.booleanValue, byN: e.byN.stringValue, t: +e.t.integerValue, pinv: e.pinv && e.pinv.stringValue } : {}; };
+  await mp.evaluate(() => ACT.hsBnX());
+  DB.hsr.p1 = item({ n: S('טחינה הר ברכה'), nk: S('טחינה הר ברכה'), sups: A(['s1']), supN: A(['תנובה']), pr: M({ id: S('P77'), bc: S('729111') }) });
+  DB.hsr.q1 = item({ n: S('שמנת מתוקה 32%'), nk: S('שמנת מתוקה 32'), sups: A(['s1']), supN: A(['תנובה']) });
+  LOG.length = 0;
+  await mp.evaluate((d) => window.hsOnInv(d), Object.assign({}, INV1, { id: 'iRQ5', inv: '5005', lines: [{ n: 'טחינה גולמית 500', qty: 1, bc: '729111' }, { n: 'שמנת מתוקה 32%', qty: 1 }] }));
+  await waitFor(async () => stOf('p1') === 'arr' && stOf('q1') === 'arr', 5000); await sleep(300);
+  const bn5 = await mp.evaluate(() => (document.getElementById('hsBn') || {}).innerText || '');
+  check('29 בטוח: ברקוד זהה (שם שונה) ושם זהה בדיוק עם ספק החשבונית – ירדו לבד, בלי חלון; רשומת inv עם au, מי ומתי', stOf('p1') === 'arr' && stOf('q1') === 'arr' && auOf('p1').au === true && auOf('q1').au === true && auOf('p1').byN === 'm' && auOf('p1').pinv === 'iRQ5' && auOf('p1').t > 0 && await mp.evaluate(() => !document.querySelector('#dlg[open] [data-a=hsInvOk]')), { p1: auOf('p1'), q1: auOf('q1') });
+  check('29א הודעה: "ירד אוטומטית מהחוסרים (התאמה בטוחה)" עם "בטל"', /ירד אוטומטית מהחוסרים \(התאמה בטוחה\) \(חשבונית 5005\)/.test(bn5) && /טחינה הר ברכה/.test(bn5) && /שמנת מתוקה/.test(bn5) && /בטל/.test(bn5), bn5);
+  await mp.evaluate(() => ACT.hsBnX());
+  DB.hsr.v1 = item({ n: S('סוכר לבן'), nk: S('סוכר לבן'), gen: B(true) });
+  DB.hsr.w1x = item({ n: S('קמח'), nk: S('קמח'), sups: A(['s1']), supN: A(['תנובה']) });
+  await mp.evaluate((d) => window.hsOnInv(d), Object.assign({}, INV1, { id: 'iRQ6', inv: '5006', lines: [{ n: 'סוכר לבן', qty: 1 }, { n: 'קמח מלא 1 קג', qty: 1 }] }));
+  await waitFor(() => mp.evaluate(() => !!document.querySelector('#dlg[open] [data-a=hsInvOk]')), 5000);
+  const d6 = await mp.evaluate(() => ({ t: document.getElementById('dlg').innerText, on: [...document.querySelectorAll('#dlg [data-hsi]')].map((c) => c.closest('label').querySelector('b').innerText) }));
+  check('30 מעורב: פריט כללי עם שם זהה ירד לבד; בחלון רק "קמח" (שם בקירוב), ומעליו "כבר ירדו אוטומטית: סוכר לבן" עם ביטול', stOf('v1') === 'arr' && auOf('v1').au === true && stOf('w1x') === 'open' && JSON.stringify(d6.on) === '["קמח"]' && /כבר ירדו אוטומטית/.test(d6.t) && /סוכר לבן/.test(d6.t) && /בקמח מלא 1 קג|קמח מלא 1 קג/.test(d6.t), d6);
+  await shot(mp, shots, 'hs-5א-אוטומטי-וחלון');
+  await mp.click('#dlg [data-a=hsInvAuUndo]'); await waitFor(async () => stOf('v1') === 'open' && await mp.evaluate(() => !document.querySelector('#dlg [data-a=hsInvAuUndo]')), 4000);
+  check('30א "בטל את ההורדה האוטומטית" – סוכר לבן חזר לפתוחים (undo), החלון נשאר לקמח', stOf('v1') === 'open' && auOf('v1').k === 'undo' && await mp.evaluate(() => !!document.querySelector('#dlg[open] [data-a=hsInvOk]') && !/כבר ירדו אוטומטית/.test(document.getElementById('dlg').innerText)), auOf('v1'));
+  await mp.click('#dlg [data-a=hsInvNo]');
+  check('30ב "לא עכשיו" – קמח נשאר פתוח; אין שגיאות JS', stOf('w1x') === 'open' && mp.__errors.length === 0, mp.__errors);
   await x.ctx.close();
 
   // ---- השלמה אצל המנהל: חשבוניות (pinv) שנקלטו ולא טופלו ----
