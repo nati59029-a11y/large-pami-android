@@ -199,10 +199,11 @@ const dlgText = (page) => page.evaluate(() => document.getElementById('dlg').ope
     check(`${w}: מנהל־על – מצב הגבלה: מוגבל 12 מתוך 30, ממתינים 7`, /מוגבל: 12 מתוך 30 היום, ממתינים 7/.test(await txt(page)));
     await page.uncheck('input[data-c=secSgAuto]'); await H.settle(page, 400);
     check(`${w}: מתג חיפוש אוטומטי נשלח לשרת`, !!last(bodies, 'secAdminMail', (b) => b.op === 'histAuto' && b.on === false && b.bizId === 'biz-o'));
-    const pgNow = await page.evaluate(() => Date.now()); // השעון בדף קבוע (harness: T0), לא השעון האמיתי – אחרת הבדיקה נשברת כשהתאריך האמיתי עובר את T0+31 ימים
-    await page.fill('#secSgNcD', new Date(pgNow + 10 * 864e5).toISOString().slice(0, 10)); await page.click('[data-a=secSgNoCap]'); await H.settle(page, 500);
+    // השעון בדף קבוע על H.T0 – התאריך והציפייה לפיו, לא לפי השעון האמיתי (אחרת הבדיקה נשברת 31 יום אחרי T0)
+    const ncD = new Date(H.T0 + 10 * 864e5).toISOString().slice(0, 10), ncMs = await page.evaluate((v) => new Date(v + 'T23:59:00').getTime(), ncD);
+    await page.fill('#secSgNcD', ncD); await page.click('[data-a=secSgNoCap]'); await H.settle(page, 500);
     const nc = last(bodies, 'secAdminMail', (b) => b.op === 'histNoCap');
-    check(`${w}: ביטול הגבלה עד תאריך – נשלח ms עתידי, ומוצג "ללא הגבלה עד"`, nc && nc[1].until > pgNow && /ללא הגבלה עד/.test(await txt(page)), nc && nc[1]);
+    check(`${w}: ביטול הגבלה עד תאריך – נשלח ms עתידי, ומוצג "ללא הגבלה עד"`, nc && nc[1].until === ncMs && nc[1].until > H.T0 && /ללא הגבלה עד/.test(await txt(page)), nc && nc[1]);
     await page.click('[data-a=secSgNoCapOff]'); await H.settle(page, 500);
     check(`${w}: "החזר הגבלה" – until:0`, !!last(bodies, 'secAdminMail', (b) => b.op === 'histNoCap' && b.until === 0));
     check(`${w}: מספר תיבות נשמר`, !!last(bodies, 'secAdminMail', (b) => b.op === 'set' && b.max === 3));

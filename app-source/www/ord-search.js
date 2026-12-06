@@ -40,12 +40,12 @@ const boughtOf=D=>{const id=D&&D.custId||'';if(!id)return new Set();if(BT.k===id
 const stockTxt=(p,D)=>hasBr()?(D&&D.br?'זמין ב'+esc(brNm(D.br))+': '+av(p,D.br)+' · ':'')+'סה״כ זמין '+avAll(p):'זמין: '+av(p,NB);
 const hitH=(r,D,sup)=>{const p=r.p,ct=ctoOf(p);
  const info=[sup&&p.sup?'ספק: '+esc(p.sup):'',r.k==='al'?'שם קודם: '+esc(r.n):r.k==='bc'?'לפי ברקוד':r.k==='sku'?'לפי קוד פריט':'',p.cat?esc(catNm(p.cat))+(p.sub?' / '+esc(catNm(p.sub)):''):'',p.pk?'במארז '+p.pk:'',ct?'בקרטון '+ct+' מארזים':'',stockTxt(p,D)].filter(Boolean).join(' · ');
- return `<button type="button" class="li" data-a="oxAdd" data-id="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b>${r.b?' <span class="tag t1">קנה בעבר</span>':''}${typeof p.lin==='number'&&Date.now()-p.lin<WEEK?' <span class="tag">הגיע השבוע</span>':''}${ct?' <span class="tag">נמכר בקרטון</span>':''}<small>${info}</small></div><b class="a">${ils(priceOf(D,p))}</b></button>`};
-// סדר עדיפות (29.11.2026, בקשת בעל הפרויקט): 1. הלקוח קנה בעבר  2. לקוח עסקי – "נמכר רק בקרטון סגור"  3. הגיע בשבוע האחרון (p.lin)  4. יש במלאי
+ return `<button type="button" class="li" data-a="oxAdd" data-id="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b>${typeof window.__opOn==='function'&&window.__opOn(p,D)?' <span class="tag">מבצע</span>':''}${r.b?' <span class="tag t1">קנה בעבר</span>':''}${typeof p.lin==='number'&&Date.now()-p.lin<WEEK?' <span class="tag">הגיע השבוע</span>':''}${ct?' <span class="tag">נמכר בקרטון</span>':''}<small>${info}</small></div><b class="a">${ils(priceOf(D,p))}</b></button>`};
+// 5.12.2026: מוצר עם מבצע פעיל, ללקוח פרטי (ord-promo.js, window.__opOn) – לפני כל השאר, חוץ מספק שנכתב בחיפוש (מיזוג 6.12.2026). // סדר עדיפות (29.11.2026, בקשת בעל הפרויקט): 1. הלקוח קנה בעבר  2. לקוח עסקי – "נמכר רק בקרטון סגור"  3. הגיע בשבוע האחרון (p.lin)  4. יש במלאי
 const WEEK=7*864e5;
 // 3.12.2026 (בקשת בעל הפרויקט): 0. מוצר של הספק שנכתב בחיפוש ("מגבונים פלאס") – ראשון. ובכל רמה – קודם מה שיש ממנו יותר במלאי (שבר קטן, לא עוקף רמה)
 const priOf=(D,sp)=>{const stk=p=>D&&D.br?av(p,D.br):hasBr()?avAll(p):av(p,NB),ws=wsOf(D),bt=boughtOf(D),now=Date.now();
- return p=>{const k=stk(p);return(sp&&sp(p)?16:0)+(bt.has(p.id)?8:0)+(ws&&ctoOf(p)?4:0)+(typeof p.lin==='number'&&now-p.lin<WEEK&&now>=p.lin-864e5?2:0)+(k>0?1+Math.min(k,99999)/1e6:0)}};
+ return p=>{const k=stk(p);return(sp&&sp(p)?32:0)+(typeof window.__opOn==='function'&&window.__opOn(p,D)?16:0)+(bt.has(p.id)?8:0)+(ws&&ctoOf(p)?4:0)+(typeof p.lin==='number'&&now-p.lin<WEEK&&now>=p.lin-864e5?2:0)+(k>0?1+Math.min(k,99999)/1e6:0)}};
 /* ספק בחיפוש: מילה (3+ אותיות) שמופיעה בשם ספק של מוצר כלשהו (p.sup) – מוסרת מהחיפוש, ומוצרי הספק הזה עולים ראשונים.
    מילה בלבד ("פלאס") – נשארת בחיפוש (גם שם מוצר), ומוצרי הספק עולים. אוצר מילות הספקים נבנה פעם אחת לכל טעינה של O.P */
 const SX={src:null,w:null};

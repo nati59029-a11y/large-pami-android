@@ -277,7 +277,7 @@ describe('מחירון וקישור לאזור אישי', () => {
     assert.equal(X.SENT.length, 0, 'בלי SMTP');
     const m = GS()[0];
     assert.equal(m.to, CUST); assert.match(m.subject, /מחירון/);
-    assert.match(m.text, /רינה כהן/); assert.match(m.text, /בסיס A4/); assert.match(m.text, /מוסדית A4/); assert.match(m.text, /דפוס הצפון · 04-1234567/); assert.ok(!/מע״מ|מע"מ/.test(m.text), 'בלי המילה מע"מ (3340e51, 2.12.2026)');
+    assert.match(m.text, /רינה כהן/); assert.match(m.text, /בסיס A4/); assert.match(m.text, /מוסדית A4/); assert.match(m.text, /דפוס הצפון · 04-1234567/); assert.ok(!/מע[״"]?מ/.test(m.text), 'בלי המילה מע"מ (החלטה 2.12.2026, commit 3340e519)');
     assert.ok(!m.text.includes('051-5005011'), 'בלי פרטי המקור הקבועים');
     const t = await gcall('spSend', MGR, { kind: 'pl', c: a.c, op: 'text', t: 'basic', d: 10 });
     assert.equal(t.r.st, 'text'); assert.match(t.r.text, /הנחה מיוחדת: 10%/); assert.ok(!/מוסדית A4/.test(t.r.text));

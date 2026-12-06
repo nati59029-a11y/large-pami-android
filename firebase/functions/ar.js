@@ -877,6 +877,13 @@ async function arCredit(request) {
     }
     const back = input.restock === true ? lines.filter((l) => l.pid) : [];
     const prods = back.length ? await OC.loadProds(tx, db, back.map((l) => l.pid)) : null;
+    // 3.12.2026 (החלטת בעל העסק): הזמנה rv:1 שהסחורה שלה עוד לא יצאה – q לא עולה (הסחורה לא יצאה מהמלאי). משחררים את השמירה של הכמות
+    // שזוכתה (רק אם עוד שמורה, ועד מה שנשאר שמור לשורה), ורושמים אותה ב-ord.rsv.cq – כדי שלא תשתחרר שוב ולא תצא (OC.crLess). יצאה – כמו קודם
+    let ro = null;
+    if (back.length && (x.d.ord || []).length === 1) {
+      const os = await tx.get(db.doc('ord/' + x.d.ord[0]));
+      if (os.exists && OC.isRv(os.data()) && !OC.stkOut(os.data())) ro = { s: os, d: os.data() };
+    }
     if (x.d.cust) await B.needCust(x.d.cust);
     await B.needSeq('cr');
     const body = { cust: x.d.cust || '', custSnap: x.d.custSnap, lines, vm, rate: x.d.rate, net: sm.net, vat: sm.vat, gross: sm.gross, ord: x.d.ord || [], br: x.d.br || NB, ref: invId, note: 'סיבה: ' + reason, req: reqId };
@@ -892,11 +899,26 @@ async function arCredit(request) {
       if (!B.refund(r, rfm, via)) throw pre('nothing-paid', 'החשבונית לא שולמה – הזיכוי רק מוריד את החוב, ואין כסף להחזיר. בחרו "זיכוי ללקוח"');
     }
     B.flush();
-    if (back.length) {
+    let rsvTxt = '';
+    if (back.length && ro) {
+      const d = ro.d, cq = Object.assign({}, (d.rsv && d.rsv.cq) || {}), on = OC.rsvOn(d), rm = [];
+      const held = new Map(); // כמות ההזמנה לכל מוצר+סניף, פחות מה שכבר זוכה
+      for (const it of d.items || []) if (it && it.pid) { const k = OC.crKey(it.pid, it.from || d.br); held.set(k, OC.r3((held.get(k) || 0) + it.qty)); }
+      for (const l of back) {
+        const bk = l.fr || d.br, k = OC.crKey(l.pid, bk);
+        const left = OC.r3((held.get(k) || 0) - (cq[k] || 0) - ((d.rsv && d.rsv.dq && d.rsv.dq[k]) || 0)), /* 3.12.2026: מה שכבר סופק (dlv.js) לא שמור */ q = Math.min(l.q, Math.max(0, left));
+        if (q <= 0) continue;
+        cq[k] = OC.r3((cq[k] || 0) + q);
+        if (on && prods.has(l.pid)) rm.push({ pid: l.pid, br: bk, rd: -q, why: 'credit' });
+      }
+      if (rm.length) OC.applyRsv(tx, db, w, prods, rm, { ord: ro.s.id, no: d.no, cr: r.id });
+      tx.update(ro.s.ref, { rsv: Object.assign({}, d.rsv || {}, { cq }) });
+      rsvTxt = on ? ' · הסחורה לא יצאה – השמירה שוחררה' : ' · הסחורה לא יצאה – לא תצא מהמלאי';
+    } else if (back.length) {
       const br = x.d.br || NB;
       OC.applyMoves(tx, db, w, prods, back.filter((l) => prods.has(l.pid)).map((l) => ({ pid: l.pid, br, delta: l.q, why: 'credit' })), { ord: (x.d.ord || [])[0] || '', cr: r.id });
     }
-    for (const o of x.d.ord || []) tx.set(logRef(db, o), { t: B.now, by: w.uid, act: 'ardoc', note: `${DT.cr} #${r.d.no} לחשבונית ${x.d.no}${back.length ? ' · הוחזר למלאי' : ''}${r.d.rf ? ' · ' + rfTxt(r.d.rf) : ''}` });
+    for (const o of x.d.ord || []) tx.set(logRef(db, o), { t: B.now, by: w.uid, act: 'ardoc', note: `${DT.cr} #${r.d.no} לחשבונית ${x.d.no}${back.length ? ' · הוחזר למלאי' + rsvTxt : ''}${r.d.rf ? ' · ' + rfTxt(r.d.rf) : ''}` });
     res = Object.assign({ id: r.id, no: r.d.no, draft: r.d.draft, gross: r.d.gross, left: r.d.open, rs: !!back.length }, r.d.rf ? { rf: r.d.rf } : {});
     tx.set(markRef(db, reqId), { k: 'arCredit', key: invId, r: res, t: B.now, by: w.uid });
   }, { maxAttempts: 50 });

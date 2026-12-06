@@ -61,6 +61,12 @@ async function mockCloud(ctx, who) {
 }
 const shot = async (page, dir, name) => { if (!dir) return; fs.mkdirSync(dir, { recursive: true }); await page.waitForTimeout(300); await page.screenshot({ path: path.join(dir, name + '.png'), fullPage: true }); };
 const waitFor = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < (ms || 4000)) { if (await fn()) return true; await sleep(80); } return false; };
+// 2.12.2026 (4e3d9945, בקשת בעל העסק): קליטת חשבונית לא מורידה לבד – נפתח חלון "מוצרים מהחוסרים בחשבונית", והעובד מאשר. מחזיר את מה שהוצג ומאשר את המסומנים
+const askNow = (pg) => pg.evaluate(() => { const d = document.querySelector('#dlg[open]'); return d && d.querySelector('[data-a=hsInvNo]') ? [...d.querySelectorAll('[data-hsi]')].map((c) => [c.closest('label').querySelector('b').innerText, c.checked]) : null; });
+const onlyYog = (a) => JSON.stringify(a) === JSON.stringify([['יוגורט', false]]); // אחרי החשבונית הראשונה נשאר להציע רק את היוגורט (ספק אחר, לא מסומן)
+const invOk = async (pg) => { if (!await waitFor(() => pg.evaluate(() => !!document.querySelector('#dlg[open] [data-a=hsInvOk]')), 5000)) return null;
+  const r = await pg.evaluate(() => ({ t: document.getElementById('dlg').innerText, on: [...document.querySelectorAll('#dlg [data-hsi]')].map((c) => [c.closest('label').querySelector('b').innerText, c.checked]) }));
+  await pg.click('#dlg [data-a=hsInvOk]'); return r; };
 const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 const toasts = (page) => page.evaluate(() => [...document.querySelectorAll('.toast')].map((x) => x.innerText).join('|'));
 const mainT = (page) => page.evaluate(() => document.getElementById('main').innerText);
@@ -227,29 +233,15 @@ const u2m = (q) => new URLSearchParams(q).getAll('updateMask.fieldPaths').sort()
   await mp.evaluate(() => go('hs')); await waitFor(() => mp.evaluate(() => document.querySelectorAll('.hs-it').length >= 5));
   STALE.add('b1'); LOG.length = 0;
   await mp.evaluate((d) => window.hsOnInv(d), INV1);
-  // 2.12.2026: קליטת חשבונית כבר לא מורידה לבד – נפתח חלון הצעה (invAsk), ורק מה שהעובד מאשר ב"עדכן שהגיע" נרשם
-  const dlgItems = () => mp.evaluate(() => [...document.querySelectorAll('#dlg [data-hsi]')].map((c) => ({ on: c.checked, t: c.closest('label').innerText })));
-  await waitFor(() => mp.evaluate(() => !!document.querySelector('#dlg[open] [data-hsi]')), 5000);
-  const invOk = async (d) => { await mp.evaluate((x) => window.hsOnInv(x), d); await waitFor(() => mp.evaluate(() => !!document.querySelector('#dlg[open] [data-hsi]')), 5000); await mp.click('#dlg [data-a=hsInvOk]'); }; // שליחת חשבונית ואישור ההצעה
-  const pt = (id) => LOG.filter((l) => l.m === 'PATCH' && l.R === '/hsr/' + id);
-  const di = await dlgItems(), dOn = (re) => di.filter((c) => c.on && re.test(c.t)).length === 1, dOff = (re) => di.filter((c) => !c.on && re.test(c.t)).length === 1;
-  check('21ב קליטת חשבונית: נפתח חלון הצעה עם 4 פריטים – קוטג חלקית (יישארו 2), חלב 3% ושקיות מסומנים מראש; יוגורט של ספק אחר לא מסומן ועם "ספק אחר"; "חלב" כללי יותר ו"חלבה" (שם דומה) לא מוצעים',
-    di.length === 4 && dOn(/^קוטג 5%[\s\S]*הגיע חלקית – יישארו 2 בחוסרים/) && dOn(/^חלב 3%[\s\S]*הגיע כולו/) && dOn(/^שקיות גדולות[\s\S]*הגיע כולו/) && dOff(/^יוגורט[\s\S]*ספק אחר/) && !di.some((c) => /^חלבה/.test(c.t) || /^חלב\n/.test(c.t)) && await mp.evaluate(() => /5001/.test(document.querySelector('#dlg h3').innerText)), di);
-  check('21ג עד האישור שום דבר לא נשלח ולא השתנה (קוטג פתוח עם 4, חלב/שקיות פתוחים)', !LOG.some((l) => l.m === 'PATCH') && stOf('a1') === 'open' && qOf('a1') === 4 && stOf('b1') === 'open' && stOf('g1') === 'open' && await mp.evaluate(() => !document.getElementById('hsBn')), LOG.filter((l) => l.m === 'PATCH').length);
-  await shot(mp, shots, 'hs-5a-הצעה-מחשבונית');
-  // "לא עכשיו": החלון נסגר, אין שום עדכון ואין הודעה
-  await mp.click('#dlg [data-a=hsInvNo]'); await sleep(500);
-  check('21ד "לא עכשיו" – החלון נסגר, שום PATCH, כל הפריטים נשארו פתוחים, אין הודעת "עודכן שהגיע"', await mp.evaluate(() => !document.querySelector('#dlg[open]') && !document.getElementById('hsBn')) && !LOG.some((l) => l.m === 'PATCH') && stOf('a1') === 'open' && qOf('a1') === 4 && stOf('b1') === 'open' && stOf('g1') === 'open' && !hv('a1').length && !hv('b1').length, LOG.filter((l) => l.m === 'PATCH').length);
-  // אותה חשבונית שוב (לא טופלה) – החלון חוזר; הפעם מאשרים
-  STALE.add('b1'); // עדכון מקביל: השאילתה השנייה מחזירה את חלב 3% בגרסה ישנה (הראשונה כבר נצרכה בהצגת ההצעה)
-  await mp.evaluate((d) => window.hsOnInv(d), INV1);
-  await waitFor(() => mp.evaluate(() => !!document.querySelector('#dlg[open] [data-hsi]')), 5000);
-  await mp.click('#dlg [data-a=hsInvOk]');
+  const ask = await invOk(mp);
+  const askOn = ask ? Object.fromEntries(ask.on) : {};
+  check('21א חלון אישור: קוטג, חלב 3%, שקיות – מסומנים; יוגורט (ספק אחר) – לא מסומן עם "ספק אחר"; "חלב" הכללי ו"חלבה" – לא מוצעים', !!ask && /מוצרים מהחוסרים בחשבונית 5001/.test(ask.t) && askOn['חלב 3%'] === true && askOn['שקיות גדולות'] === true && Object.keys(askOn).some((k) => /קוטג/.test(k) && askOn[k]) && askOn['יוגורט'] === false && /ספק אחר/.test(ask.t) && !('חלב' in askOn) && !('חלבה' in askOn), ask);
   await waitFor(() => mp.evaluate(() => !!document.getElementById('hsBn')), 5000);
+  const pt = (id) => LOG.filter((l) => l.m === 'PATCH' && l.R === '/hsr/' + id);
   const ha = hv('a1').slice(-1)[0] || {}, hb = hv('b1').slice(-1)[0] || {};
-  check('22 אחרי "עדכן שהגיע": קוטג (נדרשו 4, הגיעו 2) – נשאר פתוח עם 2; רשומת part עם q0=4, q=2, מספר החשבונית והספק', stOf('a1') === 'open' && qOf('a1') === 2 && ha.k === 'part' && ha.q0 === 4 && ha.q === 2 && ha.pinv === 'iRQ1' && ha.inv === '5001' && ha.sup === 'תנובה' && ha.byN === 'm' && ha.u === 'm', { st: stOf('a1'), q: qOf('a1'), ha });
+  check('22 חשבונית: קוטג (נדרשו 4, הגיעו 2) – נשאר פתוח עם 2; רשומת part עם q0=4, q=2, מספר החשבונית והספק', stOf('a1') === 'open' && qOf('a1') === 2 && ha.k === 'part' && ha.q0 === 4 && ha.q === 2 && ha.pinv === 'iRQ1' && ha.inv === '5001' && ha.sup === 'תנובה' && ha.byN === 'm' && ha.u === 'm', { st: stOf('a1'), q: qOf('a1'), ha });
   check('22א חלב 3% (בלי כמות) – עבר ל"הגיע" עם רשומת inv; הפריט "חלב" הכללי יותר לא ירד', stOf('b1') === 'arr' && hb.k === 'inv' && hb.pinv === 'iRQ1' && hb.inv === '5001' && hb.t === +DB.hsr.b1.ut.integerValue && stOf('d1') === 'open' && !pt('d1').length, { b1: stOf('b1'), hb, d1: stOf('d1') });
-  check('22ב פריט כללי (שקיות) ירד; יוגורט של ספק אחר (הוצע אך לא סומן) ו"חלבה" (שם דומה) – לא', stOf('g1') === 'arr' && hv('g1').slice(-1)[0].k === 'inv' && stOf('c1') === 'open' && !pt('c1').length && stOf('e1') === 'open' && !pt('e1').length && await mp.evaluate(() => !document.querySelector('#dlg[open]')));
+  check('22ב פריט כללי (שקיות) ירד; יוגורט של ספק אחר ו"חלבה" (שם דומה) – לא', stOf('g1') === 'arr' && hv('g1').slice(-1)[0].k === 'inv' && stOf('c1') === 'open' && !pt('c1').length && stOf('e1') === 'open' && !pt('e1').length);
   const pa1 = pt('a1')[0], pb = pt('b1');
   check('22ג PATCH עם תנאי גרסה: part – רק q,h,ub,ut; inv – רק st,h,ub,ut', pa1 && /currentDocument\.updateTime=/.test(pa1.q) && u2m(pa1.q) === 'h,q,ub,ut' && pb.length && u2m(pb[pb.length - 1].q) === 'h,st,ub,ut', pa1 && pa1.q);
   check('22ד עדכון מקביל (גרסה ישנה) – נדחה, נקרא מחדש ונשמר פעם אחת בלבד', pb.length === 2 && hv('b1').filter((e) => e.pinv === 'iRQ1').length === 1 && LOG.some((l) => l.m === 'GET' && l.R === '/hsr/b1'), pb.length);
@@ -259,32 +251,28 @@ const u2m = (q) => new URLSearchParams(q).getAll('updateMask.fieldPaths').sort()
   check('23א ההודעה בלי גלילה לרוחב (360px)', await noOverflow(mp));
   const n0 = LOG.filter((l) => l.m === 'PATCH').length;
   await mp.evaluate((d) => window.hsOnInv(d), INV1); await sleep(800);
-  // הפריטים שכבר טופלו (pinv בהיסטוריה) לא מוצעים שוב; יוגורט (ספק אחר, לא סומן) עדיין לא טופל ולכן מוצע שוב, לא מסומן. סוגרים ב"לא עכשיו"
-  await waitFor(() => mp.evaluate(() => !!document.querySelector('#dlg[open] [data-hsi]')), 3000).catch(() => {});
-  const di2 = await mp.evaluate(() => document.querySelector('#dlg[open]') ? [...document.querySelectorAll('#dlg [data-hsi]')].map((c) => c.checked + ':' + c.closest('label').innerText.split('\n')[0]) : []);
-  check('24 אותה חשבונית שוב – אין שום עדכון נוסף; בהצעה רק היוגורט שלא אושר (לא מסומן), לא הפריטים שכבר ירדו', LOG.filter((l) => l.m === 'PATCH').length === n0 && di2.length === 1 && di2[0] === 'false:יוגורט', { n: LOG.filter((l) => l.m === 'PATCH').length - n0, di2 });
-  if (di2.length) { await mp.click('#dlg [data-a=hsInvNo]'); await sleep(300); }
+  const ask2 = await askNow(mp); if (ask2) await mp.click('#dlg [data-a=hsInvNo]');
+  check('24 אותה חשבונית שוב – מוצע רק היוגורט (לא מסומן), "לא עכשיו" – אין שום עדכון נוסף', onlyYog(ask2) && LOG.filter((l) => l.m === 'PATCH').length === n0, { ask2, d: LOG.filter((l) => l.m === 'PATCH').length - n0 });
   mt = await mainT(mp);
   check('24א רשימת הפתוחים מתעדכנת: קוטג עם "הגיע חלקית בחשבונית #5001 … נשארו 2 מתוך 4" וכפתור ביטול', /הגיע חלקית בחשבונית #5001 · [^\n]* · מנהל · נשארו 2 מתוך 4/.test(mt) && await mp.evaluate(() => !!document.querySelector('[data-a=hsUnp][data-id=a1]') && !document.querySelector('[data-hs=b1]')), mt.slice(0, 400));
-  await mp.click('[data-a=hsTab][data-v=arr]'); await waitFor(() => mp.evaluate(() => /ירד אוטומטית/.test(document.getElementById('main').innerText)), 4000);
+  await mp.click('[data-a=hsTab][data-v=arr]'); await waitFor(() => mp.evaluate(() => /עודכן שהגיע מחשבונית/.test(document.getElementById('main').innerText)), 4000);
   mt = await mainT(mp);
-  check('24ב "הגיעו": "ירד אוטומטית מחשבונית #5001 של תנובה" עם "החזר לחוסרים"', /ירד אוטומטית מחשבונית #5001 של תנובה · [^\n]* · מנהל/.test(mt) && await mp.evaluate(() => !!document.querySelector('[data-a=hsUndo][data-id=b1]')), mt.slice(0, 300));
+  check('24ב "הגיעו": "עודכן שהגיע מחשבונית #5001 של תנובה" (אושר בחלון, לא אוטומטי) עם "החזר לחוסרים"', /עודכן שהגיע מחשבונית #5001 של תנובה · [^\n]* · מנהל/.test(mt) && await mp.evaluate(() => !!document.querySelector('[data-a=hsUndo][data-id=b1]')), mt.slice(0, 300));
   // "בטל" בהודעה: הכול חוזר בדיוק למצב הקודם (הכמות 4, open), עם רשומות undo / unp
   LOG.length = 0; await mp.click('#hsBn [data-a=hsInvUndo]'); await waitFor(async () => stOf('b1') === 'open' && stOf('g1') === 'open' && qOf('a1') === 4, 4000);
   check('25 "בטל": חלב ושקיות חזרו לפתוחים (undo), קוטג חזר לכמות 4 (unp); ההודעה נסגרה', stOf('b1') === 'open' && hv('b1').slice(-1)[0].k === 'undo' && stOf('g1') === 'open' && qOf('a1') === 4 && hv('a1').slice(-1)[0].k === 'unp' && u2m(pt('a1')[0].q) === 'h,q,ub,ut' && await mp.evaluate(() => !document.getElementById('hsBn')), { b1: stOf('b1'), a1: qOf('a1'), h: hv('a1').slice(-1) });
   LOG.length = 0; await mp.evaluate((d) => window.hsOnInv(d), INV1); await sleep(800);
-  const di3 = await mp.evaluate(() => document.querySelector('#dlg[open]') ? [...document.querySelectorAll('#dlg [data-hsi]')].map((c) => c.checked + ':' + c.closest('label').innerText.split('\n')[0]) : []);
-  check('25א אחרי ביטול – אותה חשבונית לא מורידה שוב (בהצעה לכל היותר היוגורט שלא אושר, לא מסומן)', !LOG.some((l) => l.m === 'PATCH') && (di3.length === 0 || (di3.length === 1 && di3[0] === 'false:יוגורט')), di3);
-  if (di3.length) { await mp.click('#dlg [data-a=hsInvNo]'); await sleep(300); }
+  const ask3 = await askNow(mp); if (ask3) await mp.click('#dlg [data-a=hsInvNo]');
+  check('25א אחרי ביטול – אותה חשבונית לא מציעה שוב את מה שבוטל (רק היוגורט), ולא מורידה', onlyYog(ask3) && !LOG.some((l) => l.m === 'PATCH'), ask3);
   // חשבונית אחרת: חלקית ואז ביטול מהרשימה ("בטל הגעה חלקית")
   await mp.clock.setFixedTime(T0 + 600000); // אחרי ה"בטל" (חשבונית שנקלטה אחרי ההחזרה)
-  await invOk(Object.assign({}, INV1, { id: 'iRQ2', inv: '5002', lines: [{ n: 'קוטג 5%', qty: 1 }] }));
+  await mp.evaluate((d) => window.hsOnInv(d), Object.assign({}, INV1, { id: 'iRQ2', inv: '5002', lines: [{ n: 'קוטג 5%', qty: 1 }] })); await invOk(mp);
   await waitFor(async () => qOf('a1') === 3, 4000); await mp.click('[data-a=hsTab][data-v=open]'); await sleep(300);
   await mp.click('[data-a=hsUnp][data-id=a1]'); await waitFor(async () => qOf('a1') === 4, 4000);
   check('26 "בטל הגעה חלקית" ברשימה – הכמות חוזרת ל-4', qOf('a1') === 4 && hv('a1').slice(-1)[0].k === 'unp');
   // הכללים דוחים (403) כי מישהו אחר שינה את הפריט במקביל: בהורדה האוטומטית – קריאה מחדש וניסיון אחד נוסף; במסך – רענון והודעה במקום שגיאה
   await mp.evaluate(() => ACT.hsBnX()); REJ.add('d1'); LOG.length = 0;
-  await invOk(Object.assign({}, INV1, { id: 'iRQ4', inv: '5004', lines: [{ n: 'חלב', qty: 1 }] }));
+  await mp.evaluate((d) => window.hsOnInv(d), Object.assign({}, INV1, { id: 'iRQ4', inv: '5004', lines: [{ n: 'חלב', qty: 1 }] })); await invOk(mp);
   await waitFor(async () => stOf('d1') === 'arr', 4000);
   check('26א הורדה אוטומטית שנדחתה (403) – נקרא מחדש ונשמר בניסיון השני, פעם אחת', stOf('d1') === 'arr' && pt('d1').length === 2 && LOG.some((l) => l.m === 'GET' && l.R === '/hsr/d1') && hv('d1').filter((e) => e.pinv === 'iRQ4').length === 1, pt('d1').length);
   await mp.evaluate(() => { ACT.hsBnX(); go('hs'); }); await mp.click('[data-a=hsTab][data-v=open]'); await sleep(300);
@@ -295,6 +283,29 @@ const u2m = (q) => new URLSearchParams(q).getAll('updateMask.fieldPaths').sort()
   await mp.evaluate((d) => window.hsOnInv(d), Object.assign({}, INV1, { id: 'iRQ3' })); await sleep(800); F403 = false;
   check('27 403 בזמן ההורדה – שום דבר לא נשבר, אין הודעה, אין שגיאות JS', await mp.evaluate(() => !document.getElementById('hsBn')) && mp.__errors.length === 0, mp.__errors);
   check('27א קלט פגום ל-hsOnInv (מזהה עם נתיב / null) – בלי בקשות ובלי שגיאות', await mp.evaluate(() => { window.hsOnInv(null); window.hsOnInv({ id: '../x', lines: [] }); return true; }) && mp.__errors.length === 0);
+  // ---- 6.12.2026 (החלטת בעל העסק): התאמה בטוחה יורדת אוטומטית; חלון רק ללא בטוחות, ובו גם מה שכבר ירד, עם ביטול ----
+  const auOf = (id) => { const h = DB.hsr[id].h; const e = h && h.arrayValue.values.slice(-1)[0].mapValue.fields; return e ? { k: e.k.stringValue, au: e.au && e.au.booleanValue, byN: e.byN.stringValue, t: +e.t.integerValue, pinv: e.pinv && e.pinv.stringValue } : {}; };
+  await mp.evaluate(() => ACT.hsBnX());
+  DB.hsr.p1 = item({ n: S('טחינה הר ברכה'), nk: S('טחינה הר ברכה'), sups: A(['s1']), supN: A(['תנובה']), pr: M({ id: S('P77'), bc: S('729111') }) });
+  DB.hsr.q1 = item({ n: S('שמנת מתוקה 32%'), nk: S('שמנת מתוקה 32'), sups: A(['s1']), supN: A(['תנובה']) });
+  LOG.length = 0;
+  await mp.evaluate((d) => window.hsOnInv(d), Object.assign({}, INV1, { id: 'iRQ5', inv: '5005', lines: [{ n: 'טחינה גולמית 500', qty: 1, bc: '729111' }, { n: 'שמנת מתוקה 32%', qty: 1 }] }));
+  await waitFor(async () => stOf('p1') === 'arr' && stOf('q1') === 'arr', 5000); await sleep(300);
+  const bn5 = await mp.evaluate(() => (document.getElementById('hsBn') || {}).innerText || '');
+  check('29 בטוח: ברקוד זהה (שם שונה) ושם זהה בדיוק עם ספק החשבונית – ירדו לבד, בלי חלון; רשומת inv עם au, מי ומתי', stOf('p1') === 'arr' && stOf('q1') === 'arr' && auOf('p1').au === true && auOf('q1').au === true && auOf('p1').byN === 'm' && auOf('p1').pinv === 'iRQ5' && auOf('p1').t > 0 && await mp.evaluate(() => !document.querySelector('#dlg[open] [data-a=hsInvOk]')), { p1: auOf('p1'), q1: auOf('q1') });
+  check('29א הודעה: "ירד אוטומטית מהחוסרים (התאמה בטוחה)" עם "בטל"', /ירד אוטומטית מהחוסרים \(התאמה בטוחה\) \(חשבונית 5005\)/.test(bn5) && /טחינה הר ברכה/.test(bn5) && /שמנת מתוקה/.test(bn5) && /בטל/.test(bn5), bn5);
+  await mp.evaluate(() => ACT.hsBnX());
+  DB.hsr.v1 = item({ n: S('סוכר לבן'), nk: S('סוכר לבן'), gen: B(true) });
+  DB.hsr.w1x = item({ n: S('קמח'), nk: S('קמח'), sups: A(['s1']), supN: A(['תנובה']) });
+  await mp.evaluate((d) => window.hsOnInv(d), Object.assign({}, INV1, { id: 'iRQ6', inv: '5006', lines: [{ n: 'סוכר לבן', qty: 1 }, { n: 'קמח מלא 1 קג', qty: 1 }] }));
+  await waitFor(() => mp.evaluate(() => !!document.querySelector('#dlg[open] [data-a=hsInvOk]')), 5000);
+  const d6 = await mp.evaluate(() => ({ t: document.getElementById('dlg').innerText, on: [...document.querySelectorAll('#dlg [data-hsi]')].map((c) => c.closest('label').querySelector('b').innerText) }));
+  check('30 מעורב: פריט כללי עם שם זהה ירד לבד; בחלון רק "קמח" (שם בקירוב), ומעליו "כבר ירדו אוטומטית: סוכר לבן" עם ביטול', stOf('v1') === 'arr' && auOf('v1').au === true && stOf('w1x') === 'open' && JSON.stringify(d6.on) === '["קמח"]' && /כבר ירדו אוטומטית/.test(d6.t) && /סוכר לבן/.test(d6.t) && /בקמח מלא 1 קג|קמח מלא 1 קג/.test(d6.t), d6);
+  await shot(mp, shots, 'hs-5א-אוטומטי-וחלון');
+  await mp.click('#dlg [data-a=hsInvAuUndo]'); await waitFor(async () => stOf('v1') === 'open' && await mp.evaluate(() => !document.querySelector('#dlg [data-a=hsInvAuUndo]')), 4000);
+  check('30א "בטל את ההורדה האוטומטית" – סוכר לבן חזר לפתוחים (undo), החלון נשאר לקמח', stOf('v1') === 'open' && auOf('v1').k === 'undo' && await mp.evaluate(() => !!document.querySelector('#dlg[open] [data-a=hsInvOk]') && !/כבר ירדו אוטומטית/.test(document.getElementById('dlg').innerText)), auOf('v1'));
+  await mp.click('#dlg [data-a=hsInvNo]');
+  check('30ב "לא עכשיו" – קמח נשאר פתוח; אין שגיאות JS', stOf('w1x') === 'open' && mp.__errors.length === 0, mp.__errors);
   await x.ctx.close();
 
   // ---- השלמה אצל המנהל: חשבוניות (pinv) שנקלטו ולא טופלו ----
@@ -304,10 +315,9 @@ const u2m = (q) => new URLSearchParams(q).getAll('updateMask.fieldPaths').sort()
   DB.pinv.push({ supId: S('s1'), sup: S('תנובה'), inv: S('6003'), st: S('new'), at: I(T0 - 40 * 864e5), lines: { arrayValue: { values: [M({ n: S('חלב'), qty: I(1) })] } } });
   x = await open('m-hs3', 'm@x.co'); mp = x.page;
   await mp.evaluate((L) => { S.subs = S.subs.filter((s) => !/^s\d$/.test(s.id)); L.forEach((s) => S.subs.push({ id: s.id, cat: 'e_sup', name: s.name })); save(); }, SUPS);
-  // 2.12.2026: invFill כבוי ("בלי השלמה ברקע – רק העובד מאשר בקליטה"), לכן פתיחת המסך אצל המנהל כבר לא מורידה חשבוניות שלא טופלו.
-  // הכוונה המקורית (השלמה אוטומטית) לא רלוונטית יותר; הבדיקה מוודאת את ההפך: אין עדכון ואין חלון, גם כשיש חשבונית חדשה שלא טופלה.
-  LOG.length = 0; await mp.evaluate(() => go('hs')); await waitFor(() => mp.evaluate(() => document.querySelectorAll('.hs-it').length >= 4), 6000); await sleep(1500);
-  check('28 השלמה אצל המנהל כבויה: חשבונית שנקלטה ולא טופלה (6001, חלב 3%) – שום עדכון: חלב 3% נשאר פתוח, אין PATCH לפריטי חוסרים ואין חלון הצעה', stOf('b1') === 'open' && !hv('b1').length && !LOG.some((l) => l.m === 'PATCH' && /^\/hsr\//.test(l.R)) && await mp.evaluate(() => !document.querySelector('#dlg[open]') && !document.getElementById('hsBn')), LOG.filter((l) => l.m === 'PATCH').map((l) => l.R));
+  LOG.length = 0; await mp.evaluate(() => go('hs')); await waitFor(async () => stOf('b1') === 'arr', 3000);
+  // 2.12.2026 (4e3d9945, בקשת בעל העסק): אין השלמה ברקע (invFill כבוי) – רק העובד מאשר בחלון שנפתח בקליטת החשבונית
+  check('28 בלי השלמה ברקע: חשבונית שנקלטה ולא טופלה – חלב 3% נשאר פתוח, אין PATCH ואין חלון', stOf('b1') === 'open' && !LOG.some((l) => l.m === 'PATCH' && /^\/hsr\//.test(l.R || '')) && await mp.evaluate(() => !document.querySelector('#dlg[open] [data-a=hsInvOk]')), hv('b1'));
   check('28א חשבונית מבוטלת (void) וחשבונית מלפני 30 יום – לא מורידות', stOf('a1') === 'open' && qOf('a1') === 4 && stOf('d1') === 'open');
   check('28ב אין שגיאות JS', mp.__errors.length === 0, mp.__errors);
   await x.ctx.close();

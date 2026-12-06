@@ -81,9 +81,9 @@ const M = [{ m: { pid: 'pA', name: 'במבה', price: 5.9, sup: 'אסם', costx:
   await page.evaluate(() => { document.querySelector('#dlg input[name=c]').checked = true; document.querySelector('#dlg form[data-f="crLnkF"]').requestSubmit(); }); await sleep(600);
   const lk2 = calls.filter((c) => c.fn === 'piCredLink').pop();
   check('בחירה ידנית שולחת חיבור חלקי', lk2.b.txId === 'tcr2' && lk2.b.amt === 10, lk2);
-  // 3.12.2026 (sec-agent-act.js): FRM.addsave נעטף גם בשכבה חיצונית נוספת, ולכן הטקסט שלו כבר לא מכיל after(n0) – עטיפת התמחור נשארת בתוך השרשרת.
-  // scanok ו-inbOk נבדקים כמו קודם; את addsave בודקים בקוד הטעון (העטיפה מוגדרת ב-pricing-sav.js) ושהוא עדיין פונקציה.
-  check('נקודות השמירה עטופות', await page.evaluate(() => [FRM.scanok, ACT.inbOk].every((f) => /after\(n0\)/.test(String(f))) && typeof FRM.addsave === 'function') && /hook\(\(\)=>FRM\.addsave,\s*f=>FRM\.addsave=f\)/.test(require('fs').readFileSync(path.join(www, 'pricing-sav.js'), 'utf8')));
+  // שלב 8ב (sec-agent-act.js, נטען אחרי pricing-sav.js) עוטף שוב את FRM.addsave מעל העטיפה של החיסכון וקורא לה (oa) – העטיפה עדיין בשרשרת
+  const wr = await page.evaluate(() => [FRM.scanok, FRM.addsave, ACT.inbOk].map((f) => /after\(n0\)/.test(String(f)) || (f === FRM.addsave && /r=oa\(form,ev\)/.test(String(f)) && /Q\.saving=P/.test(String(f)))));
+  check('נקודות השמירה עטופות', wr.every(Boolean), wr);
   check('אין שגיאות JavaScript', !page.__errors.length, page.__errors);
   await browser.close();
   console.log(fail ? 'נכשלו ' + fail : 'הכול עבר'); process.exit(fail ? 1 : 0);
