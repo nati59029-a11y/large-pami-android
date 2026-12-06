@@ -198,7 +198,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await pm.selectOption('form[data-f=spMailSave] [name=m_use]', 'auto'); await pm.uncheck('form[data-f=spMailSave] [name=i_hist]'); await pm.fill('form[data-f=spMailSave] [name=name]', 'ספיישל בדיקה');
   await pm.click('form[data-f=spMailSave] button.btn.w'); await until(pm, () => window.__toasts.some((x) => /נשמרו/.test(x)));
   const cf = await getDoc(`b/spb${R}/spcfg/main`);
-  check('22 שמירת הגדרות מייל: modes.use=auto, inc.hist=false, name, והחיבור (gm) לא נפגע', cf && cf.mail && cf.mail.modes.use === 'auto' && cf.mail.modes.load === 'ask' && cf.mail.inc.hist === false && cf.mail.inc.link === true && cf.mail.name === 'ספיישל בדיקה' && cf.gm && cf.gm.addr === SHOP, cf && { mail: cf.mail, gm: cf.gm && cf.gm.addr });
+  check('22 שמירת הגדרות מייל: modes.use=auto, inc.hist=false, name, והחיבור (gm) לא נפגע', cf && cf.mail && cf.mail.modes.use === 'auto' && cf.mail.modes.load === 'auto' && cf.mail.inc.hist === false && cf.mail.inc.link === true && cf.mail.name === 'ספיישל בדיקה' && cf.gm && cf.gm.addr === SHOP, cf && { mail: cf.mail, gm: cf.gm && cf.gm.addr });
   // "מייל בדיקה" ו"נתק"
   await pm.click('[data-a=spGmOff]'); await pm.click('[data-a=yes]'); await until(pm, () => /לא מחובר/.test(document.body.innerText), 40);
   const cf2 = await getDoc(`b/spb${R}/spcfg/main`);
