@@ -461,6 +461,8 @@ ACT.spImp=async()=>{if(!mgr())return;const md=document.querySelector('#sp-impm')
 const MW={'ch-none':'ערוץ הלקוח הוא "בלי"','no-addr':'ללקוח אין כתובת מייל','no-mail':'ללקוח מסומן "בלי מיילים"','no-cust':'הלקוח לא נמצא'};
 const WW={'no-tpl':'אין תבנית וואטסאפ מאושרת','no-wa':'וואטסאפ העסק לא מחובר','no-token':'וואטסאפ העסק לא מחובר','no-phone':'אין מספר טלפון ללקוח','stopped':'השליחה האוטומטית נעצרה','limit':'הגעת למכסה היומית','no-link':'אין קישור פעיל לאזור האישי','wa-rejected':'וואטסאפ דחה את ההודעה','wa-quota':'מכסת וואטסאפ מלאה','wa-network':'תקלת רשת בוואטסאפ','wa-timeout':'וואטסאפ לא ענה בזמן'};
 /* תיאור קצר של תשובת שליחה: איפה נשלח, ואם הייתה נפילה למייל */
+/* 6.12.2026: מיילים יוצאים רק מה-Gmail של העסק – בלי Gmail מחובר לא נשלח מייל */
+function gmWhy(w){w=String(w||'');return /gmail-none/.test(w)?'Gmail של העסק לא מחובר – חברו בהגדרות המייל':/gmail-expired/.test(w)?'החיבור ל-Gmail של העסק פג – חברו מחדש בהגדרות המייל':''}
 function viaTxt(o){const v=String(o&&o.via||''),w=/^wa/.test(v),ml=/gmail|smtp/.test(v);
  let t=w&&ml?'בוואטסאפ ובמייל':w?'בוואטסאפ':'במייל';
  if(o&&o.fb)t='במייל (לא נשלח בוואטסאפ: '+(WW[o.wa&&o.wa.why]||(o.wa&&o.wa.why)||'לא ידוע')+')';return t}
@@ -468,7 +470,7 @@ function mailSfx(mm){if(!mm||typeof mm!=='object')return'';
  if(mm.st==='sent')return mm.via&&(/wa/.test(mm.via)||mm.fb)?' · נשלח ללקוח '+viaTxt(mm):' · נשלח מייל ללקוח';
  if(mm.st==='ask')return' · המייל מחכה לאישור שלך';
  if(mm.st==='none')return MW[mm.why]?' · לא נשלח מייל: '+MW[mm.why]:'';
- if(mm.st==='fail'||mm.st==='bad'||mm.st==='err')return' · המייל לא נשלח (אפשר לשלוח שוב מהיומן)';
+ if(mm.st==='fail'||mm.st==='bad'||mm.st==='err'){const g=gmWhy(mm.why||(mm.mail&&mm.mail.why));return' · המייל לא נשלח ('+(g||'אפשר לשלוח שוב מהיומן')+')'}
  return''}
 function mailDraft(mm){if(!mm||mm.st!=='ask'||!ID.test(String(mm.l||''))||!['use','load','void','adj'].includes(mm.kind))return;
  D.sel.draft={kind:mm.kind,l:mm.l,reqId:rid('s'),subj:String(mm.subj||''),text:String(mm.text||''),res:'',busy:0};draftDlg()}
@@ -479,7 +481,7 @@ function sendMsg(r){if(!r.ok)return{done:0,msg:'השליחה נכשלה: '+r.msg
  if(o.st==='sent')return{done:1,msg:(o.via&&(/wa/.test(o.via)||o.fb)?'ההודעה נשלחה ללקוח '+viaTxt(o):'המייל נשלח ללקוח')};if(o.st==='dup')return{done:1,msg:'ההודעה כבר נשלחה'};
  if(o.st==='none')return{done:1,msg:'לא נשלח: '+(MW[o.why]||(o.wa&&WW[o.why]?'וואטסאפ – '+WW[o.why]:0)||(o.why==='ch-none'?'ערוץ הלקוח הוא "בלי"':o.why==='no-link'?'אין קישור פעיל – צרו קישור קודם':'אין כתובת מייל ללקוח'))};
  if(o.st==='fail'&&o.wa&&o.wa.why)return{done:0,retry:1,msg:'השליחה נכשלה (וואטסאפ: '+(WW[o.wa.why]||o.wa.why)+')'};
- return{done:0,retry:1,msg:'השליחה נכשלה – אפשר לנסות שוב'}}
+ const g=gmWhy(o.why||(o.mail&&o.mail.why));return{done:0,retry:1,msg:g?'המייל לא נשלח: '+g:'השליחה נכשלה – אפשר לנסות שוב'}}
 ACT.spDraftSend=async()=>{const d=D.sel.draft;if(!d||d.busy)return;d.busy=1;d.res='';draftDlg();
  const r=await API.send({kind:d.kind,l:d.l,reqId:d.reqId});d.busy=0;const x=sendMsg(r);
  if(x.retry)d.reqId=rid('s');
@@ -560,7 +562,7 @@ function vMail(){if(!mgr())return'<div class="empty">הגדרות מייל זמ�
  const sel=(k,v)=>{const o=(k==='low'||k==='exp')?[['auto','אוטומטי'],['off','כבוי']]:[['auto','אוטומטי'],['ask','לשאול לפני שליחה'],['off','כבוי']];
   return`<label class="f"><span>${esc(MK.find(x=>x[0]===k)[1])}</span><select name="m_${k}">${o.map(([a,t])=>`<option value="${a}"${v===a?' selected':''}>${t}</option>`).join('')}</select></label>`};
  return`<div class="card"><h3>✉️ חיבור Gmail</h3><p>מצב: <b>${st}</b></p>${D.gmBusy?`<p class="note" id="sp-gmb">${esc(GB[D.gmBusy]||'')}</p>`:''}${D.gmMsg?`<p class="sp-pv" id="sp-gmm">${esc(D.gmMsg)}</p>`:''}
- <p class="note">המיילים ללקוחות יוצאו מהכתובת שתחברו. החיבור נפתח בדפדפן של הטלפון; אחרי האישור חזרו לאפליקציה ולחצו "רענון".</p>
+ <p class="note">המיילים ללקוחות יוצאו רק מהכתובת שתחברו. כל עוד אין Gmail מחובר – מיילים ללקוחות לא יישלחו בכלל (לא מכתובת אחרת). החיבור נפתח בדפדפן של הטלפון; אחרי האישור חזרו לאפליקציה ולחצו "רענון".</p>
  <div class="sp-acts"><button class="btn w" data-a="spGmCon"${bz}>${gm?'חבר מחדש':'חבר Gmail'}</button><button class="btn g" data-a="spGmRef"${bz}>רענון</button>
  <button class="btn g" data-a="spGmTest"${bz}${gm&&gm.st==='ok'?'':' disabled'}>שלח מייל בדיקה</button>${gm?`<button class="btn r" data-a="spGmOff"${bz}>נתק</button>`:''}</div></div>
  <form class="card" data-f="spMailSave"><h3>הודעות ללקוח</h3><p class="note">המצבים חלים על כל הערוצים (מייל / וואטסאפ): הם קובעים אם הודעה יוצאת, וערוץ הלקוח (בכרטיס הלקוח) קובע לאן. "לשאול" – אחרי הפעולה תוצג טיוטה ותאשרו לפני שליחה. לא נשלח מייל ללקוח שמסומן "בלי מיילים" או בלי כתובת אימייל.</p>
