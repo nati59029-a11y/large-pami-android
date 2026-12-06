@@ -1,0 +1,48 @@
+name: Read Caspit discovery report – promos (read-only)
+# קריאה בלבד (6.12.2026, באישור בעל העסק): מדפיס רק את חלק המבצעים בדוח ההיכרות האחרון (תוסף 0.1.28).
+# הדוח עצמו כבר מסונן בתוסף (בלי שמות, סכומים וערכים נוכחיים). לא כותב ולא משנה כלום.
+on:
+  push:
+    branches: ["ccr-7a5d6b76-e1q3ab"]
+    paths: [".github/workflows/read-cx-disc.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Read report
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/rd" && cd "$RUNNER_TEMP/rd"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > sa.json
+          trap 'rm -f "$RUNNER_TEMP/rd/sa.json"' EXIT
+          npm init -y >/dev/null && npm i --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
+          cat > rd.js <<'EOF'
+          const admin = require('firebase-admin');
+          admin.initializeApp({ credential: admin.credential.cert(require('./sa.json')) });
+          const db = admin.firestore();
+          (async () => {
+            const qs = await db.collectionGroup('cxBotDisc').get();
+            const all = qs.docs.filter((d) => d.ref.parent.id === 'cxBotDisc').sort((a, b) => (b.get('at') || 0) - (a.get('at') || 0));
+            console.log('דוחות:', all.slice(0, 5).map((d) => `${new Date(d.get('at')).toISOString()} ver ${d.get('ver')} size ${d.get('size')}`).join(' | '));
+            const d = all.find((x) => String(x.get('ver') || '') >= '0.1.28') || all[0];
+            if (!d) return console.log('אין דוח');
+            const p = await d.ref.collection('p').get();
+            const rep = JSON.parse(p.docs.sort((a, b) => +a.id - +b.id).map((x) => x.get('s') || '').join(''));
+            console.log('נבחר:', new Date(d.get('at')).toISOString(), 'ver', d.get('ver'));
+            console.log('מפתחות:', Object.keys(rep || {}).join(','));
+            const pick = {};
+            for (const k of ['ok', 'err', 'ver', 'promoAlarm', 'promoForm', 'promoEdit']) if (rep && rep[k] !== undefined) pick[k] = rep[k];
+            const pages = rep && (rep.pages || rep.pg || []);
+            if (Array.isArray(pages)) pick.promosPage = pages.filter((x) => x && (x.name === 'promos' || x.page === 'promos'));
+            else if (pages && typeof pages === 'object') pick.promosPage = pages.promos;
+            console.log(JSON.stringify(pick, null, 1).slice(0, 60000));
+          })().catch((e) => { console.error('שגיאה:', e.message); process.exit(1); });
+          EOF
+          node rd.js
