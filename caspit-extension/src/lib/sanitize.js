@@ -234,27 +234,31 @@ function promoFieldRaw(x, edit) {
   for (const k of ['type', 'dp', 'group', 'name', 'id']) if (x[k]) o[k] = String(x[k]).replace(/\d{3,}/g, '{n}').slice(0, 40);
   if (x.fmt && /^(dd|mm|yy|yyyy)([./-](dd|mm|yy|yyyy)){2}( HH:MM)?$/.test(String(x.fmt))) o.fmt = String(x.fmt);
   for (const k of ['multi', 'search', 'async', 'opened', 'closed', 'ro', 'dis', 'inData']) if (x[k]) o[k] = true;
-  for (const k of ['ph', 'help', 'title', 'ptxt']) if (x[k]) { const t = R(x[k]); if (t) o[k] = t; }
+  // תיקון בודק 0.1.29 (סבב 1, הערות): בעריכה – בלי title / עזרה, וכותרת קרובה רק אם היא כותרת (promoHead); עלולות להציג את הערך
+  for (const k of edit ? ['ph', 'ptxt'] : ['ph', 'help', 'title', 'ptxt']) if (x[k]) { const t = R(x[k]); if (t) o[k] = t; }
   if (x.grp) { const t = H(x.grp); if (t) o.grp = t; }
-  if (x.near) { const t = x.nearH ? H(x.near) : R(x.near); if (t) o.near = t; }
+  if (x.near && (!edit || x.nearH)) { const t = x.nearH ? H(x.near) : R(x.near); if (t) o.near = t; }
   for (const k of ['min', 'max', 'step']) if (x[k] != null && /^(-?\d{1,9}([.,]\d{1,6})?|any)$/.test(String(x[k]))) o[k] = String(x[k]);
   if (!edit && x.def != null && PROMO_NUMV.test(String(x.def))) o.def = String(x.def);
   if (typeof x.n === 'number') {
     o.n = x.n;
     const ctx = [x.lbl, x.ph, x.grp, x.near, x.title, x.help, x.ptxt].map(pNorm).join(' ');
-    if (Array.isArray(x.opts) && x.opts.length && !PROMO_CUST.test(ctx) && !PROMO_PERSON.test(ctx)) o.opts = x.opts.slice(0, 40).map(R);
+    if (Array.isArray(x.opts) && x.opts.length && !x.person && !PROMO_CUST.test(ctx) && !PROMO_PERSON.test(ctx)) o.opts = x.opts.slice(0, 40).map(R);
     else if (Array.isArray(x.opts) && x.opts.length) o.optsHidden = 'person';
   }
   return o;
 }
 // כפתור בלי מילים, לשונית, מועמד לעריכה, רשימת המבצעים – טקסטים גולמיים (promoRaw), class בלי ספרות
 const promoIcon = (b) => { const x = b || {}, o = {}; for (const k of ['t', 'title', 'aria', 'col']) if (x[k]) o[k] = promoRaw(x[k]); for (const k of ['icon', 'cls', 'tag']) if (x[k]) o[k] = String(x[k]).replace(/\d/g, '').slice(0, 60); for (const k of ['sig', 'bad', 'kind', 'on']) if (x[k]) o[k] = typeof x[k] === 'boolean' ? true : String(x[k]).slice(0, 12); return o; };
+// בטופס העריכה: בלי class של מצב (active / checked / btn-primary מול btn-default / סמל מסומן) – המצב הנוכחי של המבצע
+const STATE_T = /^(active|checked|selected|on|off|disabled|focus|focused|hover|open|opened|in|show|collapsed|pressed|current|enabled|is-[\w-]+|has-[\w-]+|btn-(primary|default|secondary|success|info|warning|danger|light|dark|link|outline-[\w-]+)|fa-toggle-[\w-]+|fa-(check|check-square|check-square-o|check-circle|check-circle-o|square|square-o|circle|circle-o|dot-circle|dot-circle-o|times|times-circle|ban)|glyphicon-(check|unchecked|ok|remove|ok-circle|remove-circle))$/i;
+const promoIconEdit = (b) => { const o = promoIcon(b); for (const k of ['icon', 'cls']) if (o[k] != null) { const t = o[k].split(/\s+/).filter((w) => w && !STATE_T.test(w)).join(' '); if (t) o[k] = t; else delete o[k]; } delete o.on; return o; };
 function promoList(l) {
   const x = l || {}, S0 = x.sum || {}, sum = {};
   for (const k of ['first', 'last', 'total', 'page', 'pages']) if (typeof S0[k] === 'number') sum[k] = S0[k];
   if (S0.txt) sum.txt = promoRaw(S0.txt);
   return { cols: (x.cols || []).slice(0, 40).map(promoRaw), ag: !!x.ag, sum, filters: (x.filters || []).slice(0, 20).map((f) => ({ k: String((f && f.k) || '').slice(0, 4), t: promoRaw(f && f.t) })) };
 }
-const api = { MAX_BYTES, promoRaw, promoFieldRaw, promoIcon, promoList, PROMO_CUST, promoText, promoHead, promoShape, promoOpt, promoField, listSafe, hdrRaw, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape };
+const api = { MAX_BYTES, promoRaw, promoFieldRaw, promoIcon, promoIconEdit, promoList, PROMO_CUST, promoText, promoHead, promoShape, promoOpt, promoField, listSafe, hdrRaw, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSanitize = api;
 })(typeof self !== 'undefined' ? self : this);

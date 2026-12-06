@@ -163,6 +163,13 @@ test('0.1.29 promoRaw / promoField raw: טקסט גולמי עד 80 תווים �
   assert.deepEqual(S.promoIcon({ t: '', title: 'עזרה', icon: 'fa fa-question-circle', cls: 'btn btn123', bad: 'denied', on: true }), { title: 'עזרה', icon: 'fa fa-question-circle', cls: 'btn btn', bad: 'denied', on: true });
   const l = S.promoList({ cols: ['מזהה', 'שם'], ag: true, sum: { first: 1, last: 19, total: 57, page: 1, pages: 3, txt: '1 עד 19 מתוך 57' }, filters: [{ k: 'cb', t: 'הצג מבצעים לא פעילים' }] });
   assert.deepEqual(l, { cols: ['מזהה', 'שם'], ag: true, sum: { first: 1, last: 19, total: 57, page: 1, pages: 3, txt: '1 עד 19 מתוך 57' }, filters: [{ k: 'cb', t: 'הצג מבצעים לא פעילים' }] });
+  // תיקון בודק 0.1.29 (סבב 1): בעריכה – בלי title / עזרה, כותרת קרובה רק אם היא כותרת; person (מ-selectors) → רק המספר; סמלים בלי class של מצב
+  const e2 = S.promoField({ lbl: 'שם', kind: 'text', help: 'קוקה קולה 1+1', title: 'קוקה קולה', near: 'קוקה', ptxt: 'פעיל' }, { raw: true, edit: true });
+  assert.deepEqual([e2.help, e2.title, e2.near, e2.ptxt], [undefined, undefined, undefined, 'פעיל']);
+  assert.equal(S.promoField({ lbl: 'מבצע', kind: 'text', near: 'פרטי מבצע', nearH: true }, { raw: true, edit: true }).near, 'פרטי מבצע');
+  assert.deepEqual(S.promoField({ lbl: '', kind: 'multiselect', n: 2, opts: ['א', 'ב'], person: true }, { raw: true, edit: true }).optsHidden, 'person');
+  assert.deepEqual(S.promoIconEdit({ t: '', title: 'מצב', icon: 'fa fa-toggle-on', cls: 'btn btn-primary active is-on', on: true }), { title: 'מצב', icon: 'fa', cls: 'btn' });
+  assert.deepEqual(S.promoIconEdit({ icon: 'fa-check-square checked', cls: 'selected' }), {});
   // בלי raw – ההתנהגות של 0.1.28 (רשימה לבנה) לא השתנתה
   assert.equal(S.promoField({ lbl: 'הנחה מיוחדת ללקוח', kind: 'text' }).lbl, '?');
 });

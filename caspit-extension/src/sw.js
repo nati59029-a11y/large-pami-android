@@ -1686,12 +1686,23 @@ const prmListIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard
 const prmTabsIn = (guard, o) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.promoTabList(document, o || {}); };
 const prmTabIn = (guard, sig, o) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.promoTabClick(document, sig, o || {}); };
 // בקשות GET של הדף מאז הסימון (יומן הרשת של hook-main, רק במצב היכרות): נתיב בלבד, מקטע עם ספרה / {n} → {id}, בלי ערכי פרמטרים
-const netLog = (tab) => inMain(tab, () => (window.__cxHook ? window.__cxHook.netLog() : null)).catch(() => null);
-const netGets = (L, from) => {
+// 0.1.29 (תיקון בודק): סימן = היומן + המונה (netN); מה שנוסף אחרי הסימון – לפי המונה (היומן מוגבל ל-300 ומזיז את ההתחלה). null = לא ידוע
+const netLog = (tab) => inMain(tab, () => (window.__cxHook ? { L: window.__cxHook.netLog(), n: typeof window.__cxHook.netN === 'function' ? window.__cxHook.netN() : -1 } : null)).catch(() => null);
+const netSince = (m, m0) => {
+  if (!m || !m0 || !Array.isArray(m.L) || !Array.isArray(m0.L)) return null;
+  if (m.n < 0 || m0.n < 0) return m.L.length >= m0.L.length ? m.L.slice(m0.L.length) : null;
+  const k = m.n - m0.n;
+  return k >= 0 && k <= m.L.length ? m.L.slice(m.L.length - k) : null;
+};
+// נתיב: מקטע עם ספרה / {n} → {id}, עד 80 תווים, דרך הניקוי הכללי (promoRaw)
+const netPath = (e) => S.promoRaw(String(e.p || '').split('/').map((x) => (/\d|^\{(n|id|s|date)\}$/.test(x) ? '{id}' : x.replace(/[^\w.-]/g, '').slice(0, 40))).join('/')).slice(0, 80);
+// בקשה לאותו מקור שאינה GET / HEAD (POST / PUT / PATCH / DELETE) בזמן שהטופס פתוח = ייתכן שנשמר משהו → אזעקה
+const netWrites = (E) => (E || []).filter((e) => e && e.o === 'same' && !/^(GET|HEAD)$/.test(String(e.m || '').toUpperCase())).slice(0, 5).map((e) => ({ m: String(e.m || '?').toUpperCase().slice(0, 8), p: netPath(e), st: e.st }));
+const netGets = (E) => {
   const out = [], seen = new Set();
-  for (const e of (L || []).slice(from)) {
+  for (const e of E || []) {
     if (!e || e.m !== 'GET' || e.o !== 'same' || out.length >= 30) continue;
-    const p = String(e.p || '').split('/').map((x) => (/\d|^\{(n|id|s|date)\}$/.test(x) ? '{id}' : x.replace(/[^\w.-]/g, '').slice(0, 40))).join('/').slice(0, 120);
+    const p = netPath(e);
     const q = (e.q || []).slice(0, 10).map((k) => String(k).replace(/=.*$/, '').replace(/[^\w-]/g, '').slice(0, 30)).filter(Boolean);
     const k = p + '?' + q.join('&');
     if (!seen.has(k)) { seen.add(k); out.push(Object.assign({ p, st: e.st }, q.length ? { q } : {})); }
@@ -1753,7 +1764,16 @@ async function promoForms(tab, hash) {
     }
     // יומן הרשת: מה כבר נרשם לפני הלחיצה (רק במצב היכרות; ריק אחרת)
     await inMain(tab, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {});
-    const n0 = ((await netLog(tab)) || []).length;
+    const m0 = await netLog(tab);
+    // תיקון בודק 0.1.29: כל בקשת כתיבה (לא GET) לאותו מקור מאז הלחיצה ועד היציאה – אזעקה ועצירה
+    const netCheck = async () => {
+      if (!m0) return false;
+      const E = netSince(await netLog(tab), m0);
+      if (!E) { rec.netLost = true; return true; }
+      const w = netWrites(E);
+      if (w.length) { rec.netWrite = w; return true; }
+      return false;
+    };
     await guardBo(tab);
     const c = await inIso(tab, clickIn, [GUARD]).catch(() => null);
     if (c && c.wrong) throw wrongPage();
@@ -1786,9 +1806,10 @@ async function promoForms(tab, hash) {
         // 0.1.29: טקסטים גולמיים (promoRaw, עד 80 תווים, ניקוי כללי) – בהוספה ובעריכה; כותרות בעריכה – עדיין רק המילים המבניות (promoHead); בעריכה בלי ערכים
         const fo = { raw: true, edit };
         if (f) {
-          Object.assign(rec, { kind: f.kind === 'modal' ? 'modal' : 'route', hash: idHash(f.hash), heads: (f.heads || []).map((t) => (edit ? S.promoHead(t, true) : S.promoRaw(t))), fields: (f.fields || []).map((x) => S.promoField(x, fo)), btns: (f.btns || []).map(S.promoRaw), icons: (f.icons || []).map(S.promoIcon), tips: (f.tips || []).map(S.promoRaw) });
-          const L1 = await netLog(tab);
-          if (L1 && L1.length >= n0) rec.net = netGets(L1, n0);
+          Object.assign(rec, { kind: f.kind === 'modal' ? 'modal' : 'route', hash: idHash(f.hash), heads: (f.heads || []).map((t) => (edit ? S.promoHead(t, true) : S.promoRaw(t))), fields: (f.fields || []).map((x) => S.promoField(x, fo)), btns: (f.btns || []).map(S.promoRaw), icons: (f.icons || []).map((x) => (edit ? S.promoIconEdit(x) : S.promoIcon(x))), tips: (f.tips || []).map(S.promoRaw) }, typeof f.dataN === 'number' && f.dataN > 0 ? { dataN: Math.min(f.dataN, 9999) } : {});
+          const E1 = m0 ? netSince(await netLog(tab), m0) : null;
+          if (E1) rec.net = netGets(E1);
+          if (await netCheck()) throw P.err('net-write', 'non-GET request while the form is open');
           // לשוניות / מתגים (סוג המבצע): כל אחת – לחיצה אחת, ואז קריאת השדות הגלויים. אף פעם לא שמירה / ביטול / X / מחיקה (promoTabs: bad)
           const T = await inIso(tab, prmTabsIn, [GUARD, { edit }]).catch(() => null);
           if (T && T.wrong) throw wrongPage();
@@ -1797,9 +1818,12 @@ async function promoForms(tab, hash) {
             const base = new Set(rec.fields.filter((x) => x.vis).map(key));
             const fh = (await peek()).h;
             rec.tabs = [];
-            for (const t of T.slice(0, 12)) {
+            let nk = 0;
+            for (const t of T.slice(0, 30)) {
               const tr = S.promoIcon(Object.assign({}, t, { sig: '' })); // sig – רק לזיהוי הלשונית בלחיצה, לא לדוח
               if (t.bad) { rec.tabs.push(Object.assign(tr, { st: 'skip' })); continue; }
+              if (nk >= 12) { rec.tabs.push(Object.assign(tr, { st: 'limit' })); continue; } // עד 12 לחיצות
+              nk++;
               await guardBo(tab);
               const k = await inIso(tab, prmTabIn, [GUARD, t.sig, { edit }]).catch(() => null);
               if (k && k.wrong) throw wrongPage();
@@ -1811,6 +1835,7 @@ async function promoForms(tab, hash) {
               const g = await inIso(tab, prmFormIn, [GUARD, { edit }]).catch(() => null);
               if (g && g.wrong) throw wrongPage();
               const F = ((g && g.fields) || []).map((x) => S.promoField(x, fo)).filter((x) => x.vis);
+              if (await netCheck()) { rec.tabs.push(Object.assign(tr, { st: 'net-write' })); throw P.err('net-write', 'non-GET request after a tab click'); }
               // added – רק בהוספה: בעריכה ההשוואה למצב ההתחלתי מגלה את סוג המבצע הנוכחי
               rec.tabs.push(Object.assign(tr, { st: 'ok', fields: F }, edit ? {} : { added: F.filter((x) => !base.has(key(x))).map((x) => x.lbl || x.near || x.name || '?') }));
             }
@@ -1820,6 +1845,8 @@ async function promoForms(tab, hash) {
     } catch (e) {
       postErr = e; rec.st = 'err'; rec.err = { code: e.code || 'fail', msg: String(e.message || '').slice(0, 120) };
     } finally {
+      // לפני היציאה (הטופס עדיין פתוח): בדיקה אחרונה של בקשות הכתיבה
+      if (!rec.netWrite && !rec.netLost) { try { if (await netCheck()) rec.netAlarm = true; } catch (e) { rec.netLost = true; } }
       try {
         rec.leave = await leave();
         const a = rec.leave === 'stuck' ? { n: -1, total: null } : await rows(10e3);
@@ -1830,7 +1857,8 @@ async function promoForms(tab, hash) {
         if (e.code === 'wrong-page' && !postErr) postErr = e;
       }
     }
-    rec.alarm = rec.after !== rec.before || (rec.totalBefore != null && rec.totalAfter !== rec.totalBefore) || ['unknown', 'err'].includes(rec.st) || ['stuck', 'err'].includes(rec.leave);
+    if (rec.netWrite || rec.netLost) rec.netAlarm = true;
+    rec.alarm = !!rec.netAlarm || rec.after !== rec.before || (rec.totalBefore != null && rec.totalAfter !== rec.totalBefore) || ['unknown', 'err'].includes(rec.st) || ['stuck', 'err'].includes(rec.leave);
     if (postErr && postErr.code === 'wrong-page') throw postErr;
     return rec;
   };

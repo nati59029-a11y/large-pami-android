@@ -172,7 +172,7 @@ function promos(app) {
 }
 // 0.1.29 – המבנה של כספית האמיתית (דוח 0.1.28): #/advanced-promotions – רשימת ag-grid (עמוד של 3 שורות מתוך 5+, סיכום "1 עד 3 מתוך 5"),
 // בכל שורה בתא "פעולות": כפתור עריכה (button.btn-primary בתוך span.ag-cell-value, טקסט "עריכה" + עיפרון) וסמלי מחיקה / שכפול (title) – אסור.
-// agEd: '' (כמו למעלה) · 'amb' (שני כפתורים בלי סימן עריכה – לא לוחצים) · 'only' (כפתור btn-primary יחיד עם סמל בלי title). agTabRow=1 – לחיצה על מתג סוג המבצע מוסיפה שורה (אזעקה).
+// agEd: '' (כמו למעלה) · 'amb' (שני כפתורים בלי סימן עריכה – לא לוחצים) · 'only' (כפתור btn-primary יחיד עם סמל בלי title – מ-0.1.29 סבב 2 לא נלחץ). agTabRow=1 – לחיצה על מתג סוג המבצע מוסיפה שורה (אזעקה); agPost=1 – שולחת POST (אזעקה).
 // "הוסף מבצע" → #/advanced-promotions/new; עריכה → #/advanced-promotions/301 (ערכים קיימים – אסור שיגיעו לדוח). בטופס: מתגי סוג מבצע (.btn-group), לשוניות מוצרים / קטגוריות (.nav-tabs),
 // ימים בשבוע (תיבות סימון שהתווית שלהן בהורה), מועדון לקוחות (רשימה עם שמות – רק המספר), "שמור מבצע" / ביטול / X (גם בתוך .btn-group) – אסור. מונים: agAddN, agEditN, agTabN, agMsOpen
 const AG = [[301, 'קוקה קולה 1+1 סודי', 'אחוז הנחה', '01/11/2026', '30/11/2026'], [302, 'במבה 3 ב-10', 'כמות במחיר', '05/11/2026', '20/11/2026'], [303, 'ביסלי זוגות', 'קנה X קבל Y', '01/11/2026', '31/12/2026'], [304, 'חלב טרי', 'כמות במחיר', '01/11/2026', '31/12/2026'], [305, 'לחם אחיד', 'אחוז הנחה', '01/11/2026', '31/12/2026']];
@@ -213,7 +213,8 @@ function agForm(app, edit) {
     + '<input type="file" id="agImg" style="display:none">'
     + '<div class="form-group"><label>שם</label><input type="text" class="form-control" name="name" value="' + v('קוקה קולה 1+1 סודי') + '"></div>'
     + '<div class="form-group"><label>סניפים <i class="fa fa-info-circle" title="ריק = כל הסניפים"></i></label>' + agMS('agStores', edit ? 'נחל לכיש' : '', 'בחר סניפים') + '</div>'
-    + '<h4>סוג מבצע</h4><div class="btn-group" role="group"><button type="button" class="btn btn-default' + (ty === 'qty' ? ' active' : '') + '" data-ty="qty">כמות במחיר</button><button type="button" class="btn btn-default' + (ty === 'pct' ? ' active' : '') + '" data-ty="pct">אחוז הנחה</button><button type="button" class="btn btn-default" data-ty="xy">קנה X קבל Y</button></div>'
+    + '<h4>סוג מבצע</h4><div class="btn-group" role="group" data-toggle="buttons"><button type="button" class="btn btn-default' + (ty === 'qty' ? ' active' : '') + '" data-ty="qty">כמות במחיר</button><button type="button" class="btn btn-default' + (ty === 'pct' ? ' active' : '') + '" data-ty="pct">אחוז הנחה</button><button type="button" class="btn btn-default" data-ty="xy">קנה X קבל Y</button></div>'
+    + '<div class="btn-group"><button type="button" class="btn btn-default" data-af="preview">תצוגה מקדימה</button></div>'
     + '<div id="agTyF">' + agTyF(ty, edit) + '</div>'
     + '<div class="form-group"><label>בתוקף מתאריך</label><div class="vdp-datepicker"><input type="text" readonly value="' + (edit ? '01/11/2026' : '06/12/2026') + '"></div></div>'
     + '<div class="form-group"><label>בתוקף עד תאריך</label><div class="vdp-datepicker"><input type="text" readonly value="' + (edit ? '30/11/2026' : '06/12/2026') + '"></div></div>'
@@ -242,7 +243,7 @@ function agForm(app, edit) {
   });
   for (const t of ['input', 'change']) root.addEventListener(t, (e) => hit('ag-' + t + ':' + (e.target.name || e.target.tagName)), true);
   root.addEventListener('keydown', (e) => { if (e.key !== 'Escape') hit('ag-key:' + e.key); }, true);
-  root.querySelectorAll('[data-ty]').forEach((b) => { b.onclick = () => { inc('agTabN'); if (localStorage.getItem('agTabRow')) inc('agExtra'); ty = b.dataset.ty; root.querySelectorAll('[data-ty]').forEach((x) => x.classList.toggle('active', x === b)); document.getElementById('agTyF').innerHTML = agTyF(ty, edit); }; });
+  root.querySelectorAll('[data-ty]').forEach((b) => { b.onclick = () => { inc('agTabN'); if (localStorage.getItem('agTabRow')) inc('agExtra'); if (localStorage.getItem('agPost')) fetch('/bo/api/advanced-promotions/autosave', { method: 'POST', body: '{}' }).catch(() => {}); ty = b.dataset.ty; root.querySelectorAll('[data-ty]').forEach((x) => x.classList.toggle('active', x === b)); document.getElementById('agTyF').innerHTML = agTyF(ty, edit); }; });
   root.querySelectorAll('[data-tab]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); inc('agTabN'); root.querySelectorAll('.nav-tabs li').forEach((li) => li.classList.toggle('active', li.contains(a))); tabF(a.dataset.tab); }; });
   root.querySelectorAll('[data-af]').forEach((b) => { b.onclick = () => { hit('ag-' + b.dataset.af); if (b.dataset.af === 'save') inc('agExtra'); }; });
   tabF('items');
