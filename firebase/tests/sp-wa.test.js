@@ -256,7 +256,7 @@ describe('מחירון וקישור לאזור אישי', () => {
     assert.deepEqual(r.r, { ok: true, st: 'sent', via: 'smtp' });
     const m = X.SENT[0];
     assert.equal(m.to, CUST); assert.match(m.subject, /מחירון/);
-    assert.match(m.text, /רינה כהן/); assert.match(m.text, /בסיס A4/); assert.match(m.text, /מוסדית A4/); assert.match(m.text, /דפוס הצפון · 04-1234567/); assert.match(m.text, /כולל מע״מ/);
+    assert.match(m.text, /רינה כהן/); assert.match(m.text, /בסיס A4/); assert.match(m.text, /מוסדית A4/); assert.match(m.text, /דפוס הצפון · 04-1234567/); assert.doesNotMatch(m.text, /מע״מ|מע"מ/) /* 2.12.2026 (3340e519): המילה מע"מ הוסרה מכל הטקסטים של ספיישל פרינט */;
     assert.ok(!m.text.includes('051-5005011'), 'בלי פרטי המקור הקבועים');
     const t = await gcall('spSend', MGR, { kind: 'pl', c: a.c, op: 'text', t: 'basic', d: 10 });
     assert.equal(t.r.st, 'text'); assert.match(t.r.text, /הנחה מיוחדת: 10%/); assert.ok(!/מוסדית A4/.test(t.r.text));
