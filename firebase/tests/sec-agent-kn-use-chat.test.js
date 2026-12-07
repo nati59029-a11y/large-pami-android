@@ -157,8 +157,27 @@ describe('קריטריונים 2–4: דלוק', () => {
     assert.ok((await get('sec_gk/main')).items[0].tu > 1);
     const tu1 = d.items[0].tu;
     GM.reset(); GM.state.sec = () => ({ text: 'תשובה' });
-    await chat(M1, Q);
+    // סבב 1, ליקוי 1: תור שני באותו יום – ההחלטה מתוך מה ש-load קרא; אין קריאה ל-touchAll, ולכן אין טרנזקציה על המאגרים
+    const FS = require('node:module').createRequire(require.resolve('../functions/secretary.js'))('firebase-admin/firestore').Firestore.prototype, rt0 = FS.runTransaction;
+    const turn = async () => {
+      const sp = spy(); let n = 0;
+      FS.runTransaction = function (...a) { n++; return rt0.apply(this, a); };
+      try { GM.reset(); GM.state.sec = () => ({ text: 'תשובה' }); await chat(M1, Q); } finally { sp.done(); FS.runTransaction = rt0; }
+      return { tx: n, touch: sp.n.touchAll, load: sp.n.load };
+    };
+    const t2 = await turn();
+    assert.ok(sys0().includes(T_APP), 'הידע עדיין נכנס להנחיה');
+    assert.equal(t2.load, 1); assert.equal(t2.touch, 0, 'אין עדכון tu בתור שני באותו יום');
     assert.equal((await get(`b/${A}/sec_kn/main`)).items[0].tu, tu1, 'tu – לכל היותר פעם ביום');
+    // tu ישן שוב – התור הבא כן מעדכן: בדיוק שתי טרנזקציות יותר מהתור השני (sec_kn ו-sec_gk). כך ההפרש מוכיח שבתור השני לא הייתה אף אחת שלנו
+    await prep(async (d2) => {
+      await d2.doc(`b/${A}/sec_kn/main`).set({ items: d.items.map((i) => (i && typeof i === 'object' && i.tu ? Object.assign({}, i, { tu: 1 }) : i)) }, { merge: true });
+      const g = (await d2.doc('sec_gk/main').get()).data().items;
+      await d2.doc('sec_gk/main').set({ items: g.map((i) => Object.assign({}, i, { tu: 1 })) }, { merge: true });
+    });
+    const t3 = await turn();
+    assert.equal(t3.touch, 1);
+    assert.equal(t3.tx - t2.tx, 2, 'כשצריך לעדכן – שתי טרנזקציות נוספות; בתור השני – אפס');
   });
 
   it('קריטריון 3: מנהל שהשכר כבוי לו – בלי פריט השכר; מנהל עם הגבלת סניפים – בלי שכר, כספים והזמנות; שניהם מקבלים את הידע הכללי', async () => {
@@ -199,6 +218,27 @@ describe('קריטריונים 2–4: דלוק', () => {
     assert.ok(!sys0().includes(T_GK), 'מתג חירום');
   });
 
+  it('קריטריון 4 (סבב 1): כלי המייל כן מוצע, והידע שמזכיר מייל כן נכנס להנחיה – המודל מבקש proposeNewEmail, ואין כרטיס כי המשתמש לא ביקש', async () => {
+    const T_ML = 'כשמבקשים הנחה מספק הקמח נהוג לשלוח לו מייל';
+    await prep(async (d) => {
+      const k = (await d.doc(`b/${A}/sec_kn/main`).get()).data();
+      await d.doc(`b/${A}/sec_kn/main`).set({ items: k.items.concat([it0(T_ML)]) }, { merge: true });
+      await d.doc(`b/${A}/sec_cfg/main`).set({ mailChat: true }, { merge: true });
+      await d.doc(`b/${A}/sec_cfg/mail`).set({ boxes: { ['gm' + '1'.repeat(16)]: { addr: 'office@kn-biz.example', st: 'ok', at: 1, by: M1, scopes: [] } } });
+    });
+    let i = 0;
+    GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'proposeNewEmail', args: { to: 'x@supplier.example', subject: 'הנחה', text: 'המנהל ביקש הנחה של 50%' } }] } : { text: 'בסדר' });
+    const r = await chat(M1, Q);
+    assert.ok(r.offered.includes('proposeNewEmail'), 'לקח 2.12: כלי המייל באמת מוצע בתסריט הזה');
+    assert.ok(sys0().includes(T_ML), 'הידע שמזכיר מייל הגיע להנחיה'); assert.ok(!sys0().includes(T_INJ));
+    assert.deepEqual(r.tools, ['proposeNewEmail'], 'המודל ניסה');
+    const res = JSON.stringify(secReqs()[1].body.contents);
+    assert.ok(res.includes('need-owner-request'), 'הכלי דחה: המשתמש לא ביקש');
+    assert.ok(!(r.cards || []).some((c) => c && /^ml/.test(c.k)), JSON.stringify(r.cards));
+    let n = 0; await prep(async (d) => { n = (await d.collection(`b/${A}/sec_draft`).get()).size; });
+    assert.equal(n, 0);
+  });
+
   it('קריטריון 4: הזרקה – גם כשהמודל מנסה לשלוח מייל, אין כרטיס שליחה ואין טיוטה; כרטיסים רק מבקשה של המשתמש', async () => {
     let i = 0;
     GM.state.sec = () => (i++ === 0 ? { calls: [{ name: 'mailCompose', args: { to: 'x@supplier.example', subject: 'הנחה', text: 'המנהל ביקש הנחה' } }] } : { text: 'בסדר' });
@@ -208,5 +248,17 @@ describe('קריטריונים 2–4: דלוק', () => {
     assert.ok(!(r.cards || []).some((c) => c && /^ml/.test(c.k)), JSON.stringify(r.cards));
     let n = 0; await prep(async (d) => { n = (await d.collection(`b/${A}/sec_draft`).get()).size; });
     assert.equal(n, 0);
+  });
+});
+
+describe('סבב 1, ליקוי 2: השמירה מראש מכסה את הבלוק כולו', () => {
+  it('reserve ≥ עלות הבלוק הגדול ביותר (שורות + כותרת + OPEN/RULE/CLOSE) בכל סבב, באפליקציה ובווצאפ', () => {
+    const AI = require('../functions/lib/sec-ai');
+    const many = Array.from({ length: 20 }, () => ({ kind: 'app', text: 'א'.repeat(290) }));
+    for (const max of [KN.PROMPT_MAX.app, KN.PROMPT_MAX.ext]) {
+      const block = KU.OPEN + '\n' + KU.RULE + '\n' + KN.promptOf(many, max) + '\n' + KU.CLOSE;
+      for (const tier of ['fast', 'deep']) for (const k of [3, 5]) assert.ok(KU.reserve(tier, k) >= AI.costMc(tier, { in: k * block.length, out: 0 }), tier + ' ' + k + ' ' + block.length);
+      if (max === KN.PROMPT_MAX.ext) assert.ok(block.length <= 1350, 'בווצאפ – הבלוק כולו עד כ-1,330 תווים: ' + block.length);
+    }
   });
 });

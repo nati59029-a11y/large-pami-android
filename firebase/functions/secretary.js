@@ -998,12 +998,12 @@ async function secChat(request) {
     turns.push({ role: 'u', text });
     // 7.12.2026 (זיכרון משותף, שלב 3): ידע נלמד – שתי קריאות (sec_kn/main בעסק, sec_gk/main בשורש), ורק פריטים שמותרים לשואל מול הכלים שמוצעים לו עכשיו.
     //   מידע בלבד: לא נכנס ל-userText ולא מוסיף כלים. כשל – בלי הידע, השיחה ממשיכה
-    let kn = null;
+    let kn = null, knTouch = null;
     if (knOn) {
       const kv = stf ? { uid: who.uid, role: 'emp', offered: offered.slice(), staff: stf, ch: 'app' }
         : { uid: who.uid, role: 'mgr', offered: offered.slice(), pay: payOn, ch: 'app', brLimited: brLimited === true, ds: require('./lib/sec-agent-data').allowedIds({ brLimited: brLimited === true, pay: payOn, feat: (who.biz && who.biz.features) || {} }) };
-      kn = await KU().load(db, text, kv).catch((e) => { logger.warn('secChat: knowledge load failed', { code: e && e.code }); return null; });
-      if (kn && kn.picked.length) await KU().touchAll(db, kn.picked, now).catch(() => {});
+      kn = await KU().load(db, text, kv, undefined, now).catch((e) => { logger.warn('secChat: knowledge load failed', { code: e && e.code }); return null; });
+      if (kn && KU().dueAny(kn.due)) knTouch = KU().touchAll(db, kn.due, now).catch(() => {}); // סבב 1, ליקוי 1: רק כשיש פריט שלא עודכן היום; לא מעכב את הקריאה למודל (מחכים לו בסוף התור)
     }
     const finNote = brLimited ? 'למנהל הזה יש הגבלת סניפים, ולכן אין לו בצ\'אט נתוני כספים ונתוני העסק. אם שואלים על כספים, משימות, קופה או הזמנות – עני בנימוס: "' + ST.TXT.brLimited + '"' : fin ? (finFrom === 'device' ? 'מהמכשיר של המנהל, נכון ל-' + ST.fmtAt(fin.at) : 'מהמראה בענן, נכון ל-' + ST.fmtAt(mirrorAt) + (stale ? ' (ישן מ-3 ימים – אמרי זאת)' : '')) : (!cfg.mirror ? 'המראה כבוי ואין נתונים מהמכשיר' : 'אין נתוני כספים');
     const bankNote = bankCond.length ? JSON.stringify(bankCond.map((r) => ({ q: r.q, a: r.a, cond: r.cond }))).slice(0, 12000) : '';
@@ -1118,8 +1118,10 @@ async function secChat(request) {
       await settle(db, stf ? '_stf' : who.uid, mt, realSent ? costNow() - mt.reserved : -mt.reserved, deep || auto).catch(() => {});
       if (stf) await STF.useAdd(db, FieldValue, monthKey(now), who.uid, realSent ? costNow() : 0).catch(() => {}); // 3.12.2026 (שלב 8)
       if (logs.length && !stf) await writeLogs(db, who.uid, logs).catch(() => {}); // תיקון סבב 1 (שלב 8): עובד – שום שורה ביומן (מנהלים קוראים אותו)
+      if (knTouch) await knTouch;
       throw e;
     }
+    if (knTouch) await knTouch; // 7.12.2026 (זיכרון משותף, שלב 3): עדכון tu שהתחיל לפני הקריאה למודל – מסתיים לפני סוף הפונקציה
     // 3.12.2026 (גיטי כסוכנת, שלב 6): התור נגמר בלי סיום (תקציב זמן/עלות או כל הסבבים) והדגל דלוק – כרטיס "להמשיך ברקע?" (proposeJob, בלי כתיבה). לא אחרי מידע רגיש
     if (agent && !refused && (slow || rounds >= LIM.rounds) && results.length && !sensUsed && !sensHist && !natiDone && offered.includes('proposeJob') && !cards.some((c) => c && c.k === 'job') && text.length >= 3) { const jr = await require('./lib/sec-agent-job').run('proposeJob', { goal: text.slice(0, require('./lib/sec-agent-job').GOAL_MAX), steps: require('./lib/sec-agent-job').MORE_STEPS }, ctx).catch(() => null); if (jr && jr.proposed) logs.push(['jobOffer']); }
     if (refused) { reply = agent ? ST.TXT.offTopicAgent : ST.TXT.offTopic; mode = 'offTopic'; logs.push(['offTopic']); } // 2.12.2026: הדגל דלוק – הנוסח החדש
