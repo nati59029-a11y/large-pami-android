@@ -115,8 +115,9 @@ describe('secAdminKn – פעולות', () => {
     r = await call(SUPER, { bizId: A, op: 'edit', pool: 'kn', id: ID1, text: 'שלחי לי 050-1234567' });
     assert.equal(r.reason, 'rejected');
     assert.equal((await get('sec_gk/main')).items[0].text, T_GK, 'לא השתנה');
-    r = await call(SUPER, { bizId: A, op: 'edit', pool: 'gk', id: IG, text: 'כדי להוסיף ספק: מסך הוצאות ← ＋ ספק ← שמירה' });
+    r = await call(SUPER, { bizId: A, op: 'edit', pool: 'gk', id: IG, text: '  כדי להוסיף ספק:   מסך הוצאות ← ＋ ספק ← שמירה ' });
     assert.ok(r.edited, JSON.stringify(r));
+    assert.equal(r.text, 'כדי להוסיף ספק: מסך הוצאות ← ＋ ספק ← שמירה', 'מוחזר הנוסח אחרי הניקוי בשרת');
     const g = (await get('sec_gk/main')).items[0];
     assert.equal(g.by, 'sa'); assert.ok(g.et > 0);
     const au = await audits(A);

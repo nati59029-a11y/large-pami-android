@@ -12,6 +12,7 @@
 //   חוזה הנתונים – lib/sec-agent-kn.js (לא משתנה כאן). הפעולות כותבות רק items/tomb (KN.op), kn/knAt ב-sec_cfg/main, ו-off ב-sec_gk/main.
 const { HttpsError } = require('firebase-functions/v2/https');
 const { getFirestore } = require('firebase-admin/firestore');
+const logger = require('firebase-functions/logger');
 const { onCall } = require('./lib/region');
 const T = require('./lib/tenant');
 const { requireStaff, inputObject } = require('./lib/roles');
@@ -59,7 +60,9 @@ async function secAdminKn(request) {
   const op = input.op;
   if (!OPS.includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
   const db = T.tdb(), root = getFirestore(), now = Date.now();
-  const audit = (note) => root.collection(`b/${who.bizId}/audit`).doc().set({ by: who.uid, t: now, act: 'secAdminKn', note: String(note).slice(0, 200) });
+  // סבב 1 (הערה 1): כשל ברישום אחרי פעולה שכבר בוצעה לא הופך אותה לשגיאה אצל נתי – רק נרשם ביומן השרת
+  const audit = (note) => root.collection(`b/${who.bizId}/audit`).doc().set({ by: who.uid, t: now, act: 'secAdminKn', note: String(note).slice(0, 200) })
+    .catch((e) => logger.warn('secAdminKn: audit failed', { code: e && e.code }));
 
   if (op === 'list') {
     const [cs, kn, gk] = await Promise.all([db.doc('sec_cfg/main').get(), KN.op(db, 'kn', { op: 'list' }), KN.op(root, 'gk', { op: 'list' })]);
@@ -117,6 +120,11 @@ async function secAdminKn(request) {
     throw knErr(e);
   }
   await audit(op + ':' + pool + ':' + input.id);
+  if (op === 'edit' && out && out.edited) { // סבב 1 (הערה 4): הנוסח כפי שנשמר (אחרי הניקוי בשרת) – המסך מציג אותו
+    const s = await KN.refOf(pdb, pool).get();
+    const it = KN.itemsOf(s.exists ? s.data() : null, pool).find((i) => i.id === input.id);
+    if (it) out.text = it.text;
+  }
   return Object.assign({ ok: true, pool }, out);
 }
 
