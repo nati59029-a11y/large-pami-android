@@ -12,7 +12,9 @@
    הטיוטה שונתה אחרי השליחה. "פתח להדפסה" ו"פתח טיוטה מוכנה" מעבירים את מזהה הפריט למסך ההדפסה – שם "שלח ללקוחה לאישור" (secEdbmPv).    7.12.2026, שלב ב: pv.st 'draft' – השרת הכין טיוטה מההוראות ולא שלח (הלקוח לא מאושר לשליחה לבד). פריטים שנשלחו ללקוח מהאפליקציה (src 'app', בלי קבצים)
    מוצגים ברשימה בחלק נפרד (M.A) – מחוץ למונים ולחלון התחנה.
    7.12.2026, שלב ג' (תיקון אוטומטי לפי תשובת הלקוח): מצבים חדשים fix / fixd / img / hum / cap; "שלח" לטיוטה / לתיקון שממתינים (op dsend); "פתח" – הגרסה מהענן
-   (edbm/{id}/rev/{n} + edb_mail/{id}/x*, EdbPrint.fromSpec); "גרסאות" + "חזרה לגרסה ושליחה" – מנהל (op back). הסימון של העסק "שליחה לבד ללקוחות" – בראש הרשימה. */
+   (edbm/{id}/rev/{n} + edb_mail/{id}/x*, EdbPrint.fromSpec); "גרסאות" + "חזרה לגרסה ושליחה" – מנהל (op back). הסימון של העסק "שליחה לבד ללקוחות" – בראש הרשימה.
+   7.12.2026, שלב ד' ("גיטי המזכירה AI"): חלון "לטיפול" – כל הלקוחות עם סטטוס בעברית לכל פריט, ולמעלה "ממתין לנציג"; פעולות: מענה בשרשור (op rep),
+   תיקון (העורך הקיים), הדפסה במקום הלקוחה (op print), "החזר לגיטי" (מנהל, op resume). "הגדרות גיטי" (מנהל): מתג, חתימה, נוסח איסוף, שעות לכל יום, מענה על מחיר (op cfg). */
 (function(root){
 'use strict';
 if(typeof window==='undefined'||typeof ACT==='undefined')return;
@@ -25,12 +27,15 @@ const okPath=p=>/^(b\/[a-z0-9-]{3,30}\/)?edb_mail\/m[0-9a-f]{32}\/[0-3]$/.test(S
 const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';
 function norm(x){if(!x||typeof x.id!=='string')return null;
  const files=(Array.isArray(x.files)?x.files:[]).filter(f=>f&&okPath(f.path)&&TYPES.includes(f.type)).slice(0,4).map(f=>Object.assign({path:f.path,type:f.type,name:str(f.name,80)||'קובץ',w:+f.w||0,h:+f.h||0},boxOf(f.box)?{box:boxOf(f.box)}:{}));
- return{id:x.id,src:x.src==='app'?'app':'',from:str(x.from,200),subj:str(x.subj,200),txt:str(x.txt,1000),note:str(x.note,200),at:+x.at||0,files,st:x.st,ua:x.ua===true,plan:planOf(x.plan,files.length),ask:askOf(x.ask),pv:pvOf(x.pv)}}
+ return{id:x.id,src:x.src==='app'?'app':'',from:str(x.from,200),subj:str(x.subj,200),txt:str(x.txt,1000),note:str(x.note,200),at:+x.at||0,files,st:x.st,ua:x.ua===true,plan:planOf(x.plan,files.length),ask:askOf(x.ask),pv:pvOf(x.pv),
+ // שלב ד': גיטי – מענה מיידי, "לטיפול", נציג אנושי, הודעת "הודפס" / "עיכוב", מענה של נציג (רק השרת כותב)
+ ack:x.ack&&typeof x.ack==='object'?str(x.ack.st,10):'',td:x.td&&typeof x.td==='object'&&typeof x.td.why==='string'?{why:str(x.td.why,20),txt:str(x.td.txt,300),ans:str(x.td.ans,300),at:+x.td.at||0}:null,
+ hu:x.hu===true,okm:x.okm&&typeof x.okm==='object'?str(x.okm.st,10):'',erm:x.erm&&typeof x.erm==='object'?str(x.erm.st,10):'',rp:x.rp&&typeof x.rp==='object'?{txt:str(x.rp.txt,300),at:+x.rp.at||0}:null}}
 // 30.11 סבב 2: מצב השאלה ללקוחה ומצב התצוגה לאישור (השרת כותב) – רק ערכים מוכרים
 const ASKS=['sending','sent','ans','err'],PVS=['sending','sent','stale','chg','printed','done','perr','err','draft','fix','fixd','img','hum','cap']; // 7.12 שלב ב: draft – השרת הכין טיוטה ולא שלח (לקוח בלי "לבד")
-function askOf(a){return a&&typeof a==='object'&&ASKS.includes(a.st)?{st:a.st,text:str(a.text,1200),ans:str(a.ans,300),why:str(a.why,20)}:null}
+function askOf(a){return a&&typeof a==='object'&&ASKS.includes(a.st)?{st:a.st,text:str(a.text,1200),ans:str(a.ans,300),why:str(a.why,20),k:str(a.k,10),r:Number.isInteger(a.r)?a.r:0}:null}
 const rvN=v=>Number.isInteger(v)&&v>=1&&v<=9999?v:0; // שלב ג': מספר גרסה (rev)
-function pvOf(v){return v&&typeof v==='object'&&PVS.includes(v.st)?{st:v.st,n:Number.isInteger(v.n)?v.n:0,ans:str(v.ans,300),why:str(v.why,20),np:Array.isArray(v.alb)?v.alb.length:0,rv:rvN(v.rv),drv:rvN(v.drv),fn:Array.isArray(v.ft)?v.ft.length:0,chg:str(v.chg,1500)}:null}
+function pvOf(v){return v&&typeof v==='object'&&PVS.includes(v.st)?{st:v.st,n:Number.isInteger(v.n)?v.n:0,ans:str(v.ans,300),why:str(v.why,20),np:Array.isArray(v.alb)?v.alb.length:0,rv:rvN(v.rv),drv:rvN(v.drv),fn:Array.isArray(v.ft)?v.ft.length:0,chg:str(v.chg,1500),src:str(v.src,10)}:null}
 // 30.11: מסגרת הדמות [ymin,xmin,ymax,xmax] 0–1000, וההוראות (plan) – רק מספרים בטווח; כל השאר נופל (הבדיקה המלאה – באשף, EdbCore.draft)
 function boxOf(b){if(!Array.isArray(b)||b.length!==4)return null;const v=b.map(Number);return v.every(n=>Number.isInteger(n)&&n>=0&&n<=1000)&&v[0]<v[2]&&v[1]<v[3]?v:null}
 function planOf(p,nf){if(!p||typeof p!=='object'||!['ok','check','ask'].includes(p.st)||!Array.isArray(p.items))return null;
@@ -107,11 +112,13 @@ function stBox(x){const a=x.ask,v=x.pv,L=[],ans=t=>t?`<div dir="auto" style="mar
   else if(v.st==='img')ln('var(--acc)','✉ ביקשנו מהלקוחה לצרף תמונה – ממתין לתשובה',ans(v.ans));
   else if(v.st==='hum'||v.st==='cap')ln('#e0483e','⚠ הבקשה של הלקוחה הועברה אליכם'+(v.st==='cap'?' (הגעתם לתקרת העלות של התיקונים)':v.why==='human'?' (ביקשה נציג)':'')+' – הלקוחה קיבלה הודעה שנחזור אליה',ans(v.ans)+oBtn(x,v.rv));
   else if(v.st==='sent'||v.st==='sending')ln('var(--acc)','✉ נשלחה ללקוחה טיוטה לאישור'+(v.np>1?' ('+v.np+' דפים)':'')+(v.fn?' – תוקן אוטומטית (סבב '+v.fn+')':'')+' – כשהיא תאשר במייל, הדף יודפס לבד',(v.fn?ans(v.ans):'')+oBtn(x,v.rv));
-  else if(v.st==='printed'||v.st==='done')ln('#3fb950','✓ הלקוחה אישרה – נשלח להדפסה בתחנה',ans(v.ans));
+  else if(v.st==='printed'||v.st==='done')ln('#3fb950',(v.src==='direct'?'✓ גיטי שלחה להדפסה ישירה (A4 מלא)':v.src==='rep'?'✓ נשלח להדפסה על ידי הצוות':'✓ הלקוחה אישרה – נשלח להדפסה בתחנה')+(x.okm==='sent'?' · נשלחה ללקוחה הודעת "הודפס בהצלחה"':''),ans(v.ans));
   else if(v.st==='chg')ln('#e0483e','⚠ הלקוחה ענתה ולא אישרה – לא הודפס'+(W?' ('+esc(W)+')':''),ans(v.ans));
   else if(v.st==='stale')ln('#e6a21a','⚠ הטיוטה שונתה אחרי השליחה – השינוי לא נשלח ללקוחה. פתחו ושלחו שוב'+(v.ans?' (הלקוחה ענתה: '+esc(W||'')+')':''),ans(v.ans));
   else if(v.st==='perr')ln('#e0483e','⚠ הלקוחה אישרה, אבל ההדפסה בתחנה נכשלה – להדפיס מהאלבום',ans(v.ans));
   else if(v.st==='err')ln('#e6a21a','⚠ הטיוטה לא נשלחה ללקוחה ('+esc(PVE[v.why]||v.why||'תקלה')+')')}
+ if(x.hu)ln('#e0483e','⚠ הלקוחה ביקשה נציג אנושי – גיטי לא עונה לה ולא מדפיסה לבד');
+ if(x.td&&!x.hu)ln('#e0483e','⚠ לטיפול: '+esc(TDW[x.td.why]||'לבדוק'),ans(x.td.txt));
  if(v&&v.rv&&mgr())L.push(`<button class="btn g s" data-a="edbmVers" data-v="${esc(x.id)}" style="margin-top:6px;min-height:44px">גרסאות</button>`);
  return L.length?`<div style="margin-top:8px">${L.join('')}</div>`:''}
 // שלב ג': "שלח" (טיוטה / תיקון שממתינים), "פתח" (הגרסה מהענן לעריכה)
@@ -122,9 +129,67 @@ async function list(){const H3='<h3>דפים אכילים מהמייל</h3>';dlg
  paint()}
 function paint(){const d=document.getElementById('dlg'),open=d&&d.open&&document.getElementById('edbmW');
  const h=`<h3>דפים אכילים מהמייל${M.L.length?' ('+M.L.length+')':''}</h3><div id="edbmW"><p class="note" style="margin:0 0 8px">קבצים שהגיעו במייל והמזכירה זיהתה כדף אכיל. אחרי ההדפסה – "טופל".</p>
-${bizBar()}<div style="max-height:62vh;overflow:auto">${M.L.length?M.L.map(card).join(''):'<p class="note">אין כרגע קבצים חדשים מהמייל.</p>'}${M.A.length?'<h4 style="margin:12px 0 6px">נשלחו ללקוחות לאישור מהאפליקציה ('+M.A.length+')</h4>'+M.A.map(card).join(''):''}</div></div><button class="btn g w" data-a="closeDlg" style="margin-top:8px">סגירה</button>`;
+${bizBar()}${gitiBar()}<div style="max-height:62vh;overflow:auto">${M.L.length?M.L.map(card).join(''):'<p class="note">אין כרגע קבצים חדשים מהמייל.</p>'}${M.A.length?'<h4 style="margin:12px 0 6px">נשלחו ללקוחות לאישור מהאפליקציה ('+M.A.length+')</h4>'+M.A.map(card).join(''):''}</div></div><button class="btn g w" data-a="closeDlg" style="margin-top:8px">סגירה</button>`;
  if(!open&&arguments[0]==='soft')return;dlg(h);document.querySelectorAll('#edbmW img[data-p]').forEach(thumb)}
 ACT.edbmList=()=>{list()};
+/* ---------- שלב ד': חלון "לטיפול" והגדרות גיטי ---------- */
+const TDW={human:'הלקוחה ביקשה נציג אנושי',q:'הלקוחה שאלה שאלה',price:'שאלה על מחיר',pdf:'קובץ PDF / תמונה שאי אפשר להדפיס ישר',lim:'יותר מדי תמונות להדפסה ישירה',thr:'הגענו לתקרת ההודעות האוטומטיות בשיחה',addr:'הגענו לתקרת ההודעות היומית ללקוחה',ask:'הלקוחה לא השלימה את הפרטים',no:'הלקוחה לא אישרה הדפסה ישירה',perr:'ההדפסה בתחנה נכשלה',nostation:'אין תחנת הדפסה פעילה',stop:'"עצור הכל" פעיל',render:'הכנת הדף נכשלה',from:'תשובה לא מהכתובת המקורית'};
+// הסטטוס של פריט בעברית: t – טקסט, c – צבע, w – ממתין לנציג
+function gst(x){const a=x.ask,v=x.pv,W=(t,why)=>({t,c:'#e0483e',w:true,why:why||''});
+ if(x.hu)return W('אצל נציג',TDW.human);if(x.td)return W('אצל נציג',TDW[x.td.why]||'לבדוק');
+ if(v){if(v.st==='hum'||v.st==='cap')return W('אצל נציג','הבקשה הועברה לנציג');if(v.st==='chg')return W('אצל נציג','ענתה ולא אישרה');
+  if(v.st==='fixd'||v.st==='draft')return W('ממתין לאישור','טיוטה ממתינה ל"שלח"');if(v.st==='perr')return W('תקלה','ההדפסה בתחנה נכשלה');if(v.st==='err')return W('תקלה','הטיוטה לא נשלחה')}
+ if(a&&a.st==='err')return W('תקלה','השאלה לא נשלחה');
+ if(a&&(a.st==='sent'||a.st==='sending'))return{t:'נשאלה',c:'var(--acc)',why:a.k==='print'?'"להדפיס?"':'פרטים חסרים'};
+ if(v){if(v.st==='sent'||v.st==='sending'||v.st==='stale')return{t:'ממתין לאישור',c:'var(--acc)'};if(v.st==='img')return{t:'נשאלה',c:'var(--acc)',why:'ביקשנו תמונה'};if(v.st==='fix')return{t:'בתיקון',c:'var(--acc)'};
+  if(v.st==='printed')return{t:'נשלח להדפסה',c:'#3fb950'};if(v.st==='done')return{t:'הודפס',c:'#3fb950',why:x.okm==='sent'?'נשלחה הודעה ללקוחה':''}}
+ return{t:'חדש',c:'var(--acc)'}}
+const all=()=>M.L.concat(M.A);
+const nTodo=()=>ok()?all().filter(x=>gst(x).w).length:0;
+function gitiBar(){const k=nTodo();return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px"><button class="btn${k?'':' g'} s" data-a="edbmTodo" style="min-height:44px;flex:1">לטיפול${k?' ('+k+')':''}</button>${mgr()?'<button class="btn g s" data-a="edbmCfg" style="min-height:44px">הגדרות גיטי</button>':''}</div>`}
+function todoRow(x){const g=gst(x),last=x.td&&(x.td.ans||x.td.txt)||x.pv&&x.pv.ans||x.ask&&x.ask.ans||'',canP=!(x.pv&&['printed','done','sending','fix'].includes(x.pv.st))&&(x.pv&&x.pv.np||x.files.length&&x.files.every(f=>f.type!=='application/pdf'));
+ return `<div class="card" style="margin-bottom:8px;padding:10px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="padding:2px 10px;border-radius:12px;border:2px solid ${g.c};color:${g.c}">${esc(g.t)}</b><span class="note">${esc(ago(x.at))}</span>${x.subj?`<span style="overflow-wrap:anywhere">${esc(x.subj)}</span>`:''}</div>
+${g.why?`<div style="margin-top:4px;font-weight:700;color:${g.c}">${esc(g.why)}</div>`:''}${last?`<div dir="auto" class="note" style="margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere">"${esc(last)}"</div>`:''}${x.rp&&x.rp.txt?`<div class="note" style="margin-top:4px">ענינו: "${esc(x.rp.txt.slice(0,120))}"</div>`:''}
+<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn s" data-a="edbmRep" data-v="${esc(x.id)}" style="min-height:44px;flex:1">מענה</button><button class="btn g s" data-a="edbmFix" data-v="${esc(x.id)}" style="min-height:44px;flex:1">תיקון</button>${canP?`<button class="btn g s" data-a="edbmPr" data-v="${esc(x.id)}" style="min-height:44px;flex:1">הדפסה</button>`:''}${mgr()&&(x.hu||x.td)?`<button class="btn g s" data-a="edbmRes" data-v="${esc(x.id)}" style="min-height:44px;flex:1">החזר לגיטי</button>`:''}</div></div>`}
+function todo(){if(!ok())return;const L=all(),wait=L.filter(x=>gst(x).w),by=new Map();
+ for(const x of L){const k=x.from||'(לא ידוע)';if(!by.has(k))by.set(k,[]);by.get(k).push(x)}
+ const grp=[...by.entries()].map(([f,xs])=>`<h4 dir="ltr" style="margin:12px 0 6px;text-align:right;overflow-wrap:anywhere">${esc(f)} <span class="note">(${xs.length})</span></h4>${xs.map(todoRow).join('')}`).join('');
+ dlg(`<h3>לטיפול</h3><div id="edbmT"><div style="max-height:66vh;overflow:auto"><h4 style="margin:0 0 6px;color:#e0483e">ממתין לנציג (${wait.length})</h4>${wait.length?wait.map(x=>`<div class="note" style="margin:0 0 4px"><b dir="ltr">${esc(x.from||'')}</b> – ${esc(gst(x).why||gst(x).t)}</div>`).join(''):'<p class="note">אין כרגע פריטים שממתינים לנציג.</p>'}
+<h4 style="margin:14px 0 4px">כל הלקוחות</h4>${grp||'<p class="note">אין פריטים פתוחים.</p>'}</div></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn g w" data-a="edbmList">חזרה</button><button class="btn g w" data-a="closeDlg">סגירה</button></div>`)}
+ACT.edbmTodo=async()=>{if(!ok())return;try{await load()}catch(e){}todo()};
+ACT.edbmRep=el=>{const x=item(el&&el.dataset.v);if(!x)return;
+ dlg(`<h3>מענה ללקוחה</h3><p class="note">התשובה תישלח בשרשור של המייל, רק לכתובת: <b dir="ltr">${esc(x.from)}</b></p><textarea id="edbmRepT" dir="auto" maxlength="2000" rows="6" style="width:100%;box-sizing:border-box;font:inherit"></textarea><div style="display:flex;gap:8px;margin-top:8px"><button class="btn w" data-a="edbmRep2" data-v="${esc(x.id)}">שליחה</button><button class="btn g w" data-a="edbmTodo">ביטול</button></div>`)};
+ACT.edbmRep2=async el=>{const id=el&&el.dataset.v,t=(document.getElementById('edbmRepT')||{}).value||'';if(!t.trim()){toast('כתבו תשובה');return}if(el)el.disabled=true;
+ try{await fnCall('secEdbmPv',{op:'rep',mid:id,text:t.slice(0,2000)});toast('התשובה נשלחה')}catch(e){if(el)el.disabled=false;toast('לא נשלח: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e));return}
+ await ACT.edbmTodo()};
+ACT.edbmFix=el=>{const x=item(el&&el.dataset.v);if(!x)return;const v=x.pv,n=v&&(v.drv||v.rv);
+ if(n)return ACT.edbmRev({dataset:{v:x.id+'|'+n}});if(x.plan)return ACT.edbmDraft({dataset:{v:x.id}});if(x.files.length)return ACT.edbmOpen({dataset:{v:x.id+'|0'}});toast('אין מה לפתוח')};
+ACT.edbmPr=el=>{const x=item(el&&el.dataset.v);if(!x)return;const np=x.pv&&x.pv.np;
+ dlg(`<h3>להדפיס במקום הלקוחה?</h3><p>${np?(np>1?np+' דפי הטיוטה יישלחו':'דף הטיוטה יישלח'):'כל תמונה תודפס על דף A4 מלא ('+x.files.length+(x.files.length>1?' דפים':' דף')+')'} לתחנת ההדפסה. הפעולה נרשמת ביומן על שמך.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbmPr2" data-v="${esc(x.id)}">הדפסה</button><button class="btn g w" data-a="edbmTodo">ביטול</button></div>`)};
+ACT.edbmPr2=async el=>{const id=el&&el.dataset.v;if(el)el.disabled=true;toast('שולח להדפסה…');
+ try{await fnCall('secEdbmPv',{op:'print',mid:id});toast('נשלח לתחנת ההדפסה')}catch(e){toast('לא הודפס: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}await ACT.edbmTodo()};
+ACT.edbmRes=async el=>{const id=el&&el.dataset.v;if(!mgr()||!item(id))return;if(el)el.disabled=true;
+ try{await fnCall('secEdbmPv',{op:'resume',mid:id});toast('הפריט חזר לגיטי')}catch(e){toast('לא נשמר: '+(e&&e.message||e))}await ACT.edbmTodo()};
+// הגדרות גיטי (מנהל): נקרא ונשמר דרך השרת (op cfg) – ברירות המחדל של לארג' פעמי מגיעות מהשרת
+const DAYS=['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
+ACT.edbmCfg=async()=>{if(!mgr())return;dlg('<h3>הגדרות גיטי</h3><p class="note">טוען…</p>');let c;
+ try{c=(await fnCall('secEdbmPv',{op:'cfg'})).cfg}catch(e){dlg(`<h3>הגדרות גיטי</h3><p class="note">ההגדרות לא נטענו: ${esc(e&&e.message||'')}</p><button class="btn g w" data-a="edbmList">חזרה</button>`);return}
+ const h=d=>String(c.hrs&&c.hrs[d]||'').split('-'),ti=(id,v)=>`<input type="time" id="${id}" value="${esc(v||'')}" style="flex:1;width:0;min-width:0;min-height:40px;font:inherit">`;
+ dlg(`<h3>הגדרות גיטי – המזכירה (AI)</h3><div style="max-height:64vh;overflow:auto">
+<label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="gcOn"${c.on?' checked':''}> <b>גיטי מנהלת את הדף האכיל מהמייל</b></label>
+<p class="note" style="margin:0 0 8px">כבוי – הכול כמו היום. דלוק – מענה מיידי, הדפסה ישירה כשכתוב רק "להדפיס", שאלות על פרטים חסרים, והודעת "הודפס בהצלחה".</p>
+<label class="note">חתימה (ריק – "המזכירה (AI)")</label><input id="gcSig" maxlength="60" value="${esc(c.sig||'')}" style="width:100%;box-sizing:border-box;min-height:40px;font:inherit">
+<label class="note">נוסח איסוף בהודעת "הודפס" (ריק – בלי שורת איסוף)</label><input id="gcPick" maxlength="150" value="${esc(c.pick||'')}" style="width:100%;box-sizing:border-box;min-height:40px;font:inherit">
+<div class="note" style="margin-top:8px">שעות פתיחה (ריק – סגור, בלי שורת איסוף באותו יום)</div>
+${DAYS.map((n,d)=>`<div style="margin:6px 0 0"><b style="font-size:.9rem">${n}</b><div style="display:flex;gap:6px;align-items:center">${ti('gcO'+d,h(d)[0])}<span>עד</span>${ti('gcC'+d,h(d)[1])}</div></div>`).join('')}
+<label style="display:flex;gap:8px;align-items:center;min-height:44px;margin-top:6px"><input type="checkbox" id="gcPq"${c.pq?' checked':''}> גיטי עונה על שאלות מחיר</label>
+<label class="note">מחיר דף אכיל A4 (₪)</label><input id="gcPrice" type="number" inputmode="decimal" min="0" step="0.1" value="${c.price!=null?esc(String(c.price)):''}" style="width:100%;box-sizing:border-box;min-height:40px;font:inherit"></div>
+<div style="display:flex;gap:8px;margin-top:8px"><button class="btn w" data-a="edbmCfg2">שמירה</button><button class="btn g w" data-a="edbmList">ביטול</button></div>`)};
+ACT.edbmCfg2=async el=>{if(!mgr())return;const V=id=>(document.getElementById(id)||{}).value||'',C=id=>!!(document.getElementById(id)||{}).checked,hrs={};
+ for(let d=0;d<7;d++){const o=V('gcO'+d),c=V('gcC'+d);if(!o&&!c){hrs[d]='';continue}if(!o||!c||o>=c){toast('שעות לא תקינות ביום '+DAYS[d]);return}hrs[d]=o+'-'+c}
+ const pr=V('gcPrice').trim();if(el)el.disabled=true;
+ try{await fnCall('secEdbmPv',{op:'cfg',cfg:{on:C('gcOn'),sig:V('gcSig'),pick:V('gcPick'),hrs,pq:C('gcPq'),price:pr?Number(pr):null}});toast('ההגדרות נשמרו');list()}
+ catch(e){if(el)el.disabled=false;toast('לא נשמר: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
 /* ---------- שלב ג' ---------- */
 // הסימון של העסק "שליחה לבד ללקוחות" (edbc/_auto – נקרא דרך EdbPrint.bizOf). כיבוי – מנהל; הדלקה – מנהל, או בשאלה אחרי שליחה
 const BZ={on:null};
@@ -217,5 +282,5 @@ try{document.addEventListener('visibilitychange',()=>{if(!document.hidden){clear
 
 // 30.11 סבב 2: הפריט (אם עוד פתוח) – למסך ההדפסה ("שלח ללקוחה לאישור")
 const item=id=>M.L.find(x=>x.id===id)||M.A.find(x=>x.id===id)||null;
-root.EdbMail={ok,n,load,list,tileBdg,srcBtn,bdg,ov,M,norm,okPath,item,paint};
+root.EdbMail={ok,n,load,list,tileBdg,srcBtn,bdg,ov,M,norm,okPath,item,paint,gst,nTodo,todo};
 })(typeof window!=='undefined'?window:globalThis);
