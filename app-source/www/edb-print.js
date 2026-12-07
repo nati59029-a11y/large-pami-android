@@ -147,10 +147,15 @@ const hexRgb=h=>{const m=/^#([0-9a-f]{6})$/i.exec(String(h||''));if(!m)return nu
 // הסרת רקע לפי צבע: פיקסל קרוב לצבע (מרחק RGB עד tol% מהמרחק המקסימלי) הופך שקוף; ברבע החיצוני של הטווח – שקיפות הדרגתית (קצה חלק)
 function keyColor(data,r,g,b,tol){const T=clamp(+tol||0,0,100)/100*441.6729,lo=T*0.75;if(!(T>0))return data;
  for(let i=0;i<data.length;i+=4){const a=data[i]-r,c=data[i+1]-g,e=data[i+2]-b,d=Math.sqrt(a*a+c*c+e*e);if(d<=lo)data[i+3]=0;else if(d<T)data[i+3]=Math.round(data[i+3]*(d-lo)/(T-lo))}return data}
+const TXMAX=12; // 7.12.2026: עד 12 שורות כיתוב (היה 8)
 const nm=(v,a,b,df)=>{v=+v;return isFinite(v)?clamp(v,a,b):df},hx=(v,df)=>hexRgb(v)?String(v).toLowerCase():df;
-function normT(t){t=t||{};return{s:String(t.s==null?'':t.s).slice(0,60),f:String(t.f||'Rubik').slice(0,40),b:!!t.b,sz:nm(t.sz,1,200,10),col:hx(t.col,'#ffffff'),ol:hx(t.ol,'#000000'),ow:nm(t.ow,0,20,3),sh:!!t.sh,x:nm(t.x,-0.5,1.5,0.5),y:nm(t.y,-0.5,1.5,0.5),arc:t.arc==='top'||t.arc==='bot'?t.arc:''}}
+function normT(t){t=t||{};return{s:String(t.s==null?'':t.s).slice(0,60),f:String(t.f||'Rubik').slice(0,40),b:!!t.b,sz:nm(t.sz,1,200,10),col:hx(t.col,'#ffffff'),ol:hx(t.ol,'#000000'),ow:nm(t.ow,0,20,3),sh:!!t.sh,x:nm(t.x,-0.5,1.5,0.5),y:nm(t.y,-0.5,1.5,0.5),arc:['top','bot','ft','fb'].includes(t.arc)?t.arc:'',...rsOf(t),...(nm(t.r,-180,180,0)?{r:nm(t.r,-180,180,0)}:{}),...(t.arc==='ft'||t.arc==='fb'?{k:nm(t.k,10,100,50)}:{})}}
+// 7.12.2026: r – סיבוב השורה (מעלות); ft / fb – קשת חופשית (למעלה ∩ / למטה ∪) בכל צורה, k – כמה עגולה (10–100)
+const rsOf=t=>{const rs=rsNorm(t.rs,String(t.s==null?'':t.s).slice(0,60).length);return rs.length?{rs}:{}}; // בלי צבעי חלקים – בלי השדה (כמו קודם)
+// 7.12.2026: צבע לחלק מהטקסט – rs: [{a,b,c}] (מאינדקס a עד b, לא כולל, בצבע c). חופפים – האחרון גובר
+function rsNorm(rs,n){return(Array.isArray(rs)?rs:[]).slice(0,40).map(r=>r&&{a:Math.floor(nm(r.a,0,n,0)),b:Math.floor(nm(r.b,0,n,0)),c:hx(r.c,'')}).filter(r=>r&&r.c&&r.a<r.b)}
 // עיצוב משבצת (נקרא מהמכשיר): ערכים בטווח, שדות חסרים – ברירת מחדל. im = אינדקס תמונה פרטית של המשבצת (אין = התמונה הכללית); kc/kt = צבע להסרה ורגישות
-function normD(d){d=d||{};const o={img:0,x:nm(d.x,-5,5,0),y:nm(d.y,-5,5,0),z:nm(d.z,0.3,6,1),rot:nm(d.rot,-360,360,0),fl:!!d.fl,auto:!!d.auto,br:nm(d.br,-100,100,0),ct:nm(d.ct,-100,100,0),sat:nm(d.sat,-100,100,0),tx:(Array.isArray(d.tx)?d.tx:[]).slice(0,8).map(normT)};
+function normD(d){d=d||{};const o={img:0,x:nm(d.x,-5,5,0),y:nm(d.y,-5,5,0),z:nm(d.z,0.3,6,1),rot:nm(d.rot,-360,360,0),fl:!!d.fl,auto:!!d.auto,br:nm(d.br,-100,100,0),ct:nm(d.ct,-100,100,0),sat:nm(d.sat,-100,100,0),tx:(Array.isArray(d.tx)?d.tx:[]).slice(0,TXMAX).map(normT)};
  if(d.im!=null&&Number.isInteger(+d.im)&&+d.im>=0)o.im=+d.im;const kc=hx(d.kc,'');if(kc){o.kc=kc;o.kt=nm(d.kt,1,100,25)}return o}
 // גודל מקסימלי (בצד הארוך) לתמונה פרטית של משבצת: הצורך ב-600 DPI (28.11, חדות) כפול 1.5 (מרווח לזום), לפחות 600, עד CAP
 const imgCap=L=>!L||!L.n?600:Math.round(clamp(Math.max(L.w,L.h)*1.5/25.4*HDPI,600,CAP));
@@ -252,14 +257,14 @@ function mxLay(mx,p,sel){const P=mx&&Array.isArray(mx.pages)?mx.pages:[],pi=clam
  return{k:'mx',p:pi,np:P.length,N:P.reduce((a,q)=>a+q.slots.length,0),j0,n:slots.length,slots,shape:s.sh,w:s.w,h:s.h}}
 // 7.12.2026: כמות עותקים (1–10, בקשת בעל העסק). cpN – מספר תקין; rep – הרשימה חוזרת n פעמים (אותם אובייקטים – ב-PDF בלי שכפול תמונות)
 const CPMAX=10,cpN=v=>Math.max(1,Math.min(CPMAX,Math.floor(+v)||1)),rep=(a,n)=>{const o=[];for(let i=0;i<cpN(n);i++)o.push(...a);return o};
-const API={CPMAX,cpN,rep,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
+const API={TXMAX,rsNorm,normT,CPMAX,cpN,rep,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
 root.EdbCore=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined')return;
 
 /* =================== המסך =================== */
 const CALK='lp-edb-cal',T='הדפסת דף אכיל';
-const S={mx:null,mxp:0,src:'',pr:0,alb:null,st:1,k:'c12',cu:{sh:'c',w:50,h:50},L:null,img:null,imgs:[],gi:-1,ds:[newD(0)],slots:[],selS:-1,mode:'all',pvBig:false,cut:true,cp:1,pdf:null,ptg:-1,busy:0,sel:-1,pid:null,pname:'',saveErr:'',rst:0};
+const S={mx:null,mxp:0,src:'',pr:0,alb:null,st:1,k:'c12',cu:{sh:'c',w:50,h:50},L:null,img:null,imgs:[],gi:-1,ds:[newD(0)],slots:[],selS:-1,mode:'all',pvBig:false,cut:true,cp:1,op:{},pdf:null,ptg:-1,busy:0,sel:-1,pid:null,pname:'',saveErr:'',rst:0};
 const mgr=()=>(typeof isA==='function'&&isA())||!!(SY&&SY.sa);
 const ok=()=>!!SY&&!SY.mg&&!(typeof bzOff==='function'&&bzOff('showEdb'))&&(mgr()||(typeof isW==='function'&&isW()&&!!(SY.perms&&SY.perms.edb===true)));
 // 30.11: טיוטה משולבת (k:'mx') – הפריסה של הדף המוצג (S.mxp); משבצות כל הדפים ב-S.slots, והעיצוב של כל משבצת קבוע (S.mx.sd)
@@ -295,6 +300,7 @@ const css=`<style>#edbW .edSt{display:flex;gap:6px;margin-bottom:10px}#edbW .edS
 #edbW .edQ{display:inline-flex;align-items:center;gap:6px;font-weight:700}#edbW .edQ i{width:12px;height:12px;border-radius:50%;display:inline-block}
 #edbW .edQ.g i{background:#2fae5b}#edbW .edQ.y i{background:#e6b422}#edbW .edQ.r i{background:#e0483e}#edbW .edQ.r{color:#e0483e}
 #edbW .edCp{display:flex;align-items:center;gap:10px;margin-top:8px}#edbW .edCp span{flex:1;font-weight:700}#edbW .edCp .btn{width:48px;min-height:44px;padding:0;font-size:1.4rem}#edbW .edCp b{min-width:2ch;text-align:center;font-size:1.2rem}
+#edbW .edSec{padding:0;overflow:hidden}#edbW .edSecH{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;padding:10px 14px;background:none;border:0;color:inherit;font:inherit;font-weight:700;text-align:start;cursor:pointer}#edbW .edSecH span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#edbW .edSecH i{font-style:normal;flex:none;width:34px;height:34px;border-radius:50%;border:2px solid var(--acc);color:var(--acc);display:flex;align-items:center;justify-content:center;font-size:1.4rem;line-height:1}#edbW .edSecB{padding:0 14px 14px}#edbW .edSecB .edL{border:0;padding:0;margin:0;background:none}
 #edbW .edWarn{border:2px solid var(--acc);border-radius:12px;padding:10px;font-weight:700;color:var(--acc);margin:10px 0}
 #edbW label.f{display:block;margin:6px 0}#edbW label.f input,#edbW label.f select{width:100%;min-height:44px}
 #edbW .edPv{display:flex;gap:10px;align-items:flex-start}#edbW .edPv .edPg{flex:none;width:136px;padding:0}#edbW .edPv.big{flex-direction:column;align-items:stretch}#edbW .edPv.big .edPg{width:100%}#edbW .edPv.big canvas{max-width:300px}
@@ -328,8 +334,11 @@ function slotPanel(L){if(L.k==='mx')return mxPanel(L);if(L.n<2)return '';const w
 ${own?`<div class="edR" style="margin-top:8px"><button class="btn g s" data-a="edbCopyAll">העתק לכולם</button><button class="btn g s" data-a="edbMode" data-v="all">ביטול העריכה הנפרדת</button></div>`:''}</div>`}
 const urBtns=()=>`<button class="btn g s" id="edbUn" data-a="edbUndo" aria-label="ביטול פעולה"${H.canUndo()?'':' disabled'}>↶ ביטול</button><button class="btn g s" id="edbRe" data-a="edbRedo" aria-label="חזרה על פעולה"${H.canRedo()?'':' disabled'}>↷ חזרה</button>`;
 // צעד 2: פריסה + תצוגת הדף (קטנה, מיד מתחת לפריסה) + בחירת משבצת + עורך הצורה
+// 7.12.2026 (בקשת בעל העסק): כל ההגדרות סגורות – כותרת עם +, לחיצה פותחת / סוגרת (S.op – במכשיר, לכל הפתיחה של המסך)
+const sec=(k,t,body,top)=>{const o=!!S.op[k];return `<div class="card edSec"${top?' style="margin-top:0"':''}><button class="edSecH" data-a="edbSec" data-v="${k}" aria-expanded="${o}"><span>${t}</span><i aria-hidden="true">${o?'−':'+'}</i></button>${o?`<div class="edSecB">${body}</div>`:''}</div>`};
+ACT.edbSec=el=>{const k=el.dataset.v;if(!/^[a-z]{2,8}$/.test(k||''))return;S.op[k]=!S.op[k];if(root.EdbEdit)root.EdbEdit.unmount();rerender()};
 function stepEdit(){const L=lay(),E=root.EdbEdit;
- return layBar()+(S.saveErr?`<div class="edWarn">${esc(S.saveErr)}</div>`:'')+`<div class="card"><div class="edPv${S.pvBig?' big':''}"><div class="edPg"><canvas id="edbPg" width="360" height="509" aria-label="תצוגת דף A4"></canvas>${S.pvBig?`<small class="note">איך זה ייראה בדף. שוליים 0.5 ס"מ (מקווקו), רווח 0.3 ס"מ${S.cut?', קווי חיתוך אפורים':''}</small>`:''}</div>
+ return sec('lay',esc(L.k==='mx'||L.n?'פריסה: '+layTxt(L):'פריסה וגודל'),layBar(),1)+(S.saveErr?`<div class="edWarn">${esc(S.saveErr)}</div>`:'')+`<div class="card"><div class="edPv${S.pvBig?' big':''}"><div class="edPg"><canvas id="edbPg" width="360" height="509" aria-label="תצוגת דף A4"></canvas>${S.pvBig?`<small class="note">איך זה ייראה בדף. שוליים 0.5 ס"מ (מקווקו), רווח 0.3 ס"מ${S.cut?', קווי חיתוך אפורים':''}</small>`:''}</div>
 <div class="edTb"><b style="font-size:.85rem">איך זה ייראה בדף</b>${urBtns()}<button class="btn g s" data-a="edbBig">${S.pvBig?'הקטנה':'🔍 הגדלה'}</button><button class="btn g s" data-a="edbProjs">📁 פרויקטים</button></div></div></div>`+slotPanel(L)+(L.n&&E?E.html(S):'')+nav(1,1,'הבא – הדפסה',!L.n)}
 // תצוגת הדף: משבצת אחת מצוירת פעם אחת בגודל קטן ומשוכפלת לכל המשבצות. לכל היותר פעם ב-300ms
 let PVT=0;const pvSoon=()=>{if(PVT)return;PVT=setTimeout(()=>{PVT=0;pvDraw()},300)};
@@ -830,5 +839,5 @@ try{document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.pid&
 async function shareIn(f){if(!ok()||!f)return false;try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();S.rst=1;/* בלי השאלה "להמשיך את העבודה הקודמת?" */
  try{if(typeof closeDlg==='function')closeDlg()}catch(e){}if(cur().v!=='edb'&&typeof root.go==='function')root.go('edb');
  const el={files:[f],value:'',dataset:{}};if(String(f.type||'')==='application/pdf')await CHG.edbPdf(el);else await CHG.edbImg(el);return true}
-root.EdbPrint={shareIn,fromPlan,szD,S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
+root.EdbPrint={sec,shareIn,fromPlan,szD,S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
 })(typeof window!=='undefined'?window:globalThis);
