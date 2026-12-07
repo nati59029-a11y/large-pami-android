@@ -37,6 +37,9 @@ async function caspitRoute(route) {
   // המשרד האחורי של כספית: /bo#/... (כמו באתר האמיתי). כל נתיב אחר – "קופת המכירה" המדומה, שסופרת כל לחיצה (אסור שהתוסף ייגע בה)
   if (p === '/bo' || p === '/bo/') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: FIXTURE });
   const JSONR = (o) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(o) });
+  // 0.1.30: המבצע הקיים (טופס העריכה) – שמות, מחירים, ברקודים וטלפון; אסור שיגיעו לדוח, רק המפתחות והסוגים
+  if (p === '/bo/promotions/301') return JSONR({ id: 301, name: 'קוקה קולה 1+1 סודי', description: 'מבצע סודי לחברים', price: 13.9, buy_quantity: 3, is_active: true, discount_type: null, store_ids: [7, 9], start_date: '2026-11-01', items: [{ barcode: '7290000000017', item_name: 'קוקה קולה 1.5 ליטר', price: 13.9 }, { barcode: '7290000000024', item_name: 'ספרייט 1.5 ליטר', price: 12.4, qty: 5 }], customer_group: { name: 'רותם בלומנפלד', phone: '0521234567' }, prices_by_barcode: { '7290000000099': { price: 4.55 } }, 'שם פרטי': 'משה' });
+  if (p === '/bo/promotions/301/get_barcodes') return JSONR([{ barcode: '7290000000017', item_name: 'קוקה קולה 1.5 ליטר' }, { barcode: '7290000000024', item_name: 'ספרייט 1.5 ליטר', is_main: false }]);
   if (p === '/api/me') return JSONR({ email: 'owner@example.co.il', phone: '052-1234567', token: 'Zx9kQ2mP7vL4nR8sT1wY6bC3', items: [{ id: 4580123412341234, name: 'x' }] });
   // משימות של כספית (run-as-job) והקובץ שלהן
   if (/^\/bo\/merkaz\/(items\/(full_)?report\.xlsx|reports\/sales_items)$/.test(p)) return JSONR({ job_id: 7, success: true });
@@ -598,7 +601,7 @@ test('0.1.28 not-found: בלי "הוסף מבצע" / בלי רשימה → not-f
 });
 
 // ---------- 0.1.29: המבנה של כספית האמיתית (ag-grid, #/advanced-promotions/new), "כמה שיותר פרטים" ----------
-const AG_KEYS = ['agEd', 'agTabRow', 'agPost', 'agExtra', 'agAddN', 'agEditN', 'agTabN', 'agMsOpen', 'attHits'];
+const AG_KEYS = ['agEd', 'agTabRow', 'agPost', 'agExtra', 'agAddN', 'agEditN', 'agTabN', 'agMsOpen', 'attHits', 'agTy', 'agTyPost', 'agTySel', 'agTyOpen', 'agTyLog'];
 const agLs = (o) => caspitPage().evaluate(([K, x]) => { for (const k of K) localStorage.removeItem(k); for (const [k, v] of Object.entries(x)) localStorage.setItem(k, v); }, [AG_KEYS, o || {}]);
 const agGet = () => caspitPage().evaluate((K) => Object.fromEntries(K.map((k) => [k, localStorage.getItem(k)])), AG_KEYS);
 // ערכים של המבצע הקיים (טופס העריכה) – אסור שיגיעו לדוח
@@ -693,6 +696,66 @@ test('תיקון בודק 0.1.29 (סבב 1, הערה 2): בקשה שאינה GET
     assert.deepEqual(r.edit, { st: 'stopped' });
     const g = await agGet();
     assert.deepEqual([g.agAddN, g.agEditN, g.agTabN, g.attHits], ['1', null, '1', null], JSON.stringify(g));
+  } finally { await agLs(); }
+});
+
+// ---------- 0.1.30: סוגי המבצע (#promotionTypeId) ומבנה המבצע הקיים ----------
+const AG_TYPES = ['קנה X פריטים בהנחה/מחיר קבועים (למשל 3 ב-10)', 'קנה/קבל (קנה פריט וקבל פריט אחר בהנחה)', 'קנה X פריטים קבל הנחה על הזול מביניהם', 'הנחת חשבון (על כל החשבון)', 'קנה פריטים לפי משקל (ק"ג)', 'מבצע משולב (כמה קבוצות פריטים)', 'מבצע מדורג (מדרגות כמות)', 'מבצע דרבון (הטבה לקנייה הבאה)'];
+// ערכי המבצע הקיים (טופס העריכה ותשובות /bo/promotions/301) – אסור שיגיעו לדוח
+const TY_VALS = ['7290000000017', '7290000000024', '7290000000099', '4.55', '13.9', '12.4', 'בלומנפלד', '0521234567', 'סודי', 'ספרייט', '2026-11-01'];
+
+test('0.1.30 סוגי המבצע: בחירה אחת לכל סוג רק ב-#promotionTypeId בטופס ההוספה, שדות שהופיעו / השתנו, בורר פריטים; בעריכה – כותרות הטבלה ומבנה המבצע בלי ערכים', async () => {
+  await agLs({ agTy: '1' });
+  try {
+    const r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    assert.equal(r.alarm, false, JSON.stringify(r).slice(0, 3000));
+    const F = r.form, E = r.edit;
+    assert.deepEqual([F.st, F.hash, F.leave, F.before, F.after], ['ok', '#/advanced-promotions/new', 'nav', 3, 3], JSON.stringify(F).slice(0, 2000));
+    assert.deepEqual([F.typeSel.found, F.typeSel.kind, F.typeSel.n, F.typeSel.opts], [true, 'multiselect', 8, AG_TYPES]);
+    assert.equal(F.typeOptsRaw, undefined); assert.equal(F.fRaw, undefined);
+    assert.deepEqual(F.types.map((t) => [t.i, t.label, t.st, t.leave, t.cnt, !!t.alarm]), AG_TYPES.map((l, i) => [i + 1, l.slice(0, 40), 'ok', 'nav', 3, false]), JSON.stringify(F.types).slice(0, 3000));
+    const T = F.types;
+    assert.deepEqual(T[0].added, ['קנה', 'פריטים ב-', 'סוג הנחה', 'המבצע יכול לרדת מספר פעמים באותו חשבון (כפולות)', 'המבצע עובד על כל פריט בנפרד', 'מבצע לפי קבוצות פריטים']);
+    const t1 = Object.fromEntries(T[0].fields.map((f) => [f.lbl, f]));
+    assert.deepEqual([t1['קנה'].kind, t1['קנה'].min, t1['פריטים ב-'].kind, t1['סוג הנחה'].kind, t1['סוג הנחה'].opts, t1['מבצע לפי קבוצות פריטים'].id], ['number', '0.01', 'number', 'multiselect', ['ש"ח הנחה', 'אחוז הנחה', 'ש"ח'], 'is_item_groups_promotion']);
+    assert.ok(t1['סוג מבצע'] && t1['סוג מבצע'].filled === true, 'רשימת הסוג עצמה השתנתה (נבחר ערך)');
+    assert.deepEqual(T[0].removed, []);
+    assert.deepEqual(T[1].added, ['קבל', 'פריטים לקבלה']);
+    assert.deepEqual(T[1].pickers.filter((p) => p.kind === 'table').map((p) => [p.heads, p.btns, p.lbl]), [[['ברקוד', 'שם פריט', 'כמות', 'פעולות'], ['הוסף פריט'], 'פריטים לקבלה']]);
+    assert.ok(T[1].pickers.some((p) => p.kind === 'items' && p.ms && p.ph === 'חיפוש פריט לפי שם או ברקוד'), JSON.stringify(T[1].pickers));
+    assert.deepEqual(T[5].added, ['מספר קבוצות']); assert.equal(T[5].fields.find((f) => f.lbl === 'מספר קבוצות').n, 3);
+    assert.deepEqual(T[7].added, ['טקסט דרבון', 'סף לקנייה הבאה']);
+    // עריכה: אף בחירה; כותרות הטבלה שבטופס וכפתורים מחוץ לשורות; מבנה המבצע – מפתחות וסוגים בלבד
+    assert.deepEqual([E.st, E.leave, E.types, E.dataN], ['ok', 'nav', undefined, 2], JSON.stringify(E).slice(0, 2000));
+    assert.deepEqual(E.data, [{ kind: 'table', heads: ['ברקוד', 'שם פריט', 'מחיר', 'כמות', ''], btns: ['הוסף ברקוד'] }]);
+    const P = E.schema.promo.s.k;
+    assert.deepEqual([E.schema.promo.st, P.id, P.name, P.price, P.is_active, P.discount_type, P.store_ids, P['{n}#'], P['{n}']], [200, 'num', 'str', 'num', 'bool', 'null', { t: 'arr', n: 2, of: 'num' }, 1, 'str']);
+    assert.deepEqual(P.items, { t: 'arr', n: 2, of: { t: 'obj', k: { barcode: 'str', item_name: 'str', price: 'num', qty: 'num' } } });
+    assert.deepEqual(P.prices_by_barcode, { t: 'obj', k: { '{n}#': 1, '{n}': { t: 'obj', k: { price: 'num' } } } }, 'מפתח שהוא ברקוד → {n}');
+    assert.deepEqual(P.customer_group, { t: 'obj', k: { name: 'str', phone: 'str' } });
+    assert.deepEqual(E.schema.barcodes, { st: 200, s: { t: 'arr', n: 2, of: { t: 'obj', k: { barcode: 'str', item_name: 'str', is_main: 'bool' } } }, keys: 3 }, 'גם דרך XHR');
+    const ej = JSON.stringify([E.schema, E.data]);
+    for (const v of TY_VALS.concat(['קוקה', 'משה'])) assert.ok(!ej.includes(v), 'ערך במבנה / בטבלה: ' + v);
+    const txt = JSON.stringify(r);
+    for (const v of TY_VALS) assert.ok(!txt.includes(v), 'ערך בדוח: ' + v);
+    // לחיצות: 8 בחירות, רק בטופס ההוספה, לפי הסדר; בלי בחירה אחרת / הקלדה / שמירה (attHits ריק)
+    const g = await agGet();
+    assert.deepEqual([g.agAddN, g.agEditN, g.agTySel, g.agTyLog, g.agExtra, g.attHits], ['1', '1', '8', '1;2;3;4;5;6;7;8;', null, null], JSON.stringify(g));
+  } finally { await agLs(); }
+});
+
+test('0.1.30 סוגי המבצע: בחירה ששולחת POST → אזעקה, עצירה אחרי הסוג הראשון, יציאה בלי לחיצה, בלי "עריכה"', async () => {
+  await agLs({ agTy: '1', agTyPost: '1' });
+  try {
+    const r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    const F = r.form;
+    assert.deepEqual([r.alarm, F.alarm, F.typesAlarm, F.types.length], [true, true, true, 1], JSON.stringify(F.types));
+    const t = F.types[0];
+    assert.deepEqual([t.st, t.err && t.err.code, t.netAlarm, t.alarm, t.leave, t.cnt], ['net-write', 'net-write', true, true, 'nav', 3], JSON.stringify(t));
+    assert.deepEqual(t.netWrite, [{ m: 'POST', p: '/bo/promotions/draft', st: 404 }]);
+    assert.deepEqual(r.edit, { st: 'stopped' });
+    const g = await agGet();
+    assert.deepEqual([g.agAddN, g.agEditN, g.agTySel, g.attHits], ['1', null, '1', null], JSON.stringify(g));
   } finally { await agLs(); }
 });
 

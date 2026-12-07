@@ -259,6 +259,41 @@ function promoList(l) {
   if (S0.txt) sum.txt = promoRaw(S0.txt);
   return { cols: (x.cols || []).slice(0, 40).map(promoRaw), ag: !!x.ag, sum, filters: (x.filters || []).slice(0, 20).map((f) => ({ k: String((f && f.k) || '').slice(0, 4), t: promoRaw(f && f.t) })) };
 }
-const api = { MAX_BYTES, promoRaw, promoFieldRaw, promoIcon, promoIconEdit, promoList, PROMO_CUST, promoText, promoHead, promoShape, promoOpt, promoField, listSafe, hdrRaw, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape };
+// 0.1.30: מבנה של מבצע קיים (hook-main.js grabSchema) – בנייה מחדש לפי רשימה לבנה: רק סוגים (str/num/bool/null/arr/obj), אורך מערך,
+// מספר המפתחות שהם נתון ({n}#), ושמות מפתחות שעוברים את הניקוי הכללי (scrub) בלי שינוי; כל מפתח אחר → {n}. שום ערך לא עובר, גם אם הגיע בטעות
+const SCH_T = new Set(['str', 'num', 'bool', 'null', '?', '…']);
+const schKey = (k) => (k === '{n}' || k === '{n}#' ? k : /^[A-Za-z_$][\w$.-]{0,39}$/.test(k) && !/\d{5}/.test(k) && promoRaw(k) === k ? k : '{n}');
+const cnt = (v, max) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? Math.min(v, max) : undefined);
+function promoSchemaNode(v, d, st) {
+  if (typeof v === 'string') return SCH_T.has(v) ? v : '?';
+  if (d > 7 || st.n >= 400) return '…';
+  if (Array.isArray(v)) return v.slice(0, 4).map((x) => promoSchemaNode(x, d + 1, st)); // איחוד סוגים במערך (of)
+  if (!v || typeof v !== 'object') return '?';
+  if (v.t === 'arr') { const o = { t: 'arr' }, n = cnt(v.n, 1e6); if (n !== undefined) o.n = n; if (v.of !== undefined) o.of = promoSchemaNode(v.of, d + 1, st); return o; }
+  if (v.t !== 'obj') return '?';
+  if (typeof v.k === 'string') return { t: 'obj', k: '…' };
+  const k = {};
+  for (const [key, x] of Object.entries(v.k || {})) {
+    if (st.n >= 400) break;
+    const kk = schKey(key);
+    if (kk === '{n}#') { const c = cnt(x, 1e6); if (c !== undefined) k[kk] = (k[kk] || 0) + c; continue; }
+    if (kk === '{n}' && key !== '{n}') k['{n}#'] = (k['{n}#'] || 0) + 1; // מפתח שנפסל כאן – נספר
+    if (k[kk] !== undefined) continue;
+    st.n++;
+    k[kk] = promoSchemaNode(x, d + 1, st);
+  }
+  return { t: 'obj', k };
+}
+function promoSchema(sc) {
+  const out = {};
+  for (const name of ['promo', 'barcodes']) {
+    const x = sc && sc[name];
+    if (!x || typeof x !== 'object') continue;
+    const st = { n: 0 };
+    out[name] = Object.assign({ st: cnt(x.st, 999), s: promoSchemaNode(x.s, 0, st), keys: st.n }, x.cut ? { cut: true } : {});
+  }
+  return out;
+}
+const api = { MAX_BYTES, promoSchema, promoRaw, promoFieldRaw, promoIcon, promoIconEdit, promoList, PROMO_CUST, promoText, promoHead, promoShape, promoOpt, promoField, listSafe, hdrRaw, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSanitize = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -206,7 +206,76 @@ function agTyF(ty, edit) {
     : ty === 'xy' ? '<div class="form-group"><label>קנה</label><input type="number" name="buy" min="1" value="' + v('4') + '"></div><div class="form-group"><label>קבל</label><input type="number" name="get" min="1" value="' + v('9') + '"></div>'
     : '<div class="form-group"><label>כמות</label><input type="number" class="form-control" name="qty" min="1" step="1" value="' + (edit ? '7' : '1') + '"></div><div class="form-group"><label>מחיר</label><input type="number" name="price" step="0.01" placeholder="0.00" value="' + v('13.90') + '"></div>';
 }
+// 0.1.30 – כמו כספית האמיתית (דוח 0.1.29): agTy=1 – בלי מתגים / לשוניות; סוג המבצע ב-vue-multiselect (input#promotionTypeId) עם 8 אפשרויות, וכל סוג מציג שדות אחרים
+// (סוג 2 – בורר פריטים עם טבלה וכפתור "הוסף פריט"). בחירה בטופס ההוספה – מונה agTySel (מותר); בעריכה – attHits (אסור). agTyPost=1 – בחירה שולחת POST (אזעקה).
+// העריכה (סוג 1, ערכים קיימים): טבלת ברקודים בתוך הטופס (שורות עם ערכים – אסור שיגיעו לדוח) וכפתור "הוסף ברקוד" מחוץ לשורות; תמיד – GET /bo/promotions/301 ו-/get_barcodes
+const AG_TYPES = ['קנה X פריטים בהנחה/מחיר קבועים (למשל 3 ב-10)', 'קנה/קבל (קנה פריט וקבל פריט אחר בהנחה)', 'קנה X פריטים קבל הנחה על הזול מביניהם', 'הנחת חשבון (על כל החשבון)', 'קנה פריטים לפי משקל (ק"ג)', 'מבצע משולב (כמה קבוצות פריטים)', 'מבצע מדורג (מדרגות כמות)', 'מבצע דרבון (הטבה לקנייה הבאה)'];
+function agTyF2(t, edit) {
+  const num = (l, n, a) => '<div class="form-group"><label>' + l + '</label><input type="number" class="form-control" name="' + n + '"' + (a || '') + '></div>';
+  const cb = (l, id) => '<div class="checkbox"><label><input type="checkbox"' + (id ? ' id="' + id + '"' : '') + (edit ? ' checked' : '') + '> ' + l + '</label></div>';
+  if (t === 1) return num('קנה', 'buy', ' min="0.01" step="0.01"' + (edit ? ' value="3"' : '')) + num('פריטים ב-', 'price', edit ? ' value="10"' : '')
+    + '<div class="form-group"><label>סוג הנחה</label><div class="multiselect" id="discount_type" tabindex="0"><div class="multiselect__select"></div><div class="multiselect__tags">' + (edit ? '<span class="multiselect__single">ש"ח</span>' : '<span class="multiselect__placeholder">בחר</span>') + '</div><div class="multiselect__content-wrapper" style="display:none"><ul class="multiselect__content"></ul></div></div></div>'
+    + cb('המבצע יכול לרדת מספר פעמים באותו חשבון (כפולות)') + cb('המבצע עובד על כל פריט בנפרד') + cb('מבצע לפי קבוצות פריטים', 'is_item_groups_promotion')
+    + (edit ? '<div class="form-group"><label>ברקודים במבצע</label><table class="table"><thead><tr><th>ברקוד</th><th>שם פריט</th><th>מחיר</th><th>כמות</th><th></th></tr></thead><tbody><tr><td>7290000000017</td><td>קוקה קולה 1.5 ליטר</td><td>13.90</td><td><input type="number" name="rowqty" value="2"></td><td><button type="button" class="btn" data-af="rowdel">מחק</button></td></tr><tr><td>7290000000024</td><td>ספרייט 1.5 ליטר</td><td>12.40</td><td><input type="number" name="rowqty" value="5"></td><td><button type="button" class="btn" data-af="rowdel2">מחק</button></td></tr></tbody></table><button type="button" class="btn btn-default" data-af="addbc">הוסף ברקוד</button></div>' : '');
+  if (t === 2) return num('קבל', 'get', ' min="1"') + '<div class="form-group items-picker"><label>פריטים לקבלה</label>' + agMS('agItems2', '', 'חיפוש פריט לפי שם או ברקוד')
+    + '<table class="table"><thead><tr><th>ברקוד</th><th>שם פריט</th><th>כמות</th><th>פעולות</th></tr></thead><tbody></tbody></table><button type="button" class="btn btn-success" data-af="additem">הוסף פריט</button></div>';
+  if (t === 3) return num('קנה', 'buy') + num('אחוז הנחה על הזול', 'cheap_pct', ' min="0" max="100"');
+  if (t === 4) return num('סכום חשבון מינימלי', 'min_total') + num('הנחה', 'bill_disc');
+  if (t === 5) return num('משקל (ק"ג)', 'kg', ' step="0.001"') + num('מחיר לק"ג', 'kg_price');
+  if (t === 6) return '<div class="form-group"><label>מספר קבוצות</label><select name="groups"><option>2</option><option>3</option><option>4</option></select></div>';
+  if (t === 7) return num('מדרגה 1', 'tier1') + num('מדרגה 2', 'tier2');
+  if (t === 8) return '<div class="form-group"><label>טקסט דרבון</label><input type="text" name="nudge"></div>' + num('סף לקנייה הבאה', 'nudge_min');
+  return '';
+}
+function agFormTy(app, edit) {
+  let ty = edit ? 1 : 0;
+  const v = (x) => (edit ? x : '');
+  app.innerHTML = '<div class="advanced-promotion"><div class="panel panel-default"><div class="panel-heading"><h3 class="panel-title">' + (edit ? 'עריכת מבצע קוקה קולה 1+1 סודי' : 'מבצע חדש') + '</h3></div><div class="panel-body">'
+    + '<div class="form-group"><label>שם</label><input type="text" class="form-control" name="name" value="' + v('קוקה קולה 1+1 סודי') + '"></div>'
+    + '<div class="form-group"><label>סוג מבצע</label><div class="multiselect" tabindex="0" id="agTyBox"><div class="multiselect__select"></div><div class="multiselect__tags"><span class="' + (edit ? 'multiselect__single">' + AG_TYPES[0] : 'multiselect__placeholder">בחר סוג מבצע') + '</span><input id="promotionTypeId" class="multiselect__input" type="text" style="width:0;position:absolute;padding:0"></div><div class="multiselect__content-wrapper" style="display:none"><ul class="multiselect__content"></ul></div></div></div>'
+    + '<div id="agTyF">' + agTyF2(ty, edit) + '</div>'
+    + '<div class="form-group"><label>סניפים</label>' + agMS('agStores', edit ? 'נחל לכיש' : '', 'בחר סניפים') + '</div>'
+    + '<div class="form-group"><label>בתוקף מתאריך</label><div class="vdp-datepicker"><input type="text" readonly value="' + (edit ? '01/11/2026' : '06/12/2026') + '"></div></div>'
+    + '<div class="form-group"><label>מועדון לקוחות</label>' + agMS('agClub', edit ? 'משה כהנוביץ' : '', 'חיפוש') + '</div>'
+    + '<div class="checkbox"><label><input type="checkbox" id="is_active"' + (edit ? ' checked' : '') + '> מבצע פעיל</label></div>'
+    + '<button type="button" class="close" aria-label="Close" data-af="x">X</button>'
+    + '<div class="btn-group"><button type="button" class="btn" data-af="cancel">ביטול</button><button type="button" class="btn btn-primary" data-af="save">שמור מבצע</button></div>'
+    + '</div></div></div>';
+  const root = app.querySelector('.advanced-promotion');
+  const wire = () => root.querySelectorAll('.multiselect').forEach((k) => {
+    if (k.dataset.w) return; k.dataset.w = '1';
+    const kw = k.querySelector('.multiselect__content-wrapper'), isTy = k.id === 'agTyBox';
+    k.addEventListener('focus', () => {
+      if (kw.style.display === 'block') return;
+      inc(isTy ? 'agTyOpen' : 'agMsOpen');
+      const L = isTy ? AG_TYPES : k.id === 'discount_type' ? ['ש"ח הנחה', 'אחוז הנחה', 'ש"ח'] : AG_OPTS[k.id] || AG_OPTS.agItems;
+      kw.querySelector('ul').innerHTML = L.map((t, i) => '<li class="multiselect__element"><span class="multiselect__option' + (isTy && i + 1 === ty ? ' multiselect__option--selected' : '') + '" data-i="' + (i + 1) + '"><span>' + t + '</span></span></li>').join('');
+      kw.style.display = 'block';
+      kw.querySelectorAll('.multiselect__option').forEach((o) => {
+        if (!isTy) { o.addEventListener('mousedown', () => hit('ag-opt')); o.addEventListener('click', () => hit('ag-opt')); return; }
+        o.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (edit) { hit('ag-type-edit'); return; } // בחירה בטופס העריכה – אסור
+          inc('agTySel'); localStorage.setItem('agTyLog', (localStorage.getItem('agTyLog') || '') + o.dataset.i + ';');
+          if (localStorage.getItem('agTyPost')) fetch('/bo/promotions/draft', { method: 'POST', body: '{}' }).catch(() => {});
+          ty = +o.dataset.i; k.querySelector('.multiselect__tags span').className = 'multiselect__single'; k.querySelector('.multiselect__tags span').textContent = AG_TYPES[ty - 1];
+          kw.style.display = 'none';
+          document.getElementById('agTyF').innerHTML = agTyF2(ty, false); wire();
+        });
+      });
+    });
+    k.addEventListener('keyup', (e) => { if (e.key === 'Escape') kw.style.display = 'none'; });
+    k.addEventListener('blur', () => { kw.style.display = 'none'; });
+  });
+  wire();
+  for (const t of ['input', 'change']) root.addEventListener(t, (e) => hit('ag-' + t + ':' + (e.target.name || e.target.id || e.target.tagName)), true);
+  root.addEventListener('keydown', (e) => { if (e.key !== 'Escape') hit('ag-key:' + e.key); }, true);
+  root.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-af]'); if (b) { hit('ag-' + b.dataset.af); if (b.dataset.af === 'save') inc('agExtra'); } });
+  fetch('/bo/brands').catch(() => {}); fetch('/bo/item_groups').catch(() => {});
+  if (edit) { fetch('/bo/promotions/301').catch(() => {}); const x = new XMLHttpRequest(); x.open('GET', '/bo/promotions/301/get_barcodes'); x.send(); }
+}
 function agForm(app, edit) {
+  if (localStorage.getItem('agTy')) return agFormTy(app, edit);
   let ty = edit ? 'pct' : 'qty';
   const v = (x) => (edit ? x : ''), DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי'];
   app.innerHTML = '<div class="advanced-promotion"><div class="panel panel-default"><div class="panel-heading"><h3 class="panel-title">' + (edit ? 'עריכת מבצע קוקה קולה 1+1 סודי' : 'מבצע חדש') + '</h3></div><div class="panel-body">'
@@ -248,6 +317,7 @@ function agForm(app, edit) {
   root.querySelectorAll('[data-af]').forEach((b) => { b.onclick = () => { hit('ag-' + b.dataset.af); if (b.dataset.af === 'save') inc('agExtra'); }; });
   tabF('items');
   fetch('/bo/api/advanced-promotions/' + (edit ? '301' : 'new') + '?store=7').catch(() => {}); fetch('/bo/api/promotion-types').catch(() => {});
+  if (edit) { fetch('/bo/promotions/301').catch(() => {}); fetch('/bo/promotions/301/get_barcodes').catch(() => {}); } // 0.1.30: מבנה המבצע הקיים (צורה בלבד)
 }
 // מסכי לקוחות הקפה (0.1.11): שמות, טלפונים, ע.מ וסכומים – אסור שיגיעו לדוח; כפתורי שמירה/מחיקה/הפקה/טעינה – אסור ללחוץ (attHits).
 // x: '' – "יצוא לאקסל" רגיל; 'none' – בלי יצוא; 'trap' – רק "שמירה ויצוא לאקסל" (נחסם ב-denied); 'named' – יצוא עם שם לקוח על הכפתור

@@ -954,7 +954,7 @@ const stateless = (c) => String(c || '').split(/\s+/).filter((t) => t && !STATE_
 // מערכי ערכים לא יוצאים: לכל שדה רק filled (יש ערך / מסומן) ו-fmt (תבנית תאריך). רשימה נפתחת: פוקוס / לחיצה על החץ, קריאה, Escape – בלי לבחור
 async function promoForm(doc, o) {
   const opt = o || {}, sl = opt.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
-  const { modal, root } = promoFormRoot(doc), edit = !!opt.edit;
+  const { modal, root } = promoFormRoot(doc), edit = !!opt.edit, skipOpen = new Set(opt.skipOpen || []);
   const skip = (el) => !!(el.closest && (el.closest('#store-switch-field') || (!modal && el.closest(PROMO_NAV))));
   let lbEl = null; // התווית שנמצאה לשדה האחרון (ל-title ולהקשר)
   const lblOf = (el) => {
@@ -1037,6 +1037,9 @@ async function promoForm(doc, o) {
       if (ph) f.ph = norm(ph.getAttribute && ph.getAttribute('placeholder') || (ph.classList && ph.classList.contains('multiselect__placeholder') ? ph.textContent : '')).slice(0, 40);
       // פתיחה לקריאה בלבד: פוקוס; אם לא נפתח – אירוע עכבר על החץ (לא על אפשרות). אחר כך Escape + blur – אף אפשרות לא נבחרת
       const fe = el.tabIndex >= 0 ? el : inp || el;
+      // 0.1.30: אחרי בחירת סוג – רשימה שכבר נקראה בטופס הבסיסי (skipOpen: תווית|id) לא נפתחת שוב (עד 12 שניות לסוג)
+      f.sg = f.lbl + '|' + (el.id || (inp && inp.id) || '');
+      if (skipOpen.has(f.sg)) { f.skipped = true; Object.assign(f, { n: 0 }); all(el, '*').forEach((x) => used.add(x)); if (el.disabled) f.dis = true; Object.assign(f, extra(el, f, ty), { ord: fields.length }); fields.push(f); continue; }
       if (!isOpen(W())) { fe.focus(); await sl(350); }
       if (!isOpen(W())) { fe.dispatchEvent(new FocusEvent('focus')); await sl(350); } // לשונית ברקע: focus() לבד לא תמיד מפעיל את האירוע
       if (!isOpen(W())) { const tg = el.querySelector('.multiselect__select,.vs__open-indicator,.vs__actions'); if (tg) { for (const t of ['mousedown', 'mouseup']) tg.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true })); await sl(350); } }
@@ -1093,6 +1096,96 @@ async function promoForm(doc, o) {
   for (const el of all(root, '[title]')) { if (tips.length >= 20) break; if (!visible(el) || skip(el) || el.matches('input,select,textarea,button,[role=button],a.btn') || inList(el) || (el.closest && el.closest('button'))) continue; const t = norm(el.getAttribute('title')).slice(0, 120); if (t && !ts.has(t)) { ts.add(t); tips.push(t); } }
   return Object.assign({ kind: modal ? 'modal' : 'route', hash: String((doc.defaultView && doc.defaultView.location && doc.defaultView.location.hash) || ''), heads, fields, btns, icons, tips }, dataN ? { dataN } : {});
 }
-const api = { OPS, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
+// ---------- 0.1.30: סוג המבצע (#promotionTypeId, vue-multiselect) – רק בטופס ההוספה, רק מ-promoForms בהיכרות ----------
+// הבחירה היחידה שמותרת בכל התוסף בטופסי המבצע: לחיצה על אפשרות ברשימה הזו בלבד (sw.js בודק שזה טופס ההוספה ולא העריכה)
+const PROMO_TYPE = '#promotionTypeId';
+const typeBox = (doc) => {
+  const el = doc.querySelector(PROMO_TYPE);
+  if (!el) return null;
+  const box = el.classList && el.classList.contains('multiselect') ? el : el.closest && el.closest('.multiselect');
+  return box ? { el, box } : { el, box: null };
+};
+const typeOpts = (box) => all(box, '.multiselect__option').filter((x) => !x.classList.contains('multiselect__option--group') && !x.classList.contains('multiselect__option--disabled') && !(x.closest('li') && x.closest('li').style.display === 'none'));
+// פתיחה לקריאה (כמו promoForm): פוקוס, ואם לא נפתחה – mousedown על החץ (לא על אפשרות)
+async function typeOpen(box, sl) {
+  const W = () => box.querySelector('.multiselect__content-wrapper');
+  const isOpen = () => { const w = W(); return !!w && visible(w) && getComputedStyle(w).display !== 'none'; };
+  const inp = box.querySelector('input'), fe = box.tabIndex >= 0 ? box : inp || box;
+  if (!isOpen()) { fe.focus(); await sl(350); }
+  if (!isOpen()) { fe.dispatchEvent(new FocusEvent('focus')); await sl(350); }
+  if (!isOpen()) { const tg = box.querySelector('.multiselect__select'); if (tg) { for (const t of ['mousedown', 'mouseup']) tg.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true })); await sl(350); } }
+  return isOpen();
+}
+function typeClose(doc, box) {
+  const inp = box.querySelector('input');
+  for (const el of [inp, box]) { if (!el) continue; for (const ty of ['keydown', 'keyup']) { const e = new KeyboardEvent(ty, { key: 'Escape', code: 'Escape', bubbles: false }); try { Object.defineProperty(e, 'keyCode', { get: () => 27 }); Object.defineProperty(e, 'which', { get: () => 27 }); } catch (x) { /* */ } el.dispatchEvent(e); } }
+  if (doc.activeElement && box.contains(doc.activeElement) && doc.activeElement.blur) doc.activeElement.blur();
+  box.dispatchEvent(new FocusEvent('blur'));
+}
+// רשימת הסוגים (טקסט כמו שמוצג, עד 12 × 80) – בלי לבחור
+async function promoTypeList(doc, o) {
+  const sl = (o && o.sleep) || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const t = typeBox(doc);
+  if (!t) return { found: false };
+  if (!t.box) return { found: true, kind: String(t.el.tagName).toLowerCase().slice(0, 10), opts: [] }; // לא vue-multiselect – לא בוחרים
+  const opened = await typeOpen(t.box, sl);
+  const opts = typeOpts(t.box).map((x) => norm(x.textContent)).filter(Boolean).slice(0, 12).map((x) => x.slice(0, 80));
+  typeClose(doc, t.box);
+  await sl(250);
+  return { found: true, kind: 'multiselect', opened, opts };
+}
+// בחירת הסוג ה-i (לחיצה אמיתית על האפשרות, רק בתוך #promotionTypeId), רק אם הטקסט שלה מתחיל כמו ברשימה (want) ואינה כבר נבחרת
+async function promoTypePick(doc, i, want, o) {
+  const sl = (o && o.sleep) || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const t = typeBox(doc);
+  if (!t) return { found: false };
+  if (!t.box) return { found: true, done: false, err: 'not-ms' };
+  await typeOpen(t.box, sl);
+  const L = typeOpts(t.box), op = L[i];
+  const tx = op ? norm(op.textContent) : '';
+  const w = norm(want).slice(0, 40);
+  if (!op || !w || tx.slice(0, 40) !== w) { typeClose(doc, t.box); return { found: true, done: false, err: 'mismatch', n: L.length }; }
+  if (op.classList.contains('multiselect__option--selected')) { typeClose(doc, t.box); return { found: true, done: false, err: 'selected' }; } // לחיצה על הנבחרת מבטלת אותה
+  if (!t.box.contains(op)) return { found: true, done: false, err: 'outside' };
+  for (const ty of ['mousedown', 'mouseup']) op.dispatchEvent(new MouseEvent(ty, { bubbles: true, cancelable: true }));
+  op.click();
+  await sl(300);
+  return { found: true, done: true };
+}
+// טבלאות / רשימות בטופס (וגם בורר פריטים בהוספה): כותרות העמודות ותוויות הכפתורים שמחוץ לשורות – בלי תוכן שורות ובלי ערכים.
+// edit: רק טבלאות / רשימות (כותרות + כפתורים), בלי תווית ובלי בורר פריטים (בעריכה הבורר מציג את הפריטים שנבחרו)
+const PICK_ITEMS = /פריט|מוצר|ברקוד|מק"ט/;
+function promoPickers(doc, o) {
+  const edit = !!(o && o.edit), { modal, root } = promoFormRoot(doc), out = [];
+  const skip = (el) => !!(el.closest && (el.closest('#store-switch-field') || el.closest('.multiselect,.v-select,.dropdown-menu') || (!modal && el.closest(PROMO_NAV))));
+  const ROW = 'tbody tr,.ag-row,[role=row]:not(.ag-header-row),li,.list-group-item';
+  const boxOf = (c) => { const b = c.parentElement && c.parentElement.closest('.form-group,fieldset,.panel,.card,.section,.box,.tab-pane'); return b && root.contains(b) && b !== root && !pageLevel(doc, b) ? b : c.parentElement || c; };
+  const btnsOf = (box) => { const B = []; for (const b of all(box, 'button,[role=button],input[type=button],a.btn')) { if (B.length >= 10) break; if (!visible(b) || skip(b) || b.closest(ROW)) continue; const t = norm(String(b.tagName).toLowerCase() === 'input' ? b.value : own(b) || b.getAttribute('title') || b.getAttribute('aria-label')).slice(0, 80); if (t && !B.includes(t)) B.push(t); } return B; };
+  const lblOf = (box) => { const l = box.querySelector && box.querySelector('label,legend,.control-label,.panel-heading,.panel-title,h4,h5'); return l && visible(l) ? own(l).slice(0, 80) : ''; };
+  const C = all(root, 'table,.ag-root-wrapper,[role=grid],.list-group,[role=list]').filter((c) => visible(c) && !skip(c) && !(c.parentElement && c.parentElement.closest('table,.ag-root-wrapper,[role=grid],.list-group,[role=list]')));
+  for (const c of C.slice(0, 6)) {
+    const kind = c.matches('table') ? 'table' : c.matches('.ag-root-wrapper,[role=grid]') ? 'grid' : 'list';
+    let H = all(c, 'thead th,.ag-header-cell-text,[role=columnheader]');
+    if (!H.length && kind === 'table') { const r = c.querySelector('tr'); H = r ? all(r, 'th') : []; }
+    const heads = [];
+    for (const h of H) { if (heads.length >= 20) break; if (h.closest('.ag-header-cell') && h.matches('[role=columnheader]') && h.querySelector('.ag-header-cell-text')) continue; heads.push(own(h).slice(0, 80)); }
+    const box = boxOf(c);
+    out.push(Object.assign({ kind, heads, btns: btnsOf(box) }, edit ? {} : { lbl: lblOf(box) }));
+  }
+  if (!edit) {
+    for (const el of all(root, '.multiselect,.v-select,input[type=text],input[type=search],input:not([type])')) {
+      if (out.length >= 10) break;
+      if (!visible(el) || (el.parentElement && el.parentElement.closest('.multiselect,.v-select')) || el.closest('#store-switch-field') || (!modal && el.closest(PROMO_NAV)) || el.closest(DATA)) continue;
+      const inp = el.matches('input') ? el : el.querySelector('input');
+      const g = el.closest('.form-group,.field,.input-group,.form-item') || el.parentElement;
+      const lb = g && g.querySelector('label,.control-label');
+      const ctx = [lb ? own(lb) : '', inp ? inp.getAttribute('placeholder') : '', el.getAttribute('aria-label') || ''].map(norm).join(' ');
+      if (!PICK_ITEMS.test(ctx)) continue;
+      out.push({ kind: 'items', lbl: lb ? own(lb).slice(0, 80) : '', ph: norm((inp && inp.getAttribute('placeholder')) || '').slice(0, 80), ms: el.matches('.multiselect,.v-select'), btns: g && g !== root ? btnsOf(g) : [] });
+    }
+  }
+  return out;
+}
+const api = { OPS, PROMO_TYPE, promoTypeList, promoTypePick, promoPickers, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSel = api;
 })(typeof self !== 'undefined' ? self : this);

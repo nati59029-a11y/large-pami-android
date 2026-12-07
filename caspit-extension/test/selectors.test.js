@@ -166,7 +166,7 @@ test('selectors.json: דפי ההיכרות – זרימות קיימות; עו�
   assert.ok(F.find((x) => x.op === 'waitFor' && JSON.stringify(x.t).includes('הוספת כניסה ויציאה')).stop);
   // פרטיות: לא מחכים על הכותרת עם שם העובד
   assert.ok(!JSON.stringify(F).includes('דוח שעות עובד'));
-  assert.equal(SEL.v, 13); // 0.1.21: hkSnap; 0.1.24: importUpd; 0.1.28: טופסי המבצע (promos form); 0.1.29: פרטי טופסי המבצע
+  assert.equal(SEL.v, 14); // 0.1.21: hkSnap; 0.1.24: importUpd; 0.1.28: טופסי המבצע (promos form); 0.1.29: פרטי טופסי המבצע; 0.1.30: סוגי המבצע ומבנה המבצע הקיים
 });
 
 test('selectors.json v9 (0.1.14): זרימות השעות – רק קריאה; לא לוחצים "עריכה" / "עובד חדש" / "הוספת כניסה ויציאה" / "הצג רק מנהלים" / יצוא של הרשימה', () => {
@@ -761,4 +761,33 @@ test('תיקון בודק 0.1.29 (ליקויים 8–9, הערות 3–4): בט�
   assert.equal(a.fields[0].help, 'ערך סודי בעזרה'); assert.ok(a.fields[0].title);
   assert.ok(!JSON.stringify(a).includes(names[1]), 'גם בהוספה – לא מתוך טבלה / רשימה');
   assert.deepEqual(await page.evaluate(() => ev), []);
+});
+
+test('0.1.30 סוג המבצע (#promotionTypeId): רשימה בלי בחירה; בחירה רק באפשרות של הרשימה הזו, רק כשהטקסט תואם ולא נבחרת כבר; טבלאות בטופס – כותרות וכפתורים מחוץ לשורות', async () => {
+  const ms = (id, inpId, L, sel) => '<div class="multiselect" tabindex="0" id="' + id + '"><div class="multiselect__select"></div><div class="multiselect__tags"><input id="' + inpId + '" class="multiselect__input" type="text"></div><div class="multiselect__content-wrapper" style="display:none"><ul class="multiselect__content">'
+    + L.map((t, i) => '<li class="multiselect__element"><span class="multiselect__option' + (i === sel ? ' multiselect__option--selected' : '') + '" id="' + id + '-o' + i + '"><span>' + t + '</span></span></li>').join('') + '</ul></div></div>';
+  await H29('<div id="app"><div class="panel"><div class="panel-body"><div class="form-group"><label>סוג מבצע</label>' + ms('ty', 'promotionTypeId', ['קנה X פריטים', 'קנה/קבל', 'הנחת חשבון'], 2) + '</div>'
+    + '<div class="form-group"><label>סוג הנחה</label>' + ms('dt', 'discount_type', ['ש"ח הנחה', 'אחוז הנחה']) + '</div>'
+    + '<div class="form-group"><label>ברקודים</label><table class="table"><thead><tr><th>ברקוד</th><th>שם פריט</th></tr></thead><tbody><tr><td>7290000000017</td><td>קוקה קולה</td><td><button type="button" id="rd">מחק</button></td></tr></tbody></table><button type="button" id="ab">הוסף ברקוד</button></div>'
+    + '<div class="form-group"><label>פריטים</label><input type="text" placeholder="חיפוש פריט"></div></div></div></div>'
+    + '<script>document.querySelectorAll(".multiselect").forEach((k)=>{const w=k.querySelector(".multiselect__content-wrapper");k.addEventListener("focus",()=>{w.style.display="block"});k.addEventListener("keyup",(e)=>{if(e.key==="Escape")w.style.display="none"});k.addEventListener("blur",()=>{w.style.display="none"})});</script>');
+  const L = await page.evaluate(() => CxSel.promoTypeList(document));
+  assert.deepEqual([L.found, L.kind, L.opened, L.opts], [true, 'multiselect', true, ['קנה X פריטים', 'קנה/קבל', 'הנחת חשבון']]);
+  assert.deepEqual(await page.evaluate(() => ev), [], 'רשימה – בלי לחיצה');
+  let r = await page.evaluate(() => CxSel.promoTypePick(document, 0, 'קנה/קבל'));
+  assert.deepEqual([r.done, r.err], [false, 'mismatch']);
+  r = await page.evaluate(() => CxSel.promoTypePick(document, 2, 'הנחת חשבון'));
+  assert.deepEqual([r.done, r.err], [false, 'selected'], 'האפשרות הנבחרת – לא לוחצים (לחיצה מבטלת)');
+  assert.deepEqual(await page.evaluate(() => ev), []);
+  r = await page.evaluate(() => CxSel.promoTypePick(document, 1, 'קנה/קבל'));
+  assert.equal(r.done, true);
+  assert.deepEqual(await page.evaluate(() => ev), ['ty-o1'], 'לחיצה אחת – רק על האפשרות של #promotionTypeId');
+  const P = await page.evaluate(() => CxSel.promoPickers(document, { edit: true }));
+  assert.deepEqual(P, [{ kind: 'table', heads: ['ברקוד', 'שם פריט'], btns: ['הוסף ברקוד'] }], 'בעריכה: כותרות וכפתורים מחוץ לשורות, בלי תווית / בורר פריטים');
+  const A = await page.evaluate(() => CxSel.promoPickers(document, {}));
+  assert.deepEqual(A.map((p) => [p.kind, p.lbl]), [['table', 'ברקודים'], ['items', 'פריטים']]);
+  assert.ok(!JSON.stringify(P.concat(A)).includes('7290000000017') && !JSON.stringify(A).includes('קוקה'), 'בלי תוכן שורות');
+  await H29('<div id="app"><select id="promotionTypeId"><option>א</option></select></div>');
+  r = await page.evaluate(() => CxSel.promoTypePick(document, 0, 'א'));
+  assert.deepEqual([r.done, r.err], [false, 'not-ms'], 'select רגיל – לא בוחרים');
 });
