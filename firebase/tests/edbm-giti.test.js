@@ -1,0 +1,322 @@
+'use strict';
+// דף אכיל, שלב ד' (7.12.2026) – "גיטי המזכירה AI": functions/edb-mail.js מול אמולטור Firestore + Storage (אותה מסגרת כמו edbm-mail.test.js), חלק מ-test:multibiz.
+// הכול עם המתג edbc/_cfg.on דלוק בעסק A (עסק שאינו לארג' פעמי – חתימה כללית, בלי שורת איסוף, אלא אם נקבע בהגדרות). המתג כבוי – edbm-mail.test.js (כמו קודם).
+// Google מוחלפת בשרת דמה (google-mock.js), Gemini – בשרת דמה (gemini-mock.js) או בפונקציה מדומה (o.ai). אין שום פנייה החוצה.
+// הפונקציות רצות בתוך תהליך הבדיקה (כמו secretary-google.test.js): mailHook → saveMail → offer (בלי תור: SEC_EDBM_TEST_NOQUEUE) → work.
+process.env.FUNCTIONS_EMULATOR = 'true';
+process.env.GOOGLE_API_BASE = 'http://127.0.0.1:9794';
+process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.invalid';
+process.env.GOOGLE_OAUTH_REDIRECT = 'http://127.0.0.1:5001/demo-largpeami/us-central1/secOAuthCb';
+process.env.GOOGLE_CLIENT_SECRET = 'DUMMY-GOOGLE-CLIENT-SECRET-41ac';
+process.env.SEC_GOOGLE_KEY = Buffer.from('test-only-sec-google-key-32bytes').toString('base64');
+process.env.GEMINI_API_BASE = 'http://127.0.0.1:9799';
+process.env.GEMINI_API_KEY = 'dummy-gemini-key-for-emulator';
+process.env.SEC_EDBM_TEST_NOQUEUE = '1';
+process.env.SEC_INV_TEST_NOQUEUE = '1';
+
+const { describe, it, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const H = require('./helpers');
+const GM = require('./gemini-mock');
+const GO = require('./google-mock');
+
+const A = 'biz-ea', B = 'biz-eb';
+const M1 = 'e_m1', E1 = 'e_e1', MB = 'e_mb';
+const BOX_A = 'office@ea-biz.example', BOX_B = 'office@eb-biz.example';
+const BUCKET = H.PROJECT_ID + '.appspot.com';
+const DAY = 864e5;
+
+let env, CORE, EMC, EM, T;
+const prep = (fn) => env.withSecurityRulesDisabled((c) => fn(c.firestore()));
+async function get(p) { let v = null; await prep(async (d) => { const s = await d.doc(p).get(); v = s.exists ? s.data() : null; }); return v; }
+async function coll(p) { let v = []; await prep(async (d) => { v = (await d.collection(p).get()).docs.map((x) => Object.assign({ id: x.id }, x.data())); }); return v; }
+async function put(p, data) { const c = Object.assign({}, data); delete c.id; await prep((d) => d.doc(p).set(c)); }
+const store = () => require(require.resolve('firebase-admin/storage', { paths: [path.join(H.ROOT, 'functions')] })).getStorage().bucket(BUCKET);
+const fileOf = async (p) => { try { return (await store().file(p).download())[0]; } catch (e) { return null; } };
+const req = (uid, data) => ({ auth: uid ? { uid, token: { email: uid + '@x.invalid' } } : undefined, data: data || {} });
+async function call(fn, uid, data) { try { return { ok: true, r: await CORE.call[fn](req(uid, data)) }; } catch (e) { return { ok: false, code: e.code, reason: e.details && e.details.reason, msg: e.message }; } }
+function fakeRes() { return { code: 0, headers: {}, body: '', headersSent: false, status(c) { this.code = c; return this; }, set(h) { Object.assign(this.headers, h); return this; }, send(b) { this.body = b; this.headersSent = true; return this; } }; }
+async function connect(uid, email) {
+  const r = await call('secGoogle', uid, { op: 'connect', kind: 'mail' });
+  assert.ok(r.ok, 'connect: ' + (r.reason || r.msg));
+  const u = new URL(r.r.url);
+  const code = GO.code({ challenge: u.searchParams.get('code_challenge'), scope: u.searchParams.get('scope'), email });
+  const res = fakeRes();
+  await CORE.handleCb({ method: 'GET', query: { state: u.searchParams.get('state'), code }, originalUrl: '/secOAuthCb' }, res);
+  const tok = (/name="tok" value="([A-Za-z0-9_-]{43})"/.exec(res.body || '') || [])[1];
+  assert.ok(tok, 'דף האישור');
+  await CORE.handleCb({ method: 'POST', body: { tok, ok: '1' }, originalUrl: '/secOAuthCb' }, fakeRes());
+}
+
+// ---------- קבצים לדוגמה ----------
+let SEQ = 0;
+const jpg = (n) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), Buffer.from('JFIF\0\x01\x01\0\0\x01\0\x01\0\0', 'latin1'), Buffer.from([0xff, 0xfe, 0x00, 0x0a]), Buffer.from(('c' + (++SEQ)).padEnd(8, '.'), 'latin1'), Buffer.from([0xff, 0xc0, 0x00, 0x11, 0x08, 0x03, 0x84, 0x04, 0xb0, 3]), Buffer.alloc(n || 30000, 7)]); // 1200×900
+const png = () => { const b = Buffer.alloc(40000, 3); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b); b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'latin1'); b.writeUInt32BE(800, 16); b.writeUInt32BE(600, 20); b.write('uniq' + (++SEQ), 30, 'latin1'); return b; };
+const pdf = (extra) => Buffer.from('%PDF-1.4\n1 0 obj<</Type /Catalog /Pages 2 0 R>>endobj\n2 0 obj<</Type /Pages /Count 1>>endobj\n3 0 obj<</Type /Page /Parent 2 0 R>>endobj\n' + (extra || '') + '%uniq ' + (++SEQ) + '\ntrailer<<>>\n%%EOF', 'latin1');
+const F = (name, data, mime) => ({ name, data, mime: mime || (name.endsWith('.pdf') ? 'application/pdf' : name.endsWith('.png') ? 'image/png' : 'image/jpeg') });
+// "המזכירה" המדומה: fit לפי הסדר; רושמת את הבקשה
+let AIQ = [];
+const ai = (fit) => async (o) => { AIQ.push(o); return { text: JSON.stringify({ files: fit.map((v, i) => ({ i, fit: v })), why: 'בדיקה' }), usage: { in: 100, out: 20 } }; };
+const aiFail = async () => { throw Object.assign(new Error('boom'), { code: 'unavailable' }); };
+
+async function seed(o) {
+  const opt = o || {};
+  await env.clearFirestore();
+  GO.reset(); GM.reset(); AIQ = [];
+  const ver = require('../functions/secretary.js')._core.CONSENT_VER;
+  await prep(async (d) => {
+    const b = d.batch();
+    for (const biz of [A, B]) b.set(d.doc('b/' + biz), { name: biz, status: 'active', dataRoot: 'b', schemaVersion: 1, createdAt: 1, createdBy: 'x', features: { tasks: true, secretary: true } });
+    b.set(d.doc(`b/${A}/admins/${M1}`), { email: 'm1@ea-owner.example' });
+    b.set(d.doc(`b/${A}/staff/${E1}`), { name: 'דנה', role: 'employee', active: true, perms: { edb: true } });
+    b.set(d.doc(`b/${B}/admins/${MB}`), { email: 'mb@eb-owner.example' });
+    for (const [u, biz, role] of [[M1, A, 'admin'], [E1, A, 'worker'], [MB, B, 'admin']]) b.set(d.doc('users/' + u), { bizId: biz, role, active: true, bizStatus: 'active', email: u + '@x.invalid', createdAt: 1 });
+    b.set(d.doc(`b/${A}/sec_cfg/main`), { mode: 'all', mainUid: '', emp: true, pay: {}, mgr: { [M1]: { cv: ver, ca: 1, nm: 'רותי', ad: 'f' } } });
+    b.set(d.doc(`b/${B}/sec_cfg/main`), { mode: 'all', mainUid: '', emp: true, pay: {}, mgr: { [MB]: { cv: ver, ca: 1 } } });
+    for (const biz of [A, B]) { b.set(d.doc(`b/${biz}/sec_cfg/mail_auto`), { on: false, init: 1 }); b.set(d.doc(`b/${biz}/sec_cfg/mail_rep`), { cap: 0 }); }
+    if (!opt.noStation) b.set(d.doc(`b/${A}/edbs/main`), { by: E1, at: Date.now(), on: true, pr: 'EPSON L130', hp: true });
+    await b.commit();
+  });
+  await connect(M1, BOX_A);
+}
+const inA = async () => (await coll(`b/${A}/sec_in`)).filter((x) => x.ch === 'mail');
+const edbmA = () => coll(`b/${A}/edbm`);
+const work = (id, o) => EMC.work(A, id, Object.assign({ bucket: BUCKET }, o || {}));
+const inBiz = async (biz, fn) => { const b = await T.loadBiz(biz); return T.runInBiz({ bizId: biz, prefix: T.bizPrefix(b), biz: b }, () => fn(T.tdb())); };
+// מייל אחד: קליטה (Gmail push) ואז העובד
+async function mailAndWork(m, o) {
+  GO.addMail(BOX_A, m);
+  const h = await CORE.mailHook(GO.note(BOX_A));
+  assert.equal(h.saved, 1, JSON.stringify(h));
+  const x = (await inA()).sort((p, q) => q.rt - p.rt)[0];
+  const r = x.edb === 'q' ? await work(x.id, o) : null;
+  return { x, r, in: (await inA()).find((y) => y.id === x.id) };
+}
+
+before(async () => {
+  env = await H.getEnv(); await GM.start(); await GO.start();
+  require('../functions/index.js');
+  CORE = require('../functions/secretary-google.js')._core; EMC = require('../functions/edb-mail.js')._core; EM = require('../functions/lib/edb-mail.js'); T = require('../functions/lib/tenant.js');
+});
+after(async () => { await GM.stop(); await GO.stop(); try { (await H.getEnv()).cleanup(); } catch (e) { /* */ } });
+
+describe('שלב ד\' – גיטי המזכירה AI', () => {
+  const sharp = () => require(require.resolve('sharp', { paths: [path.join(H.ROOT, 'functions')] }));
+  const AUTH = (dom) => [{ name: 'Authentication-Results', value: 'mx.google.com; dkim=pass header.i=@' + dom + '; dmarc=pass (p=NONE) header.from=' + dom }];
+  const realJpg = async (w, h) => sharp()(require('node:crypto').randomBytes(w * h * 3), { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 85 }).toBuffer();
+  const planAi = (plan) => async (o) => { AIQ.push(o); return { text: JSON.stringify(plan), usage: { in: 100, out: 20 } }; };
+  const sent = () => GO.state.sent.map((m) => Object.assign({}, m, { to: (/^To: (.+)$/m.exec(m.raw) || [])[1], auto: /Auto-Submitted: auto-replied/.test(m.raw), body: (() => { const i = m.raw.indexOf('Content-Type: text/plain'); const b = m.raw.slice(i).split('\r\n\r\n')[1] || ''; return Buffer.from(b.split('\r\n--')[0].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/\r\n/g, '\n'); })() }));
+  const jobsA = () => coll(`b/${A}/edbq`);
+  const albA = () => coll(`b/${A}/edba`);
+  const notes = async (re) => (await coll(`b/${A}/sec_note/${M1}/n`)).filter((n) => re.test(n.key));
+  const rwork = (id, o) => EMC.work(A, id, Object.assign({ bucket: BUCKET, k: 'r' }, o || {}));
+  const pv = (data, uid) => EMC.pvCall(req(uid || E1, data)).then((r) => ({ ok: true, r }), (e) => ({ ok: false, code: e.code, reason: e.details && e.details.reason }));
+  const cfg = (x) => put(`b/${A}/edbc/_cfg`, Object.assign({ on: true }, x || {}));
+  async function reply(x, m) {
+    const last = GO.state.sent.length ? (/^Message-ID: (.+)$/m.exec(GO.state.sent[GO.state.sent.length - 1].raw) || [])[1] : '';
+    const hd = AUTH('cust.example').concat(last ? [{ name: 'In-Reply-To', value: last }, { name: 'References', value: last }] : []);
+    GO.addMail(BOX_A, Object.assign({ thread: x.thr, from: 'Dana Cohen <dana@cust.example>', subject: 'Re: ' + (x.subj || '') }, m, { headers: hd }));
+    await CORE.mailHook(GO.note(BOX_A));
+    return (await inA()).sort((p, q) => q.rt - p.rt)[0];
+  }
+  const NOPLAN = { files: [{ i: 0, fit: true }, { i: 1, fit: true }], items: [] };
+  async function mail(text, o) {
+    const files = (o && o.files) || [F('a.jpg', await realJpg(1200, 900)), F('b.jpg', await realJpg(700, 1000))];
+    return mailAndWork(Object.assign({ from: 'Dana Cohen <dana@cust.example>', headers: AUTH('cust.example'), subject: (o && o.subj) || 'דף אכיל', text, files }, (o && o.m) || {}), { ai: planAi((o && o.plan) || NOPLAN) });
+  }
+  const jobsDone = async (st) => { for (const j of await jobsA()) await put(`b/${A}/edbq/${j.id}`, Object.assign({}, j, { st: st || 'done' })); };
+  const jobUpd = async () => inBiz(A, async () => EMC.jobUpd((await jobsA())[0].id, Date.now()));
+  before(() => { process.env.SEC_EDBM_TEST_BUCKET = BUCKET; });
+  beforeEach(async () => { await seed(); await store().deleteFiles({ prefix: 'b/' }).catch(() => {}); GO.state.sent.length = 0; });
+
+  it('המתג כבוי (בלי מסמך): בלי מענה מיידי ובלי הדפסה ישירה – כמו קודם', async () => {
+    const { r } = await mail('בבקשה להדפיס');
+    assert.equal(r.edb, 'ok'); assert.equal(r.auto, undefined);
+    assert.equal(sent().length, 0); assert.equal((await jobsA()).length, 0);
+    const [m] = await edbmA();
+    assert.equal(m.ack, undefined); assert.equal(m.td, undefined);
+  });
+
+  it('D2 + D3 + D5: "להדפיס" + 2 תמונות → מענה מיידי אחד, דף A4 מלא לכל תמונה (2 עבודות, פעם אחת); אחרי done – "הודפס בהצלחה" אחד (טריגר + ניקוי במקביל)', async () => {
+    await cfg({ pick: 'מחכים לכם בחנות', hrs: { 0: '00:00-23:59', 1: '00:00-23:59', 2: '00:00-23:59', 3: '00:00-23:59', 4: '00:00-23:59', 5: '00:00-23:59', 6: '00:00-23:59' } });
+    const { x, r } = await mail('בבקשה להדפיס, תודה');
+    assert.equal(r.auto, 'ack,direct', JSON.stringify(r));
+    let S = sent();
+    assert.equal(S.length, 1); assert.equal(S[0].to, 'dana@cust.example'); assert.equal(S[0].auto, true); assert.equal(S[0].threadId, x.thr);
+    assert.match(S[0].body, /^שלום,\nקיבלתי את המייל עם הדף האכיל, ואני מטפלת בזה/); assert.match(S[0].body, /\n\nהמזכירה \(AI\)\nהמייל הזה נשלח אוטומטית/); assert.doesNotMatch(S[0].body, /גיטי/);
+    const J = await jobsA(), al = await albA();
+    assert.equal(J.length, 2); assert.equal(al.length, 2);
+    for (const a of al) { assert.equal(a.k, 'full'); assert.equal(a.st, 'ok'); assert.ok(await fileOf(`b/${A}/edb_album/${a.id}/page.png`)); }
+    for (const j of J) { assert.equal(j.st, 'new'); assert.equal(j.by, 'auto'); assert.match(j.msg, /הדפסה ישירה/); }
+    let [m] = await edbmA();
+    assert.equal(m.pv.st, 'printed'); assert.equal(m.pv.src, 'direct'); assert.deepEqual(m.pv.jobs.slice().sort(), J.map((j) => j.id).sort()); assert.equal(m.ack.st, 'sent'); assert.equal(m.gn, 1);
+    // ריצה כפולה של העובד – בלי מענה נוסף ובלי הדפסה נוספת
+    await put(`b/${A}/sec_in/${x.id}`, Object.assign({}, (await inA()).find((y) => y.id === x.id), { edb: 'q' }));
+    assert.equal((await work(x.id, { ai: planAi(NOPLAN) })).edb, 'dup');
+    assert.equal(sent().length, 1); assert.equal((await jobsA()).length, 2);
+    // עבודה אחת done – עוד לא; שתיהן – הודעה אחת, גם כשהטריגר והניקוי רצים במקביל
+    await put(`b/${A}/edbq/${J[0].id}`, Object.assign({}, J[0], { st: 'done' }));
+    assert.equal(await jobUpd(), 'wait');
+    await jobsDone();
+    const rr = await Promise.all([jobUpd(), inBiz(A, (db) => EMC.clean(db, Date.now(), { bucket: BUCKET })), jobUpd()]);
+    S = sent();
+    assert.equal(S.length, 2, JSON.stringify(rr)); assert.match(S[1].body, /^שלום,\nהדף האכיל הודפס בהצלחה\.\nמחכים לכם בחנות, עד השעה 23:59\.\n\nהמזכירה \(AI\)/);
+    [m] = await edbmA();
+    assert.equal(m.okm.st, 'sent'); assert.equal(m.pv.st, 'done');
+    assert.equal(await jobUpd(), 'state'); assert.equal(sent().length, 2);
+  });
+
+  it('D3: "להדפיס לב 15 ס"מ" – לא מודפס ישר (שאלה על פרטים); PDF – "לטיפול"; מענה אוטומטי (Auto-Submitted) – כלום', async () => {
+    await cfg();
+    let o = await mail('להדפיס לב 15 ס"מ');
+    assert.equal(o.r.auto, 'ack,ask'); assert.equal((await jobsA()).length, 0);
+    let [m] = await edbmA();
+    assert.equal(m.ask.st, 'sent'); assert.equal(m.ask.k, 'miss'); assert.match(sent()[1].body, /איזו צורה/);
+    await seed(); GO.state.sent.length = 0; await cfg();
+    o = await mail('להדפיס', { files: [F('design.pdf', pdf())], plan: { files: [{ i: 0, fit: true }], items: [] } });
+    assert.equal(o.r.auto, 'ack,todo-pdf'); assert.equal((await jobsA()).length, 0);
+    [m] = await edbmA();
+    assert.equal(m.td.why, 'pdf'); assert.equal((await notes(/\|td\|pdf/)).length, 1);
+    await seed(); GO.state.sent.length = 0; await cfg();
+    o = await mail('להדפיס', { m: { headers: AUTH('cust.example').concat([{ name: 'Auto-Submitted', value: 'auto-replied' }]) } });
+    assert.equal(o.r.auto, undefined); assert.equal(sent().length, 0); assert.equal((await jobsA()).length, 0);
+  });
+
+  it('החלטה 1: תמונה בלי מלל → "להדפיס?"; "כן" → דף A4 מלא אוטומטית; "לא, עיגול" → "לטיפול" בלי הדפסה', async () => {
+    await cfg();
+    let o = await mail('', { subj: '', files: [F('IMG_1.jpg', await realJpg(900, 1200))], plan: { files: [{ i: 0, fit: true }], items: [] } });
+    assert.equal(o.r.auto, 'ack,ask-print');
+    assert.match(sent()[1].body, /להדפיס אותה על דף אכיל בגודל A4 מלא\?/);
+    let y = await reply(o.x, { text: 'כן' });
+    assert.equal(y.edb, 'rq');
+    let r = await rwork(y.id);
+    assert.equal(r.r, 'ask-direct', JSON.stringify(r));
+    assert.equal((await jobsA()).length, 1); assert.equal((await edbmA())[0].pv.src, 'direct');
+    await seed(); GO.state.sent.length = 0; await cfg();
+    o = await mail('', { subj: '', files: [F('IMG_2.jpg', await realJpg(900, 1200))], plan: { files: [{ i: 0, fit: true }], items: [] } });
+    y = await reply(o.x, { text: 'לא, אני צריכה עיגול' });
+    r = await rwork(y.id);
+    assert.equal(r.r, 'todo-no'); assert.equal((await jobsA()).length, 0); assert.equal((await edbmA())[0].td.why, 'no');
+  });
+
+  it('D4: חסרה כמות → שאלה אחת; תשובה ברורה → טיוטה לאישור; שתי תשובות לא ברורות → "לטיפול" (ask)', async () => {
+    await cfg();
+    const P1 = { files: [{ i: 0, fit: true }, { i: 1, fit: true }], items: [{ f: 0, sh: 'c', w: 8, n: null }] };
+    let o = await mail('עיגולים 8 ס"מ', { plan: P1 });
+    assert.equal(o.r.auto, 'ack,ask');
+    assert.match(sent()[1].body, /פריט 1: חסר \/ לא ברור – כמות/); assert.equal(sent().length, 2);
+    let y = await reply(o.x, { text: '10 בבקשה' });
+    let r = await rwork(y.id, { ai: planAi({ items: [{ f: 0, sh: 'c', w: 8, n: 10 }], unclear: false }) });
+    assert.equal(r.r, 'ask-draft', JSON.stringify(r));
+    assert.match(AIQ[AIQ.length - 1].system, /^EDB-ASK-V2/);
+    let [m] = await edbmA();
+    assert.equal(m.plan.st, 'ok'); assert.equal(m.pv.st, 'draft'); assert.equal(sent().length, 2, 'טיוטה לבדיקה – בלי מייל (לקוח בלי "לבד")');
+    // לא ברור פעמיים
+    await seed(); GO.state.sent.length = 0; await cfg();
+    o = await mail('עיגולים 8 ס"מ', { plan: P1 });
+    const unclear = planAi({ items: [], unclear: true });
+    y = await reply(o.x, { text: 'כמו בפעם הקודמת' });
+    r = await rwork(y.id, { ai: unclear });
+    assert.equal(r.r, 'ask-again'); assert.equal(sent().length, 3); assert.match(sent()[2].body, /עדיין חסרים לי/);
+    y = await reply(o.x, { text: 'לא יודעת' });
+    r = await rwork(y.id, { ai: unclear });
+    assert.equal(r.r, 'todo-ask'); assert.equal(sent().length, 3);
+    [m] = await edbmA();
+    assert.equal(m.td.why, 'ask'); assert.equal(m.ask.why, 'unclear');
+  });
+
+  it('D8: "אני רוצה נציג אנושי" (אחרי המענה המיידי) → hu, התראה אחת, ושום מייל אוטומטי – גם לא "הודפס"; מנהל מחזיר לגיטי', async () => {
+    await cfg();
+    const o = await mail('בבקשה להדפיס');
+    assert.equal(sent().length, 1);
+    let y = await reply(o.x, { text: 'אני רוצה נציג אנושי' });
+    assert.equal(y.edb, 'rq', 'גם אחרי ההדפסה – התשובה משויכת לפריט');
+    let r = await rwork(y.id);
+    assert.equal(r.r, 'hum');
+    let [m] = await edbmA();
+    assert.equal(m.hu, true); assert.equal(m.td.why, 'human');
+    y = await reply(o.x, { text: 'כמה זה עולה?' });
+    r = await rwork(y.id);
+    assert.equal(r.r, 'hu');
+    assert.equal((await notes(/\|hu$/)).length, 1, 'התראה אחת');
+    await jobsDone();
+    assert.equal(await jobUpd(), 'taken');
+    assert.equal(sent().length, 1, 'שום מייל אוטומטי אחרי הבקשה');
+    assert.equal((await pv({ op: 'resume', mid: m.id }, E1)).reason, 'no-perm');
+    assert.ok((await pv({ op: 'resume', mid: m.id }, M1)).ok);
+    [m] = await edbmA();
+    assert.equal(m.hu, undefined); assert.equal(m.td, undefined);
+  });
+
+  it('מחיר: מופעל + מחיר → תשובה בנוסח קבוע; כבוי → "לטיפול"; שאלה כללית → "לטיפול"; תקרת הודעות לשרשור → לא נשלח ו"לטיפול"', async () => {
+    await cfg({ pq: true, price: 24.9 });
+    const o = await mail('בבקשה להדפיס');
+    let r = await rwork((await reply(o.x, { text: 'כמה זה עולה?' })).id);
+    assert.equal(r.r, 'price'); assert.match(sent()[1].body, /המחיר של דף אכיל בגודל A4: 24\.9 ₪\./);
+    await cfg({ pq: false, price: 24.9 });
+    r = await rwork((await reply(o.x, { text: 'מה המחיר?' })).id);
+    assert.equal(r.r, 'todo-price'); assert.equal(sent().length, 2);
+    r = await rwork((await reply(o.x, { text: 'עד מתי אתם פתוחים היום' })).id);
+    assert.equal(r.r, 'todo-q'); assert.equal((await edbmA())[0].td.why, 'q');
+    r = await rwork((await reply(o.x, { text: 'תודה רבה!' })).id);
+    assert.equal(r.r, 'thanks');
+    await cfg({ pq: true, price: 24.9 });
+    const [m] = await edbmA();
+    await put(`b/${A}/edbm/${m.id}`, Object.assign({}, m, { gn: 8 }));
+    r = await rwork((await reply(o.x, { text: 'כמה עולה?' })).id);
+    assert.equal(r.r, 'todo-price'); assert.equal(sent().length, 2); assert.equal((await edbmA())[0].td.why, 'price');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'edbmTodo' && l.note === 'thr'));
+  });
+
+  it('תקלה בהדפסה: עבודה ב-err → perr, "יש עיכוב" פעם אחת ו"לטיפול"; לא "הודפס בהצלחה"', async () => {
+    await cfg();
+    await mail('להדפיס');
+    await jobsDone('err');
+    assert.equal(await jobUpd(), 'err-sent');
+    assert.equal(await jobUpd(), 'state');
+    const S = sent();
+    assert.equal(S.length, 2); assert.match(S[1].body, /יש עיכוב בהדפסה/); assert.doesNotMatch(S[1].body, /הודפס בהצלחה/);
+    const [m] = await edbmA();
+    assert.equal(m.pv.st, 'perr'); assert.equal(m.td.why, 'perr'); assert.equal(m.erm.st, 'sent');
+  });
+
+  it('חלון "לטיפול" (שרת): מענה של נציג בשרשור; "הדפסה" במקום הלקוחה (טיוטה באלבום / דף מלא) → "הודפס" נשלח גם אחרי בקשת נציג; הגדרות – מנהל בלבד', async () => {
+    await cfg();
+    const P1 = { files: [{ i: 0, fit: true }, { i: 1, fit: true }], items: [{ f: 0, sh: 'c', w: 8, n: 10 }] };
+    const o = await mail('10 עיגולים 8 ס"מ', { plan: P1 });
+    assert.equal(o.r.auto, 'ack,draft');
+    let [m] = await edbmA();
+    await rwork((await reply(o.x, { text: 'אני רוצה נציג אנושי' })).id);
+    assert.equal((await pv({ op: 'rep', mid: m.id, text: '' })).reason, 'bad-input');
+    assert.ok((await pv({ op: 'rep', mid: m.id, text: 'שלום דנה, אני מהצוות. נדפיס היום.' })).ok);
+    assert.equal(sent().length, 2); assert.equal(sent()[1].auto, false); assert.equal(sent()[1].body, 'שלום דנה, אני מהצוות. נדפיס היום.');
+    [m] = await edbmA();
+    assert.equal(m.td, undefined); assert.equal(m.rp.txt, 'שלום דנה, אני מהצוות. נדפיס היום.'); assert.equal(m.hu, true);
+    const p = await pv({ op: 'print', mid: m.id });
+    assert.ok(p.ok, JSON.stringify(p));
+    [m] = await edbmA();
+    assert.equal(m.pv.st, 'printed'); assert.equal(m.pv.src, 'rep'); assert.equal(m.pv.pby, E1);
+    assert.equal((await jobsA()).length, m.pv.alb.length);
+    assert.equal((await pv({ op: 'print', mid: m.id })).reason, 'busy');
+    await jobsDone();
+    assert.equal(await jobUpd(), 'ok');
+    assert.match(sent()[2].body, /הודפס בהצלחה/);
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'edbmPrintRep' && l.by === E1));
+    // הגדרות
+    assert.equal((await pv({ op: 'cfg' }, E1)).reason, 'no-perm');
+    const g = await pv({ op: 'cfg' }, M1);
+    assert.ok(g.ok); assert.equal(g.r.lp, false); assert.equal(g.r.cfg.on, true); assert.equal(g.r.cfg.sig, '');
+    assert.equal((await pv({ op: 'cfg', cfg: { on: true, sig: 'x', pick: '', hrs: { 0: '9' }, pq: false, price: null } }, M1)).reason, 'bad-input');
+    const s2 = await pv({ op: 'cfg', cfg: { on: false, sig: 'רותי – המזכירה (AI)', pick: '', hrs: { 5: '09:00-13:30' }, pq: true, price: 30 } }, M1);
+    assert.ok(s2.ok); assert.equal(s2.r.cfg.on, false); assert.equal(s2.r.cfg.hrs[5], '09:00-13:30');
+    const d = await get(`b/${A}/edbc/_cfg`);
+    assert.equal(d.by, M1); assert.equal(d.price, 30);
+    // דף מלא מתמונות (בלי טיוטה באלבום)
+    await seed(); GO.state.sent.length = 0;
+    await mail('', { subj: '', files: [F('IMG_3.jpg', await realJpg(900, 1200))], plan: { files: [{ i: 0, fit: true }], items: [] } });
+    [m] = await edbmA();
+    assert.ok((await pv({ op: 'print', mid: m.id })).ok);
+    assert.equal((await jobsA()).length, 1); assert.equal((await edbmA())[0].pv.src, 'rep');
+  });
+});
