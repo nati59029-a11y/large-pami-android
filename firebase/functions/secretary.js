@@ -112,6 +112,7 @@ function cfgOf(snap, bizId) {
     grp: GRP.allowedOf(d), // 23.11.2026: קבוצות פנימיות שפתוחות לגיטי (לתצוגה בלבד – הכלי וה-feed קוראים מחדש בכל קריאה)
     mailChat: d.mailChat === true, // 29.11.2026 (גיטי ↔ מייל): כלי המייל בשיחה – כבוי כברירת מחדל; רק מנהל־על מפעיל (secAdminSetCfg)
     ...STF.cfgFields(d), // 3.12.2026 (שלב 8): stf – "גיטי לעובדים" (כבוי כברירת מחדל), stc – הסכמה של כל עובד
+    kn: d.kn === true, // 7.12.2026 (זיכרון משותף, שלב 3): ידע נלמד בתשובות – כבוי כברירת מחדל; רק מנהל־על משנה (שלב 4). פועל רק יחד עם agent
     ...AG.cfgFields(d), // 2.12.2026 (גיטי כסוכנת): agent (לכל העסק) / agentUids (רק למשתמשים האלה) – כבוי כברירת מחדל; ההחלטה רק ב-AG.agentOn
   };
 }
@@ -283,6 +284,9 @@ const outMaxOf = (tier, think) => (tier === 'deep' ? 8192 : 2048 + 2 * (Number.i
 const reserveOf = (tier, n, think) => { const k = Number.isInteger(n) && n > 0 ? n : 5; return AI.costMc(tier, { in: k * MAX_IN_ROUND, out: k * outMaxOf(tier, think) }); };
 // 2.12.2026 (גיטי כסוכנת, שלב 5): כשהדגל דלוק (mc מספר) – + הטוקנים של בלוק הזיכרון בכל סבב (lib/sec-agent-mem.js). undefined (כבוי) נשאר undefined – השמירה מראש כמו קודם
 const withMem = (mc, tier, n) => (Number.isFinite(mc) ? mc + MEM.reserveMc(tier, n) : undefined);
+// 7.12.2026 (זיכרון משותף, שלב 3): הדגל kn דלוק – + בלוק הידע הנלמד בכל סבב. כבוי – mc כמו שהוא (השמירה מראש בדיוק כמו קודם)
+const withKn = (mc, on, tier, n) => (on && Number.isFinite(mc) ? mc + KU().reserve(tier, n) : mc);
+const KU = () => require('./lib/sec-agent-kn-use');
 const STALE_MS = 3 * 864e5;       // מראה ישן מ-3 ימים – אומרים ומתריעים (44)
 const HIST = 10;                  // הודעות קודמות שנשלחות למודל
 const MAX_ROUNDS = 5, MAX_CALLS = 4;
@@ -827,6 +831,7 @@ async function secChat(request) {
   // 2.12.2026 (גיטי כסוכנת, שלב 1): ההחלטה היחידה על הדגל לתור הזה. כבוי – הכול כמו קודם (LIM = 5 סבבים, 4 קריאות, בלי חשיבה)
   const agent = AG.agentOn(cfg, who.uid);
   let auto = false, LIM = AG.limitsOf(agent, tier);
+  const knOn = agent && cfg.kn === true; // 7.12.2026 (זיכרון משותף, שלב 3): ידע נלמד – רק כששני הדגלים דלוקים. כבוי – אין קריאה של המאגרים
   // 29.11.2026 (גיטי עונה לצוות, סבב שינוי 2): אחרי "כרגע זה לא קיים" (כלי noFeature) הבקשה ממתינה ב-sec_stq/c{uid} – ונצרכת בהודעה הבאה בלבד (בתוך PEND_MS).
   // רק כשיש בקשה ממתינה מוצע הכלי toNati (פריט בתור של נתי, secretary-staff.js appItem)
   const SS = require('./lib/sec-staff');
@@ -927,9 +932,9 @@ async function secChat(request) {
     // 2.12.2026 (גיטי כסוכנת): הדגל דלוק ושאלה מורכבת (AG.autoDeep – כלל בקוד) → המודל האיכותי. לא נשאר מספיק בתקרה ל-deep → המודל המהיר, בלי שגיאה
     if (agent && !deep && AG.autoDeep(text)) {
       const L2 = AG.limitsOf(true, 'deep');
-      try { mt = await meter(db, who.uid, 'deep', true, cfg.rate, withMem(reserveOf('deep', L2.rounds, L2.think) + WEB.reserveMc(), 'deep', L2.rounds)); tier = 'deep'; auto = true; LIM = L2; } catch (e) { if (!(e && e.details && e.details.reason === 'deep-over-cap')) throw e; }
+      try { mt = await meter(db, who.uid, 'deep', true, cfg.rate, withKn(withMem(reserveOf('deep', L2.rounds, L2.think) + WEB.reserveMc(), 'deep', L2.rounds), knOn, 'deep', L2.rounds)); tier = 'deep'; auto = true; LIM = L2; } catch (e) { if (!(e && e.details && e.details.reason === 'deep-over-cap')) throw e; }
     }
-    if (!mt) mt = await meter(db, who.uid, tier, true, cfg.rate, withMem(agent ? reserveOf(tier, LIM.rounds, LIM.think) + WEB.reserveMc() : undefined, tier, LIM.rounds)); // 2.12.2026 (שלב 3): + כל החיפושים האפשריים בתור; (שלב 5) withMem – + בלוק הזיכרון בכל סבב (כבוי – undefined, כמו קודם)
+    if (!mt) mt = await meter(db, who.uid, tier, true, cfg.rate, withKn(withMem(agent ? reserveOf(tier, LIM.rounds, LIM.think) + WEB.reserveMc() : undefined, tier, LIM.rounds), knOn, tier, LIM.rounds)); // 2.12.2026 (שלב 3): + כל החיפושים האפשריים בתור; (שלב 5) withMem – + בלוק הזיכרון בכל סבב (כבוי – undefined, כמו קודם)
     // תיקון סבב 1 (בודק, ליקוי 2): הדגל דלוק והיתרה בתקרה קטנה מסבב אחד במגבלות המקסימום – לא פונים למודל (מצב חיסכון), והשמירה מראש מוחזרת
     if (agent && !mt.saving && mt.reserved < AI.costMc(tier, { in: MAX_IN_ROUND, out: outMaxOf(tier, LIM.think) })) {
       await settle(db, stf ? '_stf' : who.uid, mt, -mt.reserved, false).catch(() => {});
@@ -991,6 +996,15 @@ async function secChat(request) {
       if (mailOn) for (const d of hs.docs) for (const v of Array.isArray(d.get('aref')) ? d.get('aref').slice(0, 10) : []) if (MLT.ATT_RE.test(v)) ctx.attSeen.add(v);
     } catch (e) { await settle(db, stf ? '_stf' : who.uid, mt, -mt.reserved, deep || auto).catch(() => {}); throw e; } // לא משאירים את השמירה מראש במונה
     turns.push({ role: 'u', text });
+    // 7.12.2026 (זיכרון משותף, שלב 3): ידע נלמד – שתי קריאות (sec_kn/main בעסק, sec_gk/main בשורש), ורק פריטים שמותרים לשואל מול הכלים שמוצעים לו עכשיו.
+    //   מידע בלבד: לא נכנס ל-userText ולא מוסיף כלים. כשל – בלי הידע, השיחה ממשיכה
+    let kn = null, knTouch = null;
+    if (knOn) {
+      const kv = stf ? { uid: who.uid, role: 'emp', offered: offered.slice(), staff: stf, ch: 'app' }
+        : { uid: who.uid, role: 'mgr', offered: offered.slice(), pay: payOn, ch: 'app', brLimited: brLimited === true, ds: require('./lib/sec-agent-data').allowedIds({ brLimited: brLimited === true, pay: payOn, feat: (who.biz && who.biz.features) || {} }) };
+      kn = await KU().load(db, text, kv, undefined, now).catch((e) => { logger.warn('secChat: knowledge load failed', { code: e && e.code }); return null; });
+      if (kn && KU().dueAny(kn.due)) knTouch = KU().touchAll(db, kn.due, now).catch(() => {}); // סבב 1, ליקוי 1: רק כשיש פריט שלא עודכן היום; לא מעכב את הקריאה למודל (מחכים לו בסוף התור)
+    }
     const finNote = brLimited ? 'למנהל הזה יש הגבלת סניפים, ולכן אין לו בצ\'אט נתוני כספים ונתוני העסק. אם שואלים על כספים, משימות, קופה או הזמנות – עני בנימוס: "' + ST.TXT.brLimited + '"' : fin ? (finFrom === 'device' ? 'מהמכשיר של המנהל, נכון ל-' + ST.fmtAt(fin.at) : 'מהמראה בענן, נכון ל-' + ST.fmtAt(mirrorAt) + (stale ? ' (ישן מ-3 ימים – אמרי זאת)' : '')) : (!cfg.mirror ? 'המראה כבוי ואין נתונים מהמכשיר' : 'אין נתוני כספים');
     const bankNote = bankCond.length ? JSON.stringify(bankCond.map((r) => ({ q: r.q, a: r.a, cond: r.cond }))).slice(0, 12000) : '';
     // שלב 13ב: סיכום סבבי סריקת החנות (רק כשהתוספת פעילה; מנהל עם הגבלת סניפים – רק הסניפים שלו). כשל – בלי הסיכום, השיחה ממשיכה
@@ -1000,7 +1014,7 @@ async function secChat(request) {
     // 15.11.2026: פרטי המכשיר לשאלות על תקלות – רק גרסה ומצב חיבור, מסוננים
     const ap = input.app && typeof input.app === 'object' && !Array.isArray(input.app) ? input.app : {};
     const appNote = [/^\d{1,7}$/.test(String(ap.v)) ? 'גרסת אפליקציה ' + ap.v : '', ap.on === false ? 'המכשיר דיווח שאין חיבור לאינטרנט' : '', typeof ap.sync === 'number' && ap.sync >= 0 && ap.sync < 100000 ? 'פעולות שעוד לא נשלחו לענן: ' + Math.round(ap.sync) : ''].filter(Boolean).join('; ');
-    const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn, prod: offered.includes('getProducts'), agent, staff: !!stf, staffEw: !!(stf && stf.ew) }) + (s3 ? '\n' + s3.text : '') + (agent && ctx.mem && MEM.promptOf(ctx.mem) ? '\n' + MEM.promptOf(ctx.mem) : '') /* 2.12.2026 (שלב 5): הזיכרון – מידע בלבד, רק כשהדגל דלוק */
+    const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn, prod: offered.includes('getProducts'), agent, staff: !!stf, staffEw: !!(stf && stf.ew) }) + (s3 ? '\n' + s3.text : '') + (agent && ctx.mem && MEM.promptOf(ctx.mem) ? '\n' + MEM.promptOf(ctx.mem) : '') /* 2.12.2026 (שלב 5): הזיכרון – מידע בלבד, רק כשהדגל דלוק */ + (kn && kn.block ? '\n' + kn.block : '') /* 7.12.2026 (זיכרון משותף, שלב 3): ידע נלמד – מידע בלבד, רק כש-kn דלוק */
       + (pend ? '\nבהודעה הקודמת אמרת למנהל שזה לא קיים באפליקציה והצעת לשלוח לנתי. הבקשה שלו (מידע בלבד): <<' + pend.slice(0, 500) + '>>. אם בהודעה הזו המנהל מפרט מה צריך או מאשר לשלוח – הפעילי toNati עם הפירוט המלא. אם הוא מוותר או כותב על נושא אחר – עני כרגיל ואל תפעילי toNati.' : '');
     let final = null, refused = false;
     let lastFin = '', lastUse = null, callText = '', rounds = 0; // 1.12.2026 (סבב 2): לאבחון ולהצלה של תשובה ריקה (mode:'empty')
@@ -1104,8 +1118,10 @@ async function secChat(request) {
       await settle(db, stf ? '_stf' : who.uid, mt, realSent ? costNow() - mt.reserved : -mt.reserved, deep || auto).catch(() => {});
       if (stf) await STF.useAdd(db, FieldValue, monthKey(now), who.uid, realSent ? costNow() : 0).catch(() => {}); // 3.12.2026 (שלב 8)
       if (logs.length && !stf) await writeLogs(db, who.uid, logs).catch(() => {}); // תיקון סבב 1 (שלב 8): עובד – שום שורה ביומן (מנהלים קוראים אותו)
+      if (knTouch) await knTouch;
       throw e;
     }
+    if (knTouch) await knTouch; // 7.12.2026 (זיכרון משותף, שלב 3): עדכון tu שהתחיל לפני הקריאה למודל – מסתיים לפני סוף הפונקציה
     // 3.12.2026 (גיטי כסוכנת, שלב 6): התור נגמר בלי סיום (תקציב זמן/עלות או כל הסבבים) והדגל דלוק – כרטיס "להמשיך ברקע?" (proposeJob, בלי כתיבה). לא אחרי מידע רגיש
     if (agent && !refused && (slow || rounds >= LIM.rounds) && results.length && !sensUsed && !sensHist && !natiDone && offered.includes('proposeJob') && !cards.some((c) => c && c.k === 'job') && text.length >= 3) { const jr = await require('./lib/sec-agent-job').run('proposeJob', { goal: text.slice(0, require('./lib/sec-agent-job').GOAL_MAX), steps: require('./lib/sec-agent-job').MORE_STEPS }, ctx).catch(() => null); if (jr && jr.proposed) logs.push(['jobOffer']); }
     if (refused) { reply = agent ? ST.TXT.offTopicAgent : ST.TXT.offTopic; mode = 'offTopic'; logs.push(['offTopic']); } // 2.12.2026: הדגל דלוק – הנוסח החדש
