@@ -513,3 +513,13 @@ describe('דף אכיל – צבע לחלק מהטקסט ושורות', () => {
     assert.equal(EC.normD({ tx: Array.from({ length: 20 }, () => ({ s: 'א' })) }).tx.length, EC.TXMAX);
   });
 });
+
+describe('דף אכיל – סיבוב שורה וקשת חופשית', () => {
+  it('normT: r ו-k בטווח, נשמרים רק כשצריך', () => {
+    const t = EC.normT({ s: 'א', arc: 'ft', k: 300, r: -200 });
+    assert.equal(t.arc, 'ft'); assert.equal(t.k, 100); assert.equal(t.r, -180);
+    const u = EC.normT({ s: 'א', arc: 'zz', r: 0, k: 40 });
+    assert.equal(u.arc, ''); assert.equal(u.r, undefined); assert.equal(u.k, undefined);
+    assert.equal(EC.normT({ s: 'א', arc: 'fb' }).k, 50);
+  });
+});

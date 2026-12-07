@@ -49,11 +49,18 @@ function runs(t){const s=String(t.s||''),cs=[...Array(s.length)].map(()=>'');(t.
 function paintRuns(g,t,cx,y,px){const R=runs(t),he=/[\u0590-\u05ff]/.test(String(t.s||'')),ws=R.map(r=>g.measureText(r.s).width),tot=ws.reduce((a,b)=>a+b,0);
  g.textAlign=he?'right':'left';g.direction=he?'rtl':'ltr';for(const m of [1,2]){let x=he?cx+tot/2:cx-tot/2;R.forEach((r,i)=>{paint(g,t,r.s,x,y,px,m,r.c||t.col);x+=he?-ws[i]:ws[i]})}}
 function text(g,t,o,wp,hp){if(!t||!String(t.s||'').trim())return;const px=(+t.sz||10)*o.ppm;tStyle(g,t,px);
- if(t.arc&&o.shape==='c'){const cx=o.ox+wp/2,cy=o.oy+hp/2,R=wp/2-o.ppm*1.5-px*0.55;if(R<=px*0.5)return;g.direction='ltr';
+ if(rim(t,o.shape)){const cx=o.ox+wp/2,cy=o.oy+hp/2,R=wp/2-o.ppm*1.5-px*0.55;if(R<=px*0.5)return;g.direction='ltr';
   const ch=C.visual(t.s),ws=ch.map(c=>g.measureText(c).width),tot=ws.reduce((a,b)=>a+b,0)/R,top=t.arc!=='bot';let acc=0;
   ch.forEach((c,i)=>{const m=(acc+ws[i]/2)/R;acc+=ws[i];const a=top?-Math.PI/2-tot/2+m:Math.PI/2+tot/2-m;g.save();g.translate(cx+R*Math.cos(a),cy+R*Math.sin(a));g.rotate(top?a+Math.PI/2:a-Math.PI/2);paint(g,t,c,0,0,px);g.restore()});return}
- if(t.rs&&t.rs.length)return paintRuns(g,t,o.ox+t.x*wp,o.oy+t.y*hp,px);
- g.direction='rtl';paint(g,t,String(t.s),o.ox+t.x*wp,o.oy+t.y*hp,px)}
+ // 7.12.2026: סיבוב השורה (t.r) סביב המרכז שלה, וקשת חופשית (ft / fb) בכל צורה
+ g.save();g.translate(o.ox+t.x*wp,o.oy+t.y*hp);if(+t.r)g.rotate(t.r*DEG);
+ try{if(t.arc==='ft'||t.arc==='fb')arcFree(g,t,px);else if(t.rs&&t.rs.length)paintRuns(g,t,0,0,px);else{g.direction='rtl';paint(g,t,String(t.s),0,0,px)}}finally{g.restore()}}
+// קשת לאורך שפת העיגול (כמו קודם) – רק בעיגול
+const rim=(t,sh)=>(t.arc==='top'||t.arc==='bot')&&sh==='c';
+// קשת חופשית: המרכז של הטקסט ב-(0,0) (ראש הקשת); sw – זווית הקשת (k: 10–100 → עד 300°)
+const arcGeo=(g,t,px)=>{const ch=C.visual(t.s),ws=ch.map(c=>g.measureText(c).width),tot=ws.reduce((a,b)=>a+b,0)||1,sw=Math.max(0.15,(+t.k||50)/100*Math.PI*5/3),R=tot/sw;return{ch,ws,tot,sw,R}};
+function arcFree(g,t,px){const{ch,ws,sw,R}=arcGeo(g,t,px),top=t.arc!=='fb',cy=top?R:-R;g.direction='ltr';let acc=0;
+ ch.forEach((c,i)=>{const m=(acc+ws[i]/2)/R;acc+=ws[i];const a=top?-Math.PI/2-sw/2+m:Math.PI/2+sw/2-m;g.save();g.translate(R*Math.cos(a),cy+R*Math.sin(a));g.rotate(top?a+Math.PI/2:a-Math.PI/2);paint(g,t,c,0,0,px);g.restore()})}
 function quality(d){const L=P().szD?P().szD(d):P().lay(),I=P().imgOfD(d); // 30.11: בטיוטה משולבת – המידה של המשבצות של העיצוב הזה
 if(!I||!d)return null;const v=C.dpi(I.w,I.h,L.w,L.h,Math.max(1,+d.z||1),d.rot);return Object.assign({d:v},C.grade(v))}
 
@@ -64,7 +71,7 @@ function html(s){const d=D(),L=P().lay(),sel=s.sel,t=d.tx[sel];
  let h=`<div style="display:flex;justify-content:center"><canvas id="edbCv" style="width:100%;max-width:340px;touch-action:none;border-radius:10px;background:#111;display:block"></canvas></div>
 <div style="text-align:center;margin:8px 0" id="edbQ"></div>
 ${t?`<div class="edR" id="edbTQ" style="margin:0 0 6px;align-items:center;flex-wrap:wrap"><b style="flex:none">שורה ${sel+1}:</b><button class="btn g s" data-a="edbCol" data-v="col"><span style="display:inline-block;width:16px;height:16px;border-radius:4px;border:1px solid #888;vertical-align:middle;background:${esc(t.col)}"></span> צבע</button><button class="btn g s" data-a="edbTSz" data-v="-1" aria-label="הקטנת השורה">A−</button><button class="btn g s" data-a="edbTSz" data-v="1" aria-label="הגדלת השורה">A+</button><button class="btn g s" data-a="edbTEd">✎ עריכה</button></div>`:''}
-<p class="note" style="text-align:center;margin:0 0 6px">גוררים עם אצבע, מגדילים בשתי אצבעות. ${d.tx.length?'על כיתוב: לחיצה – בחירה ועריכה, גרירה – הזזה, שתי אצבעות (הראשונה על הכיתוב) – הגדלה והקטנה של השורה. ':''}${L.n>1&&!(S().selS>=0)?'התמונה תחזור על כל '+L.n+' החלקים.':''}</p>
+<p class="note" style="text-align:center;margin:0 0 6px">גוררים עם אצבע, מגדילים בשתי אצבעות. ${d.tx.length?'על כיתוב: לחיצה – בחירה ועריכה, גרירה – הזזה, שתי אצבעות (הראשונה על הכיתוב) – הגדלה, הקטנה וסיבוב של השורה. ':''}${L.n>1&&!(S().selS>=0)?'התמונה תחזור על כל '+L.n+' החלקים.':''}</p>
 <div class="card"><div class="edR"><button class="btn g s" data-a="edbRot" data-v="-90">⟲ 90°</button><button class="btn g s" data-a="edbRot" data-v="90">⟳ 90°</button><button class="btn g s" data-a="edbFl">היפוך</button></div>
 ${rng('rot','סיבוב',-180,180,1,d.rot)}${rng('z','זום',1,6,0.01,Math.max(1,+d.z||1).toFixed(2))}
 <div class="edR"><button class="btn g s" data-a="edbFit" data-v="cover">מילוי</button><button class="btn g s" data-a="edbFit" data-v="reset">איפוס</button></div></div>
@@ -80,11 +87,13 @@ ${d.tx.length?`<div class="edR" style="flex-wrap:wrap;margin-top:8px">${d.tx.map
 <div class="edR"><label class="f"><span>גופן</span><select data-c="edbTC" data-k="f">${FONTS.map(([v,n])=>`<option value="${esc(v)}"${t.f===v?' selected':''}>${n}</option>`).join('')}</select></label>
 <label class="f"><span>עובי</span><select data-c="edbTC" data-k="b"><option value="1"${t.b?' selected':''}>מודגש</option><option value=""${t.b?'':' selected'}>רגיל</option></select></label></div>
 ${rng('t:sz','גודל (מ"מ)',3,60,0.5,t.sz)}
+${rim(t,L.shape)?'':`<div class="edR" style="align-items:flex-end">${rng('t:r','סיבוב (מעלות)',-180,180,1,+t.r||0)}<button class="btn g s" data-a="edbTR0" style="flex:none">ישר</button></div>`}
 <div class="edR"><label class="f"><span>צבע</span><button type="button" data-a="edbCol" data-v="col" aria-label="בחירת צבע הטקסט" style="width:100%;min-height:44px;border-radius:10px;border:2px solid var(--line);background:${esc(t.col)}"></button></label><label class="f"><span>צבע מסגרת</span><button type="button" data-a="edbCol" data-v="ol" aria-label="בחירת צבע המסגרת" style="width:100%;min-height:44px;border-radius:10px;border:2px solid var(--line);background:${esc(t.ol)}"></button></label></div>
 ${t.rs&&t.rs.length?'<button class="btn g s w" data-a="edbRsOff" style="margin-bottom:6px">ביטול הצבעים של החלקים (צבע אחד לכל השורה)</button>':''}
 ${rng('t:ow','עובי מסגרת',0,10,0.5,t.ow)}
 <div class="edR"><label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" data-c="edbTC" data-k="sh"${t.sh?' checked':''} style="width:24px;height:24px"> צל</label>
-${L.shape==='c'?`<label class="f"><span>צורה</span><select data-c="edbTC" data-k="arc"><option value="">ישר (גוררים)</option><option value="top"${t.arc==='top'?' selected':''}>קשת עליונה</option><option value="bot"${t.arc==='bot'?' selected':''}>קשת תחתונה</option></select></label>`:''}</div>
+<label class="f"><span>צורה</span><select data-c="edbTC" data-k="arc"><option value="">ישר</option><option value="ft"${t.arc==='ft'?' selected':''}>קשת למעלה ∩</option><option value="fb"${t.arc==='fb'?' selected':''}>קשת למטה ∪</option>${L.shape==='c'?`<option value="top"${t.arc==='top'?' selected':''}>לאורך שפת העיגול – למעלה</option><option value="bot"${t.arc==='bot'?' selected':''}>לאורך שפת העיגול – למטה</option>`:''}</select></label></div>
+${t.arc==='ft'||t.arc==='fb'?rng('t:k','כמה עגול',10,100,1,+t.k||50):''}
 <button class="btn r s w" data-a="edbTDel">מחיקת הכיתוב</button>`;
  return h+'</div>'}
 function mount(){const c=document.getElementById('edbCv');if(!c)return;E.cv=c;const L=P().lay();E.pad=Math.max(L.w,L.h)*0.08;
@@ -101,7 +110,10 @@ const soon=()=>{try{P().mark()}catch(e){}if(E.raf)return;E.raf=requestAnimationF
 // נקודה במסך → פיקסלים של הקנבס
 const cp=e=>{const r=E.cv.getBoundingClientRect(),k=E.cv.width/r.width;return{x:(e.clientX-r.left)*k,y:(e.clientY-r.top)*k}};
 function hit(p){const d=D(),L=P().lay(),g=E.cv.getContext('2d'),wp=L.w*E.ppm,hp=L.h*E.ppm,o=E.pad*E.ppm;
- for(let i=d.tx.length-1;i>=0;i--){const t=d.tx[i];if(t.arc&&L.shape==='c')continue;const px=t.sz*E.ppm;tStyle(g,t,px);const w=g.measureText(String(t.s||'')).width/2+px*0.3,cx=o+t.x*wp,cy=o+t.y*hp;if(Math.abs(p.x-cx)<=w&&Math.abs(p.y-cy)<=px*0.7)return i}return -1}
+ for(let i=d.tx.length-1;i>=0;i--){const t=d.tx[i];if(rim(t,L.shape))continue;const px=t.sz*E.ppm;tStyle(g,t,px);const an=-(+t.r||0)*DEG,dx=p.x-(o+t.x*wp),dy=p.y-(o+t.y*hp),x=dx*Math.cos(an)-dy*Math.sin(an),y=dx*Math.sin(an)+dy*Math.cos(an);
+  let w=g.measureText(String(t.s||'')).width/2+px*0.3,y0=-px*0.7,y1=px*0.7;
+  if(t.arc==='ft'||t.arc==='fb'){const A=arcGeo(g,t,px),sg=A.R*(1-Math.cos(Math.min(A.sw/2,Math.PI)));w=(A.sw/2>=Math.PI/2?A.R:A.R*Math.sin(A.sw/2))+px*0.3;if(t.arc==='ft')y1+=sg;else y0-=sg}
+  if(Math.abs(x)<=w&&y>=y0&&y<=y1)return i}return -1}
 // דגימת צבע: נקודה בקנבס → נקודה בתמונת המקור (הפוך מהציור: הזזה, סיבוב, היפוך, זום) → ממוצע 5×5 מהעותק הקטן
 function sample(p){const d=D(),I=P().imgOfD(d),L=P().lay();if(!I||!I.p||!I.p.width)return null;const wp=L.w*E.ppm,hp=L.h*E.ppm,o=E.pad*E.ppm,f=cov(I,d,wp,hp,0),sc=f.sc,
  dx=p.x-(o+wp/2+f.tx),dy=p.y-(o+hp/2+f.ty),an=-(+d.rot||0)*DEG;let ux=dx*Math.cos(an)-dy*Math.sin(an);const uy=dx*Math.sin(an)+dy*Math.cos(an);if(d.fl)ux=-ux;
@@ -110,9 +122,10 @@ function sample(p){const d=D(),I=P().imgOfD(d),L=P().lay();if(!I||!I.p||!I.p.wid
 function pd(e){if(!E.cv)return;
  if(E.pick){E.pick=false;const c=sample(cp(e)),d=D();if(c){d.kc=c;d.kt=+d.kt||25;toast('הצבע נבחר – אפשר לשנות רגישות')}else toast('לחצו על נקודה בתוך התמונה');P().redraw();return}try{E.cv.setPointerCapture(e.pointerId)}catch(x){}E.ptr.set(e.pointerId,cp(e));
  if(E.ptr.size===1){const p=cp(e),i=hit(p);E.drag={p,t:i};if(i>=0&&S().sel!==i){S().sel=i;E.sr=null;E.re=1}}
- else if(E.ptr.size===2){const [a,b]=[...E.ptr.values()],ti=E.drag&&E.drag.t>=0&&D().tx[E.drag.t]?E.drag.t:-1;E.pin={d0:Math.hypot(a.x-b.x,a.y-b.y)||1,z0:Math.max(1,+D().z||1),t:ti,s0:ti>=0?+D().tx[ti].sz||10:0};E.drag=null}}
+ else if(E.ptr.size===2){const [a,b]=[...E.ptr.values()],ti=E.drag&&E.drag.t>=0&&D().tx[E.drag.t]?E.drag.t:-1;E.pin={d0:Math.hypot(a.x-b.x,a.y-b.y)||1,z0:Math.max(1,+D().z||1),t:ti,s0:ti>=0?+D().tx[ti].sz||10:0,a0:Math.atan2(b.y-a.y,b.x-a.x),r0:ti>=0?+D().tx[ti].r||0:0};E.drag=null}}
 function pm(e){if(!E.cv||!E.ptr.has(e.pointerId))return;const p=cp(e);E.ptr.set(e.pointerId,p);const d=D(),L=P().lay(),wp=L.w*E.ppm,hp=L.h*E.ppm;
- if(E.pin&&E.ptr.size>=2&&E.pin.t>=0){const [a,b]=[...E.ptr.values()],t=d.tx[E.pin.t];if(t){t.sz=Math.round(Math.min(60,Math.max(3,E.pin.s0*Math.hypot(a.x-b.x,a.y-b.y)/E.pin.d0))*2)/2;szSync(t)}soon();return}
+ if(E.pin&&E.ptr.size>=2&&E.pin.t>=0){const [a,b]=[...E.ptr.values()],t=d.tx[E.pin.t];if(t){t.sz=Math.round(Math.min(60,Math.max(3,E.pin.s0*Math.hypot(a.x-b.x,a.y-b.y)/E.pin.d0))*2)/2;
+  let r=E.pin.r0+(Math.atan2(b.y-a.y,b.x-a.x)-E.pin.a0)/DEG;r=((r+180)%360+360)%360-180;const sn=Math.round(r/45)*45;if(Math.abs(r-sn)<4)r=sn;r=Math.round(r);if(r===-180)r=180;t.r=r;szSync(t)}soon();return}
  if(E.pin&&E.ptr.size>=2){const [a,b]=[...E.ptr.values()];d.z=Math.min(6,Math.max(1,E.pin.z0*Math.hypot(a.x-b.x,a.y-b.y)/E.pin.d0));sync();soon();return}
  if(!E.drag)return;const dx=p.x-E.drag.p.x,dy=p.y-E.drag.p.y;E.drag.p=p;
  if(E.drag.t>=0){const t=d.tx[E.drag.t];if(t){t.x=Math.min(1.1,Math.max(-0.1,t.x+dx/wp));t.y=Math.min(1.1,Math.max(-0.1,t.y+dy/hp))}}else{d.x+=dx/wp;d.y+=dy/hp;const I=P().imgOfD(d);if(I&&I.w&&I.h){const f=cov(I,d,wp,hp,0);d.x=f.tx/wp;d.y=f.ty/hp}}soon()}
@@ -125,8 +138,9 @@ INP.edbT=el=>{const t=D().tx[S().sel];if(!t)return;const v=String(el.value).slic
 // טווחי הצבע אחרי עריכה: קידומת וסיומת משותפות נשארות במקום, מה שנמחק יוצא מהטווח, מה שנוסף בתוך טווח – באותו צבע
 function rsEdit(rs,a,b){if(!rs||!rs.length)return rs||[];let p=0;while(p<a.length&&p<b.length&&a[p]===b[p])p++;let q=0;while(q<a.length-p&&q<b.length-p&&a[a.length-1-q]===b[b.length-1-q])q++;
  const e=a.length-q,dl=b.length-a.length,mv=i=>i<=p?i:i>=e?i+dl:p;return rs.map(r=>({a:mv(r.a),b:r.b>p&&r.b>=e?r.b+dl:r.b>p&&r.a<p?b.length-q:mv(r.b),c:r.c})).filter(r=>r.a<r.b)}
-const szSync=t=>{const i=document.querySelector('#edbW [data-k="t:sz"]');if(i)i.value=t.sz;const b=document.querySelector('[data-edb-v="t:sz"]');if(b)b.textContent=t.sz};
-CHG.edbTC=el=>{const t=D().tx[S().sel];if(!t)return;const k=el.dataset.k;t[k]=k==='sh'?!!el.checked:k==='b'?!!el.value:el.value;soon()};
+const szSync=t=>{for(const k of ['sz','r']){const v=k==='r'?(+t.r||0):t.sz,i=document.querySelector('#edbW [data-k="t:'+k+'"]');if(i)i.value=v;const b=document.querySelector('[data-edb-v="t:'+k+'"]');if(b)b.textContent=v}};
+CHG.edbTC=el=>{const t=D().tx[S().sel];if(!t)return;const k=el.dataset.k;t[k]=k==='sh'?!!el.checked:k==='b'?!!el.value:el.value;if(k==='arc'){if((t.arc==='ft'||t.arc==='fb')&&!t.k)t.k=50;P().redraw()}else soon()};
+ACT.edbTR0=()=>{const t=D().tx[S().sel];if(!t)return;t.r=0;szSync(t);soon()};
 ACT.edbRot=el=>{const d=D();let r=Math.round((+d.rot||0)+(+el.dataset.v));r=((r+180)%360+360)%360-180;d.rot=r;sync();soon()};
 ACT.edbPick=()=>{E.pick=!E.pick;P().redraw()};
 ACT.edbKcOff=()=>{const d=D();delete d.kc;delete d.kt;E.pick=false;P().redraw()};
