@@ -1,0 +1,71 @@
+name: Read pending Caspit item updates (read-only)
+# קריאה בלבד (8.12.2026, באישור בעל העסק): כמה "עדכוני פריטים" (שם/קטגוריה/ספק) ממתינים לכספית ודוגמאות. אותו חישוב כמו cxExport upd, בלי כתיבה. יוסר אחרי הקריאה.
+on:
+  push:
+    branches: ["ccr-7a5d6b76-e1q3ab"]
+    paths: [".github/workflows/read-cx-upd.yml"]
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: firebase/functions/lib/caspit-core.js, sparse-checkout-cone-mode: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Read
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          CORE="$GITHUB_WORKSPACE/firebase/functions/lib/caspit-core.js"
+          mkdir -p "$RUNNER_TEMP/rd" && cd "$RUNNER_TEMP/rd"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > sa.json
+          trap 'rm -f "$RUNNER_TEMP/rd/sa.json"' EXIT
+          npm init -y >/dev/null && npm i --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
+          cat > rd.js <<'JS'
+          const admin = require('firebase-admin');
+          admin.initializeApp({ credential: admin.credential.cert(require('./sa.json')) });
+          const db = admin.firestore();
+          const CC = require(process.env.CORE);
+          const UPD_F = ['nm', 'ct'], UPD_TRIES = 3;
+          (async () => {
+            for (const pre of ['', 'b/largpeami/']) {
+              const xs = await db.collection(pre + 'cxItem').get();
+              if (!xs.size) { console.log('אין cxItem ב-', pre || '(שורש)'); continue; }
+              const ps = await db.collection(pre + 'prod').select('name', 'cx', 'cxv', 'cat', 'sub', 'sup').get();
+              const P = new Map(ps.docs.map((d) => [d.id, d.data()]));
+              const cats = await db.collection(pre + 'cat').get();
+              const catN = new Map(cats.docs.map((d) => [d.id, d.get('name') || '']));
+              const ls = await db.doc(pre + 'cxcfg/seenLast').get();
+              const cfg = await db.doc(pre + 'cxcfg/main').get();
+              console.log('נתיב:', pre || '(שורש)', 'cxItem', xs.size, 'prod', P.size, 'seenLast', ls.exists, 'updOk', cfg.exists ? cfg.get('updOk') : '-', 'updMax', cfg.exists && cfg.get('bot') ? cfg.get('bot').updMax : '-');
+              if (!ls.exists) continue;
+              const seen = new Set(String(ls.get('s') || '').split('\n').filter(Boolean));
+              const appCt = (p, st) => { const ids = (p.cat || '') + '/' + (p.sub || ''); return st && st.ai !== undefined && st.ai === ids ? CC.sv(st.ab) : CC.fxNorm('ct', CC.ctOf(p.cat ? catN.get(p.cat) || '' : '', p.sub ? catN.get(p.sub) || '' : '')); };
+              let tot = 0, stuck = 0; const by = { nm: 0, ct: 0, sp: 0 }, pairs = new Map(), ex = [], pend = { nm: 0, ct: 0, sp: 0 };
+              for (const d of xs.docs) {
+                const c = d.id, x = d.data();
+                if (!x.pid || x.nw || x.old || x.m || !seen.has(c) || !P.has(x.pid)) continue;
+                const p = P.get(x.pid); if (p.cx !== c || p.cxv) continue;
+                const av = { nm: CC.fxNorm('nm', p.name), ct: appCt(p, x.ct) };
+                const need = UPD_F.filter((k) => av[k] && x[k] && typeof x[k] === 'object' && x[k].ab !== undefined && (x[k].pd != null || !CC.eqS(av[k], x[k].ab)));
+                const sa = CC.sv(p.sup) || '', sp = x.sp && typeof x.sp === 'object' ? x.sp : null;
+                if (sa && sp && sp.ab != null && (sp.pd != null || sa !== sp.ab)) need.push('sp');
+                if (!need.length) continue;
+                if ((x.uq || 0) >= UPD_TRIES) { stuck++; continue; }
+                tot++;
+                for (const k of need) { by[k]++; if (x[k] && x[k].pd != null) pend[k]++; }
+                if (need.includes('ct')) { const key = (CC.sv(x.ct.ab) || '∅') + '  →  ' + (av.ct || '∅'); pairs.set(key, (pairs.get(key) || 0) + 1); }
+                if (ex.length < 12) ex.push({ c, n: String(p.name || '').slice(0, 50), ch: need.map((k) => k + ': "' + String(k === 'sp' ? (sp && sp.ab) || '' : (x[k] && x[k].ab) || '').slice(0, 40) + '" → "' + String(k === 'sp' ? sa : av[k]).slice(0, 40) + '"').join(' | ') });
+              }
+              console.log('סה"כ מוצרים עם עדכון ממתין:', tot, '| נתקעו (3 ניסיונות):', stuck);
+              console.log('לפי שדה (שם / קטגוריה / ספק):', JSON.stringify(by), '| מתוכם נשלחו בעבר וטרם נקלטו:', JSON.stringify(pend));
+              console.log('שינויי קטגוריה נפוצים (בכספית → באפליקציה):');
+              [...pairs].sort((a, b) => b[1] - a[1]).slice(0, 25).forEach(([k, n]) => console.log('  ', n, '×', k));
+              console.log('דוגמאות:'); ex.forEach((e) => console.log('  ', e.c, e.n, '::', e.ch));
+            }
+          })().catch((e) => { console.error('שגיאה:', e.message); process.exit(1); });
+          JS
+          CORE="$CORE" node rd.js
