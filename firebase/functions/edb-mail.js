@@ -17,7 +17,7 @@
 //   קבצים של פריט שטופל, ופריטים (מסמך + קבצים) בני יותר מ-14 יום. גיבוי שלישי – כלל lifecycle ב-bucket (edb_mail/, 14 יום – storage-tmp-lifecycle.yml).
 // 30.11.2026 (טיוטה לפי הוראות המייל): מייל "דף אכיל" – כל הקבצים נשמרים (בלי סינון של המזכירה); תמונה מעל 10MB מוקטנת (sharp, צד ארוך 4000, JPEG 90) ולא מדלגים עליה;
 //   למזכירה נשלח עותק קטן של כל תמונה (צד ארוך 1600) – בלי עצירה על הסך. שדות חדשים (אופציונליים) ב-edbm: files[i].box (מסגרת הדמות, 0–1000),
-//   files[i].big (הוקטן בשרת), plan (ההוראות: lib/edb-mail.js parsePlan). גרסה ישנה של האפליקציה מתעלמת מהם.
+//   files[i].big (הוקטן בשרת – עד 7.12.2026; מאז הקובץ המקורי נשמר כמו שהוא), plan (ההוראות: lib/edb-mail.js parsePlan). גרסה ישנה של האפליקציה מתעלמת מהם.
 // 30.11.2026, סבב 2 (החלטות בעל העסק 1, 9, 10, 12): שדות אופציונליים נוספים ב-edbm (רק השרת כותב): thr, gm (Message-ID), box – לתשובה באותו שרשור;
 //   ask { st: sending|sent|ans|err, text, at, sentAt?, ans?, why? } – שאלה ללקוחה על מידה שלא נכנסת (נשלחת לבד, פעם אחת); plan0 – ההוראות לפני התשובה שלה;
 //   pv { st: sending|sent|stale|chg|printed|done|perr|err, n (מספר השליחה), alb:[edba], old:[edba], by, at, sentAt?, ans?, why?, jobs?:[edbq] } – התצוגה ללקוחה לאישור.
@@ -177,9 +177,10 @@ async function workIn(id, o) {
     for (const a of cand.atts) {
       let buf = null, big = null;
       try { const bg = edb && a.size > EM.FILE_MAX, j = await c.att(x.gid, a.id, bg ? 60000 : 30000, bg ? 36 * 1024 * 1024 : 0); buf = Buffer.from(String(j.data || '').replace(/-/g, '+').replace(/_/g, '/'), 'base64'); } catch (e) { logger.warn('edb-mail: attachment download failed', { reason: why(e) }); continue; }
-      // 30.11: תמונה גדולה (רק במייל "דף אכיל", עד 25MB) – מוקטנת לפני כל בדיקה, ונשמרת המוקטנת. PDF גדול – לא (נחסם ב-inspect)
-      if (edb && buf.length > EM.FILE_MAX && buf.length <= EM.BIG_MAX && a.mime !== 'application/pdf') { if (!EM.imgMagic(buf)) continue; big = await shrink(buf, EM.CAP_PX, 90); if (!big) continue; buf = big.buf; } // חתימה לפני כל פענוח; inspect – שוב על התוצאה
-      const chk = SI.inspect(buf); // גודל, חתימת הקובץ, PDF מוצפן / עם פקודות – נחסם
+      // 30.11: תמונה גדולה (רק במייל "דף אכיל", עד 25MB). 7.12.2026 (בעל העסק): לא מוקטנת ולא מקודדת מחדש – נשמר הקובץ המקורי כמו שהוא
+      //   (הסיבוב לפי EXIF – בזמן הציור, בלי לגעת בקובץ). בדיקה: חתימה, סוג (JPEG / PNG / WEBP, מהכותרת – בלי פענוח מלא), ו-inspect על תחילת הקובץ. PDF גדול – לא
+      if (edb && buf.length > EM.FILE_MAX && buf.length <= EM.BIG_MAX && a.mime !== 'application/pdf') { if (!EM.imgMagic(buf)) continue; big = await odims(buf); if (!big) continue; }
+      const chk = SI.inspect(big ? buf.subarray(0, 1024 * 1024) : buf); // גודל, חתימת הקובץ, PDF מוצפן / עם פקודות – נחסם
       if (!chk.ok || !EM.MIMES.includes(chk.mime)) continue;
       // עותק קטן למזכירה (תמונה); לא נוצר – הקובץ עצמו. מעבר לסך AI_MAX – הקובץ לא נשלח לבדיקה (במייל "דף אכיל" – נשמר בכל זאת)
       const ai = chk.mime === 'application/pdf' ? null : await shrink(buf, EM.AI_PX, 80);
@@ -208,7 +209,7 @@ async function workIn(id, o) {
       const fo = Object.assign({ path, type: f.mime, name: f.name }, f.big || EM.dims(f.buf) || {});
       const bx = f.toAi ? boxes[sent.indexOf(f)] : null;
       if (bx && f.mime !== 'application/pdf') fo.box = bx;
-      if (f.big) fo.big = true;
+      if (f.big) fo.big = true; // מעל 10MB (7.12.2026: הקובץ המקורי, לא מוקטן)
       out.push(fo);
     }
     const doc = { from: G.addrOf(x.from) || '', subj, txt, at: now, files: out, st: 'new', ua: x.auth !== true, ai: unchecked ? 'no' : 'ok', gone: false,
@@ -732,15 +733,16 @@ async function humOut(db, mref, m, cur, wy, t, now, st) {
   await note(db, mref.id, 'hum' + now, 'הלקוחה ענתה על טיוטת הדף האכיל והבקשה הועברה אליכם (' + (FIX_WHY[wy] || FIX_WHY[String(wy).split(':')[0]] || 'לבדוק') + '): "' + (t.txt || '').slice(0, 200) + '". פתחו את "דף אכיל מהמייל".', now);
   return st === 'cap' ? 'cap' : 'hum';
 }
-// קובץ שהלקוחה צירפה לתשובה → x{k} (חתימה, הקטנה כמו בקליטה, פענוח מחדש ל-JPEG על רקע לבן). null – לא תמונה / נכשל
+// קובץ שהלקוחה צירפה לתשובה → x{k}. 7.12.2026 (בעל העסק): הקובץ המקורי כמו שהוא, עד 25MB – בלי הקטנה ובלי קידוד מחדש (הסיבוב לפי EXIF – בזמן הציור).
+// בדיקה כמו בקליטה: חתימה, סוג מהכותרת (JPEG / PNG / WEBP), inspect. w / h – אחרי הסיבוב. null – לא תמונה / נכשל
 async function attSave(c, gid, a, bucket, mid, k) {
   try {
     const j = await c.att(gid, a.id, 60000, 36 * 1024 * 1024), buf = Buffer.from(String(j.data || '').replace(/-/g, '+').replace(/_/g, '/'), 'base64');
     if (!buf.length || buf.length > EM.BIG_MAX || !EM.imgMagic(buf)) return null;
-    const out = await sharp()(buf, LIM).autoOrient().resize({ width: EM.CAP_PX, height: EM.CAP_PX, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 92 }).toBuffer({ resolveWithObject: true });
-    if (out.data.length <= EM.FILE_MAX && !SI.inspect(out.data).ok) return null;
-    await bucket.file(specPath(mid, 'x' + k)).save(out.data, { contentType: 'image/jpeg', resumable: false, metadata: { cacheControl: 'private, max-age=0' } });
-    return { p: 'x' + k, w: out.info.width, h: out.info.height, name: EM.fileName(a.fn, k, 'image/jpeg') };
+    const dm = await odims(buf), chk = dm ? SI.inspect(buf.length > EM.FILE_MAX ? buf.subarray(0, 1024 * 1024) : buf) : null;
+    if (!chk || !chk.ok || !['image/jpeg', 'image/png', 'image/webp'].includes(chk.mime)) return null;
+    await bucket.file(specPath(mid, 'x' + k)).save(buf, { contentType: chk.mime, resumable: false, metadata: { cacheControl: 'private, max-age=0' } });
+    return { p: 'x' + k, w: dm.w, h: dm.h, name: EM.fileName(a.fn, k, chk.mime) };
   } catch (e) { logger.warn('edb-mail: reply attachment failed', { reason: why(e) }); return null; }
 }
 async function fixGo(db, mref, d, x, t, o) {
@@ -1050,7 +1052,7 @@ async function bizOp(input, who) {
     const s = await tx.get(bizRef(db)), b = s.exists ? s.data() : {};
     if (!mgr && !mine) return 'no-perm';
     if (!mgr && !input.on && b.on === true) return 'no-perm'; // כיבוי – מנהל בלבד
-    tx.set(bizRef(db), input.on || b.on !== true ? { on: input.on, dec: true, by: who.uid, at: now } : { dec: true }, { merge: true });
+    tx.set(bizRef(db), input.on || b.on === true ? { on: input.on, dec: true, by: who.uid, at: now } : { dec: true }, { merge: true });
     return 'ok';
   });
   if (r !== 'ok') throw new HttpsError('permission-denied', input.on ? 'אפשר להדליק שליחה לבד רק מיד אחרי ששלחתם ללקוח (או מנהל)' : 'רק מנהל יכול לכבות שליחה לבד', { reason: 'no-perm' });

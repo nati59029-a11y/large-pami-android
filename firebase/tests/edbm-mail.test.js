@@ -136,7 +136,7 @@ describe('דף אכיל מהמייל – קליטה, בדיקת המזכירה �
     assert.equal(AIQ[0].parts.length, 4);
   });
 
-  it('30.11 – המקרה מהמייל: "דף אכיל" עם תמונה של 14MB ותמונה של 3MB + הוראות → שתיהן נשמרות (הגדולה מוקטנת, big, צד ארוך ≤4000), plan עם 3 פריטים, ask', async () => {
+  it('30.11 – המקרה מהמייל: "דף אכיל" עם תמונה של 14MB ותמונה של 3MB + הוראות → שתיהן נשמרות (7.12.2026: הגדולה – הקובץ המקורי כמו שהוא, big), plan עם 3 פריטים, ask', async () => {
     const sharp = require(require.resolve('sharp', { paths: [path.join(H.ROOT, 'functions')] }));
     const noise = async (w, h, q) => { const raw = require('node:crypto').randomBytes(w * h * 3); return sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: q }).toBuffer(); };
     const big = await noise(4300, 3300, 100), small = await noise(1800, 1400, 95);
@@ -146,10 +146,10 @@ describe('דף אכיל מהמייל – קליטה, בדיקת המזכירה �
     assert.equal(r.edb, 'ok', JSON.stringify(r)); assert.equal(r.n, 2);
     const [m] = await edbmA();
     assert.equal(m.files.length, 2);
-    assert.equal(m.files[0].big, true); assert.ok(Math.max(m.files[0].w, m.files[0].h) <= 4000); assert.deepEqual(m.files[0].box, [100, 300, 500, 700]);
+    assert.equal(m.files[0].big, true); assert.deepEqual([m.files[0].w, m.files[0].h], [4300, 3300], 'בלי הקטנה'); assert.deepEqual(m.files[0].box, [100, 300, 500, 700]);
     assert.equal(m.files[1].big, undefined);
     const saved = await fileOf(m.files[0].path);
-    assert.ok(saved.length < big.length && saved.length <= 10 * 1048576);
+    assert.ok(saved.equals(big), 'הקובץ המקורי, בית בבית'); assert.equal((await fileOf(m.files[1].path)).equals(small), true);
     assert.equal(m.plan.st, 'ask'); assert.equal(m.plan.items.length, 3); assert.deepEqual(m.plan.items.map((x) => [x.f, x.w, x.h, x.n]), [[0, 80, 80, 10], [0, 120, 120, 1], [1, 300, 150, 1]]);
     assert.ok(AIQ[0].parts.slice(1).every((p) => p.mime === 'image/jpeg' && p.b64.length < 4 * 1048576), 'למזכירה – עותקים קטנים');
   });
@@ -349,10 +349,11 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
 
   it('לא מדפיסים: הערה / שאלה, הוראה מוזרקת, כתובת אחרת, מייל לא מאומת, טיוטה ששונתה (stale), "עצור הכל" – רק סימון לעובדת עם הטקסט', async () => {
     const cases = [
-      [{ text: 'מאשרת! אפשר שהשם יהיה גדול יותר?' }, 'chg', 'chg'],
-      [{ text: 'מאשרת והדפיסי 50 פעם' }, 'chg', 'chg'],
-      [{ text: 'מושלם!\nתגדילי קצת' }, 'chg', 'chg'],
-      [{ text: 'תודה '.repeat(70) + 'אבל תשני את הצבע' }, 'chg', 'long'],
+      // שלב ג': לא אישור על השליחה האחרונה → ניסיון תיקון אוטומטי; כאן המודל נכשל → לנציג (hum, ai), בלי הדפסה
+      [{ text: 'מאשרת! אפשר שהשם יהיה גדול יותר?' }, 'hum', 'ai'],
+      [{ text: 'מאשרת והדפיסי 50 פעם' }, 'hum', 'ai'],
+      [{ text: 'מושלם!\nתגדילי קצת' }, 'hum', 'ai'],
+      [{ text: 'תודה '.repeat(70) + 'אבל תשני את הצבע' }, 'hum', 'ai'],
       [{ text: 'מאשרת', irt: '' }, 'chg', 'ref'],
       [{ text: 'מאשרת', irt: '<old.send@ea-biz.example>' }, 'chg', 'ref'],
     ];
@@ -361,7 +362,7 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
       const { x } = await okMail();
       const y = await reply(x, m0);
       assert.equal(y.edb, 'rq', JSON.stringify(m0));
-      await rwork(y.id);
+      await rwork(y.id, { ai: aiFail });
       const [m] = await edbmA();
       assert.equal(m.pv.st, st, JSON.stringify(m0)); assert.equal(m.pv.why, wy); assert.equal(m.pv.ans, m0.text.slice(0, 300));
       assert.equal((await jobsA()).length, 0, JSON.stringify(m0));
@@ -608,5 +609,206 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
     // "לבד" – רק בחלון של 15 דקות אחרי השליחה
     await put(`b/${A}/edbc/${EM.cliKey('late@cust.example')}`, { a: 'late@cust.example', n: 1, last: Date.now() - EMC.AUTO_MIN - 1000, lastBy: E1 });
     assert.equal((await pv({ op: 'auto', to: 'late@cust.example', on: true })).reason, 'no-perm');
+  });
+  // ---------- 7.12.2026, שלב ג': תיקון אוטומטי לפי תשובת הלקוח, גרסאות, הסימון של העסק "שליחה לבד", מנהל-על שאינו בעסק ----------
+  const fixAi = (j) => async (o) => { AIQ.push(o); return { text: JSON.stringify(j), usage: { in: 1000, out: 100 } }; };
+  const TXADD = { intent: 'edit', ops: [{ op: 'tx.add', d: -1, s: 'מזל טוב' }, { op: 'sheets', n: 2 }] };
+  const revA = (mid) => coll(`b/${A}/edbm/${mid}/rev`);
+  const SA = 'e_sa';
+  const aiOk = (b) => /מערכת AI/.test(b) && /אני רוצה נציג אנושי/.test(b); // שורת AI (EM.AI_LINE; שורות המייל ב-CRLF)
+  const pvB = (data, uid) => pv(Object.assign({ bizId: A }, data), uid);
+
+  it('7.12.2026 – תמונה של כמעט 25MB עם סיבוב EXIF: נשמרת כמו שהיא (בלי הקטנה ובלי קידוד מחדש), המידות אחרי הסיבוב, למזכירה – עותק קטן; הטיוטה מצוירת מהמקור; הזיכרון בגבול הפונקציה (1GiB)', async () => {
+    let big = null;
+    for (const [w, h] of [[4900, 3500], [4700, 3400], [4500, 3300], [4300, 3200]]) { // הכי גדולה שעוד מתחת ל-25MB
+      const raw = require('node:crypto').randomBytes(w * h * 3);
+      big = await sharp()(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 100 }).withMetadata({ orientation: 6 }).toBuffer();
+      if (big.length < 25 * 1048576) break;
+    }
+    assert.ok(big.length > 20 * 1048576 && big.length < 25 * 1048576, 'big ' + big.length);
+    const m0 = await sharp()(big).metadata();
+    const { r } = await mailAndWork({ from: 'Dana <dana@cust.example>', headers: AUTH('cust.example'), subject: 'דף אכיל', text: '6 עיגולים 8 ס"מ', files: [F('huge.jpg', big)] }, { ai: planAi({ files: [{ i: 0, fit: true }], items: [{ f: 0, sh: 'c', w: 8, n: 6 }] }) });
+    assert.equal(r.edb, 'ok', JSON.stringify(r)); assert.equal(r.auto, 'draft', 'הטיוטה צוירה (מהקובץ המקורי)');
+    const [m] = await edbmA();
+    assert.equal(m.files[0].big, true); assert.deepEqual([m.files[0].w, m.files[0].h], [m0.height, m0.width], 'מידות אחרי הסיבוב (EXIF 6)');
+    assert.ok((await fileOf(m.files[0].path)).equals(big), 'הקובץ המקורי, בית בבית (גם ה-EXIF)');
+    assert.equal(m.pv.st, 'draft'); assert.equal((await revA(m.id))[0].spec.imgs[0].p, 'f0');
+    assert.ok(AIQ[0].parts.slice(1).every((p) => p.mime === 'image/jpeg' && p.b64.length < 4 * 1048576), 'למזכירה – עותק קטן');
+    const rss = process.resourceUsage().maxRSS * 1024;
+    assert.ok(rss < 900 * 1048576, 'שיא הזיכרון ' + Math.round(rss / 1048576) + 'MB'); // secEdbmWork / secEdbmPv – memory: 1GiB
+  });
+
+  it('שלב ג: בקשת שינוי (לקוח "לבד") → תיקון לבד: גרסה חדשה, מייל בשרשור עם "מה שונה" ושורת AI; אותה תשובה פעמיים – פעם אחת; "מאשרת" – מדפיס רק את הגרסה האחרונה × עותקים; אישור על מייל ישן – לא מדפיס', async () => {
+    const { x } = await okMail();
+    let [m] = await edbmA();
+    assert.equal(m.pv.rv, 1); assert.equal((await revA(m.id)).length, 1);
+    const mid1 = m.pv.mid, alb1 = m.pv.alb.slice();
+    // אותה תשובה (אותו מזהה Gmail) כבר טופלה → לא שולחים שוב
+    const y0 = await reply(x, { text: 'תוסיפי "מזל טוב" ושני עותקים' });
+    await put(`b/${A}/edbm/${m.id}/fx/g${y0.gid}`, { at: 1 });
+    assert.equal((await rwork(y0.id, { ai: fixAi(TXADD) })).r, 'fix-dup');
+    assert.equal(sent().length, 1); assert.equal((await edbmA())[0].pv.st, 'sent');
+    const y1 = await reply(x, { text: 'תוסיפי "מזל טוב" ושני עותקים' });
+    const n0 = AIQ.length, r1 = await rwork(y1.id, { ai: fixAi(TXADD) });
+    assert.equal(r1.r, 'fixed', JSON.stringify(r1)); assert.equal(AIQ.length, n0 + 1); assert.match(AIQ[n0].system, /^EDB-FIX-V1/);
+    [m] = await edbmA();
+    assert.equal(m.pv.st, 'sent'); assert.equal(m.pv.n, 2); assert.equal(m.pv.rv, 2); assert.equal(m.pv.by, 'ai'); assert.equal(m.pv.ft.length, 1);
+    const rv = await revA(m.id);
+    assert.equal(rv.length, 2); const r2 = rv.find((v) => v.id === '2');
+    assert.equal(r2.src, 'fix'); assert.equal(r2.from, 1); assert.equal(r2.spec.sheets, 2); assert.ok(r2.spec.ds.every((d) => d.tx.some((t) => t.s === 'מזל טוב')));
+    const S = sent();
+    assert.equal(S.length, 2); assert.ok(S[1].jpg >= 1); assert.equal(S[1].auto, true); assert.equal(S[1].threadId, x.thr);
+    assert.match(S[1].body, /מה שונה/); assert.ok(aiOk(S[1].body), 'שורת AI');
+    assert.equal((await albA()).some((a) => alb1.includes(a.id) && !m.pv.alb.includes(a.id)), false, 'הדפים הקודמים נמחקו');
+    assert.equal((await inBiz(A, (db) => db.doc('sec_cfg/edbx_use').get())).get('n'), 1, 'מונה העלות');
+    // "מאשרת" על המייל הישן (גרסה 1) – לא מדפיס
+    await rwork((await reply(x, { text: 'מאשרת', irt: mid1 })).id);
+    assert.equal((await edbmA())[0].pv.why, 'ref'); assert.equal((await jobsA()).length, 0);
+    // מההתחלה: תיקון ואז "מאשרת" על הגרסה האחרונה → עבודות הדפסה רק לדפים של גרסה 2, פעמיים כל דף
+    await seed(); GO.state.sent.length = 0;
+    const o2 = await okMail();
+    await rwork((await reply(o2.x, { text: 'תוסיפי "מזל טוב"' })).id, { ai: fixAi(TXADD) });
+    await rwork((await reply(o2.x, { text: 'מאשרת, תודה' })).id);
+    m = (await edbmA())[0];
+    assert.equal(m.pv.st, 'printed', JSON.stringify(m.pv));
+    assert.deepEqual((await jobsA()).map((j) => j.alb).sort(), m.pv.alb.flatMap((a) => [a, a]).sort());
+  });
+
+  it('שלב ג: החלפת תמונה בלי קובץ מצורף → מבקשים לצרף (img); תשובה עם תמונה → התמונה נשמרת (x0) והטיוטה המתוקנת נשלחת', async () => {
+    const { x } = await okMail();
+    const IMG = { intent: 'edit', ops: [{ op: 'img.use', d: -1, att: 0 }] };
+    assert.equal((await rwork((await reply(x, { text: 'תחליפי את התמונה' })).id, { ai: fixAi(IMG) })).r, 'img');
+    let [m] = await edbmA();
+    assert.equal(m.pv.st, 'img'); assert.equal(m.pv.n, 1);
+    let S = sent();
+    assert.equal(S.length, 2); assert.equal(S[1].jpg, 0); assert.match(S[1].body, /לצרף/); assert.ok(aiOk(S[1].body));
+    const nj = await sharp()(await realJpg(900, 600)).withMetadata({ orientation: 6 }).toBuffer();
+    const r = await rwork((await reply(x, { text: 'הנה התמונה', files: [F('new.jpg', nj)] })).id, { ai: fixAi(IMG) });
+    assert.equal(r.r, 'fixed', JSON.stringify(r));
+    [m] = await edbmA();
+    assert.equal(m.pv.st, 'sent'); assert.equal(m.pv.n, 2); assert.equal(m.pv.xn, 1);
+    assert.ok((await fileOf(`b/${A}/edb_mail/${m.id}/x0`)).equals(nj), 'התמונה נשמרה כמו שהיא (בלי הקטנה / קידוד מחדש)');
+    const r2 = (await revA(m.id)).find((v) => v.id === String(m.pv.rv)), xi = r2.spec.imgs.find((i) => i && i.p === 'x0');
+    assert.deepEqual([xi.w, xi.h], [600, 900], 'מידות אחרי הסיבוב (EXIF 6)');
+    S = sent(); assert.equal(S.length, 3); assert.ok(S[2].jpg >= 1);
+  });
+
+  it('שלב ג: לנציג – בקשה לנציג (בלי מודל), תשובה לא ברורה, יותר מדי סבבים, תקרת עלות (רק מנהל-על קובע); תיקון תפוס – לא נוגעים, והנעילה משתחררת', async () => {
+    let o = await okMail();
+    let n0 = AIQ.length;
+    assert.equal((await rwork((await reply(o.x, { text: 'אפשר לדבר עם נציג?' })).id, { ai: fixAi(TXADD) })).r, 'hum');
+    let [m] = await edbmA();
+    assert.equal(m.pv.st, 'hum'); assert.equal(m.pv.why, 'human'); assert.equal(m.pv.hm, true); assert.equal(AIQ.length, n0, 'בלי מודל');
+    let S = sent(); assert.equal(S.length, 2); assert.match(S[1].body, /נציג/); assert.ok(aiOk(S[1].body));
+    await rwork((await reply(o.x, { text: 'מאשרת' })).id);
+    [m] = await edbmA();
+    assert.equal(m.pv.st, 'hum', 'נשאר אצל הנציג'); assert.equal(sent().length, 2, 'מייל "נציג" פעם אחת'); assert.equal((await jobsA()).length, 0);
+    // לא ברור
+    await seed(); GO.state.sent.length = 0; o = await okMail();
+    await rwork((await reply(o.x, { text: 'מממ' + ' לא יודעת' })).id, { ai: fixAi({ intent: 'unclear' }) });
+    [m] = await edbmA(); assert.equal(m.pv.st, 'hum'); assert.equal(m.pv.why, 'unclear');
+    // יותר מדי סבבים בשעה
+    await seed(); GO.state.sent.length = 0; o = await okMail();
+    [m] = await edbmA();
+    await inBiz(A, (db) => db.doc('edbm/' + m.id).update({ 'pv.ft': Array.from({ length: 6 }, (_, i) => Date.now() - i * 1000) }));
+    n0 = AIQ.length;
+    await rwork((await reply(o.x, { text: 'תגדילי' })).id, { ai: fixAi(TXADD) });
+    [m] = await edbmA(); assert.equal(m.pv.st, 'hum'); assert.equal(m.pv.why, 'rate'); assert.equal(AIQ.length, n0);
+    // תקרת עלות: רק מנהל-על קובע (מנהל העסק – לא); תקרה 0 → cap, בלי מודל
+    await seed(); GO.state.sent.length = 0; o = await okMail();
+    await put(`superadmins/${SA}`, {});
+    const SEC = require('../functions/secretary.js');
+    const setCfg = (uid, d) => SEC.secAdminSetCfg.run(req(uid, d)).then(() => 'ok', (e) => (e.details && e.details.reason) || e.code);
+    assert.notEqual(await setCfg(M1, { bizId: A, edbCapCents: 0 }), 'ok', 'מנהל עסק לא קובע תקרה');
+    assert.equal(await setCfg(SA, { bizId: A, edbCapCents: 0 }), 'ok');
+    assert.equal((await get(`b/${A}/sec_cfg/edbx_cap`)).capCents, 0);
+    n0 = AIQ.length;
+    assert.equal((await rwork((await reply(o.x, { text: 'תגדילי' })).id, { ai: fixAi(TXADD) })).r, 'cap');
+    [m] = await edbmA(); assert.equal(m.pv.st, 'cap'); assert.equal(AIQ.length, n0);
+    // תיקון תפוס (fix) – תשובה נוספת לא נוגעת; אחרי 10 דקות clean מחזיר ל-sent
+    await seed(); GO.state.sent.length = 0; o = await okMail();
+    [m] = await edbmA();
+    await inBiz(A, (db) => db.doc('edbm/' + m.id).update({ 'pv.st': 'fix', 'pv.fx0': 'sent', 'pv.at': Date.now() - 11 * 60000 }));
+    n0 = AIQ.length;
+    await rwork((await reply(o.x, { text: 'תגדילי' })).id, { ai: fixAi(TXADD) });
+    [m] = await edbmA(); assert.equal(m.pv.st, 'fix'); assert.equal(AIQ.length, n0); assert.equal(sent().length, 1);
+    await inBiz(A, (db) => EMC.clean(db, Date.now(), { bucket: BUCKET }));
+    [m] = await edbmA(); assert.equal(m.pv.st, 'sent'); assert.equal(m.pv.why, 'lease'); assert.equal(m.pv.fx0, undefined);
+  });
+
+  it('שלב ג: הסימון של העסק כבוי → תיקון נשמר כטיוטה (fixd) עד "שלח"; עובד מדליק "שליחה לבד" אחרי שליחה, רק מנהל מכבה (ביומן); "חזור לגרסה" – מנהל בלבד; מנהל-על שאינו בעסק – חסום', async () => {
+    const { x } = await okMail({ noAuto: true });
+    let [m] = await edbmA();
+    assert.equal(m.pv.st, 'draft');
+    const d1 = await pv({ op: 'dsend', mid: m.id });
+    assert.ok(d1.ok, JSON.stringify(d1)); assert.equal(d1.r.n, 1); assert.equal(d1.r.auto, false); assert.equal(d1.r.bask, true);
+    [m] = await edbmA(); assert.equal(m.pv.st, 'sent'); assert.equal(m.pv.rv, 1); assert.equal(sent().length, 1);
+    assert.equal((await rwork((await reply(x, { text: 'תוסיפי "מזל טוב"' })).id, { ai: fixAi(TXADD) })).r, 'fixd');
+    [m] = await edbmA();
+    assert.equal(m.pv.st, 'fixd'); assert.equal(m.pv.rv, 1); assert.equal(m.pv.drv, 2); assert.match(m.pv.chg, /./); assert.equal(sent().length, 1, 'לא נשלח לבד');
+    assert.ok((await coll(`b/${A}/sec_note/${M1}/n`)).some((n) => /תיקון לבדיקה/.test(n.title)), 'התראה למנהל');
+    // "מאשרת" בזמן שהתיקון ממתין – לא מדפיס, המצב נשאר
+    await rwork((await reply(x, { text: 'מאשרת' })).id);
+    [m] = await edbmA(); assert.equal(m.pv.st, 'fixd'); assert.equal((await jobsA()).length, 0);
+    const d2 = await pv({ op: 'dsend', mid: m.id });
+    assert.ok(d2.ok, JSON.stringify(d2)); assert.equal(d2.r.n, 2); assert.equal(d2.r.v, 2);
+    [m] = await edbmA(); assert.equal(m.pv.st, 'sent'); assert.equal(m.pv.rv, 2);
+    let S = sent(); assert.equal(S.length, 2); assert.match(S[1].body, /מה שונה/); assert.ok(aiOk(S[1].body));
+    assert.equal((await pv({ op: 'dsend', mid: m.id })).reason, 'state');
+    // הסימון של העסק: עובד שרק שלח – מדליק; מכבה – רק מנהל
+    assert.ok((await pv({ op: 'auto', biz: true, on: true, to: 'dana@cust.example' })).ok);
+    let b = await get(`b/${A}/edbc/_auto`); assert.equal(b.on, true); assert.equal(b.by, E1);
+    assert.equal((await pv({ op: 'auto', biz: true, on: false, to: 'dana@cust.example' })).reason, 'no-perm');
+    assert.ok((await pv({ op: 'auto', biz: true, on: false }, M1)).ok);
+    b = await get(`b/${A}/edbc/_auto`); assert.equal(b.on, false); assert.equal(b.by, M1);
+    const L = await coll(`b/${A}/sec_log`);
+    assert.ok(L.some((l) => l.act === 'edbAutoOn' && l.by === E1)); assert.ok(L.some((l) => l.act === 'edbAutoOff' && l.by === M1));
+    assert.equal((await get(`b/${A}/edbc/${EM.cliKey('dana@cust.example')}`)).a, 'dana@cust.example', 'הכתובת נשמרת כמו שהיא');
+    // חזרה לגרסה 1 – עובד לא, מנהל כן (גרסה חדשה 3 מגרסה 1, נשלחת)
+    assert.equal((await pv({ op: 'back', mid: m.id, rv: 1 })).reason, 'no-perm');
+    assert.equal((await pv({ op: 'back', mid: m.id, rv: 99 }, M1)).reason, 'no-rev');
+    const bk = await pv({ op: 'back', mid: m.id, rv: 1 }, M1);
+    assert.ok(bk.ok, JSON.stringify(bk)); assert.equal(bk.r.v, 3);
+    const r3 = (await revA(m.id)).find((v) => v.id === '3');
+    assert.equal(r3.src, 'back'); assert.equal(r3.from, 1); assert.equal(sent().length, 3);
+    // מנהל-על שאינו מנהל / עובד בעסק – לא שולח ולא משנה את הסימון (not-member); מנהל-על שהוא גם מנהל בעסק – כן
+    await put(`superadmins/${SA}`, {});
+    for (const d of [{ op: 'auto', biz: true, on: true }, { op: 'auto', to: 'dana@cust.example', on: false }, { op: 'mail', to: 'a@cust.example', alb: ['albAAAAAAAAAAAAAAAA1'] },
+      { op: 'send', mid: m.id, alb: ['albAAAAAAAAAAAAAAAA1'] }, { op: 'dsend', mid: m.id }, { op: 'back', mid: m.id, rv: 1 }]) {
+      assert.equal((await pvB(d, SA)).reason, 'not-member', JSON.stringify(d));
+    }
+    assert.equal((await get(`b/${A}/edbc/_auto`)).on, false);
+    await put(`superadmins/${M1}`, {});
+    assert.ok((await pvB({ op: 'auto', biz: true, on: true }, M1)).ok, 'מנהל-על שהוא מנהל בעסק');
+  });
+
+  it('שלב ג: "שלח" מהאפליקציה עם מפרט → גרסה 1 (התמונות עוברות לשרת, הקבצים הזמניים נמחקים); תשובה עם בקשת שינוי – מתוקנת לפי המפרט', async () => {
+    await okMail({ noAuto: true });
+    const sp0 = (await revA((await edbmA())[0].id))[0].spec;
+    await seed(); GO.state.sent.length = 0; await store().deleteFiles({ prefix: 'b/' }).catch(() => {});
+    const { x } = await mailAndWork({ from: 'Dana <dana@cust.example>', headers: AUTH('cust.example'), subject: 'דף אכיל', text: 'לעוגה', files: [F('a.jpg', await realJpg(900, 700))] }, { ai: ai([true]) });
+    const [m0] = await edbmA();
+    await mkAlb('albJOBJOBJOBJOBJOB01');
+    const jid = 'jobAAAAAAAAAAAA1';
+    await put(`b/${A}/edbj/${jid}`, { by: E1, at: Date.now(), n: 2 });
+    await store().file(`b/${A}/edb_job/${jid}/i0`).save(await realJpg(900, 700), { contentType: 'image/jpeg', resumable: false });
+    await store().file(`b/${A}/edb_job/${jid}/i1`).save(await realJpg(800, 400), { contentType: 'image/jpeg', resumable: false });
+    const spec = Object.assign({}, sp0, { imgs: sp0.imgs.map((i) => (i ? Object.assign({}, i, { p: 'u' + i.p.slice(1) }) : null)) });
+    const s1 = await pv({ op: 'send', mid: m0.id, alb: ['albJOBJOBJOBJOBJOB01'], job: { id: jid, spec } });
+    assert.ok(s1.ok, JSON.stringify(s1)); assert.equal(s1.r.v, 1);
+    let [m] = await edbmA();
+    assert.equal(m.pv.rv, 1); assert.equal(m.pv.xn, 2);
+    const r1 = (await revA(m.id))[0];
+    assert.equal(r1.src, 'send'); assert.deepEqual(r1.spec.imgs.filter(Boolean).map((i) => i.p).sort(), ['x0', 'x1']);
+    assert.ok(await fileOf(`b/${A}/edb_mail/${m.id}/x0`)); assert.ok(await fileOf(`b/${A}/edb_mail/${m.id}/x1`));
+    assert.equal(await fileOf(`b/${A}/edb_job/${jid}/i0`), null, 'הקובץ הזמני נמחק'); assert.equal(await get(`b/${A}/edbj/${jid}`), null);
+    assert.equal((await rwork((await reply(x, { text: 'תוסיפי "מזל טוב"' })).id, { ai: fixAi(TXADD) })).r, 'fixd');
+    [m] = await edbmA(); assert.equal(m.pv.drv, 2);
+    // מפרט ממשתמש אחר / בלי מסמך – השליחה עוברת, בלי גרסה (ונרשם ביומן)
+    await mkAlb('albJOBJOBJOBJOBJOB02');
+    const s2 = await pv({ op: 'send', mid: m.id, alb: ['albJOBJOBJOBJOBJOB02'], job: { id: 'jobBBBBBBBBBBBB2', spec } });
+    assert.ok(s2.ok, JSON.stringify(s2)); assert.equal(s2.r.v, 0);
+    [m] = await edbmA(); assert.equal(m.pv.rv, undefined, 'בלי מפרט – בלי גרסה (תשובה תעבור לנציג)'); assert.equal((await revA(m.id)).length, 2);
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'edbmJobNo' && l.by === E1));
   });
 });
