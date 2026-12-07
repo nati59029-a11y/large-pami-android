@@ -54,12 +54,13 @@ after(async () => { try { (await H.getEnv()).cleanup(); } catch (e) { /* */ } })
 describe('למידה ברקע מול Firestore', () => {
   it('קריטריון 1: מנהל "איך מוסיפים ספק?" → app בעסקי (b/{biz}) ובכללי (שורש); שכר → tl למנהל בלבד; תורות רגישות / מייל / חיפוש / קבוצות – לא במודל', async () => {
     await seed([
-      [A, M1, OLD, 'איך מוסיפים ספק?', 'במסך הוצאות ← ＋ ספק.', { tl: ['getAppHelp'] }],
+      [A, M1, OLD - 100, 'איך מוסיפים ספק?', 'במסך הוצאות ← ＋ ספק.', { tl: ['getAppHelp'] }],
+      [A, M1, OLD - 50, 'איפה רואים שכר?', 'במסך שכר.', { tl: ['getPayroll'] }],
       [A, M1, OLD + 10, 'סוד-רגיש', 'x', { sens: true }],
       [A, M1, OLD + 20, 'סוד-מייל', 'x', { tl: ['searchMail'], mref: ['m1'] }],
       [A, M1, OLD + 30, 'סוד-חיפוש', 'x', { tl: ['webSearch'], sx: [{ u: 'a' }] }],
       [A, M1, OLD + 40, 'סוד-קבוצה', 'x', { tl: ['getGroupMessages'] }],
-      [A, M1, OLD + 50, 'איפה רואים שכר?', 'במסך שכר.', { tl: ['getPayroll'] }],
+      [A, M1, OLD + 50, 'סוד-המשך', 'x', { tl: [] }],
     ]);
     const ai = aiOf((i) => [i === 0 ? { kind: 'app', text: 'הוספת ספק נעשית במסך הוצאות ← ＋ ספק', gen: true, n: 1 } : { kind: 'app', text: 'צפייה בשכר נעשית במסך שכר', gen: false, n: 1 }]);
     const r = await run(A, ai);
@@ -68,7 +69,7 @@ describe('למידה ברקע מול Firestore', () => {
     assert.ok(body.includes('איך מוסיפים ספק') && body.includes('איפה רואים שכר'));
     assert.ok(!body.includes('סוד-'), 'תורות חסומות לא נשלחו');
     const k = KN.docOf(await get(`b/${A}/sec_kn/main`), 'kn');
-    assert.deepEqual(k.items.map((i) => i.tl), [['getAppHelp'], ['getPayroll']]);
+    assert.deepEqual(k.items.map((i) => i.tl), [['getAppHelp'], ['getAppHelp', 'getPayroll']], 'כולל הכלים שבחלון');
     assert.equal(k.items[1].pay, true);
     const emp = { uid: E1, role: 'emp', ch: 'app', offered: ['getAppHelp'], staff: { brs: null, ds: [], shf: false } };
     assert.equal(KN.visibleTo(k.items[1], { uid: M1, role: 'mgr', pay: true, ch: 'app', offered: ['getAppHelp', 'getPayroll'] }, 'kn'), true);

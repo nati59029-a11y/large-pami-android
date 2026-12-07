@@ -65,23 +65,43 @@ function blocked(u, a) {
   return !at || !!MEM.privateWhy(at) || !textOf(u, U_MAX);
 }
 const tlOf = (a) => [...new Set(a.tl)].sort();
-// docs – הודעות מסודרות לפי t (אחרי הסמן, עד until). מחזיר { batch:[{ u, a, mid }], cur, more }:
-//   batch – תורות רצופות מותרות עם אותה רשימת כלים, עד IN_MAX תווים; cur – הסמן החדש (כולל תורות שנפסלו); more – נשארו הודעות
-function batchOf(docs, full) {
-  const out = { batch: [], cur: 0, more: false, key: null };
+// סבב 1, ליקוי 1: ב-secChat נשלחות למודל גם HIST ההודעות הקודמות – תור המשך ("תסכמי") נשען עליהן. לכן כל תור נבדק עם החלון שלו:
+//   הודעה חסומה בחלון (רגיש / מוצפן, תוכן צד שלישי – thirdIn, כלי מ-BLOCK_SRC, כרטיס מייל, jt3, תשובה בלי tl) – התור לא נלמד;
+//   ו-tl של התור = איחוד ה-tl של כל התשובות בחלון ושל התור עצמו (הידע מותר רק למי שמותר לו כל מה שהמודל ראה)
+const HIST = 10; // כמו HIST ב-secretary.js
+const BLOCK_SRC = new Set([...MEM.THIRD, 'getSensitiveInfo', 'getEmployeeActivity']);
+const MAIL_CARDS = new Set(['mls', 'mlnew', 'mlb', 'mlcl', 'mldel', 'mlo']);
+function winBad(m) {
+  if (!m || typeof m !== 'object') return true;
+  if (m.sens === true || m.box || m.sealed || m.jt3 === true || MEM.thirdIn(m)) return true;
+  if (m.role !== 'a') return false;
+  if (m.mode === 'policy' || m.mode === 'offTopic') return true;
+  if (!Array.isArray(m.tl) || m.tl.length > KN.TL_MAX || m.tl.some((n) => typeof n !== 'string' || !TL_OK.test(n) || BLOCK_SRC.has(n))) return true; // בלי tl – לא ידוע מה הוצג
+  if (Array.isArray(m.src) && m.src.some((x) => x && BLOCK_SRC.has(x.k))) return true;
+  return Array.isArray(m.cards) && m.cards.some((c) => c && MAIL_CARDS.has(c.k));
+}
+// all – הודעות מסודרות לפי t: עד HIST הודעות שלפני הסמן (לחלון בלבד), ואחריהן (מאינדקס start) ההודעות החדשות עד until.
+// מחזיר { batch:[{ u, a, mid }], cur, more, tl, ch }: batch – תורות רצופות מותרות עם אותו tl (כולל החלון) ואותו סוג ערוץ (app / ext), עד IN_MAX תווים;
+//   cur – הסמן החדש (כולל תורות שנפסלו); more – נשארו הודעות
+function batchOf(all, start, full) {
+  const out = { batch: [], cur: 0, more: false, key: null, tl: null, ch: null };
   let len = 0;
-  for (let i = 0; i < docs.length; i++) {
-    const x = docs[i];
+  for (let i = start; i < all.length; i++) {
+    const x = all[i];
     if (x.role === 'u') {
-      const a = docs[i + 1];
+      const a = all[i + 1];
       if (!a) { if (full) { out.more = true; return out; } out.cur = Math.max(out.cur, x.t); continue; } // ההודעה האחרונה בעמוד – התשובה בעמוד הבא
       if (a.role !== 'a' || a.t !== x.t + 1) { out.cur = Math.max(out.cur, x.t); continue; } // שאלה בלי תשובה
       i++;
-      if (blocked(x, a)) { out.cur = Math.max(out.cur, a.t); continue; }
-      const key = JSON.stringify(tlOf(a));
+      const win = all.slice(Math.max(0, i - 1 - HIST), i - 1); // HIST ההודעות שלפני השאלה
+      if (blocked(x, a) || win.some(winBad)) { out.cur = Math.max(out.cur, a.t); continue; }
+      const tl = [...new Set(tlOf(a).concat(...win.filter((m) => m.role === 'a').map((m) => m.tl)))].sort();
+      if (tl.length > KN.TL_MAX) { out.cur = Math.max(out.cur, a.t); continue; }
+      const ch = a.ch === 'wa' || a.ch === 'mail' || x.ch === 'wa' || x.ch === 'mail' ? 'ext' : 'app';
+      const key = ch + JSON.stringify(tl);
       const n = textOf(x, U_MAX).length + textOf(a, A_MAX).length + 30;
-      if (out.batch.length && (key !== out.key || len + n > IN_MAX)) { out.more = true; return out; } // כלים אחרים / מלא – בקבוצה הבאה
-      out.key = key; len += n;
+      if (out.batch.length && (key !== out.key || len + n > IN_MAX)) { out.more = true; return out; } // כלים / ערוץ אחרים, או מלא – בקבוצה הבאה
+      out.key = key; out.tl = tl; out.ch = ch; len += n;
       out.batch.push({ u: x, a, mid: a.id });
       out.cur = Math.max(out.cur, a.t);
     } else out.cur = Math.max(out.cur, x.t); // תשובה בלי שאלה / סוג לא מוכר
@@ -157,32 +177,52 @@ function extraWhy(text, ctx) {
 }
 
 // ---------- רשימת השמות של העסק (למסנן הכללי ולשמות אנשים בתורות של עובד) ----------
+// סבב 1, ליקויים 2–3: סדר קבוע – שם העסק, סניפים, אנשים (עובדים ומנהלים), ספקים (sec_mirror/fin), ואחרונים הלקוחות. אין חיתוך:
+//   הרשימה מחולקת לאינדקסים של עד NAMES_MAX שמות, ופריט כללי נבדק מול כולם (nameHit). מחזיר { all:[nameIdx...], people: nameIdx }
+function supsOf(snap) {
+  if (!snap || !snap.exists) return [];
+  let j = null;
+  try { const d = snap.get('data'); j = typeof d === 'string' && d.length <= 2e6 ? JSON.parse(d) : null; } catch (e) { j = null; }
+  const f = j ? require('./sec-tools').cleanFin(j) : null;
+  if (!f) return [];
+  const out = [];
+  for (const k of ['sups', 'spn', 'open', 'crs']) for (const r of Array.isArray(f[k]) ? f[k] : []) if (Array.isArray(r)) out.push(r[0]);
+  for (const r of Array.isArray(f.chk) ? f.chk : []) if (Array.isArray(r)) out.push(r[1]);
+  return out;
+}
 async function namesOf(db, o) {
   const s = T().scope();
   const biz = (s && s.biz) || {};
   const bizId = (s && s.bizId) || biz.bizId || '';
-  const all = [], people = [];
+  const head = [], people = [], sups = [], cust = [];
   const add = (L, v) => { if (typeof v === 'string' && v.trim()) L.push(v.trim().slice(0, 120)); };
-  add(all, biz.name);
-  const [bd, st, ad, cu] = await Promise.all([
+  add(head, biz.name);
+  const [bd, st, ad, fm, cu] = await Promise.all([
     bizId ? (o.root || rootDb()).doc('b/' + bizId).get().catch(() => null) : null,
     db.collection('staff').select('name', 'nm').limit(300).get(),
     db.collection('admins').select('name', 'nm').limit(100).get(),
+    db.doc('sec_mirror/fin').get().catch(() => null),
     db.collection('cust').select('name', 'bn').limit(2500).get(),
   ]);
   if (bd && bd.exists) {
-    add(all, bd.get('name'));
+    add(head, bd.get('name'));
     const org = bd.get('org');
-    for (const k of ['branches', 'banks']) for (const x of org && Array.isArray(org[k]) ? org[k] : []) if (x) add(all, x.name);
+    for (const k of ['branches', 'banks']) for (const x of org && Array.isArray(org[k]) ? org[k] : []) if (x) add(head, x.name);
   }
   for (const q of [st, ad]) for (const d of q.docs) { add(people, d.get('name')); add(people, d.get('nm')); }
-  for (const d of cu.docs) { add(all, d.get('name')); add(all, d.get('bn')); }
-  return { all: KN.nameIdx(all.concat(people)), people: KN.nameIdx(people) };
+  for (const v of supsOf(fm)) add(sups, v);
+  for (const d of cu.docs) { add(cust, d.get('name')); add(cust, d.get('bn')); }
+  const L = [...new Set(head.concat(people, sups, cust))];
+  const all = [];
+  for (let i = 0; i < L.length || !all.length; i += KN.NAMES_MAX) all.push(KN.nameIdx(L.slice(i, i + KN.NAMES_MAX)));
+  return { all, people: KN.nameIdx(people) };
 }
+const nameHit = (text, idxs) => idxs.some((x) => KN.nameIn(text, x));
 
 // ---------- קבוצה אחת: מודל → פריטים ----------
 // מחזיר { stop?: 'cap'|'saving'|'nokey', items: [{ kn, gk? }], usage }
-async function learnBatch(db, batch, ctx, o) {
+async function learnBatch(db, B, ctx, o) {
+  const batch = B.batch;
   const C = o.core || core();
   const now = o.now;
   if (!o.ai && !hasKey()) return { stop: 'nokey' };
@@ -205,8 +245,7 @@ async function learnBatch(db, batch, ctx, o) {
   const got = parseOut(r && r.text, batch.length);
   if (!got.length) return { items: [] };
   if (!ctx.names) ctx.names = await namesOf(db, o);
-  const a0 = batch[0].a;
-  const tl = tlOf(a0); // זהה בכל הקבוצה – מהתורות, לא מהמודל
+  const tl = B.tl; // זהה בכל הקבוצה – מהתורות ומהחלון שלהן (batchOf), לא מהמודל
   const own = tl.some((n) => /^(?:getShifts|getTasks|queryData(?::shifts|:tasks)?)$/.test(n));
   const br = tl.some((n) => /^(?:getOrders|getStock|queryData(?::orders|:stockMoves)?)$/.test(n));
   const quotes = ctx.emp ? batch.map((b) => textOf(b.u, U_MAX)) : [];
@@ -220,10 +259,12 @@ async function learnBatch(db, batch, ctx, o) {
     const k = KN.build({ kind: it.kind, text: it.text, tl, pay: false, own, br, src }, 'kn', null, now);
     if (!k.item) { why[k.why] = (why[k.why] || 0) + 1; continue; }
     const row = { kn: k.item };
-    if (it.gen) {
-      const g = KN.build({ kind: it.kind, text: it.text, src: { biz: ctx.bizId, t: now } }, 'gk', ctx.names.all, now);
-      if (g.item) row.gk = g.item; else why['gk-' + g.why] = (why['gk-' + g.why] || 0) + 1;
-    }
+    // סבב 1, ליקוי 5: למאגר הכללי (כל העסקים) – רק מתורות באפליקציה (משתמש מזוהה). בווצאפ ובמייל הזהות ניתנת לזיוף (החלטה 30)
+    if (it.gen && B.ch === 'app') {
+      const g = KN.build({ kind: it.kind, text: it.text, src: { biz: ctx.bizId, t: now } }, 'gk', ctx.names.all[0], now);
+      if (g.item && nameHit(it.text, ctx.names.all.slice(1))) why['gk-name'] = (why['gk-name'] || 0) + 1;
+      else if (g.item) row.gk = g.item; else why['gk-' + g.why] = (why['gk-' + g.why] || 0) + 1;
+    } else if (it.gen) why['gk-ext'] = (why['gk-ext'] || 0) + 1;
     out.push(row);
   }
   if (Object.keys(why).length) logger.info('sec-kn: items dropped', why); // סיבות בלבד – בלי הטקסט
@@ -277,6 +318,7 @@ async function run(db, opt) {
   const cfg = AG.cfgFields(d);
   if (!kn.on || (!cfg.agent && !cfg.agentUids.length)) return { off: 1 }; // דגל כבוי – בלי שום קריאה נוספת
   const C = o.core || core();
+  if (o.deadline && Date.now() > o.deadline - AI_MS) return { later: 1 }; // סבב 1 (הערה 3): בלי זמן – לא לוקחים את הנעילה השעתית
   // נעילה ושער שעתי
   const ref = KN.refOf(db, 'kn');
   const got = await db.runTransaction(async (tx) => {
@@ -296,6 +338,20 @@ async function run(db, opt) {
   const cands = mg.concat([...emp]).sort((a, b) => (got.cur[a] || 0) - (got.cur[b] || 0)); // מי שהכי מאחור – קודם
   const s = T().scope();
   const ctx0 = { bizId: (s && (s.bizId || (s.biz && s.biz.bizId))) || '', names: null };
+  // סבב 1, ליקוי 4 (החלטה 7): בלי knAt אי אפשר לדעת מתי הודלק (גם הדלקה מחדש) – לא לומדים בכלל, רק מקדמים את הסמנים לעכשיו.
+  //   כך שום שיחה מלפני ההדלקה (או מתקופת כיבוי) לא נקראת. שלב 4 חייב לכתוב knAt בכל הדלקה
+  if (!kn.at) {
+    const n = await db.runTransaction(async (tx) => {
+      const s2 = await tx.get(ref);
+      const x = KN.docOf(s2.exists ? s2.data() : null, 'kn');
+      if (x.lk !== lk) return -1;
+      const cur = Object.assign({}, x.cur);
+      for (const u of cands) cur[u] = Math.max(cur[u] || 0, now);
+      tx.set(ref, { v: 1, cur }, { merge: true });
+      return cands.length;
+    });
+    return n < 0 ? { lost: 1 } : { noAt: 1, init: n };
+  }
   const until = now - SETTLE_MS;
   const res = {};
   const add = (k, n) => { res[k] = (res[k] || 0) + (n === undefined ? 1 : n); };
@@ -313,27 +369,24 @@ async function run(db, opt) {
     } else if (!ad.exists) { add('not-admin'); continue; }
     users++;
     const ctx = Object.assign(ctx0, { uid, emp: isEmp });
-    let from = got.cur[uid] || 0;
-    if (!from && !kn.at) { // בלי זמן הדלקה ידוע – מתחילים מעכשיו (החלטה 7)
-      const w = await commit(db, lk, uid, 0, now, [], now);
-      add(w < 0 ? 'lost' : 'init');
-      if (w < 0) break;
-      continue;
-    }
-    from = Math.max(from, kn.at);
+    let from = Math.max(got.cur[uid] || 0, kn.at); // הסמן לא יורד מתחת לזמן ההדלקה
     let start = got.cur[uid] || 0; // הערך שבמסד – לבדיקה בטרנזקציה
     for (let k = 0; k < BATCH_USER && calls < CALLS_RUN && !stop; k++) {
       if (o.deadline && Date.now() > o.deadline - AI_MS) { add('later'); break; }
-      const qs = await db.collection(`sec_chat/${uid}/m`).where('t', '>', from).where('t', '<=', until).orderBy('t').limit(MSGS_MAX).get();
-      const docs = qs.docs.map((x) => Object.assign({}, x.data(), { id: x.id })).filter((x) => Number.isFinite(x.t));
-      const B = batchOf(docs, qs.size >= MSGS_MAX);
+      const col = db.collection(`sec_chat/${uid}/m`);
+      // סבב 1, ליקוי 1: גם HIST ההודעות שלפני הסמן – לחלון של התורות הראשונות (לא נלמדות בעצמן)
+      const [ps, qs] = await Promise.all([col.where('t', '<=', from).orderBy('t', 'desc').limit(HIST).get(), col.where('t', '>', from).where('t', '<=', until).orderBy('t').limit(MSGS_MAX).get()]);
+      const rows = (q) => q.docs.map((x) => Object.assign({}, x.data(), { id: x.id })).filter((x) => Number.isFinite(x.t));
+      const prior = rows(ps).reverse();
+      const B = batchOf(prior.concat(rows(qs)), prior.length, qs.size >= MSGS_MAX);
       if (!B.batch.length) {
-        if (B.cur > from) { const w = await commit(db, lk, uid, start, B.cur, [], now); if (w < 0) { stop = 'lost'; break; } start = from = B.cur; }
+        const moved = B.cur > from;
+        if (moved) { const w = await commit(db, lk, uid, start, B.cur, [], now); if (w < 0) { stop = 'lost'; break; } start = from = B.cur; }
         add('empty');
-        if (!B.more || B.cur <= from) break;
+        if (!B.more || !moved) break;
         continue;
       }
-      const r = await learnBatch(db, B.batch, ctx, o);
+      const r = await learnBatch(db, B, ctx, o);
       if (r.stop) { stop = r.stop; break; }
       calls++;
       const gk = r.items.filter((x) => x.gk).map((x) => x.gk);
@@ -356,6 +409,6 @@ async function run(db, opt) {
 const runSafe = async (db, o) => { try { return await run(db, o); } catch (e) { logger.warn('sec-kn: run failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); return { err: 1 }; } };
 
 module.exports = {
-  run, runSafe, knOf, blocked, batchOf, parseOut, extraWhy, quoted, bodyOf, payloadOf, namesOf, writeGk,
+  run, runSafe, knOf, blocked, winBad, batchOf, nameHit, supsOf, HIST, parseOut, extraWhy, quoted, bodyOf, payloadOf, namesOf, writeGk,
   SYS, SYS_EMP, HOUR_MS, SETTLE_MS, USERS_MAX, CALLS_RUN, CAP_DAY, KN_IN, KN_OUT, IN_MAX, OUT_ITEMS, BUDGET_MS, QUOTE_W,
 };

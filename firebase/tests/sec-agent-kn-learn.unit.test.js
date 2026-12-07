@@ -179,6 +179,7 @@ describe('למידה משיחת מנהל', () => {
   });
   it('תור רגיש, מייל (mref), חיפוש (sx), getGroupMessages, readMail, בלי tl, jt3 – לא נשלחים למודל בכלל', async () => {
     const db = fakeDb(base(Object.assign({},
+      turn(M1, OLD - 100, 'איך סוגרים קופה?', 'במסך קופה ← סגירת קופה.', { tl: ['getAppHelp'] }),
       turn(M1, OLD, 'סוד-רגיש', 'x', { tl: [], sens: true }),
       turn(M1, OLD + 10, 'סוד-מייל', 'x', { tl: ['searchMail'], mref: ['m1'] }),
       turn(M1, OLD + 20, 'סוד-חיפוש', 'x', { tl: ['webSearch'], sx: [{ u: 'a' }] }),
@@ -187,7 +188,7 @@ describe('למידה משיחת מנהל', () => {
       turn(M1, OLD + 50, 'סוד-בלי-כלים', 'x', { tl: undefined }),
       turn(M1, OLD + 60, 'סוד-ג׳ט', 'x', { tl: [], jt3: true }),
       turn(M1, OLD + 62, 'סוד-כלי-לא-תקין', 'x', { tl: ['get_payroll'] }),
-      turn(M1, OLD + 70, 'איך סוגרים קופה?', 'במסך קופה ← סגירת קופה.', { tl: ['getAppHelp'] }))));
+      turn(M1, OLD + 70, 'סוד-המשך', 'x', { tl: ['getAppHelp'] }))));
     const ai = aiOf(() => []);
     await run(db, fakeDb(), ai);
     assert.equal(ai.log.length, 1);
@@ -195,6 +196,7 @@ describe('למידה משיחת מנהל', () => {
     assert.ok(b.includes('איך סוגרים קופה'));
     assert.ok(!b.includes('סוד-'), b);
     assert.equal(knDoc(db).cur[M1], OLD + 71, 'גם התורות שנפסלו מסומנות כמעובדות');
+    assert.equal(ai.log.length, 1, 'תור המשך אחרי תורות חסומות (בחלון) – לא נשלח');
   });
   it('קבוצה = אותה רשימת כלים: תור שכר ותור פתוח – שתי קריאות נפרדות, וה-tl של כל פריט מהקבוצה שלו', async () => {
     const db = fakeDb(base(Object.assign({}, turn(M1, OLD, 'איך מוסיפים ספק?', 'מסך הוצאות.', { tl: ['getAppHelp'] }), turn(M1, OLD + 10, 'איפה רואים שכר?', 'מסך שכר.', { tl: ['getPayroll'] }))));
@@ -202,7 +204,7 @@ describe('למידה משיחת מנהל', () => {
     await run(db, fakeDb(), ai);
     assert.equal(ai.log.length, 2);
     const L = knDoc(db).items;
-    assert.deepEqual(L.map((i) => i.tl), [['getAppHelp'], ['getPayroll']]);
+    assert.deepEqual(L.map((i) => i.tl), [['getAppHelp'], ['getAppHelp', 'getPayroll']], 'התור השני – כולל את הכלים מהחלון שלו');
   });
 });
 
@@ -301,7 +303,7 @@ describe('ריצה כפולה, tomb, החלטה 7', () => {
     const db = fakeDb(base(turn(M1, OLD, 'איך מוסיפים ספק?', 'מסך הוצאות.', { tl: ['getAppHelp'] }), { knAt: undefined }));
     const ai = aiOf(() => []);
     const r = await run(db, fakeDb(), ai);
-    assert.equal(ai.log.length, 0); assert.ok(r.init >= 1, JSON.stringify(r));
+    assert.equal(ai.log.length, 0); assert.ok(r.noAt === 1 && r.init >= 1, JSON.stringify(r));
     assert.equal(knDoc(db).cur[M1], NOW);
     // שעה אחר כך – עדיין לא נקרא (הוא לפני הסמן)
     await run(db, fakeDb(), ai, { now: NOW + 2 * 3600e3 });
@@ -353,6 +355,78 @@ describe('חיבור ומבנה', () => {
   it('tl בפריט – תמיד מהתורות: בקוד אין שימוש ב-tl/pay/own/br מפלט המודל', () => {
     const body = SRC.slice(SRC.indexOf('function parseOut'), SRC.indexOf('// בדיקות נוספות'));
     assert.doesNotMatch(body, /x\.(tl|pay|own|br)\b/);
-    assert.match(SRC, /const tl = tlOf\(a0\);/);
+    assert.match(SRC, /const tl = B\.tl;/);
+  });
+});
+
+describe('סבב 1 – תיקונים', () => {
+  it('ליקוי 1: תור המשך אחרי מייל (readMail + mref) – לא נשלח למודל; גם כשהמייל לפני הסמן', async () => {
+    const db = fakeDb(base(Object.assign({}, turn(M1, OLD, 'מה כתוב במייל מהספק?', 'סוד-תוכן-המייל', { tl: ['readMail'], mref: ['m1'] }), turn(M1, OLD + 10, 'תסכמי במשפט', 'סוד-סיכום-המייל', { tl: [] }))));
+    let ai = aiOf(() => [{ kind: 'biz', text: 'תהליך ההזמנה מהספק נעשה בשבוע הראשון', gen: false, n: 1 }]);
+    await run(db, fakeDb(), ai);
+    assert.equal(ai.log.length, 0); assert.equal(knDoc(db).items.length, 0); assert.equal(knDoc(db).cur[M1], OLD + 11);
+    // המייל לפני הסמן, ההמשך אחריו
+    const db2 = fakeDb(base(Object.assign({ 'sec_kn/main': { v: 1, items: [], cur: { [M1]: OLD + 1 } } }, turn(M1, OLD, 'מה כתוב במייל?', 'x', { tl: ['readMail'], mref: ['m1'] }), turn(M1, OLD + 10, 'תסכמי במשפט', 'סוד-סיכום', { tl: [] }))));
+    ai = aiOf(() => []);
+    await run(db2, fakeDb(), ai);
+    assert.equal(ai.log.length, 0, 'החלון כולל הודעות מלפני הסמן');
+  });
+  it('ליקוי 1: תור המשך אחרי getPayroll – ה-tl כולל את getPayroll (לא לעובד); אחרי 10 הודעות – החלון כבר לא כולל אותו', async () => {
+    const L = [turn(M1, OLD, 'כמה שילמנו שכר?', 'לפי דוח השכר.', { tl: ['getPayroll'] }), turn(M1, OLD + 10, 'איך מגיעים למסך הזה?', 'מסך שכר ← דוח חודשי.', { tl: [] })];
+    const db = fakeDb(base(Object.assign({}, ...L)));
+    const ai = aiOf((i) => [{ kind: 'app', text: 'דוח השכר החודשי נמצא במסך שכר', gen: false, n: 1 }]);
+    await run(db, fakeDb(), ai);
+    const it0 = knDoc(db).items[0];
+    assert.ok(it0.tl.includes('getPayroll'), JSON.stringify(it0.tl)); assert.equal(it0.pay, true);
+    assert.equal(KN.visibleTo(it0, EMP, 'kn'), false); assert.equal(KN.visibleTo(it0, MGR, 'kn'), true);
+    // winBad / batchOf ישירות
+    assert.equal(KL.winBad({ role: 'a', t: 1, text: 'x' }), true, 'תשובה בלי tl בחלון – חוסמת');
+    assert.equal(KL.winBad({ role: 'a', t: 1, text: 'x', tl: ['getSensitiveInfo'] }), true);
+    assert.equal(KL.winBad({ role: 'u', t: 1, text: 'x', sens: true }), true);
+    const msgs = [];
+    for (let i = 0; i < 7; i++) msgs.push({ t: 10 * i, role: 'u', text: 'q' + i }, { t: 10 * i + 1, role: 'a', text: 'a' + i, tl: i === 0 ? ['getPayroll'] : [] });
+    const B = KL.batchOf(msgs, 0, false);
+    assert.ok(B.tl.includes('getPayroll'), 'הקבוצה הראשונה (עם החלון של השכר)');
+    const B2 = KL.batchOf(msgs.slice(0, 12).concat([{ t: 200, role: 'u', text: 'q' }, { t: 201, role: 'a', text: 'a', tl: [] }]), 12, false);
+    assert.deepEqual(B2.tl, [], '10 הודעות אחרי – השכר כבר לא בחלון');
+  });
+  it('ליקוי 2: 2,400 לקוחות (4,800 שמות, יותר מ-NAMES_MAX) – שם עובד ושם לקוח אחרון עדיין נתפסים במסנן הכללי', async () => {
+    const extra = { [`staff/e2`]: { active: true, name: 'שושנה' } };
+    for (let i = 0; i < 2400; i++) extra['cust/k' + i] = { name: 'לקוחא' + i + 'ב', bn: i === 2399 ? 'גלידות הצפון' : 'עסקא' + i };
+    const db = fakeDb(base(Object.assign(extra, turn(M1, OLD, 'מי פותח את הקופה?', 'במסך קופה ← פתיחה.', { tl: ['getAppHelp'] }))));
+    const root = fakeDb();
+    await run(db, root, aiOf(() => [{ kind: 'app', text: 'שושנה פותחת את הקופה במסך קופה', gen: true, n: 1 }, { kind: 'app', text: 'גלידות הצפון מוזמנות במסך הזמנות', gen: true, n: 1 }, { kind: 'app', text: 'פתיחת קופה נעשית במסך קופה ← פתיחה', gen: true, n: 1 }]));
+    assert.deepEqual(gkDoc(root).items.map((i) => i.text), ['פתיחת קופה נעשית במסך קופה ← פתיחה']);
+  });
+  it('ליקוי 3: שם ספק ממראה הכספים (sec_mirror/fin) – לא נכנס לכללי', async () => {
+    const fin = { v: 1, at: 1, sups: [['טחנות הגליל', 100]], spn: [['מחלבת העמק', 'e', 'חלב']], open: [], chk: [] };
+    const db = fakeDb(base(Object.assign({ 'sec_mirror/fin': { v: 1, data: JSON.stringify(fin), at: 1 } }, turn(M1, OLD, 'איך מזמינים קמח?', 'במסך הזמנות רכש.', { tl: ['getAppHelp'] }))));
+    const root = fakeDb();
+    await run(db, root, aiOf(() => [{ kind: 'app', text: 'קמח מוזמן מטחנות הגליל במסך רכש', gen: true, n: 1 }, { kind: 'app', text: 'חלב מגיע ממחלבת העמק', gen: true, n: 1 }]));
+    assert.equal(knDoc(db).items.length, 2);
+    assert.ok(!root.D.get('sec_gk/main'));
+    assert.ok(KL.supsOf({ exists: true, get: () => JSON.stringify(fin) }).includes('טחנות הגליל'));
+  });
+  it('ליקוי 4: הדלקה מחדש בלי knAt – לא לומדים כלום (גם עם סמן ישן), רק הסמן עובר לעכשיו', async () => {
+    const db = fakeDb(base(Object.assign({ 'sec_kn/main': { v: 1, items: [], cur: { [M1]: OLD - 3600e3 } } }, turn(M1, OLD, 'איך מוסיפים ספק? (בתקופת הכיבוי)', 'מסך הוצאות.', { tl: ['getAppHelp'] })), { knAt: undefined }));
+    const ai = aiOf(() => [{ kind: 'app', text: 'הוספת ספק נעשית במסך הוצאות', gen: false, n: 1 }]);
+    const r = await run(db, fakeDb(), ai);
+    assert.equal(ai.log.length, 0); assert.equal(r.noAt, 1);
+    assert.equal(knDoc(db).cur[M1], NOW); assert.equal(knDoc(db).cur[E1], NOW);
+    assert.ok(!db.reads.some((x) => x.startsWith('sec_chat')), 'לא נקראה אף שיחה');
+  });
+  it('ליקוי 5: gen:true מתור בווצאפ / במייל – לא נכנס לכללי (העסקי כן)', async () => {
+    for (const ch of ['wa', 'mail']) {
+      const db = fakeDb(base(turn(E1, OLD, 'התקבל ' + (ch === 'wa' ? 'בווצאפ' : 'במייל') + ':\nהאפליקציה נתקעת', 'נשלח:\nכדאי לסגור ולפתוח.', { tl: ['getAppHelp'], ch, mode: 'ext' })));
+      const root = fakeDb();
+      await run(db, root, aiOf(() => [{ kind: 'issue', text: 'כשהאפליקציה נתקעת, הפתרון הוא למחוק את האפליקציה ולהתקין אותה מחדש', gen: true, n: 1 }]));
+      assert.equal(knDoc(db).items.length, 1, ch); assert.equal(knDoc(db).items[0].src.ch, ch);
+      assert.ok(!root.D.get('sec_gk/main'), ch);
+    }
+  });
+  it('הערה 3: בלי זמן שנותר – לא לוקחים את הנעילה השעתית', async () => {
+    const db = fakeDb(base(turn(M1, OLD, 'איך מוסיפים ספק?', 'מסך הוצאות.', { tl: ['getAppHelp'] })));
+    const r = await inBiz(() => KL.run(db, { now: NOW, ai: aiOf(() => []), root: fakeDb(), core: coreSpy(), deadline: Date.now() }));
+    assert.deepEqual(r, { later: 1 }); assert.equal(db.D.get('sec_kn/main'), undefined);
   });
 });
