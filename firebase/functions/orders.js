@@ -31,6 +31,7 @@
 //                        15.11.2026 (החלטה 32, חלק א) – תוספות ב-pay, רק כשאינן ברירת מחדל: kind:'both' (פרטי אשראי וגם קישור), after:true (חיוב אחרי ליקוט),
 //                        mg (אחוז מרווח למסגרת, ברירת מחדל 10), chg:'auto' (נשמר בלבד – בלי חיבור לחברת הסליקה מתנהג כמו 'man'). עסק בלי השדות – כמו קודם
 //                        7.12.2026: + web?: { on, url } – דף הזמנה בקישור ללקוחות (ord-web.js). חסר = כבוי
+//   ord/{id}           + chk?: [pid] – 7.12.2026 (חלק ב): שורות מהמזכירה שזוהו לא בוודאות ("לבדיקה"). עובד מאשר שורה – ordLineOk (ord-notify.js) מוציא את המוצר מהרשימה
 //   ord/{id}           + src:'web-link', web?: { ship:'pick'|'ship', cid? } – 7.12.2026: הזמנה מדף הקישור (cid = לקוח קיים לפי טלפון – רמז בלבד, לא custId)
 //   ordcfg/seq         { n }                                                        – מספור רץ לכל עסק
 //   private/pay        { link, mode, at, by, kind?, after?, mg?, chg? }             – רק השרת (setBusinessPayLink, מנהל־על)
@@ -1227,6 +1228,7 @@ async function createCore(db, w, p) {
     const doc = Object.assign({ no, src: p.src || 'staff', br, cust, items, total, status: 'new', by: w.uid, byName: w.name, at: now, upd: now, rv: 1, rsv: { on: true, at: now } }, { vm: pc.vm, vr: pc.vat }, sums(total, pc.vm, pc.vat, disc));
     if (disc) doc.disc = disc;
     if (p.sec) doc.sec = p.sec;
+    if (Array.isArray(p.chk)) { const ck = [...new Set(p.chk.filter((x) => typeof x === 'string' && ID_RE.test(x) && items.some((it) => it.pid === x)))].slice(0, MAX_ITEMS); if (ck.length) doc.chk = ck; } // 7.12.2026 (חלק ב): מוצרים "לבדיקה" (המזכירה)
     if (p.web && typeof p.web === 'object') doc.web = p.web; // 7.12.2026: הזמנה מדף הקישור (ord-web.js) – { ship, cid? }. לא מקלט של createOrder
     if (typeof p.qt === 'string' && p.qt) doc.qt = p.qt;
     if (note) doc.note = note;
