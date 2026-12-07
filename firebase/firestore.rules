@@ -1409,7 +1409,7 @@ service cloud.firestore {
       match /rev/{n} { allow read: if rEdb(); } // שלב ג': גרסאות הטיוטה – נכתב רק בשרת
     }
     // שלב ג': edbj/{id} – מפרט שהאפליקציה שולחת (התמונות: edb_job/{id}/i{n}, n < d.n). יצירה בלבד; השרת קורא ומוחק
-    function edbjNew(id, d) { return edbId(id) && d.keys().hasOnly(['by', 'at', 'n']) && d.by == request.auth.uid && edbNow(d.at) && d.n is int && d.n >= 1 && d.n <= 64; }
+    function edbjNew(id, d) { return edbId(id) && d.keys().hasOnly(['by', 'at', 'n']) && d.by == request.auth.uid && edbNow(d.at) && d.n is int && d.n >= 1 && d.n <= 16; }
     match /edbj/{id} {
       allow create: if lpW() && rEdb() && edbjNew(id, request.resource.data);
     }

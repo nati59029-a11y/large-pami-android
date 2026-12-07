@@ -627,6 +627,8 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
     }
     assert.ok(big.length > 20 * 1048576 && big.length < 25 * 1048576, 'big ' + big.length);
     const m0 = await sharp()(big).metadata();
+    // הזיכרון: דגימה של rss בזמן הקליטה והציור (העלייה מעל נקודת ההתחלה – לא תלוי בבדיקות שרצו קודם באותו תהליך)
+    const rss0 = process.memoryUsage().rss; let peak = rss0; const tm = setInterval(() => { peak = Math.max(peak, process.memoryUsage().rss); }, 10); tm.unref();
     const { r } = await mailAndWork({ from: 'Dana <dana@cust.example>', headers: AUTH('cust.example'), subject: 'דף אכיל', text: '6 עיגולים 8 ס"מ', files: [F('huge.jpg', big)] }, { ai: planAi({ files: [{ i: 0, fit: true }], items: [{ f: 0, sh: 'c', w: 8, n: 6 }] }) });
     assert.equal(r.edb, 'ok', JSON.stringify(r)); assert.equal(r.auto, 'draft', 'הטיוטה צוירה (מהקובץ המקורי)');
     const [m] = await edbmA();
@@ -634,8 +636,8 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
     assert.ok((await fileOf(m.files[0].path)).equals(big), 'הקובץ המקורי, בית בבית (גם ה-EXIF)');
     assert.equal(m.pv.st, 'draft'); assert.equal((await revA(m.id))[0].spec.imgs[0].p, 'f0');
     assert.ok(AIQ[0].parts.slice(1).every((p) => p.mime === 'image/jpeg' && p.b64.length < 4 * 1048576), 'למזכירה – עותק קטן');
-    const rss = process.resourceUsage().maxRSS * 1024;
-    assert.ok(rss < 900 * 1048576, 'שיא הזיכרון ' + Math.round(rss / 1048576) + 'MB'); // secEdbmWork / secEdbmPv – memory: 1GiB
+    clearInterval(tm); peak = Math.max(peak, process.memoryUsage().rss);
+    assert.ok(peak - rss0 < 600 * 1048576, 'תוספת זיכרון ' + Math.round((peak - rss0) / 1048576) + 'MB'); // secEdbmWork / secEdbmPv – memory: 1GiB (מעל ~250MB בסיס של הפונקציה)
   });
 
   it('שלב ג: בקשת שינוי (לקוח "לבד") → תיקון לבד: גרסה חדשה, מייל בשרשור עם "מה שונה" ושורת AI; אותה תשובה פעמיים – פעם אחת; "מאשרת" – מדפיס רק את הגרסה האחרונה × עותקים; אישור על מייל ישן – לא מדפיס', async () => {
@@ -810,5 +812,80 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
     assert.ok(s2.ok, JSON.stringify(s2)); assert.equal(s2.r.v, 0);
     [m] = await edbmA(); assert.equal(m.pv.rv, undefined, 'בלי מפרט – בלי גרסה (תשובה תעבור לנציג)'); assert.equal((await revA(m.id)).length, 2);
     assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'edbmJobNo' && l.by === E1));
+  });
+  // ---------- 7.12.2026, שלב ג – תיקוני בודק האבטחה ----------
+  it('בודק 1: בקשת תמונה נספרת במגבלה (ft בתפיסה); בקשת תמונה שנייה ברצף בלי קובץ → לנציג', async () => {
+    const { x } = await okMail();
+    const IMG = { intent: 'edit', ops: [{ op: 'img.use', d: -1, att: 0 }] };
+    assert.equal((await rwork((await reply(x, { text: 'תחליפי את התמונה' })).id, { ai: fixAi(IMG) })).r, 'img');
+    let [m] = await edbmA(); assert.equal(m.pv.ft.length, 1, 'נספר גם בלי תיקון');
+    assert.equal((await rwork((await reply(x, { text: 'תחליפי כבר' })).id, { ai: fixAi(IMG) })).r, 'hum');
+    [m] = await edbmA(); assert.equal(m.pv.st, 'hum'); assert.equal(m.pv.why, 'img2'); assert.equal(m.pv.ft.length, 2);
+    assert.equal(sent().length, 3, 'טיוטה, בקשת תמונה אחת, "העברנו לנציג"');
+  });
+
+  it('בודק 2: "שלח" לטיוטה פעמיים במקביל → מייל אחד', async () => {
+    await okMail({ noAuto: true });
+    const [m] = await edbmA();
+    const rs = await Promise.all([pv({ op: 'dsend', mid: m.id }), pv({ op: 'dsend', mid: m.id }, M1)]);
+    assert.equal(rs.filter((r) => r.ok).length, 1, JSON.stringify(rs)); assert.equal(sent().length, 1);
+    assert.ok(['busy', 'state'].includes(rs.find((r) => !r.ok).reason));
+  });
+
+  it('בודק 3 + 6: מפרט מהאפליקציה – מידות תמונה ענקיות מוקטנות במפרט ל-4000; יותר מ-16 תמונות – בלי גרסה', async () => {
+    await okMail({ noAuto: true });
+    const sp0 = (await revA((await edbmA())[0].id))[0].spec;
+    await seed(); GO.state.sent.length = 0; await store().deleteFiles({ prefix: 'b/' }).catch(() => {});
+    await mailAndWork({ from: 'Dana <dana@cust.example>', headers: AUTH('cust.example'), subject: 'דף אכיל', text: 'לעוגה', files: [F('a.jpg', await realJpg(900, 700))] }, { ai: ai([true]) });
+    const [m0] = await edbmA();
+    const job = async (jid, n, alb) => {
+      await mkAlb(alb);
+      await put(`b/${A}/edbj/${jid}`, { by: E1, at: Date.now(), n });
+      await store().file(`b/${A}/edb_job/${jid}/i0`).save(await realJpg(900, 700), { contentType: 'image/jpeg', resumable: false });
+      await store().file(`b/${A}/edb_job/${jid}/i1`).save(await realJpg(800, 400), { contentType: 'image/jpeg', resumable: false });
+      const spec = Object.assign({}, sp0, { imgs: sp0.imgs.map((i, k) => (i ? Object.assign({}, i, { p: 'u' + i.p.slice(1) }, k === 0 ? { w: 12000, h: 9333 } : {}) : null)) });
+      return pv({ op: 'send', mid: m0.id, alb: [alb], job: { id: jid, spec } });
+    };
+    const s1 = await job('jobCCCCCCCCCCCC1', 2, 'albJOBJOBJOBJOBJOC1');
+    assert.ok(s1.ok, JSON.stringify(s1)); assert.equal(s1.r.v, 1);
+    const im = (await revA(m0.id))[0].spec.imgs[0];
+    assert.deepEqual([im.w, im.h], [4000, 3111]);
+    const s2 = await job('jobCCCCCCCCCCCC2', 17, 'albJOBJOBJOBJOBJOC2');
+    assert.ok(s2.ok); assert.equal(s2.r.v, 0);
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'edbmJobNo' && l.note === 'imgs'));
+  });
+
+  it('בודק 5 + 6: clean – ממשיך אחרי 100 פריטים ישנים שעדיין פעילים; מוחק edbj שלא נוצל אחרי יום', async () => {
+    const now = Date.now(), D = 864e5;
+    await prep(async (d) => {
+      const b = d.batch();
+      for (let i = 0; i < 100; i++) b.set(d.doc(`b/${A}/edbm/m${String(i).padStart(32, '0')}`), { at: now - 30 * D - i * 1000, st: 'new', files: [], gone: false, pv: { st: 'sent', at: now } });
+      b.set(d.doc(`b/${A}/edbm/m${'f'.repeat(32)}`), { at: now - 15 * D, st: 'new', files: [], gone: false, pv: { st: 'sent', at: now - 15 * D } });
+      b.set(d.doc(`b/${A}/edbj/jobOLDOLDOLDOLD1`), { by: E1, at: now - 2 * D, n: 1 });
+      b.set(d.doc(`b/${A}/edbj/jobNEWNEWNEWNEW1`), { by: E1, at: now, n: 1 });
+      await b.commit();
+    });
+    await store().file(`b/${A}/edb_job/jobOLDOLDOLDOLD1/i0`).save(await realJpg(50, 50), { contentType: 'image/jpeg', resumable: false });
+    const out = await inBiz(A, (db) => EMC.clean(db, now, { bucket: BUCKET }));
+    assert.equal(out.old, 1); assert.equal(await get(`b/${A}/edbm/m${'f'.repeat(32)}`), null, 'הפריט שאחרי 100 הפעילים נמחק');
+    assert.equal((await edbmA()).length, 100, 'הפעילים נשארו');
+    assert.equal(await get(`b/${A}/edbj/jobOLDOLDOLDOLD1`), null); assert.equal(await fileOf(`b/${A}/edb_job/jobOLDOLDOLDOLD1/i0`), null);
+    assert.ok(await get(`b/${A}/edbj/jobNEWNEWNEWNEW1`), 'חדש – נשאר');
+  });
+
+  it('בודק 7: שמירת הגרסה נכשלה → הדפים החדשים נמחקים ולנציג; הנעילה כבר לא שלנו → לא נשלח ולא נכתב, הדפים נמחקים', async () => {
+    let { x } = await okMail();
+    let [m] = await edbmA(); const a0 = m.pv.alb.slice();
+    const r = await rwork((await reply(x, { text: 'תוסיפי "מזל טוב"' })).id, { ai: fixAi(TXADD), revAdd: async () => { throw new Error('rev down'); } });
+    assert.equal(r.r, 'hum', JSON.stringify(r));
+    [m] = await edbmA(); assert.equal(m.pv.why, 'rev'); assert.equal(m.pv.rv, 1);
+    assert.deepEqual((await albA()).map((a) => a.id).sort(), a0.slice().sort(), 'רק הדפים הקודמים');
+    // הנעילה פגה באמצע (clean / תפיסה אחרת) – המודל "איטי"
+    await seed(); GO.state.sent.length = 0; ({ x } = await okMail());
+    [m] = await edbmA(); const a1 = m.pv.alb.slice();
+    const slow = async (o) => { await inBiz(A, (db) => db.doc('edbm/' + m.id).update({ 'pv.st': 'sent', 'pv.at': 1, 'pv.why': 'lease' })); return fixAi(TXADD)(o); };
+    assert.equal((await rwork((await reply(x, { text: 'תוסיפי "מזל טוב"' })).id, { ai: slow })).r, 'fix-lost');
+    [m] = await edbmA(); assert.equal(m.pv.st, 'sent'); assert.equal(m.pv.rv, 1); assert.equal(sent().length, 1, 'לא נשלח');
+    assert.deepEqual((await albA()).map((a) => a.id).sort(), a1.slice().sort());
   });
 });

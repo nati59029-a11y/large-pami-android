@@ -61,6 +61,13 @@ for (const E of ENVS) {
       for (const u of [E.mgr, E.edb, E.noe, E.oth]) await assertFails(db(u).doc(R('edbm/' + MID3)).set(item(E.P, MID3)), u);
       await assertFails(db(E.mgr).doc(R('edbm/' + MID3)).set(item(E.P, MID3, { st: 'done', doneBy: E.mgr, doneAt: Date.now() })), 'מנהל – גם במצב done');
     });
+    it('edbj (מפרט מהאפליקציה, 7.12.2026): עובד עם edb יוצר לעצמו, עד 16 תמונות; 17 / של אחר / בלי edb – נחסם', async () => {
+      const J = (u, n) => ({ by: u, at: Date.now(), n });
+      await assertSucceeds(db(E.edb).doc(R('edbj/jobAAAAAAAAAAAA1')).set(J(E.edb, 16)), '16');
+      await assertFails(db(E.edb).doc(R('edbj/jobAAAAAAAAAAAA2')).set(J(E.edb, 17)), '17');
+      await assertFails(db(E.edb).doc(R('edbj/jobAAAAAAAAAAAA3')).set(J(E.mgr, 1)), 'של אחר');
+      await assertFails(db(E.noe).doc(R('edbj/jobAAAAAAAAAAAA4')).set(J(E.noe, 1)), 'בלי edb');
+    });
     it('"טופל": עובד עם edb ומנהל – st new → done, doneBy = עצמו, doneAt עכשיו', async () => {
       await assertSucceeds(db(E.edb).doc(R('edbm/' + MID)).update(done(E.edb)), 'עובד עם edb');
       await put(MID3);

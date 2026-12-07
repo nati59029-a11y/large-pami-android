@@ -9,7 +9,7 @@ name: Storage – auto-delete temp media (manual)
 # ההודעה עצמה (Firestore) נשארת. גם כאן עסק חדש נכנס רק בהרצה הבאה – להריץ שוב אחרי פתיחת עסק חדש.
 # 26.11.2026 (שיתוף לקבוצה – החלטת בעל הפרויקט): קבצים והודעות קוליות בקבוצות (grpf/ ו-b/<biz>/grpf/) – גם הם נמחקים אחרי 90 יום.
 # 26.11.2026 (הדפסת דף אכיל, סבב 2): תמונות עמוד בדרך לתחנת ההדפסה (edb_tmp/ ו-b/<biz>/edb_tmp/) – נמחקות אחרי יום (התחנה מוחקת מיד אחרי ההדפסה).
-# 28.11.2026 (דף אכיל מהמייל – החלטת בעל העסק: שמירה 14 יום): קבצים מהמייל (edb_mail/ ו-b/<biz>/edb_mail/) – נמחקים אחרי 14 יום
+# 28.11.2026 (דף אכיל מהמייל – החלטת בעל העסק: שמירה 14 יום): קבצים מהמייל (edb_mail/ ו-b/<biz>/edb_mail/) – נמחקים אחרי 14 יום. 7.12.2026 (שלב ג): הכלל – 30 יום מההעלאה, כגיבוי בלבד; המחיקה המדויקת – clean בשרת, 14 יום מהפעילות האחרונה מול הלקוח
 # 7.12.2026 (דף אכיל, שלב ג'): תמונות של מפרט העבודה בדרך לשרת (edb_job/ ו-b/<biz>/edb_job/) – נמחקות אחרי יום (השרת מוחק מיד אחרי הבדיקה).
 # (גיבוי: "טופל" באפליקציה מוחק מיד, והשרת מנקה כל 15 דקות).
 # 29.11.2026 (המזכירה ממלאת טפסים, שלב 7): קבצי טפסים (sec_form/ ו-b/<biz>/sec_form/) – נמחקים אחרי 14 יום
@@ -61,7 +61,7 @@ jobs:
           [ "$SP" = "$P" ] || { rm -f "$RUNNER_TEMP/sa.json"; echo "::error::חשבון השירות שייך לפרויקט אחר"; exit 1; }
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
 
-      - name: Set lifecycle rules for sec_tmp, edb_tmp and edb_job (1 day), edb_mail and sec_form (14 days), grpv and grpf (90 days) (keeps all other rules)
+      - name: Set lifecycle rules for sec_tmp, edb_tmp and edb_job (1 day), edb_mail (30 days), sec_form (14 days), grpv and grpf (90 days) (keeps all other rules)
         env:
           P: ${{ inputs.project }}
         run: |
@@ -82,7 +82,7 @@ jobs:
                   print('::error::' + msg); sys.exit(1)
           meta = call(API + '?fields=lifecycle')
           rules = (meta.get('lifecycle') or {}).get('rule') or []
-          KINDS = (('sec_tmp/', 1), ('edb_tmp/', 1), ('edb_job/', 1), ('edb_mail/', 14), ('sec_form/', 14), ('grpv/', 90), ('grpf/', 90))  # (תחילית, ימים) – הכללים שהתהליך הזה מנהל
+          KINDS = (('sec_tmp/', 1), ('edb_tmp/', 1), ('edb_job/', 1), ('edb_mail/', 30), ('sec_form/', 14), ('grpv/', 90), ('grpf/', 90))  # (תחילית, ימים) – הכללים שהתהליך הזה מנהל
           OURS = re.compile(r'^(b/[^/]+/)?(sec_tmp|edb_tmp|edb_job|edb_mail|sec_form|grpv|grpf)/$')  # רק תחיליות שהתהליך הזה יוצר (הערה 3 של הבודק)
           ours = lambda p: bool(OURS.match(p))
           mine = lambda r: all(ours(p) for p in ((r.get('condition') or {}).get('matchesPrefix') or ['x']))

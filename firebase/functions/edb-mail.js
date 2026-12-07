@@ -365,12 +365,18 @@ async function tileSpec(sv, d, q, dpi) {
 // נתיב קובץ של המפרט (p: f0–f3 / x0–x79) בתיקייה של הפריט
 const specPath = (mid, p) => ((T.scope() || {}).prefix || '') + 'edb_mail/' + mid + '/' + (p[0] === 'f' ? p.slice(1) : p);
 // טוען את קובצי המפרט (פעם אחת לכל קובץ). have – קבצים שכבר בזיכרון { p: buf }. קובץ חסר / לא תמונה – שגיאה (render)
+// זיכרון (תיקון בודק): עד IMG_DRAW תמונות שונות בציור אחד (יותר – שגיאה → לנציג); התמונה המפוענחת (sv.img) משוחררת כשעוברים לעיצוב עם תמונה אחרת
+const IMG_DRAW = 8;
 function specSrc(bucket, mid, spec, have) {
   const M = {};
+  let last = '';
   return async (d) => {
     const m = J.imgOfD(spec, d);
     if (!m) throw new Error('img');
+    if (last && last !== m.p && M[last]) { M[last].img = null; M[last].lv = null; }
+    last = m.p;
     if (!M[m.p]) {
+      if (Object.keys(M).length >= IMG_DRAW) throw new Error('img-many');
       const buf = (have && have[m.p]) || (await bucket.file(specPath(mid, m.p)).download())[0], dims = await odims(buf);
       if (!dims) throw new Error('img');
       M[m.p] = { buf, dims, m };
@@ -455,7 +461,7 @@ async function revAdd(mref, prev, data) {
 }
 async function pvGo(db, mref, o) {
   const now = o.now, bucket = bucketOf(o.bucket);
-  const ok = (pv, d) => d.st === 'new' && (o.auto ? !pv : !pv || PV_RESEND.includes(pv.st) || (pv.st === 'sending' && now - (Number(pv.at) || 0) > LEASE));
+  const ok = (pv, d) => d.st === 'new' && (o.want ? !!pv && o.want(pv) : o.auto ? !pv : !pv || PV_RESEND.includes(pv.st) || (pv.st === 'sending' && now - (Number(pv.at) || 0) > LEASE)); // o.want – תנאי ייעודי (dsend)
   const m = await claim(db, mref, 'pv', ok, (pv) => Object.assign({}, pv || {}, { st: 'sending', at: now }));
   if (!m) return 'busy';
   const prev = m.pv && typeof m.pv === 'object' ? m.pv : {};
@@ -709,9 +715,10 @@ async function pvAns(db, mref, d, x, t, same, o) {
 // פעם אחת לכל תשובה (edbm/{mid}/fx/{gmail id} – create), תפיסה בטרנזקציה (sent / img → fix, lease – clean משחרר). עד FIX_HOUR סבבים בשעה ו-FIX_DAY ביום לשרשור –
 // מעבר לזה לנציג. "נציג אנושי" – בקוד, לפני המודל. מונה עלות נפרד (edbx), בלי מצב החיסכון של המזכירה. כל תקלה / תשובה לא ברורה – לנציג (hum), לא מנחשים
 const FIX_HOUR = 6, FIX_DAY = 20, FIX_LEASE = 10 * 60000;
-const FIX_WHY = { human: 'הלקוחה ביקשה נציג', rate: 'יותר מדי סבבי תיקון', cap: 'הגעתם לתקרת העלות החודשית של התיקונים', job: 'אין מפרט לטיוטה', ai: 'המערכת לא הצליחה לקרוא את הבקשה', unclear: 'הבקשה לא ברורה', other: 'זו לא בקשת שינוי', render: 'הציור נכשל', img: 'לא הצלחנו לבקש תמונה' };
+const FIX_WHY = { human: 'הלקוחה ביקשה נציג', rate: 'יותר מדי סבבי תיקון', cap: 'הגעתם לתקרת העלות החודשית של התיקונים', job: 'אין מפרט לטיוטה', ai: 'המערכת לא הצליחה לקרוא את הבקשה', unclear: 'הבקשה לא ברורה', other: 'זו לא בקשת שינוי', render: 'הציור נכשל', img: 'לא הצלחנו לבקש תמונה', img2: 'ביקשנו תמונה והיא לא צורפה', rev: 'שמירת הגרסה נכשלה', lost: 'התיקון נקטע' };
 const monKey = (now) => C.dayKey(now).slice(0, 7);
 // תקרה חודשית (sec_cfg/edbx_cap.capCents, מנהל-על; בלי מסמך – בלי תקרה) מול המונה (sec_cfg/edbx_use { m, mc (מילי־סנט), n }). true – מותר
+// לא אטומי (תועד לפי הבודק): הבדיקה (xCap) לפני הקריאה למודל וההוספה (xAdd) אחריה – כמה תיקונים במקביל יכולים לעבור את התקרה במעט (בערך עלות של סבב לכל אחד)
 async function xCap(db, now) {
   const c = await db.doc('sec_cfg/edbx_cap').get(), cap = c.exists && Number.isInteger(c.get('capCents')) ? c.get('capCents') : null;
   if (cap == null) return true;
@@ -750,11 +757,13 @@ async function fixGo(db, mref, d, x, t, o) {
   if (!(pv.n >= 1) || !Number.isInteger(pv.rv) || key.length < 2) return ''; // בלי מפרט (גרסה ישנה / שליחה בלי מפרט) – כמו קודם: "הלקוחה ענתה ולא אישרה" + התראה
   if (WA().waCfgOf(await db.doc('sec_cfg/wa').get()).stop.on) return '';
   try { await mref.collection('fx').doc(key).create({ at: now }); } catch (e) { if (e && e.code === 6) return 'fix-dup'; throw e; }
-  const m = await claim(db, mref, 'pv', (p, dd) => dd.st === 'new' && !!p && ['sent', 'img'].includes(p.st) && p.n === pv.n && p.mid === pv.mid, (p) => Object.assign({}, p, { st: 'fix', at: now, fx0: p.st }));
+  // תיקון בודק: כל ניסיון (גם בקשת תמונה / לנציג) נרשם ב-ft כבר בתפיסה, לפני הקריאה למודל – כך גם needImg חוזר נספר במגבלה
+  const ftOf = (p) => (Array.isArray(p.ft) ? p.ft : []).filter((v) => Number.isFinite(v) && now - v < 864e5);
+  const m = await claim(db, mref, 'pv', (p, dd) => dd.st === 'new' && !!p && ['sent', 'img'].includes(p.st) && p.n === pv.n && p.mid === pv.mid, (p) => Object.assign({}, p, { st: 'fix', at: now, fx0: p.st, ft: ftOf(p).concat([now]).slice(-FIX_DAY) }));
   if (!m) return 'fix-busy';
-  const cur = Object.assign({}, m.pv), ft = (Array.isArray(cur.ft) ? cur.ft : []).filter((v) => Number.isFinite(v) && now - v < 864e5), bucket = bucketOf(o.bucket);
+  const cur = Object.assign({}, m.pv), ft = ftOf(cur), bucket = bucketOf(o.bucket);
   delete cur.fx0;
-  cur.st = pv.st;
+  cur.st = pv.st; cur.ft = ft.concat([now]).slice(-FIX_DAY);
   if (FX.wantsHuman(t.full)) return humOut(db, mref, m, cur, 'human', t, now);
   if (ft.filter((v) => now - v < 3600e3).length >= FIX_HOUR || ft.length >= FIX_DAY) return humOut(db, mref, m, cur, 'rate', t, now);
   if (!(await xCap(db, now))) return humOut(db, mref, m, cur, 'cap', t, now, 'cap');
@@ -772,6 +781,7 @@ async function fixGo(db, mref, d, x, t, o) {
   } catch (e) { logger.warn('edb-mail: fix ai failed', { reason: why(e) }); return humOut(db, mref, m, cur, 'ai', t, now); }
   await xAdd(db, now, cost).catch(() => {});
   const P = FX.parseOps(r && r.text, { nd: spec.ds.length, natt: atts.length });
+  if (P.intent === 'needImg' && m.pv.st === 'img') return humOut(db, mref, m, cur, 'img2', t, now); // בקשת תמונה שנייה ברצף, עדיין בלי קובץ – לנציג
   if (P.intent === 'needImg') {
     const s2 = await thrSend(db, m, FX.IMG_TEXT, null, true, now);
     if (!s2.sent) return humOut(db, mref, m, cur, 'img', t, now);
@@ -793,16 +803,24 @@ async function fixGo(db, mref, d, x, t, o) {
   if (A.err) { await mref.update({ 'pv.xn': xn }).catch(() => {}); return humOut(db, mref, m, Object.assign(cur, { xn }), 'apply:' + A.err, t, now); }
   let pg;
   try { pg = await specAlb(db, bucket, A.spec, specSrc(bucket, mref.id, A.spec), pvName(m), 'ai', now); } catch (e) { logger.warn('edb-mail: fix render failed', { reason: why(e) }); return humOut(db, mref, m, Object.assign(cur, { xn }), 'render', t, now); }
-  const chg = FX.chgText(P.ops, A.spec), rv = await revAdd(mref, kp, { spec: A.spec, by: 'ai', at: now, src: 'fix', ops: P.ops, cost, from: cur.rv });
-  kp.rn = rv; kp.ft = ft.concat([now]).slice(-FIX_DAY);
+  // תיקון בודק: הגרסה לא נשמרה – הדפים החדשים נמחקים והבקשה עוברת לנציג. העדכון בסוף – בטרנזקציה, רק אם הנעילה עדיין שלנו (st fix, at = now)
+  const chg = FX.chgText(P.ops, A.spec);
+  let rv;
+  try { rv = await (o.revAdd || revAdd)(mref, kp, { spec: A.spec, by: 'ai', at: now, src: 'fix', ops: P.ops, cost, from: cur.rv }); } catch (e) {
+    logger.warn('edb-mail: fix rev failed', { reason: why(e) }); await albDel(db, bucket, pg.alb); return humOut(db, mref, m, Object.assign(cur, { xn }), 'rev', t, now);
+  }
+  kp.rn = rv; kp.ft = cur.ft;
   const oldA = pvAlbs(cur).filter((a) => !pg.alb.includes(a));
+  const ours = (p) => !!p && p.st === 'fix' && p.at === now;
+  const lost = async () => { await albDel(db, bucket, pg.alb); await db.collection('sec_log').doc().set(fixLog(mref.id, 'edbmFixLost', 'v' + rv)); return 'fix-lost'; };
   if (!(await autoFor(db, m.from))) { // החלטה 7: הסימון של העסק כבוי – טיוטה שממתינה ל"שלח" באפליקציה (עובד / מנהל)
-    await mref.update({ pv: Object.assign(kp, { st: 'fixd', n: cur.n, alb: pg.alb, old: [], by: 'ai', at: now, mid: cur.mid, mids: Array.isArray(cur.mids) ? cur.mids : [], rv: cur.rv, drv: rv, chg, ans: t.txt, ansAt: now }, cur.hm ? { hm: true } : {}) });
+    if (!(await claim(db, mref, 'pv', ours, Object.assign(kp, { st: 'fixd', n: cur.n, alb: pg.alb, old: [], by: 'ai', at: now, mid: cur.mid, mids: Array.isArray(cur.mids) ? cur.mids : [], rv: cur.rv, drv: rv, chg, ans: t.txt, ansAt: now }, cur.hm ? { hm: true } : {})))) return lost();
     await albDel(db, bucket, oldA);
     await db.collection('sec_log').doc().set(fixLog(mref.id, 'edbmFixD', 'v' + rv));
     await draftNote(db, mref.id, m, now, o, ['דף אכיל מהמייל – תיקון לבדיקה', 'הלקוח ביקש שינוי, והמערכת הכינה טיוטה מתוקנת. פתחו את "דף אכיל מהמייל", בדקו ולחצו "שלח".']);
     return 'fixd';
   }
+  if (!ours((await mref.get()).get('pv'))) return lost(); // לפני השליחה ללקוחה
   const s3 = await thrSend(db, m, FX.fixText(pg.jpg.length, chg, ft.length + 1), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), true, now);
   if (!s3.sent) {
     await albDel(db, bucket, pg.alb);
@@ -811,7 +829,7 @@ async function fixGo(db, mref, d, x, t, o) {
     await note(db, mref.id, 'fixno' + now, 'הלקוחה ביקשה שינוי בטיוטת הדף האכיל, והתיקון לא נשלח (' + (PV_ERR[s3.no] || s3.no) + '): "' + (t.txt || '').slice(0, 200) + '".', now);
     return 'fix-' + s3.no;
   }
-  await mref.update({ pv: Object.assign(kp, { st: 'sent', n: cur.n + 1, alb: pg.alb, old: [], by: 'ai', at: now, sentAt: now, mid: s3.mid, mids: (Array.isArray(cur.mids) ? cur.mids : []).concat([s3.mid]).slice(-10), h: null, cur: null, rv, ans: t.txt, ansAt: now }, cur.hm ? { hm: true } : {}) });
+  if (!(await claim(db, mref, 'pv', ours, Object.assign(kp, { st: 'sent', n: cur.n + 1, alb: pg.alb, old: [], by: 'ai', at: now, sentAt: now, mid: s3.mid, mids: (Array.isArray(cur.mids) ? cur.mids : []).concat([s3.mid]).slice(-10), h: null, cur: null, rv, ans: t.txt, ansAt: now }, cur.hm ? { hm: true } : {})))) return lost(); // המייל כבר נשלח – רק רישום (נדיר: הנעילה פגה באמצע)
   await albDel(db, bucket, oldA);
   await db.collection('sec_log').doc().set(fixLog(mref.id, 'edbmFix', 'v' + rv));
   await cliSent(db, m.from, 'ai', now).catch(() => null);
@@ -914,8 +932,8 @@ async function draftOp(op, input, who, db, mref, s, now) {
   if (op === 'dsend') {
     const alb = (Array.isArray(pv.alb) ? pv.alb : []).filter((a) => typeof a === 'string' && ALB_RE.test(a)).slice(0, PV_MAX);
     if (!['draft', 'fixd'].includes(pv.st) || !alb.length) throw new HttpsError('failed-precondition', 'אין טיוטה שממתינה לשליחה', { reason: 'state' });
-    const fx = pv.st === 'fixd';
-    o = { make: async () => albJpg(bucket, alb)(), keepAlb: true, rv: Number.isInteger(pv.drv) ? pv.drv : 0, text: fx ? FX.fixText(alb.length, typeof pv.chg === 'string' ? pv.chg.slice(0, 1500) : '', (Array.isArray(pv.ft) ? pv.ft.length : 0)) : null };
+    const fx = pv.st === 'fixd', same = (p) => p.st === pv.st && p.drv === pv.drv && Array.isArray(p.alb) && p.alb.length === pv.alb.length && p.alb.every((a, i) => a === pv.alb[i]);
+    o = { want: same, make: async () => albJpg(bucket, alb)(), keepAlb: true, rv: Number.isInteger(pv.drv) ? pv.drv : 0, text: fx ? FX.fixText(alb.length, typeof pv.chg === 'string' ? pv.chg.slice(0, 1500) : '', (Array.isArray(pv.ft) ? pv.ft.length : 0)) : null };
   } else {
     if (who.role !== 'manager') throw new HttpsError('permission-denied', 'רק מנהל יכול לחזור לגרסה קודמת', { reason: 'no-perm' });
     const rv = Number(input.rv);
@@ -935,6 +953,7 @@ async function draftOp(op, input, who, db, mref, s, now) {
 // שלב ג': המפרט מהאפליקציה – job = { id (edbj/{id}), spec }. התמונות: edb_job/{id}/i{n} (העלה המשתמש הזה, בשעה האחרונה; במפרט p = 'u<n>').
 //   כל תמונה: חתימת קובץ, פענוח מחדש ב-sharp (סיבוב EXIF, רקע לבן, JPEG 92), SI.inspect על התוצאה, יחס הצדדים כמו במפרט; עד 64 תמונות, 25MB לתמונה, 60MB בסך הכול.
 //   מועתקות ל-edb_mail/{mid}/x{k} (kp.xn – הבא בתור). edbj והקבצים הזמניים נמחקים בכל מקרה. כל תקלה – null: השליחה עצמה כבר עברה, ותשובת הלקוח תעבור לנציג
+const JOB_N = 16; // תמונות לעבודה (כמו n ≤ 16 בחוקים)
 const JOB_RE = /^[A-Za-z0-9_-]{8,40}$/, JOB_TOT = 60 * 1024 * 1024, JOB_LEN = 200000;
 const jobOk = (j) => !!j && typeof j === 'object' && JOB_RE.test(String(j.id || '')) && !!j.spec && typeof j.spec === 'object' && !Array.isArray(j.spec) && JSON.stringify(j.spec).length <= JOB_LEN;
 async function jobIn(db, bucket, mid, job, uid, now, kp) {
@@ -947,13 +966,15 @@ async function jobIn(db, bucket, mid, job, uid, now, kp) {
   const js = await jr.get();
   if (!js.exists || js.get('by') !== uid || !(Number(js.get('at')) > now - 3600e3)) return fin(null, 'doc');
   const nUp = Number(js.get('n')) || 0, imgs = Array.isArray(job.spec.imgs) ? job.spec.imgs : null;
-  if (!imgs || imgs.length > J.IMG_MAX) return fin(null, 'imgs');
+  if (!imgs || imgs.length > J.IMG_MAX || !(nUp >= 1 && nUp <= JOB_N)) return fin(null, 'imgs');
   const used = [...new Set(imgs.filter((m) => m && typeof m === 'object').map((m) => m.p))];
   if (!used.length || !used.every((p) => typeof p === 'string' && /^u[0-9]{1,2}$/.test(p) && +p.slice(1) < nUp)) return fin(null, 'refs');
   const xn = Number(kp.xn) || 0;
   if (xn + used.length > J.X_MAX) return fin(null, 'x-max');
   const map = Object.fromEntries(used.map((p, i) => [p, 'x' + (xn + i)]));
-  const spec = J.specNorm(Object.assign({}, job.spec, { imgs: imgs.map((m) => (m && typeof m === 'object' && map[m.p] ? Object.assign({}, m, { p: map[m.p] }) : null)) }));
+  // תיקון בודק: מידות התמונה במפרט – עד C.CAP (4000, כמו באפליקציה), כדי שהציור בשרת לא יפענח תמונה ענקית
+  const capWh = (m) => (Number.isInteger(m.w) && Number.isInteger(m.h) && m.w > 0 && m.h > 0 ? J.C.fitCap(m.w, m.h, J.C.CAP) : {});
+  const spec = J.specNorm(Object.assign({}, job.spec, { imgs: imgs.map((m) => (m && typeof m === 'object' && map[m.p] ? Object.assign({}, m, { p: map[m.p] }, capWh(m)) : null)) }));
   if (!spec) return fin(null, 'spec');
   let tot = 0;
   for (const p of used) {
@@ -1084,11 +1105,20 @@ async function delSub(ref) {
 async function clean(db, now, o) {
   const bucket = bucketOf(o && o.bucket), out = { old: 0, done: 0, req: 0 };
   // שלב ג' (החלטה 5): 14 יום מהפעילות האחרונה מול הלקוח (pv.at), לא מההגעה. נמחקים גם הגרסאות (rev), הנעילות (fx) וקובצי המפרט (x*)
-  const old = await db.collection('edbm').where('at', '<', now - KEEP_DAYS * 864e5).limit(100).get();
-  for (const d of old.docs) {
-    if (Number((d.get('pv') || {}).at) >= now - KEEP_DAYS * 864e5) continue;
+  // תיקון בודק: דף אחרי דף (עד 10 × 100) – פריטים ישנים שעדיין פעילים לא תוקעים את הניקוי של אלה שאחריהם
+  const base = db.collection('edbm').where('at', '<', now - KEEP_DAYS * 864e5).orderBy('at').limit(100), olds = [];
+  for (let k = 0, q = base; k < 10; k++) {
+    const pg = await q.get();
+    olds.push(...pg.docs.filter((d) => !(Number((d.get('pv') || {}).at) >= now - KEEP_DAYS * 864e5)));
+    if (pg.size < 100) break;
+    q = base.startAfter(pg.docs[pg.docs.length - 1]);
+  }
+  for (const d of olds) {
     try { await delFiles(bucket, d.get('files')); await delX(bucket, d.id); await albDel(db, bucket, pvAlbs(d.get('pv'))); await delSub(d.ref); await d.ref.delete(); out.old++; } catch (e) { logger.warn('edb-mail: clean old failed', { reason: why(e) }); }
   }
+  // תיקון בודק: מסמכי edbj (מפרט מהאפליקציה) שלא נוצלו – נמחקים אחרי יום, עם הקבצים הזמניים (גם כלל ה-lifecycle של edb_job/)
+  const jq = await db.collection('edbj').where('at', '<', now - 864e5).limit(200).get();
+  for (const d of jq.docs) { await bucket.deleteFiles({ prefix: ((T.scope() || {}).prefix || '') + 'edb_job/' + d.id + '/' }).catch(() => {}); await d.ref.delete().catch(() => {}); out.job = (out.job || 0) + 1; }
   const done = await db.collection('edbm').where('st', '==', 'done').where('gone', '==', false).limit(100).get(); // gone:false נכתב ביצירה – כך לא נקראים שוב פריטים שכבר נוקו
   for (const d of done.docs) {
     try { await delFiles(bucket, d.get('files')); await delX(bucket, d.id); if (!['printed', 'sending'].includes((d.get('pv') || {}).st)) await albDel(db, bucket, pvAlbs(d.get('pv'))); await d.ref.update({ gone: true }); out.done++; } catch (e) { logger.warn('edb-mail: clean done failed', { reason: why(e) }); }
@@ -1138,7 +1168,7 @@ exports.secEdbmWork = onDocumentCreated({ document: 'sec_edbq/{qid}', region: NE
   } finally { await s.ref.delete().catch(() => {}); }
 });
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { offer, enqueue, work, workIn, clean, classify, shrink, dayTake, midOf, KEEP_DAYS, DAY_MAX, RATE, PATH_RE,
+Object.defineProperty(exports, '_core', { enumerable: false, value: { specSrc, IMG_DRAW, offer, enqueue, work, workIn, clean, classify, shrink, dayTake, midOf, KEEP_DAYS, DAY_MAX, RATE, PATH_RE,
   thrOf, replyQ, replyIn, refOk, BOT_HW, askSend, autoPv, pvGo, pvOp, pvCall, page, tile, odims, rid, ALB_RE, txNorm, txOf, txLayer, canvas, txFonts,
   cliGet, cliSent, cliAuto, askAuto, userTake, draftSave, draftNote, newSend, USER_HOUR, USER_DAY, USER_NEW_DAY, AUTO_MIN,
   pageG, tileSpec, specSrc, specAlb, specPath, revAdd, jobIn, fixGo, humOut, xCap, xAdd, bizAuto, autoFor, FIX_HOUR, FIX_DAY, FIX_LEASE, PV_WAIT } });

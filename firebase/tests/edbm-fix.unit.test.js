@@ -245,3 +245,34 @@ describe('שלב ג\' – ציור בשרת', () => {
     assert.equal(md.width, Math.round((q.w + 3) / 25.4 * 50)); assert.equal(md.height, Math.round((q.h + 3) / 25.4 * 50));
   });
 });
+
+describe('שלב ג\' – תיקוני בודק האבטחה', () => {
+  it('9: כיתוב עם תווי כיוון בלתי נראים (LRM / RLM / LRE–RLO / LRI–PDI) → human', () => {
+    for (const c of ['‎', '‏', '‪', '‮', '⁦', '⁩']) {
+      assert.equal(FX.parseOps(JSON.stringify({ intent: 'edit', ops: [{ op: 'tx.add', d: 0, s: 'מזל' + c + 'טוב' }] }), { nd: 1, natt: 0 }).intent, 'human', c.charCodeAt(0).toString(16));
+    }
+    assert.equal(FX.parseOps(JSON.stringify({ intent: 'edit', ops: [{ op: 'tx.add', d: 0, s: 'מזל טוב' }] }), { nd: 1, natt: 0 }).intent, 'edit');
+  });
+  it('10: wantsHuman – שורת ה-AI מצוטטת (גם עם ">" ורווחים) לא מעבירה לנציג; בקשה אמיתית – כן', () => {
+    const q = EM.AI_LINE.split('\n');
+    assert.equal(FX.wantsHuman('תגדילי את השם\n' + EM.AI_LINE), false);
+    assert.equal(FX.wantsHuman('תגדילי את השם\n> ' + q[0] + '\n>  ' + q[1].replace(/ /g, '  ')), false);
+    assert.equal(FX.wantsHuman('תגדילי\nאני רוצה נציג אנושי\n' + EM.AI_LINE), true);
+    assert.equal(FX.wantsHuman('אפשר לדבר עם נציג?'), true);
+  });
+  it('3: specSrc – עד IMG_DRAW (8) תמונות שונות בציור אחד; התמונה המפוענחת משתחררת כשעוברים לתמונה אחרת', async () => {
+    const buf = await sharp({ create: { width: 40, height: 30, channels: 3, background: '#fff' } }).jpeg().toBuffer();
+    const n = EMC.IMG_DRAW + 1, imgs = Array.from({ length: n }, (_, i) => ({ p: 'x' + i, w: 40, h: 30, cap: 4000, name: 'n' })), spec = { imgs, gi: 0 };
+    const src = EMC.specSrc(null, 'm0', spec, Object.fromEntries(imgs.map((m) => [m.p, buf])));
+    const a = await src({ im: 0 }); a.img = 'decoded'; a.lv = [1];
+    assert.equal((await src({ im: 0 })).img, 'decoded', 'אותה תמונה – נשארת');
+    await src({ im: 1 });
+    assert.equal(a.img, null, 'עברנו לתמונה אחרת – שוחררה'); assert.equal(a.lv, null);
+    for (let i = 2; i < EMC.IMG_DRAW; i++) await src({ im: i });
+    await assert.rejects(src({ im: EMC.IMG_DRAW }), /img-many/);
+  });
+  it('4: כלל ה-lifecycle של edb_mail/ – 30 יום (גיבוי; המחיקה המדויקת – clean, 14 יום מהפעילות האחרונה)', () => {
+    const y = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'storage-tmp-lifecycle.yml'), 'utf8');
+    assert.match(y, /\('edb_mail\/', 30\)/); assert.equal(EMC.KEEP_DAYS, 14);
+  });
+});

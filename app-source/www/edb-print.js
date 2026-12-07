@@ -886,7 +886,7 @@ ACT.edbBizOff2=async el=>{if(el)el.disabled=true;closeDlg();
 // שלב ג': מפרט העבודה לשרת – edbj/{id} {by, at, n} + edb_job/{id}/i{k}: התמונות שבשימוש (הקובץ המקורי מהמכשיר, או PNG של התמונה). במפרט p = 'u<k>'.
 // כל תקלה – null (השליחה עצמה ממשיכה)
 const jobF=(id,f)=>(typeof bzB==='function'&&bzB()?'b/'+SY.bizId+'/':'')+'edb_job/'+id+'/'+f;
-async function pvJob(){try{lay();const used=[...new Set([S.gi].concat(S.ds.map(d=>d&&d.im!=null?d.im:S.gi)))].filter(i=>S.imgs[i]);if(!used.length||used.length>64)return null;
+async function pvJob(){try{lay();const used=[...new Set([S.gi].concat(S.ds.map(d=>d&&d.im!=null?d.im:S.gi)))].filter(i=>S.imgs[i]);if(!used.length||used.length>16)return null;// עד 16 תמונות (חוקים + שרת)
  const map={};used.forEach((i,k)=>{map[i]=k});
  const rec=root.EdbCore.projPack({k:S.k,cu:S.cu,cut:S.cut,ds:S.ds,slots:S.slots,gi:S.gi,imgs:S.imgs.map((m,i)=>map[i]!=null?m:null),mx:S.mx});
  rec.imgs=rec.imgs.map((m,i)=>m&&map[i]!=null?{p:'u'+map[i],w:m.w,h:m.h,cap:m.cap,name:m.name}:null);

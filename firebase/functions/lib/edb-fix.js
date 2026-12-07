@@ -13,7 +13,7 @@ const FONTS = ['Rubik', 'IBM Plex Sans Hebrew', 'Assistant'];
 const INTENTS = ['edit', 'needImg', 'human', 'unclear', 'other'];
 const LAY_K = C.LAYS.map((x) => x[0]);
 const HEX = /^#[0-9a-f]{6}$/i;
-const CTRL = /[\u0000-\u001f\u007f\u2028\u2029]/;
+const CTRL = /[\u0000-\u001f\u007f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/; // גם תווי כיוון בלתי נראים (LRM / RLM / LRE–RLO / LRI–PDI)
 // השדות המותרים לכל פעולה: [סוג, מינימום, מקסימום] (מספר), 'b' (אמת / שקר), 's' (כיתוב), 'f' (גופן), 'c' (צבע), 'a' (קשת), 'k' (פריסה), 'sh' (צורה)
 const TXF = { s: ['s'], f: ['f'], b: ['b'], sz: ['n', 1, 200], col: ['c'], ol: ['c'], ow: ['n', 0, 20], sh: ['b'], x: ['n', -0.5, 1.5], y: ['n', -0.5, 1.5], arc: ['a'], r: ['n', -180, 180] };
 const DF = { x: ['n', -5, 5], y: ['n', -5, 5], z: ['n', 1, 6], rot: ['n', -360, 360], fl: ['b'], br: ['n', -100, 100], ct: ['n', -100, 100], sat: ['n', -100, 100], auto: ['b'] };
@@ -195,6 +195,9 @@ const IMG_TEXT = 'שלום,\nכדי להחליף את התמונה צריך לצ
 const HUM_TEXT = 'שלום,\nקיבלנו את ההודעה שלך והעברנו אותה לנציג/ה מהצוות. נחזור אלייך בהקדם.\n\n' + EM.AI_LINE;
 // "אני רוצה נציג אנושי" – בקוד, לפני כל קריאה למודל
 const HUM_RE = /נציג|נציגה|בן[\s-]?אדם|אדם אמיתי|מישהו אמיתי|לדבר עם (?:מישהו|מישהי|אדם|בעל|בעלת|המנהל)|human|representative|real person|\bagent\b|\boperator\b/i;
-const wantsHuman = (t) => HUM_RE.test(String(t || ''));
+// השורות של שורת ה-AI (EM.AI_LINE: "...השיבו: אני רוצה נציג אנושי") – ציטוט שלא זוהה כציטוט לא מעביר כל תשובה לנציג. השוואה אחרי הסרת ">" ורווחים
+const lnNorm = (l) => String(l).replace(/^[\s>]+/, '').replace(/\s+/g, ' ').trim();
+const AI_LNS = new Set(EM.AI_LINE.split('\n').map(lnNorm));
+const wantsHuman = (t) => HUM_RE.test(String(t || '').split(/\r?\n/).filter((l) => !AI_LNS.has(lnNorm(l))).join('\n'));
 
 module.exports = { OPS_MAX, RAW_MAX, FONTS, INTENTS, FIX_SYS, specBrief, fixUser, parseOps, applyOps, chgText, fixText, IMG_TEXT, HUM_TEXT, wantsHuman };
