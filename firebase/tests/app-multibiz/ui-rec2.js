@@ -77,8 +77,9 @@ const SHOTS = process.env.SHOTS || '';
   await shot('recStm-matched');
   // באנר בבית אחרי הייבוא (3 פתוחות)
   await mp.evaluate(() => { NAV.length = 1; NAV[0] = { v: 'home' }; render(0); sheetClose(); }); await H.settle(mp, 300);
-  const b1 = await mp.evaluate(() => { const b = document.getElementById('recBan'), c = document.getElementById('hcards'); return { txt: b && b.innerText, after: !!(b && c && c.nextElementSibling === b), h: b && b.getBoundingClientRect().height }; });
-  check('4ב באנר הבית: "3 שורות … לא הותאמו", ישר מתחת לכרטיסים הקטנים, שורה קטנה (עד 56px)', b1.txt && /3/.test(b1.txt) && /לא הותאמו/.test(b1.txt) && b1.after && b1.h <= 56, b1);
+  /* 7.12.2026 (home-layout.js): שורת ההתאמות נכנסה לכרטיס "דורש טיפול" */
+  const b1 = await mp.evaluate(() => { const b = document.getElementById('recBan'); return { txt: b && b.innerText, after: !!(b && b.closest('#hmTodo')), h: b && b.getBoundingClientRect().height }; });
+  check('4ב באנר הבית: "3 שורות … לא הותאמו", בתוך "דורש טיפול", שורה קטנה (עד 56px)', b1.txt && /3/.test(b1.txt) && /לא הותאמו/.test(b1.txt) && b1.after && b1.h <= 56, b1);
   await mp.click('#recBan'); await H.settle(mp, 300);
   check('4ג לחיצה על הבאנר → V.rec', (await view()) === 'rec', await view());
   await shot('rec-after');
