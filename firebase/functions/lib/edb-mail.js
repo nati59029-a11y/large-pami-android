@@ -396,6 +396,8 @@ const SIG0 = 'המזכירה (AI)';
 const HRS_LP = { 0: '10:00-22:00', 1: '10:00-22:00', 2: '10:00-22:00', 3: '10:00-22:00', 4: '10:00-22:00', 5: '09:00-13:30', 6: '' };
 const CFG_LP = { sig: 'גיטי – המזכירה (AI)', pick: "מחכים לכם בלארג' פעמי, יהודה הנשיא 2", hrs: HRS_LP, pq: true, price: 24.9 };
 const SIG_MAX = 60, PICK_MAX = 150, PRICE_MAX = 10000;
+const PR_BIZ_DAY = null, PR_BIZ_MAX = 500; // הדפסה ישירה: תקרה יומית לכל העסק (דפים), שדה pday בהגדרות. בעל העסק: ברירת המחדל – ללא הגבלה (null / ריק)
+const pdayOk = (v) => (Number.isInteger(v) && v >= 0 && v <= PR_BIZ_MAX ? v : null);
 const THR_MAX = 8;        // הודעות אוטומטיות לשרשור (פריט edbm אחד)
 const ADDR_MSG_DAY = 20;  // הודעות אוטומטיות ביום לכתובת אחת
 const PR_IMG_MAX = 5;     // הדפסה ישירה: עד 5 תמונות במייל
@@ -412,11 +414,13 @@ function cfgOf(raw, lp) {
   const H = has('hrs') && r.hrs && typeof r.hrs === 'object' && !Array.isArray(r.hrs) ? r.hrs : has('hrs') ? {} : D.hrs, hrs = {};
   for (let d = 0; d < 7; d++) hrs[d] = hrsOk(H[d]);
   return { on: r.on === true, sig: has('sig') ? oneLine(r.sig, SIG_MAX) : D.sig, pick: has('pick') ? oneLine(r.pick, PICK_MAX) : D.pick, hrs,
-    pq: has('pq') ? r.pq === true : D.pq, price: has('price') ? priceOk(r.price) : D.price };
+    pq: has('pq') ? r.pq === true : D.pq, price: has('price') ? priceOk(r.price) : D.price, pday: pdayOk(r.pday) };
 }
 // קלט מהאפליקציה (op 'cfg') → מסמך לשמירה, או null כשמשהו לא תקין (בדיקה קפדנית: רק השדות המוכרים, בסוגים הנכונים)
 function cfgIn(v) {
-  if (!v || typeof v !== 'object' || Array.isArray(v) || !Object.keys(v).every((k) => ['on', 'sig', 'pick', 'hrs', 'pq', 'price'].includes(k))) return null;
+  if (!v || typeof v !== 'object' || Array.isArray(v) || !Object.keys(v).every((k) => ['on', 'sig', 'pick', 'hrs', 'pq', 'price', 'pday'].includes(k))) return null;
+  const pd = v.pday === undefined || v.pday === null || (typeof v.pday === 'string' && !v.pday.trim()) ? null : typeof v.pday === 'string' ? Number(v.pday) : v.pday; // ריק = ללא הגבלה
+  if (pd !== null && pdayOk(pd) == null) return null;
   if (typeof v.on !== 'boolean' || typeof v.sig !== 'string' || typeof v.pick !== 'string' || typeof v.pq !== 'boolean') return null;
   if (v.sig.length > SIG_MAX * 2 || v.pick.length > PICK_MAX * 2 || !v.hrs || typeof v.hrs !== 'object' || Array.isArray(v.hrs)) return null;
   const hrs = {};
@@ -424,7 +428,7 @@ function cfgIn(v) {
   if (!Object.keys(v.hrs).every((k) => /^[0-6]$/.test(k))) return null;
   const price = v.price === null || v.price === '' ? null : priceOk(typeof v.price === 'string' ? Number(v.price) : v.price);
   if (price === null && v.price !== null && v.price !== '') return null;
-  return { on: v.on, sig: oneLine(v.sig, SIG_MAX), pick: oneLine(v.pick, PICK_MAX), hrs, pq: v.pq, price };
+  return { on: v.on, sig: oneLine(v.sig, SIG_MAX), pick: oneLine(v.pick, PICK_MAX), hrs, pq: v.pq, price, pday: pd };
 }
 // החתימה בכל מייל: כבוי – בדיוק שורת ה-AI של שלב ב'; דלוק – שם המזכירה (או "המזכירה (AI)") ואחריו שורת ה-AI
 const sigOf = (cfg) => (cfg && cfg.on ? (cfg.sig || SIG0) + '\n' + AI_LINE : AI_LINE);
@@ -469,15 +473,31 @@ const ASK2_SYS = 'EDB-ASK-V2. את המזכירה של עסק שמדפיס "דף
   + 'החזירי JSON בלבד: {"items":[{"f":0,"sh":"c","w":8,"h":null,"n":10,"q":"ציטוט קצר"}],"unclear":false}.';
 // "להדפיס?" – כן: אישור קצר (okReply) או בקשה קצרה להדפיס, בלי שום פרט אחר
 const PR_W = new Set(['להדפיס', 'תדפיסו', 'תדפיסי', 'הדפיסו', 'הדפיסי', 'תדפיס', 'הדפסה', 'print', 'it']);
+// תיקון בודק האבטחה (המלצה – להציג לבעל העסק): "תודה" / "תודה רבה" לבד לא מדפיסים – נדרשת מילת אישור (YES_W) או בקשה להדפיס (PR_W).
+//   להחזרה להתנהגות הקודמת (כל אישור / שבח / תודה של okReply = כן): PRINT_YES_STRICT = false
+const PRINT_YES_STRICT = true;
+const YES_W = new Set(['כן', 'מאשר', 'מאשרת', 'מאשרים', 'מאשרות', 'מאושר', 'מאושרת', 'אישור', 'אושר', 'בסדר', 'סגור', 'אוקי', 'אוקיי', 'ok', 'okay', 'yes', 'approved', 'approve', 'sure']);
 function yesPrint(text, names) {
   const v = okReply(text, names);
-  if (v === 'ok') return true;
+  if (!PRINT_YES_STRICT && v === 'ok') return true;
   const t = norm(text).toLowerCase().trim();
   if (!t || t.length > 120 || /[?？0-9]/.test(t)) return false;
   const W = t.replace(/[^A-Za-zא-ת\s]+/g, ' ').split(/\s+/).filter(Boolean);
   const nm = new Set(String(names || '').toLowerCase().replace(/[^A-Za-zא-ת\s]+/g, ' ').split(/\s+/).filter((w) => w.length >= 2));
-  return W.some((w) => PR_W.has(w) || PR_W.has(word(w))) && W.every((w) => PR_W.has(w) || PR_W.has(word(w)) || NICE_W.has(w) || NICE_W.has(word(w)) || OK_W.has(w) || OK_W.has(word(w)) || nm.has(w) || ['את', 'זה', 'זאת', 'התמונה', 'תמונה', 'דף', 'אכיל'].includes(w));
+  const yes = (w) => PR_W.has(w) || PR_W.has(word(w)) || YES_W.has(w) || YES_W.has(word(w));
+  return W.some(yes) && W.every((w) => yes(w) || PR_W.has(w) || PR_W.has(word(w)) || NICE_W.has(w) || NICE_W.has(word(w)) || OK_W.has(w) || OK_W.has(word(w)) || nm.has(w) || ['את', 'זה', 'זאת', 'התמונה', 'תמונה', 'דף', 'אכיל'].includes(w));
 }
+// בעל העסק: תשובה ל"להדפיס?" עם אישור + הוראות (למשל "כן, בעיגול 20") – לא מדפיסים ישר; מפענחים את ההוראות (כמו בזרימת פרטים חסרים).
+// true – יש מילת אישור / הדפסה, אין "לא", וזה לא אישור נקי (yesPrint)
+function yesMore(text, names) {
+  const t = norm(text).toLowerCase().trim();
+  if (!t || t.length > REPLY_MAX || yesPrint(text, names)) return false;
+  const W = t.replace(/[^A-Za-zא-ת\s]+/g, ' ').split(/\s+/).filter(Boolean);
+  if (W.some((w) => w === 'לא' || w === 'no' || w === 'not' || w === 'אל')) return false;
+  return W.some((w) => PR_W.has(w) || PR_W.has(word(w)) || YES_W.has(w) || YES_W.has(word(w)));
+}
+// בעל העסק: אחרי בקשת נציג – הודעה קבועה אחת ללקוחה (נעילה hk), ואחריה שום מייל אוטומטי
+const humAckText = (cfg) => 'שלום,\nהעברנו לנציג/ה מהצוות, ויחזרו אלייך בהקדם.\n\n' + sigOf(cfg);
 // הדפסה ישירה (החלטת בעל העסק 1): 'print' – כתוב במפורש להדפיס, ואין שום דרישה אחרת; 'empty' – אין מלל של ממש (או רק "דף אכיל" / ברכה) – שואלים "להדפיס?";
 // '' – יש עוד מלל (צורה, מידה, כמות, כיתוב, שאלה, כל בקשה אחרת). בקוד בלבד, בלי מודל. names – שמות הקבצים; who – שם השולח (חתימה)
 const PRINT_RE = /(?:^|[^א-ת])[ולבמשכה]{0,3}(?:להדפיס|הדפיסו|הדפיסי|תדפיסו|תדפיסי|תדפיס|ידפיסו|הדפסה|להדפסה|הדפסת|להדפסת|print|printing)(?![א-ת])/gi;
@@ -499,6 +519,16 @@ function plainOf(subj, txt, names, who) {
   return pr ? 'print' : 'empty';
 }
 const FILLER_W = new Set(['img', 'dsc', 'screenshot', 'scan', 'whatsapp', 'fyi', 'fw', 'fwd', 're']);
+// מפתח התקרות לכתובת (תיקון בודק האבטחה): בלי +תג בחלק המקומי, וב-gmail.com / googlemail.com גם בלי נקודות – כך כתובות "שונות" של אותה תיבה
+// נספרות יחד. רק למונים (normTo לא משתנה). כתובת לא תקינה – '-'
+function prKey(a) {
+  const s = normTo(a || '');
+  if (!s) return cliKey('-');
+  let [lp, dom] = s.split('@');
+  lp = lp.split('+')[0] || lp;
+  if (dom === 'gmail.com' || dom === 'googlemail.com') { lp = lp.replace(/\./g, '') || lp; dom = 'gmail.com'; }
+  return cliKey('pr|' + lp + '@' + dom);
+}
 // דף A4 מלא לתמונה אחת (D3): התמונה נכנסת כולה (בלי חיתוך) בשטח ההדפסה, ממורכזת; תמונה לרוחב – מסובבת ב-90° (דף לרוחב). מ"מ
 function fullFit(w, h) {
   if (!(w > 0 && h > 0)) return null;
@@ -511,6 +541,6 @@ const TD_WHY = { human: 'הלקוחה ביקשה נציג אנושי', q: 'הל�
   lim: 'יותר מדי תמונות להדפסה ישירה', thr: 'הגענו לתקרת ההודעות האוטומטיות בשיחה', addr: 'הגענו לתקרת ההודעות היומית ללקוחה', ask: 'הלקוחה לא השלימה את הפרטים (אחרי 2 שאלות)',
   no: 'הלקוחה לא אישרה הדפסה ישירה', perr: 'ההדפסה בתחנה נכשלה', nostation: 'אין תחנת הדפסה פעילה', stop: '"עצור הכל" פעיל', render: 'הכנת הדף נכשלה', from: 'תשובה לא מהכתובת המקורית (או לא מאומתת)' };
 
-module.exports = { SIG0, CFG_LP, THR_MAX, ADDR_MSG_DAY, PR_IMG_MAX, PR_ADDR_DAY, ASK_ROUNDS, cfgOf, cfgIn, sigOf, priceQ, priceCan, priceText, ackText, pickLine, okText, delayText,
+module.exports = { yesMore, humAckText, PR_BIZ_DAY, PRINT_YES_STRICT, prKey, SIG0, CFG_LP, THR_MAX, ADDR_MSG_DAY, PR_IMG_MAX, PR_ADDR_DAY, ASK_ROUNDS, cfgOf, cfgIn, sigOf, priceQ, priceCan, priceText, ackText, pickLine, okText, delayText,
   printAskText, askMissText, ASK2_SYS, yesPrint, plainOf, fullFit, TD_WHY, hrsOk,
   AI_LINE, TO_MAX, normTo, cliKey, botAddr, cov, REPLY_MAX, PG, pack, focus, srvDraft, shrinkTo, askText, pvText, okReply, ASK_SYS, askUser, parseAsk, PLAN_PAGES, PLAN_PCS, MANY, imgMagic, TXT_MAX, SUBJ_MAX, ATT_MAX, FILE_MAX, BIG_MAX, CAP_PX, AI_PX, AREA, AI_MAX, IMG_MIN, readJ, parseBoxes, fitsA4, parsePlan, NOTE, NOTE_AI, MIMES, hasEdb, cleanText, cleanSubj, noText, attMime, pickAtts, candidate, SYS, userText, parseAi, dims, fileName };

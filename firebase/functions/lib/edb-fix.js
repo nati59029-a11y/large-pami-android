@@ -203,4 +203,18 @@ const AI_LNS = new Set(EM.AI_LINE.split('\n').map(lnNorm));
 // שלב ד': sig – גם שורות החתימה של העסק (שם המזכירה) מסוננות, כך שציטוט של החתימה לא מעביר לנציג
 const wantsHuman = (t, sig) => { const S = sig ? new Set(String(sig).split('\n').map(lnNorm).filter(Boolean)) : null; return HUM_RE.test(String(t || '').split(/\r?\n/).filter((l) => !AI_LNS.has(lnNorm(l)) && !(S && S.has(lnNorm(l)))).join('\n')); };
 
-module.exports = { OPS_MAX, RAW_MAX, FONTS, INTENTS, FIX_SYS, specBrief, fixUser, parseOps, applyOps, chgText, fixText, IMG_TEXT, HUM_TEXT, imgText, humText, wantsHuman };
+// תיקון בודק האבטחה: המלל של הלקוחה בלבד, לפני wantsHuman / priceQ / yesPrint – חותכים בציטוט בסגנון Outlook (שורת "From:" / "מאת:" / "On … wrote" / "ב-… כתב"),
+// שלא תמיד זוהה ב-cleanText, ומסננים כל שורה של הנוסחים הקבועים שלנו (מענה מיידי, "להדפיס?", עיכוב, מחיר, "העברנו לנציג", הודפס) והחתימה
+const QUOTE_RE = /^\s*(?:(?:from|sent|מאת|נשלח)\s*:|on\s.*\swrote\s*:?\s*$|ב-.*\sכתב(?:ה)?\s*:?\s*$)/i;
+function custText(t, cfg) {
+  const c = cfg || {}, sig = EM.sigOf(c), cp = Object.assign({ price: 0 }, c);
+  const own = new Set([EM.ackText(c, false), EM.printAskText(c), EM.delayText(c), EM.priceText(cp), EM.okText(c, Date.now()), humText(sig), EM.humAckText(c), imgText(sig), sig].join('\n').split('\n').map(lnNorm).filter((l) => l.length > 6));
+  const out = [];
+  for (const l of String(t || '').split(/\r?\n/)) {
+    if (QUOTE_RE.test(l.replace(/^[\s>]+/, ''))) break;
+    if (/^\s*>/.test(l) || own.has(lnNorm(l))) continue;
+    out.push(l);
+  }
+  return out.join('\n').trim();
+}
+module.exports = { custText, OPS_MAX, RAW_MAX, FONTS, INTENTS, FIX_SYS, specBrief, fixUser, parseOps, applyOps, chgText, fixText, IMG_TEXT, HUM_TEXT, imgText, humText, wantsHuman };

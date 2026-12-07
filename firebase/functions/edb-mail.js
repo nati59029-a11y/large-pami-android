@@ -417,12 +417,12 @@ const pvName = (m) => ('ממתין לאישור – ' + (m.subj || m.from || 'ד
 // שלב ד': ref – הפריט (edbm); בשליחה אוטומטית כשגיטי פעילה – השער gGate (נציג אנושי, תקרת הודעות לשרשור וליום). go – { hu: true } – מותר גם אחרי בקשת נציג
 async function thrSend(db, m, text, att, auto, now, ref, go) {
   const SGc = SG();
-  if (auto && ref) { const g = await gGate(db, ref, now, go); if (g) return { no: g }; }
   const bx = SGc.mailCfgOf(await db.doc('sec_cfg/mail').get()).boxes[m.box];
   if (!bx || bx.st !== 'ok') return { no: 'box' };
   const to = G.addrOf(m.from);
   if (!to || !m.thr) return { no: 'to' };
   if (WA().waCfgOf(await db.doc('sec_cfg/wa').get()).stop.on) return { no: 'stop' }; // גם בלחיצה של העובדת (תיקון בודק סבב 2 – כמו בתוכנית)
+  if (auto && ref) { const g = await gGate(db, ref, now, go); if (g) return { no: g }; } // תיקון בודק: המונים עולים רק אחרי "עצור הכל" ובדיקת התיבה
   if (!(await SGc.outTake(db, now))) return { no: 'out' };
   // Message-ID ידוע (שלנו), ואם Gmail החליף אותו – זה ש-Gmail שמר (קריאה אחת). כך תשובת הלקוחה מקושרת לשליחה המסוימת (In-Reply-To)
   const dom = (/@([A-Za-z0-9.-]{3,100})$/.exec(bx.addr || '') || [])[1] || 'mail.invalid';
@@ -449,8 +449,8 @@ async function askSend(db, mref, o) {
   const now = (o && o.now) || Date.now();
   const m = await claim(db, mref, 'ask', (a, d) => !a && d.st === 'new' && !!d.plan && d.plan.st === 'ask', { st: 'sending', at: now });
   if (!m) return 'taken';
-  const text = EM.askText(m.plan, EM.sigOf(await gCfg(db)));
-  const r = text ? await thrSend(db, m, text, null, true, now, mref) : { no: 'text' };
+  const cfg = await gCfg(db), text = EM.askText(m.plan, EM.sigOf(cfg));
+  const r = text ? await thrSend(db, m, text, null, true, now, mref, { cfg }) : { no: 'text' };
   if (!r.sent) { await mref.update({ ask: { st: 'err', why: r.no, at: now } }); await db.collection('sec_log').doc().set(elog('edbmAskNo', { tgt: mref.id, note: r.no })); return 'ask-' + r.no; }
   await mref.update({ ask: { st: 'sent', text, at: now, sentAt: now, by: 'auto' } });
   await db.collection('sec_log').doc().set(elog('edbmAsk', { tgt: mref.id }));
@@ -477,7 +477,8 @@ async function pvGo(db, mref, o) {
   let pg;
   try { pg = await o.make(m); } catch (e) { logger.warn('edb-mail: draft pages failed', { reason: why(e) }); return back(e && e.code === 'bad-alb' ? 'bad-alb' : 'render'); }
   if (!pg || !pg.alb.length) return back('render');
-  const r = await thrSend(db, m, o.text || EM.pvText(pg.jpg.length, EM.sigOf(await gCfg(db))), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), o.auto, now, mref);
+  const cfg = await gCfg(db);
+  const r = await thrSend(db, m, o.text || EM.pvText(pg.jpg.length, EM.sigOf(cfg)), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), o.auto, now, mref, { cfg });
   if (!r.sent) { if (!o.keepAlb) await albDel(db, bucket, pg.alb); return back(r.no); }
   await albDel(db, bucket, pvAlbs(prev).filter((a) => !pg.alb.includes(a))); // הגרסה הקודמת שנשלחה (שליחה מחדש אחרי שינוי) – נמחקת מהאלבום
   const h = typeof o.h === 'string' && /^[0-9]{1,12}$/.test(o.h) ? o.h : null; // גרסת הטיוטה כפי שנשלחה (חתימה מהאפליקציה; בשליחה האוטומטית – אין עד הפתיחה הראשונה)
@@ -628,7 +629,7 @@ async function gCfg(db) { const d = await db.doc('edbc/_cfg').get(); return EM.c
 const useRef = (db) => db.doc('sec_cfg/edbg_use');
 // השער לכל שליחה אוטומטית בפריט (כשגיטי פעילה): נציג אנושי (hu), תקרה לשרשור ותקרה יומית לכתובת. '' – מותר (והמונים עלו)
 async function gGate(db, ref, now, go) {
-  const c = await gCfg(db);
+  const c = go && go.cfg ? go.cfg : await gCfg(db); // תיקון בודק: cfg מועבר מהקורא (בלי קריאה חוזרת)
   if (!c.on) return '';
   const day = C.dayKey(now), U = useRef(db);
   const r = await db.runTransaction(async (tx) => {
@@ -637,7 +638,7 @@ async function gGate(db, ref, now, go) {
     if (s.get('hu') === true && !(go && go.hu)) return 'hu';
     const gn = Number(s.get('gn')) || 0;
     if (gn >= EM.THR_MAX) return 'thr';
-    const k = EM.cliKey(EM.normTo(s.get('from') || '') || '-'), same = u.exists && u.get('d') === day, A = same && u.get('a') && typeof u.get('a') === 'object' ? u.get('a') : {};
+    const k = EM.prKey(s.get('from') || ''), same = u.exists && u.get('d') === day, A = same && u.get('a') && typeof u.get('a') === 'object' ? u.get('a') : {};
     const x = A[k] && typeof A[k] === 'object' ? A[k] : {}, mn = Number(x.m) || 0;
     if (mn >= EM.ADDR_MSG_DAY) return 'addr';
     tx.update(ref, { gn: gn + 1 });
@@ -647,24 +648,27 @@ async function gGate(db, ref, now, go) {
   if (r === 'thr' || r === 'addr') await todo(db, ref, r, now);
   return r;
 }
-// הדפסה ישירה: עד EM.PR_ADDR_DAY תמונות ביום לכתובת. true – מותר (והמונה עלה)
-async function prTake(db, from, n, now) {
-  const day = C.dayKey(now), U = useRef(db), k = EM.cliKey(EM.normTo(from || '') || '-');
+// הדפסה ישירה: עד EM.PR_ADDR_DAY תמונות ביום לכתובת (מפתח EM.prKey – בלי +תג / נקודות ב-Gmail), ועד cfg.pday דפים ביום לכל העסק (b.p; ריק – ללא הגבלה, ברירת המחדל).
+// true – מותר (והמונים עלו)
+async function prTake(db, from, n, now, cfg) {
+  const day = C.dayKey(now), U = useRef(db), k = EM.prKey(from || ''), cap = cfg && Number.isInteger(cfg.pday) ? cfg.pday : null;
   return db.runTransaction(async (tx) => {
     const u = await tx.get(U), same = u.exists && u.get('d') === day, A = same && u.get('a') && typeof u.get('a') === 'object' ? u.get('a') : {};
-    const p = Number(A[k] && A[k].p) || 0;
-    if (p + n > EM.PR_ADDR_DAY) return false;
-    if (same) tx.set(U, { a: { [k]: { p: p + n } } }, { merge: true }); else tx.set(U, { d: day, a: { [k]: { p: n } } });
+    const p = Number(A[k] && A[k].p) || 0, bp = same ? Number((u.get('b') || {}).p) || 0 : 0;
+    if (p + n > EM.PR_ADDR_DAY || (cap !== null && bp + n > cap)) return false;
+    if (same) tx.set(U, { a: { [k]: { p: p + n } }, b: { p: bp + n } }, { merge: true }); else tx.set(U, { d: day, a: { [k]: { p: n } }, b: { p: n } });
     return true;
   });
 }
 // "לטיפול": td + רישום + התראה למנהלים (הערה של המזכירה)
+// תיקון בודק: התראה אחת לכל פריט וסיבה (מפתח בלי זמן), ובלי התראה כשהפריט כבר "לטיפול" מאותה סיבה
 async function todo(db, ref, why, now, extra) {
   const ex = extra && typeof extra === 'object' ? extra : {};
+  const d = (await ref.get()).data() || {}, again = !!d.td && d.td.why === why;
   await ref.update({ td: Object.assign({ why, at: now }, ex.txt ? { txt: String(ex.txt).slice(0, 300) } : {}) });
   await db.collection('sec_log').doc().set(elog('edbmTodo', { tgt: ref.id, note: why }));
-  const d = (await ref.get()).data() || {};
-  await WA().notifyMgrs(db, 'edbm|' + ref.id + '|td|' + why + (why === 'q' || why === 'price' ? '|' + now : ''), 'דף אכיל מהמייל – לטיפול',
+  if (again) return 'todo-' + why;
+  await WA().notifyMgrs(db, 'edbm|' + ref.id + '|td|' + why, 'דף אכיל מהמייל – לטיפול',
     (EM.TD_WHY[why] || why) + ' (מאת ' + String(d.from || 'לא ידוע').slice(0, 100) + (ex.txt ? ': "' + String(ex.txt).slice(0, 200) + '"' : '') + '). פתחו את "דף אכיל מהמייל" ← "לטיפול".', now).catch(() => 0);
   return 'todo-' + why;
 }
@@ -672,7 +676,7 @@ async function todo(db, ref, why, now, extra) {
 async function ackSend(db, mref, cfg, wp, now) {
   const m = await claim(db, mref, 'ack', (a, d) => !a && d.st === 'new', { st: 'sending', at: now });
   if (!m) return 'ack-taken';
-  const r = await thrSend(db, m, EM.ackText(cfg, wp), null, true, now, mref);
+  const r = await thrSend(db, m, EM.ackText(cfg, wp), null, true, now, mref, { cfg });
   await mref.update({ ack: r.sent ? { st: 'sent', at: now } : { st: 'err', why: r.no, at: now } });
   await db.collection('sec_log').doc().set(elog(r.sent ? 'edbmAck' : 'edbmAckNo', { tgt: mref.id, note: r.sent ? '' : r.no }));
   return r.sent ? 'ack' : 'ack-' + r.no;
@@ -682,7 +686,7 @@ async function askGo(db, mref, cfg, now, k, text0) {
   const m = await claim(db, mref, 'ask', (a, d) => !a && d.st === 'new', { st: 'sending', at: now, k });
   if (!m) return 'ask-taken';
   const text = text0 || EM.askMissText(m.plan, cfg, 1);
-  const r = await thrSend(db, m, text, null, true, now, mref);
+  const r = await thrSend(db, m, text, null, true, now, mref, { cfg });
   if (!r.sent) { await mref.update({ ask: { st: 'err', why: r.no, at: now, k } }); await db.collection('sec_log').doc().set(elog('edbmAskNo', { tgt: mref.id, note: r.no })); return 'ask-' + r.no; }
   await mref.update({ ask: { st: 'sent', text, at: now, sentAt: now, by: 'auto', k, r: 1 } });
   await db.collection('sec_log').doc().set(elog('edbmAsk', { tgt: mref.id, note: k }));
@@ -717,19 +721,20 @@ async function directAlb(db, bucket, bufs, nm, by, now) {
 // הדפסה ישירה (D3) – by 'auto' (גיטי) או uid (נציג מהחלון – בלי מגבלת הכתובת ובלי "עצור הכל", שנוגע רק לשליחה).
 // תנאים: רק תמונות עם מידות (PDF – לטיפול), עד EM.PR_IMG_MAX, תחנת הדפסה, עד EM.PR_ADDR_DAY ביום לכתובת. עבודת edbq אחת לכל דף – בטרנזקציה, פעם אחת
 const PR_MSG = { direct: 'הדפסה ישירה מהמייל (גיטי)', rep: 'הודפס על ידי הצוות מחלון "לטיפול"' };
-async function directGo(db, mref, bufs0, o, now, by) {
+async function directGo(db, mref, bufs0, o, now, by, cfg0) {
   const d = (await mref.get()).data() || {}, files = Array.isArray(d.files) ? d.files : [], rep = by !== 'auto';
   const no = (why) => (rep ? why : todo(db, mref, why, now));
   if (!files.length || files.length > EM.PR_IMG_MAX || !files.every((f) => f && f.type !== 'application/pdf' && f.w > 0 && f.h > 0)) return no('pdf');
   if (!rep && d.hu === true) return 'hu';
   if (!(await db.doc('edbs/main').get()).exists) return no('nostation');
   if (!rep && WA().waCfgOf(await db.doc('sec_cfg/wa').get()).stop.on) return no('stop');
-  const ok = (pv, dd) => dd.st === 'new' && (rep ? !pv || !['printed', 'done', 'sending', 'fix'].includes(pv.st) : !pv);
+  const ok = (pv, dd) => dd.st === 'new' && (rep ? !pv || !['printed', 'done', 'sending', 'fix', 'stale'].includes(pv.st) : !pv);
   if (!(ok(d.pv, d))) return 'busy';
-  if (!rep && !(await prTake(db, d.from, files.length, now))) return no('lim');
   const m = await claim(db, mref, 'pv', ok, (pv) => Object.assign({}, pv || {}, { st: 'sending', at: now }));
   if (!m) return 'busy';
   const prev = m.pv && typeof m.pv === 'object' ? m.pv : {}, bucket = bucketOf(o && o.bucket);
+  // תיקון בודק: המכסה יורדת רק אחרי "עצור הכל" והנעילה. מעבר לתקרה (כתובת / עסק) – הנעילה משתחררת והפריט "לטיפול" (lim)
+  if (!rep && !(await prTake(db, d.from, files.length, now, cfg0 || await gCfg(db)))) { await mref.update({ pv: m.pv ? prev : FieldValue.delete() }); return no('lim'); }
   let alb = null;
   try { alb = await directAlb(db, bucket, bufs0 || await fileBufs(bucket, files), ('הדפסה ישירה – ' + (m.subj || m.from || 'דף אכיל')), rep ? by : 'auto', now); } catch (e) { logger.warn('edb-mail: direct pages failed', { reason: why(e) }); }
   if (!alb || !alb.length) { await mref.update({ pv: Object.assign({}, prev, { st: 'err', why: 'render', at: now }) }); return no('render'); }
@@ -749,11 +754,11 @@ async function directGo(db, mref, bufs0, o, now, by) {
 // מענה מיידי → (הדפסה ישירה | "להדפיס?" | טיוטה לאישור | שאלה על פרטים חסרים). שאלה על מחיר – במענה המיידי (כשמותר), אחרת "לטיפול"
 async function gitiIn(db, mref, doc, x, bufs, t, cfg, o, now) {
   if (!(x.auth === true && doc.from && x.st !== 'sus' && !BOT_HW.includes(x.hw) && !EM.botAddr(doc.from))) return '';
-  const pq = EM.priceQ(t.subj + '\n' + t.txt), pc = pq && EM.priceCan(cfg);
+  const pq = EM.priceQ(t.subj + '\n' + FX.custText(t.txt, cfg)), pc = pq && EM.priceCan(cfg);
   const out = [await ackSend(db, mref, cfg, pc, now)];
   if (pq && !pc) out.push(await todo(db, mref, 'price', now, { txt: t.txt }));
   const st = doc.plan.st, pl = st === 'none' ? EM.plainOf(t.subj, t.txt, t.names, x.name) : '';
-  if (pl === 'print') out.push(await directGo(db, mref, bufs, o, now, 'auto'));
+  if (pl === 'print') out.push(await directGo(db, mref, bufs, o, now, 'auto', cfg));
   else if (pl === 'empty') out.push(doc.files.every((f) => f.type !== 'application/pdf' && f.w > 0 && f.h > 0) ? await askGo(db, mref, cfg, now, 'print', EM.printAskText(cfg)) : await todo(db, mref, 'pdf', now));
   else if (st === 'ok') { const a = await autoPv(db, mref, bufs, o); out.push(a); if (a === 'manual') out.push(await todo(db, mref, 'pdf', now)); }
   else out.push(await askGo(db, mref, cfg, now, 'miss'));
@@ -773,7 +778,7 @@ async function askMore(db, mref, d, txt, np, cfg, o, now) {
   if (r < EM.ASK_ROUNDS) {
     const plan = np && np.items.length ? np : d.plan, text = EM.askMissText(plan, cfg, r + 1);
     if (!(await claim(db, mref, 'ask', (a) => !!a && a.st === 'sent' && (Number(a.r) || 1) === r, (a) => Object.assign({}, a, { st: 'sending' })))) return 'ask-busy';
-    const s = await thrSend(db, d, text, null, true, now, mref);
+    const s = await thrSend(db, d, text, null, true, now, mref, { cfg });
     await mref.update({ ask: s.sent ? { st: 'sent', text, at: now, sentAt: now, by: 'auto', k, r: r + 1, ans: txt, ansAt: now } : { st: 'err', why: s.no, at: now, k, r, ans: txt, ansAt: now } });
     await db.collection('sec_log').doc().set(elog(s.sent ? 'edbmAsk' : 'edbmAskNo', { tgt: mref.id, note: s.sent ? k + ':' + (r + 1) : s.no }));
     return s.sent ? 'ask-again' : 'ask-' + s.no;
@@ -781,15 +786,23 @@ async function askMore(db, mref, d, txt, np, cfg, o, now) {
   await mref.update({ 'ask.st': 'ans', 'ask.ans': txt, 'ask.ansAt': now, 'ask.why': 'unclear' });
   return todo(db, mref, 'ask', now, { txt });
 }
-// "אני רוצה נציג אנושי" (D8): hu – מאותו רגע שום שליחה או הדפסה אוטומטית בפריט; "לטיפול" + התראה אחת למנהלים. בלי מייל ללקוחה
-async function humReq(db, mref, t, now) {
+// "אני רוצה נציג אנושי" (D8): hu – מאותו רגע שום שליחה או הדפסה אוטומטית בפריט; "לטיפול" + התראה אחת למנהלים.
+// בעל העסק: פעם אחת בלבד (נעילה hk, נתפסת לפני השליחה) – "העברנו לנציג" ללקוחה; אחריה שום מייל אוטומטי. לא אם כבר נשלח "העברנו לנציג" מזרימת התיקונים (pv.hm)
+async function humReq(db, mref, t, now, cfg) {
+  let snd = null;
   const first = await db.runTransaction(async (tx) => {
     const s = await tx.get(mref);
     if (!s.exists) return null;
-    tx.update(mref, { hu: true, td: { why: 'human', at: now, txt: String(t.txt || '').slice(0, 300) } });
+    const hk = !s.get('hk') && !(s.get('pv') && s.get('pv').hm) && !!cfg && cfg.on;
+    snd = hk ? s.data() : null;
+    tx.update(mref, Object.assign({ hu: true, td: { why: 'human', at: now, txt: String(t.txt || '').slice(0, 300) } }, hk ? { hk: { st: 'sending', at: now } } : {}));
     return s.get('hu') !== true;
   });
   await db.collection('sec_log').doc().set(elog('edbmHu', { tgt: mref.id }));
+  if (snd) {
+    const r = await thrSend(db, snd, EM.humAckText(cfg), null, true, now, mref, { hu: true, cfg });
+    await mref.update({ hk: r.sent ? { st: 'sent', at: now } : { st: 'err', why: r.no, at: now } });
+  }
   if (first) {
     const d = (await mref.get()).data() || {};
     await WA().notifyMgrs(db, 'edbm|' + mref.id + '|hu', 'דף אכיל מהמייל – הלקוחה ביקשה נציג', 'הלקוחה ' + String(d.from || '').slice(0, 100) + ' ביקשה נציג אנושי: "' + String(t.txt || '').slice(0, 200) + '". גיטי הפסיקה לענות לה. פתחו את "דף אכיל מהמייל" ← "לטיפול".', now).catch(() => 0);
@@ -798,48 +811,54 @@ async function humReq(db, mref, t, now) {
 }
 // תשובה בשרשור כשגיטי פעילה. 'none' – ממשיכים בזרימה הקיימת (שאלה על מידה / טיוטה לאישור)
 async function gitiReply(db, mref, d, x, t, same, cfg, o, now) {
-  const ok = same && !t.bot;
-  if (ok && FX.wantsHuman(t.full, EM.sigOf(cfg))) return humReq(db, mref, t, now);
+  const ok = same && !t.bot, own = FX.custText(t.full, cfg); // תיקון בודק: רק מה שהלקוחה כתבה (בלי ציטוט Outlook ובלי הנוסחים שלנו)
+  if (ok && FX.wantsHuman(own, EM.sigOf(cfg))) return humReq(db, mref, t, now, cfg);
   if (d.hu === true) { // ביקשה נציג – גיטי לא עונה ולא מדפיסה; רק רישום והתראה
     await mref.update({ 'td.ans': t.txt || '', 'td.ansAt': now });
     await note(db, mref.id, 'hu' + now, 'הלקוחה שביקשה נציג כתבה שוב: "' + String(t.txt || '').slice(0, 200) + '". פתחו את "דף אכיל מהמייל" ← "לטיפול".', now);
     return 'hu';
   }
-  if (ok && EM.priceQ(t.full)) {
+  if (ok && EM.priceQ(own)) {
     if (!EM.priceCan(cfg)) return todo(db, mref, 'price', now, { txt: t.txt });
-    const s = await thrSend(db, d, EM.priceText(cfg), null, true, now, mref);
+    const s = await thrSend(db, d, EM.priceText(cfg), null, true, now, mref, { cfg });
     await db.collection('sec_log').doc().set(elog('edbmPrice', { tgt: mref.id, note: s.sent ? '' : s.no }));
     return s.sent ? 'price' : todo(db, mref, 'price', now, { txt: t.txt });
   }
   if (d.ask && d.ask.st === 'sent' && d.ask.k === 'print') { // "להדפיס?"
     if (!ok) { await mref.update({ 'ask.st': 'ans', 'ask.ans': t.txt, 'ask.ansAt': now, 'ask.why': 'from' }); return todo(db, mref, 'from', now, { txt: t.txt }); }
+    // בעל העסק: אישור + הוראות ("כן, בעיגול 20") – פענוח ההוראות, שאלה על מה שחסר (עד EM.ASK_ROUNDS) וטיוטה לאישור; לא מדפיסים ישר
+    if (!t.long && EM.yesMore(own, x.name || '')) {
+      let np = null;
+      try { np = await askAi(db, d, own, o, EM.ASK2_SYS); } catch (e) { logger.warn('edb-mail: print-ask answer failed', { reason: why(e) }); }
+      return askMore(db, mref, d, t.txt, np, cfg, o, now);
+    }
     await mref.update({ 'ask.st': 'ans', 'ask.ans': t.txt, 'ask.ansAt': now });
-    if (!t.long && EM.yesPrint(t.full, x.name || '')) return 'ask-' + await directGo(db, mref, null, o, now, 'auto');
+    if (!t.long && EM.yesPrint(own, x.name || '')) return 'ask-' + await directGo(db, mref, null, o, now, 'auto', cfg);
     return todo(db, mref, 'no', now, { txt: t.txt });
   }
   if ((d.ask && d.ask.st === 'sent' && d.plan) || (d.pv && PV_WAIT.includes(d.pv.st))) return 'none';
   if (!ok) return 'none';
-  if (EM.okReply(t.full, x.name || '') === 'ok') { await mref.update({ 'rp.cust': t.txt, 'rp.custAt': now }); return 'thanks'; } // תודה / אישור בלבד – בלי "לטיפול"
+  if (EM.okReply(own, x.name || '') === 'ok') { await mref.update({ 'rp.cust': t.txt, 'rp.custAt': now }); return 'thanks'; } // תודה / אישור בלבד – בלי "לטיפול"
   return todo(db, mref, 'q', now, { txt: t.txt }); // שאלה כללית / כל דבר אחר – "לטיפול" (הידע – חלק ב')
 }
 // "הודפס בהצלחה" (D5) – כשכל העבודות done (התחנה). פעם אחת (נעילה okm). לא אחרי בקשת נציג, אלא אם נציג הדפיס מהחלון (pv.src 'rep')
-async function okSend(db, mref, now) {
-  const cfg = await gCfg(db);
+async function okSend(db, mref, now, cfg0) {
+  const cfg = cfg0 || await gCfg(db);
   if (!cfg.on) return 'off';
   const m = await claim(db, mref, 'okm', (v, d) => !v && !!d.pv && ['printed', 'done'].includes(d.pv.st) && (d.hu !== true || d.pv.src === 'rep'), { st: 'sending', at: now });
   if (!m) return 'taken';
-  const r = await thrSend(db, m, EM.okText(cfg, now), null, true, now, mref, { hu: true });
+  const r = await thrSend(db, m, EM.okText(cfg, now), null, true, now, mref, { hu: true, cfg });
   await mref.update({ okm: r.sent ? { st: 'sent', at: now } : { st: 'err', why: r.no, at: now } });
   await db.collection('sec_log').doc().set(elog(r.sent ? 'edbmOk' : 'edbmOkNo', { tgt: mref.id, note: r.sent ? '' : r.no }));
   return r.sent ? 'ok' : 'ok-' + r.no;
 }
 // ההדפסה נכשלה (err / העבודה נמחקה): "יש עיכוב" (פעם אחת, נעילה erm; לא אחרי בקשת נציג) + "לטיפול"
-async function errSend(db, mref, now) {
-  const cfg = await gCfg(db);
+async function errSend(db, mref, now, cfg0) {
+  const cfg = cfg0 || await gCfg(db);
   if (!cfg.on) return 'off';
   const m = await claim(db, mref, 'erm', (v) => !v, { st: 'sending', at: now });
   if (!m) return 'taken';
-  const r = m.hu === true ? { no: 'hu' } : await thrSend(db, m, EM.delayText(cfg), null, true, now, mref);
+  const r = m.hu === true ? { no: 'hu' } : await thrSend(db, m, EM.delayText(cfg), null, true, now, mref, { cfg });
   await mref.update({ erm: r.sent ? { st: 'sent', at: now } : { st: 'err', why: r.no, at: now } });
   await todo(db, mref, 'perr', now);
   return r.sent ? 'err-sent' : 'err-' + r.no;
@@ -852,17 +871,17 @@ async function jobsOf(db, pv) {
 }
 async function jobUpd(jid, now) {
   if (!ALB_RE.test(String(jid || ''))) return 'bad';
-  const db = T.tdb();
-  if (!(await gCfg(db)).on) return 'off';
+  const db = T.tdb(), cfg = await gCfg(db);
+  if (!cfg.on) return 'off';
   const q = await db.collection('edbm').where('pv.jobs', 'array-contains', jid).limit(1).get(), d = q.docs[0];
   if (!d) return 'none';
   const pv = d.get('pv') || {};
   if (pv.st !== 'printed') return 'state';
   const st = await jobsOf(db, pv);
-  if (st.length && st.every((v) => v === 'done')) return okSend(db, d.ref, now);
+  if (st.length && st.every((v) => v === 'done')) return okSend(db, d.ref, now, cfg);
   if (st.some((v) => v === 'err' || v === 'gone')) {
     if (!(await claim(db, d.ref, 'pv', (p) => !!p && p.st === 'printed', (p) => Object.assign({}, p, { st: 'perr', why: 'print' })))) return 'state';
-    return errSend(db, d.ref, now);
+    return errSend(db, d.ref, now, cfg);
   }
   return 'wait';
 }
@@ -997,7 +1016,7 @@ const fixLog = (mid, act, note2) => elog(act, { tgt: mid, note: String(note2 || 
 async function humOut(db, mref, m, cur, wy, t, now, st) {
   const up = Object.assign({}, cur, { st: st || 'hum', why: String(wy).slice(0, 20), at: now, ans: t.txt, ansAt: now });
   delete up.fx0;
-  if (!cur.hm) { const r = await thrSend(db, m, FX.humText(EM.sigOf(await gCfg(db))), null, true, now, mref); if (r.sent) Object.assign(up, { hm: true, mid: r.mid, mids: (Array.isArray(cur.mids) ? cur.mids : []).concat([r.mid]).slice(-10) }); }
+  if (!cur.hm) { const cfg = await gCfg(db), r = await thrSend(db, m, FX.humText(EM.sigOf(cfg)), null, true, now, mref, { cfg }); if (r.sent) Object.assign(up, { hm: true, mid: r.mid, mids: (Array.isArray(cur.mids) ? cur.mids : []).concat([r.mid]).slice(-10) }); }
   await mref.update({ pv: up });
   await db.collection('sec_log').doc().set(fixLog(mref.id, 'edbmHum', wy));
   await note(db, mref.id, 'hum' + now, 'הלקוחה ענתה על טיוטת הדף האכיל והבקשה הועברה אליכם (' + (FIX_WHY[wy] || FIX_WHY[String(wy).split(':')[0]] || 'לבדוק') + '): "' + (t.txt || '').slice(0, 200) + '". פתחו את "דף אכיל מהמייל".', now);
@@ -1024,7 +1043,7 @@ async function fixGo(db, mref, d, x, t, o) {
   const ftOf = (p) => (Array.isArray(p.ft) ? p.ft : []).filter((v) => Number.isFinite(v) && now - v < 864e5);
   const m = await claim(db, mref, 'pv', (p, dd) => dd.st === 'new' && !!p && ['sent', 'img'].includes(p.st) && p.n === pv.n && p.mid === pv.mid, (p) => Object.assign({}, p, { st: 'fix', at: now, fx0: p.st, ft: ftOf(p).concat([now]).slice(-FIX_DAY) }));
   if (!m) return 'fix-busy';
-  const cur = Object.assign({}, m.pv), ft = ftOf(cur), bucket = bucketOf(o.bucket), sig = EM.sigOf(await gCfg(db));
+  const cfg = await gCfg(db), cur = Object.assign({}, m.pv), ft = ftOf(cur), bucket = bucketOf(o.bucket), sig = EM.sigOf(cfg);
   delete cur.fx0;
   cur.st = pv.st; cur.ft = ft.concat([now]).slice(-FIX_DAY);
   if (FX.wantsHuman(t.full, sig)) return humOut(db, mref, m, cur, 'human', t, now);
@@ -1046,7 +1065,7 @@ async function fixGo(db, mref, d, x, t, o) {
   const P = FX.parseOps(r && r.text, { nd: spec.ds.length, natt: atts.length });
   if (P.intent === 'needImg' && m.pv.st === 'img') return humOut(db, mref, m, cur, 'img2', t, now); // בקשת תמונה שנייה ברצף, עדיין בלי קובץ – לנציג
   if (P.intent === 'needImg') {
-    const s2 = await thrSend(db, m, FX.imgText(sig), null, true, now, mref);
+    const s2 = await thrSend(db, m, FX.imgText(sig), null, true, now, mref, { cfg });
     if (!s2.sent) return humOut(db, mref, m, cur, 'img', t, now);
     await mref.update({ pv: Object.assign({}, cur, { st: 'img', at: now, ans: t.txt, ansAt: now, mid: s2.mid, mids: (Array.isArray(cur.mids) ? cur.mids : []).concat([s2.mid]).slice(-10) }) });
     await db.collection('sec_log').doc().set(fixLog(mref.id, 'edbmImg', ''));
@@ -1084,7 +1103,7 @@ async function fixGo(db, mref, d, x, t, o) {
     return 'fixd';
   }
   if (!ours((await mref.get()).get('pv'))) return lost(); // לפני השליחה ללקוחה
-  const s3 = await thrSend(db, m, FX.fixText(pg.jpg.length, chg, ft.length + 1, sig), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), true, now, mref);
+  const s3 = await thrSend(db, m, FX.fixText(pg.jpg.length, chg, ft.length + 1, sig), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), true, now, mref, { cfg });
   if (!s3.sent) {
     await albDel(db, bucket, pg.alb);
     await mref.update({ pv: Object.assign({}, cur, kp, { st: cur.st, why: s3.no, at: now }) });
@@ -1233,11 +1252,11 @@ async function cfgOp(input, who) {
 // op 'print' { mid } – הצוות מאשר במקום הלקוחה: דפי הטיוטה שבאלבום, ואם אין – דף A4 מלא לכל תמונה. נרשם ביומן;
 // op 'resume' { mid } – מנהל: מחזיר את הפריט לגיטי (מבטל "נציג אנושי" ו"לטיפול")
 const REP_MAX = 2000, REP_CTRL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f‪-‮⁦-⁩]/g;
-const PR_ERR = { pdf: 'יש כאן PDF או תמונה בלי מידות – פתחו להדפסה מהמסך', nostation: 'אין תחנת הדפסה פעילה', busy: 'הפריט כבר נשלח להדפסה', render: 'הכנת הדף נכשלה', lost: 'הפריט השתנה באמצע – נסו שוב', state: 'הטיוטה השתנתה – נסו שוב' };
+const PR_ERR = { pdf: 'יש כאן PDF או תמונה בלי מידות – פתחו להדפסה מהמסך', nostation: 'אין תחנת הדפסה פעילה', busy: 'הפריט כבר נשלח להדפסה', render: 'הכנת הדף נכשלה', lost: 'הפריט השתנה באמצע – נסו שוב', state: 'הטיוטה השתנתה – נסו שוב', stale: 'הטיוטה שונתה – פתחו ושלחו מהעורך' };
 async function todoOp(op, input, who, db, mref, s, now) {
   if (op === 'resume') {
     if (who.role !== 'manager') throw new HttpsError('permission-denied', 'רק מנהל יכול להחזיר את הפריט לגיטי', { reason: 'no-perm' });
-    await mref.update({ hu: FieldValue.delete(), td: FieldValue.delete() });
+    await mref.update({ hu: FieldValue.delete(), td: FieldValue.delete(), gn: FieldValue.delete() }); // תיקון בודק: גם מונה ההודעות האוטומטיות מתאפס
     await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'mgr', 'edbmResume', { tgt: mref.id }), { ch: 'mail' }));
     return { ok: true };
   }
@@ -1256,6 +1275,7 @@ async function todoOp(op, input, who, db, mref, s, now) {
   if (!(await db.doc('edbs/main').get()).exists) throw new HttpsError('failed-precondition', PR_ERR.nostation, { reason: 'nostation' });
   const pv = s.get('pv') || {}, alb = (Array.isArray(pv.alb) ? pv.alb : []).filter((a) => typeof a === 'string' && ALB_RE.test(a)).slice(0, PV_MAX);
   if (['printed', 'done', 'sending', 'fix'].includes(pv.st)) throw new HttpsError('failed-precondition', PR_ERR.busy, { reason: 'busy' });
+  if (pv.st === 'stale') throw new HttpsError('failed-precondition', PR_ERR.stale, { reason: 'stale' }); // תיקון בודק: הדפים באלבום כבר לא הגרסה העדכנית
   if (alb.length) {
     const ids = await db.runTransaction(async (tx) => {
       const s2 = await tx.get(mref), p = s2.exists ? s2.get('pv') || {} : {};

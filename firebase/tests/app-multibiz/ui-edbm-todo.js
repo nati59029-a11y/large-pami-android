@@ -23,7 +23,7 @@ const B = { m: {
   [id('3')]: { from: 'eli@cust.example', subj: 'יום הולדת', txt: '10 עיגולים', at: T0 - 180000, st: 'new', ua: false, ai: 'ok', files: IMG(id('3')), pv: { st: 'sent', n: 1, alb: ['BBBBBBBBBB'], rv: 1 } },
   [id('4')]: { from: 'noa@cust.example', subj: '', txt: '', at: T0 - 240000, st: 'new', ua: false, ai: 'ok', files: IMG(id('4')), ask: { st: 'sent', k: 'print', r: 1, text: 'להדפיס?' } },
   [id('5')]: { from: 'noa@cust.example', subj: 'בר מצווה', txt: 'להדפיס', at: T0 - 300000, st: 'new', ua: false, ai: 'ok', files: IMG(id('5')), pv: { st: 'done', src: 'direct', n: 0, alb: [] }, okm: { st: 'sent' } },
-  [id('6')]: { from: 'avi@cust.example', subj: 'חתונה', txt: 'להדפיס', at: T0 - 360000, st: 'new', ua: false, ai: 'ok', files: IMG(id('6')), pv: { st: 'perr', why: 'print', n: 0, alb: ['CCCCCCCCCC'] } },
+  [id('6')]: { from: 'avi@cust.example', subj: 'חתונה', txt: 'להדפיס', at: T0 - 360000, st: 'new', ua: true, ai: 'ok', files: IMG(id('6')), pv: { st: 'perr', why: 'print', n: 0, alb: ['CCCCCCCCCC'] } },
 }, calls: [], cfg: { on: false, sig: 'גיטי – המזכירה (AI)', pick: "מחכים לכם בלארג' פעמי, יהודה הנשיא 2", hrs: { 0: '10:00-22:00', 1: '10:00-22:00', 2: '10:00-22:00', 3: '10:00-22:00', 4: '10:00-22:00', 5: '09:00-13:30', 6: '' }, pq: true, price: 24.9 } };
 async function routes(page) {
   const dm = (k) => ({ name: pfx + 'edbm/' + k, fields: Object.fromEntries(Object.entries(B.m[k]).map(([a, v]) => [a, enc(v)])), updateTime: 'u', createTime: 'c' });
@@ -84,12 +84,18 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   // 2. מענה
   await click(pm, `#edbmT [data-a=edbmRep][data-v="${id('2')}"]`); await H.settle(pm, 200);
   check('2 "מענה" – תיבת טקסט, ונשלח רק לכתובת המקורית', /רק לכתובת: dana@cust\.example/.test(await txt(pm, '#dlg')) && !!(await pm.$('#edbmRepT')));
+  check('2 שולח מאומת – בלי אזהרה בחלון המענה', !/Gmail לא אישר/.test(await txt(pm, '#dlg')));
   await pm.fill('#edbmRepT', 'אנחנו פתוחים עד 22:00. מחכים לך!');
   await click(pm, '[data-a=edbmRep2]');
   await until(() => B.calls.some((c) => c.d.op === 'rep'), 5000);
   const cr = B.calls.find((c) => c.d.op === 'rep');
   check('2 op rep עם המזהה והטקסט', cr && cr.n === 'secEdbmPv' && cr.d.mid === id('2') && cr.d.text === 'אנחנו פתוחים עד 22:00. מחכים לך!', cr);
   await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 5000);
+  // תיקון בודק: שולח לא מאומת (ua) – אזהרה בחלון המענה
+  await click(pm, `#edbmT [data-a=edbmRep][data-v="${id('6')}"]`); await H.settle(pm, 200);
+  check('2 שולח לא מאומת – אזהרה בחלון המענה', /Gmail לא אישר.*אל תשלחו פרטים אישיים/.test(await txt(pm, '#dlg')));
+  await shot(pm, '10-2-reply-ua.png');
+  await click(pm, '#dlg [data-a=edbmTodo]'); await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 5000);
   // הדפסה במקום הלקוחה
   await click(pm, `#edbmT [data-a=edbmPr][data-v="${id('3')}"]`); await H.settle(pm, 200);
   check('2 "הדפסה" מבקש אישור (דף הטיוטה, נרשם ביומן)', /להדפיס במקום הלקוחה\?/.test(await txt(pm, '#dlg')) && /נרשמת ביומן/.test(await txt(pm, '#dlg')));
@@ -114,6 +120,7 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   await click(pm, '[data-a=edbmCfg2]'); await until(() => B.calls.some((c) => c.d.op === 'cfg' && c.d.cfg), 5000);
   const cs = B.calls.find((c) => c.d.op === 'cfg' && c.d.cfg);
   check('3 נשמר: שישי 09:00-14:00, המתג דלוק, המחיר מספר, שבת ריק', cs && cs.d.cfg.hrs[5] === '09:00-14:00' && cs.d.cfg.on === true && cs.d.cfg.price === 24.9 && cs.d.cfg.hrs[6] === '' && cs.d.cfg.hrs[0] === '10:00-22:00', cs && cs.d);
+  check('3 תקרת דפים יומית לעסק (pday): ריק = ללא הגבלה (null) – ברירת המחדל', cs && cs.d.cfg.pday === null && !(await pm.evaluate(() => document.getElementById('gcPday')?.value || '')), cs && cs.d);
   // 4. עובדים
   const Sw = await open('w'), pw = Sw.page;
   await pw.evaluate(() => go('edb')); await H.settle(pw, 600);

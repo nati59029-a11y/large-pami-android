@@ -24,7 +24,7 @@ describe('שלב ד\' – הגדרות לעסק (edbc/_cfg) ומתג ראשי', 
     assert.equal(a.on, false); assert.equal(b.on, false);
     assert.equal(a.sig, 'גיטי – המזכירה (AI)'); assert.match(a.pick, /יהודה הנשיא 2/); assert.equal(a.pq, true); assert.equal(a.price, 24.9);
     assert.deepEqual(a.hrs, { 0: '10:00-22:00', 1: '10:00-22:00', 2: '10:00-22:00', 3: '10:00-22:00', 4: '10:00-22:00', 5: '09:00-13:30', 6: '' });
-    assert.deepEqual(b, { on: false, sig: '', pick: '', hrs: { 0: '', 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' }, pq: false, price: null });
+    assert.deepEqual(b, { on: false, sig: '', pick: '', hrs: { 0: '', 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' }, pq: false, price: null, pday: null });
   });
   it('שדה שנשמר (גם ריק) גובר על ברירת המחדל; ערכים לא תקינים נופלים', () => {
     const c = EM.cfgOf({ on: true, sig: '', pick: 'בואו לאסוף', hrs: { 0: '08:00-12:00', 1: '25:00-26:00', 2: '12:00-10:00' }, pq: false, price: 'abc' }, true);
@@ -34,7 +34,11 @@ describe('שלב ד\' – הגדרות לעסק (edbc/_cfg) ומתג ראשי', 
   });
   it('cfgIn – בדיקה קפדנית של הקלט מהאפליקציה', () => {
     const ok = { on: true, sig: ' גיטי\n ', pick: 'איסוף <b>', hrs: { 0: '10:00-22:00', 6: '' }, pq: true, price: '24.9' };
-    assert.deepEqual(EM.cfgIn(ok), { on: true, sig: 'גיטי', pick: 'איסוף b', hrs: { 0: '10:00-22:00', 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' }, pq: true, price: 24.9 });
+    assert.deepEqual(EM.cfgIn(ok), { on: true, sig: 'גיטי', pick: 'איסוף b', hrs: { 0: '10:00-22:00', 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' }, pq: true, price: 24.9, pday: null });
+    // תקרה יומית לעסק להדפסה ישירה (pday) – בעל העסק: ברירת מחדל ללא הגבלה (null / ריק), 0–500
+    assert.equal(EM.cfgIn(Object.assign({}, ok, { pday: 7 })).pday, 7); assert.equal(EM.cfgIn(Object.assign({}, ok, { pday: 501 })), null); assert.equal(EM.cfgIn(Object.assign({}, ok, { pday: 2.5 })), null);
+    assert.equal(EM.cfgOf({ pday: 3 }, false).pday, 3); assert.equal(EM.cfgOf({ pday: -1 }, true).pday, null); assert.equal(EM.cfgOf({}, true).pday, null);
+    assert.equal(EM.cfgIn(Object.assign({}, ok, { pday: '' })).pday, null); assert.equal(EM.cfgIn(Object.assign({}, ok, { pday: null })).pday, null); assert.equal(EM.cfgIn(Object.assign({}, ok, { pday: '12' })).pday, 12); assert.equal(EM.cfgIn(Object.assign({}, ok, { pday: 'x' })), null);
     assert.equal(EM.cfgIn(Object.assign({}, ok, { x: 1 })), null, 'שדה זר');
     assert.equal(EM.cfgIn(Object.assign({}, ok, { on: 1 })), null);
     assert.equal(EM.cfgIn(Object.assign({}, ok, { hrs: { 0: '22:00-10:00' } })), null, 'סגירה לפני פתיחה');
@@ -96,6 +100,10 @@ describe('שלב ד\' – הדפסה ישירה, "להדפיס?" ודף A4 מל�
   it('yesPrint: "כן" / "כן, להדפיס" / "תדפיסו בבקשה" – כן; "לא", שאלה, או פרט נוסף – לא', () => {
     for (const t of ['כן', 'כן, להדפיס', 'תדפיסו בבקשה', 'כן בבקשה תודה', 'מאשרת']) assert.equal(EM.yesPrint(t, ''), true, t);
     for (const t of ['לא', 'כן אבל עיגול', 'כן, 2 עותקים', 'להדפיס?', '']) assert.equal(EM.yesPrint(t, ''), false, t);
+    // תיקון בודק (המלצה, PRINT_YES_STRICT): "תודה" לבד – לא מדפיסים; נדרשת מילת אישור
+    assert.equal(EM.PRINT_YES_STRICT, true);
+    for (const t of ['תודה', 'תודה רבה', 'מושלם!', 'מעולה, תודה']) assert.equal(EM.yesPrint(t, ''), false, t);
+    for (const t of ['בסדר', 'סגור, תודה', 'אוקיי']) assert.equal(EM.yesPrint(t, ''), true, t);
   });
   it('fullFit: תמונה לרוחב – דף לרוחב (מסובבת), כל התמונה בתוך שטח ההדפסה, צלע אחת ממלאת; לאורך – בלי סיבוב', () => {
     const L = EM.fullFit(1200, 900), P = EM.fullFit(900, 1600);
@@ -125,6 +133,30 @@ describe('שלב ד\' – הדפסה ישירה, "להדפיס?" ודף A4 מל�
     // 1200×900 לרוחב → מסובבת: ממלאת את הרוחב (200 מ"מ), ובגובה 266.7 מ"מ ממורכזת – למעלה (y = 200px ≈ 8.5 מ"מ) לבן, בצד (x = 200px) אדום
     assert.deepEqual(px(200, info.height / 2 | 0).map((v) => v > 200), [true, false, false], 'ממלאת את הרוחב');
     assert.deepEqual(px(info.width / 2 | 0, 200), [255, 255, 255], 'לבן מעל התמונה');
+  });
+});
+
+describe('שלב ד\' – תיקוני בודק האבטחה', () => {
+  it('prKey: בלי +תג, וב-Gmail בלי נקודות (googlemail = gmail); בדומיין אחר הנקודות נשארות; normTo לא השתנה', () => {
+    assert.equal(EM.prKey('Dana+cake@gmail.com'), EM.prKey('d.a.n.a@googlemail.com'));
+    assert.equal(EM.prKey('dana+1@cust.example'), EM.prKey('dana@cust.example'));
+    assert.notEqual(EM.prKey('d.ana@cust.example'), EM.prKey('dana@cust.example'));
+    assert.notEqual(EM.prKey('dana@gmail.com'), EM.prKey('eli@gmail.com'));
+    assert.equal(EM.normTo('Dana+cake@gmail.com'), 'dana+cake@gmail.com');
+  });
+  it('custText: חותך בציטוט בסגנון Outlook ומסנן את הנוסחים הקבועים שלנו והחתימה – ציטוט לא מעביר לנציג, לא "שאלת מחיר" ולא "כן"', () => {
+    const sig = EM.sigOf(LP);
+    const q = 'תודה\n\nFrom: office@shop.example\nSent: Monday\nאני רוצה נציג אנושי\nכמה עולה?';
+    assert.equal(FX.custText(q, LP), 'תודה');
+    assert.equal(FX.wantsHuman(FX.custText(q, LP), sig), false);
+    assert.equal(FX.custText('מעולה\nמאת: העסק\nכן', LP), 'מעולה');
+    assert.equal(FX.custText('אוקי\nOn Mon, Dec 7, 2026 Shop wrote:\n> x', LP), 'אוקי');
+    assert.equal(FX.custText('נשלח לכם עוד קובץ\nב-7 בדצמ׳ 2026 העסק כתב:\nכן', LP), 'נשלח לכם עוד קובץ', 'רק "נשלח:" עם נקודתיים הוא כותרת');
+    // הנוסחים שלנו בלי סימן ציטוט (Outlook / העתקה)
+    const own = 'תודה\n' + EM.printAskText(LP) + '\n' + EM.priceText(LP) + '\n' + EM.ackText(LP, false) + '\n' + EM.delayText(LP) + '\n' + FX.humText(sig);
+    const c = FX.custText(own, LP);
+    assert.equal(EM.priceQ(c), false); assert.equal(FX.wantsHuman(c, sig), false); assert.equal(EM.yesPrint(c, ''), false);
+    assert.equal(FX.custText('אני רוצה נציג אנושי\n' + sig, LP), 'אני רוצה נציג אנושי');
   });
 });
 

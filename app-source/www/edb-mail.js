@@ -147,7 +147,7 @@ function gst(x){const a=x.ask,v=x.pv,W=(t,why)=>({t,c:'#e0483e',w:true,why:why||
 const all=()=>M.L.concat(M.A);
 const nTodo=()=>ok()?all().filter(x=>gst(x).w).length:0;
 function gitiBar(){const k=nTodo();return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px"><button class="btn${k?'':' g'} s" data-a="edbmTodo" style="min-height:44px;flex:1">לטיפול${k?' ('+k+')':''}</button>${mgr()?'<button class="btn g s" data-a="edbmCfg" style="min-height:44px">הגדרות גיטי</button>':''}</div>`}
-function todoRow(x){const g=gst(x),last=x.td&&(x.td.ans||x.td.txt)||x.pv&&x.pv.ans||x.ask&&x.ask.ans||'',canP=!(x.pv&&['printed','done','sending','fix'].includes(x.pv.st))&&(x.pv&&x.pv.np||x.files.length&&x.files.every(f=>f.type!=='application/pdf'));
+function todoRow(x){const g=gst(x),last=x.td&&(x.td.ans||x.td.txt)||x.pv&&x.pv.ans||x.ask&&x.ask.ans||'',canP=!(x.pv&&['printed','done','sending','fix','stale'].includes(x.pv.st))&&(x.pv&&x.pv.np||x.files.length&&x.files.every(f=>f.type!=='application/pdf'));
  return `<div class="card" style="margin-bottom:8px;padding:10px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="padding:2px 10px;border-radius:12px;border:2px solid ${g.c};color:${g.c}">${esc(g.t)}</b><span class="note">${esc(ago(x.at))}</span>${x.subj?`<span style="overflow-wrap:anywhere">${esc(x.subj)}</span>`:''}</div>
 ${g.why?`<div style="margin-top:4px;font-weight:700;color:${g.c}">${esc(g.why)}</div>`:''}${last?`<div dir="auto" class="note" style="margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere">"${esc(last)}"</div>`:''}${x.rp&&x.rp.txt?`<div class="note" style="margin-top:4px">ענינו: "${esc(x.rp.txt.slice(0,120))}"</div>`:''}
 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn s" data-a="edbmRep" data-v="${esc(x.id)}" style="min-height:44px;flex:1">מענה</button><button class="btn g s" data-a="edbmFix" data-v="${esc(x.id)}" style="min-height:44px;flex:1">תיקון</button>${canP?`<button class="btn g s" data-a="edbmPr" data-v="${esc(x.id)}" style="min-height:44px;flex:1">הדפסה</button>`:''}${mgr()&&(x.hu||x.td)?`<button class="btn g s" data-a="edbmRes" data-v="${esc(x.id)}" style="min-height:44px;flex:1">החזר לגיטי</button>`:''}</div></div>`}
@@ -158,7 +158,7 @@ function todo(){if(!ok())return;const L=all(),wait=L.filter(x=>gst(x).w),by=new 
 <h4 style="margin:14px 0 4px">כל הלקוחות</h4>${grp||'<p class="note">אין פריטים פתוחים.</p>'}</div></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn g w" data-a="edbmList">חזרה</button><button class="btn g w" data-a="closeDlg">סגירה</button></div>`)}
 ACT.edbmTodo=async()=>{if(!ok())return;try{await load()}catch(e){}todo()};
 ACT.edbmRep=el=>{const x=item(el&&el.dataset.v);if(!x)return;
- dlg(`<h3>מענה ללקוחה</h3><p class="note">התשובה תישלח בשרשור של המייל, רק לכתובת: <b dir="ltr">${esc(x.from)}</b></p><textarea id="edbmRepT" dir="auto" maxlength="2000" rows="6" style="width:100%;box-sizing:border-box;font:inherit"></textarea><div style="display:flex;gap:8px;margin-top:8px"><button class="btn w" data-a="edbmRep2" data-v="${esc(x.id)}">שליחה</button><button class="btn g w" data-a="edbmTodo">ביטול</button></div>`)};
+ dlg(`<h3>מענה ללקוחה</h3><p class="note">התשובה תישלח בשרשור של המייל, רק לכתובת: <b dir="ltr">${esc(x.from)}</b></p>${x.ua?'<div class="edWarn" style="margin:0 0 8px">⚠ Gmail לא אישר שהמייל באמת נשלח מהכתובת הזו – אל תשלחו פרטים אישיים או קישורים לפני שבדקתם מול הלקוחה</div>':''}<textarea id="edbmRepT" dir="auto" maxlength="2000" rows="6" style="width:100%;box-sizing:border-box;font:inherit"></textarea><div style="display:flex;gap:8px;margin-top:8px"><button class="btn w" data-a="edbmRep2" data-v="${esc(x.id)}">שליחה</button><button class="btn g w" data-a="edbmTodo">ביטול</button></div>`)};
 ACT.edbmRep2=async el=>{const id=el&&el.dataset.v,t=(document.getElementById('edbmRepT')||{}).value||'';if(!t.trim()){toast('כתבו תשובה');return}if(el)el.disabled=true;
  try{await fnCall('secEdbmPv',{op:'rep',mid:id,text:t.slice(0,2000)});toast('התשובה נשלחה')}catch(e){if(el)el.disabled=false;toast('לא נשלח: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e));return}
  await ACT.edbmTodo()};
@@ -183,12 +183,13 @@ ACT.edbmCfg=async()=>{if(!mgr())return;dlg('<h3>הגדרות גיטי</h3><p cla
 <div class="note" style="margin-top:8px">שעות פתיחה (ריק – סגור, בלי שורת איסוף באותו יום)</div>
 ${DAYS.map((n,d)=>`<div style="margin:6px 0 0"><b style="font-size:.9rem">${n}</b><div style="display:flex;gap:6px;align-items:center">${ti('gcO'+d,h(d)[0])}<span>עד</span>${ti('gcC'+d,h(d)[1])}</div></div>`).join('')}
 <label style="display:flex;gap:8px;align-items:center;min-height:44px;margin-top:6px"><input type="checkbox" id="gcPq"${c.pq?' checked':''}> גיטי עונה על שאלות מחיר</label>
-<label class="note">מחיר דף אכיל A4 (₪)</label><input id="gcPrice" type="number" inputmode="decimal" min="0" step="0.1" value="${c.price!=null?esc(String(c.price)):''}" style="width:100%;box-sizing:border-box;min-height:40px;font:inherit"></div>
+<label class="note">מחיר דף אכיל A4 (₪)</label><input id="gcPrice" type="number" inputmode="decimal" min="0" step="0.1" value="${c.price!=null?esc(String(c.price)):''}" style="width:100%;box-sizing:border-box;min-height:40px;font:inherit">
+<label class="note">הדפסה ישירה – עד כמה דפים ביום לכל העסק (מעבר לזה – "לטיפול"; ריק = ללא הגבלה)</label><input id="gcPday" type="number" inputmode="numeric" min="0" max="500" step="1" placeholder="ללא הגבלה" value="${Number.isInteger(c.pday)?c.pday:''}" style="width:100%;box-sizing:border-box;min-height:40px;font:inherit"></div>
 <div style="display:flex;gap:8px;margin-top:8px"><button class="btn w" data-a="edbmCfg2">שמירה</button><button class="btn g w" data-a="edbmList">ביטול</button></div>`)};
 ACT.edbmCfg2=async el=>{if(!mgr())return;const V=id=>(document.getElementById(id)||{}).value||'',C=id=>!!(document.getElementById(id)||{}).checked,hrs={};
  for(let d=0;d<7;d++){const o=V('gcO'+d),c=V('gcC'+d);if(!o&&!c){hrs[d]='';continue}if(!o||!c||o>=c){toast('שעות לא תקינות ביום '+DAYS[d]);return}hrs[d]=o+'-'+c}
- const pr=V('gcPrice').trim();if(el)el.disabled=true;
- try{await fnCall('secEdbmPv',{op:'cfg',cfg:{on:C('gcOn'),sig:V('gcSig'),pick:V('gcPick'),hrs,pq:C('gcPq'),price:pr?Number(pr):null}});toast('ההגדרות נשמרו');list()}
+ const pr=V('gcPrice').trim(),pds=V('gcPday').trim(),pd=pds?Number(pds):null;if(pd!==null&&(!Number.isInteger(pd)||pd<0||pd>500)){toast('מספר הדפים ביום – 0 עד 500');return}if(el)el.disabled=true;
+ try{await fnCall('secEdbmPv',{op:'cfg',cfg:{on:C('gcOn'),sig:V('gcSig'),pick:V('gcPick'),hrs,pq:C('gcPq'),price:pr?Number(pr):null,pday:pd}});toast('ההגדרות נשמרו');list()}
  catch(e){if(el)el.disabled=false;toast('לא נשמר: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
 /* ---------- שלב ג' ---------- */
 // הסימון של העסק "שליחה לבד ללקוחות" (edbc/_auto – נקרא דרך EdbPrint.bizOf). כיבוי – מנהל; הדלקה – מנהל, או בשאלה אחרי שליחה
