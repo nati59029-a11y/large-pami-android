@@ -1,0 +1,46 @@
+name: Read Caspit robot diagnostics (read-only)
+# קריאה בלבד (8.12.2026, באישור בעל העסק): מצב הרובוט – ריצות אחרונות, שגיאות, עדכון אוטומטי. לא כותב ולא משנה כלום. יוסר אחרי הקריאה.
+on:
+  push:
+    branches: ["ccr-7a5d6b76-e1q3ab"]
+    paths: [".github/workflows/read-cx-diag.yml"]
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Read
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/rd" && cd "$RUNNER_TEMP/rd"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > sa.json
+          trap 'rm -f "$RUNNER_TEMP/rd/sa.json"' EXIT
+          npm init -y >/dev/null && npm i --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
+          cat > rd.js <<'JS'
+          const admin = require('firebase-admin');
+          admin.initializeApp({ credential: admin.credential.cert(require('./sa.json')) });
+          const db = admin.firestore();
+          const cut = (v, d = 0) => {
+            if (typeof v === 'string') return v.length > 300 ? v.slice(0, 300) + '…' : v;
+            if (Array.isArray(v)) return v.slice(0, 15).map((x) => cut(x, d + 1));
+            if (v && typeof v === 'object') { if (d > 5) return '{…}'; const o = {}; for (const [k, x] of Object.entries(v)) { if (/^(h|tok|token|key|secret|pw|pass|ua)$/i.test(k)) continue; o[k] = cut(x, d + 1); } return o; }
+            return v;
+          };
+          (async () => {
+            const pv = await db.collectionGroup('private').get();
+            for (const d of pv.docs.filter((x) => x.id === 'cxbot')) {
+              const x = d.data();
+              const pick = {};
+              for (const k of ['ver', 'at', 'last', 'upd', 'lr', 'lok', 'li', 'p30', 'tf', 'pok', 'bw', 'tp', 'req', 'ureq', 'pl']) if (x[k] !== undefined) pick[k] = x[k];
+              console.log('CXBOT', d.ref.path.split('/')[1].slice(0, 4) + '…', JSON.stringify(cut(pick)));
+            }
+            const runs = await db.collectionGroup('cxBotRun').orderBy('at', 'desc').limit(14).get();
+            for (const r of runs.docs) console.log('RUN', new Date(r.get('at')).toISOString(), JSON.stringify(cut(r.data())));
+          })().catch((e) => { console.error('שגיאה:', e.message); process.exit(1); });
+          JS
+          node rd.js
