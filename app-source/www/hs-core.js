@@ -52,7 +52,17 @@ function build(x, PM) {
   }
   const o = x.ord && typeof x.ord === 'object' ? x.ord : null;
   if (o && typeof o.id === 'string' && ID.test(o.id)) d.ord = { id: o.id, no: Number.isInteger(+o.no) ? +o.no : 0 };
+  const pr = prOf(x.pr); if (pr) d.pr = pr;
   return { ok: true, d };
+}
+// 6.12.2026: pr – המוצר מהמלאי שנבחר לפריט { id?, bc?, sku? } (רשות; רק בפריט שנבחר מהמלאי). מנורמל להשוואה עם שורת חשבונית
+const bcN = (v) => clean(v, 80).toLowerCase();
+const skuN = (v) => clean(v, 80).replace(/\s+/g, '').toLowerCase();
+function prOf(p) {
+  if (!p || typeof p !== 'object') return null;
+  const o = {}, id = clean(p.id, 80), bc = bcN(p.bc), sku = skuN(p.sku);
+  if (id) o.id = id; if (bc) o.bc = bc; if (sku) o.sku = sku;
+  return Object.keys(o).length ? o : null;
 }
 // היסטוריה: מוסיף רשומה ושומר רק את 30 האחרונות
 function hAdd(h, e) { const a = (Array.isArray(h) ? h : []).concat([e]); return a.slice(-MAXH); }
@@ -135,7 +145,7 @@ function picks(name, ctx, PM) {
   ctx = ctx || {};
   const P = [], Q = [];
   const cand = (A, nm, src, sups, s) => { const t = clean(nm, MAXN), k = keyOf(t, PM); if (!t || !k || A.some((c) => c.k === k)) return; A.push({ n: t, k, src, sups, s }); };
-  try { if (ctx.prod) PM.search(ctx.prod, n, { limit: PICK_MAX * 2, min: PICK_MIN }).forEach((h) => { const sp = h.p && typeof h.p.sup === 'string' ? clean(h.p.sup, 60) : ''; cand(P, h.p && h.p.name, 'prod', sp ? [{ name: sp }] : [], h.s); }); } catch (e) { /* */ }
+  try { if (ctx.prod) PM.search(ctx.prod, n, { limit: PICK_MAX * 2, min: PICK_MIN }).forEach((h) => { const sp = h.p && typeof h.p.sup === 'string' ? clean(h.p.sup, 60) : ''; cand(P, h.p && h.p.name, 'prod', sp ? [{ name: sp }] : [], h.s); const c = P[P.length - 1]; if (c && h.p && c.n === clean(h.p.name, MAXN) && !c.pr) { const pr = prOf({ id: h.p.id != null ? String(h.p.id) : '', bc: h.p.barcode, sku: h.p.sku }); if (pr) c.pr = pr; } }); } catch (e) { /* */ }
   try { if (ctx.prev) PM.search(ctx.prev, n, { limit: PICK_MAX * 2, min: PICK_MIN }).forEach((h) => cand(Q, h.p.name, 'prev', (h.p.sups || []).slice(0, MAXS), h.s)); } catch (e) { /* */ }
   const seen = new Set(), op = [], oq = [];
   const take = (c, to) => { if (seen.has(c.k) || op.length + oq.length >= PICK_MAX) return; seen.add(c.k); to.push(c); };
@@ -218,6 +228,11 @@ function fits(c, l) {
 }
 // c1 כלול ב-c2 (כל מילה ומספר של c1 נמצאים ב-c2)
 const sub = (c1, c2) => c1.w.every((a) => c2.w.some((b) => wEq(a, b))) && c1.n.every((a) => c2.n.some((b) => nEq(a, b)));
+// 6.12.2026 (החלטת בעל העסק): התאמה "בטוחה" – יורדת אוטומטית בלי לשאול. שורה בטוחה לפריט אם:
+//   (1) קוד זהה: הפריט נבחר מהמלאי (pr) ולשורה אותו מזהה מוצר (pid = pr.id), או אותו ברקוד (bc), או אותו קוד פריט (sku); או
+//   (2) שם מנורמל זהה בדיוק (keyOf של שם הפריט = keyOf של שם השורה, לא "כלול" ולא דומה) וגם ספק תואם – ספק החשבונית הוא ספק הפריט, או פריט כללי.
+//   פריט בטוח (sf) = כל השורות שהותאמו לו בטוחות. שורה שהקוד שלה תואם לפריט אחד בדיוק משויכת אליו גם כשהשם שונה. כל השאר – הצעה לאישור העובד.
+function codeEq(pr, l) { return !!pr && ((!!pr.id && !!l.pid && pr.id === l.pid) || (!!pr.bc && !!l.bc && pr.bc === l.bc) || (!!pr.sku && !!l.sku && pr.sku === l.sku)); }
 // opts.any (2.12.2026): גם פריטים של ספק אחר (הצעה בלבד – העובד מאשר); so בתוצאה = ספק החשבונית הוא ספק הפריט
 function matchInv(items, inv, PM, opts) {
   if (!PM || typeof PM.words !== 'function') return [];
@@ -226,8 +241,9 @@ function matchInv(items, inv, PM, opts) {
   const sid = typeof inv.supId === 'string' && ID.test(inv.supId) ? inv.supId : '';
   const sk = clean(inv.sup, 60) ? keyOf(clean(inv.sup, 60), PM) : '';
   const at = typeof inv.at === 'number' && isFinite(inv.at) ? inv.at : Date.now();
-  const lines = (Array.isArray(inv.lines) ? inv.lines : []).slice(0, 200).map((l) => Object.assign({ n: clean(l && l.n, 300), qty: l && typeof l.qty === 'number' && isFinite(l.qty) && l.qty > 0 ? l.qty : 0 }, toks(PM, l && l.n)))
-    .filter((l) => l.w.length);
+  const lines = (Array.isArray(inv.lines) ? inv.lines : []).slice(0, 200).map((l) => Object.assign({ nm: clean(l && l.n, 300), qty: l && typeof l.qty === 'number' && isFinite(l.qty) && l.qty > 0 ? l.qty : 0,
+    pid: clean(l && l.pid, 80), /* nm – שם השורה (n של toks הוא רשימת המספרים; לפני 6.12.2026 השם נדרס ו-ln הציג מספרים) */ bc: bcN(l && l.bc), sku: skuN(l && l.sku) }, toks(PM, l && l.n)))
+    .filter((l) => l.w.length || l.pid || l.bc || l.sku);
   if (!lines.length) return [];
   const supOk = (x) => x.gen || (Array.isArray(x.sups) && (sid ? x.sups.includes(sid) : !!sk && (Array.isArray(x.supN) ? x.supN : []).some((n) => clean(n) && keyOf(clean(n, 60), PM) === sk)));
   const hh = (x) => (Array.isArray(x.h) ? x.h : []).filter((e) => e && typeof e === 'object');
@@ -235,19 +251,23 @@ function matchInv(items, inv, PM, opts) {
   const back = (x) => hh(x).some((e) => ['undo', 'unp', 'res'].includes(e.k) && typeof e.t === 'number' && e.t >= at);
   const C = (Array.isArray(items) ? items : []).filter((x) => x && typeof x.id === 'string' && ID.test(x.id) && typeof x.n === 'string'
     && (done(x) || (x.st === 'open' && typeof x.t === 'number' && x.t <= at && !back(x) && ((opts && opts.any) || supOk(x)))))
-    .map((x) => Object.assign({ x, cl: done(x) }, toks(PM, x.n))).filter((c) => c.w.length);
+    .map((x) => Object.assign({ x, cl: done(x), pr: prOf(x.pr), k: keyOf(x.n, PM) }, toks(PM, x.n))).filter((c) => c.w.length || c.pr);
   if (!C.some((c) => !c.cl)) return [];
-  const got = new Map(); // id → { q, unk, ln }
+  const got = new Map(); // id → { q, unk, ln, sf }
+  const add = (c, l, safe) => { const g = got.get(c.x.id) || { q: 0, unk: 0, ln: [], sf: true }; if (l.qty) g.q += l.qty; else g.unk++; if (g.ln.length < 5) g.ln.push(l.nm); if (!safe) g.sf = false; got.set(c.x.id, g); };
   lines.forEach((l) => {
-    const T = C.filter((c) => inLine(c, l)); if (!T.length) return;
+    const K = C.filter((c) => codeEq(c.pr, l));
+    if (K.length === 1) { if (!K[0].cl) add(K[0], l, true); return; } // קוד זהה – השורה של הפריט הזה (פריט שכבר טופל בחשבונית "תופס" אותה)
+    if (K.length > 1 || !l.w.length) return; // קוד של כמה פריטים – לא מורידים
+    const T = C.filter((c) => c.w.length && inLine(c, l)); if (!T.length) return;
     const top = T.filter((c) => T.every((d) => sub(d, c))); // פריט שכל השאר כלולים בו
     if (top.length !== 1) return; // לא כלולים זה בזה, או זהים – לא מורידים אף אחד
     const c = top[0]; if (c.cl || !fits(c, l)) return;
-    const g = got.get(c.x.id) || { q: 0, unk: 0, ln: [] }; if (l.qty) g.q += l.qty; else g.unk++; if (g.ln.length < 5) g.ln.push(l.n); got.set(c.x.id, g);
+    add(c, l, !!c.k && c.k === keyOf(l.nm, PM) && !!supOk(c.x));
   });
   const out = [];
   C.forEach(({ x, cl }) => { const g = got.get(x.id); if (!g || cl) return;
-    const base = { id: x.id, it: x, got: r3(g.q), ln: g.ln, so: !!supOk(x) };
+    const base = { id: x.id, it: x, got: r3(g.q), ln: g.ln, so: !!supOk(x), sf: !!g.sf };
     if (!(typeof x.q === 'number' && x.q > 0)) { out.push(Object.assign(base, { k: 'inv' })); return; }
     if (!(g.q > 0)) return; // יש כמות נדרשת ואין כמות ידועה בחשבונית – לא מורידים
     const nq = r3(x.q - g.q);
@@ -257,8 +277,10 @@ function matchInv(items, inv, PM, opts) {
   return out;
 }
 // רשומת היסטוריה להורדה מחשבונית (החוזה בכללים): { k: 'inv'|'part', t, byN, u, pinv, inv, sup, q0?, q? }
-function invEntry(r, inv, t, byN, u) {
+// au: true – ירד אוטומטית (התאמה בטוחה, בלי אישור העובד). מי ומתי – byN/u/t כמו בכל רשומה
+function invEntry(r, inv, t, byN, u, au) {
   const e = { k: r.k, t, byN, u, pinv: String(inv && inv.id || ''), inv: clean(inv && inv.inv, 30), sup: clean(inv && inv.sup, 60) };
+  if (au) e.au = true;
   if (r.k === 'part') { e.q0 = r.q0; e.q = r.q; }
   return e;
 }
@@ -294,6 +316,6 @@ function orDiff(x) {
   return out;
 }
 
-const api = { ID, WHY, WHY_L, MAXN, MAXS, MAXH, build, hAdd, forSup, groups, xIndex, catIndex, suggest, prevIndex, picks, PICK_MIN, PICK_PREV, split, waText, custText, intl, phOk, nameId, keyOf, fmtQ, matchInv, invEntry, unpartQ, orOf, orDiff };
+const api = { ID, WHY, WHY_L, MAXN, MAXS, MAXH, build, hAdd, forSup, groups, xIndex, catIndex, suggest, prevIndex, picks, PICK_MIN, PICK_PREV, split, waText, custText, intl, phOk, nameId, keyOf, fmtQ, matchInv, codeEq, prOf, invEntry, unpartQ, orOf, orDiff };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.HsCore = api;
 })(typeof self !== 'undefined' ? self : this);

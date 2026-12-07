@@ -200,9 +200,19 @@ const promoShape = (v) => pNorm(v).replace(/\d/g, '9').replace(/[א-ת"']+/g, '�
 // וכל אפשרות – רק מילים מהרשימה הלבנה בלי ספרות; עם ספרה → צורה בלבד (9, א); אחרת '?'. כל רשימה אחרת – רק מספר האפשרויות
 const PROMO_OPT_LBL = /^(סוג|סוגי|אופן|שיטת)( ה?(מבצע|מבצעים|הנחה|ההנחה|הטבה|ההטבה|מחיר|חישוב))?$|^ימים( בשבוע)?$|^ימי ה?(מבצע|שבוע)$/;
 const promoOpt = (v) => { const t = pNorm(v); return !t ? '' : /[\d%₪]/.test(t) ? promoShape(t) : promoWords(t) ? t.slice(0, 40) : '?'; };
-// שדה מהטופס (promoForm ב-selectors.js) → רק צורה: תווית דרך הרשימה הלבנה, סוג, חובה, גלוי, יש ערך, תבנית תאריך; אפשרויות – לפי התנאים, אחרת רק המספר
-function promoField(f) {
-  const x = f || {}, o = { lbl: promoText(x.lbl), kind: String(x.kind || '?').slice(0, 20), req: !!x.req, vis: !!x.vis };
+// ---------- 0.1.29 (החלטת בעל העסק 6.12, "כמה שיותר פרטים"): טקסט גולמי מהטופס, בלי הרשימה הלבנה ----------
+// תוויות, כותרות, placeholder, עזרה, title, כפתורים, אפשרויות – עד 80 תווים, דרך הניקוי הכללי (scrub: רצף של 5 ספרות ומעלה → [n], טלפון, מייל, מפתח)
+const promoRaw = (v) => { const t = pNorm(v); return t ? scrub(t).slice(0, 80) : ''; };
+// רשימה שהתווית / ההקשר שלה מזכירים לקוח / חבר / מועדון / טלפון (וכל מילה של אנשים) – רק מספר האפשרויות. שמות מוצרים – מותר
+const PROMO_CUST = /לקוח|חבר|מועדון|טלפון|נייד/;
+const PROMO_NUMV = /^-?\d{1,6}([.,]\d{1,4})?$/;
+// שדה מהטופס (promoForm ב-selectors.js) → רק צורה: תווית דרך הרשימה הלבנה, סוג, חובה, גלוי, יש ערך, תבנית תאריך; אפשרויות – לפי התנאים, אחרת רק המספר.
+// 0.1.29: o.raw – טקסטים גולמיים (promoRaw) + הקשר (grp / near / help / title / ptxt), סדר (ord), name / id, min / max / step, ברירת מחדל מספרית (def – רק בהוספה).
+// o.edit (טופס העריכה): בלי def; כותרת קבוצה / כותרת קרובה – רק המילים המבניות שבתחילתה (promoHead), כי עלולה להכיל את שם המבצע. ערכים – אף פעם לא
+function promoField(f, opt) {
+  const x = f || {};
+  if (opt && opt.raw) return promoFieldRaw(x, !!opt.edit);
+  const o = { lbl: promoText(x.lbl), kind: String(x.kind || '?').slice(0, 20), req: !!x.req, vis: !!x.vis };
   // תיקון בודק 3: בתיבת סימון / רדיו "יש ערך" = מה שמסומן (ערך נוכחי) – לא יוצא
   if (typeof x.filled === 'boolean' && o.kind !== 'checkbox' && o.kind !== 'radio') o.filled = x.filled;
   for (const k of ['type', 'dp', 'group']) if (x[k]) o[k] = String(x[k]).replace(/\d{3,}/g, '{n}').slice(0, 30);
@@ -216,6 +226,39 @@ function promoField(f) {
   }
   return o;
 }
-const api = { MAX_BYTES, promoText, promoHead, promoShape, promoOpt, promoField, listSafe, hdrRaw, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape };
+function promoFieldRaw(x, edit) {
+  const R = promoRaw, H = (t) => (edit ? promoHead(t, true) : R(t));
+  const o = { lbl: R(String(x.lbl || '').replace(/\*/g, '')), kind: String(x.kind || '?').slice(0, 20), req: !!x.req, vis: !!x.vis };
+  if (typeof x.ord === 'number') o.ord = x.ord;
+  if (typeof x.filled === 'boolean' && o.kind !== 'checkbox' && o.kind !== 'radio') o.filled = x.filled;
+  for (const k of ['type', 'dp', 'group', 'name', 'id']) if (x[k]) o[k] = String(x[k]).replace(/\d{3,}/g, '{n}').slice(0, 40);
+  if (x.fmt && /^(dd|mm|yy|yyyy)([./-](dd|mm|yy|yyyy)){2}( HH:MM)?$/.test(String(x.fmt))) o.fmt = String(x.fmt);
+  for (const k of ['multi', 'search', 'async', 'opened', 'closed', 'ro', 'dis', 'inData']) if (x[k]) o[k] = true;
+  // תיקון בודק 0.1.29 (סבב 1, הערות): בעריכה – בלי title / עזרה, וכותרת קרובה רק אם היא כותרת (promoHead); עלולות להציג את הערך
+  for (const k of edit ? ['ph', 'ptxt'] : ['ph', 'help', 'title', 'ptxt']) if (x[k]) { const t = R(x[k]); if (t) o[k] = t; }
+  if (x.grp) { const t = H(x.grp); if (t) o.grp = t; }
+  if (x.near && (!edit || x.nearH)) { const t = x.nearH ? H(x.near) : R(x.near); if (t) o.near = t; }
+  for (const k of ['min', 'max', 'step']) if (x[k] != null && /^(-?\d{1,9}([.,]\d{1,6})?|any)$/.test(String(x[k]))) o[k] = String(x[k]);
+  if (!edit && x.def != null && PROMO_NUMV.test(String(x.def))) o.def = String(x.def);
+  if (typeof x.n === 'number') {
+    o.n = x.n;
+    const ctx = [x.lbl, x.ph, x.grp, x.near, x.title, x.help, x.ptxt].map(pNorm).join(' ');
+    if (Array.isArray(x.opts) && x.opts.length && !x.person && !PROMO_CUST.test(ctx) && !PROMO_PERSON.test(ctx)) o.opts = x.opts.slice(0, 40).map(R);
+    else if (Array.isArray(x.opts) && x.opts.length) o.optsHidden = 'person';
+  }
+  return o;
+}
+// כפתור בלי מילים, לשונית, מועמד לעריכה, רשימת המבצעים – טקסטים גולמיים (promoRaw), class בלי ספרות
+const promoIcon = (b) => { const x = b || {}, o = {}; for (const k of ['t', 'title', 'aria', 'col']) if (x[k]) o[k] = promoRaw(x[k]); for (const k of ['icon', 'cls', 'tag']) if (x[k]) o[k] = String(x[k]).replace(/\d/g, '').slice(0, 60); for (const k of ['sig', 'bad', 'kind', 'on']) if (x[k]) o[k] = typeof x[k] === 'boolean' ? true : String(x[k]).slice(0, 12); return o; };
+// בטופס העריכה: בלי class של מצב (active / checked / btn-primary מול btn-default / סמל מסומן) – המצב הנוכחי של המבצע
+const STATE_T = /^(active|checked|selected|on|off|disabled|focus|focused|hover|open|opened|in|show|collapsed|pressed|current|enabled|is-[\w-]+|has-[\w-]+|btn-(primary|default|secondary|success|info|warning|danger|light|dark|link|outline-[\w-]+)|fa-toggle-[\w-]+|fa-(check|check-square|check-square-o|check-circle|check-circle-o|square|square-o|circle|circle-o|dot-circle|dot-circle-o|times|times-circle|ban)|glyphicon-(check|unchecked|ok|remove|ok-circle|remove-circle))$/i;
+const promoIconEdit = (b) => { const o = promoIcon(b); for (const k of ['icon', 'cls']) if (o[k] != null) { const t = o[k].split(/\s+/).filter((w) => w && !STATE_T.test(w)).join(' '); if (t) o[k] = t; else delete o[k]; } delete o.on; return o; };
+function promoList(l) {
+  const x = l || {}, S0 = x.sum || {}, sum = {};
+  for (const k of ['first', 'last', 'total', 'page', 'pages']) if (typeof S0[k] === 'number') sum[k] = S0[k];
+  if (S0.txt) sum.txt = promoRaw(S0.txt);
+  return { cols: (x.cols || []).slice(0, 40).map(promoRaw), ag: !!x.ag, sum, filters: (x.filters || []).slice(0, 20).map((f) => ({ k: String((f && f.k) || '').slice(0, 4), t: promoRaw(f && f.t) })) };
+}
+const api = { MAX_BYTES, promoRaw, promoFieldRaw, promoIcon, promoIconEdit, promoList, PROMO_CUST, promoText, promoHead, promoShape, promoOpt, promoField, listSafe, hdrRaw, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSanitize = api;
 })(typeof self !== 'undefined' ? self : this);

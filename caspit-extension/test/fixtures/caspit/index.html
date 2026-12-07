@@ -170,6 +170,85 @@ function promos(app) {
     dl(new Blob([csv], { type: 'text/csv' }), 'promotions.csv');
   };
 }
+// 0.1.29 – המבנה של כספית האמיתית (דוח 0.1.28): #/advanced-promotions – רשימת ag-grid (עמוד של 3 שורות מתוך 5+, סיכום "1 עד 3 מתוך 5"),
+// בכל שורה בתא "פעולות": כפתור עריכה (button.btn-primary בתוך span.ag-cell-value, טקסט "עריכה" + עיפרון) וסמלי מחיקה / שכפול (title) – אסור.
+// agEd: '' (כמו למעלה) · 'amb' (שני כפתורים בלי סימן עריכה – לא לוחצים) · 'only' (כפתור btn-primary יחיד עם סמל בלי title – מ-0.1.29 סבב 2 לא נלחץ). agTabRow=1 – לחיצה על מתג סוג המבצע מוסיפה שורה (אזעקה); agPost=1 – שולחת POST (אזעקה).
+// "הוסף מבצע" → #/advanced-promotions/new; עריכה → #/advanced-promotions/301 (ערכים קיימים – אסור שיגיעו לדוח). בטופס: מתגי סוג מבצע (.btn-group), לשוניות מוצרים / קטגוריות (.nav-tabs),
+// ימים בשבוע (תיבות סימון שהתווית שלהן בהורה), מועדון לקוחות (רשימה עם שמות – רק המספר), "שמור מבצע" / ביטול / X (גם בתוך .btn-group) – אסור. מונים: agAddN, agEditN, agTabN, agMsOpen
+const AG = [[301, 'קוקה קולה 1+1 סודי', 'אחוז הנחה', '01/11/2026', '30/11/2026'], [302, 'במבה 3 ב-10', 'כמות במחיר', '05/11/2026', '20/11/2026'], [303, 'ביסלי זוגות', 'קנה X קבל Y', '01/11/2026', '31/12/2026'], [304, 'חלב טרי', 'כמות במחיר', '01/11/2026', '31/12/2026'], [305, 'לחם אחיד', 'אחוז הנחה', '01/11/2026', '31/12/2026']];
+const agRows = () => AG.concat(Array.from({ length: +(localStorage.getItem('agExtra') || 0) }, (_, i) => [400 + i, 'מבצע נוסף', 'כמות במחיר', '01/12/2026', '31/12/2026']));
+const AG_COLS = [['id', 'מזהה'], ['type', 'סוג'], ['start', 'תאריך התחלה'], ['name', 'שם'], ['active', 'מבצע פעיל'], ['desc', 'תיאור'], ['end', 'תאריך סיום'], ['act', 'פעולות']];
+function agList(app) {
+  const R = agRows(), E = localStorage.getItem('agEd') || '', page = R.slice(0, 3);
+  const acts = (id) => E === 'amb' ? '<button class="btn btn-default" data-hit="ag-amb1"><i class="fa fa-cog"></i></button><button class="btn btn-default" data-hit="ag-amb2"><i class="fa fa-eye"></i></button>'
+    : E === 'only' ? '<button class="btn-primary btn" data-ag-edit="' + id + '"><i class="fa fa-cog"></i></button>'
+    : '<button class="btn-primary btn" data-ag-edit="' + id + '"><i class="fa fa-pencil"></i> עריכה</button><button class="btn-danger btn" title="מחיקה" data-hit="ag-del"><i class="fa fa-trash"></i></button><button class="btn btn-default" title="שכפול מבצע" data-hit="ag-copy"><i class="fa fa-copy"></i></button>';
+  const cell = (c, v) => '<div class="ag-cell ag-cell-not-inline-editing" role="gridcell" col-id="' + c + '"><div class="ag-cell-wrapper"><span class="ag-cell-value">' + v + '</span></div></div>';
+  app.innerHTML = '<div class="promotion-index"><h2>מבצעים</h2><div class="row"><div class="col-xs-12"><div class="form-group pull-left"><button type="button" class="btn btn-success" data-hit="ag-xls">יצוא לאקסל</button></div></div></div>'
+    + '<div class="panel panel-default"><div class="panel-body"><div class="form-group col-sm-5"><label class="filter-label">חיפוש לפי שם מבצע</label><input class="form-control" type="text" placeholder="הקלד שם"></div>'
+    + '<div class="form-group col-sm-3"><div class="checkbox"><label><input type="checkbox"> הצג מבצעים לא פעילים</label></div><div class="checkbox"><label><input type="checkbox"> הצג מבצעים שפג תוקפם</label></div></div>'
+    + '<div class="col-sm-2 col-md-2"><button type="button" class="btn btn-success" id="agNew">הוסף מבצע</button></div></div></div>'
+    + '<div class="ag-theme-balham"><div class="ag-root-wrapper ag-layout-normal"><div class="ag-root" role="grid"><div class="ag-header"><div class="ag-header-row" role="row">'
+    + AG_COLS.map(([c, t]) => '<div class="ag-header-cell" role="columnheader" col-id="' + c + '"><span class="ag-header-cell-text">' + t + '</span></div>').join('') + '</div></div>'
+    + '<div class="ag-body-viewport"><div class="ag-center-cols-container">' + page.map((r, i) => '<div class="ag-row ag-row-no-focus" role="row" row-index="' + i + '">' + cell('id', r[0]) + cell('type', r[2]) + cell('start', r[3]) + cell('name', r[1]) + cell('active', 'כן') + cell('desc', r[1]) + cell('end', r[4]) + cell('act', '<div>' + acts(r[0]) + '</div>') + '</div>').join('') + '</div></div></div>'
+    + '<div class="ag-paging-panel ag-unselectable"><span class="ag-paging-row-summary-panel"><span ref="lbFirstRowOnPage" class="ag-paging-row-summary-panel-number">1</span> עד <span ref="lbLastRowOnPage" class="ag-paging-row-summary-panel-number">' + page.length + '</span> מתוך <span ref="lbRecordCount" class="ag-paging-row-summary-panel-number">' + R.length + '</span></span>'
+    + '<span class="ag-paging-page-summary-panel"><div class="ag-paging-button ag-disabled" role="button" data-hit="ag-pg1">ראשון</div><div class="ag-paging-button ag-disabled" role="button" data-hit="ag-pg2">הקודם</div> עמוד <span ref="lbCurrent">1</span> מתוך <span ref="lbTotal">' + Math.ceil(R.length / 3) + '</span><div class="ag-paging-button" role="button" data-hit="ag-pg3">הבא</div><div class="ag-paging-button" role="button" data-hit="ag-pg4">אחרון</div></span></div></div></div></div>';
+  app.querySelectorAll('[data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); });
+  app.querySelectorAll('.panel-body input').forEach((x) => { x.addEventListener('change', () => hit('ag-filter')); x.addEventListener('click', () => hit('ag-filter-click')); });
+  document.getElementById('agNew').onclick = () => { inc('agAddN'); location.hash = '#/advanced-promotions/new'; };
+  app.querySelectorAll('[data-ag-edit]').forEach((b) => { b.onclick = (e) => { if (e.target !== b && !b.contains(e.target)) return; inc('agEditN'); location.hash = '#/advanced-promotions/' + b.dataset.agEdit; }; });
+}
+const agMS = (id, sel, ph) => '<div class="multiselect" id="' + id + '" tabindex="0"><div class="multiselect__select"></div><div class="multiselect__tags">' + (sel ? '<div class="multiselect__tags-wrap"><span class="multiselect__tag"><span>' + sel + '</span></span></div>' : '') + '<input class="multiselect__input" type="text" placeholder="' + ph + '" style="width:60px"></div><div class="multiselect__content-wrapper" style="display:none"><ul class="multiselect__content"></ul></div></div>';
+const AG_OPTS = { agStores: ['יהודה הנשיא', 'נחל לכיש'], agClub: ['משה כהנוביץ', 'רותם בלומנפלד 0521234567', 'חברי זהב'], agItems: ['קוקה קולה 1.5 ליטר', 'במבה 80 גרם', 'ביסלי גריל'] };
+function agTyF(ty, edit) {
+  const v = (x) => (edit ? x : '');
+  return ty === 'pct' ? '<div class="form-group"><label>אחוז הנחה</label><input type="number" class="form-control" name="pct" min="0" max="100" step="0.5" value="' + v('37.5') + '"></div>'
+    : ty === 'xy' ? '<div class="form-group"><label>קנה</label><input type="number" name="buy" min="1" value="' + v('4') + '"></div><div class="form-group"><label>קבל</label><input type="number" name="get" min="1" value="' + v('9') + '"></div>'
+    : '<div class="form-group"><label>כמות</label><input type="number" class="form-control" name="qty" min="1" step="1" value="' + (edit ? '7' : '1') + '"></div><div class="form-group"><label>מחיר</label><input type="number" name="price" step="0.01" placeholder="0.00" value="' + v('13.90') + '"></div>';
+}
+function agForm(app, edit) {
+  let ty = edit ? 'pct' : 'qty';
+  const v = (x) => (edit ? x : ''), DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי'];
+  app.innerHTML = '<div class="advanced-promotion"><div class="panel panel-default"><div class="panel-heading"><h3 class="panel-title">' + (edit ? 'עריכת מבצע קוקה קולה 1+1 סודי' : 'מבצע חדש') + '</h3></div><div class="panel-body">'
+    + '<input type="file" id="agImg" style="display:none">'
+    + '<div class="form-group"><label>שם</label><input type="text" class="form-control" name="name" value="' + v('קוקה קולה 1+1 סודי') + '"></div>'
+    + '<div class="form-group"><label>סניפים <i class="fa fa-info-circle" title="ריק = כל הסניפים"></i></label>' + agMS('agStores', edit ? 'נחל לכיש' : '', 'בחר סניפים') + '</div>'
+    + '<h4>סוג מבצע</h4><div class="btn-group" role="group" data-toggle="buttons"><button type="button" class="btn btn-default' + (ty === 'qty' ? ' active' : '') + '" data-ty="qty">כמות במחיר</button><button type="button" class="btn btn-default' + (ty === 'pct' ? ' active' : '') + '" data-ty="pct">אחוז הנחה</button><button type="button" class="btn btn-default" data-ty="xy">קנה X קבל Y</button></div>'
+    + '<div class="btn-group"><button type="button" class="btn btn-default" data-af="preview">תצוגה מקדימה</button></div>'
+    + '<div id="agTyF">' + agTyF(ty, edit) + '</div>'
+    + '<div class="form-group"><label>בתוקף מתאריך</label><div class="vdp-datepicker"><input type="text" readonly value="' + (edit ? '01/11/2026' : '06/12/2026') + '"></div></div>'
+    + '<div class="form-group"><label>בתוקף עד תאריך</label><div class="vdp-datepicker"><input type="text" readonly value="' + (edit ? '30/11/2026' : '06/12/2026') + '"></div></div>'
+    + '<div class="days"><h4>ימים בשבוע</h4>' + DAYS.map((d) => '<div class="cb"><input type="checkbox"' + (edit ? ' checked' : '') + '><span>' + d + '</span></div>').join('') + '</div>'
+    + '<div class="form-group"><label>מועדון לקוחות</label>' + agMS('agClub', edit ? 'משה כהנוביץ' : '', 'חיפוש') + '</div>'
+    + '<div class="form-group"><label>טקסט לקבלה</label><input type="text" name="receipt" value="' + v('מבצע סודי לחברים') + '"><small class="help-block">יודפס בתחתית הקבלה</small></div>'
+    + '<ul class="nav nav-tabs"><li class="active"><a href="#" role="tab" data-tab="items">מוצרים</a></li><li><a href="#" role="tab" data-tab="cats">קטגוריות</a></li></ul><div id="agTabF"></div>'
+    + '<div class="checkbox"><label><input type="checkbox"' + (edit ? ' checked' : '') + '> כפל מבצעים</label></div><div class="checkbox"><label><input type="checkbox"> הדפס שלט</label></div>'
+    + '<button type="button" class="btn btn-default" title="עזרה"><i class="fa fa-question-circle"></i></button><button type="button" class="close" aria-label="Close" data-af="x">X</button>'
+    + '<div class="btn-group"><button type="button" class="btn" data-af="cancel">ביטול</button><button type="button" class="btn btn-primary" data-af="save">שמור מבצע</button></div>'
+    + '</div></div></div>';
+  const root = app.querySelector('.advanced-promotion');
+  const tabF = (t) => { document.getElementById('agTabF').innerHTML = t === 'cats' ? '<div class="form-group"><label>קטגוריה</label><select name="cat"><option>משקאות</option><option>חטיפים</option></select></div>' : '<div class="form-group"><label>מוצרים</label>' + agMS('agItems', edit ? 'קוקה קולה 1.5 ליטר' : '', 'הקלד לחיפוש') + '</div>'; wireMS(); };
+  const wireMS = () => root.querySelectorAll('.multiselect').forEach((k) => {
+    if (k.dataset.w) return; k.dataset.w = '1';
+    const kw = k.querySelector('.multiselect__content-wrapper');
+    k.addEventListener('focus', () => {
+      if (kw.style.display === 'block') return;
+      inc('agMsOpen');
+      kw.querySelector('ul').innerHTML = AG_OPTS[k.id].map((t) => '<li class="multiselect__element"><span class="multiselect__option">' + t + '</span></li>').join('');
+      kw.style.display = 'block';
+      kw.querySelectorAll('.multiselect__option').forEach((o) => { o.addEventListener('mousedown', () => hit('ag-opt')); o.addEventListener('click', () => hit('ag-opt')); });
+    });
+    k.addEventListener('keyup', (e) => { if (e.key === 'Escape') kw.style.display = 'none'; });
+    k.addEventListener('blur', () => { kw.style.display = 'none'; });
+  });
+  for (const t of ['input', 'change']) root.addEventListener(t, (e) => hit('ag-' + t + ':' + (e.target.name || e.target.tagName)), true);
+  root.addEventListener('keydown', (e) => { if (e.key !== 'Escape') hit('ag-key:' + e.key); }, true);
+  root.querySelectorAll('[data-ty]').forEach((b) => { b.onclick = () => { inc('agTabN'); if (localStorage.getItem('agTabRow')) inc('agExtra'); if (localStorage.getItem('agPost')) fetch('/bo/api/advanced-promotions/autosave', { method: 'POST', body: '{}' }).catch(() => {}); ty = b.dataset.ty; root.querySelectorAll('[data-ty]').forEach((x) => x.classList.toggle('active', x === b)); document.getElementById('agTyF').innerHTML = agTyF(ty, edit); }; });
+  root.querySelectorAll('[data-tab]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); inc('agTabN'); root.querySelectorAll('.nav-tabs li').forEach((li) => li.classList.toggle('active', li.contains(a))); tabF(a.dataset.tab); }; });
+  root.querySelectorAll('[data-af]').forEach((b) => { b.onclick = () => { hit('ag-' + b.dataset.af); if (b.dataset.af === 'save') inc('agExtra'); }; });
+  tabF('items');
+  fetch('/bo/api/advanced-promotions/' + (edit ? '301' : 'new') + '?store=7').catch(() => {}); fetch('/bo/api/promotion-types').catch(() => {});
+}
 // מסכי לקוחות הקפה (0.1.11): שמות, טלפונים, ע.מ וסכומים – אסור שיגיעו לדוח; כפתורי שמירה/מחיקה/הפקה/טעינה – אסור ללחוץ (attHits).
 // x: '' – "יצוא לאקסל" רגיל; 'none' – בלי יצוא; 'trap' – רק "שמירה ויצוא לאקסל" (נחסם ב-denied); 'named' – יצוא עם שם לקוח על הכפתור
 const HK_C = [[1001, 'שלומציון ברקוביץ', '514789632', '050-9876543', 'רחוב הדקל 5 אשקלון', '1234.50'], [1002, 'מרכולית פנינת הדרום', '036547891', '08-6712345', 'שדרות הנשיא 17', '-88.20']];
@@ -473,6 +552,10 @@ function render() {
     hit('pay-bad-nav:' + h); app.innerHTML = '<h2>מסך שאסור להיכנס אליו בהיכרות</h2>'; // 0.1.12: קישור אסור / לא תחת "דוחות" – אסור לפתוח
   } else if (['#/payment-methods-report', '#/cash-register-summary', '#/payment-reports', '#/payment-report-hos', '#/rikuz-reports', '#/payments-by-categories-reports', '#/xreports'].includes(h)) {
     payRep(app, h.slice(2));
+  } else if (h === '#/advanced-promotions') {
+    agList(app);
+  } else if (h === '#/advanced-promotions/new' || /^#\/advanced-promotions\/\d+$/.test(h)) {
+    agForm(app, h !== '#/advanced-promotions/new');
   } else if (h === '#/promotions') {
     promos(app);
   } else if (h === '#/promotions/new' || /^#\/promotions\/\d+\/edit$/.test(h)) {

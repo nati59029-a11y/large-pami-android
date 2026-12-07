@@ -166,7 +166,7 @@ test('selectors.json: דפי ההיכרות – זרימות קיימות; עו�
   assert.ok(F.find((x) => x.op === 'waitFor' && JSON.stringify(x.t).includes('הוספת כניסה ויציאה')).stop);
   // פרטיות: לא מחכים על הכותרת עם שם העובד
   assert.ok(!JSON.stringify(F).includes('דוח שעות עובד'));
-  assert.equal(SEL.v, 12); // 0.1.21: hkSnap; 0.1.24: importUpd; 0.1.28: טופסי המבצע (promos form)
+  assert.equal(SEL.v, 13); // 0.1.21: hkSnap; 0.1.24: importUpd; 0.1.28: טופסי המבצע (promos form); 0.1.29: פרטי טופסי המבצע
 });
 
 test('selectors.json v9 (0.1.14): זרימות השעות – רק קריאה; לא לוחצים "עריכה" / "עובד חדש" / "הוספת כניסה ויציאה" / "הצג רק מנהלים" / יצוא של הרשימה', () => {
@@ -561,7 +561,7 @@ k.addEventListener('focus',()=>{w.style.display='block';ev.push('open')});k.addE
 for(const t of ['click','mousedown','input','change'])document.addEventListener(t,(e)=>ev.push(t+':'+(e.target.id||e.target.className)),true);
 document.addEventListener('keydown',(e)=>{if(e.key!=='Escape')ev.push('key')},true);</script></body></html>`);
   await page.addScriptTag({ content: SRC });
-  const r = await page.evaluate(() => CxSel.promoForm(document, {}));
+  const r = await page.evaluate(() => CxSel.promoForm(document, { edit: true }));
   assert.equal(r.kind, 'modal');
   const by = Object.fromEntries(r.fields.map((f) => [f.lbl, f]));
   assert.deepEqual(Object.keys(by), ['שם מבצע', 'סוג מבצע', 'סוג הטבה', 'מחיר מבצע', 'מתאריך', 'עד תאריך', 'מוצרים']);
@@ -595,4 +595,170 @@ test('תיקוני בודק 0.1.28 (סבב 1): promoForm – תיבת סימון
   assert.deepEqual(await page.evaluate(() => CxSel.promoCount(document)), { n: 2, total: 37, pager: true });
   await H('<table><tbody><tr><td>1</td></tr></tbody></table>');
   assert.deepEqual(await page.evaluate(() => CxSel.promoCount(document)), { n: 1, total: null, pager: false });
+});
+
+// ---------- 0.1.29: "כמה שיותר פרטים" בטופסי המבצע ----------
+const H29 = (body) => page.setContent('<!doctype html><html dir="rtl"><body>' + body + '<script>window.ev=[];document.addEventListener("click",(e)=>ev.push(e.target.id||e.target.tagName),true);for(const t of ["input","change"])document.addEventListener(t,(e)=>ev.push(t),true);document.addEventListener("keydown",(e)=>{if(e.key!=="Escape")ev.push("key")},true)</script></body></html>').then(() => page.addScriptTag({ content: SRC }));
+const agGrid = (acts, n) => '<div class="ag-root-wrapper"><div class="ag-root" role="grid"><div class="ag-header"><div class="ag-header-row" role="row"><div class="ag-header-cell" role="columnheader" col-id="id"><span class="ag-header-cell-text">מזהה</span></div><div class="ag-header-cell" role="columnheader" col-id="act"><span class="ag-header-cell-text">פעולות</span></div></div></div>'
+  + '<div class="ag-center-cols-container">' + Array.from({ length: n || 2 }, (_, i) => '<div class="ag-row" role="row"><div class="ag-cell" role="gridcell" col-id="id">' + (301 + i) + '</div><div class="ag-cell" role="gridcell" col-id="act"><div class="ag-cell-wrapper"><span class="ag-cell-value"><div>' + acts.replace(/ID/g, 'r' + i) + '</div></span></div></div></div>').join('') + '</div></div>'
+  + '<div class="ag-paging-panel"><span class="ag-paging-row-summary-panel"><span ref="lbFirstRowOnPage" class="ag-paging-row-summary-panel-number">1</span> עד <span ref="lbLastRowOnPage" class="ag-paging-row-summary-panel-number">2</span> מתוך <span ref="lbRecordCount" class="ag-paging-row-summary-panel-number">57</span></span><span class="ag-paging-page-summary-panel">עמוד <span data-ref="lbCurrent">1</span> מתוך <span data-ref="lbTotal">29</span></span></div></div>';
+
+test('0.1.29 promoEdit ב-ag-grid: הכפתור (לא ה-span), רק עם סימן עריכה יחיד; מועמדים נרשמים; כמה כפתורים בלי סימן / שניים עם סימן – לא לוחצים', async () => {
+  // כמו בכספית האמיתית: טקסט "עריכה" בכפתור בתוך span.ag-cell-value (ב-0.1.28 נלחץ ה-span) + מחיקה / שכפול עם title
+  await H29(agGrid('<button id="edID" class="btn-primary btn"><i class="fa fa-pencil"></i> עריכה</button><button id="delID" class="btn-danger btn" title="מחיקה"><i class="fa fa-trash"></i></button><button id="cpID" class="btn" title="שכפול"><i class="fa fa-copy"></i></button>'));
+  let r = await page.evaluate(() => CxSel.promoEdit(document));
+  assert.deepEqual([r.found, r.done, r.el.tag, r.el.by], [true, true, 'button', 'text'], JSON.stringify(r));
+  assert.deepEqual(r.cands.map((c) => [c.tag, c.col, c.sig || '', !!c.bad]), [['button', 'פעולות', 'text', false], ['button', 'פעולות', '', true], ['button', 'פעולות', '', true]]);
+  assert.equal(r.cands[1].title, 'מחיקה'); assert.match(r.cands[1].icon, /fa-trash/);
+  assert.deepEqual(await page.evaluate(() => ev), ['edr0'], 'רק כפתור העריכה של השורה הראשונה');
+  // סמל עיפרון בלי טקסט / title – לפי class
+  await H29(agGrid('<button id="edID" class="btn-primary btn"><i class="glyphicon glyphicon-pencil"></i></button><button id="delID" class="btn" title="מחיקה">x</button>'));
+  r = await page.evaluate(() => CxSel.promoEdit(document)); assert.deepEqual([r.done, r.el.by], [true, 'icon']);
+  // תיקון בודק 0.1.29 (סבב 1, ליקוי 6): כפתור יחיד btn-primary בתא ag-grid בלי סימן – לא נלחץ (אין מסלול 'only')
+  await H29(agGrid('<button id="edID" class="btn-primary btn"><i class="fa fa-cog"></i></button>'));
+  r = await page.evaluate(() => CxSel.promoEdit(document)); assert.deepEqual([r.found, r.done, r.cands.length], [false, undefined, 1]);
+  // שני כפתורים בלי סימן עריכה – לא לוחצים (רק המועמדים); שניים עם סימן – ambiguous
+  await H29(agGrid('<button id="aID" class="btn-primary btn"><i class="fa fa-cog"></i></button><button id="bID" class="btn"><i class="fa fa-eye"></i></button>'));
+  r = await page.evaluate(() => CxSel.promoEdit(document)); assert.deepEqual([r.found, r.done, r.cands.length], [false, undefined, 2]);
+  await H29(agGrid('<button id="aID" title="עריכה">1</button><button id="bID" aria-label="edit">2</button>'));
+  r = await page.evaluate(() => CxSel.promoEdit(document)); assert.deepEqual([r.found, r.done, r.err], [true, false, 'ambiguous']);
+  // "עריכה ומחיקה" – לא
+  await H29(agGrid('<button id="aID">עריכה ומחיקה</button>'));
+  r = await page.evaluate(() => CxSel.promoEdit(document)); assert.equal(r.found, false);
+  assert.deepEqual(await page.evaluate(() => ev), [], 'במקרים הלא ברורים – לא נלחץ כלום');
+});
+
+test('0.1.29 רשימת המבצעים: כותרות ag-grid, סיכום (המספר הכולל → promoCount.total), תוויות מסננים; בלי תוכן שורות', async () => {
+  await H29('<header><label>תפריט</label></header><div id="app"><div class="panel"><label class="filter-label">חיפוש לפי שם</label><input placeholder="הקלד שם"><div class="checkbox"><label><input type="checkbox"> הצג מבצעים לא פעילים</label></div></div>' + agGrid('<button class="btn-primary btn">עריכה</button>') + '</div>');
+  const l = await page.evaluate(() => CxSel.promoList(document));
+  assert.deepEqual(l.cols, ['מזהה', 'פעולות']); assert.equal(l.ag, true);
+  assert.deepEqual([l.sum.first, l.sum.last, l.sum.total, l.sum.page, l.sum.pages], [1, 2, 57, 1, 29]);
+  assert.deepEqual(l.filters.map((f) => [f.k, f.t]), [['lbl', 'חיפוש לפי שם'], ['ph', 'הקלד שם'], ['cb', 'הצג מבצעים לא פעילים']]);
+  assert.ok(!JSON.stringify(l).includes('301'), 'בלי תוכן שורות');
+  assert.deepEqual(await page.evaluate(() => CxSel.promoCount(document)), { n: 2, total: 57, pager: true });
+});
+
+test('0.1.29 לשוניות / מתגים בטופס: רק role=tab / nav-tabs / btn-group מסומן כמתג; שמירה / ביטול / X / submit / קישור החוצה – לא; לחיצה אחת לפי sig; בעריכה בלי on', async () => {
+  await H29('<div id="app"><div class="card"><input name="a"><div class="btn-group" data-toggle="buttons"><button type="button" id="t1" class="btn active">כמות במחיר</button><button type="button" id="t2" class="btn">אחוז הנחה</button></div>'
+    + '<ul class="nav nav-tabs"><li><a id="t3" href="#">מוצרים</a></li><li><a id="t4" href="#/other">קטגוריות</a></li></ul>'
+    + '<div class="btn-group"><button type="button" id="c1" class="btn">ביטול</button><button type="button" id="s1" class="btn">שמור מבצע</button><button type="button" id="x1" class="btn">X</button><button type="button" id="x2" class="close btn" aria-label="Close">×</button></div>'
+    + '<form><div class="btn-group"><button id="sb">הצג</button></div></form><button id="other" type="button">לא לשונית</button></div></div>');
+  const L = await page.evaluate(() => CxSel.promoTabList(document, {}));
+  assert.deepEqual(L.map((t) => [t.t, t.kind, t.bad || '', !!t.on]), [['כמות במחיר', 'toggle', '', true], ['אחוז הנחה', 'toggle', '', false], ['מוצרים', 'tab', '', false], ['קטגוריות', 'tab', 'href', false], ['ביטול', 'toggle', 'denied', false], ['שמור מבצע', 'toggle', 'denied', false], ['X', 'toggle', 'denied', false], ['×', 'toggle', 'denied', false], ['הצג', 'toggle', 'submit', false]]);
+  assert.ok((await page.evaluate(() => CxSel.promoTabList(document, { edit: true }))).every((t) => !t.on), 'בעריכה – בלי הלשונית הפעילה');
+  for (const t of L) await page.evaluate((sig) => CxSel.promoTabClick(document, sig, {}), t.sig);
+  assert.deepEqual(await page.evaluate(() => ev), ['t1', 't2', 't3'], 'רק הלשוניות המותרות, פעם אחת כל אחת');
+});
+
+test('0.1.29 promoForm: הקשר לכל שדה (קבוצה, כותרת קרובה, עזרה, title, טקסט ההורה), סדר, name / id, min / max / step, ברירת מחדל רק בהוספה; עד 40 אפשרויות', async () => {
+  const opts = Array.from({ length: 45 }, (_, i) => '<option>אפשרות ' + i + '</option>').join('');
+  const body = '<div id="app"><div class="panel"><div class="panel-heading">מבצע חדש</div><div class="panel-body">'
+    + '<div class="form-group"><label for="q" title="כמה יחידות">כמות</label><input id="q" name="qty" type="number" min="1" max="99" step="1" value="1"><small class="help-block">מספר יחידות למבצע</small></div>'
+    + '<div class="days"><h4>ימים בשבוע</h4><div class="cb"><input type="checkbox" checked><span>ראשון</span></div><div class="cb"><input type="checkbox"><span>שני</span></div></div>'
+    + '<div class="form-group"><label>רשימה</label><select name="s">' + opts + '</select></div></div></div></div>';
+  await H29(body);
+  let r = await page.evaluate(() => CxSel.promoForm(document, {}));
+  const [q, d1, d2, s] = r.fields;
+  assert.deepEqual([q.lbl, q.kind, q.name, q.id, q.min, q.max, q.step, q.def, q.help, q.title, q.grp, q.ord], ['כמות', 'number', 'qty', 'q', '1', '99', '1', '1', 'מספר יחידות למבצע', 'כמה יחידות', 'מבצע חדש', 0]);
+  assert.deepEqual([d1.kind, d1.lbl, d1.ptxt, d1.near, d1.nearH, d1.ord, d1.filled], ['checkbox', '', 'ראשון', 'ימים בשבוע', true, 1, undefined]);
+  assert.deepEqual([d2.ptxt, d2.near], ['שני', 'ימים בשבוע'], 'גם תיבה שנייה – הכותרת הקרובה שלפני הקבוצה');
+  assert.deepEqual([s.n, s.opts.length, s.opts[39]], [45, 40, 'אפשרות 39']);
+  r = await page.evaluate(() => CxSel.promoForm(document, { edit: true }));
+  assert.equal(r.fields[0].def, undefined, 'בעריכה – בלי ערך');
+  assert.ok(!JSON.stringify(r.fields.map((f) => [f.checked, f.on])).includes('true'));
+  // כפתורים בלי מילים – title / aria-label / סמל; tooltip
+  await H29('<div id="app"><input name="a"><span title="הסבר על המבצע">?</span><button type="button" title="עזרה"><i class="fa fa-question-circle"></i></button><button type="button" aria-label="Close">X</button><button type="button">שמור מבצע</button></div>');
+  r = await page.evaluate(() => CxSel.promoForm(document, {}));
+  assert.deepEqual(r.btns, ['עזרה', 'X', 'שמור מבצע']);
+  assert.deepEqual(r.icons.map((b) => [b.t, b.title || '', b.aria || '', b.icon || '']), [['', 'עזרה', '', 'fa fa-question-circle'], ['X', '', 'Close', '']]);
+  assert.deepEqual(r.tips, ['הסבר על המבצע']);
+  assert.deepEqual(await page.evaluate(() => ev), [], 'קריאה בלבד');
+});
+
+// ---------- תיקוני בודק 0.1.29 (סבב 1) ----------
+test('תיקון בודק 0.1.29 (ליקויים 1–3): בתוך .btn-group – רק מתג מובהק; מילים אסורות, תיבת סימון, צאצא של data-dismiss / submit – לא נלחצים', async () => {
+  const forb = '<button type="button" id="dup" class="btn">שכפל מבצע</button><button type="button" id="ok" class="btn">OK</button><button type="button" id="fin" class="btn">סיום</button><button type="button" id="nx" class="btn">הבא</button>'
+    + '<button type="button" id="cr" class="btn">צור מבצע</button><button type="button" id="flt" class="btn">סינון</button><button type="button" id="v" class="btn">✓</button><a class="btn" id="exp">יצוא לאקסל</a><button type="button" id="pr" class="btn">הדפס</button>';
+  await H29('<div id="app"><div class="card"><input name="a">'
+    + '<div class="btn-group">' + forb + '<button type="button" id="plain" class="btn">תצוגה</button></div>' // קבוצה רגילה (לא מתג): הכול אסור / מועמד
+    + '<div class="btn-group" data-toggle="buttons">' + forb.replace(/id="/g, 'id="g') + '<label class="btn" id="lcb"><input type="checkbox" name="active"> פעיל</label><label class="btn" id="lrd"><input type="radio" name="ty"> כמות במחיר</label></div>'
+    + '<div class="btn-group"><button type="button" id="ap" class="btn" aria-pressed="false">אחוז הנחה</button><label class="btn" id="apsub" aria-pressed="false">קנה <span><input type="submit" value="x"></span></label></div>'
+    + '<div data-dismiss="modal"><ul class="nav nav-tabs"><li><a id="dz" href="#">כללי</a></li></ul></div>'
+    + '<button type="submit" class="x"><span role="tab" id="insub">לשונית</span></button>'
+    + '<button type="button"><span role="tab" id="innest">לשונית פנימית</span></button>'
+    + '<div class="btn-group"><input type="checkbox" id="lcb2"><label class="btn" for="lcb2" id="lfor">מועדון</label></div>'
+    + '<ul class="nav nav-tabs"><li><a id="tok" href="#">מוצרים</a></li></ul></div></div>');
+  const L = await page.evaluate(() => CxSel.promoTabList(document, {}));
+  const m = Object.fromEntries(L.map((t) => [t.t, t.bad || '']));
+  for (const t of ['שכפל מבצע', 'OK', 'סיום', 'הבא', 'צור מבצע', 'סינון', '✓', 'יצוא לאקסל', 'הדפס']) assert.equal(m[t], 'denied', t + ': ' + JSON.stringify(m));
+  assert.deepEqual([m['תצוגה'], m['פעיל'], m['כמות במחיר'], m['אחוז הנחה'], m['קנה'], m['כללי'], m['לשונית'], m['לשונית פנימית'], m['מועדון'], m['מוצרים']],
+    ['cand', 'checkbox', '', '', 'submit', 'denied', 'submit', 'nested', 'checkbox', ''], JSON.stringify(L));
+  for (const t of L) await page.evaluate((sig) => CxSel.promoTabClick(document, sig, {}), t.sig);
+  const ev = await page.evaluate(() => ev);
+  assert.deepEqual(ev.filter((x) => !['INPUT', 'input', 'change'].includes(x)), ['lrd', 'ap', 'tok'], 'רק המתגים המובהקים והלשונית: ' + JSON.stringify(ev));
+});
+
+test('תיקון בודק 0.1.29 (ליקוי 4): טופס במסך מלא – רק מכל הטופס (לא כל #app), בלי אזור סינון; בלי מכל ברור – בלי לשוניות', async () => {
+  const tg = (id, t, n) => '<label class="btn" id="' + id + '"><input type="radio" name="' + n + '"> ' + t + '</label>';
+  await H29('<div id="app"><div class="filters"><input placeholder="חיפוש"><div class="btn-group" data-toggle="buttons">' + tg('f1', 'פעילים', 'f') + tg('f2', 'כולם', 'f') + '</div></div>'
+    + '<div class="btn-group" data-toggle="buttons">' + tg('out', 'מחוץ לטופס', 'o') + '</div>'
+    + '<div class="card"><div class="form-group"><label>שם</label><input name="a"></div><div class="form-group"><label>כמות</label><input name="b" type="number"></div>'
+    + '<div class="btn-group" data-toggle="buttons">' + tg('in1', 'כמות במחיר', 't') + tg('in2', 'אחוז הנחה', 't') + '</div><div class="btn-group" data-toggle="buttons">' + tg('in3', 'הצג הכול', 'v') + '</div></div></div>');
+  const L = await page.evaluate(() => CxSel.promoTabList(document, {}));
+  assert.deepEqual(L.map((t) => [t.t, t.bad || '']), [['כמות במחיר', ''], ['אחוז הנחה', ''], ['הצג הכול', 'filter']]);
+  for (const t of L) await page.evaluate((sig) => CxSel.promoTabClick(document, sig, {}), t.sig);
+  const ev = await page.evaluate(() => ev);
+  assert.ok(!ev.some((x) => ['f1', 'f2', 'out', 'in3'].includes(x)) && ev.includes('in1') && ev.includes('in2'), JSON.stringify(ev));
+  // השדות פזורים ישירות ב-#app (אין מכל) / רק שדה סינון – אין לשוניות בכלל
+  await H29('<div id="app"><input name="a"><div class="btn-group" data-toggle="buttons">' + tg('x1', 'כמות במחיר', 't') + '</div><input name="b"></div>');
+  assert.deepEqual(await page.evaluate(() => CxSel.promoTabList(document, {})), []);
+  await H29('<div id="app"><div class="filter-bar"><input placeholder="חיפוש"></div><div class="btn-group" data-toggle="buttons">' + tg('x2', 'כמות במחיר', 't') + '</div></div>');
+  assert.deepEqual(await page.evaluate(() => CxSel.promoTabList(document, {})), []);
+  assert.deepEqual(await page.evaluate(() => ev), []);
+});
+
+test('תיקון בודק 0.1.29 (ליקויים 5–7): fa-credit-card אינו עריכה; btn-primary יחיד בלי סימן – לא; עמימות על כל הכפתורים בשורה (יותר מ-8)', async () => {
+  await H29('<table><tbody><tr><td>x</td><td><button id="cc" title="תשלום"><i class="fa fa-credit-card"></i></button><button id="vw"><i class="fa fa-eye"></i></button></td></tr></tbody></table>');
+  let r = await page.evaluate(() => CxSel.promoEdit(document));
+  assert.deepEqual([r.found, r.done, r.cands.map((c) => c.sig || '')], [false, undefined, ['', '']], JSON.stringify(r));
+  await H29('<div class="ag-root-wrapper"><table><tbody><tr><td class="ag-cell"><span class="ag-cell-value"><button id="act" class="btn btn-primary">הפעל</button></span></td></tr></tbody></table></div>');
+  r = await page.evaluate(() => CxSel.promoEdit(document)); assert.deepEqual([r.found, r.done], [false, undefined]);
+  // סימן עריכה כמילה שלמה בלבד: fa-pen / fa-edit / glyphicon-pencil / "ערוך" – כן; "credit" / "editor-x" / "מערוכה" – לא
+  for (const [h, by] of [['<button><i class="fa fa-pen"></i></button>', 'icon'], ['<button><i class="fa fa-edit"></i></button>', 'icon'], ['<button><i class="far fa-pen-to-square"></i></button>', 'icon'], ['<button title="ערוך">x</button>', 'title'], ['<button>לעריכה</button>', 'text']]) {
+    await H29('<table><tbody><tr><td>' + h + '</td></tr></tbody></table>');
+    r = await page.evaluate(() => CxSel.promoEdit(document)); assert.deepEqual([r.done, r.el && r.el.by], [true, by], h + ' ' + JSON.stringify(r));
+  }
+  for (const h of ['<i class="fa fa-credit-card"></i>', '<i class="editor-x"></i>', 'creditedit', 'Credit']) {
+    await H29('<table><tbody><tr><td><button id="b">' + h + '</button></td></tr></tbody></table>');
+    r = await page.evaluate(() => CxSel.promoEdit(document)); assert.equal(r.done, undefined, h + ' ' + JSON.stringify(r));
+  }
+  // 10 כפתורים: הראשון "עריכה", העשירי עם עיפרון → עמימות (לא רק 8 הראשונים); המועמדים בדוח – עד 8
+  const mid = Array.from({ length: 8 }, (_, i) => '<button id="m' + i + '"><i class="fa fa-cog"></i></button>').join('');
+  await H29('<table><tbody><tr><td><button id="e1">עריכה</button>' + mid + '<button id="e2"><i class="fa fa-pencil"></i></button></td></tr></tbody></table>');
+  r = await page.evaluate(() => CxSel.promoEdit(document)); assert.deepEqual([r.found, r.done, r.err, r.cands.length], [true, false, 'ambiguous', 8]);
+  assert.deepEqual(await page.evaluate(() => ev), []);
+});
+
+test('תיקון בודק 0.1.29 (ליקויים 8–9, הערות 3–4): בטופס העריכה – בלי כפתורים / סמלים / title / שדות מתוך טבלה או רשימה, בלי class של מצב, בלי title / עזרה / כותרת קרובה של השדה', async () => {
+  const names = ['משה כהנוביץ', 'רינה בלומנפלד', 'דוד לוינשטיין'];
+  await H29('<div id="app"><div class="panel"><div class="panel-heading">עריכת מבצע</div>'
+    + '<div class="form-group"><label for="nm" title="שם המבצע הסודי">שם</label><input id="nm" name="nm" title="ערך סודי"><small class="help-block">ערך סודי בעזרה</small></div>'
+    + '<b>כותרת עם ערך סודי</b><div class="form-group"><input name="q" type="number"></div>'
+    + '<h4>חברי מועדון</h4><table class="table"><tbody>' + names.map((n, i) => '<tr><td><input type="checkbox" checked> ' + n + '</td><td><button type="button" title="' + n + '">' + n + '</button><span title="' + n + '">i</span><i class="fa fa-user" title="' + n + '"></i></td></tr>').join('') + '</tbody></table>'
+    + '<ul class="list-unstyled">' + names.map((n) => '<li><label><input type="checkbox"> ' + n + '</label><button type="button" aria-label="' + n + '">×</button></li>').join('') + '</ul>'
+    + '<div class="tags"><span class="tag" title="' + names[0] + '">' + names[0] + '<button type="button">×</button></span></div>'
+    + '<button type="button" class="btn btn-primary active" aria-pressed="true" title="מצב"><i class="fa fa-toggle-on"></i></button><button type="button" class="btn btn-default"><i class="fa fa-check-square checked"></i></button>'
+    + '</div></div>');
+  const r = await page.evaluate(() => CxSel.promoForm(document, { edit: true }));
+  const txt = JSON.stringify(r);
+  for (const n of names) assert.ok(!txt.includes(n), 'שם בדוח: ' + n + ' ' + txt);
+  assert.equal(r.dataN, 3 + 3, 'שדות בתוך טבלה / רשימה – רק נספרים');
+  assert.deepEqual(r.fields.map((f) => f.name), ['nm', 'q']);
+  assert.ok(!/ערך סודי/.test(txt), 'title / עזרה / כותרת קרובה – לא בעריכה: ' + txt);
+  assert.deepEqual(r.icons.map((b) => [b.icon || '', b.cls]), [['fa', 'btn'], ['fa', 'btn']], JSON.stringify(r.icons));
+  // בהוספה – title / עזרה כן (ההגבלה רק בעריכה)
+  const a = await page.evaluate(() => CxSel.promoForm(document, {}));
+  assert.equal(a.fields[0].help, 'ערך סודי בעזרה'); assert.ok(a.fields[0].title);
+  assert.ok(!JSON.stringify(a).includes(names[1]), 'גם בהוספה – לא מתוך טבלה / רשימה');
+  assert.deepEqual(await page.evaluate(() => ev), []);
 });

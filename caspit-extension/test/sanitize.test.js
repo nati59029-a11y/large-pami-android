@@ -143,3 +143,33 @@ test('תיקוני בודק 0.1.28 (סבב 1): ליקוי 3 – תיבת סימ�
   for (const k of ['checkbox', 'radio']) assert.equal(S.promoField({ lbl: 'פעיל', kind: k, filled: true }).filled, undefined, k);
   assert.equal(S.promoField({ lbl: 'כמות', kind: 'number', filled: true }).filled, true);
 });
+
+test('0.1.29 promoRaw / promoField raw: טקסט גולמי עד 80 תווים עם הניקוי הכללי; לקוחות / מועדון / טלפון – רק המספר; מוצרים – מותר; עריכה – בלי def, כותרות רק המילים המבניות', () => {
+  assert.equal(S.promoRaw('הנחה מיוחדת לפריט'), 'הנחה מיוחדת לפריט');
+  assert.equal(S.promoRaw('מבצע 12345678 טלפון 052-1234567 owner@example.co.il'), 'מבצע [n] טלפון [phone] [email]');
+  assert.equal(S.promoRaw('א'.repeat(100)).length, 80);
+  const raw = { raw: true };
+  const f = S.promoField({ lbl: 'כמות *', kind: 'number', vis: true, filled: true, ord: 3, name: 'qty', id: 'q12345', min: '1', max: '99', step: '0.5', def: '1', help: 'עזרה', title: 'כמה', grp: 'מבצע חדש', near: 'סוג מבצע', nearH: true, ph: '0.00', value: 'סודי', cur: 'x' }, raw);
+  assert.deepEqual(f, { lbl: 'כמות', kind: 'number', req: false, vis: true, ord: 3, filled: true, name: 'qty', id: 'q{n}', ph: '0.00', help: 'עזרה', title: 'כמה', grp: 'מבצע חדש', near: 'סוג מבצע', min: '1', max: '99', step: '0.5', def: '1' });
+  const e = S.promoField({ lbl: 'כמות', kind: 'number', def: '7', grp: 'עריכת מבצע קוקה קולה 1+1', near: 'קוקה קולה', nearH: true, min: 'abc' }, { raw: true, edit: true });
+  assert.deepEqual([e.def, e.grp, e.near, e.min], [undefined, 'עריכת מבצע ?', '?', undefined]);
+  assert.equal(S.promoField({ lbl: 'שם', kind: 'text', def: 'קוקה' }, raw).def, undefined, 'def – רק מספר');
+  for (const c of [{ lbl: 'מועדון לקוחות' }, { lbl: '', ph: 'חיפוש לקוח' }, { lbl: '?', grp: 'חברי מועדון' }, { lbl: 'טלפון' }, { lbl: '', title: 'שם לקוח' }]) {
+    const o = S.promoField(Object.assign({ kind: 'multiselect', n: 2, opts: ['משה כהן', 'רות לוי'] }, c), raw);
+    assert.deepEqual([o.n, o.opts, o.optsHidden], [2, undefined, 'person'], JSON.stringify(c));
+  }
+  const it = S.promoField({ lbl: 'מוצרים', kind: 'multiselect', n: 45, opts: Array.from({ length: 45 }, (_, i) => 'קוקה קולה ' + i) }, raw);
+  assert.deepEqual([it.opts.length, it.opts[0]], [40, 'קוקה קולה 0']);
+  assert.deepEqual(S.promoIcon({ t: '', title: 'עזרה', icon: 'fa fa-question-circle', cls: 'btn btn123', bad: 'denied', on: true }), { title: 'עזרה', icon: 'fa fa-question-circle', cls: 'btn btn', bad: 'denied', on: true });
+  const l = S.promoList({ cols: ['מזהה', 'שם'], ag: true, sum: { first: 1, last: 19, total: 57, page: 1, pages: 3, txt: '1 עד 19 מתוך 57' }, filters: [{ k: 'cb', t: 'הצג מבצעים לא פעילים' }] });
+  assert.deepEqual(l, { cols: ['מזהה', 'שם'], ag: true, sum: { first: 1, last: 19, total: 57, page: 1, pages: 3, txt: '1 עד 19 מתוך 57' }, filters: [{ k: 'cb', t: 'הצג מבצעים לא פעילים' }] });
+  // תיקון בודק 0.1.29 (סבב 1): בעריכה – בלי title / עזרה, כותרת קרובה רק אם היא כותרת; person (מ-selectors) → רק המספר; סמלים בלי class של מצב
+  const e2 = S.promoField({ lbl: 'שם', kind: 'text', help: 'קוקה קולה 1+1', title: 'קוקה קולה', near: 'קוקה', ptxt: 'פעיל' }, { raw: true, edit: true });
+  assert.deepEqual([e2.help, e2.title, e2.near, e2.ptxt], [undefined, undefined, undefined, 'פעיל']);
+  assert.equal(S.promoField({ lbl: 'מבצע', kind: 'text', near: 'פרטי מבצע', nearH: true }, { raw: true, edit: true }).near, 'פרטי מבצע');
+  assert.deepEqual(S.promoField({ lbl: '', kind: 'multiselect', n: 2, opts: ['א', 'ב'], person: true }, { raw: true, edit: true }).optsHidden, 'person');
+  assert.deepEqual(S.promoIconEdit({ t: '', title: 'מצב', icon: 'fa fa-toggle-on', cls: 'btn btn-primary active is-on', on: true }), { title: 'מצב', icon: 'fa', cls: 'btn' });
+  assert.deepEqual(S.promoIconEdit({ icon: 'fa-check-square checked', cls: 'selected' }), {});
+  // בלי raw – ההתנהגות של 0.1.28 (רשימה לבנה) לא השתנתה
+  assert.equal(S.promoField({ lbl: 'הנחה מיוחדת ללקוח', kind: 'text' }).lbl, '?');
+});

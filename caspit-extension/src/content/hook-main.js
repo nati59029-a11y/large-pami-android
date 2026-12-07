@@ -38,7 +38,8 @@
     return v === null ? 'null' : typeof v;
   };
   let pv = false; // 0.1.11: מהדף הפרטי הראשון בהיכרות – הבקשות מסומנות, וה-service worker מסתיר בהן מקטעי נתיב עם ספרות
-  const rec = (e) => { if (!disc) return; if (pv) e.pv = 1; log.push(e); if (log.length > LOG_MAX) log.shift(); };
+  let nrec = 0; // 0.1.29 (תיקון בודק): מונה כל הרשומות – היומן מוגבל ל-LOG_MAX, ובלי המונה אי אפשר לדעת מה נוסף אחרי סימון
+  const rec = (e) => { if (!disc) return; if (pv) e.pv = 1; nrec++; log.push(e); if (log.length > LOG_MAX) log.shift(); };
   const fileName = (cd, url) => {
     const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd || '');
     if (m) { try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; } }
@@ -164,6 +165,7 @@
     discover(on) { disc = !!on; if (!disc) { log.length = 0; pv = false; } return disc; },
     privMark(on) { pv = !!on; return pv; },
     netLog() { return log.slice(); },
+    netN() { return nrec; },
     sent() { return sent; },
     call,
   });

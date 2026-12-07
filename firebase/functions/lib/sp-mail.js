@@ -22,8 +22,9 @@ const WA_WAIT = ['no-wa', 'no-link', 'no-tpl', 'no-token', 'no-phone', 'stopped'
 // כללים:
 //   - הנמען רק מכתובת המייל במסמך הלקוח (spc/{id}.em), ורק אם noMail כבוי והלקוח לא נמחק. אין כתובת מהאפליקציה.
 //   - Gmail של העסק קודם (spcfg/main.gm.st === 'ok', אסימון מוצפן ב-private/sp_gsend). From = הכתובת שחוברה.
-//     החיבור פג (invalid_grant) → gm.st='expired' (פעם אחת) + התראה לכל המנהלים + נפילה ל-SMTP הכללי.
-//     שגיאה אחרת של Gmail → נפילה ל-SMTP. בלי Gmail → SMTP.
+//     החיבור פג (invalid_grant) → gm.st='expired' (פעם אחת) + התראה לכל המנהלים.
+//     6.12.2026 (החלטת המשתמש): אין נפילה ל-SMTP הכללי – מיילים ללקוח יוצאים רק מה-Gmail של העסק.
+//     בלי Gmail מחובר → { ok:false, why:'gmail-none' }; שגיאת Gmail → כשל (אפשר לשלוח שוב). viaSmtp נשאר בקובץ אבל לא בשימוש.
 //   - SMTP: nodemailer, אותם סודות כמו מייל ההזמנה (MAIL_USER / MAIL_APP_PASSWORD, MAIL_HOST/PORT/FROM), בלי קובץ מצורף.
 //   - חריג (2.12.2026): o.pdf (Buffer, נבדק ב-spSend) בדו"ח (rep) – PDF אחד מצורף, "דוח-<שם הלקוח>.pdf", ב-Gmail (multipart/mixed, בלי HTML) וב-SMTP.
 //     הקובץ לא נשמר ולא נרשם (spm בלי תוכן, כמו תמיד).
@@ -354,7 +355,7 @@ async function markExpired(db, now) {
     tx.set(db.collection('spm').doc(), { kind: 'gmExp', to: gm.addr, via: 'gmail', at: now, ok: false, why: 'expired', by: '' });
     return gm;
   });
-  if (was) await notify(db, { id: 'gmexp', title: 'החיבור ל-Gmail פג', body: 'המיילים ללקוחות של ספיישל פרינט נשלחים עכשיו מכתובת המערכת. אפשר לחבר מחדש את ' + was.addr + ' בהגדרות המייל.' });
+  if (was) await notify(db, { id: 'gmexp', title: 'החיבור ל-Gmail פג', body: 'המיילים ללקוחות של ספיישל פרינט לא נשלחים עד שתחברו מחדש את ' + was.addr + ' בהגדרות המייל.' });
   return !!was;
 }
 async function viaGmail(db, bizId, gm, msg, now) {
@@ -397,17 +398,12 @@ async function viaSmtp(msg, replyTo) {
     return { ok: false, why: 'smtp-send' };
   }
 }
-// שליחת הודעה מוכנה: Gmail ואז SMTP. מחזיר { ok, via, why }
+// שליחת הודעה מוכנה: רק Gmail של העסק (בלי נפילה לכתובת המערכת – 6.12.2026). מחזיר { ok, via, why }
 async function sendMsg(db, bizId, cfgD, msg, now) {
   const gm = gmOf(cfgD.gm);
-  let gw = '';
-  if (gm && gm.st === 'ok') {
-    const g = await viaGmail(db, bizId, gm, msg, now);
-    if (g.ok) return { ok: true, via: 'gmail', why: '' };
-    gw = g.why;
-  }
-  const s = await viaSmtp(msg, (gm && gm.addr) || msg.replyTo || '');
-  return { ok: s.ok, via: 'smtp', why: [gw, s.ok ? '' : s.why].filter(Boolean).join(',') };
+  if (!gm || gm.st !== 'ok') return { ok: false, via: '', why: gm && gm.st === 'expired' ? 'gmail-expired' : 'gmail-none' };
+  const g = await viaGmail(db, bizId, gm, msg, now);
+  return g.ok ? { ok: true, via: 'gmail', why: '' } : { ok: false, via: 'gmail', why: g.why };
 }
 // הערוצים לשליחה: o.ch === 'mail' → מייל בלבד (שליחה ידנית). אחרת לפי ערוץ הלקוח (sp-wa.chOf).
 // 'none' שנשמר במפורש → אין שליחה. לקוח בלי שדה – כמו קודם: מייל (ואם אין כתובת – none/no-addr)
