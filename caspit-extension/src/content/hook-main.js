@@ -2,7 +2,7 @@
 // כשהתוסף "דורך" (arm עם nonce), קובץ שכספית מורידה (blob / קישור הורדה / תשובת fetch או XHR עם קובץ) נתפס,
 // לא נשמר בתיקיית ההורדות, ונשלח ל-bridge.js עם ה-nonce. כשלא דרוך – הדף עובד רגיל לגמרי.
 // מצב היכרות (discover): רושם מבנה של בקשות רשת בלבד – שיטה, נתיב עם מצייני מקום, סטטוס, סוג תוכן, גודל, מפתחות JSON (בלי ערכים),
-// ושמות כותרות הבקשה (בלי ערכים). כותרת הרשאה של הדף נשמרת רק בזיכרון של הדף, לקריאה לנקודות קצה של כספית מתוך הדף (call) – לא יוצאת החוצה.
+// ושמות כותרות הבקשה (בלי ערכים); 0.1.30 – מבנה (בלי ערכים) של מבצע קיים בטופס העריכה (grabSchema). כותרת הרשאה של הדף נשמרת רק בזיכרון של הדף, לקריאה לנקודות קצה של כספית מתוך הדף (call) – לא יוצאת החוצה.
 (() => {
   'use strict';
   if (window.__cxHook) return;
@@ -37,8 +37,53 @@
     if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v).slice(0, 40)) o[k.slice(0, 40)] = shape(v[k], d + 1); return o; }
     return v === null ? 'null' : typeof v;
   };
+  // 0.1.30: מבנה של מבצע קיים (רק במצב היכרות, רק GET מאותו מקור, רק /bo/promotions/{id} ו-/bo/promotions/{id}/get_barcodes) – בלי שום ערך:
+  // שמות מפתחות (עד עומק 6, עד 400 מפתחות), סוג (str/num/bool/null/arr/obj), אורך מערך, ובמערך של אובייקטים – איחוד המפתחות של עד 5 האיברים הראשונים.
+  // מפתח שהוא בעצמו נתון (מספר / ארוך / לא לטיני) → {n}. הגוף עצמו לא נשמר – רק הצורה, בזיכרון של הדף, עד שה-service worker קורא אותה
+  const SCH_RE = [['promo', /^\/bo\/promotions\/\d+$/], ['barcodes', /^\/bo\/promotions\/\d+\/get_barcodes$/]];
+  let schemas = {};
+  const schKey = (k) => (/^[A-Za-z_$][\w$.-]{0,39}$/.test(k) && !/\d{5}/.test(k) ? k : '{n}');
+  const schTy = (v) => (v === null ? 'null' : Array.isArray(v) ? 'arr' : typeof v === 'object' ? 'obj' : typeof v === 'string' ? 'str' : typeof v === 'number' ? 'num' : typeof v === 'boolean' ? 'bool' : '?');
+  function schema(root) {
+    let nk = 0, cut = false;
+    const one = (v, d) => {
+      const t = schTy(v);
+      if (t === 'arr') {
+        const o = { t: 'arr', n: v.length };
+        if (d >= 6) { if (v.length) o.of = '…'; return o; }
+        const E = v.slice(0, 5);
+        if (E.length && E.every((x) => schTy(x) === 'obj')) { const k = {}; for (const x of E) obj(x, d + 1, k); o.of = { t: 'obj', k }; }
+        else if (E.length) { const U = [], seen = new Set(); for (const x of E) { const q = one(x, d + 1), j = JSON.stringify(q); if (!seen.has(j)) { seen.add(j); U.push(q); } } o.of = U.length === 1 ? U[0] : U.slice(0, 4); }
+        return o;
+      }
+      if (t === 'obj') { if (d >= 6) return { t: 'obj', k: '…' }; const k = {}; obj(v, d + 1, k); return { t: 'obj', k }; }
+      return t;
+    };
+    const obj = (v, d, k) => {
+      for (const key of Object.keys(v)) {
+        if (nk >= 400) { cut = true; return; }
+        const kk = schKey(key);
+        if (kk === '{n}') { k['{n}#'] = (k['{n}#'] || 0) + 1; if (k[kk] !== undefined) continue; }
+        else if (k[kk] !== undefined) continue; // איחוד: מפתח שכבר נרשם (מאיבר קודם) – הצורה הראשונה
+        nk++;
+        k[kk] = one(v[key], d);
+      }
+    };
+    const s = one(root, 0);
+    return { s, keys: nk, cut: cut || undefined };
+  }
+  const grabSchema = (url, method, st, j) => {
+    try {
+      if (!disc || method !== 'GET') return;
+      const x = new URL(url, location.href);
+      if (x.origin !== origin) return;
+      const m = SCH_RE.find(([, re]) => re.test(x.pathname));
+      if (m) schemas[m[0]] = Object.assign({ st }, schema(j));
+    } catch (e) { /* לא מפריעים לדף */ }
+  };
   let pv = false; // 0.1.11: מהדף הפרטי הראשון בהיכרות – הבקשות מסומנות, וה-service worker מסתיר בהן מקטעי נתיב עם ספרות
-  const rec = (e) => { if (!disc) return; if (pv) e.pv = 1; log.push(e); if (log.length > LOG_MAX) log.shift(); };
+  let nrec = 0; // 0.1.29 (תיקון בודק): מונה כל הרשומות – היומן מוגבל ל-LOG_MAX, ובלי המונה אי אפשר לדעת מה נוסף אחרי סימון
+  const rec = (e) => { if (!disc) return; if (pv) e.pv = 1; nrec++; log.push(e); if (log.length > LOG_MAX) log.shift(); };
   const fileName = (cd, url) => {
     const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd || '');
     if (m) { try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; } }
@@ -113,7 +158,7 @@
     const isFile = /attachment/i.test(cd) || FILE_CT.test(ct);
     let sz = +res.headers.get('content-length') || null, keys;
     if (armed && isFile && res.ok) { const buf = await res.arrayBuffer(); sz = buf.byteLength; await send(buf, fileName(cd, url), ct, via); }
-    else if (disc && /json/i.test(ct)) { try { const j = await res.json(); keys = shape(j, 0); } catch (e) { /* לא JSON */ } }
+    else if (disc && /json/i.test(ct)) { try { const j = await res.json(); keys = shape(j, 0); grabSchema(url, method, res.status, j); } catch (e) { /* לא JSON */ } }
     rec(Object.assign({ m: method, st: res.status, ct: ct.split(';')[0].slice(0, 60), sz, ms: Date.now() - t0, file: isFile || undefined, rh: hn.slice(0, 20), keys, via }, tmplPath(url)));
   }
   // 5) XHR
@@ -135,7 +180,7 @@
           if (r instanceof Blob || r instanceof ArrayBuffer) { sz = r.byteLength || r.size; send(r, fileName(cd, c.u), ct, 'xhr'); }
           else if (typeof r === 'string') { const b = new TextEncoder().encode(r); sz = b.byteLength; send(b.buffer, fileName(cd, c.u), ct, 'xhr'); }
         } else if (disc && /json/i.test(ct)) {
-          try { keys = shape(x.responseType === 'json' ? x.response : JSON.parse(x.responseText), 0); } catch (e) { /* */ }
+          try { const j = x.responseType === 'json' ? x.response : JSON.parse(x.responseText); keys = shape(j, 0); grabSchema(c.u, c.m, x.status, j); } catch (e) { /* */ }
         }
         rec(Object.assign({ m: c.m, st: x.status, ct: ct.split(';')[0].slice(0, 60), sz, ms: Date.now() - t0, file: isFile || undefined, rh: c.hn.slice(0, 20), keys, via: 'xhr' }, tmplPath(c.u)));
       } catch (e) { /* */ }
@@ -161,9 +206,12 @@
   const api = Object.freeze({
     arm(n) { armed = typeof n === 'string' && n.length >= 16 ? n : null; sent = 0; return !!armed; },
     disarm() { armed = null; },
-    discover(on) { disc = !!on; if (!disc) { log.length = 0; pv = false; } return disc; },
+    discover(on) { disc = !!on; if (!disc) { log.length = 0; pv = false; schemas = {}; } return disc; },
+    schemas() { return JSON.parse(JSON.stringify(schemas)); }, // 0.1.30: צורה בלבד (בלי ערכים)
+    schemaReset() { schemas = {}; },
     privMark(on) { pv = !!on; return pv; },
     netLog() { return log.slice(); },
+    netN() { return nrec; },
     sent() { return sent; },
     call,
   });

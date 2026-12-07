@@ -1578,8 +1578,8 @@ async function staffMail(db, id, x, now, o) {
   if (!who) return {};
   const text = ((x.subj ? 'נושא: ' + x.subj + '\n' : '') + String(x.text || '')).trim();
   return require('./secretary-staff')._core.run(db, { ch: 'mail', addr: G.addrOf(x.from), who, text, name: x.name || '', inId: id, box: x.box, thr: x.thr || '', mid: x.mid || '', subj: x.subj || '',
-    imgs: x.invD ? () => mailImgs(db, x) : null }, // invD יורד רק אם הצילומים צורפו בפועל (att) – אחרת לתור החשבוניות (סבב 2, IMG_MAX)
-  { now, ai: o.ai, push: o.push, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) });
+    imgs: x.invD ? () => mailImgs(db, x) : null, ext: x.auth === true && x.hum === true && !x.susI && x.st !== 'sus' }, // ext – שלב 9 (4.12.2026): רק מייל מאומת מאדם, לא חשוד. invD יורד רק אם הצילומים צורפו בפועל (att) – אחרת לתור החשבוניות (סבב 2, IMG_MAX)
+  { now, ai: o.ai, push: o.push, dl: o.dl, cost: (fn) => mailCost(db, fn), send: (t, kind) => staffMailSend(db, id, x, t, kind, now) }); // dl – תיקון סבב 1 (שלב 9): גיטי לעובד לא עוברת את מועד הסיום של mailWork
 }
 
 // בקשות מנהלים, שלב 2: תשובה בשרשור של שיחת בירור. השולח נבדק שוב עכשיו (אותו מנהל, אותו עסק; מנהל שהושבת – לא), ורק אז onMsg.
@@ -1656,7 +1656,7 @@ async function mailWorkIn(id, o) {
     if (!G.addrOf(x.rto || x.from)) return fin('skip', 'no-reply-to');
     // 29.11.2026 (גיטי עונה לצוות): שאלה על האפליקציה / בקשה – secretary-staff.js. פנייה אחרת – הזרימה הקיימת (מייל מאדם בלבד)
     if (x.stq) {
-      const sr = await staffMail(db, id, x, now, o).catch((e) => { logger.warn('secretary-google: staff flow failed', gWhy(e)); return {}; });
+      const sr = await staffMail(db, id, x, now, Object.assign({}, o, { dl })).catch((e) => { logger.warn('secretary-google: staff flow failed', gWhy(e)); return {}; });
       if (sr.handled) {
         if (sr.att && x.invD) { await ref.update({ invD: FieldValue.delete() }); x.invD = false; }
         if (x.susI) { // מנהל מאומת ששאל על האפליקציה – הסימון "חשוד" יורד (רק אחרי שזרימת הצוות טיפלה)
@@ -1931,13 +1931,65 @@ async function ordCreateFromSec(db, o, opt) {
   if (lt === 'fixed') throw pre('already-ordered', 'מהטיוטה הזו כבר נוצרה הזמנה'); // אחרי ה-commit – ההשלמה נשמרת
   let r;
   try {
-    r = await ORD.createCore(db, w, { reqId, br, cust, raw, note: '', custId, input: {}, src: 'mail', sec: { in: mailId, ch: 'mail' } });
+    // 7.12.2026 (חלק ב): מקור לפי ערוץ הטיוטה (mail / wa), ושורות שזוהו לא בוודאות (chk בטיוטה) – ord.chk = רשימת המוצרים "לבדיקה"
+    const ch = o.ch === 'wa' ? 'wa' : 'mail';
+    const chk = src.filter((l) => l.chk === true && typeof l.id === 'string').map((l) => l.id);
+    r = await ORD.createCore(db, w, Object.assign({ reqId, br, cust, raw, note: opt && typeof opt.note === 'string' ? opt.note.slice(0, 300) : '', custId, input: {}, src: ch, sec: { in: mailId, ch } }, chk.length ? { chk } : {}));
   } catch (e) {
     await sRef.update({ lk: FieldValue.delete() }).catch(() => {});
     throw e;
   }
   await mark(r.id);
   return r;
+}
+// =====================================================================================
+// 7.12.2026 (feature/wa-orders): הזמנה מהודעת ווטסאפ של לקוח. אותה תשתית של המייל: טיוטה ב-sec_ord (ch:'wa', in = מזהה ההודעה ב-sec_in),
+// שורות מול הקטלוג (ordCalc), והזמנה אמיתית דרך ordCreateFromSec (createCore – status 'new', src 'wa', reqId לפי ההודעה = הודעה אחת → הזמנה אחת).
+//   זהות: מספר השולח בווטסאפ (מאומת ע"י Meta) = הטלפון. לקוח אחד עם הטלפון הזה – מקושר (custId; מחיר סיטונאי רק אם wholesale, כמו במייל);
+//   כמה לקוחות – מועמדים למנהל (חוסם); אף אחד – לקוח חדש: שם מהפרופיל בווטסאפ.
+//   יצירה אוטומטית: רק השורות שזוהו (st ok, לא אזל, בלי קרטון חסר). כולן מסומנות "לבדיקה" (chk) – אף אחד לא אישר אותן לפני היצירה – ועובד מאשר (ordLineOk).
+//   שורות שלא זוהו – בהערת ההזמנה ("לבירור: …"). אין שורה מזוהה / חסימה (סניף, כמה לקוחות) / "עצור הכל" – רק הטיוטה (st 'mgr') והתראה למנהלים.
+//   אחרי יצירה: התראה לעובדים (כמו בדף הקישור). אישור ללקוח – הודעת "ההזמנה התקבלה" האוטומטית (ord-notify.js), אם המנהל הדליק ויש תבנית מאושרת.
+// =====================================================================================
+const waLocal = (num) => { const d = String(num || '').replace(/\D/g, ''); return /^972\d{8,9}$/.test(d) ? '0' + d.slice(3) : ''; };
+async function waOrd(db, id, x, ord, now) {
+  const biz = (T.scope() || {}).biz;
+  if (!biz || !biz.features || biz.features.orders !== true || !ord || !Array.isArray(ord.lines) || !ord.lines.length || !ID_RE.test(id)) return { skip: 'off' };
+  const ref = db.doc('sec_ord/' + id);
+  if ((await ref.get()).exists) return { skip: 'exists' };
+  const phone = waLocal(x.from);
+  const L = phone ? custLive(await db.collection('cust').where('phone', '==', phone).limit(ORD_CANDS + 2).get()) : [];
+  const cust = L.length === 1 ? L[0] : null;
+  const cands = L.length > 1 ? L.slice(0, ORD_CANDS).map(candOf) : null;
+  const brs = await ordBrs(biz);
+  const b0 = brs.find((b) => b.on !== false);
+  const br = !brs.length ? '_' : b0 ? b0.id : '';
+  const { b, catCut } = await ordCalc(db, ord.lines, br, !!(cust && cust.get('wholesale') === true));
+  const blk = [];
+  if (!br) blk.push('br');
+  if (cands) blk.push('cust');
+  if (!phone) blk.push('phone');
+  const nm = String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'לקוח מווטסאפ';
+  const doc = Object.assign({ in: id, ch: 'wa', thr: '', to: x.from }, cust ? { custId: cust.id } : {}, cands ? { cands } : {}, !cust && !cands ? { custNew: { bn: nm, phone } } : {},
+    catCut ? { catCut: true } : {}, brs.length && br ? { brDef: true } : {}, { lines: b.lines, total: b.total, nBlock: b.nBlock + blk.length, blk, br, ver: 1, st: 'mgr', t: now });
+  try { await ref.create(doc); } catch (e) { if (e && e.code === 6) return { skip: 'exists' }; throw e; }
+  const good = b.lines.filter((l) => !lineBad(l));
+  const left = b.lines.filter((l) => lineBad(l)).map((l) => String(l.txt || l.name || '').slice(0, 60) + (l.qty ? ' × ' + l.qty : '')).filter(Boolean);
+  const stop = WA.waCfgOf(await db.doc('sec_cfg/wa').get()).stop.on;
+  const mgrNote = (why) => WA.notifyMgrs(db, 'waord|' + id, 'הזמנה מווטסאפ – לבדיקה', 'הודעת הזמנה מ-' + W.waShow(x.from) + ' (' + nm + '): ' + why, now).catch(() => {});
+  if (blk.length || !good.length || stop) {
+    await mgrNote(stop ? '"עצור הכל" מופעל – ההזמנה לא נוצרה.' : !good.length ? 'אף מוצר לא זוהה בוודאות – ההזמנה לא נוצרה.' : 'צריך לבחור לקוח או סניף – ההזמנה לא נוצרה.');
+    return { draft: id, ordered: false, why: stop ? 'stop' : blk.length ? blk.join(',') : 'none' };
+  }
+  const o = Object.assign({}, doc, { lines: good.map((l) => Object.assign({}, l, { chk: true })) });
+  let c;
+  try { c = await ordCreateFromSec(db, o, { note: left.length ? 'מווטסאפ. לבירור: ' + left.join('; ') : 'מווטסאפ' }); } catch (e) {
+    await mgrNote('ההזמנה לא נוצרה (' + String((e && e.details && e.details.reason) || (e && e.code) || 'error').slice(0, 30) + ').');
+    return { draft: id, ordered: false, why: 'ord' };
+  }
+  await db.collection('sec_log').doc().set(glog('', 'sec', 'waOrd', { tgt: id, note: c.id + (c.dup ? ':dup' : '') }, 'wa')).catch(() => {});
+  if (!c.dup) await require('./ord-web')._core.notifyStaff(db, (T.scope() || {}).bizId, c, nm, 'הזמנה חדשה מווטסאפ').catch(() => 0);
+  return { draft: id, ordered: true, ordId: c.id, no: c.no, left: left.length };
 }
 // =====================================================================================
 // שלב ג/5 (15.11.2026): תשובת הלקוח לטיוטת ההזמנה – מייל נכנס בשרשור של sec_ord. אותה קריאת AI (reply: ok/change/cancel/other).
@@ -2013,11 +2065,16 @@ async function ordChg(db, id, so, r, now) {
   });
   return ok ? { res: 'chg', lines: !!up.lines } : { res: 'mgr', why: 'st' };
 }
-const cfmText = (c) => ['שלום,', '', 'תודה, ההזמנה שלך התקבלה ונרשמה.', 'מספר הזמנה: ' + (c.no || ''), '', 'אם יהיה צורך בפרטים נוספים – נחזור אליך.'].join('\n');
+// 7.12.2026 (חלק ב): "קיבלנו את ההזמנה" עם סיכום – השורות מהטיוטה שאושרה (שם וכמות) והסכום מההזמנה שנוצרה (gross, אחרת total)
+const cfmSum = (lines) => (Array.isArray(lines) ? lines : []).filter((l) => l && l.st === 'ok' && l.name).slice(0, 30).map((l) => '- ' + String(l.name).slice(0, 80) + ' × ' + l.qty + (l.unit ? ' ' + String(l.unit).slice(0, 20) : ''));
+const cfmText = (c, lines) => {
+  const L = cfmSum(lines), amt = typeof c.gross === 'number' ? c.gross : c.total;
+  return ['שלום,', '', 'תודה, קיבלנו את ההזמנה והיא נרשמה.', 'מספר הזמנה: ' + (c.no || '')].concat(L.length ? ['', 'סיכום ההזמנה:'].concat(L) : [], typeof amt === 'number' ? ['סה"כ: ₪' + amt] : [], ['', 'אם יהיה צורך בפרטים נוספים – נחזור אליך.']).join('\n');
+};
 // מייל אישור בשרשור – תשובה למייל האישור עצמו (x), לכתובת to של sec_ord בלבד. פעם אחת לטיוטה (cf), דרך טיוטת התשובה (מול secMailSend במקביל)
 async function cfmSend(db, id, x, so, c, now) {
   const dRef = db.doc('sec_draft/' + id);
-  const text = cfmText(c);
+  const text = cfmText(c, so.o && so.o.lines);
   const [rs, ms, ws] = await Promise.all([db.doc('sec_cfg/mail_rep').get(), db.doc('sec_cfg/mail').get(), db.doc('sec_cfg/wa').get()]);
   const no = [];
   if (WA.waCfgOf(ws).stop.on) no.push('stop');
@@ -3852,7 +3909,7 @@ Object.defineProperty(exports, '_core', { enumerable: false, value: {
   mailCost, // secretary-mrq.js – שאלת ההמשך אחרי "החזר עם הערה" (שלב 3)
   outTake, sentWrite, maybeSent, MAYBE_SENT, // secretary-th.js fileSend (מילוי טפסים שלב 2)
   mailApi: { list: mailList, get: mailGet, draft: mailDraft, done: mailDone, refine: refineOp, mailDoc, searchIn, gmailSearch, ensureIn, routeFile, histInfo, trashOne, newDraft, sendNew, mailCfgOf, GX_RE, NEW_ID_RE },
-  MW_T, mailWork, mailRequeue, ordDraft, ordCreateFromSec, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
+  MW_T, mailWork, mailRequeue, ordDraft, ordCreateFromSec, cfmText, waOrd, waLocal, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
   // לבדיקות בתוך התהליך: אותן פונקציות עטופות כמו ב-onCall (T.scoped + טיפול בשגיאות)
   call: { secGoogle: wrap('secGoogle', secGoogle), secMail: wrap('secMail', secMail), secMailSend: wrap('secMailSend', secMailSend), secAdminMail: wrap('secAdminMail', secAdminMail) },
 } });

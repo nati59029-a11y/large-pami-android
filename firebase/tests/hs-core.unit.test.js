@@ -227,6 +227,31 @@ describe('חוסרים – שלב 2: matchInv', () => {
     assert.deepEqual(J(C.matchInv([I('a', 'חלב')], INV(L1), null)), []);
     assert.deepEqual(M([I('a', '3%')], INV([{ n: '3%', qty: 1 }])), []); // שם בלי מילה – לא מתאים
   });
+  // 6.12.2026: התאמה בטוחה (sf) – קוד זהה, או שם זהה בדיוק עם ספק תואם / כללי
+  const SF = (items, inv) => J(C.matchInv(items, inv, PM, { any: 1 })).map((r) => ({ id: r.id, k: r.k, sf: r.sf, so: r.so }));
+  it('בטוח: ברקוד / קוד פריט / מזהה מוצר זהים – גם כשהשם בחשבונית שונה', () => {
+    const it0 = (pr) => I('a', 'חלב 3%', { pr });
+    assert.deepEqual(SF([it0({ bc: '7290000000017' })], INV([{ n: 'משהו אחר לגמרי', qty: 2, bc: '7290000000017' }])), [{ id: 'a', k: 'inv', sf: true, so: true }]);
+    assert.deepEqual(SF([it0({ sku: 'ab-12' })], INV([{ n: 'שורה', qty: 2, sku: 'AB-12' }])), [{ id: 'a', k: 'inv', sf: true, so: true }]);
+    assert.deepEqual(SF([it0({ id: 'P9' })], INV([{ n: 'שורה', qty: 2, pid: 'P9' }])), [{ id: 'a', k: 'inv', sf: true, so: true }]);
+    assert.deepEqual(SF([it0({ bc: '111' })], INV([{ n: 'שורה', qty: 2, bc: '222' }])), [], 'ברקוד שונה ושם לא תואם – אין התאמה');
+  });
+  it('בטוח: שם זהה בדיוק + ספק החשבונית או פריט כללי; לא בטוח: שם כלול בשורה או ספק אחר', () => {
+    assert.deepEqual(SF([I('a', 'חלב תנובה 3% 1 ליטר')], INV(L1)), [{ id: 'a', k: 'inv', sf: true, so: true }]);
+    assert.deepEqual(SF([I('a', 'חלב תנובה 3% 1 ליטר', { gen: true, sups: [], supN: [] })], INV(L1)), [{ id: 'a', k: 'inv', sf: true, so: true }]);
+    assert.deepEqual(SF([I('a', 'חלב 3%')], INV(L1)), [{ id: 'a', k: 'inv', sf: false, so: true }], 'שם בקירוב – לאישור');
+    assert.deepEqual(SF([I('a', 'חלב תנובה 3% 1 ליטר', { sups: ['s2'], supN: ['טרה'] })], INV(L1)), [{ id: 'a', k: 'inv', sf: false, so: false }], 'ספק אחר – לאישור');
+  });
+  it('קוד של שני פריטים – לא יורד; build שומר pr מנורמל ו-picks מחזיר pr ממוצר המלאי', () => {
+    assert.deepEqual(SF([I('a', 'חלב', { pr: { bc: '5' } }), I('b', 'גבינה', { pr: { bc: '5' } })], INV([{ n: 'שורה', qty: 1, bc: '5' }])), []);
+    const b = C.build({ n: 'חלב', why: 'store', pr: { id: 'P1', bc: ' 72 ', sku: 'A B' } }, PM);
+    assert.deepEqual(J(b.d.pr), { id: 'P1', bc: '72', sku: 'ab' });
+    assert.equal(C.build({ n: 'חלב', why: 'store', pr: {} }, PM).d.pr, undefined);
+  });
+  it('invEntry: au – ירד אוטומטית', () => {
+    assert.equal(J(C.invEntry({ k: 'inv' }, { id: 'iRQ1' }, 7, 'm', 'u1', true)).au, true);
+    assert.equal('au' in J(C.invEntry({ k: 'inv' }, { id: 'iRQ1' }, 7, 'm', 'u1')), false);
+  });
   it('invEntry: רשומת היסטוריה לפי החוזה', () => {
     const inv = INV(L1, { inv: 'x'.repeat(40), sup: 'תנובה' });
     assert.deepEqual(J(C.invEntry({ k: 'inv' }, inv, 7, 'm', 'u1')), { k: 'inv', t: 7, byN: 'm', u: 'u1', pinv: 'iRQ1', inv: 'x'.repeat(30), sup: 'תנובה' });

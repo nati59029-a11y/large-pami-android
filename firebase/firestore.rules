@@ -50,6 +50,10 @@ service cloud.firestore {
     function nw() { return request.resource.data; }
     function od() { return resource.data; }
     function nowOk(t) { return t is int && math.abs(t - request.time.toMillis()) < 120000; }
+    function dRe() { return '^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'; }
+    function tRe() { return '^([01][0-9]|2[0-3]):[0-5][0-9]$'; }
+    function optRe(k, re) { return !nw().keys().hasAny([k]) || (nw()[k] is string && (nw()[k] == '' || nw()[k].matches(re))); }
+    function sz(v, a, b) { return v is string && v.size() >= a && v.size() <= b; }
     // 27.11.2026 אישור חוסרים (hsr): rjOk – סיבת דחייה; ngOk – מעבר שמותר גם למי שאינו מאשר; orOk – or (מה שהעובד רשם) נכתב רק באישור pend→open. פירוט: firestore-rules-explained.txt
     function rjOk(d) { return !d.keys().hasAny(['rj']) || (d.rj is string && d.rj.size() <= 200); }
     function ngOk() {
@@ -70,7 +74,7 @@ service cloud.firestore {
     }
     // היסטוריה (h): לא נשלחת ביצירה. בעדכון – או שלא השתנתה (וגם st לא השתנה), או שנוספה רשומה אחת בדיוק בסוף, והקודמות זהות
     function hInv(e, px) {
-      return e.keys().hasAll(['pinv', 'inv', 'sup']) && e.keys().hasOnly(['k', 't', 'byN', 'u', 'pinv', 'inv', 'sup', 'q0', 'q'])
+      return e.keys().hasAll(['pinv', 'inv', 'sup']) && e.keys().hasOnly(['k', 't', 'byN', 'u', 'pinv', 'inv', 'sup', 'q0', 'q', 'au']) && e.get('au', true) == true
         && e.pinv is string && e.pinv.matches('^[A-Za-z0-9_-]{1,80}$') && e.inv is string && e.inv.size() <= 30 && e.sup is string && e.sup.size() <= 60
         && pinvOk(e.pinv, px);
     }
@@ -107,26 +111,33 @@ service cloud.firestore {
           ? hSameOk(n[n.size() - 1], o, resource.data.get('q', 0), request.resource.data.get('q', 0), px)
           : hMoveOk(n[n.size() - 1], st, px)));
     }
+    // 6.12.2026: k = המפתחות פעם אחת (חיסכון בביטויים – מגבלת 1,000 לבקשה); pr – המוצר מהמלאי (רשות), נבדק ב-prOk רק כשקיים
+    function prOk(p) {
+      return p is map && p.keys().hasOnly(['id', 'bc', 'sku']) && p.get('id', '') is string && p.get('id', '').size() <= 80
+        && p.get('bc', '') is string && p.get('bc', '').size() <= 80 && p.get('sku', '') is string && p.get('sku', '').size() <= 80;
+    }
     function itOk(d) {
-      return d.keys().hasAll(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'np', 'st', 'by', 'byN', 't'])
-        && d.keys().hasOnly(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'q', 'cust', 'ord', 'np', 'st', 'by', 'byN', 't', 'ub', 'ut', 'h', 'od', 'rj', 'or'])
+      let k = d.keys();
+      return k.hasAll(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'np', 'st', 'by', 'byN', 't'])
+        && k.hasOnly(['n', 'nk', 'gen', 'sups', 'supN', 'why', 'q', 'cust', 'ord', 'np', 'st', 'by', 'byN', 't', 'ub', 'ut', 'h', 'od', 'rj', 'or', 'pr'])
         && d.n is string && d.n.size() > 0 && d.n.size() <= 80
         && d.nk is string && d.nk.size() <= 200
         && d.gen is bool
         && supsOk(d)
         && (d.gen == false || d.sups.size() == 0)
         && d.why in ['store', 'order', 'both']
-        && (!d.keys().hasAny(['q']) || (d.q is number && d.q > 0 && d.q <= 100000))
-        && (!d.keys().hasAny(['cust']) || (d.cust is map && d.cust.keys().hasOnly(['nm', 'ph', 'cid'])
+        && (!k.hasAny(['q']) || (d.q is number && d.q > 0 && d.q <= 100000))
+        && (!k.hasAny(['cust']) || (d.cust is map && d.cust.keys().hasOnly(['nm', 'ph', 'cid'])
           && d.cust.get('nm', '') is string && d.cust.get('nm', '').size() <= 60
           && d.cust.get('ph', '') is string && d.cust.get('ph', '').matches('^[0-9]{0,15}$')
           && d.cust.get('cid', '') is string && d.cust.get('cid', '').size() <= 80))
-        && (!d.keys().hasAny(['ord']) || (d.ord is map && d.ord.keys().hasOnly(['id', 'no'])
+        && (!k.hasAny(['ord']) || (d.ord is map && d.ord.keys().hasOnly(['id', 'no'])
           && d.ord.get('id', '') is string && d.ord.get('id', '').matches('^[A-Za-z0-9_-]{1,80}$') && d.ord.get('no', 0) is int))
         && d.np in [0, 1]
         && d.st in ['open', 'arr', 'del', 'pend', 'rej'] && rjOk(d)
         && d.by is string && d.byN is string && d.byN.size() <= 100 && d.t is int
-        && (!d.keys().hasAny(['h']) || (d.h is list && d.h.size() <= 30));
+        && (!k.hasAny(['h']) || (d.h is list && d.h.size() <= 30))
+        && (!k.hasAny(['pr']) || prOk(d.pr));
     }
     // שלב 2 (19.11.2026, חיסכון בחישוב – מגבלת 1,000 ביטויים לבקשה): עדכון שמשנה רק st / q / h / ub / ut (הגיע, החזר, מחיקה רכה,
     function odOk(d) {
@@ -287,7 +298,6 @@ service cloud.firestore {
     // admins: כל מחובר קורא רק את המסמך של עצמו (כמו היום; האפליקציה בודקת בכניסה אם הוא מנהל).
     match /admins/{userId} {
       allow get: if isSelf(userId);
-      allow list, create, update, delete: if false;
     }
 
     // cfg: קריאה – עובד פעיל או מנהל. כתיבה – מנהל.
@@ -349,7 +359,6 @@ service cloud.firestore {
       allow read: if isManager()
         || (isActiveEmployee() && resource.data.owner == request.auth.uid);
       allow delete: if lpW() && (isManager());
-      allow update: if false;
     }
 
     // inbox: יצירה בשמו – עובד פעיל, בסטטוס 'new', ורק אחרי שהחלק הראשון של הצילום כבר ב-chunks (כמו היום).
@@ -363,7 +372,7 @@ service cloud.firestore {
         && brMine(request.resource.data, get(/databases/$(database)/documents/staff/$(request.auth.uid)).data)
         // t (שלב 2 של סגירת קופה, לא חובה – גרסאות ישנות לא שולחות): זמן השליחה, לפי שעון השרת. cashout בודק לפיו שההוצאה חדשה.
         && (!request.resource.data.keys().hasAny(['t'])
-            || (request.resource.data.t is int && math.abs(request.resource.data.t - request.time.toMillis()) < 120000))
+            || (nowOk(request.resource.data.t)))
         && get(/databases/$(database)/documents/chunks/$(docId + '_0')).data.owner == request.auth.uid);
       allow read: if isManager()
         || (isActiveEmployee() && resource.data.owner == request.auth.uid);
@@ -377,7 +386,6 @@ service cloud.firestore {
       allow get: if isManager()
         || (isSelf(userId) && resource.data.active == true);
       allow list: if isManager();
-      allow create, update, delete: if false;
     }
 
     // app_backup_status: עובד פעיל קורא רק את שלו. מנהל קורא הכול.
@@ -385,7 +393,6 @@ service cloud.firestore {
       allow get: if isManager()
         || (isSelf(userId) && isActiveEmployee());
       allow list: if isManager();
-      allow create, update, delete: if false;
     }
 
     // ---------- מרכז עבודה, סבב 2 (15.11.2026): שדות נוספים במשימות (tasks) ובמשימות פרטיות (ptk) ----------
@@ -567,7 +574,7 @@ service cloud.firestore {
         && isMyName(nw().by)
         && nw().st == 'open' && nw().open == '1' && nw().late == '' && nw().img == ''
         && nw().sub == 0 && nw().ok == 0 && nw().note == ''
-        && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 500
+        && sz(nw().txt, 1, 500)
         && nowOk(nw().cr)
         && nw().due is int && nw().due >= nw().cr + 259200000 && nw().due <= nw().cr + 1468800000
         && tkXOk(nw()) && nw().get('ckd', []).size() == 0 && nw().get('sa', 0) == 0 && nw().get('nd', 0) == 0);
@@ -587,12 +594,11 @@ service cloud.firestore {
           && nw().keys().hasAll(['uid', 'by', 'txt', 't'])
           && nw().keys().hasOnly(['uid', 'by', 'txt', 't'])
           && nw().uid == request.auth.uid
-          && nw().by is string && nw().by.size() <= 100
+          && sz(nw().by, 0, 100)
           && isMyName(nw().by)
-          && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 500
+          && sz(nw().txt, 1, 500)
           && nowOk(nw().t)
           && (isManager() || isSender(task()) || (task().get('nc', '') == '1' && task().st == 'open')));
-        allow update: if false;
         allow delete: if lpW() && (isManager());
       }
 
@@ -625,7 +631,7 @@ service cloud.firestore {
       function mine(d) { return isManager() || (isActiveEmployee() && d.owner == request.auth.uid); }
       function updOk() {
         return nw().diff(od()).affectedKeys().hasOnly(['st', 'sub', 'late', 'txt', 'dl', 'pri', 'cat', 'est', 'ck', 'ckd'])
-          && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 500
+          && sz(nw().txt, 1, 500)
           && tkXOk(nw())
           && ((nw().st == 'done' && nw().late in ['', '1'] && (od().st == 'done' ? nw().sub == od().sub : nowOk(nw().sub)))
             || (nw().st == 'open' && nw().sub == 0 && nw().late == ''));
@@ -636,7 +642,7 @@ service cloud.firestore {
         && nw().keys().hasOnly(['owner', 'by', 'txt', 'cr', 'due', 'st', 'sub', 'late', 'dl', 'pri', 'cat', 'est', 'ck', 'ckd'])
         && nw().owner == request.auth.uid
         && isMyName(nw().by)
-        && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 500
+        && sz(nw().txt, 1, 500)
         && nw().st == 'open' && nw().sub == 0 && nw().late == ''
         && nowOk(nw().cr)
         && nw().due is int && nw().due >= nw().cr + 259200000 && nw().due <= nw().cr + 1468800000
@@ -655,8 +661,8 @@ service cloud.firestore {
       function ruleOk() {
         return nw().keys().hasAll(['owner', 'by', 'txt', 'to', 'toN', 'np', 'fq', 'hh', 'mm', 'hol', 'on', 'cr', 'ed'])
           && nw().keys().hasOnly(['owner', 'by', 'txt', 'to', 'toN', 'np', 'fq', 'wd', 'md', 'hh', 'mm', 'hol', 'on', 'cr', 'ed', 'last', 'n', 'err'])
-          && nw().owner is string && nw().by is string && nw().by.size() <= 100
-          && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 500
+          && nw().owner is string && sz(nw().by, 0, 100)
+          && sz(nw().txt, 1, 500)
           && nw().to is list && nw().to.size() >= 1 && nw().to.size() <= 30
           && nw().toN is list && nw().toN.size() == nw().to.size()
           && nw().np is int && nw().np >= 0 && nw().np <= 3
@@ -736,14 +742,13 @@ service cloud.firestore {
           && nw().keys().hasAll(['uid', 'by', 'txt', 't'])
           && nw().keys().hasOnly(['uid', 'by', 'txt', 't', 'np'])
           && nw().uid == request.auth.uid
-          && nw().by is string && nw().by.size() <= 100
+          && sz(nw().by, 0, 100)
           && isMyName(nw().by)
-          && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 500
+          && sz(nw().txt, 1, 500)
           // 17.11.2026: np = מספר התמונות בתגובה (p/1..np, אופציונלי). בעל הבקשה – עד 3; מנהל (שאינו הבעלים) – עד 1
           && nw().get('np', 0) in [0, 1, 2, 3]
           && (nw().get('np', 0) <= 1 || req().owner == request.auth.uid)
           && nowOk(nw().t));
-        allow update: if false;
         allow delete: if lpW() && (isManager());
 
         // תמונות בתגובה (17.11.2026): rq/{id}/c/{cid}/p/1..3, מסמך {img, t, uid} (כמו p של הבקשה).
@@ -756,7 +761,6 @@ service cloud.firestore {
             && ((pid == '1' && cmt().get('np', 0) >= 1)
               || (pid == '2' && cmt().get('np', 0) >= 2)
               || (pid == '3' && cmt().get('np', 0) >= 3)));
-          allow update: if false;
           allow delete: if lpW() && (isManager());
         }
       }
@@ -773,7 +777,6 @@ service cloud.firestore {
           && ((pid == 'r1' && req().get('np', 0) >= 1)
             || (pid == 'r2' && req().get('np', 0) >= 2)
             || (pid == 'r3' && req().get('np', 0) >= 3)));
-        allow update: if false;
         allow delete: if lpW() && (isManager());
       }
     }
@@ -802,7 +805,6 @@ service cloud.firestore {
       match /p/{pid} {
         allow read: if isManager();
         allow create: if lpW() && (isManager() && pid == '1' && imgOk() && exists(/databases/$(database)/documents/tkt/$(id)));
-        allow update: if false;
         allow delete: if lpW() && (isManager());
       }
     }
@@ -829,7 +831,6 @@ service cloud.firestore {
         match /o/{oid} {
           allow read: if (isManager());
           allow create: if lpW() && (canRead() && get(/databases/$(database)/documents/grp/$(gid)/m/$(mid)).data.by == request.auth.uid && oOk(nw()));
-          allow update, delete: if false;
         }
         allow delete: if lpW() && (isManager());
 
@@ -840,7 +841,6 @@ service cloud.firestore {
           allow create: if lpW() && (pid == '1' && canRead() && imgOk()
             && exists(/databases/$(database)/documents/grp/$(gid)/m/$(mid))
             && msg().by == request.auth.uid && msg().k == 'img');
-          allow update: if false;
           allow delete: if lpW() && (isManager());
         }
       }
@@ -881,7 +881,6 @@ service cloud.firestore {
       allow read: if resource.data.by == request.auth.uid;
       allow create: if lpW() && (schOk(nw()) && exists(/databases/$(database)/documents/grp/$(request.resource.data.gid))
         && (isManager() || (isActiveEmployee() && request.auth.uid in sg().mem && sg().get('ao', false) != true)));
-      allow update: if false;
       allow delete: if resource.data.by == request.auth.uid;
     }
     // ---------- נוכחות (pres) ויומן שימוש (act) – 23.11.2026 ----------
@@ -889,14 +888,12 @@ service cloud.firestore {
       allow read: if isStaff();
       allow create, update: if lpW() && (isSelf(uid) && isStaff() && presOk(nw())
         && (!nw().keys().hasAny(['n']) || isMyName(nw().n) || (exists(/databases/$(database)/documents/staff/$(uid)) && get(/databases/$(database)/documents/staff/$(uid)).data.get('name', '') == nw().n)));
-      allow delete: if false;
     }
 
     // act/{uid}_{YYYY-MM-DD}: { uid, n (השם, עד 100), day, s (כניסות-יציאות, עד 300), v (מסכים, עד 3000), t (זמן אמת) }.
     match /act/{aid} {
       allow get, list: if isManager();
       allow create, update: if lpW() && (isActiveEmployee() && !isManager() && actOk(nw(), aid));
-      allow delete: if false;
     }
 
     // ---------- חוסרים (hsr, hsph, hsx) – 18.11.2026, שלב 1 ----------
@@ -912,7 +909,6 @@ service cloud.firestore {
       match /p/{pid} {
         allow read: if (isStaff());
         allow create: if lpW() && (isStaff() && pid == '1' && imgOk() && exists(/databases/$(database)/documents/hsr/$(id)));
-        allow update: if false;
         allow delete: if lpW() && (isStaff());
       }
     }
@@ -924,7 +920,7 @@ service cloud.firestore {
         && request.resource.data.ph is string && request.resource.data.ph.matches('^[0-9]{9,15}$')
         && request.resource.data.n is string && request.resource.data.n.size() <= 60
         && isMyName(request.resource.data.byN)
-        && request.resource.data.t is int && math.abs(request.resource.data.t - request.time.toMillis()) < 120000);
+        && nowOk(request.resource.data.t));
       allow delete: if lpW() && (isManager());
     }
     match /hsx/{supId} {
@@ -934,7 +930,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['n', 'it', 't'])
         && request.resource.data.n is string && request.resource.data.n.size() <= 60
         && request.resource.data.it is list && request.resource.data.it.size() <= 3000
-        && request.resource.data.t is int && math.abs(request.resource.data.t - request.time.toMillis()) < 120000);
+        && nowOk(request.resource.data.t));
       allow delete: if lpW() && (isManager());
     }
 
@@ -962,7 +958,7 @@ service cloud.firestore {
         && nw().keys().hasAll(['uid', 'by', 'txt', 't', 'st', 'np'])
         && nw().keys().hasOnly(['uid', 'by', 'txt', 't', 'st', 'np'])
         && nw().uid == request.auth.uid
-        && nw().by is string && nw().by.size() <= 100
+        && sz(nw().by, 0, 100)
         && isMyName(nw().by)
         && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 2000
         && nowOk(nw().t)
@@ -988,7 +984,6 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['data'])
           && request.resource.data.data is string
           && request.resource.data.data.size() <= 700000);
-        allow update: if false;
         allow delete: if lpW() && (isManager());
       }
     }
@@ -1002,7 +997,7 @@ service cloud.firestore {
         && nw().keys().hasOnly(['uid', 'by', 't', 'st', 'k', 'np', 'br'])
         && brMine(nw(), get(/databases/$(database)/documents/staff/$(request.auth.uid)).data)
         && nw().uid == request.auth.uid
-        && nw().by is string && nw().by.size() <= 100 && isMyName(nw().by)
+        && sz(nw().by, 0, 100) && isMyName(nw().by)
         && nowOk(nw().t)
         && nw().st == 'new'
         && nw().k in ['invoice', 'cashout', 'deposit', 'transfer', 'zreport', 'opening', 'unknown']
@@ -1028,7 +1023,6 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['data'])
           && request.resource.data.data is string
           && request.resource.data.data.size() <= 700000);
-        allow update: if false;
         allow delete: if lpW() && (isManager());
       }
     }
@@ -1040,18 +1034,18 @@ service cloud.firestore {
         && nw().keys().hasAll(['uid', 'by', 't', 'st', 'np', 'reg', 'd', 'no', 'data'])
         && nw().keys().hasOnly(['uid', 'by', 't', 'st', 'np', 'reg', 'd', 'no', 'data', 'tm', 'od', 'otm'])
         // tm (שלב 2, לא חובה): שעת הדוח HH:MM או ריק – לחלון ההוצאות מקופה ול-zlast
-        && (!nw().keys().hasAny(['tm']) || (nw().tm is string && (nw().tm == '' || nw().tm.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))))
+        && optRe('tm', tRe())
         // od, otm (לא חובה): תאריך ושעת דף הפתיחה שצורף – תחילת החלון של הסגירה הבאה (החלטת בעל העסק). תאריך / HH:MM או ריק
-        && (!nw().keys().hasAny(['od']) || (nw().od is string && (nw().od == '' || nw().od.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'))))
-        && (!nw().keys().hasAny(['otm']) || (nw().otm is string && (nw().otm == '' || nw().otm.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))))
+        && optRe('od', dRe())
+        && optRe('otm', tRe())
         && nw().uid == request.auth.uid
-        && nw().by is string && nw().by.size() <= 100
+        && sz(nw().by, 0, 100)
         && isMyName(nw().by)
         && nowOk(nw().t)
         && (nw().st == 'new' || (nw().st == 'ok' && isManager()))
         && nw().np is int && nw().np >= 1 && nw().np <= 8
         && nw().reg in ['i_yh', 'i_nl']
-        && nw().d is string && nw().d.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && nw().d is string && nw().d.matches(dRe())
         && nw().no is string && nw().no.size() <= 30
         && nw().data is string && nw().data.size() <= 20000);
       allow update: if lpW() && (isManager()
@@ -1074,7 +1068,6 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['data'])
           && request.resource.data.data is string
           && request.resource.data.data.size() <= 700000);
-        allow update: if false;
         allow delete: if lpW() && (isManager());
       }
     }
@@ -1093,8 +1086,8 @@ service cloud.firestore {
       }
       function bodyOk() {
         return nw().reg in ['i_yh', 'i_nl']
-          && (!nw().keys().hasAny(['tm']) || (nw().tm is string && (nw().tm == '' || nw().tm.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))))
-          && nw().d is string && nw().d.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+          && optRe('tm', tRe())
+          && nw().d is string && nw().d.matches(dRe())
           && amtOk(nw().a)
           && nw().why is string && nw().why.size() > 0 && nw().why.size() <= 300
           && nw().dep in ['', '1'] && (nw().dep == '1') == nw().why.matches(depRe());
@@ -1120,7 +1113,7 @@ service cloud.firestore {
         && nw().keys().hasAll(['uid', 'by', 't', 'reg', 'd', 'a', 'why', 'dep', 'src', 'zc', 'dp'])
         && nw().keys().hasOnly(['uid', 'by', 't', 'reg', 'd', 'tm', 'a', 'why', 'dep', 'src', 'zc', 'dp'])
         && nw().uid == request.auth.uid
-        && nw().by is string && nw().by.size() <= 100
+        && sz(nw().by, 0, 100)
         && isMyName(nw().by)
         && nowOk(nw().t)
         && bodyOk()
@@ -1146,11 +1139,11 @@ service cloud.firestore {
         && nw().keys().hasOnly(['uid', 'by', 't', 'd', 'items', 'a', 'st', 'why', 'np', 'data'])
         && nw().data is string && nw().data.size() <= 5000
         && nw().uid == request.auth.uid
-        && nw().by is string && nw().by.size() <= 100
+        && sz(nw().by, 0, 100)
         && isMyName(nw().by)
         && nowOk(nw().t)
         && nw().st == 'new'
-        && nw().d is string && nw().d.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && nw().d is string && nw().d.matches(dRe())
         && nw().items is list && nw().items.size() >= 1 && nw().items.size() <= 30
         && (nw().a is int || nw().a is float) && nw().a > 0 && nw().a <= 1000000
         && nw().why is string && nw().why.size() <= 500
@@ -1167,7 +1160,7 @@ service cloud.firestore {
         && resource.data.st == 'new'
         && nw().diff(resource.data).affectedKeys().hasOnly(['d', 'data', 'fixBy', 'fixAt'])
         && nw().diff(resource.data).affectedKeys().hasAll(['fixBy', 'fixAt'])
-        && nw().d is string && nw().d.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && nw().d is string && nw().d.matches(dRe())
         && nw().data is string && nw().data.size() <= 5000
         && isMyName(nw().fixBy)
         && nowOk(nw().fixAt));
@@ -1185,7 +1178,6 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['data'])
           && request.resource.data.data is string
           && request.resource.data.data.size() <= 700000);
-        allow update: if false;
         allow delete: if lpW() && (isManager());
       }
     }
@@ -1203,10 +1195,10 @@ service cloud.firestore {
         && nw().keys().hasAll(['d', 'tm', 'id', 'uid', 't'])
         && nw().keys().hasOnly(['d', 'tm', 'id', 'uid', 't', 'od', 'otm'])
         // od, otm (לא חובה): הפתיחה שצורפה לסגירה – תחילת החלון של הסגירה הבאה. אצל עובד – כמו בסגירה
-        && (!nw().keys().hasAny(['od']) || (nw().od is string && (nw().od == '' || nw().od.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'))))
-        && (!nw().keys().hasAny(['otm']) || (nw().otm is string && (nw().otm == '' || nw().otm.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))))
-        && nw().d is string && nw().d.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
-        && nw().tm is string && (nw().tm == '' || nw().tm.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))
+        && optRe('od', dRe())
+        && optRe('otm', tRe())
+        && nw().d is string && nw().d.matches(dRe())
+        && nw().tm is string && (nw().tm == '' || nw().tm.matches(tRe()))
         && nw().id is string && nw().id.matches('^[A-Za-z0-9_-]{1,120}$')
         && nw().uid == request.auth.uid
         && nowOk(nw().t)
@@ -1244,9 +1236,8 @@ service cloud.firestore {
       allow create, update: if lpW() && (docId == 'main' && isManager()
         && request.resource.data.keys().hasOnly(['text', 'updatedAt', 'updatedBy'])
         && request.resource.data.text is string && request.resource.data.text.size() <= 8000
-        && request.resource.data.updatedAt is int && math.abs(request.resource.data.updatedAt - request.time.toMillis()) < 120000
+        && nowOk(request.resource.data.updatedAt)
         && request.resource.data.updatedBy == request.auth.uid);
-      allow delete: if false;
     }
 
     // ---------- ריבוי עסקים (משימה 2026-11-05, שלב 2) ----------
@@ -1258,7 +1249,6 @@ service cloud.firestore {
     // superadmins: המשתמש קורא רק את המסמך של עצמו. כתיבה – רק בלוח הבקרה.
     match /superadmins/{userId} {
       allow get: if isSelf(userId);
-      allow list, create, update, delete: if false;
     }
 
     // ----- הזמנות ומלאי בשורש – רק ללארג' פעמי במצב legacy (2026-11-08, שלב 1). אותם נתיבים ותנאים כמו ב-b/{bizId},
@@ -1274,7 +1264,6 @@ service cloud.firestore {
     }
     match /ordcfg/{docId} {
       allow get: if rOrd() && docId in ['main', 'seq', 'price'];
-      allow list, create, update, delete: if false;
     }
     // הדפסת מדבקות (22.11.2026): מתג עובד lbl ("הדפסת מדבקות", כבוי כברירת מחדל, גם לעובד ישן בלי perms). מנהל / מנהל־על = כן.
     function rLbl() {
@@ -1417,59 +1406,57 @@ service cloud.firestore {
       allow read: if rEdb();
       allow update: if lpW() && rEdb() && edbmDone(resource.data, request.resource.data);
       allow delete: if lpW() && rMgr();
+      match /rev/{n} { allow read: if rEdb(); } // שלב ג': גרסאות הטיוטה – נכתב רק בשרת
+    }
+    // שלב ג': edbj/{id} – מפרט שהאפליקציה שולחת (התמונות: edb_job/{id}/i{n}, n < d.n). יצירה בלבד; השרת קורא ומוחק
+    function edbjNew(id, d) { return edbId(id) && d.keys().hasOnly(['by', 'at', 'n']) && d.by == request.auth.uid && edbNow(d.at) && d.n is int && d.n >= 1 && d.n <= 16; }
+    match /edbj/{id} {
+      allow create: if lpW() && rEdb() && edbjNew(id, request.resource.data);
+    }
+    // שלב ב (7.12.2026): edbc/{גיבוב הכתובת} – זיכרון לקוח לדף אכיל ("לשלוח לבד"). נכתב רק בשרת (functions/edb-mail.js); קריאה – מנהל / עובד עם edb
+    match /edbc/{id} {
+      allow read: if rEdb();
     }
     match /prod/{id} {
       allow read: if rOrd() || rLbl();
-      allow create, update, delete: if false;
       // עלות (p/cost) – גם עובד עם הזמנות (החלטה 00:12); סיטונאי (p/ws) – מנהל בלבד
       match /p/{k} {
         allow read: if rMgr() || (k == 'cost' && rOrd());
-        allow create, update, delete: if false;
       }
     }
     match /ord/{id} {
       allow read: if rOrd() && rBrOk(resource.data.br);
-      allow create, update, delete: if false;
       match /log/{k} {
         allow read: if rOrd() && rBrOk(get(/databases/$(database)/documents/ord/$(id)).data.br);
-        allow create, update, delete: if false;
       }
     }
     // 24.11.2026 (הצעת מחיר): qt/{id} – כמו ord (הרשאת הזמנות + סניף ההצעה). כתיבה – רק השרת (functions/quotes.js)
     match /qt/{id} {
       allow read: if rOrd() && rBrOk(resource.data.br);
-      allow create, update, delete: if false;
       match /log/{k} {
         allow read: if rOrd() && rBrOk(get(/databases/$(database)/documents/qt/$(id)).data.br);
-        allow create, update, delete: if false;
       }
     }
     match /ordpay/{id} {
       allow read: if rMgr();
-      allow create, update, delete: if false;
     }
     match /stockLog/{id} {
       allow read: if rOrd() && rBrOk(resource.data.br);
-      allow create, update, delete: if false;
     }
     // 14.11.2026 (משוב סבב 3, ליקוט): "להזמין מספקים" – עובד עם הזמנות לפי סניף ההזמנה, ומנהל. כתיבה – רק השרת (ord-pick.js)
     match /supord/{id} {
       allow read: if rOrd() && rBrOk(resource.data.br);
-      allow create, update, delete: if false;
     }
     // fb/ord-catalog: קטגוריות (כולם עם הזמנות קוראים) והעברות פנימיות (לפי סניף המקור או היעד). כתיבה – רק השרת.
     match /cat/{id} {
       allow read: if rOrd();
-      allow create, update, delete: if false;
     }
     match /xfer/{id} {
       allow read: if rOrd() && (rBrOk(resource.data.from) || rBrOk(resource.data.to));
-      allow create, update, delete: if false;
     }
     // לקוחות (fb/ord-cust): קריאה – עובד/מנהל; כתיבה – רק השרת (functions/customers.js), כולל סימון סיטונאי/לקוח עסקי (בדיקת הרשאה בשרת)
     match /cust/{id} {
       allow read: if rOrd();
-      allow create, update, delete: if false;
       // fb/ord-card: פרטי כרטיס מוצפנים (cust/{id}/p/card) – אף אחד לא קורא מהאפליקציה (רק השרת, getCard)
       match /p/{k} {
         allow read, write: if false;
@@ -1477,40 +1464,32 @@ service cloud.firestore {
     }
     match /custcfg/{docId} {
       allow get: if rOrd() && docId == 'main';
-      allow list, create, update, delete: if false;
     }
     // 14.11.2026 (לקוח עסקי ומחירים, שלב 1): מחיר קבוע ללקוח – כולם עם הזמנות קוראים (26); התראות מחירון – מנהל. כתיבה – רק השרת (customers.js / orders.js)
     match /cprice/{id} {
       allow read: if rOrd();
-      allow create, update, delete: if false;
     }
     match /aralert/{id} {
       allow read: if rMgr();
-      allow create, update, delete: if false;
     }
     // 14.11.2026 (שלב 3 חלק ב'): פרטי העסק למסמכים (arcfg/main) – עובד עם הזמנות ומנהל קוראים. מונים (seq_*), מזהי בקשה (req_*) ולוגו – אף אחד. כתיבה – רק השרת (ar.js)
     match /arcfg/{docId} {
       allow get: if (rOrd() && docId == 'main') || (rMgr() && docId == 'off');
-      allow list, create, update, delete: if false;
     }
     // 15.11.2026 (שלב 4): חשבוניות, קבלות וזיכויים (ardoc) והקצאות (aralloc) – עובד עם הזמנות ומנהל קוראים (106). כתיבה – רק השרת (ar.js, lib/ar-doc.js).
     match /ardoc/{id} {
       allow read: if rOrd();
-      allow create, update, delete: if false;
     }
     match /aralloc/{id} {
       allow read: if rOrd();
-      allow create, update, delete: if false;
     }
     // fb/ord-card: יומן צפייה/העתקה של פרטי כרטיס – מנהל קורא
     match /cardLog/{id} {
       allow read: if rMgr();
-      allow create, update, delete: if false;
     }
     // ייבוא ברקע (2026-11-11, functions/imports.js): מסמך העבודה – מונים בלבד, מנהל קורא; כתיבה – רק השרת.
     match /impJobs/{id} {
       allow read: if rMgr();
-      allow create, update, delete: if false;
     }
     // תמחור מחשבונית ספק (12.11.2026, functions/pricing.js): חשבוניות לתמחור. קריאה – מנהל, או עובד פעיל עם מתג prc
     function rPrc() {
@@ -1519,10 +1498,8 @@ service cloud.firestore {
     }
     match /pinv/{id} {
       allow read: if rPrc();
-      allow create, update, delete: if false;
       match /p/{k} {
         allow read: if rPrc();
-        allow create, update, delete: if false;
       }
     }
 
@@ -1538,14 +1515,12 @@ service cloud.firestore {
     // הגדרות: main – מנהלי העסק (כשהתוספת פעילה) ומנהל־על; cap (תקרת עלות) – מנהל־על בלבד (83: מנהל העסק רואה רק אחוז ניצול)
     match /sec_cfg/{docId} {
       allow get: if (docId == 'main' && sOn() && isManager()) || isSuper();
-      allow list, create, update, delete: if false;
     }
     // שיחה אישית: רק המנהל עצמו. מנהל־על חסום במפורש, גם אם הוא מנהל של העסק לפי admins (החלטה 8):
     match /sec_chat/{uid} {
       allow read, create, update, delete: if false;
       match /m/{id} {
         allow read: if isSelf(uid) && sUser() && !isSuper();
-        allow create, update, delete: if false;
       }
     }
     // הודעה מ"מספר המנהל" (own:'mgr') – רק המנהל ששלח אותה (פ1: היומן והשיחה האישיים של כל מנהל נפרדים)
@@ -1553,48 +1528,38 @@ service cloud.firestore {
       allow get: if sUser() && (resource.data.get('own', 'sec') != 'mgr' || resource.data.get('mgr', '') == request.auth.uid);
       // שאילתה – רק כזו שמסננת לפי בעלים שאינו 'mgr' (where own in ['sec','ord']); בלי סינון – נדחית, כדי שהודעה אישית של מנהל לא תצא ברשימה
       allow list: if sUser() && resource.data.own in ['sec', 'ord'];
-      allow create, update, delete: if false;
     }
     match /sec_draft/{id} {
       allow read: if sUser();
-      allow create, update, delete: if false;
     }
     // חשבוניות שהתקבלו: שינוי מצב רק דרך secDecide (שלב 7). מנהל עם הגבלת סניפים (admins/{uid}.br) – לא קורא ישירות; הוא מקבל רק את הסניפים שלו דרך secInv
     function sNoBr() { return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('br', null) == null; }
     match /sec_inv/{id} {
       allow read: if sUser() && sNoBr();
-      allow create, update, delete: if false;
       match /p/{k} {
         allow read: if sUser() && sNoBr();
-        allow create, update, delete: if false;
       }
     }
     match /sec_facts/{id} {
       allow read: if sUser();
-      allow create, update, delete: if false;
     }
     match /sec_rules/{id} {
       allow read: if sUser();
-      allow create, update, delete: if false;
     }
     // יומן: אירוע אישי (uid) – רק של המנהל עצמו; אירוע של העסק (בלי uid) – כל מי שמשתמש במזכירה
     match /sec_cal/{id} {
       allow read: if sUser() && resource.data.get('uid', '') in ['', request.auth.uid];
-      allow create, update, delete: if false;
     }
     // דוחות (שלב 4): אישיים לכל מנהל (uid) – רק בעליו; בלי uid – כל מי שמשתמש במזכירה
     match /sec_rep/{id} {
       allow read: if sUser() && resource.data.get('uid', '') in ['', request.auth.uid];
-      allow create, update, delete: if false;
     }
     // יומן פעולות – הוספה בלבד, ורק השרת. קוראים: מי שמשתמש במזכירה, ומנהל־על
     match /sec_log/{id} {
       allow read: if sUser() || isSuper();
-      allow create, update, delete: if false;
     }
     match /sec_usage/{id} {
       allow read: if sUser() || isSuper();
-      allow create, update, delete: if false;
     }
     match /sec_mirror/{id} {
       allow read, create, update, delete: if false;
@@ -1656,7 +1621,6 @@ service cloud.firestore {
     function s3Str(v, a, b) { return v is string && v.size() >= a && v.size() <= b; }
     function s3Int(v, a, b) { return v is int && v >= a && v <= b; }
     function s3BrRe() { return '^[a-z0-9_]{2,20}$'; }
-    function s3MapRe() { return '^[sw]-[a-z0-9_]{2,20}$'; }
     function s3RunRe() { return '^([a-z0-9]{6,20}_[0-9]{8}|[a-z0-9]{6,20}_m[0-9]{13}|ad_[A-Za-z0-9-]{16,40})$'; }
     function s3SlotRe() { return '^f[0-9]{1,4}-[ab]-[0-9]{1,2}_[atb]$'; }
     // s3set/{brId} – הגדרות מנהל (חוזה 4.2): בדיוק השדות המותרים, משקלות שסכומם 100, show כולל תמיד fix
@@ -1760,24 +1724,19 @@ service cloud.firestore {
     }
     match /s3br/{brId} {
       allow read: if s3On() && r3Staff();
-      allow create, update, delete: if false;
     }
     match /s3set/{brId} {
       allow read: if s3On() && r3Staff();
       allow create, update: if s3On() && rMgr() && brId.matches(s3BrRe()) && s3SetOk(request.resource.data);
-      allow delete: if false;
     }
     match /smap/{mapId} {
       allow read: if s3On() && r3Staff();
-      allow create, update, delete: if false;
       match /ver/{vid} {
         allow read: if s3On() && (rMgr() || r3S3m());
-        allow create, update, delete: if false;
       }
       // שלב 18א (15.11.2026): נקודות סיור 360 – קריאה כמו המפה; כתיבה רק דרך השרת (s3PutPano / s3DelPano)
       match /pano/{pid} {
         allow read: if s3On() && r3Staff();
-        allow create, update, delete: if false;
       }
       match /bay/{bayId} {
         allow read: if s3On() && r3Staff();
@@ -1786,56 +1745,44 @@ service cloud.firestore {
         allow update: if s3On() && rMgr() && s3BayIds(mapId, bayId)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cat', 'exp', 'notes', 'upd', 'by'])
           && request.resource.data.diff(resource.data).affectedKeys().hasAny(['upd']) && s3BayOk(request.resource.data);
-        allow delete: if false;
       }
     }
     match /s3draft/{id} {
       allow read: if s3On() && (rMgr() || r3S3m() || (isActiveEmployee() && resource.data.get('by', '') == request.auth.uid));
-      allow create, update, delete: if false;
     }
     match /sround/{rid} {
       allow read: if s3On() && (rMgr() || (isActiveEmployee() && request.auth.uid in resource.data.get('uids', [])));
       allow create: if s3On() && rMgr() && rid.matches('^[a-z0-9]{6,20}$') && s3RoundNew(request.resource.data);
       allow update: if s3On() && rMgr() && s3RoundUpd(request.resource.data, resource.data);
-      allow delete: if false;
     }
     // סבב: מנהל בלבד. עובד – רק דרך הפונקציה s3View (חוזה 4.21). ph (התמונות על המדפים) – כל הצוות; ai – מנהל בלבד.
     match /srun/{runId} {
       allow read: if s3On() && rMgr();
-      allow create, update, delete: if false;
       match /ph/{slot} {
         allow read: if s3On() && r3Staff();
-        allow create, update, delete: if false;
       }
       match /ai/{slot} {
         allow read: if s3On() && rMgr();
-        allow create, update, delete: if false;
       }
     }
     match /s3sum/{mapId} {
       allow read: if s3On() && r3Staff();
-      allow create, update, delete: if false;
     }
     // ----- תהליך הקמת חנות (17.11.2026; חוזה: משימות/2026-11-17_תהליך-הקמת-חנות/תוצרים/0-חוזה-נתונים.md) -----
     match /s3setup/{mapId} {
       allow read: if s3On() && (rMgr() || r3S3m());
-      allow create, update, delete: if false;
       match /n/{itemId} {
         allow read: if s3On() && (rMgr() || r3S3m());
-        allow create, update, delete: if false;
       }
       match /cap/{key} {
         allow read: if s3On() && (rMgr() || r3S3m());
-        allow create, update, delete: if false;
       }
     }
     match /s3look/{mapId} {
       allow read: if s3On() && r3Staff();
-      allow create, update, delete: if false;
     }
     match /s3fix/{id} {
       allow read: if s3On() && (rMgr() || (isActiveEmployee() && resource.data.get('u', '') == request.auth.uid));
-      allow create, update, delete: if false;
     }
     match /s3appeal/{aid} {
       allow read: if s3On() && (rMgr() || (isActiveEmployee() && resource.data.get('by', '') == request.auth.uid));
@@ -1844,23 +1791,19 @@ service cloud.firestore {
         && (rMgr() || (isActiveEmployee()
             && request.auth.uid in get(/databases/$(database)/documents/srun/$(request.resource.data.run)).data.get('uids', [])));
       allow update: if s3On() && rMgr() && s3ApDec(request.resource.data, resource.data);
-      allow delete: if false;
     }
     match /s3short/{runId} {
       allow read: if s3On() && rMgr();
       allow update: if s3On() && rMgr() && s3ShOk(request.resource.data, resource.data);
-      allow create, delete: if false;
     }
     match /s3use/{key} {
       allow read: if s3On() && rMgr();
-      allow create, update, delete: if false;
     }
     // ביצועי עובד: לפי ה-uid שבנתיב (חוזה 4.16). אין collectionGroup.
     match /s3perf/{uid}/m/{month} {
       // get – עם בדיקת מזהה החודש; list (שליפת הרשימה של עובד אחד) – בלי, כי בשליפה אין מזהה מסמך לבדוק
       allow get: if s3On() && month.matches('^[0-9]{4}-[0-9]{2}$') && (rMgr() || (isSelf(uid) && isActiveEmployee()));
       allow list: if s3On() && (rMgr() || (isSelf(uid) && isActiveEmployee()));
-      allow create, update, delete: if false;
     }
     // יומן מניעת כפילות ויומן התראות – רק השרת
     match /s3qid/{id} {
@@ -1873,7 +1816,6 @@ service cloud.firestore {
     // users: שיוך המשתמש לעסק (bizId, role). המשתמש קורא רק את שלו. כתיבה – רק השרת.
     match /users/{userId} {
       allow get: if isSelf(userId);
-      allow list, create, update, delete: if false;
     }
 
     match /b/{bizId} {
@@ -1920,13 +1862,11 @@ service cloud.firestore {
       allow get: if bIsAdmin() || bIsActiveStaff() || bSuper();
       allow list: if isSuper();
       allow update: if bSuper() && superUpdOk();
-      allow create, delete: if false;
 
       // private: הגדרות שרת של העסק (למשל גיבוב אסימון ימות, קודי הזמנה) – אף אחד מהאפליקציה.
       match /private/{docId} {
         // 2026-11-08: גם private/org (מספרי חשבון מלאים של בנקים) – באותו תנאי כמו info. עובד לא קורא.
         allow get: if docId in ['info', 'org'] && ((bIsAdmin() && bActive()) || bSuper());
-        allow list, create, update, delete: if false;
       }
 
       // audit: יומן פעולות של מנהל־על. קריאה ויצירה – מנהל־על בלבד. אין עדכון ואין מחיקה, לאף אחד.
@@ -1939,7 +1879,6 @@ service cloud.firestore {
           && nowOk(request.resource.data.t)
           && request.resource.data.act is string && request.resource.data.act.size() > 0 && request.resource.data.act.size() <= 60
           && request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 500;
-        allow update, delete: if false;
       }
 
       // ----- כל האוספים הקיימים, בתוך העסק (העתק של הכללים בשורש; isManager/isActiveEmployee/isStaff ← bMgr/bEmp/bStaff,
@@ -1947,7 +1886,6 @@ service cloud.firestore {
         allow get: if (isSelf(userId) && bActive() && (bIsAdmin() || bIsActiveStaff())) || bSuper();
         // 18.11.2026: מנהל־על רואה את רשימת המנהלים של העסק (מסך העובדים – מתגי הקופה למנהלים). אחרים – לא
         allow list: if bSuper();
-        allow create, update, delete: if false;
       }
 
       // cfg: העתק של הכלל בשורש (כולל cfg/zc – סף פער בסגירת קופה, מנהל בלבד; list – מנהל בלבד)
@@ -1994,7 +1932,6 @@ service cloud.firestore {
         allow read: if fbOk() && (bMgr()
           || (bEmp() && resource.data.owner == request.auth.uid && (docId.matches('^fbhi_.*') || expOwn())));
         allow delete: if fbOk() && bMgr();
-        allow update: if false;
       }
 
       // inbox: העתק של הכלל בשורש
@@ -2007,7 +1944,7 @@ service cloud.firestore {
           && request.resource.data.get('k', 'check') == 'check'
           && brMine(request.resource.data, myStaff())
           && (!request.resource.data.keys().hasAny(['t'])
-              || (request.resource.data.t is int && math.abs(request.resource.data.t - request.time.toMillis()) < 120000))
+              || (nowOk(request.resource.data.t)))
           && get(/databases/$(database)/documents/b/$(bizId)/chunks/$(docId + '_0')).data.owner == request.auth.uid;
         allow read: if bMgr()
           || (bEmp() && resource.data.owner == request.auth.uid && expOwn());
@@ -2047,7 +1984,6 @@ service cloud.firestore {
         allow get: if bMgr()
           || (isSelf(userId) && resource.data.active == true && bActive());
         allow list: if bMgr();
-        allow create, update, delete: if false;
       }
 
       // app_backup_status: העתק של הכלל בשורש
@@ -2055,7 +1991,6 @@ service cloud.firestore {
         allow get: if bMgr()
           || (isSelf(userId) && bEmp());
         allow list: if bMgr();
-        allow create, update, delete: if false;
       }
 
       // tasks: העתק של הכלל בשורש (תוספת 'tasks'). שדרוג 2026-11-09 – ראו ההסבר בשורש.
@@ -2197,7 +2132,7 @@ service cloud.firestore {
           && isMyName(nw().by)
           && nw().st == 'open' && nw().open == '1' && nw().late == '' && nw().img == ''
           && nw().sub == 0 && nw().ok == 0 && nw().note == ''
-          && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 500
+          && sz(nw().txt, 1, 500)
           && nowOk(nw().cr)
           && nw().due is int && nw().due >= nw().cr + 259200000 && nw().due <= nw().cr + 1468800000
           && tkXOk(nw()) && nw().get('ckd', []).size() == 0 && nw().get('sa', 0) == 0 && nw().get('nd', 0) == 0);
@@ -2216,12 +2151,11 @@ service cloud.firestore {
             && nw().keys().hasAll(['uid', 'by', 'txt', 't'])
             && nw().keys().hasOnly(['uid', 'by', 'txt', 't'])
             && nw().uid == request.auth.uid
-            && nw().by is string && nw().by.size() <= 100
+            && sz(nw().by, 0, 100)
             && isMyName(nw().by)
-            && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 500
+            && sz(nw().txt, 1, 500)
             && nowOk(nw().t)
             && (bMgr() || isSender(task()) || (task().get('nc', '') == '1' && task().st == 'open')));
-          allow update: if false;
           allow delete: if feat('tasks') && (bMgr());
         }
 
@@ -2253,7 +2187,7 @@ service cloud.firestore {
         function mine(d) { return bMgr() || (bEmp() && d.owner == request.auth.uid); }
         function updOk() {
           return nw().diff(od()).affectedKeys().hasOnly(['st', 'sub', 'late', 'txt', 'dl', 'pri', 'cat', 'est', 'ck', 'ckd'])
-            && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 500
+            && sz(nw().txt, 1, 500)
             && tkXOk(nw())
             && ((nw().st == 'done' && nw().late in ['', '1'] && (od().st == 'done' ? nw().sub == od().sub : nowOk(nw().sub)))
               || (nw().st == 'open' && nw().sub == 0 && nw().late == ''));
@@ -2264,7 +2198,7 @@ service cloud.firestore {
           && nw().keys().hasOnly(['owner', 'by', 'txt', 'cr', 'due', 'st', 'sub', 'late', 'dl', 'pri', 'cat', 'est', 'ck', 'ckd'])
           && nw().owner == request.auth.uid
           && isMyName(nw().by)
-          && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 500
+          && sz(nw().txt, 1, 500)
           && nw().st == 'open' && nw().sub == 0 && nw().late == ''
           && nowOk(nw().cr)
           && nw().due is int && nw().due >= nw().cr + 259200000 && nw().due <= nw().cr + 1468800000
@@ -2283,8 +2217,8 @@ service cloud.firestore {
         function ruleOk() {
           return nw().keys().hasAll(['owner', 'by', 'txt', 'to', 'toN', 'np', 'fq', 'hh', 'mm', 'hol', 'on', 'cr', 'ed'])
             && nw().keys().hasOnly(['owner', 'by', 'txt', 'to', 'toN', 'np', 'fq', 'wd', 'md', 'hh', 'mm', 'hol', 'on', 'cr', 'ed', 'last', 'n', 'err'])
-            && nw().owner is string && nw().by is string && nw().by.size() <= 100
-            && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 500
+            && nw().owner is string && sz(nw().by, 0, 100)
+            && sz(nw().txt, 1, 500)
             && nw().to is list && nw().to.size() >= 1 && nw().to.size() <= 30
             && nw().toN is list && nw().toN.size() == nw().to.size()
             && nw().np is int && nw().np >= 0 && nw().np <= 3
@@ -2364,14 +2298,13 @@ service cloud.firestore {
             && nw().keys().hasAll(['uid', 'by', 'txt', 't'])
             && nw().keys().hasOnly(['uid', 'by', 'txt', 't', 'np'])
             && nw().uid == request.auth.uid
-            && nw().by is string && nw().by.size() <= 100
+            && sz(nw().by, 0, 100)
             && isMyName(nw().by)
-            && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 500
+            && sz(nw().txt, 1, 500)
             // 17.11.2026: np = מספר התמונות בתגובה (p/1..np, אופציונלי). בעל הבקשה – עד 3; מנהל (שאינו הבעלים) – עד 1
             && nw().get('np', 0) in [0, 1, 2, 3]
             && (nw().get('np', 0) <= 1 || req().owner == request.auth.uid)
             && nowOk(nw().t));
-          allow update: if false;
           allow delete: if feat('tasks') && (bMgr());
 
           // תמונות בתגובה (17.11.2026): rq/{id}/c/{cid}/p/1..3, מסמך {img, t, uid} (כמו p של הבקשה).
@@ -2384,7 +2317,6 @@ service cloud.firestore {
               && ((pid == '1' && cmt().get('np', 0) >= 1)
                 || (pid == '2' && cmt().get('np', 0) >= 2)
                 || (pid == '3' && cmt().get('np', 0) >= 3)));
-            allow update: if false;
             allow delete: if feat('tasks') && (bMgr());
           }
         }
@@ -2401,7 +2333,6 @@ service cloud.firestore {
             && ((pid == 'r1' && req().get('np', 0) >= 1)
               || (pid == 'r2' && req().get('np', 0) >= 2)
               || (pid == 'r3' && req().get('np', 0) >= 3)));
-          allow update: if false;
           allow delete: if feat('tasks') && (bMgr());
         }
       }
@@ -2430,7 +2361,6 @@ service cloud.firestore {
         match /p/{pid} {
           allow read: if feat('tasks') && (bMgr());
           allow create: if feat('tasks') && (bMgr() && pid == '1' && imgOk() && exists(/databases/$(database)/documents/b/$(bizId)/tkt/$(id)));
-          allow update: if false;
           allow delete: if feat('tasks') && (bMgr());
         }
       }
@@ -2456,7 +2386,6 @@ service cloud.firestore {
           match /o/{oid} {
             allow read: if feat('groups') && (bMgr());
             allow create: if feat('groups') && (canRead() && get(/databases/$(database)/documents/b/$(bizId)/grp/$(gid)/m/$(mid)).data.by == request.auth.uid && oOk(nw()));
-            allow update, delete: if false;
           }
           allow delete: if feat('groups') && (bMgr());
 
@@ -2467,7 +2396,6 @@ service cloud.firestore {
             allow create: if feat('groups') && (pid == '1' && canRead() && imgOk()
               && exists(/databases/$(database)/documents/b/$(bizId)/grp/$(gid)/m/$(mid))
               && msg().by == request.auth.uid && msg().k == 'img');
-            allow update: if false;
             allow delete: if feat('groups') && (bMgr());
           }
         }
@@ -2508,7 +2436,6 @@ service cloud.firestore {
         allow read: if feat('groups') && resource.data.by == request.auth.uid;
         allow create: if feat('groups') && (schOk(nw()) && exists(/databases/$(database)/documents/b/$(bizId)/grp/$(request.resource.data.gid))
           && (bMgr() || (bEmp() && request.auth.uid in sg().mem && sg().get('ao', false) != true)));
-        allow update: if false;
         allow delete: if feat('groups') && resource.data.by == request.auth.uid;
       }
       // ---------- נוכחות (pres) ויומן שימוש (act) – 23.11.2026 – העתק של הכלל בשורש (בלי מתג תוספת), עם התפקידים של העסק ----------
@@ -2516,14 +2443,12 @@ service cloud.firestore {
         allow read: if bStaff();
         allow create, update: if (isSelf(uid) && bStaff() && presOk(nw())
           && (!nw().keys().hasAny(['n']) || isMyName(nw().n) || (exists(/databases/$(database)/documents/b/$(bizId)/staff/$(uid)) && get(/databases/$(database)/documents/b/$(bizId)/staff/$(uid)).data.get('name', '') == nw().n)));
-        allow delete: if false;
       }
 
       // act/{uid}_{YYYY-MM-DD}: { uid, n (השם, עד 100), day, s (כניסות-יציאות, עד 300), v (מסכים, עד 3000), t (זמן אמת) }.
       match /act/{aid} {
         allow get, list: if bMgr();
         allow create, update: if (bEmp() && !bMgr() && actOk(nw(), aid));
-        allow delete: if false;
       }
 
       // ---------- חוסרים (hsr, hsph, hsx) – 18.11.2026, שלב 1 – העתק של הכלל בשורש (תוספת 'suppliers'), עם התפקידים של העסק ----------
@@ -2538,7 +2463,6 @@ service cloud.firestore {
         match /p/{pid} {
           allow read: if feat('suppliers') && (bStaff());
           allow create: if feat('suppliers') && (bStaff() && pid == '1' && imgOk() && exists(/databases/$(database)/documents/b/$(bizId)/hsr/$(id)));
-          allow update: if false;
           allow delete: if feat('suppliers') && (bStaff());
         }
       }
@@ -2550,7 +2474,7 @@ service cloud.firestore {
           && request.resource.data.ph is string && request.resource.data.ph.matches('^[0-9]{9,15}$')
           && request.resource.data.n is string && request.resource.data.n.size() <= 60
           && isMyName(request.resource.data.byN)
-          && request.resource.data.t is int && math.abs(request.resource.data.t - request.time.toMillis()) < 120000);
+          && nowOk(request.resource.data.t));
         allow delete: if feat('suppliers') && (bMgr());
       }
       match /hsx/{supId} {
@@ -2560,7 +2484,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['n', 'it', 't'])
           && request.resource.data.n is string && request.resource.data.n.size() <= 60
           && request.resource.data.it is list && request.resource.data.it.size() <= 3000
-          && request.resource.data.t is int && math.abs(request.resource.data.t - request.time.toMillis()) < 120000);
+          && nowOk(request.resource.data.t));
         allow delete: if feat('suppliers') && (bMgr());
       }
 
@@ -2588,7 +2512,7 @@ service cloud.firestore {
           && nw().keys().hasAll(['uid', 'by', 'txt', 't', 'st', 'np'])
           && nw().keys().hasOnly(['uid', 'by', 'txt', 't', 'st', 'np'])
           && nw().uid == request.auth.uid
-          && nw().by is string && nw().by.size() <= 100
+          && sz(nw().by, 0, 100)
           && isMyName(nw().by)
           && nw().txt is string && nw().txt.size() > 0 && nw().txt.size() <= 2000
           && nowOk(nw().t)
@@ -2613,7 +2537,6 @@ service cloud.firestore {
             && request.resource.data.keys().hasOnly(['data'])
             && request.resource.data.data is string
             && request.resource.data.data.size() <= 700000);
-          allow update: if false;
           allow delete: if feat('requests') && (bMgr());
         }
       }
@@ -2627,7 +2550,7 @@ service cloud.firestore {
           && nw().keys().hasOnly(['uid', 'by', 't', 'st', 'k', 'np', 'br'])
           && brMine(nw(), myStaff())
           && nw().uid == request.auth.uid
-          && nw().by is string && nw().by.size() <= 100 && isMyName(nw().by)
+          && sz(nw().by, 0, 100) && isMyName(nw().by)
           && nowOk(nw().t)
           && nw().st == 'new'
           && nw().k in ['invoice', 'cashout', 'deposit', 'transfer', 'zreport', 'opening', 'unknown']
@@ -2653,7 +2576,6 @@ service cloud.firestore {
             && request.resource.data.keys().hasOnly(['data'])
             && request.resource.data.data is string
             && request.resource.data.data.size() <= 700000;
-          allow update: if false;
           allow delete: if bMgr();
         }
       }
@@ -2663,7 +2585,6 @@ service cloud.firestore {
       function brOk(br) { return bMgr() || myStaff().get('br', null) == null || br in myStaff().br; }
       match /ordcfg/{docId} {
         allow get: if ordOk() && (docId in ['main', 'seq', 'price'] || (docId == 'cell' && feat('cellular')));
-        allow list, create, update, delete: if false;
       }
       // הדפסת מדבקות (22.11.2026): עובד עם המתג lbl קורא מוצרים כשתוספת ההזמנות פעילה (בלי p/cost ו-p/ws).
       match /lblp/{id} {
@@ -2689,23 +2610,18 @@ service cloud.firestore {
       // אסימון Gmail – ב-private/sp_gsend (סגור לאפליקציה, ראו private למעלה).
       match /spc/{id} {
         allow read: if feat('sp') && perm('sp');
-        allow write: if false;
       }
       match /spp/{id} {
         allow read: if feat('sp') && perm('sp');
-        allow write: if false;
       }
       match /spl/{id} {
         allow read: if feat('sp') && perm('sp');
-        allow write: if false;
       }
       match /spcfg/{id} {
         allow read: if feat('sp') && perm('sp');
-        allow write: if false;
       }
       match /spm/{id} {
         allow read: if feat('sp') && perm('sp');
-        allow write: if false;
       }
       match /lbls/{id} {
         allow read: if perm('lbl') && id == 'main';
@@ -2737,61 +2653,57 @@ service cloud.firestore {
         allow read: if perm('edb');
         allow update: if perm('edb') && edbmDone(resource.data, request.resource.data);
         allow delete: if bMgr();
+        match /rev/{n} { allow read: if perm('edb'); }
+      }
+      match /edbj/{id} {
+        allow create: if perm('edb') && edbjNew(id, request.resource.data);
+      }
+      // שלב ב: edbc – זיכרון לקוח; נכתב רק בשרת; קריאה – מנהל / עובד עם edb
+      match /edbc/{id} {
+        allow read: if perm('edb');
       }
       match /prod/{id} {
         // קופה (שלב 0, 17.11.2026): גם קופאי / אחראי משמרת (posAny) קורא מוצרים – בלי p/cost ו-p/ws (שם נשאר רק ordOk / מנהל)
         allow read: if ordOk() || posAny() || (feat('orders') && perm('lbl'));
-        allow create, update, delete: if false;
         // עלות (p/cost) – מנהל ועובד עם ord (החלטה 00:12); סיטונאי (p/ws) – מנהל בלבד (עובד דרך getWsPrices)
         match /p/{k} {
           allow read: if feat('orders') && (bMgr() || (k == 'cost' && ordOk()));
-          allow create, update, delete: if false;
         }
       }
       match /ord/{id} {
         allow read: if ordOk() && brOk(resource.data.br);
-        allow create, update, delete: if false;
         match /log/{k} {
           allow read: if ordOk() && brOk(get(/databases/$(database)/documents/b/$(bizId)/ord/$(id)).data.br);
-          allow create, update, delete: if false;
         }
       }
       // 24.11.2026 (הצעת מחיר): qt/{id} – כמו ord (ordOk + סניף ההצעה). כתיבה – רק השרת (functions/quotes.js)
       match /qt/{id} {
         allow read: if ordOk() && brOk(resource.data.br);
-        allow create, update, delete: if false;
         match /log/{k} {
           allow read: if ordOk() && brOk(get(/databases/$(database)/documents/b/$(bizId)/qt/$(id)).data.br);
-          allow create, update, delete: if false;
         }
       }
       // 17:47: ordpay/{ordId} – הזמנה ששולמה דרך קישור הספק: הכנסה + זיכוי אצל הספק. st: 'paid' | 'void'. מנהל בלבד (יומן הכספים)
       match /ordpay/{id} {
         allow read: if feat('orders') && bMgr();
-        allow create, update, delete: if false;
       }
       match /stockLog/{id} {
         allow read: if ordOk() && brOk(resource.data.br);
-        allow create, update, delete: if false;
       }
       // 14.11.2026 (משוב סבב 3, ליקוט): "להזמין מספקים" – עובד עם ord לפי סניף ההזמנה, ומנהל. כתיבה – רק השרת (ord-pick.js)
       match /supord/{id} {
         allow read: if ordOk() && brOk(resource.data.br);
-        allow create, update, delete: if false;
       }
       // fb/ord-catalog: קטגוריות והעברות פנימיות. מחיר סיטונאי (prod/{id}/p/ws) – תחת p/{k}, מנהל בלבד; עובד מקבל דרך getWsPrices.
       match /cat/{id} {
         allow read: if ordOk() || posAny();
-        allow create, update, delete: if false;
       }
       match /xfer/{id} {
         allow read: if ordOk() && (brOk(resource.data.from) || brOk(resource.data.to));
-        allow create, update, delete: if false;
       }
       // לקוחות (fb/ord-cust): עובד עם ord (תשובה 7) ומנהל קוראים; כתיבה – רק השרת (customers.js). wholesale – דרך השרת (עובד: רק בפתיחת לקוח עסקי חדש)
       match /cust/{id} {
         allow read: if ordOk();
-        allow create, update, delete: if false;
         // fb/ord-card: המוצפן – אין קריאה מהאפליקציה
         match /p/{k} {
           allow read, write: if false;
@@ -2799,36 +2711,29 @@ service cloud.firestore {
       }
       match /custcfg/{docId} {
         allow get: if ordOk() && docId == 'main';
-        allow list, create, update, delete: if false;
       }
       // 14.11.2026 (שלב 1): מחיר קבוע ללקוח (cprice) – עובד עם ord ומנהל קוראים; התראות מחירון (aralert) – מנהל. כתיבה – רק השרת
       match /cprice/{id} {
         allow read: if ordOk();
-        allow create, update, delete: if false;
       }
       match /aralert/{id} {
         allow read: if feat('orders') && bMgr();
-        allow create, update, delete: if false;
       }
       // 14.11.2026 (שלב 3 חלק ב'): פרטי העסק למסמכים (arcfg/main) – עובד עם הזמנות ומנהל קוראים. מונים, מזהי בקשה ולוגו – אף אחד. כתיבה – רק השרת (ar.js)
       match /arcfg/{docId} {
         allow get: if (ordOk() && docId == 'main') || (feat('orders') && bMgr() && docId == 'off');
-        allow list, create, update, delete: if false;
       }
       // 15.11.2026 (שלב 4): חשבוניות, קבלות וזיכויים (ardoc) והקצאות (aralloc) – עובד עם ord ומנהל קוראים (106). כתיבה – רק השרת. arproof / arsum – אף אחד
       match /ardoc/{id} {
         allow read: if ordOk();
-        allow create, update, delete: if false;
       }
       match /aralloc/{id} {
         allow read: if ordOk();
-        allow create, update, delete: if false;
       }
       // לקוחות הקפה מכספית (24.11.2026, functions/hk-import.js): hkcfg, hkpend, hkc, hkchk – בכוונה בלי כלל = שרת בלבד (האפליקציה קוראת דרך hkGet).
       // ניוד קווים (fb/ord-lines): תוכניות – קריאה לעובד ord רק כשמתג cellular פעיל; כתיבה – רק השרת (saveLinePlan).
       match /lineplan/{id} {
         allow read: if ordOk() && feat('cellular');
-        allow create, update, delete: if false;
       }
       match /lineLog/{id} {
         allow read, create, update, delete: if false;
@@ -2836,21 +2741,17 @@ service cloud.firestore {
       // fb/ord-card: יומן הכרטיסים – מנהל העסק בלבד
       match /cardLog/{id} {
         allow read: if feat('orders') && bMgr();
-        allow create, update, delete: if false;
       }
       // ייבוא ברקע: מסמך העבודה של העסק – מנהל העסק בלבד
       match /impJobs/{id} {
         allow read: if feat('orders') && bMgr();
-        allow create, update, delete: if false;
       }
       // תמחור מחשבונית ספק (12.11.2026): כמו בשורש – מנהל, או עובד עם prc (dflt = כבוי); תוספת מדף או הזמנות. כתיבה – רק השרת
       function prcOk() { return (feat('shelf') || feat('orders')) && perm('prc'); }
       match /pinv/{id} {
         allow read: if prcOk();
-        allow create, update, delete: if false;
         match /p/{k} {
           allow read: if prcOk();
-          allow create, update, delete: if false;
         }
       }
 
@@ -2866,14 +2767,12 @@ service cloud.firestore {
       // הגדרות: main – מנהלי העסק (כשהתוספת פעילה) ומנהל־על; cap (תקרת עלות) – מנהל־על בלבד (83: מנהל העסק רואה רק אחוז ניצול)
       match /sec_cfg/{docId} {
         allow get: if (docId == 'main' && bsOn() && bIsAdmin()) || bSuper();
-        allow list, create, update, delete: if false;
       }
       // שיחה אישית: רק המנהל עצמו. מנהל־על חסום במפורש, גם אם הוא מנהל של העסק לפי admins (החלטה 8):
       match /sec_chat/{uid} {
         allow read, create, update, delete: if false;
         match /m/{id} {
           allow read: if isSelf(uid) && bsUser() && !bSuper();
-          allow create, update, delete: if false;
         }
       }
       // הודעה מ"מספר המנהל" (own:'mgr') – רק המנהל ששלח אותה (פ1)
@@ -2881,48 +2780,38 @@ service cloud.firestore {
         allow get: if bsUser() && (resource.data.get('own', 'sec') != 'mgr' || resource.data.get('mgr', '') == request.auth.uid);
         // שאילתה – רק כזו שמסננת לפי בעלים שאינו 'mgr' (where own in ['sec','ord']); בלי סינון – נדחית, כדי שהודעה אישית של מנהל לא תצא ברשימה
         allow list: if bsUser() && resource.data.own in ['sec', 'ord'];
-        allow create, update, delete: if false;
       }
       match /sec_draft/{id} {
         allow read: if bsUser();
-        allow create, update, delete: if false;
       }
       // חשבוניות שהתקבלו: שינוי מצב רק דרך secDecide (שלב 7). מנהל עם הגבלת סניפים (admins/{uid}.br) – לא קורא ישירות; הוא מקבל רק את הסניפים שלו דרך secInv
       function bsNoBr() { return get(/databases/$(database)/documents/b/$(bizId)/admins/$(request.auth.uid)).data.get('br', null) == null; }
       match /sec_inv/{id} {
         allow read: if bsUser() && bsNoBr();
-        allow create, update, delete: if false;
         match /p/{k} {
           allow read: if bsUser() && bsNoBr();
-          allow create, update, delete: if false;
         }
       }
       match /sec_facts/{id} {
         allow read: if bsUser();
-        allow create, update, delete: if false;
       }
       match /sec_rules/{id} {
         allow read: if bsUser();
-        allow create, update, delete: if false;
       }
       // יומן: אירוע אישי (uid) – רק של המנהל עצמו; אירוע של העסק (בלי uid) – כל מי שמשתמש במזכירה
       match /sec_cal/{id} {
         allow read: if bsUser() && resource.data.get('uid', '') in ['', request.auth.uid];
-        allow create, update, delete: if false;
       }
       // דוחות (שלב 4): אישיים לכל מנהל (uid) – רק בעליו; בלי uid – כל מי שמשתמש במזכירה
       match /sec_rep/{id} {
         allow read: if bsUser() && resource.data.get('uid', '') in ['', request.auth.uid];
-        allow create, update, delete: if false;
       }
       // יומן פעולות – הוספה בלבד, ורק השרת. קוראים: מי שמשתמש במזכירה, ומנהל־על
       match /sec_log/{id} {
         allow read: if bsUser() || bSuper();
-        allow create, update, delete: if false;
       }
       match /sec_usage/{id} {
         allow read: if bsUser() || bSuper();
-        allow create, update, delete: if false;
       }
       match /sec_mirror/{id} {
         allow read, create, update, delete: if false;
@@ -2983,24 +2872,19 @@ service cloud.firestore {
       function b3s3m() { return bEmp() && pv('s3m') == true; }
       match /s3br/{brId} {
         allow read: if feat('store3d') && bStaff();
-        allow create, update, delete: if false;
       }
       match /s3set/{brId} {
         allow read: if feat('store3d') && bStaff();
         allow create, update: if feat('store3d') && bMgr() && brId.matches(s3BrRe()) && s3SetOk(request.resource.data);
-        allow delete: if false;
       }
       match /smap/{mapId} {
         allow read: if feat('store3d') && bStaff();
-        allow create, update, delete: if false;
         match /ver/{vid} {
           allow read: if feat('store3d') && (bMgr() || b3s3m());
-          allow create, update, delete: if false;
         }
         // שלב 18א: נקודות סיור 360 – קריאה כמו המפה; כתיבה רק דרך השרת (s3PutPano / s3DelPano)
         match /pano/{pid} {
           allow read: if feat('store3d') && bStaff();
-          allow create, update, delete: if false;
         }
         match /bay/{bayId} {
           allow read: if feat('store3d') && bStaff();
@@ -3009,55 +2893,43 @@ service cloud.firestore {
           allow update: if feat('store3d') && bMgr() && s3BayIds(mapId, bayId)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cat', 'exp', 'notes', 'upd', 'by'])
             && request.resource.data.diff(resource.data).affectedKeys().hasAny(['upd']) && s3BayOk(request.resource.data);
-          allow delete: if false;
         }
       }
       match /s3draft/{id} {
         allow read: if feat('store3d') && (bMgr() || b3s3m() || (bEmp() && resource.data.get('by', '') == request.auth.uid));
-        allow create, update, delete: if false;
       }
       match /sround/{rid} {
         allow read: if feat('store3d') && (bMgr() || (bEmp() && request.auth.uid in resource.data.get('uids', [])));
         allow create: if feat('store3d') && bMgr() && rid.matches('^[a-z0-9]{6,20}$') && s3RoundNew(request.resource.data);
         allow update: if feat('store3d') && bMgr() && s3RoundUpd(request.resource.data, resource.data);
-        allow delete: if false;
       }
       match /srun/{runId} {
         allow read: if feat('store3d') && bMgr();
-        allow create, update, delete: if false;
         match /ph/{slot} {
           allow read: if feat('store3d') && bStaff();
-          allow create, update, delete: if false;
         }
         match /ai/{slot} {
           allow read: if feat('store3d') && bMgr();
-          allow create, update, delete: if false;
         }
       }
       match /s3sum/{mapId} {
         allow read: if feat('store3d') && bStaff();
-        allow create, update, delete: if false;
       }
       // ----- תהליך הקמת חנות בתוך העסק (17.11.2026): אותם תנאים כמו בשורש, עם התפקידים של העסק -----
       match /s3setup/{mapId} {
         allow read: if feat('store3d') && (bMgr() || b3s3m());
-        allow create, update, delete: if false;
         match /n/{itemId} {
           allow read: if feat('store3d') && (bMgr() || b3s3m());
-          allow create, update, delete: if false;
         }
         match /cap/{key} {
           allow read: if feat('store3d') && (bMgr() || b3s3m());
-          allow create, update, delete: if false;
         }
       }
       match /s3look/{mapId} {
         allow read: if feat('store3d') && bStaff();
-        allow create, update, delete: if false;
       }
       match /s3fix/{id} {
         allow read: if feat('store3d') && (bMgr() || (bEmp() && resource.data.get('u', '') == request.auth.uid));
-        allow create, update, delete: if false;
       }
       match /s3appeal/{aid} {
         allow read: if feat('store3d') && (bMgr() || (bEmp() && resource.data.get('by', '') == request.auth.uid));
@@ -3066,21 +2938,17 @@ service cloud.firestore {
           && (bMgr() || (bEmp()
               && request.auth.uid in get(/databases/$(database)/documents/b/$(bizId)/srun/$(request.resource.data.run)).data.get('uids', [])));
         allow update: if feat('store3d') && bMgr() && s3ApDec(request.resource.data, resource.data);
-        allow delete: if false;
       }
       match /s3short/{runId} {
         allow read: if feat('store3d') && bMgr();
         allow update: if feat('store3d') && bMgr() && s3ShOk(request.resource.data, resource.data);
-        allow create, delete: if false;
       }
       match /s3use/{key} {
         allow read: if feat('store3d') && bMgr();
-        allow create, update, delete: if false;
       }
       match /s3perf/{uid}/m/{month} {
         allow get: if feat('store3d') && month.matches('^[0-9]{4}-[0-9]{2}$') && (bMgr() || (isSelf(uid) && bEmp()));
         allow list: if feat('store3d') && (bMgr() || (isSelf(uid) && bEmp()));
-        allow create, update, delete: if false;
       }
       match /s3qid/{id} {
         allow read, create, update, delete: if false;
@@ -3096,90 +2964,70 @@ service cloud.firestore {
       function posBr(br) { return bMgr() || myStaff().get('br', null) == null || br in myStaff().br; }
       match /possale/{id} {
         allow read: if posMgrRd() || (posLead() && posBr(resource.data.br)) || (posAny() && resource.data.cashier == request.auth.uid);
-        allow create, update, delete: if false;
       }
       match /pospay/{id} {
         allow read: if posLead() || posMgrRd();
-        allow create, update, delete: if false;
       }
       match /posret/{id} {
         allow read: if posLead() || posMgrRd();
-        allow create, update, delete: if false;
       }
       match /posshift/{id} {
         allow read: if posMgrRd() || (posLead() && posBr(resource.data.br)) || (posAny() && resource.data.cashier == request.auth.uid);
-        allow create, update, delete: if false;
       }
       match /posz/{id} {
         allow read: if posMgrRd() || (posLead() && posBr(resource.data.br));
-        allow create, update, delete: if false;
       }
       // מכשירי קופה: כל מי שמוכר קורא (המכשיר מוצא את הקופה שלו). רישום, פרישה והשבתה – רק השרת (posDev)
       match /posdev/{id} {
         allow read: if posAny() || posMgrRd();
-        allow create, update, delete: if false;
       }
       // poscfg/main – ההגדרות (קופה ומסך הניהול). poscfg/ctr (מונה קודי הקופות) – אף אחד מהאפליקציה
       match /poscfg/{d} {
         allow get: if d == 'main' && (posAny() || (feat('pos') && bMgr()) || bSuper());
         // POS:W3 (גל 3): poscfg/card – רק { on, mode } של אשראי במסוף מחובר. פרטי החיבור – ב-private/posCard (אף אחד מהאפליקציה)
         allow get: if d == 'card' && (posAny() || (feat('pos') && bMgr()) || bSuper());
-        allow list, create, update, delete: if false;
       }
       match /promo/{id} {
         allow read: if posAny() || posMgrRd();
-        allow create, update, delete: if false;
       }
       match /clubcfg/{d} {
         allow read: if posAny() || posMgrRd();
-        allow create, update, delete: if false;
       }
       match /clublog/{id} {
         allow read: if posLead() || posMgrRd();
-        allow create, update, delete: if false;
       }
       // POS:W3 (גל 3): poscard – עסקאות אשראי במסוף מחובר (סכום, מצב, מספר אישור, 4 ספרות – אף פעם לא מספר כרטיס).
       match /poscard/{id} {
         allow read: if posAny() || posMgrRd();
-        allow create, update, delete: if false;
       }
       match /poslog/{id} {
         allow read: if feat('pos') && bMgr();
-        allow create, update, delete: if false;
       }
       // POS:M7 – קופה ש7 (17.11.2026): יומן תקלות (poserr), התנגשויות (posconf), אינדקס גיבויים (posbk). קריאה – מנהל בלבד, כתיבה – רק השרת
       match /poserr/{id} {
         allow read: if feat('pos') && bMgr();
-        allow create, update, delete: if false;
       }
       match /posconf/{id} {
         allow read: if feat('pos') && bMgr();
-        allow create, update, delete: if false;
       }
       match /posbk/{id} {
         allow read: if feat('pos') && bMgr();
-        allow create, update, delete: if false;
       }
       // /POS:M7
       match /posgift/{code} {
         allow read: if posAny() || posMgrRd();
-        allow create, update, delete: if false;
       }
       match /posgiftlog/{id} {
         allow read: if feat('pos') && bMgr();
-        allow create, update, delete: if false;
       }
       match /posclock/{id} {
         allow read: if (feat('pos') && bMgr()) || (posAny() && resource.data.who == request.auth.uid);
-        allow create, update, delete: if false;
       }
       match /posimp/{id} {
         allow read: if feat('pos') && bMgr();
-        allow create, update, delete: if false;
       }
       match /pos_income_daily/{id} {
         allow read: if feat('pos') && bMgr();
-        allow create, update, delete: if false;
       }
       // posreq/{dev}_{reqId}: סימון נגד כפילות – אף אחד מהאפליקציה
       match /posreq/{id} {
@@ -3193,16 +3041,13 @@ service cloud.firestore {
       }
       match /poscfglog/{id} {
         allow read: if bSuper() || posOwn();
-        allow create, update, delete: if false;
       }
       // /POS:M4
       match /pospark/{id} {
         allow read: if posLead() || (posAny() && resource.data.cashier == request.auth.uid);
-        allow create, update, delete: if false;
       }
       match /poscpn/{code} {
         allow read: if feat('pos') && bMgr();
-        allow create, update, delete: if false;
       }
       // /POS:M2
       match /pospin/{id} {
@@ -3213,23 +3058,19 @@ service cloud.firestore {
       // ----- דיווח יומי – dailyRep (16.11.2026). רק בתוך העסק (לא בשורש). כל כתיבה – רק השרת (daily-rep.js). התוספת כבויה = אין גישה. -----
       match /dr/{id} {
         allow read: if feat('dailyRep') && (bMgr() || (bEmp() && resource.data.uid == request.auth.uid));
-        allow create, update, delete: if false;
         match /p/{k} {
           // בעל הדיווח לפי מסמך האב (לא לפי p.uid) – כך גם רשימה של p בלי סינון עוברת לעובד בעל הדיווח
           allow read: if feat('dailyRep') && (bMgr()
             || (bEmp() && get(/databases/$(database)/documents/b/$(bizId)/dr/$(id)).data.uid == request.auth.uid));
-          allow create, update, delete: if false;
         }
         match /x/{k} {
           allow read: if feat('dailyRep') && (bMgr()
             || (k == 'w' && bEmp() && get(/databases/$(database)/documents/b/$(bizId)/dr/$(id)).data.uid == request.auth.uid));
-          allow create, update, delete: if false;
         }
       }
       match /drcfg/{d} {
         // rem_YYYYMMDD (29.11.2026): מי קיבל תזכורת היום – למנהל (רשימת "היום" במסך סיכום יום)
         allow read: if feat('dailyRep') && ((d == 'main' && bStaff()) || (d == 'cap' && bSuper()) || (d.matches('rem_[0-9]{8}') && bMgr()));
-        allow create, update, delete: if false;
       }
 
       // closings: העתק של הכלל בשורש (תוספת 'cashClose')
@@ -3238,17 +3079,17 @@ service cloud.firestore {
         allow create: if feat('cashClose') && (bStaff() && perm('incW')
           && nw().keys().hasAll(['uid', 'by', 't', 'st', 'np', 'reg', 'd', 'no', 'data'])
           && nw().keys().hasOnly(['uid', 'by', 't', 'st', 'np', 'reg', 'd', 'no', 'data', 'tm', 'od', 'otm'])
-          && (!nw().keys().hasAny(['tm']) || (nw().tm is string && (nw().tm == '' || nw().tm.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))))
-          && (!nw().keys().hasAny(['od']) || (nw().od is string && (nw().od == '' || nw().od.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'))))
-          && (!nw().keys().hasAny(['otm']) || (nw().otm is string && (nw().otm == '' || nw().otm.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))))
+          && optRe('tm', tRe())
+          && optRe('od', dRe())
+          && optRe('otm', tRe())
           && nw().uid == request.auth.uid
-          && nw().by is string && nw().by.size() <= 100
+          && sz(nw().by, 0, 100)
           && isMyName(nw().by)
           && nowOk(nw().t)
           && (nw().st == 'new' || (nw().st == 'ok' && bMgr()))
           && nw().np is int && nw().np >= 1 && nw().np <= 8
           && nw().reg in ['i_yh', 'i_nl']
-          && nw().d is string && nw().d.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+          && nw().d is string && nw().d.matches(dRe())
           && nw().no is string && nw().no.size() <= 30
           && nw().data is string && nw().data.size() <= 20000);
         allow update: if feat('cashClose') && (bMgr()
@@ -3270,7 +3111,6 @@ service cloud.firestore {
             && request.resource.data.keys().hasOnly(['data'])
             && request.resource.data.data is string
             && request.resource.data.data.size() <= 700000);
-          allow update: if false;
           allow delete: if feat('cashClose') && (bMgr());
         }
       }
@@ -3289,8 +3129,8 @@ service cloud.firestore {
         }
         function bodyOk() {
           return nw().reg in ['i_yh', 'i_nl']
-            && (!nw().keys().hasAny(['tm']) || (nw().tm is string && (nw().tm == '' || nw().tm.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))))
-            && nw().d is string && nw().d.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+            && optRe('tm', tRe())
+            && nw().d is string && nw().d.matches(dRe())
             && amtOk(nw().a)
             && nw().why is string && nw().why.size() > 0 && nw().why.size() <= 300
             && nw().dep in ['', '1'] && (nw().dep == '1') == nw().why.matches(depRe());
@@ -3317,7 +3157,7 @@ service cloud.firestore {
           && nw().keys().hasAll(['uid', 'by', 't', 'reg', 'd', 'a', 'why', 'dep', 'src', 'zc', 'dp'])
           && nw().keys().hasOnly(['uid', 'by', 't', 'reg', 'd', 'tm', 'a', 'why', 'dep', 'src', 'zc', 'dp'])
           && nw().uid == request.auth.uid
-          && nw().by is string && nw().by.size() <= 100
+          && sz(nw().by, 0, 100)
           && isMyName(nw().by)
           && nowOk(nw().t)
           && bodyOk()
@@ -3343,11 +3183,11 @@ service cloud.firestore {
           && nw().keys().hasOnly(['uid', 'by', 't', 'd', 'items', 'a', 'st', 'why', 'np', 'data'])
           && nw().data is string && nw().data.size() <= 5000
           && nw().uid == request.auth.uid
-          && nw().by is string && nw().by.size() <= 100
+          && sz(nw().by, 0, 100)
           && isMyName(nw().by)
           && nowOk(nw().t)
           && nw().st == 'new'
-          && nw().d is string && nw().d.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+          && nw().d is string && nw().d.matches(dRe())
           && nw().items is list && nw().items.size() >= 1 && nw().items.size() <= 30
           && (nw().a is int || nw().a is float) && nw().a > 0 && nw().a <= 1000000
           && nw().why is string && nw().why.size() <= 500
@@ -3371,7 +3211,6 @@ service cloud.firestore {
             && request.resource.data.keys().hasOnly(['data'])
             && request.resource.data.data is string
             && request.resource.data.data.size() <= 700000);
-          allow update: if false;
           allow delete: if feat('cashClose') && (bMgr());
         }
       }
@@ -3388,10 +3227,10 @@ service cloud.firestore {
           && reg in ['i_yh', 'i_nl']
           && nw().keys().hasAll(['d', 'tm', 'id', 'uid', 't'])
           && nw().keys().hasOnly(['d', 'tm', 'id', 'uid', 't', 'od', 'otm'])
-          && (!nw().keys().hasAny(['od']) || (nw().od is string && (nw().od == '' || nw().od.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'))))
-          && (!nw().keys().hasAny(['otm']) || (nw().otm is string && (nw().otm == '' || nw().otm.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))))
-          && nw().d is string && nw().d.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
-          && nw().tm is string && (nw().tm == '' || nw().tm.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))
+          && optRe('od', dRe())
+          && optRe('otm', tRe())
+          && nw().d is string && nw().d.matches(dRe())
+          && nw().tm is string && (nw().tm == '' || nw().tm.matches(tRe()))
           && nw().id is string && nw().id.matches('^[A-Za-z0-9_-]{1,120}$')
           && nw().uid == request.auth.uid
           && nowOk(nw().t)
@@ -3430,9 +3269,8 @@ service cloud.firestore {
         allow create, update: if feat('yemot') && (docId == 'main' && bMgr()
           && request.resource.data.keys().hasOnly(['text', 'updatedAt', 'updatedBy'])
           && request.resource.data.text is string && request.resource.data.text.size() <= 8000
-          && request.resource.data.updatedAt is int && math.abs(request.resource.data.updatedAt - request.time.toMillis()) < 120000
+          && nowOk(request.resource.data.updatedAt)
           && request.resource.data.updatedBy == request.auth.uid);
-        allow delete: if false;
       }
     }
 

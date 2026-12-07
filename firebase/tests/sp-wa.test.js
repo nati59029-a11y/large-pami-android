@@ -1,12 +1,14 @@
 'use strict';
 // ספיישל פרינט (29.11.2026, המשך): ערוץ לכל לקוח (spc.ch), ווצאפ אוטומטי בתבנית Meta עם גיבוי למייל, שליחה ידנית (spSend ch / op:'text'), מחירון וקישור.
-// Meta מוחלפת ב-wa-mock (127.0.0.1:9795); SMTP והתראות – מדומים (setDeps); Google – google-mock. אין שום פנייה החוצה. המפתח – ערך דמה.
+// Meta מוחלפת ב-wa-mock (127.0.0.1:9795); SMTP (רק כדי לוודא שלא נשלח דרכו) והתראות – מדומים (setDeps); Google – google-mock. אין שום פנייה החוצה. המפתח – ערך דמה.
 const E = require('./sp-mail-env');
 process.env.WA_GRAPH_BASE = 'http://127.0.0.1:9795';
 const { describe, it, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const WM = require('./wa-mock');
-const { X, A, B, MGR, EMP, MB, get, coll, put, gcall, scall, rid } = E;
+const { X, A, B, MGR, EMP, MB, get, coll, put, gcall, scall, rid, connect } = E;
+// 6.12.2026: מיילים ללקוח רק מה-Gmail של העסק (בלי SMTP) – כשבודקים מייל שיוצא, מחברים Gmail קודם (connect) וקוראים את ההודעה מ-google-mock
+const GS = () => E.gsent();
 
 const NOW = Date.UTC(2026, 10, 29, 10, 0);
 const day = (n) => new Date(Date.UTC(2026, 10, 29) + n * 864e5).toISOString().slice(0, 10);
@@ -114,14 +116,15 @@ describe('ניתוב אוטומטי לפי ערוץ (after)', () => {
     assert.ok(!all.includes(TOKEN), 'המפתח לא ביומנים');
     assert.equal((await get(`b/${A}/sec_cfg/wa_use`)).odn, 1, 'מונה היציאות של העסק');
   });
-  it('ch:mail / לקוח בלי שדה עם מייל: מייל בלבד (כמו קודם), בלי ווצאפ', async () => {
+  it('ch:mail / לקוח בלי שדה עם מייל: מייל בלבד (כמו קודם, מ-Gmail העסק), בלי ווצאפ', async () => {
+    await connect(MGR);
     await setWa(); await setModes({ use: 'auto' });
     const a = await sell();
-    assert.deepEqual((await print(a.p)).r.mail, { st: 'sent', via: 'smtp' });
+    assert.deepEqual((await print(a.p)).r.mail, { st: 'sent', via: 'gmail' });
     const b = await sell({ n: 'משה', ch: 'mail' });
-    assert.deepEqual((await print(b.p)).r.mail, { st: 'sent', via: 'smtp' });
-    assert.equal(WM.sends().length, 0); assert.equal(X.SENT.length, 2);
-    assert.equal(X.SENT[0].to, CUST);
+    assert.deepEqual((await print(b.p)).r.mail, { st: 'sent', via: 'gmail' });
+    assert.equal(WM.sends().length, 0); assert.equal(GS().length, 2); assert.equal(X.SENT.length, 0, 'בלי SMTP');
+    assert.equal(GS()[0].to, CUST);
   });
   it('ch:none (במפורש): לא נשלח כלום; גם במצב "לשאול" – none/ch-none', async () => {
     await setWa(); await setModes({ use: 'auto', load: 'ask' });
@@ -143,34 +146,36 @@ describe('ניתוב אוטומטי לפי ערוץ (after)', () => {
     assert.equal(WM.sends().length, 1); assert.equal(X.SENT.length, 0);
   });
   it('שניהם: ווצאפ ומייל, כל אחד פעם אחת (spm/{mid}_w + spm/{mid}); ווצאפ נכשל – המייל יוצא פעם אחת בלבד (בלי כפילות)', async () => {
+    await connect(MGR);
     await setWa(); await setModes({ use: 'auto' });
     const a = await sell({ ch: 'both' });
     const u = await print(a.p);
-    assert.equal(u.r.mail.st, 'sent'); assert.equal(u.r.mail.via, 'wa+smtp');
-    assert.equal(WM.sends().length, 1); assert.equal(X.SENT.length, 1);
+    assert.equal(u.r.mail.st, 'sent'); assert.equal(u.r.mail.via, 'wa+gmail');
+    assert.equal(WM.sends().length, 1); assert.equal(GS().length, 1); assert.equal(X.SENT.length, 0, 'בלי SMTP');
     const L = await spm();
     assert.equal(L.length, 2);
-    assert.deepEqual(L.map((x) => x.via).sort(), ['smtp', 'wa']);
+    assert.deepEqual(L.map((x) => x.via).sort(), ['gmail', 'wa']);
     assert.ok(L.some((x) => x.id.endsWith('_w') && x.via === 'wa' && x.to === PHN));
     WM.state.mode = 'fail';
     const u2 = await print(a.p);
-    assert.equal(u2.r.mail.st, 'sent'); assert.equal(u2.r.mail.via, 'smtp'); assert.deepEqual(u2.r.mail.wa, { ok: false, why: 'wa-rejected' });
-    assert.equal(X.SENT.length, 2, 'מייל אחד לכל פעולה');
+    assert.equal(u2.r.mail.st, 'sent'); assert.equal(u2.r.mail.via, 'gmail'); assert.deepEqual(u2.r.mail.wa, { ok: false, why: 'wa-rejected' });
+    assert.equal(GS().length, 2, 'מייל אחד לכל פעולה'); assert.equal(X.SENT.length, 0, 'בלי SMTP');
   });
 });
 
 describe('גיבוי למייל בכל מקרה כשל של ווצאפ', () => {
   const fb = async (setup, why) => {
+    await connect(MGR);
     await setModes({ use: 'auto' });
     const a = await sell({ ch: 'wa' });
     await setup(a);
     const u = await print(a.p);
     assert.equal(u.r.mail.st, 'sent', why + ': ' + JSON.stringify(u.r.mail));
-    assert.equal(u.r.mail.via, 'smtp'); assert.equal(u.r.mail.fb, true); assert.deepEqual(u.r.mail.wa, { ok: false, why });
-    assert.equal(X.SENT.length, 1); assert.equal(X.SENT[0].to, CUST);
+    assert.equal(u.r.mail.via, 'gmail'); assert.equal(u.r.mail.fb, true); assert.deepEqual(u.r.mail.wa, { ok: false, why });
+    assert.equal(GS().length, 1); assert.equal(GS()[0].to, CUST); assert.equal(X.SENT.length, 0, 'בלי SMTP');
     const log = await spm();
     assert.equal(log.length, 1, 'רשומה אחת');
-    assert.equal(log[0].via, 'smtp'); assert.equal(log[0].ok, true); assert.equal(log[0].why, 'wa:' + why); assert.equal(log[0].fb, true);
+    assert.equal(log[0].via, 'gmail'); assert.equal(log[0].ok, true); assert.equal(log[0].why, 'wa:' + why); assert.equal(log[0].fb, true);
   };
   it('אין תבנית לסוג', () => fb(() => setWa({ load: { n: 'sp_load' } }), 'no-tpl'));
   it('אין חיבור (אין מספר עסקי)', () => fb(async () => { await setWa(); await put(`b/${A}/sec_cfg/wa`, {}); }, 'no-wa'));
@@ -191,6 +196,19 @@ describe('גיבוי למייל בכל מקרה כשל של ווצאפ', () => {
     assert.equal(u.r.mail.st, 'fail'); assert.equal(u.r.mail.why, 'wa-rejected'); assert.deepEqual(u.r.mail.mail, { ok: false, why: 'no-mail' });
     assert.equal(X.SENT.length, 0);
     assert.equal((await spm())[0].why, 'wa:wa-rejected,no-mail');
+  });
+  it('ווצאפ נכשל ואין Gmail מחובר: הגיבוי למייל לא יוצא דרך SMTP – fail, gmail-none, נרשם עם הסיבה', async () => {
+    await setWa(); await setModes({ use: 'auto' });
+    WM.state.mode = 'fail';
+    const a = await sell({ ch: 'wa' });
+    const u = await print(a.p);
+    assert.ok(u.ok);
+    assert.equal(u.r.mail.st, 'fail', JSON.stringify(u.r.mail)); assert.equal(u.r.mail.why, 'gmail-none'); assert.equal(u.r.mail.fb, true);
+    assert.deepEqual(u.r.mail.wa, { ok: false, why: 'wa-rejected' });
+    assert.equal(u.r.mail.mail.ok, false); assert.equal(u.r.mail.mail.why, 'gmail-none');
+    assert.equal(X.SENT.length, 0, 'בלי SMTP'); assert.equal(GS().length, 0);
+    const log = await spm();
+    assert.equal(log.length, 1); assert.equal(log[0].ok, false); assert.equal(log[0].why, 'wa:wa-rejected,gmail-none');
   });
   it('"עצור הכל" לא חוסם שליחה בלחיצה (spSend), כמו ar-send', async () => {
     await setWa(); await put(`b/${A}/sec_cfg/wa`, { pnid: PN, stop: { on: true } });
@@ -213,6 +231,7 @@ function depsNow() {
 
 describe('שליחה ידנית: spSend ch:"mail" / ch:"wa" (טקסט ל-wa.me)', () => {
   it('ch:mail ללקוח ווצאפ: מייל בלבד לכתובת שבכרטיס, גם כשהמצב האוטומטי כבוי; אותו reqId – dup', async () => {
+    await connect(MGR);
     await setWa(); await setModes({ use: 'off' });
     const a = await sell({ ch: 'wa' });
     const u = await print(a.p);
@@ -220,9 +239,9 @@ describe('שליחה ידנית: spSend ch:"mail" / ch:"wa" (טקסט ל-wa.me)'
     assert.equal((await gcall('spSend', EMP, { kind: 'use', l: u.r.id, reqId: rid() })).reason, 'mail-off', 'בלי ch – כפוף למצב');
     const reqId = rid();
     const r = await gcall('spSend', EMP, { kind: 'use', l: u.r.id, ch: 'mail', reqId });
-    assert.deepEqual(r.r, { ok: true, st: 'sent', via: 'smtp' });
+    assert.deepEqual(r.r, { ok: true, st: 'sent', via: 'gmail' });
     assert.equal((await gcall('spSend', EMP, { kind: 'use', l: u.r.id, ch: 'mail', reqId })).r.st, 'dup');
-    assert.equal(X.SENT.length, 1); assert.equal(X.SENT[0].to, CUST); assert.equal(WM.sends().length, 0);
+    assert.equal(GS().length, 1); assert.equal(GS()[0].to, CUST); assert.equal(WM.sends().length, 0); assert.equal(X.SENT.length, 0, 'בלי SMTP');
   });
   it('ch:wa / op:text: מחזיר טקסט ומספר מהכרטיס, בלי שליחה ובלי רישום; reqId לא נדרש', async () => {
     await setWa();
@@ -251,12 +270,14 @@ describe('שליחה ידנית: spSend ch:"mail" / ch:"wa" (טקסט ל-wa.me)'
 
 describe('מחירון וקישור לאזור אישי', () => {
   it('מחירון במייל: ללקוח מהרשימה בלבד, גם עובד עם sp; פרטי העסק מההגדרות; הנחה; סוג אחד', async () => {
+    await connect(MGR);
     const a = await sell();
     const r = await gcall('spSend', MGR, { kind: 'pl', c: a.c, ch: 'mail', reqId: rid() });
-    assert.deepEqual(r.r, { ok: true, st: 'sent', via: 'smtp' });
-    const m = X.SENT[0];
+    assert.deepEqual(r.r, { ok: true, st: 'sent', via: 'gmail' });
+    assert.equal(X.SENT.length, 0, 'בלי SMTP');
+    const m = GS()[0];
     assert.equal(m.to, CUST); assert.match(m.subject, /מחירון/);
-    assert.match(m.text, /רינה כהן/); assert.match(m.text, /בסיס A4/); assert.match(m.text, /מוסדית A4/); assert.match(m.text, /דפוס הצפון · 04-1234567/); assert.ok(!m.text.includes('מע״מ'), 'בלי המילה מע״מ (הוסרה מהמחירון בכוונה ב-2.12.2026)');
+    assert.match(m.text, /רינה כהן/); assert.match(m.text, /בסיס A4/); assert.match(m.text, /מוסדית A4/); assert.match(m.text, /דפוס הצפון · 04-1234567/); assert.ok(!/מע[״"]?מ/.test(m.text), 'בלי המילה מע"מ (החלטה 2.12.2026, commit 3340e519)');
     assert.ok(!m.text.includes('051-5005011'), 'בלי פרטי המקור הקבועים');
     const t = await gcall('spSend', MGR, { kind: 'pl', c: a.c, op: 'text', t: 'basic', d: 10 });
     assert.equal(t.r.st, 'text'); assert.match(t.r.text, /הנחה מיוחדת: 10%/); assert.ok(!/מוסדית A4/.test(t.r.text));
@@ -265,11 +286,12 @@ describe('מחירון וקישור לאזור אישי', () => {
     assert.equal((await gcall('spSend', MGR, { kind: 'pl', c: 'nope_c', ch: 'mail', reqId: rid() })).r.why, 'no-cust');
   });
   it('קישור לאזור אישי: בלי קישור פעיל – none/no-link; אחרי spLink – במייל ובטקסט; גם עובד עם sp', async () => {
+    await connect(MGR);
     const a = await sell();
     assert.equal((await gcall('spSend', MGR, { kind: 'link', c: a.c, ch: 'mail', reqId: rid() })).r.why, 'no-link');
     const l = await K.call.spLink({ now: NOW })({ auth: { uid: MGR, token: {} }, data: { op: 'make', c: a.c } });
     const r = await gcall('spSend', MGR, { kind: 'link', c: a.c, ch: 'mail', reqId: rid() });
-    assert.equal(r.r.st, 'sent'); assert.ok(X.SENT[0].text.includes(l.url));
+    assert.equal(r.r.st, 'sent'); assert.ok(GS()[0].text.includes(l.url)); assert.equal(X.SENT.length, 0, 'בלי SMTP');
     const t = await gcall('spSend', MGR, { kind: 'link', c: a.c, op: 'text' });
     assert.ok(t.r.text.includes(l.url));
     const te = await gcall('spSend', EMP, { kind: 'link', c: a.c, op: 'text' });
@@ -306,12 +328,13 @@ describe('spDaily לפי ערוץ', () => {
     assert.equal(r[A].sent, 1); assert.equal(WM.sends().length, 1);
   });
   it('ch:wa בלי תבנית לתפוגה – גיבוי למייל; לקוח עסק אחר לא נוגע', async () => {
+    await connect(MGR);
     await setWa({ low: { n: 'sp_low' } }); await setModes({ exp: 'auto' });
     const a = await sell({ ch: 'wa' });
     await patch(`b/${A}/spp/${a.p}`, { exp: day(5) });
     const r = await OPS._core.runAll({ now: NOW, only: A });
     assert.equal(r[A].sent, 1);
-    assert.equal(WM.sends().length, 0); assert.equal(X.SENT.length, 1); assert.equal(X.SENT[0].to, CUST);
+    assert.equal(WM.sends().length, 0); assert.equal(GS().length, 1); assert.equal(GS()[0].to, CUST); assert.equal(X.SENT.length, 0, 'בלי SMTP');
     const L = await spm();
     assert.equal(L[0].why, 'wa:no-tpl');
     assert.equal((await coll(`b/${B}/spm`)).length, 0);

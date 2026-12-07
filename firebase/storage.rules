@@ -282,14 +282,30 @@ service firebase.storage {
     //   delete: מנהל העסק; עובד פעיל – רק אחרי "טופל" (edbm done). נמחק גם בשרת (clean) ואחרי 14 יום (lifecycle edb_mail/ – storage-tmp-lifecycle.yml).
     function edbmSt(m) { return m.get('st', ''); }
     match /edb_mail/{mid}/{f} {
-      allow get: if edbIn('largpeami') && f.matches('^[0-3]$') && edbmSt(firestore.get(/databases/(default)/documents/edbm/$(mid)).data) == 'new';
+      allow get: if edbIn('largpeami') && f.matches('^([0-3]|x[0-9]{1,2})$') && edbmSt(firestore.get(/databases/(default)/documents/edbm/$(mid)).data) == 'new';
       allow delete: if uIn('largpeami', 'admin') || (uIn('largpeami', 'worker') && edbmSt(firestore.get(/databases/(default)/documents/edbm/$(mid)).data) == 'done');
       allow create, list, update: if false;
     }
     match /b/{bizId}/edb_mail/{mid}/{f} {
-      allow get: if edbIn(bizId) && f.matches('^[0-3]$') && edbmSt(firestore.get(/databases/(default)/documents/b/$(bizId)/edbm/$(mid)).data) == 'new';
+      allow get: if edbIn(bizId) && f.matches('^([0-3]|x[0-9]{1,2})$') && edbmSt(firestore.get(/databases/(default)/documents/b/$(bizId)/edbm/$(mid)).data) == 'new';
       allow delete: if uIn(bizId, 'admin') || (uIn(bizId, 'worker') && edbmSt(firestore.get(/databases/(default)/documents/b/$(bizId)/edbm/$(mid)).data) == 'done');
       allow create, list, update: if false;
+    }
+
+    // דף אכיל, שלב ג' (7.12.2026): תמונות של מפרט העבודה בשליחה ללקוח – edb_job/{jid}/i{n} (ו-b/{bizId}/edb_job/...). ההרשאה דרך edbj/{jid} (שם נאכף המתג edb):
+    //   create בלבד – היוצר (by), עד שעה מהיצירה, n < d.n, JPEG / PNG / WEBP עד 25MB, בלי דריסה. השרת קורא, בודק, מעתיק ל-edb_mail/{mid}/x{k} ומוחק (lifecycle edb_job/ – יום).
+    function edbjImg(f, j) {
+      return resource == null && request.resource.size <= 25 * 1024 * 1024 && request.resource.contentType.matches('^image/(jpeg|png|webp)$')
+        && f.matches('^i[0-9]{1,2}$') && int(f.replace('[^0-9]', '')) < j.get('n', 0)
+        && j.get('by', '') == request.auth.uid && j.get('at', 0) is int && j.get('at', 0) > request.time.toMillis() - 3600000;
+    }
+    match /edb_job/{jid}/{f} {
+      allow create: if edbIn('largpeami') && edbjImg(f, firestore.get(/databases/(default)/documents/edbj/$(jid)).data);
+      allow get, list, update, delete: if false;
+    }
+    match /b/{bizId}/edb_job/{jid}/{f} {
+      allow create: if edbIn(bizId) && edbjImg(f, firestore.get(/databases/(default)/documents/b/$(bizId)/edbj/$(jid)).data);
+      allow get, list, update, delete: if false;
     }
 
     // דיווח יומי (dailyRep, 16.11.2026): הקלטות העובדים – b/{bizId}/dr/{id}/a{i}.wav. רק השרת (Admin SDK) כותב וקורא;

@@ -88,6 +88,13 @@ for (const E of ENVS) {
       await assertFails(e.doc(N()).set(item(E.e1, { cust: { nm: 'דני', ph: '050-123' } })), 'טלפון עם מקף');
       await assertFails(e.doc(N()).set(item(E.e1, { cust: { nm: 'דני', x: 1 } })));
       await assertFails(e.doc(N()).set(item(E.e1, { ord: { id: '../x', no: 1 } })));
+      // 6.12.2026: pr – המוצר מהמלאי (מזהה / ברקוד / קוד פריט), רשות
+      await assertSucceeds(e.doc(N()).set(item(E.e1, { st: 'pend', pr: { id: 'P1', bc: '729111', sku: 'ab12' } })));
+      await assertSucceeds(e.doc(N()).set(item(E.e1, { st: 'pend', pr: { bc: '729111' } })));
+      await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', pr: { bc: '7', x: 1 } })), 'pr עם שדה זר');
+      await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', pr: { bc: 'x'.repeat(81) } })), 'ברקוד ארוך');
+      await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', pr: { id: 5 } })), 'מזהה לא מחרוזת');
+      await assertFails(e.doc(N()).set(item(E.e1, { st: 'pend', pr: 'P1' })), 'pr לא מפה');
       await assertFails(e.doc(N()).set(item(E.e1, { np: 2 })));
       await assertFails(e.doc(N()).set(item(E.e1, { ub: E.e1, ut: Date.now() })), 'ub רק בעדכון');
       // בדיקת אבטחה 19.11 – ליקויים 2 ו-3: איברי sups / supN נבדקים; h לא נשלח ביצירה (גם לא ריק, גם לא "בשם המנהל")
@@ -193,7 +200,8 @@ for (const E of ENVS) {
         await assertFails(doc(u).update({ q: 6, ub: u, ut, h: (o.h || []).concat([ie(E.e1, ut, { k: 'part', q0: 10, q: 6 })]) }), 'רשומה בשם אחר');
         await assertFails(doc(u).update({ q: 6, ub: u, ut, h: (o.h || []).concat([{ k: 'man', t: ut, byN: u, u }]) }), 'man בלי שינוי מצב');
         await assertFails(doc(u).update({ st: 'arr', q: 6, ub: u, ut, h: (o.h || []).concat([ie(u, ut, { k: 'part', q0: 10, q: 6 })]) }), 'part עם שינוי מצב');
-        await assertSucceeds(doc(u).update({ q: 6, ub: u, ut, h: (o.h || []).concat([ie(u, ut, { k: 'part', q0: 10, q: 6 })]) }));
+        await assertFails(doc(u).update({ q: 6, ub: u, ut, h: (o.h || []).concat([ie(u, ut, { k: 'part', q0: 10, q: 6, au: false })]) }), 'au רק true');
+        await assertSucceeds(doc(u).update({ q: 6, ub: u, ut, h: (o.h || []).concat([ie(u, ut, { k: 'part', q0: 10, q: 6, au: true })]) }));
         // ביטול החלקי: חוזר בדיוק ל-10
         o = await cur(); ut = nu();
         await assertFails(doc(u).update({ q: 11, ub: u, ut, h: o.h.concat([{ k: 'unp', t: ut, byN: u, u }]) }), 'unp לכמות אחרת');

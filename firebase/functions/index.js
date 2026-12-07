@@ -295,6 +295,22 @@ Object.assign(exports, require('./ord-pick'));
 Object.assign(exports, require('./ord-fin'));
 // מלאי שמור – תפוגה (2.12.2026): ordRsvTick – שחרור אוטומטי של מלאי שמור להזמנה שלא התקדמה 7 ימים, והתראה למנהלים יום לפני – ord-rsv.js
 Object.assign(exports, require('./ord-rsv'));
+// רכש מספקים (3.12.2026, פרק 10): poSave, poAct, poRecv, poImg, poList, poGet, poSuggest, poMin, poPdf – po.js
+Object.assign(exports, require('./po'));
+// משלוחים ואספקות (3.12.2026, פרק 7): dlvSave, dlvSt, dlvImg, dlvPf, dlvDay, dlvOrd, dlvCfg – dlv.js
+Object.assign(exports, require('./dlv'));
+// עמלות עובדים (3.12.2026, פרק 11): commCfg, commRep, commMine, commClose, commSetEmp – comm.js
+Object.assign(exports, require('./comm'));
+// דוחות ניהוליים (3.12.2026, פרק 15): repRun – reports.js
+Object.assign(exports, require('./reports'));
+// עוזר ניהולי (4.12.2026, פרק 12): aiAsk, aiRecs, aiCfg, aiAuto – ai-assist.js. המלצות בלבד, בלי פונקציות כתיבה
+Object.assign(exports, require('./ai-assist'));
+// מבצעי הקופה בהזמנות (5.12.2026): ordPromos, ordPromoTick – ord-promo.js
+Object.assign(exports, require('./ord-promo'));
+// דף הזמנה בקישור ללקוחות (7.12.2026, חלק א): ordWeb (onRequest, us-central1 בלבד – כתובת קבועה בקישור) – ord-web.js
+Object.assign(exports, require('./ord-web'));
+// הזמנות מהמזכירה ועדכוני לקוח (7.12.2026, חלקים ב–ג): ordLineOk – ord-notify.js
+Object.assign(exports, require('./ord-notify'));
 // הצעת מחיר ללקוח (24.11.2026): qtSave, qtSet (ובהמשך כל פונקציה שנוספת ל-FNS ב-quotes.js – מיוצאת אוטומטית). quotes.js. לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./quotes'));
 // הצעת מחיר – PDF ושליחה (24.11.2026, שלב 4): qtPdf, qtSend – quotes-pdf.js

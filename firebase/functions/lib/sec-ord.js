@@ -109,7 +109,7 @@ function match(txt, prods) {
   if (!c.length) return { st: 'ask', opts: [] };
   const full = c.filter((x) => x.r.full);
   if (full.length === 1) return { st: 'ok', p: full[0].p };
-  if (full.length > 1 && full[0].r.all && full[0].r.s > full[1].r.s) return { st: 'ok', p: full[0].p };
+  if (full.length > 1 && full[0].r.all && full[0].r.s > full[1].r.s) return { st: 'ok', p: full[0].p, unsure: true }; // 7.12.2026: נבחר מבין כמה התאמות – "לבדיקה" בהזמנה
   return { st: 'pick', opts: c.slice(0, MAX_OPTS).map((x) => x.p) };
 }
 
@@ -136,6 +136,7 @@ function line(it, prods, ctx) {
     if (pr == null) { out.why = 'price'; return out; }
     if (pr <= 0) { out.why = 'price0'; return out; } // לא שולחים ללקוח מחיר 0 (גם wp:0) – לבירור
     Object.assign(out, { st: 'ok', block: false, id: m.p.id, name: m.p.name, pr, sum: Math.round(pr * qty) });
+    if (m.unsure) out.chk = true; // 7.12.2026: זוהה לא בוודאות (כמה מוצרים מתאימים) – בהזמנה שתיווצר השורה מסומנת "לבדיקה" ועובד מאשר (ordLineOk)
     const ws = !!(o.cust && o.cust.wholesale === true);
     if (ws && num(m.p.wp) != null) out.ex = true; // מחיר סיטונאי = לפני מע"מ (pricing.js); מחיר לצרכן = כולל מע"מ
     const ct = ws ? ctoOf(m.p) : 0;

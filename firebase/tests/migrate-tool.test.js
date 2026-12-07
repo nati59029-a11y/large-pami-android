@@ -492,6 +492,8 @@ describe('כלי העברה – באמולטור עם נתוני דמה', () => 
     assert.deepEqual(sec.filter(c => !COPY.includes(c)), [], 'כל SEC_COLLS מועתקים');
     assert.ok(sec.includes('sec_mrq') && COPY.includes('sec_mrq'), 'sec_mrq (בקשות מנהלים, 29.11.2026) מגובה ומועתק; תת-האוסף m עם ההורה');
     assert.ok(sec.includes('sec_mem') && COPY.includes('sec_mem'), 'sec_mem (זיכרון אישי של גיטי, 2.12.2026) מגובה ומועתק');
+    assert.ok(sec.includes('sec_job') && COPY.includes('sec_job'), 'sec_job (משימות ברקע של גיטי, 3.12.2026) מגובה ומועתק');
+    assert.ok(sec.includes('sec_actq') && COPY.includes('sec_actq'), 'sec_actq (תור "לבד" של גיטי, 3.12.2026) מגובה ומועתק');
     const secRoot = fs.readFileSync(path.join(ROOT, 'functions', 'secretary.js'), 'utf8').match(/const SEC_ROOT_COLLS = Object\.freeze\(\[([^\]]*)\]/)[1].match(/'([^']+)'/g).map(x => x.slice(1, -1));
     assert.deepEqual(secRoot.filter(c => !SHARED.includes(c)), [], 'טבלאות הניתוב בשורש הן SHARED');
   });

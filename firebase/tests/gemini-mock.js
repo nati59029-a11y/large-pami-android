@@ -5,7 +5,7 @@
 
 const http = require('node:http');
 
-const PORT = 9799;
+const PORT = Number(process.env.GEMINI_MOCK_PORT) || 9799; // GEMINI_MOCK_PORT – כשכמה סוכנים מריצים בדיקות במקביל באותה מכונה
 const MODELS = [
   { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
   { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
@@ -112,11 +112,12 @@ function payAnswer(body) {
   return { candidates: [{ content: { parts: [{ text: typeof r === 'string' ? r : JSON.stringify(r) }], role: 'model' }, finishReason: 'STOP' }], usageMetadata: state.secUsage };
 }
 const state = { payrule: null, bayscan: null, bayscanSeq: [], dr: null, mapqs: null, mapqsSeq: [], mapfix: null, mapfixSeq: [], mapdraftSeq: [], ordparse: null, shelf: null, mapdraft: null, invlines: null, invMaxImg: 0, mode: 'ok', requests: [], listCalls: 0, split: false, fenced: false, delayMs: 0, listDelayMs: 0, gone: [], strict: false, classify: null, sec: null, secUsage: { promptTokenCount: 1000, candidatesTokenCount: 200 } };
-function reset() { state.edbm = null; state.secrule = null; state.payrule = null; state.bayscan = null; state.bayscanSeq = []; state.dr = null; state.mapqs = null; state.mapqsSeq = []; state.mapfix = null; state.mapfixSeq = []; state.mapdraftSeq = []; state.ordparse = null; state.shelf = null; state.mapdraft = null; state.invlines = null; state.invMaxImg = 0; state.gone = []; state.strict = false; state.sec = null; state.secUsage = { promptTokenCount: 1000, candidatesTokenCount: 200 }; state.classify = null; state.mode = 'ok'; state.requests = []; state.listCalls = 0; state.split = false; state.fenced = false; state.delayMs = 0; state.listDelayMs = 0; }
+function reset() { state.aiask = null; state.edbm = null; state.secrule = null; state.payrule = null; state.bayscan = null; state.bayscanSeq = []; state.dr = null; state.mapqs = null; state.mapqsSeq = []; state.mapfix = null; state.mapfixSeq = []; state.mapdraftSeq = []; state.ordparse = null; state.shelf = null; state.mapdraft = null; state.invlines = null; state.invMaxImg = 0; state.gone = []; state.strict = false; state.sec = null; state.secUsage = { promptTokenCount: 1000, candidatesTokenCount: 200 }; state.classify = null; state.mode = 'ok'; state.requests = []; state.listCalls = 0; state.split = false; state.fenced = false; state.delayMs = 0; state.listDelayMs = 0; }
 
 function kindOf(body) {
   const si = body && body.systemInstruction && body.systemInstruction.parts && body.systemInstruction.parts[0] && body.systemInstruction.parts[0].text;
   if (typeof si === 'string' && si.startsWith('SEC-CHAT-V1')) return 'sec';
+  if (typeof si === 'string' && si.startsWith('AI-ASK-V1')) return 'aiask'; // עוזר ניהולי (4.12.2026, functions/ai-assist.js)
   if (typeof si === 'string' && si.startsWith('ORD-PARSE-V1')) return 'ordparse';
   if (typeof si === 'string' && si.startsWith('DR-REP-V1')) return 'dr'; // דיווח יומי (lib/prompts-dr.js)
   if (typeof si === 'string' && si.startsWith('SEC-INV-RULE-V1')) return 'secrule'; // 26.11.2026: הוראה למזכירה בכתיבה חופשית (secretary-inv.js ruleOp)
@@ -176,6 +177,14 @@ function rawAnswer(kind, body) {
   if (kind === 'payrule') return payAnswer(body || {});
   if (kind === 'secrule') { let r = state.secrule; try { if (typeof r === 'function') r = r(body); } catch (e) { r = 'mock error'; } return { candidates: [{ content: { parts: [{ text: typeof r === 'string' ? r : JSON.stringify(r || {}) }], role: 'model' }, finishReason: 'STOP' }], usageMetadata: state.secUsage }; }
   if (kind === 'sec') return secAnswer(body || {});
+  // עוזר ניהולי: state.aiask = (body) => ({ calls:[{name,args}] } | { text }). ברירת מחדל: סבב ראשון – הכלי sales, סבב שני (יש functionResponse) – טקסט
+  if (kind === 'aiask') {
+    const hasRes = (body.contents || []).some((c) => (c.parts || []).some((p) => p.functionResponse));
+    let r = hasRes ? { text: 'תשובה מדומה' } : { calls: [{ name: 'sales', args: { period: 'week' } }] };
+    try { if (typeof state.aiask === 'function') r = state.aiask(body) || r; } catch (e) { r = { text: 'mock error: ' + e.message }; }
+    const parts = r.calls ? r.calls.map((c) => ({ functionCall: { name: c.name, args: c.args || {} } })) : [{ text: String(r.text) }];
+    return { candidates: [{ content: { parts, role: 'model' }, finishReason: 'STOP' }], usageMetadata: state.secUsage };
+  }
   // דף אכיל מהמייל: state.edbm = תשובה (אובייקט / מחרוזת) או פונקציה (body) → תשובה. ברירת מחדל: כל הקבצים מתאימים
   if (kind === 'edbm') {
     const nf = (((body.contents || [])[0] || {}).parts || []).filter((p) => p.inlineData || p.inline_data).length;

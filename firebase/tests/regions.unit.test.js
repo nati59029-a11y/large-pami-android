@@ -15,7 +15,7 @@ const hook = require(path.join(FN_DIR, 'yemot-hook.js')); // tzintukJoin מוש�
 const R = require(path.join(FN_DIR, 'lib', 'region.js'));
 
 const BOTH = ['europe-west1', 'us-central1'];
-const SINGLE = ['expirePromosOnLine', 'syncLegacyAdmin', 'syncLegacyStaff', 'tzintukJoin', 'publicBrand', 'secBackupDaily', 'secRemind', 'secDaily', 'secWaHook', 'secOAuthCb', 'secMailHook', 'secCalSync', 'recurringTasks', 's3Rounds', 's3Clean', 'arFile', 'arRemind', 'secMediaClean', 'pushAct', 'drRemind', 'cxBotWatch', 'shTick', 'spOAuthCb', 'spCard', 'spDaily', 'ordRsvTick'];
+const SINGLE = ['aiAuto', 'ordPromoTick', 'expirePromosOnLine', 'syncLegacyAdmin', 'syncLegacyStaff', 'tzintukJoin', 'publicBrand', 'secBackupDaily', 'secRemind', 'secDaily', 'secWaHook', 'secOAuthCb', 'secMailHook', 'secCalSync', 'recurringTasks', 's3Rounds', 's3Clean', 'arFile', 'arRemind', 'secMediaClean', 'pushAct', 'drRemind', 'cxBotWatch', 'shTick', 'spOAuthCb', 'spCard', 'spDaily', 'ordRsvTick', 'ordWeb'];
 const ep = (f) => f && f.__endpoint;
 const regions = (f) => [].concat(ep(f).region || []);
 const entries = Object.entries(ex).filter(([, f]) => ep(f));
@@ -30,7 +30,7 @@ describe('אזורי פונקציות (מעבר לאירופה)', () => {
 
   it('כל פונקציה מיוצאת היא onCall או אחת מהפונקציות המיוחדות', () => {
     const other = entries.filter(([, f]) => !ep(f).callableTrigger).map(([n]) => n).sort();
-    assert.deepEqual(other, ['arFile', 'arRemind', 'cxBot', 'cxBotWatch', 'drRemind', 'expirePromosOnLine', 'grpDel', 'grpDelB', 'grpMDel', 'grpMDelB', 'grpMsg', 'grpMsgB', 'grpNew', 'grpNewB', 'grpSch', 'hsPush', 'hsPushB', 'ordRsvTick', 'piInbox', 'piInboxB', 'piRetry', 'posBackupDaily', 'posOpsWatch', 'posSaleSend', 'ptkPush', 'ptkPushB', 'publicBrand', 'pushAct', 'recurringTasks', 'runImportChunk', 's3Clean', 's3Rounds', 'secBackupDaily', 'secCalSync', 'secDaily', 'secEdbmWork', 'secMailHook', 'secMailWork', 'secMediaClean', 'secOAuthCb', 'secRemind', 'secWaEsPage', 'secWaHook', 'secWaWork', 'shTick', 'spCard', 'spDaily', 'spOAuthCb', 'syncLegacyAdmin', 'syncLegacyStaff', 'tkPush', 'tkPushB']);
+    assert.deepEqual(other, ['aiAuto', 'arFile', 'arRemind', 'cxBot', 'cxBotWatch', 'drRemind', 'expirePromosOnLine', 'grpDel', 'grpDelB', 'grpMDel', 'grpMDelB', 'grpMsg', 'grpMsgB', 'grpNew', 'grpNewB', 'grpSch', 'hsPush', 'hsPushB', 'ordPromoTick', 'ordRsvTick', 'ordWaNotify', 'ordWaNotifyB', 'ordWeb', 'piInbox', 'piInboxB', 'piRetry', 'posBackupDaily', 'posOpsWatch', 'posSaleSend', 'ptkPush', 'ptkPushB', 'publicBrand', 'pushAct', 'recurringTasks', 'runImportChunk', 's3Clean', 's3Rounds', 'secBackupDaily', 'secCalSync', 'secDaily', 'secEdbmWork', 'secMailHook', 'secMailWork', 'secMediaClean', 'secOAuthCb', 'secRemind', 'secWaEsPage', 'secWaHook', 'secWaWork', 'shTick', 'spCard', 'spDaily', 'spOAuthCb', 'syncLegacyAdmin', 'syncLegacyStaff', 'tkPush', 'tkPushB']);
     assert.ok(callable.length >= 60, 'נמצאו רק ' + callable.length + ' פונקציות onCall');
   });
 
@@ -196,7 +196,12 @@ describe('אזור הפונקציות באפליקציה', () => {
   });
 
   it('אין us-central1 בשום קובץ של האפליקציה (חוץ מ-vendor)', () => {
-    const hits = walk(WWW).filter((f) => /\.(html|js|json|css)$/.test(f) && fs.readFileSync(f, 'utf8').includes('us-central1')).map((f) => path.relative(WWW, f));
+    // חריג יחיד ומכוון: sp.js – ניסיון אחד באזור הישן כשהשרת לא ענה (2.12.2026, משוב "אין חיבור"; FN_OLD בלבד)
+    const OLD_OK = { 'sp.js': /^const FN_OLD=\(\)=>`https:\/\/us-central1-\$\{FB\.projectId\}\.cloudfunctions\.net`;$/ };
+    const hits = walk(WWW).filter((f) => /\.(html|js|json|css)$/.test(f)).filter((f) => {
+      const rel = path.relative(WWW, f), lines = fs.readFileSync(f, 'utf8').split('\n').filter((l) => l.includes('us-central1'));
+      return lines.length && !(OLD_OK[rel] && lines.every((l) => OLD_OK[rel].test(l.trim()) || /^\s*(\/\*|\*|\/\/)|^\s*ואז ניסיון/.test(l)));
+    }).map((f) => path.relative(WWW, f));
     assert.deepEqual(hits, []);
   });
 });

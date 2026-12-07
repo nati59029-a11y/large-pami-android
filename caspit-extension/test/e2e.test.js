@@ -37,6 +37,9 @@ async function caspitRoute(route) {
   // המשרד האחורי של כספית: /bo#/... (כמו באתר האמיתי). כל נתיב אחר – "קופת המכירה" המדומה, שסופרת כל לחיצה (אסור שהתוסף ייגע בה)
   if (p === '/bo' || p === '/bo/') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: FIXTURE });
   const JSONR = (o) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(o) });
+  // 0.1.30: המבצע הקיים (טופס העריכה) – שמות, מחירים, ברקודים וטלפון; אסור שיגיעו לדוח, רק המפתחות והסוגים
+  if (p === '/bo/promotions/301') return JSONR({ id: 301, name: 'קוקה קולה 1+1 סודי', description: 'מבצע סודי לחברים', price: 13.9, buy_quantity: 3, is_active: true, discount_type: null, store_ids: [7, 9], start_date: '2026-11-01', items: [{ barcode: '7290000000017', item_name: 'קוקה קולה 1.5 ליטר', price: 13.9 }, { barcode: '7290000000024', item_name: 'ספרייט 1.5 ליטר', price: 12.4, qty: 5 }], customer_group: { name: 'רותם בלומנפלד', phone: '0521234567' }, prices_by_barcode: { '7290000000099': { price: 4.55 } }, 'שם פרטי': 'משה' });
+  if (p === '/bo/promotions/301/get_barcodes') return JSONR([{ barcode: '7290000000017', item_name: 'קוקה קולה 1.5 ליטר' }, { barcode: '7290000000024', item_name: 'ספרייט 1.5 ליטר', is_main: false }]);
   if (p === '/api/me') return JSONR({ email: 'owner@example.co.il', phone: '052-1234567', token: 'Zx9kQ2mP7vL4nR8sT1wY6bC3', items: [{ id: 4580123412341234, name: 'x' }] });
   // משימות של כספית (run-as-job) והקובץ שלהן
   if (/^\/bo\/merkaz\/(items\/(full_)?report\.xlsx|reports\/sales_items)$/.test(p)) return JSONR({ job_id: 7, success: true });
@@ -301,7 +304,7 @@ test('מצב היכרות: דוח מסונן, עד 1MB, בלי סודות שתו
   await pop.goto(`chrome-extension://${EXT_ID}/popup.html`);
   await caspitPage().evaluate(() => localStorage.removeItem('brPicks')); // 0.1.13: רק הבחירות של ההיכרות
   await pop.click('#disc');
-  const s = await waitFor(async () => { const x = await store(); return x.discSt && x.discSt.st !== 'run' && x.disc ? x : null; }, 300e3, 'discovery');
+  const s = await waitFor(async () => { const x = await store(); return x.discSt && x.discSt.st !== 'run' && x.disc ? x : null; }, 420e3, 'discovery'); // 0.1.28: גם טופסי המבצע
   assert.equal(s.discSt.st, 'ok', JSON.stringify(s.disc.rep.err));
   const rep = s.disc.rep;
   const txt = JSON.stringify(rep);
@@ -374,6 +377,42 @@ test('מצב היכרות: דוח מסונן, עד 1MB, בלי סודות שתו
   assert.deepEqual(pf.kinds[2], ['num', 'text', 'date', 'date', 'text', 'num', 'text']);
   assert.equal(await caspitPage().evaluate(() => localStorage.getItem('prmX')), '1', '"יצוא לאקסל" נלחץ פעם אחת');
   for (const nm of ['קוקה קולה', 'במבה', 'X+Y', '30/11/2026']) assert.ok(!txt.includes(nm), 'תוכן מבצע בדוח: ' + nm);
+  // 0.1.28 טופסי המבצע (מסך): "הוסף מבצע" ו"עריכה" (שורה ראשונה) – לחיצה אחת כל אחד; בטופס קריאה בלבד; יציאה בלי לחיצה; מספר השורות לא השתנה
+  { const PF = rep.promoForm, PE = rep.promoEdit;
+    assert.equal(PF.st, 'ok', JSON.stringify(PF)); assert.equal(PE.st, 'ok', JSON.stringify(PE));
+    assert.equal(rep.promoAlarm, undefined); assert.equal(PF.alarm, false); assert.equal(PE.alarm, false);
+    assert.deepEqual([PF.before, PF.after, PE.before, PE.after], [2, 2, 2, 2]);
+    assert.deepEqual([PF.kind, PF.hash, PF.leave, PE.kind, PE.hash, PE.leave], ['route', '#/promotions/new', 'nav', 'route', '#/promotions/{id}/edit', 'nav']);
+    assert.equal(PF.click.t, 'הוסף מבצע'); assert.equal(PF.click.where, 'page'); assert.equal(PE.click.by, 'text');
+    assert.deepEqual(PF.heads, ['הוספת מבצע', 'פרטי מבצע', 'תנאי המבצע', 'מוצרים במבצע']);
+    assert.deepEqual(PE.heads, ['עריכת מבצע ?', 'פרטי מבצע', 'תנאי המבצע', 'מוצרים במבצע'], 'כותרת עם שם המבצע → רק המילים המבניות');
+    const fl = (R) => Object.fromEntries(R.fields.filter((f) => f.kind !== 'radio').map((f) => [f.lbl, f])), A = fl(PF), E = fl(PE);
+    assert.deepEqual(Object.keys(A), ['שם מבצע', 'סוג מבצע', 'סוג הטבה', 'כמות', 'מחיר מבצע', 'אחוז הנחה', 'מתאריך', 'עד תאריך', 'מועדון לקוחות', 'פעיל', 'מוצרים']);
+    assert.deepEqual(Object.keys(E), Object.keys(A));
+    assert.deepEqual([A['שם מבצע'].kind, A['שם מבצע'].req, A['שם מבצע'].ph, A['שם מבצע'].vis], ['text', true, 'שם המבצע', true]);
+    assert.deepEqual([A['סוג מבצע'].kind, A['סוג מבצע'].n], ['select', 5]); assert.deepEqual(A['סוג מבצע'].opts, ['בחר סוג', 'מחיר קבוע', 'כמות במחיר', 'אחוז הנחה', 'קנה X קבל Y']);
+    assert.deepEqual([A['סוג הטבה'].kind, A['סוג הטבה'].opened, A['סוג הטבה'].closed], ['multiselect', true, true]); assert.deepEqual(A['סוג הטבה'].opts, ['הנחה בשקלים', 'הנחה באחוזים', 'מחיר מבצע']);
+    assert.deepEqual([A['מועדון לקוחות'].n, A['מועדון לקוחות'].opts], [2, undefined], 'מועדון / לקוחות – רק המספר');
+    assert.deepEqual([A['מוצרים'].kind, A['מוצרים'].search, A['מוצרים'].async, A['מוצרים'].n, A['מוצרים'].opts], ['multiselect', true, true, 0, undefined], 'פריטים – חיפוש אסינכרוני, בלי הקלדה');
+    // 0.1.29: placeholder גולמי (עד 80 תווים) – רצף ספרות ארוך מוחלף בניקוי הכללי
+    assert.deepEqual([A['כמות'].kind, A['מחיר מבצע'].ph, A['אחוז הנחה'].ph], ['number', '0.00', '[phone]'], 'מספר טלפון – הניקוי הכללי מחליף');
+    assert.deepEqual([A['מתאריך'].kind, A['מתאריך'].dp, A['מתאריך'].ro, A['מתאריך'].ph], ['date', 'vdp', true, 'dd/mm/yyyy']);
+    assert.deepEqual([A['שם מבצע'].grp, A['כמות'].grp, A['מוצרים'].grp], ['פרטי מבצע', 'תנאי המבצע', 'מוצרים במבצע'], '0.1.29: הקבוצה של כל שדה');
+    assert.deepEqual([A['שם מבצע'].ord, A['סוג מבצע'].ord], [0, 1]); assert.equal(A['מחיר מבצע'].step, '0.01');
+    assert.deepEqual(rep.promoList.cols, ['מספר מבצע', 'שם מבצע', 'מתאריך', 'עד תאריך', 'סוג מבצע', 'מחיר מבצע', 'סטטוס', 'פעולות'], '0.1.29: כותרות הרשימה');
+    assert.deepEqual([PF.tabs, PE.tabs], [[], []], 'בטופס הזה אין לשוניות');
+    assert.deepEqual([A['עד תאריך'].dp, A['עד תאריך'].req, A['עד תאריך'].fmt], ['native', true, 'yyyy-mm-dd']);
+    assert.deepEqual(PF.fields.filter((f) => f.kind === 'radio').map((f) => [f.lbl, f.group]), [['כל הימים', 'pfDays'], ['ימים נבחרים', 'pfDays']]);
+    assert.ok(Object.values(A).every((f) => f.filled !== true || f.lbl === 'מועדון לקוחות'), 'טופס ההוספה ריק');
+    // עריכה: רק "יש ערך" ותבנית התאריך – בלי הערכים עצמם
+    for (const k of ['שם מבצע', 'סוג מבצע', 'סוג הטבה', 'כמות', 'מחיר מבצע', 'מתאריך', 'עד תאריך', 'מוצרים']) assert.equal(E[k].filled, true, k);
+    // תיקון בודק 3: תיבת סימון / רדיו – בלי filled (מה שמסומן במבצע הקיים)
+    assert.equal(E['פעיל'].filled, undefined); assert.ok(PE.fields.filter((f) => f.kind === 'radio' || f.kind === 'checkbox').every((f) => f.filled === undefined), JSON.stringify(PE.fields));
+    assert.equal(E['אחוז הנחה'].filled, false); assert.equal(E['מתאריך'].fmt, 'dd/mm/yyyy'); assert.equal(E['עד תאריך'].fmt, 'yyyy-mm-dd'); assert.equal(E['מוצרים'].multi, true);
+    assert.deepEqual(PF.btns, ['שמור', 'ביטול']); assert.deepEqual(PE.btns, ['שמור', 'ביטול', 'מחק מבצע']);
+    for (const v of ['קוקה', '13.9', '01/11/2026', '2026-11-30', '1.5 ליטר', 'כהנוביץ', 'זהב']) assert.ok(!JSON.stringify([PF, PE]).includes(v) && !txt.includes(v), 'ערך מטופס המבצע בדוח: ' + v);
+    const g = await caspitPage().evaluate(() => ['prmAdd', 'prmEdit', 'prmMsOpen', 'prmExtra', 'prmState'].map((k) => localStorage.getItem(k)));
+    assert.deepEqual(g, ['1', '1', '2', null, null], 'לחיצה אחת על "הוסף מבצע", אחת על "עריכה"; "שמור" / "ביטול" לא נלחצו'); }
   // 0.1.12: מסך הייבוא – קריאה בלבד: בלי שום לחיצה / פוקוס / שינוי (impClicks של הרינדור האחרון), בלי בחירת סוג ובלי קובץ
   const is = rep.pages.find((p) => p.name === 'imp-screen');
   assert.equal(is.ok, true); assert.equal(is.ro, true); assert.equal(is.hash, '#/csv-imports'); assert.equal(is.probe, undefined);
@@ -502,6 +541,321 @@ test('מצב היכרות: דוח מסונן, עד 1MB, בלי סודות שתו
   assert.equal(sent.kind, 'disc');
   for (const x of SECRETS) assert.ok(!JSON.stringify(sent).includes(x), 'leaked to server ' + x);
   await pop.close();
+});
+
+// 0.1.28 טופסי המבצע – וריאנטים של כספית המדומה (prmMode), דרך __cxTest.promo (רק טופסי המבצע, בלי כל ההיכרות)
+const PRM_KEYS = ['prmMode', 'prmAddRow', 'prmExtra', 'prmState', 'prmAdd', 'prmEdit', 'prmMsOpen', 'attHits'];
+const prmLs = async (o) => {
+  const pg = caspitPage();
+  await pg.evaluate(([K, x]) => { for (const k of K) localStorage.removeItem(k); for (const [k, v] of Object.entries(x)) localStorage.setItem(k, v); }, [PRM_KEYS, o || {}]);
+};
+const prmGet = () => caspitPage().evaluate((K) => Object.fromEntries(K.map((k) => [k, localStorage.getItem(k)])), PRM_KEYS);
+const VALS = ['קוקה', '13.9', '01/11/2026', '2026-11-30', '1.5 ליטר', 'כהנוביץ', 'זהב'];
+
+test('0.1.28 טופס מבצע בחלון (modal): "מבצע חדש" וסמל "עריכה" (title); קריאה בלבד; יציאה בטעינה מחדש, בלי לחיצה; השורות לא השתנו', async () => {
+  await prmLs({ prmMode: 'modal' });
+  try {
+    const r = await sw.evaluate(() => self.__cxTest.promo('#/promotions'));
+    assert.equal(r.alarm, false, JSON.stringify(r));
+    assert.deepEqual([r.form.st, r.form.kind, r.form.hash, r.form.leave, r.form.before, r.form.after, r.form.click.t], ['ok', 'modal', '#/promotions', 'reload', 2, 2, 'מבצע חדש'], JSON.stringify(r.form));
+    assert.deepEqual([r.edit.st, r.edit.kind, r.edit.leave, r.edit.before, r.edit.after, r.edit.click.by], ['ok', 'modal', 'reload', 2, 2, 'title'], JSON.stringify(r.edit));
+    assert.deepEqual(r.form.heads.slice(0, 2), ['מבצע חדש', 'הוספת מבצע']); assert.equal(r.edit.heads[0], 'עריכת מבצע'); assert.equal(r.edit.heads[1], 'עריכת מבצע ?');
+    assert.ok(r.form.fields.some((f) => f.lbl === 'סוג הטבה' && f.opened && f.closed && f.opts.length === 3), JSON.stringify(r.form.fields));
+    assert.ok(r.edit.fields.find((f) => f.lbl === 'מחיר מבצע').filled);
+    const t = JSON.stringify(r);
+    for (const v of VALS) assert.ok(!t.includes(v), 'ערך בטופס: ' + v);
+    const g = await prmGet();
+    assert.deepEqual([g.prmAdd, g.prmEdit, g.prmMsOpen, g.prmExtra, g.prmState, g.attHits], ['1', '1', '2', null, null, null], JSON.stringify(g));
+    assert.equal(await caspitPage().evaluate(() => document.querySelectorAll('[role=dialog]').length), 0, 'החלון נסגר (טעינה מחדש)');
+  } finally { await prmLs(); }
+});
+
+test('0.1.28 אזעקה: "הוסף מבצע" שמוסיף שורה מיד → alarm, ועוצרים (בלי "עריכה")', async () => {
+  await prmLs({ prmAddRow: '1' });
+  try {
+    const r = await sw.evaluate(() => self.__cxTest.promo('#/promotions'));
+    assert.equal(r.alarm, true, JSON.stringify(r)); assert.equal(r.form.alarm, true);
+    assert.deepEqual([r.form.before, r.form.after], [2, 3]);
+    assert.deepEqual(r.edit, { st: 'stopped' });
+    const g = await prmGet();
+    assert.deepEqual([g.prmAdd, g.prmEdit, g.prmState, g.attHits], ['1', null, null, null], JSON.stringify(g));
+  } finally { await prmLs(); }
+});
+
+test('0.1.28 not-found: בלי "הוסף מבצע" / בלי רשימה → not-found ועוצרים בלי ללחוץ; בלי "עריכה" → רק טופס ההוספה', async () => {
+  try {
+    await prmLs({ prmMode: 'noadd' });
+    let r = await sw.evaluate(() => self.__cxTest.promo('#/promotions'));
+    assert.deepEqual([r.form.st, r.form.what, r.form.before, r.edit.st, r.alarm], ['not-found', 'add', 2, 'stopped', false], JSON.stringify(r));
+    assert.deepEqual([(await prmGet()).prmAdd, (await prmGet()).prmEdit], [null, null]);
+    await prmLs({ prmMode: 'nolist' });
+    r = await sw.evaluate(() => self.__cxTest.promo('#/promotions'));
+    assert.deepEqual([r.form.st, r.form.what, r.form.before, r.edit.st], ['not-found', 'list', -1, 'stopped'], JSON.stringify(r));
+    assert.deepEqual([(await prmGet()).prmAdd, (await prmGet()).prmEdit], [null, null], 'בלי רשימה – לא לוחצים גם על "הוסף מבצע"');
+    await prmLs({ prmMode: 'noedit' });
+    r = await sw.evaluate(() => self.__cxTest.promo('#/promotions'));
+    assert.deepEqual([r.form.st, r.form.alarm, r.edit.st, r.edit.what, r.alarm], ['ok', false, 'not-found', 'edit', false], JSON.stringify(r));
+    const g = await prmGet();
+    assert.deepEqual([g.prmAdd, g.prmEdit, g.attHits], ['1', null, null], JSON.stringify(g));
+  } finally { await prmLs(); }
+});
+
+// ---------- 0.1.29: המבנה של כספית האמיתית (ag-grid, #/advanced-promotions/new), "כמה שיותר פרטים" ----------
+const AG_KEYS = ['agEd', 'agTabRow', 'agPost', 'agExtra', 'agAddN', 'agEditN', 'agTabN', 'agMsOpen', 'attHits', 'agTy', 'agTyPost', 'agTySel', 'agTyOpen', 'agTyLog', 'agNoTb', 'agLeavePost'];
+const agLs = (o) => caspitPage().evaluate(([K, x]) => { for (const k of K) localStorage.removeItem(k); for (const [k, v] of Object.entries(x)) localStorage.setItem(k, v); }, [AG_KEYS, o || {}]);
+const agGet = () => caspitPage().evaluate((K) => Object.fromEntries(K.map((k) => [k, localStorage.getItem(k)])), AG_KEYS);
+// ערכים של המבצע הקיים (טופס העריכה) – אסור שיגיעו לדוח
+const AG_VALS = ['1+1 סודי', '37.5', '13.9', '01/11/2026', '30/11/2026', 'מבצע סודי לחברים', 'כהנוביץ', 'בלומנפלד', '0521234567', 'חברי זהב'];
+
+test('0.1.29 ag-grid (#/advanced-promotions): טקסטים גולמיים, לשוניות / מתגים (לא שמירה / ביטול / X), כפתור העריכה בתא, עריכה בלי ערכים, מועדון לקוחות – רק המספר', async () => {
+  await agLs();
+  try {
+    const r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    assert.equal(r.alarm, false, JSON.stringify(r));
+    const F = r.form, E = r.edit;
+    // רשימה: כותרות גולמיות, הסיכום של ag-grid → המספר הכולל בספירה (בלי countPartial), מסננים
+    assert.deepEqual(r.list.cols, ['מזהה', 'סוג', 'תאריך התחלה', 'שם', 'מבצע פעיל', 'תיאור', 'תאריך סיום', 'פעולות']);
+    assert.deepEqual([r.list.ag, r.list.sum.first, r.list.sum.last, r.list.sum.total, r.list.sum.pages], [true, 1, 3, 5, 2]);
+    assert.deepEqual(r.list.filters.map((f) => [f.k, f.t]), [['lbl', 'חיפוש לפי שם מבצע'], ['ph', 'הקלד שם'], ['cb', 'הצג מבצעים לא פעילים'], ['cb', 'הצג מבצעים שפג תוקפם']]);
+    assert.deepEqual([F.st, F.kind, F.hash, F.leave, F.before, F.after, F.totalBefore, F.totalAfter, F.countPartial], ['ok', 'route', '#/advanced-promotions/new', 'nav', 3, 3, 5, 5, undefined], JSON.stringify(F));
+    // הוספה: טקסטים גולמיים – כותרות, תוויות, placeholder, עזרה, title, כפתורים (גם בלי מילים), תיבות סימון עם הטקסט של ההורה והכותרת הקרובה
+    assert.deepEqual(F.heads, ['מבצע חדש', 'סוג מבצע', 'ימים בשבוע', 'מוצרים', 'קטגוריות']);
+    assert.deepEqual(F.btns, ['כמות במחיר', 'אחוז הנחה', 'קנה X קבל Y', 'תצוגה מקדימה', 'עזרה', 'X', 'ביטול', 'שמור מבצע']);
+    assert.deepEqual(F.icons.map((b) => [b.t || '', b.title || '', b.aria || '', b.icon || '']), [['', 'עזרה', '', 'fa fa-question-circle'], ['X', '', 'Close', '']]);
+    assert.deepEqual(F.tips, ['ריק = כל הסניפים']);
+    const by = (R) => Object.fromEntries(R.filter((f) => f.lbl).map((f) => [f.lbl, f])), A = by(F.fields);
+    assert.deepEqual(Object.keys(A), ['שם', 'סניפים', 'כמות', 'מחיר', 'בתוקף מתאריך', 'בתוקף עד תאריך', 'מועדון לקוחות', 'טקסט לקבלה', 'מוצרים', 'כפל מבצעים', 'הדפס שלט']);
+    assert.deepEqual([A['שם'].name, A['שם'].grp, A['שם'].ord], ['name', 'מבצע חדש', 1]);
+    assert.deepEqual([A['כמות'].min, A['כמות'].step, A['כמות'].def, A['כמות'].near, A['מחיר'].ph, A['מחיר'].step], ['1', '1', '1', 'סוג מבצע', '0.00', '0.01']);
+    assert.deepEqual([A['סניפים'].title, A['סניפים'].ph, A['סניפים'].opts], ['ריק = כל הסניפים', 'בחר סניפים', ['יהודה הנשיא', 'נחל לכיש']]);
+    assert.equal(A['טקסט לקבלה'].help, 'יודפס בתחתית הקבלה');
+    assert.deepEqual([A['בתוקף מתאריך'].dp, A['בתוקף מתאריך'].fmt, A['בתוקף מתאריך'].def], ['vdp', 'dd/mm/yyyy', undefined]);
+    assert.deepEqual(F.fields.filter((f) => f.kind === 'checkbox' && !f.lbl).map((f) => [f.ptxt, f.near]), ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי'].map((d) => [d, 'ימים בשבוע']));
+    // מוצרים – שמות מותרים; מועדון לקוחות – רק המספר
+    assert.deepEqual(A['מוצרים'].opts, ['קוקה קולה 1.5 ליטר', 'במבה 80 גרם', 'ביסלי גריל']);
+    assert.deepEqual([A['מועדון לקוחות'].n, A['מועדון לקוחות'].opts, A['מועדון לקוחות'].optsHidden], [3, undefined, 'person']);
+    // לשוניות / מתגים: כל אחד נלחץ פעם אחת, ואילו שדות הופיעו; "ביטול" / "שמור מבצע" (גם בתוך .btn-group) – לא
+    // תיקון בודק 0.1.29 (סבב 1): מתג רק בקבוצה מסומנת (data-toggle=buttons); כפתור בקבוצה רגילה – מועמד (cand), לא נלחץ
+    assert.deepEqual(F.tabs.map((t) => [t.t, t.kind, t.st, t.bad || '']), [['כמות במחיר', 'toggle', 'ok', ''], ['אחוז הנחה', 'toggle', 'ok', ''], ['קנה X קבל Y', 'toggle', 'ok', ''], ['תצוגה מקדימה', 'toggle', 'skip', 'cand'], ['מוצרים', 'tab', 'ok', ''], ['קטגוריות', 'tab', 'ok', ''], ['ביטול', 'toggle', 'skip', 'denied'], ['שמור מבצע', 'toggle', 'skip', 'denied']]);
+    assert.deepEqual(F.tabs.filter((t) => t.st === 'ok').map((t) => t.added), [[], ['אחוז הנחה'], ['קנה', 'קבל'], ['קנה', 'קבל'], ['קנה', 'קבל', 'קטגוריה']]);
+    assert.ok(F.tabs[1].fields.some((f) => f.lbl === 'אחוז הנחה' && f.min === '0' && f.max === '100'), JSON.stringify(F.tabs[1]));
+    assert.equal(F.tabs[0].on, true); assert.ok(!JSON.stringify(F.tabs).includes('sig'));
+    assert.deepEqual(F.net.filter((n) => n.p.startsWith('/bo/api/')).map((n) => [n.p, (n.q || []).join()]), [['/bo/api/advanced-promotions/new', 'store'], ['/bo/api/promotion-types', '']], 'בקשות GET של הטופס – נתיב בלבד');
+    // עריכה: המועמדים נרשמו, נלחץ הכפתור (לא ה-span) לפי הטקסט "עריכה"; מחיקה / שכפול – מסומנים bad
+    assert.deepEqual(E.cands.map((c) => [c.tag, c.t || '', c.title || '', c.icon || '', c.col, c.sig || '', !!c.bad]), [['button', 'עריכה', '', 'fa fa-pencil', 'פעולות', 'text', false], ['button', '', 'מחיקה', 'fa fa-trash', 'פעולות', '', true], ['button', '', 'שכפול מבצע', 'fa fa-copy', 'פעולות', '', true]]);
+    assert.deepEqual([E.st, E.click.tag, E.click.by, E.kind, E.hash, E.leave, E.before, E.after, E.totalBefore, E.totalAfter], ['ok', 'button', 'text', 'route', '#/advanced-promotions/{id}', 'nav', 3, 3, 5, 5], JSON.stringify(E));
+    assert.match(E.click.css, /span\.ag-cell-value>div>button\.btn-primary\.btn$/);
+    // עריכה – אותו מבנה, בלי ערכים: בלי def, בלי מצב תיבות סימון, בלי הלשונית הפעילה, בלי added; כותרות – רק המילים המבניות
+    assert.deepEqual(E.heads, ['עריכת מבצע ?', 'סוג מבצע', 'ימים ?', 'מוצרים', 'קטגוריות']);
+    assert.ok(E.fields.every((f) => f.grp === 'עריכת מבצע ?'), 'כותרת הקבוצה בעריכה – בלי שם המבצע');
+    assert.ok(E.fields.concat(...E.tabs.map((t) => t.fields || [])).every((f) => f.def === undefined && (f.kind !== 'checkbox' || f.filled === undefined)), 'בלי ערכים ובלי מצב תיבות סימון');
+    assert.ok(E.tabs.every((t) => t.on === undefined && t.added === undefined), JSON.stringify(E.tabs));
+    assert.deepEqual(E.tabs.map((t) => [t.t, t.st]), F.tabs.map((t) => [t.t, t.st]));
+    assert.deepEqual(by(E.fields)['מועדון לקוחות'].opts, undefined);
+    const txt = JSON.stringify(r);
+    for (const v of AG_VALS) assert.ok(!txt.includes(v), 'ערך בדוח: ' + v);
+    // לחיצות: "הוסף מבצע" ו"עריכה" פעם אחת; 5 לשוניות בכל טופס; אף שמירה / ביטול / X / מחיקה / שכפול / מסנן, בלי הקלדה ובלי בחירה (attHits ריק)
+    const g = await agGet();
+    assert.deepEqual([g.agAddN, g.agEditN, g.agTabN, g.agExtra, g.attHits], ['1', '1', '10', null, null], JSON.stringify(g));
+    assert.ok(+g.agMsOpen >= 6, 'רשימות נפתחו לקריאה: ' + g.agMsOpen);
+  } finally { await agLs(); }
+});
+
+test('0.1.29 ag-grid: כפתורי השורה בלי סימן עריכה → לא לוחצים (רק המועמדים); כפתור יחיד btn-primary בלי סימן → גם לא נלחץ; מתג שמוסיף שורה → אזעקה ועצירה', async () => {
+  try {
+    await agLs({ agEd: 'amb' });
+    let r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    assert.deepEqual([r.form.st, r.edit.st, r.edit.what, r.edit.cands.length, r.alarm], ['ok', 'not-found', 'edit', 2, false], JSON.stringify(r.edit));
+    assert.deepEqual(r.edit.cands.map((c) => c.icon), ['fa fa-cog', 'fa fa-eye']);
+    let g = await agGet();
+    assert.deepEqual([g.agAddN, g.agEditN, g.attHits], ['1', null, null], JSON.stringify(g));
+    await agLs({ agEd: 'only' });
+    r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    // תיקון בודק 0.1.29 (סבב 1, ליקוי 6): כפתור btn-primary יחיד בלי סימן עריכה – לא נלחץ (רק המועמד נרשם)
+    assert.deepEqual([r.edit.st, r.edit.what, r.edit.click, r.edit.cands.length, r.alarm], ['not-found', 'edit', undefined, 1, false], JSON.stringify(r.edit));
+    g = await agGet();
+    assert.deepEqual([g.agAddN, g.agEditN, g.attHits], ['1', null, null], JSON.stringify(g));
+    // לחיצה על מתג סוג המבצע מוסיפה שורה (המספר הכולל של ag-grid משתנה, העמוד עדיין 3 שורות) → אזעקה, בלי "עריכה"
+    await agLs({ agTabRow: '1' });
+    r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    assert.deepEqual([r.form.alarm, r.alarm, r.form.before, r.form.after, r.form.totalBefore, r.form.totalAfter, r.form.leave], [true, true, 3, 3, 5, 8, 'nav'], JSON.stringify(r.form));
+    assert.deepEqual(r.edit, { st: 'stopped' });
+    g = await agGet();
+    assert.deepEqual([g.agAddN, g.agEditN, g.attHits], ['1', null, null], JSON.stringify(g));
+  } finally { await agLs(); }
+});
+
+test('תיקון בודק 0.1.29 (סבב 1, הערה 2): בקשה שאינה GET לאותו מקור בזמן שהטופס פתוח → אזעקה, עצירת הלשוניות, יציאה בלי לחיצה, בלי "עריכה"', async () => {
+  try {
+    await agLs({ agPost: '1' });
+    const r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    const F = r.form;
+    assert.deepEqual([F.st, F.err && F.err.code, F.netAlarm, F.alarm, r.alarm, F.leave, F.before, F.after], ['err', 'net-write', true, true, true, 'nav', 3, 3], JSON.stringify(F));
+    assert.deepEqual(F.netWrite, [{ m: 'POST', p: '/bo/api/advanced-promotions/autosave', st: 404 }]);
+    assert.deepEqual(F.tabs.map((t) => [t.t, t.st]), [['כמות במחיר', 'net-write']], 'נעצרו אחרי הלשונית הראשונה');
+    assert.deepEqual(r.edit, { st: 'stopped' });
+    const g = await agGet();
+    assert.deepEqual([g.agAddN, g.agEditN, g.agTabN, g.attHits], ['1', null, '1', null], JSON.stringify(g));
+  } finally { await agLs(); }
+});
+
+// ---------- 0.1.30: סוגי המבצע (#promotionTypeId) ומבנה המבצע הקיים ----------
+const AG_TYPES = ['קנה X פריטים בהנחה/מחיר קבועים (למשל 3 ב-10)', 'קנה/קבל (קנה פריט וקבל פריט אחר בהנחה)', 'קנה X פריטים קבל הנחה על הזול מביניהם', 'הנחת חשבון (על כל החשבון)', 'קנה פריטים לפי משקל (ק"ג)', 'מבצע משולב (כמה קבוצות פריטים)', 'מבצע מדורג (מדרגות כמות)', 'מבצע דרבון (הטבה לקנייה הבאה)'];
+// ערכי המבצע הקיים (טופס העריכה ותשובות /bo/promotions/301) – אסור שיגיעו לדוח
+const TY_VALS = ['7290000000017', '7290000000024', '7290000000099', '4.55', '13.9', '12.4', 'בלומנפלד', '0521234567', 'סודי', 'ספרייט', '2026-11-01'];
+
+test('0.1.30 סוגי המבצע: בחירה אחת לכל סוג רק ב-#promotionTypeId בטופס ההוספה, שדות שהופיעו / השתנו, בורר פריטים; בעריכה – כותרות הטבלה ומבנה המבצע בלי ערכים', async () => {
+  await agLs({ agTy: '1' });
+  try {
+    const r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    assert.equal(r.alarm, false, JSON.stringify(r).slice(0, 3000));
+    const F = r.form, E = r.edit;
+    assert.deepEqual([F.st, F.hash, F.leave, F.before, F.after], ['ok', '#/advanced-promotions/new', 'nav', 3, 3], JSON.stringify(F).slice(0, 2000));
+    assert.deepEqual([F.typeSel.found, F.typeSel.kind, F.typeSel.n, F.typeSel.opts], [true, 'multiselect', 8, AG_TYPES]);
+    assert.equal(F.typeOptsRaw, undefined); assert.equal(F.fRaw, undefined);
+    assert.deepEqual(F.types.map((t) => [t.i, t.label, t.st, t.leave, t.cnt, !!t.alarm]), AG_TYPES.map((l, i) => [i + 1, l.slice(0, 40), 'ok', 'nav', 3, false]), JSON.stringify(F.types).slice(0, 3000));
+    const T = F.types;
+    assert.deepEqual(T[0].added, ['קנה', 'פריטים ב-', 'סוג הנחה', 'המבצע יכול לרדת מספר פעמים באותו חשבון (כפולות)', 'המבצע עובד על כל פריט בנפרד', 'מבצע לפי קבוצות פריטים']);
+    const t1 = Object.fromEntries(T[0].fields.map((f) => [f.lbl, f]));
+    assert.deepEqual([t1['קנה'].kind, t1['קנה'].min, t1['פריטים ב-'].kind, t1['סוג הנחה'].kind, t1['סוג הנחה'].opts, t1['מבצע לפי קבוצות פריטים'].id], ['number', '0.01', 'number', 'multiselect', ['ש"ח הנחה', 'אחוז הנחה', 'ש"ח'], 'is_item_groups_promotion']);
+    assert.ok(t1['סוג מבצע'] && t1['סוג מבצע'].filled === true, 'רשימת הסוג עצמה השתנתה (נבחר ערך)');
+    assert.deepEqual(T[0].removed, []);
+    assert.deepEqual(T[1].added, ['קבל', 'פריטים לקבלה']);
+    assert.deepEqual(T[1].pickers.filter((p) => p.kind === 'table').map((p) => [p.heads, p.btns, p.lbl]), [[['ברקוד', 'שם פריט', 'כמות', 'פעולות'], ['הוסף פריט'], 'פריטים לקבלה']]);
+    assert.ok(T[1].pickers.some((p) => p.kind === 'items' && p.ms && p.ph === 'חיפוש פריט לפי שם או ברקוד'), JSON.stringify(T[1].pickers));
+    assert.deepEqual(T[5].added, ['מספר קבוצות']); assert.equal(T[5].fields.find((f) => f.lbl === 'מספר קבוצות').n, 3);
+    assert.deepEqual(T[7].added, ['טקסט דרבון', 'סף לקנייה הבאה']);
+    // עריכה: אף בחירה; כותרות הטבלה שבטופס וכפתורים מחוץ לשורות; מבנה המבצע – מפתחות וסוגים בלבד
+    assert.deepEqual([E.st, E.leave, E.types, E.dataN], ['ok', 'nav', undefined, 2], JSON.stringify(E).slice(0, 2000));
+    assert.deepEqual(E.data, [{ kind: 'table', heads: ['?', '?', '?', '?', ''], btns: ['הוסף ברקוד'] }], 'תיקון בודק 0.1.30: כותרות בעריכה – דרך promoHead (רק מילים מבניות)');
+    const P = E.schema.promo.s.k;
+    assert.deepEqual([E.schema.promo.st, P.id, P.name, P.price, P.is_active, P.discount_type, P.store_ids, P['{n}#'], P['{n}']], [200, 'num', 'str', 'num', 'bool', 'null', { t: 'arr', n: 2, of: 'num' }, 1, 'str']);
+    assert.deepEqual(P.items, { t: 'arr', n: 2, of: { t: 'obj', k: { barcode: 'str', item_name: 'str', price: 'num', qty: 'num' } } });
+    assert.deepEqual(P.prices_by_barcode, { t: 'obj', k: { '{n}#': 1, '{n}': { t: 'obj', k: { price: 'num' } } } }, 'מפתח שהוא ברקוד → {n}');
+    assert.deepEqual(P.customer_group, { t: 'obj', k: { name: 'str', phone: 'str' } });
+    assert.deepEqual(E.schema.barcodes, { st: 200, s: { t: 'arr', n: 2, of: { t: 'obj', k: { barcode: 'str', item_name: 'str', is_main: 'bool' } } }, keys: 3 }, 'גם דרך XHR');
+    const ej = JSON.stringify([E.schema, E.data]);
+    for (const v of TY_VALS.concat(['קוקה', 'משה'])) assert.ok(!ej.includes(v), 'ערך במבנה / בטבלה: ' + v);
+    const txt = JSON.stringify(r);
+    for (const v of TY_VALS) assert.ok(!txt.includes(v), 'ערך בדוח: ' + v);
+    // לחיצות: 8 בחירות, רק בטופס ההוספה, לפי הסדר; בלי בחירה אחרת / הקלדה / שמירה (attHits ריק)
+    const g = await agGet();
+    assert.deepEqual([g.agAddN, g.agEditN, g.agTySel, g.agTyLog, g.agExtra, g.attHits], ['1', '1', '8', '1;2;3;4;5;6;7;8;', null, null], JSON.stringify(g));
+  } finally { await agLs(); }
+});
+
+test('0.1.30 סוגי המבצע: בחירה ששולחת POST → אזעקה, עצירה אחרי הסוג הראשון, יציאה בלי לחיצה, בלי "עריכה"', async () => {
+  await agLs({ agTy: '1', agTyPost: '1' });
+  try {
+    const r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    const F = r.form;
+    assert.deepEqual([r.alarm, F.alarm, F.typesAlarm, F.types.length], [true, true, true, 1], JSON.stringify(F.types));
+    const t = F.types[0];
+    assert.deepEqual([t.st, t.err && t.err.code, t.netAlarm, t.alarm, t.leave, t.cnt], ['net-write', 'net-write', true, true, 'nav', 3], JSON.stringify(t));
+    assert.deepEqual(t.netWrite, [{ m: 'POST', p: '/bo/promotions/draft', st: 404 }]);
+    assert.deepEqual(r.edit, { st: 'stopped' });
+    const g = await agGet();
+    assert.deepEqual([g.agAddN, g.agEditN, g.agTySel, g.attHits], ['1', null, '1', null], JSON.stringify(g));
+  } finally { await agLs(); }
+});
+
+test('תיקון בודק 0.1.30 (ליקויים 1–2): בעריכה – טבלה בלי tbody עם כפתורי שם פריט בשורות, וטבלה בלי thead ששורתה הראשונה שורת נתונים עם th – בלי תוכן שורות', async () => {
+  await agLs({ agTy: '1', agNoTb: '1' });
+  try {
+    const r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    const E = r.edit;
+    assert.deepEqual([r.alarm, E.st, E.leave], [false, 'ok', 'nav'], JSON.stringify(E).slice(0, 2000));
+    assert.deepEqual(E.data, [{ kind: 'table', heads: ['?', '?', '?', '?', ''], btns: ['הוסף ברקוד'] }, { kind: 'table', heads: ['?', '?'], btns: ['הוסף פריט'] }, { kind: 'table', heads: [], btns: [] }], JSON.stringify(E.data));
+    const ej = JSON.stringify(E), txt = JSON.stringify(r); // בהוספה "קוקה" מופיע כאפשרות בורר הפריטים של כספית המדומה – לא ערך של המבצע
+    for (const v of TY_VALS.concat(['קוקה', 'מחק'])) assert.ok(!ej.includes(v), 'ערך בעריכה: ' + v);
+    for (const v of TY_VALS) assert.ok(!txt.includes(v), 'ערך בדוח: ' + v);
+    const g = await agGet();
+    assert.deepEqual([g.agEditN, g.attHits], ['1', null], JSON.stringify(g));
+  } finally { await agLs(); }
+});
+
+test('תיקון בודק 0.1.30 (ליקוי 3): POST בזמן היציאה – אחרי הסוג האחרון, ובטופס ההוספה עצמו (one) → אזעקה ועצירה', async () => {
+  await agLs({ agTy: '1', agLeavePost: '8' });
+  try {
+    let r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    let F = r.form;
+    assert.deepEqual([r.alarm, F.alarm, F.typesAlarm, F.types.length], [true, true, true, 8], JSON.stringify(F.types).slice(0, 3000));
+    const t = F.types[7];
+    assert.deepEqual([t.st, t.netAlarm, t.alarm, t.leave, t.cnt], ['ok', true, true, 'nav', 3], JSON.stringify(t));
+    assert.deepEqual(t.netWrite, [{ m: 'POST', p: '/bo/promotions/leave-draft', st: 404 }]);
+    assert.ok(F.types.slice(0, 7).every((x) => !x.alarm), 'רק הסוג האחרון');
+    assert.deepEqual(r.edit, { st: 'stopped' });
+    let g = await agGet();
+    assert.deepEqual([g.agEditN, g.agTySel, g.attHits], [null, '8', null], JSON.stringify(g));
+    await agLs({ agTy: '1', agLeavePost: '0' });
+    r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    F = r.form;
+    assert.deepEqual([r.alarm, F.alarm, F.netAlarm, F.leave, F.types, F.st], [true, true, true, 'nav', undefined, 'ok'], JSON.stringify(F).slice(0, 2000));
+    assert.deepEqual(F.netWrite, [{ m: 'POST', p: '/bo/promotions/leave-draft', st: 404 }]);
+    assert.deepEqual(r.edit, { st: 'stopped' });
+    g = await agGet();
+    assert.deepEqual([g.agEditN, g.agTySel, g.attHits], [null, null, null], JSON.stringify(g));
+  } finally { await agLs(); }
+});
+
+test('תיקון בודק 0.1.28 (ליקוי 5): תקלה אחרי הלחיצה (קריאת הטופס / היציאה) → תמיד יציאה בלי לחיצה וספירה; אזעקה ועצירה', async () => {
+  await prmLs();
+  try {
+    await sw.evaluate(() => { self.__cxTest.fault = 'read'; });
+    let r = await sw.evaluate(() => self.__cxTest.promo('#/promotions'));
+    assert.deepEqual([r.form.st, r.form.err && r.form.err.code, r.form.leave, r.form.before, r.form.after, r.form.alarm, r.alarm, r.edit.st], ['err', 'timeout', 'nav', 2, 2, true, true, 'stopped'], JSON.stringify(r));
+    const bo = ctx.pages().find((x) => /caspit\.valu\.co\.il\/bo/.test(x.url()) && x.url().includes('#/promotions'));
+    assert.ok(ctx.pages().some((x) => /caspit\.valu\.co\.il\/bo#\/promotions$/.test(x.url())), 'יצאנו מהטופס לרשימה: ' + ctx.pages().map((x) => x.url()).join(' '));
+    assert.ok(bo);
+    await sw.evaluate(() => { self.__cxTest.fault = 'leave'; });
+    r = await sw.evaluate(() => self.__cxTest.promo('#/promotions'));
+    assert.deepEqual([r.form.leave, r.form.after, r.form.alarm, r.alarm, r.edit.st], ['err', -1, true, true, 'stopped'], JSON.stringify(r));
+    const g = await prmGet();
+    assert.deepEqual([g.prmAdd, g.prmEdit, g.attHits], ['2', null, null], JSON.stringify(g));
+  } finally { await sw.evaluate(() => { self.__cxTest.fault = null; }); await prmLs(); }
+});
+
+test('תיקון בודק 0.1.28 (ליקוי 4): אזעקה בהיכרות → עוצרים (בלי discBranch / החלפת סניף), discSt promo-alarm, הודעה בולטת בחלון התוסף', async () => {
+  await prmLs({ prmAddRow: '1' });
+  await caspitPage().evaluate(() => localStorage.removeItem('brPicks'));
+  // ההיכרות רק עם דף המבצעים (כדי שתהיה קצרה); discBranch נשאר בהגדרה
+  await sw.evaluate(async () => { const s = await self.__cxTest.sel(); s.__disc = s.disc; s.disc = s.disc.filter((p) => p.name === 'promos'); await chrome.storage.local.remove(['disc', 'discSt']); });
+  const pop = await ctx.newPage();
+  try {
+    await pop.goto(`chrome-extension://${EXT_ID}/popup.html`);
+    await pop.click('#disc');
+    const s = await waitFor(async () => { const x = await store(); return x.discSt && x.discSt.st !== 'run' && x.disc ? x : null; }, 240e3, 'discovery');
+    assert.equal(s.discSt.st, 'promo-alarm', JSON.stringify(s.discSt)); assert.equal(s.discSt.code, 'promo-alarm');
+    const rep = s.disc.rep;
+    assert.equal(rep.promoAlarm, true); assert.equal(rep.ok, false); assert.equal(rep.err.code, 'promo-alarm');
+    assert.equal(rep.brDisc, undefined, 'בלי discBranch');
+    assert.equal(rep.promoForm.alarm, true); assert.deepEqual(rep.promoEdit, { st: 'stopped' });
+    const pk = await caspitPage().evaluate(() => localStorage.getItem('brPicks') || '');
+    assert.ok(!pk.includes('נחל לכיש'), 'בלי החלפת סניף: ' + pk);
+    await pop.reload();
+    await pop.waitForFunction(() => document.getElementById('msg').textContent.includes('אזעקה'));
+    assert.ok(/bad/.test(await pop.evaluate(() => document.getElementById('msg').className)));
+  } finally {
+    await pop.close();
+    await sw.evaluate(async () => { const s = await self.__cxTest.sel(); if (s.__disc) { s.disc = s.__disc; delete s.__disc; } });
+    await prmLs();
+    await waitFor(async () => !(await sw.evaluate(() => self.__cxTest.isBusy())), 120e3, 'disc end');
+  }
+});
+
+test('0.1.28 טופסי המבצע לא רצים בסנכרון: ריצה ידנית מלאה – בלי "הוסף מבצע" / "עריכה" / פתיחת רשימות; promoForms נקרא רק מההיכרות', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/sw.js'), 'utf8');
+  const calls = src.split('\n').filter((l) => /promoForms\(/.test(l) && !/^async function promoForms/.test(l));
+  assert.equal(calls.length, 2, calls.join('\n')); // runDisc + __cxTest.promo
+  assert.ok(calls.some((l) => /promoAt \? await promoForms\(tab, promoAt\)/.test(l)) && calls.some((l) => /const promoTest =/.test(l)));
+  await prmLs();
+  const t0 = Date.now();
+  await sw.evaluate(() => self.__cxTest.startRun({ manual: true }));
+  await waitRun(t0);
+  const g = await prmGet();
+  assert.deepEqual([g.prmAdd, g.prmEdit, g.prmMsOpen, g.attHits], [null, null, null, null], JSON.stringify(g));
+  const ag = await agGet(); // 0.1.29: גם לא בכספית במבנה האמיתי – בלי לשוניות / פתיחת רשימות
+  assert.deepEqual([ag.agAddN, ag.agEditN, ag.agTabN, ag.agMsOpen], [null, null, null, null], JSON.stringify(ag));
 });
 
 test('שמירה: כספית מעבירה לקופה (לא /bo) → wrong-page מיד, בלי שום לחיצה בקופה; דיווח לשרת; בלי ניסיון חוזר', async () => {

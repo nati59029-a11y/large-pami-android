@@ -145,7 +145,7 @@ function itemH(x,mode){
  if(x.ord&&x.ord.id&&ordOn())acts+=`<button type="button" class="btn g s" data-a="go" data-v="oxOrd" data-arg="${esc(x.ord.id)}">להזמנה #${esc(x.ord.no||'')}</button>`;
  return `<div class="card hs-it" data-hs="${esc(x.id)}" style="padding:10px 12px"><div class="m"><b>${esc(x.n)}</b>
  <div class="hs-tg">${supTags(x)}<span class="tag">${esc(WHYT(x.why))}</span>${x.ord&&x.ord.id?`<span class="tag">הזמנה #${esc(x.ord.no||'')}</span>`:''}${odTag(x,mode)}${mode==='pend'?'<span class="tag t1">ממתין לאישור</span>':mode==='rej'?'<span class="tag">נדחה</span>':''}</div>
- ${det?`<small>${esc(det)}</small>`:''}<small>${esc(meta)}</small>${orH(x)}${odLine(x)}${hA?`<small>${hA.k==='inv'?'ירד אוטומטית מחשבונית'+(hA.inv?' #'+esc(hA.inv):'')+(hA.sup?' של '+esc(hA.sup):'')+' · '+esc(tm(hA.t))+' · '+esc(nmOf(hA.byN)):`הגיע · ${esc(tm(hA.t))} · ${esc(nmOf(hA.byN))}`}</small>`:''}${hP?`<small>הגיע חלקית בחשבונית${hP.inv?' #'+esc(hP.inv):''} · ${esc(tm(hP.t))} · ${esc(nmOf(hP.byN))} · נשארו ${esc(C.fmtQ(hP.q))} מתוך ${esc(C.fmtQ(hP.q0))} (לפי יחידות החשבונית)</small>`:''}${hD?`<small>נמחק · ${esc(tm(hD.t))} · ${esc(nmOf(hD.byN))}</small>`:''}${mode==='rej'?`<small>נדחה${hR?' ע"י '+esc(nmOf(hR.byN))+' · '+esc(tm(hR.t)):''}${x.rj?' · סיבה: '+esc(x.rj):''}</small>`:''}</div>
+ ${det?`<small>${esc(det)}</small>`:''}<small>${esc(meta)}</small>${orH(x)}${odLine(x)}${hA?`<small>${hA.k==='inv'?(hA.au?'ירד אוטומטית (התאמה בטוחה) מחשבונית':'עודכן שהגיע מחשבונית')+(hA.inv?' #'+esc(hA.inv):'')+(hA.sup?' של '+esc(hA.sup):'')+' · '+esc(tm(hA.t))+' · '+esc(nmOf(hA.byN)):`הגיע · ${esc(tm(hA.t))} · ${esc(nmOf(hA.byN))}`}</small>`:''}${hP?`<small>הגיע חלקית בחשבונית${hP.inv?' #'+esc(hP.inv):''} · ${esc(tm(hP.t))} · ${esc(nmOf(hP.byN))} · נשארו ${esc(C.fmtQ(hP.q))} מתוך ${esc(C.fmtQ(hP.q0))} (לפי יחידות החשבונית)</small>`:''}${hD?`<small>נמחק · ${esc(tm(hD.t))} · ${esc(nmOf(hD.byN))}</small>`:''}${mode==='rej'?`<small>נדחה${hR?' ע"י '+esc(nmOf(hR.byN))+' · '+esc(tm(hR.t)):''}${x.rj?' · סיבה: '+esc(x.rj):''}</small>`:''}</div>
  <div class="hs-acts">${acts}</div></div>`}
 /* ---------- הוזמן (19.11.2026) ----------
    od = { u, byN, t, sup, eta }: מי סימן "הוזמן" (u / byN – בשם המבצע, נאכף בכללים), מתי (t = ut), מאיזה ספק (sup, עד 60), צפי הגעה (eta, YYYY-MM-DD או ריק).
@@ -262,7 +262,7 @@ const blank=()=>({id:'',n:'',sups:[],gen:false,why:'store',q:'',custOn:false,cus
 ACT.hsNew=()=>{if(!on())return;HS.f=blank();xLoad();catLoad();go('hsEd','')};
 ACT.hsEdit=el=>{const x=find(el.dataset.id);if(!x||x.st==='rej'||(x.st==='pend'&&!apr()&&x.by!==SY.uid))return;
  HS.f=Object.assign(blank(),{id:x.id,n:x.n,sups:(Array.isArray(x.sups)?x.sups:[]).map((id,i)=>({id,name:String((x.supN||[])[i]||supName(id)||id)})).filter(s=>typeof s.id==='string'&&idOk(s.id)),gen:!!x.gen,why:x.why||'store',q:x.q?String(x.q):'',
-  custOn:!!(x.cust&&(x.cust.nm||x.cust.ph)),cust:Object.assign({nm:'',ph:''},x.cust||{}),ord:x.ord&&x.ord.id?{id:x.ord.id,no:x.ord.no||0}:null,np:x.np?1:0,touched:true,pend:x.st==='pend'});
+  custOn:!!(x.cust&&(x.cust.nm||x.cust.ph)),cust:Object.assign({nm:'',ph:''},x.cust||{}),ord:x.ord&&x.ord.id?{id:x.ord.id,no:x.ord.no||0}:null,np:x.np?1:0,touched:true,pend:x.st==='pend',pr:x.pr||null,prN:x.n});
  xLoad();catLoad();if(x.np)imgGet(x.id).then(imgPaint);go('hsEd',x.id)};
 /* זיהוי המוצר מהמלאי (19.11.2026): חיפוש בכל מוצרי הקטלוג (שם, כינוי, ברקוד, קוד פריט). הספק של המוצר (prod.sup) מוצע ראשון ונבחר אוטומטית בחוסר חדש */
 const pIdx=()=>{try{const P=window.__ox&&!window.__ox.sc&&Array.isArray(window.__ox.P)?window.__ox.P:null;if(!P||!PM())return null;if(HS.pP!==P){HS.pP=P;HS.pi=PM().index(P)}return HS.pi}catch(e){return null}};
@@ -290,7 +290,7 @@ function sugH(S){const f=HS.f;if(!f)return '';const pm=pickH();if(f.gen)return p
  if(L.length)return pm+`<p class="note" style="margin:4px 0">ספקים שמביאים את המוצר:</p><div class="hs-tg">${L.map(s=>`<button type="button" class="chip" data-a="hsSupAdd" data-id="${esc(s.id)}" data-n="${esc(s.name)}">＋ ${esc(s.name)} <small>(${SRC[s.src]||''})</small></button>`).join('')}</div>`;
  return pm+(String(f.n||'').trim().length>=2&&!f.sups.length?'<p class="note" style="margin:4px 0">לא זוהה ספק. אפשר לבחור ספק, או לשמור כפריט כללי (יופיע אצל כל הספקים).</p>':'')}
 /* לחיצה על מוצר מתאים: השם, והספק שלו נבחר. ספקים שנבחרו ידנית נשארים (מוסיפים לידם). פריט כללי – רק השם */
-ACT.hsPick=el=>{const f=HS.f,p=f&&(HS.pkL||[])[+el.dataset.i];if(!p)return;f.n=p.n;f.pkd=f.n;const e=document.querySelector('[data-i="hsN"]');if(e)e.value=f.n;
+ACT.hsPick=el=>{const f=HS.f,p=f&&(HS.pkL||[])[+el.dataset.i];if(!p)return;f.n=p.n;f.pkd=f.n;f.pr=p.pr||null;f.prN=f.n;/* 6.12.2026: מוצר מהמלאי – נשמרים מזהה, ברקוד וקוד פריט (להתאמה בטוחה בחשבונית) */const e=document.querySelector('[data-i="hsN"]');if(e)e.value=f.n;
  if(p.sups.length&&!f.gen){if(f.touched||f.id){p.sups.forEach(s=>{if(f.sups.length<C.MAXS&&!f.sups.some(x=>x.id===s.id))f.sups.push({id:s.id,name:s.name})})}
   else{f.sups=p.sups.slice(0,C.MAXS).map(s=>({id:s.id,name:s.name}));f.auto=true;f.pkN=f.n}
   const h=document.getElementById('hsSups');if(h)h.innerHTML=supsH()}
@@ -367,18 +367,18 @@ ACT.hsOrdSel=el=>{const f=HS.f,o=((window.__ox&&window.__ox.L)||[]).find(x=>x.id
 async function mk(d,np){const id='h'+uid(),x=Object.assign({},d,{np:np?1:0,st:dir()?'open':'pend',by:SY.uid,byN:fbBy().slice(0,100),t:Date.now()});
  await fsx('/hsr?documentId='+encodeURIComponent(id),{method:'POST',body:JSON.stringify({fields:flds(x)})});x.id=id;return x}
 FRM.hsSave=async()=>{const f=HS.f;if(!f||f.busy||!on())return;
- const r=C.build({n:f.n,sups:f.sups,gen:f.gen,why:f.why,q:f.q,cust:f.custOn?f.cust:null,ord:f.why!=='store'?f.ord:null},PM());if(!r.ok)return toast(r.err);
+ const r=C.build({n:f.n,sups:f.sups,gen:f.gen,why:f.why,q:f.q,cust:f.custOn?f.cust:null,ord:f.why!=='store'?f.ord:null,pr:f.pr&&String(f.prN||'').trim()===String(f.n||'').trim()?f.pr:null},PM());/* שם שהשתנה אחרי הבחירה – כבר לא אותו מוצר */if(!r.ok)return toast(r.err);
  const me=fbBy().slice(0,100),old=f.id?find(f.id):null,np=f.img?1:f.imgDel?0:(old&&old.np?1:0);
  f.busy=1;rerender();let id=f.id,x,ok=0;
  try{if(!id){x=await mk(r.d,np);id=x.id}
   else{if(!old)throw new Error('הפריט לא נמצא. רעננו את הרשימה.');const d=Object.assign({},r.d,{np,ub:me,ut:nextUt(old)});
-   const M=['n','nk','gen','sups','supN','why','q','cust','ord','np','ub','ut'];
+   const M=['n','nk','gen','sups','supN','why','q','cust','ord','pr','np','ub','ut'];
    /* 27.11.2026: מאשר ששומר פריט ממתין = אישור. הכללים: or רק בכתיבת אישור שמשנה st/h/ub/ut/or בלבד – לכן שתי כתיבות:
       (1) התיקון כשהפריט עדיין ממתין (כמו עריכה רגילה; בלי שינוי – מדלגים); (2) st 'open' + רשומת 'ok' + or (מה שהעובד רשם, אם השם/ספקים/כמות/מטרה השתנו) */
    const ap=old.st==='pend'&&apr(),pre=ap?JSON.parse(JSON.stringify(old)):null,J=v=>JSON.stringify(v===undefined?null:v);
    if(!ap||M.some(k=>k!=='ub'&&k!=='ut'&&J(d[k])!==J(old[k]))){
     await fsx('/hsr/'+id+'?'+mask(M),{method:'PATCH',body:JSON.stringify({fields:flds(d)})});
-    ['q','cust','ord'].forEach(k=>{if(!(k in d))delete old[k]});Object.assign(old,d)}
+    ['q','cust','ord','pr'].forEach(k=>{if(!(k in d))delete old[k]});Object.assign(old,d)}
    x=old;
    if(ap){const o=orOf(pre,r.d),ut=nextUt(x),h=C.hAdd(x.h,{k:'ok',t:ut,byN:me,u:SY.uid}),F={st:'open',h,ub:me,ut};if(o)F.or=o;
     try{await fsx('/hsr/'+id+'?'+mask(Object.keys(F)),{method:'PATCH',body:JSON.stringify({fields:flds(F)})});Object.assign(x,F);ok=1}catch(e2){ok=2}
@@ -436,39 +436,48 @@ let IQ=Promise.resolve();
 const invQ=L=>{IQ=IQ.then(()=>invRun(L)).catch(()=>{});return IQ};
 const qrunU=async sq=>{const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:sq})});return(r||[]).filter(x=>x.document).map(x=>({x:DEC(x.document),u:x.document.updateTime||''}))};
 function upLocal(x){HS.mv[x.id]=x;const t=x.st==='open'?'L':x.st;['L','pend','arr','del','rej'].forEach(k=>{const a=HS[k];if(!a)return;const i=a.findIndex(y=>y.id===x.id);if(k===t){if(i>=0)a[i]=x;else HS[k]=[x].concat(a)}else if(i>=0)a.splice(i,1)})}
-async function invApply(r,m,d,again){const x=r.x,ut=nextUt(x),ub=fbBy().slice(0,100);
- const h=C.hAdd(x.h,C.invEntry(m,d,ut,ub,SY.uid)),f=m.k==='part'?{q:m.q,h,ub,ut}:{st:'arr',h,ub,ut};
+async function invApply(r,m,d,again,au){const x=r.x,ut=nextUt(x),ub=fbBy().slice(0,100);
+ const h=C.hAdd(x.h,C.invEntry(m,d,ut,ub,SY.uid,au)),f=m.k==='part'?{q:m.q,h,ub,ut}:{st:'arr',h,ub,ut};
  try{const j=await fsx('/hsr/'+x.id+'?'+mask(Object.keys(f))+(r.u?'&currentDocument.updateTime='+encodeURIComponent(r.u):''),{method:'PATCH',body:JSON.stringify({fields:flds(f)})});
   return{x:Object.assign({},x,f),u:j&&j.updateTime||''}}
  catch(e){/* הפריט השתנה בינתיים (תנאי הגרסה – 400, או הכללים דחו כי h כבר לא ההמשך – 403): קוראים מחדש, בודקים שעדיין פתוח ומתאים, ומנסים פעם אחת */
   if(again||!e||![400,403,409,412].includes(e.code))return null;
-  try{const doc=await fsx('/hsr/'+x.id),y=DEC(doc);if(!valid(y))return null;const m2=C.matchInv([y],d,PM(),{any:1})[0];return m2?invApply({x:y,u:doc.updateTime||''},m2,d,1):null}catch(e2){return null}}}
+  try{const doc=await fsx('/hsr/'+x.id),y=DEC(doc);if(!valid(y))return null;const m2=C.matchInv([y],d,PM(),{any:1})[0];return m2&&(!au||m2.sf)?invApply({x:y,u:doc.updateTime||''},m2,d,1,au):null}catch(e2){return null}}}
 /* 2.12.2026 (בקשת בעל העסק): לא מורידים לבד – מציעים. אחרי קליטת חשבונית לתמחור נפתח חלון עם המוצרים מהחוסרים שזוהו בה,
    העובד מסמן ומאשר, ורק מה שאושר נרשם כ"הגיע" (או "הגיע חלקית" – היתרה נשארת פתוחה). התאמה לפי שם; פריט של ספק החשבונית
    (או כללי) מופיע ראשון ומסומן מראש, פריט של ספק אחר מופיע לא מסומן עם התגית "ספק אחר". */
+/* 6.12.2026 (החלטת בעל העסק): התאמה בטוחה (HsCore.matchInv → sf: קוד זהה, או שם זהה בדיוק עם ספק תואם/כללי) יורדת אוטומטית
+   ונרשמת בהיסטוריה (מי/מתי, au). רק כשיש התאמות לא בטוחות נפתח חלון – עבורן בלבד, ובו גם מה שכבר ירד, עם "בטל". */
 async function invRun(L){if(!on()||!PM()||!Array.isArray(L)||!L.length)return;
  let R;try{R=await qrunU(stQ('open',500))}catch(e){return}
- const M=new Map(R.filter(r=>valid(r.x)).map(r=>[r.x.id,r])),P=[],seen=new Set();let A=null;
+ const M=new Map(R.filter(r=>valid(r.x)).map(r=>[r.x.id,r])),P=[],seen=new Set(),auto=[];let A=null;
  for(const d of L){let ms=[];try{ms=C.matchInv([...M.values()].map(r=>r.x),d,PM(),{any:1});
    if(ms.length){if(!A){try{A=(await qrun(stQ('arr',300))).filter(valid)}catch(e){A=[]}}ms=C.matchInv([...M.values()].map(r=>r.x).concat(A.filter(a=>!M.has(a.id))),d,PM(),{any:1})}}catch(e){continue}
-  for(const m of ms){const r=M.get(m.id);if(!r||seen.has(m.id))continue;seen.add(m.id);P.push({r,m,d})}}
- if(!P.length)return;P.sort((a,b)=>(b.m.so?1:0)-(a.m.so?1:0));HS.iq=P;invAsk(0)}
+  for(const m of ms){const r=M.get(m.id);if(!r||seen.has(m.id))continue;seen.add(m.id);
+   if(m.sf){const w=await invApply(r,m,d,0,1);if(w){upLocal(w.x);if(w.x.st==='open')M.set(w.x.id,w);else M.delete(w.x.id);auto.push({id:w.x.id,n:w.x.n,k:m.k,q:m.q,inv:String(d.inv||'').slice(0,30)});continue}}
+   P.push({r,m,d})}}
+ if(auto.length){tilePaint();paint()}
+ if(!P.length){if(auto.length)invMsg(auto,1);return}
+ P.sort((a,b)=>(b.m.so?1:0)-(a.m.so?1:0));HS.iq=P;HS.ia=auto;invAsk(0)}
 function invAsk(n){if(!HS.iq)return;if(dOpen()){if(n<40)setTimeout(()=>invAsk(n+1),1500);return}
- const P=HS.iq,invs=[...new Set(P.map(p=>String(p.d.inv||'')).filter(Boolean))];
- dlg(`<h3>מוצרים מהחוסרים בחשבונית${invs.length?' '+esc(invs.join(', ')):''}</h3><p class="note">סמנו מה הגיע. רק מה שתסמנו יירשם כ"הגיע".</p>
+ const P=HS.iq,D=HS.ia||[],invs=[...new Set(P.map(p=>String(p.d.inv||'')).concat(D.map(x=>x.inv)).filter(Boolean))];
+ const au=D.length?`<div class="card" style="margin:6px 0;padding:8px"><b>כבר ירדו אוטומטית (התאמה בטוחה):</b><div style="margin:4px 0">${D.map(x=>'• '+esc(x.n)+(x.k==='part'?` – הגיע חלקית, נשארו ${esc(C.fmtQ(x.q))}`:'')).join('<br>')}</div><button type="button" class="btn g" data-a="hsInvAuUndo">בטל את ההורדה האוטומטית</button></div>`:'';
+ dlg(`<h3>מוצרים מהחוסרים בחשבונית${invs.length?' '+esc(invs.join(', ')):''}</h3>${au}<p class="note">ההתאמה של המוצרים האלה לא ודאית – סמנו מה הגיע. רק מה שתסמנו יירשם כ"הגיע".</p>
  <div style="max-height:55vh;overflow:auto">${P.map((p,i)=>{const m=p.m;return `<label class="row" style="gap:8px;align-items:flex-start;border-top:1px solid var(--line);padding:8px 0"><input type="checkbox" data-hsi="${i}" ${m.so?'checked':''} style="margin-top:4px"><span style="min-width:0;overflow-wrap:anywhere"><b>${esc(m.it.n)}</b>${m.so?'':' <span class="hs-tg">ספק אחר</span>'}<br><small class="note" style="margin:0">${m.k==='part'?'הגיע חלקית – יישארו '+esc(C.fmtQ(m.q))+' בחוסרים':'הגיע כולו'} · בחשבונית: ${esc((m.ln||[]).join(' | '))}</small></span></label>`}).join('')}</div>
  <div class="row" style="margin-top:10px"><button type="button" class="btn grow" data-a="hsInvOk">עדכן שהגיע</button><button type="button" class="btn g grow" data-a="hsInvNo">לא עכשיו</button></div>`)}
-ACT.hsInvNo=()=>{HS.iq=null;closeDlg()};
+ACT.hsInvNo=()=>{HS.iq=null;HS.ia=null;closeDlg()};
+ACT.hsInvAuUndo=async el=>{const D=HS.ia||[];if(el.disabled||!D.length)return;el.disabled=true;const n=await invUndo(D);HS.ia=null;
+ toast(n===D.length?'בוטל – הפריטים חזרו לחוסרים':'בוטלו '+n+' מתוך '+D.length);paint();const c=el.closest('.card');if(c)c.remove()};
 ACT.hsInvOk=async el=>{const P=HS.iq;if(!P||el.disabled)return;
  const S=[...document.querySelectorAll('#dlg [data-hsi]')].filter(c=>c.checked).map(c=>P[+c.dataset.hsi]).filter(Boolean);
  if(!S.length){toast('לא סומן אף מוצר');return}el.disabled=true;const done=[];
  for(const p of S){const w=await invApply(p.r,p.m,p.d);if(!w)continue;upLocal(w.x);done.push({id:w.x.id,n:w.x.n,k:p.m.k,q:p.m.q,inv:String(p.d.inv||'').slice(0,30)})}
- HS.iq=null;closeDlg();if(!done.length){toast('העדכון לא נשמר – נסו מהמסך "חוסרים"');return}
+ HS.iq=null;HS.ia=null;closeDlg();if(!done.length){toast('העדכון לא נשמר – נסו מהמסך "חוסרים"');return}
  if(done.length<S.length)toast('עודכנו '+done.length+' מתוך '+S.length);tilePaint();paint();invMsg(done)};
 /* הודעה שלא חוסמת את המסך (גם כשחלון פתוח), עם "בטל" */
-function invMsg(D){HS.bn=D;let e=document.getElementById('hsBn');if(!e){e=document.createElement('div');e.id='hsBn';e.className='card hs-bn';e.setAttribute('role','status');document.body.appendChild(e)}
+function invMsg(D,au){HS.bn=D;let e=document.getElementById('hsBn');if(!e){e=document.createElement('div');e.id='hsBn';e.className='card hs-bn';e.setAttribute('role','status');document.body.appendChild(e)}
  const invs=[...new Set(D.map(x=>x.inv).filter(Boolean))];
- e.innerHTML=`<b>עודכן שהגיע${invs.length?' (חשבונית '+esc(invs.join(', '))+')':''}:</b><div style="margin:6px 0">${D.map(x=>'• '+esc(x.n)+(x.k==='part'?` – הגיע חלקית, נשארו ${esc(C.fmtQ(x.q))}`:'')).join('<br>')}</div>
+ e.innerHTML=`<b>${au?'ירד אוטומטית מהחוסרים (התאמה בטוחה)':'עודכן שהגיע'}${invs.length?' (חשבונית '+esc(invs.join(', '))+')':''}:</b><div style="margin:6px 0">${D.map(x=>'• '+esc(x.n)+(x.k==='part'?` – הגיע חלקית, נשארו ${esc(C.fmtQ(x.q))}`:'')).join('<br>')}</div>
  <div class="row"><button type="button" class="btn g grow" data-a="hsInvUndo">בטל</button><button type="button" class="btn grow" data-a="hsBnX">סגור</button></div>`;
  clearTimeout(HS.bt);HS.bt=setTimeout(ACT.hsBnX,15000)}
 ACT.hsBnX=()=>{const b=document.getElementById('hsBn');if(b)b.remove()};
@@ -476,8 +485,8 @@ async function unp(id){const x=find(id),q0=C.unpartQ(x);if(q0==null)return false
  try{await fsx('/hsr/'+id+'?'+mask(['q','h','ub','ut']),{method:'PATCH',body:JSON.stringify({fields:flds({q:q0,h,ub,ut})})})}catch(e){stErr(e);return false}
  Object.assign(x,{q:q0,h,ub,ut});upLocal(x);tilePaint();return true}
 ACT.hsUnp=async el=>{if(el.disabled)return;el.disabled=true;if(await unp(el.dataset.id)){toast('הכמות הוחזרה');rerender()}else el.disabled=false};
-ACT.hsInvUndo=async el=>{const D=HS.bn||[];if(el.disabled||!D.length)return;el.disabled=true;let n=0;
- for(const d of D){const x=find(d.id);if(!x)continue;if(d.k==='inv'?x.st==='arr'&&await setSt(d.id,'open','undo'):await unp(d.id))n++}
+async function invUndo(D){let n=0;for(const d of D){const x=find(d.id);if(!x)continue;if(d.k==='inv'?x.st==='arr'&&await setSt(d.id,'open','undo'):await unp(d.id))n++}return n}
+ACT.hsInvUndo=async el=>{const D=HS.bn||[];if(el.disabled||!D.length)return;el.disabled=true;const n=await invUndo(D);
  HS.bn=null;ACT.hsBnX();toast(n===D.length?'בוטל – הפריטים חזרו לחוסרים':'בוטלו '+n+' מתוך '+D.length);paint()};
 /* המנהל: חשבוניות חדשות מ-pinv (שכבר נקראו ב-xBuild) – רק מ-30 הימים האחרונים ולא מבוטלות */
 function invFill(L){return;/* 2.12.2026: בלי השלמה ברקע – רק העובד מאשר בקליטה */try{const cut=Date.now()-30*864e5,P=L.filter(p=>p&&idOk(String(p.id||''))&&p.st!=='void'&&+p.at>cut).map(p=>({id:p.id,sup:p.sup,supId:p.supId,inv:p.inv,at:+p.at,lines:p.lines}));if(P.length)invQ(P)}catch(e){}}

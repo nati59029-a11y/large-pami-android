@@ -21,7 +21,8 @@
 /* =================== החלק הטהור =================== */
 const PG={w:210,h:297,m:5,g:3,bl:1.5},K=72/25.4,PT={w:595.28,h:841.89},DPI=300,CAP=4000,HDPI=600,CAPH=6000;
 const r2=x=>Math.round(x*100)/100,clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-const LAYS=[['full','A4 מלא','r',1],['a5','A5 ×2','r',2],['c6','6','c',6],['c12','12','c',12],['c24','24','c',24],['c36','36','c',36],['c48','48','c',48],['s6','6','s',6],['s12','12','s',12],['s24','24','s',24],['s36','36','s',36],['s48','48','s',48]];
+// 7.12.2026: fullL / a5L – אותו מקום בדף, העיצוב מסובב ב-90° (לרוחב / לאורך). L.w / L.h – המידה של העיצוב (מסובבת), q.rt=1 במשבצות (המקום בדף – כמו קודם)
+const LAYS=[['full','A4 מלא','r',1],['a5','A5 ×2','r',2],['fullL','A4 מלא לרוחב','r',1],['a5L','A5 ×2 לאורך','r',2],['c6','6','c',6],['c12','12','c',12],['c24','24','c',24],['c36','36','c',36],['c48','48','c',48],['s6','6','s',6],['s12','12','s',12],['s24','24','s',24],['s36','36','s',36],['s48','48','s',48]];
 // N פריטים ריבועיים / עגולים: הרשת cols×rows (cols*rows ≥ N) שנותנת את הפריט הגדול ביותר. בשוויון – פחות משבצות ריקות.
 // full: רק רשת מלאה ומסודרת (cols*rows == N, בלי שורה חלקית) – כך בפריסות הקבועות (36 = 6×6, בחירת בעל העסק); אין כזו – הרגילה
 function fitGrid(n,W,H,g,full){W=W||PG.w-2*PG.m;H=H||PG.h-2*PG.m;g=g==null?PG.g:g;let b=null;
@@ -52,12 +53,14 @@ function place(cols,rows,w,h,n,g){g=g==null?PG.g:g;const out=[],tw=cols*w+(cols-
 function layout(k,cu){const W=PG.w-2*PG.m,H=PG.h-2*PG.m,g=PG.g;
  if(k==='full')return fin({k,shape:'r',cols:1,rows:1,w:W,h:H,n:1});
  if(k==='a5'){const h=(H-g)/2;return fin({k,shape:'r',cols:1,rows:2,w:W,h,n:2})}
+ if(k==='fullL'||k==='a5L'){const n=k==='a5L'?2:1,h=n===2?(H-g)/2:H;return fin({k,shape:'r',cols:1,rows:n,w:h,h:W,n,rt:1,slots:place(1,n,W,h,n).map(q=>Object.assign(q,{rt:1}))})}
  const L=LAYS.find(x=>x[0]===k);
  if(L&&L[3]>2){const f=fitFill(L[3],L[2]==='c');return fin({k,shape:L[2],cols:f.cols,rows:f.rows,w:f.d,h:f.d,n:L[3],st:f.st,slots:f.slots})}
  if(L){const f=fitGrid(L[3],0,0,null,true);return fin({k,shape:L[2],cols:f.cols,rows:f.rows,w:f.s,h:f.s,n:L[3]})}
  cu=cu||{};const sh=cu.sh==='s'||cu.sh==='r'?cu.sh:'c',w=clamp(+cu.w||50,10,W),h=sh==='r'?clamp(+cu.h||w,10,H):w,
   cols=Math.floor((W+g)/(w+g)),rows=Math.floor((H+g)/(h+g));
  return fin({k:'cu',shape:sh,cols,rows,w,h,n:cols*rows})}
+const qW=q=>q.rt?q.h:q.w,qH=q=>q.rt?q.w:q.h; // המידה של העיצוב במשבצת (מסובבת כש-rt)
 function fin(L){if(!L.slots)L.slots=L.n>0?place(L.cols,L.rows,L.w,L.h,L.n):[];return L}
 // גדלים לבעל העסק – בס"מ, ספרה אחת אחרי הנקודה (בקשת בעל העסק, סבב 2)
 const cm=mm=>(Math.round(mm)/10).toFixed(1);
@@ -89,14 +92,16 @@ const adjNeeded=d=>!!(d&&(d.auto||+d.br||+d.ct||+d.sat));
 function adjust(data,L,sat){const s=(+sat||0)/100+1,R=L[0],G=L[1],B=L[2];
  for(let i=0;i<data.length;i+=4){let r=R[data[i]],g=G[data[i+1]],b=B[data[i+2]];if(s!==1){const l=0.299*r+0.587*g+0.114*b;r=l+(r-l)*s;g=l+(g-l)*s;b=l+(b-l)*s}data[i]=r;data[i+1]=g;data[i+2]=b}return data}
 // סדר תצוגה לכיתוב על קשת (אות אחרי אות, משמאל לימין): עברית הפוכה, רצפים של ספרות / אותיות לטיניות נשארים בסדרם
-function visual(s){s=String(s||'');if(!/[֐-׿]/.test(s))return[...s];const seg=s.match(/[A-Za-z0-9.,:%₪$+\-/]+|[^A-Za-z0-9.,:%₪$+\-/]/g)||[];return seg.reverse().flatMap(x=>x.length>1?[...x]:[x])}
+// 7.12.2026: הקוד עבר ל-edb-text.js (משותף עם השרת); כאן – אותה פונקציה, לתאימות (נטען רק כשקוראים לה)
+function visual(s){const T=root.EdbText||(typeof require==='function'?require('./edb-text.js'):null);return T.visual(s)}
 /* ---------- PDF: עמוד A4 אחד ---------- */
 // pg: {imgs:[{w,h,flate|jpg:Uint8Array}], draws:[{i,x,y,w,h,c?}] (מ"מ, פינה עליונה שמאלית), cuts:[{c (עיגול),x,y,w,h}], lines:[[x1,y1,x2,y2,עובי מ"מ]], cal}
 const n3=x=>String(Math.round(x*1000)/1000);
 function circ(cx,cy,r){const k=0.5523*r;return `${n3(cx+r)} ${n3(cy)} m ${n3(cx+r)} ${n3(cy+k)} ${n3(cx+k)} ${n3(cy+r)} ${n3(cx)} ${n3(cy+r)} c ${n3(cx-k)} ${n3(cy+r)} ${n3(cx-r)} ${n3(cy+k)} ${n3(cx-r)} ${n3(cy)} c ${n3(cx-r)} ${n3(cy-k)} ${n3(cx-k)} ${n3(cy-r)} ${n3(cx)} ${n3(cy-r)} c ${n3(cx+k)} ${n3(cy-r)} ${n3(cx+r)} ${n3(cy-k)} ${n3(cx+r)} ${n3(cy)} c h`}
 function content(pg){const X=x=>x*K,Y=(y,h)=>PT.h-(y+(h||0))*K,xf=calXf(pg.cal);let c=`q ${xf.map(n3).join(' ')} cm\n`;
  // 2.12.2026: משבצת עגולה (d.c) – חיתוך לעיגול (כולל הגלישה) לפני הציור, כדי שהפינות הלבנות של הריבוע לא יכסו עיגול שכן (פריסה משולבת / 36)
- (pg.draws||[]).forEach(d=>{c+=`q ${d.c?circ(X(d.x+d.w/2),Y(d.y+d.h/2),d.w/2*K)+' W n ':''}${n3(d.w*K)} 0 0 ${n3(d.h*K)} ${n3(X(d.x))} ${n3(Y(d.y,d.h))} cm /Im${d.i} Do Q\n`});
+ (pg.draws||[]).forEach(d=>{if(d.r){c+=`q 0 ${n3(-d.h*K)} ${n3(d.w*K)} 0 ${n3(X(d.x))} ${n3(Y(d.y))} cm /Im${d.i} Do Q\n`;return} // d.r – מסובב 90° (ראש התמונה לצד ימין של הדף)
+ c+=`q ${d.c?circ(X(d.x+d.w/2),Y(d.y+d.h/2),d.w/2*K)+' W n ':''}${n3(d.w*K)} 0 0 ${n3(d.h*K)} ${n3(X(d.x))} ${n3(Y(d.y,d.h))} cm /Im${d.i} Do Q\n`});
  const C=pg.cuts||[];if(C.length){c+='0.6 G 0.4 w\n';C.forEach(q=>{c+=(q.c?circ(X(q.x+q.w/2),Y(q.y+q.h/2),q.w/2*K):`${n3(X(q.x))} ${n3(Y(q.y,q.h))} ${n3(q.w*K)} ${n3(q.h*K)} re`)+' S\n'})}
  (pg.lines||[]).forEach(l=>{c+=`0 G ${n3((l[4]||0.3)*K)} w ${n3(X(l[0]))} ${n3(Y(l[1]))} m ${n3(X(l[2]))} ${n3(Y(l[3]))} l S\n`});
  return c+'Q\n'}
@@ -120,11 +125,11 @@ function mkPdfN(pgs){const parts=[],offs=[];let len=0;
  const enc=s=>{const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i)&255;return u};
  const push=b=>{if(typeof b==='string')b=enc(b);parts.push(b);len+=b.length};
  const obj=(n,f)=>{offs[n]=len;push(n+' 0 obj\n');f();push('\nendobj\n')};
- const box=`[0 0 ${PT.w} ${PT.h}]`,P=[];let n=3;pgs.forEach(pg=>{const I=pg.imgs||[];P.push({pg,I,o:n});n+=2+I.length});const N=n-1;
+ const box=`[0 0 ${PT.w} ${PT.h}]`,P=[],seen=new Map();let n=3;pgs.forEach(pg=>{const f=seen.get(pg);if(f){P.push({pg,I:f.I,o:n,r:f});n+=1;return}const I=pg.imgs||[],q={pg,I,o:n};seen.set(pg,q);P.push(q);n+=2+I.length});const N=n-1;
  push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
  obj(1,()=>push('<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>'));
  obj(2,()=>push(`<< /Type /Pages /Count ${P.length} /Kids [${P.map(q=>q.o+' 0 R').join(' ')}] >>`));
- P.forEach(({pg,I,o})=>{const cs=content(pg);
+ P.forEach(({pg,I,o,r})=>{if(r){obj(o,()=>push(`<< /Type /Page /Parent 2 0 R /MediaBox ${box} /CropBox ${box} /Resources << /XObject << ${I.map((_,i)=>`/Im${i} ${r.o+2+i} 0 R`).join(' ')} >> >> /Contents ${r.o+1} 0 R >>`));return}const cs=content(pg);
   obj(o,()=>push(`<< /Type /Page /Parent 2 0 R /MediaBox ${box} /CropBox ${box} /Resources << /XObject << ${I.map((_,i)=>`/Im${i} ${o+2+i} 0 R`).join(' ')} >> >> /Contents ${o+1} 0 R >>`));
   obj(o+1,()=>{push(`<< /Length ${cs.length} >>\nstream\n`);push(cs);push('endstream')});
   I.forEach((im,i)=>obj(o+2+i,()=>{const b=im.flate||im.jpg;push(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /${im.flate?'FlateDecode':'DCTDecode'} /Length ${b.length} >>\nstream\n`);push(b);push('\nendstream')}))});
@@ -143,10 +148,15 @@ const hexRgb=h=>{const m=/^#([0-9a-f]{6})$/i.exec(String(h||''));if(!m)return nu
 // הסרת רקע לפי צבע: פיקסל קרוב לצבע (מרחק RGB עד tol% מהמרחק המקסימלי) הופך שקוף; ברבע החיצוני של הטווח – שקיפות הדרגתית (קצה חלק)
 function keyColor(data,r,g,b,tol){const T=clamp(+tol||0,0,100)/100*441.6729,lo=T*0.75;if(!(T>0))return data;
  for(let i=0;i<data.length;i+=4){const a=data[i]-r,c=data[i+1]-g,e=data[i+2]-b,d=Math.sqrt(a*a+c*c+e*e);if(d<=lo)data[i+3]=0;else if(d<T)data[i+3]=Math.round(data[i+3]*(d-lo)/(T-lo))}return data}
+const TXMAX=12; // 7.12.2026: עד 12 שורות כיתוב (היה 8)
 const nm=(v,a,b,df)=>{v=+v;return isFinite(v)?clamp(v,a,b):df},hx=(v,df)=>hexRgb(v)?String(v).toLowerCase():df;
-function normT(t){t=t||{};return{s:String(t.s==null?'':t.s).slice(0,60),f:String(t.f||'Rubik').slice(0,40),b:!!t.b,sz:nm(t.sz,1,200,10),col:hx(t.col,'#ffffff'),ol:hx(t.ol,'#000000'),ow:nm(t.ow,0,20,3),sh:!!t.sh,x:nm(t.x,-0.5,1.5,0.5),y:nm(t.y,-0.5,1.5,0.5),arc:t.arc==='top'||t.arc==='bot'?t.arc:''}}
+function normT(t){t=t||{};return{s:String(t.s==null?'':t.s).slice(0,60),f:String(t.f||'Rubik').slice(0,40),b:!!t.b,sz:nm(t.sz,1,200,10),col:hx(t.col,'#ffffff'),ol:hx(t.ol,'#000000'),ow:nm(t.ow,0,20,3),sh:!!t.sh,x:nm(t.x,-0.5,1.5,0.5),y:nm(t.y,-0.5,1.5,0.5),arc:['top','bot','ft','fb'].includes(t.arc)?t.arc:'',...rsOf(t),...(nm(t.r,-180,180,0)?{r:nm(t.r,-180,180,0)}:{}),...(t.arc==='ft'||t.arc==='fb'?{k:nm(t.k,10,100,50)}:{})}}
+// 7.12.2026: r – סיבוב השורה (מעלות); ft / fb – קשת חופשית (למעלה ∩ / למטה ∪) בכל צורה, k – כמה עגולה (10–100)
+const rsOf=t=>{const rs=rsNorm(t.rs,String(t.s==null?'':t.s).slice(0,60).length);return rs.length?{rs}:{}}; // בלי צבעי חלקים – בלי השדה (כמו קודם)
+// 7.12.2026: צבע לחלק מהטקסט – rs: [{a,b,c}] (מאינדקס a עד b, לא כולל, בצבע c). חופפים – האחרון גובר
+function rsNorm(rs,n){return(Array.isArray(rs)?rs:[]).slice(0,40).map(r=>r&&{a:Math.floor(nm(r.a,0,n,0)),b:Math.floor(nm(r.b,0,n,0)),c:hx(r.c,'')}).filter(r=>r&&r.c&&r.a<r.b)}
 // עיצוב משבצת (נקרא מהמכשיר): ערכים בטווח, שדות חסרים – ברירת מחדל. im = אינדקס תמונה פרטית של המשבצת (אין = התמונה הכללית); kc/kt = צבע להסרה ורגישות
-function normD(d){d=d||{};const o={img:0,x:nm(d.x,-5,5,0),y:nm(d.y,-5,5,0),z:nm(d.z,0.3,6,1),rot:nm(d.rot,-360,360,0),fl:!!d.fl,auto:!!d.auto,br:nm(d.br,-100,100,0),ct:nm(d.ct,-100,100,0),sat:nm(d.sat,-100,100,0),tx:(Array.isArray(d.tx)?d.tx:[]).slice(0,8).map(normT)};
+function normD(d){d=d||{};const o={img:0,x:nm(d.x,-5,5,0),y:nm(d.y,-5,5,0),z:nm(d.z,0.3,6,1),rot:nm(d.rot,-360,360,0),fl:!!d.fl,auto:!!d.auto,br:nm(d.br,-100,100,0),ct:nm(d.ct,-100,100,0),sat:nm(d.sat,-100,100,0),tx:(Array.isArray(d.tx)?d.tx:[]).slice(0,TXMAX).map(normT)};
  if(d.im!=null&&Number.isInteger(+d.im)&&+d.im>=0)o.im=+d.im;const kc=hx(d.kc,'');if(kc){o.kc=kc;o.kt=nm(d.kt,1,100,25)}return o}
 // גודל מקסימלי (בצד הארוך) לתמונה פרטית של משבצת: הצורך ב-600 DPI (28.11, חדות) כפול 1.5 (מרווח לזום), לפחות 600, עד CAP
 const imgCap=L=>!L||!L.n?600:Math.round(clamp(Math.max(L.w,L.h)*1.5/25.4*HDPI,600,CAP));
@@ -246,14 +256,16 @@ function mxNorm(mx,nds){if(!mx||typeof mx!=='object'||!Array.isArray(mx.pages)||
 function mxLay(mx,p,sel){const P=mx&&Array.isArray(mx.pages)?mx.pages:[],pi=clamp(Math.trunc(+p)||0,0,Math.max(0,P.length-1));let j0=0;for(let i=0;i<pi;i++)j0+=P[i].slots.length;
  const slots=(P[pi]?P[pi].slots:[]).map((q,i)=>({x:q.x,y:q.y,w:q.w,h:q.h,sh:q.sh,j:j0+i})),s=slots.find(q=>q.j===sel)||slots[0]||{w:0,h:0,sh:'c'};
  return{k:'mx',p:pi,np:P.length,N:P.reduce((a,q)=>a+q.slots.length,0),j0,n:slots.length,slots,shape:s.sh,w:s.w,h:s.h}}
-const API={PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
+// 7.12.2026: כמות עותקים (1–10, בקשת בעל העסק). cpN – מספר תקין; rep – הרשימה חוזרת n פעמים (אותם אובייקטים – ב-PDF בלי שכפול תמונות)
+const CPMAX=10,cpN=v=>Math.max(1,Math.min(CPMAX,Math.floor(+v)||1)),rep=(a,n)=>{const o=[];for(let i=0;i<cpN(n);i++)o.push(...a);return o};
+const API={TXMAX,rsNorm,normT,CPMAX,cpN,rep,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
 root.EdbCore=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined')return;
 
 /* =================== המסך =================== */
 const CALK='lp-edb-cal',T='הדפסת דף אכיל';
-const S={mx:null,mxp:0,src:'',pr:0,alb:null,st:1,k:'c12',cu:{sh:'c',w:50,h:50},L:null,img:null,imgs:[],gi:-1,ds:[newD(0)],slots:[],selS:-1,mode:'all',pvBig:false,cut:true,pdf:null,ptg:-1,busy:0,sel:-1,pid:null,pname:'',saveErr:'',rst:0};
+const S={mx:null,mxp:0,src:'',pr:0,alb:null,st:1,k:'c12',cu:{sh:'c',w:50,h:50},L:null,img:null,imgs:[],gi:-1,ds:[newD(0)],slots:[],selS:-1,mode:'all',pvBig:false,cut:true,cp:1,op:{},pdf:null,ptg:-1,busy:0,sel:-1,pid:null,pname:'',saveErr:'',rst:0};
 const mgr=()=>(typeof isA==='function'&&isA())||!!(SY&&SY.sa);
 const ok=()=>!!SY&&!SY.mg&&!(typeof bzOff==='function'&&bzOff('showEdb'))&&(mgr()||(typeof isW==='function'&&isW()&&!!(SY.perms&&SY.perms.edb===true)));
 // 30.11: טיוטה משולבת (k:'mx') – הפריסה של הדף המוצג (S.mxp); משבצות כל הדפים ב-S.slots, והעיצוב של כל משבצת קבוע (S.mx.sd)
@@ -288,6 +300,8 @@ const css=`<style>#edbW .edSt{display:flex;gap:6px;margin-bottom:10px}#edbW .edS
 #edbW .edTh img{width:100%;display:block}#edbW .edTh small{display:block;color:#333}
 #edbW .edQ{display:inline-flex;align-items:center;gap:6px;font-weight:700}#edbW .edQ i{width:12px;height:12px;border-radius:50%;display:inline-block}
 #edbW .edQ.g i{background:#2fae5b}#edbW .edQ.y i{background:#e6b422}#edbW .edQ.r i{background:#e0483e}#edbW .edQ.r{color:#e0483e}
+#edbW .edCp{display:flex;align-items:center;gap:10px;margin-top:8px}#edbW .edCp span{flex:1;font-weight:700}#edbW .edCp .btn{width:48px;min-height:44px;padding:0;font-size:1.4rem}#edbW .edCp b{min-width:2ch;text-align:center;font-size:1.2rem}
+#edbW .edSec{padding:0;overflow:hidden}#edbW .edSecH{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;padding:10px 14px;background:none;border:0;color:inherit;font:inherit;font-weight:700;text-align:start;cursor:pointer}#edbW .edSecH span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#edbW .edSecH i{font-style:normal;flex:none;width:34px;height:34px;border-radius:50%;border:2px solid var(--acc);color:var(--acc);display:flex;align-items:center;justify-content:center;font-size:1.4rem;line-height:1}#edbW .edSecB{padding:0 14px 14px}#edbW .edSecB .edL{border:0;padding:0;margin:0;background:none}
 #edbW .edWarn{border:2px solid var(--acc);border-radius:12px;padding:10px;font-weight:700;color:var(--acc);margin:10px 0}
 #edbW label.f{display:block;margin:6px 0}#edbW label.f input,#edbW label.f select{width:100%;min-height:44px}
 #edbW .edPv{display:flex;gap:10px;align-items:flex-start}#edbW .edPv .edPg{flex:none;width:136px;padding:0}#edbW .edPv.big{flex-direction:column;align-items:stretch}#edbW .edPv.big .edPg{width:100%}#edbW .edPv.big canvas{max-width:300px}
@@ -300,7 +314,9 @@ const nav=(back,next,nextT,dis)=>`<div class="edNav">${back?`<button class="btn 
 function layBar(){const L=lay(),o=(k,t,c)=>`<button class="edO edO2${c?' '+c:''}${S.k===k?' on':''}" data-a="edbLay" data-v="${k}"><span>${t}</span>${k==='cu'?'':`<small>${esc(laySz(layout(k)))}</small>`}</button>`;
  let h=`<div class="edL"><div class="edLh">עיגולים</div><div class="edG">${[6,12,24,36,48].map(n=>o('c'+n,n)).join('')}</div>
 <div class="edLh">ריבועים</div><div class="edG">${[6,12,24,36,48].map(n=>o('s'+n,n)).join('')}</div>
-<div class="edLh">דף שלם / אחר</div><div class="edG">${o('full','A4 מלא')}${o('a5','A5 ×2')}${o('cu','גודל חופשי','w2')}${S.mx?`<button class="edO edO2${S.k==='mx'?' on':''}" data-a="edbLay" data-v="mx" style="grid-column:1/-1"><span>טיוטה מהמייל</span><small>${S.mx.pages.length===1?'דף אחד':S.mx.pages.length+' דפים'}</small></button>`:''}</div>`;
+<div class="edLh">דף שלם / אחר</div><div class="edG">${o(S.k==='fullL'?'fullL':'full','A4 מלא')}${o(S.k==='a5L'?'a5L':'a5','A5 ×2')}${o('cu','גודל חופשי','w2')}${S.mx?`<button class="edO edO2${S.k==='mx'?' on':''}" data-a="edbLay" data-v="mx" style="grid-column:1/-1"><span>טיוטה מהמייל</span><small>${S.mx.pages.length===1?'דף אחד':S.mx.pages.length+' דפים'}</small></button>`:''}</div>`;
+ // 7.12.2026: כיוון העיצוב – לאורך / לרוחב (A4 מלא, A5 ×2). המקום בדף לא משתנה; העיצוב מסתובב ב-90°
+ const OR={full:'fullL',fullL:'full',a5:'a5L',a5L:'a5'};if(OR[S.k]){const ls=L.w>L.h,b=(v,t)=>`<button class="edO edO2${ls===v?' on':''}" data-a="edbLay" data-v="${ls===v?S.k:OR[S.k]}"><span>${t}</span></button>`;h+=`<div class="edLh">כיוון</div><div class="edG">${b(false,'לאורך')}${b(true,'לרוחב')}</div>`}
  if(S.k==='cu')h+=`<div style="margin-top:6px"><label class="f"><span>צורה</span><select data-c="edbCu" name="sh">${[['c','עיגול'],['s','ריבוע'],['r','מלבן']].map(([v,t])=>`<option value="${v}"${S.cu.sh===v?' selected':''}>${t}</option>`).join('')}</select></label>
 <div class="edR"><label class="f"><span>${S.cu.sh==='c'?'קוטר':'רוחב'} (מ"מ) – ${cm(S.cu.w)} ס"מ</span><input type="number" inputmode="decimal" min="10" max="200" data-c="edbCu" name="w" value="${S.cu.w}"></label>${S.cu.sh==='r'?`<label class="f"><span>גובה (מ"מ) – ${cm(S.cu.h)} ס"מ</span><input type="number" inputmode="decimal" min="10" max="287" data-c="edbCu" name="h" value="${S.cu.h}"></label>`:''}</div>`;
  return h+`<div style="margin-top:6px;font-weight:700">${esc(layTxt(L))}</div></div>`}
@@ -319,8 +335,11 @@ function slotPanel(L){if(L.k==='mx')return mxPanel(L);if(L.n<2)return '';const w
 ${own?`<div class="edR" style="margin-top:8px"><button class="btn g s" data-a="edbCopyAll">העתק לכולם</button><button class="btn g s" data-a="edbMode" data-v="all">ביטול העריכה הנפרדת</button></div>`:''}</div>`}
 const urBtns=()=>`<button class="btn g s" id="edbUn" data-a="edbUndo" aria-label="ביטול פעולה"${H.canUndo()?'':' disabled'}>↶ ביטול</button><button class="btn g s" id="edbRe" data-a="edbRedo" aria-label="חזרה על פעולה"${H.canRedo()?'':' disabled'}>↷ חזרה</button>`;
 // צעד 2: פריסה + תצוגת הדף (קטנה, מיד מתחת לפריסה) + בחירת משבצת + עורך הצורה
+// 7.12.2026 (בקשת בעל העסק): כל ההגדרות סגורות – כותרת עם +, לחיצה פותחת / סוגרת (S.op – במכשיר, לכל הפתיחה של המסך)
+const sec=(k,t,body,top)=>{const o=!!S.op[k];return `<div class="card edSec"${top?' style="margin-top:0"':''}><button class="edSecH" data-a="edbSec" data-v="${k}" aria-expanded="${o}"><span>${t}</span><i aria-hidden="true">${o?'−':'+'}</i></button>${o?`<div class="edSecB">${body}</div>`:''}</div>`};
+ACT.edbSec=el=>{const k=el.dataset.v;if(!/^[a-z]{2,8}$/.test(k||''))return;S.op[k]=!S.op[k];if(root.EdbEdit)root.EdbEdit.unmount();rerender()};
 function stepEdit(){const L=lay(),E=root.EdbEdit;
- return layBar()+(S.saveErr?`<div class="edWarn">${esc(S.saveErr)}</div>`:'')+`<div class="card"><div class="edPv${S.pvBig?' big':''}"><div class="edPg"><canvas id="edbPg" width="360" height="509" aria-label="תצוגת דף A4"></canvas>${S.pvBig?`<small class="note">איך זה ייראה בדף. שוליים 0.5 ס"מ (מקווקו), רווח 0.3 ס"מ${S.cut?', קווי חיתוך אפורים':''}</small>`:''}</div>
+ return sec('lay',esc(L.k==='mx'||L.n?'פריסה: '+layTxt(L):'פריסה וגודל'),layBar(),1)+(S.saveErr?`<div class="edWarn">${esc(S.saveErr)}</div>`:'')+`<div class="card"><div class="edPv${S.pvBig?' big':''}"><div class="edPg"><canvas id="edbPg" width="360" height="509" aria-label="תצוגת דף A4"></canvas>${S.pvBig?`<small class="note">איך זה ייראה בדף. שוליים 0.5 ס"מ (מקווקו), רווח 0.3 ס"מ${S.cut?', קווי חיתוך אפורים':''}</small>`:''}</div>
 <div class="edTb"><b style="font-size:.85rem">איך זה ייראה בדף</b>${urBtns()}<button class="btn g s" data-a="edbBig">${S.pvBig?'הקטנה':'🔍 הגדלה'}</button><button class="btn g s" data-a="edbProjs">📁 פרויקטים</button></div></div></div>`+slotPanel(L)+(L.n&&E?E.html(S):'')+nav(1,1,'הבא – הדפסה',!L.n)}
 // תצוגת הדף: משבצת אחת מצוירת פעם אחת בגודל קטן ומשוכפלת לכל המשבצות. לכל היותר פעם ב-300ms
 let PVT=0;const pvSoon=()=>{if(PVT)return;PVT=setTimeout(()=>{PVT=0;pvDraw()},300)};
@@ -328,9 +347,9 @@ let PVT=0;const pvSoon=()=>{if(PVT)return;PVT=setTimeout(()=>{PVT=0;pvDraw()},30
 function pgPaint(c,hl){const E=root.EdbEdit,L=lay(),W=c.width,H=c.height,k=W/PG.w,g=c.getContext('2d');
  g.setTransform(1,0,0,1,0,0);g.fillStyle='#fff';g.fillRect(0,0,W,H);if(!L.n||!E)return;const tiles={};
  try{L.slots.forEach((q,i)=>{const j=q.j!=null?q.j:i,di=S.slots[j]?S.slots[j].d:0,d=S.ds[di]||S.ds[0],I=imgOfD(d);if(!I)return;
-  let tc=tiles[di];if(!tc){const sw=Math.max(8,Math.round(q.w*k*1.5)),sh=Math.max(8,Math.round(q.h*k*1.5));tc=tiles[di]=document.createElement('canvas');tc.width=sw;tc.height=sh;
-   E.draw(tc.getContext('2d'),sw,sh,{d,img:I,src:I.p,ox:0,oy:0,ppm:sw/q.w,wMm:q.w,hMm:q.h,shape:q.sh||L.shape,bl:0})}
-  g.imageSmoothingQuality='high';const cc=(q.sh||L.shape)==='c';if(cc){g.save();g.beginPath();g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k,0,Math.PI*2);g.clip()}g.drawImage(tc,q.x*k,q.y*k,q.w*k,q.h*k);if(cc)g.restore()})}finally{Object.values(tiles).forEach(freeCv)}
+  const qw=qW(q),qh=qH(q);let tc=tiles[di];if(!tc){const sw=Math.max(8,Math.round(qw*k*1.5)),sh=Math.max(8,Math.round(qh*k*1.5));tc=tiles[di]=document.createElement('canvas');tc.width=sw;tc.height=sh;
+   E.draw(tc.getContext('2d'),sw,sh,{d,img:I,src:I.p,ox:0,oy:0,ppm:sw/qw,wMm:qw,hMm:qh,shape:q.sh||L.shape,bl:0})}
+  g.imageSmoothingQuality='high';const cc=(q.sh||L.shape)==='c';if(cc){g.save();g.beginPath();g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k,0,Math.PI*2);g.clip()}if(q.rt){g.save();g.translate((q.x+q.w)*k,q.y*k);g.rotate(Math.PI/2);g.drawImage(tc,0,0,q.h*k,q.w*k);g.restore()}else g.drawImage(tc,q.x*k,q.y*k,q.w*k,q.h*k);if(cc)g.restore()})}finally{Object.values(tiles).forEach(freeCv)}
  if(S.cut){g.strokeStyle='#999';g.lineWidth=1;L.slots.forEach(q=>{g.beginPath();if((q.sh||L.shape)==='c')g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k,0,Math.PI*2);else g.rect(q.x*k,q.y*k,q.w*k,q.h*k);g.stroke()})}
  g.setLineDash([4,3]);g.strokeStyle='#bbb';g.lineWidth=1;g.strokeRect(PG.m*k,PG.m*k,(PG.w-2*PG.m)*k,(PG.h-2*PG.m)*k);g.setLineDash([]);
  const q=hl&&(L.N||L.n)>1&&S.selS>=0?L.slots.find((x,i)=>(x.j!=null?x.j:i)===S.selS):null;if(q){g.strokeStyle='#e7b84d';g.lineWidth=4;g.beginPath();if((q.sh||L.shape)==='c')g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k+2,0,Math.PI*2);else g.rect(q.x*k-2,q.y*k-2,q.w*k+4,q.h*k+4);g.stroke()}}
@@ -353,8 +372,10 @@ function stepImg(){const I=S.img,P=S.pdf;
  return h+nav(0,1,'הבא – עריכה ופריסה',!I)}
 const worstQ=E=>{let w=null;new Set(S.slots.map(s=>s.d)).forEach(di=>{const v=S.ds[di]?E.quality(S.ds[di]):null;if(v&&(!w||v.d<w.d))w=v});return w};
 // סבב 5: דף מהאלבום בצעד ההדפסה (S.alb) – תמונה ממוזערת, שם, הדפסה ופתיחה לעריכה
+const cpBox=()=>`<div class="edCp"><span>כמות עותקים</span><button class="btn g" data-a="edbCp" data-v="1" aria-label="עוד עותק">+</button><b id="edbCpV" aria-live="polite">${S.cp}</b><button class="btn g" data-a="edbCp" data-v="-1" aria-label="עותק אחד פחות">−</button></div>`;
+const prTxt=()=>S.cp>1?`הדפסה (${S.cp} עותקים)`:'הדפסה';
 const albCard=a=>`<div class="card"><div style="display:flex;gap:10px;align-items:center"><img data-th="${esc(a.id)}" alt="" style="width:84px;height:119px;object-fit:contain;background:#fff;border-radius:4px;flex:none"><div style="min-width:0"><b style="display:block;overflow-wrap:anywhere">${esc(a.nm)}</b><small class="note" style="display:block">דף מוכן מהאלבום · ${esc(albLay(a))}</small></div></div>
-<button class="btn w" data-a="edbAlbPrint" style="margin-top:10px">הדפסה</button><button class="btn g w" data-a="edbAlbEdit" data-v="${esc(a.id)}" style="margin-top:8px">פתח לעריכה</button></div>`;
+${cpBox()}<button class="btn w edPr" data-a="edbAlbPrint" style="margin-top:10px">${prTxt()}</button><button class="btn g w" data-a="edbAlbEdit" data-v="${esc(a.id)}" style="margin-top:8px">פתח לעריכה</button></div>`;
 function step4(){const L=lay(),c=calGet(),X=St(),p=X?X.cfg():{on:false,name:'',port:''},E=root.EdbEdit,q=S.img&&E?worstQ(E):null,nat=isNatv(),sOn=X&&X.stnOn(S.stn);
  stnLoad();
  let h=p.on?`<div class="edWarn">המחשב הזה הוא תחנת ההדפסה: ההדפסה נשלחת ישר למדפסת "${esc(p.name)}" דרך עוזר ההדפסה</div>`
@@ -362,7 +383,7 @@ function step4(){const L=lay(),c=calGet(),X=St(),p=X?X.cfg():{on:false,name:'',p
  h+=S.alb?albCard(S.alb):`
 ${mxWarn()}<div class="card"><b>${esc(layTxt(L))}</b>${q?`<div style="margin-top:6px"><span class="edQ ${q.c}"><i></i>איכות: ${q.d} DPI – ${q.t}</span></div>`:''}
 <label class="row" style="gap:8px;align-items:center;margin-top:10px;min-height:44px"><input type="checkbox" data-c="edbCut"${S.cut?' checked':''} style="width:24px;height:24px"> קווי חיתוך אפורים</label>
-<button class="btn w" data-a="edbPrint" style="margin-top:8px"${S.img?'':' disabled'}>הדפסה</button>
+${cpBox()}<button class="btn w edPr" data-a="edbPrint" style="margin-top:8px"${S.img?'':' disabled'}>${prTxt()}</button>
 <button class="btn g w" data-a="edbAlbSave" style="margin-top:8px"${S.img?'':' disabled'}>שמור לאלבום</button><small class="note" style="display:block;margin-top:4px">שומר את הדף כמו שהוא בענן של העסק, להדפסה מיד מכל טלפון ומחשב בעסק.</small></div>${pvBox()}`;
  h+=`
 <details class="card"${c.sx!==1||c.sy!==1||c.ox||c.oy?'':''}><summary>כיול מדפסת</summary>
@@ -400,6 +421,8 @@ function relay(fn){const a=S.L&&S.L.n?Math.min(S.L.w,S.L.h):0;fn();S.L=null;cons
 ACT.edbLay=el=>relay(()=>{S.k=el.dataset.v});
 CHG.edbCu=el=>{const n=el.name;relay(()=>{S.cu[n]=n==='sh'?el.value:clamp(+el.value||10,10,n==='h'?287:200)})};
 CHG.edbCut=el=>{S.cut=!!el.checked};
+ACT.edbCp=el=>{const v=cpN(S.cp+(+el.dataset.v||0));if(v===S.cp){if(S.cp>=CPMAX)toast('עד '+CPMAX+' עותקים בכל הדפסה');return}S.cp=v;
+ const b=document.getElementById('edbCpV');if(b)b.textContent=v;document.querySelectorAll('#edbW .edPr').forEach(x=>{x.textContent=prTxt()})};
 // תמונה: מוקטנת למה שצריך ל-300 DPI (עד cap בצד הארוך; לכללית – 4000, לפרטית של משבצת – לפי גודלה) + עותק קטן לתצוגה (עד 1024). כתובת ה-blob משוחררת מיד
 const loadImg=f=>new Promise((res,rej)=>{const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);res(im)};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('התמונה לא נפתחה'))};im.src=u});
 function mkImg(src,w,h,name,cap,blob){const F=fitCap(w,h,cap),c=document.createElement('canvas');c.width=F.w;c.height=F.h;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,F.w,F.h);g.imageSmoothingQuality='high';g.drawImage(src,0,0,F.w,F.h);
@@ -559,7 +582,7 @@ function cvNew(W,H){const c=document.createElement('canvas');c.width=W;c.height=
  if(a!==255){freeCv(c);throw new Error('אין מספיק זיכרון לציור הדף')}return{c,g}}
 async function pageBlob(pg,srcs,chk,dpi){const W=pxD(PG.w,dpi),H=pxD(PG.h,dpi),k=W/PG.w,{c,g}=cvNew(W,H),m=calMap(pg.cal);
  g.setTransform(m.a*k,0,0,m.d*k,m.e*k,m.f*k);g.imageSmoothingQuality='high';
- (pg.draws||[]).forEach(d=>{const s=srcs[d.i];if(!s)return;if(d.c){g.save();g.beginPath();g.arc(d.x+d.w/2,d.y+d.h/2,d.w/2,0,Math.PI*2);g.clip()}g.drawImage(s,d.x,d.y,d.w,d.h);if(d.c)g.restore()}); // d.c – חיתוך לעיגול (ראו content)
+ (pg.draws||[]).forEach(d=>{const s=srcs[d.i];if(!s)return;if(d.r){g.save();g.translate(d.x+d.w,d.y);g.rotate(Math.PI/2);g.drawImage(s,0,0,d.h,d.w);g.restore();return}if(d.c){g.save();g.beginPath();g.arc(d.x+d.w/2,d.y+d.h/2,d.w/2,0,Math.PI*2);g.clip()}g.drawImage(s,d.x,d.y,d.w,d.h);if(d.c)g.restore()}); // d.c – חיתוך לעיגול (ראו content)
  if(chk&&(pg.draws||[]).some(d=>srcs[d.i])&&inkOf(q=>q.drawImage(c,0,0,PG.w,PG.h))<BLANK_MIN){freeCv(c);throw Object.assign(new Error(BLANK_MSG),{blank:true})} // גם עמוד ה-PNG עצמו (לתחנה / לעוזר / לאלבום)
  // קווי החיתוך (28.11): בפיקסלים של הדף – עובי שלם (כ-0.14 מ"מ: 3 פיקסלים ב-600 DPI), ומלבנים מיושרים לרשת הפיקסלים – קו חד, בלי מריחה
  const lw=Math.max(1,Math.round(0.14*k)),o=lw%2?0.5:0,X=x=>(m.e+m.a*x)*k,Y=y=>(m.f+m.d*y)*k;
@@ -586,13 +609,16 @@ async function viaWeb(o){const U=(await pagesOf(o)).map(b=>URL.createObjectURL(b
  f.contentWindow.focus();f.contentWindow.print();
  setTimeout(()=>{if(document.getElementById('edbPf')===f)f.remove();U.forEach(u=>{try{URL.revokeObjectURL(u)}catch(e){}})},120000);return true}
 // סבב 5: o.alb – דף מהאלבום (לתחנה: הפניה בלי העלאה); o.pdfF – יצירת ה-PDF רק כשצריך (טלפון); o.onSent – אחרי שליחה מוצלחת (סימון "הודפס")
+// 7.12.2026: o.cp – כמות עותקים. תחנה (המחשב הזה / שליחה למחשב): עבודה נפרדת לכל עותק (בתור, אחת אחרי השנייה – כל עבודה בגבולות של עוזר ההדפסה);
+//   טלפון: PDF אחד עם העמודים חוזרים (o.pdfF(cp)); דפדפן: העמודים חוזרים
 async function send(o){const how=await send0(o);if(o.onSent&&['helper','queued','station','native','web'].includes(how)){try{o.onSent(how)}catch(e){}}return how}
 async function send0(o){const X=St(),c=X?X.cfg():null;
- if(c&&c.on){const r=await X.local(await pagesOf(o),o.name);return r&&r.queued?'queued':'helper'} // המצב (חסר נייר / הודפס) – בחלון ההודעות של התחנה
- if(o.how==='station'&&X){const r=o.alb?await X.sendAlb(o.alb,o.title):await X.send(await pagesOf(o),o.title);return r===false?'station-fail':'station'}
+ const cp=cpN(o.cp),ttl=i=>cp>1?(o.title||'דף אכיל')+' ('+(i+1)+'/'+cp+')':o.title;
+ if(c&&c.on){const pg=await pagesOf(o);let r0=null;for(let i=0;i<cp;i++){const r=await X.local(pg,o.name);if(!i)r0=r}return r0&&r0.queued?'queued':'helper'} // המצב (חסר נייר / הודפס) – בחלון ההודעות של התחנה
+ if(o.how==='station'&&X){const pg=o.alb?null:await pagesOf(o);for(let i=0;i<cp;i++){const r=o.alb?await X.sendAlb(o.alb,ttl(i)):await X.send(pg,ttl(i));if(r===false)return 'station-fail'}return 'station'}
  const C=typeof shNat==='function'?shNat():null;
- if(C&&C.Plugins&&C.Plugins.PdfPrint){await C.Plugins.PdfPrint.print({name:o.name||'edible',data:o.pdfB64||shB64(o.pdf||await o.pdfF())});return 'native'}
- await viaWeb(o);return 'web'}
+ if(C&&C.Plugins&&C.Plugins.PdfPrint){await C.Plugins.PdfPrint.print({name:o.name||'edible',data:o.pdfB64||shB64(o.pdf||await o.pdfF(cp))});return 'native'}
+ await viaWeb(cp>1?Object.assign({},o,{pages:rep(await pagesOf(o),cp)}):o);return 'web'}
 // לפני שליחה: יש תחנה פעילה בעסק והמכשיר הזה אינו התחנה – חלון בחירה (ברירת המחדל, הכפתור הראשון: שליחה למחשב).
 // תמונות העמוד נוצרות לפני החלון (הקנבסים משתחררים מיד), ונשמרות ב-PEND עד הבחירה
 let PEND=null;
@@ -607,12 +633,14 @@ ACT.edbHow=async el=>{const o=PEND;PEND=null;if(!o)return;closeDlg();o.how=el.da
 // 28.11.2026: dpi (ברירת מחדל 300); pdf – גם תמונות ל-PDF (imgOf, יקר) – רק להדפסה מהטלפון. קנבס שלא הוקצה – שגיאה (רזולוציה נמוכה יותר)
 // 30.11: p – דף בטיוטה המשולבת (ברירת מחדל: הדף המוצג); לכל עיצוב – המידה והצורה של המשבצות שלו
 async function build(dpi,pdf,p){const L0=lay(),L=p!=null&&L0.k==='mx'?mxLay(S.mx,p,-1):L0,E=root.EdbEdit,bl=PG.bl,jOf=(q,i)=>q.j!=null?q.j:i,used=[...new Set(L.slots.map((q,i)=>S.slots[jOf(q,i)].d))],imgs=[],cvs=[],ix={};
- try{for(const di of used){const d=S.ds[di],I=imgOfD(d);if(!d||!I)continue;const q0=L.slots.find((q,i)=>S.slots[jOf(q,i)].d===di),w=q0.w,h=q0.h,W=pxD(w+2*bl,dpi),H=pxD(h+2*bl,dpi),{c,g}=cvNew(W,H);cvs.push(c);
+ try{for(const di of used){const d=S.ds[di],I=imgOfD(d);if(!d||!I)continue;const q0=L.slots.find((q,i)=>S.slots[jOf(q,i)].d===di),w=qW(q0),h=qH(q0),W=pxD(w+2*bl,dpi),H=pxD(h+2*bl,dpi),{c,g}=cvNew(W,H);cvs.push(c);
   E.draw(g,W,H,{d,img:I,src:I.c,ox:bl*W/(w+2*bl),oy:bl*H/(h+2*bl),ppm:W/(w+2*bl),wMm:w,hMm:h,shape:q0.sh||L.shape,bl});
   ix[di]=cvs.length-1;if(pdf)imgs.push(await imgOf(c))}}catch(e){cvs.forEach(freeCv);E.freeKey();throw e}
- const pg={imgs,draws:L.slots.map((q,i)=>Object.assign({i:ix[S.slots[jOf(q,i)].d],x:q.x-bl,y:q.y-bl,w:q.w+2*bl,h:q.h+2*bl},(q.sh||L.shape)==='c'?{c:1}:{})).filter(d=>d.i!=null),cuts:S.cut?L.slots.map(q=>({c:(q.sh||L.shape)==='c',x:q.x,y:q.y,w:q.w,h:q.h})):[],cal:calGet()};
+ const pg={imgs,draws:L.slots.map((q,i)=>Object.assign({i:ix[S.slots[jOf(q,i)].d],x:q.x-bl,y:q.y-bl,w:q.w+2*bl,h:q.h+2*bl},(q.sh||L.shape)==='c'?{c:1}:{},q.rt?{r:1}:{})).filter(d=>d.i!=null),cuts:S.cut?L.slots.map(q=>({c:(q.sh||L.shape)==='c',x:q.x,y:q.y,w:q.w,h:q.h})):[],cal:calGet()};
  E.freeKey();return{pg,cvs}}
 let pBusy=0;
+// אחרי הדפסה שנשלחה – חוזרים לעותק אחד (דף אכיל יקר: לא להדפיס שוב כמה עותקים בטעות)
+const cpReset=()=>{S.cp=1;const b=document.getElementById('edbCpV');if(b)b.textContent=1;document.querySelectorAll('#edbW .edPr').forEach(x=>{x.textContent=prTxt()})};
 /* 28.11.2026 (חדות): עמוד ה-PNG (לתחנה, לעוזר, לדפדפן ולאלבום) ב-600 DPI כשאפשר, עם נסיגה ל-450 / 300 (dpiPlan, dpiTry).
    מגבלת גודל: לענן (שליחה לתחנה / אלבום) – 30MB, כמו בחוקי Storage; בתחנה עצמה (עוזר ההדפסה, עד 120MB לבקשה) – 110MB.
    PDF להדפסה מהטלפון (חלון ההדפסה של אנדרואיד) – נשאר 300 DPI: קובץ של 600 DPI גדול פי 4 ועובר כ-base64 – סכנת קריסה בטלפון */
@@ -623,8 +651,8 @@ ACT.edbPrint=async el=>{if(pBusy||!S.img)return;pBusy=1;if(el)el.disabled=true;t
  try{const pid=S.pid;
   // 30.11: טיוטה משולבת – כל הדפים, במשלוח אחד (PDF אחד / כמה תמונות עמוד)
   const np=S.k==='mx'&&S.mx?S.mx.pages.length:0,pgs=np?[...Array(np).keys()]:[null];
-  const pdfF=async()=>{const P=[];for(const p of pgs){const r=await build(DPI,true,p);try{blankChk(r.pg,r.cvs);P.push(r.pg)}finally{r.cvs.forEach(freeCv)}}const pdf=mkPdf(P.length===1?P[0]:P);API.last={pg:P[0],size:pdf.length,n:P.length};return pdf};
-  doneMsg(await go({pdfF,name:'edible',title:np>1?'דף אכיל ('+np+' דפים)':'דף אכיל',pages:async()=>{const out=[];for(const p of pgs){const r=await hiPage(upLim(),null,p);API.lastDpi=r.dpi;out.push(r.b)}return out},onSent:()=>{if(S.pid===pid&&S.img){S.pr=1;save()}}}))}
+  const cp=S.cp,pdfF=async n=>{const P=[];for(const p of pgs){const r=await build(DPI,true,p);try{blankChk(r.pg,r.cvs);P.push(r.pg)}finally{r.cvs.forEach(freeCv)}}const R=rep(P,n),pdf=mkPdf(R.length===1?R[0]:R);API.last={pg:P[0],size:pdf.length,n:R.length};return pdf};
+  doneMsg(await go({cp,pdfF,name:'edible',title:np>1?'דף אכיל ('+np+' דפים)':'דף אכיל',pages:async()=>{const out=[];for(const p of pgs){const r=await hiPage(upLim(),null,p);API.lastDpi=r.dpi;out.push(r.b)}return out},onSent:()=>{cpReset();if(S.pid===pid&&S.img){S.pr=1;save()}}}))}
  catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}finally{pBusy=0;if(el)el.disabled=false}};
 // דף כיול: קו אופקי וקו אנכי של 100 מ"מ עם שנתות כל 10 מ"מ, וצלב 20 מ"מ מהקצה השמאלי והעליון. בלי כיול (גולמי)
 function calPage(){const lines=[],H=[55,60],Vx=30,V0=80;lines.push([H[0],H[1],H[0]+100,H[1],0.3]);for(let i=0;i<=10;i++)lines.push([H[0]+i*10,H[1]-(i%5?2:4),H[0]+i*10,H[1],0.2]);
@@ -723,8 +751,8 @@ ACT.edbAlbPrint=async el=>{const a=S.alb;if(pBusy||!a)return;pBusy=1;if(el)el.di
   // כיול לא ברירת מחדל – הדף מצויר מחדש עם הכיול של המכשיר הזה (ולתחנה – מועלה כמו עבודה רגילה, כי הכיול שייך לשולח)
   // 28.11: הציור מחדש – באותה רזולוציה של הדף באלבום (לפי הרוחב), עם נסיגה; ה-PDF לטלפון – עד 300 DPI
   const pages=async()=>{const b=await blob();if(raw)return[b];const im=await loadImg(b);try{const d0=dpiOfW(im.naturalWidth);return[(await dpiTry(DPIS.filter(d=>d<=d0),d=>pageBlob({draws:[{i:0,x:0,y:0,w:PG.w,h:PG.h}],cal},[im],false,d),upLim())).b]}finally{im.src=''}};
-  const pdfF=async()=>{const im=await loadImg(await blob()),c=document.createElement('canvas');try{const F=fitCap(im.naturalWidth,im.naturalHeight,pxD(PG.h,DPI));c.width=F.w;c.height=F.h;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality='high';g.drawImage(im,0,0,F.w,F.h);return mkPdf({imgs:[await imgOf(c)],draws:[{i:0,x:0,y:0,w:PG.w,h:PG.h}],cal})}finally{im.src='';freeCv(c)}};
-  doneMsg(await go({alb:raw?a.id:'',pdfF,pages,name:'edible',title:a.nm}))}
+  const pdfF=async n=>{const im=await loadImg(await blob()),c=document.createElement('canvas');try{const F=fitCap(im.naturalWidth,im.naturalHeight,pxD(PG.h,DPI));c.width=F.w;c.height=F.h;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality='high';g.drawImage(im,0,0,F.w,F.h);return mkPdf(rep([{imgs:[await imgOf(c)],draws:[{i:0,x:0,y:0,w:PG.w,h:PG.h}],cal}],n))}finally{im.src='';freeCv(c)}};
+  doneMsg(await go({cp:S.cp,alb:raw?a.id:'',pdfF,pages,name:'edible',title:a.nm,onSent:cpReset}))}
  catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}finally{pBusy=0;if(el)el.disabled=false}};
 // "פתח לעריכה": הדף נטען כתמונה אחת בפריסת "A4 מלא" (רק החלק שבתוך השוליים), כפרויקט חדש במכשיר. קווי החיתוך כבויים – הם כבר בתמונה
 ACT.edbAlbEdit=async el=>{const a=albOf(el&&el.dataset.v);if(!a||a.st!=='ok'||S.busy)return;closeDlg();S.busy=1;redraw();
@@ -784,24 +812,107 @@ function pvRep(base){const id=pvMid();if(!id||!S.img)return;const X=root.EdbMail
 const pvChk=()=>pvRep(false);
 // מכשיר שנסגר לפני שהדיווח הגיע לשרת – שולחים אחרי הפתיחה הבאה
 setTimeout(()=>{try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i)||'',m=/^lp-edbm-ver\|(m[0-9a-f]{32})$/.exec(k);if(m)pvFlush(m[1])}}catch(e){}},15000);
-function pvBox(){if(!S.img||!pvMid())return'';const it=pvIt();if(!it)return'';const v=it.pv,np=S.k==='mx'&&S.mx?S.mx.pages.length:1;
- const st=v&&(v.st==='sent'||v.st==='sending')?'<div class="note" style="color:var(--acc);font-weight:700">✉ הטיוטה כבר נשלחה ללקוחה. שליחה נוספת מחליפה אותה.</div>':v&&v.st==='stale'?'<div class="edWarn">השינוי לא נשלח ללקוחה – לשלוח שוב?</div>':v&&v.st==='chg'?`<div class="edWarn">הלקוחה ענתה ולא אישרה${v.ans?': "'+esc(v.ans)+'"':''}</div>`:'';
- return v&&(v.st==='printed'||v.st==='done')?'<div class="card"><b style="color:#3fb950">✓ הלקוחה אישרה – הדף נשלח להדפסה בתחנה</b></div>':`<div class="card">${st}<button class="btn w" data-a="edbPvAsk" style="margin-top:6px;min-height:52px"${pBusy?' disabled':''}>שלח ללקוחה לאישור${np>1?' ('+np+' דפים)':''}</button>
-<small class="note" style="display:block;margin-top:4px">נשלחת תמונה של הדף ל-<b dir="ltr">${esc(it.from||'')}</b>, בתשובה למייל שלה. ${it.ua?'</small><div class="edWarn" style="margin-top:6px">Gmail לא אישר שהמייל באמת נשלח מהכתובת הזו – אישור ממנה לא ידפיס לבד, רק יסומן לבדיקה.</div>':'כשהיא עונה "מאשרת" – הדף יודפס לבד בתחנה.</small>'}</div>`}
-ACT.edbPvAsk=()=>{const it=pvIt();if(!it||!S.img)return;const np=S.k==='mx'&&S.mx?S.mx.pages.length:1;
- dlg(`<h3>לשלוח ללקוחה לאישור?</h3><p>${np>1?np+' דפים יישלחו':'הדף יישלח'} כתמונה ל-<b dir="ltr">${esc(it.from||'')}</b>, בתשובה למייל "${esc(it.subj||'')}". אחרי שהיא תשיב "מאשרת" – ההדפסה תצא לבד בתחנה.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbPvGo">שליחה</button><button class="btn g w" data-a="closeDlg">ביטול</button></div>`)};
-ACT.edbPvGo=async el=>{if(el)el.disabled=true;closeDlg();const id=pvMid(),it=pvIt();if(!id||!it||pBusy||!S.img)return;commit();pBusy=1;redraw();toast('מכין את הטיוטה ללקוחה…');const ids=[];
- try{const np=S.k==='mx'&&S.mx?S.mx.pages.length:1,nm=('ממתין לאישור – '+(S.pname||it.subj||'דף אכיל')).slice(0,60);
+/* ---------- 7.12.2026, שלב ב ("אישור לקוח במייל לדף אכיל"): "שלח ללקוח לאישור" לכל עבודה, גם שלא הגיעה במייל ----------
+   הכתובת: עבודה מהמייל – כתובת השולח ממולאת לבד; אפשר להקליד כל כתובת אחרת. אותה כתובת של המייל → תשובה בשרשור (op 'send'); אחרת / עבודה בלי מייל →
+   מייל חדש מתיבת העסק (op 'mail') והעבודה מקושרת לפריט החדש (S.src), כך שאישור הלקוח מדפיס באותה זרימה. אימות הכתובת – כאן (normTo, כמו בשרת) וגם בשרת.
+   זיכרון לקוח (edbc/{sha256('edbc|'+כתובת) – 40 תווים}, רק השרת כותב): לקוח "לבד" – שליחה בלי חלון האישור; אחרת – חלון אישור עם הכתובת, ואחרי שליחה
+   ללקוח שעוד לא נשאל – "לשלוח ללקוח הזה לבד בפעם הבאה?" (op 'auto'). מנהל – "בטל שליחה לבד". */
+const TO_L=/^[a-z0-9_%+-]+(?:\.[a-z0-9_%+-]+)*$/,TO_D=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/,TO_T=/^[a-z]{2,24}$/;
+function normTo(v){if(typeof v!=='string'||v.length>294||/[^\x20-\x7e]/.test(v))return'';const s=v.trim().toLowerCase();if(!s||s.length>254)return'';const a=s.split('@');if(a.length!==2)return'';
+ const l=a[0],d=a[1];if(!l||l.length>64||!TO_L.test(l)||!d||d.length>253||d.lastIndexOf('.')>190)return'';const L=d.split('.');return L.length>=2&&L.every(x=>TO_D.test(x))&&TO_T.test(L[L.length-1])?s:''}
+const PV={pid:'',to:null,c:new Map(),tt:0,ask:''}; // הכתובת שהוקלדה לעבודה הנוכחית (null – ברירת המחדל); מצב "לבד" לכל כתובת (מטמון של 2 דקות)
+const pvTo=()=>{if(PV.pid!==S.pid){PV.pid=S.pid;PV.to=null}if(PV.to!=null)return PV.to;const it=pvIt();return it&&it.from||''};
+async function cliKey(a){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('edbc|'+a));return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('').slice(0,40)}
+async function cliOf(a,fresh){const c=PV.c.get(a);if(c&&!fresh&&Date.now()-c.t<120000)return c;const v={auto:false,t:Date.now()};
+ const B=await bizOf(fresh);if(B.on){v.auto=true;v.biz=true;PV.c.set(a,v);return v} // שלב ג': הסימון של העסק – כל הלקוחות
+ try{const d=await fsx('/edbc/'+await cliKey(a));v.auto=!!(d&&d.fields&&d.fields.auto&&d.fields.auto.booleanValue===true)}catch(e){if(!(e&&e.code===404))return v} // לא ידוע (בלי אינטרנט) – עם חלון אישור
+ PV.c.set(a,v);return v}
+// שלב ג' (החלטה 7): "שליחה לבד ללקוחות" – סימון אחד לעסק (edbc/_auto, רק השרת כותב). מטמון של 2 דקות
+const PB={on:false,t:0};
+async function bizOf(fresh){if(!fresh&&Date.now()-PB.t<120000)return PB;try{const d=await fsx('/edbc/_auto');PB.on=!!(d&&d.fields&&d.fields.on&&d.fields.on.booleanValue===true)}catch(e){if(e&&e.code===404)PB.on=false}PB.t=Date.now();return PB}
+// שורת המצב מתחת לכתובת: לא תקינה / לקוח "לבד" (+ ביטול למנהל). בלי ציור מחדש של המסך (המקלדת נשארת פתוחה)
+async function pvSt(){const el=document.getElementById('edbPvSt'),inp=document.getElementById('edbPvTo');if(!el||!inp)return;const raw=inp.value,a=normTo(raw);
+ if(!raw.trim()){el.innerHTML='';return}if(!a){el.innerHTML='<span style="color:#e0483e;font-weight:700">כתובת לא תקינה – כתובת אחת בלבד, למשל name@example.com</span>';return}
+ const c=await cliOf(a);if(normTo((document.getElementById('edbPvTo')||{}).value||'')!==a)return;
+ el.innerHTML=c.biz?`<span style="color:#3fb950;font-weight:700">✓ שליחה לבד פעילה לכל הלקוחות – נשלח בלי חלון אישור</span>${isA()?' <button class="btn g" data-a="edbBizOff" style="min-height:40px;margin-top:4px">כבה שליחה לבד</button>':''}`:c.auto?`<span style="color:#3fb950;font-weight:700">✓ לקוח מאושר לשליחה לבד – נשלח בלי חלון אישור</span>${isA()?' <button class="btn g" data-a="edbPvOff" style="min-height:40px;margin-top:4px">בטל שליחה לבד</button>':''}`:''}
+try{document.addEventListener('input',e=>{const t=e.target;if(t&&t.id==='edbPvTo'){PV.pid=S.pid;PV.to=t.value;clearTimeout(PV.tt);PV.tt=setTimeout(pvSt,400)}})}catch(e){}
+function pvBox(){if(!S.img)return'';const it=pvIt(),v=it&&it.pv,np=S.k==='mx'&&S.mx?S.mx.pages.length:1;
+ if(v&&(v.st==='printed'||v.st==='done'))return'<div class="card"><b style="color:#3fb950">✓ הלקוח אישר – הדף נשלח להדפסה בתחנה</b></div>';
+ const st=v&&(v.st==='sent'||v.st==='sending')?'<div class="note" style="color:var(--acc);font-weight:700">✉ הטיוטה כבר נשלחה ללקוח. שליחה נוספת מחליפה אותה.</div>':v&&v.st==='stale'?'<div class="edWarn">השינוי לא נשלח ללקוח – לשלוח שוב?</div>':v&&v.st==='chg'?`<div class="edWarn">הלקוח ענה ולא אישר${v.ans?': "'+esc(v.ans)+'"':''}</div>`:v&&v.st==='draft'?'<div class="note" style="color:var(--acc);font-weight:700">טיוטה שהמערכת הכינה מההוראות במייל – עוד לא נשלחה. בדקו ושלחו ללקוח.</div>':v&&v.st==='fixd'?'<div class="note" style="color:var(--acc);font-weight:700">הלקוח ביקש שינוי והמערכת הכינה תיקון – עוד לא נשלח. שליחה מכאן שולחת את הגרסה שעל המסך.</div>':v&&(v.st==='hum'||v.st==='cap')?`<div class="edWarn">הבקשה של הלקוח הועברה אליכם${v.ans?': "'+esc(v.ans)+'"':''}</div>`:v&&v.st==='img'?'<div class="note">ביקשנו מהלקוח לצרף תמונה – ממתין לתשובה.</div>':v&&v.st==='fix'?'<div class="note">המערכת מתקנת עכשיו את הטיוטה לפי בקשת הלקוח – נסו שוב בעוד דקה.</div>':'';
+ const to=pvTo(),thr=!!(it&&it.from&&normTo(to)===it.from&&it.src!=='app');setTimeout(pvSt,0);
+ return `<div class="card">${st}<label for="edbPvTo" style="display:block;font-weight:700;margin-top:2px">כתובת המייל של הלקוח</label>
+<input id="edbPvTo" type="email" inputmode="email" dir="ltr" maxlength="254" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="name@example.com" value="${esc(to)}" style="width:100%;box-sizing:border-box;min-height:48px;font-size:1.05rem;margin-top:4px">
+<div id="edbPvSt" class="note" style="margin-top:4px;min-height:1.2em"></div>
+<button class="btn w" data-a="edbPvAsk" style="margin-top:6px;min-height:52px"${pBusy?' disabled':''}>שלח ללקוח לאישור${np>1?' ('+np+' דפים)':''}</button>
+<small class="note" style="display:block;margin-top:4px">נשלחת תמונה של הדף${thr?', בתשובה למייל של הלקוח':''}. ${it&&it.ua&&thr?'</small><div class="edWarn" style="margin-top:6px">Gmail לא אישר שהמייל באמת נשלח מהכתובת הזו – אישור ממנה לא ידפיס לבד, רק יסומן לבדיקה.</div>':'כשהלקוח עונה "מאשר/ת" – הדף יודפס לבד בתחנה.</small>'}</div>`}
+ACT.edbPvAsk=async()=>{if(!S.img||pBusy)return;const inp=document.getElementById('edbPvTo');if(inp){PV.pid=S.pid;PV.to=inp.value}const a=normTo(pvTo());
+ if(!a){toast('כתובת המייל לא תקינה – כתבו כתובת אחת, למשל name@example.com');if(inp)inp.focus();return}
+ const c=await cliOf(a,true);if(c.auto){pvSend(a);return} // לקוח "לבד" (החלטה 2א) – בלי חלון האישור
+ const it=pvIt(),np=S.k==='mx'&&S.mx?S.mx.pages.length:1,thr=!!(it&&it.from===a&&it.src!=='app');
+ dlg(`<h3>לשלוח ללקוח לאישור?</h3><p>${np>1?np+' דפים יישלחו':'הדף יישלח'} כתמונה לכתובת:</p><p dir="ltr" style="font-size:1.15rem;font-weight:800;text-align:center;overflow-wrap:anywhere;margin:6px 0">${esc(a)}</p><p class="note">${thr?'בתשובה למייל "'+esc(it.subj||'')+'".':it&&it.from===a?'בהמשך למייל הקודם שנשלח ללקוח.':'כמייל חדש מתיבת המייל של העסק.'} אחרי שהלקוח ישיב "מאשר/ת" – ההדפסה תצא לבד בתחנה.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbPvGo">שליחה</button><button class="btn g w" data-a="closeDlg">ביטול</button></div>`)};
+ACT.edbPvGo=el=>{if(el)el.disabled=true;closeDlg();pvSend(normTo(pvTo()))};
+async function pvSend(a){const id=pvMid(),it=pvIt();if(!a||pBusy||!S.img)return;commit();pBusy=1;redraw();toast('מכין את הטיוטה ללקוח…');const ids=[];
+ try{const np=S.k==='mx'&&S.mx?S.mx.pages.length:1,nm=('ממתין לאישור – '+(S.pname||it&&it.subj||'דף אכיל')).slice(0,60);
   for(let p=0;p<np;p++){const P=await dpiTry(dpiPlan(devMem()),async d=>{const r=await build(d,false,S.k==='mx'?p:null);try{blankChk(r.pg,r.cvs);return await pageBlob(Object.assign({},r.pg,{cal:CAL0}),r.cvs,true,d)}finally{r.cvs.forEach(freeCv)}},ULIM);
    const th=await albThumb(P.b),aid=albRid();
    await fsx('/edba?documentId='+aid,{method:'POST',body:JSON.stringify({fields:fldA({nm,k:'cu',by:SY.uid,at:Date.now(),w:pxD(PG.w,P.dpi),h:pxD(PG.h,P.dpi),st:'up'})})});ids.push(aid);
    await stUp(albF(aid,'page.png'),P.b,'image/png');await stUp(albF(aid,'thumb.jpg'),th,'image/jpeg');
    await fsx('/edba/'+aid+'?updateMask.fieldPaths=st&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:fldA({st:'ok'})})})}
-  const h=hsh(snap());try{localStorage.removeItem(pvK(id))}catch(e){} // הגרסה שנשלחת עכשיו – דיווחים קודמים כבר לא רלוונטיים
-  const r=await fnCall('secEdbmPv',{op:'send',mid:id,alb:ids,h});
-  it.pv={st:'sent',n:r&&r.n||1,ans:'',why:'',np:ids.length};AL.t=0;toast('נשלח ללקוחה לאישור')}
- catch(e){toast('השליחה ללקוחה נכשלה: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}
- finally{pBusy=0;redraw()}};
+  const h=hsh(snap());if(id){try{localStorage.removeItem(pvK(id))}catch(e){}} // הגרסה שנשלחת עכשיו – דיווחים קודמים כבר לא רלוונטיים
+  const job=await pvJob(); // שלב ג': מפרט העבודה (בלי – השליחה ממשיכה, ותשובת הלקוח תעבור לנציג)
+  const thr=!!(id&&it&&it.from===a),r=thr?await fnCall('secEdbmPv',Object.assign({op:'send',mid:id,alb:ids,h},job?{job}:{})):await fnCall('secEdbmPv',Object.assign({op:'mail',to:a,alb:ids,h,nm:S.pname||''},job?{job}:{}));
+  if(thr)it.pv={st:'sent',n:r&&r.n||1,ans:'',why:'',np:ids.length};
+  else if(r&&/^m[0-9a-f]{32}$/.test(String(r.mid||''))){S.src='edbm:'+r.mid;PV.to=a;asv();const X=root.EdbMail;if(X&&X.load)X.load().then(()=>redraw()).catch(()=>{})} // העבודה מקושרת לפריט החדש
+  PV.c.set(a,{auto:!!(r&&r.auto),t:Date.now()});AL.t=0;toast(r&&r.auto?'נשלח ללקוח לאישור (לקוח מאושר לשליחה לבד)':'נשלח ללקוח לאישור');
+  if(r&&r.bask){PV.ask=a;setTimeout(pvAskBiz,400)}} // שלב ג' (החלטה 7): שאלה אחת לעסק, לא לכל לקוח
+ catch(e){toast('השליחה ללקוח נכשלה: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}
+ finally{pBusy=0;redraw()}}
+// אחרי שליחה ראשונה ללקוח (בלחיצה): "לשלוח ללקוח הזה לבד בפעם הבאה?" – התשובה נשמרת בשרת (רק מי ששלח עכשיו יכול לענות)
+function pvAskAuto(){const a=PV.ask;if(!a)return;
+ dlg(`<h3>לשלוח ללקוח הזה לבד בפעם הבאה?</h3><p dir="ltr" style="font-weight:800;text-align:center;overflow-wrap:anywhere;margin:6px 0">${esc(a)}</p><p>אם תאשרו, מעכשיו ללקוח הזה:</p><ul style="margin:0 0 8px;padding-inline-start:20px"><li>כאן באפליקציה – "שלח ללקוח לאישור" ישלח מיד, בלי חלון האישור.</li><li>הזמנה במייל מהלקוח הזה עם הוראות ברורות – המערכת תכין את הטיוטה ותשלח לו לבד.</li></ul><p class="note">בלי אישור – המערכת רק מכינה טיוטה ומחכה לבדיקה שלכם. מנהל יכול לבטל בכל זמן.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbPvAuto" data-v="1">כן, לבד</button><button class="btn g w" data-a="edbPvAuto" data-v="0">לא, תמיד לבדוק</button></div>`)}
+ACT.edbPvAuto=async el=>{const a=PV.ask,on=!!(el&&el.dataset.v==='1');PV.ask='';closeDlg();if(!a)return;
+ try{await fnCall('secEdbmPv',{op:'auto',to:a,on});PV.c.set(a,{auto:on,t:Date.now()});if(on)toast('מעכשיו – שליחה לבד ללקוח הזה');pvSt()}
+ catch(e){if(on)toast('לא נשמר: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
+// שלב ג' (החלטה 7): אחרי שליחה ראשונה בלחיצה – "לשלוח לבד לכל הלקוחות מעכשיו?" (פעם אחת לעסק; התשובה נשמרת בשרת ונרשמת ביומן, כולל מי)
+function pvAskBiz(){const a=PV.ask;if(!a)return;
+ dlg(`<h3>לשלוח לבד לכל הלקוחות מעכשיו?</h3><p>אם תאשרו, מעכשיו לכל הלקוחות:</p><ul style="margin:0 0 8px;padding-inline-start:20px"><li>הזמנה במייל עם הוראות ברורות – המערכת תכין את הטיוטה ותשלח ללקוח לבד.</li><li>כשלקוח מבקש שינוי במייל – המערכת תתקן ותשלח לו את התיקון לבד.</li><li>כאן באפליקציה – "שלח ללקוח לאישור" ישלח מיד, בלי חלון האישור.</li></ul><p class="note">בלי אישור – המערכת רק מכינה טיוטות ותיקונים ומחכה לבדיקה ול"שלח" שלכם. מנהל יכול לכבות בכל זמן.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbBizAns" data-v="1">כן, לשלוח לבד</button><button class="btn g w" data-a="edbBizAns" data-v="0">לא, תמיד לבדוק</button></div>`)}
+ACT.edbBizAns=async el=>{const a=PV.ask,on=!!(el&&el.dataset.v==='1');PV.ask='';closeDlg();if(!a)return;
+ try{await fnCall('secEdbmPv',{op:'auto',biz:true,on,to:a});PB.on=on;PB.t=Date.now();PV.c.clear();if(on)toast('מעכשיו – שליחה לבד לכל הלקוחות');pvSt()}
+ catch(e){if(on)toast('לא נשמר: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
+ACT.edbBizOff=()=>{if(!isA())return;dlg(`<h3>לכבות שליחה לבד?</h3><p>מעכשיו טיוטות ותיקונים לכל הלקוחות יחכו לבדיקה ול"שלח" שלכם, ו"שלח ללקוח לאישור" יציג חלון אישור.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbBizOff2">כן, לכבות</button><button class="btn g w" data-a="closeDlg">חזרה</button></div>`)};
+ACT.edbBizOff2=async el=>{if(el)el.disabled=true;closeDlg();
+ try{await fnCall('secEdbmPv',{op:'auto',biz:true,on:false});PB.on=false;PB.t=Date.now();PV.c.clear();toast('שליחה לבד כובתה');pvSt();const X=root.EdbMail;if(X&&X.paint)X.paint('soft')}
+ catch(e){toast('הכיבוי נכשל: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
+// שלב ג': מפרט העבודה לשרת – edbj/{id} {by, at, n} + edb_job/{id}/i{k}: התמונות שבשימוש (הקובץ המקורי מהמכשיר, או PNG של התמונה). במפרט p = 'u<k>'.
+// כל תקלה – null (השליחה עצמה ממשיכה)
+const jobF=(id,f)=>(typeof bzB==='function'&&bzB()?'b/'+SY.bizId+'/':'')+'edb_job/'+id+'/'+f;
+async function pvJob(){try{lay();const used=[...new Set([S.gi].concat(S.ds.map(d=>d&&d.im!=null?d.im:S.gi)))].filter(i=>S.imgs[i]);if(!used.length||used.length>16)return null;// עד 16 תמונות (חוקים + שרת)
+ const map={};used.forEach((i,k)=>{map[i]=k});
+ const rec=root.EdbCore.projPack({k:S.k,cu:S.cu,cut:S.cut,ds:S.ds,slots:S.slots,gi:S.gi,imgs:S.imgs.map((m,i)=>map[i]!=null?m:null),mx:S.mx});
+ rec.imgs=rec.imgs.map((m,i)=>m&&map[i]!=null?{p:'u'+map[i],w:m.w,h:m.h,cap:m.cap,name:m.name}:null);
+ const bl=[];for(const i of used){const m=S.imgs[i];let b=m.blob||null;if(!b&&m.stored&&S.pid){try{b=await dbGet('img',S.pid+'|'+m.id)}catch(e){b=null}}
+  if(!b||b.size>25e6||!/^image\/(jpeg|png|webp)$/.test(b.type||''))b=await tb(m.c);if(b.size>25e6)return null;bl.push(b)}
+ const jid=albRid();await fsx('/edbj?documentId='+jid,{method:'POST',body:JSON.stringify({fields:fldA({by:SY.uid,at:Date.now(),n:used.length})})});
+ for(let k=0;k<bl.length;k++)await stUp(jobF(jid,'i'+k),bl[k],bl[k].type||'image/png');
+ return{id:jid,spec:rec}}catch(e){return null}}
+/* שלב ג': "פתח" גרסה מהענן (מהכרטיס במייל – edb-mail.js): o = {name, mid, spec (rev.spec), files:[Blob|null] (לפי spec.imgs)} → עבודה חדשה, צעד 2.
+   העובד ממשיך מאיפה שהמערכת עצרה; "שלח ללקוח לאישור" שולח גרסה חדשה */
+async function fromSpec(o){if(S.busy||!o||!o.spec)return false;closeDlg();if(root.EdbEdit)root.EdbEdit.unmount();
+ try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();rbOff();S.busy=1;redraw();
+ try{const sp=o.spec,ims=[];
+  for(let i=0;i<(sp.imgs||[]).length;i++){const m=sp.imgs[i],b=o.files&&o.files[i];if(!m||!b){ims.push(null);continue}
+   try{const im=await loadImg(b);try{const x=mkImg(im,im.naturalWidth,im.naturalHeight,m.name,m.cap||capG(devMem()),b.size<=25e6?b:null);ims.push(x)}finally{im.src=''}}catch(e){ims.push(null)}}
+  const st=projUnpack(Object.assign({},sp,{imgs:ims.map(x=>x?{id:x.id,name:x.name,w:x.w,h:x.h,cap:x.cap}:null)}));if(!st||st.gi<0)throw new Error('התמונות לא נפתחו');
+  S.imgs=ims;S.gi=st.gi;S.img=ims[st.gi];S.k=st.k;S.cu=st.cu;S.cut=st.cut;S.ds=st.ds;S.slots=st.slots;S.mx=st.mx||null;S.mxp=0;S.L=null;initProj();
+  S.src=/^m[0-9a-f]{32}$/.test(String(o.mid||''))?'edbm:'+o.mid:'';S.pname=String(o.name||'').slice(0,60)||S.pname;S.st=2;S.busy=0;
+  pvRep(true);redraw();return true}
+ catch(e){S.busy=0;toast(e&&e.message||'הגרסה לא נפתחה');redraw();return false}}
+// מנהל: ביטול "לבד" ללקוח (באישור)
+ACT.edbPvOff=()=>{const a=normTo(pvTo());if(!a||!isA())return;
+ dlg(`<h3>לבטל שליחה לבד?</h3><p dir="ltr" style="font-weight:800;text-align:center;overflow-wrap:anywhere;margin:6px 0">${esc(a)}</p><p>מעכשיו כל שליחה ללקוח הזה תהיה עם חלון אישור, והזמנות ממנו במייל יחכו לבדיקה שלכם (בלי שליחה לבד).</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbPvOff2">כן, לבטל</button><button class="btn g w" data-a="closeDlg">חזרה</button></div>`)};
+ACT.edbPvOff2=async el=>{const a=normTo(pvTo());if(el)el.disabled=true;closeDlg();if(!a)return;
+ try{await fnCall('secEdbmPv',{op:'auto',to:a,on:false});PV.c.set(a,{auto:false,t:Date.now()});toast('בוטלה השליחה לבד ללקוח הזה');pvSt()}
+ catch(e){toast('הביטול נכשל: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
 // ביציאה מהמסך – משחררים את התמונה ואת קובץ ה-PDF (זיכרון). בדיקה כל 2 שניות כשיש תמונה
 setInterval(()=>{if(S.img&&S.ow&&S.ow!==own()){resetWork();S.rst=0;return} // משתמש / עסק אחר במכשיר – לא שומרים בשמו ולא משאירים בזיכרון
  if(onEdb())return;if(RB)rbOff();if(AL.th.size)albFree(); // סבב 5: יציאה מהמסך – הפס נעלם, התמונות הממוזערות של האלבום משתחררות
@@ -812,5 +923,5 @@ try{document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.pid&
 async function shareIn(f){if(!ok()||!f)return false;try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();S.rst=1;/* בלי השאלה "להמשיך את העבודה הקודמת?" */
  try{if(typeof closeDlg==='function')closeDlg()}catch(e){}if(cur().v!=='edb'&&typeof root.go==='function')root.go('edb');
  const el={files:[f],value:'',dataset:{}};if(String(f.type||'')==='application/pdf')await CHG.edbPdf(el);else await CHG.edbImg(el);return true}
-root.EdbPrint={shareIn,fromPlan,szD,S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
+root.EdbPrint={sec,shareIn,fromPlan,fromSpec,bizOf,askBiz:a=>{PV.ask=a;setTimeout(pvAskBiz,400)},szD,S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
 })(typeof window!=='undefined'?window:globalThis);
