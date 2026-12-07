@@ -282,7 +282,10 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
   }
   // מייל המקרה עם הוראות ברורות (אחרי "תקטיני"): 10 עיגולי 8, עיגול 12, מלבן 28.7×14.3
   const OKPLAN = { files: [{ i: 0, fit: true, box: [100, 300, 500, 700] }, { i: 1, fit: true }], items: [{ f: 0, sh: 'c', w: 8, n: 10 }, { f: 0, sh: 'c', w: 12, n: 1 }, { f: 1, sh: 'r', w: 28.7, h: 14.3, n: 1 }] };
+  // שלב ב (7.12.2026): השרת שולח לבד רק ללקוח שאושר ל"לבד" (edbc.auto). הבדיקות של סבב 2 – עם לקוח כזה (o.noAuto – בלי)
+  const autoCli = (a, x) => put(`b/${A}/edbc/${EM.cliKey(a || 'dana@cust.example')}`, Object.assign({ a: a || 'dana@cust.example', n: 1, last: 1, lastBy: 'x', auto: true, dec: true }, x || {}));
   async function okMail(o) {
+    if (!(o && o.noAuto)) await autoCli();
     const [a, b] = [await realJpg(900, 700), await realJpg(800, 400)];
     return mailAndWork(Object.assign({ from: 'Dana <dana@cust.example>', headers: AUTH('cust.example'), subject: 'הדפסה על דף אכיל', text: '10 עיגולים 8 ס"מ, עיגול 12, מלבן 28.7 על 14.3', files: [F('baby.jpg', a), F('names.jpg', b)] }, o || {}), { ai: planAi(OKPLAN) });
   }
@@ -399,6 +402,7 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
   it('מידה שלא נכנסת → שאלה ללקוחה בשרשור (נוסח קבוע, פעם אחת); "תקטיני" → ההוראות מתעדכנות (plan0 נשמר) והתצוגה נשלחת לבד', async () => {
     const [a, b] = [await realJpg(900, 700), await realJpg(800, 400)];
     const ASK = { files: [{ i: 0, fit: true }, { i: 1, fit: true }], items: [{ f: 0, sh: 'c', w: 8, n: 10 }, { f: 0, sh: 'c', w: 12, n: 1 }, { f: 1, sh: 'r', w: 30, h: 15, n: 1 }] };
+    await autoCli();
     const { x, r } = await mailAndWork({ from: 'Dana <dana@cust.example>', headers: AUTH('cust.example'), subject: 'הדפסה על דף אכיל', text: 'מלבן 30 על 15', files: [F('baby.jpg', a), F('names.jpg', b)] }, { ai: planAi(ASK) });
     assert.equal(r.auto, 'ask', JSON.stringify(r));
     let [m] = await edbmA();
@@ -479,5 +483,128 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
     await seed(); GO.state.sent.length = 0;
     const au = await okMail({ headers: AUTH('cust.example').concat([{ name: 'Auto-Submitted', value: 'auto-generated' }]) });
     assert.equal(au.r.auto, undefined); assert.equal((await edbmA())[0].pv, undefined); assert.equal(sent().length, 0);
+  });
+
+  // ---------- 7.12.2026, שלב ב: "שלח ללקוח לאישור" לכל עבודה, זיכרון לקוח ("לבד"), טיוטה שמורה, שורת AI ----------
+  const pgPng = () => sharp()({ create: { width: 2480, height: 3508, channels: 3, background: '#ffffff' } }).png().toBuffer();
+  const mkAlb = async (id, by) => { await put(`b/${A}/edba/${id}`, { nm: 'ממתין לאישור – x', k: 'cu', by: by || E1, at: Date.now(), w: 2480, h: 3508, st: 'ok' }); await store().file(`b/${A}/edb_album/${id}/page.png`).save(await pgPng(), { contentType: 'image/png', resumable: false }); };
+  const cliA = (a) => get(`b/${A}/edbc/${EM.cliKey(a)}`);
+
+  it('שלב ב: לקוח בלי "לבד" + הוראות ברורות → הטיוטה נשמרת (draft, דפים באלבום), לא נשלח מייל, התראה למנהל; העובדת שולחת → ask; "לבד" → המייל הבא נשלח לבד', async () => {
+    const { r } = await okMail({ noAuto: true });
+    assert.equal(r.edb, 'ok'); assert.equal(r.auto, 'draft', JSON.stringify(r));
+    let [m] = await edbmA();
+    assert.equal(m.pv.st, 'draft'); assert.equal(m.pv.n, 0); assert.equal(m.pv.by, 'auto'); assert.ok(m.pv.alb.length >= 2);
+    assert.equal(sent().length, 0, 'לא נשלח מייל ללקוחה');
+    assert.equal((await albA()).length, m.pv.alb.length, 'הדפים באלבום');
+    assert.ok((await coll(`b/${A}/sec_note/${M1}/n`)).some((n) => /טיוטה לבדיקה/.test(n.title)), 'התראה למנהל');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'edbmDraft'));
+    assert.equal(await cliA('dana@cust.example'), null, 'אין רשומת לקוח לפני שליחה');
+    // העובדת שולחת (send): הטיוטה של השרת נמחקת מהאלבום, ask: true (פעם ראשונה ללקוח)
+    await mkAlb('albSSSSSSSSSSSSSSSS1');
+    const s1 = await pv({ op: 'send', mid: m.id, alb: ['albSSSSSSSSSSSSSSSS1'], h: '1' });
+    assert.ok(s1.ok, JSON.stringify(s1)); assert.equal(s1.r.ask, true); assert.equal(s1.r.auto, false);
+    assert.deepEqual((await albA()).map((a) => a.id), ['albSSSSSSSSSSSSSSSS1'], 'דפי הטיוטה של השרת נמחקו');
+    const S = sent();
+    assert.equal(S.length, 1); assert.equal(S[0].to, 'dana@cust.example'); assert.match(S[0].body, /מערכת AI/); assert.match(S[0].body, /אני רוצה נציג אנושי/);
+    let c = await cliA('dana@cust.example');
+    assert.equal(c.n, 1); assert.equal(c.lastBy, E1); assert.equal(c.auto, undefined);
+    // "לבד": רק מי ששלח עכשיו; מנהל שלא שלח – לא מפעיל
+    assert.equal((await pv({ op: 'auto', to: 'dana@cust.example', on: true }, M1)).reason, 'no-perm');
+    assert.ok((await pv({ op: 'auto', to: 'Dana@Cust.Example', on: true })).ok);
+    c = await cliA('dana@cust.example');
+    assert.equal(c.auto, true); assert.equal(c.dec, true); assert.equal(c.autoBy, E1);
+    // מייל הבא מאותה לקוחה עם הוראות ברורות – נשלח לבד
+    await seed(); GO.state.sent.length = 0;
+    await put(`b/${A}/edbc/${EM.cliKey('dana@cust.example')}`, c);
+    const n2 = await okMail({ noAuto: true });
+    assert.equal(n2.r.auto, 'pv'); assert.equal(sent().length, 1); assert.match(sent()[0].body, /מערכת AI/);
+    assert.equal((await cliA('dana@cust.example')).lastBy, 'auto');
+    // ביטול "לבד": עובדת – לא; מנהל – כן; אחר כך שוב טיוטה בלבד
+    assert.equal((await pv({ op: 'auto', to: 'dana@cust.example', on: false })).reason, 'no-perm');
+    assert.ok((await pv({ op: 'auto', to: 'dana@cust.example', on: false }, M1)).ok);
+    assert.equal((await cliA('dana@cust.example')).auto, false);
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'edbcOff' && l.by === M1));
+    await seed(); GO.state.sent.length = 0;
+    await put(`b/${A}/edbc/${EM.cliKey('dana@cust.example')}`, Object.assign({}, c, { auto: false }));
+    assert.equal((await okMail({ noAuto: true })).r.auto, 'draft'); assert.equal(sent().length, 0);
+  });
+
+  it('שלב ב: תשובה לשאלה על המידה מלקוחה בלי "לבד" → ההוראות מתעדכנות והטיוטה נשמרת (ask-draft), בלי מייל שני', async () => {
+    const [a, b] = [await realJpg(900, 700), await realJpg(800, 400)];
+    const ASK = { files: [{ i: 0, fit: true }, { i: 1, fit: true }], items: [{ f: 1, sh: 'r', w: 30, h: 15, n: 1 }] };
+    const { x, r } = await mailAndWork({ from: 'Dana <dana@cust.example>', headers: AUTH('cust.example'), subject: 'דף אכיל', text: 'מלבן 30 על 15', files: [F('a.jpg', a), F('b.jpg', b)] }, { ai: planAi(ASK) });
+    assert.equal(r.auto, 'ask');
+    assert.match(sent()[0].body, /מערכת AI/, 'גם השאלה על המידה – עם שורת ה-AI');
+    const y = await reply(x, { text: 'תקטיני' });
+    const rr = await rwork(y.id, { ai: planAi({ items: [{ f: 1, sh: 'r', w: 28.7, h: 14.3, n: 1 }] }) });
+    assert.equal(rr.r, 'ask-draft', JSON.stringify(rr));
+    assert.equal((await edbmA())[0].pv.st, 'draft'); assert.equal(sent().length, 1);
+  });
+
+  it('שלב ב: op mail – עבודה שלא הגיעה במייל: כתובת לא תקינה / הזרקה / כמה כתובות → bad-to; תקין → מייל חדש + פריט edbm (src app); לחיצה כפולה – מייל אחד; "מאשרת" → הדפסה', async () => {
+    await mkAlb('albMAILMAILMAILMAIL1');
+    const bad = ['', 'dana', 'dana@', '@cust.example', 'dana@cust', 'a@b.c', 'dana@cust.example\r\nBcc: eve@x.example', 'dana@cust.example, eve@x.example', 'dana@cust.example;eve@x.example',
+      'Dana <dana@cust.example>', 'da na@cust.example', 'dana..x@cust.example', 'dana@-cust.example', 'dana@cust.example.', 'a'.repeat(65) + '@cust.example', 'a@' + 'b'.repeat(250) + '.example', 'דנה@cust.example', 'dana@cust.example\u0000', 42, null];
+    for (const t of bad) assert.equal((await pv({ op: 'mail', to: t, alb: ['albMAILMAILMAILMAIL1'] })).reason, 'bad-to', JSON.stringify(t));
+    await put(`b/${A}/staff/e_noedb`, { name: 'יוסי', role: 'employee', active: true, perms: { edb: false } });
+    await put('users/e_noedb', { bizId: A, role: 'worker', active: true, bizStatus: 'active', email: 'e_noedb@x.invalid', createdAt: 1 });
+    assert.equal((await pv({ op: 'mail', to: 'dana@cust.example', alb: ['albMAILMAILMAILMAIL1'] }, 'e_noedb')).reason, 'no-perm');
+    assert.equal((await pv({ op: 'mail', to: 'dana@cust.example', alb: ['albMAILMAILMAILMAIL1'] }, MB)).reason, 'bad-alb', 'עסק אחר – הדף לא שלו');
+    assert.equal((await pv({ op: 'auto', to: 'dana@cust.example', on: true })).reason, 'no-cli');
+    assert.equal(sent().length, 0);
+    const r1 = await pv({ op: 'mail', to: ' Dana@Cust.Example ', alb: ['albMAILMAILMAILMAIL1'], h: '77', nm: 'עוגה לנועה\r\nBcc: x@y.z' });
+    assert.ok(r1.ok, JSON.stringify(r1)); assert.match(r1.r.mid, /^m[0-9a-f]{32}$/); assert.equal(r1.r.ask, true);
+    const r2 = await pv({ op: 'mail', to: 'dana@cust.example', alb: ['albMAILMAILMAILMAIL1'], h: '77' });
+    assert.equal(r2.r.already, true); assert.equal(r2.r.mid, r1.r.mid);
+    const S = sent();
+    assert.equal(S.length, 1); assert.equal(S[0].to, 'dana@cust.example'); assert.equal(S[0].threadId, '', 'מייל חדש – לא בשרשור'); assert.equal(S[0].irt, ''); assert.equal(S[0].jpg, 1); assert.equal(S[0].auto, false);
+    assert.doesNotMatch(S[0].raw, /^Bcc:/m); assert.match(S[0].body, /מערכת AI/); assert.match(S[0].body, /אני רוצה נציג אנושי/);
+    const [m] = await edbmA();
+    assert.equal(m.id, r1.r.mid); assert.equal(m.src, 'app'); assert.equal(m.from, 'dana@cust.example'); assert.deepEqual(m.files, []); assert.equal(m.by, E1); assert.ok(m.thr);
+    assert.equal(m.pv.st, 'sent'); assert.equal(m.pv.h, '77'); assert.match(m.pv.mid, /^<edbm\./); assert.doesNotMatch(m.subj, /[\r\n]/);
+    assert.equal((await cliA('dana@cust.example')).lastBy, E1);
+    // הלקוחה מאשרת בשרשור → הדפסה
+    const y = await reply({ thr: m.thr, subj: m.subj }, { text: 'מאשרת, תודה' });
+    assert.equal(y.edb, 'rq', JSON.stringify(y));
+    assert.equal((await rwork(y.id)).edb, 'r-printed');
+    assert.deepEqual((await jobsA()).map((j) => j.alb), ['albMAILMAILMAILMAIL1']);
+    // שליחה מחדש לאותו פריט (send) – באותו שרשור
+    await seed(); GO.state.sent.length = 0;
+    await mkAlb('albMAILMAILMAILMAIL2');
+    const r3 = await pv({ op: 'mail', to: 'dana@cust.example', alb: ['albMAILMAILMAILMAIL2'] });
+    await mkAlb('albMAILMAILMAILMAIL3');
+    const r4 = await pv({ op: 'send', mid: r3.r.mid, alb: ['albMAILMAILMAILMAIL3'] });
+    assert.ok(r4.ok, JSON.stringify(r4)); assert.equal(r4.r.n, 2);
+    assert.equal(sent().length, 2); assert.equal(sent()[1].threadId, (await edbmA())[0].thr); assert.equal(sent()[1].to, 'dana@cust.example');
+  });
+
+  it('שלב ב: הגבלות – קצב לכל משתמש (20 בשעה), מכסת היוצאים היומית, "עצור הכל", תיבה לא מחוברת; כתובת מערכת – אף פעם לא "לבד"; השליחה נכשלה – הפריט והדפים נמחקים', async () => {
+    await mkAlb('albLIMLIMLIMLIMLIM01');
+    await put(`b/${A}/sec_cfg/edbc_use`, { u: { [E1]: { h: Math.floor(Date.now() / 3600e3), n: EMC.USER_HOUR } } });
+    assert.equal((await pv({ op: 'mail', to: 'dana@cust.example', alb: ['albLIMLIMLIMLIMLIM01'] })).reason, 'rate');
+    assert.ok((await pv({ op: 'mail', to: 'dana@cust.example', alb: ['albLIMLIMLIMLIMLIM01'] }, M1)).reason !== 'rate', 'משתמש אחר – לא מוגבל');
+    // "עצור הכל" – לא נשלח, והפריט והדפים נמחקים
+    await seed(); GO.state.sent.length = 0;
+    await mkAlb('albLIMLIMLIMLIMLIM02');
+    await inBiz(A, (db) => db.doc('sec_cfg/wa').set({ stop: { on: true, at: Date.now(), by: M1 } }, { merge: true }));
+    assert.equal((await pv({ op: 'mail', to: 'dana@cust.example', alb: ['albLIMLIMLIMLIMLIM02'] })).reason, 'stop');
+    assert.equal((await edbmA()).length, 0); assert.equal((await albA()).length, 0); assert.equal(sent().length, 0);
+    // מכסת היוצאים היומית
+    await seed(); GO.state.sent.length = 0;
+    await mkAlb('albLIMLIMLIMLIMLIM03');
+    const SGc = require('../functions/secretary-google.js')._core;
+    await inBiz(A, async (db) => { for (let i = 0; i < 1000; i++) if (!(await SGc.outTake(db, Date.now()))) break; });
+    assert.equal((await pv({ op: 'mail', to: 'dana@cust.example', alb: ['albLIMLIMLIMLIMLIM03'] })).reason, 'out');
+    // כתובת מערכת: נשלח (בלחיצה), אבל אין שאלה "לבד" ואי אפשר להפעיל; גם רשומה עם auto – השרת לא שולח לבד
+    await seed(); GO.state.sent.length = 0;
+    await mkAlb('albLIMLIMLIMLIMLIM04');
+    const nr = await pv({ op: 'mail', to: 'noreply@cust.example', alb: ['albLIMLIMLIMLIMLIM04'] });
+    assert.ok(nr.ok, JSON.stringify(nr)); assert.equal(nr.r.ask, false);
+    assert.equal((await pv({ op: 'auto', to: 'noreply@cust.example', on: true })).reason, 'bot');
+    assert.equal(EMC.cliAuto({ auto: true }, 'noreply@cust.example'), false); assert.equal(EMC.cliAuto({ auto: true }, 'dana@cust.example'), true);
+    // "לבד" – רק בחלון של 15 דקות אחרי השליחה
+    await put(`b/${A}/edbc/${EM.cliKey('late@cust.example')}`, { a: 'late@cust.example', n: 1, last: Date.now() - EMC.AUTO_MIN - 1000, lastBy: E1 });
+    assert.equal((await pv({ op: 'auto', to: 'late@cust.example', on: true })).reason, 'no-perm');
   });
 });

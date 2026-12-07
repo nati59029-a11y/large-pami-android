@@ -329,3 +329,73 @@ describe('דף אכיל מהמייל, סבב 2 – תיקוני הבודק (סב
     assert.doesNotMatch(raw({}), /Message-ID/);
   });
 });
+
+describe('שלב ב (7.12.2026) – כתובת הלקוח, זיכרון לקוח, שורת AI, מילוי הגלישה', () => {
+  it('normTo: כתובת אחת תקינה בלבד (אותיות קטנות, בלי רווחים בקצוות); הזרקת כותרות / כמה כתובות / שם תצוגה / ארוכה / לא ASCII – ""', () => {
+    assert.equal(E.normTo('  Dana.Cohen+cake@Cust-1.Example.co.il '), 'dana.cohen+cake@cust-1.example.co.il');
+    assert.equal(E.normTo('a_b%c-d@xn--4dbrk0ce.xn--4dbrk0ce'), 'a_b%c-d@xn--4dbrk0ce.xn--4dbrk0ce');
+    for (const t of ['', ' ', 'dana', 'dana@', '@x.example', 'dana@x', 'a@b.c', 'a@b.1com', 'dana@x.example\nBcc: e@x.example', 'dana@x.example\r\n', 'dana@x.example,e@x.example', 'dana@x.example;e@x.example',
+      'a@b@x.example', 'Dana <dana@x.example>', '"d"@x.example', 'da na@x.example', '.dana@x.example', 'dana.@x.example', 'da..na@x.example', 'dana@-x.example', 'dana@x-.example', 'dana@x..example',
+      'dana@x.example.', 'a'.repeat(65) + '@x.example', 'a@' + 'b'.repeat(63) + '.' + 'c'.repeat(63) + '.' + 'd'.repeat(63) + '.' + 'e'.repeat(63) + '.example', 'דנה@x.example', 'dana@דוגמה.example',
+      'dana@x.example\u0000', 'dana@x.example‮', 'd!na@x.example', 'x'.repeat(400), null, undefined, 42, {}, ['a@b.example']]) assert.equal(E.normTo(t), '', JSON.stringify(t));
+    assert.ok(E.normTo('a@' + 'b'.repeat(60) + '.example').length <= E.TO_MAX);
+    const G = require('../functions/lib/sec-google.js');
+    for (const t of ['dana@x.example', 'a.b+c_d%e-f@sub.x-y.example']) assert.equal(G.addrOf(E.normTo(t)), E.normTo(t), 'עובר גם את addrOf של mime');
+  });
+  it('cliKey: 40 תווי hex, קבוע לאותה כתובת, שונה לכתובת אחרת; הכתובת לא בנתיב', () => {
+    const k = E.cliKey('dana@x.example');
+    assert.match(k, /^[0-9a-f]{40}$/); assert.equal(k, E.cliKey('dana@x.example')); assert.notEqual(k, E.cliKey('dana@y.example')); assert.ok(!k.includes('dana'));
+  });
+  it('botAddr: noreply / mailer-daemon / notifications וכו׳ (גם עם + / . / -) – כתובת מערכת; כתובת של אדם – לא; לא תקינה – כן (לעולם לא "לבד")', () => {
+    for (const t of ['noreply@x.example', 'no-reply@x.example', 'NoReply+abc@x.example', 'do-not-reply@x.example', 'donotreply@x.example', 'mailer-daemon@x.example', 'postmaster@x.example', 'bounce@x.example', 'bounces.123@x.example', 'notifications@x.example', 'alerts@x.example', 'auto-reply@x.example', 'newsletter@x.example', 'bad', '']) assert.equal(E.botAddr(t), true, t);
+    for (const t of ['dana@x.example', 'noa.bot.cakes@x.example', 'info@x.example', 'office@x.example', 'systemic@x.example']) assert.equal(E.botAddr(t), false, t);
+  });
+  it('שורת AI: בתצוגה ללקוחה ובשאלה על המידה – "מערכת AI" ו"אני רוצה נציג אנושי"; okReply על "אני רוצה נציג אנושי" – לא אישור', () => {
+    assert.match(E.AI_LINE, /נשלח אוטומטית על ידי מערכת AI/); assert.match(E.AI_LINE, /"אני רוצה נציג אנושי"/);
+    assert.ok(E.pvText(1).endsWith(E.AI_LINE)); assert.ok(E.pvText(3).includes('(3 דפים)'));
+    assert.ok(E.askText({ items: [{ sh: 'r', w: 300, h: 150, n: 1, big: true }] }).endsWith(E.AI_LINE));
+    assert.equal(E.okReply('אני רוצה נציג אנושי', ''), 'chg');
+  });
+  it('cov (שרת) = cov באפליקציה (edb-edit.js), גם עם הזזה / סיבוב / זום, על קלטים אקראיים', () => {
+    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../app-source/www/edb-edit.js'), 'utf8');
+    const m = /function cov\(I,d,wp,hp,bp\)\{[\s\S]*?\n return\{sc,tx:X\*t,ty:Y\*t\}\}/.exec(src);
+    assert.ok(m, 'cov באפליקציה');
+    const appCov = new Function('DEG', m[0] + '\nreturn cov;')(Math.PI / 180);
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 300; i++) {
+      const I = { w: 200 + Math.floor(rnd() * 4000), h: 200 + Math.floor(rnd() * 4000) }, d = { x: (rnd() - 0.5) * 2, y: (rnd() - 0.5) * 2, z: 1 + rnd() * 2, rot: [0, 90, 180, 270, 17, -33][i % 6] };
+      const wp = 100 + rnd() * 2000, hp = 100 + rnd() * 2000, bp = rnd() * 40;
+      assert.deepEqual(E.cov(I, d, wp, hp, bp), appCov(I, d, wp, hp, bp), JSON.stringify({ I, d, wp, hp, bp }));
+    }
+  });
+  it('ציור בשרת: רצועת הגלישה (1.5 מ"מ) מתמלאת בתמונה מכל הצדדים – גם כשהתמונה בדיוק ביחס של המשבצת ובהזזה מקסימלית (לא לבן)', async () => {
+    const sharp = require('../functions/node_modules/sharp');
+    const EMC = require('../functions/edb-mail.js')._core;
+    const red = await sharp({ create: { width: 800, height: 800, channels: 3, background: '#d02020' } }).jpeg().toBuffer();
+    const blue = await sharp({ create: { width: 1000, height: 500, channels: 3, background: '#2040d0' } }).png().toBuffer();
+    const pg = { slots: [{ x: 20, y: 20, w: 60, h: 60, sh: 's', d: 0 }, { x: 100, y: 20, w: 80, h: 40, sh: 'r', d: 1 }] };
+    const ds = [{ f: 0, x: 0, y: 0, rot: 0 }, { f: 1, x: 0.4, y: -0.3, rot: 0 }], ims = [{ w: 800, h: 800 }, { w: 1000, h: 500 }];
+    const r = await EMC.page(pg, ds, [red, blue], ims, 300, {});
+    const { data, info } = await sharp(r.png).raw().toBuffer({ resolveWithObject: true });
+    const px = (xmm, ymm) => { const x = Math.round(xmm / 25.4 * 300), y = Math.round(ymm / 25.4 * 300), i = (y * info.width + x) * info.channels; return [data[i], data[i + 1], data[i + 2]]; };
+    const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 40);
+    for (const [q, c] of [[pg.slots[0], [208, 32, 32]], [pg.slots[1], [32, 64, 208]]]) {
+      for (const [x, y] of [[q.x - 1.2, q.y + q.h / 2], [q.x + q.w + 1.2, q.y + q.h / 2], [q.x + q.w / 2, q.y - 1.2], [q.x + q.w / 2, q.y + q.h + 1.2], [q.x - 1.2, q.y - 1.2], [q.x + q.w + 1.2, q.y + q.h + 1.2]]) {
+        assert.ok(near(px(x, y), c), 'גלישה ' + q.sh + ' ' + x.toFixed(1) + ',' + y.toFixed(1) + ': ' + px(x, y));
+      }
+      assert.ok(near(px(q.x - 2.5, q.y + q.h / 2), [255, 255, 255]), 'מעבר לגלישה – לבן');
+    }
+  });
+  it('האפליקציה (edb-print.js) = השרת: אותו אימות כתובת (normTo) ואותו מפתח לקוח (cliKey, SHA-256)', async () => {
+    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../app-source/www/edb-print.js'), 'utf8');
+    const a = /const TO_L=[^\n]*\nfunction normTo\(v\)\{[^\n]*\n[^\n]*\}/.exec(src), k = /async function cliKey\(a\)\{[^\n]*\}/.exec(src);
+    assert.ok(a && k, 'normTo / cliKey באפליקציה');
+    const F = new Function('crypto', 'TextEncoder', a[0] + '\n' + k[0] + '\nreturn { normTo, cliKey };')(require('node:crypto').webcrypto, TextEncoder);
+    const L = ['dana@x.example', ' Dana@X.Example ', 'a.b+c_d%e-f@sub.x-y.example', 'a@b.c', 'dana@x.example\r\nBcc: e@x.example', 'dana@x.example,e@x.example', 'Dana <dana@x.example>', 'da..na@x.example',
+      'dana@-x.example', 'דנה@x.example', 'x'.repeat(300), 'a@xn--4dbrk0ce.xn--4dbrk0ce', 'd!na@x.example', '', 42, null];
+    let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, CH = 'abz09.-_+%@ !,<>\n';
+    for (let i = 0; i < 400; i++) L.push(Array.from({ length: 3 + Math.floor(rnd() * 20) }, () => CH[Math.floor(rnd() * CH.length)]).join('') + (i % 3 ? '@x.example' : ''));
+    for (const t of L) assert.equal(F.normTo(t), E.normTo(t), JSON.stringify(t));
+    for (const t of ['dana@x.example', 'a.b+c@sub.x.example']) assert.equal(await F.cliKey(t), E.cliKey(t));
+  });
+});

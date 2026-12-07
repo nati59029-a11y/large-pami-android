@@ -26,6 +26,13 @@
 //   תשובת הלקוחה (saveMail מזהה את השרשור – thrOf) → replyIn: אישור או שבח / תודה בלבד, בלי הערות (lib okReply), מהשולח המקורי המאומת, כשהטיוטה לא השתנתה (pv.st 'sent')
 //   → עבודת הדפסה אחת לכל דף (edbq עם alb, בטרנזקציה – פעם אחת בלבד), והתחנה מדפיסה (עד 24 שעות, כלל קיים). כל דבר אחר → pv.st 'chg' עם הטקסט, והתראה למנהלים.
 //   אחרי ההדפסה (clean) – דפי הטיוטה נמחקים מהאלבום.
+// 7.12.2026, שלב ב ("אישור לקוח במייל לדף אכיל", החלטות בעל העסק 1–4):
+//   • שינוי מכוון בהתנהגות: מייל עם הוראות ברורות נשלח ללקוח לבד רק כשהלקוח מאושר ל"שליחה לבד" (edbc/{key}.auto == true). לקוח אחר – השרת מכין את הדפים,
+//     שומר אותם (pv.st 'draft', דפים באלבום "ממתין לאישור") ולא שולח; מתריע למנהלים (הערה של המזכירה) ולעובדים עם הרשאת edb (התראת טלפון). השאלה על מידה (ask) – כמו קודם.
+//   • זיכרון לקוח: edbc/{EM.cliKey(כתובת מנורמלת)} { a, n, last, lastBy, auto?, dec?, autoBy?, autoAt? } – נכתב רק כאן (Admin SDK). קריאה באפליקציה – מנהל / עובד עם edb.
+//   • secEdbmPv: op 'mail' – מייל חדש לכתובת שהעובד הקליד (עבודה שלא הגיעה במייל / כתובת אחרת) + פריט edbm חדש (src 'app', בלי קבצים) כדי שאישור הלקוח ידפיס
+//     באותה זרימה; op 'auto' – "לשלוח ללקוח הזה לבד בפעם הבאה?" (רק מי ששלח לו עכשיו) / ביטול (מנהל). הגבלת קצב לכל משתמש (USER_HOUR) + מכסת היוצאים היומית.
+//   • ציור הדפים: הגלישה (1.5 מ"מ) מתמלאת בתמונה – EM.cov, כמו באפליקציה. • כל מייל ללקוח – שורת AI (EM.AI_LINE).
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
 const logger = require('firebase-functions/logger');
 const { getFirestore } = require('firebase-admin/firestore');
@@ -223,6 +230,8 @@ const ALB_RE = /^[A-Za-z0-9_-]{8,40}$/, MID_RE = /^m[0-9a-f]{32}$/, PV_MAX = 20,
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const rid = () => Array.from(crypto.randomBytes(20), (b) => ABC[b % 62]).join('');
 const WA = () => require('./secretary-wa')._core;
+const TK = require('./lib/tk-time');
+const USER_HOUR = 20, AUTO_MIN = 15 * 60000; // שלב ב: שליחות ללקוח לכל משתמש בשעה; חלון לתשובה "לבד בפעם הבאה?" אחרי השליחה
 const pvAlbs = (pv) => (pv && typeof pv === 'object' ? [].concat(Array.isArray(pv.alb) ? pv.alb : [], Array.isArray(pv.old) ? pv.old : []) : []).filter((v) => typeof v === 'string' && ALB_RE.test(v));
 const albPath = (id, f) => ((T.scope() || {}).prefix || '') + 'edb_album/' + id + '/' + f;
 async function albDel(db, bucket, ids) {
@@ -287,10 +296,12 @@ async function txLayer(d, W, H, o, wp, hp) {
 }
 // עיצוב אחד (תמונה + מידה + צורה) עם גלישה של 1.5 מ"מ – כמו build / EdbEdit.draw: התמונה ממלאת (cover) את המשבצת, הזזה d.x/d.y ביחס למשבצת,
 // בעיגול – חיתוך לעיגול ברדיוס המשבצת + הגלישה, מחוץ לו לבן
+// 7.12.2026 (שלב ב, החלטה 3): הגודל וההזזה – EM.cov (עותק של cov באפליקציה) עם הגלישה (bp): התמונה ממלאת גם את רצועת 1.5 המ"מ מחוץ לקו החיתוך, בלי לבן
 async function tile(buf, im, q, d, dpi) {
   const S = sharp(), bl = EM.PG.bl, W = pxD(q.w + 2 * bl, dpi), H = pxD(q.h + 2 * bl, dpi), ppm = W / (q.w + 2 * bl), wp = q.w * ppm, hp = q.h * ppm, ox = bl * ppm, oy = bl * H / (q.h + 2 * bl);
-  const a = d.rot ? im.h : im.w, b = d.rot ? im.w : im.h, sc = Math.max(wp / a, hp / b), RW = Math.max(1, Math.round(a * sc)), RH = Math.max(1, Math.round(b * sc));
-  const left = Math.round(ox + wp / 2 + d.x * wp - RW / 2), top = Math.round(oy + hp / 2 + d.y * hp - RH / 2);
+  const f = EM.cov(im, { x: d.x, y: d.y, rot: d.rot ? 90 : 0 }, wp, hp, bl * ppm), a = d.rot ? im.h : im.w, b = d.rot ? im.w : im.h;
+  const RW = Math.ceil(a * f.sc) + 2, RH = Math.ceil(b * f.sc) + 2; // פיקסל אחד יותר בכל צד – בלי קו לבן מעיגול בקצה הגלישה
+  const left = Math.round(ox + wp / 2 + f.tx - RW / 2), top = Math.round(oy + hp / 2 + f.ty - RH / 2);
   const ex0 = Math.max(0, -left), ey0 = Math.max(0, -top), ex1 = Math.min(RW, W - left), ey1 = Math.min(RH, H - top);
   let p = S(buf, LIM).autoOrient();
   if (d.rot) p = p.rotate(90);
@@ -385,7 +396,7 @@ async function askSend(db, mref, o) {
 // שליחת התצוגה ללקוחה – משותף לשליחה האוטומטית ולכפתור באפליקציה. make(m) → { alb, jpg }. מחזיר 'sent' | 'busy' | סיבה
 async function pvGo(db, mref, o) {
   const now = o.now, bucket = bucketOf(o.bucket);
-  const ok = (pv, d) => d.st === 'new' && (o.auto ? !pv : !pv || ['sent', 'stale', 'chg', 'err', 'perr'].includes(pv.st) || (pv.st === 'sending' && now - (Number(pv.at) || 0) > LEASE));
+  const ok = (pv, d) => d.st === 'new' && (o.auto ? !pv : !pv || ['sent', 'stale', 'chg', 'err', 'perr', 'draft'].includes(pv.st) || (pv.st === 'sending' && now - (Number(pv.at) || 0) > LEASE));
   const m = await claim(db, mref, 'pv', ok, (pv) => Object.assign({}, pv || {}, { st: 'sending', at: now }));
   if (!m) return 'busy';
   const prev = m.pv && typeof m.pv === 'object' ? m.pv : {};
@@ -408,9 +419,98 @@ async function autoPv(db, mref, bufs, o) {
   const ims = await Promise.all(files.map(async (f, i) => (f && f.type !== 'application/pdf' && bufs[i] ? Object.assign({ box: f.box }, (await odims(bufs[i])) || { w: 0, h: 0 }) : null)));
   const L = EM.srvDraft(m.plan, ims);
   if (!L) return 'manual';
-  const now = (o && o.now) || Date.now();
-  const r = await pvGo(db, mref, { auto: true, by: 'auto', now, bucket: o && o.bucket, make: () => draftAlb(db, bucketOf(o && o.bucket), L, bufs, ims, pvName(m), 'auto', now) });
+  const now = (o && o.now) || Date.now(), make = () => draftAlb(db, bucketOf(o && o.bucket), L, bufs, ims, pvName(m), 'auto', now);
+  // שלב ב (החלטה 2): לבד רק ללקוח שאושר ל"שליחה לבד" (וכתובת של אדם). אחרת – טיוטה שמורה לבדיקה, בלי שליחה
+  if (!cliAuto(await cliGet(db, m.from), m.from)) { const d = await draftSave(db, mref, m, make, Object.assign({}, o || {}, { now })); return d === 'draft' ? 'draft' : 'draft-' + d; }
+  const r = await pvGo(db, mref, { auto: true, by: 'auto', now, bucket: o && o.bucket, make });
+  if (r === 'sent') await cliSent(db, m.from, 'auto', now).catch(() => null);
   return r === 'sent' ? 'pv' : 'pv-' + r;
+}
+// ---------- 7.12.2026, שלב ב: זיכרון לקוח (edbc), טיוטה שמורה, הגבלת קצב, מייל חדש ----------
+const cliRef = (db, a) => db.doc('edbc/' + EM.cliKey(a));
+async function cliGet(db, a) { const s = EM.normTo(a); if (!s) return null; const d = await cliRef(db, s).get(); return d.exists ? d.data() : null; }
+const cliAuto = (c, a) => !!c && c.auto === true && !EM.botAddr(a);
+// אחרי כל שליחה ללקוח: מונה, מתי ומי (uid / 'auto'). מחזיר את הרשומה אחרי העדכון, או null (כתובת לא תקינה)
+async function cliSent(db, a, by, now) {
+  const s = EM.normTo(a);
+  if (!s) return null;
+  const ref = cliRef(db, s);
+  return db.runTransaction(async (tx) => {
+    const d = await tx.get(ref), v = d.exists ? d.data() : {}, up = { a: s, n: (Number(v.n) || 0) + 1, last: now, lastBy: by };
+    tx.set(ref, up, { merge: true });
+    return Object.assign({}, v, up);
+  });
+}
+const askAuto = (c, a) => !!c && c.auto !== true && c.dec !== true && !EM.botAddr(a); // לשאול "לבד בפעם הבאה?" – רק עד שהתקבלה תשובה
+// הגבלת קצב לכל משתמש (שליחה ללקוח מהאפליקציה): עד USER_HOUR בשעה. sec_cfg/edbc_use { u: { <uid>: { h (מספר השעה), n } } } – שרת בלבד
+async function userTake(db, uid, now) {
+  const ref = db.doc('sec_cfg/edbc_use'), h = Math.floor(now / 3600e3);
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref), u0 = s.exists && s.get('u') && typeof s.get('u') === 'object' ? s.get('u') : {}, u = {};
+    for (const [k, v] of Object.entries(u0)) if (v && v.h === h) u[k] = v; // רק השעה הנוכחית – המסמך לא גדל
+    const n = u[uid] ? Number(u[uid].n) || 0 : 0;
+    if (n >= USER_HOUR) return false;
+    u[uid] = { h, n: n + 1 };
+    tx.set(ref, { u });
+    return true;
+  });
+}
+// התראה על טיוטה לבדיקה: מנהלים – הערה של המזכירה (notifyMgrs, כמו שאר ההתראות כאן); עובדים פעילים עם הרשאת edb – התראת טלפון (כמו hs-push). בשבת / חג – רק ההערה
+async function fcmSend(tokens, msg, tag) {
+  const { getMessaging } = require('firebase-admin/messaging');
+  const r = await getMessaging().sendEachForMulticast(require('./secretary-remind')._core.fcmPayload(tokens, msg, { data: { k: 'edbm' }, tag }));
+  return r.responses.map((x, i) => ({ token: tokens[i], ok: x.success, code: x.error && x.error.code }));
+}
+async function draftNote(db, mid, m, now, o) {
+  const T1 = 'דף אכיל מהמייל – טיוטה לבדיקה', B1 = 'טיוטה של דף אכיל מוכנה לבדיקה ולא נשלחה ללקוח. פתחו את "דף אכיל מהמייל", בדקו ושלחו ללקוח.';
+  await WA().notifyMgrs(db, 'edbm|' + mid + '|draft', T1, B1 + ' (מאת ' + String(m.from || 'לא ידוע').slice(0, 100) + (m.subj ? ', "' + String(m.subj).slice(0, 80) + '"' : '') + ')', now).catch(() => 0);
+  if (TK.quietAt(now)) return 0;
+  let n = 0;
+  try {
+    const RM = require('./secretary-remind')._core;
+    const [ad, st] = await Promise.all([db.collection('admins').get(), db.collection('staff').where('perms.edb', '==', true).get()]);
+    const mg = new Set(ad.docs.map((x) => x.id));
+    const to = st.docs.filter((x) => x.get('active') === true && !mg.has(x.id)).map((x) => x.id).slice(0, 50);
+    const send = (o && o.send) || (process.env.FUNCTIONS_EMULATOR === 'true' ? null : fcmSend);
+    for (const u of to) {
+      const toks = await RM.tokensOf(db, u);
+      if (!toks.length) continue;
+      if (send) await send(toks, { id: mid, title: T1, body: B1 }, 'edbm_' + mid);
+      n++;
+    }
+  } catch (e) { logger.warn('edb-mail: draft push failed', { reason: why(e) }); }
+  return n;
+}
+// לקוח בלי "לבד": הדפים נשמרים באלבום ("ממתין לאישור") ו-pv.st 'draft' (n 0). העובד פותח, בודק ושולח (pvGo מקבל draft, והדפים האלה נמחקים אחרי השליחה)
+async function draftSave(db, mref, m, make, o) {
+  const now = o.now;
+  if (!(await claim(db, mref, 'pv', (pv, d) => d.st === 'new' && !pv, { st: 'sending', at: now }))) return 'busy';
+  let pg = null;
+  try { pg = await make(); } catch (e) { logger.warn('edb-mail: draft pages failed', { reason: why(e) }); }
+  if (!pg || !pg.alb.length) { await mref.update({ pv: { st: 'err', why: 'render', at: now } }); await db.collection('sec_log').doc().set(elog('edbmPvNo', { tgt: mref.id, note: 'render' })); return 'render'; }
+  await mref.update({ pv: { st: 'draft', n: 0, alb: pg.alb, old: [], by: 'auto', at: now } });
+  await db.collection('sec_log').doc().set(elog('edbmDraft', { tgt: mref.id, note: String(pg.alb.length) }));
+  await draftNote(db, mref.id, m, now, o);
+  return 'draft';
+}
+// מייל חדש (לא בשרשור) לכתובת שהעובד הקליד – מתיבת המייל המחוברת של העסק (התקינה הראשונה). כמו thrSend: "עצור הכל", מכסת היוצאים היומית, Message-ID ידוע
+async function newSend(db, to, subj, text, att, now) {
+  const SGc = SG();
+  const ent = Object.entries(SGc.mailCfgOf(await db.doc('sec_cfg/mail').get()).boxes).filter(([, b]) => b.st === 'ok').sort((p, q) => p[1].at - q[1].at || (p[0] < q[0] ? -1 : 1))[0];
+  if (!ent) return { no: 'box' };
+  const [box, bx] = ent;
+  if (!EM.normTo(to)) return { no: 'to' };
+  if (WA().waCfgOf(await db.doc('sec_cfg/wa').get()).stop.on) return { no: 'stop' };
+  if (!(await SGc.outTake(db, now))) return { no: 'out' };
+  const dom = (/@([A-Za-z0-9.-]{3,100})$/.exec(bx.addr || '') || [])[1] || 'mail.invalid';
+  let mid = '<edbm.' + rid() + '@' + dom + '>';
+  try {
+    const c = (await SGc.access(db, (T.scope() || {}).bizId, 'mail', box)).c;
+    const res = await c.send(G.mime({ to, subj, text, att, msgId: mid }));
+    const gmid = String((res && res.id) || '').slice(0, 64), thr = typeof (res && res.threadId) === 'string' ? res.threadId.slice(0, 64) : '';
+    try { const q = gmid ? G.parseMsg(await c.meta(gmid)) : null; if (q && /^<[^<>\s]{3,300}>$/.test(q.mid)) mid = q.mid; } catch (e) { /* נשאר המזהה שלנו */ }
+    return { sent: true, gmid, mid, thr, box };
+  } catch (e) { logger.warn('edb-mail: new send failed', { reason: why(e) }); return { no: 'gmail' }; }
 }
 async function fileBufs(bucket, files) {
   const out = [];
@@ -547,12 +647,17 @@ async function replyIn(id, o) {
 // ---------- secEdbmPv: "שלח ללקוחה לאישור" / "הטיוטה שונתה" מהאפליקציה – מנהל או עובד עם הרשאת דף אכיל (החלטה 8) ----------
 // op 'send' { mid, alb:[edba] } – הדפים כבר באלבום (העלה אותם המשתמש הזה, בשעה האחרונה); השרת מכין תצוגה ושולח לכתובת השולח המקורית בלבד.
 // op 'stale' { mid, n } – העובדת שינתה את הטיוטה אחרי השליחה: אישור על הגרסה הישנה לא ידפיס
-const PV_ERR = { stop: '"עצור הכל" פעיל – לא נשלח', box: 'תיבת המייל של העסק לא מחוברת', to: 'אין כתובת של הלקוחה במייל המקורי', out: 'הגעתם למכסת המיילים היוצאים להיום', gmail: 'השליחה נכשלה (Gmail). נסו שוב.', render: 'הכנת התצוגה נכשלה', 'bad-alb': 'דפי הטיוטה לא נמצאו', busy: 'הטיוטה כבר נשלחה או נשלחת עכשיו' };
+// 7.12.2026, שלב ב: op 'mail' { to, alb, h?, nm? } – מייל חדש לכתובת שהעובד הקליד (אימות קפדני – EM.normTo), ופריט edbm חדש (src 'app') למעקב אחרי האישור.
+//   op 'auto' { to, on } – on true: "לשלוח לבד בפעם הבאה" (רק מי ששלח ללקוח הזה ב-15 הדקות האחרונות, וכתובת של אדם); on false: מנהל – תמיד (ביטול "לבד");
+//   עובד – רק תשובה "לא" לשאלה (אותם תנאים, והלקוח לא "לבד"). send / mail: הגבלת קצב לכל משתמש (USER_HOUR בשעה) + מכסת היוצאים היומית של העסק.
+//   send / mail מחזירים גם auto (הלקוח "לבד") ו-ask (לשאול "לבד בפעם הבאה?")
+const PV_ERR = { stop: '"עצור הכל" פעיל – לא נשלח', box: 'תיבת המייל של העסק לא מחוברת', to: 'אין כתובת של הלקוחה במייל המקורי', out: 'הגעתם למכסת המיילים היוצאים להיום', gmail: 'השליחה נכשלה (Gmail). נסו שוב.', render: 'הכנת התצוגה נכשלה', 'bad-alb': 'דפי הטיוטה לא נמצאו', busy: 'הטיוטה כבר נשלחה או נשלחת עכשיו', rate: 'יותר מדי שליחות בשעה האחרונה. נסו שוב מאוחר יותר.' };
 async function pvOp(request) {
   const input = R.inputObject(request);
   const who = await R.requireStaff(request, { feature: 'secretary' });
   if (!R.hasPerm(who, 'edb')) throw new HttpsError('permission-denied', 'אין לך הרשאה לדף אכיל', { reason: 'no-perm' });
-  const op = input.op === 'send' || input.op === 'ver' ? input.op : '';
+  const op = ['send', 'ver', 'mail', 'auto'].includes(input.op) ? input.op : '';
+  if (op === 'mail' || op === 'auto') return op === 'mail' ? mailOp(input, who) : autoOp(input, who);
   const mid = String(input.mid || '');
   if (!op || !MID_RE.test(mid)) throw new HttpsError('invalid-argument', 'בקשה לא תקינה', { reason: 'bad-input' });
   const db = T.tdb(), now = Date.now(), mref = db.doc('edbm/' + mid), s = await mref.get();
@@ -578,20 +683,81 @@ async function pvOp(request) {
   if (!as.every((a) => a.exists && a.get('st') === 'ok' && a.get('by') === who.uid && Number(a.get('at')) > now - 3600e3)) throw new HttpsError('failed-precondition', PV_ERR['bad-alb'], { reason: 'bad-alb' });
   const pv0 = s.get('pv') || {}; // לחיצה כפולה (אותם דפים) – מייל אחד
   if (pv0.st === 'sent' && Array.isArray(pv0.alb) && pv0.alb.length === alb.length && pv0.alb.every((a, i) => a === alb[i])) return { ok: true, n: pv0.n || 1, already: true };
-  const bkt = process.env.FUNCTIONS_EMULATOR === 'true' ? process.env.SEC_EDBM_TEST_BUCKET || undefined : undefined, bucket = bucketOf(bkt);
-  const make = async () => {
-    const jpg = [];
-    for (const a of alb) {
-      let b;
-      try { b = (await bucket.file(albPath(a, 'page.png')).download())[0]; } catch (e) { throw Object.assign(new Error('alb'), { code: 'bad-alb' }); }
-      jpg.push(await sharp()(b, LIM).resize({ width: 1000 }).flatten({ background: '#ffffff' }).jpeg({ quality: 72 }).toBuffer());
-    }
-    return { alb: alb.slice(), jpg };
-  };
+  if (!(await userTake(db, who.uid, now))) throw new HttpsError('resource-exhausted', PV_ERR.rate, { reason: 'rate' });
+  const bkt = testBkt(), make = albJpg(bucketOf(bkt), alb);
   const r = await pvGo(db, mref, { auto: false, by: who.uid, now, bucket: bkt, make, h: /^[0-9]{1,12}$/.test(String(input.h || '')) ? String(input.h) : null });
   if (r !== 'sent') throw new HttpsError(r === 'busy' ? 'failed-precondition' : 'unavailable', PV_ERR[r] || 'השליחה נכשלה', { reason: r });
-  const v = (await mref.get()).get('pv') || {};
-  return { ok: true, n: v.n || 1 };
+  const v = (await mref.get()).get('pv') || {}, from = s.get('from') || '';
+  const c = await cliSent(db, from, who.uid, now).catch(() => null);
+  return { ok: true, n: v.n || 1, auto: cliAuto(c, from), ask: askAuto(c, from) };
+}
+const testBkt = () => (process.env.FUNCTIONS_EMULATOR === 'true' ? process.env.SEC_EDBM_TEST_BUCKET || undefined : undefined);
+// הדפים מהאלבום (העלה אותם המשתמש) → תצוגות JPEG למייל
+const albJpg = (bucket, alb) => async () => {
+  const jpg = [];
+  for (const a of alb) {
+    let b;
+    try { b = (await bucket.file(albPath(a, 'page.png')).download())[0]; } catch (e) { throw Object.assign(new Error('alb'), { code: 'bad-alb' }); }
+    jpg.push(await sharp()(b, LIM).resize({ width: 1000 }).flatten({ background: '#ffffff' }).jpeg({ quality: 72 }).toBuffer());
+  }
+  return { alb: alb.slice(), jpg };
+};
+// דפי אלבום תקינים שהמשתמש עצמו העלה בשעה האחרונה (כמו ב-send)
+async function albMine(db, alb, uid, now) {
+  if (!Array.isArray(alb) || !alb.length || alb.length > PV_MAX || !alb.every((a) => typeof a === 'string' && ALB_RE.test(a)) || new Set(alb).size !== alb.length) throw new HttpsError('invalid-argument', 'בקשה לא תקינה', { reason: 'bad-input' });
+  const as = await db.getAll(...alb.map((a) => db.doc('edba/' + a)));
+  if (!as.every((a) => a.exists && a.get('st') === 'ok' && a.get('by') === uid && Number(a.get('at')) > now - 3600e3)) throw new HttpsError('failed-precondition', PV_ERR['bad-alb'], { reason: 'bad-alb' });
+}
+const badTo = () => new HttpsError('invalid-argument', 'כתובת המייל לא תקינה. כתבו כתובת אחת בלבד, למשל name@example.com', { reason: 'bad-to' });
+// op 'mail': פריט edbm חדש (מזהה קבוע לפי המשתמש והדפים – לחיצה כפולה = מייל אחד), נשלח מייל, והפריט מתעדכן (thr / gm / box – כדי שתשובת הלקוח תזוהה בשרשור).
+// השליחה נכשלה – הפריט והדפים נמחקים. הכתובת – רק מה שהעובד הקליד (לא מ-Reply-To ולא מתוך מלל של מייל)
+async function mailOp(input, who) {
+  const to = typeof input.to === 'string' ? EM.normTo(input.to) : '';
+  if (!to) throw badTo();
+  const db = T.tdb(), now = Date.now(), alb = Array.isArray(input.alb) ? input.alb : [];
+  await albMine(db, alb, who.uid, now);
+  const nm = EM.cleanSubj(typeof input.nm === 'string' ? input.nm : '').slice(0, 60) || 'דף אכיל', h = /^[0-9]{1,12}$/.test(String(input.h || '')) ? String(input.h) : null;
+  const mid = 'm' + crypto.createHash('sha256').update(who.uid + '|' + alb.join(','), 'utf8').digest('hex').slice(0, 32), mref = db.doc('edbm/' + mid);
+  const ex = await mref.get();
+  if (ex.exists) return { ok: true, n: 1, mid, already: true };
+  if (!(await userTake(db, who.uid, now))) throw new HttpsError('resource-exhausted', PV_ERR.rate, { reason: 'rate' });
+  const subj = 'דף אכיל – ' + nm;
+  try {
+    await mref.create({ from: to, subj, txt: '', at: now, files: [], st: 'new', ua: false, ai: 'ok', gone: false, thr: '', gm: '', box: '', src: 'app', by: who.uid,
+      plan: { v: 1, st: 'none', items: [], miss: [], at: now }, pv: { st: 'sending', at: now, by: who.uid } });
+  } catch (e) { if (e && e.code === 6) return { ok: true, n: 1, mid, already: true }; throw e; }
+  const bucket = bucketOf(testBkt());
+  const fail = async (r) => { await mref.delete().catch(() => {}); await albDel(db, bucket, alb); await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'emp', 'edbmPvNo', { tgt: mid, note: r }), { ch: 'mail' })); return new HttpsError(r === 'bad-alb' ? 'failed-precondition' : 'unavailable', PV_ERR[r] || 'השליחה נכשלה', { reason: r }); };
+  let pg;
+  try { pg = await albJpg(bucket, alb)(); } catch (e) { throw await fail(e && e.code === 'bad-alb' ? 'bad-alb' : 'render'); }
+  const r = await newSend(db, to, subj, EM.pvText(pg.jpg.length), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), now);
+  if (!r.sent) throw await fail(r.no);
+  await mref.update({ thr: r.thr, gm: r.mid, box: r.box, pv: { st: 'sent', n: 1, alb: alb.slice(), old: [], by: who.uid, at: now, sentAt: now, mid: r.mid, mids: [r.mid], h, cur: h } });
+  await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'emp', 'edbmPv', { tgt: mid, note: String(alb.length) + ':new' }), { ch: 'mail' }));
+  const c = await cliSent(db, to, who.uid, now).catch(() => null);
+  return { ok: true, n: 1, mid, auto: cliAuto(c, to), ask: askAuto(c, to) };
+}
+// op 'auto' – בטרנזקציה על רשומת הלקוח
+async function autoOp(input, who) {
+  const to = typeof input.to === 'string' ? EM.normTo(input.to) : '';
+  if (!to) throw badTo();
+  if (typeof input.on !== 'boolean') throw new HttpsError('invalid-argument', 'בקשה לא תקינה', { reason: 'bad-input' });
+  const db = T.tdb(), now = Date.now(), ref = cliRef(db, to), mgr = who.role === 'manager';
+  const r = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) return 'no-cli';
+    const c = s.data(), mine = c.lastBy === who.uid && now - (Number(c.last) || 0) < AUTO_MIN;
+    if (input.on) {
+      if (EM.botAddr(to)) return 'bot';
+      if (!mine) return 'no-perm';
+    } else if (!mgr && !(mine && c.auto !== true)) return 'no-perm';
+    tx.set(ref, { auto: input.on, dec: true, autoBy: who.uid, autoAt: now }, { merge: true });
+    return 'ok';
+  });
+  if (r === 'no-perm') throw new HttpsError('permission-denied', input.on ? 'אפשר לאשר "לבד" רק מיד אחרי ששלחתם ללקוח הזה' : 'רק מנהל יכול לבטל שליחה לבד', { reason: 'no-perm' });
+  if (r !== 'ok') throw new HttpsError('failed-precondition', r === 'bot' ? 'זו כתובת של מערכת (לא של אדם) – אי אפשר לשלוח אליה לבד' : 'עוד לא נשלח מייל ללקוח הזה', { reason: r });
+  await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, mgr ? 'mgr' : 'emp', input.on ? 'edbcAuto' : 'edbcOff', { tgt: EM.cliKey(to).slice(0, 12) }), { ch: 'mail' }));
+  return { ok: true, auto: input.on };
 }
 const pvCall = T.scoped(async (request) => {
   try { return await pvOp(request); } catch (e) {
@@ -654,4 +820,5 @@ exports.secEdbmWork = onDocumentCreated({ document: 'sec_edbq/{qid}', region: NE
 });
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: { offer, enqueue, work, workIn, clean, classify, shrink, dayTake, midOf, KEEP_DAYS, DAY_MAX, RATE, PATH_RE,
-  thrOf, replyQ, replyIn, refOk, BOT_HW, askSend, autoPv, pvGo, pvOp, pvCall, page, tile, odims, rid, ALB_RE, txNorm, txOf, txLayer, canvas, txFonts } });
+  thrOf, replyQ, replyIn, refOk, BOT_HW, askSend, autoPv, pvGo, pvOp, pvCall, page, tile, odims, rid, ALB_RE, txNorm, txOf, txLayer, canvas, txFonts,
+  cliGet, cliSent, cliAuto, askAuto, userTake, draftSave, draftNote, newSend, USER_HOUR, AUTO_MIN } });
