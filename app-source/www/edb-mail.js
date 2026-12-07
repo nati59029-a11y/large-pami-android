@@ -9,7 +9,10 @@
    30.11.2026 (טיוטה לפי הוראות המייל): כשהשרת חילץ הוראות (edbm.plan – צורה, מידה, כמות) – בכרטיס "פתח טיוטה מוכנה": כל התמונות יורדות ונפתחות
    במסך ההדפסה בפריסה משולבת (EdbPrint.fromPlan), ממורכזות על הדמות (files[i].box). העובדת לוחצת "הדפסה", או עורכת.
    30.11.2026, סבב 2: מצב הלקוחה בכרטיס – שאלה על מידה שלא נכנסת (ask) ותצוגה לאישור (pv): נשלחה / אישרה ונשלח להדפסה / ביקשה שינוי (עם הטקסט שלה) /
-   הטיוטה שונתה אחרי השליחה. "פתח להדפסה" ו"פתח טיוטה מוכנה" מעבירים את מזהה הפריט למסך ההדפסה – שם "שלח ללקוחה לאישור" (secEdbmPv). */
+   הטיוטה שונתה אחרי השליחה. "פתח להדפסה" ו"פתח טיוטה מוכנה" מעבירים את מזהה הפריט למסך ההדפסה – שם "שלח ללקוחה לאישור" (secEdbmPv).    7.12.2026, שלב ב: pv.st 'draft' – השרת הכין טיוטה מההוראות ולא שלח (הלקוח לא מאושר לשליחה לבד). פריטים שנשלחו ללקוח מהאפליקציה (src 'app', בלי קבצים)
+   מוצגים ברשימה בחלק נפרד (M.A) – מחוץ למונים ולחלון התחנה.
+   7.12.2026, שלב ג' (תיקון אוטומטי לפי תשובת הלקוח): מצבים חדשים fix / fixd / img / hum / cap; "שלח" לטיוטה / לתיקון שממתינים (op dsend); "פתח" – הגרסה מהענן
+   (edbm/{id}/rev/{n} + edb_mail/{id}/x*, EdbPrint.fromSpec); "גרסאות" + "חזרה לגרסה ושליחה" – מנהל (op back). הסימון של העסק "שליחה לבד ללקוחות" – בראש הרשימה. */
 (function(root){
 'use strict';
 if(typeof window==='undefined'||typeof ACT==='undefined')return;
@@ -22,11 +25,12 @@ const okPath=p=>/^(b\/[a-z0-9-]{3,30}\/)?edb_mail\/m[0-9a-f]{32}\/[0-3]$/.test(S
 const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';
 function norm(x){if(!x||typeof x.id!=='string')return null;
  const files=(Array.isArray(x.files)?x.files:[]).filter(f=>f&&okPath(f.path)&&TYPES.includes(f.type)).slice(0,4).map(f=>Object.assign({path:f.path,type:f.type,name:str(f.name,80)||'קובץ',w:+f.w||0,h:+f.h||0},boxOf(f.box)?{box:boxOf(f.box)}:{}));
- return{id:x.id,from:str(x.from,200),subj:str(x.subj,200),txt:str(x.txt,1000),note:str(x.note,200),at:+x.at||0,files,st:x.st,ua:x.ua===true,plan:planOf(x.plan,files.length),ask:askOf(x.ask),pv:pvOf(x.pv)}}
+ return{id:x.id,src:x.src==='app'?'app':'',from:str(x.from,200),subj:str(x.subj,200),txt:str(x.txt,1000),note:str(x.note,200),at:+x.at||0,files,st:x.st,ua:x.ua===true,plan:planOf(x.plan,files.length),ask:askOf(x.ask),pv:pvOf(x.pv)}}
 // 30.11 סבב 2: מצב השאלה ללקוחה ומצב התצוגה לאישור (השרת כותב) – רק ערכים מוכרים
-const ASKS=['sending','sent','ans','err'],PVS=['sending','sent','stale','chg','printed','done','perr','err'];
+const ASKS=['sending','sent','ans','err'],PVS=['sending','sent','stale','chg','printed','done','perr','err','draft','fix','fixd','img','hum','cap']; // 7.12 שלב ב: draft – השרת הכין טיוטה ולא שלח (לקוח בלי "לבד")
 function askOf(a){return a&&typeof a==='object'&&ASKS.includes(a.st)?{st:a.st,text:str(a.text,1200),ans:str(a.ans,300),why:str(a.why,20)}:null}
-function pvOf(v){return v&&typeof v==='object'&&PVS.includes(v.st)?{st:v.st,n:Number.isInteger(v.n)?v.n:0,ans:str(v.ans,300),why:str(v.why,20),np:Array.isArray(v.alb)?v.alb.length:0}:null}
+const rvN=v=>Number.isInteger(v)&&v>=1&&v<=9999?v:0; // שלב ג': מספר גרסה (rev)
+function pvOf(v){return v&&typeof v==='object'&&PVS.includes(v.st)?{st:v.st,n:Number.isInteger(v.n)?v.n:0,ans:str(v.ans,300),why:str(v.why,20),np:Array.isArray(v.alb)?v.alb.length:0,rv:rvN(v.rv),drv:rvN(v.drv),fn:Array.isArray(v.ft)?v.ft.length:0,chg:str(v.chg,1500)}:null}
 // 30.11: מסגרת הדמות [ymin,xmin,ymax,xmax] 0–1000, וההוראות (plan) – רק מספרים בטווח; כל השאר נופל (הבדיקה המלאה – באשף, EdbCore.draft)
 function boxOf(b){if(!Array.isArray(b)||b.length!==4)return null;const v=b.map(Number);return v.every(n=>Number.isInteger(n)&&n>=0&&n<=1000)&&v[0]<v[2]&&v[1]<v[3]?v:null}
 function planOf(p,nf){if(!p||typeof p!=='object'||!['ok','check','ask'].includes(p.st)||!Array.isArray(p.items))return null;
@@ -42,11 +46,12 @@ const St=()=>root.EdbSt||null,isStn=()=>{const X=St();return!!(X&&X.cfg().on)};
 const onEdb=()=>{try{return cur().v==='edb'}catch(e){return false}};
 
 /* ---------- הנתונים: שאילתה אחת (st == 'new', עד 50), בלי אינדקס מורכב – המיון במכשיר ---------- */
-const M={L:[],t:0,ld:0,bl:new Map(),th:new Map(),own:''};
+const M={L:[],A:[],t:0,ld:0,bl:new Map(),th:new Map(),own:''}; // 7.12 שלב ב: A – פריטים שנשלחו ללקוח מהאפליקציה (src 'app', בלי קבצים) – מחוץ למונים ולחלון התחנה
 const own=()=>String(SY&&SY.bizId||'')+'|'+String(SY&&SY.uid||'');
-async function load(){if(!ok())return[];if(M.own!==own()){free();M.L=[];M.own=own()}
+async function load(){if(!ok())return[];if(M.own!==own()){free();M.L=[];M.A=[];M.own=own()}
  const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'edbm'}],where:{fieldFilter:{field:{fieldPath:'st'},op:'EQUAL',value:{stringValue:'new'}}},limit:50}})});
- M.L=(r||[]).filter(x=>x&&x.document).map(x=>norm(dec(x.document))).filter(x=>x&&x.st==='new'&&x.files.length).sort((a,b)=>b.at-a.at);M.t=Date.now();bdg();return M.L}
+ const all=(r||[]).filter(x=>x&&x.document).map(x=>norm(dec(x.document))).filter(x=>x&&x.st==='new').sort((a,b)=>b.at-a.at);
+ M.L=all.filter(x=>x.files.length);M.A=all.filter(x=>!x.files.length&&x.src==='app');M.t=Date.now();bdg();return M.L}
 const n=()=>ok()?M.L.length:0;
 // המונים: על האריח בבית, בכפתור "מהמייל" בצעד 1, בכותרת החלון. בלי ציור מחדש של המסך
 function bdg(){const k=n();document.querySelectorAll('[data-edbmn]').forEach(e=>{e.textContent=k?(k===1?'דף אכיל אחד מהמייל':k+' דפים אכילים מהמייל'):'';e.hidden=!k});
@@ -75,13 +80,13 @@ function thumb(im){const p=im.dataset.p,it=M.L.find(x=>x.files.some(f=>f.path===
 /* ---------- הרשימה ---------- */
 const pdfIco='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:40px;height:40px"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/><path d="M9.5 13h5M9.5 17h5"/></svg>';
 function card(x){const fs=x.files.map((f,i)=>`<button data-a="edbmOpen" data-v="${esc(x.id)}|${i}" style="border:2px solid var(--line);border-radius:10px;background:var(--card);color:inherit;padding:4px;min-height:44px;font:inherit;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px">${f.type==='application/pdf'?`<span style="width:100%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:#fff;color:#c33;border-radius:6px">${pdfIco}</span>`:`<img data-p="${esc(f.path)}" alt="" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:6px;display:block">`}<small style="display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</small><b style="font-size:.8rem;color:var(--acc)">פתח להדפסה</b></button>`).join('');
- return `<div class="card" style="margin-bottom:10px;border-color:var(--acc)"><div class="note" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span>מאת:</span><b dir="ltr" style="overflow-wrap:anywhere">${esc(x.from||'(לא ידוע)')}</b><span>· ${esc(ago(x.at))}</span></div>
+ return `<div class="card" style="margin-bottom:10px;border-color:var(--acc)"><div class="note" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span>${x.src==='app'?'נשלח מהאפליקציה אל:':'מאת:'}</span><b dir="ltr" style="overflow-wrap:anywhere">${esc(x.from||'(לא ידוע)')}</b><span>· ${esc(ago(x.at))}</span></div>
 ${x.ua?'<div style="color:#e6a21a;font-size:.85rem;font-weight:700;margin-top:2px">⚠ Gmail לא אישר שהמייל באמת נשלח מהכתובת הזו – בדקו שהקובץ מוכר</div>':''}
 ${x.subj?`<div style="margin-top:4px"><span class="note">נושא:</span> <b style="overflow-wrap:anywhere">${esc(x.subj)}</b></div>`:''}
 ${x.txt?`<div dir="auto" style="margin-top:8px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--acc) 14%,transparent);border-inline-start:5px solid var(--acc);font-size:1.15rem;font-weight:700;white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.txt)}</div>`:''}
 ${x.note?`<div class="edWarn" style="margin-top:8px">${esc(x.note)}</div>`:''}
 ${x.plan?planBox(x):''}${stBox(x)}
-<div style="display:grid;grid-template-columns:repeat(${Math.min(3,Math.max(2,x.files.length))},minmax(0,1fr));gap:8px;margin-top:10px">${fs}</div>
+${fs?`<div style="display:grid;grid-template-columns:repeat(${Math.min(3,Math.max(2,x.files.length))},minmax(0,1fr));gap:8px;margin-top:10px">${fs}</div>`:''}
 <button class="btn g w" data-a="edbmDone" data-v="${esc(x.id)}" style="margin-top:10px;min-height:48px">✓ טופל</button></div>`}
 // 30.11: ההוראות שהמזכירה מצאה במייל + "פתח טיוטה מוכנה"
 const cmS=mm=>(Math.round(mm)/10).toFixed(1).replace(/\.0$/,'');
@@ -96,21 +101,67 @@ const PVE={box:'תיבת המייל לא מחוברת',to:'אין כתובת ש�
 function stBox(x){const a=x.ask,v=x.pv,L=[],ans=t=>t?`<div dir="auto" style="margin-top:4px;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,var(--acc) 10%,transparent);white-space:pre-wrap;overflow-wrap:anywhere">"${esc(t)}"</div>`:'',ln=(c,t,b)=>L.push(`<div style="margin-top:6px;font-weight:700;color:${c}">${t}</div>${b||''}`);
  if(a){if(a.st==='sent'||a.st==='sending')ln('var(--acc)','✉ נשלחה ללקוחה שאלה על המידה שלא נכנסת – ממתין לתשובה');else if(a.st==='ans')ln(a.why?'#e6a21a':'#3fb950',a.why==='from'?'⚠ הגיעה תשובה לשאלה על המידה – לא מהכתובת המקורית, לבדוק':a.why?'⚠ הלקוחה ענתה על המידה – התשובה לא ברורה, לבדוק':'✓ הלקוחה ענתה על המידה – ההוראות עודכנו',ans(a.ans));else if(a.st==='err')ln('#e6a21a','⚠ השאלה על המידה לא נשלחה ללקוחה ('+esc(PVE[a.why]||a.why||'תקלה')+') – לברר איתה')}
  if(v){const W=v.why?PVW[v.why]||'':'';
-  if(v.st==='sent'||v.st==='sending')ln('var(--acc)','✉ נשלחה ללקוחה טיוטה לאישור'+(v.np>1?' ('+v.np+' דפים)':'')+' – כשהיא תאשר במייל, הדף יודפס לבד');
+  if(v.st==='draft')ln('var(--acc)','📝 המערכת הכינה טיוטה מההוראות – לא נשלחה ללקוח (שליחה לבד כבויה). בדקו ולחצו "שלח"',dBtns(x,v));
+  else if(v.st==='fixd')ln('var(--acc)','📝 הלקוחה ביקשה שינוי והמערכת הכינה תיקון – לא נשלח עדיין. בדקו ולחצו "שלח"',ans(v.ans)+(v.chg?`<div class="note" style="white-space:pre-wrap;margin-top:4px">${esc(v.chg)}</div>`:'')+dBtns(x,v));
+  else if(v.st==='fix')ln('var(--acc)','⏳ המערכת מתקנת עכשיו את הטיוטה לפי בקשת הלקוחה',ans(v.ans));
+  else if(v.st==='img')ln('var(--acc)','✉ ביקשנו מהלקוחה לצרף תמונה – ממתין לתשובה',ans(v.ans));
+  else if(v.st==='hum'||v.st==='cap')ln('#e0483e','⚠ הבקשה של הלקוחה הועברה אליכם'+(v.st==='cap'?' (הגעתם לתקרת העלות של התיקונים)':v.why==='human'?' (ביקשה נציג)':'')+' – הלקוחה קיבלה הודעה שנחזור אליה',ans(v.ans)+oBtn(x,v.rv));
+  else if(v.st==='sent'||v.st==='sending')ln('var(--acc)','✉ נשלחה ללקוחה טיוטה לאישור'+(v.np>1?' ('+v.np+' דפים)':'')+(v.fn?' – תוקן אוטומטית (סבב '+v.fn+')':'')+' – כשהיא תאשר במייל, הדף יודפס לבד',(v.fn?ans(v.ans):'')+oBtn(x,v.rv));
   else if(v.st==='printed'||v.st==='done')ln('#3fb950','✓ הלקוחה אישרה – נשלח להדפסה בתחנה',ans(v.ans));
   else if(v.st==='chg')ln('#e0483e','⚠ הלקוחה ענתה ולא אישרה – לא הודפס'+(W?' ('+esc(W)+')':''),ans(v.ans));
   else if(v.st==='stale')ln('#e6a21a','⚠ הטיוטה שונתה אחרי השליחה – השינוי לא נשלח ללקוחה. פתחו ושלחו שוב'+(v.ans?' (הלקוחה ענתה: '+esc(W||'')+')':''),ans(v.ans));
   else if(v.st==='perr')ln('#e0483e','⚠ הלקוחה אישרה, אבל ההדפסה בתחנה נכשלה – להדפיס מהאלבום',ans(v.ans));
   else if(v.st==='err')ln('#e6a21a','⚠ הטיוטה לא נשלחה ללקוחה ('+esc(PVE[v.why]||v.why||'תקלה')+')')}
+ if(v&&v.rv&&mgr())L.push(`<button class="btn g s" data-a="edbmVers" data-v="${esc(x.id)}" style="margin-top:6px;min-height:44px">גרסאות</button>`);
  return L.length?`<div style="margin-top:8px">${L.join('')}</div>`:''}
+// שלב ג': "שלח" (טיוטה / תיקון שממתינים), "פתח" (הגרסה מהענן לעריכה)
+const oBtn=(x,n)=>n?`<button class="btn g s" data-a="edbmRev" data-v="${esc(x.id)}|${n}" style="margin-top:6px;min-height:44px">פתח לעריכה</button>`:'';
+const dBtns=(x,v)=>`<div style="display:flex;gap:8px;margin-top:6px"><button class="btn" data-a="edbmDs" data-v="${esc(x.id)}" style="min-height:48px;flex:1">שלח ללקוח</button>${v.drv?`<button class="btn g" data-a="edbmRev" data-v="${esc(x.id)}|${v.drv}" style="min-height:48px;flex:1">פתח לעריכה</button>`:''}</div>`;
 async function list(){const H3='<h3>דפים אכילים מהמייל</h3>';dlg(H3+'<p class="note">טוען…</p>');
  try{await load()}catch(e){if(!M.L.length){dlg(H3+`<p class="note">${e&&e.offline?'אין חיבור לאינטרנט – הקבצים נמצאים בענן.':'הרשימה לא נטענה.'}</p><button class="btn g w" data-a="closeDlg">סגירה</button>`);return}}
  paint()}
 function paint(){const d=document.getElementById('dlg'),open=d&&d.open&&document.getElementById('edbmW');
  const h=`<h3>דפים אכילים מהמייל${M.L.length?' ('+M.L.length+')':''}</h3><div id="edbmW"><p class="note" style="margin:0 0 8px">קבצים שהגיעו במייל והמזכירה זיהתה כדף אכיל. אחרי ההדפסה – "טופל".</p>
-<div style="max-height:62vh;overflow:auto">${M.L.length?M.L.map(card).join(''):'<p class="note">אין כרגע קבצים חדשים מהמייל.</p>'}</div></div><button class="btn g w" data-a="closeDlg" style="margin-top:8px">סגירה</button>`;
+${bizBar()}<div style="max-height:62vh;overflow:auto">${M.L.length?M.L.map(card).join(''):'<p class="note">אין כרגע קבצים חדשים מהמייל.</p>'}${M.A.length?'<h4 style="margin:12px 0 6px">נשלחו ללקוחות לאישור מהאפליקציה ('+M.A.length+')</h4>'+M.A.map(card).join(''):''}</div></div><button class="btn g w" data-a="closeDlg" style="margin-top:8px">סגירה</button>`;
  if(!open&&arguments[0]==='soft')return;dlg(h);document.querySelectorAll('#edbmW img[data-p]').forEach(thumb)}
 ACT.edbmList=()=>{list()};
+/* ---------- שלב ג' ---------- */
+// הסימון של העסק "שליחה לבד ללקוחות" (edbc/_auto – נקרא דרך EdbPrint.bizOf). כיבוי – מנהל; הדלקה – מנהל, או בשאלה אחרי שליחה
+const BZ={on:null};
+function bizBar(){const E=root.EdbPrint;if(E&&E.bizOf&&BZ.on==null){BZ.on=false;E.bizOf(true).then(b=>{BZ.on=!!b.on;paint('soft')}).catch(()=>{})}
+ return `<div class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px"><span>שליחה לבד לכל הלקוחות: <b style="color:${BZ.on?'#3fb950':'var(--acc)'}">${BZ.on?'פעילה':'כבויה – טיוטות ותיקונים ממתינים ל"שלח"'}</b></span>${mgr()?`<button class="btn g s" data-a="edbmBiz" data-v="${BZ.on?0:1}" style="min-height:40px">${BZ.on?'כבה':'הפעל'}</button>`:''}</div>`}
+ACT.edbmBiz=el=>{if(!mgr())return;const on=el&&el.dataset.v==='1';
+ dlg(`<h3>${on?'להפעיל':'לכבות'} שליחה לבד?</h3><p>${on?'מעכשיו טיוטות ותיקונים יישלחו לבד לכל הלקוחות (כתובות של אנשים), בלי בדיקה שלכם.':'מעכשיו טיוטות ותיקונים יחכו לבדיקה ול"שלח" שלכם.'}</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbmBiz2" data-v="${on?1:0}">${on?'כן, להפעיל':'כן, לכבות'}</button><button class="btn g w" data-a="edbmList">חזרה</button></div>`)};
+ACT.edbmBiz2=async el=>{const on=el&&el.dataset.v==='1';if(el)el.disabled=true;
+ try{await fnCall('secEdbmPv',{op:'auto',biz:true,on});BZ.on=on;const E=root.EdbPrint;if(E&&E.bizOf)await E.bizOf(true).catch(()=>{});toast(on?'שליחה לבד הופעלה':'שליחה לבד כובתה')}
+ catch(e){toast('לא נשמר: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}list()};
+ACT.edbmDs=el=>{const x=item(el&&el.dataset.v);if(!x||!x.pv)return;
+ dlg(`<h3>לשלוח ללקוח?</h3><p>${x.pv.np>1?x.pv.np+' דפים יישלחו':'הדף יישלח'} כתמונה לכתובת:</p><p dir="ltr" style="font-weight:800;text-align:center;overflow-wrap:anywhere;margin:6px 0">${esc(x.from)}</p><p class="note">בתשובה למייל של הלקוח, כמו שהמערכת הכינה. אחרי "מאשר/ת" – ההדפסה תצא לבד בתחנה.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbmDs2" data-v="${esc(x.id)}">שליחה</button><button class="btn g w" data-a="edbmList">ביטול</button></div>`)};
+ACT.edbmDs2=async el=>{const id=el&&el.dataset.v;if(el)el.disabled=true;toast('שולח…');
+ try{const r=await fnCall('secEdbmPv',{op:'dsend',mid:id});toast('נשלח ללקוח');if(r&&r.bask){const x=item(id);const E=root.EdbPrint;if(x&&E&&E.askBiz)E.askBiz(x.from)}}
+ catch(e){toast('השליחה נכשלה: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}
+ if(!PV_ASKING())list()};
+const PV_ASKING=()=>!!document.querySelector('[data-a="edbBizAns"]');
+// הגרסה מהענן → מסך ההדפסה (העובד ממשיך מאיפה שהמערכת עצרה)
+const xPath=(id,p)=>pre()+'edb_mail/'+id+'/'+(p[0]==='f'?p.slice(1):p);
+async function revGet(id,n){const d=await fsx('/edbm/'+id+'/rev/'+n);const v=d&&d.fields?fvj({mapValue:d}):null;return v&&v.spec&&typeof v.spec==='object'?v:null}
+ACT.edbmRev=async el=>{const [id,n]=String(el&&el.dataset.v||'').split('|'),x=item(id),E=root.EdbPrint;if(!x||!/^m[0-9a-f]{32}$/.test(id)||!/^\d{1,4}$/.test(n))return;if(!E||!E.fromSpec){toast('מסך ההדפסה לא זמין');return}
+ if(el)el.disabled=true;toast('טוען את הגרסה…');
+ try{const v=await revGet(id,n);if(!v)throw new Error('הגרסה לא נמצאה');const files=[];
+  for(const m of Array.isArray(v.spec.imgs)?v.spec.imgs:[]){const p=m&&String(m.p||'');if(!/^(f[0-3]|x[0-9]{1,2})$/.test(p)){files.push(null);continue}
+   const f0=p[0]==='f'?x.files.find(f=>f.path===xPath(id,p)):null;files.push(await fget({path:xPath(id,p),type:f0?f0.type:'image/jpeg'}).catch(()=>null))}
+  closeDlg();if(!onEdb())go('edb');await E.fromSpec({name:(x.subj||'טיוטה מהמייל').slice(0,60),mid:id,spec:v.spec,files})}
+ catch(e){if(el)el.disabled=false;toast(e&&e.message||'הגרסה לא נטענה')}};
+// מנהל: רשימת הגרסאות, "חזרה לגרסה ושליחה" (גרסה חדשה – היומן לא נמחק)
+const SRC={draft:'טיוטה של המערכת',send:'נשלח מהאפליקציה',fix:'תיקון אוטומטי',back:'חזרה לגרסה'};
+ACT.edbmVers=async el=>{const id=el&&el.dataset.v,x=item(id);if(!x||!mgr())return;dlg('<h3>גרסאות</h3><p class="note">טוען…</p>');
+ try{const r=await fsx('/edbm/'+id+'/rev?pageSize=40&mask.fieldPaths=by&mask.fieldPaths=at&mask.fieldPaths=src');const L=((r&&r.documents)||[]).map(d=>Object.assign({n:+idOf(d)},fvj({mapValue:d}))).filter(v=>v.n>0).sort((a,b)=>b.n-a.n);
+  dlg(`<h3>גרסאות</h3><div style="max-height:60vh;overflow:auto">${L.map(v=>`<div class="card" style="margin-bottom:6px"><b>גרסה ${v.n}${v.n===x.pv.rv?' (נשלחה אחרונה)':''}</b> <span class="note">· ${esc(SRC[v.src]||'')} · ${esc(ago(+v.at||0))}</span><div style="display:flex;gap:8px;margin-top:6px"><button class="btn g s" data-a="edbmRev" data-v="${esc(id)}|${v.n}" style="min-height:44px">פתח</button>${v.n!==x.pv.rv?`<button class="btn s" data-a="edbmBack" data-v="${esc(id)}|${v.n}" style="min-height:44px">חזרה לגרסה ושליחה</button>`:''}</div></div>`).join('')||'<p class="note">אין גרסאות</p>'}</div><button class="btn g w" data-a="edbmList" style="margin-top:8px">חזרה</button>`)}
+ catch(e){dlg('<h3>גרסאות</h3><p class="note">הרשימה לא נטענה.</p><button class="btn g w" data-a="edbmList">חזרה</button>')}};
+ACT.edbmBack=el=>{const [id,n]=String(el&&el.dataset.v||'').split('|');if(!mgr()||!item(id))return;
+ dlg(`<h3>לחזור לגרסה ${esc(n)} ולשלוח?</h3><p>הגרסה תצויר מחדש ותישלח ללקוח כגרסה חדשה. אחרי "מאשר/ת" – היא זו שתודפס.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbmBack2" data-v="${esc(id)}|${esc(n)}">שליחה</button><button class="btn g w" data-a="edbmList">ביטול</button></div>`)};
+ACT.edbmBack2=async el=>{const [id,n]=String(el&&el.dataset.v||'').split('|');if(el)el.disabled=true;toast('מכין ושולח…');
+ try{await fnCall('secEdbmPv',{op:'back',mid:id,rv:+n});toast('נשלח ללקוח')}catch(e){toast('לא נשלח: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}list()};
 // "פתח להדפסה": הקובץ יורד ונפתח במסך ההדפסה כפרויקט חדש (תמונה – צעד 2; PDF – בחירת עמוד)
 ACT.edbmOpen=async el=>{const [id,i]=String(el&&el.dataset.v||'').split('|'),x=M.L.find(y=>y.id===id),f=x&&x.files[+i];if(!f)return;const E=root.EdbPrint;if(!E||!E.fromBlob){toast('מסך ההדפסה לא זמין');return}
  if(el)el.disabled=true;toast('טוען את הקובץ…');let b;
@@ -123,17 +174,17 @@ ACT.edbmDraft=async el=>{const x=M.L.find(y=>y.id===(el&&el.dataset.v)),E=root.E
  catch(e){if(el)el.disabled=false;toast(e&&e.message||'ההורדה נכשלה');return}
  closeDlg();if(!onEdb())go('edb');await E.fromPlan({name:(x.subj||'טיוטה מהמייל').slice(0,60),mid:x.id,files,items:x.plan.items})};
 // "טופל" – באישור. מכל מכשיר (טלפון, מחשב, מנהל)
-ACT.edbmDone=el=>{const x=M.L.find(y=>y.id===(el&&el.dataset.v));if(!x)return;
+ACT.edbmDone=el=>{const x=item(el&&el.dataset.v);if(!x)return;
  dlg(`<h3>לסמן "טופל"?</h3><p>הקובץ מ-<b dir="ltr">${esc(x.from||'')}</b>${x.subj?' ("'+esc(x.subj)+'")':''} יסומן כטופל: ${x.files.length>1?'הקבצים יימחקו':'הקובץ יימחק'} מהענן ו${x.files.length>1?'ייעלמו':'ייעלם'} מכל הטלפונים והמחשבים בעסק. אי אפשר לבטל.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbmDone2" data-v="${esc(x.id)}">✓ טופל</button><button class="btn g w" data-a="edbmList">ביטול</button></div>`)};
-ACT.edbmDone2=async el=>{const id=el&&el.dataset.v,x=M.L.find(y=>y.id===id);if(!x||!/^[A-Za-z0-9_-]{8,40}$/.test(id))return;if(el)el.disabled=true;
+ACT.edbmDone2=async el=>{const id=el&&el.dataset.v,x=item(id);if(!x||!/^[A-Za-z0-9_-]{8,40}$/.test(id))return;if(el)el.disabled=true;
  try{await fsx('/edbm/'+id+'?updateMask.fieldPaths=st&updateMask.fieldPaths=doneBy&updateMask.fieldPaths=doneAt&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:fld({st:'done',doneBy:SY.uid,doneAt:Date.now()})})})}
  catch(e){if(el)el.disabled=false;
-  if(e&&(e.code===403||e.code===404)){try{await load()}catch(e2){}if(!M.L.some(y=>y.id===id)){toast('כבר סומן "טופל" במכשיר אחר');paint();return}}
+  if(e&&(e.code===403||e.code===404)){try{await load()}catch(e2){}if(!item(id)){toast('כבר סומן "טופל" במכשיר אחר');paint();return}}
   toast(e&&e.offline?'אין חיבור לאינטרנט – לא סומן':e&&e.code===403?'אין הרשאה לסמן':'הסימון נכשל');return}
  // הקבצים נמחקים מיד (החוקים מתירים אחרי "טופל"); מה שלא נמחק כאן – השרת מוחק (כל 15 דקות)
  try{const t=await tok();await Promise.all(x.files.map(f=>fetch(STB()+'/'+encodeURIComponent(f.path),{method:'DELETE',headers:{Authorization:'Firebase '+t}}).catch(()=>null)))}catch(e){}
  x.files.forEach(f=>{const u=M.th.get(f.path);if(u){try{URL.revokeObjectURL(u)}catch(e){}M.th.delete(f.path)}M.bl.delete(f.path)});
- M.L=M.L.filter(y=>y.id!==id);bdg();ov();toast('סומן "טופל" – הקבצים נמחקו מהענן');paint()};
+ M.L=M.L.filter(y=>y.id!==id);M.A=M.A.filter(y=>y.id!==id);bdg();ov();toast('סומן "טופל" – הקבצים נמחקו מהענן');paint()};
 
 /* ---------- תחנת ההדפסה: חלון בולט מעל כל מסך, עד "סגירה" (סגירה ≠ טופל) ---------- */
 const seenK=()=>'lp-edbm-seen|'+String(SY&&SY.bizId||'');
@@ -165,6 +216,6 @@ setTimeout(tick,9000);
 try{document.addEventListener('visibilitychange',()=>{if(!document.hidden){clearTimeout(TT);TT=setTimeout(tick,1500)}})}catch(e){}
 
 // 30.11 סבב 2: הפריט (אם עוד פתוח) – למסך ההדפסה ("שלח ללקוחה לאישור")
-const item=id=>M.L.find(x=>x.id===id)||null;
+const item=id=>M.L.find(x=>x.id===id)||M.A.find(x=>x.id===id)||null;
 root.EdbMail={ok,n,load,list,tileBdg,srcBtn,bdg,ov,M,norm,okPath,item,paint};
 })(typeof window!=='undefined'?window:globalThis);

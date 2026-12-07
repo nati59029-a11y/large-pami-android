@@ -216,6 +216,10 @@ describe('חוסרים – שלב 2: matchInv', () => {
     assert.deepEqual(M([I('a', 'חלב 3%', { t: T + 5 })], INV(L1)), []);
     assert.deepEqual(M([I('a/../x', 'חלב 3%')], INV(L1)), []);
   });
+  it('ln: שמות שורות החשבונית (לא קודי המספרים "3|%")', () => {
+    const r = J(C.matchInv([I('a', 'חלב 3%', { q: 10 })], INV([{ n: 'חלב 3% ליטר', qty: 4 }, { n: 'חלב 3% קרטון', qty: 5 }]), PM));
+    assert.deepEqual(r[0].ln, ['חלב 3% ליטר', 'חלב 3% קרטון']);
+  });
   it('קלט פגום – רשימה ריקה, בלי חריגה', () => {
     assert.deepEqual(M([I('a', 'חלב 3%')], INV(L1, { id: 'bad/id' })), []);
     assert.deepEqual(M([I('a', 'חלב 3%')], INV(null)), []);

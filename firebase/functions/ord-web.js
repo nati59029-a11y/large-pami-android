@@ -145,12 +145,12 @@ function cleanSend(x) {
   return { cart: [...seen].map(([id, q]) => ({ id, q })), name, phone: x.phone, ship: x.ship, addr: x.ship === 'ship' ? addr : '', note };
 }
 
-async function notifyStaff(db, bizId, r, name) {
+async function notifyStaff(db, bizId, r, name, title) {
   try {
     const [st, ad] = await Promise.all([db.collection('staff').where('active', '==', true).limit(300).get(), db.collection('admins').limit(100).get()]);
     const to = st.docs.filter((d) => hasPerm({ role: d.get('role') === 'manager' ? 'manager' : 'employee', staff: d }, 'ord')).map((d) => d.id).concat(ad.docs.map((d) => d.id));
     const DR = require('./daily-rep')._core;
-    return await DR.pushTo(db, to, { k: 'ox', id: r.id, title: 'הזמנה חדשה מהקישור', body: '#' + r.no + ' · ' + name + ' · ₪' + (r.gross != null ? r.gross : r.total) }, {}, bizId);
+    return await DR.pushTo(db, to, { k: 'ox', id: r.id, title: title || 'הזמנה חדשה מהקישור', body: '#' + r.no + ' · ' + name + ' · ₪' + (r.gross != null ? r.gross : r.total) }, {}, bizId);
   } catch (e) { logger.warn('ordWeb: push failed', { bizId, name: e && e.name }); return 0; }
 }
 
@@ -319,4 +319,4 @@ exports.ordWeb = onRequest({ region: LEGACY_REGION, maxInstances: 5, timeoutSeco
     if (!res.headersSent) res.status(500).json({ error: 'שגיאה. נסו שוב.' });
   }
 });
-Object.defineProperty(exports, '_core', { enumerable: false, value: { handle, catalog, cleanSend, pageUrl, hits, SRC, SEND_LIM } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { handle, catalog, cleanSend, pageUrl, notifyStaff, hits, SRC, SEND_LIM } });
