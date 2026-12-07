@@ -149,7 +149,8 @@ function keyColor(data,r,g,b,tol){const T=clamp(+tol||0,0,100)/100*441.6729,lo=T
  for(let i=0;i<data.length;i+=4){const a=data[i]-r,c=data[i+1]-g,e=data[i+2]-b,d=Math.sqrt(a*a+c*c+e*e);if(d<=lo)data[i+3]=0;else if(d<T)data[i+3]=Math.round(data[i+3]*(d-lo)/(T-lo))}return data}
 const TXMAX=12; // 7.12.2026: עד 12 שורות כיתוב (היה 8)
 const nm=(v,a,b,df)=>{v=+v;return isFinite(v)?clamp(v,a,b):df},hx=(v,df)=>hexRgb(v)?String(v).toLowerCase():df;
-function normT(t){t=t||{};return{s:String(t.s==null?'':t.s).slice(0,60),f:String(t.f||'Rubik').slice(0,40),b:!!t.b,sz:nm(t.sz,1,200,10),col:hx(t.col,'#ffffff'),ol:hx(t.ol,'#000000'),ow:nm(t.ow,0,20,3),sh:!!t.sh,x:nm(t.x,-0.5,1.5,0.5),y:nm(t.y,-0.5,1.5,0.5),arc:t.arc==='top'||t.arc==='bot'?t.arc:'',rs:rsNorm(t.rs,String(t.s==null?'':t.s).slice(0,60).length)}}
+function normT(t){t=t||{};return{s:String(t.s==null?'':t.s).slice(0,60),f:String(t.f||'Rubik').slice(0,40),b:!!t.b,sz:nm(t.sz,1,200,10),col:hx(t.col,'#ffffff'),ol:hx(t.ol,'#000000'),ow:nm(t.ow,0,20,3),sh:!!t.sh,x:nm(t.x,-0.5,1.5,0.5),y:nm(t.y,-0.5,1.5,0.5),arc:t.arc==='top'||t.arc==='bot'?t.arc:'',...rsOf(t)}}
+const rsOf=t=>{const rs=rsNorm(t.rs,String(t.s==null?'':t.s).slice(0,60).length);return rs.length?{rs}:{}}; // בלי צבעי חלקים – בלי השדה (כמו קודם)
 // 7.12.2026: צבע לחלק מהטקסט – rs: [{a,b,c}] (מאינדקס a עד b, לא כולל, בצבע c). חופפים – האחרון גובר
 function rsNorm(rs,n){return(Array.isArray(rs)?rs:[]).slice(0,40).map(r=>r&&{a:Math.floor(nm(r.a,0,n,0)),b:Math.floor(nm(r.b,0,n,0)),c:hx(r.c,'')}).filter(r=>r&&r.c&&r.a<r.b)}
 // עיצוב משבצת (נקרא מהמכשיר): ערכים בטווח, שדות חסרים – ברירת מחדל. im = אינדקס תמונה פרטית של המשבצת (אין = התמונה הכללית); kc/kt = צבע להסרה ורגישות
@@ -255,7 +256,7 @@ function mxLay(mx,p,sel){const P=mx&&Array.isArray(mx.pages)?mx.pages:[],pi=clam
  return{k:'mx',p:pi,np:P.length,N:P.reduce((a,q)=>a+q.slots.length,0),j0,n:slots.length,slots,shape:s.sh,w:s.w,h:s.h}}
 // 7.12.2026: כמות עותקים (1–10, בקשת בעל העסק). cpN – מספר תקין; rep – הרשימה חוזרת n פעמים (אותם אובייקטים – ב-PDF בלי שכפול תמונות)
 const CPMAX=10,cpN=v=>Math.max(1,Math.min(CPMAX,Math.floor(+v)||1)),rep=(a,n)=>{const o=[];for(let i=0;i<cpN(n);i++)o.push(...a);return o};
-const API={TXMAX,rsNorm,normT,cpN,rep,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
+const API={TXMAX,rsNorm,normT,CPMAX,cpN,rep,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
 root.EdbCore=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined')return;
