@@ -817,9 +817,9 @@ setTimeout(()=>{try{for(let i=0;i<localStorage.length;i++){const k=localStorage.
    מייל חדש מתיבת העסק (op 'mail') והעבודה מקושרת לפריט החדש (S.src), כך שאישור הלקוח מדפיס באותה זרימה. אימות הכתובת – כאן (normTo, כמו בשרת) וגם בשרת.
    זיכרון לקוח (edbc/{sha256('edbc|'+כתובת) – 40 תווים}, רק השרת כותב): לקוח "לבד" – שליחה בלי חלון האישור; אחרת – חלון אישור עם הכתובת, ואחרי שליחה
    ללקוח שעוד לא נשאל – "לשלוח ללקוח הזה לבד בפעם הבאה?" (op 'auto'). מנהל – "בטל שליחה לבד". */
-const TO_L=/^[a-z0-9_%+-]+(?:\.[a-z0-9_%+-]+)*$/,TO_D=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/,TO_T=/^(?:[a-z]{2,24}|xn--[a-z0-9-]{1,59})$/;
+const TO_L=/^[a-z0-9_%+-]+(?:\.[a-z0-9_%+-]+)*$/,TO_D=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/,TO_T=/^[a-z]{2,24}$/;
 function normTo(v){if(typeof v!=='string'||v.length>294||/[^\x20-\x7e]/.test(v))return'';const s=v.trim().toLowerCase();if(!s||s.length>254)return'';const a=s.split('@');if(a.length!==2)return'';
- const l=a[0],d=a[1];if(!l||l.length>64||!TO_L.test(l)||!d||d.length>253)return'';const L=d.split('.');return L.length>=2&&L.every(x=>TO_D.test(x))&&TO_T.test(L[L.length-1])?s:''}
+ const l=a[0],d=a[1];if(!l||l.length>64||!TO_L.test(l)||!d||d.length>253||d.lastIndexOf('.')>190)return'';const L=d.split('.');return L.length>=2&&L.every(x=>TO_D.test(x))&&TO_T.test(L[L.length-1])?s:''}
 const PV={pid:'',to:null,c:new Map(),tt:0,ask:''}; // הכתובת שהוקלדה לעבודה הנוכחית (null – ברירת המחדל); מצב "לבד" לכל כתובת (מטמון של 2 דקות)
 const pvTo=()=>{if(PV.pid!==S.pid){PV.pid=S.pid;PV.to=null}if(PV.to!=null)return PV.to;const it=pvIt();return it&&it.from||''};
 async function cliKey(a){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('edbc|'+a));return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('').slice(0,40)}

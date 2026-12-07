@@ -231,7 +231,7 @@ const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const rid = () => Array.from(crypto.randomBytes(20), (b) => ABC[b % 62]).join('');
 const WA = () => require('./secretary-wa')._core;
 const TK = require('./lib/tk-time');
-const USER_HOUR = 20, AUTO_MIN = 15 * 60000; // שלב ב: שליחות ללקוח לכל משתמש בשעה; חלון לתשובה "לבד בפעם הבאה?" אחרי השליחה
+const USER_HOUR = 20, USER_DAY = 30, USER_NEW_DAY = 10, AUTO_MIN = 15 * 60000; // תיקון בודק: גם מכסה יומית למשתמש, וקטנה יותר לכתובות חדשות (בלי רשומת edbc) // שלב ב: שליחות ללקוח לכל משתמש בשעה; חלון לתשובה "לבד בפעם הבאה?" אחרי השליחה
 const pvAlbs = (pv) => (pv && typeof pv === 'object' ? [].concat(Array.isArray(pv.alb) ? pv.alb : [], Array.isArray(pv.old) ? pv.old : []) : []).filter((v) => typeof v === 'string' && ALB_RE.test(v));
 const albPath = (id, f) => ((T.scope() || {}).prefix || '') + 'edb_album/' + id + '/' + f;
 async function albDel(db, bucket, ids) {
@@ -442,19 +442,22 @@ async function cliSent(db, a, by, now) {
   });
 }
 const askAuto = (c, a) => !!c && c.auto !== true && c.dec !== true && !EM.botAddr(a); // לשאול "לבד בפעם הבאה?" – רק עד שהתקבלה תשובה
-// הגבלת קצב לכל משתמש (שליחה ללקוח מהאפליקציה): עד USER_HOUR בשעה. sec_cfg/edbc_use { u: { <uid>: { h (מספר השעה), n } } } – שרת בלבד
-async function userTake(db, uid, now) {
-  const ref = db.doc('sec_cfg/edbc_use'), h = Math.floor(now / 3600e3);
+// הגבלת קצב לכל משתמש (שליחה ללקוח מהאפליקציה): עד USER_HOUR בשעה ו-USER_DAY ביום; לכתובת בלי רשומת edbc (fresh) – עד USER_NEW_DAY ביום.
+// sec_cfg/edbc_use { u: { <uid>: { h (מספר השעה), n, d (יום), dn, nn (חדשות) } } } – שרת בלבד. מחזיר '' (מותר) או 'rate' / 'day' / 'new'
+async function userTake(db, uid, now, fresh) {
+  const ref = db.doc('sec_cfg/edbc_use'), h = Math.floor(now / 3600e3), d = C.dayKey(now);
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref), u0 = s.exists && s.get('u') && typeof s.get('u') === 'object' ? s.get('u') : {}, u = {};
-    for (const [k, v] of Object.entries(u0)) if (v && v.h === h) u[k] = v; // רק השעה הנוכחית – המסמך לא גדל
-    const n = u[uid] ? Number(u[uid].n) || 0 : 0;
-    if (n >= USER_HOUR) return false;
-    u[uid] = { h, n: n + 1 };
+    for (const [k, v] of Object.entries(u0)) if (v && v.d === d) u[k] = v; // רק היום – המסמך לא גדל
+    const x = u[uid] || {}, n = x.h === h ? Number(x.n) || 0 : 0, dn = Number(x.dn) || 0, nn = Number(x.nn) || 0;
+    const no = n >= USER_HOUR ? 'rate' : dn >= USER_DAY ? 'day' : fresh && nn >= USER_NEW_DAY ? 'new' : '';
+    if (no) return no;
+    u[uid] = { h, n: n + 1, d, dn: dn + 1, nn: nn + (fresh ? 1 : 0) };
     tx.set(ref, { u });
-    return true;
+    return '';
   });
 }
+const rateErr = (r) => new HttpsError('resource-exhausted', PV_ERR[r] || PV_ERR.rate, { reason: r });
 // התראה על טיוטה לבדיקה: מנהלים – הערה של המזכירה (notifyMgrs, כמו שאר ההתראות כאן); עובדים פעילים עם הרשאת edb – התראת טלפון (כמו hs-push). בשבת / חג – רק ההערה
 async function fcmSend(tokens, msg, tag) {
   const { getMessaging } = require('firebase-admin/messaging');
@@ -580,7 +583,7 @@ async function pvAns(db, mref, d, x, t, same, o) {
   if (wy0) {
     await mref.update({ 'pv.oth': { why: wy0, txt: txt || '', at: now } });
     await db.collection('sec_log').doc().set(elog('edbmAns', { tgt: mref.id, note: wy0 }));
-    if (wy0 === 'from') await note(db, mref.id, String(x.gid || now), 'הגיעה תשובה לטיוטת הדף האכיל, אבל לא מהכתובת המקורית (או שהמייל לא מאומת). הדף לא הודפס: "' + (txt || '').slice(0, 200) + '".', now);
+    if (wy0 === 'from') await note(db, mref.id, String(x.gid || now), 'הגיעה תשובה לטיוטת הדף האכיל' + (d.src === 'app' ? ' (כתובת שהוקלדה ע"י הצוות)' : '') + ', אבל לא מהכתובת המקורית (או שהמייל לא מאומת). הדף לא הודפס: "' + (txt || '').slice(0, 200) + '".', now);
     return wy0;
   }
   const v = t.long ? 'chg' : EM.okReply(t.full, x.name || '');
@@ -600,16 +603,16 @@ async function pvAns(db, mref, d, x, t, same, o) {
       const as = await tx.getAll(...alb.map((a) => db.doc('edba/' + a)));
       if (!as.every((a) => a.exists && a.get('st') === 'ok')) return null;
       const ids = alb.map(() => rid());
-      alb.forEach((a, i) => tx.create(db.doc('edbq/' + ids[i]), { by: typeof p.by === 'string' && p.by ? p.by : 'auto', at: now, st: 'new', n: 1, alb: a, msg: 'הלקוחה אישרה במייל' }));
+      alb.forEach((a, i) => tx.create(db.doc('edbq/' + ids[i]), { by: typeof p.by === 'string' && p.by ? p.by : 'auto', at: now, st: 'new', n: 1, alb: a, msg: d.src === 'app' ? 'אושר במייל – כתובת שהוקלדה ע"י הצוות' : 'הלקוחה אישרה במייל' }));
       tx.update(mref, { 'pv.st': 'printed', 'pv.jobs': ids, 'pv.ans': txt, 'pv.ansAt': now, 'pv.why': FieldValue.delete() });
       return ids;
     });
-    if (jobs) { await db.collection('sec_log').doc().set(elog('edbmPrint', { tgt: mref.id, note: String(jobs.length) })); return 'printed'; }
+    if (jobs) { await db.collection('sec_log').doc().set(elog('edbmPrint', { tgt: mref.id, note: String(jobs.length) + (d.src === 'app' ? ':app' : '') })); return 'printed'; }
     wy = 'state';
   }
   await mref.update({ 'pv.st': pv.st === 'stale' || wy === 'stale' ? 'stale' : 'chg', 'pv.ans': txt || '(תשובה ריקה)', 'pv.ansAt': now, 'pv.why': wy });
   await db.collection('sec_log').doc().set(elog('edbmAns', { tgt: mref.id, note: wy }));
-  await note(db, mref.id, String(x.gid || now), 'הלקוחה ענתה על טיוטת הדף האכיל, והדף לא הודפס (' + (PV_WHY[wy] || wy) + '): "' + (txt || '').slice(0, 200) + '". פתחו את "דף אכיל מהמייל".', now);
+  await note(db, mref.id, String(x.gid || now), 'הלקוחה ענתה על טיוטת הדף האכיל' + (d.src === 'app' ? ' (כתובת שהוקלדה ע"י הצוות)' : '') + ', והדף לא הודפס (' + (PV_WHY[wy] || wy) + '): "' + (txt || '').slice(0, 200) + '". פתחו את "דף אכיל מהמייל".', now);
   return 'chg';
 }
 async function replyIn(id, o) {
@@ -651,7 +654,7 @@ async function replyIn(id, o) {
 //   op 'auto' { to, on } – on true: "לשלוח לבד בפעם הבאה" (רק מי ששלח ללקוח הזה ב-15 הדקות האחרונות, וכתובת של אדם); on false: מנהל – תמיד (ביטול "לבד");
 //   עובד – רק תשובה "לא" לשאלה (אותם תנאים, והלקוח לא "לבד"). send / mail: הגבלת קצב לכל משתמש (USER_HOUR בשעה) + מכסת היוצאים היומית של העסק.
 //   send / mail מחזירים גם auto (הלקוח "לבד") ו-ask (לשאול "לבד בפעם הבאה?")
-const PV_ERR = { stop: '"עצור הכל" פעיל – לא נשלח', box: 'תיבת המייל של העסק לא מחוברת', to: 'אין כתובת של הלקוחה במייל המקורי', out: 'הגעתם למכסת המיילים היוצאים להיום', gmail: 'השליחה נכשלה (Gmail). נסו שוב.', render: 'הכנת התצוגה נכשלה', 'bad-alb': 'דפי הטיוטה לא נמצאו', busy: 'הטיוטה כבר נשלחה או נשלחת עכשיו', rate: 'יותר מדי שליחות בשעה האחרונה. נסו שוב מאוחר יותר.' };
+const PV_ERR = { stop: '"עצור הכל" פעיל – לא נשלח', box: 'תיבת המייל של העסק לא מחוברת', to: 'אין כתובת של הלקוחה במייל המקורי', out: 'הגעתם למכסת המיילים היוצאים להיום', gmail: 'השליחה נכשלה (Gmail). נסו שוב.', render: 'הכנת התצוגה נכשלה', 'bad-alb': 'דפי הטיוטה לא נמצאו', busy: 'הטיוטה כבר נשלחה או נשלחת עכשיו', rate: 'יותר מדי שליחות בשעה האחרונה. נסו שוב מאוחר יותר.', day: 'הגעת למכסת השליחות ללקוחות להיום.', new: 'הגעת למכסת השליחות לכתובות חדשות להיום.' };
 async function pvOp(request) {
   const input = R.inputObject(request);
   const who = await R.requireStaff(request, { feature: 'secretary' });
@@ -683,7 +686,8 @@ async function pvOp(request) {
   if (!as.every((a) => a.exists && a.get('st') === 'ok' && a.get('by') === who.uid && Number(a.get('at')) > now - 3600e3)) throw new HttpsError('failed-precondition', PV_ERR['bad-alb'], { reason: 'bad-alb' });
   const pv0 = s.get('pv') || {}; // לחיצה כפולה (אותם דפים) – מייל אחד
   if (pv0.st === 'sent' && Array.isArray(pv0.alb) && pv0.alb.length === alb.length && pv0.alb.every((a, i) => a === alb[i])) return { ok: true, n: pv0.n || 1, already: true };
-  if (!(await userTake(db, who.uid, now))) throw new HttpsError('resource-exhausted', PV_ERR.rate, { reason: 'rate' });
+  const fq = await userTake(db, who.uid, now, !(await cliGet(db, s.get('from') || '')));
+  if (fq) throw rateErr(fq);
   const bkt = testBkt(), make = albJpg(bucketOf(bkt), alb);
   const r = await pvGo(db, mref, { auto: false, by: who.uid, now, bucket: bkt, make, h: /^[0-9]{1,12}$/.test(String(input.h || '')) ? String(input.h) : null });
   if (r !== 'sent') throw new HttpsError(r === 'busy' ? 'failed-precondition' : 'unavailable', PV_ERR[r] || 'השליחה נכשלה', { reason: r });
@@ -713,15 +717,16 @@ const badTo = () => new HttpsError('invalid-argument', 'כתובת המייל ל
 // השליחה נכשלה – הפריט והדפים נמחקים. הכתובת – רק מה שהעובד הקליד (לא מ-Reply-To ולא מתוך מלל של מייל)
 async function mailOp(input, who) {
   const to = typeof input.to === 'string' ? EM.normTo(input.to) : '';
-  if (!to) throw badTo();
+  if (!to || G.addrOf(to) !== to) throw badTo(); // גם מול addrOf של mime – כתובת שתיפסל שם לא לוקחת מכסה
   const db = T.tdb(), now = Date.now(), alb = Array.isArray(input.alb) ? input.alb : [];
   await albMine(db, alb, who.uid, now);
-  const nm = EM.cleanSubj(typeof input.nm === 'string' ? input.nm : '').slice(0, 60) || 'דף אכיל', h = /^[0-9]{1,12}$/.test(String(input.h || '')) ? String(input.h) : null;
+  const h = /^[0-9]{1,12}$/.test(String(input.h || '')) ? String(input.h) : null;
   const mid = 'm' + crypto.createHash('sha256').update(who.uid + '|' + alb.join(','), 'utf8').digest('hex').slice(0, 32), mref = db.doc('edbm/' + mid);
   const ex = await mref.get();
   if (ex.exists) return { ok: true, n: 1, mid, already: true };
-  if (!(await userTake(db, who.uid, now))) throw new HttpsError('resource-exhausted', PV_ERR.rate, { reason: 'rate' });
-  const subj = 'דף אכיל – ' + nm;
+  const fq = await userTake(db, who.uid, now, !(await cliGet(db, to)));
+  if (fq) throw rateErr(fq);
+  const subj = 'דף אכיל – תצוגה לאישור'; // תיקון בודק: שם העבודה (nm) לא נכנס לנושא – בלי קישורים / דומיינים שהוקלדו
   try {
     await mref.create({ from: to, subj, txt: '', at: now, files: [], st: 'new', ua: false, ai: 'ok', gone: false, thr: '', gm: '', box: '', src: 'app', by: who.uid,
       plan: { v: 1, st: 'none', items: [], miss: [], at: now }, pv: { st: 'sending', at: now, by: who.uid } });
@@ -821,4 +826,4 @@ exports.secEdbmWork = onDocumentCreated({ document: 'sec_edbq/{qid}', region: NE
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: { offer, enqueue, work, workIn, clean, classify, shrink, dayTake, midOf, KEEP_DAYS, DAY_MAX, RATE, PATH_RE,
   thrOf, replyQ, replyIn, refOk, BOT_HW, askSend, autoPv, pvGo, pvOp, pvCall, page, tile, odims, rid, ALB_RE, txNorm, txOf, txLayer, canvas, txFonts,
-  cliGet, cliSent, cliAuto, askAuto, userTake, draftSave, draftNote, newSend, USER_HOUR, AUTO_MIN } });
+  cliGet, cliSent, cliAuto, askAuto, userTake, draftSave, draftNote, newSend, USER_HOUR, USER_DAY, USER_NEW_DAY, AUTO_MIN } });

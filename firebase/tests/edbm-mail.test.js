@@ -562,13 +562,15 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
     assert.doesNotMatch(S[0].raw, /^Bcc:/m); assert.match(S[0].body, /מערכת AI/); assert.match(S[0].body, /אני רוצה נציג אנושי/);
     const [m] = await edbmA();
     assert.equal(m.id, r1.r.mid); assert.equal(m.src, 'app'); assert.equal(m.from, 'dana@cust.example'); assert.deepEqual(m.files, []); assert.equal(m.by, E1); assert.ok(m.thr);
-    assert.equal(m.pv.st, 'sent'); assert.equal(m.pv.h, '77'); assert.match(m.pv.mid, /^<edbm\./); assert.doesNotMatch(m.subj, /[\r\n]/);
+    assert.equal(m.pv.st, 'sent'); assert.equal(m.pv.h, '77'); assert.match(m.pv.mid, /^<edbm\./); assert.doesNotMatch(m.subj, /[\r\n]/); assert.equal(m.subj, 'דף אכיל – תצוגה לאישור', 'nm לא בנושא'); assert.doesNotMatch(S[0].raw, /x@y\.z/);
     assert.equal((await cliA('dana@cust.example')).lastBy, E1);
     // הלקוחה מאשרת בשרשור → הדפסה
     const y = await reply({ thr: m.thr, subj: m.subj }, { text: 'מאשרת, תודה' });
     assert.equal(y.edb, 'rq', JSON.stringify(y));
     assert.equal((await rwork(y.id)).edb, 'r-printed');
     assert.deepEqual((await jobsA()).map((j) => j.alb), ['albMAILMAILMAILMAIL1']);
+    assert.equal((await jobsA())[0].msg, 'אושר במייל – כתובת שהוקלדה ע"י הצוות');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'edbmPrint' && /:app$/.test(l.note)));
     // שליחה מחדש לאותו פריט (send) – באותו שרשור
     await seed(); GO.state.sent.length = 0;
     await mkAlb('albMAILMAILMAILMAIL2');
@@ -581,7 +583,7 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
 
   it('שלב ב: הגבלות – קצב לכל משתמש (20 בשעה), מכסת היוצאים היומית, "עצור הכל", תיבה לא מחוברת; כתובת מערכת – אף פעם לא "לבד"; השליחה נכשלה – הפריט והדפים נמחקים', async () => {
     await mkAlb('albLIMLIMLIMLIMLIM01');
-    await put(`b/${A}/sec_cfg/edbc_use`, { u: { [E1]: { h: Math.floor(Date.now() / 3600e3), n: EMC.USER_HOUR } } });
+    await put(`b/${A}/sec_cfg/edbc_use`, { u: { [E1]: { h: Math.floor(Date.now() / 3600e3), n: EMC.USER_HOUR, d: require('../functions/secretary.js')._core.dayKey(Date.now()), dn: 1, nn: 0 } } });
     assert.equal((await pv({ op: 'mail', to: 'dana@cust.example', alb: ['albLIMLIMLIMLIMLIM01'] })).reason, 'rate');
     assert.ok((await pv({ op: 'mail', to: 'dana@cust.example', alb: ['albLIMLIMLIMLIMLIM01'] }, M1)).reason !== 'rate', 'משתמש אחר – לא מוגבל');
     // "עצור הכל" – לא נשלח, והפריט והדפים נמחקים

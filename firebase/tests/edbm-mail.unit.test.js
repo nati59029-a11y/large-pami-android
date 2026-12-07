@@ -333,7 +333,8 @@ describe('דף אכיל מהמייל, סבב 2 – תיקוני הבודק (סב
 describe('שלב ב (7.12.2026) – כתובת הלקוח, זיכרון לקוח, שורת AI, מילוי הגלישה', () => {
   it('normTo: כתובת אחת תקינה בלבד (אותיות קטנות, בלי רווחים בקצוות); הזרקת כותרות / כמה כתובות / שם תצוגה / ארוכה / לא ASCII – ""', () => {
     assert.equal(E.normTo('  Dana.Cohen+cake@Cust-1.Example.co.il '), 'dana.cohen+cake@cust-1.example.co.il');
-    assert.equal(E.normTo('a_b%c-d@xn--4dbrk0ce.xn--4dbrk0ce'), 'a_b%c-d@xn--4dbrk0ce.xn--4dbrk0ce');
+    assert.equal(E.normTo('a_b%c-d@xn--4dbrk0ce.example'), 'a_b%c-d@xn--4dbrk0ce.example');
+    assert.equal(E.normTo('a@b.xn--4dbrk0ce'), '', 'תיקון בודק: סיומת xn-- נפסלת (כמו G.addrOf)');
     for (const t of ['', ' ', 'dana', 'dana@', '@x.example', 'dana@x', 'a@b.c', 'a@b.1com', 'dana@x.example\nBcc: e@x.example', 'dana@x.example\r\n', 'dana@x.example,e@x.example', 'dana@x.example;e@x.example',
       'a@b@x.example', 'Dana <dana@x.example>', '"d"@x.example', 'da na@x.example', '.dana@x.example', 'dana.@x.example', 'da..na@x.example', 'dana@-x.example', 'dana@x-.example', 'dana@x..example',
       'dana@x.example.', 'a'.repeat(65) + '@x.example', 'a@' + 'b'.repeat(63) + '.' + 'c'.repeat(63) + '.' + 'd'.repeat(63) + '.' + 'e'.repeat(63) + '.example', 'דנה@x.example', 'dana@דוגמה.example',
@@ -397,5 +398,30 @@ describe('שלב ב (7.12.2026) – כתובת הלקוח, זיכרון לקוח
     for (let i = 0; i < 400; i++) L.push(Array.from({ length: 3 + Math.floor(rnd() * 20) }, () => CH[Math.floor(rnd() * CH.length)]).join('') + (i % 3 ? '@x.example' : ''));
     for (const t of L) assert.equal(F.normTo(t), E.normTo(t), JSON.stringify(t));
     for (const t of ['dana@x.example', 'a.b+c@sub.x.example']) assert.equal(await F.cliKey(t), E.cliKey(t));
+  });
+  it('תיקון בודק: כל כתובת ש-normTo מקבל – עוברת גם את G.addrOf (mime), כולל דומיין ארוך וסיומות; אחרת לא נלקחת מכסה', () => {
+    const G = require('../functions/lib/sec-google.js');
+    const L = ['a@' + 'b'.repeat(63) + '.' + 'c'.repeat(63) + '.' + 'd'.repeat(62) + '.example', 'a@' + 'b'.repeat(63) + '.' + 'c'.repeat(63) + '.' + 'd'.repeat(60) + '.ex', 'a@b.xn--p1ai', 'a@x-y.example', 'a%b@x.co'];
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, CH = 'abz09.-_+%';
+    for (let i = 0; i < 2000; i++) L.push(Array.from({ length: 1 + Math.floor(rnd() * 12) }, () => CH[Math.floor(rnd() * CH.length)]).join('') + '@' + Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => Array.from({ length: 1 + Math.floor(rnd() * 70) }, () => CH[Math.floor(rnd() * 5)]).join('')).join('.') + ['.example', '.co', '.xn--p1ai', '.c', ''][i % 5]);
+    let ok = 0;
+    for (const t of L) { const n = E.normTo(t); if (n) { ok++; assert.equal(G.addrOf(n), n, t); } }
+    assert.ok(ok > 50, 'יש מספיק כתובות תקינות בדגימה: ' + ok);
+  });
+  it('תיקון בודק: userTake – 20 בשעה, 30 ביום למשתמש, 10 ביום לכתובות חדשות; משתמש אחר נפרד; יום חדש מתאפס', async () => {
+    const EMC = require('../functions/edb-mail.js')._core;
+    const store = {};
+    const db = { doc: (p) => ({ p }), runTransaction: async (fn) => fn({ get: async (r) => ({ exists: !!store[r.p], get: (k) => (store[r.p] || {})[k] }), set: (r, v) => { store[r.p] = JSON.parse(JSON.stringify(v)); } }) };
+    const H = 3600e3, t0 = Date.UTC(2026, 11, 7, 6, 0, 0);
+    assert.equal(EMC.USER_HOUR, 20); assert.equal(EMC.USER_DAY, 30); assert.equal(EMC.USER_NEW_DAY, 10);
+    for (let i = 0; i < 10; i++) assert.equal(await EMC.userTake(db, 'u1', t0, true), '', 'חדשה ' + i);
+    assert.equal(await EMC.userTake(db, 'u1', t0, true), 'new', 'כתובת חדשה 11');
+    for (let i = 0; i < 10; i++) assert.equal(await EMC.userTake(db, 'u1', t0, false), '');
+    assert.equal(await EMC.userTake(db, 'u1', t0, false), 'rate', 'שליחה 21 באותה שעה');
+    for (let i = 0; i < 10; i++) assert.equal(await EMC.userTake(db, 'u1', t0 + H, false), '');
+    assert.equal(await EMC.userTake(db, 'u1', t0 + H, false), 'day', 'שליחה 31 ביום');
+    assert.equal(await EMC.userTake(db, 'u2', t0 + H, true), '', 'משתמש אחר');
+    assert.equal(await EMC.userTake(db, 'u1', t0 + 24 * H, true), '', 'יום חדש');
+    assert.deepEqual(Object.keys(store['sec_cfg/edbc_use'].u), ['u1'], 'רק היום נשמר');
   });
 });

@@ -357,7 +357,7 @@ function parseAsk(text, nf) {
 const TO_MAX = 254;
 const LOCAL_RE = /^[a-z0-9_%+-]+(?:\.[a-z0-9_%+-]+)*$/;
 const LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const TLD_RE = /^(?:[a-z]{2,24}|xn--[a-z0-9-]{1,59})$/;
+const TLD_RE = /^[a-z]{2,24}$/; // תיקון בודק: בדיוק כמו G.addrOf (בלי xn--) – כתובת שעוברת כאן תמיד עוברת גם ב-mime
 function normTo(v) {
   if (typeof v !== 'string' || v.length > TO_MAX + 40 || /[^\x20-\x7e]/.test(v)) return ''; // שורה חדשה / תו בקרה / לא ASCII – בשום מקום, גם בקצוות
   const s = v.trim().toLowerCase();
@@ -365,7 +365,7 @@ function normTo(v) {
   const at = s.split('@');
   if (at.length !== 2) return '';
   const [lp, dom] = at;
-  if (!lp || lp.length > 64 || !LOCAL_RE.test(lp) || !dom || dom.length > 253) return '';
+  if (!lp || lp.length > 64 || !LOCAL_RE.test(lp) || !dom || dom.length > 253 || dom.lastIndexOf('.') > 190) return ''; // 190 – כמו G.addrOf
   const L = dom.split('.');
   if (L.length < 2 || !L.every((x) => LABEL_RE.test(x)) || !TLD_RE.test(L[L.length - 1])) return '';
   return s;
