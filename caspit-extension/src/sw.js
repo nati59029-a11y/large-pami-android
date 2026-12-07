@@ -1685,6 +1685,11 @@ const prmFormIn = (guard, o) => { const X = self.CxSel; if (!X.onPath(window, gu
 const prmListIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.promoList(document); };
 const prmTabsIn = (guard, o) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.promoTabList(document, o || {}); };
 const prmTabIn = (guard, sig, o) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.promoTabClick(document, sig, o || {}); };
+// 0.1.30: סוג המבצע (#promotionTypeId) – רשימה (פתיחה לקריאה), ובחירה אחת לפי מספר וטקסט – רק בטופס ההוספה (הכתובת חייבת להיות fh, בלי מזהה);
+// טבלאות / בורר פריטים בטופס (כותרות וכפתורים בלבד)
+const prmTypesIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.promoTypeList(document); };
+const prmTypeIn = (guard, fh, i, want) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; if (location.hash !== fh || !/\/new$/.test(fh)) return { found: false, where: 'hash' }; return X.promoTypePick(document, i, want); };
+const prmPickIn = (guard, o) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.promoPickers(document, o || {}); };
 // בקשות GET של הדף מאז הסימון (יומן הרשת של hook-main, רק במצב היכרות): נתיב בלבד, מקטע עם ספרה / {n} → {id}, בלי ערכי פרמטרים
 // 0.1.29 (תיקון בודק): סימן = היומן + המונה (netN); מה שנוסף אחרי הסימון – לפי המונה (היומן מוגבל ל-300 ומזיז את ההתחלה). null = לא ידוע
 const netLog = (tab) => inMain(tab, () => (window.__cxHook ? { L: window.__cxHook.netLog(), n: typeof window.__cxHook.netN === 'function' ? window.__cxHook.netN() : -1 } : null)).catch(() => null);
@@ -1717,6 +1722,14 @@ function idHash(h) {
   const q = m[2] ? '?' + m[2].slice(1).split('&').map((kv) => kv.split('=')[0].replace(/[^\w-]/g, '').slice(0, 20) + '={v}').join('&') : '';
   return ('#' + p + q).slice(0, 80);
 }
+// טבלאות / בורר פריטים → רק כותרות, תוויות כפתורים (ובהוספה – תווית / placeholder), דרך הניקוי הכללי
+const pickOut = (P, edit) => (Array.isArray(P) ? P : []).slice(0, 10).map((p) => Object.assign({ kind: String((p && p.kind) || '?').slice(0, 8), heads: ((p && p.heads) || []).slice(0, 20).map((t) => (edit ? S.promoHead(t, true) : S.promoRaw(t))), btns: ((p && p.btns) || []).slice(0, 10).map(S.promoRaw) },
+  !edit && p.lbl ? { lbl: S.promoRaw(p.lbl) } : {}, !edit && p.ph ? { ph: S.promoRaw(p.ph) } : {}, !edit && p.ms ? { ms: true } : {}));
+// השוואת שדות בין הטופס הבסיסי לטופס אחרי בחירת סוג: בלי סדר ובלי האפשרויות (רשימה שלא נפתחה שוב – skipOpen)
+const FKEY = (x) => [x.kind, x.lbl, x.name, x.id].join('|');
+const FCMP_SKIP = new Set(['ord', 'n', 'opts', 'optsHidden', 'opened', 'closed', 'async']);
+const fCmp = (x) => JSON.stringify(Object.keys(x).filter((k) => !FCMP_SKIP.has(k)).sort().map((k) => [k, x[k]]));
+const fName = (x) => x.lbl || x.near || x.name || x.id || '?';
 async function promoForms(tab, hash) {
   const out = { form: null, edit: null, alarm: false };
   const fault = (k) => !!(self.__cxTest && self.__cxTest.fault === k); // בדיקות בלבד (Playwright): תקלה מדומה אחרי הלחיצה
@@ -1735,10 +1748,12 @@ async function promoForms(tab, hash) {
       await sleep(700);
     }
   };
-  const leave = async () => {
+  // pre: לפני טעינה מחדש – בדיקת בקשות הכתיבה שנשלחו במעבר (אחרי הטעינה היומן שבדף מתאפס)
+  const leave = async (pre) => {
     if (fault('leave')) throw P.err('timeout', 'test fault (leave)');
     await navTo(tab, hash, false, 2000);
     if (onList(await peek())) return 'nav';
+    if (pre) await pre();
     // הטופס עדיין פתוח (חלון על הרשימה / הכתובת לא השתנתה): טעינה מחדש של דף המבצעים – בלי ללחוץ
     if ((await peek()).h !== hash) await navTo(tab, hash, true, 2000);
     await guardBo(tab);
@@ -1766,14 +1781,16 @@ async function promoForms(tab, hash) {
     await inMain(tab, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {});
     const m0 = await netLog(tab);
     // תיקון בודק 0.1.29: כל בקשת כתיבה (לא GET) לאותו מקור מאז הלחיצה ועד היציאה – אזעקה ועצירה
-    const netCheck = async () => {
+    const netCheck = async (m1) => {
       if (!m0) return false;
-      const E = netSince(await netLog(tab), m0);
+      const E = netSince(m1 || (await netLog(tab)), m0);
       if (!E) { rec.netLost = true; return true; }
       const w = netWrites(E);
       if (w.length) { rec.netWrite = w; return true; }
       return false;
     };
+    // 0.1.30: מבנה המבצע הקיים – רק מה שייטען מעכשיו (טופס העריכה)
+    if (edit) await inMain(tab, () => window.__cxHook && window.__cxHook.schemaReset && window.__cxHook.schemaReset()).catch(() => {});
     await guardBo(tab);
     const c = await inIso(tab, clickIn, [GUARD]).catch(() => null);
     if (c && c.wrong) throw wrongPage();
@@ -1807,6 +1824,26 @@ async function promoForms(tab, hash) {
         const fo = { raw: true, edit };
         if (f) {
           Object.assign(rec, { kind: f.kind === 'modal' ? 'modal' : 'route', hash: idHash(f.hash), heads: (f.heads || []).map((t) => (edit ? S.promoHead(t, true) : S.promoRaw(t))), fields: (f.fields || []).map((x) => S.promoField(x, fo)), btns: (f.btns || []).map(S.promoRaw), icons: (f.icons || []).map((x) => (edit ? S.promoIconEdit(x) : S.promoIcon(x))), tips: (f.tips || []).map(S.promoRaw) }, typeof f.dataN === 'number' && f.dataN > 0 ? { dataN: Math.min(f.dataN, 9999) } : {});
+          if (!edit) rec.fRaw = f.fields || []; // לסבב סוגי המבצע (skipOpen) – לא יוצא לדוח
+          // 0.1.30: טבלאות / רשימות בטופס – כותרות וכפתורים בלבד (בעריכה – בלי תווית ובלי בורר פריטים); בהוספה – גם רשימת סוגי המבצע (פתיחה לקריאה)
+          const Pk = await inIso(tab, prmPickIn, [GUARD, { edit }]).catch(() => null);
+          if (Pk && Pk.wrong) throw wrongPage();
+          if (Pk) rec[edit ? 'data' : 'pickers'] = pickOut(Pk, edit);
+          if (!edit) {
+            const ty = await inIso(tab, prmTypesIn, [GUARD]).catch(() => null);
+            if (ty && ty.wrong) throw wrongPage();
+            if (ty) rec.typeSel = Object.assign({ found: !!ty.found }, ty.found ? { kind: String(ty.kind || '').slice(0, 12), opened: !!ty.opened, n: (ty.opts || []).length, opts: (ty.opts || []).slice(0, 12).map(S.promoRaw) } : {});
+            if (ty && ty.found && ty.kind === 'multiselect') rec.typeOptsRaw = (ty.opts || []).slice(0, 8); // לבחירה לפי טקסט – לא יוצא לדוח
+          } else {
+            // מבנה המבצע הקיים (hook-main.js – צורה בלבד, בלי ערכים); מחכים עד 3 שניות לשתי הבקשות
+            let sc = null;
+            for (let k = 0; k < 6; k++) {
+              sc = await inMain(tab, () => (window.__cxHook && window.__cxHook.schemas ? window.__cxHook.schemas() : null)).catch(() => null);
+              if (sc && sc.promo && sc.barcodes) break;
+              await sleep(500);
+            }
+            if (sc) rec.schema = S.promoSchema(sc);
+          }
           const E1 = m0 ? netSince(await netLog(tab), m0) : null;
           if (E1) rec.net = netGets(E1);
           if (await netCheck()) throw P.err('net-write', 'non-GET request while the form is open');
@@ -1846,9 +1883,10 @@ async function promoForms(tab, hash) {
       postErr = e; rec.st = 'err'; rec.err = { code: e.code || 'fail', msg: String(e.message || '').slice(0, 120) };
     } finally {
       // לפני היציאה (הטופס עדיין פתוח): בדיקה אחרונה של בקשות הכתיבה
-      if (!rec.netWrite && !rec.netLost) { try { if (await netCheck()) rec.netAlarm = true; } catch (e) { rec.netLost = true; } }
+      const chk = async () => { if (!rec.netWrite && !rec.netLost) { try { if (await netCheck()) rec.netAlarm = true; } catch (e) { rec.netLost = true; } } };
+      await chk();
       try {
-        rec.leave = await leave();
+        rec.leave = await leave(chk);
         const a = rec.leave === 'stuck' ? { n: -1, total: null } : await rows(10e3);
         rec.after = a.n;
         if (a.total != null) rec.totalAfter = a.total;
@@ -1856,16 +1894,103 @@ async function promoForms(tab, hash) {
         rec.leave = 'err'; rec.after = -1; rec.leaveErr = String(e.code || 'fail').slice(0, 30);
         if (e.code === 'wrong-page' && !postErr) postErr = e;
       }
+      // תיקון בודק 0.1.30: בדיקה נוספת אחרי היציאה והספירה (למשל שמירת טיוטה כשעוזבים את הטופס). אחרי טעינה מחדש היומן אופס – נבדק ב-pre לפני הטעינה
+      if (rec.leave === 'nav') await chk();
     }
     if (rec.netWrite || rec.netLost) rec.netAlarm = true;
     rec.alarm = !!rec.netAlarm || rec.after !== rec.before || (rec.totalBefore != null && rec.totalAfter !== rec.totalBefore) || ['unknown', 'err'].includes(rec.st) || ['stuck', 'err'].includes(rec.leave);
     if (postErr && postErr.code === 'wrong-page') throw postErr;
     return rec;
   };
+  // 0.1.30: סבב סוגי המבצע – רק בטופס ההוספה (מסך, כתובת שמסתיימת ב-/new). לכל סוג: ספירה ברשימה, מעבר לכתובת הטופס, בחירה אחת ב-#promotionTypeId,
+  // קריאת השדות (רשימות שכבר נקראו – בלי פתיחה חוזרת), טבלאות / בורר פריטים, בדיקת בקשות כתיבה, יציאה בלי לחיצה וספירה חוזרת. כל שינוי / תקלה → אזעקה ועצירה
+  const typesRound = async (F) => {
+    const fh = F.hash, opts = (F.typeOptsRaw || []).slice(0, 8), RES = [];
+    const base = new Map((F.fields || []).filter((x) => x.vis).map((x) => [FKEY(x), fCmp(x)]));
+    const baseLbl = new Map((F.fields || []).filter((x) => x.vis).map((x) => [FKEY(x), fName(x)]));
+    const skipOpen = (F.fRaw || []).filter((x) => x && (x.kind === 'multiselect' || x.kind === 'vselect') && x.sg).map((x) => x.sg);
+    let alarm = false, mNext = null; // mNext: היומן מהבדיקה שאחרי היציאה מהסוג הקודם – הבדיקה של הסוג הבא מתחילה ממנו (בלי פער בזמן הספירה)
+    for (let i = 0; i < opts.length && !alarm; i++) {
+      const tr = { i: i + 1, label: S.promoRaw(opts[i]).slice(0, 40) }, t0 = Date.now();
+      RES.push(tr);
+      const b = await rows(10e3);
+      if (b.n < 0) { tr.st = 'not-found'; tr.what = 'list'; break; }
+      await inMain(tab, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {});
+      const m0 = mNext || (await netLog(tab));
+      mNext = null;
+      const writes = async (m1) => { if (!m0) return false; const E = netSince(m1 || (await netLog(tab)), m0); if (!E) { tr.netLost = true; return true; } const w = netWrites(E); if (w.length) { tr.netWrite = w; return true; } return false; };
+      let postErr = null;
+      try {
+        if (!(await navTo(tab, fh, false, 1200))) throw P.err('timeout', 'form hash');
+        let k = null;
+        for (;;) {
+          await guardBo(tab);
+          k = await inIso(tab, prmTypeIn, [GUARD, fh, i, opts[i]]).catch(() => null);
+          if (k && k.wrong) throw wrongPage();
+          if (!k || k.found || Date.now() - t0 > 12e3) break;
+          await sleep(600);
+        }
+        if (!k) { tr.st = 'unknown'; throw P.err('timeout', 'type pick'); } // הסקריפט נכשל – לא יודעים אם נבחר
+        if (!k.found) tr.st = 'no-form';
+        else if (!k.done) tr.st = String(k.err || 'refused').slice(0, 12);
+        else {
+          await sleep(900);
+          await guardBo(tab);
+          const g = await inIso(tab, prmFormIn, [GUARD, { edit: false, skipOpen }]).catch(() => null);
+          if (g && g.wrong) throw wrongPage();
+          const raw = (g && g.fields) || [];
+          const Fs = raw.map((x) => { const o = S.promoField(x, { raw: true, edit: false }); if (x.skipped) { for (const q of ['n', 'opts', 'optsHidden', 'async']) delete o[q]; } return o; }).filter((x) => x.vis);
+          const now = new Set(Fs.map(FKEY));
+          tr.fields = Fs.filter((x) => base.get(FKEY(x)) !== fCmp(x)).slice(0, 40);
+          tr.added = Fs.filter((x) => !base.has(FKEY(x))).map(fName);
+          tr.removed = [...base.keys()].filter((q) => !now.has(q)).map((q) => baseLbl.get(q));
+          const Pk = await inIso(tab, prmPickIn, [GUARD, { edit: false }]).catch(() => null);
+          if (Pk && Pk.wrong) throw wrongPage();
+          if (Pk) tr.pickers = pickOut(Pk, false);
+          tr.st = g ? 'ok' : 'no-read';
+          if (Date.now() - t0 > 12e3) tr.slow = true;
+        }
+        if (await writes()) { tr.st = 'net-write'; throw P.err('net-write', 'non-GET request after a type selection'); }
+      } catch (e) {
+        postErr = e; if (tr.st !== 'net-write' && tr.st !== 'unknown') tr.st = 'err'; tr.err = { code: e.code || 'fail', msg: String(e.message || '').slice(0, 120) };
+      } finally {
+        const chk = async () => { if (!tr.netWrite && !tr.netLost) { try { if (await writes()) tr.netAlarm = true; } catch (e) { tr.netLost = true; } } };
+        await chk();
+        try {
+          tr.leave = await leave(chk);
+          const a = tr.leave === 'stuck' ? { n: -1, total: null } : await rows(10e3);
+          if (a.n !== b.n || (b.total != null && a.total !== b.total)) Object.assign(tr, { before: b.n, after: a.n }, b.total != null ? { totalBefore: b.total, totalAfter: a.total } : {});
+          else tr.cnt = a.n;
+        } catch (e) {
+          tr.leave = 'err'; tr.after = -1; tr.leaveErr = String(e.code || 'fail').slice(0, 30);
+          if (e.code === 'wrong-page' && !postErr) postErr = e;
+        }
+        // תיקון בודק 0.1.30: בדיקה נוספת אחרי היציאה והספירה – לכל סוג, גם האחרון
+        if (tr.leave === 'nav' && !tr.netWrite && !tr.netLost) {
+          try { const m1 = await netLog(tab); if (await writes(m1)) tr.netAlarm = true; else if (m0) mNext = m1; } catch (e) { tr.netLost = true; }
+        }
+      }
+      if (tr.netWrite || tr.netLost) tr.netAlarm = true;
+      tr.alarm = !!tr.netAlarm || tr.after !== undefined || ['unknown', 'err'].includes(tr.st) || ['stuck', 'err'].includes(tr.leave);
+      if (!tr.alarm) delete tr.alarm;
+      if (postErr && postErr.code === 'wrong-page') throw postErr;
+      alarm = !!tr.alarm;
+    }
+    return { types: RES, alarm };
+  };
   try {
     out.form = await one('add', prmAddIn);
     out.alarm = !!out.form.alarm;
+    const typeOpts = out.form.typeOptsRaw, fRaw = out.form.fRaw;
+    delete out.form.typeOptsRaw; delete out.form.fRaw;
     if (out.alarm || !['ok', 'no-form'].includes(out.form.st)) { out.edit = { st: 'stopped' }; return out; }
+    // סוגי המבצע: רק טופס הוספה כמסך (#/.../new), רק כשנמצאה רשימת vue-multiselect עם אפשרויות
+    const fh = out.form.hash;
+    if (out.form.st === 'ok' && out.form.kind === 'route' && HASH_RE.test(fh || '') && /^#\/[\w/-]+\/new$/.test(fh) && Array.isArray(typeOpts) && typeOpts.length) {
+      const R = await typesRound({ hash: fh, typeOptsRaw: typeOpts, fields: out.form.fields, fRaw });
+      out.form.types = R.types;
+      if (R.alarm) { out.form.typesAlarm = true; out.form.alarm = true; out.alarm = true; out.edit = { st: 'stopped' }; return out; }
+    } else if (out.form.typeSel && out.form.typeSel.found) out.form.types = [{ st: 'skip', why: out.form.kind === 'route' ? 'hash' : 'modal' }];
     out.edit = await one('edit', prmEditIn);
     out.alarm = !!out.edit.alarm;
   } catch (e) {

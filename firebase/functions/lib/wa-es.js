@@ -53,6 +53,14 @@ const TEMPLATES = Object.freeze([
   { name: 'lp_cr_v1', kind: 'ar', key: 'cr', label: 'חשבונית זיכוי', doc: true, body: 'שלום {{1}}, מצורפת חשבונית זיכוי מספר {{2}} על סך {{3}}. נשמח לעמוד לשירותכם.', ex: ['ישראל ישראלי', '1001', '250.00'] },
   { name: 'lp_st_v1', kind: 'ar', key: 'st', label: 'סיכום חשבון', doc: true, body: 'שלום {{1}}, מצורף סיכום החשבון ({{2}}). היתרה לתשלום: {{3}}. תודה רבה.', ex: ['ישראל ישראלי', '11/2026', '250.00'] },
   { name: 'lp_qt_v1', kind: 'ar', key: 'qt', label: 'הצעת מחיר', doc: true, body: 'שלום {{1}}, מצורפת הצעת מחיר מספר {{2}} על סך {{3}}, בתוקף עד {{4}}. נשמח לעמוד לשירותכם.', ex: ['ישראל ישראלי', '1001', '250.00', '31/12/2026'] },
+  // 7.12.2026 (עדכוני הזמנה ללקוח, ord-notify.js): kind 'ord' – בלי מסמך. אחרי אישור: ordcfg/main.owt[key] (רק אם המקום ריק); נדחה – יוצא משם
+  { name: 'lp_os_new_v1', kind: 'ord', key: 'new', label: 'ההזמנה התקבלה', doc: false, body: 'שלום {{1}}, קיבלנו את ההזמנה שלך מספר {{2}} על סך {{3}}. נעדכן אותך בהמשך.', ex: ['ישראל ישראלי', '1001', '₪250'] },
+  { name: 'lp_os_ok_v1', kind: 'ord', key: 'ok', label: 'ההזמנה אושרה', doc: false, body: 'שלום {{1}}, ההזמנה שלך מספר {{2}} אושרה ונמצאת בטיפול. תודה!', ex: ['ישראל ישראלי', '1001'] },
+  { name: 'lp_os_rdy_v1', kind: 'ord', key: 'rdy', label: 'מוכנה לאיסוף', doc: false, body: 'שלום {{1}}, ההזמנה שלך מספר {{2}} מוכנה לאיסוף. מחכים לך!', ex: ['ישראל ישראלי', '1001'] },
+  { name: 'lp_os_out_v1', kind: 'ord', key: 'out', label: 'יצאה למשלוח', doc: false, body: 'שלום {{1}}, ההזמנה שלך מספר {{2}} יצאה למשלוח ותגיע בקרוב.', ex: ['ישראל ישראלי', '1001'] },
+  { name: 'lp_os_done_v1', kind: 'ord', key: 'done', label: 'סופקה', doc: false, body: 'שלום {{1}}, ההזמנה שלך מספר {{2}} סופקה. תודה שבחרתם בנו!', ex: ['ישראל ישראלי', '1001'] },
+  { name: 'lp_os_bal_v1', kind: 'ord', key: 'bal', label: 'נותרה יתרה לתשלום', doc: false, body: 'שלום {{1}}, בהזמנה מספר {{2}} נותרה יתרה לתשלום של {{3}}. תודה!', ex: ['ישראל ישראלי', '1001', '₪250'] },
+  { name: 'lp_os_when_v1', kind: 'ord', key: 'when', label: 'שינוי במועד', doc: false, body: 'שלום {{1}}, המועד של ההזמנה שלך מספר {{2}} עודכן ל-{{3}}. לשאלות אפשר להשיב להודעה הזו.', ex: ['ישראל ישראלי', '1001', '12/12/2026'] },
   { name: 'lp_sec_ack_v1', kind: 'sec', label: 'קיבלנו את פנייתך', doc: false, body: 'שלום, קיבלנו את פנייתך ונחזור אליך בהקדם. תודה על הסבלנות.', ex: [] },
   { name: 'lp_sec_ask_v1', kind: 'sec', label: 'אפשר לענות כאן', doc: false, body: 'שלום, ראינו שפנית אלינו. נשמח לעזור, אפשר לענות כאן בהודעה ונמשיך משם.', ex: [] },
 ]);
@@ -107,6 +115,18 @@ async function applyStatuses(db, list, now) {
     }
     tx.set(ref, Object.assign({ esTpl: es }, JSON.stringify(tpls) !== before ? { tpls } : {}), { merge: true });
   });
+  // 7.12.2026: תבניות עדכוני ההזמנה (kind 'ord') → ordcfg/main.owt[key]. אושרה – רק מקום ריק; נדחתה/הושבתה – יוצאת (אם היא שם), כדי שלא יישלח בה
+  const on = names.filter((n) => TPL_BY.get(n).kind === 'ord');
+  if (on.length) {
+    const oref = db.doc('ordcfg/main');
+    await db.runTransaction(async (tx) => {
+      const os = await tx.get(oref);
+      const cur = os.exists && os.get('owt') && typeof os.get('owt') === 'object' ? Object.assign({}, os.get('owt')) : {};
+      const before = JSON.stringify(cur);
+      for (const n of on) { const t = TPL_BY.get(n); if (es[n].st === 'ok' && !cur[t.key]) cur[t.key] = n; else if (es[n].st === 'no' && cur[t.key] === n) delete cur[t.key]; }
+      if (JSON.stringify(cur) !== before) tx.set(oref, { owt: cur }, { mergeFields: ['owt'] }); // owt כולו מוחלף, שאר ordcfg/main לא נוגע
+    });
+  }
   const ok = names.filter((n) => es[n].st === 'ok' && TPL_BY.get(n).kind === 'ar');
   if (ok.length) {
     const aref = db.doc('arcfg/main');
