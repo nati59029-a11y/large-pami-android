@@ -787,6 +787,19 @@ test('0.1.30 סוג המבצע (#promotionTypeId): רשימה בלי בחירה;
   const A = await page.evaluate(() => CxSel.promoPickers(document, {}));
   assert.deepEqual(A.map((p) => [p.kind, p.lbl]), [['table', 'ברקודים'], ['items', 'פריטים']]);
   assert.ok(!JSON.stringify(P.concat(A)).includes('7290000000017') && !JSON.stringify(A).includes('קוקה'), 'בלי תוכן שורות');
+  // תיקון בודק 0.1.30 (ליקויים 1–2): tr ישירות תחת table (בלי tbody, נבנה ב-DOM); בלי thead – השורה הראשונה רק אם אין בה td
+  await H29('<div id="app"><div class="panel"><div class="panel-body"><div class="form-group" id="g1"><button type="button">הוסף פריט</button></div><div class="form-group" id="g2"></div><div class="form-group" id="g3"></div></div></div></div>'
+    + '<script>const mk=(t,x)=>{const e=document.createElement(t);if(x)e.textContent=x;return e};const row=(C)=>{const r=mk("tr");for(const [t,x,b] of C){const c=mk(t);if(b){const k=mk("button",x);k.type="button";c.appendChild(k)}else c.textContent=x;r.appendChild(c)}return r};'
+    + 'const t1=mk("table");t1.createTHead().appendChild(row([["th","שם פריט"],["th","פעולות",1]]));t1.appendChild(row([["td","קוקה קולה 1.5 ליטר",1],["td","מחק",1]]));document.getElementById("g1").prepend(t1);'
+    + 'const t2=mk("table");t2.appendChild(row([["th","קוקה קולה 1.5"],["td","13.90"]]));t2.appendChild(row([["th","ספרייט"],["td","12.40",1]]));document.getElementById("g2").appendChild(t2);'
+    + 'const t3=mk("table");t3.appendChild(row([["th","ברקוד"],["th","שם פריט"]]));t3.appendChild(row([["td","7290000000017"],["td","x",1]]));document.getElementById("g3").appendChild(t3);</script>');
+  assert.equal(await page.evaluate(() => document.querySelectorAll('tbody').length), 0, 'בלי tbody');
+  for (const o of [{ edit: true }, {}]) {
+    const T = (await page.evaluate((x) => CxSel.promoPickers(document, x), o)).filter((p) => p.kind === 'table');
+    assert.deepEqual(T.map((p) => [p.heads, p.btns]), [[['שם פריט', 'פעולות'], ['פעולות', 'הוסף פריט']], [[], []], [['ברקוד', 'שם פריט'], []]], JSON.stringify(o) + ' ' + JSON.stringify(T));
+    const j = JSON.stringify(T);
+    for (const v of ['קוקה', 'ספרייט', 'מחק', '13.90', '7290000000017']) assert.ok(!j.includes(v), 'תוכן שורה: ' + v);
+  }
   await H29('<div id="app"><select id="promotionTypeId"><option>א</option></select></div>');
   r = await page.evaluate(() => CxSel.promoTypePick(document, 0, 'א'));
   assert.deepEqual([r.done, r.err], [false, 'not-ms'], 'select רגיל – לא בוחרים');

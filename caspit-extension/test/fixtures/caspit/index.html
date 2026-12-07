@@ -242,6 +242,23 @@ function agFormTy(app, edit) {
     + '<div class="btn-group"><button type="button" class="btn" data-af="cancel">ביטול</button><button type="button" class="btn btn-primary" data-af="save">שמור מבצע</button></div>'
     + '</div></div></div>';
   const root = app.querySelector('.advanced-promotion');
+  // תיקון בודק 0.1.30: agNoTb=1 – בעריכה עוד שתי טבלאות שנבנות ב-DOM (בלי tbody, כמו תבנית Vue מקומפלת): א – thead ושורות עם כפתורי שם פריט; ב – בלי thead, השורה הראשונה היא שורת נתונים עם th
+  if (edit && localStorage.getItem('agNoTb')) {
+    const mk = (tag, txt) => { const e = document.createElement(tag); if (txt != null) e.textContent = txt; return e; };
+    const tr = (cells) => { const r = mk('tr'); for (const [t, x] of cells) { const c = mk(t); if (typeof x === 'string') c.textContent = x; else c.appendChild(x); r.appendChild(c); } return r; };
+    const btn = (t) => { const b = mk('button', t); b.type = 'button'; b.className = 'btn btn-link'; b.dataset.af = 'rowname'; return b; };
+    const g1 = mk('div'); g1.className = 'form-group'; const t1 = mk('table'); t1.className = 'table';
+    t1.createTHead().appendChild(tr([['th', 'שם פריט'], ['th', 'פעולות']]));
+    t1.appendChild(tr([['td', btn('קוקה קולה 1.5 ליטר')], ['td', btn('מחק')]])); t1.appendChild(tr([['td', btn('ספרייט 1.5 ליטר')], ['td', btn('מחק')]]));
+    const ab = mk('button', 'הוסף פריט'); ab.type = 'button'; ab.className = 'btn'; ab.dataset.af = 'additem';
+    g1.append(t1, ab);
+    const g2 = mk('div'); g2.className = 'form-group'; const t2 = mk('table'); t2.className = 'table';
+    t2.appendChild(tr([['th', 'קוקה קולה 1.5'], ['td', '13.90']])); t2.appendChild(tr([['th', 'ספרייט 1.5'], ['td', '12.40']]));
+    g2.appendChild(t2);
+    document.getElementById('agTyF').append(g1, g2);
+  }
+  // agLeavePost=N – יציאה מטופס ההוספה אחרי N בחירות סוג (0 – בלי בחירה) שולחת POST (שמירת טיוטה ביציאה) → אזעקה
+  if (!edit && localStorage.getItem('agLeavePost') != null) window.addEventListener('hashchange', () => { if ((localStorage.getItem('agTySel') || '0') === localStorage.getItem('agLeavePost')) fetch('/bo/promotions/leave-draft', { method: 'POST', body: '{}' }).catch(() => {}); }, { once: true });
   const wire = () => root.querySelectorAll('.multiselect').forEach((k) => {
     if (k.dataset.w) return; k.dataset.w = '1';
     const kw = k.querySelector('.multiselect__content-wrapper'), isTy = k.id === 'agTyBox';

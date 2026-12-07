@@ -1723,7 +1723,7 @@ function idHash(h) {
   return ('#' + p + q).slice(0, 80);
 }
 // טבלאות / בורר פריטים → רק כותרות, תוויות כפתורים (ובהוספה – תווית / placeholder), דרך הניקוי הכללי
-const pickOut = (P, edit) => (Array.isArray(P) ? P : []).slice(0, 10).map((p) => Object.assign({ kind: String((p && p.kind) || '?').slice(0, 8), heads: ((p && p.heads) || []).slice(0, 20).map(S.promoRaw), btns: ((p && p.btns) || []).slice(0, 10).map(S.promoRaw) },
+const pickOut = (P, edit) => (Array.isArray(P) ? P : []).slice(0, 10).map((p) => Object.assign({ kind: String((p && p.kind) || '?').slice(0, 8), heads: ((p && p.heads) || []).slice(0, 20).map((t) => (edit ? S.promoHead(t, true) : S.promoRaw(t))), btns: ((p && p.btns) || []).slice(0, 10).map(S.promoRaw) },
   !edit && p.lbl ? { lbl: S.promoRaw(p.lbl) } : {}, !edit && p.ph ? { ph: S.promoRaw(p.ph) } : {}, !edit && p.ms ? { ms: true } : {}));
 // השוואת שדות בין הטופס הבסיסי לטופס אחרי בחירת סוג: בלי סדר ובלי האפשרויות (רשימה שלא נפתחה שוב – skipOpen)
 const FKEY = (x) => [x.kind, x.lbl, x.name, x.id].join('|');
@@ -1748,10 +1748,12 @@ async function promoForms(tab, hash) {
       await sleep(700);
     }
   };
-  const leave = async () => {
+  // pre: לפני טעינה מחדש – בדיקת בקשות הכתיבה שנשלחו במעבר (אחרי הטעינה היומן שבדף מתאפס)
+  const leave = async (pre) => {
     if (fault('leave')) throw P.err('timeout', 'test fault (leave)');
     await navTo(tab, hash, false, 2000);
     if (onList(await peek())) return 'nav';
+    if (pre) await pre();
     // הטופס עדיין פתוח (חלון על הרשימה / הכתובת לא השתנתה): טעינה מחדש של דף המבצעים – בלי ללחוץ
     if ((await peek()).h !== hash) await navTo(tab, hash, true, 2000);
     await guardBo(tab);
@@ -1779,9 +1781,9 @@ async function promoForms(tab, hash) {
     await inMain(tab, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {});
     const m0 = await netLog(tab);
     // תיקון בודק 0.1.29: כל בקשת כתיבה (לא GET) לאותו מקור מאז הלחיצה ועד היציאה – אזעקה ועצירה
-    const netCheck = async () => {
+    const netCheck = async (m1) => {
       if (!m0) return false;
-      const E = netSince(await netLog(tab), m0);
+      const E = netSince(m1 || (await netLog(tab)), m0);
       if (!E) { rec.netLost = true; return true; }
       const w = netWrites(E);
       if (w.length) { rec.netWrite = w; return true; }
@@ -1881,9 +1883,10 @@ async function promoForms(tab, hash) {
       postErr = e; rec.st = 'err'; rec.err = { code: e.code || 'fail', msg: String(e.message || '').slice(0, 120) };
     } finally {
       // לפני היציאה (הטופס עדיין פתוח): בדיקה אחרונה של בקשות הכתיבה
-      if (!rec.netWrite && !rec.netLost) { try { if (await netCheck()) rec.netAlarm = true; } catch (e) { rec.netLost = true; } }
+      const chk = async () => { if (!rec.netWrite && !rec.netLost) { try { if (await netCheck()) rec.netAlarm = true; } catch (e) { rec.netLost = true; } } };
+      await chk();
       try {
-        rec.leave = await leave();
+        rec.leave = await leave(chk);
         const a = rec.leave === 'stuck' ? { n: -1, total: null } : await rows(10e3);
         rec.after = a.n;
         if (a.total != null) rec.totalAfter = a.total;
@@ -1891,6 +1894,8 @@ async function promoForms(tab, hash) {
         rec.leave = 'err'; rec.after = -1; rec.leaveErr = String(e.code || 'fail').slice(0, 30);
         if (e.code === 'wrong-page' && !postErr) postErr = e;
       }
+      // תיקון בודק 0.1.30: בדיקה נוספת אחרי היציאה והספירה (למשל שמירת טיוטה כשעוזבים את הטופס). אחרי טעינה מחדש היומן אופס – נבדק ב-pre לפני הטעינה
+      if (rec.leave === 'nav') await chk();
     }
     if (rec.netWrite || rec.netLost) rec.netAlarm = true;
     rec.alarm = !!rec.netAlarm || rec.after !== rec.before || (rec.totalBefore != null && rec.totalAfter !== rec.totalBefore) || ['unknown', 'err'].includes(rec.st) || ['stuck', 'err'].includes(rec.leave);
@@ -1904,15 +1909,16 @@ async function promoForms(tab, hash) {
     const base = new Map((F.fields || []).filter((x) => x.vis).map((x) => [FKEY(x), fCmp(x)]));
     const baseLbl = new Map((F.fields || []).filter((x) => x.vis).map((x) => [FKEY(x), fName(x)]));
     const skipOpen = (F.fRaw || []).filter((x) => x && (x.kind === 'multiselect' || x.kind === 'vselect') && x.sg).map((x) => x.sg);
-    let alarm = false;
+    let alarm = false, mNext = null; // mNext: היומן מהבדיקה שאחרי היציאה מהסוג הקודם – הבדיקה של הסוג הבא מתחילה ממנו (בלי פער בזמן הספירה)
     for (let i = 0; i < opts.length && !alarm; i++) {
       const tr = { i: i + 1, label: S.promoRaw(opts[i]).slice(0, 40) }, t0 = Date.now();
       RES.push(tr);
       const b = await rows(10e3);
       if (b.n < 0) { tr.st = 'not-found'; tr.what = 'list'; break; }
       await inMain(tab, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {});
-      const m0 = await netLog(tab);
-      const writes = async () => { if (!m0) return false; const E = netSince(await netLog(tab), m0); if (!E) { tr.netLost = true; return true; } const w = netWrites(E); if (w.length) { tr.netWrite = w; return true; } return false; };
+      const m0 = mNext || (await netLog(tab));
+      mNext = null;
+      const writes = async (m1) => { if (!m0) return false; const E = netSince(m1 || (await netLog(tab)), m0); if (!E) { tr.netLost = true; return true; } const w = netWrites(E); if (w.length) { tr.netWrite = w; return true; } return false; };
       let postErr = null;
       try {
         if (!(await navTo(tab, fh, false, 1200))) throw P.err('timeout', 'form hash');
@@ -1948,15 +1954,20 @@ async function promoForms(tab, hash) {
       } catch (e) {
         postErr = e; if (tr.st !== 'net-write' && tr.st !== 'unknown') tr.st = 'err'; tr.err = { code: e.code || 'fail', msg: String(e.message || '').slice(0, 120) };
       } finally {
-        if (!tr.netWrite && !tr.netLost) { try { if (await writes()) tr.netAlarm = true; } catch (e) { tr.netLost = true; } }
+        const chk = async () => { if (!tr.netWrite && !tr.netLost) { try { if (await writes()) tr.netAlarm = true; } catch (e) { tr.netLost = true; } } };
+        await chk();
         try {
-          tr.leave = await leave();
+          tr.leave = await leave(chk);
           const a = tr.leave === 'stuck' ? { n: -1, total: null } : await rows(10e3);
           if (a.n !== b.n || (b.total != null && a.total !== b.total)) Object.assign(tr, { before: b.n, after: a.n }, b.total != null ? { totalBefore: b.total, totalAfter: a.total } : {});
           else tr.cnt = a.n;
         } catch (e) {
           tr.leave = 'err'; tr.after = -1; tr.leaveErr = String(e.code || 'fail').slice(0, 30);
           if (e.code === 'wrong-page' && !postErr) postErr = e;
+        }
+        // תיקון בודק 0.1.30: בדיקה נוספת אחרי היציאה והספירה – לכל סוג, גם האחרון
+        if (tr.leave === 'nav' && !tr.netWrite && !tr.netLost) {
+          try { const m1 = await netLog(tab); if (await writes(m1)) tr.netAlarm = true; else if (m0) mNext = m1; } catch (e) { tr.netLost = true; }
         }
       }
       if (tr.netWrite || tr.netLost) tr.netAlarm = true;

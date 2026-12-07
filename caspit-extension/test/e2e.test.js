@@ -601,7 +601,7 @@ test('0.1.28 not-found: בלי "הוסף מבצע" / בלי רשימה → not-f
 });
 
 // ---------- 0.1.29: המבנה של כספית האמיתית (ag-grid, #/advanced-promotions/new), "כמה שיותר פרטים" ----------
-const AG_KEYS = ['agEd', 'agTabRow', 'agPost', 'agExtra', 'agAddN', 'agEditN', 'agTabN', 'agMsOpen', 'attHits', 'agTy', 'agTyPost', 'agTySel', 'agTyOpen', 'agTyLog'];
+const AG_KEYS = ['agEd', 'agTabRow', 'agPost', 'agExtra', 'agAddN', 'agEditN', 'agTabN', 'agMsOpen', 'attHits', 'agTy', 'agTyPost', 'agTySel', 'agTyOpen', 'agTyLog', 'agNoTb', 'agLeavePost'];
 const agLs = (o) => caspitPage().evaluate(([K, x]) => { for (const k of K) localStorage.removeItem(k); for (const [k, v] of Object.entries(x)) localStorage.setItem(k, v); }, [AG_KEYS, o || {}]);
 const agGet = () => caspitPage().evaluate((K) => Object.fromEntries(K.map((k) => [k, localStorage.getItem(k)])), AG_KEYS);
 // ערכים של המבצע הקיים (טופס העריכה) – אסור שיגיעו לדוח
@@ -727,7 +727,7 @@ test('0.1.30 סוגי המבצע: בחירה אחת לכל סוג רק ב-#promo
     assert.deepEqual(T[7].added, ['טקסט דרבון', 'סף לקנייה הבאה']);
     // עריכה: אף בחירה; כותרות הטבלה שבטופס וכפתורים מחוץ לשורות; מבנה המבצע – מפתחות וסוגים בלבד
     assert.deepEqual([E.st, E.leave, E.types, E.dataN], ['ok', 'nav', undefined, 2], JSON.stringify(E).slice(0, 2000));
-    assert.deepEqual(E.data, [{ kind: 'table', heads: ['ברקוד', 'שם פריט', 'מחיר', 'כמות', ''], btns: ['הוסף ברקוד'] }]);
+    assert.deepEqual(E.data, [{ kind: 'table', heads: ['?', '?', '?', '?', ''], btns: ['הוסף ברקוד'] }], 'תיקון בודק 0.1.30: כותרות בעריכה – דרך promoHead (רק מילים מבניות)');
     const P = E.schema.promo.s.k;
     assert.deepEqual([E.schema.promo.st, P.id, P.name, P.price, P.is_active, P.discount_type, P.store_ids, P['{n}#'], P['{n}']], [200, 'num', 'str', 'num', 'bool', 'null', { t: 'arr', n: 2, of: 'num' }, 1, 'str']);
     assert.deepEqual(P.items, { t: 'arr', n: 2, of: { t: 'obj', k: { barcode: 'str', item_name: 'str', price: 'num', qty: 'num' } } });
@@ -756,6 +756,45 @@ test('0.1.30 סוגי המבצע: בחירה ששולחת POST → אזעקה, �
     assert.deepEqual(r.edit, { st: 'stopped' });
     const g = await agGet();
     assert.deepEqual([g.agAddN, g.agEditN, g.agTySel, g.attHits], ['1', null, '1', null], JSON.stringify(g));
+  } finally { await agLs(); }
+});
+
+test('תיקון בודק 0.1.30 (ליקויים 1–2): בעריכה – טבלה בלי tbody עם כפתורי שם פריט בשורות, וטבלה בלי thead ששורתה הראשונה שורת נתונים עם th – בלי תוכן שורות', async () => {
+  await agLs({ agTy: '1', agNoTb: '1' });
+  try {
+    const r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    const E = r.edit;
+    assert.deepEqual([r.alarm, E.st, E.leave], [false, 'ok', 'nav'], JSON.stringify(E).slice(0, 2000));
+    assert.deepEqual(E.data, [{ kind: 'table', heads: ['?', '?', '?', '?', ''], btns: ['הוסף ברקוד'] }, { kind: 'table', heads: ['?', '?'], btns: ['הוסף פריט'] }, { kind: 'table', heads: [], btns: [] }], JSON.stringify(E.data));
+    const ej = JSON.stringify(E), txt = JSON.stringify(r); // בהוספה "קוקה" מופיע כאפשרות בורר הפריטים של כספית המדומה – לא ערך של המבצע
+    for (const v of TY_VALS.concat(['קוקה', 'מחק'])) assert.ok(!ej.includes(v), 'ערך בעריכה: ' + v);
+    for (const v of TY_VALS) assert.ok(!txt.includes(v), 'ערך בדוח: ' + v);
+    const g = await agGet();
+    assert.deepEqual([g.agEditN, g.attHits], ['1', null], JSON.stringify(g));
+  } finally { await agLs(); }
+});
+
+test('תיקון בודק 0.1.30 (ליקוי 3): POST בזמן היציאה – אחרי הסוג האחרון, ובטופס ההוספה עצמו (one) → אזעקה ועצירה', async () => {
+  await agLs({ agTy: '1', agLeavePost: '8' });
+  try {
+    let r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    let F = r.form;
+    assert.deepEqual([r.alarm, F.alarm, F.typesAlarm, F.types.length], [true, true, true, 8], JSON.stringify(F.types).slice(0, 3000));
+    const t = F.types[7];
+    assert.deepEqual([t.st, t.netAlarm, t.alarm, t.leave, t.cnt], ['ok', true, true, 'nav', 3], JSON.stringify(t));
+    assert.deepEqual(t.netWrite, [{ m: 'POST', p: '/bo/promotions/leave-draft', st: 404 }]);
+    assert.ok(F.types.slice(0, 7).every((x) => !x.alarm), 'רק הסוג האחרון');
+    assert.deepEqual(r.edit, { st: 'stopped' });
+    let g = await agGet();
+    assert.deepEqual([g.agEditN, g.agTySel, g.attHits], [null, '8', null], JSON.stringify(g));
+    await agLs({ agTy: '1', agLeavePost: '0' });
+    r = await sw.evaluate(() => self.__cxTest.promo('#/advanced-promotions'));
+    F = r.form;
+    assert.deepEqual([r.alarm, F.alarm, F.netAlarm, F.leave, F.types, F.st], [true, true, true, 'nav', undefined, 'ok'], JSON.stringify(F).slice(0, 2000));
+    assert.deepEqual(F.netWrite, [{ m: 'POST', p: '/bo/promotions/leave-draft', st: 404 }]);
+    assert.deepEqual(r.edit, { st: 'stopped' });
+    g = await agGet();
+    assert.deepEqual([g.agEditN, g.agTySel, g.attHits], [null, null, null], JSON.stringify(g));
   } finally { await agLs(); }
 });
 

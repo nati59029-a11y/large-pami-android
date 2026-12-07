@@ -1158,15 +1158,17 @@ const PICK_ITEMS = /פריט|מוצר|ברקוד|מק"ט/;
 function promoPickers(doc, o) {
   const edit = !!(o && o.edit), { modal, root } = promoFormRoot(doc), out = [];
   const skip = (el) => !!(el.closest && (el.closest('#store-switch-field') || el.closest('.multiselect,.v-select,.dropdown-menu') || (!modal && el.closest(PROMO_NAV))));
-  const ROW = 'tbody tr,.ag-row,[role=row]:not(.ag-header-row),li,.list-group-item';
+  const ROW = '.ag-row,[role=row]:not(.ag-header-row),li,.list-group-item';
+  // תיקון בודק 0.1.30: כל tr שאינו שורת כותרת (ההורה הקרוב מבין thead / tbody / tfoot / table אינו thead) = שורת נתונים – גם בלי tbody (טבלה שנבנתה ב-Vue)
+  const inRow = (el) => { for (let r = el.closest('tr'); r; r = r.parentElement && r.parentElement.closest('tr')) { const g = r.parentElement && r.parentElement.closest('thead,tbody,tfoot,table'); if (!g || !g.matches('thead')) return true; } return !!el.closest(ROW); };
   const boxOf = (c) => { const b = c.parentElement && c.parentElement.closest('.form-group,fieldset,.panel,.card,.section,.box,.tab-pane'); return b && root.contains(b) && b !== root && !pageLevel(doc, b) ? b : c.parentElement || c; };
-  const btnsOf = (box) => { const B = []; for (const b of all(box, 'button,[role=button],input[type=button],a.btn')) { if (B.length >= 10) break; if (!visible(b) || skip(b) || b.closest(ROW)) continue; const t = norm(String(b.tagName).toLowerCase() === 'input' ? b.value : own(b) || b.getAttribute('title') || b.getAttribute('aria-label')).slice(0, 80); if (t && !B.includes(t)) B.push(t); } return B; };
+  const btnsOf = (box) => { const B = []; for (const b of all(box, 'button,[role=button],input[type=button],a.btn')) { if (B.length >= 10) break; if (!visible(b) || skip(b) || inRow(b)) continue; const t = norm(String(b.tagName).toLowerCase() === 'input' ? b.value : own(b) || b.getAttribute('title') || b.getAttribute('aria-label')).slice(0, 80); if (t && !B.includes(t)) B.push(t); } return B; };
   const lblOf = (box) => { const l = box.querySelector && box.querySelector('label,legend,.control-label,.panel-heading,.panel-title,h4,h5'); return l && visible(l) ? own(l).slice(0, 80) : ''; };
   const C = all(root, 'table,.ag-root-wrapper,[role=grid],.list-group,[role=list]').filter((c) => visible(c) && !skip(c) && !(c.parentElement && c.parentElement.closest('table,.ag-root-wrapper,[role=grid],.list-group,[role=list]')));
   for (const c of C.slice(0, 6)) {
     const kind = c.matches('table') ? 'table' : c.matches('.ag-root-wrapper,[role=grid]') ? 'grid' : 'list';
     let H = all(c, 'thead th,.ag-header-cell-text,[role=columnheader]');
-    if (!H.length && kind === 'table') { const r = c.querySelector('tr'); H = r ? all(r, 'th') : []; }
+    if (!H.length && kind === 'table') { const r = c.querySelector('tr'); H = r && !r.querySelector('td') ? all(r, 'th') : []; } // בלי thead: השורה הראשונה – רק אם אין בה td (אחרת זו שורת נתונים עם כותרת שורה)
     const heads = [];
     for (const h of H) { if (heads.length >= 20) break; if (h.closest('.ag-header-cell') && h.matches('[role=columnheader]') && h.querySelector('.ag-header-cell-text')) continue; heads.push(own(h).slice(0, 80)); }
     const box = boxOf(c);
