@@ -11,7 +11,7 @@ const TXT_MAX = 1000;            // המלל שהעובדת רואה
 const SUBJ_MAX = 200;
 const ATT_MAX = 4;               // קבצים לבדיקה בכל מייל
 const FILE_MAX = 10 * 1024 * 1024; // כמו בקליטת החשבוניות (SI.MAX_FILE)
-const BIG_MAX = 25 * 1024 * 1024; // 30.11: במייל "דף אכיל" – תמונה עד מגבלת Gmail; מעל FILE_MAX מוקטנת בשרת (functions/edb-mail.js)
+const BIG_MAX = 25 * 1024 * 1024; // 30.11: במייל "דף אכיל" – תמונה עד מגבלת Gmail; מעל FILE_MAX – 7.12.2026: נשמרת כמו שהיא, בלי הקטנה (functions/edb-mail.js)
 const CAP_PX = 4000;             // צד ארוך של תמונה מוקטנת (כמו CAP של מסך ההדפסה)
 const AI_PX = 1600;              // צד ארוך של העותק שנשלח למזכירה
 const AREA = { w: 200, h: 287 }; // שטח ההדפסה בדף A4 (שוליים 5 מ"מ – PG במסך ההדפסה), מ"מ
@@ -301,16 +301,19 @@ function shrinkTo(w, h) {
 const cmTxt = (mm) => String(Math.round(mm) / 10);
 const szTxt = (it) => (it.sh === 'r' ? cmTxt(it.w) + '×' + cmTxt(it.h) : cmTxt(it.w)) + ' ס"מ';
 const shTxt = (sh) => (sh === 'c' ? 'עיגול' : sh === 's' ? 'ריבוע' : 'מלבן');
+// 7.12.2026 (שלב ב, החלטת בעל העסק 4): בכל מייל ללקוח – שורה ברורה שהמייל נשלח אוטומטית על ידי מערכת AI, ושאפשר לבקש נציג אנושי.
+//   (הטיפול בתשובה "אני רוצה נציג אנושי" – שלב ד. כאן רק הנוסח; היום תשובה כזו היא "הערה" – okReply מחזיר chg, ולא מדפיסים)
+const AI_LINE = 'המייל הזה נשלח אוטומטית על ידי מערכת AI (בינה מלאכותית) של העסק.\nמעדיפים לדבר עם אדם? השיבו למייל הזה: "אני רוצה נציג אנושי".';
 // נוסח קבוע (לא טקסט של המודל): שאלה ללקוחה על פריטים שלא נכנסים בדף. null – אין פריט כזה
 function askText(plan) {
   const L = (plan && Array.isArray(plan.items) ? plan.items : []).filter((it) => it && it.big && it.w > 0 && it.h > 0).slice(0, 5);
   if (!L.length) return null;
   const lines = L.map((it) => { const s = shrinkTo(it.w, it.h); return '• ' + shTxt(it.sh) + ' ' + szTxt(it) + ' – גדול מדף ההדפסה (עד 20×28.7 ס"מ). אפשר להקטין ל-' + szTxt({ sh: it.sh, w: s.w, h: s.h }) + ', או לחלק לשני חלקים.'; });
-  return 'שלום,\nתודה על ההזמנה של הדף האכיל.\n' + lines.join('\n') + '\nמה תעדיפי? אפשר פשוט להשיב למייל הזה.\n\nההודעה נשלחה אוטומטית.';
+  return 'שלום,\nתודה על ההזמנה של הדף האכיל.\n' + lines.join('\n') + '\nמה תעדיפי? אפשר פשוט להשיב למייל הזה.\n\n' + AI_LINE;
 }
 // נוסח קבוע: התצוגה ללקוחה לאישור (n דפים מצורפים)
 const pvText = (n) => 'שלום,\nמצורפת תצוגה של הדף האכיל' + (n > 1 ? ' (' + n + ' דפים)' : '') + ' לפני ההדפסה.\n'
-  + 'לאישור – השיבי למייל הזה "מאשרת". אם צריך לשנות משהו – כתבי מה לשנות.\nההדפסה תצא רק אחרי האישור שלך.\n\nההודעה נשלחה אוטומטית.';
+  + 'לאישור – השיבי למייל הזה "מאשרת". אם צריך לשנות משהו – כתבי מה לשנות.\nההדפסה תצא רק אחרי האישור שלך.\n\n' + AI_LINE;
 // תשובת הלקוחה לתצוגה (מלל אחרי cleanText – בלי הציטוט של המייל הקודם): 'ok' – אישור או שבח / תודה בלבד; 'chg' – כל דבר אחר (בקשת שינוי, שאלה, לא ברור); '' – ריק.
 // בקוד בלבד (בלי מודל). החלטת בעל העסק 12 (מעודכנת): תשובה שכל תוכנה אישור / שבח / תודה ("מצוין", "מושלם", "יפה מאוד", "תודה רבה", כולל ! ואימוג'י) = אישור.
 // ברכה ("שלום", "בברכה") מותרת אבל לא נחשבת אישור לבד. חתימה – רק השם של השולח (names – מילים משם התצוגה בכותרת From). כל מילה אחרת, מספר,
@@ -346,4 +349,42 @@ function parseAsk(text, nf) {
   return parsePlan(text, Array.from({ length: Math.max(0, nf | 0) }, (_, i) => i));
 }
 
-module.exports = { REPLY_MAX, PG, pack, focus, srvDraft, shrinkTo, askText, pvText, okReply, ASK_SYS, askUser, parseAsk, PLAN_PAGES, PLAN_PCS, MANY, imgMagic, TXT_MAX, SUBJ_MAX, ATT_MAX, FILE_MAX, BIG_MAX, CAP_PX, AI_PX, AREA, AI_MAX, IMG_MIN, readJ, parseBoxes, fitsA4, parsePlan, NOTE, NOTE_AI, MIMES, hasEdb, cleanText, cleanSubj, noText, attMime, pickAtts, candidate, SYS, userText, parseAi, dims, fileName };
+
+// ---------- 7.12.2026 (שלב ב, החלטות בעל העסק 1–3): כתובת הלקוח, זיכרון לקוח (edbc), מילוי הגלישה ----------
+// כתובת שהעובד מקליד: אימות קפדני – כתובת אחת בלבד, ASCII מודפס בלבד (בלי רווח / שורה חדשה / פסיק / < > / שם תצוגה), חלק מקומי עד 64,
+// דומיין עם 2+ חלקים תקינים (אותיות, ספרות, מקף – לא בקצה), סיומת אותיות (או xn--), עד 254 תווים. מחזיר את הכתובת באותיות קטנות, או '' כשלא תקינה.
+// אותה קבוצת תווים כמו G.addrOf (mime) – כך כתובת שעברה כאן תמיד עוברת גם שם.
+const TO_MAX = 254;
+const LOCAL_RE = /^[a-z0-9_%+-]+(?:\.[a-z0-9_%+-]+)*$/;
+const LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const TLD_RE = /^[a-z]{2,24}$/; // תיקון בודק: בדיוק כמו G.addrOf (בלי xn--) – כתובת שעוברת כאן תמיד עוברת גם ב-mime
+function normTo(v) {
+  if (typeof v !== 'string' || v.length > TO_MAX + 40 || /[^\x20-\x7e]/.test(v)) return ''; // שורה חדשה / תו בקרה / לא ASCII – בשום מקום, גם בקצוות
+  const s = v.trim().toLowerCase();
+  if (!s || s.length > TO_MAX || !/^[\x21-\x7e]+$/.test(s)) return '';
+  const at = s.split('@');
+  if (at.length !== 2) return '';
+  const [lp, dom] = at;
+  if (!lp || lp.length > 64 || !LOCAL_RE.test(lp) || !dom || dom.length > 253 || dom.lastIndexOf('.') > 190) return ''; // 190 – כמו G.addrOf
+  const L = dom.split('.');
+  if (L.length < 2 || !L.every((x) => LABEL_RE.test(x)) || !TLD_RE.test(L[L.length - 1])) return '';
+  return s;
+}
+// מפתח הרשומה של הלקוח בעסק (edbc/{key}): גיבוב של הכתובת המנורמלת – בלי הכתובת בנתיב
+const cliKey = (a) => require('node:crypto').createHash('sha256').update('edbc|' + a, 'utf8').digest('hex').slice(0, 40);
+// כתובת שאינה של אדם (מענה אוטומטי / מערכת) – לעולם לא "שליחה לבד"
+const BOT_LP = /^(?:no-?reply|do-?not-?reply|donotreply|mailer-daemon|postmaster|bounces?|notifications?|notify|alerts?|auto-?reply|autoresponder|daemon|system|newsletter|news|robot|bot)(?:[+._-].*)?$/;
+const botAddr = (a) => { const s = normTo(a); return !s || BOT_LP.test(s.split('@')[0]); };
+// מילוי הצורה (כולל הגלישה bp) – עותק של cov ב-app-source/www/edb-edit.js (החלטה 3: הגלישה של 1.5 מ"מ מחוץ לקו החיתוך מתמלאת בתמונה, כמו באפליקציה).
+// I = { w, h } (מידות המקור), d = { x, y, z?, rot? }. מחזיר sc (פיקסלים לפיקסל מקור) ו-tx,ty (מרכז התמונה ביחס למרכז הצורה)
+const DEG = Math.PI / 180;
+function cov(I, d, wp, hp, bp) {
+  const q = Math.round((+d.rot || 0) / 90) % 2 !== 0, a = q ? I.h : I.w, b = q ? I.w : I.h, an = (+d.rot || 0) * DEG, co = Math.cos(an), si = Math.sin(an), A = wp / 2 + (bp || 0), B = hp / 2 + (bp || 0);
+  const need = (tx, ty) => { let m = 0; for (const sx of [-1, 1]) for (const sy of [-1, 1]) { const x = sx * A - tx, y = sy * B - ty, u = x * co + y * si, v = -x * si + y * co; m = Math.max(m, 2 * Math.abs(u) / I.w, 2 * Math.abs(v) / I.h); } return m; };
+  const sc = Math.max(Math.max(wp / a, hp / b) * (+d.z || 1), need(0, 0)), X = (+d.x || 0) * wp, Y = (+d.y || 0) * hp;
+  let t = 1;
+  if (need(X, Y) > sc * (1 + 1e-9)) { let lo = 0, hi = 1; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (need(X * m, Y * m) <= sc * (1 + 1e-9)) lo = m; else hi = m; } t = lo; }
+  return { sc, tx: X * t, ty: Y * t };
+}
+
+module.exports = { AI_LINE, TO_MAX, normTo, cliKey, botAddr, cov, REPLY_MAX, PG, pack, focus, srvDraft, shrinkTo, askText, pvText, okReply, ASK_SYS, askUser, parseAsk, PLAN_PAGES, PLAN_PCS, MANY, imgMagic, TXT_MAX, SUBJ_MAX, ATT_MAX, FILE_MAX, BIG_MAX, CAP_PX, AI_PX, AREA, AI_MAX, IMG_MIN, readJ, parseBoxes, fitsA4, parsePlan, NOTE, NOTE_AI, MIMES, hasEdb, cleanText, cleanSubj, noText, attMime, pickAtts, candidate, SYS, userText, parseAi, dims, fileName };

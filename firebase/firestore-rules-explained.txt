@@ -1601,6 +1601,12 @@ service cloud.firestore {
       allow update: if lpW() && rEdb() && edbmDone(resource.data, request.resource.data);
       allow delete: if lpW() && rMgr();
     }
+    // שלב ב (7.12.2026, "אישור לקוח במייל לדף אכיל"): edbc/{key} – זיכרון לקוח לפי כתובת מייל (key = גיבוב sha256 של הכתובת המנורמלת, 40 תווים).
+    //   שדות: a (הכתובת), n (מספר שליחות), last, lastBy, auto (true – השרת שולח ללקוח הזה טיוטה לבד), dec, autoBy, autoAt.
+    //   נכתב רק בשרת (functions/edb-mail.js – secEdbmPv op 'auto' / שליחה). קריאה – מנהל או עובד עם הרשאת edb (כדי להציג "לבד" בכפתור). אין כתיבה מהאפליקציה.
+    match /edbc/{id} {
+      allow read: if rEdb();
+    }
     match /prod/{id} {
       allow read: if rOrd() || rLbl();
       allow create, update, delete: if false;
