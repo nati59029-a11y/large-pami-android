@@ -472,3 +472,18 @@ describe('דף אכיל – משבצת עגולה נחתכת לעיגול לפנ
     assert.match(s1, / c h W n [\d.]+ 0 0 [\d.]+ [\d.]+ [\d.]+ cm \/Im0 Do Q/); assert.doesNotMatch(s0, / W n /);
   });
 });
+
+describe('דף אכיל – כמות עותקים', () => {
+  it('cpN בין 1 ל-10, rep חוזר על העמודים', () => {
+    assert.equal(EC.cpN(0), 1); assert.equal(EC.cpN(99), EC.CPMAX); assert.equal(EC.cpN('3'), 3); assert.equal(EC.cpN(2.7), 2); assert.equal(EC.cpN(NaN), 1);
+    assert.deepEqual(EC.rep([1, 2], 3), [1, 2, 1, 2, 1, 2]); assert.deepEqual(EC.rep([1], 0), [1]);
+  });
+  it('PDF עם 5 עותקים: 5 עמודים, תמונה אחת בקובץ, טבלת xref תקינה', () => {
+    const zlib = require('node:zlib');
+    const pg = { imgs: [{ w: 4, h: 3, flate: new Uint8Array(zlib.deflateSync(Buffer.alloc(36, 200))) }], draws: [{ i: 0, x: 0, y: 0, w: 10, h: 10 }] };
+    const s = Buffer.from(EC.mkPdf(EC.rep([pg], 5))).toString('latin1');
+    assert.match(s, /\/Count 5 /); assert.equal((s.match(/\/Subtype \/Image/g) || []).length, 1); assert.equal((s.match(/\/Type \/Page /g) || []).length, 5);
+    const xr = +s.match(/startxref\n(\d+)/)[1], N = +s.match(/xref\n0 (\d+)/)[1];
+    s.slice(xr).split('\n').slice(3, 2 + N).forEach((l, i) => assert.ok(s.slice(+l.slice(0, 10)).startsWith((i + 1) + ' 0 obj'), 'אובייקט ' + (i + 1)));
+  });
+});

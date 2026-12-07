@@ -120,11 +120,11 @@ function mkPdfN(pgs){const parts=[],offs=[];let len=0;
  const enc=s=>{const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i)&255;return u};
  const push=b=>{if(typeof b==='string')b=enc(b);parts.push(b);len+=b.length};
  const obj=(n,f)=>{offs[n]=len;push(n+' 0 obj\n');f();push('\nendobj\n')};
- const box=`[0 0 ${PT.w} ${PT.h}]`,P=[];let n=3;pgs.forEach(pg=>{const I=pg.imgs||[];P.push({pg,I,o:n});n+=2+I.length});const N=n-1;
+ const box=`[0 0 ${PT.w} ${PT.h}]`,P=[],seen=new Map();let n=3;pgs.forEach(pg=>{const f=seen.get(pg);if(f){P.push({pg,I:f.I,o:n,r:f});n+=1;return}const I=pg.imgs||[],q={pg,I,o:n};seen.set(pg,q);P.push(q);n+=2+I.length});const N=n-1;
  push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
  obj(1,()=>push('<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>'));
  obj(2,()=>push(`<< /Type /Pages /Count ${P.length} /Kids [${P.map(q=>q.o+' 0 R').join(' ')}] >>`));
- P.forEach(({pg,I,o})=>{const cs=content(pg);
+ P.forEach(({pg,I,o,r})=>{if(r){obj(o,()=>push(`<< /Type /Page /Parent 2 0 R /MediaBox ${box} /CropBox ${box} /Resources << /XObject << ${I.map((_,i)=>`/Im${i} ${r.o+2+i} 0 R`).join(' ')} >> >> /Contents ${r.o+1} 0 R >>`));return}const cs=content(pg);
   obj(o,()=>push(`<< /Type /Page /Parent 2 0 R /MediaBox ${box} /CropBox ${box} /Resources << /XObject << ${I.map((_,i)=>`/Im${i} ${o+2+i} 0 R`).join(' ')} >> >> /Contents ${o+1} 0 R >>`));
   obj(o+1,()=>{push(`<< /Length ${cs.length} >>\nstream\n`);push(cs);push('endstream')});
   I.forEach((im,i)=>obj(o+2+i,()=>{const b=im.flate||im.jpg;push(`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /${im.flate?'FlateDecode':'DCTDecode'} /Length ${b.length} >>\nstream\n`);push(b);push('\nendstream')}))});
@@ -246,14 +246,16 @@ function mxNorm(mx,nds){if(!mx||typeof mx!=='object'||!Array.isArray(mx.pages)||
 function mxLay(mx,p,sel){const P=mx&&Array.isArray(mx.pages)?mx.pages:[],pi=clamp(Math.trunc(+p)||0,0,Math.max(0,P.length-1));let j0=0;for(let i=0;i<pi;i++)j0+=P[i].slots.length;
  const slots=(P[pi]?P[pi].slots:[]).map((q,i)=>({x:q.x,y:q.y,w:q.w,h:q.h,sh:q.sh,j:j0+i})),s=slots.find(q=>q.j===sel)||slots[0]||{w:0,h:0,sh:'c'};
  return{k:'mx',p:pi,np:P.length,N:P.reduce((a,q)=>a+q.slots.length,0),j0,n:slots.length,slots,shape:s.sh,w:s.w,h:s.h}}
-const API={PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
+// 7.12.2026: כמות עותקים (1–10, בקשת בעל העסק). cpN – מספר תקין; rep – הרשימה חוזרת n פעמים (אותם אובייקטים – ב-PDF בלי שכפול תמונות)
+const CPMAX=10,cpN=v=>Math.max(1,Math.min(CPMAX,Math.floor(+v)||1)),rep=(a,n)=>{const o=[];for(let i=0;i<cpN(n);i++)o.push(...a);return o};
+const API={CPMAX,cpN,rep,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
 root.EdbCore=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined')return;
 
 /* =================== המסך =================== */
 const CALK='lp-edb-cal',T='הדפסת דף אכיל';
-const S={mx:null,mxp:0,src:'',pr:0,alb:null,st:1,k:'c12',cu:{sh:'c',w:50,h:50},L:null,img:null,imgs:[],gi:-1,ds:[newD(0)],slots:[],selS:-1,mode:'all',pvBig:false,cut:true,pdf:null,ptg:-1,busy:0,sel:-1,pid:null,pname:'',saveErr:'',rst:0};
+const S={mx:null,mxp:0,src:'',pr:0,alb:null,st:1,k:'c12',cu:{sh:'c',w:50,h:50},L:null,img:null,imgs:[],gi:-1,ds:[newD(0)],slots:[],selS:-1,mode:'all',pvBig:false,cut:true,cp:1,pdf:null,ptg:-1,busy:0,sel:-1,pid:null,pname:'',saveErr:'',rst:0};
 const mgr=()=>(typeof isA==='function'&&isA())||!!(SY&&SY.sa);
 const ok=()=>!!SY&&!SY.mg&&!(typeof bzOff==='function'&&bzOff('showEdb'))&&(mgr()||(typeof isW==='function'&&isW()&&!!(SY.perms&&SY.perms.edb===true)));
 // 30.11: טיוטה משולבת (k:'mx') – הפריסה של הדף המוצג (S.mxp); משבצות כל הדפים ב-S.slots, והעיצוב של כל משבצת קבוע (S.mx.sd)
@@ -288,6 +290,7 @@ const css=`<style>#edbW .edSt{display:flex;gap:6px;margin-bottom:10px}#edbW .edS
 #edbW .edTh img{width:100%;display:block}#edbW .edTh small{display:block;color:#333}
 #edbW .edQ{display:inline-flex;align-items:center;gap:6px;font-weight:700}#edbW .edQ i{width:12px;height:12px;border-radius:50%;display:inline-block}
 #edbW .edQ.g i{background:#2fae5b}#edbW .edQ.y i{background:#e6b422}#edbW .edQ.r i{background:#e0483e}#edbW .edQ.r{color:#e0483e}
+#edbW .edCp{display:flex;align-items:center;gap:10px;margin-top:8px}#edbW .edCp span{flex:1;font-weight:700}#edbW .edCp .btn{width:48px;min-height:44px;padding:0;font-size:1.4rem}#edbW .edCp b{min-width:2ch;text-align:center;font-size:1.2rem}
 #edbW .edWarn{border:2px solid var(--acc);border-radius:12px;padding:10px;font-weight:700;color:var(--acc);margin:10px 0}
 #edbW label.f{display:block;margin:6px 0}#edbW label.f input,#edbW label.f select{width:100%;min-height:44px}
 #edbW .edPv{display:flex;gap:10px;align-items:flex-start}#edbW .edPv .edPg{flex:none;width:136px;padding:0}#edbW .edPv.big{flex-direction:column;align-items:stretch}#edbW .edPv.big .edPg{width:100%}#edbW .edPv.big canvas{max-width:300px}
@@ -353,8 +356,10 @@ function stepImg(){const I=S.img,P=S.pdf;
  return h+nav(0,1,'הבא – עריכה ופריסה',!I)}
 const worstQ=E=>{let w=null;new Set(S.slots.map(s=>s.d)).forEach(di=>{const v=S.ds[di]?E.quality(S.ds[di]):null;if(v&&(!w||v.d<w.d))w=v});return w};
 // סבב 5: דף מהאלבום בצעד ההדפסה (S.alb) – תמונה ממוזערת, שם, הדפסה ופתיחה לעריכה
+const cpBox=()=>`<div class="edCp"><span>כמות עותקים</span><button class="btn g" data-a="edbCp" data-v="1" aria-label="עוד עותק">+</button><b id="edbCpV" aria-live="polite">${S.cp}</b><button class="btn g" data-a="edbCp" data-v="-1" aria-label="עותק אחד פחות">−</button></div>`;
+const prTxt=()=>S.cp>1?`הדפסה (${S.cp} עותקים)`:'הדפסה';
 const albCard=a=>`<div class="card"><div style="display:flex;gap:10px;align-items:center"><img data-th="${esc(a.id)}" alt="" style="width:84px;height:119px;object-fit:contain;background:#fff;border-radius:4px;flex:none"><div style="min-width:0"><b style="display:block;overflow-wrap:anywhere">${esc(a.nm)}</b><small class="note" style="display:block">דף מוכן מהאלבום · ${esc(albLay(a))}</small></div></div>
-<button class="btn w" data-a="edbAlbPrint" style="margin-top:10px">הדפסה</button><button class="btn g w" data-a="edbAlbEdit" data-v="${esc(a.id)}" style="margin-top:8px">פתח לעריכה</button></div>`;
+${cpBox()}<button class="btn w edPr" data-a="edbAlbPrint" style="margin-top:10px">${prTxt()}</button><button class="btn g w" data-a="edbAlbEdit" data-v="${esc(a.id)}" style="margin-top:8px">פתח לעריכה</button></div>`;
 function step4(){const L=lay(),c=calGet(),X=St(),p=X?X.cfg():{on:false,name:'',port:''},E=root.EdbEdit,q=S.img&&E?worstQ(E):null,nat=isNatv(),sOn=X&&X.stnOn(S.stn);
  stnLoad();
  let h=p.on?`<div class="edWarn">המחשב הזה הוא תחנת ההדפסה: ההדפסה נשלחת ישר למדפסת "${esc(p.name)}" דרך עוזר ההדפסה</div>`
@@ -362,7 +367,7 @@ function step4(){const L=lay(),c=calGet(),X=St(),p=X?X.cfg():{on:false,name:'',p
  h+=S.alb?albCard(S.alb):`
 ${mxWarn()}<div class="card"><b>${esc(layTxt(L))}</b>${q?`<div style="margin-top:6px"><span class="edQ ${q.c}"><i></i>איכות: ${q.d} DPI – ${q.t}</span></div>`:''}
 <label class="row" style="gap:8px;align-items:center;margin-top:10px;min-height:44px"><input type="checkbox" data-c="edbCut"${S.cut?' checked':''} style="width:24px;height:24px"> קווי חיתוך אפורים</label>
-<button class="btn w" data-a="edbPrint" style="margin-top:8px"${S.img?'':' disabled'}>הדפסה</button>
+${cpBox()}<button class="btn w edPr" data-a="edbPrint" style="margin-top:8px"${S.img?'':' disabled'}>${prTxt()}</button>
 <button class="btn g w" data-a="edbAlbSave" style="margin-top:8px"${S.img?'':' disabled'}>שמור לאלבום</button><small class="note" style="display:block;margin-top:4px">שומר את הדף כמו שהוא בענן של העסק, להדפסה מיד מכל טלפון ומחשב בעסק.</small></div>${pvBox()}`;
  h+=`
 <details class="card"${c.sx!==1||c.sy!==1||c.ox||c.oy?'':''}><summary>כיול מדפסת</summary>
@@ -400,6 +405,8 @@ function relay(fn){const a=S.L&&S.L.n?Math.min(S.L.w,S.L.h):0;fn();S.L=null;cons
 ACT.edbLay=el=>relay(()=>{S.k=el.dataset.v});
 CHG.edbCu=el=>{const n=el.name;relay(()=>{S.cu[n]=n==='sh'?el.value:clamp(+el.value||10,10,n==='h'?287:200)})};
 CHG.edbCut=el=>{S.cut=!!el.checked};
+ACT.edbCp=el=>{const v=cpN(S.cp+(+el.dataset.v||0));if(v===S.cp){if(S.cp>=CPMAX)toast('עד '+CPMAX+' עותקים בכל הדפסה');return}S.cp=v;
+ const b=document.getElementById('edbCpV');if(b)b.textContent=v;document.querySelectorAll('#edbW .edPr').forEach(x=>{x.textContent=prTxt()})};
 // תמונה: מוקטנת למה שצריך ל-300 DPI (עד cap בצד הארוך; לכללית – 4000, לפרטית של משבצת – לפי גודלה) + עותק קטן לתצוגה (עד 1024). כתובת ה-blob משוחררת מיד
 const loadImg=f=>new Promise((res,rej)=>{const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);res(im)};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('התמונה לא נפתחה'))};im.src=u});
 function mkImg(src,w,h,name,cap,blob){const F=fitCap(w,h,cap),c=document.createElement('canvas');c.width=F.w;c.height=F.h;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,F.w,F.h);g.imageSmoothingQuality='high';g.drawImage(src,0,0,F.w,F.h);
@@ -586,13 +593,16 @@ async function viaWeb(o){const U=(await pagesOf(o)).map(b=>URL.createObjectURL(b
  f.contentWindow.focus();f.contentWindow.print();
  setTimeout(()=>{if(document.getElementById('edbPf')===f)f.remove();U.forEach(u=>{try{URL.revokeObjectURL(u)}catch(e){}})},120000);return true}
 // סבב 5: o.alb – דף מהאלבום (לתחנה: הפניה בלי העלאה); o.pdfF – יצירת ה-PDF רק כשצריך (טלפון); o.onSent – אחרי שליחה מוצלחת (סימון "הודפס")
+// 7.12.2026: o.cp – כמות עותקים. תחנה (המחשב הזה / שליחה למחשב): עבודה נפרדת לכל עותק (בתור, אחת אחרי השנייה – כל עבודה בגבולות של עוזר ההדפסה);
+//   טלפון: PDF אחד עם העמודים חוזרים (o.pdfF(cp)); דפדפן: העמודים חוזרים
 async function send(o){const how=await send0(o);if(o.onSent&&['helper','queued','station','native','web'].includes(how)){try{o.onSent(how)}catch(e){}}return how}
 async function send0(o){const X=St(),c=X?X.cfg():null;
- if(c&&c.on){const r=await X.local(await pagesOf(o),o.name);return r&&r.queued?'queued':'helper'} // המצב (חסר נייר / הודפס) – בחלון ההודעות של התחנה
- if(o.how==='station'&&X){const r=o.alb?await X.sendAlb(o.alb,o.title):await X.send(await pagesOf(o),o.title);return r===false?'station-fail':'station'}
+ const cp=cpN(o.cp),ttl=i=>cp>1?(o.title||'דף אכיל')+' ('+(i+1)+'/'+cp+')':o.title;
+ if(c&&c.on){const pg=await pagesOf(o);let r0=null;for(let i=0;i<cp;i++){const r=await X.local(pg,o.name);if(!i)r0=r}return r0&&r0.queued?'queued':'helper'} // המצב (חסר נייר / הודפס) – בחלון ההודעות של התחנה
+ if(o.how==='station'&&X){const pg=o.alb?null:await pagesOf(o);for(let i=0;i<cp;i++){const r=o.alb?await X.sendAlb(o.alb,ttl(i)):await X.send(pg,ttl(i));if(r===false)return 'station-fail'}return 'station'}
  const C=typeof shNat==='function'?shNat():null;
- if(C&&C.Plugins&&C.Plugins.PdfPrint){await C.Plugins.PdfPrint.print({name:o.name||'edible',data:o.pdfB64||shB64(o.pdf||await o.pdfF())});return 'native'}
- await viaWeb(o);return 'web'}
+ if(C&&C.Plugins&&C.Plugins.PdfPrint){await C.Plugins.PdfPrint.print({name:o.name||'edible',data:o.pdfB64||shB64(o.pdf||await o.pdfF(cp))});return 'native'}
+ await viaWeb(cp>1?Object.assign({},o,{pages:rep(await pagesOf(o),cp)}):o);return 'web'}
 // לפני שליחה: יש תחנה פעילה בעסק והמכשיר הזה אינו התחנה – חלון בחירה (ברירת המחדל, הכפתור הראשון: שליחה למחשב).
 // תמונות העמוד נוצרות לפני החלון (הקנבסים משתחררים מיד), ונשמרות ב-PEND עד הבחירה
 let PEND=null;
@@ -613,6 +623,8 @@ async function build(dpi,pdf,p){const L0=lay(),L=p!=null&&L0.k==='mx'?mxLay(S.mx
  const pg={imgs,draws:L.slots.map((q,i)=>Object.assign({i:ix[S.slots[jOf(q,i)].d],x:q.x-bl,y:q.y-bl,w:q.w+2*bl,h:q.h+2*bl},(q.sh||L.shape)==='c'?{c:1}:{})).filter(d=>d.i!=null),cuts:S.cut?L.slots.map(q=>({c:(q.sh||L.shape)==='c',x:q.x,y:q.y,w:q.w,h:q.h})):[],cal:calGet()};
  E.freeKey();return{pg,cvs}}
 let pBusy=0;
+// אחרי הדפסה שנשלחה – חוזרים לעותק אחד (דף אכיל יקר: לא להדפיס שוב כמה עותקים בטעות)
+const cpReset=()=>{S.cp=1;const b=document.getElementById('edbCpV');if(b)b.textContent=1;document.querySelectorAll('#edbW .edPr').forEach(x=>{x.textContent=prTxt()})};
 /* 28.11.2026 (חדות): עמוד ה-PNG (לתחנה, לעוזר, לדפדפן ולאלבום) ב-600 DPI כשאפשר, עם נסיגה ל-450 / 300 (dpiPlan, dpiTry).
    מגבלת גודל: לענן (שליחה לתחנה / אלבום) – 30MB, כמו בחוקי Storage; בתחנה עצמה (עוזר ההדפסה, עד 120MB לבקשה) – 110MB.
    PDF להדפסה מהטלפון (חלון ההדפסה של אנדרואיד) – נשאר 300 DPI: קובץ של 600 DPI גדול פי 4 ועובר כ-base64 – סכנת קריסה בטלפון */
@@ -623,8 +635,8 @@ ACT.edbPrint=async el=>{if(pBusy||!S.img)return;pBusy=1;if(el)el.disabled=true;t
  try{const pid=S.pid;
   // 30.11: טיוטה משולבת – כל הדפים, במשלוח אחד (PDF אחד / כמה תמונות עמוד)
   const np=S.k==='mx'&&S.mx?S.mx.pages.length:0,pgs=np?[...Array(np).keys()]:[null];
-  const pdfF=async()=>{const P=[];for(const p of pgs){const r=await build(DPI,true,p);try{blankChk(r.pg,r.cvs);P.push(r.pg)}finally{r.cvs.forEach(freeCv)}}const pdf=mkPdf(P.length===1?P[0]:P);API.last={pg:P[0],size:pdf.length,n:P.length};return pdf};
-  doneMsg(await go({pdfF,name:'edible',title:np>1?'דף אכיל ('+np+' דפים)':'דף אכיל',pages:async()=>{const out=[];for(const p of pgs){const r=await hiPage(upLim(),null,p);API.lastDpi=r.dpi;out.push(r.b)}return out},onSent:()=>{if(S.pid===pid&&S.img){S.pr=1;save()}}}))}
+  const cp=S.cp,pdfF=async n=>{const P=[];for(const p of pgs){const r=await build(DPI,true,p);try{blankChk(r.pg,r.cvs);P.push(r.pg)}finally{r.cvs.forEach(freeCv)}}const R=rep(P,n),pdf=mkPdf(R.length===1?R[0]:R);API.last={pg:P[0],size:pdf.length,n:R.length};return pdf};
+  doneMsg(await go({cp,pdfF,name:'edible',title:np>1?'דף אכיל ('+np+' דפים)':'דף אכיל',pages:async()=>{const out=[];for(const p of pgs){const r=await hiPage(upLim(),null,p);API.lastDpi=r.dpi;out.push(r.b)}return out},onSent:()=>{cpReset();if(S.pid===pid&&S.img){S.pr=1;save()}}}))}
  catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}finally{pBusy=0;if(el)el.disabled=false}};
 // דף כיול: קו אופקי וקו אנכי של 100 מ"מ עם שנתות כל 10 מ"מ, וצלב 20 מ"מ מהקצה השמאלי והעליון. בלי כיול (גולמי)
 function calPage(){const lines=[],H=[55,60],Vx=30,V0=80;lines.push([H[0],H[1],H[0]+100,H[1],0.3]);for(let i=0;i<=10;i++)lines.push([H[0]+i*10,H[1]-(i%5?2:4),H[0]+i*10,H[1],0.2]);
@@ -723,8 +735,8 @@ ACT.edbAlbPrint=async el=>{const a=S.alb;if(pBusy||!a)return;pBusy=1;if(el)el.di
   // כיול לא ברירת מחדל – הדף מצויר מחדש עם הכיול של המכשיר הזה (ולתחנה – מועלה כמו עבודה רגילה, כי הכיול שייך לשולח)
   // 28.11: הציור מחדש – באותה רזולוציה של הדף באלבום (לפי הרוחב), עם נסיגה; ה-PDF לטלפון – עד 300 DPI
   const pages=async()=>{const b=await blob();if(raw)return[b];const im=await loadImg(b);try{const d0=dpiOfW(im.naturalWidth);return[(await dpiTry(DPIS.filter(d=>d<=d0),d=>pageBlob({draws:[{i:0,x:0,y:0,w:PG.w,h:PG.h}],cal},[im],false,d),upLim())).b]}finally{im.src=''}};
-  const pdfF=async()=>{const im=await loadImg(await blob()),c=document.createElement('canvas');try{const F=fitCap(im.naturalWidth,im.naturalHeight,pxD(PG.h,DPI));c.width=F.w;c.height=F.h;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality='high';g.drawImage(im,0,0,F.w,F.h);return mkPdf({imgs:[await imgOf(c)],draws:[{i:0,x:0,y:0,w:PG.w,h:PG.h}],cal})}finally{im.src='';freeCv(c)}};
-  doneMsg(await go({alb:raw?a.id:'',pdfF,pages,name:'edible',title:a.nm}))}
+  const pdfF=async n=>{const im=await loadImg(await blob()),c=document.createElement('canvas');try{const F=fitCap(im.naturalWidth,im.naturalHeight,pxD(PG.h,DPI));c.width=F.w;c.height=F.h;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality='high';g.drawImage(im,0,0,F.w,F.h);return mkPdf(rep([{imgs:[await imgOf(c)],draws:[{i:0,x:0,y:0,w:PG.w,h:PG.h}],cal}],n))}finally{im.src='';freeCv(c)}};
+  doneMsg(await go({cp:S.cp,alb:raw?a.id:'',pdfF,pages,name:'edible',title:a.nm,onSent:cpReset}))}
  catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}finally{pBusy=0;if(el)el.disabled=false}};
 // "פתח לעריכה": הדף נטען כתמונה אחת בפריסת "A4 מלא" (רק החלק שבתוך השוליים), כפרויקט חדש במכשיר. קווי החיתוך כבויים – הם כבר בתמונה
 ACT.edbAlbEdit=async el=>{const a=albOf(el&&el.dataset.v);if(!a||a.st!=='ok'||S.busy)return;closeDlg();S.busy=1;redraw();
