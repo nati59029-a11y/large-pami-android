@@ -16,6 +16,8 @@ on:
       - 'caspit-extension/**'
       - 'docs/caspit-extension-install.md'
       - 'scripts/sync-ext-core.js'
+      # שרת האתר (firebase/site, א2 7.12.2026) – לא חלק מהאפליקציה, לא בונה ולא מפרסם APK
+      - 'firebase/site/**'
   workflow_dispatch:
     inputs:
       publish:

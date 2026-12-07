@@ -1,0 +1,40 @@
+name: Site backend tests (emulator)
+# א2 (7.12.2026): הבדיקות של שרת האתר (firebase/site – הועתק ממאגר large-pami-site בלי שינוי התנהגות) מול האמולטור.
+# פרויקט demo בלבד, הרשאת קריאה, בלי סודות ובלי פרסום. רץ רק כשמשהו ב-firebase/site השתנה (או הקובץ הזה).
+# בדיקות האפליקציה (firebase-tests.yml) לא רצות בגלל שינוי ב-firebase/site בלבד, והקובץ הזה לא רץ בגלל שינוי באפליקציה.
+on:
+  push:
+    branches: ["feature/**", "test/**"]
+    paths: ["firebase/site/**", ".github/workflows/site-backend-tests.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: firebase/site
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        # firebase-admin 14 (בפונקציות של האתר) צריך Node 22; הפונקציות רצות על nodejs22
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Install (functions first, then the emulator tools) from the lock files
+        run: |
+          npm ci --prefix functions --no-audit --no-fund
+          npm ci --no-audit --no-fund
+      - name: Tests (emulator, project demo-largpeami)
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee "$RUNNER_TEMP/site-tests.log" || { echo "===== FAILED TESTS ====="; grep -n -A40 "not ok" "$RUNNER_TEMP/site-tests.log" | grep -v "^[0-9]*-  *at " | tail -400; exit 1; }
+      - name: Summary
+        if: always()
+        run: |
+          line=$(grep -a "==== סיכום:" "$RUNNER_TEMP/site-tests.log" | tail -1 || true)
+          echo "בדיקות שרת האתר (firebase/site): ${line:-לא נמצאה שורת סיכום}" | tee -a "$GITHUB_STEP_SUMMARY"

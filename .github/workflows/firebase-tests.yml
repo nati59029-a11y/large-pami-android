@@ -3,7 +3,8 @@ name: Firebase tests (emulator)
 on:
   push:
     branches: ["feature/**", "test/**"]  # test/** (18.11.2026): ענפי בדיקה (למשל test/pos-wave2). בטוח: אמולטור ופרויקט demo בלבד, הרשאת קריאה, בלי סודות ובלי פרסום
-    paths: ["firebase/**", "app-source/**", "large-pami-android-project.zip", ".github/workflows/firebase-tests.yml"]
+    # א2 (7.12.2026): firebase/site (שרת האתר) נבדק ב-site-backend-tests.yml – שינוי רק בתיקייה הזו לא מריץ את בדיקות האפליקציה
+    paths: ["firebase/**", "!firebase/site/**", "app-source/**", "large-pami-android-project.zip", ".github/workflows/firebase-tests.yml"]
   workflow_dispatch:
 permissions:
   contents: read

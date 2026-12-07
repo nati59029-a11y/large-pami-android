@@ -1,0 +1,2273 @@
+{
+ "g1-guest-delivery": {
+  "quote": {
+   "belowMinimum": false,
+   "lines": [
+    {
+     "lineTotal": 200,
+     "packs": 2,
+     "productId": "pA",
+     "unitPrice": 100,
+     "variantId": "v1"
+    },
+    {
+     "lineTotal": 50,
+     "packs": 1,
+     "productId": "pB",
+     "unitPrice": 50,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallments": 1,
+   "minOrderAmount": null,
+   "paymentTerms": "card",
+   "pricesIncludeVat": true,
+   "shippingFee": 50,
+   "shippingStatus": "fee",
+   "subtotal": 250,
+   "subtotalExVat": 211.86,
+   "total": 300,
+   "vatAmount": 38.14
+  },
+  "result": {
+   "status": "pending_payment",
+   "total": 300,
+   "installments": 1,
+   "keys": [
+    "accessToken",
+    "installments",
+    "orderId",
+    "orderNumber",
+    "paymentUrl",
+    "status",
+    "total"
+   ]
+  },
+  "orderKeys": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "isDemo",
+   "orderNumber",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "zoneId"
+  ],
+  "order": {
+   "cancelReason": null,
+   "customerType": "customer_private",
+   "fulfillment": "delivery",
+   "hold": null,
+   "isDemo": true,
+   "paymentTerms": "card",
+   "source": "site",
+   "status": "pending_payment",
+   "zoneId": "beit_shemesh"
+  },
+  "pricing": {
+   "authorizedAmount": null,
+   "chargedAmount": null,
+   "installments": 1,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": null,
+     "itemId": "i1",
+     "lineTotal": 200,
+     "packs": 2,
+     "priceSource": "private",
+     "productId": "pA",
+     "unitPrice": 100,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": null,
+     "itemId": "i2",
+     "lineTotal": 50,
+     "packs": 1,
+     "priceSource": "private",
+     "productId": "pB",
+     "unitPrice": 50,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 1,
+   "pricesIncludeVat": true,
+   "shippingFee": 50,
+   "shippingFeeSetBy": "auto",
+   "subtotal": 250,
+   "subtotalExVat": 211.86,
+   "total": 300,
+   "vatAmount": 38.14,
+   "vatPercent": 18
+  },
+  "costs": {
+   "costMissing": [],
+   "isDemo": true,
+   "items": [
+    {
+     "itemId": "i1",
+     "productId": "pA",
+     "totalCost": 80,
+     "unitCost": 40
+    },
+    {
+     "itemId": "i2",
+     "productId": "pB",
+     "totalCost": 20,
+     "unitCost": 20
+    }
+   ],
+   "profit": 132,
+   "profitPercent": 52.8,
+   "saleTotal": 250,
+   "totalCost": 100,
+   "totalCostWithVat": 118,
+   "vatPercent": 18
+  },
+  "payment": {
+   "code": 200,
+   "status": "received"
+  },
+  "charge": {
+   "result": "charged",
+   "total": 300,
+   "chargedAmount": 300
+  },
+  "track": {
+   "cancelReason": null,
+   "city": "בית שמש",
+   "contact": "<c>",
+   "createdAt": "<time>",
+   "earliestDate": "<time>",
+   "estimatedDate": null,
+   "fulfillment": "delivery",
+   "installments": 1,
+   "items": [
+    {
+     "colorSnapshot": "זהב",
+     "lineTotal": 200,
+     "nameSnapshot": "דמו – pA",
+     "packs": 2,
+     "unitPrice": 100
+    },
+    {
+     "colorSnapshot": "זהב",
+     "lineTotal": 50,
+     "nameSnapshot": "דמו – pB",
+     "packs": 1,
+     "unitPrice": 50
+    }
+   ],
+   "orderNumber": "<n>",
+   "shippingFee": 50,
+   "status": "awaiting_packing",
+   "subtotal": 250,
+   "total": 300,
+   "zoneId": "beit_shemesh"
+  },
+  "cancel": {
+   "status": "cancelled",
+   "payment": "refunded",
+   "refundedAmount": 300,
+   "keys": [
+    "creditInvoiceId",
+    "invoiceError",
+    "orderId",
+    "payment",
+    "refundedAmount",
+    "status"
+   ]
+  },
+  "payments": [
+   {
+    "amount": "-",
+    "authorizedAmount": "-",
+    "chargedAmount": "-",
+    "kind": "cancel",
+    "parts": [],
+    "refundedAmount": 300,
+    "status": "done"
+   },
+   {
+    "amount": "-",
+    "authorizedAmount": 300,
+    "chargedAmount": 300,
+    "kind": "auth",
+    "parts": [],
+    "refundedAmount": 300,
+    "status": "refunded"
+   },
+   {
+    "amount": 300,
+    "authorizedAmount": "-",
+    "chargedAmount": 300,
+    "kind": "charge",
+    "parts": [
+     [
+      "capture",
+      30000
+     ]
+    ],
+    "refundedAmount": 300,
+    "status": "refunded"
+   }
+  ],
+  "invoices": [
+   {
+    "docType": "credit_invoice",
+    "lines": [
+     {
+      "description": "דמו – pA – זהב",
+      "lineTotal": -200,
+      "quantity": 2,
+      "unitPrice": 100
+     },
+     {
+      "description": "דמו – pB – זהב",
+      "lineTotal": -50,
+      "quantity": 1,
+      "unitPrice": 50
+     },
+     {
+      "description": "משלוח",
+      "lineTotal": -50,
+      "quantity": 1,
+      "unitPrice": 50
+     }
+    ],
+    "number": 1,
+    "pricesIncludeVat": true,
+    "subtotalNet": -254.24,
+    "total": -300,
+    "vat": -45.76,
+    "vatPercent": 18
+   },
+   {
+    "docType": "tax_invoice_receipt",
+    "lines": [
+     {
+      "description": "דמו – pA – זהב",
+      "lineTotal": 200,
+      "quantity": 2,
+      "unitPrice": 100
+     },
+     {
+      "description": "דמו – pB – זהב",
+      "lineTotal": 50,
+      "quantity": 1,
+      "unitPrice": 50
+     },
+     {
+      "description": "משלוח",
+      "lineTotal": 50,
+      "quantity": 1,
+      "unitPrice": 50
+     }
+    ],
+    "number": 1,
+    "pricesIncludeVat": true,
+    "subtotalNet": 254.24,
+    "total": 300,
+    "vat": 45.76,
+    "vatPercent": 18
+   }
+  ],
+  "pricingAfter": {
+   "authorizedAmount": 300,
+   "chargedAmount": 300,
+   "chargedAt": "<time>",
+   "installments": 1,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": null,
+     "itemId": "i1",
+     "lineTotal": 200,
+     "packs": 2,
+     "priceSource": "private",
+     "productId": "pA",
+     "unitPrice": 100,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": null,
+     "itemId": "i2",
+     "lineTotal": 50,
+     "packs": 1,
+     "priceSource": "private",
+     "productId": "pB",
+     "unitPrice": 50,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 1,
+   "pricesIncludeVat": true,
+   "refundedAmount": 300,
+   "refundedAt": "<time>",
+   "shippingFee": 50,
+   "shippingFeeSetBy": "auto",
+   "subtotal": 250,
+   "subtotalExVat": 211.86,
+   "total": 300,
+   "vatAmount": 38.14,
+   "vatPercent": 18
+  },
+  "orderKeysAfter": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "cancelledAt",
+   "cancelledBy",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "invoiceIds",
+   "isDemo",
+   "orderNumber",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "stockCheckedBy",
+   "zoneId"
+  ]
+ },
+ "g2-guest-free-300": {
+  "quote": {
+   "belowMinimum": false,
+   "lines": [
+    {
+     "lineTotal": 300,
+     "packs": 1,
+     "productId": "p300",
+     "unitPrice": 300,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallments": 1,
+   "minOrderAmount": null,
+   "paymentTerms": "card",
+   "pricesIncludeVat": true,
+   "shippingFee": 0,
+   "shippingStatus": "free",
+   "subtotal": 300,
+   "subtotalExVat": 254.24,
+   "total": 300,
+   "vatAmount": 45.76
+  },
+  "result": {
+   "status": "pending_payment",
+   "total": 300,
+   "installments": 1,
+   "keys": [
+    "accessToken",
+    "installments",
+    "orderId",
+    "orderNumber",
+    "paymentUrl",
+    "status",
+    "total"
+   ]
+  },
+  "orderKeys": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "isDemo",
+   "orderNumber",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "zoneId"
+  ],
+  "order": {
+   "cancelReason": null,
+   "customerType": "customer_private",
+   "fulfillment": "delivery",
+   "hold": null,
+   "isDemo": true,
+   "paymentTerms": "card",
+   "source": "site",
+   "status": "pending_payment",
+   "zoneId": "beit_shemesh"
+  },
+  "pricing": {
+   "authorizedAmount": null,
+   "chargedAmount": null,
+   "installments": 1,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": null,
+     "itemId": "i1",
+     "lineTotal": 300,
+     "packs": 1,
+     "priceSource": "private",
+     "productId": "p300",
+     "unitPrice": 300,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 1,
+   "pricesIncludeVat": true,
+   "shippingFee": 0,
+   "shippingFeeSetBy": "auto",
+   "subtotal": 300,
+   "subtotalExVat": 254.24,
+   "total": 300,
+   "vatAmount": 45.76,
+   "vatPercent": 18
+  },
+  "costs": {
+   "costMissing": [
+    "p300"
+   ],
+   "isDemo": true,
+   "items": [
+    {
+     "itemId": "i1",
+     "productId": "p300",
+     "totalCost": null,
+     "unitCost": null
+    }
+   ],
+   "profit": null,
+   "profitPercent": null,
+   "saleTotal": 300,
+   "totalCost": null,
+   "totalCostWithVat": null,
+   "vatPercent": 18
+  }
+ },
+ "g3-guest-299": {
+  "quote": {
+   "belowMinimum": false,
+   "lines": [
+    {
+     "lineTotal": 299,
+     "packs": 1,
+     "productId": "p299",
+     "unitPrice": 299,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallments": 1,
+   "minOrderAmount": null,
+   "paymentTerms": "card",
+   "pricesIncludeVat": true,
+   "shippingFee": 50,
+   "shippingStatus": "fee",
+   "subtotal": 299,
+   "subtotalExVat": 253.39,
+   "total": 349,
+   "vatAmount": 45.61
+  },
+  "result": {
+   "status": "pending_payment",
+   "total": 349,
+   "installments": 1,
+   "keys": [
+    "accessToken",
+    "installments",
+    "orderId",
+    "orderNumber",
+    "paymentUrl",
+    "status",
+    "total"
+   ]
+  },
+  "orderKeys": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "isDemo",
+   "orderNumber",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "zoneId"
+  ],
+  "order": {
+   "cancelReason": null,
+   "customerType": "customer_private",
+   "fulfillment": "delivery",
+   "hold": null,
+   "isDemo": true,
+   "paymentTerms": "card",
+   "source": "site",
+   "status": "pending_payment",
+   "zoneId": "beit_shemesh"
+  },
+  "pricing": {
+   "authorizedAmount": null,
+   "chargedAmount": null,
+   "installments": 1,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": null,
+     "itemId": "i1",
+     "lineTotal": 299,
+     "packs": 1,
+     "priceSource": "private",
+     "productId": "p299",
+     "unitPrice": 299,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 1,
+   "pricesIncludeVat": true,
+   "shippingFee": 50,
+   "shippingFeeSetBy": "auto",
+   "subtotal": 299,
+   "subtotalExVat": 253.39,
+   "total": 349,
+   "vatAmount": 45.61,
+   "vatPercent": 18
+  },
+  "costs": {
+   "costMissing": [
+    "p299"
+   ],
+   "isDemo": true,
+   "items": [
+    {
+     "itemId": "i1",
+     "productId": "p299",
+     "totalCost": null,
+     "unitCost": null
+    }
+   ],
+   "profit": null,
+   "profitPercent": null,
+   "saleTotal": 299,
+   "totalCost": null,
+   "totalCostWithVat": null,
+   "vatPercent": 18
+  }
+ },
+ "g4-guest-pickup-awkward": {
+  "quote": {
+   "belowMinimum": false,
+   "lines": [
+    {
+     "lineTotal": 90,
+     "packs": 3,
+     "productId": "pC",
+     "unitPrice": 30,
+     "variantId": "v1"
+    },
+    {
+     "lineTotal": 33.33,
+     "packs": 1,
+     "productId": "p33",
+     "unitPrice": 33.33,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallments": 1,
+   "minOrderAmount": null,
+   "paymentTerms": "card",
+   "pricesIncludeVat": true,
+   "shippingFee": 0,
+   "shippingStatus": "pickup",
+   "subtotal": 123.33,
+   "subtotalExVat": 104.52,
+   "total": 123.33,
+   "vatAmount": 18.81
+  },
+  "result": {
+   "status": "pending_payment",
+   "total": 123.33,
+   "installments": 1,
+   "keys": [
+    "accessToken",
+    "installments",
+    "orderId",
+    "orderNumber",
+    "paymentUrl",
+    "status",
+    "total"
+   ]
+  },
+  "orderKeys": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "isDemo",
+   "orderNumber",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "zoneId"
+  ],
+  "order": {
+   "cancelReason": null,
+   "customerType": "customer_private",
+   "fulfillment": "pickup",
+   "hold": null,
+   "isDemo": true,
+   "paymentTerms": "card",
+   "source": "site",
+   "status": "pending_payment",
+   "zoneId": null
+  },
+  "pricing": {
+   "authorizedAmount": null,
+   "chargedAmount": null,
+   "installments": 1,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": null,
+     "itemId": "i1",
+     "lineTotal": 90,
+     "packs": 3,
+     "priceSource": "private",
+     "productId": "pC",
+     "unitPrice": 30,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": null,
+     "itemId": "i2",
+     "lineTotal": 33.33,
+     "packs": 1,
+     "priceSource": "private",
+     "productId": "p33",
+     "unitPrice": 33.33,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 1,
+   "pricesIncludeVat": true,
+   "shippingFee": 0,
+   "shippingFeeSetBy": "auto",
+   "subtotal": 123.33,
+   "subtotalExVat": 104.52,
+   "total": 123.33,
+   "vatAmount": 18.81,
+   "vatPercent": 18
+  },
+  "costs": {
+   "costMissing": [
+    "pC",
+    "p33"
+   ],
+   "isDemo": true,
+   "items": [
+    {
+     "itemId": "i1",
+     "productId": "pC",
+     "totalCost": null,
+     "unitCost": null
+    },
+    {
+     "itemId": "i2",
+     "productId": "p33",
+     "totalCost": null,
+     "unitCost": null
+    }
+   ],
+   "profit": null,
+   "profitPercent": null,
+   "saleTotal": 123.33,
+   "totalCost": null,
+   "totalCostWithVat": null,
+   "vatPercent": 18
+  },
+  "payment": {
+   "code": 200,
+   "status": "received"
+  },
+  "charge": {
+   "result": "charged",
+   "total": 123.33,
+   "chargedAmount": 123.33
+  },
+  "track": {
+   "cancelReason": null,
+   "city": null,
+   "contact": "<c>",
+   "createdAt": "<time>",
+   "earliestDate": "<time>",
+   "estimatedDate": null,
+   "fulfillment": "pickup",
+   "installments": 1,
+   "items": [
+    {
+     "colorSnapshot": "זהב",
+     "lineTotal": 90,
+     "nameSnapshot": "דמו – pC",
+     "packs": 3,
+     "unitPrice": 30
+    },
+    {
+     "colorSnapshot": "זהב",
+     "lineTotal": 33.33,
+     "nameSnapshot": "דמו – p33",
+     "packs": 1,
+     "unitPrice": 33.33
+    }
+   ],
+   "orderNumber": "<n>",
+   "shippingFee": 0,
+   "status": "awaiting_packing",
+   "subtotal": 123.33,
+   "total": 123.33,
+   "zoneId": null
+  },
+  "cancel": {
+   "status": "cancelled",
+   "payment": "refunded",
+   "refundedAmount": 123.33,
+   "keys": [
+    "creditInvoiceId",
+    "invoiceError",
+    "orderId",
+    "payment",
+    "refundedAmount",
+    "status"
+   ]
+  },
+  "payments": [
+   {
+    "amount": "-",
+    "authorizedAmount": "-",
+    "chargedAmount": "-",
+    "kind": "cancel",
+    "parts": [],
+    "refundedAmount": 123.33,
+    "status": "done"
+   },
+   {
+    "amount": "-",
+    "authorizedAmount": 123.33,
+    "chargedAmount": 123.33,
+    "kind": "auth",
+    "parts": [],
+    "refundedAmount": 123.33,
+    "status": "refunded"
+   },
+   {
+    "amount": 123.33,
+    "authorizedAmount": "-",
+    "chargedAmount": 123.33,
+    "kind": "charge",
+    "parts": [
+     [
+      "capture",
+      12333
+     ]
+    ],
+    "refundedAmount": 123.33,
+    "status": "refunded"
+   }
+  ],
+  "invoices": [
+   {
+    "docType": "credit_invoice",
+    "lines": [
+     {
+      "description": "דמו – pC – זהב",
+      "lineTotal": -90,
+      "quantity": 3,
+      "unitPrice": 30
+     },
+     {
+      "description": "דמו – p33 – זהב",
+      "lineTotal": -33.33,
+      "quantity": 1,
+      "unitPrice": 33.33
+     }
+    ],
+    "number": 2,
+    "pricesIncludeVat": true,
+    "subtotalNet": -104.52,
+    "total": -123.33,
+    "vat": -18.81,
+    "vatPercent": 18
+   },
+   {
+    "docType": "tax_invoice_receipt",
+    "lines": [
+     {
+      "description": "דמו – pC – זהב",
+      "lineTotal": 90,
+      "quantity": 3,
+      "unitPrice": 30
+     },
+     {
+      "description": "דמו – p33 – זהב",
+      "lineTotal": 33.33,
+      "quantity": 1,
+      "unitPrice": 33.33
+     }
+    ],
+    "number": 2,
+    "pricesIncludeVat": true,
+    "subtotalNet": 104.52,
+    "total": 123.33,
+    "vat": 18.81,
+    "vatPercent": 18
+   }
+  ],
+  "pricingAfter": {
+   "authorizedAmount": 123.33,
+   "chargedAmount": 123.33,
+   "chargedAt": "<time>",
+   "installments": 1,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": null,
+     "itemId": "i1",
+     "lineTotal": 90,
+     "packs": 3,
+     "priceSource": "private",
+     "productId": "pC",
+     "unitPrice": 30,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": null,
+     "itemId": "i2",
+     "lineTotal": 33.33,
+     "packs": 1,
+     "priceSource": "private",
+     "productId": "p33",
+     "unitPrice": 33.33,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 1,
+   "pricesIncludeVat": true,
+   "refundedAmount": 123.33,
+   "refundedAt": "<time>",
+   "shippingFee": 0,
+   "shippingFeeSetBy": "auto",
+   "subtotal": 123.33,
+   "subtotalExVat": 104.52,
+   "total": 123.33,
+   "vatAmount": 18.81,
+   "vatPercent": 18
+  },
+  "orderKeysAfter": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "cancelledAt",
+   "cancelledBy",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "invoiceIds",
+   "isDemo",
+   "orderNumber",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "stockCheckedBy",
+   "zoneId"
+  ]
+ },
+ "g5-private-manual-zone": {
+  "quote": {
+   "belowMinimum": false,
+   "lines": [
+    {
+     "lineTotal": 100,
+     "packs": 1,
+     "productId": "pA",
+     "unitPrice": 100,
+     "variantId": "v1"
+    },
+    {
+     "lineTotal": 120,
+     "packs": 1,
+     "productId": "pW",
+     "unitPrice": 120,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallments": 1,
+   "minOrderAmount": null,
+   "paymentTerms": "card",
+   "pricesIncludeVat": true,
+   "shippingFee": null,
+   "shippingStatus": "manual",
+   "subtotal": 220,
+   "subtotalExVat": 186.44,
+   "total": 220,
+   "vatAmount": 33.56
+  },
+  "result": {
+   "status": "pending_payment",
+   "total": 220,
+   "installments": 1,
+   "keys": [
+    "accessToken",
+    "installments",
+    "orderId",
+    "orderNumber",
+    "paymentUrl",
+    "status",
+    "total"
+   ]
+  },
+  "orderKeys": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "isDemo",
+   "orderNumber",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "zoneId"
+  ],
+  "order": {
+   "cancelReason": null,
+   "customerType": "customer_private",
+   "fulfillment": "delivery",
+   "hold": null,
+   "isDemo": true,
+   "paymentTerms": "card",
+   "source": "site",
+   "status": "pending_payment",
+   "zoneId": "jerusalem_area"
+  },
+  "pricing": {
+   "authorizedAmount": null,
+   "chargedAmount": null,
+   "installments": 1,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": null,
+     "itemId": "i1",
+     "lineTotal": 100,
+     "packs": 1,
+     "priceSource": "private",
+     "productId": "pA",
+     "unitPrice": 100,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": null,
+     "itemId": "i2",
+     "lineTotal": 120,
+     "packs": 1,
+     "priceSource": "private",
+     "productId": "pW",
+     "unitPrice": 120,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 1,
+   "pricesIncludeVat": true,
+   "shippingFee": null,
+   "shippingFeeSetBy": null,
+   "subtotal": 220,
+   "subtotalExVat": 186.44,
+   "total": 220,
+   "vatAmount": 33.56,
+   "vatPercent": 18
+  },
+  "costs": {
+   "costMissing": [],
+   "isDemo": true,
+   "items": [
+    {
+     "itemId": "i1",
+     "productId": "pA",
+     "totalCost": 40,
+     "unitCost": 40
+    },
+    {
+     "itemId": "i2",
+     "productId": "pW",
+     "totalCost": 60,
+     "unitCost": 60
+    }
+   ],
+   "profit": 102,
+   "profitPercent": 46.36,
+   "saleTotal": 220,
+   "totalCost": 100,
+   "totalCostWithVat": 118,
+   "vatPercent": 18
+  }
+ },
+ "g6-wholesale-card": {
+  "quote": {
+   "belowMinimum": false,
+   "lines": [
+    {
+     "lineTotal": 210,
+     "packs": 3,
+     "productId": "pA",
+     "unitPrice": 70,
+     "variantId": "v1"
+    },
+    {
+     "lineTotal": 72,
+     "packs": 2,
+     "productId": "pB",
+     "unitPrice": 36,
+     "variantId": "v1"
+    },
+    {
+     "lineTotal": 25.42,
+     "packs": 1,
+     "productId": "pC",
+     "unitPrice": 25.42,
+     "variantId": "v1"
+    },
+    {
+     "lineTotal": 90,
+     "packs": 1,
+     "productId": "pW",
+     "unitPrice": 90,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallments": 1,
+   "minOrderAmount": null,
+   "paymentTerms": "card",
+   "pricesIncludeVat": false,
+   "shippingFee": 0,
+   "shippingStatus": "free",
+   "subtotal": 468.96,
+   "subtotalExVat": 397.42,
+   "total": 468.96,
+   "vatAmount": 71.54
+  },
+  "result": {
+   "status": "pending_payment",
+   "total": 468.96,
+   "installments": 1,
+   "keys": [
+    "accessToken",
+    "installments",
+    "orderId",
+    "orderNumber",
+    "paymentUrl",
+    "status",
+    "total"
+   ]
+  },
+  "orderKeys": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "isDemo",
+   "orderNumber",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "zoneId"
+  ],
+  "order": {
+   "cancelReason": null,
+   "customerType": "customer_wholesale",
+   "fulfillment": "delivery",
+   "hold": null,
+   "isDemo": true,
+   "paymentTerms": "card",
+   "source": "site",
+   "status": "pending_payment",
+   "zoneId": "beit_shemesh"
+  },
+  "pricing": {
+   "authorizedAmount": null,
+   "chargedAmount": null,
+   "installments": 1,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": null,
+     "itemId": "i1",
+     "lineTotal": 210,
+     "packs": 3,
+     "priceSource": "wholesale_personal",
+     "productId": "pA",
+     "unitPrice": 70,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": 10,
+     "itemId": "i2",
+     "lineTotal": 72,
+     "packs": 2,
+     "priceSource": "wholesale_base_discount",
+     "productId": "pB",
+     "unitPrice": 36,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": null,
+     "itemId": "i3",
+     "lineTotal": 25.42,
+     "packs": 1,
+     "priceSource": "private_fallback",
+     "productId": "pC",
+     "unitPrice": 25.42,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": 10,
+     "itemId": "i4",
+     "lineTotal": 90,
+     "packs": 1,
+     "priceSource": "wholesale_base_discount",
+     "productId": "pW",
+     "unitPrice": 90,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 1,
+   "pricesIncludeVat": false,
+   "shippingFee": 0,
+   "shippingFeeSetBy": "auto",
+   "subtotal": 468.96,
+   "subtotalExVat": 397.42,
+   "total": 468.96,
+   "vatAmount": 71.54,
+   "vatPercent": 18
+  },
+  "costs": {
+   "costMissing": [
+    "pC"
+   ],
+   "isDemo": true,
+   "items": [
+    {
+     "itemId": "i1",
+     "productId": "pA",
+     "totalCost": 120,
+     "unitCost": 40
+    },
+    {
+     "itemId": "i2",
+     "productId": "pB",
+     "totalCost": 40,
+     "unitCost": 20
+    },
+    {
+     "itemId": "i3",
+     "productId": "pC",
+     "totalCost": null,
+     "unitCost": null
+    },
+    {
+     "itemId": "i4",
+     "productId": "pW",
+     "totalCost": 60,
+     "unitCost": 60
+    }
+   ],
+   "profit": null,
+   "profitPercent": null,
+   "saleTotal": 468.96,
+   "totalCost": null,
+   "totalCostWithVat": null,
+   "vatPercent": 18
+  },
+  "payment": {
+   "code": 200,
+   "status": "received"
+  },
+  "charge": {
+   "result": "charged",
+   "total": 468.96,
+   "chargedAmount": 468.96
+  },
+  "track": {
+   "cancelReason": null,
+   "city": "בית שמש",
+   "contact": "<c>",
+   "createdAt": "<time>",
+   "earliestDate": "<time>",
+   "estimatedDate": null,
+   "fulfillment": "delivery",
+   "installments": 1,
+   "items": [
+    {
+     "colorSnapshot": "זהב",
+     "lineTotal": 210,
+     "nameSnapshot": "דמו – pA",
+     "packs": 3,
+     "unitPrice": 70
+    },
+    {
+     "colorSnapshot": "זהב",
+     "lineTotal": 72,
+     "nameSnapshot": "דמו – pB",
+     "packs": 2,
+     "unitPrice": 36
+    },
+    {
+     "colorSnapshot": "זהב",
+     "lineTotal": 25.42,
+     "nameSnapshot": "דמו – pC",
+     "packs": 1,
+     "unitPrice": 25.42
+    },
+    {
+     "colorSnapshot": "זהב",
+     "lineTotal": 90,
+     "nameSnapshot": "דמו – pW",
+     "packs": 1,
+     "unitPrice": 90
+    }
+   ],
+   "orderNumber": "<n>",
+   "shippingFee": 0,
+   "status": "awaiting_packing",
+   "subtotal": 468.96,
+   "total": 468.96,
+   "zoneId": "beit_shemesh"
+  },
+  "cancel": {
+   "status": "cancelled",
+   "payment": "refunded",
+   "refundedAmount": 468.96,
+   "keys": [
+    "creditInvoiceId",
+    "invoiceError",
+    "orderId",
+    "payment",
+    "refundedAmount",
+    "status"
+   ]
+  },
+  "payments": [
+   {
+    "amount": "-",
+    "authorizedAmount": "-",
+    "chargedAmount": "-",
+    "kind": "cancel",
+    "parts": [],
+    "refundedAmount": 468.96,
+    "status": "done"
+   },
+   {
+    "amount": "-",
+    "authorizedAmount": 468.96,
+    "chargedAmount": 468.96,
+    "kind": "auth",
+    "parts": [],
+    "refundedAmount": 468.96,
+    "status": "refunded"
+   },
+   {
+    "amount": 468.96,
+    "authorizedAmount": "-",
+    "chargedAmount": 468.96,
+    "kind": "charge",
+    "parts": [
+     [
+      "capture",
+      46896
+     ]
+    ],
+    "refundedAmount": 468.96,
+    "status": "refunded"
+   }
+  ],
+  "invoices": [
+   {
+    "docType": "credit_invoice",
+    "lines": [
+     {
+      "description": "דמו – pA – זהב",
+      "lineTotal": -210,
+      "quantity": 3,
+      "unitPrice": 70
+     },
+     {
+      "description": "דמו – pB – זהב",
+      "lineTotal": -72,
+      "quantity": 2,
+      "unitPrice": 36
+     },
+     {
+      "description": "דמו – pC – זהב",
+      "lineTotal": -25.42,
+      "quantity": 1,
+      "unitPrice": 25.42
+     },
+     {
+      "description": "דמו – pW – זהב",
+      "lineTotal": -90,
+      "quantity": 1,
+      "unitPrice": 90
+     }
+    ],
+    "number": 3,
+    "pricesIncludeVat": false,
+    "subtotalNet": -397.42,
+    "total": -468.96,
+    "vat": -71.54,
+    "vatPercent": 18
+   },
+   {
+    "docType": "tax_invoice_receipt",
+    "lines": [
+     {
+      "description": "דמו – pA – זהב",
+      "lineTotal": 210,
+      "quantity": 3,
+      "unitPrice": 70
+     },
+     {
+      "description": "דמו – pB – זהב",
+      "lineTotal": 72,
+      "quantity": 2,
+      "unitPrice": 36
+     },
+     {
+      "description": "דמו – pC – זהב",
+      "lineTotal": 25.42,
+      "quantity": 1,
+      "unitPrice": 25.42
+     },
+     {
+      "description": "דמו – pW – זהב",
+      "lineTotal": 90,
+      "quantity": 1,
+      "unitPrice": 90
+     }
+    ],
+    "number": 3,
+    "pricesIncludeVat": false,
+    "subtotalNet": 397.42,
+    "total": 468.96,
+    "vat": 71.54,
+    "vatPercent": 18
+   }
+  ],
+  "pricingAfter": {
+   "authorizedAmount": 468.96,
+   "chargedAmount": 468.96,
+   "chargedAt": "<time>",
+   "installments": 1,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": null,
+     "itemId": "i1",
+     "lineTotal": 210,
+     "packs": 3,
+     "priceSource": "wholesale_personal",
+     "productId": "pA",
+     "unitPrice": 70,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": 10,
+     "itemId": "i2",
+     "lineTotal": 72,
+     "packs": 2,
+     "priceSource": "wholesale_base_discount",
+     "productId": "pB",
+     "unitPrice": 36,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": null,
+     "itemId": "i3",
+     "lineTotal": 25.42,
+     "packs": 1,
+     "priceSource": "private_fallback",
+     "productId": "pC",
+     "unitPrice": 25.42,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": 10,
+     "itemId": "i4",
+     "lineTotal": 90,
+     "packs": 1,
+     "priceSource": "wholesale_base_discount",
+     "productId": "pW",
+     "unitPrice": 90,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 1,
+   "pricesIncludeVat": false,
+   "refundedAmount": 468.96,
+   "refundedAt": "<time>",
+   "shippingFee": 0,
+   "shippingFeeSetBy": "auto",
+   "subtotal": 468.96,
+   "subtotalExVat": 397.42,
+   "total": 468.96,
+   "vatAmount": 71.54,
+   "vatPercent": 18
+  },
+  "orderKeysAfter": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "cancelledAt",
+   "cancelledBy",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "invoiceIds",
+   "isDemo",
+   "orderNumber",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "stockCheckedBy",
+   "zoneId"
+  ]
+ },
+ "g7-wholesale-deferred": {
+  "quote": {
+   "belowMinimum": false,
+   "lines": [
+    {
+     "lineTotal": 400,
+     "packs": 5,
+     "productId": "pA",
+     "unitPrice": 80,
+     "variantId": "v1"
+    },
+    {
+     "lineTotal": 40,
+     "packs": 1,
+     "productId": "pB",
+     "unitPrice": 40,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallments": 1,
+   "minOrderAmount": null,
+   "paymentTerms": "deferred",
+   "pricesIncludeVat": false,
+   "shippingFee": 0,
+   "shippingStatus": "pickup",
+   "subtotal": 519.2,
+   "subtotalExVat": 440,
+   "total": 519.2,
+   "vatAmount": 79.2
+  },
+  "result": {
+   "status": "received",
+   "total": 519.2,
+   "installments": 1,
+   "keys": [
+    "accessToken",
+    "installments",
+    "orderId",
+    "orderNumber",
+    "paymentUrl",
+    "status",
+    "total"
+   ]
+  },
+  "orderKeys": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "deferredDays",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "isDemo",
+   "orderNumber",
+   "paymentStatus",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "zoneId"
+  ],
+  "order": {
+   "cancelReason": null,
+   "customerType": "customer_wholesale",
+   "deferredDays": 30,
+   "fulfillment": "pickup",
+   "hold": null,
+   "isDemo": true,
+   "paymentStatus": "open",
+   "paymentTerms": "deferred",
+   "source": "site",
+   "status": "received",
+   "zoneId": null
+  },
+  "pricing": {
+   "authorizedAmount": null,
+   "chargedAmount": null,
+   "installments": 1,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": 0,
+     "itemId": "i1",
+     "lineTotal": 400,
+     "packs": 5,
+     "priceSource": "wholesale_base_discount",
+     "productId": "pA",
+     "unitPrice": 80,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": 0,
+     "itemId": "i2",
+     "lineTotal": 40,
+     "packs": 1,
+     "priceSource": "wholesale_base_discount",
+     "productId": "pB",
+     "unitPrice": 40,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 1,
+   "pricesIncludeVat": false,
+   "shippingFee": 0,
+   "shippingFeeSetBy": "auto",
+   "subtotal": 519.2,
+   "subtotalExVat": 440,
+   "total": 519.2,
+   "vatAmount": 79.2,
+   "vatPercent": 18
+  },
+  "costs": {
+   "costMissing": [],
+   "isDemo": true,
+   "items": [
+    {
+     "itemId": "i1",
+     "productId": "pA",
+     "totalCost": 200,
+     "unitCost": 40
+    },
+    {
+     "itemId": "i2",
+     "productId": "pB",
+     "totalCost": 20,
+     "unitCost": 20
+    }
+   ],
+   "profit": 259.6,
+   "profitPercent": 50,
+   "saleTotal": 519.2,
+   "totalCost": 220,
+   "totalCostWithVat": 259.6,
+   "vatPercent": 18
+  },
+  "cancel": {
+   "status": "cancelled",
+   "payment": "none",
+   "refundedAmount": 0
+  },
+  "invoices": [
+   {
+    "docType": "credit_invoice",
+    "lines": [
+     {
+      "description": "דמו – pA – זהב",
+      "lineTotal": -400,
+      "quantity": 5,
+      "unitPrice": 80
+     },
+     {
+      "description": "דמו – pB – זהב",
+      "lineTotal": -40,
+      "quantity": 1,
+      "unitPrice": 40
+     }
+    ],
+    "number": 4,
+    "pricesIncludeVat": false,
+    "subtotalNet": -440,
+    "total": -519.2,
+    "vat": -79.2,
+    "vatPercent": 18
+   },
+   {
+    "docType": "tax_invoice",
+    "lines": [
+     {
+      "description": "דמו – pA – זהב",
+      "lineTotal": 400,
+      "quantity": 5,
+      "unitPrice": 80
+     },
+     {
+      "description": "דמו – pB – זהב",
+      "lineTotal": 40,
+      "quantity": 1,
+      "unitPrice": 40
+     }
+    ],
+    "number": 1,
+    "pricesIncludeVat": false,
+    "subtotalNet": 440,
+    "total": 519.2,
+    "vat": 79.2,
+    "vatPercent": 18
+   }
+  ],
+  "pricingAfter": {
+   "authorizedAmount": null,
+   "chargedAmount": null,
+   "installments": 1,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": 0,
+     "itemId": "i1",
+     "lineTotal": 400,
+     "packs": 5,
+     "priceSource": "wholesale_base_discount",
+     "productId": "pA",
+     "unitPrice": 80,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": 0,
+     "itemId": "i2",
+     "lineTotal": 40,
+     "packs": 1,
+     "priceSource": "wholesale_base_discount",
+     "productId": "pB",
+     "unitPrice": 40,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 1,
+   "pricesIncludeVat": false,
+   "shippingFee": 0,
+   "shippingFeeSetBy": "auto",
+   "subtotal": 519.2,
+   "subtotalExVat": 440,
+   "total": 519.2,
+   "vatAmount": 79.2,
+   "vatPercent": 18
+  },
+  "orderKeysAfter": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "cancelledAt",
+   "cancelledBy",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "deferredDays",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "invoiceIds",
+   "isDemo",
+   "orderNumber",
+   "paymentStatus",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "zoneId"
+  ]
+ },
+ "g8-wholesale-below-min": {
+  "quote": {
+   "belowMinimum": true,
+   "lines": [
+    {
+     "lineTotal": 480,
+     "packs": 6,
+     "productId": "pA",
+     "unitPrice": 80,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallments": 1,
+   "minOrderAmount": 500,
+   "paymentTerms": "card",
+   "pricesIncludeVat": false,
+   "shippingFee": 0,
+   "shippingStatus": "pickup",
+   "subtotal": 566.4,
+   "subtotalExVat": 480,
+   "total": 566.4,
+   "vatAmount": 86.4
+  },
+  "createOrderError": "below-minimum"
+ },
+ "g9-wholesale-installments": {
+  "quote": {
+   "belowMinimum": false,
+   "lines": [
+    {
+     "lineTotal": 700,
+     "packs": 10,
+     "productId": "pA",
+     "unitPrice": 70,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallments": 2,
+   "minOrderAmount": null,
+   "paymentTerms": "card",
+   "pricesIncludeVat": false,
+   "shippingFee": 0,
+   "shippingStatus": "free",
+   "subtotal": 826,
+   "subtotalExVat": 700,
+   "total": 826,
+   "vatAmount": 126
+  },
+  "result": {
+   "status": "pending_payment",
+   "total": 826,
+   "installments": 2,
+   "keys": [
+    "accessToken",
+    "installments",
+    "orderId",
+    "orderNumber",
+    "paymentUrl",
+    "status",
+    "total"
+   ]
+  },
+  "orderKeys": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "isDemo",
+   "orderNumber",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "zoneId"
+  ],
+  "order": {
+   "cancelReason": null,
+   "customerType": "customer_wholesale",
+   "fulfillment": "delivery",
+   "hold": null,
+   "isDemo": true,
+   "paymentTerms": "card",
+   "source": "site",
+   "status": "pending_payment",
+   "zoneId": "beit_shemesh"
+  },
+  "pricing": {
+   "authorizedAmount": null,
+   "chargedAmount": null,
+   "installments": 2,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": null,
+     "itemId": "i1",
+     "lineTotal": 700,
+     "packs": 10,
+     "priceSource": "wholesale_personal",
+     "productId": "pA",
+     "unitPrice": 70,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 2,
+   "pricesIncludeVat": false,
+   "shippingFee": 0,
+   "shippingFeeSetBy": "auto",
+   "subtotal": 826,
+   "subtotalExVat": 700,
+   "total": 826,
+   "vatAmount": 126,
+   "vatPercent": 18
+  },
+  "costs": {
+   "costMissing": [],
+   "isDemo": true,
+   "items": [
+    {
+     "itemId": "i1",
+     "productId": "pA",
+     "totalCost": 400,
+     "unitCost": 40
+    }
+   ],
+   "profit": 354,
+   "profitPercent": 42.86,
+   "saleTotal": 826,
+   "totalCost": 400,
+   "totalCostWithVat": 472,
+   "vatPercent": 18
+  }
+ },
+ "g10-private-with-credit-not-used": {
+  "quote": {
+   "belowMinimum": false,
+   "lines": [
+    {
+     "lineTotal": 100,
+     "packs": 1,
+     "productId": "pA",
+     "unitPrice": 100,
+     "variantId": "v1"
+    },
+    {
+     "lineTotal": 60,
+     "packs": 2,
+     "productId": "pC",
+     "unitPrice": 30,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallments": 1,
+   "minOrderAmount": null,
+   "paymentTerms": "card",
+   "pricesIncludeVat": true,
+   "shippingFee": 50,
+   "shippingStatus": "fee",
+   "subtotal": 160,
+   "subtotalExVat": 135.59,
+   "total": 210,
+   "vatAmount": 24.41
+  },
+  "result": {
+   "status": "pending_payment",
+   "total": 210,
+   "installments": 1,
+   "keys": [
+    "accessToken",
+    "installments",
+    "orderId",
+    "orderNumber",
+    "paymentUrl",
+    "status",
+    "total"
+   ]
+  },
+  "orderKeys": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "isDemo",
+   "orderNumber",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "zoneId"
+  ],
+  "order": {
+   "cancelReason": null,
+   "customerType": "customer_private",
+   "fulfillment": "delivery",
+   "hold": null,
+   "isDemo": true,
+   "paymentTerms": "card",
+   "source": "site",
+   "status": "pending_payment",
+   "zoneId": "beit_shemesh"
+  },
+  "pricing": {
+   "authorizedAmount": null,
+   "chargedAmount": null,
+   "installments": 1,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": null,
+     "itemId": "i1",
+     "lineTotal": 100,
+     "packs": 1,
+     "priceSource": "private",
+     "productId": "pA",
+     "unitPrice": 100,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": null,
+     "itemId": "i2",
+     "lineTotal": 60,
+     "packs": 2,
+     "priceSource": "private",
+     "productId": "pC",
+     "unitPrice": 30,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 1,
+   "pricesIncludeVat": true,
+   "shippingFee": 50,
+   "shippingFeeSetBy": "auto",
+   "subtotal": 160,
+   "subtotalExVat": 135.59,
+   "total": 210,
+   "vatAmount": 24.41,
+   "vatPercent": 18
+  },
+  "costs": {
+   "costMissing": [
+    "pC"
+   ],
+   "isDemo": true,
+   "items": [
+    {
+     "itemId": "i1",
+     "productId": "pA",
+     "totalCost": 40,
+     "unitCost": 40
+    },
+    {
+     "itemId": "i2",
+     "productId": "pC",
+     "totalCost": null,
+     "unitCost": null
+    }
+   ],
+   "profit": null,
+   "profitPercent": null,
+   "saleTotal": 160,
+   "totalCost": null,
+   "totalCostWithVat": null,
+   "vatPercent": 18
+  },
+  "payment": {
+   "code": 200,
+   "status": "received"
+  },
+  "charge": {
+   "result": "charged",
+   "total": 210,
+   "chargedAmount": 210
+  },
+  "track": {
+   "cancelReason": null,
+   "city": "בית שמש",
+   "contact": "<c>",
+   "createdAt": "<time>",
+   "earliestDate": "<time>",
+   "estimatedDate": null,
+   "fulfillment": "delivery",
+   "installments": 1,
+   "items": [
+    {
+     "colorSnapshot": "זהב",
+     "lineTotal": 100,
+     "nameSnapshot": "דמו – pA",
+     "packs": 1,
+     "unitPrice": 100
+    },
+    {
+     "colorSnapshot": "זהב",
+     "lineTotal": 60,
+     "nameSnapshot": "דמו – pC",
+     "packs": 2,
+     "unitPrice": 30
+    }
+   ],
+   "orderNumber": "<n>",
+   "shippingFee": 50,
+   "status": "awaiting_packing",
+   "subtotal": 160,
+   "total": 210,
+   "zoneId": "beit_shemesh"
+  },
+  "cancel": {
+   "status": "cancelled",
+   "payment": "refunded",
+   "refundedAmount": 210,
+   "keys": [
+    "creditInvoiceId",
+    "invoiceError",
+    "orderId",
+    "payment",
+    "refundedAmount",
+    "status"
+   ]
+  },
+  "payments": [
+   {
+    "amount": "-",
+    "authorizedAmount": "-",
+    "chargedAmount": "-",
+    "kind": "cancel",
+    "parts": [],
+    "refundedAmount": 210,
+    "status": "done"
+   },
+   {
+    "amount": "-",
+    "authorizedAmount": 210,
+    "chargedAmount": 210,
+    "kind": "auth",
+    "parts": [],
+    "refundedAmount": 210,
+    "status": "refunded"
+   },
+   {
+    "amount": 210,
+    "authorizedAmount": "-",
+    "chargedAmount": 210,
+    "kind": "charge",
+    "parts": [
+     [
+      "capture",
+      21000
+     ]
+    ],
+    "refundedAmount": 210,
+    "status": "refunded"
+   }
+  ],
+  "invoices": [
+   {
+    "docType": "credit_invoice",
+    "lines": [
+     {
+      "description": "דמו – pA – זהב",
+      "lineTotal": -100,
+      "quantity": 1,
+      "unitPrice": 100
+     },
+     {
+      "description": "דמו – pC – זהב",
+      "lineTotal": -60,
+      "quantity": 2,
+      "unitPrice": 30
+     },
+     {
+      "description": "משלוח",
+      "lineTotal": -50,
+      "quantity": 1,
+      "unitPrice": 50
+     }
+    ],
+    "number": 5,
+    "pricesIncludeVat": true,
+    "subtotalNet": -177.97,
+    "total": -210,
+    "vat": -32.03,
+    "vatPercent": 18
+   },
+   {
+    "docType": "tax_invoice_receipt",
+    "lines": [
+     {
+      "description": "דמו – pA – זהב",
+      "lineTotal": 100,
+      "quantity": 1,
+      "unitPrice": 100
+     },
+     {
+      "description": "דמו – pC – זהב",
+      "lineTotal": 60,
+      "quantity": 2,
+      "unitPrice": 30
+     },
+     {
+      "description": "משלוח",
+      "lineTotal": 50,
+      "quantity": 1,
+      "unitPrice": 50
+     }
+    ],
+    "number": 4,
+    "pricesIncludeVat": true,
+    "subtotalNet": 177.97,
+    "total": 210,
+    "vat": 32.03,
+    "vatPercent": 18
+   }
+  ],
+  "pricingAfter": {
+   "authorizedAmount": 210,
+   "chargedAmount": 210,
+   "chargedAt": "<time>",
+   "installments": 1,
+   "isDemo": true,
+   "items": [
+    {
+     "discountPercent": null,
+     "itemId": "i1",
+     "lineTotal": 100,
+     "packs": 1,
+     "priceSource": "private",
+     "productId": "pA",
+     "unitPrice": 100,
+     "variantId": "v1"
+    },
+    {
+     "discountPercent": null,
+     "itemId": "i2",
+     "lineTotal": 60,
+     "packs": 2,
+     "priceSource": "private",
+     "productId": "pC",
+     "unitPrice": 30,
+     "variantId": "v1"
+    }
+   ],
+   "maxInstallmentsAllowed": 1,
+   "pricesIncludeVat": true,
+   "refundedAmount": 210,
+   "refundedAt": "<time>",
+   "shippingFee": 50,
+   "shippingFeeSetBy": "auto",
+   "subtotal": 160,
+   "subtotalExVat": 135.59,
+   "total": 210,
+   "vatAmount": 24.41,
+   "vatPercent": 18
+  },
+  "orderKeysAfter": [
+   "accessTokenHash",
+   "address",
+   "cancelReason",
+   "cancelledAt",
+   "cancelledBy",
+   "contact",
+   "createdAt",
+   "customerType",
+   "customerUid",
+   "earliestDate",
+   "estimatedDate",
+   "fulfillment",
+   "hold",
+   "invoiceIds",
+   "isDemo",
+   "orderNumber",
+   "paymentTerms",
+   "receivedAt",
+   "source",
+   "status",
+   "stockCheckedBy",
+   "zoneId"
+  ]
+ },
+ "creditUntouched": {
+  "amount": 100,
+  "createdAt": "<time>",
+  "customerUid": "c_priv",
+  "expiresAt": "<time>",
+  "grantedBy": "u_mgr",
+  "reason": "דמו",
+  "remaining": 100,
+  "ruleId": null,
+  "status": "active"
+ },
+ "incomeDay": {
+  "byTerms": {
+   "card": 1102.29,
+   "deferred": 0
+  },
+  "charges": 1102.29,
+  "date": "<today>",
+  "isDemo": true,
+  "ordersCount": 4,
+  "refunds": 1102.29,
+  "refundsCount": 4,
+  "total": 0
+ }
+}
