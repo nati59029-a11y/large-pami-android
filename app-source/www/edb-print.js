@@ -21,7 +21,8 @@
 /* =================== החלק הטהור =================== */
 const PG={w:210,h:297,m:5,g:3,bl:1.5},K=72/25.4,PT={w:595.28,h:841.89},DPI=300,CAP=4000,HDPI=600,CAPH=6000;
 const r2=x=>Math.round(x*100)/100,clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-const LAYS=[['full','A4 מלא','r',1],['a5','A5 ×2','r',2],['c6','6','c',6],['c12','12','c',12],['c24','24','c',24],['c36','36','c',36],['c48','48','c',48],['s6','6','s',6],['s12','12','s',12],['s24','24','s',24],['s36','36','s',36],['s48','48','s',48]];
+// 7.12.2026: fullL / a5L – אותו מקום בדף, העיצוב מסובב ב-90° (לרוחב / לאורך). L.w / L.h – המידה של העיצוב (מסובבת), q.rt=1 במשבצות (המקום בדף – כמו קודם)
+const LAYS=[['full','A4 מלא','r',1],['a5','A5 ×2','r',2],['fullL','A4 מלא לרוחב','r',1],['a5L','A5 ×2 לאורך','r',2],['c6','6','c',6],['c12','12','c',12],['c24','24','c',24],['c36','36','c',36],['c48','48','c',48],['s6','6','s',6],['s12','12','s',12],['s24','24','s',24],['s36','36','s',36],['s48','48','s',48]];
 // N פריטים ריבועיים / עגולים: הרשת cols×rows (cols*rows ≥ N) שנותנת את הפריט הגדול ביותר. בשוויון – פחות משבצות ריקות.
 // full: רק רשת מלאה ומסודרת (cols*rows == N, בלי שורה חלקית) – כך בפריסות הקבועות (36 = 6×6, בחירת בעל העסק); אין כזו – הרגילה
 function fitGrid(n,W,H,g,full){W=W||PG.w-2*PG.m;H=H||PG.h-2*PG.m;g=g==null?PG.g:g;let b=null;
@@ -52,12 +53,14 @@ function place(cols,rows,w,h,n,g){g=g==null?PG.g:g;const out=[],tw=cols*w+(cols-
 function layout(k,cu){const W=PG.w-2*PG.m,H=PG.h-2*PG.m,g=PG.g;
  if(k==='full')return fin({k,shape:'r',cols:1,rows:1,w:W,h:H,n:1});
  if(k==='a5'){const h=(H-g)/2;return fin({k,shape:'r',cols:1,rows:2,w:W,h,n:2})}
+ if(k==='fullL'||k==='a5L'){const n=k==='a5L'?2:1,h=n===2?(H-g)/2:H;return fin({k,shape:'r',cols:1,rows:n,w:h,h:W,n,rt:1,slots:place(1,n,W,h,n).map(q=>Object.assign(q,{rt:1}))})}
  const L=LAYS.find(x=>x[0]===k);
  if(L&&L[3]>2){const f=fitFill(L[3],L[2]==='c');return fin({k,shape:L[2],cols:f.cols,rows:f.rows,w:f.d,h:f.d,n:L[3],st:f.st,slots:f.slots})}
  if(L){const f=fitGrid(L[3],0,0,null,true);return fin({k,shape:L[2],cols:f.cols,rows:f.rows,w:f.s,h:f.s,n:L[3]})}
  cu=cu||{};const sh=cu.sh==='s'||cu.sh==='r'?cu.sh:'c',w=clamp(+cu.w||50,10,W),h=sh==='r'?clamp(+cu.h||w,10,H):w,
   cols=Math.floor((W+g)/(w+g)),rows=Math.floor((H+g)/(h+g));
  return fin({k:'cu',shape:sh,cols,rows,w,h,n:cols*rows})}
+const qW=q=>q.rt?q.h:q.w,qH=q=>q.rt?q.w:q.h; // המידה של העיצוב במשבצת (מסובבת כש-rt)
 function fin(L){if(!L.slots)L.slots=L.n>0?place(L.cols,L.rows,L.w,L.h,L.n):[];return L}
 // גדלים לבעל העסק – בס"מ, ספרה אחת אחרי הנקודה (בקשת בעל העסק, סבב 2)
 const cm=mm=>(Math.round(mm)/10).toFixed(1);
@@ -96,7 +99,8 @@ const n3=x=>String(Math.round(x*1000)/1000);
 function circ(cx,cy,r){const k=0.5523*r;return `${n3(cx+r)} ${n3(cy)} m ${n3(cx+r)} ${n3(cy+k)} ${n3(cx+k)} ${n3(cy+r)} ${n3(cx)} ${n3(cy+r)} c ${n3(cx-k)} ${n3(cy+r)} ${n3(cx-r)} ${n3(cy+k)} ${n3(cx-r)} ${n3(cy)} c ${n3(cx-r)} ${n3(cy-k)} ${n3(cx-k)} ${n3(cy-r)} ${n3(cx)} ${n3(cy-r)} c ${n3(cx+k)} ${n3(cy-r)} ${n3(cx+r)} ${n3(cy-k)} ${n3(cx+r)} ${n3(cy)} c h`}
 function content(pg){const X=x=>x*K,Y=(y,h)=>PT.h-(y+(h||0))*K,xf=calXf(pg.cal);let c=`q ${xf.map(n3).join(' ')} cm\n`;
  // 2.12.2026: משבצת עגולה (d.c) – חיתוך לעיגול (כולל הגלישה) לפני הציור, כדי שהפינות הלבנות של הריבוע לא יכסו עיגול שכן (פריסה משולבת / 36)
- (pg.draws||[]).forEach(d=>{c+=`q ${d.c?circ(X(d.x+d.w/2),Y(d.y+d.h/2),d.w/2*K)+' W n ':''}${n3(d.w*K)} 0 0 ${n3(d.h*K)} ${n3(X(d.x))} ${n3(Y(d.y,d.h))} cm /Im${d.i} Do Q\n`});
+ (pg.draws||[]).forEach(d=>{if(d.r){c+=`q 0 ${n3(-d.h*K)} ${n3(d.w*K)} 0 ${n3(X(d.x))} ${n3(Y(d.y))} cm /Im${d.i} Do Q\n`;return} // d.r – מסובב 90° (ראש התמונה לצד ימין של הדף)
+ c+=`q ${d.c?circ(X(d.x+d.w/2),Y(d.y+d.h/2),d.w/2*K)+' W n ':''}${n3(d.w*K)} 0 0 ${n3(d.h*K)} ${n3(X(d.x))} ${n3(Y(d.y,d.h))} cm /Im${d.i} Do Q\n`});
  const C=pg.cuts||[];if(C.length){c+='0.6 G 0.4 w\n';C.forEach(q=>{c+=(q.c?circ(X(q.x+q.w/2),Y(q.y+q.h/2),q.w/2*K):`${n3(X(q.x))} ${n3(Y(q.y,q.h))} ${n3(q.w*K)} ${n3(q.h*K)} re`)+' S\n'})}
  (pg.lines||[]).forEach(l=>{c+=`0 G ${n3((l[4]||0.3)*K)} w ${n3(X(l[0]))} ${n3(Y(l[1]))} m ${n3(X(l[2]))} ${n3(Y(l[3]))} l S\n`});
  return c+'Q\n'}
@@ -303,7 +307,9 @@ const nav=(back,next,nextT,dis)=>`<div class="edNav">${back?`<button class="btn 
 function layBar(){const L=lay(),o=(k,t,c)=>`<button class="edO edO2${c?' '+c:''}${S.k===k?' on':''}" data-a="edbLay" data-v="${k}"><span>${t}</span>${k==='cu'?'':`<small>${esc(laySz(layout(k)))}</small>`}</button>`;
  let h=`<div class="edL"><div class="edLh">עיגולים</div><div class="edG">${[6,12,24,36,48].map(n=>o('c'+n,n)).join('')}</div>
 <div class="edLh">ריבועים</div><div class="edG">${[6,12,24,36,48].map(n=>o('s'+n,n)).join('')}</div>
-<div class="edLh">דף שלם / אחר</div><div class="edG">${o('full','A4 מלא')}${o('a5','A5 ×2')}${o('cu','גודל חופשי','w2')}${S.mx?`<button class="edO edO2${S.k==='mx'?' on':''}" data-a="edbLay" data-v="mx" style="grid-column:1/-1"><span>טיוטה מהמייל</span><small>${S.mx.pages.length===1?'דף אחד':S.mx.pages.length+' דפים'}</small></button>`:''}</div>`;
+<div class="edLh">דף שלם / אחר</div><div class="edG">${o(S.k==='fullL'?'fullL':'full','A4 מלא')}${o(S.k==='a5L'?'a5L':'a5','A5 ×2')}${o('cu','גודל חופשי','w2')}${S.mx?`<button class="edO edO2${S.k==='mx'?' on':''}" data-a="edbLay" data-v="mx" style="grid-column:1/-1"><span>טיוטה מהמייל</span><small>${S.mx.pages.length===1?'דף אחד':S.mx.pages.length+' דפים'}</small></button>`:''}</div>`;
+ // 7.12.2026: כיוון העיצוב – לאורך / לרוחב (A4 מלא, A5 ×2). המקום בדף לא משתנה; העיצוב מסתובב ב-90°
+ const OR={full:'fullL',fullL:'full',a5:'a5L',a5L:'a5'};if(OR[S.k]){const ls=L.w>L.h,b=(v,t)=>`<button class="edO edO2${ls===v?' on':''}" data-a="edbLay" data-v="${ls===v?S.k:OR[S.k]}"><span>${t}</span></button>`;h+=`<div class="edLh">כיוון</div><div class="edG">${b(false,'לאורך')}${b(true,'לרוחב')}</div>`}
  if(S.k==='cu')h+=`<div style="margin-top:6px"><label class="f"><span>צורה</span><select data-c="edbCu" name="sh">${[['c','עיגול'],['s','ריבוע'],['r','מלבן']].map(([v,t])=>`<option value="${v}"${S.cu.sh===v?' selected':''}>${t}</option>`).join('')}</select></label>
 <div class="edR"><label class="f"><span>${S.cu.sh==='c'?'קוטר':'רוחב'} (מ"מ) – ${cm(S.cu.w)} ס"מ</span><input type="number" inputmode="decimal" min="10" max="200" data-c="edbCu" name="w" value="${S.cu.w}"></label>${S.cu.sh==='r'?`<label class="f"><span>גובה (מ"מ) – ${cm(S.cu.h)} ס"מ</span><input type="number" inputmode="decimal" min="10" max="287" data-c="edbCu" name="h" value="${S.cu.h}"></label>`:''}</div>`;
  return h+`<div style="margin-top:6px;font-weight:700">${esc(layTxt(L))}</div></div>`}
@@ -331,9 +337,9 @@ let PVT=0;const pvSoon=()=>{if(PVT)return;PVT=setTimeout(()=>{PVT=0;pvDraw()},30
 function pgPaint(c,hl){const E=root.EdbEdit,L=lay(),W=c.width,H=c.height,k=W/PG.w,g=c.getContext('2d');
  g.setTransform(1,0,0,1,0,0);g.fillStyle='#fff';g.fillRect(0,0,W,H);if(!L.n||!E)return;const tiles={};
  try{L.slots.forEach((q,i)=>{const j=q.j!=null?q.j:i,di=S.slots[j]?S.slots[j].d:0,d=S.ds[di]||S.ds[0],I=imgOfD(d);if(!I)return;
-  let tc=tiles[di];if(!tc){const sw=Math.max(8,Math.round(q.w*k*1.5)),sh=Math.max(8,Math.round(q.h*k*1.5));tc=tiles[di]=document.createElement('canvas');tc.width=sw;tc.height=sh;
-   E.draw(tc.getContext('2d'),sw,sh,{d,img:I,src:I.p,ox:0,oy:0,ppm:sw/q.w,wMm:q.w,hMm:q.h,shape:q.sh||L.shape,bl:0})}
-  g.imageSmoothingQuality='high';const cc=(q.sh||L.shape)==='c';if(cc){g.save();g.beginPath();g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k,0,Math.PI*2);g.clip()}g.drawImage(tc,q.x*k,q.y*k,q.w*k,q.h*k);if(cc)g.restore()})}finally{Object.values(tiles).forEach(freeCv)}
+  const qw=qW(q),qh=qH(q);let tc=tiles[di];if(!tc){const sw=Math.max(8,Math.round(qw*k*1.5)),sh=Math.max(8,Math.round(qh*k*1.5));tc=tiles[di]=document.createElement('canvas');tc.width=sw;tc.height=sh;
+   E.draw(tc.getContext('2d'),sw,sh,{d,img:I,src:I.p,ox:0,oy:0,ppm:sw/qw,wMm:qw,hMm:qh,shape:q.sh||L.shape,bl:0})}
+  g.imageSmoothingQuality='high';const cc=(q.sh||L.shape)==='c';if(cc){g.save();g.beginPath();g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k,0,Math.PI*2);g.clip()}if(q.rt){g.save();g.translate((q.x+q.w)*k,q.y*k);g.rotate(Math.PI/2);g.drawImage(tc,0,0,q.h*k,q.w*k);g.restore()}else g.drawImage(tc,q.x*k,q.y*k,q.w*k,q.h*k);if(cc)g.restore()})}finally{Object.values(tiles).forEach(freeCv)}
  if(S.cut){g.strokeStyle='#999';g.lineWidth=1;L.slots.forEach(q=>{g.beginPath();if((q.sh||L.shape)==='c')g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k,0,Math.PI*2);else g.rect(q.x*k,q.y*k,q.w*k,q.h*k);g.stroke()})}
  g.setLineDash([4,3]);g.strokeStyle='#bbb';g.lineWidth=1;g.strokeRect(PG.m*k,PG.m*k,(PG.w-2*PG.m)*k,(PG.h-2*PG.m)*k);g.setLineDash([]);
  const q=hl&&(L.N||L.n)>1&&S.selS>=0?L.slots.find((x,i)=>(x.j!=null?x.j:i)===S.selS):null;if(q){g.strokeStyle='#e7b84d';g.lineWidth=4;g.beginPath();if((q.sh||L.shape)==='c')g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k+2,0,Math.PI*2);else g.rect(q.x*k-2,q.y*k-2,q.w*k+4,q.h*k+4);g.stroke()}}
@@ -566,7 +572,7 @@ function cvNew(W,H){const c=document.createElement('canvas');c.width=W;c.height=
  if(a!==255){freeCv(c);throw new Error('אין מספיק זיכרון לציור הדף')}return{c,g}}
 async function pageBlob(pg,srcs,chk,dpi){const W=pxD(PG.w,dpi),H=pxD(PG.h,dpi),k=W/PG.w,{c,g}=cvNew(W,H),m=calMap(pg.cal);
  g.setTransform(m.a*k,0,0,m.d*k,m.e*k,m.f*k);g.imageSmoothingQuality='high';
- (pg.draws||[]).forEach(d=>{const s=srcs[d.i];if(!s)return;if(d.c){g.save();g.beginPath();g.arc(d.x+d.w/2,d.y+d.h/2,d.w/2,0,Math.PI*2);g.clip()}g.drawImage(s,d.x,d.y,d.w,d.h);if(d.c)g.restore()}); // d.c – חיתוך לעיגול (ראו content)
+ (pg.draws||[]).forEach(d=>{const s=srcs[d.i];if(!s)return;if(d.r){g.save();g.translate(d.x+d.w,d.y);g.rotate(Math.PI/2);g.drawImage(s,0,0,d.h,d.w);g.restore();return}if(d.c){g.save();g.beginPath();g.arc(d.x+d.w/2,d.y+d.h/2,d.w/2,0,Math.PI*2);g.clip()}g.drawImage(s,d.x,d.y,d.w,d.h);if(d.c)g.restore()}); // d.c – חיתוך לעיגול (ראו content)
  if(chk&&(pg.draws||[]).some(d=>srcs[d.i])&&inkOf(q=>q.drawImage(c,0,0,PG.w,PG.h))<BLANK_MIN){freeCv(c);throw Object.assign(new Error(BLANK_MSG),{blank:true})} // גם עמוד ה-PNG עצמו (לתחנה / לעוזר / לאלבום)
  // קווי החיתוך (28.11): בפיקסלים של הדף – עובי שלם (כ-0.14 מ"מ: 3 פיקסלים ב-600 DPI), ומלבנים מיושרים לרשת הפיקסלים – קו חד, בלי מריחה
  const lw=Math.max(1,Math.round(0.14*k)),o=lw%2?0.5:0,X=x=>(m.e+m.a*x)*k,Y=y=>(m.f+m.d*y)*k;
@@ -617,10 +623,10 @@ ACT.edbHow=async el=>{const o=PEND;PEND=null;if(!o)return;closeDlg();o.how=el.da
 // 28.11.2026: dpi (ברירת מחדל 300); pdf – גם תמונות ל-PDF (imgOf, יקר) – רק להדפסה מהטלפון. קנבס שלא הוקצה – שגיאה (רזולוציה נמוכה יותר)
 // 30.11: p – דף בטיוטה המשולבת (ברירת מחדל: הדף המוצג); לכל עיצוב – המידה והצורה של המשבצות שלו
 async function build(dpi,pdf,p){const L0=lay(),L=p!=null&&L0.k==='mx'?mxLay(S.mx,p,-1):L0,E=root.EdbEdit,bl=PG.bl,jOf=(q,i)=>q.j!=null?q.j:i,used=[...new Set(L.slots.map((q,i)=>S.slots[jOf(q,i)].d))],imgs=[],cvs=[],ix={};
- try{for(const di of used){const d=S.ds[di],I=imgOfD(d);if(!d||!I)continue;const q0=L.slots.find((q,i)=>S.slots[jOf(q,i)].d===di),w=q0.w,h=q0.h,W=pxD(w+2*bl,dpi),H=pxD(h+2*bl,dpi),{c,g}=cvNew(W,H);cvs.push(c);
+ try{for(const di of used){const d=S.ds[di],I=imgOfD(d);if(!d||!I)continue;const q0=L.slots.find((q,i)=>S.slots[jOf(q,i)].d===di),w=qW(q0),h=qH(q0),W=pxD(w+2*bl,dpi),H=pxD(h+2*bl,dpi),{c,g}=cvNew(W,H);cvs.push(c);
   E.draw(g,W,H,{d,img:I,src:I.c,ox:bl*W/(w+2*bl),oy:bl*H/(h+2*bl),ppm:W/(w+2*bl),wMm:w,hMm:h,shape:q0.sh||L.shape,bl});
   ix[di]=cvs.length-1;if(pdf)imgs.push(await imgOf(c))}}catch(e){cvs.forEach(freeCv);E.freeKey();throw e}
- const pg={imgs,draws:L.slots.map((q,i)=>Object.assign({i:ix[S.slots[jOf(q,i)].d],x:q.x-bl,y:q.y-bl,w:q.w+2*bl,h:q.h+2*bl},(q.sh||L.shape)==='c'?{c:1}:{})).filter(d=>d.i!=null),cuts:S.cut?L.slots.map(q=>({c:(q.sh||L.shape)==='c',x:q.x,y:q.y,w:q.w,h:q.h})):[],cal:calGet()};
+ const pg={imgs,draws:L.slots.map((q,i)=>Object.assign({i:ix[S.slots[jOf(q,i)].d],x:q.x-bl,y:q.y-bl,w:q.w+2*bl,h:q.h+2*bl},(q.sh||L.shape)==='c'?{c:1}:{},q.rt?{r:1}:{})).filter(d=>d.i!=null),cuts:S.cut?L.slots.map(q=>({c:(q.sh||L.shape)==='c',x:q.x,y:q.y,w:q.w,h:q.h})):[],cal:calGet()};
  E.freeKey();return{pg,cvs}}
 let pBusy=0;
 // אחרי הדפסה שנשלחה – חוזרים לעותק אחד (דף אכיל יקר: לא להדפיס שוב כמה עותקים בטעות)
