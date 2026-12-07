@@ -1250,7 +1250,7 @@ async function secAdminGet(request) {
   inputObject(request);
   const who = await superIn(request);
   const db = T.tdb();
-  const [cs, cap, admins, med] = await Promise.all([db.doc('sec_cfg/main').get(), db.doc('sec_cfg/cap').get(), adminsOf(db), db.doc('sec_cfg/media').get()]);
+  const [cs, cap, admins, med, ecap, euse] = await Promise.all([db.doc('sec_cfg/main').get(), db.doc('sec_cfg/cap').get(), adminsOf(db), db.doc('sec_cfg/media').get(), db.doc('sec_cfg/edbx_cap').get(), db.doc('sec_cfg/edbx_use').get()]);
   const cfg = cfgOf(cs, who.bizId);
   const consent = {};
   for (const [u, m] of Object.entries(cfg.mgr)) if (m && typeof m === 'object' && m.cv) consent[u] = { ver: m.cv, at: m.ca || null, cur: m.cv === CONSENT_VER };
@@ -1260,6 +1260,8 @@ async function secAdminGet(request) {
     pay: Object.fromEntries(admins.map((a) => [a.uid, cfg.pay[a.uid] === true])),
     sens: Object.fromEntries(admins.map((a) => [a.uid, cfg.sens[a.uid] === true])),
     capCents: cap.exists && Number.isInteger(cap.get('capCents')) ? cap.get('capCents') : null,
+    edbCapCents: ecap.exists && Number.isInteger(ecap.get('capCents')) ? ecap.get('capCents') : null, // 7.12.2026: דף אכיל – תיקונים אוטומטיים
+    edbUseCents: euse.exists && euse.get('m') === dayKey(Date.now()).slice(0, 7) ? Math.round((Number(euse.get('mc')) || 0) / 1000) : 0,
     rate: cfg.rate, rateDefault: { hour: RATE_HOUR, day: RATE_DAY },
     media: mediaOf(med), mediaSet: med.exists, mediaDefault: MEDIA_DEF, mediaMax: MEDIA_MAX, // 15.11.2026: הגבלות קול/תמונה/סרטון לעסק
     mailChat: cfg.mailChat, // 29.11.2026 (גיטי ↔ מייל): כלי המייל בשיחה – כבוי כברירת מחדל
@@ -1272,7 +1274,7 @@ async function secAdminGet(request) {
 async function secAdminSetCfg(request) {
   const input = inputObject(request);
   const who = await superIn(request);
-  const known = ['mode', 'mainUid', 'emp', 'pay', 'sens', 'capCents', 'rate', 'media', 'mailChat', 'agent', 'agentUids'];
+  const known = ['mode', 'mainUid', 'emp', 'pay', 'sens', 'capCents', 'rate', 'media', 'mailChat', 'agent', 'agentUids', 'edbCapCents'];
   for (const k of Object.keys(input)) if (!known.includes(k)) throw bad('bad-input', 'שדה לא מוכר: ' + String(k).slice(0, 30));
   const db = T.tdb();
   const [cs, admins] = await Promise.all([db.doc('sec_cfg/main').get(), adminsOf(db)]);
@@ -1331,6 +1333,12 @@ async function secAdminSetCfg(request) {
     if (input.capCents !== null && (!Number.isInteger(input.capCents) || input.capCents < 0 || input.capCents > MAX_CAP_CENTS)) throw bad('bad-cap', 'תקרה: מספר שלם של דולרים, בין 0 ל-' + (MAX_CAP_CENTS / 100).toLocaleString('en-US') + '$');
     cap = input.capCents; notes.push('cap=' + (cap === null ? 'none' : cap));
   }
+  // 7.12.2026, דף אכיל שלב ג': תקרה חודשית לתיקונים האוטומטיים (sec_cfg/edbx_cap, מונה נפרד – functions/edb-mail.js). null = בלי תקרה (ברירת המחדל)
+  let edbCap;
+  if (input.edbCapCents !== undefined) {
+    if (input.edbCapCents !== null && (!Number.isInteger(input.edbCapCents) || input.edbCapCents < 0 || input.edbCapCents > MAX_CAP_CENTS)) throw bad('bad-cap', 'תקרה לדף אכיל: מספר שלם של דולרים, בין 0 ל-' + (MAX_CAP_CENTS / 100).toLocaleString('en-US') + '$');
+    edbCap = input.edbCapCents; notes.push('edbCap=' + (edbCap === null ? 'none' : edbCap));
+  }
   if (input.rate !== undefined) {
     // קצב הודעות לכל מנהל בעסק (89): { hour: 1–500, day: 1–5000 }, או null = ברירת המחדל
     const r = input.rate;
@@ -1373,6 +1381,8 @@ async function secAdminSetCfg(request) {
   }
   if (cap === null) b.delete(db.doc('sec_cfg/cap'));
   else if (cap !== undefined) b.set(db.doc('sec_cfg/cap'), { capCents: cap, upd: t, updBy: who.uid });
+  if (edbCap === null) b.delete(db.doc('sec_cfg/edbx_cap'));
+  else if (edbCap !== undefined) b.set(db.doc('sec_cfg/edbx_cap'), { capCents: edbCap, upd: t, updBy: who.uid });
   if (media === null) b.delete(db.doc('sec_cfg/media'));
   else if (media !== undefined) b.set(db.doc('sec_cfg/media'), { aud: media.aud, img: media.img, vid: media.vid, upd: t, updBy: who.uid });
   b.set(db.collection('sec_log').doc(), logData(who.uid, 'sa', 'cfg', { note: notes.join(',') }));
