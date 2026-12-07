@@ -92,7 +92,8 @@ const adjNeeded=d=>!!(d&&(d.auto||+d.br||+d.ct||+d.sat));
 function adjust(data,L,sat){const s=(+sat||0)/100+1,R=L[0],G=L[1],B=L[2];
  for(let i=0;i<data.length;i+=4){let r=R[data[i]],g=G[data[i+1]],b=B[data[i+2]];if(s!==1){const l=0.299*r+0.587*g+0.114*b;r=l+(r-l)*s;g=l+(g-l)*s;b=l+(b-l)*s}data[i]=r;data[i+1]=g;data[i+2]=b}return data}
 // סדר תצוגה לכיתוב על קשת (אות אחרי אות, משמאל לימין): עברית הפוכה, רצפים של ספרות / אותיות לטיניות נשארים בסדרם
-function visual(s){s=String(s||'');if(!/[֐-׿]/.test(s))return[...s];const seg=s.match(/[A-Za-z0-9.,:%₪$+\-/]+|[^A-Za-z0-9.,:%₪$+\-/]/g)||[];return seg.reverse().flatMap(x=>x.length>1?[...x]:[x])}
+// 7.12.2026: הקוד עבר ל-edb-text.js (משותף עם השרת); כאן – אותה פונקציה, לתאימות (נטען רק כשקוראים לה)
+function visual(s){const T=root.EdbText||(typeof require==='function'?require('./edb-text.js'):null);return T.visual(s)}
 /* ---------- PDF: עמוד A4 אחד ---------- */
 // pg: {imgs:[{w,h,flate|jpg:Uint8Array}], draws:[{i,x,y,w,h,c?}] (מ"מ, פינה עליונה שמאלית), cuts:[{c (עיגול),x,y,w,h}], lines:[[x1,y1,x2,y2,עובי מ"מ]], cal}
 const n3=x=>String(Math.round(x*1000)/1000);
@@ -811,24 +812,107 @@ function pvRep(base){const id=pvMid();if(!id||!S.img)return;const X=root.EdbMail
 const pvChk=()=>pvRep(false);
 // מכשיר שנסגר לפני שהדיווח הגיע לשרת – שולחים אחרי הפתיחה הבאה
 setTimeout(()=>{try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i)||'',m=/^lp-edbm-ver\|(m[0-9a-f]{32})$/.exec(k);if(m)pvFlush(m[1])}}catch(e){}},15000);
-function pvBox(){if(!S.img||!pvMid())return'';const it=pvIt();if(!it)return'';const v=it.pv,np=S.k==='mx'&&S.mx?S.mx.pages.length:1;
- const st=v&&(v.st==='sent'||v.st==='sending')?'<div class="note" style="color:var(--acc);font-weight:700">✉ הטיוטה כבר נשלחה ללקוחה. שליחה נוספת מחליפה אותה.</div>':v&&v.st==='stale'?'<div class="edWarn">השינוי לא נשלח ללקוחה – לשלוח שוב?</div>':v&&v.st==='chg'?`<div class="edWarn">הלקוחה ענתה ולא אישרה${v.ans?': "'+esc(v.ans)+'"':''}</div>`:'';
- return v&&(v.st==='printed'||v.st==='done')?'<div class="card"><b style="color:#3fb950">✓ הלקוחה אישרה – הדף נשלח להדפסה בתחנה</b></div>':`<div class="card">${st}<button class="btn w" data-a="edbPvAsk" style="margin-top:6px;min-height:52px"${pBusy?' disabled':''}>שלח ללקוחה לאישור${np>1?' ('+np+' דפים)':''}</button>
-<small class="note" style="display:block;margin-top:4px">נשלחת תמונה של הדף ל-<b dir="ltr">${esc(it.from||'')}</b>, בתשובה למייל שלה. ${it.ua?'</small><div class="edWarn" style="margin-top:6px">Gmail לא אישר שהמייל באמת נשלח מהכתובת הזו – אישור ממנה לא ידפיס לבד, רק יסומן לבדיקה.</div>':'כשהיא עונה "מאשרת" – הדף יודפס לבד בתחנה.</small>'}</div>`}
-ACT.edbPvAsk=()=>{const it=pvIt();if(!it||!S.img)return;const np=S.k==='mx'&&S.mx?S.mx.pages.length:1;
- dlg(`<h3>לשלוח ללקוחה לאישור?</h3><p>${np>1?np+' דפים יישלחו':'הדף יישלח'} כתמונה ל-<b dir="ltr">${esc(it.from||'')}</b>, בתשובה למייל "${esc(it.subj||'')}". אחרי שהיא תשיב "מאשרת" – ההדפסה תצא לבד בתחנה.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbPvGo">שליחה</button><button class="btn g w" data-a="closeDlg">ביטול</button></div>`)};
-ACT.edbPvGo=async el=>{if(el)el.disabled=true;closeDlg();const id=pvMid(),it=pvIt();if(!id||!it||pBusy||!S.img)return;commit();pBusy=1;redraw();toast('מכין את הטיוטה ללקוחה…');const ids=[];
- try{const np=S.k==='mx'&&S.mx?S.mx.pages.length:1,nm=('ממתין לאישור – '+(S.pname||it.subj||'דף אכיל')).slice(0,60);
+/* ---------- 7.12.2026, שלב ב ("אישור לקוח במייל לדף אכיל"): "שלח ללקוח לאישור" לכל עבודה, גם שלא הגיעה במייל ----------
+   הכתובת: עבודה מהמייל – כתובת השולח ממולאת לבד; אפשר להקליד כל כתובת אחרת. אותה כתובת של המייל → תשובה בשרשור (op 'send'); אחרת / עבודה בלי מייל →
+   מייל חדש מתיבת העסק (op 'mail') והעבודה מקושרת לפריט החדש (S.src), כך שאישור הלקוח מדפיס באותה זרימה. אימות הכתובת – כאן (normTo, כמו בשרת) וגם בשרת.
+   זיכרון לקוח (edbc/{sha256('edbc|'+כתובת) – 40 תווים}, רק השרת כותב): לקוח "לבד" – שליחה בלי חלון האישור; אחרת – חלון אישור עם הכתובת, ואחרי שליחה
+   ללקוח שעוד לא נשאל – "לשלוח ללקוח הזה לבד בפעם הבאה?" (op 'auto'). מנהל – "בטל שליחה לבד". */
+const TO_L=/^[a-z0-9_%+-]+(?:\.[a-z0-9_%+-]+)*$/,TO_D=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/,TO_T=/^[a-z]{2,24}$/;
+function normTo(v){if(typeof v!=='string'||v.length>294||/[^\x20-\x7e]/.test(v))return'';const s=v.trim().toLowerCase();if(!s||s.length>254)return'';const a=s.split('@');if(a.length!==2)return'';
+ const l=a[0],d=a[1];if(!l||l.length>64||!TO_L.test(l)||!d||d.length>253||d.lastIndexOf('.')>190)return'';const L=d.split('.');return L.length>=2&&L.every(x=>TO_D.test(x))&&TO_T.test(L[L.length-1])?s:''}
+const PV={pid:'',to:null,c:new Map(),tt:0,ask:''}; // הכתובת שהוקלדה לעבודה הנוכחית (null – ברירת המחדל); מצב "לבד" לכל כתובת (מטמון של 2 דקות)
+const pvTo=()=>{if(PV.pid!==S.pid){PV.pid=S.pid;PV.to=null}if(PV.to!=null)return PV.to;const it=pvIt();return it&&it.from||''};
+async function cliKey(a){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('edbc|'+a));return Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('').slice(0,40)}
+async function cliOf(a,fresh){const c=PV.c.get(a);if(c&&!fresh&&Date.now()-c.t<120000)return c;const v={auto:false,t:Date.now()};
+ const B=await bizOf(fresh);if(B.on){v.auto=true;v.biz=true;PV.c.set(a,v);return v} // שלב ג': הסימון של העסק – כל הלקוחות
+ try{const d=await fsx('/edbc/'+await cliKey(a));v.auto=!!(d&&d.fields&&d.fields.auto&&d.fields.auto.booleanValue===true)}catch(e){if(!(e&&e.code===404))return v} // לא ידוע (בלי אינטרנט) – עם חלון אישור
+ PV.c.set(a,v);return v}
+// שלב ג' (החלטה 7): "שליחה לבד ללקוחות" – סימון אחד לעסק (edbc/_auto, רק השרת כותב). מטמון של 2 דקות
+const PB={on:false,t:0};
+async function bizOf(fresh){if(!fresh&&Date.now()-PB.t<120000)return PB;try{const d=await fsx('/edbc/_auto');PB.on=!!(d&&d.fields&&d.fields.on&&d.fields.on.booleanValue===true)}catch(e){if(e&&e.code===404)PB.on=false}PB.t=Date.now();return PB}
+// שורת המצב מתחת לכתובת: לא תקינה / לקוח "לבד" (+ ביטול למנהל). בלי ציור מחדש של המסך (המקלדת נשארת פתוחה)
+async function pvSt(){const el=document.getElementById('edbPvSt'),inp=document.getElementById('edbPvTo');if(!el||!inp)return;const raw=inp.value,a=normTo(raw);
+ if(!raw.trim()){el.innerHTML='';return}if(!a){el.innerHTML='<span style="color:#e0483e;font-weight:700">כתובת לא תקינה – כתובת אחת בלבד, למשל name@example.com</span>';return}
+ const c=await cliOf(a);if(normTo((document.getElementById('edbPvTo')||{}).value||'')!==a)return;
+ el.innerHTML=c.biz?`<span style="color:#3fb950;font-weight:700">✓ שליחה לבד פעילה לכל הלקוחות – נשלח בלי חלון אישור</span>${isA()?' <button class="btn g" data-a="edbBizOff" style="min-height:40px;margin-top:4px">כבה שליחה לבד</button>':''}`:c.auto?`<span style="color:#3fb950;font-weight:700">✓ לקוח מאושר לשליחה לבד – נשלח בלי חלון אישור</span>${isA()?' <button class="btn g" data-a="edbPvOff" style="min-height:40px;margin-top:4px">בטל שליחה לבד</button>':''}`:''}
+try{document.addEventListener('input',e=>{const t=e.target;if(t&&t.id==='edbPvTo'){PV.pid=S.pid;PV.to=t.value;clearTimeout(PV.tt);PV.tt=setTimeout(pvSt,400)}})}catch(e){}
+function pvBox(){if(!S.img)return'';const it=pvIt(),v=it&&it.pv,np=S.k==='mx'&&S.mx?S.mx.pages.length:1;
+ if(v&&(v.st==='printed'||v.st==='done'))return'<div class="card"><b style="color:#3fb950">✓ הלקוח אישר – הדף נשלח להדפסה בתחנה</b></div>';
+ const st=v&&(v.st==='sent'||v.st==='sending')?'<div class="note" style="color:var(--acc);font-weight:700">✉ הטיוטה כבר נשלחה ללקוח. שליחה נוספת מחליפה אותה.</div>':v&&v.st==='stale'?'<div class="edWarn">השינוי לא נשלח ללקוח – לשלוח שוב?</div>':v&&v.st==='chg'?`<div class="edWarn">הלקוח ענה ולא אישר${v.ans?': "'+esc(v.ans)+'"':''}</div>`:v&&v.st==='draft'?'<div class="note" style="color:var(--acc);font-weight:700">טיוטה שהמערכת הכינה מההוראות במייל – עוד לא נשלחה. בדקו ושלחו ללקוח.</div>':v&&v.st==='fixd'?'<div class="note" style="color:var(--acc);font-weight:700">הלקוח ביקש שינוי והמערכת הכינה תיקון – עוד לא נשלח. שליחה מכאן שולחת את הגרסה שעל המסך.</div>':v&&(v.st==='hum'||v.st==='cap')?`<div class="edWarn">הבקשה של הלקוח הועברה אליכם${v.ans?': "'+esc(v.ans)+'"':''}</div>`:v&&v.st==='img'?'<div class="note">ביקשנו מהלקוח לצרף תמונה – ממתין לתשובה.</div>':v&&v.st==='fix'?'<div class="note">המערכת מתקנת עכשיו את הטיוטה לפי בקשת הלקוח – נסו שוב בעוד דקה.</div>':'';
+ const to=pvTo(),thr=!!(it&&it.from&&normTo(to)===it.from&&it.src!=='app');setTimeout(pvSt,0);
+ return `<div class="card">${st}<label for="edbPvTo" style="display:block;font-weight:700;margin-top:2px">כתובת המייל של הלקוח</label>
+<input id="edbPvTo" type="email" inputmode="email" dir="ltr" maxlength="254" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="name@example.com" value="${esc(to)}" style="width:100%;box-sizing:border-box;min-height:48px;font-size:1.05rem;margin-top:4px">
+<div id="edbPvSt" class="note" style="margin-top:4px;min-height:1.2em"></div>
+<button class="btn w" data-a="edbPvAsk" style="margin-top:6px;min-height:52px"${pBusy?' disabled':''}>שלח ללקוח לאישור${np>1?' ('+np+' דפים)':''}</button>
+<small class="note" style="display:block;margin-top:4px">נשלחת תמונה של הדף${thr?', בתשובה למייל של הלקוח':''}. ${it&&it.ua&&thr?'</small><div class="edWarn" style="margin-top:6px">Gmail לא אישר שהמייל באמת נשלח מהכתובת הזו – אישור ממנה לא ידפיס לבד, רק יסומן לבדיקה.</div>':'כשהלקוח עונה "מאשר/ת" – הדף יודפס לבד בתחנה.</small>'}</div>`}
+ACT.edbPvAsk=async()=>{if(!S.img||pBusy)return;const inp=document.getElementById('edbPvTo');if(inp){PV.pid=S.pid;PV.to=inp.value}const a=normTo(pvTo());
+ if(!a){toast('כתובת המייל לא תקינה – כתבו כתובת אחת, למשל name@example.com');if(inp)inp.focus();return}
+ const c=await cliOf(a,true);if(c.auto){pvSend(a);return} // לקוח "לבד" (החלטה 2א) – בלי חלון האישור
+ const it=pvIt(),np=S.k==='mx'&&S.mx?S.mx.pages.length:1,thr=!!(it&&it.from===a&&it.src!=='app');
+ dlg(`<h3>לשלוח ללקוח לאישור?</h3><p>${np>1?np+' דפים יישלחו':'הדף יישלח'} כתמונה לכתובת:</p><p dir="ltr" style="font-size:1.15rem;font-weight:800;text-align:center;overflow-wrap:anywhere;margin:6px 0">${esc(a)}</p><p class="note">${thr?'בתשובה למייל "'+esc(it.subj||'')+'".':it&&it.from===a?'בהמשך למייל הקודם שנשלח ללקוח.':'כמייל חדש מתיבת המייל של העסק.'} אחרי שהלקוח ישיב "מאשר/ת" – ההדפסה תצא לבד בתחנה.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbPvGo">שליחה</button><button class="btn g w" data-a="closeDlg">ביטול</button></div>`)};
+ACT.edbPvGo=el=>{if(el)el.disabled=true;closeDlg();pvSend(normTo(pvTo()))};
+async function pvSend(a){const id=pvMid(),it=pvIt();if(!a||pBusy||!S.img)return;commit();pBusy=1;redraw();toast('מכין את הטיוטה ללקוח…');const ids=[];
+ try{const np=S.k==='mx'&&S.mx?S.mx.pages.length:1,nm=('ממתין לאישור – '+(S.pname||it&&it.subj||'דף אכיל')).slice(0,60);
   for(let p=0;p<np;p++){const P=await dpiTry(dpiPlan(devMem()),async d=>{const r=await build(d,false,S.k==='mx'?p:null);try{blankChk(r.pg,r.cvs);return await pageBlob(Object.assign({},r.pg,{cal:CAL0}),r.cvs,true,d)}finally{r.cvs.forEach(freeCv)}},ULIM);
    const th=await albThumb(P.b),aid=albRid();
    await fsx('/edba?documentId='+aid,{method:'POST',body:JSON.stringify({fields:fldA({nm,k:'cu',by:SY.uid,at:Date.now(),w:pxD(PG.w,P.dpi),h:pxD(PG.h,P.dpi),st:'up'})})});ids.push(aid);
    await stUp(albF(aid,'page.png'),P.b,'image/png');await stUp(albF(aid,'thumb.jpg'),th,'image/jpeg');
    await fsx('/edba/'+aid+'?updateMask.fieldPaths=st&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:fldA({st:'ok'})})})}
-  const h=hsh(snap());try{localStorage.removeItem(pvK(id))}catch(e){} // הגרסה שנשלחת עכשיו – דיווחים קודמים כבר לא רלוונטיים
-  const r=await fnCall('secEdbmPv',{op:'send',mid:id,alb:ids,h});
-  it.pv={st:'sent',n:r&&r.n||1,ans:'',why:'',np:ids.length};AL.t=0;toast('נשלח ללקוחה לאישור')}
- catch(e){toast('השליחה ללקוחה נכשלה: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}
- finally{pBusy=0;redraw()}};
+  const h=hsh(snap());if(id){try{localStorage.removeItem(pvK(id))}catch(e){}} // הגרסה שנשלחת עכשיו – דיווחים קודמים כבר לא רלוונטיים
+  const job=await pvJob(); // שלב ג': מפרט העבודה (בלי – השליחה ממשיכה, ותשובת הלקוח תעבור לנציג)
+  const thr=!!(id&&it&&it.from===a),r=thr?await fnCall('secEdbmPv',Object.assign({op:'send',mid:id,alb:ids,h},job?{job}:{})):await fnCall('secEdbmPv',Object.assign({op:'mail',to:a,alb:ids,h,nm:S.pname||''},job?{job}:{}));
+  if(thr)it.pv={st:'sent',n:r&&r.n||1,ans:'',why:'',np:ids.length};
+  else if(r&&/^m[0-9a-f]{32}$/.test(String(r.mid||''))){S.src='edbm:'+r.mid;PV.to=a;asv();const X=root.EdbMail;if(X&&X.load)X.load().then(()=>redraw()).catch(()=>{})} // העבודה מקושרת לפריט החדש
+  PV.c.set(a,{auto:!!(r&&r.auto),t:Date.now()});AL.t=0;toast(r&&r.auto?'נשלח ללקוח לאישור (לקוח מאושר לשליחה לבד)':'נשלח ללקוח לאישור');
+  if(r&&r.bask){PV.ask=a;setTimeout(pvAskBiz,400)}} // שלב ג' (החלטה 7): שאלה אחת לעסק, לא לכל לקוח
+ catch(e){toast('השליחה ללקוח נכשלה: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}
+ finally{pBusy=0;redraw()}}
+// אחרי שליחה ראשונה ללקוח (בלחיצה): "לשלוח ללקוח הזה לבד בפעם הבאה?" – התשובה נשמרת בשרת (רק מי ששלח עכשיו יכול לענות)
+function pvAskAuto(){const a=PV.ask;if(!a)return;
+ dlg(`<h3>לשלוח ללקוח הזה לבד בפעם הבאה?</h3><p dir="ltr" style="font-weight:800;text-align:center;overflow-wrap:anywhere;margin:6px 0">${esc(a)}</p><p>אם תאשרו, מעכשיו ללקוח הזה:</p><ul style="margin:0 0 8px;padding-inline-start:20px"><li>כאן באפליקציה – "שלח ללקוח לאישור" ישלח מיד, בלי חלון האישור.</li><li>הזמנה במייל מהלקוח הזה עם הוראות ברורות – המערכת תכין את הטיוטה ותשלח לו לבד.</li></ul><p class="note">בלי אישור – המערכת רק מכינה טיוטה ומחכה לבדיקה שלכם. מנהל יכול לבטל בכל זמן.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbPvAuto" data-v="1">כן, לבד</button><button class="btn g w" data-a="edbPvAuto" data-v="0">לא, תמיד לבדוק</button></div>`)}
+ACT.edbPvAuto=async el=>{const a=PV.ask,on=!!(el&&el.dataset.v==='1');PV.ask='';closeDlg();if(!a)return;
+ try{await fnCall('secEdbmPv',{op:'auto',to:a,on});PV.c.set(a,{auto:on,t:Date.now()});if(on)toast('מעכשיו – שליחה לבד ללקוח הזה');pvSt()}
+ catch(e){if(on)toast('לא נשמר: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
+// שלב ג' (החלטה 7): אחרי שליחה ראשונה בלחיצה – "לשלוח לבד לכל הלקוחות מעכשיו?" (פעם אחת לעסק; התשובה נשמרת בשרת ונרשמת ביומן, כולל מי)
+function pvAskBiz(){const a=PV.ask;if(!a)return;
+ dlg(`<h3>לשלוח לבד לכל הלקוחות מעכשיו?</h3><p>אם תאשרו, מעכשיו לכל הלקוחות:</p><ul style="margin:0 0 8px;padding-inline-start:20px"><li>הזמנה במייל עם הוראות ברורות – המערכת תכין את הטיוטה ותשלח ללקוח לבד.</li><li>כשלקוח מבקש שינוי במייל – המערכת תתקן ותשלח לו את התיקון לבד.</li><li>כאן באפליקציה – "שלח ללקוח לאישור" ישלח מיד, בלי חלון האישור.</li></ul><p class="note">בלי אישור – המערכת רק מכינה טיוטות ותיקונים ומחכה לבדיקה ול"שלח" שלכם. מנהל יכול לכבות בכל זמן.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbBizAns" data-v="1">כן, לשלוח לבד</button><button class="btn g w" data-a="edbBizAns" data-v="0">לא, תמיד לבדוק</button></div>`)}
+ACT.edbBizAns=async el=>{const a=PV.ask,on=!!(el&&el.dataset.v==='1');PV.ask='';closeDlg();if(!a)return;
+ try{await fnCall('secEdbmPv',{op:'auto',biz:true,on,to:a});PB.on=on;PB.t=Date.now();PV.c.clear();if(on)toast('מעכשיו – שליחה לבד לכל הלקוחות');pvSt()}
+ catch(e){if(on)toast('לא נשמר: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
+ACT.edbBizOff=()=>{if(!isA())return;dlg(`<h3>לכבות שליחה לבד?</h3><p>מעכשיו טיוטות ותיקונים לכל הלקוחות יחכו לבדיקה ול"שלח" שלכם, ו"שלח ללקוח לאישור" יציג חלון אישור.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbBizOff2">כן, לכבות</button><button class="btn g w" data-a="closeDlg">חזרה</button></div>`)};
+ACT.edbBizOff2=async el=>{if(el)el.disabled=true;closeDlg();
+ try{await fnCall('secEdbmPv',{op:'auto',biz:true,on:false});PB.on=false;PB.t=Date.now();PV.c.clear();toast('שליחה לבד כובתה');pvSt();const X=root.EdbMail;if(X&&X.paint)X.paint('soft')}
+ catch(e){toast('הכיבוי נכשל: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
+// שלב ג': מפרט העבודה לשרת – edbj/{id} {by, at, n} + edb_job/{id}/i{k}: התמונות שבשימוש (הקובץ המקורי מהמכשיר, או PNG של התמונה). במפרט p = 'u<k>'.
+// כל תקלה – null (השליחה עצמה ממשיכה)
+const jobF=(id,f)=>(typeof bzB==='function'&&bzB()?'b/'+SY.bizId+'/':'')+'edb_job/'+id+'/'+f;
+async function pvJob(){try{lay();const used=[...new Set([S.gi].concat(S.ds.map(d=>d&&d.im!=null?d.im:S.gi)))].filter(i=>S.imgs[i]);if(!used.length||used.length>16)return null;// עד 16 תמונות (חוקים + שרת)
+ const map={};used.forEach((i,k)=>{map[i]=k});
+ const rec=root.EdbCore.projPack({k:S.k,cu:S.cu,cut:S.cut,ds:S.ds,slots:S.slots,gi:S.gi,imgs:S.imgs.map((m,i)=>map[i]!=null?m:null),mx:S.mx});
+ rec.imgs=rec.imgs.map((m,i)=>m&&map[i]!=null?{p:'u'+map[i],w:m.w,h:m.h,cap:m.cap,name:m.name}:null);
+ const bl=[];for(const i of used){const m=S.imgs[i];let b=m.blob||null;if(!b&&m.stored&&S.pid){try{b=await dbGet('img',S.pid+'|'+m.id)}catch(e){b=null}}
+  if(!b||b.size>25e6||!/^image\/(jpeg|png|webp)$/.test(b.type||''))b=await tb(m.c);if(b.size>25e6)return null;bl.push(b)}
+ const jid=albRid();await fsx('/edbj?documentId='+jid,{method:'POST',body:JSON.stringify({fields:fldA({by:SY.uid,at:Date.now(),n:used.length})})});
+ for(let k=0;k<bl.length;k++)await stUp(jobF(jid,'i'+k),bl[k],bl[k].type||'image/png');
+ return{id:jid,spec:rec}}catch(e){return null}}
+/* שלב ג': "פתח" גרסה מהענן (מהכרטיס במייל – edb-mail.js): o = {name, mid, spec (rev.spec), files:[Blob|null] (לפי spec.imgs)} → עבודה חדשה, צעד 2.
+   העובד ממשיך מאיפה שהמערכת עצרה; "שלח ללקוח לאישור" שולח גרסה חדשה */
+async function fromSpec(o){if(S.busy||!o||!o.spec)return false;closeDlg();if(root.EdbEdit)root.EdbEdit.unmount();
+ try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();rbOff();S.busy=1;redraw();
+ try{const sp=o.spec,ims=[];
+  for(let i=0;i<(sp.imgs||[]).length;i++){const m=sp.imgs[i],b=o.files&&o.files[i];if(!m||!b){ims.push(null);continue}
+   try{const im=await loadImg(b);try{const x=mkImg(im,im.naturalWidth,im.naturalHeight,m.name,m.cap||capG(devMem()),b.size<=25e6?b:null);ims.push(x)}finally{im.src=''}}catch(e){ims.push(null)}}
+  const st=projUnpack(Object.assign({},sp,{imgs:ims.map(x=>x?{id:x.id,name:x.name,w:x.w,h:x.h,cap:x.cap}:null)}));if(!st||st.gi<0)throw new Error('התמונות לא נפתחו');
+  S.imgs=ims;S.gi=st.gi;S.img=ims[st.gi];S.k=st.k;S.cu=st.cu;S.cut=st.cut;S.ds=st.ds;S.slots=st.slots;S.mx=st.mx||null;S.mxp=0;S.L=null;initProj();
+  S.src=/^m[0-9a-f]{32}$/.test(String(o.mid||''))?'edbm:'+o.mid:'';S.pname=String(o.name||'').slice(0,60)||S.pname;S.st=2;S.busy=0;
+  pvRep(true);redraw();return true}
+ catch(e){S.busy=0;toast(e&&e.message||'הגרסה לא נפתחה');redraw();return false}}
+// מנהל: ביטול "לבד" ללקוח (באישור)
+ACT.edbPvOff=()=>{const a=normTo(pvTo());if(!a||!isA())return;
+ dlg(`<h3>לבטל שליחה לבד?</h3><p dir="ltr" style="font-weight:800;text-align:center;overflow-wrap:anywhere;margin:6px 0">${esc(a)}</p><p>מעכשיו כל שליחה ללקוח הזה תהיה עם חלון אישור, והזמנות ממנו במייל יחכו לבדיקה שלכם (בלי שליחה לבד).</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbPvOff2">כן, לבטל</button><button class="btn g w" data-a="closeDlg">חזרה</button></div>`)};
+ACT.edbPvOff2=async el=>{const a=normTo(pvTo());if(el)el.disabled=true;closeDlg();if(!a)return;
+ try{await fnCall('secEdbmPv',{op:'auto',to:a,on:false});PV.c.set(a,{auto:false,t:Date.now()});toast('בוטלה השליחה לבד ללקוח הזה');pvSt()}
+ catch(e){toast('הביטול נכשל: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
 // ביציאה מהמסך – משחררים את התמונה ואת קובץ ה-PDF (זיכרון). בדיקה כל 2 שניות כשיש תמונה
 setInterval(()=>{if(S.img&&S.ow&&S.ow!==own()){resetWork();S.rst=0;return} // משתמש / עסק אחר במכשיר – לא שומרים בשמו ולא משאירים בזיכרון
  if(onEdb())return;if(RB)rbOff();if(AL.th.size)albFree(); // סבב 5: יציאה מהמסך – הפס נעלם, התמונות הממוזערות של האלבום משתחררות
@@ -839,5 +923,5 @@ try{document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.pid&
 async function shareIn(f){if(!ok()||!f)return false;try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();S.rst=1;/* בלי השאלה "להמשיך את העבודה הקודמת?" */
  try{if(typeof closeDlg==='function')closeDlg()}catch(e){}if(cur().v!=='edb'&&typeof root.go==='function')root.go('edb');
  const el={files:[f],value:'',dataset:{}};if(String(f.type||'')==='application/pdf')await CHG.edbPdf(el);else await CHG.edbImg(el);return true}
-root.EdbPrint={sec,shareIn,fromPlan,szD,S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
+root.EdbPrint={sec,shareIn,fromPlan,fromSpec,bizOf,askBiz:a=>{PV.ask=a;setTimeout(pvAskBiz,400)},szD,S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
 })(typeof window!=='undefined'?window:globalThis);
