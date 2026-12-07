@@ -65,10 +65,10 @@ describe('edb-editor – פרויקט: שמירה וטעינה', () => {
     assert.equal(o.ds[1].im, undefined); assert.equal(o.ds[1].kc, '#ff0000');
     rec.imgs[0] = null; assert.equal(EC.projUnpack(rec).gi, -1);
   });
-  it('נתונים פגומים מתוקנים: טווחים, פריסה לא מוכרת, משבצת שמצביעה על עיצוב שלא קיים, כיתובים מעל 8', () => {
-    const rec = EC.projPack(st()); rec.k = 'zzz'; rec.ds[0].z = 99; rec.ds[0].br = 'abc'; rec.ds[0].tx = Array.from({ length: 12 }, () => T); rec.ds[1].kc = 'red'; rec.slots[0].d = 7; rec.gi = 5;
+  it('נתונים פגומים מתוקנים: טווחים, פריסה לא מוכרת, משבצת שמצביעה על עיצוב שלא קיים, כיתובים מעל 12', () => {
+    const rec = EC.projPack(st()); rec.k = 'zzz'; rec.ds[0].z = 99; rec.ds[0].br = 'abc'; rec.ds[0].tx = Array.from({ length: 20 }, () => T); rec.ds[1].kc = 'red'; rec.slots[0].d = 7; rec.gi = 5;
     const o = EC.projUnpack(rec);
-    assert.equal(o.k, 'c12'); assert.equal(o.ds[0].z, 6); assert.equal(o.ds[0].br, 0); assert.equal(o.ds[0].tx.length, 8); assert.equal(o.ds[1].kc, undefined); assert.equal(o.slots[0].d, 0); assert.equal(o.gi, 0);
+    assert.equal(o.k, 'c12'); assert.equal(o.ds[0].z, 6); assert.equal(o.ds[0].br, 0); assert.equal(o.ds[0].tx.length, EC.TXMAX); assert.equal(o.ds[1].kc, undefined); assert.equal(o.slots[0].d, 0); assert.equal(o.gi, 0);
   });
   it('גודל מקסימלי לתמונה פרטית: לפי גודל המשבצת, בין 600 ל-4000', () => {
     assert.equal(EC.imgCap(EC.layout('c36')), 1332); // 37.6 מ"מ (36 מוסטות) × 1.5 ב-600 DPI (28.11, חדות)
