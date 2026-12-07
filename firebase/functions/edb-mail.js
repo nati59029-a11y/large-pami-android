@@ -33,6 +33,8 @@ const { getStorage } = require('firebase-admin/storage');
 const { FieldValue } = require('firebase-admin/firestore');
 const { HttpsError } = require('firebase-functions/v2/https');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const R = require('./lib/roles');
 const { NEW_REGION, onCall } = require('./lib/region');
 const T = require('./lib/tenant');
@@ -40,6 +42,7 @@ const AI = require('./lib/sec-ai');
 const G = require('./lib/sec-google');
 const SI = require('./lib/sec-inv');
 const EM = require('./lib/edb-mail');
+const ET = require('./lib/edb-text'); // ציור כיתובים (טהור, בלי תלויות)
 const C = require('./secretary')._core;
 const SG = () => require('./secretary-google')._core; // עצלן – secretary-google.js טוען את הקובץ הזה
 let SHARP = null;
@@ -234,6 +237,54 @@ async function odims(buf) {
 }
 const pxD = (mm, d) => Math.round(mm / 25.4 * d);
 const svg = (w, h, body) => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' + body + '</svg>');
+// 7.12.2026: כיתובים על העיצוב (d.tx) – אותו קוד ציור כמו באפליקציה (lib/edb-text.js, עותק זהה של app-source/www/edb-text.js), על קנבס Skia (@napi-rs/canvas)
+// עם אותם קובצי גופן (assets/edb-fonts). נטען רק כשיש כיתוב – דף בלי כיתובים יוצא בדיוק כמו קודם.
+const TX_FAM = { rubik: 'Rubik', 'ibm-plex-sans-hebrew': 'IBM Plex Sans Hebrew', assistant: 'Assistant' };
+let CANVAS = null;
+function canvas() {
+  if (CANVAS) return CANVAS;
+  const c = require('@napi-rs/canvas'), dir = path.join(__dirname, 'assets', 'edb-fonts');
+  for (const f of fs.readdirSync(dir)) {
+    const m = /^(rubik|ibm-plex-sans-hebrew|assistant)-(hebrew|latin)-(400|700)-normal\.woff2$/.exec(f);
+    if (m) c.GlobalFonts.registerFromPath(path.join(dir, f), TX_FAM[m[1]] + ' ' + m[3]); // שם נפרד לכל משקל: ב-Skia שני משקלים באותו שם – תמיד אותו קובץ (רגיל יצא מודגש)
+  }
+  return (CANVAS = c);
+}
+// ההגדרה g.font של הקוד המשותף ("700 40px "Rubik",Arial...") → השם של קובץ המשקל ("Rubik 700"). רק בשרת, רק על הקנבס של הכיתובים
+function txFonts(g) {
+  let p = Object.getPrototypeOf(g), d = null;
+  while (p && !(d = Object.getOwnPropertyDescriptor(p, 'font'))) p = Object.getPrototypeOf(p);
+  if (!d || !d.set) return g;
+  Object.defineProperty(g, 'font', { configurable: true, get() { return d.get.call(this); }, set(v) {
+    d.set.call(this, String(v).replace(/^(\d+) ([^"]*)"([^"]+)"/, (all, w, mid, fam) => (Object.values(TX_FAM).includes(fam) ? w + ' ' + mid + '"' + fam + ' ' + (+w >= 600 ? 700 : 400) + '"' : all)));
+  } });
+  return g;
+}
+// אותם גבולות כמו normT באפליקציה (edb-print.js): עד 12 שורות, עד 60 תווים, גודל 1–200 מ"מ, מסגרת 0–20, מיקום -0.5–1.5, סיבוב ±180, k 10–100; גופן – רק השלושה המקומיים
+const TX_MAX = 12, TX_LEN = 60;
+const txNum = (v, a, b, df) => { v = +v; return isFinite(v) ? Math.min(b, Math.max(a, v)) : df; };
+const txHex = (v, df) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : df);
+function txNorm(t) {
+  if (!t || typeof t !== 'object') return null;
+  const s = String(t.s == null ? '' : t.s).slice(0, TX_LEN);
+  if (!s.trim()) return null;
+  const arc = ['top', 'bot', 'ft', 'fb'].includes(t.arc) ? t.arc : '', o = { s, f: Object.values(TX_FAM).includes(t.f) ? t.f : 'Rubik', b: !!t.b, sz: txNum(t.sz, 1, 200, 10), col: txHex(t.col, '#ffffff'), ol: txHex(t.ol, '#000000'), ow: txNum(t.ow, 0, 20, 3), sh: !!t.sh, x: txNum(t.x, -0.5, 1.5, 0.5), y: txNum(t.y, -0.5, 1.5, 0.5), arc };
+  const r = txNum(t.r, -180, 180, 0);
+  if (r) o.r = r;
+  if (arc === 'ft' || arc === 'fb') o.k = txNum(t.k, 10, 100, 50);
+  const rs = (Array.isArray(t.rs) ? t.rs : []).slice(0, 40).map((x) => x && { a: Math.floor(txNum(x.a, 0, s.length, 0)), b: Math.floor(txNum(x.b, 0, s.length, 0)), c: txHex(x.c, '') }).filter((x) => x && x.c && x.a < x.b);
+  if (rs.length) o.rs = rs;
+  return o;
+}
+const txOf = (d) => (Array.isArray(d && d.tx) ? d.tx : []).slice(0, TX_MAX).map(txNorm).filter(Boolean);
+// שכבה שקופה בגודל המשבצת עם הכיתובים (PNG), או null כשאין כיתוב. o = { ox, oy, ppm, shape } כמו EdbEdit.draw
+async function txLayer(d, W, H, o, wp, hp) {
+  const tx = txOf(d);
+  if (!tx.length) return null;
+  const cv = canvas().createCanvas(W, H);
+  ET.all(txFonts(cv.getContext('2d')), tx, o, wp, hp);
+  return cv.encode('png');
+}
 // עיצוב אחד (תמונה + מידה + צורה) עם גלישה של 1.5 מ"מ – כמו build / EdbEdit.draw: התמונה ממלאת (cover) את המשבצת, הזזה d.x/d.y ביחס למשבצת,
 // בעיגול – חיתוך לעיגול ברדיוס המשבצת + הגלישה, מחוץ לו לבן
 async function tile(buf, im, q, d, dpi) {
@@ -245,7 +296,9 @@ async function tile(buf, im, q, d, dpi) {
   if (d.rot) p = p.rotate(90);
   const ov = [];
   if (ex1 > ex0 && ey1 > ey0) ov.push({ input: await p.resize(RW, RH, { fit: 'fill' }).extract({ left: ex0, top: ey0, width: ex1 - ex0, height: ey1 - ey0 }).removeAlpha().png({ compressionLevel: 1 }).toBuffer(), left: left + ex0, top: top + ey0 });
-  let t = await S({ create: { width: W, height: H, channels: 3, background: '#ffffff' } }).composite(ov).png({ compressionLevel: 1 }).toBuffer();
+  const tl = await txLayer(d, W, H, { ox, oy, ppm, shape: q.sh }, wp, hp); // כיתובים – מעל התמונה ולפני החיתוך לעיגול (כמו בדפדפן)
+  let t = tl ? await S({ create: { width: W, height: H, channels: 3, background: '#ffffff' } }).composite(ov.concat([{ input: tl, left: 0, top: 0 }])).removeAlpha().png({ compressionLevel: 1 }).toBuffer()
+    : await S({ create: { width: W, height: H, channels: 3, background: '#ffffff' } }).composite(ov).png({ compressionLevel: 1 }).toBuffer();
   if (q.sh === 'c') t = await S(t).ensureAlpha().composite([{ input: svg(W, H, '<circle cx="' + (ox + wp / 2) + '" cy="' + (oy + hp / 2) + '" r="' + (wp / 2 + bl * ppm) + '" fill="#fff"/>'), blend: 'dest-in' }]).flatten({ background: '#ffffff' }).png({ compressionLevel: 1 }).toBuffer();
   return t;
 }
@@ -601,4 +654,4 @@ exports.secEdbmWork = onDocumentCreated({ document: 'sec_edbq/{qid}', region: NE
 });
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: { offer, enqueue, work, workIn, clean, classify, shrink, dayTake, midOf, KEEP_DAYS, DAY_MAX, RATE, PATH_RE,
-  thrOf, replyQ, replyIn, refOk, BOT_HW, askSend, autoPv, pvGo, pvOp, pvCall, page, tile, odims, rid, ALB_RE } });
+  thrOf, replyQ, replyIn, refOk, BOT_HW, askSend, autoPv, pvGo, pvOp, pvCall, page, tile, odims, rid, ALB_RE, txNorm, txOf, txLayer, canvas, txFonts } });

@@ -5,9 +5,9 @@
    2.12.2026 (בקשת בעל העסק): התמונה תמיד ממלאת את כל הצורה (cov) – זום מינימלי 1, הזזה מוגבלת, בלי "כל התמונה". */
 (function(root){
 'use strict';
-if(typeof window==='undefined'||typeof ACT==='undefined'||!root.EdbCore)return;
+if(typeof window==='undefined'||typeof ACT==='undefined'||!root.EdbCore||!root.EdbText)return;
 const C=root.EdbCore,FONTS=[['Rubik','רוביק'],['IBM Plex Sans Hebrew','IBM Plex'],['Assistant','אסיסטנט']];
-const FB=',Arial,sans-serif',DEG=Math.PI/180;
+const X=root.EdbText,{DEG,tStyle,rim,arcGeo}=X; // ציור הכיתובים – edb-text.js (משותף עם השרת)
 const sec=(k,t,b)=>P().sec(k,t,b),P=()=>root.EdbPrint,S=()=>P().S,D=()=>P().cd(); // D = העיצוב של המשבצת הנבחרת (בלי בחירה – של הראשונה, המשותף)
 const newT=()=>({s:'מזל טוב',f:'Rubik',b:true,sz:10,col:'#ffffff',ol:'#000000',ow:3,sh:true,x:0.5,y:0.5,arc:''});
 /* ---------- ציור משבצת ----------
@@ -33,34 +33,11 @@ function draw(g,W,H,o){const d=o.d,I=o.img,wp=o.wMm*o.ppm,hp=o.hMm*o.ppm,SRC=d.k
   g.translate(o.ox+wp/2+f.tx,o.oy+hp/2+f.ty);g.rotate((+d.rot||0)*DEG);g.scale(d.fl?-1:1,1);g.imageSmoothingQuality='high';
   g.drawImage(SRC,-I.w*sc/2,-I.h*sc/2,I.w*sc,I.h*sc);g.setTransform(1,0,0,1,0,0)}
  if(C.adjNeeded(d)){const L=C.luts(I&&I.lv,d.auto,d.br,d.ct);for(let y=0;y<H;y+=256){const h=Math.min(256,H-y),id=g.getImageData(0,y,W,h);C.adjust(id.data,L,d.sat);g.putImageData(id,0,y)}}
- (d.tx||[]).forEach(t=>{try{text(g,t,o,wp,hp)}catch(e){}});
+ X.all(g,d.tx,o,wp,hp);
  if(o.prev){g.fillStyle='rgba(0,0,0,.62)';g.beginPath();g.rect(0,0,W,H);if(o.shape==='c')g.arc(o.ox+wp/2,o.oy+hp/2,wp/2,0,Math.PI*2,true);else{g.moveTo(o.ox,o.oy);g.lineTo(o.ox,o.oy+hp);g.lineTo(o.ox+wp,o.oy+hp);g.lineTo(o.ox+wp,o.oy);g.closePath()}g.fill('evenodd');
   g.setLineDash([6,4]);g.lineWidth=2;g.strokeStyle='#e7b84d';shapePath(g,o.shape,o.ox,o.oy,wp,hp,0);g.stroke();g.setLineDash([])}
  else if(o.shape==='c'){g.globalCompositeOperation='destination-in';shapePath(g,'c',o.ox,o.oy,wp,hp,(o.bl||0)*o.ppm);g.fill();g.globalCompositeOperation='destination-over';g.fillStyle='#fff';g.fillRect(0,0,W,H);g.globalCompositeOperation='source-over'}
  g.restore()}
-function tStyle(g,t,px){g.font=`${t.b?700:400} ${px}px "${t.f||'Rubik'}"${FB}`;g.lineJoin='round';g.textBaseline='middle';g.textAlign='center'}
-// m: 0 – מסגרת ומילוי (כמו קודם), 1 – רק מסגרת (עם הצל), 2 – רק מילוי. col – צבע המילוי (חלק מהטקסט)
-function paint(g,t,s,x,y,px,m,col){g.save();const sh=()=>{if(t.sh){g.shadowColor='rgba(0,0,0,.55)';g.shadowBlur=px*0.15;g.shadowOffsetX=g.shadowOffsetY=px*0.05}};
- if(m!==2)sh();if(m!==2&&+t.ow>0){g.lineWidth=px*0.04*t.ow;g.strokeStyle=t.ol||'#000';g.strokeText(s,x,y);g.shadowColor='transparent'}
- if(m!==1){if(m===2&&!(+t.ow>0))sh();g.fillStyle=col||t.col||'#fff';g.fillText(s,x,y)}g.restore()}
-// 7.12.2026: הטקסט מחולק לקטעים לפי הצבע (t.rs), בסדר הכתיבה. עברית – מימין לשמאל; בלי עברית – משמאל לימין
-function runs(t){const s=String(t.s||''),cs=[...Array(s.length)].map(()=>'');(t.rs||[]).forEach(r=>{for(let i=Math.max(0,r.a);i<Math.min(s.length,r.b);i++)cs[i]=r.c});
- const o=[];for(let i=0;i<s.length;i++){const l=o[o.length-1];if(l&&l.c===cs[i])l.s+=s[i];else o.push({s:s[i],c:cs[i]})}return o}
-function paintRuns(g,t,cx,y,px){const R=runs(t),he=/[\u0590-\u05ff]/.test(String(t.s||'')),ws=R.map(r=>g.measureText(r.s).width),tot=ws.reduce((a,b)=>a+b,0);
- g.textAlign=he?'right':'left';g.direction=he?'rtl':'ltr';for(const m of [1,2]){let x=he?cx+tot/2:cx-tot/2;R.forEach((r,i)=>{paint(g,t,r.s,x,y,px,m,r.c||t.col);x+=he?-ws[i]:ws[i]})}}
-function text(g,t,o,wp,hp){if(!t||!String(t.s||'').trim())return;const px=(+t.sz||10)*o.ppm;tStyle(g,t,px);
- if(rim(t,o.shape)){const cx=o.ox+wp/2,cy=o.oy+hp/2,R=wp/2-o.ppm*1.5-px*0.55;if(R<=px*0.5)return;g.direction='ltr';
-  const ch=C.visual(t.s),ws=ch.map(c=>g.measureText(c).width),tot=ws.reduce((a,b)=>a+b,0)/R,top=t.arc!=='bot';let acc=0;
-  ch.forEach((c,i)=>{const m=(acc+ws[i]/2)/R;acc+=ws[i];const a=top?-Math.PI/2-tot/2+m:Math.PI/2+tot/2-m;g.save();g.translate(cx+R*Math.cos(a),cy+R*Math.sin(a));g.rotate(top?a+Math.PI/2:a-Math.PI/2);paint(g,t,c,0,0,px);g.restore()});return}
- // 7.12.2026: סיבוב השורה (t.r) סביב המרכז שלה, וקשת חופשית (ft / fb) בכל צורה
- g.save();g.translate(o.ox+t.x*wp,o.oy+t.y*hp);if(+t.r)g.rotate(t.r*DEG);
- try{if(t.arc==='ft'||t.arc==='fb')arcFree(g,t,px);else if(t.rs&&t.rs.length)paintRuns(g,t,0,0,px);else{g.direction='rtl';paint(g,t,String(t.s),0,0,px)}}finally{g.restore()}}
-// קשת לאורך שפת העיגול (כמו קודם) – רק בעיגול
-const rim=(t,sh)=>(t.arc==='top'||t.arc==='bot')&&sh==='c';
-// קשת חופשית: המרכז של הטקסט ב-(0,0) (ראש הקשת); sw – זווית הקשת (k: 10–100 → עד 300°)
-const arcGeo=(g,t,px)=>{const ch=C.visual(t.s),ws=ch.map(c=>g.measureText(c).width),tot=ws.reduce((a,b)=>a+b,0)||1,sw=Math.max(0.15,(+t.k||50)/100*Math.PI*5/3),R=tot/sw;return{ch,ws,tot,sw,R}};
-function arcFree(g,t,px){const{ch,ws,sw,R}=arcGeo(g,t,px),top=t.arc!=='fb',cy=top?R:-R;g.direction='ltr';let acc=0;
- ch.forEach((c,i)=>{const m=(acc+ws[i]/2)/R;acc+=ws[i];const a=top?-Math.PI/2-sw/2+m:Math.PI/2+sw/2-m;g.save();g.translate(R*Math.cos(a),cy+R*Math.sin(a));g.rotate(top?a+Math.PI/2:a-Math.PI/2);paint(g,t,c,0,0,px);g.restore()})}
 function quality(d){const L=P().szD?P().szD(d):P().lay(),I=P().imgOfD(d); // 30.11: בטיוטה משולבת – המידה של המשבצות של העיצוב הזה
 if(!I||!d)return null;const v=C.dpi(I.w,I.h,L.w,L.h,Math.max(1,+d.z||1),d.rot);return Object.assign({d:v},C.grade(v))}
 
