@@ -16,7 +16,8 @@
 //                              ומוצר שאזל משאיר אותן (ב5). בשני המקרים – התראה למנהל ב-notifications.
 
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { FieldValue } = require('firebase-admin/firestore');
+const { getFirestore, relPath } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 
 const { requireManager } = require('./roles');
 const { _util: U } = require('./catalogApi');
@@ -228,7 +229,7 @@ async function saveInspiration(request) {
       }).filter(Boolean)]));
     }
     tx.set(ref, doc, { merge: true });
-    audit(db, tx, who.uid, old ? 'inspiration_update' : 'inspiration_create', ref.path, old ? { items: old.items || null, active: old.active === true } : null, { items: doc.items, active: doc.active != null ? doc.active : old.active === true });
+    audit(db, tx, who.uid, old ? 'inspiration_update' : 'inspiration_create', relPath(ref), old ? { items: old.items || null, active: old.active === true } : null, { items: doc.items, active: doc.active != null ? doc.active : old.active === true });
     return { inspirationId: ref.id, created: !old, active: doc.active != null ? doc.active : old.active === true, unpublished };
   });
 }
@@ -332,7 +333,7 @@ async function setInspirationHotspots(request) {
     if (bad.length) throw U.bad(bad.join(' | '), 'hotspot-not-in-items', { errors: bad });
     tx.update(iref, { ['hotspots.' + angle]: saved });
     if (jref) tx.update(jref, { status: 'approved', reviewedBy: who.uid, reviewedAt: at });
-    audit(db, tx, who.uid, 'inspiration_hotspots', iref.path, null, { angle, count: saved.length });
+    audit(db, tx, who.uid, 'inspiration_hotspots', relPath(iref), null, { angle, count: saved.length });
     return { saved: saved.length, skipped };
   });
 }
@@ -445,7 +446,7 @@ async function publishInspiration(request) {
     const at = nowIso();
     if (!publish) {
       tx.update(iref, { active: false });
-      audit(db, tx, who.uid, 'inspiration_unpublish', iref.path, { active: s.get('active') === true }, { active: false });
+      audit(db, tx, who.uid, 'inspiration_unpublish', relPath(iref), { active: s.get('active') === true }, { active: false });
       return { inspirationId, active: false, soldOut: [] };
     }
     const { blocking, soldOut } = await checkItems(db, tx, s.get('items'));
@@ -456,7 +457,7 @@ async function publishInspiration(request) {
     const side = s.get('frames.side');
     if (!Array.isArray(side) || !side.some((x) => typeof x === 'string')) throw fail('אי אפשר לפרסם: אין עדיין צילום בסדרה "מהצד"', 'no-frames');
     tx.update(iref, { active: true, hidden: false, publishedAt: at, publishedBy: who.uid });
-    audit(db, tx, who.uid, 'inspiration_publish', iref.path, { active: s.get('active') === true, hidden: s.get('hidden') === true }, { active: true, hidden: false });
+    audit(db, tx, who.uid, 'inspiration_publish', relPath(iref), { active: s.get('active') === true, hidden: s.get('hidden') === true }, { active: true, hidden: false });
     return { inspirationId, active: true, soldOut };
   });
 }
@@ -509,7 +510,7 @@ async function recheckProduct(db, productId, activeDocs) {
       if (!p.exists || p.get('active') !== true) {
         const at = nowIso();
         tx.update(d.ref, { active: false, hidden: true, hiddenAt: at });
-        tx.set(db.collection('audit_log').doc(), { actorUid: 'system', action: 'inspiration_auto_hide', target: d.ref.path, before: { active: true }, after: { active: false, hidden: true, productId }, at });
+        tx.set(db.collection('audit_log').doc(), { actorUid: 'system', action: 'inspiration_auto_hide', target: relPath(d.ref), before: { active: true }, after: { active: false, hidden: true, productId }, at });
         return { kind: 'hidden', name: s.get('name') || '', at, isDemo: s.get('isDemo') === true };
       }
       const vIds = items.map((x) => x.variantId).filter((v) => typeof v === 'string' && C.ID_RE.test(v));

@@ -13,7 +13,8 @@
 
 const crypto = require('node:crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { FieldValue } = require('firebase-admin/firestore');
+const { getFirestore, relPath } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 const { getAuth } = require('firebase-admin/auth');
 
 const { _util: U } = require('./catalogApi');
@@ -164,7 +165,7 @@ async function computeQuote(db, buyer, items, delivery, settings, extra /* של�
   const pSnaps = await db.getAll(...items.map((it) => db.doc('products/' + it.productId)));
   const vRefs = items.filter((it) => it.variantId).map((it) => db.doc(`products/${it.productId}/product_variants/${it.variantId}`));
   const vSnaps = vRefs.length ? await db.getAll(...vRefs) : [];
-  const vMap = new Map(vSnaps.map((s) => [s.ref.path, s]));
+  const vMap = new Map(vSnaps.map((s) => [relPath(s.ref), s])); // א3: מפתח בלי התחילית b/{bizId}/
   const wholesale = buyer.kind === 'wholesale';
   let base = new Map(); let personal = new Map();
   if (wholesale) {

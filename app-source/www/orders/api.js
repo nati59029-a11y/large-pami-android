@@ -6,23 +6,28 @@
    הספרייה הרשמית של Firebase ארוזה בתיקייה vendor/ ולא נטענת מהאינטרנט. */
 import { initializeApp } from './vendor/firebase-app.js';
 import { initializeAuth, connectAuthEmulator, signOut, onAuthStateChanged } from './vendor/firebase-auth.js';
-import { getFirestore, connectFirestoreEmulator, doc, getDoc, getDocs, collection, query, where, orderBy, limit } from './vendor/firebase-firestore-lite.js';
+import { getFirestore, connectFirestoreEmulator, doc as fsDoc, getDoc, getDocs, collection as fsCollection, query, where, orderBy, limit } from './vendor/firebase-firestore-lite.js';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from './vendor/firebase-functions.js';
-import { FN_REGION } from './backend.js';
+import { FN_REGION, SITE_BIZ, SITE_DB } from './backend.js';
 
-// שמות הפונקציות בשרת (מאגר האתר, firebase/functions/index.js, שלב 1.4)
+// א3: כל נתיב במסד האתר יחסי לעסק – doc(db, 'orders', id) ← b/{SITE_BIZ}/orders/{id}
+const doc = (d, ...p) => fsDoc(d, 'b', SITE_BIZ, ...p);
+const collection = (d, ...p) => fsCollection(d, 'b', SITE_BIZ, ...p);
+
+// שמות הפונקציות בשרת (מאגר האתר, firebase/functions/index.js, שלב 1.4).
+// א3: השרת עבר למאגר האפליקציה (firebase/site, codebase site); שמות שקיימים גם באפליקציה קיבלו תחילית site
 export const FN = {
-  saveProduct: 'saveProduct', saveCategory: 'saveCategory', setProductCost: 'setProductCost',
-  setWholesalePrices: 'setWholesalePrices', setVariantSoldOut: 'setVariantSoldOut', importProducts: 'importProducts',
+  saveProduct: 'siteSaveProduct', saveCategory: 'saveCategory', setProductCost: 'setProductCost',
+  setWholesalePrices: 'setWholesalePrices', setVariantSoldOut: 'setVariantSoldOut', importProducts: 'siteImportProducts',
   processProductPhoto: 'processProductPhoto', assignProductPhoto: 'assignProductPhoto',
   updateSiteSettings: 'updateSiteSettings', createWholesaleCustomer: 'createWholesaleCustomer',
   // שלב 1.10א (מאגר האתר 8bb7dc0, functions/lib/staffOrders.js)
   setOrderPricing: 'setOrderPricing', createOrderForCustomer: 'createOrderForCustomer', markDeferredPaid: 'markDeferredPaid', setPaymentTerms: 'setPaymentTerms',
   // שלב 2.6א – מסכי העובד (מאגר האתר d499b85: functions/lib/orderFlow.js, orderMoney.js, index.js)
   claimOrder: 'claimOrder', markItem: 'markItem', changeStatus: 'changeStatus', getMyHistory: 'getMyHistory',
-  confirmStock: 'confirmStock', confirmPhoneApproval: 'confirmPhoneApproval', registerPushToken: 'registerPushToken',
+  confirmStock: 'confirmStock', confirmPhoneApproval: 'confirmPhoneApproval', registerPushToken: 'siteRegisterPushToken',
   // שלב 2.6ב – מסכי המנהל (אותו מאגר, d499b85: orderMoney.js, invoices.js, reports.js, orderFlow.js). addRequestedItemToOrder – ענף 2.7 (עוד לא מוזג)
-  cancelOrder: 'cancelOrder', refundOrder: 'refundOrder', sendPaymentLink: 'sendPaymentLink', setCustomerActive: 'setCustomerActive',
+  cancelOrder: 'siteCancelOrder', refundOrder: 'refundOrder', sendPaymentLink: 'sendPaymentLink', setCustomerActive: 'setCustomerActive',
   setAllocationNumber: 'setAllocationNumber', resendInvoice: 'resendInvoice', exportInvoices: 'exportInvoices', getReports: 'getReports',
   addRequestedItemToOrder: 'addRequestedItemToOrder',
   // שלב 3.4 – השראות, סוגי אירועים וכללי כמות (מאגר האתר 43a4e61: functions/lib/inspirations.js, tableSet.js)
@@ -78,7 +83,7 @@ export function init(be, appSession) {
   SEED = seedFrom(appSession);
   app = initializeApp(be.config);
   auth = initializeAuth(app, { persistence: AppSessionPersistence });
-  db = getFirestore(app);
+  db = be.emu ? getFirestore(app) : getFirestore(app, SITE_DB); // א3: מסד site (באמולטור – ברירת המחדל)
   fns = getFunctions(app, FN_REGION);
   if (be.emu) {
     connectAuthEmulator(auth, `http://${be.emu.host}:${be.emu.auth}`, { disableWarnings: true });
@@ -120,7 +125,12 @@ export async function detectRole() {
   const uid = auth.currentUser.uid;
   ROLE = null;
   try { if ((await getDoc(doc(db, 'admins', uid))).exists()) { ROLE = 'manager'; return ROLE; } } catch (e) { if (!/permission/i.test(String(e.code))) throw new Error(hebError(e)); }
+  // א3: חבר צוות מהאפליקציה – members/{uid}.role ('admin' / 'staff'), עותק שהשרת כותב לפי הרשאות האפליקציה
+  let mRole = null;
+  try { const m = await getDoc(doc(db, 'members', uid)); if (m.exists()) mRole = m.get('role'); } catch (e) { if (!/permission/i.test(String(e.code))) throw new Error(hebError(e)); }
+  if (mRole === 'admin') { ROLE = 'manager'; return ROLE; }
   try { const s = await getDoc(doc(db, 'staff', uid)); if (s.exists() && s.get('active') === true) { ROLE = 'employee'; return ROLE; } } catch (e) { if (!/permission/i.test(String(e.code))) throw new Error(hebError(e)); }
+  if (mRole === 'staff') { ROLE = 'employee'; return ROLE; }
   await signOut(auth);
   throw new Error('אין לך הרשאה ללשונית הזו. פנה למנהל העסק.');
 }

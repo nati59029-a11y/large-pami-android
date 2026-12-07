@@ -31,7 +31,7 @@
 //   invoices.creditPayment. כל הסכומים בשקלים (כמו בשאר המסד), והחישוב באגורות שלמות.
 
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 
 const { requireManager } = require('./roles');
 const { _util: U } = require('./catalogApi');

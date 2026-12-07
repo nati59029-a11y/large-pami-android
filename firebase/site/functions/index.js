@@ -10,7 +10,7 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { defineSecret, defineInt, defineString } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore } = require('./lib/siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 const { getStorage } = require('firebase-admin/storage');
 
 const { requireStaff, inputObject } = require('./lib/roles');
@@ -41,7 +41,7 @@ const BACKUP_BUCKET = defineString('BACKUP_BUCKET', { default: '', description: 
 //   text  – בדיוק המחרוזת ש-shAIcall מחזירה היום באפליקציה (חלקי הטקסט של התשובה, מחוברים).
 //   data  – אותה מחרוזת אחרי JSON.parse, כמו שהאפליקציה מפענחת היום (null אם לא JSON).
 // =====================================================================================
-exports.scanDocument = onCall(
+exports.siteScanDocument = onCall(
   { secrets: [GEMINI_API_KEY], timeoutSeconds: 300, memory: '512MiB' },
   async (request) => {
     const who = await requireStaff(request);
@@ -76,7 +76,7 @@ exports.scanDocument = onCall(
 // פלט: { ok: true, count, removed }
 // =====================================================================================
 const TOKEN_RE = /^[A-Za-z0-9_:.\-]+$/;
-exports.registerPushToken = onCall(async (request) => {
+exports.siteRegisterPushToken = onCall(async (request) => {
   const who = await requireStaff(request);
   const input = inputObject(request);
   const token = typeof input.token === 'string' ? input.token.trim() : '';
@@ -104,7 +104,7 @@ exports.registerPushToken = onCall(async (request) => {
 // כותב: app_backup_status/{uid} = { lastBackupAt (ISO), size, device }   ←  של השולח בלבד.
 // =====================================================================================
 const FILE_RE = /^[A-Za-z0-9._-]{1,200}$/;
-exports.reportBackupStatus = onCall(async (request) => {
+exports.siteReportBackupStatus = onCall(async (request) => {
   const who = await requireStaff(request);
   const input = inputObject(request);
   const file = typeof input.file === 'string' ? input.file : '';
@@ -125,7 +125,7 @@ exports.reportBackupStatus = onCall(async (request) => {
 // getBackupKey
 // קלט: אין (אם נשלח uid של מישהו אחר – נדחה).  פלט: { key /* base64, 32 בתים */, alg: 'AES-GCM', bits: 256, version }
 // =====================================================================================
-exports.getBackupKey = onCall({ secrets: [BACKUP_MASTER_KEY] }, async (request) => {
+exports.siteGetBackupKey = onCall({ secrets: [BACKUP_MASTER_KEY] }, async (request) => {
   const who = await requireStaff(request);
   const input = inputObject(request);
   if (input.uid != null && input.uid !== who.uid) throw new HttpsError('permission-denied', 'אפשר לקבל רק את המפתח של עצמך', { reason: 'other-user' });
@@ -141,12 +141,12 @@ const catalog = require('./lib/catalogApi');
 // אותו bucket שבו האפליקציה שומרת קבצים. ריק = ברירת המחדל של הפרויקט (באמולטור: demo-largpeami, כמו הגיבויים).
 const siteBucket = () => (BACKUP_BUCKET.value() ? getStorage().bucket(BACKUP_BUCKET.value()) : getStorage().bucket());
 
-exports.saveProduct = onCall((request) => catalog.saveProduct(request));
+exports.siteSaveProduct = onCall((request) => catalog.saveProduct(request));
 exports.saveCategory = onCall({ memory: '512MiB' }, (request) => catalog.saveCategory(request, siteBucket()));
 exports.setProductCost = onCall((request) => catalog.setProductCost(request));
 exports.setWholesalePrices = onCall((request) => catalog.setWholesalePrices(request));
 exports.setVariantSoldOut = onCall((request) => catalog.setVariantSoldOut(request));
-exports.importProducts = onCall({ timeoutSeconds: 300, memory: '512MiB' }, (request) => catalog.importProducts(request));
+exports.siteImportProducts = onCall({ timeoutSeconds: 300, memory: '512MiB' }, (request) => catalog.importProducts(request));
 exports.processProductPhoto = onCall({ timeoutSeconds: 120, memory: '1GiB' }, (request) => catalog.processProductPhoto(request, siteBucket()));
 exports.assignProductPhoto = onCall({ timeoutSeconds: 120 }, (request) => catalog.assignProductPhoto(request, siteBucket()));
 exports.updateSiteSettings = onCall({ memory: '512MiB' }, (request) => catalog.updateSiteSettings(request, siteBucket()));
@@ -161,7 +161,7 @@ const sessions = require('./lib/sessions');
 const { onRequest } = require('firebase-functions/v2/https');
 
 exports.getCheckoutQuote = onCall((request) => checkout.getCheckoutQuote(request));
-exports.createOrder = onCall({ memory: '512MiB' }, (request) => checkout.createOrder(request)); // שלב 4.3: זיכרון לציור תמונת העיצוב, כמו בשאר הפונקציות שמציירות
+exports.siteCreateOrder = onCall({ memory: '512MiB' }, (request) => checkout.createOrder(request)); // שלב 4.3: זיכרון לציור תמונת העיצוב, כמו בשאר הפונקציות שמציירות
 exports.getOrderByAccessToken = onCall((request) => checkout.getOrderByAccessToken(request));
 exports.sendLoginLink = onCall((request) => sessions.sendLoginLink(request));
 exports.redeemLoginLink = onCall((request) => sessions.redeemLoginLink(request));
@@ -202,7 +202,7 @@ const orderMoney = require('./lib/orderMoney');
 exports.confirmStock = onCall((request) => orderMoney.confirmStock(request));
 exports.customerApprove = onCall((request) => orderMoney.customerApprove(request));
 exports.confirmPhoneApproval = onCall((request) => orderMoney.confirmPhoneApproval(request));
-exports.cancelOrder = onCall((request) => orderMoney.cancelOrder(request));
+exports.siteCancelOrder = onCall((request) => orderMoney.cancelOrder(request));
 exports.refundOrder = onCall((request) => orderMoney.refundOrder(request));
 exports.sendPaymentLink = onCall((request) => orderMoney.sendPaymentLink(request));
 // === שלב 2.2 – סוף ===
@@ -360,3 +360,22 @@ exports.processModelJobs = onSchedule({ schedule: 'every 2 minutes', timeZone: '
   if (r.refused) console.warn('processModelJobs: סירוב (' + r.refused + ')');
 });
 // === שלב 4.6 – סוף ===
+
+// === א3 (7.12.2026) – התחלה ===
+// codebase 'site' (firebase/site/firebase.json) מתפרסם לאותו פרויקט כמו האפליקציה (codebase default).
+// לכן 8 השמות שקיימים גם באפליקציה קיבלו תחילית site (חוזה א0 סעיף 2, ו-cancelOrder שנמצא כהתנגשות נוספת):
+// siteScanDocument, siteRegisterPushToken, siteReportBackupStatus, siteGetBackupKey, siteSaveProduct, siteImportProducts,
+// siteCreateOrder, siteCancelOrder. הבדיקה tests/111-multibiz.js נכשלת אם יש שם זהה ל-firebase/functions.
+// העתקת הרשאות הצוות מהאפליקציה (lib/members.js): כל שינוי ב-users/admins/staff במסד האפליקציה ← members/{uid} במסד האתר,
+// ופעם ביום סנכרון מלא (גם אחרי פרסום ראשון). הטריגרים קוראים רק את המסמך שהשתנה ולא כותבים למסד האפליקציה.
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const members = require('./lib/members');
+const memberTrigger = (coll) => onDocumentWritten({ document: coll + '/{uid}', database: '(default)' }, async (event) => { await members.syncMember(event.params.uid); });
+exports.siteMemberFromUser = memberTrigger('users');
+exports.siteMemberFromAdmin = memberTrigger('admins');
+exports.siteMemberFromStaff = memberTrigger('staff');
+exports.siteMembersResync = onSchedule({ schedule: 'every day 04:15', timeZone: 'Asia/Jerusalem', timeoutSeconds: 300 }, async () => {
+  const r = await members.syncAllMembers();
+  console.log('siteMembersResync: ' + JSON.stringify(r));
+});
+// === א3 – סוף ===

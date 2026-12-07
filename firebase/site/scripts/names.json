@@ -3,7 +3,7 @@
   "roles": ["customer_private", "customer_wholesale", "employee", "manager"],
   "collections": [
     "inbox", "chunks", "cfg", "shelf", "fb", "bk", "admins",
-    "staff", "app_backup_status", "scan_usage",
+    "staff", "app_backup_status", "scan_usage", "members",
     "customers", "customer_sessions", "categories", "products", "products/*/product_variants",
     "product_costs", "wholesale_prices", "wholesale_terms", "wholesale_terms/*/prices",
     "quantity_rules", "event_types", "inspirations", "table_designs", "carts", "carts/*/cart_items",
@@ -21,13 +21,14 @@
     "=== שלב 3.0 – התחלה ===", "inspiration_frames_raw", "models", "=== שלב 3.0 – סוף ==="
   ],
   "functions": [
-    "scanDocument", "registerPushToken", "reportBackupStatus", "getBackupKey",
-    "createOrder", "paymentWebhook", "sendLoginLink", "createWholesaleCustomer", "processProductPhoto", "submitIdea",
-    "saveProduct", "saveCategory", "setProductCost", "setWholesalePrices", "setVariantSoldOut", "importProducts",
+    "siteMemberFromUser", "siteMemberFromAdmin", "siteMemberFromStaff", "siteMembersResync",
+    "siteScanDocument", "siteRegisterPushToken", "siteReportBackupStatus", "siteGetBackupKey",
+    "siteCreateOrder", "paymentWebhook", "sendLoginLink", "createWholesaleCustomer", "processProductPhoto", "submitIdea",
+    "siteSaveProduct", "saveCategory", "setProductCost", "setWholesalePrices", "setVariantSoldOut", "siteImportProducts",
     "assignProductPhoto", "updateSiteSettings", "getCheckoutQuote", "redeemLoginLink", "revokeAllSessions",
     "getOrderByAccessToken", "mockPaymentPage",
     "setOrderPricing", "createOrderForCustomer", "scheduledAlerts", "markDeferredPaid", "setPaymentTerms",
-    "claimOrder", "markItem", "confirmStock", "customerApprove", "confirmPhoneApproval", "changeStatus", "cancelOrder",
+    "claimOrder", "markItem", "confirmStock", "customerApprove", "confirmPhoneApproval", "changeStatus", "siteCancelOrder",
     "refundOrder", "issueInvoice", "setAllocationNumber", "overdueCheck", "dailyIncomeSummary", "submitProductRequest",
     "addRequestedItemToOrder", "scheduledBackup",
     "resendInvoice", "exportInvoices", "sendPaymentLink", "setCustomerActive", "getMyHistory", "processMailQueue", "getReports",
@@ -47,7 +48,7 @@
   "npmScripts": ["dev", "build", "test", "seed:demo", "check:no-admin", "check:names", "deploy:test", "pretest", "postinstall", "preview"],
   "envVars": [
     "PAYMENT_PROVIDER", "MAIL_PROVIDER", "PUSH_PROVIDER", "SITE_ENV", "SITE_BACKEND",
-    "SCAN_DAILY_LIMIT", "SCAN_MAX_FILE_MB", "MAX_PUSH_TOKENS", "GEMINI_API_BASE", "BACKUP_BUCKET",
+    "SCAN_DAILY_LIMIT", "SCAN_MAX_FILE_MB", "MAX_PUSH_TOKENS", "GEMINI_API_BASE", "BACKUP_BUCKET", "SITE_BIZ_ID", "SITE_DB_ID",
     "SCAN_RETRY_WAIT_MS", "SCAN_TIME_SCALE", "PAYMENT_PAGE_BASE_URL", "GEMINI_API_KEY", "BACKUP_MASTER_KEY",
     "FUNCTIONS_EMULATOR", "FUNCTIONS_EMULATOR_HOST", "FIRESTORE_EMULATOR_HOST", "FIREBASE_STORAGE_EMULATOR_HOST",
     "FIREBASE_AUTH_EMULATOR_HOST", "FIREBASE_EMULATOR_HUB",

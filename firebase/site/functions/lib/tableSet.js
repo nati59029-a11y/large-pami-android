@@ -18,7 +18,7 @@
 
 const crypto = require('node:crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore, relPath } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 
 const { requireManager } = require('./roles');
 const { _util: U } = require('./catalogApi');
@@ -477,7 +477,7 @@ async function saveQuantityRule(request) {
     const mark = cur.exists ? (cur.get('isDemo') === true ? { isDemo: true } : {}) : await demoMark(db, tx);
     const after = Object.assign({}, rule, { isDefault: false, changedBy: who.uid }, mark);
     tx.set(ref, after, { merge: false });
-    tx.set(db.collection('audit_log').doc(), { actorUid: who.uid, action: cur.exists ? 'quantity_rule_update' : 'quantity_rule_create', target: ref.path, before: cur.exists ? cur.data() : null, after, at: nowIso() });
+    tx.set(db.collection('audit_log').doc(), { actorUid: who.uid, action: cur.exists ? 'quantity_rule_update' : 'quantity_rule_create', target: relPath(ref), before: cur.exists ? cur.data() : null, after, at: nowIso() });
     return { productId, created: !cur.exists, rule: { ruleType: after.ruleType, amount: after.amount, safetyMarginPercent: after.safetyMarginPercent, roundTo: after.roundTo } };
   });
 }
@@ -503,7 +503,7 @@ async function saveEventType(request) {
     const mark = cur.exists ? {} : await demoMark(db, tx);
     const after = Object.assign({}, cur.exists ? cur.data() : {}, out, mark);
     tx.set(ref, after);
-    tx.set(db.collection('audit_log').doc(), { actorUid: who.uid, action: cur.exists ? 'event_type_update' : 'event_type_create', target: ref.path, before: cur.exists ? cur.data() : null, after, at: nowIso() });
+    tx.set(db.collection('audit_log').doc(), { actorUid: who.uid, action: cur.exists ? 'event_type_update' : 'event_type_create', target: relPath(ref), before: cur.exists ? cur.data() : null, after, at: nowIso() });
     return { eventTypeId: ref.id, created: !cur.exists };
   });
 }

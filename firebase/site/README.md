@@ -1,3 +1,10 @@
+> **ריבוי עסקים (א3, 7.12.2026).** codebase `site`; נתוני האתר במסד Firestore בשם `site`, תחת `b/{bizId}/` (העסק מ-`SITE_BIZ_ID` ב-`functions/.env`, ברירת מחדל `largpeami`).
+> - כל השרת פונה למסד דרך `functions/lib/siteDb.js` (התחילית נוספת שם). באמולטור המסד הוא `(default)`, כי אמולטור Firestore לא מפעיל כללים על מסד בשם אחר.
+> - 8 שמות קיבלו תחילית `site` (גם באפליקציה יש פונקציות בשמות האלה): `siteScanDocument`, `siteRegisterPushToken`, `siteReportBackupStatus`, `siteGetBackupKey`, `siteSaveProduct`, `siteImportProducts`, `siteCreateOrder`, `siteCancelOrder`.
+> - הרשאות צוות מהאפליקציה: `functions/lib/members.js` מעתיק ל-`b/{bizId}/members/{uid}` (טריגרים על `users`/`admins`/`staff` במסד האפליקציה + סנכרון יומי). הכללים ו-`requireStaff` מכבדים אותו.
+> - רשימת האוספים: `scripts/lib/site-collections.js` (גם לכלי ההעתקה; מחוץ ל-functions כדי שהשרת לא יכיל שמות אוספים שאינו נוגע בהם, כמו עגלות). `tests/111-multibiz.js` נכשל אם אוסף בכללים או בשרת חסר בה, או אם יש שם פונקציה זהה לאפליקציה.
+> - פרסום (עוד לא, ורק באישור): `firebase deploy --only functions:site,firestore --config firebase/site/firebase.json` (כרגע `predeploy-guard` עוצר את זה). codebase `site` לא נוגע בפונקציות של codebase `default`, והחוקים הולכים רק למסד `site`. **אין לפרסם מכאן `storage` לפני החלטה** – אותו bucket כמו האפליקציה (יידרס).
+
 > **העתק במאגר האפליקציה (א2, 7.12.2026).** התיקייה הזו הועתקה מ-`large-pami-site/firebase/` (קומיט `b89704b`) בלי שינוי התנהגות ובלי שינוי שמות.
 > מכאן והלאה שרת האתר מתוחזק כאן; במאגר האתר הוא מוקפא. **עדיין לא מפרסמים מכאן** – ה-codebase עדיין `default` (שינוי ל-`site` ושמות חדשים – בשלב א3), ושמירת `predeploy` עוצרת כל פרסום שלא דרך `deploy:test`.
 > מה נוסף כדי שהנתיבים יעבדו בלי שורש מאגר האתר:

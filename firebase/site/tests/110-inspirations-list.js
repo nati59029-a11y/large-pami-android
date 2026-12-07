@@ -23,7 +23,7 @@ const FN_HOST = () => process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${F
 async function call(name, uid, data) {
   const headers = { 'Content-Type': 'application/json' };
   if (uid) headers.Authorization = 'Bearer ' + H.mockToken(uid);
-  const r = await fetch(`http://${FN_HOST()}/${H.PROJECT_ID}/us-central1/${name}`, { method: 'POST', headers, body: JSON.stringify({ data: data === undefined ? {} : data }) });
+  const r = await fetch(`http://${FN_HOST()}/${H.PROJECT_ID}/us-central1/${H.fn(name)}`, { method: 'POST', headers, body: JSON.stringify({ data: data === undefined ? {} : data }) });
   const text = await r.text();
   let json = null; try { json = JSON.parse(text); } catch (e) { /* */ }
   return { status: json && json.error ? json.error.status : (r.ok ? 'OK' : 'HTTP_' + r.status), result: json && json.result, text };

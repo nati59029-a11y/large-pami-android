@@ -10,476 +10,504 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // ---------- א3 (7.12.2026): ריבוי עסקים ----------
+    // כל נתוני האתר נמצאים במסד site תחת b/{bizId}/ (חוזה א0 סעיף 1). כל הכללים וכל הנתיבים בתוכם
+    // (exists/get) יחסיים לעסק שבנתיב, ולכן הרשאה בעסק אחד לא נותנת דבר בעסק אחר.
+    // הצוות: admins/staff של העסק (כמו קודם), או members/{uid} – עותק מהרשאות האפליקציה שהשרת כותב.
+    match /b/{bizId} {
 
-    // ---------- פונקציות עזר ----------
-    function isManager() {
-      return request.auth != null && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-        && staffMfaOk();
-    }
-
-    function isActiveEmployee() {
-      return request.auth != null && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
-        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true
-        && staffMfaOk();
-    }
-
-    // === שלב 2.8 – התחלה ===
-    // אימות דו-שלבי לצוות (ה11): כש-staff/{uid}.mfaRequired == true, מנהל ועובד נחשבים "צוות" רק אם הכניסה נעשתה
-    // עם גורם שני מסוג TOTP (firebase.sign_in_second_factor בטוקן החתום). SMS לא מתקבל. כמו requireStaff בשרת.
-    // בלי mfaRequired (כל המסמכים הקיימים) – בדיוק כמו קודם. מנהל בלי מסמך staff – כמו קודם.
-    // המסמך של העובד עצמו (staff/{uid}) נשאר קריא לו גם בלי גורם שני, כדי שהאפליקציה תדע שצריך להירשם.
-    function staffMfaOk() {
-      return !exists(/databases/$(database)/documents/staff/$(request.auth.uid))
-        || get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.get('mfaRequired', false) != true
-        || request.auth.token.get('firebase', {}).get('sign_in_second_factor', '') == 'totp';
-    }
-    // === שלב 2.8 – סוף ===
-
-    // מנהל, או עובד פעיל
-    function isStaff() {
-      return isManager() || isActiveEmployee();
-    }
-
-    function isSelf(userId) {
-      return request.auth != null && request.auth.uid == userId;
-    }
-
-    // ---------- 7 האוספים הקיימים (המבנה לא משתנה, רק מי רשאי) ----------
-
-    // admins: כל מחובר קורא רק את המסמך של עצמו (כמו היום; האפליקציה בודקת בכניסה אם הוא מנהל).
-    // כתיבה – רק בלוח הבקרה של Firebase.
-    match /admins/{userId} {
-      allow get: if isSelf(userId);
-      allow list, create, update, delete: if false;
-    }
-
-    // cfg: קריאה – עובד פעיל או מנהל. כתיבה – מנהל.
-    match /cfg/{docId} {
-      allow read: if isStaff();
-      allow write: if isManager();
-    }
-
-    // shelf: קריאה וכתיבה – עובד פעיל או מנהל.
-    match /shelf/{docId} {
-      allow read, write: if isStaff();
-    }
-
-    // fb: יצירה בשמו (עובד – רק בסטטוס 'new'; מנהל – גם מאושר). קריאה: מנהל – הכול; עובד – רק משוב מאושר.
-    // עדכון ומחיקה – מנהל.
-    match /fb/{docId} {
-      allow create: if isStaff()
-        && request.resource.data.owner == request.auth.uid
-        && (request.resource.data.st == 'new' || isManager());
-      allow read: if isManager()
-        || (isActiveEmployee() && resource.data.st == 'ok');
-      allow update, delete: if isManager();
-    }
-
-    // bk: מנהל בלבד (ללא שינוי מהיום).
-    match /bk/{docId} {
-      allow read, write: if isManager();
-    }
-
-    // chunks: יצירה בשמו – עובד פעיל (בטבלה למנהל אין יצירה; גם באפליקציה רק מכשיר עובד שולח).
-    // קריאה – של עצמו, או מנהל. מחיקה – מנהל.
-    // הקשחה (שלב 3, לפי הערת הבודק בשלב 2): רק השדות owner ו-data, data עד 700,000 תווים
-    // (CH=700000 באפליקציה), וחלק 1 ומעלה ({id}_1, {id}_2…) רק אם חלק 0 של אותו פריט שייך לאותו עובד.
-    match /chunks/{docId} {
-      allow create: if isActiveEmployee() && !isManager()
-        && request.resource.data.owner == request.auth.uid
-        && request.resource.data.keys().hasOnly(['owner', 'data'])
-        && request.resource.data.data is string
-        && request.resource.data.data.size() <= 700000
-        && (docId.matches('^.+_0$')
-            || (docId.matches('^.+_[1-9][0-9]*$')
-                && get(/databases/$(database)/documents/chunks/$(docId.replace('_[0-9]+$', '_0'))).data.owner == request.auth.uid));
-      allow read: if isManager()
-        || (isActiveEmployee() && resource.data.owner == request.auth.uid);
-      allow delete: if isManager();
-      allow update: if false;
-    }
-
-    // inbox: יצירה בשמו – עובד פעיל, בסטטוס 'new', ורק אחרי שהחלק הראשון של הצילום כבר ב-chunks (כמו היום).
-    // (בטבלה למנהל אין יצירה; גם באפליקציה רק מכשיר עובד שולח.)
-    // קריאה – של עצמו, או מנהל. עדכון ומחיקה – מנהל.
-    // הקשחה (שלב 3): החלק הראשון של הצילום שייך לאותו עובד, ורק השדות שהאפליקציה כותבת (pushItem).
-    match /inbox/{docId} {
-      allow create: if isActiveEmployee() && !isManager()
-        && request.resource.data.owner == request.auth.uid
-        && request.resource.data.status == 'new'
-        && request.resource.data.keys().hasOnly(['owner', 'by', 'status', 'created', 'data', 'parts'])
-        && get(/databases/$(database)/documents/chunks/$(docId + '_0')).data.owner == request.auth.uid;
-      allow read: if isManager()
-        || (isActiveEmployee() && resource.data.owner == request.auth.uid);
-      allow update, delete: if isManager();
-    }
-
-    // ---------- אוספים חדשים בשלב 0 ----------
-
-    // staff: עובד פעיל קורא רק את המסמך של עצמו. מנהל קורא הכול.
-    // אף אחד לא כותב ישירות – כולל מנהל. כתיבה רק דרך פונקציה בשרת.
-    match /staff/{userId} {
-      allow get: if isManager()
-        || (isSelf(userId) && resource.data.active == true);
-      allow list: if isManager();
-      allow create, update, delete: if false;
-    }
-
-    // app_backup_status: עובד פעיל קורא רק את שלו. מנהל קורא הכול.
-    // אף אחד לא כותב ישירות – רק הפונקציה reportBackupStatus בשרת.
-    match /app_backup_status/{userId} {
-      allow get: if isManager()
-        || (isSelf(userId) && isActiveEmployee());
-      allow list: if isManager();
-      allow create, update, delete: if false;
-    }
-
-    // =====================================================================
-    // ---------- שלב 1: האתר והחנות (טבלאות 3.3 ו-20.3 באפיון) ----------
-    // =====================================================================
-    // "לקוח" = מסמך customers/{uid} עם active == true (רק השרת כותב אותו, ולכן אי אפשר "להתמנות" לבד).
-    // "סיטונאי פעיל" = לקוח עם type == 'customer_wholesale' ו-active == true. נבדק בכל בקשה,
-    // ולכן סיטונאי שהושבת נחסם כבר בבקשה הבאה.
-    // "הזמנה פתוחה" = כל סטטוס חוץ מ-completed ו-cancelled (פרק 3.3, "איך לקרוא").
-    // כל הכתיבה דרך השרת (Admin SDK עוקף את הכללים), חוץ מ-3 המקומות שבטבלה: עגלה, שולחן שמור,
-    // וסימון הודעה כ"נקראה".
-
-    function customerDoc() {
-      return get(/databases/$(database)/documents/customers/$(request.auth.uid)).data;
-    }
-    function isCustomer() {
-      return request.auth != null && exists(/databases/$(database)/documents/customers/$(request.auth.uid))
-        && customerDoc().active == true;
-    }
-    // "חשבון לקוח" = יש לו מסמך ב-customers (פעיל או מושבת). לפי זה לקוח – גם מושבת – רואה את ההיסטוריה שלו,
-    // ועובד או מחובר אחר לא מריץ שאילתות "שלי" על אוספי הלקוחות (בטבלה: "אין").
-    function isCustomerAccount() {
-      return request.auth != null && exists(/databases/$(database)/documents/customers/$(request.auth.uid));
-    }
-    function isActiveWholesale() {
-      return isCustomer() && customerDoc().type == 'customer_wholesale';
-    }
-    // החלטת המשתמש 29.10 (סעיף 1): סיטונאי שהושבת "יכול לראות הכל ולעשות הכל רק לא לשלוח את ההזמנה".
-    // לכן במחירים, בתנאים, בעגלה ובשולחנות – כל כרטיס סיטונאי, פעיל או מושבת. רק createOrder חוסם (בשרת).
-    function isWholesaleAccount() {
-      return isCustomerAccount() && customerDoc().type == 'customer_wholesale';
-    }
-    // מי שמשתמש בעגלה ובשולחן השמור: לקוח פעיל, או סיטונאי (גם מושבת)
-    function isCartUser() {
-      return isCustomer() || isWholesaleAccount();
-    }
-    function openStatuses() {
-      return ['pending_payment', 'received', 'stock_check', 'awaiting_packing', 'packing', 'ready', 'out_for_delivery', 'delivered'];
-    }
-    function orderData(orderId) {
-      return get(/databases/$(database)/documents/orders/$(orderId)).data;
-    }
-    function ownsOrder(orderId) {
-      return isCustomerAccount() && orderData(orderId).customerUid == request.auth.uid;
-    }
-    function staffSeesOrder(orderId) {
-      return isActiveEmployee() && orderData(orderId).status in openStatuses();
-    }
-
-    // ----- אנשים -----
-    // customers: הלקוח קורא רק את המסמך שלו. מנהל קורא הכול. עובד – לא ישירות (רואה פרטי קשר בתוך ההזמנה).
-    // עובד פעיל קורא כרטיס של לקוח סיטונאי (החלטת המשתמש 29.10, סעיף 4). רשימה – רק עם where type == 'customer_wholesale'.
-    match /customers/{uid} {
-      allow get: if isSelf(uid) || isManager() || (isActiveEmployee() && resource.data.type == 'customer_wholesale');
-      allow list: if isManager() || (isActiveEmployee() && resource.data.type == 'customer_wholesale');
-      allow write: if false;
-      // מועדפים (20.3): הלקוח קורא את שלו, מנהל הכול. כתיבה דרך שרת (toggleFavorite).
-      match /favorites/{favId} {
-        allow read: if (isSelf(uid) && isCustomerAccount()) || isManager();
-        allow write: if false;
+      // ---------- פונקציות עזר ----------
+      function isManager() {
+        return request.auth != null
+          && (exists(/databases/$(database)/documents/b/$(bizId)/admins/$(request.auth.uid)) || isMember('admin'))
+          && staffMfaOk();
       }
-    }
-    // customer_sessions: אף אחד ישירות (גם לא מנהל – "מכשירים מחוברים" דרך שרת).
-    match /customer_sessions/{id} {
-      allow read, write: if false;
-    }
 
-    // ----- קטלוג -----
-    // categories, faqs, recipes, staging_items: מי שאינו מנהל קורא רק פעילים. השאילתה חייבת לכלול active == true.
-    match /categories/{id} {
-      allow read: if isManager() || resource.data.active == true;
-      allow write: if false;
-    }
-    // products: גולש ולקוחות – רק פעילים. עובד פעיל ומנהל – הכול.
-    match /products/{productId} {
-      allow read: if isStaff() || resource.data.active == true;
-      allow write: if false;
-      // צבעים: של מוצר פעיל – כולם; של מוצר לא פעיל – רק עובד פעיל ומנהל (עודכן 29.10 אחרי בדיקת 1.3).
-      // "אזל" – דרך שרת (setVariantSoldOut). מי סימן ובאיזו הזמנה (soldOutBy, soldOutOrderId, restockedBy) – לא כאן,
-      // אלא ב-variant_internal, שרק הצוות קורא.
-      match /product_variants/{variantId} {
-        allow read: if isStaff() || get(/databases/$(database)/documents/products/$(productId)).data.active == true;
-        allow write: if false;
+      function isActiveEmployee() {
+        return request.auth != null
+          && ((exists(/databases/$(database)/documents/b/$(bizId)/staff/$(request.auth.uid))
+               && get(/databases/$(database)/documents/b/$(bizId)/staff/$(request.auth.uid)).data.active == true)
+              || isMember('staff'))
+          && staffMfaOk();
       }
-      // שם חדש: variant_internal/{variantId} – הפרטים הפנימיים של "אזל" / "המלאי התחדש". רק צוות קורא, רק השרת כותב.
-      match /variant_internal/{variantId} {
+
+      // א3: חבר צוות מהאפליקציה – members/{uid}.role ('admin' / 'staff'). רק השרת כותב (lib/members.js),
+      // לפי הרשאות האפליקציה. משתמש שהוסר באפליקציה – המסמך נמחק, והוא נחסם כבר בבקשה הבאה.
+      function isMember(role) {
+        return exists(/databases/$(database)/documents/b/$(bizId)/members/$(request.auth.uid))
+          && get(/databases/$(database)/documents/b/$(bizId)/members/$(request.auth.uid)).data.role == role;
+      }
+
+      // === שלב 2.8 – התחלה ===
+      // אימות דו-שלבי לצוות (ה11): כש-staff/{uid}.mfaRequired == true, מנהל ועובד נחשבים "צוות" רק אם הכניסה נעשתה
+      // עם גורם שני מסוג TOTP (firebase.sign_in_second_factor בטוקן החתום). SMS לא מתקבל. כמו requireStaff בשרת.
+      // בלי mfaRequired (כל המסמכים הקיימים) – בדיוק כמו קודם. מנהל בלי מסמך staff – כמו קודם.
+      // המסמך של העובד עצמו (staff/{uid}) נשאר קריא לו גם בלי גורם שני, כדי שהאפליקציה תדע שצריך להירשם.
+      function staffMfaOk() {
+        return !exists(/databases/$(database)/documents/b/$(bizId)/staff/$(request.auth.uid))
+          || get(/databases/$(database)/documents/b/$(bizId)/staff/$(request.auth.uid)).data.get('mfaRequired', false) != true
+          || request.auth.token.get('firebase', {}).get('sign_in_second_factor', '') == 'totp';
+      }
+      // === שלב 2.8 – סוף ===
+
+      // מנהל, או עובד פעיל
+      function isStaff() {
+        return isManager() || isActiveEmployee();
+      }
+
+      function isSelf(userId) {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      // ---------- 7 האוספים הקיימים (המבנה לא משתנה, רק מי רשאי) ----------
+
+      // admins: כל מחובר קורא רק את המסמך של עצמו (כמו היום; האפליקציה בודקת בכניסה אם הוא מנהל).
+      // כתיבה – רק בלוח הבקרה של Firebase.
+      match /admins/{userId} {
+        allow get: if isSelf(userId);
+        allow list, create, update, delete: if false;
+      }
+
+      // cfg: קריאה – עובד פעיל או מנהל. כתיבה – מנהל.
+      match /cfg/{docId} {
         allow read: if isStaff();
-        allow write: if false;
+        allow write: if isManager();
       }
-    }
-    match /quantity_rules/{id} {
-      allow read: if true;
-      allow write: if false;
-    }
-    match /event_types/{id} {
-      allow read: if true;
-      allow write: if false;
-    }
-    // inspirations: "רק מה שמוצג היום". עובד פעיל ומנהל – הכול.
-    // הערה: "רק נקודות שאושרו" (20.3) אי אפשר לאכוף בכלל על שדה בתוך מסמך. השרת חייב לשמור במסמך הקריא רק נקודות מאושרות.
-    match /inspirations/{id} {
-      allow read: if isStaff()
-        || (resource.data.active == true && resource.data.showFrom <= request.time && request.time <= resource.data.showUntil);
-      allow write: if false;
-    }
-    match /staging_items/{id} {
-      allow read: if isStaff() || resource.data.active == true;
-      allow write: if false;
-    }
 
-    // ----- מחירים רגישים -----
-    // product_costs: מנהל בלבד. אף אחד אחר – גם לא עובד.
-    match /product_costs/{productId} {
-      allow read: if isManager();
-      allow write: if false;
-    }
-    // wholesale_prices: רק סיטונאי (גם מושבת – החלטת המשתמש 29.10), ומנהל.
-    match /wholesale_prices/{productId} {
-      allow read: if isWholesaleAccount() || isManager();
-      allow write: if false;
-    }
-    // wholesale_terms + prices: סיטונאי (גם מושבת) קורא רק את שלו. מנהל הכול.
-    match /wholesale_terms/{customerUid} {
-      allow get: if (isSelf(customerUid) && isWholesaleAccount()) || isManager();
-      allow list: if isManager();
-      allow write: if false;
-      match /prices/{productId} {
-        allow read: if (isSelf(customerUid) && isWholesaleAccount()) || isManager();
-        allow write: if false;
+      // shelf: קריאה וכתיבה – עובד פעיל או מנהל.
+      match /shelf/{docId} {
+        allow read, write: if isStaff();
       }
-    }
 
-    // ----- עגלה ושולחנות -----
-    // carts/{uid}/cart_items: ישירה, רק הלקוח עצמו (לקוח פעיל), רק מזהה מוצר, צבע, חבילות ושולחן. אין שדה מחיר.
-    // מנהל קורא הכול. עובד – אין.
-    function validCartItem() {
-      let d = request.resource.data;
-      return d.keys().hasOnly(['productId', 'variantId', 'packs', 'designId'])
-        && d.keys().hasAll(['productId', 'packs'])
-        // מזהים: רק אותיות, ספרות, _ ו- (בלי "/", כדי שמזהה לא יצביע על מסמך אחר, למשל products/p/product_variants/v)
-        && d.productId is string && d.productId.matches('^[A-Za-z0-9_-]{1,100}$')
-        && d.packs is int && d.packs >= 1 && d.packs <= 10000
-        && (!('variantId' in d) || (d.variantId is string && d.variantId.matches('^[A-Za-z0-9_-]{1,100}$')))
-        && (!('designId' in d) || (d.designId is string && d.designId.matches('^[A-Za-z0-9_-]{1,100}$')))
-        && get(/databases/$(database)/documents/products/$(d.productId)).data.active == true;
-    }
-    match /carts/{uid}/cart_items/{itemId} {
-      allow read: if (isSelf(uid) && isCartUser()) || isManager();
-      allow create, update: if isSelf(uid) && isCartUser() && validCartItem();
-      allow delete: if isSelf(uid) && isCartUser();
-    }
-    // table_designs: ישירה, רק הבעלים (ownerUid), בלי photoPath / corners / photoExpiresAt (רק השרת).
-    // עובד: בטבלה "רק שולחן של הזמנה פתוחה" – אין כרגע שדה שמקשר שולחן להזמנה, ולכן בינתיים אין גישה לעובד (שלב 4).
-    function validTableDesign() {
-      let d = request.resource.data;
-      // === שלב 4.4 – התחלה === השדות של השרת (photoPath, corners, photoExpiresAt, photoUpload) מותרים במסמך, אבל הדפדפן לא יוצר,
-      // לא מוסיף ולא משנה אותם (tableDesignServerFieldsCreateOk / UpdateOk). בלי זה הבעלים לא היה יכול לעדכן עיצוב שיש בו צילום.
-      // היה: d.keys().hasOnly(['ownerUid', 'sourceInspirationId', 'items', 'layout', 'guests', 'placeSetting', 'staging', 'tableShape', 'dimensions'])
-      return d.keys().hasOnly(['ownerUid', 'sourceInspirationId', 'items', 'layout', 'guests', 'placeSetting', 'staging', 'tableShape', 'dimensions',
-                               'photoPath', 'corners', 'photoExpiresAt', 'photoUpload'])
-      // === שלב 4.4 – סוף ===
-        && d.ownerUid == request.auth.uid
-        && (!('items' in d) || (d.items is list && d.items.size() <= 300))
-        && (!('guests' in d) || (d.guests is int && d.guests >= 0 && d.guests <= 2000));
-    }
-    // === שלב 4.4 – התחלה ===
-    // יצירה: בלי אף שדה של השרת. עדכון: שדה של השרת לא נוסף ולא משתנה. מחיקה שלו מותרת (למשל שמירה מלאה מהעורך, setDoc בלי merge) –
-    // אז הצילום מתנתק מהעיצוב, וסריקת הקבצים של cleanupCustomerTables מוחקת אותו. כך הלקוח יכול רק לאבד את הצילום שלו, לא להצביע על קובץ אחר.
-    function tableDesignServerFieldsCreateOk() {
-      return !request.resource.data.keys().hasAny(['photoPath', 'corners', 'photoExpiresAt', 'photoUpload']);
-    }
-    function tableDesignServerFieldsUpdateOk() {
-      let diff = request.resource.data.diff(resource.data);
-      return !diff.addedKeys().hasAny(['photoPath', 'corners', 'photoExpiresAt', 'photoUpload'])
-        && !diff.changedKeys().hasAny(['photoPath', 'corners', 'photoExpiresAt', 'photoUpload']);
-    }
-    // === שלב 4.4 – סוף ===
-    match /table_designs/{designId} {
-      allow read: if (isCartUser() && resource.data.ownerUid == request.auth.uid) || isManager();
-      // === שלב 4.4 – התחלה === (נוספו tableDesignServerFieldsCreateOk / UpdateOk)
-      allow create: if isCartUser() && validTableDesign() && tableDesignServerFieldsCreateOk();
-      allow update: if isCartUser() && resource.data.ownerUid == request.auth.uid && validTableDesign() && tableDesignServerFieldsUpdateOk();
-      // === שלב 4.4 – סוף ===
-      allow delete: if isCartUser() && resource.data.ownerUid == request.auth.uid;
-    }
+      // fb: יצירה בשמו (עובד – רק בסטטוס 'new'; מנהל – גם מאושר). קריאה: מנהל – הכול; עובד – רק משוב מאושר.
+      // עדכון ומחיקה – מנהל.
+      match /fb/{docId} {
+        allow create: if isStaff()
+          && request.resource.data.owner == request.auth.uid
+          && (request.resource.data.st == 'new' || isManager());
+        allow read: if isManager()
+          || (isActiveEmployee() && resource.data.st == 'ok');
+        allow update, delete: if isManager();
+      }
 
-    // ----- הזמנות -----
-    // orders: הלקוח – רק שלו. עובד פעיל – רק הזמנות פתוחות. מנהל – הכול. יצירה ושינוי – רק דרך שרת.
-    // חוזה לשרת (עודכן 29.10, החלטת המשתמש): עובד רואה מחירים, סכומים ומשלוח (order_pricing), אבל אף פעם לא עלות או רווח.
-    // במסמכים שעובד קורא (orders, order_items, order_pricing, order_events שגלויים לצוות, attachments, order_internal)
-    // אין שום שדה עלות או רווח. עלות ורווח – רק ב-order_costs (מנהל). הרשימה המחייבת: tests/permissions-matrix.json → stage1.orderFieldContract.
-    match /orders/{orderId} {
-      allow read: if isManager()
-        || (isCustomerAccount() && resource.data.customerUid == request.auth.uid)
-        || (isActiveEmployee() && resource.data.status in openStatuses());
-      allow write: if false;
+      // bk: מנהל בלבד (ללא שינוי מהיום).
+      match /bk/{docId} {
+        allow read, write: if isManager();
+      }
 
-      match /order_items/{itemId} {
-        allow read: if isManager() || ownsOrder(orderId) || staffSeesOrder(orderId);
+      // chunks: יצירה בשמו – עובד פעיל (בטבלה למנהל אין יצירה; גם באפליקציה רק מכשיר עובד שולח).
+      // קריאה – של עצמו, או מנהל. מחיקה – מנהל.
+      // הקשחה (שלב 3, לפי הערת הבודק בשלב 2): רק השדות owner ו-data, data עד 700,000 תווים
+      // (CH=700000 באפליקציה), וחלק 1 ומעלה ({id}_1, {id}_2…) רק אם חלק 0 של אותו פריט שייך לאותו עובד.
+      match /chunks/{docId} {
+        allow create: if isActiveEmployee() && !isManager()
+          && request.resource.data.owner == request.auth.uid
+          && request.resource.data.keys().hasOnly(['owner', 'data'])
+          && request.resource.data.data is string
+          && request.resource.data.data.size() <= 700000
+          && (docId.matches('^.+_0$')
+              || (docId.matches('^.+_[1-9][0-9]*$')
+                  && get(/databases/$(database)/documents/b/$(bizId)/chunks/$(docId.replace('_[0-9]+$', '_0'))).data.owner == request.auth.uid));
+        allow read: if isManager()
+          || (isActiveEmployee() && resource.data.owner == request.auth.uid);
+        allow delete: if isManager();
+        allow update: if false;
+      }
+
+      // inbox: יצירה בשמו – עובד פעיל, בסטטוס 'new', ורק אחרי שהחלק הראשון של הצילום כבר ב-chunks (כמו היום).
+      // (בטבלה למנהל אין יצירה; גם באפליקציה רק מכשיר עובד שולח.)
+      // קריאה – של עצמו, או מנהל. עדכון ומחיקה – מנהל.
+      // הקשחה (שלב 3): החלק הראשון של הצילום שייך לאותו עובד, ורק השדות שהאפליקציה כותבת (pushItem).
+      match /inbox/{docId} {
+        allow create: if isActiveEmployee() && !isManager()
+          && request.resource.data.owner == request.auth.uid
+          && request.resource.data.status == 'new'
+          && request.resource.data.keys().hasOnly(['owner', 'by', 'status', 'created', 'data', 'parts'])
+          && get(/databases/$(database)/documents/b/$(bizId)/chunks/$(docId + '_0')).data.owner == request.auth.uid;
+        allow read: if isManager()
+          || (isActiveEmployee() && resource.data.owner == request.auth.uid);
+        allow update, delete: if isManager();
+      }
+
+      // ---------- אוספים חדשים בשלב 0 ----------
+
+      // staff: עובד פעיל קורא רק את המסמך של עצמו. מנהל קורא הכול.
+      // אף אחד לא כותב ישירות – כולל מנהל. כתיבה רק דרך פונקציה בשרת.
+      match /staff/{userId} {
+        allow get: if isManager()
+          || (isSelf(userId) && resource.data.active == true);
+        allow list: if isManager();
+        allow create, update, delete: if false;
+      }
+
+      // app_backup_status: עובד פעיל קורא רק את שלו. מנהל קורא הכול.
+      // אף אחד לא כותב ישירות – רק הפונקציה reportBackupStatus בשרת.
+      match /app_backup_status/{userId} {
+        allow get: if isManager()
+          || (isSelf(userId) && isActiveEmployee());
+        allow list: if isManager();
+        allow create, update, delete: if false;
+      }
+
+      // =====================================================================
+      // ---------- שלב 1: האתר והחנות (טבלאות 3.3 ו-20.3 באפיון) ----------
+      // =====================================================================
+      // "לקוח" = מסמך customers/{uid} עם active == true (רק השרת כותב אותו, ולכן אי אפשר "להתמנות" לבד).
+      // "סיטונאי פעיל" = לקוח עם type == 'customer_wholesale' ו-active == true. נבדק בכל בקשה,
+      // ולכן סיטונאי שהושבת נחסם כבר בבקשה הבאה.
+      // "הזמנה פתוחה" = כל סטטוס חוץ מ-completed ו-cancelled (פרק 3.3, "איך לקרוא").
+      // כל הכתיבה דרך השרת (Admin SDK עוקף את הכללים), חוץ מ-3 המקומות שבטבלה: עגלה, שולחן שמור,
+      // וסימון הודעה כ"נקראה".
+
+      function customerDoc() {
+        return get(/databases/$(database)/documents/b/$(bizId)/customers/$(request.auth.uid)).data;
+      }
+      function isCustomer() {
+        return request.auth != null && exists(/databases/$(database)/documents/b/$(bizId)/customers/$(request.auth.uid))
+          && customerDoc().active == true;
+      }
+      // "חשבון לקוח" = יש לו מסמך ב-customers (פעיל או מושבת). לפי זה לקוח – גם מושבת – רואה את ההיסטוריה שלו,
+      // ועובד או מחובר אחר לא מריץ שאילתות "שלי" על אוספי הלקוחות (בטבלה: "אין").
+      function isCustomerAccount() {
+        return request.auth != null && exists(/databases/$(database)/documents/b/$(bizId)/customers/$(request.auth.uid));
+      }
+      function isActiveWholesale() {
+        return isCustomer() && customerDoc().type == 'customer_wholesale';
+      }
+      // החלטת המשתמש 29.10 (סעיף 1): סיטונאי שהושבת "יכול לראות הכל ולעשות הכל רק לא לשלוח את ההזמנה".
+      // לכן במחירים, בתנאים, בעגלה ובשולחנות – כל כרטיס סיטונאי, פעיל או מושבת. רק createOrder חוסם (בשרת).
+      function isWholesaleAccount() {
+        return isCustomerAccount() && customerDoc().type == 'customer_wholesale';
+      }
+      // מי שמשתמש בעגלה ובשולחן השמור: לקוח פעיל, או סיטונאי (גם מושבת)
+      function isCartUser() {
+        return isCustomer() || isWholesaleAccount();
+      }
+      function openStatuses() {
+        return ['pending_payment', 'received', 'stock_check', 'awaiting_packing', 'packing', 'ready', 'out_for_delivery', 'delivered'];
+      }
+      function orderData(orderId) {
+        return get(/databases/$(database)/documents/b/$(bizId)/orders/$(orderId)).data;
+      }
+      function ownsOrder(orderId) {
+        return isCustomerAccount() && orderData(orderId).customerUid == request.auth.uid;
+      }
+      function staffSeesOrder(orderId) {
+        return isActiveEmployee() && orderData(orderId).status in openStatuses();
+      }
+
+      // ----- אנשים -----
+      // customers: הלקוח קורא רק את המסמך שלו. מנהל קורא הכול. עובד – לא ישירות (רואה פרטי קשר בתוך ההזמנה).
+      // עובד פעיל קורא כרטיס של לקוח סיטונאי (החלטת המשתמש 29.10, סעיף 4). רשימה – רק עם where type == 'customer_wholesale'.
+      match /customers/{uid} {
+        allow get: if isSelf(uid) || isManager() || (isActiveEmployee() && resource.data.type == 'customer_wholesale');
+        allow list: if isManager() || (isActiveEmployee() && resource.data.type == 'customer_wholesale');
+        allow write: if false;
+        // מועדפים (20.3): הלקוח קורא את שלו, מנהל הכול. כתיבה דרך שרת (toggleFavorite).
+        match /favorites/{favId} {
+          allow read: if (isSelf(uid) && isCustomerAccount()) || isManager();
+          allow write: if false;
+        }
+      }
+      // customer_sessions: אף אחד ישירות (גם לא מנהל – "מכשירים מחוברים" דרך שרת).
+      match /customer_sessions/{id} {
+        allow read, write: if false;
+      }
+
+      // ----- קטלוג -----
+      // categories, faqs, recipes, staging_items: מי שאינו מנהל קורא רק פעילים. השאילתה חייבת לכלול active == true.
+      match /categories/{id} {
+        allow read: if isManager() || resource.data.active == true;
         allow write: if false;
       }
-      // order_internal: אין ללקוחות בכלל. עובד – רק בהזמנה פתוחה. בלי עלות ובלי מחירים (ראו למעלה).
-      match /order_internal/{docId} {
-        allow read: if isManager() || staffSeesOrder(orderId);
+      // products: גולש ולקוחות – רק פעילים. עובד פעיל ומנהל – הכול.
+      match /products/{productId} {
+        allow read: if isStaff() || resource.data.active == true;
+        allow write: if false;
+        // צבעים: של מוצר פעיל – כולם; של מוצר לא פעיל – רק עובד פעיל ומנהל (עודכן 29.10 אחרי בדיקת 1.3).
+        // "אזל" – דרך שרת (setVariantSoldOut). מי סימן ובאיזו הזמנה (soldOutBy, soldOutOrderId, restockedBy) – לא כאן,
+        // אלא ב-variant_internal, שרק הצוות קורא.
+        match /product_variants/{variantId} {
+          allow read: if isStaff() || get(/databases/$(database)/documents/b/$(bizId)/products/$(productId)).data.active == true;
+          allow write: if false;
+        }
+        // שם חדש: variant_internal/{variantId} – הפרטים הפנימיים של "אזל" / "המלאי התחדש". רק צוות קורא, רק השרת כותב.
+        match /variant_internal/{variantId} {
+          allow read: if isStaff();
+          allow write: if false;
+        }
+      }
+      match /quantity_rules/{id} {
+        allow read: if true;
         allow write: if false;
       }
-      // order_pricing – מחיר יחידה, מקור המחיר, הנחה אישית, סכומים, משלוח ותשלומים. המנהל, הלקוח עצמו,
-      // ועובד פעיל בהזמנה פתוחה (החלטת המשתמש 29.10, סעיפים 2–3: עובד רואה מחירים ומשלוח, אבל לא עלות ורווח).
-      match /order_pricing/{docId} {
-        allow read: if isManager() || ownsOrder(orderId) || staffSeesOrder(orderId);
+      match /event_types/{id} {
+        allow read: if true;
         allow write: if false;
       }
-      // שם חדש: order_costs – מחיר העלות של כל שורה כפי שהיה ברגע ההזמנה, והרווח. רק המנהל. רק השרת כותב.
-      match /order_costs/{docId} {
+      // inspirations: "רק מה שמוצג היום". עובד פעיל ומנהל – הכול.
+      // הערה: "רק נקודות שאושרו" (20.3) אי אפשר לאכוף בכלל על שדה בתוך מסמך. השרת חייב לשמור במסמך הקריא רק נקודות מאושרות.
+      match /inspirations/{id} {
+        allow read: if isStaff()
+          || (resource.data.active == true && resource.data.showFrom <= request.time && request.time <= resource.data.showUntil);
+        allow write: if false;
+      }
+      match /staging_items/{id} {
+        allow read: if isStaff() || resource.data.active == true;
+        allow write: if false;
+      }
+
+      // ----- מחירים רגישים -----
+      // product_costs: מנהל בלבד. אף אחד אחר – גם לא עובד.
+      match /product_costs/{productId} {
         allow read: if isManager();
         allow write: if false;
       }
-      // order_events: לקוח – רק אירועים גלויים ללקוח. עובד – הזמנה פתוחה, בלי אירועים של מנהל. אף אחד לא כותב.
-      match /order_events/{eventId} {
-        allow read: if isManager()
-          || (ownsOrder(orderId) && resource.data.visibility == 'customer')
-          || (staffSeesOrder(orderId) && resource.data.visibility in ['customer', 'staff']);
+      // wholesale_prices: רק סיטונאי (גם מושבת – החלטת המשתמש 29.10), ומנהל.
+      match /wholesale_prices/{productId} {
+        allow read: if isWholesaleAccount() || isManager();
         allow write: if false;
       }
-      // attachments: לקוח – רק תמונת המסירה שלו. עובד – הזמנה פתוחה.
-      match /attachments/{id} {
-        allow read: if isManager()
-          || (ownsOrder(orderId) && resource.data.kind == 'delivery')
-          || staffSeesOrder(orderId);
+      // wholesale_terms + prices: סיטונאי (גם מושבת) קורא רק את שלו. מנהל הכול.
+      match /wholesale_terms/{customerUid} {
+        allow get: if (isSelf(customerUid) && isWholesaleAccount()) || isManager();
+        allow list: if isManager();
         allow write: if false;
+        match /prices/{productId} {
+          allow read: if (isSelf(customerUid) && isWholesaleAccount()) || isManager();
+          allow write: if false;
+        }
+      }
+
+      // ----- עגלה ושולחנות -----
+      // carts/{uid}/cart_items: ישירה, רק הלקוח עצמו (לקוח פעיל), רק מזהה מוצר, צבע, חבילות ושולחן. אין שדה מחיר.
+      // מנהל קורא הכול. עובד – אין.
+      function validCartItem() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['productId', 'variantId', 'packs', 'designId'])
+          && d.keys().hasAll(['productId', 'packs'])
+          // מזהים: רק אותיות, ספרות, _ ו- (בלי "/", כדי שמזהה לא יצביע על מסמך אחר, למשל products/p/product_variants/v)
+          && d.productId is string && d.productId.matches('^[A-Za-z0-9_-]{1,100}$')
+          && d.packs is int && d.packs >= 1 && d.packs <= 10000
+          && (!('variantId' in d) || (d.variantId is string && d.variantId.matches('^[A-Za-z0-9_-]{1,100}$')))
+          && (!('designId' in d) || (d.designId is string && d.designId.matches('^[A-Za-z0-9_-]{1,100}$')))
+          && get(/databases/$(database)/documents/b/$(bizId)/products/$(d.productId)).data.active == true;
+      }
+      match /carts/{uid}/cart_items/{itemId} {
+        allow read: if (isSelf(uid) && isCartUser()) || isManager();
+        allow create, update: if isSelf(uid) && isCartUser() && validCartItem();
+        allow delete: if isSelf(uid) && isCartUser();
+      }
+      // table_designs: ישירה, רק הבעלים (ownerUid), בלי photoPath / corners / photoExpiresAt (רק השרת).
+      // עובד: בטבלה "רק שולחן של הזמנה פתוחה" – אין כרגע שדה שמקשר שולחן להזמנה, ולכן בינתיים אין גישה לעובד (שלב 4).
+      function validTableDesign() {
+        let d = request.resource.data;
+        // === שלב 4.4 – התחלה === השדות של השרת (photoPath, corners, photoExpiresAt, photoUpload) מותרים במסמך, אבל הדפדפן לא יוצר,
+        // לא מוסיף ולא משנה אותם (tableDesignServerFieldsCreateOk / UpdateOk). בלי זה הבעלים לא היה יכול לעדכן עיצוב שיש בו צילום.
+        // היה: d.keys().hasOnly(['ownerUid', 'sourceInspirationId', 'items', 'layout', 'guests', 'placeSetting', 'staging', 'tableShape', 'dimensions'])
+        return d.keys().hasOnly(['ownerUid', 'sourceInspirationId', 'items', 'layout', 'guests', 'placeSetting', 'staging', 'tableShape', 'dimensions',
+                                 'photoPath', 'corners', 'photoExpiresAt', 'photoUpload'])
+        // === שלב 4.4 – סוף ===
+          && d.ownerUid == request.auth.uid
+          && (!('items' in d) || (d.items is list && d.items.size() <= 300))
+          && (!('guests' in d) || (d.guests is int && d.guests >= 0 && d.guests <= 2000));
+      }
+      // === שלב 4.4 – התחלה ===
+      // יצירה: בלי אף שדה של השרת. עדכון: שדה של השרת לא נוסף ולא משתנה. מחיקה שלו מותרת (למשל שמירה מלאה מהעורך, setDoc בלי merge) –
+      // אז הצילום מתנתק מהעיצוב, וסריקת הקבצים של cleanupCustomerTables מוחקת אותו. כך הלקוח יכול רק לאבד את הצילום שלו, לא להצביע על קובץ אחר.
+      function tableDesignServerFieldsCreateOk() {
+        return !request.resource.data.keys().hasAny(['photoPath', 'corners', 'photoExpiresAt', 'photoUpload']);
+      }
+      function tableDesignServerFieldsUpdateOk() {
+        let diff = request.resource.data.diff(resource.data);
+        return !diff.addedKeys().hasAny(['photoPath', 'corners', 'photoExpiresAt', 'photoUpload'])
+          && !diff.changedKeys().hasAny(['photoPath', 'corners', 'photoExpiresAt', 'photoUpload']);
+      }
+      // === שלב 4.4 – סוף ===
+      match /table_designs/{designId} {
+        allow read: if (isCartUser() && resource.data.ownerUid == request.auth.uid) || isManager();
+        // === שלב 4.4 – התחלה === (נוספו tableDesignServerFieldsCreateOk / UpdateOk)
+        allow create: if isCartUser() && validTableDesign() && tableDesignServerFieldsCreateOk();
+        allow update: if isCartUser() && resource.data.ownerUid == request.auth.uid && validTableDesign() && tableDesignServerFieldsUpdateOk();
+        // === שלב 4.4 – סוף ===
+        allow delete: if isCartUser() && resource.data.ownerUid == request.auth.uid;
+      }
+
+      // ----- הזמנות -----
+      // orders: הלקוח – רק שלו. עובד פעיל – רק הזמנות פתוחות. מנהל – הכול. יצירה ושינוי – רק דרך שרת.
+      // חוזה לשרת (עודכן 29.10, החלטת המשתמש): עובד רואה מחירים, סכומים ומשלוח (order_pricing), אבל אף פעם לא עלות או רווח.
+      // במסמכים שעובד קורא (orders, order_items, order_pricing, order_events שגלויים לצוות, attachments, order_internal)
+      // אין שום שדה עלות או רווח. עלות ורווח – רק ב-order_costs (מנהל). הרשימה המחייבת: tests/permissions-matrix.json → stage1.orderFieldContract.
+      match /orders/{orderId} {
+        allow read: if isManager()
+          || (isCustomerAccount() && resource.data.customerUid == request.auth.uid)
+          || (isActiveEmployee() && resource.data.status in openStatuses());
+        allow write: if false;
+
+        match /order_items/{itemId} {
+          allow read: if isManager() || ownsOrder(orderId) || staffSeesOrder(orderId);
+          allow write: if false;
+        }
+        // order_internal: אין ללקוחות בכלל. עובד – רק בהזמנה פתוחה. בלי עלות ובלי מחירים (ראו למעלה).
+        match /order_internal/{docId} {
+          allow read: if isManager() || staffSeesOrder(orderId);
+          allow write: if false;
+        }
+        // order_pricing – מחיר יחידה, מקור המחיר, הנחה אישית, סכומים, משלוח ותשלומים. המנהל, הלקוח עצמו,
+        // ועובד פעיל בהזמנה פתוחה (החלטת המשתמש 29.10, סעיפים 2–3: עובד רואה מחירים ומשלוח, אבל לא עלות ורווח).
+        match /order_pricing/{docId} {
+          allow read: if isManager() || ownsOrder(orderId) || staffSeesOrder(orderId);
+          allow write: if false;
+        }
+        // שם חדש: order_costs – מחיר העלות של כל שורה כפי שהיה ברגע ההזמנה, והרווח. רק המנהל. רק השרת כותב.
+        match /order_costs/{docId} {
+          allow read: if isManager();
+          allow write: if false;
+        }
+        // order_events: לקוח – רק אירועים גלויים ללקוח. עובד – הזמנה פתוחה, בלי אירועים של מנהל. אף אחד לא כותב.
+        match /order_events/{eventId} {
+          allow read: if isManager()
+            || (ownsOrder(orderId) && resource.data.visibility == 'customer')
+            || (staffSeesOrder(orderId) && resource.data.visibility in ['customer', 'staff']);
+          allow write: if false;
+        }
+        // attachments: לקוח – רק תמונת המסירה שלו. עובד – הזמנה פתוחה.
+        match /attachments/{id} {
+          allow read: if isManager()
+            || (ownsOrder(orderId) && resource.data.kind == 'delivery')
+            || staffSeesOrder(orderId);
+          allow write: if false;
+        }
+      }
+
+      // ----- כסף -----
+      match /payments/{id} {
+        allow read: if isManager();
+        allow write: if false;
+      }
+      // invoices: הלקוח – כל החשבוניות שהופקו לו (buyerUid). עובד – אין.
+      match /invoices/{id} {
+        allow read: if isManager() || (isCustomerAccount() && resource.data.buyerUid == request.auth.uid)
+          // עובד פעיל: החשבוניות של לקוח סיטונאי (כרטיס הסיטונאי, החלטת המשתמש 29.10, סעיף 4)
+          || (isActiveEmployee() && get(/databases/$(database)/documents/b/$(bizId)/customers/$(resource.data.buyerUid)).data.type == 'customer_wholesale');
+        allow write: if false;
+      }
+      match /invoice_counters/{series} {
+        allow read: if isManager();
+        allow write: if false;
+      }
+      match /site_income_daily/{day} {
+        allow read: if isManager();
+        allow write: if false;
+      }
+      match /credits/{id} {
+        allow read: if isManager() || (isCustomerAccount() && resource.data.customerUid == request.auth.uid);
+        allow write: if false;
+      }
+      // credit_rules: גולש ולקוחות – כללים פעילים. עובד – אין (כך בטבלה). מנהל – הכול.
+      match /credit_rules/{id} {
+        allow read: if isManager() || (!isActiveEmployee() && resource.data.active == true);
+        allow write: if false;
+      }
+
+      // === שלב 5.1 – התחלה ===
+      // promotions: מבצעים פעילים קריאים לכולם (גם גולש ועובד) – האתר מציג אותם. מנהל – הכול. כתיבה – רק דרך השרת (savePromotion).
+      match /promotions/{id} {
+        allow read: if isManager() || resource.data.active == true;
+        allow write: if false;
+      }
+      // coupons: רק מנהל קורא – כדי שעובד, לקוח וגולש לא יגלו קודים. הבדיקה של קוד – רק בשרת. כתיבה – רק דרך השרת (saveCoupon).
+      match /coupons/{code} {
+        allow read: if isManager();
+        allow write: if false;
+      }
+      // === שלב 5.1 – סוף ===
+
+      // ----- הודעות, הגדרות ויומנים -----
+      // notifications: הלקוח קורא את שלו, ומסמן "נקרא" – רק השדה readAt, ורק לזמן הבקשה.
+      match /notifications/{id} {
+        allow read: if isManager() || (isCustomerAccount() && resource.data.customerUid == request.auth.uid);
+        allow update: if isCustomerAccount() && resource.data.customerUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
+          && request.resource.data.readAt == request.time;
+        allow create, delete: if false;
+      }
+      match /settings/public {
+        allow read: if true;
+        allow write: if false;
+      }
+      match /settings/private {
+        allow read: if isStaff();
+        allow write: if false;
+      }
+      match /settings/manager {
+        allow read: if isManager();
+        allow write: if false;
+      }
+      match /audit_log/{id} {
+        allow read: if isManager();
+        allow write: if false;
+      }
+      match /faqs/{id} {
+        allow read: if isManager() || resource.data.active == true;
+        allow write: if false;
+      }
+      match /recipes/{id} {
+        allow read: if isManager() || resource.data.active == true;
+        allow write: if false;
+      }
+      match /ai_conversations/{id} {
+        allow read: if isManager();
+        allow write: if false;
+      }
+      match /ai_usage/{id} {
+        allow read: if isManager();
+        allow write: if false;
+      }
+
+      // ----- אוספים חדשים מפרק 20.3 -----
+      // product_requests: הלקוח קורא את שלו (customerUid). יצירה – דרך שרת. מנהל – הכול.
+      match /product_requests/{id} {
+        allow read: if isManager() || (isCustomerAccount() && resource.data.customerUid == request.auth.uid);
+        allow write: if false;
+      }
+      match /improvement_ideas/{id} {
+        allow read: if isManager();
+        allow write: if false;
+      }
+      // photo_jobs: עובד פעיל קורא את שלו (uploadedBy). מנהל – הכול.
+      match /photo_jobs/{id} {
+        allow read: if isManager() || (isActiveEmployee() && resource.data.uploadedBy == request.auth.uid);
+        allow write: if false;
+      }
+      match /recognition_jobs/{id} {
+        allow read: if isManager();
+        allow write: if false;
+      }
+
+      // === שלב 4.6 – התחלה ===
+      // model_jobs: תור "תלת-ממד מכל תמונה". רק מנהל קורא (גם התור וגם מה שעוד לא אושר). כתיבה ואישור – רק דרך השרת
+      // (submitModelJob, processModelJobs, reviewModelJob). עובד, לקוח וגולש לא קוראים ולא כותבים.
+      match /model_jobs/{id} {
+        allow read: if isManager();
+        allow write: if false;
+      }
+      // === שלב 4.6 – סוף ===
+
+      // א3: members – עותק הרשאות הצוות מהאפליקציה. כל אחד קורא רק את שלו, מנהל קורא הכול. כתיבה רק בשרת.
+      match /members/{userId} {
+        allow get: if isSelf(userId) || isManager();
+        allow list: if isManager();
+        allow create, update, delete: if false;
+      }
+
+      // ---------- הכלל האחרון: כל מה שלא הוגדר למעלה סגור לכולם ----------
+      match /{document=**} {
+        allow read, write: if false;
       }
     }
 
-    // ----- כסף -----
-    match /payments/{id} {
-      allow read: if isManager();
-      allow write: if false;
-    }
-    // invoices: הלקוח – כל החשבוניות שהופקו לו (buyerUid). עובד – אין.
-    match /invoices/{id} {
-      allow read: if isManager() || (isCustomerAccount() && resource.data.buyerUid == request.auth.uid)
-        // עובד פעיל: החשבוניות של לקוח סיטונאי (כרטיס הסיטונאי, החלטת המשתמש 29.10, סעיף 4)
-        || (isActiveEmployee() && get(/databases/$(database)/documents/customers/$(resource.data.buyerUid)).data.type == 'customer_wholesale');
-      allow write: if false;
-    }
-    match /invoice_counters/{series} {
-      allow read: if isManager();
-      allow write: if false;
-    }
-    match /site_income_daily/{day} {
-      allow read: if isManager();
-      allow write: if false;
-    }
-    match /credits/{id} {
-      allow read: if isManager() || (isCustomerAccount() && resource.data.customerUid == request.auth.uid);
-      allow write: if false;
-    }
-    // credit_rules: גולש ולקוחות – כללים פעילים. עובד – אין (כך בטבלה). מנהל – הכול.
-    match /credit_rules/{id} {
-      allow read: if isManager() || (!isActiveEmployee() && resource.data.active == true);
-      allow write: if false;
-    }
-
-    // === שלב 5.1 – התחלה ===
-    // promotions: מבצעים פעילים קריאים לכולם (גם גולש ועובד) – האתר מציג אותם. מנהל – הכול. כתיבה – רק דרך השרת (savePromotion).
-    match /promotions/{id} {
-      allow read: if isManager() || resource.data.active == true;
-      allow write: if false;
-    }
-    // coupons: רק מנהל קורא – כדי שעובד, לקוח וגולש לא יגלו קודים. הבדיקה של קוד – רק בשרת. כתיבה – רק דרך השרת (saveCoupon).
-    match /coupons/{code} {
-      allow read: if isManager();
-      allow write: if false;
-    }
-    // === שלב 5.1 – סוף ===
-
-    // ----- הודעות, הגדרות ויומנים -----
-    // notifications: הלקוח קורא את שלו, ומסמן "נקרא" – רק השדה readAt, ורק לזמן הבקשה.
-    match /notifications/{id} {
-      allow read: if isManager() || (isCustomerAccount() && resource.data.customerUid == request.auth.uid);
-      allow update: if isCustomerAccount() && resource.data.customerUid == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
-        && request.resource.data.readAt == request.time;
-      allow create, delete: if false;
-    }
-    match /settings/public {
-      allow read: if true;
-      allow write: if false;
-    }
-    match /settings/private {
-      allow read: if isStaff();
-      allow write: if false;
-    }
-    match /settings/manager {
-      allow read: if isManager();
-      allow write: if false;
-    }
-    match /audit_log/{id} {
-      allow read: if isManager();
-      allow write: if false;
-    }
-    match /faqs/{id} {
-      allow read: if isManager() || resource.data.active == true;
-      allow write: if false;
-    }
-    match /recipes/{id} {
-      allow read: if isManager() || resource.data.active == true;
-      allow write: if false;
-    }
-    match /ai_conversations/{id} {
-      allow read: if isManager();
-      allow write: if false;
-    }
-    match /ai_usage/{id} {
-      allow read: if isManager();
-      allow write: if false;
-    }
-
-    // ----- אוספים חדשים מפרק 20.3 -----
-    // product_requests: הלקוח קורא את שלו (customerUid). יצירה – דרך שרת. מנהל – הכול.
-    match /product_requests/{id} {
-      allow read: if isManager() || (isCustomerAccount() && resource.data.customerUid == request.auth.uid);
-      allow write: if false;
-    }
-    match /improvement_ideas/{id} {
-      allow read: if isManager();
-      allow write: if false;
-    }
-    // photo_jobs: עובד פעיל קורא את שלו (uploadedBy). מנהל – הכול.
-    match /photo_jobs/{id} {
-      allow read: if isManager() || (isActiveEmployee() && resource.data.uploadedBy == request.auth.uid);
-      allow write: if false;
-    }
-    match /recognition_jobs/{id} {
-      allow read: if isManager();
-      allow write: if false;
-    }
-
-    // === שלב 4.6 – התחלה ===
-    // model_jobs: תור "תלת-ממד מכל תמונה". רק מנהל קורא (גם התור וגם מה שעוד לא אושר). כתיבה ואישור – רק דרך השרת
-    // (submitModelJob, processModelJobs, reviewModelJob). עובד, לקוח וגולש לא קוראים ולא כותבים.
-    match /model_jobs/{id} {
-      allow read: if isManager();
-      allow write: if false;
-    }
-    // === שלב 4.6 – סוף ===
-
-    // ---------- הכלל האחרון: כל מה שלא הוגדר למעלה סגור לכולם ----------
+    // א3: כל מה שמחוץ ל-b/{bizId} (כולל הנתיבים הישנים בשורש) – סגור לכולם
     match /{document=**} {
       allow read, write: if false;
     }

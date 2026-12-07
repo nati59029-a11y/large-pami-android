@@ -11,7 +11,7 @@ const path = require('node:path');
 const H = require('./helpers');
 
 const FN_EMU = JSON.parse(fs.readFileSync(path.join(H.ROOT, 'firebase.json'), 'utf8')).emulators.functions;
-const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${name}`;
+const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${H.fn(name)}`;
 async function call(name, uid, data) {
   const headers = { 'Content-Type': 'application/json' };
   if (uid) headers.Authorization = 'Bearer ' + H.mockToken(uid);
@@ -38,7 +38,7 @@ function inProcess() {
   return {
     OF: require('../functions/lib/orderFlow'), N: require('../functions/lib/notify'), SA: require('../functions/lib/securityAlerts'),
     CO: require('../functions/lib/checkout'), P: require('../functions/lib/push'), M: require('../functions/lib/mail'),
-    db: require(require.resolve('firebase-admin/firestore', { paths: [FUNCS] })).getFirestore(),
+    db: H.siteDb(),
   };
 }
 
@@ -191,7 +191,8 @@ describe('שלב 2.5 – בדיקות טהורות', () => {
       const order = { status: t.from[0], fulfillment: t.fulfillment || 'pickup', hold: null, contact: { email: 'static@example.invalid' }, orderNumber: '1' };
       const role = t.roles.includes('employee') ? 'employee' : t.roles[0];
       OF.applyTransition(tx, ref, order, action, { uid: 'u', role }, '2026-10-30T10:00:00.000Z');
-      const site = writes.filter(([p, d]) => p.startsWith('notifications/') && d.channel === 'site');
+      // א3: השרת כותב דרך dbOf(ref) – הנתיב מקבל את התחילית b/{bizId}/
+      const site = writes.filter(([p, d]) => p.startsWith(H.PREFIX + 'notifications/') && d.channel === 'site');
       assert.equal(site.length, 1, `${action}: בדיוק הודעה אחת באזור האישי`);
       assert.equal(site[0][1].kind, t.notify, action);
       covered.push(action);

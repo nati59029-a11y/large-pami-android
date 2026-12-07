@@ -1,11 +1,14 @@
 {
-  "firestore": {
-    "rules": "firestore.rules",
-    "indexes": "firestore.indexes.json",
-    "predeploy": [
-      "node scripts/predeploy-guard.js firestore"
-    ]
-  },
+  "firestore": [
+    {
+      "database": "site",
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json",
+      "predeploy": [
+        "node scripts/predeploy-guard.js firestore"
+      ]
+    }
+  ],
   "storage": {
     "rules": "storage.rules",
     "predeploy": [
@@ -58,7 +61,7 @@
   "functions": [
     {
       "source": "functions",
-      "codebase": "default",
+      "codebase": "site",
       "runtime": "nodejs22",
       "ignore": [
         "node_modules",

@@ -11,7 +11,7 @@ const path = require('node:path');
 const H = require('./helpers');
 
 const FN_EMU = JSON.parse(fs.readFileSync(path.join(H.ROOT, 'firebase.json'), 'utf8')).emulators.functions;
-const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${name}`;
+const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${H.fn(name)}`;
 async function call(name, uid, data) {
   const headers = { 'Content-Type': 'application/json' };
   if (uid) headers.Authorization = 'Bearer ' + H.mockToken(uid);
@@ -30,7 +30,7 @@ function inProcess() {
     if (!process.env.GCLOUD_PROJECT) process.env.GCLOUD_PROJECT = H.PROJECT_ID;
     INP = {
       R: require('../functions/lib/reports'), ADV: require('../functions/lib/reportsAdvanced'), OF: require('../functions/lib/orderFlow'),
-      db: () => require(require.resolve('firebase-admin/firestore', { paths: [path.join(H.ROOT, 'functions')] })).getFirestore(),
+      db: () => H.siteDb(),
     };
   }
   if (!A().getApps().length) A().initializeApp();

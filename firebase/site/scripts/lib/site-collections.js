@@ -1,0 +1,38 @@
+'use strict';
+// א3 (7.12.2026): רשימה אחת של כל האוספים של האתר (במסד site, תחת b/{bizId}/).
+// נמצאת מחוץ ל-functions/: השרת לא נוגע בעגלות (carts), ו-87-review-fixes.js בודק שהשם לא מופיע בקוד השרת.
+// משמשת את כלי העתקת הנתונים (א4) ואת הבדיקה tests/111-multibiz.js, שנכשלת אם אוסף מופיע בכללים (firestore.rules)
+// או בכתיבה/קריאה של השרת (functions/) ולא מופיע כאן. אוסף חדש באתר ← מוסיפים כאן, אחרת הבדיקה נכשלת וההעתקה תדלג עליו.
+//   ROOT – אוספים ישירות תחת b/{bizId}/ (לפני א3: בשורש המסד).
+//   SUB  – תתי-אוספים: [אוסף-אב, תת-אוסף]. בהעתקה הם עוברים יחד עם מסמך האב.
+
+const ROOT = Object.freeze([
+  // אוספי האפליקציה הישנים (שלב 0) שהכללים עדיין מגדירים
+  'admins', 'staff', 'cfg', 'shelf', 'fb', 'bk', 'chunks', 'inbox', 'app_backup_status', 'scan_usage',
+  // עותק הרשאות הצוות מהאפליקציה (א3, רק השרת כותב)
+  'members',
+  // האתר והחנות
+  'customers', 'customer_sessions', 'categories', 'products', 'quantity_rules', 'event_types', 'inspirations',
+  'staging_items', 'table_bases', 'product_costs', 'wholesale_prices', 'wholesale_terms', 'carts', 'table_designs',
+  'orders', 'payments', 'invoices', 'invoice_counters', 'site_income_daily', 'credits', 'credit_rules',
+  'promotions', 'coupons', 'notifications', 'settings', 'audit_log', 'faqs', 'recipes', 'ai_conversations',
+  'ai_usage', 'product_requests', 'improvement_ideas', 'photo_jobs', 'recognition_jobs', 'model_jobs',
+]);
+
+const SUB = Object.freeze([
+  ['customers', 'favorites'],
+  ['products', 'product_variants'],
+  ['products', 'variant_internal'],
+  ['wholesale_terms', 'prices'],
+  ['carts', 'cart_items'],
+  ['orders', 'order_items'],
+  ['orders', 'order_internal'],
+  ['orders', 'order_pricing'],
+  ['orders', 'order_costs'],
+  ['orders', 'order_events'],
+  ['orders', 'attachments'],
+]);
+
+const ALL_IDS = Object.freeze([...new Set([...ROOT, ...SUB.map(([, s]) => s)])]);
+
+module.exports = { ROOT, SUB, ALL_IDS };

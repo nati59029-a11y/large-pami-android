@@ -19,7 +19,8 @@
 //
 // שעון: orderFlow.clock (מדומה בבדיקות). בלי ספק מייל (MAIL_PROVIDER ריק) – שום מסמך מייל לא נוצר, וההתנהגות כמו קודם.
 
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { FieldValue } = require('firebase-admin/firestore');
+const { getFirestore } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 const M = require('./mail');
 const P = require('./push');
 

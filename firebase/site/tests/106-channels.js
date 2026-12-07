@@ -13,7 +13,7 @@ const path = require('node:path');
 const H = require('./helpers');
 
 const FN_EMU = JSON.parse(fs.readFileSync(path.join(H.ROOT, 'firebase.json'), 'utf8')).emulators.functions;
-const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${name}`;
+const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${H.fn(name)}`;
 async function call(name, uid, data) {
   const headers = { 'Content-Type': 'application/json' };
   if (uid) headers.Authorization = 'Bearer ' + H.mockToken(uid);
@@ -49,7 +49,7 @@ describe('שלב 5.5 – SMS ו-וואטסאפ (תשתית כבויה)', () => {
     require('../functions/index.js');
     const A = require(require.resolve('firebase-admin/app', { paths: [FUNCS] }));
     if (!A.getApps().length) A.initializeApp();
-    db = require(require.resolve('firebase-admin/firestore', { paths: [FUNCS] })).getFirestore();
+    db = H.siteDb();
     N = require('../functions/lib/notify'); M = require('../functions/lib/mail');
     await H.seed(env);
     await db.doc('settings/manager').set({ isDemo: true, limits: { loginLinkDailyCap: 20, paymentAttemptsPerHour: 50 } });

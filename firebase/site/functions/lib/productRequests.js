@@ -9,7 +9,7 @@
 // 3. שורה שנוספה לא מחייבת בלי אישור: הטביעה (fingerprint) של המחירים משתנה, ואישור קודם כבר לא תקף.
 
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 
 const { requireManager } = require('./roles');
 const { _util: U } = require('./catalogApi');

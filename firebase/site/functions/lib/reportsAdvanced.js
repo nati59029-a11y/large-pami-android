@@ -24,7 +24,7 @@
 //   - סכום ידני (totalOverride, סבב 2): סכום המוצרים = הסכום הידני פחות המשלוח; ההפרש מתחלק בין השורות (manualTotalOrders).
 //   - בלי מע"מ אצל פרטי: מסכום ההזמנה, ומתחלק בין השורות – סכום ההכנסה בדוח = סכום המוצרים של ההזמנות בלי מע"מ.
 
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 const PR = require('./pricing');
 const PROMO = require('./promotions');
 const D = require('./deferred');

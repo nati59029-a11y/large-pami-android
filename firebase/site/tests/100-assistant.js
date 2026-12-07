@@ -159,7 +159,7 @@ describe('3.7 – יחידה: ספק, קלט, הגדרות וסינון', () => 
 const HAS_EMU = !!process.env.FIRESTORE_EMULATOR_HOST;
 const FN_EMU = JSON.parse(fs.readFileSync(path.join(H.ROOT, 'firebase.json'), 'utf8')).emulators.functions;
 const FN_HOST = () => process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`;
-const fnUrl = (name) => `http://${FN_HOST()}/${H.PROJECT_ID}/us-central1/${name}`;
+const fnUrl = (name) => `http://${FN_HOST()}/${H.PROJECT_ID}/us-central1/${H.fn(name)}`;
 async function call(name, uid, data, extraHeaders) {
   const headers = Object.assign({ 'Content-Type': 'application/json' }, extraHeaders);
   if (uid) headers.Authorization = 'Bearer ' + H.mockToken(uid);
@@ -235,7 +235,7 @@ function adminApp() {
   require('../functions/index.js');
   const App = require(require.resolve('firebase-admin/app', { paths: [FUNCS] }));
   if (!App.getApps().length) App.initializeApp({ projectId: H.PROJECT_ID });
-  return require(require.resolve('firebase-admin/firestore', { paths: [FUNCS] })).getFirestore();
+  return H.siteDb();
 }
 const MOCK_ENV = { ASSISTANT_PROVIDER: 'mock', FUNCTIONS_EMULATOR: 'true', GCLOUD_PROJECT: H.PROJECT_ID };
 const BASE = () => `http://127.0.0.1:${M.PORT}`;

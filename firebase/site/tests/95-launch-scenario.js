@@ -15,7 +15,7 @@ const { assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const H = require('./helpers');
 
 const FN_EMU = JSON.parse(fs.readFileSync(path.join(H.ROOT, 'firebase.json'), 'utf8')).emulators.functions;
-const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${name}`;
+const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${H.fn(name)}`;
 const BUCKET = 'demo-largpeami';
 async function call(name, uid, data) {
   const headers = { 'Content-Type': 'application/json' };
@@ -64,7 +64,7 @@ function inProcess() {
   if (!A.getApps().length) A.initializeApp();
   INP = {
     CO: require('../functions/lib/checkout'), D: require('../functions/lib/deferred'), R: require('../functions/lib/reports'),
-    db: () => req('firebase-admin/firestore').getFirestore(), bucket: () => req('firebase-admin/storage').getStorage().bucket(BUCKET),
+    db: () => H.siteDb(), bucket: () => req('firebase-admin/storage').getStorage().bucket(BUCKET),
   };
   return INP;
 }

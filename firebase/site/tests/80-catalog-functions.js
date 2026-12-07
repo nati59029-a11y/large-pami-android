@@ -14,7 +14,7 @@ const H = require('./helpers');
 const { buildImportCase } = require('./import-file');
 
 const FN_EMU = JSON.parse(fs.readFileSync(path.join(H.ROOT, 'firebase.json'), 'utf8')).emulators.functions;
-const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${name}`;
+const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${H.fn(name)}`;
 async function call(name, uid, data) {
   const headers = { 'Content-Type': 'application/json' };
   if (uid) headers.Authorization = 'Bearer ' + H.mockToken(uid);
@@ -835,7 +835,10 @@ describe('פונקציות שרת – שלב 1.4 (קטלוג, מחירים, על
     // === שלב 5.6א – התחלה === שלב 4.3 (סבב 3): הפונקציה המתוזמנת retryDesignImages – נבדקת ב-104-order-design.js
     STAGE27.push('retryDesignImages');
     // === שלב 5.6א – סוף ===
-    assert.deepEqual(exported, [...STAGE0, ...Object.keys(FUNCS), ...STAGE15, ...STAGE110, ...STAGE21, ...STAGE22, ...STAGE23, ...STAGE24, ...STAGE25, ...STAGE27].sort());
+    // === א3 – התחלה === העתקת הרשאות הצוות מהאפליקציה – נבדקות ב-111-multibiz.js. 8 שמות קיבלו תחילית site (H.fn)
+    STAGE27.push('siteMemberFromUser', 'siteMemberFromAdmin', 'siteMemberFromStaff', 'siteMembersResync');
+    // === א3 – סוף ===
+    assert.deepEqual(exported, [...STAGE0, ...Object.keys(FUNCS), ...STAGE15, ...STAGE110, ...STAGE21, ...STAGE22, ...STAGE23, ...STAGE24, ...STAGE25, ...STAGE27].map(H.fn).sort());
     const missing = [];
     for (const [fn, exp] of Object.entries(FUNCS)) for (const role of Object.keys(ROLES)) if (!RESULTS.find((r) => r.fn === fn && r.role === role && r.status === exp[role])) missing.push(`${fn}/${role}`);
     assert.deepEqual(missing, []);

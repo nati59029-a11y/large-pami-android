@@ -13,6 +13,11 @@ const TEST = { projectId: '', apiKey: '', appId: '', storageBucket: '' };
 
 // אזור פונקציות השרת בלשונית (11.11.2026: אירופה). חייב להיות זהה ל-FN_REGION ב-index.html (נבדק ב-firebase/tests/regions.unit.test.js).
 export const FN_REGION = 'europe-west1';
+// א3 (7.12.2026): נתוני האתר במסד Firestore בשם site, תחת b/{SITE_BIZ}/ (לא במסד של האפליקציה).
+// באמולטור – מסד ברירת המחדל, כמו בשרת האתר (firebase/site/functions/lib/siteDb.js): אמולטור Firestore לא מפעיל כללים על מסד בשם אחר.
+// העסק כאן רק קובע איפה לקרוא. ההרשאה נקבעת בכללים (members/admins/staff של אותו עסק), והשרת לא מקבל את העסק מהלקוח.
+export const SITE_BIZ = 'largpeami';
+export const SITE_DB = 'site';
 
 export function backend() {
   const mode = EMU ? 'emulator' : (window.LP_SITE_BACKEND || 'off');

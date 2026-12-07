@@ -209,7 +209,7 @@ describe('3.6 – יחידה: תקרת הקריאות מהמסד בבקשה אח
 const HAS_EMU = !!process.env.FIRESTORE_EMULATOR_HOST;
 const FN_EMU = JSON.parse(fs.readFileSync(path.join(H.ROOT, 'firebase.json'), 'utf8')).emulators.functions;
 const FN_HOST = () => process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`;
-const fnUrl = (name) => `http://${FN_HOST()}/${H.PROJECT_ID}/us-central1/${name}`;
+const fnUrl = (name) => `http://${FN_HOST()}/${H.PROJECT_ID}/us-central1/${H.fn(name)}`;
 async function call(name, uid, data, extraHeaders) {
   const headers = Object.assign({ 'Content-Type': 'application/json' }, extraHeaders);
   if (uid) headers.Authorization = 'Bearer ' + H.mockToken(uid);

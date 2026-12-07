@@ -12,7 +12,7 @@
 // המפתח הוא התאריך – הרצה חוזרת מחשבת מחדש ודורסת את אותו מסמך, ולא נכנסת פעמיים. importedToApp / importedAt נשמרים.
 
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore, inBiz } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 
 const { requireManager } = require('./roles');
 const { _util: U } = require('./catalogApi');
@@ -42,7 +42,9 @@ const dayRange = (date) => [iso(ilMidnight(date)), iso(ilMidnight(D.addDays(date
 
 // order_pricing/main של הזמנה (ולא מסמך באותו שם במקום אחר)
 const isOrderPricing = (d) => d.id === 'main' && d.ref.parent.parent && d.ref.parent.parent.parent.id === 'orders';
-const cgRange = (db, field, a, b) => db.collectionGroup('order_pricing').where(field, '>=', a).where(field, '<', b).get();
+// א3: collectionGroup עובר על כל המסד – רק מסמכים של העסק של האתר (inBiz). התוצאה: { docs } כמו snapshot
+const bizDocs = (snap) => ({ docs: snap.docs.filter((d) => inBiz(d.ref)) });
+const cgRange = (db, field, a, b) => db.collectionGroup('order_pricing').where(field, '>=', a).where(field, '<', b).get().then(bizDocs);
 
 // =====================================================================================
 // computeIncomeDay(db, date) → { date, total, charges, refunds, ordersCount, refundsCount, byTerms: { card, deferred }, isDemo }
@@ -207,7 +209,7 @@ async function topProducts(db, inp) {
 const SPANS = [['stockCheck', 'claim', 'confirm_stock'], ['packing', 'start_packing', 'finish_packing'], ['delivery', 'load', 'deliver']];
 async function staffTimes(db, inp) {
   const a = iso(ilMidnight(inp.from)); const b = iso(ilMidnight(D.addDays(inp.to, 1)));
-  const snap = await db.collectionGroup('order_events').where('at', '>=', a).where('at', '<', b).get();
+  const snap = bizDocs(await db.collectionGroup('order_events').where('at', '>=', a).where('at', '<', b).get());
   const byOrder = new Map();
   const people = new Map();
   const person = (uid) => { if (!people.has(uid)) people.set(uid, { uid, actions: 0, orders: new Set(), stockCheck: [], packing: [], delivery: [] }); return people.get(uid); };

@@ -34,7 +34,7 @@ function inProcess() {
     OM: require('../functions/lib/orderMoney'), OF: require('../functions/lib/orderFlow'), CO: require('../functions/lib/checkout'),
     PM: require('../functions/lib/payMock'), INV: require('../functions/lib/invoices'), REP: require('../functions/lib/reports'),
     PDF: require('../functions/lib/invoicePdf'),
-    db: () => require(require.resolve('firebase-admin/firestore', { paths: [path.join(H.ROOT, 'functions')] })).getFirestore(),
+    db: () => H.siteDb(),
   };
   return INP;
 }

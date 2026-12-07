@@ -16,7 +16,7 @@
 // פלט:  { faqId, created } / { recipeId, created }
 
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore, relPath } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 const { requireManager } = require('./roles');
 const { _util: U } = require('./catalogApi');
 const C = require('./catalog');
@@ -158,7 +158,7 @@ async function saveDoc(request, kind) {
     const after = Object.assign({}, old, next, mark, { updatedBy: who.uid, updatedAt: at }, cur.exists ? {} : { createdAt: at });
     tx.set(ref, after);
     tx.set(db.collection('audit_log').doc(), {
-      actorUid: who.uid, action: `${kind}_${cur.exists ? 'update' : 'create'}`, target: ref.path, before: cur.exists ? old : null, after, at,
+      actorUid: who.uid, action: `${kind}_${cur.exists ? 'update' : 'create'}`, target: relPath(ref), before: cur.exists ? old : null, after, at,
     });
     return { [isFaq ? 'faqId' : 'recipeId']: ref.id, created: !cur.exists };
   });

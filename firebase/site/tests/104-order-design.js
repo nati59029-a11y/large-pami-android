@@ -185,7 +185,7 @@ const FN_HOST = () => process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${F
 async function call(name, uid, data) {
   const headers = { 'Content-Type': 'application/json' };
   if (uid) headers.Authorization = 'Bearer ' + H.mockToken(uid);
-  const r = await fetch(`http://${FN_HOST()}/${H.PROJECT_ID}/us-central1/${name}`, { method: 'POST', headers, body: JSON.stringify({ data: data === undefined ? {} : data }) });
+  const r = await fetch(`http://${FN_HOST()}/${H.PROJECT_ID}/us-central1/${H.fn(name)}`, { method: 'POST', headers, body: JSON.stringify({ data: data === undefined ? {} : data }) });
   const text = await r.text();
   let json = null; try { json = JSON.parse(text); } catch (e) { /* */ }
   const status = json && json.error ? json.error.status : (r.ok ? 'OK' : 'HTTP_' + r.status);
@@ -428,7 +428,7 @@ describe('4.3 – אמולטור: עיצוב עם ההזמנה', { skip: !HAS_EM
       await db.doc(`orders/${id}/attachments/design`).update({ imagePath: null, imagePending: true, designSnapshot: { shape: 'het3', dims: { lengthCm: 180, widthCm: 80 }, seats: 12, placeSetting: PS } });
     });
     assert.deepEqual(await filesUnder(A.bucket, `orders/${id}/`), [], 'תנאי קיום: אין תמונה');
-    const fdb = require(require.resolve('firebase-admin/firestore', { paths: [FUNCS] })).getFirestore();
+    const fdb = H.siteDb();
     const out = await OD.retryDesignImages(fdb, { limit: 20 });
     assert.equal(out.rendered, 1, JSON.stringify(out));
     const att = await docOf(env, `orders/${id}/attachments/design`);
@@ -494,7 +494,7 @@ describe('4.3 – אמולטור: עיצוב עם ההזמנה', { skip: !HAS_EM
     });
     return id;
   };
-  const fdb56 = () => require(require.resolve('firebase-admin/firestore', { paths: [FUNCS] })).getFirestore();
+  const fdb56 = () => H.siteDb();
   it('5.6א: retryDesignImages – ציור שנכשל נספר; אחרי RETRY_MAX ניסיונות מפסיקים: הסימון יורד, imageFailed והודעה בעברית, אירוע למנהל. השורה נשארת', async () => {
     const id = await pendingOrder56();
     const line = (await docOf(env, `orders/${id}/attachments/design`)).placeSettingText;

@@ -7,7 +7,7 @@
 // קלט: {} (שדה אחר נדחה). פלט: { inspirations: [{ id, name, eventTypeId, isHoliday, showFrom, showUntil, baseGuests, isDemo, cover, itemCount }] }
 //   cover = הנתיב של הצילום הראשון בסדרה "מהצד". השראה בלי צילום כזה לא מוצגת ברשימה.
 // עלות: עד MAX_DOCS קריאות בבקשה, ותשובה נשמרת בזיכרון של המופע CACHE_MS (הנחה, כדי שגולש לא יגרום קריאות בכל טעינה).
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 const { _util: U } = require('./catalogApi');
 const { inspirationShown } = require('./tableSet');
 

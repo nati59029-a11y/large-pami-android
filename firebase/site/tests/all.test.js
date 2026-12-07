@@ -67,6 +67,9 @@ require('./106-channels'); // ערוצי SMS ו-וואטסאפ – תשתית כ
 // === שלב 5.4 – התחלה ===
 require('./107-advanced-reports'); // דוחות מתקדמים (ב16)
 // === שלב 5.4 – סוף ===
+// === א3 – התחלה ===
+require('./111-multibiz'); // ריבוי עסקים: מסד site, b/{bizId}, שמות site*, members, רשימת האוספים
+// === א3 – סוף ===
 require('./90-coverage');
 const H = require('./helpers');
 after(async () => { try { (await H.getEnv()).cleanup(); } catch (e) { /* האמולטור כבר נסגר */ } });

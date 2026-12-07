@@ -10,7 +10,7 @@
 // 5. אין כאן מחיר או כל נתון רגיש. הפונקציה מחזירה רק { on, count }.
 
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 
 const { _util: U } = require('./catalogApi');
 const S = require('./sessions');

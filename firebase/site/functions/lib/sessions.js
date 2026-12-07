@@ -6,7 +6,7 @@
 
 const crypto = require('node:crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 const { getAuth } = require('firebase-admin/auth');
 const { sendMail } = require('./mail');
 const N = require('./notify'); // שלב 2.5: מונה "שלחו לי קישור"

@@ -136,9 +136,10 @@ describe('כיסוי ובדיקות טקסט של הכללים', () => {
     assert.match(t, /match\s+\/\{document=\*\*\}\s*\{\s*allow read, write: if false;\s*\}\s*\}\s*\}\s*$/);
     // כל אוסף בכללים מופיע ברשימה (שלב 0 או שלב 1), וכל אוסף ברשימה שיש בו "מותר" – יש לו כלל
     // databases/*/documents/<אוסף>/* → <אוסף>; הכלל האחרון ({document=**}) והשורש לא נספרים
-    const rules = rulePaths('firestore.rules').map((p) => p.replace(/^databases\/\*\/documents\/?/, '').replace(/\/\*$/, ''))
+    // א3: כל הכללים בתוך b/{bizId} – התחילית b/*/ לא נספרת. members (עותק הרשאות הצוות מהאפליקציה) נבדק ב-111-multibiz.js
+    const rules = rulePaths('firestore.rules').map((p) => p.replace(/^databases\/\*\/documents\/?/, '').replace(/^b\/\*\/?/, '').replace(/\/\*$/, ''))
       .filter((p) => p && p !== '*' && p !== 'databases/*/documents');
-    const known = new Set([...Object.keys(matrix.firestore), ...Object.keys(matrix.stage1.firestore)].map(norm));
+    const known = new Set([...Object.keys(matrix.firestore), ...Object.keys(matrix.stage1.firestore), 'members'].map(norm));
     assert.deepEqual(rules.filter((p) => !known.has(p)), [], 'כלל בלי שורה ברשימה');
     const ruleSet = new Set(rules);
     const needRule = Object.entries({ ...matrix.firestore, ...matrix.stage1.firestore }).filter(([, spec]) => !allDeny(spec)).map(([k]) => norm(k));

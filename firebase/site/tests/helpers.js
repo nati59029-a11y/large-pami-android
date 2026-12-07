@@ -29,15 +29,45 @@ const UID = {
 const OTHER = 'u_emp2';       // עובד פעיל נוסף – "מישהו אחר"
 const MANAGER_ONLY_ADMINS = 'u_mgr_old'; // מנהל כמו היום: רק admins, בלי מסמך staff
 
+// ---- א3 (7.12.2026): ריבוי עסקים ----
+// כל נתוני האתר תחת b/{bizId}/ (במסד site). הבדיקות כותבות נתיבים כמו קודם ('orders/x'), והעטיפה כאן מוסיפה את התחילית –
+// אותה עטיפה בדיוק כמו בשרת (functions/lib/siteDb.js). מסד אחר לגמרי (rawDb) – רק בבדיקות של עסק אחר (111-multibiz.js).
+// באמולטור המסד הוא (default): אמולטור Firestore לא מפעיל כללים על מסד בשם אחר (firebase-tools 15.34.1). הכללים זהים לכל מסד.
+const SDB = require('../functions/lib/siteDb');
+const BIZ = SDB.siteBizId();
+const PREFIX = 'b/' + BIZ + '/';
+// 8 הפונקציות ששמן השתנה (חוזה א0 סעיף 2, ו-cancelOrder). הבדיקות קוראות בשם הישן, והכתובת נבנית לפי השם החדש.
+const RENAMED = { scanDocument: 'siteScanDocument', registerPushToken: 'siteRegisterPushToken', reportBackupStatus: 'siteReportBackupStatus', getBackupKey: 'siteGetBackupKey', saveProduct: 'siteSaveProduct', importProducts: 'siteImportProducts', createOrder: 'siteCreateOrder', cancelOrder: 'siteCancelOrder' };
+const fn = (name) => (Object.prototype.hasOwnProperty.call(RENAMED, name) ? RENAMED[name] : name);
+const siteDb = () => SDB.siteDb();
+// כללי Storage מפנים למסד site; באמולטור – (default)
+const storageRulesForEmulator = () => fs.readFileSync(path.join(ROOT, 'storage.rules'), 'utf8').split('/databases/site/documents/').join('/databases/(default)/documents/');
+function wrapCtx(ctx) {
+  return new Proxy(ctx, {
+    get(t, k) {
+      if (k === 'firestore') return (...a) => SDB.scoped(t.firestore(...a), PREFIX);
+      const v = Reflect.get(t, k, t);
+      return typeof v === 'function' ? v.bind(t) : v;
+    },
+  });
+}
+
 let testEnv = null;
 async function getEnv() {
   if (testEnv) return testEnv;
   requireEmulator();
-  testEnv = await initializeTestEnvironment({
+  const env = await initializeTestEnvironment({
     projectId: PROJECT_ID,
     firestore: { rules: fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8') },
-    storage: { rules: fs.readFileSync(path.join(ROOT, 'storage.rules'), 'utf8') },
+    storage: { rules: storageRulesForEmulator() },
   });
+  const ac = env.authenticatedContext.bind(env);
+  const uc = env.unauthenticatedContext.bind(env);
+  const rd = env.withSecurityRulesDisabled.bind(env);
+  env.authenticatedContext = (...a) => wrapCtx(ac(...a));
+  env.unauthenticatedContext = (...a) => wrapCtx(uc(...a));
+  env.withSecurityRulesDisabled = (cb) => rd((c) => cb(wrapCtx(c)));
+  testEnv = env;
   return testEnv;
 }
 
@@ -109,7 +139,8 @@ function mockToken(uid) {
   };
   return b64({ alg: 'none', kid: 'fakekid', type: 'JWT' }) + '.' + b64(payload) + '.';
 }
-const FSB = () => `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+// א3: בסיס ה-REST הוא המסמך של העסק (b/{bizId}), כך ש-'/cfg/main' ו-':runQuery' פונים לנתונים של העסק
+const FSB = () => `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${PROJECT_ID}/databases/(default)/documents/${PREFIX.slice(0, -1)}`;
 const sv = (v) => ({ stringValue: String(v == null ? '' : v) });
 // fsx(path, opt) – אותה חתימה כמו באפליקציה; מחזיר { status, json } במקום לזרוק.
 async function fsx(uid, p, opt) {
@@ -160,4 +191,5 @@ module.exports = {
   ROOT, PROJECT_ID, ROLES, UID, OTHER, MANAGER_ONLY_ADMINS,
   getEnv, ctxFor, seed, clearStorageAndSeed, RESULTS, record,
   mockToken, fsx, sv, appSourceLines, APP_ZIP,
+  BIZ, PREFIX, RENAMED, fn, siteDb, storageRulesForEmulator,
 };

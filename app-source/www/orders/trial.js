@@ -7,7 +7,7 @@ import { initializeApp } from './vendor/firebase-app.js';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword } from './vendor/firebase-auth.js';
 import { getFirestore, connectFirestoreEmulator, doc, getDoc } from './vendor/firebase-firestore-lite.js';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from './vendor/firebase-functions.js';
-import { FN_REGION } from './backend.js';
+import { FN_REGION, SITE_BIZ } from './backend.js';
 
 const out = document.getElementById('out');
 const log = (m) => { out.textContent += '\n' + m; };
@@ -39,13 +39,13 @@ if (!EMU) {
   };
   $('bRead').onclick = async () => {
     try {
-      const s = await getDoc(doc(db, 'staff', auth.currentUser.uid));
+      const s = await getDoc(doc(db, 'b', SITE_BIZ, 'staff', auth.currentUser.uid)); // א3: נתוני האתר תחת b/{bizId}/ (באמולטור – מסד ברירת המחדל)
       log('READ ' + (s.exists() ? 'OK ' + JSON.stringify(s.data()) : 'מסמך לא קיים'));
     } catch (e) { fail(e); }
   };
   $('bCall').onclick = async () => {
     try {
-      const r = await httpsCallable(fns, 'registerPushToken')({ token: 'trial-token-' + 'x'.repeat(24) });
+      const r = await httpsCallable(fns, 'siteRegisterPushToken')({ token: 'trial-token-' + 'x'.repeat(24) });
       log('CALL OK ' + JSON.stringify(r.data));
     } catch (e) { fail(e); }
   };

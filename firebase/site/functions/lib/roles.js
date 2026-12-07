@@ -1,18 +1,21 @@
 'use strict';
-// מי רשאי להפעיל את הפונקציות: מנהל (מסמך ב-admins/{uid}) או עובד פעיל (staff/{uid} עם active == true).
+// מי רשאי להפעיל את הפונקציות: מנהל (מסמך ב-admins/{uid}) או עובד פעיל (staff/{uid} עם active == true),
+// או חבר צוות מהאפליקציה (members/{uid}.role 'admin'/'staff', א3).
 // אותה הגדרה בדיוק כמו בכללי Firestore (firebase/firestore.rules). התפקיד נקרא מהמסד בכל קריאה,
 // ולא מתוך הטוקן – ולכן עובד שהושבת נחסם כבר בקריאה הבאה.
 
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 
 async function requireStaff(request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'צריך להתחבר לאפליקציה', { reason: 'not-signed-in' });
   const db = getFirestore();
-  const [admin, staff] = await Promise.all([db.doc('admins/' + uid).get(), db.doc('staff/' + uid).get()]);
-  if (admin.exists) { requireSecondFactor(request, staff); return { uid, role: 'manager', staff }; }
-  if (staff.exists && staff.get('active') === true) { requireSecondFactor(request, staff); return { uid, role: 'employee', staff }; }
+  // א3: גם members/{uid} – עותק הרשאות הצוות מהאפליקציה (רק השרת כותב, lib/members.js). admin = מנהל, staff = עובד פעיל.
+  const [admin, staff, member] = await Promise.all([db.doc('admins/' + uid).get(), db.doc('staff/' + uid).get(), db.doc('members/' + uid).get()]);
+  const mRole = member.exists ? member.get('role') : null;
+  if (admin.exists || mRole === 'admin') { requireSecondFactor(request, staff); return { uid, role: 'manager', staff }; }
+  if ((staff.exists && staff.get('active') === true) || mRole === 'staff') { requireSecondFactor(request, staff); return { uid, role: 'employee', staff }; }
   // עובד מושבת מקבל סיבה נפרדת (על עצמו בלבד), כדי שהאפליקציה תוכל להציג "המשתמש הושבת".
   if (staff.exists) throw new HttpsError('permission-denied', 'המשתמש הושבת. פנו למנהל.', { reason: 'staff-disabled' });
   throw new HttpsError('permission-denied', 'אין לך הרשאה לאפליקציה', { reason: 'not-staff' });

@@ -12,7 +12,7 @@ const { assertSucceeds } = require('@firebase/rules-unit-testing');
 const H = require('./helpers');
 
 const FN_EMU = JSON.parse(fs.readFileSync(path.join(H.ROOT, 'firebase.json'), 'utf8')).emulators.functions;
-const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${name}`;
+const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${H.fn(name)}`;
 async function call(name, uid, data) {
   const headers = { 'Content-Type': 'application/json' };
   if (uid) headers.Authorization = 'Bearer ' + H.mockToken(uid);
@@ -73,7 +73,7 @@ function inProcess() {
   // בדיקות קודמות (86) סוגרות את החיבור בסוף – פותחים מחדש אם צריך
   const A = require(require.resolve('firebase-admin/app', { paths: [path.join(H.ROOT, 'functions')] }));
   if (!A.getApps().length) A.initializeApp();
-  return { CO: require('../functions/lib/checkout'), db: require(require.resolve('firebase-admin/firestore', { paths: [path.join(H.ROOT, 'functions')] })).getFirestore() };
+  return { CO: require('../functions/lib/checkout'), db: H.siteDb() };
 }
 
 describe('שלב 1.10א – תיקונים אחרי בדיקה (סבב 1) והחלטות המשתמש – סבב שני (אמולטור)', () => {

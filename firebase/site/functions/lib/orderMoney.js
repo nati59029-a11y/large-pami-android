@@ -23,7 +23,8 @@
 
 const crypto = require('node:crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { FieldValue } = require('firebase-admin/firestore');
+const { getFirestore, dbOf } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 
 const { requireStaff } = require('./roles');
 const { _util: U } = require('./catalogApi');
@@ -460,7 +461,7 @@ async function confirmPhoneApproval(request) {
     if (!changeOf(order, pricing, total)) throw pre('אין בהזמנה שינוי שדורש אישור. אפשר ללחוץ "יש הכול"', 'no-change');
     if (amount !== total) throw pre(`הסכום הנוכחי הוא ${sh(total)} ₪. צריך שהלקוח יאשר את הסכום הזה`, 'amount-changed', { total: sh(total) });
     writeApproval(tx, ref, p.ref, order, pricing, { method: 'phone', confirmedBy: who.uid, at, actorRole: who.role, actorUid: who.uid, requestedBy: who.uid });
-    tx.set(ref.firestore.collection('audit_log').doc(), { actorUid: who.uid, action: 'phone_approval', target: 'orders/' + orderId, before: { hold: order.hold || null }, after: { amount: sh(total), method: 'phone' }, at });
+    tx.set(dbOf(ref).collection('audit_log').doc(), { actorUid: who.uid, action: 'phone_approval', target: 'orders/' + orderId, before: { hold: order.hold || null }, after: { amount: sh(total), method: 'phone' }, at });
     return { orderId, approved: true, method: 'phone', amount: sh(total), confirmedBy: who.uid, at };
   });
 }
@@ -472,7 +473,7 @@ function writeApproval(tx, ref, pRef, order, pricing, a) {
   } });
   tx.update(pRef, { customerApproval: { amount: pricing.total, fingerprint: fingerprintOf(pricing), answer: 'approved', method: a.method, confirmedBy: a.confirmedBy, requestedAt: (pricing.customerApproval && pricing.customerApproval.requestedAt) || a.at, answeredAt: a.at } });
   tx.set(subc(ref, 'order_events').doc(), Object.assign({ type: 'approval', action: 'approval_' + a.method, fromStatus: order.status, toStatus: order.status, actorUid: a.actorUid || null, actorRole: a.actorRole, at: a.at, data: { method: a.method }, visibility: 'customer' }, demoOf(order)));
-  OF.notifyOrderEvent(order, 'approval_recorded', { tx, db: ref.firestore, at: a.at });
+  OF.notifyOrderEvent(order, 'approval_recorded', { tx, db: dbOf(ref), at: a.at });
 }
 function safeEqHex(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length || !/^[0-9a-f]+$/.test(a + b)) return false;

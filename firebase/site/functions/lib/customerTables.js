@@ -25,7 +25,8 @@
 const crypto = require('node:crypto');
 const sharp = require('sharp');
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore, Timestamp, FieldValue } = require('firebase-admin/firestore');
+const { Timestamp, FieldValue } = require('firebase-admin/firestore');
+const { getFirestore } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 
 const S = require('./sessions');
 const { _util: U } = require('./catalogApi');

@@ -11,7 +11,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 const { logProviderAllowed } = require('./mail');
 
 const LOG_FILE = path.join(os.tmpdir(), 'large-pami-push.log');

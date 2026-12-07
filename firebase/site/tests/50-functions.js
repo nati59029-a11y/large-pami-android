@@ -21,7 +21,7 @@ const RESULTS = [];
 const FN_EMU = JSON.parse(fs.readFileSync(path.join(H.ROOT, 'firebase.json'), 'utf8')).emulators.functions;
 function fnUrl(name) {
   const host = process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`;
-  return `http://${host}/${H.PROJECT_ID}/us-central1/${name}`;
+  return `http://${host}/${H.PROJECT_ID}/us-central1/${H.fn(name)}`;
 }
 async function call(name, uid, data) {
   const headers = { 'Content-Type': 'application/json' };
@@ -509,7 +509,7 @@ describe('פונקציות שרת (שלב 3)', () => {
   it('כיסוי: 4 הפונקציות קיימות בשמות המדויקים, וכל אחת נבדקה מול 5 התפקידים עם התוצאה הצפויה', () => {
     const exported = Object.keys(require('../functions/index.js')).sort();
     // שלב 1.4 הוסיף פונקציות; הרשימה המלאה נבדקת ב-80-catalog-functions.js. כאן: 4 הפונקציות של שלב 0 עדיין קיימות.
-    for (const fn of FN) assert.ok(exported.includes(fn), 'חסרה הפונקציה ' + fn);
+    for (const fn of FN) assert.ok(exported.includes(H.fn(fn)), 'חסרה הפונקציה ' + H.fn(fn)); // א3: בשם החדש (siteScanDocument וכו')
     const missing = [];
     for (const fn of FN) for (const role of H.ROLES) if (!RESULTS.find((r) => r.fn === fn && r.role === role && r.status === ROLE_EXPECT[role])) missing.push(`${fn}/${role}`);
     assert.deepEqual(missing, []);

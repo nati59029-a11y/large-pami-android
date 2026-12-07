@@ -4,7 +4,7 @@
 // עם אותן הנחיות (prompts), אותן הגדרות ואותו סדר ניסיון של מודלים. ההבדל היחיד: המפתח נמצא בשרת.
 
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 const PROMPTS = require('./prompts');
 
 // ---------- סוגי זיהוי (מה האפליקציה מזהה היום) ----------

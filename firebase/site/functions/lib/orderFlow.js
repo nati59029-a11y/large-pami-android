@@ -17,7 +17,8 @@
 // 6. אין עלות או רווח באף מסמך שעובד קורא (החוזה בשלב 1.3). מחיר המשלוח נכתב רק ל-order_pricing.
 
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { FieldValue } = require('firebase-admin/firestore');
+const { getFirestore, inBiz, dbOf } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 
 const { requireStaff, requireManager } = require('./roles');
 const { _util: U } = require('./catalogApi');
@@ -177,7 +178,7 @@ function applyTransition(tx, ref, order, action, actor, at, opts) {
     type: o.type || 'status', action, fromStatus: order.status, toStatus: to, actorUid: actor.uid || null, actorRole: actor.role,
     at, data: o.data || {}, visibility: t.visibility,
   }, demoOf(order)));
-  if (t.notify && o.notify !== false) notifyOrderEvent(Object.assign({}, order, { id: ref.id }), t.notify, { tx, db: ref.firestore, at });
+  if (t.notify && o.notify !== false) notifyOrderEvent(Object.assign({}, order, { id: ref.id }), t.notify, { tx, db: dbOf(ref), at });
   return { from: order.status, to };
 }
 
@@ -496,6 +497,7 @@ async function getMyHistory(request) {
   const ev = await db.collectionGroup('order_events').where('actorUid', '==', who.uid).orderBy('at', 'desc').limit(500).get();
   const byOrder = new Map();
   for (const d of ev.docs) {
+    if (!inBiz(d.ref)) continue; // א3: collectionGroup עובר על כל המסד – רק הזמנות של העסק של האתר
     const orderRef = d.ref.parent.parent;
     if (!orderRef || orderRef.parent.id !== 'orders') continue;
     if (!byOrder.has(orderRef.id)) {

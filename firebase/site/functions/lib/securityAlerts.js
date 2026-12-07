@@ -14,7 +14,7 @@
 // כל ההגדרות – הנחה (פרק 7.3).
 
 const crypto = require('node:crypto');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 const N = require('./notify');
 const P = require('./push');
 

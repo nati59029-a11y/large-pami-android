@@ -16,7 +16,7 @@
 //   3. עובד לא משנה את הסכום הכולל, ולא נוגע בהזמנה של לקוח פרטי.
 
 const { HttpsError } = require('firebase-functions/v2/https');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore } = require('./siteDb'); // א3: מסד האתר (site) ונתיבי b/{bizId}/
 
 const { requireStaff, requireManager } = require('./roles');
 const { _util: U } = require('./catalogApi');
