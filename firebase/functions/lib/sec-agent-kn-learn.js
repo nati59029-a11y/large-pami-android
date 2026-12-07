@@ -261,7 +261,9 @@ async function learnBatch(db, B, ctx, o) {
     if (!k.item) { why[k.why] = (why[k.why] || 0) + 1; continue; }
     const row = { kn: k.item };
     // סבב 1, ליקוי 5: למאגר הכללי (כל העסקים) – רק מתורות באפליקציה (משתמש מזוהה). בווצאפ ובמייל הזהות ניתנת לזיוף (החלטה 30)
-    if (it.gen && B.ch === 'app') {
+    // תיקון בדיקה כוללת, ליקוי 1: וגם רק מתור בלי כלים / עם כלים בלי נתוני עסק בלבד (KN.GK_TL). הסיווג app/issue של המודל לבדו – לא מספיק
+    if (it.gen && B.ch === 'app' && !KN.gkTlOk(tl)) why['gk-tl'] = (why['gk-tl'] || 0) + 1;
+    else if (it.gen && B.ch === 'app') {
       const g = KN.build({ kind: it.kind, text: it.text, src: { biz: ctx.bizId, t: now } }, 'gk', ctx.names.all[0], now);
       if (g.item && nameHit(it.text, ctx.names.all.slice(1))) why['gk-name'] = (why['gk-name'] || 0) + 1;
       else if (g.item) row.gk = g.item; else why['gk-' + g.why] = (why['gk-' + g.why] || 0) + 1;
@@ -284,7 +286,7 @@ async function writeGk(root, items, now) {
     if (d.off) return 0;
     let L = d.items, n = 0;
     for (const it of items) { const r = KN.addItem(Object.assign({}, d, { items: L }), it, 'gk'); if (r.items) { L = r.items; n++; } }
-    if (n) tx.set(ref, { v: 1, items: L }, { merge: true });
+    if (n) tx.set(ref, { v: 1, items: KN.rawMerge(s.exists ? s.get('items') : null, L, 'gk') }, { merge: true }); // תיקון בדיקה כוללת, ליקוי 3: רשומות פגומות נשארות
     return n;
   });
 }
@@ -300,7 +302,7 @@ async function commit(db, lk, uid, from, cur, items, now) {
     const day = MEM_DAY(now);
     const upd = { v: 1, cur: Object.assign({}, d.cur, { [uid]: cur }) }; // המפה כולה (כמו שנקראה בטרנזקציה) – לא תלוי במיזוג עמוק
     if (items.calls) upd.day = { d: day, n: (d.day && d.day.d === day ? d.day.n : 0) + items.calls };
-    if (n) upd.items = L;
+    if (n) upd.items = KN.rawMerge(s.exists ? s.get('items') : null, L, 'kn'); // תיקון בדיקה כוללת, ליקוי 3: רשומות פגומות נשארות
     tx.set(ref, upd, { merge: true });
     return n;
   });

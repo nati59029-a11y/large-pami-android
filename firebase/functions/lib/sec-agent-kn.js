@@ -8,6 +8,7 @@
 //   { v:1, items:[ { id:'kn<16hex>', t, tu (שימוש אחרון), text (עד 300 תווים),
 //                    kind:'app'|'issue'|'biz',              // שימוש באפליקציה / תקלה שנפתרה / ידע על העסק
 //                    tl:[כלים שהופעלו בתור המקור],            // קובע מי רשאי. 'queryData:<dataset>' = queryData על מקור ידוע; 'queryData' בלי מקור = מקור לא ידוע (נחשב כספי)
+//                    (תיקון בדיקה כוללת: גם סימונים פנימיים 'ctx:s3' / 'ctx:mem' / 'ctx:mr' / 'ctx:kn' – מקור שנכנס להנחיה בלי כלי; ראו ctxOk)
 //                    pay:bool, own:bool, br:bool,            // נשען על שכר / על נתונים "רק שלו" / על נתוני סניף
 //                    src:{ role:'mgr'|'emp', ch:'app'|'wa'|'mail', t, uid?, mid? },  // uid ו-mid – רק לנתי ולמחיקה לפי מקור; לא יוצאים מ-pick
 //                    st:'on'|'off', by?:'sa'|'mgr', et? (עריכה), h (טביעת הטקסט המנורמל – normH) } ],
@@ -247,6 +248,22 @@ const OWN_SRC = new Set([...SHIFT_SRC, ...TASK_SRC]); // לעובד – רק ש�
 const BR_SRC = new Set(['getOrders', 'getStock', 'queryData:orders', 'queryData:stockMoves', 'queryData']); // לעובד – רק הסניפים שלו (noBr / br ב-STAFF)
 const ownOf = (item) => item.own === true || item.tl.some((n) => OWN_SRC.has(n));
 const brOf = (item) => item.br === true || item.tl.some((n) => BR_SRC.has(n));
+// תיקון בדיקה כוללת, ליקוי 2: סימונים פנימיים ב-tl (לא שמות כלים) – מידע שנכנס להנחיה של התור בלי כלי (secretary.js, knCtx).
+//   ctx:s3 – סיכום סריקת החנות (למנהל בלבד, לפי סניפים) → רק מנהל בלי הגבלת סניפים;
+//   ctx:mem / ctx:mr – הזיכרון האישי / ההנחיות האישיות של המנהל → רק אותו מנהל (src.uid) – "ידע אישי נשאר אישי";
+//   ctx:kn – ידע עסקי נלמד שהוצג לשואל (ייתכן שכר / סניפים) → רק מנהל בלי הגבלת סניפים שהשכר מוצג לו. סימון אחר – לא מוכר, לא מוצג
+const CTX = 'ctx';
+const CTX_TL = Object.freeze(['ctx:s3', 'ctx:mem', 'ctx:mr', 'ctx:kn']);
+function ctxOk(ds, item, v) {
+  if (v.role !== 'mgr') return false;
+  if (ds === 's3') return !brLim(v);
+  if (ds === 'mem' || ds === 'mr') return !!(item.src && item.src.uid && item.src.uid === v.uid);
+  if (ds === 'kn') return !brLim(v) && v.pay === true;
+  return false;
+}
+// תיקון בדיקה כוללת, ליקוי 1: למאגר הכללי (כל העסקים) – רק מתור בלי כלים, או עם כלים בלי נתוני עסק בלבד (רשימה לבנה מפורשת). כל השאר – לא
+const GK_TL = Object.freeze(['getAppHelp', 'noFeature', 'refuseOffTopic']);
+const gkTlOk = (tl) => Array.isArray(tl) && tl.every((n) => GK_TL.includes(n));
 function viewerOk(v) {
   return !!v && typeof v === 'object' && (v.role === 'mgr' || (v.role === 'emp' && !!v.staff)) && Array.isArray(v.offered);
 }
@@ -259,6 +276,7 @@ function visibleTo(item, viewer, pool) {
   if (!Array.isArray(item.tl)) return false;
   for (const n of item.tl) {
     const [base, ds] = n.split(':');
+    if (base === CTX) { if (!ctxOk(ds, item, v)) return false; continue; } // תיקון בדיקה כוללת, ליקוי 2: מקור שנכנס להנחיה בלי כלי
     if (!v.offered.includes(base)) return false;
     if (base === 'queryData') {
       if (ds ? !dsOk(ds, v) : !(v.role === 'mgr' && !brLim(v) && v.pay === true)) return false; // בלי מקור ידוע – כאילו כספי / שכר
@@ -399,8 +417,29 @@ function applyOp(doc, pool, input, o) {
   }
   throw fail('bad-op');
 }
-// השדות שנכתבים (merge) – רק items ו-tomb; cur/lk/day/off – לא נוגעים
-const writeOf = (doc) => ({ v: 1, items: doc.items, tomb: doc.tomb });
+// תיקון בדיקה כוללת, ליקוי 3: הרשימה לכתיבה – מתוך הרשימה הגולמית שבמסד (raw), לא מהעותק המנורמל בלבד:
+//   רשומה פגומה (itemOf מחזיר null, או מזהה כפול) – נשארת כמו שהיא, באותו מקום; פריט תקין שלא השתנה – נשאר כמו שהוא (לא נכתב מחדש);
+//   פריט שהשתנה – הרשומה המקורית + השדות החדשים; פריט שהוסר מ-items (מחיקה / פינוי מקום) – יוצא; פריט חדש – בסוף.
+//   רשומות מעבר לחלון הקריאה של itemsOf (ITEMS_MAX*2) – נשארות כמו שהן
+function rawMerge(raw, items, pool) {
+  const P = POOLS.includes(pool) ? pool : 'kn';
+  const R = Array.isArray(raw) ? raw : [];
+  const by = new Map(items.map((i) => [i.id, i]));
+  const done = new Set(), out = [];
+  R.forEach((r, k) => {
+    const it = k < ITEMS_MAX[P] * 2 ? itemOf(r, P) : null;
+    if (!it) { out.push(r); return; } // פגומה / מחוץ לחלון – נשארת
+    if (done.has(it.id)) { if (by.has(it.id)) out.push(r); return; } // מזהה כפול: הפריט קיים – נשארת (itemsOf מתעלם ממנה); הפריט נמחק – יוצאת איתו (אחרת הייתה "חוזרת")
+    done.add(it.id);
+    const n = by.get(it.id);
+    if (!n) return; // הוסר
+    out.push(JSON.stringify(n) === JSON.stringify(it) ? r : Object.assign({}, r, n));
+  });
+  for (const i of items) if (!done.has(i.id)) out.push(i);
+  return out;
+}
+// השדות שנכתבים (merge) – רק items ו-tomb; cur/lk/day/off – לא נוגעים. raw – items כמו שנקרא מהמסד (לשימור רשומות פגומות)
+const writeOf = (doc, raw, pool) => ({ v: 1, items: rawMerge(raw, doc.items, pool), tomb: doc.tomb });
 // ops: list (קריאה בלבד) | edit | off | on | del | delBySrc. o = { now, names } (names – למסנן בעריכת פריט כללי)
 async function op(db, pool, input, o) {
   const P = POOLS.includes(pool) ? pool : null;
@@ -414,13 +453,13 @@ async function op(db, pool, input, o) {
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     const r = applyOp(docOf(s.exists ? s.data() : null, P), P, input, o);
-    if (r.doc) tx.set(ref, writeOf(r.doc), { merge: true });
+    if (r.doc) tx.set(ref, writeOf(r.doc, s.exists ? s.get('items') : null, P), { merge: true });
     return r.out;
   });
 }
 
 module.exports = {
   POOLS, KINDS, ITEMS_MAX, TEXT_MAX, TOMB_MAX, TL_MAX, NAMES_MAX, PICK_MAX, PROMPT_MAX, KN_TOK, PROMPT_HEAD, EMP_MARK, ID_RE,
-  normH, newId, whyNot, nameIdx, nameIn, itemsOf, docOf, build, addItem, tombAdd, visibleTo, pick, touch, promptOf, reserveKn,
+  CTX_TL, GK_TL, gkTlOk, rawMerge, normH, newId, whyNot, nameIdx, nameIn, itemsOf, docOf, build, addItem, tombAdd, visibleTo, pick, touch, promptOf, reserveKn,
   refOf, listOf, applyOp, writeOf, op,
 };

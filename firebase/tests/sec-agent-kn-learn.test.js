@@ -103,4 +103,58 @@ describe('למידה ברקע מול Firestore', () => {
     assert.equal((await get('sec_gk/main')).items.length, 0, 'נמחק – לא נלמד שוב');
     assert.equal((await get(`b/${B}/sec_kn/main`)).items.length, 1);
   });
+
+  // תיקון בדיקה כוללת, ליקוי 1: למאגר הכללי – רק מתור בלי כלים / עם כלים בלי נתוני עסק (KN.GK_TL), גם כשהמודל מסווג app/issue ו-gen:true
+  it('ליקוי 1: gen:true מתור עם getPayroll / getMonthSummary – לא נכנס ל-sec_gk (נשאר רק בעסקי, עם ה-tl)', async () => {
+    await seed([
+      [A, M1, OLD - 100, 'מה קרה לשכר?', 'השכר עלה.', { tl: ['getPayroll'] }],
+      [A, M1, OLD + 100, 'מה המצב החודש?', 'המחזור ירד.', { tl: ['getMonthSummary'] }],
+    ]);
+    const T2 = ['הרווח בסניף הצפוני נמוך מהממוצע', 'מחזור המכירות בעסק ירד בחודש האחרון'];
+    const ai = aiOf((i) => [{ kind: 'issue', text: T2[i] || 'x', gen: true, n: 1 }]);
+    const r = await run(A, ai);
+    assert.ok(ai.log.length >= 1, JSON.stringify(r));
+    const k = KN.docOf(await get(`b/${A}/sec_kn/main`), 'kn');
+    assert.ok(k.items.length >= 1, 'נשמר בעסקי');
+    for (const i of k.items) assert.ok(i.tl.includes('getPayroll') || i.tl.includes('getMonthSummary'), JSON.stringify(i.tl));
+    const g = await get('sec_gk/main');
+    assert.ok(!g || !(g.items || []).length, 'לא בכללי: ' + JSON.stringify(g));
+    assert.equal(KN.gkTlOk([]), true); assert.equal(KN.gkTlOk(['getAppHelp']), true);
+    assert.equal(KN.gkTlOk(['getAppHelp', 'getOrders']), false); assert.equal(KN.gkTlOk(['ctx:s3']), false);
+  });
+  // תיקון בדיקה כוללת, ליקוי 2: תור שנענה מסיכום הסריקה / מהזיכרון האישי / מההנחיות האישיות (בלי כלי) – מסומן ב-tl (ctx:*), מוגבל ולא בכללי
+  it('ליקוי 2: תור עם ctx:s3 / ctx:mem – לא בכללי; s3 – רק מנהל בלי הגבלת סניפים; mem – רק אותו מנהל; לעובד – לעולם לא', async () => {
+    await seed([
+      [A, M1, OLD - 100, 'מה מצב המדפים?', 'המדף השלישי ריק.', { tl: ['ctx:s3'] }],
+      [A, M1, OLD + 2000, 'מה אני מעדיף?', 'אתה מעדיף דוח קצר.', { tl: ['ctx:mem'] }],
+    ]);
+    await prep((d) => d.doc(`b/${A}/sec_kn/main`).set({ v: 1, items: [null, 'פגום'], tomb: [] })); // רשומות פגומות קיימות – ליקוי 3 (כתיבת הלמידה)
+    const T2 = ['המדף השלישי בחנות מתרוקן מהר', 'דוח קצר עדיף על דוח ארוך'];
+    const ai = aiOf((i) => [{ kind: 'app', text: T2[i] || 'x', gen: true, n: 1 }]);
+    await run(A, ai);
+    const raw = (await get(`b/${A}/sec_kn/main`)).items;
+    assert.deepEqual(raw.slice(0, 2), [null, 'פגום'], 'ליקוי 3: הלמידה לא מוחקת רשומות פגומות');
+    const k = KN.docOf({ items: raw }, 'kn');
+    const s3 = k.items.find((i) => i.tl.includes('ctx:s3'));
+    assert.ok(s3, JSON.stringify(k.items));
+    const g = await get('sec_gk/main');
+    assert.ok(!g || !(g.items || []).length, 'לא בכללי');
+    const emp = { uid: E1, role: 'emp', ch: 'app', offered: ['getAppHelp'], staff: { brs: null, ds: [], shf: false } };
+    const mgr = (o) => Object.assign({ uid: M1, role: 'mgr', pay: true, ch: 'app', offered: ['getAppHelp'] }, o || {});
+    assert.equal(KN.visibleTo(s3, mgr(), 'kn'), true);
+    assert.equal(KN.visibleTo(s3, mgr({ uid: 'other' }), 'kn'), true, 's3 – מנהל אחר בלי הגבלת סניפים');
+    assert.equal(KN.visibleTo(s3, mgr({ brLimited: true }), 'kn'), false, 's3 – לא למנהל עם הגבלת סניפים');
+    assert.equal(KN.visibleTo(s3, emp, 'kn'), false, 's3 – לא לעובד');
+    const mem = k.items.find((i) => i.tl.includes('ctx:mem'));
+    if (mem) { // הסמן – תור שני (אם נכנס לאותה ריצה)
+      assert.equal(KN.visibleTo(mem, mgr(), 'kn'), true);
+      assert.equal(KN.visibleTo(mem, mgr({ uid: 'other' }), 'kn'), false, 'mem – רק אותו מנהל');
+      assert.equal(KN.visibleTo(mem, emp, 'kn'), false);
+    }
+    const fake = (tl) => Object.assign({}, s3, { tl, src: Object.assign({}, s3.src) });
+    assert.equal(KN.visibleTo(fake(['ctx:mem']), mgr({ uid: 'other' }), 'kn'), false);
+    assert.equal(KN.visibleTo(fake(['ctx:mr']), mgr(), 'kn'), true);
+    assert.equal(KN.visibleTo(fake(['ctx:kn']), mgr({ pay: false }), 'kn'), false, 'kn – רק מנהל שהשכר מוצג לו');
+    assert.equal(KN.visibleTo(fake(['ctx:zz']), mgr(), 'kn'), false, 'סימון לא מוכר – לא מוצג');
+  });
 });

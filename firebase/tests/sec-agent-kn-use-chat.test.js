@@ -262,3 +262,25 @@ describe('סבב 1, ליקוי 2: השמירה מראש מכסה את הבלוק
     }
   });
 });
+
+// תיקון בדיקה כוללת, ליקוי 2: מקור שנכנס להנחיה בלי כלי – מסומן ב-tl של התשובה השמורה (ctx:*), כדי שהלמידה תגביל אותו
+describe('ליקוי 2: סימון ctx ב-tl של התשובה', () => {
+  const lastA = async (uid) => { let v = null; await prep(async (d) => { const s = await d.collection(`b/${A}/sec_chat/${uid}/m`).where('role', '==', 'a').get(); v = s.docs.map((x) => x.data()).sort((a, b) => b.t - a.t)[0]; }); return v; };
+  it('ידע עסקי בהנחיה → ctx:kn; זיכרון אישי בהנחיה → ctx:mem; בלי שניהם – אין סימון', async () => {
+    await seed({ kn: true });
+    await put(`b/${A}/sec_mem/${M1}`, { items: [{ id: 'mm0000000000000001', t: 1, text: 'מעדיף תשובות קצרות', k: 'pref' }], v: 1 });
+    let r = await chat(M1, Q);
+    assert.ok(!r.err, JSON.stringify(r));
+    let a = await lastA(M1);
+    assert.ok(Array.isArray(a.tl), JSON.stringify(a));
+    assert.ok(a.tl.includes('ctx:kn'), 'ctx:kn: ' + JSON.stringify(a.tl));
+    assert.ok(a.tl.includes('ctx:mem'), 'ctx:mem: ' + JSON.stringify(a.tl));
+    assert.ok(a.tl.length <= 20);
+    // בלי ידע עסקי (רק כללי) ובלי זיכרון – אין סימון
+    await seed({ kn: true, items: false });
+    r = await chat(M1, Q);
+    assert.ok(!r.err, JSON.stringify(r));
+    a = await lastA(M1);
+    assert.deepEqual((a.tl || []).filter((n) => n.startsWith('ctx:')), [], JSON.stringify(a.tl));
+  });
+});

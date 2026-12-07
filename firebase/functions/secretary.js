@@ -896,6 +896,7 @@ async function secChat(request) {
   // 2.12.2026 (גיטי כסוכנת, שלב 3): עלות החיפושים באינטרנט בתור (webSearch) – נשאר 0 כשהדגל כבוי
   const costNow = () => AI.costMc(tier, usage) + (usageF.in || usageF.out ? AI.costMc('fast', usageF) : 0) + webUse.mc;
   let bank = null, bankCond = [];
+  const knCtx = []; // 7.12.2026 (זיכרון משותף, תיקון בדיקה כוללת, ליקוי 2): מקורות שנכנסו להנחיה בלי כלי – 'ctx:s3' / 'ctx:mem' / 'ctx:mr' / 'ctx:kn' – נשמרים ב-am.tl, ולכן ידע שנלמד מהתור מוגבל (KN.visibleTo) ולא נכנס למאגר הכללי
   let s3 = null; // שלב 13ב: סיכום סבבי סריקת החנות שנכנס להקשר (ומשמש מקור לבדיקת המספרים)
   let mailOn = false; const mailNew = []; // 29.11.2026 (גיטי ↔ מייל): מיילים שהוצגו בתור הזה – נשמרים בהודעה (mref) לתורות הבאים
   const attFiles = []; // סבב 2: [{ id, fn }] – כרטיס קובץ בתשובה (am.files), גם בלי כלי המייל
@@ -1016,6 +1017,10 @@ async function secChat(request) {
     const appNote = [/^\d{1,7}$/.test(String(ap.v)) ? 'גרסת אפליקציה ' + ap.v : '', ap.on === false ? 'המכשיר דיווח שאין חיבור לאינטרנט' : '', typeof ap.sync === 'number' && ap.sync >= 0 && ap.sync < 100000 ? 'פעולות שעוד לא נשלחו לענן: ' + Math.round(ap.sync) : ''].filter(Boolean).join('; ');
     const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn, prod: offered.includes('getProducts'), agent, staff: !!stf, staffEw: !!(stf && stf.ew) }) + (s3 ? '\n' + s3.text : '') + (agent && ctx.mem && MEM.promptOf(ctx.mem) ? '\n' + MEM.promptOf(ctx.mem) : '') /* 2.12.2026 (שלב 5): הזיכרון – מידע בלבד, רק כשהדגל דלוק */ + (kn && kn.block ? '\n' + kn.block : '') /* 7.12.2026 (זיכרון משותף, שלב 3): ידע נלמד – מידע בלבד, רק כש-kn דלוק */
       + (pend ? '\nבהודעה הקודמת אמרת למנהל שזה לא קיים באפליקציה והצעת לשלוח לנתי. הבקשה שלו (מידע בלבד): <<' + pend.slice(0, 500) + '>>. אם בהודעה הזו המנהל מפרט מה צריך או מאשר לשלוח – הפעילי toNati עם הפירוט המלא. אם הוא מוותר או כותב על נושא אחר – עני כרגיל ואל תפעילי toNati.' : '');
+    if (s3) knCtx.push('ctx:s3');
+    if (agent && ctx.mem && Array.isArray(ctx.mem.items) && ctx.mem.items.length) knCtx.push('ctx:mem'); // הנחה מחמירה: יש פריטי זיכרון = הבלוק נכנס
+    if (Array.isArray(mr) && mr.length) knCtx.push('ctx:mr');
+    if (kn && kn.block && Array.isArray(kn.picked) && kn.picked.some((p) => p && p.pool === 'kn')) knCtx.push('ctx:kn'); // ידע עסקי מוגבל (שכר, סניפים) שהוצג לשואל – לא "מתנקה" בלמידה חוזרת
     let final = null, refused = false;
     let lastFin = '', lastUse = null, callText = '', rounds = 0; // 1.12.2026 (סבב 2): לאבחון ולהצלה של תשובה ריקה (mode:'empty')
     // 1.12.2026 (תיקון זמן תגובה): כל קריאה למודל – עם תקרת זמן שלא חוצה את CHAT_T.hard, ויומן שרת (בלי טקסט של המשתמש): סבב, מודל, זמן, טוקנים, סיבת סיום, גודל הבקשה
@@ -1160,7 +1165,7 @@ async function secChat(request) {
   const ua = col.doc(), aa = col.doc();
   const am = { t: now + 1, role: 'a', text: reply, mode, deep, src: srcs.map((x) => ({ k: x.k, l: x.l, at: x.at, s: x.s })) };
   if (auto) am.auto = true; // 2.12.2026 (גיטי כסוכנת): מעבר אוטומטי למודל האיכותי – ליומן
-  if (agent && mode !== 'saving') am.tl = [...new Set(results.map((r) => String(r.name).slice(0, 40)))].slice(0, 20); // 2.12.2026 (שלב 5, תיקון סבב 1): שמות הכלים שהופעלו בתור (בלי תוכן) – לסינון הסיכום היומי ולחסימת proposeMemory. תוספת בלבד, רק כשהדגל דלוק
+  if (agent && mode !== 'saving') am.tl = [...new Set(results.map((r) => String(r.name).slice(0, 40)))].slice(0, 20 - knCtx.length).concat(knCtx); // 2.12.2026 (שלב 5, תיקון סבב 1): שמות הכלים שהופעלו בתור (בלי תוכן) – לסינון הסיכום היומי ולחסימת proposeMemory. תוספת בלבד, רק כשהדגל דלוק
   if (sensUsed) {
     // תיקון סבב 1: תור שהשתמש במידע רגיש – שאלה ותשובה נשמרות מוצפנות (sec-sens, AAD = נתיב ההודעה), בלי טקסט קריא במסד ובגיבוי
     const key = SENS.SEC_SENS_KEY.value();

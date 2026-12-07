@@ -38,7 +38,7 @@ async function seed(o) {
     b.set(d.doc('users/' + E1), { bizId: A, role: 'worker', active: true, bizStatus: 'active', email: E1 + '@x.invalid', createdAt: 1 });
     if (opt.cfg !== false) b.set(d.doc(`b/${A}/sec_cfg/main`), { mode: 'all', mainUid: '', emp: false, pay: {}, mgr: {}, agentUids: [M1] });
     b.set(d.doc(`b/${A}/sec_kn/main`), { v: 1, items: [item(ID1, T_BIZ), item(ID2, 'דוח השכר נבדק בסוף החודש', { kind: 'biz', tl: ['getPayroll'], pay: true }), null, 7], tomb: [], cur: { [M1]: 9 } });
-    b.set(d.doc('sec_gk/main'), { v: 1, items: [{ id: IG, t: 5, tu: 5, text: T_GK, kind: 'app', st: 'on', src: { biz: A, t: 5 }, h: 'a'.repeat(16) }], tomb: [] });
+    b.set(d.doc('sec_gk/main'), { v: 1, items: [{ id: IG, t: 5, tu: 5, text: T_GK, kind: 'app', st: 'on', src: { biz: A, t: 5 }, h: 'a'.repeat(16) }, 'x'], tomb: [] });
     await b.commit();
   });
 }
@@ -87,14 +87,21 @@ describe('secAdminKn – הרשאות (מנהל־על בלבד, החלטה 6)', 
 
 describe('secAdminKn – פעולות', () => {
   it('מחיקה מסירה את הפריט ומוסיפה את הטביעה ל-tomb; ביטול והחזרה; רשומות פגומות ו-cur נשארים', async () => {
+    // תיקון בדיקה כוללת, ליקוי 3: הרשומות הפגומות (null, 7) נשארות אחרי כל פעולה, במקומן
+    const bad = async (p) => { const L = (await get(p)).items; assert.ok(L.includes(null) && L.includes(7), 'רשומות פגומות נשארו: ' + JSON.stringify(L)); return L; };
     let r = await call(SUPER, { bizId: A, op: 'off', pool: 'kn', id: ID1 });
     assert.equal(r.st, 'off');
-    assert.equal((await get(`b/${A}/sec_kn/main`)).items.find((i) => i && i.id === ID1).st, 'off');
+    assert.equal((await bad(`b/${A}/sec_kn/main`)).find((i) => i && i.id === ID1).st, 'off');
     r = await call(SUPER, { bizId: A, op: 'on', pool: 'kn', id: ID1 });
     assert.equal(r.st, 'on');
+    await bad(`b/${A}/sec_kn/main`);
+    r = await call(SUPER, { bizId: A, op: 'edit', pool: 'kn', id: ID1, text: 'הזמנה חדשה נרשמת במסך ההזמנות בכפתור פלוס' });
+    assert.ok(r.edited, JSON.stringify(r));
+    assert.equal((await bad(`b/${A}/sec_kn/main`)).length, 4, 'עריכה – אותו מספר רשומות');
     r = await call(SUPER, { bizId: A, op: 'del', pool: 'kn', id: ID1 });
     assert.ok(r.deleted, JSON.stringify(r));
     const d = await get(`b/${A}/sec_kn/main`);
+    assert.deepEqual(d.items.slice(1), [null, 7], 'מחיקה – רק הפריט שנמחק יצא; null ו-7 במקומם');
     assert.ok(!d.items.some((i) => i && i.id === ID1));
     assert.ok(d.tomb.includes(ID1.slice(2)), 'הטביעה ב-tomb');
     assert.deepEqual(d.cur, { [M1]: 9 });
@@ -104,6 +111,7 @@ describe('secAdminKn – פעולות', () => {
     r = await call(SUPER, { bizId: B, op: 'del', pool: 'gk', id: IG });
     assert.ok(r.deleted);
     assert.ok((await get('sec_gk/main')).tomb.includes('a'.repeat(16)));
+    assert.deepEqual((await get('sec_gk/main')).items, ['x'], 'גם בכללי – הרשומה הפגומה נשארת');
     assert.equal((await call(SUPER, { bizId: A, op: 'off', pool: 'kn', id: 'kn' + 'f'.repeat(16) })).err, 'not-found');
   });
 
@@ -155,11 +163,40 @@ describe('secAdminKn – פעולות', () => {
     let r = await call(SUPER, { bizId: B, op: 'stop', off: true });
     assert.equal(r.off, true);
     let g = await get('sec_gk/main');
-    assert.equal(g.off, true); assert.equal(g.items.length, 1);
+    assert.equal(g.off, true); assert.equal(g.items.length, 2);
     assert.equal((await call(SUPER, { bizId: A, op: 'list' })).gk.off, true);
     r = await call(SUPER, { bizId: B, op: 'stop', off: false });
     g = await get('sec_gk/main'); assert.equal(g.off, false);
     assert.equal((await call(SUPER, { bizId: A, op: 'zap' })).reason, 'bad-op');
     assert.equal((await call(SUPER, { bizId: A, op: 'del', pool: 'xx', id: ID1 })).reason, 'bad-pool');
+  });
+});
+
+// תיקון בדיקה כוללת, ליקוי 4: מחיקת היסטוריה (secHistory, 93) מוחקת גם את הידע העסקי שנלמד מהשיחות של אותו מנהל (delBySrc → tomb). sec_gk לא נוגע
+describe('secHistory – מחיקת היסטוריה מוחקת גם את הידע שנלמד ממנה', () => {
+  it('פריטי sec_kn של המנהל יוצאים (טביעה ב-tomb); של משתמש אחר, רשומות פגומות ו-sec_gk – נשארים; נרשם ב-sec_log', async () => {
+    const SH = require('../functions/secretary-remind.js');
+    const ID3 = 'kn' + '3'.repeat(16);
+    await prep(async (d) => {
+      await d.doc(`b/${A}/sec_cfg/main`).update({ [`mgr.${M1}`]: { cv: SEC._core.CONSENT_VER, ca: 1 } });
+      await d.doc(`b/${A}/sec_chat/${M1}/m/a1`).set({ t: 10, role: 'u', text: 'שאלה' });
+      const k = (await d.doc(`b/${A}/sec_kn/main`).get()).data();
+      k.items.push(item(ID3, 'משימה חדשה נפתחת במסך המשימות', { src: { role: 'emp', ch: 'app', t: 6, uid: E1, mid: 'q3' } }));
+      await d.doc(`b/${A}/sec_kn/main`).set(k);
+    });
+    const run = async (data) => { try { return await SH.secHistory.run(req(M1, data)); } catch (e) { return { err: e.code, reason: e.details && e.details.reason }; } };
+    const a = await run({ op: 'ask' });
+    assert.ok(a.token, JSON.stringify(a));
+    const r = await run({ op: 'del', token: a.token, sure: true });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.deleted.chat, 1);
+    const d = await get(`b/${A}/sec_kn/main`);
+    assert.deepEqual(d.items.filter((i) => i && typeof i === 'object').map((i) => i.id), [ID3], 'רק הפריט של משתמש אחר נשאר');
+    assert.ok(d.items.includes(null) && d.items.includes(7), 'רשומות פגומות נשארו');
+    assert.ok(d.tomb.includes(ID1.slice(2)) && d.tomb.includes(ID2.slice(2)), 'מחיקה רכה – הטביעות ב-tomb (לא נלמד שוב)');
+    assert.deepEqual(d.cur, { [M1]: 9 }, 'הסמן לא זז – אין למידה רטרואקטיבית');
+    assert.equal((await get('sec_gk/main')).items[0].id, IG, 'המאגר הכללי לא נוגע');
+    let lg = []; await prep(async (x) => { lg = (await x.collection(`b/${A}/sec_log`).get()).docs.map((s) => s.data()); });
+    assert.ok(lg.some((l) => l.act === 'histDel' && /kn=2/.test(l.note)), JSON.stringify(lg.map((l) => l.note)));
   });
 });

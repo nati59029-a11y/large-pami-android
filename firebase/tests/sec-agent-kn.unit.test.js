@@ -242,7 +242,12 @@ describe('בדיקה סטטית: אין AI ואין רשת במודול; אין 
     assert.match(code, /require\('\.\/sec-ai'\)\.costMc\(/);
   });
   it('שלב 1 לא מחובר: אין שימוש במודול בקוד השרת, והאוספים שרת בלבד (אין כלל בחוקים)', () => {
-    for (const f of ['secretary-remind.js', 'index.js']) assert.doesNotMatch(fs.readFileSync(path.join(FN, f), 'utf8'), /require\([^)]*sec-agent-kn(?!-learn)/, f); // שלב 2: secretary-remind.js מחבר רק את sec-agent-kn-learn
+    // שלב 2: secretary-remind.js מחבר את sec-agent-kn-learn; תיקון בדיקה כוללת, ליקוי 4: וגם delBySrc אחד בלבד (secHistory – מחיקת היסטוריה)
+    const RMS = fs.readFileSync(path.join(FN, 'secretary-remind.js'), 'utf8');
+    const direct = RMS.split('\n').filter((l) => /require\([^)]*sec-agent-kn(?!-learn)/.test(l));
+    assert.equal(direct.length, 1, 'secretary-remind.js');
+    assert.match(direct[0], /require\('\.\/lib\/sec-agent-kn'\)\.op\(db, 'kn', \{ op: 'delBySrc', uid: who\.uid \}/);
+    assert.doesNotMatch(fs.readFileSync(path.join(FN, 'index.js'), 'utf8'), /require\([^)]*sec-agent-kn(?!-learn)/, 'index.js');
     // שלב 3 (7.12.2026): secretary.js ו-sec-agent-ext.js מחוברים רק דרך שכבת השליפה (sec-agent-kn-use), לא ישירות למודול
     for (const f of ['secretary.js', 'lib/sec-agent-ext.js']) assert.doesNotMatch(fs.readFileSync(path.join(FN, f), 'utf8'), /require\([^)]*sec-agent-kn(?!-use)/, f);
     const rules = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
