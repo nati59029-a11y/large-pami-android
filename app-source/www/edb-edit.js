@@ -39,12 +39,20 @@ function draw(g,W,H,o){const d=o.d,I=o.img,wp=o.wMm*o.ppm,hp=o.hMm*o.ppm,SRC=d.k
  else if(o.shape==='c'){g.globalCompositeOperation='destination-in';shapePath(g,'c',o.ox,o.oy,wp,hp,(o.bl||0)*o.ppm);g.fill();g.globalCompositeOperation='destination-over';g.fillStyle='#fff';g.fillRect(0,0,W,H);g.globalCompositeOperation='source-over'}
  g.restore()}
 function tStyle(g,t,px){g.font=`${t.b?700:400} ${px}px "${t.f||'Rubik'}"${FB}`;g.lineJoin='round';g.textBaseline='middle';g.textAlign='center'}
-function paint(g,t,s,x,y,px){g.save();if(t.sh){g.shadowColor='rgba(0,0,0,.55)';g.shadowBlur=px*0.15;g.shadowOffsetX=g.shadowOffsetY=px*0.05}
- if(+t.ow>0){g.lineWidth=px*0.04*t.ow;g.strokeStyle=t.ol||'#000';g.strokeText(s,x,y);g.shadowColor='transparent'}g.fillStyle=t.col||'#fff';g.fillText(s,x,y);g.restore()}
+// m: 0 – מסגרת ומילוי (כמו קודם), 1 – רק מסגרת (עם הצל), 2 – רק מילוי. col – צבע המילוי (חלק מהטקסט)
+function paint(g,t,s,x,y,px,m,col){g.save();const sh=()=>{if(t.sh){g.shadowColor='rgba(0,0,0,.55)';g.shadowBlur=px*0.15;g.shadowOffsetX=g.shadowOffsetY=px*0.05}};
+ if(m!==2)sh();if(m!==2&&+t.ow>0){g.lineWidth=px*0.04*t.ow;g.strokeStyle=t.ol||'#000';g.strokeText(s,x,y);g.shadowColor='transparent'}
+ if(m!==1){if(m===2&&!(+t.ow>0))sh();g.fillStyle=col||t.col||'#fff';g.fillText(s,x,y)}g.restore()}
+// 7.12.2026: הטקסט מחולק לקטעים לפי הצבע (t.rs), בסדר הכתיבה. עברית – מימין לשמאל; בלי עברית – משמאל לימין
+function runs(t){const s=String(t.s||''),cs=[...Array(s.length)].map(()=>'');(t.rs||[]).forEach(r=>{for(let i=Math.max(0,r.a);i<Math.min(s.length,r.b);i++)cs[i]=r.c});
+ const o=[];for(let i=0;i<s.length;i++){const l=o[o.length-1];if(l&&l.c===cs[i])l.s+=s[i];else o.push({s:s[i],c:cs[i]})}return o}
+function paintRuns(g,t,cx,y,px){const R=runs(t),he=/[\u0590-\u05ff]/.test(String(t.s||'')),ws=R.map(r=>g.measureText(r.s).width),tot=ws.reduce((a,b)=>a+b,0);
+ g.textAlign=he?'right':'left';g.direction=he?'rtl':'ltr';for(const m of [1,2]){let x=he?cx+tot/2:cx-tot/2;R.forEach((r,i)=>{paint(g,t,r.s,x,y,px,m,r.c||t.col);x+=he?-ws[i]:ws[i]})}}
 function text(g,t,o,wp,hp){if(!t||!String(t.s||'').trim())return;const px=(+t.sz||10)*o.ppm;tStyle(g,t,px);
  if(t.arc&&o.shape==='c'){const cx=o.ox+wp/2,cy=o.oy+hp/2,R=wp/2-o.ppm*1.5-px*0.55;if(R<=px*0.5)return;g.direction='ltr';
   const ch=C.visual(t.s),ws=ch.map(c=>g.measureText(c).width),tot=ws.reduce((a,b)=>a+b,0)/R,top=t.arc!=='bot';let acc=0;
   ch.forEach((c,i)=>{const m=(acc+ws[i]/2)/R;acc+=ws[i];const a=top?-Math.PI/2-tot/2+m:Math.PI/2+tot/2-m;g.save();g.translate(cx+R*Math.cos(a),cy+R*Math.sin(a));g.rotate(top?a+Math.PI/2:a-Math.PI/2);paint(g,t,c,0,0,px);g.restore()});return}
+ if(t.rs&&t.rs.length)return paintRuns(g,t,o.ox+t.x*wp,o.oy+t.y*hp,px);
  g.direction='rtl';paint(g,t,String(t.s),o.ox+t.x*wp,o.oy+t.y*hp,px)}
 function quality(d){const L=P().szD?P().szD(d):P().lay(),I=P().imgOfD(d); // 30.11: בטיוטה משולבת – המידה של המשבצות של העיצוב הזה
 if(!I||!d)return null;const v=C.dpi(I.w,I.h,L.w,L.h,Math.max(1,+d.z||1),d.rot);return Object.assign({d:v},C.grade(v))}
@@ -55,7 +63,8 @@ const rng=(k,t,min,max,st,v)=>`<label class="f"><span>${t}: <b data-edb-v="${k}"
 function html(s){const d=D(),L=P().lay(),sel=s.sel,t=d.tx[sel];
  let h=`<div style="display:flex;justify-content:center"><canvas id="edbCv" style="width:100%;max-width:340px;touch-action:none;border-radius:10px;background:#111;display:block"></canvas></div>
 <div style="text-align:center;margin:8px 0" id="edbQ"></div>
-<p class="note" style="text-align:center;margin:0 0 6px">גוררים עם אצבע, מגדילים בשתי אצבעות. ${L.n>1&&!(S().selS>=0)?'התמונה תחזור על כל '+L.n+' החלקים.':''}</p>
+${t?`<div class="edR" id="edbTQ" style="margin:0 0 6px;align-items:center;flex-wrap:wrap"><b style="flex:none">שורה ${sel+1}:</b><button class="btn g s" data-a="edbCol" data-v="col"><span style="display:inline-block;width:16px;height:16px;border-radius:4px;border:1px solid #888;vertical-align:middle;background:${esc(t.col)}"></span> צבע</button><button class="btn g s" data-a="edbTSz" data-v="-1" aria-label="הקטנת השורה">A−</button><button class="btn g s" data-a="edbTSz" data-v="1" aria-label="הגדלת השורה">A+</button><button class="btn g s" data-a="edbTEd">✎ עריכה</button></div>`:''}
+<p class="note" style="text-align:center;margin:0 0 6px">גוררים עם אצבע, מגדילים בשתי אצבעות. ${d.tx.length?'על כיתוב: לחיצה – בחירה ועריכה, גרירה – הזזה, שתי אצבעות (הראשונה על הכיתוב) – הגדלה והקטנה של השורה. ':''}${L.n>1&&!(S().selS>=0)?'התמונה תחזור על כל '+L.n+' החלקים.':''}</p>
 <div class="card"><div class="edR"><button class="btn g s" data-a="edbRot" data-v="-90">⟲ 90°</button><button class="btn g s" data-a="edbRot" data-v="90">⟳ 90°</button><button class="btn g s" data-a="edbFl">היפוך</button></div>
 ${rng('rot','סיבוב',-180,180,1,d.rot)}${rng('z','זום',1,6,0.01,Math.max(1,+d.z||1).toFixed(2))}
 <div class="edR"><button class="btn g s" data-a="edbFit" data-v="cover">מילוי</button><button class="btn g s" data-a="edbFit" data-v="reset">איפוס</button></div></div>
@@ -64,13 +73,15 @@ ${rng('br','בהירות',-100,100,1,d.br)}${rng('ct','ניגודיות',-100,10
 <div class="card"><b>הסרת רקע לפי צבע</b><p class="note" style="margin:4px 0 8px">לוחצים על צבע בתמונה, וצבעים דומים הופכים לשקופים (בהדפסה: בלי דיו, כלומר לבן).</p>
 <div class="edR"><button class="btn ${E.pick?'':'g '}s" data-a="edbPick">${E.pick?'לחצו על הצבע בתמונה…':'🎯 בחירת צבע בתמונה'}</button>${d.kc?`<span style="flex:none;width:36px;height:36px;border-radius:8px;border:2px solid var(--line);background:${esc(d.kc)}" aria-label="הצבע שנבחר"></span><button class="btn g s" data-a="edbKcOff">ביטול ההסרה</button>`:''}</div>
 ${d.kc?rng('kt','רגישות (כמה צבעים דומים יוסרו)',1,80,1,d.kt||25):''}</div>
-<div class="card"><div class="edR"><b>כיתוב</b><button class="btn g s" data-a="edbTAdd" style="flex:none">+ הוספת כיתוב</button></div>
+<div class="card"><div class="edR"><b>כיתוב</b><button class="btn g s" data-a="edbTAdd" style="flex:none">+ שורה חדשה</button></div>
 ${d.tx.length?`<div class="edR" style="flex-wrap:wrap;margin-top:8px">${d.tx.map((x,i)=>`<button class="btn s ${i===sel?'':'g'}" data-a="edbTSel" data-v="${i}" style="flex:none;max-width:48%;overflow:hidden">${esc(String(x.s||'').slice(0,14)||'(ריק)')}</button>`).join('')}</div>`:''}`;
- if(t)h+=`<label class="f"><span>הטקסט</span><input data-i="edbT" data-k="s" value="${esc(t.s)}" maxlength="60" dir="rtl"></label>
+ if(t)h+=`<label class="f"><span>הטקסט</span><input id="edbTIn" data-i="edbT" data-k="s" value="${esc(t.s)}" maxlength="60" dir="rtl" enterkeyhint="enter"></label>
+<small class="note" style="display:block;margin:-4px 0 6px">Enter – שורה חדשה (כל שורה זזה בנפרד). לצבוע חלק מהטקסט: מסמנים אותו כאן ולוחצים "צבע".</small>
 <div class="edR"><label class="f"><span>גופן</span><select data-c="edbTC" data-k="f">${FONTS.map(([v,n])=>`<option value="${esc(v)}"${t.f===v?' selected':''}>${n}</option>`).join('')}</select></label>
 <label class="f"><span>עובי</span><select data-c="edbTC" data-k="b"><option value="1"${t.b?' selected':''}>מודגש</option><option value=""${t.b?'':' selected'}>רגיל</option></select></label></div>
 ${rng('t:sz','גודל (מ"מ)',3,60,0.5,t.sz)}
-<div class="edR"><label class="f"><span>צבע</span><input type="color" data-i="edbT" data-k="col" value="${esc(t.col)}"></label><label class="f"><span>צבע מסגרת</span><input type="color" data-i="edbT" data-k="ol" value="${esc(t.ol)}"></label></div>
+<div class="edR"><label class="f"><span>צבע</span><button type="button" data-a="edbCol" data-v="col" aria-label="בחירת צבע הטקסט" style="width:100%;min-height:44px;border-radius:10px;border:2px solid var(--line);background:${esc(t.col)}"></button></label><label class="f"><span>צבע מסגרת</span><button type="button" data-a="edbCol" data-v="ol" aria-label="בחירת צבע המסגרת" style="width:100%;min-height:44px;border-radius:10px;border:2px solid var(--line);background:${esc(t.ol)}"></button></label></div>
+${t.rs&&t.rs.length?'<button class="btn g s w" data-a="edbRsOff" style="margin-bottom:6px">ביטול הצבעים של החלקים (צבע אחד לכל השורה)</button>':''}
 ${rng('t:ow','עובי מסגרת',0,10,0.5,t.ow)}
 <div class="edR"><label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" data-c="edbTC" data-k="sh"${t.sh?' checked':''} style="width:24px;height:24px"> צל</label>
 ${L.shape==='c'?`<label class="f"><span>צורה</span><select data-c="edbTC" data-k="arc"><option value="">ישר (גוררים)</option><option value="top"${t.arc==='top'?' selected':''}>קשת עליונה</option><option value="bot"${t.arc==='bot'?' selected':''}>קשת תחתונה</option></select></label>`:''}</div>
@@ -98,18 +109,23 @@ function sample(p){const d=D(),I=P().imgOfD(d),L=P().lay();if(!I||!I.p||!I.p.wid
  const v=pc.getContext('2d').getImageData(x0,y0,w,h).data;let r=0,g=0,bl=0,n=0;for(let i=0;i<v.length;i+=4){r+=v[i];g+=v[i+1];bl+=v[i+2];n++}if(!n)return null;const h2=c=>('0'+Math.round(c/n).toString(16)).slice(-2);return '#'+h2(r)+h2(g)+h2(bl)}
 function pd(e){if(!E.cv)return;
  if(E.pick){E.pick=false;const c=sample(cp(e)),d=D();if(c){d.kc=c;d.kt=+d.kt||25;toast('הצבע נבחר – אפשר לשנות רגישות')}else toast('לחצו על נקודה בתוך התמונה');P().redraw();return}try{E.cv.setPointerCapture(e.pointerId)}catch(x){}E.ptr.set(e.pointerId,cp(e));
- if(E.ptr.size===1){const p=cp(e),i=hit(p);E.drag={p,t:i};if(i>=0&&S().sel!==i){S().sel=i;P().redraw()}}
- else if(E.ptr.size===2){const [a,b]=[...E.ptr.values()];E.pin={d0:Math.hypot(a.x-b.x,a.y-b.y)||1,z0:Math.max(1,+D().z||1)};E.drag=null}}
+ if(E.ptr.size===1){const p=cp(e),i=hit(p);E.drag={p,t:i};if(i>=0&&S().sel!==i){S().sel=i;E.sr=null;E.re=1}}
+ else if(E.ptr.size===2){const [a,b]=[...E.ptr.values()],ti=E.drag&&E.drag.t>=0&&D().tx[E.drag.t]?E.drag.t:-1;E.pin={d0:Math.hypot(a.x-b.x,a.y-b.y)||1,z0:Math.max(1,+D().z||1),t:ti,s0:ti>=0?+D().tx[ti].sz||10:0};E.drag=null}}
 function pm(e){if(!E.cv||!E.ptr.has(e.pointerId))return;const p=cp(e);E.ptr.set(e.pointerId,p);const d=D(),L=P().lay(),wp=L.w*E.ppm,hp=L.h*E.ppm;
+ if(E.pin&&E.ptr.size>=2&&E.pin.t>=0){const [a,b]=[...E.ptr.values()],t=d.tx[E.pin.t];if(t){t.sz=Math.round(Math.min(60,Math.max(3,E.pin.s0*Math.hypot(a.x-b.x,a.y-b.y)/E.pin.d0))*2)/2;szSync(t)}soon();return}
  if(E.pin&&E.ptr.size>=2){const [a,b]=[...E.ptr.values()];d.z=Math.min(6,Math.max(1,E.pin.z0*Math.hypot(a.x-b.x,a.y-b.y)/E.pin.d0));sync();soon();return}
  if(!E.drag)return;const dx=p.x-E.drag.p.x,dy=p.y-E.drag.p.y;E.drag.p=p;
  if(E.drag.t>=0){const t=d.tx[E.drag.t];if(t){t.x=Math.min(1.1,Math.max(-0.1,t.x+dx/wp));t.y=Math.min(1.1,Math.max(-0.1,t.y+dy/hp))}}else{d.x+=dx/wp;d.y+=dy/hp;const I=P().imgOfD(d);if(I&&I.w&&I.h){const f=cov(I,d,wp,hp,0);d.x=f.tx/wp;d.y=f.ty/hp}}soon()}
-function pu(e){E.ptr.delete(e.pointerId);if(E.ptr.size<2)E.pin=null;if(!E.ptr.size)E.drag=null}
+function pu(e){E.ptr.delete(e.pointerId);if(E.ptr.size<2)E.pin=null;if(!E.ptr.size){E.drag=null;if(E.re){E.re=0;P().redraw()}}}
 // עדכון ערכי המחוונים בלי לבנות את המסך מחדש
 function sync(){const d=D();document.querySelectorAll('#edbW [data-k="z"]').forEach(i=>{i.value=d.z});const b=document.querySelector('[data-edb-v="z"]');if(b)b.textContent=(+d.z).toFixed(2);
  const r=document.querySelector('#edbW [data-k="rot"]');if(r)r.value=d.rot;const rb=document.querySelector('[data-edb-v="rot"]');if(rb)rb.textContent=d.rot}
 INP.edbV=el=>{const k=el.dataset.k,v=+el.value,d=D();if(k.startsWith('t:')){const t=d.tx[S().sel];if(t)t[k.slice(2)]=v}else d[k]=v;const b=document.querySelector(`[data-edb-v="${k}"]`);if(b)b.textContent=k==='z'?v.toFixed(2):v;soon()};
-INP.edbT=el=>{const t=D().tx[S().sel];if(!t)return;t[el.dataset.k]=String(el.value).slice(0,60);soon()};
+INP.edbT=el=>{const t=D().tx[S().sel];if(!t)return;const v=String(el.value).slice(0,60);if(el.dataset.k==='s'){t.rs=rsEdit(t.rs,String(t.s||''),v);E.sr=null}t[el.dataset.k]=v;soon()};
+// טווחי הצבע אחרי עריכה: קידומת וסיומת משותפות נשארות במקום, מה שנמחק יוצא מהטווח, מה שנוסף בתוך טווח – באותו צבע
+function rsEdit(rs,a,b){if(!rs||!rs.length)return rs||[];let p=0;while(p<a.length&&p<b.length&&a[p]===b[p])p++;let q=0;while(q<a.length-p&&q<b.length-p&&a[a.length-1-q]===b[b.length-1-q])q++;
+ const e=a.length-q,dl=b.length-a.length,mv=i=>i<=p?i:i>=e?i+dl:p;return rs.map(r=>({a:mv(r.a),b:r.b>p&&r.b>=e?r.b+dl:r.b>p&&r.a<p?b.length-q:mv(r.b),c:r.c})).filter(r=>r.a<r.b)}
+const szSync=t=>{const i=document.querySelector('#edbW [data-k="t:sz"]');if(i)i.value=t.sz;const b=document.querySelector('[data-edb-v="t:sz"]');if(b)b.textContent=t.sz};
 CHG.edbTC=el=>{const t=D().tx[S().sel];if(!t)return;const k=el.dataset.k;t[k]=k==='sh'?!!el.checked:k==='b'?!!el.value:el.value;soon()};
 ACT.edbRot=el=>{const d=D();let r=Math.round((+d.rot||0)+(+el.dataset.v));r=((r+180)%360+360)%360-180;d.rot=r;sync();soon()};
 ACT.edbPick=()=>{E.pick=!E.pick;P().redraw()};
@@ -118,8 +134,39 @@ ACT.edbFl=()=>{const d=D();d.fl=!d.fl;soon()};
 ACT.edbFit=el=>{const d=D(),v=el.dataset.v,I=P().imgOfD(d),L=P().lay();if(v==='reset'){Object.assign(d,{x:0,y:0,z:1,rot:0,fl:false})}else{d.x=0;d.y=0;
  if(v==='cover')d.z=1;else if(I){const q=Math.round(d.rot/90)%2!==0,a=q?I.h:I.w,b=q?I.w:I.h;d.z=Math.max(0.3,Math.min(L.w/a,L.h/b)/Math.max(L.w/a,L.h/b))}}sync();soon()};
 ACT.edbAuto=()=>{const d=D();d.auto=!d.auto;P().redraw()};
-ACT.edbTAdd=()=>{const d=D(),L=P().lay();if(d.tx.length>=8){toast('עד 8 כיתובים');return}const t=newT();t.sz=Math.max(4,Math.min(30,Math.round(L.h*0.12)));t.y=d.tx.length?Math.min(0.85,0.3+d.tx.length*0.2):0.5;d.tx.push(t);S().sel=d.tx.length-1;P().redraw()};
-ACT.edbTSel=el=>{S().sel=+el.dataset.v;P().redraw()};
+ACT.edbTAdd=()=>{const d=D(),L=P().lay();if(d.tx.length>=C.TXMAX){toast('עד '+C.TXMAX+' שורות');return}const t=newT();t.sz=Math.max(4,Math.min(30,Math.round(L.h*0.12)));t.y=d.tx.length?Math.min(0.85,0.3+d.tx.length*0.2):0.5;d.tx.push(t);S().sel=d.tx.length-1;P().redraw()};
+ACT.edbTSel=el=>{S().sel=+el.dataset.v;E.sr=null;P().redraw()};
+ACT.edbTSz=el=>{const t=D().tx[S().sel];if(!t)return;t.sz=Math.round(Math.min(60,Math.max(3,(+t.sz||10)*(+el.dataset.v>0?1.12:1/1.12)))*2)/2;szSync(t);soon()};
+ACT.edbTEd=()=>{const i=document.getElementById('edbTIn');if(!i)return;i.scrollIntoView({block:'center',behavior:'smooth'});try{i.focus({preventScroll:true})}catch(e){i.focus()}};
+ACT.edbRsOff=()=>{const t=D().tx[S().sel];if(!t)return;t.rs=[];E.sr=null;P().redraw()};
+// Enter בשדה הטקסט: מה שאחרי הסמן עובר לשורה חדשה מתחת (שורה נפרדת שזזה לבד)
+if(!E.kd){E.kd=1;document.addEventListener('keydown',e=>{const el=e.target;if(e.key!=='Enter'||!el||el.id!=='edbTIn')return;e.preventDefault();const d=D(),i=S().sel,t=d.tx[i];if(!t)return;
+ if(d.tx.length>=C.TXMAX){toast('עד '+C.TXMAX+' שורות');return}const v=String(el.value),c=el.selectionStart==null?v.length:el.selectionStart,a=v.slice(0,c),b=v.slice(c).trim()||'',L=P().lay();
+ const n=Object.assign(JSON.parse(JSON.stringify(t)),{s:b,rs:(t.rs||[]).map(r=>({a:r.a-c,b:r.b-c,c:r.c})).map(r=>({a:Math.max(0,r.a),b:Math.min(b.length,r.b),c:r.c})).filter(r=>r.a<r.b)});
+ t.rs=(t.rs||[]).map(r=>({a:r.a,b:Math.min(r.b,a.length),c:r.c})).filter(r=>r.a<r.b);t.s=a;n.y=Math.min(1.05,(+t.y||0.5)+(+t.sz||10)*1.25/(L.h||100));d.tx.splice(i+1,0,n);S().sel=i+1;E.sr=null;P().redraw();
+ setTimeout(()=>{const x=document.getElementById('edbTIn');if(x){try{x.focus({preventScroll:true});x.setSelectionRange(0,0)}catch(err){}}},50)});
+ // הסימון בשדה הטקסט (לצביעת חלק) – נשמר גם אחרי שהשדה מאבד את המיקוד בלחיצה על "צבע"
+ document.addEventListener('selectionchange',()=>{const el=document.activeElement;if(el&&el.id==='edbTIn')E.sr={i:S().sel,a:el.selectionStart|0,b:el.selectionEnd|0}})}
+/* ---------- בחירת צבע (7.12.2026): חלון משלנו במקום חלון הצבע של אנדרואיד, שהצבע שהציג לא התאים לצבע שנבחר בפועל ---------- */
+const PAL=['#ffffff','#000000','#7f7f7f','#c0c0c0','#e0483e','#b31b1b','#ff7a00','#ffd400','#d4af37','#b8860b','#2fae5b','#0b6e2e','#20b2aa','#1e90ff','#0b3d91','#8a2be2','#ff69b4','#ff1493','#8b4513','#f5deb3','#ffe4e1','#e6f7ff','#fff8dc','#4b0082'];
+const hsl2hex=(h,s,l)=>{s/=100;l/=100;const k=n=>(n+h/30)%12,a=s*Math.min(l,1-l),f=n=>l-a*Math.max(-1,Math.min(k(n)-3,9-k(n),1));return '#'+[f(0),f(8),f(4)].map(x=>('0'+Math.round(x*255).toString(16)).slice(-2)).join('')};
+function hex2hsl(hx){const v=C.hexRgb(hx)||[0,0,0],[r,g,b]=v.map(x=>x/255),mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2,dd=mx-mn;let h=0,s=0;
+ if(dd){s=dd/(1-Math.abs(2*l-1));h=mx===r?((g-b)/dd)%6:mx===g?(b-r)/dd+2:(r-g)/dd+4;h=(h*60+360)%360}return[Math.round(h),Math.round(s*100),Math.round(l*100)]}
+const colPart=()=>{const t=D().tx[S().sel],r=E.sr;if(!t||!r||r.i!==S().sel)return null;const a=Math.min(r.a,r.b),b=Math.max(r.a,r.b),n=String(t.s||'').length;return b>a&&!(a===0&&b>=n)?{a,b:Math.min(b,n)}:null};
+function colHtml(){const c=E.cd.c,[h,sa,l]=hex2hsl(c),pt=E.cd.k==='col'?colPart():null,t=D().tx[S().sel],sl=(k,t2,mx,v,bg)=>`<label class="f"><span>${t2}</span><input type="range" dir="ltr" min="0" max="${mx}" value="${v}" data-i="edbColS" data-k="${k}" style="width:100%;height:30px;-webkit-appearance:none;appearance:none;background:${bg};border-radius:15px;border:1px solid #888;margin:4px 0"></label>`;
+ return `<h3>${E.cd.k==='ol'?'צבע המסגרת':'צבע הטקסט'}</h3>${pt?`<p class="note">הצבע יחול על החלק המסומן: <b>"${esc(String(t.s).slice(pt.a,pt.b))}"</b></p>`:''}
+<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px">${PAL.map(x=>`<button type="button" data-a="edbColP" data-v="${x}" aria-label="${x}" style="aspect-ratio:1;min-height:40px;border-radius:10px;border:${x===c?'4px solid var(--acc)':'2px solid #888'};background:${x}"></button>`).join('')}</div>
+<div id="edbColSl" style="margin-top:10px">${sl('h','גוון',360,h,'linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)')}${sl('s','רוויה',100,sa,`linear-gradient(to right,${hsl2hex(h,0,l)},${hsl2hex(h,100,l)})`)}${sl('l','בהירות',100,l,`linear-gradient(to right,#000,${hsl2hex(h,sa,50)},#fff)`)}</div>
+<div style="display:flex;align-items:center;gap:10px;margin:10px 0"><span id="edbColPv" style="width:56px;height:56px;border-radius:12px;border:2px solid #888;background:${c};flex:none"></span><b>הצבע שנבחר</b></div>
+<div style="display:flex;flex-direction:column;gap:8px">${pt?`<button class="btn w" data-a="edbColOk" data-v="part">החלה על החלק המסומן</button><button class="btn g w" data-a="edbColOk" data-v="all">החלה על כל השורה</button>`:`<button class="btn w" data-a="edbColOk" data-v="all">החלה</button>`}<button class="btn g w" data-a="closeDlg">ביטול</button></div>`}
+ACT.edbCol=el=>{const t=D().tx[S().sel];if(!t)return;const k=el.dataset.v==='ol'?'ol':'col',pt=k==='col'?colPart():null,r0=pt&&(t.rs||[]).filter(r=>r.a<=pt.a&&r.b>=pt.b).pop();E.cd={k,c:k==='ol'?t.ol:r0?r0.c:t.col};dlg(`<div id="edbColD">${colHtml()}</div>`)};
+const colRe=()=>{const e=document.getElementById('edbColD');if(e)e.innerHTML=colHtml()};
+ACT.edbColP=el=>{if(!E.cd)return;E.cd.c=el.dataset.v;colRe()};
+INP.edbColS=el=>{if(!E.cd)return;const q=k=>{const i=document.querySelector('#edbColSl [data-k="'+k+'"]');return i?+i.value:0};E.cd.c=hsl2hex(q('h'),q('s'),q('l'));const pv=document.getElementById('edbColPv');if(pv)pv.style.background=E.cd.c};
+CHG.edbColS=()=>colRe(); // בסוף הגרירה – עדכון הרקע של המחוונים
+ACT.edbColOk=el=>{const t=D().tx[S().sel],cd=E.cd;if(!t||!cd)return;const c=cd.c;
+ if(cd.k==='ol')t.ol=c;else if(el.dataset.v==='part'&&colPart()){const p=colPart(),o=[];(t.rs||[]).forEach(r=>{if(r.b<=p.a||r.a>=p.b)o.push(r);else{if(r.a<p.a)o.push({a:r.a,b:p.a,c:r.c});if(r.b>p.b)o.push({a:p.b,b:r.b,c:r.c})}});o.push({a:p.a,b:p.b,c});t.rs=o.slice(-40)}
+ else{t.col=c;t.rs=[]}E.cd=null;closeDlg();P().redraw()};
 ACT.edbTDel=()=>{const d=D(),i=S().sel;if(i>=0&&i<d.tx.length){d.tx.splice(i,1);S().sel=d.tx.length?d.tx.length-1:-1;P().redraw()}};
 root.EdbEdit={draw,html,mount,unmount,quality,newT,E,freeKey,keyed};
 })(window);

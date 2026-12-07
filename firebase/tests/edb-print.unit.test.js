@@ -502,3 +502,14 @@ describe('דף אכיל – לרוחב / לאורך', () => {
     assert.deepEqual(m.map(n), [0, n(-50 * K), n(100 * K), 0, n(10 * K), n(EC.PT.h - 20 * K)].map(n));
   });
 });
+
+describe('דף אכיל – צבע לחלק מהטקסט ושורות', () => {
+  it('normT: rs נשמר רק בטווח הטקסט ועם צבע תקין', () => {
+    const t = EC.normT({ s: 'שלום עולם', rs: [{ a: 0, b: 4, c: '#FF0000' }, { a: 5, b: 99, c: '#00ff00' }, { a: 3, b: 2, c: '#000000' }, { a: 1, b: 2, c: 'x' }] });
+    assert.deepEqual(t.rs, [{ a: 0, b: 4, c: '#ff0000' }, { a: 5, b: 9, c: '#00ff00' }]);
+    assert.deepEqual(EC.normT({ s: 'א' }).rs, []);
+  });
+  it('עד 12 שורות בעיצוב', () => {
+    assert.equal(EC.normD({ tx: Array.from({ length: 20 }, () => ({ s: 'א' })) }).tx.length, EC.TXMAX);
+  });
+});
