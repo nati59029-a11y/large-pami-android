@@ -233,6 +233,8 @@ for (const [title, P, mgr, lbl, nol, old, out, oth] of [
       b.set(d.doc(P + 'lblq/jobDone001'), job(lbl, { st: 'done', tk: mgr, msg: 'הודפס במחשב' }));
       b.set(d.doc(P + 'lblq/jobOldD001'), job(lbl, { st: 'done', tk: mgr, at: Date.now() - DAY - 60000 }));
       b.set(d.doc(P + 'lblq/jobOldN001'), job(lbl, { at: Date.now() - DAY - 60000 }));
+      b.set(d.doc(P + 'lblq/jobNewM001'), job(mgr));
+      b.set(d.doc(P + 'lblq/jobOldM001'), job(mgr, { at: Date.now() - DAY - 60000 }));
       b.set(d.doc(P + 'lblst/main'), { by: mgr, at: Date.now(), on: true });
       await b.commit();
     }));
@@ -264,6 +266,8 @@ for (const [title, P, mgr, lbl, nol, old, out, oth] of [
     });
     it('ביטול: השולח או מנהל (new → err); עובד אחר – רק עבודה ישנה מיממה', async () => {
       await assertFails(db(nol).doc(P + 'lblq/jobNew0001').update({ st: 'err', msg: 'x' }));
+      await assertFails(db(lbl).doc(P + 'lblq/jobNewM001').update({ st: 'err', msg: 'x' }), 'עובד אחר – עבודה חדשה של המנהל');
+      await assertSucceeds(db(lbl).doc(P + 'lblq/jobOldM001').update({ st: 'err', msg: 'פג תוקף' }), 'עובד אחר – עבודה ישנה מיממה');
       await assertSucceeds(db(lbl).doc(P + 'lblq/jobNew0001').update({ st: 'err', msg: 'בוטל' }));
       await assertSucceeds(db(mgr).doc(P + 'lblq/jobOldN001').update({ st: 'err', msg: 'פג תוקף' }));
     });

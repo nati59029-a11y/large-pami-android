@@ -1346,7 +1346,7 @@ service cloud.firestore {
     function lblqDel(o, m) { return m || (o.st in ['done', 'err', 'taken'] && o.at < request.time.toMillis() - 86400000); }
     function lblstOk(d) {
       return d.keys().hasOnly(['by', 'at', 'on']) && d.keys().hasAll(['by', 'at', 'on'])
-        && d.by == request.auth.uid && d.at is int && math.abs(d.at - request.time.toMillis()) < 600000 && d.on is bool;
+        && d.by == request.auth.uid && d.at is int && d.at > 0 && d.on is bool; // at – שעון המחשב (כמו edbs; שעון לא מדויק לא חוסם את הדופק)
     }
     match /lblq/{id} {
       allow read: if rLbl();
