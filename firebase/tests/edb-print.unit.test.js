@@ -472,3 +472,33 @@ describe('דף אכיל – משבצת עגולה נחתכת לעיגול לפנ
     assert.match(s1, / c h W n [\d.]+ 0 0 [\d.]+ [\d.]+ [\d.]+ cm \/Im0 Do Q/); assert.doesNotMatch(s0, / W n /);
   });
 });
+
+describe('דף אכיל – כמות עותקים', () => {
+  it('cpN בין 1 ל-10, rep חוזר על העמודים', () => {
+    assert.equal(EC.cpN(0), 1); assert.equal(EC.cpN(99), EC.CPMAX); assert.equal(EC.cpN('3'), 3); assert.equal(EC.cpN(2.7), 2); assert.equal(EC.cpN(NaN), 1);
+    assert.deepEqual(EC.rep([1, 2], 3), [1, 2, 1, 2, 1, 2]); assert.deepEqual(EC.rep([1], 0), [1]);
+  });
+  it('PDF עם 5 עותקים: 5 עמודים, תמונה אחת בקובץ, טבלת xref תקינה', () => {
+    const zlib = require('node:zlib');
+    const pg = { imgs: [{ w: 4, h: 3, flate: new Uint8Array(zlib.deflateSync(Buffer.alloc(36, 200))) }], draws: [{ i: 0, x: 0, y: 0, w: 10, h: 10 }] };
+    const s = Buffer.from(EC.mkPdf(EC.rep([pg], 5))).toString('latin1');
+    assert.match(s, /\/Count 5 /); assert.equal((s.match(/\/Subtype \/Image/g) || []).length, 1); assert.equal((s.match(/\/Type \/Page /g) || []).length, 5);
+    const xr = +s.match(/startxref\n(\d+)/)[1], N = +s.match(/xref\n0 (\d+)/)[1];
+    s.slice(xr).split('\n').slice(3, 2 + N).forEach((l, i) => assert.ok(s.slice(+l.slice(0, 10)).startsWith((i + 1) + ' 0 obj'), 'אובייקט ' + (i + 1)));
+  });
+});
+
+describe('דף אכיל – לרוחב / לאורך', () => {
+  it('fullL / a5L: אותו מקום בדף, העיצוב מסובב', () => {
+    const f = EC.layout('full'), fl = EC.layout('fullL'), a = EC.layout('a5'), al = EC.layout('a5L');
+    assert.equal(fl.w, f.h); assert.equal(fl.h, f.w); assert.equal(al.w, a.h); assert.equal(al.h, a.w);
+    assert.deepEqual(fl.slots.map(({ x, y, w, h }) => ({ x, y, w, h })), f.slots); assert.deepEqual(al.slots.map(({ x, y, w, h }) => ({ x, y, w, h })), a.slots);
+    assert.ok(fl.slots.every((q) => q.rt === 1) && al.slots.every((q) => q.rt === 1)); sane(fl); sane(al);
+  });
+  it('PDF: ציור מסובב (r) – ראש התמונה לצד ימין של הדף', () => {
+    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const s = Buffer.from(EC.mkPdf({ imgs: [{ w: 3, h: 2, jpg }], draws: [{ i: 0, x: 10, y: 20, w: 100, h: 50, r: 1 }], cal: EC.CAL0 })).toString('latin1');
+    const K = EC.K, n = (v) => +v.toFixed(3), m = s.match(/q (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) cm \/Im0 Do Q/).slice(1).map(Number);
+    assert.deepEqual(m.map(n), [0, n(-50 * K), n(100 * K), 0, n(10 * K), n(EC.PT.h - 20 * K)].map(n));
+  });
+});

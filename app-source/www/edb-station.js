@@ -105,6 +105,7 @@ const ST={up:'שולח למחשב…',new:'נשלח – ממתין למחשב',t
 const fin_=st=>st==='done'||st==='err';
 // מצב לתצוגה (טלפון ותחנה): {lv: ok|run|warn|bad, t: כותרת, m: הודעה, d: מה לעשות}
 function view(j){const c=String(j.code||''),P=PS[c];
+ if(j.st==='new'&&j.code==='nopr')return{lv:'warn',t:'ממתין למדפסת',m:j.msg||'המדפסת לא מחוברת כרגע',d:'ההדפסה נשמרה בתור ותצא לבד כשהמדפסת תחזור'}; // 7.12.2026
  if(j.st==='new'&&+j.q>0)return{lv:'run',t:'ממתין בתור (מספר '+(+j.q)+')',m:+j.q===1?'יודפס מיד אחרי ההדפסה הנוכחית':'לפניו עוד '+(+j.q-1)+' הדפסות בתור – יודפס לבד כשיגיע תורו',d:''}; // 28.11: תור
  if(j.st==='err'&&(c==='canceled'||c==='timeout'))return{lv:'bad',t:'ההדפסה בוטלה',m:j.msg&&j.msg!=='ההדפסה בוטלה'?j.msg:'',d:P.d}; // סבב 5: ביטול ידני / אוטומטי – עד "אישור"
  if(j.st==='done')return{lv:'ok',t:'הודפס בהצלחה',m:j.msg&&!/^הודפס/.test(j.msg)?j.msg:'',d:''};
@@ -147,11 +148,16 @@ function box(id,html,top){let e=document.getElementById(id);
  return e}
 const boxHtml=(v,extra,btns)=>`<div style="border-inline-start:6px solid ${LVC[v.lv]};padding-inline-start:12px"><div style="font-size:.85rem;opacity:.8">הדפסת דף אכיל${extra?' · '+esc(extra):''}</div><div style="font-size:1.35rem;font-weight:800;color:${LVC[v.lv]};margin:2px 0 4px">${esc(v.t)}</div>${v.m?`<div style="font-size:1.05rem">${esc(v.m)}</div>`:''}${v.d?`<div style="font-size:1.05rem;margin-top:4px">${esc(v.d)}</div>`:''}<div style="display:flex;gap:8px;margin-top:10px">${btns}</div></div>`;
 // הפס בטלפון: העבודה החדשה ביותר שלא אושרה, כשחלון המצב שלה לא פתוח
+// 7.12.2026: "מזעור" – הפס הופך לכפתור קטן בראש המסך (לחיצה מחזירה). כשהדפסה מסתיימת (הודפס / נכשל) הפס חוזר לגודל מלא
+let BNMIN=0;
 function bn(){if(typeof document==='undefined'||!SY||!SY.uid){box('edbBn','');return}
  const L=mine().sort((a,b)=>(b.t||0)-(a.t||0)),open=jsOpen()&&JB?JB.id:'';
- const j=L.find(x=>x.id!==open);if(!j){box('edbBn','');return}
+ const j=L.find(x=>x.id!==open);if(!j){BNMIN=0;box('edbBn','');return}
  const v=view(j),more=L.filter(x=>x.id!==open).length-1;
- box('edbBn',boxHtml(v,j.name||'',(fin_(j.st)?`<button class="btn grow" data-a="edbAckA" data-v="${esc(j.id)}">אישור</button>`:`<button class="btn g grow" data-a="edbJOpen" data-v="${esc(j.id)}">פרטים</button>`+cxBtn('edbQx',j.id))+(more>0?`<span class="note" style="align-self:center">ועוד ${more}</span>`:'')),'top:calc(env(safe-area-inset-top,0px) + 8px);width:min(560px,96vw);')}
+ if(BNMIN&&L.some(x=>x.id!==open&&fin_(x.st)))BNMIN=0;
+ if(BNMIN){box('edbBn',`<button class="btn g" data-a="edbBnMax" aria-label="הצגת מצב ההדפסה" style="min-height:40px;padding:0 14px;font-weight:700;white-space:nowrap;border-color:${LVC[v.lv]};color:${LVC[v.lv]}">🖨 ${esc(v.t)}${more>0?' (+'+more+')':''}</button>`,'top:calc(env(safe-area-inset-top,0px) + 8px);width:auto;max-width:70vw;padding:3px;border-radius:999px;box-shadow:0 4px 14px #0006;');return}
+ box('edbBn',boxHtml(v,j.name||'',(fin_(j.st)?`<button class="btn grow" data-a="edbAckA" data-v="${esc(j.id)}">אישור</button>`:`<button class="btn g grow" data-a="edbJOpen" data-v="${esc(j.id)}">פרטים</button>`+cxBtn('edbQx',j.id)+`<button class="btn g" data-a="edbBnMin" aria-label="מזעור החלון" title="מזעור">מזעור</button>`)+(more>0?`<span class="note" style="align-self:center">ועוד ${more}</span>`:'')),'top:calc(env(safe-area-inset-top,0px) + 8px);width:min(560px,96vw);')}
+ACT.edbBnMin=()=>{BNMIN=1;bn()};ACT.edbBnMax=()=>{BNMIN=0;bn()};
 ACT.edbAckA=async el=>{const id=el&&el.dataset.v;if(!id)return;const L=mine().filter(x=>x.id!==id);mineW(L);
  if(JB&&JB.id===id){JB=null;if(jsOpen())closeDlg()}bn();try{await jAck(id,'ackA')}catch(e){}};
 ACT.edbJOpen=el=>{const j=mine().find(x=>x.id===(el&&el.dataset.v));if(!j)return;JB=Object.assign({},j);dlg(`<h3>שליחה למחשב – ${esc(j.name||'דף אכיל')}</h3><div id="edbJs">${jHtml()}</div>`);bn()};
@@ -335,7 +341,7 @@ async function tick(){let wait=15000,lk=0;
   W.lk=lk=1;
   if(navigator.onLine===false&&!LQ.length){W.err='אין חיבור לאינטרנט';wait=30000;return}
   const h=await hStatus(c);W.hp=h.ok;W.pr=h.ok?String(h.j.chosen||''):W.pr;W.err=h.ok?(h.j.chosen?'':'מדפסת "'+c.name+'" לא נמצאה במחשב'):'עוזר ההדפסה לא עונה';dot();beat();
-  if(!h.ok||!h.j.chosen){const m=h.ok?'המדפסת "'+c.name+'" לא נמצאה במחשב':'עוזר ההדפסה במחשב לא עונה (בדקו שהחלון של edb-helper פתוח)';while(LQ.length)lFail(LQ.shift(),m);wait=30000;return}
+  if(!h.ok||!h.j.chosen){const m=h.ok?'המדפסת "'+c.name+'" לא נמצאה במחשב':'עוזר ההדפסה במחשב לא עונה (בדקו שהחלון של edb-helper פתוח)';for(const J of LQ){const w=J.wait;J.wait=null;J.q=qPos([...LQ,...W.cq],J);ovUp({k:J.k,st:'new',code:'nopr',msg:m,nm:J.nm==='edible'?'':J.nm,q:J.q});if(w)w.res({ok:true,queued:J.q})}wait=30000;return} // 7.12.2026: ממתינה למדפסת (לא נכשלת)
   if(!RES){await resume(c);wait=1000;return}
   const L=navigator.onLine===false?null:await qPoll();if(!L)W.cq=[];
   const nx=qNext(LQ,W.cq);if(!nx)return;
