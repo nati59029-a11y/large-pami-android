@@ -38,7 +38,7 @@ async function open(browser, www, sa) {
       if (body.op === 'stop') return ok({ ok: true, off: body.off });
       if (body.op === 'del') return ok({ ok: true, id: body.id, deleted: true });
       if (body.op === 'off' || body.op === 'on') return ok({ ok: true, id: body.id, st: body.op });
-      if (body.op === 'edit') return ok({ ok: true, id: body.id, edited: true });
+      if (body.op === 'edit') return ok({ ok: true, id: body.id, edited: true, text: body.text.replace(/\s+/g, ' ').trim() });
     }
     return ok({});
   });
@@ -67,6 +67,11 @@ const toSab = (page, sa) => page.evaluate(async (sa) => { if (sa) { SY.sa = 1; A
     check('טעינה: list לעסק הנבחר, שני הפריטים העסקיים עם מקור', L.length === 1 && L[0][1].bizId === BIZ && /הזמנה חדשה נרשמת/.test(t) && /משיחת מנהל · אפליקציה/.test(t) && /משיחת עובד · ווצאפ/.test(t) && /שכר – למנהל בלבד/.test(t), t.slice(0, 300));
     check('טקסט מהשיחה מוצג כטקסט ולא כ-HTML (אין img ואין הרצה)', (await page.evaluate(() => !document.querySelector('#secKn img') && !window.__xss)) && t.includes('<img src=x'));
     check('360px: בלי גלישה לרוחב, כפתורי הפריט בגובה 44px לפחות', await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth <= 0 && [...document.querySelectorAll('#secKn .knit .chip')].every((e) => e.getBoundingClientRect().height >= 43)));
+    // סינון לפי סוג
+    await page.click('[data-a=secKnK][data-v=biz]'); await H.settle(page, 300);
+    check('סינון לפי סוג "ידע על העסק": רק הפריט מהסוג הזה', (await page.$$('#secKn .knit')).length === 1 && !!(await page.$(`#secKn [data-k=${I2}]`)));
+    await page.click('[data-a=secKnK][data-v=""]'); await H.settle(page, 300);
+    check('כל הסוגים: שני הפריטים', (await page.$$('#secKn .knit')).length === 2);
     // ביטול והחזרה
     await page.click(`[data-a=secKnSt][data-k=${I1}]`); await H.settle(page, 500);
     const off = all(o.bodies, 'secAdminKn', (b) => b.op === 'off').pop();
@@ -87,9 +92,9 @@ const toSab = (page, sa) => page.evaluate(async (sa) => { if (sa) { SY.sa = 1; A
     check('אחרי אישור: op del אחד, והפריט הוסר מהרשימה', del.length === 1 && del[0][1].id === I2 && (await page.$$('#secKn .knit')).length === 1 && !(await page.$(`[data-k=${I2}]`)));
     // עריכה
     await page.click(`[data-a=secKnEd][data-k=${I1}]`); await H.settle(page, 300);
-    await page.fill('#dlg textarea[name=t]', 'הזמנה חדשה נרשמת במסך ההזמנות ← שמירה'); await page.click('#dlg form button.btn:not([type=button])'); await H.settle(page, 500);
+    await page.fill('#dlg textarea[name=t]', 'הזמנה חדשה   נרשמת במסך ההזמנות ← שמירה'); await page.click('#dlg form button.btn:not([type=button])'); await H.settle(page, 500);
     const ed = all(o.bodies, 'secAdminKn', (b) => b.op === 'edit').pop();
-    check('עריכה: op edit עם הטקסט החדש, והנוסח מתעדכן עם "נערך על ידך"', ed && ed[1].text === 'הזמנה חדשה נרשמת במסך ההזמנות ← שמירה' && /← שמירה/.test(await txt(page, '#secKn')) && /נערך על ידך/.test(await txt(page, '#secKn')));
+    check('עריכה: op edit עם הטקסט החדש, והמסך מציג את הנוסח שהשרת החזיר (אחרי ניקוי) עם "נערך על ידך"', ed && ed[1].text === 'הזמנה חדשה   נרשמת במסך ההזמנות ← שמירה' && /הזמנה חדשה נרשמת במסך ההזמנות ← שמירה/.test(await txt(page, '#secKn')) && /נערך על ידך/.test(await txt(page, '#secKn')));
     // הדלקת הלמידה – עם אישור
     await page.click('[data-a=secKnFlag]'); await H.settle(page, 300);
     check('הפעלת הלמידה מבקשת אישור ("מעכשיו והלאה")', /מעכשיו והלאה/.test(await txt(page, '#dlg')));
