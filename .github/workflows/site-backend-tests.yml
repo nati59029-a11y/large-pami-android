@@ -25,6 +25,9 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
+      # בדיקות החשבוניות (90, 95, 97, 105) קוראות את ה-PDF עם pdftotext/pdftoppm – לא מותקנים במכונה של GitHub
+      - name: PDF tools (poppler-utils)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils && pdftotext -v 2>&1 | head -1
       - name: Install (functions first, then the emulator tools) from the lock files
         run: |
           npm ci --prefix functions --no-audit --no-fund
