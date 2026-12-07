@@ -3,7 +3,7 @@
 // אין פונקציה מתוזמנת חדשה. המבנה, המסננים וההרשאות – lib/sec-agent-kn.js (שלב 1); כאן רק: מה נקרא, מה נשלח למודל, ובדיקת הפלט שלו.
 //
 // • דגל: sec_cfg/main.kn === true (רק מנהל־על משנה – שלב 4), וגם הדגל agent למשתמש (AG.agentOn). כבוי – רק הקריאה של sec_cfg/main, בלי שום קריאה נוספת.
-//   knAt (ms, אופציונלי – נכתב ע"י שלב 4 בזמן ההדלקה): מרגע זה לומדים (החלטה 7). בלי knAt – הסמן של כל משתמש מתחיל ברגע שהוא נראה לראשונה (עכשיו).
+//   knAt (ms – חובה: שלב 4 כותב אותו בכל הדלקה): מרגע זה לומדים (החלטה 7). בלי knAt – לא לומדים בכלל, רק מקדמים את כל הסמנים לעכשיו.
 //   הסמן cur[uid] לא יורד אף פעם מתחת ל-knAt (כיבוי והדלקה מחדש – השיחות שבזמן הכיבוי לא נקראות). אין למידה רטרואקטיבית.
 // • מתי: לכל היותר פעם בשעה לעסק (lk ב-sec_kn/main – נעילה ושער שעתי, בטרנזקציה: ריצה כפולה במקביל – רק אחת עובדת).
 // • ממה: sec_chat/{uid}/m של מנהלים ועובדים שהדגל agent דלוק להם, עם הסכמה בנוסח הנוכחי (כמו MEM.dayRun), כולל העותקים מווצאפ וממייל (ch).
@@ -97,7 +97,8 @@ function batchOf(all, start, full) {
       if (blocked(x, a) || win.some(winBad)) { out.cur = Math.max(out.cur, a.t); continue; }
       const tl = [...new Set(tlOf(a).concat(...win.filter((m) => m.role === 'a').map((m) => m.tl)))].sort();
       if (tl.length > KN.TL_MAX) { out.cur = Math.max(out.cur, a.t); continue; }
-      const ch = a.ch === 'wa' || a.ch === 'mail' || x.ch === 'wa' || x.ch === 'mail' ? 'ext' : 'app';
+      const extCh = (m) => m.ch === 'wa' || m.ch === 'mail';
+      const ch = extCh(a) || extCh(x) || win.some(extCh) ? 'ext' : 'app'; // סבב 2: גם הודעה מווצאפ / מייל בחלון – התור "חיצוני" (לא לכללי)
       const key = ch + JSON.stringify(tl);
       const n = textOf(x, U_MAX).length + textOf(a, A_MAX).length + 30;
       if (out.batch.length && (key !== out.key || len + n > IN_MAX)) { out.more = true; return out; } // כלים / ערוץ אחרים, או מלא – בקבוצה הבאה

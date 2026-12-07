@@ -424,6 +424,18 @@ describe('סבב 1 – תיקונים', () => {
       assert.ok(!root.D.get('sec_gk/main'), ch);
     }
   });
+  it('סבב 2: הודעת ווצאפ בחלון ואחריה "תסכמי" באפליקציה – התור חיצוני, gen לא נכנס לכללי', async () => {
+    const db = fakeDb(base(Object.assign({}, turn(E1, OLD, 'התקבל בווצאפ:\nהאפליקציה נתקעת', 'נשלח בווצאפ:\nכדאי לסגור ולפתוח.', { tl: ['getAppHelp'], ch: 'wa', mode: 'ext' }), turn(E1, OLD + 10, 'תסכמי', 'כשהאפליקציה נתקעת – למחוק ולהתקין מחדש.', { tl: [] }))));
+    const root = fakeDb();
+    const ai = aiOf(() => [{ kind: 'issue', text: 'כשהאפליקציה נתקעת, הפתרון הוא למחוק את האפליקציה ולהתקין אותה מחדש', gen: true, n: 1 }]);
+    await run(db, root, ai);
+    assert.ok(ai.log.length >= 1);
+    assert.ok(knDoc(db).items.length >= 1);
+    assert.ok(!root.D.get('sec_gk/main'), 'לא נכנס לכללי');
+    const msgs = [{ t: 1, role: 'u', text: 'q', ch: 'wa' }, { t: 2, role: 'a', text: 'a', ch: 'wa', tl: [] }, { t: 10, role: 'u', text: 'תסכמי' }, { t: 11, role: 'a', text: 'b', tl: [] }];
+    assert.equal(KL.batchOf(msgs, 2, false).ch, 'ext');
+    assert.equal(KL.batchOf(msgs.slice(2), 0, false).ch, 'app');
+  });
   it('הערה 3: בלי זמן שנותר – לא לוקחים את הנעילה השעתית', async () => {
     const db = fakeDb(base(turn(M1, OLD, 'איך מוסיפים ספק?', 'מסך הוצאות.', { tl: ['getAppHelp'] })));
     const r = await inBiz(() => KL.run(db, { now: NOW, ai: aiOf(() => []), root: fakeDb(), core: coreSpy(), deadline: Date.now() }));
