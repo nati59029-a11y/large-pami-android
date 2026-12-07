@@ -8,7 +8,7 @@
 if(typeof window==='undefined'||typeof ACT==='undefined'||!root.EdbCore)return;
 const C=root.EdbCore,FONTS=[['Rubik','רוביק'],['IBM Plex Sans Hebrew','IBM Plex'],['Assistant','אסיסטנט']];
 const FB=',Arial,sans-serif',DEG=Math.PI/180;
-const P=()=>root.EdbPrint,S=()=>P().S,D=()=>P().cd(); // D = העיצוב של המשבצת הנבחרת (בלי בחירה – של הראשונה, המשותף)
+const sec=(k,t,b)=>P().sec(k,t,b),P=()=>root.EdbPrint,S=()=>P().S,D=()=>P().cd(); // D = העיצוב של המשבצת הנבחרת (בלי בחירה – של הראשונה, המשותף)
 const newT=()=>({s:'מזל טוב',f:'Rubik',b:true,sz:10,col:'#ffffff',ol:'#000000',ow:3,sh:true,x:0.5,y:0.5,arc:''});
 /* ---------- ציור משבצת ----------
    o: {d (עיצוב), img ({w,h,lv}), src (קנבס מקור), ox,oy (פיקסלים – פינת קו החיתוך), ppm (פיקסלים למ"מ), wMm,hMm, shape, bl (מ"מ, הדפסה), prev (תצוגה)} */
@@ -72,15 +72,18 @@ function html(s){const d=D(),L=P().lay(),sel=s.sel,t=d.tx[sel];
 <div style="text-align:center;margin:8px 0" id="edbQ"></div>
 ${t?`<div class="edR" id="edbTQ" style="margin:0 0 6px;align-items:center;flex-wrap:wrap"><b style="flex:none">שורה ${sel+1}:</b><button class="btn g s" data-a="edbCol" data-v="col"><span style="display:inline-block;width:16px;height:16px;border-radius:4px;border:1px solid #888;vertical-align:middle;background:${esc(t.col)}"></span> צבע</button><button class="btn g s" data-a="edbTSz" data-v="-1" aria-label="הקטנת השורה">A−</button><button class="btn g s" data-a="edbTSz" data-v="1" aria-label="הגדלת השורה">A+</button><button class="btn g s" data-a="edbTEd">✎ עריכה</button></div>`:''}
 <p class="note" style="text-align:center;margin:0 0 6px">גוררים עם אצבע, מגדילים בשתי אצבעות. ${d.tx.length?'על כיתוב: לחיצה – בחירה ועריכה, גרירה – הזזה, שתי אצבעות (הראשונה על הכיתוב) – הגדלה, הקטנה וסיבוב של השורה. ':''}${L.n>1&&!(S().selS>=0)?'התמונה תחזור על כל '+L.n+' החלקים.':''}</p>
-<div class="card"><div class="edR"><button class="btn g s" data-a="edbRot" data-v="-90">⟲ 90°</button><button class="btn g s" data-a="edbRot" data-v="90">⟳ 90°</button><button class="btn g s" data-a="edbFl">היפוך</button></div>
+${!t?`<div class="edR" style="margin:0 0 6px"><button class="btn g s" data-a="edbTAdd">+ כיתוב חדש</button></div>`:''}
+${sec('rot','סיבוב, זום והיפוך',`<div class="edR"><button class="btn g s" data-a="edbRot" data-v="-90">⟲ 90°</button><button class="btn g s" data-a="edbRot" data-v="90">⟳ 90°</button><button class="btn g s" data-a="edbFl">היפוך</button></div>
 ${rng('rot','סיבוב',-180,180,1,d.rot)}${rng('z','זום',1,6,0.01,Math.max(1,+d.z||1).toFixed(2))}
-<div class="edR"><button class="btn g s" data-a="edbFit" data-v="cover">מילוי</button><button class="btn g s" data-a="edbFit" data-v="reset">איפוס</button></div></div>
-<div class="card"><button class="btn ${d.auto?'':'g '}w" data-a="edbAuto">✨ שיפור אוטומטי${d.auto?' – פעיל':''}</button>
-${rng('br','בהירות',-100,100,1,d.br)}${rng('ct','ניגודיות',-100,100,1,d.ct)}${rng('sat','רוויה',-100,100,1,d.sat)}</div>
-<div class="card"><b>הסרת רקע לפי צבע</b><p class="note" style="margin:4px 0 8px">לוחצים על צבע בתמונה, וצבעים דומים הופכים לשקופים (בהדפסה: בלי דיו, כלומר לבן).</p>
+<div class="edR"><button class="btn g s" data-a="edbFit" data-v="cover">מילוי</button><button class="btn g s" data-a="edbFit" data-v="reset">איפוס</button></div>`)}
+${sec('adj','בהירות ושיפור'+(d.auto||d.br||d.ct||d.sat?' (פעיל)':''),`<button class="btn ${d.auto?'':'g '}w" data-a="edbAuto">✨ שיפור אוטומטי${d.auto?' – פעיל':''}</button>
+${rng('br','בהירות',-100,100,1,d.br)}${rng('ct','ניגודיות',-100,100,1,d.ct)}${rng('sat','רוויה',-100,100,1,d.sat)}`)}
+${sec('key','הסרת רקע לפי צבע'+(d.kc?' (פעיל)':''),`<p class="note" style="margin:4px 0 8px">לוחצים על צבע בתמונה, וצבעים דומים הופכים לשקופים (בהדפסה: בלי דיו, כלומר לבן).</p>
 <div class="edR"><button class="btn ${E.pick?'':'g '}s" data-a="edbPick">${E.pick?'לחצו על הצבע בתמונה…':'🎯 בחירת צבע בתמונה'}</button>${d.kc?`<span style="flex:none;width:36px;height:36px;border-radius:8px;border:2px solid var(--line);background:${esc(d.kc)}" aria-label="הצבע שנבחר"></span><button class="btn g s" data-a="edbKcOff">ביטול ההסרה</button>`:''}</div>
-${d.kc?rng('kt','רגישות (כמה צבעים דומים יוסרו)',1,80,1,d.kt||25):''}</div>
-<div class="card"><div class="edR"><b>כיתוב</b><button class="btn g s" data-a="edbTAdd" style="flex:none">+ שורה חדשה</button></div>
+${d.kc?rng('kt','רגישות (כמה צבעים דומים יוסרו)',1,80,1,d.kt||25):''}`)}
+${sec('txt','כיתוב'+(d.tx.length?' ('+d.tx.length+(d.tx.length===1?' שורה)':' שורות)'):''),txtHtml(d,L,sel,t))}`;
+ return h}
+function txtHtml(d,L,sel,t){let h=`<div class="edR"><span></span><button class="btn g s" data-a="edbTAdd" style="flex:none">+ שורה חדשה</button></div>
 ${d.tx.length?`<div class="edR" style="flex-wrap:wrap;margin-top:8px">${d.tx.map((x,i)=>`<button class="btn s ${i===sel?'':'g'}" data-a="edbTSel" data-v="${i}" style="flex:none;max-width:48%;overflow:hidden">${esc(String(x.s||'').slice(0,14)||'(ריק)')}</button>`).join('')}</div>`:''}`;
  if(t)h+=`<label class="f"><span>הטקסט</span><input id="edbTIn" data-i="edbT" data-k="s" value="${esc(t.s)}" maxlength="60" dir="rtl" enterkeyhint="enter"></label>
 <small class="note" style="display:block;margin:-4px 0 6px">Enter – שורה חדשה (כל שורה זזה בנפרד). לצבוע חלק מהטקסט: מסמנים אותו כאן ולוחצים "צבע".</small>
@@ -95,7 +98,7 @@ ${rng('t:ow','עובי מסגרת',0,10,0.5,t.ow)}
 <label class="f"><span>צורה</span><select data-c="edbTC" data-k="arc"><option value="">ישר</option><option value="ft"${t.arc==='ft'?' selected':''}>קשת למעלה ∩</option><option value="fb"${t.arc==='fb'?' selected':''}>קשת למטה ∪</option>${L.shape==='c'?`<option value="top"${t.arc==='top'?' selected':''}>לאורך שפת העיגול – למעלה</option><option value="bot"${t.arc==='bot'?' selected':''}>לאורך שפת העיגול – למטה</option>`:''}</select></label></div>
 ${t.arc==='ft'||t.arc==='fb'?rng('t:k','כמה עגול',10,100,1,+t.k||50):''}
 <button class="btn r s w" data-a="edbTDel">מחיקת הכיתוב</button>`;
- return h+'</div>'}
+ return h}
 function mount(){const c=document.getElementById('edbCv');if(!c)return;E.cv=c;const L=P().lay();E.pad=Math.max(L.w,L.h)*0.08;
  const cw=Math.max(200,Math.min(340,c.clientWidth||320)),dpr=Math.min(2,window.devicePixelRatio||1),wMm=L.w+2*E.pad,hMm=L.h+2*E.pad,ch=cw*hMm/wMm;
  c.style.height=ch+'px';c.width=Math.round(cw*dpr);c.height=Math.round(ch*dpr);E.ppm=c.width/wMm;
@@ -148,10 +151,10 @@ ACT.edbFl=()=>{const d=D();d.fl=!d.fl;soon()};
 ACT.edbFit=el=>{const d=D(),v=el.dataset.v,I=P().imgOfD(d),L=P().lay();if(v==='reset'){Object.assign(d,{x:0,y:0,z:1,rot:0,fl:false})}else{d.x=0;d.y=0;
  if(v==='cover')d.z=1;else if(I){const q=Math.round(d.rot/90)%2!==0,a=q?I.h:I.w,b=q?I.w:I.h;d.z=Math.max(0.3,Math.min(L.w/a,L.h/b)/Math.max(L.w/a,L.h/b))}}sync();soon()};
 ACT.edbAuto=()=>{const d=D();d.auto=!d.auto;P().redraw()};
-ACT.edbTAdd=()=>{const d=D(),L=P().lay();if(d.tx.length>=C.TXMAX){toast('עד '+C.TXMAX+' שורות');return}const t=newT();t.sz=Math.max(4,Math.min(30,Math.round(L.h*0.12)));t.y=d.tx.length?Math.min(0.85,0.3+d.tx.length*0.2):0.5;d.tx.push(t);S().sel=d.tx.length-1;P().redraw()};
+ACT.edbTAdd=()=>{const d=D(),L=P().lay();if(d.tx.length>=C.TXMAX){toast('עד '+C.TXMAX+' שורות');return}const t=newT();t.sz=Math.max(4,Math.min(30,Math.round(L.h*0.12)));t.y=d.tx.length?Math.min(0.85,0.3+d.tx.length*0.2):0.5;d.tx.push(t);S().sel=d.tx.length-1;S().op.txt=true;P().redraw()};
 ACT.edbTSel=el=>{S().sel=+el.dataset.v;E.sr=null;P().redraw()};
 ACT.edbTSz=el=>{const t=D().tx[S().sel];if(!t)return;t.sz=Math.round(Math.min(60,Math.max(3,(+t.sz||10)*(+el.dataset.v>0?1.12:1/1.12)))*2)/2;szSync(t);soon()};
-ACT.edbTEd=()=>{const i=document.getElementById('edbTIn');if(!i)return;i.scrollIntoView({block:'center',behavior:'smooth'});try{i.focus({preventScroll:true})}catch(e){i.focus()}};
+ACT.edbTEd=()=>{if(!S().op.txt){S().op.txt=true;P().redraw();setTimeout(ACT.edbTEd,60);return}const i=document.getElementById('edbTIn');if(!i)return;i.scrollIntoView({block:'center',behavior:'smooth'});try{i.focus({preventScroll:true})}catch(e){i.focus()}};
 ACT.edbRsOff=()=>{const t=D().tx[S().sel];if(!t)return;t.rs=[];E.sr=null;P().redraw()};
 // Enter בשדה הטקסט: מה שאחרי הסמן עובר לשורה חדשה מתחת (שורה נפרדת שזזה לבד)
 if(!E.kd){E.kd=1;document.addEventListener('keydown',e=>{const el=e.target;if(e.key!=='Enter'||!el||el.id!=='edbTIn')return;e.preventDefault();const d=D(),i=S().sel,t=d.tx[i];if(!t)return;
