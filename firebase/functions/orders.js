@@ -31,6 +31,7 @@
 //                        15.11.2026 (החלטה 32, חלק א) – תוספות ב-pay, רק כשאינן ברירת מחדל: kind:'both' (פרטי אשראי וגם קישור), after:true (חיוב אחרי ליקוט),
 //                        mg (אחוז מרווח למסגרת, ברירת מחדל 10), chg:'auto' (נשמר בלבד – בלי חיבור לחברת הסליקה מתנהג כמו 'man'). עסק בלי השדות – כמו קודם
 //                        7.12.2026: + web?: { on, url } – דף הזמנה בקישור ללקוחות (ord-web.js). חסר = כבוי
+//                        7.12.2026: + wn?: { <אירוע>: bool } (מנהל) ו-owt?: { <אירוע>: שם תבנית שאושרה } (רק wa-es.js) – הודעות ווטסאפ לפי סטטוס (ord-notify.js)
 //   ord/{id}           + chk?: [pid] – 7.12.2026 (חלק ב): שורות מהמזכירה שזוהו לא בוודאות ("לבדיקה"). עובד מאשר שורה – ordLineOk (ord-notify.js) מוציא את המוצר מהרשימה
 //   ord/{id}           + src:'web-link', web?: { ship:'pick'|'ship', cid? } – 7.12.2026: הזמנה מדף הקישור (cid = לקוח קיים לפי טלפון – רמז בלבד, לא custId)
 //   ordcfg/seq         { n }                                                        – מספור רץ לכל עסק
@@ -1822,7 +1823,18 @@ async function setOrderCfg(request) {
   const w = await who(request);
   mgr(w);
   const input = inputObject(request);
-  onlyKeys(input, ['src', 'vat', 'nc', 'copyF', 'web']);
+  onlyKeys(input, ['src', 'vat', 'nc', 'copyF', 'web', 'wn']);
+  if (input.wn !== undefined) { // 7.12.2026 (חלק ג): הודעות ווטסאפ אוטומטיות לפי סטטוס (ord-notify.js) – ordcfg/main.wn = { <אירוע>: true/false }. שינוי חלקי
+    const x = input.wn, EVS = require('./ord-notify')._core.EV;
+    if (Object.keys(input).length > 1 || !x || typeof x !== 'object' || Array.isArray(x) || !Object.keys(x).length) throw bad('bad-wn', 'הגדרה לא תקינה');
+    onlyKeys(x, EVS, 'הודעות ווטסאפ');
+    for (const v of Object.values(x)) if (typeof v !== 'boolean') throw bad('bad-wn', 'ערך: true או false');
+    const db = T.tdb();
+    await db.doc('ordcfg/main').set({ wn: x, upd: Date.now() }, { merge: true });
+    const wn = ((await db.doc('ordcfg/main').get()).get('wn')) || {};
+    if (w.biz.exists) await getFirestore().collection(`b/${w.bizId}/audit`).add({ by: w.uid, t: Date.now(), act: 'setOrderCfg', note: ('wn=' + Object.entries(x).map(([k, v]) => k + ':' + v).join(',')).slice(0, 500) });
+    return { ok: true, wn };
+  }
   if (input.web !== undefined) { // 7.12.2026: דף הזמנה בקישור (ord-web.js) – הגדרה נפרדת. ordcfg/main.web = { on, url }
     const x = input.web;
     if (Object.keys(input).length > 1 || !x || typeof x !== 'object' || Array.isArray(x)) throw bad('bad-web', 'הגדרה לא תקינה');
