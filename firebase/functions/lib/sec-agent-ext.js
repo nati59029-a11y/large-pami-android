@@ -169,6 +169,7 @@ async function answer(db, m, o) {
   const usage = { in: 0, out: 0 };
   const costNow = () => AI.costMc('fast', usage);
   let final = null, calls = 0, why = '';
+  const tl = []; // 7.12.2026 (גיטי – זיכרון משותף, שלב 2): שמות הכלים שהופעלו בתור (בלי תוכן) – לעותק בשיחה; queryData עם המקור (queryData:<ds>)
   const useAdd = (mc) => STF.useAdd(db, require('firebase-admin/firestore').FieldValue, C().dayKey(now).slice(0, 7), uid, mc, 1).catch(() => {});
   try {
     const ctx = { now, uid, staff: stf, agent: true, feat: (o.biz && o.biz.features) || {}, brLimited: false, fin: null, pay: null, notes: null, grpOn: false, finOff: true,
@@ -191,6 +192,7 @@ async function answer(db, m, o) {
       turns.push({ role: 'call', calls: take });
       const res = [];
       for (const c of take) res.push({ name: c.name, data: await runExt(String((c && c.name) || ''), c && c.args, ctx, names) });
+      for (const c of take) { const n = String((c && c.name) || '').slice(0, 40), ds = c && c.args && typeof c.args.dataset === 'string' ? c.args.dataset : ''; tl.push(n === 'queryData' && Object.prototype.hasOwnProperty.call(DA().DATASETS, ds) ? n + ':' + ds : n); }
       turns.push({ role: 'res', results: res });
     }
   } catch (e) {
@@ -223,7 +225,7 @@ async function answer(db, m, o) {
   const col = db.collection(`sec_chat/${uid}/m`);
   const b = db.batch();
   b.set(col.doc(), { t: now, role: 'u', text: 'התקבל ' + CH_NAME[m.ch] + ':\n' + text, ch: m.ch });
-  b.set(col.doc(), { t: now + 1, role: 'a', text: 'נשלח ' + CH_NAME[m.ch] + ':\n' + out, ch: m.ch, mode: 'ext' });
+  b.set(col.doc(), { t: now + 1, role: 'a', text: 'נשלח ' + CH_NAME[m.ch] + ':\n' + out, ch: m.ch, mode: 'ext', tl: [...new Set(tl)].slice(0, 20) }); // tl – שלב 2 (זיכרון משותף): בלי tl התור לא נלמד
   b.set(ref, Object.assign({ xh: h, xt: now, xp: FV.delete(), xpt: FV.delete() }, first ? { xn: true } : {}), { merge: true });
   await b.commit().catch((e) => logger.warn('sec-ext: chat copy failed', { code: e && e.code }));
   return { handled: true, kind: 'ext', sent: true, att: false };
