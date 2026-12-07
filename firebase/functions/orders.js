@@ -30,6 +30,10 @@
 //   ordcfg/main        { pay: { mode: 'link'|'phone', has }, src: { <br>: 'stock' | <br> }, upd }   – הקישור עצמו לא כאן
 //                        15.11.2026 (החלטה 32, חלק א) – תוספות ב-pay, רק כשאינן ברירת מחדל: kind:'both' (פרטי אשראי וגם קישור), after:true (חיוב אחרי ליקוט),
 //                        mg (אחוז מרווח למסגרת, ברירת מחדל 10), chg:'auto' (נשמר בלבד – בלי חיבור לחברת הסליקה מתנהג כמו 'man'). עסק בלי השדות – כמו קודם
+//                        7.12.2026: + web?: { on, url } – דף הזמנה בקישור ללקוחות (ord-web.js). חסר = כבוי
+//                        7.12.2026: + wn?: { <אירוע>: bool } (מנהל) ו-owt?: { <אירוע>: שם תבנית שאושרה } (רק wa-es.js) – הודעות ווטסאפ לפי סטטוס (ord-notify.js)
+//   ord/{id}           + chk?: [pid] – 7.12.2026 (חלק ב): שורות מהמזכירה שזוהו לא בוודאות ("לבדיקה"). עובד מאשר שורה – ordLineOk (ord-notify.js) מוציא את המוצר מהרשימה
+//   ord/{id}           + src:'web-link', web?: { ship:'pick'|'ship', cid? } – 7.12.2026: הזמנה מדף הקישור (cid = לקוח קיים לפי טלפון – רמז בלבד, לא custId)
 //   ordcfg/seq         { n }                                                        – מספור רץ לכל עסק
 //   private/pay        { link, mode, at, by, kind?, after?, mg?, chg? }             – רק השרת (setBusinessPayLink, מנהל־על)
 //   ord/{id}           + auth?: { amt, due, mg, via:'link'|'call', last4?, at, by } – "המסגרת אושרה" (orderAuth ב-ord-pick.js); paid.fr – המסגרת שמולה חויב
@@ -1225,6 +1229,8 @@ async function createCore(db, w, p) {
     const doc = Object.assign({ no, src: p.src || 'staff', br, cust, items, total, status: 'new', by: w.uid, byName: w.name, at: now, upd: now, rv: 1, rsv: { on: true, at: now } }, { vm: pc.vm, vr: pc.vat }, sums(total, pc.vm, pc.vat, disc));
     if (disc) doc.disc = disc;
     if (p.sec) doc.sec = p.sec;
+    if (Array.isArray(p.chk)) { const ck = [...new Set(p.chk.filter((x) => typeof x === 'string' && ID_RE.test(x) && items.some((it) => it.pid === x)))].slice(0, MAX_ITEMS); if (ck.length) doc.chk = ck; } // 7.12.2026 (חלק ב): מוצרים "לבדיקה" (המזכירה)
+    if (p.web && typeof p.web === 'object') doc.web = p.web; // 7.12.2026: הזמנה מדף הקישור (ord-web.js) – { ship, cid? }. לא מקלט של createOrder
     if (typeof p.qt === 'string' && p.qt) doc.qt = p.qt;
     if (note) doc.note = note;
     if (custId) doc.custId = custId;
@@ -1817,7 +1823,29 @@ async function setOrderCfg(request) {
   const w = await who(request);
   mgr(w);
   const input = inputObject(request);
-  onlyKeys(input, ['src', 'vat', 'nc', 'copyF']);
+  onlyKeys(input, ['src', 'vat', 'nc', 'copyF', 'web', 'wn']);
+  if (input.wn !== undefined) { // 7.12.2026 (חלק ג): הודעות ווטסאפ אוטומטיות לפי סטטוס (ord-notify.js) – ordcfg/main.wn = { <אירוע>: true/false }. שינוי חלקי
+    const x = input.wn, EVS = require('./ord-notify')._core.EV;
+    if (Object.keys(input).length > 1 || !x || typeof x !== 'object' || Array.isArray(x) || !Object.keys(x).length) throw bad('bad-wn', 'הגדרה לא תקינה');
+    onlyKeys(x, EVS, 'הודעות ווטסאפ');
+    for (const v of Object.values(x)) if (typeof v !== 'boolean') throw bad('bad-wn', 'ערך: true או false');
+    const db = T.tdb();
+    await db.doc('ordcfg/main').set({ wn: x, upd: Date.now() }, { merge: true });
+    const wn = ((await db.doc('ordcfg/main').get()).get('wn')) || {};
+    if (w.biz.exists) await getFirestore().collection(`b/${w.bizId}/audit`).add({ by: w.uid, t: Date.now(), act: 'setOrderCfg', note: ('wn=' + Object.entries(x).map(([k, v]) => k + ':' + v).join(',')).slice(0, 500) });
+    return { ok: true, wn };
+  }
+  if (input.web !== undefined) { // 7.12.2026: דף הזמנה בקישור (ord-web.js) – הגדרה נפרדת. ordcfg/main.web = { on, url }
+    const x = input.web;
+    if (Object.keys(input).length > 1 || !x || typeof x !== 'object' || Array.isArray(x)) throw bad('bad-web', 'הגדרה לא תקינה');
+    onlyKeys(x, ['on'], 'דף ההזמנה');
+    if (typeof x.on !== 'boolean') throw bad('bad-web', 'on: true או false');
+    if (w.biz && w.biz.features && w.biz.features.sp === true) throw pre('feature-off', 'דף ההזמנה לא זמין בעסק הזה');
+    const web = { on: x.on, url: require('./ord-web')._core.pageUrl(w.bizId) };
+    await T.tdb().doc('ordcfg/main').set({ web, upd: Date.now() }, { merge: true });
+    if (w.biz.exists) await getFirestore().collection(`b/${w.bizId}/audit`).add({ by: w.uid, t: Date.now(), act: 'setOrderCfg', note: 'web=' + x.on });
+    return { ok: true, web };
+  }
   if (input.copyF !== undefined) { // הגדרה נפרדת (כמו nc). נשמר ב-ordcfg/main.copyF
     if (input.src !== undefined || input.vat !== undefined || input.nc !== undefined) throw bad('bad-copyf', 'שדות להעתקה – הגדרה נפרדת');
     const copyF = await copyFOf(input.copyF);

@@ -173,3 +173,9 @@ test('0.1.29 promoRaw / promoField raw: טקסט גולמי עד 80 תווים �
   // בלי raw – ההתנהגות של 0.1.28 (רשימה לבנה) לא השתנתה
   assert.equal(S.promoField({ lbl: 'הנחה מיוחדת ללקוח', kind: 'text' }).lbl, '?');
 });
+
+test('0.1.30 promoSchema: רק סוגים, אורכי מערכים ושמות מפתחות; ערך שהגיע בטעות → ?; מפתח שהוא נתון → {n} (נספר)', () => {
+  const r = S.promoSchema({ promo: { st: 200, keys: 9, s: { t: 'obj', k: { id: 'num', name: 'קוקה קולה', price: 13.9, ok: true, '7290000000017': 'str', 'phone_0521234567': 'str', 'שם': 'str', items: { t: 'arr', n: 2, of: { t: 'obj', k: { barcode: 'str', x: { t: 'arr', n: '5', of: ['str', 'num'] } } } } } } }, junk: { s: 'x' } });
+  assert.deepEqual(r, { promo: { st: 200, keys: 8, s: { t: 'obj', k: { id: 'num', name: '?', price: '?', ok: '?', '{n}#': 3, '{n}': 'str', items: { t: 'arr', n: 2, of: { t: 'obj', k: { barcode: 'str', x: { t: 'arr', of: ['str', 'num'] } } } } } } } });
+  assert.ok(!/קוקה|13\.9|7290000000017|0521234567/.test(JSON.stringify(r)));
+});

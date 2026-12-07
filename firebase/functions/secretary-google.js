@@ -1931,7 +1931,10 @@ async function ordCreateFromSec(db, o, opt) {
   if (lt === 'fixed') throw pre('already-ordered', 'מהטיוטה הזו כבר נוצרה הזמנה'); // אחרי ה-commit – ההשלמה נשמרת
   let r;
   try {
-    r = await ORD.createCore(db, w, { reqId, br, cust, raw, note: '', custId, input: {}, src: 'mail', sec: { in: mailId, ch: 'mail' } });
+    // 7.12.2026 (חלק ב): מקור לפי ערוץ הטיוטה (mail / wa), ושורות שזוהו לא בוודאות (chk בטיוטה) – ord.chk = רשימת המוצרים "לבדיקה"
+    const ch = o.ch === 'wa' ? 'wa' : 'mail';
+    const chk = src.filter((l) => l.chk === true && typeof l.id === 'string').map((l) => l.id);
+    r = await ORD.createCore(db, w, Object.assign({ reqId, br, cust, raw, note: '', custId, input: {}, src: ch, sec: { in: mailId, ch } }, chk.length ? { chk } : {}));
   } catch (e) {
     await sRef.update({ lk: FieldValue.delete() }).catch(() => {});
     throw e;
@@ -2013,11 +2016,16 @@ async function ordChg(db, id, so, r, now) {
   });
   return ok ? { res: 'chg', lines: !!up.lines } : { res: 'mgr', why: 'st' };
 }
-const cfmText = (c) => ['שלום,', '', 'תודה, ההזמנה שלך התקבלה ונרשמה.', 'מספר הזמנה: ' + (c.no || ''), '', 'אם יהיה צורך בפרטים נוספים – נחזור אליך.'].join('\n');
+// 7.12.2026 (חלק ב): "קיבלנו את ההזמנה" עם סיכום – השורות מהטיוטה שאושרה (שם וכמות) והסכום מההזמנה שנוצרה (gross, אחרת total)
+const cfmSum = (lines) => (Array.isArray(lines) ? lines : []).filter((l) => l && l.st === 'ok' && l.name).slice(0, 30).map((l) => '- ' + String(l.name).slice(0, 80) + ' × ' + l.qty + (l.unit ? ' ' + String(l.unit).slice(0, 20) : ''));
+const cfmText = (c, lines) => {
+  const L = cfmSum(lines), amt = typeof c.gross === 'number' ? c.gross : c.total;
+  return ['שלום,', '', 'תודה, קיבלנו את ההזמנה והיא נרשמה.', 'מספר הזמנה: ' + (c.no || '')].concat(L.length ? ['', 'סיכום ההזמנה:'].concat(L) : [], typeof amt === 'number' ? ['סה"כ: ₪' + amt] : [], ['', 'אם יהיה צורך בפרטים נוספים – נחזור אליך.']).join('\n');
+};
 // מייל אישור בשרשור – תשובה למייל האישור עצמו (x), לכתובת to של sec_ord בלבד. פעם אחת לטיוטה (cf), דרך טיוטת התשובה (מול secMailSend במקביל)
 async function cfmSend(db, id, x, so, c, now) {
   const dRef = db.doc('sec_draft/' + id);
-  const text = cfmText(c);
+  const text = cfmText(c, so.o && so.o.lines);
   const [rs, ms, ws] = await Promise.all([db.doc('sec_cfg/mail_rep').get(), db.doc('sec_cfg/mail').get(), db.doc('sec_cfg/wa').get()]);
   const no = [];
   if (WA.waCfgOf(ws).stop.on) no.push('stop');
@@ -3852,7 +3860,7 @@ Object.defineProperty(exports, '_core', { enumerable: false, value: {
   mailCost, // secretary-mrq.js – שאלת ההמשך אחרי "החזר עם הערה" (שלב 3)
   outTake, sentWrite, maybeSent, MAYBE_SENT, // secretary-th.js fileSend (מילוי טפסים שלב 2)
   mailApi: { list: mailList, get: mailGet, draft: mailDraft, done: mailDone, refine: refineOp, mailDoc, searchIn, gmailSearch, ensureIn, routeFile, histInfo, trashOne, newDraft, sendNew, mailCfgOf, GX_RE, NEW_ID_RE },
-  MW_T, mailWork, mailRequeue, ordDraft, ordCreateFromSec, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
+  MW_T, mailWork, mailRequeue, ordDraft, ordCreateFromSec, cfmText, tryAuto, tryMrAuto, refineOp, aiDraft, autoGive, learnSend, repOf, REP_CAP_DEFAULT, REP_CAP_MAX, AUTO_DAY, LOOP_MS, stripName,
   // לבדיקות בתוך התהליך: אותן פונקציות עטופות כמו ב-onCall (T.scoped + טיפול בשגיאות)
   call: { secGoogle: wrap('secGoogle', secGoogle), secMail: wrap('secMail', secMail), secMailSend: wrap('secMailSend', secMailSend), secAdminMail: wrap('secAdminMail', secAdminMail) },
 } });
