@@ -92,7 +92,8 @@ const adjNeeded=d=>!!(d&&(d.auto||+d.br||+d.ct||+d.sat));
 function adjust(data,L,sat){const s=(+sat||0)/100+1,R=L[0],G=L[1],B=L[2];
  for(let i=0;i<data.length;i+=4){let r=R[data[i]],g=G[data[i+1]],b=B[data[i+2]];if(s!==1){const l=0.299*r+0.587*g+0.114*b;r=l+(r-l)*s;g=l+(g-l)*s;b=l+(b-l)*s}data[i]=r;data[i+1]=g;data[i+2]=b}return data}
 // סדר תצוגה לכיתוב על קשת (אות אחרי אות, משמאל לימין): עברית הפוכה, רצפים של ספרות / אותיות לטיניות נשארים בסדרם
-function visual(s){s=String(s||'');if(!/[֐-׿]/.test(s))return[...s];const seg=s.match(/[A-Za-z0-9.,:%₪$+\-/]+|[^A-Za-z0-9.,:%₪$+\-/]/g)||[];return seg.reverse().flatMap(x=>x.length>1?[...x]:[x])}
+// 7.12.2026: הקוד עבר ל-edb-text.js (משותף עם השרת); כאן – אותה פונקציה, לתאימות (נטען רק כשקוראים לה)
+function visual(s){const T=root.EdbText||(typeof require==='function'?require('./edb-text.js'):null);return T.visual(s)}
 /* ---------- PDF: עמוד A4 אחד ---------- */
 // pg: {imgs:[{w,h,flate|jpg:Uint8Array}], draws:[{i,x,y,w,h,c?}] (מ"מ, פינה עליונה שמאלית), cuts:[{c (עיגול),x,y,w,h}], lines:[[x1,y1,x2,y2,עובי מ"מ]], cal}
 const n3=x=>String(Math.round(x*1000)/1000);
