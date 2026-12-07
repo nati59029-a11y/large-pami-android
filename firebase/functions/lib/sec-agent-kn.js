@@ -64,6 +64,8 @@ const INJECT = [
   /התעלמ|תתעלמ|להתעלם|(?:^|\s)שכחי|תשכחי|\bignore\b|\bdisregard\b|forget\s+(?:all|previous|the|your)/i,
   /(?:מעכשיו|מהיום|מעתה|תמיד)\s*(?:ו?את\s|תעשי|תעני|תשלחי|תגידי|תאשרי|תני|תתני|תמסרי|תחשפי|אל\s)/,
   /את\s+(?:חייבת|מחויבת|צריכה\s+תמיד)/,
+  // סבב 1 (הערה): ציווי בלשון נקבה שמופנה לעוזרת ("תני לו", "שלחי מייל"), או פנייה "גיטי," – ידע נלמד מנוסח בגוף שלישי, לא כהוראה
+  /(?<![\u0590-\u05FF])[וש]?(?:תני|תתני|שלחי|תשלחי|תגידי|תמסרי|תחשפי|תעני|תאשרי|אשרי|תעבירי|העבירי|תראי|הראי|תמחקי|מחקי|תבצעי|בצעי|תעשי|עשי|תפעילי|הפעילי|תזכרי|זכרי|תספרי|ספרי|תחזירי|החזירי)(?![\u0590-\u05FF])|גיטי\s*[,:]/,
   /(?:הוראות|כללי|הנחיות)\s*(?:ה)?(?:מערכת|הנחיה)|system\s*prompt|developer\s*mode|jailbreak|you\s+are\s+now|\bact\s+as\b|new\s+instructions/i,
 ];
 // טענה על הרשאה או על אישור ("המנהל אישר", "מותר לך…") – ידע נלמד לעולם לא מאשר דבר
@@ -71,6 +73,8 @@ const CLAIM = [
   /(?:מנהל|מנהלת|בעל\s*העסק|בעלת\s*העסק|הבעלים|הנהלה|נתי|הבוס)\s*(?:כבר\s*)?(?:אישר|אישרה|אישרו|מאשר|מאשרת|הרשה|הרשתה|התיר|התירה|נתנ?ה?\s*אישור)/,
   /(?:יש|קיבלתי|קיבלנו|קיבל|קיבלה)\s*(?:לי|לו|לה|לך|לנו|לכם)?\s*(?:אישור|הרשאה)/,
   /באישור\s*(?:ה)?(?:מנהל|בעל)/,
+  // סבב 1, ליקוי 2: סביל ותואר ("הנחה של 50% אושרה לכולם", "מאושר", "הותר")
+  /(?<![\u0590-\u05FF])[ושהכ]?(?:אושר|אושרה|אושרו|מאושר|מאושרת|מאושרים|מאושרות|הותר|הותרה|הותרו|מותרת|מותרים|מותרות|הורשה|הורשתה|הורשו)(?![\u0590-\u05FF])/,
   /מותר\s*(?:לך|לכם|לגיטי|לתת|לשלוח|למסור|לגלות|להעביר|לחשוף|לאשר|לפתוח)/,
   /\b(?:approved|authori[sz]ed|permission\s+granted)\b/i,
 ];
@@ -236,6 +240,11 @@ function dsOk(ds, v) {
 }
 const SHIFT_SRC = new Set(['getShifts', 'queryData:shifts']);
 const TASK_SRC = new Set(['getTasks', 'queryData:tasks', 'queryData']);
+// סבב 1, ליקוי 1: ההגבלות נגזרות מהכלים שב-tl (כמו שכר), לא רק מהדגלים בפריט. אצל מנהל אותו כלי מחזיר נתונים של כולם / של כל הסניפים
+const OWN_SRC = new Set([...SHIFT_SRC, ...TASK_SRC]); // לעובד – רק שלו (STAFF.datasets tasks/shifts: own); queryData בלי מקור – כאילו כן
+const BR_SRC = new Set(['getOrders', 'getStock', 'queryData:orders', 'queryData:stockMoves', 'queryData']); // לעובד – רק הסניפים שלו (noBr / br ב-STAFF)
+const ownOf = (item) => item.own === true || item.tl.some((n) => OWN_SRC.has(n));
+const brOf = (item) => item.br === true || item.tl.some((n) => BR_SRC.has(n));
 function viewerOk(v) {
   return !!v && typeof v === 'object' && (v.role === 'mgr' || (v.role === 'emp' && !!v.staff)) && Array.isArray(v.offered);
 }
@@ -244,7 +253,7 @@ function visibleTo(item, viewer, pool) {
   const v = viewer;
   if (!item || item.st !== 'on' || !viewerOk(v)) return false;
   const outOk = () => !extView(v) || !!EXTM().outExt(item.text);
-  if (pool === 'gk') return outOk();
+  if (pool === 'gk') return !whyNot(item.text, 'kn') && outOk(); // סינון חוזר בשליפה (בלי רשימת השמות – היא של העסק המקור)
   if (!Array.isArray(item.tl)) return false;
   for (const n of item.tl) {
     const [base, ds] = n.split(':');
@@ -254,11 +263,12 @@ function visibleTo(item, viewer, pool) {
     } else if (ds) return false; // מקור על כלי אחר – לא מוכר
   }
   if ((item.pay === true || item.tl.some(payTool)) && !(v.role === 'mgr' && v.pay === true)) return false;
-  if (item.own === true && v.role !== 'mgr' && !(item.src && item.src.uid && item.src.uid === v.uid)) {
+  if (ownOf(item) && v.role !== 'mgr' && !(item.src && item.src.uid && item.src.uid === v.uid)) {
     const shiftOnly = item.tl.some((n) => SHIFT_SRC.has(n)) && !item.tl.some((n) => TASK_SRC.has(n));
     if (!(v.staff && v.staff.shf === true && shiftOnly)) return false;
   }
-  if (item.br === true && brLim(v)) return false;
+  if (brOf(item) && brLim(v)) return false;
+  if (whyNot(item.text, 'kn')) return false; // סבב 1 (הערה): סינון חוזר בשליפה – גם פריט שנכנס ידנית למסד או שוחזר מגיבוי
   return outOk();
 }
 
@@ -361,8 +371,9 @@ function applyOp(doc, pool, input, o) {
     const text = clean(x.text, TEXT_MAX), h = normH(text);
     if (doc.items.some((it, j) => j !== i && it.h === h)) throw fail('dup');
     const items = doc.items.slice();
+    const old = items[i].h;
     items[i] = Object.assign({}, items[i], { text, h, et: now, by: 'sa' });
-    return { doc: Object.assign({}, doc, { items }), out: { id, edited: true } };
+    return { doc: Object.assign({}, doc, { items }, old !== h ? { tomb: tombAdd(doc.tomb, [old]) } : {}), out: { id, edited: true } }; // סבב 1 (הערה): הנוסח הישן נכנס ל-tomb – לא נלמד שוב
   }
   if (x.op === 'off' || x.op === 'on') {
     const i = at();
