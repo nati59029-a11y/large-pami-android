@@ -309,6 +309,8 @@ Object.assign(exports, require('./ai-assist'));
 Object.assign(exports, require('./ord-promo'));
 // דף הזמנה בקישור ללקוחות (7.12.2026, חלק א): ordWeb (onRequest, us-central1 בלבד – כתובת קבועה בקישור) – ord-web.js
 Object.assign(exports, require('./ord-web'));
+// מחיר לאתר החנות (7.12.2026, יישור האתר – שלב א1): setWebPrice (מנהל) – prod/{id}/p/web + priceLog k:'w'. לא משפיע על ordWeb – web-price.js
+Object.assign(exports, require('./web-price'));
 // הזמנות מהמזכירה ועדכוני לקוח (7.12.2026, חלקים ב–ג): ordLineOk – ord-notify.js
 Object.assign(exports, require('./ord-notify'));
 // הצעת מחיר ללקוח (24.11.2026): qtSave, qtSet (ובהמשך כל פונקציה שנוספת ל-FNS ב-quotes.js – מיוצאת אוטומטית). quotes.js. לא מפורסם עד מיזוג ואישור
