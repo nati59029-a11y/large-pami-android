@@ -219,6 +219,24 @@ describe('א7 – גשר הסטטוס מהאפליקציה (צד האפליקצ�
     assert.equal(logs.length, 1); assert.match(logs[0].note, /לא בוטלה כאן אוטומטית/);
     assert.equal((await SO.onWrite(A, 'ordCanc0003', await get(P + 'orders/ordCanc0003'), { notify: false }, null)).first, false, 'התראה אחת');
     assert.equal((await get(P + 'prod/pA')).q.br2, q0, 'המלאי לא השתנה');
+    assert.match(logs[0].note, /כבר יצאה/, 'הנוסח לפי הסיבה');
+    // מרוץ (סבב 2): ord עובר ל"יצא" בין הקריאה לטרנזקציה של הביטול – לא מבוטל, התראה (הבדיקה בתוך הטרנזקציה)
+    const id5 = await bridge('ordCanc0005');
+    await ok('setOrderStatus', E1, { id: id5, status: 'work' });
+    await pickAll(id5);
+    SO._hooks.beforeCancel = async () => { SO._hooks.beforeCancel = null; await ok('setOrderStatus', E1, { id: id5, status: 'out' }); };
+    let q5;
+    try {
+      const ref5 = adm().doc(P + 'orders/ordCanc0005');
+      await ref5.update({ status: 'cancelled', cancelReason: 'manager_decision' });
+      const a5 = await SO.onWrite(A, 'ordCanc0005', (await ref5.get()).data(), { notify: false }, null);
+      q5 = (await get(P + 'prod/pA')).q.br2;
+      assert.deepEqual([a5.ok, a5.alert, a5.first], [false, true, true], JSON.stringify(a5));
+    } finally { SO._hooks.beforeCancel = null; }
+    const o5 = await get(P + 'ord/' + id5);
+    assert.deepEqual([o5.status, o5.siteCx.st], ['out', 'out'], 'לא בוטלה אוטומטית');
+    assert.equal(o5.cancel, undefined);
+    assert.equal((await get(P + 'prod/pA')).q.br2, q5);
     // הזמנה של עסק/הזמנה אחרת (site.id לא תואם) – לא נוגעים
     await adm().doc(P + 'orders/ordCanc0004').set({ status: 'cancelled', appOrdId: id3 });
     assert.equal((await SO.onWrite(A, 'ordCanc0004', await get(P + 'orders/ordCanc0004'), { notify: false }, null)).skip, 'foreign');

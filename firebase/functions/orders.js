@@ -1683,7 +1683,8 @@ async function cancelOrder(request) {
   return cancelCore(T.tdb(), w, id, reason, input.restock === true);
 }
 // הביטול עצמו (טרנזקציה). א7: גם מהגשר ההפוך – הזמנה שבוטלה באתר (site-ord.js siteCancelled, w = הגשר כמנהל)
-async function cancelCore(db, w, id, reason, restock) {
+// opt.noOut (הגשר ההפוך): הסחורה כבר יצאה (יצא / נשלחה / המלאי הפיזי ירד) – locked בתוך הטרנזקציה, בלי ביטול (הגשר עובר להתראה)
+async function cancelCore(db, w, id, reason, restock, opt) {
   const input = { restock };
   const ref = db.doc('ord/' + id);
   let res = null;
@@ -1693,6 +1694,7 @@ async function cancelCore(db, w, id, reason, restock) {
     const d = s.data();
     if (d.status === 'cancel') { res = { ok: true, dup: true }; return; }
     if (d.status === 'done') throw pre('bad-status', 'הזמנה שהושלמה לא מבוטלת');
+    if (opt && opt.noOut && (d.status === 'out' || d.shp || (d.dv && Array.isArray(d.dv.dl)) || stkOut(d))) throw pre('locked', 'ההזמנה כבר יצאה'); // א7: הגשר ההפוך
     if (isSite(d) && w.role !== 'manager') throw deny('manager-only', 'הזמנה מהאתר – רק מנהל יכול לבטל אותה'); // 8.12.2026 (א6, החלטה 6). ההחזר באתר – שלב א7
     // החלטה 21 (משוב סבב 2): הזמנה עם חשבונית (inv, שלב 4) – לאף אחד, רק זיכוי. הזמנה שנשלחה (shp) – מנהל בלבד, והמלאי חוזר רק עם restock:true.
     // הזמנה שלא נשלחה – כמו קודם (restock לא משנה כלום, המלאי חוזר תמיד)

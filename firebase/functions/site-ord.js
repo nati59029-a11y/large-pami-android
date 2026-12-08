@@ -236,6 +236,8 @@ async function errsOf() { // בתוך העסק (siteCfgGet)
 // בלי לולאה: ord שכבר בוטל ← כלום (dup). ביטול באפליקציה ← app_status cancel ← האתר מבטל ← כאן dup; ובאתר הזמנה מבוטלת ← cancel לא עושה כלום.
 // ord שכבר "יצא" / "הושלם" (או שנחסם לביטול: נשלח / סופק) – לא מבטלים אוטומטית: התראה אחת למנהלים + רישום ביומן (ord.siteCx)
 const SITE_ACT = { uid: 'site', name: 'ביטול באתר', role: 'manager' };
+const _hooks = {}; // בדיקות בלבד (site-st.test.js): beforeCancel – לדמות מרוץ (ord עובר ל"יצא" לפני הטרנזקציה)
+const cxWhy = (st, lock) => (st === 'done' ? 'כבר הושלמה' : st === 'out' ? 'כבר יצאה' : (lock || 'ננעלה לביטול'));
 async function siteCancelled(bizId, oid, after) {
   if (!SC.siteBiz() || bizId !== SC.siteBiz() || !OID_RE.test(oid)) return { ok: false, skip: 'no-site' };
   const id = after && after.appOrdId;
@@ -254,25 +256,24 @@ async function siteCancelled(bizId, oid, after) {
     const w = Object.assign({}, SITE_ACT, { biz, bizId, branches: brs, activeBr: brs.filter((y) => y.on !== false).map((y) => y.id), mine: null });
     const why = ('בוטלה באתר' + (after.cancelReason ? ' (' + s(String(after.cancelReason), 80) + ')' : '')).slice(0, 200);
     let lock = '';
-    if (!['out', 'done'].includes(d.status)) {
-      try { const r = await O.cancelCore(db, w, id, why, false); return { ok: true, st: 'cancel', dup: !!(r && r.dup) }; } catch (e) {
-        if (!(e instanceof HttpsError) || e.code !== 'failed-precondition') throw e;
-        lock = String(e.message || '').slice(0, 120); // ננעלה (נשלחה / סופקה) – התראה במקום ביטול
-      }
+    // הבדיקה "יצא / הושלם / ננעלה" – בתוך הטרנזקציה של cancelCore (noOut), כדי שמעבר ל"יצא" באותו רגע לא יבוטל אוטומטית
+    try { if (_hooks.beforeCancel) await _hooks.beforeCancel(); const c = await O.cancelCore(db, w, id, why, false, { noOut: true }); return { ok: true, st: 'cancel', dup: !!(c && c.dup) }; } catch (e) {
+      if (!(e instanceof HttpsError) || e.code !== 'failed-precondition') throw e;
+      lock = String(e.message || '').slice(0, 120); // יצאה / הושלמה / נשלחה / סופקה – התראה במקום ביטול
     }
     const now = Date.now();
-    let first = false, no = '';
+    let first = false, no = '', stNow = '';
     await db.runTransaction(async (tx) => {
       const x = await tx.get(ref);
       first = false;
       if (!x.exists || x.get('status') === 'cancel' || x.get('siteCx')) return;
-      first = true; no = String(x.get('no') || '');
+      first = true; no = String(x.get('no') || ''); stNow = x.get('status') || '';
       tx.update(ref, { siteCx: { at: now, st: x.get('status') || '' } });
-      tx.set(O.logRef(db, id), O.logData(w, 'siteCx', why + ' – לא בוטלה כאן אוטומטית (' + (lock || 'כבר ' + (x.get('status') === 'done' ? 'הושלמה' : 'יצאה')) + '). החליטו: ביטול ידני / זיכוי'));
+      tx.set(O.logRef(db, id), O.logData(w, 'siteCx', why + ' – לא בוטלה כאן אוטומטית (' + cxWhy(x.get('status'), lock) + '). החליטו: ביטול ידני / זיכוי'));
     });
     if (first) {
       const DR = require('./daily-rep')._core;
-      await DR.pushMgrs(db, { uid: SITE_ACT.uid, bizId }, '', '', { msg: { k: 'ord', id, title: 'הזמנה מהאתר בוטלה באתר', body: `הזמנה ${no || id} בוטלה באתר, אבל באפליקציה היא כבר ${d.status === 'done' ? 'הושלמה' : 'יצאה'} – לא בוטלה אוטומטית. בדקו ובטלו ידנית או זכו.` } }).catch((e) => logger.warn('siteCancelled: push failed', { code: e && e.code }));
+      await DR.pushMgrs(db, { uid: SITE_ACT.uid, bizId }, '', '', { msg: { k: 'ord', id, title: 'הזמנה מהאתר בוטלה באתר', body: `הזמנה ${no || id} בוטלה באתר, אבל באפליקציה היא לא בוטלה אוטומטית (${cxWhy(stNow, lock)}). בדקו ובטלו ידנית או זכו.` } }).catch((e) => logger.warn('siteCancelled: push failed', { code: e && e.code }));
     }
     return { ok: false, alert: true, first };
   });
@@ -327,4 +328,4 @@ exports.siteOrderToApp = onDocumentWritten({ document: 'b/{bizId}/orders/{orderI
   const before = ev.data && ev.data.before && ev.data.before.exists ? ev.data.before.data() : null;
   await onWrite(bizId, String(ev.params.orderId || ''), after, undefined, before);
 });
-Object.defineProperty(exports, '_core', { enumerable: false, value: { bridge, onWrite, siteCancelled, run, fail, retryAll, errsOf, siteOrdRetry: wrapCall(siteOrdRetry), linesOf, dueOf, dayOf, custOf, Perm, whyHe } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { bridge, onWrite, siteCancelled, _hooks, run, fail, retryAll, errsOf, siteOrdRetry: wrapCall(siteOrdRetry), linesOf, dueOf, dayOf, custOf, Perm, whyHe } });
