@@ -67,7 +67,7 @@ describe('sniff – סוג לפי תוכן בלבד', () => {
     assert.equal(FS.sniff(F.docxVba).why, 'macro');
     assert.equal(FS.sniff(F.docxActiveX).why, 'macro');
     assert.equal(FS.sniff(F.docxEmb).why, 'embedded');
-    assert.equal(FS.sniff(F.docxTpl).why, 'remote-template');
+    assert.equal(FS.sniff(F.docxTpl).why, 'remote-link');
     assert.equal(FS.sniff(F.zip).why, 'zip-other');
   });
   it('נדחים: exe (גם בשם form.pdf – השם לא משנה), HTML, doc/xls ישן, PDF עם /Launch (גם #61) או /EmbeddedFile, קובץ ריק / פגום', () => {
@@ -149,5 +149,56 @@ describe('safe-fetch: אפשרויות חדשות (types / max / accept / cd); �
     await assert.rejects(SF.fetchSafe(base + '/to10', { types: T }), { code: 'private' });
     await assert.rejects(SF.fetchSafe(base + '/toLocal', { types: T }), { code: 'private' });
     await assert.rejects(SF.fetchSafe(base + '/r1', { types: T }), { code: 'redirects' });
+  });
+});
+
+// ---------- סבב בדיקה 1: עקיפות שהבודק הוכיח (נכשלו לפני התיקון) ----------
+// PDF עם זרמים: body = [[dict, data(Buffer)]]
+function mkPdf(objs) {
+  const parts = [Buffer.from('%PDF-1.7\n')];
+  objs.forEach(([dict, data], i) => { parts.push(Buffer.from((i + 1) + ' 0 obj\n' + dict + '\nstream\n'), data, Buffer.from('\nendstream\nendobj\n')); });
+  parts.push(Buffer.from('trailer << /Root 1 0 R >>\n%%EOF'));
+  return Buffer.concat(parts);
+}
+const fl = (t) => zlib.deflateSync(Buffer.from(t));
+describe('סבב 1 – ליקוי 1: PDF עם זרמים דחוסים', () => {
+  it('/Launch בתוך זרם אובייקטים דחוס (ObjStm, FlateDecode) – נדחה; גם /La#75nch; גם /EF', () => {
+    assert.equal(FS.sniff(mkPdf([['<< /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode >>', fl('5 0 << /S /Launch /F (cmd.exe) >>')]])).why, 'pdf-launch');
+    assert.equal(FS.sniff(mkPdf([['<< /Type /ObjStm /Filter /FlateDecode >>', fl('5 0 << /S /La#75nch /F (cmd.exe) >>')]])).why, 'pdf-launch');
+    assert.equal(FS.sniff(mkPdf([['<< /Type /ObjStm /Filter [/FlateDecode] >>', fl('<< /Type /Filespec /F (a.exe) /EF << /F 9 0 R >> >>')]])).why, 'pdf-embedded');
+    assert.equal(FS.sniff(mkPdf([['<< /Type /ObjStm /Filter /Fl#61teDecode >>', fl('<< /S /Launch >>')]])).why, 'pdf-launch');
+  });
+  it('זרם שלא נפרס / מסנן אחר / שרשרת מסננים / מוצפן / מעל התקרה – נדחה', () => {
+    assert.equal(FS.sniff(mkPdf([['<< /Filter /FlateDecode >>', Buffer.from('not zlib data at all')]])).why, 'pdf-stream');
+    assert.equal(FS.sniff(mkPdf([['<< /Filter /ASCII85Decode >>', Buffer.from('<~abc~>')]])).why, 'pdf-filter');
+    assert.equal(FS.sniff(mkPdf([['<< /Filter [/ASCII85Decode /FlateDecode] >>', Buffer.from('x')]])).why, 'pdf-filter');
+    assert.equal(FS.sniff(mkPdf([['<< /Filter 7 0 R >>', Buffer.from('x')]])).why, 'pdf-filter');
+    const enc = Buffer.concat([mkPdf([['<< /Length 3 >>', Buffer.from('abc')]]), Buffer.from('\ntrailer << /Encrypt 9 0 R >>')]);
+    assert.equal(FS.sniff(enc).why, 'pdf-encrypted');
+    assert.equal(FS.sniff(mkPdf([['<< /Filter /FlateDecode >>', zlib.deflateSync(Buffer.alloc(9 * 1024 * 1024))]])).why, 'pdf-big');
+  });
+  it('PDF רגיל עם זרם תוכן דחוס ותמונת JPEG – מתקבל (JavaScript מותר)', () => {
+    const ok = mkPdf([['<< /Length 10 /Filter /FlateDecode >>', fl('BT /F1 12 Tf (Form 101) Tj ET')], ['<< /Subtype /Image /Filter /DCTDecode >>', Buffer.from([0xff, 0xd8, 0xff, 0x00, 0x73, 0x74])],
+      ['<< /Type /ObjStm /Filter /FlateDecode >>', fl('<< /S /JavaScript /JS (AFNumber_Format(2)) >>')]]);
+    assert.deepEqual(FS.sniff(ok), { ok: true, ext: 'pdf', mime: 'application/pdf' });
+  });
+});
+describe('סבב 1 – ליקוי 2: קישורים ואובייקטים ב-Office', () => {
+  const RELS = (t) => '<?xml version="1.0"?><Relationships xmlns="x">' + t + '</Relationships>';
+  const OLE_T = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject';
+  it('Follina: document.xml.rels עם oleObject חיצוני (mhtml:) – נדחה', () => {
+    const z = mkZip({ '[Content_Types].xml': CT_DOCX, 'word/document.xml': '<w:document/>', 'word/_rels/document.xml.rels': RELS('<Relationship Id="rId1" Type="' + OLE_T + '" Target="mhtml:https://evil.example/x.html!x-usc:https://evil.example/x.html" TargetMode="External"/>') });
+    assert.notEqual(FS.sniff(z).ok, true); assert.ok(['embedded', 'remote-link'].includes(FS.sniff(z).why));
+    const fr = mkZip({ '[Content_Types].xml': CT_DOCX, 'word/document.xml': '<w:document/>', 'word/_rels/webSettings.xml.rels': RELS('<Relationship Id="r" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/frame" Target="https://evil.example/f" TargetMode="External"/>') });
+    assert.equal(FS.sniff(fr).why, 'remote-link');
+  });
+  it('אובייקט OLE מחוץ ל-embeddings/ (word/media/oleObject1.bin) וקישור oleObject פנימי – נדחה', () => {
+    assert.equal(FS.sniff(mkZip({ '[Content_Types].xml': CT_DOCX, 'word/document.xml': '<w:document/>', 'word/media/oleObject1.bin': 'x' })).why, 'embedded');
+    assert.equal(FS.sniff(mkZip({ '[Content_Types].xml': CT_DOCX, 'word/document.xml': '<w:document/>', 'word/media/img9.bin': 'x', 'word/_rels/document.xml.rels': RELS('<Relationship Id="r" Type="' + OLE_T + '" Target="media/img9.bin"/>') })).why, 'embedded');
+  });
+  it('xlsx עם xl/externalLinks/ (DDE) – נדחה; קישור hyperlink חיצוני – מותר', () => {
+    assert.equal(FS.sniff(mkZip({ '[Content_Types].xml': CT_XLSX, 'xl/workbook.xml': '<workbook/>', 'xl/externalLinks/externalLink1.xml': '<externalLink/>' })).why, 'remote-link');
+    const ok = mkZip({ '[Content_Types].xml': CT_DOCX, 'word/document.xml': '<w:document/>', 'word/_rels/document.xml.rels': RELS('<Relationship Id="r" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://gov.example/" TargetMode="External"/>') });
+    assert.equal(FS.sniff(ok).ok, true);
   });
 });

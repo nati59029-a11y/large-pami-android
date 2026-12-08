@@ -75,11 +75,12 @@ function fakeDb(data) {
     get: async () => snap(path),
     create: async (v) => { if (db.failCreate) throw new Error('boom'); if (D.has(path)) throw Object.assign(new Error('exists'), { code: 6 }); D.set(path, v); },
     set: async (v) => { D.set(path, v); } });
-  const coll = (cpath, filt) => ({
+  const coll = (cpath, filt, lim) => ({
     doc: (id) => docRef(cpath + '/' + (id || 'auto' + String(++auto).padStart(16, '0'))),
-    where: (f, op, v) => coll(cpath, (x) => op === 'array-contains' && Array.isArray(x[f]) && x[f].includes(v)),
-    limit: () => coll(cpath, filt),
-    get: async () => ({ docs: [...D.keys()].filter((k) => k.startsWith(cpath + '/') && k.split('/').length === cpath.split('/').length + 1 && (!filt || filt(D.get(k)))).map(snap) }),
+    where: (f, op, v) => coll(cpath, (x) => op === 'array-contains' && Array.isArray(x[f]) && x[f].includes(v), lim),
+    select: () => coll(cpath, filt, lim),
+    limit: (n) => coll(cpath, filt, n),
+    get: async () => ({ docs: [...D.keys()].filter((k) => k.startsWith(cpath + '/') && k.split('/').length === cpath.split('/').length + 1 && (!filt || filt(D.get(k)))).slice(0, lim || Infinity).map(snap) }),
   });
   const db = { D, doc: docRef, collection: (p) => coll(p), getAll: async (...refs) => refs.map((r) => snap(r.path)) };
   return db;
@@ -305,5 +306,39 @@ describe('בחירת יעד (pick / inText)', () => {
   it('ניקוד וגרשיים לא משנים', () => {
     assert.ok(GF.inText('צוות מ"ש', GF.norm('לקבוצת צוות מש')));
     assert.ok(GF.inText('הַנְהָלָה', GF.norm('להנהלה')));
+  });
+});
+
+describe('סבב בדיקה 1 (נכשלו לפני התיקון)', () => {
+  const none = () => { assert.equal(msgs().length, 0, 'לא נוצרה הודעה'); assert.equal(bucket.files.size, 0, 'לא נשמר קובץ'); };
+  const during = (fn) => { GF.deps.fetch = async (u, o) => { const r = await SF.fetchSafe(u.replace(/^https:\/\/files\.example/, 'http://127.0.0.1:' + port), o); fn(); return r; }; };
+  it('ליקוי 3: עובד שהושבת בזמן ההורדה (עדיין חבר) – לא נשלח', async () => {
+    during(() => db.D.set('staff/e1', { name: 'חני כהן', active: false }));
+    assert.equal((await send({ url: URL1, group: 'הערות עובדת חני' }, staffCtx())).error, 'not-allowed'); none();
+  });
+  it('ליקוי 3: מנהל שהוסר (admins) בזמן ההורדה – לא נשלח', async () => {
+    during(() => db.D.delete('admins/m1'));
+    assert.equal((await send({ url: URL1, group: 'הערות עובדת חני' }, ctxOf())).error, 'not-allowed'); none();
+  });
+  it('ליקוי 4: עובד ששלח – אין שורה ב-sec_log; מנהל – יש', async () => {
+    assert.equal((await send({ url: URL1, group: 'הערות עובדת חני' }, staffCtx())).ok, true);
+    assert.equal([...db.D.keys()].filter((k) => k.startsWith('sec_log/')).length, 0, 'עובד – שום שורה ביומן');
+    assert.equal((await send({ url: URL1, group: 'הערות עובדת חני' }, ctxOf())).ok, true);
+    assert.equal([...db.D.keys()].filter((k) => k.startsWith('sec_log/')).length, 1);
+  });
+  it('הערה 1: "חני" רק כחלק מ"הערות עובדת חני" – המודל מעביר group:"חני", הקובץ הולך לקבוצה הארוכה ולא לשיחה הפרטית עם חני', async () => {
+    db.D.set('staff/e4', { name: 'חני', active: true });
+    db.D.set('grp/dm_e4_m1', { name: 'שיחה פרטית', mem: ['e4', 'm1'], md: true, dm: true });
+    const r = await send({ url: URL1, group: 'חני' }, ctxOf());
+    assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.group, 'הערות עובדת חני');
+    assert.ok(msgs()[0][0].startsWith('grp/g1/m/'));
+  });
+  it('הערה 2: 300 שיחות פרטיות של אחרים לפני הקבוצה – המנהל עדיין מוצא אותה', async () => {
+    const D0 = new Map();
+    for (let i = 0; i < 300; i++) D0.set('grp/dm_x' + i + '_y' + i, { name: 'שיחה פרטית', mem: ['x' + i, 'y' + i], md: true, dm: true });
+    for (const [k, v] of db.D) D0.set(k, v);
+    db.D.clear(); for (const [k, v] of D0) db.D.set(k, v);
+    const r = await send({ url: URL1, group: 'הערות עובדת חני' }, ctxOf());
+    assert.equal(r.ok, true, JSON.stringify(r));
   });
 });

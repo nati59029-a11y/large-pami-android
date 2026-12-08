@@ -2,11 +2,14 @@
 // 8.12.2026 – גיטי מורידה קובץ מהאינטרנט ושולחת לקבוצה (lib/sec-agent-grpfile.js), שלב 1: זיהוי סוג הקובץ לפי התוכן בלבד, ושם קובץ בטוח.
 // פונקציות טהורות, בלי רשת ובלי ספרייה חדשה (zlib המובנה בלבד).
 //   sniff(buf) → { ok: true, ext, mime } או { why }:
-//     PDF  – מתחיל ב-%PDF-. נדחה אם יש /Launch (הפעלת תוכנה) או /EmbeddedFile (קובץ מוטמע) – גם בכתיב #xx. JavaScript מותר (החלטת המשתמש, סבב 2).
-//            זו בדיקת טקסט "במאמץ סביר": זרם דחוס בתוך ה-PDF יכול להסתיר אותן (לא הגנה מלאה).
+//     PDF  – מתחיל ב-%PDF-. נדחה אם יש /Launch (הפעלת תוכנה), /EmbeddedFile או /EF (קובץ מוטמע) – גם בכתיב #xx. JavaScript מותר (החלטת המשתמש, סבב 2).
+//            סבב בדיקה 1 (ליקוי 1): נסרקים גם זרמים דחוסים (FlateDecode – כולל זרמי אובייקטים ObjStm), עם תקרה לכל זרם ולסך הכול.
+//            זרם שאי אפשר לפרוס, מסנן אחר (חוץ מתמונות), PDF מוצפן או חריגה מהתקרה – נדחה (לא סורקים "חלקית").
 //     PNG / JPEG – לפי החתימה. (בלי SVG, GIF, WEBP.)
-//     docx / xlsx – zip: קוראים רק את תיקיית ה-zip (עד 5000 רשומות) ואת [Content_Types].xml (עם תקרת פלט). נדחה: מאקרו (vba*, macroEnabled),
-//            activeX, קבצים מוטמעים (embeddings/), תבנית מרוחקת (attachedTemplate חיצוני), zip שאינו Word/Excel, zip64 / פגום.
+//     docx / xlsx – zip: קוראים רק את תיקיית ה-zip (עד 5000 רשומות), את [Content_Types].xml ואת כל קובצי ה-.rels (עם תקרת פלט לכל קובץ ולסך הכול).
+//            נדחה: מאקרו (vba*, macroEnabled), activeX, אובייקט מוטמע בכל מקום (embeddings/, oleObject*, קישור oleObject / package / aFChunk – גם פנימי),
+//            קישור חיצוני מסוג attachedTemplate / frame / subDocument / externalLink / oleObject / package (למשל Follina – mhtml:), xl/externalLinks/ (DDE),
+//            zip שאינו Word/Excel, zip64 / פגום. קישור רגיל (hyperlink) מותר.
 //     doc / xls ישנים (OLE) – נדחים (החלטת המשתמש, סבב 2). כל השאר – נדחה.
 //   הסוג (mime) והסיומת נקבעים רק כאן – לא לפי מה שהשרת או הכתובת אמרו.
 //   fileName(cd, url, ext) – שם מ-Content-Disposition (גם filename*=UTF-8''), אחרת מסוף הנתיב, אחרת "קובץ"; בלי תווי בקרה / כיוון, / ו-\ → _,
@@ -18,21 +21,64 @@ const MIME = Object.freeze({
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 });
-const LIM = { entries: 5000, xml: 1024 * 1024 };
+const LIM = { entries: 5000, xml: 1024 * 1024, rels: 500, relsTotal: 8 * 1024 * 1024, stream: 8 * 1024 * 1024, pdfTotal: 40 * 1024 * 1024, streams: 5000 };
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const OLE = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
 
 // ---------- PDF ----------
 // כל שם PDF (/Name) אחרי פענוח #xx – כדי ש-/L#61unch לא יעבור
-function pdfWhy(buf) {
-  const s = buf.toString('latin1');
+const pdfNames = (s, fn) => {
   const re = /\/[^\s/[\]<>(){}%]{1,127}/g;
   let m;
   while ((m = re.exec(s)) !== null) {
     let n = m[0];
     if (n.includes('#')) n = n.replace(/#([0-9a-fA-F]{2})/g, (z, h) => String.fromCharCode(parseInt(h, 16)));
-    if (n === '/Launch') return 'pdf-launch';
-    if (n.startsWith('/EmbeddedFile')) return 'pdf-embedded';
+    const r = fn(n);
+    if (r) return r;
+  }
+  return '';
+};
+const badName = (n) => (n === '/Launch' ? 'pdf-launch' : n.startsWith('/EmbeddedFile') || n === '/EF' ? 'pdf-embedded' : '');
+const IMG_F = new Set(['/DCTDecode', '/JPXDecode', '/CCITTFaxDecode', '/JBIG2Decode']);
+// הזרמים: לכל אחד – המילון שלפניו קובע: FlateDecode בלבד → פורסים וסורקים; רק מסנני תמונה → מדלגים; בלי מסנן → כבר נסרק כטקסט; כל השאר → נדחה
+function pdfWhy(buf) {
+  const s = buf.toString('latin1');
+  let w = pdfNames(s, badName);
+  if (w) return w;
+  if (pdfNames(s, (n) => n === '/Encrypt')) return 'pdf-encrypted'; // הזרמים מוצפנים – אי אפשר לבדוק אותם
+  let p = 0, total = 0, count = 0;
+  for (;;) {
+    const i = s.indexOf('stream', p);
+    if (i < 0) break;
+    p = i + 6;
+    if (s.slice(Math.max(0, i - 3), i) === 'end') continue;
+    let st = i + 6;
+    if (s[st] === '\r') st++;
+    if (s[st] !== '\n') continue; // לא מילת המפתח stream
+    st++;
+    if (++count > LIM.streams) return 'pdf-big';
+    const e = s.indexOf('endstream', st);
+    if (e < 0) return 'pdf-stream';
+    p = e + 9;
+    const o = s.lastIndexOf('obj', i);
+    const dict = s.slice(Math.max(o < 0 ? 0 : o, i - 4000), i);
+    const filters = [];
+    let fi = dict.indexOf('/Filter');
+    if (fi < 0) { const k = dict.replace(/#([0-9a-fA-F]{2})/g, (z, h) => String.fromCharCode(parseInt(h, 16))); fi = k.indexOf('/Filter'); if (fi >= 0) return 'pdf-filter'; continue; } // /Filter בכתיב #xx – חשוד
+    const fv = dict.slice(fi + 7, fi + 300);
+    const arr = /^\s*\[([^\]]*)\]/.exec(fv);
+    const src = arr ? arr[1] : (/^\s*(\/[^\s/[\]<>(){}%]+)/.exec(fv) || [])[1];
+    if (!src) return 'pdf-filter';
+    pdfNames(src, (n) => { filters.push(n.replace(/#([0-9a-fA-F]{2})/g, (z, h) => String.fromCharCode(parseInt(h, 16)))); return ''; });
+    if (!filters.length) return 'pdf-filter';
+    if (filters.every((f) => IMG_F.has(f))) continue;
+    if (filters.length !== 1 || (filters[0] !== '/FlateDecode' && filters[0] !== '/Fl')) return 'pdf-filter';
+    let out;
+    try { out = zlib.inflateSync(buf.subarray(st, e), { maxOutputLength: LIM.stream, finishFlush: zlib.constants.Z_SYNC_FLUSH }); } catch (err) { return err && err.code === 'ERR_BUFFER_TOO_LARGE' ? 'pdf-big' : 'pdf-stream'; }
+    total += out.length;
+    if (total > LIM.pdfTotal) return 'pdf-big';
+    w = pdfNames(out.toString('latin1'), badName);
+    if (w) return w;
   }
   return '';
 }
@@ -69,6 +115,24 @@ function zipRead(buf, ent) {
   if (ent.method !== 8) return null;
   try { return zlib.inflateRawSync(data, { maxOutputLength: LIM.xml }); } catch (e) { return null; }
 }
+const REL_ANY = /(^|\/)(oleObject|package|aFChunk)$/i;                              // אובייקט / קובץ מוטמע – גם פנימי
+const REL_EXT = /(^|\/)(attachedTemplate|frame|subDocument|externalLink|externalLinkPath|oleObject|package)$/i; // קישור חיצוני מסוכן
+function relsWhy(xml) {
+  let p = 0;
+  for (;;) {
+    const i = xml.indexOf('<Relationship', p);
+    if (i < 0) return '';
+    const j = xml.indexOf('>', i);
+    if (j < 0) return 'zip-bad';
+    p = j + 1;
+    const tag = xml.slice(i, j);
+    if (/^<Relationships\b/.test(tag)) continue;
+    const type = (/\bType\s*=\s*["']([^"']*)["']/.exec(tag) || [])[1] || '';
+    const ext = /\bTargetMode\s*=\s*["']External["']/i.test(tag);
+    if (REL_ANY.test(type)) return 'embedded';
+    if (ext && REL_EXT.test(type)) return 'remote-link';
+  }
+}
 function officeOf(buf) {
   const L = zipDir(buf);
   if (!L) return { why: 'zip-bad' };
@@ -76,7 +140,8 @@ function officeOf(buf) {
   for (const x of L) {
     const n = x.name.replace(/\\/g, '/').toLowerCase();
     if (/(^|\/)[^/]*vba[^/]*$/.test(n) || n.includes('activex/')) return { why: 'macro' };
-    if (n.includes('/embeddings/')) return { why: 'embedded' };
+    if (n.includes('embeddings/') || /(^|\/)oleobject[^/]*$/.test(n)) return { why: 'embedded' };
+    if (n.startsWith('xl/externallinks/')) return { why: 'remote-link' };
     names.add(n);
   }
   const isW = names.has('word/document.xml'), isX = names.has('xl/workbook.xml');
@@ -89,12 +154,17 @@ function officeOf(buf) {
   if (/macroEnabled|vbaProject/i.test(cts)) return { why: 'macro' };
   if (isW && !/wordprocessingml\.document\.main\+xml/.test(cts)) return { why: 'zip-other' };
   if (isX && !/spreadsheetml\.sheet\.main\+xml/.test(cts)) return { why: 'zip-other' };
-  // תבנית מרוחקת (Word מוריד בפתיחה תבנית מאתר – דרך מוכרת להכניס מאקרו)
-  const rel = find('word/_rels/settings.xml.rels');
-  if (rel) {
-    const r = zipRead(buf, rel);
+  // כל קובצי הקשרים (.rels) – תבנית / מסגרת / אובייקט מרוחק (Follina), אובייקט מוטמע
+  const rels = L.filter((x) => /\.rels$/i.test(x.name));
+  if (rels.length > LIM.rels) return { why: 'zip-bad' };
+  let total = 0;
+  for (const x of rels) {
+    const r = zipRead(buf, x);
     if (!r) return { why: 'zip-bad' };
-    if (/TargetMode\s*=\s*["']External["']/i.test(r.toString('utf8'))) return { why: 'remote-template' };
+    total += r.length;
+    if (total > LIM.relsTotal) return { why: 'zip-bad' };
+    const w = relsWhy(r.toString('utf8'));
+    if (w) return { why: w };
   }
   return isW ? { ok: true, ext: 'docx', mime: MIME.docx } : { ok: true, ext: 'xlsx', mime: MIME.xlsx };
 }
