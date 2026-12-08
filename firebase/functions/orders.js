@@ -86,6 +86,7 @@ const PAYABLE = ['new', 'work', 'wait_pay'];
 const SHIP_FROM = ['work', 'wait_pay'];
 const PAY_METHODS = ['link', 'phone', 'cash', 'transfer', 'other'];
 const MAX_ITEMS = 50;
+const SITE_MAX_ITEMS = 104; // 8.12.2026 (א6, סבב 1): הזמנה מהאתר – עד 100 פריטים (כמו קופת האתר) + עד 4 שורות התאמה
 const MAX_IMPORT = 200;
 // מי רואה מחיר סיטונאי (החלטת המשתמש 22:07): 'wsCust' = מנהל תמיד; עובד עם ord – רק ללקוח שמסומן wholesale.
 // אפשרויות נוספות לשינוי מהיר: 'mgr' (מנהל בלבד), 'ord' (כל עובד עם הרשאת הזמנות).
@@ -759,9 +760,10 @@ async function prepCell(tx, db, w, input, cust, old) {
 
 // שורות מהלקוח: { pid?, n?, qty, price, from?, c?, lb? }. c/lb – רק בשורה ידנית (00:18): עלות וסניף השורה (ברירת מחדל = סניף ההזמנה), לא משנה מלאי.
 // השם של שורת מוצר נלקח מהמוצר; המחיר – מה שנשלח (העובד רשאי לשנות, תשובה 4).
-// neg (8.12.2026, א6) – רק updateOrder של הזמנה מהאתר (src 'site'): שורה ידנית במחיר שלילי (הנחה/קופון/זיכוי מהאתר) מותרת. אחרת – כמו קודם
+// neg (8.12.2026, א6) – רק updateOrder של הזמנה מהאתר (src 'site'): שורה ידנית במחיר שלילי (הנחה/קופון/זיכוי מהאתר) מותרת, ועד SITE_MAX_ITEMS שורות. אחרת – כמו קודם
 function rawItems(items, neg) {
-  if (!Array.isArray(items) || !items.length || items.length > MAX_ITEMS) throw bad('bad-items', `פריטים: 1 עד ${MAX_ITEMS}`);
+  const mx = neg === true ? SITE_MAX_ITEMS : MAX_ITEMS;
+  if (!Array.isArray(items) || !items.length || items.length > mx) throw bad('bad-items', `פריטים: 1 עד ${mx}`);
   return items.map((it) => {
     if (!it || typeof it !== 'object' || Array.isArray(it)) throw bad('bad-items', 'פריט לא תקין');
     onlyKeys(it, ['pid', 'n', 'qty', 'price', 'from', 'c', 'lb'], 'פריט');
@@ -1044,6 +1046,7 @@ function siteLines(raw, old) {
     return Object.assign({}, x, { qty: r.qty });
   });
   if (left.some((x) => x && x.adj)) throw pre('site-locked', 'הזמנה מהאתר – שורות ההנחה, המשלוח והזיכוי מהאתר לא יורדות');
+  if (!items.some((x) => !x.adj)) throw pre('site-locked', 'הזמנה מהאתר – אי אפשר להוריד את כל המוצרים. אם אין אף מוצר – מבטלים את ההזמנה (מנהל)'); // סבב 1: בלי סכום שלילי
   return items;
 }
 
@@ -1205,6 +1208,7 @@ async function createOrder(request) {
   const input = inputObject(request);
   onlyKeys(input, ['reqId', 'br', 'cust', 'custId', 'items', 'note', 'total', 'cell', 'disc']); // custId = לקוח מקושר (cust/{id}); total נשלח? מתעלמים – השרת מחשב
   const reqId = reqIdOf(input);
+  if (reqId[0] === 's') throw bad('bad-req', 'מזהה בקשה לא תקין'); // 8.12.2026 (א6, סבב 1): מזהים שמתחילים ב-s שמורים לגשר האתר (ord/os{orderId}). המסך שולח r…
   const br = brOf(w, input.br);
   const cust = cleanCust(input.cust);
   const raw = rawItems(input.items);
@@ -1291,8 +1295,8 @@ async function updateOrder(request) {
   const disc = discIn(input.disc);
   const db = T.tdb();
   const ref = db.doc('ord/' + id);
-  // 8.12.2026 (א6): שורה במחיר שלילי – רק בהזמנה מהאתר (שורות ההנחה/הזיכוי שלה). נבדק שוב בטרנזקציה. בלי מחיר שלילי – כמו קודם
-  const neg = Array.isArray(input.items) && input.items.some((it) => it && typeof it === 'object' && typeof it.price === 'number' && it.price < 0) && isSite((await ref.get()).data());
+  // 8.12.2026 (א6): שורה במחיר שלילי / יותר מ-50 שורות – רק בהזמנה מהאתר (שורות ההנחה/הזיכוי שלה, עד 100 פריטים). נבדק שוב בטרנזקציה. אחרת – כמו קודם
+  const neg = Array.isArray(input.items) && (input.items.length > MAX_ITEMS || input.items.some((it) => it && typeof it === 'object' && typeof it.price === 'number' && it.price < 0)) && isSite((await ref.get()).data());
   const raw = input.items === undefined ? null : rawItems(input.items, neg);
   const cust = input.cust === undefined ? null : cleanCust(input.cust);
   const note = input.note === undefined ? null : txt(input.note, 300, 'bad-note', 'הערה');
@@ -1310,6 +1314,8 @@ async function updateOrder(request) {
     if (input.ver !== undefined && d.upd !== input.ver) throw pre('stale', 'ההזמנה השתנתה בינתיים. טענו אותה מחדש ונסו שוב');
     const site = isSite(d); // 8.12.2026 (א6): הזמנה מהאתר – מחירים קבועים, רק הורדה/הקטנה (siteLines), בלי הנחה כללית
     if (!site && raw && raw.some((x) => x.price < 0)) throw bad('bad-price', 'מחיר: מספר בין 0 ל-1,000,000');
+    if (!site && raw && raw.length > MAX_ITEMS) throw bad('bad-items', `פריטים: 1 עד ${MAX_ITEMS}`);
+    if (site && input.cell !== undefined) throw pre('site-locked', 'הזמנה מהאתר – המחירים נקבעו באתר (בלי חבילות והנחה ידנית)'); // סבב 1: cell משנה total/gross
     if (site && disc !== undefined && disc !== (d.disc || 0)) throw pre('site-locked', 'הזמנה מהאתר – המחירים וההנחות נקבעו באתר');
     // 14.11.2026: מחיר ברירת מחדל ומינימום – כמו ביצירה. הזמנה עם vm שומרת את אופן המחירים ואחוז המע"מ שלה; הזמנה ישנה בלי vm – בלי שדות חדשים
     const prc = await priceCtx(tx, db, typeof d.custId === 'string' && ID_RE.test(d.custId) ? d.custId : '', raw ? raw.filter((x) => x.pid).map((x) => x.pid) : [], c);

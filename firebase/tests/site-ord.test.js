@@ -23,17 +23,18 @@ async function call(name, uid, data) {
 const ok = async (name, uid, data) => { const r = await call(name, uid, data); assert.equal(r.status, 'OK', name + ': ' + r.text); return r.result; };
 const get = async (p) => { const s = await adm().doc(p).get(); return s.exists ? s.data() : null; };
 const P = `b/${A}/`;
-const BIZ = { name: A, status: 'active', dataRoot: 'b', schemaVersion: 1, createdAt: 1, createdBy: 'x', features: { orders: true }, brand: { name: 'חנות' },
+const BIZ = { name: A, status: 'active', dataRoot: 'b', schemaVersion: 1, createdAt: 1, createdBy: 'x', features: { orders: true, cellular: true }, brand: { name: 'חנות' },
   org: { v: 1, branches: [{ id: 'br1', name: 'א', on: true, sig: [] }, { id: 'br2', name: 'ב', on: true, sig: [] }], banks: [], cards: [] } };
 
 // הזמנת אתר: order + order_pricing/main + order_items. lines: [{ pid /* מוצר אתר */, packs, unit, name?, color? }]
 async function siteOrder(oid, o) {
   const b = adm().batch();
+  o = Object.assign({}, o);
   const ref = adm().doc(P + 'orders/' + oid);
   const items = o.lines.map((l, i) => ({ itemId: 'i' + (i + 1), productId: l.pid, variantId: null, packs: l.packs, unitPrice: l.unit, lineTotal: Math.round(l.unit * l.packs * 100) / 100, priceSource: 'private', discountPercent: null }));
   b.set(ref, Object.assign({ orderNumber: '081226-' + oid.slice(-4), status: 'received', contact: { name: 'רות לקוחה', phone: '050-1234567', email: 'r@x.invalid' }, fulfillment: 'delivery',
     address: { street: 'הרצל 5', city: 'חיפה', notes: 'קומה 2' }, earliestDate: '2026-12-20', estimatedDate: null, createdAt: '2026-12-08T08:00:00.000Z' }, o.order || {}));
-  b.set(ref.collection('order_pricing').doc('main'), Object.assign({ vatPercent: 18, pricesIncludeVat: true, items, subtotal: o.subtotal, shippingFee: o.ship === undefined ? null : o.ship, total: o.total }, o.pricing || {}));
+  if (!o.noPricing) b.set(ref.collection('order_pricing').doc('main'), Object.assign({ vatPercent: 18, pricesIncludeVat: true, items, subtotal: o.subtotal, shippingFee: o.ship === undefined ? null : o.ship, total: o.total }, o.pricing || {}));
   o.lines.forEach((l, i) => b.set(ref.collection('order_items').doc('i' + (i + 1)), { productId: l.pid, variantId: null, nameSnapshot: l.name || 'מוצר ' + l.pid, colorSnapshot: l.color || null, packs: l.packs, stockStatus: 'pending' }));
   await b.commit();
 }
@@ -210,5 +211,77 @@ describe('הזמנה מהאתר – חסימות באפליקציה (א6)', () =
     const N = require('../functions/ord-notify')._core;
     const o = await get(P + 'ord/' + id);
     assert.deepEqual(await N.onOrd(id, null, o, {}), []);
+  });
+});
+
+describe('א6 סבב 1 – תיקונים', () => {
+  it('updateOrder: cell (חבילה / הנחה ידנית) חסום להזמנה מהאתר; הורדת כל המוצרים חסומה (בלי סכום שלילי)', async () => {
+    await siteOrder('ordCell0001', PRIV);
+    const id = (await bridge('ordCell0001')).id;
+    assert.equal((await call('updateOrder', MGR, { id, cell: { lines: [{ phone: '0521234567' }], man: 50 } })).reason, 'site-locked');
+    const o = await get(P + 'ord/' + id);
+    const adjOnly = o.items.filter((x) => x.adj).map((x) => ({ n: x.n, qty: x.qty, price: x.price }));
+    assert.equal((await call('updateOrder', MGR, { id, items: adjOnly })).reason, 'site-locked');
+    const o2 = await get(P + 'ord/' + id);
+    assert.deepEqual([o2.total, o2.gross, o2.cell], [83, 83, undefined]);
+  });
+  it('100 שורות: נכנסת במלואה (סכום ושריון), ועריכה (חוסר) של הזמנה עם יותר מ-50 שורות עובדת; הזמנה רגילה – עדיין עד 50', async () => {
+    const lines = Array.from({ length: 100 }, (_, i) => (i % 2 ? { pid: 'sA', packs: 1, unit: 25, name: 'עוגה', color: 'צבע ' + i } : { pid: 'sX', packs: 1, unit: 8, name: 'מפית' }));
+    await siteOrder('ord100L0001', { lines, subtotal: 1650, ship: 0, total: 1650 });
+    const r = await bridge('ord100L0001');
+    assert.equal(r.ok, true);
+    const o = await get(P + 'ord/' + r.id);
+    assert.equal(o.items.length, 100); assert.equal(o.total, 1650); assert.equal(sum(o.items), 1650);
+    assert.deepEqual((await get(P + 'prod/pA')).r, { br2: 50 });
+    const items = o.items.map((x) => Object.assign({ n: x.n, qty: x.qty, price: x.price }, x.pid ? { pid: x.pid } : {})).slice(1); // מפית אחת חסרה
+    assert.equal((await ok('updateOrder', E1, { id: r.id, items })).total, 1642);
+    const n = await ok('createOrder', MGR, { reqId: 'regular-0101', br: 'br1', cust: { name: 'רגיל', phone: '0521111111' }, items: [{ pid: 'pA', qty: 1 }] });
+    assert.equal((await call('updateOrder', MGR, { id: n.id, items: Array.from({ length: 51 }, () => ({ pid: 'pA', qty: 1 })) })).reason, 'bad-items');
+  });
+  it('תקיפה: ord/os{oid} קיים שאינו של הגשר → שגיאה קבועה, בלי appOrdId; createOrder עם reqId שמתחיל ב-s נדחה', async () => {
+    assert.equal((await call('createOrder', E1, { reqId: 'sordAtk0001', br: 'br1', cust: { name: 'x', phone: '0521111111' }, items: [{ pid: 'pA', qty: 1 }] })).reason, 'bad-req');
+    await siteOrder('ordAtk0001', PRIV);
+    await adm().doc(P + 'ord/osordAtk0001').set({ no: 9, src: 'staff', status: 'new', items: [{ pid: 'pA', n: 'x', qty: 1, price: 1 }], total: 1, br: 'br1' });
+    const r = await SO.run(A, 'ordAtk0001', { notify: false });
+    assert.equal(r.err, 'dup-foreign');
+    const so = await get(P + 'orders/ordAtk0001');
+    assert.equal(so.appOrdId, undefined);
+    assert.equal(so.appSyncError.why, 'dup-foreign');
+    assert.equal((await get(P + 'siteerr/ordAtk0001')).why, 'dup-foreign');
+  });
+  it('כשל קבוע → רשומה למנהל (siteerr + appSyncError) והתראה פעם אחת; סימון השגיאה לא מפעיל שוב; "נסה שוב" (מנהל) אחרי התיקון → נכנסת והרשומה נמחקת', async () => {
+    await siteOrder('ordFail0001', Object.assign({}, PRIV, { noPricing: true }));
+    assert.equal((await SO.run(A, 'ordFail0001', { notify: false })).err, 'no-pricing');
+    const e1 = await get(P + 'siteerr/ordFail0001');
+    assert.deepEqual([e1.why, e1.n, e1.no], ['no-pricing', 1, '081226-0001']);
+    const so = await get(P + 'orders/ordFail0001');
+    assert.equal(so.appSyncError.why, 'no-pricing');
+    assert.equal((await SO.onWrite(A, 'ordFail0001', so, { notify: false }, Object.assign({}, so, { appSyncError: undefined }))).skip, 'mark');
+    assert.equal((await SO.fail(A, 'ordFail0001', 'no-pricing', Date.now())).changed, false, 'אותה סיבה – בלי התראה נוספת');
+    assert.equal((await SO.fail(A, 'ordFail0001', 'no-branch', Date.now())).changed, true, 'סיבה חדשה – התראה');
+    await SO.fail(A, 'ordFail0001', 'no-pricing', Date.now());
+    const g = await ok('siteCfgGet', MGR);
+    assert.equal(g.errs.length, 1); assert.equal(g.errs[0].oid, 'ordFail0001'); assert.match(g.errs[0].he, /מחיר/);
+    assert.equal((await call('siteOrdRetry', E1, {})).status, 'permission-denied');
+    const r0 = await ok('siteOrdRetry', MGR, { id: 'ordFail0001' });
+    assert.deepEqual([r0.ok, r0.err, r0.errs.length], [0, 1, 1], 'עדיין שבור');
+    await adm().doc(P + 'orders/ordFail0001/order_pricing/main').set({ vatPercent: 18, pricesIncludeVat: true, items: PRIV.lines.map((l, i) => ({ itemId: 'i' + (i + 1), productId: l.pid, packs: l.packs, unitPrice: l.unit })), subtotal: 78, shippingFee: 20, total: 98, creditUsed: 15, discounts: [{ source: 'coupon' }] });
+    const r1 = await ok('siteOrdRetry', MGR, {});
+    assert.deepEqual([r1.ok, r1.errs.length], [1, 0]);
+    const so2 = await get(P + 'orders/ordFail0001');
+    assert.equal(so2.appOrdId, 'osordFail0001'); assert.equal(so2.appSyncError, undefined);
+    assert.equal((await get(P + 'ord/osordFail0001')).total, 83);
+    assert.equal(await get(P + 'siteerr/ordFail0001'), null);
+  });
+  it('ניסיון חוזר אוטומטי בסנכרון (כל 30 דק\'), והזמנה שבוטלה באתר יוצאת מהרשימה', async () => {
+    await siteOrder('ordAuto0001', Object.assign({}, PRIV, { noPricing: true }));
+    await SO.run(A, 'ordAuto0001', { notify: false });
+    await siteOrder('ordGone0001', Object.assign({}, PRIV, { noPricing: true }));
+    await SO.run(A, 'ordGone0001', { notify: false });
+    await adm().doc(P + 'orders/ordAuto0001/order_pricing/main').set({ vatPercent: 18, pricesIncludeVat: true, items: [{ itemId: 'i1', productId: 'sA', packs: 1, unitPrice: 25 }], subtotal: 25, shippingFee: 0, total: 25 });
+    await adm().doc(P + 'orders/ordGone0001').update({ status: 'cancelled' });
+    await require('../functions/site-cat')._core.tick();
+    assert.equal((await get(P + 'orders/ordAuto0001')).appOrdId, 'osordAuto0001');
+    assert.equal((await adm().collection(P + 'siteerr').get()).size, 0);
   });
 });

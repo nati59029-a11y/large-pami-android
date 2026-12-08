@@ -81,7 +81,7 @@ async function orderPick(request) {
   if (input.upd !== undefined && (typeof input.upd !== 'number' || !Number.isFinite(input.upd))) throw C.bad('bad-field', 'upd לא תקין');
   const id = C.idOf(input.id, 'הזמנה');
   const reqId = C.reqIdOf(input);
-  if (!Array.isArray(input.l) || !input.l.length || input.l.length > 50) throw C.bad('bad-pick', 'סימונים חסרים');
+  if (!Array.isArray(input.l) || !input.l.length || input.l.length > 104) throw C.bad('bad-pick', 'סימונים חסרים'); // 8.12.2026 (א6): עד 104 רק בהזמנה מהאתר – נבדק בטרנזקציה
   const db = T.tdb();
   const ref = db.doc('ord/' + id);
   let res = null;
@@ -90,6 +90,7 @@ async function orderPick(request) {
     const s = await tx.get(ref);
     access(w, s.exists ? s.data() : null);
     const d = s.data();
+    if (input.l.length > 50 && !C.isSite(d)) throw C.bad('bad-pick', 'סימונים חסרים');
     const items = Array.isArray(d.items) ? d.items : [];
     const old = d.pk && typeof d.pk === 'object' ? d.pk : null;
     const again = !!(old && old.rq === reqId);

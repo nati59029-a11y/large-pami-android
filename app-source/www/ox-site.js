@@ -1,6 +1,7 @@
 /* OX-SITE – קטלוג באתר החנות (8.12.2026, יישור האתר לאפליקציה – שלב א5). קובץ עצמאי, נטען אחרי orders-staff.js.
    כרטיס במסך "הגדרות הזמנות" (V.oxCfg, מנהל בלבד): אילו קטגוריות מוצגות באתר, מוצרים מוסתרים, סניף המחיר והמלאי, "סנכרן עכשיו".
    מוצג רק כשלעסק יש אתר מחובר (siteCfgGet מחזיר site:true – SITE_BIZ_ID בשרת). אחרת לא מוצג כלום.
+   א6 (סבב 1): בכרטיס גם רשימת הזמנות מהאתר שלא נכנסו לתור, עם "נסה שוב" (siteOrdRetry).
    ההגדרות נשמרות בשרת (setSiteCfg → ordcfg/site), הסנכרון רץ בשרת כל 30 דקות (siteCatSync) או עכשיו (siteCatSyncNow). אין כתיבה מכאן ל-Firestore. */
 (function(){
 'use strict';
@@ -20,6 +21,9 @@ async function load(){const bz=(typeof SY!=='undefined'&&SY&&SY.bizId)||'';if(S&
 function lastH(l){if(!l)return '<p class="note">עוד לא היה סנכרון.</p>';const n=l.n||{},c=Array.isArray(l.conf)?l.conf:[];
  return `<p class="note">סנכרון אחרון: ${esc(new Date(l.at).toLocaleString('he-IL'))} · ${n.shown||0} מוצרים מוצגים באתר${n.created?` · ${n.created} נוספו עכשיו`:''}${n.conf?` · ${n.conf} לא חוברו`:''}</p>`+
  (c.length?`<details><summary class="note">מוצרים שלא חוברו לאתר (${n.conf})</summary>${c.map(x=>`<div class="li"><span>${esc(x.name||x.pid)}</span><small class="note">${esc(WHY[x.why]||x.why)}</small></div>`).join('')}</details>`:'')}
+/* א6 (סבב 1): הזמנות מהאתר ששולמו ולא נכנסו לתור (siteCfgGet.errs) – הסיבה, ו"נסה שוב" (siteOrdRetry). השרת מנסה שוב לבד כל 30 דקות */
+function errsH(){const L=Array.isArray(S.errs)?S.errs:[];if(!L.length)return '';
+ return `<div class="card" style="border:1px solid #c0392b"><h4 style="margin-top:0">הזמנות מהאתר שלא נכנסו לתור (${L.length})</h4><p class="note" style="margin-top:0">הלקוח שילם באתר, אבל ההזמנה לא נכנסה לתור ההזמנות ולא נשמר לה מלאי. תקנו את הסיבה ולחצו "נסה שוב".</p>${L.map(x=>`<div class="row" style="min-height:44px"><span class="grow">${esc(x.no||x.oid)} – ${esc(x.he||x.why)}<br><small class="note">${esc(new Date(x.at).toLocaleString('he-IL'))}${x.n>1?` · ${x.n} ניסיונות`:''}</small></span><button class="btn g" style="min-height:44px" data-a="oxSiteRetry" data-id="${esc(x.oid)}">נסה שוב</button></div>`).join('')}</div>`}
 function resH(){const q=Q.trim().toLowerCase();if(!q)return '';const hide=new Set(cfg().hide);
  const L=(O().P||[]).filter(p=>!hide.has(p.id)&&String(p.name||'').toLowerCase().includes(q)).slice(0,15);
  return L.length?L.map(p=>`<div class="row" style="min-height:44px"><span class="grow">${esc(p.name)}</span><button class="btn g" style="min-height:44px" data-a="oxSiteHide" data-id="${esc(p.id)}">הסתר באתר</button></div>`).join(''):'<p class="note">לא נמצאו מוצרים</p>'}
@@ -31,7 +35,7 @@ function card(){if(S&&S!=='load'&&BZ!==((typeof SY!=='undefined'&&SY&&SY.bizId)|
  <h4>קטגוריות באתר</h4>${cats.length?cats.map(x=>`<label class="row" style="min-height:44px"><input type="checkbox" data-c="oxSiteCat" data-k="${esc(x.id)}"${on.has(x.id)?' checked':''}> <span>${esc(x.name)}</span></label>`).join(''):'<p class="note">אין קטגוריות</p>'}
  <h4>מוצרים מוסתרים באתר</h4>${c.hide.length?c.hide.map(id=>`<div class="row" style="min-height:44px"><span class="grow">${esc((P.get(id)||{}).name||'מוצר שנמחק')}</span><button class="btn g" style="min-height:44px" data-a="oxSiteShow" data-id="${esc(id)}">הצג באתר</button></div>`).join(''):'<p class="note">אין</p>'}
  <label class="f"><span>הסתרת מוצר – חיפוש</span><input type="search" data-i="oxSiteQ" value="${esc(Q)}" placeholder="שם מוצר"${S.cfg?'':' disabled'}></label><div id="oxSiteRes">${resH()}</div>
- <button class="btn w" style="min-height:44px" data-a="oxSiteSync"${S.cfg?'':' disabled'}>סנכרן עכשיו</button>${lastH(S.last)}</div>`}
+ <button class="btn w" style="min-height:44px" data-a="oxSiteSync"${S.cfg?'':' disabled'}>סנכרן עכשיו</button>${lastH(S.last)}${errsH()}</div>`}
 async function save(x,el){if(el)el.disabled=true;try{const r=await fnCall('setSiteCfg',x);S.cfg=r.cfg;toast('נשמר');redraw()}catch(e){err(e);redraw()}finally{if(el)el.disabled=false}}
 CHG.oxSiteCat=el=>{const k=el.dataset.k,s=new Set(cfg().cats);if(el.checked)s.add(k);else s.delete(k);save({cats:[...s]},el)};
 CHG.oxSiteBr=el=>save({br:el.value||null},el);
@@ -39,6 +43,7 @@ INP.oxSiteQ=el=>{Q=el.value;const r=document.getElementById('oxSiteRes');if(r)r.
 ACT.oxSiteHide=el=>{const h=cfg().hide.concat(el.dataset.id);Q='';save({hide:h},el)};
 ACT.oxSiteShow=el=>save({hide:cfg().hide.filter(x=>x!==el.dataset.id)},el);
 ACT.oxSiteSync=async el=>{el.disabled=true;el.textContent='מסנכרן…';try{const r=await fnCall('siteCatSyncNow',{});S.last=r;toast(`האתר עודכן · ${(r.n&&r.n.written)||0} שינויים`)}catch(e){err(e)}finally{el.disabled=false;el.textContent='סנכרן עכשיו';redraw()}};
+ACT.oxSiteRetry=async el=>{el.disabled=true;try{const r=await fnCall('siteOrdRetry',{id:el.dataset.id});S.errs=r.errs||[];toast(r.ok?'ההזמנה נכנסה לתור':'עדיין לא נכנסה – בדקו את הסיבה')}catch(e){err(e)}finally{el.disabled=false;redraw()}};
 const base=V.oxCfg;
 V.oxCfg=function(){const r=base.apply(this,arguments);try{if(r&&typeof r.h==='string'&&r.h.includes('oxVatF')&&mgr()&&!O().sc)r.h+=card()}catch(e){}return r};
 })();

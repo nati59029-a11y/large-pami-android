@@ -15,12 +15,14 @@
 //   (לא אמורה לקרות – נרשמת אזהרה). שריון מלאי רגיל (rsv) בסניף ordcfg/site.br (כמו מחיר האתר); rsv.due = סוף יום האספקה/האיסוף באתר + יום.
 // אחר כך: site:/b/{bizId}/orders/{orderId}.appOrdId = מזהה ההזמנה באפליקציה (רק השרת כותב; רק כשעוד אין), והתראה לעובדים (כמו דף הקישור).
 // הכנסה: לא נרשמת באפליקציה – אין "שולם" ואין חשבונית להזמנה מהאתר (orders.js isSite), ההכנסה באה מהאתר (site_income_daily).
-// שגיאה קבועה (נתונים לא תקינים) – נרשמת ביומן בלי ניסיון חוזר; שגיאה זמנית – נזרקת והפונקציה מנסה שוב (retry).
+// שגיאה זמנית – נזרקת והפונקציה מנסה שוב (retry). שגיאה קבועה (סבב 1) – רשומה למנהל (siteerr/{oid} + orders.appSyncError + התראה פעם אחת לכל סיבה),
+//   ניסיון חוזר אוטומטי כל 30 דקות (site-cat.js tick) ו"נסה שוב" למנהל (siteOrdRetry). עד 100 פריטים (כמו קופת האתר).
+//   ord/os{oid} שכבר קיים ואינו של הגשר (src/site.id) – שגיאה קבועה, בלי appOrdId. createOrder דוחה reqId שמתחיל ב-s.
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { HttpsError } = require('firebase-functions/v2/https');
 const logger = require('firebase-functions/logger');
-const { getFirestore } = require('firebase-admin/firestore');
-const { LEGACY_REGION } = require('./lib/region');
+const { FieldValue } = require('firebase-admin/firestore');
+const { LEGACY_REGION, onCall } = require('./lib/region');
 const T = require('./lib/tenant');
 const { ilDayStart } = require('./lib/ord-profit');
 const SC = require('./site-cat')._core;
@@ -28,7 +30,7 @@ const SC = require('./site-cat')._core;
 const BY = { uid: 'site', name: 'הזמנה מהאתר' };
 const OID_RE = /^[A-Za-z0-9_-]{7,39}$/; // 's' + המזהה = מזהה בקשה של 8–40 תווים
 const DAY_RE = /^20\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const MAX_LINES = 46; // 50 שורות בהזמנה (orders.js) פחות עד 4 שורות התאמה
+const MAX_LINES = 100; // כמו קופת האתר (site/functions/lib/checkout.js MAX_LINES). + עד 4 שורות התאמה = SITE_MAX_ITEMS ב-orders.js (סבב 1)
 const DAY = 864e5;
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const agOf = (v) => (isNum(v) ? Math.round(v * 100) : 0); // שקלים (כמו באתר) → אגורות
@@ -48,7 +50,7 @@ function dueOf(d) {
 
 // השורות של ord מהמסמכים של האתר. pr = order_pricing/main, its = order_items (Map itemId → data), sp = מוצרי האתר (Map id → data),
 // app = מוצרי האפליקציה הקיימים (Set pid). מחזיר { raw, due /* אגורות */, fix /* אגורות */ }
-function linesOf(o, pr, its, sp, app) {
+function linesOf(o, pr, its, sp, app, br) {
   const P = Array.isArray(pr.items) ? pr.items : [];
   if (!P.length) throw new Perm('no-items');
   if (P.length > MAX_LINES) throw new Perm('too-many-items');
@@ -68,6 +70,7 @@ function linesOf(o, pr, its, sp, app) {
     const pid = a && typeof a.pid === 'string' && app.has(a.pid) && (p.unitsPerPack == null || p.unitsPerPack === 1) ? a.pid : null;
     const r = { n: (col ? nm + ' – ' + col : nm).slice(0, 80), qty: l.packs, price: unit / 100 };
     if (pid) r.pid = pid;
+    if (pid && br && br !== '_') r.from = br; // סבב 1 (הערה 1): השריון בסניף האתר, לא "לפי המלאי" (סניף מקור קבוע של העסק – ordcfg/main.src – עדיין גובר, כמו בכל הזמנה)
     raw.push(r);
     sum += unit * l.packs;
   }
@@ -126,11 +129,11 @@ async function bridge(bizId, oid, opt) {
     const apids = [...new Set([...sp.values()].map((p) => p.app && p.app.pid).filter((x) => typeof x === 'string' && O.ID_RE.test(x)))];
     const apl = apids.length ? await db.getAll(...apids.map((id) => db.doc('prod/' + id))) : [];
     const app = new Set(apl.filter((d) => d.exists).map((d) => d.id));
-    const L = linesOf(o, pr, its, sp, app);
-    if (L.fix) logger.warn('siteOrderToApp: total mismatch, fix line added', { bizId, oid, fix: L.fix });
     const brs = await W.brsOf(biz);
     const br = SC.brOfCfg(SC.cfgOf(cs.exists ? cs.data() : {}), brs);
     if (!br) throw new Perm('no-branch');
+    const L = linesOf(o, pr, its, sp, app, br);
+    if (L.fix) logger.warn('siteOrderToApp: total mismatch, fix line added', { bizId, oid, fix: L.fix });
     const w = Object.assign({}, BY, { biz, bizId, branches: brs, activeBr: brs.filter((y) => y.on !== false).map((y) => y.id), mine: null });
     const ship = o.fulfillment === 'delivery' ? 'ship' : 'pick';
     const day = dayOf(o);
@@ -147,31 +150,123 @@ async function bridge(bizId, oid, opt) {
       if (e instanceof HttpsError && ['invalid-argument', 'not-found', 'failed-precondition', 'permission-denied'].includes(e.code)) throw new Perm('core:' + ((e.details && e.details.reason) || e.code));
       throw e;
     }
-    // appOrdId – רק כשעוד אין (בהפעלה מקבילה שתי ההפעלות מגיעות לאותה ord, וכותבות את אותו ערך פעם אחת)
+    // סבב 1 (ליקוי 3): ord/os{oid} שכבר קיים – רק אם זו באמת ההזמנה של הגשר (src 'site' ו-site.id). אחרת – שגיאה קבועה (התראה), בלי appOrdId
+    if (r.dup) {
+      const ex = await db.doc('ord/' + r.id).get();
+      if (!ex.exists || ex.get('src') !== 'site' || !ex.get('site') || ex.get('site').id !== oid) throw new Perm('dup-foreign');
+    }
+    // appOrdId – רק כשעוד אין (בהפעלה מקבילה שתי ההפעלות מגיעות לאותה ord, וכותבות את אותו ערך פעם אחת). סימון שגיאה קודם (appSyncError) נמחק
     await sdb.runTransaction(async (tx) => {
       const x = await tx.get(oref);
-      if (x.exists && !x.get('appOrdId')) tx.update(oref, { appOrdId: r.id });
+      if (x.exists && !x.get('appOrdId')) tx.update(oref, Object.assign({ appOrdId: r.id }, x.get('appSyncError') !== undefined ? { appSyncError: FieldValue.delete() } : {}));
     });
+    await db.doc('siteerr/' + oid).delete().catch(() => {});
     if (!r.dup && !(opt && opt.notify === false)) await W.notifyStaff(db, bizId, r, cust.name, 'הזמנה חדשה מהאתר');
     return { ok: true, id: r.id, no: r.no, total: r.total, dup: !!r.dup, warn: r.warn };
   });
 }
 
-// גוף הטריגר: רק received בלי appOrdId (כל כתיבה אחרת – בלי קריאה נוספת)
-async function onWrite(bizId, oid, after, opt) {
+// סבב 1 (ליקוי 5): שגיאה קבועה – ההזמנה שולמה באתר ולא נכנסה לתור. נרשם במקום שהמנהל רואה ויכול לנסות שוב:
+//   (default): siteerr/{oid} (בנתיב העסק) = { oid, no, why, at, first, n } – רשימה בכרטיס "קטלוג באתר החנות" (siteCfgGet.errs) עם "נסה שוב" (siteOrdRetry);
+//   site: orders/{oid}.appSyncError = { why, at } – רק כשהסיבה השתנתה (הכתיבה הזו לא מפעילה את הגשר שוב – onWrite);
+//   התראה למנהלים (pushMgrs, כמו ord-rsv.js) – פעם אחת לכל סיבה. ניסיון חוזר אוטומטי: כל 30 דקות עם הסנכרון (site-cat.js tick → retryAll).
+const WHY_HE = { 'no-branch': 'לא נבחר סניף פעיל לאתר', 'too-many-items': 'יותר מ-100 שורות בהזמנה', 'no-items': 'בהזמנה אין פריטים', 'no-pricing': 'חסרים פרטי המחיר של ההזמנה',
+  'no-vat': 'חסר אחוז מע"מ', 'bad-line': 'שורה לא תקינה בהזמנה', 'dup-foreign': 'כבר קיימת באפליקציה הזמנה אחרת עם אותו מזהה' };
+const whyHe = (w) => WHY_HE[w] || (String(w).startsWith('core:') ? 'האפליקציה דחתה את ההזמנה (' + String(w).slice(5, 40) + ')' : String(w).slice(0, 60));
+async function fail(bizId, oid, why, now) {
+  try {
+    const biz = await T.loadBiz(bizId);
+    if (!biz) return null;
+    const sdb = SC.siteDb(bizId), oref = sdb.doc('orders/' + oid);
+    const os = await oref.get();
+    const no = os.exists ? s(String(os.get('orderNumber') || ''), 20) : '';
+    let changed = false;
+    await T.runInBiz({ bizId, prefix: T.bizPrefix(biz), biz }, async () => {
+      const db = T.tdb(), ref = db.doc('siteerr/' + oid);
+      await db.runTransaction(async (tx) => {
+        const e = await tx.get(ref);
+        changed = !e.exists || e.get('why') !== why;
+        tx.set(ref, { oid, no, why, at: now, first: e.exists ? e.get('first') || now : now, n: (e.exists ? Number(e.get('n')) || 0 : 0) + 1 });
+      });
+      if (changed) {
+        const DR = require('./daily-rep')._core;
+        await DR.pushMgrs(db, { uid: BY.uid, bizId }, '', '', { msg: { k: 'ord', id: '', title: 'הזמנה מהאתר לא נכנסה לתור', body: `הזמנה ${no || oid} שולמה באתר ולא נכנסה לתור: ${whyHe(why)}. בדקו ב"הגדרות הזמנות" ← "קטלוג באתר החנות" ונסו שוב` } }).catch((e) => logger.warn('siteOrd: push failed', { code: e && e.code }));
+      }
+    });
+    if (os.exists && (!os.get('appSyncError') || os.get('appSyncError').why !== why)) await oref.update({ appSyncError: { why, at: now } });
+    return { changed };
+  } catch (e) { logger.error('siteOrd: fail record failed', { bizId, oid, name: e && e.name, code: e && e.code }); return null; }
+}
+// הרצה אחת עם רישום שגיאה קבועה. שגיאה זמנית – נזרקת (הטריגר מנסה שוב)
+async function run(bizId, oid, opt) {
+  try {
+    const r = await bridge(bizId, oid, opt);
+    if (r && r.skip && ['status', 'demo', 'no-order'].includes(r.skip)) await clearErr(bizId, oid); // ההזמנה כבר לא ממתינה (בוטלה / טופלה) – יוצאת מהרשימה
+    return r;
+  } catch (e) {
+    if (e instanceof Perm) { logger.error('siteOrderToApp: permanent', { bizId, oid, why: e.message }); await fail(bizId, oid, e.message, Date.now()); return { ok: false, err: e.message }; }
+    throw e;
+  }
+}
+async function clearErr(bizId, oid) {
+  const biz = await T.loadBiz(bizId);
+  if (biz) await T.runInBiz({ bizId, prefix: T.bizPrefix(biz), biz }, () => T.tdb().doc('siteerr/' + oid).delete()).catch(() => {});
+}
+// כל ההזמנות שנכשלו (עד 50) – שוב. מהסנכרון כל 30 דקות ומ"נסה שוב"
+async function retryAll(bizId, only) {
+  const biz = await T.loadBiz(bizId);
+  if (!biz) return { n: 0 };
+  const ids = await T.runInBiz({ bizId, prefix: T.bizPrefix(biz), biz }, async () => (await T.tdb().collection('siteerr').limit(50).get()).docs.map((d) => d.id));
+  const out = { n: 0, ok: 0, err: 0 };
+  for (const oid of ids) {
+    if (only && oid !== only) continue;
+    out.n++;
+    try { const r = await run(bizId, oid); if (r && r.ok) out.ok++; else if (r && r.err) out.err++; } catch (e) { out.err++; logger.warn('siteOrd: retry failed', { bizId, oid, code: e && e.code }); }
+  }
+  return out;
+}
+async function errsOf() { // בתוך העסק (siteCfgGet)
+  return (await T.tdb().collection('siteerr').orderBy('at', 'desc').limit(50).get()).docs.map((d) => ({ oid: d.id, no: d.get('no') || '', why: d.get('why') || '', he: whyHe(d.get('why')), at: d.get('at') || 0, n: d.get('n') || 0 }));
+}
+
+// גוף הטריגר: רק received בלי appOrdId (כל כתיבה אחרת – בלי קריאה נוספת). before – לזיהוי הכתיבה של סימון השגיאה עצמו (בלי לולאה)
+async function onWrite(bizId, oid, after, opt, before) {
   if (!after || after.status !== 'received' || after.appOrdId || after.isDemo === true) return { ok: false, skip: 'filter' };
-  try { return await bridge(bizId, oid, opt); } catch (e) {
-    if (e instanceof Perm) { logger.error('siteOrderToApp: permanent', { bizId, oid, why: e.message }); return { ok: false, err: e.message }; }
+  const se = (x) => JSON.stringify((x && x.appSyncError) || null);
+  if (after.appSyncError && se(before) !== se(after)) return { ok: false, skip: 'mark' };
+  try { return await run(bizId, oid, opt); } catch (e) {
     logger.error('siteOrderToApp failed (retry)', { bizId, oid, name: e && e.name, code: e && e.code, msg: String(e && e.message).slice(0, 200) });
     throw e;
   }
 }
+
+// siteOrdRetry({ id? }) – מנהל: ניסיון חוזר להזמנות אתר שלא נכנסו (id – אחת). מחזיר את התוצאה ואת הרשימה המעודכנת
+async function siteOrdRetry(request) {
+  const O = require('./orders')._core;
+  const w = await O.who(request);
+  if (w.role !== 'manager') throw O.deny('manager-only', 'רק מנהל יכול לנסות שוב');
+  const input = require('./lib/roles').inputObject(request);
+  O.onlyKeys(input, ['id']);
+  if (input.id !== undefined && (typeof input.id !== 'string' || !OID_RE.test(input.id))) throw O.bad('bad-id', 'מזהה לא תקין');
+  if (!SC.siteBiz() || w.bizId !== SC.siteBiz()) throw O.pre('no-site', 'לעסק הזה אין אתר חנות מחובר');
+  const r = await retryAll(w.bizId, input.id);
+  return Object.assign(r, { errs: await errsOf() });
+}
+const wrapCall = (fn) => T.scoped(async (request) => {
+  try { return await fn(request); } catch (e) {
+    if (e instanceof HttpsError) throw e;
+    logger.error('siteOrdRetry failed', { name: e && e.name, code: e && e.code });
+    throw new HttpsError('internal', 'שגיאה בפעולה. נסו שוב.', { reason: 'internal' });
+  }
+});
+exports.siteOrdRetry = onCall({ timeoutSeconds: 300 }, wrapCall(siteOrdRetry));
 
 const dbId = (() => { try { return SC.siteDbId(); } catch (e) { return 'site'; } })();
 exports.siteOrderToApp = onDocumentWritten({ document: 'b/{bizId}/orders/{orderId}', database: dbId, region: LEGACY_REGION, retry: true, timeoutSeconds: 60, memory: '256MiB', maxInstances: 5 }, async (ev) => {
   const bizId = String((ev.params && ev.params.bizId) || '');
   if (!T.BIZ_RE.test(bizId) || bizId !== SC.siteBiz()) return;
   const after = ev.data && ev.data.after && ev.data.after.exists ? ev.data.after.data() : null;
-  await onWrite(bizId, String(ev.params.orderId || ''), after);
+  const before = ev.data && ev.data.before && ev.data.before.exists ? ev.data.before.data() : null;
+  await onWrite(bizId, String(ev.params.orderId || ''), after, undefined, before);
 });
-Object.defineProperty(exports, '_core', { enumerable: false, value: { bridge, onWrite, linesOf, dueOf, dayOf, custOf, Perm } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { bridge, onWrite, run, fail, retryAll, errsOf, siteOrdRetry: wrapCall(siteOrdRetry), linesOf, dueOf, dayOf, custOf, Perm, whyHe } });

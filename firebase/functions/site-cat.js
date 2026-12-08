@@ -222,7 +222,8 @@ async function siteCfgGet(request) {
   if (!siteOn(w)) return { site: false };
   const s = await T.tdb().doc('ordcfg/site').get();
   const brDef = await WP.webBr(w.biz);
-  return { site: true, cfg: s.exists ? cfgOf(s.data()) : null, brDef, last: (s.exists && s.get('last')) || null };
+  const errs = await require('./site-ord')._core.errsOf().catch(() => []); // א6 (סבב 1): הזמנות אתר ששולמו ולא נכנסו לתור – עם "נסה שוב" (siteOrdRetry)
+  return { site: true, cfg: s.exists ? cfgOf(s.data()) : null, brDef, last: (s.exists && s.get('last')) || null, errs };
 }
 
 // setSiteCfg({ cats?, hide?, br? }) – מנהל. שדה שלא נשלח לא משתנה. br: null = ברירת המחדל (הסניף הפעיל הראשון)
@@ -281,7 +282,10 @@ async function tick(opt) {
   const biz = await T.loadBiz(id);
   if (!biz || biz.status !== 'active' || !biz.features || biz.features.orders !== true) return { ok: false, reason: 'biz-off' };
   const b = bOf(biz);
-  return inB(b, () => syncBiz(b, opt));
+  const r = await inB(b, () => syncBiz(b, opt));
+  // א6 (סבב 1): ניסיון חוזר להזמנות אתר שלא נכנסו לתור (siteerr) – באותה ריצה, בלי לשנות את דוח הסנכרון
+  try { await require('./site-ord')._core.retryAll(id); } catch (e) { logger.warn('siteCatSync: site order retry failed', { name: e && e.name, code: e && e.code }); }
+  return r;
 }
 
 const wrap = (name, fn) => T.scoped(async (request) => {

@@ -166,6 +166,7 @@ async function arOc(request) {
     const [m, s, q, mc] = await tx.getAll(mark, ref, seq, db.doc('ordcfg/main'));
     const d = s.exists ? s.data() : null;
     access(w, d);
+    OC.siteNo(d, 'הזמנה מהאתר – אישור ההזמנה והחשבונית נשלחים מהאתר'); // 8.12.2026 (א6, סבב 1)
     if (m.exists) {
       if (m.get('ord') !== id || m.get('k') !== 'oc') throw bad('bad-req', 'מזהה הבקשה כבר שימש לפעולה אחרת');
       res = Object.assign({}, m.get('r'), { dup: true });
