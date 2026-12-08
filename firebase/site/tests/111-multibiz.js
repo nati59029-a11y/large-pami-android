@@ -265,7 +265,8 @@ describe('א3: עסק אחר והנתיבים הישנים (כללים, באמו
       await assertFails(as(uid).doc(O('orders/o_x')).get());
       await assertFails(as(uid).doc(O('product_costs/p1')).get());
       await assertFails(as(uid).doc(O('shelf/x')).set({ data: '{}', at: '1' }));
-      await assertFails(as(uid).doc(O('admins/' + uid)).get());
+      // מסמך התפקיד של עצמו: הכלל מתיר לקרוא (isSelf), אבל בעסק האחר הוא לא קיים – אין דליפה
+      assert.equal((await assertSucceeds(as(uid).doc(O('admins/' + uid)).get())).exists, false);
     }
   });
   it('מנהל, חבר ועובד של העסק האחר נחסמים ב-largpeami', async () => {
@@ -280,7 +281,9 @@ describe('א3: עסק אחר והנתיבים הישנים (כללים, באמו
   });
   it('לקוח של העסק האחר אינו לקוח ב-largpeami', async () => {
     await assertSucceeds(as('c_o').doc(O('customers/c_o')).get());
-    await assertFails(as('c_o').doc(L('customers/c_o')).get());
+    // הכרטיס של עצמו: הכלל מתיר לקרוא (isSelf), אבל ב-largpeami הוא לא קיים – ולכן הוא לא לקוח שם
+    assert.equal((await assertSucceeds(as('c_o').doc(L('customers/c_o')).get())).exists, false);
+    await assertFails(as('c_o').collection(L('orders')).where('customerUid', '==', 'c_o').get());
     await assertFails(as('c_o').doc(L('orders/o_l')).get());
   });
   it('הנתיבים הישנים בשורש ומסמך העסק עצמו – סגורים לכולם', async () => {

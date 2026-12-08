@@ -219,7 +219,7 @@ async function dumpAll() {
       let tok = '';
       do {
         const j = await (await fetch(`${base}/${cpath}?pageSize=300&showMissing=true${tok ? '&pageToken=' + tok : ''}`, { headers })).json();
-        for (const d of j.documents || []) { const p = d.name.split('/documents/')[1]; out.push({ path: p, json: JSON.stringify(d.fields || {}) }); await walk(p); }
+        for (const d of j.documents || []) { const p = d.name.split('/documents/')[1]; out.push({ path: p.startsWith(H.PREFIX) ? p.slice(H.PREFIX.length) : p, json: JSON.stringify(d.fields || {}) }); await walk(p); } // א3: נתיב יחסי לעסק
         tok = j.nextPageToken || '';
       } while (tok);
     }
