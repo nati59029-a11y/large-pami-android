@@ -374,6 +374,27 @@ describe('pos-data – מכירה בלי רשת וסנכרון (מול החוז�
 
 // POS:W2 סבב 2 – ליקויים 3–5: מכירה שנדחתה (אישור) לא עוצרת את התור; החזרה על מכירה שלא נשלחה לא חוסמת החזרות אחרות;
 // החזרה שממתינה לא נרשמת במכשיר עד שהשרת מאשר, ותשובה ברקע מגיעה לממשק (onRet)
+// 8.12.2026: שרת ישן (בלי posOps caps) דוחה שדה לא מוכר – הקופה לא שולחת לו custName ולא סוג עסקה credit/imm
+describe('pos-data – תאימות לשרת ישן (יכולות השרת)', () => {
+  const sale = (o) => Object.assign(saleOf(1), { gross: saleOf(1).total, pays: [{ m: 'card', amt: saleOf(1).total, last4: '1234', appr: '55', tx: 'reg' }] }, o);
+  const payloadOf = (x, r) => x.D._q().item(r.reqId).payload;
+  it('בלי יכולות: בלי custName, וקרדיט / חיוב מיידי נחסמים לפני התור', async () => {
+    const S = server(); const x = device(S, 'K1');
+    const r = await x.D.saveSale(sale({ custName: 'משה כהן' }));
+    assert.equal('custName' in payloadOf(x, r), false);
+    for (const tx of ['credit', 'imm']) await assert.rejects(x.D.saveSale(sale({ pays: [{ m: 'card', amt: saleOf(1).total, last4: '1234', appr: '55', tx }] })));
+    assert.equal(x.D.net().pending, 1);
+  });
+  it('שרת חדש (cap custName, tx2): השם וסוג העסקה נשלחים; עם כרטיס לקוח – בלי custName', async () => {
+    const S = server(); const x = device(S, 'K1'); x.deps.cap = (n) => ['custName', 'tx2'].includes(n);
+    const r = await x.D.saveSale(sale({ custName: '  משה כהן ', pays: [{ m: 'card', amt: saleOf(1).total, last4: '1234', appr: '55', tx: 'credit' }] }));
+    const p = payloadOf(x, r);
+    assert.equal(p.custName, 'משה כהן'); assert.equal(p.pays[0].tx, 'credit');
+    const r2 = await x.D.saveSale(sale({ custName: 'x', cust: 'c1' }));
+    assert.equal('custName' in payloadOf(x, r2), false);
+  });
+});
+
 describe('POS:W2 – תור מכירות והחזרות: דחייה לא עוצרת, החזרה ממתינה לא נספרת', () => {
   function rig() {
     const S = server();

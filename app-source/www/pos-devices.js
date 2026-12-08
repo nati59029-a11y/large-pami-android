@@ -7,7 +7,7 @@
         כשלון = הקבלה נשמרת בתור lp-pos-prnq ("ממתינה להדפסה"), והמכירה עצמה לא נעצרת (אפיון ד H7). אין הצלחה "עיוורת" (P3).
      Devices.reprint(id?)    הדפס שוב: הקבלה מהתור (או האחרונה). כל הדפסה חוזרת יוצאת באירוע 'reprint' (למודול שכותב ל-poslog).
      Devices.queue() / retryQueue()   התור ממתין להדפסה; retryQueue מדפיס לפי הסדר ועוצר בכשלון הראשון.
-     Devices.openDrawer(reason)  reason: 'cash' (סיום מזומן) | 'noSale' (ללא מכירה) | 'test'. אירוע 'drawer' לכל פתיחה (ל-poslog, H8).
+     Devices.openDrawer(reason)  reason: 'cash' (סיום מזומן) | 'refund' (החזר במזומן) | 'noSale' (ללא מכירה) | 'test'. אירוע 'drawer' לכל פתיחה (ל-poslog, H8).
      Devices.onScan(cb) / showCustomer(cart) / clearCustomer() / beep(kind) / vibrate(ms)
      Devices.msg(code)       הודעה לקופאי בעברית פשוטה (רק כשפעולה נכשלה – הקופאי לא רואה מצב ציוד קבוע, H18).
      Devices.state()         מצב הקופה מהשרת: 'ok' | 'pending' (מחכה לאישור מכשיר) | 'off' (מושבתת / נותקה מרחוק) | 'retired' | 'none'
@@ -139,7 +139,7 @@ async function reprint(id){const q=qRead();let it=id?q.find(x=>x.id===id):q[0];
 async function retryQueue(){let done=0;for(const it of qRead()){const r=await reprint(it.id);if(!r.ok)return{done,left:qRead().length,code:r.code};done++}return{done,left:0}}
 
 /* ---------- מגירה (דרך המדפסת) ---------- */
-async function openDrawer(reason){const why=['cash','noSale','test'].includes(reason)?reason:'noSale';
+async function openDrawer(reason){const why=['cash','refund','noSale','test'].includes(reason)?reason:'noSale';
  if(blocked()&&why!=='test')return{ok:false,code:'BLOCKED',msg:msg('BLOCKED')};
  if(cfg('hwDrawer')===false)return{ok:false,code:'NO_DRAWER',msg:msg('NO_DRAWER')};
  const H=HW();{const p=H&&typeof H.printer==='function'?H.printer():null;if(p&&p.type==='remote')return{ok:false,code:'NO_DRAWER',msg:msg('NO_DRAWER')}} /* תחנת הדפסה: אף פעם לא פותחים מגירה מרחוק */

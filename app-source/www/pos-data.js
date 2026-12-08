@@ -26,6 +26,8 @@
 const OFF = root && root.PosOffline || (typeof require === 'function' ? require('./pos-offline.js') : null);
 const CAT = root && root.PosCatalog || (typeof require === 'function' ? require('./pos-catalog.js') : null);
 const pad = (n) => String(n).padStart(6, '0');
+// 8.12.2026: יכולות שרת (posOps op:'caps'). בלי deps.cap – שרת ישן: לא שולחים שדות חדשים
+const TX_NEW = ['credit', 'imm'];
 const dayOf = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 // POS:W2 (סבב 2): מכירה שהשרת דחה בגלל אישור (פג תוקף, של משתמש אחר, חורג ממה שאושר) – יוצאת מהתור ל"מכירות שנדחו" (lp-pos-err),
@@ -51,6 +53,7 @@ function toProd(d, br) {
 function create(deps) {
   const store = deps.store, now = deps.now || (() => Date.now()), rand = deps.rand || defRand;
   const dev = () => deps.dev() || '';
+  const cap = (n) => { try { return typeof deps.cap === 'function' && deps.cap(n) === true; } catch (e) { return false; } };
   const base = () => (deps.key || 'lp-pos') + ':' + (dev() || 'T');
   let Q = null, QK = '', L = null, LK = '', P = null, C = null, pAt = 0, pLoading = null;
   const netSubs = new Set();
@@ -216,6 +219,10 @@ function create(deps) {
           if (sale.chg) payload.chg = sale.chg;
           if (sale.debt) payload.debt = sale.debt;
           if (sale.cust) payload.cust = String(sale.cust);
+          // 8.12.2026 "לכבוד": שם בלבד, בלי כרטיס – רק לשרת שמכיר את השדה (deps.cap('custName'), posOps op:'caps'). שרת ישן דוחה שדה לא מוכר
+          else if (cap('custName') && typeof sale.custName === 'string' && sale.custName.trim()) payload.custName = sale.custName.trim().slice(0, 80);
+          // סוגי עסקה חדשים (קרדיט / חיוב מיידי) – רק לשרת חדש (cap 'tx2'). המסך לא מציע אותם בלי היכולת; כאן – הגנה נוספת לפני שהמכירה נכנסת לתור
+          if (!cap('tx2') && sale.pays.some((p) => p && p.m === 'card' && TX_NEW.includes(p.tx))) throw new Error('סוג עסקת האשראי עוד לא נתמך בשרת – בחרו סוג עסקה אחר');
           if (sale.note) payload.note = String(sale.note).slice(0, 300);
           if (sale.manDisc) payload.manDisc = { amt: sale.manDisc.amt, why: String(sale.manDisc.why || '').slice(0, 80) }; // הסכום שהקופאי ראה (לא האחוז – בלי הפרשי עיגול)
           // POS:W2: אישור ההנחה (ש5, posAuth) לכל הנחה – השרת מאמת מי אישר, תפקיד, האחוז שאושר והשורה, ומסמן את האישור כמנוצל
@@ -280,6 +287,8 @@ function create(deps) {
     net: () => q().status(),
     // POS:W2: מצב התור לש7 (Devices → posOps op:'hw') – כמה ממתינים, ומתי נכנס הוותיק שבהם
     stats: () => { const w = q().items().filter((x) => x.st !== 'ok'); return { n: w.length, oldest: w.length ? Math.min(...w.map((x) => x.at || 0)) : 0 }; },
+    // 8.12.2026: המכירות שעוד לא נשלחו (לחסימת Z ולאישור מנהל) – בלי פרטי תשלום
+    waiting: () => q().items().filter((x) => x.st !== 'ok').map((x) => ({ reqId: x.reqId, seq: x.seq || 0, st: x.st, err: String(x.err || '').slice(0, 120), at: x.at || 0, gross: x.payload && Number.isInteger(x.payload.gross) ? x.payload.gross : null })),
     onNet: (f) => { netSubs.add(f); return () => netSubs.delete(f); },
     mark: (reqId) => q().mark(reqId),
     flush: () => { if (dev()) rq().flush(); return q().flush(); },
@@ -313,6 +322,7 @@ async function loadProducts() {
   }
   return out;
 }
+const CAPK = () => 'lp-pos-caps:' + (bizId() || '_');
 let DATA = null, DK = '';
 function data() {
   const k = bizId();
@@ -328,6 +338,7 @@ function data() {
     devSeq: async () => { const d = myDev(); if (!d) return null; const j = await fsx('/posdev/' + d); const o = decDoc(j); return Number.isInteger(o.lastSeq) ? o.lastSeq : 0; },
     loadProducts,
     online: () => root.navigator.onLine !== false,
+    cap: (n) => capsGet().includes(n),
     // POS:W2 (סבב 2): אירועים לממשק – מכירה שנדחתה, החזרה שהשרת ענה עליה ברקע
     onReject: (x) => { try { root.dispatchEvent(new CustomEvent('lp-pos-rej', { detail: x })); } catch (e) { /* */ } },
     onRet: (x) => { try { root.dispatchEvent(new CustomEvent('lp-pos-ret', { detail: x })); } catch (e) { /* */ } },
@@ -338,8 +349,19 @@ function data() {
 // ממשק קבוע (window.PosData) שמפנה לעסק / לקופה הנוכחיים
 const PD = {};
 ['getSession', 'getProducts', 'refreshProducts', 'search', 'searchSync', 'explain', 'byBarcode', 'saveSale', 'getSales', 'getSale', 'returnedQty', 'saveReturn', 'returnSrv', 'retPending', 'retItem', 'rejected', 'ackRejected', 'dayStats',
-  'net', 'stats', 'onNet', 'mark', 'flush', 'retry', 'netChanged', 'cart', 'practice', '_reset'].forEach((k) => { PD[k] = function () { return data()[k].apply(null, arguments); }; });
+  'net', 'stats', 'waiting', 'onNet', 'mark', 'flush', 'retry', 'netChanged', 'cart', 'practice', '_reset'].forEach((k) => { PD[k] = function () { return data()[k].apply(null, arguments); }; });
 PD.isMock = false;
+/* 8.12.2026: יכולות השרת (posOps op:'caps' – רק בשרת המעודכן). נשמר לכל עסק במכשיר. שרת ישן עונה bad-op → אין יכולות,
+   והקופה לא שולחת לו שדות חדשים (custName, סוגי עסקה credit/imm). בלי רשת / תקלה – העותק האחרון (ובלי עותק – אין יכולות) */
+function capsGet() { try { const o = JSON.parse(ls(CAPK()) || 'null'); return o && Array.isArray(o.caps) ? o.caps.filter((x) => typeof x === 'string') : []; } catch (e) { return []; } }
+function capsPut(c) { try { root.localStorage.setItem(CAPK(), JSON.stringify({ caps: c, at: Date.now() })); } catch (e) { /* */ } }
+PD.cap = (n) => capsGet().includes(n);
+PD.capsLoad = async () => {
+  if (!bizId()) return capsGet();
+  try { const r = await fn('posOps', { op: 'caps' }); capsPut(r && Array.isArray(r.caps) ? r.caps.filter((x) => typeof x === 'string' && x.length <= 20).slice(0, 20) : []); }
+  catch (e) { const why = e && (e.reason || (e.details && e.details.reason)); if (why === 'bad-op' || why === 'bad-input') capsPut([]); }
+  return capsGet();
+};
 PD.normalize = root.PosCatalog.norm;
 PD.light = () => root.PosOffline.light(data().net());
 root.PosData = PD; // מחליף את pos-data-mock.js גם אם נטען לפניו

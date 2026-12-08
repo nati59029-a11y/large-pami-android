@@ -266,3 +266,46 @@ describe('POS:W2 – הנחה ידנית: החלון והשרת מחליטים �
     assert.ok(n > 300);
   });
 });
+
+// 8.12.2026 (חלק ב): "לכבוד" – שם לחשבונית בלי כרטיס, וסוג עסקת אשראי (רשימה סגורה)
+describe('"לכבוד" וסוג עסקת אשראי (8.12.2026)', () => {
+  const T0 = '2026-12-08';
+  it('custNameIn: חותך רווחים, עד 80 תווים, בלי תווי בקרה; ריק = ""', () => {
+    assert.equal(S.custNameIn(undefined), '');
+    assert.equal(S.custNameIn(''), '');
+    assert.equal(S.custNameIn('  ישראל ישראלי  '), 'ישראל ישראלי');
+    assert.equal(S.custNameIn('א'.repeat(80)), 'א'.repeat(80));
+    rej(() => S.custNameIn('א'.repeat(81)), 'bad-cust-name');
+    for (const v of ['שם\nשני', 'שם\u0000', 'שם\u007f', 'שם ', 5, {}, ['x']]) rej(() => S.custNameIn(v), 'bad-cust-name');
+  });
+  it('issueSale: בלי כרטיס ועם custName – השם במסמך (custSnap) בלי לקוח; עם כרטיס – כמו קודם', () => {
+    const D = require('../functions/pos-doc')._core;
+    const got = [];
+    const B = { issue: (t, body) => { got.push(body); return { id: t + '1', d: { no: 1 } }; }, set: () => {}, alloc: () => {} };
+    const s = { lines: [{ n: 'x', qty: 1, unit: 1000 }], vm: 'inc', rate: 18, net: 847, vat: 153, gross: 1000, paid: 1000, debt: 0, chg: 0, pays: [{ m: 'cash', amt: 1000 }], br: '_', id: 'K1-000001', ks: ['ir'] };
+    D.issueSale(B, {}, Object.assign({}, s, { custName: 'משה כהן' }));
+    assert.equal(got[0].cust, '');
+    assert.equal(got[0].custSnap.name, 'משה כהן');
+    assert.equal(got[0].custSnap.bn, '');
+    D.issueSale(B, {}, s);
+    assert.equal(got[1].custSnap, undefined);
+    D.issueSale(B, {}, Object.assign({}, s, { cust: 'c1', custData: { name: 'כרטיס' }, custName: 'לא זה' }));
+    assert.equal(got[2].custSnap.name, 'כרטיס');
+  });
+  it('paysIn: tx מתוך הרשימה הסגורה וההגדרה בלבד (קרדיט, חיוב מיידי)', () => {
+    const card = (tx) => [{ m: 'card', amt: 1000, last4: '1234', appr: '55', tx }];
+    assert.deepEqual(S.TX_ALL, ['reg', 'inst', 'defer', 'credit', 'imm']);
+    for (const tx of ['reg', 'credit', 'imm', 'defer']) assert.equal(S.paysIn(card(tx), 1000, CFG, T0)[0].tx, tx);
+    rej(() => S.paysIn(card('xx'), 1000, Object.assign({}, CFG, { txTypes: ['reg', 'xx'] }), T0), 'bad-tx');
+    rej(() => S.paysIn(card('credit'), 1000, Object.assign({}, CFG, { txTypes: ['reg'] }), T0), 'bad-tx');
+    rej(() => S.paysIn(card('imm'), 1000, Object.assign({}, CFG, { txTypes: ['reg', 'inst'] }), T0), 'bad-tx');
+  });
+  it('קבלה: "לכבוד" כשאין כרטיס ואין צילום לקוח במסמך; לא מוצג ללקוח עם כרטיס', () => {
+    const RC = require(path.join(ROOT, 'app-source/www/pos-receipt.js'));
+    const base = { lines: [{ n: 'x', qty: 1, unit: 1000 }], net: 847, vat: 153, gross: 1000, rate: 18, soldAt: AT };
+    const r = RC.build({ sale: Object.assign({ custName: 'משה כהן' }, base), pays: [], docs: [{ t: 'ir', id: 'a', no: 1 }] }, {});
+    assert.ok(r.rows.some((x) => x.t === 'lr' && x.a === 'לכבוד' && x.b === 'משה כהן'));
+    const r2 = RC.build({ sale: Object.assign({ custName: 'כרטיס', cust: 'c1' }, base), pays: [], docs: [{ t: 'ir', id: 'a', no: 1 }] }, {});
+    assert.ok(!r2.rows.some((x) => x.a === 'לכבוד'));
+  });
+});
