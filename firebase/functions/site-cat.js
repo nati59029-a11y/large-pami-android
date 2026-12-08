@@ -222,7 +222,8 @@ async function siteCfgGet(request) {
   if (!siteOn(w)) return { site: false };
   const s = await T.tdb().doc('ordcfg/site').get();
   const brDef = await WP.webBr(w.biz);
-  const errs = await require('./site-ord')._core.errsOf().catch(() => []); // א6 (סבב 1): הזמנות אתר ששולמו ולא נכנסו לתור – עם "נסה שוב" (siteOrdRetry)
+  const errs = (await require('./site-ord')._core.errsOf().catch(() => [])) // א6 (סבב 1): הזמנות אתר ששולמו ולא נכנסו לתור – עם "נסה שוב" (siteOrdRetry)
+    .concat(await require('./site-st')._core.errsOf(w.bizId).catch(() => [])); // א7: עדכוני סטטוס לאתר שלא הושלמו (k:'st')
   return { site: true, cfg: s.exists ? cfgOf(s.data()) : null, brDef, last: (s.exists && s.get('last')) || null, errs };
 }
 
@@ -285,6 +286,7 @@ async function tick(opt) {
   const r = await inB(b, () => syncBiz(b, opt));
   // א6 (סבב 1): ניסיון חוזר להזמנות אתר שלא נכנסו לתור (siteerr) – באותה ריצה, בלי לשנות את דוח הסנכרון
   try { await require('./site-ord')._core.retryAll(id); } catch (e) { logger.warn('siteCatSync: site order retry failed', { name: e && e.name, code: e && e.code }); }
+  try { await require('./site-st')._core.pokeAll(id); } catch (e) { logger.warn('siteCatSync: site status retry failed', { name: e && e.name, code: e && e.code }); } // א7
   return r;
 }
 

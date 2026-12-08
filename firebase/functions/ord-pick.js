@@ -97,6 +97,7 @@ async function orderPick(request) {
     // אותו reqId והפריטים כבר שונו (updateOrder הצליח) – לא נוגעים, רק מחזירים
     if (again && old.sum && !sameIt(old.sum.it, items)) { res = { ok: true, st: old.st, applied: true, dup: true, so: (old.l || []).filter((x) => x.so).map((x) => x.so), upd: d.upd }; return; }
     lockCheck(d);
+    if (C.isSite(d) && old && old.st === 'ok' && !again) throw C.pre('site-charged', 'הזמנה מהאתר: הליקוט הסתיים והסכום נשלח לחיוב באתר. אין ליקוט מחדש – רק ביטול (מנהל)'); // א7 (site-st.js)
     // חריג: הסימון הקודם כלל הורדה/החלפה שלא נשמרה (updateOrder נכשל, למשל stale) – הפריטים עדיין כמו ב"לפני", ולכן אין שינוי להסתיר
     const unapplied = !!(old && old.sum && sameIt(old.sum.it, items) && (old.l || []).some((x) => x.act === 'rm' || x.act === 'rep'));
     if (!again && old && old.st === 'chg' && !unapplied) throw C.pre('pick-pending', 'יש שינויים שהלקוח עוד לא אישר. קודם "הלקוח אישר את השינויים" (תיקון פריטים – ב"עריכה")');

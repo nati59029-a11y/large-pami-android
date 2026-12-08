@@ -70,6 +70,7 @@ function linesOf(o, pr, its, sp, app, br) {
     const pid = a && typeof a.pid === 'string' && app.has(a.pid) && (p.unitsPerPack == null || p.unitsPerPack === 1) ? a.pid : null;
     const r = { n: (col ? nm + ' – ' + col : nm).slice(0, 80), qty: l.packs, price: unit / 100 };
     if (pid) r.pid = pid;
+    if (typeof l.itemId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(l.itemId)) r.sid = l.itemId; // א7: מזהה השורה באתר – לגשר הסטטוס (חוסר בליקוט ← חיוב מופחת באתר)
     if (pid && br && br !== '_') r.from = br; // סבב 1 (הערה 1): השריון בסניף האתר, לא "לפי המלאי" (סניף מקור קבוע של העסק – ordcfg/main.src – עדיין גובר, כמו בכל הזמנה)
     raw.push(r);
     sum += unit * l.packs;
@@ -250,7 +251,9 @@ async function siteOrdRetry(request) {
   if (input.id !== undefined && (typeof input.id !== 'string' || !OID_RE.test(input.id))) throw O.bad('bad-id', 'מזהה לא תקין');
   if (!SC.siteBiz() || w.bizId !== SC.siteBiz()) throw O.pre('no-site', 'לעסק הזה אין אתר חנות מחובר');
   const r = await retryAll(w.bizId, input.id);
-  return Object.assign(r, { errs: await errsOf() });
+  const ST = require('./site-st')._core; // א7: גם עדכוני סטטוס לאתר שנכשלו (poke – שרת האתר מנסה שוב)
+  r.st = (await ST.pokeAll(w.bizId, input.id).catch(() => ({ n: 0 }))).n;
+  return Object.assign(r, { errs: (await errsOf()).concat(await ST.errsOf(w.bizId).catch(() => [])) });
 }
 const wrapCall = (fn) => T.scoped(async (request) => {
   try { return await fn(request); } catch (e) {

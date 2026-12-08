@@ -17,6 +17,8 @@ const ROOT = Object.freeze([
   'orders', 'payments', 'invoices', 'invoice_counters', 'site_income_daily', 'credits', 'credit_rules',
   'promotions', 'coupons', 'notifications', 'settings', 'audit_log', 'faqs', 'recipes', 'ai_conversations',
   'ai_usage', 'product_requests', 'improvement_ideas', 'photo_jobs', 'recognition_jobs', 'model_jobs',
+  // גשר הסטטוס מהאפליקציה (א7): מצב רצוי לכל הזמנה – שרת האפליקציה כותב, שרת האתר מבצע וכותב res. אף לקוח לא קורא/כותב (אין כלל)
+  'app_status',
 ]);
 
 const SUB = Object.freeze([

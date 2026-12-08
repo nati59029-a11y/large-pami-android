@@ -22,7 +22,11 @@ function lastH(l){if(!l)return '<p class="note">עוד לא היה סנכרון.
  return `<p class="note">סנכרון אחרון: ${esc(new Date(l.at).toLocaleString('he-IL'))} · ${n.shown||0} מוצרים מוצגים באתר${n.created?` · ${n.created} נוספו עכשיו`:''}${n.conf?` · ${n.conf} לא חוברו`:''}</p>`+
  (c.length?`<details><summary class="note">מוצרים שלא חוברו לאתר (${n.conf})</summary>${c.map(x=>`<div class="li"><span>${esc(x.name||x.pid)}</span><small class="note">${esc(WHY[x.why]||x.why)}</small></div>`).join('')}</details>`:'')}
 /* א6 (סבב 1): הזמנות מהאתר ששולמו ולא נכנסו לתור (siteCfgGet.errs) – הסיבה, ו"נסה שוב" (siteOrdRetry). השרת מנסה שוב לבד כל 30 דקות */
-function errsH(){const L=Array.isArray(S.errs)?S.errs:[];if(!L.length)return '';
+function errsH(){const A=Array.isArray(S.errs)?S.errs:[],L=A.filter(x=>x.k!=='st'),M=A.filter(x=>x.k==='st');return (L.length?errIn(L):'')+(M.length?errSt(M):'')}
+/* א7: עדכוני סטטוס לאתר שלא הושלמו (app_status.res) – למשל חיוב שנכשל או חסר מחיר משלוח באתר. השרת מנסה שוב לבד כל 30 דקות */
+const ST_HE={packing:'בטיפול',ready:'סיום ליקוט',out:'יצא',done:'הושלם',cancel:'ביטול'};
+function errSt(M){return `<div class="card" id="oxsterr" style="border:1px solid #c0392b"><h4 style="margin-top:0">עדכונים לאתר שלא הושלמו (${M.length})</h4><p class="note" style="margin-top:0">ההזמנה התקדמה באפליקציה, אבל האתר לא הצליח לעדכן אותה (ולא חייב). תקנו את הסיבה ולחצו "נסה שוב".</p>${M.map(x=>`<div class="row" style="min-height:44px"><span class="grow">${esc(x.oid)} · ${esc(ST_HE[x.st]||x.st)} – ${esc(x.he||x.why)}<br><small class="note">${esc(new Date(x.at).toLocaleString('he-IL'))}</small></span><button class="btn g" style="min-height:44px" data-a="oxSiteRetry" data-id="${esc(x.oid)}">נסה שוב</button></div>`).join('')}</div>`}
+function errIn(L){
  return `<div class="card" style="border:1px solid #c0392b"><h4 style="margin-top:0">הזמנות מהאתר שלא נכנסו לתור (${L.length})</h4><p class="note" style="margin-top:0">הלקוח שילם באתר, אבל ההזמנה לא נכנסה לתור ההזמנות ולא נשמר לה מלאי. תקנו את הסיבה ולחצו "נסה שוב".</p>${L.map(x=>`<div class="row" style="min-height:44px"><span class="grow">${esc(x.no||x.oid)} – ${esc(x.he||x.why)}<br><small class="note">${esc(new Date(x.at).toLocaleString('he-IL'))}${x.n>1?` · ${x.n} ניסיונות`:''}</small></span><button class="btn g" style="min-height:44px" data-a="oxSiteRetry" data-id="${esc(x.oid)}">נסה שוב</button></div>`).join('')}</div>`}
 function resH(){const q=Q.trim().toLowerCase();if(!q)return '';const hide=new Set(cfg().hide);
  const L=(O().P||[]).filter(p=>!hide.has(p.id)&&String(p.name||'').toLowerCase().includes(q)).slice(0,15);
@@ -43,7 +47,7 @@ INP.oxSiteQ=el=>{Q=el.value;const r=document.getElementById('oxSiteRes');if(r)r.
 ACT.oxSiteHide=el=>{const h=cfg().hide.concat(el.dataset.id);Q='';save({hide:h},el)};
 ACT.oxSiteShow=el=>save({hide:cfg().hide.filter(x=>x!==el.dataset.id)},el);
 ACT.oxSiteSync=async el=>{el.disabled=true;el.textContent='מסנכרן…';try{const r=await fnCall('siteCatSyncNow',{});S.last=r;toast(`האתר עודכן · ${(r.n&&r.n.written)||0} שינויים`)}catch(e){err(e)}finally{el.disabled=false;el.textContent='סנכרן עכשיו';redraw()}};
-ACT.oxSiteRetry=async el=>{el.disabled=true;try{const r=await fnCall('siteOrdRetry',{id:el.dataset.id});S.errs=r.errs||[];toast(r.ok?'ההזמנה נכנסה לתור':'עדיין לא נכנסה – בדקו את הסיבה')}catch(e){err(e)}finally{el.disabled=false;redraw()}};
+ACT.oxSiteRetry=async el=>{el.disabled=true;try{const r=await fnCall('siteOrdRetry',{id:el.dataset.id});S.errs=r.errs||[];toast(r.ok?'ההזמנה נכנסה לתור':r.st?'נשלח לאתר לניסיון נוסף':'עדיין לא נכנסה – בדקו את הסיבה')}catch(e){err(e)}finally{el.disabled=false;redraw()}};
 const base=V.oxCfg;
 V.oxCfg=function(){const r=base.apply(this,arguments);try{if(r&&typeof r.h==='string'&&r.h.includes('oxVatF')&&mgr()&&!O().sc)r.h+=card()}catch(e){}return r};
 })();

@@ -117,6 +117,7 @@ const OPS_PUSH = {
   payment_link_rejected: 'תשלום בקישור נדחה בהזמנה #{orderNumber}',
   refund_incomplete: 'זיכוי לא הושלם בהזמנה #{orderNumber}',
   stock_check_overdue: 'הזמנה #{orderNumber} עוד לא נבדקה',
+  app_sync_failed: 'עדכון מהאפליקציה לא הושלם בהזמנה #{orderNumber}', // א7
 };
 
 // =====================================================================================

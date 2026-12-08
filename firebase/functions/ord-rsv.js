@@ -22,8 +22,9 @@ const MAX_ORD = 500;
 const SYS = { uid: 'rsv', name: 'מערכת' };
 const fmt = (t) => new Date(t).toLocaleString('he-IL', { timeZone: TK.TZ, day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const MSG = {
-  warn: (d, due) => ({ title: 'מלאי שמור – מחר משתחרר', body: `הזמנה #${d.no}${d.cust && d.cust.name ? ' (' + String(d.cust.name).slice(0, 40) + ')' : ''} לא התקדמה 6 ימים. המלאי השמור לה ישתחרר ב-${fmt(due)}` }),
-  rel: (d, at) => ({ title: 'מלאי שמור שוחרר', body: `הזמנה #${d.no}${d.cust && d.cust.name ? ' (' + String(d.cust.name).slice(0, 40) + ')' : ''} לא התקדמה 7 ימים – המלאי השמור לה שוחרר (${fmt(at)})` }),
+  // א7: הזמנה מהאתר – התפוגה לפי תאריך ההזמנה באתר (rsv.due), ולכן בלי "6/7 ימים"
+  warn: (d, due) => ({ title: 'מלאי שמור – מחר משתחרר', body: `הזמנה #${d.no}${d.cust && d.cust.name ? ' (' + String(d.cust.name).slice(0, 40) + ')' : ''} ${C.isSite(d) ? 'מהאתר עוד לא יצאה, ומועד ההזמנה באתר עובר' : 'לא התקדמה 6 ימים'}. המלאי השמור לה ישתחרר ב-${fmt(due)}` }),
+  rel: (d, at) => ({ title: 'מלאי שמור שוחרר', body: `הזמנה #${d.no}${d.cust && d.cust.name ? ' (' + String(d.cust.name).slice(0, 40) + ')' : ''} ${C.isSite(d) ? 'מהאתר לא יצאה עד מועד ההזמנה באתר' : 'לא התקדמה 7 ימים'} – המלאי השמור לה שוחרר (${fmt(at)})` }),
 };
 
 async function push(db, bizId, id, msg, deps) {

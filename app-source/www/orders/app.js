@@ -46,8 +46,15 @@ async function draw() {
   main.replaceChildren(box);
   try { await r(box, ctx); } catch (e) { if (!box.isConnected) return; main.innerHTML = `<div class="card"><p class="err">${esc(e.message || e)}</p><button class="btn g" id="retry">נסה שוב</button></div>`; $('#retry').onclick = draw; }
 }
+// === א7 (8.12.2026) – התחלה === הזמנות האתר נכנסות לתור ההזמנות של האפליקציה (א6) ומטופלות שם (ליקוט, יצא, הושלם – והאתר מתעדכן לבד).
+// לכן מסכי עבודת ההזמנות כאן (work: true – חדשות, בדיקת מלאי, אריזה, משלוחים, ההיסטוריה שלי) מוסתרים, כדי שלא יטפלו באותה הזמנה בשני מקומות.
+// מוצרים, קטגוריות, הגדרות, לקוחות ומסכי המנהל נשארים. מתג להחזרה: SITE_WORK = true, או במכשיר localStorage 'lp-site-work' = '1'.
+const SITE_WORK = false;
+const workOn = () => { try { return SITE_WORK || localStorage.getItem('lp-site-work') === '1'; } catch (e) { return SITE_WORK; } };
+const visible = (s) => s.roles.includes(api.role()) && (!s.work || workOn());
+// === א7 – סוף ===
 function tabs() {
-  const list = SCREENS.filter((s) => s.roles.includes(api.role()));
+  const list = SCREENS.filter(visible);
   const nav = $('#tabs');
   nav.hidden = false;
   nav.innerHTML = list.map((s) => `<button data-id="${s.id}" ${NAV.screen === s ? 'aria-current="page"' : ''}>${esc(s.title)}</button>`).join('');
@@ -55,7 +62,7 @@ function tabs() {
 }
 function go(screen) {
   // ניווט ישיר למסך שאינו של התפקיד נחסם (שלב 2.6ב); בנוסף כל מסך מנהל בודק לבד, והכללים בשרת חוסמים
-  if (!screen || !screen.roles.includes(api.role())) return;
+  if (!screen || !visible(screen)) return; // א7: גם מסך עבודה מוסתר
   // שלב 2.11: הודעה קצרה (toast) של המסך הקודם לא נשארת על המסך החדש
   document.querySelectorAll('.toast').forEach((t) => t.remove());
   NAV.screen = screen; NAV.stack = []; tabs(); draw(); }
@@ -89,7 +96,7 @@ async function enter() {
   try { await api.detectRole(); } catch (e) { blocked(e.message); return; }
   const u = api.currentUser();
   $('#who').textContent = (api.isManager() ? 'מנהל' : 'עובד') + ' · ' + (u.email || '');
-  go(SCREENS[0]); // מסך הפתיחה לא השתנה (מוצרים). מסכי העובד (שלב 2.6א) נוספו בסוף הרשימה
+  go(SCREENS.find(visible) || SCREENS[0]); // מסך הפתיחה לא השתנה (מוצרים). מסכי העובד (שלב 2.6א) נוספו בסוף הרשימה
   api.registerPush(); // שלב 2.6א: רק אם יש בטלפון תוסף Push; אחרת לא קורה כלום
 }
 

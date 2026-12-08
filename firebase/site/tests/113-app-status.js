@@ -1,0 +1,313 @@
+'use strict';
+// א7 (8.12.2026): גשר הסטטוס מהאפליקציה – הצד של האתר (functions/lib/appStatus.js, טריגר siteAppStatus).
+// מקצה לקצה: הבקשה נבנית מ"הזמנת אפליקציה" מדומה בקוד של האפליקציה עצמה (firebase/functions/lib/site-st.js – want/next, טהור),
+// נכתבת ל-app_status כמו שהאפליקציה כותבת, והגוף של הטריגר (onWrite) מופעל – פעמיים בכל צעד (הפעלה כפולה).
+// נבדק: חוסר בליקוט ← חיוב מופחת פעם אחת (לעולם לא יותר מהמסגרת), חשבונית אחת, מייל אחד לכל שינוי, כל רצפי המעברים (כולל דילוגים וסדר הפוך),
+// ביטול בכל שלב ← שחרור / זיכוי נכון ופעם אחת, שוטף, זיכוי מיתרה, כשלים קבועים (בלי חיוב, התראה אחת למנהל), חיוב שנכשל וניסיון חוזר, הפעלה מקבילה.
+// סכומים בבדיקה – חשבון בכלי, באגורות.
+const { describe, it, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const H = require('./helpers');
+
+const APPST = require(path.resolve(H.ROOT, '..', 'functions', 'lib', 'site-st.js')); // הקוד של האפליקציה (טהור, בלי require)
+
+let INP = null;
+function inProcess() {
+  if (INP) {
+    const A = require(require.resolve('firebase-admin/app', { paths: [path.join(H.ROOT, 'functions')] }));
+    if (!A.getApps().length) A.initializeApp();
+    return INP;
+  }
+  if (!process.env.GCLOUD_PROJECT) process.env.GCLOUD_PROJECT = H.PROJECT_ID;
+  process.env.MAIL_PROVIDER = 'log';
+  process.env.PAYMENT_PROVIDER = 'mock';
+  if (!process.env.BACKUP_BUCKET) process.env.BACKUP_BUCKET = H.PROJECT_ID;
+  require('../functions/index.js');
+  const A = require(require.resolve('firebase-admin/app', { paths: [path.join(H.ROOT, 'functions')] }));
+  if (!A.getApps().length) A.initializeApp();
+  INP = { AS: require('../functions/lib/appStatus'), OF: require('../functions/lib/orderFlow'), OM: require('../functions/lib/orderMoney'), PM: require('../functions/lib/payMock'), db: () => H.siteDb() };
+  return INP;
+}
+
+const CONTACT = { name: 'דמו לקוחה', phone: '050-7654321', email: 'c_app@example.invalid' };
+const PRICES = { pA: 100, pB: 50 };
+async function seed(env) {
+  await H.seed(env);
+  await env.withSecurityRulesDisabled(async (c) => {
+    const db = c.firestore(); const b = db.batch();
+    b.set(db.doc('customers/c_whl'), { type: 'customer_wholesale', name: 'דמו – סיטונאי', email: 'c_whl@example.invalid', phone: '050-0000000', createdVia: 'manager', active: true });
+    b.set(db.doc('wholesale_terms/c_whl'), { discountPercent: 0, paymentTerms: 'deferred', deferredDays: 30, active: true });
+    for (const [id, price] of Object.entries(PRICES)) {
+      b.set(db.doc('products/' + id), { name: 'דמו – ' + id, categoryId: 'cat_a', sku: id.toUpperCase(), pricePrivate: price, active: true, soldOutAll: false });
+      b.set(db.doc(`products/${id}/product_variants/v1`), { colorName: 'זהב', colorHex: '#C9A227', images: [], soldOut: false });
+    }
+    b.set(db.doc('settings/public'), { siteMode: 'demo', payments: { amountPerInstallment: 300, maxInstallments: 6 }, pickup: { holdDays: 2 } });
+    b.set(db.doc('settings/private'), { invoices: { vatRate: 18 }, customerApproval: { timeoutHours: 24 }, payments: { authValidityHours: 168, retryTimeoutHours: 48 } });
+    await b.commit();
+  });
+}
+// הזמנה באתר במצב "התקבלה" (אחרי תשלום – מסגרת), כמו אחרי הגשר של א6. o: { id, kind, ship?, credit?, deferred?, status?, hold?, shipNull? }
+async function mkOrder(env, o) {
+  await env.withSecurityRulesDisabled(async (c) => {
+    const db = c.firestore(); const b = db.batch();
+    const fulfillment = o.kind === 'delivery' ? 'delivery' : 'pickup';
+    const deferred = o.deferred === true;
+    const priced = [{ itemId: 'i1', productId: 'pA', packs: 2 }, { itemId: 'i2', productId: 'pB', packs: 1 }].map((l) => ({ itemId: l.itemId, productId: l.productId, variantId: 'v1', packs: l.packs, unitPrice: PRICES[l.productId], lineTotal: PRICES[l.productId] * l.packs, priceSource: 'private' }));
+    const sub = 250;
+    const ship = o.shipNull ? null : (o.ship || 0);
+    const total = sub + (ship || 0);
+    const credit = o.credit || 0;
+    const auth = deferred ? null : total - credit;
+    b.set(db.doc('orders/' + o.id), Object.assign({
+      orderNumber: 'A-' + o.id, customerUid: deferred ? 'c_whl' : null, customerType: deferred ? 'customer_wholesale' : 'customer_private', contact: CONTACT, status: o.status || 'received', hold: o.hold || null,
+      fulfillment, address: null, earliestDate: '2026-12-20', estimatedDate: null, paymentTerms: deferred ? 'deferred' : 'card', createdAt: '2026-12-08T08:00:00.000Z', appOrdId: 'os' + o.id,
+    }, deferred ? { paymentStatus: 'open', deferredDays: 30 } : {}, credit ? { creditUsed: credit } : {}));
+    for (const l of priced) b.set(db.doc(`orders/${o.id}/order_items/${l.itemId}`), { productId: l.productId, variantId: 'v1', nameSnapshot: 'דמו – ' + l.productId, colorSnapshot: 'זהב', packs: l.packs, stockStatus: 'pending' });
+    b.set(db.doc(`orders/${o.id}/order_pricing/main`), Object.assign({ vatPercent: 18, pricesIncludeVat: true, subtotal: sub, shippingFee: ship, shippingFeeSetBy: 'auto', total, installments: 1, maxInstallmentsAllowed: 1, authorizedAmount: auth, chargedAmount: null, items: priced }, credit ? { creditUsed: credit } : {}));
+    if (auth) b.set(db.doc(`payments/${o.id}_mocka`), { orderId: o.id, provider: 'mock', providerTxId: 'mocka_' + o.id, idempotencyKey: 'mocka_' + o.id, status: 'authorized', authorizedAmount: auth, installments: 1, attempts: [], createdAt: new Date().toISOString() });
+    await b.commit();
+  });
+}
+// "הזמנת אפליקציה" (ord) כמו שהגשר של א6 יוצר: שורת מוצר עם sid, שורות התאמה (adj). q: { i1, i2 } כמויות; total = סכום השורות
+function ord(id, status, q, o) {
+  o = o || {};
+  const items = [];
+  if (q.i1) items.push({ n: 'דמו – pA – זהב', qty: q.i1, price: 100, sid: 'i1', pid: 'x1' });
+  if (q.i2) items.push({ n: 'דמו – pB – זהב', qty: q.i2, price: 50, sid: 'i2' });
+  if (o.ship) items.push({ n: 'דמו משלוח', qty: 1, price: o.ship, adj: 'ship' });
+  if (o.credit) items.push({ n: 'זיכוי', qty: 1, price: -o.credit, adj: 'cred' });
+  const total = items.reduce((t, x) => t + Math.round(x.qty * x.price * 100), 0) / 100;
+  return Object.assign({ src: 'site', site: { id, ship: o.ship ? 'ship' : 'pick' }, status, items, total }, o.pk ? { pk: { st: 'ok' } } : {}, status === 'cancel' ? { cancel: { reason: o.why || 'הלקוח ביקש' } } : {});
+}
+
+describe('א7 – גשר הסטטוס מהאפליקציה (צד האתר)', () => {
+  let env, AS, PM, db;
+  const docOf = async (p) => { const s = await db().doc(p).get(); return s.exists ? s.data() : null; };
+  const status = async (id) => (await docOf('orders/' + id)).status;
+  const events = async (id) => (await db().collection(`orders/${id}/order_events`).get()).docs.map((d) => d.data());
+  const notes = async (id) => (await db().collection('notifications').where('orderId', '==', id).get()).docs.map((d) => d.data());
+  const mails = async (id) => (await notes(id)).filter((n) => n.channel === 'email').map((n) => n.kind);
+  const pays = async (id) => (await db().collection('payments').where('orderId', '==', id).get()).docs.map((d) => Object.assign({ id: d.id }, d.data()));
+  const invs = async (id) => (await db().collection('invoices').where('orderId', '==', id).get()).docs.map((d) => d.data());
+  // מה שהאפליקציה עושה (site-st.js sync): next(prev, want(ord)) ← app_status. ואז הטריגר – פעמיים
+  async function push(id, o) {
+    const ref = db().doc('app_status/' + id);
+    const s = await ref.get();
+    const prev = s.exists ? s.data() : null;
+    const nx = APPST.next(prev, APPST.want(o));
+    if (!nx) return { wrote: false };
+    const keep = prev && prev.res !== undefined ? { res: prev.res } : {};
+    if (prev && prev.poke !== undefined) keep.poke = prev.poke;
+    const aft = Object.assign({ oid: id, ord: 'os' + id, at: Date.now() }, nx, keep);
+    await ref.set(aft);
+    const r1 = await AS.onWrite(id, prev, aft);
+    const r2 = await AS.onWrite(id, prev, aft); // הפעלה כפולה של אותו אירוע
+    const now = (await ref.get()).data();
+    const r3 = await AS.onWrite(id, aft, now); // הכתיבה של res עצמה – בלי ריצה
+    assert.equal(r3.skip, 'same');
+    return { wrote: true, r1, r2, res: now.res };
+  }
+  async function poke(id) {
+    const ref = db().doc('app_status/' + id);
+    const prev = (await ref.get()).data();
+    const aft = Object.assign({}, prev, { poke: (prev.poke || 0) + 1 });
+    await ref.set(aft);
+    await AS.onWrite(id, prev, aft);
+    return (await ref.get()).data().res;
+  }
+
+  before(async () => {
+    if (!process.env.FUNCTIONS_EMULATOR_HOST && !process.env.FIREBASE_EMULATOR_HUB) throw new Error('הבדיקות רצות רק בתוך האמולטור (npm test)');
+    env = await H.getEnv();
+    ({ AS, PM, db } = inProcess());
+  });
+  beforeEach(async () => { await seed(env); inProcess().OF.clock._set(); PM._mock.reset(); });
+  after(async () => {
+    inProcess().OF.clock._set();
+    const { getApps, deleteApp } = require(require.resolve('firebase-admin/app', { paths: [path.join(H.ROOT, 'functions')] }));
+    await Promise.all(getApps().map((a) => deleteApp(a)));
+  });
+
+  it('חישוב האפליקציה (want/next): עולה בלבד, דילוגים, הסכום ננעל בסיום הליקוט, ביטול סופי, הפעלה כפולה לא כותבת', () => {
+    const id = 'asPure0001';
+    assert.equal(APPST.want(ord(id, 'new', { i1: 2, i2: 1 })), null, '"חדשה" – אין מה לשלוח');
+    assert.equal(APPST.want(Object.assign(ord(id, 'work', { i1: 2 }), { src: 'staff' })), null, 'הזמנה רגילה');
+    const p1 = APPST.next(null, APPST.want(ord(id, 'work', { i1: 2, i2: 1 })));
+    assert.deepEqual([p1.st, p1.due, p1.q, p1.v], ['packing', 25000, { i1: 2, i2: 1 }, 1]);
+    assert.equal(APPST.next(p1, APPST.want(ord(id, 'work', { i1: 2, i2: 1 }))), null, 'אותו מצב – לא נכתב');
+    assert.equal(APPST.next(p1, APPST.want(ord(id, 'new', { i1: 2, i2: 1 }))), null, 'חזרה ל"חדשה" – לא מחזירה את האתר');
+    const p2 = APPST.next(p1, APPST.want(ord(id, 'work', { i1: 1, i2: 1 }, { pk: true })));
+    assert.deepEqual([p2.st, p2.due, p2.q, p2.v], ['ready', 15000, { i1: 1, i2: 1 }, 2]);
+    const p3 = APPST.next(p2, APPST.want(ord(id, 'out', { i1: 1 })));
+    assert.deepEqual([p3.st, p3.due, p3.q], ['out', 15000, { i1: 1, i2: 1 }], 'אחרי סיום הליקוט הסכום והשורות לא משתנים');
+    const d = APPST.next(null, APPST.want(ord(id, 'done', { i1: 2, i2: 1 })));
+    assert.equal(d.st, 'done', 'דילוג ישר ל"הושלם"');
+    assert.equal(APPST.next(d, APPST.want(ord(id, 'work', { i1: 2, i2: 1 }))), null, 'סדר הפוך (אירוע ישן) – לא חוזר אחורה');
+    const c = APPST.next(p3, APPST.want(ord(id, 'cancel', { i1: 1 }, { why: 'בדיקה' })));
+    assert.deepEqual([c.st, c.why, c.due], ['cancel', 'בדיקה', 15000]);
+    assert.equal(APPST.next(c, APPST.want(ord(id, 'done', { i1: 1 }))), null, 'ביטול – סופי');
+    assert.equal(APPST.want(Object.assign(ord(id, 'work', { i1: 2 }), { items: [{ n: 'x', qty: 1, price: 1 }] })).miss, 1, 'שורה בלי sid');
+    assert.equal(APPST.sigOf(Object.assign({}, p2, { res: { ok: true } })), APPST.sigOf(p2), 'res לא חלק מהבקשה');
+    assert.equal(AS.sigOf(p2), APPST.sigOf(p2), 'אותה חתימה בשני הצדדים');
+  });
+
+  it('מקצה לקצה (משלוח): בטיפול ← ליקוט עם חוסר ← יצא ← הושלם: חיוב אחד של הסכום המופחת, חשבונית אחת, מייל אחד לכל שינוי, delivered', async () => {
+    const id = 'asDeliv001';
+    await mkOrder(env, { id, kind: 'delivery', ship: 20 });
+    let r = await push(id, ord(id, 'work', { i1: 2, i2: 1 }, { ship: 20 }));
+    assert.deepEqual([r.res.ok, r.r1.did, r.r2.did], [true, ['app_packing'], []]);
+    assert.equal(await status(id), 'packing');
+    // חוסר: מ-pA יש רק 1 (במקום 2). הסכום באפליקציה: 100 + 50 + 20 = 170
+    r = await push(id, ord(id, 'work', { i1: 1, i2: 1 }, { ship: 20, pk: true }));
+    assert.deepEqual([r.res.ok, r.r1.did, r.r2.did], [true, ['app_ready'], []], JSON.stringify(r.res));
+    assert.equal(await status(id), 'ready');
+    const pr = await docOf(`orders/${id}/order_pricing/main`);
+    assert.deepEqual([pr.total, pr.subtotal, pr.items.find((x) => x.itemId === 'i1').packs, pr.chargedAmount], [170, 150, 1, 170]);
+    assert.equal((await docOf(`orders/${id}/order_items/i1`)).packs, 1);
+    assert.deepEqual(PM._mock.calls('capture').map((c) => c.amount), [17000], 'חיוב אחד, 170 ₪ (לא 270)');
+    const inv1 = await invs(id);
+    assert.equal(inv1.length, 1); assert.equal(inv1[0].docType, 'tax_invoice_receipt'); assert.equal(inv1[0].total, 170);
+    r = await push(id, ord(id, 'out', { i1: 1, i2: 1 }, { ship: 20, pk: true }));
+    assert.deepEqual(r.r1.did, ['app_out']); assert.equal(await status(id), 'out_for_delivery');
+    r = await push(id, ord(id, 'done', { i1: 1, i2: 1 }, { ship: 20, pk: true }));
+    assert.deepEqual(r.r1.did, ['app_delivered']); assert.equal(await status(id), 'delivered');
+    // שוב "הושלם" (כתיבה נוספת להזמנה באפליקציה) – לא נכתב כלום
+    assert.equal((await push(id, ord(id, 'done', { i1: 1, i2: 1 }, { ship: 20, pk: true }))).wrote, false);
+    const ev = (await events(id)).map((e) => e.action);
+    for (const a of ['app_packing', 'app_ready', 'app_out', 'app_delivered']) assert.equal(ev.filter((x) => x === a).length, 1, a);
+    // מייל: באריזה – אין; מוכנה (משלוח) – אין; בדרך אליכם – אחד; נמסרה (כרטיס) – אין. אף סוג לא פעמיים
+    const m = (await mails(id)).filter((k) => /^status_/.test(k));
+    assert.deepEqual(m, ['status_out_for_delivery']);
+    assert.equal(PM._mock.calls('capture').length, 1); assert.equal((await invs(id)).length, 1);
+    assert.ok((await events(id)).every((e) => Object.values(e.data || {}).every((v) => typeof v !== 'number')), 'אין סכומים ביומן ההזמנה');
+  });
+
+  it('איסוף: דילוג מ"התקבלה" ישר ל"הושלם" – בטיפול + מוכנה (חיוב מלא) + הושלמה; מייל "מוכנה לאיסוף" אחד', async () => {
+    const id = 'asPick0001';
+    await mkOrder(env, { id, kind: 'pickup' });
+    const r = await push(id, ord(id, 'done', { i1: 2, i2: 1 }));
+    assert.deepEqual(r.r1.did, ['app_packing', 'app_ready', 'app_completed'], JSON.stringify(r.res));
+    assert.equal(await status(id), 'completed');
+    assert.deepEqual(PM._mock.calls('capture').map((c) => c.amount), [25000]);
+    assert.deepEqual((await mails(id)).filter((k) => /^status_/.test(k)), ['status_ready']);
+    // "יצא" באיסוף – נשאר "מוכנה" (אין "בדרך אליכם")
+    const id2 = 'asPick0002';
+    await mkOrder(env, { id: id2, kind: 'pickup' });
+    const r2 = await push(id2, ord(id2, 'out', { i1: 2, i2: 1 }));
+    assert.deepEqual(r2.r1.did, ['app_packing', 'app_ready']); assert.equal(await status(id2), 'ready');
+  });
+
+  it('הפעלה מקבילה (3 בבת אחת): חיוב אחד, חשבונית אחת, מעבר אחד', async () => {
+    const id = 'asPara0001';
+    await mkOrder(env, { id, kind: 'pickup' });
+    const w = Object.assign({ oid: id, ord: 'os' + id, at: 1 }, APPST.next(null, APPST.want(ord(id, 'work', { i1: 2, i2: 1 }, { pk: true }))));
+    await db().doc('app_status/' + id).set(w);
+    const rs = await Promise.allSettled([AS.apply(id), AS.apply(id), AS.apply(id)]);
+    // מי שנתקל בחיוב שמתבצע עכשיו – נזרק (aborted) והטריגר מנסה שוב; ניסיון נוסף לא עושה כלום
+    for (const x of rs) if (x.status === 'rejected') assert.equal(x.reason.code, 'aborted', String(x.reason));
+    await AS.apply(id);
+    assert.equal(await status(id), 'ready');
+    assert.equal((await pays(id)).filter((p) => p.kind === 'charge').length, 1);
+    assert.equal((await pays(id)).find((p) => p.kind === 'charge').chargedAmount, 250);
+    assert.equal((await invs(id)).length, 1);
+    assert.equal((await events(id)).filter((e) => e.action === 'app_ready').length, 1);
+  });
+
+  it('ביטול בכל שלב: לפני חיוב – שחרור מסגרת; אחרי חיוב – זיכוי מלא; הושלמה – זיכוי בלי שינוי סטטוס; פעם אחת בלבד', async () => {
+    const cases = [
+      ['asCanc0001', 'delivery', null, 'release'], ['asCanc0002', 'delivery', 'work', 'release'], ['asCanc0003', 'delivery', 'ready', 'refund'],
+      ['asCanc0004', 'delivery', 'out', 'refund'], ['asCanc0005', 'delivery', 'done', 'refund'], ['asCanc0006', 'pickup', 'done', 'refund-completed'],
+    ];
+    for (const [id, kind, upto, exp] of cases) {
+      PM._mock.reset();
+      await mkOrder(env, { id, kind, ship: kind === 'delivery' ? 20 : 0 });
+      const o = (st, pk) => ord(id, st, { i1: 1, i2: 1 }, { ship: kind === 'delivery' ? 20 : 0, pk });
+      if (upto === 'work') await push(id, o('work'));
+      if (upto === 'ready') await push(id, o('work', true));
+      if (upto === 'out') { await push(id, o('work', true)); await push(id, o('out', true)); }
+      if (upto === 'done') { await push(id, o('work', true)); await push(id, o('done', true)); }
+      const before = await status(id);
+      const r = await push(id, Object.assign(o('cancel', true), { cancel: { reason: 'הלקוח ביקש' } }));
+      assert.equal(r.res.ok, true, id + ' ' + JSON.stringify(r.res));
+      const P = await pays(id);
+      if (exp === 'release') {
+        assert.equal(PM._mock.calls('release').length, 1, id); assert.equal(PM._mock.calls('refund').length, 0, id);
+        assert.equal(P.find((p) => p.id === id + '_mocka').status, 'released');
+      } else {
+        const charged = kind === 'delivery' ? 17000 : 15000;
+        assert.deepEqual(PM._mock.calls('refund').map((c) => c.amount), [charged], id);
+      }
+      if (exp === 'refund-completed') assert.equal(await status(id), 'completed', 'הושלמה – זיכוי בלי שינוי סטטוס');
+      else { assert.equal(await status(id), 'cancelled', id + ' מ-' + before); assert.equal((await mails(id)).filter((k) => k === 'status_cancelled').length, 1, id); }
+      const o2 = await docOf('orders/' + id);
+      if (exp !== 'refund-completed') assert.match(o2.cancelReason || '', /manager_decision/);
+      // שוב (poke) – לא משחרר / מזכה פעמיים
+      const res2 = await poke(id);
+      assert.equal(res2.ok, true);
+      assert.equal(PM._mock.calls('refund').length + PM._mock.calls('release').length, 1, id + ': פעם אחת');
+      assert.equal(JSON.stringify(await pays(id)).match(/"kind":"(cancel|refund)"/g).length, 1, id);
+    }
+  });
+
+  it('שוטף (סיטונאי): בלי חיוב; החשבונית במסירה (onDeferredDelivered) – אחת', async () => {
+    const id = 'asDefr0001';
+    await mkOrder(env, { id, kind: 'delivery', deferred: true, ship: 20 });
+    let r = await push(id, ord(id, 'work', { i1: 1, i2: 1 }, { ship: 20, pk: true }));
+    assert.deepEqual(r.r1.did, ['app_packing', 'app_ready'], JSON.stringify(r.res));
+    assert.equal(PM._mock.calls().length, 0);
+    assert.equal((await docOf(`orders/${id}/order_pricing/main`)).total, 170);
+    r = await push(id, ord(id, 'done', { i1: 1, i2: 1 }, { ship: 20, pk: true }));
+    assert.deepEqual(r.r1.did, ['app_out', 'app_delivered']);
+    const I = await invs(id);
+    assert.equal(I.length, 1); assert.equal(I[0].docType, 'tax_invoice'); assert.equal(I[0].total, 170);
+  });
+
+  it('זיכוי מיתרה: האפליקציה מורידה את הזיכוי מהסכום – האתר מחייב בכרטיס רק את ההפרש אחרי החוסר', async () => {
+    const id = 'asCred0001';
+    await mkOrder(env, { id, kind: 'pickup', credit: 50 }); // 250, זיכוי 50 ← מסגרת 200
+    // חוסר: pB ירד. אפליקציה: 200 − 50 = 150
+    const r = await push(id, ord(id, 'work', { i1: 2 }, { credit: 50, pk: true }));
+    assert.equal(r.res.ok, true, JSON.stringify(r.res));
+    assert.deepEqual(PM._mock.calls('capture').map((c) => c.amount), [15000]);
+    const pr = await docOf(`orders/${id}/order_pricing/main`);
+    assert.deepEqual([pr.total, pr.items.find((x) => x.itemId === 'i2').removed], [200, true]);
+  });
+
+  it('כשלים קבועים: סכום לא תואם / יותר ממה ששולם / בלי מיפוי / ממתינה / בלי מחיר משלוח – בלי חיוב ובלי מעבר, התראה אחת למנהל', async () => {
+    const bad = async (id, mk, o, err) => {
+      PM._mock.reset();
+      await mkOrder(env, mk);
+      const r = await push(id, o);
+      assert.deepEqual([r.res.ok, r.res.err], [false, err], id + ' ' + JSON.stringify(r.res));
+      assert.ok(r.res.he && !/[a-z_]{6}/.test(r.res.he.replace(/\(.*\)/, '')), 'הודעה בעברית');
+      assert.equal(PM._mock.calls('capture').length, 0, id);
+      assert.notEqual(await status(id), 'ready');
+      assert.equal((await notes(id)).filter((n) => n.kind === 'app_sync_failed').length, 1, id);
+      const again = await poke(id); // אותה סיבה – בלי התראה נוספת
+      assert.equal(again.err, err);
+      assert.equal((await notes(id)).filter((n) => n.kind === 'app_sync_failed').length, 1, id);
+    };
+    await bad('asBadA0001', { id: 'asBadA0001', kind: 'pickup' }, Object.assign(ord('asBadA0001', 'work', { i1: 2, i2: 1 }, { pk: true }), { total: 240 }), 'amount-mismatch');
+    await bad('asBadB0001', { id: 'asBadB0001', kind: 'pickup' }, ord('asBadB0001', 'work', { i1: 3, i2: 1 }, { pk: true }), 'more-than-paid');
+    await bad('asBadC0001', { id: 'asBadC0001', kind: 'pickup' }, Object.assign(ord('asBadC0001', 'work', { i1: 2 }, { pk: true }), { items: [{ n: 'x', qty: 2, price: 100 }, { n: 'y', qty: 1, price: 50 }] }), 'no-map');
+    await bad('asBadD0001', { id: 'asBadD0001', kind: 'pickup', status: 'stock_check', hold: 'awaiting_customer_approval' }, ord('asBadD0001', 'work', { i1: 2, i2: 1 }, { pk: true }), 'on-hold');
+    await bad('asBadE0001', { id: 'asBadE0001', kind: 'delivery', shipNull: true }, ord('asBadE0001', 'work', { i1: 2, i2: 1 }, { pk: true }), 'shipping-fee-missing');
+  });
+
+  it('חיוב שנכשל (מסגרת שפגה): לא עובר ל"מוכנה", נרשם למנהל; "נסה שוב" אחרי שהמסגרת תקינה – חיוב אחד', async () => {
+    const id = 'asFail0001';
+    await mkOrder(env, { id, kind: 'pickup' });
+    PM._mock.force('capture', 'failed', 'declined'); PM._mock.force('capture', 'failed', 'declined'); // גם ההפעלה הכפולה נכשלת
+    const r = await push(id, ord(id, 'work', { i1: 2, i2: 1 }, { pk: true }));
+    assert.equal(r.res.ok, false); assert.match(r.res.err, /^charge-/);
+    assert.equal(await status(id), 'packing');
+    assert.equal((await notes(id)).filter((n) => n.kind === 'app_sync_failed').length, 1);
+    assert.equal((await pays(id)).find((p) => p.kind === 'charge').chargedAmount, 0);
+    const res = await poke(id);
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.equal(await status(id), 'ready');
+    assert.equal((await pays(id)).find((p) => p.kind === 'charge').chargedAmount, 250);
+    assert.equal((await invs(id)).length, 1);
+  });
+});

@@ -315,6 +315,8 @@ Object.assign(exports, require('./web-price'));
 Object.assign(exports, require('./site-cat'));
 // גשר הזמנות אתר → תור ההזמנות (8.12.2026, יישור האתר – שלב א6): siteOrderToApp – טריגר על site:/b/{bizId}/orders (received) → ord src 'site' דרך createCore – site-ord.js
 Object.assign(exports, require('./site-ord'));
+// גשר סטטוס אפליקציה → אתר (8.12.2026, יישור האתר – שלב א7): siteOrdStatus / siteOrdStatusB – טריגר על ord (src 'site') → site:/b/{bizId}/app_status (מצב רצוי; שרת האתר מבצע) – site-st.js
+Object.assign(exports, require('./site-st'));
 // הזמנות מהמזכירה ועדכוני לקוח (7.12.2026, חלקים ב–ג): ordLineOk – ord-notify.js
 Object.assign(exports, require('./ord-notify'));
 // הצעת מחיר ללקוח (24.11.2026): qtSave, qtSet (ובהמשך כל פונקציה שנוספת ל-FNS ב-quotes.js – מיוצאת אוטומטית). quotes.js. לא מפורסם עד מיזוג ואישור

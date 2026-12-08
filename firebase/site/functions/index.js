@@ -384,3 +384,17 @@ exports.siteMembersResync = onSchedule({ schedule: 'every day 04:15', timeZone: 
   console.log('siteMembersResync: ' + JSON.stringify(r));
 });
 // === א3 – סוף ===
+// === א7 (8.12.2026) – התחלה ===
+// גשר הסטטוס מהאפליקציה (חוזה א0 סעיף 5): האפליקציה כותבת מצב רצוי ל-app_status/{orderId} (firebase/functions/site-st.js), וכאן הוא מבוצע
+// בקוד של האתר – מעבר סטטוס, חיוב סופי לפי חוסרים (פעם אחת), חשבונית, מייל, ביטול/זיכוי (lib/appStatus.js). retry – לשגיאה זמנית בלבד.
+const appStatus = require('./lib/appStatus');
+const SDBX = require('./lib/siteDb');
+const appStatusDb = (() => { try { return SDBX.siteDbId(); } catch (e) { return 'site'; } })();
+exports.siteAppStatus = onDocumentWritten({ document: 'b/{bizId}/app_status/{oid}', database: appStatusDb, retry: true, timeoutSeconds: 120, maxInstances: 5 }, async (event) => {
+  if (String(event.params.bizId || '') !== SDBX.siteBizId()) return;
+  const b = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
+  const a = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  const r = await appStatus.onWrite(String(event.params.oid || ''), b, a);
+  if (r && r.err) console.warn('siteAppStatus: ' + JSON.stringify(r));
+});
+// === א7 – סוף ===

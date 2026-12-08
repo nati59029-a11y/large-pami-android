@@ -43,7 +43,7 @@ function boxH(o){const c=R.cfg||{};
  const main=!oc||edited?`<button class="btn w" data-a="arOc" data-id="${esc(o.id)}">${oc?'הפק מהדורה חדשה ושלח':'שלח אישור הזמנה'}</button>`:'';
  const more=oc?`<div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arShare" data-id="${esc(o.id)}">שיתוף</button><button class="btn g grow" data-a="arSendD" data-id="${esc(o.id)}" data-ch="wa">ווטסאפ</button><button class="btn g grow" data-a="arSendD" data-id="${esc(o.id)}" data-ch="mail">מייל</button></div>`:'';
  return `<div class="sec"><h3>אישור הזמנה</h3></div><div class="card" id="arbox"${just?' style="border-color:var(--acc)"':''}>${just&&!oc?'<p style="margin:0 0 8px"><b>ההזמנה נשמרה.</b> לשלוח ללקוח אישור הזמנה?</p>':''}${head}${edited?'<p class="note" style="margin:4px 0 0;color:var(--bad)">ההזמנה נערכה אחרי אישור ההזמנה.</p>':''}${main}${more}${sent}</div>`}
-{const f=V.oxOrd;if(f)V.oxOrd=id=>{const r=f(id);try{if(!r||!r.h||!on())return r;const o=ordOf(id);if(!o)return r;
+{const f=V.oxOrd;if(f)V.oxOrd=id=>{const r=f(id);try{if(!r||!r.h||!on())return r;const o=ordOf(id);if(!o||o.src==='site')return r; /* א7: הזמנה מהאתר – המסמכים ללקוח מהאתר */
  if(R.cfg===undefined){cfgL().then(()=>redraw('oxOrd'));return r}
  const h=boxH(o);if(!h)return r;const i=r.h.indexOf('<div class="sec"><h3>תשלום</h3>'),j=r.h.indexOf('<div class="sec"><h3>היסטוריה</h3>');const k=i>=0?i:j;r.h=k>=0?r.h.slice(0,k)+h+r.h.slice(k):r.h+h}catch(e){}return r}}
 

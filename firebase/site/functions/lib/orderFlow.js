@@ -71,6 +71,14 @@ const TRANSITIONS = {
   // === שלב 2.13 – התחלה === שינוי צפי אספקה או זמן איסוף אחרי "קלטתי" (טבלה 7.2 שורה 13; פרק 5.2). הסטטוס לא משתנה.
   update_estimate: { from: ['stock_check', 'awaiting_packing', 'packing', 'ready', 'out_for_delivery'], to: null, roles: STAFF, fn: 'changeStatus', visibility: 'customer', notify: 'estimate_changed' },
   // === שלב 2.13 – סוף ===
+  // === א7 (8.12.2026) – התחלה === גשר הסטטוס מהאפליקציה (lib/appStatus.js). התפקיד 'app' – רק השרת, מתוך app_status (חוזה א0 סעיף 5).
+  // ההזמנה מטופלת בתור של האפליקציה, ולכן מותר לדלג על בדיקת מלאי / תור אריזה. החיוב (לפי החוסרים) – לפני app_ready, דרך chargeOnStockConfirmed.
+  app_packing:     { from: ['received', 'stock_check', 'awaiting_packing'], to: 'packing', roles: ['app'], fn: 'siteAppStatus', visibility: 'customer', notify: 'status_packing' },
+  app_ready:       { from: ['received', 'stock_check', 'awaiting_packing', 'packing'], to: 'ready', roles: ['app'], fn: 'siteAppStatus', visibility: 'customer', notify: 'status_ready' },
+  app_out:         { from: ['ready'], to: 'out_for_delivery', roles: ['app'], fulfillment: 'delivery', fn: 'siteAppStatus', visibility: 'customer', notify: 'status_out_for_delivery' },
+  app_delivered:   { from: ['ready', 'out_for_delivery'], to: 'delivered', roles: ['app'], fulfillment: 'delivery', fn: 'siteAppStatus', visibility: 'customer', notify: 'status_delivered' },
+  app_completed:   { from: ['ready'], to: 'completed', roles: ['app'], fulfillment: 'pickup', fn: 'siteAppStatus', visibility: 'customer', notify: 'status_completed' },
+  // === א7 – סוף ===
 };
 
 // הפעולות ש-changeStatus מקבלת
@@ -124,6 +132,7 @@ const NOTIFY_KINDS = [
   // === שלב 2.13 – התחלה === שינוי צפי אספקה או זמן איסוף – ללקוח (אזור אישי + מייל לא חיוני, טבלה 7.2 שורה 13)
   'estimate_changed',
   // === שלב 2.13 – סוף ===
+  'app_sync_failed', // א7: עדכון מהאפליקציה לא הושלם (למנהל)
 ];
 // התראות לצוות (לא ללקוח): to = 'manager', ובלי customerUid (הלקוח לא קורא אותן)
 const STAFF_NOTIFY = {
@@ -132,6 +141,7 @@ const STAFF_NOTIFY = {
   // === שלב 2.4 – התחלה ===
   payment_overdue: 'manager', order_blocked: 'manager', order_unblocked: 'manager', paid_amount_mismatch: 'manager',
   // === שלב 2.4 – סוף ===
+  app_sync_failed: 'manager', // א7
 };
 function notifyOrderEvent(order, kind, opts) {
   const o = opts || {};

@@ -35,7 +35,7 @@ const dmy=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(String(s||''));return m?`${
 const tm=t=>{if(!t)return '';const d=new Date(t);return d.toLocaleDateString('he-IL',{day:'numeric',month:'numeric'})+' '+d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})};
 const after=async id=>{if(window.__oxAfter)await window.__oxAfter(id)};
 const OPEN=['new','work','wait_pay'];
-const canPick=o=>!!(o&&OPEN.includes(o.status)&&!o.shp&&(o.items||[]).length);
+const canPick=o=>!!(o&&OPEN.includes(o.status)&&!o.shp&&(o.items||[]).length&&!(o.src==='site'&&o.pk&&o.pk.st==='ok')); // א7: הזמנה מהאתר שהליקוט שלה הסתיים – הסכום נשלח לחיוב באתר, אין ליקוט מחדש (השרת חוסם: site-charged)
 const back=()=>{if(cur().v==='oxPick'){NAV.pop();render(0)}};
 const bizFin=o=>!!(window.__oxBizFin&&window.__oxBizFin(o)); // 30.11.2026: לקוח עסקי בשוטף – "טופל" = תצוגה מקדימה של חשבונית המס ואז הפקה (ord-fin.js)
 // מחיר משוער למוצר החלופי (להצגה בלבד – המחיר הסופי נקבע בשרת לפי כללי המחיר: מחיר קבוע ← סיטונאי ← רגיל)

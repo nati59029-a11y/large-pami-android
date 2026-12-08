@@ -1253,7 +1253,7 @@ async function createCore(db, w, p) {
     const pd = plain(prods);
     const { items } = resolveItems(w, br, raw, pd, src);
     const fixed = p.fixed === true;
-    if (fixed) items.forEach((it, i) => { if (raw[i].n) it.n = raw[i].n; if (raw[i].adj) it.adj = raw[i].adj; });
+    if (fixed) items.forEach((it, i) => { if (raw[i].n) it.n = raw[i].n; if (raw[i].adj) it.adj = raw[i].adj; if (raw[i].sid) it.sid = raw[i].sid; }); // א7: sid = מזהה השורה באתר (site-st.js)
     freeCheck(raw, pc.vm === 'ex' ? fh : null, null);
     const ppre = !fixed && !pc.biz && !cell ? promoPre(items, raw, pc, pd, br, await promosOf(db), Date.now(), null) : null; // 5.12.2026: מבצעים – לקוח פרטי
     const pnotes = fixed ? [] : priceRun(w, items, ppre ? ppre.raw2 : raw, pc, pd, br, costs, null, p.floorOk === true);
@@ -1316,6 +1316,7 @@ async function updateOrder(request) {
     if (d.dv && Array.isArray(d.dv.dl)) throw pre('locked', 'חלק מההזמנה כבר סופק – אי אפשר לשנות פריטים. תיקון – בזיכוי'); // 3.12.2026 (משלוחים, dlv.js)
     if (input.ver !== undefined && d.upd !== input.ver) throw pre('stale', 'ההזמנה השתנתה בינתיים. טענו אותה מחדש ונסו שוב');
     const site = isSite(d); // 8.12.2026 (א6): הזמנה מהאתר – מחירים קבועים, רק הורדה/הקטנה (siteLines), בלי הנחה כללית
+    if (site && raw && d.pk && d.pk.st === 'ok') throw pre('site-charged', 'הזמנה מהאתר: הליקוט הסתיים והסכום נשלח לחיוב באתר. אי אפשר לשנות פריטים – רק ביטול (מנהל)'); // א7: החיוב באתר – פעם אחת, לפי סיום הליקוט (site-st.js)
     if (!site && raw && raw.some((x) => x.price < 0)) throw bad('bad-price', 'מחיר: מספר בין 0 ל-1,000,000');
     if (!site && raw && raw.length > MAX_ITEMS) throw bad('bad-items', `פריטים: 1 עד ${MAX_ITEMS}`);
     if (site && input.cell !== undefined) throw pre('site-locked', 'הזמנה מהאתר – המחירים נקבעו באתר (בלי חבילות והנחה ידנית)'); // סבב 1: cell משנה total/gross

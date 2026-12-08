@@ -129,7 +129,7 @@ const RUN = {
   },
   async unpaid(db, w, R, br) {
     const now = Date.now();
-    const L = live(await ordsIn(db, w, R, br)).filter((o) => !isPaid(o));
+    const L = live(await ordsIn(db, w, R, br)).filter((o) => !isPaid(o) && o.src !== 'site'); // א7: הזמנה מהאתר שולמה באתר – לא "לא שולמה"
     return { cols: ORD_COLS.concat([col('days', 'ימים מאז ההזמנה', 'n')]), rows: L.map((o) => Object.assign(ordRow(o), { days: Math.floor((now - (o.at || now)) / 86400e3) })) };
   },
   async cx(db, w, R, br) {

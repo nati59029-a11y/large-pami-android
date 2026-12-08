@@ -130,11 +130,13 @@ const ACTIONS = {
 };
 // כיסוי: כל זוג (פעולה, סטטוס) שנבדק – כולל confirm_stock (טבלה) ו-complete (משימה מתוזמנת)
 const COVER = new Set();
+// א7: מעברי גשר הסטטוס מהאפליקציה (lib/appStatus.js) – רק התפקיד 'app'. הבדיקה המלאה (חיוב, מייל, ביטול) – 113-app-status.js
+const APP_ACTIONS = ['app_packing', 'app_ready', 'app_out', 'app_delivered', 'app_completed'];
 
 describe('שלב 2.1 – טבלת המעברים (בדיקה טהורה, בלי מסד)', () => {
   it('הטבלה אחת ושלמה: 10 סטטוסים; כל פעולה מגיעה מסטטוסים קיימים לסטטוס קיים; עובד לא מבטל; complete רק למערכת', () => {
     assert.deepEqual(OF0.STATUSES, STATUSES);
-    assert.deepEqual(Object.keys(OF0.TRANSITIONS).sort(), [...Object.keys(ACTIONS), 'confirm_stock', 'complete'].sort());
+    assert.deepEqual(Object.keys(OF0.TRANSITIONS).sort(), [...Object.keys(ACTIONS), 'confirm_stock', 'complete', ...APP_ACTIONS].sort());
     for (const [a, t] of Object.entries(OF0.TRANSITIONS)) {
       assert.ok(t.from.length && t.from.every((s) => STATUSES.includes(s)), a);
       assert.ok(t.to === null || STATUSES.includes(t.to), a);
@@ -156,6 +158,30 @@ describe('שלב 2.1 – טבלת המעברים (בדיקה טהורה, בלי 
     assert.throws(() => OF0.checkTransition('confirm_stock', { status: 'stock_check', hold: 'awaiting_customer_approval' }, 'employee'), (e) => e.details.reason === 'on-hold');
     assert.throws(() => OF0.checkTransition('confirm_stock', { status: 'stock_check', hold: null }, 'system'), (e) => e.details.reason === 'role-not-allowed');
     assert.throws(() => OF0.checkTransition('nope', { status: 'stock_check' }, 'manager'), (e) => e.details.reason === 'unknown-action');
+  });
+  it('א7: מעברי הגשר מהאפליקציה × 10 סטטוסים: רק התפקיד app, רק מהסטטוסים שבטבלה, סוג מסירה נכון, חסום כשממתינים; עובד ומנהל – נחסמים', () => {
+    const EXP = {
+      app_packing: { from: ['received', 'stock_check', 'awaiting_packing'], to: 'packing' },
+      app_ready: { from: ['received', 'stock_check', 'awaiting_packing', 'packing'], to: 'ready' },
+      app_out: { from: ['ready'], to: 'out_for_delivery', f: 'delivery' },
+      app_delivered: { from: ['ready', 'out_for_delivery'], to: 'delivered', f: 'delivery' },
+      app_completed: { from: ['ready'], to: 'completed', f: 'pickup' },
+    };
+    for (const a of APP_ACTIONS) {
+      const x = EXP[a];
+      assert.deepEqual(OF0.TRANSITIONS[a].roles, ['app'], a);
+      for (const s of STATUSES) {
+        const f = x.f || 'pickup';
+        const run = (role, o) => OF0.checkTransition(a, Object.assign({ status: s, fulfillment: f, hold: null }, o || {}), role);
+        if (x.from.includes(s)) {
+          assert.equal(run('app').to, x.to, `${a}/${s}`);
+          assert.throws(() => run('app', { hold: 'payment_retry' }), (e) => e.details.reason === 'on-hold', `${a}/${s} hold`);
+          if (x.f) assert.throws(() => run('app', { fulfillment: x.f === 'pickup' ? 'delivery' : 'pickup' }), (e) => e.details.reason === 'wrong-fulfillment', `${a}/${s} fulfillment`);
+        } else assert.throws(() => run('app'), (e) => e.details.reason === 'bad-transition', `${a}/${s}`);
+        for (const role of ['employee', 'manager', 'system']) assert.throws(() => run(role), (e) => e.code === 'permission-denied', `${a}/${s}/${role}`);
+        COVER.add(`${a}|${s}`);
+      }
+    }
   });
 });
 
@@ -703,11 +729,11 @@ describe('שלב 2.1 – מנוע הסטטוסים (אמולטור)', () => {
   });
 
   // ---------------- 10. כיסוי ----------------
-  it('כיסוי: כל 12 הפעולות × 10 הסטטוסים נבדקו (120 זוגות, כולל update_estimate של שלב 2.13)', () => {
+  it('כיסוי: כל 17 הפעולות × 10 הסטטוסים נבדקו (170 זוגות, כולל update_estimate של שלב 2.13 ו-5 מעברי הגשר של א7)', () => {
     const missing = [];
     for (const a of Object.keys(OF0.TRANSITIONS)) for (const s of STATUSES) if (!COVER.has(`${a}|${s}`)) missing.push(`${a}|${s}`);
     assert.deepEqual(missing, []);
-    assert.equal(COVER.size, 120);
+    assert.equal(COVER.size, 170);
     console.log(`# שלב 2.1: זוגות (פעולה, סטטוס) שנבדקו: ${COVER.size}`);
   });
 });

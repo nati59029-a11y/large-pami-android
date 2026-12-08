@@ -929,4 +929,6 @@ module.exports = {
   issueInvoiceSafe, // שלב 2.4 (lib/deferred.js): חשבונית מס במסירה וקבלה בשוטף, באותו טיפול בכישלון
   // לבדיקות בלבד: עטיפה של issueInvoice (למשל כישלון בהפקה). null מחזיר לממשק האמיתי (lib/invoices.js)
   _setInvoiceIssuer(fn) { injectedIssuer = typeof fn === 'function' ? fn : null; },
+  // א7 (lib/appStatus.js – גשר הסטטוס מהאפליקציה): אותו חיוב, אותו שחרור מסגרת ואותו ביטול/זיכוי
+  chargeTotal, chargedOf, paymentsOf, fresh, latestAuth, isAuthDoc, releaseOpenAuths53, cancelOrRefund,
 };
