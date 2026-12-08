@@ -130,9 +130,8 @@ const ORG = M({ v: N(1), branches: A([M({ id: S('br1'), name: S('נחל לכיש
   check('9 מקור מלאי לכל סניף (מנהל): "לפי המלאי" / "תמיד מ..."; מגע/ניגודיות/גלילה', okAll(cf) && /לפי המלאי/.test(cf.a.text) && /תמיד מיהודה הנשיא/.test(cf.a.text), sum(cf));
   // 10. בית – באנר
   await goV('home'); await H.settle(page, 400); await page.evaluate(() => { NAV = [{ v: 'home' }]; rerender(); }); await H.settle(page, 300);
-  /* 7.12.2026 (home-layout.js): במקום הבאנר – משבצת "הזמנות" עם מספר הפתוחות */
-  const hm = await page.evaluate(() => { const b = document.querySelector('#main .hl-q [data-a=go][data-v=ox]'); return b ? b.innerText : ''; });
-  check('10 בית המנהל: משבצת הזמנות עם מספר הפתוחות', /הזמנות/.test(hm) && /\d/.test(hm), hm);
+  const hm = await page.evaluate(() => { const b = document.querySelector('#main .ban[data-v=ox]'); return b ? b.innerText : ''; });
+  check('10 בית המנהל: באנר הזמנות פתוחות וסכום ששולם החודש', /פתוחות/.test(hm) && /שולם/.test(hm), hm);
   // 11. "עוד"
   await page.evaluate(() => tab('more')); await H.settle(page, 300);
   check('11 מנהל: "הזמנות" במסך ה-+ ולא שוב ב"עוד" (9.11.2026)', await page.evaluate(() => { const inMore = !!document.querySelector('#main [data-v=ox]'); openAdd(); const inPlus = !!document.querySelector('#sheet [data-v=ox]'); sheetClose(); return !inMore && inPlus; }));
