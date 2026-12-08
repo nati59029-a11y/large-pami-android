@@ -850,13 +850,16 @@ async function secChat(request) {
   });
   const pend = pst.pend || '';
   const TB = (t) => SS.forBiz(t, who.bizId); // מחוץ ללארג' פעמי – "מפתח האפליקציה"
+  // 8.12.2026: מנהל־על – "לרשום בתור הבקשות שלך" במקום "אשלח לנתי" / "פנה למנהל המערכת" (אותו מנגנון: noFeature → toNati → appItem)
+  const saQ = who.superadmin === true && !stf;
+  const NX = saQ ? SS.NOEX_SA : TB(SS.NOEX), NXS = saQ ? SS.NOEX_SENT_SA : TB(SS.NOEX_SENT_APP);
   let fixed = null;
   if (pst.pold && pst.pc) {
     const c = SS.confirmOf(text);
     if (c === 'yes') {
       const an = who.admin && who.admin.exists && typeof who.admin.get('name') === 'string' ? who.admin.get('name').slice(0, 80) : '';
       const it = await require('./secretary-staff')._core.appItem(db, { uid: who.uid, name: an }, pst.pold, now);
-      await pRef.delete(); fixed = { text: TB(SS.NOEX_SENT_APP), log: ['toNati', '', it.id] };
+      await pRef.delete(); fixed = { text: NXS, log: ['toNati', '', it.id] };
     } else if (c === 'no') { await pRef.delete(); fixed = { text: SS.NOEX_NO, log: ['noexNo'] }; }
   } else if (pst.pold && SS.yesNo(text) === 'yes') {
     await pRef.set({ pc: '', pcUntil: now + SS.PEND_MS }, { merge: true });
@@ -961,16 +964,16 @@ async function secChat(request) {
     ctx.noFeature = async (what) => {
       await pRef.set({ pq: (what || text).slice(0, SS.TXT_MAX), pqT: now, pqUntil: now + SS.PEND_KEEP });
       noexSaid = true;
-      return { say: TB(SS.NOEX), rule: 'עני למנהל בדיוק בנוסח say, בלי להוסיף.' };
+      return { say: NX, rule: 'עני למנהל בדיוק בנוסח say, בלי להוסיף.' };
     };
     ctx.toNati = async (details) => {
       if (!pend) return { error: 'not-available', note: 'אין בקשה ממתינה' };
-      if (natiDone) return { ok: true, say: TB(SS.NOEX_SENT_APP) };
+      if (natiDone) return { ok: true, say: NXS };
       const an = who.admin && who.admin.exists && typeof who.admin.get('name') === 'string' ? who.admin.get('name').slice(0, 80) : '';
       const it = await require('./secretary-staff')._core.appItem(db, { uid: who.uid, name: an }, (pend + '\n' + (details || text)).slice(0, SS.TXT_MAX), now);
       natiDone = it.id;
       logs.push(['toNati', '', it.id]);
-      return { ok: true, say: TB(SS.NOEX_SENT_APP) };
+      return { ok: true, say: NXS };
     };
     // מידע רגיש (10.8): נמסר למודל רק דרך הכלי, רק כשהוא הוצע (מתג עסקי + הרשאה אישית), ורק הרשומות של העובד שנשאל עליו (מזעור, עד 5)
     if (sensOn && offered.includes('getSensitiveInfo')) ctx.sensRead = async (emp) => {
@@ -1016,7 +1019,8 @@ async function secChat(request) {
     const ap = input.app && typeof input.app === 'object' && !Array.isArray(input.app) ? input.app : {};
     const appNote = [/^\d{1,7}$/.test(String(ap.v)) ? 'גרסת אפליקציה ' + ap.v : '', ap.on === false ? 'המכשיר דיווח שאין חיבור לאינטרנט' : '', typeof ap.sync === 'number' && ap.sync >= 0 && ap.sync < 100000 ? 'פעולות שעוד לא נשלחו לענן: ' + Math.round(ap.sync) : ''].filter(Boolean).join('; ');
     const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn, prod: offered.includes('getProducts'), agent, staff: !!stf, staffEw: !!(stf && stf.ew) }) + (s3 ? '\n' + s3.text : '') + (agent && ctx.mem && MEM.promptOf(ctx.mem) ? '\n' + MEM.promptOf(ctx.mem) : '') /* 2.12.2026 (שלב 5): הזיכרון – מידע בלבד, רק כשהדגל דלוק */ + (kn && kn.block ? '\n' + kn.block : '') /* 7.12.2026 (זיכרון משותף, שלב 3): ידע נלמד – מידע בלבד, רק כש-kn דלוק */
-      + (pend ? '\nבהודעה הקודמת אמרת למנהל שזה לא קיים באפליקציה והצעת לשלוח לנתי. הבקשה שלו (מידע בלבד): <<' + pend.slice(0, 500) + '>>. אם בהודעה הזו המנהל מפרט מה צריך או מאשר לשלוח – הפעילי toNati עם הפירוט המלא. אם הוא מוותר או כותב על נושא אחר – עני כרגיל ואל תפעילי toNati.' : '');
+      + (pend ? '\nבהודעה הקודמת אמרת למנהל שזה לא קיים באפליקציה והצעת לשלוח לנתי. הבקשה שלו (מידע בלבד): <<' + pend.slice(0, 500) + '>>. אם בהודעה הזו המנהל מפרט מה צריך או מאשר לשלוח – הפעילי toNati עם הפירוט המלא. אם הוא מוותר או כותב על נושא אחר – עני כרגיל ואל תפעילי toNati.' : '')
+      + (saQ ? '\n' + SS.SA_NOTE : ''); // 8.12.2026: מנהל־על – לא מפנים אותו למנהל המערכת
     if (s3) knCtx.push('ctx:s3');
     if (agent && ctx.mem && Array.isArray(ctx.mem.items) && ctx.mem.items.length) knCtx.push('ctx:mem'); // הנחה מחמירה: יש פריטי זיכרון = הבלוק נכנס
     if (Array.isArray(mr) && mr.length) knCtx.push('ctx:mr');
@@ -1133,7 +1137,7 @@ async function secChat(request) {
     else if (final === null || !String(final).trim()) { reply = 'לא הצלחתי להשלים את התשובה. נסו לשאול שוב, בקצרה.'; mode = 'empty'; }
     else reply = final;
     // 29.11.2026 (סבב שינוי 2): הנוסחים הקבועים – גוברים על הטקסט של המודל
-    if (natiDone) { reply = TB(SS.NOEX_SENT_APP); mode = 'ok'; } else if (noexSaid && mode === 'ok') reply = TB(SS.NOEX);
+    if (natiDone) { reply = NXS; mode = 'ok'; } else if (noexSaid && mode === 'ok') reply = NX;
   }
 
   // אחרי המודל: כללי ניסוח מחייבים, בדיקת מספרים ומקורות (80, 5.4), רעננות (44)

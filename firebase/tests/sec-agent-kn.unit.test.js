@@ -89,6 +89,23 @@ describe('visibleTo – טבלת מקרים מול רשימות הכלים הא�
   });
 });
 
+describe('getCxSales (מכירות כספית, 8.12.2026): פריט שנלמד מהכלי – למנהל בלבד', () => {
+  const FX = Object.assign({}, FEAT, { cxSales: true });
+  const cxWho = (uid) => ({ uid, role: 'employee', staff: snapOf({ active: true, perms: { ord: true }, cxS: true }), biz: { status: 'active', features: FX }, bizId: 'x' });
+  it('מנהל רואה; עובד עם cxS (הכלי מוצע לו) – לא רואה; לא ב-GK_TL', () => {
+    const m = (() => { const p = Object.assign({}, P_MGR, { feat: FX }); return { uid: 'm1', role: 'mgr', offered: ST.toolsFor('app', p), pay: true, brLimited: false, ch: 'app' }; })();
+    const s = STF.staffOf(cxWho('e9'), true);
+    const e = { uid: 'e9', role: 'emp', staff: s, offered: ST.toolsFor('app', { agent: true, feat: FX, staff: s }), pay: false, ch: 'app' };
+    assert.ok(m.offered.includes('getCxSales') && e.offered.includes('getCxSales'), 'הכלי זמין לשניהם באותו תסריט');
+    const x = it0({ tl: ['getCxSales'], text: 'נייר סופג חתוך נמכר בעיקר בקופה הראשית' });
+    assert.equal(KN.visibleTo(x, m), true);
+    assert.equal(KN.visibleTo(x, e), false);
+    assert.equal(KN.visibleTo(Object.assign({}, x, { tl: ['getAppHelp', 'getCxSales'] }), e), false, 'גם בשילוב עם כלי אחר');
+    assert.equal(KN.visibleTo(Object.assign({}, x, { tl: ['getAppHelp'] }), e), true, 'בלי getCxSales – כרגיל');
+    assert.ok(!KN.GK_TL.includes('getCxSales')); assert.equal(KN.gkTlOk(['getCxSales']), false);
+  });
+});
+
 describe('whyNot – מסנני כניסה', () => {
   const REJ = {
     'טלפון': 'הטלפון של הספק 050-1234567', 'ת"ז': 'ת"ז 123456782', 'מספר חשבון': 'מספר חשבון 12-345-678', 'קישור': 'המדריך ב-https://example.com/x',
