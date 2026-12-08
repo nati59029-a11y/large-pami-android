@@ -35,4 +35,14 @@ const SUB = Object.freeze([
 
 const ALL_IDS = Object.freeze([...new Set([...ROOT, ...SUB.map(([, s]) => s)])]);
 
-module.exports = { ROOT, SUB, ALL_IDS };
+// א4 (8.12.2026, החלטת המתאם): מה מועתק למסד site בכלי ההעתקה (scripts/copy-site-data.js).
+//   APP  – אוספים ב-ROOT שהאפליקציה כותבת (firebase/firestore.rules או firebase/functions). לא מועתקים: הם לא של האתר,
+//          ובמסד (default) של הפרויקט הם עלולים להכיל נתוני אפליקציה וגיבויים. ההרשאות באתר מגיעות מ-members (א3).
+//          שרת האתר עדיין משתמש בחלקם במסד site (admins, staff, app_backup_status, scan_usage) – הם נבנים שם מחדש, לא מועתקים.
+//   APP_ONLY – אוספים של האפליקציה בלבד (לא ב-ROOT). חסומים בכלי גם אם יתווספו לרשימה בטעות.
+//   COPY – מה שמועתק בפועל: ROOT בלי APP. בדיקה (tests/112) נכשלת אם אוסף שהאפליקציה כותבת נכנס ל-COPY.
+const APP = Object.freeze(['admins', 'staff', 'cfg', 'shelf', 'fb', 'bk', 'chunks', 'inbox', 'app_backup_status', 'scan_usage']);
+const APP_ONLY = Object.freeze(['b', 'users', 'superadmins', 'private', 'ord', 'prod', 'cat']);
+const COPY = Object.freeze(ROOT.filter((c) => !APP.includes(c)));
+
+module.exports = { ROOT, SUB, ALL_IDS, APP, APP_ONLY, COPY };

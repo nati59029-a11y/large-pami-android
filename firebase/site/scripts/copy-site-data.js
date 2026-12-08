@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 // א4 (8.12.2026): העתקת נתוני האתר בפרויקט הבדיקה – מהמבנה הישן אל מסד site, תחת b/largpeami/.
-//   מקור: מסד (default), האוספים בשורש לפי scripts/lib/site-collections.js (ROOT), כולל כל תתי-האוספים שלהם.
+//   מקור: מסד (default), האוספים בשורש לפי scripts/lib/site-collections.js (COPY = אוספי האתר בלבד), כולל כל תתי-האוספים שלהם.
+//   אוספי האפליקציה (APP, APP_ONLY) לא מועתקים לעולם; ב-plan מוצגת רק ספירה שלהם (מסמכים ברמה העליונה, קריאה בלבד).
 //   יעד:  מסד site, b/largpeami/<אוסף>/... – אותם מזהי מסמכים ואותם ערכים בדיוק.
 //
 // מצבים:
@@ -38,7 +39,7 @@ const BIZ = 'largpeami';
 const DST_PREFIX = 'b/' + BIZ;
 const MODES = ['plan', 'copy', 'verify'];
 // אוספים שלעולם לא מועתקים, גם אם נוספו לרשימה בטעות (נתוני האפליקציה במסד (default))
-const NEVER = ['b', 'users', 'superadmins', 'private'];
+const NEVER = Object.freeze([...new Set([...COLL.APP_ONLY, ...COLL.APP])]);
 
 class StopError extends Error {}
 const stop = (msg) => { throw new StopError(msg); };
@@ -61,7 +62,7 @@ function checkTarget({ project, confirm, emulatorHost, env = process.env } = {})
   return { project: p, emulator: false };
 }
 
-function checkCollections(list = COLL.ROOT) {
+function checkCollections(list = COLL.COPY) {
   const bad = list.filter((c) => NEVER.includes(c) || !/^[A-Za-z0-9_-]{1,100}$/.test(c));
   if (bad.length) stop('עצירה: אוספים אסורים ברשימה: ' + bad.join(', '));
   return list;
@@ -163,6 +164,20 @@ class SiteFs {
     return out;
   }
 
+  // ספירת מסמכים ברמה העליונה של אוסף (בלי תתי-אוספים ובלי שדות) – לאוספים שלא מועתקים
+  async countTop(collPath) {
+    let n = 0, pageToken;
+    do {
+      const q = new URLSearchParams({ pageSize: '300', 'mask.fieldPaths': '__name__' });
+      if (pageToken) q.set('pageToken', pageToken);
+      const r = await this.req('GET', this.base + '/' + encPath(collPath) + '?' + q);
+      this.stats.reads++;
+      n += (r.documents || []).length;
+      pageToken = r.nextPageToken;
+    } while (pageToken);
+    return n;
+  }
+
   assertWritable(p) {
     if (!this.writable || this.db !== DST_DB) throw new Error('כתיבה נחסמה: המסד ' + this.db + ' פתוח לקריאה בלבד');
     const s = String(p).split('/');
@@ -259,7 +274,7 @@ async function run(opts) {
   if (!MODES.includes(mode)) stop('עצירה: מצב לא מוכר "' + mode + '". מותר: ' + MODES.join(', '));
   const emulatorHost = env.FIRESTORE_EMULATOR_HOST || '';
   const tgt = checkTarget({ project, confirm, emulatorHost, env });
-  const colls = checkCollections(COLL.ROOT.slice());
+  const colls = checkCollections(COLL.COPY.slice());
   if (report) {
     const abs = path.resolve(report);
     const repo = path.resolve(__dirname, '..', '..', '..');
@@ -300,6 +315,8 @@ async function run(opts) {
 
   const rootIds = await src.listCollectionIds('');
   out.rootNotCopied = rootIds.filter((c) => !colls.includes(c));
+  out.notCopiedCounts = {};
+  if (mode === 'plan') for (const c of out.rootNotCopied) out.notCopiedCounts[c] = await src.countTop(c);
   const subs = new Set();
   const srcMap = await scanTree(src, '', colls, subs);
   const known = new Set(COLL.SUB.map(([a, b]) => a + '/' + b));
@@ -326,7 +343,10 @@ async function run(opts) {
   out.allEqual = Object.values(cmp.per).every((c) => c.equal);
   printTable(cmp.per, log);
   log(`סה"כ במקור: ${out.srcTotal} מסמכים. כתיבות בהרצה הזו: ${out.writes}. הפניות: ${out.refs}.`);
-  if (out.rootNotCopied.length) log('אוספים בשורש (default) שלא ברשימה (לא מועתקים): ' + out.rootNotCopied.join(', '));
+  if (out.rootNotCopied.length) {
+    log('אוספים בשורש (default) שלא מועתקים (של האפליקציה או לא ברשימה):');
+    for (const c of out.rootNotCopied) log(`  ${c}${COLL.APP.includes(c) || COLL.APP_ONLY.includes(c) ? ' [אפליקציה]' : ' [לא ברשימה]'}${mode === 'plan' ? ' – ' + out.notCopiedCounts[c] + ' מסמכים ברמה העליונה' : ''}`);
+  }
   if (out.unknownSubcollections.length) log('תתי-אוספים שלא ברשימה (מועתקים עם האב): ' + out.unknownSubcollections.join(', '));
   out.ok = mode === 'plan' ? true : (mode === 'copy' ? out.copy.failed === 0 : out.allEqual);
   if (mode === 'verify') log(out.allEqual ? 'אימות: כל האוספים שווים (ספירה וחתימה).' : 'אימות: יש הבדלים – ראו את השורות המסומנות ✗.');

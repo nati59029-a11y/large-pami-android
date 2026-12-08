@@ -52,6 +52,11 @@ describe('א4: כלי העתקת נתוני האתר (copy-site-data.js)', () =>
     await put(P, '(default)', 'b/largpeami/ord/x1', { app: { booleanValue: true } });
     await put(P, '(default)', 'users/u1', { role: s('admin') });
     await put(P, '(default)', 'appOnly/z', { a: s('1') });
+    // אוספי האפליקציה שגם באתר יש להם כללים (APP) – לא מועתקים (החלטת המתאם, 8.12.2026)
+    await put(P, '(default)', 'staff/u1', { role: s('manager'), active: { booleanValue: true } });
+    await put(P, '(default)', 'cfg/main', { x: s('1') });
+    await put(P, '(default)', 'bk/b1', { blob: s('גיבוי') });
+    await put(P, '(default)', 'bk/b2', { blob: s('גיבוי') });
   });
 
   it('plan: ספירות וחתימות, אפס כתיבות, מסד site נשאר ריק', async () => {
@@ -62,7 +67,11 @@ describe('א4: כלי העתקת נתוני האתר (copy-site-data.js)', () =>
     assert.equal(r.collections.orders.srcCount, 5); // o1, o1/i1, o1/odd_sub/z1, o2 (ריק), o2/e1
     assert.equal(r.collections.orders.toCreate, 4);
     assert.equal(r.allEqual, false);
-    for (const c of ['b', 'users', 'appOnly']) assert.ok(r.rootNotCopied.includes(c), c);
+    for (const c of ['b', 'users', 'appOnly', 'staff', 'cfg', 'bk']) assert.ok(r.rootNotCopied.includes(c), c);
+    assert.equal(r.notCopiedCounts.staff, 1);
+    assert.equal(r.notCopiedCounts.bk, 2);
+    assert.equal(r.notCopiedCounts.users, 1);
+    assert.equal(r.collections.staff, undefined, 'staff לא בהשוואה');
     assert.deepEqual(r.unknownSubcollections, ['orders/odd_sub']);
     assert.deepEqual(await rootIds(P, 'site'), []);
   });
@@ -85,8 +94,9 @@ describe('א4: כלי העתקת נתוני האתר (copy-site-data.js)', () =>
     assert.deepEqual(await rootIds(P, 'site'), ['b']);
     assert.equal((await get(P, 'site', 'b/largpeami/users/u1')).status, 404);
     assert.equal((await get(P, 'site', 'b/largpeami/appOnly/z')).status, 404);
+    for (const p of ['staff/u1', 'cfg/main', 'bk/b1']) assert.equal((await get(P, 'site', 'b/largpeami/' + p)).status, 404, p);
     assert.equal((await get(P, '(default)', 'customers/c1')).body.updateTime, before, 'המקור לא השתנה');
-    assert.deepEqual(await rootIds(P, '(default)'), ['appOnly', 'b', 'customers', 'orders', 'products', 'users'], 'שום דבר לא נוסף למסד (default)');
+    assert.deepEqual(await rootIds(P, '(default)'), ['appOnly', 'b', 'bk', 'cfg', 'customers', 'orders', 'products', 'staff', 'users'], 'שום דבר לא נוסף למסד (default)');
   });
 
   it('הרצה חוזרת לא משכפלת ולא כותבת', async () => {
@@ -165,6 +175,37 @@ describe('א4: כלי העתקת נתוני האתר (copy-site-data.js)', () =>
     assert.ok(!/\bdelete:\s/.test(src), 'אין כתיבת delete ב-batchWrite');
     assert.ok(!T.checkCollections().some((c) => T.NEVER.includes(c)));
     assert.throws(() => T.checkCollections(['orders', 'users']), /אסורים/);
+  });
+
+  it('אוספי האפליקציה לא נכנסים להעתקה (לפי firebase/firestore.rules ו-firebase/functions)', () => {
+    const C = require('../scripts/lib/site-collections');
+    const appRoot = path.resolve(__dirname, '..', '..');
+    // כל שם אוסף שהאפליקציה מגדירה בכללים או כותבת/קוראת בשרת שלה
+    const names = new Set();
+    const rules = fs.readFileSync(path.join(appRoot, 'firestore.rules'), 'utf8');
+    for (const m of rules.matchAll(/match\s+\/([A-Za-z0-9_-]+)\//g)) names.add(m[1]);
+    const files = [];
+    (function walk(d) {
+      for (const f of fs.readdirSync(d, { withFileTypes: true })) {
+        if (['node_modules', 'test', 'tests'].includes(f.name)) continue;
+        const p = path.join(d, f.name);
+        if (f.isDirectory()) walk(p); else if (/\.(js|cjs|mjs)$/.test(f.name)) files.push(p);
+      }
+    })(path.join(appRoot, 'functions'));
+    assert.ok(files.length > 10, 'קוד השרת של האפליקציה נמצא');
+    for (const f of files) {
+      const src = fs.readFileSync(f, 'utf8');
+      for (const m of src.matchAll(/['"`]([A-Za-z0-9_-]+)\/[^'"`\s]/g)) names.add(m[1]);
+      for (const m of src.matchAll(/\.(?:collection|collectionGroup)\(\s*['"`]([A-Za-z0-9_-]+)['"`]/g)) names.add(m[1]);
+    }
+    const appInRoot = C.ROOT.filter((c) => names.has(c));
+    assert.ok(appInRoot.includes('staff') && appInRoot.includes('bk'), 'הזיהוי עובד');
+    assert.deepEqual(appInRoot.filter((c) => !C.APP.includes(c)), [], 'אוסף שהאפליקציה כותבת חייב להיות ב-APP (לא מועתק)');
+    const bad = C.COPY.filter((c) => names.has(c) || C.APP.includes(c) || C.APP_ONLY.includes(c));
+    assert.deepEqual(bad, [], 'אוסף של האפליקציה נכנס ל-COPY');
+    for (const c of [...C.APP, ...C.APP_ONLY]) assert.throws(() => T.checkCollections(['orders', c]), /אסורים/, c);
+    assert.deepEqual(T.checkCollections(), C.COPY);
+    assert.ok(C.COPY.includes('audit_log') && C.COPY.includes('table_bases') && C.COPY.includes('members'));
   });
 
   it('מסד site שלא קיים מזוהה (exists=false)', async () => {
