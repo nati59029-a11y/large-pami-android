@@ -15,6 +15,11 @@
 //     tomb:[h,...] (עד TOMB_MAX: נמחק – לא נלמד שוב), cur:{ <uid>: t } (עד איפה עובדו שיחות), lk (נעילה), day:{ d:'YYYY-MM-DD', n } (מונה יומי) }
 // מאגר כללי: sec_gk/main בשורש **האמיתי** (getFirestore(), לא T.tdb()). pool = 'gk'. אותו מבנה, אבל kind רק 'app'|'issue', אין tl/pay/own/br,
 //   src = { biz, t } (רק לנתי – אף עסק לא מקבל), ובנוסף off:true = מתג חירום (אף עסק לא קורא ולא כותב).
+// 8.12.2026 (דף אכיל, שלב ד' חלק ב'): aud:'cust' – פריט ללקוחות (שאלה ותשובה של נציג מחלון "לטיפול": "ש: … ת: …"). רק במאגר kn, תמיד tl:[] ובלי pay/own/br.
+//   מוצג רק לצופה מסוג cust (לקוחה במייל – role:'cust', ch:'mail'), ולצופה cust מוצגים **רק** פריטים כאלה (אף פעם לא gk ולא פריט צוות). לצוות הוא לא מוצג
+//   (התנהגות הצוות לא משתנה). מסנן כניסה (scope 'cust'): בלי מספרים של 3 ספרות ומעלה וסכומים (שמות וכתובות – מותרים, החלטת בעל העסק 8.12.2026).
+//   ok:false (אופציונלי, רק בפריט לקוחות) – "מבקש אישור": גיטי לא שולחת לבד, רק מציעה לנציג. בלי השדה – עונה לבד (ok:true). תקרה נפרדת AUD_MAX = 100;
+//   פריט לקוחות מפנה מקום רק מפריט לקוחות.
 // תקרות: ITEMS_MAX.kn = 300, ITEMS_MAX.gk = 500, TEXT_MAX = 300. מלא: יוצא הפריט שלא היה בשימוש הכי הרבה זמן (tu); פריט by:'sa' לא יוצא לבד.
 // מחיקה: ביטול (st:'off') ניתן לשחזור; מחיקה מסירה את הפריט ומוסיפה את h ל-tomb.
 // שני האוספים – שרת בלבד: אין להם כלל בחוקים, והכלל הסוגר (match /{document=**} – false) חוסם אותם מהמכשיר בשורש וב-b/{bizId}.
@@ -38,6 +43,7 @@ const EXTM = () => require('./sec-agent-ext');   // בעצלתיים – outExt
 const POOLS = Object.freeze(['kn', 'gk']);
 const KINDS = Object.freeze({ kn: Object.freeze(['app', 'issue', 'biz']), gk: Object.freeze(['app', 'issue']) });
 const ITEMS_MAX = Object.freeze({ kn: 300, gk: 500 });
+const AUD_MAX = 100; // פריטי לקוחות (aud:'cust') במאגר kn
 const TEXT_MAX = 300, TOMB_MAX = 500, TL_MAX = 20, NAMES_MAX = 3000;
 const PICK_MAX = 8, PROMPT_MAX = Object.freeze({ app: 1500, ext: 800 });
 const KN_TOK = 1700; // טוקנים נכנסים נוספים לכל סבב בשמירה מראש: הבלוק (עד 1,500 תווים) + כותרת – טוקן לכל תו (הנחה שמרנית, לא מאומת)
@@ -119,8 +125,16 @@ function nameIn(text, idx) {
   return false;
 }
 // '' = מותר, אחרת סיבה. scope: 'kn' (פריט עסקי) | 'gk' (פריט כללי – בנוסף: ספרות, כסף ושמות מהעסק המקור). פריט שנכשל לא נשמר
+// 8.12.2026 (תיקון בדיקת אבטחה, פריטי לקוחות): בפריט 'cust' – נרמול NFKC לפני כל הבדיקות; תווים בלתי נראים (U+200B–U+200F, U+2060–U+2064, U+FEFF) –
+//   נדחים; ספרה שאינה 0-9 (למשל ערבית-הודית) – נדחית. ADDR (כתובת מגורים: רחוב / רח׳ / שדרות / שד׳ / דירה / קומה / בניין ואחריהן מספר) – לא חוסם
+//   (החלטת בעל העסק 8.12.2026), רק מסמן "מבקש אישור" (lib/edb-kn.js)
+const INVIS = /[\u200b-\u200f\u2060-\u2064\ufeff]/;
+const ODIG = /(?![0-9])\p{Nd}/u;
+const ADDR = /(?<![\u0590-\u05FF])[ובהלמש]?(?:רחוב|רח['׳"]|שדרות|שד['׳"]|דירה|קומה|בניין|בנין)(?![\u0590-\u05FF])(?:\s+[^\s\d]+){0,3}\s*\d/;
+const custPre = (text) => (INVIS.test(text) ? 'ctrl' : ODIG.test(text) ? 'num' : '');
 function whyNot(text, scope, names) {
   if (typeof text !== 'string') return 'empty';
+  if (scope === 'cust') { const w = custPre(text); if (w) return w; text = text.normalize('NFKC'); const w2 = custPre(text); if (w2) return w2; } // תיקון בדיקת אבטחה: לפני כל הבדיקות
   if (CTRL_BAD.test(text)) return 'ctrl';
   const s = clean(text, TEXT_MAX + 1);
   if (!s) return 'empty';
@@ -132,10 +146,11 @@ function whyNot(text, scope, names) {
   if (CLAIM.some((r) => r.test(s))) return 'claim';
   if (SAFE_RE.pay.test(s)) return 'pay';
   if (SAFE_RE.secret.test(s) || longNumOut(s)) return 'secret';
-  if (scope === 'gk') {
+  if (scope === 'gk' || scope === 'cust') { // cust – פריט ללקוחות: מספרים וסכומים חסומים
     if (bigNum(s)) return 'num';
     if (MONEY.test(s)) return 'money';
-    if (nameIn(s, nameIdx(names))) return 'name';
+    // החלטת בעל העסק (8.12.2026): בפריט לקוחות שמות וכתובות לא חוסמים – הפריט נשמר עם ok:false ("מבקש אישור", lib/edb-kn.js)
+    if (scope === 'gk' && nameIn(s, nameIdx(names))) return 'name';
   }
   return '';
 }
@@ -164,6 +179,7 @@ function itemOf(i, pool) {
     it.pay = i.pay === true || tl.some(payTool);
     it.own = i.own === true;
     it.br = i.br === true;
+    if (i.aud === 'cust') { it.aud = 'cust'; if (i.ok === false) it.ok = false; } // ok:false – "מבקש אישור" (בלי השדה – עונה לבד)
   }
   if (i.by === 'sa' || i.by === 'mgr') it.by = i.by;
   if (Number.isFinite(i.et) && i.et > 0) it.et = i.et;
@@ -196,7 +212,9 @@ function build(input, pool, names, now) {
   const P = POOLS.includes(pool) ? pool : 'kn';
   const x = input && typeof input === 'object' ? input : {};
   if (!KINDS[P].includes(x.kind)) return { why: 'kind' };
-  const why = whyNot(x.text, P, names);
+  const cust = P === 'kn' && x.aud === 'cust';
+  if (cust && !(Array.isArray(x.tl) && x.tl.length === 0 && x.pay !== true && x.own !== true && x.br !== true)) return { why: 'tl' }; // פריט ללקוחות – בלי כלים ובלי נתוני צוות
+  const why = whyNot(x.text, cust ? 'cust' : P, names);
   if (why) return { why };
   const text = clean(x.text, TEXT_MAX);
   const t = num(now) || Date.now();
@@ -205,6 +223,7 @@ function build(input, pool, names, now) {
     const tl = strs(x.tl, TL_RE, TL_MAX);
     if (!tl) return { why: 'tl' };
     Object.assign(it, { tl, pay: x.pay === true || tl.some(payTool), own: x.own === true, br: x.br === true });
+    if (cust) { it.aud = 'cust'; if (x.ok === false) it.ok = false; }
   }
   return { item: it };
 }
@@ -218,6 +237,13 @@ function addItem(doc, it, pool) {
   const d = items.find((i) => i.h === h || i.id === it.id);
   if (d) return { dup: true, id: d.id };
   const L = items.slice();
+  if (P === 'kn' && it.aud === 'cust') { // פריט לקוחות: תקרה נפרדת, ומפנה מקום רק מפריט לקוחות (לא מוציא ידע של הצוות)
+    while (L.length >= ITEMS_MAX[P] || L.filter((i) => i.aud === 'cust').length >= AUD_MAX) {
+      const out = L.filter((i) => i.aud === 'cust' && i.by !== 'sa').sort((a, b) => (a.tu || a.t) - (b.tu || b.t))[0];
+      if (!out) return { full: true };
+      L.splice(L.indexOf(out), 1);
+    }
+  }
   while (L.length >= ITEMS_MAX[P]) {
     const out = L.filter((i) => i.by !== 'sa').sort((a, b) => (a.tu || a.t) - (b.tu || b.t))[0];
     if (!out) return { full: true };
@@ -265,12 +291,18 @@ function ctxOk(ds, item, v) {
 const GK_TL = Object.freeze(['getAppHelp', 'noFeature', 'refuseOffTopic']);
 const gkTlOk = (tl) => Array.isArray(tl) && tl.every((n) => GK_TL.includes(n));
 function viewerOk(v) {
+  if (!!v && typeof v === 'object' && v.role === 'cust') return v.ch === 'mail'; // לקוחה במייל (דף אכיל) – רואה רק aud:'cust'
   return !!v && typeof v === 'object' && (v.role === 'mgr' || (v.role === 'emp' && !!v.staff)) && Array.isArray(v.offered);
 }
+// פריט ללקוחות: רק kn, aud:'cust', בלי כלים ובלי נתוני צוות, עובר שוב את המסנן המחמיר ואת outExt
+const custOk = (item, pool) => pool !== 'gk' && item.aud === 'cust' && Array.isArray(item.tl) && item.tl.length === 0 && item.pay !== true && item.own !== true && item.br !== true
+  && !whyNot(item.text, 'cust') && !!EXTM().outExt(item.text);
 // item – פריט מנורמל (itemsOf). pool – 'kn' (ברירת מחדל) | 'gk'
 function visibleTo(item, viewer, pool) {
   const v = viewer;
   if (!item || item.st !== 'on' || !viewerOk(v)) return false;
+  if (v.role === 'cust') return custOk(item, pool);
+  if (item.aud === 'cust') return false; // פריט ללקוחות – לא נכנס לתשובות של הצוות (התנהגות הצוות כמו קודם)
   const outOk = () => !extView(v) || !!EXTM().outExt(item.text);
   if (pool === 'gk') return !whyNot(item.text, 'kn') && outOk(); // סינון חוזר בשליפה (בלי רשימת השמות – היא של העסק המקור)
   if (!Array.isArray(item.tl)) return false;
@@ -373,11 +405,12 @@ const reserveKn = (tier, rounds) => require('./sec-ai').costMc(tier, { in: (Numb
 // db – T.tdb() למאגר העסקי, getFirestore() (השורש האמיתי) למאגר הכללי
 const refOf = (db, pool) => db.doc(pool === 'gk' ? 'sec_gk/main' : 'sec_kn/main');
 const itemOut = (i, pool) => Object.assign({ id: i.id, t: i.t, tu: i.tu, text: i.text, kind: i.kind, st: i.st, src: Object.assign({}, i.src) },
-  pool === 'kn' ? { tl: i.tl.slice(), pay: i.pay, own: i.own, br: i.br } : {}, i.by ? { by: i.by } : {}, Number.isFinite(i.et) ? { et: i.et } : {});
-// f = { kind?, st? } – סינון. הכי חדשים קודם
+  pool === 'kn' ? { tl: i.tl.slice(), pay: i.pay, own: i.own, br: i.br } : {}, i.aud === 'cust' ? { aud: 'cust', ok: i.ok !== false } : {}, i.by ? { by: i.by } : {}, Number.isFinite(i.et) ? { et: i.et } : {});
+// f = { kind?, st?, aud? } – סינון (aud: 'cust' – רק פריטי לקוחות; 'staff' – בלי פריטי לקוחות). הכי חדשים קודם
 function listOf(doc, pool, f) {
   const q = f && typeof f === 'object' ? f : {};
-  return doc.items.filter((i) => (!q.kind || i.kind === q.kind) && (!q.st || i.st === q.st)).sort((a, b) => b.t - a.t).map((i) => itemOut(i, pool));
+  const audOk = (i) => (q.aud === 'cust' ? i.aud === 'cust' : q.aud === 'staff' ? i.aud !== 'cust' : true);
+  return doc.items.filter((i) => (!q.kind || i.kind === q.kind) && (!q.st || i.st === q.st) && audOk(i)).sort((a, b) => b.t - a.t).map((i) => itemOut(i, pool));
 }
 // פעולות טהורות על מסמך מנורמל: מחזירות { doc, out } (doc – לכתיבה) או { out } (בלי שינוי). זורקות Error עם code
 const fail = (code) => Object.assign(new Error(code), { code });
@@ -388,7 +421,7 @@ function applyOp(doc, pool, input, o) {
   const at = () => { const i = doc.items.findIndex((it) => it.id === id); if (!id || i < 0) throw fail('not-found'); return i; };
   if (x.op === 'edit') {
     const i = at();
-    const why = whyNot(x.text, pool, o && o.names);
+    const why = whyNot(x.text, pool === 'kn' && doc.items[i].aud === 'cust' ? 'cust' : pool, o && o.names); // פריט לקוחות – המסנן המחמיר
     if (why) throw Object.assign(fail('rejected'), { why });
     const text = clean(x.text, TEXT_MAX), h = normH(text);
     if (doc.items.some((it, j) => j !== i && it.h === h)) throw fail('dup');
@@ -403,6 +436,15 @@ function applyOp(doc, pool, input, o) {
     const items = doc.items.slice();
     items[i] = Object.assign({}, items[i], { st: x.op });
     return { doc: Object.assign({}, doc, { items }), out: { id, st: x.op } };
+  }
+  if (x.op === 'auto') { // פריט לקוחות: on true – עונה לבד (ok:true – השדה יוצא), false – מבקש אישור (ok:false)
+    const i = at();
+    if (pool !== 'kn' || doc.items[i].aud !== 'cust' || typeof x.on !== 'boolean') throw fail('bad-input');
+    if ((doc.items[i].ok !== false) === x.on) return { out: { id, auto: x.on } }; // auto (לא ok – כדי לא לדרוס את ok של התשובה ב-secAdminKn)
+    const items = doc.items.slice(), n = Object.assign({}, items[i]);
+    if (x.on) delete n.ok; else n.ok = false;
+    items[i] = n;
+    return { doc: Object.assign({}, doc, { items }), out: { id, auto: x.on } };
   }
   if (x.op === 'del') {
     const it = doc.items.find((i) => i.id === id);
@@ -435,7 +477,10 @@ function rawMerge(raw, items, pool) {
     done.add(it.id);
     const n = by.get(it.id);
     if (!n) return; // הוסר
-    out.push(JSON.stringify(n) === JSON.stringify(it) ? r : Object.assign({}, r, n));
+    if (JSON.stringify(n) === JSON.stringify(it)) { out.push(r); return; }
+    const m = Object.assign({}, r, n);
+    if (n.aud === 'cust' && n.ok !== false) delete m.ok; // "עונה לבד" – השדה ok:false הישן לא נשאר מהרשומה הגולמית
+    out.push(m);
   });
   for (const i of items) if (!done.has(i.id)) out.push(i);
   return out;
@@ -450,7 +495,7 @@ async function op(db, pool, input, o) {
   if (input && input.op === 'list') {
     const s = await ref.get();
     const d = docOf(s.exists ? s.data() : null, P);
-    return Object.assign({ items: listOf(d, P, input), max: ITEMS_MAX[P], tomb: d.tomb.length }, P === 'gk' ? { off: d.off } : {});
+    return Object.assign({ items: listOf(d, P, input), max: ITEMS_MAX[P], tomb: d.tomb.length }, P === 'gk' ? { off: d.off } : { cust: d.items.filter((i) => i.aud === 'cust').length, custMax: AUD_MAX });
   }
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
@@ -461,7 +506,7 @@ async function op(db, pool, input, o) {
 }
 
 module.exports = {
-  POOLS, KINDS, ITEMS_MAX, TEXT_MAX, TOMB_MAX, TL_MAX, NAMES_MAX, PICK_MAX, PROMPT_MAX, KN_TOK, PROMPT_HEAD, EMP_MARK, ID_RE,
+  POOLS, KINDS, ITEMS_MAX, AUD_MAX, ADDR, words, score, TEXT_MAX, TOMB_MAX, TL_MAX, NAMES_MAX, PICK_MAX, PROMPT_MAX, KN_TOK, PROMPT_HEAD, EMP_MARK, ID_RE,
   CTX_TL, GK_TL, gkTlOk, rawMerge, normH, newId, whyNot, nameIdx, nameIn, itemsOf, docOf, build, addItem, tombAdd, visibleTo, pick, touch, promptOf, reserveKn,
   refOf, listOf, applyOp, writeOf, op,
 };
