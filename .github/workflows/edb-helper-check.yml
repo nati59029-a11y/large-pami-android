@@ -1,0 +1,25 @@
+name: edb-helper check (Windows)
+# בדיקת עוזר ההדפסה (tools/edb-helper/edb-helper.ps1) במחשב Windows אמיתי של GitHub, ב-Windows PowerShell 5.1:
+# תחביר, תשובת /status, דחיית בקשות לא תקינות, והדפסה במצב מדבקות למדפסת בדיקה שכותבת לקובץ (בלי מדפסת אמיתית).
+# לא מפרסם ולא בונה כלום.
+on:
+  push:
+    paths:
+      - 'tools/edb-helper/**'
+      - '.github/workflows/edb-helper-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check helper (Windows PowerShell 5.1)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\edb-helper\tests\check.ps1
+      - name: Helper log
+        if: always()
+        shell: powershell
+        run: if (Test-Path tools\edb-helper\edb-helper.log) { Get-Content tools\edb-helper\edb-helper.log -Tail 80 }

@@ -1,0 +1,275 @@
+'use strict';
+// 0.1.31 – העברת מבצעים חדשים לכספית (כתיבה): התוסף ב-Chromium, כספית המדומה במצב agW=1 ושרת cxBot מדומה.
+// בודק: מילוי ושמירה (שם, סוג 1, קנה / פריטים ב-, סוג הנחה, פריטים בהתאמה מדויקת, תאריכים) ואימות N→N+1; שם קיים → לא נוצר;
+// פריט לא מזוהה / כפול → לא נשמר; אי-התאמה → יציאה בלי שמירה; POST לפני השמירה / שמירה כפולה / שמירה שלא קרתה / POST נוסף → אזעקה ועצירה;
+// קריסה בין השמירה לסימון → בריצה הבאה מזוהה בשם, בלי מבצע שני; עד 3 בריצה; אף פעם "בחר הכל" / "הפוך בחירה" / עריכה / מחיקה / שכפול.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const { chromium } = require('playwright');
+const fake = require('./fixtures/fake-cxbot.js');
+
+const TOKEN = 'testbiz1.' + 'Q'.repeat(43);
+const FIXTURE = fs.readFileSync(path.join(__dirname, 'fixtures/caspit/index.html'));
+let ctx, srv, sw, tmp, ext, page;
+const posts = [];
+
+async function caspitRoute(route) {
+  const rq = route.request(), u = new URL(rq.url()), p = u.pathname;
+  if (p === '/bo' || p === '/bo/') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: FIXTURE });
+  if (rq.method() !== 'GET') posts.push(rq.method() + ' ' + p);
+  if (p === '/bo/promotions' && rq.method() === 'POST' && u.searchParams.get('slow')) await new Promise((r) => setTimeout(r, 3000));
+  if (/^\/bo\/promotions(\/\d+)?$/.test(p) && rq.method() === 'POST') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 900 + posts.length }) });
+  if (p.startsWith('/bo/')) return route.fulfill({ status: 404, body: '' });
+  return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<html><body>POS</body></html>' });
+}
+const store = () => sw.evaluate(() => chrome.storage.local.get(null));
+const ls = (o) => page.evaluate((x) => { for (const k of ['agWRows', 'agWSaved', 'agWFail', 'agWSaveN', 'agWAddOpen', 'agWSel', 'attHits', 'agWCodeCol']) localStorage.removeItem(k); localStorage.setItem('auth', '1'); localStorage.setItem('agW', '1'); for (const [k, v] of Object.entries(x || {})) localStorage.setItem(k, v); }, o || {});
+const lsGet = () => page.evaluate(() => ({ rows: JSON.parse(localStorage.getItem('agWRows') || 'null'), saved: JSON.parse(localStorage.getItem('agWSaved') || '[]'), hits: localStorage.getItem('attHits') || '' }));
+const today = new Date(), pad = (n) => String(n).padStart(2, '0');
+const dmy = (d) => pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
+const T0 = dmy(today), T1 = dmy(new Date(today.getFullYear() + 1, today.getMonth(), today.getDate()));
+const later = new Date(today.getFullYear(), today.getMonth() + 2, 15), TL = dmy(later);
+const P1 = { id: 'pA', n: 'קולה 2 ב-12', k: 'nForX', buy: 2, val: 12, dt: 'ש"ח', from: T0, to: T1, items: ['101'] };
+const P2 = { id: 'pB', n: 'במבה 10% הנחה', k: 'pct', buy: 1, val: 10, dt: 'אחוז הנחה', from: T0, to: TL, items: ['102', '103'] };
+const P3 = { id: 'pC', n: 'חולצות', k: 'fixed', buy: 1, val: 29.9, dt: 'ש"ח', from: T0, to: T1, items: ['555'] }; // קוד כפול בקטלוג → ידני
+const P4 = { id: 'pD', n: 'ביסלי ב-5', k: 'fixed', buy: 1, val: 5, dt: 'ש"ח', from: T0, to: T1, items: ['103'] };
+const P5 = { id: 'pE', n: 'חלב ב-4', k: 'fixed', buy: 1, val: 4, dt: 'ש"ח', from: T0, to: T1, items: ['104'] };
+const BAD = /agw-(all|inv|none|edit|del|copy|file|new-click|item-del|pick-cancel)/;
+async function push(pq, o) {
+  Object.assign(srv, { pq, pm: (o && o.pm) || {}, markFail: (o && o.markFail) || null, pqMan: (o && o.man) || [] });
+  posts.length = 0;
+  const ids = (o && o.ids) || pq.map((x) => x.id); // תיקון בודק 6: בדיוק מה שאושר בחלון
+  const r = await sw.evaluate((i) => self.__cxTest.promoPush(i), ids);
+  const s = await store();
+  return Object.assign(s.promoSt, { r });
+}
+
+test.before(async () => {
+  srv = await fake.start({ token: TOKEN, days: [] });
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cxpp-'));
+  ext = path.join(tmp, 'ext');
+  execFileSync(process.execPath, [path.join(__dirname, '../build.js'), '--backend', 'local', '--api', `http://127.0.0.1:${srv.port}/cxBot`, '--out', ext], { stdio: 'pipe' });
+  const f = path.join(ext, 'selectors.json'), j = JSON.parse(fs.readFileSync(f, 'utf8'));
+  j.branch.switch.ms = 8000; j.branch.switch.settle = 800; j.branch.switch.reloadMs = 6000;
+  fs.writeFileSync(f, JSON.stringify(j));
+  ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--host-resolver-rules=MAP caspit.valu.co.il 127.0.0.1'] });
+  await ctx.route('https://caspit.valu.co.il/**', caspitRoute);
+  sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
+  await sw.evaluate(async (t) => { await chrome.storage.local.set({ token: t, biz: { name: 'עסק בדיקה' } }); await chrome.alarms.clearAll(); }, TOKEN);
+  page = await ctx.newPage();
+  await page.goto('https://caspit.valu.co.il/bo#/');
+  await ls();
+});
+test.after(async () => { if (ctx) await ctx.close(); if (srv) await srv.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+test('0.1.31 הצלחה: שני מבצעים נשמרו – ערכים מלאים ומאומתים, פריטים בהתאמה מדויקת, N→N+1, סימון p ואז d; בלי לחיצות אסורות; POST אחד לכל מבצע', async () => {
+  await ls();
+  const st = await push([P1, P2]);
+  assert.equal(st.st, 'ok', JSON.stringify(st));
+  assert.deepEqual(st.recs.map((r) => [r.id, r.st, r.before, r.after]), [['pA', 'ok', 5, 6], ['pB', 'ok', 6, 7]], JSON.stringify(st.recs));
+  const L = await lsGet();
+  assert.deepEqual(L.saved.map((x) => [x.name, x.ty, x.buy, x.val, x.disc, x.multi, x.each, x.from, x.to, x.items.join(','), x.ext, x.act]),
+    [[P1.n, 1, '2', '12', 'ש"ח', true, false, T0, T1, '101', '', true], [P2.n, 1, '1', '10', 'אחוז הנחה', true, false, T0, TL, '102,103', '', true]]);
+  assert.deepEqual(L.rows.slice(-2).map((r) => r[1]), [P1.n, P2.n]);
+  assert.deepEqual(posts, ['POST /bo/promotions', 'POST /bo/promotions']);
+  assert.deepEqual(srv.pm, { pA: 'd', pB: 'd' });
+  const marks = srv.ops('promoMark').map((c) => c.id + ':' + c.st);
+  assert.deepEqual(marks.slice(-4), ['pA:p', 'pA:d', 'pB:p', 'pB:d']);
+  assert.ok(!BAD.test(L.hits), L.hits);
+  const rp = srv.ops('report').at(-1);
+  assert.deepEqual([rp.kind, rp.st, rp.n.ok], ['promo', 'ok', 2]);
+  // ריצה שנייה: הכול כבר הועבר → אין מה לעשות, בלי שום בקשה לכספית
+  const s2 = await push([P1, P2], { pm: { pA: 'd', pB: 'd' } });
+  assert.equal(s2.st, 'none'); assert.deepEqual(posts, []);
+});
+
+test('0.1.31 שם שכבר קיים בכספית → לא נוצר (exists); פריט עם קוד כפול → לא נשמר (item), יציאה בלי שמירה והמספר לא השתנה; ממשיכים למבצע הבא', async () => {
+  await ls();
+  const st = await push([Object.assign({}, P4, { n: 'במבה 3 ב-10' }), P3, P5]);
+  assert.equal(st.st, 'ok', JSON.stringify(st));
+  assert.deepEqual(st.recs.map((r) => r.st), ['exists', 'item', 'ok'], JSON.stringify(st.recs));
+  assert.deepEqual(st.recs[1].miss, [{ c: '555', n: 2 }]);
+  assert.equal(st.recs[1].after, 6 - 1);
+  const L = await lsGet();
+  assert.deepEqual(L.saved.map((x) => x.name), [P5.n]);
+  assert.deepEqual(posts, ['POST /bo/promotions']);
+  assert.deepEqual(srv.pm, { pE: 'd' }, 'רק המבצע שנשמר סומן');
+  assert.ok(!BAD.test(L.hits), L.hits);
+});
+
+test('0.1.31 עד 3 בריצה: 5 ממתינים → 3 נשמרים; השאר בריצה הבאה', async () => {
+  await ls();
+  const st = await push([P1, P2, P4, P5, Object.assign({}, P1, { id: 'pF', n: 'עוד קולה' })]);
+  assert.equal(st.st, 'ok', JSON.stringify(st));
+  assert.equal(st.recs.length, 3); assert.equal(st.more, 2);
+  assert.equal((await lsGet()).rows.length, 8);
+});
+
+test('0.1.31 אי-התאמה לפני השמירה ("כל פריט בנפרד" מסומן) → לא נשמר, בלי סימון בשרת, יציאה בלי שמירה', async () => {
+  await ls({ agWFail: 'eachOn' });
+  const st = await push([P1]);
+  assert.equal(st.st, 'ok', JSON.stringify(st));
+  assert.deepEqual([st.recs[0].st, st.recs[0].err, st.recs[0].bad, st.recs[0].leave], ['form', 'verify', ['each'], 'nav']);
+  assert.deepEqual((await lsGet()).saved, []); assert.deepEqual(posts, []); assert.deepEqual(srv.pm, {});
+});
+
+test('0.1.31 הבחירה בחלון לא נשמרת בין חיפושים → pick-count, לא נשמר', async () => {
+  await ls({ agWFail: 'pickLost' });
+  const st = await push([P2]);
+  assert.deepEqual([st.recs[0].st, st.recs[0].err], ['form', 'pick-count'], JSON.stringify(st.recs));
+  assert.deepEqual((await lsGet()).saved, []); assert.deepEqual(srv.pm, {});
+});
+
+test('0.1.31 אזעקה: POST כבר בבחירת הסוג → לא נלחץ "שמור מבצע", עצירה, rep.ok=false (report alarm), המבצע הבא לא מטופל', async () => {
+  await ls({ agWFail: 'typePost' });
+  const st = await push([P1, P2]);
+  assert.equal(st.st, 'alarm', JSON.stringify(st)); assert.equal(st.code, 'promo-push-alarm');
+  assert.equal(st.recs.length, 1);
+  assert.deepEqual((await lsGet()).saved, []); assert.deepEqual(srv.pm, {});
+  assert.equal(srv.ops('report').at(-1).st, 'alarm');
+});
+
+for (const [mode, why] of [['noSave', 'השמירה לא קרתה (N נשאר)'], ['dblSave', 'נוספו שתי שורות (N+2)']]) {
+  test('0.1.31 אזעקה אחרי השמירה: ' + why + ' → עצירה, הרישום p נשאר (לא יוצרים שוב), המבצע הבא לא מטופל', async () => {
+    await ls({ agWFail: mode });
+    const st = await push([P1, P2]);
+    assert.equal(st.st, 'alarm', JSON.stringify(st));
+    assert.equal(st.recs.length, 1); assert.equal(srv.pm.pA, 'p'); assert.equal(srv.pm.pB, undefined);
+    // הריצה הבאה: רישום p → רק חיפוש בשם; ב-noSave לא נמצא → ידני (לא יוצרים)
+    if (mode === 'noSave') {
+      await ls();
+      const s2 = await push([P1], { pm: { pA: 'p' } });
+      assert.deepEqual(s2.recs.map((r) => r.st), ['unsure']); assert.deepEqual((await lsGet()).saved, []);
+      assert.equal(srv.pm.pA, 'm', 'לא נמצא בשם → טיפול ידני (m), לא נבדק שוב בכל ריצה');
+      assert.deepEqual(srv.ops('promoMark').at(-1), Object.assign({}, srv.ops('promoMark').at(-1), { id: 'pA', st: 'm', rc: true }));
+    }
+  });
+}
+
+test('0.1.31 POST נוסף בזמן השמירה → המבצע נשמר ואומת (d), ואז אזעקה ועצירה', async () => {
+  await ls({ agWFail: 'extraPost' });
+  const st = await push([P1, P2]);
+  assert.equal(st.st, 'alarm', JSON.stringify(st));
+  assert.deepEqual([st.recs.length, st.recs[0].st, st.recs[0].netAlarm], [1, 'ok', true]);
+  assert.equal(srv.pm.pA, 'd');
+});
+
+test('0.1.31 שמירה איטית (תשובת השרת לשמירה אחרי 3 שניות) → ממתינים ל-N+1, בלי אזעקה', async () => {
+  await ls({ agWFail: 'slowSave' });
+  const st = await push([P1]);
+  assert.equal(st.st, 'ok', JSON.stringify(st)); assert.equal(st.recs[0].st, 'ok');
+});
+
+test('0.1.31 קריסה בין השמירה לסימון (הסימון d נכשל) → עוצרים; בריצה הבאה המבצע מזוהה בשם ומסומן (rec) – בלי מבצע שני', async () => {
+  await ls();
+  const st = await push([P1, P2], { markFail: 'd' });
+  assert.equal(st.st, 'fail', JSON.stringify(st)); assert.equal(st.code, 'promo-mark');
+  assert.equal(srv.pm.pA, 'p');
+  const s2 = await push([P1, P2], { pm: { pA: 'p' } });
+  assert.equal(s2.st, 'ok', JSON.stringify(s2));
+  assert.deepEqual(s2.recs.map((r) => r.st), ['rec', 'ok']);
+  const L = await lsGet();
+  assert.deepEqual(L.saved.map((x) => x.name), [P1.n, P2.n], 'קולה נשמרה פעם אחת בלבד');
+  assert.equal(L.rows.filter((r) => r[1] === P1.n).length, 1);
+  assert.deepEqual(srv.pm, { pA: 'd', pB: 'd' });
+});
+
+test('0.1.31 רישום בשרת נדחה (ריצה אחרת כבר רשמה) → לא לוחצים "שמור מבצע", יציאה בלי שמירה; רישום x (שוחרר) – מותר לרשום שוב', async () => {
+  await ls();
+  srv.claimRefuse = true;
+  const st = await push([P1]);
+  srv.claimRefuse = false;
+  assert.deepEqual([st.recs[0].st, st.recs[0].err, st.recs[0].leave], ['claimed', 'promo-claimed', 'nav'], JSON.stringify(st.recs));
+  assert.deepEqual((await lsGet()).saved, []); assert.deepEqual(posts, []);
+  const s2 = await push([P1], { pm: { pA: 'x' } });
+  assert.equal(s2.recs[0].st, 'ok');
+});
+
+test('0.1.31 חלון התוסף: כפתור "העברת מבצעים לכספית" → confirm עם המספר; ביטול → לא רץ; שורת המצב', async () => {
+  await ls();
+  Object.assign(srv, { pq: [P1], pm: {}, pqMan: [{ id: 'z', n: 'x', why: 'cats' }] });
+  const pop = await ctx.newPage();
+  await pop.goto(`chrome-extension://${new URL(sw.url()).host}/popup.html`);
+  let dlg = null;
+  pop.once('dialog', async (d) => { dlg = d.message(); await d.dismiss(); });
+  await pop.click('#ppush');
+  await pop.waitForFunction(() => !document.getElementById('ppush').disabled);
+  assert.match(dlg, /להעביר לכספית 1 מבצעים/); assert.match(dlg, /1 מבצעים דורשים טיפול ידני/);
+  assert.deepEqual((await lsGet()).saved, []);
+  assert.match(await pop.textContent('#promo'), /הסתיים|אזעקה|נכשל|אין|רץ/);
+  await pop.close();
+});
+
+// ---------- תיקוני בודק סבב 1 ----------
+test('תיקון 6: רק המבצעים שאושרו (ids) – promoQ מקבל ids, ומבצע אחר לא מטופל; בלי ids → לא רץ בכלל', async () => {
+  await ls();
+  const st = await push([P1, P2], { ids: ['pB'] });
+  assert.equal(st.st, 'ok', JSON.stringify(st));
+  assert.deepEqual(st.recs.map((r) => r.id), ['pB']);
+  assert.deepEqual(srv.ops('promoQ').at(-1).ids, ['pB']);
+  assert.deepEqual((await lsGet()).saved.map((x) => x.name), [P2.n]);
+  const n0 = srv.ops('promoQ').length;
+  for (const bad of [undefined, [], ['pA', 'pA'], ['a b']]) assert.deepEqual(await sw.evaluate((i) => self.__cxTest.promoPush(i), bad), { ok: false, code: 'promo-ids' });
+  assert.equal(srv.ops('promoQ').length, n0, 'בלי רשימה תקינה – אפילו לא פונים לשרת');
+});
+
+test('תיקון 5: השמירה נשלחת ל-/bo/promotions/77 (עדכון מבצע קיים) → לא "בקשת שמירה מותרת" → אזעקה ועצירה', async () => {
+  await ls({ agWFail: 'putSave' });
+  const st = await push([P1, P2]);
+  assert.equal(st.st, 'alarm', JSON.stringify(st));
+  assert.deepEqual([st.recs.length, st.recs[0].netAlarm, st.recs[0].save], [1, true, ['POST /bo/promotions/{id} 200']], JSON.stringify(st.recs));
+  assert.equal(srv.ops('report').at(-1).st, 'alarm');
+});
+
+test('תיקון 2: אחרי "שמור מבצע" כספית עוברת אל מחוץ ל-/bo (wrong-page) → אזעקה (לא fail), עצירה, report alarm, הרישום p נשאר', async () => {
+  await ls({ agWFail: 'leaveBo' });
+  try {
+    const st = await push([P1, P2]);
+    assert.equal(st.st, 'alarm', JSON.stringify(st)); assert.equal(st.code, 'promo-push-alarm');
+    assert.deepEqual([st.recs.length, st.recs[0].st, st.recs[0].err, st.recs[0].leave], [1, 'alarm', 'wrong-page', 'wrong'], JSON.stringify(st.recs));
+    assert.equal(srv.pm.pA, 'p', 'לא משחררים אחרי לחיצה – לא ייווצר שוב');
+    assert.equal(srv.ops('report').at(-1).st, 'alarm');
+  } finally { await page.goto('https://caspit.valu.co.il/bo#/'); }
+});
+
+test('תיקון 4: רישום p שנשאר לא נספר במגבלה – בדיקה בשם (לא נמצא → m) ועוד 3 מבצעים חדשים באותה ריצה', async () => {
+  await ls();
+  const st = await push([P1, P2, P4, P5], { pm: { pA: 'p' } });
+  assert.equal(st.st, 'ok', JSON.stringify(st));
+  assert.deepEqual(st.recs.map((r) => r.id + ':' + r.st), ['pA:unsure', 'pB:ok', 'pD:ok', 'pE:ok']);
+  assert.deepEqual(srv.pm, { pA: 'm', pB: 'd', pD: 'd', pE: 'd' });
+  assert.deepEqual((await lsGet()).saved.map((x) => x.name), [P2.n, P4.n, P5.n]);
+});
+
+test('הערה א\': בטבלת הטופס יש עמודת "קוד פריט" → הקודים נבדקים (פריט אחר באותו מספר → לא נשמר); הקודים הנכונים → נשמר', async () => {
+  await ls({ agWCodeCol: '1', agWFail: 'wrongItem' });
+  const st = await push([P1]);
+  assert.deepEqual([st.recs[0].st, st.recs[0].err, st.recs[0].bad], ['form', 'verify', ['items']], JSON.stringify(st.recs));
+  assert.deepEqual((await lsGet()).saved, []); assert.deepEqual(srv.pm, {});
+  await ls({ agWCodeCol: '1' });
+  const s2 = await push([P2]);
+  assert.equal(s2.recs[0].st, 'ok', JSON.stringify(s2.recs));
+});
+
+test('תיקון 6 בחלון: האישור מעביר את רשימת המבצעים שהוצגה – מבצע שנוסף בין הבדיקה לאישור לא מועבר', async () => {
+  await ls();
+  Object.assign(srv, { pq: [P1], pm: {}, pqMan: [{ id: 'o1', n: 'ישן', why: 'old', r: 'מבצע ישן – להוסיף בכספית ידנית אם צריך' }] });
+  const run0 = ((await store()).promoSt || {}).run;
+  const pop = await ctx.newPage();
+  await pop.goto(`chrome-extension://${new URL(sw.url()).host}/popup.html`);
+  let dlg = null;
+  pop.once('dialog', async (d) => { dlg = d.message(); srv.pq = [P2, P1]; await d.accept(); }); // נוסף אחרי שהחלון הוצג
+  await pop.click('#ppush');
+  await pop.waitForFunction(() => /התחילה|נכשל|לא/.test(document.getElementById('msg') ? document.getElementById('msg').textContent : document.body.textContent));
+  assert.match(dlg, /קולה 2 ב-12/); assert.doesNotMatch(dlg, /במבה/); assert.match(dlg, /מבצע ישן – להוסיף בכספית ידנית אם צריך/);
+  for (let i = 0; i < 240; i++) { const s0 = await store(); if (s0.promoSt && s0.promoSt.run !== run0 && s0.promoSt.st !== 'run' && s0.promoSt.end) break; await new Promise((r) => setTimeout(r, 500)); }
+  const s1 = (await store()).promoSt;
+  assert.deepEqual(srv.ops('promoQ').at(-1).ids, ['pA']);
+  assert.deepEqual(s1.recs.map((r) => r.id), ['pA'], JSON.stringify(s1));
+  assert.deepEqual((await lsGet()).saved.map((x) => x.name), [P1.n]);
+  await pop.close();
+});

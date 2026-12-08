@@ -397,6 +397,19 @@ describe('posPark, posDoc, posPromo, כללים', () => {
     const d = await call('posPromo', MGR, { op: 'dup', id: c.r.id, from: '2027-01-01', to: '2027-01-07' });
     assert.equal((await get('promo/' + d.r.id)).on, false);
     assert.equal(R(await call('posPromo', MGR, { op: 'on', id: c.r.id, on: false })), 'ok');
+    // crAt (0.1.31 – מבצעים חדשים לכספית): נקבע ביצירה וב-dup; עריכה / הדלקה שומרות אותו; מבצע ישן בלי crAt לא מקבל אותו בעריכה
+    const c0 = (await get('promo/' + c.r.id)).crAt, d0 = (await get('promo/' + d.r.id)).crAt;
+    assert.ok(Number.isInteger(c0) && Number.isInteger(d0) && d0 >= c0, JSON.stringify([c0, d0]));
+    assert.equal((await get('promo/' + c.r.id)).crAt, c0, 'on לא משנה');
+    assert.equal(R(await call('posPromo', MGR, { op: 'set', id: c.r.id, p: { n: '1+1 חדש', type: 'bxgy', buy: ['p1'], get: ['p1'], on: true } })), 'ok');
+    assert.equal((await get('promo/' + c.r.id)).crAt, c0, 'עריכה שומרת');
+    assert.equal(R(await call('posPromo', MGR, { op: 'set', id: c.r.id, p: { n: 'x', type: 'bxgy', buy: ['p1'], get: ['p1'], on: true, crAt: 1 } })), 'ok');
+    assert.equal((await get('promo/' + c.r.id)).crAt, c0, 'מהלקוח – מתעלמים');
+    await set('promo/old1', { n: 'ישן', type: 'bxgy', buy: ['p1'], get: ['p1'], on: true, at: 1 });
+    assert.equal(R(await call('posPromo', MGR, { op: 'set', id: 'old1', p: { n: 'ישן 2', type: 'bxgy', buy: ['p1'], get: ['p1'], on: true } })), 'ok');
+    assert.equal(R(await call('posPromo', MGR, { op: 'on', id: 'old1', on: false })), 'ok');
+    const o1 = await get('promo/old1');
+    assert.deepEqual([o1.n, o1.cx, o1.crAt], ['ישן 2', 'q', undefined], 'ישן נשאר ישן');
   });
 
   it('(9) אין פעולה שמוחקת מסמך: כתיבה / מחיקה ישירה נדחית לכל תפקיד; אין קריאת delete בקוד של ש2', async () => {

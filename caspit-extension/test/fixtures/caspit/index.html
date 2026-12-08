@@ -507,6 +507,130 @@ function hrsPage(app, id) {
   };
   draw();
 }
+// ---------- 0.1.31: העברת מבצעים (agW=1) – כמו כספית האמיתית לפי בעל העסק (צילומי מסך 7.12) ----------
+// רשימה: ag-grid, 25 בעמוד, סיכום "1 עד 25 מ- N", שדה "חיפוש" (מסנן לפי שם, הסיכום = המסוננים). הרשימה ב-localStorage agWRows ([[id, שם], …]).
+// טופס #/advanced-promotions/new: #name, סוג (vue-multiselect #promotionTypeId), סוג 1 → "קנה" / "פריטים ב-" / discount_type (ש"ח הנחה / אחוז הנחה / ש"ח, ברירת מחדל ש"ח),
+// "מספר פעמים" (מסומן) / "כל פריט בנפרד" (לא), טבלה (תיאור, פעולות) עם "הוסף פריטים" / "הוסף פריטים מקובץ" בתחתית, תאריכים vdp, #external_code, #is_active.
+// "הוסף פריטים" → חלון "בחר פריטים למבצע": מסננים, "בחר הכל" / "הפוך בחירה" / "נקה בחירה" (אסור – attHits), חיפוש (קוד / שם / ברקוד, מכיל), רשת ag-grid
+// עם תיבת סימון בשורה, "לא נבחרו פריטים" / "נבחרו N פריטים", "שמור" / "ביטול". "שמור מבצע" → POST /bo/promotions, שורה חדשה ברשימה, חזרה לרשימה.
+// agWSaved – מה שנשמר (לבדיקה). agWFail: noSave (בלי בקשה ובלי שורה) · dblSave (שתי שורות) · extraPost (עוד POST) · typePost (POST בבחירת הסוג) ·
+// eachOn ("כל פריט בנפרד" מסומן מראש) · pickLost (הבחירה נמחקת בחיפוש הבא) · slowSave (תשובת השמירה מהשרת אחרי 3 שניות) ·
+// putSave (השמירה שולחת POST /bo/promotions/77 – עדכון מבצע קיים) · leaveBo (אחרי השמירה כספית עוברת אל מחוץ ל-/bo) · wrongItem ("שמור" בחלון מוסיף פריט אחר).
+// agWCodeCol=1 – בטבלת הפריטים בטופס יש גם עמודת "קוד פריט"
+const AGW_CAT = [['101', 'קוקה קולה 1.5 ליטר', '7290000000017'], ['1010', 'קוקה קולה זירו 1.5 ליטר', '7290000001014'], ['21015', 'קוקה קולה פחית', '7290000021012'], ['102', 'במבה 80 גרם', '7290000000024'],
+  ['103', 'ביסלי גריל', '7290000000031'], ['555', 'חולצה כחולה', '7290000005550'], ['555', 'חולצה אדומה', '7290000005551'], ['104', 'חלב טרי 3%', '7290000000048']];
+const AGW0 = [[301, 'קוקה קולה 1+1 סודי'], [302, 'במבה 3 ב-10'], [303, 'ביסלי זוגות'], [304, 'חלב טרי'], [305, 'לחם אחיד']];
+const agwRows = () => { try { return JSON.parse(localStorage.getItem('agWRows')) || AGW0.map((r) => r.slice()); } catch (e) { return AGW0.map((r) => r.slice()); } };
+const agwF = () => localStorage.getItem('agWFail') || '';
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function agwList(app) {
+  const cell = (c, v) => '<div class="ag-cell" role="gridcell" col-id="' + c + '"><span class="ag-cell-value">' + v + '</span></div>';
+  app.innerHTML = '<div class="promotion-index"><h2>מבצעים</h2><div class="panel panel-default"><div class="panel-body"><div class="form-group col-sm-5"><label class="filter-label">חיפוש</label><input class="form-control" type="text" id="agwQ" placeholder="חיפוש"></div>'
+    + '<div class="col-sm-2"><button type="button" class="btn btn-success" id="agNew">הוסף מבצע</button></div></div></div>'
+    + '<div class="ag-root-wrapper"><div class="ag-root" role="grid"><div class="ag-header"><div class="ag-header-row" role="row">'
+    + [['id', 'מזהה'], ['name', 'שם'], ['active', 'מבצע פעיל'], ['act', 'פעולות']].map(([c, t]) => '<div class="ag-header-cell" role="columnheader" col-id="' + c + '"><span class="ag-header-cell-text">' + t + '</span></div>').join('') + '</div></div>'
+    + '<div class="ag-body-viewport"><div class="ag-center-cols-container" id="agwBody"></div></div></div><div class="ag-paging-panel"><span class="ag-paging-row-summary-panel" id="agwSum"></span></div></div></div>';
+  const draw = () => {
+    const q = document.getElementById('agwQ').value.trim(), R = agwRows().filter((r) => !q || r[1].includes(q)), page = R.slice(0, 25);
+    document.getElementById('agwBody').innerHTML = page.map((r, i) => '<div class="ag-row" role="row" row-index="' + i + '">' + cell('id', r[0]) + cell('name', esc(r[1])) + cell('active', 'כן') + cell('act', '<div><button class="btn-primary btn" data-hit="agw-edit">עריכה</button><button class="btn-danger btn" title="מחיקה" data-hit="agw-del">x</button><button class="btn" title="שכפול מבצע" data-hit="agw-copy">c</button></div>') + '</div>').join('');
+    document.getElementById('agwSum').innerHTML = '<span ref="lbFirstRowOnPage" class="ag-paging-row-summary-panel-number">' + (R.length ? 1 : 0) + '</span> עד <span ref="lbLastRowOnPage" class="ag-paging-row-summary-panel-number">' + page.length + '</span> מ- <span ref="lbRecordCount" class="ag-paging-row-summary-panel-number">' + R.length + '</span>';
+    app.querySelectorAll('[data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); });
+  };
+  let tm = null;
+  document.getElementById('agwQ').addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(draw, 250); });
+  document.getElementById('agNew').onclick = () => hit('agw-new-click');
+  draw();
+}
+function agwForm(app) {
+  const F = agwF(), today = new Date(), sel = new Set(), items = [];
+  app.innerHTML = '<div class="advanced-promotion"><div class="panel panel-default"><div class="panel-heading"><h3 class="panel-title" id="agwHead">הגדרת מבצע</h3></div><div class="panel-body">'
+    + '<div class="form-group"><label for="name">שם</label><input type="text" class="form-control" id="name"></div>'
+    + '<div class="form-group"><label>סוג מבצע</label><div class="multiselect" tabindex="0" id="agTyBox"><div class="multiselect__select"></div><div class="multiselect__tags"><span class="multiselect__placeholder">בחר סוג מבצע</span><input id="promotionTypeId" class="multiselect__input" type="text" style="width:0;position:absolute;padding:0"></div><div class="multiselect__content-wrapper" style="display:none"><ul class="multiselect__content"></ul></div></div></div>'
+    + '<div id="agwTy"></div>'
+    + '<div class="form-group" id="agwFromG"><label>בתוקף מתאריך</label><div id="agwFrom"></div></div><div class="form-group" id="agwToG"><label>בתוקף עד תאריך</label><div id="agwTo"></div></div>'
+    + '<div class="form-group"><label for="external_code">קוד חיצוני</label><input type="text" class="form-control" id="external_code"></div>'
+    + '<div class="checkbox"><label><input type="checkbox" id="is_active" checked> מבצע פעיל</label></div>'
+    + '<table class="table" id="agwItems"><thead><tr><th>תיאור</th><th>פעולות</th></tr></thead><tbody></tbody><tfoot><tr><td colspan="2"><button type="button" class="btn btn-success" id="agwAdd">הוסף פריטים</button> <button type="button" class="btn" data-hit="agw-file">הוסף פריטים מקובץ</button></td></tr></tfoot></table>'
+    + '<button type="button" class="btn" data-hit="agw-cancel">ביטול</button> <button type="button" class="btn btn-primary" id="agwSave">שמור מבצע</button></div></div></div>';
+  const fromV = datePicker(document.getElementById('agwFrom'), today), toV = datePicker(document.getElementById('agwTo'), today);
+  const fmt = (d) => pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
+  let ty = 0, disc = 'ש"ח';
+  const CC = localStorage.getItem('agWCodeCol') === '1';
+  if (CC) app.querySelector('#agwItems thead tr').insertAdjacentHTML('afterbegin', '<th>קוד פריט</th>');
+  const drawItems = () => { app.querySelector('#agwItems tbody').innerHTML = items.map((c) => '<tr>' + (CC ? '<td>' + c + '</td>' : '') + '<td>' + esc(AGW_CAT.find((x) => x[0] === c)[1]) + '</td><td><button type="button" class="btn btn-danger" data-hit="agw-item-del">מחק</button></td></tr>').join(''); app.querySelectorAll('#agwItems [data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); }); };
+  const ms = (box, L, isSel, pick) => {
+    const kw = box.querySelector('.multiselect__content-wrapper');
+    box.addEventListener('focus', () => {
+      if (kw.style.display === 'block') return;
+      kw.querySelector('ul').innerHTML = L.map((t, i) => '<li class="multiselect__element"><span class="multiselect__option' + (isSel(t, i) ? ' multiselect__option--selected' : '') + '" data-i="' + i + '"><span>' + t + '</span></span></li>').join('');
+      kw.style.display = 'block';
+      kw.querySelectorAll('.multiselect__option').forEach((o) => o.addEventListener('click', (e) => { e.stopPropagation(); kw.style.display = 'none'; pick(+o.dataset.i, L[+o.dataset.i]); }));
+    });
+    box.addEventListener('keyup', (e) => { if (e.key === 'Escape') kw.style.display = 'none'; });
+    box.addEventListener('blur', () => { setTimeout(() => { kw.style.display = 'none'; }, 0); });
+  };
+  const tyBox = document.getElementById('agTyBox');
+  ms(tyBox, AG_TYPES, (t, i) => i + 1 === ty, (i) => {
+    inc('agWTySel');
+    if (F === 'typePost') fetch('/bo/promotions/draft', { method: 'POST', body: '{}' }).catch(() => {});
+    ty = i + 1; const sp = tyBox.querySelector('.multiselect__tags span'); sp.className = 'multiselect__single'; sp.textContent = AG_TYPES[i];
+    document.getElementById('agwHead').textContent = ty === 1 ? 'הגדרת מבצע - קנה X פריטים ב-Y ש"ח' : 'הגדרת מבצע';
+    const T = document.getElementById('agwTy');
+    T.innerHTML = ty !== 1 ? '<div class="form-group"><label>אחר</label><input type="number" id="agwOther"></div>' : '<div class="form-group"><label for="buy_q">קנה</label><input type="number" id="buy_q" min="0.01" step="0.01"></div>'
+      + '<div class="form-group"><label for="buy_p">פריטים ב-</label><input type="number" id="buy_p" step="0.01"></div>'
+      + '<div class="form-group"><label>סוג הנחה</label><div class="multiselect" id="discount_type" tabindex="0"><div class="multiselect__select"></div><div class="multiselect__tags"><span class="multiselect__single">ש"ח</span></div><div class="multiselect__content-wrapper" style="display:none"><ul class="multiselect__content"></ul></div></div><span>₪ - מהפריטים שנבחרו למבצע</span></div>'
+      + '<div class="checkbox"><label><input type="checkbox" id="agwMulti" checked> המבצע יכול לרדת מספר פעמים באותו חשבון (כפולות)</label></div>'
+      + '<div class="checkbox"><label><input type="checkbox" id="agwEach"' + (F === 'eachOn' ? ' checked' : '') + '> המבצע עובד על כל פריט בנפרד</label></div>';
+    if (ty === 1) { const db = document.getElementById('discount_type'); ms(db, ['ש"ח הנחה', 'אחוז הנחה', 'ש"ח'], (t) => t === disc, (k, t) => { inc('agWDisc'); disc = t; db.querySelector('.multiselect__single').textContent = t; }); }
+  });
+  document.getElementById('agwAdd').onclick = () => {
+    inc('agWAddOpen');
+    const dl = document.createElement('div'); dl.className = 'modal show'; dl.setAttribute('role', 'dialog'); dl.id = 'agwPick';
+    const row = (r, i) => '<div class="ag-row' + (sel.has(r[0] + '|' + r[2]) ? ' ag-row-selected' : '') + '" role="row" row-index="' + i + '" data-k="' + r[0] + '|' + r[2] + '"><div class="ag-cell" col-id="sel"><div class="ag-selection-checkbox"><input type="checkbox" class="ag-checkbox-input"' + (sel.has(r[0] + '|' + r[2]) ? ' checked' : '') + '></div></div>'
+      + '<div class="ag-cell" col-id="code">' + r[0] + '</div><div class="ag-cell" col-id="desc">' + esc(r[1]) + '</div><div class="ag-cell" col-id="sup">ספק כללי</div><div class="ag-cell" col-id="cost">9.90</div></div>';
+    dl.innerHTML = '<div class="modal-dialog"><div class="modal-content"><div class="modal-header"><h4 class="modal-title">בחר פריטים למבצע</h4></div><div class="modal-body">'
+      + ['ספק', 'קטגוריה ראשית', 'קטגוריה משנית', 'מותג', 'משפחה', 'קבוצה', 'תת קבוצה'].map((t) => '<button type="button" class="btn btn-default" data-hit="agw-f">' + t + ': לא נבחר</button>').join('')
+      + '<label><input type="checkbox" data-hit="agw-active"> הצג רק פריטים פעילים</label><label><input type="checkbox" data-hit="agw-weigh"> הצג רק פריטים שקילים</label><label><input type="checkbox" data-hit="agw-inv"> הפוך בחירה</label>'
+      + '<button type="button" class="btn" data-hit="agw-clearf">נקה סינון</button>'
+      + '<div class="form-group"><label>חיפוש מוצרים</label><div class="input-group"><input type="text" class="form-control" id="agwPq" placeholder="הכנס שם פריט או קוד פריט או ברקוד"><span class="input-group-addon" data-hit="agw-x">X</span></div></div>'
+      + '<button type="button" class="btn" data-hit="agw-all">בחר הכל</button><button type="button" class="btn" data-hit="agw-none">נקה בחירה</button><button type="button" class="btn" data-hit="agw-hide">הסתר סינון</button>'
+      + '<span id="agwCnt"></span>'
+      + '<div class="ag-root-wrapper"><div class="ag-header"><div class="ag-header-row">' + [['sel', ''], ['code', 'קוד פריט'], ['desc', 'תיאור'], ['sup', 'ספק'], ['cost', 'מחיר עלות']].map(([c, t]) => '<div class="ag-header-cell" col-id="' + c + '"><span class="ag-header-cell-text">' + t + '</span></div>').join('') + '</div></div><div class="ag-center-cols-container" id="agwPg"></div></div>'
+      + '</div><div class="modal-footer"><button type="button" class="btn" id="agwPc">ביטול</button><button type="button" class="btn btn-primary" id="agwPs">שמור</button></div></div></div>';
+    document.body.appendChild(dl);
+    const cnt = () => { document.getElementById('agwCnt').textContent = sel.size ? 'נבחרו ' + sel.size + ' פריטים' : 'לא נבחרו פריטים'; };
+    const draw = () => {
+      const q = document.getElementById('agwPq').value.trim(), R = AGW_CAT.filter((r) => !q || r[0].includes(q) || r[1].includes(q) || r[2].includes(q));
+      document.getElementById('agwPg').innerHTML = R.map(row).join('');
+      dl.querySelectorAll('#agwPg .ag-row').forEach((rw) => {
+        const tog = () => { const k = rw.dataset.k; if (sel.has(k)) sel.delete(k); else sel.add(k); inc('agWSel'); cnt(); draw(); };
+        rw.querySelector('input.ag-checkbox-input').addEventListener('click', (e) => { e.stopPropagation(); tog(); });
+        rw.querySelector('[col-id=code]').addEventListener('click', tog);
+      });
+      cnt();
+    };
+    let tm = null;
+    document.getElementById('agwPq').addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => { if (F === 'pickLost') sel.clear(); draw(); }, 300); });
+    dl.querySelectorAll('[data-hit]').forEach((b) => { b.addEventListener('click', () => hit(b.dataset.hit)); });
+    document.getElementById('agwPc').onclick = () => { hit('agw-pick-cancel'); dl.remove(); };
+    document.getElementById('agwPs').onclick = () => { for (const k of sel) { let c = k.split('|')[0]; if (F === 'wrongItem') c = c === '104' ? '103' : '104'; if (!items.includes(c)) items.push(c); } dl.remove(); drawItems(); };
+    draw();
+  };
+  app.querySelectorAll('.panel-body > [data-hit], #agwItems [data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); });
+  document.getElementById('agwSave').onclick = () => {
+    inc('agWSaveN');
+    const g = (id) => { const e = document.getElementById(id); return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; };
+    const rec = { name: g('name'), ty, buy: g('buy_q'), val: g('buy_p'), disc, multi: g('agwMulti'), each: g('agwEach'), from: fmt(fromV()), to: fmt(toV()), items: items.slice(), ext: g('external_code'), act: g('is_active') };
+    localStorage.setItem('agWSaved', JSON.stringify(JSON.parse(localStorage.getItem('agWSaved') || '[]').concat([rec])));
+    if (F === 'noSave') return;
+    const add = (n) => { const R = agwRows(); for (let k = 0; k < n; k++) R.push([500 + R.length, rec.name]); localStorage.setItem('agWRows', JSON.stringify(R)); };
+    fetch('/bo/promotions' + (F === 'slowSave' ? '?slow=1' : F === 'putSave' ? '/77' : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec) }).then(() => {
+      if (F === 'extraPost') fetch('/bo/promotions/log', { method: 'POST', body: '{}' }).catch(() => {});
+      add(F === 'dblSave' ? 2 : 1);
+      setTimeout(() => { if (F === 'leaveBo') location.href = '/pos/#/'; else location.hash = '#/advanced-promotions'; }, 300);
+    });
+  };
+}
 function render() {
   const h = location.hash || '#/';
   // מדמה את כספית האמיתית: מסך מסוים (redir) / כל טעינה (redirLoad) מעבירים אל מחוץ למשרד האחורי (/bo) – לקופה
@@ -639,7 +763,11 @@ function render() {
     hit('pay-bad-nav:' + h); app.innerHTML = '<h2>מסך שאסור להיכנס אליו בהיכרות</h2>'; // 0.1.12: קישור אסור / לא תחת "דוחות" – אסור לפתוח
   } else if (['#/payment-methods-report', '#/cash-register-summary', '#/payment-reports', '#/payment-report-hos', '#/rikuz-reports', '#/payments-by-categories-reports', '#/xreports'].includes(h)) {
     payRep(app, h.slice(2));
-  } else if (h === '#/advanced-promotions') {
+  } else if (h === '#/advanced-promotions' && localStorage.getItem('agW')) {
+    agwList(app);
+  } else if (h === '#/advanced-promotions/new' && localStorage.getItem('agW')) {
+    agwForm(app);
+} else if (h === '#/advanced-promotions') {
     agList(app);
   } else if (h === '#/advanced-promotions/new' || /^#\/advanced-promotions\/\d+$/.test(h)) {
     agForm(app, h !== '#/advanced-promotions/new');

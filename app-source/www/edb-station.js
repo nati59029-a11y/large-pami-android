@@ -40,9 +40,9 @@ const qBusy=(taken,now)=>(taken||[]).some(x=>(now||Date.now())-(+x.ts||+x.at||0)
 const EdbQ={qCmp,qPos,qNum,qNext,qBusy};root.EdbQ=EdbQ;
 if(typeof module!=='undefined'&&module.exports)module.exports=EdbQ;
 if(typeof window==='undefined'||typeof ACT==='undefined')return;
-const PRNK='lp-edb-prn',DEF={on:false,name:'L130',port:'17891'},MAXB=30*1024*1024,DAY=864e5;
+const PRNK='lp-edb-prn',DEF={on:false,name:'L130',port:'17891',ln:'CL-E321'},MAXB=30*1024*1024,DAY=864e5;
 // הפורט קבוע (17891): הגדרות האבטחה של האתר (CSP ב-firebase.json) מתירות פנייה רק ל-http://127.0.0.1:17891. פורט אחר דורש גם שינוי שם
-const cfg=()=>{try{const o=JSON.parse(localStorage.getItem(PRNK)||'null')||{};return{on:o.on===true,name:String(o.name==null?DEF.name:o.name).slice(0,80),port:DEF.port}}catch(e){return Object.assign({},DEF)}};
+const cfg=()=>{try{const o=JSON.parse(localStorage.getItem(PRNK)||'null')||{};return{on:o.on===true,name:String(o.name==null?DEF.name:o.name).slice(0,80),port:DEF.port,ln:String(o.ln==null?DEF.ln:o.ln).trim().slice(0,80)}}catch(e){return Object.assign({},DEF)}};
 const cfgSet=o=>{try{localStorage.setItem(PRNK,JSON.stringify(o))}catch(e){}};
 const mgr=()=>(typeof isA==='function'&&isA())||!!(SY&&SY.sa);
 const ok=()=>!!SY&&!!SY.refresh&&!SY.mg&&(mgr()||(typeof isW==='function'&&isW()&&!!(SY.perms&&SY.perms.edb===true)));
@@ -64,7 +64,8 @@ async function hFetch(url,opt,ms){const ac=typeof AbortController==='function'?n
 const hStatus=p=>{p=p||cfg();return hFetch(hUrl(p,'/status?p='+encodeURIComponent(p.name||'')),{method:'GET'},3000)};
 // pages: מערך Blob של PNG. גוף הבקשה = העמודים ברצף; הגדלים ב-s (מופרדים בפסיק)
 // מחזיר מיד אחרי שהעוזר קיבל את העמודים: {ok, job (מזהה אצל העוזר), pr}. ההדפסה עצמה נמשכת – מעקב ב-hJob
-async function hPrint(p,pages,name){const q='/print?p='+encodeURIComponent(p.name||'')+'&s='+pages.map(b=>b.size).join(',')+'&name='+encodeURIComponent(String(name||'edible').slice(0,40));
+// x – תוספת לכתובת (מדבקות: &w=&h=&r=, 8.12.2026)
+async function hPrint(p,pages,name,x){const q='/print?p='+encodeURIComponent(p.name||'')+'&s='+pages.map(b=>b.size).join(',')+'&name='+encodeURIComponent(String(name||'edible').slice(0,40))+(x||'');
  const r=await hFetch(hUrl(p,q),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:new Blob(pages,{type:'application/octet-stream'})},180000);
  if(r.ok&&/^[0-9a-f]{18}$/.test(String(r.j.job||'')))return{ok:true,job:r.j.job,pr:String(r.j.printer||'')};
  if(r.ok)return{ok:false,msg:'עוזר ההדפסה במחשב ישן – מעתיקים את הגרסה החדשה של edb-helper.ps1'};
