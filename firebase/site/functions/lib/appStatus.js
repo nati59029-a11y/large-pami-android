@@ -197,11 +197,14 @@ async function cancel(db, ref, w) {
   try { await OM.cancelOrRefund(db, who, inp, false); return 'refund'; } catch (e) { if (permOf(e) === 'nothing-to-refund') return null; throw e; }
 }
 
+// האוסף של הבקשות. בבדיקות (113-app-status.js) – אוסף אחר, כדי שהטריגר האמיתי באמולטור (siteAppStatus, תהליך אחר) לא ירוץ במקביל לבדיקה
+const COLL = { name: 'app_status' };
+
 // ביצוע הבקשה הנוכחית של הזמנה אחת. מחזיר { ok, did, err? }. שגיאה זמנית – נזרקת
 async function apply(oid) {
   if (!OID_RE.test(String(oid || ''))) return { ok: false, skip: 'bad-id' };
   const db = getFirestore();
-  const bref = db.doc('app_status/' + oid);
+  const bref = db.doc(COLL.name + '/' + oid);
   const ref = db.doc('orders/' + oid);
   const b = await bref.get();
   if (!b.exists) return { ok: false, skip: 'none' };
@@ -260,4 +263,4 @@ function sigOf(x) {
   return JSON.stringify([x.st || '', Object.keys(x.q || {}).sort().map((k) => [k, x.q[k]]), x.due == null ? null : x.due, x.why || '', x.v || 0, x.poke || 0, x.miss || 0]);
 }
 
-module.exports = { apply, onWrite, sigOf, linesAfter, RANK, HE, heOf };
+module.exports = { apply, onWrite, sigOf, linesAfter, RANK, HE, heOf, _coll: COLL };

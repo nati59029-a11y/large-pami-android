@@ -30,6 +30,8 @@ function inProcess() {
   return INP;
 }
 
+// אוסף הבקשות בבדיקה (ראו appStatus._coll)
+const AST = 'app_status_t';
 const CONTACT = { name: 'דמו לקוחה', phone: '050-7654321', email: 'c_app@example.invalid' };
 const PRICES = { pA: 100, pB: 50 };
 async function seed(env) {
@@ -92,7 +94,7 @@ describe('א7 – גשר הסטטוס מהאפליקציה (צד האתר)', () 
   const invs = async (id) => (await db().collection('invoices').where('orderId', '==', id).get()).docs.map((d) => d.data());
   // מה שהאפליקציה עושה (site-st.js sync): next(prev, want(ord)) ← app_status. ואז הטריגר – פעמיים
   async function push(id, o) {
-    const ref = db().doc('app_status/' + id);
+    const ref = db().doc(AST + '/' + id);
     const s = await ref.get();
     const prev = s.exists ? s.data() : null;
     const nx = APPST.next(prev, APPST.want(o));
@@ -109,7 +111,7 @@ describe('א7 – גשר הסטטוס מהאפליקציה (צד האתר)', () 
     return { wrote: true, r1, r2, res: now.res };
   }
   async function poke(id) {
-    const ref = db().doc('app_status/' + id);
+    const ref = db().doc(AST + '/' + id);
     const prev = (await ref.get()).data();
     const aft = Object.assign({}, prev, { poke: (prev.poke || 0) + 1 });
     await ref.set(aft);
@@ -121,9 +123,11 @@ describe('א7 – גשר הסטטוס מהאפליקציה (צד האתר)', () 
     if (!process.env.FUNCTIONS_EMULATOR_HOST && !process.env.FIREBASE_EMULATOR_HUB) throw new Error('הבדיקות רצות רק בתוך האמולטור (npm test)');
     env = await H.getEnv();
     ({ AS, PM, db } = inProcess());
+    AS._coll.name = AST; // לא app_status: הטריגר האמיתי באמולטור (תהליך אחר, מצב mock אחר) לא ירוץ במקביל
   });
   beforeEach(async () => { await seed(env); inProcess().OF.clock._set(); PM._mock.reset(); });
   after(async () => {
+    AS._coll.name = 'app_status';
     inProcess().OF.clock._set();
     const { getApps, deleteApp } = require(require.resolve('firebase-admin/app', { paths: [path.join(H.ROOT, 'functions')] }));
     await Promise.all(getApps().map((a) => deleteApp(a)));
@@ -202,7 +206,7 @@ describe('א7 – גשר הסטטוס מהאפליקציה (צד האתר)', () 
     const id = 'asPara0001';
     await mkOrder(env, { id, kind: 'pickup' });
     const w = Object.assign({ oid: id, ord: 'os' + id, at: 1 }, APPST.next(null, APPST.want(ord(id, 'work', { i1: 2, i2: 1 }, { pk: true }))));
-    await db().doc('app_status/' + id).set(w);
+    await db().doc(AST + '/' + id).set(w);
     const rs = await Promise.allSettled([AS.apply(id), AS.apply(id), AS.apply(id)]);
     // מי שנתקל בחיוב שמתבצע עכשיו – נזרק (aborted) והטריגר מנסה שוב; ניסיון נוסף לא עושה כלום
     for (const x of rs) if (x.status === 'rejected') assert.equal(x.reason.code, 'aborted', String(x.reason));
