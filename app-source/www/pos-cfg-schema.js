@@ -195,7 +195,7 @@ R('pay','mgr','cardMin','int',0,'מינימום לאשראי',{u:'ag',min:0,max:
 R('pay','sa','dupWinMin','int',10,'חלון אזהרת חיוב כפול (דקות)',{u:'min',min:0,max:120});
 R('pay','sa','termMode','enum','manual','מסוף אשראי',{vals:['manual','auto'],help:'auto רק אחרי שנבחר ספק (החלטה 2)'});
 R('pay','sa','termProvider','str','','ספק סליקה',{max:40});
-R('pay','sa','txTypes','list',['reg','inst','defer'],'סוגי עסקת אשראי',{vals:['reg','inst','defer','credit']});
+R('pay','sa','txTypes','list',['reg','inst','defer','credit','imm'],'סוגי עסקת אשראי',{vals:['reg','inst','defer','credit','imm']});
 R('pay','mgr','instMax','int',3,'מספר תשלומים מרבי',{min:1,max:36});
 R('pay','mgr','instMinAmt','int',30000,'מינימום לתשלומים',{u:'ag',min:0,max:100000000});
 R('pay','mgr','payLinkOn','bool',true,'תשלום בקישור (רק עם ספק)');

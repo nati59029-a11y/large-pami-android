@@ -11,7 +11,7 @@
 const DEF={
  payOn:['cash','card','check','transfer','bit','paybox','gift','extGift','voucher'],payPrimary:'cash',quickCash:[5000,10000,20000],cashRound:0,
  checkPostdated:true,refReq:['transfer','bit','paybox'],creditOverLimit:'block',partialPay:'debt',payVoidRole:'lead',bigSaleAppr:0,cardMin:0,dupWinMin:10,
- termMode:'manual',txTypes:['reg','inst','defer'],instMax:3,instMinAmt:30000,
+ termMode:'manual',txTypes:['reg','inst','defer','credit','imm'],instMax:3,instMinAmt:30000,
  cashMax:600000,cashMaxMode:'warn',
  searchMax:10,searchFuzzy:true,parkMax:0,afterPay:'clean',confirmClearCart:false,uiConfirmDel:true,uiUndoSec:5,
  cashierView:['price','stock','custName','myRep','promo'],dailyGoal:null,lockMin:0,
@@ -65,7 +65,11 @@ async function approve(o){o=o||{};if(atLeast(o.role,o.need))return{ok:true,by:o.
  const who=o.need==='mgr'?'מנהל':o.need==='own'?'בעל העסק':'אחראי';
  const ok=await confirmBox(`${o.text||'נדרש אישור'} – נדרש אישור ${who}. (גרסה מדומה: האישור בטלפון / PIN יגיע עם מודול העובדים)`,`אושר ע"י ${who}`);return{ok,by:ok?'mock-'+o.need:null}}
 
-const PosUI={DEF,cfg,RANK,atLeast,E,fmt,parseAmt,hm,dmy,reqId,M_NAME,UI,toast,say,modal,closeTop,confirmBox,Promo,Dev,approve,setRoot:r=>{UI.root=r}};
+/* 8.12.2026: יכולת של השרת (PosData.cap – posOps op:'caps'). בנתונים מדומים – הכול פעיל (אין שרת). שרת ישן – לא מציעים ולא שולחים שדות חדשים */
+const cap=n=>{try{const P=root.PosData;if(!P||P.isMock!==false)return true;return typeof P.cap==='function'&&P.cap(n)===true}catch(e){return false}};
+const TX_OLD=['reg','inst','defer'];
+const txTypes=()=>(cfg('txTypes')||['reg']).filter(t=>TX_OLD.includes(t)||(['credit','imm'].includes(t)&&cap('tx2')));
+const PosUI={DEF,cfg,cap,txTypes,RANK,atLeast,E,fmt,parseAmt,hm,dmy,reqId,M_NAME,UI,toast,say,modal,closeTop,confirmBox,Promo,Dev,approve,setRoot:r=>{UI.root=r}};
 root.PosUI=PosUI;
 if(typeof module!=='undefined'&&module.exports)module.exports=PosUI;
 })(typeof window!=='undefined'?window:globalThis);
