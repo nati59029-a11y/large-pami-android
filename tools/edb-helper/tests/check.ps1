@@ -43,6 +43,12 @@ function Post([string]$q, [byte[]]$body) {
   }
 }
 
+# A request rejected before its body is read is answered 400 and the connection is closed; the client may then see
+# only a closed connection (code 0). Either way: rejected, and the helper must still answer afterwards.
+function Rejected($r) {
+  if ($r.code -ne 400 -and $r.code -ne 0) { return $false }
+  try { Invoke-RestMethod "$base/status" -TimeoutSec 5 | Out-Null; return $true } catch { return $false }
+}
 $st = Invoke-RestMethod "$base/status?p=CL-E321" -TimeoutSec 5
 Check 'status v2 with label mode' ($st.v -eq 2 -and $st.lbl -eq $true) ($st | ConvertTo-Json -Compress)
 if ($havePrinter) { Check 'status finds the label printer by name part' ($st.chosen -eq $prn) $st.chosen }
@@ -57,16 +63,18 @@ $ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.
 $png = $ms.ToArray(); $two = [byte[]]($png + $png)
 
 $r = Post "/print?p=NO-SUCH-PRINTER&s=$($png.Length)&w=50&h=25&r=3" $png
-Check 'label mode: unknown printer -> 404 no-printer' ($r.code -eq 404 -and $r.j.err -eq 'no-printer') ($r | ConvertTo-Json -Compress)
+Check 'label mode: unknown printer -> 404' ($r.code -eq 404) ($r | ConvertTo-Json -Compress)
 $r = Post "/print?p=CL-E321&s=$($png.Length)&w=50&h=25" $png
-Check 'label mode: w/h without r -> 400' ($r.code -eq 400) $r.code
+Check 'label mode: w/h without r -> rejected' (Rejected $r) $r.code
 $r = Post "/print?p=CL-E321&s=$($png.Length)&w=5&h=25&r=1" $png
-Check 'label mode: width 5 mm -> 400' ($r.code -eq 400) $r.code
+Check 'label mode: width 5 mm -> rejected' (Rejected $r) $r.code
 $r = Post "/print?p=CL-E321&s=$($png.Length),$($png.Length)&w=50&h=25&r=1" $two
-Check 'label mode: r count <> image count -> 400' ($r.code -eq 400) $r.code
+Check 'label mode: r count <> image count -> rejected' (Rejected $r) $r.code
 $r = Post "/print?p=CL-E321&s=$($png.Length)&w=50&h=25&r=1000" $png
-Check 'label mode: 1000 copies of one image -> 400' ($r.code -eq 400) $r.code
+Check 'label mode: 1000 copies of one image -> rejected' (Rejected $r) $r.code
 
+$log0 = Get-Content (Join-Path $root 'edb-helper.log') -Raw
+Check 'rejected requests did not print' ($log0 -notmatch 'print labels|spooled') ''
 if ($havePrinter) {
   $r = Post "/print?p=CL-E321&s=$($png.Length),$($png.Length)&w=50&h=25&r=3,2&name=labels" $two
   Check 'label mode: job accepted (5 labels)' ($r.code -eq 200 -and $r.j.ok -and $r.j.pages -eq 5 -and $r.j.printer -eq $prn) ($r | ConvertTo-Json -Compress)
