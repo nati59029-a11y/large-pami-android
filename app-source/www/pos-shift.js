@@ -89,8 +89,10 @@ function repH(r,bl){const c=r.cash||{},pay=Object.entries(r.pay||{}).map(([m,a])
  /* ספירה עיוורת (קופאי, דוח X): בלי סכומים שמהם אפשר לחשב את המזומן הצפוי – רק מספר המכירות וההחזרות. הדוח המלא – ב-Z אחרי הספירה */
  if(bl)return kv('מכירות',String(r.n|0))+kv('החזרות',String(r.nRet|0))+(r.voids?kv('בוטלו',String(r.voids)):'')+'<p class="note">ספירה עיוורת: סכומי המכירות והמזומן יוצגו בדוח Z, אחרי שתספרו את המגירה.</p>';
  return kv('מכירות ('+r.n+')',F(r.sales))+(r.rnd?kv('עיגול מזומן',F(r.rnd)):'')+kv('החזרות ('+r.nRet+')',F(r.rets))+kv('Z – מכירות פחות החזרות',F(r.z),1)+(r.voids?kv('בוטלו',String(r.voids)):'')+
-  (pay?'<div class="sec"><h3>לפי אמצעי תשלום</h3></div>'+pay:'')+'<div class="sec"><h3>מזומן</h3></div>'+kv('פתיחה',F(c.open))+kv('מכירות במזומן',F(c.sales))+kv('החזרים במזומן',F(-c.refunds))+
+  (pay?'<div class="sec"><h3>לפי אמצעי תשלום</h3></div>'+pay:'')+'<div class="sec"><h3>מזומן</h3></div>'+kv('פתיחה',F(c.open))+kv('מכירות במזומן',F(c.sales))+(lead()&&c.debt?kv('מזומן מתשלומי חוב',F(c.debt)):'')+kv('החזרים במזומן',F(-c.refunds))+
   kv('הכנסות',F(c.in))+kv('הוצאות',F(-c.out))+kv('הפקדות',F(-c.drop))+(bl?'':kv('אמור להיות במגירה',F(c.expected),1))+(r.counted!=null?kv('נספר',F(r.counted))+kv('הפרש',F(r.diff),1):'')+
+  /* 8.12.2026: מכירות בלי רשת ממשמרת שכבר נסגרה, שהגיעו במשמרת הזו – בנפרד, לא ב-Z ולא במזומן. אחראי / מנהל בלבד; שרת ישן – אין late */
+  (lead()&&r.late&&r.late.n?'<div class="sec"><h3>מכירות מאוחרות ממשמרות קודמות</h3></div>'+kv('מכירות ('+r.late.n+')',F(r.late.sales))+'<p class="note">נמכרו בלי רשת במשמרת שכבר נסגרה, והגיעו לשרת במשמרת הזו. לא נכללות ב-Z ובמזומן של המשמרת הזו.</p>':'')+
   (r.bad?`<p class="note">${r.bad} רשומות לא תקינות לא נספרו – פנו למנהל.</p>`:'')}
 V.posShift=()=>{const T='משמרת ומזומן';if(!on()||!seller())return deny(T);
  if(S.clkOpen===undefined){load('sh',stLoad);return loading(T)}
@@ -104,7 +106,7 @@ V.posShift=()=>{const T='משמרת ומזומן';if(!on()||!seller())return den
   const oa=st.openAt||((S.shifts||[]).find(x=>x.id===S.shift)||{}).openAt||0;
   if(oa&&dayStart(oa)<dayStart(Date.now()))h+=`<div class="card" role="alert" style="border-color:var(--warn)"><p style="margin:0"><b>המשמרת הזו נפתחה ב-${dmy(oa)} ${hm(oa)} – ביום קודם.</b> מומלץ לסגור אותה בדוח Z ולפתוח משמרת חדשה להיום.</p></div>`;
   const un=unsent();
-  h+=`<div class="card"><h3 style="margin-top:0">משמרת ${esc(S.shift)}</h3>${blind()?'<p class="note" style="margin:0">ספירה עיוורת: סכומי המזומן במגירה יוצגו אחרי הספירה, בדוח Z.</p>':kv('אמור להיות במגירה',F(c.expected),1)+kv('פתיחה',F(c.open))+kv('מכירות במזומן',F(c.sales))+kv('הוצאות',F(c.out))+kv('הפקדות',F(c.drop))}</div>
+  h+=`<div class="card"><h3 style="margin-top:0">משמרת ${esc(S.shift)}</h3>${blind()?'<p class="note" style="margin:0">ספירה עיוורת: סכומי המזומן במגירה יוצגו אחרי הספירה, בדוח Z.</p>':kv('אמור להיות במגירה',F(c.expected),1)+kv('פתיחה',F(c.open))+kv('מכירות במזומן',F(c.sales))+(lead()&&c.debt?kv('מזומן מתשלומי חוב',F(c.debt)):'')+kv('הוצאות',F(c.out))+kv('הפקדות',F(c.drop))}</div>
   <div class="card"><h3 style="margin-top:0">תנועה במגירה</h3><form data-f="pshMv"><label class="f"><span>סוג</span><select name="k"><option value="drop">הפקדה (הוצאת מזומן לכספת / לבנק)</option><option value="out">הוצאה (תשלום מהקופה)</option><option value="in">הכנסת מזומן למגירה</option></select></label>
    <label class="f"><span>סכום (₪)</span><input name="a" inputmode="decimal" dir="ltr" required></label><label class="f"><span>הערה (חובה בהוצאה)</span><input name="note" maxlength="120"></label><button class="btn w">רישום ופתיחת המגירה</button></form></div>
   <div class="card"><h3 style="margin-top:0">סגירת משמרת</h3><button class="btn g w" data-a="pshX">דוח X (בלי סגירה)</button>${S.rep?'<div style="margin-top:10px">'+repH(S.rep,blind())+'</div>':''}

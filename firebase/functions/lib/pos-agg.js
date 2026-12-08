@@ -7,6 +7,14 @@
 //   pospay:  { sale, shift, m: 'cash' | 'card' | …, a, chg? }                  a = הסכום שהתקבל; chg = עודף שהוחזר (מזומן). נטו = a - chg
 //   posret:  { sale, shift, gross, m, st? }                                    gross = סכום ההחזר (חיובי); st: 'void' לא נספר
 // שדה חסר / לא שלם – הרשומה נדחית מהחישוב ונספרת ב-bad (כדי שהמנהל יראה), ולא "מעוגלת".
+//
+// 8.12.2026 – הצורה האמיתית של ש2 (pos-sale.js). נקראת קודם; הצורה המדומה למעלה – גיבוי לרשומות ישנות / בדיקות:
+//   possale: { id, shift, dev, gross, rnd?, debt?, pm: { cash, card, … }, st, shLate?, lateTo? }   pm = לפי אמצעי, נטו אחרי עודף (cash כבר בלי chg)
+//   pospay:  { sale | debtPay, shift, m, amt, chg? }   תשלום של מכירה עם pm – לא נספר שוב. debtPay = תשלום חוב הקפה (קבלה) – לא מכירה,
+//            אבל המזומן נכנס למגירה (dpay). chg – רק על תשלום החוב (pos-sale.js debtIn)
+//   posret:  { shift, amt, refunds: [{ m, amt }], debtOff, st? }   amt = סכום ההחזרה (כולל קיזוז חוב); refunds = הכסף לפי אמצעי; debtOff → retBy.debt
+//   shLate  = מכירה בלי רשת שהגיעה אחרי שה-Z של המשמרת שלה כבר נסגר: לא נספרת במשמרת שלה (ה-Z הסגור לא משתנה) – רק lateOut.
+//   lateTo  = המשמרת שהייתה פתוחה כשהמכירה המאוחרת הגיעה: מוצגת שם בנפרד (late), בלי להיכנס ל-Z ולמזומן הצפוי (המזומן נכנס למגירה במשמרת הקודמת).
 
 const crypto = require('crypto');
 
@@ -69,13 +77,14 @@ function mvIn(k, a, note) {
   return { k, a, note: n };
 }
 const sumInt = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
-// כמה מזומן אמור להיות במגירה: פתיחה + הכנסות + מזומן נטו ממכירות − החזרים במזומן − הוצאות − הפקדות
+// כמה מזומן אמור להיות במגירה: פתיחה + הכנסות + מזומן נטו ממכירות + מזומן מתשלומי חוב − החזרים במזומן − הוצאות − הפקדות
 function cashExpected(shift, agg) {
   const mv = Array.isArray(shift && shift.mv) ? shift.mv : [];
   const by = (k) => sumInt(mv.filter((m) => m && m.k === k && isAg(m.a)), (m) => m.a);
   const open = isAg(shift && shift.open) ? shift.open : 0;
   const o = { open, in: by('in'), out: by('out'), drop: by('drop'), sales: agg ? agg.pay.cash || 0 : 0, refunds: agg ? agg.retBy.cash || 0 : 0 };
-  o.expected = o.open + o.in + o.sales - o.refunds - o.out - o.drop;
+  o.debt = agg && agg.dpay ? agg.dpay.cash || 0 : 0;
+  o.expected = o.open + o.in + o.sales + o.debt - o.refunds - o.out - o.drop;
   return o;
 }
 // מעל תקרת המזומן (cfg.cashMax, 0 = בלי תקרה) – אזהרה שהקופאי מאשר. acked = הסכום שבו כבר אושרה האזהרה: אזהרה חוזרת רק כשהסכום עלה מעליו.
@@ -86,36 +95,72 @@ function overCap(expected, cashMax, acked) {
 }
 
 // ---------- Z ----------
-// sales / pays / rets – רשומות המשמרת (צורת ש2 למעלה). → סיכום באגורות
+const intMap = (o) => o && typeof o === 'object' && !Array.isArray(o) && Object.values(o).every((v) => Number.isInteger(v));
+const add = (o, k, v) => { o[k] = (o[k] || 0) + v; };
+// sales / pays / rets – רשומות המשמרת (הצורה האמיתית או המדומה, למעלה). → סיכום באגורות
 function zAgg(sales, pays, rets) {
-  // rnd (8.12.2026): סך הפרשי עיגול המזומן – שורה נפרדת, וחלק מ-Z (המסמכים מציגים את הסכום המעוגל). המזומן הצפוי – לפי pospay (מה שהתקבל בפועל)
-  const out = { n: 0, sales: 0, rnd: 0, voids: 0, rets: 0, nRet: 0, z: 0, pay: {}, retBy: {}, bad: 0 };
+  // rnd (8.12.2026): סך הפרשי עיגול המזומן – שורה נפרדת, וחלק מ-Z (המסמכים מציגים את הסכום המעוגל). המזומן הצפוי – לפי מה שהתקבל בפועל (pm / pospay)
+  const out = { n: 0, sales: 0, rnd: 0, debt: 0, voids: 0, rets: 0, nRet: 0, z: 0, pay: {}, retBy: {}, dpay: {}, lateOut: 0, bad: 0 };
+  const skip = new Set(); // מכירות שהתשלומים שלהן לא נספרים מ-pospay: מבוטלות, מאוחרות, ועם pm (כבר נספרו)
   for (const s of sales || []) {
-    if (!s || !Number.isInteger(s.gross)) { out.bad++; continue; }
-    if (s.st === 'void') { out.voids++; continue; }
+    if (!s || !Number.isInteger(s.gross) || (s.pm != null && !intMap(s.pm))) { out.bad++; continue; }
+    if (s.shLate === true) { out.lateOut++; skip.add(s.id); continue; }
+    if (s.st === 'void') { out.voids++; skip.add(s.id); continue; }
     out.n++; out.sales += s.gross;
     if (Number.isInteger(s.rnd)) out.rnd += s.rnd;
+    if (Number.isInteger(s.debt) && s.debt > 0) out.debt += s.debt;
+    if (s.pm != null) { skip.add(s.id); for (const [m, v] of Object.entries(s.pm)) add(out.pay, m, v); }
   }
-  const voided = new Set((sales || []).filter((s) => s && s.st === 'void').map((s) => s.id));
+  const known = new Set((sales || []).filter((s) => s && s.id).map((s) => s.id));
   for (const p of pays || []) {
-    if (!p || typeof p.m !== 'string' || !Number.isInteger(p.a) || (p.chg != null && !Number.isInteger(p.chg))) { out.bad++; continue; }
-    if (voided.has(p.sale)) continue;
-    out.pay[p.m] = (out.pay[p.m] || 0) + p.a - (p.chg || 0);
+    if (!p || typeof p.m !== 'string') { out.bad++; continue; }
+    if (p.sale != null && skip.has(p.sale)) continue;
+    const a = Number.isInteger(p.a) ? p.a : p.a == null && Number.isInteger(p.amt) ? p.amt : null;
+    if (a == null || (p.chg != null && !Number.isInteger(p.chg))) { out.bad++; continue; }
+    if (p.debtPay != null) { add(out.dpay, p.m, a - (p.chg || 0)); continue; }
+    // תשלום בצורה האמיתית (amt) של מכירה שלא ברשימה – לא נספר (העודף של המכירה רשום רק בה, וספירה כאן הייתה מנפחת את המזומן)
+    if (p.a == null && !known.has(p.sale)) continue;
+    add(out.pay, p.m, a - (p.chg || 0));
   }
   for (const r of rets || []) {
-    if (!r || !Number.isInteger(r.gross) || r.gross < 0) { out.bad++; continue; }
+    if (!r) { out.bad++; continue; }
+    if (Number.isInteger(r.amt) && Array.isArray(r.refunds)) {
+      const ok = r.amt >= 0 && r.refunds.every((x) => x && typeof x.m === 'string' && Number.isInteger(x.amt) && x.amt >= 0) && (r.debtOff == null || Number.isInteger(r.debtOff));
+      if (!ok) { out.bad++; continue; }
+      if (r.st === 'void') continue;
+      out.nRet++; out.rets += r.amt;
+      for (const x of r.refunds) add(out.retBy, x.m, x.amt);
+      if (r.debtOff > 0) add(out.retBy, 'debt', r.debtOff);
+      continue;
+    }
+    if (!Number.isInteger(r.gross) || r.gross < 0) { out.bad++; continue; }
     if (r.st === 'void') continue;
     out.nRet++; out.rets += r.gross;
-    const m = typeof r.m === 'string' ? r.m : 'cash';
-    out.retBy[m] = (out.retBy[m] || 0) + r.gross;
+    add(out.retBy, typeof r.m === 'string' ? r.m : 'cash', r.gross);
   }
   out.z = out.sales + out.rnd - out.rets;
   return out;
+}
+// מכירות מאוחרות של משמרות קודמות שהגיעו במשמרת הזו (possale.lateTo). להצגה בלבד – לא ב-Z ולא במזומן הצפוי
+function lateAgg(sales) {
+  const o = { n: 0, sales: 0, pay: {}, ids: [] };
+  for (const s of sales || []) {
+    if (!s || !Number.isInteger(s.gross) || s.st === 'void') continue;
+    o.n++; o.sales += s.gross + (Number.isInteger(s.rnd) ? s.rnd : 0);
+    if (intMap(s.pm)) for (const [m, v] of Object.entries(s.pm)) add(o.pay, m, v);
+    if (o.ids.length < 50) o.ids.push({ id: s.id, shift: s.shift || null, soldAt: s.soldAt || null });
+  }
+  return o;
 }
 // דוח Z מלא למשמרת: הסיכום + המזומן + הספירה. counted = מה שנספר במגירה (אגורות) או null
 function zReport(shift, agg, counted) {
   const cash = cashExpected(shift, agg);
   const r = { z: agg.z, n: agg.n, sales: agg.sales, rnd: agg.rnd || 0, rets: agg.rets, nRet: agg.nRet, voids: agg.voids, pay: agg.pay, retBy: agg.retBy, bad: agg.bad, cash };
+  // 8.12.2026: הקפה, תשלומי חוב ומכירות מאוחרות – רק כשיש (דוחות ישנים לא משתנים)
+  if (agg.debt) r.debt = agg.debt;
+  if (agg.dpay && Object.keys(agg.dpay).length) r.dpay = agg.dpay;
+  if (agg.lateOut) r.lateOut = agg.lateOut;
+  if (agg.late && agg.late.n) r.late = agg.late;
   if (counted != null) {
     if (!isAg(counted)) throw fail('bad-amt', 'הסכום שנספר לא תקין');
     r.counted = counted; r.diff = counted - cash.expected;
@@ -153,5 +198,5 @@ function clockSum(recs, now) {
 module.exports = {
   PIN_RE, PIN_MAX_FAILS, PIN_LOCK_MS, LEAD_DISC_MAX, MV_KINDS, MV_MAX, AMT_MAX, DAY_MS,
   isAg, pinCheckNew, pinHash, pinMatch, lockState, pinAfter, discNeed, canApprove,
-  mvIn, cashExpected, overCap, zAgg, zReport, dayOf, clockMin, clockSum,
+  mvIn, cashExpected, overCap, zAgg, lateAgg, zReport, dayOf, clockMin, clockSum,
 };

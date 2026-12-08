@@ -27,12 +27,21 @@ const shiftId = (dev, no) => dev + '-S' + String(no).padStart(6, '0');
 // POS:W2 (איחוד גל 2): לפי הסכמה של ש4 (גם הפורמט של שלב 0 נקרא) – lib/pos-cfg-read.js
 async function cfgOf(db) { return require('./lib/pos-cfg-read').cfgOf(db); }
 
-// הרשומות של המשמרת (מכירות, תשלומים, החזרות – צורת ש2). tx – אופציונלי
-async function shiftData(db, id, tx) {
-  const q = (c) => db.collection(c).where('shift', '==', id);
+// הרשומות של המשמרת (מכירות, תשלומים, החזרות – pos-agg.js). tx – אופציונלי. sh – רשומת המשמרת (אופציונלי)
+// 8.12.2026: + מכירות מאוחרות של משמרות קודמות שהגיעו במשמרת הזו (lateTo) – בנפרד (agg.late).
+//   משמרת פתוחה שנפתחה לפני העדכון (בלי sv) – גם רשומות של הקופה בלי shift מאז הפתיחה (השרת הישן לא כתב shift). בלי אינדקס מורכב:
+//   שאילתה על at בלבד (אינדקס רגיל) וסינון הקופה בזיכרון. משמרת שנפתחה אחרי העדכון (sv: 2) – לא צריך.
+async function shiftData(db, id, tx, sh) {
+  const q = (c, f) => db.collection(c).where(f || 'shift', '==', id);
   const get = (x) => (tx ? tx.get(x) : x.get());
-  const [s, p, r] = await Promise.all([get(q('possale')), get(q('pospay')), get(q('posret'))]);
-  return AG.zAgg(s.docs.map((d) => Object.assign({ id: d.id }, d.data())), p.docs.map((d) => d.data()), r.docs.map((d) => d.data()));
+  const legacy = !!(sh && sh.st === 'open' && sh.sv !== 2 && Number.isInteger(sh.openAt) && sh.dev);
+  const since = (c) => (legacy ? get(db.collection(c).where('at', '>=', sh.openAt)) : Promise.resolve({ docs: [] }));
+  const [s, p, r, lt, s0, p0, r0] = await Promise.all([get(q('possale')), get(q('pospay')), get(q('posret')), get(q('possale', 'lateTo')), since('possale'), since('pospay'), since('posret')]);
+  const free = (x) => x.docs.filter((d) => d.get('dev') === sh.dev && d.get('shift') == null);
+  const sd = (d) => Object.assign({ id: d.id }, d.data());
+  const agg = AG.zAgg(s.docs.concat(legacy ? free(s0) : []).map(sd), p.docs.concat(legacy ? free(p0) : []).map((d) => d.data()), r.docs.concat(legacy ? free(r0) : []).map((d) => d.data()));
+  agg.late = AG.lateAgg(lt.docs.map(sd));
+  return agg;
 }
 function mine(sh, who, role) {
   if (sh.cashier !== who.uid && role !== 'lead' && role !== 'manager') throw G.deny('not-yours', 'המשמרת של קופאי אחר');
@@ -68,7 +77,7 @@ async function cash(request) {
       const no = (Number.isInteger(d.lastShift) ? d.lastShift : 0) + 1;
       if (no > 999999) throw G.pre('too-many', 'מונה המשמרות מלא');
       const id = shiftId(input.dev, no);
-      tx.create(db.doc('posshift/' + id), { id, dev: input.dev, br: d.br || '_', no, cashier: who.uid, st: 'open', open, mv: [], ack: 0, openAt: now, by: who.uid });
+      tx.create(db.doc('posshift/' + id), { id, dev: input.dev, br: d.br || '_', no, cashier: who.uid, st: 'open', open, mv: [], ack: 0, openAt: now, by: who.uid, sv: 2 }); // sv 2 (8.12.2026): המכירות נושאות shift
       tx.update(dref, { shift: id, lastShift: no, upd: now });
       out = { ok: true, shift: id, no, open };
     });
@@ -85,7 +94,7 @@ async function cash(request) {
       if (sh.st !== 'open') throw G.pre('shift-closed', 'המשמרת כבר נסגרה');
       const mv = Array.isArray(sh.mv) ? sh.mv.slice() : [];
       if (mv.length >= AG.MV_MAX) throw G.pre('too-many', 'יותר מדי תנועות במשמרת');
-      const agg = await shiftData(db, sh.id, tx);
+      const agg = await shiftData(db, sh.id, tx, sh);
       const rec = Object.assign({}, m, { by: who.uid, at: now });
       const next = Object.assign({}, sh, { mv: mv.concat([rec]) });
       const c = AG.cashExpected(next, agg);
@@ -100,7 +109,7 @@ async function cash(request) {
   if (op === 'state') {
     const sh = await loadShift(db, input);
     mine(sh, who, role);
-    const c = AG.cashExpected(sh, await shiftData(db, sh.id));
+    const c = AG.cashExpected(sh, await shiftData(db, sh.id, null, sh));
     return { ok: true, shift: sh.id, st: sh.st, openAt: sh.openAt || 0, cash: c, cap: AG.overCap(c.expected, cfg.cashMax, sh.ack), cashMax: cfg.cashMax }; // openAt (8.12.2026): אזהרת משמרת שנפתחה ביום קודם
   }
 
@@ -110,7 +119,7 @@ async function cash(request) {
     const sh = await loadShift(db, input, tx);
     mine(sh, who, role);
     if (sh.st !== 'open') throw G.pre('shift-closed', 'המשמרת כבר נסגרה');
-    const c = AG.cashExpected(sh, await shiftData(db, sh.id, tx));
+    const c = AG.cashExpected(sh, await shiftData(db, sh.id, tx, sh));
     acked = c.expected;
     tx.update(db.doc('posshift/' + sh.id), { ack: acked, ackAt: now, ackBy: who.uid });
     tx.set(db.collection('poslog').doc(), { k: 'cash-over-ack', shift: sh.id, a: acked, max: cfg.cashMax, by: who.uid, at: now });
