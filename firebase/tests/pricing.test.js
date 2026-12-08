@@ -230,13 +230,14 @@ describe('תמחור חשבונית ספק – שרת', () => {
     assert.equal(a.name, 'במבה', 'השם במלאי לא מוחלף בשם מהחשבונית'); assert.equal(a.cat, 'c_x'); assert.deepEqual(a.bp, { br2: 6.5 }); assert.equal(a.note, 'הערה'); assert.equal(a.sup, 'אסם בע"מ');
     assert.equal((await get(PFX() + 'prod/pA/p/cost')).cost, 3.78, '3.2 + 18%');
     assert.equal((await get(PFX() + 'prod/pA/p/ws')).wp, 5);
-    assert.equal((await get(PFX() + 'prod/pN')).q.br1, undefined, 'שורה שדולגה – לא נגעו');
+    assert.equal((await get(PFX() + 'prod/pN')).q.br1, undefined, 'שורה שדולגה – לא נגעו'); assert.equal((await get(PFX() + 'prod/pN')).lin, undefined, 'שורה שדולגה – בלי "הגיע השבוע"');
+    assert.ok(typeof a.lin === 'number' && Date.now() - a.lin < 120000, 'מוצר קיים שנכנס למלאי – "הגיע השבוע" (lin)');
     const fin = await get(PFX() + 'pinv/' + id);
     assert.equal(fin.st, 'done'); assert.equal(fin.lk, undefined); assert.equal(fin.fin.by, P1);
     const nid = fin.lines[2].pid; assert.ok(nid);
     const p = await get(PFX() + 'prod/' + nid);
     assert.equal(p.name, 'מוצר חדש'); assert.equal(p.barcode, '729099'); assert.equal(p.price, 9.9); assert.equal(p.pk, 6); assert.equal(p.ct, 12);
-    assert.equal(p.cto, undefined); assert.equal(p.sup, 'אסם'); assert.deepEqual(p.q, { br1: 24 }); assert.equal(p.src, 'pinv');
+    assert.equal(p.cto, undefined); assert.equal(p.sup, 'אסם'); assert.deepEqual(p.q, { br1: 24 }); assert.equal(p.src, 'pinv'); assert.ok(typeof p.lin === 'number', 'מוצר חדש מחשבונית – lin');
     assert.equal((await get(PFX() + `prod/${nid}/p/cost`)).cost, 11.8, 'עלות מארז 10 + 18% – לא מחולקת שוב ב-ct'); assert.equal((await get(PFX() + `prod/${nid}/p/ws`)).wp, 5.5);
     const log = (await coll(PFX() + 'stockLog')).filter((x) => x.why === 'pinv');
     assert.deepEqual(log.map((x) => [x.prod, x.delta, x.br, x.pinv]).sort(), [[nid, 24, 'br1', id], ['pA', 12, 'br1', id]].sort());

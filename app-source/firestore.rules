@@ -1419,9 +1419,9 @@ service cloud.firestore {
     }
     match /prod/{id} {
       allow read: if rOrd() || rLbl();
-      // עלות (p/cost) – גם עובד עם הזמנות (החלטה 00:12); סיטונאי (p/ws) – מנהל בלבד
+      // עלות (p/cost) – גם עובד עם הזמנות (החלטה 00:12); סיטונאי (p/ws) – מנהל בלבד; מחיר לאתר (p/web, 7.12.2026) – עובד עם הזמנות רואה, רק השרת כותב (setWebPrice)
       match /p/{k} {
-        allow read: if rMgr() || (k == 'cost' && rOrd());
+        allow read: if rMgr() || ((k == 'cost' || k == 'web') && rOrd());
       }
     }
     match /ord/{id} {
@@ -2665,9 +2665,9 @@ service cloud.firestore {
       match /prod/{id} {
         // קופה (שלב 0, 17.11.2026): גם קופאי / אחראי משמרת (posAny) קורא מוצרים – בלי p/cost ו-p/ws (שם נשאר רק ordOk / מנהל)
         allow read: if ordOk() || posAny() || (feat('orders') && perm('lbl'));
-        // עלות (p/cost) – מנהל ועובד עם ord (החלטה 00:12); סיטונאי (p/ws) – מנהל בלבד (עובד דרך getWsPrices)
+        // עלות (p/cost) – מנהל ועובד עם ord (החלטה 00:12); סיטונאי (p/ws) – מנהל בלבד (עובד דרך getWsPrices); מחיר לאתר (p/web, 7.12.2026) – כמו עלות, רק השרת כותב
         match /p/{k} {
-          allow read: if feat('orders') && (bMgr() || (k == 'cost' && ordOk()));
+          allow read: if feat('orders') && (bMgr() || ((k == 'cost' || k == 'web') && ordOk()));
         }
       }
       match /ord/{id} {

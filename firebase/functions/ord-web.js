@@ -319,4 +319,4 @@ exports.ordWeb = onRequest({ region: LEGACY_REGION, maxInstances: 5, timeoutSeco
     if (!res.headersSent) res.status(500).json({ error: 'שגיאה. נסו שוב.' });
   }
 });
-Object.defineProperty(exports, '_core', { enumerable: false, value: { handle, catalog, cleanSend, pageUrl, notifyStaff, hits, SRC, SEND_LIM } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { handle, catalog, cleanSend, pageUrl, notifyStaff, hits, SRC, SEND_LIM, brsOf, brPick, brPrice } }); // brsOf/brPick/brPrice – גם למחיר האתר (web-price.js), ייצוא בלבד

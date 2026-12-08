@@ -62,6 +62,7 @@ before(async () => {
     b.set(d.doc('users/' + NOORD), { bizId: A, role: 'worker', active: true, bizStatus: 'active', email: NOORD + '@x.invalid', createdAt: 1 });
     b.set(d.doc(`b/${A}/prod/pold1`), { name: 'כוס נייר לבנה', price: 10, barcode: '7000000000011', on: true, q: { _: 4 }, at: 1 });
     b.set(d.doc(`b/${A}/prod/pold1/p/cost`), { cost: 6 });
+    b.set(d.doc(`b/${A}/prod/pold1/p/web`), { price: 14.9, by: MGR, at: 1 }); // מחיר לאתר (7.12.2026, א1) – הסנכרון לא נוגע בו
     b.set(d.doc(`b/${A}/prod/pold2`), { name: 'מוצר של האפליקציה בלבד', price: 5, barcode: '', on: true, q: {}, at: 1 });
     await b.commit();
   });
@@ -200,6 +201,7 @@ describe('סנכרון כספית A1', () => {
     // ועכשיו בקובץ עדכון המחיר: 200004 ב-22 (קונפליקט – האפליקציה ניצחה)
     const e = await ok('cxExport', MGR, { kind: 'price' });
     assert.ok(e.csv.includes('\n200004,22,7.63,9\n'), e.csv);
+    assert.deepEqual((await adm().doc(`b/${A}/prod/pold1/p/web`).get()).data(), { price: 14.9, by: MGR, at: 1 }, 'מחיר לאתר שרד שני סנכרונים');
   });
   it('תצוגה ישנה אחרי סנכרון אחר – נחסמת (stale)', async () => {
     const id1 = await sendCat(MGR, CAT1);
