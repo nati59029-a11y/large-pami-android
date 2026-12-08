@@ -29,7 +29,7 @@ async function z(request) {
     const s = await sref.get();
     if (!s.exists) throw G.nf('no-shift', 'המשמרת לא נמצאה');
     own(s.data());
-    const rep = AG.zReport(s.data(), await PCASH.shiftData(db, input.shift), null);
+    const rep = AG.zReport(s.data(), await PCASH.shiftData(db, input.shift, null, s.data()), null);
     return { ok: true, shift: input.shift, st: s.get('st'), rep };
   }
 
@@ -49,7 +49,7 @@ async function z(request) {
       return;
     }
     const dref = db.doc('posdev/' + sh.dev);
-    const [d, agg] = await Promise.all([tx.get(dref), PCASH.shiftData(db, sh.id, tx)]);
+    const [d, agg] = await Promise.all([tx.get(dref), PCASH.shiftData(db, sh.id, tx, sh)]);
     const rep = AG.zReport(sh, agg, input.counted);
     const no = (d.exists && Number.isInteger(d.get('lastZ')) ? d.get('lastZ') : 0) + 1;
     if (no > 999999) throw G.pre('too-many', 'מונה דוחות ה-Z מלא');
