@@ -88,6 +88,15 @@ const CHANGE_STATUS_ACTIONS = ['start_packing', 'finish_packing', 'load', 'deliv
 
 // בדיקה טהורה (בלי מסד): האם הפעולה מותרת על ההזמנה, לתפקיד הזה. זורקת HttpsError אם לא.
 // order: { status, fulfillment, hold }. מחזירה { to } – הסטטוס אחרי.
+// === א7 (סבב 1) – התחלה === הזמנה שנכנסה לתור האפליקציה (appOrdId, גשר א6): העבודה עליה (מלאי, ליקוט, אריזה, סטטוס, פריטים, סכום) – רק באפליקציה.
+// צוות האתר (עובד ומנהל) – נחסם בשרת, גם אם מסכי העבודה פתוחים (lp-site-work). מותר: ביטול/החזר של מנהל, חשבונית ושליחה חוזרת (האתר אחראי להן).
+function assertNotAppManaged(order, actorRole, action) {
+  if (order && typeof order.appOrdId === 'string' && order.appOrdId && STAFF.includes(actorRole) && action !== 'cancel') {
+    throw new HttpsError('failed-precondition', 'ההזמנה מטופלת באפליקציה. את העבודה עליה (מלאי, ליקוט, סטטוס, פריטים וסכום) עושים באפליקציה', { reason: 'app-managed' });
+  }
+}
+// === א7 (סבב 1) – סוף ===
+
 function checkTransition(action, order, actorRole) {
   const t = TRANSITIONS[action];
   if (!t) throw new HttpsError('invalid-argument', 'פעולה לא מוכרת', { reason: 'unknown-action' });
@@ -95,6 +104,7 @@ function checkTransition(action, order, actorRole) {
     const reason = t.roles.length === 1 && t.roles[0] === 'manager' ? 'manager-only' : 'role-not-allowed';
     throw new HttpsError('permission-denied', reason === 'manager-only' ? 'רק מנהל יכול לבצע את הפעולה הזו' : 'אין הרשאה לפעולה הזו', { reason });
   }
+  assertNotAppManaged(order, actorRole, action); // א7
   if (!order || !t.from.includes(order.status)) {
     throw new HttpsError('failed-precondition', 'הפעולה לא אפשרית בסטטוס הנוכחי של ההזמנה', { reason: 'bad-transition', status: order ? order.status || null : null });
   }
@@ -635,6 +645,6 @@ async function runOrderFlowAlerts(db, now) {
 
 module.exports = {
   claimOrder, markItem, changeStatus, getMyHistory, setCustomerActive, runOrderFlowAlerts,
-  notifyOrderEvent, chargeOnStockConfirmed, applyTransition, checkTransition, pickupPlan,
+  notifyOrderEvent, chargeOnStockConfirmed, applyTransition, checkTransition, pickupPlan, assertNotAppManaged,
   TRANSITIONS, STATUSES, OPEN, BLOCKING_HOLDS, CHANGE_STATUS_ACTIONS, NOTIFY_KINDS, clock,
 };

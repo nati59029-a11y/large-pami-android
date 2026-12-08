@@ -455,6 +455,7 @@ async function confirmPhoneApproval(request) {
     const [o, p] = await Promise.all([tx.get(ref), tx.get(subc(ref, 'order_pricing').doc('main'))]);
     if (!o.exists || !p.exists) throw new HttpsError('not-found', 'ההזמנה לא נמצאה', { reason: 'no-order' });
     const order = Object.assign({ id: o.id }, o.data());
+    OF.assertNotAppManaged(order, who.role, 'phone_approval'); // א7
     if (order.status !== 'stock_check' || ![null, undefined, 'awaiting_customer_approval'].includes(order.hold)) throw pre('אישור בטלפון – רק בהזמנה בבדיקת מלאי עם שינוי', 'not-awaiting-approval');
     const pricing = p.data();
     const total = chargeTotal(pricing);
@@ -609,6 +610,7 @@ async function sendPaymentLink(request) {
   const ref = db.doc('orders/' + orderId);
   const [o, p, pays] = await Promise.all([ref.get(), subc(ref, 'order_pricing').doc('main').get(), paymentsOf(db, orderId).get()]);
   if (!o.exists || !p.exists) throw new HttpsError('not-found', 'ההזמנה לא נמצאה', { reason: 'no-order' });
+  OF.assertNotAppManaged(o.data(), who.role, 'payment_link'); // א7
   if (o.get('status') !== 'stock_check' || o.get('hold') !== 'payment_retry') throw pre('קישור תשלום – רק להזמנה שממתינה לתשלום מחדש', 'not-payment-retry');
   const due = chargeTotal(p.data()) - creditAppliedOf(p.data()) /* שלב 5.3 */ - chargedOf(pays.docs);
   if (due <= 0) throw pre('אין יתרה לתשלום', 'nothing-due');

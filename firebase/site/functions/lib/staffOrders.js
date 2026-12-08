@@ -83,6 +83,7 @@ async function setOrderPricing(request) {
   // קריאה ראשונה (לפני מונה הניסיונות): קיום ההזמנה וההרשאה – בלי שום מידע על עלות
   const o0 = await ref.get();
   if (!o0.exists) throw new HttpsError('not-found', 'ההזמנה לא נמצאה', { reason: 'no-order' });
+  require('./orderFlow').assertNotAppManaged(o0.data(), who.role, 'set_pricing'); // א7: הזמנה בתור האפליקציה
   const wholesaleOrder = o0.get('customerType') === 'customer_wholesale';
   if (!isManager && !wholesaleOrder) throw new HttpsError('permission-denied', 'עובד משנה מחיר רק בהזמנה של לקוח סיטונאי', { reason: 'not-wholesale-order' });
   if (!EDITABLE.includes(o0.get('status'))) throw new HttpsError('failed-precondition', 'אי אפשר לשנות מחיר אחרי החיוב או בהזמנה סגורה', { reason: 'not-editable' });

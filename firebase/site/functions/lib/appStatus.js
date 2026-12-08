@@ -37,7 +37,7 @@ const TRANSIENT = ['aborted', 'unavailable', 'deadline-exceeded', 'resource-exha
 const HE = {
   'no-map': 'שורות ההזמנה באפליקציה לא מקושרות לשורות באתר', 'more-than-paid': 'כמות באפליקציה גדולה ממה שהוזמן באתר', 'all-removed': 'כל המוצרים ירדו – צריך ביטול (מנהל)',
   'shipping-fee-missing': 'עוד לא נקבע מחיר משלוח בהזמנה באתר', 'amount-mismatch': 'הסכום באפליקציה שונה מהסכום שהאתר חישב – לא חויב', 'over-frame': 'הסכום גבוה ממה שהלקוח אישר בקופה – לא חויב',
-  overcharged: 'כבר חויב יותר מהסכום הסופי – נדרש זיכוי חלקי (מנהל)', 'on-hold': 'ההזמנה באתר ממתינה (לאישור לקוח או לתשלום)', 'no-payment-provider': 'ספק התשלום באתר לא מחובר',
+  overcharged: 'כבר חויב יותר מהסכום הסופי – נדרש זיכוי חלקי (מנהל)', 'charged-before-pick': 'ההזמנה חויבה באתר לפני סיום הליקוט, והליקוט באפליקציה שונה (חוסר או סכום אחר) – נדרש זיכוי חלקי ידני באתר (מנהל). לא חויב שוב ולא עבר ל"מוכנה"', 'on-hold': 'ההזמנה באתר ממתינה (לאישור לקוח או לתשלום)', 'no-payment-provider': 'ספק התשלום באתר לא מחובר',
   'mock-blocked': 'תשלום דמה חסום בסביבה הזו', 'bad-transition': 'המעבר לא אפשרי מהסטטוס הנוכחי באתר', 'wrong-fulfillment': 'סוג המסירה באתר לא מתאים', 'bad-request': 'בקשה לא תקינה מהאפליקציה',
   'pricing-mismatch': 'הסכום השמור באתר לא תואם לחישוב', 'bad-pricing': 'שורת מחיר לא תקינה בהזמנה באתר', 'no-vat': 'חסר אחוז מע"מ בהזמנה באתר', 'no-order': 'ההזמנה לא נמצאה באתר',
 };
@@ -124,6 +124,14 @@ async function ready(db, ref, w) {
         const ex = new Set(its.docs.map((d) => d.id));
         for (const [id, u] of L.ch) if (ex.has(id)) tx.update(subc(ref, 'order_items').doc(id), Object.assign({ checkedAt: at }, u));
       }
+    } else {
+      // א7 (סבב 1): כבר חויב באתר לפני סיום הליקוט באפליקציה (למשל confirmStock מהאתר לפני החסימה app-managed). מותר להמשיך רק אם
+      // הליקוט באפליקציה תואם בדיוק לשורות ולסכום שחויבו. חוסר / סכום שונה ← בלי מעבר, התראה למנהל: נדרש זיכוי חלקי (לא מזכים אוטומטית)
+      let diff = !Object.keys(w.q || {}).length || !!w.miss;
+      if (!diff) { try { diff = linesAfter(pricing, w.q).ch.length > 0; } catch (e) { if (e instanceof Perm) diff = true; else throw e; } }
+      const due1 = OM.chargeTotal(pricing) - OM.creditAppliedOf(pricing);
+      const tol = pricing.pricesIncludeVat === false ? Math.max(1, (pricing.items || []).length) : 0;
+      if (diff || !Number.isInteger(w.due) || Math.abs(due1 - w.due) > tol) throw new Perm('charged-before-pick');
     }
     if (deferred) return { kind: 'deferred' };
     const total = OM.chargeTotal(np);
@@ -166,8 +174,12 @@ async function ready(db, ref, w) {
     if (plan.kind !== 'deferred') {
       const total = OM.chargeTotal(p.data());
       const charged = OM.chargedOf(pays.docs);
-      if (charged !== total - OM.creditAppliedOf(p.data())) throw new Perm('amount-mismatch');
+      // סבב 1: כמו confirmStock (שלב 5.3) – אם הזיכוי שנוצל גדול מסכום המוצרים אחרי החוסר, ההפרש חוזר ליתרת הלקוח (הקריאות לפני הכתיבות)
+      const applied53 = OM.creditAppliedOf(p.data());
+      const cr53 = applied53 < (ag(p.get('creditUsed')) || 0) ? await require('./credits').prepareReturn(tx, db, ref, ord, p) : null;
+      if (charged !== total - applied53) throw new Perm('amount-mismatch');
       tx.update(p.ref, { chargedAmount: sh(charged), chargedAt: at });
+      require('./credits').writeExcess(tx, cr53, applied53, at);
     }
     APPLY.app_ready(tx, ref, ord, at, { update: upd, data: { by: 'app', payment: plan.kind === 'deferred' ? 'deferred' : 'charged' } });
     return ord;

@@ -137,6 +137,7 @@ async function addRequestedItemToOrder(request) {
     if (!r.exists) throw new HttpsError('not-found', 'הבקשה לא נמצאה', { reason: 'no-request' });
     const order = Object.assign({ id: o.id }, o.data());
     const pricing = p.data();
+    OF.assertNotAppManaged(order, who.role, 'add_item'); // א7
     if (r.get('orderId') && r.get('orderId') !== orderId) throw pre('הבקשה מקושרת להזמנה אחרת', 'request-linked-elsewhere');
     if (r.get('customerUid') && r.get('customerUid') !== order.customerUid) throw pre('הבקשה היא של לקוח אחר', 'request-other-customer');
     if (r.get('status') === 'added_to_order') throw pre('הבקשה כבר נוספה להזמנה', 'already-added');

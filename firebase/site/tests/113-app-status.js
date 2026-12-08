@@ -8,6 +8,7 @@
 const { describe, it, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const fs = require('node:fs');
 const H = require('./helpers');
 
 const APPST = require(path.resolve(H.ROOT, '..', 'functions', 'lib', 'site-st.js')); // הקוד של האפליקציה (טהור, בלי require)
@@ -30,6 +31,16 @@ function inProcess() {
   return INP;
 }
 
+// קריאה לפונקציה דרך אמולטור הפונקציות (כמו 89-order-money.js) – לחסימה app-managed
+const FN_EMU = JSON.parse(fs.readFileSync(path.join(H.ROOT, 'firebase.json'), 'utf8')).emulators.functions;
+const fnUrl = (name) => `http://${process.env.FUNCTIONS_EMULATOR_HOST || `${FN_EMU.host}:${FN_EMU.port}`}/${H.PROJECT_ID}/us-central1/${H.fn(name)}`;
+async function call(name, uid, data) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (uid) headers.Authorization = 'Bearer ' + H.mockToken(uid);
+  const r = await fetch(fnUrl(name), { method: 'POST', headers, body: JSON.stringify({ data: data === undefined ? {} : data }) });
+  let json = null; try { json = JSON.parse(await r.text()); } catch (e) { /* */ }
+  return { status: json && json.error ? json.error.status : (r.ok ? 'OK' : 'HTTP_' + r.status), reason: json && json.error && json.error.details ? json.error.details.reason : undefined, message: json && json.error && json.error.message };
+}
 // אוסף הבקשות בבדיקה (ראו appStatus._coll)
 const AST = 'app_status_t';
 const CONTACT = { name: 'דמו לקוחה', phone: '050-7654321', email: 'c_app@example.invalid' };
@@ -313,5 +324,75 @@ describe('א7 – גשר הסטטוס מהאפליקציה (צד האתר)', () 
     assert.equal(await status(id), 'ready');
     assert.equal((await pays(id)).find((p) => p.kind === 'charge').chargedAmount, 250);
     assert.equal((await invs(id)).length, 1);
+  });
+  it('סבב 1: כבר חויב באתר לפני סיום הליקוט – חוסר ← charged-before-pick (בלי חיוב, בלי "מוכנה", התראה אחת "נדרש זיכוי חלקי"); בלי חוסר ← "מוכנה" בלי חיוב נוסף', async () => {
+    const charged = async (id) => {
+      await mkOrder(env, { id, kind: 'delivery', ship: 20 });
+      await db().doc(`payments/${id}_charge_pre`).set({ orderId: id, kind: 'charge', provider: 'mock', status: 'charged', chargedAmount: 270, amount: 270, createdAt: '2026-12-08T09:00:00.000Z', updatedAt: '2026-12-08T09:00:00.000Z' });
+      await db().doc('orders/' + id).update({ status: 'awaiting_packing' });
+      await db().doc(`orders/${id}/order_pricing/main`).update({ chargedAmount: 270, chargedAt: '2026-12-08T09:00:00.000Z' });
+    };
+    const id = 'asPre00001';
+    await charged(id);
+    PM._mock.reset();
+    const r = await push(id, ord(id, 'work', { i1: 1, i2: 1 }, { ship: 20, pk: true }));
+    assert.deepEqual([r.res.ok, r.res.err], [false, 'charged-before-pick'], JSON.stringify(r.res));
+    assert.match(r.res.he, /זיכוי חלקי/);
+    assert.equal(await status(id), 'packing', 'בטיפול – כן; מוכנה – לא');
+    assert.equal(PM._mock.calls('capture').length, 0);
+    assert.equal((await docOf(`orders/${id}/order_pricing/main`)).total, 270, 'השורות באתר לא השתנו');
+    assert.equal((await notes(id)).filter((n) => n.kind === 'app_sync_failed').length, 1);
+    assert.equal((await poke(id)).err, 'charged-before-pick');
+    assert.equal((await notes(id)).filter((n) => n.kind === 'app_sync_failed').length, 1, 'אותה סיבה – בלי התראה נוספת');
+    assert.equal((await invs(id)).length, 0);
+    // סכום שונה בלי חוסר (למשל הנחה באפליקציה) – אותו דבר
+    const id3 = 'asPre00003';
+    await charged(id3);
+    const r3 = await push(id3, Object.assign(ord(id3, 'work', { i1: 2, i2: 1 }, { ship: 20, pk: true }), { total: 260 }));
+    assert.equal(r3.res.err, 'charged-before-pick');
+    // בלי חוסר – ממשיכים: "מוכנה", בלי חיוב נוסף, חשבונית אחת
+    const id2 = 'asPre00002';
+    await charged(id2);
+    PM._mock.reset();
+    const r2 = await push(id2, ord(id2, 'work', { i1: 2, i2: 1 }, { ship: 20, pk: true }));
+    assert.equal(r2.res.ok, true, JSON.stringify(r2.res));
+    assert.equal(await status(id2), 'ready');
+    assert.equal(PM._mock.calls('capture').length, 0);
+    assert.equal((await invs(id2)).length, 1);
+  });
+
+  it('סבב 1: הזמנה בתור האפליקציה (appOrdId) – צוות האתר נחסם בשרת (app-managed), עובד ומנהל; ביטול/החזר של מנהל ו"מערכת" – מותרים', async () => {
+    const OF = inProcess().OF;
+    const code = (fn) => { try { fn(); return 'ok'; } catch (e) { return (e.details && e.details.reason) || e.code; } };
+    const base = { fulfillment: 'delivery', hold: null, appOrdId: 'osX' };
+    const STAFF_ACTIONS = ['claim', 'mark_item', 'confirm_stock', 'start_packing', 'finish_packing', 'load', 'deliver', 'delivery_failed', 'update_estimate'];
+    for (const a of STAFF_ACTIONS) {
+      const from = OF.TRANSITIONS[a].from[0];
+      for (const role of ['employee', 'manager']) {
+        assert.equal(code(() => OF.checkTransition(a, Object.assign({}, base, { status: from }), role)), 'app-managed', a + ' ' + role);
+        assert.equal(code(() => OF.checkTransition(a, { status: from, fulfillment: 'delivery', hold: null }, role)), 'ok', a + ' ' + role + ' – הזמנה רגילה כמו קודם');
+      }
+    }
+    assert.equal(code(() => OF.checkTransition('picked_up', Object.assign({}, base, { status: 'ready', fulfillment: 'pickup' }), 'employee')), 'app-managed');
+    assert.equal(code(() => OF.checkTransition('cancel', Object.assign({}, base, { status: 'packing' }), 'manager')), 'ok', 'ביטול מנהל – מותר');
+    assert.equal(code(() => OF.checkTransition('cancel', Object.assign({}, base, { status: 'packing' }), 'employee')), 'manager-only');
+    assert.equal(code(() => OF.checkTransition('complete', Object.assign({}, base, { status: 'delivered' }), 'system')), 'ok');
+    assert.equal(code(() => OF.checkTransition('app_packing', Object.assign({}, base, { status: 'received' }), 'app')), 'ok');
+    for (const k of ['set_pricing', 'payment_link', 'phone_approval', 'add_item']) assert.equal(code(() => OF.assertNotAppManaged(base, 'manager', k)), 'app-managed', k);
+    assert.equal(code(() => OF.assertNotAppManaged({ appOrdId: null }, 'manager', 'set_pricing')), 'ok');
+    // דרך הפונקציות עצמן (אמולטור): ההזמנה לא משתנה
+    const id = 'asLock0001';
+    await mkOrder(env, { id, kind: 'delivery', ship: 20 });
+    const ch = async (name, uid, data) => { const r = await call(name, uid, data); assert.equal(r.reason, 'app-managed', name + ' ' + uid + ' ' + JSON.stringify(r)); assert.match(r.message, /מטופלת באפליקציה/); };
+    await ch('confirmStock', 'u_emp', { orderId: id });
+    await ch('confirmStock', 'u_mgr', { orderId: id });
+    await ch('claimOrder', 'u_mgr', { orderId: id, estimatedDate: '2026-12-25' });
+    await ch('setOrderPricing', 'u_mgr', { orderId: id, total: 200, recalcShipping: false });
+    assert.equal(await status(id), 'received');
+    assert.equal((await docOf(`orders/${id}/order_pricing/main`)).total, 270);
+    assert.equal((await call('cancelOrder', 'u_emp', { orderId: id, reason: 'manager_decision' })).reason, 'manager-only');
+    const c = await call('cancelOrder', 'u_mgr', { orderId: id, reason: 'manager_decision' });
+    assert.equal(c.status, 'OK', 'ביטול מנהל – לא נחסם ' + JSON.stringify(c));
+    assert.equal(await status(id), 'cancelled');
   });
 });
