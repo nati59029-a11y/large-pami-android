@@ -106,3 +106,16 @@ describe('pos-agg – שעון נוכחות', () => {
     assert.equal(AG.dayOf(Date.UTC(2026, 10, 17, 22, 30)), '20261118'); // 00:30 בישראל
   });
 });
+
+describe('pos-agg – עיגול מזומן ב-Z (8.12.2026)', () => {
+  it('rnd נספר בנפרד ונכלל ב-Z; המזומן הצפוי – לפי מה שהתקבל בפועל (pospay)', () => {
+    const agg = AG.zAgg([{ id: 'a', gross: 1234, rnd: -4 }, { id: 'b', gross: 139, rnd: 1 }, { id: 'c', gross: 500 }, { id: 'd', gross: 777, rnd: 3, st: 'void' }],
+      [{ sale: 'a', m: 'cash', a: 1230 }, { sale: 'b', m: 'cash', a: 200, chg: 60 }, { sale: 'c', m: 'card', a: 500 }], []);
+    assert.equal(agg.rnd, -3); assert.equal(agg.sales, 1873); assert.equal(agg.z, 1870);
+    assert.equal(agg.pay.cash, 1370); // 12.30 + 1.40
+    assert.equal(agg.z, Object.values(agg.pay).reduce((s, x) => s + x, 0));
+    const rep = AG.zReport({ open: 0, mv: [] }, agg, 1370);
+    assert.equal(rep.rnd, -3); assert.equal(rep.diff, 0);
+    assert.equal(AG.zAgg([{ gross: 100 }], [], []).rnd, 0); // מכירות ישנות – בלי rnd
+  });
+});

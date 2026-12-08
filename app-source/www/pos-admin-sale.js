@@ -6,6 +6,8 @@
    כל כתיבה – רק דרך פונקציות השרת posPromo / posCouponUse. קריאה – לפי החוקים (promo, posret, possale, posgift, poscpn). רכיבי D1, בלי צבע קבוע. */
 (function(){
 'use strict';
+/* ask של האפליקציה מקבלת פונקציה ולא מחזירה Promise – askP ממשיך רק אחרי "כן" */
+const askP=(msg,ok)=>new Promise(r=>ask(msg,()=>r(true),ok));
 if(typeof ACT==='undefined'||typeof V==='undefined')return;
 const fnCall=(n,d)=>{d=d&&typeof d==='object'?d:{};if(SY&&SY.sa&&SY.bizId&&!('bizId'in d))d=Object.assign({bizId:SY.bizId},d);return window.fnCall(n,d)};
 const on=()=>{try{return bzF('pos')&&bzB()&&!SY.mg}catch(e){return false}};
@@ -84,11 +86,11 @@ V.posAdmSale=()=>{const T='ניהול מכירה';if(!on()||!mgr())return deny(T
  return{t:T,h}};
 ACT.psaRe=()=>{reset();rerender()};
 ACT.psaApChk=async el=>{if(el.disabled)return;el.disabled=true;try{await fnCall('posOps',{op:'apChk',sale:el.dataset.id});P.late=(P.late||[]).filter(x=>x.id!==el.dataset.id);toast('סומן כנבדק');rerender()}catch(e){err(e)}finally{el.disabled=false}};
-ACT.psaCardVoid=async el=>{if(el.disabled)return;if(!(await ask('לבטל את החיוב במסוף? הכסף יוחזר ללקוח.')))return;el.disabled=true;try{const r=await fnCall('posCardCancel',{id:el.dataset.id});toast(r&&(r.st==='void'||r.st==='cancel')?'החיוב בוטל':r&&r.st==='unk'?'לא ודאי – בדקו במסוף':'מצב החיוב: '+(r&&r.st||''));P.card=null;P.rets=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
+ACT.psaCardVoid=async el=>{if(el.disabled)return;if(!(await askP('לבטל את החיוב במסוף? הכסף יוחזר ללקוח.')))return;el.disabled=true;try{const r=await fnCall('posCardCancel',{id:el.dataset.id});toast(r&&(r.st==='void'||r.st==='cancel')?'החיוב בוטל':r&&r.st==='unk'?'לא ודאי – בדקו במסוף':'מצב החיוב: '+(r&&r.st||''));P.card=null;P.rets=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
 ACT.psaTab=el=>{P.tab=el.dataset.t;P.err='';rerender()};
 ACT.psaOn=async el=>{if(el.disabled)return;el.disabled=true;try{await fnCall('posPromo',{op:'on',id:el.dataset.id,on:el.dataset.on==='1'});P.promos=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
 ACT.psaDup=async el=>{const d=new Date();d.setDate(d.getDate()+(7-d.getDay())%7||7);const f=d.toLocaleDateString('en-CA');const e=new Date(d.getTime()+6*86400000).toLocaleDateString('en-CA');
- if(!(await ask(`לשכפל את המבצע לשבוע ${f} – ${e}? המבצע החדש יישמר כבוי.`)))return;
+ if(!(await askP(`לשכפל את המבצע לשבוע ${f} – ${e}? המבצע החדש יישמר כבוי.`)))return;
  try{await fnCall('posPromo',{op:'dup',id:el.dataset.id,from:f,to:e});toast('המבצע שוכפל');P.promos=null;rerender()}catch(x){err(x)}};
 FRM.psaPromo=async f=>{const g=n=>String((f.elements[n]&&f.elements[n].value)||'').trim();const t=g('type');const p={n:g('n'),type:t,on:!!f.elements.on.checked};
  const v=Number(g('v').replace(',','.'));
@@ -107,7 +109,7 @@ FRM.psaCpn=async f=>{const g=n=>String((f.elements[n]&&f.elements[n].value)||'')
  const disc=t==='pct'?{type:'pct',pct:Number(g('v').replace(',','.'))}:{type:'amt',amt:ag(g('v'))};
  const d={op:'issue',cust:g('cust'),disc};if(g('exp'))d.exp=g('exp');if(g('code'))d.code=g('code');
  try{const r=await fnCall('posCouponUse',d);toast('הופק קופון '+r.code);f.reset()}catch(e){err(e)}};
-FRM.psaCpnVoid=async f=>{const code=String(f.elements.code.value||'').trim();if(!(await ask('לבטל את הקופון '+code+'?')))return;
+FRM.psaCpnVoid=async f=>{const code=String(f.elements.code.value||'').trim();if(!(await askP('לבטל את הקופון '+code+'?')))return;
  try{await fnCall('posCouponUse',{op:'void',code});toast('הקופון בוטל');f.reset()}catch(e){err(e)}};
 // אריח "ניהול מכירה" ליד "ניהול קופה" (pos-base.js) – עטיפה, בלי לשנות את הקובץ של שלב 0
 {const o=window.posTile;if(typeof o==='function')window.posTile=function(){const h=o.apply(this,arguments);try{if(on()&&mgr())return h+`<button class="tile" data-a="addGo" data-v="posAdmSale" style="font-size:1rem">${ico('swap')}ניהול מכירה</button>`}catch(e){}return h}}

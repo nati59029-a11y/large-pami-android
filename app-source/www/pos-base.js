@@ -7,6 +7,8 @@
    מזהה ההתקנה (lp-pos-inst) נוצר פעם אחת במכשיר; הקופה הרשומה (lp-pos-dev) נשמרת לכל עסק. רכיבי D1 בלבד, בלי צבע קבוע. */
 (function(){
 'use strict';
+/* ask של האפליקציה מקבלת פונקציה ולא מחזירה Promise – askP ממשיך רק אחרי "כן" */
+const askP=(msg,ok)=>new Promise(r=>ask(msg,()=>r(true),ok));
 if(typeof ACT==='undefined'||typeof V==='undefined')return;
 const fnCall=(n,d)=>{d=d&&typeof d==='object'?d:{};if(SY&&SY.sa&&SY.bizId&&!('bizId'in d))d=Object.assign({bizId:SY.bizId},d);return window.fnCall(n,d)};
 const on=()=>{try{return bzF('pos')&&bzB()&&!SY.mg}catch(e){return false}};
@@ -71,7 +73,7 @@ ACT.posRe=()=>{reset();rerender()};
 FRM.posDevAdd=async f=>{const fd=new FormData(f),name=String(fd.get('name')||'').trim();if(!name)return toast('כתבו שם לקופה');
  try{const r=await fnCall('posDev',{op:'add',name,br:String(fd.get('br')||'')});toast('נוספה קופה '+r.dev);P.devs=null;rerender()}catch(e){err(e)}};
 ACT.posDevOn=async el=>{if(el.disabled)return;el.disabled=true;try{await fnCall('posDev',{op:'on',dev:el.dataset.dev,on:el.dataset.on==='1'});P.devs=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
-ACT.posDevRet=async el=>{const d=el.dataset.dev;if(!(await ask('פרישת הקופה '+d+'? הקוד לא יחזור לשימוש. תיפתח קופה חלופית עם קוד חדש.')))return;
+ACT.posDevRet=async el=>{const d=el.dataset.dev;if(!(await askP('פרישת הקופה '+d+'? הקוד לא יחזור לשימוש. תיפתח קופה חלופית עם קוד חדש.')))return;
  el.disabled=true;try{const r=await fnCall('posDev',{op:'retire',dev:d,replace:true});toast('הקופה '+d+' הוצאה משימוש. קופה חלופית: '+r.newDev);P.devs=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
 ACT.posClaim=async el=>{const d=el.dataset.dev;el.disabled=true;try{await fnCall('posDev',{op:'claim',dev:d,inst:inst()});ls('lp-pos-dev',JSON.stringify({bizId:SY.bizId,dev:d}));toast('המכשיר נרשם כקופה '+d);P.devs=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
 FRM.posCfgF=async f=>{const c=P.cfg;if(!c)return;const sa=c.who==='sa',set={};

@@ -110,7 +110,7 @@ PD.giftBalance=async(m,code)=>{try{const r=await fn('posGift',{op:'get',code:Str
 const PF0=['m','amt','ref','reqId'],PF={card:['last4','appr','brand','inst','tx','src','term','termNo','cardTx'],check:['chk','due','post'],gift:['code'],voucher:['code']};
 const payOut=p=>{const o={};for(const k of Object.keys(p))if((PF0.includes(k)||(PF[p.m]||[]).includes(k))&&p[k]!=null&&p[k]!=='')o[k]=p[k];return o};
 function closeOk(s){const pays=s.pays||[],chg=s.chg||0,debt=s.debt||0,cash=pays.filter(p=>p.m==='cash').reduce((a,p)=>a+p.amt,0),sum=pays.reduce((a,p)=>a+p.amt,0);
- if(chg<0||debt<0)throw fail('bad-amt','סכום שלילי');if(chg>cash)throw fail('bad-chg','עודף רק במזומן');if(sum-chg+debt!==s.gross)throw fail('not-closed','המכירה לא מאוזנת');
+ if(chg<0||debt<0)throw fail('bad-amt','סכום שלילי');if(chg>cash)throw fail('bad-chg','עודף רק במזומן');const rnd=Number.isInteger(s.rnd)?s.rnd:0;/* 8.12.2026 עיגול מזומן: paid + debt = gross + rnd */if(rnd&&(debt>0||!(cash>0)||Math.abs(rnd)>50))throw fail('bad-rnd','עיגול רק בתשלום במזומן');if(sum-chg+debt!==s.gross+rnd)throw fail('not-closed','המכירה לא מאוזנת');
  if(debt>0&&!s.cust)throw fail('debt-cust','הקפה רק ללקוח מזוהה')}
 const saveSale0=PD.saveSale;
 PD.saveSale=async sale=>{
@@ -139,7 +139,7 @@ PD.findSales=async o=>{o=o||{};if(o.no){const s=await PD.getSale(o.no);return s&
  for(const d of days)L=L.concat(((await PD.getSales({day:d}))||[]).filter(s=>!s.rej).map(asUi));
  if(o.phone){const dg=String(o.phone).replace(/\D/g,'');let C=[];try{C=(await custList()).filter(c=>c.phone.includes(dg)||c.phx.some(p=>p.includes(dg))).map(c=>c.id)}catch(e){}L=L.filter(s=>s.cust&&C.includes(s.cust))}
  if(o.gross)L=L.filter(s=>s.gross===o.gross);return L.slice(0,100)};
-PD.myStats=async cid=>{const S=((await PD.getSales({day:dayOf(Date.now())}))||[]).filter(s=>!s.rej&&(!cid||s.cashier===cid));return{sales:S.length,total:S.reduce((a,s)=>a+(s.gross!=null?s.gross:s.total||0),0)}};
+PD.myStats=async cid=>{const S=((await PD.getSales({day:dayOf(Date.now())}))||[]).filter(s=>!s.rej&&(!cid||s.cashier===cid));return{sales:S.length,total:S.reduce((a,s)=>a+(s.gross!=null?s.gross:s.total||0)+(Number.isInteger(s.rnd)?s.rnd:0),0)}};/* rnd – עיגול מזומן (8.12.2026) */
 /* החזרה → posReturn של ש2 (PosData.returnSrv): השרת בודק בטרנזקציה אחת את כל התקרות (ה15) – כמות וסכום לשורה, לכל אמצעי, קיזוז חוב,
    reqId נגד כפילות – ומפיק חשבונית זיכוי. הבדיקה כאן במכשיר רק מונעת שליחה שברור שתידחה. בלי רשת – ההחזרה בתור (pend) ונשלחת עם אותו reqId.
    מצב תרגול (מכשיר לא רשום) – במכשיר בלבד, כמו קודם */
@@ -183,7 +183,8 @@ function receiptOfDoc(job){const R=root.PosReceipt,d=job.doc;if(!R||!d||!Array.i
  const fmt=String(d.fmt||'r80').replace(/^r/,'');
  const docs=(Array.isArray(d.docs)?d.docs:[]).filter(x=>x&&x.no!=null).map(x=>({t:x.t,no:x.no,id:x.id}));
  const data={hdr:{name:b.name||b.n||''},docs,pays:job.kind==='ret'?[]:(d.pays||[]),
-  sale:{id:d.id,at:d.at,soldAt:d.at,lines:d.lines.map(l=>({n:l.name,unit:l.unit,qty:l.qty,disc:l.disc||0,promo:l.promo||null})),manDisc:d.manDisc||null,net:d.net!=null?d.net:(d.gross||d.total||0)-(d.vat||0),vat:d.vat||0,rate:cfgv('vatRate')||18,gross:d.gross!=null?d.gross:(d.amt!=null?d.amt:(d.total||0)),chg:d.chg||0,debt:d.debt||0,note:d.note||'',cust:d.cust||'',custName:typeof d.custName==='string'?d.custName:''}};
+  sale:{id:d.id,at:d.at,soldAt:d.at,lines:d.lines.map(l=>({n:l.name,unit:l.unit,qty:l.qty,disc:l.disc||0,promo:l.promo||null})),manDisc:d.manDisc||null,net:d.net!=null?d.net:(d.gross||d.total||0)-(d.vat||0),vat:d.vat||0,rate:cfgv('vatRate')||18,gross:(d.gross!=null?d.gross:(d.amt!=null?d.amt:(d.total||0)))-(job.kind==='ret'&&Number.isInteger(d.rnd)?d.rnd:0),rnd:Number.isInteger(d.rnd)?d.rnd:0,chg:d.chg||0,debt:d.debt||0,note:d.note||'',cust:d.cust||'',custName:typeof d.custName==='string'?d.custName:''}};
+ /* 8.12.2026 עיגול מזומן: rnd – שורת "עיגול" והסה"כ המעוגל (PosReceipt). בהחזרה הסכום (amt) כבר כולל את העיגול – לכן gross = amt − rnd */
  /* החזרה: חשבונית הזיכוי מהשרת (posReturn → docs). בלי תשובה עדיין – PosReceipt מדפיס "ממתין למסמך" */
  const out=R.build(data,{fmt:fmt==='a4'?'a4':fmt==='58'?'58':'80',gift:job.kind==='gift',copy:!!job.copy,cashNo:d.cashierNo,cfg:{rcptFooter:cfgv('rcptFooter'),rcptQr:false,rcptBarcode:false,reprintMark:!!job.copy}/* 8.12.2026: כל עותק (copy:true – חשבוניות קודמות, "הדפסת עותק") מסומן "העתק"; ההדפסה הראשונה – בלי */});
  const lines=out.rows.map(r=>r.t==='hr'?{t:'line'}:r.t==='sp'?{t:'feed',n:12}:r.t==='lr'?{t:'cols',cols:[{text:String(r.a||''),w:0.68,align:'right'},{text:String(r.b||''),w:0.32,align:'left'}]}:r.t==='qr'?{t:'qr',data:String(r.a||''),size:0.5}:r.t==='bc'?{t:'barcode',data:String(r.a||''),format:'CODE128',h:60,text:true}:{t:'text',text:String(r.a||''),align:'center',bold:r.t==='b'});

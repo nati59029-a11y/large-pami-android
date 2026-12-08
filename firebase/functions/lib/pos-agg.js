@@ -3,7 +3,7 @@
 // כל הסכומים באגורות (מספר שלם). Z = סכום המכירות פחות ההחזרות – מדויק לאגורה (חיבור של מספרים שלמים בלבד, בלי שברים).
 //
 // ממשק מדומה של ש2 (מכירה ותשלום) – עד שהמימוש שלו יתמזג. השדות שנקראים כאן בלבד:
-//   possale: { id, shift, dev, cashier, gross, st: 'ok' | 'void' }            מכירה בוטלה (void) לא נספרת
+//   possale: { id, shift, dev, cashier, gross, rnd?, st: 'ok' | 'void' }      מכירה בוטלה (void) לא נספרת. rnd = הפרש עיגול מזומן (8.12.2026)
 //   pospay:  { sale, shift, m: 'cash' | 'card' | …, a, chg? }                  a = הסכום שהתקבל; chg = עודף שהוחזר (מזומן). נטו = a - chg
 //   posret:  { sale, shift, gross, m, st? }                                    gross = סכום ההחזר (חיובי); st: 'void' לא נספר
 // שדה חסר / לא שלם – הרשומה נדחית מהחישוב ונספרת ב-bad (כדי שהמנהל יראה), ולא "מעוגלת".
@@ -88,11 +88,13 @@ function overCap(expected, cashMax, acked) {
 // ---------- Z ----------
 // sales / pays / rets – רשומות המשמרת (צורת ש2 למעלה). → סיכום באגורות
 function zAgg(sales, pays, rets) {
-  const out = { n: 0, sales: 0, voids: 0, rets: 0, nRet: 0, z: 0, pay: {}, retBy: {}, bad: 0 };
+  // rnd (8.12.2026): סך הפרשי עיגול המזומן – שורה נפרדת, וחלק מ-Z (המסמכים מציגים את הסכום המעוגל). המזומן הצפוי – לפי pospay (מה שהתקבל בפועל)
+  const out = { n: 0, sales: 0, rnd: 0, voids: 0, rets: 0, nRet: 0, z: 0, pay: {}, retBy: {}, bad: 0 };
   for (const s of sales || []) {
     if (!s || !Number.isInteger(s.gross)) { out.bad++; continue; }
     if (s.st === 'void') { out.voids++; continue; }
     out.n++; out.sales += s.gross;
+    if (Number.isInteger(s.rnd)) out.rnd += s.rnd;
   }
   const voided = new Set((sales || []).filter((s) => s && s.st === 'void').map((s) => s.id));
   for (const p of pays || []) {
@@ -107,13 +109,13 @@ function zAgg(sales, pays, rets) {
     const m = typeof r.m === 'string' ? r.m : 'cash';
     out.retBy[m] = (out.retBy[m] || 0) + r.gross;
   }
-  out.z = out.sales - out.rets;
+  out.z = out.sales + out.rnd - out.rets;
   return out;
 }
 // דוח Z מלא למשמרת: הסיכום + המזומן + הספירה. counted = מה שנספר במגירה (אגורות) או null
 function zReport(shift, agg, counted) {
   const cash = cashExpected(shift, agg);
-  const r = { z: agg.z, n: agg.n, sales: agg.sales, rets: agg.rets, nRet: agg.nRet, voids: agg.voids, pay: agg.pay, retBy: agg.retBy, bad: agg.bad, cash };
+  const r = { z: agg.z, n: agg.n, sales: agg.sales, rnd: agg.rnd || 0, rets: agg.rets, nRet: agg.nRet, voids: agg.voids, pay: agg.pay, retBy: agg.retBy, bad: agg.bad, cash };
   if (counted != null) {
     if (!isAg(counted)) throw fail('bad-amt', 'הסכום שנספר לא תקין');
     r.counted = counted; r.diff = counted - cash.expected;

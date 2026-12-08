@@ -223,6 +223,8 @@ function create(deps) {
           else if (cap('custName') && typeof sale.custName === 'string' && sale.custName.trim()) payload.custName = sale.custName.trim().slice(0, 80);
           // סוגי עסקה חדשים (קרדיט / חיוב מיידי) – רק לשרת חדש (cap 'tx2'). המסך לא מציע אותם בלי היכולת; כאן – הגנה נוספת לפני שהמכירה נכנסת לתור
           if (!cap('tx2') && sale.pays.some((p) => p && p.m === 'card' && TX_NEW.includes(p.tx))) throw new Error('סוג עסקת האשראי עוד לא נתמך בשרת – בחרו סוג עסקה אחר');
+          // 8.12.2026 עיגול מזומן: הפרש העיגול (paid = gross + rnd) – רק לשרת שמכיר את השדה (cap 'round'). מסך התשלום לא מעגל בלי היכולת; כאן – הגנה נוספת
+          if (Number.isInteger(sale.rnd) && sale.rnd !== 0) { if (!cap('round')) throw new Error('עיגול מזומן עוד לא נתמך בשרת – בטלו את התשלום ושלמו בסכום המדויק'); payload.rnd = sale.rnd; }
           if (sale.note) payload.note = String(sale.note).slice(0, 300);
           if (sale.manDisc) payload.manDisc = { amt: sale.manDisc.amt, why: String(sale.manDisc.why || '').slice(0, 80) }; // הסכום שהקופאי ראה (לא האחוז – בלי הפרשי עיגול)
           // POS:W2: אישור ההנחה (ש5, posAuth) לכל הנחה – השרת מאמת מי אישר, תפקיד, האחוז שאושר והשורה, ומסמן את האישור כמנוצל
