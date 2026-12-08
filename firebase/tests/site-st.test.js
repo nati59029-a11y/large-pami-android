@@ -181,4 +181,46 @@ describe('א7 – גשר הסטטוס מהאפליקציה (צד האפליקצ�
     assert.ok(nos.includes((await get(P + 'ord/' + n.id)).no), 'הזמנה רגילה – בדוח');
     assert.ok(!nos.includes((await get(P + 'ord/' + id)).no), 'הזמנה מהאתר – לא בדוח');
   });
+  it('גשר הפוך: מנהל האתר ביטל ← ord מבוטל והשריון משתחרר פעם אחת; הפעלה חוזרת / ביטול באפליקציה קודם – בלי כלום (בלי לולאה); "יצא" – לא מבוטל, התראה אחת', async () => {
+    const id = await bridge('ordCanc0001');
+    assert.deepEqual((await get(P + 'prod/pA')).r, { br2: 2 });
+    await ok('setOrderStatus', E1, { id, status: 'work' });
+    await sync(id);
+    const cx = async (oid) => { const ref = adm().doc(P + 'orders/' + oid); await ref.update({ status: 'cancelled', cancelReason: 'manager_decision' }); return SO.onWrite(A, oid, (await ref.get()).data(), { notify: false }, null); };
+    const r1 = await cx('ordCanc0001');
+    assert.deepEqual([r1.ok, r1.st, r1.dup], [true, 'cancel', false]);
+    const o = await get(P + 'ord/' + id);
+    assert.equal(o.status, 'cancel'); assert.match(o.cancel.reason, /בוטלה באתר/); assert.equal(o.cancel.by, 'site');
+    assert.deepEqual((await get(P + 'prod/pA')).r, { br2: 0 }, 'השריון שוחרר');
+    const r2 = await SO.onWrite(A, 'ordCanc0001', await get(P + 'orders/ordCanc0001'), { notify: false }, null);
+    assert.equal(r2.dup, true, 'הפעלה חוזרת – כלום');
+    assert.deepEqual((await get(P + 'prod/pA')).r, { br2: 0 }, 'פעם אחת');
+    assert.equal((await sync(id)).st, 'cancel', 'האתר מקבל cancel – שם ההזמנה כבר מבוטלת (appStatus.cancel: כלום)');
+    assert.equal((await SO.onWrite(A, 'ordCanc0001', await get(P + 'orders/ordCanc0001'), { notify: false }, null)).dup, true);
+
+    // ביטול באפליקציה קודם ← app_status cancel ← האתר מבטל ← כאן: dup (בלי לולאה)
+    const id2 = await bridge('ordCanc0002');
+    await ok('cancelOrder', MGR, { id: id2, reason: 'לקוח ביקש' });
+    await sync(id2);
+    assert.equal((await cx('ordCanc0002')).dup, true);
+    assert.equal((await get(P + 'ord/' + id2)).cancel.reason, 'לקוח ביקש', 'הביטול המקורי נשאר');
+
+    // "יצא" – לא מבוטל אוטומטית: siteCx + רישום ביומן, התראה פעם אחת
+    const id3 = await bridge('ordCanc0003');
+    await ok('setOrderStatus', E1, { id: id3, status: 'work' });
+    await pickAll(id3);
+    await ok('setOrderStatus', E1, { id: id3, status: 'out' });
+    const q0 = (await get(P + 'prod/pA')).q.br2;
+    const a1 = await cx('ordCanc0003');
+    assert.deepEqual([a1.ok, a1.alert, a1.first], [false, true, true]);
+    const o3 = await get(P + 'ord/' + id3);
+    assert.equal(o3.status, 'out'); assert.equal(o3.siteCx.st, 'out');
+    const logs = (await adm().collection(P + 'ord/' + id3 + '/log').get()).docs.map((x) => x.data()).filter((x) => x.act === 'siteCx');
+    assert.equal(logs.length, 1); assert.match(logs[0].note, /לא בוטלה כאן אוטומטית/);
+    assert.equal((await SO.onWrite(A, 'ordCanc0003', await get(P + 'orders/ordCanc0003'), { notify: false }, null)).first, false, 'התראה אחת');
+    assert.equal((await get(P + 'prod/pA')).q.br2, q0, 'המלאי לא השתנה');
+    // הזמנה של עסק/הזמנה אחרת (site.id לא תואם) – לא נוגעים
+    await adm().doc(P + 'orders/ordCanc0004').set({ status: 'cancelled', appOrdId: id3 });
+    assert.equal((await SO.onWrite(A, 'ordCanc0004', await get(P + 'orders/ordCanc0004'), { notify: false }, null)).skip, 'foreign');
+  });
 });

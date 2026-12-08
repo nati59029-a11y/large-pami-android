@@ -230,8 +230,63 @@ async function errsOf() { // בתוך העסק (siteCfgGet)
   return (await T.tdb().collection('siteerr').orderBy('at', 'desc').limit(50).get()).docs.map((d) => ({ oid: d.id, no: d.get('no') || '', why: d.get('why') || '', he: whyHe(d.get('why')), at: d.get('at') || 0, n: d.get('n') || 0 }));
 }
 
+// === א7 – גשר הפוך (ביטול באתר) – התחלה ===
+// מנהל האתר ביטל (או החזיר הכול לפני מסירה – גם זה מבטל) הזמנה שכבר בתור האפליקציה (appOrdId): מבטלים גם את ord ומשחררים את השריון, פעם אחת
+// (cancelCore, כמו ביטול של מנהל באפליקציה). האתר לא כותב ל-ord – קוד האפליקציה קורא את מצב ההזמנה באתר (הטריגר siteOrderToApp).
+// בלי לולאה: ord שכבר בוטל ← כלום (dup). ביטול באפליקציה ← app_status cancel ← האתר מבטל ← כאן dup; ובאתר הזמנה מבוטלת ← cancel לא עושה כלום.
+// ord שכבר "יצא" / "הושלם" (או שנחסם לביטול: נשלח / סופק) – לא מבטלים אוטומטית: התראה אחת למנהלים + רישום ביומן (ord.siteCx)
+const SITE_ACT = { uid: 'site', name: 'ביטול באתר', role: 'manager' };
+async function siteCancelled(bizId, oid, after) {
+  if (!SC.siteBiz() || bizId !== SC.siteBiz() || !OID_RE.test(oid)) return { ok: false, skip: 'no-site' };
+  const id = after && after.appOrdId;
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ok: false, skip: 'no-ord' };
+  const biz = await T.loadBiz(bizId);
+  if (!biz) return { ok: false, skip: 'biz-off' };
+  return T.runInBiz({ bizId, prefix: T.bizPrefix(biz), biz }, async () => {
+    const O = require('./orders')._core;
+    const db = T.tdb(), ref = db.doc('ord/' + id);
+    const snap = await ref.get();
+    if (!snap.exists) return { ok: false, skip: 'no-ord' };
+    const d = snap.data();
+    if (d.src !== 'site' || !d.site || d.site.id !== oid) return { ok: false, skip: 'foreign' };
+    if (d.status === 'cancel') return { ok: true, dup: true };
+    const brs = await require('./ord-web')._core.brsOf(biz);
+    const w = Object.assign({}, SITE_ACT, { biz, bizId, branches: brs, activeBr: brs.filter((y) => y.on !== false).map((y) => y.id), mine: null });
+    const why = ('בוטלה באתר' + (after.cancelReason ? ' (' + s(String(after.cancelReason), 80) + ')' : '')).slice(0, 200);
+    let lock = '';
+    if (!['out', 'done'].includes(d.status)) {
+      try { const r = await O.cancelCore(db, w, id, why, false); return { ok: true, st: 'cancel', dup: !!(r && r.dup) }; } catch (e) {
+        if (!(e instanceof HttpsError) || e.code !== 'failed-precondition') throw e;
+        lock = String(e.message || '').slice(0, 120); // ננעלה (נשלחה / סופקה) – התראה במקום ביטול
+      }
+    }
+    const now = Date.now();
+    let first = false, no = '';
+    await db.runTransaction(async (tx) => {
+      const x = await tx.get(ref);
+      first = false;
+      if (!x.exists || x.get('status') === 'cancel' || x.get('siteCx')) return;
+      first = true; no = String(x.get('no') || '');
+      tx.update(ref, { siteCx: { at: now, st: x.get('status') || '' } });
+      tx.set(O.logRef(db, id), O.logData(w, 'siteCx', why + ' – לא בוטלה כאן אוטומטית (' + (lock || 'כבר ' + (x.get('status') === 'done' ? 'הושלמה' : 'יצאה')) + '). החליטו: ביטול ידני / זיכוי'));
+    });
+    if (first) {
+      const DR = require('./daily-rep')._core;
+      await DR.pushMgrs(db, { uid: SITE_ACT.uid, bizId }, '', '', { msg: { k: 'ord', id, title: 'הזמנה מהאתר בוטלה באתר', body: `הזמנה ${no || id} בוטלה באתר, אבל באפליקציה היא כבר ${d.status === 'done' ? 'הושלמה' : 'יצאה'} – לא בוטלה אוטומטית. בדקו ובטלו ידנית או זכו.` } }).catch((e) => logger.warn('siteCancelled: push failed', { code: e && e.code }));
+    }
+    return { ok: false, alert: true, first };
+  });
+}
+// === א7 – גשר הפוך – סוף ===
+
 // גוף הטריגר: רק received בלי appOrdId (כל כתיבה אחרת – בלי קריאה נוספת). before – לזיהוי הכתיבה של סימון השגיאה עצמו (בלי לולאה)
 async function onWrite(bizId, oid, after, opt, before) {
+  if (after && after.status === 'cancelled' && after.appOrdId && after.isDemo !== true) { // א7: ביטול באתר ← ביטול ord (גשר הפוך)
+    try { return await siteCancelled(bizId, oid, after); } catch (e) {
+      logger.error('siteOrderToApp cancel failed (retry)', { bizId, oid, name: e && e.name, code: e && e.code, msg: String(e && e.message).slice(0, 200) });
+      throw e;
+    }
+  }
   if (!after || after.status !== 'received' || after.appOrdId || after.isDemo === true) return { ok: false, skip: 'filter' };
   const se = (x) => JSON.stringify((x && x.appSyncError) || null);
   if (after.appSyncError && se(before) !== se(after)) return { ok: false, skip: 'mark' };
@@ -272,4 +327,4 @@ exports.siteOrderToApp = onDocumentWritten({ document: 'b/{bizId}/orders/{orderI
   const before = ev.data && ev.data.before && ev.data.before.exists ? ev.data.before.data() : null;
   await onWrite(bizId, String(ev.params.orderId || ''), after, undefined, before);
 });
-Object.defineProperty(exports, '_core', { enumerable: false, value: { bridge, onWrite, run, fail, retryAll, errsOf, siteOrdRetry: wrapCall(siteOrdRetry), linesOf, dueOf, dayOf, custOf, Perm, whyHe } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { bridge, onWrite, siteCancelled, run, fail, retryAll, errsOf, siteOrdRetry: wrapCall(siteOrdRetry), linesOf, dueOf, dayOf, custOf, Perm, whyHe } });
