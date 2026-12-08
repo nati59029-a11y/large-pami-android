@@ -838,6 +838,9 @@ describe('פונקציות שרת – שלב 1.4 (קטלוג, מחירים, על
     // === א3 – התחלה === העתקת הרשאות הצוות מהאפליקציה – נבדקות ב-111-multibiz.js. 8 שמות קיבלו תחילית site (H.fn)
     STAGE27.push('siteMemberFromUser', 'siteMemberFromAdmin', 'siteMemberFromStaff', 'siteMembersFromBiz', 'siteMembersResync');
     // === א3 – סוף ===
+    // === א7 – התחלה === טריגר גשר הסטטוס מהאפליקציה (app_status) – נבדק ב-113-app-status.js
+    STAGE27.push('siteAppStatus');
+    // === א7 – סוף ===
     assert.deepEqual(exported, [...STAGE0, ...Object.keys(FUNCS), ...STAGE15, ...STAGE110, ...STAGE21, ...STAGE22, ...STAGE23, ...STAGE24, ...STAGE25, ...STAGE27].map(H.fn).sort());
     const missing = [];
     for (const [fn, exp] of Object.entries(FUNCS)) for (const role of Object.keys(ROLES)) if (!RESULTS.find((r) => r.fn === fn && r.role === role && r.status === exp[role])) missing.push(`${fn}/${role}`);
