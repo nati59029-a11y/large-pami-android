@@ -16,7 +16,7 @@
      q.mark(reqId) → '✓' (נשמר בשרת) | '⏳' (ממתין) | '!' (שגיאה) | ''
      q.on(fn) → ביטול. fn(status) בכל שינוי.
      q.syncSeq(n) – המונה המקומי לא יורד מתחת למונה בשרת (posdev.lastSeq).
-   PosOffline.cart({ store, key }) → { load() → [], save(lines), clear() } – הסל הפתוח נשמר בכל שינוי ונטען בפתיחה (גם אחרי סגירת האפליקציה).
+   PosOffline.cart({ store, key }) → { load() → [], save(lines, x?), meta() → x|null, clear() } – הסל הפתוח נשמר בכל שינוי ונטען בפתיחה (גם אחרי סגירת האפליקציה).
    PosOffline.light(status) → HTML של הנורית (נקודה + מילה). PosOffline.paint(status) – מעדכן כל [data-pos-net] בדף.
    צבעים: רק משתני הערכה של האפליקציה (var(--ok/--warn/--bad/--mut) עם ברירת מחדל). */
 (function (root) {
@@ -165,7 +165,9 @@ function cart(o) {
   const K = (o && o.key || 'lp-pos') + ':cart', store = o && o.store;
   return {
     load: () => { try { const x = JSON.parse(store.get(K) || 'null'); return x && Array.isArray(x.lines) ? x.lines : []; } catch (e) { return []; } },
-    save: (lines) => { try { if (!lines || !lines.length) store.del(K); else store.set(K, JSON.stringify({ lines, at: Date.now() })); } catch (e) { /* מקום מלא – הסל נשאר בזיכרון */ } },
+    // x (לא חובה) – פרטים נוספים של המכירה הפתוחה (לקוח, הערה, הנחת חשבון, תשלום שנגבה ועוד לא נשמר). בלי x – כמו קודם
+    save: (lines, x) => { try { if ((!lines || !lines.length) && !x) store.del(K); else store.set(K, JSON.stringify(x ? { lines: lines || [], at: Date.now(), x } : { lines, at: Date.now() })); } catch (e) { /* מקום מלא – הסל נשאר בזיכרון */ } },
+    meta: () => { try { const x = JSON.parse(store.get(K) || 'null'); return x && x.x && typeof x.x === 'object' ? x.x : null; } catch (e) { return null; } },
     clear: () => { try { store.del(K); } catch (e) { /* */ } },
   };
 }

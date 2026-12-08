@@ -671,7 +671,11 @@ async function secHistory(request) {
   const n = { chat: 0, notes: 0, reports: 0 };
   const drain = async (q, k) => { for (;;) { const s = await q.limit(400).get(); if (s.empty) return; const b = db.batch(); s.docs.forEach((d) => b.delete(d.ref)); await b.commit(); n[k] += s.size; if (s.size < 400) return; } };
   await drain(chat, 'chat'); await drain(notes, 'notes'); await drain(reps, 'reports');
-  await db.collection('sec_log').doc().set(logData(who.uid, 'mgr', 'histDel', { note: 'chat=' + n.chat + ',notes=' + n.notes + ',reports=' + n.reports }));
+  // 7.12.2026 (זיכרון משותף, תיקון בדיקה כוללת, ליקוי 4): גם הידע העסקי שנלמד מהשיחות של המנהל הזה (sec_kn, src.uid) – יוצא מהרשימה והטביעה נכנסת ל-tomb (לא נלמד שוב).
+  //   המאגר הכללי (sec_gk) לא נמחק: הפריטים בו כלליים ובלי מקור מזהה (src = עסק + זמן בלבד). כשל – לא מפיל את מחיקת ההיסטוריה (נרשם ביומן)
+  let kd = 0;
+  try { kd = (await require('./lib/sec-agent-kn').op(db, 'kn', { op: 'delBySrc', uid: who.uid }, { now: Date.now() })).deleted || 0; } catch (e) { kd = -1; logger.warn('secHistory: knowledge delete failed', { code: e && e.code }); }
+  await db.collection('sec_log').doc().set(logData(who.uid, 'mgr', 'histDel', { note: 'chat=' + n.chat + ',notes=' + n.notes + ',reports=' + n.reports + ',kn=' + kd }));
   return { ok: true, deleted: n };
 }
 
@@ -686,6 +690,7 @@ exports.secRemind = onSchedule({ region: LEGACY_REGION, schedule: 'every 15 minu
   try { await runCmt({}); } catch (e) { logger.warn('secretary: commitments queue failed', { name: e && e.name, code: e && e.code }); }
   try { await forAll((o) => require('./lib/sec-agent-mem').daySafe(T.tdb(), o), { deadline: Date.now() + require('./lib/sec-agent-mem').BUDGET_MS }, 'mem'); } catch (e) { logger.warn('secretary: memory summary failed', { name: e && e.name, code: e && e.code }); } // 2.12.2026 (גיטי, שלב 5): סיכום יומי לזיכרון – רק למי שהדגל agent דלוק לו
   try { await forAll((o) => require('./lib/sec-agent-job').runSafe(T.tdb(), o), { deadline: Date.now() + require('./lib/sec-agent-job').BUDGET_MS }, 'job'); } catch (e) { logger.warn('secretary: background jobs failed', { name: e && e.name, code: e && e.code }); } // 3.12.2026 (גיטי, שלב 6): משימות ברקע – אחרי התזכורות, ההתחייבויות והזיכרון; דגל כבוי = בלי קריאה ל-sec_job
+  try { await forAll((o) => require('./lib/sec-agent-kn-learn').runSafe(T.tdb(), o), { deadline: Date.now() + require('./lib/sec-agent-kn-learn').BUDGET_MS }, 'kn'); } catch (e) { logger.warn('secretary: knowledge learning failed', { name: e && e.name, code: e && e.code }); } // 7.12.2026 (גיטי – זיכרון משותף, שלב 2): למידה ברקע – רק בעסק שהדגל kn דלוק בו; כבוי = רק קריאת sec_cfg/main
   logger.info('secretary: remind done', { bizzes: Object.keys(r.res).length, errors: r.errors.length });
   if (r.errors.length) throw new Error('secretary remind: ' + r.errors.length + ' errors');
 });

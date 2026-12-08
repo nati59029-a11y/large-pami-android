@@ -20,6 +20,8 @@ const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);if(v===null
 function myDev(){try{const o=JSON.parse(ls('lp-pos-dev')||'null');return o&&o.bizId===SY.bizId&&/^K[1-9][0-9]{0,3}$/.test(o.dev||'')?o.dev:''}catch(e){return ''}}
 const inst=()=>ls('lp-pos-inst')||'';
 const err=e=>toast(e&&e.message||'הפעולה נכשלה');
+/* 8.12.2026: ask() של האפליקציה מקבל פונקציה ולא מחזיר Promise – לכן "await ask" לא חיכה לתשובה (דוח Z ואיפוס קוד לא המשיכו). כאן: Promise שמתממש באישור (בביטול – לא ממשיכים) */
+const askP=(msg,ok)=>new Promise(r=>ask(msg,()=>r(true),ok));
 /* כסף: אגורות ↔ שקלים, בלי נקודה צפה */
 const F=a=>{a=+a||0;const s=a<0?'-':'',v=Math.abs(a);return s+'₪'+Math.floor(v/100).toLocaleString('he-IL')+'.'+String(v%100).padStart(2,'0')};
 function ag(s){s=String(s==null?'':s).trim().replace(/[₪\s]/g,'').replace(',','.');const m=/^([0-9]{1,7})(?:\.([0-9]{1,2}))?$/.exec(s);if(!m)return null;return (+m[1])*100+(+(String(m[2]||'').padEnd(2,'0')))}
@@ -69,12 +71,26 @@ async function stLoad(){const sh=curShift();S.shift=sh;S.state=null;if(sh){try{S
  const c=await fnCall('posClock',{op:'status'});S.clkOpen=c.open;
  if(lead()){const l=await fnCall('posCash',{op:'list'});S.shifts=l.shifts}else S.shifts=[];
  if(!S.shift)S.openDef=await cfg('openCashDef')}
+/* 8.12.2026: ספירה עיוורת – קופאי לא רואה כמה "אמור להיות במגירה" עד שסגר את המשמרת בדוח Z (אחראי / מנהל – רואים כמו קודם) */
+const blind=()=>!lead();
+/* מכירות / החזרות במכשיר שעוד לא נשלחו לשרת (תור PosData) – דוח Z לא נסגר עד שיישלחו */
+function unsent(){let n=0;try{const P=window.PosData;if(P&&P.isMock===false){if(typeof P.stats==='function')n+=(P.stats()||{}).n|0;if(typeof P.retPending==='function')n+=+P.retPending()||0}}catch(e){}return n}
+/* מנהל קופה (מנהל עם posMgr, או מנהל־על) – רשאי לסגור Z למרות פעולות תקועות, אחרי אישור מפורש עם הרשימה. קופאי / אחראי – חסום */
+const zMgr=()=>{try{if(SY&&SY.sa)return true;return isA()&&!!(SY.pp&&SY.pp.posMgr===true)}catch(e){return false}};
+function stuckOf(){let L=[],nr=0;try{const P=window.PosData;if(P&&typeof P.waiting==='function')L=P.waiting()||[];if(P&&typeof P.retPending==='function')nr=+P.retPending()||0}catch(e){}return{L,nr,tot:L.reduce((a,x)=>a+(Number.isInteger(x.gross)?x.gross:0),0)}}
+const meName=()=>{try{return String(SY.name||String(SY.email||'').split('@')[0]||SY.uid||'').slice(0,40)}catch(e){return''}};
+function stuckTxt(){let L=[],nr=0;try{const P=window.PosData;if(P&&typeof P.waiting==='function')L=P.waiting()||[];if(P&&typeof P.retPending==='function')nr=+P.retPending()||0}catch(e){}
+ const st=x=>x.st==='err'?'נכשלה'+(x.err?': '+x.err:''):'ממתינה';
+ return L.slice(0,15).map(x=>'מכירה '+(x.seq||'?')+(x.gross!=null?' '+F(x.gross):'')+(x.at?' ('+dmy(x.at)+' '+hm(x.at)+')':'')+' – '+st(x)).join(' · ')+(L.length>15?' · ועוד '+(L.length-15):'')+(nr?' · '+nr+' החזרות ממתינות':'')}
+async function syncTry(){try{const P=window.PosData;if(P&&typeof P.flush==='function')await Promise.race([Promise.resolve(P.flush()).catch(()=>{}),new Promise(r=>setTimeout(r,8000))])}catch(e){}return unsent()}
 function capH(cap,cashMax){if(!cap||!cap.over)return '';
- return `<div class="card" style="border-color:var(--warn)"><p style="margin:0 0 6px"><b>יש במגירה יותר מתקרת המזומן</b> (${F(cashMax)}) – ${F(cap.by)} מעל. מומלץ להפקיד.</p>${cap.warn?'<button class="btn w" data-a="pshAck">ראיתי – המשך</button>':'<p class="note" style="margin:0">האזהרה אושרה.</p>'}</div>`}
-function repH(r){const c=r.cash||{},pay=Object.entries(r.pay||{}).map(([m,a])=>kv(m==='cash'?'מזומן':m==='card'?'אשראי':m,F(a))).join('');
+ return `<div class="card" style="border-color:var(--warn)"><p style="margin:0 0 6px">${blind()?'<b>כדאי להפקיד מזומן.</b>':`<b>יש במגירה יותר מתקרת המזומן</b> (${F(cashMax)}) – ${F(cap.by)} מעל. מומלץ להפקיד.`}</p>${cap.warn?'<button class="btn w" data-a="pshAck">ראיתי – המשך</button>':'<p class="note" style="margin:0">האזהרה אושרה.</p>'}</div>`}
+function repH(r,bl){const c=r.cash||{},pay=Object.entries(r.pay||{}).map(([m,a])=>kv(m==='cash'?'מזומן':m==='card'?'אשראי':m,F(a))).join('');
+ /* ספירה עיוורת (קופאי, דוח X): בלי סכומים שמהם אפשר לחשב את המזומן הצפוי – רק מספר המכירות וההחזרות. הדוח המלא – ב-Z אחרי הספירה */
+ if(bl)return kv('מכירות',String(r.n|0))+kv('החזרות',String(r.nRet|0))+(r.voids?kv('בוטלו',String(r.voids)):'')+'<p class="note">ספירה עיוורת: סכומי המכירות והמזומן יוצגו בדוח Z, אחרי שתספרו את המגירה.</p>';
  return kv('מכירות ('+r.n+')',F(r.sales))+kv('החזרות ('+r.nRet+')',F(r.rets))+kv('Z – מכירות פחות החזרות',F(r.z),1)+(r.voids?kv('בוטלו',String(r.voids)):'')+
   (pay?'<div class="sec"><h3>לפי אמצעי תשלום</h3></div>'+pay:'')+'<div class="sec"><h3>מזומן</h3></div>'+kv('פתיחה',F(c.open))+kv('מכירות במזומן',F(c.sales))+kv('החזרים במזומן',F(-c.refunds))+
-  kv('הכנסות',F(c.in))+kv('הוצאות',F(-c.out))+kv('הפקדות',F(-c.drop))+kv('אמור להיות במגירה',F(c.expected),1)+(r.counted!=null?kv('נספר',F(r.counted))+kv('הפרש',F(r.diff),1):'')+
+  kv('הכנסות',F(c.in))+kv('הוצאות',F(-c.out))+kv('הפקדות',F(-c.drop))+(bl?'':kv('אמור להיות במגירה',F(c.expected),1))+(r.counted!=null?kv('נספר',F(r.counted))+kv('הפרש',F(r.diff),1):'')+
   (r.bad?`<p class="note">${r.bad} רשומות לא תקינות לא נספרו – פנו למנהל.</p>`:'')}
 V.posShift=()=>{const T='משמרת ומזומן';if(!on()||!seller())return deny(T);
  if(S.clkOpen===undefined){load('sh',stLoad);return loading(T)}
@@ -84,10 +100,15 @@ V.posShift=()=>{const T='משמרת ומזומן';if(!on()||!seller())return den
  else if(!S.shift)h+=`<div class="card"><h3 style="margin-top:0">פתיחת משמרת – ${esc(dev)}</h3><form data-f="pshOpen"><label class="f"><span>מזומן במגירה בפתיחה (₪)</span><input name="a" inputmode="decimal" dir="ltr" value="${S.openDef!=null?(S.openDef/100).toFixed(2):''}" required></label><button class="btn w">פתיחת משמרת ופתיחת המגירה</button></form></div>`;
  else{const st=S.state||{},c=st.cash||{};
   h+=capH(st.cap,st.cashMax);
-  h+=`<div class="card"><h3 style="margin-top:0">משמרת ${esc(S.shift)}</h3>${kv('אמור להיות במגירה',F(c.expected),1)}${kv('פתיחה',F(c.open))}${kv('מכירות במזומן',F(c.sales))}${kv('הוצאות',F(c.out))}${kv('הפקדות',F(c.drop))}</div>
+  /* 8.12.2026: משמרת שנפתחה ביום קודם */
+  const oa=st.openAt||((S.shifts||[]).find(x=>x.id===S.shift)||{}).openAt||0;
+  if(oa&&dayStart(oa)<dayStart(Date.now()))h+=`<div class="card" role="alert" style="border-color:var(--warn)"><p style="margin:0"><b>המשמרת הזו נפתחה ב-${dmy(oa)} ${hm(oa)} – ביום קודם.</b> מומלץ לסגור אותה בדוח Z ולפתוח משמרת חדשה להיום.</p></div>`;
+  const un=unsent();
+  h+=`<div class="card"><h3 style="margin-top:0">משמרת ${esc(S.shift)}</h3>${blind()?'<p class="note" style="margin:0">ספירה עיוורת: סכומי המזומן במגירה יוצגו אחרי הספירה, בדוח Z.</p>':kv('אמור להיות במגירה',F(c.expected),1)+kv('פתיחה',F(c.open))+kv('מכירות במזומן',F(c.sales))+kv('הוצאות',F(c.out))+kv('הפקדות',F(c.drop))}</div>
   <div class="card"><h3 style="margin-top:0">תנועה במגירה</h3><form data-f="pshMv"><label class="f"><span>סוג</span><select name="k"><option value="drop">הפקדה (הוצאת מזומן לכספת / לבנק)</option><option value="out">הוצאה (תשלום מהקופה)</option><option value="in">הכנסת מזומן למגירה</option></select></label>
    <label class="f"><span>סכום (₪)</span><input name="a" inputmode="decimal" dir="ltr" required></label><label class="f"><span>הערה (חובה בהוצאה)</span><input name="note" maxlength="120"></label><button class="btn w">רישום ופתיחת המגירה</button></form></div>
-  <div class="card"><h3 style="margin-top:0">סגירת משמרת</h3><button class="btn g w" data-a="pshX">דוח X (בלי סגירה)</button>${S.rep?'<div style="margin-top:10px">'+repH(S.rep)+'</div>':''}
+  <div class="card"><h3 style="margin-top:0">סגירת משמרת</h3><button class="btn g w" data-a="pshX">דוח X (בלי סגירה)</button>${S.rep?'<div style="margin-top:10px">'+repH(S.rep,blind())+'</div>':''}
+   ${un?`<div role="alert" style="margin-top:10px"><p class="note" style="margin:0 0 6px"><b>${un} פעולות בקופה (מכירות / החזרות) עוד לא נשלחו לשרת.</b> אי אפשר לסגור דוח Z עד שיישלחו – בדקו את החיבור לרשת.</p><button class="btn g w" data-a="pshSync">נסה לשלוח שוב</button></div>`:''}
    <form data-f="pshZ" style="margin-top:10px"><label class="f"><span>כמה מזומן נספר במגירה (₪)</span><input name="a" inputmode="decimal" dir="ltr" required></label><label class="f"><span>הערה</span><input name="note" maxlength="200"></label><button class="btn w">סגירה – דוח Z</button></form></div>`}
  if(lead()&&S.shifts&&S.shifts.length)h+=`<div class="card"><h3 style="margin-top:0">משמרות אחרונות</h3>${S.shifts.map(x=>`<div class="li" style="cursor:default"><div class="m"><b>${esc(x.id)} <span class="tag ${x.st==='open'?'t3':'t1'}">${x.st==='open'?'פתוחה':'נסגרה'}</span></b><small>${dmy(x.openAt)} ${hm(x.openAt)}${x.closeAt?' – '+hm(x.closeAt):''}${x.z?' · '+esc(x.z):''}</small></div>${x.z?`<button class="btn s g" data-a="pshZv" data-id="${esc(x.z)}">דוח Z</button>`:''}</div>`).join('')}</div>`;
  return{t:T,h}};
@@ -95,11 +116,21 @@ ACT.pshRe=()=>{reset();rerender()};
 ACT.pshClk=async el=>{el.disabled=true;try{if(S.clkOpen){const r=await API.clockOut();toast('יציאה נרשמה ('+mins(r.min)+' שעות)')}else{await API.clockIn();toast('כניסה נרשמה')}S.clkOpen=undefined;rerender()}catch(e){err(e)}finally{el.disabled=false}};
 FRM.pshOpen=async f=>{const a=ag(f.elements.a.value);if(a==null)return toast('סכום לא תקין');try{const r=await API.open(a);toast('נפתחה משמרת '+r.shift);S.clkOpen=undefined;rerender()}catch(e){err(e)}};
 FRM.pshMv=async f=>{const a=ag(f.elements.a.value),k=f.elements.k.value,note=f.elements.note.value.trim();if(!a)return toast('סכום לא תקין');if(k==='out'&&!note)return toast('כתבו על מה ההוצאה');
- try{const r=await API.mv(k,a,note);toast('נרשם. במגירה: '+F(r.cash.expected));S.clkOpen=undefined;rerender()}catch(e){err(e)}};
+ try{const r=await API.mv(k,a,note);toast(blind()?'נרשם':'נרשם. במגירה: '+F(r.cash.expected));S.clkOpen=undefined;rerender()}catch(e){err(e)}};
 ACT.pshAck=async el=>{el.disabled=true;try{await API.ack();S.clkOpen=undefined;rerender()}catch(e){err(e)}finally{el.disabled=false}};
 ACT.pshX=async el=>{el.disabled=true;try{S.rep=(await API.x()).rep;rerender()}catch(e){err(e)}finally{el.disabled=false}};
-FRM.pshZ=async f=>{const a=ag(f.elements.a.value);if(a==null)return toast('כתבו כמה מזומן נספר');if(!(await ask('לסגור את המשמרת בדוח Z? אחרי הסגירה אי אפשר להוסיף לה מכירות.')))return;
- try{const r=await API.z(a,f.elements.note.value.trim());await drawer();S.rep=null;showZ(r.rep);S.clkOpen=undefined;rerender()}catch(e){err(e)}};
+ACT.pshSync=async el=>{el.disabled=true;try{const n=await syncTry();toast(n?'עדיין '+n+' פעולות לא נשלחו – בדקו את הרשת ונסו שוב':'הכול נשלח לשרת – אפשר לסגור דוח Z')}finally{el.disabled=false;rerender()}};
+FRM.pshZ=async f=>{const a=ag(f.elements.a.value);let zNote='';if(a==null)return toast('כתבו כמה מזומן נספר');
+ /* 8.12.2026: חסימת Z כשיש בתור מכירות שלא נשלחו – קודם מנסים לשלוח */
+ if(unsent()){const n=await syncTry();if(n){
+  if(!zMgr()){toast(n+' פעולות בקופה עוד לא נשלחו לשרת – אי אפשר לסגור דוח Z. בדקו את הרשת ולחצו "נסה לשלוח שוב", או קראו למנהל');rerender();return}
+  /* מנהל: אישור מפורש עם רשימת הפעולות התקועות – הן לא ייכללו בדוח Z (יישלחו כשיתוקנו) */
+  if(!(await askP('יש '+n+' פעולות שלא נשלחו לשרת ולא ייכללו בדוח Z: '+stuckTxt()+'. לסגור את המשמרת בכל זאת? (אישור מנהל)')))return;
+  /* נרשם גם בשרת: בהערת דוח Z (posZ note, עד 200 תווים) – כמה, סכום, ומי אישר; וביומן במכשיר – עם הרשימה */
+  const so=stuckOf(),by=meName();zNote='נסגר עם '+n+' פעולות שלא נשלחו (מכירות '+so.L.length+', סה"כ '+F(so.tot)+(so.nr?', החזרות '+so.nr:'')+') – אישור מנהל '+by;
+  try{if(window.PosData&&typeof PosData.log==='function')PosData.log('zStuck',{n,tot:so.tot,by,uid:(SY&&SY.uid)||'',items:so.L.slice(0,30).map(x=>({seq:x.seq,gross:x.gross,st:x.st,err:x.err,at:x.at})),rets:so.nr})}catch(e){}}}
+ if(!(await askP('לסגור את המשמרת בדוח Z? אחרי הסגירה אי אפשר להוסיף לה מכירות.')))return;
+ try{const un0=f.elements.note.value.trim(),r=await API.z(a,(zNote?zNote+(un0?' · '+un0:''):un0).slice(0,200));await drawer();S.rep=null;showZ(r.rep);S.clkOpen=undefined;rerender()}catch(e){err(e)}};
 function showZ(r){const d=document.getElementById('dlg');const html=`<h3 style="margin-top:0">דוח Z ${esc(r.id||'')}</h3>${repH(r)}<button class="btn w" data-a="pshDlgX" style="margin-top:10px">סגירה</button>`;
  if(d&&typeof d.showModal==='function'){d.innerHTML=html;d.showModal()}else toast('דוח Z: '+F(r.z))}
 ACT.pshDlgX=()=>{const d=document.getElementById('dlg');if(d&&d.open)d.close()};
@@ -121,7 +152,7 @@ V.posStaff=()=>{const T='עובדים וקוד';if(!on()||!(seller()||mgr()))ret
    ${c.recs.slice(-60).reverse().map(r=>`<div class="li" style="cursor:default"><div class="m"><b>${esc(r.name||nm[r.who]||r.who)}</b><small>${dmy(r.in)} ${hm(r.in)} – ${r.out?hm(r.out):'פתוח'} · ${mins(r.min)}${r.fix&&r.fix.length?' · תוקן':''}</small></div><button class="btn s g" data-a="pshFix" data-id="${esc(r.id)}" data-in="${r.in}" data-out="${r.out||''}">תיקון</button></div>`).join('')}</div>`}
  return{t:T,h}};
 FRM.pshPin=async f=>{const pin=f.elements.pin.value.trim(),old=f.elements.old.value.trim();try{await fnCall('posAuth',Object.assign({op:'set',pin},old?{old}:{}));toast('הקוד נשמר');f.reset();if(mgr()){S.staff=null;rerender()}}catch(e){err(e)}};
-ACT.pshReset=async el=>{if(!(await ask('לאפס את הקוד של '+(el.dataset.n||'העובד')+'?')))return;el.disabled=true;try{await fnCall('posAuth',{op:'reset',uid:el.dataset.uid});toast('הקוד אופס');S.staff=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
+ACT.pshReset=async el=>{if(!(await askP('לאפס את הקוד של '+(el.dataset.n||'העובד')+'?')))return;el.disabled=true;try{await fnCall('posAuth',{op:'reset',uid:el.dataset.uid});toast('הקוד אופס');S.staff=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
 /* תיקון החתמה: שעת יציאה (HH:MM) באותו יום + סיבה */
 ACT.pshFix=async el=>{const t=+el.dataset.in,o=el.dataset.out?+el.dataset.out:null;const s=prompt('שעת יציאה נכונה (למשל 17:30)',o?hm(o):'');if(s==null)return;const m=/^([01]?[0-9]|2[0-3]):([0-5][0-9])$/.exec(s.trim());if(!m)return toast('שעה לא תקינה');
  const d=new Date(t);d.setHours(+m[1],+m[2],0,0);const note=prompt('סיבת התיקון','');if(!note||!note.trim())return toast('חובה לכתוב סיבה');

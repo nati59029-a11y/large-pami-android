@@ -70,7 +70,20 @@ const xfRects=(rects,t)=>t?(rects||[]).map(([x,y,w,h])=>[x*t.s+t.dx,y*t.s+t.dy,w
 // RGBA → שחור-לבן (במקום). שקיפות = רקע לבן; thr – סף בהירות (ברירת מחדל 150)
 function bw1(data,w,h,thr){const t=thr||150;for(let i=0;i<w*h*4;i+=4){const a=data[i+3]/255,l=((data[i]*299+data[i+1]*587+data[i+2]*114)/1000)*a+255*(1-a),v=l>=t?255:0;data[i]=data[i+1]=data[i+2]=v;data[i+3]=255}return data}
 const imgOk=s=>typeof s==='string'&&s.length<=40000&&/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(s);
-const API={P128,code128,barsFor,parsePack,unitPrice,fmtP,expand,toBits,mkPdf,PW,PH,W,H,layBox,xfRects,bw1,imgOk,frY};
+/* ---------- שליחה למחשב המדבקות (7.12.2026): עבודה בתור lblq – השורות כ-JSON ----------
+   {v:1, f:{on,lay,hL,hS} (לוגו וכשרות לפי הבחירה של השולח), L:[{it,tpl,n,T?}]}. התמונות של הלוגו והחותמת לא נשלחות – התחנה משתמשת בהגדרה של העסק (cfg/lbl) */
+const LQMAX=40000,LQROWS=20;
+const lqTplOk=t=>(Number.isInteger(t)&&t>=1&&t<=6)||(typeof t==='string'&&/^c:[A-Za-z0-9_-]{1,40}$/.test(t));
+const lqF=f=>{f=f&&typeof f==='object'?f:{};const o={hL:f.hL?1:0,hS:f.hS?1:0};if(typeof f.on==='boolean')o.on=f.on;if(f.lay==='top'||f.lay==='bot')o.lay=f.lay;return o};
+const lqRow=r=>{if(!r||typeof r!=='object'||!r.it||typeof r.it!=='object'||Array.isArray(r.it))return null;const n=r.n;
+ if(!(Number.isInteger(n)&&n>=1&&n<=999)||!lqTplOk(r.tpl))return null;const T=r.T&&typeof r.T==='object'&&!Array.isArray(r.T)?r.T:null;
+ if(typeof r.tpl==='string'&&!T)return null;const o={it:r.it,tpl:r.tpl,n};if(T)o.T=T;return o};
+// מחזיר מחרוזת, או null כשאין שורות תקינות / ארוך מדי
+function lqPack(L,f){const R=(L||[]).map(lqRow);if(!R.length||R.length>LQROWS||R.some(x=>!x))return null;const s=JSON.stringify({v:1,f:lqF(f),L:R});return s.length<=LQMAX?s:null}
+// מחזיר {f, L} או null (JSON שבור / גרסה לא מוכרת / שורה לא תקינה)
+function lqParse(s){if(typeof s!=='string'||s.length<2||s.length>LQMAX)return null;let o;try{o=JSON.parse(s)}catch(e){return null}
+ if(!o||o.v!==1||!Array.isArray(o.L)||!o.L.length||o.L.length>LQROWS)return null;const L=o.L.map(lqRow);if(L.some(x=>!x))return null;return{f:lqF(o.f),L}}
+const API={P128,code128,barsFor,parsePack,unitPrice,fmtP,expand,toBits,mkPdf,PW,PH,W,H,layBox,xfRects,bw1,imgOk,frY,lqPack,lqParse,LQMAX};
 root.LblPrint=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined')return;
@@ -510,9 +523,98 @@ async function htmlPrint(labels,seq,L,br){const U=await Promise.all(L.map(b=>hiP
  await Promise.all(Array.from(D.images).map(im=>im.complete?0:new Promise(r=>{im.onload=im.onerror=r})));
  f.contentWindow.focus();f.contentWindow.print();
  setTimeout(()=>{if(document.getElementById('lblPf')===f)f.remove();U.forEach(u=>URL.revokeObjectURL(u))},120000)}
-async function lblGo(el,L,g){if(el)el.disabled=true;toast('מכין להדפסה…');API.last=L; // last – השורות שנשלחו אחרונות (לבדיקות)
+/* ---------- הדפסה מכל המכשירים למדפסת המדבקות שבמחשב (7.12.2026, בקשת בעל העסק) ----------
+   המחשב שמסומן בו "המחשב הזה = תחנת הדפסה" (EdbSt – המחשב של הדף האכיל, שמחוברת אליו גם מדפסת המדבקות) מדפיס מדבקות כמו היום (htmlPrint).
+   כל מכשיר אחר (טלפון / מחשב אחר) – תמיד שולח לתחנה: עבודה ב-lblq (st 'new'), התחנה תופסת (taken), מדפיסה ב-htmlPrint
+   (כרום עם --kiosk-printing – ישר למדפסת המדבקות, כמו הדפסה רגילה מהמחשב) ומסמנת done / err. lblst/main – "דופק" התחנה (כל 10 דקות).
+   אין תחנה פעילה (או אין גישה לענן) – חלון בחירה: לשלוח בכל זאת (יודפס כשהמחשב יופעל) או להדפיס מהמכשיר הזה כמו קודם.
+   הלוגו והחותמת – מההגדרה של העסק במחשב, לפי הבחירה של השולח (f). עבודה ישנה מיממה לא מודפסת. */
+const LQDAY=864e5,LQFRESH=25*60000;
+const lqStn=()=>{const E=root.EdbSt,C=typeof shNat==='function'?shNat():null;return!!(E&&E.cfg&&E.cfg().on)&&ok()&&isDesk()&&!(C&&C.Plugins&&C.Plugins.PdfPrint)};
+const lqFld=o=>{const f={};for(const k in o){const v=o[k];f[k]=typeof v==='boolean'?{booleanValue:v}:typeof v==='number'?{integerValue:String(Math.round(v))}:{stringValue:String(v)}}return f};
+const lqId=()=>{const a='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',b=new Uint8Array(20);crypto.getRandomValues(b);return Array.from(b,x=>a[x%62]).join('')};
+const lqSet=(id,o,pre)=>fsx('/lblq/'+id+'?'+umask(Object.keys(o))+'&'+(pre||'currentDocument.exists=true'),{method:'PATCH',body:JSON.stringify({fields:lqFld(o)})});
+// הדפסה אחת בכל פעם במחשב (הדפסה מהמסך והדפסה מהתור משתמשות באותה מסגרת נסתרת)
+let LQL=Promise.resolve();
+const lqLock=f=>{const p=LQL.then(f,f);LQL=p.catch(()=>{});return p};
+const brJob=f=>{const c=bC();if(!bHas(c))return null;const on=typeof f.on==='boolean'?f.on:c.on;if(!on)return null;const lg=f.hL?'':c.logo,st=f.hS?'':c.stamp;return lg||st?{lay:f.lay||c.lay,logo:lg,stamp:st}:null};
+/* --- השולח --- */
+let LQS={t:0,v:null};
+async function lqStnGet(){if(Date.now()-LQS.t<60000)return LQS.v;let v=null;try{const d=await fsx('/lblst/main');v=d&&d.fields?dec(d):null}catch(e){if(!e||e.code!==404)throw e}LQS={t:Date.now(),v};return v}
+const lqLive=v=>!!(v&&v.on===true&&Date.now()-(+v.at||0)<LQFRESH);
+const LQP=[]; // עבודות שנשלחו מהמכשיר הזה ועוד לא הסתיימו: {id, t, n}
+let LQPT=0;
+// הודעה חשובה (כישלון): חלון עד "סגירה" כשאין חלון אחר פתוח; אחרת הודעה קצרה
+const lqWarn=(t,m)=>{if(document.querySelector('#dlg[open]'))return toast(t+(m?': '+m:''));dlg(`<h3>${esc(t)}</h3>${m?`<p>${esc(m)}</p>`:''}<button class="btn w" data-a="closeDlg">סגירה</button>`)};
+let LQPR=0; // סבב מעקב אחד בלבד בכל רגע
+const lqRm=x=>{const i=LQP.findIndex(y=>y.id===x.id);if(i<0)return false;LQP.splice(i,1);return true};
+const lqKick=ms=>{clearTimeout(LQPT);if(!LQPR)LQPT=setTimeout(lqPoll,ms)};
+async function lqPoll(){if(LQPR)return;LQPR=1;clearTimeout(LQPT);
+ try{for(const x of LQP.slice()){let j=null;try{const d=await fsx('/lblq/'+x.id);j=d&&d.fields?dec(d):null}catch(e){if(e&&e.code===404){lqRm(x);continue}}
+  if(j&&j.st==='done'){if(lqRm(x))toast('המדבקות הודפסו במחשב'+(x.n>1?' ('+x.n+')':''))}
+  else if(j&&j.st==='err'){if(lqRm(x))lqWarn('ההדפסה במחשב נכשלה',j.msg||'')}
+  else if(Date.now()-x.t>(x.q?LQDAY:15*60000)){if(lqRm(x)&&!x.q)lqWarn('לא התקבל אישור מהמחשב','בדקו במחשב אם המדבקות יצאו. אם לא – שלחו שוב.')}}}
+ finally{LQPR=0;if(LQP.length)LQPT=setTimeout(lqPoll,document.hidden?15000:4000)}}
+async function lqSend(L,tot,q){const d=lqPack(L,{on:bOn(),lay:bLay(),hL:S.hL,hS:S.hS});if(!d){toast('המדבקות גדולות מדי לשליחה למחשב');return false}
+ const id=lqId(),nm=String(L[0]&&L[0].it&&L[0].it.name||'מדבקות').slice(0,40);
+ try{await fsx('/lblq?documentId='+id,{method:'POST',body:JSON.stringify({fields:lqFld({by:SY.uid,at:Date.now(),st:'new',n:Math.max(1,Math.min(5000,tot)),d,nm})})})}
+ catch(e){toast(e&&e.offline?'אין חיבור לאינטרנט – לא נשלח':'השליחה למחשב נכשלה'+(e&&e.code===403?' (אין הרשאה)':''));return false}
+ LQP.push({id,t:Date.now(),n:tot,q:q?1:0});lqKick(3000);
+ toast(q?'נשמר בתור – יודפס כשמחשב המדבקות יופעל':'נשלח למחשב המדבקות'+(tot>1?' ('+tot+' מדבקות)':''));return true}
+// חלון הבחירה כשאין תחנה פעילה. מחזיר Promise<boolean> (true – נשלח / הודפס)
+let LQW=null;
+const lqAsk=(L,tot,g,why)=>new Promise(res=>{if(LQW){const o=LQW;LQW=null;o.res(false)}LQW={L,tot,g,res};
+ dlg(`<h3>מחשב המדבקות לא פעיל כרגע</h3><p class="note">${esc(why)}</p><div style="display:flex;flex-direction:column;gap:8px"><button class="btn w" data-a="lblQHow" data-v="q">לשלוח בכל זאת – יודפס כשהמחשב יופעל</button><button class="btn g w" data-a="lblQHow" data-v="here">${typeof shNat==='function'&&shNat()?'הדפסה מהטלפון':'הדפסה מהמכשיר הזה'}</button><button class="btn g w" data-a="lblQHow" data-v="x">ביטול</button></div>`);
+ // סגירה בלי בחירה – false. אירוע close של חלון קודם (למשל "להדפיס N מדבקות?") מגיע אחרי שהחלון הזה נפתח – מתעלמים כל עוד החלון פתוח
+ const D=document.getElementById('dlg');if(D&&D.addEventListener){const h=()=>{if(D.open&&LQW&&LQW.res===res)return;D.removeEventListener('close',h);if(LQW&&LQW.res===res){LQW=null;res(false)}};D.addEventListener('close',h)}});
+ACT.lblQHow=async el=>{const w=LQW;LQW=null;closeDlg();if(!w)return;const v=el&&el.dataset.v;
+ if(v==='q')return w.res(await lqSend(w.L,w.tot,true));if(v==='here')return w.res(await lblHere(null,w.L,w.g));w.res(false)};
+// אין תחנה בעסק (לא הוגדרה / כובתה במחשב) או שאין גישה לענן – הדפסה במכשיר כמו קודם. חלון בחירה – רק כשהתחנה דולקת אבל לא דיווחה לאחרונה
+let LQB=0; // לחיצה כפולה – לא שולחים פעמיים
+async function lqGo(el,L,g){if(LQB)return false;LQB=1;if(el)el.disabled=true;const tot=expand(L).length;let v=null,bad=0;
+ try{try{v=await lqStnGet()}catch(e){bad=1}
+  if(lqLive(v))return await lqSend(L,tot,false)}
+ finally{LQB=0;if(el)el.disabled=false}
+ if(bad||!v||v.on!==true)return lblHere(el,L,g);
+ return lqAsk(L,tot,g,'התחנה במחשב לא דיווחה לאחרונה. בדקו שהמחשב של הדף האכיל דולק ושהאפליקציה פתוחה בו.')}
+/* --- התחנה (המחשב של הדף האכיל) --- */
+const LT={t:0,busy:0,hb:0,hbOn:null,cl:0,skip:{}}; // skip – עבודות שלא הצלחנו לסמן (לא נבחרות שוב בכל סבב)
+async function lqBeat(on){if(LT.hbOn===on&&Date.now()-LT.hb<10*60000)return;
+ try{await fsx('/lblst/main',{method:'PATCH',body:JSON.stringify({fields:lqFld({by:SY.uid,at:Date.now(),on})})});LT.hb=Date.now();LT.hbOn=on;LQS={t:0,v:null}}catch(e){}}
+const lqQ=(f,op,v)=>fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'lblq'}],where:{fieldFilter:{field:{fieldPath:f},op,value:v}},limit:20}})}).then(r=>(r||[]).filter(x=>x&&x.document));
+// ניקוי: עבודות שנשלחו לפני יותר מיממה – ממתינה מסומנת "פג תוקף", אחרת נמחקת (פעם בשעה)
+async function lqClean(){const L=await lqQ('at','LESS_THAN',{integerValue:String(Date.now()-LQDAY-60000)});
+ for(const x of L){const j=dec(x.document);try{if(j.st==='new'){if(+j.at<Date.now()-LQDAY-15*60000)await lqSet(j.id,{st:'err',msg:'פג תוקף – לא הודפס תוך יממה'})}else await fsx('/lblq/'+j.id,{method:'DELETE'})}catch(e){}}}
+async function lqOne(x){const j=dec(x.document),id=j.id;
+ // פג תוקף: יממה ועוד 15 דקות (שעון המחשב יכול להקדים את שעון השרת). הסימון נכשל – לא נבחרת שוב עד רענון
+ if(!(+j.at>Date.now()-LQDAY-15*60000)){try{await lqSet(id,{st:'err',msg:'פג תוקף – לא הודפס תוך יממה'})}catch(e){LT.skip[id]=1}return}
+ // תפיסה אטומית: רק אם המסמך לא השתנה מאז הקריאה (ובחוקים: רק מ-'new')
+ try{await lqSet(id,{st:'taken',tk:SY.uid},'currentDocument.updateTime='+encodeURIComponent(x.document.updateTime))}catch(e){return}
+ let st='done',msg='הודפס במחשב';
+ try{const P=lqParse(j.d);if(!P)throw new Error('נתוני המדבקות פגומים');
+  const L=P.L.map(r=>{if(r.T){const T=rowT(r.T);return T?{it:r.it,tpl:r.tpl,n:r.n,T}:null}return typeof r.tpl==='number'?{it:r.it,tpl:r.tpl,n:r.n}:null});
+  if(L.some(r=>!r))throw new Error('תבנית מדבקה לא תקינה');
+  if(!S.c0)await loadCfg();const br=brJob(P.f);
+  await lqLock(async()=>{const r=await build(L,br,true);await htmlPrint(r.labels,r.seq,L,br)});
+  toast('הודפסו מדבקות שנשלחו מטלפון'+(+j.n>1?' ('+(+j.n)+')':''))}
+ catch(e){st='err';msg=String(e&&e.message||e).slice(0,200)}
+ try{await lqSet(id,{st,msg})}catch(e){}}
+async function lqTick(){let wait=15000;
+ try{if(!SY||!SY.uid){wait=30000;return}const on=lqStn();
+  if(!on){if(LT.hbOn===true&&ok())await lqBeat(false);wait=30000;return}
+  if(navigator.onLine===false||LT.busy)return;
+  await lqBeat(true);
+  if(Date.now()-LT.cl>3600e3){LT.cl=Date.now();try{await lqClean()}catch(e){}}
+  const L=(await lqQ('st','EQUAL',{stringValue:'new'})).filter(x=>!LT.skip[idOf(x.document)]).sort((a,b)=>(+fvj(a.document.fields.at)||0)-(+fvj(b.document.fields.at)||0));
+  if(!L.length)return;LT.busy=1;try{await lqOne(L[0])}finally{LT.busy=0}wait=1500}
+ catch(e){wait=60000}
+ finally{clearTimeout(LT.t);LT.t=setTimeout(lqTick,wait)}}
+setTimeout(lqTick,10000);
+// הדפסה במכשיר הזה – כמו קודם (במחשב: htmlPrint; בטלפון / דפדפן נייד: PDF)
+async function lblGo(el,L,g){if(!lqStn())return lqGo(el,L,g);return lblHere(el,L,g)}
+async function lblHere(el,L,g){if(el)el.disabled=true;toast('מכין להדפסה…');API.last=L; // last – השורות שנשלחו אחרונות (לבדיקות)
  try{const C=typeof shNat==='function'?shNat():null;
-  if(!(C&&C.Plugins&&C.Plugins.PdfPrint)&&isDesk()){const br=bOpt(),r=await build(L,br,true);await htmlPrint(r.labels,r.seq,L,br)}
+  if(!(C&&C.Plugins&&C.Plugins.PdfPrint)&&isDesk()){const br=bOpt();await lqLock(async()=>{const r=await build(L,br,true);await htmlPrint(r.labels,r.seq,L,br)})}
   else await pOut(await build(L),C);
   toast('נשלח להדפסה'+(g&&g.tot?' ('+g.tot+' מדבקות)':''));return true}
  catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e));return false}finally{if(el)el.disabled=false}}

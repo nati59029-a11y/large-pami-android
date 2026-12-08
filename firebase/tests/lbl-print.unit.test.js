@@ -214,4 +214,18 @@ describe('lbl-print – הדפסת מדבקות', () => {
     assert.deepEqual([...LP.frY([100, 100], [40, 40], 0, 200, 1, 7)], [74, 126]); // ערך לא תקין – באמצע
     assert.deepEqual(LP.frY([100, 100], [200, 200], 0, 200, 1, 'b'), [50, 150]); // לא נכנס – חוזר לפריסה המלאה
   });
+  it('שליחה למחשב המדבקות (7.12.2026): lqPack / lqParse – הלוך ושוב, ושורות לא תקינות נדחות', () => {
+    const it0 = { name: 'במבה', price: '4.9', code: '7290000068183' };
+    const s = LP.lqPack([{ it: it0, tpl: 1, n: 3 }, { it: it0, tpl: 'c:abc', n: 1, T: { w: 50, h: 30 } }], { on: true, lay: 'bot', hL: 1, x: 9 });
+    const P = LP.lqParse(s);
+    assert.deepEqual(P.f, { hL: 1, hS: 0, on: true, lay: 'bot' });
+    assert.equal(P.L.length, 2); assert.equal(P.L[0].n, 3); assert.deepEqual(P.L[1].T, { w: 50, h: 30 });
+    assert.equal(LP.lqPack([], {}), null);
+    for (const r of [{ it: it0, tpl: 1, n: 0 }, { it: it0, tpl: 1, n: 1000 }, { it: it0, tpl: 7, n: 1 }, { it: it0, tpl: 'c:abc', n: 1 }, { tpl: 1, n: 1 }, { it: [], tpl: 1, n: 1 }])
+      assert.equal(LP.lqPack([r], {}), null, JSON.stringify(r));
+    assert.equal(LP.lqPack(Array(21).fill({ it: it0, tpl: 1, n: 1 }), {}), null, 'יותר מ-20 שורות');
+    assert.equal(LP.lqPack([{ it: { name: 'x'.repeat(LP.LQMAX) }, tpl: 1, n: 1 }], {}), null, 'ארוך מדי');
+    for (const b of ['', 'x', '{"v":2,"L":[{}]}', '{"v":1,"L":[]}', '{"v":1,"L":[{"it":{},"tpl":1,"n":1.5}]}', null, 5])
+      assert.equal(LP.lqParse(b), null, String(b));
+  });
 });
