@@ -48,6 +48,11 @@ function start(o) {
       }
       // 0.1.31: מבצעים לכספית – S.pq = [מבצעים מוכנים], S.pqMan = [טיפול ידני]; S.pm = { id: 'p'|'d'|'x'|'m' } (כמו cxPromo); S.markFail = 'd' → הסימון נכשל פעם אחת
       //   S.pr = { id: run } – הריצה שרשמה p (d / x רק מאותה ריצה, rc – רק על p); ids – רק מה שאושר; p שנשאר → cl (לא נספר ב-max) + man 'stale'
+      // 0.1.32: S.pauto = { on, en, off, onAt } (כמו cxcfg/main – ברירת מחדל פועל); auto:true כשכבוי → כלום; report promo alarm → off (כמו pqAutoStop)
+      const pauto = () => (S.pauto = S.pauto || { on: true, en: true, off: null, onAt: null });
+      if (op === 'promoQ' && b.auto === true && !pauto().on) return send(200, { ok: true, list: [], cl: [], man: [], ed: 0, off: 0, busy: 0, tot: 0, auto: false, pauto: pauto() });
+      if (op === 'promoMark' && b.auto === true && !pauto().on) return send(409, { ok: false, reason: 'promo-auto-off' });
+      if (op === 'report' && b.kind === 'promo' && b.st === 'alarm' && !pauto().off) S.pauto = Object.assign({}, pauto(), { on: false, off: { at: Date.now(), c: b.c, run: b.run } });
       if (op === 'promoQ') {
         const list = [], cl = [], man = (S.pqMan || []).slice(), max = b.max, ids = Array.isArray(b.ids) ? b.ids : null; let ed = 0, more = 0;
         for (const x of S.pq || []) {
@@ -59,7 +64,9 @@ function start(o) {
           if (list.length >= max) { more++; continue; }
           list.push(x);
         }
-        return send(200, { ok: true, list, cl, man, ed, off: 0, busy: 0, more, tot: (S.pq || []).length });
+        const out = { ok: true, list, cl, man, ed, off: 0, busy: 0, more, tot: (S.pq || []).length, auto: pauto().on, pauto: pauto() };
+        if (S.offAfterQ && b.auto === true) { S.offAfterQ = false; S.pauto = { on: false, en: false, off: null, onAt: null }; } // 0.1.32: כיבוי באמצע ריצה
+        return send(200, out);
       }
       if (op === 'promoMark') {
         S.pm = S.pm || {}; S.pr = S.pr || {}; const cur = S.pm[b.id];

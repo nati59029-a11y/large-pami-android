@@ -101,12 +101,13 @@ test('0.1.31 שם שכבר קיים בכספית → לא נוצר (exists); פ�
   assert.ok(!BAD.test(L.hits), L.hits);
 });
 
-test('0.1.31 עד 3 בריצה: 5 ממתינים → 3 נשמרים; השאר בריצה הבאה', async () => {
+test('0.1.32 בלי מגבלת מספר בלחיצה: 5 ממתינים → כל ה-5 נשמרים (היה עד 3); promoQ max = כל התור', async () => {
   await ls();
   const st = await push([P1, P2, P4, P5, Object.assign({}, P1, { id: 'pF', n: 'עוד קולה' })]);
   assert.equal(st.st, 'ok', JSON.stringify(st));
-  assert.equal(st.recs.length, 3); assert.equal(st.more, 2);
-  assert.equal((await lsGet()).rows.length, 8);
+  assert.equal(st.recs.length, 5); assert.equal(st.more, 0); assert.ok(!st.left);
+  assert.equal(srv.ops('promoQ').at(-1).max, 300);
+  assert.equal((await lsGet()).rows.length, 10);
 });
 
 test('0.1.31 אי-התאמה לפני השמירה ("כל פריט בנפרד" מסומן) → לא נשמר, בלי סימון בשרת, יציאה בלי שמירה', async () => {
@@ -272,4 +273,140 @@ test('תיקון 6 בחלון: האישור מעביר את רשימת המבצ�
   assert.deepEqual(s1.recs.map((r) => r.id), ['pA'], JSON.stringify(s1));
   assert.deepEqual((await lsGet()).saved.map((x) => x.name), [P1.n]);
   await pop.close();
+});
+
+// ---------- 0.1.32: העברה אוטומטית בריצה של כל 30 דקות (promoTick) ----------
+const DY = require('../src/lib/days.js');
+const W0 = (() => { for (let i = 1; i < 15; i++) { const day = DY.addDays(DY.dayStr(Date.now(), 'Asia/Jerusalem'), i); if (!DY.restDay(day) && !DY.restDay(DY.addDays(day, 1))) return DY.zonedToUtc(day, '08:00', 'Asia/Jerusalem'); } return null; })();
+let slotN = 0;
+const nextW = () => W0 + (slotN++) * 30 * 60e3; // חצי שעה חדשה בכל קריאה (08:00…22:30)
+const tickA = (now, budgetMs) => sw.evaluate((o) => self.__cxTest.promoTick(o), { now, budgetMs: budgetMs == null ? 30 * 60e3 : budgetMs });
+async function auto(pq, o) {
+  Object.assign(srv, { pq, pm: (o && o.pm) || {}, markFail: null, pqMan: (o && o.man) || [] });
+  if (!(o && o.keepAuto)) srv.pauto = { on: true, en: true, off: null, onAt: null };
+  posts.length = 0;
+  const r = await tickA(nextW(), o && o.budgetMs);
+  const s0 = await store();
+  return { r, st: s0.promoSt, as: s0.promoAutoSt, halt: s0.promoHalt };
+}
+const P6 = Object.assign({}, P2, { id: 'pG', n: 'שוקו 3 ב-10', items: ['101'] });
+
+test('0.1.32 אוטומטי: בחצי שעה – כל המבצעים (5, בלי מגבלה), בלי ids, p עם auto, report auto; אותה חצי שעה / לפני 07:00 / שבת → לא רץ', async () => {
+  await ls();
+  await sw.evaluate(() => chrome.storage.local.remove(['promoHalt', 'promoAutoSt']));
+  const nq = srv.ops('promoQ').length;
+  const a = await auto([P1, P2, P4, P5, P6]);
+  assert.equal(a.st.st, 'ok', JSON.stringify(a.st));
+  assert.equal(a.st.auto, true); assert.equal(a.st.recs.length, 5); assert.ok(a.st.recs.every((r) => r.st === 'ok'), JSON.stringify(a.st.recs));
+  const q = srv.ops('promoQ').slice(nq);
+  assert.deepEqual(q.map((c) => [c.auto, c.max, c.ids]), [[true, 300, undefined]], 'שאלה אחת, כל התור, בלי ids');
+  assert.ok(srv.ops('promoMark').filter((c) => c.st === 'p').slice(-5).every((c) => c.auto === true && /^a/.test(c.run)));
+  assert.ok(srv.ops('promoMark').filter((c) => c.st === 'd').slice(-5).every((c) => c.auto === undefined));
+  const rp = srv.ops('report').at(-1);
+  assert.deepEqual([rp.kind, rp.st, rp.auto, rp.n.ok, rp.n.left], ['promo', 'ok', true, 5, 0]);
+  assert.equal(posts.length, 5);
+  assert.deepEqual(srv.pm, { pA: 'd', pB: 'd', pD: 'd', pE: 'd', pG: 'd' });
+  // אותה חצי שעה – לא שוב
+  const n0 = srv.calls.length;
+  assert.equal(await tickA(W0 + (slotN - 1) * 30 * 60e3 + 10 * 60e3), null);
+  assert.equal(await tickA(W0 - 70 * 60e3), null, '06:50');
+  const sat = (() => { for (let i = 1; i < 15; i++) { const day = DY.addDays(DY.dayStr(Date.now(), 'Asia/Jerusalem'), i); if (new Date(day + 'T12:00:00Z').getUTCDay() === 6) return DY.zonedToUtc(day, '12:00', 'Asia/Jerusalem'); } return null; })();
+  assert.equal(await tickA(sat), null, 'שבת');
+  assert.equal(srv.calls.length, n0, 'בלי שום פנייה לשרת');
+  // בלי מבצעים – שאלה אחת לשרת, בלי לפתוח את כספית ובלי report
+  const nr = srv.ops('report').length;
+  const b = await auto([P1], { pm: { pA: 'd' } });
+  assert.equal(b.st.st, 'none'); assert.deepEqual(posts, []); assert.equal(srv.ops('report').length, nr);
+});
+
+test('0.1.32 אוטומטי: תקציב הזמן – לא מתחילים מבצע שלא נכנס (left), בלי כתיבה בכספית; בחצי השעה הבאה – השאר', async () => {
+  await ls();
+  const a = await auto([P1, P2, P4], { budgetMs: 0 });
+  assert.equal(a.st.st, 'ok', JSON.stringify(a.st)); assert.equal(a.st.left, 3); assert.equal(a.st.recs.length, 0);
+  assert.deepEqual(posts, []); assert.deepEqual(srv.pm, {});
+  assert.equal(srv.ops('report').at(-1).n.left, 3);
+  assert.equal(a.as.left, 3);
+  const b = await auto([P1, P2, P4]);
+  assert.deepEqual(b.st.recs.map((r) => r.id + ':' + r.st), ['pA:ok', 'pB:ok', 'pD:ok']); assert.ok(!b.st.left);
+});
+
+test('0.1.32 אוטומטי: כישלון שאינו אזעקה (קוד כפול → item, אי-התאמה) – המבצע נשאר לטיפול ידני, ממשיכים לבא; ההעברה האוטומטית לא נעצרת', async () => {
+  await ls();
+  const a = await auto([P3, P5]);
+  assert.equal(a.st.st, 'ok', JSON.stringify(a.st));
+  assert.deepEqual(a.st.recs.map((r) => r.id + ':' + r.st), ['pC:item', 'pE:ok']);
+  assert.equal(a.halt, undefined); assert.equal(srv.pauto.on, true);
+  assert.equal(srv.ops('report').at(-1).n.man, 1);
+});
+
+test('0.1.32 אוטומטי: מבצע ישן (man old) לעולם לא מועבר – לא נפתח טופס, אין כתיבה', async () => {
+  await ls();
+  const a = await auto([], { man: [{ id: 'o1', n: 'ישן', why: 'old', r: 'מבצע ישן – להוסיף בכספית ידנית אם צריך' }] });
+  assert.equal(a.st.st, 'none'); assert.deepEqual(posts, []);
+  assert.ok(!srv.ops('promoMark').some((c) => c.id === 'o1'));
+});
+
+test('0.1.32 אזעקה באוטומטי → עצירה (promoHalt + שרת off + report alarm auto); בחצי השעה הבאה – לא מעביר; הפעלה מחדש של מנהל → מעביר', async () => {
+  await ls({ agWFail: 'dblSave' });
+  const a = await auto([P1, P2]);
+  assert.equal(a.st.st, 'alarm', JSON.stringify(a.st));
+  assert.equal(a.st.recs.length, 1, 'המבצע הבא לא מטופל');
+  assert.ok(a.halt && a.halt.sent, JSON.stringify(a.halt));
+  const rp = srv.ops('report').at(-1); assert.deepEqual([rp.st, rp.auto], ['alarm', true]);
+  assert.equal(srv.pauto.on, false); assert.ok(srv.pauto.off);
+  // ריצה הבאה: עצירה מקומית + שרת כבוי – בלי כתיבה, בלי סימון
+  await ls();
+  const marks0 = srv.ops('promoMark').length;
+  const b = await auto([P2], { keepAuto: true });
+  assert.deepEqual(b.r, { st: 'halt' }); assert.deepEqual(posts, []); assert.equal(srv.ops('promoMark').length, marks0);
+  // גם בלי העצירה המקומית (מחשב אחר / נמחקה) – השרת לא מחזיר כלום כשכבוי
+  await sw.evaluate(() => chrome.storage.local.remove('promoHalt'));
+  const c = await auto([P2], { keepAuto: true });
+  assert.equal(c.st.st, 'off'); assert.deepEqual(posts, []); assert.equal(srv.ops('promoMark').length, marks0);
+  // הפעלה מחדש באפליקציה (מנהל) אחרי האזעקה → העצירה המקומית מתבטלת, ומעבירים
+  await sw.evaluate((h) => chrome.storage.local.set({ promoHalt: h }), a.halt);
+  srv.pauto = { on: true, en: true, off: null, onAt: Date.now() + 1 };
+  const d = await auto([P2], { keepAuto: true });
+  assert.equal(d.st.st, 'ok', JSON.stringify(d.st)); assert.deepEqual(d.st.recs.map((r) => r.id + ':' + r.st), ['pB:ok']);
+  assert.equal(d.halt, undefined);
+});
+
+test('0.1.32 אזעקה שהדיווח שלה לא הגיע לשרת → העצירה המקומית נשארת, והדיווח נשלח שוב בריצה הבאה (השרת נכבה)', async () => {
+  await ls();
+  await sw.evaluate(() => chrome.storage.local.set({ promoHalt: { at: Date.now(), run: 'atest12345', c: 'promo-push-alarm' } }));
+  srv.pauto = { on: true, en: true, off: null, onAt: null };
+  const nr = srv.ops('report').length;
+  const a = await auto([P1], { keepAuto: true });
+  assert.deepEqual(a.r, { st: 'halt' }); assert.deepEqual(posts, []);
+  const rp = srv.ops('report').slice(nr);
+  assert.deepEqual(rp.map((c) => [c.kind, c.st, c.run, c.auto]), [['promo', 'alarm', 'atest12345', true]]);
+  assert.equal(srv.pauto.on, false); assert.equal(a.halt.sent, true);
+  await sw.evaluate(() => chrome.storage.local.remove('promoHalt'));
+});
+
+test('0.1.32 אזעקה בלחיצה הידנית מכבה גם את האוטומטי; מנהל כיבה (en:false) → off, בלי כספית ובלי report', async () => {
+  await ls({ agWFail: 'typePost' });
+  srv.pauto = { on: true, en: true, off: null, onAt: null };
+  const st = await push([P1]);
+  assert.equal(st.st, 'alarm'); assert.equal(srv.pauto.on, false);
+  assert.ok((await store()).promoHalt);
+  await sw.evaluate(() => chrome.storage.local.remove('promoHalt'));
+  await ls();
+  const nr = srv.ops('report').length;
+  srv.pauto = { on: false, en: false, off: null, onAt: null };
+  const a = await auto([P1], { keepAuto: true });
+  assert.equal(a.st.st, 'off'); assert.deepEqual(posts, []); assert.equal(srv.ops('report').length, nr);
+  srv.pauto = { on: true, en: true, off: null, onAt: null };
+});
+
+test('0.1.32 ההעברה האוטומטית כובתה באמצע (השרת מסרב ל-p) → עוצרים בשקט, בלי לשמור, בלי אזעקה', async () => {
+  await ls();
+  srv.offAfterQ = true; // השרת מחזיר את התור, ומיד אחר כך מנהל מכבה – promoMark p עם auto נדחה (promo-auto-off)
+  try {
+    const a = await auto([P1, P2]);
+    assert.equal(a.st.st, 'fail', JSON.stringify(a.st)); assert.equal(a.st.code, 'promo-auto-off');
+    assert.deepEqual(a.st.recs.map((r) => r.st), ['claimed'], 'המבצע הבא לא מטופל');
+    assert.deepEqual(posts, []); assert.deepEqual(srv.pm, {});
+    assert.equal(a.halt, undefined, 'לא אזעקה');
+  } finally { srv.offAfterQ = false; srv.pauto = { on: true, en: true, off: null, onAt: null }; }
 });

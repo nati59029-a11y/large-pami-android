@@ -32,8 +32,9 @@ async function scenario(browser, www, sa, shots) {
     let R = { ok: true };
     if (n === 'cxCfg') R = { cfg: { skip: ['1000'], last: { run: 'r', at: 1 } }, items: 10, br: '_', sa };
     if (n === 'cxBotTok' && d.op === 'upd') { if (st.oldSrv) return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'פעולה לא מוכרת', details: { reason: 'bad-op' } } }) }); st.ureq = { id: 'qupd0001', at: Date.now(), took: null, res: null }; R = { ok: true, req: { id: 'qupd0001', at: st.ureq.at } }; }
-    if (n === 'cxBotTok' && d.op === 'info') R = { now: Date.now(), reqMs: 600000, ureq: st.ureq || null, updVer: '0.1.10', tp: st.tp || null, tf: st.tf || null, dev: st.dev, sd: st.dev ? '2026-11-16' : null, lr: st.dev ? { id: 'r2', at: T0, st: 'fail', code: 'selector-miss', msg: 'עדכון מחירים: התור ריק אחרי בחירת הקובץ', step: 'queue', manual: false } : null, newMax: 1, limits: { price: 500, newMax: 50 }, first: false, sa, li: st.dev ? { kind: 'price', at: T0, id: 25521, status: 'בוצע', errors: 0, loaded: 1 } : null, runs: st.dev ? RUNS : [], disc: sa ? [{ id: 'd1', at: T0, size: 2048 }] : undefined };
+    if (n === 'cxBotTok' && d.op === 'info') R = { pauto: st.pauto || null, pa: st.pa || null, now: Date.now(), reqMs: 600000, ureq: st.ureq || null, updVer: '0.1.10', tp: st.tp || null, tf: st.tf || null, dev: st.dev, sd: st.dev ? '2026-11-16' : null, lr: st.dev ? { id: 'r2', at: T0, st: 'fail', code: 'selector-miss', msg: 'עדכון מחירים: התור ריק אחרי בחירת הקובץ', step: 'queue', manual: false } : null, newMax: 1, limits: { price: 500, newMax: 50 }, first: false, sa, li: st.dev ? { kind: 'price', at: T0, id: 25521, status: 'בוצע', errors: 0, loaded: 1 } : null, runs: st.dev ? RUNS : [], disc: sa ? [{ id: 'd1', at: T0, size: 2048 }] : undefined };
     if (n === 'cxBotTok' && d.op === 'new') { st.dev = { id: 'ab12cd34', at: T0, last: T0 + 60e3, ver: '0.1.0', ua: '', upd: { at: T0, ok: false, ver: '0.1.0', err: 'bad-hash', fails: 2, rx: T0 } }; R = { token: 'biz-o.' + 'A'.repeat(43), id: 'ab12cd34' }; }
+    if (n === 'cxBotTok' && d.op === 'promoAuto') { st.pauto = { on: d.on, en: d.on, off: null, onAt: Date.now() }; R = { ok: true, pauto: st.pauto }; } // 0.1.32
     if (n === 'cxBotTok' && d.op === 'revoke') { st.dev = null; R = { ok: true }; }
     if (n === 'cxBotDisc') R = { id: 'd1', at: T0, size: 30, data: JSON.stringify({ pages: [{ p: '#/catalogs' }] }) };
     if (n === 'getCosts') R = { cost: {} };
@@ -125,6 +126,24 @@ async function scenario(browser, www, sa, shots) {
     check(P + '7 דוח היכרות: צפייה + הורדה', /#\/catalogs/.test(v.text) && /הורדה \(JSON\)/.test(v.text) && calls.some((c) => c.n === 'cxBotDisc' && c.d.id === 'd1'));
     await page.evaluate(() => closeDlg()); await H.settle(page, 300);
   }
+  // 0.1.32: העברה אוטומטית של מבצעים – נעצרה באזעקה: סיבה + "הפעלה מחדש" עם אישור; התוצאה האחרונה; מתג (כיבוי עם אישור)
+  st.pauto = { on: false, en: true, off: { at: T0, c: 'promo-push-alarm', run: 'a1234567' }, onAt: null };
+  st.pa = { at: T0, st: 'alarm', run: 'a1234567', n: { ok: 3, rec: 1, man: 2, stk: 1, err: 0, left: 4 }, c: 'promo-push-alarm' };
+  await page.evaluate(() => { cxBotReset(); rerender(); }); await H.settle(page, 700);
+  v = await q(); await shot((sa ? 'sa-' : '') + 'bot-7-pauto-off');
+  check(P + '10 מבצעים אוטומטי: נעצרה באזעקה – סיבה, "הפעלה מחדש", התוצאה האחרונה (הועברו 4 · ידני 2 · תקועים 1 · נשארו 4); RTL, מגע ≥44', /העברה אוטומטית של מבצעים לכספית: נעצרה/.test(v.text) && /נעצרה באזעקה/.test(v.text) && /מבצע כפול/.test(v.text) && /הפעלה מחדש/.test(v.text) && /הועברו 4 · לטיפול ידני 2 · תקועים 1/.test(v.text) && /נשארו לריצה הבאה 4/.test(v.text) && fine(v), { small: v.small, t: v.text.slice(Math.max(0, v.text.indexOf('העברה אוטומטית')), v.text.indexOf('העברה אוטומטית') + 500) });
+  const nPa = calls.filter((c) => c.n === 'cxBotTok' && c.d.op === 'promoAuto').length;
+  await page.click('[data-a=cxBotPAutoOn]'); await H.settle(page, 300);
+  const askTxt = await page.evaluate(() => (document.querySelector('#dlg[open]') || {}).innerText || '');
+  check(P + '10ב "הפעלה מחדש" – קודם חלון אישור, בלי פנייה לשרת', /להפעיל מחדש/.test(askTxt) && calls.filter((c) => c.n === 'cxBotTok' && c.d.op === 'promoAuto').length === nPa, askTxt.slice(0, 200));
+  await page.click('#dlg [data-a=yes]'); await H.settle(page, 600);
+  v = await q();
+  check(P + '10ג אישור → cxBotTok { op:promoAuto, on:true }; המתג "פועלת", בלי הודעת העצירה', calls.some((c) => c.n === 'cxBotTok' && c.d.op === 'promoAuto' && c.d.on === true) && /העברה אוטומטית של מבצעים לכספית: פועלת/.test(v.text) && !/נעצרה באזעקה/.test(v.text), v.text.slice(0, 300));
+  await page.click('[data-a=cxBotPAuto]'); await H.settle(page, 300);
+  await page.click('#dlg [data-a=yes]'); await H.settle(page, 600);
+  v = await q();
+  check(P + '10ד מתג → כיבוי (עם אישור) → cxBotTok { op:promoAuto, on:false }; "כבויה"', calls.some((c) => c.n === 'cxBotTok' && c.d.op === 'promoAuto' && c.d.on === false) && /העברה אוטומטית של מבצעים לכספית: כבויה/.test(v.text) && fine(v), v.small);
+  st.pauto = null; st.pa = null;
   await page.click('[data-a=cxBotRev]'); await H.settle(page, 300);
   await page.click('#dlg [data-a=yes]'); await H.settle(page, 600);
   v = await q();
