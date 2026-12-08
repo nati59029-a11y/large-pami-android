@@ -2981,6 +2981,39 @@ service cloud.firestore {
       match /posdev/{id} {
         allow read: if posAny() || posMgrRd();
       }
+      // תחנת הדפסת קבלות (7.12.2026): posprnq/{id} – תור קבלות מקופה בלי מדפסת (מדפסת 'remote') למכשיר אחר עם מדפסת; posprns/main – "דופק" התחנה.
+      //   יצירה – מי שמוכר (posAny): by = המשתמש, st 'new', rc = הקבלה כ-JSON (עד 300KB), w = 384 / 576. new → taken (התחנה, tk = המשתמש)
+      //   → done / err (רק התחנה שתפסה, code). new → err 'canceled' – רק השולח. מחיקה – אחרי done / err, או עבודה ישנה מיממה. אין שדה מגירה.
+      function prnqNew(id, d) {
+        return id.matches('^[A-Za-z0-9_-]{8,40}$')
+          && d.keys().hasOnly(['st', 'rc', 'by', 'at', 'from', 'w']) && d.keys().hasAll(['st', 'rc', 'by', 'at', 'w'])
+          && d.st == 'new' && d.by == request.auth.uid && d.rc is string && d.rc.size() >= 2 && d.rc.size() <= 307200
+          && d.at is int && math.abs(d.at - request.time.toMillis()) < 3600000
+          && (!('from' in d) || (d.from is string && d.from.size() <= 40)) && d.w is int && d.w in [384, 576];
+      }
+      function prnqUpd(o, d) {
+        return d.keys().hasOnly(['st', 'rc', 'by', 'at', 'from', 'w', 'tk', 'code', 'ts']) && (!('ts' in d) || (d.ts is int && d.ts > 0)) && (
+          (o.st == 'new' && d.st == 'taken' && d.diff(o).affectedKeys().hasOnly(['st', 'tk', 'ts']) && d.get('tk', '') == request.auth.uid)
+          || (o.st == 'taken' && o.get('tk', '') == request.auth.uid && d.diff(o).affectedKeys().hasOnly(['st', 'code', 'ts'])
+            && ((d.st == 'done' && !('code' in d)) || (d.st == 'err' && d.get('code', '') in ['PAPER_OUT', 'OFFLINE', 'ERROR', 'expired'])))
+          || (o.st == 'new' && d.st == 'err' && o.by == request.auth.uid && d.get('code', '') == 'canceled' && d.diff(o).affectedKeys().hasOnly(['st', 'code', 'ts'])));
+      }
+      function prnsOk(d) {
+        return d.keys().hasOnly(['by', 'at', 'on', 'name']) && d.keys().hasAll(['by', 'at', 'on'])
+          && d.by == request.auth.uid && d.at is int && d.at > 0 && d.on is bool
+          && (!('name' in d) || (d.name is string && d.name.size() <= 60));
+      }
+      match /posprnq/{id} {
+        allow read: if posAny();
+        allow create: if posAny() && prnqNew(id, request.resource.data);
+        allow update: if posAny() && prnqUpd(resource.data, request.resource.data);
+        allow delete: if posAny() && (resource.data.st in ['done', 'err'] || resource.data.at < request.time.toMillis() - 86400000);
+      }
+      match /posprns/{id} {
+        allow read: if posAny() && id == 'main';
+        allow create, update: if posAny() && id == 'main' && prnsOk(request.resource.data);
+        allow delete: if feat('pos') && bMgr() && id == 'main';
+      }
       // poscfg/main – ההגדרות (קופה ומסך הניהול). poscfg/ctr (מונה קודי הקופות) – אף אחד מהאפליקציה
       match /poscfg/{d} {
         allow get: if d == 'main' && (posAny() || (feat('pos') && bMgr()) || bSuper());

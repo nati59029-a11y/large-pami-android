@@ -199,7 +199,11 @@ function create(deps) {
     saveSale: async (sale) => {
       if (!sale || !Array.isArray(sale.lines) || !sale.lines.length) throw new Error('אין שורות במכירה');
       await syncSeq();
-      const at = now(), d = dev(), led = ledger(), reqId = rid(rand), who = deps.cashier();
+      // reqId מהמסך (נוצר פעם אחת לכל מכירה ששולמה): שמירה חוזרת אחרי שגיאה – אותו reqId, ולכן אותה מכירה (התור והשרת מזהים אותו). אין / לא תקין – חדש
+      const okReq = typeof sale.reqId === 'string' && /^[A-Za-z0-9_-]{6,64}$/.test(sale.reqId) && !/(^|-)T[0-9]/.test(sale.reqId);
+      const at = now(), d = dev(), led = ledger(), reqId = okReq ? sale.reqId : rid(rand), who = deps.cashier();
+      const old = okReq ? led.sales.find((x) => x.reqId === reqId) : null;
+      if (old) return { id: old.id, no: old.no, at: old.at, reqId, sync: old.practice ? 'T' : q().mark(reqId), dup: true };
       let no, id, practice = false;
       if (!d) { practice = true; led.tseq += 1; no = led.tseq; id = 'T' + pad(no); } else {
         const payload = {

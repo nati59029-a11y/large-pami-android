@@ -38,8 +38,10 @@ const PayCalc=(function(){
   if(rem>free)return R('limit','חריגה ממסגרת ההקפה (פנוי '+free+')');return{ok:true,debt:(debt||0)+rem}}
  /* סגירה: מחזיר את מה שנשמר במכירה */
  function close(gross,pays,debt){if(!isClosed(gross,pays,debt))return R('open','נותרה יתרה לתשלום');const chg=change(gross,pays,debt);return{ok:true,chg,paid:sum(pays)-chg,debt:debt||0}}
- /* חיוב כפול באשראי ידני (א7): אותו מספר אישור, או אותו סכום, בקופה הזו בחלון הזמן */
- function dupCard(hist,p,winMin,now){const from=(now||Date.now())-(winMin||10)*60000;return(hist||[]).some(h=>h.at>=from&&(h.appr===p.appr||h.amt===p.amt))}
+ /* חיוב כפול באשראי ידני (א7): בקופה הזו בחלון הזמן – אותו מספר אישור, או אותו סכום עם אותן 4 ספרות אחרונות (רק כששתיהן ידועות).
+    אותו סכום לבד (כרטיס אחר) – לא אזהרה */
+ function dupCard(hist,p,winMin,now){const from=(now||Date.now())-(winMin||10)*60000,has=v=>v!=null&&String(v)!=='';
+  return(hist||[]).some(h=>h.at>=from&&((has(h.appr)&&has(p.appr)&&String(h.appr)===String(p.appr))||(h.amt===p.amt&&has(h.last4)&&has(p.last4)&&String(h.last4)===String(p.last4))))}
  /* תקרת מזומן: המזומן נטו (אחרי עודף) במכירה */
  const cashNet=(gross,pays,debt)=>cashSum(pays)-change(gross,pays,debt);
  return{sum,cashSum,remaining,change,isClosed,add,toDebt,close,dupCard,cashNet};
@@ -103,7 +105,7 @@ function open(ctx){const{E,fmt,cfg,M_NAME,parseAmt}=U();return new Promise(res=>
   const p={m:'card',amt:r.amt,last4:r.last4,appr:r.appr,ref:r.appr,src:'term',cardTx:r.id,tx:r.tx||'reg'};if(r.n>1)p.inst=r.n;if(r.brand)p.brand=r.brand;
   const a=PayCalc.add(gross,S.pays,S.debt,p,opt());
   if(!a.ok){S.term=null;await termVoid(p);S.err=a.err;draw();return} /* לא אמור לקרות (הסכום נבדק לפני החיוב) */
-  S.term=null;cardHist.push({at:Date.now(),appr:p.appr,amt:p.amt});root.PosData.log('cardTerm',{amt:p.amt,id:r.id});
+  S.term=null;cardHist.push({at:Date.now(),appr:p.appr,amt:p.amt,last4:p.last4});root.PosData.log('cardTerm',{amt:p.amt,id:r.id});
   S.pays=a.pays;S.err='';S.m='';U().say('אשראי במסוף אושר '+fmt(p.amt)+'. נותר '+fmt(PayCalc.remaining(gross,S.pays,S.debt)));
   if(PayCalc.isClosed(gross,S.pays,S.debt)){const c=PayCalc.close(gross,S.pays,S.debt);done({pays:S.pays,chg:c.chg,debt:c.debt});return}draw()}
  function termEnd(msg){S.term=null;S.err=msg;draw();U().toast(msg,'bad')}
@@ -149,14 +151,14 @@ function open(ctx){const{E,fmt,cfg,M_NAME,parseAmt}=U();return new Promise(res=>
   if(['transfer','bit','paybox','extGift'].includes(m))p.ref=val('payRef');
   let bal;if(m==='gift'||m==='voucher'){p.code=val('payCode');if(p.code){const b=await root.PosData.giftBalance(m,p.code);if(!b.ok){S.err='הכרטיס לא נמצא';draw();return}bal=b.bal}}
   const r=PayCalc.add(gross,S.pays,S.debt,p,Object.assign(opt(),{bal}));if(!r.ok){S.err=r.err;draw();U().toast(r.err,'bad');return}
-  if(m==='card'&&PayCalc.dupCard(cardHist,p,cfg('dupWinMin'))){root.PosData.log('dupWarn',{appr:p.appr,amt:p.amt});if(!(await U().confirmBox('אותו מספר אישור או אותו סכום נרשמו בקופה הזו בדקות האחרונות. לרשום בכל זאת?','רשום בכל זאת')))return}
+  if(m==='card'&&PayCalc.dupCard(cardHist,p,cfg('dupWinMin'))){root.PosData.log('dupWarn',{appr:p.appr,amt:p.amt});if(!(await U().confirmBox('אותו מספר אישור, או אותו סכום עם אותן 4 ספרות אחרונות, נרשמו בקופה הזו בדקות האחרונות. לרשום בכל זאת?','רשום בכל זאת')))return}
   /* תקרת מזומן (ת3) */
   if(m==='cash'){const net=PayCalc.cashNet(gross,r.pays,S.debt),max=cfg('cashMax'),mode=cfg('cashMaxMode');
    if(max&&net>max){if(mode==='block'){S.err='תשלום במזומן מעל התקרה המותרת';draw();return}
     if(mode==='warn'&&!(await U().confirmBox('תשלום במזומן מעל '+fmt(max)+'. לאשר?','אישור')))return;
     if(mode==='lead'&&!(await U().approve({role:ctx.role,need:'lead',text:'מזומן מעל התקרה'})).ok)return;
     if(mode==='note')U().toast('שימו לב: מזומן מעל '+fmt(max));root.PosData.log('cashMax',{amt:net,mode})}}
-  if(m==='card')cardHist.push({at:Date.now(),appr:p.appr,amt:p.amt});
+  if(m==='card')cardHist.push({at:Date.now(),appr:p.appr,amt:p.amt,last4:p.last4});
   S.pays=r.pays;S.err='';S.m='';U().say('נרשם '+M_NAME[m]+' '+fmt(p.amt)+'. נותר '+fmt(PayCalc.remaining(gross,S.pays,S.debt)));
   if(PayCalc.isClosed(gross,S.pays,S.debt)){const c=PayCalc.close(gross,S.pays,S.debt);done({pays:S.pays,chg:c.chg,debt:c.debt});return}draw()}
  w.addEventListener('click',async ev=>{const b=ev.target.closest('[data-pa]');if(!b||!w.contains(b)||b.disabled)return;const a=b.dataset.pa;

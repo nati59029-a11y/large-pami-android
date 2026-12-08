@@ -118,9 +118,13 @@ PD.saveSale=async sale=>{
  s.lines=s.lines.map(l=>Object.assign(l,{price:l.unit,total:l.fin!=null?l.fin:l.tot,barcode:l.barcode||''}));
  const r=await saveSale0(s);
  const c=sale.cust&&CU&&CU.find(x=>x.id===sale.cust);
- /* מספר המסמך הרשמי (posSale → docs) לקבלה: עם רשת – מחכים לתשובה עד 6 שניות; אחרת הקבלה יוצאת "ממתין למסמך" והמסמך מגיע ברקע */
- let docs=[];if(r.sync!=='T'&&root.navigator.onLine!==false){try{await Promise.race([PD.flush(),new Promise(z=>setTimeout(z,6000))]);const x=await getSale0(r.no);if(x&&Array.isArray(x.docs))docs=x.docs}catch(e){}}
+ /* מספר המסמך הרשמי (posSale → docs): לא מחכים כאן – הקופאי משוחרר מיד. מה שכבר ידוע במכשיר – מוחזר; את ההמתנה (עד 6 שניות, עם רשת)
+    מסך המכירה מריץ ברקע לפני הדפסת הקבלה (PD.waitDocs). בלי רשת – הקבלה יוצאת "ממתין למסמך" והמסמך מגיע ברקע, כמו קודם */
+ let docs=[];if(r.sync!=='T'){try{const x=await getSale0(r.no);if(x&&Array.isArray(x.docs))docs=x.docs}catch(e){}}
  return{id:r.id,no:r.no,at:r.at,reqId:r.reqId,sync:r.sync,doc:c&&c.biz?'inv+rc':'ir',docs,docPend:!docs.length}};
+/* המתנה למספר המסמך הרשמי לפני הדפסת הקבלה – אותו כלל כמו קודם: עם רשת עד ms (6 שניות); בלי רשת / תרגול – מיד. → docs (ריק = "ממתין למסמך") */
+PD.waitDocs=async(d,ms)=>{if(!d||!d.no)return[];if(Array.isArray(d.docs)&&d.docs.length)return d.docs;if(d.sync==='T'||root.navigator.onLine===false)return[];
+ try{await Promise.race([PD.flush(),new Promise(z=>setTimeout(z,ms||6000))]);const x=await getSale0(d.no);if(x&&Array.isArray(x.docs))return x.docs}catch(e){}return[]};
 /* מכירה שמורה → צורת ש1 (כמות וסכום שהוחזרו לכל שורה) */
 const retMap=()=>jget(K('ret'))||{};
 const getSale0=PD.getSale;
