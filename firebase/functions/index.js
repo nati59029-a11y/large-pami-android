@@ -313,6 +313,8 @@ Object.assign(exports, require('./ord-web'));
 Object.assign(exports, require('./web-price'));
 // סנכרון קטלוג האתר (8.12.2026, יישור האתר – שלב א5): siteCfgGet, setSiteCfg, siteCatSyncNow (מנהל) + siteCatSync (כל 30 דק') – מסד האפליקציה → site:/b/{bizId}/products.app – site-cat.js
 Object.assign(exports, require('./site-cat'));
+// גשר הזמנות אתר → תור ההזמנות (8.12.2026, יישור האתר – שלב א6): siteOrderToApp – טריגר על site:/b/{bizId}/orders (received) → ord src 'site' דרך createCore – site-ord.js
+Object.assign(exports, require('./site-ord'));
 // הזמנות מהמזכירה ועדכוני לקוח (7.12.2026, חלקים ב–ג): ordLineOk – ord-notify.js
 Object.assign(exports, require('./ord-notify'));
 // הצעת מחיר ללקוח (24.11.2026): qtSave, qtSet (ובהמשך כל פונקציה שנוספת ל-FNS ב-quotes.js – מיוצאת אוטומטית). quotes.js. לא מפורסם עד מיזוג ואישור

@@ -759,7 +759,8 @@ async function prepCell(tx, db, w, input, cust, old) {
 
 // שורות מהלקוח: { pid?, n?, qty, price, from?, c?, lb? }. c/lb – רק בשורה ידנית (00:18): עלות וסניף השורה (ברירת מחדל = סניף ההזמנה), לא משנה מלאי.
 // השם של שורת מוצר נלקח מהמוצר; המחיר – מה שנשלח (העובד רשאי לשנות, תשובה 4).
-function rawItems(items) {
+// neg (8.12.2026, א6) – רק updateOrder של הזמנה מהאתר (src 'site'): שורה ידנית במחיר שלילי (הנחה/קופון/זיכוי מהאתר) מותרת. אחרת – כמו קודם
+function rawItems(items, neg) {
   if (!Array.isArray(items) || !items.length || items.length > MAX_ITEMS) throw bad('bad-items', `פריטים: 1 עד ${MAX_ITEMS}`);
   return items.map((it) => {
     if (!it || typeof it !== 'object' || Array.isArray(it)) throw bad('bad-items', 'פריט לא תקין');
@@ -768,7 +769,8 @@ function rawItems(items) {
     if (it.pid != null && it.pid !== '') o.pid = idOf(it.pid, 'מוצר');
     else o.n = txt(it.n, 80, 'bad-items', 'שם הפריט', true);
     // מחיר: מה שהעובד שלח (רשאי לשנות, תשובה 4). בשורת מוצר בלי מחיר – השרת לוקח את מחיר הסניף (bp[br] ?? price)
-    if (it.price != null || !o.pid) o.price = money(it.price, 'מחיר');
+    if (neg === true && !o.pid && typeof it.price === 'number' && Number.isFinite(it.price) && it.price < 0 && it.price >= -1000000) o.price = Math.round(it.price * 100) / 100;
+    else if (it.price != null || !o.pid) o.price = money(it.price, 'מחיר');
     if (it.from != null && it.from !== '') {
       if (typeof it.from !== 'string' || !BR_RE.test(it.from)) throw bad('bad-from', 'סניף מקור לא תקין');
       o.from = it.from;
@@ -942,8 +944,9 @@ function crLess(d, items) {
   }
   return out;
 }
-// התפוגה הצפויה (לתצוגה ולפונקציה המתוזמנת): upd + 7 ימים
-const rsvDue = (d) => (typeof (d && d.upd) === 'number' ? d.upd : 0) + RSV_DAYS * 864e5;
+// התפוגה הצפויה (לתצוגה ולפונקציה המתוזמנת): upd + 7 ימים.
+// 8.12.2026 (א6, החלטה 4): הזמנה מהאתר – rsv.due (סוף יום האספקה/האיסוף באתר + יום) כשהוא מאוחר יותר. הזמנה בלי rsv.due – כמו קודם
+const rsvDue = (d) => { const u = (typeof (d && d.upd) === 'number' ? d.upd : 0) + RSV_DAYS * 864e5; const x = d && d.rsv && d.rsv.due; return typeof x === 'number' && Number.isFinite(x) && x > u ? x : u; };
 
 async function loadProds(tx, db, pids) {
   const ids = [...new Set(pids)];
@@ -1014,6 +1017,34 @@ function cartons(items, prods, ws, oldItems, cell, oldCell) {
 function ordAccess(w, d) {
   if (!d) throw new HttpsError('not-found', 'ההזמנה לא נמצאה', { reason: 'no-ord' });
   if (d.br && d.br !== NB && !canBr(w, d.br)) throw deny('foreign-br', 'אין לך הרשאה להזמנה של סניף אחר');
+}
+
+// =====================================================================================
+// 8.12.2026 (יישור האתר – שלב א6, חוזה א0 סעיף 4): הזמנה מאתר החנות – ord.src 'site' (נוצרת רק בשרת, site-ord.js).
+//   התשלום, החשבונית והמיילים – באתר (החלטה 5). לכן כאן: אין "שולם" / ביטול "שולם" / קישור תשלום / מסגרת / חשבונית, המחירים קבועים כפי ששולמו,
+//   ומותר רק להוריד מוצר או להקטין כמות (חוסר בליקוט). שורות ההתאמה מהאתר (adj: 'disc' הנחה/קופון, 'ship' משלוח, 'cred' זיכוי, 'fix' עיגול) נעולות.
+//   ביטול – מנהל בלבד (החיבור לביטול/החזר באתר – שלב א7). הכנסה: נרשמת באתר (site_income_daily) – כאן אין ordpay ואין ardoc, ולכן אין הכנסה כפולה.
+//   מעברי סטטוס: new→work, work→new/out/done, out→done (בלי wait_pay/paid – התשלום כבר באתר).
+// =====================================================================================
+const SITE_SRC = 'site';
+const isSite = (d) => !!(d && d.src === SITE_SRC);
+const SITE_NEXT = { new: ['work'], work: ['new', 'out', 'done'], out: ['done'] };
+const SITE_MSG = 'הזמנה מהאתר – התשלום והחשבונית נעשים באתר. אין רישום תשלום או חשבונית באפליקציה';
+const siteNo = (d, msg) => { if (isSite(d)) throw pre('site-locked', msg || SITE_MSG); };
+// עריכת פריטים בהזמנה מהאתר: כל שורה שנשלחה חייבת להתאים לשורה קיימת (אותו מוצר / אותו תיאור, אותו מחיר), בכמות שלא גדולה מהקיימת.
+// שורות ההתאמה (adj) – בדיוק כמו שהן (תיאור, מחיר, כמות), ואף אחת לא יורדת. מחזיר את הפריטים החדשים (העתק של השורה הקיימת עם הכמות החדשה).
+function siteLines(raw, old) {
+  const left = old.map((x) => (x ? Object.assign({}, x) : null));
+  const L = 'הזמנה מהאתר – המחירים נקבעו באתר. אפשר רק להוריד מוצר או להקטין כמות';
+  const items = raw.map((r) => {
+    const i = left.findIndex((x) => x && (r.pid ? x.pid === r.pid : (!x.pid && x.n === r.n)) && (r.price == null || AC.ag(r.price) === AC.ag(x.price)) && (x.adj ? r.qty === x.qty : r.qty <= x.qty));
+    if (i < 0) throw pre('site-locked', L);
+    const x = left[i];
+    left[i] = null;
+    return Object.assign({}, x, { qty: r.qty });
+  });
+  if (left.some((x) => x && x.adj)) throw pre('site-locked', 'הזמנה מהאתר – שורות ההנחה, המשלוח והזיכוי מהאתר לא יורדות');
+  return items;
 }
 
 // =====================================================================================
@@ -1190,6 +1221,9 @@ async function createOrder(request) {
 //   createOrder והמזכירה לא שולחים אותו (כבוי). רק הערך הבוליאני true מפעיל.
 // p.qt (24.11.2026, רשות) – רק qtConvert שולח: מזהה ההצעה נשמר בהזמנה החדשה (ord.qt), כדי שההמרה תוודא שההזמנה o{cvReq} באמת נוצרה ממנה.
 //   לא מקלט (createOrder לא מקבל qt – onlyKeys), ולא נכתב בהזמנה קיימת (dup).
+// p.fixed (8.12.2026, א6, רשות) – רק site-ord.js שולח true: המחירים כפי ששולמו באתר – בלי מבצעים, בלי מחיר ברירת מחדל ובלי בדיקת מינימום (priceRun),
+//   ובלי חסימת מוצר כבוי (הלקוח כבר שילם). כל שורה חייבת מחיר (גם שלילי – שורת התאמה). התיאור (n) ו-adj של השורה נשמרים כפי שנשלחו.
+//   p.site – ord.site = { id, no, total, ship?, d? }; p.rsvDue – ord.rsv.due (תפוגת השמירה לפי תאריך ההזמנה באתר, rsvDue). createOrder והשאר לא שולחים – בלי שינוי.
 async function createCore(db, w, p) {
   const { reqId, br, cust, raw, note, custId, input, disc } = p;
   const ref = db.doc('ord/o' + reqId);
@@ -1211,13 +1245,15 @@ async function createCore(db, w, p) {
     const src = c.exists && c.get('src') && typeof c.get('src') === 'object' ? c.get('src')[br] : null;
     const pd = plain(prods);
     const { items } = resolveItems(w, br, raw, pd, src);
+    const fixed = p.fixed === true;
+    if (fixed) items.forEach((it, i) => { if (raw[i].n) it.n = raw[i].n; if (raw[i].adj) it.adj = raw[i].adj; });
     freeCheck(raw, pc.vm === 'ex' ? fh : null, null);
-    const ppre = !pc.biz && !cell ? promoPre(items, raw, pc, pd, br, await promosOf(db), Date.now(), null) : null; // 5.12.2026: מבצעים – לקוח פרטי
-    const pnotes = priceRun(w, items, ppre ? ppre.raw2 : raw, pc, pd, br, costs, null, p.floorOk === true);
+    const ppre = !fixed && !pc.biz && !cell ? promoPre(items, raw, pc, pd, br, await promosOf(db), Date.now(), null) : null; // 5.12.2026: מבצעים – לקוח פרטי
+    const pnotes = fixed ? [] : priceRun(w, items, ppre ? ppre.raw2 : raw, pc, pd, br, costs, null, p.floorOk === true);
     if (ppre) promoPost(items, ppre, null);
     snapCosts(items, costs);
     cartons(items, pd, await isWs(tx, db, custId), null, cell);
-    for (const it of items) if (it.pid && prods.get(it.pid).get('on') === false) throw pre('prod-off', `המוצר "${it.n}" לא זמין`);
+    if (!fixed) for (const it of items) if (it.pid && prods.get(it.pid).get('on') === false) throw pre('prod-off', `המוצר "${it.n}" לא זמין`);
     const ct = cell ? cellTotal(items, cell, plans) : { total: totalOf(items), calc: null };
     const total = ct.total;
     if (ct.calc) cell.calc = ct.calc;
@@ -1231,6 +1267,8 @@ async function createCore(db, w, p) {
     if (p.sec) doc.sec = p.sec;
     if (Array.isArray(p.chk)) { const ck = [...new Set(p.chk.filter((x) => typeof x === 'string' && ID_RE.test(x) && items.some((it) => it.pid === x)))].slice(0, MAX_ITEMS); if (ck.length) doc.chk = ck; } // 7.12.2026 (חלק ב): מוצרים "לבדיקה" (המזכירה)
     if (p.web && typeof p.web === 'object') doc.web = p.web; // 7.12.2026: הזמנה מדף הקישור (ord-web.js) – { ship, cid? }. לא מקלט של createOrder
+    if (p.site && typeof p.site === 'object') doc.site = p.site; // 8.12.2026 (א6): הזמנה מהאתר (site-ord.js). לא מקלט של createOrder
+    if (isNum(p.rsvDue)) doc.rsv.due = p.rsvDue;
     if (typeof p.qt === 'string' && p.qt) doc.qt = p.qt;
     if (note) doc.note = note;
     if (custId) doc.custId = custId;
@@ -1251,12 +1289,14 @@ async function updateOrder(request) {
   const id = idOf(input.id, 'הזמנה');
   if (input.ver !== undefined && (typeof input.ver !== 'number' || !Number.isFinite(input.ver))) throw bad('bad-field', 'ver לא תקין');
   const disc = discIn(input.disc);
-  const raw = input.items === undefined ? null : rawItems(input.items);
+  const db = T.tdb();
+  const ref = db.doc('ord/' + id);
+  // 8.12.2026 (א6): שורה במחיר שלילי – רק בהזמנה מהאתר (שורות ההנחה/הזיכוי שלה). נבדק שוב בטרנזקציה. בלי מחיר שלילי – כמו קודם
+  const neg = Array.isArray(input.items) && input.items.some((it) => it && typeof it === 'object' && typeof it.price === 'number' && it.price < 0) && isSite((await ref.get()).data());
+  const raw = input.items === undefined ? null : rawItems(input.items, neg);
   const cust = input.cust === undefined ? null : cleanCust(input.cust);
   const note = input.note === undefined ? null : txt(input.note, 300, 'bad-note', 'הערה');
   if (input.cell !== undefined) needCell(w);
-  const db = T.tdb();
-  const ref = db.doc('ord/' + id);
   const fh = await freeHits(db, w, raw, '', ref);
   let out = null;
   await db.runTransaction(async (tx) => {
@@ -1268,6 +1308,9 @@ async function updateOrder(request) {
     if (d.inv) throw pre('locked', 'להזמנה יש חשבונית – אי אפשר לשנות אותה. תיקון – בזיכוי'); // שלב 4
     if (d.dv && Array.isArray(d.dv.dl)) throw pre('locked', 'חלק מההזמנה כבר סופק – אי אפשר לשנות פריטים. תיקון – בזיכוי'); // 3.12.2026 (משלוחים, dlv.js)
     if (input.ver !== undefined && d.upd !== input.ver) throw pre('stale', 'ההזמנה השתנתה בינתיים. טענו אותה מחדש ונסו שוב');
+    const site = isSite(d); // 8.12.2026 (א6): הזמנה מהאתר – מחירים קבועים, רק הורדה/הקטנה (siteLines), בלי הנחה כללית
+    if (!site && raw && raw.some((x) => x.price < 0)) throw bad('bad-price', 'מחיר: מספר בין 0 ל-1,000,000');
+    if (site && disc !== undefined && disc !== (d.disc || 0)) throw pre('site-locked', 'הזמנה מהאתר – המחירים וההנחות נקבעו באתר');
     // 14.11.2026: מחיר ברירת מחדל ומינימום – כמו ביצירה. הזמנה עם vm שומרת את אופן המחירים ואחוז המע"מ שלה; הזמנה ישנה בלי vm – בלי שדות חדשים
     const prc = await priceCtx(tx, db, typeof d.custId === 'string' && ID_RE.test(d.custId) ? d.custId : '', raw ? raw.filter((x) => x.pid).map((x) => x.pid) : [], c);
     if (d.vm === 'ex' || d.vm === 'inc') prc.vm = d.vm;
@@ -1291,8 +1334,11 @@ async function updateOrder(request) {
       const pd = plain(prods);
       // 2.12.2026: הזמנה ששומרת מלאי – הבחירה "לפי המלאי" לא סופרת את השמירה של ההזמנה עצמה (היא משתחררת בעריכה)
       if (rsvOn(d)) for (const x of rsvMoves(d.br, oldItems.filter((y) => y && y.pid && pd.has(y.pid)), -1)) { const o = pd.get(x.pid); pd.set(x.pid, Object.assign({}, o, { r: Object.assign({}, o.r || {}, { [x.br]: r3(rOf(o, x.br) + x.rd) }) })); }
+      let items;
+      if (site) items = siteLines(raw, oldItems);
+      else {
       const costs = await loadCosts(tx, db, raw.filter((x) => x.pid).map((x) => x.pid));
-      const { items } = resolveItems(w, d.br, raw, pd, src);
+      ({ items } = resolveItems(w, d.br, raw, pd, src));
       freeCheck(raw, prc.vm === 'ex' ? fh : null, oldItems);
       // 5.12.2026: מבצעים – לקוח פרטי, לפי תאריך ההזמנה; שורה שלא השתנתה ושכבר הופעל בה מבצע – נשארת כמו שהיא
       const pkeep = new Map();
@@ -1303,6 +1349,7 @@ async function updateOrder(request) {
       if (ppre) promoPost(items, ppre, pkeep);
       snapCosts(items, costs, oldItems);
       cartons(items, pd, await isWs(tx, db, d.custId), oldItems, cell !== undefined ? cell : d.cell, d.cell);
+      }
       if (!isRv(d)) { // הזמנה ישנה – כמו קודם: המלאי הפיזי לפי ההפרש
         const mv = invert(moves(d.br, oldItems.filter((x) => !x.pid || prods.has(x.pid))), 'edit').concat(moves(d.br, items).map((x) => Object.assign(x, { why: x.why === 'order' ? 'order' : x.why })));
         applyMoves(tx, db, w, prods, mv, { ord: id, no: d.no }, warn);
@@ -1408,7 +1455,7 @@ async function setOrderStatus(request) {
       if (bt && !(w.role === 'manager' && input.force === true)) throw pre('use-fin', 'ללקוח עסקי מסיימים ב"טופל" – תצוגה מקדימה של החשבונית ואישור');
       if (bt) finF = 'מנהל עקף "טופל": ' + cur + '→' + st; // נרשם ב-forced(), אחרי כל הקריאות
     }
-    if (st === 'out' && SHIP_FROM.includes(cur) && !shp) {
+    if (st === 'out' && SHIP_FROM.includes(cur) && !shp && !isSite(d0)) {
       const cid = s.get('custId');
       const cs = typeof cid === 'string' && ID_RE.test(cid) ? await tx.get(db.doc('cust/' + cid)) : null;
       if (cs && cs.exists && AC.termsOfCust(cs.data()).b !== 'imm') {
@@ -1422,7 +1469,8 @@ async function setOrderStatus(request) {
         return;
       }
     }
-    if (!(NEXT[cur] || []).includes(st)) throw pre('bad-status', 'אי אפשר לעבור מהסטטוס הנוכחי לסטטוס הזה');
+    if (isSite(d0) && !(SITE_NEXT[cur] || []).includes(st)) throw pre(cur === 'cancel' || cur === 'done' ? 'bad-status' : 'site-locked', 'הזמנה מהאתר: התשלום נעשה באתר. אפשר רק "בטיפול", "יצא" ו"הושלם"'); // 8.12.2026 (א6)
+    if (!isSite(d0) && !(NEXT[cur] || []).includes(st)) throw pre('bad-status', 'אי אפשר לעבור מהסטטוס הנוכחי לסטטוס הזה');
     // 30.11.2026 (ord-fin.js): "ממתין למשלוח" של לקוח עסקי (pkf) – "הגיע" רק מנהל (כאן) או שליח עם המתג dlv (orderArrived)
     if (s.get('pkf') && st === 'done' && w.role !== 'manager') throw deny('dlv-only', 'רק השליח או מנהל מסמנים "הגיע"');
     if (shp && st === 'work') throw pre('locked', 'ההזמנה נשלחה – אי אפשר להחזיר אותה לטיפול');
@@ -1488,6 +1536,7 @@ async function markOrderPaid(request) {
   await db.runTransaction(async (tx) => {
     const [s, pp] = await tx.getAll(ref, db.doc('private/pay'));
     ordAccess(w, s.exists ? s.data() : null);
+    siteNo(s.data()); // 8.12.2026 (א6): הזמנה מהאתר שולמה באתר – אין "שולם" (ולכן אין ordpay ואין חשבונית מס קבלה – בלי הכנסה כפולה)
     const cur = s.get('status');
     if (cur === 'paid' || cur === 'out' || cur === 'done') { res = { ok: true, dup: true }; return; }
     // 1.12.2026 (החלטה 4 של בעל העסק, ord-fin.js): לקוח עסקי, הזמנה עם vm, מסמכים פעילים ובלי חשבונית – התשלום נרשם מכרטיס הלקוח (קבלה), לא כאן.
@@ -1599,6 +1648,7 @@ async function unpayOrder(request) {
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     ordAccess(w, s.exists ? s.data() : null);
+    siteNo(s.data()); // 8.12.2026 (א6)
     // משוב סבב 2: הזמנה שנשלחה (shp) ושולמה עוברת ישר ל-done – גם בה מנהל יכול לבטל "שולם" (חוזרת ל"ממתין לתשלום", ה-shp נשאר)
     if (s.get('status') !== 'paid' && !(s.get('status') === 'done' && s.get('shp') && s.get('paid'))) throw pre('bad-status', 'אפשר לבטל "שולם" רק בהזמנה במצב שולם');
     // שלב 4: התשלום נרשם בקבלה / בחשבונית מס קבלה – ביטול רק דרך המסמכים (ביטול קבלה / זיכוי), לא כאן
@@ -1629,6 +1679,7 @@ async function cancelOrder(request) {
     const d = s.data();
     if (d.status === 'cancel') { res = { ok: true, dup: true }; return; }
     if (d.status === 'done') throw pre('bad-status', 'הזמנה שהושלמה לא מבוטלת');
+    if (isSite(d) && w.role !== 'manager') throw deny('manager-only', 'הזמנה מהאתר – רק מנהל יכול לבטל אותה'); // 8.12.2026 (א6, החלטה 6). ההחזר באתר – שלב א7
     // החלטה 21 (משוב סבב 2): הזמנה עם חשבונית (inv, שלב 4) – לאף אחד, רק זיכוי. הזמנה שנשלחה (shp) – מנהל בלבד, והמלאי חוזר רק עם restock:true.
     // הזמנה שלא נשלחה – כמו קודם (restock לא משנה כלום, המלאי חוזר תמיד)
     if (d.inv) throw pre('locked', 'להזמנה יש חשבונית – אי אפשר לבטל אותה. תיקון – בזיכוי');
@@ -1690,6 +1741,7 @@ async function getPayLink(request) {
   const db = T.tdb();
   const [s, p, c] = await Promise.all([db.doc('ord/' + id).get(), db.doc('private/pay').get(), input.auto === true ? db.doc(PAY_CRED).get() : null]);
   ordAccess(w, s.exists ? s.data() : null);
+  siteNo(s.data()); // 8.12.2026 (א6): התשלום באתר
   if (!PAYABLE.includes(s.get('status'))) throw pre('bad-status', 'ההזמנה כבר שולמה או בוטלה');
   const link = p.exists && p.get('mode') === 'link' && typeof p.get('link') === 'string' ? p.get('link') : '';
   if (!link) throw pre('no-pay-link', 'לעסק לא הוגדר קישור תשלום. תשלום בטלפון.');
@@ -2497,6 +2549,6 @@ const SEC = ['getPayLink', 'setBusinessPayLink']; // 2026-11-12: פרטי הכנ
 const AIF = ['ordParse']; // 14.11.2026: זיהוי חכם של רשימת הזמנה – אותו מפתח Gemini של המזכירה (sec-ai.js)
 const ARF = ['setOrderStatus', 'markOrderPaid']; // 15.11.2026 (שלב 4): מפיקות חשבונית/קבלה ושולחות ללקוח (PDF + ווטסאפ/מייל)
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall(BIG.includes(k) ? { timeoutSeconds: 540, memory: '512MiB' } : SEC.includes(k) ? { secrets: [CARD_ENC_KEY] } : AIF.includes(k) ? { secrets: [AI.GEMINI_API_KEY], timeoutSeconds: 60, memory: '512MiB' } : ARF.includes(k) ? { secrets: AR_SEC, timeoutSeconds: 120, memory: '512MiB' } : {}, wrap(k, f));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { who, withBr, createCore, cleanCust, rawItems, prodClean, prodPut, catChk, NO_CAT, stockRef, priceRef, snapAll, ixDrop, qOf, r3, money, qtyOf, idOf, reqIdOf, onlyKeys, brOf, hasBranches, NB, ID_RE, bad, deny, pre, prodRows, prodBr, MAX_IMPORT, wipeAll, restoreAll, phsOf, MAX_PHS, custParts, CPART_KEYS, NAME_MAX, ADDR_MAX, digRun, cardLike, cardAt, NEXT, STATUSES, PAYABLE, PAY_METHODS, WS_SHOW, txt, totalOf, moves, invert, resolveItems, brPrice, catIdOf, priceCtx, cpPre, cpAlert, discIn, alJoin, opLines, opQty, OP_SURE, OP_GAP, applyMoves, loadProds, ordAccess, rOf, avOf, isRv, rsvOn, stkOut, rsvMoves, applyRsv, rsvExit, rsvDue, RSV_DAYS, crLess, crKey, logRef, logData, pickFin,
+Object.defineProperty(exports, '_core', { enumerable: false, value: { who, withBr, createCore, cleanCust, rawItems, prodClean, prodPut, catChk, NO_CAT, stockRef, priceRef, snapAll, ixDrop, qOf, r3, money, qtyOf, idOf, reqIdOf, onlyKeys, brOf, hasBranches, NB, ID_RE, bad, deny, pre, prodRows, prodBr, MAX_IMPORT, wipeAll, restoreAll, phsOf, MAX_PHS, custParts, CPART_KEYS, NAME_MAX, ADDR_MAX, digRun, cardLike, cardAt, NEXT, STATUSES, PAYABLE, PAY_METHODS, WS_SHOW, txt, totalOf, moves, invert, resolveItems, brPrice, catIdOf, priceCtx, cpPre, cpAlert, discIn, alJoin, opLines, opQty, OP_SURE, OP_GAP, applyMoves, loadProds, ordAccess, rOf, avOf, isRv, rsvOn, stkOut, rsvMoves, applyRsv, rsvExit, rsvDue, RSV_DAYS, crLess, crKey, logRef, logData, pickFin, isSite, siteNo, SITE_SRC,
   // 24.11.2026 (הצעת מחיר, quotes.js): ייצוא בלבד – אותו תמחור ואותו ניקוי כמו createCore, בלי שינוי התנהגות
   priceRun, discOk, cartons, loadCosts, snapCosts, plain, freeHits, freeCheck, sums } });

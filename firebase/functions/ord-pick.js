@@ -228,6 +228,7 @@ async function orderAuth(request) {
     const [s, p] = await tx.getAll(ref, db.doc('private/pay'));
     access(w, s.exists ? s.data() : null);
     const d = s.data();
+    C.siteNo(d); // 8.12.2026 (א6): הזמנה מהאתר – התשלום באתר, בלי מסגרת כאן
     if (!OPEN.includes(d.status)) throw C.pre('bad-status', d.status === 'cancel' ? 'ההזמנה בוטלה' : 'ההזמנה כבר שולמה');
     if (d.shp) throw C.pre('locked', 'ההזמנה נשלחה');
     if (!(p.exists && p.get('mode') === 'link' && p.get('link') && p.get('after') === true)) throw C.pre('no-after', 'בעסק לא מוגדר חיוב אחרי ליקוט');

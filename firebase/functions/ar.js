@@ -558,6 +558,7 @@ async function arIssue(request) {
     const d = s.exists ? s.data() : null;
     access(w, d);
     const hit = markHit(m, 'arIssue', ordId); if (hit) { res = hit; return; }
+    OC.siteNo(d); // 8.12.2026 (א6): הזמנה מהאתר – החשבונית מהאתר (החלטה 5), בלי מסמך כפול ובלי הכנסה כפולה (ar-inc)
     const B = await new ARD.Book(tx, db, w).init();
     needOn(B.cfg);
     if (d.status === 'cancel') throw pre('cancelled', 'ההזמנה בוטלה');

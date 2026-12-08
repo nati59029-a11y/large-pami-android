@@ -245,6 +245,7 @@
     "model_jobs": ["productId", "variantId", "sourcePaths", "status", "modelPath", "shapeKind", "reviewedBy"],
     "model_jobs.status": ["queued", "processing", "ready_for_review", "approved", "rejected", "failed"],
     "products (שלבים 3–5)": ["sizeCm", "shapeKind"],
+    "orders (א6)": ["appOrdId"],
     "orders (שלבים 3–5)": ["discounts", "creditUsed", "designId", "source"],
     "orders.discounts[]": ["source", "id", "amount"],
     "orders.discounts[].source": ["promotion", "coupon"],
