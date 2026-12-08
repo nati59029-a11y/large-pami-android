@@ -228,7 +228,8 @@ describe('shTick – משימות, תזכורת, חורים', () => {
   it('התראת חורים: אחת ב-07:00, למנהלים בלבד, עם הטווחים; בלי שעות פעילות – כלום; שבת – כלום', async () => {
     const D = workDay();
     await call(M1, { op: 'save', d: D, s: '08:00', e: '12:00', fx: false, u: E2 });
-    const hp = () => PUSH.filter((p) => /^h/.test(String(p.msg.id))); // בלי תזכורת המשמרת של 08:00
+    // 8.12.2026: רק מזהה ההתראה עצמה ('h' + יום). קודם /^h/ – תזכורת המשמרת של 08:00 נתפסה כשהמזהה האקראי של המשמרת התחיל ב-h (בערך פעם ב-62 ריצות)
+    const hp = () => PUSH.filter((p) => /^h\d{4}-\d\d-\d\d$/.test(String(p.msg.id)));
     await tick(IL(D, '07:05'));
     assert.equal(hp().length, 0, 'בלי שעות פעילות');
     assert.ok((await call(M1, { op: 'setCfg', hrs: HRS })).ok);
