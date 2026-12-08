@@ -166,16 +166,18 @@ ACT.edbmRep=el=>{const x=item(el&&el.dataset.v);if(!x)return;
 // שלב ד' חלק ב': "לשמור לפעם הבאה" – הנוסח שנשלח נשמר כאן בין החלונות (חזרה לעריכה בלי לאבד אותו)
 let REP={id:'',t:'',k:true};
 const one=s=>String(s||'').replace(/\s+/g,' ').trim();
-// תיקון בדיקת אבטחה: בלי שם הלקוחה בתשובה השמורה – שורת פנייה ראשונה ("היי דנה," / "שלום לבנה!") לא נכנסת למילוי מראש
-const GRT='(?:היי|הי|שלום|בוקר טוב|ערב טוב|צהריים טובים|לכבוד)';
-function noGreet(t){const L=String(t||'').replace(/\r/g,'').split('\n');while(L.length&&!L[0].trim())L.shift();
- if(L.length&&new RegExp('^\\s*'+GRT+'(?:\\s+[^\\s,!]+){0,3}\\s*[,!.]?\\s*$').test(L[0]))L.shift();
- else if(L.length)L[0]=L[0].replace(new RegExp('^\\s*'+GRT+'\\s+[^\\s,!]+\\s*[,!]\\s*'),'');
- return L.join('\n')}
+// תיקון בדיקת אבטחה: בלי שם הלקוחה בתשובה השמורה – שורת פנייה ראשונה ("היי דנה," / "שלום רב לדנה," / "Hi Dana," / "תודה דנה," / "דנה היקרה,")
+// לא נכנסת למילוי מראש (אותם דפוסים כמו בשרת, lib/edb-kn.js). נשאר ריק – הטקסט המקורי נשאר, עם אזהרה. השרת בודק שוב (גם עם AI)
+const GRT='(?:היי|הי|הלו|שלום|בוקר טוב|ערב טוב|צהריים טובים|לילה טוב|לכבוד|תודה|hi|hello|hey|dear|thanks|thank you)';
+const GRT_L=[new RegExp('^\\s*'+GRT+'(?:\\s+[^\\s,!.?:;]+){0,3}\\s*[,!.:]?\\s*$','i'),/^\s*[^\s,.!?:;]+\s+ה?יקר(?:ה|ים|ות)?\s*[,!.:]?\s*$/];
+const GRT_P=[new RegExp('^\\s*'+GRT+'(?:\\s+[^\\s,!.?:;]+){1,3}\\s*[,!:]\\s*','i'),/^\s*[^\s,.!?:;]+\s+ה?יקר(?:ה|ים|ות)?\s*[,!:]\s*/];
+function noGreet(t){const src=String(t||'').replace(/\r/g,''),L=src.split('\n');while(L.length&&!L[0].trim())L.shift();
+ if(L.length&&GRT_L.some(r=>r.test(L[0])))L.shift();else if(L.length)for(const r of GRT_P)L[0]=L[0].replace(r,'');
+ const out=L.join('\n');return out.trim()?{t:out,warn:false}:{t:src,warn:true}}
 ACT.edbmRep2=async el=>{const id=el&&el.dataset.v,x=item(id),t=(document.getElementById('edbmRepT')||{}).value||'',k=!!(document.getElementById('edbmRepK')||{}).checked;if(!t.trim()){toast('כתבו תשובה');return}
  REP={id,t,k};if(!k)return repSend(el,id,t,null);if(!x)return;
- const q=one(x.td&&(x.td.txt||x.td.ans)||x.pv&&x.pv.ans||x.ask&&x.ask.ans||'').slice(0,120),a=one(noGreet(t)).slice(0,280);
- dlg(`<h3>מה לשמור לפעם הבאה</h3><p class="note">כשלקוחה תשאל את אותה שאלה, גיטי תשלח את התשובה <b>בדיוק</b> כפי שכתובה כאן. אם יש ספק – זה יגיע אליכם ל"לטיפול".</p><div class="edWarn" style="margin:0 0 8px">בלי שמות – גם לא בפנייה. בלי טלפונים, קישורים, כתובות, מחירים ומספרים (מספר הזמנה וכו'). לא לשמור תשובה על הזמנה מסוימת. כתבו תשובה כללית שמתאימה לכל לקוחה.</div>
+ const q=one(x.td&&(x.td.txt||x.td.ans)||x.pv&&x.pv.ans||x.ask&&x.ask.ans||'').slice(0,120),ng=noGreet(t),a=one(ng.t).slice(0,280);
+ dlg(`<h3>מה לשמור לפעם הבאה</h3><p class="note">כשלקוחה תשאל את אותה שאלה, גיטי תשלח את התשובה <b>בדיוק</b> כפי שכתובה כאן. אם יש ספק – זה יגיע אליכם ל"לטיפול".</p><div class="edWarn" style="margin:0 0 8px">בלי שמות – גם לא בפנייה. בלי טלפונים, קישורים, כתובות, מחירים ומספרים (מספר הזמנה וכו'). לא לשמור תשובה על הזמנה מסוימת. כתבו תשובה כללית שמתאימה לכל לקוחה.</div><p class="note" style="margin:0 0 8px">גיטי תבדוק שאין פרטים אישיים לפני שמירה.</p>${ng.warn?'<div class="edWarn" style="margin:0 0 8px">⚠ נראה שהתשובה היא רק פנייה – בדקו שאין בה שם לפני השמירה</div>':''}
 <label for="edbmKq" style="display:block;font-weight:700">השאלה</label><input id="edbmKq" dir="auto" maxlength="120" style="width:100%;box-sizing:border-box;font:inherit;min-height:44px" value="${esc(q)}">
 <label for="edbmKa" style="display:block;font-weight:700;margin-top:8px">התשובה</label><textarea id="edbmKa" dir="auto" maxlength="280" rows="4" style="width:100%;box-sizing:border-box;font:inherit">${esc(a)}</textarea>
 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn s" data-a="edbmRep3" data-v="${esc(id)}" data-k="1" style="min-height:44px;flex:1">שליחה ושמירה</button><button class="btn g s" data-a="edbmRep3" data-v="${esc(id)}" data-k="0" style="min-height:44px;flex:1">שליחה בלי לשמור</button><button class="btn g s" data-a="edbmRep" data-v="${esc(id)}" style="min-height:44px;flex:1">חזרה</button></div>`)};
@@ -187,7 +189,7 @@ ACT.edbmRep3=el=>{const id=el&&el.dataset.v;if(!id||REP.id!==id||!REP.t.trim())r
 const KN_OK={saved:'התשובה נשלחה ונשמרה לפעם הבאה',dup:'התשובה נשלחה (התשובה הזו כבר שמורה)',off:'התשובה נשלחה. לא נשמרה: גיטי כבויה בעסק',tomb:'התשובה נשלחה. לא נשמרה: הנוסח הזה נמחק בעבר מהידע'};
 async function repSend(el,id,t,kn){if(el)el.disabled=true;let r=null;
  try{r=await fnCall('secEdbmPv',Object.assign({op:'rep',mid:id,text:t.slice(0,2000)},kn?{kn}:{}))}catch(e){if(el)el.disabled=false;toast('לא נשלח: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e));return}
- REP={id:'',t:'',k:true};toast(kn?(KN_OK[r&&r.kn]||'התשובה נשלחה. השמירה לפעם הבאה נכשלה'):'התשובה נשלחה');await ACT.edbmTodo()}
+ REP={id:'',t:'',k:true};toast(kn?(r&&r.knMsg?'התשובה נשלחה. '+r.knMsg:KN_OK[r&&r.kn]||'התשובה נשלחה. השמירה לפעם הבאה נכשלה'):'התשובה נשלחה');await ACT.edbmTodo()}
 ACT.edbmFix=el=>{const x=item(el&&el.dataset.v);if(!x)return;const v=x.pv,n=v&&(v.drv||v.rv);
  if(n)return ACT.edbmRev({dataset:{v:x.id+'|'+n}});if(x.plan)return ACT.edbmDraft({dataset:{v:x.id}});if(x.files.length)return ACT.edbmOpen({dataset:{v:x.id+'|0'}});toast('אין מה לפתוח')};
 ACT.edbmPr=el=>{const x=item(el&&el.dataset.v);if(!x)return;const np=x.pv&&x.pv.np;

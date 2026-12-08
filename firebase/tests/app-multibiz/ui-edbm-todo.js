@@ -40,7 +40,7 @@ async function routes(page) {
     B.calls.push({ n, d });
     let R = { ok: true };
     if (n === 'secEdbmPv' && d.op === 'rep' && d.kn && /0521234567/.test(d.kn.a)) return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'לא נשלח: יש בנוסח טלפון', details: { reason: 'kn-phone' } } }) });
-    if (n === 'secEdbmPv' && d.op === 'rep' && d.kn) R = { ok: true, kn: 'saved' };
+    if (n === 'secEdbmPv' && d.op === 'rep' && d.kn) R = B.privNo ? { ok: true, kn: 'priv-name', knMsg: 'לא נשמר: נראה שיש שם – נסחו בלי שמות' } : { ok: true, kn: 'saved' };
     if (n === 'secEdbmPv' && d.op === 'cfg') { if (d.cfg) B.cfg = Object.assign({}, d.cfg); R = { ok: true, cfg: B.cfg, lp: true }; }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: R }) });
   });
@@ -94,6 +94,7 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   await pm.fill('#edbmRepT', RT);
   await click(pm, '[data-a=edbmRep2]'); await H.settle(pm, 200);
   check('2א תיקון אבטחה: שורת הפנייה ("היי דנה,") לא נכנסת לתשובה השמורה; אזהרות "בלי שמות – גם לא בפנייה" ו"הזמנה מסוימת"', /בלי שמות – גם לא בפנייה/.test(await txt(pm, '#dlg')) && /לא לשמור תשובה על הזמנה מסוימת/.test(await txt(pm, '#dlg')));
+  check('2א "גיטי תבדוק שאין פרטים אישיים לפני שמירה"', /גיטי תבדוק שאין פרטים אישיים לפני שמירה/.test(await txt(pm, '#dlg')) && !/רק פנייה/.test(await txt(pm, '#dlg')));
   check('2א לפני השליחה – השאלה והתשובה לעריכה (השאלה מתוך "לטיפול")', await pm.evaluate(() => (document.getElementById('edbmKq') || {}).value === 'עד מתי אתם פתוחים?' && (document.getElementById('edbmKa') || {}).value === 'אנחנו פתוחים עד 22:00. מחכים לך!'));
   check('2א עדיין לא נשלח', !B.calls.some((c) => c.d.op === 'rep'));
   const W3 = await wide(pm);
@@ -124,6 +125,23 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   await until(() => B.calls.some((c) => c.d.op === 'rep'), 5000);
   const cr2 = B.calls.find((c) => c.d.op === 'rep');
   check('2א בלי "לשמור" – נשלח מיד, בלי kn', cr2 && cr2.d.mid === id('1') && cr2.d.kn === undefined, cr2);
+  await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 5000);
+  // פנייה בלי פסיק / באנגלית / "תודה <שם>" – לא נכנסת למילוי מראש; טקסט שהוא רק פנייה – נשאר כמו שהוא, עם אזהרה
+  for (const [t, want, warn] of [['Hi Dana,\nאנחנו פתוחים עד 22:00.', 'אנחנו פתוחים עד 22:00.', false], ['שלום רב לדנה,\nפתוחים עד 22:00.', 'פתוחים עד 22:00.', false],
+    ['תודה דנה, פתוחים עד 22:00.', 'פתוחים עד 22:00.', false], ['דנה היקרה,\nעד 22:00.', 'עד 22:00.', false], ['היי דנה', 'היי דנה', true]]) {
+    await click(pm, `#edbmT [data-a=edbmRep][data-v="${id('2')}"]`); await H.settle(pm, 200);
+    await pm.fill('#edbmRepT', t); await click(pm, '[data-a=edbmRep2]'); await H.settle(pm, 200);
+    const v = await pm.evaluate(() => (document.getElementById('edbmKa') || {}).value), wt = /רק פנייה/.test(await txt(pm, '#dlg'));
+    check('2א מילוי מראש בלי פנייה: ' + JSON.stringify(t), v === want && wt === warn, { v, wt });
+    await pm.evaluate(() => ACT.edbmTodo()); await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 5000);
+  }
+  // הודעת השרת כשבדיקת הפרטיות לא אישרה
+  B.privNo = true;
+  await click(pm, `#edbmT [data-a=edbmRep][data-v="${id('2')}"]`); await H.settle(pm, 200);
+  await pm.fill('#edbmRepT', 'פתוחים עד 22:00.'); await click(pm, '[data-a=edbmRep2]'); await H.settle(pm, 200);
+  await click(pm, '[data-a=edbmRep3][data-k="1"]');
+  check('2א בדיקת הפרטיות לא אישרה – הנציג מקבל את ההודעה בעברית', await until(() => pm.evaluate(() => /התשובה נשלחה\. לא נשמר: נראה שיש שם/.test(document.body.innerText)), 5000));
+  B.privNo = false;
   await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 5000);
   // תיקון בודק: שולח לא מאומת (ua) – אזהרה בחלון המענה
   await click(pm, `#edbmT [data-a=edbmRep][data-v="${id('6')}"]`); await H.settle(pm, 200);

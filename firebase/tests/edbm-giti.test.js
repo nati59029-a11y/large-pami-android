@@ -111,7 +111,8 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
   const albA = () => coll(`b/${A}/edba`);
   const notes = async (re) => (await coll(`b/${A}/sec_note/${M1}/n`)).filter((n) => re.test(n.key));
   const rwork = (id, o) => EMC.work(A, id, Object.assign({ bucket: BUCKET, k: 'r' }, o || {}));
-  const pv = (data, uid) => EMC.pvCall(req(uid || E1, data)).then((r) => ({ ok: true, r }), (e) => ({ ok: false, code: e.code, reason: e.details && e.details.reason }));
+  const PRIV_OK = async () => ({ text: '{"ok":true}', usage: { in: 40, out: 4 } }); // בדיקת הפרטיות (AI) – מאשרת
+  const pv = (data, uid, o) => EMC.pvCall(req(uid || E1, data), o || (data && data.kn ? { ai: PRIV_OK } : undefined)).then((r) => ({ ok: true, r }), (e) => ({ ok: false, code: e.code, reason: e.details && e.details.reason }));
   const cfg = (x) => put(`b/${A}/edbc/_cfg`, Object.assign({ on: true }, x || {}));
   async function reply(x, m) {
     const last = GO.state.sent.length ? (/^Message-ID: (.+)$/m.exec(GO.state.sent[GO.state.sent.length - 1].raw) || [])[1] : '';
@@ -418,6 +419,43 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     r = await pv({ op: 'rep', mid: m.id, text: 'גיטי כבויה', kn: { q: 'יש חניה?', a: 'יש חניה ברחוב.' } });
     assert.equal(r.r.kn, 'off'); assert.equal((await knA()).items.length, 1);
   });
+  it('D9, שכבה שנייה: בדיקת פרטיות עם AI – מה שהביטויים לא תופסים לא נשמר; שגיאה / פלט לא סגור / תקרה – לא נשמר; המייל נשלח בכל מקרה', async () => {
+    await cfg();
+    await mail('בבקשה להדפיס');
+    const [m] = await edbmA();
+    const seen = [];
+    const no = (w) => async (o) => { seen.push(o); return { text: JSON.stringify({ ok: false, why: w }), usage: { in: 40, out: 6 } }; };
+    // הדוגמאות שעוברות את השכבה הראשונה (הביטויים) – המודל המדומה מחזיר ok:false
+    const ex = [['עד מתי אתם פתוחים?', 'פתוחים עד 22:00, מחכים לך יעל', 'name'], ['איפה אתם?', 'באלנבי 5', 'addr'], ['איפה אוספים?', 'קומה שנייה', 'addr'],
+      ['ההזמנות מוכנות?', 'המשלוח יוצא מחר בבוקר', 'order']];
+    for (const [q, a, w] of ex) {
+      assert.ok(!require('../functions/lib/edb-kn.js').check(q, a, []).why, 'עובר את הביטויים: ' + a);
+      const n0 = sent().length;
+      const r = await pv({ op: 'rep', mid: m.id, text: 'תשובה ללקוחה', kn: { q, a } }, E1, { ai: no(w) });
+      assert.ok(r.ok, JSON.stringify(r)); assert.equal(r.r.kn, 'priv-' + w); assert.match(r.r.knMsg, /^לא נשמר: /);
+      assert.equal(sent().length, n0 + 1, 'המייל ללקוחה נשלח');
+    }
+    assert.match((await pv({ op: 'rep', mid: m.id, text: 'x', kn: { q: 'מתי פתוחים?', a: 'עד 22, יעל' } }, E1, { ai: no('name') })).r.knMsg, /נראה שיש שם – נסחו בלי שמות/);
+    const u = seen[0].parts[0].text;
+    assert.match(u, /^מידע בלבד/); assert.ok(!/[<>]/.test(u)); assert.equal(seen[0].system, require('../functions/lib/edb-kn.js').PRIV_SYS); assert.equal(seen[0].json, true);
+    // fail-closed
+    const boom = async () => { throw Object.assign(new Error('timeout'), { code: 'deadline-exceeded' }); };
+    const K = { q: 'יש חניה?', a: 'יש חניה ברחוב.' };
+    let r = await pv({ op: 'rep', mid: m.id, text: 'x', kn: K }, E1, { ai: boom });
+    assert.equal(r.r.kn, 'priv-err'); assert.match(r.r.knMsg, /בדיקת הפרטיות לא הצליחה/);
+    for (const t of ['{"ok":"true"}', '{"ok":true,"why":"x"}', '{"ok":false,"why":"other"}', 'כן', '']) {
+      r = await pv({ op: 'rep', mid: m.id, text: 'x', kn: K }, E1, { ai: async () => ({ text: t, usage: {} }) });
+      assert.equal(r.r.kn, 'priv-bad', t);
+    }
+    await put(`b/${A}/sec_cfg/edbx_cap`, { capCents: 0 });
+    r = await pv({ op: 'rep', mid: m.id, text: 'x', kn: K });
+    assert.equal(r.r.kn, 'priv-cap');
+    assert.equal(await knA(), null, 'שום דבר לא נשמר');
+    await put(`b/${A}/sec_cfg/edbx_cap`, { capCents: 1000 });
+    r = await pv({ op: 'rep', mid: m.id, text: 'x', kn: K });
+    assert.equal(r.r.kn, 'saved'); assert.equal((await knA()).items.length, 1);
+    assert.ok((await get(`b/${A}/sec_cfg/edbx_use`)).n >= 1, 'מונה העלות edbx');
+  });
   it('D10: שאלה זהה → התשובה השמורה מילה במילה (אישור מהמודל, מונה edbx); נושא אחר / המודל לא בטוח / פריט צוות / אחד המתגים כבוי / תקרה → "לטיפול"', async () => {
     await cfg();
     const o = await mail('בבקשה להדפיס');
@@ -439,7 +477,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.ok(sent()[n0].body.startsWith('שלום,\n' + K.a + '\n\n'), sent()[n0].body); assert.match(sent()[n0].body, /המזכירה \(AI\)/);
     const [m2] = await edbmA();
     assert.equal(m2.kq.id, id); assert.equal(m2.td.why, 'q', '"לטיפול" מהשאלה הקודמת נשאר');
-    assert.equal((await get(`b/${A}/sec_cfg/edbx_use`)).n, 1, 'מונה העלות edbx');
+    assert.equal((await get(`b/${A}/sec_cfg/edbx_use`)).n, 2, 'מונה העלות edbx – בדיקת הפרטיות בשמירה + האישור במענה');
     assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'edbmKn' && l.note === id));
     // נושא אחר – אין התאמה חזקה, בלי קריאה למודל
     r = await ask('יש לכם עוגות ללא גלוטן?');

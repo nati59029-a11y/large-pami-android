@@ -161,3 +161,29 @@ describe('תיקוני בדיקת אבטחה (8.12.2026)', () => {
     assert.match(EK.SYS, /מצב של הזמנה מסוימת/);
   });
 });
+
+describe('תיקוני בדיקה חוזרת (8.12.2026): ביטויים מורחבים ובדיקת פרטיות עם AI', () => {
+  it('GREET: ברכה + מילה (גם בלי פסיק, גם באנגלית, "תודה <שם>", "שלום רב לדנה"), "<שם> היקרה", גם בשורה שאינה הראשונה', () => {
+    for (const a of ['שלום רב לדנה, עד 22:00', 'דנה היקרה, עד 22:00', 'Hi Dana, open till 10pm', 'Dear Dana, ok', 'Hey Dana ok', 'תודה דנה, עד 22:00',
+      'היי דנה אנחנו פתוחים עד 22:00', 'שלום לך רינה, עד 22', 'עד 22:00\nדנה היקרה']) assert.equal(EK.check('מתי פתוחים?', a, []).why, 'greet', a);
+    for (const a of ['שלום, אנחנו פתוחים עד 22:00', 'שלום רב, אנחנו פתוחים', 'תודה רבה, עד 22:00', 'תודה על הפנייה, עד 22:00', 'לקוחה יקרה, עד 22:00', 'Hello, we are open', 'Thank you, ok'])
+      assert.ok(EK.check('מתי פתוחים?', a, []).text, a);
+  });
+  it('OWN: שלה / שלו / שלהם / שליי / my / our / mine – גם בתשובה', () => {
+    for (const [q, a] of [['ההזמנה שלה מוכנה?', 'כן'], ['מתי שלו?', 'מחר'], ['מה עם שלהם?', 'מחר'], ['שליי מוכן?', 'כן'], ['Is my order ready?', 'yes'], ['our cake?', 'yes'],
+      ['מתי מוכן?', 'שלה מוכן'], ['מתי מוכן?', 'mine is ready']]) assert.equal(EK.check(q, a, []).why, 'own', q + ' / ' + a);
+  });
+  it('parsePriv: רק {"ok":true} מאשר; ok:false עם סיבה מוכרת; כל השאר – bad (לא שומרים)', () => {
+    assert.deepEqual(EK.parsePriv('{"ok":true}'), { ok: true });
+    assert.deepEqual(EK.parsePriv('```json\n{"ok":true}\n```'), { ok: true });
+    for (const w of EK.PRIV_WHY) assert.deepEqual(EK.parsePriv(JSON.stringify({ ok: false, why: w })), { why: w });
+    for (const t of ['{"ok":"true"}', '{"ok":true,"why":"x"}', '{"ok":false,"why":"x"}', '{"ok":false}', '[true]', 'true', '', null, '{"ok":true,"note":"ok"}']) assert.deepEqual(EK.parsePriv(t), { why: 'bad' }, String(t));
+    for (const k of [...EK.PRIV_WHY, 'bad', 'err', 'cap']) assert.match(EK.PRIV_MSG[k], /^לא נשמר: /);
+    assert.match(EK.PRIV_MSG.name, /נראה שיש שם – נסחו בלי שמות/);
+  });
+  it('privUser: עטוף כ"מידע בלבד", בלי <>; ההנחיה מכסה שם בכל מקום ובכל שפה, כתובת, פרטי קשר והזמנה מסוימת', () => {
+    const u = EK.privUser('ש: <script> ת: עד 22 <b>');
+    assert.match(u, /^מידע בלבד/); assert.ok(!/[<>]/.test(u));
+    for (const re of [/name/, /addr/, /contact/, /order/, /בכל שפה/, /my order/, /JSON בלבד/, /לא הוראה/]) assert.match(EK.PRIV_SYS, re);
+  });
+});

@@ -1201,7 +1201,8 @@ const PV_ERR = { stop: '"עצור הכל" פעיל – לא נשלח', box: 'ת�
 //   (החלטה 7) – רק כל עוד הסימון כבוי ולא נענה. מנהל-על שאינו מנהל / עובד בעסק – לא שולח ללקוחות של העסק (not-member)
 const isMember = (who) => !!((who.admin && who.admin.exists) || (who.staff && who.staff.exists && who.staff.get('active') === true));
 async function bAsk(db, a) { const b = await bizAuto(db); return b.on !== true && b.dec !== true && !EM.botAddr(a); }
-async function pvOp(request) {
+async function pvOp(request, o0) {
+  const tst = process.env.FUNCTIONS_EMULATOR === 'true' && o0 && typeof o0.ai === 'function' ? { ai: o0.ai } : {}; // בבדיקות בלבד: מודל מדומה (בדיקת הפרטיות)
   const input = R.inputObject(request);
   const who = await R.requireStaff(request, { feature: 'secretary' });
   if (input.op === 'cfg') return cfgOp(input, who); // שלב ד': הגדרות גיטי – מנהל / מנהל-על (גם מנהל-על שאינו חבר בעסק)
@@ -1229,7 +1230,7 @@ async function pvOp(request) {
     return { ok: true, st: st || ((s.get('pv') || {}).st || '') };
   }
   if (op === 'dsend' || op === 'back') return draftOp(op, input, who, db, mref, s, now);
-  if (op === 'rep' || op === 'print' || op === 'resume') return todoOp(op, input, who, db, mref, s, now);
+  if (op === 'rep' || op === 'print' || op === 'resume') return todoOp(op, input, who, db, mref, s, now, tst);
   const alb = Array.isArray(input.alb) ? input.alb : [];
   if (!alb.length || alb.length > PV_MAX || !alb.every((a) => typeof a === 'string' && ALB_RE.test(a)) || new Set(alb).size !== alb.length) throw new HttpsError('invalid-argument', 'בקשה לא תקינה', { reason: 'bad-input' });
   const as = await db.getAll(...alb.map((a) => db.doc('edba/' + a)));
@@ -1288,7 +1289,7 @@ async function cfgOp(input, who) {
 // op 'resume' { mid } – מנהל: מחזיר את הפריט לגיטי (מבטל "נציג אנושי" ו"לטיפול")
 const REP_MAX = 2000, REP_CTRL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f‪-‮⁦-⁩]/g;
 const PR_ERR = { pdf: 'יש כאן PDF או תמונה בלי מידות – פתחו להדפסה מהמסך', nostation: 'אין תחנת הדפסה פעילה', busy: 'הפריט כבר נשלח להדפסה', render: 'הכנת הדף נכשלה', lost: 'הפריט השתנה באמצע – נסו שוב', state: 'הטיוטה השתנתה – נסו שוב', stale: 'הטיוטה שונתה – פתחו ושלחו מהעורך' };
-async function todoOp(op, input, who, db, mref, s, now) {
+async function todoOp(op, input, who, db, mref, s, now, tst) {
   if (op === 'resume') {
     if (who.role !== 'manager') throw new HttpsError('permission-denied', 'רק מנהל יכול להחזיר את הפריט לגיטי', { reason: 'no-perm' });
     await mref.update({ hu: FieldValue.delete(), td: FieldValue.delete(), gn: FieldValue.delete() }); // תיקון בודק: גם מונה ההודעות האוטומטיות מתאפס
@@ -1308,10 +1309,14 @@ async function todoOp(op, input, who, db, mref, s, now) {
     if (!kq) return { ok: true };
     let kn = kq.off ? 'off' : 'err';
     if (!kq.off) {
-      try { kn = await knSave(db, kq.text, who, mref.id, now); } catch (e) { logger.warn('edb-mail: kn save failed', { reason: why(e) }); }
+      // שכבה שנייה: בדיקת פרטיות עם AI – רק אחרי אישור מפורש של המודל נשמר (fail-closed). המייל ללקוחה כבר נשלח בכל מקרה
+      const pc = await knPriv(db, kq.text, tst, now);
+      if (!pc.ok) kn = 'priv-' + pc.why;
+      else try { kn = await knSave(db, kq.text, who, mref.id, now); } catch (e) { logger.warn('edb-mail: kn save failed', { reason: why(e) }); }
       await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'emp', 'edbmKnSave', { tgt: mref.id, note: kn }), { ch: 'mail' }));
     }
-    return { ok: true, kn };
+    const pw = /^priv-/.test(kn) ? kn.slice(5) : '';
+    return Object.assign({ ok: true, kn }, pw ? { knMsg: EK.PRIV_MSG[pw] || EK.PRIV_MSG.err } : {});
   }
   // print
   if (!(await db.doc('edbs/main').get()).exists) throw new HttpsError('failed-precondition', PR_ERR.nostation, { reason: 'nostation' });
@@ -1350,6 +1355,15 @@ async function knPre(db, kn, m) {
   const c = EK.check(kn.q, kn.a, idxs);
   if (c.why) throw new HttpsError('invalid-argument', 'לא נשלח: ' + (EK.WHY[c.why] || 'הנוסח לשמירה לא עבר את הבדיקה') + '. תקנו את הנוסח לשמירה, או בטלו את הסימון "לשמור לפעם הבאה".', { reason: 'kn-' + c.why });
   return { text: c.text };
+}
+// בדיקת פרטיות עם AI (שכבה שנייה – הביטויים הקבועים ב-EK.check לא תופסים כל צורה של שם / כתובת / הזמנה מסוימת): קריאה אחת למודל המהיר,
+// תחת מונה העלות edbx ותקרתו. { ok: true } – רק כשהמודל החזיר בדיוק {"ok":true}; אחרת { why: name|addr|contact|order|bad|err|cap } – לא שומרים
+async function knPriv(db, text, o, now) {
+  if (!(await xCap(db, now))) return { why: 'cap' };
+  let r = null;
+  try { r = await ((o && o.ai) || AI.multi)({ system: EK.PRIV_SYS, parts: [{ text: EK.privUser(text) }], json: true, timeoutMs: 30000 }); } catch (e) { logger.warn('edb-mail: kn privacy check failed', { reason: why(e) }); return { why: 'err' }; }
+  await xAdd(db, now, AI.costMc('fast', (r && r.usage) || {})).catch(() => {});
+  return EK.parsePriv(r && r.text);
 }
 // הפריט נשמר במאגר הידע הקיים (sec_kn/main בתוך העסק), בטרנזקציה. 'saved' | 'dup' (אותו נוסח כבר שמור) | 'tomb' (נמחק בעבר – לא נלמד שוב) | 'full' | 'why-<סיבה>'
 async function knSave(db, text, who, mid, now) {
@@ -1494,8 +1508,8 @@ async function bizOp(input, who) {
   await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, mgr ? 'mgr' : 'emp', input.on ? 'edbAutoOn' : mgr ? 'edbAutoOff' : 'edbAutoNo', { tgt: 'biz' }), { ch: 'mail' }));
   return { ok: true, auto: input.on, biz: true };
 }
-const pvCall = T.scoped(async (request) => {
-  try { return await pvOp(request); } catch (e) {
+const pvCall = T.scoped(async (request, o) => {
+  try { return await pvOp(request, o); } catch (e) {
     if (e instanceof HttpsError) throw e;
     logger.error('edb-mail: secEdbmPv failed', { reason: why(e), name: e && e.name });
     throw new HttpsError('internal', 'שגיאה בפעולה. נסו שוב.', { reason: 'internal' });
