@@ -26,6 +26,8 @@ if(typeof module!=='undefined'&&module.exports){module.exports={RetCalc};}
 if(typeof document==='undefined')return;
 
 const U=()=>root.PosUI,D=()=>root.PosData;
+/* 8.12.2026: הסכום ששולם בפועל – כולל עיגול מזומן (gross + rnd) */
+const paidOf=s=>(s.gross||0)+(Number.isInteger(s.rnd)?s.rnd:0);
 /* ctx: {role, me, prefill (מספר מסמך מסריקה)} → Promise: {ret, r} או null */
 function open(ctx){const{E,fmt,cfg,M_NAME,hm,dmy}=U();return new Promise(res=>{
  const S={step:1,list:[],sale:null,q:{},why:'',cond:'',tag:false,dmg:false,m:'',busy:0,err:''};
@@ -39,10 +41,10 @@ function open(ctx){const{E,fmt,cfg,M_NAME,hm,dmy}=U();return new Promise(res=>{
   <p class="pos-note">סורקים את הברקוד שעל הקבלה, או מקלידים מספר קבלה או טלפון של הלקוח.</p>
   <form class="pos-row2" data-pf="find"><label class="pos-f grow"><span>מספר קבלה או טלפון</span><input id="retQ" data-autof inputmode="numeric" autocomplete="off" dir="ltr" aria-label="מספר קבלה או טלפון"></label><button class="pos-b" aria-label="חיפוש מכירה">חיפוש</button></form>
   ${S.err?`<p class="pos-err" role="alert">${E(S.err)}</p>`:''}
-  <h3>מכירות היום</h3><div class="pos-rl">${S.list.length?S.list.slice(0,60).map(s=>`<button class="pos-kv pos-pick" data-pa="pick" data-no="${s.no}" aria-label="קבלה ${s.no}, ${fmt(s.gross)}"><span>קבלה ${s.no} <small>${hm(s.at)} · ${s.lines.length} שורות</small></span><b>${fmt(s.gross)}</b></button>`).join(''):'<div class="pos-empty">אין מכירות היום</div>'}</div></div>`}
+  <h3>מכירות היום</h3><div class="pos-rl">${S.list.length?S.list.slice(0,60).map(s=>`<button class="pos-kv pos-pick" data-pa="pick" data-no="${s.no}" aria-label="קבלה ${s.no}, ${fmt(paidOf(s))}"><span>קבלה ${s.no} <small>${hm(s.at)} · ${s.lines.length} שורות</small></span><b>${fmt(paidOf(s))}</b></button>`).join(''):'<div class="pos-empty">אין מכירות היום</div>'}</div></div>`}
  else{const L=lines(),t=total(),opts=RetCalc.options(S.sale,cfg('retRefundPolicy')),why=cfg('retWhy')||[];if(!S.m||!opts.includes(S.m))S.m=opts[0]||'voucher';
   w.innerHTML=`<div class="pos-card pos-ret"><div class="pos-sh"><h2>החזרה – קבלה ${S.sale.no}</h2><button class="pos-ib" data-pa="x" aria-label="חזרה לחיפוש">✕</button></div>
-  <p class="pos-note">${dmy(S.sale.at)} ${hm(S.sale.at)} · שולם ${fmt(S.sale.gross)}${S.sale.debt?' · מתוכו הקפה '+fmt(S.sale.debt):''}</p>
+  <p class="pos-note">${dmy(S.sale.at)} ${hm(S.sale.at)} · שולם ${fmt(paidOf(S.sale))}${S.sale.debt?' · מתוכו הקפה '+fmt(S.sale.debt):''}</p>
   <div class="pos-rl">${L.map(x=>`<div class="pos-line"><div class="n"><b>${E(x.l.name)}</b><small>נמכרו ${x.l.qty} · הוחזרו ${x.l.qty-x.max} · שולם ${fmt(x.l.fin)}</small></div>
    <div class="q"><button class="pos-ib" data-pa="rq" data-i="${x.i}" data-d="-1" ${x.q>0?'':'disabled'} aria-label="פחות ${E(x.l.name)}">−</button><span class="pos-qn" aria-label="כמות להחזרה">${x.q}</span><button class="pos-ib" data-pa="rq" data-i="${x.i}" data-d="1" ${x.q<x.max?'':'disabled'} aria-label="עוד ${E(x.l.name)}">+</button></div>
    <b class="t">${fmt(x.amt||0)}</b></div>`).join('')}</div>

@@ -916,6 +916,20 @@ describe('8.12.2026 – עיגול מזומן ו"לכבוד" בזיכוי', () =
     assert.equal((await get('cust/cb')).ar.bal, 0);
   });
 
+  it('סבב 2: מזומן חלקי ואז מזומן (10 אגורות / שקל), אשראי ואז מזומן, מזומן ואז אשראי – כל חלק המזומן מעוגל', async () => {
+    await set('poscfg/main', { cashRound: 10 }, true);
+    const a = await sell(CASH, { lines: [FREE(1234)], pays: [{ m: 'cash', amt: 503 }, { m: 'cash', amt: 727 }], rnd: -4 });
+    assert.equal(a.paid, 1230); assert.equal((await doc0(a)).gross, 1230);
+    const b = await sell(CASH, { lines: [FREE(1234)], pays: [{ m: 'card', amt: 1000, last4: '1234', appr: '71' }, { m: 'cash', amt: 230 }], rnd: -4 });
+    assert.equal(b.paid, 1230);
+    const c = await sell(CASH, { lines: [FREE(1234)], pays: [{ m: 'cash', amt: 503 }, { m: 'card', amt: 731, last4: '1234', appr: '72' }] });
+    assert.equal(c.paid, 1234); assert.equal(c.rnd, undefined);
+    assert.equal(R(await call('posSale', CASH, sale({ lines: [FREE(1234)], pays: [{ m: 'cash', amt: 503 }, { m: 'cash', amt: 730 }], rnd: -1 }))), 'rnd-bad'); // הכלל הישן של המסך – נדחה
+    await set('poscfg/main', { cashRound: 100 }, true);
+    const d = await sell(CASH, { lines: [FREE(1234)], pays: [{ m: 'cash', amt: 250 }, { m: 'cash', amt: 950 }], rnd: -34 });
+    assert.equal(d.paid, 1200); assert.equal((await doc0(d)).gross, 1200);
+  });
+
   it('החזרה של מכירה מעוגלת: חלקית – לפי השורות; המשלימה – כולל העיגול; סך ההחזרים = המזומן ששולם', async () => {
     await set('poscfg/main', { cashRound: 10 }, true);
     const s = await sell(CASH, { lines: [FREE(617, 2)], pays: [{ m: 'cash', amt: 1230 }], rnd: -4 });

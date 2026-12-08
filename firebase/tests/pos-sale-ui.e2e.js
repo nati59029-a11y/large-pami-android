@@ -167,6 +167,10 @@ async function run(width, height, ds, role) {
   await page.click(`${modal} [data-pa=m][data-v=cash]`);
   assert.equal((await txt(page, '#payCashDue')).trim(), '₪7.00', tag);
   assert.equal((await txt(page, '#payTotal')).trim(), '₪6.90', tag);
+  // סבב 2: מזומן חלקי 2.30 ואז מזומן – כל חלק המזומן מעוגל (7.00), נותר במזומן 4.70 (כמו בשרת)
+  await page.fill('#payAmt', '2.30'); await page.click(`${modal} [data-pa=add]`);
+  await page.click(`${modal} [data-pa=m][data-v=cash]`);
+  assert.equal((await txt(page, '#payCashDue')).trim(), '₪4.70', tag);
   await page.click(`${modal} [data-pa=q]`);
   await page.waitForSelector('#posChg');
   assert.equal((await txt(page, '#posChg')).trim(), '₪0.00', tag);

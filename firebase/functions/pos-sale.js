@@ -128,9 +128,9 @@ function rndOk(gross, list, debt, rnd, cfg, vm) {
   if (vm !== 'inc') throw pre('rnd-vm', 'עיגול מזומן – רק במחירים כולל מע"מ');
   if (debt > 0) throw pre('rnd-debt', 'עיגול מזומן – לא במכירה עם הקפה');
   if (!list.some((p) => p.m === 'cash')) throw pre('rnd-no-cash', 'עיגול – רק בתשלום במזומן');
-  const due = gross - list.filter((p) => p.m !== 'cash').reduce((s, p) => s + p.amt, 0);
-  const r = due > 0 ? PC.cashRound(due, step) : null;
-  if (!r || r.amt <= 0 || r.diff !== rnd) throw pre('rnd-bad', 'הפרש העיגול לא תואם לסכום במזומן', { rnd: r ? r.diff : 0 });
+  // כלל אחד עם הקופה (PC.cashPart – גם PayCalc.cashDue): כל חלק המזומן מעוגל, גם כשהמזומן שולם בכמה תשלומים
+  const r = PC.cashPart(gross, list.filter((p) => p.m !== 'cash').reduce((s, p) => s + p.amt, 0), step);
+  if (r.diff === 0 || r.diff !== rnd) throw pre('rnd-bad', 'הפרש העיגול לא תואם לסכום במזומן', { rnd: r.diff });
 }
 
 // 18.11.2026: גם מנהל רק עם pos / posMgr (מנהל־על מדליק; hasPerm). מנהל עם posMgr = 'mgr', מנהל עם pos בלבד = 'cashier'. פעולות ניהול (o.mgr) – כל מנהל, כמו היום, חוץ מהנפקת כרטיס מתנה / פתק זיכוי (giftIn – posMgr).

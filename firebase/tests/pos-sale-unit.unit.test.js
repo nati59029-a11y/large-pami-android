@@ -397,4 +397,37 @@ describe('עיגול מזומן ו"לכבוד" בזיכוי (8.12.2026)', () => 
       if (r.amt > 0) { assert.equal(c.due, r.amt); assert.equal(c.rnd, r.diff); S.rndOk(g, [cash(c.due)], 0, c.rnd, Object.assign({}, CFG, { cashRound: step }), 'inc'); } else assert.equal(c.rnd, 0);
     }
   });
+  it('סבב 2 (ליקוי 1): כלל אחד במסך ובשרת גם בכמה תשלומים – מזומן חלקי ואז מזומן, אשראי ואז מזומן, מזומן ואז אשראי', () => {
+    const { PayCalc } = require(path.join(ROOT, 'app-source/www/pos-pay.js'));
+    const card = (amt) => ({ m: 'card', amt, last4: '1234', appr: '1' });
+    const cfgS = (step) => Object.assign({}, CFG, { cashRound: step });
+    // המקרים מדוח הבדיקה: 12.34, מזומן חלקי 5.03 (עיגול 10 אגורות) / 2.50 (עיגול לשקל), ואז "מדויק" במזומן
+    let c = PayCalc.cashDue(1234, [cash(503)], 0, 10);
+    assert.deepEqual(c, { due: 727, rnd: -4 }); S.rndOk(1234, [cash(503), cash(727)], 0, -4, cfgS(10), 'inc');
+    c = PayCalc.cashDue(1234, [cash(250)], 0, 100);
+    assert.deepEqual(c, { due: 950, rnd: -34 }); S.rndOk(1234, [cash(250), cash(950)], 0, -34, cfgS(100), 'inc');
+    assert.equal(S.closeOk(1234 - 34, [cash(250), cash(950)], 0, 0).paid, 1200);
+    // אשראי ואז מזומן – עיגול רק של חלק המזומן
+    c = PayCalc.cashDue(1234, [card(1000)], 0, 10);
+    assert.deepEqual(c, { due: 230, rnd: -4 }); S.rndOk(1234, [card(1000), cash(230)], 0, -4, cfgS(10), 'inc');
+    // מזומן ואז אשראי שסוגר בדיוק – בלי עיגול (rnd 0, מותר תמיד); המזומן כבר מכסה את הסכום המעוגל – בלי עיגול
+    assert.equal(PayCalc.isClosed(1234, [cash(503), card(731)], 0), true);
+    S.rndOk(1234, [cash(503), card(731)], 0, 0, cfgS(10), 'inc');
+    assert.deepEqual(PayCalc.cashDue(1234, [cash(503), card(730)], 0, 10), { due: 1, rnd: 0 });
+    // לולאה: כל gross × מזומן קודם × אשראי קודם – מה שהמסך מחשב השרת מקבל
+    for (const step of [10, 50, 100]) for (let g = 50; g <= 2600; g += 37) for (const pc of [0, 3, 250, 503]) for (const pk of [0, 111]) {
+      const pays = [].concat(pc && pc < g ? [cash(pc)] : [], pk && pk + pc < g ? [card(pk)] : []);
+      const d = PayCalc.cashDue(g, pays, 0, step);
+      if (!d.rnd) continue;
+      const all = pays.concat([cash(d.due)]);
+      S.rndOk(g, all, 0, d.rnd, cfgS(step), 'inc');
+      assert.equal(S.closeOk(g + d.rnd, all, 0, 0).paid, g + d.rnd);
+    }
+  });
+  it('PC.cashPart זהה במכשיר ובשרת (קובץ אחד)', () => {
+    assert.equal(fs.readFileSync(path.join(ROOT, 'app-source/www/pos-calc.js'), 'utf8'), fs.readFileSync(path.join(ROOT, 'firebase/functions/lib/pos-calc.js'), 'utf8'));
+    assert.deepEqual(PC.cashPart(1234, 1000, 10), { part: 234, amt: 230, diff: -4 });
+    assert.deepEqual(PC.cashPart(1234, 1231, 10), { part: 3, amt: 3, diff: 0 });
+    assert.deepEqual(PC.cashPart(1234, 1234, 10), { part: 0, amt: 0, diff: 0 });
+  });
 });

@@ -44,10 +44,12 @@ const PayCalc=(function(){
   return(hist||[]).some(h=>h.at>=from&&((has(h.appr)&&has(p.appr)&&String(h.appr)===String(p.appr))||(h.amt===p.amt&&has(h.last4)&&has(p.last4)&&String(h.last4)===String(p.last4))))}
  /* תקרת מזומן: המזומן נטו (אחרי עודף) במכירה */
  const cashNet=(gross,pays,debt)=>cashSum(pays)-change(gross,pays,debt);
- /* 8.12.2026 עיגול מזומן: היתרה לתשלום במזומן מעוגלת לכפולה של step אגורות, חצי כלפי מעלה (כמו PosCalc.cashRound; 1.39 → 1.40).
-    → {due (לתשלום במזומן), rnd (due − היתרה)}. step 0 / אין יתרה / עיגול ל-0 – בלי עיגול. השרת בודק אותו כלל (posSale rndOk) */
- function cashDue(gross,pays,debt,step){const rem=remaining(gross,pays,debt);if(!(Number.isInteger(step)&&step>0)||rem<=0||debt)return{due:rem,rnd:0};
-  const due=Math.round(rem/step)*step;return due>0?{due,rnd:due-rem}:{due:rem,rnd:0}}
+ /* 8.12.2026 עיגול מזומן – אותו כלל כמו השרת (PosCalc.cashPart, posSale rndOk): כל חלק המזומן (gross − אמצעים שאינם מזומן) מעוגל לכפולה של step,
+    חצי כלפי מעלה (1.39 → 1.40), גם כשהמזומן משולם בכמה פעמים. due = חלק המזומן המעוגל − המזומן שכבר נרשם (מה שנשאר לשלם במזומן), rnd = due − היתרה.
+    step 0 / הקפה / אין יתרה / עיגול ל-0 / המזומן שכבר נרשם מכסה את הסכום המעוגל – בלי עיגול (due = היתרה) */
+ function cashDue(gross,pays,debt,step){const rem=remaining(gross,pays,debt),none={due:rem,rnd:0};if(!(Number.isInteger(step)&&step>0)||rem<=0||debt)return none;
+  const PC=root.PosCalc||(typeof require==='function'?require('./pos-calc.js'):null);if(!PC||typeof PC.cashPart!=='function')return none;
+  const c=PC.cashPart(gross,sum((pays||[]).filter(p=>p.m!=='cash')),step),due=c.amt-cashSum(pays);return c.diff&&due>0?{due,rnd:c.diff}:none}
  return{sum,cashSum,remaining,change,isClosed,add,toDebt,close,dupCard,cashNet,cashDue};
 })();
 root.PayCalc=PayCalc;
