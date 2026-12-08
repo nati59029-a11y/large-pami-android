@@ -21,7 +21,7 @@
     "=== שלב 3.0 – התחלה ===", "inspiration_frames_raw", "models", "=== שלב 3.0 – סוף ==="
   ],
   "functions": [
-    "siteMemberFromUser", "siteMemberFromAdmin", "siteMemberFromStaff", "siteMembersResync",
+    "siteMemberFromUser", "siteMemberFromAdmin", "siteMemberFromStaff", "siteMembersFromBiz", "siteMembersResync",
     "siteScanDocument", "siteRegisterPushToken", "siteReportBackupStatus", "siteGetBackupKey",
     "siteCreateOrder", "paymentWebhook", "sendLoginLink", "createWholesaleCustomer", "processProductPhoto", "submitIdea",
     "siteSaveProduct", "saveCategory", "setProductCost", "setWholesalePrices", "setVariantSoldOut", "siteImportProducts",

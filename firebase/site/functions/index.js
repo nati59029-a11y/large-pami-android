@@ -367,13 +367,18 @@ exports.processModelJobs = onSchedule({ schedule: 'every 2 minutes', timeZone: '
 // siteScanDocument, siteRegisterPushToken, siteReportBackupStatus, siteGetBackupKey, siteSaveProduct, siteImportProducts,
 // siteCreateOrder, siteCancelOrder. הבדיקה tests/111-multibiz.js נכשלת אם יש שם זהה ל-firebase/functions.
 // העתקת הרשאות הצוות מהאפליקציה (lib/members.js): כל שינוי ב-users/admins/staff במסד האפליקציה ← members/{uid} במסד האתר,
-// ופעם ביום סנכרון מלא (גם אחרי פרסום ראשון). הטריגרים קוראים רק את המסמך שהשתנה ולא כותבים למסד האפליקציה.
+// שינוי ב-b/{bizId} (השעיה) ← סנכרון מלא, ופעם ביום סנכרון מלא (גם אחרי פרסום ראשון). הטריגרים קוראים רק את המסמך שהשתנה ולא כותבים למסד האפליקציה.
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const members = require('./lib/members');
 const memberTrigger = (coll) => onDocumentWritten({ document: coll + '/{uid}', database: '(default)' }, async (event) => { await members.syncMember(event.params.uid); });
 exports.siteMemberFromUser = memberTrigger('users');
 exports.siteMemberFromAdmin = memberTrigger('admins');
 exports.siteMemberFromStaff = memberTrigger('staff');
+// השעיית עסק באפליקציה (b/{bizId}.status, כמו loadBiz) ← סנכרון מלא של members. עסק אחר – לא נוגעים.
+exports.siteMembersFromBiz = onDocumentWritten({ document: 'b/{bizId}', database: '(default)', timeoutSeconds: 300 }, async (event) => {
+  const r = await members.onBizWrite(event.params.bizId);
+  if (r) console.log('siteMembersFromBiz: ' + JSON.stringify(r));
+});
 exports.siteMembersResync = onSchedule({ schedule: 'every day 04:15', timeZone: 'Asia/Jerusalem', timeoutSeconds: 300 }, async () => {
   const r = await members.syncAllMembers();
   console.log('siteMembersResync: ' + JSON.stringify(r));

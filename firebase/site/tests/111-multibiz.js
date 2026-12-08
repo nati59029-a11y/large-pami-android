@@ -387,18 +387,20 @@ describe('א3: members – עותק הרשאות הצוות מהאפליקציה
   const inSync = async (fn) => { const old = process.env.SITE_BIZ_ID; process.env.SITE_BIZ_ID = SYNC; try { return await fn(); } finally { if (old == null) delete process.env.SITE_BIZ_ID; else process.env.SITE_BIZ_ID = old; } };
   const memIn = async (biz, uid) => { const s = await X.adb.doc(`b/${biz}/members/${uid}`).get(); return s.exists ? s.get('role') : null; };
 
-  it('סנכרון: users/{uid} באפליקציה ← members/{uid} באתר, לפי עסק, תפקיד, active ו-bizStatus', () => inSync(async () => {
+  // עסק שאינו largpeami קיים רק אם יש לו מסמך b/{bizId} במסד האפליקציה (כמו loadBiz). באמולטור זה אותו מסד.
+  const bizDoc = (d) => (d ? X.adb.doc('b/' + SYNC).set(d) : X.adb.doc('b/' + SYNC).delete());
+
+  it('סנכרון: users/{uid} באפליקציה ← members/{uid} באתר, לפי עסק, תפקיד ו-active', () => inSync(async () => {
+    await bizDoc({ status: 'active', name: 'בדיקה' });
     const put = (uid, d) => X.adb.doc('users/' + uid).set(d);
     const mem = (uid) => memIn(SYNC, uid);
-    await put('u_s1', { bizId: SYNC, role: 'worker', active: true, bizStatus: 'active' });
+    await put('u_s1', { bizId: SYNC, role: 'worker', active: true });
     assert.equal(await X.M.syncMember('u_s1'), 'set'); assert.equal(await mem('u_s1'), 'staff');
     assert.equal(await X.M.syncMember('u_s1'), 'same', 'הרצה שנייה לא כותבת');
     await put('u_s1', { bizId: SYNC, role: 'admin', active: true });
     assert.equal(await X.M.syncMember('u_s1'), 'set'); assert.equal(await mem('u_s1'), 'admin');
     await put('u_s1', { bizId: SYNC, role: 'admin', active: false });
     assert.equal(await X.M.syncMember('u_s1'), 'delete'); assert.equal(await mem('u_s1'), null);
-    await put('u_s2', { bizId: SYNC, role: 'worker', active: true, bizStatus: 'suspended' });
-    assert.equal(await X.M.syncMember('u_s2'), 'same'); assert.equal(await mem('u_s2'), null);
     await put('u_s3', { bizId: OTHER_BIZ, role: 'admin', active: true });
     assert.equal(await X.M.syncMember('u_s3'), 'same'); assert.equal(await mem('u_s3'), null);
     await put('u_s4', { bizId: SYNC, role: 'superuser', active: true });
@@ -412,7 +414,56 @@ describe('א3: members – עותק הרשאות הצוות מהאפליקציה
     // מזהה לא תקין – לא נוגעים בכלום
     assert.equal(await X.M.syncMember('a/b'), 'same');
   }));
+  it('השעיית עסק (b/{bizId}.status במסד האפליקציה, כמו loadBiz) מוחקת את כל העותקים, והחזרה מחזירה', () => inSync(async () => {
+    const mem = (uid) => memIn(SYNC, uid);
+    await bizDoc({ status: 'active' });
+    await X.adb.doc('users/u_z1').set({ bizId: SYNC, role: 'admin', active: true });
+    await X.adb.doc('users/u_z2').set({ bizId: SYNC, role: 'worker', active: true });
+    assert.equal(await X.M.syncMember('u_z1'), 'set'); assert.equal(await X.M.syncMember('u_z2'), 'set');
+    await bizDoc({ status: 'suspended' });
+    const r = await X.M.onBizWrite(SYNC); // מה שהטריגר siteMembersFromBiz מריץ
+    assert.ok(r && r.delete >= 2, JSON.stringify(r));
+    assert.equal(await mem('u_z1'), null); assert.equal(await mem('u_z2'), null);
+    assert.equal(await X.M.syncMember('u_z1'), 'same', 'עסק מושעה – אין העתקה מחדש');
+    await bizDoc({ name: 'בלי status' }); // חסר = לא פעיל
+    assert.equal(await X.M.appRoleFor('u_z1'), null);
+    await bizDoc(null); // עסק שאינו largpeami בלי מסמך = לא קיים
+    assert.equal(await X.M.appRoleFor('u_z1'), null);
+    await bizDoc({ status: 'active' });
+    await X.M.onBizWrite(SYNC);
+    assert.equal(await mem('u_z1'), 'admin'); assert.equal(await mem('u_z2'), 'staff');
+    assert.equal(await X.M.onBizWrite(OTHER_BIZ), null, 'שינוי בעסק אחר לא מסנכרן');
+    // מסד האפליקציה לא השתנה מהסנכרון
+    assert.deepEqual((await X.adb.doc('users/u_z1').get()).data(), { bizId: SYNC, role: 'admin', active: true });
+  }));
+  it('העסק הישן largpeami: בלי מסמך b/largpeami = פעיל; מסמך עם status מושעה = לא פעיל', async () => {
+    const adb = { doc: (p) => (p === 'b/' + H.BIZ ? { get: async () => ({ exists: true, get: (k) => (k === 'status' ? 'suspended' : undefined) }) } : X.adb.doc(p)) };
+    assert.equal(await X.M.bizActive(H.BIZ, X.adb), true);
+    assert.equal(await X.M.bizActive(H.BIZ, adb), false);
+    assert.equal(await X.M.bizActive('BAD/ID', X.adb), false);
+  });
+  it('מרוץ: מינוי והסרה מהירים – הטריגר של המינוי מסיים אחרון, וההרשאה לא נשארת', () => inSync(async () => {
+    await bizDoc({ status: 'active' });
+    const uid = 'u_race';
+    await X.adb.doc('users/' + uid).set({ bizId: SYNC, role: 'worker', active: true });
+    // הטריגר הראשון קורא 'staff'; לפני שהוא כותב, ההסרה קורית והטריגר השני רץ עד הסוף (לא מוצא מה למחוק)
+    let first = true;
+    const slowAdb = { doc: (p) => { const ref = X.adb.doc(p); return { get: async () => {
+      const snap = await ref.get();
+      if (first && p === 'users/' + uid) {
+        first = false;
+        await X.adb.doc('users/' + uid).delete();
+        assert.equal(await X.M.syncMember(uid), 'same');
+      }
+      return snap;
+    } }; } };
+    const r = await X.M.syncMember(uid, { adb: slowAdb });
+    assert.equal(first, false, 'התרחיש לא הופעל');
+    assert.equal(r, 'delete', 'אחרי הכתיבה המקור נקרא שוב והעותק נמחק');
+    assert.equal(await memIn(SYNC, uid), null, 'הרשאה שבוטלה נשארה באתר');
+  }));
   it('סנכרון מלא: מוסיף, מעדכן ומוחק עותקים ישנים; הרצה שנייה לא כותבת', () => inSync(async () => {
+    await bizDoc({ status: 'active' });
     await X.adb.doc('users/u_s6').set({ bizId: SYNC, role: 'worker', active: true });
     await X.adb.doc(`b/${SYNC}/members/u_gone`).set({ role: 'admin', at: 1 });
     const r = await X.M.syncAllMembers();

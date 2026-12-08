@@ -836,7 +836,7 @@ describe('פונקציות שרת – שלב 1.4 (קטלוג, מחירים, על
     STAGE27.push('retryDesignImages');
     // === שלב 5.6א – סוף ===
     // === א3 – התחלה === העתקת הרשאות הצוות מהאפליקציה – נבדקות ב-111-multibiz.js. 8 שמות קיבלו תחילית site (H.fn)
-    STAGE27.push('siteMemberFromUser', 'siteMemberFromAdmin', 'siteMemberFromStaff', 'siteMembersResync');
+    STAGE27.push('siteMemberFromUser', 'siteMemberFromAdmin', 'siteMemberFromStaff', 'siteMembersFromBiz', 'siteMembersResync');
     // === א3 – סוף ===
     assert.deepEqual(exported, [...STAGE0, ...Object.keys(FUNCS), ...STAGE15, ...STAGE110, ...STAGE21, ...STAGE22, ...STAGE23, ...STAGE24, ...STAGE25, ...STAGE27].map(H.fn).sort());
     const missing = [];
