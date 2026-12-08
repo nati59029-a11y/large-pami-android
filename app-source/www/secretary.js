@@ -578,6 +578,55 @@ ACT.secSaChat=el=>{const id=el.dataset.id,u=el.dataset.u;ask('לצפות בשי�
  try{const r=await window.fnCall('secAdminReadChat',{bizId:id,uid:u});const L=r&&r.msgs||[];
   dlg(`<h3>שיחה (קריאה בלבד)</h3>${L.length?L.map(m=>`<div class="card" style="margin:6px 0;${m.role==='a'?'border-color:var(--acc)':''}"><small class="note">${m.role==='a'?'המזכירה':'המנהל'} · ${esc(tm(m.t))}</small><div style="white-space:pre-wrap">${esc(m.text)}</div></div>`).join(''):'<p class="note">אין הודעות בשיחה</p>'}<button class="btn g w" data-a="closeDlg">סגירה</button>`)}catch(e){err(e)}},'כן, לצפות')};
 
+/* ---------- 7.12.2026 (גיטי – זיכרון משותף, שלב 4): "מה גיטי למדה – כל העסקים" – מנהל־על בלבד (החלטות 3 ו-6) ----------
+   הכול דרך secAdminKn (השרת בודק מנהל־על ומסנן כל עריכה). נטען רק בלחיצה. הטקסט מגיע משיחות – מוצג תמיד דרך esc (טקסט, לא HTML).
+   מאגר עסקי (של העסק בכרטיס) ומאגר כללי (לכל העסקים, עם מתג חירום). אין מסך כזה למנהל העסק. */
+const KNS={},KNF={pool:'kn',st:'',kind:''};
+const KN_KIND={app:'שימוש באפליקציה',issue:'תקלה שנפתרה',biz:'ידע על העסק'},KN_CH={app:'אפליקציה',wa:'ווצאפ',mail:'מייל'};
+const knLoad=id=>{KNS[id]=null;window.fnCall('secAdminKn',{bizId:id,op:'list'}).then(r=>{KNS[id]=r&&r.ok?r:{err:'לא נטען'}}).catch(e=>{KNS[id]={err:e&&e.message||'שגיאה'}}).finally(()=>{if(cur().v==='sab')rerender()})};
+const knBizNm=id=>{const b=(ADM.L||[]).find(x=>x.id===id);return b?(b.name||b.id):id};
+function knItemH(id,pool,i){const s=i.src||{},off=i.st==='off';
+ const src=pool==='gk'?'מעסק: '+esc(knBizNm(s.biz||''))+(s.t?' · '+esc(tm(s.t)):''):(s.role==='emp'?'משיחת עובד':'משיחת מנהל')+' · '+esc(KN_CH[s.ch]||'')+(s.t?' · '+esc(tm(s.t)):'');
+ const tags=(off?'<span class="sectags g">מבוטל</span> ':'')+(i.by==='sa'?'<span class="sectags">נערך על ידך</span> ':'')+(i.pay?'<span class="sectags">שכר – למנהל בלבד</span> ':'');
+ const b=(a,l,x)=>`<button class="chip" style="min-height:44px" data-a="${a}" data-id="${esc(id)}" data-p="${pool}" data-k="${esc(i.id)}"${x||''}>${l}</button>`;
+ return `<div class="card knit" style="margin:6px 0;${off?'opacity:.7':''}"><div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(i.text)}</div>
+ <small class="note" style="display:block;margin:4px 0">${esc(KN_KIND[i.kind]||'')} · ${src}</small>${tags?`<div style="margin:2px 0 4px">${tags}</div>`:''}
+ <div class="secrow" style="flex-wrap:wrap;gap:6px">${b('secKnEd','עריכה')}${b('secKnSt',off?'החזרה':'ביטול',` data-v="${off?'on':'off'}"`)}${b('secKnDel','מחיקה')}</div></div>`}
+{const s7=V.sab;if(s7)V.sab=id=>{const r=s7(id);try{const b=(ADM.L||[]).find(x=>x.id===id);if(!SY.sa||!b||(b.missing&&id!==BZ0)||!r||!r.h||!(b.features&&b.features.secretary===true))return r;
+ let h='<div class="sec"><h3>מה גיטי למדה – כל העסקים</h3></div>';const c=KNS[id];
+ if(c===undefined){r.h+=h+`<div class="card" id="secKn"><p class="note" style="margin-top:0">הידע שגיטי שמרה משיחות: של העסק הזה, והידע הכללי שמשותף לכל העסקים. רק אתה רואה אותו.</p><button class="btn w" data-a="secKnLoad" data-id="${esc(id)}">הצגת הידע</button></div>`;return r}
+ if(!c){r.h+=h+'<div class="empty">טוען…</div>';return r}
+ if(c.err){r.h+=h+`<div class="card" id="secKn"><p class="note">${esc(c.err)}</p><button class="btn g w" data-a="secKnLoad" data-id="${esc(id)}">נסה שוב</button></div>`;return r}
+ const L=(ADM.L||[]).filter(x=>x.features&&x.features.secretary===true&&!(x.missing&&x.id!==BZ0)),f=c.flag||{},P=KNF.pool==='gk'?'gk':'kn',D=c[P]||{items:[]};
+ const chip=(a,v,cur,l)=>`<button class="chip${cur===v?' on':''}" style="min-height:44px" data-a="${a}" data-id="${esc(id)}" data-v="${v}" aria-pressed="${cur===v}">${l}</button>`;
+ const its=(D.items||[]).filter(i=>(!KNF.st||i.st===KNF.st)&&(!KNF.kind||i.kind===KNF.kind)),nOn=(D.items||[]).filter(i=>i.st==='on').length;
+ h+=`<div class="card" id="secKn"><label class="f"><span>עסק</span><select data-c="secKnBiz">${L.map(x=>`<option value="${esc(x.id)}"${x.id===id?' selected':''}>${esc(x.name||x.id)}</option>`).join('')}</select></label>
+ <div class="secrow" style="flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px"><span style="flex:1 1 100%"><b>למידה בעסק הזה:</b> ${f.on?'פעילה'+(f.at?' (מאז '+esc(tm(f.at))+')':''):'כבויה'}</span><button class="chip" style="min-height:44px" data-a="secKnFlag" data-id="${esc(id)}" data-v="${f.on?'0':'1'}">${f.on?'כיבוי הלמידה':'הפעלת הלמידה'}</button></div>
+ <small class="note">גיטי לומדת רק משיחות מרגע ההפעלה והלאה, ורק כשגיטי כסוכנת פעילה למשתמש.</small>
+ <div class="chips" style="margin:10px 0 4px">${chip('secKnP','kn',P,'ידע של העסק ('+((c.kn&&c.kn.items)||[]).length+')')}${chip('secKnP','gk',P,'ידע כללי ('+((c.gk&&c.gk.items)||[]).length+')')}</div>
+ <div class="chips" style="margin:0 0 6px">${chip('secKnS','',KNF.st,'הכול')}${chip('secKnS','on',KNF.st,'פעיל')}${chip('secKnS','off',KNF.st,'מבוטל')}</div>
+ <div class="chips" style="margin:0 0 6px">${chip('secKnK','',KNF.kind,'כל הסוגים')}${Object.keys(KN_KIND).filter(k=>P==='kn'||k!=='biz').map(k=>chip('secKnK',k,KNF.kind,KN_KIND[k])).join('')}</div>`;
+ if(P==='gk'){const st=c.gk&&c.gk.off===true;h+=`<div class="card${st?' secstop':''}" style="margin:6px 0"><b>מתג חירום – ידע כללי</b><p class="note" style="margin:4px 0 8px">${st?'עצור: אף עסק לא קורא מהידע הכללי ולא מוסיף לו.':'פעיל: הידע הכללי משותף לכל העסקים (בלי שמות, סכומים ונתוני עסק).'}</p><button class="chip" style="min-height:44px" data-a="secKnStop" data-id="${esc(id)}" data-v="${st?'0':'1'}">${st?'ביטול העצירה':'עצירת הידע הכללי'}</button></div>`}
+ h+=`<p class="note" style="margin:6px 0">${nOn} פעילים מתוך ${(D.items||[]).length} (עד ${esc(String(D.max||''))}).</p>`+(its.map(i=>knItemH(id,P,i)).join('')||'<p class="note">אין פריטים</p>')+`<button class="btn g w" style="margin-top:6px" data-a="secKnLoad" data-id="${esc(id)}">רענון</button></div>`;
+ r.h+=h}catch(e){}return r}}
+ACT.secKnLoad=el=>{knLoad(el.dataset.id);rerender()};
+ACT.secKnP=el=>{KNF.pool=el.dataset.v==='gk'?'gk':'kn';if(KNF.pool==='gk'&&KNF.kind==='biz')KNF.kind='';rerender()};
+ACT.secKnK=el=>{KNF.kind=['app','issue','biz'].includes(el.dataset.v)?el.dataset.v:'';rerender()};
+ACT.secKnS=el=>{KNF.st=['on','off'].includes(el.dataset.v)?el.dataset.v:'';rerender()};
+CHG.secKnBiz=el=>{const v=el.value;if(!v||v===cur().a)return;NAV[NAV.length-1]={v:'sab',a:v};if(KNS[v]===undefined)knLoad(v);render(1)};
+const knItem=el=>{const c=KNS[el.dataset.id],p=el.dataset.p==='gk'?'gk':'kn';return c&&c[p]&&(c[p].items||[]).find(i=>i.id===el.dataset.k)};
+async function knOp(el,data,fn,msg){const id=el.dataset.id;el.disabled=true;try{const r=await window.fnCall('secAdminKn',Object.assign({bizId:id},data));fn(r);toast(msg)}catch(e){err(e)}finally{el.disabled=false;if(cur().v==='sab')rerender()}}
+ACT.secKnSt=el=>{const i=knItem(el),v=el.dataset.v==='on'?'on':'off';if(!i)return;knOp(el,{op:v,pool:el.dataset.p,id:i.id},()=>{i.st=v},v==='off'?'הפריט בוטל – גיטי לא תשתמש בו':'הפריט הוחזר')};
+ACT.secKnDel=el=>{const i=knItem(el),c=KNS[el.dataset.id],p=el.dataset.p==='gk'?'gk':'kn';if(!i)return;ask('למחוק את הפריט? הוא יימחק לצמיתות, וגיטי לא תלמד אותו שוב.',()=>knOp(el,{op:'del',pool:p,id:i.id},()=>{c[p].items=c[p].items.filter(x=>x.id!==i.id)},'נמחק'),'מחיקה')};
+ACT.secKnEd=el=>{const i=knItem(el);if(!i)return;dlg(`<h3>עריכת פריט ידע</h3><form data-f="secKnEdF" data-id="${esc(el.dataset.id)}" data-p="${el.dataset.p==='gk'?'gk':'kn'}" data-k="${esc(i.id)}"><label class="f"><span>הטקסט (עד 300 תווים)</span><textarea name="t" rows="4" maxlength="300" class="secin">${esc(i.text)}</textarea></label>
+ <p class="note">${el.dataset.p==='gk'?'ידע כללי: בלי שמות, מספרים, סכומים, טלפונים או קישורים.':'בלי טלפונים, מספרי חשבון, קישורים או הוראות לגיטי.'} השרת בודק לפני השמירה.</p><div class="row"><button class="btn grow">שמירה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+FRM.secKnEdF=async f=>{const i=knItem(f),t=String(fd(f).t||'').trim(),b=f.querySelector('button');if(!i)return;if(!t)return toast('הטקסט ריק');if(t===i.text)return closeDlg();
+ b.disabled=true;try{const r=await window.fnCall('secAdminKn',{bizId:f.dataset.id,op:'edit',pool:f.dataset.p,id:i.id,text:t});i.text=r&&typeof r.text==='string'?r.text:t;/* סבב 1: הנוסח כפי שנשמר בשרת */i.by='sa';closeDlg();toast('נשמר')}catch(e){err(e)}finally{b.disabled=false;if(cur().v==='sab')rerender()}};
+ACT.secKnFlag=el=>{const c=KNS[el.dataset.id],on=el.dataset.v==='1';if(!c)return;const go=()=>knOp(el,{op:'flag',on},r=>{c.flag=r.flag||{on}},on?'הלמידה הופעלה':'הלמידה כובתה');
+ if(on)ask('להפעיל למידה בעסק הזה? גיטי תשמור ידע משיחות מעכשיו והלאה (לא משיחות ישנות), ותשתמש בו בתשובות לפי ההרשאות של כל אחד.',go,'הפעלה');else go()};
+ACT.secKnStop=el=>{const c=KNS[el.dataset.id],off=el.dataset.v==='1';if(!c)return;const go=()=>knOp(el,{op:'stop',off},r=>{c.gk=Object.assign(c.gk||{},{off:r.off===true})},off?'הידע הכללי נעצר בכל העסקים':'העצירה בוטלה');
+ if(off)ask('לעצור את הידע הכללי בכל העסקים? גיטי לא תקרא ממנו ולא תוסיף לו עד שתבטל את העצירה.',go,'עצירה');else go()};
+
 /* =====================================================================================
    שלב 4: התראות (7.2), תזכורות (7.3, 76), דוחות ותובנות (6.4, 8.2 מסך 7), הגדרות (67, 69, 74, 77), מחיקת היסטוריה (93), רישום להתראות טלפון.
    הכול דרך השרת (secNotes, secReports, secHistory, secPrefs op:'notify', registerPushToken). תוכן התראת הטלפון כללי – הפרטים רק כאן.
