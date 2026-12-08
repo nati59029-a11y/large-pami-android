@@ -97,11 +97,11 @@ async function cash(request) {
       const no = (Number.isInteger(d.lastShift) ? d.lastShift : 0) + 1;
       if (no > 999999) throw G.pre('too-many', 'מונה המשמרות מלא');
       const id = shiftId(input.dev, no);
-      // 8.12.2026: מכירות מאוחרות (shLate) של הקופה שהגיעו כשלא הייתה משמרת פתוחה (בלי lateTo) – מוצגות במשמרת החדשה.
-      // שאילתת שוויון על שני שדות (shLate, dev) – אינדקסים רגילים, בלי אינדקס מורכב
-      const lq = await tx.get(db.collection('possale').where('shLate', '==', true).where('dev', '==', input.dev).limit(300));
-      const orphan = lq.docs.filter((x) => x.get('lateTo') == null).slice(0, 200);
-      for (const x of orphan) tx.update(x.ref, { lateTo: id });
+      // 8.12.2026: מכירות מאוחרות של הקופה שהגיעו כשלא הייתה משמרת פתוחה (lateOrph: true, בלי lateTo) – מוצגות במשמרת החדשה.
+      // הסינון במסד (לא בזיכרון): רק היתומות נקראות. שאילתת שוויון בלבד על שני שדות (lateOrph, dev) – אינדקסים רגילים, בלי אינדקס מורכב.
+      // עד 200 בפתיחה אחת (מגבלת הכתיבות בטרנזקציה); השאר – בפתיחה הבאה
+      const lq = await tx.get(db.collection('possale').where('lateOrph', '==', true).where('dev', '==', input.dev).limit(200));
+      for (const x of lq.docs) tx.update(x.ref, { lateTo: id, lateOrph: false });
       tx.create(db.doc('posshift/' + id), { id, dev: input.dev, br: d.br || '_', no, cashier: who.uid, st: 'open', open, mv: [], ack: 0, openAt: now, by: who.uid, sv: 2 }); // sv 2 (8.12.2026): המכירות נושאות shift
       tx.update(dref, { shift: id, lastShift: no, upd: now });
       out = { ok: true, shift: id, no, open };

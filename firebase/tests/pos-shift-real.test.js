@@ -122,7 +122,7 @@ describe('משמרת מול המכירה האמיתית (posSale / posReturn / p
     const S2 = (await cash(CASH, { op: 'open', dev: 'K1', inst: INST1 })).r.shift;
     const late = await sell(CASH, { off: true, soldAt: tMid });
     const ls = await get('possale/' + late.id);
-    assert.deepEqual([ls.shift, ls.shLate, ls.lateTo], [S1, true, S2]);
+    assert.deepEqual([ls.shift, ls.shLate, ls.lateTo, ls.lateOrph], [S1, true, S2, undefined]);
     assert.ok((await all('pospay', ['sale', late.id])).every((p) => p.shift === S1 && p.shLate === true));
     const lg = await all('poslog', ['act', 'shiftLate']);
     assert.equal(lg.length, 1); assert.equal(lg[0].sale, late.id); assert.equal(lg[0].shift, S1);
@@ -152,7 +152,7 @@ describe('משמרת מול המכירה האמיתית (posSale / posReturn / p
     const tIn = (await get('posshift/' + S1)).openAt;
     const o0 = await sell(CASH, { off: true, soldAt: tIn });
     const ov = await get('possale/' + o0.id);
-    assert.deepEqual([ov.shift, ov.shLate, ov.lateTo], [S1, true, undefined]);
+    assert.deepEqual([ov.shift, ov.shLate, ov.lateTo, ov.lateOrph], [S1, true, undefined, true]);
     assert.match((await all('poslog', ['act', 'shiftLate']))[0].note, /המשמרת הבאה/);
     const tGap = Date.now() + 10;
     await new Promise((r) => setTimeout(r, 30));
@@ -163,7 +163,7 @@ describe('משמרת מול המכירה האמיתית (posSale / posReturn / p
     const v = await get('possale/' + g1.id);
     assert.deepEqual([v.shift, v.shLate], [S2, undefined]);
     assert.equal((await all('poslog', ['act', 'shiftLate'])).length, 1);
-    assert.equal((await get('possale/' + o0.id)).lateTo, S2);
+    assert.deepEqual([(await get('possale/' + o0.id)).lateTo, (await get('possale/' + o0.id)).lateOrph], [S2, false]);
     const x2 = await zz(CASH, { op: 'x', shift: S2 });
     assert.deepEqual([x2.r.rep.n, x2.r.rep.late.n, x2.r.rep.late.sales, x2.r.rep.late.ids[0].id], [1, 1, 4990, o0.id]);
     const z2 = await zz(CASH, { op: 'close', shift: S2, counted: 50000 + 4990 });
@@ -201,5 +201,32 @@ describe('משמרת מול המכירה האמיתית (posSale / posReturn / p
     assert.deepEqual(rep.dpay, { cash: 1000 + 1000, card: 2000 });
     assert.equal(rep.cash.debt, 2000);
     assert.equal(rep.cash.expected, 50000 + 7990 + 2000 - 500);
+  });
+
+  // היתומה – מזהה שממוין אחרי כל ה-320 (שאילתה עם limit בלי סינון במסד הייתה מפספסת אותה)
+  it('פתיחת משמרת: 320 מאוחרות שכבר שויכו + יתומה אחת (וגם יתומה של קופה אחרת) – רק היתומה של הקופה משויכת, בלי לגעת בשאר', async () => {
+    await prep(async (d) => {
+      for (let k = 0; k < 320; k += 160) {
+        const b = d.batch();
+        for (let i = k; i < k + 160; i++) {
+          const id = 'K1-9' + String(i).padStart(5, '0');
+          b.set(d.doc(P('possale/' + id)), { id, dev: 'K1', gross: 100, pm: { cash: 100 }, st: 'ok', shift: 'K1-S000001', shLate: true, lateTo: 'K1-S000002', lateOrph: false, soldAt: 1, at: 2 });
+        }
+        await b.commit();
+      }
+    });
+    await set('possale/K1-999999', { id: 'K1-999999', dev: 'K1', gross: 777, pm: { cash: 777 }, st: 'ok', shift: 'K1-S000003', shLate: true, lateOrph: true, soldAt: 1, at: 3 });
+    await set('possale/K2-099999', { id: 'K2-099999', dev: 'K2', gross: 555, pm: { cash: 555 }, st: 'ok', shift: 'K2-S000001', shLate: true, lateOrph: true, soldAt: 1, at: 3 });
+    await set('posdev/K1', { lastShift: 3 }, true);
+    const S4 = (await cash(CASH, { op: 'open', dev: 'K1', inst: INST1 })).r.shift;
+    assert.equal(S4, 'K1-S000004');
+    const o = await get('possale/K1-999999');
+    assert.deepEqual([o.lateTo, o.lateOrph], [S4, false]);
+    assert.deepEqual([(await get('possale/K2-099999')).lateOrph, (await get('possale/K2-099999')).lateTo], [true, undefined]);
+    const moved = (await all('possale', ['lateTo', S4])).map((x) => x._id);
+    assert.deepEqual(moved, ['K1-999999']);
+    assert.equal((await all('possale', ['lateTo', 'K1-S000002'])).length, 320);
+    const x = await zz(CASH, { op: 'x', shift: S4 });
+    assert.deepEqual([x.r.rep.n, x.r.rep.late.n, x.r.rep.late.sales, x.r.rep.cash.expected], [0, 1, 777, 50000]);
   });
 });

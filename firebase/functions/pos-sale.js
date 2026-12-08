@@ -171,7 +171,7 @@ const log = (tx, db, o) => tx.set(db.collection('poslog').doc(), Object.assign({
 //   מהחדשה לישנה (posshift/{dev}-S{no}, עד SH_BACK משמרות אחורה, בלי שאילתה ובלי אינדקס) – הראשונה שנפתחה עד soldAt.
 //   שעון מכשיר שמאחר מעט: מכירה רגע אחרי פתיחת המשמרת נופלת בדרך כלל לפער שבין ה-Z לפתיחה – ומשם למשמרת הפתוחה.
 //   המשמרת הזו כבר נסגרה (Z) – shift שלה, shLate: true (לא נספרת ב-Z הסגור), lateTo = המשמרת הפתוחה עכשיו (מוצגת שם בנפרד) + רישום ביומן.
-//   אין משמרת פתוחה – בלי lateTo; פתיחת המשמרת הבאה של הקופה (pos-cash.js open) מסמנת לה lateTo.
+//   אין משמרת פתוחה – בלי lateTo ועם lateOrph: true; פתיחת המשמרת הבאה של הקופה (pos-cash.js open) מסמנת lateTo ו-lateOrph: false.
 //   נמכרה אחרי סגירת המשמרת (בין משמרות) / לא נמצאה – המשמרת הפתוחה עכשיו (אם יש).
 const SH_BACK = 10;
 async function shiftAt(tx, db, d, dev, t, off) {
@@ -197,7 +197,8 @@ async function shiftAt(tx, db, d, dev, t, off) {
   r = ids.length ? pick(await tx.getAll(...ids)) : null;
   return r || { shift: cur, late: false, cur };
 }
-const shiftF = (sh) => (sh && sh.shift ? Object.assign({ shift: sh.shift }, sh.late ? { shLate: true } : {}, sh.late && sh.cur ? { lateTo: sh.cur } : {}) : {});
+// lateOrph: מאוחרת בלי משמרת פתוחה – סימון לשאילתה בפתיחת המשמרת הבאה (pos-cash.js open), שמחליפה אותו ב-lateTo
+const shiftF = (sh) => (sh && sh.shift ? Object.assign({ shift: sh.shift }, sh.late ? { shLate: true } : {}, sh.late ? (sh.cur ? { lateTo: sh.cur } : { lateOrph: true }) : {}) : {});
 
 // ---------- אין נתוני כרטיס (ב 5 קריטריון 7) ----------
 function luhn(d) {
