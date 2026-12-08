@@ -14,9 +14,12 @@
   Optional: -Port 17891 -Printer L130
 
   Endpoints:
-    GET  /status[?p=<name part>]   -> {ok, v, printers[], chosen, saved, port}
+    GET  /status[?p=<name part>]   -> {ok, v, printers[], chosen, saved, port, lbl}   (v 2 / lbl true: label mode)
     POST /print?p=<name part>&s=<size1,size2,...>&name=<job name>
          body = the PNG files one after another (Content-Type: application/octet-stream), sizes in "s"
+         Label mode (v2, 8.12.2026): add &w=<mm>&h=<mm>&r=<n1,n2,...> - every image is a whole label of w x h mm
+         (10..200 mm), printed n times (r: one count per image, 1..999, 20000 labels in total), on paper of that size
+         (the driver's own size when it has one, else a custom size), margins 0, driver defaults (no devmode.bin).
          -> {ok, job, printer, pages} immediately (asynchronous), or {ok:false, err:'no-printer'|'bad-request'|'too-big'|'bad-png', msg}
          The pages are then spooled to the Windows print queue. The job is NEVER cancelled because of paper-out or a printer
          error: it stays in the Windows queue and continues by itself when the problem is fixed.
@@ -49,6 +52,8 @@ $DevFile = Join-Path $Dir 'devmode.bin'
 $LogFile = Join-Path $Dir 'edb-helper.log'
 $MaxBody = 120MB                             # one A4 page at 600 dpi (PNG of a photo) is about 50-65 MB
 $MaxPages = 10
+$MaxLblImages = 30                           # label mode: distinct label images in one job
+$MaxLabels = 20000                           # label mode: labels in one job (all copies)
 # The app's origins on the labels PC: the desktop site (Firebase Hosting) only. The phone app cannot reach this PC's
 # 127.0.0.1 at all (phones send through the cloud queue), so no localhost / WebView origins are accepted.
 $Allowed = @(
@@ -171,17 +176,23 @@ using System.Globalization;
 public class EdbPrintDoc : PrintDocument {
   public Image[] Pages;
   public int Index;
+  // page size in mm (A4 unless label mode) and the print order (indexes into Pages; null = each page once)
+  public float PW = 210f, PH = 297f;
+  public int[] Seq;
+  public int Count { get { return Seq != null ? Seq.Length : (Pages == null ? 0 : Pages.Length); } }
+  public Image Cur { get { return Pages[Seq != null ? Seq[Index] : Index]; } }
   public List<string> Notes = new List<string>();
   // hard margin in 1/100 inch; anything negative, NaN or over 1 inch is treated as absurd -> 0 (no compensation)
   public static float SaneMargin(float v) {
     if (float.IsNaN(v) || float.IsInfinity(v) || v < 0f || v > 100f) return 0f;
     return v;
   }
-  public static Bitmap Flatten(Image src) {
+  public static Bitmap Flatten(Image src) { return Flatten(src, 210f); }
+  public static Bitmap Flatten(Image src, float pw) {
     Bitmap b = new Bitmap(src.Width, src.Height, PixelFormat.Format24bppRgb);
     try {
       // 28.11.2026: the real resolution of the page (A4 width = 210 mm), e.g. 600 dpi - metadata only, no resampling here
-      float dpi = src.Width / (210f / 25.4f);
+      float dpi = src.Width / (pw / 25.4f);
       if (dpi < 50f || dpi > 2400f) dpi = 300f;
       b.SetResolution(dpi, dpi);
       using (Graphics g = Graphics.FromImage(b)) {
@@ -202,7 +213,7 @@ public class EdbPrintDoc : PrintDocument {
     base.OnPrintPage(e);
     try {
       if (Pages == null || Pages.Length == 0) throw new InvalidOperationException("no pages to print");
-      if (Index < 0 || Index >= Pages.Length) throw new InvalidOperationException("page index out of range: " + Index);
+      if (Index < 0 || Index >= Count) throw new InvalidOperationException("page index out of range: " + Index);
       Graphics g = e.Graphics;
       PageSettings ps = e.PageSettings;
       float hx = ps.HardMarginX, hy = ps.HardMarginY;
@@ -210,26 +221,31 @@ public class EdbPrintDoc : PrintDocument {
       RectangleF clip = g.VisibleClipBounds;
       Notes.Add(string.Format(CultureInfo.InvariantCulture,
         "page {0}/{1}: HardMarginX/Y {2}/{3} (1/100 in, used {4}/{5}), PageBounds {6}, VisibleClipBounds {7}, paper {8}, res {9}, dpi {10}x{11}",
-        Index + 1, Pages.Length, hx, hy, ux, uy, e.PageBounds, clip, ps.PaperSize, ps.PrinterResolution, g.DpiX, g.DpiY));
-      using (Bitmap flat = Flatten(Pages[Index])) {
-        Notes.Add(string.Format(CultureInfo.InvariantCulture, "page {0}: flattened {1}x{2} {3}", Index + 1, flat.Width, flat.Height, flat.PixelFormat));
+        Index + 1, Count, hx, hy, ux, uy, e.PageBounds, clip, ps.PaperSize, ps.PrinterResolution, g.DpiX, g.DpiY));
+      // label mode: log only the first page (thousands of identical labels)
+      if (Seq != null && Index > 0) Notes.RemoveAt(Notes.Count - 1);
+      using (Bitmap flat = Flatten(Cur, PW)) {
+        if (Seq == null || Index == 0) Notes.Add(string.Format(CultureInfo.InvariantCulture, "page {0}: flattened {1}x{2} {3}", Index + 1, flat.Width, flat.Height, flat.PixelFormat));
         g.PageUnit = GraphicsUnit.Millimeter;
         // 28.11.2026 (sharpness): the image is drawn at the printer's own resolution (g.DpiX/DpiY = the applied devmode).
         // Same pixel size as the device (e.g. 600 dpi page on a 600 dpi device) -> NearestNeighbor (pixel-exact, no blur);
         // otherwise HighQualityBicubic (the best GDI+ resampling).
-        float sx = (g.DpiX / 25.4f) / (flat.Width / 210f), sy = (g.DpiY / 25.4f) / (flat.Height / 297f);
+        float sx = (g.DpiX / 25.4f) / (flat.Width / PW), sy = (g.DpiY / 25.4f) / (flat.Height / PH);
         bool same = Math.Abs(sx - 1f) < 0.002f && Math.Abs(sy - 1f) < 0.002f;
-        g.InterpolationMode = same ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
-        g.PixelOffsetMode = same ? PixelOffsetMode.Half : PixelOffsetMode.HighQuality;
-        Notes.Add(string.Format(CultureInfo.InvariantCulture, "page {0}: image {1:0.#} dpi -> device {2}x{3} dpi (scale {4:0.###}x{5:0.###}), {6}",
-          Index + 1, flat.Width / (210f / 25.4f), g.DpiX, g.DpiY, sx, sy, same ? "1:1 NearestNeighbor" : "HighQualityBicubic"));
+        // label mode: always NearestNeighbor - the label is drawn at a high resolution, and the barcode bars must stay
+        // solid black (a smoothed edge turns gray, and a thermal printer prints gray as dots)
+        bool nn = same || Seq != null;
+        g.InterpolationMode = nn ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = nn ? PixelOffsetMode.Half : PixelOffsetMode.HighQuality;
+        if (Seq == null || Index == 0) Notes.Add(string.Format(CultureInfo.InvariantCulture, "page {0}: image {1:0.#} dpi -> device {2}x{3} dpi (scale {4:0.###}x{5:0.###}), {6}",
+          Index + 1, flat.Width / (PW / 25.4f), g.DpiX, g.DpiY, sx, sy, same ? "1:1 NearestNeighbor" : nn ? "NearestNeighbor (label)" : "HighQualityBicubic"));
         g.SmoothingMode = SmoothingMode.HighQuality;
         // origin is the printable-area corner: move back by the hard margins to the physical paper corner
         g.TranslateTransform(-ux * 0.254f, -uy * 0.254f);
-        g.DrawImage(flat, new RectangleF(0f, 0f, 210f, 297f));
+        g.DrawImage(flat, new RectangleF(0f, 0f, PW, PH));
       }
       Index++;
-      e.HasMorePages = Index < Pages.Length;
+      e.HasMorePages = Index < Count;
     } catch (Exception ex) {
       Notes.Add("PrintPage error on page " + (Index + 1) + ": " + ex.GetType().FullName + ": " + ex.Message);
       e.HasMorePages = false;
@@ -240,7 +256,9 @@ public class EdbPrintDoc : PrintDocument {
 '@
 
 # Prints all pages in one job: A4, margins 0, each image drawn at exactly 210x297 mm from the physical page corner.
-function Print-Pages([string]$name, [object[]]$images, [string]$job) {
+# Label mode ($lbl = @{ w = mm; h = mm; seq = int[] }): paper w x h mm, each image drawn at exactly w x h mm, in the order of seq,
+# driver defaults (devmode.bin belongs to the edible printer and is not used).
+function Print-Pages([string]$name, [object[]]$images, [string]$job, $lbl = $null) {
   $info = @()
   $k = 0
   foreach ($im in $images) { $k++; $info += "$k) $($im.Width)x$($im.Height) $($im.PixelFormat) $([int]$im.HorizontalResolution)dpi" }
@@ -250,8 +268,8 @@ function Print-Pages([string]$name, [object[]]$images, [string]$job) {
     if (-not $doc.PrinterSettings.IsValid) { throw "printer not valid: $name" }
     $doc.DocumentName = $job
     $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController  # no "Printing..." window
-    $dm = Read-DevMode $name
-    $dmInfo = 'not saved (driver defaults'
+    $dm = if ($lbl) { $null } else { Read-DevMode $name }
+    $dmInfo = if ($lbl) { 'label mode (driver defaults' } else { 'not saved (driver defaults' }
     if ($dm) {
       $h = [EdbWin]::GlobalAlloc(2, [UIntPtr]::new([uint64]$dm.Length)); $p = [EdbWin]::GlobalLock($h)
       [System.Runtime.InteropServices.Marshal]::Copy($dm, 0, $p, $dm.Length); [EdbWin]::GlobalUnlock($h) | Out-Null
@@ -276,13 +294,27 @@ function Print-Pages([string]$name, [object[]]$images, [string]$job) {
       if ($best -and $r.X -gt 0 -and ([long]$r.X * [long]$r.Y) -lt ([long]$best.X * [long]$best.Y)) { $resInfo += " - WARNING: below the best ($($best.X)x$($best.Y)); run edb-helper-setup.bat and choose the highest quality" }
       Log "print ${job}: $resInfo"
     } catch { Log "print ${job}: resolution: unknown ($($_.Exception.Message))" }
-    $a4 = $doc.PrinterSettings.PaperSizes | Where-Object { $_.Kind -eq [System.Drawing.Printing.PaperKind]::A4 } | Select-Object -First 1
-    if ($a4) { $doc.DefaultPageSettings.PaperSize = $a4 }
+    $paper = ''
+    if ($lbl) {
+      # the driver's own paper of this size (1 mm tolerance, 1/100 inch units), else a custom size
+      $pw = [int][Math]::Round($lbl.w / 25.4 * 100); $ph = [int][Math]::Round($lbl.h / 25.4 * 100)
+      $ps0 = $doc.PrinterSettings.PaperSizes | Where-Object { [Math]::Abs($_.Width - $pw) -le 4 -and [Math]::Abs($_.Height - $ph) -le 4 } | Select-Object -First 1
+      if ($ps0) { $doc.DefaultPageSettings.PaperSize = $ps0; $paper = "driver paper '$($ps0.PaperName)' $($ps0.Width)x$($ps0.Height)" }
+      else { $doc.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize('Label', $pw, $ph); $paper = "custom ${pw}x${ph} (1/100 in)" }
+      $doc.PW = [single]$lbl.w; $doc.PH = [single]$lbl.h
+      $doc.Seq = [int[]]$lbl.seq
+    } else {
+      $a4 = $doc.PrinterSettings.PaperSizes | Where-Object { $_.Kind -eq [System.Drawing.Printing.PaperKind]::A4 } | Select-Object -First 1
+      if ($a4) { $doc.DefaultPageSettings.PaperSize = $a4 }
+      $paper = "A4 found: $([bool]$a4)"
+    }
     $doc.DefaultPageSettings.Landscape = $false
     $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
     $doc.OriginAtMargins = $false
     $doc.Pages = [System.Drawing.Image[]]$images
-    Log "print $job on '$name': $($images.Count) image(s) [$($info -join '; ')]; devmode: $dmInfo; A4 found: $([bool]$a4)"
+    $want = $doc.Count
+    $sz = if ($lbl) { "; label $($lbl.w)x$($lbl.h) mm, $want label(s)" } else { '' }
+    Log "print $job on '$name': $($images.Count) image(s) [$($info -join '; ')]$sz; devmode: $dmInfo; $paper"
     try {
       $doc.Print()
     } catch {
@@ -290,7 +322,7 @@ function Print-Pages([string]$name, [object[]]$images, [string]$job) {
       throw
     } finally {
       foreach ($n in $doc.Notes) { Log "print ${job}: $n" }
-      if ($doc.Index -ne $images.Count) { Log "print ${job}: WARNING drew $($doc.Index) of $($images.Count) page(s)" }
+      if ($doc.Index -ne $want) { Log "print ${job}: WARNING drew $($doc.Index) of $want page(s)" }
     }
   } finally { $doc.Dispose() }
 }
@@ -533,7 +565,7 @@ function Handle($client) {
   if ($method -eq 'GET' -and $path -eq '/status') {
     $want = if ($Q.ContainsKey('p') -and $Q['p']) { $Q['p'] } else { $Printer }
     $ch = Find-Printer $want
-    Send-Resp $stream 200 @{ ok = $true; v = 1; printers = @(Get-Printers); chosen = $ch; saved = [bool]($ch -and (Read-DevMode $ch)); port = $Port } $ao $false
+    Send-Resp $stream 200 @{ ok = $true; v = 2; lbl = $true; printers = @(Get-Printers); chosen = $ch; saved = [bool]($ch -and (Read-DevMode $ch)); port = $Port } $ao $false
     return
   }
 
@@ -545,7 +577,26 @@ function Handle($client) {
     if ($len -gt $MaxBody) { Send-Resp $stream 413 @{ ok = $false; err = 'too-big' } $ao $false; return }
     $sizes = @(); foreach ($s in ([string]$Q['s']).Split(',')) { $n = 0L; if ([long]::TryParse($s, [ref]$n) -and $n -gt 8) { $sizes += $n } else { $sizes = @(); break } }
     $sum = 0L; foreach ($n in $sizes) { $sum += $n }
-    if ($sizes.Count -lt 1 -or $sizes.Count -gt $MaxPages -or $sum -ne $len) { Send-Resp $stream 400 @{ ok = $false; err = 'bad-request' } $ao $false; return }
+    # label mode (w, h, r): all three or none
+    $lbl = $null
+    if ($Q.ContainsKey('w') -or $Q.ContainsKey('h') -or $Q.ContainsKey('r')) {
+      $inv = [Globalization.CultureInfo]::InvariantCulture; $sty = [Globalization.NumberStyles]::AllowDecimalPoint
+      $w = 0.0; $hh = 0.0
+      $okL = [double]::TryParse([string]$Q['w'], $sty, $inv, [ref]$w) -and [double]::TryParse([string]$Q['h'], $sty, $inv, [ref]$hh) -and $w -ge 10 -and $w -le 200 -and $hh -ge 10 -and $hh -le 200
+      $seq = New-Object System.Collections.Generic.List[int]
+      $reps = @(([string]$Q['r']).Split(','))
+      if ($okL -and $reps.Count -eq $sizes.Count) {
+        for ($i = 0; $i -lt $reps.Count; $i++) {
+          $n = 0; if (-not [int]::TryParse($reps[$i], [ref]$n) -or $n -lt 1 -or $n -gt 999) { $okL = $false; break }
+          for ($k = 0; $k -lt $n; $k++) { $seq.Add($i) }
+          if ($seq.Count -gt $MaxLabels) { $okL = $false; break }
+        }
+      } else { $okL = $false }
+      if (-not $okL -or $sizes.Count -gt $MaxLblImages) { Send-Resp $stream 400 @{ ok = $false; err = 'bad-request' } $ao $false; return }
+      $lbl = @{ w = [Math]::Round($w, 1); h = [Math]::Round($hh, 1); seq = $seq.ToArray() }
+    }
+    $maxP = if ($lbl) { $MaxLblImages } else { $MaxPages }
+    if ($sizes.Count -lt 1 -or $sizes.Count -gt $maxP -or $sum -ne $len) { Send-Resp $stream 400 @{ ok = $false; err = 'bad-request' } $ao $false; return }
     $client.ReceiveTimeout = 120000
     $body = New-Object byte[] $len
     Read-Exact $stream $body 0 ([int]$len)
@@ -566,18 +617,19 @@ function Handle($client) {
       } catch { Send-Resp $stream 400 @{ ok = $false; err = 'bad-png' } $ao $false; return }
       $job = ([string]$Q['name']) -replace '[^A-Za-z0-9_.-]', ''
       if ($job.Length -gt 40) { $job = $job.Substring(0, 40) }
-      if (-not $job) { $job = 'edible' }
+      if (-not $job) { $job = if ($lbl) { 'labels' } else { 'edible' } }
       # asynchronous: answer with the job id now, then spool (the station polls GET /job/<id>)
       Prune-Jobs
       $hid = New-JobId
-      $j = @{ id = $hid; state = 'printing'; code = 'spool'; raw = ''; printer = $name; pages = $images.Count; doc = "$job-$hid"; t0 = (Get-Date); waitSince = $null; end = $null; mask = 0; why = ''; removed = $false }
+      $np = if ($lbl) { $lbl.seq.Length } else { $images.Count }
+      $j = @{ id = $hid; state = 'printing'; code = 'spool'; raw = ''; printer = $name; pages = $np; doc = "$job-$hid"; t0 = (Get-Date); waitSince = $null; end = $null; mask = 0; why = ''; removed = $false }
       $Jobs[$hid] = $j
-      Send-Resp $stream 200 @{ ok = $true; job = $hid; printer = $name; pages = $images.Count } $ao $false
+      Send-Resp $stream 200 @{ ok = $true; job = $hid; printer = $name; pages = $np } $ao $false
       try { $client.Close() } catch { }
       try {
-        Print-Pages $name $images $j.doc
+        Print-Pages $name $images $j.doc $lbl
         $j.code = 'printing'
-        Log "spooled $($images.Count) page(s) on '$name' ($($j.doc))"
+        Log "spooled $np page(s) on '$name' ($($j.doc))"
       } catch {
         $j.raw = [string]$_.Exception.Message
         Set-JobEnd $j 'err' 'print-failed'

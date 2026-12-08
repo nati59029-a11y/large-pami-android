@@ -1,0 +1,86 @@
+# Checks edb-helper.ps1 on a GitHub Windows runner (Windows PowerShell 5.1). Run by .github/workflows/edb-helper-check.yml.
+# ASCII only. Exit code 1 on any failure.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+$ps1 = Join-Path $root 'edb-helper.ps1'
+$fail = 0
+function Check([string]$name, [bool]$ok, $info) { if ($ok) { Write-Host "PASS $name" } else { Write-Host "FAIL $name | $info"; $script:fail++ } }
+
+# 1) syntax
+$tok = $null; $err = $null
+[System.Management.Automation.Language.Parser]::ParseFile($ps1, [ref]$tok, [ref]$err) | Out-Null
+Check 'syntax' ($err.Count -eq 0) (($err | ForEach-Object { $_.Message }) -join '; ')
+$bad = [System.IO.File]::ReadAllBytes($ps1) | Where-Object { $_ -gt 127 } | Select-Object -First 1
+Check 'ascii only' ($null -eq $bad) 'non-ASCII byte found'
+
+# 2) a test printer that writes to a file (Generic / Text Only on a local file port) - no dialog, no real printer
+$out = Join-Path $env:RUNNER_TEMP 'lbltest.prn'
+$prn = 'LBLTEST Citizen CL-E321'
+$havePrinter = $false
+try {
+  Add-PrinterDriver -Name 'Generic / Text Only' -ErrorAction Stop
+  Add-PrinterPort -Name $out -ErrorAction Stop
+  Add-Printer -Name $prn -DriverName 'Generic / Text Only' -PortName $out -ErrorAction Stop
+  $havePrinter = $true
+} catch { Write-Host "NOTE test printer not available: $($_.Exception.Message)" }
+
+# 3) start the helper (edible printer name that does not exist - edible mode is not exercised here)
+$p = Start-Process powershell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ps1, '-Printer', 'NO-SUCH-EDB') -PassThru -WindowStyle Hidden
+$base = 'http://127.0.0.1:17891'
+$up = $false
+for ($i = 0; $i -lt 40 -and -not $up; $i++) { Start-Sleep -Milliseconds 500; try { Invoke-RestMethod "$base/status" -TimeoutSec 3 | Out-Null; $up = $true } catch { } }
+Check 'helper starts and answers' $up ''
+if (-not $up) { exit 1 }
+$origin = 'https://businessmanagement-app.web.app'
+function Post([string]$q, [byte[]]$body) {
+  try {
+    $r = Invoke-WebRequest "$base$q" -Method Post -Body $body -ContentType 'application/octet-stream' -Headers @{ Origin = $origin } -UseBasicParsing -TimeoutSec 60
+    return @{ code = [int]$r.StatusCode; j = ($r.Content | ConvertFrom-Json) }
+  } catch [System.Net.WebException] {
+    $resp = $_.Exception.Response; if (-not $resp) { return @{ code = 0; j = $null } }
+    $sr = New-Object System.IO.StreamReader($resp.GetResponseStream()); $t = $sr.ReadToEnd()
+    return @{ code = [int]$resp.StatusCode; j = ($t | ConvertFrom-Json) }
+  }
+}
+
+$st = Invoke-RestMethod "$base/status?p=CL-E321" -TimeoutSec 5
+Check 'status v2 with label mode' ($st.v -eq 2 -and $st.lbl -eq $true) ($st | ConvertTo-Json -Compress)
+if ($havePrinter) { Check 'status finds the label printer by name part' ($st.chosen -eq $prn) $st.chosen }
+
+# a 50x25 mm label at 900 dpi (1773x885), 32bpp with alpha like the app's canvas, black bars
+Add-Type -AssemblyName System.Drawing
+$bmp = New-Object System.Drawing.Bitmap(1773, 885, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+$g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::White)
+for ($x = 200; $x -lt 1500; $x += 24) { $g.FillRectangle([System.Drawing.Brushes]::Black, $x, 500, 12, 300) }
+$g.Dispose()
+$ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+$png = $ms.ToArray(); $two = [byte[]]($png + $png)
+
+$r = Post "/print?p=NO-SUCH-PRINTER&s=$($png.Length)&w=50&h=25&r=3" $png
+Check 'label mode: unknown printer -> 404 no-printer' ($r.code -eq 404 -and $r.j.err -eq 'no-printer') ($r | ConvertTo-Json -Compress)
+$r = Post "/print?p=CL-E321&s=$($png.Length)&w=50&h=25" $png
+Check 'label mode: w/h without r -> 400' ($r.code -eq 400) $r.code
+$r = Post "/print?p=CL-E321&s=$($png.Length)&w=5&h=25&r=1" $png
+Check 'label mode: width 5 mm -> 400' ($r.code -eq 400) $r.code
+$r = Post "/print?p=CL-E321&s=$($png.Length),$($png.Length)&w=50&h=25&r=1" $two
+Check 'label mode: r count <> image count -> 400' ($r.code -eq 400) $r.code
+$r = Post "/print?p=CL-E321&s=$($png.Length)&w=50&h=25&r=1000" $png
+Check 'label mode: 1000 copies of one image -> 400' ($r.code -eq 400) $r.code
+
+if ($havePrinter) {
+  $r = Post "/print?p=CL-E321&s=$($png.Length),$($png.Length)&w=50&h=25&r=3,2&name=labels" $two
+  Check 'label mode: job accepted (5 labels)' ($r.code -eq 200 -and $r.j.ok -and $r.j.pages -eq 5 -and $r.j.printer -eq $prn) ($r | ConvertTo-Json -Compress)
+  $state = ''
+  if ($r.j.job) {
+    for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Seconds 1; $j = Invoke-RestMethod "$base/job/$($r.j.job)" -TimeoutSec 20; $state = "$($j.state)/$($j.code)"; if ($j.state -eq 'done' -or $j.state -eq 'err') { break } }
+  }
+  Check 'label mode: job finished (done)' ($state -eq 'done/done') $state
+  $log = Get-Content (Join-Path $root 'edb-helper.log') -Raw
+  Check 'log: label 50x25 mm, 5 labels, drew 5 pages' (($log -match 'label 50x25 mm, 5 label\(s\)') -and ($log -notmatch 'WARNING drew')) ''
+  Check 'log: NearestNeighbor (label)' ($log -match 'NearestNeighbor \(label\)|1:1 NearestNeighbor') ''
+  Check 'output file written' ((Test-Path $out) -and ((Get-Item $out).Length -gt 0)) ''
+} else { Write-Host 'SKIP real print (no test printer on this runner)' }
+
+try { Stop-Process -Id $p.Id -Force } catch { }
+if ($fail) { Write-Host "RESULT: $fail failed"; exit 1 }
+Write-Host 'RESULT: all passed'

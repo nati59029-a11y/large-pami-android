@@ -523,10 +523,49 @@ async function htmlPrint(labels,seq,L,br){const U=await Promise.all(L.map(b=>hiP
  await Promise.all(Array.from(D.images).map(im=>im.complete?0:new Promise(r=>{im.onload=im.onerror=r})));
  f.contentWindow.focus();f.contentWindow.print();
  setTimeout(()=>{if(document.getElementById('lblPf')===f)f.remove();U.forEach(u=>URL.revokeObjectURL(u))},120000)}
+/* ---------- מדבקות דרך עוזר ההדפסה, לפי שם המדפסת (8.12.2026, בקשת בעל העסק) ----------
+   בתחנה (lqStn) שהוגדרה בה מדפסת מדבקות (EdbSt.cfg().ln, ברירת מחדל CL-E321): המדבקות יוצאות רק במדפסת הזו, גם כשמדפסת ברירת המחדל
+   של Windows אחרת. כל מדבקה ייחודית – PNG בגודל המלא (פי HK), כולל פסי הברקוד ואותה הקטנה/הזזה של htmlPrint; העוזר מדפיס אותה n פעמים
+   בגודל המדבקה (w×h מ"מ). השדה ריק – דרך Chrome כמו קודם. עוזר ישן – דרך Chrome עם הודעה (תקופת מעבר).
+   העוזר לא עונה / המדפסת לא נמצאה – שגיאה (לא מדפיסים במדפסת אחרת). */
+let LHS={t:0,k:'',v:null},LHF=''; // LHF – למה ההדפסה האחרונה יצאה דרך Chrome (עוזר ישן), להודעה
+async function lhGet(){const E=root.EdbSt;if(!E||!E.cfg||!E.hStatus)return{p:null};const c=E.cfg();if(!c.ln)return{p:null};
+ const p={port:c.port,name:c.ln},k=c.port+'|'+c.ln;if(LHS.v&&LHS.k===k&&Date.now()-LHS.t<60000)return LHS.v;
+ const r=await E.hStatus(p);let v;
+ if(!r.ok)v={p:null,why:'עוזר ההדפסה במחשב לא עונה (בדקו שהוא פועל – edb-helper.bat)'};
+ else if(!(+r.j.v>=2&&r.j.lbl===true))v={p:null,old:1,why:'עוזר ההדפסה במחשב ישן – צריך להעתיק את הגרסה החדשה של edb-helper.ps1'};
+ else if(!r.j.chosen)v={p:null,why:'מדפסת המדבקות "'+c.ln+'" לא נמצאה במחשב'};
+ else v={p};
+ LHS={t:v.p?Date.now():0,k,v};return v}
+// תמונת מדבקה שלמה: רקע לבן, הציור (draw/drawT) מוקטן פי PSC במרכז ומוזז PUP מ"מ למעלה (כמו htmlPrint), והפסים מלאים בשחור
+const lhPng=(b,br,wmm)=>new Promise((ok,no)=>{const D=b.T?LblTpl.dims(b.T.w,b.T.h):{W,H},c=document.createElement('canvas');c.width=D.W*HK;c.height=D.H*HK;const x=c.getContext('2d');
+ x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality='high';
+ const k=HK*PSC,ox=(1-PSC)/2*c.width,oy=(1-PSC)/2*c.height-PUP*c.width/wmm;
+ const g=new Proxy(x,{get(t,p){if(p==='setTransform')return(a,b1,c1,d,e,f)=>t.setTransform(a*k,b1*k,c1*k,d*k,e*k+ox,f*k+oy);const v=t[p];return typeof v==='function'?v.bind(t):v},set(t,p,v){t[p]=v;return true}});
+ g.setTransform(1,0,0,1,0,0);const o=br?{rects:[],brand:br}:{rects:[]};if(b.T)drawT(g,b.T,b.it,o);else draw(g,b.tpl,b.it,o);
+ x.setTransform(1,0,0,1,0,0);x.fillStyle='#000';(o.rects||[]).forEach(r=>x.fillRect(r[0]*k+ox,r[1]*k+oy,r[2]*k,r[3]*k));
+ c.toBlob(q=>q?ok(q):no(new Error('התמונה לא נוצרה')),'image/png')});
+// עבודה אחת אצל העוזר (עד 30 מדבקות שונות). מעקב קצר (עד 40 שניות): נכשל – שגיאה; ממתין (חסר נייר...) – מחזיר את ההודעה,
+// העבודה נשארת בתור של Windows וממשיכה לבד. עדיין מדפיס – בסדר (עבודה גדולה)
+async function lhPrint(p,L,br,labels){const E=root.EdbSt,l0=labels[0]||{},wmm=(l0.pw||PW)*25.4/72,hmm=(l0.ph||PH)*25.4/72,B=[];
+ for(const b of L)B.push(await lhPng(b,br,wmm));
+ const n=L.map(b=>Math.max(1,Math.min(999,Math.floor(+(b&&b.n)||1)))); // כמו expand
+ const s=await E.hPrint(p,B,'labels','&w='+wmm.toFixed(1)+'&h='+hmm.toFixed(1)+'&r='+n.join(','));if(!s.ok)throw new Error(s.msg);
+ const P=c=>(E.PS&&E.PS[c]&&E.PS[c].t)||'';
+ for(let i=0;i<20;i++){await new Promise(z=>setTimeout(z,2000));const j=await E.hJob(p,s.job);if(!j.ok)continue;const st=j.j.state,c=String(j.j.code||'');
+  if(st==='done')return'';if(st==='err')throw new Error(P(c)||'ההדפסה במדפסת המדבקות נכשלה');if(st==='waiting')return P(c)||'המדפסת ממתינה'}
+ return''}
+// הדפסה במחשב: דרך עוזר ההדפסה (בתחנה עם מדפסת מדבקות) או דרך Chrome. מחזיר הודעה על מצב המדפסת ('' – בלי)
+async function deskPrint(L,br){LHF='';const r=await build(L,br,true);
+ if(lqStn()){const h=await lhGet();
+  if(h.p){let w='';for(let i=0;i<L.length;i+=30){const m=await lhPrint(h.p,L.slice(i,i+30),br,r.labels.slice(i,i+30));if(m)w=m}return w}
+  if(h.why&&!h.old)throw new Error(h.why);
+  if(h.why)LHF=h.why}
+ await htmlPrint(r.labels,r.seq,L,br);return''}
 /* ---------- הדפסה מכל המכשירים למדפסת המדבקות שבמחשב (7.12.2026, בקשת בעל העסק) ----------
    המחשב שמסומן בו "המחשב הזה = תחנת הדפסה" (EdbSt – המחשב של הדף האכיל, שמחוברת אליו גם מדפסת המדבקות) מדפיס מדבקות כמו היום (htmlPrint).
-   כל מכשיר אחר (טלפון / מחשב אחר) – תמיד שולח לתחנה: עבודה ב-lblq (st 'new'), התחנה תופסת (taken), מדפיסה ב-htmlPrint
-   (כרום עם --kiosk-printing – ישר למדפסת המדבקות, כמו הדפסה רגילה מהמחשב) ומסמנת done / err. lblst/main – "דופק" התחנה (כל 10 דקות).
+   כל מכשיר אחר (טלפון / מחשב אחר) – תמיד שולח לתחנה: עבודה ב-lblq (st 'new'), התחנה תופסת (taken), מדפיסה ב-deskPrint
+   (עוזר ההדפסה לפי שם המדפסת; בלי שם – כרום עם --kiosk-printing, כמו הדפסה רגילה מהמחשב) ומסמנת done / err. lblst/main – "דופק" התחנה (כל 10 דקות).
    אין תחנה פעילה (או אין גישה לענן) – חלון בחירה: לשלוח בכל זאת (יודפס כשהמחשב יופעל) או להדפיס מהמכשיר הזה כמו קודם.
    הלוגו והחותמת – מההגדרה של העסק במחשב, לפי הבחירה של השולח (f). עבודה ישנה מיממה לא מודפסת. */
 const LQDAY=864e5,LQFRESH=25*60000;
@@ -551,7 +590,7 @@ const lqRm=x=>{const i=LQP.findIndex(y=>y.id===x.id);if(i<0)return false;LQP.spl
 const lqKick=ms=>{clearTimeout(LQPT);if(!LQPR)LQPT=setTimeout(lqPoll,ms)};
 async function lqPoll(){if(LQPR)return;LQPR=1;clearTimeout(LQPT);
  try{for(const x of LQP.slice()){let j=null;try{const d=await fsx('/lblq/'+x.id);j=d&&d.fields?dec(d):null}catch(e){if(e&&e.code===404){lqRm(x);continue}}
-  if(j&&j.st==='done'){if(lqRm(x))toast('המדבקות הודפסו במחשב'+(x.n>1?' ('+x.n+')':''))}
+  if(j&&j.st==='done'){if(lqRm(x)){if(j.msg&&/^המדפסת: /.test(j.msg))lqWarn('המדבקות נשלחו למדפסת במחשב',j.msg);else toast('המדבקות הודפסו במחשב'+(x.n>1?' ('+x.n+')':''))}}
   else if(j&&j.st==='err'){if(lqRm(x))lqWarn('ההדפסה במחשב נכשלה',j.msg||'')}
   else if(Date.now()-x.t>(x.q?LQDAY:15*60000)){if(lqRm(x)&&!x.q)lqWarn('לא התקבל אישור מהמחשב','בדקו במחשב אם המדבקות יצאו. אם לא – שלחו שוב.')}}}
  finally{LQPR=0;if(LQP.length)LQPT=setTimeout(lqPoll,document.hidden?15000:4000)}}
@@ -595,8 +634,8 @@ async function lqOne(x){const j=dec(x.document),id=j.id;
   const L=P.L.map(r=>{if(r.T){const T=rowT(r.T);return T?{it:r.it,tpl:r.tpl,n:r.n,T}:null}return typeof r.tpl==='number'?{it:r.it,tpl:r.tpl,n:r.n}:null});
   if(L.some(r=>!r))throw new Error('תבנית מדבקה לא תקינה');
   if(!S.c0)await loadCfg();const br=brJob(P.f);
-  await lqLock(async()=>{const r=await build(L,br,true);await htmlPrint(r.labels,r.seq,L,br)});
-  toast('הודפסו מדבקות שנשלחו מטלפון'+(+j.n>1?' ('+(+j.n)+')':''))}
+  const w=await lqLock(()=>deskPrint(L,br));if(w)msg='המדפסת: '+w;else if(LHF)msg='הודפס במחשב דרך Chrome ('+LHF+')';
+  toast((w?'מדבקות מטלפון – '+w:'הודפסו מדבקות שנשלחו מטלפון')+(+j.n>1?' ('+(+j.n)+')':''))}
  catch(e){st='err';msg=String(e&&e.message||e).slice(0,200)}
  try{await lqSet(id,{st,msg})}catch(e){}}
 async function lqTick(){let wait=15000;
@@ -614,9 +653,10 @@ setTimeout(lqTick,10000);
 async function lblGo(el,L,g){if(!lqStn())return lqGo(el,L,g);return lblHere(el,L,g)}
 async function lblHere(el,L,g){if(el)el.disabled=true;toast('מכין להדפסה…');API.last=L; // last – השורות שנשלחו אחרונות (לבדיקות)
  try{const C=typeof shNat==='function'?shNat():null;
-  if(!(C&&C.Plugins&&C.Plugins.PdfPrint)&&isDesk()){const br=bOpt();await lqLock(async()=>{const r=await build(L,br,true);await htmlPrint(r.labels,r.seq,L,br)})}
+  let w='';
+  if(!(C&&C.Plugins&&C.Plugins.PdfPrint)&&isDesk()){const br=bOpt();w=await lqLock(()=>deskPrint(L,br))}
   else await pOut(await build(L),C);
-  toast('נשלח להדפסה'+(g&&g.tot?' ('+g.tot+' מדבקות)':''));return true}
+  if(w)lqWarn('המדבקות נשלחו למדפסת','המדפסת: '+w);else toast('נשלח להדפסה'+(g&&g.tot?' ('+g.tot+' מדבקות)':'')+(LHF?' – דרך Chrome: '+LHF:''));return true}
  catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e));return false}finally{if(el)el.disabled=false}}
 /* ---------- מוצר חדש במלאי / עריכת מוצר (טופס המוצר המלא של orders-staff.js) ---------- */
 const pOf=(id,d)=>inv().find(x=>x.id===id)||(window.__ox&&window.__ox.P||[]).find(x=>x.id===id)||Object.assign({id},d||{});
