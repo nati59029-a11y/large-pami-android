@@ -131,8 +131,19 @@ function nameIn(text, idx) {
 const INVIS = /[\u200b-\u200f\u2060-\u2064\ufeff]/;
 const ODIG = /(?![0-9])\p{Nd}/u;
 const ADDR = /(?<![\u0590-\u05FF])[ובהלמש]?(?:רחוב|רח['׳"]|שדרות|שד['׳"]|דירה|קומה|בניין|בנין)(?![\u0590-\u05FF])(?:\s+[^\s\d]+){0,3}\s*\d/;
-// החלטת בעל העסק (8.12.2026, אפשרות ב): בפריט 'cust' – מספר בית של 3–4 ספרות מיד אחרי מילת כתובת (רחוב 120) לא חוסם; הפריט נשמר "מבקש אישור" (flag 'addr')
-const ADDR_NUM = /((?<![\u0590-\u05FF])[ובהלמש]?(?:רחוב|רח['׳"]|שדרות|שד['׳"]|דירה|קומה|בניין|בנין)(?![\u0590-\u05FF])(?:\s+[^\s\d]+){0,3}\s*)\d{3,4}(?![\d])/g;
+// החלטת בעל העסק (8.12.2026, אפשרות ב): בפריט 'cust' – מספר בית של 3–4 ספרות אחרי רחוב / רח׳ / שדרות / שד׳ + שם רחוב (מילה או שתיים) לא חוסם;
+//   הפריט נשמר "מבקש אישור" (flag 'addr'). תיקון בדיקת אבטחה: רק מופע אחד בפריט (יותר = חסום – אחרת אפשר לפצל טלפון / כרטיס), ושם הרחוב
+//   אותיות בלבד ובלי מילות מזהה / מחיר ("רחוב מספר הזמנה 4567" – חסום)
+const STREET_NUM = /(?<![\u0590-\u05FF])[ובהלמש]?(?:רחוב|רח['׳"]|שדרות|שד['׳"])(?![\u0590-\u05FF])((?:\s+[^\s\d]+){1,2})\s+\d{3,4}(?!\d)/g;
+const STREET_W = /^[\u05D0-\u05EA'׳"-]{2,}$/;
+const STREET_BAD = /מספר|מס['׳"]|הזמנ|לקוח|קוד|טלפון|טל['׳"]|נייד|פלאפון|כרטיס|אסמכת|מעקב|משלוח|חבילה|מחיר|עלות|סכום|תשלום|ת['׳"]ז|זהות|חשבון|בנק|סניף|מבצע|הנחה|קופון|שובר|אישור|סיסמ|תעודה|עוסק|ח['׳"]פ|^(?:היא|הוא|זה|עד|רק|כ|דירה|קומה|בניין|בנין|רחוב|שדרות)$/;
+function streetStrip(s) {
+  const m = [...s.matchAll(STREET_NUM)];
+  if (m.length !== 1) return s; // אף מופע, או יותר מאחד – בלי פטור
+  const w = m[0][1].trim().split(/\s+/);
+  if (!w.every((x) => STREET_W.test(x) && !STREET_BAD.test(x))) return s;
+  return s.slice(0, m[0].index) + s.slice(m[0].index + m[0][0].length);
+}
 const custPre = (text) => (INVIS.test(text) ? 'ctrl' : ODIG.test(text) ? 'num' : '');
 function whyNot(text, scope, names) {
   if (typeof text !== 'string') return 'empty';
@@ -149,7 +160,7 @@ function whyNot(text, scope, names) {
   if (SAFE_RE.pay.test(s)) return 'pay';
   if (SAFE_RE.secret.test(s) || longNumOut(s)) return 'secret';
   if (scope === 'gk' || scope === 'cust') { // cust – פריט ללקוחות: מספרים וסכומים חסומים
-    if (bigNum(scope === 'cust' ? s.replace(ADDR_NUM, '$1') : s)) return 'num';
+    if (bigNum(scope === 'cust' ? streetStrip(s) : s)) return 'num';
     if (MONEY.test(s)) return 'money';
     // החלטת בעל העסק (8.12.2026): בפריט לקוחות שמות וכתובות לא חוסמים – הפריט נשמר עם ok:false ("מבקש אישור", lib/edb-kn.js)
     if (scope === 'gk' && nameIn(s, nameIdx(names))) return 'name';
