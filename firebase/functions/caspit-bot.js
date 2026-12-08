@@ -7,7 +7,7 @@
 //                                             מסרב: no-dev (אין מחשב), pending (בקשה ממתינה < 10 דקות – מחזיר אותה), running (סנכרון רץ).
 //                                             התוסף (0.1.5) בודק כל דקה ב-poll; hello עם req לוקח את הבקשה פעם אחת (req.took, req.run).
 //   cxBot (HTTP, europe-west1 בלבד, POST JSON, Authorization: Bearer) – העסק נקבע רק מהאסימון. עסק פעיל + תוספת orders.
-//          זהות סינתטית { uid:'cxbot:<id>', role:'manager', bot:true }. רק הפעולות שב-README (hello, cfg, upload, preview, apply, export, report, importResult, poll, hkSnap)
+//          זהות סינתטית { uid:'cxbot:<id>', role:'manager', bot:true }. רק הפעולות שב-README (hello, cfg, upload, preview, apply, export, report, importResult, poll, hkSnap, promoQ, promoMark)
 //          – אף פעם לא cxSetCfg / cxDnOk / cxFix / אסימונים / לקוחות. מגבלות: 600 פניות ו-10 ריצות ביום לעסק; 30 ניסיונות כושלים ביום לכתובת IP (גיבוב);
 //          poll (כל דקה) – פטור מהמונה היומי (600), אבל עובר אימות אסימון ומונה ה-IP; כותב pl לכל היותר פעם ב-5 דקות.
 //          ריצה מבקשה בטלפון (hello עם req תקין) לא נספרת במגבלת 10 הריצות – כל בקשה נוצרה בלחיצה של מנהל.
@@ -35,6 +35,7 @@
 //          קריאה: cxBotTok({ op:'hours', m }) – מנהל בלבד (mgrW) → { m, list:[{ br, e, nm, rows, n, at }] } (מסך "שעות עובדים" באפליקציה, cx-hours.js; התאמה לפי שם – shfcfg/map).
 //   לקוחות הקפה (24.11, hk-import.js): op:'hkSnap' – { run?, day:'YYYY-MM-DD', rows:[{ xc, tz, name, ph, addr, bal }] } (bal אגורות, חוב = חיובי, עד 2000 שורות).
 //          לפני אישור ראשון באפליקציה – נשמר כ"ממתין לאישור" בלבד; אחרי האישור – הפרשים מול התמונה הקודמת. עד HK_DAY תמונות ביום לעסק (hk ב-private/cxbot). caps כולל 'hk'.
+//   מבצעים לכספית (7.12.2026, תוסף 0.1.31): promoQ / promoMark / report kind:'promo' – ראו "0.1.31" בהמשך הקובץ. רק בלחיצה של בעל העסק בחלון התוסף.
 //   מוצרים כל 30 דקות (26.11.2026, תוסף 0.1.23, caps 'prod30'): התוסף מוריד קטלוג → upload → preview → apply → export new/price/upd, בלי hello,
 //          ומסיים ב-report { kind:'prod', run, st:'ok'|'fail'|'skip', c?, n? } → p30:{ at, st, c, n } ב-private/cxbot (ok → גם pok = "מוצרים סונכרנו לאחרונה") ושחרור המנעול.
 //          export kind:'upd' – עדכוני שם/קטגוריה/ספק ("עדכון פריטים" בכספית, תוסף UPF_VER ומעלה), עד min(LIM.updMax, cxcfg.bot.updMax). קצב: CALLS_DAY 1500 (היה 600), עד CAT_DAY קטלוגים ביום לעסק.
@@ -57,7 +58,7 @@ const HK = require('./hk-import')._core;
 
 const EXT_ORIGIN = 'chrome-extension://mianlmahikfdnffiipdfpojnfjhcipbp';
 const MIN_VER = '0.1.0';
-const OPS = ['hello', 'cfg', 'upload', 'preview', 'apply', 'export', 'report', 'importResult', 'poll', 'hkSnap'];
+const OPS = ['hello', 'cfg', 'upload', 'preview', 'apply', 'export', 'report', 'importResult', 'poll', 'hkSnap', 'promoQ', 'promoMark']; // 0.1.31: promoQ / promoMark – העברת מבצעים חדשים לכספית
 const HK_DAY = 12; // לקוחות הקפה: תמונות ביום לעסק (לילה + "סנכרן עכשיו" + ניסיונות חוזרים)
 const MAX_BODY = 10 * 1024 * 1024;
 const DISC_MAX = 1024 * 1024;
@@ -474,10 +475,22 @@ const OPF = {
         if (!busy) await CX.lockFree(w.bizId, 'bot:' + x.dev.id).catch(() => {});
       }
     }
+    // 0.1.31: סיום העברת מבצעים לכספית (בלחיצה בחלון התוסף) – מספרים בלבד; אזעקה (ספירה / בקשת כתיבה לא צפויה) → התראה למנהל
+    if (b.kind === 'promo') {
+      O.onlyKeys(b, ['run', 'kind', 'st', 'c', 'n']);
+      if (typeof b.run !== 'string' || !SRUN_RE.test(b.run) || !['ok', 'fail', 'alarm', 'none'].includes(b.st) || (b.c !== undefined && (typeof b.c !== 'string' || !TF_C.test(b.c)))) throw bad('bad-report', 'דיווח לא תקין');
+      const nn = b.n && typeof b.n === 'object' && !Array.isArray(b.n) ? b.n : {};
+      const n = {}; for (const k of ['ok', 'man', 'err', 'rec', 'skip']) if (Number.isInteger(nn[k]) && nn[k] >= 0) n[k] = Math.min(nn[k], 1000);
+      await priv(w.bizId, 'cxbot').set({ pp: Object.assign({ at: x.now, st: b.st, run: b.run, n }, b.c ? { c: b.c } : {}) }, { merge: true });
+      if (b.st === 'alarm') await alertBiz(w.bizId, ['promo-alarm'], x.now, o).catch((er) => logger.warn('cxBot: alert failed', { name: er && er.name }));
+      return {};
+    }
     if (b.kind !== 'run') throw bad('bad-kind', 'סוג דיווח לא תקין');
     // דיווח ריצה שנכשל (קלט פגום, תקלה) – המנעול של הרובוט משתחרר בכל זאת
     try { return await reportRun(w, b, x, o); } catch (er) { await CX.lockFree(w.bizId, 'bot:' + x.dev.id).catch(() => {}); throw er; }
   },
+  promoQ: (w, b, x) => promoQ(w, b, x),
+  promoMark: (w, b, x) => promoMark(w, b, x),
   // לקוחות הקפה (24.11): תמונת יתרות – אימות ושמירה ב-hk-import.js. קצב בטרנזקציה, לפני כל כתיבה
   async hkSnap(w, b, x) {
     O.onlyKeys(b, ['run', 'day', 'rows']);
@@ -494,6 +507,113 @@ const OPF = {
     return HK.snap(w, { day: b.day, rows: b.rows }, x.now);
   },
 };
+// ---------- 0.1.31: העברת מבצעים חדשים (cx:'q') לכספית – בלחיצה של בעל העסק בחלון התוסף ----------
+// promoQ { max } → { list, man, ed, off, tot }. רק מבצע "חדש": cx:'q' ובלי רישום העברה (cxPromo/{id}). מבצע שכבר הועבר ונערך אחר כך (ed) –
+//   לא נוגעים (עריכה / ביטול בכספית – לא בשלב הזה). סוגים: fixed → קנה 1 ב-מחיר (ש"ח), nForX → קנה cnt ב-מחיר (ש"ח), pct → קנה 1 ב-אחוז (אחוז הנחה).
+//   כל השאר → man (טיפול ידני, why). מוצר – רק לפי קוד פריט בכספית: p.cx מקושר (cxItem בלי nw / old), או הברקוד בקטלוג האחרון (cxcfg/seenBc).
+// promoMark { id, st, nm?, run? } – cxPromo/{id} { st:'p'|'d'|'x', nm, at, run, dev, done? } (אוסף חדש, שרת בלבד; לא מוחק ולא משנה רשומות קיימות):
+//   p = לפני "שמור מבצע" (רק אם אין רישום או שוחרר; אחרת promo-claimed – התוסף לא שומר). d = נשמר ואומת (N+1 ונמצא בשם) → promo.cx = 'ok'
+//   (רק אם המבצע לא נערך מאז p). x = שחרור – רק כשבטוח שלא נלחץ "שמור מבצע". רישום p שנשאר (קריסה בין השמירה לסימון) → cl:true בפעם הבאה:
+//   התוסף מחפש את השם בכספית – נמצא אחד → d בלי ליצור; לא נמצא → טיפול ידני (לא יוצרים שוב).
+const PQ_T = ['fixed', 'nForX', 'pct'], PQ_MAX = 10, PQ_ITEMS = 30, PQ_READ = 300;
+const PQ_RE = /^[A-Za-z0-9_-]{1,80}$/;
+const dmy = (d) => { const [y, m, dd] = d.split('-'); return dd + '/' + m + '/' + y; };
+const addYear = (d) => { const [y, m, dd] = d.split('-').map(Number); const x = new Date(Date.UTC(y + 1, m - 1, dd)); if (x.getUTCMonth() !== m - 1) x.setUTCDate(0); return x.toISOString().slice(0, 10); }; // 29.2 → 28.2
+// מבצע (נתוני promo) → { x } (מוכן למילוי בכספית) | { why } (טיפול ידני) | { off } (כבוי / הסתיים – לא עכשיו). codes: [קוד כספית לכל pid, '' = לא ידוע]
+function pqPlan(id, p, today, codes) {
+  const nm = typeof p.n === 'string' ? p.n.replace(/\s+/g, ' ').trim() : '';
+  if (!PQ_T.includes(p.type)) return { why: 'type' };
+  if (p.on !== true) return { off: 'off' };
+  for (const k of ['from', 'to']) if (p[k] != null && p[k] !== '' && !(typeof p[k] === 'string' && CX.DATE_RE.test(p[k]))) return { why: 'dates' };
+  if (p.to && p.to < today) return { off: 'ended' };
+  if (!nm || nm.length > 80) return { why: 'name' };
+  if (Array.isArray(p.cats) && p.cats.length) return { why: 'cats' };
+  if (p.clubOnly === true || (p.custGrp != null && p.custGrp !== '')) return { why: 'club' };
+  if (p.maxPerCust != null && p.maxPerCust !== 0) return { why: 'limit' };
+  const pids = Array.isArray(p.pids) ? p.pids : [];
+  if (!pids.length) return { why: 'no-items' };
+  if (pids.length > PQ_ITEMS) return { why: 'many-items' };
+  let buy = 1, val, dt = 'ש"ח';
+  if (p.type === 'pct') { if (!(typeof p.pct === 'number' && p.pct > 0 && p.pct < 100)) return { why: 'value' }; val = Math.round(p.pct * 100) / 100; dt = 'אחוז הנחה'; }
+  else {
+    if (!(Number.isInteger(p.price) && p.price > 0 && p.price <= 10000000)) return { why: 'value' };
+    val = p.price / 100;
+    if (p.type === 'nForX') { buy = Number.isInteger(p.cnt) ? p.cnt : Number.isInteger(p.n) ? p.n : 0; if (!(buy >= 2 && buy <= 100)) return { why: 'value' }; }
+  }
+  if (!Array.isArray(codes) || codes.length !== pids.length || codes.some((c) => typeof c !== 'string' || !/^\d{1,20}$/.test(c))) return { why: 'no-code', miss: Array.isArray(codes) ? codes.filter((c) => !c).length : pids.length };
+  const from = p.from && p.from > today ? p.from : today, to = p.to || addYear(today);
+  if (to < from) return { why: 'dates' };
+  return { x: { id, n: nm, k: p.type, buy, val, dt, from: dmy(from), to: dmy(to), items: [...new Set(codes)] } };
+}
+// קוד הפריט בכספית לכל מוצר: p.cx מקושר (cxItem קיים, לא nw / old), אחרת לפי הברקוד בקטלוג האחרון (seenBc). '' = לא ידוע
+async function pqCodes(db, pids) {
+  const ps = pids.length ? await db.getAll(...pids.map((x) => db.doc('prod/' + x))) : [];
+  const cx = [...new Set(ps.filter((s) => s.exists && typeof s.get('cx') === 'string' && /^\d{1,20}$/.test(s.get('cx'))).map((s) => s.get('cx')))];
+  const xs = cx.length ? await db.getAll(...cx.map((c) => db.doc('cxItem/' + c))) : [];
+  const live = new Set(xs.filter((s) => s.exists && !s.get('nw') && !s.get('old')).map((s) => s.id));
+  let BC = null;
+  const out = [];
+  for (const s of ps) {
+    if (!s.exists) { out.push(''); continue; }
+    const p = s.data() || {};
+    if (typeof p.cx === 'string' && live.has(p.cx)) { out.push(p.cx); continue; }
+    if (!BC) BC = CX.bcMapOf(await db.doc(CX.SEEN_BC).get());
+    const h = CX.bcHit(BC, p);
+    out.push(h && /^\d{1,20}$/.test(h.cx) ? h.cx : '');
+  }
+  return out;
+}
+async function promoQ(w, b, x) {
+  O.onlyKeys(b, ['max']);
+  if (!Number.isInteger(b.max) || b.max < 0 || b.max > PQ_MAX) throw bad('bad-max', 'מגבלה לא תקינה');
+  const db = T.tdb(), today = ilDay(x.now);
+  const g = await db.collection('promo').where('cx', '==', 'q').limit(PQ_READ).get();
+  const docs = g.docs.slice().sort((a, c) => (a.get('at') || 0) - (c.get('at') || 0) || a.id.localeCompare(c.id)); // הישן קודם
+  const ms = docs.length ? await db.getAll(...docs.map((s) => db.doc('cxPromo/' + s.id))) : [];
+  const out = { list: [], man: [], ed: 0, off: 0, tot: docs.length };
+  for (let i = 0; i < docs.length; i++) {
+    const s = docs[i], m = ms[i].exists ? ms[i].data() || {} : null, p = s.data() || {};
+    const nm = str(typeof p.n === 'string' ? p.n : '', 80);
+    if (m && m.st === 'd') { out.ed++; continue; }
+    if (m && m.st === 'p') { if (out.list.length < b.max) out.list.push({ id: s.id, n: str(m.nm || nm, 80), cl: true }); continue; } // קריסה בין השמירה לסימון – רק בדיקה בשם
+    const pids = Array.isArray(p.pids) ? p.pids.filter((q) => typeof q === 'string' && PQ_RE.test(q)) : [];
+    const pre0 = pqPlan(s.id, p, today, pids.map(() => '0'));
+    if (pre0.off) { out.off++; continue; }
+    if (pre0.why) { out.man.push({ id: s.id, n: nm, why: pre0.why }); continue; }
+    if (out.list.length >= b.max) { out.more = (out.more || 0) + 1; continue; } // מעבר למגבלה – בלי לקרוא מוצרים (נספר בלבד)
+    const r = pqPlan(s.id, p, today, await pqCodes(db, pids));
+    if (r.x) out.list.push(r.x); else out.man.push(Object.assign({ id: s.id, n: nm, why: r.why || 'other' }, r.miss ? { miss: r.miss } : {}));
+  }
+  out.man = out.man.slice(0, 50);
+  return out;
+}
+async function promoMark(w, b, x) {
+  O.onlyKeys(b, ['id', 'st', 'nm', 'run']);
+  if (typeof b.id !== 'string' || !PQ_RE.test(b.id) || !['p', 'd', 'x'].includes(b.st)) throw bad('bad-mark', 'סימון לא תקין');
+  if (b.run !== undefined && (typeof b.run !== 'string' || !SRUN_RE.test(b.run))) throw bad('bad-mark', 'סימון לא תקין');
+  const db = T.tdb(), mref = db.doc('cxPromo/' + b.id), pref = db.doc('promo/' + b.id);
+  return db.runTransaction(async (tx) => {
+    const [m, p] = await tx.getAll(mref, pref);
+    const md = m.exists ? m.data() || {} : null;
+    if (!p.exists) throw new HttpsError('not-found', 'המבצע לא נמצא', { reason: 'no-promo' });
+    if (b.st === 'p') {
+      if (md && md.st !== 'x') throw pre('promo-claimed', 'המבצע כבר בתהליך העברה או הועבר');
+      if (p.get('cx') !== 'q') throw pre('promo-not-q', 'המבצע לא ממתין לכספית');
+      tx.set(mref, { st: 'p', nm: str(b.nm, 80), at: x.now, run: b.run || '', dev: x.dev.id, pu: p.get('upd') || 0 });
+      return { st: 'p' };
+    }
+    if (b.st === 'd') {
+      if (md && md.st === 'd') return { st: 'd', dup: true };
+      if (!md || md.st !== 'p') throw pre('promo-not-claimed', 'המבצע לא סומן לפני השמירה');
+      tx.update(mref, { st: 'd', done: x.now, drun: b.run || '' });
+      if (p.get('cx') === 'q' && (p.get('upd') || 0) === (md.pu || 0)) tx.update(pref, { cx: 'ok', cxAt: x.now }); // נערך מאז – נשאר 'q' (ויסווג ed)
+      return { st: 'd' };
+    }
+    if (!md || md.st !== 'p') throw pre('promo-not-claimed', 'אין מה לשחרר');
+    tx.update(mref, { st: 'x', rel: x.now });
+    return { st: 'x' };
+  });
+}
 // מכירות היום (חלקי): רק היום, משעה 07:00 ולא בשבת וחג, חלק אחד. בלי cxRun, בלי מלאי, בלי sd – caspit.js cxPartial
 async function uploadToday(w, b, x) {
   O.onlyKeys(b, ['run', 'kind', 'partial', 'day', 'hm', 'part', 'parts', 'lines']);
@@ -739,6 +859,7 @@ const MSG = {
   'hours-month': 'הרובוט לא הצליח לבחור בכספית את החודש הקודם, ולכן השעות של החודש הקודם לא עודכנו. פרטים באפליקציה, בכרטיס "רובוט".',
   'hours-branch': 'שעות העובדים של סניף נחל לכיש לא עודכנו (יהודה הנשיא עודכן). פרטים באפליקציה, בכרטיס "רובוט".',
   'hours-fail': 'עדכון שעות העובדים מכספית נכשל. הסנכרון של השאר ממשיך – פרטים באפליקציה, בכרטיס "רובוט".',
+  'promo-alarm': 'העברת המבצעים לכספית נעצרה: משהו לא היה צפוי (מספר המבצעים בכספית או בקשה לא צפויה). כדאי לבדוק ברשימת המבצעים בכספית שאין מבצע כפול – פרטים בחלון התוסף במחשב החנות.',
   pd: (n) => `${n} שינויים שנשלחו לכספית עדיין לא נקלטו שם, גם אחרי 2 סנכרוני קטלוג. כדאי לבדוק בכספית את ייבוא הקבצים.`,
 };
 // שולח לכל מנהלי העסק התראה אחת לכל סוג ביום (b/{bizId}/private/cxbot.watch). → הסוגים שנשלחו
@@ -840,4 +961,4 @@ exports.cxBotWatch = onSchedule({ region: LEGACY_REGION, schedule: 'every 60 min
   if (Object.values(r).some((x) => x && (x.length || x.error))) logger.info('cxBotWatch', r);
 });
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { handle, logMsg, verify, scrOut, clientIp, FAIL_BUCKETS, REQ_MS, RUN_MS, PL_MS, NOW_VER, UPD_VER, CAPS, cxBotTok, cxBotDisc, runWatch, watchBiz, alertBiz, daysFor, cmpVer, updOf, ilDay, addDays, EXT_ORIGIN, MIN_VER, LIM, OPS, MSG, brdOf } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { pqPlan, addYear, PQ_MAX, handle, logMsg, verify, scrOut, clientIp, FAIL_BUCKETS, REQ_MS, RUN_MS, PL_MS, NOW_VER, UPD_VER, CAPS, cxBotTok, cxBotDisc, runWatch, watchBiz, alertBiz, daysFor, cmpVer, updOf, ilDay, addDays, EXT_ORIGIN, MIN_VER, LIM, OPS, MSG, brdOf } });

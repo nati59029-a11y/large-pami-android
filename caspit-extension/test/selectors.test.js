@@ -166,7 +166,7 @@ test('selectors.json: דפי ההיכרות – זרימות קיימות; עו�
   assert.ok(F.find((x) => x.op === 'waitFor' && JSON.stringify(x.t).includes('הוספת כניסה ויציאה')).stop);
   // פרטיות: לא מחכים על הכותרת עם שם העובד
   assert.ok(!JSON.stringify(F).includes('דוח שעות עובד'));
-  assert.equal(SEL.v, 14); // 0.1.21: hkSnap; 0.1.24: importUpd; 0.1.28: טופסי המבצע (promos form); 0.1.29: פרטי טופסי המבצע; 0.1.30: סוגי המבצע ומבנה המבצע הקיים
+  assert.equal(SEL.v, 15); // 0.1.31: העברת מבצעים לכספית; 0.1.21: hkSnap; 0.1.24: importUpd; 0.1.28: טופסי המבצע (promos form); 0.1.29: פרטי טופסי המבצע; 0.1.30: סוגי המבצע ומבנה המבצע הקיים
 });
 
 test('selectors.json v9 (0.1.14): זרימות השעות – רק קריאה; לא לוחצים "עריכה" / "עובד חדש" / "הוספת כניסה ויציאה" / "הצג רק מנהלים" / יצוא של הרשימה', () => {
@@ -803,4 +803,26 @@ test('0.1.30 סוג המבצע (#promotionTypeId): רשימה בלי בחירה;
   await H29('<div id="app"><select id="promotionTypeId"><option>א</option></select></div>');
   r = await page.evaluate(() => CxSel.promoTypePick(document, 0, 'א'));
   assert.deepEqual([r.done, r.err], [false, 'not-ms'], 'select רגיל – לא בוחרים');
+});
+
+test('0.1.31 pw*: בחלון "בחר פריטים למבצע" – בחירה רק בשורה שקוד הפריט שלה זהה בדיוק (0 / 2 → לא בוחרים); "בחר הכל" לעולם לא נלחץ; "שמור מבצע" רק מחוץ לחלון', async () => {
+  await page.setContent(`<!doctype html><html dir="rtl"><body><div id="app"><div class="form-group"><label for="name">שם</label><input id="name"></div>
+    <button type="button" id="sv">שמור מבצע</button>
+    <div class="modal show" role="dialog"><h4>בחר פריטים למבצע</h4><button id="all">בחר הכל</button><span id="cnt">לא נבחרו פריטים</span>
+    <input type="text" placeholder="הכנס שם פריט או קוד פריט או ברקוד">
+    <div class="ag-header-cell" col-id="c"><span class="ag-header-cell-text">קוד פריט</span></div>
+    <div class="ag-row" row-index="0"><input type="checkbox" class="ag-checkbox-input"><div col-id="c">101</div></div>
+    <div class="ag-row" row-index="1"><input type="checkbox" class="ag-checkbox-input"><div col-id="c">1010</div></div>
+    <div class="ag-row" row-index="2"><input type="checkbox" class="ag-checkbox-input"><div col-id="c">555</div></div>
+    <div class="ag-row" row-index="3"><input type="checkbox" class="ag-checkbox-input"><div col-id="c">555</div></div>
+    <button id="ps">שמור</button></div></div>
+    <script>window.ev=[];document.getElementById('all').onclick=()=>ev.push('all');document.getElementById('sv').onclick=()=>ev.push('save');document.getElementById('ps').onclick=()=>ev.push('psave');</script></body></html>`);
+  await page.addScriptTag({ content: SRC });
+  const r = await page.evaluate(() => { const X = self.CxSel; return { k: X.pwPick(document), a: X.pwPickSel(document, '10'), b: X.pwPickSel(document, '555'), c: X.pwPickSel(document, '101'), sv: X.pwSave(document), ps: X.pwPickSave(document) }; });
+  assert.deepEqual([r.k.open, r.k.cnt, r.k.search, r.k.rows.map((x) => x.code).join()], [true, 0, 1, '101,1010,555,555']);
+  assert.deepEqual([r.a.ok, r.a.n, r.b.ok, r.b.n, r.c.ok, r.c.by], [false, 0, false, 2, true, 'cb']);
+  assert.deepEqual([r.sv.ok, r.sv.err, r.ps.ok], [false, 'modal', true]);
+  const ch = await page.evaluate(() => [...document.querySelectorAll('.ag-checkbox-input')].map((x) => x.checked));
+  assert.deepEqual(ch, [true, false, false, false]);
+  assert.deepEqual(await page.evaluate(() => window.ev), ['psave']);
 });

@@ -15,12 +15,15 @@ async function load() {
   $('upd').textContent = updTxt(s);
   $('today').textContent = todayTxt(s);
   $('prod').textContent = prodTxt(s);
+  $('promo').textContent = promoTxt(s);
   $('sync').disabled = !s.connected || s.busy;
   $('disc').disabled = s.busy;
+  $('ppush').disabled = !s.connected || s.busy;
   $('dl').classList.toggle('hide', !s.disc);
   $('send').classList.toggle('hide', !s.disc || !s.connected);
   // 0.1.28: אזעקה בהיכרות טופסי המבצע – הודעה בולטת (גם אם יש הודעה אחרת)
-  if (s.discSt && s.discSt.st === 'promo-alarm' && !s.busy) msg(self.CxPlan.msgOf('promo-alarm'), 'bad');
+  if (s.promo && s.promo.st === 'alarm' && !s.busy) msg(self.CxPlan.msgOf('promo-push-alarm'), 'bad'); // 0.1.31
+  else if (s.discSt && s.discSt.st === 'promo-alarm' && !s.busy) msg(self.CxPlan.msgOf('promo-alarm'), 'bad');
   else if (s.disc && s.discSt && s.discSt.st !== 'run' && !$('msg').textContent) {
     msg(s.disc.login ? 'כספית ביקשה התחברות. התחברו בלשונית של כספית ולחצו שוב "מצב היכרות".' : 'דוח היכרות מוכן (' + Math.ceil(s.disc.size / 1024) + ' KB). אפשר להוריד ולבדוק לפני שליחה.', s.disc.login ? 'bad' : 'ok');
   }
@@ -37,6 +40,32 @@ $('disc').addEventListener('click', async () => {
   msg(r.ok ? 'מצב היכרות התחיל: נפתחת לשונית של כספית, והתוסף עובר על המסכים בלי לשנות כלום.' : self.CxPlan.msgOf(r.code), r.ok ? 'ok' : 'bad');
   setTimeout(load, 600);
 });
+// 0.1.31: העברת מבצעים חדשים לכספית – רק בלחיצה כאן, אחרי אישור עם מספר המבצעים
+$('ppush').addEventListener('click', async () => {
+  $('ppush').disabled = true;
+  const q = await send({ t: 'promoPeek' });
+  if (!q || !q.ok) { msg('לא הצלחנו לבדוק מול האפליקציה: ' + self.CxPlan.msgOf(q && q.code), 'bad'); $('ppush').disabled = false; return; }
+  const extra = (q.man ? '\n' + q.man + ' מבצעים דורשים טיפול ידני (לא יועברו).' : '') + (q.ed ? '\n' + q.ed + ' מבצעים שכבר הועברו ושונו אחר כך – לא יועברו (לעדכן ידנית בכספית).' : '');
+  if (!q.n) { msg('אין מבצעים חדשים להעברה לכספית.' + extra.replace(/\n/g, ' '), 'ok'); $('ppush').disabled = false; return; }
+  const ok = confirm('להעביר לכספית ' + q.n + ' מבצעים חדשים' + (q.more ? ' (ועוד ' + q.more + ' בריצות הבאות – עד ' + q.max + ' בכל ריצה)' : '') + '?\n\n' + q.names.join('\n') + '\n' + extra
+    + '\n\nהתוסף ימלא בכספית את טופס "הוסף מבצע" וילחץ "שמור מבצע" לבד. לא לגעת בלשונית של כספית עד הסוף.');
+  if (!ok) { $('ppush').disabled = false; return; }
+  const r = await send({ t: 'promoPush' });
+  msg(r.ok ? 'ההעברה התחילה. אפשר לסגור את החלון – המצב יוצג כאן בשורה "מבצעים לכספית".' : self.CxPlan.msgOf(r.code), r.ok ? 'ok' : 'bad');
+  setTimeout(load, 600);
+});
+// מצב ההעברה האחרונה (promoSt)
+function promoTxt(s) {
+  const p = s.promo;
+  if (!p || !p.st) return 'עוד לא רץ';
+  const at = new Date(p.end || p.at).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const n = p.n || {}, man = (p.man || []).length + (n.exists || 0) + (n.unsure || 0) + (n.item || 0) + (n.claimed || 0);
+  const tail = (n.ok ? ' · הועברו ' + n.ok : '') + (n.rec ? ' · אומתו ' + n.rec : '') + (man ? ' · לטיפול ידני ' + man : '') + (n.form ? ' · לא נשמרו (אי-התאמה) ' + n.form : '');
+  if (p.st === 'run') return 'רץ עכשיו (' + (p.recs || []).length + ' עד כה)' + tail;
+  if (p.st === 'none') return 'אין מבצעים חדשים · ' + at + (man ? ' · לטיפול ידני ' + man : '');
+  if (p.st === 'ok') return 'הסתיים · ' + at + tail;
+  return (p.st === 'alarm' ? 'אזעקה – נעצר: ' : 'נכשל: ') + self.CxPlan.msgOf(p.code) + ' · ' + at + tail;
+}
 $('dl').addEventListener('click', downloadDisc);
 $('send').addEventListener('click', async () => {
   $('send').disabled = true;

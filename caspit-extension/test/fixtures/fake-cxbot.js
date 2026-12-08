@@ -46,6 +46,20 @@ function start(o) {
         if (!n) return send(200, { ok: true, n: 0, csv: '', rows: [] });
         return send(200, { ok: true, n, csv: b.kind === 'new' ? csvNew : b.kind === 'upd' ? (S.updBad ? csvNew : csvUpd) : csvPrice, rows: Array.from({ length: Math.min(n, 5) }, (_, i) => ({ c: String(100 + i) })) });
       }
+      // 0.1.31: מבצעים לכספית – S.pq = [מבצעים מוכנים], S.pqMan = [טיפול ידני]; S.pm = { id: 'p'|'d'|'x' } (כמו cxPromo); S.markFail = 'd' → הסימון נכשל פעם אחת
+      if (op === 'promoQ') {
+        const list = [], max = b.max; let ed = 0, more = 0;
+        for (const x of S.pq || []) { const st = (S.pm || {})[x.id]; if (st === 'd') { ed++; continue; } if (list.length >= max) { more++; continue; } list.push(st === 'p' ? { id: x.id, n: x.n, cl: true } : x); }
+        return send(200, { ok: true, list, man: S.pqMan || [], ed, off: 0, more, tot: (S.pq || []).length });
+      }
+      if (op === 'promoMark') {
+        S.pm = S.pm || {}; const cur = S.pm[b.id];
+        if (S.markFail === b.st) { S.markFail = null; return send(500, { ok: false, reason: 'internal' }); }
+        if (b.st === 'p' && S.claimRefuse) return send(409, { ok: false, reason: 'promo-claimed' });
+        if (b.st === 'p') { if (cur && cur !== 'x') return send(409, { ok: false, reason: 'promo-claimed' }); S.pm[b.id] = 'p'; return send(200, { ok: true, st: 'p' }); }
+        if (cur !== 'p' && !(b.st === 'd' && cur === 'd')) return send(409, { ok: false, reason: 'promo-not-claimed' });
+        S.pm[b.id] = b.st; return send(200, { ok: true, st: b.st });
+      }
       if (op === 'importResult' || op === 'report') return send(200, { ok: true });
       return send(400, { ok: false, reason: 'bad-op' });
     });
