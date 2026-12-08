@@ -131,6 +131,8 @@ function nameIn(text, idx) {
 const INVIS = /[\u200b-\u200f\u2060-\u2064\ufeff]/;
 const ODIG = /(?![0-9])\p{Nd}/u;
 const ADDR = /(?<![\u0590-\u05FF])[ובהלמש]?(?:רחוב|רח['׳"]|שדרות|שד['׳"]|דירה|קומה|בניין|בנין)(?![\u0590-\u05FF])(?:\s+[^\s\d]+){0,3}\s*\d/;
+// החלטת בעל העסק (8.12.2026, אפשרות ב): בפריט 'cust' – מספר בית של 3–4 ספרות מיד אחרי מילת כתובת (רחוב 120) לא חוסם; הפריט נשמר "מבקש אישור" (flag 'addr')
+const ADDR_NUM = /((?<![\u0590-\u05FF])[ובהלמש]?(?:רחוב|רח['׳"]|שדרות|שד['׳"]|דירה|קומה|בניין|בנין)(?![\u0590-\u05FF])(?:\s+[^\s\d]+){0,3}\s*)\d{3,4}(?![\d])/g;
 const custPre = (text) => (INVIS.test(text) ? 'ctrl' : ODIG.test(text) ? 'num' : '');
 function whyNot(text, scope, names) {
   if (typeof text !== 'string') return 'empty';
@@ -147,7 +149,7 @@ function whyNot(text, scope, names) {
   if (SAFE_RE.pay.test(s)) return 'pay';
   if (SAFE_RE.secret.test(s) || longNumOut(s)) return 'secret';
   if (scope === 'gk' || scope === 'cust') { // cust – פריט ללקוחות: מספרים וסכומים חסומים
-    if (bigNum(s)) return 'num';
+    if (bigNum(scope === 'cust' ? s.replace(ADDR_NUM, '$1') : s)) return 'num';
     if (MONEY.test(s)) return 'money';
     // החלטת בעל העסק (8.12.2026): בפריט לקוחות שמות וכתובות לא חוסמים – הפריט נשמר עם ok:false ("מבקש אישור", lib/edb-kn.js)
     if (scope === 'gk' && nameIn(s, nameIdx(names))) return 'name';
