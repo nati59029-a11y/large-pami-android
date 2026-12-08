@@ -494,8 +494,10 @@ describe('כלי העברה – באמולטור עם נתוני דמה', () => 
     assert.ok(sec.includes('sec_mem') && COPY.includes('sec_mem'), 'sec_mem (זיכרון אישי של גיטי, 2.12.2026) מגובה ומועתק');
     assert.ok(sec.includes('sec_job') && COPY.includes('sec_job'), 'sec_job (משימות ברקע של גיטי, 3.12.2026) מגובה ומועתק');
     assert.ok(sec.includes('sec_actq') && COPY.includes('sec_actq'), 'sec_actq (תור "לבד" של גיטי, 3.12.2026) מגובה ומועתק');
+    assert.ok(sec.includes('sec_kn') && COPY.includes('sec_kn'), 'sec_kn (מאגר הידע העסקי של גיטי, 7.12.2026) מגובה ומועתק');
     const secRoot = fs.readFileSync(path.join(ROOT, 'functions', 'secretary.js'), 'utf8').match(/const SEC_ROOT_COLLS = Object\.freeze\(\[([^\]]*)\]/)[1].match(/'([^']+)'/g).map(x => x.slice(1, -1));
     assert.deepEqual(secRoot.filter(c => !SHARED.includes(c)), [], 'טבלאות הניתוב בשורש הן SHARED');
+    assert.ok(secRoot.includes('sec_gk') && SHARED.includes('sec_gk') && !COPY.includes('sec_gk') && !sec.includes('sec_gk'), 'sec_gk (מאגר הידע הכללי, 7.12.2026) – בגיבוי sec-root ובשורש בלבד, לא מועתק לעסק');
   });
 });
 
