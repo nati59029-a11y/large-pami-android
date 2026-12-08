@@ -23,13 +23,13 @@ const IMG = (m) => [{ path: P(m), type: 'image/jpeg', name: 'cake.jpg', w: 1600,
 const T0 = H.T0;
 const B = { m: {
   [id('1')]: { from: 'dana@cust.example', subj: 'דף אכיל', txt: 'להדפיס', at: T0 - 60000, st: 'new', ua: false, ai: 'ok', files: IMG(id('1')), ack: { st: 'sent' }, hu: true, td: { why: 'human', at: T0, txt: 'אני רוצה נציג אנושי' }, pv: { st: 'printed', src: 'direct', n: 0, alb: ['AAAAAAAAAA'], jobs: ['j1'] } },
-  [id('2')]: { from: 'dana@cust.example', subj: 'עוד הזמנה', txt: 'עד מתי אתם פתוחים?', at: T0 - 120000, st: 'new', ua: false, ai: 'ok', files: IMG(id('2')), ack: { st: 'sent' }, td: { why: 'q', at: T0, txt: 'עד מתי אתם פתוחים?' } },
+  [id('2')]: { from: 'dana@cust.example', subj: 'עוד הזמנה', txt: 'עד מתי אתם פתוחים?', at: T0 - 120000, st: 'new', ua: false, ai: 'ok', files: IMG(id('2')), ack: { st: 'sent' }, td: { why: 'q', at: T0, txt: 'עד מתי אתם פתוחים?', kn: { id: 'kn' + 'a'.repeat(16), a: 'עד 22:00, ואם צריך – שאלו את יעל.' } } },
   [id('3')]: { from: 'eli@cust.example', subj: 'יום הולדת', txt: '10 עיגולים', at: T0 - 180000, st: 'new', ua: false, ai: 'ok', files: IMG(id('3')), pv: { st: 'sent', n: 1, alb: ['BBBBBBBBBB'], rv: 1 } },
   [id('4')]: { from: 'noa@cust.example', subj: '', txt: '', at: T0 - 240000, st: 'new', ua: false, ai: 'ok', files: IMG(id('4')), ask: { st: 'sent', k: 'print', r: 1, text: 'להדפיס?' } },
   [id('5')]: { from: 'noa@cust.example', subj: 'בר מצווה', txt: 'להדפיס', at: T0 - 300000, st: 'new', ua: false, ai: 'ok', files: IMG(id('5')), pv: { st: 'done', src: 'direct', n: 0, alb: [] }, okm: { st: 'sent' } },
   [id('6')]: { from: 'avi@cust.example', subj: 'חתונה', txt: 'להדפיס', at: T0 - 360000, st: 'new', ua: true, ai: 'ok', files: IMG(id('6')), pv: { st: 'perr', why: 'print', n: 0, alb: ['CCCCCCCCCC'] } },
 }, kn: [
-  { id: 'kn' + 'a'.repeat(16), t: T0 - 864e5, tu: T0, text: 'ש: עד מתי אתם פתוחים? ת: בימים ראשון עד חמישי עד 22:00, ובשישי עד 13:30.', kind: 'biz', st: 'on', aud: 'cust', tl: [], src: { role: 'emp', ch: 'mail', t: 1 } },
+  { id: 'kn' + 'a'.repeat(16), t: T0 - 864e5, tu: T0, text: 'ש: עד מתי אתם פתוחים? ת: בימים ראשון עד חמישי עד 22:00, ובשישי עד 13:30.', kind: 'biz', st: 'on', aud: 'cust', ok: false, tl: [], src: { role: 'emp', ch: 'mail', t: 1 } },
   { id: 'kn' + 'b'.repeat(16), t: T0 - 2 * 864e5, tu: T0, text: 'ש: יש חניה? ת: יש חניה ברחוב, ליד הכניסה לחנות ממול לתחנת האוטובוס, בחינם אחרי שש בערב.', kind: 'biz', st: 'off', aud: 'cust', tl: [], src: { role: 'mgr', ch: 'mail', t: 1 } },
 ], calls: [], cfg: { on: false, sig: 'גיטי – המזכירה (AI)', pick: "מחכים לכם בלארג' פעמי, יהודה הנשיא 2", hrs: { 0: '10:00-22:00', 1: '10:00-22:00', 2: '10:00-22:00', 3: '10:00-22:00', 4: '10:00-22:00', 5: '09:00-13:30', 6: '' }, pq: true, price: 24.9 } };
 async function routes(page) {
@@ -46,11 +46,13 @@ async function routes(page) {
     let R = { ok: true };
     if (n === 'secEdbmPv' && d.op === 'rep' && d.kn && /0521234567/.test(d.kn.a)) return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'לא נשלח: יש בנוסח טלפון', details: { reason: 'kn-phone' } } }) });
     if (n === 'secEdbmPv' && d.op === 'rep' && d.kn) R = B.privNo ? { ok: true, kn: 'priv-name', knMsg: 'לא נשמר: נראה שיש שם – נסחו בלי שמות' } : { ok: true, kn: 'saved' };
+    if (n === 'secEdbmPv' && d.op === 'knsend') R = { ok: true, ask: true };
     if (n === 'secAdminKn') {
       const K = B.kn, it = K.find((i) => i.id === d.id);
       if (d.op === 'list') R = { ok: true, bizId: d.bizId, flag: { on: false }, kn: { items: K.filter((i) => d.aud !== 'cust' || i.aud === 'cust'), max: 300, tomb: 0, cust: K.filter((i) => i.aud === 'cust').length, custMax: 100 }, gk: { items: [] } };
       else if (d.op === 'edit' && it) { it.text = d.text; it.by = 'sa'; R = { ok: true, pool: 'kn', id: d.id, edited: true, text: d.text }; }
       else if ((d.op === 'on' || d.op === 'off') && it) { it.st = d.op; R = { ok: true, pool: 'kn', id: d.id, st: d.op }; }
+      else if (d.op === 'auto' && it) { it.ok = d.on; R = { ok: true, pool: 'kn', id: d.id, auto: d.on }; }
       else if (d.op === 'del' && it) { B.kn = K.filter((i) => i.id !== d.id); R = { ok: true, pool: 'kn', id: d.id, deleted: true }; }
     }
     if (n === 'secEdbmPv' && d.op === 'cfg') { if (d.cfg) B.cfg = Object.assign({}, d.cfg); R = { ok: true, cfg: B.cfg, lp: true }; }
@@ -105,7 +107,7 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   const RT = 'היי דנה,\nאנחנו פתוחים עד 22:00. מחכים לך!';
   await pm.fill('#edbmRepT', RT);
   await click(pm, '[data-a=edbmRep2]'); await H.settle(pm, 200);
-  check('2א תיקון אבטחה: שורת הפנייה ("היי דנה,") לא נכנסת לתשובה השמורה; אזהרות "בלי שמות – גם לא בפנייה" ו"הזמנה מסוימת"', /בלי שמות – גם לא בפנייה/.test(await txt(pm, '#dlg')) && /לא לשמור תשובה על הזמנה מסוימת/.test(await txt(pm, '#dlg')));
+  check('2א שורת הפנייה ("היי דנה,") לא נכנסת לתשובה השמורה; אזהרה: שם / כתובת / הזמנה מסוימת – גיטי תבקש אישור', /גיטי תבקש מכם אישור בכל פעם/.test(await txt(pm, '#dlg')) && /בלי טלפונים, קישורים, מחירים ומספרים/.test(await txt(pm, '#dlg')));
   check('2א "גיטי תבדוק שאין פרטים אישיים לפני שמירה"', /גיטי תבדוק שאין פרטים אישיים לפני שמירה/.test(await txt(pm, '#dlg')) && !/רק פנייה/.test(await txt(pm, '#dlg')));
   check('2א לפני השליחה – השאלה והתשובה לעריכה (השאלה מתוך "לטיפול")', await pm.evaluate(() => (document.getElementById('edbmKq') || {}).value === 'עד מתי אתם פתוחים?' && (document.getElementById('edbmKa') || {}).value === 'אנחנו פתוחים עד 22:00. מחכים לך!'));
   check('2א עדיין לא נשלח', !B.calls.some((c) => c.d.op === 'rep'));
@@ -160,6 +162,21 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   check('2 שולח לא מאומת – אזהרה בחלון המענה', /Gmail לא אישר.*אל תשלחו פרטים אישיים/.test(await txt(pm, '#dlg')));
   await shot(pm, '10-2-reply-ua.png');
   await click(pm, '#dlg [data-a=edbmTodo]'); await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 5000);
+  // 8.12.2026 (החלטת בעל העסק): תשובה שמורה שמבקשת אישור – הצעה + "לשלוח את התשובה הזו" → "בכל פעם – לענות לבד?" → כן: op knok
+  check('6 "לטיפול": התשובה השמורה כהצעה, עם "לשלוח את התשובה הזו"', /תשובה שמורה \(מבקשת אישור\)/.test(await txt(pm, '#edbmT')) && /שאלו את יעל/.test(await txt(pm, '#edbmT')) && !!(await pm.$(`#edbmT [data-a=edbmKnSend][data-v="${id('2')}"]`)) && (await pm.$$('#edbmT [data-a=edbmKnSend]')).length === 1);
+  const W6 = await wide(pm);
+  check('6 360px: בלי גלילה לצד', W6.sw <= W6.cw + 1 && W6.doc <= W6.vw + 1, W6);
+  await click(pm, `#edbmT [data-a=edbmKnSend][data-v="${id('2')}"]`);
+  await until(() => pm.evaluate(() => !!document.querySelector('[data-a=edbmKnOk]')), 5000);
+  const kc = B.calls.find((c) => c.d.op === 'knsend');
+  check('6 op knsend עם הפריט והתשובה השמורה', kc && kc.d.mid === id('2') && kc.d.id === 'kn' + 'a'.repeat(16), kc);
+  check('6 אחרי השליחה: "בכל פעם שתגיע שאלה כזו – לענות לבד את התשובה הזו?"', /בכל פעם שתגיע שאלה כזו – לענות לבד את התשובה הזו\?/.test(await txt(pm, '#dlg')));
+  await shot(pm, '10-6-kn-ok.png');
+  await click(pm, '[data-a=edbmKnOk]');
+  await until(() => B.calls.some((c) => c.d.op === 'knok'), 5000);
+  const ko = B.calls.find((c) => c.d.op === 'knok');
+  check('6 "כן" – op knok on:true', ko && ko.d.id === 'kn' + 'a'.repeat(16) && ko.d.on === true, ko);
+  await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 5000);
   // הדפסה במקום הלקוחה
   await click(pm, `#edbmT [data-a=edbmPr][data-v="${id('3')}"]`); await H.settle(pm, 200);
   check('2 "הדפסה" מבקש אישור (דף הטיוטה, נרשם ביומן)', /להדפיס במקום הלקוחה\?/.test(await txt(pm, '#dlg')) && /נרשמת ביומן/.test(await txt(pm, '#dlg')));
@@ -213,6 +230,12 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   check('5 אחרי העריכה – הנוסח החדש ברשימה, ושדה ההגדרות נשאר', /ת: עד 22:00\./.test(await txt(ps, '#gkLB')) && (await ps.evaluate(() => document.getElementById('gcSig').value)) === 'שינוי שלא נשמר');
   await click(ps, `#gkLB [data-a=edbmKnT][data-v="${KB}"]`);
   await until(() => B.calls.some((c) => c.n === 'secAdminKn' && c.d.op === 'on'), 5000); await H.settle(ps, 200);
+  const cardT = (i) => ps.evaluate((k) => (document.querySelectorAll('#gkLB .card')[k] || {}).innerText || '', i);
+  check('5 "מבקש אישור" / "עונה לבד" לכל פריט', /מבקש אישור/.test(await cardT(0)) && /עונה לבד/.test(await cardT(1)), [await cardT(0), await cardT(1)]);
+  await click(ps, `#gkLB [data-a=edbmKnA][data-v="${KA}"]`);
+  await until(() => B.calls.some((c) => c.n === 'secAdminKn' && c.d.op === 'auto'), 5000); await H.settle(ps, 200);
+  const ac = B.calls.find((c) => c.n === 'secAdminKn' && c.d.op === 'auto');
+  check('5 החלפה ל"עונה לבד" – op auto on:true', ac && ac.d.id === KA && ac.d.on === true && ac.d.pool === 'kn' && /עונה לבד/.test(await cardT(0)) && !/מבקש אישור/.test(await cardT(0)), ac && ac.d);
   check('5 הדלקה של פריט כבוי – op on', B.kn.find((i) => i.id === KB).st === 'on' && !/כבוי/.test(await txt(ps, '#gkLB .card:nth-of-type(2)')));
   await click(ps, `#gkLB [data-a=edbmKnT][data-v="${KA}"]`);
   await until(() => B.calls.some((c) => c.n === 'secAdminKn' && c.d.op === 'off'), 5000);

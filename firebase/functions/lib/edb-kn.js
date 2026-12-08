@@ -3,6 +3,9 @@
 //   D9 – שמירה: מחלון "לטיפול" (op rep, kn:{ q, a }) – הנציג רואה ועורך את השאלה ואת התשובה. פריט אחד במאגר הקיים (sec_kn/main, lib/sec-agent-kn.js):
 //        kind:'biz', aud:'cust', tl:[], text "ש: <שאלה> ת: <תשובה>" (עד 300 תווים). מסננים: KN.whyNot ב-scope 'cust' (טלפון, קישור / מייל, ציווי, טענת אישור,
 //        תשלום, מספר ארוך, כל מספר של 3 ספרות ומעלה, סכומים) + שמות העסק, העובדים, הלקוחות והספקים (KL.namesOf) + שם הלקוחה מתוך כתובת המייל שלה.
+//   8.12.2026 (החלטות בעל העסק): שמות (העסק, לקוחות, עובדים, השולח, פנייה בשם), כתובת, ושאלה על הזמנה מסוימת – **לא חוסמים**. הפריט נשמר עם ok:false
+//        ("מבקש אישור"): כשלקוחה שואלת שאלה תואמת – גיטי לא שולחת לבד, אלא מעבירה ל"לטיפול" עם התשובה השמורה כהצעה; הנציג שולח ויכול לסמן "לענות לבד".
+//        כך גם כשבדיקת הפרטיות (AI) מוצאת שם / כתובת / הזמנה מסוימת. טלפון, קישור, ת"ז, בנק, סיסמה, ציווי, סכומים ומספרים – נשארים חסומים.
 //   D10 – מענה: רק לשאלה שעוברת התאמה חזקה (cands) לשאלה שנשמרה, ועוד אישור של המודל המהיר מרשימה סגורה של מזהים (pickId). התשובה נשלחת מילה במילה
 //        כפי שהנציג שמר אותה (ansText – רק "שלום," והחתימה הקבועה מסביב). כל השאר – "לטיפול".
 const KN = require('./sec-agent-kn');
@@ -46,7 +49,8 @@ function addrIdx(addr) {
   const loc = String(addr || '').split('@')[0].toLowerCase();
   return KN.nameIdx(loc.split(/[^a-z֐-׿]+/).filter((w) => w.length >= 3).slice(0, 10));
 }
-// השאלה והתשובה מהנציג → { text } או { why }. idxs – אינדקסי שמות (KL.namesOf().all + addrIdx)
+// השאלה והתשובה מהנציג → { text, ok, flag } או { why }. idxs – אינדקסי שמות (KL.namesOf().all + addrIdx).
+// ok:false + flag ('name' | 'addr' | 'order') – נשמר כ"מבקש אישור" (פנייה / שם, כתובת עם מספר, הזמנה מסוימת)
 function check(q0, a0, idxs) {
   if (typeof q0 !== 'string' || typeof a0 !== 'string' || q0.length > 2000 || a0.length > 2000) return { why: 'empty' };
   // תיקון בדיקת אבטחה: תווים בלתי נראים וספרות שאינן 0-9 – נדחים; נרמול NFKC לפני כל הבדיקות (גם KN.whyNot ב-scope 'cust' עושה את זה)
@@ -57,15 +61,15 @@ function check(q0, a0, idxs) {
   if (/(?![0-9])\p{Nd}/u.test(qn + an)) return { why: 'num' };
   const q = one(qn), a = one(an);
   if (!q || !a) return { why: 'empty' };
-  if (greetIn(an) || greetIn(a)) return { why: 'greet' };
-  if (OWN.test(q) || OWN.test(a)) return { why: 'own' };
   if (/(?:^|\s)ת:/.test(q) || /^ש:/.test(q) || /^ת:/.test(a)) return { why: 'fmt' };
   if (q.length > Q_MAX) return { why: 'long' };
   const text = qaText(q, a);
   if (text.length > KN.TEXT_MAX) return { why: 'long' };
-  if ((Array.isArray(idxs) ? idxs : []).some((x) => x && KN.nameIn(text, x))) return { why: 'name' };
   const why = KN.whyNot(text, 'cust');
-  return why ? { why } : { text };
+  if (why) return { why };
+  const flag = greetIn(an) || greetIn(a) || (Array.isArray(idxs) ? idxs : []).some((x) => x && KN.nameIn(text, x)) ? 'name'
+    : OWN.test(q) || OWN.test(a) ? 'order' : KN.ADDR.test(text) ? 'addr' : '';
+  return { text, ok: !flag, flag };
 }
 
 // ---------- D10: התאמה חזקה ----------
@@ -87,7 +91,7 @@ function cands(items, cust) {
     if (!KN.visibleTo(it, CUST_V, 'kn')) continue;
     const qa = qaOf(it.text);
     const s = qa ? strength(c, qa.q) : 0;
-    if (s > 0) out.push({ id: it.id, q: qa.q, a: qa.a, s, tu: it.tu || it.t || 0 });
+    if (s > 0) out.push({ id: it.id, q: qa.q, a: qa.a, s, tu: it.tu || it.t || 0, ok: it.ok !== false }); // ok:false – רק הצעה לנציג
   }
   return out.sort((x, y) => y.s - x.s || y.tu - x.tu).slice(0, CANDS);
 }
@@ -125,6 +129,11 @@ function parsePriv(text) {
   if (j.ok === false && PRIV_WHY.includes(j.why) && k.every((x) => x === 'ok' || x === 'why')) return { why: j.why };
   return { why: 'bad' };
 }
+// "מבקש אישור" (ok:false): הסיבה – מהביטויים (check) או מבדיקת הפרטיות. ההודעה לנציג אחרי השמירה
+const ASK_WHY = ['name', 'addr', 'order'];
+const FLAG_MSG = { name: 'נשמר, אבל נראה שיש בו שם – גיטי תבקש מכם אישור לפני שהיא שולחת את התשובה הזו',
+  addr: 'נשמר, אבל נראה שיש בו כתובת – גיטי תבקש מכם אישור לפני שהיא שולחת את התשובה הזו',
+  order: 'נשמר, אבל נראה שזו תשובה על הזמנה או לקוחה מסוימת – גיטי תבקש מכם אישור לפני שהיא שולחת את התשובה הזו' };
 // ההודעה לנציג כשהבדיקה לא אישרה (התשובה כבר נשלחה ללקוחה)
 const PRIV_MSG = { name: 'לא נשמר: נראה שיש שם – נסחו בלי שמות', addr: 'לא נשמר: נראה שיש כתובת או מיקום פרטי – נסחו בלי כתובת',
   contact: 'לא נשמר: נראה שיש פרטי קשר – נסחו בלי טלפון, מייל או קישור', order: 'לא נשמר: נראה שזו תשובה על הזמנה או לקוחה מסוימת – שומרים רק תשובה כללית',
@@ -132,4 +141,4 @@ const PRIV_MSG = { name: 'לא נשמר: נראה שיש שם – נסחו בל�
 // המייל ללקוחה: התשובה השמורה מילה במילה + החתימה הקבועה של גיטי (EM.sigOf)
 const ansText = (a, cfg) => 'שלום,\n' + a + '\n\n' + require('./edb-mail').sigOf(cfg);
 
-module.exports = { G0, FILL, greetIn, OWN, PRIV_WHY, PRIV_SYS, privUser, parsePriv, PRIV_MSG, Q_MAX, ASK_MAX, CANDS, CUST_V, WHY, qaText, qaOf, addrIdx, check, strength, cands, SYS, user, pickId, ansText };
+module.exports = { ASK_WHY, FLAG_MSG, G0, FILL, greetIn, OWN, PRIV_WHY, PRIV_SYS, privUser, parsePriv, PRIV_MSG, Q_MAX, ASK_MAX, CANDS, CUST_V, WHY, qaText, qaOf, addrIdx, check, strength, cands, SYS, user, pickId, ansText };

@@ -10,7 +10,8 @@
 //     stop  { off }                – מתג החירום של המאגר הכללי (sec_gk/main.off, בשורש האמיתי) – לכל העסקים
 //   8.12.2026 (דף אכיל, שלב ד' חלק ב' – "מה גיטי למדה" מהנציגים): list { aud? } – 'cust' רק פריטי לקוחות (aud:'cust', מהמענה של נציג בחלון "לטיפול"),
 //     'staff' – בלי פריטי לקוחות; בכל פריט לקוחות מופיע aud:'cust', וב-kn גם cust / custMax (מספר הפריטים והתקרה). העסק – bizId, כמו בשאר הפעולות.
-//     עריכה של פריט לקוחות: הנוסח חייב להישאר "ש: … ת: …", והמסנן המחמיר (מספרים, סכומים, שמות העסק / העובדים / הלקוחות / הספקים – lib/edb-kn.js).
+//     עריכה של פריט לקוחות: הנוסח חייב להישאר "ש: … ת: …", והמסנן של פריט לקוחות (lib/edb-kn.js – בלי טלפון, קישור, סכומים, מספרים; שמות וכתובות מותרים).
+//     auto { pool:'kn', id, on } – פריט לקוחות: on true "עונה לבד" (ok:true), false "מבקש אישור" (ok:false).
 //   כל פעולה נרשמת ב-b/{bizId}/audit (act 'secAdminKn') – op, מאגר ומזהה בלבד, בלי הטקסט.
 //   חוזה הנתונים – lib/sec-agent-kn.js (לא משתנה כאן). הפעולות כותבות רק items/tomb (KN.op), kn/knAt ב-sec_cfg/main, ו-off ב-sec_gk/main.
 const { HttpsError } = require('firebase-functions/v2/https');
@@ -24,7 +25,7 @@ const KL = require('./lib/sec-agent-kn-learn');
 const EK = require('./lib/edb-kn');
 const { bad, deny, pre, wrap } = require('./secretary')._core;
 
-const OPS = ['list', 'edit', 'off', 'on', 'del', 'flag', 'stop'];
+const OPS = ['list', 'edit', 'off', 'on', 'del', 'flag', 'stop', 'auto']; // auto { pool:'kn', id, on } – פריט לקוחות: "עונה לבד" / "מבקש אישור" (8.12.2026)
 // סיבת דחייה של המסננים → הודעה לנתי
 const WHY = {
   empty: 'הטקסט ריק', long: 'הטקסט ארוך מדי (עד ' + KN.TEXT_MAX + ' תווים)', ctrl: 'יש בטקסט תווים לא תקינים',
@@ -131,7 +132,8 @@ async function secAdminKn(request) {
     }
   }
   let out;
-  try { out = await KN.op(pdb, pool, { op, id: input.id, text: input.text }, o); } catch (e) {
+  if (op === 'auto' && (pool !== 'kn' || typeof input.on !== 'boolean')) throw bad('bad-input', 'בקשה לא תקינה');
+  try { out = await KN.op(pdb, pool, { op, id: input.id, text: input.text, on: input.on }, o); } catch (e) {
     if (e && e.code === 'rejected') await audit(op + ':' + pool + ':' + input.id + ':rejected=' + String(e.why || ''));
     throw knErr(e);
   }

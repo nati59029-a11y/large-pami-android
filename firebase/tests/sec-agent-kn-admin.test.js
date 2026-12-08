@@ -221,10 +221,12 @@ describe('secAdminKn – פריטי לקוחות (aud:cust)', () => {
   });
   it('עריכה: נוסח "ש: … ת: …" חובה; שם עובד / לקוח, סכום ומספר – נדחים; עריכה תקינה שומרת את aud; מחיקה – tomb', async () => {
     await addCust();
-    for (const [text, re] of [['עד 22:00 בלבד', /ש: … ת: …/], ['ש: מי עונה? ת: רחל תענה', /שם/], ['ש: מי? ת: יוסי כהן יחזור', /שם/], ['ש: מחיר? ת: 25 ₪', /סכומים/], ['ש: הזמנה? ת: מספר 4567', /מספרים/]]) {
+    for (const [text, re] of [['עד 22:00 בלבד', /ש: … ת: …/], ['ש: מחיר? ת: 25 ₪', /סכומים/], ['ש: הזמנה? ת: מספר 4567', /מספרים/], ['ש: טלפון? ת: 052-1234567', /טלפון/]]) {
       const r = await call(SUPER, { bizId: A, op: 'edit', pool: 'kn', id: IC, text });
       assert.equal(r.reason, 'rejected', text + ' ' + JSON.stringify(r)); assert.match(r.msg, re, text);
     }
+    // החלטת בעל העסק: שם מותר (מנהל-על – בלי בדיקת AI)
+    assert.ok((await call(SUPER, { bizId: A, op: 'edit', pool: 'kn', id: IC, text: 'ש: מי עונה? ת: רחל תענה' })).ok);
     const r = await call(SUPER, { bizId: A, op: 'edit', pool: 'kn', id: IC, text: 'ש: עד מתי אתם פתוחים? ת: עד 22:00, ובשישי עד 13:30.' });
     assert.ok(r.ok, JSON.stringify(r));
     let it0 = (await get(`b/${A}/sec_kn/main`)).items.find((i) => i && i.id === IC);
@@ -234,5 +236,28 @@ describe('secAdminKn – פריטי לקוחות (aud:cust)', () => {
     assert.ok((await call(SUPER, { bizId: A, op: 'del', pool: 'kn', id: IC })).ok);
     const d = await get(`b/${A}/sec_kn/main`);
     assert.ok(!d.items.some((i) => i && i.id === IC)); assert.ok(d.tomb.length >= 1);
+  });
+});
+
+describe('secAdminKn – "עונה לבד" / "מבקש אישור" (ok)', () => {
+  const IC = 'kn' + 'd'.repeat(16);
+  it('op auto: רק מנהל-על, רק פריט לקוחות; ברשימה ok; עריכה לא מוחקת את ok', async () => {
+    const d = await get(`b/${A}/sec_kn/main`);
+    await prep((x) => x.doc(`b/${A}/sec_kn/main`).set(Object.assign({}, d, { items: d.items.concat([{ id: IC, t: 6, tu: 6, text: 'ש: איפה אתם? ת: באלנבי 5', kind: 'biz', tl: [], pay: false, own: false, br: false, aud: 'cust', ok: false, src: { role: 'emp', ch: 'mail', t: 6 }, st: 'on', h: 'd'.repeat(16) }]) })));
+    let r = await call(SUPER, { bizId: A, op: 'list', aud: 'cust' });
+    assert.equal(r.kn.items[0].ok, false);
+    assert.equal((await call(M1, { bizId: A, op: 'auto', pool: 'kn', id: IC, on: true })).err, 'permission-denied');
+    assert.equal((await call(SUPER, { bizId: A, op: 'auto', pool: 'kn', id: IC, on: 'x' })).reason, 'bad-input');
+    assert.equal((await call(SUPER, { bizId: A, op: 'auto', pool: 'kn', id: ID1, on: true })).reason, 'bad-input', 'פריט צוות');
+    r = await call(SUPER, { bizId: A, op: 'auto', pool: 'kn', id: IC, on: true });
+    assert.ok(r.ok, JSON.stringify(r)); assert.equal(r.auto, true);
+    let it0 = (await get(`b/${A}/sec_kn/main`)).items.find((i) => i && i.id === IC);
+    assert.equal(it0.ok, undefined);
+    const r2 = await call(SUPER, { bizId: A, op: 'auto', pool: 'kn', id: IC, on: false });
+    assert.equal(r2.ok, true, JSON.stringify(r2)); assert.equal(r2.auto, false);
+    assert.ok((await call(SUPER, { bizId: A, op: 'edit', pool: 'kn', id: IC, text: 'ש: איפה אתם? ת: באלנבי 7' })).ok);
+    it0 = (await get(`b/${A}/sec_kn/main`)).items.find((i) => i && i.id === IC);
+    assert.equal(it0.ok, false); assert.equal(it0.text, 'ש: איפה אתם? ת: באלנבי 7');
+    assert.ok((await audits(A)).some((a) => /^auto:kn:/.test(a.note)));
   });
 });

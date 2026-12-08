@@ -869,6 +869,12 @@ async function knAns(db, mref, d, own, cfg, o, now) {
   await xAdd(db, now, AI.costMc('fast', (r && r.usage) || {})).catch(() => {});
   const c = EK.pickId(r && r.text, C);
   if (!c) { await db.collection('sec_log').doc().set(elog('edbmKnNo', { tgt: mref.id, note: 'ai' })); return ''; }
+  if (!c.ok) { // "מבקש אישור": לא שולחים לבד – "לטיפול" עם התשובה השמורה כהצעה (td.kn), והנציג שולח בלחיצה (op knsend)
+    const r2 = await todo(db, mref, 'q', now, { txt: own });
+    await mref.update({ 'td.kn': { id: c.id, a: c.a.slice(0, 300) } });
+    await db.collection('sec_log').doc().set(elog('edbmKnAsk', { tgt: mref.id, note: c.id }));
+    return r2;
+  }
   const s = await thrSend(db, d, EK.ansText(c.a, cfg), null, true, now, mref, { cfg });
   await db.collection('sec_log').doc().set(elog(s.sent ? 'edbmKn' : 'edbmKnNo', { tgt: mref.id, note: s.sent ? c.id : s.no }));
   if (!s.sent) return '';
@@ -1208,7 +1214,8 @@ async function pvOp(request, o0) {
   if (input.op === 'cfg') return cfgOp(input, who); // שלב ד': הגדרות גיטי – מנהל / מנהל-על (גם מנהל-על שאינו חבר בעסק)
   if (!isMember(who)) throw new HttpsError('permission-denied', 'רק מנהל או עובד של העסק יכולים לשלוח ללקוחות של העסק', { reason: 'not-member' });
   if (!R.hasPerm(who, 'edb')) throw new HttpsError('permission-denied', 'אין לך הרשאה לדף אכיל', { reason: 'no-perm' });
-  const op = ['send', 'ver', 'mail', 'auto', 'dsend', 'back', 'rep', 'print', 'resume'].includes(input.op) ? input.op : '';
+  if (input.op === 'knok') return knOkOp(input, who); // "בכל פעם – לענות לבד?" (מנהל / עובד עם edb – כמו rep)
+  const op = ['send', 'ver', 'mail', 'auto', 'dsend', 'back', 'rep', 'print', 'resume', 'knsend'].includes(input.op) ? input.op : '';
   if (op === 'mail' || op === 'auto') return op === 'mail' ? mailOp(input, who) : autoOp(input, who);
   const mid = String(input.mid || '');
   if (!op || !MID_RE.test(mid)) throw new HttpsError('invalid-argument', 'בקשה לא תקינה', { reason: 'bad-input' });
@@ -1231,6 +1238,7 @@ async function pvOp(request, o0) {
   }
   if (op === 'dsend' || op === 'back') return draftOp(op, input, who, db, mref, s, now);
   if (op === 'rep' || op === 'print' || op === 'resume') return todoOp(op, input, who, db, mref, s, now, tst);
+  if (op === 'knsend') return knSendOp(input, who, db, mref, s, now);
   const alb = Array.isArray(input.alb) ? input.alb : [];
   if (!alb.length || alb.length > PV_MAX || !alb.every((a) => typeof a === 'string' && ALB_RE.test(a)) || new Set(alb).size !== alb.length) throw new HttpsError('invalid-argument', 'בקשה לא תקינה', { reason: 'bad-input' });
   const as = await db.getAll(...alb.map((a) => db.doc('edba/' + a)));
@@ -1310,13 +1318,16 @@ async function todoOp(op, input, who, db, mref, s, now, tst) {
     let kn = kq.off ? 'off' : 'err';
     if (!kq.off) {
       // שכבה שנייה: בדיקת פרטיות עם AI – רק אחרי אישור מפורש של המודל נשמר (fail-closed). המייל ללקוחה כבר נשלח בכל מקרה
+      // החלטת בעל העסק: שם / כתובת / הזמנה מסוימת (מהביטויים או מבדיקת הפרטיות) – לא חוסמים; נשמר עם ok:false ("מבקש אישור")
       const pc = await knPriv(db, kq.text, tst, now);
-      if (!pc.ok) kn = 'priv-' + pc.why;
-      else try { kn = await knSave(db, kq.text, who, mref.id, now); } catch (e) { logger.warn('edb-mail: kn save failed', { reason: why(e) }); }
-      await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'emp', 'edbmKnSave', { tgt: mref.id, note: kn }), { ch: 'mail' }));
+      const flag = kq.flag || (!pc.ok && EK.ASK_WHY.includes(pc.why) ? pc.why : '');
+      if (!pc.ok && !EK.ASK_WHY.includes(pc.why)) kn = 'priv-' + pc.why;
+      else try { kn = await knSave(db, kq.text, who, mref.id, now, !flag); if (kn === 'saved' && flag) kn = 'saved-ask'; } catch (e) { logger.warn('edb-mail: kn save failed', { reason: why(e) }); }
+      await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'emp', 'edbmKnSave', { tgt: mref.id, note: kn + (flag ? ':' + flag : '') }), { ch: 'mail' }));
+      kq.flag = flag;
     }
     const pw = /^priv-/.test(kn) ? kn.slice(5) : '';
-    return Object.assign({ ok: true, kn }, pw ? { knMsg: EK.PRIV_MSG[pw] || EK.PRIV_MSG.err } : {});
+    return Object.assign({ ok: true, kn }, pw ? { knMsg: EK.PRIV_MSG[pw] || EK.PRIV_MSG.err } : kn === 'saved-ask' ? { knMsg: EK.FLAG_MSG[kq.flag] } : {});
   }
   // print
   if (!(await db.doc('edbs/main').get()).exists) throw new HttpsError('failed-precondition', PR_ERR.nostation, { reason: 'nostation' });
@@ -1354,7 +1365,7 @@ async function knPre(db, kn, m) {
   const idxs = (await KL().namesOf(db, {})).all.concat([EK.addrIdx(m.from), KN().nameIdx(String(m.nm || '').split(/\s+/).filter((w) => w.length >= 2).concat([String(m.nm || '')]))]);
   const c = EK.check(kn.q, kn.a, idxs);
   if (c.why) throw new HttpsError('invalid-argument', 'לא נשלח: ' + (EK.WHY[c.why] || 'הנוסח לשמירה לא עבר את הבדיקה') + '. תקנו את הנוסח לשמירה, או בטלו את הסימון "לשמור לפעם הבאה".', { reason: 'kn-' + c.why });
-  return { text: c.text };
+  return { text: c.text, ok: c.ok !== false, flag: c.flag || '' };
 }
 // בדיקת פרטיות עם AI (שכבה שנייה – הביטויים הקבועים ב-EK.check לא תופסים כל צורה של שם / כתובת / הזמנה מסוימת): קריאה אחת למודל המהיר,
 // תחת מונה העלות edbx ותקרתו. { ok: true } – רק כשהמודל החזיר בדיוק {"ok":true}; אחרת { why: name|addr|contact|order|bad|err|cap } – לא שומרים
@@ -1365,12 +1376,42 @@ async function knPriv(db, text, o, now) {
   await xAdd(db, now, AI.costMc('fast', (r && r.usage) || {})).catch(() => {});
   return EK.parsePriv(r && r.text);
 }
+// op 'knsend' { mid, id } – "לשלוח את התשובה הזו": התשובה השמורה (פריט לקוחות פעיל, אותו נוסח כמו כשגיטי עונה – EK.ansText) נשלחת בשרשור, רק לכתובת
+//   המקורית (הגבלת קצב לכל משתמש, מכסת היוצאים, "עצור הכל"). ask – הפריט "מבקש אישור": לשאול את הנציג "בכל פעם – לענות לבד?" (op knok)
+async function knSendOp(input, who, db, mref, s, now) {
+  const id = String(input.id || '');
+  if (!KN().ID_RE.test(id)) throw new HttpsError('invalid-argument', 'בקשה לא תקינה', { reason: 'bad-input' });
+  const ks = await KN().refOf(db, 'kn').get(), it = KN().itemsOf(ks.exists ? ks.data() : null, 'kn').find((i) => i.id === id);
+  const qa = it && KN().visibleTo(it, EK.CUST_V, 'kn') ? EK.qaOf(it.text) : null;
+  if (!qa) throw new HttpsError('failed-precondition', 'התשובה השמורה כבר לא קיימת או כובתה', { reason: 'kn-gone' });
+  const fq = await userTake(db, who.uid, now, false);
+  if (fq) throw rateErr(fq);
+  const text = EK.ansText(qa.a, await gCfg(db));
+  const r = await thrSend(db, s.data(), text, null, false, now);
+  if (!r.sent) throw new HttpsError('unavailable', PV_ERR[r.no] || 'השליחה נכשלה', { reason: r.no });
+  await mref.update({ rp: { by: who.uid, at: now, txt: text.slice(0, 300) }, kq: { id, at: now, by: who.uid }, td: FieldValue.delete() });
+  await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'emp', 'edbmKnSend', { tgt: mref.id, note: id }), { ch: 'mail' }));
+  return { ok: true, ask: it.ok === false };
+}
+// op 'knok' { id, on } – פריט לקוחות: on true – "עונה לבד" (ok:true), false – "מבקש אישור". מנהל, או עובד עם הרשאת edb (נבדק ב-pvOp). נרשם ביומן מי ומתי
+async function knOkOp(input, who) {
+  const id = String(input.id || '');
+  if (!KN().ID_RE.test(id) || typeof input.on !== 'boolean') throw new HttpsError('invalid-argument', 'בקשה לא תקינה', { reason: 'bad-input' });
+  const db = T.tdb(), now = Date.now();
+  let out;
+  try { out = await KN().op(db, 'kn', { op: 'auto', id, on: input.on }, { now }); } catch (e) {
+    if (e && (e.code === 'not-found' || e.code === 'bad-input')) throw new HttpsError('failed-precondition', 'התשובה השמורה כבר לא קיימת', { reason: 'kn-gone' });
+    throw e;
+  }
+  await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, who.role === 'manager' ? 'mgr' : 'emp', input.on ? 'edbmKnOkOn' : 'edbmKnOkOff', { tgt: id }), { ch: 'mail' }));
+  return { ok: true, id, auto: out.auto };
+}
 // הפריט נשמר במאגר הידע הקיים (sec_kn/main בתוך העסק), בטרנזקציה. 'saved' | 'dup' (אותו נוסח כבר שמור) | 'tomb' (נמחק בעבר – לא נלמד שוב) | 'full' | 'why-<סיבה>'
-async function knSave(db, text, who, mid, now) {
+async function knSave(db, text, who, mid, now, ok) {
   const ref = KN().refOf(db, 'kn');
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref), doc = KN().docOf(s.exists ? s.data() : null, 'kn');
-    const b = KN().build({ kind: 'biz', text, tl: [], aud: 'cust', src: { role: who.role === 'manager' ? 'mgr' : 'emp', ch: 'mail', uid: who.uid, mid } }, 'kn', null, now);
+    const b = KN().build({ kind: 'biz', text, tl: [], aud: 'cust', ok: ok === false ? false : undefined, src: { role: who.role === 'manager' ? 'mgr' : 'emp', ch: 'mail', uid: who.uid, mid } }, 'kn', null, now);
     if (b.why) return 'why-' + b.why;
     const r = KN().addItem(doc, b.item, 'kn');
     if (!r.items) return r.dup ? 'dup' : r.tomb ? 'tomb' : 'full';

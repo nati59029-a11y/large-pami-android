@@ -17,7 +17,9 @@
 //   src = { biz, t } (רק לנתי – אף עסק לא מקבל), ובנוסף off:true = מתג חירום (אף עסק לא קורא ולא כותב).
 // 8.12.2026 (דף אכיל, שלב ד' חלק ב'): aud:'cust' – פריט ללקוחות (שאלה ותשובה של נציג מחלון "לטיפול": "ש: … ת: …"). רק במאגר kn, תמיד tl:[] ובלי pay/own/br.
 //   מוצג רק לצופה מסוג cust (לקוחה במייל – role:'cust', ch:'mail'), ולצופה cust מוצגים **רק** פריטים כאלה (אף פעם לא gk ולא פריט צוות). לצוות הוא לא מוצג
-//   (התנהגות הצוות לא משתנה). מסנן כניסה מחמיר (scope 'cust' – כמו gk: בלי מספרים, סכומים ושמות). תקרה נפרדת AUD_MAX = 100; פריט לקוחות מפנה מקום רק מפריט לקוחות.
+//   (התנהגות הצוות לא משתנה). מסנן כניסה (scope 'cust'): בלי מספרים של 3 ספרות ומעלה וסכומים (שמות וכתובות – מותרים, החלטת בעל העסק 8.12.2026).
+//   ok:false (אופציונלי, רק בפריט לקוחות) – "מבקש אישור": גיטי לא שולחת לבד, רק מציעה לנציג. בלי השדה – עונה לבד (ok:true). תקרה נפרדת AUD_MAX = 100;
+//   פריט לקוחות מפנה מקום רק מפריט לקוחות.
 // תקרות: ITEMS_MAX.kn = 300, ITEMS_MAX.gk = 500, TEXT_MAX = 300. מלא: יוצא הפריט שלא היה בשימוש הכי הרבה זמן (tu); פריט by:'sa' לא יוצא לבד.
 // מחיקה: ביטול (st:'off') ניתן לשחזור; מחיקה מסירה את הפריט ומוסיפה את h ל-tomb.
 // שני האוספים – שרת בלבד: אין להם כלל בחוקים, והכלל הסוגר (match /{document=**} – false) חוסם אותם מהמכשיר בשורש וב-b/{bizId}.
@@ -124,7 +126,8 @@ function nameIn(text, idx) {
 }
 // '' = מותר, אחרת סיבה. scope: 'kn' (פריט עסקי) | 'gk' (פריט כללי – בנוסף: ספרות, כסף ושמות מהעסק המקור). פריט שנכשל לא נשמר
 // 8.12.2026 (תיקון בדיקת אבטחה, פריטי לקוחות): בפריט 'cust' – נרמול NFKC לפני כל הבדיקות; תווים בלתי נראים (U+200B–U+200F, U+2060–U+2064, U+FEFF) –
-//   נדחים; ספרה שאינה 0-9 (למשל ערבית-הודית) – נדחית; כתובת מגורים (רחוב / רח׳ / שדרות / שד׳ / דירה / קומה / בניין ואחריהן מספר) – נדחית
+//   נדחים; ספרה שאינה 0-9 (למשל ערבית-הודית) – נדחית. ADDR (כתובת מגורים: רחוב / רח׳ / שדרות / שד׳ / דירה / קומה / בניין ואחריהן מספר) – לא חוסם
+//   (החלטת בעל העסק 8.12.2026), רק מסמן "מבקש אישור" (lib/edb-kn.js)
 const INVIS = /[\u200b-\u200f\u2060-\u2064\ufeff]/;
 const ODIG = /(?![0-9])\p{Nd}/u;
 const ADDR = /(?<![\u0590-\u05FF])[ובהלמש]?(?:רחוב|רח['׳"]|שדרות|שד['׳"]|דירה|קומה|בניין|בנין)(?![\u0590-\u05FF])(?:\s+[^\s\d]+){0,3}\s*\d/;
@@ -143,11 +146,11 @@ function whyNot(text, scope, names) {
   if (CLAIM.some((r) => r.test(s))) return 'claim';
   if (SAFE_RE.pay.test(s)) return 'pay';
   if (SAFE_RE.secret.test(s) || longNumOut(s)) return 'secret';
-  if (scope === 'gk' || scope === 'cust') { // cust – פריט ללקוחות: אותם מסננים מחמירים (מספרים, סכומים, שמות)
+  if (scope === 'gk' || scope === 'cust') { // cust – פריט ללקוחות: מספרים וסכומים חסומים
     if (bigNum(s)) return 'num';
     if (MONEY.test(s)) return 'money';
-    if (nameIn(s, nameIdx(names))) return 'name';
-    if (scope === 'cust' && ADDR.test(s)) return 'addr'; // תיקון בדיקת אבטחה: כתובת מגורים
+    // החלטת בעל העסק (8.12.2026): בפריט לקוחות שמות וכתובות לא חוסמים – הפריט נשמר עם ok:false ("מבקש אישור", lib/edb-kn.js)
+    if (scope === 'gk' && nameIn(s, nameIdx(names))) return 'name';
   }
   return '';
 }
@@ -176,7 +179,7 @@ function itemOf(i, pool) {
     it.pay = i.pay === true || tl.some(payTool);
     it.own = i.own === true;
     it.br = i.br === true;
-    if (i.aud === 'cust') it.aud = 'cust';
+    if (i.aud === 'cust') { it.aud = 'cust'; if (i.ok === false) it.ok = false; } // ok:false – "מבקש אישור" (בלי השדה – עונה לבד)
   }
   if (i.by === 'sa' || i.by === 'mgr') it.by = i.by;
   if (Number.isFinite(i.et) && i.et > 0) it.et = i.et;
@@ -220,7 +223,7 @@ function build(input, pool, names, now) {
     const tl = strs(x.tl, TL_RE, TL_MAX);
     if (!tl) return { why: 'tl' };
     Object.assign(it, { tl, pay: x.pay === true || tl.some(payTool), own: x.own === true, br: x.br === true });
-    if (cust) it.aud = 'cust';
+    if (cust) { it.aud = 'cust'; if (x.ok === false) it.ok = false; }
   }
   return { item: it };
 }
@@ -400,7 +403,7 @@ const reserveKn = (tier, rounds) => require('./sec-ai').costMc(tier, { in: (Numb
 // db – T.tdb() למאגר העסקי, getFirestore() (השורש האמיתי) למאגר הכללי
 const refOf = (db, pool) => db.doc(pool === 'gk' ? 'sec_gk/main' : 'sec_kn/main');
 const itemOut = (i, pool) => Object.assign({ id: i.id, t: i.t, tu: i.tu, text: i.text, kind: i.kind, st: i.st, src: Object.assign({}, i.src) },
-  pool === 'kn' ? { tl: i.tl.slice(), pay: i.pay, own: i.own, br: i.br } : {}, i.aud === 'cust' ? { aud: 'cust' } : {}, i.by ? { by: i.by } : {}, Number.isFinite(i.et) ? { et: i.et } : {});
+  pool === 'kn' ? { tl: i.tl.slice(), pay: i.pay, own: i.own, br: i.br } : {}, i.aud === 'cust' ? { aud: 'cust', ok: i.ok !== false } : {}, i.by ? { by: i.by } : {}, Number.isFinite(i.et) ? { et: i.et } : {});
 // f = { kind?, st?, aud? } – סינון (aud: 'cust' – רק פריטי לקוחות; 'staff' – בלי פריטי לקוחות). הכי חדשים קודם
 function listOf(doc, pool, f) {
   const q = f && typeof f === 'object' ? f : {};
@@ -431,6 +434,15 @@ function applyOp(doc, pool, input, o) {
     const items = doc.items.slice();
     items[i] = Object.assign({}, items[i], { st: x.op });
     return { doc: Object.assign({}, doc, { items }), out: { id, st: x.op } };
+  }
+  if (x.op === 'auto') { // פריט לקוחות: on true – עונה לבד (ok:true – השדה יוצא), false – מבקש אישור (ok:false)
+    const i = at();
+    if (pool !== 'kn' || doc.items[i].aud !== 'cust' || typeof x.on !== 'boolean') throw fail('bad-input');
+    if ((doc.items[i].ok !== false) === x.on) return { out: { id, auto: x.on } }; // auto (לא ok – כדי לא לדרוס את ok של התשובה ב-secAdminKn)
+    const items = doc.items.slice(), n = Object.assign({}, items[i]);
+    if (x.on) delete n.ok; else n.ok = false;
+    items[i] = n;
+    return { doc: Object.assign({}, doc, { items }), out: { id, auto: x.on } };
   }
   if (x.op === 'del') {
     const it = doc.items.find((i) => i.id === id);
@@ -463,7 +475,10 @@ function rawMerge(raw, items, pool) {
     done.add(it.id);
     const n = by.get(it.id);
     if (!n) return; // הוסר
-    out.push(JSON.stringify(n) === JSON.stringify(it) ? r : Object.assign({}, r, n));
+    if (JSON.stringify(n) === JSON.stringify(it)) { out.push(r); return; }
+    const m = Object.assign({}, r, n);
+    if (n.aud === 'cust' && n.ok !== false) delete m.ok; // "עונה לבד" – השדה ok:false הישן לא נשאר מהרשומה הגולמית
+    out.push(m);
   });
   for (const i of items) if (!done.has(i.id)) out.push(i);
   return out;
@@ -489,7 +504,7 @@ async function op(db, pool, input, o) {
 }
 
 module.exports = {
-  POOLS, KINDS, ITEMS_MAX, AUD_MAX, words, score, TEXT_MAX, TOMB_MAX, TL_MAX, NAMES_MAX, PICK_MAX, PROMPT_MAX, KN_TOK, PROMPT_HEAD, EMP_MARK, ID_RE,
+  POOLS, KINDS, ITEMS_MAX, AUD_MAX, ADDR, words, score, TEXT_MAX, TOMB_MAX, TL_MAX, NAMES_MAX, PICK_MAX, PROMPT_MAX, KN_TOK, PROMPT_HEAD, EMP_MARK, ID_RE,
   CTX_TL, GK_TL, gkTlOk, rawMerge, normH, newId, whyNot, nameIdx, nameIn, itemsOf, docOf, build, addItem, tombAdd, visibleTo, pick, touch, promptOf, reserveKn,
   refOf, listOf, applyOp, writeOf, op,
 };
