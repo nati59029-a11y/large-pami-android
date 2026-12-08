@@ -30,7 +30,7 @@ const { demoMark } = require('./demo');
 const IGNORED_ITEM = new Set(['price', 'unitPrice', 'pricePrivate', 'priceSource', 'lineTotal', 'total', 'subtotal', 'discountPercent', 'wholesalePrice', 'cost']);
 const IGNORED_TOP = new Set(['customerType', 'type', 'role', 'isWholesale', 'prices', 'subtotal', 'total', 'shippingFee', 'maxInstallments', 'discountPercent', 'priceSource']);
 const ITEM_KEYS = new Set(['productId', 'variantId', 'packs', 'designId']);
-const MAX_LINES = 100;
+const MAX_LINES = 60; // 8.12.2026 (א6, סבב 2): ההזמנה עוברת לתור באפליקציה (site-ord.js); 60 – כדי שכל מעבר שם ("יצא" עם העברה בין סניפים) יישאר בטרנזקציה אחת
 // === שלב 5.1 – התחלה ===
 // מבצעים וקופונים (lib/promotions.js): הנחה שהדפדפן "שולח" – מתעלמים ממנה, כמו מכל מחיר אחר. השרת מחשב את ההנחה בעצמו.
 const PROMO = require('./promotions');
@@ -131,7 +131,7 @@ function assertCanOrder(buyer) {
 
 function cleanItems(items) {
   if (!Array.isArray(items) || items.length < 1) throw U.bad('העגלה ריקה', 'empty-cart');
-  if (items.length > MAX_LINES) throw U.bad(`עד ${MAX_LINES} שורות בהזמנה`, 'too-many-lines');
+  if (items.length > MAX_LINES) throw U.bad(`אפשר להזמין עד ${MAX_LINES} מוצרים שונים בהזמנה אחת. את השאר אפשר להזמין בהזמנה נוספת`, 'too-many-lines', { max: MAX_LINES });
   const merged = new Map();
   const errors = [];
   items.forEach((it, i) => {

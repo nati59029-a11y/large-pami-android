@@ -86,7 +86,10 @@ const PAYABLE = ['new', 'work', 'wait_pay'];
 const SHIP_FROM = ['work', 'wait_pay'];
 const PAY_METHODS = ['link', 'phone', 'cash', 'transfer', 'other'];
 const MAX_ITEMS = 50;
-const SITE_MAX_ITEMS = 104; // 8.12.2026 (א6, סבב 1): הזמנה מהאתר – עד 100 פריטים (כמו קופת האתר) + עד 4 שורות התאמה
+// 8.12.2026 (א6, סבב 2): הזמנה מהאתר – עד 60 פריטים (כמו קופת האתר, site/functions/lib/checkout.js MAX_LINES) + עד 4 שורות התאמה (בלי מלאי).
+// המקרה הגרוע (פריט = מוצר אחר, סניף מקור קבוע אחר → xout+xin+order+xfer): "יצא"/"הושלם"/מסירה = 7 כתיבות לפריט + עד 5 קבועות
+// = 425 ≤ 450 (מתחת ל-500 של טרנזקציה). יצירה 2/פריט, עריכה 3, ביטול אחרי יציאה 5, שחרור/תפוגה 2, ליקוט ≤2
+const SITE_MAX_ITEMS = 64;
 const MAX_IMPORT = 200;
 // מי רואה מחיר סיטונאי (החלטת המשתמש 22:07): 'wsCust' = מנהל תמיד; עובד עם ord – רק ללקוח שמסומן wholesale.
 // אפשרויות נוספות לשינוי מהיר: 'mgr' (מנהל בלבד), 'ord' (כל עובד עם הרשאת הזמנות).
@@ -1295,7 +1298,7 @@ async function updateOrder(request) {
   const disc = discIn(input.disc);
   const db = T.tdb();
   const ref = db.doc('ord/' + id);
-  // 8.12.2026 (א6): שורה במחיר שלילי / יותר מ-50 שורות – רק בהזמנה מהאתר (שורות ההנחה/הזיכוי שלה, עד 100 פריטים). נבדק שוב בטרנזקציה. אחרת – כמו קודם
+  // 8.12.2026 (א6): שורה במחיר שלילי / יותר מ-50 שורות – רק בהזמנה מהאתר (שורות ההנחה/הזיכוי שלה, עד 60 פריטים). נבדק שוב בטרנזקציה. אחרת – כמו קודם
   const neg = Array.isArray(input.items) && (input.items.length > MAX_ITEMS || input.items.some((it) => it && typeof it === 'object' && typeof it.price === 'number' && it.price < 0)) && isSite((await ref.get()).data());
   const raw = input.items === undefined ? null : rawItems(input.items, neg);
   const cust = input.cust === undefined ? null : cleanCust(input.cust);
@@ -2555,6 +2558,6 @@ const SEC = ['getPayLink', 'setBusinessPayLink']; // 2026-11-12: פרטי הכנ
 const AIF = ['ordParse']; // 14.11.2026: זיהוי חכם של רשימת הזמנה – אותו מפתח Gemini של המזכירה (sec-ai.js)
 const ARF = ['setOrderStatus', 'markOrderPaid']; // 15.11.2026 (שלב 4): מפיקות חשבונית/קבלה ושולחות ללקוח (PDF + ווטסאפ/מייל)
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall(BIG.includes(k) ? { timeoutSeconds: 540, memory: '512MiB' } : SEC.includes(k) ? { secrets: [CARD_ENC_KEY] } : AIF.includes(k) ? { secrets: [AI.GEMINI_API_KEY], timeoutSeconds: 60, memory: '512MiB' } : ARF.includes(k) ? { secrets: AR_SEC, timeoutSeconds: 120, memory: '512MiB' } : {}, wrap(k, f));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { who, withBr, createCore, cleanCust, rawItems, prodClean, prodPut, catChk, NO_CAT, stockRef, priceRef, snapAll, ixDrop, qOf, r3, money, qtyOf, idOf, reqIdOf, onlyKeys, brOf, hasBranches, NB, ID_RE, bad, deny, pre, prodRows, prodBr, MAX_IMPORT, wipeAll, restoreAll, phsOf, MAX_PHS, custParts, CPART_KEYS, NAME_MAX, ADDR_MAX, digRun, cardLike, cardAt, NEXT, STATUSES, PAYABLE, PAY_METHODS, WS_SHOW, txt, totalOf, moves, invert, resolveItems, brPrice, catIdOf, priceCtx, cpPre, cpAlert, discIn, alJoin, opLines, opQty, OP_SURE, OP_GAP, applyMoves, loadProds, ordAccess, rOf, avOf, isRv, rsvOn, stkOut, rsvMoves, applyRsv, rsvExit, rsvDue, RSV_DAYS, crLess, crKey, logRef, logData, pickFin, isSite, siteNo, SITE_SRC,
+Object.defineProperty(exports, '_core', { enumerable: false, value: { who, withBr, createCore, cleanCust, rawItems, prodClean, prodPut, catChk, NO_CAT, stockRef, priceRef, snapAll, ixDrop, qOf, r3, money, qtyOf, idOf, reqIdOf, onlyKeys, brOf, hasBranches, NB, ID_RE, bad, deny, pre, prodRows, prodBr, MAX_IMPORT, wipeAll, restoreAll, phsOf, MAX_PHS, custParts, CPART_KEYS, NAME_MAX, ADDR_MAX, digRun, cardLike, cardAt, NEXT, STATUSES, PAYABLE, PAY_METHODS, WS_SHOW, txt, totalOf, moves, invert, resolveItems, brPrice, catIdOf, priceCtx, cpPre, cpAlert, discIn, alJoin, opLines, opQty, OP_SURE, OP_GAP, applyMoves, loadProds, ordAccess, rOf, avOf, isRv, rsvOn, stkOut, rsvMoves, applyRsv, rsvExit, rsvDue, RSV_DAYS, crLess, crKey, logRef, logData, pickFin, isSite, siteNo, SITE_SRC, SITE_MAX_ITEMS,
   // 24.11.2026 (הצעת מחיר, quotes.js): ייצוא בלבד – אותו תמחור ואותו ניקוי כמו createCore, בלי שינוי התנהגות
   priceRun, discOk, cartons, loadCosts, snapCosts, plain, freeHits, freeCheck, sums } });

@@ -30,6 +30,15 @@ describe('א5 – מוצר מקושר לאפליקציה: בדיקות יחיד�
   });
 });
 
+describe('א6 סבב 2 – מגבלת שורות בקופה (ההזמנה עוברת לתור באפליקציה)', () => {
+  it('עד 60 שורות בהזמנה; 61 – הודעה ברורה בעברית עם המספר (too-many-lines)', () => {
+    const CO = require('../functions/lib/checkout');
+    const many = (n) => Array.from({ length: n }, (_, i) => ITEM('p' + i, 1));
+    assert.equal(CO.cleanItems(many(60)).length, 60);
+    assert.throws(() => CO.cleanItems(many(61)), (e) => e.code === 'invalid-argument' && e.details.reason === 'too-many-lines' && e.details.max === 60 && /60 מוצרים שונים בהזמנה אחת/.test(e.message));
+  });
+});
+
 describe('א5 – מוצר מקושר לאפליקציה: קופה (אמולטור)', () => {
   let env;
   before(async () => {

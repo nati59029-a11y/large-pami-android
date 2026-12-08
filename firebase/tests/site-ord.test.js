@@ -225,16 +225,69 @@ describe('א6 סבב 1 – תיקונים', () => {
     const o2 = await get(P + 'ord/' + id);
     assert.deepEqual([o2.total, o2.gross, o2.cell], [83, 83, undefined]);
   });
-  it('100 שורות: נכנסת במלואה (סכום ושריון), ועריכה (חוסר) של הזמנה עם יותר מ-50 שורות עובדת; הזמנה רגילה – עדיין עד 50', async () => {
-    const lines = Array.from({ length: 100 }, (_, i) => (i % 2 ? { pid: 'sA', packs: 1, unit: 25, name: 'עוגה', color: 'צבע ' + i } : { pid: 'sX', packs: 1, unit: 8, name: 'מפית' }));
-    await siteOrder('ord100L0001', { lines, subtotal: 1650, ship: 0, total: 1650 });
-    const r = await bridge('ord100L0001');
+  // סבב 2: המגבלה (60 פריטים) נקבעה לפי המקרה הגרוע – "יצא" עם סניף מקור קבוע אחר (xout+xin+order+xfer + 2 עדכוני מוצר לפריט = 7) – 425 ≤ 450 כתיבות
+  const MANY = async (n, extra) => {
+    await env.withSecurityRulesDisabled(async (c) => {
+      const d = c.firestore(); const b = d.batch();
+      for (let i = 0; i < n; i++) {
+        b.set(d.doc(P + 'prod/m' + i), { name: 'מוצר ' + i, price: 10, on: true, q: { br1: 100 }, cat: 'c1' });
+        b.set(d.doc(P + 'products/t' + i), { name: 'מוצר ' + i, unitsPerPack: 1, active: true, app: { pid: 'm' + i, price: 10 } });
+      }
+      if (extra) extra(d, b);
+      await b.commit();
+    });
+    return Array.from({ length: n }, (_, i) => ({ pid: 't' + i, packs: 1, unit: 10, name: 'מוצר ' + i }));
+  };
+  it('60 פריטים (המרבי), כל אחד מוצר אחר, וסניף מקור קבוע אחר (ordcfg/main.src): נכנסת, "יצא" עם העברה בין סניפים עובר בטרנזקציה אחת, ואז "הושלם"', async () => {
+    const lines = await MANY(60, (d, b) => b.set(d.doc(P + 'ordcfg/main'), { src: { br2: 'br1' } }));
+    await siteOrder('ord60X00001', { lines, subtotal: 600, ship: 0, total: 600 });
+    const r = await bridge('ord60X00001');
     assert.equal(r.ok, true);
     const o = await get(P + 'ord/' + r.id);
-    assert.equal(o.items.length, 100); assert.equal(o.total, 1650); assert.equal(sum(o.items), 1650);
-    assert.deepEqual((await get(P + 'prod/pA')).r, { br2: 50 });
-    const items = o.items.map((x) => Object.assign({ n: x.n, qty: x.qty, price: x.price }, x.pid ? { pid: x.pid } : {})).slice(1); // מפית אחת חסרה
-    assert.equal((await ok('updateOrder', E1, { id: r.id, items })).total, 1642);
+    assert.equal(o.items.length, 60); assert.equal(o.total, 600); assert.equal(o.br, 'br2');
+    assert.ok(o.items.every((x) => x.from === 'br1'), 'סניף המקור הקבוע גובר');
+    assert.deepEqual((await get(P + 'prod/m7')).r, { br1: 1 });
+    await ok('setOrderStatus', E1, { id: r.id, status: 'work' });
+    await ok('setOrderStatus', E1, { id: r.id, status: 'out' });
+    for (const k of [0, 30, 59]) { const p = await get(P + 'prod/m' + k); assert.deepEqual([p.q.br1, p.q.br2, p.r.br1], [99, 0, 0], 'מוצר ' + k); }
+    assert.equal((await adm().collection(P + 'xfer').where('ord', '==', r.id).get()).size, 60);
+    assert.equal((await adm().collection(P + 'stockLog').where('ord', '==', r.id).get()).size, 60 + 60 + 180); // שריון + שחרור ביציאה + xout/xin/order
+    assert.equal((await get(P + 'ord/' + r.id)).rsv.on, false);
+    await ok('setOrderStatus', E1, { id: r.id, status: 'done' });
+  });
+  it('ספירת כתיבות (האמולטור לא אוכף 500): במקרה הגרוע – 64 שורות (60 מוצרים + 4 התאמה), כל אחד מסניף אחר – כל מעבר ≤ 450 כתיבות', () => {
+    const N = OC.SITE_MAX_ITEMS - 4;
+    assert.equal(N, 60);
+    let n = 0;
+    const tx = { set: () => { n++; }, update: () => { n++; }, delete: () => { n++; } };
+    const db = { collection: () => ({ doc: () => ({}) }), doc: () => ({}) };
+    const prods = new Map(Array.from({ length: N }, (_, i) => ['m' + i, { data: () => ({ name: 'm', q: { br1: 100 }, r: { br1: 1 } }), get: (k) => (k === 'name' ? 'm' : undefined), ref: {} }]));
+    const items = Array.from({ length: N }, (_, i) => ({ pid: 'm' + i, n: 'm', qty: 1, price: 10, from: 'br1' })).concat([1, 2, 3, 4].map((k) => ({ n: 'התאמה', qty: 1, price: -1, adj: 'disc' })));
+    const d = { rv: 1, rsv: { on: true }, br: 'br2', no: 1, items };
+    const W = { uid: 'u' };
+    const count = (f) => { n = 0; f(); return n; };
+    const exit = count(() => OC.rsvExit(tx, db, W, d, 'o1', prods, null, []));
+    const cancelOut = count(() => OC.applyMoves(tx, db, W, prods, OC.invert(OC.moves(d.br, items)), { ord: 'o1', no: 1 }));
+    const create = count(() => OC.applyRsv(tx, db, W, prods, OC.rsvMoves(d.br, items, 1, 'rsv'), { ord: 'o1' }, []));
+    const edit = count(() => OC.applyRsv(tx, db, W, prods, OC.rsvMoves(d.br, items, -1, 'edit').concat(OC.rsvMoves(d.br, items.slice(1), 1, 'edit')), { ord: 'o1' }, []));
+    assert.deepEqual({ exit, cancelOut, create }, { exit: 7 * N, cancelOut: 5 * N, create: 2 * N });
+    assert.ok(edit <= 3 * N, 'עריכה: ' + edit); // שחרור + שמירה לכל שורה + עדכון מוצר שהשמור שלו השתנה
+    // + עדכון ההזמנה + יומנים (status / pickforce / finforce; במסירה: dlvdone + dp) – עד 5
+    for (const v of [exit, cancelOut, create, edit]) assert.ok(v + 5 <= 450, String(v));
+  });
+  it('60 פריטים: עריכה (חוסר) של הזמנה עם יותר מ-50 שורות וביטול (מנהל) עובדים; 61 – שגיאה קבועה; הזמנה רגילה – עדיין עד 50', async () => {
+    const lines = await MANY(61);
+    await siteOrder('ord61L00001', { lines, subtotal: 610, ship: 0, total: 610 });
+    await assert.rejects(bridge('ord61L00001'), (e) => e instanceof SO.Perm && e.message === 'too-many-items');
+    await siteOrder('ord60L00001', { lines: lines.slice(0, 60), subtotal: 600, ship: 0, total: 600 });
+    const r = await bridge('ord60L00001');
+    const o = await get(P + 'ord/' + r.id);
+    assert.equal(o.items.length, 60);
+    const items = o.items.map((x) => Object.assign({ n: x.n, qty: x.qty, price: x.price }, x.pid ? { pid: x.pid } : {})).slice(1);
+    assert.equal((await ok('updateOrder', E1, { id: r.id, items })).total, 590);
+    assert.deepEqual([(await get(P + 'prod/m0')).r, (await get(P + 'prod/m1')).r], [{ br2: 0 }, { br2: 1 }]);
+    await ok('cancelOrder', MGR, { id: r.id, reason: 'בדיקה' });
+    assert.deepEqual((await get(P + 'prod/m1')).r, { br2: 0 });
     const n = await ok('createOrder', MGR, { reqId: 'regular-0101', br: 'br1', cust: { name: 'רגיל', phone: '0521111111' }, items: [{ pid: 'pA', qty: 1 }] });
     assert.equal((await call('updateOrder', MGR, { id: n.id, items: Array.from({ length: 51 }, () => ({ pid: 'pA', qty: 1 })) })).reason, 'bad-items');
   });

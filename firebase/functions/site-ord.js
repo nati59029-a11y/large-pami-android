@@ -16,7 +16,7 @@
 // אחר כך: site:/b/{bizId}/orders/{orderId}.appOrdId = מזהה ההזמנה באפליקציה (רק השרת כותב; רק כשעוד אין), והתראה לעובדים (כמו דף הקישור).
 // הכנסה: לא נרשמת באפליקציה – אין "שולם" ואין חשבונית להזמנה מהאתר (orders.js isSite), ההכנסה באה מהאתר (site_income_daily).
 // שגיאה זמנית – נזרקת והפונקציה מנסה שוב (retry). שגיאה קבועה (סבב 1) – רשומה למנהל (siteerr/{oid} + orders.appSyncError + התראה פעם אחת לכל סיבה),
-//   ניסיון חוזר אוטומטי כל 30 דקות (site-cat.js tick) ו"נסה שוב" למנהל (siteOrdRetry). עד 100 פריטים (כמו קופת האתר).
+//   ניסיון חוזר אוטומטי כל 30 דקות (site-cat.js tick) ו"נסה שוב" למנהל (siteOrdRetry). עד 60 פריטים (כמו קופת האתר; סבב 2 – ספירת הכתיבות ב-orders.js SITE_MAX_ITEMS).
 //   ord/os{oid} שכבר קיים ואינו של הגשר (src/site.id) – שגיאה קבועה, בלי appOrdId. createOrder דוחה reqId שמתחיל ב-s.
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { HttpsError } = require('firebase-functions/v2/https');
@@ -30,7 +30,7 @@ const SC = require('./site-cat')._core;
 const BY = { uid: 'site', name: 'הזמנה מהאתר' };
 const OID_RE = /^[A-Za-z0-9_-]{7,39}$/; // 's' + המזהה = מזהה בקשה של 8–40 תווים
 const DAY_RE = /^20\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const MAX_LINES = 100; // כמו קופת האתר (site/functions/lib/checkout.js MAX_LINES). + עד 4 שורות התאמה = SITE_MAX_ITEMS ב-orders.js (סבב 1)
+const MAX_LINES = 60; // כמו קופת האתר (site/functions/lib/checkout.js MAX_LINES). + עד 4 שורות התאמה = SITE_MAX_ITEMS ב-orders.js (סבב 2: ספירת הכתיבות שם)
 const DAY = 864e5;
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const agOf = (v) => (isNum(v) ? Math.round(v * 100) : 0); // שקלים (כמו באתר) → אגורות
