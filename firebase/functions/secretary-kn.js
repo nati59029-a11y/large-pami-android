@@ -8,6 +8,9 @@
 //     flag  { on }                 – הדגל kn של העסק (sec_cfg/main). כל הדלקה כותבת גם knAt = עכשיו (שלב 2: בלי knAt הלמידה לא פועלת;
 //                                    לומדים רק מרגע ההדלקה – החלטה 7). הדלקה כשכבר דלוק – בלי שינוי (לא מזיזים את knAt)
 //     stop  { off }                – מתג החירום של המאגר הכללי (sec_gk/main.off, בשורש האמיתי) – לכל העסקים
+//   8.12.2026 (דף אכיל, שלב ד' חלק ב' – "מה גיטי למדה" מהנציגים): list { aud? } – 'cust' רק פריטי לקוחות (aud:'cust', מהמענה של נציג בחלון "לטיפול"),
+//     'staff' – בלי פריטי לקוחות; בכל פריט לקוחות מופיע aud:'cust', וב-kn גם cust / custMax (מספר הפריטים והתקרה). העסק – bizId, כמו בשאר הפעולות.
+//     עריכה של פריט לקוחות: הנוסח חייב להישאר "ש: … ת: …", והמסנן המחמיר (מספרים, סכומים, שמות העסק / העובדים / הלקוחות / הספקים – lib/edb-kn.js).
 //   כל פעולה נרשמת ב-b/{bizId}/audit (act 'secAdminKn') – op, מאגר ומזהה בלבד, בלי הטקסט.
 //   חוזה הנתונים – lib/sec-agent-kn.js (לא משתנה כאן). הפעולות כותבות רק items/tomb (KN.op), kn/knAt ב-sec_cfg/main, ו-off ב-sec_gk/main.
 const { HttpsError } = require('firebase-functions/v2/https');
@@ -18,6 +21,7 @@ const T = require('./lib/tenant');
 const { requireStaff, inputObject } = require('./lib/roles');
 const KN = require('./lib/sec-agent-kn');
 const KL = require('./lib/sec-agent-kn-learn');
+const EK = require('./lib/edb-kn');
 const { bad, deny, pre, wrap } = require('./secretary')._core;
 
 const OPS = ['list', 'edit', 'off', 'on', 'del', 'flag', 'stop'];
@@ -65,7 +69,8 @@ async function secAdminKn(request) {
     .catch((e) => logger.warn('secAdminKn: audit failed', { code: e && e.code }));
 
   if (op === 'list') {
-    const [cs, kn, gk] = await Promise.all([db.doc('sec_cfg/main').get(), KN.op(db, 'kn', { op: 'list' }), KN.op(root, 'gk', { op: 'list' })]);
+    const aud = input.aud === 'cust' || input.aud === 'staff' ? { aud: input.aud } : {}; // סינון פריטי הלקוחות (דף אכיל)
+    const [cs, kn, gk] = await Promise.all([db.doc('sec_cfg/main').get(), KN.op(db, 'kn', Object.assign({ op: 'list' }, aud)), KN.op(root, 'gk', { op: 'list' })]);
     const d = cs.exists ? cs.data() || {} : {};
     const f = KL.knOf(d);
     await audit('list');
@@ -112,6 +117,15 @@ async function secAdminKn(request) {
       const all = [].concat(...(await Promise.all(ids.map(namesIn))));
       if (all.some((x) => KN.nameIn(input.text, x))) { await audit('edit:gk:' + input.id + ':rejected=name'); throw knErr({ code: 'rejected', why: 'name' }); }
       o.names = all[0] || [];
+    } else {
+      // פריט לקוחות (aud:'cust'): הנוסח "ש: … ת: …" נשמר, ושמות העסק / העובדים / הלקוחות / הספקים חסומים (המסנן המחמיר – KN.applyOp, scope 'cust')
+      const s = await KN.refOf(db, 'kn').get();
+      const it = KN.itemsOf(s.exists ? s.data() : null, 'kn').find((i) => i.id === input.id);
+      if (it && it.aud === 'cust') {
+        const qa = EK.qaOf(input.text.replace(/\s+/g, ' ').trim());
+        const c = qa ? EK.check(qa.q, qa.a, await namesIn(who.bizId)) : { why: 'fmt' };
+        if (c.why) { await audit('edit:kn:' + input.id + ':rejected=' + c.why); throw bad('rejected', 'העריכה נדחתה: ' + (EK.WHY[c.why] || 'הטקסט לא עבר את המסננים')); }
+      }
     }
   }
   let out;

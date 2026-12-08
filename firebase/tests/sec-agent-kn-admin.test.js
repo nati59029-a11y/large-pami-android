@@ -200,3 +200,39 @@ describe('secHistory – מחיקת היסטוריה מוחקת גם את היד
     assert.ok(lg.some((l) => l.act === 'histDel' && /kn=2/.test(l.note)), JSON.stringify(lg.map((l) => l.note)));
   });
 });
+
+// 8.12.2026 (דף אכיל, שלב ד' חלק ב'): פריטי לקוחות (aud:'cust') – "מה גיטי למדה" מהנציגים, רק דרך secAdminKn (מנהל-על)
+describe('secAdminKn – פריטי לקוחות (aud:cust)', () => {
+  const IC = 'kn' + 'c'.repeat(16);
+  const cust = { id: IC, t: 6, tu: 6, text: 'ש: עד מתי אתם פתוחים? ת: עד 22:00.', kind: 'biz', tl: [], pay: false, own: false, br: false, aud: 'cust', src: { role: 'emp', ch: 'mail', t: 6, uid: E1, mid: 'm' + 'a'.repeat(32) }, st: 'on', h: 'c'.repeat(16) };
+  const addCust = async () => { const d = await get(`b/${A}/sec_kn/main`); await prep((x) => x.doc(`b/${A}/sec_kn/main`).set(Object.assign({}, d, { items: d.items.concat([cust]) }))); };
+  it('list: aud בכל פריט לקוחות, סינון cust / staff, מונה ותקרה; מנהל העסק חסום', async () => {
+    await addCust();
+    assert.equal((await call(M1, { bizId: A, op: 'list', aud: 'cust' })).err, 'permission-denied');
+    let r = await call(SUPER, { bizId: A, op: 'list', aud: 'cust' });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.deepEqual(r.kn.items.map((i) => [i.id, i.aud]), [[IC, 'cust']]); assert.equal(r.kn.cust, 1); assert.equal(r.kn.custMax, 100);
+    r = await call(SUPER, { bizId: A, op: 'list', aud: 'staff' });
+    assert.deepEqual(r.kn.items.map((i) => i.id).sort(), [ID1, ID2]);
+    r = await call(SUPER, { bizId: A, op: 'list' });
+    assert.equal(r.kn.items.length, 3);
+    r = await call(SUPER, { bizId: B, op: 'list', aud: 'cust' });
+    assert.equal(r.kn.items.length, 0, 'עסק אחר – בלי הפריט');
+  });
+  it('עריכה: נוסח "ש: … ת: …" חובה; שם עובד / לקוח, סכום ומספר – נדחים; עריכה תקינה שומרת את aud; מחיקה – tomb', async () => {
+    await addCust();
+    for (const [text, re] of [['עד 22:00 בלבד', /ש: … ת: …/], ['ש: מי עונה? ת: רחל תענה', /שם/], ['ש: מי? ת: יוסי כהן יחזור', /שם/], ['ש: מחיר? ת: 25 ₪', /סכומים/], ['ש: הזמנה? ת: מספר 4567', /מספרים/]]) {
+      const r = await call(SUPER, { bizId: A, op: 'edit', pool: 'kn', id: IC, text });
+      assert.equal(r.reason, 'rejected', text + ' ' + JSON.stringify(r)); assert.match(r.msg, re, text);
+    }
+    const r = await call(SUPER, { bizId: A, op: 'edit', pool: 'kn', id: IC, text: 'ש: עד מתי אתם פתוחים? ת: עד 22:00, ובשישי עד 13:30.' });
+    assert.ok(r.ok, JSON.stringify(r));
+    let it0 = (await get(`b/${A}/sec_kn/main`)).items.find((i) => i && i.id === IC);
+    assert.equal(it0.aud, 'cust'); assert.equal(it0.by, 'sa'); assert.deepEqual(it0.tl, []);
+    // פריט צוות – עריכה כמו קודם (בלי המסנן של הלקוחות)
+    assert.ok((await call(SUPER, { bizId: A, op: 'edit', pool: 'kn', id: ID1, text: 'הזמנה חדשה נרשמת במסך ההזמנות, משלוח 25 ₪' })).ok);
+    assert.ok((await call(SUPER, { bizId: A, op: 'del', pool: 'kn', id: IC })).ok);
+    const d = await get(`b/${A}/sec_kn/main`);
+    assert.ok(!d.items.some((i) => i && i.id === IC)); assert.ok(d.tomb.length >= 1);
+  });
+});
