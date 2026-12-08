@@ -42,6 +42,7 @@ function build(data, opt) {
   add('lr', dt(s.soldAt || s.at), cfg.rcptCashier === 'none' ? '' : 'קופאי ' + (opt.cashNo != null ? opt.cashNo : '—'));
   const cs = main && main.custSnap;
   if (cs && cs.name) { add('lr', 'לקוח', cs.name); if (cs.bn) add('lr', 'ע.מ', cs.bn); if (cs.addr) add('lr', 'כתובת', cs.addr); }
+  else if (s.custName && !s.cust) add('lr', 'לכבוד', String(s.custName).slice(0, 80)); // 8.12.2026: שם לחשבונית בלי כרטיס לקוח
   if (main && main.alloc) add('lr', 'מספר הקצאה', main.alloc);
   add('hr');
   // ---- שורות ----

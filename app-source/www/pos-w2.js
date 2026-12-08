@@ -18,7 +18,9 @@ if(typeof document==='undefined')return;
 const cfgKick=()=>{try{const C=root.PosCfg;if(C&&typeof C.ready==='function')return C.ready().catch(()=>{})}catch(e){}return Promise.resolve()};
 [800,3000,8000,20000].forEach(ms=>setTimeout(cfgKick,ms));
 root.addEventListener('lp-biz-change',()=>setTimeout(cfgKick,300));
-if(typeof root.posOpen==='function'){const o0=root.posOpen;root.posOpen=async function(){await cfgKick();return o0.apply(this,arguments)};try{if(typeof ACT!=='undefined')ACT.posOpen=()=>root.posOpen()}catch(e){}}
+/* 8.12.2026: יכולות השרת (PosData.capsLoad – posOps op:'caps') לפני פתיחת הקופה, עד 3 שניות; בלי תשובה – העותק האחרון במכשיר */
+const capsKick=()=>{try{const P=root.PosData;if(P&&typeof P.capsLoad==='function')return Promise.race([P.capsLoad().catch(()=>{}),new Promise(r=>setTimeout(r,3000))])}catch(e){}return Promise.resolve()};
+if(typeof root.posOpen==='function'){const o0=root.posOpen;root.posOpen=async function(){await Promise.all([cfgKick(),capsKick()]);return o0.apply(this,arguments)};try{if(typeof ACT!=='undefined')ACT.posOpen=()=>root.posOpen()}catch(e){}}
 /* 0א. מבצעים: ש1 קורא PosPromo.apply(lines, ctx) ומצפה למערך שורות; ש2 מספק apply(lines, promos, ctx) → {lines:[{pdisc,promo}]}.
        כאן המתאם: המבצעים מהאוסף promo (נקרא כשיש קופה, ומתרענן כל 5 דקות), ואותו חישוב בדיוק כמו בשרת (posSale) */
 /* fvj (פענוח מסמך Firestore) מוגדר באפליקציה כ-const – לא קיים על window. סבב 2: עד עכשיו root.fvj נכשל בשקט, ולכן המבצעים והלקוחות לא נטענו במכשיר */
@@ -118,9 +120,13 @@ PD.saveSale=async sale=>{
  s.lines=s.lines.map(l=>Object.assign(l,{price:l.unit,total:l.fin!=null?l.fin:l.tot,barcode:l.barcode||''}));
  const r=await saveSale0(s);
  const c=sale.cust&&CU&&CU.find(x=>x.id===sale.cust);
- /* מספר המסמך הרשמי (posSale → docs) לקבלה: עם רשת – מחכים לתשובה עד 6 שניות; אחרת הקבלה יוצאת "ממתין למסמך" והמסמך מגיע ברקע */
- let docs=[];if(r.sync!=='T'&&root.navigator.onLine!==false){try{await Promise.race([PD.flush(),new Promise(z=>setTimeout(z,6000))]);const x=await getSale0(r.no);if(x&&Array.isArray(x.docs))docs=x.docs}catch(e){}}
+ /* מספר המסמך הרשמי (posSale → docs): לא מחכים כאן – הקופאי משוחרר מיד. מה שכבר ידוע במכשיר – מוחזר; את ההמתנה (עד 6 שניות, עם רשת)
+    מסך המכירה מריץ ברקע לפני הדפסת הקבלה (PD.waitDocs). בלי רשת – הקבלה יוצאת "ממתין למסמך" והמסמך מגיע ברקע, כמו קודם */
+ let docs=[];if(r.sync!=='T'){try{const x=await getSale0(r.no);if(x&&Array.isArray(x.docs))docs=x.docs}catch(e){}}
  return{id:r.id,no:r.no,at:r.at,reqId:r.reqId,sync:r.sync,doc:c&&c.biz?'inv+rc':'ir',docs,docPend:!docs.length}};
+/* המתנה למספר המסמך הרשמי לפני הדפסת הקבלה – אותו כלל כמו קודם: עם רשת עד ms (6 שניות); בלי רשת / תרגול – מיד. → docs (ריק = "ממתין למסמך") */
+PD.waitDocs=async(d,ms)=>{if(!d||!d.no)return[];if(Array.isArray(d.docs)&&d.docs.length)return d.docs;if(d.sync==='T'||root.navigator.onLine===false)return[];
+ try{await Promise.race([PD.flush(),new Promise(z=>setTimeout(z,ms||6000))]);const x=await getSale0(d.no);if(x&&Array.isArray(x.docs))return x.docs}catch(e){}return[]};
 /* מכירה שמורה → צורת ש1 (כמות וסכום שהוחזרו לכל שורה) */
 const retMap=()=>jget(K('ret'))||{};
 const getSale0=PD.getSale;
@@ -177,9 +183,9 @@ function receiptOfDoc(job){const R=root.PosReceipt,d=job.doc;if(!R||!d||!Array.i
  const fmt=String(d.fmt||'r80').replace(/^r/,'');
  const docs=(Array.isArray(d.docs)?d.docs:[]).filter(x=>x&&x.no!=null).map(x=>({t:x.t,no:x.no,id:x.id}));
  const data={hdr:{name:b.name||b.n||''},docs,pays:job.kind==='ret'?[]:(d.pays||[]),
-  sale:{id:d.id,at:d.at,soldAt:d.at,lines:d.lines.map(l=>({n:l.name,unit:l.unit,qty:l.qty,disc:l.disc||0,promo:l.promo||null})),manDisc:d.manDisc||null,net:d.net!=null?d.net:(d.gross||d.total||0)-(d.vat||0),vat:d.vat||0,rate:cfgv('vatRate')||18,gross:d.gross!=null?d.gross:(d.amt!=null?d.amt:(d.total||0)),chg:d.chg||0,debt:d.debt||0,note:d.note||''}};
+  sale:{id:d.id,at:d.at,soldAt:d.at,lines:d.lines.map(l=>({n:l.name,unit:l.unit,qty:l.qty,disc:l.disc||0,promo:l.promo||null})),manDisc:d.manDisc||null,net:d.net!=null?d.net:(d.gross||d.total||0)-(d.vat||0),vat:d.vat||0,rate:cfgv('vatRate')||18,gross:d.gross!=null?d.gross:(d.amt!=null?d.amt:(d.total||0)),chg:d.chg||0,debt:d.debt||0,note:d.note||'',cust:d.cust||'',custName:typeof d.custName==='string'?d.custName:''}};
  /* החזרה: חשבונית הזיכוי מהשרת (posReturn → docs). בלי תשובה עדיין – PosReceipt מדפיס "ממתין למסמך" */
- const out=R.build(data,{fmt:fmt==='a4'?'a4':fmt==='58'?'58':'80',gift:job.kind==='gift',copy:!!job.copy,cashNo:d.cashierNo,cfg:{rcptFooter:cfgv('rcptFooter'),rcptQr:false,rcptBarcode:false}});
+ const out=R.build(data,{fmt:fmt==='a4'?'a4':fmt==='58'?'58':'80',gift:job.kind==='gift',copy:!!job.copy,cashNo:d.cashierNo,cfg:{rcptFooter:cfgv('rcptFooter'),rcptQr:false,rcptBarcode:false,reprintMark:!!job.copy}/* 8.12.2026: כל עותק (copy:true – חשבוניות קודמות, "הדפסת עותק") מסומן "העתק"; ההדפסה הראשונה – בלי */});
  const lines=out.rows.map(r=>r.t==='hr'?{t:'line'}:r.t==='sp'?{t:'feed',n:12}:r.t==='lr'?{t:'cols',cols:[{text:String(r.a||''),w:0.68,align:'right'},{text:String(r.b||''),w:0.32,align:'left'}]}:r.t==='qr'?{t:'qr',data:String(r.a||''),size:0.5}:r.t==='bc'?{t:'barcode',data:String(r.a||''),format:'CODE128',h:60,text:true}:{t:'text',text:String(r.a||''),align:'center',bold:r.t==='b'});
  return{width:fmt==='58'?384:576,lines}}
 function hookPrint(){const D=root.Devices;if(!D||typeof D.print!=='function'||D._w2)return false;const p0=D.print;
