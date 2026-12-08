@@ -720,7 +720,7 @@ async function setLayout(request) {
   logger.info('yemot-line: layout set', { single: input.single, changed: prev.single !== input.single });
   return {
     ok: true, single: input.single, ext: LY.SINGLE_EXTS[0], changed: prev.single !== input.single,
-    message: input.single ? `מעכשיו כל התוכן (מבצעים, מתכונים, עדכונים ושעות) עולה לשלוחה ${LY.SINGLE_EXTS[0]}.` : 'חזרנו לחלוקה הרגילה: כל סוג תוכן עולה לשלוחה שלו.',
+    message: input.single ? `מעכשיו מבצעים, מתכונים ועדכונים עולים לשלוחה ${LY.SINGLE_EXTS[0]}. שעות וכתובת נשארות בשלוחה 4.` : 'חזרנו לחלוקה הרגילה: כל סוג תוכן עולה לשלוחה שלו.',
   };
 }
 

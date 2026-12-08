@@ -77,7 +77,7 @@ const K={
  cashRound:{0:'בלי עיגול',10:'ל-10 אגורות',50:'ל-50 אגורות',100:'לשקל שלם'},
  partialPay:{off:'לא מאפשרים'},
  termMode:{manual:'הקלדה ידנית במסוף',auto:'חיבור אוטומטי למסוף'},
- txTypes:{reg:'רגילה'},
+ txTypes:{reg:'רגילה',inst:'תשלומים',defer:'חיוב נדחה',credit:'קרדיט',imm:'חיוב מיידי'},
  rcptPrint:{ask:'לשאול בכל פעם'},
  rcptBizRc:{print:'מודפסת בקופה',send:'נשלחת באותו ערוץ',none:'לא נשלחת ולא מודפסת'},
  rcptLogo:{off:'ללא לוגו'},

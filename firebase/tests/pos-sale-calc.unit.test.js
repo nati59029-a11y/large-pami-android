@@ -128,11 +128,15 @@ describe('ש1 – תשלום (ב 5.4–5.6)', () => {
       assert.ok(!pays.some((p) => p.m === 'debt' || p.m === 'credit'));
     }
   });
-  it('חיוב כפול: אותו אישור או אותו סכום בתוך 10 דקות', () => {
-    const now = 1e12, h = [{ at: now - 5 * 60000, appr: '777', amt: 1000 }];
-    assert.ok(P.dupCard(h, { appr: '777', amt: 5 }, 10, now));
-    assert.ok(P.dupCard(h, { appr: '1', amt: 1000 }, 10, now));
-    assert.equal(P.dupCard(h, { appr: '1', amt: 5 }, 10, now), false);
+  it('חיוב כפול: אותו אישור, או אותו סכום עם אותן 4 ספרות, בתוך 10 דקות', () => {
+    const now = 1e12, h = [{ at: now - 5 * 60000, appr: '777', amt: 1000, last4: '1234' }];
+    assert.ok(P.dupCard(h, { appr: '777', amt: 5, last4: '9999' }, 10, now), 'אותו אישור');
+    assert.ok(P.dupCard(h, { appr: '1', amt: 1000, last4: '1234' }, 10, now), 'אותו סכום ואותן 4 ספרות');
+    assert.equal(P.dupCard(h, { appr: '1', amt: 1000, last4: '5678' }, 10, now), false, 'אותו סכום, כרטיס אחר – לא אזהרה');
+    assert.equal(P.dupCard(h, { appr: '1', amt: 1000 }, 10, now), false, 'אותו סכום בלי 4 ספרות – לא אזהרה');
+    assert.equal(P.dupCard([{ at: now - 5 * 60000, amt: 1000 }], { appr: '1', amt: 1000, last4: '1234' }, 10, now), false);
+    assert.equal(P.dupCard([{ at: now - 5 * 60000, amt: 1000 }], { amt: 5 }, 10, now), false, 'אישור חסר בשניהם – לא נחשב "אותו אישור"');
+    assert.equal(P.dupCard(h, { appr: '1', amt: 5, last4: '1234' }, 10, now), false);
     assert.equal(P.dupCard([{ at: now - 11 * 60000, appr: '777', amt: 1 }], { appr: '777', amt: 5 }, 10, now), false);
   });
   it('תקרת מזומן: נמדד המזומן נטו אחרי עודף', () => {

@@ -76,9 +76,10 @@ async function prep(tx, db, w, now, cfg, dev, cust) {
   const c = cust ? await B.needCust(cust) : null;
   return { B, c };
 }
-// מסמכי המכירה. s = { lines, vm, rate, net, vat, gross, paid, debt, chg, pays, cust, custData, br, note, id, alloc, ks }
+// מסמכי המכירה. s = { lines, vm, rate, net, vat, gross, paid, debt, chg, pays, cust, custData, custName?, br, note, id, alloc, ks }
+// 8.12.2026 ("לכבוד"): בלי כרטיס לקוח ועם custName (נבדק ב-posSale) – השם בלבד במסמך, בלי לקוח בהנהלת החשבונות
 function issueSale(B, cfg, s) {
-  const snap = s.cust ? ARD.custSnap(s.custData || {}) : undefined;
+  const snap = s.cust ? ARD.custSnap(s.custData || {}) : s.custName ? ARD.custSnap({ name: String(s.custName).slice(0, 80) }) : undefined;
   const base = Object.assign({ lines: docLines(s.lines), vm: s.vm, rate: s.rate, br: s.br || ARD.NB, cust: s.cust || '' }, snap ? { custSnap: snap } : {},
     s.note ? { note: String(s.note).slice(0, 300) } : {}, s.alloc ? { alloc: String(s.alloc) } : {}, cfg.docShowSaleId === true ? { req: s.id } : {});
   const out = [];

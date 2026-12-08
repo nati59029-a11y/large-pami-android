@@ -1325,6 +1325,40 @@ service cloud.firestore {
       allow create, update: if lpW() && rLbl() && id == 'main' && lblsOk(request.resource.data);
       allow delete: if lpW() && rMgr() && id == 'main';
     }
+    // הדפסת מדבקות מכל המכשירים (7.12.2026): lblq/{id} – תור מדבקות לתחנת ההדפסה במחשב (אותו מחשב של הדף האכיל, שמחוברת אליו מדפסת המדבקות).
+    //   השולח: by, at (עד 10 דקות משעון השרת), st 'new', n (כמות מדבקות 1..5000), d (JSON של שורות המדבקות, עד 40000 תווים), nm (שם קצר).
+    //   התחנה: new → taken (tk = המשתמש), ואז taken → done / err (msg). השולח (או מנהל) מבטל: new → err. עבודה ישנה מיממה – כל מורשה מסמן err.
+    //   מחיקה: מנהל, או כל מורשה – עבודה שאינה ממתינה (done / err / taken שנתקעה) ונשלחה לפני יותר מיממה (ניקוי בידי התחנה).
+    //   lblst/main – "דופק" התחנה (by, at, on), כדי שהטלפון יידע שיש מחשב פעיל. מנהל או עובד עם lbl.
+    function lblqNew(id, d) {
+      return id.matches('^[A-Za-z0-9_-]{8,40}$') && d.keys().hasOnly(['by', 'at', 'st', 'n', 'd', 'nm']) && d.keys().hasAll(['by', 'at', 'st', 'n', 'd'])
+        && d.by == request.auth.uid && d.at is int && math.abs(d.at - request.time.toMillis()) < 600000 && d.st == 'new'
+        && d.n is int && d.n >= 1 && d.n <= 5000 && d.d is string && d.d.size() >= 2 && d.d.size() <= 40000
+        && (!('nm' in d) || (d.nm is string && d.nm.size() <= 40));
+    }
+    function lblqUpd(o, d, m) {
+      return d.keys().hasOnly(['by', 'at', 'st', 'n', 'd', 'nm', 'tk', 'msg']) && (!('msg' in d) || (d.msg is string && d.msg.size() <= 200)) && (
+        (d.diff(o).affectedKeys().hasOnly(['st', 'tk']) && o.st == 'new' && d.st == 'taken' && d.tk == request.auth.uid)
+        || (d.diff(o).affectedKeys().hasOnly(['st', 'msg']) && o.st == 'taken' && o.get('tk', '') == request.auth.uid && d.st in ['done', 'err'])
+        || (d.diff(o).affectedKeys().hasOnly(['st', 'msg']) && o.st == 'new' && d.st == 'err'
+          && (o.by == request.auth.uid || m || o.at < request.time.toMillis() - 86400000)));
+    }
+    function lblqDel(o, m) { return m || (o.st in ['done', 'err', 'taken'] && o.at < request.time.toMillis() - 86400000); }
+    function lblstOk(d) {
+      return d.keys().hasOnly(['by', 'at', 'on']) && d.keys().hasAll(['by', 'at', 'on'])
+        && d.by == request.auth.uid && d.at is int && d.at > 0 && d.on is bool; // at – שעון המחשב (כמו edbs; שעון לא מדויק לא חוסם את הדופק)
+    }
+    match /lblq/{id} {
+      allow read: if rLbl();
+      allow create: if lpW() && rLbl() && lblqNew(id, request.resource.data);
+      allow update: if lpW() && rLbl() && lblqUpd(resource.data, request.resource.data, rMgr());
+      allow delete: if lpW() && rLbl() && lblqDel(resource.data, rMgr());
+    }
+    match /lblst/{id} {
+      allow read: if rLbl() && id == 'main';
+      allow create, update: if lpW() && rLbl() && id == 'main' && lblstOk(request.resource.data);
+      allow delete: if lpW() && rMgr() && id == 'main';
+    }
     // הדפסת דף אכיל (26.11.2026, סבב 2): edbq/{id} – תור לתחנת ההדפסה במחשב; edbs/main – התחנה. מנהל או עובד עם edb; מחיקה – מנהל.
     function rEdb() {
       return rMgr() || (isActiveEmployee()
@@ -2628,6 +2662,18 @@ service cloud.firestore {
         allow create, update: if perm('lbl') && id == 'main' && lblsOk(request.resource.data);
         allow delete: if bMgr() && id == 'main';
       }
+      // הדפסת מדבקות מכל המכשירים (7.12.2026): lblq (תור) ו-lblst/main (התחנה) – מנהל או עובד עם lbl. lblqNew / lblqUpd / lblqDel / lblstOk – בשורש.
+      match /lblq/{id} {
+        allow read: if perm('lbl');
+        allow create: if perm('lbl') && lblqNew(id, request.resource.data);
+        allow update: if perm('lbl') && lblqUpd(resource.data, request.resource.data, bMgr());
+        allow delete: if perm('lbl') && lblqDel(resource.data, bMgr());
+      }
+      match /lblst/{id} {
+        allow read: if perm('lbl') && id == 'main';
+        allow create, update: if perm('lbl') && id == 'main' && lblstOk(request.resource.data);
+        allow delete: if bMgr() && id == 'main';
+      }
       // הדפסת דף אכיל (סבב 2): edbq (תור) ו-edbs/main (התחנה) – מנהל או עובד עם edb; מחיקה – מנהל. edbqNew / edbqUpd / edbsOk – בשורש.
       match /edbq/{id} {
         allow read: if perm('edb');
@@ -2980,6 +3026,40 @@ service cloud.firestore {
       // מכשירי קופה: כל מי שמוכר קורא (המכשיר מוצא את הקופה שלו). רישום, פרישה והשבתה – רק השרת (posDev)
       match /posdev/{id} {
         allow read: if posAny() || posMgrRd();
+      }
+      // תחנת הדפסת קבלות (7.12.2026): posprnq/{id} – תור קבלות מקופה בלי מדפסת (מדפסת 'remote') למכשיר אחר עם מדפסת; posprns/main – "דופק" התחנה.
+      //   יצירה – מי שמוכר (posAny): by = המשתמש, st 'new', rc = הקבלה כ-JSON (עד 300KB), w = 384 / 576. new → taken (התחנה, tk = המשתמש)
+      //   → done / err (רק התחנה שתפסה, code). new → err 'canceled' – רק השולח. אין שדה מגירה.
+      //   at – עד 10 דקות הפרש משעון השרת. מחיקה – אחרי done / err, או כל עבודה ש-at שלה ישן מ-15 דקות (ניקוי new / taken תקועות; לכן לפחות 5 דקות אחרי היצירה).
+      function prnqNew(id, d) {
+        return id.matches('^[A-Za-z0-9_-]{8,40}$')
+          && d.keys().hasOnly(['st', 'rc', 'by', 'at', 'from', 'w']) && d.keys().hasAll(['st', 'rc', 'by', 'at', 'w'])
+          && d.st == 'new' && d.by == request.auth.uid && d.rc is string && d.rc.size() >= 2 && d.rc.size() <= 307200
+          && d.at is int && math.abs(d.at - request.time.toMillis()) < 600000
+          && (!('from' in d) || (d.from is string && d.from.size() <= 40)) && d.w is int && d.w in [384, 576];
+      }
+      function prnqUpd(o, d) {
+        return d.keys().hasOnly(['st', 'rc', 'by', 'at', 'from', 'w', 'tk', 'code', 'ts']) && (!('ts' in d) || (d.ts is int && d.ts > 0)) && (
+          (o.st == 'new' && d.st == 'taken' && d.diff(o).affectedKeys().hasOnly(['st', 'tk', 'ts']) && d.get('tk', '') == request.auth.uid)
+          || (o.st == 'taken' && o.get('tk', '') == request.auth.uid && d.diff(o).affectedKeys().hasOnly(['st', 'code', 'ts'])
+            && ((d.st == 'done' && !('code' in d)) || (d.st == 'err' && d.get('code', '') in ['PAPER_OUT', 'OFFLINE', 'ERROR', 'expired'])))
+          || (o.st == 'new' && d.st == 'err' && o.by == request.auth.uid && d.get('code', '') == 'canceled' && d.diff(o).affectedKeys().hasOnly(['st', 'code', 'ts'])));
+      }
+      function prnsOk(d) {
+        return d.keys().hasOnly(['by', 'at', 'on', 'name']) && d.keys().hasAll(['by', 'at', 'on'])
+          && d.by == request.auth.uid && d.at is int && d.at > 0 && d.on is bool
+          && (!('name' in d) || (d.name is string && d.name.size() <= 60));
+      }
+      match /posprnq/{id} {
+        allow read: if posAny();
+        allow create: if posAny() && prnqNew(id, request.resource.data);
+        allow update: if posAny() && prnqUpd(resource.data, request.resource.data);
+        allow delete: if posAny() && (resource.data.st in ['done', 'err'] || resource.data.at < request.time.toMillis() - 900000);
+      }
+      match /posprns/{id} {
+        allow read: if posAny() && id == 'main';
+        allow create, update: if posAny() && id == 'main' && prnsOk(request.resource.data);
+        allow delete: if feat('pos') && bMgr() && id == 'main';
       }
       // poscfg/main – ההגדרות (קופה ומסך הניהול). poscfg/ctr (מונה קודי הקופות) – אף אחד מהאפליקציה
       match /poscfg/{d} {

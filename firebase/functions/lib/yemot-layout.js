@@ -2,7 +2,8 @@
 // מבנה השלוחות בקו (משימה 2026-11-17, "שלוחה אחת"): לאיזו שלוחה עולה כל סוג תוכן.
 //   yemot_state/layout { single, ext:'1' } – מסמך הגדרה אחד (המנהל משנה דרך setLineLayout ב-yemot-line.js).
 //   אין מסמך / single !== true = ההתנהגות של היום בדיוק: מתכונים 1, מבצעים YEMOT_EXT (ברירת מחדל 2), עדכונים 3, שעות 4.
-//   single:true = מתכונים, מבצעים, עדכונים ושעות – כולם בשלוחה ext ('1'). הודעת הפתיחה תמיד בשורש (לא משתנה).
+//   single:true = מתכונים, מבצעים ועדכונים – כולם בשלוחה ext ('1'). שעות וכתובת – תמיד בשלוחה 4 (בקשת המשתמש 7.12.2026).
+//   הודעת הפתיחה תמיד בשורש (לא משתנה).
 // מונה המספרים לכל שלוחה (counterDoc): שלוחת המבצעים ← yemot_state/line (כמו היום), כל שלוחה אחרת ← yemot_state/ext-N.
 //   כך כשכמה סוגים חולקים שלוחה – הם חולקים גם את המונה, ושתי העלאות במקביל לא מקבלות אותו מספר.
 // מחיקה/הורדה/החזרה – תמיד לפי הנתיב השמור ברשומה (dirOf), לא לפי ההגדרה הנוכחית. רק מסמכים חדשים, בלי מיגרציה.
@@ -10,6 +11,7 @@
 const LAYOUT_DOC = 'yemot_state/layout';
 const CONTENT_SLOTS = ['recipes', 'promos', 'updates', 'hours'];
 const DEFAULT_EXT = { recipes: '1', updates: '3', hours: '4', opening: '' }; // promos = YEMOT_EXT
+const SHARED_SLOTS = ['recipes', 'promos', 'updates']; // הסוגים שעוברים לשלוחה אחת כש-single. שעות – לא (7.12.2026)
 const SINGLE_EXTS = ['1']; // היום: רק שלוחה 1 (בקשת המשתמש 17.11)
 const DEFAULT_LAYOUT = Object.freeze({ single: false, ext: '1' });
 
@@ -25,16 +27,18 @@ async function loadLayout(db) {
 function extOf(slot, layout, promoExt) {
   if (slot === 'opening') return '';
   const L = layout || DEFAULT_LAYOUT;
-  if (L.single && CONTENT_SLOTS.includes(slot)) return String(L.ext);
+  if (L.single && SHARED_SLOTS.includes(slot)) return String(L.ext);
   if (slot === 'promos') return String(promoExt);
   return DEFAULT_EXT[slot];
 }
 
 // הסוגים שעולים עכשיו לשלוחה ext (לפי הסדר הקבוע). שלוחה שאף סוג לא עולה אליה – הסוג שהיה בה במבנה הרגיל.
+// בשלוחה המשותפת – גם שעות: הודעות שעות ישנות שעלו לשם לפני 7.12.2026 נשארות בה עד שמורידים אותן (מוצגות ונמחקות משם).
 function slotsOfExt(ext, layout, promoExt) {
   const e = String(ext);
   if (e === '') return ['opening'];
-  const now = CONTENT_SLOTS.filter((s) => extOf(s, layout, promoExt) === e);
+  const L = layout || DEFAULT_LAYOUT;
+  const now = CONTENT_SLOTS.filter((s) => extOf(s, L, promoExt) === e || (L.single && s === 'hours' && e === String(L.ext)));
   if (now.length) return now;
   return CONTENT_SLOTS.filter((s) => extOf(s, DEFAULT_LAYOUT, promoExt) === e);
 }
@@ -74,4 +78,4 @@ async function heldNums(db, ext) {
   return nums;
 }
 
-module.exports = { LAYOUT_DOC, CONTENT_SLOTS, DEFAULT_EXT, SINGLE_EXTS, DEFAULT_LAYOUT, loadLayout, extOf, slotsOfExt, counterDoc, dirOf, promoExts, heldNums, HOLD_STATUS };
+module.exports = { LAYOUT_DOC, CONTENT_SLOTS, SHARED_SLOTS, DEFAULT_EXT, SINGLE_EXTS, DEFAULT_LAYOUT, loadLayout, extOf, slotsOfExt, counterDoc, dirOf, promoExts, heldNums, HOLD_STATUS };

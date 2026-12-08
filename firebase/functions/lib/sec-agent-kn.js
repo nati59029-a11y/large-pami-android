@@ -315,6 +315,8 @@ function visibleTo(item, viewer, pool) {
     } else if (ds) return false; // מקור על כלי אחר – לא מוכר
   }
   if ((item.pay === true || item.tl.some(payTool)) && !(v.role === 'mgr' && v.pay === true)) return false;
+  // 8.12.2026 (מכירות כספית): עובד מקבל מ-getCxSales כמויות בלבד – פריט שנלמד מהכלי (אולי מתשובה למנהל, עם סכומים) לא מוצג לעובד. getCxSales לא ב-GK_TL
+  if (item.tl.some((n) => n.split(':')[0] === 'getCxSales') && v.role !== 'mgr') return false;
   if (ownOf(item) && v.role !== 'mgr' && !(item.src && item.src.uid && item.src.uid === v.uid)) {
     const shiftOnly = item.tl.some((n) => SHIFT_SRC.has(n)) && !item.tl.some((n) => TASK_SRC.has(n));
     if (!(v.staff && v.staff.shf === true && shiftOnly)) return false;

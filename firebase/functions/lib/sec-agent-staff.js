@@ -37,6 +37,8 @@ const STAFF = deepFreeze({
     getOrders: { need: 'ord', feat: ['orders'], noBr: true },
     getStock: { need: 'ord', feat: ['orders'], noBr: true },
     getShifts: { need: 'shf', feat: ['tasks'] },
+    // 8.12.2026: מכירות כספית (lib/sec-agent-cx.js) – כמו המסך: cx = התוספת cxSales + staff/{uid}.cxS === true (בנוסף ל-ord ולתוספת orders). כמויות בלבד
+    getCxSales: { need: 'ord', feat: ['orders'], cx: true, noBr: true },
     proposeAppAction: { always: true }, // שלב 8 חלק ב': רק כשיש לו לפחות פעולה אחת מ-EMP_ACTS (actionsOf); כרטיס רגיל בלבד – בלי "לבד", בלי תור
   },
   datasets: {
@@ -116,7 +118,8 @@ function staffOf(who, ew) {
   const br0 = who.staff.get('br');
   const brs = Array.isArray(br0) ? br0.filter((b) => typeof b === 'string') : null; // null = בלי הגבלת סניפים (כמו brOk בחוקים)
   const featOk = (L) => !Array.isArray(L) || L.some((k) => feat[k] === true);
-  const one = (r) => !!r && (r.always === true || perm(r.need)) && featOk(r.feat) && !(r.noBr === true && brs);
+  const cxOk = feat.cxSales === true && who.staff.get('cxS') === true; // 8.12.2026: "רואה מכירות כספית" (cxSee) – כמו viewW ב-caspit.js
+  const one = (r) => !!r && (r.always === true || perm(r.need)) && featOk(r.feat) && !(r.noBr === true && brs) && (r.cx !== true || cxOk);
   const ok = (r) => (Array.isArray(r.any) ? r.any.some(one) && featOk(r.feat) : one(r));
   const ds = Object.keys(STAFF.datasets).filter((id) => ok(STAFF.datasets[id]));
   const acts0 = ACT_ON ? actionsOf(who) : []; // שלב 8ב: גם עובד עם הגבלת סניפים – המסלולים של העובד עצמם מגבילים לסניפים שלו

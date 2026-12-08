@@ -476,7 +476,11 @@ async function runTool(name, args, ctx) {
       const L = ctx.notes.filter((r) => !a.employee || match(r[0], a.employee));
       return { count: L.length, notes: L.map((r) => ({ employee: r[0], date: r[1], text: r[2] })), rule: 'הערות פנימיות של המנהל – רק להסבר ולתזכורת למנהל. לא להעביר לעובד ולא כבסיס יחיד להחלטה נגד עובד.', _at: ctx.fin ? ctx.fin.at : now };
     }
-    case 'getAppHelp': return appHelp(clean(String(a.question || ''), 300));
+    case 'getAppHelp': { // 8.12.2026: מנהל־על – לא "להפנות למנהל המערכת" כשאין סעיף (הוא מנהל המערכת)
+      const h = appHelp(clean(String(a.question || ''), 300));
+      if (h.found === 0 && ctx && !ctx.staff && ctx.who && ctx.who.superadmin === true) h.note = 'לא נמצא סעיף מתאים במדריך. המשתמש הוא מנהל המערכת – אל תפני אותו למנהל המערכת. אם זו תכונה או נתון שלא קיימים באפליקציה – הפעילי noFeature.';
+      return h;
+    }
     case 'noFeature': return ctx.noFeature ? ctx.noFeature(clean(String(a.what || ''), 500)) : { error: 'not-available', note: 'הכלי לא זמין' };
     case 'toNati': return ctx.toNati ? ctx.toNati(clean(String(a.details || ''), 1500)) : { error: 'not-available', note: 'הכלי לא זמין' };
     case 'refuseOffTopic': return { refuse: true };
