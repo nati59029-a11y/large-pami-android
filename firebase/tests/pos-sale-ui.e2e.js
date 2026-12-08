@@ -159,6 +159,23 @@ async function run(width, height, ds, role) {
   await page.waitForFunction(() => !document.querySelector('#pos .pos-modal'));
   assert.ok(await page.evaluate(() => PosUI.UI.printed.some((p) => p.kind === 'ret')), tag + ' החזרה הודפסה');
 
+  // 8.12.2026 עיגול מזומן (cashRound 50; בנתונים מדומים היכולת 'round' פעילה): חלב 6.90 → במזומן 7.00, שורת "עיגול" בקבלה; אשראי – בלי עיגול
+  await page.evaluate(() => { const c0 = PosUI.cfg; window.__cfg0 = c0; PosUI.cfg = (k) => (k === 'cashRound' ? 50 : c0(k)); });
+  await scan(page, '7290000000015');
+  await page.click('#posPay'); await page.click(`${modal} [data-pa=m][data-v=card]`);
+  assert.equal(await page.locator('#payCashDue').count(), 0, tag + ' אשראי – בלי עיגול');
+  await page.click(`${modal} [data-pa=m][data-v=cash]`);
+  assert.equal((await txt(page, '#payCashDue')).trim(), '₪7.00', tag);
+  assert.equal((await txt(page, '#payTotal')).trim(), '₪6.90', tag);
+  await page.click(`${modal} [data-pa=q]`);
+  await page.waitForSelector('#posChg');
+  assert.equal((await txt(page, '#posChg')).trim(), '₪0.00', tag);
+  await page.click('#pos [data-pa=last]');
+  const rr = await txt(page, `${modal} .pos-rcpt`);
+  assert.match(rr, /עיגול/, tag); assert.match(rr, /₪7.00/, tag);
+  await page.click(`${modal} [data-v=no]`);
+  await page.evaluate(() => { PosUI.cfg = window.__cfg0; });
+
   // מסך לקוח
   await scan(page, '7290000000022');
   await page.click('#pos [data-pa=custT]');

@@ -6,6 +6,8 @@
    הכניסה: כרטיס בראש "ניהול קופה" (V.posAdm), עם קישור גם ל"תפעול" (pos-admin-ops.js). מתג pos כבוי = כלום לא משתנה. */
 (function(){
 'use strict';
+/* ask של האפליקציה מקבלת פונקציה ולא מחזירה Promise – askP ממשיך רק אחרי "כן" */
+const askP=(msg,ok)=>new Promise(r=>ask(msg,()=>r(true),ok));
 if(typeof ACT==='undefined'||typeof V==='undefined')return;
 const fnCall=(n,d)=>{d=d&&typeof d==='object'?d:{};if(SY&&SY.sa&&SY.bizId&&!('bizId'in d))d=Object.assign({bizId:SY.bizId},d);return window.fnCall(n,d)};
 const on=()=>{try{return bzF('pos')&&bzB()&&!SY.mg}catch(e){return false}};
@@ -58,8 +60,8 @@ ACT.posHwRing=async()=>{const D=window.Devices;if(!D)return;D.beep('done');const
 ACT.posHwReprint=async el=>{const D=window.Devices;if(!D)return;el.disabled=true;try{const r=await D.retryQueue();toast(r.left?('הודפסו '+r.done+'. '+D.msg(r.code)):'כל הקבלות הודפסו');rerender()}finally{el.disabled=false}};
 async function op(el,body,okMsg){el.disabled=true;try{await fnCall('posOps',body);toast(okMsg);P.devs=null;rerender()}catch(e){err(e)}finally{el.disabled=false}}
 ACT.posHwAppr=el=>op(el,{op:'approve',dev:el.dataset.dev},'המכשיר אושר למכירה');
-ACT.posHwKill=async el=>{const d=el.dataset.dev;if(!(await ask('לנתק מרחוק את הקופה '+d+'? המכשיר יפסיק למכור תוך דקה. אחר כך אפשר להחזיר אותה לשימוש, והמכשיר יצטרך להירשם ולקבל אישור מחדש.')))return;op(el,{op:'kill',dev:d},'הקופה '+d+' נותקה')};
-ACT.posHwUnkill=async el=>{const d=el.dataset.dev;if(!(await ask('להחזיר את הקופה '+d+' לשימוש? המכשיר יירשם מחדש ויחכה לאישור.')))return;op(el,{op:'unkill',dev:d},'הקופה '+d+' הוחזרה. רשמו את המכשיר ואשרו אותו')};
+ACT.posHwKill=async el=>{const d=el.dataset.dev;if(!(await askP('לנתק מרחוק את הקופה '+d+'? המכשיר יפסיק למכור תוך דקה. אחר כך אפשר להחזיר אותה לשימוש, והמכשיר יצטרך להירשם ולקבל אישור מחדש.')))return;op(el,{op:'kill',dev:d},'הקופה '+d+' נותקה')};
+ACT.posHwUnkill=async el=>{const d=el.dataset.dev;if(!(await askP('להחזיר את הקופה '+d+' לשימוש? המכשיר יירשם מחדש ויחכה לאישור.')))return;op(el,{op:'unkill',dev:d},'הקופה '+d+' הוחזרה. רשמו את המכשיר ואשרו אותו')};
 /* כרטיס בראש "ניהול קופה": ציוד ומכשירים + תפעול */
 {const o=V.posAdm;if(typeof o==='function')V.posAdm=function(){const r=o.apply(this,arguments);try{if(on()&&mgr()&&r&&typeof r.h==='string'&&!/data-v="posHw"/.test(r.h))
  r.h=`<div class="card"><div class="mlist"><button class="opt" data-a="go" data-v="posHw"><span>ציוד ומכשירים<small>מדפסת, מגירה, סורק, מסך לקוח · מצב חי · אישור וניתוק מכשירים</small></span>${ico('chev')}</button><button class="opt" data-a="go" data-v="posOps"><span>תפעול<small>גיבוי ושחזור · יומן תקלות · התנגשויות · הזנה ידנית אחרי תקלה</small></span>${ico('chev')}</button></div></div>`+r.h}catch(e){}return r}}

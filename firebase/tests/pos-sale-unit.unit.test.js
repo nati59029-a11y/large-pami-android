@@ -309,3 +309,92 @@ describe('"לכבוד" וסוג עסקת אשראי (8.12.2026)', () => {
     assert.ok(!r2.rows.some((x) => x.a === 'לכבוד'));
   });
 });
+
+// 8.12.2026: עיגול מזומן (cashRound + cap 'round') ו"לכבוד" בחשבונית הזיכוי
+describe('עיגול מזומן ו"לכבוד" בזיכוי (8.12.2026)', () => {
+  const C10 = Object.assign({}, CFG, { cashRound: 10 });
+  const cash = (amt) => ({ m: 'cash', amt, i: 0 });
+  it('rndIn: 0 / חסר = 0; שלם עד ±50; אחרת bad-rnd', () => {
+    assert.equal(S.rndIn(undefined), 0); assert.equal(S.rndIn(0), 0); assert.equal(S.rndIn(-4), -4); assert.equal(S.rndIn(50), 50);
+    for (const v of [51, -51, 1.5, '1', {}]) rej(() => S.rndIn(v), 'bad-rnd');
+  });
+  it('rndOk: 1.39 → 1.40 (+1); 12.34 → 12.30 (−4); 12.35 → 12.40 (+5, חצי כלפי מעלה); מעורב – לפי חלק המזומן', () => {
+    S.rndOk(139, [cash(140)], 0, 1, C10, 'inc');
+    S.rndOk(1234, [cash(1230)], 0, -4, C10, 'inc');
+    S.rndOk(1235, [cash(2000)], 0, 5, C10, 'inc');
+    S.rndOk(1234, [{ m: 'card', amt: 1000 }, cash(230)], 0, -4, C10, 'inc');
+    S.rndOk(1234, [{ m: 'card', amt: 1000 }, cash(230)], 0, 0, C10, 'inc'); // 0 – תמיד מותר (כמו היום)
+    rej(() => S.rndOk(1234, [cash(1230)], 0, -3, C10, 'inc'), 'rnd-bad');
+    rej(() => S.rndOk(1234, [cash(1230)], 0, -4, CFG, 'inc'), 'rnd-off'); // cashRound 0
+    rej(() => S.rndOk(1234, [{ m: 'card', amt: 1230 }], 0, -4, C10, 'inc'), 'rnd-no-cash');
+    rej(() => S.rndOk(1234, [cash(1230)], 0, -4, C10, 'ex'), 'rnd-vm');
+    rej(() => S.rndOk(1234, [cash(230)], 1000, -4, C10, 'inc'), 'rnd-debt');
+    rej(() => S.rndOk(1234, [{ m: 'card', amt: 1231 }, cash(3)], 0, -3, C10, 'inc'), 'rnd-bad'); // עיגול ל-0 – אין עיגול
+    S.rndOk(13450, [cash(13500)], 0, 50, Object.assign({}, CFG, { cashRound: 100 }), 'inc');
+  });
+  it('closeOk עם gross + rnd: מזומן 12.30 על מכירה 12.34 נסגר; עודף לפי הסכום המעוגל', () => {
+    assert.equal(S.closeOk(1234 - 4, [cash(1230)], 0, 0).paid, 1230);
+    assert.equal(S.closeOk(1235 + 5, [cash(2000)], 760, 0).paid, 1240);
+    rej(() => S.closeOk(1234, [cash(1230)], 0, 0), 'not-closed');
+  });
+  it('issueSale עם rnd: שורת "עיגול" בתוך המסמך, net + vat = הסכום המעוגל = ששולם (ir, inv+rc, rc)', () => {
+    const D = require('../functions/pos-doc')._core;
+    const got = [];
+    const B = { issue: (t, body) => { got.push(Object.assign({ t }, body)); return { id: t + got.length, d: { no: got.length, open: body.gross } }; }, set: () => {}, alloc: (src, inv, a) => { got.push({ alloc: a }); return a; } };
+    const s = { lines: [{ n: 'x', qty: 1, unit: 139 }], vm: 'inc', rate: 18, net: 118, vat: 21, gross: 139, paid: 140, debt: 0, chg: 60, rnd: 1, pays: [cash(200)], br: '_', id: 'K1-000001', ks: ['ir'] };
+    D.issueSale(B, {}, s);
+    const ir = got[0];
+    assert.equal(ir.gross, 140); assert.equal(ir.net + ir.vat, 140); assert.equal(ir.vat, PC.vatIn(140, 18).vat); assert.equal(ir.rnd, 1);
+    assert.deepEqual(ir.lines[ir.lines.length - 1], { n: 'עיגול', q: 1, p: 0.01 });
+    assert.equal(Math.round(ir.lines.reduce((a, l) => a + l.q * l.p * 100, 0)), 140);
+    assert.equal(ir.pay.reduce((a, p) => a + p.amt, 0), 140); // תשלום = סה"כ המסמך
+    got.length = 0;
+    D.issueSale(B, {}, Object.assign({}, s, { gross: 1234, net: 1046, vat: 188, paid: 1230, chg: 0, rnd: -4, pays: [cash(1230)], lines: [{ n: 'x', qty: 1, unit: 1234 }], ks: ['inv', 'rc'] }));
+    assert.equal(got[0].t, 'inv'); assert.equal(got[0].gross, 1230); assert.equal(got[1].t, 'rc'); assert.equal(got[1].gross, 1230); assert.equal(got[2].alloc, 1230);
+    got.length = 0;
+    D.issueSale(B, {}, Object.assign({}, s, { ks: ['rc'] }));
+    assert.equal(got[0].gross, 140);
+    got.length = 0;
+    D.issueSale(B, {}, Object.assign({}, s, { rnd: 0, paid: 139 })); // בלי עיגול – כמו קודם
+    assert.equal(got[0].gross, 139); assert.equal(got[0].vat, 21); assert.equal(got[0].rnd, undefined); assert.equal(got[0].lines.length, 1);
+  });
+  it('retFull: רק ההחזרה שמשלימה את כל השורות', () => {
+    const sale = { lines: [{ qty: 2 }, { qty: 1 }], retQty: [1, 0] };
+    assert.equal(S.retFull(sale, [{ i: 0, qty: 1 }]), false);
+    assert.equal(S.retFull(sale, [{ i: 0, qty: 1 }, { i: 1, qty: 1 }]), true);
+    assert.equal(S.retFull({ lines: [{ qty: 0.5 }] }, [{ i: 0, qty: 0.5 }]), true);
+  });
+  it('issueCr עם custName (בלי כרטיס) – השם בזיכוי, בלי לקוח בהנהלת החשבונות', () => {
+    const D = require('../functions/pos-doc')._core;
+    let body;
+    const B = { issue: (t, b) => { body = b; return { id: 'cr1', d: Object.assign({ no: 1, open: b.gross }, b) }; }, set: (x, p) => Object.assign(x.d, p), custs: {} };
+    D.issueCr(B, { lines: [{ n: 'x', q: 1, p: 10 }], gross: 1000, rate: 18, cust: '', custName: 'משה כהן', refund: 1000, refM: 'cash', br: '_' });
+    assert.equal(body.cust, ''); assert.equal(body.custSnap.name, 'משה כהן');
+    D.issueCr(B, { lines: [{ n: 'x', q: 1, p: 10 }], gross: 1000, rate: 18, cust: '', refund: 1000, refM: 'cash', br: '_' });
+    assert.equal(body.custSnap, undefined);
+  });
+  it('קבלה עם rnd: שורת "עיגול", סה"כ מעוגל, מע"מ מהסכום המעוגל; בלי rnd – כמו קודם', () => {
+    const RC = require(path.join(ROOT, 'app-source/www/pos-receipt.js'));
+    const sale = { lines: [{ n: 'x', qty: 1, unit: 139 }], net: 118, vat: 21, gross: 139, rate: 18, soldAt: AT, rnd: 1, chg: 60 };
+    const r = RC.build({ sale, pays: [{ m: 'cash', amt: 200 }], docs: [{ t: 'ir', id: 'a', no: 1 }] }, {});
+    assert.ok(r.rows.some((x) => x.t === 'lr' && x.a === 'עיגול' && x.b === '+0.01'));
+    assert.ok(r.rows.some((x) => x.t === 'b' && /1\.40/.test(x.a)));
+    const v = PC.vatIn(140, 18);
+    assert.ok(r.rows.some((x) => x.t === 'lr' && /מע"מ/.test(x.a) && x.b === RC.sh(v.vat)));
+    assert.ok(r.rows.some((x) => x.t === 'lr' && /לפני מע"מ/.test(x.a) && x.b === RC.sh(v.net)));
+    const r2 = RC.build({ sale: Object.assign({}, sale, { rnd: -4, gross: 1234, net: 1046, vat: 188 }), pays: [], docs: [] }, {});
+    assert.ok(r2.rows.some((x) => x.a === 'עיגול' && x.b === '-0.04') && r2.rows.some((x) => x.t === 'b' && /12\.30/.test(x.a)));
+    const r3 = RC.build({ sale: Object.assign({}, sale, { rnd: 0 }), pays: [], docs: [] }, {});
+    assert.ok(!r3.rows.some((x) => x.a === 'עיגול') && r3.rows.some((x) => x.t === 'b' && /1\.39/.test(x.a)));
+  });
+  it('PayCalc.cashDue (מסך התשלום) = אותו כלל כמו השרת (PC.cashRound) בכל סכום', () => {
+    const { PayCalc } = require(path.join(ROOT, 'app-source/www/pos-pay.js'));
+    assert.deepEqual(PayCalc.cashDue(139, [], 0, 10), { due: 140, rnd: 1 });
+    assert.deepEqual(PayCalc.cashDue(139, [], 0, 0), { due: 139, rnd: 0 });
+    assert.deepEqual(PayCalc.cashDue(1234, [{ m: 'card', amt: 1231 }], 0, 10), { due: 3, rnd: 0 });
+    for (const step of [10, 50, 100]) for (let g = 1; g <= 3000; g += 7) {
+      const c = PayCalc.cashDue(g, [], 0, step), r = PC.cashRound(g, step);
+      if (r.amt > 0) { assert.equal(c.due, r.amt); assert.equal(c.rnd, r.diff); S.rndOk(g, [cash(c.due)], 0, c.rnd, Object.assign({}, CFG, { cashRound: step }), 'inc'); } else assert.equal(c.rnd, 0);
+    }
+  });
+});
