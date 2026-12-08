@@ -1341,6 +1341,8 @@ async function todoOp(op, input, who, db, mref, s, now) {
 }
 // שלב ד' חלק ב' (D9): "לשמור לפעם הבאה". kn = { q, a } – מה שהנציג ראה וערך. { text } – לשמירה; { off: true } – גיטי כבויה בעסק (edbc/_cfg.on) – לא נשמר.
 // נדחה במסננים (EK.check: KN.whyNot ב-scope 'cust', שמות העסק / העובדים / הלקוחות / הספקים, שם הלקוחה מהכתובת ומהשם שבמייל) – שגיאה, ושום דבר לא נשלח
+// הערה (בדיקת אבטחה): השמירה **לא** תלויה בדגל kn של מנהל-העל (sec_cfg/main.kn) – רק ב-edbc/_cfg.on. הדגל kn (ומתג החירום) קובעים רק אם גיטי
+//   עונה ללקוחות מתוך הידע (knAns); כך מנהל-העל יכול לעבור על מה שנשמר לפני שהוא מדליק את המענה
 async function knPre(db, kn, m) {
   if (!kn || typeof kn !== 'object' || Array.isArray(kn)) throw new HttpsError('invalid-argument', 'בקשה לא תקינה', { reason: 'bad-input' });
   if (!(await gCfg(db)).on) return { off: true };

@@ -90,8 +90,10 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   check('2 "מענה" – תיבת טקסט, ונשלח רק לכתובת המקורית', /רק לכתובת: dana@cust\.example/.test(await txt(pm, '#dlg')) && !!(await pm.$('#edbmRepT')));
   check('2 שולח מאומת – בלי אזהרה בחלון המענה', !/Gmail לא אישר/.test(await txt(pm, '#dlg')));
   check('2א "לשמור לפעם הבאה" מסומן כברירת מחדל', await pm.evaluate(() => { const c = document.getElementById('edbmRepK'); return !!c && c.checked; }));
-  await pm.fill('#edbmRepT', 'אנחנו פתוחים עד 22:00. מחכים לך!');
+  const RT = 'היי דנה,\nאנחנו פתוחים עד 22:00. מחכים לך!';
+  await pm.fill('#edbmRepT', RT);
   await click(pm, '[data-a=edbmRep2]'); await H.settle(pm, 200);
+  check('2א תיקון אבטחה: שורת הפנייה ("היי דנה,") לא נכנסת לתשובה השמורה; אזהרות "בלי שמות – גם לא בפנייה" ו"הזמנה מסוימת"', /בלי שמות – גם לא בפנייה/.test(await txt(pm, '#dlg')) && /לא לשמור תשובה על הזמנה מסוימת/.test(await txt(pm, '#dlg')));
   check('2א לפני השליחה – השאלה והתשובה לעריכה (השאלה מתוך "לטיפול")', await pm.evaluate(() => (document.getElementById('edbmKq') || {}).value === 'עד מתי אתם פתוחים?' && (document.getElementById('edbmKa') || {}).value === 'אנחנו פתוחים עד 22:00. מחכים לך!'));
   check('2א עדיין לא נשלח', !B.calls.some((c) => c.d.op === 'rep'));
   const W3 = await wide(pm);
@@ -103,14 +105,14 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   check('2א דחייה של השרת – חלון השמירה נשאר לתיקון', !!(await pm.$('#edbmKq')) && !(await pm.$('#edbmT')));
   // חזרה לעריכת המענה – הטקסט נשמר
   await click(pm, '#dlg [data-a=edbmRep]'); await H.settle(pm, 200);
-  check('2א "חזרה" – המענה נשאר', await pm.evaluate(() => (document.getElementById('edbmRepT') || {}).value === 'אנחנו פתוחים עד 22:00. מחכים לך!'));
+  check('2א "חזרה" – המענה נשאר', await pm.evaluate((v) => (document.getElementById('edbmRepT') || {}).value === v, RT));
   await click(pm, '[data-a=edbmRep2]'); await H.settle(pm, 200);
   await pm.fill('#edbmKa', 'בימים ראשון עד חמישי עד 22:00.');
   B.calls.length = 0;
   await click(pm, '[data-a=edbmRep3][data-k="1"]');
   await until(() => B.calls.some((c) => c.d.op === 'rep'), 5000);
   const cr = B.calls.find((c) => c.d.op === 'rep');
-  check('2 op rep עם המזהה והטקסט', cr && cr.n === 'secEdbmPv' && cr.d.mid === id('2') && cr.d.text === 'אנחנו פתוחים עד 22:00. מחכים לך!', cr);
+  check('2 op rep עם המזהה והטקסט', cr && cr.n === 'secEdbmPv' && cr.d.mid === id('2') && cr.d.text === RT, cr);
   check('2א kn – השאלה והתשובה כפי שנערכו', cr && cr.d.kn && cr.d.kn.q === 'עד מתי אתם פתוחים?' && cr.d.kn.a === 'בימים ראשון עד חמישי עד 22:00.', cr);
   await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 5000);
   // בלי הסימון – נשלח בלי kn

@@ -121,3 +121,43 @@ describe('lib/edb-kn.js – מענה מתוך הידע (D10)', () => {
     assert.ok(t.startsWith('שלום,\nבימים ראשון עד חמישי עד 22:00, ובשישי עד 13:30.\n\nגיטי – המזכירה (AI)'), t);
   });
 });
+
+describe('תיקוני בדיקת אבטחה (8.12.2026)', () => {
+  const names = [KN.nameIdx(['רינה לוי'])];
+  it('1א: תשובה שמתחילה בפנייה עם שם – נדחית ("היי דנה," / "שלום לבנה!"); "שלום," בלי שם – מותר', () => {
+    for (const a of ['היי דנה, עד 22:00', 'שלום לבנה! עד 22:00', 'בוקר טוב שרה, עד 22:00', 'לכבוד משפחת, עד 22']) assert.equal(EK.check('עד מתי פתוחים?', a, names).why, 'greet', a);
+    assert.ok(EK.check('עד מתי פתוחים?', 'שלום, אנחנו פתוחים עד 22:00', names).text);
+    assert.match(EK.WHY.greet, /גם לא בפנייה/);
+  });
+  it('2: NFKC, תווים בלתי נראים וספרות שאינן 0-9 – גם בשמירה וגם בשליפה (whyNot / custOk)', () => {
+    for (const inv of ['​', '‍', '‏', '⁠', '⁤', '﻿']) {
+      assert.equal(EK.check('שאלה', 'רינה' + inv + ' לוי', names).why, 'ctrl', JSON.stringify(inv));
+      assert.equal(KN.whyNot('ש: א ת: ב' + inv + 'ג', 'cust'), 'ctrl');
+    }
+    assert.equal(EK.check('שאלה', 'הזמנה ١٢٣٤', names).why, 'num');
+    assert.equal(EK.check('שאלה', 'הזמנה １２３４', names).why, 'num');
+    assert.equal(EK.check('שאלה', 'עד ۲۲', names).why, 'num');
+    assert.equal(KN.whyNot('ש: א ת: עד ٢٢', 'cust'), 'num');
+    // NFKC: אותיות ברוחב מלא / סימנים מורכבים → נבדקים אחרי הנרמול (קישור ב-ｗｗｗ)
+    assert.equal(EK.check('שאלה', 'כנסו ל-ｗｗｗ.example.com', names).why, 'link');
+    assert.equal(KN.whyNot('ש: א ת: ｗｗｗ.x.com', 'cust'), 'link');
+    // בשליפה: פריט שנכנס ישירות למסד עם תו בלתי נראה – לא מוצג ללקוחה
+    const bad = Object.assign({}, cust(), { text: 'ש: עד מתי אתם פתוחים? ת: עד 22​:00' });
+    assert.equal(KN.visibleTo(KN.itemsOf({ items: [bad] }, 'kn')[0], EK.CUST_V, 'kn'), false);
+    // פריט צוות – בלי שינוי (scope 'kn' לא מושפע)
+    assert.equal(KN.whyNot('עד ٢٢', 'kn'), '');
+  });
+  it('3: כתובת מגורים (רחוב / רח׳ / שדרות / שד׳ / דירה / קומה / בניין ואחריהן מספר) – נדחית; "חניה ברחוב" – מותר', () => {
+    for (const a of ['אנחנו ברחוב הרצל 5', 'רח׳ הרצל 12', "רח' הרצל 12", 'שדרות רוטשילד 7', 'שד׳ בן גוריון 3', 'דירה 4', 'קומה 2', 'בניין 6']) {
+      assert.equal(EK.check('איפה אתם?', a, names).why, 'addr', a);
+      assert.equal(KN.whyNot('ש: איפה? ת: ' + a, 'cust'), 'addr', a);
+    }
+    assert.ok(EK.check('יש חניה?', 'יש חניה ברחוב.', names).text);
+    assert.equal(KN.whyNot('קומה 2', 'kn'), '', 'פריט צוות – כמו קודם');
+  });
+  it('4: שאלה על הזמנה מסוימת ("שלי" / "שלנו" / "ההזמנה שלי") – לא נשמרת; ההנחיה למודל אוסרת לאשר', () => {
+    for (const q of ['ההזמנה שלי מוכנה?', 'מתי שלי יהיה מוכן?', 'מה עם ההזמנה שלנו?']) assert.equal(EK.check(q, 'מחר', names).why, 'own', q);
+    assert.ok(EK.check('מתי ההזמנות מוכנות?', 'בדרך כלל באותו יום.', names).text);
+    assert.match(EK.SYS, /מצב של הזמנה מסוימת/);
+  });
+});

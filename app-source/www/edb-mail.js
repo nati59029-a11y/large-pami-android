@@ -166,10 +166,16 @@ ACT.edbmRep=el=>{const x=item(el&&el.dataset.v);if(!x)return;
 // שלב ד' חלק ב': "לשמור לפעם הבאה" – הנוסח שנשלח נשמר כאן בין החלונות (חזרה לעריכה בלי לאבד אותו)
 let REP={id:'',t:'',k:true};
 const one=s=>String(s||'').replace(/\s+/g,' ').trim();
+// תיקון בדיקת אבטחה: בלי שם הלקוחה בתשובה השמורה – שורת פנייה ראשונה ("היי דנה," / "שלום לבנה!") לא נכנסת למילוי מראש
+const GRT='(?:היי|הי|שלום|בוקר טוב|ערב טוב|צהריים טובים|לכבוד)';
+function noGreet(t){const L=String(t||'').replace(/\r/g,'').split('\n');while(L.length&&!L[0].trim())L.shift();
+ if(L.length&&new RegExp('^\\s*'+GRT+'(?:\\s+[^\\s,!]+){0,3}\\s*[,!.]?\\s*$').test(L[0]))L.shift();
+ else if(L.length)L[0]=L[0].replace(new RegExp('^\\s*'+GRT+'\\s+[^\\s,!]+\\s*[,!]\\s*'),'');
+ return L.join('\n')}
 ACT.edbmRep2=async el=>{const id=el&&el.dataset.v,x=item(id),t=(document.getElementById('edbmRepT')||{}).value||'',k=!!(document.getElementById('edbmRepK')||{}).checked;if(!t.trim()){toast('כתבו תשובה');return}
  REP={id,t,k};if(!k)return repSend(el,id,t,null);if(!x)return;
- const q=one(x.td&&(x.td.txt||x.td.ans)||x.pv&&x.pv.ans||x.ask&&x.ask.ans||'').slice(0,120),a=one(t).slice(0,280);
- dlg(`<h3>מה לשמור לפעם הבאה</h3><p class="note">כשלקוחה תשאל את אותה שאלה, גיטי תשלח את התשובה <b>בדיוק</b> כפי שכתובה כאן. אם יש ספק – זה יגיע אליכם ל"לטיפול".</p><div class="edWarn" style="margin:0 0 8px">בלי שמות, טלפונים, קישורים, מחירים ומספרים (מספר הזמנה וכו'). כתבו תשובה כללית שמתאימה לכל לקוחה.</div>
+ const q=one(x.td&&(x.td.txt||x.td.ans)||x.pv&&x.pv.ans||x.ask&&x.ask.ans||'').slice(0,120),a=one(noGreet(t)).slice(0,280);
+ dlg(`<h3>מה לשמור לפעם הבאה</h3><p class="note">כשלקוחה תשאל את אותה שאלה, גיטי תשלח את התשובה <b>בדיוק</b> כפי שכתובה כאן. אם יש ספק – זה יגיע אליכם ל"לטיפול".</p><div class="edWarn" style="margin:0 0 8px">בלי שמות – גם לא בפנייה. בלי טלפונים, קישורים, כתובות, מחירים ומספרים (מספר הזמנה וכו'). לא לשמור תשובה על הזמנה מסוימת. כתבו תשובה כללית שמתאימה לכל לקוחה.</div>
 <label for="edbmKq" style="display:block;font-weight:700">השאלה</label><input id="edbmKq" dir="auto" maxlength="120" style="width:100%;box-sizing:border-box;font:inherit;min-height:44px" value="${esc(q)}">
 <label for="edbmKa" style="display:block;font-weight:700;margin-top:8px">התשובה</label><textarea id="edbmKa" dir="auto" maxlength="280" rows="4" style="width:100%;box-sizing:border-box;font:inherit">${esc(a)}</textarea>
 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn s" data-a="edbmRep3" data-v="${esc(id)}" data-k="1" style="min-height:44px;flex:1">שליחה ושמירה</button><button class="btn g s" data-a="edbmRep3" data-v="${esc(id)}" data-k="0" style="min-height:44px;flex:1">שליחה בלי לשמור</button><button class="btn g s" data-a="edbmRep" data-v="${esc(id)}" style="min-height:44px;flex:1">חזרה</button></div>`)};

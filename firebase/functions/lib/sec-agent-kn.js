@@ -123,8 +123,15 @@ function nameIn(text, idx) {
   return false;
 }
 // '' = מותר, אחרת סיבה. scope: 'kn' (פריט עסקי) | 'gk' (פריט כללי – בנוסף: ספרות, כסף ושמות מהעסק המקור). פריט שנכשל לא נשמר
+// 8.12.2026 (תיקון בדיקת אבטחה, פריטי לקוחות): בפריט 'cust' – נרמול NFKC לפני כל הבדיקות; תווים בלתי נראים (U+200B–U+200F, U+2060–U+2064, U+FEFF) –
+//   נדחים; ספרה שאינה 0-9 (למשל ערבית-הודית) – נדחית; כתובת מגורים (רחוב / רח׳ / שדרות / שד׳ / דירה / קומה / בניין ואחריהן מספר) – נדחית
+const INVIS = /[\u200b-\u200f\u2060-\u2064\ufeff]/;
+const ODIG = /(?![0-9])\p{Nd}/u;
+const ADDR = /(?<![\u0590-\u05FF])[ובהלמש]?(?:רחוב|רח['׳"]|שדרות|שד['׳"]|דירה|קומה|בניין|בנין)(?![\u0590-\u05FF])(?:\s+[^\s\d]+){0,3}\s*\d/;
+const custPre = (text) => (INVIS.test(text) ? 'ctrl' : ODIG.test(text) ? 'num' : '');
 function whyNot(text, scope, names) {
   if (typeof text !== 'string') return 'empty';
+  if (scope === 'cust') { const w = custPre(text); if (w) return w; text = text.normalize('NFKC'); const w2 = custPre(text); if (w2) return w2; } // תיקון בדיקת אבטחה: לפני כל הבדיקות
   if (CTRL_BAD.test(text)) return 'ctrl';
   const s = clean(text, TEXT_MAX + 1);
   if (!s) return 'empty';
@@ -140,6 +147,7 @@ function whyNot(text, scope, names) {
     if (bigNum(s)) return 'num';
     if (MONEY.test(s)) return 'money';
     if (nameIn(s, nameIdx(names))) return 'name';
+    if (scope === 'cust' && ADDR.test(s)) return 'addr'; // תיקון בדיקת אבטחה: כתובת מגורים
   }
   return '';
 }
