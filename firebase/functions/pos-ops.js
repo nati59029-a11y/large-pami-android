@@ -218,7 +218,7 @@ async function manualOp(request, db, who, input, cfg) {
   return { ok: true, id: r.id, seq: r.seq, gross: r.gross, dup: !!r.dup };
 }
 
-const CAPS = ['custName', 'tx2'];
+const CAPS = ['custName', 'tx2', 'round'];
 async function ops(request) {
   const input = inputObject(request);
   const op = input.op;
@@ -226,7 +226,7 @@ async function ops(request) {
   if (!OPS.includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
   const mgrOps = ['approve', 'kill', 'unkill', 'conf', 'manual', 'apChk'];
   const { who, db } = await gate(request, mgrOps.includes(op) ? { mgr: true } : { sell: true });
-  // 8.12.2026: יכולות השרת – הקופה שולחת שדות חדשים רק כשהשרת מכיר אותם (שרת ישן עונה bad-op). custName = "לכבוד" בלי כרטיס; tx2 = קרדיט / חיוב מיידי
+  // 8.12.2026: יכולות השרת – הקופה שולחת שדות חדשים רק כשהשרת מכיר אותם (שרת ישן עונה bad-op). custName = "לכבוד" בלי כרטיס; tx2 = קרדיט / חיוב מיידי; round = עיגול מזומן (possale.rnd)
   if (op === 'caps') return { ok: true, caps: CAPS.slice() };
   if (op === 'hw') return hwOp(db, who, input);
   if (op === 'err') return errOp(db, who, input);

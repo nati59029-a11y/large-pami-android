@@ -8,6 +8,8 @@
 'use strict';
 const PI=window.PI;
 if(!PI||typeof V==='undefined'||typeof ACT==='undefined'||typeof PI.ed!=='function')return;
+/* 8.12.2026: ask של האפליקציה מקבלת פונקציה ולא מחזירה Promise (await ask תמיד עצר את הפעולה) – askP ממשיך רק אחרי "כן" */
+const askP=(msg,ok)=>new Promise(r=>ask(msg,()=>r(true),ok));
 const e_=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fnc=(n,d)=>{d=d||{};if(typeof SY!=='undefined'&&SY&&SY.sa&&SY.bizId&&!('bizId'in d))d=Object.assign({bizId:SY.bizId},d);return fnCall(n,d)};
 const sh=a=>{const v=Math.round(+a||0)/100;return(Number.isInteger(v)?String(v):v.toFixed(2))};
@@ -113,9 +115,9 @@ async function write(d,ok){const e=PI.ed();if(!e||!F||F.busy)return;F.busy=1;F.m
 FRM.piProS=()=>{if(!F||!F.f)return;const r=chk(F.f);if(r.er){F.msg=r.er;rerender();return}
  const d={op:'set',pid:F.pid,p:r.p};if(F.f.id)d.id=F.f.id;write(d,F.f.id?'המבצע עודכן':'המבצע נשמר')};
 ACT.piProA=async el=>{if(!F)return;const e=PI.ed(),p=e&&e.PR&&e.PR.all.find(x=>x.id===el.dataset.id);if(!p)return;
- if(!(await ask(`לצרף את המוצר למבצע "${p.n||''}" (${txt(p)})?`)))return;write({op:'att',id:p.id,pid:F.pid},'המוצר צורף למבצע')};
+ if(!(await askP(`לצרף את המוצר למבצע "${p.n||''}" (${txt(p)})?`)))return;write({op:'att',id:p.id,pid:F.pid},'המוצר צורף למבצע')};
 ACT.piProD=async el=>{if(!F)return;const e=PI.ed(),p=mine(e,F.pid).find(x=>x.id===el.dataset.id);if(!p)return;
- if(!(await ask(p.np>1?`להוציא את המוצר מהמבצע "${p.n||''}"? שאר המוצרים נשארים במבצע.`:`להוציא את המוצר מהמבצע "${p.n||''}"? זה המוצר היחיד בו – המבצע ייכבה.`)))return;
+ if(!(await askP(p.np>1?`להוציא את המוצר מהמבצע "${p.n||''}"? שאר המוצרים נשארים במבצע.`:`להוציא את המוצר מהמבצע "${p.n||''}"? זה המוצר היחיד בו – המבצע ייכבה.`)))return;
  write({op:'det',id:p.id,pid:F.pid},'המוצר הוצא מהמבצע')};
 /* הדפסה: חזרה לחשבונית ומשם לפתק המבצע (ממולא מהמבצע) – אחרי האישור בפתק חוזרים לחשבונית (pricing.js, RT) */
 ACT.piProP=()=>{if(!F||!F.done)return;const i=F.i,pr=F.done;F=null;goBack();setTimeout(()=>{try{PI.prS(i,pr)}catch(x){}},0)};

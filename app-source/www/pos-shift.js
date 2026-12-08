@@ -88,7 +88,7 @@ function capH(cap,cashMax){if(!cap||!cap.over)return '';
 function repH(r,bl){const c=r.cash||{},pay=Object.entries(r.pay||{}).map(([m,a])=>kv(m==='cash'?'מזומן':m==='card'?'אשראי':m,F(a))).join('');
  /* ספירה עיוורת (קופאי, דוח X): בלי סכומים שמהם אפשר לחשב את המזומן הצפוי – רק מספר המכירות וההחזרות. הדוח המלא – ב-Z אחרי הספירה */
  if(bl)return kv('מכירות',String(r.n|0))+kv('החזרות',String(r.nRet|0))+(r.voids?kv('בוטלו',String(r.voids)):'')+'<p class="note">ספירה עיוורת: סכומי המכירות והמזומן יוצגו בדוח Z, אחרי שתספרו את המגירה.</p>';
- return kv('מכירות ('+r.n+')',F(r.sales))+kv('החזרות ('+r.nRet+')',F(r.rets))+kv('Z – מכירות פחות החזרות',F(r.z),1)+(r.voids?kv('בוטלו',String(r.voids)):'')+
+ return kv('מכירות ('+r.n+')',F(r.sales))+(r.rnd?kv('עיגול מזומן',F(r.rnd)):'')+kv('החזרות ('+r.nRet+')',F(r.rets))+kv('Z – מכירות פחות החזרות',F(r.z),1)+(r.voids?kv('בוטלו',String(r.voids)):'')+
   (pay?'<div class="sec"><h3>לפי אמצעי תשלום</h3></div>'+pay:'')+'<div class="sec"><h3>מזומן</h3></div>'+kv('פתיחה',F(c.open))+kv('מכירות במזומן',F(c.sales))+kv('החזרים במזומן',F(-c.refunds))+
   kv('הכנסות',F(c.in))+kv('הוצאות',F(-c.out))+kv('הפקדות',F(-c.drop))+(bl?'':kv('אמור להיות במגירה',F(c.expected),1))+(r.counted!=null?kv('נספר',F(r.counted))+kv('הפרש',F(r.diff),1):'')+
   (r.bad?`<p class="note">${r.bad} רשומות לא תקינות לא נספרו – פנו למנהל.</p>`:'')}
