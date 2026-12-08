@@ -240,8 +240,8 @@ describe('א3: עסק אחר והנתיבים הישנים (כללים, באמו
       b.set(db.doc(o + 'product_costs/p1'), { cost: 1 });
       b.set(db.doc('b/' + H.BIZ + '/orders/o_l'), { status: 'received', customerUid: 'c_o' });
       b.set(db.doc('b/' + H.BIZ + '/product_costs/p1'), { cost: 1 });
-      // נתיבים ישנים בשורש (כמו לפני א3)
-      b.set(db.doc('admins/u_root'), { email: 'x' });
+      // נתיבים ישנים בשורש (כמו לפני א3). בלי admins/staff בשורש: באמולטור אלה מסמכי ההרשאות של האפליקציה (העסק הישן),
+      // והטריגר היה הופך אותם לחברי צוות – בכוונה (lib/members.js)
       b.set(db.doc('cfg/main'), { data: '{}' });
       b.set(db.doc('orders/o_root'), { status: 'received' });
       b.set(db.doc('products/p_root'), { active: true });
@@ -284,7 +284,7 @@ describe('א3: עסק אחר והנתיבים הישנים (כללים, באמו
     await assertFails(as('c_o').doc(L('orders/o_l')).get());
   });
   it('הנתיבים הישנים בשורש ומסמך העסק עצמו – סגורים לכולם', async () => {
-    for (const uid of [null, 'u_mgr', 'u_emp', 'u_root', 'u_boss2']) {
+    for (const uid of [null, 'u_mgr', 'u_emp', 'u_boss2']) {
       await assertFails(as(uid).doc('cfg/main').get());
       await assertFails(as(uid).doc('orders/o_root').get());
       await assertFails(as(uid).doc('products/p_root').get());
@@ -292,8 +292,6 @@ describe('א3: עסק אחר והנתיבים הישנים (כללים, באמו
       await assertFails(as(uid).doc('b/' + H.BIZ).get());
       await assertFails(as(uid).doc('shelf/new').set({ data: '{}', at: '1' }));
     }
-    // מנהל רק בשורש (כמו לפני א3) – לא מנהל ב-largpeami
-    await assertFails(as('u_root').doc(L('bk/meta')).get());
   });
 });
 
