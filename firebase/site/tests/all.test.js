@@ -69,6 +69,7 @@ require('./107-advanced-reports'); // דוחות מתקדמים (ב16)
 // === שלב 5.4 – סוף ===
 // === א3 – התחלה ===
 require('./111-multibiz'); // ריבוי עסקים: מסד site, b/{bizId}, שמות site*, members, רשימת האוספים
+require('./112-app-catalog'); // א5: מוצר מקושר לאפליקציה – מחיר, הסתרה ואזל בקופה
 // === א3 – סוף ===
 require('./90-coverage');
 const H = require('./helpers');

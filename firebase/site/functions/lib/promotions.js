@@ -175,7 +175,7 @@ async function profitWarnings(db, promo) {
         out.push({ productId: p.id, name: p.get('name') || null, customerType, profitPercent: afterEx > 0 ? Math.round(((afterEx - cost) * 10000) / afterEx) / 100 : null });
       }
     };
-    if (promo.customerTypes.includes('customer_private')) check('customer_private', PR.removeVat(ag(p.get('pricePrivate')), vat), false);
+    if (promo.customerTypes.includes('customer_private')) check('customer_private', PR.removeVat(ag(PR.privatePrice(p.data())), vat), false); // א5: מוצר מקושר – app.price
     if (wholesale && wp[i].exists) check('customer_wholesale', ag(wp[i].get('price')), true);
   });
   return out;

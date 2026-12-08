@@ -19,10 +19,27 @@ const { fromShekels, toShekels } = require('./money');
 const addVat = (exAg, vatPct) => (exAg == null || vatPct == null ? null : Math.round((exAg * (100 + vatPct)) / 100));
 const removeVat = (incAg, vatPct) => (incAg == null || vatPct == null ? null : Math.round((incAg * 100) / (100 + vatPct)));
 
+// א5 (8.12.2026, חוזה א0 סעיף 3): מוצר שמקושר לאפליקציה (products.app, נכתב רק בסנכרון של שרת האפליקציה – site-cat.js)
+// נמכר במחיר app.price (כולל מע"מ), במקום pricePrivate; מוצר בלי app – כמו קודם. המחיר נלקח תמיד מהמסד, לא מהדפדפן.
+const appOf = (p) => (p && p.app && typeof p.app === 'object' && typeof p.app.pid === 'string' && p.app.pid ? p.app : null);
+function privatePrice(product) {
+  const a = appOf(product);
+  if (!a) return product ? product.pricePrivate : null;
+  return typeof a.price === 'number' && Number.isFinite(a.price) && a.price > 0 ? a.price : null;
+}
+// מוצר מקושר שהאפליקציה מסתירה (on:false, קטגוריה כבויה, הוסתר, נמחק) או שאזל במלאי – לא נמכר. null = אפשר למכור
+function appBlock(product) {
+  const a = appOf(product);
+  if (!a) return null;
+  if (a.hidden === true) return 'hidden';
+  if (a.out === true) return 'out';
+  return null;
+}
+
 // מחיר ליחידת מכירה (חבילה) לפי סוג הלקוח. ctx: { wholesale: bool, discountPercent, basePrice, personalPrice, vatPct } (בשקלים מהמסד)
 // לסיטונאי: התוצאה בלי מע"מ. כשאין מחיר סיטונאי – המחיר הפרטי בלי המע"מ ('private_fallback').
 function unitPrice(product, ctx) {
-  const priv = fromShekels(product.pricePrivate);
+  const priv = fromShekels(privatePrice(product));
   if (priv === null || priv <= 0) return null;
   if (!ctx || !ctx.wholesale) return { unit: priv, priceSource: 'private' };
   const personal = fromShekels(ctx.personalPrice);
@@ -85,4 +102,4 @@ function profitOf(lines, vatPct, saleInc) {
   return { sale, costEx, costInc, profit, profitPercent: pct };
 }
 
-module.exports = { unitPrice, shippingFee, maxInstallments, profitOf, marginClass, addVat, removeVat, fromShekels, toShekels };
+module.exports = { appOf, privatePrice, appBlock, unitPrice, shippingFee, maxInstallments, profitOf, marginClass, addVat, removeVat, fromShekels, toShekels };

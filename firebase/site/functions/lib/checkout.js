@@ -185,6 +185,9 @@ async function computeQuote(db, buyer, items, delivery, settings, extra /* של�
     const p = pSnaps[i];
     const L = `שורה ${i + 1}`;
     if (!p.exists || p.get('active') !== true) { errors.push(`${L}: המוצר לא זמין`); continue; }
+    const blk = PR.appBlock(p.data()); // א5: מוצר מקושר לאפליקציה – מוסתר או אזל לפי app
+    if (blk === 'hidden') { errors.push(`${L}: המוצר לא זמין`); continue; }
+    if (blk === 'out') { errors.push(`${L}: המוצר "${p.get('name')}" אזל`); continue; }
     let v = null;
     if (it.variantId) {
       v = vMap.get(`products/${it.productId}/product_variants/${it.variantId}`);

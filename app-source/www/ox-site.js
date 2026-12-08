@@ -1,0 +1,44 @@
+/* OX-SITE – קטלוג באתר החנות (8.12.2026, יישור האתר לאפליקציה – שלב א5). קובץ עצמאי, נטען אחרי orders-staff.js.
+   כרטיס במסך "הגדרות הזמנות" (V.oxCfg, מנהל בלבד): אילו קטגוריות מוצגות באתר, מוצרים מוסתרים, סניף המחיר והמלאי, "סנכרן עכשיו".
+   מוצג רק כשלעסק יש אתר מחובר (siteCfgGet מחזיר site:true – SITE_BIZ_ID בשרת). אחרת לא מוצג כלום.
+   ההגדרות נשמרות בשרת (setSiteCfg → ordcfg/site), הסנכרון רץ בשרת כל 30 דקות (siteCatSync) או עכשיו (siteCatSyncNow). אין כתיבה מכאן ל-Firestore. */
+(function(){
+'use strict';
+if(typeof V==='undefined'||typeof V.oxCfg!=='function'||typeof ACT==='undefined')return;
+const fnCall=(n,d)=>{d=d&&typeof d==='object'?d:{};if(typeof SY!=='undefined'&&SY&&SY.sa&&SY.bizId&&!('bizId'in d))d=Object.assign({bizId:SY.bizId},d);return window.fnCall(n,d)};
+const mgr=()=>isA()||!!(typeof SY!=='undefined'&&SY&&SY.sa);
+const O=()=>window.__ox||{};
+const err=e=>toast(e&&e.message||'הפעולה נכשלה');
+const onScr=()=>{try{return cur().v==='oxCfg'}catch(e){return false}};
+const redraw=()=>{if(onScr())rerender()};
+let S=null,BZ=null,Q='';/* S: undefined = לא נטען; 'load' = בטעינה; {site,cfg,brDef,last} */
+const brs=()=>(typeof brAll==='function'?brAll():[]).filter(b=>b.on);
+const brName=id=>{const b=brs().find(x=>x.id===id);return b?b.name:id};
+const cfg=()=>(S&&S.cfg)||{cats:[],hide:[],br:null};
+const WHY={pack:'במוצר באתר יש כמה יחידות בחבילה','many-site':'כמה מוצרים באתר עם אותו ברקוד/מק"ט','many-app':'כמה מוצרים באפליקציה עם אותו ברקוד/מק"ט','no-cat':'למוצר אין קטגוריה'};
+async function load(){const bz=(typeof SY!=='undefined'&&SY&&SY.bizId)||'';if(S&&S!=='load'&&BZ===bz)return;S='load';BZ=bz;try{S=await fnCall('siteCfgGet',{})}catch(e){S={site:false,e:1}}redraw()}
+function lastH(l){if(!l)return '<p class="note">עוד לא היה סנכרון.</p>';const n=l.n||{},c=Array.isArray(l.conf)?l.conf:[];
+ return `<p class="note">סנכרון אחרון: ${esc(new Date(l.at).toLocaleString('he-IL'))} · ${n.shown||0} מוצרים מוצגים באתר${n.created?` · ${n.created} נוספו עכשיו`:''}${n.conf?` · ${n.conf} לא חוברו`:''}</p>`+
+ (c.length?`<details><summary class="note">מוצרים שלא חוברו לאתר (${n.conf})</summary>${c.map(x=>`<div class="li"><span>${esc(x.name||x.pid)}</span><small class="note">${esc(WHY[x.why]||x.why)}</small></div>`).join('')}</details>`:'')}
+function resH(){const q=Q.trim().toLowerCase();if(!q)return '';const hide=new Set(cfg().hide);
+ const L=(O().P||[]).filter(p=>!hide.has(p.id)&&String(p.name||'').toLowerCase().includes(q)).slice(0,15);
+ return L.length?L.map(p=>`<div class="row" style="min-height:44px"><span class="grow">${esc(p.name)}</span><button class="btn g" style="min-height:44px" data-a="oxSiteHide" data-id="${esc(p.id)}">הסתר באתר</button></div>`).join(''):'<p class="note">לא נמצאו מוצרים</p>'}
+function card(){if(S&&S!=='load'&&BZ!==((typeof SY!=='undefined'&&SY&&SY.bizId)||''))S=null;if(S===null||S===undefined){load();return ''}if(S==='load')return '<div class="card"><p class="note">טוען את הגדרות האתר…</p></div>';if(!S.site)return '';
+ const c=cfg(),B=brs(),cats=(O().C||[]).filter(x=>!x.parent),on=new Set(c.cats),P=new Map((O().P||[]).map(p=>[p.id,p]));
+ return `<div class="card"><h3 style="margin-top:0">קטלוג באתר החנות</h3><p class="note" style="margin-top:0">מוצרים מהקטגוריות שמסומנות כאן מוצגים באתר. המחיר באתר: "מחיר באתר" של המוצר אם נקבע, אחרת המחיר של הסניף שנבחר. "אזל" לפי המלאי. האתר מתעדכן כל 30 דקות, או מיד ב"סנכרן עכשיו".</p>
+ ${S.cfg?'':'<p class="note"><b>האתר עוד לא מחובר:</b> סמנו קטגוריות כדי להתחיל. עד אז מוצרי האתר נשארים כמו שהם.</p>'}
+ ${B.length?`<label class="f"><span>מחיר ומלאי לפי סניף</span><select data-c="oxSiteBr"><option value="">${esc('ברירת מחדל ('+brName(S.brDef)+')')}</option>${B.map(b=>`<option value="${esc(b.id)}"${c.br===b.id?' selected':''}>${esc(b.name)}</option>`).join('')}</select></label>`:''}
+ <h4>קטגוריות באתר</h4>${cats.length?cats.map(x=>`<label class="row" style="min-height:44px"><input type="checkbox" data-c="oxSiteCat" data-k="${esc(x.id)}"${on.has(x.id)?' checked':''}> <span>${esc(x.name)}</span></label>`).join(''):'<p class="note">אין קטגוריות</p>'}
+ <h4>מוצרים מוסתרים באתר</h4>${c.hide.length?c.hide.map(id=>`<div class="row" style="min-height:44px"><span class="grow">${esc((P.get(id)||{}).name||'מוצר שנמחק')}</span><button class="btn g" style="min-height:44px" data-a="oxSiteShow" data-id="${esc(id)}">הצג באתר</button></div>`).join(''):'<p class="note">אין</p>'}
+ <label class="f"><span>הסתרת מוצר – חיפוש</span><input type="search" data-i="oxSiteQ" value="${esc(Q)}" placeholder="שם מוצר"${S.cfg?'':' disabled'}></label><div id="oxSiteRes">${resH()}</div>
+ <button class="btn w" style="min-height:44px" data-a="oxSiteSync"${S.cfg?'':' disabled'}>סנכרן עכשיו</button>${lastH(S.last)}</div>`}
+async function save(x,el){if(el)el.disabled=true;try{const r=await fnCall('setSiteCfg',x);S.cfg=r.cfg;toast('נשמר');redraw()}catch(e){err(e);redraw()}finally{if(el)el.disabled=false}}
+CHG.oxSiteCat=el=>{const k=el.dataset.k,s=new Set(cfg().cats);if(el.checked)s.add(k);else s.delete(k);save({cats:[...s]},el)};
+CHG.oxSiteBr=el=>save({br:el.value||null},el);
+INP.oxSiteQ=el=>{Q=el.value;const r=document.getElementById('oxSiteRes');if(r)r.innerHTML=resH()};
+ACT.oxSiteHide=el=>{const h=cfg().hide.concat(el.dataset.id);Q='';save({hide:h},el)};
+ACT.oxSiteShow=el=>save({hide:cfg().hide.filter(x=>x!==el.dataset.id)},el);
+ACT.oxSiteSync=async el=>{el.disabled=true;el.textContent='מסנכרן…';try{const r=await fnCall('siteCatSyncNow',{});S.last=r;toast(`האתר עודכן · ${(r.n&&r.n.written)||0} שינויים`)}catch(e){err(e)}finally{el.disabled=false;el.textContent='סנכרן עכשיו';redraw()}};
+const base=V.oxCfg;
+V.oxCfg=function(){const r=base.apply(this,arguments);try{if(r&&typeof r.h==='string'&&r.h.includes('oxVatF')&&mgr()&&!O().sc)r.h+=card()}catch(e){}return r};
+})();

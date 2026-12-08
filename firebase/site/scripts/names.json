@@ -79,7 +79,7 @@
     "event_types": ["name", "order", "seasonal", "isDemo"],
     "inspirations": ["eventTypeId", "name", "baseGuests", "items", "showFrom", "showUntil", "active", "hidden", "isHoliday", "createdBy", "isDemo"],
     "_שלב 3.1 – סוף": "=== שלב 3.1 – סוף ===",
-    "products": ["name", "description", "categoryId", "sku", "barcode", "pricePrivate", "unitsPerPack", "isBakingProduct", "kashrut", "allergens", "leadTimeHoursOverride", "deliveryAllowed", "inTableEditor", "soldOutAll", "colorSummary", "relatedIds", "complementIds", "keywords", "active", "sortOrder", "isDemo",
+    "products": ["name", "description", "categoryId", "sku", "barcode", "pricePrivate", "unitsPerPack", "isBakingProduct", "kashrut", "allergens", "leadTimeHoursOverride", "deliveryAllowed", "inTableEditor", "soldOutAll", "colorSummary", "relatedIds", "complementIds", "keywords", "active", "sortOrder", "isDemo", "app",
       "=== שלב 3.0 – התחלה ===", "sizeCm", "shapeKind", "=== שלב 3.0 – סוף ==="],
     "products/*/product_variants": ["colorName", "colorHex", "images", "placeholder", "soldOut", "soldOutSource", "soldOutAt", "restockedAt", "isDemo"],
     "product_costs": ["cost", "assistantPriority", "marginScore", "updatedBy", "isDemo"],
