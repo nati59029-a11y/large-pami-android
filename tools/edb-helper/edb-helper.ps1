@@ -179,6 +179,8 @@ public class EdbPrintDoc : PrintDocument {
   // page size in mm (A4 unless label mode) and the print order (indexes into Pages; null = each page once)
   public float PW = 210f, PH = 297f;
   public int[] Seq;
+  // label mode: each distinct image is flattened once and reused for all its copies (disposed in OnEndPrint)
+  Dictionary<int, Bitmap> flatCache = new Dictionary<int, Bitmap>();
   public int Count { get { return Seq != null ? Seq.Length : (Pages == null ? 0 : Pages.Length); } }
   public Image Cur { get { return Pages[Seq != null ? Seq[Index] : Index]; } }
   public List<string> Notes = new List<string>();
@@ -209,6 +211,19 @@ public class EdbPrintDoc : PrintDocument {
     Index = 0;
     base.OnBeginPrint(e);
   }
+  protected override void OnEndPrint(PrintEventArgs e) {
+    foreach (Bitmap b in flatCache.Values) b.Dispose();
+    flatCache.Clear();
+    base.OnEndPrint(e);
+  }
+  Bitmap FlatCur(out bool own) {
+    if (Seq == null) { own = true; return Flatten(Cur, PW); }
+    own = false;
+    int k = Seq[Index];
+    Bitmap b;
+    if (!flatCache.TryGetValue(k, out b)) { b = Flatten(Pages[k], PW); flatCache[k] = b; }
+    return b;
+  }
   protected override void OnPrintPage(PrintPageEventArgs e) {
     base.OnPrintPage(e);
     try {
@@ -224,7 +239,9 @@ public class EdbPrintDoc : PrintDocument {
         Index + 1, Count, hx, hy, ux, uy, e.PageBounds, clip, ps.PaperSize, ps.PrinterResolution, g.DpiX, g.DpiY));
       // label mode: log only the first page (thousands of identical labels)
       if (Seq != null && Index > 0) Notes.RemoveAt(Notes.Count - 1);
-      using (Bitmap flat = Flatten(Cur, PW)) {
+      bool own;
+      Bitmap flat = FlatCur(out own);
+      try {
         if (Seq == null || Index == 0) Notes.Add(string.Format(CultureInfo.InvariantCulture, "page {0}: flattened {1}x{2} {3}", Index + 1, flat.Width, flat.Height, flat.PixelFormat));
         g.PageUnit = GraphicsUnit.Millimeter;
         // 28.11.2026 (sharpness): the image is drawn at the printer's own resolution (g.DpiX/DpiY = the applied devmode).
@@ -243,7 +260,7 @@ public class EdbPrintDoc : PrintDocument {
         // origin is the printable-area corner: move back by the hard margins to the physical paper corner
         g.TranslateTransform(-ux * 0.254f, -uy * 0.254f);
         g.DrawImage(flat, new RectangleF(0f, 0f, PW, PH));
-      }
+      } finally { if (own) flat.Dispose(); }
       Index++;
       e.HasMorePages = Index < Count;
     } catch (Exception ex) {
@@ -592,6 +609,8 @@ function Handle($client) {
           if ($seq.Count -gt $MaxLabels) { $okL = $false; break }
         }
       } else { $okL = $false }
+      # the label printer must be named: an empty name would fall back to the edible printer ($Printer)
+      if ([string]::IsNullOrWhiteSpace([string]$Q['p'])) { $okL = $false }
       if (-not $okL -or $sizes.Count -gt $MaxLblImages) { Send-Resp $stream 400 @{ ok = $false; err = 'bad-request' } $ao $false; return }
       $lbl = @{ w = [Math]::Round($w, 1); h = [Math]::Round($hh, 1); seq = $seq.ToArray() }
     }
@@ -615,6 +634,11 @@ function Handle($client) {
           $off += [int]$n
         }
       } catch { Send-Resp $stream 400 @{ ok = $false; err = 'bad-png' } $ao $false; return }
+      # label mode: at most 1200 dpi of the label size (the app sends about 900 dpi) - a huge image would take minutes per copy
+      if ($lbl) {
+        $mw = [int][Math]::Ceiling($lbl.w / 25.4 * 1200) + 2; $mh = [int][Math]::Ceiling($lbl.h / 25.4 * 1200) + 2
+        foreach ($im in $images) { if ($im.Width -gt $mw -or $im.Height -gt $mh) { Send-Resp $stream 400 @{ ok = $false; err = 'bad-png'; msg = 'label image too large' } $ao $false; return } }
+      }
       $job = ([string]$Q['name']) -replace '[^A-Za-z0-9_.-]', ''
       if ($job.Length -gt 40) { $job = $job.Substring(0, 40) }
       if (-not $job) { $job = if ($lbl) { 'labels' } else { 'edible' } }

@@ -545,7 +545,7 @@ const lhPng=(b,br,wmm)=>new Promise((ok,no)=>{const D=b.T?LblTpl.dims(b.T.w,b.T.
  g.setTransform(1,0,0,1,0,0);const o=br?{rects:[],brand:br}:{rects:[]};if(b.T)drawT(g,b.T,b.it,o);else draw(g,b.tpl,b.it,o);
  x.setTransform(1,0,0,1,0,0);x.fillStyle='#000';(o.rects||[]).forEach(r=>x.fillRect(r[0]*k+ox,r[1]*k+oy,r[2]*k,r[3]*k));
  c.toBlob(q=>q?ok(q):no(new Error('התמונה לא נוצרה')),'image/png')});
-// עבודה אחת אצל העוזר (עד 30 מדבקות שונות). מעקב קצר (עד 40 שניות): נכשל – שגיאה; ממתין (חסר נייר...) – מחזיר את ההודעה,
+// עבודה אחת אצל העוזר (עד 20 מדבקות שונות – לכל היותר 19,980 עותקים, מתחת למגבלה של העוזר). מעקב קצר (עד 40 שניות): נכשל – שגיאה; ממתין (חסר נייר...) – מחזיר את ההודעה,
 // העבודה נשארת בתור של Windows וממשיכה לבד. עדיין מדפיס – בסדר (עבודה גדולה)
 async function lhPrint(p,L,br,labels){const E=root.EdbSt,l0=labels[0]||{},wmm=(l0.pw||PW)*25.4/72,hmm=(l0.ph||PH)*25.4/72,B=[];
  for(const b of L)B.push(await lhPng(b,br,wmm));
@@ -558,7 +558,7 @@ async function lhPrint(p,L,br,labels){const E=root.EdbSt,l0=labels[0]||{},wmm=(l
 // הדפסה במחשב: דרך עוזר ההדפסה (בתחנה עם מדפסת מדבקות) או דרך Chrome. מחזיר הודעה על מצב המדפסת ('' – בלי)
 async function deskPrint(L,br){LHF='';const r=await build(L,br,true);
  if(lqStn()){const h=await lhGet();
-  if(h.p){let w='';for(let i=0;i<L.length;i+=30){const m=await lhPrint(h.p,L.slice(i,i+30),br,r.labels.slice(i,i+30));if(m)w=m}return w}
+  if(h.p){let w='';for(let i=0;i<L.length;i+=20){const m=await lhPrint(h.p,L.slice(i,i+20),br,r.labels.slice(i,i+20));if(m)w=m}return w}
   if(h.why&&!h.old)throw new Error(h.why);
   if(h.why)LHF=h.why}
  await htmlPrint(r.labels,r.seq,L,br);return''}

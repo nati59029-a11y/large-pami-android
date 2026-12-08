@@ -73,6 +73,12 @@ Check 'label mode: r count <> image count -> rejected' (Rejected $r) $r.code
 $r = Post "/print?p=CL-E321&s=$($png.Length)&w=50&h=25&r=1000" $png
 Check 'label mode: 1000 copies of one image -> rejected' (Rejected $r) $r.code
 
+$r = Post "/print?p=&s=$($png.Length)&w=50&h=25&r=1" $png
+Check 'label mode: empty printer name -> rejected (never the edible printer)' (Rejected $r) $r.code
+$big = New-Object System.Drawing.Bitmap(3000, 900); $gb = [System.Drawing.Graphics]::FromImage($big); $gb.Clear([System.Drawing.Color]::White); $gb.Dispose()
+$ms2 = New-Object System.IO.MemoryStream; $big.Save($ms2, [System.Drawing.Imaging.ImageFormat]::Png); $big.Dispose(); $bigPng = $ms2.ToArray()
+$r = Post "/print?p=CL-E321&s=$($bigPng.Length)&w=50&h=25&r=1" $bigPng
+Check 'label mode: image wider than 1200 dpi of the label -> 400' ($r.code -eq 400) $r.code
 $log0 = Get-Content (Join-Path $root 'edb-helper.log') -Raw
 Check 'rejected requests did not print' ($log0 -notmatch 'print labels|spooled') ''
 if ($havePrinter) {
