@@ -45,12 +45,14 @@ $('ppush').addEventListener('click', async () => {
   $('ppush').disabled = true;
   const q = await send({ t: 'promoPeek' });
   if (!q || !q.ok) { msg('לא הצלחנו לבדוק מול האפליקציה: ' + self.CxPlan.msgOf(q && q.code), 'bad'); $('ppush').disabled = false; return; }
-  const extra = (q.man ? '\n' + q.man + ' מבצעים דורשים טיפול ידני (לא יועברו).' : '') + (q.ed ? '\n' + q.ed + ' מבצעים שכבר הועברו ושונו אחר כך – לא יועברו (לעדכן ידנית בכספית).' : '');
-  if (!q.n) { msg('אין מבצעים חדשים להעברה לכספית.' + extra.replace(/\n/g, ' '), 'ok'); $('ppush').disabled = false; return; }
-  const ok = confirm('להעביר לכספית ' + q.n + ' מבצעים חדשים' + (q.more ? ' (ועוד ' + q.more + ' בריצות הבאות – עד ' + q.max + ' בכל ריצה)' : '') + '?\n\n' + q.names.join('\n') + '\n' + extra
+  const extra = (q.man ? '\n' + q.man + ' מבצעים דורשים טיפול ידני (לא יועברו).' : '') + (q.manL && q.manL.length ? '\n' + q.manL.join('\n') : '') + (q.ed ? '\n' + q.ed + ' מבצעים שכבר הועברו ושונו אחר כך – לא יועברו (לעדכן ידנית בכספית).' : '')
+    + (q.busy ? '\n' + q.busy + ' מבצעים באמצע העברה בריצה אחרת – לא ייגעו בהם.' : '');
+  const cl = q.cl && q.cl.length ? '\n\nבדיקה בלבד (העברה קודמת נעצרה באמצע – התוסף יחפש בשם בכספית ולא ייצור):\n' + q.cl.join('\n') : '';
+  if (!q.n && !cl) { msg('אין מבצעים חדשים להעברה לכספית.' + extra.replace(/\n/g, ' '), 'ok'); $('ppush').disabled = false; return; }
+  const ok = confirm('להעביר לכספית ' + q.n + ' מבצעים חדשים' + (q.more ? ' (ועוד ' + q.more + ' בריצות הבאות – עד ' + q.max + ' בכל ריצה)' : '') + '?\n\n' + q.names.join('\n') + cl + '\n' + extra
     + '\n\nהתוסף ימלא בכספית את טופס "הוסף מבצע" וילחץ "שמור מבצע" לבד. לא לגעת בלשונית של כספית עד הסוף.');
   if (!ok) { $('ppush').disabled = false; return; }
-  const r = await send({ t: 'promoPush' });
+  const r = await send({ t: 'promoPush', ids: q.ids }); // בדיוק מה שהוצג ואושר – שום מבצע אחר
   msg(r.ok ? 'ההעברה התחילה. אפשר לסגור את החלון – המצב יוצג כאן בשורה "מבצעים לכספית".' : self.CxPlan.msgOf(r.code), r.ok ? 'ok' : 'bad');
   setTimeout(load, 600);
 });

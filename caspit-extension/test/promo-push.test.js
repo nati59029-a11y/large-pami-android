@@ -22,12 +22,12 @@ async function caspitRoute(route) {
   if (p === '/bo' || p === '/bo/') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: FIXTURE });
   if (rq.method() !== 'GET') posts.push(rq.method() + ' ' + p);
   if (p === '/bo/promotions' && rq.method() === 'POST' && u.searchParams.get('slow')) await new Promise((r) => setTimeout(r, 3000));
-  if (p === '/bo/promotions' && rq.method() === 'POST') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 900 + posts.length }) });
+  if (/^\/bo\/promotions(\/\d+)?$/.test(p) && rq.method() === 'POST') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 900 + posts.length }) });
   if (p.startsWith('/bo/')) return route.fulfill({ status: 404, body: '' });
   return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<html><body>POS</body></html>' });
 }
 const store = () => sw.evaluate(() => chrome.storage.local.get(null));
-const ls = (o) => page.evaluate((x) => { for (const k of ['agWRows', 'agWSaved', 'agWFail', 'agWSaveN', 'agWAddOpen', 'agWSel', 'attHits']) localStorage.removeItem(k); localStorage.setItem('auth', '1'); localStorage.setItem('agW', '1'); for (const [k, v] of Object.entries(x || {})) localStorage.setItem(k, v); }, o || {});
+const ls = (o) => page.evaluate((x) => { for (const k of ['agWRows', 'agWSaved', 'agWFail', 'agWSaveN', 'agWAddOpen', 'agWSel', 'attHits', 'agWCodeCol']) localStorage.removeItem(k); localStorage.setItem('auth', '1'); localStorage.setItem('agW', '1'); for (const [k, v] of Object.entries(x || {})) localStorage.setItem(k, v); }, o || {});
 const lsGet = () => page.evaluate(() => ({ rows: JSON.parse(localStorage.getItem('agWRows') || 'null'), saved: JSON.parse(localStorage.getItem('agWSaved') || '[]'), hits: localStorage.getItem('attHits') || '' }));
 const today = new Date(), pad = (n) => String(n).padStart(2, '0');
 const dmy = (d) => pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
@@ -42,7 +42,8 @@ const BAD = /agw-(all|inv|none|edit|del|copy|file|new-click|item-del|pick-cancel
 async function push(pq, o) {
   Object.assign(srv, { pq, pm: (o && o.pm) || {}, markFail: (o && o.markFail) || null, pqMan: (o && o.man) || [] });
   posts.length = 0;
-  const r = await sw.evaluate(() => self.__cxTest.promoPush());
+  const ids = (o && o.ids) || pq.map((x) => x.id); // תיקון בודק 6: בדיוק מה שאושר בחלון
+  const r = await sw.evaluate((i) => self.__cxTest.promoPush(i), ids);
   const s = await store();
   return Object.assign(s.promoSt, { r });
 }
@@ -143,6 +144,8 @@ for (const [mode, why] of [['noSave', 'השמירה לא קרתה (N נשאר)']
       await ls();
       const s2 = await push([P1], { pm: { pA: 'p' } });
       assert.deepEqual(s2.recs.map((r) => r.st), ['unsure']); assert.deepEqual((await lsGet()).saved, []);
+      assert.equal(srv.pm.pA, 'm', 'לא נמצא בשם → טיפול ידני (m), לא נבדק שוב בכל ריצה');
+      assert.deepEqual(srv.ops('promoMark').at(-1), Object.assign({}, srv.ops('promoMark').at(-1), { id: 'pA', st: 'm', rc: true }));
     }
   });
 }
@@ -198,5 +201,75 @@ test('0.1.31 חלון התוסף: כפתור "העברת מבצעים לכספי
   assert.match(dlg, /להעביר לכספית 1 מבצעים/); assert.match(dlg, /1 מבצעים דורשים טיפול ידני/);
   assert.deepEqual((await lsGet()).saved, []);
   assert.match(await pop.textContent('#promo'), /הסתיים|אזעקה|נכשל|אין|רץ/);
+  await pop.close();
+});
+
+// ---------- תיקוני בודק סבב 1 ----------
+test('תיקון 6: רק המבצעים שאושרו (ids) – promoQ מקבל ids, ומבצע אחר לא מטופל; בלי ids → לא רץ בכלל', async () => {
+  await ls();
+  const st = await push([P1, P2], { ids: ['pB'] });
+  assert.equal(st.st, 'ok', JSON.stringify(st));
+  assert.deepEqual(st.recs.map((r) => r.id), ['pB']);
+  assert.deepEqual(srv.ops('promoQ').at(-1).ids, ['pB']);
+  assert.deepEqual((await lsGet()).saved.map((x) => x.name), [P2.n]);
+  const n0 = srv.ops('promoQ').length;
+  for (const bad of [undefined, [], ['pA', 'pA'], ['a b']]) assert.deepEqual(await sw.evaluate((i) => self.__cxTest.promoPush(i), bad), { ok: false, code: 'promo-ids' });
+  assert.equal(srv.ops('promoQ').length, n0, 'בלי רשימה תקינה – אפילו לא פונים לשרת');
+});
+
+test('תיקון 5: השמירה נשלחת ל-/bo/promotions/77 (עדכון מבצע קיים) → לא "בקשת שמירה מותרת" → אזעקה ועצירה', async () => {
+  await ls({ agWFail: 'putSave' });
+  const st = await push([P1, P2]);
+  assert.equal(st.st, 'alarm', JSON.stringify(st));
+  assert.deepEqual([st.recs.length, st.recs[0].netAlarm, st.recs[0].save], [1, true, ['POST /bo/promotions/{id} 200']], JSON.stringify(st.recs));
+  assert.equal(srv.ops('report').at(-1).st, 'alarm');
+});
+
+test('תיקון 2: אחרי "שמור מבצע" כספית עוברת אל מחוץ ל-/bo (wrong-page) → אזעקה (לא fail), עצירה, report alarm, הרישום p נשאר', async () => {
+  await ls({ agWFail: 'leaveBo' });
+  try {
+    const st = await push([P1, P2]);
+    assert.equal(st.st, 'alarm', JSON.stringify(st)); assert.equal(st.code, 'promo-push-alarm');
+    assert.deepEqual([st.recs.length, st.recs[0].st, st.recs[0].err, st.recs[0].leave], [1, 'alarm', 'wrong-page', 'wrong'], JSON.stringify(st.recs));
+    assert.equal(srv.pm.pA, 'p', 'לא משחררים אחרי לחיצה – לא ייווצר שוב');
+    assert.equal(srv.ops('report').at(-1).st, 'alarm');
+  } finally { await page.goto('https://caspit.valu.co.il/bo#/'); }
+});
+
+test('תיקון 4: רישום p שנשאר לא נספר במגבלה – בדיקה בשם (לא נמצא → m) ועוד 3 מבצעים חדשים באותה ריצה', async () => {
+  await ls();
+  const st = await push([P1, P2, P4, P5], { pm: { pA: 'p' } });
+  assert.equal(st.st, 'ok', JSON.stringify(st));
+  assert.deepEqual(st.recs.map((r) => r.id + ':' + r.st), ['pA:unsure', 'pB:ok', 'pD:ok', 'pE:ok']);
+  assert.deepEqual(srv.pm, { pA: 'm', pB: 'd', pD: 'd', pE: 'd' });
+  assert.deepEqual((await lsGet()).saved.map((x) => x.name), [P2.n, P4.n, P5.n]);
+});
+
+test('הערה א\': בטבלת הטופס יש עמודת "קוד פריט" → הקודים נבדקים (פריט אחר באותו מספר → לא נשמר); הקודים הנכונים → נשמר', async () => {
+  await ls({ agWCodeCol: '1', agWFail: 'wrongItem' });
+  const st = await push([P1]);
+  assert.deepEqual([st.recs[0].st, st.recs[0].err, st.recs[0].bad], ['form', 'verify', ['items']], JSON.stringify(st.recs));
+  assert.deepEqual((await lsGet()).saved, []); assert.deepEqual(srv.pm, {});
+  await ls({ agWCodeCol: '1' });
+  const s2 = await push([P2]);
+  assert.equal(s2.recs[0].st, 'ok', JSON.stringify(s2.recs));
+});
+
+test('תיקון 6 בחלון: האישור מעביר את רשימת המבצעים שהוצגה – מבצע שנוסף בין הבדיקה לאישור לא מועבר', async () => {
+  await ls();
+  Object.assign(srv, { pq: [P1], pm: {}, pqMan: [{ id: 'o1', n: 'ישן', why: 'old', r: 'מבצע ישן – להוסיף בכספית ידנית אם צריך' }] });
+  const run0 = ((await store()).promoSt || {}).run;
+  const pop = await ctx.newPage();
+  await pop.goto(`chrome-extension://${new URL(sw.url()).host}/popup.html`);
+  let dlg = null;
+  pop.once('dialog', async (d) => { dlg = d.message(); srv.pq = [P2, P1]; await d.accept(); }); // נוסף אחרי שהחלון הוצג
+  await pop.click('#ppush');
+  await pop.waitForFunction(() => /התחילה|נכשל|לא/.test(document.getElementById('msg') ? document.getElementById('msg').textContent : document.body.textContent));
+  assert.match(dlg, /קולה 2 ב-12/); assert.doesNotMatch(dlg, /במבה/); assert.match(dlg, /מבצע ישן – להוסיף בכספית ידנית אם צריך/);
+  for (let i = 0; i < 240; i++) { const s0 = await store(); if (s0.promoSt && s0.promoSt.run !== run0 && s0.promoSt.st !== 'run' && s0.promoSt.end) break; await new Promise((r) => setTimeout(r, 500)); }
+  const s1 = (await store()).promoSt;
+  assert.deepEqual(srv.ops('promoQ').at(-1).ids, ['pA']);
+  assert.deepEqual(s1.recs.map((r) => r.id), ['pA'], JSON.stringify(s1));
+  assert.deepEqual((await lsGet()).saved.map((x) => x.name), [P1.n]);
   await pop.close();
 });

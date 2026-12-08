@@ -900,7 +900,8 @@ async function piPromo(request) {
       if (typeof p.from === 'string' && p.from) v.from = p.from;
       if (typeof p.to === 'string' && p.to) v.to = p.to;
       o = promoClean(Object.assign(keep, v));
-      o = Object.assign(o, { upd: now, by: w.uid, cx: 'q' }, s.exists ? Object.assign({ at: x.at || now }, x.src ? { src: x.src } : {}) : { at: now, src: 'pinv' });
+      // crAt (0.1.31): רק במבצע חדש; בעריכה – נשמר אם יש, ואף פעם לא נוסף (מבצע בלי crAt = ישן, לא מועבר לכספית אוטומטית)
+      o = Object.assign(o, { upd: now, by: w.uid, cx: 'q' }, s.exists ? Object.assign({ at: x.at || now }, x.src ? { src: x.src } : {}, Number.isInteger(x.crAt) ? { crAt: x.crAt } : {}) : { at: now, crAt: now, src: 'pinv' });
       if (s.exists && x.dupOf) o.dupOf = x.dupOf;
       tx.set(ref, o);
     } else {

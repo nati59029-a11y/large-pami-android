@@ -32,6 +32,7 @@
 //          { m, br, bk, e, nm, rows, n, at, run } – כל העלאה מחליפה את המסמך של אותו סניף+חודש+עובד (עובדים אחרים לא נמחקים). סבב 2: אחרי השמירה – התראת איחור למנהל (shifts.js cxLate).
 //          0.1.15 (caps hours2): empty:['<מזהה>'] – עובדים שהיצוא שלהם הצליח ואין בו שורה בחודש → נמחק cxHrs של אותו סניף+חודש+עובד בלבד (emps יכול להיות ריק). רק החודש הנוכחי (אחרת bad-empty-month).
 //          קצב: עד 160 העלאות שעות ביום לעסק (0.1.15; היה 120), ולכל סניף+חודש לכל היותר פעם בדקה (hr ב-private/cxbot). poll מחזיר caps:[…, 'hours'].
+//          מבצעים (0.1.31): cxBotTok({ op:'promoRel', id }) – מנהל בלבד: משחרר העברה תקועה (cxPromo p ישן / m → x); info.pstuck = התקועים.
 //          קריאה: cxBotTok({ op:'hours', m }) – מנהל בלבד (mgrW) → { m, list:[{ br, e, nm, rows, n, at }] } (מסך "שעות עובדים" באפליקציה, cx-hours.js; התאמה לפי שם – shfcfg/map).
 //   לקוחות הקפה (24.11, hk-import.js): op:'hkSnap' – { run?, day:'YYYY-MM-DD', rows:[{ xc, tz, name, ph, addr, bal }] } (bal אגורות, חוב = חיובי, עד 2000 שורות).
 //          לפני אישור ראשון באפליקציה – נשמר כ"ממתין לאישור" בלבד; אחרי האישור – הפרשים מול התמונה הקודמת. עד HK_DAY תמונות ביום לעסק (hk ב-private/cxbot). caps כולל 'hk'.
@@ -181,7 +182,7 @@ async function verify(tok) {
 
 // cxBotTok({ op }) – מנהל. new → { token, id } (פעם אחת). revoke → { ok }. info → מצב הרובוט
 async function cxBotTok(w, input) {
-  O.onlyKeys(input, input.op === 'hours' ? ['op', 'm'] : input.op === 'retry' ? ['op', 'c'] : ['op']);
+  O.onlyKeys(input, input.op === 'hours' ? ['op', 'm'] : input.op === 'retry' ? ['op', 'c'] : input.op === 'promoRel' ? ['op', 'id'] : ['op']);
   if (!w.bizId) throw pre('no-biz', 'בחרו עסק');
   const ref = priv(w.bizId, 'cxbot');
   if (input.op === 'new') {
@@ -217,6 +218,7 @@ async function cxBotTok(w, input) {
       hrl: d.h ? d.hrl || null : null, // 0.1.14: העלאת השעות האחרונה (מספרים בלבד)
       runs: runs.docs.map((x) => { const r = x.data(); return { id: x.id, at: r.at, end: r.end || null, st: r.st, manual: !!r.manual, req: !!r.req, days: r.days || [], err: r.err || null, imp: r.imp || null, scr: r.st !== 'ok' && r.info ? scrOut(r.info.scr) : null, brd: brdOf(r.info), fl: flOf(r.info, r.err) }; }),
     };
+    out.pstuck = await promoStuck(db, Date.now()).catch(() => []); // 0.1.31: מבצעים שההעברה שלהם נתקעה – כפתור "שחרור" בכרטיס
     if (w.superadmin) out.disc = (await db.collection('cxBotDisc').orderBy('at', 'desc').limit(5).get()).docs.map((x) => ({ id: x.id, at: x.get('at'), size: x.get('size') }));
     return out;
   }
@@ -278,6 +280,8 @@ async function cxBotTok(w, input) {
     logger.info('cxBotTok: upd', { biz: w.bizId });
     return { ok: true, req: r.req };
   }
+  // 0.1.31 (תיקון בודק 4): שחרור מבצע שההעברה שלו לכספית נתקעה – מנהל בלבד (mgrW), אחרי בדיקה בכספית
+  if (input.op === 'promoRel') { const r = await promoRel(w, input.id, Date.now()); logger.info('cxBotTok: promoRel', { biz: w.bizId }); return r; }
   throw bad('bad-op', 'פעולה לא מוכרת');
 }
 
@@ -508,17 +512,38 @@ const OPF = {
   },
 };
 // ---------- 0.1.31: העברת מבצעים חדשים (cx:'q') לכספית – בלחיצה של בעל העסק בחלון התוסף ----------
-// promoQ { max } → { list, man, ed, off, tot }. רק מבצע "חדש": cx:'q' ובלי רישום העברה (cxPromo/{id}). מבצע שכבר הועבר ונערך אחר כך (ed) –
-//   לא נוגעים (עריכה / ביטול בכספית – לא בשלב הזה). סוגים: fixed → קנה 1 ב-מחיר (ש"ח), nForX → קנה cnt ב-מחיר (ש"ח), pct → קנה 1 ב-אחוז (אחוז הנחה).
-//   כל השאר → man (טיפול ידני, why). מוצר – רק לפי קוד פריט בכספית: p.cx מקושר (cxItem בלי nw / old), או הברקוד בקטלוג האחרון (cxcfg/seenBc).
-// promoMark { id, st, nm?, run? } – cxPromo/{id} { st:'p'|'d'|'x', nm, at, run, dev, done? } (אוסף חדש, שרת בלבד; לא מוחק ולא משנה רשומות קיימות):
-//   p = לפני "שמור מבצע" (רק אם אין רישום או שוחרר; אחרת promo-claimed – התוסף לא שומר). d = נשמר ואומת (N+1 ונמצא בשם) → promo.cx = 'ok'
-//   (רק אם המבצע לא נערך מאז p). x = שחרור – רק כשבטוח שלא נלחץ "שמור מבצע". רישום p שנשאר (קריסה בין השמירה לסימון) → cl:true בפעם הבאה:
-//   התוסף מחפש את השם בכספית – נמצא אחד → d בלי ליצור; לא נמצא → טיפול ידני (לא יוצרים שוב).
-const PQ_T = ['fixed', 'nForX', 'pct'], PQ_MAX = 10, PQ_ITEMS = 30, PQ_READ = 300;
+// "חדש" (החלטת בעל העסק, תיקון בודק 1): רק מבצע שנוצר אחרי שההעברה הופעלה – crAt (נקבע רק ביצירה: pos-sale.js promoIn set חדש / dup,
+//   pricing.js piPromo חדש; עריכה שומרת אותו ולא מוסיפה) ≥ promoCut (cxcfg/main, נקבע פעם אחת – בטרנזקציה – בקריאה הראשונה ל-promoQ).
+//   מבצע בלי crAt (כל מבצע שנוצר לפני השינוי) או שנוצר לפני promoCut = ישן: לעולם לא מועבר אוטומטית, גם אם נערך / הודלק אחר כך וקיבל cx:'q' –
+//   רק man עם why:'old' ("מבצע ישן – להוסיף בכספית ידנית אם צריך").
+// promoQ { max, ids? } → { list, cl, man, ed, off, busy, tot, more? }. ids – רק המבצעים שבעל העסק אישר בחלון (כל השאר לא נבדקים).
+//   list – מוכנים להעברה (עד max). מבצע שכבר הועבר ונערך אחר כך – cx:'q' → 'ed' ("שונה אחרי ההעברה", נספר ב-ed; לא נוגעים בכספית).
+//   סוגים: fixed → קנה 1 ב-מחיר (ש"ח), nForX → קנה cnt ב-מחיר (ש"ח), pct → קנה 1 ב-אחוז (אחוז הנחה). כל השאר → man (טיפול ידני, why).
+//   מוצר – רק לפי קוד פריט בכספית: p.cx מקושר (cxItem בלי nw / old), או הברקוד בקטלוג האחרון (cxcfg/seenBc).
+//   רישום p ישן מ-PQ_STALE (קריסה / שחרור שנכשל): לא נספר ב-max, man why:'stale', ואם הוא מהמחשב הזה – גם cl (עד PQ_CL): התוסף רק מחפש את השם
+//   בכספית – נמצא אחד → d (rc), לא → m (rc). רישום m → man why:'check'. מנהל משחרר p ישן / m מהאפליקציה (cxBotTok op:'promoRel' → x).
+//   רישום p צעיר מ-PQ_STALE – ריצה אחרת באמצע: busy, לא נוגעים.
+// promoMark { id, st, run, nm?, rc? } – cxPromo/{id} { st:'p'|'d'|'x'|'m', nm, at, run, dev, pu, done?, rel? } (אוסף חדש, שרת בלבד; לא מוחק ולא משנה רשומות קיימות).
+//   run חובה. p = לפני "שמור מבצע": רק אם אין רישום או שוחרר, המבצע cx:'q', חדש (crAt ≥ promoCut) ומתאים לסוג 1; אחרת לא שומרים.
+//   d = נשמר ואומת (N+1 ונמצא בשם) → promo.cx = 'ok' (נערך מאז p → 'ed'). x = שחרור – רק כשבטוח שלא נלחץ "שמור מבצע".
+//   d / x – רק אותה ריצה ואותו מחשב כמו p (promo-not-owner). חריג: rc:true (בדיקת קריסה) – אותו מחשב, ו-p ישן מ-PQ_STALE; רק d או m.
+const PQ_T = ['fixed', 'nForX', 'pct'], PQ_MAX = 10, PQ_ITEMS = 30, PQ_READ = 300, PQ_CL = 3, PQ_STALE = 30 * 60e3, PQ_FLIP = 20;
 const PQ_RE = /^[A-Za-z0-9_-]{1,80}$/;
+const PQ_R = { old: 'מבצע ישן – להוסיף בכספית ידנית אם צריך', stale: 'ההעברה נעצרה באמצע – לבדוק ברשימת המבצעים בכספית, ואז לשחרר באפליקציה (כרטיס "רובוט")', check: 'לא נמצא בכספית אחרי העברה שנעצרה – לבדוק בכספית ידנית, ואז לשחרר באפליקציה (כרטיס "רובוט")' };
 const dmy = (d) => { const [y, m, dd] = d.split('-'); return dd + '/' + m + '/' + y; };
 const addYear = (d) => { const [y, m, dd] = d.split('-').map(Number); const x = new Date(Date.UTC(y + 1, m - 1, dd)); if (x.getUTCMonth() !== m - 1) x.setUTCDate(0); return x.toISOString().slice(0, 10); }; // 29.2 → 28.2
+const pqNew = (p, cut) => Number.isInteger(cut) && cut > 0 && Number.isInteger(p.crAt) && p.crAt >= cut; // נוצר אחרי שההעברה הופעלה
+const pqStale = (md, now) => md && md.st === 'p' && now - (md.at || 0) >= PQ_STALE;
+// promoCut: נקבע פעם אחת (הקריאה הראשונה), בטרנזקציה – שתי קריאות במקביל לא דורסות זו את זו. לא משתנה אחר כך
+async function pqCut(db, now) {
+  const ref = db.doc(CX.CFG);
+  return db.runTransaction(async (tx) => {
+    const c = await tx.get(ref), v = c.exists ? c.get('promoCut') : null;
+    if (Number.isInteger(v) && v > 0) return v;
+    tx.set(ref, { promoCut: now }, { merge: true });
+    return now;
+  });
+}
 // מבצע (נתוני promo) → { x } (מוכן למילוי בכספית) | { why } (טיפול ידני) | { off } (כבוי / הסתיים – לא עכשיו). codes: [קוד כספית לכל pid, '' = לא ידוע]
 function pqPlan(id, p, today, codes) {
   const nm = typeof p.n === 'string' ? p.n.replace(/\s+/g, ' ').trim() : '';
@@ -563,56 +588,105 @@ async function pqCodes(db, pids) {
   }
   return out;
 }
+// הועבר (d) ונערך אחר כך (cx חזר ל-'q') → 'ed', בטרנזקציה ורק אם עדיין כך
+async function pqFlip(db, id, now) {
+  const mref = db.doc('cxPromo/' + id), pref = db.doc('promo/' + id);
+  await db.runTransaction(async (tx) => {
+    const [m, p] = await tx.getAll(mref, pref);
+    if (m.exists && m.get('st') === 'd' && p.exists && p.get('cx') === 'q') tx.update(pref, { cx: 'ed', cxAt: now });
+  });
+}
+const pqIds = (v) => v === undefined ? null : Array.isArray(v) && v.length && v.length <= PQ_MAX + PQ_CL && v.every((q) => typeof q === 'string' && PQ_RE.test(q)) ? new Set(v) : false;
 async function promoQ(w, b, x) {
-  O.onlyKeys(b, ['max']);
+  O.onlyKeys(b, ['max', 'ids']);
   if (!Number.isInteger(b.max) || b.max < 0 || b.max > PQ_MAX) throw bad('bad-max', 'מגבלה לא תקינה');
-  const db = T.tdb(), today = ilDay(x.now);
-  const g = await db.collection('promo').where('cx', '==', 'q').limit(PQ_READ).get();
-  const docs = g.docs.slice().sort((a, c) => (a.get('at') || 0) - (c.get('at') || 0) || a.id.localeCompare(c.id)); // הישן קודם
+  const ids = pqIds(b.ids);
+  if (ids === false) throw bad('bad-ids', 'רשימת מבצעים לא תקינה');
+  const db = T.tdb(), today = ilDay(x.now), cut = await pqCut(db, x.now);
+  // כל cx:'q' (עד PQ_READ), ובנוסף החדשים ביותר שנוצרו אחרי promoCut – כדי שמבצעים ישנים רבים לא ידחקו מבצע חדש מחוץ לקריאה
+  const [g1, g2] = await Promise.all([db.collection('promo').where('cx', '==', 'q').limit(PQ_READ).get(), db.collection('promo').where('crAt', '>=', cut).orderBy('crAt', 'desc').limit(PQ_READ).get()]);
+  const seen = new Set(), docs = [];
+  for (const s of g1.docs.concat(g2.docs)) if (!seen.has(s.id) && s.get('cx') === 'q' && (!ids || ids.has(s.id))) { seen.add(s.id); docs.push(s); }
+  docs.sort((a, c) => (a.get('at') || 0) - (c.get('at') || 0) || a.id.localeCompare(c.id)); // הישן קודם
   const ms = docs.length ? await db.getAll(...docs.map((s) => db.doc('cxPromo/' + s.id))) : [];
-  const out = { list: [], man: [], ed: 0, off: 0, tot: docs.length };
+  const out = { list: [], cl: [], man: [], ed: 0, off: 0, busy: 0, tot: docs.length };
+  const flip = [];
   for (let i = 0; i < docs.length; i++) {
     const s = docs[i], m = ms[i].exists ? ms[i].data() || {} : null, p = s.data() || {};
     const nm = str(typeof p.n === 'string' ? p.n : '', 80);
-    if (m && m.st === 'd') { out.ed++; continue; }
-    if (m && m.st === 'p') { if (out.list.length < b.max) out.list.push({ id: s.id, n: str(m.nm || nm, 80), cl: true }); continue; } // קריסה בין השמירה לסימון – רק בדיקה בשם
+    if (m && m.st === 'd') { out.ed++; if (flip.length < PQ_FLIP) flip.push(s.id); continue; }
+    if (m && m.st === 'p') {
+      if (!pqStale(m, x.now)) { out.busy++; continue; } // ריצה אחרת באמצע – לא נוגעים
+      out.man.push({ id: s.id, n: str(m.nm || nm, 80), why: 'stale', r: PQ_R.stale }); // לא נספר ב-max
+      if (m.dev === x.dev.id && out.cl.length < PQ_CL) out.cl.push({ id: s.id, n: str(m.nm || nm, 80), cl: true }); // רק בדיקה בשם, בלי ליצור
+      continue;
+    }
+    if (m && m.st === 'm') { out.man.push({ id: s.id, n: str(m.nm || nm, 80), why: 'check', r: PQ_R.check }); continue; }
     const pids = Array.isArray(p.pids) ? p.pids.filter((q) => typeof q === 'string' && PQ_RE.test(q)) : [];
     const pre0 = pqPlan(s.id, p, today, pids.map(() => '0'));
     if (pre0.off) { out.off++; continue; }
+    if (!pqNew(p, cut)) { out.man.push({ id: s.id, n: nm, why: 'old', r: PQ_R.old }); continue; } // ישן – לעולם לא מועבר אוטומטית
     if (pre0.why) { out.man.push({ id: s.id, n: nm, why: pre0.why }); continue; }
     if (out.list.length >= b.max) { out.more = (out.more || 0) + 1; continue; } // מעבר למגבלה – בלי לקרוא מוצרים (נספר בלבד)
     const r = pqPlan(s.id, p, today, await pqCodes(db, pids));
     if (r.x) out.list.push(r.x); else out.man.push(Object.assign({ id: s.id, n: nm, why: r.why || 'other' }, r.miss ? { miss: r.miss } : {}));
   }
-  out.man = out.man.slice(0, 50);
+  for (const id of flip) await pqFlip(db, id, x.now).catch((er) => logger.warn('promoQ: flip failed', { name: er && er.name }));
+  const pri = { stale: 0, check: 1 };
+  out.man = out.man.sort((a, c) => (pri[a.why] ?? 2) - (pri[c.why] ?? 2)).slice(0, 50); // תקועים קודם (sort יציב)
   return out;
 }
 async function promoMark(w, b, x) {
-  O.onlyKeys(b, ['id', 'st', 'nm', 'run']);
-  if (typeof b.id !== 'string' || !PQ_RE.test(b.id) || !['p', 'd', 'x'].includes(b.st)) throw bad('bad-mark', 'סימון לא תקין');
-  if (b.run !== undefined && (typeof b.run !== 'string' || !SRUN_RE.test(b.run))) throw bad('bad-mark', 'סימון לא תקין');
-  const db = T.tdb(), mref = db.doc('cxPromo/' + b.id), pref = db.doc('promo/' + b.id);
+  O.onlyKeys(b, ['id', 'st', 'nm', 'run', 'rc']);
+  if (typeof b.id !== 'string' || !PQ_RE.test(b.id) || !['p', 'd', 'x', 'm'].includes(b.st)) throw bad('bad-mark', 'סימון לא תקין');
+  if (typeof b.run !== 'string' || !SRUN_RE.test(b.run) || (b.rc !== undefined && b.rc !== true)) throw bad('bad-mark', 'סימון לא תקין');
+  if (b.rc && !['d', 'm'].includes(b.st)) throw bad('bad-mark', 'סימון לא תקין');
+  if (b.st === 'm' && !b.rc) throw bad('bad-mark', 'סימון לא תקין');
+  const db = T.tdb(), mref = db.doc('cxPromo/' + b.id), pref = db.doc('promo/' + b.id), cref = db.doc(CX.CFG);
   return db.runTransaction(async (tx) => {
-    const [m, p] = await tx.getAll(mref, pref);
+    const [m, p, c] = await tx.getAll(mref, pref, cref);
     const md = m.exists ? m.data() || {} : null;
     if (!p.exists) throw new HttpsError('not-found', 'המבצע לא נמצא', { reason: 'no-promo' });
     if (b.st === 'p') {
       if (md && md.st !== 'x') throw pre('promo-claimed', 'המבצע כבר בתהליך העברה או הועבר');
       if (p.get('cx') !== 'q') throw pre('promo-not-q', 'המבצע לא ממתין לכספית');
-      tx.set(mref, { st: 'p', nm: str(b.nm, 80), at: x.now, run: b.run || '', dev: x.dev.id, pu: p.get('upd') || 0 });
+      const pd = p.data() || {};
+      if (!pqNew(pd, c.exists ? c.get('promoCut') : null)) throw pre('promo-old', 'מבצע ישן – לא מועבר אוטומטית');
+      const pl = pqPlan(b.id, pd, ilDay(x.now), (Array.isArray(pd.pids) ? pd.pids : []).map(() => '0'));
+      if (!pl.x) throw pre('promo-not-ready', 'המבצע לא מתאים להעברה אוטומטית');
+      tx.set(mref, { st: 'p', nm: str(b.nm, 80), at: x.now, run: b.run, dev: x.dev.id, pu: p.get('upd') || 0 });
       return { st: 'p' };
     }
+    if (b.st === 'd' && md && md.st === 'd') return { st: 'd', dup: true };
+    if (!md || md.st !== 'p') throw pre('promo-not-claimed', b.st === 'x' ? 'אין מה לשחרר' : 'המבצע לא סומן לפני השמירה');
+    const own = b.rc ? md.dev === x.dev.id && pqStale(md, x.now) : md.run === b.run && md.dev === x.dev.id;
+    if (!own) throw pre('promo-not-owner', 'הרישום שייך לריצה או למחשב אחר');
     if (b.st === 'd') {
-      if (md && md.st === 'd') return { st: 'd', dup: true };
-      if (!md || md.st !== 'p') throw pre('promo-not-claimed', 'המבצע לא סומן לפני השמירה');
-      tx.update(mref, { st: 'd', done: x.now, drun: b.run || '' });
-      if (p.get('cx') === 'q' && (p.get('upd') || 0) === (md.pu || 0)) tx.update(pref, { cx: 'ok', cxAt: x.now }); // נערך מאז – נשאר 'q' (ויסווג ed)
+      tx.update(mref, Object.assign({ st: 'd', done: x.now, drun: b.run }, b.rc ? { rc: true } : {}));
+      if (p.get('cx') === 'q') tx.update(pref, (p.get('upd') || 0) === (md.pu || 0) ? { cx: 'ok', cxAt: x.now } : { cx: 'ed', cxAt: x.now }); // נערך מאז p → "שונה אחרי ההעברה"
       return { st: 'd' };
     }
-    if (!md || md.st !== 'p') throw pre('promo-not-claimed', 'אין מה לשחרר');
+    if (b.st === 'm') { tx.update(mref, { st: 'm', chk: x.now, crun: b.run }); return { st: 'm' }; }
     tx.update(mref, { st: 'x', rel: x.now });
     return { st: 'x' };
   });
+}
+// מנהל מהאפליקציה (cxBotTok op:'promoRel'): שחרור רישום תקוע – p ישן מ-PQ_STALE או m – אחרי שבדק בכספית. אחרי השחרור המבצע יכול לעבור שוב
+//   (לפני יצירה התוסף מחפש את השם בכספית – אם כבר קיים, לא נוצר שני). → x, relBy
+async function promoRel(w, id, now) {
+  if (typeof id !== 'string' || !PQ_RE.test(id)) throw bad('bad-id', 'מזהה לא תקין');
+  const db = T.tdb(), mref = db.doc('cxPromo/' + id);
+  return db.runTransaction(async (tx) => {
+    const m = await tx.get(mref), md = m.exists ? m.data() || {} : null;
+    if (!md || !(md.st === 'm' || pqStale(md, now))) throw pre('promo-not-stuck', 'המבצע לא תקוע (אולי ההעברה עדיין רצה). נסו שוב בעוד חצי שעה.');
+    tx.update(mref, { st: 'x', rel: now, relBy: w.uid });
+    return { ok: true };
+  });
+}
+// תקועים לכרטיס "רובוט" באפליקציה (מנהל): p ישן מ-PQ_STALE ו-m
+async function promoStuck(db, now) {
+  const g = await db.collection('cxPromo').where('st', 'in', ['p', 'm']).limit(50).get();
+  return g.docs.map((s) => ({ id: s.id, nm: str(s.get('nm'), 80), st: s.get('st'), at: s.get('at') || 0 })).filter((r) => r.st === 'm' || pqStale(r, now)).slice(0, 20);
 }
 // מכירות היום (חלקי): רק היום, משעה 07:00 ולא בשבת וחג, חלק אחד. בלי cxRun, בלי מלאי, בלי sd – caspit.js cxPartial
 async function uploadToday(w, b, x) {
@@ -961,4 +1035,4 @@ exports.cxBotWatch = onSchedule({ region: LEGACY_REGION, schedule: 'every 60 min
   if (Object.values(r).some((x) => x && (x.length || x.error))) logger.info('cxBotWatch', r);
 });
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { pqPlan, addYear, PQ_MAX, handle, logMsg, verify, scrOut, clientIp, FAIL_BUCKETS, REQ_MS, RUN_MS, PL_MS, NOW_VER, UPD_VER, CAPS, cxBotTok, cxBotDisc, runWatch, watchBiz, alertBiz, daysFor, cmpVer, updOf, ilDay, addDays, EXT_ORIGIN, MIN_VER, LIM, OPS, MSG, brdOf } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { pqPlan, pqNew, addYear, PQ_MAX, PQ_STALE, handle, logMsg, verify, scrOut, clientIp, FAIL_BUCKETS, REQ_MS, RUN_MS, PL_MS, NOW_VER, UPD_VER, CAPS, cxBotTok, cxBotDisc, runWatch, watchBiz, alertBiz, daysFor, cmpVer, updOf, ilDay, addDays, EXT_ORIGIN, MIN_VER, LIM, OPS, MSG, brdOf } });

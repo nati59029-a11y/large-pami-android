@@ -1220,13 +1220,18 @@ const pwBtn = (root, text, ok) => all(root, 'button,[role=button],input[type=but
 const pwClick = (el) => { if (PW_BAD.test(pwTx(el) + ' ' + (el.getAttribute('title') || '') + ' ' + (el.getAttribute('aria-label') || ''))) return false; for (const t of ['mousedown', 'mouseup']) el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true })); el.click(); return true; };
 const pwSingle = (box) => { const s = box && box.querySelector('.multiselect__single,.multiselect__tag'); return s ? norm(s.textContent) : ''; };
 const pwMs = (doc, id) => { const el = doc.querySelector('#' + id); if (!el) return null; return el.classList && el.classList.contains('multiselect') ? el : el.closest && el.closest('.multiselect'); };
-// טבלת הפריטים בטופס (כותרות "תיאור" ו"פעולות"), מחוץ לחלון: מספר השורות עם פריט (בלי שורת הכפתורים / שורה ריקה)
+// טבלת הפריטים בטופס (כותרות "תיאור" ו"פעולות"), מחוץ לחלון: מספר השורות עם פריט (בלי שורת הכפתורים / שורה ריקה).
+// תיקון בודק (הערה א'): אם יש בטבלה עמודת "קוד פריט" – גם הקודים עצמם (codes), ו-sw.js משווה אותם לקודים שנבחרו. בלי עמודה כזו
+// (כמו שבעל העסק תיאר את כספית: "תיאור" ו"פעולות" בלבד) – רק המספר; התיאור לא ייחודי ולא ידוע באיזה פורמט כספית מציגה אותו
 function pwItems(doc) {
   const ok = pwOut(doc);
   const T = all(pwRootOf(doc), 'table').filter((t) => visible(t) && ok(t) && (() => { const H = all(t, 'th').map((h) => norm(own(h))); return H.includes('תיאור') && H.includes('פעולות'); })());
   if (T.length !== 1) return { n: -1, tables: T.length };
   const rows = all(T[0], 'tbody tr').filter((r) => r.querySelectorAll('td').length >= 2 && !pwBtn(r, PW.add).length && !(r.closest('tfoot')));
-  return { n: rows.length, tables: 1 };
+  const H = all(T[0], 'thead th').map((h) => norm(own(h))), ci = H.indexOf(PW.code);
+  const out = { n: rows.length, tables: 1 };
+  if (ci >= 0) out.codes = rows.map((r) => { const td = r.querySelectorAll('td'); return td.length > ci ? norm(own(td[ci])) : ''; });
+  return out;
 }
 // רשימת המבצעים: המספר הכולל (ag-grid), שמות בעמודה "שם" בשורות הגלויות, ושדה החיפוש ("חיפוש") – בלי לשנות כלום
 function pwListSearchEl(doc) {

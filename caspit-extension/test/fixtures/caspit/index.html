@@ -514,7 +514,9 @@ function hrsPage(app, id) {
 // "הוסף פריטים" → חלון "בחר פריטים למבצע": מסננים, "בחר הכל" / "הפוך בחירה" / "נקה בחירה" (אסור – attHits), חיפוש (קוד / שם / ברקוד, מכיל), רשת ag-grid
 // עם תיבת סימון בשורה, "לא נבחרו פריטים" / "נבחרו N פריטים", "שמור" / "ביטול". "שמור מבצע" → POST /bo/promotions, שורה חדשה ברשימה, חזרה לרשימה.
 // agWSaved – מה שנשמר (לבדיקה). agWFail: noSave (בלי בקשה ובלי שורה) · dblSave (שתי שורות) · extraPost (עוד POST) · typePost (POST בבחירת הסוג) ·
-// eachOn ("כל פריט בנפרד" מסומן מראש) · pickLost (הבחירה נמחקת בחיפוש הבא) · slowSave (תשובת השמירה מהשרת אחרי 3 שניות)
+// eachOn ("כל פריט בנפרד" מסומן מראש) · pickLost (הבחירה נמחקת בחיפוש הבא) · slowSave (תשובת השמירה מהשרת אחרי 3 שניות) ·
+// putSave (השמירה שולחת POST /bo/promotions/77 – עדכון מבצע קיים) · leaveBo (אחרי השמירה כספית עוברת אל מחוץ ל-/bo) · wrongItem ("שמור" בחלון מוסיף פריט אחר).
+// agWCodeCol=1 – בטבלת הפריטים בטופס יש גם עמודת "קוד פריט"
 const AGW_CAT = [['101', 'קוקה קולה 1.5 ליטר', '7290000000017'], ['1010', 'קוקה קולה זירו 1.5 ליטר', '7290000001014'], ['21015', 'קוקה קולה פחית', '7290000021012'], ['102', 'במבה 80 גרם', '7290000000024'],
   ['103', 'ביסלי גריל', '7290000000031'], ['555', 'חולצה כחולה', '7290000005550'], ['555', 'חולצה אדומה', '7290000005551'], ['104', 'חלב טרי 3%', '7290000000048']];
 const AGW0 = [[301, 'קוקה קולה 1+1 סודי'], [302, 'במבה 3 ב-10'], [303, 'ביסלי זוגות'], [304, 'חלב טרי'], [305, 'לחם אחיד']];
@@ -553,7 +555,9 @@ function agwForm(app) {
   const fromV = datePicker(document.getElementById('agwFrom'), today), toV = datePicker(document.getElementById('agwTo'), today);
   const fmt = (d) => pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
   let ty = 0, disc = 'ש"ח';
-  const drawItems = () => { app.querySelector('#agwItems tbody').innerHTML = items.map((c) => '<tr><td>' + esc(AGW_CAT.find((x) => x[0] === c)[1]) + '</td><td><button type="button" class="btn btn-danger" data-hit="agw-item-del">מחק</button></td></tr>').join(''); app.querySelectorAll('#agwItems [data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); }); };
+  const CC = localStorage.getItem('agWCodeCol') === '1';
+  if (CC) app.querySelector('#agwItems thead tr').insertAdjacentHTML('afterbegin', '<th>קוד פריט</th>');
+  const drawItems = () => { app.querySelector('#agwItems tbody').innerHTML = items.map((c) => '<tr>' + (CC ? '<td>' + c + '</td>' : '') + '<td>' + esc(AGW_CAT.find((x) => x[0] === c)[1]) + '</td><td><button type="button" class="btn btn-danger" data-hit="agw-item-del">מחק</button></td></tr>').join(''); app.querySelectorAll('#agwItems [data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); }); };
   const ms = (box, L, isSel, pick) => {
     const kw = box.querySelector('.multiselect__content-wrapper');
     box.addEventListener('focus', () => {
@@ -609,7 +613,7 @@ function agwForm(app) {
     document.getElementById('agwPq').addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => { if (F === 'pickLost') sel.clear(); draw(); }, 300); });
     dl.querySelectorAll('[data-hit]').forEach((b) => { b.addEventListener('click', () => hit(b.dataset.hit)); });
     document.getElementById('agwPc').onclick = () => { hit('agw-pick-cancel'); dl.remove(); };
-    document.getElementById('agwPs').onclick = () => { for (const k of sel) { const c = k.split('|')[0]; if (!items.includes(c)) items.push(c); } dl.remove(); drawItems(); };
+    document.getElementById('agwPs').onclick = () => { for (const k of sel) { let c = k.split('|')[0]; if (F === 'wrongItem') c = c === '104' ? '103' : '104'; if (!items.includes(c)) items.push(c); } dl.remove(); drawItems(); };
     draw();
   };
   app.querySelectorAll('.panel-body > [data-hit], #agwItems [data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); });
@@ -620,10 +624,10 @@ function agwForm(app) {
     localStorage.setItem('agWSaved', JSON.stringify(JSON.parse(localStorage.getItem('agWSaved') || '[]').concat([rec])));
     if (F === 'noSave') return;
     const add = (n) => { const R = agwRows(); for (let k = 0; k < n; k++) R.push([500 + R.length, rec.name]); localStorage.setItem('agWRows', JSON.stringify(R)); };
-    fetch('/bo/promotions' + (F === 'slowSave' ? '?slow=1' : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec) }).then(() => {
+    fetch('/bo/promotions' + (F === 'slowSave' ? '?slow=1' : F === 'putSave' ? '/77' : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec) }).then(() => {
       if (F === 'extraPost') fetch('/bo/promotions/log', { method: 'POST', body: '{}' }).catch(() => {});
       add(F === 'dblSave' ? 2 : 1);
-      setTimeout(() => { location.hash = '#/advanced-promotions'; }, 300);
+      setTimeout(() => { if (F === 'leaveBo') location.href = '/pos/#/'; else location.hash = '#/advanced-promotions'; }, 300);
     });
   };
 }
