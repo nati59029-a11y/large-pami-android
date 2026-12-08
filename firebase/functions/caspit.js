@@ -1247,6 +1247,8 @@ async function viewW(request) {
   if (w.staff && typeof w.staff.get === 'function' && w.staff.get('cxS') === true) return w;
   throw O.deny('no-perm', 'אין לך הרשאה למכירות כספית. פנה למנהל.');
 }
+// 8.12.2026 (גיטי – מכירות כספית, lib/sec-agent-cx.js): בדיוק הבדיקה של phone() ל-cxSales – viewW ואז התוספת cxSales. לא משנה את phone.
+async function viewGate(request) { const w = await viewW(request); T.requireFeature(w.biz, 'cxSales'); return w; }
 async function phone(k, request) {
   const w = VIEW_FNS.includes(k) ? await viewW(request) : await mgrW(request);
   const input = k === 'cxCfg' ? {} : inputObject(request);
@@ -1267,4 +1269,4 @@ async function phone(k, request) {
   return r;
 }
 for (const k of Object.keys(FNS)) exports[k] = onCall(BIG.includes(k) ? { timeoutSeconds: 300, memory: '1GiB' } : {}, wrap(k, (request) => phone(k, request)));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { bcMapOf, bcHit, SEEN_BC, updOff, updAck, updRetry, botLate, cleanIn, cleanLine, cleanTm, cxPartial, partDrop, loadState, applyPart, applySalesPart, PV_PART, SPV, FNS, cfgOf, mgrW, wrap, lockTake, lockFree, CFG, RUN_RE, DATE_RE } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { viewGate, bcMapOf, bcHit, SEEN_BC, updOff, updAck, updRetry, botLate, cleanIn, cleanLine, cleanTm, cxPartial, partDrop, loadState, applyPart, applySalesPart, PV_PART, SPV, FNS, cfgOf, mgrW, wrap, lockTake, lockFree, CFG, RUN_RE, DATE_RE } });

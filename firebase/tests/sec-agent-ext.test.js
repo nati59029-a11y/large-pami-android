@@ -135,6 +135,7 @@ describe('קריטריון 2: עובד מזוהה – רק מה שמותר לו'
     const L = (await coll(`b/${A}/sec_chat/${E1}/m`)).sort((a, b) => a.t - b.t);
     assert.deepEqual(L.map((m) => [m.role, m.ch, m.jt3]), [['u', 'wa', undefined], ['a', 'wa', undefined]], 'החלטה 31: בלי jt3 – אין חסימת זיכרון/פעולות');
     assert.match(L[1].text, /^נשלח בווצאפ:\nיש לך משימה אחת/);
+    assert.deepEqual(L[1].tl, ['queryData:tasks'], 'זיכרון משותף, שלב 2: העותק כולל את הכלים שהופעלו (queryData עם המקור), בלי תוכן'); assert.equal(L[0].tl, undefined);
     XN = 0;
     await wa(E1_WA, 'ומה עוד?');
     assert.equal(SENT.length, 2); assert.ok(!SENT[1].text.includes(EXT.NOTE), 'שורת ההסבר – רק בפעם הראשונה בערוץ');

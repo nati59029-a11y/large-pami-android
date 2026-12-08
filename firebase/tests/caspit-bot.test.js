@@ -678,7 +678,7 @@ describe('רובוט כספית – cxBotWatch', () => {
 
 describe('רובוט כספית – מכירות היום (חלקי) ו"עדכון המחשב" (תוסף 0.1.10)', () => {
   const at = (day, hm) => { const [y, m, d] = day.split('-').map(Number); const [H, M] = hm.split(':').map(Number); return TK.zoned(y, m - 1, d, H, M); };
-  const DAY = '2026-12-02'; // יום רביעי
+  const DAY = '2026-11-25'; // יום רביעי. תאריך קבוע בעבר: בדיקה קודמת בקובץ מעלה מכירות "סופיות" ליום אתמול לפי השעון האמיתי, ויום שהוא אתמול/היום מתנגש בה (נכשל ב-3.12.2026 כשהיה 2.12)
   const dmyOf = (day) => day.split('-').reverse().join('/');
   const lines = (day, rows) => CC.parseSales([SHDR, ...rows.map((r) => [dmyOf(day), ...r])]).lines;
   const part = (b, now) => bot(TOK, Object.assign({ op: 'upload', ver: '0.1.10', run: rid('ct'), kind: 'sales', partial: true, part: 0, parts: 1 }, b), { o: { now } });
@@ -693,7 +693,7 @@ describe('רובוט כספית – מכירות היום (חלקי) ו"עדכו
     assert.equal(await q('cx400001'), q0, 'המלאי לא השתנה');
     assert.equal((await adm().collection(`b/${A}/cxDay`).where('d', '==', DAY).get()).size, 0, 'בלי סיכום יומי "סופי"');
     assert.equal((await adm().collection(`b/${A}/cxTx`).where('d', '==', DAY).get()).size, 0, 'בלי עסקאות');
-    const a = (await PD('6200_20261202').get()).data(), b = (await PD('7700_20261202').get()).data();
+    const a = (await PD('6200_20261125').get()).data(), b = (await PD('7700_20261125').get()).data();
     assert.deepEqual(a.pt, { at: t, hm: '10:05' });
     assert.equal(a.gross, 24); assert.equal(a.ntx, 1); assert.equal(a.it['400001'].q, 2, '24 ₪ / 12 ₪ = 2');
     assert.equal(b.gross, 18); assert.equal(b.sp, 5); assert.equal(b.it['1000'].sp, true); assert.equal(b.un, 1, 'צלחת 13 ₪ מול 21 ₪ – לא בטוח');
@@ -708,21 +708,21 @@ describe('רובוט כספית – מכירות היום (חלקי) ו"עדכו
     // שעה אחר כך: רק סניף א (26.11.2026: המעבר לסניף השני נכשל – סניף ב נשאר מההעלאה הקודמת, לא נמחק), סכום חדש
     const L2 = lines(DAY, [['כוס נייר', '400001', '9101', 'סניף א', '6200', '', '0.0', '24'], ['כוס נייר', '400001', '9103', 'סניף א', '6200', '', '0.0', '12']]);
     assert.equal((await part({ day: DAY, hm: '11:05', lines: L2 }, at(DAY, '11:05'))).code, 200);
-    assert.equal((await PD('7700_20261202').get()).get('pt.hm'), '10:05', 'סניף שלא נשלח – נשאר כמו שהיה');
-    const a2 = (await PD('6200_20261202').get()).data();
+    assert.equal((await PD('7700_20261125').get()).get('pt.hm'), '10:05', 'סניף שלא נשלח – נשאר כמו שהיה');
+    const a2 = (await PD('6200_20261125').get()).data();
     assert.equal(a2.gross, 36); assert.equal(a2.ntx, 2); assert.equal(a2.pt.hm, '11:05'); assert.equal(a2.it['400001'].q, 3);
     // שעון מחשב שמקדים – "עד השעה" לא בעתיד
     assert.equal((await part({ day: DAY, hm: '12:30', lines: L2 }, at(DAY, '12:01'))).code, 200);
-    assert.equal((await PD('6200_20261202').get()).get('pt.hm'), '12:01');
+    assert.equal((await PD('6200_20261125').get()).get('pt.hm'), '12:01');
     // מגבלת קצב: העלאה חלקית אחת ל-20 דקות לעסק
     const rr = await part({ day: DAY, hm: '12:10', lines: L1 }, at(DAY, '12:10'));
     assert.equal(rr.code, 429); assert.equal(rr.body.reason, 'rate');
-    assert.equal((await PD('6200_20261202').get()).get('pt.hm'), '12:01', 'לא נשמר');
+    assert.equal((await PD('6200_20261125').get()).get('pt.hm'), '12:01', 'לא נשמר');
     assert.equal((await part({ day: DAY, hm: '12:22', lines: L2 }, at(DAY, '12:22'))).code, 200, 'אחרי 20 דקות – מותר');
     // שני סניפים בהעלאות נפרדות – שניהם נשארים, וכל אחד מתעדכן רק בהעלאה שלו
     const L3 = lines(DAY, [['כוס נייר', '400001', '9201', 'סניף ב', '7700', '', '0.0', '30']]);
     assert.equal((await part({ day: DAY, hm: '13:05', lines: L3 }, at(DAY, '13:05'))).code, 200);
-    const a3 = (await PD('6200_20261202').get()).data(), b3 = (await PD('7700_20261202').get()).data();
+    const a3 = (await PD('6200_20261125').get()).data(), b3 = (await PD('7700_20261125').get()).data();
     assert.deepEqual([a3.pt.hm, a3.gross], ['12:22', 36], 'סניף א מההעלאה שלו');
     assert.deepEqual([b3.pt.hm, b3.gross, b3.ntx], ['13:05', 30, 1], 'סניף ב – רק מההעלאה החדשה');
     assert.equal((await ok('cxSales', MGR, { from: DAY, to: DAY, pt: true })).days.length, 2);
@@ -736,8 +736,8 @@ describe('רובוט כספית – מכירות היום (חלקי) ו"עדכו
     assert.equal((await part({ day: DAY, hm: '06:57', lines: L }, at(DAY, '06:57'))).body.reason, 'today-off');
     // סובלנות שעון: 2 דקות לפני תחילת החלון – מתקבל ונשמר (השעה – של השרת)
     assert.equal((await part({ day: DAY, hm: '07:00', lines: L }, at(DAY, '06:58'))).code, 200);
-    assert.equal((await PD('6200_20261202').get()).get('pt.hm'), '06:58');
-    const FRI = '2026-12-04', SAT = '2026-12-05';
+    assert.equal((await PD('6200_20261125').get()).get('pt.hm'), '06:58');
+    const FRI = '2026-11-27', SAT = '2026-11-28';
     assert.equal((await part({ day: FRI, hm: '15:00', lines: lines(FRI, [['כוס נייר', '400001', '9201', 'סניף א', '6200', '', '0.0', '24']]) }, at(FRI, '15:00'))).body.reason, 'today-off');
     assert.equal((await part({ day: FRI, hm: '13:00', lines: lines(FRI, [['כוס נייר', '400001', '9201', 'סניף א', '6200', '', '0.0', '24']]) }, at(FRI, '13:00'))).code, 200, 'שישי לפני 14:00 – מותר');
     assert.equal((await part({ day: SAT, hm: '12:00', lines: lines(SAT, [['כוס נייר', '400001', '9201', 'סניף א', '6200', '', '0.0', '24']]) }, at(SAT, '12:00'))).body.reason, 'today-off');
@@ -753,8 +753,8 @@ describe('רובוט כספית – מכירות היום (חלקי) ו"עדכו
   });
 
   it('הלילה דורס: יום עם סיכום סופי (cxDay) – cxSales מחזיר רק אותו; דיווח שמקדם את sd מוחק את התמונות החלקיות', async () => {
-    assert.ok((await PD('6200_20261202').get()).exists);
-    await adm().doc(`b/${A}/cxDay/6200_20261202`).set({ d: DAY, bk: '6200', bn: 'סניף א', gross: 100, ret: 0, disc: 0, ntx: 4, nl: 4, sp: 0, un: 0, it: {} });
+    assert.ok((await PD('6200_20261125').get()).exists);
+    await adm().doc(`b/${A}/cxDay/6200_20261125`).set({ d: DAY, bk: '6200', bn: 'סניף א', gross: 100, ret: 0, disc: 0, ntx: 4, nl: 4, sp: 0, un: 0, it: {} });
     const s = await ok('cxSales', MGR, { from: DAY, to: DAY, pt: true });
     assert.equal(s.days.length, 1); assert.equal(s.days[0].pt, undefined); assert.equal(s.days[0].gross, 100);
     // הסנכרון הלילי של 3.12: מבקש את 2.12 ומדווח שנקלט
@@ -765,7 +765,7 @@ describe('רובוט כספית – מכירות היום (חלקי) ו"עדכו
     await okb(TOK, { op: 'report', run: h.runId, kind: 'run', st: 'ok', steps: [], info: { days: [DAY], sales: { [DAY]: { n: 4 } } } }, { o: { now: n3 } });
     assert.equal((await dev()).sd, DAY);
     assert.equal((await adm().collection(`b/${A}/cxDayP`).where('d', '<=', DAY).get()).size, 0, 'התמונות החלקיות נמחקו');
-    await adm().doc(`b/${A}/cxDay/6200_20261202`).delete();
+    await adm().doc(`b/${A}/cxDay/6200_20261125`).delete();
   });
 
   it('"עדכון המחשב": רק מנהל; תוסף ישן → old-ext; בקשה → poll מחזיר uq רק לתוסף 0.1.10+, ו-caps תמיד; ack נשמר פעם אחת; pending; info; upd ב-poll – רק כשהשתנה', async () => {

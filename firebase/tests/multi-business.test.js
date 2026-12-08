@@ -691,8 +691,9 @@ describe('ריבוי עסקים – Storage: לוגו, גיבוי ועדכוני
     /* הדפסת דף אכיל (26.11.2026): תמונות העמוד (edb_tmp) קוראות את מסמך העבודה – edbq/{jobId} ב-legacy ו-b/{bizId}/edbq/{jobId} בעסק – עדיין 2 קריאות (users + edbq) */
     /* סבב 5 (27.11.2026): אלבום הדף האכיל (edb_album) קורא את מסמך האלבום – edba/{albId} ב-legacy ו-b/{bizId}/edba/{albId} בעסק – עדיין 2 קריאות (users + edba) */
     /* דף אכיל מהמייל (28.11.2026): קבצי המייל (edb_mail) קוראים את מסמך התיבה – edbm/{mid} ב-legacy ו-b/{bizId}/edbm/{mid} בעסק – עדיין 2 קריאות (users + edbm) */
-    assert.deepEqual([...new Set(paths)].sort(), ['b', 'edba', 'edbm', 'edbq', 'grp', 'superadmins', 'users']);
-    assert.ok(!/documents\/b\/(?!\$\(bizId\)\/(?:grp\/\$\(gid\)|edbq\/\$\(jobId\)|edba\/\$\(albId\)|edbm\/\$\(mid\))\))/.test(block), 'אין קריאה למסמך העסק או ל-admins/staff של העסק (רק b/{bizId}/grp/{gid} של סרטוני הקבוצות, b/{bizId}/edbq/{jobId}, b/{bizId}/edba/{albId} ו-b/{bizId}/edbm/{mid} של הדף האכיל)');
+    /* דף אכיל שלב ג' (7.12.2026): תמונות המפרט (edb_job) קוראות את מסמך המפרט – edbj/{jid} ב-legacy ו-b/{bizId}/edbj/{jid} בעסק – עדיין 2 קריאות (users + edbj) */
+    assert.deepEqual([...new Set(paths)].sort(), ['b', 'edba', 'edbj', 'edbm', 'edbq', 'grp', 'superadmins', 'users']);
+    assert.ok(!/documents\/b\/(?!\$\(bizId\)\/(?:grp\/\$\(gid\)|edbq\/\$\(jobId\)|edba\/\$\(albId\)|edbm\/\$\(mid\)|edbj\/\$\(jid\))\))/.test(block), 'אין קריאה למסמך העסק או ל-admins/staff של העסק (רק b/{bizId}/grp/{gid} של סרטוני הקבוצות, b/{bizId}/edbq/{jobId}, b/{bizId}/edba/{albId} ו-b/{bizId}/edbm/{mid} של הדף האכיל)');
   });
 });
 

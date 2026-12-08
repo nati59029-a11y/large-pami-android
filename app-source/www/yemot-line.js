@@ -121,10 +121,10 @@ function vMain(){const m=isA(),ly=LY();
 function vCfg(){return{t:'הגדרות הקו',s:'מנהל',h:`${opt('lex','מילון הגייה','איך לבטא שמות ומילים בקו')}${window.yfOpen?fbOpt():''}${window.ynOpen?numOpt():''}${Y.st?layoutCard():'<p class="note">טוען…</p>'}`}}
 // כרטיס מנהל: "כל התוכן בשלוחה אחת" (setLineLayout). מוצג רק אחרי שהמצב נטען מהשרת, כדי לא להציג מצב שגוי.
 function layoutCard(){const ly=LY();
- return`<div class="card" id="ylLayout" style="margin-top:12px"><b>כל התוכן בשלוחה אחת</b><p class="note" style="margin:4px 0 10px">${ly.single?`מופעל: מבצעים, מתכונים, עדכונים ושעות – כולם עולים לשלוחה ${esc(ly.ext)}.`:'כבוי: כל סוג תוכן עולה לשלוחה משלו (1 עד 4).'} הודעות שכבר בקו נשארות במקומן עד שהן יורדות. ההחלפה לא מוחקת כלום, ואפשר לחזור בכל רגע.</p>
+ return`<div class="card" id="ylLayout" style="margin-top:12px"><b>כל התוכן בשלוחה אחת</b><p class="note" style="margin:4px 0 10px">${ly.single?`מופעל: מבצעים, מתכונים ועדכונים – כולם עולים לשלוחה ${esc(ly.ext)}. שעות וכתובת – תמיד בשלוחה 4.`:'כבוי: כל סוג תוכן עולה לשלוחה משלו (1 עד 4).'} הודעות שכבר בקו נשארות במקומן עד שהן יורדות. ההחלפה לא מוחקת כלום, ואפשר לחזור בכל רגע.</p>
  <button class="btn s ${ly.single?'g':''}" data-a="ylLayout" data-v="${ly.single?0:1}">${ly.single?'חזור לחלוקה הרגילה':'העבר את כל התוכן לשלוחה 1'}</button></div>`}
 ACT.ylLayout=el=>{if(!isA()||Y.sending)return;const one=el.dataset.v==='1';
- ask(one?'להעביר את כל התוכן לשלוחה 1? מעכשיו מבצעים, מתכונים, עדכונים ושעות יעלו כולם לשלוחה 1, והחדש יושמע ראשון. הודעות שכבר בקו נשארות במקומן עד שהן יורדות (מבצעים יורדים בתאריך שלהם). אפשר לחזור בכל רגע.'
+ ask(one?'להעביר את כל התוכן לשלוחה 1? מעכשיו מבצעים, מתכונים ועדכונים יעלו כולם לשלוחה 1 (שעות וכתובת נשארות בשלוחה 4), והחדש יושמע ראשון. הודעות שכבר בקו נשארות במקומן עד שהן יורדות (מבצעים יורדים בתאריך שלהם). אפשר לחזור בכל רגע.'
   :'לחזור לחלוקה הרגילה? מעכשיו כל סוג תוכן יעלה לשלוחה שלו (מתכונים 1, מבצעים 2, עדכונים 3, שעות 4). מה שכבר עלה לשלוחה 1 נשאר שם עד שהוא יורד.',
   async()=>{if(Y.sending)return;Y.sending=true;
    try{const r=await call('setLineLayout',{single:one,confirm:true});toast(r&&he(r.message)?r.message:'✓ ההגדרה עודכנה');Y.st=null;if(window.ylBoard&&ylBoard.invalidate)ylBoard.invalidate();await state(true)}

@@ -218,13 +218,16 @@ async function manualOp(request, db, who, input, cfg) {
   return { ok: true, id: r.id, seq: r.seq, gross: r.gross, dup: !!r.dup };
 }
 
+const CAPS = ['custName', 'tx2'];
 async function ops(request) {
   const input = inputObject(request);
   const op = input.op;
-  const OPS = ['approve', 'kill', 'unkill', 'hw', 'err', 'conf', 'manual', 'apChk'];
+  const OPS = ['approve', 'kill', 'unkill', 'hw', 'err', 'conf', 'manual', 'apChk', 'caps'];
   if (!OPS.includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
   const mgrOps = ['approve', 'kill', 'unkill', 'conf', 'manual', 'apChk'];
   const { who, db } = await gate(request, mgrOps.includes(op) ? { mgr: true } : { sell: true });
+  // 8.12.2026: יכולות השרת – הקופה שולחת שדות חדשים רק כשהשרת מכיר אותם (שרת ישן עונה bad-op). custName = "לכבוד" בלי כרטיס; tx2 = קרדיט / חיוב מיידי
+  if (op === 'caps') return { ok: true, caps: CAPS.slice() };
   if (op === 'hw') return hwOp(db, who, input);
   if (op === 'err') return errOp(db, who, input);
   if (op === 'conf') return confOp(db, who, input);
