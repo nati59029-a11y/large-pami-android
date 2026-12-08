@@ -15,6 +15,9 @@
 //     tomb:[h,...] (עד TOMB_MAX: נמחק – לא נלמד שוב), cur:{ <uid>: t } (עד איפה עובדו שיחות), lk (נעילה), day:{ d:'YYYY-MM-DD', n } (מונה יומי) }
 // מאגר כללי: sec_gk/main בשורש **האמיתי** (getFirestore(), לא T.tdb()). pool = 'gk'. אותו מבנה, אבל kind רק 'app'|'issue', אין tl/pay/own/br,
 //   src = { biz, t } (רק לנתי – אף עסק לא מקבל), ובנוסף off:true = מתג חירום (אף עסק לא קורא ולא כותב).
+// 8.12.2026 (דף אכיל, שלב ד' חלק ב'): aud:'cust' – פריט ללקוחות (שאלה ותשובה של נציג מחלון "לטיפול": "ש: … ת: …"). רק במאגר kn, תמיד tl:[] ובלי pay/own/br.
+//   מוצג רק לצופה מסוג cust (לקוחה במייל – role:'cust', ch:'mail'), ולצופה cust מוצגים **רק** פריטים כאלה (אף פעם לא gk ולא פריט צוות). לצוות הוא לא מוצג
+//   (התנהגות הצוות לא משתנה). מסנן כניסה מחמיר (scope 'cust' – כמו gk: בלי מספרים, סכומים ושמות). תקרה נפרדת AUD_MAX = 100; פריט לקוחות מפנה מקום רק מפריט לקוחות.
 // תקרות: ITEMS_MAX.kn = 300, ITEMS_MAX.gk = 500, TEXT_MAX = 300. מלא: יוצא הפריט שלא היה בשימוש הכי הרבה זמן (tu); פריט by:'sa' לא יוצא לבד.
 // מחיקה: ביטול (st:'off') ניתן לשחזור; מחיקה מסירה את הפריט ומוסיפה את h ל-tomb.
 // שני האוספים – שרת בלבד: אין להם כלל בחוקים, והכלל הסוגר (match /{document=**} – false) חוסם אותם מהמכשיר בשורש וב-b/{bizId}.
@@ -38,6 +41,7 @@ const EXTM = () => require('./sec-agent-ext');   // בעצלתיים – outExt
 const POOLS = Object.freeze(['kn', 'gk']);
 const KINDS = Object.freeze({ kn: Object.freeze(['app', 'issue', 'biz']), gk: Object.freeze(['app', 'issue']) });
 const ITEMS_MAX = Object.freeze({ kn: 300, gk: 500 });
+const AUD_MAX = 100; // פריטי לקוחות (aud:'cust') במאגר kn
 const TEXT_MAX = 300, TOMB_MAX = 500, TL_MAX = 20, NAMES_MAX = 3000;
 const PICK_MAX = 8, PROMPT_MAX = Object.freeze({ app: 1500, ext: 800 });
 const KN_TOK = 1700; // טוקנים נכנסים נוספים לכל סבב בשמירה מראש: הבלוק (עד 1,500 תווים) + כותרת – טוקן לכל תו (הנחה שמרנית, לא מאומת)
@@ -132,7 +136,7 @@ function whyNot(text, scope, names) {
   if (CLAIM.some((r) => r.test(s))) return 'claim';
   if (SAFE_RE.pay.test(s)) return 'pay';
   if (SAFE_RE.secret.test(s) || longNumOut(s)) return 'secret';
-  if (scope === 'gk') {
+  if (scope === 'gk' || scope === 'cust') { // cust – פריט ללקוחות: אותם מסננים מחמירים (מספרים, סכומים, שמות)
     if (bigNum(s)) return 'num';
     if (MONEY.test(s)) return 'money';
     if (nameIn(s, nameIdx(names))) return 'name';
@@ -164,6 +168,7 @@ function itemOf(i, pool) {
     it.pay = i.pay === true || tl.some(payTool);
     it.own = i.own === true;
     it.br = i.br === true;
+    if (i.aud === 'cust') it.aud = 'cust';
   }
   if (i.by === 'sa' || i.by === 'mgr') it.by = i.by;
   if (Number.isFinite(i.et) && i.et > 0) it.et = i.et;
@@ -196,7 +201,9 @@ function build(input, pool, names, now) {
   const P = POOLS.includes(pool) ? pool : 'kn';
   const x = input && typeof input === 'object' ? input : {};
   if (!KINDS[P].includes(x.kind)) return { why: 'kind' };
-  const why = whyNot(x.text, P, names);
+  const cust = P === 'kn' && x.aud === 'cust';
+  if (cust && !(Array.isArray(x.tl) && x.tl.length === 0 && x.pay !== true && x.own !== true && x.br !== true)) return { why: 'tl' }; // פריט ללקוחות – בלי כלים ובלי נתוני צוות
+  const why = whyNot(x.text, cust ? 'cust' : P, names);
   if (why) return { why };
   const text = clean(x.text, TEXT_MAX);
   const t = num(now) || Date.now();
@@ -205,6 +212,7 @@ function build(input, pool, names, now) {
     const tl = strs(x.tl, TL_RE, TL_MAX);
     if (!tl) return { why: 'tl' };
     Object.assign(it, { tl, pay: x.pay === true || tl.some(payTool), own: x.own === true, br: x.br === true });
+    if (cust) it.aud = 'cust';
   }
   return { item: it };
 }
@@ -218,6 +226,13 @@ function addItem(doc, it, pool) {
   const d = items.find((i) => i.h === h || i.id === it.id);
   if (d) return { dup: true, id: d.id };
   const L = items.slice();
+  if (P === 'kn' && it.aud === 'cust') { // פריט לקוחות: תקרה נפרדת, ומפנה מקום רק מפריט לקוחות (לא מוציא ידע של הצוות)
+    while (L.length >= ITEMS_MAX[P] || L.filter((i) => i.aud === 'cust').length >= AUD_MAX) {
+      const out = L.filter((i) => i.aud === 'cust' && i.by !== 'sa').sort((a, b) => (a.tu || a.t) - (b.tu || b.t))[0];
+      if (!out) return { full: true };
+      L.splice(L.indexOf(out), 1);
+    }
+  }
   while (L.length >= ITEMS_MAX[P]) {
     const out = L.filter((i) => i.by !== 'sa').sort((a, b) => (a.tu || a.t) - (b.tu || b.t))[0];
     if (!out) return { full: true };
@@ -265,12 +280,18 @@ function ctxOk(ds, item, v) {
 const GK_TL = Object.freeze(['getAppHelp', 'noFeature', 'refuseOffTopic']);
 const gkTlOk = (tl) => Array.isArray(tl) && tl.every((n) => GK_TL.includes(n));
 function viewerOk(v) {
+  if (!!v && typeof v === 'object' && v.role === 'cust') return v.ch === 'mail'; // לקוחה במייל (דף אכיל) – רואה רק aud:'cust'
   return !!v && typeof v === 'object' && (v.role === 'mgr' || (v.role === 'emp' && !!v.staff)) && Array.isArray(v.offered);
 }
+// פריט ללקוחות: רק kn, aud:'cust', בלי כלים ובלי נתוני צוות, עובר שוב את המסנן המחמיר ואת outExt
+const custOk = (item, pool) => pool !== 'gk' && item.aud === 'cust' && Array.isArray(item.tl) && item.tl.length === 0 && item.pay !== true && item.own !== true && item.br !== true
+  && !whyNot(item.text, 'cust') && !!EXTM().outExt(item.text);
 // item – פריט מנורמל (itemsOf). pool – 'kn' (ברירת מחדל) | 'gk'
 function visibleTo(item, viewer, pool) {
   const v = viewer;
   if (!item || item.st !== 'on' || !viewerOk(v)) return false;
+  if (v.role === 'cust') return custOk(item, pool);
+  if (item.aud === 'cust') return false; // פריט ללקוחות – לא נכנס לתשובות של הצוות (התנהגות הצוות כמו קודם)
   const outOk = () => !extView(v) || !!EXTM().outExt(item.text);
   if (pool === 'gk') return !whyNot(item.text, 'kn') && outOk(); // סינון חוזר בשליפה (בלי רשימת השמות – היא של העסק המקור)
   if (!Array.isArray(item.tl)) return false;
@@ -371,11 +392,12 @@ const reserveKn = (tier, rounds) => require('./sec-ai').costMc(tier, { in: (Numb
 // db – T.tdb() למאגר העסקי, getFirestore() (השורש האמיתי) למאגר הכללי
 const refOf = (db, pool) => db.doc(pool === 'gk' ? 'sec_gk/main' : 'sec_kn/main');
 const itemOut = (i, pool) => Object.assign({ id: i.id, t: i.t, tu: i.tu, text: i.text, kind: i.kind, st: i.st, src: Object.assign({}, i.src) },
-  pool === 'kn' ? { tl: i.tl.slice(), pay: i.pay, own: i.own, br: i.br } : {}, i.by ? { by: i.by } : {}, Number.isFinite(i.et) ? { et: i.et } : {});
-// f = { kind?, st? } – סינון. הכי חדשים קודם
+  pool === 'kn' ? { tl: i.tl.slice(), pay: i.pay, own: i.own, br: i.br } : {}, i.aud === 'cust' ? { aud: 'cust' } : {}, i.by ? { by: i.by } : {}, Number.isFinite(i.et) ? { et: i.et } : {});
+// f = { kind?, st?, aud? } – סינון (aud: 'cust' – רק פריטי לקוחות; 'staff' – בלי פריטי לקוחות). הכי חדשים קודם
 function listOf(doc, pool, f) {
   const q = f && typeof f === 'object' ? f : {};
-  return doc.items.filter((i) => (!q.kind || i.kind === q.kind) && (!q.st || i.st === q.st)).sort((a, b) => b.t - a.t).map((i) => itemOut(i, pool));
+  const audOk = (i) => (q.aud === 'cust' ? i.aud === 'cust' : q.aud === 'staff' ? i.aud !== 'cust' : true);
+  return doc.items.filter((i) => (!q.kind || i.kind === q.kind) && (!q.st || i.st === q.st) && audOk(i)).sort((a, b) => b.t - a.t).map((i) => itemOut(i, pool));
 }
 // פעולות טהורות על מסמך מנורמל: מחזירות { doc, out } (doc – לכתיבה) או { out } (בלי שינוי). זורקות Error עם code
 const fail = (code) => Object.assign(new Error(code), { code });
@@ -386,7 +408,7 @@ function applyOp(doc, pool, input, o) {
   const at = () => { const i = doc.items.findIndex((it) => it.id === id); if (!id || i < 0) throw fail('not-found'); return i; };
   if (x.op === 'edit') {
     const i = at();
-    const why = whyNot(x.text, pool, o && o.names);
+    const why = whyNot(x.text, pool === 'kn' && doc.items[i].aud === 'cust' ? 'cust' : pool, o && o.names); // פריט לקוחות – המסנן המחמיר
     if (why) throw Object.assign(fail('rejected'), { why });
     const text = clean(x.text, TEXT_MAX), h = normH(text);
     if (doc.items.some((it, j) => j !== i && it.h === h)) throw fail('dup');
@@ -448,7 +470,7 @@ async function op(db, pool, input, o) {
   if (input && input.op === 'list') {
     const s = await ref.get();
     const d = docOf(s.exists ? s.data() : null, P);
-    return Object.assign({ items: listOf(d, P, input), max: ITEMS_MAX[P], tomb: d.tomb.length }, P === 'gk' ? { off: d.off } : {});
+    return Object.assign({ items: listOf(d, P, input), max: ITEMS_MAX[P], tomb: d.tomb.length }, P === 'gk' ? { off: d.off } : { cust: d.items.filter((i) => i.aud === 'cust').length, custMax: AUD_MAX });
   }
   return db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
@@ -459,7 +481,7 @@ async function op(db, pool, input, o) {
 }
 
 module.exports = {
-  POOLS, KINDS, ITEMS_MAX, TEXT_MAX, TOMB_MAX, TL_MAX, NAMES_MAX, PICK_MAX, PROMPT_MAX, KN_TOK, PROMPT_HEAD, EMP_MARK, ID_RE,
+  POOLS, KINDS, ITEMS_MAX, AUD_MAX, words, score, TEXT_MAX, TOMB_MAX, TL_MAX, NAMES_MAX, PICK_MAX, PROMPT_MAX, KN_TOK, PROMPT_HEAD, EMP_MARK, ID_RE,
   CTX_TL, GK_TL, gkTlOk, rawMerge, normH, newId, whyNot, nameIdx, nameIn, itemsOf, docOf, build, addItem, tombAdd, visibleTo, pick, touch, promptOf, reserveKn,
   refOf, listOf, applyOp, writeOf, op,
 };
