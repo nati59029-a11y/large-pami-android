@@ -44,6 +44,9 @@
 // 7.12.2026, שלב ד' ("גיטי המזכירה AI", חלק א'): הכול תחת המתג edbc/_cfg.on (כבוי – כמו קודם). מענה מיידי, הדפסה ישירה (A4 מלא) כשכתוב רק "להדפיס",
 //   "להדפיס?" כשאין מלל, שאלה על פרטים חסרים (עד 2 סבבים), מחיר מההגדרות, "הודפס בהצלחה" / "יש עיכוב" (טריגר secEdbmJob / secEdbmJobB + clean),
 //   "לטיפול" (td) ו"נציג אנושי" (hu), op cfg / rep / print / resume. הפירוט – בבלוק "שלב ד'" למטה (gitiIn).
+// 8.12.2026, שלב ד' חלק ב': "לשמור לפעם הבאה" במענה של נציג (op rep, kn:{ q, a } – פריט aud:'cust' במאגר הידע sec_kn/main, lib/edb-kn.js), ומענה מתוך הידע
+//   לשאלה כללית בשרשור (knAns) – רק כשהמתג של העסק (edbc/_cfg.on), הדגל kn של מנהל-העל (sec_cfg/main.kn) דלוקים ומתג החירום (sec_gk/main.off) כבוי;
+//   התאמה חזקה + אישור המודל המהיר מרשימה סגורה (מונה העלות edbx ותקרתו), והתשובה השמורה נשלחת מילה במילה. כל השאר – "לטיפול".
 const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
 const logger = require('firebase-functions/logger');
 const { getFirestore } = require('firebase-admin/firestore');
@@ -66,6 +69,9 @@ const FX = require('./lib/edb-fix'); // שלב ג': תיקון לפי תשובת
 const DR = require('./lib/edb-draw'); // שלב ג': ציור משבצת עם כל העורך (Skia)
 const C = require('./secretary')._core;
 const SG = () => require('./secretary-google')._core; // עצלן – secretary-google.js טוען את הקובץ הזה
+const EK = require('./lib/edb-kn'); // שלב ד' חלק ב': למידה ומענה מתוך הידע (טהור)
+const KN = () => require('./lib/sec-agent-kn');
+const KL = () => require('./lib/sec-agent-kn-learn'); // עצלן – knOf (הדגל kn), namesOf (שמות העסק לסינון)
 let SHARP = null;
 const sharp = () => SHARP || (SHARP = require('sharp')); // עצלן – רק כשיש תמונה לעבד
 // הקטנת תמונה (גם סיבוב לפי EXIF): צד ארוך עד px, JPEG. מחזיר { buf, w, h } או null (לא תמונה / נכשל)
@@ -217,6 +223,7 @@ async function workIn(id, o) {
     }
     const doc = { from: G.addrOf(x.from) || '', subj, txt, at: now, files: out, st: 'new', ua: x.auth !== true, ai: unchecked ? 'no' : 'ok', gone: false,
       thr: typeof x.thr === 'string' ? x.thr.slice(0, 64) : '', gm: typeof x.mid === 'string' ? x.mid.slice(0, 300) : '', box: x.box }; // 30.11 סבב 2: לתשובה בשרשור
+    if (typeof x.name === 'string' && x.name.trim()) doc.nm = x.name.trim().slice(0, 100); // שלב ד' חלק ב': שם השולח – רק לסינון הידע (שם הלקוחה לא נשמר בידע)
     // ההוראות מהמלל (טיוטה מוכנה במסך ההדפסה). אינדקס הקובץ במודל → אינדקס הקובץ השמור. לא קריא / נכשל – none
     const plan = res ? EM.parsePlan(res.text, sent.map((f) => keep.indexOf(f))) : null;
     doc.plan = Object.assign(plan || { v: 1, st: 'none', items: [], miss: [] }, { at: now });
@@ -839,7 +846,35 @@ async function gitiReply(db, mref, d, x, t, same, cfg, o, now) {
   if ((d.ask && d.ask.st === 'sent' && d.plan) || (d.pv && PV_WAIT.includes(d.pv.st))) return 'none';
   if (!ok) return 'none';
   if (EM.okReply(own, x.name || '') === 'ok') { await mref.update({ 'rp.cust': t.txt, 'rp.custAt': now }); return 'thanks'; } // תודה / אישור בלבד – בלי "לטיפול"
-  return todo(db, mref, 'q', now, { txt: t.txt }); // שאלה כללית / כל דבר אחר – "לטיפול" (הידע – חלק ב')
+  if (!t.long) { // שלב ד' חלק ב': מענה מתוך הידע – רק כשבטוחים; אחרת "לטיפול"
+    let k = '';
+    try { k = await knAns(db, mref, d, own, cfg, o, now); } catch (e) { logger.warn('edb-mail: kn answer failed', { reason: why(e) }); }
+    if (k) return k;
+  }
+  return todo(db, mref, 'q', now, { txt: t.txt }); // שאלה כללית / כל דבר אחר – "לטיפול"
+}
+// שלב ד' חלק ב' (D10): מענה מתוך הידע. '' – לא עונים (הקורא מעביר ל"לטיפול"); 'kn' – נשלחה התשובה השמורה.
+// שלושה מתגים: edbc/_cfg.on (cfg.on), sec_cfg/main.kn (מנהל-על), sec_gk/main.off כבוי (מתג החירום). הצופה cust רואה רק aud:'cust' (KN.visibleTo).
+// התאמה חזקה (EK.cands) → אישור המודל המהיר מרשימה סגורה (EK.pickId) תחת מונה העלות edbx ותקרתו (xCap / xAdd) → התשובה השמורה מילה במילה (EK.ansText)
+async function knAns(db, mref, d, own, cfg, o, now) {
+  if (!cfg || !cfg.on) return '';
+  const [cs, gs] = await Promise.all([db.doc('sec_cfg/main').get(), KN().refOf(getFirestore(), 'gk').get()]);
+  if (!KL().knOf(cs.exists ? cs.data() : null).on || (gs.exists && gs.get('off') === true)) return '';
+  const ks = await KN().refOf(db, 'kn').get();
+  const C = EK.cands(KN().itemsOf(ks.exists ? ks.data() : null, 'kn'), own);
+  if (!C.length) return '';
+  if (!(await xCap(db, now))) { await db.collection('sec_log').doc().set(elog('edbmKnNo', { tgt: mref.id, note: 'cap' })); return ''; }
+  let r = null;
+  try { r = await ((o && o.ai) || AI.multi)({ system: EK.SYS, parts: [{ text: EK.user(own, C) }], json: true, timeoutMs: 30000 }); } catch (e) { logger.warn('edb-mail: kn ai failed', { reason: why(e) }); return ''; }
+  await xAdd(db, now, AI.costMc('fast', (r && r.usage) || {})).catch(() => {});
+  const c = EK.pickId(r && r.text, C);
+  if (!c) { await db.collection('sec_log').doc().set(elog('edbmKnNo', { tgt: mref.id, note: 'ai' })); return ''; }
+  const s = await thrSend(db, d, EK.ansText(c.a, cfg), null, true, now, mref, { cfg });
+  await db.collection('sec_log').doc().set(elog(s.sent ? 'edbmKn' : 'edbmKnNo', { tgt: mref.id, note: s.sent ? c.id : s.no }));
+  if (!s.sent) return '';
+  await mref.update({ kq: { id: c.id, at: now, txt: String(own).slice(0, 300) } }); // "לטיפול" קודם (אם יש) נשאר – הוא על שאלה אחרת
+  await require('./lib/sec-agent-kn-use').touchAll(db, { kn: [c.id], gk: [] }, now).catch(() => {});
+  return 'kn';
 }
 // "הודפס בהצלחה" (D5) – כשכל העבודות done (התחנה). פעם אחת (נעילה okm). לא אחרי בקשת נציג, אלא אם נציג הדפיס מהחלון (pv.src 'rep')
 async function okSend(db, mref, now, cfg0) {
@@ -1263,13 +1298,20 @@ async function todoOp(op, input, who, db, mref, s, now) {
   if (op === 'rep') {
     const text = typeof input.text === 'string' ? input.text.replace(/\r\n?/g, '\n').replace(REP_CTRL, '').trim() : '';
     if (!text || text.length > REP_MAX) throw new HttpsError('invalid-argument', 'כתבו תשובה (עד 2000 תווים)', { reason: 'bad-input' });
+    const kq = input.kn == null ? null : await knPre(db, input.kn, s.data()); // שלב ד' חלק ב': "לשמור לפעם הבאה" – בדיקה לפני השליחה (נדחה – לא נשלח כלום)
     const fq = await userTake(db, who.uid, now, false);
     if (fq) throw rateErr(fq);
     const r = await thrSend(db, s.data(), text, null, false, now);
     if (!r.sent) throw new HttpsError('unavailable', PV_ERR[r.no] || 'השליחה נכשלה', { reason: r.no });
     await mref.update({ rp: { by: who.uid, at: now, txt: text.slice(0, 300) }, td: FieldValue.delete() });
     await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'emp', 'edbmRep', { tgt: mref.id }), { ch: 'mail' }));
-    return { ok: true };
+    if (!kq) return { ok: true };
+    let kn = kq.off ? 'off' : 'err';
+    if (!kq.off) {
+      try { kn = await knSave(db, kq.text, who, mref.id, now); } catch (e) { logger.warn('edb-mail: kn save failed', { reason: why(e) }); }
+      await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'emp', 'edbmKnSave', { tgt: mref.id, note: kn }), { ch: 'mail' }));
+    }
+    return { ok: true, kn };
   }
   // print
   if (!(await db.doc('edbs/main').get()).exists) throw new HttpsError('failed-precondition', PR_ERR.nostation, { reason: 'nostation' });
@@ -1296,6 +1338,29 @@ async function todoOp(op, input, who, db, mref, s, now) {
   const r = await directGo(db, mref, null, { bucket: testBkt() }, now, who.uid);
   if (r !== 'direct') throw new HttpsError('failed-precondition', PR_ERR[r] || 'ההדפסה נכשלה', { reason: r });
   return { ok: true };
+}
+// שלב ד' חלק ב' (D9): "לשמור לפעם הבאה". kn = { q, a } – מה שהנציג ראה וערך. { text } – לשמירה; { off: true } – גיטי כבויה בעסק (edbc/_cfg.on) – לא נשמר.
+// נדחה במסננים (EK.check: KN.whyNot ב-scope 'cust', שמות העסק / העובדים / הלקוחות / הספקים, שם הלקוחה מהכתובת ומהשם שבמייל) – שגיאה, ושום דבר לא נשלח
+async function knPre(db, kn, m) {
+  if (!kn || typeof kn !== 'object' || Array.isArray(kn)) throw new HttpsError('invalid-argument', 'בקשה לא תקינה', { reason: 'bad-input' });
+  if (!(await gCfg(db)).on) return { off: true };
+  const idxs = (await KL().namesOf(db, {})).all.concat([EK.addrIdx(m.from), KN().nameIdx(String(m.nm || '').split(/\s+/).filter((w) => w.length >= 2).concat([String(m.nm || '')]))]);
+  const c = EK.check(kn.q, kn.a, idxs);
+  if (c.why) throw new HttpsError('invalid-argument', 'לא נשלח: ' + (EK.WHY[c.why] || 'הנוסח לשמירה לא עבר את הבדיקה') + '. תקנו את הנוסח לשמירה, או בטלו את הסימון "לשמור לפעם הבאה".', { reason: 'kn-' + c.why });
+  return { text: c.text };
+}
+// הפריט נשמר במאגר הידע הקיים (sec_kn/main בתוך העסק), בטרנזקציה. 'saved' | 'dup' (אותו נוסח כבר שמור) | 'tomb' (נמחק בעבר – לא נלמד שוב) | 'full' | 'why-<סיבה>'
+async function knSave(db, text, who, mid, now) {
+  const ref = KN().refOf(db, 'kn');
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref), doc = KN().docOf(s.exists ? s.data() : null, 'kn');
+    const b = KN().build({ kind: 'biz', text, tl: [], aud: 'cust', src: { role: who.role === 'manager' ? 'mgr' : 'emp', ch: 'mail', uid: who.uid, mid } }, 'kn', null, now);
+    if (b.why) return 'why-' + b.why;
+    const r = KN().addItem(doc, b.item, 'kn');
+    if (!r.items) return r.dup ? 'dup' : r.tomb ? 'tomb' : 'full';
+    tx.set(ref, KN().writeOf(Object.assign({}, doc, { items: r.items }), s.exists ? s.get('items') : null, 'kn'), { merge: true });
+    return 'saved';
+  });
 }
 // שלב ג': המפרט מהאפליקציה – job = { id (edbj/{id}), spec }. התמונות: edb_job/{id}/i{n} (העלה המשתמש הזה, בשעה האחרונה; במפרט p = 'u<n>').
 //   כל תמונה: חתימת קובץ, פענוח מחדש ב-sharp (סיבוב EXIF, רקע לבן, JPEG 92), SI.inspect על התוצאה, יחס הצדדים כמו במפרט; עד 64 תמונות, 25MB לתמונה, 60MB בסך הכול.

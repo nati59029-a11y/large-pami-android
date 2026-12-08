@@ -14,7 +14,9 @@
    7.12.2026, שלב ג' (תיקון אוטומטי לפי תשובת הלקוח): מצבים חדשים fix / fixd / img / hum / cap; "שלח" לטיוטה / לתיקון שממתינים (op dsend); "פתח" – הגרסה מהענן
    (edbm/{id}/rev/{n} + edb_mail/{id}/x*, EdbPrint.fromSpec); "גרסאות" + "חזרה לגרסה ושליחה" – מנהל (op back). הסימון של העסק "שליחה לבד ללקוחות" – בראש הרשימה.
    7.12.2026, שלב ד' ("גיטי המזכירה AI"): חלון "לטיפול" – כל הלקוחות עם סטטוס בעברית לכל פריט, ולמעלה "ממתין לנציג"; פעולות: מענה בשרשור (op rep),
-   תיקון (העורך הקיים), הדפסה במקום הלקוחה (op print), "החזר לגיטי" (מנהל, op resume). "הגדרות גיטי" (מנהל): מתג, חתימה, נוסח איסוף, שעות לכל יום, מענה על מחיר (op cfg). */
+   תיקון (העורך הקיים), הדפסה במקום הלקוחה (op print), "החזר לגיטי" (מנהל, op resume). "הגדרות גיטי" (מנהל): מתג, חתימה, נוסח איסוף, שעות לכל יום, מענה על מחיר (op cfg).
+   8.12.2026, שלב ד' חלק ב': במענה – "לשמור לפעם הבאה" (מסומן כברירת מחדל). לפני השליחה הנציג רואה ועורך את השאלה ואת התשובה שיישמרו (op rep, kn:{q,a});
+   השרת בודק (בלי שמות, טלפונים, קישורים, מחירים ומספרים) – נדחה: לא נשלח כלום והחלון נשאר לתיקון. "מה גיטי למדה" – מנהל-על בלבד (secAdminKn). */
 (function(root){
 'use strict';
 if(typeof window==='undefined'||typeof ACT==='undefined')return;
@@ -158,10 +160,28 @@ function todo(){if(!ok())return;const L=all(),wait=L.filter(x=>gst(x).w),by=new 
 <h4 style="margin:14px 0 4px">כל הלקוחות</h4>${grp||'<p class="note">אין פריטים פתוחים.</p>'}</div></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn g w" data-a="edbmList">חזרה</button><button class="btn g w" data-a="closeDlg">סגירה</button></div>`)}
 ACT.edbmTodo=async()=>{if(!ok())return;try{await load()}catch(e){}todo()};
 ACT.edbmRep=el=>{const x=item(el&&el.dataset.v);if(!x)return;
- dlg(`<h3>מענה ללקוחה</h3><p class="note">התשובה תישלח בשרשור של המייל, רק לכתובת: <b dir="ltr">${esc(x.from)}</b></p>${x.ua?'<div class="edWarn" style="margin:0 0 8px">⚠ Gmail לא אישר שהמייל באמת נשלח מהכתובת הזו – אל תשלחו פרטים אישיים או קישורים לפני שבדקתם מול הלקוחה</div>':''}<textarea id="edbmRepT" dir="auto" maxlength="2000" rows="6" style="width:100%;box-sizing:border-box;font:inherit"></textarea><div style="display:flex;gap:8px;margin-top:8px"><button class="btn w" data-a="edbmRep2" data-v="${esc(x.id)}">שליחה</button><button class="btn g w" data-a="edbmTodo">ביטול</button></div>`)};
-ACT.edbmRep2=async el=>{const id=el&&el.dataset.v,t=(document.getElementById('edbmRepT')||{}).value||'';if(!t.trim()){toast('כתבו תשובה');return}if(el)el.disabled=true;
- try{await fnCall('secEdbmPv',{op:'rep',mid:id,text:t.slice(0,2000)});toast('התשובה נשלחה')}catch(e){if(el)el.disabled=false;toast('לא נשלח: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e));return}
- await ACT.edbmTodo()};
+ dlg(`<h3>מענה ללקוחה</h3><p class="note">התשובה תישלח בשרשור של המייל, רק לכתובת: <b dir="ltr">${esc(x.from)}</b></p>${x.ua?'<div class="edWarn" style="margin:0 0 8px">⚠ Gmail לא אישר שהמייל באמת נשלח מהכתובת הזו – אל תשלחו פרטים אישיים או קישורים לפני שבדקתם מול הלקוחה</div>':''}<textarea id="edbmRepT" dir="auto" maxlength="2000" rows="6" style="width:100%;box-sizing:border-box;font:inherit"></textarea>
+<label style="display:flex;gap:8px;align-items:center;min-height:44px;margin-top:6px"><input type="checkbox" id="edbmRepK"${REP.id===x.id&&!REP.k?'':' checked'}> לשמור לפעם הבאה (גיטי תענה לבד על אותה שאלה)</label><div style="display:flex;gap:8px;margin-top:8px"><button class="btn w" data-a="edbmRep2" data-v="${esc(x.id)}">שליחה</button><button class="btn g w" data-a="edbmTodo">ביטול</button></div>`);
+ const ta=document.getElementById('edbmRepT');if(ta&&REP.id===x.id)ta.value=REP.t};
+// שלב ד' חלק ב': "לשמור לפעם הבאה" – הנוסח שנשלח נשמר כאן בין החלונות (חזרה לעריכה בלי לאבד אותו)
+let REP={id:'',t:'',k:true};
+const one=s=>String(s||'').replace(/\s+/g,' ').trim();
+ACT.edbmRep2=async el=>{const id=el&&el.dataset.v,x=item(id),t=(document.getElementById('edbmRepT')||{}).value||'',k=!!(document.getElementById('edbmRepK')||{}).checked;if(!t.trim()){toast('כתבו תשובה');return}
+ REP={id,t,k};if(!k)return repSend(el,id,t,null);if(!x)return;
+ const q=one(x.td&&(x.td.txt||x.td.ans)||x.pv&&x.pv.ans||x.ask&&x.ask.ans||'').slice(0,120),a=one(t).slice(0,280);
+ dlg(`<h3>מה לשמור לפעם הבאה</h3><p class="note">כשלקוחה תשאל את אותה שאלה, גיטי תשלח את התשובה <b>בדיוק</b> כפי שכתובה כאן. אם יש ספק – זה יגיע אליכם ל"לטיפול".</p><div class="edWarn" style="margin:0 0 8px">בלי שמות, טלפונים, קישורים, מחירים ומספרים (מספר הזמנה וכו'). כתבו תשובה כללית שמתאימה לכל לקוחה.</div>
+<label for="edbmKq" style="display:block;font-weight:700">השאלה</label><input id="edbmKq" dir="auto" maxlength="120" style="width:100%;box-sizing:border-box;font:inherit;min-height:44px" value="${esc(q)}">
+<label for="edbmKa" style="display:block;font-weight:700;margin-top:8px">התשובה</label><textarea id="edbmKa" dir="auto" maxlength="280" rows="4" style="width:100%;box-sizing:border-box;font:inherit">${esc(a)}</textarea>
+<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn s" data-a="edbmRep3" data-v="${esc(id)}" data-k="1" style="min-height:44px;flex:1">שליחה ושמירה</button><button class="btn g s" data-a="edbmRep3" data-v="${esc(id)}" data-k="0" style="min-height:44px;flex:1">שליחה בלי לשמור</button><button class="btn g s" data-a="edbmRep" data-v="${esc(id)}" style="min-height:44px;flex:1">חזרה</button></div>`)};
+ACT.edbmRep3=el=>{const id=el&&el.dataset.v;if(!id||REP.id!==id||!REP.t.trim())return;
+ if(el&&el.dataset.k!=='1')return repSend(el,id,REP.t,null);
+ const q=one((document.getElementById('edbmKq')||{}).value),a=one((document.getElementById('edbmKa')||{}).value);
+ if(!q||!a){toast('כתבו שאלה ותשובה לשמירה, או לחצו "שליחה בלי לשמור"');return}
+ return repSend(el,id,REP.t,{q:q.slice(0,120),a:a.slice(0,280)})};
+const KN_OK={saved:'התשובה נשלחה ונשמרה לפעם הבאה',dup:'התשובה נשלחה (התשובה הזו כבר שמורה)',off:'התשובה נשלחה. לא נשמרה: גיטי כבויה בעסק',tomb:'התשובה נשלחה. לא נשמרה: הנוסח הזה נמחק בעבר מהידע'};
+async function repSend(el,id,t,kn){if(el)el.disabled=true;let r=null;
+ try{r=await fnCall('secEdbmPv',Object.assign({op:'rep',mid:id,text:t.slice(0,2000)},kn?{kn}:{}))}catch(e){if(el)el.disabled=false;toast('לא נשלח: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e));return}
+ REP={id:'',t:'',k:true};toast(kn?(KN_OK[r&&r.kn]||'התשובה נשלחה. השמירה לפעם הבאה נכשלה'):'התשובה נשלחה');await ACT.edbmTodo()}
 ACT.edbmFix=el=>{const x=item(el&&el.dataset.v);if(!x)return;const v=x.pv,n=v&&(v.drv||v.rv);
  if(n)return ACT.edbmRev({dataset:{v:x.id+'|'+n}});if(x.plan)return ACT.edbmDraft({dataset:{v:x.id}});if(x.files.length)return ACT.edbmOpen({dataset:{v:x.id+'|0'}});toast('אין מה לפתוח')};
 ACT.edbmPr=el=>{const x=item(el&&el.dataset.v);if(!x)return;const np=x.pv&&x.pv.np;

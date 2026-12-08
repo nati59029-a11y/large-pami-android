@@ -3,6 +3,8 @@
 //  1. מנהל: "לטיפול (N)" ברשימה; בחלון – "ממתין לנציג" למעלה, ואז כל הלקוחות לפי כתובת, עם סטטוס בעברית לכל פריט (אצל נציג / נשאלה / ממתין לאישור / הודפס / תקלה / חדש).
 //  2. "מענה" – שולח op rep עם הטקסט; "הדפסה" (באישור) – op print; "החזר לגיטי" – רק מנהל (op resume).
 //  3. "הגדרות גיטי" – נטען מהשרת (op cfg), שינוי שעת הסגירה ביום שישי נשמר; שעות לא תקינות – לא נשלח.
+//  2א. (8.12.2026, שלב ד' חלק ב') "לשמור לפעם הבאה" – מסומן כברירת מחדל; לפני השליחה חלון עם השאלה (מתוך "לטיפול") והתשובה לעריכה → op rep עם kn:{q,a};
+//      דחייה של השרת (kn-*) – החלון נשאר; בלי הסימון – נשלח בלי kn.
 //  4. עובד עם edb רואה את החלון בלי "החזר לגיטי" ובלי "הגדרות גיטי"; עובד בלי edb – לא רואה כלום. רוחב 360px בלי גלילה לצד, מימין לשמאל.
 // שימוש: NODE_PATH=/opt/node-tools/node_modules node ui-edbm-todo.js <www-dir> [<screens-dir>]
 const H = require('./harness');
@@ -37,6 +39,8 @@ async function routes(page) {
     const n = new URL(route.request().url()).pathname.split('/').pop(); let d = {}; try { d = JSON.parse(route.request().postData()).data; } catch (e) { /* */ }
     B.calls.push({ n, d });
     let R = { ok: true };
+    if (n === 'secEdbmPv' && d.op === 'rep' && d.kn && /0521234567/.test(d.kn.a)) return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'לא נשלח: יש בנוסח טלפון', details: { reason: 'kn-phone' } } }) });
+    if (n === 'secEdbmPv' && d.op === 'rep' && d.kn) R = { ok: true, kn: 'saved' };
     if (n === 'secEdbmPv' && d.op === 'cfg') { if (d.cfg) B.cfg = Object.assign({}, d.cfg); R = { ok: true, cfg: B.cfg, lp: true }; }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: R }) });
   });
@@ -85,11 +89,39 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   await click(pm, `#edbmT [data-a=edbmRep][data-v="${id('2')}"]`); await H.settle(pm, 200);
   check('2 "מענה" – תיבת טקסט, ונשלח רק לכתובת המקורית', /רק לכתובת: dana@cust\.example/.test(await txt(pm, '#dlg')) && !!(await pm.$('#edbmRepT')));
   check('2 שולח מאומת – בלי אזהרה בחלון המענה', !/Gmail לא אישר/.test(await txt(pm, '#dlg')));
+  check('2א "לשמור לפעם הבאה" מסומן כברירת מחדל', await pm.evaluate(() => { const c = document.getElementById('edbmRepK'); return !!c && c.checked; }));
   await pm.fill('#edbmRepT', 'אנחנו פתוחים עד 22:00. מחכים לך!');
-  await click(pm, '[data-a=edbmRep2]');
+  await click(pm, '[data-a=edbmRep2]'); await H.settle(pm, 200);
+  check('2א לפני השליחה – השאלה והתשובה לעריכה (השאלה מתוך "לטיפול")', await pm.evaluate(() => (document.getElementById('edbmKq') || {}).value === 'עד מתי אתם פתוחים?' && (document.getElementById('edbmKa') || {}).value === 'אנחנו פתוחים עד 22:00. מחכים לך!'));
+  check('2א עדיין לא נשלח', !B.calls.some((c) => c.d.op === 'rep'));
+  const W3 = await wide(pm);
+  check('2א 360px: חלון השמירה בלי גלילה לצד', W3.sw <= W3.cw + 1 && W3.doc <= W3.vw + 1 && W3.dir === 'rtl', W3);
+  await shot(pm, '10-2-kn-save.png');
+  await pm.fill('#edbmKa', 'אפשר להתקשר 0521234567');
+  await click(pm, '[data-a=edbmRep3][data-k="1"]');
+  await until(() => B.calls.some((c) => c.d.op === 'rep'), 5000); await H.settle(pm, 300);
+  check('2א דחייה של השרת – חלון השמירה נשאר לתיקון', !!(await pm.$('#edbmKq')) && !(await pm.$('#edbmT')));
+  // חזרה לעריכת המענה – הטקסט נשמר
+  await click(pm, '#dlg [data-a=edbmRep]'); await H.settle(pm, 200);
+  check('2א "חזרה" – המענה נשאר', await pm.evaluate(() => (document.getElementById('edbmRepT') || {}).value === 'אנחנו פתוחים עד 22:00. מחכים לך!'));
+  await click(pm, '[data-a=edbmRep2]'); await H.settle(pm, 200);
+  await pm.fill('#edbmKa', 'בימים ראשון עד חמישי עד 22:00.');
+  B.calls.length = 0;
+  await click(pm, '[data-a=edbmRep3][data-k="1"]');
   await until(() => B.calls.some((c) => c.d.op === 'rep'), 5000);
   const cr = B.calls.find((c) => c.d.op === 'rep');
   check('2 op rep עם המזהה והטקסט', cr && cr.n === 'secEdbmPv' && cr.d.mid === id('2') && cr.d.text === 'אנחנו פתוחים עד 22:00. מחכים לך!', cr);
+  check('2א kn – השאלה והתשובה כפי שנערכו', cr && cr.d.kn && cr.d.kn.q === 'עד מתי אתם פתוחים?' && cr.d.kn.a === 'בימים ראשון עד חמישי עד 22:00.', cr);
+  await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 5000);
+  // בלי הסימון – נשלח בלי kn
+  await click(pm, `#edbmT [data-a=edbmRep][data-v="${id('1')}"]`); await H.settle(pm, 200);
+  await pm.fill('#edbmRepT', 'נציג יחזור אלייך היום.');
+  await pm.evaluate(() => { document.getElementById('edbmRepK').checked = false; });
+  B.calls.length = 0;
+  await click(pm, '[data-a=edbmRep2]');
+  await until(() => B.calls.some((c) => c.d.op === 'rep'), 5000);
+  const cr2 = B.calls.find((c) => c.d.op === 'rep');
+  check('2א בלי "לשמור" – נשלח מיד, בלי kn', cr2 && cr2.d.mid === id('1') && cr2.d.kn === undefined, cr2);
   await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 5000);
   // תיקון בודק: שולח לא מאומת (ua) – אזהרה בחלון המענה
   await click(pm, `#edbmT [data-a=edbmRep][data-v="${id('6')}"]`); await H.settle(pm, 200);
