@@ -706,7 +706,7 @@ async function piFinish(request) {
             const name = l.nm && l.nm !== o.name ? l.nm : o.name; // שינוי שם (שלב 2): השם הקודם והשם בחשבונית – לכינויים
             const cs = l.cat ? { cat: l.cat, sub: l.sub || null } : {}; // 2.12.2026: שינוי קטגוריה במוצר קיים (sub ריק = נמחקת)
             const c = O.prodClean(w, Object.assign({ name, price, barcode: o.barcode || l.bc || '', on: o.on !== false }, ext, cs, !o.sup && supOk ? { sup: supOk } : {}));
-            const extra = qty ? { [`q.${br}`]: O.r3(O.qOf(o, br) + qty) } : {};
+            const extra = qty ? { [`q.${br}`]: O.r3(O.qOf(o, br) + qty), lin: now } : {}; // lin = הגעה אחרונה ("הגיע השבוע" בהזמנה), 7.12.2026
             if (name !== o.name) extra.al = alMerge(o.al, [o.name, l.n], c.name);
             O.prodPut(tx, db, w, l.pid, o, c, now, extra);
             if (qty) tx.set(O.stockRef(db), { prod: l.pid, name: c.name, br, delta: qty, why: 'pinv', note: `חשבונית ${d.inv || ''} ${sup}`.trim().slice(0, 300), pinv: id, by: w.uid, at: now });
@@ -717,7 +717,7 @@ async function piFinish(request) {
             const sku = l.sku && O.digRun(l.sku) < 8 ? { sku: l.sku } : {};
             const c = O.prodClean(w, Object.assign({ name: l.nm || l.n, price: l.price, barcode: l.bc || '', on: true, cat: l.cat }, l.sub ? { sub: l.sub } : {}, ext, supOk ? { sup: supOk } : {}, sku));
             const al = l.nm ? alMerge([], [l.n], c.name) : [];
-            O.prodPut(tx, db, w, nid, null, c, now, Object.assign({ q: qty ? { [br]: qty } : {}, src: 'pinv' }, al.length ? { al } : {}));
+            O.prodPut(tx, db, w, nid, null, c, now, Object.assign({ q: qty ? { [br]: qty } : {}, src: 'pinv' }, qty ? { lin: now } : {}, al.length ? { al } : {}));
             if (qty) tx.set(O.stockRef(db), { prod: nid, name: c.name, br, delta: qty, why: 'pinv', note: `חשבונית ${d.inv || ''} ${sup}`.trim().slice(0, 300), pinv: id, by: w.uid, at: now });
             out[i].pid = nid; // נשמר בחשבונית הסגורה – איזה מוצר נוצר
             res.added++;
