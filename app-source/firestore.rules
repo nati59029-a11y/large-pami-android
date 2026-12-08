@@ -1325,6 +1325,40 @@ service cloud.firestore {
       allow create, update: if lpW() && rLbl() && id == 'main' && lblsOk(request.resource.data);
       allow delete: if lpW() && rMgr() && id == 'main';
     }
+    // הדפסת מדבקות מכל המכשירים (7.12.2026): lblq/{id} – תור מדבקות לתחנת ההדפסה במחשב (אותו מחשב של הדף האכיל, שמחוברת אליו מדפסת המדבקות).
+    //   השולח: by, at (עד 10 דקות משעון השרת), st 'new', n (כמות מדבקות 1..5000), d (JSON של שורות המדבקות, עד 40000 תווים), nm (שם קצר).
+    //   התחנה: new → taken (tk = המשתמש), ואז taken → done / err (msg). השולח (או מנהל) מבטל: new → err. עבודה ישנה מיממה – כל מורשה מסמן err.
+    //   מחיקה: מנהל, או כל מורשה – עבודה שאינה ממתינה (done / err / taken שנתקעה) ונשלחה לפני יותר מיממה (ניקוי בידי התחנה).
+    //   lblst/main – "דופק" התחנה (by, at, on), כדי שהטלפון יידע שיש מחשב פעיל. מנהל או עובד עם lbl.
+    function lblqNew(id, d) {
+      return id.matches('^[A-Za-z0-9_-]{8,40}$') && d.keys().hasOnly(['by', 'at', 'st', 'n', 'd', 'nm']) && d.keys().hasAll(['by', 'at', 'st', 'n', 'd'])
+        && d.by == request.auth.uid && d.at is int && math.abs(d.at - request.time.toMillis()) < 600000 && d.st == 'new'
+        && d.n is int && d.n >= 1 && d.n <= 5000 && d.d is string && d.d.size() >= 2 && d.d.size() <= 40000
+        && (!('nm' in d) || (d.nm is string && d.nm.size() <= 40));
+    }
+    function lblqUpd(o, d, m) {
+      return d.keys().hasOnly(['by', 'at', 'st', 'n', 'd', 'nm', 'tk', 'msg']) && (!('msg' in d) || (d.msg is string && d.msg.size() <= 200)) && (
+        (d.diff(o).affectedKeys().hasOnly(['st', 'tk']) && o.st == 'new' && d.st == 'taken' && d.tk == request.auth.uid)
+        || (d.diff(o).affectedKeys().hasOnly(['st', 'msg']) && o.st == 'taken' && o.get('tk', '') == request.auth.uid && d.st in ['done', 'err'])
+        || (d.diff(o).affectedKeys().hasOnly(['st', 'msg']) && o.st == 'new' && d.st == 'err'
+          && (o.by == request.auth.uid || m || o.at < request.time.toMillis() - 86400000)));
+    }
+    function lblqDel(o, m) { return m || (o.st in ['done', 'err', 'taken'] && o.at < request.time.toMillis() - 86400000); }
+    function lblstOk(d) {
+      return d.keys().hasOnly(['by', 'at', 'on']) && d.keys().hasAll(['by', 'at', 'on'])
+        && d.by == request.auth.uid && d.at is int && d.at > 0 && d.on is bool; // at – שעון המחשב (כמו edbs; שעון לא מדויק לא חוסם את הדופק)
+    }
+    match /lblq/{id} {
+      allow read: if rLbl();
+      allow create: if lpW() && rLbl() && lblqNew(id, request.resource.data);
+      allow update: if lpW() && rLbl() && lblqUpd(resource.data, request.resource.data, rMgr());
+      allow delete: if lpW() && rLbl() && lblqDel(resource.data, rMgr());
+    }
+    match /lblst/{id} {
+      allow read: if rLbl() && id == 'main';
+      allow create, update: if lpW() && rLbl() && id == 'main' && lblstOk(request.resource.data);
+      allow delete: if lpW() && rMgr() && id == 'main';
+    }
     // הדפסת דף אכיל (26.11.2026, סבב 2): edbq/{id} – תור לתחנת ההדפסה במחשב; edbs/main – התחנה. מנהל או עובד עם edb; מחיקה – מנהל.
     function rEdb() {
       return rMgr() || (isActiveEmployee()
@@ -2626,6 +2660,18 @@ service cloud.firestore {
       match /lbls/{id} {
         allow read: if perm('lbl') && id == 'main';
         allow create, update: if perm('lbl') && id == 'main' && lblsOk(request.resource.data);
+        allow delete: if bMgr() && id == 'main';
+      }
+      // הדפסת מדבקות מכל המכשירים (7.12.2026): lblq (תור) ו-lblst/main (התחנה) – מנהל או עובד עם lbl. lblqNew / lblqUpd / lblqDel / lblstOk – בשורש.
+      match /lblq/{id} {
+        allow read: if perm('lbl');
+        allow create: if perm('lbl') && lblqNew(id, request.resource.data);
+        allow update: if perm('lbl') && lblqUpd(resource.data, request.resource.data, bMgr());
+        allow delete: if perm('lbl') && lblqDel(resource.data, bMgr());
+      }
+      match /lblst/{id} {
+        allow read: if perm('lbl') && id == 'main';
+        allow create, update: if perm('lbl') && id == 'main' && lblstOk(request.resource.data);
         allow delete: if bMgr() && id == 'main';
       }
       // הדפסת דף אכיל (סבב 2): edbq (תור) ו-edbs/main (התחנה) – מנהל או עובד עם edb; מחיקה – מנהל. edbqNew / edbqUpd / edbsOk – בשורש.
