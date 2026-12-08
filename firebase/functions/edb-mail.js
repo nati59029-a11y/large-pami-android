@@ -1046,7 +1046,7 @@ async function fixGo(db, mref, d, x, t, o) {
   const cfg = await gCfg(db), cur = Object.assign({}, m.pv), ft = ftOf(cur), bucket = bucketOf(o.bucket), sig = EM.sigOf(cfg);
   delete cur.fx0;
   cur.st = pv.st; cur.ft = ft.concat([now]).slice(-FIX_DAY);
-  if (FX.wantsHuman(t.full, sig)) return humOut(db, mref, m, cur, 'human', t, now);
+  if (FX.wantsHuman(FX.custText(t.full, cfg), sig)) return humOut(db, mref, m, cur, 'human', t, now);
   if (ft.filter((v) => now - v < 3600e3).length >= FIX_HOUR || ft.length >= FIX_DAY) return humOut(db, mref, m, cur, 'rate', t, now);
   if (!(await xCap(db, now))) return humOut(db, mref, m, cur, 'cap', t, now, 'cap');
   const rd = await mref.collection('rev').doc(String(cur.rv)).get(), spec = rd.exists ? J.specNorm(rd.get('spec')) : null;
