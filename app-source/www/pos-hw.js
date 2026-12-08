@@ -185,7 +185,8 @@ function rstHtml(p,W){const R=root.PosRst;if(!R)return'';const c=R.cfg(),why=R.w
  return'<h3>תחנת הדפסת קבלות</h3><div style="font-size:14px;opacity:.85">טאבלט או טלפון בלי מדפסת יכולים לשלוח את הקבלות דרך האינטרנט למכשיר הזה, והוא ידפיס אותן במדפסת שלו. '+
   'בקופה ששולחת בוחרים "תחנת הדפסה (מחשב אחר)". המגירה לא נפתחת מרחוק.</div>'+
   '<button data-k=rst '+b+(why&&!c.on?' aria-disabled=true':'')+'>'+(c.on?'✓ ':'')+'המכשיר הזה = תחנת הדפסת קבלות</button>'+
-  (c.on?'<div style="font-size:14px">מצב: '+esc(st.msg)+'</div>':'')+(why?'<div style="font-size:14px;color:#c62828">'+esc(why)+'</div>':'')+
+  (c.on?'<div style="font-size:14px">מצב: '+esc(st.msg)+'</div>':'')+
+  (p&&p.type==='win'?'<div style="font-size:14px;opacity:.85">שימו לב: אם מנהל ההתקן של Windows מוגדר לפתוח מגירה בכל הדפסה – המגירה תיפתח גם בקבלות שמגיעות מהטאבלט.</div>':'')+(why?'<div style="font-size:14px;color:#c62828">'+esc(why)+'</div>':'')+
   '<details style="margin:6px 0"><summary>הוראות לתחנה</summary><div style="font-size:14px;line-height:1.6">'+
   '<b>במחשב:</b> פתחו את האפליקציה ב-Chrome ובחרו למעלה את מדפסת הקבלות ("מדפסת Windows" או "כבל Serial/USB"). במדפסת Windows – הפעילו את Chrome מקיצור דרך עם <code dir=ltr>--kiosk-printing</code> כדי שהקבלה תצא בלי חלון הדפסה. '+
   'הפעילו את "המכשיר הזה = תחנת הדפסת קבלות" והשאירו את האפליקציה פתוחה ומחוברת. '+

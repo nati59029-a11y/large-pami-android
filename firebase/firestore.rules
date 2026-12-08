@@ -2983,12 +2983,13 @@ service cloud.firestore {
       }
       // תחנת הדפסת קבלות (7.12.2026): posprnq/{id} – תור קבלות מקופה בלי מדפסת (מדפסת 'remote') למכשיר אחר עם מדפסת; posprns/main – "דופק" התחנה.
       //   יצירה – מי שמוכר (posAny): by = המשתמש, st 'new', rc = הקבלה כ-JSON (עד 300KB), w = 384 / 576. new → taken (התחנה, tk = המשתמש)
-      //   → done / err (רק התחנה שתפסה, code). new → err 'canceled' – רק השולח. מחיקה – אחרי done / err, או עבודה ישנה מיממה. אין שדה מגירה.
+      //   → done / err (רק התחנה שתפסה, code). new → err 'canceled' – רק השולח. אין שדה מגירה.
+      //   at – עד 10 דקות הפרש משעון השרת. מחיקה – אחרי done / err, או כל עבודה ש-at שלה ישן מ-15 דקות (ניקוי new / taken תקועות; לכן לפחות 5 דקות אחרי היצירה).
       function prnqNew(id, d) {
         return id.matches('^[A-Za-z0-9_-]{8,40}$')
           && d.keys().hasOnly(['st', 'rc', 'by', 'at', 'from', 'w']) && d.keys().hasAll(['st', 'rc', 'by', 'at', 'w'])
           && d.st == 'new' && d.by == request.auth.uid && d.rc is string && d.rc.size() >= 2 && d.rc.size() <= 307200
-          && d.at is int && math.abs(d.at - request.time.toMillis()) < 3600000
+          && d.at is int && math.abs(d.at - request.time.toMillis()) < 600000
           && (!('from' in d) || (d.from is string && d.from.size() <= 40)) && d.w is int && d.w in [384, 576];
       }
       function prnqUpd(o, d) {
@@ -3007,7 +3008,7 @@ service cloud.firestore {
         allow read: if posAny();
         allow create: if posAny() && prnqNew(id, request.resource.data);
         allow update: if posAny() && prnqUpd(resource.data, request.resource.data);
-        allow delete: if posAny() && (resource.data.st in ['done', 'err'] || resource.data.at < request.time.toMillis() - 86400000);
+        allow delete: if posAny() && (resource.data.st in ['done', 'err'] || resource.data.at < request.time.toMillis() - 900000);
       }
       match /posprns/{id} {
         allow read: if posAny() && id == 'main';

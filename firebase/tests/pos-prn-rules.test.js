@@ -52,7 +52,7 @@ describe('תחנת הדפסת קבלות – posprnq (b/{bizId})', () => {
 
   it('יצירה: שדות לא תקינים נחסמים (כולל שדה מגירה), קבלה עד 300KB מותרת', async () => {
     const bad = [{ st: 'taken' }, { st: 'done' }, { by: 'z_cash2' }, { rc: 5 }, { rc: 'x' }, { rc: 'x'.repeat(307201) }, { w: 500 }, { w: '576' }, { at: 'now' },
-      { at: Date.now() - 2 * 3600e3 }, { at: Date.now() + 2 * 3600e3 }, { from: 'x'.repeat(41) }, { from: 3 }, { drawer: true }, { tk: 'z_cash' }, { code: 'ERROR' }, { ts: 1 }, { extra: 1 }];
+      { at: Date.now() - 11 * 60000 }, { at: Date.now() + 11 * 60000 }, { at: Date.now() + 0.5 }, { from: 'x'.repeat(41) }, { from: 3 }, { drawer: true }, { tk: 'z_cash' }, { code: 'ERROR' }, { ts: 1 }, { extra: 1 }];
     for (const x of bad) await assertFails(db('z_cash').doc(R('posprnq/job_bad_0001')).set(job('z_cash', x)), JSON.stringify(x).slice(0, 40));
     await assertFails(db('z_cash').doc(R('posprnq/short')).set(job('z_cash')), 'מזהה קצר');
     const noW = job('z_cash'); delete noW.w;
@@ -60,6 +60,8 @@ describe('תחנת הדפסת קבלות – posprnq (b/{bizId})', () => {
     const noFrom = job('z_cash'); delete noFrom.from;
     await assertSucceeds(db('z_cash').doc(R('posprnq/job_ok_00001')).set(noFrom), 'בלי from');
     await assertSucceeds(db('z_cash').doc(R('posprnq/job_ok_00002')).set(job('z_cash', { rc: 'x'.repeat(307200), w: 384 })), '300KB');
+    await assertSucceeds(db('z_cash').doc(R('posprnq/job_ok_00003')).set(job('z_cash', { at: Date.now() - 9 * 60000 })), 'שעון 9 דקות אחורה');
+    await assertSucceeds(db('z_cash').doc(R('posprnq/job_ok_00004')).set(job('z_cash', { at: Date.now() + 9 * 60000 })), 'שעון 9 דקות קדימה');
   });
 
   it('קריאה: מי שמוכר (גם רשימה לפי st); בלי pos / עסק אחר – נחסם', async () => {
@@ -99,7 +101,14 @@ describe('תחנת הדפסת קבלות – posprnq (b/{bizId})', () => {
     await assertSucceeds(ref('z_cash').update({ st: 'err', code: 'canceled', ts: Date.now() }));
   });
 
-  it('מחיקה: אחרי done / err, או עבודה ישנה מיממה; עבודה פעילה / בלי pos – נחסם', async () => {
+  it('מחיקה: אחרי done / err, או עבודה (גם new / taken) ש-at שלה ישן מ-15 דקות; עבודה פעילה צעירה / בלי pos – נחסם', async () => {
+    await put('posprnq/job_del_new14', job('z_cash', { at: Date.now() - 14 * 60000 }));
+    await put('posprnq/job_del_new16', job('z_cash', { at: Date.now() - 16 * 60000 }));
+    await put('posprnq/job_del_tkn16', Object.assign(job('z_cash', { at: Date.now() - 16 * 60000 }), { st: 'taken', tk: 'z_cash2' }));
+    await assertFails(db('z_cash2').doc(R('posprnq/job_del_new14')).delete(), 'new בת 14 דקות');
+    await assertFails(db('z_nop').doc(R('posprnq/job_del_new16')).delete(), 'בלי pos');
+    await assertSucceeds(db('z_cash2').doc(R('posprnq/job_del_new16')).delete(), 'new תקועה 16 דקות');
+    await assertSucceeds(db('z_lead').doc(R('posprnq/job_del_tkn16')).delete(), 'taken תקועה 16 דקות');
     await put('posprnq/job_del_new1', job('z_cash'));
     await put('posprnq/job_del_tkn1', Object.assign(job('z_cash'), { st: 'taken', tk: 'z_cash2' }));
     await put('posprnq/job_del_done', Object.assign(job('z_cash'), { st: 'done', tk: 'z_cash2' }));

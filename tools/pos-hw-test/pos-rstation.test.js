@@ -37,7 +37,7 @@ const q1=F=>Object.keys(F.docs).find(k=>k.startsWith('/posprnq/'));
 function sender(F,o){o=o||{};const log=[];
  const H={available:async()=>false,printer:()=>({type:'remote',width:384,name:''}),print:async rc=>{log.push(['print',rc]);return{printed:true}},
   openDrawer:async()=>{log.push('drawer');return{ok:true}},on:()=>()=>{},onScan:()=>()=>{},display:{}};
- const root={LpPosHw:H,localStorage:store({'lp-pos-dev':JSON.stringify({bizId:'bz',dev:'K3'})}),fsx:F.fsx,SY:{uid:'u_cash',bizId:'bz'},LpRstT:Object.assign({wait:600,poll:40},o.T||{})};
+ const root={LpPosHw:H,localStorage:store({'lp-pos-dev':JSON.stringify({bizId:'bz',dev:'K3'})}),fsx:F.fsx,SY:{uid:'u_cash',bizId:'bz'},LpRstT:Object.assign({wait:600,long:1200,poll:40},o.T||{})};
  return{D:factory(root),H,log}}
 const RC={lines:[{t:'text',text:'קבלה'}],cut:true,drawer:true,width:384};
 const beat=(F,ageMs,on)=>{const t=new Date(Date.now()-(ageMs||0)).toISOString();F.docs['/posprns/main']={name:'x/posprns/main',fields:{on:{booleanValue:on!==false},by:{stringValue:'u_st'},at:{integerValue:'1'},name:{stringValue:'מחשב'}},createTime:t,updateTime:t}};
@@ -77,14 +77,33 @@ const beat=(F,ageMs,on)=>{const t=new Date(Date.now()-(ageMs||0)).toISOString();
  assert.strictEqual(r.ok,false);assert.strictEqual(r.code,'OFFLINE');assert.strictEqual(r.queued,true);assert.ok(/לא ענתה/.test(r.msg));
  const pt=F.log.find(x=>x[0]==='PATCH');assert.ok(pt&&/currentDocument\.updateTime=/.test(pt[1])&&/updateMask\.fieldPaths=st/.test(pt[1]),'ביטול עם תנאי');
  await sleep(5);assert.strictEqual(q1(F),undefined);
- // הביטול נכשל כי התחנה תפסה בדיוק אז → ok via remote (לא מדפיסים פעמיים)
- F=fake();beat(F);({D}=sender(F,{T:{wait:200,poll:40}}));
- const p0=F.fsx;F.fsx=async(p,o)=>{if(o&&o.method==='PATCH'){const k=q1(F);F.set(k,{st:'taken',tk:'u_st'})}return p0(p,o)};
- ({D}=sender(F,{T:{wait:200,poll:40}}));
+ // הביטול נכשל כי התחנה תפסה בדיוק אז → ממשיכים לחכות; התחנה מסיימת done → ok (פעם אחת, בלי כפילות)
+ const T2={wait:200,long:700,poll:40};
+ F=fake();beat(F);
+ let p0=F.fsx;F.fsx=async(p,o)=>{if(o&&o.method==='PATCH'){const k=q1(F);F.set(k,{st:'taken',tk:'u_st'});setTimeout(()=>F.set(k,{st:'done'}),150)}return p0(p,o)};
+ ({D}=sender(F,{T:T2}));
  r=await D.print({id:'K3-000004',receipt:RC});assert.deepStrictEqual(r,{ok:true,via:'remote'});assert.strictEqual(D.queue().length,0);
- // עדיין 'taken' כשנגמר הזמן (התחנה מדפיסה) → ok via remote
- F=fake();beat(F);({D}=sender(F,{T:{wait:200,poll:40}}));F.hooks.create=k=>F.set(k,{st:'taken',tk:'u_st'});
- r=await D.print({id:'K3-000005',receipt:RC});assert.deepStrictEqual(r,{ok:true,via:'remote'});
+ // נתפסה ואחר כך נכשלה בתחנה (נגמר הנייר אחרי 20 השניות) → PAPER_OUT ובתור – לא "הודפס" בשקט
+ F=fake();beat(F);({D}=sender(F,{T:T2}));F.hooks.create=k=>{F.set(k,{st:'taken',tk:'u_st'});setTimeout(()=>F.set(k,{st:'err',code:'PAPER_OUT'}),350)};
+ r=await D.print({id:'K3-000014',receipt:RC});assert.strictEqual(r.code,'PAPER_OUT');assert.strictEqual(r.queued,true);
+ // עדיין 'taken' גם אחרי ההמתנה הארוכה → UNSURE (לא ok), בתור עם הודעה "בדקו שהקבלה יצאה"; הדפסה חוזרת אפשרית
+ F=fake();beat(F);({D}=sender(F,{T:T2}));F.hooks.create=k=>F.set(k,{st:'taken',tk:'u_st'});
+ let t1=Date.now();r=await D.print({id:'K3-000005',receipt:RC});
+ assert.strictEqual(r.ok,false);assert.strictEqual(r.code,'UNSURE');assert.strictEqual(r.queued,true);assert.ok(/לא התקבל אישור/.test(r.msg)&&/מכירה אחרונה/.test(r.msg),r.msg);
+ assert.ok(Date.now()-t1>=650,'חיכה עד הסוף');
+ assert.deepStrictEqual(D.queue().map(x=>[x.id,x.code]),[['K3-000005','UNSURE']]);assert.ok(/לא התקבל אישור/.test(D.queue()[0].msg));
+ assert.ok(!F.log.some(x=>x[0]==='PATCH'),'לא מנסים לבטל עבודה שנתפסה');
+ F.hooks.create=k=>F.set(k,{st:'done'});r=await D.reprint('K3-000005');assert.strictEqual(r.ok,true);assert.strictEqual(D.queue().length,0);
+ // המסמך נמחק באמצע ההמתנה בלי שראינו done → UNSURE
+ F=fake();beat(F);({D}=sender(F,{T:T2}));F.hooks.create=k=>{F.set(k,{st:'taken',tk:'u_st'});setTimeout(()=>{delete F.docs[k]},100)};
+ r=await D.print({id:'K3-000015',receipt:RC});assert.strictEqual(r.code,'UNSURE');assert.strictEqual(r.queued,true);
+ // ההמתנה לתחנה לא חוסמת: שתי קבלות במקביל – השנייה לא מחכה לראשונה
+ F=fake();beat(F);({D}=sender(F,{T:T2}));let nC=0;F.hooks.create=k=>{if(++nC===1)F.set(k,{st:'taken',tk:'u_st'});else F.set(k,{st:'done'})};
+ t1=Date.now();const pa=D.print({id:'par1',receipt:RC});await sleep(20);const rb=await D.print({id:'par2',receipt:RC});
+ assert.deepStrictEqual(rb,{ok:true,via:'remote'});assert.ok(Date.now()-t1<500,'השנייה לא חיכתה');await pa;
+ // POST נדחה בחוקים (403, למשל שעון המכשיר לא נכון) → OFFLINE עם הסבר
+ F=fake();beat(F);p0=F.fsx;F.fsx=async(p,o)=>{if(o&&o.method==='POST'&&p.startsWith('/posprnq')){const e=new Error('x');e.code=403;throw e}return p0(p,o)};
+ ({D}=sender(F));r=await D.print({id:'K3-000016',receipt:RC});assert.strictEqual(r.code,'OFFLINE');assert.ok(/השעה והתאריך/.test(r.msg));
 
  // --- 4. תקלה בתחנה: err PAPER_OUT → קוד מהתחנה, הודעה "בתחנת ההדפסה", בתור; expired → OFFLINE
  F=fake();beat(F);({D}=sender(F));F.hooks.create=k=>{F.set(k,{st:'taken',tk:'u_st'});F.set(k,{st:'err',code:'PAPER_OUT'})};
@@ -111,6 +130,7 @@ const beat=(F,ageMs,on)=>{const t=new Date(Date.now()-(ageMs||0)).toISOString();
   LpPosHw:{available:async()=>true,web:()=>true,printer:()=>({type:'win',width:576}),print:async rc=>{prints.push(rc);if(failNext){const e=new Error('x');e.code=failNext;failNext=null;throw e}return{printed:true,via:'win'}}}});
  Object.defineProperty(globalThis,'navigator',{value:{onLine:true},configurable:true,writable:true});
  let ser=0;globalThis.Devices={serial:fn=>{ser++;return fn()},msg:c=>'msg:'+c,_t:{codeOf:e=>e&&e.code||'ERROR'},station:async()=>null};
+ globalThis.LpRstT={retry:20};
  require(W+'pos-rstation.js');const R=globalThis.PosRst;assert.ok(R);
  assert.strictEqual(R.why(),'');assert.ok(/שולח קבלות לתחנה אחרת/.test(R.why({type:'remote'})));assert.ok(/בחרו קודם מדפסת/.test(R.why(null)));
  R.setCfg({on:true});assert.strictEqual(R.cfg().on,true);
@@ -118,7 +138,7 @@ const beat=(F,ageMs,on)=>{const t=new Date(Date.now()-(ageMs||0)).toISOString();
  assert.strictEqual(F.docs['/posprns/main'].fields.on.booleanValue,true,'דופק');assert.strictEqual(F.docs['/posprns/main'].fields.by.stringValue,'u_st');
  assert.ok(els.rstDot,'נקודת מצב');
  // שולח אמיתי (pos-devices) ↔ תחנה אמיתית
- ({D}=sender(F,{T:{wait:6000,poll:100}}));
+ ({D}=sender(F,{T:{wait:6000,long:9000,poll:100}}));
  r=await D.print({id:'K3-000010',receipt:RC});
  assert.deepStrictEqual(r,{ok:true,via:'remote'});assert.strictEqual(prints.length,1);assert.strictEqual(prints[0].drawer,false);assert.strictEqual(prints[0].width,undefined);
  assert.deepStrictEqual(prints[0].lines,RC.lines);assert.strictEqual(ser,1,'דרך התור של Devices');
@@ -129,6 +149,20 @@ const beat=(F,ageMs,on)=>{const t=new Date(Date.now()-(ageMs||0)).toISOString();
  F.docs['/posprnq/oldjob_00001']={name:'x/posprnq/oldjob_00001',fields:{st:{stringValue:'new'},rc:{stringValue:JSON.stringify(RC)},by:{stringValue:'u_cash'},at:{integerValue:'1'},w:{integerValue:'576'}},createTime:old,updateTime:old};
  const n0=prints.length;await sleep(3600);
  assert.strictEqual(F.st('/posprnq/oldjob_00001'),'err');assert.strictEqual(F.docs['/posprnq/oldjob_00001'].fields.code.stringValue,'expired');assert.strictEqual(prints.length,n0,'ישנה לא הודפסה');
+ // סימון done נכשל פעמיים (ניתוק) → ניסיון נוסף מצליח; השולח מקבל ok
+ let pf=2;const p1=F.fsx;F.fsx=async(p,o)=>{if(o&&o.method==='PATCH'&&/exists=true/.test(p)&&pf>0){pf--;throw Object.assign(new Error('אין חיבור'),{offline:true})}return p1(p,o)};globalThis.fsx=F.fsx;
+ ({D}=sender(F,{T:{wait:6000,long:9000,poll:100}}));
+ r=await D.print({id:'K3-000012',receipt:RC});assert.deepStrictEqual(r,{ok:true,via:'remote'});assert.strictEqual(pf,0);
+ // כל 3 הניסיונות נכשלו → נשמר ב-W.pf ונשלח בסבב הבא (לא נבלע)
+ pf=3;r=await D.print({id:'K3-000013',receipt:RC});assert.deepStrictEqual(r,{ok:true,via:'remote'});assert.strictEqual(R.W.pf.length,0);
+ globalThis.fsx=p1;
+ // ניקוי: new / taken תקועות מעל 15 דקות נמחקות; צעירות – לא; done ישנה מ-2 דקות – נמחקת
+ const ago=m=>new Date(Date.now()-m*60000).toISOString();
+ const mkd=(id,st,m,at)=>{F.docs['/posprnq/'+id]={name:'x/posprnq/'+id,fields:{st:{stringValue:st},rc:{stringValue:'{}'},by:{stringValue:'u_cash'},at:{integerValue:String(at==null?Date.now()-m*60000:at)},w:{integerValue:'576'}},createTime:ago(m),updateTime:ago(m)}};
+ mkd('stuck_tkn_01','taken',16);mkd('stuck_tkn_02','taken',5);mkd('done_old_001','done',3);mkd('done_new_001','done',0.5);
+ R.W.cl=0;await sleep(3600);
+ assert.strictEqual(F.docs['/posprnq/stuck_tkn_01'],undefined,'taken תקועה נמחקה');assert.ok(F.docs['/posprnq/stuck_tkn_02'],'taken צעירה נשארה');
+ assert.strictEqual(F.docs['/posprnq/done_old_001'],undefined);assert.ok(F.docs['/posprnq/done_new_001']);
  // כיבוי → דופק on:false
  R.setCfg({on:false});await sleep(50);assert.strictEqual(F.docs['/posprns/main'].fields.on.booleanValue,false);
  console.log('pos-rstation (remote print station): all tests passed');process.exit(0);

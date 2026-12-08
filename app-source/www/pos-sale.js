@@ -91,7 +91,7 @@ function push(p,qty){const{cfg,toast,fmt}=UI();
  if(view('stock')&&stk(p.stock)&&p.stock-qty-inCart(p.id)<0&&cfg('inv.zero')==='warn')toast('אין במלאי ('+(p.stock-inCart(p.id))+') – המכירה ממשיכה','warn');
  const i=p.gen?-1:S.cart.findIndex(l=>l.pid===p.id&&!l.mdisc);let key;
  if(i>=0){S.cart[i]=Object.assign({},S.cart[i],{qty:S.cart[i].qty+qty});key=S.cart[i].key}else{key='l'+(++seq);S.cart.push({key,pid:p.id,name:p.name,unit:p.unit,qty,stock:p.stock,barcode:p.barcode,min:p.min,gen:!!p.gen})}
- S.sel=key;S.chg=null;S.ask=null;if(cfg('bc.beep'))UI().Dev.beep('ok');
+ if(S.ask){S.ask=null;toast('הקבלה לא הודפסה – אפשר להדפיס אותה ב"מכירה אחרונה"')}S.sel=key;S.chg=null;if(cfg('bc.beep'))UI().Dev.beep('ok');
  const sec=cfg('uiUndoSec')||0;if(sec){S.undo={key,qty,name:p.name,until:Date.now()+sec*1000};clearTimeout(undoT);undoT=setTimeout(()=>{S.undo=null;cart()},sec*1000)}
  cart();cust();UI().say('נוסף '+p.name+'. סה"כ '+fmt(calc().gross));
  const el=R.querySelector('.pos-line[data-k="'+key+'"]');if(el)el.scrollIntoView({block:'nearest'})}
@@ -101,7 +101,7 @@ function undo(){const u=S.undo;if(!u||Date.now()>u.until)return;const i=S.cart.f
 
 /* ---------- עגלה ---------- */
 function cart(){const el=R&&R.querySelector('#posCart');if(!el)return;const{E,fmt}=UI();const t=calc(),st=view('stock'),disc=canDisc();
- el.innerHTML=`<div class="pos-cbar"><button class="pos-b g" data-pa="cust" aria-label="${S.cust?'לקוח: '+E(S.cust.name):'בחירת לקוח'}">${S.cust?'👤 '+E(S.cust.name):'לקוח'}</button><button class="pos-b g" data-pa="note" aria-label="הערה למכירה">${S.note?'הערה ✓':'הערה'}</button>${disc?`<button class="pos-b g" data-pa="disc" ${S.cart.length?'':'disabled'} aria-label="הנחה">הנחה</button>`:''}<button class="pos-b g" data-pa="park" ${S.cart.length?'':'disabled'} aria-label="השהיית העגלה">השהיה</button></div>
+ el.innerHTML=`<div class="pos-cbar"><button class="pos-b g" data-pa="cust" aria-label="${S.cust?'לקוח: '+E(S.cust.name):'בחירת לקוח'}">${S.cust?'👤 '+E(S.cust.name):'לקוח'}</button><button class="pos-b g" data-pa="note" aria-label="הערה למכירה">${S.note?'הערה ✓':'הערה'}</button>${disc?`<button class="pos-b g" data-pa="disc" ${S.cart.length?'':'disabled'} aria-label="הנחה">הנחה</button>`:''}<button class="pos-b g" data-pa="park" ${S.cart.length&&!S.busy?'':'disabled'} aria-label="השהיית העגלה">השהיה</button></div>
  <div class="pos-lines" id="posLines">${t.lines.length?t.lines.map(l=>`<div class="pos-line${l.key===S.sel?' sel':''}" data-k="${l.key}">
   <div class="n"><b>${E(l.name)}</b><small>${fmt(l.unit)}${l.gen?` <button class="pos-lnk" data-pa="price" data-k="${l.key}" aria-label="שינוי מחיר ${E(l.name)}">שינוי מחיר</button>`:''}${st&&stk(l.stock)?` · מלאי ${l.stock-inCart(l.pid)}`:''}${l.pdisc?` · <span class="pos-promo">מבצע −${fmt(l.pdisc)}</span>`:''}${l.mdisc?` · <span class="pos-promo">הנחה −${fmt(l.mdisc.amt)}</span>`:''}</small></div>
   <div class="q"><button class="pos-ib" data-pa="qty" data-k="${l.key}" data-d="-1" aria-label="הפחתת כמות ${E(l.name)}">−</button><input class="pos-qn" inputmode="numeric" data-pq="${l.key}" value="${l.qty}" aria-label="כמות ${E(l.name)}"><button class="pos-ib" data-pa="qty" data-k="${l.key}" data-d="1" aria-label="הוספת כמות ${E(l.name)}">+</button></div>
@@ -111,12 +111,13 @@ function cart(){const el=R&&R.querySelector('#posCart');if(!el)return;const{E,fm
  <div class="pos-sum">${t.disc?`<div class="pos-kv"><span>לפני הנחות</span><b>${fmt(t.sub)}</b></div><div class="pos-kv"><span>הנחות${S.manDisc?` <button class="pos-lnk" data-pa="undisc" aria-label="ביטול הנחת החשבון">ביטול הנחת חשבון</button>`:''}</span><b>−${fmt(t.disc)}</b></div>`:''}
   <div class="pos-tot"><span>לתשלום <small>${t.items} פריטים · מתוכו מע"מ ${fmt(t.vat)}${S.note?' · יש הערה':''}</small></span><b id="posTotal">${fmt(t.gross)}</b></div>
   ${S.pend?`<p class="pos-err" role="alert">התשלום (${fmt(S.pend.t.gross)}) נגבה, אבל המכירה עוד לא נשמרה – לחצו "שמירה חוזרת"</p>`:''}
-  <div class="pos-row2"><button class="pos-b g" data-pa="clear" ${S.cart.length||S.pend?'':'disabled'} aria-label="ביטול כל העגלה">בטל עגלה</button>${S.pend?`<button class="pos-b big" id="posPay" data-pa="pay" aria-label="שמירה חוזרת של המכירה ששולמה ${fmt(S.pend.t.gross)}">שמירה חוזרת ${fmt(S.pend.t.gross)}</button>`:`<button class="pos-b big" id="posPay" data-pa="pay" ${t.gross>0?'':'disabled'} aria-label="תשלום ${fmt(t.gross)}">תשלום ${fmt(t.gross)}</button>`}</div></div>`;
+  <div class="pos-row2"><button class="pos-b g" data-pa="clear" ${(S.cart.length||S.pend)&&!S.busy?'':'disabled'} aria-label="ביטול כל העגלה">בטל עגלה</button>${S.pend?`<button class="pos-b big" id="posPay" data-pa="pay" ${S.busy?'disabled':''} aria-label="שמירה חוזרת של המכירה ששולמה ${fmt(S.pend.t.gross)}">שמירה חוזרת ${fmt(S.pend.t.gross)}</button>`:`<button class="pos-b big" id="posPay" data-pa="pay" ${t.gross>0?'':'disabled'} aria-label="תשלום ${fmt(t.gross)}">תשלום ${fmt(t.gross)}</button>`}</div></div>`;
  cartSave()}
 function cust(){try{if(!root.PosCustomer)return;const t=calc();root.PosCustomer.update(S.chg!=null&&!S.cart.length?{scr:'done',total:S.last?S.last.gross:0,change:S.chg}:{scr:S.cart.length?'sale':'idle',lines:t.lines.map(l=>({name:l.name,qty:l.qty,price:l.unit,tot:l.tot})),total:t.gross,items:t.items})}catch(e){}}
 async function delLine(key){const l=S.cart.find(x=>x.key===key);if(!l)return;if(UI().cfg('uiConfirmDel')&&!(await UI().confirmBox('למחוק את '+l.name+' מהעגלה?','מחיקה',{bad:1})))return;
  S.cart=S.cart.filter(x=>x.key!==key);D().log('lineDel',{pid:l.pid,qty:l.qty,unit:l.unit});cart();cust()}
-async function clearCart(){
+const BUSY_MSG='המכירה נשמרת – רגע…';
+async function clearCart(){if(S.busy){UI().toast(BUSY_MSG,'bad');return}
  if(S.pend){const p=S.pend;if(!(await UI().confirmBox('המכירה שולמה ועוד לא נשמרה. לבטל אותה בכל זאת? אם מבטלים – יש להחזיר ללקוח את התשלום שנגבה ('+UI().fmt(p.t.gross)+').','בטל מכירה',{bad:1}))||S.pend!==p)return;
   D().log('pendDrop',{reqId:p.reqId,gross:p.t.gross});S.pend=null;S.cart=[];S.cust=null;S.note='';S.manDisc=null;S.undo=null;cartDrop();cart();cust();UI().say('המכירה בוטלה');return}
  if(!S.cart.length)return;if(UI().cfg('confirmClearCart')&&!(await UI().confirmBox('לבטל את כל העגלה?','בטל עגלה',{bad:1})))return;
@@ -156,12 +157,12 @@ async function pickCust(){const c=await root.PosCust.pick({cur:S.cust});if(c===n
 async function note(){const{modal,E}=UI();const v=await modal(`<div class="pos-sh"><h2>הערה למכירה</h2></div><label class="pos-f"><span>מודפסת בקבלה</span><input id="nTxt" data-autof maxlength="120" value="${E(S.note)}" aria-label="הערה"></label><div class="pos-row2"><button class="pos-b g" data-v="no">ביטול</button><button class="pos-b" data-v="ok" data-def>שמירה</button></div>`,{label:'הערה',read:(w,v)=>v==='ok'?w.querySelector('#nTxt').value.trim():null});
  if(v!=null){S.note=v;cart()}}
 const PEND_MSG='יש מכירה ששולמה ועוד לא נשמרה – לחצו "שמירה חוזרת" או בטלו אותה';
-async function park(){const{modal}=UI();if(!S.cart.length)return;if(S.pend){UI().toast(PEND_MSG,'bad');return}const v=await modal(`<div class="pos-sh"><h2>השהיית עגלה</h2></div><label class="pos-f"><span>שם (לא חובה)</span><input id="kName" data-autof maxlength="30" aria-label="שם לעגלה המושהית"></label><div class="pos-row2"><button class="pos-b g" data-v="no">ביטול</button><button class="pos-b" data-v="ok" data-def>השהיה</button></div>`,{label:'השהיה',read:(w,v)=>v==='ok'?w.querySelector('#kName').value.trim():null});
+async function park(){const{modal}=UI();if(!S.cart.length)return;if(S.busy){UI().toast(BUSY_MSG,'bad');return}if(S.pend){UI().toast(PEND_MSG,'bad');return}const v=await modal(`<div class="pos-sh"><h2>השהיית עגלה</h2></div><label class="pos-f"><span>שם (לא חובה)</span><input id="kName" data-autof maxlength="30" aria-label="שם לעגלה המושהית"></label><div class="pos-row2"><button class="pos-b g" data-v="no">ביטול</button><button class="pos-b" data-v="ok" data-def>השהיה</button></div>`,{label:'השהיה',read:(w,v)=>v==='ok'?w.querySelector('#kName').value.trim():null});
  if(v==null)return;const s=S.sess||{};await D().park({name:v,lines:S.cart,cust:S.cust,note:S.note,manDisc:S.manDisc,gross:calc().gross,dev:s.dev,shift:(s.shift||{}).id,cashier:(s.cashier||{}).id});
  S.cart=[];S.cust=null;S.note='';S.manDisc=null;S.undo=null;cart();cust();refresh();UI().toast('העגלה הושהתה')}
 async function parks(){const{modal,E,fmt,hm}=UI();const L=await D().parked();
  const v=await modal(`<div class="pos-sh"><h2>עגלות מושהות</h2></div><div class="pos-rl">${L.length?L.map(k=>`<button class="pos-kv pos-pick" data-v="${E(k.id)}" aria-label="${E(k.name||'ללא שם')} ${fmt(k.gross)}"><span>${E(k.name||'ללא שם')} <small>${hm(k.at)} · ${k.lines.length} שורות${k.st==='flag'?' · <b class="pos-flag">לטיפול</b>':''}</small></span><b>${fmt(k.gross)}</b></button>`).join(''):'<div class="pos-empty">אין עגלות מושהות</div>'}</div><button class="pos-b g w" data-v="no">סגירה</button>`,{label:'עגלות מושהות'});
- if(!v||v==='no')return;if(S.pend){UI().toast(PEND_MSG,'bad');return}if(S.cart.length){UI().toast('יש עגלה פתוחה – השהו או סיימו אותה קודם','bad');return}const k=await D().unpark(v);if(!k)return;
+ if(!v||v==='no')return;if(S.busy){UI().toast(BUSY_MSG,'bad');return}if(S.pend){UI().toast(PEND_MSG,'bad');return}if(S.cart.length){UI().toast('יש עגלה פתוחה – השהו או סיימו אותה קודם','bad');return}const k=await D().unpark(v);if(!k)return;
  S.cart=k.lines.map(l=>Object.assign({},l,{key:'l'+(++seq)}));S.cust=k.cust||null;S.note=k.note||'';S.manDisc=k.manDisc||null;S.chg=null;cart();cust();refresh()}
 
 /* ---------- תשלום וסיום ---------- */
@@ -208,23 +209,25 @@ async function pay(){if(S.busy)return;if(S.pend)return retry();const t0=calc();i
   cartSave(true);
   const r=await root.PosPay.open({gross:t.gross,cust:S.cust,role:role()});if(!r)return;
   await finish({reqId:UI().reqId(),t,r,cust:S.cust,note:S.note||'',manDisc:S.manDisc});
- }finally{S.busy=0}}
+ }finally{S.busy=0;cart()}}
 /* שמירה חוזרת של מכירה ששולמה ולא נשמרה: אותו reqId ואותם תשלומים – התור במכשיר והשרת (posreq) מזהים אותו, ולכן אין מכירה כפולה */
 const sigOf=t=>JSON.stringify([t.gross,(t.lines||[]).map(l=>[l.pid,l.qty,l.unit,l.tot])]);
 async function retry(){const p=S.pend;S.busy=1;
  try{if(sigOf(calc())!==sigOf(p.t)&&!(await UI().confirmBox('העגלה השתנתה אחרי שהתשלום נגבה. לשמור את המכירה כפי ששולמה ('+UI().fmt(p.t.gross)+')?','שמירת המכירה ששולמה')))return;
-  if(S.pend!==p)return;await finish(p)}finally{S.busy=0}}
+  if(S.pend!==p)return;await finish(p)}finally{S.busy=0;cart()}}
 /* p: {reqId, t (העגלה המחושבת ששולמה), r (תוצאת חלון התשלום), cust, note, manDisc} */
 async function finish(p){const{cfg,toast,fmt}=UI();const t=p.t,r=p.r,s=S.sess||{};
- S.pend=p;cartSave(true);/* התשלום נגבה: עד שהמכירה נשמרה – נשמר גם במכשיר (גם אם האפליקציה נסגרת עכשיו) */
+ S.busy=1;S.pend=p;cart();/* הכפתורים "בטל עגלה" / "השהיה" מושבתים עד שהשמירה מסתיימת */cartSave(true);/* התשלום נגבה: עד שהמכירה נשמרה – נשמר גם במכשיר (גם אם האפליקציה נסגרת עכשיו) */
  const sale={reqId:p.reqId,dev:s.dev,shift:(s.shift||{}).id,cashier:(s.cashier||{}).id,cust:p.cust?p.cust.id:null,note:p.note||'',
   lines:t.lines.map(l=>{const o={pid:l.pid,name:l.name,unit:l.unit,qty:l.qty,disc:l.disc,tot:l.tot,sd:l.sd,fin:l.fin};if(l.pdisc){o.pdisc=l.pdisc;o.promo=l.promo}if(l.mdisc)o.mdisc=l.mdisc;if(l.stock!=null)o.stk=l.stock;if(l.gen)o.gen=true;return o}),
   sub:t.sub,sdisc:t.sdisc||0,gross:t.gross,net:t.net,vat:t.vat,pays:r.pays,chg:r.chg,debt:r.debt};if(p.manDisc)sale.manDisc=p.manDisc;
- let res;try{res=await D().saveSale(sale)}catch(e){cart();toast('המכירה לא נשמרה: '+(e&&e.message||'שגיאה')+'. התשלום שנגבה נשמר – לחצו "שמירה חוזרת"','bad');return}
+ let res;try{res=await D().saveSale(sale)}catch(e){S.busy=0;cart();toast('המכירה לא נשמרה: '+(e&&e.message||'שגיאה')+'. התשלום שנגבה נשמר – לחצו "שמירה חוזרת"','bad');return}
  const bc=p.cust,doc=Object.assign({},sale,res,{cashierNo:(s.cashier||{}).no,custObj:bc,fmt:bc&&bc.biz?cfg('rcptBizFmt'):'r'+(cfg('rcptWidth')||80)});
  S.last=doc;S.pend=null;if(r.pays.some(x=>x.m==='cash'))UI().Dev.openDrawer('cash');
  /* הקופאי משוחרר מיד (העגלה מתרוקנת, אפשר לסרוק את המכירה הבאה). הקבלה – ברקע, אחרי שמספר המסמך הרשמי הגיע (עם רשת עד 6 שניות; בלי רשת – "ממתין למסמך", כמו קודם) */
  const mode=cfg('rcptPrint'),ready=docsFor(doc);
+ /* לקוח עסקי (PosBizDoc): כמו קודם – מחכים למספר המסמך (עד 6 שניות) לפני שמשחררים, כדי שחלון "איך לתת את המסמך" יופיע מיד */
+ if(bc&&bc.biz&&root.PosBizDoc)await ready;
  S.cart=[];S.cust=null;S.note='';S.manDisc=null;S.undo=null;S.chg=r.chg||0;S.ask=mode==='ask'?{doc,bc,ready}:null;S.busy=0;cartDrop();cart();cust();refresh();focusQ();
  UI().say('המכירה נשמרה. '+(r.chg?'עודף '+fmt(r.chg):''));
  if(mode==='always')ready.then(()=>rcptOut(doc,bc))}
@@ -232,7 +235,7 @@ async function finish(p){const{cfg,toast,fmt}=UI();const t=p.t,r=p.r,s=S.sess||{
 function docsFor(doc){let W=null;try{W=D()&&D().waitDocs}catch(e){}if(typeof W!=='function'||!doc.docPend)return Promise.resolve();
  return Promise.resolve().then(()=>W(doc,6000)).then(x=>{if(Array.isArray(x)&&x.length){doc.docs=x;doc.docPend=false}}).catch(()=>{})}
 /* קופה גל 3: לקוח עסקי – לפי הכרטיס (PosBizDoc: A4 / שליחה / חלון בחירה). לקוח פרטי – קבלה בקופה כמו היום */
-function rcptOut(doc,bc){const BD=root.PosBizDoc;try{if(!BD||BD.thermalNow(bc,doc))UI().Dev.print({kind:'sale',doc})}catch(e){}try{if(BD)BD.after(doc,bc)}catch(e){}}
+function rcptOut(doc,bc){const BD=root.PosBizDoc;doc.printed=true;try{if(!BD||BD.thermalNow(bc,doc))UI().Dev.print({kind:'sale',doc})}catch(e){}try{if(BD)BD.after(doc,bc)}catch(e){}}
 /* הדפסת קבלה 'ask': שאלה קטנה מתחת לעודף – לא חוסמת את המכירה הבאה (נעלמת כשמוסיפים פריט) */
 function rcptAsk(yes){const a=S.ask;S.ask=null;cart();if(yes&&a)a.ready.then(()=>rcptOut(a.doc,a.bc))}
 /* ---------- עגלה פתוחה שנשמרת במכשיר (PosData.cart → PosOffline.cart): נשמרת בכל שינוי, ומוצעת שוב בכניסה לקופה
@@ -248,10 +251,15 @@ async function cartRestore(){const c=CS();if(!c||S.cart.length||S.pend){S.rst=fa
  const okL=l=>l&&typeof l==='object'&&typeof l.qty==='number'&&l.qty>0&&Number.isInteger(l.unit);
  L=(L||[]).filter(okL);const pd=x&&x.pend,pend=pd&&typeof pd.reqId==='string'&&pd.t&&Array.isArray(pd.t.lines)&&pd.r&&Array.isArray(pd.r.pays)?pd:null;
  if(!L.length&&!pend){S.rst=false;c.clear();return}
+ /* מכירה ששולמה – אולי נשמרה רגע לפני שהאפליקציה נסגרה: אם היא כבר ברשימת המכירות במכשיר (אותו reqId) – לא שואלים */
+ if(pend){let sv=null;try{sv=((await D().getSales())||[]).find(z=>z&&z.reqId===pend.reqId)}catch(e){}
+  if(sv){S.rst=false;c.clear();D().log('cartRestore',{pend:true,saved:sv.no});UI().toast('המכירה האחרונה כבר נשמרה ('+(sv.id||sv.no)+')');return}}
  const ok=await UI().confirmBox('נמצאה מכירה שלא הסתיימה – להמשיך?'+(pend?' התשלום ('+UI().fmt(pend.t.gross)+') כבר נגבה ועוד לא נשמר. אם לא ממשיכים – יש להחזיר אותו ללקוח.':''),'המשך המכירה');
+ /* מכירה ששולמה: "ביטול" / חזרה / Esc לא מוחקים. מחיקה רק באישור שני ומפורש; אחרת היא נטענת למסך ("שמירה חוזרת" או "בטל עגלה") ונשארת שמורה */
+ let drop=!ok;if(!ok&&pend&&S.open)drop=await UI().confirmBox('למחוק את המכירה ששולמה ('+UI().fmt(pend.t.gross)+')? המכירה לא תירשם, ויש להחזיר ללקוח את התשלום ידנית.','בטל מכירה – הכסף הוחזר',{bad:1});
  S.rst=false;if(!S.open)return;
  if(S.cart.length||S.pend){cartSave(true);return}
- if(!ok){D().log(pend?'pendDrop':'cartClear',pend?{reqId:pend.reqId,gross:pend.t.gross,why:'restore'}:{n:L.length,why:'restore'});c.clear();return}
+ if(drop){D().log(pend?'pendDrop':'cartClear',pend?{reqId:pend.reqId,gross:pend.t.gross,why:'restore'}:{n:L.length,why:'restore'});c.clear();return}
  S.cart=L.map(l=>Object.assign({},l,{key:'l'+(++seq)}));S.sel='';S.cust=x&&x.cust||null;S.note=x&&typeof x.note==='string'?x.note:'';S.manDisc=x&&x.manDisc||null;S.pend=pend;S.chg=null;S.ask=null;
  D().log('cartRestore',{n:S.cart.length,pend:!!pend});cart();cust();UI().toast(pend?'המכירה שוחזרה – לחצו "שמירה חוזרת"':'המכירה שוחזרה')}
 /* מכירה אחרונה (ס17): עותק, קבלת מתנה, שליחה */
@@ -264,7 +272,8 @@ function rcptHtml(d,gift){const{E,fmt,hm,dmy,M_NAME}=UI();return`<div class="pos
  ${d.pays.map(p=>`<div class="pos-kv"><span>${E(M_NAME[p.m])}</span><b>${fmt(p.amt)}</b></div>`).join('')}${d.debt?`<div class="pos-kv"><span>הקפה</span><b>${fmt(d.debt)}</b></div>`:''}${d.chg?`<div class="pos-kv"><span>עודף</span><b>${fmt(d.chg)}</b></div>`:''}`}
  ${d.note?`<p class="pos-note">${E(d.note)}</p>`:''}<p class="pos-note">${UI().cfg('rcptQr')?'[QR להורדת הקבלה] ':''}${UI().cfg('rcptBarcode')?'[ברקוד מסמך '+E(((UI().cfg('bc.prefixes')||{}).rcpt||'')+d.no)+']':''}</p></div>`}
 async function last(){const{modal}=UI();const d=S.last;if(!d)return;
- const v=await modal(`<div class="pos-sh"><h2>מכירה אחרונה</h2></div>${rcptHtml(d,false)}<div class="pos-grid2"><button class="pos-b g" data-v="copy">הדפסת עותק</button>${UI().cfg('giftRcpt')?'<button class="pos-b g" data-v="gift">קבלת מתנה</button>':''}<button class="pos-b g" data-v="send">שליחה ללקוח</button>${root.PosBizDoc&&d.custObj&&d.custObj.biz?'<button class="pos-b g" data-v="a4">הדפסת A4</button>':''}<button class="pos-b" data-v="no" data-def>סגירה</button></div>`,{label:'מכירה אחרונה',cls:'wide'});
+ const v=await modal(`<div class="pos-sh"><h2>מכירה אחרונה</h2></div>${rcptHtml(d,false)}<div class="pos-grid2">${d.printed?'':'<button class="pos-b g" data-v="orig">הדפסת קבלה</button>'}<button class="pos-b g" data-v="copy">הדפסת עותק</button>${UI().cfg('giftRcpt')?'<button class="pos-b g" data-v="gift">קבלת מתנה</button>':''}<button class="pos-b g" data-v="send">שליחה ללקוח</button>${root.PosBizDoc&&d.custObj&&d.custObj.biz?'<button class="pos-b g" data-v="a4">הדפסת A4</button>':''}<button class="pos-b" data-v="no" data-def>סגירה</button></div>`,{label:'מכירה אחרונה',cls:'wide'});
+ if(v==='orig'){if(S.ask&&S.ask.doc===d){S.ask=null;cart()}await docsFor(d);if(!d.printed){rcptOut(d,d.custObj);UI().toast('נשלח להדפסה')}}/* קבלה שלא הודפסה ('ask' / 'never') */
  if(v==='copy'){UI().Dev.print({kind:'sale',doc:d,copy:true});D().log('reprint',{no:d.no});UI().toast('נשלח להדפסה')}
  if(v==='gift'){UI().Dev.print({kind:'gift',doc:d});D().log('giftRcpt',{no:d.no});await modal(`<div class="pos-sh"><h2>קבלת מתנה</h2></div>${rcptHtml(d,true)}<button class="pos-b w" data-v="no" data-def>סגירה</button>`,{label:'קבלת מתנה'})}
  if(v==='a4'&&root.PosBizDoc)await root.PosBizDoc.a4Again(d);
