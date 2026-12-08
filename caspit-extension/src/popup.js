@@ -44,12 +44,15 @@ $('disc').addEventListener('click', async () => {
 $('ppush').addEventListener('click', async () => {
   $('ppush').disabled = true;
   const q = await send({ t: 'promoPeek' });
+  if (q && q.code === 'promo-halted') { msg(self.CxPlan.msgOf('promo-halted'), 'bad'); $('ppush').disabled = false; return; } // סבב בדיקה 1: עצירה אחרי אזעקה
   if (!q || !q.ok) { msg('לא הצלחנו לבדוק מול האפליקציה: ' + self.CxPlan.msgOf(q && q.code), 'bad'); $('ppush').disabled = false; return; }
   const extra = (q.man ? '\n' + q.man + ' מבצעים דורשים טיפול ידני (לא יועברו).' : '') + (q.manL && q.manL.length ? '\n' + q.manL.join('\n') : '') + (q.ed ? '\n' + q.ed + ' מבצעים שכבר הועברו ושונו אחר כך – לא יועברו (לעדכן ידנית בכספית).' : '')
     + (q.busy ? '\n' + q.busy + ' מבצעים באמצע העברה בריצה אחרת – לא ייגעו בהם.' : '');
   const cl = q.cl && q.cl.length ? '\n\nבדיקה בלבד (העברה קודמת נעצרה באמצע – התוסף יחפש בשם בכספית ולא ייצור):\n' + q.cl.join('\n') : '';
   if (!q.n && !cl) { msg('אין מבצעים חדשים להעברה לכספית.' + extra.replace(/\n/g, ' '), 'ok'); $('ppush').disabled = false; return; }
-  const ok = confirm('להעביר לכספית ' + q.n + ' מבצעים חדשים' + (q.more ? ' (ועוד ' + q.more + ' בריצות הבאות – עד ' + q.max + ' בכל ריצה)' : '') + '?\n\n' + q.names.join('\n') + cl + '\n' + extra
+  // 0.1.32: בלי מגבלת מספר (מה שלא נכנס בתקציב הזמן – בריצה האוטומטית הבאה); עד 15 שמות בחלון
+  const pa = q.pauto, au = !pa ? '' : pa.on ? '\n\nהעברה אוטומטית: פועלת (כל 30 דקות).' : pa.off ? '\n\nהעברה אוטומטית: נעצרה באזעקה – מפעילים מחדש באפליקציה (כרטיס "רובוט").' : '\n\nהעברה אוטומטית: כבויה באפליקציה.';
+  const ok = confirm('להעביר לכספית ' + q.n + ' מבצעים חדשים?\n\n' + q.names.join('\n') + (q.n > q.names.length ? '\nועוד ' + (q.n - q.names.length) + '…' : '') + cl + '\n' + extra + au
     + '\n\nהתוסף ימלא בכספית את טופס "הוסף מבצע" וילחץ "שמור מבצע" לבד. לא לגעת בלשונית של כספית עד הסוף.');
   if (!ok) { $('ppush').disabled = false; return; }
   const r = await send({ t: 'promoPush', ids: q.ids }); // בדיוק מה שהוצג ואושר – שום מבצע אחר
@@ -59,14 +62,17 @@ $('ppush').addEventListener('click', async () => {
 // מצב ההעברה האחרונה (promoSt)
 function promoTxt(s) {
   const p = s.promo;
-  if (!p || !p.st) return 'עוד לא רץ';
+  const hl = s.promoHalt ? ' · ⚠ העברה אוטומטית עצורה (אזעקה) עד הפעלה מחדש באפליקציה' : ''; // 0.1.32
+  if (!p || !p.st) return 'עוד לא רץ' + hl;
   const at = new Date(p.end || p.at).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const n = p.n || {}, man = (p.man || []).length + (n.exists || 0) + (n.unsure || 0) + (n.item || 0) + (n.claimed || 0);
-  const tail = (n.ok ? ' · הועברו ' + n.ok : '') + (n.rec ? ' · אומתו ' + n.rec : '') + (man ? ' · לטיפול ידני ' + man : '') + (n.form ? ' · לא נשמרו (אי-התאמה) ' + n.form : '');
-  if (p.st === 'run') return 'רץ עכשיו (' + (p.recs || []).length + ' עד כה)' + tail;
-  if (p.st === 'none') return 'אין מבצעים חדשים · ' + at + (man ? ' · לטיפול ידני ' + man : '');
-  if (p.st === 'ok') return 'הסתיים · ' + at + tail;
-  return (p.st === 'alarm' ? 'אזעקה – נעצר: ' : 'נכשל: ') + self.CxPlan.msgOf(p.code) + ' · ' + at + tail;
+  const pre = p.auto ? 'אוטומטי · ' : '';
+  const tail = (p.left ? ' · נשארו לריצה הבאה ' + p.left : '') + (n.ok ? ' · הועברו ' + n.ok : '') + (n.rec ? ' · אומתו ' + n.rec : '') + (man ? ' · לטיפול ידני ' + man : '') + (n.form ? ' · לא נשמרו (אי-התאמה) ' + n.form : '');
+  if (p.st === 'run') return pre + 'רץ עכשיו (' + (p.recs || []).length + ' עד כה)' + tail + hl;
+  if (p.st === 'off') return 'העברה אוטומטית כבויה (באפליקציה) · ' + at + hl;
+  if (p.st === 'none') return pre + 'אין מבצעים חדשים · ' + at + (man ? ' · לטיפול ידני ' + man : '') + hl;
+  if (p.st === 'ok') return pre + 'הסתיים · ' + at + tail + hl;
+  return pre + (p.st === 'alarm' ? 'אזעקה – נעצר: ' : 'נכשל: ') + self.CxPlan.msgOf(p.code) + ' · ' + at + tail + hl;
 }
 $('dl').addEventListener('click', downloadDisc);
 $('send').addEventListener('click', async () => {
