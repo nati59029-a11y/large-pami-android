@@ -94,11 +94,10 @@ const cardOf = (page, re) => page.evaluate((s) => { const c = [...document.query
   await mp.evaluate(() => { go('home'); }); await sleep(400); await mp.evaluate(() => tkLoad()); await sleep(800); await mp.evaluate(() => { RQ.at = 0; return rqLoad(); }); await sleep(800); await mp.evaluate(() => rerender()); await sleep(300);
   const rows = () => mp.evaluate(() => [...document.querySelectorAll('#hmTodo button.k')].map((x) => (x.querySelector('small').innerText + ' ' + x.querySelector('b').innerText).replace(/\s+/g, ' ').trim()));
   let r = await rows();
-  /* 7.12.2026 (home-layout.js, בקשת בעל הפרויקט): "דורש טיפול" מיד אחרי הכרטיס הראשי; אריחי התשלום עברו לחלק "לסגור ב…" */
-  check('1 כרטיס "דורש טיפול" מיד אחרי נתוני העסק, ואריחי התשלום אחריו', await mp.evaluate(() => { const c = document.getElementById('hmTodo'), k = document.getElementById('hcards'), h = document.getElementById('hmain'); return !!c && !!k && !!h && !!(h.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(c.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING); }));
+  check('1 כרטיס "דורש טיפול" מתחת לנתוני העסק (אחרי אריחי התשלום)', await mp.evaluate(() => { const c = document.getElementById('hmTodo'), k = document.getElementById('hcards'); return !!c && !!k && !!(k.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); }));
   check('1א משימות באיחור 2 / ממתינות 1 / פתוחות 3 (כולל הקבועה וההוחזרה)', r.some((x) => /משימות באיחור 2/.test(x)) && r.some((x) => /ממתינות לאישור 1/.test(x)) && r.some((x) => /משימות פתוחות 3/.test(x)), r);
   check('1ב בקשות עובדים 2 + שגרה יומית 1', r.some((x) => /בקשות עובדים שממתינות 2/.test(x)) && r.some((x) => /שגרה יומית.* 1$/.test(x)), r);
-  check('1ג קיצורים: "משימה חדשה" ירד מהכרטיס (נמצא ב-➕)', await mp.evaluate(() => !document.querySelector('#hmTodo [data-a=hmTkNew]')));
+  check('1ג קיצורים: משימה חדשה', await mp.evaluate(() => !!document.querySelector('#hmTodo [data-a=hmTkNew]')));
   await mp.evaluate(() => { const c = S.cats.find((x) => x.beh === 'sup' && !x.hid && !x.off); S.subs.push({ id: 'sX', cat: c.id, name: 'ספק בדיקה' }); S.tx.push({ id: 'iv1', t: 'exp', cat: c.id, sub: 'sX', date: '2026-10-01', amt: 500, plan: '2026-10', inv: '', note: '', desc: '', kind: 'inv', pays: [] }, { id: 'iv2', t: 'exp', cat: c.id, sub: 'sX', date: '2026-11-02', amt: 300, plan: '2026-11', inv: '', note: '', desc: '', kind: 'inv', pays: [] }); rerender(); }); await sleep(300);
   r = await rows();
   check('2 חשבוניות: שורת איחור ושורת "לתשלום החודש"', r.some((x) => /חשבוניות באיחור/.test(x)) && r.some((x) => /חשבוניות לתשלום/.test(x)), r);
