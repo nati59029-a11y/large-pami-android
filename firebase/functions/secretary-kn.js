@@ -118,7 +118,9 @@ async function secAdminKn(request) {
       if (all.some((x) => KN.nameIn(input.text, x))) { await audit('edit:gk:' + input.id + ':rejected=name'); throw knErr({ code: 'rejected', why: 'name' }); }
       o.names = all[0] || [];
     } else {
-      // פריט לקוחות (aud:'cust'): הנוסח "ש: … ת: …" נשמר, ושמות העסק / העובדים / הלקוחות / הספקים חסומים (המסנן המחמיר – KN.applyOp, scope 'cust')
+      // פריט לקוחות (aud:'cust'): הנוסח "ש: … ת: …" נשמר, ושמות העסק / העובדים / הלקוחות / הספקים חסומים (המסנן המחמיר – KN.applyOp, scope 'cust').
+      // החלטה מכוונת של בעל העסק (8.12.2026): כאן **אין** בדיקת פרטיות עם AI (כמו בשמירה של נציג – knPriv ב-edb-mail.js) – מנהל-על נחשב אמין.
+      //   רק הביטויים הקבועים. לא להוסיף בדיקת AI בלי החלטה חדשה
       const s = await KN.refOf(db, 'kn').get();
       const it = KN.itemsOf(s.exists ? s.data() : null, 'kn').find((i) => i.id === input.id);
       if (it && it.aud === 'cust') {

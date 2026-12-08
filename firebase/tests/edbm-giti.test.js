@@ -381,7 +381,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
   // 8.12.2026, שלב ד' חלק ב': למידה מתשובות הנציג (D9) ומענה מתוך הידע (D10)
   const knAi = (id) => async (o) => { AIQ.push(o); return { text: JSON.stringify({ id }), usage: { in: 50, out: 5 } }; };
   const knA = () => get(`b/${A}/sec_kn/main`);
-  it('D9: "לשמור לפעם הבאה" – נשמר פעם אחת כפריט aud:cust; טלפון / קישור / שם / סכום / מספר / ציווי – נדחה ושום דבר לא נשלח; גיטי כבויה – לא נשמר', async () => {
+  it('D9: "לשמור לפעם הבאה" – נשמר פעם אחת כפריט aud:cust; טלפון / קישור / שם / סכום / מספר / ציווי – נדחה ושום דבר לא נשלח; גיטי כבויה – נשמר בכל זאת (החלטת בעל העסק)', async () => {
     await cfg();
     const o = await mail('בבקשה להדפיס');
     const n0 = sent().length;
@@ -417,7 +417,10 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'edbmKnSave' && l.note === 'saved'));
     await cfg({ on: false });
     r = await pv({ op: 'rep', mid: m.id, text: 'גיטי כבויה', kn: { q: 'יש חניה?', a: 'יש חניה ברחוב.' } });
-    assert.equal(r.r.kn, 'off'); assert.equal((await knA()).items.length, 1);
+    assert.equal(r.r.kn, 'saved', 'החלטת בעל העסק: שומרים גם כשגיטי כבויה בעסק'); assert.equal((await knA()).items.length, 2);
+    // ... אבל בדיקת הפרטיות עדיין חלה
+    r = await pv({ op: 'rep', mid: m.id, text: 'x', kn: { q: 'יש חניה?', a: 'יש חניה ליד הבית של יעל.' } }, E1, { ai: async () => ({ text: '{"ok":false,"why":"name"}', usage: {} }) });
+    assert.equal(r.r.kn, 'priv-name'); assert.equal((await knA()).items.length, 2);
   });
   it('D9, שכבה שנייה: בדיקת פרטיות עם AI – מה שהביטויים לא תופסים לא נשמר; שגיאה / פלט לא סגור / תקרה – לא נשמר; המייל נשלח בכל מקרה', async () => {
     await cfg();

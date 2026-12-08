@@ -5,13 +5,15 @@
 //  3. "הגדרות גיטי" – נטען מהשרת (op cfg), שינוי שעת הסגירה ביום שישי נשמר; שעות לא תקינות – לא נשלח.
 //  2א. (8.12.2026, שלב ד' חלק ב') "לשמור לפעם הבאה" – מסומן כברירת מחדל; לפני השליחה חלון עם השאלה (מתוך "לטיפול") והתשובה לעריכה → op rep עם kn:{q,a};
 //      דחייה של השרת (kn-*) – החלון נשאר; בלי הסימון – נשלח בלי kn.
+//  5. (8.12.2026, החלטת בעל העסק) "מה גיטי למדה" – קטע מתקפל בהגדרות גיטי, רק למנהל-על: רשימת פריטי הלקוחות (secAdminKn list aud:'cust'), עריכה,
+//     כיבוי / הדלקה ומחיקה (באישור). מנהל העסק – בלי הקטע. 360px, מימין לשמאל.
 //  4. עובד עם edb רואה את החלון בלי "החזר לגיטי" ובלי "הגדרות גיטי"; עובד בלי edb – לא רואה כלום. רוחב 360px בלי גלילה לצד, מימין לשמאל.
 // שימוש: NODE_PATH=/opt/node-tools/node_modules node ui-edbm-todo.js <www-dir> [<screens-dir>]
 const H = require('./harness');
 const www = process.argv[2], shots = process.argv[3] || '';
 let fail = 0; const check = (n, ok, info) => { if (!ok) fail++; console.log((ok ? 'עבר  ' : 'נכשל ') + n + (info !== undefined ? ' | ' + JSON.stringify(info).slice(0, 300) : '')); };
 const F = Object.fromEntries(['scan', 'shelf', 'feedback', 'tasks', 'suppliers', 'requests', 'cashClose', 'orders'].map((k) => [k, true]));
-const cfg = { mode: 'new', users: { m: 'biz-o', w: 'biz-o', x: 'biz-o' }, biz: { 'biz-o': { dataRoot: 'b', features: F, name: 'עסק בדיקה' } }, admins: { 'b/biz-o/|m': 1 }, staff: { 'b/biz-o/|w': { perms: { edb: true } }, 'b/biz-o/|x': { perms: {} } } };
+const cfg = { mode: 'new', users: { m: 'biz-o', w: 'biz-o', x: 'biz-o', s: 'biz-o' }, sa: { s: 1 }, biz: { 'biz-o': { dataRoot: 'b', features: F, name: 'עסק בדיקה' } }, admins: { 'b/biz-o/|m': 1, 'b/biz-o/|s': 1 }, staff: { 'b/biz-o/|w': { perms: { edb: true } }, 'b/biz-o/|x': { perms: {} } } };
 const pfx = 'projects/demo-largpeami/databases/(default)/documents/b/biz-o/';
 const until = async (fn, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 250)); } return false; };
 const enc = (v) => typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? { integerValue: String(v) } : Array.isArray(v) ? { arrayValue: { values: v.map(enc) } } : v && typeof v === 'object' ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) } } : { stringValue: String(v) };
@@ -26,7 +28,10 @@ const B = { m: {
   [id('4')]: { from: 'noa@cust.example', subj: '', txt: '', at: T0 - 240000, st: 'new', ua: false, ai: 'ok', files: IMG(id('4')), ask: { st: 'sent', k: 'print', r: 1, text: 'להדפיס?' } },
   [id('5')]: { from: 'noa@cust.example', subj: 'בר מצווה', txt: 'להדפיס', at: T0 - 300000, st: 'new', ua: false, ai: 'ok', files: IMG(id('5')), pv: { st: 'done', src: 'direct', n: 0, alb: [] }, okm: { st: 'sent' } },
   [id('6')]: { from: 'avi@cust.example', subj: 'חתונה', txt: 'להדפיס', at: T0 - 360000, st: 'new', ua: true, ai: 'ok', files: IMG(id('6')), pv: { st: 'perr', why: 'print', n: 0, alb: ['CCCCCCCCCC'] } },
-}, calls: [], cfg: { on: false, sig: 'גיטי – המזכירה (AI)', pick: "מחכים לכם בלארג' פעמי, יהודה הנשיא 2", hrs: { 0: '10:00-22:00', 1: '10:00-22:00', 2: '10:00-22:00', 3: '10:00-22:00', 4: '10:00-22:00', 5: '09:00-13:30', 6: '' }, pq: true, price: 24.9 } };
+}, kn: [
+  { id: 'kn' + 'a'.repeat(16), t: T0 - 864e5, tu: T0, text: 'ש: עד מתי אתם פתוחים? ת: בימים ראשון עד חמישי עד 22:00, ובשישי עד 13:30.', kind: 'biz', st: 'on', aud: 'cust', tl: [], src: { role: 'emp', ch: 'mail', t: 1 } },
+  { id: 'kn' + 'b'.repeat(16), t: T0 - 2 * 864e5, tu: T0, text: 'ש: יש חניה? ת: יש חניה ברחוב, ליד הכניסה לחנות ממול לתחנת האוטובוס, בחינם אחרי שש בערב.', kind: 'biz', st: 'off', aud: 'cust', tl: [], src: { role: 'mgr', ch: 'mail', t: 1 } },
+], calls: [], cfg: { on: false, sig: 'גיטי – המזכירה (AI)', pick: "מחכים לכם בלארג' פעמי, יהודה הנשיא 2", hrs: { 0: '10:00-22:00', 1: '10:00-22:00', 2: '10:00-22:00', 3: '10:00-22:00', 4: '10:00-22:00', 5: '09:00-13:30', 6: '' }, pq: true, price: 24.9 } };
 async function routes(page) {
   const dm = (k) => ({ name: pfx + 'edbm/' + k, fields: Object.fromEntries(Object.entries(B.m[k]).map(([a, v]) => [a, enc(v)])), updateTime: 'u', createTime: 'c' });
   await page.route(/:8080\/.*\/documents\/b\/biz-o:runQuery/, async (route) => {
@@ -41,6 +46,13 @@ async function routes(page) {
     let R = { ok: true };
     if (n === 'secEdbmPv' && d.op === 'rep' && d.kn && /0521234567/.test(d.kn.a)) return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'לא נשלח: יש בנוסח טלפון', details: { reason: 'kn-phone' } } }) });
     if (n === 'secEdbmPv' && d.op === 'rep' && d.kn) R = B.privNo ? { ok: true, kn: 'priv-name', knMsg: 'לא נשמר: נראה שיש שם – נסחו בלי שמות' } : { ok: true, kn: 'saved' };
+    if (n === 'secAdminKn') {
+      const K = B.kn, it = K.find((i) => i.id === d.id);
+      if (d.op === 'list') R = { ok: true, bizId: d.bizId, flag: { on: false }, kn: { items: K.filter((i) => d.aud !== 'cust' || i.aud === 'cust'), max: 300, tomb: 0, cust: K.filter((i) => i.aud === 'cust').length, custMax: 100 }, gk: { items: [] } };
+      else if (d.op === 'edit' && it) { it.text = d.text; it.by = 'sa'; R = { ok: true, pool: 'kn', id: d.id, edited: true, text: d.text }; }
+      else if ((d.op === 'on' || d.op === 'off') && it) { it.st = d.op; R = { ok: true, pool: 'kn', id: d.id, st: d.op }; }
+      else if (d.op === 'del' && it) { B.kn = K.filter((i) => i.id !== d.id); R = { ok: true, pool: 'kn', id: d.id, deleted: true }; }
+    }
     if (n === 'secEdbmPv' && d.op === 'cfg') { if (d.cfg) B.cfg = Object.assign({}, d.cfg); R = { ok: true, cfg: B.cfg, lp: true }; }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: R }) });
   });
@@ -173,6 +185,44 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   const cs = B.calls.find((c) => c.d.op === 'cfg' && c.d.cfg);
   check('3 נשמר: שישי 09:00-14:00, המתג דלוק, המחיר מספר, שבת ריק', cs && cs.d.cfg.hrs[5] === '09:00-14:00' && cs.d.cfg.on === true && cs.d.cfg.price === 24.9 && cs.d.cfg.hrs[6] === '' && cs.d.cfg.hrs[0] === '10:00-22:00', cs && cs.d);
   check('3 תקרת דפים יומית לעסק (pday): ריק = ללא הגבלה (null) – ברירת המחדל', cs && cs.d.cfg.pday === null && !(await pm.evaluate(() => document.getElementById('gcPday')?.value || '')), cs && cs.d);
+  check('5 מנהל העסק (לא מנהל-על) – בלי "מה גיטי למדה"', !(await pm.$('#gkL')));
+  // 5. מנהל-על: "מה גיטי למדה" בהגדרות גיטי
+  const Ss = await open('s'), ps = Ss.page;
+  await ps.evaluate(() => go('edb')); await H.settle(ps, 600);
+  await ps.evaluate(() => EdbMail.list()); await until(() => ps.evaluate(() => !!document.querySelector('[data-a=edbmCfg]')), 15000);
+  await click(ps, '[data-a=edbmCfg]'); await until(() => ps.evaluate(() => !!document.getElementById('gcOn')), 10000);
+  check('5 מנהל-על: הקטע "מה גיטי למדה" סגור, ובלי קריאה לשרת עד שפותחים', !!(await ps.$('#gkL')) && (await ps.evaluate(() => !document.getElementById('gkL').open)) && !B.calls.some((c) => c.n === 'secAdminKn'));
+  await ps.evaluate(() => { const d = document.getElementById('gkL'); d.open = true; d.scrollIntoView(); });
+  await until(() => ps.evaluate(() => document.querySelectorAll('#gkLB .card').length === 2), 5000);
+  const lc = B.calls.find((c) => c.n === 'secAdminKn');
+  check('5 נטען דרך secAdminKn list aud:cust בעסק הנוכחי', lc && lc.d.op === 'list' && lc.d.aud === 'cust' && lc.d.bizId === 'biz-o', lc);
+  const lt = await txt(ps, '#gkLB');
+  check('5 הרשימה: שאלה ותשובה, פעיל / כבוי, מונה מתוך 100, אזהרה שהמענה כבוי', /ש: עד מתי אתם פתוחים\?/.test(lt) && /ת: בימים ראשון/.test(lt) && /פעיל/.test(lt) && /כבוי/.test(lt) && /\(2 מתוך 100\)/.test(lt) && /המענה ללקוחות מתוך הידע כבוי/.test(lt), lt.slice(0, 300));
+  const W5 = await wide(ps);
+  check('5 360px: בלי גלילה לצד, מימין לשמאל', W5.sw <= W5.cw + 1 && W5.doc <= W5.vw + 1 && W5.dir === 'rtl', W5);
+  await shot(ps, '10-5-kn-list.png');
+  const KA = 'kn' + 'a'.repeat(16), KB = 'kn' + 'b'.repeat(16);
+  await ps.fill('#gcSig', 'שינוי שלא נשמר'); // שדות ההגדרות לא נמחקים כשהרשימה מתרעננת
+  await click(ps, `#gkLB [data-a=edbmKnE][data-v="${KA}"]`); await H.settle(ps, 150);
+  check('5 עריכה: השאלה והתשובה בשדות נפרדים', await ps.evaluate(() => (document.getElementById('gkQ') || {}).value === 'עד מתי אתם פתוחים?' && /^בימים ראשון/.test((document.getElementById('gkA') || {}).value || '')));
+  await ps.fill('#gkA', 'עד 22:00.');
+  await click(ps, `#gkLB [data-a=edbmKnS][data-v="${KA}"]`);
+  await until(() => B.calls.some((c) => c.n === 'secAdminKn' && c.d.op === 'edit'), 5000); await H.settle(ps, 200);
+  const ec = B.calls.find((c) => c.n === 'secAdminKn' && c.d.op === 'edit');
+  check('5 עריכה נשלחת כ-"ש: … ת: …" (pool kn)', ec && ec.d.text === 'ש: עד מתי אתם פתוחים? ת: עד 22:00.' && ec.d.pool === 'kn' && ec.d.id === KA, ec && ec.d);
+  check('5 אחרי העריכה – הנוסח החדש ברשימה, ושדה ההגדרות נשאר', /ת: עד 22:00\./.test(await txt(ps, '#gkLB')) && (await ps.evaluate(() => document.getElementById('gcSig').value)) === 'שינוי שלא נשמר');
+  await click(ps, `#gkLB [data-a=edbmKnT][data-v="${KB}"]`);
+  await until(() => B.calls.some((c) => c.n === 'secAdminKn' && c.d.op === 'on'), 5000); await H.settle(ps, 200);
+  check('5 הדלקה של פריט כבוי – op on', B.kn.find((i) => i.id === KB).st === 'on' && !/כבוי/.test(await txt(ps, '#gkLB .card:nth-of-type(2)')));
+  await click(ps, `#gkLB [data-a=edbmKnT][data-v="${KA}"]`);
+  await until(() => B.calls.some((c) => c.n === 'secAdminKn' && c.d.op === 'off'), 5000);
+  await click(ps, `#gkLB [data-a=edbmKnD][data-v="${KA}"]`); await H.settle(ps, 150);
+  check('5 מחיקה: לחיצה ראשונה רק מבקשת אישור', !B.calls.some((c) => c.n === 'secAdminKn' && c.d.op === 'del') && /בטוח\? למחוק/.test(await txt(ps, '#gkLB')));
+  await click(ps, `#gkLB [data-a=edbmKnD][data-v="${KA}"]`);
+  await until(() => B.calls.some((c) => c.n === 'secAdminKn' && c.d.op === 'del'), 5000); await H.settle(ps, 200);
+  check('5 מחיקה: op del, והפריט יצא מהרשימה', (await ps.$$('#gkLB .card')).length === 1 && /\(1 מתוך 100\)/.test(await txt(ps, '#gkLB')));
+  check('5 בלי שגיאות JS אצל מנהל-העל', ps.__errors.length === 0, ps.__errors);
+  await Ss.ctx.close();
   // 4. עובדים
   const Sw = await open('w'), pw = Sw.page;
   await pw.evaluate(() => go('edb')); await H.settle(pw, 600);

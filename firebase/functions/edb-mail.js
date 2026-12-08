@@ -44,7 +44,7 @@
 // 7.12.2026, שלב ד' ("גיטי המזכירה AI", חלק א'): הכול תחת המתג edbc/_cfg.on (כבוי – כמו קודם). מענה מיידי, הדפסה ישירה (A4 מלא) כשכתוב רק "להדפיס",
 //   "להדפיס?" כשאין מלל, שאלה על פרטים חסרים (עד 2 סבבים), מחיר מההגדרות, "הודפס בהצלחה" / "יש עיכוב" (טריגר secEdbmJob / secEdbmJobB + clean),
 //   "לטיפול" (td) ו"נציג אנושי" (hu), op cfg / rep / print / resume. הפירוט – בבלוק "שלב ד'" למטה (gitiIn).
-// 8.12.2026, שלב ד' חלק ב': "לשמור לפעם הבאה" במענה של נציג (op rep, kn:{ q, a } – פריט aud:'cust' במאגר הידע sec_kn/main, lib/edb-kn.js), ומענה מתוך הידע
+// 8.12.2026, שלב ד' חלק ב': "לשמור לפעם הבאה" במענה של נציג (op rep, kn:{ q, a } – פריט aud:'cust' במאגר הידע sec_kn/main, lib/edb-kn.js; בלי תלות במתגים), ומענה מתוך הידע
 //   לשאלה כללית בשרשור (knAns) – רק כשהמתג של העסק (edbc/_cfg.on), הדגל kn של מנהל-העל (sec_cfg/main.kn) דלוקים ומתג החירום (sec_gk/main.off) כבוי;
 //   התאמה חזקה + אישור המודל המהיר מרשימה סגורה (מונה העלות edbx ותקרתו), והתשובה השמורה נשלחת מילה במילה. כל השאר – "לטיפול".
 const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
@@ -1344,13 +1344,13 @@ async function todoOp(op, input, who, db, mref, s, now, tst) {
   if (r !== 'direct') throw new HttpsError('failed-precondition', PR_ERR[r] || 'ההדפסה נכשלה', { reason: r });
   return { ok: true };
 }
-// שלב ד' חלק ב' (D9): "לשמור לפעם הבאה". kn = { q, a } – מה שהנציג ראה וערך. { text } – לשמירה; { off: true } – גיטי כבויה בעסק (edbc/_cfg.on) – לא נשמר.
+// שלב ד' חלק ב' (D9): "לשמור לפעם הבאה". kn = { q, a } – מה שהנציג ראה וערך. { text } – לשמירה (אחרי בדיקת הפרטיות עם AI – knPriv).
 // נדחה במסננים (EK.check: KN.whyNot ב-scope 'cust', שמות העסק / העובדים / הלקוחות / הספקים, שם הלקוחה מהכתובת ומהשם שבמייל) – שגיאה, ושום דבר לא נשלח
-// הערה (בדיקת אבטחה): השמירה **לא** תלויה בדגל kn של מנהל-העל (sec_cfg/main.kn) – רק ב-edbc/_cfg.on. הדגל kn (ומתג החירום) קובעים רק אם גיטי
-//   עונה ללקוחות מתוך הידע (knAns); כך מנהל-העל יכול לעבור על מה שנשמר לפני שהוא מדליק את המענה
+// החלטת בעל העסק (8.12.2026): השמירה **לא** תלויה באף מתג – לא בדגל kn של מנהל-העל (sec_cfg/main.kn) ולא במתג של העסק (edbc/_cfg.on): הנציג שומר
+//   כרגיל (אחרי המסננים ובדיקת הפרטיות עם AI). המענה ללקוחות מתוך הידע (knAns) עדיין דורש את שלושת המתגים (edbc/_cfg.on, sec_cfg/main.kn, sec_gk/main.off כבוי);
+//   כך אפשר ללמוד ולעבור על מה שנשמר ("מה גיטי למדה", מנהל-על) לפני שמדליקים את המענה
 async function knPre(db, kn, m) {
   if (!kn || typeof kn !== 'object' || Array.isArray(kn)) throw new HttpsError('invalid-argument', 'בקשה לא תקינה', { reason: 'bad-input' });
-  if (!(await gCfg(db)).on) return { off: true };
   const idxs = (await KL().namesOf(db, {})).all.concat([EK.addrIdx(m.from), KN().nameIdx(String(m.nm || '').split(/\s+/).filter((w) => w.length >= 2).concat([String(m.nm || '')]))]);
   const c = EK.check(kn.q, kn.a, idxs);
   if (c.why) throw new HttpsError('invalid-argument', 'לא נשלח: ' + (EK.WHY[c.why] || 'הנוסח לשמירה לא עבר את הבדיקה') + '. תקנו את הנוסח לשמירה, או בטלו את הסימון "לשמור לפעם הבאה".', { reason: 'kn-' + c.why });
