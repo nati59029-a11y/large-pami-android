@@ -170,7 +170,7 @@ async function bridge(bizId, oid, opt) {
 //   (default): siteerr/{oid} (בנתיב העסק) = { oid, no, why, at, first, n } – רשימה בכרטיס "קטלוג באתר החנות" (siteCfgGet.errs) עם "נסה שוב" (siteOrdRetry);
 //   site: orders/{oid}.appSyncError = { why, at } – רק כשהסיבה השתנתה (הכתיבה הזו לא מפעילה את הגשר שוב – onWrite);
 //   התראה למנהלים (pushMgrs, כמו ord-rsv.js) – פעם אחת לכל סיבה. ניסיון חוזר אוטומטי: כל 30 דקות עם הסנכרון (site-cat.js tick → retryAll).
-const WHY_HE = { 'no-branch': 'לא נבחר סניף פעיל לאתר', 'too-many-items': 'יותר מ-100 שורות בהזמנה', 'no-items': 'בהזמנה אין פריטים', 'no-pricing': 'חסרים פרטי המחיר של ההזמנה',
+const WHY_HE = { 'no-branch': 'לא נבחר סניף פעיל לאתר', 'too-many-items': 'יותר מ-60 מוצרים שונים בהזמנה', 'no-items': 'בהזמנה אין פריטים', 'no-pricing': 'חסרים פרטי המחיר של ההזמנה',
   'no-vat': 'חסר אחוז מע"מ', 'bad-line': 'שורה לא תקינה בהזמנה', 'dup-foreign': 'כבר קיימת באפליקציה הזמנה אחרת עם אותו מזהה' };
 const whyHe = (w) => WHY_HE[w] || (String(w).startsWith('core:') ? 'האפליקציה דחתה את ההזמנה (' + String(w).slice(5, 40) + ')' : String(w).slice(0, 60));
 async function fail(bizId, oid, why, now) {
