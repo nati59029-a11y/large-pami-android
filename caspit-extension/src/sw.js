@@ -2498,7 +2498,7 @@ async function promoTick(o) {
   await set({ promoAutoSt: Object.assign({}, (await get('promoAutoSt')) || {}, { slot, st: 'chk', at: Date.now() }) }); // חצי השעה נלקחה
   if (halt) {
     let pa = null;
-    if (halt.sent) { try { pa = ((await (await api()).call('promoQ', { max: 0, auto: true })) || {}).pauto; } catch (e) { /* בפעם הבאה */ } }
+    if (halt.sent) { try { pa = ((await (await api()).call('promoQ', { max: 0, auto: true, aid: halt.aid })) || {}).pauto; } catch (e) { /* בפעם הבאה */ } }
     if (!(halt.sent && pa && !pa.off && Array.isArray(pa.clr) && pa.clr.includes(halt.aid))) {
       await set({ promoAutoSt: Object.assign({}, (await get('promoAutoSt')) || {}, { st: 'halt' }) });
       return { st: 'halt' };

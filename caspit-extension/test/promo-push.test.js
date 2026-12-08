@@ -370,6 +370,7 @@ test('0.1.32 אזעקה באוטומטי → עצירה (promoHalt עם aid + ש
   srv.pauto = { on: true, en: true, off: null, onAt: Date.now() + 3600e3, clr: ['hother1234'] };
   const c2 = await auto([P2], { keepAuto: true });
   assert.deepEqual(c2.r, { st: 'halt' }); assert.deepEqual(posts, []); assert.ok(c2.halt);
+  assert.equal(srv.ops('promoQ').filter((q) => q.max === 0).at(-1).aid, a.halt.aid, 'סבב בדיקה 2: שואלים את השרת על האזעקה הזו (clr לפי aid)');
   // הפעלה מחדש שמנקה את האזעקה הזו → העצירה המקומית מתבטלת, ומעבירים
   srv.pauto = { on: false, en: true, off: { at: Date.now(), c: 'promo-push-alarm', run: a.halt.run, id: a.halt.aid, more: [] }, onAt: null, clr: [] };
   srv.reenable();

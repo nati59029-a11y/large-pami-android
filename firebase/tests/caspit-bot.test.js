@@ -1428,5 +1428,53 @@ describe('רובוט כספית – 0.1.32 העברה אוטומטית של מב
     await bot(TA, { op: 'promoQ', ver: '0.1.32', max: 0, auto: true });
     assert.equal((await ref.get()).get('promoCut'), cut);
   });
-});
 
+  it('סבב בדיקה 2: ההתראה נכשלה → בלי aid בתשובה, al חסר; השליחה החוזרת מתריעה פעם אחת ומסמנת al; שליחה שלישית – בלי התראה', async () => {
+    const cfg = () => D('cxcfg/main').get().then((x) => x.get('promoAutoOff'));
+    const AF = 'h' + 'f'.repeat(9);
+    let n = 0;
+    const alertBad = async () => { n++; throw new Error('push down'); };
+    const r1 = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid: AF, n: {} }, { o: { send, alert: alertBad } });
+    assert.notEqual(r1.code, 200, JSON.stringify(r1.body)); assert.equal(n, 1);
+    let off = await cfg();
+    assert.ok(off.ids.includes(AF), 'העצירה נרשמה'); assert.ok(!(off.al || []).includes(AF));
+    assert.equal((await q1({ op: 'promoMark', id: 'au03', st: 'p', nm: 'x', run: RB })).body.reason, 'promo-halted', 'עצור גם בלי ההתראה');
+    PUSH.length = 0;
+    const r2 = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid: AF, n: {} }, { o: { send } });
+    assert.equal(r2.code, 200, JSON.stringify(r2.body)); assert.equal(r2.body.aid, AF);
+    assert.ok(PUSH.length >= 1, 'ההתראה שחסרה נשלחה');
+    off = await cfg(); assert.ok(off.al.includes(AF)); assert.equal(off.n, 1, 'לא נספרה פעמיים');
+    PUSH.length = 0;
+    const r3 = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid: AF, n: {} }, { o: { send } });
+    assert.equal(r3.body.aid, AF); assert.equal(PUSH.length, 0, 'בלי התראה כפולה');
+    await ok('cxBotTok', MB, { op: 'promoAuto', on: true });
+  });
+
+  it('סבב בדיקה 2: 25 אזעקות בעצירה אחת – פרטים עד 20, כל המזהים נשמרים ונוקים בהפעלה מחדש; promoQ { aid } → clr; ids מלא (300) → בלי aid (ניסיון חוזר)', async () => {
+    const aids = Array.from({ length: 25 }, (_, i) => 'hm' + String(i).padStart(8, '0'));
+    for (const aid of aids) assert.equal((await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid, n: {} }, { o: { send } })).body.aid, aid);
+    const off = (await D('cxcfg/main').get()).get('promoAutoOff');
+    assert.deepEqual([off.n, off.more.length, off.ids.length, off.al.length], [25, 20, 25, 25]);
+    const i = await ok('cxBotTok', MB, { op: 'info' });
+    assert.deepEqual([i.pauto.off.n, i.pauto.off.more.length], [25, 20]);
+    assert.deepEqual((await q1({ op: 'promoQ', max: 0, auto: true, aid: aids[0] })).body.pauto.clr, [], 'עוד לא נוקה');
+    await ok('cxBotTok', MB, { op: 'promoAuto', on: true });
+    const c = (await D('cxcfg/main').get()).data();
+    assert.ok(aids.every((a) => c.promoAutoClr.includes(a)), 'כל ה-25 נוקו'); assert.equal(c.promoAutoOn.ids.length, 25);
+    for (const a of [aids[0], aids[24]]) assert.deepEqual((await q1({ op: 'promoQ', max: 0, auto: true, aid: a })).body.pauto.clr, [a]);
+    assert.deepEqual((await q1({ op: 'promoQ', max: 0, auto: true, aid: 'hnope12345' })).body.pauto.clr, []);
+    assert.equal((await q1({ op: 'promoQ', max: 0, auto: true, aid: 'a b' })).body.reason, 'bad-ids');
+    // ids מלא: עצירה עם 300 מזהים – אזעקה חדשה נספרת, לא מאושרת (התוסף ממשיך לשלוח)
+    const full = Array.from({ length: 300 }, (_, k) => 'hz' + String(k).padStart(8, '0'));
+    await D('cxcfg/main').set({ promoAutoOff: { at: Date.now(), c: 'promo-push-alarm', run: RB, id: full[0], more: [], n: 300, ids: full, al: full } }, { merge: true });
+    const rf = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid: 'hextra1234', n: {} }, { o: { send } });
+    assert.equal(rf.code, 200); assert.equal(rf.body.aid, undefined);
+    const o2 = (await D('cxcfg/main').get()).get('promoAutoOff'); assert.deepEqual([o2.n, o2.ids.length], [301, 300]);
+    await ok('cxBotTok', MB, { op: 'promoAuto', on: true });
+    // אחרי ההפעלה מחדש – השליחה החוזרת פותחת עצירה חדשה (נרשמת ומאושרת), כך שהפעלה מחדש תנקה אותה
+    const rg = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid: 'hextra1234', n: {} }, { o: { send } });
+    assert.equal(rg.body.aid, 'hextra1234');
+    await ok('cxBotTok', MB, { op: 'promoAuto', on: true });
+    assert.deepEqual((await q1({ op: 'promoQ', max: 0, auto: true, aid: 'hextra1234' })).body.pauto.clr, ['hextra1234']);
+  });
+});
