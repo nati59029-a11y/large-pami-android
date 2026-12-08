@@ -13,6 +13,7 @@ const S={open:null};
 const isOpen=()=>{try{return S.open!==null&&S.open===cur()}catch(e){return false}};
 const css=`.sl-top{display:flex;align-items:center;gap:8px;margin:0 0 6px}
 .sl-top .sl-all{display:inline-flex;align-items:center;gap:6px;min-height:40px;font-weight:700}
+.sl-top>[data-a="secSet"]{flex:none}
 .sl-top #secStopBar{margin:0 0 0 0!important;margin-inline-start:auto!important}
 .sl-top .secbadge{margin:0}
 #secTabs.sl-row{display:flex;flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;gap:6px;padding-bottom:4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
@@ -43,11 +44,12 @@ const css=`.sl-top{display:flex;align-items:center;gap:8px;margin:0 0 6px}
 .sl .sl-send .sl-btns .btn{flex:none;min-width:0;padding-inline:14px}
 .sl .sl-priv{font-size:.7rem;margin:4px 2px 0!important}
 .sl .sl-disc{font-size:.72rem;margin:8px 2px 0!important;color:var(--mut)}
-.sl.sl-chat #secTabs,.sl.sl-chat .sl-qs,.sl.sl-chat #secBar,.sl.sl-chat .sl-disc,.sl.sl-chat .sl-priv{display:none!important}
+.sl.sl-chat .sl-qs,.sl.sl-chat #secBar,.sl.sl-chat .sl-disc,.sl.sl-chat .sl-priv{display:none!important}
 .sl.sl-chat .sl-top{margin-bottom:4px}
 .sl.sl-chat #secChat{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:0 2px;border-radius:12px}
 .sl.sl-chat #secForm textarea.secin{min-height:46px;max-height:120px}
-.sl.sl-chat .sl-send{margin-top:6px}`;
+.sl.sl-chat .sl-send{margin-top:6px}
+body:has(.sl.sl-chat) .toast{inset:calc(70px + env(safe-area-inset-top)) 14px auto 14px}`;
 const addCss=()=>{if(document.getElementById('sl-css'))return;const s=document.createElement('style');s.id='sl-css';s.textContent=css;document.head.appendChild(s)};
 const chev=()=>typeof ico==='function'?ico('chev'):'‹';
 const num=el=>{const b=el.querySelector('.secbadge');return b?parseInt(b.textContent,10)||0:0};
@@ -74,6 +76,8 @@ function lay(h){
  GR.forEach(([n,ks])=>{const L=ks.map(k=>byV[k]).filter(Boolean);if(L.length)hh+=`<div class="sl-g">${n}</div>`+L.map(it).join('')});
  const rest=chips.filter(ch=>!KN.has(ch.dataset.v));if(rest.length)hh+='<div class="sl-g">עוד</div>'+rest.map(it).join('');
  const bar=c.querySelector('#secBar');
+ /* "הגדרות" – בשורה העליונה (גלוי תמיד, גם במצב צ'אט) */
+ const setB=bar&&bar.querySelector('[data-a="secSet"]');if(setB){setB.remove();setB.removeAttribute('style');setB.textContent='⚙ הגדרות';setB.style.minHeight='40px';top.insertBefore(setB,top.children[1]||null)}
  hh+=`<div class="sl-ft"><span>${bar?[...bar.querySelectorAll(':scope>span')].map(s=>s.textContent).join(' · ').replace(/[<>&]/g,''):''}</span><button type="button" class="chip" data-a="slSet" style="min-height:40px">⚙ הגדרות</button></div>`;
  sh.innerHTML=hh;
  const bg=document.createElement('button');bg.type='button';bg.className='sl-bg'+(isOpen()?' on':'');bg.dataset.a='slAll';bg.setAttribute('aria-label','סגירת החלונית');
