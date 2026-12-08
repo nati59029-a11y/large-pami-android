@@ -1221,7 +1221,7 @@ async function promoIn(request) {
     if (!s.exists) throw nf('no-promo', 'המבצע לא נמצא');
     const o = promoClean(Object.assign({}, s.data(), { from: input.from, to: input.to, on: false }));
     const ref = db.collection('promo').doc();
-    await ref.set(Object.assign(o, { at: now, upd: now, by: who.uid, dupOf: input.id, cx: 'q' }));
+    await ref.set(Object.assign(o, { at: now, crAt: now, upd: now, by: who.uid, dupOf: input.id, cx: 'q' })); // crAt – מבצע חדש (0.1.31)
     return { ok: true, id: ref.id };
   }
   keysOk(input, ['op', 'id', 'p']);
@@ -1230,7 +1230,11 @@ async function promoIn(request) {
   // מבצע שכבר חל על מכירות לא משתנה בהן (נ13): המכירה שומרת את ההנחה בשורה, והקבלה לא נבנית מחדש מהמבצע
   const ref = input.id ? (idOk(input.id) ? db.doc('promo/' + input.id) : null) : db.collection('promo').doc();
   if (!ref) throw bad('bad-input', 'קלט לא תקין');
-  await ref.set(Object.assign(o, { upd: now, by: who.uid, cx: 'q' }, input.id ? {} : { at: now }), { merge: false });
+  // crAt (8.12.2026, העברת מבצעים לכספית 0.1.31): זמן היצירה – נקבע רק במבצע חדש (וב-dup); עריכה שומרת אותו ואף פעם לא מוסיפה.
+  //   מבצע בלי crAt (נוצר לפני השינוי) נחשב "ישן" ולא מועבר לכספית אוטומטית (caspit-bot.js promoQ). לא משנה שום שדה קיים.
+  const old = input.id ? await ref.get() : null;
+  const cr = old && old.exists && Number.isInteger(old.get('crAt')) ? { crAt: old.get('crAt') } : {};
+  await ref.set(Object.assign(o, { upd: now, by: who.uid, cx: 'q' }, input.id ? cr : { at: now, crAt: now }), { merge: false });
   return { ok: true, id: ref.id };
 }
 

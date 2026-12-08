@@ -309,6 +309,9 @@ describe('תמחור חשבונית ספק – שרת', () => {
     assert.equal(e.status, 'OK', e.text);
     d = await get(PFX() + 'promo/' + a.result.id);
     assert.deepEqual([d.n, d.cnt, d.clubOnly, d.cx, d.from, d.src], ['במבה 4 ב-10', 4, true, 'q', undefined, 'pinv']); assert.deepEqual(d.pids, ['pA', 'pO']);
+    // crAt (0.1.31): נקבע ביצירה, נשמר בעריכה / צירוף; מבצע ישן בלי crAt לא מקבל אותו
+    const cr0 = (await get(PFX() + 'promo/' + a.result.id)).crAt;
+    assert.ok(Number.isInteger(cr0), String(cr0));
     // get: המבצע על המוצר + לצירוף
     const g = await pr(P1, { op: 'get', pids: ['pA', 'pN'] });
     assert.equal(g.status, 'OK', g.text);
@@ -320,6 +323,10 @@ describe('תמחור חשבונית ספק – שרת', () => {
     assert.deepEqual((await get(PFX() + 'promo/' + a.result.id)).pids, ['pA', 'pO', 'pN']);
     assert.equal((await pr(P1, { op: 'det', id: a.result.id, pid: 'pO' })).status, 'OK');
     assert.deepEqual((await get(PFX() + 'promo/' + a.result.id)).pids, ['pA', 'pN']);
+    assert.equal((await get(PFX() + 'promo/' + a.result.id)).crAt, cr0);
+    await prep((x) => x.doc(PFX() + 'promo/pold').set({ n: 'ישן', type: 'fixed', price: 300, on: true, pids: ['pA'], at: 1 }));
+    assert.equal((await pr(MGR, { op: 'set', id: 'pold', pid: 'pA', p: { n: 'ישן 2', type: 'fixed', price: 350, on: true } })).status, 'OK');
+    assert.deepEqual([(await get(PFX() + 'promo/pold')).crAt, (await get(PFX() + 'promo/pold')).cx], [undefined, 'q'], 'ישן נשאר ישן');
     // המוצר האחרון – המבצע נכבה ולא הופך למבצע על כל המוצרים
     const b = await pr(P1, { op: 'set', pid: 'pN', p: { n: 'ביסלי', type: 'fixed', price: 490, on: true } });
     assert.equal((await pr(P1, { op: 'det', id: b.result.id, pid: 'pN' })).status, 'OK');
