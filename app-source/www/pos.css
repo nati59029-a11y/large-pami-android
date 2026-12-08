@@ -111,9 +111,18 @@ body.pos-on{overflow:hidden}
 .pc-ok b,.pc-ok span{color:var(--inc)}
 @media (max-width:1099px){.pos-cust:not([hidden]){position:absolute;inset:0;z-index:6;display:block;border:0}.pc{justify-content:center}}
 @media (min-width:1100px){.pos-app.pc-on .pos-main{grid-template-columns:minmax(340px,36%) 1fr 300px}.pos-cust:not([hidden]){display:block}}
+/* 8.12.2026: חיווי רשת, תשלום ישיר, שטרות, מקלדת מספרים, "לכבוד", הנחות מוכנות */
+.pos-netw{display:flex;align-items:center;gap:4px;font-size:.75rem}.pos-netd{display:inline-block;width:.65em;height:.65em;border-radius:50%;flex:none}
+.pos-netd.on{background:var(--inc)}.pos-netd.off{background:var(--bad)}
+.pos-qp{padding:0 10px;line-height:1.1;flex:none;max-width:24%}
+.pos-notes{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.pos-notes .pos-b{padding:0 4px}
+.pos-kp{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;direction:ltr}.pos-kp .pos-b{font-size:1.3rem;padding:0}
+.pos-once{display:flex;gap:8px;align-items:flex-end;padding-top:6px;border-top:1px dashed var(--line)}.pos-once .pos-f{flex:1;min-width:0}
+.pos-menu button{line-height:1.1}
 /* מאונך (U12): עגלה למעלה, מוצרים למטה */
 @media (orientation:portrait){.pos-main{grid-template-columns:1fr;grid-template-rows:minmax(0,55%) minmax(0,45%)}.pos-cart{border-inline-end:0;border-bottom:2px solid var(--line)}}
 /* טלפון צר */
 @media (max-width:560px){.pos-top{gap:4px 8px;padding:4px 8px}.pos-acts{width:100%}.pos-acts .pos-b{flex:1;padding:0 6px;font-size:.88rem}.pos-menu{order:3;flex:1}.pos-menu button{flex:1;padding:0 6px}.pos-mine{min-width:0}
  .pos-line{grid-template-columns:1fr auto}.pos-line .n{grid-column:1;grid-row:1}.pos-line .x{grid-column:2;grid-row:1}.pos-line .q{grid-column:1;grid-row:2}.pos-line .t{grid-column:2;grid-row:2}
- .pos-ms{grid-template-columns:repeat(2,1fr)}.pos-tot b{font-size:1.7rem}.pos-sum{gap:4px}}
+ .pos-ms{grid-template-columns:repeat(2,1fr)}.pos-tot b{font-size:1.7rem}.pos-sum{gap:4px}
+ .pos-notes .pos-b{font-size:.9rem}.pos-row2 .pos-b{padding:0 8px}.pos-qp{font-size:.85rem}.pos-menu button{font-size:.88rem}}

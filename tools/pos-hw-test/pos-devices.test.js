@@ -51,7 +51,7 @@ function mk(H,extra){const root=Object.assign({LpPosHw:H,localStorage:store()},e
 
  // --- drawer (H8): event for poslog, test reason allowed, cfg hwDrawer:false
  H=hw();({D}=mk(H));const dr=[];D.on('drawer',e=>dr.push(e.reason));
- assert.deepStrictEqual(await D.openDrawer('cash'),{ok:true});await D.openDrawer('weird');assert.deepStrictEqual(dr,['cash','noSale']);
+ assert.deepStrictEqual(await D.openDrawer('cash'),{ok:true});await D.openDrawer('weird');await D.openDrawer('refund');assert.deepStrictEqual(dr,['cash','noSale','refund'],'refund נרשם כהחזר, לא כפתיחה בלי מכירה');
  ({D}=mk(hw(),{PosCfg:{get:k=>k==='hwDrawer'?false:undefined}}));r=await D.openDrawer('cash');assert.strictEqual(r.code,'NO_DRAWER');
  ({D}=mk(hw({drawerFail:'OFFLINE'})));r=await D.openDrawer('cash');assert.strictEqual(r.code,'OFFLINE');assert.ok(r.msg);
 

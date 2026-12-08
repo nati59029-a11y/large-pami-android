@@ -1,0 +1,137 @@
+'use strict';
+// דף אכיל, שלב ד' (7.12.2026) – "גיטי המזכירה AI": חלון "לטיפול" והגדרות גיטי במסך "דפים אכילים מהמייל". בדפדפן (360px), עם רשת מדומה (בלי אמולטור):
+//  1. מנהל: "לטיפול (N)" ברשימה; בחלון – "ממתין לנציג" למעלה, ואז כל הלקוחות לפי כתובת, עם סטטוס בעברית לכל פריט (אצל נציג / נשאלה / ממתין לאישור / הודפס / תקלה / חדש).
+//  2. "מענה" – שולח op rep עם הטקסט; "הדפסה" (באישור) – op print; "החזר לגיטי" – רק מנהל (op resume).
+//  3. "הגדרות גיטי" – נטען מהשרת (op cfg), שינוי שעת הסגירה ביום שישי נשמר; שעות לא תקינות – לא נשלח.
+//  4. עובד עם edb רואה את החלון בלי "החזר לגיטי" ובלי "הגדרות גיטי"; עובד בלי edb – לא רואה כלום. רוחב 360px בלי גלילה לצד, מימין לשמאל.
+// שימוש: NODE_PATH=/opt/node-tools/node_modules node ui-edbm-todo.js <www-dir> [<screens-dir>]
+const H = require('./harness');
+const www = process.argv[2], shots = process.argv[3] || '';
+let fail = 0; const check = (n, ok, info) => { if (!ok) fail++; console.log((ok ? 'עבר  ' : 'נכשל ') + n + (info !== undefined ? ' | ' + JSON.stringify(info).slice(0, 300) : '')); };
+const F = Object.fromEntries(['scan', 'shelf', 'feedback', 'tasks', 'suppliers', 'requests', 'cashClose', 'orders'].map((k) => [k, true]));
+const cfg = { mode: 'new', users: { m: 'biz-o', w: 'biz-o', x: 'biz-o' }, biz: { 'biz-o': { dataRoot: 'b', features: F, name: 'עסק בדיקה' } }, admins: { 'b/biz-o/|m': 1 }, staff: { 'b/biz-o/|w': { perms: { edb: true } }, 'b/biz-o/|x': { perms: {} } } };
+const pfx = 'projects/demo-largpeami/databases/(default)/documents/b/biz-o/';
+const until = async (fn, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 250)); } return false; };
+const enc = (v) => typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? { integerValue: String(v) } : Array.isArray(v) ? { arrayValue: { values: v.map(enc) } } : v && typeof v === 'object' ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) } } : { stringValue: String(v) };
+const id = (c) => 'm' + c.repeat(32);
+const P = (m) => 'b/biz-o/edb_mail/' + m + '/0';
+const IMG = (m) => [{ path: P(m), type: 'image/jpeg', name: 'cake.jpg', w: 1600, h: 1200 }];
+const T0 = H.T0;
+const B = { m: {
+  [id('1')]: { from: 'dana@cust.example', subj: 'דף אכיל', txt: 'להדפיס', at: T0 - 60000, st: 'new', ua: false, ai: 'ok', files: IMG(id('1')), ack: { st: 'sent' }, hu: true, td: { why: 'human', at: T0, txt: 'אני רוצה נציג אנושי' }, pv: { st: 'printed', src: 'direct', n: 0, alb: ['AAAAAAAAAA'], jobs: ['j1'] } },
+  [id('2')]: { from: 'dana@cust.example', subj: 'עוד הזמנה', txt: 'עד מתי אתם פתוחים?', at: T0 - 120000, st: 'new', ua: false, ai: 'ok', files: IMG(id('2')), ack: { st: 'sent' }, td: { why: 'q', at: T0, txt: 'עד מתי אתם פתוחים?' } },
+  [id('3')]: { from: 'eli@cust.example', subj: 'יום הולדת', txt: '10 עיגולים', at: T0 - 180000, st: 'new', ua: false, ai: 'ok', files: IMG(id('3')), pv: { st: 'sent', n: 1, alb: ['BBBBBBBBBB'], rv: 1 } },
+  [id('4')]: { from: 'noa@cust.example', subj: '', txt: '', at: T0 - 240000, st: 'new', ua: false, ai: 'ok', files: IMG(id('4')), ask: { st: 'sent', k: 'print', r: 1, text: 'להדפיס?' } },
+  [id('5')]: { from: 'noa@cust.example', subj: 'בר מצווה', txt: 'להדפיס', at: T0 - 300000, st: 'new', ua: false, ai: 'ok', files: IMG(id('5')), pv: { st: 'done', src: 'direct', n: 0, alb: [] }, okm: { st: 'sent' } },
+  [id('6')]: { from: 'avi@cust.example', subj: 'חתונה', txt: 'להדפיס', at: T0 - 360000, st: 'new', ua: true, ai: 'ok', files: IMG(id('6')), pv: { st: 'perr', why: 'print', n: 0, alb: ['CCCCCCCCCC'] } },
+}, calls: [], cfg: { on: false, sig: 'גיטי – המזכירה (AI)', pick: "מחכים לכם בלארג' פעמי, יהודה הנשיא 2", hrs: { 0: '10:00-22:00', 1: '10:00-22:00', 2: '10:00-22:00', 3: '10:00-22:00', 4: '10:00-22:00', 5: '09:00-13:30', 6: '' }, pq: true, price: 24.9 } };
+async function routes(page) {
+  const dm = (k) => ({ name: pfx + 'edbm/' + k, fields: Object.fromEntries(Object.entries(B.m[k]).map(([a, v]) => [a, enc(v)])), updateTime: 'u', createTime: 'c' });
+  await page.route(/:8080\/.*\/documents\/b\/biz-o:runQuery/, async (route) => {
+    const q = JSON.parse(route.request().postData()).structuredQuery; if (q.from[0].collectionId !== 'edbm') return route.fallback();
+    const L = Object.keys(B.m).filter((k) => B.m[k].st === 'new').map((k) => ({ document: dm(k), readTime: 'x' }));
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(L.length ? L : [{ readTime: 'x' }]) });
+  });
+  await page.route(/:9199\/v0\/b\//, (route) => route.fulfill({ status: 404, body: '' }));
+  await page.route(/:5001\/.*/, async (route) => {
+    const n = new URL(route.request().url()).pathname.split('/').pop(); let d = {}; try { d = JSON.parse(route.request().postData()).data; } catch (e) { /* */ }
+    B.calls.push({ n, d });
+    let R = { ok: true };
+    if (n === 'secEdbmPv' && d.op === 'cfg') { if (d.cfg) B.cfg = Object.assign({}, d.cfg); R = { ok: true, cfg: B.cfg, lp: true }; }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: R }) });
+  });
+}
+const shot = async (page, name) => { if (shots) await page.screenshot({ path: require('path').join(shots, name) }); };
+const txt = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.innerText : ''; }, sel);
+const click = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); if (e) e.click(); return !!e; }, sel);
+// גם בתוך אזור הגלילה: אף רכיב לא יוצא מהצד של החלון
+const wide = (page) => page.evaluate(() => { const d = document.getElementById('dlg'), r = d.getBoundingClientRect(), out = [...d.querySelectorAll('input,button,textarea,b,span,div')].filter((e) => { const q = e.getBoundingClientRect(); return q.width && (q.left < r.left - 1 || q.right > r.right + 1); }).length;
+  return { sw: d.scrollWidth, cw: d.clientWidth + (out ? -999 : 0), out, dir: getComputedStyle(d).direction, doc: document.documentElement.scrollWidth, vw: window.innerWidth }; });
+
+(async () => {
+  const browser = await H.launch();
+  const vp = { width: 360, height: 740 };
+  const open = async (who) => {
+    const S = await H.newPage(browser, www, cfg, [], who); const pg = S.page;
+    await pg.clock.setSystemTime(T0); await pg.clock.resume();
+    await routes(pg); await pg.setViewportSize(vp); await H.login(pg, who + '@x.co');
+    await pg.evaluate(() => { const s = document.getElementById('sheet'); if (s && !s.hidden && ACT.startBlank) ACT.startBlank(); });
+    return S;
+  };
+  // 1. מנהל
+  const Sm = await open('m'), pm = Sm.page;
+  await pm.evaluate(() => go('edb')); await H.settle(pm, 600);
+  await pm.evaluate(() => EdbMail.list()); await until(() => pm.evaluate(() => !!document.querySelector('[data-a=edbmTodo]')), 15000);
+  const bar = await txt(pm, '[data-a=edbmTodo]');
+  check('1 ברשימה: כפתור "לטיפול (3)" (ביקשה נציג, שאלה, תקלה בהדפסה) ו"הגדרות גיטי" למנהל', /לטיפול \(3\)/.test(bar) && !!(await pm.$('[data-a=edbmCfg]')), bar);
+  const L0 = await txt(pm, '#dlg');
+  check('1 בכרטיס: "ביקשה נציג אנושי" ו"לטיפול: הלקוחה שאלה שאלה"', /הלקוחה ביקשה נציג אנושי – גיטי לא עונה/.test(L0) && /לטיפול: הלקוחה שאלה שאלה/.test(L0) && /גיטי שלחה להדפסה ישירה/.test(L0), L0.slice(0, 400));
+  await click(pm, '[data-a=edbmTodo]'); await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 10000); await H.settle(pm, 300);
+  const T = await txt(pm, '#dlg');
+  const iWait = T.indexOf('ממתין לנציג (3)'), iAll = T.indexOf('כל הלקוחות');
+  check('1 "ממתין לנציג (3)" למעלה, ואחריו "כל הלקוחות"', iWait >= 0 && iAll > iWait, T.slice(0, 300));
+  const top = T.slice(iWait, iAll);
+  check('1 "ממתין לנציג" – שלושת הפריטים עם הסיבה', /dana@cust\.example – הלקוחה ביקשה נציג אנושי/.test(top) && /dana@cust\.example – הלקוחה שאלה שאלה/.test(top) && /avi@cust\.example – ההדפסה בתחנה נכשלה/.test(top) && !/eli@|noa@/.test(top), top);
+  const groups = await pm.evaluate(() => [...document.querySelectorAll('#edbmT h4[dir=ltr]')].map((h) => h.innerText.replace(/\s+/g, ' ').trim()));
+  check('1 כל הלקוחות לפי כתובת (עם מספר הפריטים)', JSON.stringify(groups) === JSON.stringify(['dana@cust.example (2)', 'eli@cust.example (1)', 'noa@cust.example (2)', 'avi@cust.example (1)']), groups);
+  const badges = await pm.evaluate(() => [...document.querySelectorAll('#edbmT .card')].map((c) => c.querySelector('b').innerText));
+  check('1 סטטוס בעברית לכל פריט: אצל נציג ×2, ממתין לאישור, נשאלה, הודפס, תקלה', JSON.stringify(badges) === JSON.stringify(['אצל נציג', 'אצל נציג', 'ממתין לאישור', 'נשאלה', 'הודפס', 'תקלה']), badges);
+  check('1 "הודפס" – "נשלחה הודעה ללקוחה"; "נשאלה" – "להדפיס?"; הטקסט של הלקוחה מוצג', /נשלחה הודעה ללקוחה/.test(T) && /"להדפיס\?"/.test(T) && /"עד מתי אתם פתוחים\?"/.test(T), T.slice(iAll, iAll + 600));
+  const W = await wide(pm);
+  check('1 360px: בלי גלילה לצד, מימין לשמאל', W.sw <= W.cw + 1 && W.doc <= W.vw + 1 && W.dir === 'rtl', W);
+  check('1 מנהל: "החזר לגיטי" לפריטים שאצל נציג (2), "הדפסה" רק כשאפשר (לא אחרי שנשלח להדפסה)', (await pm.$$('#edbmT [data-a=edbmRes]')).length === 2 && !(await pm.$(`#edbmT [data-a=edbmPr][data-v="${id('1')}"]`)) && !!(await pm.$(`#edbmT [data-a=edbmPr][data-v="${id('3')}"]`)));
+  await shot(pm, '10-1-todo.png');
+  // 2. מענה
+  await click(pm, `#edbmT [data-a=edbmRep][data-v="${id('2')}"]`); await H.settle(pm, 200);
+  check('2 "מענה" – תיבת טקסט, ונשלח רק לכתובת המקורית', /רק לכתובת: dana@cust\.example/.test(await txt(pm, '#dlg')) && !!(await pm.$('#edbmRepT')));
+  check('2 שולח מאומת – בלי אזהרה בחלון המענה', !/Gmail לא אישר/.test(await txt(pm, '#dlg')));
+  await pm.fill('#edbmRepT', 'אנחנו פתוחים עד 22:00. מחכים לך!');
+  await click(pm, '[data-a=edbmRep2]');
+  await until(() => B.calls.some((c) => c.d.op === 'rep'), 5000);
+  const cr = B.calls.find((c) => c.d.op === 'rep');
+  check('2 op rep עם המזהה והטקסט', cr && cr.n === 'secEdbmPv' && cr.d.mid === id('2') && cr.d.text === 'אנחנו פתוחים עד 22:00. מחכים לך!', cr);
+  await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 5000);
+  // תיקון בודק: שולח לא מאומת (ua) – אזהרה בחלון המענה
+  await click(pm, `#edbmT [data-a=edbmRep][data-v="${id('6')}"]`); await H.settle(pm, 200);
+  check('2 שולח לא מאומת – אזהרה בחלון המענה', /Gmail לא אישר.*אל תשלחו פרטים אישיים/.test(await txt(pm, '#dlg')));
+  await shot(pm, '10-2-reply-ua.png');
+  await click(pm, '#dlg [data-a=edbmTodo]'); await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 5000);
+  // הדפסה במקום הלקוחה
+  await click(pm, `#edbmT [data-a=edbmPr][data-v="${id('3')}"]`); await H.settle(pm, 200);
+  check('2 "הדפסה" מבקש אישור (דף הטיוטה, נרשם ביומן)', /להדפיס במקום הלקוחה\?/.test(await txt(pm, '#dlg')) && /נרשמת ביומן/.test(await txt(pm, '#dlg')));
+  await shot(pm, '10-2-print-confirm.png');
+  await click(pm, '[data-a=edbmPr2]'); await until(() => B.calls.some((c) => c.d.op === 'print'), 5000);
+  check('2 op print', B.calls.some((c) => c.d.op === 'print' && c.d.mid === id('3')));
+  await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 5000);
+  await click(pm, `#edbmT [data-a=edbmRes][data-v="${id('1')}"]`); await until(() => B.calls.some((c) => c.d.op === 'resume'), 5000);
+  check('2 "החזר לגיטי" – op resume', B.calls.some((c) => c.d.op === 'resume' && c.d.mid === id('1')));
+  // 3. הגדרות
+  await pm.evaluate(() => EdbMail.list()); await until(() => pm.evaluate(() => !!document.querySelector('[data-a=edbmCfg]')), 10000);
+  await click(pm, '[data-a=edbmCfg]'); await until(() => pm.evaluate(() => !!document.getElementById('gcSig')), 10000);
+  const f = await pm.evaluate(() => ({ on: document.getElementById('gcOn').checked, sig: document.getElementById('gcSig').value, pick: document.getElementById('gcPick').value, o5: document.getElementById('gcO5').value, c5: document.getElementById('gcC5').value, o6: document.getElementById('gcO6').value, pq: document.getElementById('gcPq').checked, pr: document.getElementById('gcPrice').value }));
+  check('3 ההגדרות נטענו מהשרת (ברירות המחדל של לארג\' פעמי)', !f.on && f.sig === 'גיטי – המזכירה (AI)' && /יהודה הנשיא 2/.test(f.pick) && f.o5 === '09:00' && f.c5 === '13:30' && f.o6 === '' && f.pq && f.pr === '24.9', f);
+  const W2 = await wide(pm);
+  check('3 360px: בלי גלילה לצד', W2.sw <= W2.cw + 1 && W2.doc <= W2.vw + 1, W2);
+  await shot(pm, '10-3-settings.png');
+  await pm.fill('#gcC5', '08:00'); const n0 = B.calls.length;
+  await click(pm, '[data-a=edbmCfg2]'); await H.settle(pm, 400);
+  check('3 שעות לא תקינות (סגירה לפני פתיחה) – לא נשלח', B.calls.length === n0);
+  await pm.fill('#gcC5', '14:00'); await pm.evaluate(() => { document.getElementById('gcOn').checked = true; });
+  await click(pm, '[data-a=edbmCfg2]'); await until(() => B.calls.some((c) => c.d.op === 'cfg' && c.d.cfg), 5000);
+  const cs = B.calls.find((c) => c.d.op === 'cfg' && c.d.cfg);
+  check('3 נשמר: שישי 09:00-14:00, המתג דלוק, המחיר מספר, שבת ריק', cs && cs.d.cfg.hrs[5] === '09:00-14:00' && cs.d.cfg.on === true && cs.d.cfg.price === 24.9 && cs.d.cfg.hrs[6] === '' && cs.d.cfg.hrs[0] === '10:00-22:00', cs && cs.d);
+  check('3 תקרת דפים יומית לעסק (pday): ריק = ללא הגבלה (null) – ברירת המחדל', cs && cs.d.cfg.pday === null && !(await pm.evaluate(() => document.getElementById('gcPday')?.value || '')), cs && cs.d);
+  // 4. עובדים
+  const Sw = await open('w'), pw = Sw.page;
+  await pw.evaluate(() => go('edb')); await H.settle(pw, 600);
+  await pw.evaluate(() => EdbMail.list()); await until(() => pw.evaluate(() => !!document.querySelector('[data-a=edbmTodo]')), 15000);
+  await click(pw, '[data-a=edbmTodo]'); await until(() => pw.evaluate(() => !!document.getElementById('edbmT')), 10000);
+  check('4 עובד עם edb: רואה "לטיפול", בלי "החזר לגיטי" ובלי "הגדרות גיטי"', (await pw.$$('#edbmT .card')).length === 6 && !(await pw.$('[data-a=edbmRes]')) && !(await pw.$('[data-a=edbmCfg]')));
+  const Sx = await open('x'), px = Sx.page;
+  await H.settle(px, 600);
+  const xs = await px.evaluate(() => { ACT.edbmTodo && ACT.edbmTodo(); return new Promise((r) => setTimeout(() => r({ ok: EdbMail.ok(), t: !!document.getElementById('edbmT') }), 800)); });
+  check('4 עובד בלי edb: לא רואה את החלון', xs.ok === false && xs.t === false, xs);
+  check('בלי שגיאות JS', pm.__errors.length === 0 && pw.__errors.length === 0 && px.__errors.length === 0, [pm.__errors, pw.__errors, px.__errors]);
+  await Sm.ctx.close(); await Sw.ctx.close(); await Sx.ctx.close(); await browser.close();
+  console.log(fail ? 'נכשלו ' + fail : 'כל הבדיקות עברו'); process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -101,7 +101,7 @@ async function cash(request) {
     const sh = await loadShift(db, input);
     mine(sh, who, role);
     const c = AG.cashExpected(sh, await shiftData(db, sh.id));
-    return { ok: true, shift: sh.id, st: sh.st, cash: c, cap: AG.overCap(c.expected, cfg.cashMax, sh.ack), cashMax: cfg.cashMax };
+    return { ok: true, shift: sh.id, st: sh.st, openAt: sh.openAt || 0, cash: c, cap: AG.overCap(c.expected, cfg.cashMax, sh.ack), cashMax: cfg.cashMax }; // openAt (8.12.2026): אזהרת משמרת שנפתחה ביום קודם
   }
 
   // ack
