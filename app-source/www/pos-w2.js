@@ -185,7 +185,7 @@ function receiptOfDoc(job){const R=root.PosReceipt,d=job.doc;if(!R||!d||!Array.i
  const data={hdr:{name:b.name||b.n||''},docs,pays:job.kind==='ret'?[]:(d.pays||[]),
   sale:{id:d.id,at:d.at,soldAt:d.at,lines:d.lines.map(l=>({n:l.name,unit:l.unit,qty:l.qty,disc:l.disc||0,promo:l.promo||null})),manDisc:d.manDisc||null,net:d.net!=null?d.net:(d.gross||d.total||0)-(d.vat||0),vat:d.vat||0,rate:cfgv('vatRate')||18,gross:d.gross!=null?d.gross:(d.amt!=null?d.amt:(d.total||0)),chg:d.chg||0,debt:d.debt||0,note:d.note||'',cust:d.cust||'',custName:typeof d.custName==='string'?d.custName:''}};
  /* החזרה: חשבונית הזיכוי מהשרת (posReturn → docs). בלי תשובה עדיין – PosReceipt מדפיס "ממתין למסמך" */
- const out=R.build(data,{fmt:fmt==='a4'?'a4':fmt==='58'?'58':'80',gift:job.kind==='gift',copy:!!job.copy,cashNo:d.cashierNo,cfg:{rcptFooter:cfgv('rcptFooter'),rcptQr:false,rcptBarcode:false}});
+ const out=R.build(data,{fmt:fmt==='a4'?'a4':fmt==='58'?'58':'80',gift:job.kind==='gift',copy:!!job.copy,cashNo:d.cashierNo,cfg:{rcptFooter:cfgv('rcptFooter'),rcptQr:false,rcptBarcode:false,reprintMark:!!job.copy}/* 8.12.2026: כל עותק (copy:true – חשבוניות קודמות, "הדפסת עותק") מסומן "העתק"; ההדפסה הראשונה – בלי */});
  const lines=out.rows.map(r=>r.t==='hr'?{t:'line'}:r.t==='sp'?{t:'feed',n:12}:r.t==='lr'?{t:'cols',cols:[{text:String(r.a||''),w:0.68,align:'right'},{text:String(r.b||''),w:0.32,align:'left'}]}:r.t==='qr'?{t:'qr',data:String(r.a||''),size:0.5}:r.t==='bc'?{t:'barcode',data:String(r.a||''),format:'CODE128',h:60,text:true}:{t:'text',text:String(r.a||''),align:'center',bold:r.t==='b'});
  return{width:fmt==='58'?384:576,lines}}
 function hookPrint(){const D=root.Devices;if(!D||typeof D.print!=='function'||D._w2)return false;const p0=D.print;

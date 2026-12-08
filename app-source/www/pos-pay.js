@@ -156,7 +156,7 @@ function open(ctx){const{E,fmt,cfg,M_NAME,parseAmt}=U();return new Promise(res=>
  function kp(k){const el=w.querySelector('#'+(S.kt||'payAmt'))||w.querySelector('#payAmt');if(!el)return;let v=String(el.value||'');const dec=el.id==='payAmt';
   if(k==='bs')v=v.slice(0,-1);else if(k==='.'){if(!dec||v.includes('.'))return;v=(v||'0')+'.'}else{if(dec&&/\.\d{2}$/.test(v))return;const mx=+el.getAttribute('maxlength')||0;if(mx&&v.length>=mx)return;v+=k}
   el.value=v;S.err=''}
- function note(v){const el=w.querySelector('#payAmt');if(!el)return;const cur=String(el.value||'').trim()?parseAmt(el.value):0;const n=(Number.isInteger(cur)?cur:0)+v;el.value=n%100?(n/100).toFixed(2):String(n/100)}
+ function note(v){const el=w.querySelector('#payAmt');if(!el)return;const cur=String(el.value||'').trim()?parseAmt(el.value):0;if(!Number.isInteger(cur)){U().toast('הסכום בשדה לא תקין – לחצו "אפס מזומן"','bad');return}const n=cur+v;el.value=n%100?(n/100).toFixed(2):String(n/100)}
  const val=id=>{const el=w.querySelector('#'+id);return el?String(el.value||'').trim():''};
  async function addP(amt){const m=S.m;if(!m||S.term)return;const rem=PayCalc.remaining(gross,S.pays,S.debt);if(amt==null){const s=val('payAmt');amt=s?parseAmt(s):rem}
   if(m==='term'){if(!Number.isInteger(amt)||amt<=0){S.err='סכום לא תקין';draw();return}if(amt>rem){S.err='הסכום גבוה מהיתרה';draw();return}

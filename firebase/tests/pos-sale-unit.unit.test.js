@@ -276,7 +276,7 @@ describe('"לכבוד" וסוג עסקת אשראי (8.12.2026)', () => {
     assert.equal(S.custNameIn('  ישראל ישראלי  '), 'ישראל ישראלי');
     assert.equal(S.custNameIn('א'.repeat(80)), 'א'.repeat(80));
     rej(() => S.custNameIn('א'.repeat(81)), 'bad-cust-name');
-    for (const v of ['שם\nשני', 'שם\u0000', 'שם\u007f', 'שם ', 5, {}, ['x']]) rej(() => S.custNameIn(v), 'bad-cust-name');
+    for (const v of ['שם\nשני', 'שם\u0000', 'שם\u007f', 'שם\u2028', 'שם\u202e', 'שם\u2066', 'שם\u200f', 5, {}, ['x']]) rej(() => S.custNameIn(v), 'bad-cust-name');
   });
   it('issueSale: בלי כרטיס ועם custName – השם במסמך (custSnap) בלי לקוח; עם כרטיס – כמו קודם', () => {
     const D = require('../functions/pos-doc')._core;

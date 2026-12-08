@@ -103,7 +103,7 @@ const CPN_RE = /^[A-Za-z0-9_-]{3,40}$/;
 // 8.12.2026: סוגי עסקת אשראי מוכרים (רשימה סגורה). מה שמותר בעסק – cfg.txTypes, ורק מתוך הרשימה הזו
 const TX_ALL = ['reg', 'inst', 'defer', 'credit', 'imm'];
 // 8.12.2026 ("לכבוד"): שם לחשבונית בלי כרטיס לקוח – טקסט חופשי, עד 80 תווים, בלי תווי בקרה. ריק / לא נשלח = ''
-const NAME_CTRL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const NAME_CTRL = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/; // כולל תווי כיווניות (היפוך סדר התצוגה בחשבונית)
 function custNameIn(v) {
   if (v == null || v === '') return '';
   if (typeof v !== 'string' || NAME_CTRL.test(v)) throw bad('bad-cust-name', 'שם לחשבונית לא תקין');

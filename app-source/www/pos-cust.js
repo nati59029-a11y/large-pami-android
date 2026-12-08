@@ -17,7 +17,7 @@ function pick(ctx){const{E,fmt}=U();return new Promise(res=>{
  w.addEventListener('click',ev=>{const b=ev.target.closest('[data-pa]');if(!b||!w.contains(b))return;if(b.dataset.pa==='x')return done(null);if(b.dataset.pa==='none')return done(false);if(b.dataset.pa==='c')done(L[+b.dataset.i]);if(b.dataset.pa==='once')once()});
  w.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.id==='custOnce'){ev.preventDefault();once()}});
  /* שם בלבד: בלי תווי בקרה, רווחים מכווצים, עד 80 תווים (כמו בשרת) */
- function once(){if(!U().cap('custName'))return;const n=String(w.querySelector('#custOnce').value||'').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g,' ').replace(/\s+/g,' ').trim().slice(0,80);if(!n){U().toast('הקלידו שם לחשבונית','bad');return}done({once:true,name:n})}
+ function once(){if(!U().cap('custName'))return;const n=String(w.querySelector('#custOnce').value||'').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim().slice(0,80).replace(/[\ud800-\udbff]$/,'').trim();/* בלי חצי אמוג'י בסוף */if(!n){U().toast('הקלידו שם לחשבונית','bad');return}done({once:true,name:n})}
  list();const f=w.querySelector('[data-autof]');if(f)try{f.focus({preventScroll:true})}catch(e){}})}
 root.PosCust={pick};
 })(typeof window!=='undefined'?window:globalThis);
