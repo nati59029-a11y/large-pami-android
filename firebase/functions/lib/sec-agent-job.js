@@ -42,7 +42,7 @@ const MID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const ACTIVE = ['queued', 'run'];
 // כלים שלא רצים ברקע אף פעם: אין מי שיענה (noFeature/toNati/refuseOffTopic), מידע רגיש מהמכשיר, המשימה עצמה, ומייל (טיוטות/שליחה – רק בשיחה)
-const BG_DENY0 = ['noFeature', 'toNati', 'refuseOffTopic', 'proposeJob', 'getSensitiveInfo', 'getEmployeeNotes'];
+const BG_DENY0 = ['noFeature', 'toNati', 'refuseOffTopic', 'proposeJob', 'getSensitiveInfo', 'getEmployeeNotes', 'sendWebFile'];
 const bgDeny = () => new Set(BG_DENY0.concat(require('./sec-mail-tools').NAMES));
 // אחרי תוכן של צד שלישי – לא מוצעים ונדחים (אותה רשימה כמו בשיחה – lib/sec-agent-act.js, שלב 7)
 const { BLOCK3 } = require('./sec-agent-act');

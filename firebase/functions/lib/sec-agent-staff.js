@@ -39,6 +39,7 @@ const STAFF = deepFreeze({
     getShifts: { need: 'shf', feat: ['tasks'] },
     // 8.12.2026: מכירות כספית (lib/sec-agent-cx.js) – כמו המסך: cx = התוספת cxSales + staff/{uid}.cxS === true (בנוסף ל-ord ולתוספת orders). כמויות בלבד
     getCxSales: { need: 'ord', feat: ['orders'], cx: true, noBr: true },
+    sendWebFile: { always: true }, // 8.12.2026 (החלטת המשתמש: כל מי שמדבר עם גיטי) – ההרשאה לקבוצה (חבר, ao, md, פעיל) נבדקת בכלי עצמו (sec-agent-grpfile.js)
     proposeAppAction: { always: true }, // שלב 8 חלק ב': רק כשיש לו לפחות פעולה אחת מ-EMP_ACTS (actionsOf); כרטיס רגיל בלבד – בלי "לבד", בלי תור
   },
   datasets: {

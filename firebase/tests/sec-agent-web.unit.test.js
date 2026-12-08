@@ -247,7 +247,7 @@ describe('בדיקה סטטית של המודול', () => {
   const src = fs.readFileSync(path.join(__dirname, '../functions/lib/sec-agent-web.js'), 'utf8');
   it('אין כתיבה למסד, אין שליחה, אין הצהרות כלים בקריאת החיפוש', () => {
     assert.ok(!/\.(set|update|delete|batch|runTransaction|collection|doc|create)\(/.test(src));
-    assert.deepEqual([...src.matchAll(/(\w+)\.add\(/g)].map((m) => m[1]).filter((w) => w !== 'seen'), [], 'add רק ל-Set של כתובות');
+    assert.deepEqual([...src.matchAll(/(\w+)\.add\(/g)].map((m) => m[1]).filter((w) => w !== 'seen' && w !== 'fileSeen' && w !== 'have'), [], 'add רק ל-Set של כתובות'); // 8.12.2026: fileSeen (קישורים להורדת קובץ) ו-have (כפילויות בתוך linksOf)
     assert.ok(!/firebase-admin|tenant/.test(src), 'בלי גישה למסד');
     assert.ok(!/functionDeclarations/.test(src));
     assert.ok(!/require\(['"]\.\/sec-tools['"]\)/.test(src), 'לא תלוי ב-sec-tools (בלי מעגל)');
@@ -276,7 +276,7 @@ describe('אחרי חיבור (sec-agent-tools): דגל כבוי = main, גם ע
   it('דלוק: שני הכלים מוצעים (גם במנהל עם הגבלת סניפים), לפני refuseOffTopic; PROMPT בהנחיה; ניתוב ומקור דרך sec-tools', async () => {
     for (const o of OPTS) {
       const L = ST.toolsFor('app', Object.assign({ agent: true, feat: {} }, o));
-      assert.deepEqual(L.slice(-3), ['webSearch', 'readPage', 'refuseOffTopic'], JSON.stringify(o));
+      assert.deepEqual(L.slice(-4), ['webSearch', 'readPage', 'sendWebFile', 'refuseOffTopic'], JSON.stringify(o)); // 8.12.2026: sendWebFile (sec-agent-grpfile) – אחרון ברשימת המודולים
     }
     assert.ok(ST.systemPrompt({ name: 'גיטי', addr: 'f', today: '2026-12-02', q: 'x', pol: ST.policyOf('x'), mr: [], agent: true }).includes(WEB.PROMPT));
     assert.equal((await ST.runTool('readPage', { url: 'http://x.example/' }, ctxOf())).why, 'http');

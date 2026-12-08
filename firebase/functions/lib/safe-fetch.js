@@ -10,6 +10,9 @@
 //   - http רק ל-127.0.0.1, ורק באמולטור (FUNCTIONS_EMULATOR==='true') – לבדיקות.
 // הקישור עצמו מגיע תמיד מרשימה שהשרת חילץ מהמייל (lib/sec-mail-tools.js), לעולם לא כתובת חופשית מהמודל.
 // נקודת הרחבה לשלב ב (מילוי טפסים באתרים – לא עכשיו): fetchSafe מיוצא לשימוש חוזר.
+// 8.12.2026 (גיטי מורידה קובץ ושולחת לקבוצה – lib/sec-agent-grpfile.js): אפשרויות חדשות, רק כשמעבירים אותן במפורש:
+//   o.types  – רשימת סוגי תוכן מותרים (במקום typeOk), o.max – תקרה בבתים (לא מעל SI.MAX_FILE), o.accept – כותרת Accept.
+//   עם o.types מוחזר גם cd (Content-Disposition, עד 300 תווים) לשם הקובץ. בלי האפשרויות – התנהגות זהה בדיוק לקודם (מייל, readPage).
 const dns = require('node:dns');
 const net = require('node:net');
 const https = require('node:https');
@@ -106,6 +109,13 @@ async function vet(host, emu, resolve) {
 const mainType = (ct) => String(ct || '').split(';')[0].trim().toLowerCase();
 function typeOk(ct) { const t = mainType(ct); return t === 'text/html' || t === 'text/plain' || t === 'application/pdf' || /^image\/[a-z0-9.+-]{1,40}$/.test(t); }
 const capOf = (ct) => (/^text\//.test(mainType(ct)) ? HTML_MAX : FILE_MAX());
+// האפשרויות החדשות (8.12.2026) – מנוקות פעם אחת ב-fetchSafe. null = לא הועברו (ההתנהגות הקודמת)
+function optsOf(opt) {
+  const types = Array.isArray(opt.types) ? opt.types.filter((t) => typeof t === 'string' && /^[a-z0-9.+-]{1,60}\/[a-z0-9.+-]{1,100}$/.test(t)).map((t) => t.toLowerCase()) : null;
+  const max = Number.isInteger(opt.max) && opt.max > 0 ? Math.min(opt.max, FILE_MAX()) : 0;
+  const accept = typeof opt.accept === 'string' && opt.accept.length <= 300 && !/[\r\n\u0000-\u001f]/.test(opt.accept) ? opt.accept : '';
+  return { types, max, accept };
+}
 
 // פנייה אחת (בלי הפניות). מחזירה { status, loc, ctype, buf }
 function once(c, ip, o) {
@@ -115,13 +125,13 @@ function once(c, ip, o) {
     const mod = c.emu ? http : https;
     const lookup = (h, opts, cb) => { if (opts && opts.all) cb(null, [{ address: ip.address, family: ip.family }]); else cb(null, ip.address, ip.family); };
     const req = mod.request({ protocol: c.u.protocol, hostname: c.host, port: c.u.port || (c.emu ? 80 : 443), path: (c.u.pathname || '/') + (c.u.search || ''), method: 'GET', lookup, agent: false,
-      headers: { 'User-Agent': UA, Accept: 'text/html,text/plain,application/pdf,image/*;q=0.9,*/*;q=0.1', 'Accept-Encoding': 'gzip, deflate, br' } }, (res) => {
+      headers: { 'User-Agent': UA, Accept: o.x.accept || 'text/html,text/plain,application/pdf,image/*;q=0.9,*/*;q=0.1', 'Accept-Encoding': 'gzip, deflate, br' } }, (res) => {
       const st = res.statusCode || 0;
       if (st >= 300 && st < 400 && res.headers.location) { res.resume(); return end(null, { status: st, loc: String(res.headers.location) }); }
       if (st < 200 || st >= 300) { res.resume(); return end(fail('http-' + st)); }
       const ctype = String(res.headers['content-type'] || '');
-      if (!typeOk(ctype)) { res.destroy(); return end(fail('type')); }
-      const cap = capOf(ctype);
+      if (o.x.types ? !o.x.types.includes(mainType(ctype)) : !typeOk(ctype)) { res.destroy(); return end(fail('type')); }
+      const cap = o.x.max || capOf(ctype);
       if (Number(res.headers['content-length']) > cap) { res.destroy(); return end(fail('too-big')); }
       const enc = String(res.headers['content-encoding'] || 'identity').trim().toLowerCase();
       let src = res;
@@ -131,7 +141,7 @@ function once(c, ip, o) {
       else if (enc !== 'identity' && enc !== '') { res.destroy(); return end(fail('encoding')); }
       const chunks = []; let n = 0;
       src.on('data', (ch) => { n += ch.length; if (n > cap) { res.destroy(); if (src !== res) src.destroy(); return end(fail('too-big')); } chunks.push(ch); });
-      src.on('end', () => end(null, { status: st, ctype, buf: Buffer.concat(chunks) }));
+      src.on('end', () => end(null, { status: st, ctype, buf: Buffer.concat(chunks), cd: String(res.headers['content-disposition'] || '').slice(0, 300) }));
       src.on('error', () => end(fail('read')));
       res.on('error', () => end(fail('read')));
     });
@@ -141,9 +151,10 @@ function once(c, ip, o) {
   });
 }
 
-// הורדה בטוחה. o: { resolve (לבדיקות – תרגום שם מדומה), totalMs }. מחזירה { url, status, ctype, type, buf }. זורקת Error עם code
+// הורדה בטוחה. o: { resolve (לבדיקות – תרגום שם מדומה), totalMs, types?, max?, accept? }. מחזירה { url, status, ctype, type, buf } (+ cd עם types). זורקת Error עם code
 async function fetchSafe(raw, o) {
   const opt = o || {};
+  const x = optsOf(opt);
   const reqs = [];
   let to = false, timer;
   const tmo = new Promise((_, rej) => { timer = setTimeout(() => { to = true; reqs.forEach((r) => { try { r.destroy(); } catch (e) { /* */ } }); rej(fail('timeout')); }, opt.totalMs || TOTAL_MS); });
@@ -153,13 +164,15 @@ async function fetchSafe(raw, o) {
       const c = checkUrl(url);
       const ip = await vet(c.host, c.emu, opt.resolve);
       if (to) throw fail('timeout');
-      const r = await once(c, ip, { reqs, timedOut: () => to });
+      const r = await once(c, ip, { reqs, timedOut: () => to, x });
       if (r.loc) {
         if (hop === MAX_REDIRECTS) throw fail('redirects');
         try { url = new URL(r.loc, c.u).href; } catch (e) { throw fail('bad-url'); }
         continue;
       }
-      return { url: c.u.href, status: r.status, ctype: r.ctype, type: mainType(r.ctype), buf: r.buf };
+      const out = { url: c.u.href, status: r.status, ctype: r.ctype, type: mainType(r.ctype), buf: r.buf };
+      if (x.types) out.cd = r.cd;
+      return out;
     }
     throw fail('redirects');
   };

@@ -213,7 +213,7 @@ const CAP_DAY = 50;           // קריאות סיכום לכל עסק ביום 
 const SUM_IN = 6000, SUM_OUT = 2048; // השמירה מראש: קלט מרבי (הנחיה + עד IN_MAX תווים, טוקן לכל תו) ומגבלת הפלט של המודל המהיר
 const IN_MAX = 4000, MSGS_MAX = 120;
 // תיקון סבב 1: כלים שמביאים תוכן של צד שלישי (מייל, דפים, טקסט של עובדים/קבוצות). אחרי שהופעל אחד מהם בתור – proposeMemory לא מוצע ולא רץ (secretary.js)
-const THIRD = new Set(['searchMail', 'readMail', 'webSearch', 'readPage', 'getStaffRequests', 'getGroupMessages', 'getPendingQueue', 'getEmployeeNotes', 'fetchMailLink']);
+const THIRD = new Set(['searchMail', 'readMail', 'webSearch', 'readPage', 'getStaffRequests', 'getGroupMessages', 'getPendingQueue', 'getEmployeeNotes', 'fetchMailLink', 'sendWebFile']);
 const BLOCK_SRC = new Set([...THIRD, 'getSensitiveInfo', 'getEmployeeActivity']);
 // היסטוריה (הודעות קודמות) שבה הוצג תוכן של צד שלישי: מיילים (mref), חיפוש (sx), או כלי מ-THIRD ברשימת הכלים שהופעלו (tl);
 //   3.12.2026 (שלב 6): גם הודעת סיום של משימה ברקע שנשענה על תוכן של צד שלישי (jt3, lib/sec-agent-job.js)
