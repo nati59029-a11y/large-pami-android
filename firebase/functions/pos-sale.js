@@ -171,6 +171,7 @@ const log = (tx, db, o) => tx.set(db.collection('poslog').doc(), Object.assign({
 //   מהחדשה לישנה (posshift/{dev}-S{no}, עד SH_BACK משמרות אחורה, בלי שאילתה ובלי אינדקס) – הראשונה שנפתחה עד soldAt.
 //   שעון מכשיר שמאחר מעט: מכירה רגע אחרי פתיחת המשמרת נופלת בדרך כלל לפער שבין ה-Z לפתיחה – ומשם למשמרת הפתוחה.
 //   המשמרת הזו כבר נסגרה (Z) – shift שלה, shLate: true (לא נספרת ב-Z הסגור), lateTo = המשמרת הפתוחה עכשיו (מוצגת שם בנפרד) + רישום ביומן.
+//   אין משמרת פתוחה – בלי lateTo; פתיחת המשמרת הבאה של הקופה (pos-cash.js open) מסמנת לה lateTo.
 //   נמכרה אחרי סגירת המשמרת (בין משמרות) / לא נמצאה – המשמרת הפתוחה עכשיו (אם יש).
 const SH_BACK = 10;
 async function shiftAt(tx, db, d, dev, t, off) {
@@ -671,7 +672,7 @@ async function saleIn(request) {
     if (promoOff.length) log(tx, db, { act: 'promoOff', sale: id, dev: input.dev, br, by: who.uid, note: promoOff.join(',').slice(0, 200) });
     if (debtWarn) log(tx, db, { act: 'creditOver', sale: id, dev: input.dev, br, by: who.uid, amt: debt });
     if (sh.late) log(tx, db, { act: 'shiftLate', sale: id, dev: input.dev, br, by: who.uid, amt: gross, shift: sh.shift, lateTo: sh.cur, soldAt: input.soldAt,
-      note: 'מכירה בלי רשת הגיעה אחרי שדוח ה-Z של המשמרת שלה נסגר – לא נספרה ב-Z שלה' + (sh.cur ? '; מוצגת בדוח של המשמרת הנוכחית' : '') });
+      note: 'מכירה בלי רשת הגיעה אחרי שדוח ה-Z של המשמרת שלה נסגר – לא נספרה ב-Z שלה' + (sh.cur ? '; מוצגת בדוח של המשמרת הנוכחית' : '; תוצג בדוח של המשמרת הבאה של הקופה') });
     res = Object.assign({ ok: true }, out);
   })).catch(async (e) => {
     if (rejectLog) { try { await db.collection('poslog').doc().set(Object.assign({ at: Date.now(), dev: input.dev, by: who.uid }, rejectLog)); } catch (x) { /* */ } }

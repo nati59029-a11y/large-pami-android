@@ -143,11 +143,17 @@ describe('משמרת מול המכירה האמיתית (posSale / posReturn / p
     assert.equal((await get('posz/' + z2.r.id)).late.n, 1);
   });
 
-  it('מכירה בלי רשת שנמכרה בין משמרות / כשאין משמרת – המשמרת הפתוחה עכשיו, או בלי shift; מכירה מקוונת בלי משמרת – בלי shift', async () => {
+  it('מכירה בלי רשת שנמכרה בין משמרות / כשאין משמרת – המשמרת הפתוחה עכשיו, או בלי shift; מאוחרת שהגיעה כשאין משמרת – מוצגת במשמרת הבאה; מכירה מקוונת בלי משמרת – בלי shift', async () => {
     const s0 = await sell(CASH);
     assert.equal((await get('possale/' + s0.id)).shift, undefined);
     const S1 = (await cash(CASH, { op: 'open', dev: 'K1', inst: INST1 })).r.shift;
     assert.equal(R(await zz(CASH, { op: 'close', shift: S1, counted: 50000 })), 'ok');
+    // נמכרה בלי רשת במשמרת S1, הגיעה אחרי ה-Z כשאין משמרת פתוחה – shLate בלי lateTo; פתיחת המשמרת הבאה מצרפת אותה
+    const tIn = (await get('posshift/' + S1)).openAt;
+    const o0 = await sell(CASH, { off: true, soldAt: tIn });
+    const ov = await get('possale/' + o0.id);
+    assert.deepEqual([ov.shift, ov.shLate, ov.lateTo], [S1, true, undefined]);
+    assert.match((await all('poslog', ['act', 'shiftLate']))[0].note, /המשמרת הבאה/);
     const tGap = Date.now() + 10;
     await new Promise((r) => setTimeout(r, 30));
     const g0 = await sell(CASH, { off: true, soldAt: tGap });
@@ -156,7 +162,16 @@ describe('משמרת מול המכירה האמיתית (posSale / posReturn / p
     const g1 = await sell(CASH, { off: true, soldAt: tGap });
     const v = await get('possale/' + g1.id);
     assert.deepEqual([v.shift, v.shLate], [S2, undefined]);
-    assert.equal((await all('poslog', ['act', 'shiftLate'])).length, 0);
+    assert.equal((await all('poslog', ['act', 'shiftLate'])).length, 1);
+    assert.equal((await get('possale/' + o0.id)).lateTo, S2);
+    const x2 = await zz(CASH, { op: 'x', shift: S2 });
+    assert.deepEqual([x2.r.rep.n, x2.r.rep.late.n, x2.r.rep.late.sales, x2.r.rep.late.ids[0].id], [1, 1, 4990, o0.id]);
+    const z2 = await zz(CASH, { op: 'close', shift: S2, counted: 50000 + 4990 });
+    assert.deepEqual([z2.r.rep.diff, z2.r.rep.late.n], [0, 1]);
+    // משמרת שלישית – כבר לא מצרפת אותה שוב
+    const S3 = (await cash(CASH, { op: 'open', dev: 'K1', inst: INST1 })).r.shift;
+    assert.equal((await get('possale/' + o0.id)).lateTo, S2);
+    assert.equal((await zz(CASH, { op: 'x', shift: S3 })).r.rep.late, undefined);
   });
 
   it('משמרת פתוחה מלפני העדכון (בלי sv): גם מכירות / החזרות של הקופה בלי shift מאז הפתיחה נספרות', async () => {
@@ -171,11 +186,20 @@ describe('משמרת מול המכירה האמיתית (posSale / posReturn / p
     // של קופה אחרת / לפני הפתיחה – לא
     await set('possale/K2-000901', { id: 'K2-000901', dev: 'K2', gross: 7000, pm: { cash: 7000 }, st: 'ok', soldAt: at, at });
     await set('possale/K1-000900', { id: 'K1-000900', dev: 'K1', gross: 8000, pm: { cash: 8000 }, st: 'ok', soldAt: sh.openAt - 5000, at: sh.openAt - 5000 });
+    // תשלום חוב מהשרת הישן: חוב 10 ₪ ששולם ב-20 ₪ (עודף 10 – רק בקבלה); ועוד אחד: 30 ₪ = אשראי 20 + מזומן 20 (עודף 10); ועוד אחד בלי קבלה – bad
+    await set('ardoc/rcD-K1-901', { t: 'rc', gross: 1000 });
+    await set('pospay/D-rcD-K1-901-1', { debtPay: 'rcD-K1-901', cust: 'c2', m: 'cash', amt: 2000, i: 1, dev: 'K1', at });
+    await set('ardoc/rcD-K1-902', { t: 'rc', gross: 3000 });
+    await set('pospay/D-rcD-K1-902-1', { debtPay: 'rcD-K1-902', cust: 'c2', m: 'card', amt: 2000, i: 1, dev: 'K1', at });
+    await set('pospay/D-rcD-K1-902-2', { debtPay: 'rcD-K1-902', cust: 'c2', m: 'cash', amt: 2000, i: 2, dev: 'K1', at });
+    await set('pospay/D-rcD-K1-903-1', { debtPay: 'rcD-K1-903', cust: 'c2', m: 'cash', amt: 5000, i: 1, dev: 'K1', at });
     await sell(CASH, { pays: [{ m: 'cash', amt: 4990 }] }); // השרת החדש – עם shift
     const x = await zz(CASH, { op: 'x', shift: S1 });
     const rep = x.r.rep;
-    assert.deepEqual([rep.n, rep.sales, rep.rets, rep.bad], [2, 10990, 500, 0]);
+    assert.deepEqual([rep.n, rep.sales, rep.rets, rep.bad], [2, 10990, 500, 1]);
     assert.deepEqual(rep.pay, { cash: 7990, card: 3000 });
-    assert.equal(rep.cash.expected, 50000 + 7990 - 500);
+    assert.deepEqual(rep.dpay, { cash: 1000 + 1000, card: 2000 });
+    assert.equal(rep.cash.debt, 2000);
+    assert.equal(rep.cash.expected, 50000 + 7990 + 2000 - 500);
   });
 });

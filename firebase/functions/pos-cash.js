@@ -39,9 +39,29 @@ async function shiftData(db, id, tx, sh) {
   const [s, p, r, lt, s0, p0, r0] = await Promise.all([get(q('possale')), get(q('pospay')), get(q('posret')), get(q('possale', 'lateTo')), since('possale'), since('pospay'), since('posret')]);
   const free = (x) => x.docs.filter((d) => d.get('dev') === sh.dev && d.get('shift') == null);
   const sd = (d) => Object.assign({ id: d.id }, d.data());
-  const agg = AG.zAgg(s.docs.concat(legacy ? free(s0) : []).map(sd), p.docs.concat(legacy ? free(p0) : []).map((d) => d.data()), r.docs.concat(legacy ? free(r0) : []).map((d) => d.data()));
+  const pays = p.docs.map((d) => d.data()).concat(legacy ? await legacyDebt(db, get, free(p0).map((d) => d.data())) : []);
+  const agg = AG.zAgg(s.docs.concat(legacy ? free(s0) : []).map(sd), pays, r.docs.concat(legacy ? free(r0) : []).map((d) => d.data()));
   agg.late = AG.lateAgg(lt.docs.map(sd));
   return agg;
+}
+// תשלום חוב מהשרת הישן (pospay עם debtPay, בלי chg): amt = מה שנמסר, העודף נשמר רק בקבלה. המזומן נטו = סכום הקבלה (ardoc.gross = סכום החוב ששולם)
+// פחות התשלומים שאינם מזומן (כלל הסגירה של posDebtPay: Σamt − chg = הסכום, עודף רק במזומן). העודף נרשם על תשלום המזומן הראשון (כמו בשרת החדש).
+// קבלה שלא נמצאה / לא תואמת – התשלומים שלה לא נספרים (bad), במקום לנפח את המזומן הצפוי.
+async function legacyDebt(db, get, pays) {
+  const by = {};
+  for (const x of pays) if (x && x.debtPay != null && x.chg == null) (by[x.debtPay] = by[x.debtPay] || []).push(x);
+  const ids = Object.keys(by).filter((k) => /^[A-Za-z0-9_-]{1,120}$/.test(k));
+  const rc = {};
+  await Promise.all(ids.map(async (k) => { const v = await get(db.doc('ardoc/' + k)); rc[k] = v.exists ? v.get('gross') : null; }));
+  return pays.map((x) => {
+    if (!x || x.debtPay == null || x.chg != null) return x;
+    const list = by[x.debtPay] || [], g = rc[x.debtPay];
+    const cash = list.filter((y) => y.m === 'cash' && Number.isInteger(y.amt)).reduce((a, y) => a + y.amt, 0);
+    const other = list.filter((y) => y.m !== 'cash' && Number.isInteger(y.amt)).reduce((a, y) => a + y.amt, 0);
+    const chg = Number.isInteger(g) ? cash + other - g : -1;
+    if (chg < 0 || chg > cash) return { m: x.m, bad: true }; // pos-agg: בלי סכום – נספר ב-bad
+    return x === list.find((y) => y.m === 'cash') ? Object.assign({}, x, { chg }) : Object.assign({}, x, { chg: 0 });
+  });
 }
 function mine(sh, who, role) {
   if (sh.cashier !== who.uid && role !== 'lead' && role !== 'manager') throw G.deny('not-yours', 'המשמרת של קופאי אחר');
@@ -77,6 +97,11 @@ async function cash(request) {
       const no = (Number.isInteger(d.lastShift) ? d.lastShift : 0) + 1;
       if (no > 999999) throw G.pre('too-many', 'מונה המשמרות מלא');
       const id = shiftId(input.dev, no);
+      // 8.12.2026: מכירות מאוחרות (shLate) של הקופה שהגיעו כשלא הייתה משמרת פתוחה (בלי lateTo) – מוצגות במשמרת החדשה.
+      // שאילתת שוויון על שני שדות (shLate, dev) – אינדקסים רגילים, בלי אינדקס מורכב
+      const lq = await tx.get(db.collection('possale').where('shLate', '==', true).where('dev', '==', input.dev).limit(300));
+      const orphan = lq.docs.filter((x) => x.get('lateTo') == null).slice(0, 200);
+      for (const x of orphan) tx.update(x.ref, { lateTo: id });
       tx.create(db.doc('posshift/' + id), { id, dev: input.dev, br: d.br || '_', no, cashier: who.uid, st: 'open', open, mv: [], ack: 0, openAt: now, by: who.uid, sv: 2 }); // sv 2 (8.12.2026): המכירות נושאות shift
       tx.update(dref, { shift: id, lastShift: no, upd: now });
       out = { ok: true, shift: id, no, open };
