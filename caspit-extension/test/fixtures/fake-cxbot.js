@@ -48,11 +48,21 @@ function start(o) {
       }
       // 0.1.31: מבצעים לכספית – S.pq = [מבצעים מוכנים], S.pqMan = [טיפול ידני]; S.pm = { id: 'p'|'d'|'x'|'m' } (כמו cxPromo); S.markFail = 'd' → הסימון נכשל פעם אחת
       //   S.pr = { id: run } – הריצה שרשמה p (d / x רק מאותה ריצה, rc – רק על p); ids – רק מה שאושר; p שנשאר → cl (לא נספר ב-max) + man 'stale'
-      // 0.1.32: S.pauto = { on, en, off, onAt } (כמו cxcfg/main – ברירת מחדל פועל); auto:true כשכבוי → כלום; report promo alarm → off (כמו pqAutoStop)
-      const pauto = () => (S.pauto = S.pauto || { on: true, en: true, off: null, onAt: null });
-      if (op === 'promoQ' && b.auto === true && !pauto().on) return send(200, { ok: true, list: [], cl: [], man: [], ed: 0, off: 0, busy: 0, tot: 0, auto: false, pauto: pauto() });
+      // 0.1.32: S.pauto = { on, en, off, onAt, clr } (כמו cxcfg/main – ברירת מחדל פועל); auto:true כשכבוי → כלום; report promo alarm → off (כמו pqAutoStop)
+      // סבב בדיקה 1: עצירה באזעקה → promoQ ריק (halted) ו-promoMark p נדחה גם בלי auto; אזעקה נוספת → off.more; התשובה ל-report מחזירה aid;
+      //   S.reportFail – report נכשל (רשת); S.reenable() – מנהל מפעיל מחדש (clr = מזהי האזעקות שנוקו)
+      const pauto = () => (S.pauto = S.pauto || { on: true, en: true, off: null, onAt: null, clr: [] });
+      S.reenable = () => { const p0 = pauto(), ids = p0.off ? [p0.off.id].concat((p0.off.more || []).map((a) => a.id)) : []; S.pauto = { on: true, en: true, off: null, onAt: Date.now(), clr: (p0.clr || []).concat(ids) }; };
+      if (op === 'promoQ' && (pauto().off || (b.auto === true && !pauto().on))) return send(200, { ok: true, list: [], cl: [], man: [], ed: 0, off: 0, busy: 0, tot: 0, auto: false, pauto: pauto(), halted: !!pauto().off });
+      if (op === 'promoMark' && b.st === 'p' && pauto().off) return send(409, { ok: false, reason: 'promo-halted' });
       if (op === 'promoMark' && b.auto === true && !pauto().on) return send(409, { ok: false, reason: 'promo-auto-off' });
-      if (op === 'report' && b.kind === 'promo' && b.st === 'alarm' && !pauto().off) S.pauto = Object.assign({}, pauto(), { on: false, off: { at: Date.now(), c: b.c, run: b.run } });
+      if (op === 'report' && b.kind === 'promo' && b.st === 'alarm') {
+        if (S.reportFail) return send(500, { ok: false, reason: 'internal' });
+        const p0 = pauto(), aid = b.aid || b.run, rec = { at: Date.now(), c: b.c, run: b.run, id: aid };
+        const known = (p0.clr || []).includes(aid) || (p0.off && [p0.off.id].concat((p0.off.more || []).map((a) => a.id)).includes(aid));
+        if (!known) S.pauto = Object.assign({}, p0, { on: false, off: p0.off ? Object.assign({}, p0.off, { more: (p0.off.more || []).concat([rec]) }) : Object.assign(rec, { more: [] }) });
+        return send(200, { ok: true, aid });
+      }
       if (op === 'promoQ') {
         const list = [], cl = [], man = (S.pqMan || []).slice(), max = b.max, ids = Array.isArray(b.ids) ? b.ids : null; let ed = 0, more = 0;
         for (const x of S.pq || []) {
@@ -65,7 +75,8 @@ function start(o) {
           list.push(x);
         }
         const out = { ok: true, list, cl, man, ed, off: 0, busy: 0, more, tot: (S.pq || []).length, auto: pauto().on, pauto: pauto() };
-        if (S.offAfterQ && b.auto === true) { S.offAfterQ = false; S.pauto = { on: false, en: false, off: null, onAt: null }; } // 0.1.32: כיבוי באמצע ריצה
+        if (S.haltAfterQ) { S.haltAfterQ = false; S.pauto = Object.assign({}, pauto(), { on: false, off: { at: Date.now(), c: 'promo-push-alarm', run: 'other12345', id: 'hother12345', more: [] } }); } // סבב בדיקה 1: אזעקה ממקום אחר
+        if (S.offAfterQ && b.auto === true) { S.offAfterQ = false; S.pauto = { on: false, en: false, off: null, onAt: null, clr: [] }; } // 0.1.32: כיבוי באמצע ריצה
         return send(200, out);
       }
       if (op === 'promoMark') {

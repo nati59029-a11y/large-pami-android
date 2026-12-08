@@ -2398,12 +2398,23 @@ async function pwOne(tab, x, run, auto) {
 // → promoSt { st:'ok'|'fail'|'alarm'|'none'|'off', at, recs, n, code, msg, auto?, left? }
 // ids (תיקון בודק 6) – בדיוק המבצעים שהוצגו בחלון האישור ובעל העסק אישר; השרת מחזיר רק מהם (ובודק אותם שוב), וגם כאן מסננים – אף פעם לא משהו אחר.
 // auto – השרת מחזיר את כל התור רק כשההעברה האוטומטית פועלת (auto:true בתשובה); אחרת – כלום, ולא פותחים את כספית.
-// אזעקה (בשתי הדרכים) → promoHalt מקומי + report alarm (השרת כותב cxcfg/main.promoAutoOff ומתריע למנהל) → אין העברה אוטומטית עד הפעלה מחדש באפליקציה.
+// אזעקה (בשתי הדרכים) → promoHalt מקומי { aid } + report alarm עם aid (השרת כותב cxcfg/main.promoAutoOff ומתריע למנהל) → אין שום העברה (גם לא בלחיצה)
+// עד שמנהל מפעיל מחדש באפליקציה (סבב בדיקה 1).
 const PROMO_IDS = (v) => Array.isArray(v) && v.length > 0 && v.length <= PROMO_ALL + PROMO_CL && v.every((q) => typeof q === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(q)) && new Set(v).size === v.length;
 async function promoPush(ids) {
   if (busy) return { ok: false, code: 'busy' };
   if (!PROMO_IDS(ids)) return { ok: false, code: 'promo-ids' };
+  if (await get('promoHalt')) return { ok: false, code: 'promo-halted' }; // סבב בדיקה 1: אחרי אזעקה – גם הלחיצה עצורה עד הפעלה מחדש
   return promoRun({ ids });
+}
+// סבב בדיקה 1: דיווח האזעקה לשרת. sent רק כשהשרת החזיר את אותו aid (רשם את העצירה); אחרת שולחים שוב בכל tick (גם מחוץ לשעות)
+async function haltSend(h) {
+  const c = /^[a-z0-9-]{1,30}$/.test(h.c || '') ? h.c : 'promo-push-alarm';
+  const r = await (await api()).call('report', { run: h.run, kind: 'promo', st: 'alarm', c, n: {}, aid: h.aid }).catch(() => null);
+  if (!r || r.aid !== h.aid) return h;
+  const h2 = Object.assign({}, h, { sent: true });
+  await set({ promoHalt: h2 });
+  return h2;
 }
 async function promoRun(o) {
   if (busy) return { ok: false, code: 'busy' };
@@ -2418,8 +2429,10 @@ async function promoRun(o) {
   await set({ promoSt: out });
   let tab = null, rep = true;
   try {
+    if (await get('promoHalt')) { rep = false; throw P.err('promo-halted', 'העברת המבצעים עצורה אחרי אזעקה'); } // סבב בדיקה 1
     const q = await (await api()).call('promoQ', Object.assign({ max: PROMO_ALL }, auto ? { auto: true } : { ids })).catch((e) => { if (auto) rep = false; throw e; }); // אוטומטי: השרת לא ענה / שרת ישן (bad-field) – בלי report
     if (auto && q.auto !== true) { out.st = 'off'; rep = false; out.pauto = q.pauto || null; return { ok: true, n: 0, off: true }; } // כבוי / נעצר באזעקה / שרת ישן – לא נוגעים בכספית
+    if (q.halted) { rep = false; throw P.err('promo-halted', 'העברת המבצעים עצורה אחרי אזעקה'); } // השרת: עצירה באזעקה (גם ממחשב / ריצה אחרת)
     const ok1 = (x) => x && (!ids || ids.includes(x.id));
     const list = (Array.isArray(q.cl) ? q.cl : []).filter(ok1).slice(0, PROMO_CL).map((x) => ({ id: x.id, n: x.n, cl: true })).concat((Array.isArray(q.list) ? q.list : []).filter((x) => ok1(x) && !x.cl)); // בדיקות קריסה (בלי יצירה) קודם
     const man = (q.man || []).slice(0, 50);
@@ -2439,7 +2452,8 @@ async function promoRun(o) {
       out.recs.push(r);
       await set({ promoSt: out });
       if (r.stop) { const e = P.err(r.stop, r.stopMsg); throw e; }
-      if (auto && r.st === 'claimed' && r.err === 'promo-auto-off') throw P.err('promo-auto-off', 'ההעברה האוטומטית כובתה באמצע הריצה'); // מנהל כיבה / אזעקה – עוצרים בשקט
+      if (auto && r.st === 'claimed' && r.err === 'promo-auto-off') throw P.err('promo-auto-off', 'ההעברה האוטומטית כובתה באמצע הריצה'); // מנהל כיבה – עוצרים בשקט
+      if (r.st === 'claimed' && r.err === 'promo-halted') throw P.err('promo-halted', 'העברת המבצעים נעצרה באזעקה באמצע הריצה'); // סבב בדיקה 1: אזעקה (גם ממקום אחר)
     }
     out.st = 'ok';
     return { ok: true };
@@ -2451,7 +2465,9 @@ async function promoRun(o) {
     if (tab) await inMain(tab, () => window.__cxHook && window.__cxHook.discover(false)).catch(() => {});
     for (const r of out.recs) out.n[r.st] = (out.n[r.st] || 0) + 1;
     out.end = Date.now();
-    if (out.st === 'alarm') await set({ promoHalt: { at: out.end, run, c: out.code } }); // 0.1.32: גם אם הדיווח לשרת ייכשל – promoTick לא יעביר עד שהשרת יאשר הפעלה מחדש
+    // 0.1.32: גם אם הדיווח לשרת ייכשל – לא מעבירים עד שהשרת יאשר שהאזעקה הזו (aid) נוקתה בהפעלה מחדש
+    const halt = out.st === 'alarm' ? { at: out.end, run, c: out.code, aid: 'h' + out.end.toString(36) + Math.random().toString(36).slice(2, 10) } : null;
+    if (halt) await set({ promoHalt: halt });
     await set({ promoSt: out });
     if (auto) await set({ promoAutoSt: { slot: o.slot || null, st: out.st, at: out.at, end: out.end, run, n: out.n, left: out.left || 0, code: out.code } });
     busy = false;
@@ -2460,39 +2476,34 @@ async function promoRun(o) {
       const man = (out.man || []).filter((m) => m.why !== 'stale' && m.why !== 'check').length + ['exists', 'unsure', 'item', 'claimed'].reduce((s, k) => s + (out.n[k] || 0), 0);
       const n = { ok: out.n.ok || 0, rec: out.n.rec || 0, man, err: out.n.form || 0, stk: out.stk || 0, left: out.left || 0 };
       const c = /^[a-z0-9-]{1,30}$/.test(out.code || '') ? out.code : out.code ? 'fail' : undefined;
-      const sent = await (await api()).call('report', Object.assign({ run, kind: 'promo', st: out.st === 'run' ? 'fail' : out.st, n }, c ? { c } : {}, auto ? { auto: true } : {})).then(() => true, () => false);
-      if (out.st === 'alarm' && sent) await set({ promoHalt: { at: out.end, run, c: out.code, sent: true } });
+      const r = await (await api()).call('report', Object.assign({ run, kind: 'promo', st: out.st === 'run' ? 'fail' : out.st, n }, c ? { c } : {}, auto ? { auto: true } : {}, halt ? { aid: halt.aid } : {})).catch(() => null);
+      if (halt && r && r.aid === halt.aid) await set({ promoHalt: Object.assign({}, halt, { sent: true }) });
     }
   }
 }
 // 0.1.32: הריצה האוטומטית – אחרי המוצרים, בכל חצי שעה 07:00–23:00 (לא בשבת וחג), פעם אחת לחצי שעה (promoAutoSt.slot), לא כשריצה אחרת פעילה.
-// עצירה מקומית (promoHalt, מאזעקה): לא מעבירים. שואלים את השרת (promoQ max 0) – רק אם מנהל הפעיל מחדש אחרי האזעקה (השרת קיבל אותה ועכשיו פועל,
-// או pauto.onAt > halt.at) העצירה מתבטלת; אם השרת עוד לא יודע על האזעקה (הדיווח נכשל) – שולחים אותו שוב. o.now / o.budgetMs – לבדיקות בלבד.
+// עצירה מקומית (promoHalt, מאזעקה) – סבב בדיקה 1: לא מעבירים. כל עוד השרת לא אישר שקיבל אותה (sent) – שולחים את הדיווח שוב בכל קריאה (גם מחוץ
+// לשעות). העצירה מתבטלת רק כשהשרת קיבל את האזעקה ואחר כך מראה שמנהל ניקה את אותו מזהה (pauto.clr כולל aid) – בלי השוואת שעונים,
+// ולא בגלל הדלקה של המתג. o.now / o.budgetMs – לבדיקות בלבד.
 async function promoTick(o) {
   const now = (o && o.now) || Date.now();
   if (busy || !navigator.onLine || !(await get('token'))) return null;
+  let halt = await get('promoHalt');
+  if (halt && !halt.sent) halt = await haltSend(halt);
   const s = await sched();
   const slot = D.halfSlot(now, s.tz, HRS_FROM, HRS_TO);
-  if (!slot || ((await get('promoAutoSt')) || {}).slot === slot) return null;
+  if (!slot || ((await get('promoAutoSt')) || {}).slot === slot) return halt && !halt.sent ? { st: 'halt' } : null;
   const run = await get('run');
   if (run && !P.isTerminal(run) && Date.now() - (run.touchedAt || 0) < P.STALE_MS) return null; // ריצה לילית פעילה או ממתינה לניסיון חוזר
   await set({ promoAutoSt: Object.assign({}, (await get('promoAutoSt')) || {}, { slot, st: 'chk', at: Date.now() }) }); // חצי השעה נלקחה
-  const halt = await get('promoHalt');
   if (halt) {
-    let q = null;
-    try { q = await (await api()).call('promoQ', { max: 0, auto: true }); } catch (e) { /* בפעם הבאה */ }
-    const pa = q && q.pauto;
-    // sent – השרת קיבל את האזעקה (וכיבה), ולכן on אחר כך = מנהל הפעיל מחדש. לא sent – רק הפעלה מחדש אחרי זמן האזעקה (שעון המחשב מול שעון השרת –
-    // בספק שולחים שוב את האזעקה, ומנהל יפעיל מחדש שוב: בטוח יותר מהעברה כפולה)
-    if (!(pa && pa.on && (halt.sent || +pa.onAt > +halt.at))) {
-      if (pa && !pa.off && !halt.sent) { // השרת לא קיבל את האזעקה – שולחים שוב (מכבה שם ומתריע)
-        const ok = await (await api()).call('report', { run: halt.run, kind: 'promo', st: 'alarm', c: /^[a-z0-9-]{1,30}$/.test(halt.c || '') ? halt.c : 'promo-push-alarm', n: {}, auto: true }).then(() => true, () => false);
-        if (ok) await set({ promoHalt: Object.assign({}, halt, { sent: true }) });
-      }
+    let pa = null;
+    if (halt.sent) { try { pa = ((await (await api()).call('promoQ', { max: 0, auto: true })) || {}).pauto; } catch (e) { /* בפעם הבאה */ } }
+    if (!(halt.sent && pa && !pa.off && Array.isArray(pa.clr) && pa.clr.includes(halt.aid))) {
       await set({ promoAutoSt: Object.assign({}, (await get('promoAutoSt')) || {}, { st: 'halt' }) });
       return { st: 'halt' };
     }
-    await chrome.storage.local.remove('promoHalt'); // מנהל הפעיל מחדש באפליקציה אחרי האזעקה
+    await chrome.storage.local.remove('promoHalt'); // מנהל ניקה את האזעקה הזו בהפעלה מחדש באפליקציה
   }
   if (busy) return null;
   return promoRun({ auto: true, slot, budgetMs: o && o.budgetMs });
@@ -2500,6 +2511,7 @@ async function promoTick(o) {
 // בדיקה לפני האישור בחלון: כמה מבצעים ממתינים (בלי לגעת בכספית). 0.1.32 – בלי מגבלה; auto = מצב ההעברה האוטומטית בשרת
 async function promoPeek() {
   const q = await (await api()).call('promoQ', { max: PROMO_ALL });
+  if (q.halted || (await get('promoHalt'))) return { ok: false, code: 'promo-halted' }; // סבב בדיקה 1
   const list = Array.isArray(q.list) ? q.list : [], cl = (Array.isArray(q.cl) ? q.cl : []).slice(0, PROMO_CL), man = Array.isArray(q.man) ? q.man : [];
   return { ok: true, n: list.length, more: q.more || 0, man: man.length, ed: q.ed || 0, off: q.off || 0, busy: q.busy || 0, names: list.slice(0, 15).map((x) => String(x.n || '').slice(0, 60)),
     cl: cl.map((x) => String(x.n || '').slice(0, 60)), ids: cl.map((x) => x.id).concat(list.map((x) => x.id)), // ids – מה שיאושר בחלון ויועבר ל-promoPush
@@ -2528,7 +2540,7 @@ async function handle(m) {
   if (m.t === 'disc') { if (busy) return { ok: false, code: 'busy' }; runDisc().catch(() => {}); return { ok: true }; }
   // 0.1.31: העברת מבצעים לכספית – רק מהחלון הקופץ, אחרי confirm עם מספר המבצעים (promoPeek)
   if (m.t === 'promoPeek') { if (!(await get('token'))) return { ok: false, code: 'auth' }; return promoPeek(); }
-  if (m.t === 'promoPush') { if (busy) return { ok: false, code: 'busy' }; if (!(await get('token'))) return { ok: false, code: 'auth' }; if (!PROMO_IDS(m.ids)) return { ok: false, code: 'promo-ids' }; promoPush(m.ids.slice()).catch(() => {}); return { ok: true }; }
+  if (m.t === 'promoPush') { if (busy) return { ok: false, code: 'busy' }; if (!(await get('token'))) return { ok: false, code: 'auth' }; if (!PROMO_IDS(m.ids)) return { ok: false, code: 'promo-ids' }; if (await get('promoHalt')) return { ok: false, code: 'promo-halted' }; promoPush(m.ids.slice()).catch(() => {}); return { ok: true }; }
   if (m.t === 'getDisc') { const d = await get('disc'); return { ok: !!d, rep: d ? d.rep : null }; }
   if (m.t === 'sendDisc') {
     const d = await get('disc');

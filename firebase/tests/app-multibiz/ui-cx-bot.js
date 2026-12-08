@@ -127,18 +127,18 @@ async function scenario(browser, www, sa, shots) {
     await page.evaluate(() => closeDlg()); await H.settle(page, 300);
   }
   // 0.1.32: העברה אוטומטית של מבצעים – נעצרה באזעקה: סיבה + "הפעלה מחדש" עם אישור; התוצאה האחרונה; מתג (כיבוי עם אישור)
-  st.pauto = { on: false, en: true, off: { at: T0, c: 'promo-push-alarm', run: 'a1234567' }, onAt: null };
+  st.pauto = { on: false, en: true, off: { at: T0, c: 'promo-push-alarm', run: 'a1234567', id: 'h1', more: [{ at: T0 + 3600e3, c: 'promo-mark', run: 'p7654321', id: 'h2' }], n: 2 }, onAt: null, clr: [] };
   st.pa = { at: T0, st: 'alarm', run: 'a1234567', n: { ok: 3, rec: 1, man: 2, stk: 1, err: 0, left: 4 }, c: 'promo-push-alarm' };
   await page.evaluate(() => { cxBotReset(); rerender(); }); await H.settle(page, 700);
   v = await q(); await shot((sa ? 'sa-' : '') + 'bot-7-pauto-off');
-  check(P + '10 מבצעים אוטומטי: נעצרה באזעקה – סיבה, "הפעלה מחדש", התוצאה האחרונה (הועברו 4 · ידני 2 · תקועים 1 · נשארו 4); RTL, מגע ≥44', /העברה אוטומטית של מבצעים לכספית: נעצרה/.test(v.text) && /נעצרה באזעקה/.test(v.text) && /מבצע כפול/.test(v.text) && /הפעלה מחדש/.test(v.text) && /הועברו 4 · לטיפול ידני 2 · תקועים 1/.test(v.text) && /נשארו לריצה הבאה 4/.test(v.text) && fine(v), { small: v.small, t: v.text.slice(Math.max(0, v.text.indexOf('העברה אוטומטית')), v.text.indexOf('העברה אוטומטית') + 500) });
+  check(P + '10 מבצעים אוטומטי: נעצרה אחרי 2 אזעקות – כל האזעקות, "הפעלה מחדש", התוצאה האחרונה (הועברו 4 · ידני 2 · תקועים 1 · נשארו 4); RTL, מגע ≥44', /העברה אוטומטית של מבצעים לכספית: נעצרה/.test(v.text) && /נעצרה אחרי 2 אזעקות – גם אוטומטית וגם בלחיצה/.test(v.text) && /מבצע כפול/.test(v.text) && /הסימון באפליקציה נכשל/.test(v.text) && /הפעלה מחדש/.test(v.text) && /הועברו 4 · לטיפול ידני 2 · תקועים 1/.test(v.text) && /נשארו לריצה הבאה 4/.test(v.text) && fine(v), { small: v.small, t: v.text.slice(Math.max(0, v.text.indexOf('העברה אוטומטית')), v.text.indexOf('העברה אוטומטית') + 500) });
   const nPa = calls.filter((c) => c.n === 'cxBotTok' && c.d.op === 'promoAuto').length;
   await page.click('[data-a=cxBotPAutoOn]'); await H.settle(page, 300);
   const askTxt = await page.evaluate(() => (document.querySelector('#dlg[open]') || {}).innerText || '');
-  check(P + '10ב "הפעלה מחדש" – קודם חלון אישור, בלי פנייה לשרת', /להפעיל מחדש/.test(askTxt) && calls.filter((c) => c.n === 'cxBotTok' && c.d.op === 'promoAuto').length === nPa, askTxt.slice(0, 200));
+  check(P + '10ב "הפעלה מחדש" – קודם חלון אישור, בלי פנייה לשרת', /היו 2 אזעקות/.test(askTxt) && /להפעיל מחדש/.test(askTxt) && calls.filter((c) => c.n === 'cxBotTok' && c.d.op === 'promoAuto').length === nPa, askTxt.slice(0, 200));
   await page.click('#dlg [data-a=yes]'); await H.settle(page, 600);
   v = await q();
-  check(P + '10ג אישור → cxBotTok { op:promoAuto, on:true }; המתג "פועלת", בלי הודעת העצירה', calls.some((c) => c.n === 'cxBotTok' && c.d.op === 'promoAuto' && c.d.on === true) && /העברה אוטומטית של מבצעים לכספית: פועלת/.test(v.text) && !/נעצרה באזעקה/.test(v.text), v.text.slice(0, 300));
+  check(P + '10ג אישור → cxBotTok { op:promoAuto, on:true }; המתג "פועלת", בלי הודעת העצירה', calls.some((c) => c.n === 'cxBotTok' && c.d.op === 'promoAuto' && c.d.on === true) && /העברה אוטומטית של מבצעים לכספית: פועלת/.test(v.text) && !/נעצרה אחרי/.test(v.text), v.text.slice(0, 300));
   await page.click('[data-a=cxBotPAuto]'); await H.settle(page, 300);
   await page.click('#dlg [data-a=yes]'); await H.settle(page, 600);
   v = await q();

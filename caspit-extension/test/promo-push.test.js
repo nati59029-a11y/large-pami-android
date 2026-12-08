@@ -41,6 +41,7 @@ const P5 = { id: 'pE', n: 'חלב ב-4', k: 'fixed', buy: 1, val: 4, dt: 'ש"ח'
 const BAD = /agw-(all|inv|none|edit|del|copy|file|new-click|item-del|pick-cancel)/;
 async function push(pq, o) {
   Object.assign(srv, { pq, pm: (o && o.pm) || {}, markFail: (o && o.markFail) || null, pqMan: (o && o.man) || [] });
+  if (!(o && o.keepHalt)) { srv.pauto = null; await sw.evaluate(() => chrome.storage.local.remove('promoHalt')); } // סבב בדיקה 1: אחרי אזעקה הכול עצור – כל בדיקה מתחילה "אחרי הפעלה מחדש"
   posts.length = 0;
   const ids = (o && o.ids) || pq.map((x) => x.id); // תיקון בודק 6: בדיוק מה שאושר בחלון
   const r = await sw.evaluate((i) => self.__cxTest.promoPush(i), ids);
@@ -56,7 +57,8 @@ test.before(async () => {
   const f = path.join(ext, 'selectors.json'), j = JSON.parse(fs.readFileSync(f, 'utf8'));
   j.branch.switch.ms = 8000; j.branch.switch.settle = 800; j.branch.switch.reloadMs = 6000;
   fs.writeFileSync(f, JSON.stringify(j));
-  ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--host-resolver-rules=MAP caspit.valu.co.il 127.0.0.1'] });
+  ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--host-resolver-rules=MAP caspit.valu.co.il 127.0.0.1', '--no-proxy-server'] });
+  await ctx.route(/^https?:\/\/(?!(127\.0\.0\.1|localhost|caspit\.valu\.co\.il)[:/])/, (r) => r.abort()); // סבב בדיקה 1: בלי שום רשת אמיתית (כספית – רק המדומה; השרת – 127.0.0.1)
   await ctx.route('https://caspit.valu.co.il/**', caspitRoute);
   sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
   await sw.evaluate(async (t) => { await chrome.storage.local.set({ token: t, biz: { name: 'עסק בדיקה' } }); await chrome.alarms.clearAll(); }, TOKEN);
@@ -283,7 +285,7 @@ const nextW = () => W0 + (slotN++) * 30 * 60e3; // חצי שעה חדשה בכל
 const tickA = (now, budgetMs) => sw.evaluate((o) => self.__cxTest.promoTick(o), { now, budgetMs: budgetMs == null ? 30 * 60e3 : budgetMs });
 async function auto(pq, o) {
   Object.assign(srv, { pq, pm: (o && o.pm) || {}, markFail: null, pqMan: (o && o.man) || [] });
-  if (!(o && o.keepAuto)) srv.pauto = { on: true, en: true, off: null, onAt: null };
+  if (!(o && o.keepAuto)) { srv.pauto = { on: true, en: true, off: null, onAt: null, clr: [] }; await sw.evaluate(() => chrome.storage.local.remove('promoHalt')); }
   posts.length = 0;
   const r = await tickA(nextW(), o && o.budgetMs);
   const s0 = await store();
@@ -346,57 +348,104 @@ test('0.1.32 אוטומטי: מבצע ישן (man old) לעולם לא מועב�
   assert.ok(!srv.ops('promoMark').some((c) => c.id === 'o1'));
 });
 
-test('0.1.32 אזעקה באוטומטי → עצירה (promoHalt + שרת off + report alarm auto); בחצי השעה הבאה – לא מעביר; הפעלה מחדש של מנהל → מעביר', async () => {
+test('0.1.32 אזעקה באוטומטי → עצירה (promoHalt עם aid + שרת off + report alarm); בחצי השעה הבאה – לא מעביר; הדלקת המתג בלי לנקות את האזעקה – עדיין עצור; הפעלה מחדש שמנקה את ה-aid → מעביר', async () => {
   await ls({ agWFail: 'dblSave' });
   const a = await auto([P1, P2]);
   assert.equal(a.st.st, 'alarm', JSON.stringify(a.st));
   assert.equal(a.st.recs.length, 1, 'המבצע הבא לא מטופל');
-  assert.ok(a.halt && a.halt.sent, JSON.stringify(a.halt));
-  const rp = srv.ops('report').at(-1); assert.deepEqual([rp.st, rp.auto], ['alarm', true]);
-  assert.equal(srv.pauto.on, false); assert.ok(srv.pauto.off);
-  // ריצה הבאה: עצירה מקומית + שרת כבוי – בלי כתיבה, בלי סימון
+  assert.ok(a.halt && a.halt.sent && /^h/.test(a.halt.aid), JSON.stringify(a.halt));
+  const rp = srv.ops('report').at(-1); assert.deepEqual([rp.st, rp.auto, rp.aid], ['alarm', true, a.halt.aid]);
+  assert.equal(srv.pauto.on, false); assert.equal(srv.pauto.off.id, a.halt.aid);
+  // ריצה הבאה: עצירה מקומית + שרת עצור – בלי כתיבה, בלי סימון
   await ls();
   const marks0 = srv.ops('promoMark').length;
   const b = await auto([P2], { keepAuto: true });
   assert.deepEqual(b.r, { st: 'halt' }); assert.deepEqual(posts, []); assert.equal(srv.ops('promoMark').length, marks0);
-  // גם בלי העצירה המקומית (מחשב אחר / נמחקה) – השרת לא מחזיר כלום כשכבוי
+  // גם בלי העצירה המקומית (מחשב אחר / נמחקה) – השרת לא מחזיר כלום כשעצור
   await sw.evaluate(() => chrome.storage.local.remove('promoHalt'));
   const c = await auto([P2], { keepAuto: true });
   assert.equal(c.st.st, 'off'); assert.deepEqual(posts, []); assert.equal(srv.ops('promoMark').length, marks0);
-  // הפעלה מחדש באפליקציה (מנהל) אחרי האזעקה → העצירה המקומית מתבטלת, ומעבירים
+  // ליקוי 4: השרת "פועל" עם onAt מאוחר, אבל ה-aid הזה לא נוקה (למשל הדלקה של המתג) → העצירה המקומית נשארת
   await sw.evaluate((h) => chrome.storage.local.set({ promoHalt: h }), a.halt);
-  srv.pauto = { on: true, en: true, off: null, onAt: Date.now() + 1 };
+  srv.pauto = { on: true, en: true, off: null, onAt: Date.now() + 3600e3, clr: ['hother1234'] };
+  const c2 = await auto([P2], { keepAuto: true });
+  assert.deepEqual(c2.r, { st: 'halt' }); assert.deepEqual(posts, []); assert.ok(c2.halt);
+  // הפעלה מחדש שמנקה את האזעקה הזו → העצירה המקומית מתבטלת, ומעבירים
+  srv.pauto = { on: false, en: true, off: { at: Date.now(), c: 'promo-push-alarm', run: a.halt.run, id: a.halt.aid, more: [] }, onAt: null, clr: [] };
+  srv.reenable();
   const d = await auto([P2], { keepAuto: true });
   assert.equal(d.st.st, 'ok', JSON.stringify(d.st)); assert.deepEqual(d.st.recs.map((r) => r.id + ':' + r.st), ['pB:ok']);
   assert.equal(d.halt, undefined);
 });
 
-test('0.1.32 אזעקה שהדיווח שלה לא הגיע לשרת → העצירה המקומית נשארת, והדיווח נשלח שוב בריצה הבאה (השרת נכבה)', async () => {
+test('ליקוי 4: אזעקה שהדיווח שלה לא הגיע לשרת → העצירה נשארת גם כשהמתג מודלק מאוחר יותר; הדיווח נשלח שוב בכל קריאה (גם מחוץ לשעות) עד שהשרת מחזיר את ה-aid', async () => {
   await ls();
-  await sw.evaluate(() => chrome.storage.local.set({ promoHalt: { at: Date.now(), run: 'atest12345', c: 'promo-push-alarm' } }));
-  srv.pauto = { on: true, en: true, off: null, onAt: null };
-  const nr = srv.ops('report').length;
-  const a = await auto([P1], { keepAuto: true });
-  assert.deepEqual(a.r, { st: 'halt' }); assert.deepEqual(posts, []);
-  const rp = srv.ops('report').slice(nr);
-  assert.deepEqual(rp.map((c) => [c.kind, c.st, c.run, c.auto]), [['promo', 'alarm', 'atest12345', true]]);
-  assert.equal(srv.pauto.on, false); assert.equal(a.halt.sent, true);
-  await sw.evaluate(() => chrome.storage.local.remove('promoHalt'));
+  const H0 = { at: Date.now() - 3600e3, run: 'atest12345', c: 'promo-push-alarm', aid: 'htest123456' };
+  await sw.evaluate((h) => chrome.storage.local.set({ promoHalt: h }), H0);
+  srv.pauto = { on: true, en: true, off: null, onAt: Date.now(), clr: [] }; // onAt אחרי האזעקה (שעון שונה / הדלקת מתג) – לא נחשב ניקוי
+  srv.reportFail = true;
+  const nm0 = srv.ops('promoMark').length;
+  try {
+    const nr = srv.ops('report').length;
+    const night = W0 + 15.7 * 3600e3; // 23:42 – מחוץ לשעות
+    assert.deepEqual(await tickA(night), { st: 'halt' });
+    assert.equal(srv.ops('report').length, nr + 1, 'ניסיון שליחה גם בלילה');
+    const a = await auto([P1], { keepAuto: true });
+    assert.deepEqual(a.r, { st: 'halt' }); assert.deepEqual(posts, []); assert.ok(a.halt && !a.halt.sent);
+    assert.equal(srv.ops('promoMark').length, nm0);
+  } finally { srv.reportFail = false; }
+  const nr2 = srv.ops('report').length;
+  const b = await auto([P1], { keepAuto: true });
+  assert.deepEqual(b.r, { st: 'halt' }); assert.deepEqual(posts, []);
+  const rp = srv.ops('report').slice(nr2);
+  assert.deepEqual(rp.map((c) => [c.kind, c.st, c.run, c.aid]), [['promo', 'alarm', 'atest12345', 'htest123456']]);
+  assert.equal(srv.pauto.on, false); assert.equal(b.halt.sent, true);
+  srv.reenable();
+  const c = await auto([P1], { keepAuto: true });
+  assert.equal(c.st.st, 'ok', JSON.stringify(c.st)); assert.equal(c.halt, undefined);
 });
 
-test('0.1.32 אזעקה בלחיצה הידנית מכבה גם את האוטומטי; מנהל כיבה (en:false) → off, בלי כספית ובלי report', async () => {
+test('ליקוי 1: אזעקה בלחיצה הידנית עוצרת הכול – גם את הלחיצה הבאה (מקומי ובשרת) ואת האוטומטי; מנהל כיבה את המתג (en:false) → האוטומטי off, הלחיצה עדיין מותרת', async () => {
   await ls({ agWFail: 'typePost' });
-  srv.pauto = { on: true, en: true, off: null, onAt: null };
   const st = await push([P1]);
-  assert.equal(st.st, 'alarm'); assert.equal(srv.pauto.on, false);
-  assert.ok((await store()).promoHalt);
-  await sw.evaluate(() => chrome.storage.local.remove('promoHalt'));
+  assert.equal(st.st, 'alarm'); assert.equal(srv.pauto.on, false); assert.ok(srv.pauto.off);
+  const h = (await store()).promoHalt; assert.ok(h && h.sent, JSON.stringify(h));
   await ls();
+  // לחיצה נוספת – נדחית מקומית, בלי פנייה לשרת ובלי כספית
+  posts.length = 0;
+  const nq = srv.ops('promoQ').length;
+  assert.deepEqual(await sw.evaluate((i) => self.__cxTest.promoPush(i), ['pA']), { ok: false, code: 'promo-halted' });
+  assert.equal(srv.ops('promoQ').length, nq); assert.deepEqual(posts, []);
+  assert.deepEqual(await sw.evaluate(() => self.__cxTest.promoPeek()), { ok: false, code: 'promo-halted' });
+  // בלי העצירה המקומית (מחשב אחר / תוסף ישן) – השרת עצור: promoQ halted → נכשל בלי כתיבה
+  const s2 = await push([P1], { keepHalt: true, pm: {} });
+  await sw.evaluate(() => chrome.storage.local.remove('promoHalt'));
+  const s3 = await push([P1], { keepHalt: true });
+  for (const x of [s2, s3]) assert.equal(x.r.code, 'promo-halted', JSON.stringify(x.r));
+  assert.deepEqual(posts, []); assert.deepEqual(srv.pm, {});
+  // מנהל כיבה רק את המתג (בלי אזעקה) – האוטומטי off, הלחיצה מותרת
   const nr = srv.ops('report').length;
-  srv.pauto = { on: false, en: false, off: null, onAt: null };
+  srv.pauto = { on: false, en: false, off: null, onAt: null, clr: [] };
   const a = await auto([P1], { keepAuto: true });
   assert.equal(a.st.st, 'off'); assert.deepEqual(posts, []); assert.equal(srv.ops('report').length, nr);
-  srv.pauto = { on: true, en: true, off: null, onAt: null };
+  const s4 = await push([P2], { keepHalt: true });
+  assert.equal(s4.st, 'ok', JSON.stringify(s4));
+  srv.pauto = null;
+});
+
+test('ליקוי 1: אזעקה ממקום אחר באמצע לחיצה (השרת דוחה p עם promo-halted) → עוצרים בלי לשמור', async () => {
+  await ls();
+  Object.assign(srv, { pq: [P1, P2], pm: {}, pqMan: [] });
+  srv.pauto = null; await sw.evaluate(() => chrome.storage.local.remove('promoHalt'));
+  srv.haltAfterQ = true;
+  posts.length = 0;
+  try {
+    const r = await sw.evaluate((i) => self.__cxTest.promoPush(i), ['pA', 'pB']);
+    assert.deepEqual(r, { ok: false, code: 'promo-halted' });
+    const st = (await store()).promoSt;
+    assert.deepEqual(st.recs.map((x) => x.st + ':' + x.err), ['claimed:promo-halted']);
+    assert.deepEqual(posts, []); assert.deepEqual(srv.pm, {});
+  } finally { srv.haltAfterQ = false; srv.pauto = null; }
 });
 
 test('0.1.32 ההעברה האוטומטית כובתה באמצע (השרת מסרב ל-p) → עוצרים בשקט, בלי לשמור, בלי אזעקה', async () => {

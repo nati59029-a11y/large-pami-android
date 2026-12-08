@@ -44,6 +44,7 @@ $('disc').addEventListener('click', async () => {
 $('ppush').addEventListener('click', async () => {
   $('ppush').disabled = true;
   const q = await send({ t: 'promoPeek' });
+  if (q && q.code === 'promo-halted') { msg(self.CxPlan.msgOf('promo-halted'), 'bad'); $('ppush').disabled = false; return; } // סבב בדיקה 1: עצירה אחרי אזעקה
   if (!q || !q.ok) { msg('לא הצלחנו לבדוק מול האפליקציה: ' + self.CxPlan.msgOf(q && q.code), 'bad'); $('ppush').disabled = false; return; }
   const extra = (q.man ? '\n' + q.man + ' מבצעים דורשים טיפול ידני (לא יועברו).' : '') + (q.manL && q.manL.length ? '\n' + q.manL.join('\n') : '') + (q.ed ? '\n' + q.ed + ' מבצעים שכבר הועברו ושונו אחר כך – לא יועברו (לעדכן ידנית בכספית).' : '')
     + (q.busy ? '\n' + q.busy + ' מבצעים באמצע העברה בריצה אחרת – לא ייגעו בהם.' : '');

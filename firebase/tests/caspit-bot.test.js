@@ -1335,28 +1335,47 @@ describe('רובוט כספית – 0.1.32 העברה אוטומטית של מב
     assert.deepEqual([i.pauto.on, i.pauto.en, i.pauto.off], [true, true, null]);
   });
 
-  it('אזעקה → promoAutoOff (סיבה, זמן, ריצה) + התראה; אחריה promoQ auto ריק ו-promoMark p auto נדחה; עצירה שנייה לא דורסת; pa נשמר', async () => {
+  it('אזעקה → promoAutoOff (סיבה, זמן, ריצה, aid) + התראה; התשובה מחזירה aid; אחריה הכול עצור – גם בלי auto (לחיצה / תוסף ישן); אזעקה נוספת נרשמת ב-more ומתריעה; שליחה חוזרת – לא כפולה', async () => {
     assert.equal((await q1({ op: 'promoMark', id: 'au00', st: 'p', nm: 'אוטו 0', run: RA, auto: true })).code, 200);
-    PUSH.length = 0;
-    await D('private/cxbot.watch').delete(); // התראה אחת לכל סוג ביום – הבדיקה הקודמת כבר שלחה promo-alarm היום
-    const t0 = Date.now();
-    const r = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RA, st: 'alarm', c: 'promo-push-alarm', auto: true, n: { ok: 1, man: 2, stk: 1, left: 3, zz: 1 } }, { o: { send } });
-    assert.equal(r.code, 200, JSON.stringify(r.body));
+    PUSH.length = 0; // ליקוי 2: בלי למחוק את cxbot.watch – הבדיקה הקודמת כבר שלחה promo-alarm היום, ובכל זאת מתריעים
+    const t0 = Date.now(), A1 = 'h' + 'a'.repeat(9);
+    const r = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RA, st: 'alarm', c: 'promo-push-alarm', auto: true, aid: A1, n: { ok: 1, man: 2, stk: 1, left: 3, zz: 1 } }, { o: { send } });
+    assert.equal(r.code, 200, JSON.stringify(r.body)); assert.equal(r.body.aid, A1, 'השרת מאשר שרשם את האזעקה');
     const off = (await D('cxcfg/main').get()).get('promoAutoOff');
-    assert.deepEqual([off.c, off.run], ['promo-push-alarm', RA]); assert.ok(off.at >= t0);
+    assert.deepEqual([off.c, off.run, off.id, off.n, off.more], ['promo-push-alarm', RA, A1, 1, []]); assert.ok(off.at >= t0);
     assert.ok(PUSH.some((m) => /כבויה עד שתפעילו/.test(JSON.stringify(m))), JSON.stringify(PUSH).slice(0, 300));
     assert.deepEqual((await D('private/cxbot').get()).get('pa').n, { ok: 1, man: 2, stk: 1, left: 3 });
     const q = await q1({ op: 'promoQ', max: BOT.PQ_MAX, auto: true });
-    assert.deepEqual([q.body.auto, q.body.list.length, q.body.cl.length, q.body.pauto.on, q.body.pauto.off.c], [false, 0, 0, false, 'promo-push-alarm']);
-    assert.equal((await q1({ op: 'promoMark', id: 'au01', st: 'p', nm: 'x', run: RB, auto: true })).body.reason, 'promo-auto-off');
+    assert.deepEqual([q.body.auto, q.body.halted, q.body.list.length, q.body.cl.length, q.body.pauto.on, q.body.pauto.off.c], [false, true, 0, 0, false, 'promo-push-alarm']);
+    assert.equal((await q1({ op: 'promoMark', id: 'au01', st: 'p', nm: 'x', run: RB, auto: true })).body.reason, 'promo-halted');
+    // ליקוי 1: הלחיצה הידנית (בלי auto) ותוסף ישן (0.1.31) – גם עצורים
+    const qm = await q1({ op: 'promoQ', max: 3, ids: ['au01'] });
+    assert.deepEqual([qm.body.halted, qm.body.list.length], [true, 0]);
+    assert.equal((await q1({ op: 'promoMark', id: 'au01', st: 'p', nm: 'x', run: RB })).body.reason, 'promo-halted');
+    assert.equal((await bot(TB, { op: 'promoMark', ver: '0.1.31', id: 'au01', st: 'p', nm: 'x', run: RB })).body.reason, 'promo-halted');
+    assert.equal((await bot(TB, { op: 'promoQ', ver: '0.1.31', max: 3 })).body.list.length, 0);
     assert.equal((await D('cxPromo/au01').get()).exists, false);
-    // אזעקה נוספת (גם מהלחיצה) – הסיבה הראשונה נשמרת
-    await q1({ op: 'report', kind: 'promo', run: RB, st: 'alarm', c: 'promo-mark', n: {} });
-    assert.equal((await D('cxcfg/main').get()).get('promoAutoOff').run, RA);
-    // הלחיצה הידנית (בלי auto) עדיין עובדת – עם האישור בחלון
-    assert.ok((await q1({ op: 'promoQ', max: 3, ids: ['au01'] })).body.list.some((x) => x.id === 'au01'));
+    // סיום מבצע שכבר נרשם לפני העצירה (d) – מותר
+    assert.equal((await q1({ op: 'promoMark', id: 'au00', st: 'd', nm: 'x', run: RA })).code, 200);
+    // ליקוי 3: אזעקה נוספת בזמן העצירה – נרשמת (more, n) ומתריעה שוב
+    PUSH.length = 0;
+    const A2 = 'h' + 'b'.repeat(9);
+    const r2 = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-mark', aid: A2, n: {} }, { o: { send } });
+    assert.equal(r2.body.aid, A2);
+    let o2 = (await D('cxcfg/main').get()).get('promoAutoOff');
+    assert.deepEqual([o2.run, o2.n, o2.more.map((a) => [a.id, a.c, a.run])], [RA, 2, [[A2, 'promo-mark', RB]]]);
+    assert.ok(PUSH.length >= 1, 'התראה גם על האזעקה השנייה');
+    // שליחה חוזרת של אותה אזעקה – לא נרשמת שוב ולא מתריעה, אבל מאושרת (aid)
+    PUSH.length = 0;
+    const r3 = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-mark', aid: A2, n: {} }, { o: { send } });
+    assert.equal(r3.body.aid, A2); assert.equal(PUSH.length, 0);
+    o2 = (await D('cxcfg/main').get()).get('promoAutoOff'); assert.equal(o2.n, 2);
+    // תוסף ישן (בלי aid) – מזהה הריצה
+    const r4 = await q1({ op: 'report', kind: 'promo', run: 'p' + 'c'.repeat(9), st: 'alarm', c: 'promo-push-alarm', n: {} });
+    assert.equal(r4.body.aid, 'p' + 'c'.repeat(9));
+    assert.equal((await q1({ op: 'report', kind: 'promo', run: RB, st: 'ok', aid: A2, n: {} })).body.reason, 'bad-report', 'aid רק באזעקה');
     const i = await ok('cxBotTok', MB, { op: 'info' });
-    assert.deepEqual([i.pauto.on, i.pauto.off.c, i.pa.st], [false, 'promo-push-alarm', 'alarm']);
+    assert.deepEqual([i.pauto.on, i.pauto.off.c, i.pauto.off.n, i.pauto.off.more.map((a) => a.id), i.pa.st], [false, 'promo-push-alarm', 3, [A2, 'p' + 'c'.repeat(9)], 'alarm']);
   });
 
   it('cxBotTok promoAuto – מנהל בלבד; on:true = הפעלה מחדש (מנקה את העצירה, onAt); on:false = כבוי; עסק אחר לא מושפע', async () => {
@@ -1369,6 +1388,12 @@ describe('רובוט כספית – 0.1.32 העברה אוטומטית של מב
     assert.deepEqual([r.ok, r.pauto.on, r.pauto.off], [true, true, null]); assert.ok(r.pauto.onAt >= t0);
     const c = (await D('cxcfg/main').get()).data();
     assert.equal(c.promoAutoOff, undefined); assert.equal(c.promoAutoOn.by, MB); assert.ok(Number.isInteger(c.promoCut), 'promoCut לא נגע');
+    // ליקוי 4: מזהי האזעקות שנוקו – התוסף מבטל עצירה מקומית רק לפיהם
+    const A1 = 'h' + 'a'.repeat(9), A2 = 'h' + 'b'.repeat(9);
+    assert.deepEqual(c.promoAutoOn.ids, [A1, A2, 'p' + 'c'.repeat(9)]); assert.deepEqual(r.pauto.clr, [A1, A2, 'p' + 'c'.repeat(9)]);
+    // שליחה חוזרת של אזעקה שכבר נוקתה – לא עוצרת שוב
+    const rr = await q1({ op: 'report', kind: 'promo', run: RB, st: 'alarm', c: 'promo-mark', aid: A2, n: {} });
+    assert.equal(rr.body.aid, A2); assert.equal((await D('cxcfg/main').get()).get('promoAutoOff'), undefined);
     assert.equal((await q1({ op: 'promoQ', max: BOT.PQ_MAX, auto: true })).body.auto, true);
     assert.equal((await q1({ op: 'promoMark', id: 'au01', st: 'p', nm: 'x', run: RB, auto: true })).code, 200, 'אחרי ההפעלה מחדש – מותר');
     // כיבוי ידני
@@ -1376,13 +1401,19 @@ describe('רובוט כספית – 0.1.32 העברה אוטומטית של מב
     assert.deepEqual([r2.pauto.on, r2.pauto.en, r2.pauto.off], [false, false, null]);
     assert.equal((await q1({ op: 'promoQ', max: BOT.PQ_MAX, auto: true })).body.auto, false);
     assert.equal((await q1({ op: 'promoMark', id: 'au02', st: 'p', nm: 'x', run: RB, auto: true })).body.reason, 'promo-auto-off');
+    assert.equal((await q1({ op: 'promoQ', max: 3, ids: ['au02'] })).body.list.length, 1, 'מתג כבוי (בלי אזעקה) – הלחיצה מותרת');
     // מנהל של עסק אחר – רק אצלו
     await ok('cxBotTok', MGR, { op: 'promoAuto', on: true });
     assert.equal((await D('cxcfg/main').get()).get('promoAuto'), false, 'העסק הזה לא השתנה');
     assert.equal((await adm().doc(`b/${A}/cxcfg/main`).get()).get('promoAuto'), true);
     await ok('cxBotTok', MB, { op: 'promoAuto', on: true });
     assert.equal((await q1({ op: 'promoQ', max: BOT.PQ_MAX, auto: true })).body.auto, true);
-    assert.deepEqual(BOT.pqAuto(null), { on: true, en: true, off: null, onAt: null }, 'ברירת מחדל – פועל');
+    assert.deepEqual(BOT.pqAuto(null), { on: true, en: true, off: null, onAt: null, clr: [] }, 'ברירת מחדל – פועל');
+    // ליקוי 2: אזעקה חדשה אחרי הפעלה מחדש, באותו יום – מתריעה
+    PUSH.length = 0;
+    await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid: 'h' + 'd'.repeat(9), n: {} }, { o: { send } });
+    assert.ok(PUSH.length >= 1);
+    await ok('cxBotTok', MB, { op: 'promoAuto', on: true });
   });
 
   it('promoCut נקבע גם בריצה האוטומטית הראשונה (עסק שעוד לא לחץ) ולא זז אחר כך', async () => {
