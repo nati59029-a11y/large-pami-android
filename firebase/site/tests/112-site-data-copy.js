@@ -1,0 +1,188 @@
+'use strict';
+// א4 (8.12.2026): כלי העתקת נתוני האתר (scripts/copy-site-data.js) – באמולטור Firestore בלבד.
+// מקור: (default) בשורש. יעד: מסד site, b/largpeami/. פרויקטי דמה נפרדים (demo-sitecopy*), כדי לא לגעת בנתוני שאר הבדיקות.
+// נבדק: plan בלי כתיבה; copy + verify שווים (כולל טיפוס double ותתי-אוספים); הרצה חוזרת לא כותבת; מסמך ששונה ביעד לא נדרס
+// (אלא עם --update-changed); המקור לא משתנה; largpeami ופרויקט אחר נחסמים; הפניות עוצרות את ההעתקה; בדיקת הגיבוי.
+// אפשר להריץ לבד: npx firebase emulators:exec --only firestore --project demo-sitecopy "node --test tests/112-site-data-copy.js"
+
+const { describe, it, before } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const T = require('../scripts/copy-site-data');
+
+const HOST = process.env.FIRESTORE_EMULATOR_HOST;
+const P = 'demo-sitecopy';
+const CONF = 'largpeami-test-f4691';
+const SCRIPT = path.join(__dirname, '..', 'scripts', 'copy-site-data.js');
+const quiet = () => {};
+
+const url = (project, db, p) => `http://${HOST}/v1/projects/${project}/databases/${db}/documents${p ? '/' + p : ''}`;
+async function call(method, u, body) {
+  const r = await fetch(u, { method, headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  const t = await r.text();
+  return { status: r.status, body: t ? JSON.parse(t) : {} };
+}
+async function put(project, db, p, fields) {
+  const i = p.lastIndexOf('/');
+  const r = await call('POST', url(project, db, p.slice(0, i)) + '?documentId=' + encodeURIComponent(p.slice(i + 1)), { fields });
+  assert.equal(r.status, 200, 'זריעה נכשלה: ' + p + ' ' + JSON.stringify(r.body));
+}
+const get = (project, db, p) => call('GET', url(project, db, p));
+async function rootIds(project, db) {
+  return ((await call('POST', url(project, db) + ':listCollectionIds', { pageSize: 300 })).body.collectionIds || []).sort();
+}
+const run = (mode, extra = {}) => T.run({ mode, project: P, confirm: CONF, log: quiet, ...extra });
+
+describe('א4: כלי העתקת נתוני האתר (copy-site-data.js)', () => {
+  before(async () => {
+    assert.ok(HOST, 'הבדיקה רצה רק באמולטור');
+    const s = (v) => ({ stringValue: v });
+    await put(P, '(default)', 'customers/c1', { name: s('דנה'), bal: { doubleValue: 5 }, at: { timestampValue: '2026-11-01T10:00:00.123Z' }, tags: { arrayValue: { values: [s('a'), { integerValue: '7' }] } }, m: { mapValue: { fields: { x: { nullValue: null } } } } });
+    await put(P, '(default)', 'customers/c1/favorites/f1', { pid: s('p1') });
+    await put(P, '(default)', 'products/p1', { name: s('בלון'), price: { doubleValue: 12.5 } });
+    await put(P, '(default)', 'products/p1/product_variants/v1', { color: s('אדום') });
+    await put(P, '(default)', 'orders/o1', { total: { integerValue: '100' }, status: s('received') });
+    await put(P, '(default)', 'orders/o1/order_items/i1', { qty: { integerValue: '2' } });
+    await put(P, '(default)', 'orders/o2/order_events/e1', { type: s('created') }); // אב "ריק" – רק תת-אוסף
+    await put(P, '(default)', 'orders/o1/odd_sub/z1', { k: s('תת-אוסף שלא ברשימה') });
+    // נתוני האפליקציה במסד (default) – לא ברשימה, לא מועתקים
+    await put(P, '(default)', 'b/largpeami/ord/x1', { app: { booleanValue: true } });
+    await put(P, '(default)', 'users/u1', { role: s('admin') });
+    await put(P, '(default)', 'appOnly/z', { a: s('1') });
+  });
+
+  it('plan: ספירות וחתימות, אפס כתיבות, מסד site נשאר ריק', async () => {
+    const r = await run('plan');
+    assert.equal(r.ok, true);
+    assert.equal(r.writes, 0);
+    assert.equal(r.srcTotal, 8);
+    assert.equal(r.collections.orders.srcCount, 5); // o1, o1/i1, o1/odd_sub/z1, o2 (ריק), o2/e1
+    assert.equal(r.collections.orders.toCreate, 4);
+    assert.equal(r.allEqual, false);
+    for (const c of ['b', 'users', 'appOnly']) assert.ok(r.rootNotCopied.includes(c), c);
+    assert.deepEqual(r.unknownSubcollections, ['orders/odd_sub']);
+    assert.deepEqual(await rootIds(P, 'site'), []);
+  });
+
+  it('copy ואז verify: ספירות וחתימות שוות, אותם מזהים, טיפוסים ותתי-אוספים', async () => {
+    const before = (await get(P, '(default)', 'customers/c1')).body.updateTime;
+    const r = await run('copy');
+    assert.equal(r.ok, true);
+    assert.equal(r.copy.created, 8);
+    assert.equal(r.allEqual, true);
+    const v = await run('verify');
+    assert.equal(v.ok, true);
+    assert.equal(v.allEqual, true);
+    assert.equal(v.collections.customers.srcSig, v.collections.customers.dstSig);
+    const c1 = (await get(P, 'site', 'b/largpeami/customers/c1')).body;
+    assert.deepEqual(c1.fields.bal, { doubleValue: 5 }); // double נשאר double
+    assert.equal((await get(P, 'site', 'b/largpeami/orders/o2/order_events/e1')).status, 200);
+    assert.equal((await get(P, 'site', 'b/largpeami/customers/c1/favorites/f1')).status, 200);
+    assert.equal((await get(P, 'site', 'b/largpeami/orders/o1/odd_sub/z1')).status, 200);
+    assert.deepEqual(await rootIds(P, 'site'), ['b']);
+    assert.equal((await get(P, 'site', 'b/largpeami/users/u1')).status, 404);
+    assert.equal((await get(P, 'site', 'b/largpeami/appOnly/z')).status, 404);
+    assert.equal((await get(P, '(default)', 'customers/c1')).body.updateTime, before, 'המקור לא השתנה');
+    assert.deepEqual(await rootIds(P, '(default)'), ['appOnly', 'b', 'customers', 'orders', 'products', 'users'], 'שום דבר לא נוסף למסד (default)');
+  });
+
+  it('הרצה חוזרת לא משכפלת ולא כותבת', async () => {
+    const r = await run('copy');
+    assert.equal(r.writes, 0);
+    assert.equal(r.copy.created, 0);
+    assert.equal(r.collections.orders.dstCount, 5);
+    assert.equal(r.allEqual, true);
+  });
+
+  it('מסמך ששונה ביעד לא נדרס; עם --update-changed מתעדכן מהמקור', async () => {
+    await call('PATCH', url(P, 'site', 'b/largpeami/products/p1'), { fields: { name: { stringValue: 'שונה ביעד' }, price: { doubleValue: 12.5 } } });
+    const r = await run('copy');
+    assert.equal(r.writes, 0);
+    assert.equal(r.copy.changedNotWritten, 1);
+    assert.deepEqual(r.copy.changedPaths, ['products/p1']);
+    assert.equal((await get(P, 'site', 'b/largpeami/products/p1')).body.fields.name.stringValue, 'שונה ביעד');
+    assert.equal((await run('verify')).ok, false);
+    const u = await run('copy', { updateChanged: true });
+    assert.equal(u.copy.updated, 1);
+    assert.equal(u.allEqual, true);
+    assert.equal((await get(P, 'site', 'b/largpeami/products/p1')).body.fields.name.stringValue, 'בלון');
+  });
+
+  it('מסמך עם הפניה (reference) עוצר את ההעתקה לפני כל כתיבה', async () => {
+    const PR = 'demo-sitecopy-ref';
+    await put(PR, '(default)', 'orders/r1', { ref: { referenceValue: `projects/${PR}/databases/(default)/documents/products/p1` } });
+    const plan = await T.run({ mode: 'plan', project: PR, confirm: CONF, log: quiet });
+    assert.equal(plan.refs, 1);
+    await assert.rejects(T.run({ mode: 'copy', project: PR, confirm: CONF, log: quiet }), /הפניה/);
+    assert.deepEqual(await rootIds(PR, 'site'), []);
+  });
+
+  it('חסימות: largpeami, אישור שגוי, פרויקט שאינו דמה באמולטור, פרויקט אחר בענן', async () => {
+    await assert.rejects(T.run({ mode: 'plan', project: 'largpeami', confirm: CONF, log: quiet }), /largpeami/);
+    await assert.rejects(T.run({ mode: 'copy', project: P, confirm: 'largpeami', log: quiet }), /largpeami/);
+    await assert.rejects(T.run({ mode: 'copy', project: P, confirm: 'yes', log: quiet }), /--confirm/);
+    await assert.rejects(T.run({ mode: 'copy', project: CONF, confirm: CONF, log: quiet }), /demo-/);
+    await assert.rejects(T.run({ mode: 'wipe', project: P, confirm: CONF, log: quiet }), /מצב לא מוכר/);
+    // מצב ענן (בלי אמולטור) – השומר עוצר לפני כל פנייה לרשת
+    const cloud = (project, env = {}) => () => T.checkTarget({ project, confirm: CONF, emulatorHost: '', env });
+    assert.throws(cloud('largpeami'), /largpeami/);
+    assert.throws(cloud('other-project-1'), /מותר רק פרויקט הבדיקה/);
+    assert.throws(cloud('largpeami-test'), /מותר רק פרויקט הבדיקה/);
+    assert.throws(cloud(CONF), /GOOGLE_APPLICATION_CREDENTIALS/);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-'));
+    const wrong = path.join(dir, 'sa.json');
+    fs.writeFileSync(wrong, JSON.stringify({ project_id: 'largpeami' }));
+    assert.throws(cloud(CONF, { GOOGLE_APPLICATION_CREDENTIALS: wrong }), /largpeami/);
+    const right = path.join(dir, 'sa2.json');
+    fs.writeFileSync(right, JSON.stringify({ project_id: CONF }));
+    assert.deepEqual(cloud(CONF, { GOOGLE_APPLICATION_CREDENTIALS: right })(), { project: CONF, emulator: false });
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('שורת הפקודה: largpeami נעצר בקוד 2 בלי כתיבה', () => {
+    const env = { ...process.env };
+    const r = spawnSync(process.execPath, [SCRIPT, 'copy', '--project', 'largpeami', '--confirm', CONF], { encoding: 'utf8', env, timeout: 30000 });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /largpeami/);
+    const r2 = spawnSync(process.execPath, [SCRIPT, 'plan', '--project', P, '--confirm', CONF], { encoding: 'utf8', env, timeout: 60000 });
+    assert.equal(r2.status, 0, r2.stderr);
+    assert.match(r2.stdout, /customers \| 2 \| 2/);
+  });
+
+  it('כתיבה רק למסד site תחת b/largpeami/; אין דרך למחוק', async () => {
+    assert.throws(() => new T.SiteFs({ project: P, db: '(default)', writable: true, emulatorHost: HOST, token: async () => 'owner' }), /site/);
+    const ro = new T.SiteFs({ project: P, db: '(default)', writable: false, emulatorHost: HOST, token: async () => 'owner' });
+    assert.throws(() => ro.assertWritable('b/largpeami/orders/x'), /קריאה בלבד/);
+    const w = new T.SiteFs({ project: P, db: 'site', writable: true, emulatorHost: HOST, token: async () => 'owner' });
+    for (const p of ['orders/x', 'b/otherbiz/orders/x', 'b/largpeami', 'b/largpeami/orders', 'users/u1']) assert.throws(() => w.assertWritable(p), /נחסמה/, p);
+    await assert.rejects(w.req('DELETE', url(P, 'site', 'b/largpeami/orders/o1')), /שיטה אסורה/);
+    await assert.rejects(w.writeDocs([{ path: 'b/largpeami/orders/o1', fields: {}, kind: 'update' }]), /לא מותר/);
+    const src = fs.readFileSync(SCRIPT, 'utf8');
+    assert.ok(!/['"]DELETE['"]/.test(src), 'אין DELETE בקוד');
+    assert.ok(!/\bdelete:\s/.test(src), 'אין כתיבת delete ב-batchWrite');
+    assert.ok(!T.checkCollections().some((c) => T.NEVER.includes(c)));
+    assert.throws(() => T.checkCollections(['orders', 'users']), /אסורים/);
+  });
+
+  it('מסד site שלא קיים מזוהה (exists=false)', async () => {
+    const c = new T.SiteFs({ project: P, db: 'site', emulatorHost: HOST, token: async () => 'owner' });
+    c.req = async (m, u, b, o) => { assert.equal(o.allow404, true); return null; };
+    assert.equal(await c.exists(), false);
+  });
+
+  it('בדיקת הגיבוי: bucket של פרויקט הבדיקה וקובץ overall_export_metadata', () => {
+    assert.deepEqual(T.parseGsUri('gs://largpeami-test-f4691.firebasestorage.app/site_copy_backups/run1'), { bucket: 'largpeami-test-f4691.firebasestorage.app', prefix: 'site_copy_backups/run1' });
+    assert.throws(() => T.parseGsUri('/tmp/x'), /gs:/);
+    assert.equal(T.bucketOfProject('largpeami-test-f4691.firebasestorage.app', CONF), true);
+    assert.equal(T.bucketOfProject('largpeami.firebasestorage.app', CONF), false);
+    assert.equal(T.bucketOfProject('largpeami-test-f4691-evil', CONF), false);
+    const pre = 'site_copy_backups/run1';
+    assert.equal(T.backupLooksComplete([{ name: pre + '/run1.overall_export_metadata', size: '120' }], pre), true);
+    assert.equal(T.backupLooksComplete([{ name: pre + '/run1.overall_export_metadata', size: '0' }], pre), false);
+    assert.equal(T.backupLooksComplete([{ name: pre + '/all_namespaces/x', size: '9' }], pre), false);
+    assert.equal(T.backupLooksComplete([], pre), false);
+  });
+});
