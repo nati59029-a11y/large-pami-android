@@ -76,11 +76,18 @@ async function prep(tx, db, w, now, cfg, dev, cust) {
   const c = cust ? await B.needCust(cust) : null;
   return { B, c };
 }
-// מסמכי המכירה. s = { lines, vm, rate, net, vat, gross, paid, debt, chg, pays, cust, custData, br, note, id, alloc, ks }
+// מסמכי המכירה. s = { lines, vm, rate, net, vat, gross, paid, debt, chg, pays, cust, custData, custName?, br, note, id, alloc, ks }
+// 8.12.2026 ("לכבוד"): בלי כרטיס לקוח ועם custName (נבדק ב-posSale) – השם בלבד במסמך, בלי לקוח בהנהלת החשבונות
+// 8.12.2026 (עיגול מזומן, החלטת בעל העסק): rnd ≠ 0 – המסמך מציג את הסכום המעוגל ששולם בפועל: שורת "עיגול" (±אגורות) שהיא חלק מהסה"כ,
+//   והמע"מ / לפני מע"מ מחושבים מחדש מהסכום המעוגל (התאמת מחיר, כולל מע"מ). כך net + vat = gross = ששולם. נשמר גם rnd במסמך. רק vm 'inc' (נבדק ב-posSale)
 function issueSale(B, cfg, s) {
-  const snap = s.cust ? ARD.custSnap(s.custData || {}) : undefined;
-  const base = Object.assign({ lines: docLines(s.lines), vm: s.vm, rate: s.rate, br: s.br || ARD.NB, cust: s.cust || '' }, snap ? { custSnap: snap } : {},
-    s.note ? { note: String(s.note).slice(0, 300) } : {}, s.alloc ? { alloc: String(s.alloc) } : {}, cfg.docShowSaleId === true ? { req: s.id } : {});
+  const snap = s.cust ? ARD.custSnap(s.custData || {}) : s.custName ? ARD.custSnap({ name: String(s.custName).slice(0, 80) }) : undefined;
+  if (Number.isInteger(s.rnd) && s.rnd !== 0) {
+    const v = PC.vatIn(s.gross + s.rnd, s.rate);
+    s = Object.assign({}, s, { net: v.net, vat: v.vat, gross: v.gross, rndLine: { n: 'עיגול', q: 1, p: s.rnd / 100 } });
+  }
+  const base = Object.assign({ lines: docLines(s.lines).concat(s.rndLine ? [s.rndLine] : []), vm: s.vm, rate: s.rate, br: s.br || ARD.NB, cust: s.cust || '' }, snap ? { custSnap: snap } : {},
+    s.note ? { note: String(s.note).slice(0, 300) } : {}, s.alloc ? { alloc: String(s.alloc) } : {}, cfg.docShowSaleId === true ? { req: s.id } : {}, s.rndLine ? { rnd: s.rnd } : {});
   const out = [];
   const pay = paySum(s.pays, s.chg);
   if (s.ks[0] === 'ir') {
@@ -114,9 +121,10 @@ function issueRc(B, o) {
 }
 // חשבונית זיכוי על החזרה. o = { lines, gross, rate, cust, custData, ref (מסמך המקור), debtOff, refund, refM, br, open (חשבוניות פתוחות, המקור קודם) }
 // debtOff – מקוזז מחוב ההקפה (alloc לחשבוניות הפתוחות). refund – הוחזר בכסף / פתק (rf). debtOff + refund = gross.
+// 8.12.2026: custName – "לכבוד" של מכירה בלי כרטיס לקוח (השם בלבד במסמך, בלי לקוח בהנהלת החשבונות)
 function issueCr(B, o) {
   const v = PC.vatIn(o.gross, o.rate);
-  const snap = o.cust ? ARD.custSnap(o.custData || {}) : undefined;
+  const snap = o.cust ? ARD.custSnap(o.custData || {}) : o.custName ? ARD.custSnap({ name: String(o.custName).slice(0, 80) }) : undefined;
   const cr = B.issue('cr', Object.assign({ lines: o.lines, vm: 'inc', rate: v.rate, net: v.net, vat: v.vat, gross: o.gross, cust: o.cust || '', br: o.br || ARD.NB },
     snap ? { custSnap: snap } : {}, o.ref ? { ref: o.ref } : {}));
   let left = o.debtOff || 0;
