@@ -63,7 +63,7 @@ const COPY = [
   'impJobs', 'push_tokens', 'fn_rate', 'lineplan', 'lineLog', 'wv',
   // המזכירה העסקית: SEC_COLLS ב-functions/secretary.js + sec_ord (הזמנות מהמייל, secretary-google.js)
   'sec_cfg', 'sec_chat', 'sec_in', 'sec_draft', 'sec_inv', 'sec_facts', 'sec_rules', 'sec_cal', 'sec_mirror', 'sec_rep', 'sec_log',
-  'sec_usage', 'sec_facts_sensitive', 'sec_note', 'sec_snd', 'sec_clean', 'sec_gcal', 'sec_learn', 'sec_ord', 'sec_mrule', 'sec_mlog', 'sec_cmt', 'sec_cmtq', 'sec_perm', 'sec_th', 'sec_crule', 'sec_fcard', 'sec_form', 'sec_mrq', 'sec_mem', 'sec_job', 'sec_actq', // sec_actq: תור "לבד" של גיטי להוצאות/הכנסות (3.12.2026, שלב 7ב; שרת בלבד); sec_job: משימות ברקע של גיטי (3.12.2026; שרת בלבד); sec_mem: זיכרון אישי של גיטי לכל משתמש (2.12.2026; שרת בלבד); sec_mrq: בקשות מנהלים לעדכון האפליקציה (29.11.2026; שרת בלבד; תת-האוסף m מועתק עם ההורה); sec_form: טופס שהמזכירה ממלאת (29.11.2026); sec_fcard: כרטיס פרטי עסק לטפסים (29.11.2026; בנק/חתימה מוצפנים לפי bizId); sec_crule: כללי לקוח של המזכירה (29.11.2026); sec_th: "תטפלי בזה" (29.11.2026); sec_perm: הרשאות גיטי לכל מנהל (24.11.2026, סבב 4); sec_mrule/sec_mlog: #67 (צ'אט נקי), מוזג ל-main 15.11 אחרי ההעברה
+  'sec_usage', 'sec_facts_sensitive', 'sec_note', 'sec_snd', 'sec_clean', 'sec_gcal', 'sec_learn', 'sec_ord', 'sec_mrule', 'sec_mlog', 'sec_cmt', 'sec_cmtq', 'sec_perm', 'sec_th', 'sec_crule', 'sec_fcard', 'sec_form', 'sec_mrq', 'sec_mem', 'sec_job', 'sec_actq', 'sec_kn', // sec_kn: מאגר הידע העסקי של גיטי (7.12.2026; שרת בלבד; sec_gk – המאגר הכללי – ב-SHARED); sec_actq: תור "לבד" של גיטי להוצאות/הכנסות (3.12.2026, שלב 7ב; שרת בלבד); sec_job: משימות ברקע של גיטי (3.12.2026; שרת בלבד); sec_mem: זיכרון אישי של גיטי לכל משתמש (2.12.2026; שרת בלבד); sec_mrq: בקשות מנהלים לעדכון האפליקציה (29.11.2026; שרת בלבד; תת-האוסף m מועתק עם ההורה); sec_form: טופס שהמזכירה ממלאת (29.11.2026); sec_fcard: כרטיס פרטי עסק לטפסים (29.11.2026; בנק/חתימה מוצפנים לפי bizId); sec_crule: כללי לקוח של המזכירה (29.11.2026); sec_th: "תטפלי בזה" (29.11.2026); sec_perm: הרשאות גיטי לכל מנהל (24.11.2026, סבב 4); sec_mrule/sec_mlog: #67 (צ'אט נקי), מוזג ל-main 15.11 אחרי ההעברה
   // קופה – pos (גל 2, 18.11.2026): קיימת רק במבנה b/{bizId} (השרת דוחה עסק legacy), ולכן אין לה מקור בשורש וההעתקה לא עושה בהם דבר.
   // נוספו כמו rv – כדי שהרשימה תכסה כל כלל ב-b/{bizId} וכל אוסף שהשרת כותב דרך T.tdb() (posalert, poslbl, poscnt, posbc, posbr – בלי כלל).
   // תתי-אוספים (prod/{id}/ph) מועתקים עם ההורה. postpl ו-posbug הם טבלאות שרת משותפות לכל העסקים – ב-SHARED.
@@ -90,7 +90,7 @@ const DEFERRED = [
 // טבלאות שרת משותפות לכל העסקים (מפתח לפי bizId, נכתבות תמיד ב-getFirestore() בשורש): נשארות בשורש.
 // מגובות, לא מועתקות, לא "לא ידוע", ולא מכשילות אימות. ב-compare-backup לא מושוות (עסקים אחרים כותבים אליהן כל הזמן).
 // postpl (תבניות קופה לפי סוג עסק) ו-posbug (דיווחי תקלות קופה מכל העסקים) – קופה ש4, pos-cfg.js, נכתבות בשורש לכל העסקים.
-const SHARED = ['sec_route', 'sec_mailroute', 'sec_oauth', 'sec_mailq', 'sec_edbq', 'sec_waq', 'mailRate', 'impQ', 'postpl', 'posbug'];
+const SHARED = ['sec_route', 'sec_mailroute', 'sec_oauth', 'sec_mailq', 'sec_edbq', 'sec_waq', 'mailRate', 'impQ', 'postpl', 'posbug', 'sec_gk']; // sec_gk: מאגר הידע הכללי של גיטי (7.12.2026) – משותף לכל העסקים, נשאר בשורש
 // אוספים חדשים של ריבוי העסקים: לא מקור להעתקה. b לא נכלל אפילו בגיבוי (זה היעד)
 const NEW_ROOT = ['users', 'superadmins'];
 const FEATURES = ['scan', 'shelf', 'feedback', 'tasks', 'suppliers', 'requests', 'cashClose', 'yemot', 'orders'];

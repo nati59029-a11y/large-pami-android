@@ -189,15 +189,32 @@ function chgText(ops, spec) {
 }
 
 // ---------- נוסחים קבועים (כל מייל – עם שורת ה-AI) ----------
-const fixText = (n, chg, round) => 'שלום,\nתיקנו את הדף האכיל לפי הבקשה שלך' + (round > 1 ? ' (סבב ' + round + ')' : '') + '. מצורפת תצוגה מעודכנת' + (n > 1 ? ' (' + n + ' דפים)' : '') + '.\n'
-  + (chg ? 'מה שונה:\n' + chg + '\n' : '') + 'לאישור – השיבי למייל הזה "מאשרת". אם צריך לשנות עוד משהו – כתבי מה לשנות.\nההדפסה תצא רק אחרי האישור שלך.\n\n' + EM.AI_LINE;
-const IMG_TEXT = 'שלום,\nכדי להחליף את התמונה צריך לצרף אותה. אפשר פשוט להשיב למייל הזה עם התמונה החדשה מצורפת (וכתבי מה לעשות איתה, אם צריך).\n\n' + EM.AI_LINE;
-const HUM_TEXT = 'שלום,\nקיבלנו את ההודעה שלך והעברנו אותה לנציג/ה מהצוות. נחזור אלייך בהקדם.\n\n' + EM.AI_LINE;
+const fixText = (n, chg, round, sig) => 'שלום,\nתיקנו את הדף האכיל לפי הבקשה שלך' + (round > 1 ? ' (סבב ' + round + ')' : '') + '. מצורפת תצוגה מעודכנת' + (n > 1 ? ' (' + n + ' דפים)' : '') + '.\n'
+  + (chg ? 'מה שונה:\n' + chg + '\n' : '') + 'לאישור – השיבי למייל הזה "מאשרת". אם צריך לשנות עוד משהו – כתבי מה לשנות.\nההדפסה תצא רק אחרי האישור שלך.\n\n' + (sig || EM.AI_LINE);
+// שלב ד': sig – החתימה של העסק (EM.sigOf); בלי – שורת ה-AI כמו קודם (IMG_TEXT / HUM_TEXT נשארים בדיוק כמו שהיו)
+const imgText = (sig) => 'שלום,\nכדי להחליף את התמונה צריך לצרף אותה. אפשר פשוט להשיב למייל הזה עם התמונה החדשה מצורפת (וכתבי מה לעשות איתה, אם צריך).\n\n' + (sig || EM.AI_LINE);
+const humText = (sig) => 'שלום,\nקיבלנו את ההודעה שלך והעברנו אותה לנציג/ה מהצוות. נחזור אלייך בהקדם.\n\n' + (sig || EM.AI_LINE);
+const IMG_TEXT = imgText(), HUM_TEXT = humText();
 // "אני רוצה נציג אנושי" – בקוד, לפני כל קריאה למודל
 const HUM_RE = /נציג|נציגה|בן[\s-]?אדם|אדם אמיתי|מישהו אמיתי|לדבר עם (?:מישהו|מישהי|אדם|בעל|בעלת|המנהל)|human|representative|real person|\bagent\b|\boperator\b/i;
 // השורות של שורת ה-AI (EM.AI_LINE: "...השיבו: אני רוצה נציג אנושי") – ציטוט שלא זוהה כציטוט לא מעביר כל תשובה לנציג. השוואה אחרי הסרת ">" ורווחים
 const lnNorm = (l) => String(l).replace(/^[\s>]+/, '').replace(/\s+/g, ' ').trim();
 const AI_LNS = new Set(EM.AI_LINE.split('\n').map(lnNorm));
-const wantsHuman = (t) => HUM_RE.test(String(t || '').split(/\r?\n/).filter((l) => !AI_LNS.has(lnNorm(l))).join('\n'));
+// שלב ד': sig – גם שורות החתימה של העסק (שם המזכירה) מסוננות, כך שציטוט של החתימה לא מעביר לנציג
+const wantsHuman = (t, sig) => { const S = sig ? new Set(String(sig).split('\n').map(lnNorm).filter(Boolean)) : null; return HUM_RE.test(String(t || '').split(/\r?\n/).filter((l) => !AI_LNS.has(lnNorm(l)) && !(S && S.has(lnNorm(l)))).join('\n')); };
 
-module.exports = { OPS_MAX, RAW_MAX, FONTS, INTENTS, FIX_SYS, specBrief, fixUser, parseOps, applyOps, chgText, fixText, IMG_TEXT, HUM_TEXT, wantsHuman };
+// תיקון בודק האבטחה: המלל של הלקוחה בלבד, לפני wantsHuman / priceQ / yesPrint – חותכים בציטוט בסגנון Outlook (שורת "From:" / "מאת:" / "On … wrote" / "ב-… כתב"),
+// שלא תמיד זוהה ב-cleanText, ומסננים כל שורה של הנוסחים הקבועים שלנו (מענה מיידי, "להדפיס?", עיכוב, מחיר, "העברנו לנציג", הודפס) והחתימה
+const QUOTE_RE = /^\s*(?:(?:from|sent|מאת|נשלח)\s*:|on\s.*\swrote\s*:?\s*$|ב-.*\sכתב(?:ה)?\s*:?\s*$)/i;
+function custText(t, cfg) {
+  const c = cfg || {}, sig = EM.sigOf(c), cp = Object.assign({ price: 0 }, c);
+  const own = new Set([EM.ackText(c, false), EM.printAskText(c), EM.delayText(c), EM.priceText(cp), EM.okText(c, Date.now()), humText(sig), EM.humAckText(c), imgText(sig), sig].join('\n').split('\n').map(lnNorm).filter((l) => l.length > 6));
+  const out = [];
+  for (const l of String(t || '').split(/\r?\n/)) {
+    if (QUOTE_RE.test(l.replace(/^[\s>]+/, ''))) break;
+    if (/^\s*>/.test(l) || own.has(lnNorm(l))) continue;
+    out.push(l);
+  }
+  return out.join('\n').trim();
+}
+module.exports = { custText, OPS_MAX, RAW_MAX, FONTS, INTENTS, FIX_SYS, specBrief, fixUser, parseOps, applyOps, chgText, fixText, IMG_TEXT, HUM_TEXT, imgText, humText, wantsHuman };
