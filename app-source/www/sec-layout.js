@@ -42,7 +42,12 @@ const css=`.sl-top{display:flex;align-items:center;gap:8px;margin:0 0 6px}
 .sl .sl-send .sl-btns{display:flex;gap:6px;margin-inline-start:auto;flex:none}
 .sl .sl-send .sl-btns .btn{flex:none;min-width:0;padding-inline:14px}
 .sl .sl-priv{font-size:.7rem;margin:4px 2px 0!important}
-.sl .sl-disc{font-size:.72rem;margin:8px 2px 0!important;color:var(--mut)}`;
+.sl .sl-disc{font-size:.72rem;margin:8px 2px 0!important;color:var(--mut)}
+.sl.sl-chat #secTabs,.sl.sl-chat .sl-qs,.sl.sl-chat #secBar,.sl.sl-chat .sl-disc,.sl.sl-chat .sl-priv{display:none!important}
+.sl.sl-chat .sl-top{margin-bottom:4px}
+.sl.sl-chat #secChat{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:0 2px;border-radius:12px}
+.sl.sl-chat #secForm textarea.secin{min-height:46px;max-height:120px}
+.sl.sl-chat .sl-send{margin-top:6px}`;
 const addCss=()=>{if(document.getElementById('sl-css'))return;const s=document.createElement('style');s.id='sl-css';s.textContent=css;document.head.appendChild(s)};
 const chev=()=>typeof ico==='function'?ico('chev'):'‹';
 const num=el=>{const b=el.querySelector('.secbadge');return b?parseInt(b.textContent,10)||0:0};
@@ -84,12 +89,24 @@ function lay(h){
    if(media){const p=media.nextElementSibling;media.remove();sd.appendChild(media);if(p&&p.classList.contains('note')){p.classList.add('sl-priv');p.remove();sd.after(p);S._priv=p}}
    sd.appendChild(bt);row.replaceWith(sd);if(S._priv){sd.after(S._priv);S._priv=null}}
   const disc=form.nextElementSibling;if(disc&&disc.classList.contains('note')&&/איש מקצוע/.test(disc.textContent)){disc.classList.add('sl-disc');disc.textContent='כל מספר מגיע עם מקור; מספר שלא נמצא בנתונים מסומן "לא אומת". המזכירה עלולה לטעות – בהחלטה כספית, משפטית או לגבי עובד, בדקו עם איש מקצוע.'}}
+ /* 5. מצב צ'אט: ברגע שיש הודעות בשיחה – ההתכתבות ממלאה את המסך (גודל נקבע אחרי הציור, fit) */
+ let X0=null;try{X0=window.__sec}catch(e){}
+ if(form&&c.querySelector('#secChat')&&X0&&((X0.msgs&&X0.msgs.length)||X0.sending))root.classList.add('sl-chat');
  root.appendChild(c);root.append(bg,sh);
  return root.outerHTML}
+/* גובה אזור ההודעות: מהמקום שלו עד מעל תיבת הכתיבה, הסרגל התחתון וכפתור ה-➕ */
+function fit(end){const ch=document.querySelector('.sl.sl-chat #secChat');if(!ch)return;const f=document.getElementById('secForm');if(!f)return;
+ if((window.scrollY||document.documentElement.scrollTop)>0)window.scrollTo(0,0);
+ const bar=document.querySelector('.bar:not(.wbar)'),bh=bar&&getComputedStyle(bar).display!=='none'?bar.offsetHeight+26:12;
+ const top=ch.getBoundingClientRect().top,fh=f.getBoundingClientRect().bottom-ch.getBoundingClientRect().bottom;
+ const H=Math.max(180,Math.floor(window.innerHeight-top-fh-bh-8));const was=ch.scrollHeight-ch.scrollTop-ch.clientHeight<40;ch.style.height=H+'px';
+ if(end||was)ch.scrollTop=ch.scrollHeight}
+window.addEventListener('resize',()=>fit(false));
 
 const f=V.sec;
 if(typeof f==='function'){addCss();V.sec=function(){const r=f.apply(this,arguments);try{if(r&&typeof r.h==='string'&&r.h.includes('id="secTabs"')){r.h=lay(r.h);
  /* הלשונית הפתוחה – לתצוגה בשורה הנגללת (בלי לגלול את הדף) */
+ setTimeout(()=>{try{fit(true)}catch(e){}},0);setTimeout(()=>{try{fit(true)}catch(e){}},90);
  setTimeout(()=>{try{const o=document.querySelector('#secTabs.sl-row .chip.on'),rw=o&&o.parentNode;if(o&&rw){const a=o.getBoundingClientRect(),b=rw.getBoundingClientRect();if(a.left<b.left||a.right>b.right)rw.scrollLeft+=a.left<b.left?a.left-b.left-8:a.right-b.right+8}}catch(e){}},0)}}catch(e){try{console.warn('sec-layout',e)}catch(_){}}return r}}
 const tog=on=>document.querySelectorAll('.sl-sh,.sl-bg').forEach(e=>e.classList.toggle('on',on));
 ACT.slAll=()=>{S.open=isOpen()?null:cur();tog(isOpen())};
