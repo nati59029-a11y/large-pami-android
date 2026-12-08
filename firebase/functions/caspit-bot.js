@@ -37,6 +37,10 @@
 //   לקוחות הקפה (24.11, hk-import.js): op:'hkSnap' – { run?, day:'YYYY-MM-DD', rows:[{ xc, tz, name, ph, addr, bal }] } (bal אגורות, חוב = חיובי, עד 2000 שורות).
 //          לפני אישור ראשון באפליקציה – נשמר כ"ממתין לאישור" בלבד; אחרי האישור – הפרשים מול התמונה הקודמת. עד HK_DAY תמונות ביום לעסק (hk ב-private/cxbot). caps כולל 'hk'.
 //   מבצעים לכספית (7.12.2026, תוסף 0.1.31): promoQ / promoMark / report kind:'promo' – ראו "0.1.31" בהמשך הקובץ. רק בלחיצה של בעל העסק בחלון התוסף.
+//          0.1.32 (8.12.2026, החלטת בעל העסק): גם אוטומטית בריצת המוצרים כל 30 דקות (promoQ / promoMark עם auto:true), בלי מגבלת מספר.
+//          מתג: cxcfg/main.promoAuto (ברירת מחדל: פועל – רק לאוטומטי) ו-promoAutoOff { at, c, run, id, more[], n } – נקבע בכל אזעקה (report promo st:'alarm',
+//          גם מהלחיצה; כל אזעקה נוספת נרשמת ב-more ומתריעה). סבב בדיקה 1: עצירה באזעקה עוצרת כל כתיבה של מבצעים (גם בלחיצה): promoQ ריק (halted),
+//          promoMark p → promo-halted – עד שמנהל מפעיל מחדש באפליקציה (cxBotTok op:'promoAuto', on:true → promoAutoClr = מזהי האזעקות שנוקו). info.pauto / info.pa = התוצאה האוטומטית האחרונה.
 //   מוצרים כל 30 דקות (26.11.2026, תוסף 0.1.23, caps 'prod30'): התוסף מוריד קטלוג → upload → preview → apply → export new/price/upd, בלי hello,
 //          ומסיים ב-report { kind:'prod', run, st:'ok'|'fail'|'skip', c?, n? } → p30:{ at, st, c, n } ב-private/cxbot (ok → גם pok = "מוצרים סונכרנו לאחרונה") ושחרור המנעול.
 //          export kind:'upd' – עדכוני שם/קטגוריה/ספק ("עדכון פריטים" בכספית, תוסף UPF_VER ומעלה), עד min(LIM.updMax, cxcfg.bot.updMax). קצב: CALLS_DAY 1500 (היה 600), עד CAT_DAY קטלוגים ביום לעסק.
@@ -46,7 +50,7 @@
 const crypto = require('node:crypto');
 const { onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const logger = require('firebase-functions/logger');
 const { onCall, NEW_REGION, LEGACY_REGION } = require('./lib/region');
 const { inputObject } = require('./lib/roles');
@@ -182,7 +186,7 @@ async function verify(tok) {
 
 // cxBotTok({ op }) – מנהל. new → { token, id } (פעם אחת). revoke → { ok }. info → מצב הרובוט
 async function cxBotTok(w, input) {
-  O.onlyKeys(input, input.op === 'hours' ? ['op', 'm'] : input.op === 'retry' ? ['op', 'c'] : input.op === 'promoRel' ? ['op', 'id'] : ['op']);
+  O.onlyKeys(input, input.op === 'hours' ? ['op', 'm'] : input.op === 'retry' ? ['op', 'c'] : input.op === 'promoRel' ? ['op', 'id'] : input.op === 'promoAuto' ? ['op', 'on'] : ['op']);
   if (!w.bizId) throw pre('no-biz', 'בחרו עסק');
   const ref = priv(w.bizId, 'cxbot');
   if (input.op === 'new') {
@@ -219,6 +223,9 @@ async function cxBotTok(w, input) {
       runs: runs.docs.map((x) => { const r = x.data(); return { id: x.id, at: r.at, end: r.end || null, st: r.st, manual: !!r.manual, req: !!r.req, days: r.days || [], err: r.err || null, imp: r.imp || null, scr: r.st !== 'ok' && r.info ? scrOut(r.info.scr) : null, brd: brdOf(r.info), fl: flOf(r.info, r.err) }; }),
     };
     out.pstuck = await promoStuck(db, Date.now()).catch(() => []); // 0.1.31: מבצעים שההעברה שלהם נתקעה – כפתור "שחרור" בכרטיס
+    out.pauto = pqAuto(c.exists ? c.data() : null); // 0.1.32: מתג ההעברה האוטומטית (ועצירה באזעקה)
+    out.pa = d.h ? d.pa || null : null; // 0.1.32: התוצאה האוטומטית האחרונה (מספרים בלבד)
+    out.pp = d.h ? d.pp || null : null;
     if (w.superadmin) out.disc = (await db.collection('cxBotDisc').orderBy('at', 'desc').limit(5).get()).docs.map((x) => ({ id: x.id, at: x.get('at'), size: x.get('size') }));
     return out;
   }
@@ -282,6 +289,19 @@ async function cxBotTok(w, input) {
   }
   // 0.1.31 (תיקון בודק 4): שחרור מבצע שההעברה שלו לכספית נתקעה – מנהל בלבד (mgrW), אחרי בדיקה בכספית
   if (input.op === 'promoRel') { const r = await promoRel(w, input.id, Date.now()); logger.info('cxBotTok: promoRel', { biz: w.bizId }); return r; }
+  // 0.1.32: העברה אוטומטית של מבצעים – מנהל בלבד (mgrW). on:false → כבוי; on:true → פועל, ומנקה עצירה באזעקה (promoAutoOff) – "הפעלה מחדש"
+  if (input.op === 'promoAuto') {
+    if (typeof input.on !== 'boolean') throw bad('bad-on', 'ערך לא תקין');
+    const now = Date.now(), ref2 = T.tdb().doc(CX.CFG);
+    await ref2.firestore.runTransaction(async (tx) => {
+      const s0 = await tx.get(ref2), off = s0.exists ? s0.get('promoAutoOff') : null;
+      // סבב בדיקה 1: מזהי האזעקות שנוקו בהפעלה מחדש (עד PQ_CLR אחרונים) – התוסף מבטל את העצירה המקומית רק כשהמזהה שלו ביניהם
+      const ids = off ? pqOffIds(off) : [], clr = (s0.exists && Array.isArray(s0.get('promoAutoClr')) ? s0.get('promoAutoClr') : []).concat(ids).slice(-PQ_CLR);
+      tx.set(ref2, input.on ? Object.assign({ promoAuto: true, promoAutoOff: FieldValue.delete(), promoAutoOn: { at: now, by: w.uid, ids } }, ids.length ? { promoAutoClr: clr } : {}) : { promoAuto: false, promoAutoBy: { at: now, by: w.uid } }, { merge: true });
+    });
+    logger.info('cxBotTok: promoAuto', { biz: w.bizId, on: input.on });
+    return { ok: true, pauto: pqAuto((await ref2.get()).data()) };
+  }
   throw bad('bad-op', 'פעולה לא מוכרת');
 }
 
@@ -479,15 +499,26 @@ const OPF = {
         if (!busy) await CX.lockFree(w.bizId, 'bot:' + x.dev.id).catch(() => {});
       }
     }
-    // 0.1.31: סיום העברת מבצעים לכספית (בלחיצה בחלון התוסף) – מספרים בלבד; אזעקה (ספירה / בקשת כתיבה לא צפויה) → התראה למנהל
+    // 0.1.31: סיום העברת מבצעים לכספית – מספרים בלבד; אזעקה (ספירה / בקשת כתיבה לא צפויה) → התראה למנהל
+    // 0.1.32: auto:true – הריצה האוטומטית (→ pa; הלחיצה → pp). n: ok, rec, man, err, skip, stk (תקועים), left (נשארו לריצה הבאה – תקציב הזמן).
+    //   אזעקה (גם מהלחיצה) → cxcfg/main.promoAutoOff { at, c, run } – ההעברה האוטומטית כבויה עד הפעלה מחדש של מנהל באפליקציה
     if (b.kind === 'promo') {
-      O.onlyKeys(b, ['run', 'kind', 'st', 'c', 'n']);
-      if (typeof b.run !== 'string' || !SRUN_RE.test(b.run) || !['ok', 'fail', 'alarm', 'none'].includes(b.st) || (b.c !== undefined && (typeof b.c !== 'string' || !TF_C.test(b.c)))) throw bad('bad-report', 'דיווח לא תקין');
+      O.onlyKeys(b, ['run', 'kind', 'st', 'c', 'n', 'auto', 'aid']);
+      if (typeof b.run !== 'string' || !SRUN_RE.test(b.run) || !['ok', 'fail', 'alarm', 'none'].includes(b.st) || (b.c !== undefined && (typeof b.c !== 'string' || !TF_C.test(b.c))) || (b.auto !== undefined && b.auto !== true)) throw bad('bad-report', 'דיווח לא תקין');
+      if (b.aid !== undefined && (b.st !== 'alarm' || typeof b.aid !== 'string' || !SRUN_RE.test(b.aid))) throw bad('bad-report', 'דיווח לא תקין'); // סבב בדיקה 1: מזהה האזעקה
       const nn = b.n && typeof b.n === 'object' && !Array.isArray(b.n) ? b.n : {};
-      const n = {}; for (const k of ['ok', 'man', 'err', 'rec', 'skip']) if (Number.isInteger(nn[k]) && nn[k] >= 0) n[k] = Math.min(nn[k], 1000);
-      await priv(w.bizId, 'cxbot').set({ pp: Object.assign({ at: x.now, st: b.st, run: b.run, n }, b.c ? { c: b.c } : {}) }, { merge: true });
-      if (b.st === 'alarm') await alertBiz(w.bizId, ['promo-alarm'], x.now, o).catch((er) => logger.warn('cxBot: alert failed', { name: er && er.name }));
-      return {};
+      const n = {}; for (const k of ['ok', 'man', 'err', 'rec', 'skip', 'stk', 'left']) if (Number.isInteger(nn[k]) && nn[k] >= 0) n[k] = Math.min(nn[k], 1000);
+      // קודם העצירה – גם אם השמירה / ההתראה נכשלות. aid (תוסף 0.1.32) – מזהה האזעקה; בלי (תוסף ישן) – מזהה הריצה
+      const aid = b.st === 'alarm' ? b.aid || b.run : null, stop = aid ? await pqAutoStop(T.tdb(), x.now, b.c || 'promo-push-alarm', b.run, aid) : null;
+      await priv(w.bizId, 'cxbot').set({ [b.auto ? 'pa' : 'pp']: Object.assign({ at: x.now, st: b.st, run: b.run, n }, b.c ? { c: b.c } : {}) }, { merge: true });
+      // סבב בדיקה 1: כל אזעקה חדשה מתריעה – בלי המגבלה של התראה אחת לסוג ביום. סבב בדיקה 2: לפחות התראה אחת לכל aid – הדגל al (מזהי האזעקות
+      // שההתראה עליהן נשלחה) נרשם רק אחרי שליחה מוצלחת; כישלון (גם של השמירה למעלה) → שגיאה בלי aid, התוסף שולח שוב, ואז נשלחת ההתראה שחסרה.
+      // o.alert – לבדיקות בלבד (כמו o.send)
+      if (stop && stop.rec && !stop.alerted) {
+        await ((o && o.alert) || alertBiz)(w.bizId, ['promo-alarm'], x.now, o, { force: true });
+        await pqAlerted(T.tdb(), aid);
+      }
+      return stop && stop.rec ? { aid } : {}; // aid בתשובה = השרת רשם את האזעקה והתריע (התוסף מסמן sent רק כך); full → בלי aid, התוסף ינסה שוב
     }
     if (b.kind !== 'run') throw bad('bad-kind', 'סוג דיווח לא תקין');
     // דיווח ריצה שנכשל (קלט פגום, תקלה) – המנעול של הרובוט משתחרר בכל זאת
@@ -527,21 +558,66 @@ const OPF = {
 //   run חובה. p = לפני "שמור מבצע": רק אם אין רישום או שוחרר, המבצע cx:'q', חדש (crAt ≥ promoCut) ומתאים לסוג 1; אחרת לא שומרים.
 //   d = נשמר ואומת (N+1 ונמצא בשם) → promo.cx = 'ok' (נערך מאז p → 'ed'). x = שחרור – רק כשבטוח שלא נלחץ "שמור מבצע".
 //   d / x – רק אותה ריצה ואותו מחשב כמו p (promo-not-owner). חריג: rc:true (בדיקת קריסה) – אותו מחשב, ו-p ישן מ-PQ_STALE; רק d או m.
-const PQ_T = ['fixed', 'nForX', 'pct'], PQ_MAX = 10, PQ_ITEMS = 30, PQ_READ = 300, PQ_CL = 3, PQ_STALE = 30 * 60e3, PQ_FLIP = 20;
+// 0.1.32: PQ_MAX 10 → PQ_READ (בלי מגבלת מספר – "כולם"; מה שלא נכנס בתקציב הזמן של התוסף נשאר לריצה הבאה)
+const PQ_T = ['fixed', 'nForX', 'pct'], PQ_ITEMS = 30, PQ_READ = 300, PQ_MAX = PQ_READ, PQ_CL = 3, PQ_STALE = 30 * 60e3, PQ_FLIP = 20;
 const PQ_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const PQ_R = { old: 'מבצע ישן – להוסיף בכספית ידנית אם צריך', stale: 'ההעברה נעצרה באמצע – לבדוק ברשימת המבצעים בכספית, ואז לשחרר באפליקציה (כרטיס "רובוט")', check: 'לא נמצא בכספית אחרי העברה שנעצרה – לבדוק בכספית ידנית, ואז לשחרר באפליקציה (כרטיס "רובוט")' };
 const dmy = (d) => { const [y, m, dd] = d.split('-'); return dd + '/' + m + '/' + y; };
 const addYear = (d) => { const [y, m, dd] = d.split('-').map(Number); const x = new Date(Date.UTC(y + 1, m - 1, dd)); if (x.getUTCMonth() !== m - 1) x.setUTCDate(0); return x.toISOString().slice(0, 10); }; // 29.2 → 28.2
 const pqNew = (p, cut) => Number.isInteger(cut) && cut > 0 && Number.isInteger(p.crAt) && p.crAt >= cut; // נוצר אחרי שההעברה הופעלה
 const pqStale = (md, now) => md && md.st === 'p' && now - (md.at || 0) >= PQ_STALE;
-// promoCut: נקבע פעם אחת (הקריאה הראשונה), בטרנזקציה – שתי קריאות במקביל לא דורסות זו את זו. לא משתנה אחר כך
-async function pqCut(db, now) {
+// promoCut: נקבע פעם אחת (הקריאה הראשונה – בלחיצה או בריצה האוטומטית הראשונה, 0.1.32), בטרנזקציה – שתי קריאות במקביל לא דורסות זו את זו.
+// לא משתנה אחר כך. → { cut, auto } (auto – מצב ההעברה האוטומטית, נקרא באותה טרנזקציה)
+async function pqCut(db, now, aid) {
   const ref = db.doc(CX.CFG);
   return db.runTransaction(async (tx) => {
-    const c = await tx.get(ref), v = c.exists ? c.get('promoCut') : null;
-    if (Number.isInteger(v) && v > 0) return v;
+    const c = await tx.get(ref), v = c.exists ? c.get('promoCut') : null, auto = pqAuto(c.exists ? c.data() : null, aid);
+    if (Number.isInteger(v) && v > 0) return { cut: v, auto };
     tx.set(ref, { promoCut: now }, { merge: true });
-    return now;
+    return { cut: now, auto };
+  });
+}
+// 0.1.32: מצב ההעברה האוטומטית מ-cxcfg/main. on = המתג פועל (ברירת מחדל – פועל, החלטת בעל העסק) ואין עצירה באזעקה
+// off – עצירה באזעקה (עוצרת גם את הלחיצה, סבב בדיקה 1): הראשונה + more (אזעקות נוספות מאז, עד PQ_MORE) + n (כמה בסך הכול).
+// clr – מזהי אזעקות שמנהל ניקה בהפעלה מחדש (התוסף מבטל עצירה מקומית רק לפי זה – בלי השוואת שעונים)
+// aid (סבב בדיקה 2) – התוסף שואל על האזעקה שלו: clr = [aid] אם מנהל ניקה אותה, אחרת []. בלי aid – המזהים האחרונים שנוקו (עד PQ_CLR_SHOW)
+function pqAuto(cfg, aid) {
+  const c = cfg || {}, off = c.promoAutoOff && typeof c.promoAutoOff === 'object' ? c.promoAutoOff : null, en = c.promoAuto !== false;
+  const one = (a) => ({ at: (a && a.at) || 0, c: str(a && a.c, 30), run: str(a && a.run, 40), id: str(a && a.id, 40) });
+  return { on: en && !off, en, off: off ? Object.assign(one(off), { more: (Array.isArray(off.more) ? off.more : []).slice(0, PQ_MORE).map(one), n: Number.isInteger(off.n) ? off.n : 1 + (Array.isArray(off.more) ? off.more.length : 0) }) : null,
+    onAt: (c.promoAutoOn && c.promoAutoOn.at) || null, clr: (() => { const l = (Array.isArray(c.promoAutoClr) ? c.promoAutoClr : []).filter((q) => typeof q === 'string'); return aid ? (l.includes(aid) ? [aid] : []) : l.slice(-PQ_CLR_SHOW); })() };
+}
+const PQ_MORE = 20, PQ_IDS = 300, PQ_CLR = 1000, PQ_CLR_SHOW = 50;
+// כל המזהים של העצירה: ids (סבב בדיקה 2); עצירה ישנה בלי ids – הראשונה + more
+const pqOffIds = (off) => (Array.isArray(off.ids) ? off.ids : [off.id || off.run].concat((Array.isArray(off.more) ? off.more : []).map((a) => a.id || a.run))).filter((q) => typeof q === 'string' && q);
+// אזעקה → עצירה (פעם אחת: עצירה קיימת לא נדרסת – נשמרת הסיבה הראשונה)
+// סבב בדיקה 1: אזעקה בזמן עצירה קיימת לא נבלעת – נוספת ל-more (עד PQ_MORE; n סופר הכול). אותה אזעקה שוב (שליחה חוזרת, aid קיים / שכבר נוקה) – לא נרשמת שוב.
+// → { isNew }
+// סבב בדיקה 2: ids – כל מזהי האזעקות של העצירה הנוכחית (עד PQ_IDS; more – רק פרטים, עד PQ_MORE), al – מזהים שההתראה עליהם נשלחה.
+// ids מלא → האזעקה רק נספרת (n) ולא מאושרת (בלי aid בתשובה): התוסף ימשיך לשלוח, ואחרי הפעלה מחדש היא תפתח עצירה חדשה – אף פעם לא עצירה מקומית
+// שהפעלה מחדש לא מנקה. → { rec (רשומה / קיימת), isNew, alerted, cleared, full }
+async function pqAutoStop(db, now, c, run, aid) {
+  const ref = db.doc(CX.CFG), rec = { at: now, c: str(c, 30), run: str(run, 40), id: str(aid, 40) };
+  return db.runTransaction(async (tx) => {
+    const s = await tx.get(ref), off = s.exists ? s.get('promoAutoOff') : null, clr = s.exists && Array.isArray(s.get('promoAutoClr')) ? s.get('promoAutoClr') : [];
+    if (off && pqOffIds(off).includes(rec.id)) return { rec: true, isNew: false, alerted: Array.isArray(off.al) && off.al.includes(rec.id) };
+    if (clr.includes(rec.id)) return { rec: true, isNew: false, alerted: true, cleared: true }; // מנהל כבר ניקה אותה (ראה אותה בכרטיס)
+    if (!off) { tx.set(ref, { promoAutoOff: Object.assign({}, rec, { more: [], n: 1, ids: [rec.id], al: [] }) }, { merge: true }); return { rec: true, isNew: true, alerted: false }; }
+    const ids = pqOffIds(off), n = (Number.isInteger(off.n) ? off.n : 1) + 1;
+    if (ids.length >= PQ_IDS) { tx.set(ref, { promoAutoOff: Object.assign({}, off, { n }) }, { merge: true }); return { rec: false, full: true }; }
+    const more = (Array.isArray(off.more) ? off.more : []).concat([rec]).slice(-PQ_MORE);
+    tx.set(ref, { promoAutoOff: Object.assign({}, off, { more, n, ids: ids.concat([rec.id]), al: Array.isArray(off.al) ? off.al : [] }) }, { merge: true });
+    return { rec: true, isNew: true, alerted: false };
+  });
+}
+// אחרי התראה מוצלחת: aid → promoAutoOff.al (רק אם העצירה עדיין כוללת אותו)
+async function pqAlerted(db, aid) {
+  const ref = db.doc(CX.CFG);
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref), off = s.exists ? s.get('promoAutoOff') : null;
+    if (!off || !pqOffIds(off).includes(aid)) return;
+    const al = Array.isArray(off.al) ? off.al : [];
+    if (!al.includes(aid)) tx.set(ref, { promoAutoOff: Object.assign({}, off, { al: al.concat([aid]).slice(-PQ_IDS) }) }, { merge: true });
   });
 }
 // מבצע (נתוני promo) → { x } (מוכן למילוי בכספית) | { why } (טיפול ידני) | { off } (כבוי / הסתיים – לא עכשיו). codes: [קוד כספית לכל pid, '' = לא ידוע]
@@ -598,18 +674,21 @@ async function pqFlip(db, id, now) {
 }
 const pqIds = (v) => v === undefined ? null : Array.isArray(v) && v.length && v.length <= PQ_MAX + PQ_CL && v.every((q) => typeof q === 'string' && PQ_RE.test(q)) ? new Set(v) : false;
 async function promoQ(w, b, x) {
-  O.onlyKeys(b, ['max', 'ids']);
+  O.onlyKeys(b, ['max', 'ids', 'auto', 'aid']);
+  if (b.aid !== undefined && (typeof b.aid !== 'string' || !SRUN_RE.test(b.aid))) throw bad('bad-ids', 'מזהה אזעקה לא תקין'); // סבב בדיקה 2: התוסף שואל אם האזעקה שלו נוקתה
   if (!Number.isInteger(b.max) || b.max < 0 || b.max > PQ_MAX) throw bad('bad-max', 'מגבלה לא תקינה');
   const ids = pqIds(b.ids);
-  if (ids === false) throw bad('bad-ids', 'רשימת מבצעים לא תקינה');
-  const db = T.tdb(), today = ilDay(x.now), cut = await pqCut(db, x.now);
+  if (ids === false || (b.auto !== undefined && (b.auto !== true || ids))) throw bad('bad-ids', 'רשימת מבצעים לא תקינה'); // auto – בלי ids (כל התור)
+  const db = T.tdb(), today = ilDay(x.now), { cut, auto } = await pqCut(db, x.now, b.aid); // 0.1.32: גם הריצה האוטומטית הראשונה קובעת את promoCut
+  // 0.1.32: ריצה אוטומטית כשההעברה האוטומטית כבויה → כלום (התוסף לא פותח את כספית). סבב בדיקה 1: עצירה באזעקה → כלום גם בלחיצה (halted)
+  if (auto.off || (b.auto && !auto.on)) return { list: [], cl: [], man: [], ed: 0, off: 0, busy: 0, tot: 0, auto: false, pauto: auto, halted: !!auto.off };
   // כל cx:'q' (עד PQ_READ), ובנוסף החדשים ביותר שנוצרו אחרי promoCut – כדי שמבצעים ישנים רבים לא ידחקו מבצע חדש מחוץ לקריאה
   const [g1, g2] = await Promise.all([db.collection('promo').where('cx', '==', 'q').limit(PQ_READ).get(), db.collection('promo').where('crAt', '>=', cut).orderBy('crAt', 'desc').limit(PQ_READ).get()]);
   const seen = new Set(), docs = [];
   for (const s of g1.docs.concat(g2.docs)) if (!seen.has(s.id) && s.get('cx') === 'q' && (!ids || ids.has(s.id))) { seen.add(s.id); docs.push(s); }
   docs.sort((a, c) => (a.get('at') || 0) - (c.get('at') || 0) || a.id.localeCompare(c.id)); // הישן קודם
   const ms = docs.length ? await db.getAll(...docs.map((s) => db.doc('cxPromo/' + s.id))) : [];
-  const out = { list: [], cl: [], man: [], ed: 0, off: 0, busy: 0, tot: docs.length };
+  const out = { list: [], cl: [], man: [], ed: 0, off: 0, busy: 0, tot: docs.length, auto: auto.on, pauto: auto };
   const flip = [];
   for (let i = 0; i < docs.length; i++) {
     const s = docs[i], m = ms[i].exists ? ms[i].data() || {} : null, p = s.data() || {};
@@ -637,8 +716,9 @@ async function promoQ(w, b, x) {
   return out;
 }
 async function promoMark(w, b, x) {
-  O.onlyKeys(b, ['id', 'st', 'nm', 'run', 'rc']);
+  O.onlyKeys(b, ['id', 'st', 'nm', 'run', 'rc', 'auto']);
   if (typeof b.id !== 'string' || !PQ_RE.test(b.id) || !['p', 'd', 'x', 'm'].includes(b.st)) throw bad('bad-mark', 'סימון לא תקין');
+  if (b.auto !== undefined && (b.auto !== true || b.st !== 'p')) throw bad('bad-mark', 'סימון לא תקין');
   if (typeof b.run !== 'string' || !SRUN_RE.test(b.run) || (b.rc !== undefined && b.rc !== true)) throw bad('bad-mark', 'סימון לא תקין');
   if (b.rc && !['d', 'm'].includes(b.st)) throw bad('bad-mark', 'סימון לא תקין');
   if (b.st === 'm' && !b.rc) throw bad('bad-mark', 'סימון לא תקין');
@@ -652,6 +732,9 @@ async function promoMark(w, b, x) {
       if (p.get('cx') !== 'q') throw pre('promo-not-q', 'המבצע לא ממתין לכספית');
       const pd = p.data() || {};
       if (!pqNew(pd, c.exists ? c.get('promoCut') : null)) throw pre('promo-old', 'מבצע ישן – לא מועבר אוטומטית');
+      const pa = pqAuto(c.exists ? c.data() : null); // 0.1.32: בטרנזקציה – גם מול אזעקה שנרשמה הרגע
+      if (pa.off) throw pre('promo-halted', 'העברת המבצעים עצורה אחרי אזעקה – מנהל צריך להפעיל מחדש באפליקציה'); // סבב בדיקה 1: גם בלחיצה (ובתוסף ישן)
+      if (b.auto && !pa.on) throw pre('promo-auto-off', 'ההעברה האוטומטית כבויה');
       const pl = pqPlan(b.id, pd, ilDay(x.now), (Array.isArray(pd.pids) ? pd.pids : []).map(() => '0'));
       if (!pl.x) throw pre('promo-not-ready', 'המבצע לא מתאים להעברה אוטומטית');
       tx.set(mref, { st: 'p', nm: str(b.nm, 80), at: x.now, run: b.run, dev: x.dev.id, pu: p.get('upd') || 0 });
@@ -933,7 +1016,7 @@ const MSG = {
   'hours-month': 'הרובוט לא הצליח לבחור בכספית את החודש הקודם, ולכן השעות של החודש הקודם לא עודכנו. פרטים באפליקציה, בכרטיס "רובוט".',
   'hours-branch': 'שעות העובדים של סניף נחל לכיש לא עודכנו (יהודה הנשיא עודכן). פרטים באפליקציה, בכרטיס "רובוט".',
   'hours-fail': 'עדכון שעות העובדים מכספית נכשל. הסנכרון של השאר ממשיך – פרטים באפליקציה, בכרטיס "רובוט".',
-  'promo-alarm': 'העברת המבצעים לכספית נעצרה: משהו לא היה צפוי (מספר המבצעים בכספית או בקשה לא צפויה). כדאי לבדוק ברשימת המבצעים בכספית שאין מבצע כפול – פרטים בחלון התוסף במחשב החנות.',
+  'promo-alarm': 'העברת המבצעים לכספית נעצרה: משהו לא היה צפוי (מספר המבצעים בכספית או בקשה לא צפויה). כדאי לבדוק ברשימת המבצעים בכספית שאין מבצע כפול – פרטים בחלון התוסף במחשב החנות. ההעברה האוטומטית כבויה עד שתפעילו אותה מחדש באפליקציה (כרטיס "רובוט").',
   pd: (n) => `${n} שינויים שנשלחו לכספית עדיין לא נקלטו שם, גם אחרי 2 סנכרוני קטלוג. כדאי לבדוק בכספית את ייבוא הקבצים.`,
 };
 // שולח לכל מנהלי העסק התראה אחת לכל סוג ביום (b/{bizId}/private/cxbot.watch). → הסוגים שנשלחו
@@ -942,7 +1025,7 @@ async function alertBiz(bizId, list, now, o, extra) {
   const todo = await ref.firestore.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     const sent = s.exists && s.get('d') === day ? Object.assign({}, s.get('sent') || {}) : {};
-    const t = [...new Set(list)].filter((k) => !sent[k]);
+    const t = [...new Set(list)].filter((k) => (extra && extra.force) || !sent[k]); // force – כל אזעקת מבצעים חדשה (סבב בדיקה 1)
     t.forEach((k) => { sent[k] = now; });
     if (t.length) tx.set(ref, { d: day, sent }, { merge: true });
     return t;
@@ -1035,4 +1118,4 @@ exports.cxBotWatch = onSchedule({ region: LEGACY_REGION, schedule: 'every 60 min
   if (Object.values(r).some((x) => x && (x.length || x.error))) logger.info('cxBotWatch', r);
 });
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { pqPlan, pqNew, addYear, PQ_MAX, PQ_STALE, handle, logMsg, verify, scrOut, clientIp, FAIL_BUCKETS, REQ_MS, RUN_MS, PL_MS, NOW_VER, UPD_VER, CAPS, cxBotTok, cxBotDisc, runWatch, watchBiz, alertBiz, daysFor, cmpVer, updOf, ilDay, addDays, EXT_ORIGIN, MIN_VER, LIM, OPS, MSG, brdOf } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { pqPlan, pqNew, pqAuto, addYear, PQ_MAX, PQ_CL, PQ_STALE, handle, logMsg, verify, scrOut, clientIp, FAIL_BUCKETS, REQ_MS, RUN_MS, PL_MS, NOW_VER, UPD_VER, CAPS, cxBotTok, cxBotDisc, runWatch, watchBiz, alertBiz, daysFor, cmpVer, updOf, ilDay, addDays, EXT_ORIGIN, MIN_VER, LIM, OPS, MSG, brdOf } });
