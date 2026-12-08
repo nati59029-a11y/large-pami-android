@@ -39,46 +39,54 @@ const pdfNames = (s, fn) => {
   return '';
 };
 const badName = (n) => (n === '/Launch' ? 'pdf-launch' : n.startsWith('/EmbeddedFile') || n === '/EF' ? 'pdf-embedded' : '');
-const IMG_F = new Set(['/DCTDecode', '/JPXDecode', '/CCITTFaxDecode', '/JBIG2Decode']);
-// הזרמים: לכל אחד – המילון שלפניו קובע: FlateDecode בלבד → פורסים וסורקים; רק מסנני תמונה → מדלגים; בלי מסנן → כבר נסרק כטקסט; כל השאר → נדחה
+// סבב בדיקה 2 – בלי ניתוח מילונים (fail-closed):
+//   1. מסנן שאינו Flate ואינו מסנן תמונה, בכל מקום בקובץ (גם בכתיב #xx) – נדחה. /Encrypt – נדחה.
+//   2. בכל מופע של מילת המפתח stream (אחריה \r\n, \n, \r או כלום) – מנסים לפרוס מאותה נקודה ועד סוף הקובץ (inflate עוצר לבד בסוף זרם ה-deflate):
+//      zlib, ואם נכשל – deflate גולמי (גם אחרי 2 בתי הכותרת – כמו קוראים סלחניים שמתעלמים מבדיקת adler). הצליח → סורקים את התוצאה.
+//   3. אף ניסיון לא הצליח, ובקובץ מופיע FlateDecode (או /Fl) – נדחה, אלא אם הזרם מתחיל בחתימת JPEG / JPEG2000 (תמונה).
+//   תקרה: LIM.stream לכל פריסה, LIM.pdfTotal לסך הכול, LIM.streams מופעים – חריגה = נדחה.
+const OK_F = new Set(['/FlateDecode', '/Fl', '/DCTDecode', '/DCT', '/JPXDecode', '/CCITTFaxDecode', '/CCF', '/JBIG2Decode']);
+const BAD_F = new Set(['/ASCIIHexDecode', '/AHx', '/ASCII85Decode', '/A85', '/LZWDecode', '/LZW', '/RunLengthDecode', '/RL', '/Crypt']);
+const isImg = (b, o) => (b[o] === 0xff && b[o + 1] === 0xd8 && b[o + 2] === 0xff) || (b[o] === 0xff && b[o + 1] === 0x4f && b[o + 2] === 0xff && b[o + 3] === 0x51)
+  || (b.readUInt32BE(o) === 0x0000000c && b.subarray(o + 4, o + 8).toString('latin1') === 'jP  ');
+function tryInflate(buf, o) {
+  const opt = { maxOutputLength: LIM.stream, finishFlush: zlib.constants.Z_SYNC_FLUSH };
+  const tries = [() => zlib.inflateSync(buf.subarray(o), opt), () => zlib.inflateRawSync(buf.subarray(o + 2), opt), () => zlib.inflateRawSync(buf.subarray(o), opt)];
+  for (const t of tries) {
+    try { const out = t(); if (out.length) return out; } catch (e) { if (e && e.code === 'ERR_BUFFER_TOO_LARGE') return 'big'; }
+  }
+  return null;
+}
 function pdfWhy(buf) {
   const s = buf.toString('latin1');
   let w = pdfNames(s, badName);
   if (w) return w;
   if (pdfNames(s, (n) => n === '/Encrypt')) return 'pdf-encrypted'; // הזרמים מוצפנים – אי אפשר לבדוק אותם
+  if (pdfNames(s, (n) => BAD_F.has(n) || (/Decode$/.test(n) && !OK_F.has(n)))) return 'pdf-filter';
+  const hasFlate = !!pdfNames(s, (n) => n === '/FlateDecode' || n === '/Fl');
   let p = 0, total = 0, count = 0;
   for (;;) {
     const i = s.indexOf('stream', p);
     if (i < 0) break;
     p = i + 6;
-    if (s.slice(Math.max(0, i - 3), i) === 'end') continue;
-    let st = i + 6;
-    if (s[st] === '\r') st++;
-    if (s[st] !== '\n') continue; // לא מילת המפתח stream
-    st++;
+    if (s.slice(Math.max(0, i - 3), i) === 'end') continue; // endstream
     if (++count > LIM.streams) return 'pdf-big';
-    const e = s.indexOf('endstream', st);
-    if (e < 0) return 'pdf-stream';
-    p = e + 9;
-    const o = s.lastIndexOf('obj', i);
-    const dict = s.slice(Math.max(o < 0 ? 0 : o, i - 4000), i);
-    const filters = [];
-    let fi = dict.indexOf('/Filter');
-    if (fi < 0) { const k = dict.replace(/#([0-9a-fA-F]{2})/g, (z, h) => String.fromCharCode(parseInt(h, 16))); fi = k.indexOf('/Filter'); if (fi >= 0) return 'pdf-filter'; continue; } // /Filter בכתיב #xx – חשוד
-    const fv = dict.slice(fi + 7, fi + 300);
-    const arr = /^\s*\[([^\]]*)\]/.exec(fv);
-    const src = arr ? arr[1] : (/^\s*(\/[^\s/[\]<>(){}%]+)/.exec(fv) || [])[1];
-    if (!src) return 'pdf-filter';
-    pdfNames(src, (n) => { filters.push(n.replace(/#([0-9a-fA-F]{2})/g, (z, h) => String.fromCharCode(parseInt(h, 16)))); return ''; });
-    if (!filters.length) return 'pdf-filter';
-    if (filters.every((f) => IMG_F.has(f))) continue;
-    if (filters.length !== 1 || (filters[0] !== '/FlateDecode' && filters[0] !== '/Fl')) return 'pdf-filter';
-    let out;
-    try { out = zlib.inflateSync(buf.subarray(st, e), { maxOutputLength: LIM.stream, finishFlush: zlib.constants.Z_SYNC_FLUSH }); } catch (err) { return err && err.code === 'ERR_BUFFER_TOO_LARGE' ? 'pdf-big' : 'pdf-stream'; }
-    total += out.length;
+    // נקודות התחלה אפשריות: מיד אחרי המילה, ואחרי עד 2 תווי רווח / שורה (\r\n, \n, \r)
+    const starts = [i + 6];
+    for (let k = i + 6; k < i + 8 && k < s.length && /[\r\n \t\f\0]/.test(s[k]); k++) starts.push(k + 1);
+    let got = null;
+    for (const o of starts.reverse()) { if (o >= buf.length) continue; got = tryInflate(buf, o); if (got) break; }
+    if (got === 'big') return 'pdf-big';
+    if (!got) {
+      const o = starts[0];
+      if (hasFlate && !(o + 8 <= buf.length && isImg(buf, o))) return 'pdf-stream';
+      continue;
+    }
+    total += got.length;
     if (total > LIM.pdfTotal) return 'pdf-big';
-    w = pdfNames(out.toString('latin1'), badName);
+    w = pdfNames(got.toString('latin1'), badName);
     if (w) return w;
+    if (pdfNames(got.toString('latin1'), (n) => BAD_F.has(n) || (/Decode$/.test(n) && !OK_F.has(n)) || n === '/Encrypt')) return 'pdf-filter';
   }
   return '';
 }
@@ -117,22 +125,49 @@ function zipRead(buf, ent) {
 }
 const REL_ANY = /(^|\/)(oleObject|package|aFChunk)$/i;                              // אובייקט / קובץ מוטמע – גם פנימי
 const REL_EXT = /(^|\/)(attachedTemplate|frame|subDocument|externalLink|externalLinkPath|oleObject|package)$/i; // קישור חיצוני מסוכן
+// סבב בדיקה 2 – ניתוח קשיח (fail-closed): מותרות רק התגיות ?xml, Relationships, Relationship (בלי קידומת namespace, בלי הערות / CDATA / DOCTYPE);
+// מאפיין עם קידומת (חוץ מ-xmlns), מאפיין כפול, & ב-Type / TargetMode, & ב-Target (חוץ מ-&amp;), TargetMode לא מוכר – נדחה.
+// קישור חיצוני: רק http:// או https:// (גם ב-hyperlink); סוג מסוכן – נדחה.
 function relsWhy(xml) {
-  let p = 0;
-  for (;;) {
-    const i = xml.indexOf('<Relationship', p);
-    if (i < 0) return '';
-    const j = xml.indexOf('>', i);
-    if (j < 0) return 'zip-bad';
-    p = j + 1;
-    const tag = xml.slice(i, j);
-    if (/^<Relationships\b/.test(tag)) continue;
-    const type = (/\bType\s*=\s*["']([^"']*)["']/.exec(tag) || [])[1] || '';
-    const ext = /\bTargetMode\s*=\s*["']External["']/i.test(tag);
-    if (REL_ANY.test(type)) return 'embedded';
-    if (ext && REL_EXT.test(type)) return 'remote-link';
+  const re = /<([^<>]*)>/g;
+  let m, last = 0;
+  while ((m = re.exec(xml)) !== null) {
+    if (xml.slice(last, m.index).includes('<') || xml.slice(last, m.index).includes('>')) return 'zip-bad';
+    last = re.lastIndex;
+    const t = m[1];
+    if (/^\?xml\s[^?]*\?$/.test(t) || /^\/(Relationships|Relationship)\s*$/.test(t)) continue;
+    const tm = /^(Relationships|Relationship)(\s[\s\S]*?)?(\/?)$/.exec(t);
+    if (!tm) return 'zip-bad';
+    const attrs = {}, body = tm[2] || '';
+    const ar = /\s*([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
+    let pos = 0;
+    while (pos < body.length) {
+      if (/^\s*$/.test(body.slice(pos))) break;
+      ar.lastIndex = pos;
+      const x = ar.exec(body);
+      if (!x) return 'zip-bad';
+      pos = ar.lastIndex;
+      const k = x[1], v = x[2] !== undefined ? x[2] : x[3];
+      if (k.includes(':') && !/^xmlns:/.test(k)) return 'zip-bad';
+      if (k in attrs) return 'zip-bad';
+      attrs[k] = v;
+    }
+    if (tm[1] === 'Relationships') continue;
+    const type = attrs.Type || '', mode = attrs.TargetMode, tgt0 = attrs.Target || '';
+    if (/&/.test(type) || (mode !== undefined && /&/.test(mode))) return 'zip-bad';
+    if (/&(?!amp;)/.test(tgt0)) return 'zip-bad';
+    if (mode !== undefined && mode !== 'Internal' && mode !== 'External') return 'zip-bad';
+    if (REL_ANY.test(type.trim())) return 'embedded';
+    if (mode === 'External') {
+      if (REL_EXT.test(type.trim())) return 'remote-link';
+      if (!/^https?:\/\//i.test(tgt0.replace(/&amp;/g, '&').trim())) return 'remote-link';
+    }
   }
+  if (xml.slice(last).includes('<') || xml.slice(last).includes('>')) return 'zip-bad';
+  return '';
 }
+// XML ב-UTF-16 / עם בתי אפס – לא נבדק כטקסט, ולכן נדחה
+const notUtf8 = (b) => (b.length >= 2 && ((b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff))) || b.includes(0);
 function officeOf(buf) {
   const L = zipDir(buf);
   if (!L) return { why: 'zip-bad' };
@@ -149,7 +184,7 @@ function officeOf(buf) {
   const find = (nm) => L.find((x) => x.name.toLowerCase() === nm);
   const ctE = find('[content_types].xml');
   const ct = ctE ? zipRead(buf, ctE) : null;
-  if (!ct) return { why: 'zip-bad' };
+  if (!ct || notUtf8(ct)) return { why: 'zip-bad' };
   const cts = ct.toString('utf8');
   if (/macroEnabled|vbaProject/i.test(cts)) return { why: 'macro' };
   if (isW && !/wordprocessingml\.document\.main\+xml/.test(cts)) return { why: 'zip-other' };
@@ -160,7 +195,7 @@ function officeOf(buf) {
   let total = 0;
   for (const x of rels) {
     const r = zipRead(buf, x);
-    if (!r) return { why: 'zip-bad' };
+    if (!r || notUtf8(r)) return { why: 'zip-bad' };
     total += r.length;
     if (total > LIM.relsTotal) return { why: 'zip-bad' };
     const w = relsWhy(r.toString('utf8'));
