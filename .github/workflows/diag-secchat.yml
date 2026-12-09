@@ -29,6 +29,18 @@ jobs:
             --format='value(timestamp,severity,jsonPayload.message,jsonPayload.reason,textPayload)' | mask
           echo "== deployed revision =="
           gcloud run services describe secchat --region us-central1 --project "$PROJECT" --format='value(status.latestReadyRevisionName,metadata.annotations)' 2>&1 | cut -c1-200 || true
+      - name: List Gemini models (read-only, names only)
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa2.json"
+          trap 'rm -f "$RUNNER_TEMP/sa2.json"' EXIT
+          PROJECT=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["project_id"])' "$RUNNER_TEMP/sa2.json")
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa2.json" --quiet
+          K=$(gcloud secrets versions access latest --secret GEMINI_API_KEY --project "$PROJECT" 2>/dev/null) || { echo "no access to key"; exit 0; }
+          echo "::add-mask::$K"
+          curl -s -H "x-goog-api-key: $K" "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200" | python3 -c 'import json,sys;[print(m["name"],"|",m.get("displayName","")) for m in json.load(sys.stdin).get("models",[]) if "generateContent" in m.get("supportedGenerationMethods",[]) and "gemini" in m["name"]]'
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - name: Read biz config (read-only)
