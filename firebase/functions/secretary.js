@@ -954,6 +954,9 @@ async function secChat(request) {
     const ctx = { now, fin, finFrom, mirrorAt, finOff: !cfg.mirror, pay, threshold: cfg.cfTh, nr: cfg.nr, uid: who.uid, we: me.we === 'accept' ? 'accept' : 'warn', cards, notes, feat: (who.biz && who.biz.features) || {}, grpOn: GRP.grpOn(who) }; // feat: תוספות העסק (sec-biz-tools בודק בהפעלה); grpOn – קבוצות פנימיות (getGroupMessages)
     // גיטי ↔ מייל: מי שואל (who), הטקסט של בעל העסק עצמו בתור הזה (userText – לבדיקת כוונה), והמיילים שהוצגו בשיחה (mailSeen; mailNew – נשמרים ב-am.mref)
     Object.assign(ctx, { who: { uid: who.uid, bizId: who.bizId, superadmin: who.superadmin === true }, userText: text, mailOn, mailSeen: new Set(), mailNew });
+    // 8.12.2026 (גיטי מורידה קובץ ושולחת לקבוצה – lib/sec-agent-grpfile.js): תוספת הקבוצות (גם לעובד – לפני הדריסה של grpOn למטה; getGroupMessages נשאר סגור לעובד),
+    // התחילית של העסק (נתיב הקובץ ב-Storage) והשם שבהודעה (byN – תחילית המייל, כמו isMyName בחוקים)
+    ctx.grpFeat = GRP.grpOn(who); ctx.who.prefix = typeof who.prefix === 'string' ? who.prefix : null; ctx.who.byN = String((request.auth && request.auth.token && request.auth.token.email) || '').split('@')[0].slice(0, 100);
     Object.assign(ctx, { attNew, attFiles, attSeen: new Set(), brLimited }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
     if (stf) Object.assign(ctx, { staff: stf, brLimited: false, fin: null, pay: null, notes: null, grpOn: false }); // 3.12.2026 (שלב 8): עובד – הכלים נבדקים מול STAFF (ctx.staff); בלי נתוני כספים ושכר בהקשר
     ctx.aq = input.aq === 1; // 3.12.2026 (שלב 7ב, תיקון סבב 1, ליקוי 4): רק אפליקציה שמכירה את התור שולחת aq:1; בלי זה – "לבד" כמו בשלב 7

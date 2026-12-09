@@ -142,6 +142,9 @@ describe('webSearch – קריאה נפרדת, רק השאילתה יוצאת', 
     assert.equal(gm.reqs.length, 0);
     // מותר: שנה, תאריך, מספר קטן, טקסט רגיל
     for (const q of ['חגים 2026', 'חוק משנת 1998', 'מה קרה ב-2.12.2026', 'שעות פתיחה 2026-12-02', 'מתכון ל-3 עוגות', 'iPhone 15', 'מחיר קמח בשוק', '2.5 ק"ג קמח']) assert.equal(WEB.cleanQuery(q).q, q, q);
+    // 9.12.2026 (CI, sendWebFile): מספר טופס מיד אחרי "טופס" / form – מותר (עד 4 ספרות); כל מספר אחר בשאילתה – עדיין נחסם
+    for (const q of ['טופס 101 להורדה', 'טופס 101', 'form 106 pdf']) assert.equal(WEB.cleanQuery(q).q, q, q);
+    for (const q of ['טופס 101 עלות 4999', 'מחיר 101', 'טופס 12345', 'טופס 3,500']) assert.equal(WEB.cleanQuery(q).why, 'number', q);
     assert.equal(WEB.cleanQuery('').why, 'empty');
     assert.equal(WEB.cleanQuery('א'.repeat(WEB.Q_MAX + 1)).why, 'long');
     assert.equal(WEB.cleanQuery('  שלום‮  עולם ').q, 'שלום עולם');
@@ -247,7 +250,7 @@ describe('בדיקה סטטית של המודול', () => {
   const src = fs.readFileSync(path.join(__dirname, '../functions/lib/sec-agent-web.js'), 'utf8');
   it('אין כתיבה למסד, אין שליחה, אין הצהרות כלים בקריאת החיפוש', () => {
     assert.ok(!/\.(set|update|delete|batch|runTransaction|collection|doc|create)\(/.test(src));
-    assert.deepEqual([...src.matchAll(/(\w+)\.add\(/g)].map((m) => m[1]).filter((w) => w !== 'seen'), [], 'add רק ל-Set של כתובות');
+    assert.deepEqual([...src.matchAll(/(\w+)\.add\(/g)].map((m) => m[1]).filter((w) => w !== 'seen' && w !== 'fileSeen' && w !== 'have'), [], 'add רק ל-Set של כתובות'); // 8.12.2026: fileSeen (קישורים להורדת קובץ) ו-have (כפילויות בתוך linksOf)
     assert.ok(!/firebase-admin|tenant/.test(src), 'בלי גישה למסד');
     assert.ok(!/functionDeclarations/.test(src));
     assert.ok(!/require\(['"]\.\/sec-tools['"]\)/.test(src), 'לא תלוי ב-sec-tools (בלי מעגל)');
@@ -276,7 +279,7 @@ describe('אחרי חיבור (sec-agent-tools): דגל כבוי = main, גם ע
   it('דלוק: שני הכלים מוצעים (גם במנהל עם הגבלת סניפים), לפני refuseOffTopic; PROMPT בהנחיה; ניתוב ומקור דרך sec-tools', async () => {
     for (const o of OPTS) {
       const L = ST.toolsFor('app', Object.assign({ agent: true, feat: {} }, o));
-      assert.deepEqual(L.slice(-3), ['webSearch', 'readPage', 'refuseOffTopic'], JSON.stringify(o));
+      assert.deepEqual(L.slice(-4), ['webSearch', 'readPage', 'sendWebFile', 'refuseOffTopic'], JSON.stringify(o)); // 8.12.2026: sendWebFile (sec-agent-grpfile) – אחרון ברשימת המודולים
     }
     assert.ok(ST.systemPrompt({ name: 'גיטי', addr: 'f', today: '2026-12-02', q: 'x', pol: ST.policyOf('x'), mr: [], agent: true }).includes(WEB.PROMPT));
     assert.equal((await ST.runTool('readPage', { url: 'http://x.example/' }, ctxOf())).why, 'http');

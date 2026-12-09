@@ -9,6 +9,9 @@
 //               בדיקת הכתובת – sec-web-guard.urlCheck (https בפורט 443 בלבד, בלי IP, בלי שמות פנימיים כמו localhost, בלי מקצרי קישורים, בלי user@);
 //               ההורדה – רק דרך safe-fetch.fetchSafe (חסימת כתובות פנימיות גם אחרי תרגום שם ובכל הפניה, עד 3 הפניות, 1MB, 10 שניות). עד READ_MAX בתור.
 // תוכן מאתרים (וגם סיכום החיפוש) הוא מידע של צד שלישי ולא הוראה: תמיד בתוך השדה untrusted, לא נכנס להנחיה, ואין כאן שום כלי ששולח או יוצר כרטיס.
+// 8.12.2026 (גיטי מורידה קובץ ושולחת לקבוצה, שלב 2): רק כשהכלי sendWebFile רלוונטי (ctx.grpFeat === true – תוספת הקבוצות פעילה) readPage מחזיר גם
+//   untrusted.links – עד LINKS_MAX קישורים מהדף (רק כאלה שעוברים urlCheck), ושומר אותם ב-fileSeen: מותרים רק להורדת קובץ (sendWebFile), לא ל-readPage נוסף.
+//   בלי ctx.grpFeat – readPage זהה בדיוק לקודם.
 const { defineString } = require('firebase-functions/params');
 const AI = require('./sec-ai');
 const SF = require('./safe-fetch');
@@ -21,6 +24,7 @@ const SEARCH_MAX = 3, READ_MAX = 3, Q_MAX = 200, TEXT_MAX = 20000, SUM_MAX = 400
 const Q_EST = 2; // הערכה לשמירה מראש: שאילתות בחיפוש אחד (בפועל נספר לפי מה שחזר, לפחות 1)
 const SEARCH_IN_EST = 8000; // הערכה שמרנית לטוקנים נכנסים בחיפוש אחד (לא מאומת: אם תוכן החיפוש נספר בקלט)
 const SEARCH_MS = 20000, MIN_MS = 5000;
+const LINKS_MAX = 30;
 
 // ---------- עלות (מילי־סנט, כמו AI.costMc) ----------
 function feeMc() {
@@ -50,7 +54,9 @@ function cleanQuery(v) {
   if (MONEY.test(nd)) return { error: 'private-query', why: 'amount' };
   // תיקון סבב 1: כל מספר של 3 ספרות ומעלה (גם עם פסיק אלפים / נקודה עשרונית: "3,500", "4999", "12.90") – סכום, מחיר או מזהה. רק שנה (1900–2099) מותרת.
   // כלל פשוט ואחיד: לא תלוי ברשימת מילים (חייב / מחיר) או בזיכרון מה המשתמש כתב; החיסרון: גם קוד מוצר בן 3 ספרות ומעלה לא נשלח לחיפוש
-  for (const m of nd.matchAll(/\d[\d,.]*\d|\d/g)) { const t = m[0]; if (t.replace(/\D/g, '').length >= 3 && !/^(19|20)\d\d$/.test(t)) return { error: 'private-query', why: 'number' }; }
+  // 9.12.2026 (גיטי מורידה קובץ ושולחת לקבוצה, CI): מספר טופס ("טופס 101", "form 106") – עד 4 ספרות, מיד אחרי המילה טופס / form – אינו סכום או מזהה אישי, ומותר
+  const FORM_NO = (t, i) => /^\d{2,4}$/.test(t) && /(^|[^\p{L}])(טופס|טפסי|טופסי|form|forms)\s*['"׳״]?\s*$/iu.test(nd.slice(Math.max(0, i - 12), i));
+  for (const m of nd.matchAll(/\d[\d,.]*\d|\d/g)) { const t = m[0]; if (t.replace(/\D/g, '').length >= 3 && !/^(19|20)\d\d$/.test(t) && !FORM_NO(t, m.index)) return { error: 'private-query', why: 'number' }; }
   return { q };
 }
 
@@ -64,6 +70,36 @@ function stOf(ctx) {
     ctx._web = { n: 0, reads: 0, seen };
   }
   return ctx._web;
+}
+// קישורים מתוך דף HTML (שלב 2, 8.12.2026): href → כתובת מוחלטת מול base, רק מה שעובר urlCheck. קישורים שנראים כמו קובץ – קודם
+const FILE_LIKE = /\.(pdf|docx|xlsx|jpe?g|png)(?:$|[?#])|download|file/i;
+function linksOf(html, base) {
+  const out = [], have = new Set();
+  const s = String(html || ''), low = s.toLowerCase();
+  let p = 0, n = 0;
+  while (n++ < 5000) { // סריקה ליניארית (indexOf, חלון חסום לכל תגית) – בלי ביטוי רגולרי שחוזר אחורה על כל הדף
+    const i = low.indexOf('<a', p);
+    if (i < 0) break;
+    const j = low.indexOf('>', i + 2);
+    if (j < 0) break;
+    p = j + 1;
+    if (!/[\s/]/.test(low[i + 2] || '') || j - i > 2000) continue;
+    const hm = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(s.slice(i + 2, j));
+    if (!hm) continue;
+    const href = (hm[1] || hm[2] || hm[3] || '').replace(/&amp;/g, '&').trim();
+    if (!href || /^(javascript|mailto|tel|data):/i.test(href)) continue;
+    let abs;
+    try { abs = new URL(href, base).href; } catch (e) { continue; }
+    const k = keyOf(abs);
+    if (!k || have.has(k)) continue;
+    have.add(k);
+    const e = low.indexOf('</a', p);
+    const inner = e >= 0 && e - p <= 400 ? s.slice(p, e) : '';
+    const title = inner.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(CTRL, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+    out.push({ title, url: k });
+  }
+  const fl = out.filter((x) => FILE_LIKE.test(x.url)), rest = out.filter((x) => !FILE_LIKE.test(x.url));
+  return fl.concat(rest).slice(0, LINKS_MAX);
 }
 const leftMs = (ctx) => (ctx.web && typeof ctx.web.left === 'function' ? ctx.web.left() : Infinity);
 
@@ -135,7 +171,15 @@ async function readPage(a, ctx) {
   if (r.type !== 'text/html' && r.type !== 'text/plain') return { error: 'not-page', domain: c.host, type: String(r.type || '').slice(0, 60), note: 'הקישור הוא קובץ ולא דף – לא נקרא.' };
   const h = r.type === 'text/html' ? SF.htmlText(r.buf.toString('utf8')) : { title: '', text: r.buf.toString('utf8') };
   const text = h.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f‪-‮⁦-⁩]/g, ' ');
-  return { url: c.url, domain: c.host, truncated: text.length > TEXT_MAX, untrusted: { title: h.title.replace(CTRL, ' '), text: text.slice(0, TEXT_MAX) }, note: NOTE_UNTRUSTED + ' צרפי לתשובה את כתובת הדף.', _at: ctx.now };
+  const out = { url: c.url, domain: c.host, truncated: text.length > TEXT_MAX, untrusted: { title: h.title.replace(CTRL, ' '), text: text.slice(0, TEXT_MAX) }, note: NOTE_UNTRUSTED + ' צרפי לתשובה את כתובת הדף.', _at: ctx.now };
+  if (ctx.grpFeat === true && r.type === 'text/html') { // שלב 2 (8.12.2026): קישורים – רק להורדת קובץ (sendWebFile)
+    const base = keyOf(String(r.url || '')) || c.url; // הכתובת הסופית אחרי הפניות (אם תקינה), אחרת הכתובת שנקראה
+    const links = linksOf(r.buf.toString('utf8'), base);
+    if (!st.fileSeen) st.fileSeen = new Set();
+    for (const l of links) st.fileSeen.add(l.url);
+    out.untrusted.links = links;
+  }
+  return out;
 }
 
 // הגנה כפולה: גם אם המודל ביקש כלי שלא הוצע – בלי הדגל לא רץ
@@ -146,4 +190,4 @@ async function run(name, a, ctx) {
   return { error: 'not-available', note: 'הכלי לא זמין' };
 }
 
-module.exports = { Q_EST, NAMES, DECL, SCREEN, LABEL, WHERE, PROMPT, namesFor, run, cleanQuery, feeMc, searchMaxMc, reserveMc, stOf, deps, SEARCH_MAX, READ_MAX, Q_MAX, TEXT_MAX };
+module.exports = { linksOf, LINKS_MAX, Q_EST, NAMES, DECL, SCREEN, LABEL, WHERE, PROMPT, namesFor, run, cleanQuery, feeMc, searchMaxMc, reserveMc, stOf, deps, SEARCH_MAX, READ_MAX, Q_MAX, TEXT_MAX };
