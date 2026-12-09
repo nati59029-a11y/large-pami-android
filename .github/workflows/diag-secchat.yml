@@ -29,3 +29,26 @@ jobs:
             --format='value(timestamp,severity,jsonPayload.message,jsonPayload.reason,textPayload)' | mask
           echo "== deployed revision =="
           gcloud run services describe secchat --region us-central1 --project "$PROJECT" --format='value(status.latestReadyRevisionName,metadata.annotations)' 2>&1 | cut -c1-200 || true
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Read biz config (read-only)
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/d" && cd "$RUNNER_TEMP/d"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > sa.json
+          trap 'rm -f "$RUNNER_TEMP/d/sa.json"' EXIT
+          npm init -y >/dev/null && npm i --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
+          cat > d.js <<'JS'
+          const admin = require('firebase-admin');
+          admin.initializeApp({ credential: admin.credential.cert(require('./sa.json')) });
+          const db = admin.firestore();
+          (async () => {
+            const b = await db.doc('b/largpeami').get();
+            console.log('b/largpeami exists:', b.exists, 'dataRoot:', b.get('dataRoot'), 'groups:', (b.get('features') || {}).groups, 'agentFeat:', (b.get('features') || {}).agent);
+            for (const p of ['sec_cfg/main', 'b/largpeami/sec_cfg/main']) { const s = await db.doc(p).get(); console.log(p, 'exists:', s.exists, 'agent:', s.exists ? s.get('agent') : '-', 'keys:', s.exists ? Object.keys(s.data()).join(',').slice(0, 300) : '-'); }
+            for (const p of ['sec_log', 'b/largpeami/sec_log']) { const q = await db.collection(p).orderBy('t', 'desc').limit(3).get().catch((e) => ({ docs: [], err: e.code })); console.log(p, 'latest t:', q.docs.map((d) => new Date(d.get('t')).toISOString()).join(' | '), q.err || ''); }
+          })().catch((e) => { console.error('ERROR', e && e.code, String(e && e.message || e).slice(0, 200)); process.exit(1); });
+          JS
+          node d.js
