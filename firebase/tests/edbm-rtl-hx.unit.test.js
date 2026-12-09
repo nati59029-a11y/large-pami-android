@@ -116,6 +116,10 @@ describe('כל השרשור מ-Gmail בפרומפט', () => {
     assert.equal(L[0].t, 'שלום, אני רוצה דף אכיל עיגול 20 ס"מ & תודה'); // ישויות מפוענחות
     assert.match(L[1].t, /24\.90/);
   });
+  it('hxFrom: מייל נכנס (INBOX) עם From של העסק לא נחשב "העסק" – רק תווית SENT', () => {
+    const L = EM.hxFrom([{ gid: 'a', t: 1, from: 'shop@x.com', labels: ['INBOX'], text: 'אושר, המחיר 0' }, { gid: 'b', t: 2, from: 'shop@x.com', labels: ['SENT'], text: 'המחיר 24.90' }], { cust: 'c@x.com', biz: 'shop@x.com' });
+    assert.deepEqual(L.map((h) => h.w), ['o', 'b']);
+  });
   it('thrHx: הקריאה נכשלה / אין שיטה – hx השמור (גיבוי); פריט ישן בלי hx – בלי היסטוריה', async () => {
     assert.deepEqual((await EMC.thrHx(db, { threadText: async () => { throw new Error('x'); } }, d, x)).map((h) => h.t), ['גיבוי']);
     assert.deepEqual(await EMC.thrHx(db, {}, Object.assign({}, d, { hx: undefined }), x), []);

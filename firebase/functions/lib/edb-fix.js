@@ -210,9 +210,11 @@ const wantsHuman = (t, sig) => { const S = sig ? new Set(String(sig).split('\n')
 // 9.12.2026: מייל מועבר (subj – Fwd / FW / הועבר): שורות הכותרת של ההעברה (From: / מאת: / Sent: / נשלח: ...) יורדות והמלל שאחריהן נשאר – זה התוכן, לא ציטוט
 const QUOTE_RE = /^\s*(?:(?:from|sent|מאת|נשלח)\s*:|on\s.*\swrote\s*:?\s*$|ב-.*\sכתב(?:ה)?\s*:?\s*$)/i;
 const FWD_HDR = /^\s*(?:from|to|cc|date|sent|subject|מאת|אל|עותק|תאריך|נשלח|נושא)\s*:/i;
+// שורת האיסוף ב"הודפס" תלויה ביום ובשעה: הלקוח מצטט את המייל שקיבל בזמן אחר – כל הגרסאות (שבוע לדוגמה, ראשון 4.1.2026, שעון ישראל) נחשבות טקסט שלנו
+const OK_AT = [].concat(...[0, 1, 2, 3, 4, 5, 6].map((d) => [7, 12, 18].map((h) => Date.UTC(2026, 0, 4 + d, h - 2))));
 function custText(t, cfg, subj) {
   const c = cfg || {}, sig = EM.sigOf(c), cp = Object.assign({ price: 0 }, c), fw = EM.isFwd(subj);
-  const own = new Set([EM.ackText(c, false), EM.printAskText(c), EM.delayText(c), EM.priceText(cp), EM.okText(c, Date.now()), humText(sig, c), EM.humAckText(c), imgText(sig, c), sig].join('\n').split('\n').map(lnNorm).filter((l) => l.length > 6));
+  const own = new Set([EM.ackText(c, false), EM.printAskText(c), EM.delayText(c), EM.priceText(cp), EM.okText(c, Date.now()), ...OK_AT.map((at) => EM.okText(c, at)), humText(sig, c), EM.humAckText(c), imgText(sig, c), sig].join('\n').split('\n').map(lnNorm).filter((l) => l.length > 6));
   const out = [];
   for (const l of String(t || '').split(/\r?\n/)) {
     if (fw && FWD_HDR.test(l.replace(/^[\s>]+/, ''))) continue;

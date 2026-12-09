@@ -575,7 +575,7 @@ async function thrHx(db, c, d, x) {
   try {
     const thr = (d && d.thr) || (x && x.thr) || '', box = (d && d.box) || (x && x.box) || '';
     if (!thr || typeof box !== 'string' || !box) return keep;
-    const gc = c || (await SG().access(db, (T.scope() || {}).bizId, 'mail', box)).c;
+    const gc = (c && x && x.box === box ? c : null) || (await SG().access(db, (T.scope() || {}).bizId, 'mail', box)).c;
     if (!gc || typeof gc.threadText !== 'function') return keep;
     const bx = SG().mailCfgOf(await db.doc('sec_cfg/mail').get()).boxes[box] || {};
     const t = await gc.threadText(thr);
