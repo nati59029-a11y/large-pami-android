@@ -60,10 +60,11 @@ describe('דף אכיל מהמייל – הקבצים', () => {
       IMG('e.heic', 50000, 'image/heic'), IMG('f.zip', 50000, 'application/zip'), IMG('g.docx', 50000, 'application/octet-stream')]);
     assert.deepEqual(L.map((a) => [a.fn, a.mime]), [['a.png', 'image/png'], ['b.webp', 'image/webp'], ['c.jpg', 'image/jpeg']].concat([['d.PDF', 'application/pdf']]));
   });
-  it('תמונה קטנה מ-15KB (לוגו של חתימה) – לא; PDF קטן – כן; מעל 10MB – לא; עד 4 קבצים; בלי מזהה – לא', () => {
+  it('תמונה קטנה מ-15KB (לוגו של חתימה) – לא; PDF קטן – כן; מעל 10MB – לא; עד 20 קבצים (9.12.2026; היה 4); בלי מזהה – לא', () => {
     const L = E.pickAtts([IMG('logo.png', 3000, 'image/png'), IMG('s.pdf', 3000, 'application/pdf'), IMG('huge.jpg', 11 * 1048576), { fn: 'x.jpg', mime: 'image/jpeg', size: 50000 },
       IMG('1.jpg', 20000), IMG('2.jpg', 20001), IMG('3.jpg', 20002), IMG('4.jpg', 20003)]);
-    assert.deepEqual(L.map((a) => a.fn), ['s.pdf', '1.jpg', '2.jpg', '3.jpg']);
+    assert.deepEqual(L.map((a) => a.fn), ['s.pdf', '1.jpg', '2.jpg', '3.jpg', '4.jpg']);
+    assert.equal(E.ATT_MAX, 20);
   });
   it('מועמד: קובץ + "דף אכיל" (edb) או בלי מלל (empty); מייל עם מלל אחר / בלי קובץ – לא', () => {
     const f = [IMG('cake.jpg', 200000)];
@@ -232,7 +233,7 @@ describe('דף אכיל מהמייל, סבב 2 – אריזה בשרת = ארי�
     const t = E.askText({ items: [{ f: 0, sh: 'c', w: 80, h: 80, n: 10 }, { f: 1, sh: 'r', w: 300, h: 150, n: 1, big: true }] });
     assert.match(t, /מלבן 30×15 ס"מ – גדול מדף ההדפסה/); assert.match(t, /להקטין ל-28\.7×14\.3 ס"מ/); assert.match(t, /אוטומטית/);
     assert.equal(E.askText({ items: [{ f: 0, sh: 'c', w: 80, h: 80, n: 1 }] }), null);
-    assert.match(E.pvText(2), /2 דפים/); assert.match(E.pvText(1), /מאשרת/);
+    assert.match(E.pvText(2), /2 דפים/); assert.match(E.pvText(1), /"מאשר\/ת"/); // 9.12.2026: נוסח ניטרלי
   });
 });
 

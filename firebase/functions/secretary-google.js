@@ -615,7 +615,7 @@ async function saveMail(db, c, ctx, gid, now, o) {
   // 28.11.2026 (בעל העסק): דף אכיל מהמייל – מייל חדש עם תמונה / PDF שכתוב בו "דף אכיל" או שאין בו מלל → תור הבדיקה (edb-mail.js). תוספת בלבד:
   // שאר הקליטה (חשבוניות, טיוטה, משימה) לא משתנה. לא זורק – תקלה שם לא פוגעת בקליטת המייל
   if (edbR) await require('./edb-mail')._core.replyQ(db, ref.id, now).catch((e) => logger.warn('secretary-google: edb reply queue failed', { reason: (e && e.code) || 'error' }));
-  else if (!o.hist) await require('./edb-mail')._core.offer(db, { id: ref.id, p, big, sus, kind, now });
+  else if (!o.hist) await require('./edb-mail')._core.offer(db, { id: ref.id, p, big, sus, kind, now, c }); // 9.12.2026: c – במייל גדול offer קורא את גוף הטקסט המלא
   // מילוי טפסים שלב 6: "יש טופס – למלא?" – רק מייל חדש מאדם (hum: לא היסטוריה, לא ספאם / פרסומת / דיוור / no-reply, לא חשוד, לא מהמנהל),
   // משולח מאומת, שלא בשרשור שבו המזכירה כבר מחכה ולא תחת כלל לקוח (שם השאלה "למלא?" כבר נשאלת בתוכנית). בלי הורדה ובלי מודל.
   // אותם כללים כמו "תטפלי בזה" מול זרימת הצוות: לא מייל צוות (stq – פנייה פנימית) ולא חשוד (כולל susI של מנהל)

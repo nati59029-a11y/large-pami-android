@@ -4,10 +4,10 @@
 // כך שמה שהאפליקציה פותחת ומה שהשרת מצייר – אותם ערכים ואותם גבולות.
 //   spec = { v:1, k (פריסה: c12 / full / ... / cu / mx), cu {sh,w,h}, mx? {pages,sd,warn}, ds:[עיצוב – normD], slots:[{d}], cut, gi (התמונה הכללית),
 //            imgs:[{ p, w, h, cap, name } | null], sheets (1–5: כמה דפים זהים מכל דף בהדפסה אחרי האישור) }
-//   p – איפה הקובץ: 'f0'–'f3' = הקובץ המקורי מהמייל (edb_mail/{mid}/{n}); 'x0'–'x79' = קובץ שהשרת שמר (מהאפליקציה בשליחה, או מצורף מהלקוח בתשובה) – edb_mail/{mid}/x{n}.
+//   p – איפה הקובץ: 'f0'–'f19' (עד 9.12.2026: f0–f3) = הקובץ המקורי מהמייל (edb_mail/{mid}/{n}); 'x0'–'x79' = קובץ שהשרת שמר (מהאפליקציה בשליחה, או מצורף מהלקוח בתשובה) – edb_mail/{mid}/x{n}.
 const C = require('./edb-core');
 
-const IMG_MAX = 64, X_MAX = 80, SHEETS = 5, P_RE = /^(?:f[0-3]|x[0-9]{1,2})$/;
+const IMG_MAX = 64, X_MAX = 80, SHEETS = 5, P_RE = /^(?:f[0-9]|f1[0-9]|x[0-9]{1,2})$/; // 9.12.2026: f0–f19 (עד 20 קבצים במייל)
 const okP = (p) => typeof p === 'string' && P_RE.test(p) && (p[0] === 'f' || +p.slice(1) < X_MAX);
 
 // מפרט מהמכשיר / מהמסד → מפרט נקי, או null (פגום / בלי תמונה). כל הערכים בגבולות של normD / normT / mxNorm (דרך projUnpack)
@@ -42,7 +42,7 @@ function specFromDraft(L, ims) {
   if (!L || !Array.isArray(L.pages) || !L.pages.length) return null;
   const sd = [];
   const pages = L.pages.map((p) => ({ slots: p.slots.map((q) => { sd.push(q.d); return { x: q.x, y: q.y, w: q.w, h: q.h, sh: q.sh }; }) }));
-  const imgs = (Array.isArray(ims) ? ims : []).slice(0, 4).map((m, i) => { if (!m || !(m.w > 0 && m.h > 0)) return null; const F = C.fitCap(m.w, m.h, C.CAP); return { p: 'f' + i, w: F.w, h: F.h, cap: C.CAP, name: 'קובץ ' + (i + 1) }; });
+  const imgs = (Array.isArray(ims) ? ims : []).slice(0, 20).map((m, i) => { if (!m || !(m.w > 0 && m.h > 0)) return null; const F = C.fitCap(m.w, m.h, C.CAP); return { p: 'f' + i, w: F.w, h: F.h, cap: C.CAP, name: 'קובץ ' + (i + 1) }; });
   const ds = L.ds.map((x) => Object.assign(C.newD(0), { im: x.f, x: x.x, y: x.y, rot: x.rot }));
   return specNorm({ k: 'mx', cu: { sh: 'c', w: 50, h: 50 }, mx: { pages, sd, warn: [] }, ds, slots: sd.map((d) => ({ d })), cut: true, gi: L.ds[0] ? L.ds[0].f : 0, imgs, sheets: 1 });
 }
