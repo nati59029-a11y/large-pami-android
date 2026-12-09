@@ -41,6 +41,27 @@ jobs:
           K=$(gcloud secrets versions access latest --secret GEMINI_API_KEY --project "$PROJECT" 2>/dev/null) || { echo "no access to key"; exit 0; }
           echo "::add-mask::$K"
           curl -s -H "x-goog-api-key: $K" "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200" | python3 -c 'import json,sys;[print(m["name"],"|",m.get("displayName","")) for m in json.load(sys.stdin).get("models",[]) if "generateContent" in m.get("supportedGenerationMethods",[]) and "gemini" in m["name"]]'
+      - name: Smoke test new models (read-only, one short call each)
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa3.json"
+          trap 'rm -f "$RUNNER_TEMP/sa3.json"' EXIT
+          PROJECT=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["project_id"])' "$RUNNER_TEMP/sa3.json")
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa3.json" --quiet
+          K=$(gcloud secrets versions access latest --secret GEMINI_API_KEY --project "$PROJECT" 2>/dev/null) || { echo "no access to key"; exit 0; }
+          echo "::add-mask::$K"
+          for M in gemini-3.8-flash gemini-3.1-pro-preview; do
+            for TB in 0 1024; do
+            B='{"systemInstruction":{"parts":[{"text":"את מזכירה עסקית. עני בעברית קצרה."}]},"contents":[{"role":"user","parts":[{"text":"תחפשי באינטרנט טופס 101 ותשלחי לקבוצה הערות עובדת חני"}]}],"tools":[{"functionDeclarations":[{"name":"webSearch","description":"חיפוש באינטרנט","parameters":{"type":"OBJECT","properties":{"query":{"type":"STRING"}},"required":["query"]}}]}],"generationConfig":{"temperature":0.2,"maxOutputTokens":1024,"thinkingConfig":{"thinkingBudget":'$TB'}}}'
+            curl -s -H "x-goog-api-key: $K" -H 'Content-Type: application/json' -d "$B" "https://generativelanguage.googleapis.com/v1beta/models/$M:generateContent" -o r.json -w "$M tb=$TB http=%{http_code} time=%{time_total}\n"
+            python3 -c 'import json;j=json.load(open("r.json"));
+          if "error" in j: print("  ERROR",j["error"].get("status"),j["error"].get("message","")[:200])
+          else:
+            c=j["candidates"][0];ps=c.get("content",{}).get("parts",[]);print("  finish",c.get("finishReason"),"| calls",[p["functionCall"]["name"]+str(p["functionCall"].get("args")) for p in ps if "functionCall" in p],"| text",[p.get("text","")[:120] for p in ps if "text" in p],"| usage",j.get("usageMetadata",{}).get("thoughtsTokenCount"))'
+            done
+          done
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - name: Read biz config (read-only)
