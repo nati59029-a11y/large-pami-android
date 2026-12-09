@@ -145,7 +145,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal(r.auto, 'ack,direct', JSON.stringify(r));
     let S = sent();
     assert.equal(S.length, 1); assert.equal(S[0].to, 'dana@cust.example'); assert.equal(S[0].auto, true); assert.equal(S[0].threadId, x.thr);
-    assert.match(S[0].body, /^שלום,\nקיבלנו את המייל עם הדף האכיל, ואנחנו מטפלים בו/); assert.match(S[0].body, /\n\nהמזכירה \(AI\)\nהמייל הזה נשלח אוטומטית/); assert.doesNotMatch(S[0].body, /גיטי/);
+    assert.match(S[0].body, /^שלום,\nקיבלנו את המייל עם הדף האכיל \(2 דפים\), ואנחנו מטפלים בו/); // 9.12.2026: מספר הדפים בנוסח assert.match(S[0].body, /\n\nהמזכירה \(AI\)\nהמייל הזה נשלח אוטומטית/); assert.doesNotMatch(S[0].body, /גיטי/);
     const J = await jobsA(), al = await albA();
     assert.equal(J.length, 2); assert.equal(al.length, 2);
     for (const a of al) { assert.equal(a.k, 'full'); assert.equal(a.st, 'ok'); assert.ok(await fileOf(`b/${A}/edb_album/${a.id}/page.png`)); }
@@ -278,7 +278,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     await cfg({ pq: true, price: 24.9 });
     const o = await mail('בבקשה להדפיס');
     let r = await rwork((await reply(o.x, { text: 'כמה זה עולה?' })).id);
-    assert.equal(r.r, 'price'); assert.match(sent()[1].body, /המחיר של דף אכיל בגודל A4: 24\.9 ₪\./);
+    assert.equal(r.r, 'price'); assert.match(sent()[1].body, /המחיר של דף אכיל בגודל A4: 24\.9 ₪ לדף \(2 דפים – 49\.8 ₪ בסך הכול\)\./); // 9.12.2026: 2 דפים – שורת המחיר עם הסך
     await cfg({ pq: false, price: 24.9 });
     r = await rwork((await reply(o.x, { text: 'מה המחיר?' })).id);
     assert.equal(r.r, 'todo-price'); assert.equal(sent().length, 2);

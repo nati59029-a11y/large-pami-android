@@ -90,6 +90,8 @@ const midOf = (id) => 'm' + String(id).slice(1, 33);
 // 9.12.2026: עד 20 קבצים לפריט (0–19), ואישורי תשלום p0–p9 (edbm.pay – לא להדפסה)
 const PATH_RE = /^(?:b\/[a-z0-9-]{3,30}\/)?edb_mail\/m[0-9a-f]{32}\/(?:[0-9]|1[0-9]|p[0-9])$/;
 const PAY_MAX = 10;
+const SNIP_CUT = 90; // 9.12.2026: תקציר של Gmail באורך הזה ומעלה – ייתכן שחתוך (offer במייל גדול)
+const FWD_SNIP = /forwarded message|הודעה שהועברה|הודעה מועברת|original message/i;
 const bucketOf = (name) => (name ? getStorage().bucket(name) : getStorage().bucket());
 const gone404 = (e) => !!(e && e.details && e.details.status === 404);
 const why = (e) => (e && e.details && e.details.reason) || (e && e.code) || 'error';
@@ -105,8 +107,13 @@ async function offer(db, o) {
     // 29.11.2026 (גיטי ↔ מייל): force – בעל העסק ביקש בשיחה להעביר את הקבצים לדף אכיל. מדלגים רק על בדיקת המלל ("דף אכיל" / מייל בלי מלל);
     // שאר התנאים (קובץ תמונה/PDF, לא חשוד, לא פרסומת, תחנת הדפסה) – כרגיל. העובד יודע על זה מ-edbF
     // 9.12.2026: מייל גדול – גוף הטקסט המלא (Gmail format=full מחזיר את המלל, והקבצים רק כמזהים – גודל הקבצים לא משנה). נכשל – כמו קודם (התקציר)
+    //   הגוף מורד רק כשהמייל עשוי להיות דף אכיל (10.3 – מייל גדול אחר לא מורד): יש קובץ תמונה / PDF (או מבנה עם קבצים שעוד לא ידועים), וגם
+    //   התקציר כבר מצביע על דף אכיל / בלי מלל, או שהתקציר לא מספיק (ארוך – אולי חתוך; מייל מועבר; שרשור של פריט קיים). הקבצים עצמם לא מורדים כאן
     let txt = o.big ? p.snippet : p.text, att = (p.att || []).concat(p.xatt || []), fullOk = false;
-    if (o.big && o.c && typeof o.c.full === 'function' && p.gid) {
+    const snip = String(p.snippet || ''), mayFiles = att.length ? EM.pickAll(att, true).length > 0 : /^multipart\/(mixed|related)/.test(p.ctype || '');
+    const needFull = () => mayFiles && (EM.hasEdb(p.subj) || EM.hasEdb(snip) || EM.noText(p.subj, EM.cleanText(snip, p.subj), att.map((a) => a && a.fn))
+      || snip.length >= SNIP_CUT || EM.isFwd(p.subj) || FWD_SNIP.test(snip) || (!!p.thr && thrAny(db, p.thr).then((d) => !!d, () => false)));
+    if (o.big && o.force !== true && o.c && typeof o.c.full === 'function' && p.gid && await needFull()) {
       try { const f = G.parseMsg(await o.c.full(p.gid)); if (f) { if (f.text) txt = f.text; att = f.att.concat(f.xatt || []); fullOk = true; } } catch (e) { /* התקציר */ }
     }
     if (o.force === true) ok = !!(att.length && EM.candidate(p.subj, '', att).atts.length);

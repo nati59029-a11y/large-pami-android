@@ -253,6 +253,18 @@ describe('9.12.2026 – תיקון 4: מייל מועבר – המלל שאחר�
     assert.equal(await EMC.offer(db, { id: 'i1', p, big: true, now: 1, c: { full: async () => full } }), 'no-station', 'מועמד (נעצר רק כי אין תחנה)');
     assert.equal(await EMC.offer(db, { id: 'i1', p, big: true, now: 1, c: { full: async () => { throw new Error('big'); } } }), '', 'בלי הטקסט המלא – לא מועמד, כמו קודם');
   });
+  it('offer: מייל גדול שלא קשור לדף אכיל – הגוף לא מורד (10.3): בלי קבצים / תקציר קצר על משהו אחר / תקציר שמצביע על דף אכיל – מורד', async () => {
+    const EMC = require('../functions/edb-mail.js')._core;
+    const db = { doc: () => ({ get: async () => ({ exists: false }) }), collection: () => ({ where: () => ({ limit: () => ({ get: async () => ({ docs: [] }) }) }) }) };
+    let n = 0;
+    const c = { full: async () => { n++; throw new Error('x'); } };
+    const P = (x) => Object.assign({ gid: 'g1', thr: 't1', subj: 'חשבונית', snippet: 'מצורפת חשבונית', text: '', att: [], ctype: 'multipart/mixed' }, x);
+    assert.equal(await EMC.offer(db, { id: 'i1', p: P({ ctype: '' }), big: true, now: 1, c }), ''); assert.equal(n, 0, 'בלי קבצים');
+    assert.equal(await EMC.offer(db, { id: 'i1', p: P(), big: true, now: 1, c }), ''); assert.equal(n, 0, 'חשבונית – תקציר קצר שלא קשור');
+    assert.equal(await EMC.offer(db, { id: 'i1', p: P({ ctype: '', att: [{ id: 'a1', fn: 'x.zip', mime: 'application/zip', size: 9e6 }] }), big: true, now: 1, c }), ''); assert.equal(n, 0, 'קובץ שאינו תמונה / PDF');
+    assert.equal(await EMC.offer(db, { id: 'i1', p: P({ subj: 'דף אכיל' }), big: true, now: 1, c }), 'no-station'); assert.equal(n, 1, '"דף אכיל" – מועמד, הגוף נקרא');
+    assert.equal(await EMC.offer(db, { id: 'i1', p: P({ snippet: 'א'.repeat(120) }), big: true, now: 1, c }), ''); assert.equal(n, 2, 'תקציר ארוך – אולי חתוך');
+  });
 });
 describe('9.12.2026 – תיקון 5: התקציר של Gmail – ישויות HTML מפוענחות', () => {
   it('&lt; &gt; &amp; &quot; &#39; &#1488; &#x5d1; → תווים; ישות לא מוכרת נשארת', () => {
