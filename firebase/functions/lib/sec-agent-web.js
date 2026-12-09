@@ -54,7 +54,9 @@ function cleanQuery(v) {
   if (MONEY.test(nd)) return { error: 'private-query', why: 'amount' };
   // תיקון סבב 1: כל מספר של 3 ספרות ומעלה (גם עם פסיק אלפים / נקודה עשרונית: "3,500", "4999", "12.90") – סכום, מחיר או מזהה. רק שנה (1900–2099) מותרת.
   // כלל פשוט ואחיד: לא תלוי ברשימת מילים (חייב / מחיר) או בזיכרון מה המשתמש כתב; החיסרון: גם קוד מוצר בן 3 ספרות ומעלה לא נשלח לחיפוש
-  for (const m of nd.matchAll(/\d[\d,.]*\d|\d/g)) { const t = m[0]; if (t.replace(/\D/g, '').length >= 3 && !/^(19|20)\d\d$/.test(t)) return { error: 'private-query', why: 'number' }; }
+  // 9.12.2026 (גיטי מורידה קובץ ושולחת לקבוצה, CI): מספר טופס ("טופס 101", "form 106") – עד 4 ספרות, מיד אחרי המילה טופס / form – אינו סכום או מזהה אישי, ומותר
+  const FORM_NO = (t, i) => /^\d{2,4}$/.test(t) && /(^|[^\p{L}])(טופס|טפסי|טופסי|form|forms)\s*['"׳״]?\s*$/iu.test(nd.slice(Math.max(0, i - 12), i));
+  for (const m of nd.matchAll(/\d[\d,.]*\d|\d/g)) { const t = m[0]; if (t.replace(/\D/g, '').length >= 3 && !/^(19|20)\d\d$/.test(t) && !FORM_NO(t, m.index)) return { error: 'private-query', why: 'number' }; }
   return { q };
 }
 

@@ -142,6 +142,9 @@ describe('webSearch – קריאה נפרדת, רק השאילתה יוצאת', 
     assert.equal(gm.reqs.length, 0);
     // מותר: שנה, תאריך, מספר קטן, טקסט רגיל
     for (const q of ['חגים 2026', 'חוק משנת 1998', 'מה קרה ב-2.12.2026', 'שעות פתיחה 2026-12-02', 'מתכון ל-3 עוגות', 'iPhone 15', 'מחיר קמח בשוק', '2.5 ק"ג קמח']) assert.equal(WEB.cleanQuery(q).q, q, q);
+    // 9.12.2026 (CI, sendWebFile): מספר טופס מיד אחרי "טופס" / form – מותר (עד 4 ספרות); כל מספר אחר בשאילתה – עדיין נחסם
+    for (const q of ['טופס 101 להורדה', 'טופס 101', 'form 106 pdf']) assert.equal(WEB.cleanQuery(q).q, q, q);
+    for (const q of ['טופס 101 עלות 4999', 'מחיר 101', 'טופס 12345', 'טופס 3,500']) assert.equal(WEB.cleanQuery(q).why, 'number', q);
     assert.equal(WEB.cleanQuery('').why, 'empty');
     assert.equal(WEB.cleanQuery('א'.repeat(WEB.Q_MAX + 1)).why, 'long');
     assert.equal(WEB.cleanQuery('  שלום‮  עולם ').q, 'שלום עולם');
