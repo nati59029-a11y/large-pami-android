@@ -340,7 +340,7 @@ async function workIn(id, o) {
     const keep = files.filter(fitOf), pays = files.filter(isPay);
     if (!keep.length) {
       await db.collection('sec_log').doc().set(elog('edbmNo', { tgt: id, note: String(files.length) + (pays.length ? ':pay' + pays.length : '') + (nc ? ':nc' + nc : '') }));
-      if (pays.length) { await payAdd(db, thrD && thrD.get('st') === 'new' && x.auth === true && G.addrOf(x.from) === thrD.get('from') ? thrD.ref : null, bucketOf(o.bucket), pays, x, now); return fin('pay'); }
+      if (pays.length) { await payAdd(db, thrD && thrD.get('st') === 'new' && thrD.get('ua') !== true && !!x.from && x.auth === true && G.addrOf(x.from) === thrD.get('from') ? thrD.ref : null, bucketOf(o.bucket), pays, x, now); return fin('pay'); }
       return fin('notfit');
     }
     const boxes = res ? EM.parseBoxes(res.text, sent.length) : [];
