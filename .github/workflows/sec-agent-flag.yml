@@ -5,7 +5,7 @@ name: Gitti – agent flag (manual)
 on:
   workflow_dispatch:
     inputs:
-      on:
+      enable:
         description: "להדליק (true) או לכבות (false)"
         required: true
         type: boolean
@@ -22,7 +22,7 @@ jobs:
       - name: Set agent flag
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          ON: ${{ inputs.on }}
+          ON: ${{ inputs.enable }}
         run: |
           umask 077
           mkdir -p "$RUNNER_TEMP/fl" && cd "$RUNNER_TEMP/fl"
