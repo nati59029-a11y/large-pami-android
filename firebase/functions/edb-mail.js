@@ -181,7 +181,8 @@ async function filesAdd(db, mref, bucket, L, now) {
     if (k === -2) { await todo(db, mref, 'many', now, { txt: 'קבצים נוספים בשרשור – הפריט כבר מלא (20 קבצים)' }); break; }
     if (k < 0) break;
     const path = ((T.scope() || {}).prefix || '') + 'edb_mail/' + mref.id + '/' + k;
-    await bucket.file(path).save(f.buf, { contentType: f.mime, resumable: false, metadata: { cacheControl: 'private, max-age=0' } });
+    try { await bucket.file(path).save(f.buf, { contentType: f.mime, resumable: false, metadata: { cacheControl: 'private, max-age=0' } }); }
+    catch (e) { await mref.update({ fn: k }).catch(() => {}); throw e; } // שמירה נכשלה – להחזיר את המונה, כדי שקבצים הבאים יוכלו להצטרף
     const fo = Object.assign({ path, type: f.mime, name: f.name, add: now }, f.big || EM.dims(f.buf) || {}, f.pg ? { pg: f.pg } : {}, f.box && f.mime !== 'application/pdf' ? { box: f.box } : {}, f.big ? { big: true } : {});
     const ok = await db.runTransaction(async (tx) => {
       const s = await tx.get(mref), F = s.exists && Array.isArray(s.get('files')) ? s.get('files') : null;
@@ -225,7 +226,8 @@ async function thrFiles(db, mref, d, x, c, p, txt, same, o, now) {
   if (!res || !res.fit) { await todo(db, mref, 'thrf', now, { txt: files.length + ' קבצים: ' + files.map((f) => f.name).slice(0, 3).join(', ') }); return 'thrf'; }
   const pay = EM.parsePay(res.text, sent.length), boxes = EM.parseBoxes(res.text, sent.length), out = [];
   const P = sent.filter((f, i) => pay[i]), E = sent.filter((f, i) => !pay[i] && res.fit[i] === true).map((f) => Object.assign(f, { box: boxes[sent.indexOf(f)] }));
-  if (P.length) { await payAdd(db, mref, bucketOf(o.bucket), P, x, now); out.push('pay' + P.length); }
+  if (P.length) { await payAdd(db, same ? mref : null, bucketOf(o.bucket), P, x, now); // רק שולח מקורי ומאומת משויך לפריט; אחרת – התראה בלבד (בדיקת אבטחה)
+    out.push('pay' + P.length); }
   const fixing = !!d.pv && ['sent', 'img'].includes(d.pv.st);
   if (E.length && same && !fixing) {
     const n = await filesAdd(db, mref, bucketOf(o.bucket), E, now);
@@ -338,7 +340,7 @@ async function workIn(id, o) {
     const keep = files.filter(fitOf), pays = files.filter(isPay);
     if (!keep.length) {
       await db.collection('sec_log').doc().set(elog('edbmNo', { tgt: id, note: String(files.length) + (pays.length ? ':pay' + pays.length : '') + (nc ? ':nc' + nc : '') }));
-      if (pays.length) { await payAdd(db, thrD && thrD.get('st') === 'new' ? thrD.ref : null, bucketOf(o.bucket), pays, x, now); return fin('pay'); }
+      if (pays.length) { await payAdd(db, thrD && thrD.get('st') === 'new' && x.auth === true && G.addrOf(x.from) === thrD.get('from') ? thrD.ref : null, bucketOf(o.bucket), pays, x, now); return fin('pay'); }
       return fin('notfit');
     }
     const boxes = res ? EM.parseBoxes(res.text, sent.length) : [];
