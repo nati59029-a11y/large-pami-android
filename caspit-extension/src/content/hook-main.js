@@ -8,10 +8,13 @@
   if (window.__cxHook) return;
   const MAX_FILE = 30 * 1024 * 1024, LOG_MAX = 300;
   let armed = null, disc = false, sent = 0;
-  const log = [], blobs = new Map(), auth = new Map(), xh = new Map();
+  const log = [], blobs = new Map(), auth = new Map(), gh = new Map();
   const FILE_CT = /spreadsheet|excel|ms-excel|csv|octet-stream|vnd\.openxmlformats/i;
   const AUTH_H = /^(authorization|x-[\w-]*token[\w-]*|x-csrf-token|x-xsrf-token)$/i;
-  const XH = /^(x-[\w-]{1,40}|accept-language)$/i; // 0.1.33: כותרות נוספות שהדף שולח לאותו מקור (למשל X-Requested-With / סניף) – רק לקריאת GET של מבצע (promoGet), בזיכרון של הדף
+  // 0.1.33 (תיקון בודק 5): הכותרות של promoGet – רשימה סגורה, רק מבקשות GET של הדף עצמו לאותו מקור: Authorization, Accept, X-Requested-With, X-CSRF / XSRF-Token,
+  // וכותרות x-* אחרות שהדף שלח ב-GET. אף פעם כותרת שמשנה שיטה (X-HTTP-Method-Override, X-Method-Override…). הערכים – רק בזיכרון של הדף, לא בדוח
+  const GH = /^(authorization|accept|x-requested-with|x-csrf-token|x-xsrf-token|x-[\w-]{1,40})$/i, GH_BAD = /method|override|tunnel/i;
+  const ghOk = (k) => GH.test(k) && !GH_BAD.test(k);
   const PV_MAX = 600 * 1024;
   const origin = location.origin;
   // הפניות "נקיות" שנלקחות מיד בטעינה (document_start, לפני כל סקריפט של הדף): סקריפט של הדף שיחליף אחר כך את
@@ -160,7 +163,7 @@
     const hn = [];
     try {
       const h = new Headers((init && init.headers) || (input && input.headers) || {});
-      h.forEach((v, k) => { hn.push(k); if ((AUTH_H.test(k) || XH.test(k)) && new URL(url, location.href).origin === origin) (AUTH_H.test(k) ? auth : xh).set(k, v); });
+      h.forEach((v, k) => { hn.push(k); const same = new URL(url, location.href).origin === origin; if (AUTH_H.test(k) && same) auth.set(k, v); if (method === 'GET' && ghOk(k) && same) gh.set(k, v); });
     } catch (e) { /* כותרות לא תקינות – הדף יקבל את אותה שגיאה */ }
     const t0 = Date.now();
     const res = await oFetch.apply(this, arguments);
@@ -180,7 +183,7 @@
   const X = XMLHttpRequest.prototype, oOpenX = X.open, oSend = X.send, oSet = X.setRequestHeader;
   X.open = function (m, u) { this.__cx = { m: String(m || 'GET').toUpperCase(), u: String(u), hn: [] }; return oOpenX.apply(this, arguments); };
   X.setRequestHeader = function (k, v) {
-    if (this.__cx) { this.__cx.hn.push(String(k).toLowerCase()); try { if ((AUTH_H.test(k) || XH.test(k)) && new URL(this.__cx.u, location.href).origin === origin) (AUTH_H.test(k) ? auth : xh).set(String(k).toLowerCase(), v); } catch (e) { /* */ } }
+    if (this.__cx) { this.__cx.hn.push(String(k).toLowerCase()); try { const same = new URL(this.__cx.u, location.href).origin === origin, kl = String(k).toLowerCase(); if (AUTH_H.test(k) && same) auth.set(kl, v); if (this.__cx.m === 'GET' && ghOk(kl) && same) gh.set(kl, v); } catch (e) { /* */ } }
     return oSet.apply(this, arguments);
   };
   X.send = function () {
@@ -229,8 +232,7 @@
     const u = new URL('/bo/promotions/' + String(id) + (which === 'barcodes' ? '/get_barcodes' : ''), location.href);
     if (u.origin !== origin) return { st: 0, err: 'origin' };
     const h = new Headers();
-    xh.forEach((v, k) => { try { h.set(k, v); } catch (e) { /* */ } });
-    auth.forEach((v, k) => { try { h.set(k, v); } catch (e) { /* */ } });
+    gh.forEach((v, k) => { if (ghOk(k)) { try { h.set(k, v); } catch (e) { /* */ } } });
     if (!h.has('accept')) h.set('Accept', 'application/json, text/plain, */*');
     if (!h.has('x-requested-with')) h.set('X-Requested-With', 'XMLHttpRequest');
     const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15e3);

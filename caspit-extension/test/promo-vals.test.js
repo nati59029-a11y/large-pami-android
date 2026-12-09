@@ -16,7 +16,7 @@ const fake = require('./fixtures/fake-cxbot.js');
 const TOKEN = 'testbiz1.' + 'Q'.repeat(43);
 const FIXTURE = fs.readFileSync(path.join(__dirname, 'fixtures/caspit/index.html'));
 let ctx, srv, sw, tmp, ext, page;
-const writes = [], gets = [];
+const writes = [], gets = [], hdrs = [];
 const mode = { gate: false };
 // נתוני המבצעים בכספית המדומה – עם לקוחות, עובדים, טלפונים וסודות שאסור שיגיעו לדוח
 const SECRET = ['חברי זהב', 'משה כהנוביץ', '0521234567', '054-7654321', 'dana@example.co.il', 'דנה לוי', 'SECRETVAL', 'tok_abc_123'];
@@ -34,7 +34,7 @@ async function caspitRoute(route) {
   if (rq.method() !== 'GET' && rq.method() !== 'HEAD') writes.push(rq.method() + ' ' + p);
   const m = /^\/bo\/promotions\/(\d+)(\/get_barcodes)?$/.exec(p);
   if (m && rq.method() === 'GET') {
-    gets.push(p);
+    gets.push(p); hdrs.push(rq.headers());
     if (mode.gate && !rq.headers()['fake-page']) return route.fulfill({ status: 401, contentType: 'text/html', body: '<html>login</html>' });
     const id = +m[1], ct = mode.gate ? 'text/plain' : 'application/json'; // גיבוי: כמו דוח 0.1.30 – תשובה שאולי אינה מסומנת JSON
     const body = m[2] ? { promotion_barcodes: [{ id: 1, promotion_id: id, barcode: '72900000' + String(id).padStart(5, '0'), customer: { name: 'משה כהנוביץ' } }] } : promoOf(id);
@@ -190,6 +190,30 @@ test('0.1.33 אזעקה במצב היכרות מלא: POST בזמן הסבב →
     await sw.evaluate(async () => { const s = await self.__cxTest.sel(); if (s.__disc) { s.disc = s.__disc; s.discBranch = s.__db; delete s.__disc; delete s.__db; } });
     await waitFor(async () => !(await sw.evaluate(() => self.__cxTest.isBusy())), 120e3, 'disc end');
   }
+});
+
+test('0.1.33 תיקון בודק 5: כותרות promoGet – רק מבקשות GET של הדף, רשימה סגורה; אף פעם method-override; ערכים לא בדוח', async () => {
+  await ls({ agPvN: '3' });
+  writes.length = 0; gets.length = 0; hdrs.length = 0;
+  // בלשונית של התוסף (ownTab), בעולם של הדף – דרך העטיפה של hook-main
+  await sw.evaluate(async () => { await self.__cxTest.promoVals('#/advanced-promotions'); }); // מוודא שהלשונית קיימת
+  writes.length = 0; gets.length = 0; hdrs.length = 0;
+  await sw.evaluate(async () => { const tabId = (await chrome.storage.session.get('tab')).tab; await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: async () => {
+    await fetch('/bo/some-post', { method: 'POST', body: '{}', headers: { 'X-HTTP-Method-Override': 'DELETE', 'X-Method-Override': 'PUT', 'X-Fake-Post': '1', Authorization: 'Bearer POSTONLY' } }).catch(() => {});
+    await fetch('/bo/brands', { headers: { 'X-Branch': '7', Authorization: 'Bearer GETTOK', 'X-Http-Method-Override': 'DELETE', 'X-Tunnel-Method': 'PUT', 'Some-Other': 'zz' } }).catch(() => {});
+    await new Promise((res) => { const x = new XMLHttpRequest(); x.open('GET', '/bo/item_groups'); x.setRequestHeader('X-Store', '3'); x.setRequestHeader('X-Method-Override', 'PATCH'); x.onloadend = res; x.send(); });
+  } }); });
+  const r = await sw.evaluate(() => self.__cxTest.promoVals('#/advanced-promotions'));
+  assert.equal(r.st, 'ok', JSON.stringify(r).slice(0, 1500));
+  assert.ok(hdrs.length >= 3, 'promoGet ran');
+  for (const h of hdrs) {
+    assert.deepEqual([h['x-branch'], h['x-store'], h['x-requested-with']], ['7', '3', 'XMLHttpRequest'], JSON.stringify(h));
+    assert.ok(h.authorization && h.authorization !== 'Bearer POSTONLY', 'Authorization – רק מ-GET');
+    for (const k of ['x-http-method-override', 'x-method-override', 'x-tunnel-method', 'x-fake-post', 'some-other']) assert.equal(h[k], undefined, k);
+  }
+  assert.ok(writes.includes('POST /bo/some-post')); assert.deepEqual(writes.filter((w) => /promotions/.test(w)), [], 'אף כתיבה לנתיבי המבצעים');
+  const txt = JSON.stringify(r);
+  for (const x of ['GETTOK', 'POSTONLY']) assert.ok(!txt.includes(x), x);
 });
 
 test('0.1.33 ערכי המבצעים רצים רק מההיכרות: promoVals נקרא רק מ-runDisc ומהבדיקה', () => {
