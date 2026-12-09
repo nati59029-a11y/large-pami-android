@@ -19,11 +19,11 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
           PROJECT=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["project_id"])' "$RUNNER_TEMP/sa.json")
           gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
-          BASE='resource.type="cloud_run_revision" AND resource.labels.service_name="secchat" AND timestamp>="'$(date -u -d '-4 hours' +%Y-%m-%dT%H:%M:%SZ)'"'
+          BASE='resource.type="cloud_run_revision" AND resource.labels.service_name="secchat" AND timestamp>="'$(date -u -d '-1 hours' +%Y-%m-%dT%H:%M:%SZ)'"'
           mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/[0-9]{7,}/<num>/g' | cut -c1-260; }
           echo "== secChat ai/tool lines (4h, oldest first) =="
-          gcloud logging read "$BASE AND (jsonPayload.message:\"secChat\")" --project "$PROJECT" --limit 300 --order=asc \
-            --format='value(timestamp,jsonPayload.message,jsonPayload.round,jsonPayload.name,jsonPayload.tier,jsonPayload.finishReason,jsonPayload.reason)' | mask
+          gcloud logging read "$BASE AND (jsonPayload.message:\"secChat\" OR jsonPayload.message:\"sendWebFile\" OR jsonPayload.message:\"fetch\" OR jsonPayload.message:\"grpfile\")" --project "$PROJECT" --limit 300 --order=asc \
+            --format='value(timestamp,jsonPayload.message,jsonPayload.round,jsonPayload.name,jsonPayload.tier,jsonPayload.finishReason,jsonPayload.reason,jsonPayload.code,jsonPayload.why,jsonPayload.status)' | mask
           echo "== warnings (4h) =="
           gcloud logging read "$BASE AND severity>=WARNING" --project "$PROJECT" --limit 40 \
             --format='value(timestamp,severity,jsonPayload.message,jsonPayload.reason,textPayload)' | mask
@@ -52,3 +52,11 @@ jobs:
           })().catch((e) => { console.error('ERROR', e && e.code, String(e && e.message || e).slice(0, 200)); process.exit(1); });
           JS
           node d.js
+      - name: Try gov.il download (read-only)
+        run: |
+          U="https://www.gov.il/BlobFolder/service/employee-card-101/he/101.pdf"
+          for ua in "LargePamiBot/1.0" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"; do
+            curl -s -o out.bin -D h.txt -A "$ua" --max-time 30 -L "$U" -w "UA=[$ua] code=%{http_code} type=%{content_type} bytes=%{size_download} final=%{url_effective}\n" || echo "curl failed"
+            head -c 8 out.bin | od -c | head -1
+            grep -iE "^(server|x-cdn|x-iinfo|set-cookie: (incap|visid))" h.txt | cut -c1-80
+          done
