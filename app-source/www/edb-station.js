@@ -37,7 +37,25 @@ const qNum=(wait,busy,me)=>{const n=qPos(wait,me);return busy||n>1?n:0};
 function qNext(loc,cloud){let b=null;for(const x of loc||[])if(!b||qCmp(x,b.x)<0)b={src:'L',x};for(const x of cloud||[])if(!b||qCmp(x,b.x)<0)b={src:'C',x};return b}
 // הדפסה פעילה: עבודה 'taken' שדווחה בשלוש השעות האחרונות (עבודה תקועה ישנה לא נחשבת)
 const qBusy=(taken,now)=>(taken||[]).some(x=>(now||Date.now())-(+x.ts||+x.at||0)<3*3600e3);
-const EdbQ={qCmp,qPos,qNum,qNext,qBusy};root.EdbQ=EdbQ;
+/* 9.12.2026 (החלטת בעל העסק): הדפסה מקובצת – כל מה שנשלח באותה פעולה (כמה קבצים, כמה דפים, עותקים) = עבודה אחת למשתמש:
+   פס אחד עם התקדמות ואישור אחד בסוף. בענן: כל דף = מסמך edbq נפרד (n=1), והקבוצה מקודדת במזהה המסמך – <g>-<iii>-<NNN>
+   (מזהה הקבוצה, מספר הדף, סך הדפים). אין שדה חדש: החוקים מתירים ב-edbq רק by, at, st, n, msg, alb, והמזהה כבר מותר (edbId).
+   מזהה בלי מקפים = עבודה של דף אחד, בדיוק כמו קודם. בתחנה (הדפסה ישירה מהמחשב): הפריט שומר g (הקבוצה) ו-gn (סך הדפים) */
+const GRX=/^([A-Za-z0-9]{8,24})-(\d{3})-(\d{3})$/,GMAX=100;
+const gOf=id=>{const s=String(id||''),m=GRX.exec(s);return m?{g:m[1],i:+m[2],N:+m[3]}:{g:s,i:1,N:1}};
+const p3=n=>String(n).padStart(3,'0');
+const gIds=(g,N)=>Array.from({length:N},(_,i)=>g+'-'+p3(i+1)+'-'+p3(N));
+// סיכום קבוצה. L – הפריטים {st, n, code}; N – סך הדפים; live – עוד שולחים / יש עוד דפים בתור (דף שחסר עדיין לא נחשב "לא הודפס")
+// מחזיר {T (סך הדפים), done (הודפסו), bad (נכשלו / בוטלו / לא נשלחו), cx (מתוכם בוטלו), fin (הכול הסתיים), ok (הכול הודפס)}
+function gSum(L,N,live){let done=0,bad=0,cx=0,all=0,open=0;
+ for(const x of L||[]){const n=Math.max(1,+x.n||1);all+=n;if(x.st==='done')done+=n;else if(x.st==='err'){bad+=n;if(x.code==='canceled'||x.code==='timeout')cx+=n}else if(x.st==='up'&&!live)bad+=n;else open++}
+ const T=Math.max(+N||0,all),fin=!open&&!live;if(fin)bad+=T-all;return{T,done,bad,cx,fin,ok:fin&&done===T&&T>0}}
+const gTxt=s=>!s.fin?'הודפסו '+s.done+' מתוך '+s.T:s.ok?(s.T===1?'הודפס בהצלחה':'כל '+s.T+' הדפים הודפסו בהצלחה'):!s.done?(s.cx&&s.cx===s.bad?'ההדפסה בוטלה':'ההדפסה נכשלה'):'הודפסו '+s.done+' מתוך '+s.T+' – '+s.bad+' לא הודפסו';
+// שם קובץ בתוך טקסט בעברית: בידוד (<bdi>) והסיומת משמאל לימין – "סופגניות 12.pdf" ולא "pdf.12 סופגניות"
+const hE=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+//   הסיומת מבודדת יחד עם האותיות הלטיניות / הספרות שצמודות אליה ("12.pdf"); אחרי מילה בעברית – רק הסיומת ("לאורך.png")
+const fnH=s=>'<bdi dir="auto">'+String(s==null?'':s).split(/([A-Za-z0-9_.-]*\.[A-Za-z0-9]{1,6})(?=$|[\s)\]–,])/).map((p,i)=>i%2?'<bdi dir="ltr">'+hE(p)+'</bdi>':hE(p)).join('')+'</bdi>';
+const EdbQ={qCmp,qPos,qNum,qNext,qBusy,GMAX,gOf,gIds,gSum,gTxt,fnH};root.EdbQ=EdbQ;
 if(typeof module!=='undefined'&&module.exports)module.exports=EdbQ;
 if(typeof window==='undefined'||typeof ACT==='undefined')return;
 const PRNK='lp-edb-prn',DEF={on:false,name:'L130',port:'17891',ln:'CL-E321'},MAXB=30*1024*1024,DAY=864e5;
@@ -121,10 +139,26 @@ let ARM={k:'',t:0};
 const armed=k=>ARM.k===k&&Date.now()-ARM.t<4000;
 const cxBtn=(a,k)=>`<button class="btn r grow" data-a="${a}" data-v="${esc(k)}">${armed(a+'|'+k)?'לחצו שוב לאישור הביטול':'ביטול הדפסה'}</button>`;
 function arm(a,k,re){const x=a+'|'+k;if(armed(x)){ARM={k:'',t:0};return true}ARM={k:x,t:Date.now()};re();setTimeout(re,4100);return false}
+// 9.12.2026 (הדפסה מקובצת): חלון המצב מציג קבוצה. JB: {g (הקבוצה), name, hint, N (סך הדפים), pg (הדף שעולה עכשיו), err (שגיאה לפני שנוצר מסמך)}
 let JB=null;
-const jHtml=()=>{const j=JB;if(!j)return'';const v=view(j);
- return `<p style="font-size:1.25rem;font-weight:800;color:${LVC[v.lv]}">${esc(v.t)}</p>${v.m?`<p>${esc(v.m)}</p>`:''}${v.d?`<p class="note" style="font-size:1rem">${esc(v.d)}</p>`:''}${j.st==='up'&&j.pg?`<p class="note">עמוד ${j.pg} מתוך ${j.n}</p>`:''}${j.st==='new'&&j.hint?`<p class="note">${esc(j.hint)}</p>`:''}
-<div class="row" style="gap:8px">${fin_(j.st)?`<button class="btn grow" data-a="edbAckA" data-v="${esc(j.id)}">אישור</button>`:cxBtn('edbQx',j.id)+'<button class="btn g grow" data-a="closeDlg">סגירה</button>'}</div>`};
+// SND – קבוצות שעוד נשלחות מהמכשיר הזה; RP – הדפים של כל קבוצה (בזיכרון בלבד, עד "אישור") ל"הדפסה חוזרת"; CXG – קבוצות שבוטלו בזמן השליחה
+const SND=new Set(),RP=new Map(),CXG=new Set();
+const gk=x=>gOf(x&&x.id).g;
+// קבוצות העבודות שלי, החדשה ראשונה: {g, L (הפריטים לפי סדר הדפים), N, t, name, s (gSum)}
+function mineG(){const M=new Map();
+ for(const x of mine()){const o=gOf(x.id);let G=M.get(o.g);if(!G){G={g:o.g,L:[],N:o.N,t:0,name:''};M.set(o.g,G)}G.L.push(x);G.t=Math.max(G.t,+x.t||0);if(!G.name&&x.name)G.name=x.name}
+ const A=[...M.values()];A.forEach(G=>{G.L.sort((a,b)=>gOf(a.id).i-gOf(b.id).i);G.s=gSum(G.L,G.N,SND.has(G.g))});return A.sort((a,b)=>b.t-a.t)}
+// תצוגה של קבוצה (גם בתחנה): עבודה של דף אחד – בדיוק כמו קודם (view). כמה דפים – המצב של הדף שבטיפול עכשיו + "הודפסו X מתוך Y"; בסוף – סיכום אחד
+function gView(G,re){const s=G.s;if(G.L.length===1&&G.N<=1)return view(G.L[0]);
+ if(!s.fin){const r=G.L.find(x=>x.st==='taken')||G.L.find(x=>x.st==='up')||G.L.find(x=>!fin_(x.st))||{st:'up'},v=Object.assign({},view(r));v.m=gTxt(s)+(v.m?' · '+v.m:'');return v}
+ return{lv:s.ok?'ok':s.done?'warn':'bad',t:gTxt(s),m:'',d:re?'דף לא יצא טוב? "הדפסה חוזרת" – מסמנים את הדפים ושולחים אותם שוב':''}}
+// "אישור" (לכל הקבוצה) ו"הדפסה חוזרת" (כשהדפים עוד בזיכרון; בעבודה של דף אחד – רק כשנכשלה)
+const reOk=G=>!!G&&RP.has(G.g)&&(G.s.T>1||!G.s.ok);
+const ackB=G=>`<button class="btn grow" data-a="edbAckA" data-v="${esc(G.g)}">אישור</button>`+(reOk(G)?`<button class="btn g" data-a="edbRe" data-v="${esc(G.g)}">הדפסה חוזרת</button>`:'');
+const jG=()=>JB?mineG().find(G=>G.g===JB.g)||null:null;
+const jHtml=()=>{const J=JB;if(!J)return'';const G=jG(),sending=SND.has(J.g),v=G?gView(G,reOk(G)):{lv:J.err?'bad':'run',t:J.err?'ההדפסה נכשלה':ST.up,m:J.err||'',d:''},F=G?G.s.fin:!sending;
+ return `<p style="font-size:1.25rem;font-weight:800;color:${LVC[v.lv]}">${esc(v.t)}</p>${v.m?`<p>${esc(v.m)}</p>`:''}${v.d?`<p class="note" style="font-size:1rem">${esc(v.d)}</p>`:''}${sending&&J.pg?`<p class="note">עמוד ${J.pg} מתוך ${J.N}</p>`:''}${G&&J.hint&&G.L.some(x=>x.st==='new')?`<p class="note">${esc(J.hint)}</p>`:''}
+<div class="row" style="gap:8px">${F?(G?ackB(G):`<button class="btn grow" data-a="edbAckA" data-v="${esc(J.g)}">אישור</button>`):cxBtn('edbQx',J.g)+'<button class="btn g grow" data-a="closeDlg">סגירה</button>'}</div>`};
 // חלון המצב פתוח? (#edbJs נשאר בתוך החלון גם אחרי שנסגר)
 const jsOpen=()=>{const e=document.getElementById('edbJs'),d=e&&e.closest('dialog');return!!e&&(!d||d.open)};
 const jShow=()=>{const e=document.getElementById('edbJs');if(e)e.innerHTML=jHtml();bn();return jsOpen()};
@@ -135,7 +169,7 @@ const jAck=(id,k)=>fsx('/edbq/'+id+'?'+mask([k])+'&currentDocument.exists=true',
 /* ---------- העבודות ששלחתי (טלפון): רשימה במכשיר עד "אישור", פס בראש האפליקציה כשחלון המצב סגור ---------- */
 const mineK=()=>'lp-edb-mine|'+String(SY&&SY.bizId||'')+'|'+String(SY&&SY.uid||'');
 const mine=()=>{const L=lsJ(mineK(),[]);return Array.isArray(L)?L.filter(x=>x&&typeof x.id==='string'):[]};
-const mineW=L=>lsW(mineK(),L.length?L.slice(-10):null);
+const mineW=L=>lsW(mineK(),L.length?L.slice(-2*GMAX):null); // 9.12.2026: פריט לכל דף (היה: עד 10 עבודות)
 function mineUp(o){const L=mine(),i=L.findIndex(x=>x.id===o.id);if(i<0)L.push(Object.assign({t:Date.now()},o));else L[i]=Object.assign(L[i],o);mineW(L);return L}
 // הודעה בולטת: popover (שכבה עליונה, לא חוסם את המסך), ובדפדפן ישן – div קבוע. לא מודפס
 function box(id,html,top){let e=document.getElementById(id);
@@ -147,30 +181,47 @@ function box(id,html,top){let e=document.getElementById(id);
  e.innerHTML=html;
  try{if(e.showPopover){if(e.matches(':popover-open'))e.hidePopover();e.showPopover()}}catch(x){} // מוצג מחדש – מעל חלון שנפתח אחריו
  return e}
-const boxHtml=(v,extra,btns)=>`<div style="border-inline-start:6px solid ${LVC[v.lv]};padding-inline-start:12px"><div style="font-size:.85rem;opacity:.8">הדפסת דף אכיל${extra?' · '+esc(extra):''}</div><div style="font-size:1.35rem;font-weight:800;color:${LVC[v.lv]};margin:2px 0 4px">${esc(v.t)}</div>${v.m?`<div style="font-size:1.05rem">${esc(v.m)}</div>`:''}${v.d?`<div style="font-size:1.05rem;margin-top:4px">${esc(v.d)}</div>`:''}<div style="display:flex;gap:8px;margin-top:10px">${btns}</div></div>`;
-// הפס בטלפון: העבודה החדשה ביותר שלא אושרה, כשחלון המצב שלה לא פתוח
-// 7.12.2026: "מזעור" – הפס הופך לכפתור קטן בראש המסך (לחיצה מחזירה). כשהדפסה מסתיימת (הודפס / נכשל) הפס חוזר לגודל מלא
+// extra – HTML (שם קובץ מבודד ב-fnH); tail – שורות נוספות מתחת לכפתורים (קבוצות אחרות שהסתיימו)
+const boxHtml=(v,extra,btns,tail)=>`<div style="border-inline-start:6px solid ${LVC[v.lv]};padding-inline-start:12px"><div style="font-size:.85rem;opacity:.8">הדפסת דף אכיל${extra?' · '+extra:''}</div><div style="font-size:1.35rem;font-weight:800;color:${LVC[v.lv]};margin:2px 0 4px">${esc(v.t)}</div>${v.m?`<div style="font-size:1.05rem">${esc(v.m)}</div>`:''}${v.d?`<div style="font-size:1.05rem;margin-top:4px">${esc(v.d)}</div>`:''}<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${btns}</div>${tail||''}</div>`;
+// שורה קצרה לקבוצה אחרת שהסתיימה – עם "אישור" משלה (9.12.2026: קודם הופיע רק "ועוד N", בלי דרך לאשר)
+const finLine=(G,v,b)=>`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px solid var(--line,#888)"><span style="flex:1;min-width:0;font-weight:700;color:${LVC[v.lv]}">${G.name||G.nm?fnH(G.name||G.nm)+' · ':G.id===true?'נשלח מטלפון · ':G.id===false?'מהמחשב הזה · ':''}${esc(v.t)}</span>${b}</div>`;
+// הפס בטלפון: הקבוצה החדשה ביותר שעוד בהדפסה (אין – החדשה ביותר שהסתיימה), כשחלון המצב שלה לא פתוח
+// 7.12.2026: "מזעור" – הפס הופך לכפתור קטן בראש המסך (לחיצה מחזירה).
+// 9.12.2026: המזעור נשאר גם כשהדפסה מסתיימת (קודם בוטל מיד כשהייתה עבודה אחרת שהסתיימה); בכפתור הקטן – מונה של מה שמחכה ל"אישור"
 let BNMIN=0;
 function bn(){if(typeof document==='undefined'||!SY||!SY.uid){box('edbBn','');return}
- const L=mine().sort((a,b)=>(b.t||0)-(a.t||0)),open=jsOpen()&&JB?JB.id:'';
- const j=L.find(x=>x.id!==open);if(!j){BNMIN=0;box('edbBn','');return}
- const v=view(j),more=L.filter(x=>x.id!==open).length-1;
- if(BNMIN&&L.some(x=>x.id!==open&&fin_(x.st)))BNMIN=0;
- if(BNMIN){box('edbBn',`<button class="btn g" data-a="edbBnMax" aria-label="הצגת מצב ההדפסה" style="min-height:40px;padding:0 14px;font-weight:700;white-space:nowrap;border-color:${LVC[v.lv]};color:${LVC[v.lv]}">🖨 ${esc(v.t)}${more>0?' (+'+more+')':''}</button>`,'top:calc(env(safe-area-inset-top,0px) + 8px);width:auto;max-width:70vw;padding:3px;border-radius:999px;box-shadow:0 4px 14px #0006;');return}
- box('edbBn',boxHtml(v,j.name||'',(fin_(j.st)?`<button class="btn grow" data-a="edbAckA" data-v="${esc(j.id)}">אישור</button>`:`<button class="btn g grow" data-a="edbJOpen" data-v="${esc(j.id)}">פרטים</button>`+cxBtn('edbQx',j.id)+`<button class="btn g" data-a="edbBnMin" aria-label="מזעור החלון" title="מזעור">מזעור</button>`)+(more>0?`<span class="note" style="align-self:center">ועוד ${more}</span>`:'')),'top:calc(env(safe-area-inset-top,0px) + 8px);width:min(560px,96vw);')}
+ const open=jsOpen()&&JB?JB.g:'',A=mineG().filter(G=>G.g!==open);
+ if(!A.length){BNMIN=0;box('edbBn','');return}
+ const G=A.find(x=>!x.s.fin)||A[0],v=gView(G,reOk(G)),F=A.filter(x=>x!==G&&x.s.fin),more=A.length-1-F.length,na=A.filter(x=>x.s.fin).length;
+ if(BNMIN){const pr=!G.s.fin&&G.s.T>1?' <span dir="ltr">'+G.s.done+'/'+G.s.T+'</span>':'';
+  box('edbBn',`<button class="btn g" data-a="edbBnMax" aria-label="הצגת מצב ההדפסה${na?' – '+na+' ממתינות לאישור':''}" style="min-height:40px;padding:0 14px;font-weight:700;white-space:nowrap;border-color:${LVC[v.lv]};color:${LVC[v.lv]}">🖨 ${esc(v.t)}${pr}${more>0?' (+'+more+')':''}${na?`<span data-bdg="1" aria-hidden="true" style="display:inline-block;min-width:22px;height:22px;line-height:22px;border-radius:11px;background:var(--acc,#d4a017);color:#000;font-size:.85rem;margin-inline-start:8px;padding:0 6px;text-align:center">${na}</span>`:''}</button>`,'top:calc(env(safe-area-inset-top,0px) + 8px);width:auto;max-width:70vw;padding:3px;border-radius:999px;box-shadow:0 4px 14px #0006;');return}
+ box('edbBn',boxHtml(v,G.name?fnH(G.name):'',(G.s.fin?ackB(G):`<button class="btn g grow" data-a="edbJOpen" data-v="${esc(G.g)}">פרטים</button>`+cxBtn('edbQx',G.g))+`<button class="btn g" data-a="edbBnMin" aria-label="מזעור החלון" title="מזעור">מזעור</button>`+(more>0?`<span class="note" style="align-self:center">ועוד ${more}</span>`:''),
+  F.slice(0,3).map(x=>finLine(x,gView(x,false),ackB(x))).join('')+(F.length>3?`<div class="note" style="margin-top:6px">ועוד ${F.length-3} ממתינות לאישור</div>`:'')),'top:calc(env(safe-area-inset-top,0px) + 8px);width:min(560px,96vw);')}
 ACT.edbBnMin=()=>{BNMIN=1;bn()};ACT.edbBnMax=()=>{BNMIN=0;bn()};
-ACT.edbAckA=async el=>{const id=el&&el.dataset.v;if(!id)return;const L=mine().filter(x=>x.id!==id);mineW(L);
- if(JB&&JB.id===id){JB=null;if(jsOpen())closeDlg()}bn();try{await jAck(id,'ackA')}catch(e){}};
-ACT.edbJOpen=el=>{const j=mine().find(x=>x.id===(el&&el.dataset.v));if(!j)return;JB=Object.assign({},j);dlg(`<h3>שליחה למחשב – ${esc(j.name||'דף אכיל')}</h3><div id="edbJs">${jHtml()}</div>`);bn()};
+// "אישור" – לכל הקבוצה. דף שנשאר 'up' (השליחה נקטעה) מסומן קודם כנכשל (מותר לשולח), כי ackA מותר רק אחרי done / err
+ACT.edbAckA=async el=>{const g=el&&el.dataset.v;if(!g)return;const X=mine().filter(x=>gk(x)===g);mineW(mine().filter(x=>gk(x)!==g));RP.delete(g);
+ if(JB&&JB.g===g){JB=null;if(jsOpen())closeDlg()}bn();for(const x of X){try{if(x.st==='up')await jSet(x.id,'err','השליחה נקטעה');await jAck(x.id,'ackA')}catch(e){}}};
+ACT.edbJOpen=el=>{const g=el&&el.dataset.v,G=mineG().find(x=>x.g===g);if(!G)return;JB={g,name:G.name||'דף אכיל',N:G.N,hint:''};dlg(`<h3>שליחה למחשב – ${fnH(JB.name)}</h3><div id="edbJs">${jHtml()}</div>`);bn()};
+// 9.12.2026: הדפסה חוזרת – מסמנים את הדפים שלא יצאו טוב (מסומנים מראש: נכשלו / לא נשלחו) ושולחים אותם כעבודה חדשה. הקבוצה הקודמת מאושרת
+ACT.edbRe=el=>{const g=el&&el.dataset.v,R=RP.get(g),G=mineG().find(x=>x.g===g);if(!R){toast('הדפים כבר לא בזיכרון – פתחו את הקבצים ושלחו שוב');return}
+ const N=R.alb?R.n:Array.isArray(R.pages)?R.pages.length:R.pages.n,st=i=>{const x=G&&G.L.find(y=>gOf(y.id).i===i+1);return x?x.st:''};
+ if(N===1){reGo(g,[0]);return}
+ dlg(`<h3>הדפסה חוזרת</h3><p class="note">סמנו את הדפים שלא יצאו טוב (לפי הסדר שבו יצאו מהמדפסת). דפים שלא הודפסו כבר מסומנים.</p><form data-f="edbRe"><input type="hidden" name="g" value="${esc(g)}"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px;max-height:50vh;overflow:auto">${Array.from({length:N},(_,i)=>{const s=st(i);return `<label style="display:flex;gap:6px;align-items:center;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 8px"><input type="checkbox" name="p" value="${i}"${s==='done'?'':' checked'} style="width:22px;height:22px;flex:none"><span>דף ${i+1}${s==='done'?'':` <small style="color:#e0483e">${s==='err'?'נכשל':'לא הודפס'}</small>`}</span></label>`}).join('')}</div><div class="row" style="gap:8px;margin-top:10px"><button class="btn grow" type="submit">שליחה חוזרת של המסומנים</button><button class="btn g" type="button" data-a="closeDlg">ביטול</button></div></form>`)};
+if(typeof FRM!=='undefined')FRM.edbRe=f=>{const g=(f.querySelector('[name=g]')||{}).value,P=[...f.querySelectorAll('[name=p]:checked')].map(x=>+x.value);if(!P.length){toast('סמנו לפחות דף אחד');return}closeDlg();reGo(g,P)};
+async function reGo(g,P){const R=RP.get(g);if(!R)return;await ACT.edbAckA({dataset:{v:g}});
+ try{if(R.alb)await sendAlb(R.alb,R.name,P.length);else{const pg=R.pages;await send({n:P.length,get:i=>Array.isArray(pg)?pg[P[i]]:pg.get(P[i])},R.name)}}
+ catch(e){toast('השליחה נכשלה: '+(e&&e.message||e))}}
 // מעקב ברקע אחרי העבודות ששלחתי (כל 3 שניות כשחלון המצב פתוח, אחרת כל 6), עד סיום; עד 3 שעות לעבודה
+// 9.12.2026: מכל קבוצה (החדשה ראשונה) – שני הדפים הראשונים שעוד לא הסתיימו (זה שבהדפסה והבא בתור), עד 8 קריאות בסבב
 let MT=0;
 async function mineTick(){clearTimeout(MT);let wait=6000;
- try{if(!ok()){wait=30000;return}const L=mine(),act=L.filter(x=>!fin_(x.st)&&x.st!=='up'&&Date.now()-(x.t||0)<3*3600e3).sort((a,b)=>(b.t||0)-(a.t||0)).slice(0,3);
+ try{if(!ok()){wait=30000;return}const act=[];
+  for(const G of mineG()){let k=0;for(const x of G.L){if(act.length>=8||k>=2)break;if(!fin_(x.st)&&x.st!=='up'&&Date.now()-(x.t||0)<3*3600e3){act.push(x);k++}}}
   if(!act.length){bn();wait=30000;return}if(document.hidden){wait=15000;return}
   for(const x of act){let d=null;try{d=await fsx('/edbq/'+x.id)}catch(e){if(e&&e.code===404){mineW(mine().filter(y=>y.id!==x.id));continue}}
    const j=d&&d.fields?dec(d):null;if(!j)continue;
    if(j.ackA===true){mineW(mine().filter(y=>y.id!==x.id));continue} // אושר כבר במכשיר אחר
-   mineUp({id:x.id,st:j.st,code:j.code||'',msg:j.msg||'',at:+j.at||0});if(JB&&JB.id===x.id){Object.assign(JB,{st:j.st,code:j.code||'',msg:j.msg||''});jShow()}}
+   mineUp({id:x.id,st:j.st,code:j.code||'',msg:j.msg||'',at:+j.at||0});if(JB&&JB.g===gk(x))jShow()}
   await mineQ();bn();if(jsOpen())wait=3000}
  catch(e){wait=15000}finally{MT=setTimeout(mineTick,wait)}}
 setTimeout(mineTick,5000);
@@ -178,43 +229,60 @@ setTimeout(mineTick,5000);
 async function qList(){const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'edbq'}],where:{fieldFilter:{field:{fieldPath:'st'},op:'IN',value:{arrayValue:{values:[{stringValue:'new'},{stringValue:'taken'}]}}}},limit:50}})});
  const L=(r||[]).filter(x=>x&&x.document).map(x=>dec(x.document));return{wait:L.filter(x=>x.st==='new'),taken:L.filter(x=>x.st==='taken')}}
 async function mineQ(){const nw=mine().filter(x=>x.st==='new');if(!nw.length)return;let Q=null;try{Q=await qList()}catch(e){return}
- const busy=qBusy(Q.taken);for(const x of nw){const me=Q.wait.find(y=>y.id===x.id),q=me?qNum(Q.wait,busy,me):0;if((x.q||0)!==q)mineUp({id:x.id,q});if(JB&&JB.id===x.id&&(JB.q||0)!==q){JB.q=q;jShow()}}}
+ const busy=qBusy(Q.taken);for(const x of nw){const me=Q.wait.find(y=>y.id===x.id),q=me?qNum(Q.wait,busy,me):0;if((x.q||0)!==q){mineUp({id:x.id,q});if(JB&&JB.g===gk(x))jShow()}}}
 // סגירת חלון המצב → הפס מופיע מיד
 setTimeout(()=>{const d=document.getElementById('dlg');if(d&&d.addEventListener)d.addEventListener('close',()=>setTimeout(bn,0))},0);
 async function stDel(id,n){const t=await tok();for(let i=0;i<n;i++){try{await fetch(STB()+'/'+encodeURIComponent(fp(id,i)),{method:'DELETE',headers:{Authorization:'Firebase '+t}})}catch(e){}}}
-// pages: Blob[] (PNG). מחזיר אחרי שהעבודה נשלחה (true) או נכשלה / בוטלה (false); המצב מתעדכן בחלון
-const jOpen=(name,s,o)=>{JB=Object.assign({name:String(name||'דף אכיל').slice(0,40),hint:s&&s.hp===false?'עוזר ההדפסה במחשב לא ענה לאחרונה – כדאי לבדוק שהמחשב פועל':''},o);dlg(`<h3>שליחה למחשב – ${esc(JB.name)}</h3><div id="edbJs">${jHtml()}</div>`)};
-const cxd=id=>{const x=mine().find(y=>y.id===id);return!!(x&&x.code==='canceled')||!!(JB&&JB.id===id&&JB.code==='canceled')}; // בוטל בטלפון בזמן ההעלאה
-async function send(pages,name){if(!ok())throw new Error('אין הרשאה');if(!pages||!pages.length||pages.length>10)throw new Error('אין עמודים');
- if(pages.some(b=>!b||b.size>MAXB))throw new Error('תמונת העמוד גדולה מדי');
- const id=rid(),n=pages.length,s=await stn();jOpen(name,s,{id,n,st:'up',pg:0});
- try{await fsx('/edbq?documentId='+id,{method:'POST',body:JSON.stringify({fields:fld({by:SY.uid,at:Date.now(),st:'up',n})})})}
- catch(e){JB.st='err';JB.msg=e.offline?'אין חיבור לאינטרנט':'לא נשמר ('+(e.message||e)+')';jShow();return false}
- try{const t=await tok();for(let i=0;i<n;i++){if(!JB||JB.id!==id||JB.st!=='up')return false;JB.pg=i+1;jShow();let r;
-   try{r=await fetch(STB()+'?uploadType=media&name='+encodeURIComponent(fp(id,i)),{method:'POST',headers:{Authorization:'Firebase '+t,'Content-Type':'image/png'},body:pages[i]})}catch(e){throw new Error('אין חיבור לאינטרנט')}
-   if(!r.ok)throw new Error(r.status===403?'אין הרשאה להעלות':'ההעלאה נכשלה ('+r.status+')')}
-  if(cxd(id))return false;
-  await jSet(id,'new');mineUp({id,n,name:JB?JB.name:'',st:'new'});if(JB&&JB.id===id){JB.st='new';jShow()}}
- catch(e){if(cxd(id))return false;const m=e&&e.message||String(e);try{await jSet(id,'err',m)}catch(e2){}stDel(id,n);if(JB&&JB.id===id){JB.st='err';JB.msg=m;jShow()}return false}
- clearTimeout(MT);MT=setTimeout(mineTick,3000);return true}
+const jOpen=(name,s,o)=>{JB=Object.assign({name:String(name||'דף אכיל').slice(0,40),hint:s&&s.hp===false?'עוזר ההדפסה במחשב לא ענה לאחרונה – כדאי לבדוק שהמחשב פועל':''},o);dlg(`<h3>שליחה למחשב – ${fnH(JB.name)}</h3><div id="edbJs">${jHtml()}</div>`)};
+const cxd=id=>{const x=mine().find(y=>y.id===id);return!!(x&&x.code==='canceled')}; // בוטל בטלפון בזמן ההעלאה
+const CXM={st:'err',code:'canceled',msg:'ההדפסה בוטלה'};
+/* pages: מערך Blob (PNG), או {n, get: async i => Blob} – הדף נוצר רק כשמגיע תורו (לא כל הדפים בזיכרון בבת אחת).
+   9.12.2026: כל דף = מסמך edbq נפרד (n=1) בקבוצה אחת (gIds), ונשלח לתור מיד כשהוא עולה – התחנה מתחילה להדפיס בזמן שהבאים עולים.
+   מחזיר true כשהכול נשלח, false כשנכשל / בוטל; המצב – בחלון ובפס */
+async function send(pages,name){if(!ok())throw new Error('אין הרשאה');const arr=Array.isArray(pages),n=pages?(arr?pages.length:Math.floor(+pages.n)||0):0;
+ if(!n)throw new Error('אין עמודים');if(n>GMAX)throw new Error('יותר מדי דפים בבת אחת (עד '+GMAX+')');
+ if(arr&&pages.some(b=>!b||b.size>MAXB))throw new Error('תמונת העמוד גדולה מדי');
+ const ids=n>1?gIds(rid().slice(0,16),n):[rid()],g=gOf(ids[0]).g,nm=String(name||'דף אכיל').slice(0,40),s=await stn();
+ SND.add(g);RP.set(g,{pages,name:nm});jOpen(nm,s,{g,N:n,pg:0});let res=true;
+ const show=()=>{if(JB&&JB.g===g)jShow();else bn()};
+ try{for(let i=0;i<n;i++){if(CXG.has(g)){res=false;break}const id=ids[i];
+   try{await fsx('/edbq?documentId='+id,{method:'POST',body:JSON.stringify({fields:fld({by:SY.uid,at:Date.now(),st:'up',n:1})})})}
+   catch(e){const m=e.offline?'אין חיבור לאינטרנט':'לא נשמר ('+(e.message||e)+')';if(!i&&JB&&JB.g===g)JB.err=m;else toast('השליחה נעצרה: '+m);res=false;break}
+   mineUp({id,n:1,name:nm,st:'up'});if(JB&&JB.g===g)JB.pg=i+1;show();
+   try{const b=await (arr?pages[i]:pages.get(i));if(!b||!b.size)throw new Error('תמונת הדף לא נוצרה');if(b.size>MAXB)throw new Error('תמונת העמוד גדולה מדי');
+    const t=await tok();let r;
+    try{r=await fetch(STB()+'?uploadType=media&name='+encodeURIComponent(fp(id,0)),{method:'POST',headers:{Authorization:'Firebase '+t,'Content-Type':'image/png'},body:b})}catch(e){throw new Error('אין חיבור לאינטרנט')}
+    if(!r.ok)throw new Error(r.status===403?'אין הרשאה להעלות':'ההעלאה נכשלה ('+r.status+')');
+    if(CXG.has(g)&&!cxd(id)){try{await jSet(id,'err','ההדפסה בוטלה','canceled')}catch(e){}mineUp(Object.assign({id},CXM));stDel(id,1)} // בוטל בזמן ההעלאה של הדף הזה
+    if(cxd(id)){res=false;break}
+    await jSet(id,'new');mineUp({id,st:'new'});show()}
+   catch(e){if(cxd(id)){res=false;break}const m=e&&e.message||String(e);try{await jSet(id,'err',m)}catch(e2){}stDel(id,1);mineUp({id,st:'err',msg:m});res=false;break}}}
+ finally{SND.delete(g);CXG.delete(g);show()}
+ clearTimeout(MT);MT=setTimeout(mineTick,3000);return res}
 // סבב 5: הדפסה מהאלבום – עבודה עם alb (מזהה הדף באלבום), ישר במצב 'new', בלי העלאה. התחנה מורידה את הדף מהאלבום
-async function sendAlb(alb,name){if(!ok())throw new Error('אין הרשאה');if(!/^[A-Za-z0-9_-]{8,40}$/.test(String(alb||'')))throw new Error('דף לא תקין');
- const id=rid(),s=await stn();jOpen(name,s,{id,n:1,alb:1,st:'new'});
- try{await fsx('/edbq?documentId='+id,{method:'POST',body:JSON.stringify({fields:fld({by:SY.uid,at:Date.now(),st:'new',n:1,alb})})})}
- catch(e){JB.st='err';JB.msg=e.offline?'אין חיבור לאינטרנט':'לא נשמר ('+(e.message||e)+')';jShow();return false}
- mineUp({id,n:1,alb:1,name:JB.name,st:'new'});jShow();clearTimeout(MT);MT=setTimeout(mineTick,3000);return true}
+// 9.12.2026: cp עותקים – מסמך לכל עותק, באותה קבוצה
+async function sendAlb(alb,name,cp){if(!ok())throw new Error('אין הרשאה');if(!/^[A-Za-z0-9_-]{8,40}$/.test(String(alb||'')))throw new Error('דף לא תקין');
+ const n=Math.max(1,Math.min(GMAX,Math.floor(+cp)||1)),ids=n>1?gIds(rid().slice(0,16),n):[rid()],g=gOf(ids[0]).g,nm=String(name||'דף אכיל').slice(0,40),s=await stn();
+ SND.add(g);RP.set(g,{alb,n,name:nm});jOpen(nm,s,{g,N:n});let res=true;
+ try{for(let i=0;i<n;i++){if(CXG.has(g)){res=false;break}
+   try{await fsx('/edbq?documentId='+ids[i],{method:'POST',body:JSON.stringify({fields:fld({by:SY.uid,at:Date.now(),st:'new',n:1,alb})})})}
+   catch(e){const m=e.offline?'אין חיבור לאינטרנט':'לא נשמר ('+(e.message||e)+')';if(!i&&JB&&JB.g===g)JB.err=m;else toast('השליחה נעצרה: '+m);res=false;break}
+   mineUp({id:ids[i],n:1,alb:1,name:nm,st:'new'});if(JB&&JB.g===g)jShow()}}
+ finally{SND.delete(g);CXG.delete(g);if(JB&&JB.g===g)jShow();else bn()}
+ clearTimeout(MT);MT=setTimeout(mineTick,3000);return res}
 // סבב 5: ביטול בידי השולח – בכל מצב שאינו סופי (up / new / taken), אחרי לחיצה שנייה. "ההדפסה בוטלה" נשאר עד "אישור".
 //   כשהמחשב כבר מדפיס (taken) – התחנה רואה את הביטול תוך 15 שניות ומוחקת את העבודה מתור ההדפסה של Windows
-ACT.edbQx=async el=>{const id=el&&el.dataset.v||(JB&&JB.id);if(!id)return;const m=mine().find(x=>x.id===id),j=JB&&JB.id===id?JB:m;if(!j||fin_(j.st))return;
- if(!arm('edbQx',id,()=>jShow()))return;
- const was={st:j.st,code:j.code||'',msg:j.msg||''},cx={st:'err',code:'canceled',msg:'ההדפסה בוטלה'};
- Object.assign(j,cx);if(m&&m!==j)Object.assign(m,cx);jShow();
- try{await jSet(id,'err','ההדפסה בוטלה','canceled')}
- catch(e){if(was.st!=='up'){Object.assign(j,was);toast('הביטול נכשל – ייתכן שההדפסה כבר הסתיימה. בודק שוב…');jShow();clearTimeout(MT);MT=setTimeout(mineTick,500);return}}
- mineUp(Object.assign({id,n:j.n||1,name:j.name||''},j.alb?{alb:1}:{},cx));if(!j.alb)stDel(id,j.n||1);jShow()};
+// 9.12.2026: הביטול – לכל הדפים בקבוצה שעוד לא הסתיימו; דפים שעוד לא עלו לא יישלחו (CXG)
+ACT.edbQx=async el=>{const g=el&&el.dataset.v||(JB&&JB.g);if(!g)return;const X=mine().filter(x=>gk(x)===g&&!fin_(x.st));if(!X.length&&!SND.has(g))return;
+ if(!arm('edbQx',g,()=>jShow()))return;
+ if(SND.has(g))CXG.add(g);let bad=0;
+ for(const x of X){const was={st:x.st,code:x.code||'',msg:x.msg||''};mineUp(Object.assign({id:x.id},CXM));jShow();
+  try{await jSet(x.id,'err','ההדפסה בוטלה','canceled')}catch(e){if(was.st!=='up'){mineUp(Object.assign({id:x.id},was));bad++;continue}}
+  if(!x.alb)stDel(x.id,x.n||1)}
+ if(bad){toast('הביטול נכשל – ייתכן שההדפסה כבר הסתיימה. בודק שוב…');clearTimeout(MT);MT=setTimeout(mineTick,500)}jShow()};
 
 /* ---------- התחנה במחשב: לולאה ברקע ---------- */
-const W={busy:0,lk:0,hp:null,hb:0,hbOn:null,err:'',pr:'',last:'',t:null,cq:[]}; // cq – העבודות מהענן שממתינות ('new'): [{id, at}] (28.11, תור)
+const W={busy:0,lk:0,hp:null,hb:0,hbOn:null,err:'',pr:'',last:'',t:null,cq:[],cxg:new Set()}; // cq – העבודות מהענן שממתינות ('new'): [{id, at}] (28.11, תור). cxg – קבוצות שבוטלו בתחנה (9.12.2026): דף שלהן שמגיע מהענן נתפס ומסומן 'בוטל' בלי הדפסה
 function dot(){let e=document.getElementById('edbStDot');const c=cfg();
  if(!c.on){if(e)e.remove();return}
  if(!e){e=document.createElement('div');e.id='edbStDot';e.setAttribute('aria-hidden','true');
@@ -230,22 +298,38 @@ async function beat(force){const c=cfg();if(!ok())return;const on=c.on,hp=W.hp==
 const OVK='lp-edb-ov',CURK='lp-edb-cur-job';
 const ovL=()=>{const L=lsJ(OVK,[]);return Array.isArray(L)?L.filter(x=>x&&x.k):[]};
 let OVH='';
-function ovUp(o){const L=ovL(),i=L.findIndex(x=>x.k===o.k);if(i<0)L.push(Object.assign({t:Date.now()},o));else L[i]=Object.assign(L[i],o);lsW(OVK,L.slice(-10));ov()}
+function ovUp(o){const L=ovL(),i=L.findIndex(x=>x.k===o.k);if(i<0)L.push(Object.assign({t:Date.now()},o));else L[i]=Object.assign(L[i],o);lsW(OVK,L.slice(-2*GMAX));ov()}
 // 28.11: הדפסה ממתינה בתור (הדפסה ישירה מהמחשב הזה) מוצגת רק כשאין הודעה אחרת; אחרת – שורה "ממתינות בתור: N"
 const isQ=x=>x.st==='new'&&x.code==='queue';
-function ov(){const L=ovL().sort((a,b)=>(isQ(a)-isQ(b))||(b.t||0)-(a.t||0)),j=L[0];
- if(!j||!cfg().on){box('edbOv','');return}
- const sig=j.k+'|'+j.st+'|'+j.code+'|'+(j.q||0);if(OVH===sig&&!fin_(j.st)&&!WAITC.includes(j.code)){box('edbOv','');return}
- const nq=L.filter(isQ).length+W.cq.length-(isQ(j)?1:0),v=Object.assign({},view(j)),more=L.filter(x=>!isQ(x)).length-(isQ(j)?0:1);
+// 9.12.2026: קבוצה בתחנה – הפריטים עם אותו g (בענן: מזהה הקבוצה מהמסמך; בהדפסה ישירה: g של ההדפסה). live – יש לה עוד דפים בתור / בהדפסה
+const jg=J=>({g:J.g||J.k,gn:J.gn||0,n:J.n||1});
+const liveS=g=>LQ.some(J=>(J.g||J.k)===g)||W.cq.some(c=>gOf(c.id).g===g)||!!(CURJ&&(CURJ.g||CURJ.k)===g);
+function ovG(){const M=new Map();
+ for(const x of ovL()){const g=x.g||x.k;let G=M.get(g);if(!G){G={g,L:[],N:0,t:0,nm:'',id:false};M.set(g,G)}G.L.push(x);G.N=Math.max(G.N,+x.gn||0);G.t=Math.max(G.t,+x.t||0);if(!G.nm&&x.nm)G.nm=x.nm;if(x.id)G.id=true}
+ const A=[...M.values()];A.forEach(G=>{G.L.sort((a,b)=>gOf(a.k).i-gOf(b.k).i||(+a.t||0)-(+b.t||0));G.q=G.L.every(isQ);G.s=gSum(G.L,G.N,liveS(G.g))});
+ return A.sort((a,b)=>(a.q-b.q)||(b.t-a.t))}
+// מוצגת הקבוצה החדשה ביותר (הממתינות בתור – בסוף); קבוצות אחרות שהסתיימו – שורה קצרה עם "אישור" לכל אחת
+function ov(){const A=ovG(),G=A[0];
+ if(!G||!cfg().on){box('edbOv','');return}
+ const j=G.L.find(x=>x.st==='taken')||G.L.find(x=>!fin_(x.st))||G.L[G.L.length-1];
+ const sig=G.g+'|'+(j.st==='taken'&&!WAITC.includes(j.code)?'run':j.st+':'+j.code)+'|'+(j.q||0);if(OVH===sig&&!G.s.fin&&!WAITC.includes(j.code)){box('edbOv','');return}
+ const wq=new Set([...LQ.map(J=>J.g||J.k),...W.cq.map(c=>gOf(c.id).g)]);wq.delete(G.g);
+ const nq=wq.size,v=Object.assign({},gView(G,false)),F=A.filter(x=>x!==G&&x.s.fin),more=A.filter(x=>x!==G&&!x.s.fin&&!x.q).length,ack=x=>`<button class="btn grow" data-a="edbAckS" data-v="${esc(x.g)}" style="min-height:52px;font-size:1.15rem">אישור</button>`;
  if(nq>0)v.m=(v.m?v.m+' · ':'')+'ממתינות בתור: '+nq+' הדפסות – יודפסו אחת אחרי השנייה';
- box('edbOv',boxHtml(v,(j.id?'נשלח מטלפון':'מהמחשב הזה')+(j.nm?' · '+j.nm:''),(fin_(j.st)?`<button class="btn grow" data-a="edbAckS" data-v="${esc(j.k)}" style="min-height:52px;font-size:1.15rem">אישור</button>`:(WAITC.includes(j.code)?'':`<button class="btn g grow" data-a="edbOvH" data-v="${esc(sig)}">הסתרה</button>`)+cxBtn('edbCxS',j.k))+(more>0?`<span class="note" style="align-self:center">ועוד ${more}</span>`:'')),'top:12px;width:min(600px,94vw);border:4px solid '+LVC[v.lv]+';')}
-ACT.edbAckS=async el=>{const k=el&&el.dataset.v,j=ovL().find(x=>x.k===k);lsW(OVK,ovL().filter(x=>x.k!==k));ov();if(j&&j.id){try{await jAck(j.id,'ackS')}catch(e){}}};
+ box('edbOv',boxHtml(v,esc(G.id?'נשלח מטלפון':'מהמחשב הזה')+(G.nm?' · '+fnH(G.nm):''),(G.s.fin?ack(G):(WAITC.includes(j.code)?'':`<button class="btn g grow" data-a="edbOvH" data-v="${esc(sig)}">הסתרה</button>`)+cxBtn('edbCxS',G.g))+(more>0?`<span class="note" style="align-self:center">ועוד ${more}</span>`:''),
+  F.slice(0,3).map(x=>finLine(x,gView(x,false),ack(x))).join('')+(F.length>3?`<div class="note" style="margin-top:6px">ועוד ${F.length-3} ממתינות לאישור</div>`:'')),'top:12px;width:min(600px,94vw);border:4px solid '+LVC[v.lv]+';')}
+ACT.edbAckS=async el=>{const g=el&&el.dataset.v,X=ovL().filter(x=>(x.g||x.k)===g);lsW(OVK,ovL().filter(x=>(x.g||x.k)!==g));ov();for(const j of X)if(j.id){try{await jAck(j.id,'ackS')}catch(e){}}};
 ACT.edbOvH=el=>{OVH=el&&el.dataset.v||'';ov()};
 // סבב 5: "ביטול הדפסה" בתחנה (אחרי לחיצה שנייה) – העבודה שבמעקב (CURJ), או פריט שנשאר בחלון בלי מעקב
-ACT.edbCxS=async el=>{const k=el&&el.dataset.v,it=ovL().find(x=>x.k===k);if(!it||fin_(it.st))return;
- if(!arm('edbCxS',k,()=>{OVH='';ov()}))return;
- const qi=LQ.findIndex(x=>x.k===k);if(qi>=0){const J=LQ.splice(qi,1)[0];J.pages=null;ovUp({k,st:'err',code:'canceled',msg:'ההדפסה בוטלה במחשב (לפני שהודפסה)',q:0});qRefresh();return} // 28.11: ממתינה בתור – יוצאת מהתור
- await cxJob(CURJ&&CURJ.k===k?CURJ:{k,id:it.id||'',n:1,hid:''},'ההדפסה בוטלה במחשב',true)};
+// 9.12.2026: הביטול – לכל הקבוצה: הדפסות ישירות שממתינות יוצאות מהתור, ההדפסה הנוכחית מבוטלת, ודפים מהענן שעוד יגיעו – נתפסים ומסומנים "בוטל" (W.cxg)
+ACT.edbCxS=async el=>{const g=el&&el.dataset.v,its=ovL().filter(x=>(x.g||x.k)===g&&!fin_(x.st));if(!its.length&&!liveS(g))return;
+ if(!arm('edbCxS',g,()=>{OVH='';ov()}))return;
+ W.cxg.add(g);
+ for(let i=LQ.length-1;i>=0;i--){const J=LQ[i];if((J.g||J.k)!==g)continue;LQ.splice(i,1);J.pages=null;J.end=1; // 28.11: ממתינה בתור – יוצאת מהתור
+  if(J.wait){const w=J.wait;J.wait=null;w.rej(new Error('ההדפסה בוטלה'))}else ovUp(Object.assign({k:J.k,st:'err',code:'canceled',msg:'ההדפסה בוטלה במחשב (לפני שהודפסה)',q:0},jg(J)))}
+ qRefresh();
+ for(const it of its){if(LQ.some(J=>J.k===it.k)||fin_((ovL().find(x=>x.k===it.k)||{}).st))continue;
+  await cxJob(CURJ&&CURJ.k===it.k?CURJ:{k:it.k,id:it.id||'',n:1,hid:''},'ההדפסה בוטלה במחשב',true)}};
 
 /* ---------- מעקב אחרי עבודה אצל העוזר (GET /job/<id>), עד done / err ----------
    J: {k, id (מסמך בענן או ריק), n, hid, nm, alb, end}. דיווח לענן רק כשהמצב משתנה. העוזר לא עונה ~2 דקות / לא מכיר את העבודה – err (lost).
@@ -282,7 +366,8 @@ async function one(c,d){const j=dec(d.document),id=j.id,alb=typeof j.alb==='stri
  if(!(+j.at>Date.now()-DAY)){try{await jSet(id,'err','פג תוקף – לא הודפס תוך 24 שעות')}catch(e){}return}
  // תפיסה אטומית: רק אם המסמך לא השתנה מאז הקריאה (ובחוקים: רק מ-'new')
  try{await fsx('/edbq/'+id+'?'+mask(['st','tk','msg'])+'&currentDocument.updateTime='+encodeURIComponent(d.document.updateTime),{method:'PATCH',body:JSON.stringify({fields:fld({st:'taken',tk:SY.uid,msg:'המחשב מדפיס'})})})}catch(e){return}
- const J={k:id,id,n,hid:'',nm:'',alb:!!alb};CURJ=J;W.busy=1;dot();lsW(CURK,J);ovUp({k:id,id,st:'taken',code:'spool',msg:PS.spool.t});let res;
+ const G=gOf(id),J={k:id,id,n,hid:'',nm:'',alb:!!alb,g:G.g,gn:G.N>1?G.N:0};CURJ=J;W.busy=1;dot();lsW(CURK,J);ovUp(Object.assign({k:id,id,st:'taken',code:'spool',msg:PS.spool.t},jg(J)));let res;
+ if(W.cxg.has(J.g))return fin(J,'err','canceled','ההדפסה בוטלה במחשב'); // 9.12.2026: הקבוצה בוטלה בתחנה – הדף לא מודפס
  try{const t=await tok(),pages=[];
   // סבב 5: עבודה מהאלבום – הדף מ-edb_album (לא נמחק אחרי ההדפסה)
   // 28.11.2026: שגיאת רשת בהורדה (בשטח: "Failed to fetch") – הודעה ברורה שמבדילה בין הענן לבין עוזר ההדפסה
@@ -304,18 +389,20 @@ async function one(c,d){const j=dec(d.document),id=j.id,alb=typeof j.alb==='stri
 //   אין לפניה כלום: מחכים עד שהעמודים נמסרו לעוזר (כמו קודם – תקלה בעוזר זורקת שגיאה, בלי הודעה בחלון) ומחזירים {ok, job, pr}.
 //   יש לפניה עבודה: מחזירים מיד {ok, queued: N}; המצב ("ממתין בתור (מספר N)" ← מדפיס ← הודפס) – בחלון ההודעות של התחנה
 const LQ=[];let LSEQ=0;
-async function local(pages,name){if(!pages||!pages.length)throw new Error('אין עמודים');
- const J={k:'L'+rid().slice(0,12),id:'',n:pages.length,hid:'',nm:String(name||'edible').slice(0,40),pages,at:Date.now(),seq:++LSEQ};
+// 9.12.2026: o = {g (קבוצה), gn (סך הדפים בקבוצה)} – עותקים / כמה קבצים = הדפסה אחת בחלון. יותר מ-10 דפים (המגבלה של עוזר ההדפסה לבקשה) – כמה עבודות באותה קבוצה
+async function local(pages,name,o){if(!pages||!pages.length)throw new Error('אין עמודים');
+ if(pages.length>10){const g=o&&o.g||'L'+rid().slice(0,12),gn=o&&+o.gn||pages.length;let r0=null;for(let i=0;i<pages.length;i+=10){const r=await local(pages.slice(i,i+10),name,{g,gn});if(!i)r0=r}return r0}
+ const J={k:'L'+rid().slice(0,12),id:'',n:pages.length,hid:'',nm:String(name||'edible').slice(0,40),pages,at:Date.now(),seq:++LSEQ,g:o&&o.g||'',gn:o&&+o.gn||0};
  const q=qNum([...LQ,...W.cq,J],!!W.busy,J);LQ.push(J);
  if(!q){const p=new Promise((res,rej)=>{J.wait={res,rej}});kick(0);return p}
- J.q=q;ovUp({k:J.k,st:'new',code:'queue',msg:'',nm:J.nm==='edible'?'':J.nm,q});dot();kick(0);return{ok:true,queued:q}}
+ J.q=q;ovUp(Object.assign({k:J.k,st:'new',code:'queue',msg:'',nm:J.nm==='edible'?'':J.nm,q},jg(J)));dot();kick(0);return{ok:true,queued:q}}
 // המקומות בתור של ההדפסות הישירות (אחרי כל שינוי בתור)
 function qRefresh(){const all=[...LQ,...W.cq];for(const J of LQ){if(J.wait)continue;const q=qPos(all,J);if(J.q!==q){J.q=q;ovUp({k:J.k,st:'new',code:'queue',q})}}ov()}
 // כישלון של הדפסה ישירה לפני שנמסרה לעוזר: מי שמחכה (wait) – שגיאה למסך ששלח; אחרת – הודעה בחלון עד "אישור"
 function lFail(J,msg){J.pages=null;if(CURJ===J)CURJ=null;W.busy=0;dot();if(J.wait){const w=J.wait;J.wait=null;lsW(OVK,ovL().filter(x=>x.k!==J.k));ov();w.rej(new Error(msg));return}
- ovUp({k:J.k,st:'err',code:'print-failed',msg:String(msg).slice(0,200),q:0})}
+ ovUp(Object.assign({k:J.k,st:'err',code:'print-failed',msg:String(msg).slice(0,200),q:0},jg(J)))}
 async function runLocal(c,J){try{return await runLocal0(c,J)}catch(e){if(!J.hid)return lFail(J,e&&e.message||String(e));W.busy=0;CURJ=null;dot()}}
-async function runLocal0(c,J){CURJ=J;W.busy=1;dot();ovUp({k:J.k,st:'taken',code:'spool',msg:PS.spool.t,nm:J.nm==='edible'?'':J.nm,q:0,t:Date.now()});let r; // t – עכשיו: ההודעה שלה היא החדשה ביותר
+async function runLocal0(c,J){CURJ=J;W.busy=1;dot();ovUp(Object.assign({k:J.k,st:'taken',code:'spool',msg:PS.spool.t,nm:J.nm==='edible'?'':J.nm,q:0,t:Date.now()},jg(J)));let r; // t – עכשיו: ההודעה שלה היא החדשה ביותר
  try{r=await hPrint(c,J.pages,J.nm)}catch(e){r={ok:false,msg:e&&e.message||String(e)}}
  J.pages=null;
  if(J.end){if(r.ok)hCancel(c,r.job);if(J.wait){const w=J.wait;J.wait=null;w.rej(new Error('ההדפסה בוטלה'))}return} // בוטל בזמן השליחה לעוזר
@@ -342,12 +429,12 @@ async function tick(){let wait=15000,lk=0;
   W.lk=lk=1;
   if(navigator.onLine===false&&!LQ.length){W.err='אין חיבור לאינטרנט';wait=30000;return}
   const h=await hStatus(c);W.hp=h.ok;W.pr=h.ok?String(h.j.chosen||''):W.pr;W.err=h.ok?(h.j.chosen?'':'מדפסת "'+c.name+'" לא נמצאה במחשב'):'עוזר ההדפסה לא עונה';dot();beat();
-  if(!h.ok||!h.j.chosen){const m=h.ok?'המדפסת "'+c.name+'" לא נמצאה במחשב':'עוזר ההדפסה במחשב לא עונה (בדקו שהחלון של edb-helper פתוח)';for(const J of LQ){const w=J.wait;J.wait=null;J.q=qPos([...LQ,...W.cq],J);ovUp({k:J.k,st:'new',code:'nopr',msg:m,nm:J.nm==='edible'?'':J.nm,q:J.q});if(w)w.res({ok:true,queued:J.q})}wait=30000;return} // 7.12.2026: ממתינה למדפסת (לא נכשלת)
+  if(!h.ok||!h.j.chosen){const m=h.ok?'המדפסת "'+c.name+'" לא נמצאה במחשב':'עוזר ההדפסה במחשב לא עונה (בדקו שהחלון של edb-helper פתוח)';for(const J of LQ){const w=J.wait;J.wait=null;J.q=qPos([...LQ,...W.cq],J);ovUp(Object.assign({k:J.k,st:'new',code:'nopr',msg:m,nm:J.nm==='edible'?'':J.nm,q:J.q},jg(J)));if(w)w.res({ok:true,queued:J.q})}wait=30000;return} // 7.12.2026: ממתינה למדפסת (לא נכשלת)
   if(!RES){await resume(c);wait=1000;return}
   const L=navigator.onLine===false?null:await qPoll();if(!L)W.cq=[];
   const nx=qNext(LQ,W.cq);if(!nx)return;
   // הדפסה ישירה שחיכתה למסירה לעוזר, אבל התברר שיש לפניה עבודה מהענן – עוברת להמתנה בתור (המסך ששלח משתחרר)
-  for(const J of LQ)if(J.wait&&J!==nx.x){const w=J.wait;J.wait=null;J.q=qPos([...LQ,...W.cq],J);ovUp({k:J.k,st:'new',code:'queue',msg:'',nm:J.nm==='edible'?'':J.nm,q:J.q});w.res({ok:true,queued:J.q})}
+  for(const J of LQ)if(J.wait&&J!==nx.x){const w=J.wait;J.wait=null;J.q=qPos([...LQ,...W.cq],J);ovUp(Object.assign({k:J.k,st:'new',code:'queue',msg:'',nm:J.nm==='edible'?'':J.nm,q:J.q},jg(J)));w.res({ok:true,queued:J.q})}
   wait=1000; // יש עבודה – הבאה בתור מיד אחריה
   if(nx.src==='L'){LQ.splice(LQ.indexOf(nx.x),1);qRefresh();await runLocal(c,nx.x)}
   else{const d=L.find(x=>idOf(x.document)===nx.x.id);W.cq=W.cq.filter(x=>x.id!==nx.x.id);qRefresh();await one(c,d)}}
@@ -356,5 +443,5 @@ async function tick(){let wait=15000,lk=0;
 setTimeout(tick,8000);
 function setCfg(o){const was=cfg().on;cfgSet(Object.assign({},o,{port:DEF.port}));dot();ov();if(o.on!==was||o.on){W.hbOn=null;beat(true)}clearTimeout(W.t);W.t=setTimeout(tick,1000)}
 
-root.EdbSt={box,cfg,setCfg,ok,stn,stnOn,stnTxt,send,sendAlb,local,LQ,EdbQ,hStatus,hPrint,hJob,hCancel,HE,PS,view,mtxt,toMsg,W,DEF};
+root.EdbSt={box,cfg,setCfg,ok,stn,stnOn,stnTxt,send,sendAlb,local,LQ,EdbQ,GMAX,mineG,ovG,gView,RP,hStatus,hPrint,hJob,hCancel,HE,PS,view,mtxt,toMsg,W,DEF};
 })(typeof window!=='undefined'?window:globalThis);
