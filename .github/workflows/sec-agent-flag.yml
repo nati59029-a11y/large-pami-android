@@ -1,0 +1,54 @@
+name: Gitti – agent flag (manual)
+# 9.12.2026 (בעל הפרויקט ביקש ואישר): הדלקה / כיבוי של "גיטי כסוכנת" (השדה agent ב-sec_cfg/main) – אין לזה מסך.
+# ידני בלבד ורק מ-main. משנה רק את השדה agent (merge), ורק במסמכי sec_cfg/main שכבר קיימים (בשורש ובכל b/{bizId}). לא יוצר מסמכים.
+# מדפיס לפני ואחרי, בלי שמות ובלי מזהים מלאים.
+on:
+  workflow_dispatch:
+    inputs:
+      on:
+        description: "להדליק (true) או לכבות (false)"
+        required: true
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  flag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Set agent flag
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          ON: ${{ inputs.on }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/fl" && cd "$RUNNER_TEMP/fl"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > sa.json
+          trap 'rm -f "$RUNNER_TEMP/fl/sa.json"' EXIT
+          npm init -y >/dev/null && npm i --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
+          cat > fl.js <<'JS'
+          const admin = require('firebase-admin');
+          admin.initializeApp({ credential: admin.credential.cert(require('./sa.json')) });
+          const db = admin.firestore();
+          const on = process.env.ON === 'true';
+          (async () => {
+            const bs = await db.collection('b').select().get();
+            const paths = ['sec_cfg/main'].concat(bs.docs.map((b) => 'b/' + b.id + '/sec_cfg/main'));
+            let n = 0;
+            for (const p of paths) {
+              const ref = db.doc(p), s = await ref.get();
+              const label = p.replace(/^b\/(.{4})[^/]*/, 'b/$1…');
+              if (!s.exists) { console.log(label + ': אין מסמך – דילוג'); continue; }
+              const before = s.get('agent') === true;
+              await ref.set({ agent: on, upd: Date.now() }, { merge: true });
+              const after = (await ref.get()).get('agent') === true;
+              console.log(label + ': לפני ' + (before ? 'דלוק' : 'כבוי') + ' → אחרי ' + (after ? 'דלוק' : 'כבוי'));
+              n++;
+            }
+            console.log('עודכנו ' + n + ' מסמכים');
+          })().catch((e) => { console.error('ERROR', e && e.code, String(e && e.message || e).slice(0, 200)); process.exit(1); });
+          JS
+          node fl.js
