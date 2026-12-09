@@ -222,7 +222,7 @@ async function thrFiles(db, mref, d, x, c, p, txt, same, o, now) {
   const files = await attLoad(c, x.gid, all.slice(0, EM.ATT_MAX)), sent = files.filter((f) => f.toAi);
   if (!files.length) return 'nofile';
   let res = null;
-  try { if (sent.length) res = await classify(db, d.subj || '', txt, sent, Object.assign({}, o, { raw: true })); } catch (e) { logger.warn('edb-mail: thread files check failed', { reason: why(e) }); }
+  try { if (sent.length) res = await classify(db, d.subj || '', txt, sent, Object.assign({}, o, { raw: true, hx: hxP(d) })); } catch (e) { logger.warn('edb-mail: thread files check failed', { reason: why(e) }); }
   if (!res || !res.fit) { await todo(db, mref, 'thrf', now, { txt: files.length + ' קבצים: ' + files.map((f) => f.name).slice(0, 3).join(', ') }); return 'thrf'; }
   const pay = EM.parsePay(res.text, sent.length), boxes = EM.parseBoxes(res.text, sent.length), out = [];
   const P = sent.filter((f, i) => pay[i]), E = sent.filter((f, i) => !pay[i] && res.fit[i] === true).map((f) => Object.assign(f, { box: boxes[sent.indexOf(f)] }));
@@ -266,7 +266,9 @@ async function classify(db, subj, txt, files, o) {
   if (mt.saving) { await C.settle(db, '_edbm', mt, -mt.reserved, false).catch(() => {}); throw Object.assign(new Error('saving'), { code: 'saving' }); }
   let r;
   try {
-    r = await (o.ai || AI.multi)({ system: EM.SYS, parts: [{ text: EM.userText(subj, txt, files.length) }].concat(files.map((f) => ({ mime: f.ai ? 'image/jpeg' : f.mime, b64: (f.ai || f.buf).toString('base64') }))), json: true, timeoutMs: 60000 });
+    // 9.12.2026: קבצים בשרשור – עם היסטוריית השיחה (o.hx). בלעדיה – ההנחיה והפרומפט כמו קודם
+    const hx = Array.isArray(o && o.hx) ? o.hx : [], hs = EM.hxText(hx);
+    r = await (o.ai || AI.multi)({ system: hs ? EM.SYS + ' ' + EM.HX_SYS.trim() : EM.SYS, parts: [{ text: hs + EM.userText(subj, txt, files.length) }].concat(files.map((f) => ({ mime: f.ai ? 'image/jpeg' : f.mime, b64: (f.ai || f.buf).toString('base64') }))), json: true, timeoutMs: 60000 });
   } catch (e) { await C.settle(db, '_edbm', mt, -mt.reserved, false).catch(() => {}); throw e; }
   await C.settle(db, '_edbm', mt, AI.costMc('fast', (r && r.usage) || {}) - mt.reserved, false).catch(() => {});
   const fit = EM.parseAi(r && r.text, files.length);
@@ -324,7 +326,8 @@ async function workIn(id, o) {
     if (!files.length) return fin('nofile');
     const sent = files.filter((f) => f.toAi), nc = files.length - sent.length; // nc – קבצים שלא נכנסו לבדיקה (תקרת AI_MAX)
     let res = null, err = '';
-    try { if (sent.length) res = await classify(db, subj, txt, sent, Object.assign({}, o, { raw: true })); } catch (e) { err = why(e); logger.warn('edb-mail: classify failed', { reason: err }); }
+    const hx = thrD && sent.length ? await thrHx(db, c, { thr: x.thr, box: x.box, from: G.addrOf(x.from) || '', hx: thrD.get('hx') }, x) : null; // 9.12.2026: קבצים בשרשור – עם השיחה
+    try { if (sent.length) res = await classify(db, subj, txt, sent, Object.assign({}, o, { raw: true }, hx ? { hx } : {})); } catch (e) { err = why(e); logger.warn('edb-mail: classify failed', { reason: err }); }
     const fit0 = res && res.fit;
     // הבדיקה נכשלה (תקלה, מגבלת קצב, מצב חיסכון, תשובה לא קריאה): כשהשולח ביקש במפורש דף אכיל – הקבצים מגיעים עם הערה "לא נבדק"; אחרת – לא
     const unchecked = !fit0;
@@ -358,6 +361,8 @@ async function workIn(id, o) {
     }
     const doc = { from: G.addrOf(x.from) || '', subj, txt, at: now, files: out, st: 'new', ua: x.auth !== true, ai: unchecked ? 'no' : 'ok', gone: false,
       thr: typeof x.thr === 'string' ? x.thr.slice(0, 64) : '', gm: typeof x.mid === 'string' ? x.mid.slice(0, 300) : '', box: x.box }; // 30.11 סבב 2: לתשובה בשרשור
+    const h0 = EM.hxItem('c', (subj ? 'נושא: ' + subj + '\n' : '') + txt + '\n[' + files.length + ' קבצים מצורפים]', now); // 9.12.2026: היסטוריית השיחה – המייל המקורי
+    if (h0) doc.hx = [h0];
     if (typeof x.name === 'string' && x.name.trim()) doc.nm = x.name.trim().slice(0, 100); // שלב ד' חלק ב': שם השולח – רק לסינון הידע (שם הלקוחה לא נשמר בידע)
     // ההוראות מהמלל (טיוטה מוכנה במסך ההדפסה). אינדקס הקובץ במודל → אינדקס הקובץ השמור. לא קריא / נכשל – none
     const plan = res ? EM.parsePlan(res.text, sent.map((f) => keep.indexOf(f))) : null;
@@ -558,6 +563,28 @@ async function specAlb(db, bucket, spec, src, nm, by, now) {
   } catch (e) { await albDel(db, bucket, alb); throw e; }
   return { alb, jpg, spec };
 }
+// 9.12.2026: היסטוריית השיחה. hx השמור בפריט – גיבוי (קליטה, תשובות הלקוח, כל מייל שנשלח). נכתב בטרנזקציה עם חיתוך ל-HX_N; תקלה – לא מפילה כלום
+async function hxAdd(db, mref, w, t, now) {
+  const it = EM.hxItem(w, t, now);
+  if (!it || !mref) return;
+  await db.runTransaction(async (tx) => { const s = await tx.get(mref); if (s.exists) tx.update(mref, { hx: EM.hxPush(s.get('hx'), it) }); }).catch((e) => logger.warn('edb-mail: hx save failed', { reason: why(e) }));
+}
+// לפרומפט: כל השרשור מ-Gmail (קריאה אחת, בלי קבצים – threadText), כולל תשובות שהעסק כתב ישירות מ-Gmail. נכשל / ריק – hx השמור (פריט ישן בלי hx – בלי היסטוריה, כמו קודם)
+async function thrHx(db, c, d, x) {
+  const keep = EM.hxOf(d && d.hx);
+  try {
+    const thr = (d && d.thr) || (x && x.thr) || '', box = (d && d.box) || (x && x.box) || '';
+    if (!thr || typeof box !== 'string' || !box) return keep;
+    const gc = c || (await SG().access(db, (T.scope() || {}).bizId, 'mail', box)).c;
+    if (!gc || typeof gc.threadText !== 'function') return keep;
+    const bx = SG().mailCfgOf(await db.doc('sec_cfg/mail').get()).boxes[box] || {};
+    const t = await gc.threadText(thr);
+    const ps = (Array.isArray(t && t.messages) ? t.messages : []).slice(-50).map((m) => { const p = G.parseMsg(m); if (p) p.text = G.ents(p.text || ''); return p; });
+    const L = EM.hxFrom(ps, { cust: (d && d.from) || '', biz: G.addrOf(bx.addr || ''), skip: (x && x.gid) || '' });
+    return L.length ? L : keep;
+  } catch (e) { logger.warn('edb-mail: thread history failed', { reason: why(e) }); return keep; }
+}
+const hxP = (d) => (d && Array.isArray(d.hxp) ? d.hxp : EM.hxOf(d && d.hx)); // מה שנכנס לפרומפט
 const pvName = (m) => ('ממתין לאישור – ' + (m.subj || m.from || 'דף אכיל')).slice(0, 60);
 // תשובה ללקוחה באותו שרשור, לכתובת השולח המקורית בלבד (לא Reply-To, לא מתוך המלל). אוטומטית – גם "עצור הכל". מכסת היוצאים היומית
 // שלב ד': ref – הפריט (edbm); בשליחה אוטומטית כשגיטי פעילה – השער gGate (נציג אנושי, תקרת הודעות לשרשור וליום). go – { hu: true } – מותר גם אחרי בקשת נציג
@@ -575,9 +602,11 @@ async function thrSend(db, m, text, att, auto, now, ref, go) {
   let mid = '<edbm.' + rid() + '@' + dom + '>';
   try {
     const c = (await SGc.access(db, (T.scope() || {}).bizId, 'mail', m.box)).c;
-    const res = await c.send(G.mime({ to, subj: G.reSubj(m.subj || ''), text, inReplyTo: m.gm || '', auto: !!auto, att: att || undefined, msgId: mid }), m.thr);
+    // 9.12.2026: מימין לשמאל – חלק HTML (dir=rtl) + RLM בתחילת הטקסט הפשוט
+    const res = await c.send(G.mime({ to, subj: G.reSubj(m.subj || ''), text: EM.RLM + text, html: EM.mailHtml(text), inReplyTo: m.gm || '', auto: !!auto, att: att || undefined, msgId: mid }), m.thr);
     const gmid = String((res && res.id) || '').slice(0, 64);
     try { const q = gmid ? G.parseMsg(await c.meta(gmid)) : null; if (q && /^<[^<>\s]{3,300}>$/.test(q.mid)) mid = q.mid; } catch (e) { /* נשאר המזהה שלנו */ }
+    await hxAdd(db, ref, 'b', text, now);
     return { sent: true, gmid, mid };
   } catch (e) { logger.warn('edb-mail: thread send failed', { reason: why(e) }); return { no: 'gmail' }; }
 }
@@ -748,7 +777,7 @@ async function newSend(db, to, subj, text, att, now) {
   let mid = '<edbm.' + rid() + '@' + dom + '>';
   try {
     const c = (await SGc.access(db, (T.scope() || {}).bizId, 'mail', box)).c;
-    const res = await c.send(G.mime({ to, subj, text, att, msgId: mid }));
+    const res = await c.send(G.mime({ to, subj, text: EM.RLM + text, html: EM.mailHtml(text), att, msgId: mid })); // 9.12.2026: מימין לשמאל
     const gmid = String((res && res.id) || '').slice(0, 64), thr = typeof (res && res.threadId) === 'string' ? res.threadId.slice(0, 64) : '';
     try { const q = gmid ? G.parseMsg(await c.meta(gmid)) : null; if (q && /^<[^<>\s]{3,300}>$/.test(q.mid)) mid = q.mid; } catch (e) { /* נשאר המזהה שלנו */ }
     return { sent: true, gmid, mid, thr, box };
@@ -1013,7 +1042,7 @@ async function knAns(db, mref, d, own, cfg, o, now) {
   if (!C.length) return '';
   if (!(await xCap(db, now))) { await db.collection('sec_log').doc().set(elog('edbmKnNo', { tgt: mref.id, note: 'cap' })); return ''; }
   let r = null;
-  try { r = await ((o && o.ai) || AI.multi)({ system: EK.SYS, parts: [{ text: EK.user(own, C) }], json: true, timeoutMs: 30000 }); } catch (e) { logger.warn('edb-mail: kn ai failed', { reason: why(e) }); return ''; }
+  try { r = await ((o && o.ai) || AI.multi)({ system: EK.SYS, parts: [{ text: EM.hxText(hxP(d)) + EK.user(own, C) }], json: true, timeoutMs: 30000 }); } catch (e) { logger.warn('edb-mail: kn ai failed', { reason: why(e) }); return ''; }
   await xAdd(db, now, AI.costMc('fast', (r && r.usage) || {})).catch(() => {});
   const c = EK.pickId(r && r.text, C);
   if (!c) { await db.collection('sec_log').doc().set(elog('edbmKnNo', { tgt: mref.id, note: 'ai' })); return ''; }
@@ -1097,7 +1126,7 @@ async function askAi(db, d, txt, o, sys) {
   const mt = await C.meter(db, '_edbm', 'fast', true, RATE);
   if (mt.saving) { await C.settle(db, '_edbm', mt, -mt.reserved, false).catch(() => {}); throw Object.assign(new Error('saving'), { code: 'saving' }); }
   let r;
-  try { r = await ((o && o.ai) || AI.multi)({ system: sys || EM.ASK_SYS, parts: [{ text: EM.askUser(d.plan, (d.ask || {}).text, txt) }], json: true, timeoutMs: 60000 }); } catch (e) { await C.settle(db, '_edbm', mt, -mt.reserved, false).catch(() => {}); throw e; }
+  try { r = await ((o && o.ai) || AI.multi)({ system: sys || EM.ASK_SYS, parts: [{ text: EM.hxText(hxP(d)) + EM.askUser(d.plan, (d.ask || {}).text, txt) }], json: true, timeoutMs: 60000 }); } catch (e) { await C.settle(db, '_edbm', mt, -mt.reserved, false).catch(() => {}); throw e; }
   await C.settle(db, '_edbm', mt, AI.costMc('fast', (r && r.usage) || {}) - mt.reserved, false).catch(() => {});
   return EM.parseAsk(r && r.text, (d.files || []).length);
 }
@@ -1249,7 +1278,7 @@ async function fixGo(db, mref, d, x, t, o) {
   try {
     let th = null;
     try { const a0 = (Array.isArray(cur.alb) ? cur.alb : []).find((a) => ALB_RE.test(String(a))); if (a0) th = (await bucket.file(albPath(a0, 'thumb.jpg')).download())[0]; } catch (e) { th = null; }
-    r = await (o.ai || AI.multi)({ system: FX.FIX_SYS, parts: [{ text: FX.fixUser(spec, t.full, atts.map((a) => ({ name: a.fn, type: a.mime }))) }].concat(th ? [{ mime: 'image/jpeg', b64: th.toString('base64') }] : []), json: true, timeoutMs: 60000 });
+    r = await (o.ai || AI.multi)({ system: FX.FIX_SYS, parts: [{ text: EM.hxText(hxP(d)) + FX.fixUser(spec, t.full, atts.map((a) => ({ name: a.fn, type: a.mime }))) }].concat(th ? [{ mime: 'image/jpeg', b64: th.toString('base64') }] : []), json: true, timeoutMs: 60000 });
     cost = AI.costMc('fast', (r && r.usage) || {});
   } catch (e) { logger.warn('edb-mail: fix ai failed', { reason: why(e) }); return humOut(db, mref, m, cur, 'ai', t, now); }
   await xAdd(db, now, cost).catch(() => {});
@@ -1334,6 +1363,12 @@ async function replyIn(id, o) {
     const d = ms.data(), full = EM.cleanText(text, x.subj), txt = full.slice(0, 300), long = full.length > EM.REPLY_MAX || flg.includes('cut') || (big && !(p && p.text));
     const bot = x.st === 'sus' || BOT_HW.includes(x.hw);
     const same = !!x.from && G.addrOf(x.from) === d.from && x.auth === true && d.ua !== true && x.thr === d.thr && d.st === 'new';
+    // 9.12.2026: היסטוריית השיחה לכל קריאה למודל בתשובה הזו – כל השרשור מ-Gmail, קריאה אחת (נכשל – hx השמור); והתשובה נרשמת ב-hx (גיבוי)
+    if (!bot) {
+      d.hxp = await thrHx(db, c, d, x);
+      const na = p ? (p.att || []).length + (p.xatt || []).length : 0;
+      await hxAdd(db, mref, 'c', (full + (na ? '\n[' + na + ' קבצים מצורפים]' : '')).trim(), now);
+    }
     let fr = '';
     if (p && c && !bot && d.st === 'new' && ((p.att || []).length || (p.xatt || []).length)) { try { fr = await thrFiles(db, mref, d, x, c, p, full, same, o, now); } catch (e) { logger.warn('edb-mail: thread files failed', { reason: why(e) }); fr = 'err'; } }
     let r = 'none';
@@ -1483,7 +1518,7 @@ async function todoOp(op, input, who, db, mref, s, now, tst) {
     const kq = input.kn == null ? null : await knPre(db, input.kn, s.data()); // שלב ד' חלק ב': "לשמור לפעם הבאה" – בדיקה לפני השליחה (נדחה – לא נשלח כלום)
     const fq = await userTake(db, who.uid, now, false);
     if (fq) throw rateErr(fq);
-    const r = await thrSend(db, s.data(), text, null, false, now);
+    const r = await thrSend(db, s.data(), text, null, false, now, mref); // mref – רק לרישום בהיסטוריה (auto=false – בלי השער)
     if (!r.sent) throw new HttpsError('unavailable', PV_ERR[r.no] || 'השליחה נכשלה', { reason: r.no });
     await mref.update({ rp: { by: who.uid, at: now, txt: text.slice(0, 300) }, td: FieldValue.delete() });
     await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'emp', 'edbmRep', { tgt: mref.id }), { ch: 'mail' }));
@@ -1560,7 +1595,7 @@ async function knSendOp(input, who, db, mref, s, now) {
   const fq = await userTake(db, who.uid, now, false);
   if (fq) throw rateErr(fq);
   const text = EK.ansText(qa.a, await gCfg(db));
-  const r = await thrSend(db, s.data(), text, null, false, now);
+  const r = await thrSend(db, s.data(), text, null, false, now, mref); // mref – רק לרישום בהיסטוריה (auto=false – בלי השער)
   if (!r.sent) throw new HttpsError('unavailable', PV_ERR[r.no] || 'השליחה נכשלה', { reason: r.no });
   await mref.update({ rp: { by: who.uid, at: now, txt: text.slice(0, 300) }, kq: { id, at: now, by: who.uid }, td: FieldValue.delete() });
   await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'emp', 'edbmKnSend', { tgt: mref.id, note: id }), { ch: 'mail' }));
@@ -1673,12 +1708,12 @@ async function mailOp(input, who) {
   const fail = async (r) => { await mref.delete().catch(() => {}); await albDel(db, bucket, alb); await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'emp', 'edbmPvNo', { tgt: mid, note: r }), { ch: 'mail' })); return new HttpsError(r === 'bad-alb' ? 'failed-precondition' : 'unavailable', PV_ERR[r] || 'השליחה נכשלה', { reason: r }); };
   let pg;
   try { pg = await albJpg(bucket, alb)(); } catch (e) { throw await fail(e && e.code === 'bad-alb' ? 'bad-alb' : 'render'); }
-  const cfm = await gCfg(db), r = await newSend(db, to, subj, EM.pvText(pg.jpg.length, EM.sigOf(cfm), cfm), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), now);
+  const cfm = await gCfg(db), t0 = EM.pvText(pg.jpg.length, EM.sigOf(cfm), cfm), r = await newSend(db, to, subj, t0, pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), now);
   if (!r.sent) throw await fail(r.no);
   // שלב ג': המפרט מהאפליקציה (אם נשלח) – גרסה 1
   const kp = {}, spec = jobOk(input.job) ? await jobIn(db, bucket, mid, input.job, who.uid, now, kp).catch(() => null) : null;
   const rv = spec ? await revAdd(mref, {}, { spec, by: who.uid, at: now, src: 'send', n: 1 }).catch(() => 0) : 0;
-  await mref.update({ thr: r.thr, gm: r.mid, box: r.box, pv: Object.assign(kp, { st: 'sent', n: 1, alb: alb.slice(), old: [], by: who.uid, at: now, sentAt: now, mid: r.mid, mids: [r.mid], h, cur: h }, rv ? { rv, rn: rv } : {}) });
+  await mref.update({ thr: r.thr, gm: r.mid, box: r.box, hx: [EM.hxItem('b', t0, now)], pv: Object.assign(kp, { st: 'sent', n: 1, alb: alb.slice(), old: [], by: who.uid, at: now, sentAt: now, mid: r.mid, mids: [r.mid], h, cur: h }, rv ? { rv, rn: rv } : {}) });
   await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'emp', 'edbmPv', { tgt: mid, note: String(alb.length) + ':new' + (rv ? ':v' + rv : '') }), { ch: 'mail' }));
   const c = await cliSent(db, to, who.uid, now).catch(() => null);
   return { ok: true, n: 1, mid, v: rv, auto: await autoFor(db, to, c), ask: askAuto(c, to), bask: await bAsk(db, to) };
@@ -1836,4 +1871,4 @@ Object.defineProperty(exports, '_core', { enumerable: false, value: { specSrc, I
   thrOf, replyQ, replyIn, refOk, BOT_HW, askSend, autoPv, pvGo, pvOp, pvCall, page, tile, odims, rid, ALB_RE, txNorm, txOf, txLayer, canvas, txFonts,
   cliGet, cliSent, cliAuto, askAuto, userTake, draftSave, draftNote, newSend, USER_HOUR, USER_DAY, USER_NEW_DAY, AUTO_MIN,
   pageG, tileSpec, specSrc, specAlb, specPath, revAdd, jobIn, fixGo, humOut, xCap, xAdd, bizAuto, autoFor, FIX_HOUR, FIX_DAY, FIX_LEASE, PV_WAIT,
-  thrAny, payAdd, filesAdd, attLoad, thrFiles, PAY_MAX, gCfg, gGate, prTake, todo, ackSend, askGo, directGo, directAlb, gitiIn, askMore, humReq, gitiReply, okSend, errSend, jobUpd, jobRun, cfgOp, todoOp, isLP } });
+  thrAny, payAdd, filesAdd, attLoad, thrFiles, thrHx, hxAdd, hxP, askAi, PAY_MAX, gCfg, gGate, prTake, todo, ackSend, askGo, directGo, directAlb, gitiIn, askMore, humReq, gitiReply, okSend, errSend, jobUpd, jobRun, cfgOp, todoOp, isLP } });

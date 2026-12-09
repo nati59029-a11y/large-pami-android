@@ -366,15 +366,23 @@ function mime(o) {
     lines.unshift('From: ' + (fn ? encWord(fn) + ' <' + fa + '>' : fa));
   }
   if (o.replyTo !== undefined && addrOf(o.replyTo)) lines.splice(lines.indexOf('MIME-Version: 1.0'), 0, 'Reply-To: ' + addrOf(o.replyTo));
-  // צרופה (מילוי טפסים) ו-HTML (ספיישל פרינט) לא משולבים – אף קורא לא שולח את שניהם
-  if (att && typeof o.html === 'string' && o.html) throw new HttpsError('invalid-argument', 'קובץ מצורף לא תקין', { reason: 'bad-att' });
-  if (typeof o.html === 'string' && o.html) {
-    const b64 = (t) => Buffer.from(String(t || '').replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+  // 9.12.2026 (דף אכיל, מייל מימין לשמאל): הכותרות של תשובה בשרשור – גם במייל עם HTML (קודם נפלו שם; ספיישל פרינט לא שולח אותן – הפלט שלו לא משתנה)
+  if (o.auto) lines.push('Auto-Submitted: auto-replied');
+  if (typeof o.msgId === 'string' && /^<[A-Za-z0-9._-]{3,100}@[A-Za-z0-9.-]{3,100}>$/.test(o.msgId)) lines.push('Message-ID: ' + o.msgId); // 30.11 (דף אכיל): מזהה ידוע של המייל היוצא // שלב ב: תשובה אוטומטית מסומנת (RFC 3834) – מונע לולאה מול מענה אוטומטי של הצד השני
+  const mid = hdr(o.inReplyTo).replace(/\s/g, '');
+  if (/^<[^<>\s]{3,300}>$/.test(mid)) lines.push('In-Reply-To: ' + mid, 'References: ' + mid);
+  // HTML + צרופה (דף אכיל): multipart/mixed ובתוכו multipart/alternative. בלי html – הפלט זהה בדיוק לקודם
+  const html = typeof o.html === 'string' && o.html ? o.html : '';
+  const b64 = (t) => Buffer.from(String(t || '').replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+  const altOf = (bd) => {
+    const part = (ct, t) => '--' + bd + '\r\nContent-Type: ' + ct + '; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + b64(t) + '\r\n';
+    return part('text/plain', o.text) + part('text/html', html) + '--' + bd + '--\r\n';
+  };
+  if (html && !att) {
     const bd = 'sp_' + crypto.randomBytes(12).toString('hex');
     const i = lines.indexOf('Content-Type: text/plain; charset="UTF-8"');
     lines.splice(i, 2, 'Content-Type: multipart/alternative; boundary="' + bd + '"');
-    const part = (ct, t) => '--' + bd + '\r\nContent-Type: ' + ct + '; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + b64(t) + '\r\n';
-    const alt = part('text/plain', o.text) + part('text/html', o.html) + '--' + bd + '--\r\n';
+    const alt = altOf(bd);
     // 6.12.2026 (ספיישל פרינט, מייל ברכה): תמונה אחת בתוך המייל (cid:splogo) – multipart/related. בלי inline – הפלט זהה לקודם
     const im = o.inline && Buffer.isBuffer(o.inline.buf) && /^image\/(png|jpeg|webp)$/.test(o.inline.mime) ? o.inline : null;
     if (!im) return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + alt, 'utf8'));
@@ -384,13 +392,11 @@ function mime(o) {
       + '--' + rb + '\r\nContent-Type: ' + im.mime + '\r\nContent-ID: <splogo>\r\nContent-Disposition: inline; filename="logo"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + b64Lines(im.buf) + '\r\n--' + rb + '--\r\n';
     return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + rel, 'utf8'));
   }
-  if (o.auto) lines.push('Auto-Submitted: auto-replied');
-  if (typeof o.msgId === 'string' && /^<[A-Za-z0-9._-]{3,100}@[A-Za-z0-9.-]{3,100}>$/.test(o.msgId)) lines.push('Message-ID: ' + o.msgId); // 30.11 (דף אכיל): מזהה ידוע של המייל היוצא // שלב ב: תשובה אוטומטית מסומנת (RFC 3834) – מונע לולאה מול מענה אוטומטי של הצד השני
-  const mid = hdr(o.inReplyTo).replace(/\s/g, '');
-  if (/^<[^<>\s]{3,300}>$/.test(mid)) lines.push('In-Reply-To: ' + mid, 'References: ' + mid);
-  const body = Buffer.from(String(o.text || '').replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+  const body = b64(o.text);
   if (!att) return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + body, 'utf8'));
-  const parts = ['--' + bnd, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', body.replace(/\r\n$/, '')];
+  const ab = html ? 'sp_' + crypto.randomBytes(12).toString('hex') : '';
+  const parts = html ? ['--' + bnd, 'Content-Type: multipart/alternative; boundary="' + ab + '"', '', altOf(ab).replace(/\r\n$/, '')]
+    : ['--' + bnd, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', body.replace(/\r\n$/, '')];
   for (const a of att) {
     parts.push('--' + bnd, 'Content-Type: ' + a.mime + '; name="' + encWord(a.fn) + '"',
       'Content-Disposition: attachment; filename="' + a.ascii + '"' + (a.ascii === a.fn ? '' : "; filename*=UTF-8''" + pct5987(a.fn)),
@@ -547,6 +553,8 @@ function client(u, at) {
     list: async (q, pageToken, max) => (await call('GET', gm + '/messages?' + form(Object.assign({ maxResults: String(max || 500), includeSpamTrash: 'true', q: (q ? q + ' ' : '') + '-in:trash' }, pageToken ? { pageToken } : {})))).j || {},
     // שלב ג (0ב): השרשור – רק מזהים, תוויות ותאריכים (format=minimal, בלי תוכן)
     thread: async (id) => (await call('GET', gm + '/threads/' + enc(id) + '?format=minimal')).j || {},
+    // 9.12.2026 (דף אכיל – היסטוריית השיחה): כל השרשור עם גוף הטקסט – קריאה אחת, בלי תוכן של קבצים מצורפים (רק שדות הטקסט והכותרות)
+    threadText: async (id) => (await call('GET', gm + '/threads/' + enc(id) + '?format=full&fields=' + enc('id,messages(id,threadId,internalDate,labelIds,snippet,payload(mimeType,filename,headers(name,value),body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data)))))))'))).j || {},
     send: async (raw, threadId) => (await call('POST', gm + '/messages/send', Object.assign({ raw }, threadId ? { threadId } : {}))).j || {},
     trash: async (id) => (await call('POST', gm + '/messages/' + enc(id) + '/trash', {})).j || {},
     calPrimary: async () => (await call('GET', cal)).j || {},

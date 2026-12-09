@@ -106,7 +106,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
   const AUTH = (dom) => [{ name: 'Authentication-Results', value: 'mx.google.com; dkim=pass header.i=@' + dom + '; dmarc=pass (p=NONE) header.from=' + dom }];
   const realJpg = async (w, h) => sharp()(require('node:crypto').randomBytes(w * h * 3), { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 85 }).toBuffer();
   const planAi = (plan) => async (o) => { AIQ.push(o); return { text: JSON.stringify(plan), usage: { in: 100, out: 20 } }; };
-  const sent = () => GO.state.sent.map((m) => Object.assign({}, m, { to: (/^To: (.+)$/m.exec(m.raw) || [])[1], auto: /Auto-Submitted: auto-replied/.test(m.raw), body: (() => { const i = m.raw.indexOf('Content-Type: text/plain'); const b = m.raw.slice(i).split('\r\n\r\n')[1] || ''; return Buffer.from(b.split('\r\n--')[0].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/\r\n/g, '\n'); })() }));
+  const sent = () => GO.state.sent.map((m) => Object.assign({}, m, { to: (/^To: (.+)$/m.exec(m.raw) || [])[1], auto: /Auto-Submitted: auto-replied/.test(m.raw), body: (() => { const i = m.raw.indexOf('Content-Type: text/plain'); const b = m.raw.slice(i).split('\r\n\r\n')[1] || ''; return Buffer.from(b.split('\r\n--')[0].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/\r\n/g, '\n'); })().replace(/^\u200f/, '') })); // 9.12.2026: מייל ללקוח מתחיל ב-RLM (מימין לשמאל)
   const jobsA = () => coll(`b/${A}/edbq`);
   const albA = () => coll(`b/${A}/edba`);
   const notes = async (re) => (await coll(`b/${A}/sec_note/${M1}/n`)).filter((n) => re.test(n.key));
