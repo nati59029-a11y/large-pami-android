@@ -179,3 +179,103 @@ test('0.1.30 promoSchema: רק סוגים, אורכי מערכים ושמות מ
   assert.deepEqual(r, { promo: { st: 200, keys: 8, s: { t: 'obj', k: { id: 'num', name: '?', price: '?', ok: '?', '{n}#': 3, '{n}': 'str', items: { t: 'arr', n: 2, of: { t: 'obj', k: { barcode: 'str', x: { t: 'arr', of: ['str', 'num'] } } } } } } } });
   assert.ok(!/קוקה|13\.9|7290000000017|0521234567/.test(JSON.stringify(r)));
 });
+
+// ---------- 0.1.33: ערכי המבצעים הפעילים (promoVal / pvAdd / pvLimit) ----------
+const PV_SECRET = ['חברי זהב', 'משה כהנוביץ', '0521234567', '054-7654321', 'dana@example.co.il', 'רחוב הרצל 5', 'דנה לוי', 'SECRETVAL', 'tok_abc_123', 'קופאית שרה', '987654'];
+const pvPromo = (o) => Object.assign({
+  id: 501, name: 'קולה 2 ב-12', promotion_type_id: 2, is_active: 1, start_date: '2026-11-01', end_date: '2026-12-31 23:59:00',
+  buy_quantity: '2', price: 12, discount_type: 'ש"ח', discount_value: 12.5, is_automatic: true, is_club_member_only: false, allow_with_other_promotions: 0,
+  customer_group_id: 4, customer_group: { id: 4, name: 'חברי זהב', phone: '0521234567' }, customers: [{ id: 9, name: 'משה כהנוביץ', mobile: '054-7654321', email: 'dana@example.co.il' }],
+  created_by: { id: 3, name: 'דנה לוי' }, user_name: 'קופאית שרה', customer_address: 'רחוב הרצל 5', club_member_ids: [11, 12], api_token: 'tok_abc_123', session: 'SECRETVAL',
+  weird_field: 'SECRETVAL', meta: { foo: 987654, bar: [1, 2] },
+  groups: [{ group: 1, quantity: 2, items: [{ item_code: '21015', barcode: '7290000021012', name: 'קוקה קולה פחית', price: '4.90' }] }, { group: 2, items: [{ code: '101', barcodes: ['7290000000017', '7290000000024'] }] }],
+}, o || {});
+
+test('0.1.33 promoVal: לקוחות / אנשים – רק מזהה; סודות נמחקים; אף ערך אישי לא יוצא', () => {
+  const r = S.promoVal(pvPromo());
+  const out = JSON.stringify(r.v);
+  for (const s of PV_SECRET) assert.ok(!out.includes(s), 'leaked: ' + s + ' ' + out);
+  assert.deepEqual(r.v.customer_group, { id: 4 });
+  assert.deepEqual(r.v.customers, [{ id: 9 }]);
+  assert.deepEqual(r.v.created_by, { id: 3 });
+  assert.deepEqual(r.v.club_member_ids, [11, 12], 'רשימת מזהים של אנשים – רק מספרים');
+  assert.equal(r.v.customer_group_id, 4);
+  for (const k of ['user_name', 'customer_address', 'api_token', 'session']) assert.ok(!(k in r.v), k);
+  assert.deepEqual([r.drop.customer_group, r.drop.customers, r.drop.created_by, r.drop.user_name, r.drop.customer_address, r.drop.api_token, r.drop.session], ['person', 'person', 'person', 'person', 'person', 'secret', 'secret']);
+  assert.equal(r.v.is_club_member_only, false, 'דגל עם "club" במפתח – עובר כדגל');
+});
+
+test('0.1.33 promoVal: מפתח לא מוכר → רק שם וסוג (unk), בלי ערך; ערך בצורה לא צפויה במפתח מוכר → גם רק סוג', () => {
+  const r = S.promoVal(pvPromo({ price: 'abc', barcode: 'hello world', start_date: 'מחר' }));
+  assert.ok(!('weird_field' in r.v)); assert.deepEqual(r.v.meta, { bar: [] });
+  assert.deepEqual([r.unk.weird_field, r.unk['meta.foo'], r.unk['meta.bar[]'], r.unk.price, r.unk.barcode, r.unk.start_date], ['str', 'num', 'num', 'str', 'str', 'str']);
+  assert.ok(!('price' in r.v) && !('barcode' in r.v) && !('start_date' in r.v));
+  assert.equal(r.paths.weird_field, 'str'); assert.equal(r.paths['meta.bar'], 'arr');
+  assert.ok(!JSON.stringify(r).includes('SECRETVAL') && !JSON.stringify(r).includes('987654') && !JSON.stringify(r).includes('hello'));
+});
+
+test('0.1.33 promoVal: ערכי המבצע עוברים כמו שהם – קודים וברקודים מלאים, מחירים, תאריכים, דגלים, מבנה קבוצות; שם עם טלפון → ניקוי', () => {
+  const r = S.promoVal(pvPromo({ name: 'מבצע 052-1234567' }));
+  const v = r.v;
+  assert.deepEqual([v.id, v.promotion_type_id, v.is_active, v.start_date, v.end_date, v.buy_quantity, v.price, v.discount_type, v.discount_value, v.is_automatic, v.allow_with_other_promotions],
+    [501, 2, 1, '2026-11-01', '2026-12-31 23:59:00', '2', 12, 'ש"ח', 12.5, true, 0]);
+  assert.deepEqual(v.groups, [{ group: 1, quantity: 2, items: [{ item_code: '21015', barcode: '7290000021012', price: '4.90' }] }, { group: 2, items: [{ code: '101', barcodes: ['7290000000017', '7290000000024'] }] }], 'שם פריט בתוך קבוצה – לא עובר (תיקון בודק 1)');
+  assert.equal(v.name, 'מבצע [phone]');
+  assert.equal(r.paths['groups[].items[].barcodes[]'], 'str');
+});
+
+test('0.1.33 pvAdd: פעיל → ערכים + ברקודים; לא פעיל → רק מזהה וסוג; מפת מפתחות לכל סוג; pvLimit מוותר קודם על הברקודים', () => {
+  const a = S.pvAcc();
+  const r1 = S.pvAdd(a, '501', pvPromo(), { promotion_barcodes: [{ id: 1, barcode: '7290000000017', promotion_id: 501, created_by: { name: 'דנה לוי' } }] }, null);
+  const r2 = S.pvAdd(a, 502, pvPromo({ id: 502, is_active: false, promotion_type_id: 7 }), undefined, true);
+  const r3 = S.pvAdd(a, 503, { id: 503, promotion_type_id: '1', name: 'בלי דגל' }, undefined, null);
+  assert.deepEqual([r1.id, r1.ty, r1.act, r2.id, r2.ty, r2.act, r3.ty, r3.act], [501, 2, true, 502, 7, false, 1, '?']);
+  assert.deepEqual(r1.bc, { promotion_barcodes: [{ id: 1, barcode: '7290000000017', promotion_id: 501, created_by: {} }] });
+  assert.deepEqual(Object.keys(r2).sort(), ['act', 'id', 'ty'], 'לא פעיל – בלי ערכים');
+  assert.deepEqual(Object.keys(a.schema).sort(), ['1', '2', '7', 'bc']);
+  assert.equal(a.schema['2'].k['groups[].items[].item_code'], 'str'); assert.equal(a.schema['7'].n, 1); assert.equal(a.schema.bc.k['promotion_barcodes[].barcode'], 'str');
+  assert.equal(a.drop['bc:promotion_barcodes[].created_by'], 'person'); assert.equal(a.unk.weird_field, 'str');
+  const all = JSON.stringify(a);
+  for (const s of PV_SECRET) assert.ok(!all.includes(s), 'leaked: ' + s);
+  // גודל
+  const big = { st: 'ok', promos: Array.from({ length: 40 }, (_, i) => ({ id: i, act: true, v: { name: 'x'.repeat(200) }, bc: { b: 'y'.repeat(2000) } })) };
+  const L = S.pvLimit(big, 30000);
+  assert.ok(S.size(L) <= 30000); assert.ok(L.cut.bc > 0); assert.equal(L.promos[0].bc.b.length, 2000, 'הברקודים נמחקים מהסוף');
+  const L2 = S.pvLimit(big, 5000);
+  assert.ok(S.size(L2) <= 5000); assert.equal(L2.cut.bc, 40); assert.ok(L2.cut.promos > 0);
+  assert.deepEqual(S.pvLimit(big, 1e6), big);
+});
+
+// ---------- 0.1.33 תיקוני בודק סבב 1 ----------
+test('0.1.33 תיקון בודק 1: טקסט רק בנתיבים ידועים – שם המבצע ושם פריט ברשימת פריטים; name / group_name בקבוצה, בקהל, בלקוחות – רק סוג', () => {
+  const r = S.promoVal({ id: 1, name: 'קולה 2 ב-12', data_x: { name: 'זר' }, items: [{ item_code: '101', name: 'קוקה קולה 1.5' }], products: [{ name: 'במבה' }],
+    groups: [{ id: 4, name: 'לקוחות עסקיים', group_name: 'חברי מועדון זהב', items: [{ item_code: '7', name: 'פריט בקבוצה' }] }], group_name: 'חברי מועדון זהב', audience: { name: 'דנה לוי' }, target: { items: [{ name: 'ישראל' }] }, store: { name: 'סניף' } });
+  assert.deepEqual([r.v.name, r.v.items[0].name, r.v.products[0].name], ['קולה 2 ב-12', 'קוקה קולה 1.5', 'במבה']);
+  assert.deepEqual(r.v.groups, [{ id: 4, items: [{ item_code: '7' }] }]);
+  assert.deepEqual([r.v.audience, r.v.target, r.v.store, r.v.data_x, r.v.group_name], [{}, { items: [{}] }, {}, {}, undefined]);
+  for (const x of ['לקוחות עסקיים', 'חברי מועדון זהב', 'דנה לוי', 'פריט בקבוצה', 'ישראל', 'סניף', 'זר']) assert.ok(!JSON.stringify(r.v).includes(x), x);
+  assert.deepEqual([r.unk['groups[].name'], r.unk['groups[].group_name'], r.unk.group_name, r.unk['audience.name'], r.unk['store.name']], ['str', 'str', 'str', 'str', 'str']);
+  assert.equal(S.promoVal({ data: { name: 'עטיפה' } }).v.data.name, 'עטיפה', 'עטיפה אחת (data) – שם המבצע');
+});
+
+test('0.1.33 תיקון בודק 2: enum – רק לטיני קצר בלי רווחים או רשימה סגורה; מפתח של קבוצה – רק מספר', () => {
+  const r = S.promoVal({ group: 'לקוחות VIP', target_group: 'משה כהן', status: 'משה כהן', type: 'percent', kind: 'a b', order: 3, group_id: 4, discount_type: 'אחוז הנחה', selected: 'פריטים', mode: 'x'.repeat(21), sort: 'אבג' });
+  assert.deepEqual(r.v, { order: 3, group_id: 4, type: 'percent', discount_type: 'אחוז הנחה', selected: 'פריטים' });
+  assert.deepEqual(S.promoVal({ group: 2 }).v, { group: 2 });
+  for (const k of ['group', 'target_group', 'status', 'kind', 'mode', 'sort']) assert.equal(r.unk[k], 'str', k);
+});
+
+test('0.1.33 תיקון בודק 3: id_number / identity / passport_id / phone_id – לא מזהה, נמחקים', () => {
+  const r = S.promoVal({ id: 7, item_id: 9, promotionTypeId: 1, id_number: '123456789', id_no: 123456789, identity: '123456789', identity_id: 55, passport_id: 'AB12345', phone_id: '0521234567', card_id: 4580 });
+  assert.deepEqual(r.v, { id: 7, item_id: 9, promotionTypeId: 1 });
+  for (const k of ['id_number', 'id_no', 'identity', 'identity_id', 'passport_id', 'phone_id', 'card_id']) assert.equal(r.drop[k], 'person', k);
+  assert.ok(!/123456789|AB12345|0521234567|4580/.test(JSON.stringify(r.v)));
+});
+
+test('0.1.33 תיקון בודק 4: תיאור / הודעה – רק של המבצע עצמו, עד 60 תווים ואחרי ניקוי; תיאור בפריט / בקבוצה / בקהל – רק סוג', () => {
+  const r = S.promoVal({ description: 'מבצע חורף 052-1234567 ' + 'א'.repeat(100), message: 'הודעה לקופאי', items: [{ item_code: '1', description: 'לקוח: ישראל ישראלי' }], groups: [{ description: 'לקוח: ישראל ישראלי' }], audience: { message: 'לקוח: ישראל ישראלי' } });
+  assert.equal(r.v.description.length, 60); assert.ok(r.v.description.startsWith('מבצע חורף [phone]'));
+  assert.equal(r.v.message, 'הודעה לקופאי');
+  assert.ok(!JSON.stringify(r.v).includes('ישראלי'));
+  assert.deepEqual([r.unk['items[].description'], r.unk['groups[].description'], r.unk['audience.message']], ['str', 'str', 'str']);
+});
