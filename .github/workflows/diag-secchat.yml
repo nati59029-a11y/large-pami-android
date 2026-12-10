@@ -87,9 +87,9 @@ jobs:
           node d.js
       - name: Try gov.il download (read-only)
         run: |
-          U="https://www.gov.il/BlobFolder/service/employee-card-101/he/101.pdf"
-          for ua in "LargePamiBot/1.0" "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"; do
-            curl -s -o out.bin -D h.txt -A "$ua" --max-time 30 -L "$U" -w "UA=[$ua] code=%{http_code} type=%{content_type} bytes=%{size_download} final=%{url_effective}\n" || echo "curl failed"
-            head -c 8 out.bin | od -c | head -1
-            grep -iE "^(server|x-cdn|x-iinfo|set-cookie: (incap|visid))" h.txt | cut -c1-80
-          done
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+          P="https://www.gov.il/he/service/worker-card-101"
+          curl -s -A "$UA" -L --max-time 30 "$P" -o page.html -w "page code=%{http_code} bytes=%{size_download}\n"
+          grep -oE 'https?://[^"'"'"' ]*\.pdf|/BlobFolder/[^"'"'"' ]*' page.html | sort -u | head -20
+          for U in $(grep -oE '/BlobFolder/[^"'"'"' ]*\.pdf' page.html | sort -u | head -5); do curl -s -A "$UA" -L --max-time 30 "https://www.gov.il$U" -o f.bin -w "pdf code=%{http_code} type=%{content_type} bytes=%{size_download} $U\n"; head -c 5 f.bin; echo; done
+          curl -s -A "$UA" "https://www.gov.il/he/api/DynamicCollector" -o /dev/null -w "api code=%{http_code}\n" || true
