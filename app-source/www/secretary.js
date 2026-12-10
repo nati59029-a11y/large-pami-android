@@ -381,7 +381,8 @@ function cardH(c,mid){if(c.loc)return cxCardH(c,mid);if(X.done[c.id]||c.st)retur
  if(c.k==='tkp')return tpCardH(c,mid);
  if(MLK.includes(c.k))return mcCardH(c,mid);/* 29.11.2026: כרטיסי מייל (גיטי ↔ מייל). סוג לא מוכר – '' (גם בגרסה ישנה) */
  if(c.k==='act')return window.__secAct?window.__secAct.cardH(c,mid):'';/* 3.12.2026 (גיטי, שלב 7): כרטיס פעולה – sec-agent-act.js (המצב בשדה ast, לא st) */
- if(c.k==='job')return window.__secJob?window.__secJob.cardH(c,mid):'';/* 3.12.2026 (גיטי, שלב 6): כרטיס "להמשיך ברקע?" – sec-agent-job.js (המצב בשדה jst) */
+ if(c.k==='job')return window.__secJob?window.__secJob.cardH(c,mid):'';
+ if(c.k==='dl'||c.k==='open')return window.__secDl?window.__secDl.cardH(c,mid):'';/* 10.12.2026 (גיטי): הורדה דרך הטלפון / "פתח והורד" – sec-agent-dl.js *//* 3.12.2026 (גיטי, שלב 6): כרטיס "להמשיך ברקע?" – sec-agent-job.js (המצב בשדה jst) */
  if(c.k==='route')return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${esc(c.id)}"><b>כלל ניתוב</b><p style="margin:4px 0">${esc(rtL(c))}</p><div class="secrow"><button class="chip" data-a="secRtOk" data-mid="${esc(mid||'')}" data-id="${esc(c.id)}">אשר</button><button class="chip" data-a="secRtNo" data-mid="${esc(mid||'')}" data-id="${esc(c.id)}">בטל</button></div></div>`;
  if(c.k==='fact'){const cf=(c.conflict||[]).map(x=>`<li>${esc(x.text)}</li>`).join('');
   return `<div class="card" style="margin:6px 0 0;padding:8px" data-card="${esc(c.id)}"><b>לשמור במידע על העסק?</b>${c.pub?'<small class="note" style="display:block">יישמר כמידע לפונים מבחוץ (המזכירה תוכל לכתוב אותו בתשובות)</small>':''}<p style="margin:4px 0">${esc(c.text)}${c.exp?` <span class="sectags">עד ${esc(dShort(c.exp))}</span>`:''}</p>
@@ -2555,4 +2556,5 @@ if(typeof window.goBack==='function'){const g0=window.goBack;window.goBack=funct
 })();
 {const s=document.createElement('script');s.src='sec-agent-act.js';document.head.appendChild(s)}/* 3.12.2026 (גיטי, שלב 7): פעולות בכרטיס – "פתח טופס" לטופס הקיים (sec-agent-act.js, אחרי window.__sec) */
 {const s=document.createElement('script');s.src='sec-agent-job.js';document.head.appendChild(s)}/* 3.12.2026 (גיטי, שלב 6): משימות ברקע – כרטיס "להמשיך ברקע?" ושורת "גיטי עובדת על זה ברקע…" (sec-agent-job.js, אחרי window.__sec) */
+{const s=document.createElement('script');s.src='sec-agent-dl.js';document.head.appendChild(s)}/* 10.12.2026 (גיטי): הורדה דרך הטלפון (CapacitorHttp → secDevFile) וכפתור "פתח והורד" – כרטיסי dl / open (sec-agent-dl.js, אחרי window.__sec) */
 {const s=document.createElement('script');s.src='sec-agent-staff.js';document.head.appendChild(s)}/* 3.12.2026 (גיטי, שלב 8): גיטי לעובדים – כפתור ומסך לעובד, מתג "גיטי לעובדים" וניצול למנהל (sec-agent-staff.js, אחרי window.__sec) */
