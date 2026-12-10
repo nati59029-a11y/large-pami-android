@@ -245,7 +245,15 @@ function mxLay(mx,p,sel){const P=mx&&Array.isArray(mx.pages)?mx.pages:[],pi=clam
  return{k:'mx',p:pi,np:P.length,N:P.reduce((a,q)=>a+q.slots.length,0),j0,n:slots.length,slots,shape:s.sh,w:s.w,h:s.h}}
 // 7.12.2026: כמות עותקים (1–10, בקשת בעל העסק). cpN – מספר תקין; rep – הרשימה חוזרת n פעמים (אותם אובייקטים – ב-PDF בלי שכפול תמונות)
 const CPMAX=10,cpN=v=>Math.max(1,Math.min(CPMAX,Math.floor(+v)||1)),rep=(a,n)=>{const o=[];for(let i=0;i<cpN(n);i++)o.push(...a);return o};
-const API={TXMAX,rsNorm,normT,CPMAX,cpN,rep,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
+/* 9.12.2026: כמה קבצים בבת אחת – הדף של כל תמונה / עמוד PDF (iw×ih פיקסלים). mode 'full' (ברירת מחדל, כמו "A4 מלא" בעריכה): ממלא את המשבצת
+   עם הגלישה (cover, ממורכז – הקצוות העודפים נחתכים); 'fit': כל התמונה בתוך השוליים, בלי חיתוך. תמונה לרוחב – מסובבת ב-90° (r, כמו fullL).
+   מחזיר {r, x,y,w,h (המשבצת לציור במ"מ), sx,sy,sw,sh (החלק מהמקור בפיקסלים), cut (קו החיתוך)} */
+function mbFit(iw,ih,mode){const bl=PG.bl,W=PG.w-2*PG.m,H=PG.h-2*PG.m,r=iw>ih*1.05?1:0,a=r?ih:iw,b=r?iw:ih;
+ if(mode==='fit'){const k=Math.min(W/a,H/b),w=a*k,h=b*k,x=PG.m+(W-w)/2,y=PG.m+(H-h)/2;return{r,x,y,w,h,sx:0,sy:0,sw:iw,sh:ih,cut:{x,y,w,h}}}
+ const BW=W+2*bl,BH=H+2*bl,k=Math.max(BW/a,BH/b),cw=BW/k,ch=BH/k,sw=r?ch:cw,sh=r?cw:ch;
+ return{r,x:PG.m-bl,y:PG.m-bl,w:BW,h:BH,sx:(iw-sw)/2,sy:(ih-sh)/2,sw,sh,cut:{x:PG.m,y:PG.m,w:W,h:H}}}
+const MBMAX=50; // כמה קבצים בבת אחת: עד 50 דפים
+const API={TXMAX,rsNorm,normT,CPMAX,cpN,rep,mbFit,MBMAX,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
 // ---- END COPY ----
 return API;
 })({});

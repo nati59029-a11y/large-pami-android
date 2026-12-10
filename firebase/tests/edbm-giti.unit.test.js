@@ -24,7 +24,7 @@ describe('שלב ד\' – הגדרות לעסק (edbc/_cfg) ומתג ראשי', 
     assert.equal(a.on, false); assert.equal(b.on, false);
     assert.equal(a.sig, 'גיטי – המזכירה (AI)'); assert.match(a.pick, /יהודה הנשיא 2/); assert.equal(a.pq, true); assert.equal(a.price, 24.9);
     assert.deepEqual(a.hrs, { 0: '10:00-22:00', 1: '10:00-22:00', 2: '10:00-22:00', 3: '10:00-22:00', 4: '10:00-22:00', 5: '09:00-13:30', 6: '' });
-    assert.deepEqual(b, { on: false, sig: '', pick: '', hrs: { 0: '', 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' }, pq: false, price: null, pday: null });
+    assert.deepEqual(b, { on: false, sig: '', pick: '', hrs: { 0: '', 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' }, pq: false, price: null, pday: null, tpl: {} });
   });
   it('שדה שנשמר (גם ריק) גובר על ברירת המחדל; ערכים לא תקינים נופלים', () => {
     const c = EM.cfgOf({ on: true, sig: '', pick: 'בואו לאסוף', hrs: { 0: '08:00-12:00', 1: '25:00-26:00', 2: '12:00-10:00' }, pq: false, price: 'abc' }, true);
@@ -166,17 +166,157 @@ describe('שלב ד\' – שאלות, מחיר ומענה מיידי (נוסחי
     const t = EM.askMissText(plan, LP, 1);
     assert.match(t, /עיגול 25 ס"מ – גדול מדף ההדפסה/); assert.match(t, /• פריט 2: חסר \/ לא ברור – כמות/); assert.ok(t.endsWith(EM.sigOf(LP)));
     assert.match(EM.askMissText({ items: [], miss: [] }, OTHER, 1), /איזו צורה \(עיגול \/ ריבוע \/ מלבן\)/);
-    assert.match(EM.askMissText(plan, LP, 2), /עדיין חסרים לי/);
+    assert.match(EM.askMissText(plan, LP, 2), /עדיין חסרים לנו/); // 9.12.2026: נוסח ניטרלי
   });
   it('מחיר: זיהוי בקוד; עונים רק כשהמענה מופעל ויש מחיר (בעסק אחר – לא)', () => {
     for (const t of ['כמה עולה דף אכיל?', 'מה המחיר?', 'what is the price']) assert.equal(EM.priceQ(t), true, t);
     for (const t of ['כמה עותקים צריך?', 'מאשרת']) assert.equal(EM.priceQ(t), false, t);
     assert.equal(EM.priceCan(LP), true); assert.equal(EM.priceCan(OTHER), false); assert.equal(EM.priceCan(EM.cfgOf(null, true)), false, 'המתג כבוי');
     assert.match(EM.priceText(LP), /המחיר של דף אכיל בגודל A4: 24\.9 ₪\./);
-    assert.match(EM.ackText(LP, true), /^שלום,\nקיבלתי את המייל עם הדף האכיל, ואני מטפלת בזה\. אעדכן אותך בכל שלב\.\nהמחיר של דף אכיל בגודל A4: 24\.9 ₪\.\n\nגיטי/);
+    assert.match(EM.ackText(LP, true), /^שלום,\nקיבלנו את המייל עם הדף האכיל, ואנחנו מטפלים בו\. נעדכן אתכם בכל שלב\.\nהמחיר של דף אכיל בגודל A4: 24\.9 ₪\.\n\nגיטי/); // 9.12.2026: נוסח ניטרלי
     assert.doesNotMatch(EM.ackText(OTHER, false), /מחיר|גיטי/);
   });
   it('תקרות (D6): עד 8 הודעות אוטומטיות לשרשור, 5 תמונות להדפסה ישירה, 10 ביום לכתובת, 2 סבבי שאלות', () => {
     assert.deepEqual([EM.THR_MAX, EM.PR_IMG_MAX, EM.PR_ADDR_DAY, EM.ASK_ROUNDS], [8, 5, 10, 2]);
+  });
+});
+
+// ---------- 9.12.2026: תיקוני "דפים אכילים מהמייל" (גיטי) – 20 קבצים, אישור תשלום, טקסט מלא / העברה, ישויות HTML, מייל אחד, נוסחים לעריכה ----------
+const G9 = require('../functions/lib/sec-google.js');
+const B64 = (s) => Buffer.from(s, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
+const A9 = (fn, size, mime) => ({ id: 'a' + fn.replace(/[^A-Za-z0-9]/g, ''), fn, mime: mime || 'image/jpeg', size });
+describe('9.12.2026 – תיקון 1: עד 20 קבצים במייל, ומעבר לזה – לא בשקט', () => {
+  it('candidate: 22 תמונות → 20 לבדיקה ו-over 2; עד 20 – over 0', () => {
+    const L = Array.from({ length: 22 }, (_, i) => A9('p' + i + '.jpg', 50000 + i));
+    const c = EM.candidate('דף אכיל', '', L);
+    assert.equal(c.ok, true); assert.equal(c.atts.length, 20); assert.equal(c.over, 2); assert.equal(c.atts[19].fn, 'p19.jpg');
+    assert.equal(EM.candidate('דף אכיל', '', L.slice(0, 11)).over, 0);
+    assert.equal(EM.TD_WHY.many.includes('20'), true);
+  });
+  it('נתיבי הקבצים: 0–19 ואישורי תשלום p0–p9 (שרת); 20 / p10 / x – לא', () => {
+    const EMC = require('../functions/edb-mail.js')._core, m = 'edb_mail/m' + 'a'.repeat(32) + '/';
+    for (const f of ['0', '9', '19', 'p0', 'p9']) assert.equal(EMC.PATH_RE.test(m + f), true, f);
+    for (const f of ['20', 'p10', 'x1', '-1']) assert.equal(EMC.PATH_RE.test(m + f), false, f);
+    assert.equal(EMC.PATH_RE.test('b/biz-1/' + m + '15'), true);
+  });
+  it('sec-google: att נשאר עד 20 (כמו קודם), ו-xatt – הקבצים שמעבר (עד 41) לספירה בדף אכיל', () => {
+    const parts = Array.from({ length: 25 }, (_, i) => ({ mimeType: 'image/jpeg', filename: 'f' + i + '.jpg', body: { attachmentId: 'id' + i, size: 30000 } }));
+    const p = G9.parseMsg({ id: 'm1', payload: { mimeType: 'multipart/mixed', headers: [], parts: [{ mimeType: 'text/plain', body: { data: B64('שלום') } }].concat(parts) } });
+    assert.equal(p.att.length, 20); assert.equal(p.xatt.length, 5); assert.equal(G9.attAll({ payload: { parts } }).length, 25);
+  });
+});
+describe('9.12.2026 – תיקון 2: עמודי PDF – כל עמוד דף נפרד', () => {
+  it('pdfPages סופר עמודים (pdf-lib); לא PDF – 0; pagesOf ושורת המחיר לכמה דפים', async () => {
+    const { PDFDocument } = require(require.resolve('pdf-lib', { paths: [FN] }));
+    const d = await PDFDocument.create(); for (let i = 0; i < 3; i++) d.addPage([200, 200]);
+    assert.equal(await EM.pdfPages(Buffer.from(await d.save())), 3);
+    assert.equal(await EM.pdfPages(Buffer.from('not a pdf')), 0);
+    const F = [{ type: 'application/pdf', pg: 3 }, { type: 'image/jpeg' }, { type: 'application/pdf' }];
+    assert.equal(EM.pagesOf(F), 5);
+    assert.match(EM.priceLine(LP, 5), /24\.9 ₪ לדף \(5 דפים – 124\.5 ₪ בסך הכול\)/); assert.match(EM.priceLine(LP, 1), /^המחיר של דף אכיל בגודל A4: 24\.9 ₪\.$/);
+    assert.match(EM.ackText(LP, true, 5), /\(5 דפים\), ואנחנו מטפלים[\s\S]*124\.5 ₪/);
+  });
+});
+describe('9.12.2026 – תיקון 3: קבצים בשרשור – אישור תשלום מזוהה ולא מודפס', () => {
+  it('parsePay: רק pay:true מפורש; parseAi – אישור תשלום אף פעם לא "מתאים"', () => {
+    const t = JSON.stringify({ files: [{ i: 0, fit: true, pay: false }, { i: 1, fit: true, pay: true }, { i: 2, fit: false, pay: 'yes' }] });
+    assert.deepEqual(EM.parsePay(t, 3), [false, true, false]); assert.deepEqual(EM.parseAi(t, 3), [true, false, false]);
+    assert.deepEqual(EM.parsePay('לא JSON', 2), [false, false]);
+    assert.match(EM.SYS, /"pay":true/);
+  });
+  it('"מאשר/ת" (כמו בנוסח החדש) = אישור; "כן/לא" – לא', () => {
+    assert.equal(EM.okReply('מאשר/ת', ''), 'ok'); assert.equal(EM.okReply('מאשר/ת!', ''), 'ok'); assert.equal(EM.yesPrint('מאשר/ת', ''), true);
+    assert.equal(EM.okReply('מאשרת אבל תגדילי', ''), 'chg');
+  });
+});
+describe('9.12.2026 – תיקון 4: מייל מועבר – המלל שאחרי כותרת ההעברה הוא התוכן', () => {
+  const OUTLOOK = 'בבקשה להדפיס\n________________________________\nFrom: Dana <dana@x.example>\nSent: Monday, December 7, 2026 10:00\nTo: office@x.example\nSubject: דף אכיל\n\n10 עיגולים 5 ס"מ של התמונה המצורפת';
+  it('cleanText: Fwd בסגנון Outlook / עברית – הכותרת יורדת, המלל נשאר; תשובה רגילה (Re) – עוצרת כמו קודם', () => {
+    const t = EM.cleanText(OUTLOOK, 'FW: דף אכיל');
+    assert.match(t, /^בבקשה להדפיס/); assert.match(t, /10 עיגולים 5 ס"מ/); assert.doesNotMatch(t, /From:|Sent:|Subject:/);
+    assert.doesNotMatch(EM.cleanText(OUTLOOK, 'Re: דף אכיל'), /10 עיגולים/);
+    assert.doesNotMatch(EM.cleanText(OUTLOOK), /10 עיגולים/, 'בלי נושא – כמו קודם');
+    const he = 'מאת: דנה <dana@x.example>\nנשלח: יום שני\nאל: office@x.example\nנושא: עוגה\n\nתמונה לדף אכיל, A4 מלא';
+    assert.equal(EM.cleanText(he, 'הועבר: עוגה'), 'תמונה לדף אכיל, A4 מלא');
+    assert.equal(EM.candidate('Fwd: עוגה', OUTLOOK, [A9('c.jpg', 90000)]).why, 'edb', '"דף אכיל" בתוך המייל המועבר');
+  });
+  it('custText (גיטי): במייל מועבר לא עוצרים ב-"From:" / "מאת:" – המחיר שנשאל אחרי ההעברה נקרא', () => {
+    const t = 'שלום\nמאת: דנה\nנושא: עוגה\nכמה עולה דף אכיל?';
+    assert.equal(FX.custText(t, LP), 'שלום', 'תשובה רגילה – כמו קודם');
+    assert.match(FX.custText(t, LP, 'Fwd: עוגה'), /כמה עולה דף אכיל\?/);
+  });
+  it('offer: מייל גדול – גוף הטקסט המלא נקרא (format=full) ולא התקציר; כשהקריאה נכשלה – התקציר כמו קודם', async () => {
+    const EMC = require('../functions/edb-mail.js')._core;
+    const db = { doc: () => ({ get: async () => ({ exists: false }) }), collection: () => ({ where: () => ({ limit: () => ({ get: async () => ({ docs: [] }) }) }) }) };
+    const full = { id: 'g1', threadId: 't1', payload: { mimeType: 'multipart/mixed', headers: [{ name: 'Subject', value: 'Fwd: עוגה' }], parts: [{ mimeType: 'text/plain', body: { data: B64('---------- Forwarded message ---------\nFrom: x <x@y.example>\n\nבבקשה דף אכיל A4') } }, { mimeType: 'image/jpeg', filename: 'cake.jpg', body: { attachmentId: 'att1', size: 9 * 1048576 } }] } };
+    const p = { gid: 'g1', thr: 't1', subj: 'Fwd: עוגה', snippet: '---------- Forwarded message --------- From: x', text: '', att: [], ctype: 'multipart/mixed' };
+    assert.equal(await EMC.offer(db, { id: 'i1', p, big: true, now: 1, c: { full: async () => full } }), 'no-station', 'מועמד (נעצר רק כי אין תחנה)');
+    assert.equal(await EMC.offer(db, { id: 'i1', p, big: true, now: 1, c: { full: async () => { throw new Error('big'); } } }), '', 'בלי הטקסט המלא – לא מועמד, כמו קודם');
+  });
+  it('offer: מייל גדול שלא קשור לדף אכיל – הגוף לא מורד (10.3): בלי קבצים / תקציר קצר על משהו אחר / תקציר שמצביע על דף אכיל – מורד', async () => {
+    const EMC = require('../functions/edb-mail.js')._core;
+    const db = { doc: () => ({ get: async () => ({ exists: false }) }), collection: () => ({ where: () => ({ limit: () => ({ get: async () => ({ docs: [] }) }) }) }) };
+    let n = 0;
+    const c = { full: async () => { n++; throw new Error('x'); } };
+    const P = (x) => Object.assign({ gid: 'g1', thr: 't1', subj: 'חשבונית', snippet: 'מצורפת חשבונית', text: '', att: [], ctype: 'multipart/mixed' }, x);
+    assert.equal(await EMC.offer(db, { id: 'i1', p: P({ ctype: '' }), big: true, now: 1, c }), ''); assert.equal(n, 0, 'בלי קבצים');
+    assert.equal(await EMC.offer(db, { id: 'i1', p: P(), big: true, now: 1, c }), ''); assert.equal(n, 0, 'חשבונית – תקציר קצר שלא קשור');
+    assert.equal(await EMC.offer(db, { id: 'i1', p: P({ ctype: '', att: [{ id: 'a1', fn: 'x.zip', mime: 'application/zip', size: 9e6 }] }), big: true, now: 1, c }), ''); assert.equal(n, 0, 'קובץ שאינו תמונה / PDF');
+    assert.equal(await EMC.offer(db, { id: 'i1', p: P({ subj: 'דף אכיל' }), big: true, now: 1, c }), 'no-station'); assert.equal(n, 1, '"דף אכיל" – מועמד, הגוף נקרא');
+    assert.equal(await EMC.offer(db, { id: 'i1', p: P({ snippet: 'א'.repeat(120) }), big: true, now: 1, c }), ''); assert.equal(n, 2, 'תקציר ארוך – אולי חתוך');
+  });
+});
+describe('9.12.2026 – תיקון 5: התקציר של Gmail – ישויות HTML מפוענחות', () => {
+  it('&lt; &gt; &amp; &quot; &#39; &#1488; &#x5d1; → תווים; ישות לא מוכרת נשארת', () => {
+    const p = G9.parseMsg({ id: 'm', snippet: 'מחיר &lt;30&gt; &amp; &quot;דף&quot; &#39;א&#39; &#1488;&#x5d1; &foo; &#0;', payload: { headers: [] } });
+    assert.equal(p.snippet, 'מחיר <30> & "דף" \'א\' אב &foo; &#0;');
+    assert.equal(G9.ents('&amp;lt;'), '&lt;', 'פענוח אחד בלבד');
+  });
+});
+describe('9.12.2026 – תיקון 6: מייל אחד – שורת המחיר משתלבת בהודעה שנשלחת', () => {
+  it('printAskText / askMissText / pvText עם add – השורה לפני החתימה, בלי "קיבלנו" נפרד', () => {
+    const add = EM.priceLine(LP, 1);
+    for (const t of [EM.printAskText(LP, add), EM.askMissText({ items: [], miss: [] }, LP, 1, add), EM.pvText(2, EM.sigOf(LP), LP, add)]) {
+      assert.ok(t.includes(add + '\n\n' + EM.sigOf(LP)), t); assert.doesNotMatch(t, /קיבלנו את המייל/);
+    }
+    assert.ok(!EM.printAskText(LP).includes('המחיר'));
+  });
+});
+describe('9.12.2026 – תיקון 7: נוסחים ניתנים לעריכה (כולל שורת ה-AI)', () => {
+  it('ברירות המחדל – בלי לשון נקבה', () => {
+    const all = Object.values(EM.TPL).map((x) => x.d).join('\n') + EM.okText(LP, at(0, 12)) + EM.delayText(LP) + EM.humAckText(LP) + FX.humText() + FX.imgText();
+    assert.doesNotMatch(all, /השיבי|כתבי|תעדיפי|מאשרת|אלייך|שלך|קיבלתי|מטפלת|חסרים לי|אעדכן/);
+  });
+  it('tplIn: מפתחות מוכרים בלבד, משתנים מהרשימה בלבד, חובה {list}, אורך, ריק / זהה לברירת המחדל = לא נשמר', () => {
+    assert.deepEqual(EM.tplIn({ ack: 'היי{pages}!' }), { tpl: { ack: 'היי{pages}!' } });
+    assert.deepEqual(EM.tplIn({ x: 'a' }), { err: 'key', k: 'x' });
+    assert.deepEqual(EM.tplIn({ ack: 'שלום {price}' }), { err: 'var', k: 'ack' });
+    assert.deepEqual(EM.tplIn({ ack: 'שלום {pages' }), { err: 'var', k: 'ack' });
+    assert.deepEqual(EM.tplIn({ ack: 'שלום {constructor}' }), { err: 'var', k: 'ack' });
+    assert.deepEqual(EM.tplIn({ miss1: 'חסר משהו' }), { err: 'req', k: 'miss1' });
+    assert.deepEqual(EM.tplIn({ ack: 'א'.repeat(1300) }), { err: 'len', k: 'ack' });
+    assert.deepEqual(EM.tplIn({ ack: 5 }), { err: 'type', k: 'ack' });
+    assert.deepEqual(EM.tplIn({ ack: '   ', ok: EM.TPL.ok.d, delay: null }), { tpl: {} });
+    assert.deepEqual(EM.tplIn({ ack: 'שלום\r\n‮היי\u0007  ' }), { tpl: { ack: 'שלום\nהיי' } }, 'תווי בקרה / כיוון יורדים');
+    assert.equal(EM.tplIn([]).err, 'type'); assert.equal(EM.tplIn({ __proto__: { ack: 'x' } }).tpl.ack, undefined);
+  });
+  it('הנוסח השמור משמש בכל ההודעות; שורה שכולה משתנה ריק יורדת; שורת ה-AI מוחלפת גם בחתימה', () => {
+    const c = Object.assign({}, LP, { tpl: EM.tplOf({ ok: 'הדף מוכן!\n{pickup}', ai: 'נשלח על ידי מערכת AI. לנציג – השיבו "נציג".', bad: 'x', ack: 'שלום {zz}' }) });
+    assert.deepEqual(Object.keys(c.tpl).sort(), ['ai', 'ok'], 'רק מה שעובר את הבדיקה');
+    assert.equal(EM.okText(Object.assign({}, c, { pick: '' }), at(0, 12)), 'הדף מוכן!\n\nגיטי – המזכירה (AI)\nנשלח על ידי מערכת AI. לנציג – השיבו "נציג".');
+    assert.ok(EM.pvText(1, EM.sigOf(c), c).endsWith('נשלח על ידי מערכת AI. לנציג – השיבו "נציג".'));
+    assert.ok(FX.humText(EM.sigOf(c), c).endsWith('השיבו "נציג".'));
+    assert.equal(FX.wantsHuman('> נשלח על ידי מערכת AI. לנציג – השיבו "נציג".', EM.sigOf(c)), false, 'ציטוט של שורת ה-AI החדשה – לא בקשת נציג');
+    assert.equal(FX.custText('מעולה\n' + EM.okText(c, at(0, 12)), c), 'מעולה', 'השורות של הנוסח השמור לא נחשבות מלל של הלקוח');
+    assert.equal(EM.fill('א{x}\n{x}\nב', { x: '' }, ['x']), 'א\nב'); assert.equal(EM.fill('{n}{y}', { n: '{n}' }, ['n']), '{n}{y}', 'מעבר אחד; משתנה זר נשאר');
+  });
+  it('cfgIn / cfgOf עם tpl: אופציונלי; לא תקין → null; tplDef לאפליקציה', () => {
+    const ok = { on: true, sig: 'גיטי', pick: '', hrs: {}, pq: false, price: null };
+    assert.equal(EM.cfgIn(ok).tpl, undefined, 'בלי tpl – לא נוגעים בנוסחים');
+    assert.deepEqual(EM.cfgIn(Object.assign({}, ok, { tpl: { delay: 'עיכוב קטן' } })).tpl, { delay: 'עיכוב קטן' });
+    assert.equal(EM.cfgIn(Object.assign({}, ok, { tpl: { delay: '{x}' } })), null);
+    assert.deepEqual(EM.cfgOf({ tpl: { delay: 'עיכוב' } }, false).tpl, { delay: 'עיכוב' });
+    const D = EM.tplDef(EM.cfgOf({ tpl: { delay: 'עיכוב' } }, true));
+    assert.equal(D.length, Object.keys(EM.TPL).length); assert.equal(D.find((x) => x.k === 'delay').cur, 'עיכוב'); assert.ok(D.every((x) => x.n && x.d && Array.isArray(x.v)));
   });
 });

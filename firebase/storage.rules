@@ -276,18 +276,18 @@ service firebase.storage {
       allow list, update: if false;
     }
 
-    // דף אכיל מהמייל (28.11.2026): edb_mail/{mid}/{n} (לארג' פעמי ב-legacy) ו-b/{bizId}/edb_mail/{mid}/{n} – קבצים מהמייל (תמונה / PDF, עד 10MB, n = 0..3).
+    // דף אכיל מהמייל (28.11.2026): edb_mail/{mid}/{n} (לארג' פעמי ב-legacy) ו-b/{bizId}/edb_mail/{mid}/{n} – קבצים מהמייל (תמונה / PDF, עד 10MB, n = 0..19 – עד 9.12.2026: 0..3; p0..p9 – אישורי תשלום, edbm.pay).
     //   נכתבים רק בשרת (functions/edb-mail.js, Admin SDK) – אין create / update / list מהאפליקציה. ההרשאה עוברת דרך edbm/{mid}: 2 קריאות – users/{uid} ו-edbm/{mid}.
     //   get: חבר פעיל בעסק (מנהל / עובד) כשהפריט 'new'. המתג edb לא נבדק כאן (קריאה שלישית – staff); המזהים (33 תווים) נמצאים רק ב-edbm, שקוראים בה רק מנהל ועובד עם edb – כמו edb_album.
     //   delete: מנהל העסק; עובד פעיל – רק אחרי "טופל" (edbm done). נמחק גם בשרת (clean) ואחרי 14 יום (lifecycle edb_mail/ – storage-tmp-lifecycle.yml).
     function edbmSt(m) { return m.get('st', ''); }
     match /edb_mail/{mid}/{f} {
-      allow get: if edbIn('largpeami') && f.matches('^([0-3]|x[0-9]{1,2})$') && edbmSt(firestore.get(/databases/(default)/documents/edbm/$(mid)).data) == 'new';
+      allow get: if edbIn('largpeami') && f.matches('^([0-9]|1[0-9]|x[0-9]{1,2}|p[0-9])$') && edbmSt(firestore.get(/databases/(default)/documents/edbm/$(mid)).data) == 'new';
       allow delete: if uIn('largpeami', 'admin') || (uIn('largpeami', 'worker') && edbmSt(firestore.get(/databases/(default)/documents/edbm/$(mid)).data) == 'done');
       allow create, list, update: if false;
     }
     match /b/{bizId}/edb_mail/{mid}/{f} {
-      allow get: if edbIn(bizId) && f.matches('^([0-3]|x[0-9]{1,2})$') && edbmSt(firestore.get(/databases/(default)/documents/b/$(bizId)/edbm/$(mid)).data) == 'new';
+      allow get: if edbIn(bizId) && f.matches('^([0-9]|1[0-9]|x[0-9]{1,2}|p[0-9])$') && edbmSt(firestore.get(/databases/(default)/documents/b/$(bizId)/edbm/$(mid)).data) == 'new';
       allow delete: if uIn(bizId, 'admin') || (uIn(bizId, 'worker') && edbmSt(firestore.get(/databases/(default)/documents/b/$(bizId)/edbm/$(mid)).data) == 'done');
       allow create, list, update: if false;
     }

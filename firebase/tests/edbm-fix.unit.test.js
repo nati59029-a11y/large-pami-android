@@ -192,9 +192,10 @@ describe('שלב ג\' – החלת הפעולות (applyOps) ותיאור השי
     assert.equal(FX.applyOps(S(), [{ op: 'cut', on: true }]).err, 'same');
     assert.equal(FX.applyOps(S(), Array.from({ length: 12 }, () => ({ op: 'tx.add', d: 0, s: 'x' }))).err, 'tx-max');
   });
-  it('נוסחים קבועים: תיקון (עם רשימת השינויים, סבב, "מאשרת"), בקשת תמונה, נציג – כולם עם שורת ה-AI', () => {
+  it('נוסחים קבועים: תיקון (עם רשימת השינויים, סבב, "מאשר/ת"), בקשת תמונה, נציג – כולם עם שורת ה-AI', () => {
     const t = FX.fixText(2, '• נוסף כיתוב', 3);
-    assert.match(t, /\(סבב 3\)/); assert.match(t, /2 דפים/); assert.match(t, /מה שונה:\n• נוסף כיתוב/); assert.match(t, /מאשרת/);
+    assert.match(t, /\(סבב 3\)/); assert.match(t, /2 דפים/); assert.match(t, /מה שונה:\n• נוסף כיתוב/); assert.match(t, /"מאשר\/ת"/); // 9.12.2026: נוסח ניטרלי
+    assert.doesNotMatch(t + FX.IMG_TEXT + FX.HUM_TEXT, /השיבי|כתבי|מאשרת|אלייך|שלך/);
     for (const x of [t, FX.IMG_TEXT, FX.HUM_TEXT]) assert.ok(x.endsWith(EM.AI_LINE));
   });
 });

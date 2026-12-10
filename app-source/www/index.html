@@ -4471,17 +4471,24 @@ async function siPull(){const P=siP();if(!P)return;if(siPull.b){siPull.again=1;r
   if(document.readyState==='loading')await new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));/* groups.js נטען אחרי הקוד הזה */
   const items=Array.isArray(r&&r.items)?r.items:[];let h=false;
   if(items.length&&window.GRP&&typeof GRP.shareIn==='function'){try{h=await GRP.shareIn(r,P,()=>siPullIn(r,P))}catch(e){h=false}}
-  if(!h&&siEdbOk(items)){h=true;const c=await siEdbAsk(items[0]);if(c==='scan')await siPullIn(r,P);else if(c==='edb')await siEdbGo(items[0],P);else try{P.discard({id:items[0].id})}catch(e){}}
+  if(!h&&siEdbOk(items)){h=true;const c=await siEdbAsk(items.length===1?items[0]:items);if(c==='scan')await siPullIn(r,P);else if(c==='edb')await siEdbGo(items.length===1?items[0]:items,P);else items.forEach(x=>{try{P.discard({id:x.id})}catch(e){}})}
   if(!h)await siPullIn(r,P)}while(siPull.again)}
  finally{siPull.b=0}}
-/* 29.11.2026: שיתוף של תמונה או PDF אחד – גם "לדף אכיל" (edb-print.js, EdbPrint.shareIn). עם קבוצות – כפתור בחלון של groups.js; בלי – חלון קטן כאן */
-const siEdbOk=items=>items.length===1&&!!items[0]&&(!items[0].kind||items[0].kind==='doc')&&!!(window.EdbPrint&&typeof EdbPrint.shareIn==='function'&&EdbPrint.ok());
+/* 29.11.2026: שיתוף של תמונה או PDF אחד – גם "לדף אכיל" (edb-print.js, EdbPrint.shareIn). עם קבוצות – כפתור בחלון של groups.js; בלי – חלון קטן כאן
+   9.12.2026: גם כמה תמונות / קבצי PDF (שיתוף של כמה קבצים, ACTION_SEND_MULTIPLE) – כולם להדפסה אחת (EdbPrint.fromBlobs). קובץ אחד – כמו קודם */
+const siEdbOk=items=>items.length>=1&&items.every(x=>!!x&&(!x.kind||x.kind==='doc'))&&!!(window.EdbPrint&&typeof EdbPrint.shareIn==='function'&&EdbPrint.ok()&&(items.length===1||typeof EdbPrint.fromBlobs==='function'));
+const siFn=n=>window.EdbQ?EdbQ.fnH(siName(n)):esc(siName(n));/* שם קובץ מבודד – "סופגניות 12.pdf" ולא "pdf.12 סופגניות" */
 let SIE=null;
 async function siEdbAsk(x){for(let i=0;i<240&&$('#dlg').open;i++)await new Promise(ok=>setTimeout(ok,500));/* לא דורסים חלון פתוח */
  if(!siEdbAsk.on){siEdbAsk.on=1;$('#dlg').addEventListener('close',()=>{const s=SIE;if(!s)return;SIE=null;s.res(s.c||'x')})}
- return new Promise(res=>{SIE={res,c:''};dlg(`<h3>מה לעשות עם מה ששותף?</h3><p style="overflow-wrap:anywhere">${esc(siName(x.name))}</p><button class="btn w" data-a="siEScan" style="margin-bottom:8px">🧾 לסריקה</button><button class="btn g w" data-a="siEEdb" style="margin-bottom:8px">🍰 לדף אכיל</button><button class="btn g w" data-a="siEX">ביטול</button>`)})}
+ return new Promise(res=>{SIE={res,c:''};dlg(`<h3>מה לעשות עם מה ששותף?</h3><p style="overflow-wrap:anywhere">${Array.isArray(x)?x.length+' קבצים: '+x.slice(0,5).map(y=>siFn(y.name)).join(', ')+(x.length>5?' ועוד':''):siFn(x.name)}</p><button class="btn w" data-a="siEScan" style="margin-bottom:8px">🧾 לסריקה</button><button class="btn g w" data-a="siEEdb" style="margin-bottom:8px">🍰 לדף אכיל</button><button class="btn g w" data-a="siEX">ביטול</button>`)})}
 ACT.siEScan=()=>{if(SIE)SIE.c='scan';closeDlg()};ACT.siEEdb=()=>{if(SIE)SIE.c='edb';closeDlg()};ACT.siEX=()=>{if(SIE)SIE.c='x';closeDlg()};
-async function siEdbGo(x,P){toast('פותח בהדפסת דף אכיל…');let f=null;try{const d=await P.read({id:x.id});if(!d||typeof d.dataURL!=='string')throw 0;const b=du2b(d.dataURL);f=typeof File==='function'?new File([b],siName(x.name),{type:b.type}):Object.assign(b,{name:siName(x.name)})}catch(e){toast('הקובץ לא נקרא');return}
+/* x – פריט אחד (כמו קודם) או כמה פריטים: כל הקבצים נקראים (read גם מוחק אותם מהתור של התוסף) ונפתחים כהדפסה אחת */
+async function siEdbGo(x,P){if(Array.isArray(x)){toast('פותח בהדפסת דף אכיל…');const F=[];let bad=0;
+  for(const y of x){try{const d=await P.read({id:y.id});if(!d||typeof d.dataURL!=='string')throw 0;const b=du2b(d.dataURL);F.push({blob:b,name:siName(y.name)})}catch(e){bad++}}
+  if(bad)toast(bad+' קבצים לא נקראו');if(!F.length)return;
+  try{if(!(await EdbPrint.fromBlobs(F,{})))toast('אין הרשאה להדפסת דף אכיל')}catch(e){toast('הקבצים לא נפתחו בהדפסת דף אכיל')}return}
+ toast('פותח בהדפסת דף אכיל…');let f=null;try{const d=await P.read({id:x.id});if(!d||typeof d.dataURL!=='string')throw 0;const b=du2b(d.dataURL);f=typeof File==='function'?new File([b],siName(x.name),{type:b.type}):Object.assign(b,{name:siName(x.name)})}catch(e){toast('הקובץ לא נקרא');return}
  try{if(!(await EdbPrint.shareIn(f)))toast('אין הרשאה להדפסת דף אכיל')}catch(e){toast('הקובץ לא נפתח בהדפסת דף אכיל')}}
 
 /* לתור "מסמכים שהתקבלו": רק תמונה או PDF (kind 'doc'; תוסף ישן – בלי kind). קובץ אחר או טקסט – "לא התקבלו" עם הסיבה, כמו קודם */

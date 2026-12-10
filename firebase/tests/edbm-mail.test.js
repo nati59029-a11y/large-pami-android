@@ -266,7 +266,7 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
   const AUTH = (dom) => [{ name: 'Authentication-Results', value: 'mx.google.com; dkim=pass header.i=@' + dom + '; dmarc=pass (p=NONE) header.from=' + dom }];
   const realJpg = async (w, h) => sharp()(require('node:crypto').randomBytes(w * h * 3), { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 85 }).toBuffer();
   const planAi = (plan) => async (o) => { AIQ.push(o); return { text: JSON.stringify(plan), usage: { in: 100, out: 20 } }; };
-  const sent = () => GO.state.sent.map((m) => Object.assign({}, m, { jpg: (m.raw.match(/Content-Type: image\/jpeg/g) || []).length, to: (/^To: (.+)$/m.exec(m.raw) || [])[1], irt: (/^In-Reply-To: (.+)$/m.exec(m.raw) || [])[1] || '', auto: /Auto-Submitted: auto-replied/.test(m.raw), body: (() => { const i = m.raw.indexOf('Content-Type: text/plain'); const b = m.raw.slice(i).split('\r\n\r\n')[1] || ''; return Buffer.from(b.split('\r\n--')[0].replace(/\r\n/g, ''), 'base64').toString('utf8'); })() }));
+  const sent = () => GO.state.sent.map((m) => Object.assign({}, m, { jpg: (m.raw.match(/Content-Type: image\/jpeg/g) || []).length, to: (/^To: (.+)$/m.exec(m.raw) || [])[1], irt: (/^In-Reply-To: (.+)$/m.exec(m.raw) || [])[1] || '', auto: /Auto-Submitted: auto-replied/.test(m.raw), body: (() => { const i = m.raw.indexOf('Content-Type: text/plain'); const b = m.raw.slice(i).split('\r\n\r\n')[1] || ''; return Buffer.from(b.split('\r\n--')[0].replace(/\r\n/g, ''), 'base64').toString('utf8'); })().replace(/^\u200f/, '') })); // 9.12.2026: מייל ללקוח מתחיל ב-RLM (מימין לשמאל)
   const jobsA = () => coll(`b/${A}/edbq`);
   const albA = () => coll(`b/${A}/edba`);
   const rwork = (id, o) => EMC.work(A, id, Object.assign({ bucket: BUCKET, k: 'r' }, o || {}));
@@ -302,7 +302,7 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
     for (const a of al) { assert.equal(a.st, 'ok'); assert.equal(a.k, 'cu'); assert.match(a.nm, /^ממתין לאישור – /); assert.ok([4961, 3720, 2480].includes(a.w), 'DPI 600 / 450 / 300 (עד 30MB)'); assert.ok(await fileOf(`b/${A}/edb_album/${a.id}/page.png`)); assert.ok(await fileOf(`b/${A}/edb_album/${a.id}/thumb.jpg`)); }
     const S = sent();
     assert.equal(S.length, 1); assert.equal(S[0].to, 'dana@cust.example'); assert.equal(S[0].threadId, x.thr); assert.equal(S[0].jpg, al.length); assert.ok(S[0].irt.startsWith('<')); assert.equal(S[0].auto, true);
-    assert.match(S[0].body, /מאשרת/);
+    assert.match(S[0].body, /"מאשר\/ת"/); // 9.12.2026: לשון ניטרלית
     assert.equal((await jobsA()).length, 0);
   });
 
@@ -319,7 +319,9 @@ describe('דף אכיל מהמייל, סבב 2 – תצוגה ללקוחה, אי
     assert.equal(m.pv.st, 'printed'); assert.deepEqual(m.pv.jobs.sort(), J.map((j) => j.id).sort()); assert.equal(m.pv.ans, 'מאשרת, תודה!');
     assert.deepEqual(await rwork(y.id), { skip: 'taken' });
     const y2 = await reply(x, { text: 'מאשרת שוב' });
-    assert.equal(y2.edbR, undefined, 'הטיוטה כבר לא ממתינה – לא משויך'); assert.equal(y2.edb, undefined);
+    // 9.12.2026 (החלטת בעל העסק): תשובה בשרשור של פריט פתוח משויכת אליו תמיד (לא נקלטת כדף אכיל חדש), אבל הטיוטה כבר לא ממתינה – בלי הדפסה ובלי מענה
+    assert.equal(y2.edbR, m.id, 'משויך לפריט הפתוח'); assert.equal(y2.edb, 'rq');
+    assert.equal((await rwork(y2.id)).r, 'none');
     assert.equal((await jobsA()).length, J.length);
     assert.equal(sent().length, 1, 'אין מייל נוסף ללקוחה');
   });

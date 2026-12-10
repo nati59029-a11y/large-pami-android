@@ -258,14 +258,22 @@ function mxLay(mx,p,sel){const P=mx&&Array.isArray(mx.pages)?mx.pages:[],pi=clam
  return{k:'mx',p:pi,np:P.length,N:P.reduce((a,q)=>a+q.slots.length,0),j0,n:slots.length,slots,shape:s.sh,w:s.w,h:s.h}}
 // 7.12.2026: כמות עותקים (1–10, בקשת בעל העסק). cpN – מספר תקין; rep – הרשימה חוזרת n פעמים (אותם אובייקטים – ב-PDF בלי שכפול תמונות)
 const CPMAX=10,cpN=v=>Math.max(1,Math.min(CPMAX,Math.floor(+v)||1)),rep=(a,n)=>{const o=[];for(let i=0;i<cpN(n);i++)o.push(...a);return o};
-const API={TXMAX,rsNorm,normT,CPMAX,cpN,rep,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
+/* 9.12.2026: כמה קבצים בבת אחת – הדף של כל תמונה / עמוד PDF (iw×ih פיקסלים). mode 'full' (ברירת מחדל, כמו "A4 מלא" בעריכה): ממלא את המשבצת
+   עם הגלישה (cover, ממורכז – הקצוות העודפים נחתכים); 'fit': כל התמונה בתוך השוליים, בלי חיתוך. תמונה לרוחב – מסובבת ב-90° (r, כמו fullL).
+   מחזיר {r, x,y,w,h (המשבצת לציור במ"מ), sx,sy,sw,sh (החלק מהמקור בפיקסלים), cut (קו החיתוך)} */
+function mbFit(iw,ih,mode){const bl=PG.bl,W=PG.w-2*PG.m,H=PG.h-2*PG.m,r=iw>ih*1.05?1:0,a=r?ih:iw,b=r?iw:ih;
+ if(mode==='fit'){const k=Math.min(W/a,H/b),w=a*k,h=b*k,x=PG.m+(W-w)/2,y=PG.m+(H-h)/2;return{r,x,y,w,h,sx:0,sy:0,sw:iw,sh:ih,cut:{x,y,w,h}}}
+ const BW=W+2*bl,BH=H+2*bl,k=Math.max(BW/a,BH/b),cw=BW/k,ch=BH/k,sw=r?ch:cw,sh=r?cw:ch;
+ return{r,x:PG.m-bl,y:PG.m-bl,w:BW,h:BH,sx:(iw-sw)/2,sy:(ih-sh)/2,sw,sh,cut:{x:PG.m,y:PG.m,w:W,h:H}}}
+const MBMAX=50; // כמה קבצים בבת אחת: עד 50 דפים
+const API={TXMAX,rsNorm,normT,CPMAX,cpN,rep,mbFit,MBMAX,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
 root.EdbCore=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined')return;
 
 /* =================== המסך =================== */
 const CALK='lp-edb-cal',T='הדפסת דף אכיל';
-const S={mx:null,mxp:0,src:'',pr:0,alb:null,st:1,k:'c12',cu:{sh:'c',w:50,h:50},L:null,img:null,imgs:[],gi:-1,ds:[newD(0)],slots:[],selS:-1,mode:'all',pvBig:false,cut:true,cp:1,op:{},pdf:null,ptg:-1,busy:0,sel:-1,pid:null,pname:'',saveErr:'',rst:0};
+const S={mb:null,mx:null,mxp:0,src:'',pr:0,alb:null,st:1,k:'c12',cu:{sh:'c',w:50,h:50},L:null,img:null,imgs:[],gi:-1,ds:[newD(0)],slots:[],selS:-1,mode:'all',pvBig:false,cut:true,cp:1,op:{},pdf:null,ptg:-1,busy:0,sel:-1,pid:null,pname:'',saveErr:'',rst:0};
 const mgr=()=>(typeof isA==='function'&&isA())||!!(SY&&SY.sa);
 const ok=()=>!!SY&&!SY.mg&&!(typeof bzOff==='function'&&bzOff('showEdb'))&&(mgr()||(typeof isW==='function'&&isW()&&!!(SY.perms&&SY.perms.edb===true)));
 // 30.11: טיוטה משולבת (k:'mx') – הפריסה של הדף המוצג (S.mxp); משבצות כל הדפים ב-S.slots, והעיצוב של כל משבצת קבוע (S.mx.sd)
@@ -273,6 +281,7 @@ const lay=()=>{if(S.k==='mx'){if(S.mx){const L=S.L=mxLay(S.mx,S.mxp,S.selS),sd=S
  if(!S.L||S.L.k!==S.k||S.k==='cu')S.L=layout(S.k,S.cu);if(S.slots.length!==S.L.n){S.slots=S.L.slots.map((_,i)=>S.slots[i]||{d:0});if(S.selS>=S.slots.length)S.selS=-1}return S.L};
 const calGet=()=>{try{return calNorm(JSON.parse(localStorage.getItem(CALK)||'null'))}catch(e){return calNorm()}};
 const calSet=c=>{try{localStorage.setItem(CALK,JSON.stringify(calNorm(c)))}catch(e){}};
+const fnH=s=>root.EdbQ?root.EdbQ.fnH(s):esc(s); // 9.12.2026: שם קובץ – מבודד, הסיומת משמאל לימין (edb-station.js)
 const St=()=>root.EdbSt||null,isNatv=()=>!!(typeof shNat==='function'&&shNat());
 const devMem=()=>{try{return +navigator.deviceMemory||0}catch(e){return 0}}; // 28.11: זיכרון המכשיר ב-GB (Chrome / WebView), 0 = לא ידוע
 const redraw=()=>{try{mark();if(cur().v==='edb')rerender()}catch(e){}};
@@ -361,12 +370,12 @@ function pgTap(e){const L=lay(),r=e.currentTarget.getBoundingClientRect(),x=(e.c
  if(root.EdbEdit)root.EdbEdit.unmount();rerender()}
 function stepImg(){const I=S.img,P=S.pdf;
  let h=`<div class="edBig"><label class="edO"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>מצלמה</span><input type="file" accept="image/*" capture="environment" data-c="edbImg" hidden></label>
-<label class="edO"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg><span>גלריה</span><input type="file" accept="image/*" data-c="edbImg" hidden></label>
-<label class="edO"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/><path d="M9.5 13h5M9.5 17h5"/></svg><span>PDF</span><input type="file" accept="application/pdf,.pdf" data-c="edbPdf" hidden></label>
+<label class="edO"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg><span>גלריה</span><input type="file" accept="image/*" multiple data-c="edbImg" hidden></label>
+<label class="edO"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/><path d="M9.5 13h5M9.5 17h5"/></svg><span>PDF</span><input type="file" accept="application/pdf,.pdf" multiple data-c="edbPdf" hidden></label>
 <button class="edO edAlb" data-a="edbAlb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="9" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>אלבום דפים מוכנים<small>הדפסה מיד, משותף לכל המכשירים בעסק</small></span></button>${root.EdbMail&&root.EdbMail.ok()?root.EdbMail.srcBtn():''}</div>`;
  if(S.busy)h+=`<p class="note" style="margin-top:12px">טוען…</p>`;
- if(P&&P.th&&S.ptg<0)h+=`<div class="edH">בחרו עמוד מתוך הקובץ (${P.n} עמודים${P.n>P.th.length?', מוצגים '+P.th.length+' ראשונים':''})</div><div class="edTh">${P.th.map((u,i)=>`<button data-a="edbPg" data-v="${i+1}" class="${P.sel===i+1?'on':''}"><img src="${u}" alt=""><small>עמוד ${i+1}</small></button>`).join('')}</div>`;
- if(I)h+=`<div class="card" style="margin-top:12px;display:flex;gap:10px;align-items:center"><canvas id="edbTh" width="96" height="96" style="width:72px;height:72px;border-radius:8px;background:#fff;flex:none"></canvas><div><b>${esc(I.name)}</b><small class="note" style="display:block"><span dir="ltr">${I.w}×${I.h}</span> פיקסלים</small></div></div>`;
+ if(P&&P.th&&S.ptg<0)h+=`<div class="edH">בחרו עמוד מתוך הקובץ (${P.n} עמודים${P.n>P.th.length?', מוצגים '+P.th.length+' ראשונים':''})</div>${P.blob?`<button class="btn g w" data-a="edbPgAll" style="margin-bottom:8px">הדפסת כל ${Math.min(P.n,MBMAX)} העמודים – כל עמוד דף נפרד</button>`:''}<div class="edTh">${P.th.map((u,i)=>`<button data-a="edbPg" data-v="${i+1}" class="${P.sel===i+1?'on':''}"><img src="${u}" alt=""><small>עמוד ${i+1}</small></button>`).join('')}</div>`;
+ if(I)h+=`<div class="card" style="margin-top:12px;display:flex;gap:10px;align-items:center"><canvas id="edbTh" width="96" height="96" style="width:72px;height:72px;border-radius:8px;background:#fff;flex:none"></canvas><div><b>${fnH(I.name)}</b><small class="note" style="display:block"><span dir="ltr">${I.w}×${I.h}</span> פיקסלים</small></div></div>`;
  else if(!P)h+=`<p class="note" style="margin-top:12px">בחרו תמונה מהגלריה, צלמו, או טענו קובץ PDF. בצעד הבא בוחרים פריסה (עיגולים, ריבועים, דף שלם) ועורכים.</p>`;
  h+=`<div class="edR" style="margin-top:12px"><button class="btn g s" data-a="edbProjs">📁 הפרויקטים שלי</button>${S.pid?'<button class="btn g s" data-a="edbNew">פרויקט חדש</button>':''}</div>${S.saveErr?`<div class="edWarn">${esc(S.saveErr)}</div>`:''}`;
  return h+nav(0,1,'הבא – עריכה ופריסה',!I)}
@@ -374,7 +383,7 @@ const worstQ=E=>{let w=null;new Set(S.slots.map(s=>s.d)).forEach(di=>{const v=S.
 // סבב 5: דף מהאלבום בצעד ההדפסה (S.alb) – תמונה ממוזערת, שם, הדפסה ופתיחה לעריכה
 const cpBox=()=>`<div class="edCp"><span>כמות עותקים</span><button class="btn g" data-a="edbCp" data-v="1" aria-label="עוד עותק">+</button><b id="edbCpV" aria-live="polite">${S.cp}</b><button class="btn g" data-a="edbCp" data-v="-1" aria-label="עותק אחד פחות">−</button></div>`;
 const prTxt=()=>S.cp>1?`הדפסה (${S.cp} עותקים)`:'הדפסה';
-const albCard=a=>`<div class="card"><div style="display:flex;gap:10px;align-items:center"><img data-th="${esc(a.id)}" alt="" style="width:84px;height:119px;object-fit:contain;background:#fff;border-radius:4px;flex:none"><div style="min-width:0"><b style="display:block;overflow-wrap:anywhere">${esc(a.nm)}</b><small class="note" style="display:block">דף מוכן מהאלבום · ${esc(albLay(a))}</small></div></div>
+const albCard=a=>`<div class="card"><div style="display:flex;gap:10px;align-items:center"><img data-th="${esc(a.id)}" alt="" style="width:84px;height:119px;object-fit:contain;background:#fff;border-radius:4px;flex:none"><div style="min-width:0"><b style="display:block;overflow-wrap:anywhere">${fnH(a.nm)}</b><small class="note" style="display:block">דף מוכן מהאלבום · ${esc(albLay(a))}</small></div></div>
 ${cpBox()}<button class="btn w edPr" data-a="edbAlbPrint" style="margin-top:10px">${prTxt()}</button><button class="btn g w" data-a="edbAlbEdit" data-v="${esc(a.id)}" style="margin-top:8px">פתח לעריכה</button></div>`;
 function step4(){const L=lay(),c=calGet(),X=St(),p=X?X.cfg():{on:false,name:'',port:''},E=root.EdbEdit,q=S.img&&E?worstQ(E):null,nat=isNatv(),sOn=X&&X.stnOn(S.stn);
  stnLoad();
@@ -410,6 +419,7 @@ V.edb=()=>{if(!ok())return{t:T,h:'<div class="empty">אין לך הרשאה לה
  // סבב 5: מתחילים תמיד מצעד 1. העבודה האחרונה לא הודפסה – פס "להמשיך את העבודה הקודמת?" ל-10 שניות (resumeAsk)
  if(!S.img&&!S.busy&&!S.rst&&!S.alb){S.rst=1;const id=lsCur();if(id)setTimeout(()=>resumeAsk(id),0)}
  if(S.alb&&S.st!==3)S.alb=null;if(!S.img&&!S.alb&&S.st>1)S.st=1;lay();const E=root.EdbEdit;
+ if(S.mb)return{t:T,h:css+`<div id="edbW">${stepMulti()}</div>`}; // 9.12.2026: כמה קבצים בבת אחת
  const body=S.st===1?stepImg():S.st===2?stepEdit():step4();
  setTimeout(()=>{try{if(cur().v!=='edb')return;if(S.st===2){if(E&&lay().n)E.mount(S);pvDraw();const pc=document.getElementById('edbPg');if(pc&&!pc.dataset.on){pc.dataset.on='1';pc.addEventListener('click',pgTap)}}if(S.st===1&&S.img)thumb();if(S.st===3&&S.alb)albThAll()}catch(e){}},0);
  return{t:T,h:css+`<div id="edbW">${steps()}${body}</div>`}};
@@ -439,16 +449,18 @@ function fork(i){if(!S.slots[i]||S.slots[i].d!==0)return;S.ds.push(cloneD(S.ds[0
 function slotImg(src,w,h,name,blob){const i=S.selS;lay();if(i<0||!S.slots[i])return;const k=addImg(mkImg(src,w,h,name,imgCap(lay()),blob));fork(i);
  const d=S.ds[S.slots[i].d];Object.assign(d,{x:0,y:0,z:1,rot:0,fl:false,im:k});delete d.kc;delete d.kt;S.mode='one';mark()}
 const tgtSlot=el=>!!(el&&el.dataset&&el.dataset.t==='s'&&S.mode==='one'&&S.selS>=0);
-CHG.edbImg=async el=>{const f=el.files&&el.files[0],sl=tgtSlot(el);el.value='';if(!f)return;S.busy=1;redraw();
+CHG.edbImg=async el=>{const f=el.files&&el.files[0],sl=tgtSlot(el),all=el.files?Array.from(el.files):[];el.value='';if(!f)return;
+ if(all.length>1&&!sl){await mbOpen(all.map(x=>({blob:x,name:x.name})));return} // 9.12.2026: כמה קבצים – הדפסה אחתS.busy=1;redraw();
  try{const im=await loadImg(f),bl=f.size<=25e6?f:null;if(sl)slotImg(im,im.naturalWidth,im.naturalHeight,f.name,bl);else{setImg(im,im.naturalWidth,im.naturalHeight,f.name,bl);S.st=2}im.src='';if(!sl)relPdf();S.busy=0;redraw()}catch(e){S.busy=0;toast(e.message||'התמונה לא נפתחה');redraw()}};
-CHG.edbPdf=async el=>{const f=el.files&&el.files[0],sl=tgtSlot(el);el.value='';if(!f)return;await pdfOpen(f,String(f.name||'PDF'),sl)};
+CHG.edbPdf=async el=>{const f=el.files&&el.files[0],sl=tgtSlot(el),all=el.files?Array.from(el.files):[];el.value='';if(!f)return;
+ if(all.length>1&&!sl){await mbOpen(all.map(x=>({blob:x,name:x.name})));return}await pdfOpen(f,String(f.name||'PDF'),sl)};
 // 28.11.2026 (דף אכיל מהמייל): פתיחת PDF – מקובץ שנבחר במכשיר או מקובץ שהגיע במייל (Blob). sl – לתמונה של המשבצת הנבחרת
 async function pdfOpen(f,name,sl){if(typeof pdfLoad!=='function'){toast('PDF לא נתמך כאן');return}
  relPdf();S.ptg=sl?S.selS:-1;S.busy=1;redraw();
  try{const lib=await pdfLoad(),doc=await lib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise,n=doc.numPages,th=[];
   for(let i=1;i<=Math.min(n,24);i++){const pg=await doc.getPage(i),v0=pg.getViewport({scale:1}),vp=pg.getViewport({scale:120/v0.width}),c=document.createElement('canvas');c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
    await pg.render({canvasContext:g,viewport:vp}).promise;th.push(c.toDataURL('image/jpeg',0.7));freeCv(c);try{pg.cleanup()}catch(e){}}
-  S.pdf={doc,n,th,sel:0,name:String(name||'PDF')};S.busy=0;
+  S.pdf={doc,n,th,sel:0,name:String(name||'PDF'),blob:sl?null:f};S.busy=0;
   if(n===1)await pickPg(1);
   else if(sl){redraw();dlg(`<h3>בחרו עמוד</h3><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-height:60vh;overflow:auto">${th.map((u,i)=>`<button data-a="edbPg" data-v="${i+1}" style="border:2px solid var(--line);border-radius:8px;background:#fff;padding:3px;color:#333;min-height:60px"><img src="${u}" alt="" style="width:100%;display:block"><small>עמוד ${i+1}</small></button>`).join('')}</div><button class="btn g w" data-a="edbPgX" style="margin-top:8px">ביטול</button>`)}
   else redraw()}
@@ -485,6 +497,72 @@ async function fromPlan(o){if(S.busy||!o)return false;closeDlg();if(root.EdbEdit
   redraw();return true}
  catch(e){S.busy=0;toast(e&&e.message||'הטיוטה לא נפתחה');redraw();return false}}
 ACT.edbPgX=()=>{S.ptg=-1;relPdf();closeDlg();redraw()};
+/* =================== 9.12.2026: כמה קבצים בבת אחת ===================
+   גלריה / PDF עם בחירה מרובה, שיתוף של כמה קבצים לאפליקציה, "הדפס הכל" מהמייל (EdbPrint.fromBlobs). כל תמונה = דף, כל עמוד PDF = דף.
+   מסך אחד: תצוגה של כל הדפים, הגדרה אחת לכולם (A4 מלא – ברירת המחדל / כל התמונה, קווי חיתוך, עותקים) ו"שלח להדפסה" – הדפסה אחת (קבוצה).
+   S.mb = {items:[{kind:'img'|'pdf', blob, fi (הקובץ), p (עמוד), name, th (תמונה ממוזערת)}], fit, cut, title, docs (PDF פתוחים)}.
+   הדפים נוצרים אחד-אחד רק בזמן השליחה (mbPage) – לא כולם בזיכרון. הקבצים המקוריים נשארים בזיכרון עד "אישור" (להדפסה חוזרת) */
+const isPdfF=(b,nm)=>String(b&&b.type||'')==='application/pdf'||/\.pdf$/i.test(String(nm||''));
+// גם בלי סוג ובלי סיומת (למשל קובץ מהמייל ששמו בלי ".pdf") – לפי תחילת הקובץ: %PDF-
+const isPdfB=async(b,nm)=>{if(isPdfF(b,nm))return true;try{const u=new Uint8Array(await b.slice(0,5).arrayBuffer());return String.fromCharCode(...u)==='%PDF-'}catch(e){return false}};
+// תמונה ממוזערת לתצוגה – מסובבת כמו בדף (תמונה לרוחב), JPEG קטן
+function thOf(src,w,h){const r=w>h*1.05,k=200/Math.max(w,h),tw=Math.max(1,Math.round((r?h:w)*k)),th=Math.max(1,Math.round((r?w:h)*k)),c=document.createElement('canvas');c.width=tw;c.height=th;
+ try{const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,tw,th);g.imageSmoothingQuality='high';if(r){g.translate(tw,0);g.rotate(Math.PI/2);g.drawImage(src,0,0,th,tw)}else g.drawImage(src,0,0,tw,th);return c.toDataURL('image/jpeg',0.7)}finally{freeCv(c)}}
+function mbDoc(M,fi,b){if(!M.docs.has(fi)){const p=(async()=>{if(typeof pdfLoad!=='function')throw new Error('PDF לא נתמך כאן');const lib=await pdfLoad();return lib.getDocument({data:new Uint8Array(await b.arrayBuffer())}).promise})();p.catch(()=>M.docs.delete(fi));M.docs.set(fi,p)}return M.docs.get(fi)}
+function mbRel(M){if(!M)return;M.docs.forEach(p=>p.then(d=>{try{d.destroy()}catch(e){}},()=>{}));M.docs.clear()}
+function mbFree(){const M=S.mb;S.mb=null;mbRel(M)} // הקבצים עצמם (blob) נשארים אצל מי שעוד מחזיק אותם (הדפסה חוזרת)
+async function pgCanvas(doc,p,cap){const pg=await doc.getPage(p),v0=pg.getViewport({scale:1}),W=PG.w-2*PG.m,H=PG.h-2*PG.m,l=v0.width>v0.height,vp=pg.getViewport({scale:cap?pdfScale(v0.width,v0.height,l?H:W,l?W:H,cap):120*1.7/Math.max(v0.width,v0.height)}),c=document.createElement('canvas');c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);
+ const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);try{await pg.render({canvasContext:g,viewport:vp}).promise}finally{try{pg.cleanup()}catch(e){}}return c}
+// קנבס המקור של דף (עד capG בצד הארוך – כמו תמונה רגילה)
+async function mbSrc(M,it){if(it.kind==='pdf')return pgCanvas(await mbDoc(M,it.fi,it.blob),it.p,capG(devMem()));
+ const im=await loadImg(it.blob);try{const F=fitCap(im.naturalWidth,im.naturalHeight,capG(devMem())),c=document.createElement('canvas');c.width=F.w;c.height=F.h;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,F.w,F.h);g.imageSmoothingQuality='high';g.drawImage(im,0,0,F.w,F.h);return c}finally{im.src=''}}
+const jpgOf=c=>new Promise((res,rej)=>c.toBlob(b=>b?b.arrayBuffer().then(a=>res({w:c.width,h:c.height,jpg:new Uint8Array(a)}),rej):rej(new Error('התמונה לא נוצרה')),'image/jpeg',0.92));
+// דף i: pdf=false – PNG (לתחנה / לעוזר / לדפדפן, 600 DPI כשאפשר); pdf=true – תיאור עמוד ל-PDF (טלפון): JPEG ב-300 DPI, כדי שקובץ של הרבה דפים לא יהיה ענק
+async function mbPage(M,i,pdf){const it=M.items[i];if(!it)throw new Error('הדף לא נמצא');const src=await mbSrc(M,it),f=mbFit(src.width,src.height,M.fit);let cc=null,sc=null;
+ try{const need=!(f.sx<0.5&&f.sy<0.5&&Math.abs(f.sw-src.width)<1&&Math.abs(f.sh-src.height)<1);
+  if(need){cc=document.createElement('canvas');cc.width=Math.max(1,Math.round(f.sw));cc.height=Math.max(1,Math.round(f.sh));const g=cc.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cc.width,cc.height);g.drawImage(src,f.sx,f.sy,f.sw,f.sh,0,0,cc.width,cc.height)}
+  const im=cc||src,pg={imgs:[],draws:[Object.assign({i:0,x:f.x,y:f.y,w:f.w,h:f.h},f.r?{r:1}:{})],cuts:M.cut?[Object.assign({c:false},f.cut)]:[],cal:calGet()};
+  if(pdf){blankChk(pg,[im]);const F=fitCap(im.width,im.height,pxD(Math.max(f.w,f.h),DPI));sc=document.createElement('canvas');sc.width=F.w;sc.height=F.h;const g=sc.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,F.w,F.h);pg.imgs=[await jpgOf(sc)];return pg}
+  return (await dpiTry(dpiPlan(devMem()),d=>pageBlob(pg,[im],true,d),upLim())).b}
+ finally{freeCv(sc);freeCv(cc);freeCv(src);if(i===M.items.length-1&&M!==S.mb)mbRel(M)}}
+// פתיחה: files = [{blob, name}] → מסך "כמה קבצים". העבודה הפתוחה נשמרת קודם (כמו fromBlob)
+async function mbOpen(files,opts){if(S.busy||!ok())return false;try{if(typeof closeDlg==='function')closeDlg()}catch(e){}if(root.EdbEdit)root.EdbEdit.unmount();
+ try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();rbOff();S.rst=1;if(cur().v!=='edb'&&typeof root.go==='function')root.go('edb');
+ const M={items:[],fit:'full',cut:false,title:String(opts&&opts.title||'').slice(0,60),docs:new Map()};S.mb=M;S.busy=1;redraw();let bad=0,over=0;
+ try{for(let fi=0;fi<files.length;fi++){const f=files[fi]||{},b=f.blob,nm=String(f.name||b&&b.name||'קובץ').slice(0,80);if(!b){bad++;continue}
+   try{if(await isPdfB(b,nm)){const doc=await mbDoc(M,fi,b);for(let p=1;p<=doc.numPages;p++){if(M.items.length>=MBMAX){over++;continue}const c=await pgCanvas(doc,p,0);try{M.items.push({kind:'pdf',blob:b,fi,p,name:nm+(doc.numPages>1?' – עמוד '+p:''),th:thOf(c,c.width,c.height)})}finally{freeCv(c)}}}
+    else{if(M.items.length>=MBMAX){over++;continue}const im=await loadImg(b);try{M.items.push({kind:'img',blob:b,fi,name:nm,th:thOf(im,im.naturalWidth,im.naturalHeight)})}finally{im.src=''}}}
+   catch(e){bad++}
+   if(S.mb!==M)return false; // יצאו / נפתחה עבודה אחרת באמצע
+   redraw()}}
+ finally{if(S.mb===M)S.busy=0;mbRel(M)}
+ if(!M.items.length){S.mb=null;toast('הקבצים לא נפתחו');redraw();return false}
+ if(bad||over)toast([bad?bad+' קבצים לא נפתחו':'',over?'עד '+MBMAX+' דפים בבת אחת – '+over+' דפים לא נכנסו':''].filter(Boolean).join(' · '));
+ redraw();return true}
+// API ציבורי (גם לחלון המייל – "הדפס הכל"): files = [{blob, name}], opts = {title}. קובץ אחד – בדיוק כמו קודם (עריכה, גודל, צורה)
+async function fromBlobs(files,opts){const F=(Array.isArray(files)?files:[]).filter(f=>f&&f.blob);if(!F.length||!ok())return false;
+ if(F.length===1){const f=F[0];if(S.busy)return false;if(cur().v!=='edb'&&typeof root.go==='function')root.go('edb');S.rst=1;await fromBlob(f.blob,String(f.name||f.blob.name||'').slice(0,80),await isPdfB(f.blob,f.name)?'application/pdf':'');return true}
+ return mbOpen(F,opts)}
+ACT.edbPgAll=()=>{const P=S.pdf;if(P&&P.blob)mbOpen([{blob:P.blob,name:P.name}],{title:P.name})};
+function stepMulti(){const M=S.mb,n=M.items.length,X=St(),p=X?X.cfg():{on:false,name:''},sOn=X&&X.stnOn(S.stn);stnLoad();
+ let h=`<div class="edH">${M.title?fnH(M.title)+' – ':''}${n===1?'דף אחד':n+' דפים'}${S.busy?' · טוען…':''}</div>`;
+ h+=p.on?`<div class="edWarn">המחשב הזה הוא תחנת ההדפסה: ההדפסה נשלחת ישר למדפסת "${esc(p.name)}" דרך עוזר ההדפסה</div>`:sOn?`<div class="card" style="font-weight:700">יש תחנת הדפסה במחשב – בלחיצה על "שלח להדפסה" אפשר לבחור: שליחה למחשב או ${isNatv()?'הדפסה מהטלפון':'הדפסה מהמכשיר הזה'}</div>`:`<div class="edWarn">בחלון ההדפסה בחרו גודל 100% (לא 'התאם לדף')</div>`;
+ h+=`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin:10px 0">${M.items.map((it,i)=>`<div style="border:1px solid var(--line);border-radius:10px;padding:4px;min-width:0;position:relative"><div style="aspect-ratio:210/297;background:#fff;border-radius:4px;overflow:hidden;padding:${M.fit==='fit'?'2.4%':'0'}"><img src="${esc(it.th)}" alt="" style="width:100%;height:100%;object-fit:${M.fit==='fit'?'contain':'cover'};display:block"></div><small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px">${i+1}. ${fnH(it.name)}</small><button class="btn g s" data-a="edbMbDel" data-v="${i}" aria-label="הסרת דף ${i+1}" style="position:absolute;top:6px;inset-inline-start:6px;min-height:32px;min-width:32px;padding:0">✕</button></div>`).join('')}</div>`;
+ h+=`<div class="card"><b>הגדרה לכל הדפים</b><div class="edR" style="margin-top:8px"><button class="btn${M.fit==='full'?'':' g'}" data-a="edbMbFit" data-v="full" aria-pressed="${M.fit==='full'}">A4 מלא</button><button class="btn${M.fit==='fit'?'':' g'}" data-a="edbMbFit" data-v="fit" aria-pressed="${M.fit==='fit'}">כל התמונה</button></div>
+<small class="note" style="display:block;margin-top:4px">${M.fit==='fit'?'כל התמונה נכנסת לדף, בלי חיתוך (עם שוליים לבנים).':'התמונה ממלאת את הדף – קצוות עודפים נחתכים.'} תמונה לרוחב מסובבת לבד.</small>
+<label class="row" style="gap:8px;align-items:center;margin-top:10px;min-height:44px"><input type="checkbox" data-c="edbMbCut"${M.cut?' checked':''} style="width:24px;height:24px"> קווי חיתוך אפורים</label>
+${cpBox()}<button class="btn w" data-a="edbMbGo" style="margin-top:8px"${S.busy||!n?' disabled':''}>שלח להדפסה</button></div>
+<div class="edNav"><button class="btn g" data-a="edbMbX">ביטול</button></div>`;
+ return h}
+ACT.edbMbFit=el=>{if(!S.mb)return;S.mb.fit=el.dataset.v==='fit'?'fit':'full';rerender()};
+CHG.edbMbCut=el=>{if(S.mb)S.mb.cut=!!el.checked};
+ACT.edbMbDel=el=>{const M=S.mb,i=+el.dataset.v;if(!M||S.busy||!(i>=0&&i<M.items.length))return;M.items.splice(i,1);if(!M.items.length){mbFree();S.st=1}rerender()};
+ACT.edbMbX=()=>{if(S.busy)return;mbFree();S.st=1;S.rst=1;rerender()};
+ACT.edbMbGo=async el=>{const M=S.mb;if(pBusy||S.busy||!M||!M.items.length)return;pBusy=1;if(el)el.disabled=true;toast('מכין להדפסה…');
+ try{const n=M.items.length;
+  doneMsg(await go({cp:S.cp,name:'edible',title:M.title||(n===1?'דף אכיל':'דף אכיל – '+n+' דפים'),pages:{n,get:i=>mbPage(M,i,false)},
+   pdfF:async k=>{const P=[];for(let i=0;i<n;i++)P.push(await mbPage(M,i,true));const R=rep(P,k);return mkPdf(R.length===1?R[0]:R)},onSent:()=>cpReset()}))}
+ catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}finally{pBusy=0;if(el)el.disabled=false}};
 
 /* =================== סבב 2ב: היסטוריה (ביטול / חזרה) =================== */
 // מצב העבודה כפרמטרים בלבד (בלי תמונות). כל שינוי מסמן mark(); 400ms בלי שינוי נוספים = צעד אחד בהיסטוריה (עד 30)
@@ -536,7 +614,7 @@ function save(){if(!S.pid||!S.img)return SQ;const pid=S.pid,ims=S.imgs.slice(),n
    S.saveErr=''}
   catch(e){const m=quotaErr(e)?'אין מספיק מקום פנוי במכשיר לשמירת הפרויקט. מוחקים פרויקטים ישנים (📁 פרויקטים) או מפנים מקום. העבודה הנוכחית עדיין פתוחה, אבל לא נשמרת.':'שמירת הפרויקט במכשיר נכשלה. העבודה הנוכחית עדיין פתוחה.';if(S.saveErr!==m){S.saveErr=m;try{toast(m)}catch(x){}}}};
  return SQ=SQ.then(job,job)}
-function resetWork(){if(root.EdbEdit)root.EdbEdit.unmount();clearTimeout(MT);MT=0;clearTimeout(AT);freeAll();relPdf();S.pr=0;S.alb=null;S.pid=null;S.ow="";S.pname='';S.st=1;S.ds=[newD(0)];S.slots=[];S.selS=-1;S.sel=-1;S.mode='all';S.L=null;S.ptg=-1;PEND=null;S.mx=null;S.mxp=0;S.src='';if(S.k==='mx')S.k='c12'}
+function resetWork(){if(root.EdbEdit)root.EdbEdit.unmount();clearTimeout(MT);MT=0;clearTimeout(AT);freeAll();relPdf();mbFree();S.pr=0;S.alb=null;S.pid=null;S.ow="";S.pname='';S.st=1;S.ds=[newD(0)];S.slots=[];S.selS=-1;S.sel=-1;S.mode='all';S.L=null;S.ptg=-1;PEND=null;S.mx=null;S.mxp=0;S.src='';if(S.k==='mx')S.k='c12'}
 async function openProj(id,silent){if(S.busy)return;S.busy=1;redraw();
  try{if(S.pid&&S.img&&S.pid!==id){commit();await save()}
   const rec=await dbGet('proj',id);if(!mineP(rec))throw new Error('missing');const st=root.EdbCore.projUnpack(rec);if(!st)throw new Error('missing');
@@ -550,7 +628,7 @@ async function openProj(id,silent){if(S.busy)return;S.busy=1;redraw();
  finally{S.busy=0;redraw()}}
 async function projDlg(){try{if(S.pid&&S.img){commit();await save()}const R=(await dbAll('proj')).filter(mineP).sort((a,b)=>(b.at||0)-(a.at||0)),dt=t=>{try{return new Date(t).toLocaleString('he-IL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}catch(e){return ''}};
  dlg(`<h3>הפרויקטים שלי</h3><p class="note">הפרויקטים נשמרים במכשיר הזה בלבד (לא בענן). העבודה הנוכחית נשמרת לבד.</p><div style="max-height:55vh;overflow:auto">${R.length?R.map(r=>{let lt='';try{lt=layTxt(layout(r.k,r.cu))}catch(e){}
-  return `<div style="display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:6px;margin-bottom:6px${r.id===S.pid?';border-color:var(--acc)':''}"><button data-a="edbPOpen" data-v="${esc(r.id)}" style="flex:1;min-width:0;display:flex;gap:8px;align-items:center;background:none;border:0;color:inherit;text-align:start;min-height:64px;font:inherit"><img src="${esc(r.th||'')}" alt="" style="width:42px;height:60px;object-fit:contain;background:#fff;border-radius:4px;flex:none"><span style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis">${esc(r.name||'פרויקט')}${r.id===S.pid?' (פתוח)':''}</b><small class="note" style="display:block">${esc(dt(r.at))} · ${esc(lt)}</small></span></button><button class="btn g s" data-a="edbPRen" data-v="${esc(r.id)}" style="flex:none">שם</button><button class="btn r s" data-a="edbPDel" data-v="${esc(r.id)}" style="flex:none">מחיקה</button></div>`}).join(''):'<p class="note">אין עדיין פרויקטים שמורים.</p>'}</div>
+  return `<div style="display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:6px;margin-bottom:6px${r.id===S.pid?';border-color:var(--acc)':''}"><button data-a="edbPOpen" data-v="${esc(r.id)}" style="flex:1;min-width:0;display:flex;gap:8px;align-items:center;background:none;border:0;color:inherit;text-align:start;min-height:64px;font:inherit"><img src="${esc(r.th||'')}" alt="" style="width:42px;height:60px;object-fit:contain;background:#fff;border-radius:4px;flex:none"><span style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis">${fnH(r.name||'פרויקט')}${r.id===S.pid?' (פתוח)':''}</b><small class="note" style="display:block">${esc(dt(r.at))} · ${esc(lt)}</small></span></button><button class="btn g s" data-a="edbPRen" data-v="${esc(r.id)}" style="flex:none">שם</button><button class="btn r s" data-a="edbPDel" data-v="${esc(r.id)}" style="flex:none">מחיקה</button></div>`}).join(''):'<p class="note">אין עדיין פרויקטים שמורים.</p>'}</div>
 <div style="display:flex;gap:8px;margin-top:8px"><button class="btn w" data-a="edbNew">פרויקט חדש</button><button class="btn g w" data-a="closeDlg">סגירה</button></div>`)}
  catch(e){toast('אין גישה לפרויקטים השמורים במכשיר הזה')}}
 ACT.edbProjs=()=>{projDlg()};
@@ -602,7 +680,9 @@ const pageImg=async(pg,srcs)=>URL.createObjectURL(await pageBlob(pg,srcs));
    3. טלפון: התוסף PdfPrint (חלון ההדפסה של אנדרואיד, A4).
    4. דפדפן: iframe נסתר, @page A4 בלי שוליים, כל עמוד <img> של 210×297 מ"מ, ואז print(). */
 const pagesOf=async o=>typeof o.pages==='function'?await o.pages():(o.pages||[]);
-async function viaWeb(o){const U=(await pagesOf(o)).map(b=>URL.createObjectURL(b));
+// 9.12.2026: pages יכול להיות גם {n, get: async i => Blob} (כמה קבצים – כל דף נוצר רק כשצריך). pgArr – כל הדפים כמערך (מחשב / דפדפן)
+const pgArr=async P=>{if(Array.isArray(P))return P;const o=[];for(let i=0;i<(P&&P.n||0);i++)o.push(await P.get(i));return o};
+async function viaWeb(o){const U=(await pgArr(await pagesOf(o))).map(b=>URL.createObjectURL(b));
  const old=document.getElementById('edbPf');if(old)old.remove();
  const f=document.createElement('iframe');f.id='edbPf';f.setAttribute('aria-hidden','true');f.tabIndex=-1;f.style.cssText='position:fixed;left:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none';
  document.body.appendChild(f);const D=f.contentDocument;
@@ -611,16 +691,17 @@ async function viaWeb(o){const U=(await pagesOf(o)).map(b=>URL.createObjectURL(b
  f.contentWindow.focus();f.contentWindow.print();
  setTimeout(()=>{if(document.getElementById('edbPf')===f)f.remove();U.forEach(u=>{try{URL.revokeObjectURL(u)}catch(e){}})},120000);return true}
 // סבב 5: o.alb – דף מהאלבום (לתחנה: הפניה בלי העלאה); o.pdfF – יצירת ה-PDF רק כשצריך (טלפון); o.onSent – אחרי שליחה מוצלחת (סימון "הודפס")
-// 7.12.2026: o.cp – כמות עותקים. תחנה (המחשב הזה / שליחה למחשב): עבודה נפרדת לכל עותק (בתור, אחת אחרי השנייה – כל עבודה בגבולות של עוזר ההדפסה);
-//   טלפון: PDF אחד עם העמודים חוזרים (o.pdfF(cp)); דפדפן: העמודים חוזרים
+// 7.12.2026: o.cp – כמות עותקים. טלפון: PDF אחד עם העמודים חוזרים (o.pdfF(cp)); דפדפן: העמודים חוזרים
+// 9.12.2026 (הדפסה מקובצת): כל מה שנשלח בפעולה אחת – כל הדפים וכל העותקים – הוא הדפסה אחת: שליחה למחשב – קבוצה אחת בענן (פס אחד, אישור אחד);
+//   המחשב הזה = תחנה – עבודות באותה קבוצה בחלון של התחנה (עד 10 דפים לעבודה – המגבלה של עוזר ההדפסה)
 async function send(o){const how=await send0(o);if(o.onSent&&['helper','queued','station','native','web'].includes(how)){try{o.onSent(how)}catch(e){}}return how}
 async function send0(o){const X=St(),c=X?X.cfg():null;
- const cp=cpN(o.cp),ttl=i=>cp>1?(o.title||'דף אכיל')+' ('+(i+1)+'/'+cp+')':o.title;
- if(c&&c.on){const pg=await pagesOf(o);let r0=null;for(let i=0;i<cp;i++){const r=await X.local(pg,o.name);if(!i)r0=r}return r0&&r0.queued?'queued':'helper'} // המצב (חסר נייר / הודפס) – בחלון ההודעות של התחנה
- if(o.how==='station'&&X){const pg=o.alb?null:await pagesOf(o);for(let i=0;i<cp;i++){const r=o.alb?await X.sendAlb(o.alb,ttl(i)):await X.send(pg,ttl(i));if(r===false)return 'station-fail'}return 'station'}
+ const cp=cpN(o.cp),ttl=cp>1?(o.title||'דף אכיל')+' ('+cp+' עותקים)':o.title;
+ if(c&&c.on){const pg=await pgArr(await pagesOf(o)),g=cp>1?'L'+Math.random().toString(36).slice(2,12):'';let r0=null;for(let i=0;i<cp;i++){const r=await X.local(pg,o.name,{g,gn:g?pg.length*cp:0});if(!i)r0=r}return r0&&r0.queued?'queued':'helper'} // המצב (חסר נייר / הודפס) – בחלון ההודעות של התחנה
+ if(o.how==='station'&&X){let r;if(o.alb)r=await X.sendAlb(o.alb,ttl,cp);else{const P=await pagesOf(o),A=Array.isArray(P),n=A?P.length:P.n;r=await X.send(cp>1?{n:n*cp,get:i=>A?P[i%n]:P.get(i%n)}:P,ttl)}return r===false?'station-fail':'station'}
  const C=typeof shNat==='function'?shNat():null;
  if(C&&C.Plugins&&C.Plugins.PdfPrint){await C.Plugins.PdfPrint.print({name:o.name||'edible',data:o.pdfB64||shB64(o.pdf||await o.pdfF(cp))});return 'native'}
- await viaWeb(cp>1?Object.assign({},o,{pages:rep(await pagesOf(o),cp)}):o);return 'web'}
+ await viaWeb(cp>1?Object.assign({},o,{pages:rep(await pgArr(await pagesOf(o)),cp)}):o);return 'web'}
 // לפני שליחה: יש תחנה פעילה בעסק והמכשיר הזה אינו התחנה – חלון בחירה (ברירת המחדל, הכפתור הראשון: שליחה למחשב).
 // תמונות העמוד נוצרות לפני החלון (הקנבסים משתחררים מיד), ונשמרות ב-PEND עד הבחירה
 let PEND=null;
@@ -726,7 +807,7 @@ const albThSet=im=>{if(!im||im.dataset.ld)return;const id=im.dataset.th,a=albOf(
 const albThAll=()=>document.querySelectorAll('#edbW img[data-th],#dlg img[data-th]').forEach(im=>{if(!im.closest('#edbAlbG'))albThSet(im)});
 function albFree(){try{if(AL.io)AL.io.disconnect()}catch(e){}AL.io=null;AL.th.forEach(u=>{try{URL.revokeObjectURL(u)}catch(e){}});AL.th.clear()}
 // רשת הדפים: רק הנראים נטענים (IntersectionObserver); חיפוש לפי שם – הסתרה בלי ציור מחדש
-const albCell=a=>`<button data-a="edbAlbOpen" data-v="${esc(a.id)}" data-n="${esc(albQ(a.nm))}" style="border:2px solid var(--line);border-radius:10px;background:var(--card);color:inherit;padding:4px;min-height:44px;font:inherit;text-align:center;min-width:0"><img data-th="${esc(a.id)}" alt="" style="width:100%;aspect-ratio:210/297;object-fit:contain;background:#fff;border-radius:4px;display:block"><small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px">${esc(a.nm)}</small>${a.st!=='ok'?'<small style="display:block;color:#e0483e">השמירה לא הושלמה</small>':''}</button>`;
+const albCell=a=>`<button data-a="edbAlbOpen" data-v="${esc(a.id)}" data-n="${esc(albQ(a.nm))}" style="border:2px solid var(--line);border-radius:10px;background:var(--card);color:inherit;padding:4px;min-height:44px;font:inherit;text-align:center;min-width:0"><img data-th="${esc(a.id)}" alt="" style="width:100%;aspect-ratio:210/297;object-fit:contain;background:#fff;border-radius:4px;display:block"><small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px">${fnH(a.nm)}</small>${a.st!=='ok'?'<small style="display:block;color:#e0483e">השמירה לא הושלמה</small>':''}</button>`;
 function albFilter(){const g=document.getElementById('edbAlbG'),q=albQ(AL.q);if(!g)return;let n=0;g.querySelectorAll('[data-n]').forEach(b=>{const v=!q||b.dataset.n.includes(q);b.style.display=v?'':'none';if(v)n++});const e=document.getElementById('edbAlbE');if(e)e.textContent=n?'':q?'לא נמצאו דפים בשם הזה':'אין עדיין דפים באלבום. שומרים דף בצעד 3 (הדפסה) – "שמור לאלבום".'}
 async function albDlg(){const H3='<h3>אלבום דפים מוכנים</h3>';dlg(H3+'<p class="note">טוען…</p>');let L;
  try{L=await albLoad(true)}catch(e){dlg(H3+`<p class="note">${e&&e.offline?'אין חיבור לאינטרנט – האלבום נמצא בענן.':'האלבום לא נטען.'}</p><button class="btn g w" data-a="closeDlg">סגירה</button>`);return}
@@ -742,7 +823,7 @@ ACT.edbAlb=()=>{albDlg()};
 INP.edbAlbQ=el=>{AL.q=String(el.value||'').slice(0,60);albFilter()};
 // תצוגה מקדימה: הדפסה מיד / פתיחה לעריכה; שינוי שם – היוצר או מנהל; מחיקה – מנהל
 ACT.edbAlbOpen=el=>{const a=albOf(el&&el.dataset.v);if(!a)return;const M=mgr(),me=a.by===(SY&&SY.uid);
- dlg(`<h3 style="overflow-wrap:anywhere">${esc(a.nm)}</h3><div style="text-align:center"><img data-th="${esc(a.id)}" alt="" style="width:min(62vw,240px);aspect-ratio:210/297;object-fit:contain;background:#fff;border-radius:6px;box-shadow:0 1px 6px #0008"></div><p class="note" style="text-align:center;margin:6px 0 10px">${esc(albLay(a))}${a.at?' · נשמר '+esc(albDt(a.at)):''}</p>
+ dlg(`<h3 style="overflow-wrap:anywhere">${fnH(a.nm)}</h3><div style="text-align:center"><img data-th="${esc(a.id)}" alt="" style="width:min(62vw,240px);aspect-ratio:210/297;object-fit:contain;background:#fff;border-radius:6px;box-shadow:0 1px 6px #0008"></div><p class="note" style="text-align:center;margin:6px 0 10px">${esc(albLay(a))}${a.at?' · נשמר '+esc(albDt(a.at)):''}</p>
 ${a.st==='ok'?`<div style="display:flex;flex-direction:column;gap:8px"><button class="btn w" data-a="edbAlbGo" data-v="${esc(a.id)}">הדפס עכשיו</button><button class="btn g w" data-a="edbAlbEdit" data-v="${esc(a.id)}">פתח לעריכה</button></div>`:'<p class="note" style="color:#e0483e">השמירה של הדף הזה לא הושלמה (הקבצים לא עלו). אפשר למחוק אותו.</p>'}
 ${(M||me)&&a.st==='ok'||M?`<div style="display:flex;gap:8px;margin-top:8px">${(M||me)&&a.st==='ok'?`<button class="btn g w" data-a="edbAlbRen" data-v="${esc(a.id)}">שינוי שם</button>`:''}${M?`<button class="btn r w" data-a="edbAlbDel" data-v="${esc(a.id)}">מחיקה</button>`:''}</div>`:''}<button class="btn g w" data-a="edbAlb" style="margin-top:8px">חזרה לאלבום</button>`);
  albThSet(document.querySelector('#dlg img[data-th]'))};
@@ -768,7 +849,7 @@ ACT.edbAlbRen=el=>{const a=albOf(el&&el.dataset.v);if(!a)return;dlg(`<h3>שינ�
 FRM.edbAlbRen=async f=>{const id=(f.querySelector('[name=id]')||{}).value,n=String((f.querySelector('[name=n]')||{}).value||'').trim().slice(0,60),a=albOf(id);if(!a)return;if(!n){toast('הקלידו שם');return}
  try{await fsx('/edba/'+id+'?updateMask.fieldPaths=nm&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:fldA({nm:n})})});a.nm=n;if(S.alb&&S.alb.id===id){S.alb.nm=n;redraw()}toast('השם עודכן');ACT.edbAlbOpen({dataset:{v:id}})}
  catch(e){toast(e&&e.code===403?'אין הרשאה לשנות את השם':'שינוי השם נכשל')}};
-ACT.edbAlbDel=el=>{const a=albOf(el&&el.dataset.v);if(!a||!mgr())return;dlg(`<h3>מחיקה מהאלבום</h3><p>למחוק את "${esc(a.nm)}"? הדף יימחק מהאלבום בכל הטלפונים והמחשבים בעסק, ואי אפשר לשחזר אותו.</p><div style="display:flex;gap:8px"><button class="btn r w" data-a="edbAlbDel2" data-v="${esc(a.id)}">מחיקה</button><button class="btn g w" data-a="edbAlbOpen" data-v="${esc(a.id)}">ביטול</button></div>`)};
+ACT.edbAlbDel=el=>{const a=albOf(el&&el.dataset.v);if(!a||!mgr())return;dlg(`<h3>מחיקה מהאלבום</h3><p>למחוק את "${fnH(a.nm)}"? הדף יימחק מהאלבום בכל הטלפונים והמחשבים בעסק, ואי אפשר לשחזר אותו.</p><div style="display:flex;gap:8px"><button class="btn r w" data-a="edbAlbDel2" data-v="${esc(a.id)}">מחיקה</button><button class="btn g w" data-a="edbAlbOpen" data-v="${esc(a.id)}">ביטול</button></div>`)};
 ACT.edbAlbDel2=async el=>{const id=el&&el.dataset.v;if(!id||!mgr())return;
  try{const t=await tok();for(const f of ['page.png','thumb.jpg']){const r=await fetch(STB()+'/'+encodeURIComponent(albF(id,f)),{method:'DELETE',headers:{Authorization:'Firebase '+t}});if(!r.ok&&r.status!==404)throw new Error('del '+r.status)}
   await fsx('/edba/'+id,{method:'DELETE'});AL.L=(AL.L||[]).filter(x=>x.id!==id);const u=AL.th.get(id);if(u){URL.revokeObjectURL(u);AL.th.delete(id)}if(S.alb&&S.alb.id===id){S.alb=null;S.st=1;redraw()}toast('נמחק מהאלבום');albDlg()}
@@ -918,7 +999,7 @@ ACT.edbPvOff2=async el=>{const a=normTo(pvTo());if(el)el.disabled=true;closeDlg(
  catch(e){toast('הביטול נכשל: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
 // ביציאה מהמסך – משחררים את התמונה ואת קובץ ה-PDF (זיכרון). בדיקה כל 2 שניות כשיש תמונה
 setInterval(()=>{if(S.img&&S.ow&&S.ow!==own()){resetWork();S.rst=0;return} // משתמש / עסק אחר במכשיר – לא שומרים בשמו ולא משאירים בזיכרון
- if(onEdb())return;if(RB)rbOff();if(AL.th.size)albFree(); // סבב 5: יציאה מהמסך – הפס נעלם, התמונות הממוזערות של האלבום משתחררות
+ if(onEdb())return;if(RB)rbOff();if(AL.th.size)albFree();if(S.mb&&!S.busy)mbFree(); // סבב 5: יציאה מהמסך – הפס נעלם, התמונות הממוזערות של האלבום משתחררות
  if(!S.img&&!S.pdf&&!S.alb){S.rst=0;return} // הכניסה הבאה – שוב מצעד 1, עם השאלה על העבודה הקודמת
  commit();save();resetWork();S.rst=0},2000); // יציאה מהמסך: שמירה אוטומטית (הפרמטרים והתמונות נשמרים במכשיר) ואז שחרור הזיכרון; בכניסה הבאה העבודה נפתחת מחדש
 try{document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.pid&&S.img){commit();save()}})}catch(e){}
@@ -926,5 +1007,5 @@ try{document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.pid&
 async function shareIn(f){if(!ok()||!f)return false;try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();S.rst=1;/* בלי השאלה "להמשיך את העבודה הקודמת?" */
  try{if(typeof closeDlg==='function')closeDlg()}catch(e){}if(cur().v!=='edb'&&typeof root.go==='function')root.go('edb');
  const el={files:[f],value:'',dataset:{}};if(String(f.type||'')==='application/pdf')await CHG.edbPdf(el);else await CHG.edbImg(el);return true}
-root.EdbPrint={sec,shareIn,fromPlan,fromSpec,bizOf,askBiz:a=>{PV.ask=a;setTimeout(pvAskBiz,400)},szD,S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
+root.EdbPrint={sec,shareIn,fromBlobs,fromPlan,fromSpec,bizOf,askBiz:a=>{PV.ask=a;setTimeout(pvAskBiz,400)},szD,S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
 })(typeof window!=='undefined'?window:globalThis);

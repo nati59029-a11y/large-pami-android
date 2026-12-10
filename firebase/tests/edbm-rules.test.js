@@ -112,7 +112,7 @@ for (const E of ENVS) {
       for (const u of [E.mgr, E.edb, E.edb2]) { await assertSucceeds(st(u).ref(F(MID)).getMetadata(), u); await assertSucceeds(st(u).ref(F(MID, 1)).getMetadata(), u + ' PDF'); }
       await assertFails(st(E.edb).ref(F(MID2)).getMetadata(), 'אחרי "טופל"');
       await assertFails(st(E.edb).ref(F(MID3)).getMetadata(), 'אין מסמך edbm');
-      await assertFails(st(E.edb).ref(F(MID, 4)).getMetadata(), 'שם קובץ 4');
+      await assertFails(st(E.edb).ref(F(MID, 20)).getMetadata(), 'שם קובץ 20'); // 9.12.2026: 0–19 חוקיים (עד 20 קבצים)
       await assertFails(st(E.oth).ref(F(MID)).getMetadata(), 'עסק אחר');
       await assertFails(st(E.out).ref(F(MID)).getMetadata(), 'מושבת');
       await assertFails(env.unauthenticatedContext().storage().ref(F(MID)).getMetadata(), 'לא מחובר');

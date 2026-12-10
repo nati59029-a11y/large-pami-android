@@ -25,11 +25,14 @@ const ok=()=>!!SY&&!!SY.refresh&&!SY.mg&&!(typeof bzSus==='function'&&bzSus())&&
 const pre=()=>(typeof bzB==='function'&&bzB()?'b/'+SY.bizId+'/':'');
 const TYPES=['image/png','image/jpeg','image/webp','application/pdf'];
 // נתיב קובץ תקין – רק בתיקייה של העסק הזה
-const okPath=p=>/^(b\/[a-z0-9-]{3,30}\/)?edb_mail\/m[0-9a-f]{32}\/[0-3]$/.test(String(p||''))&&String(p).indexOf(pre()+'edb_mail/')===0;
+// 9.12.2026: עד 20 קבצים לפריט (0–19; היה 0–3), ואישורי תשלום p0–p9 (pay – לא להדפסה)
+const okPath=p=>/^(b\/[a-z0-9-]{3,30}\/)?edb_mail\/m[0-9a-f]{32}\/([0-9]|1[0-9])$/.test(String(p||''))&&String(p).indexOf(pre()+'edb_mail/')===0;
+const okPay=p=>/^(b\/[a-z0-9-]{3,30}\/)?edb_mail\/m[0-9a-f]{32}\/p[0-9]$/.test(String(p||''))&&String(p).indexOf(pre()+'edb_mail/')===0;
 const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';
 function norm(x){if(!x||typeof x.id!=='string')return null;
- const files=(Array.isArray(x.files)?x.files:[]).filter(f=>f&&okPath(f.path)&&TYPES.includes(f.type)).slice(0,4).map(f=>Object.assign({path:f.path,type:f.type,name:str(f.name,80)||'קובץ',w:+f.w||0,h:+f.h||0},boxOf(f.box)?{box:boxOf(f.box)}:{}));
- return{id:x.id,src:x.src==='app'?'app':'',from:str(x.from,200),subj:str(x.subj,200),txt:str(x.txt,1000),note:str(x.note,200),at:+x.at||0,files,st:x.st,ua:x.ua===true,plan:planOf(x.plan,files.length),ask:askOf(x.ask),pv:pvOf(x.pv),
+ const files=(Array.isArray(x.files)?x.files:[]).filter(f=>f&&okPath(f.path)&&TYPES.includes(f.type)).slice(0,20).map(f=>Object.assign({path:f.path,type:f.type,name:str(f.name,80)||'קובץ',w:+f.w||0,h:+f.h||0,pg:Number.isInteger(f.pg)&&f.pg>0&&f.pg<=1000?f.pg:0},boxOf(f.box)?{box:boxOf(f.box)}:{}));
+ const pay=(Array.isArray(x.pay)?x.pay:[]).filter(f=>f&&okPay(f.path)&&TYPES.includes(f.type)).slice(0,10).map(f=>({path:f.path,type:f.type,name:str(f.name,80)||'אישור תשלום'}));
+ return{id:x.id,src:x.src==='app'?'app':'',from:str(x.from,200),subj:str(x.subj,200),txt:str(x.txt,1000),note:str(x.note,200),at:+x.at||0,files,pay,st:x.st,ua:x.ua===true,plan:planOf(x.plan,files.length),ask:askOf(x.ask),pv:pvOf(x.pv),
  // שלב ד': גיטי – מענה מיידי, "לטיפול", נציג אנושי, הודעת "הודפס" / "עיכוב", מענה של נציג (רק השרת כותב)
  ack:x.ack&&typeof x.ack==='object'?str(x.ack.st,10):'',td:x.td&&typeof x.td==='object'&&typeof x.td.why==='string'?{why:str(x.td.why,20),txt:str(x.td.txt,300),ans:str(x.td.ans,300),at:+x.td.at||0,kn:x.td.kn&&typeof x.td.kn==='object'&&/^kn[0-9a-f]{16}$/.test(String(x.td.kn.id||''))?{id:x.td.kn.id,a:str(x.td.kn.a,300)}:null}:null,
  hu:x.hu===true,okm:x.okm&&typeof x.okm==='object'?str(x.okm.st,10):'',erm:x.erm&&typeof x.erm==='object'?str(x.erm.st,10):'',rp:x.rp&&typeof x.rp==='object'?{txt:str(x.rp.txt,300),at:+x.rp.at||0}:null}}
@@ -85,8 +88,15 @@ function thumb(im){const p=im.dataset.p,it=M.L.find(x=>x.files.some(f=>f.path===
  const run=async()=>{TQ++;try{const u=URL.createObjectURL(await fget(f));M.th.set(p,u);if(im.isConnected)im.src=u}catch(e){if(im.isConnected)im.alt='לא נטען'}TQ--;const nx=TW.shift();if(nx)nx()};if(TQ<3)run();else TW.push(run)}
 
 /* ---------- הרשימה ---------- */
+// 9.12.2026: שם קובץ בבידוד כיוון – שם בעברית: <bdi> לשם והסיומת בכיוון LTR; שם בלי עברית (1001407732.jpg) – כולו LTR
+function fnH(n){const s=String(n||''),m=/^(.*?)(\.[A-Za-z0-9]{1,5})$/.exec(s);
+ if(!/[\u0590-\u05FF]/.test(s))return `<bdi dir="ltr">${esc(s)}</bdi>`;
+ return m&&m[1]?`<bdi dir="rtl"><bdi>${esc(m[1])}</bdi><bdi dir="ltr">${esc(m[2])}</bdi></bdi>`:`<bdi dir="rtl">${esc(s)}</bdi>`}
+// מספר הדפים: תמונה – דף; PDF – כל עמוד דף נפרד (pg מהשרת; לא ידוע – 1)
+const pgN=fs=>fs.reduce((a,f)=>a+(f.type==='application/pdf'&&f.pg>0?f.pg:1),0);
 const pdfIco='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:40px;height:40px"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/><path d="M9.5 13h5M9.5 17h5"/></svg>';
-function card(x){const fs=x.files.map((f,i)=>`<button data-a="edbmOpen" data-v="${esc(x.id)}|${i}" style="border:2px solid var(--line);border-radius:10px;background:var(--card);color:inherit;padding:4px;min-height:44px;font:inherit;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px">${f.type==='application/pdf'?`<span style="width:100%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:#fff;color:#c33;border-radius:6px">${pdfIco}</span>`:`<img data-p="${esc(f.path)}" alt="" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:6px;display:block">`}<small style="display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</small><b style="font-size:.8rem;color:var(--acc)">פתח להדפסה</b></button>`).join('');
+function card(x){const fs=x.files.map((f,i)=>`<button data-a="edbmOpen" data-v="${esc(x.id)}|${i}" style="border:2px solid var(--line);border-radius:10px;background:var(--card);color:inherit;padding:4px;min-height:44px;font:inherit;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px">${f.type==='application/pdf'?`<span style="width:100%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:#fff;color:#c33;border-radius:6px">${pdfIco}</span>`:`<img data-p="${esc(f.path)}" alt="" style="width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:6px;display:block">`}<small style="display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${fnH(f.name)}</small>${f.type==='application/pdf'&&f.pg>1?`<small class="note">${f.pg} עמודים</small>`:''}<b style="font-size:.8rem;color:var(--acc)">פתח להדפסה</b></button>`).join('');
+ const np=pgN(x.files),pays=x.pay.map((f,i)=>`<button class="btn g s" data-a="edbmPay" data-v="${esc(x.id)}|${i}" style="min-height:44px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${fnH(f.name)}</button>`).join('');
  return `<div class="card" style="margin-bottom:10px;border-color:var(--acc)"><div class="note" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span>${x.src==='app'?'נשלח מהאפליקציה אל:':'מאת:'}</span><b dir="ltr" style="overflow-wrap:anywhere">${esc(x.from||'(לא ידוע)')}</b><span>· ${esc(ago(x.at))}</span></div>
 ${x.ua?'<div style="color:#e6a21a;font-size:.85rem;font-weight:700;margin-top:2px">⚠ Gmail לא אישר שהמייל באמת נשלח מהכתובת הזו – בדקו שהקובץ מוכר</div>':''}
 ${x.subj?`<div style="margin-top:4px"><span class="note">נושא:</span> <b style="overflow-wrap:anywhere">${esc(x.subj)}</b></div>`:''}
@@ -94,6 +104,8 @@ ${x.txt?`<div dir="auto" style="margin-top:8px;padding:10px 12px;border-radius:1
 ${x.note?`<div class="edWarn" style="margin-top:8px">${esc(x.note)}</div>`:''}
 ${x.plan?planBox(x):''}${stBox(x)}
 ${fs?`<div style="display:grid;grid-template-columns:repeat(${Math.min(3,Math.max(2,x.files.length))},minmax(0,1fr));gap:8px;margin-top:10px">${fs}</div>`:''}
+${x.files.length>1?`<button class="btn w" data-a="edbmAll" data-v="${esc(x.id)}" style="margin-top:8px;min-height:52px;font-size:1.05rem">הדפס הכל (${np})</button>`:''}
+${pays?`<div style="margin-top:8px;padding:8px 10px;border-radius:10px;border:2px solid #3fb950"><b style="color:#3fb950">אישור תשלום</b> <span class="note">– נשמר מהמייל, לא להדפסה</span><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${pays}</div></div>`:''}
 <button class="btn g w" data-a="edbmDone" data-v="${esc(x.id)}" style="margin-top:10px;min-height:48px">✓ טופל</button></div>`}
 // 30.11: ההוראות שהמזכירה מצאה במייל + "פתח טיוטה מוכנה"
 const cmS=mm=>(Math.round(mm)/10).toFixed(1).replace(/\.0$/,'');
@@ -135,7 +147,7 @@ ${bizBar()}${gitiBar()}<div style="max-height:62vh;overflow:auto">${M.L.length?M
  if(!open&&arguments[0]==='soft')return;dlg(h);document.querySelectorAll('#edbmW img[data-p]').forEach(thumb)}
 ACT.edbmList=()=>{list()};
 /* ---------- שלב ד': חלון "לטיפול" והגדרות גיטי ---------- */
-const TDW={human:'הלקוחה ביקשה נציג אנושי',q:'הלקוחה שאלה שאלה',price:'שאלה על מחיר',pdf:'קובץ PDF / תמונה שאי אפשר להדפיס ישר',lim:'יותר מדי תמונות להדפסה ישירה',thr:'הגענו לתקרת ההודעות האוטומטיות בשיחה',addr:'הגענו לתקרת ההודעות היומית ללקוחה',ask:'הלקוחה לא השלימה את הפרטים',no:'הלקוחה לא אישרה הדפסה ישירה',perr:'ההדפסה בתחנה נכשלה',nostation:'אין תחנת הדפסה פעילה',stop:'"עצור הכל" פעיל',render:'הכנת הדף נכשלה',from:'תשובה לא מהכתובת המקורית'};
+const TDW={human:'הלקוחה ביקשה נציג אנושי',q:'הלקוחה שאלה שאלה',price:'שאלה על מחיר',pdf:'קובץ PDF / תמונה שאי אפשר להדפיס ישר',lim:'יותר מדי תמונות להדפסה ישירה',thr:'הגענו לתקרת ההודעות האוטומטיות בשיחה',addr:'הגענו לתקרת ההודעות היומית ללקוחה',ask:'הלקוחה לא השלימה את הפרטים',no:'הלקוחה לא אישרה הדפסה ישירה',perr:'ההדפסה בתחנה נכשלה',nostation:'אין תחנת הדפסה פעילה',stop:'"עצור הכל" פעיל',render:'הכנת הדף נכשלה',from:'תשובה לא מהכתובת המקורית',many:'במייל יותר מ-20 קבצים – נקלטו 20 הראשונים, את השאר לבדוק במייל',thrf:'הגיעו קבצים בשרשור והמזכירה לא בדקה אותם'};
 // הסטטוס של פריט בעברית: t – טקסט, c – צבע, w – ממתין לנציג
 function gst(x){const a=x.ask,v=x.pv,W=(t,why)=>({t,c:'#e0483e',w:true,why:why||''});
  if(x.hu)return W('אצל נציג',TDW.human);if(x.td)return W('אצל נציג',TDW[x.td.why]||'לבדוק');
@@ -221,6 +233,7 @@ ${DAYS.map((n,d)=>`<div style="margin:6px 0 0"><b style="font-size:.9rem">${n}</
 <label style="display:flex;gap:8px;align-items:center;min-height:44px;margin-top:6px"><input type="checkbox" id="gcPq"${c.pq?' checked':''}> גיטי עונה על שאלות מחיר</label>
 <label class="note">מחיר דף אכיל A4 (₪)</label><input id="gcPrice" type="number" inputmode="decimal" min="0" step="0.1" value="${c.price!=null?esc(String(c.price)):''}" style="width:100%;box-sizing:border-box;min-height:40px;font:inherit">
 <label class="note">הדפסה ישירה – עד כמה דפים ביום לכל העסק (מעבר לזה – "לטיפול"; ריק = ללא הגבלה)</label><input id="gcPday" type="number" inputmode="numeric" min="0" max="500" step="1" placeholder="ללא הגבלה" value="${Number.isInteger(c.pday)?c.pday:''}" style="width:100%;box-sizing:border-box;min-height:40px;font:inherit">
+<button class="btn g w" data-a="edbmTpl" style="margin-top:12px;min-height:48px">נוסחי הודעות ללקוח</button><p class="note" style="margin:4px 0 0">שינויים במסך הזה – לשמור לפני המעבר לנוסחים.</p>
 ${sa()?`<details id="gkL" style="margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:0 10px"><summary style="min-height:44px;line-height:44px;font-weight:800;color:var(--acc)">מה גיטי למדה (ידע ללקוחות) – מנהל-על</summary><div id="gkLB"><p class="note">טוען…</p></div></details>`:''}</div>
 <div style="display:flex;gap:8px;margin-top:8px"><button class="btn w" data-a="edbmCfg2">שמירה</button><button class="btn g w" data-a="edbmList">ביטול</button></div>`);
  const dt=document.getElementById('gkL');if(dt)dt.addEventListener('toggle',()=>{if(dt.open)knLoad()})};
@@ -262,6 +275,36 @@ ACT.edbmCfg2=async el=>{if(!mgr())return;const V=id=>(document.getElementById(id
  const pr=V('gcPrice').trim(),pds=V('gcPday').trim(),pd=pds?Number(pds):null;if(pd!==null&&(!Number.isInteger(pd)||pd<0||pd>500)){toast('מספר הדפים ביום – 0 עד 500');return}if(el)el.disabled=true;
  try{await fnCall('secEdbmPv',{op:'cfg',cfg:{on:C('gcOn'),sig:V('gcSig'),pick:V('gcPick'),hrs,pq:C('gcPq'),price:pr?Number(pr):null,pday:pd}});toast('ההגדרות נשמרו');list()}
  catch(e){if(el)el.disabled=false;toast('לא נשמר: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
+// 9.12.2026 (החלטת בעל העסק): "נוסחי הודעות" – כל ההודעות שגיטי שולחת ללקוח, כולל שורת ה-AI. עריכה, תצוגה מקדימה של מה שייצא בפועל
+//   (עם החתימה ושורת ה-AI; המשתנים – בדוגמאות מהשרת), ו"חזרה לנוסח המקורי". נשמר דרך השרת (op cfg, tpl) – שם הבדיקה הקפדנית (מפתחות, אורך, משתנים)
+const TP={L:null,c:null,ex:{}};
+const tpFill=(t,V,al)=>String(t).split('\n').filter(l=>{const m=/^\s*\{([a-z_]{1,20})\}\s*$/.exec(l);return!(m&&al.includes(m[1])&&!String(V[m[1]]==null?'':V[m[1]]))}).join('\n').replace(/\{([a-z_]{1,20})\}/g,(a,k)=>al.includes(k)?String(V[k]==null?'':V[k]):a);
+const tpVal=k=>{const e=document.getElementById('tp_'+k);return e?e.value:''};
+const tpCur=d=>{const v=tpVal(d.k).trim();return v||d.d};
+const FRAG=['priceLine','priceLineN','ai'];
+function tpPrev(d){const ai=TP.L.find(x=>x.k==='ai'),aiT=tpFill(ai?tpCur(ai):'',{},[]),c=TP.c||{},sig=(c.on?(c.sig||'המזכירה (AI)')+'\n':'')+aiT;
+ const pl=TP.L.find(x=>x.k==='priceLine'),V=Object.assign({},TP.ex,pl?{price_line:tpFill(tpCur(pl),TP.ex,pl.v)}:{}),t=tpFill(tpCur(d),V,d.v);
+ return FRAG.includes(d.k)?t:t+'\n\n'+sig}
+function tpPaint(){const B=document.getElementById('tpW');if(!B||!TP.L)return;
+ B.innerHTML=TP.L.map(d=>`<details class="card" style="margin:0 0 8px;padding:0 10px"><summary style="min-height:44px;line-height:44px;font-weight:800">${esc(d.n)}${d.cur?' <span class="note">(נערך)</span>':''}</summary>
+<textarea id="tp_${esc(d.k)}" data-k="${esc(d.k)}" dir="auto" rows="5" maxlength="${+d.max||1200}" style="width:100%;box-sizing:border-box;font:inherit">${esc(d.cur||d.d)}</textarea>
+${d.v.length?`<div class="note" style="margin-top:4px">אפשר להשתמש ב: <bdi dir="ltr">${d.v.map(v=>'{'+esc(v)+'}').join(' ')}</bdi>${d.req.length?' · חובה: <bdi dir="ltr">'+d.req.map(v=>'{'+esc(v)+'}').join(' ')+'</bdi>':''}</div>`:''}
+<div class="note" style="margin-top:6px;font-weight:700">כך זה ייצא${FRAG.includes(d.k)?' (חלק מהודעה)':''}:</div><div id="tpp_${esc(d.k)}" dir="auto" style="padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--acc) 10%,transparent);white-space:pre-wrap;overflow-wrap:anywhere;font-size:.95rem">${esc(tpPrev(d))}</div>
+<button class="btn g s" data-a="edbmTpR" data-v="${esc(d.k)}" style="min-height:44px;width:100%;margin:8px 0 10px">חזרה לנוסח המקורי</button></details>`).join('')}
+const tpRe=()=>{for(const d of TP.L||[]){const e=document.getElementById('tpp_'+d.k);if(e)e.textContent=tpPrev(d)}};
+ACT.edbmTpl=async()=>{if(!mgr())return;dlg('<h3>נוסחי הודעות</h3><p class="note">טוען…</p>');let r;
+ try{r=await fnCall('secEdbmPv',{op:'cfg'})}catch(e){dlg(`<h3>נוסחי הודעות</h3><p class="note">לא נטען: ${esc(e&&e.message||'')}</p><button class="btn g w" data-a="edbmCfg">חזרה</button>`);return}
+ if(!r||!Array.isArray(r.tpl)){dlg('<h3>נוסחי הודעות</h3><p class="note">השרת עוד לא תומך בעריכת נוסחים.</p><button class="btn g w" data-a="edbmCfg">חזרה</button>');return}
+ TP.L=r.tpl.filter(d=>d&&typeof d.k==='string'&&typeof d.d==='string').map(d=>({k:d.k,n:str(d.n,80)||d.k,v:Array.isArray(d.v)?d.v.filter(v=>typeof v==='string'):[],req:Array.isArray(d.req)?d.req.filter(v=>typeof v==='string'):[],d:d.d,cur:typeof d.cur==='string'?d.cur:'',max:+d.max||1200}));
+ TP.c=r.cfg||{};TP.ex=r.ex&&typeof r.ex==='object'?r.ex:{};
+ dlg(`<h3>נוסחי הודעות ללקוח</h3><p class="note" style="margin:0 0 8px">כל הודעה שגיטי שולחת ללקוח. החתימה ושורת ה-AI מתווספות בסוף כל הודעה. נוסח ריק – חוזר לנוסח המקורי. מילים בסוגריים מסולסלים (למשל {price}) מוחלפות בערך האמיתי.</p>
+<div id="tpW" style="max-height:60vh;overflow:auto"></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn w" data-a="edbmTpS">שמירה</button><button class="btn g w" data-a="edbmCfg">חזרה</button></div>`);
+ tpPaint();const W=document.getElementById('tpW');if(W)W.addEventListener('input',e=>{if(e.target&&e.target.dataset&&e.target.dataset.k)tpRe()})};
+ACT.edbmTpR=el=>{const k=el&&el.dataset.v,d=TP.L&&TP.L.find(x=>x.k===k),e=document.getElementById('tp_'+k);if(!d||!e)return;e.value=d.d;tpRe();toast('הנוסח המקורי הוחזר – לחצו "שמירה"')};
+ACT.edbmTpS=async el=>{if(!mgr()||!TP.L)return;const tpl={};for(const d of TP.L){const v=tpVal(d.k).trim();if(v&&v!==d.d)tpl[d.k]=v}
+ if(el)el.disabled=true;
+ try{await fnCall('secEdbmPv',{op:'cfg',tpl});toast('הנוסחים נשמרו');ACT.edbmTpl()}
+ catch(e){if(el)el.disabled=false;toast('לא נשמר: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
 /* ---------- שלב ג' ---------- */
 // הסימון של העסק "שליחה לבד ללקוחות" (edbc/_auto – נקרא דרך EdbPrint.bizOf). כיבוי – מנהל; הדלקה – מנהל, או בשאלה אחרי שליחה
 const BZ={on:null};
@@ -285,7 +328,7 @@ async function revGet(id,n){const d=await fsx('/edbm/'+id+'/rev/'+n);const v=d&&
 ACT.edbmRev=async el=>{const [id,n]=String(el&&el.dataset.v||'').split('|'),x=item(id),E=root.EdbPrint;if(!x||!/^m[0-9a-f]{32}$/.test(id)||!/^\d{1,4}$/.test(n))return;if(!E||!E.fromSpec){toast('מסך ההדפסה לא זמין');return}
  if(el)el.disabled=true;toast('טוען את הגרסה…');
  try{const v=await revGet(id,n);if(!v)throw new Error('הגרסה לא נמצאה');const files=[];
-  for(const m of Array.isArray(v.spec.imgs)?v.spec.imgs:[]){const p=m&&String(m.p||'');if(!/^(f[0-3]|x[0-9]{1,2})$/.test(p)){files.push(null);continue}
+  for(const m of Array.isArray(v.spec.imgs)?v.spec.imgs:[]){const p=m&&String(m.p||'');if(!/^(f[0-9]|f1[0-9]|x[0-9]{1,2})$/.test(p)){files.push(null);continue}
    const f0=p[0]==='f'?x.files.find(f=>f.path===xPath(id,p)):null;files.push(await fget({path:xPath(id,p),type:f0?f0.type:'image/jpeg'}).catch(()=>null))}
   closeDlg();if(!onEdb())go('edb');await E.fromSpec({name:(x.subj||'טיוטה מהמייל').slice(0,60),mid:id,spec:v.spec,files})}
  catch(e){if(el)el.disabled=false;toast(e&&e.message||'הגרסה לא נטענה')}};
@@ -305,11 +348,28 @@ ACT.edbmOpen=async el=>{const [id,i]=String(el&&el.dataset.v||'').split('|'),x=M
  try{b=await fget(f)}catch(e){if(el)el.disabled=false;toast(e&&e.message||'ההורדה נכשלה');return}
  closeDlg();if(!onEdb())go('edb');const nm=(f.name||'קובץ מהמייל').replace(/\.[A-Za-z0-9]{1,5}$/,'');await E.fromBlob(b,nm,f.type,x.id)};
 // 30.11: "פתח טיוטה מוכנה" – כל הקבצים יורדים, והטיוטה נבנית במסך ההדפסה (EdbPrint.fromPlan)
+// 9.12.2026: יש PDF בפריט – הטיוטה המוכנה בנויה רק מהתמונות, ולכן קודם בחירה: טיוטה מהתמונות, או "הדפס הכל" (כל עמוד PDF – דף נפרד, EdbPrint.fromBlobs).
+//   בלי תמונות בכלל – ישר "הדפס הכל". ה-PDF עובר ל-fromPlan כפריט (בלי הורדה) כדי לשמור על מספור הקבצים של ההוראות; fromPlan מדלג עליו
 ACT.edbmDraft=async el=>{const x=M.L.find(y=>y.id===(el&&el.dataset.v)),E=root.EdbPrint;if(!x||!x.plan)return;if(!E||!E.fromPlan){toast('מסך ההדפסה לא זמין');return}
+ const hasPdf=x.files.some(f=>f.type==='application/pdf');
+ if(hasPdf&&E.fromBlobs&&!(el&&el.dataset.k==='img')){if(!x.files.some(f=>f.type!=='application/pdf'))return ACT.edbmAll({dataset:{v:x.id}});
+  return dlg(`<h3>יש קובצי PDF בפריט</h3><p>הטיוטה המוכנה בנויה רק מהתמונות. כדי להדפיס גם את ה-PDF – "הדפס הכל": כל עמוד יוצא כדף נפרד.</p><div style="display:flex;flex-direction:column;gap:8px"><button class="btn w" data-a="edbmDraft" data-v="${esc(x.id)}" data-k="img" style="min-height:48px">פתח טיוטה מהתמונות</button><button class="btn w" data-a="edbmAll" data-v="${esc(x.id)}" style="min-height:48px">הדפס הכל (${pgN(x.files)})</button><button class="btn g w" data-a="edbmList">ביטול</button></div>`)}
  if(el)el.disabled=true;toast('מכין את הטיוטה…');const files=[];
- try{for(const f of x.files)files.push(f.type==='application/pdf'?null:{blob:await fget(f),type:f.type,name:f.name.replace(/\.[A-Za-z0-9]{1,5}$/,''),box:f.box})}
+ try{for(const f of x.files)files.push(f.type==='application/pdf'?{type:f.type,name:f.name.replace(/\.[A-Za-z0-9]{1,5}$/,'')}:{blob:await fget(f),type:f.type,name:f.name.replace(/\.[A-Za-z0-9]{1,5}$/,''),box:f.box})}
  catch(e){if(el)el.disabled=false;toast(e&&e.message||'ההורדה נכשלה');return}
  closeDlg();if(!onEdb())go('edb');await E.fromPlan({name:(x.subj||'טיוטה מהמייל').slice(0,60),mid:x.id,files,items:x.plan.items})};
+// 9.12.2026: "הדפס הכל (N)" – כל הקבצים של הפריט (תמונות ו-PDF) למסך ההדפסה; כל עמוד PDF – דף נפרד (EdbPrint.fromBlobs, מסך ההדפסה)
+ACT.edbmAll=async el=>{const x=M.L.find(y=>y.id===(el&&el.dataset.v)),E=root.EdbPrint;if(!x||!x.files.length)return;if(!E||typeof E.fromBlobs!=='function'){toast('"הדפס הכל" עוד לא זמין בגרסה הזו – פתחו כל קובץ בנפרד');return}
+ if(el)el.disabled=true;toast('טוען את הקבצים…');const L=[];
+ try{for(const f of x.files)L.push({blob:await fget(f),name:(f.name||'קובץ מהמייל').replace(/\.[A-Za-z0-9]{1,5}$/,'')})}
+ catch(e){if(el)el.disabled=false;toast(e&&e.message||'ההורדה נכשלה');return}
+ closeDlg();if(!onEdb())go('edb');await E.fromBlobs(L,{title:(x.subj||'דף אכיל מהמייל').slice(0,60)})};
+// 9.12.2026: אישור תשלום – רק הצגה (תמונה), לא להדפסה. PDF – פתיחה בחלון נפרד של המכשיר
+ACT.edbmPay=async el=>{const [id,i]=String(el&&el.dataset.v||'').split('|'),x=item(id),f=x&&x.pay[+i];if(!f)return;if(el)el.disabled=true;let b;
+ try{b=await fget(f)}catch(e){if(el)el.disabled=false;toast(e&&e.message||'ההורדה נכשלה');return}if(el)el.disabled=false;
+ const u=URL.createObjectURL(b);M.th.set('pay|'+f.path,u);
+ if(f.type==='application/pdf'){try{window.open(u,'_blank')}catch(e){toast('לא נפתח – הקובץ נמצא גם במייל')}return}
+ dlg(`<h3>אישור תשלום</h3><p class="note">${fnH(f.name)} · מ-<b dir="ltr">${esc(x.from||'')}</b></p><img src="${u}" alt="אישור תשלום" style="width:100%;max-height:62vh;object-fit:contain;background:#fff;border-radius:8px"><button class="btn g w" data-a="edbmList" style="margin-top:8px">חזרה</button>`)};
 // "טופל" – באישור. מכל מכשיר (טלפון, מחשב, מנהל)
 ACT.edbmDone=el=>{const x=item(el&&el.dataset.v);if(!x)return;
  dlg(`<h3>לסמן "טופל"?</h3><p>הקובץ מ-<b dir="ltr">${esc(x.from||'')}</b>${x.subj?' ("'+esc(x.subj)+'")':''} יסומן כטופל: ${x.files.length>1?'הקבצים יימחקו':'הקובץ יימחק'} מהענן ו${x.files.length>1?'ייעלמו':'ייעלם'} מכל הטלפונים והמחשבים בעסק. אי אפשר לבטל.</p><div style="display:flex;gap:8px"><button class="btn w" data-a="edbmDone2" data-v="${esc(x.id)}">✓ טופל</button><button class="btn g w" data-a="edbmList">ביטול</button></div>`)};
@@ -319,7 +379,7 @@ ACT.edbmDone2=async el=>{const id=el&&el.dataset.v,x=item(id);if(!x||!/^[A-Za-z0
   if(e&&(e.code===403||e.code===404)){try{await load()}catch(e2){}if(!item(id)){toast('כבר סומן "טופל" במכשיר אחר');paint();return}}
   toast(e&&e.offline?'אין חיבור לאינטרנט – לא סומן':e&&e.code===403?'אין הרשאה לסמן':'הסימון נכשל');return}
  // הקבצים נמחקים מיד (החוקים מתירים אחרי "טופל"); מה שלא נמחק כאן – השרת מוחק (כל 15 דקות)
- try{const t=await tok();await Promise.all(x.files.map(f=>fetch(STB()+'/'+encodeURIComponent(f.path),{method:'DELETE',headers:{Authorization:'Firebase '+t}}).catch(()=>null)))}catch(e){}
+ try{const t=await tok();await Promise.all(x.files.concat(x.pay||[]).map(f=>fetch(STB()+'/'+encodeURIComponent(f.path),{method:'DELETE',headers:{Authorization:'Firebase '+t}}).catch(()=>null)))}catch(e){}
  x.files.forEach(f=>{const u=M.th.get(f.path);if(u){try{URL.revokeObjectURL(u)}catch(e){}M.th.delete(f.path)}M.bl.delete(f.path)});
  M.L=M.L.filter(y=>y.id!==id);M.A=M.A.filter(y=>y.id!==id);bdg();ov();toast('סומן "טופל" – הקבצים נמחקו מהענן');paint()};
 
