@@ -865,6 +865,13 @@ async function secChat(request) {
     await pRef.set({ pc: '', pcUntil: now + SS.PEND_MS }, { merge: true });
     fixed = { text: SS.askOf(pst.pold), log: ['noexAsk'] };
   }
+  // 10.12.2026 (sendWebFile – הצעה ואישור, lib/sec-agent-grpfile.js): אחרי "לשלוח לקבוצה X?" – ההצעה ב-sec_stq/f{uid} נצרכת בהודעה הזו בלבד.
+  // "כן" / מספר / שם → שליחה בלי המודל (הרשאה נבדקת שוב); "לא" / אחר → ההצעה נמחקת והשיחה ממשיכה כרגיל. רק כשהדגל agent ותוספת הקבוצות דלוקים
+  if (!fixed && agent && GRP.grpOn(who)) {
+    const gf = await require('./lib/sec-agent-grpfile').confirmPending(db, { uid: who.uid, staff: !!stf, text, now,
+      who: { prefix: typeof who.prefix === 'string' ? who.prefix : null, byN: String((request.auth && request.auth.token && request.auth.token.email) || '').split('@')[0].slice(0, 100) } });
+    if (gf) fixed = gf;
+  }
   let noexSaid = false, natiDone = '';
   const payOn = cfg.pay[who.uid] === true && !brLimited;
   // נתוני הכספים: קודם מהמכשיר (87 – רק לשיחה הזו, לא נשמרים), אחרת מהמראה (אם המתג פעיל)
