@@ -214,13 +214,13 @@ for (const [label, pre, bizId] of [['עסק b/{bizId}', 'b/' + A + '/', A], ['ש
       assert.ok(c && c.k === 'dl' && c.auto === true && c.url === U[0] && /^[0-9a-f]{24}$/.test(c.id), JSON.stringify(r1.cards));
       assert.ok(await get(pre + 'sec_stq/d' + c.id), 'משימה בצד השרת');
       assert.equal((await msgsOf(pre, 'g1')).length, 0);
-      const d1 = await SECF.secDevFile.run(req(M1, { id: c.id, b64: PDF.toString('base64'), cd: 'attachment; filename="101.pdf"' }));
+      const d1 = await SECF.secDevFile.run(req(M1, { id: c.id, b64: PDF.toString('base64'), cd: 'attachment; filename="101.pdf"', fu: U[0] }));
       assert.equal(d1.sent, true, JSON.stringify(d1)); assert.match(d1.text, /^נשלח לקבוצה "הערות עובדת חני" \(הורד דרך הטלפון\): 101\.pdf\nמקור: https:\/\/www\.gov\.il\/blocked101\.pdf$/);
       const M = await msgsOf(pre, 'g1');
       assert.equal(M.length, 1); assert.equal(M[0].k, 'file'); assert.equal(M[0].txt, '📥 נשלח ע"י גיטי · מקור: ' + U[0]);
       assert.equal(await get(pre + 'sec_stq/d' + c.id), null, 'המשימה נצרכה');
       assert.equal((await get(pre + 'sec_chat/' + M1 + '/m/' + d1.id)).text, d1.text, 'התוצאה נשמרה בשיחה');
-      const d2 = await SECF.secDevFile.run(req(M1, { id: c.id, b64: PDF.toString('base64') }));
+      const d2 = await SECF.secDevFile.run(req(M1, { id: c.id, b64: PDF.toString('base64'), fu: U[0] }));
       assert.equal(d2.sent, false); assert.equal(d2.code, 'gone'); assert.equal((await msgsOf(pre, 'g1')).length, 1);
       await assert.rejects(SECF.secDevFile.run(req(M1, { id: c.id, b64: 5 })), /הבקשה לא תקינה/);
     });
