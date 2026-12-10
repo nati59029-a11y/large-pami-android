@@ -116,6 +116,42 @@ function fileShape(rows, n) {
   }
   return { hi, hdr: hi >= 0 ? hdrSafe(R[hi]) : null, kinds: R.slice(0, n || 5).map((r) => (Array.isArray(r) ? r.slice(0, 40).map(cellKind) : [])) };
 }
+// 0.1.35: תיאור מסונן של קובץ שלא פוענח (hours-format / hk-format) – בלי ערכים: לכל שורה (עד 15) מספר תאים, סוג כל תא, אורך התאים
+// שאינם ריקים, כמה מפרידים (פסיק / נקודה-פסיק / טאב / |) יש בתוך הטקסט, כמה תבניות תאריך / שעה, התאמות לרשימה סגורה של הודעות ("אין נתונים"…)
+// ומילות כותרת מוכרות. אף פעם לא הטקסט עצמו, שמות, מספרים או סכומים. file – { kind, size, tags } מ-fileKind (סוג הקובץ, בלי תוכן)
+const FD_MSG = ['אין נתונים', 'לא נמצאו', 'לא נמצא', 'אין רשומות', 'אין תוצאות', 'אין מידע', 'לא קיימים', 'אין שעות', 'אין דיווחי', 'אין לקוחות', 'ריק', 'שגיאה', 'אין הרשאה', 'התחבר', 'no data', 'no records', 'not found', 'no rows', 'error'];
+const FD_HDR = ['תאריך', 'כניסה', 'יציאה', 'הפסקה', 'סה"כ', 'שעות', 'עובד', 'דוח', 'חודש', 'יום', 'סניף', 'לקוח', 'יתרה', 'חוב', 'טלפון', 'כתובת', 'מספר', 'שם', 'ת.ז', 'הקפה', 'מסגרת'];
+function fileDiag(rows, file) {
+  const R = Array.isArray(rows) ? rows : [];
+  const lc = (t) => t.toLowerCase();
+  const rowD = (r) => {
+    const C = Array.isArray(r) ? r.slice(0, 40) : [];
+    const o = { n: C.length, k: C.slice(0, 12).map(cellKind) };
+    const T = C.map((v) => (v == null ? '' : String(v))).filter((t) => t.trim() !== '');
+    if (T.length) o.len = T.slice(0, 12).map((t) => t.trim().length);
+    const txt = T.filter((t) => cellKind(t) === 'text').join('\n');
+    if (txt) {
+      const cnt = (re) => (txt.match(re) || []).length;
+      const sp = { c: cnt(/,/g), s: cnt(/;/g), t: cnt(/\t/g), p: cnt(/\|/g) };
+      for (const k of Object.keys(sp)) if (!sp[k]) delete sp[k];
+      if (Object.keys(sp).length) o.sep = sp;
+      const dt = cnt(/(?:^|\D)(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{1,2}-\d{1,2})(?!\d)/g), tm = cnt(/(?:^|\D)\d{1,2}:\d{2}(?!\d)/g);
+      if (dt) o.dt = dt;
+      if (tm) o.tm = tm;
+      const n = txt.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[”“״]/g, '"').replace(/\s+/g, ' '), l = lc(n);
+      const m = FD_MSG.map((x, i) => (l.includes(lc(x)) ? i : -1)).filter((i) => i >= 0);
+      if (m.length) o.msg = m.map((i) => FD_MSG[i]);
+      const h = FD_HDR.filter((x) => n.includes(x));
+      if (h.length) o.hw = h;
+    }
+    return o;
+  };
+  const out = { rows: R.length, cols: Math.max(0, ...R.slice(0, 50).map((r) => (Array.isArray(r) ? r.length : 0))), r: R.slice(0, 15).map(rowD) };
+  if (file && typeof file === 'object') out.file = file;
+  let s = JSON.stringify(out);
+  while (s.length > 2500 && out.r.length > 3) { out.r.pop(); out.cut = 1; s = JSON.stringify(out); }
+  return out;
+}
 // קובץ יצוא של מבצעים / אמצעי תשלום (0.1.12): שורת הכותרות – השורה הראשונה מבין 10 עם לפחות 2 תאים ושכל התאים בה טקסט (לא מספר / תאריך / שעה).
 // כל תא עובר את הרשימה הלבנה (hdrStrict: תא לא מוכר, או עם ספרה / ₪ → '?') – כך שורת נתונים שנבחרה בטעות לא מדליפה. מהשורות (עד n) – רק סוג התא
 function hdrRaw(rows, n) {
@@ -438,6 +474,6 @@ function pvLimit(pv, max) {
   if (size(o) > max) return { st: o.st, cut: { all: true }, note: 'promo values too large' };
   return o;
 }
-const api = { MAX_BYTES, promoVal, pvAcc, pvAdd, pvLimit, pvType, pvActive, promoSchema,promoRaw, promoFieldRaw, promoIcon, promoIconEdit, promoList, PROMO_CUST, promoText, promoHead, promoShape, promoOpt, promoField, listSafe, hdrRaw, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape };
+const api = { MAX_BYTES, promoVal, pvAcc, pvAdd, pvLimit, pvType, pvActive, promoSchema,promoRaw, promoFieldRaw, promoIcon, promoIconEdit, promoList, PROMO_CUST, promoText, promoHead, promoShape, promoOpt, promoField, listSafe, hdrRaw, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape, fileDiag, FD_MSG };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSanitize = api;
 })(typeof self !== 'undefined' ? self : this);

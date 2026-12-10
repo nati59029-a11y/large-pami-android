@@ -55,7 +55,7 @@ test.before(async () => {
   ext = path.join(tmp, 'ext');
   execFileSync(process.execPath, [path.join(__dirname, '../build.js'), '--backend', 'local', '--api', `http://127.0.0.1:${srv.port}/cxBot`, '--out', ext], { stdio: 'pipe' });
   const f = path.join(ext, 'selectors.json'), j = JSON.parse(fs.readFileSync(f, 'utf8'));
-  j.branch.switch.ms = 8000; j.branch.switch.settle = 800; j.branch.switch.reloadMs = 6000;
+  j.branch.switch.ms = 8000; j.branch.switch.settle = 800; j.branch.switch.reloadMs = 6000; j.branch.switch.commitMs = 3000;
   fs.writeFileSync(f, JSON.stringify(j));
   ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--host-resolver-rules=MAP caspit.valu.co.il 127.0.0.1', '--no-proxy-server'] });
   await ctx.route(/^https?:\/\/(?!(127\.0\.0\.1|localhost|caspit\.valu\.co\.il)[:/])/, (r) => r.abort()); // סבב בדיקה 1: בלי שום רשת אמיתית (כספית – רק המדומה; השרת – 127.0.0.1)

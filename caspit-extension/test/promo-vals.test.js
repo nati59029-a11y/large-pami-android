@@ -43,7 +43,7 @@ async function caspitRoute(route) {
   if (p.startsWith('/bo/')) return route.fulfill({ status: 404, body: '' });
   return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<html><body>POS</body></html>' });
 }
-const KEYS = ['agPv', 'agPvN', 'agPvPost', 'agPvVirt', 'agPvPg', 'agPvEditN', 'attHits'];
+const KEYS = ['agPv', 'agPvN', 'agPvPost', 'agPvVirt', 'agPvPg', 'agPvEditN', 'attHits', 'agPvPs', 'agPvPgMode'];
 const ls = (o) => page.evaluate(([K, x]) => { for (const k of K) localStorage.removeItem(k); localStorage.setItem('auth', '1'); localStorage.setItem('agPv', '1'); for (const [k, v] of Object.entries(x || {})) localStorage.setItem(k, v); }, [KEYS, o || {}]);
 const lsGet = () => page.evaluate((K) => Object.fromEntries(K.map((k) => [k, localStorage.getItem(k)])), KEYS);
 const BAD = /agpv-(edit|del|copy|new|save|cancel)/;
@@ -68,7 +68,7 @@ test.before(async () => {
   ext = path.join(tmp, 'ext');
   execFileSync(process.execPath, [path.join(__dirname, '../build.js'), '--backend', 'local', '--api', `http://127.0.0.1:${srv.port}/cxBot`, '--out', ext], { stdio: 'pipe' });
   const f = path.join(ext, 'selectors.json'), j = JSON.parse(fs.readFileSync(f, 'utf8'));
-  j.branch.switch.ms = 8000; j.branch.switch.settle = 800; j.branch.switch.reloadMs = 6000;
+  j.branch.switch.ms = 8000; j.branch.switch.settle = 800; j.branch.switch.reloadMs = 6000; j.branch.switch.commitMs = 3000;
   fs.writeFileSync(f, JSON.stringify(j));
   ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--host-resolver-rules=MAP caspit.valu.co.il 127.0.0.1', '--no-proxy-server'] });
   await ctx.route(/^https?:\/\/(?!(127\.0\.0\.1|localhost|caspit\.valu\.co\.il)[:/])/, (r) => r.abort()); // בלי שום רשת אמיתית
@@ -143,6 +143,28 @@ test('0.1.33 שורות שלא צוירו (ag-grid מצייר 10): גלילה ב
   assert.equal(r.st, 'ok', JSON.stringify(r).slice(0, 1500));
   assert.deepEqual([r.n.list, r.partial, r.pages], [30, undefined, 2]);
   assert.deepEqual(r.promos.map((x) => x.id), Array.from({ length: 30 }, (_, i) => 501 + i));
+});
+
+// 0.1.35 (כספית האמיתית: pageErr 'not-found', נקראו 19 מתוך 81): 81 מבצעים, 19 בעמוד – כל העמודים בכל מבנה של "הבא"
+for (const pm of ['', 'he', 'wrap', 'two']) {
+  test(`0.1.35 מעבר עמודים: 81 מבצעים, 19 בעמוד, "הבא" במבנה ${pm || 'ref + aria-label Next Page'} → כל 81, 5 עמודים, בלי לחיצות אסורות`, async () => {
+    const r = await run({ agPvN: '81', agPvPs: '19', agPvPgMode: pm });
+    assert.equal(r.st, 'ok', JSON.stringify(Object.assign({}, r, { promos: undefined, schema: undefined })).slice(0, 1500));
+    assert.deepEqual([r.n.list, r.pages, r.pageErr, r.partial, r.more, r.totalBefore, r.totalAfter], [81, 5, undefined, undefined, undefined, 81, 81]);
+    assert.deepEqual(r.promos.map((x) => x.id), Array.from({ length: 81 }, (_, i) => 501 + i));
+    const g = await lsGet();
+    assert.equal(g.agPvPg, '4', 'ארבע לחיצות על "הבא"'); assert.ok(!/agpv-/.test(g.attHits || ''), 'בלי לחיצה על כפתורי השורה / מחלק העמודים של טבלה אחרת: ' + g.attHits);
+    assert.deepEqual(writes, []);
+  });
+}
+test('0.1.35 pvNext: "הבא" לא מזוהה → not-found עם pd (תיאור מסונן של מחלק העמודים), בלי לחיצה', async () => {
+  await ls({ agPvN: '40', agPvPs: '19' });
+  await page.goto('https://caspit.valu.co.il/bo#/advanced-promotions'); await page.reload(); await page.waitForSelector('#agpvPg [ref=btNext]', { state: 'attached' });
+  await page.addScriptTag({ path: path.join(__dirname, '../src/lib/selectors.js') });
+  const r = await page.evaluate(() => { const b = document.querySelector('#agpvPg [ref=btNext]'); b.removeAttribute('ref'); b.removeAttribute('aria-label'); b.querySelector('.ag-icon').className = 'ag-icon ag-icon-x'; return window.CxSel.pvNext(document); });
+  assert.equal(r.found, false); assert.equal(r.pd.n, 1);
+  assert.deepEqual(r.pd.btn.map((b) => b.ref || b.ic || b.tag), ['btFirst', 'btPrevious', 'div', 'btLast'], JSON.stringify(r.pd));
+  assert.equal((await lsGet()).agPvPg, null);
 });
 
 test('0.1.33 מצב היכרות מהחלון הקופץ: rep.promoVals עם קודים וברקודים מלאים (בלי הניקוי הכללי), בלי לקוחות, הדוח עד 1MB', async () => {

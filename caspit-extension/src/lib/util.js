@@ -24,11 +24,11 @@ function rid(prefix) {
   (root.crypto || require('crypto').webcrypto).getRandomValues(a);
   return (prefix || 'cb') + Array.from(a, (x) => x.toString(36).padStart(2, '0')).join('').slice(0, 22);
 }
-// CSV → שורות (מירכאות כפולות, פסיק או נקודה-פסיק, CRLF)
-function parseCsv(text) {
+// CSV → שורות (מירכאות כפולות, פסיק או נקודה-פסיק, CRLF). sep (0.1.35, רשות) – מפריד מפורש (ניסיון חלופי בקובץ השעות)
+function parseCsv(text, sepIn) {
   const t = String(text || '').replace(/^﻿/, '');
   const first = t.split(/\r?\n/, 1)[0] || '';
-  const sep = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : first.includes('\t') && !first.includes(',') ? '\t' : ',';
+  const sep = sepIn ? sepIn : (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : first.includes('\t') && !first.includes(',') ? '\t' : ',';
   const rows = [];
   let row = [], cell = '', q = false;
   for (let i = 0; i < t.length; i++) {
@@ -55,6 +55,17 @@ function readRows(u8, name, X, C) {
   }
   return parseCsv(C ? C.decode(u8) : new TextDecoder().decode(u8));
 }
+// 0.1.35: סוג הקובץ בלי התוכן (לאבחון hours-format / hk-format): xlsx / xls / html / csv, גודל, ובקובץ html – מספר התגיות table / tr / td
+function fileKind(u8, name) {
+  const b = u8 || new Uint8Array(0), head = Array.from(b.subarray(0, 8));
+  const zip = head[0] === 0x50 && head[1] === 0x4b, ole = head[0] === 0xd0 && head[1] === 0xcf;
+  const lat = (n) => { let x = ''; const e = Math.min(b.length, n); for (let i = 0; i < e; i++) x += String.fromCharCode(b[i]); return x; };
+  const htmlish = /^\s*</.test(lat(64));
+  const o = { kind: zip ? 'xlsx' : ole ? 'xls' : htmlish ? 'html' : /\.xlsx?$/i.test(name || '') ? 'xls?' : 'csv', size: b.length, ext: (/\.(\w{1,5})$/.exec(String(name || '')) || [, ''])[1].toLowerCase() };
+  if (htmlish) { const h = lat(256 * 1024).toLowerCase(); o.tags = { table: (h.match(/<table/g) || []).length, tr: (h.match(/<tr/g) || []).length, td: (h.match(/<t[dh][\s>]/g) || []).length }; }
+  if (!zip && !ole && !htmlish) { const x = lat(4096); o.nl = (x.match(/\n/g) || []).length; o.crlf = /\r\n/.test(x); o.bom = b[0] === 0xef && b[1] === 0xbb; }
+  return o;
+}
 // ---------- היכרות: בחירת קישורי תפריט (0.1.12, תיקוני בודק) ----------
 // links מ-menuIn: [{ t, h, u?, bad? }] – u = כותרת התפריט שתחת המעבר עליה הקישור נחשף; bad = בטקסט מילה אסורה (DENY_HE/DENY_EN), "הגדר" או "ייבוא".
 // find: רק התאמה מדויקת של הטקסט, ולא קישור bad (בלי התאמה חלקית: "ייבוא מבצעים" / "הוספת מבצעים" לא ייבחרו במקום "מבצעים")
@@ -74,6 +85,6 @@ function menuAll(links, words, under, known, max, hashRe) {
   }
   return out;
 }
-const api = { LIMITS, sha256, toB64, fromB64, rid, parseCsv, readRows, menuPick, menuAll };
+const api = { LIMITS, sha256, toB64, fromB64, rid, parseCsv, readRows, fileKind, menuPick, menuAll };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxUtil = api;
 })(typeof self !== 'undefined' ? self : this);
