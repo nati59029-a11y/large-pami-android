@@ -1212,8 +1212,8 @@ async function hkStep(run) {
     if (bc) for (const nm of bc.names.filter((n) => n !== cur)) {
       stage = 'branch'; // 0.1.35: עד כאן stage נשאר 'parse' מהסניף הקודם, וכישלון החלפת הסניף דווח בטעות כ-hk-format
       const r = await inBranchBack(tab, nm, cur, one);
+      if (r.back) throw P.err('branch-restore', r.back.msg); // 0.1.35: קודם החזרה – גם אם ההחלפה נכשלה, לא ממשיכים כשהחזרה לסניף נכשלה
       if (r.err) throw r.err;
-      if (r.back) throw P.err('branch-restore', r.back.msg);
       parts.push(r.res);
     }
     const byXc = new Map();
@@ -1492,7 +1492,7 @@ function infoFit(o) {
   if (!o.flags || JSON.stringify(o).length <= INFO_MAX) return o;
   const F = o.flags = JSON.parse(JSON.stringify(o.flags));
   const steps = [() => F.hk && F.hk.fmt && delete F.hk.fmt.d, () => F.hrs && F.hrs.fmt && delete F.hrs.fmt.d, () => F.hrs && F.hrs.fmt && F.br && F.br.fmt && delete F.br.fmt.d,
-    () => F.back && F.back.brd && (F.back.brd = brdCap(Object.assign({}, F.back.brd, { pad: 'x'.repeat(3001) }))), () => F.br && F.br.brd && (F.br.brd = brdCap(Object.assign({}, F.br.brd, { pad: 'x'.repeat(3001) })))];
+    () => F.hk && F.hk.brd && (F.hk.brd = brdCap(Object.assign({}, F.hk.brd, { pad: 'x'.repeat(3001) }))), () => F.back && F.back.brd && (F.back.brd = brdCap(Object.assign({}, F.back.brd, { pad: 'x'.repeat(3001) }))), () => F.br && F.br.brd && (F.br.brd = brdCap(Object.assign({}, F.br.brd, { pad: 'x'.repeat(3001) })))];
   for (const f of steps) { if (JSON.stringify(o).length <= INFO_MAX) break; f(); }
   return o;
 }

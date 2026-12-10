@@ -119,6 +119,8 @@ function fileShape(rows, n) {
 // 0.1.35: תיאור מסונן של קובץ שלא פוענח (hours-format / hk-format) – בלי ערכים: לכל שורה (עד 15) מספר תאים, סוג כל תא, אורך התאים
 // שאינם ריקים, כמה מפרידים (פסיק / נקודה-פסיק / טאב / |) יש בתוך הטקסט, כמה תבניות תאריך / שעה, התאמות לרשימה סגורה של הודעות ("אין נתונים"…)
 // ומילות כותרת מוכרות. אף פעם לא הטקסט עצמו, שמות, מספרים או סכומים. file – { kind, size, tags } מ-fileKind (סוג הקובץ, בלי תוכן)
+// רק בתחילת מילה ("ריק" לא בתוך "אריק"; סיומת מותרת – "אין דיווחי" תופס "אין דיווחים")
+const fdWord = (l, w) => { let i = l.indexOf(w); while (i >= 0) { const pb = l[i - 1]; if (!(pb && /[\p{L}\p{N}]/u.test(pb))) return true; i = l.indexOf(w, i + 1); } return false; };
 const FD_MSG = ['אין נתונים', 'לא נמצאו', 'לא נמצא', 'אין רשומות', 'אין תוצאות', 'אין מידע', 'לא קיימים', 'אין שעות', 'אין דיווחי', 'אין לקוחות', 'ריק', 'שגיאה', 'אין הרשאה', 'התחבר', 'no data', 'no records', 'not found', 'no rows', 'error'];
 const FD_HDR = ['תאריך', 'כניסה', 'יציאה', 'הפסקה', 'סה"כ', 'שעות', 'עובד', 'דוח', 'חודש', 'יום', 'סניף', 'לקוח', 'יתרה', 'חוב', 'טלפון', 'כתובת', 'מספר', 'שם', 'ת.ז', 'הקפה', 'מסגרת'];
 function fileDiag(rows, file) {
@@ -139,7 +141,7 @@ function fileDiag(rows, file) {
       if (dt) o.dt = dt;
       if (tm) o.tm = tm;
       const n = txt.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[”“״]/g, '"').replace(/\s+/g, ' '), l = lc(n);
-      const m = FD_MSG.map((x, i) => (l.includes(lc(x)) ? i : -1)).filter((i) => i >= 0);
+      const m = FD_MSG.map((x, i) => (fdWord(l, lc(x)) ? i : -1)).filter((i) => i >= 0);
       if (m.length) o.msg = m.map((i) => FD_MSG[i]);
       const h = FD_HDR.filter((x) => n.includes(x));
       if (h.length) o.hw = h;
