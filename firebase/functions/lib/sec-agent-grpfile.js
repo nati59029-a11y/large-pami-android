@@ -154,7 +154,7 @@ async function getFile(c, ms) {
   if (!sn.ok) return err('bad-file', (WHY_F[sn.why] || 'סוג הקובץ לא נתמך.') + ' לא נשלח.', { why: sn.why, domain: c.host });
   const f = G.urlCheck(String((r && r.url) || ''));
   const fin = f.ok ? { url: f.url, host: f.host } : { url: c.url, host: c.host };
-  return { buf, sn, fn: FS.fileName(r.cd, fin.url, sn.ext), url: fin.url, host: fin.host };
+  return { buf, sn, fn: FS.fileName(r.cd, fin.url, sn.ext), url: fin.url, host: fin.host, sha: require('node:crypto').createHash('sha256').update(buf).digest('hex') };
 }
 const where = (tg) => (tg.dm ? 'שיחה פרטית עם ' : '') + tg.name;
 // כתיבה: קריאה טרייה של ההרשאה (רגע לפני הכתיבה), Storage, ההודעה, יומן. who: { prefix, byN }
@@ -212,8 +212,11 @@ function candOf(L, userText) {
   }
   return out.sort((a, b) => b.s - a.s).map((o) => o.x);
 }
+// סבב בדיקה 1 (הערה 1): שם הקובץ מגיע מהאתר (Content-Disposition) – בשאלה ובתשובה: בלי מירכאות ותווי בקרה, עד 60 תווים
+const fnShow = (fn) => { const t = String(fn || '').replace(CTRL, ' ').replace(/["'`״׳“”‘’„«»]/g, '').replace(/\s+/g, ' ').trim(); return (t.length > 60 ? t.slice(0, 59) + '…' : t) || 'קובץ'; };
 const toWhere = (tg) => (tg.dm ? 'לשיחה הפרטית עם ' : 'לקבוצה ') + '"' + tg.name + '"';
 function askText(fn, C) {
+  fn = fnShow(fn);
   if (C.length === 1) return 'לשלוח את "' + fn + '" ' + toWhere(C[0]) + '? (כן / לא)';
   return 'לאן לשלוח את "' + fn + '"?\n' + C.map((x, i) => (i + 1) + '. ' + (x.dm ? 'שיחה פרטית עם ' : 'קבוצה ') + '"' + x.name + '"').join('\n') + '\nכתבו את המספר, או "לא" לביטול.';
 }
@@ -258,7 +261,10 @@ async function sendWebFile(a, ctx) {
     if (f.error) return f;
     if (C) {
       const now = deps.now();
-      await propRef(db, uid).set({ uid, url: f.url, c: C.map((x) => ({ gid: x.gid, name: x.name, dm: x.dm === true })), t: now, until: now + PROP_MS });
+      // סבב בדיקה 1 (ליקוי 2): טביעת האצבע, הגודל והשם של הקובץ שהוצג – באישור הקובץ חייב להיות זהה
+      const doc = { uid, url: f.url, sha: f.sha, fs: f.buf.length, fn: f.fn, c: C.map((x) => ({ gid: x.gid, name: x.name, dm: x.dm === true })), t: now, until: now + PROP_MS };
+      // סבב בדיקה 1 (ליקוי 1): ב-secChat (ctx.gfDefer) ההצעה נשמרת רק יחד עם התשובה (אותו batch) – תור שנכשל לא משאיר הצעה
+      if (ctx.gfDefer === true) st.prop = doc; else await propRef(db, uid).set(doc);
       st.asked = askText(f.fn, C);
       return { asked: true, say: st.asked, file: f.fn, domain: f.host,
         rule: 'הקובץ עוד לא נשלח. עני למשתמש בדיוק בנוסח say, בלי להוסיף ובלי קישורים. אם המשתמש יאשר בהודעה הבאה – הוא יישלח אוטומטית.', _at: ctx.now };
@@ -272,7 +278,7 @@ async function sendWebFile(a, ctx) {
   } finally { st.fileBusy = false; }
 }
 
-// ההודעה הבאה של המשתמש אחרי הצעה (secretary.js, לפני המודל). o: { uid, staff, text, now, who: { prefix, byN } }.
+// ההודעה הבאה של המשתמש אחרי הצעה (secretary.js, לפני המודל ולפני noex/pend). o: { uid, staff, text, now, who: { prefix, byN }, gate? }.
 // מחזירה null (אין הצעה / "לא" / משהו אחר – ההצעה נמחקה והשיחה ממשיכה כרגיל) או { text, log } – תשובה קבועה בלי מודל.
 // ההצעה נמחקת בטרנזקציה לפני כל דבר אחר – נצרכת פעם אחת. היעדים – רק מתוך ההצעה (שנבחרו מהרשימה האמיתית); ההרשאה נבדקת שוב לפני השליחה.
 const firstLine = (t) => String(t || '').split('\n').map((x) => x.trim()).find(Boolean) || '';
@@ -302,6 +308,7 @@ async function confirmPending(db, o) {
   if (!C.length) return null;
   const ans = answerOf(C, o.text);
   if (!ans || ans.no) return null;
+  if (o.gate) await o.gate(); // סבב בדיקה 1 (הערה 2): secretary.js – בדיקת הקצב (meter) רק כשהתשובה מטופלת כאן (תשובה קבועה), ולפני ההורדה
   if (!(Number(p.until) > o.now)) return { text: 'עברו יותר מ-10 דקות מאז שהצעתי, ולכן הקובץ לא נשלח. אפשר לבקש שוב.', log: ['grpFileCf', 'expired'] };
   if (ans.which) { await ref.set(p); return { text: 'יש כמה אפשרויות – כתבו את המספר מהרשימה, או "לא" לביטול.', log: ['grpFileCf', 'which'] }; }
   const tg = { gid: ans.pick.gid, name: GRP.cleanName(ans.pick.name) || 'קבוצה', dm: ans.pick.dm === true };
@@ -312,9 +319,10 @@ async function confirmPending(db, o) {
   if (!ok0.ok) return no(ok0);
   const f = await getFile(c, FETCH_MS);
   if (f.error) return no(f);
+  if (f.sha !== p.sha || f.buf.length !== p.fs || f.fn !== p.fn) return { text: 'הקובץ באתר השתנה מאז שהצעתי. לא נשלח.', log: ['grpFileCf', 'changed', tg.gid] };
   const r = await deliver(db, tg, f, uid, !!o.staff, o.who || {});
   if (!r.ok) return no(r);
-  return { text: 'נשלח ' + toWhere(tg) + ': ' + f.fn + (r.url ? '\nמקור: ' + r.url : ''), log: ['grpFileCf', 'ok', tg.gid] };
+  return { text: 'נשלח ' + toWhere(tg) + ': ' + fnShow(f.fn) + (r.url ? '\nמקור: ' + r.url : ''), log: ['grpFileCf', 'ok', tg.gid] };
 }
 
 // הגנה כפולה: גם אם המודל ביקש כלי שלא הוצע – בלי הדגל לא רץ
@@ -324,4 +332,4 @@ async function run(name, a, ctx) {
   return { error: 'not-available', note: 'הכלי לא זמין' };
 }
 
-module.exports = { NAMES, DECL, SCREEN, LABEL, WHERE, PROMPT, namesFor, run, deps, norm, inText, pick, TYPES, FILE_MAX, confirmPending, candOf, answerOf, PROP_MS, REDIR_HOST };
+module.exports = { NAMES, DECL, SCREEN, LABEL, WHERE, PROMPT, namesFor, run, deps, norm, inText, pick, TYPES, FILE_MAX, confirmPending, candOf, answerOf, PROP_MS, REDIR_HOST, propRef, fnShow };

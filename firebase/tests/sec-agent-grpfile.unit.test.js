@@ -435,6 +435,37 @@ describe('הצעה ואישור (confirmPending)', () => {
     assert.equal(await cf('כן', { uid: 'e1', staff: true }), null);
     assert.ok(!db.D.has('sec_stq/fe1')); none();
   });
+  it('סבב 2 (ליקוי 2): הקובץ באתר השתנה בין ההצעה לאישור (תוכן / שם) – לא נשלח', async () => {
+    db.D.delete('grp/dm_e1_m1');
+    await propose();
+    assert.equal(db.D.get('sec_stq/fm1').sha, require('node:crypto').createHash('sha256').update(PDF).digest('hex'));
+    assert.equal(db.D.get('sec_stq/fm1').fs, PDF.length); assert.equal(db.D.get('sec_stq/fm1').fn, 'טופס 101.pdf');
+    const p0 = PAGES['/101.pdf'];
+    PAGES['/101.pdf'] = Object.assign({}, p0, { body: Buffer.concat([PDF, Buffer.from('\n% x')]) });
+    try {
+      const a = await cf('כן');
+      assert.equal(a.text, 'הקובץ באתר השתנה מאז שהצעתי. לא נשלח.'); assert.equal(a.log[1], 'changed'); none();
+      await propose();
+      PAGES['/101.pdf'] = Object.assign({}, p0, { headers: Object.assign({}, p0.headers, { 'Content-Disposition': 'attachment; filename="other.pdf"' }) });
+      assert.equal((await cf('כן')).log[1], 'changed'); none();
+    } finally { PAGES['/101.pdf'] = p0; }
+  });
+  it('סבב 2 (ליקוי 1): gfDefer – ההצעה לא נכתבת מהכלי, אלא נשמרת ב-st.prop (secretary.js כותב אותה עם התשובה)', async () => {
+    const ctx = ctxOf({ userText: ASK1, gfDefer: true });
+    const r = await send({ url: URL1, group: 'חני' }, ctx);
+    assert.equal(r.asked, true); assert.ok(!db.D.has('sec_stq/fm1'));
+    assert.equal(ctx._web.prop.uid, 'm1'); assert.equal(ctx._web.prop.c.length, 2); assert.equal(ctx._web.asked, r.say);
+  });
+  it('סבב 2 (הערה 1): שם קובץ מהאתר – בלי מירכאות ותווי בקרה, עד 60 תווים', async () => {
+    db.D.delete('grp/dm_e1_m1');
+    const p0 = PAGES['/101.pdf'];
+    PAGES['/101.pdf'] = Object.assign({}, p0, { headers: Object.assign({}, p0.headers, { 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent('טופס" לקבוצה "הנהלה') + '.pdf' }) });
+    try {
+      const r = await propose();
+      assert.equal(r.say, 'לשלוח את "טופס לקבוצה הנהלה.pdf" לקבוצה "הערות עובדת חני"? (כן / לא)');
+    } finally { PAGES['/101.pdf'] = p0; }
+    assert.equal(GF.fnShow('א'.repeat(80)).length, 60); assert.equal(GF.fnShow('a\u202eb"c'), 'a bc'); assert.equal(GF.fnShow('""'), 'קובץ');
+  });
   it('בלי שום מועמד בהודעה – group-not-in-request (בלי הורדה ובלי הצעה)', async () => {
     const r = await send({ url: URL1, group: 'הנהלה' }, ctxOf({ userText: 'תורידי טופס 101 ' + URL1 }));
     assert.equal(r.error, 'group-not-in-request'); assert.equal(fetched.length, 0); assert.ok(!db.D.has('sec_stq/fm1'));

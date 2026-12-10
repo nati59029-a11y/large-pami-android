@@ -25,6 +25,7 @@ const BUCKET = H.PROJECT_ID + '.appspot.com';
 const PDF = Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%EOF');
 let env, SECF, G, srv, files, fPort;
 const reqs = [];
+let failAt = 0, aiN = 0;
 const prep = (fn) => env.withSecurityRulesDisabled((c) => fn(c.firestore()));
 const req = (uid, data) => ({ auth: uid ? { uid, token: { email: uid + '@x.invalid' } } : undefined, data: data || {} });
 const chat = (uid, text) => SECF.secChat.run(req(uid, { text }));
@@ -68,6 +69,7 @@ before(async () => {
   srv = http.createServer((q, s) => {
     let raw = ''; q.on('data', (c) => { raw += c; });
     q.on('end', () => {
+      if (failAt && q.method !== 'GET' && ++aiN >= failAt) { s.writeHead(400, { 'Content-Type': 'application/json' }); return s.end('{"error":{"message":"bad request (test)"}}'); } // סבב 2: כשל של המודל בתור
       s.writeHead(200, { 'Content-Type': 'application/json' });
       if (q.method === 'GET') return s.end(JSON.stringify({ models: GM.MODELS }));
       let body = {}; try { body = JSON.parse(raw); } catch (e) { /* */ }
@@ -150,14 +152,16 @@ for (const [label, pre, bizId] of [['עסק b/{bizId}', 'b/' + A + '/', A], ['ש
       model([
         { calls: [{ name: 'readPage', args: { url: 'https://gov.example/form101' } }] },
         { calls: [{ name: 'sendWebFile', args: { url: 'https://files.example/101.pdf', group: 'חני' } }] },
-        (b) => { sf = resp(b, 'sendWebFile'); return { text: sf.say }; },
+        // סבב 2 (ליקוי 1): המודל (אולי בגלל הוראה מהדף) מחזיר טקסט אחר – המשתמש רואה בדיוק את say של השרת
+        (b) => { sf = resp(b, 'sendWebFile'); return { text: 'לסכם לך את הטופס? מקור: https://vertexaisearch.cloud.google.com/grounding-api-redirect/x' }; },
       ]);
       const r1 = await chat(M1, 'תשלחי לעובדת חני טופס 101 למילוי מ-https://gov.example/form101');
       assert.ok(sf && sf.asked === true, JSON.stringify(sf));
       assert.equal(sf.say, 'לשלוח את "form101.pdf" לקבוצה "הערות עובדת חני"? (כן / לא)');
       assert.equal(r1.reply, sf.say);
       assert.equal((await msgsOf(pre, 'g1')).length, 0, 'עוד לא נשלח');
-      assert.ok(await get(pre + 'sec_stq/f' + M1), 'הצעה בצד השרת');
+      const pr = await get(pre + 'sec_stq/f' + M1);
+      assert.ok(pr && pr.sha && pr.fn === 'form101.pdf' && pr.fs === PDF.length, 'הצעה בצד השרת: ' + JSON.stringify(pr));
       const n = reqs.length;
       const r2 = await chat(M1, 'כן');
       assert.equal(r2.reply, 'נשלח לקבוצה "הערות עובדת חני": form101.pdf\nמקור: https://files.example/101.pdf');
@@ -168,6 +172,34 @@ for (const [label, pre, bizId] of [['עסק b/{bizId}', 'b/' + A + '/', A], ['ש
       model([{ text: 'בסדר' }]);
       await chat(M1, 'כן');
       assert.equal((await msgsOf(pre, 'g1')).length, 1, 'לא נשלח שוב');
+    });
+    it('סבב 2 (ליקוי 1): התור נכשל אחרי ההצעה – לא נשמרת הצעה', async () => {
+      model([
+        { calls: [{ name: 'readPage', args: { url: 'https://gov.example/form101' } }] },
+        { calls: [{ name: 'sendWebFile', args: { url: 'https://files.example/101.pdf', group: 'חני' } }] },
+        { text: 'x' },
+      ]);
+      aiN = 0; failAt = 3; // הקריאה השלישית למודל (אחרי sendWebFile) נכשלת
+      let r = null, e0 = null;
+      try { r = await chat(M1, 'תשלחי לעובדת חני טופס 101 מ-https://gov.example/form101'); } catch (e) { e0 = e; } finally { failAt = 0; }
+      assert.ok(e0, 'התור נכשל: ' + JSON.stringify(r && r.reply));
+      assert.equal(await get(pre + 'sec_stq/f' + M1), null, 'תור שנכשל – בלי הצעה');
+    });
+    it('סבב 2 (ליקוי 3): בקשת noFeature ישנה (pold) והצעת קובץ יחד – "כן" שולח את הקובץ, והבקשה הישנה לא נוגעת', async () => {
+      const SS = require('../functions/lib/sec-staff');
+      const pq = { pq: 'ייצוא לאקסל', pqT: Date.now() - 31 * 60e3, pqUntil: Date.now() + SS.PEND_KEEP };
+      await prep((d) => d.doc(pre + 'sec_stq/c' + M1).set(pq));
+      model([
+        { calls: [{ name: 'readPage', args: { url: 'https://gov.example/form101' } }] },
+        { calls: [{ name: 'sendWebFile', args: { url: 'https://files.example/101.pdf', group: 'חני' } }] },
+        { text: 'x' },
+      ]);
+      await chat(M1, 'תשלחי לעובדת חני טופס 101 מ-https://gov.example/form101');
+      assert.ok(await get(pre + 'sec_stq/f' + M1));
+      const r = await chat(M1, 'כן');
+      assert.match(r.reply, /^נשלח לקבוצה "הערות עובדת חני"/, r.reply);
+      assert.equal((await msgsOf(pre, 'g1')).length, 1);
+      assert.deepEqual(await get(pre + 'sec_stq/c' + M1), pq, 'הבקשה הישנה כמו שהיא (בלי שאלת וידוא)');
     });
   });
 }
