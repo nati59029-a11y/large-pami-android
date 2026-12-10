@@ -466,3 +466,9 @@
   8. דרבון: "קנה בסכום של בין" … "ל-", טקסט `message` (הודעה לקופאי). טבלה אחת.
 - טבלאות הפריטים (כותרות "תיאור", "פעולות") ריקות בטופס חדש, ולא נמצא כפתור הוספה מחוץ לשורות. **עדיין לא ידוע איך מוסיפים פריט לטבלה.**
 - מבנה מבצע קיים: נלכד רק `get_barcodes` (`{promotion_barcodes: arr}`). את `GET /bo/promotions/{id}` לא הצלחנו ללכוד.
+
+## 0.1.36 – האזנה למסוף האשראי (10.12.2026, ענף `claude/exciting-hamilton-l4oiup`)
+- **רקע (בדיקה במחשב החנות):** מסוף Ingenico Lane3xxx ב-USB (`COM8`). הקופה של כספית בכרום → התוסף של כספית (`cmocchjblapfodknpnamoiebikflhobo`, גרסה 2.4, `background.js` – מעביר כל בקשה כמו שהיא ל-`connectNative('com.google.chrome.valu.' + request.method)`) → `c:\valu\pinpad_addon\PinPadAddon.exe` (רכיבים: `AshraitPCI.dll`, `CaspitPayment.dll`, `CaspitISO.dll`, `PCLService.dll`) → המסוף. ביומן של PinPadAddon – רק כתובות ברשת המקומית בפורט 24321 (אין כתובת של שרת כספית). בקופה מופיע הלוגו של Hyp.
+- **מה נבנה:** "האזנה למסוף אשראי" בחלון התוסף – הקשבה בלבד גם בדף הקופה (החריג היחיד ל"רק /bo", באישור בעל העסק). פירוט – `caspit-extension/README.md`.
+- **הצעד הבא:** בעל העסק מפעיל, עושה עסקת אשראי קטנה בקופה של כספית, והדוח מגיע ל-`cxBotDisc` (או "הורדת דוח ההאזנה"). לפי הבקשה והתשובה – החלטה אם לחבר את המסוף לקופה של האפליקציה (חיבור Native Messaging משלנו ל-PinPadAddon, בלי לשנות קבצים של כספית) – ספק `pos-card-prov.js` חדש.
+

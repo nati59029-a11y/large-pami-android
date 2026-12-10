@@ -1,7 +1,7 @@
 // תוסף כספית – service worker: תזמון, ריצת סנכרון (מכונת מצבים שממשיכה אחרי הפסקה), מצב היכרות, והודעות מהחלון הקופץ.
 // כל הבקשות לכספית רצות בתוך לשונית ייעודית של התוסף (מוצמדת, לא פעילה) – לא בלשונית של בעל העסק, ולא מהשרת.
 // התוסף לעולם לא ממלא שם משתמש או סיסמה: אם כספית מבקשת התחברות – מדווחים "צריך התחברות" ומנסים שוב בבדיקה הבאה.
-importScripts('config.js', 'lib/caspit-core.js', 'lib/xlsx.full.min.js', 'lib/days.js', 'lib/plan.js', 'lib/sanitize.js', 'lib/util.js', 'lib/api.js', 'lib/upd.js', 'lib/hours.js', 'lib/hk.js');
+importScripts('config.js', 'lib/caspit-core.js', 'lib/xlsx.full.min.js', 'lib/days.js', 'lib/plan.js', 'lib/sanitize.js', 'lib/util.js', 'lib/api.js', 'lib/upd.js', 'lib/hours.js', 'lib/hk.js', 'lib/pp.js');
 const P = self.CxPlan, D = self.CxDays, U = self.CxUtil, S = self.CxSanitize, C = self.CaspitCore, A = self.CxApi, UP = self.CxUpd, HR = self.CxHours;
 const VER = chrome.runtime.getManifest().version;
 const CASPIT = 'https://caspit.valu.co.il/';
@@ -49,6 +49,7 @@ chrome.runtime.onStartup.addListener(() => { setupAlarms(); trigger('startup'); 
 if (chrome.idle && chrome.idle.onStateChanged) chrome.idle.onStateChanged.addListener((s) => { if (s === 'active') trigger('idle'); });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === 'tick' || a.name === 'poll') updTick().catch(() => {});
+  if (a.name === 'tick') ppTick().catch(() => {}); // 0.1.36: סוף זמן ההאזנה למסוף / שליחה חוזרת של הדוח
   if (a.name === 'daily') { setupAlarms(); trigger('daily'); }
   // 0.1.15: בשעה עגולה שני ה-alarms (מכירות היום ושעות העובדים) באים יחד – כל אחד מריץ את שלו ואחריו את השני. הנעילה busy מונעת ריצה כפולה,
   // והמשבצת שנלקחה (todaySt / hrsSt) מונעת חזרה – כך השנייה רצה מיד אחרי הראשונה ולא מחכה ל-tick
@@ -2375,6 +2376,97 @@ async function runDisc() {
   return { ok: !!rep.ok, code: rep.err && rep.err.code };
 }
 
+// ---------- 0.1.36: האזנה למסוף האשראי (pp) – גם בדף הקופה של כספית, הקשבה בלבד ----------
+// החלטת בעל העסק (10.12.2026): ללמוד איך הקופה של כספית מבקשת חיוב מהמסוף (Ingenico דרך PinPadAddon), כדי לחבר אותו לקופה של האפליקציה.
+// זה החריג היחיד לכלל "רק המשרד האחורי": בדף הקופה התוסף לא לוחץ, לא מנווט, לא שולח בקשות ולא משנה שום הודעה – רק רושם (hook-main.js pp).
+// מודלק רק בלחיצה בחלון התוסף; כבה לבד אחרי PP_HOURS שעות או PP_MAX_RECS הודעות, ואז הדוח נשלח לאפליקציה (report kind:'disc', data.kind:'pp').
+// כל רשומה מנוקה פעמיים (בדף ושוב כאן, lib/pp.js): אין מספר של 5 ספרות ומעלה, אין ערך של שדה רגיש.
+const PPL = self.CxPP;
+const PP_HOURS = 12, PP_MAX_RECS = 80, PP_OTHER_MAX = 20, PP_INFO_MAX = 10, PP_SEND_TRIES = 5;
+const PP_EARLY_ID = 'cx-pp-early';
+let ppQ = Promise.resolve();
+const ppLock = (fn) => { const p = ppQ.then(fn, fn); ppQ = p.catch(() => {}); return p; }; // רשומות שמגיעות יחד – אחת אחרי השנייה (בלי לדרוס את האחסון)
+const onCaspit = (u) => String(u || '').startsWith(CASPIT);
+async function ppTabs() { return (await chrome.tabs.query({ url: CASPIT + '*' }).catch(() => [])).filter((t) => t && t.id != null && onCaspit(t.url)); }
+async function ppArmTab(tabId, nonce) {
+  try { await chrome.tabs.sendMessage(tabId, nonce ? { t: 'cx-pp-arm', nonce } : { t: 'cx-pp-off' }); } catch (e) { /* הדף עוד נטען – ננסה שוב ב-onUpdated */ }
+  try { return !!(await inMain(tabId, (n) => (window.__cxHook && window.__cxHook.pp ? window.__cxHook.pp(n) : false), [nonce || null])); } catch (e) { return false; }
+}
+async function ppEarlyReg(on) {
+  try { await chrome.scripting.unregisterContentScripts({ ids: [PP_EARLY_ID] }); } catch (e) { /* לא היה רשום */ }
+  if (on) { try { await chrome.scripting.registerContentScripts([{ id: PP_EARLY_ID, matches: [CASPIT + '*'], js: ['content/pp-early.js'], runAt: 'document_start', world: 'MAIN', allFrames: false, persistAcrossSessions: true }]); } catch (e) { /* בלי התקנה מוקדמת – רק מהרגע שהדף נטען */ } }
+}
+const ppLive = (p, now) => !!(p && p.on && (now || Date.now()) < p.until);
+function ppStart() {
+  return ppLock(async () => {
+    const cur = await get('pp');
+    if (ppLive(cur)) return { ok: true, already: true };
+    const now = Date.now(), p = { on: true, nonce: U.rid('p') + U.rid(''), start: now, until: now + PP_HOURS * 3600e3, recs: [], other: [], info: [], skip: 0 };
+    await set({ pp: p });
+    await ppEarlyReg(true);
+    let tabs = 0;
+    for (const t of await ppTabs()) if (await ppArmTab(t.id, p.nonce)) tabs++;
+    return { ok: true, tabs };
+  });
+}
+async function ppStop(why) {
+  const done = await ppLock(async () => {
+    const p = await get('pp');
+    if (!p || !p.on) return false;
+    p.on = false; p.end = Date.now(); p.why = why || 'stop'; delete p.nonce;
+    await set({ pp: p });
+    return true;
+  });
+  if (!done) return { ok: false, code: 'pp-off' };
+  await ppEarlyReg(false);
+  for (const t of await ppTabs()) await ppArmTab(t.id, null);
+  return ppSend();
+}
+function ppData(p) {
+  return { v: 1, kind: 'pp', ver: VER, start: p.start, end: p.end || null, why: p.why || null, n: (p.recs || []).length, skip: p.skip || 0, recs: p.recs || [], other: p.other || [], info: p.info || [] };
+}
+function ppSend() {
+  return ppLock(async () => {
+    const p = await get('pp');
+    if (!p || p.on || !p.end) return { ok: false, code: 'pp-off' };
+    const tries = ((p.sent && p.sent.tries) || 0) + 1;
+    try {
+      if (!(await get('token'))) throw Object.assign(new Error('auth'), { code: 'auth' });
+      const r = await (await api()).call('report', { kind: 'disc', data: ppData(p) });
+      p.sent = { at: Date.now(), id: (r && r.id) || '', tries };
+    } catch (e) { p.sent = { err: String(e.code || 'fail').slice(0, 40), tries }; }
+    await set({ pp: p });
+    return p.sent.at ? { ok: true, id: p.sent.id } : { ok: false, code: p.sent.err };
+  });
+}
+// רשומה מהדף (bridge.js → cx-pp): רק מלשונית של כספית, רק עם ה-nonce של ההאזנה הנוכחית, אחרי ניקוי שני
+function ppRec(m) {
+  return ppLock(async () => {
+    const p = await get('pp');
+    if (!p || !p.on || typeof m.nonce !== 'string' || m.nonce !== p.nonce) return;
+    if (!ppLive(p)) { setTimeout(() => ppStop('time').catch(() => {}), 0); return; }
+    const r = PPL.again(m.r);
+    if (!r) return;
+    if (r.via === 'info') { if (p.info.length < PP_INFO_MAX) p.info.push(r); }
+    else if (/-x$/.test(r.via) || r.keys !== undefined && r.d === undefined) { p.skip = (p.skip || 0) + 1; if (p.other.length < PP_OTHER_MAX) p.other.push(r); }
+    else if (p.recs.length < PP_MAX_RECS) p.recs.push(r);
+    await set({ pp: p });
+    if (p.recs.length >= PP_MAX_RECS) setTimeout(() => ppStop('max').catch(() => {}), 0);
+  });
+}
+async function ppTick() {
+  const p = await get('pp');
+  if (p && p.on && !ppLive(p)) return ppStop('time');
+  if (p && !p.on && p.end && !(p.sent && p.sent.at) && ((p.sent && p.sent.tries) || 0) < PP_SEND_TRIES) return ppSend();
+  return null;
+}
+// לשונית של כספית שנטענה (גם קופה שנפתחה מחדש) בזמן שההאזנה דלוקה – מדליקים בה
+chrome.tabs.onUpdated.addListener((tabId, ci, tab) => {
+  if (!ci || ci.status !== 'complete' || !tab || !onCaspit(tab.url)) return;
+  get('pp').then((p) => { if (ppLive(p)) return ppArmTab(tabId, p.nonce); return null; }).catch(() => {});
+});
+const ppSum = (p) => (p ? { on: !!p.on, start: p.start, until: p.until, end: p.end || null, why: p.why || null, n: (p.recs || []).length, other: (p.other || []).length, info: (p.info || []).length, sent: p.sent || null } : null);
+
 // ---------- 0.1.31: העברת מבצעים חדשים לכספית (כתיבה בכספית – בלחיצה של בעל העסק בחלון התוסף, אחרי אישור; 0.1.32 – גם אוטומטית, promoTick) ----------
 // לכל מבצע: רשימת המבצעים → המספר הכולל N → חיפוש השם (התאמה מדויקת) → טופס "#/advanced-promotions/new":
 // שם, סוג 1, "קנה" / "פריטים ב-", סוג ההנחה, פריטים מהחלון "בחר פריטים למבצע" (חיפוש קוד פריט, רק שורה אחת שהקוד שלה זהה בדיוק), תאריכים
@@ -2728,6 +2820,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (w && sender.tab && sender.tab.id === w.tabId && BO_RE.test(String(sender.url || ''))) w.resolve(m);
     return;
   }
+  if (m.t === 'cx-pp') { if (sender.tab && onCaspit(sender.url)) ppRec(m).catch(() => {}); return; } // 0.1.36: האזנה למסוף האשראי
   if (!String(sender.url || '').startsWith(chrome.runtime.getURL(''))) return; // רק מהחלון הקופץ / עמוד ההגדרות
   handle(m).then(reply, (e) => reply({ ok: false, code: e.code || 'fail', msg: String(e.message || '') }));
   return true;
@@ -2737,13 +2830,18 @@ async function handle(m) {
     const [token, st, run, biz, disc, discSt, d] = await Promise.all([get('token'), get('st'), get('run'), get('biz'), get('disc'), get('discSt'), chrome.alarms.get('daily')]);
     return { ok: true, connected: !!token, backend: self.CX_CFG.backend, ver: VER, biz: biz || null, st: st || {}, sched: await sched(), next: d ? d.scheduledTime : null, busy,
       run: run ? { st: run.st, step: run.step, day: run.days && run.days[run.day], days: (run.days || []).length, err: run.err, retryAt: run.retryAt, manual: run.manual, req: !!run.req } : null,
-      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null, promo: (await get('promoSt')) || null, promoHalt: (await get('promoHalt')) || null };
+      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null, promo: (await get('promoSt')) || null, promoHalt: (await get('promoHalt')) || null, pp: ppSum(await get('pp')) };
   }
   if (m.t === 'syncNow') { if (busy) return { ok: false, code: 'busy' }; startRun({ manual: true }).catch(() => {}); return { ok: true }; }
   if (m.t === 'disc') { if (busy) return { ok: false, code: 'busy' }; runDisc().catch(() => {}); return { ok: true }; }
   // 0.1.31: העברת מבצעים לכספית – רק מהחלון הקופץ, אחרי confirm עם מספר המבצעים (promoPeek)
   if (m.t === 'promoPeek') { if (!(await get('token'))) return { ok: false, code: 'auth' }; return promoPeek(); }
   if (m.t === 'promoPush') { if (busy) return { ok: false, code: 'busy' }; if (!(await get('token'))) return { ok: false, code: 'auth' }; if (!PROMO_IDS(m.ids)) return { ok: false, code: 'promo-ids' }; if (await get('promoHalt')) return { ok: false, code: 'promo-halted' }; promoPush(m.ids.slice()).catch(() => {}); return { ok: true }; }
+  // 0.1.36: האזנה למסוף האשראי – הדלקה / עצירה ושליחה / שליחה חוזרת / הורדה
+  if (m.t === 'ppStart') return ppStart();
+  if (m.t === 'ppStop') return ppStop('stop');
+  if (m.t === 'ppSend') return ppSend();
+  if (m.t === 'getPP') { const p = await get('pp'); return p && (p.recs || p.other) ? { ok: true, rep: ppData(p) } : { ok: false, code: 'none' }; }
   if (m.t === 'getDisc') { const d = await get('disc'); return { ok: !!d, rep: d ? d.rep : null }; }
   if (m.t === 'sendDisc') {
     const d = await get('disc');
@@ -2775,4 +2873,4 @@ const hrsRunTest = async (o) => { const x = o || {}, now = x.now || Date.now(); 
 const promoTest = async (h) => { const t = await ownTab(false); try { return await promoForms(t, h || '#/promotions'); } finally { await inMain(t, () => window.__cxHook && window.__cxHook.discover(false)).catch(() => {}); } };
 // promoVals (0.1.33): ערכי המבצעים לבד (בלי כל ההיכרות), מרשימת המבצעים בכתובת הנתונה; יומן הרשת מודלק לפני ומכובה בסוף
 const promoValsTest = async (h) => { const t = await ownTab(false); try { await inMain(t, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {}); return await promoVals(t, h || '#/advanced-promotions'); } finally { await inMain(t, () => window.__cxHook && window.__cxHook.discover(false)).catch(() => {}); } };
-self.__cxTest = { promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };
+self.__cxTest = { ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };

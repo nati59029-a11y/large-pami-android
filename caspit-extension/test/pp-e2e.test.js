@@ -1,0 +1,150 @@
+'use strict';
+// 0.1.36: האזנה למסוף האשראי – בדיקת קצה לקצה (Chromium + התוסף + "קופה" מדומה של כספית + שרת cxBot מדומה).
+// הקופה המדומה מחליפה הודעות עם "התוסף של כספית" בשלוש דרכים (window.postMessage, CustomEvent, ותשובה בחזרה), עם נתונים רגישים שתולים.
+// בודקים: ההודעות נרשמות אחרי ניקוי, אף נתון רגיש לא נשמר ולא נשלח, הדף לא מקבל שום הודעה זרה ולא נלחץ בו כלום,
+// התקנה מוקדמת אחרי טעינה מחדש, עצירה → דוח לשרת (report kind:'disc', data.kind:'pp'), ואחרי העצירה – כלום לא נרשם.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const { chromium } = require('playwright');
+const fake = require('./fixtures/fake-cxbot.js');
+
+const EXT_ID = 'mianlmahikfdnffiipdfpojnfjhcipbp';
+const TOKEN = 'testbiz1.' + 'Q'.repeat(43);
+const SECRETS = ['4580123412341234', '0881234', '123456782', '0012345', 'COHEN', 'רותם'];
+// "הקופה" של כספית: sale() שולחת בקשת חיוב ל"תוסף של כספית" (window.postMessage), והתוסף המדומה עונה (postMessage) ומודיע ב-CustomEvent.
+// seen – כל הודעות החלון שהדף קיבל (אסור שתהיה ביניהן הודעה של התוסף שלנו). posHits – לחיצות / שינויים (אסור שיהיו)
+const POS = `<!doctype html><html dir="rtl"><body><h1>קופה</h1><button id="pay">אשראי</button><script>
+window.seen = []; window.posHits = 0;
+document.addEventListener('click', () => { window.posHits++; }, true);
+window.addEventListener('message', (e) => {
+  window.seen.push(e.data);
+  const d = e.data;
+  if (d && d.method === 'pinpad_addon' && !d.fromExt) {
+    // "התוסף של כספית" עונה
+    window.postMessage({ fromExt: true, method: 'pinpad_addon', text: JSON.stringify({ status: 0, result: 'OK', approval: '0012345', last4: '1234', cardHolder: 'COHEN/DAVID', track1: '%B4580123412341234^COHEN/DAVID^2712101?' }) }, '*');
+    document.dispatchEvent(new CustomEvent('valu-emv-done', { detail: { emv: 'done', amount: 1250, terminal: '0881234' } }));
+  }
+});
+window.sale = () => window.postMessage({ method: 'pinpad_addon', request_uri: 'com.google.chrome.valu.pinpad_addon', message: { data: JSON.stringify({ cmd: 'Sale', amount: 1250, cashier: 'רותם', terminalNumber: '0881234', cardNumber: '4580123412341234', id: '123456782' }) } }, '*');
+window.noise = () => window.postMessage({ type: 'resize', w: 100 }, '*');
+</script></body></html>`;
+
+let ctx, srv, sw, tmp, ext;
+const store = () => sw.evaluate(() => chrome.storage.local.get('pp')).then((o) => o.pp);
+async function waitFor(fn, ms, what) {
+  const end = Date.now() + (ms || 20e3);
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error('timeout waiting for ' + (what || 'condition'));
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
+test.before(async () => {
+  srv = await fake.start({ token: TOKEN, days: [] });
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cxpp-'));
+  ext = path.join(tmp, 'ext');
+  execFileSync(process.execPath, [path.join(__dirname, '../build.js'), '--backend', 'local', '--api', `http://127.0.0.1:${srv.port}/cxBot`, '--out', ext], { stdio: 'pipe' });
+  ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
+    channel: 'chromium', headless: true,
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--host-resolver-rules=MAP caspit.valu.co.il 127.0.0.1', '--no-proxy-server'],
+  });
+  await ctx.route(/^https?:\/\/(?!(127\.0\.0\.1|localhost|caspit\.valu\.co\.il)[:/])/, (r) => r.abort());
+  await ctx.route('https://caspit.valu.co.il/**', (r) => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: POS }));
+  sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
+  await sw.evaluate((t) => chrome.storage.local.set({ token: t }), TOKEN);
+});
+test.after(async () => {
+  if (ctx) await ctx.close();
+  if (srv) await srv.close();
+  if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('האזנה למסוף: נרשם אחרי ניקוי, בלי לגעת בקופה, ודוח לשרת בעצירה', async () => {
+  assert.equal(new URL(sw.url()).host, EXT_ID);
+  const pos = await ctx.newPage();
+  await pos.goto('https://caspit.valu.co.il/');
+  // לפני ההדלקה – כלום לא נרשם
+  await pos.evaluate(() => window.sale());
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(await store(), undefined);
+
+  const st = await sw.evaluate(() => self.__cxTest.ppStart());
+  assert.equal(st.ok, true);
+  assert.ok(st.tabs >= 1, 'הלשונית של הקופה הודלקה');
+  await pos.evaluate(() => { window.noise(); window.sale(); });
+  const p1 = await waitFor(async () => { const p = await store(); return p && p.recs.length >= 3 ? p : null; }, 15e3, 'records');
+  const vias = p1.recs.map((r) => r.via);
+  assert.ok(vias.includes('msg'), 'הודעות חלון: ' + vias);
+  assert.ok(vias.some((v) => v.startsWith('ev-')), 'CustomEvent: ' + vias);
+  const req = p1.recs.find((r) => r.d && r.d.request_uri);
+  assert.equal(req.d.method, 'pinpad_addon');
+  assert.equal(req.d.message.data['{json}'].cmd, 'Sale');
+  assert.equal(req.d.message.data['{json}'].amount, 1250);
+  assert.equal(req.d.message.data['{json}'].cardNumber, '{s:16}');
+  const res = p1.recs.find((r) => r.d && r.d.fromExt);
+  assert.equal(res.d.text['{json}'].last4, '1234');
+  assert.equal(res.d.text['{json}'].approval, '#7');
+  assert.ok(p1.other.some((r) => r.keys && r.keys.type === 'string'), 'הודעה לא קשורה – רק מבנה');
+  assert.ok(p1.info.length >= 1 && p1.info[0].d.path === '/');
+
+  // הדף: אף הודעה זרה (של התוסף שלנו), אף לחיצה
+  const seen = await pos.evaluate(() => JSON.stringify(window.seen));
+  assert.ok(!seen.includes('__cx') && !seen.includes('cxpp'), 'הדף קיבל הודעה של התוסף: ' + seen.slice(0, 300));
+  assert.equal(await pos.evaluate(() => window.posHits), 0);
+
+  // טעינה מחדש בזמן ההאזנה: התקנה מוקדמת + הדלקה אחרי הטעינה
+  const n1 = (await store()).recs.length;
+  await pos.reload();
+  await waitFor(async () => (await pos.evaluate(() => !!(window.__cxHook && window.__cxHook.ppStat().on))), 15e3, 'rearm after reload');
+  assert.equal(await pos.evaluate(() => window.__cxHook.ppStat().inst), true);
+  await pos.evaluate(() => window.sale());
+  await waitFor(async () => (await store()).recs.length > n1, 15e3, 'records after reload');
+
+  // החלון הקופץ מציג "פועלת"
+  const pop = await ctx.newPage();
+  await pop.goto(`chrome-extension://${EXT_ID}/popup.html`);
+  await waitFor(async () => /פועלת/.test(await pop.textContent('#pp')), 10e3, 'popup status');
+  assert.equal(await pop.textContent('#ppb'), 'עצירת ההאזנה ושליחת הדוח');
+  await pop.close();
+
+  // עצירה → דוח לשרת, בלי שום סוד
+  const stop = await sw.evaluate(() => self.__cxTest.ppStop('stop'));
+  assert.equal(stop.ok, true);
+  const rep = srv.ops('report').find((c) => c.kind === 'disc' && c.data && c.data.kind === 'pp');
+  assert.ok(rep, 'הדוח נשלח');
+  assert.ok(rep.data.n >= 4);
+  const all = JSON.stringify(rep.data) + JSON.stringify(await store());
+  for (const s of SECRETS) assert.ok(!all.includes(s), 'leaked: ' + s);
+  assert.ok(!/\d{5,}/.test(all.replace(/"(at|start|end|until)":\d+/g, '')), 'long number: ' + (all.match(/.{40}\d{5,}.{10}/) || [])[0]);
+  const after = await store();
+  assert.equal(after.on, false);
+  assert.ok(after.sent && after.sent.at);
+  assert.equal(after.nonce, undefined);
+  assert.deepEqual(await sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).map((x) => x.id)), []);
+
+  // אחרי העצירה – כלום לא נרשם
+  const n2 = after.recs.length;
+  await pos.evaluate(() => window.sale());
+  await new Promise((r) => setTimeout(r, 800));
+  assert.equal((await store()).recs.length, n2);
+  assert.equal(await pos.evaluate(() => window.__cxHook.ppStat().live), false);
+  // עצירה שנייה – לא שולחת שוב
+  assert.equal((await sw.evaluate(() => self.__cxTest.ppStop('stop'))).ok, false);
+});
+
+test('האזנה למסוף: נגמר הזמן → נעצרת לבד ב-tick ושולחת', async () => {
+  const before = srv.ops('report').length;
+  await sw.evaluate(() => self.__cxTest.ppStart());
+  await sw.evaluate(async () => { const { pp } = await chrome.storage.local.get('pp'); pp.until = Date.now() - 1; await chrome.storage.local.set({ pp }); });
+  await sw.evaluate(() => self.__cxTest.ppTick());
+  const p = await store();
+  assert.equal(p.on, false);
+  assert.equal(p.why, 'time');
+  assert.ok(srv.ops('report').length > before);
+});
