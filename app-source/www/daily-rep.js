@@ -130,7 +130,9 @@ function myToday(){const t=todayIL(),c=D.cfg||{},id=SY.uid+'_'+t.replace(/-/g,''
  if(doc&&doc.st==='ok')return `<div class="card"><b>סיכום היום אושר</b><p class="note">הסיכום וההערות של המנהל מופיעים ב"היסטוריה".</p><button class="btn g w" data-a="drOpen" data-id="${esc(doc.id)}">לצפייה</button></div>`;
  return (doc?`<div class="card" style="padding:10px 14px"><div class="row" style="align-items:center"><b class="grow">${esc(fmtDay(t))}</b>${tag(doc)}</div></div>`:`<div class="card" style="padding:10px 14px"><b>${esc(fmtDay(t))}</b></div>`)+formH(doc)}
 function histH(L,onClick){return L.length?L.map(d=>`<button class="li" data-a="${onClick}" data-id="${esc(d.id)}"><div class="m"><b>${esc(fmtDay(d.day))}</b><small>${esc(d.n||'')}${d.e?' · '+d.e.length+' שליחות':''}</small></div>${tag(d)}${ico('chev')}</button>`).join(''):'<div class="empty">אין סיכומים</div>'}
-function wView(id){const C=D.card;if(!C||C.id!==id){load('c'+id,()=>cardLoad(id));return loading('סיכום יום')}
+/* 11.12.2026: בזמן טעינת כרטיס (או אחרי כשל) – מחרוזת HTML ולא אובייקט {t,h} (הוצג "[object Object]"), עם כפתור חזרה */
+const cardWait=()=>'<button class="btn g s" data-a="drBack" style="margin-bottom:8px">חזרה</button>'+loading('').h;
+function wView(id){const C=D.card;if(!C||C.id!==id){load('c'+id,()=>cardLoad(id));return cardWait()}
  const d=C.doc,w=C.w;
  return `<button class="btn g s" data-a="drBack" style="margin-bottom:8px">חזרה</button><div class="card"><div class="row" style="align-items:center"><b class="grow">${esc(fmtDay(d.day))}</b>${tag(d)}</div>
  ${w?`<div class="sec"><h3>הסיכום שאושר</h3></div><p style="white-space:pre-wrap;margin:0 0 8px">${esc(w.sumW||'')}</p>${Array.isArray(w.notes)&&w.notes.length?`<div class="sec"><h3>הערות המנהל</h3></div>${w.notes.map(n=>`<div class="li" style="cursor:default"><div class="m"><b style="white-space:pre-wrap">${esc(n&&n.txt||'')}</b></div></div>`).join('')}`:''}`:'<p class="note">הסיכום עדיין לא אושר.</p>'}</div>
@@ -160,7 +162,7 @@ function mHist(){const us=[...new Set([...reqUids(),...(D.staff||[]).filter(s=>s
  const sel=`<label class="f"><span>עובד</span><select data-c="drHu"><option value="">בחר עובד</option>${us.map(u=>`<option value="${esc(u)}"${u===D.hu?' selected':''}>${esc(stf(u)||u)}</option>`).join('')}</select></label>`;
  if(D.hu&&!D.hl)load('hl',async()=>{D.hl=await runQ('uid',D.hu,60)});
  return `<div class="card">${sel}</div>`+(D.hu?(D.hl?histH(D.hl,'drOpen'):'<div class="empty">טוען…</div>'):'<div class="empty">בחר עובד</div>')}
-function cardH(id){const C=D.card;if(!C||C.id!==id){load('c'+id,()=>cardLoad(id));return loading('סיכום יום')}
+function cardH(id){const C=D.card;if(!C||C.id!==id){load('c'+id,()=>cardLoad(id));return cardWait()}
  const d=C.doc,m=C.m||{},raw=d.st==='raw'||!m.sum,nm=stf(d.uid)||d.n||'';
  const aiN=d.ai==='cap'?'תקרת ה-AI החודשית הסתיימה, לכן מוצג מה שהעובד שלח, בלי סיכום AI.':d.ai==='err'?'הסיכום האוטומטי נכשל.':'';
  const sub=(d.e||[]).map((e,i)=>`<div class="card" style="margin:6px 0"><small class="note">שליחה ${i+1} · ${tm(e.t)}</small>${e.txt?`<p style="white-space:pre-wrap;margin:6px 0 0">${esc(e.txt)}</p>`:''}${e.tr?`<p style="white-space:pre-wrap;margin:6px 0 0"><small class="note">תמליל:</small><br>${esc(e.tr)}</p>`:''}${e.au?`<button type="button" class="btn g s" data-a="drPlay" data-n="${i}" style="margin-top:6px">השמע הקלטה${e.sec?' ('+mmss(e.sec)+')':''}</button>`:''}</div>`).join('');
@@ -205,7 +207,7 @@ V.dr=()=>{const T='סיכום יום';if(!on())return deny(T);scFill();return mg
 ACT.drRe=()=>{reset();rerender()};
 ACT.drTab=el=>{if(RC.on)micCancel();D.tab=el.dataset.v;D.open='';D.card=null;if(D.tab==='cfg')D.cf=null;rerender()};
 ACT.drOpen=el=>{D.open=el.dataset.id;D.card=null;rerender()};
-ACT.drBack=()=>{D.open='';D.card=null;rerender()};
+ACT.drBack=()=>{D.open='';D.card=null;if(D.err)reset();rerender()};
 window.drOpen=id=>{if(!on()||!/^[A-Za-z0-9_-]{1,80}$/.test(String(id||''))){if(on())go('dr');return}D.open=String(id);D.card=null;D.dayL=null;D.my=null;if(!isW())D.tab='day';else D.tab='hist';if(cur().v!=='dr')go('dr');else rerender()};
 /* מצב סיכום היום של העובד – למשבצות: drPin (ראש מסך המשימות, tasks-wc.js) ו-drTile ("בית"). null = אין משבצת (לא חייב / נטען) */
 function myStat(){if(!on()||mgr()||!isW())return null;if(!D.cfg){scFill();load('cfg',cfgLoad);return null}
