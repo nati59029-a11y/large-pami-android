@@ -81,8 +81,10 @@ test('0.1.34: מקור ראשי latest.json (לא ה-API), גיבוי API עם E
   assert.ok(main.includes("if ($url -notmatch $UrlRe) { throw 'bad-url' }") && main.indexOf('$url -notmatch $UrlRe') < main.indexOf('Invoke-WebRequest -Uri $url'));
   assert.ok(main.includes('$want = $found.Sha') && main.includes("-ne $want) { throw 'bad-hash' }"));
   // גיבוי API: If-None-Match, 304 משתמש במטמון (שעובר שוב את New-Found), 403/429 → הפסקה של שעה בקובץ upd-api.json
-  assert.ok(code.includes("$h['If-None-Match'] = $pe") && code.includes("if ($c -eq '304' -and $useTag) { return (New-Found $ps $psha $purl) }"));
-  assert.ok(code.includes("if ($c -eq '403' -or $c -eq '429') { try { Write-ApiState ($now + 3600000)") && code.includes('$until -gt $now -and $until -le ($now + 3600000)'));
+  assert.ok(code.includes("$h['If-None-Match'] = $pe") && code.includes("if ($c -eq '304' -and $useTag) {") && code.includes("try { $found = New-Found $ps $psha $purl } catch { throw 'api-cache-bad' }"));
+  assert.ok(code.includes("if ($c -eq '403' -or $c -eq '429') { $u = $now + 3600000 }") && code.includes('try { Write-ApiState $u $now $pe') && code.includes('$until -gt $now -and $until -le ($now + 3600000)'));
+  // כל בקשה ל-API (הצלחה, 304, שגיאה) רושמת את זמן הבדיקה chk
+  assert.equal((code.match(/Write-ApiState \S+ \$now /g) || []).length, 3, 'chk בכל כתיבה');
   assert.ok(code.includes("$ApiFile = Join-Path $Target 'upd-api.json'") && code.includes("[string]$asset.digest -notmatch '^sha256:([0-9a-f]{64})$'"));
   // קובץ המטמון לא נדרס ולא נמחק בהעתקה; ה-API נקרא רק בתוך Get-FromApi
   assert.ok(code.includes('/XF manifest.json upd.json upd.json.tmp upd-api.json upd-api.json.tmp'));
@@ -103,4 +105,32 @@ test('0.1.34: תהליך ה-release מעדכן את המצביע caspit-ext-late
   assert.ok(ptr.includes('sort -V') && ptr.includes('--latest=false') && ptr.includes('gh release upload "$PTR" latest.json --clobber'));
   assert.ok(!/release (create|upload|edit|delete) "?latest\b/.test(y) && !/--clobber[^\n]*\blatest\b(?!\.json)/.test(y), 'לא נוגע ב-release latest של האפליקציה');
   assert.ok(ptr.includes('version:v,tag:t,asset:a,sha256:s'), 'מבנה latest.json');
+});
+
+test('0.1.34 תיקון בודק 1: מצביע שלא עודכן לא תוקע – כש-latest.json אומר "אין חדש", שואלים גם את ה-API, לכל היותר פעם ב-6 שעות, ושגיאה שם לא מכשילה', () => {
+  const up = fs.readFileSync(path.join(__dirname, '..', 'src', 'updater', 'caspit-update.ps1'), 'utf8');
+  const code = up.split('\n').map((l) => l.replace(/#.*$/, '')).join('\n');
+  const main = code.slice(code.indexOf("throw 'bad-local-version'"));
+  const el = main.slice(main.indexOf('} elseif ($found.V -le $curV) {'));
+  assert.ok(el.length > 0 && main.indexOf('} elseif ($found.V -le $curV) {') > 0, 'ענף "אין חדש" אחרי latest.json');
+  const blk = el.slice(0, el.indexOf('$bestV = $found.V'));
+  assert.ok(blk.includes('$chk = [int64]$st.chk') && blk.includes('if ($chk -gt $now -or $chk -le ($now - 21600000)) {'), 'פעם ב-6 שעות');
+  assert.ok(blk.includes('try { $af = Get-FromApi; if ($af.V -gt $found.V) { $found = $af } } catch { }'), 'שגיאת API מתעלמת; רק גרסה גבוהה יותר מחליפה');
+  assert.ok(!/throw|Write-Upd/.test(blk), 'הענף לא מכשיל ולא כותב upd.json');
+  // ההפסקה של 403/429 נשמרת: Get-FromApi זורק api-wait לפני בקשה, והגרסה מה-API עוברת את כל הבדיקות שאחרי (hash, מפתח, גרסה)
+  const fa = code.slice(code.indexOf('function Get-FromApi'), code.indexOf('function Get-FromApi') + 2000);
+  assert.ok(fa.indexOf("throw 'api-wait'") > 0 && fa.indexOf("throw 'api-wait'") < fa.indexOf('Invoke-WebRequest'));
+  assert.ok(main.indexOf('$bestV = $found.V') > main.indexOf('} elseif') && main.indexOf("throw 'bad-hash'") > main.indexOf('} elseif') && main.indexOf("throw 'bad-manifest'") > main.indexOf('} elseif'));
+});
+
+test('0.1.34 תיקון בודק 2: בדיקת ההורדה במצביע נכשלת סגור', () => {
+  const y = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'caspit-ext.yml'), 'utf8');
+  const ptr = y.slice(y.indexOf('- name: Pointer caspit-ext-latest'));
+  assert.ok(ptr.includes('VER: ${{ needs.test-build.outputs.ver }}') && !ptr.includes('VER="${{'), 'VER דרך env');
+  assert.ok(!ptr.includes('2>/dev/null') && !ptr.includes('|| true'), 'בלי השתקת שגיאות');
+  assert.ok(ptr.includes('gh release download "$PTR" -p latest.json -O old.json || {') && /old\.json \|\| \{[^}]*exit 1; \}/.test(ptr), 'הורדה שנכשלה → exit 1');
+  assert.ok(/node -p [^\n]*\) \|\| \{[^}]*exit 1; \}/.test(ptr), 'JSON פגום → exit 1');
+  assert.ok(/echo "\$OLD" \| grep -Eq '\^\[0-9\]\{1,4\}[^\n]*\|\| \{[^}]*exit 1; \}/.test(ptr), 'OLD ריק / לא x.y.z → exit 1');
+  assert.ok(ptr.includes('elif [[ "$ASSETS" == *"(HTTP 404)"* ]]; then') && /else\n\s*echo "::error::cannot check \$PTR[^\n]*exit 1/.test(ptr), 'רק 404 מפורש יוצר; כל שגיאה אחרת → exit 1');
+  assert.ok(ptr.indexOf('gh release create "$PTR"') > ptr.indexOf('(HTTP 404)'), 'יצירה רק בענף ה-404');
 });

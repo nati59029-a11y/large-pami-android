@@ -3,6 +3,7 @@
 #    (a github.com download - not the rate-limited GitHub API): { v, version, tag, asset, sha256 }.
 #    Fallback only if latest.json fails: the GitHub API list of releases caspit-ext-v<x.y.z>, with an ETag cache (a 304 does not
 #    count against the limit) and a 1-hour pause after a 403/429. Cache and pause are kept in upd-api.json next to upd.json.
+#    When latest.json says "nothing newer", the API is also asked at most once every 6 hours (a stale pointer never blocks updates).
 # 2. Newer than the installed manifest.json? Downloads caspit-extension-<x.y.z>.zip from the versioned release, checks its SHA-256
 #    (from latest.json, or the digest GitHub publishes for the asset), checks that the extension key (= extension id) is unchanged and the version matches.
 # 3. Writes upd.json "copying", copies the new files over the extension folder (never deletes; manifest.json last), writes upd.json last:
@@ -66,8 +67,9 @@ function Get-FromLatest {
   catch { throw 'latest-bad' }
 }
 function Read-ApiState { try { return (Read-Json $ApiFile) } catch { return $null } }
-function Write-ApiState([int64]$until, [string]$etag, [string]$s, [string]$sha, [string]$url) {
-  $o = [ordered]@{ v = 1; until = $until; etag = $etag; s = $s; sha = $sha; url = $url }
+# upd-api.json: { until (pause after 403/429), chk (last API request, ms), etag + the result it stands for (s, sha, url) }
+function Write-ApiState([int64]$until, [int64]$chk, [string]$etag, [string]$s, [string]$sha, [string]$url) {
+  $o = [ordered]@{ v = 1; until = $until; chk = $chk; etag = $etag; s = $s; sha = $sha; url = $url }
   $tmp = $ApiFile + '.tmp'
   [IO.File]::WriteAllText($tmp, ($o | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
   Move-Item -LiteralPath $tmp -Destination $ApiFile -Force
@@ -88,8 +90,14 @@ function Get-FromApi {
     $resp = Invoke-WebRequest -Uri "https://api.github.com/repos/$Repo/releases?per_page=50" -Headers $h -UseBasicParsing -TimeoutSec 60
   } catch {
     $c = Get-Code $_
-    if ($c -eq '304' -and $useTag) { return (New-Found $ps $psha $purl) }
-    if ($c -eq '403' -or $c -eq '429') { try { Write-ApiState ($now + 3600000) $pe $ps $psha $purl } catch { } }
+    if ($c -eq '304' -and $useTag) {
+      try { $found = New-Found $ps $psha $purl } catch { throw 'api-cache-bad' }
+      try { Write-ApiState 0 $now $pe $ps $psha $purl } catch { }
+      return $found
+    }
+    $u = 0
+    if ($c -eq '403' -or $c -eq '429') { $u = $now + 3600000 }
+    try { Write-ApiState $u $now $pe $ps $psha $purl } catch { }
     throw ('api-' + $c)
   }
   $rels = [string]$resp.Content | ConvertFrom-Json
@@ -109,7 +117,7 @@ function Get-FromApi {
   $found = New-Found $verS $Matches[1] ([string]$asset.browser_download_url)
   $et = ''
   try { $et = [string]$resp.Headers['ETag'] } catch { $et = '' }
-  try { Write-ApiState 0 $et $found.S $found.Sha $found.Url } catch { }
+  try { Write-ApiState 0 $now $et $found.S $found.Sha $found.Url } catch { }
   return $found
 }
 
@@ -130,6 +138,16 @@ try {
   try { $found = Get-FromLatest } catch { $lerr = [string]$_.Exception.Message }
   if ($null -eq $found) {
     try { $found = Get-FromApi } catch { throw ($lerr + ' ' + [string]$_.Exception.Message) }
+  } elseif ($found.V -le $curV) {
+    # latest.json says "nothing newer": a pointer the release job failed to update must not block updates forever,
+    # so also ask the API, at most once every 6 hours (and never during the 403/429 pause). An API error here is ignored
+    # (the run stays ok); a newer version from the API goes through all the checks below.
+    $chk = 0; $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $st = Read-ApiState
+    if ($null -ne $st) { try { $chk = [int64]$st.chk } catch { $chk = 0 } }
+    if ($chk -gt $now -or $chk -le ($now - 21600000)) {
+      try { $af = Get-FromApi; if ($af.V -gt $found.V) { $found = $af } } catch { }
+    }
   }
   $bestV = $found.V
   if ($bestV -le $curV) { Write-Upd $true ([string]$cur.version) ''; exit 0 }
