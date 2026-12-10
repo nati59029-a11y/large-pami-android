@@ -1,0 +1,40 @@
+name: Read Caspit bot branch failures (read-only)
+# קריאה בלבד (10.12.2026, באישור בעל העסק): פירוט כישלוני החלפת הסניף בריצות האחרונות (cxBotRun) ומצב העדכון השעתי. לא כותב ולא משנה כלום. יוסר אחרי הקריאה.
+on:
+  push:
+    branches: ["ccr-7a5d6b76-e1q3ab"]
+    paths: [".github/workflows/read-cx-runs.yml"]
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Read
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/rd" && cd "$RUNNER_TEMP/rd"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > sa.json
+          trap 'rm -f "$RUNNER_TEMP/rd/sa.json"' EXIT
+          npm init -y >/dev/null && npm i --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
+          cat > rd.js <<'JS'
+          const admin = require('firebase-admin');
+          admin.initializeApp({ credential: admin.credential.cert(require('./sa.json')) });
+          const db = admin.firestore();
+          const P = 'b/largpeami/';
+          (async () => {
+            const rs = await db.collection(P + 'cxBotRun').orderBy('at', 'desc').limit(20).get();
+            const runs = rs.docs.map((d) => { const r = d.data() || {}; const i = r.info || {}; return { id: d.id, at: r.at, st: r.st, err: r.err || null, kind: r.kind || null, ver: r.ver || i.ver || null, flags: i.flags || null, log: Array.isArray(i.log) ? i.log.slice(-40) : null, ikeys: Object.keys(i) }; });
+            const pv = await db.doc(P + 'private/cxbot').get();
+            const c = pv.exists ? pv.data() : {};
+            const out = { runs, cx: { tf: c.tf || null, upd: c.upd || null, h: c.h || null, keys: Object.keys(c) } };
+            const h = require('zlib').gzipSync(Buffer.from(JSON.stringify(out))).toString('hex');
+            console.log('HEXLEN', h.length);
+            for (let i = 0; i < h.length; i += 4000) console.log('HX ' + h.slice(i, i + 4000));
+          })().catch((e) => { console.error('ERR', e.message); process.exit(1); });
+          JS
+          node rd.js
