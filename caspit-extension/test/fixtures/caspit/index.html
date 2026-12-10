@@ -507,6 +507,48 @@ function hrsPage(app, id) {
   };
   draw();
 }
+// ---------- 0.1.33: ערכי המבצעים (agPv=1) – רשימת ag-grid עם מחלק עמודים אמיתי (25 בעמוד, "הבא" עם ref=btNext), עמודות מזהה / שם / מבצע פעיל / פעולות ----------
+// agPvN – מספר המבצעים (ברירת מחדל 30; מזהים מ-501), 503 מסומן "לא" ברשימה. "הבא" / "הקודם" / "ראשון" / "אחרון" – מותרים (מונה agPvPg); כפתורי השורה (עריכה / מחיקה / שכפול) – attHits (אסור).
+// agPvPost=1 – "הבא" שולח גם POST (אזעקה). agPvVirt=1 – רק 10 שורות מצוירות לפי הגלילה (כמו ag-grid). עריכה: #/advanced-promotions/{id}/edit – הטופס טוען בעצמו
+// GET /bo/promotions/{id} (fetch עם הכותרת fake-page, תשובה text/plain) ו-/get_barcodes (XHR). התשובות – מהבדיקה (Playwright route)
+let agPvPage = 0;
+function agPvList(app) {
+  agPvPage = 0; // כמו ag-grid: הרשימה נטענת מחדש מעמוד 1
+  const N = +(localStorage.getItem('agPvN') || 30), R = Array.from({ length: N }, (_, i) => [501 + i, 'מבצע ' + (i + 1), 501 + i === 503 ? 'לא' : 'כן']), P = Math.max(1, Math.ceil(N / 25));
+  const virt = !!localStorage.getItem('agPvVirt');
+  const cell = (c, v) => '<div class="ag-cell" role="gridcell" col-id="' + c + '"><span class="ag-cell-value">' + v + '</span></div>';
+  const btn = (ref, lbl, ic, dis) => '<div class="ag-button ag-paging-button' + (dis ? ' ag-disabled' : '') + '" ref="' + ref + '" role="button" aria-label="' + lbl + '"' + (dis ? ' aria-disabled="true"' : '') + '><span class="ag-icon ag-icon-' + ic + '"></span></div>';
+  app.innerHTML = '<div class="promotion-index"><h2>מבצעים</h2><div class="panel panel-default"><div class="panel-body"><div class="col-sm-2"><button type="button" class="btn btn-success" data-hit="agpv-new">הוסף מבצע</button></div></div></div>'
+    + '<div class="ag-root-wrapper"><div class="ag-root" role="grid"><div class="ag-header"><div class="ag-header-row" role="row">'
+    + [['id', 'מזהה'], ['name', 'שם'], ['active', 'מבצע פעיל'], ['act', 'פעולות']].map(([c, t]) => '<div class="ag-header-cell" role="columnheader" col-id="' + c + '"><span class="ag-header-cell-text">' + t + '</span></div>').join('') + '</div></div>'
+    + '<div class="ag-body-viewport" id="agpvVp" style="' + (virt ? 'height:300px;overflow:auto;position:relative' : '') + '"><div class="ag-center-cols-container" id="agpvBody" style="position:relative"></div></div></div><div class="ag-paging-panel" id="agpvPg"></div></div></div>';
+  const draw = () => {
+    const page = R.slice(agPvPage * 25, agPvPage * 25 + 25), vp = document.getElementById('agpvVp'), body = document.getElementById('agpvBody');
+    let from = 0, to = page.length;
+    if (virt) { body.style.height = page.length * 30 + 'px'; from = Math.floor(vp.scrollTop / 30); to = Math.min(page.length, from + 10); }
+    body.innerHTML = page.slice(from, to).map((r, j) => { const i = from + j; return '<div class="ag-row" role="row" row-index="' + (agPvPage * 25 + i) + '" style="' + (virt ? 'position:absolute;top:' + i * 30 + 'px;height:30px' : '') + '">' + cell('id', r[0]) + cell('name', r[1]) + cell('active', r[2]) + cell('act', '<div><button class="btn-primary btn" data-hit="agpv-edit">עריכה</button><button class="btn-danger btn" title="מחיקה" data-hit="agpv-del">x</button><button class="btn" title="שכפול מבצע" data-hit="agpv-copy">c</button></div>') + '</div>'; }).join('');
+    const first = page.length ? agPvPage * 25 + 1 : 0, last = agPvPage * 25 + page.length;
+    document.getElementById('agpvPg').innerHTML = '<span class="ag-paging-row-summary-panel"><span ref="lbFirstRowOnPage" class="ag-paging-row-summary-panel-number">' + first + '</span> עד <span ref="lbLastRowOnPage" class="ag-paging-row-summary-panel-number">' + last + '</span> מ- <span ref="lbRecordCount" class="ag-paging-row-summary-panel-number">' + N + '</span></span>'
+      + '<span class="ag-paging-page-summary-panel">' + btn('btFirst', 'First Page', 'first', agPvPage === 0) + btn('btPrevious', 'Previous Page', 'previous', agPvPage === 0) + ' עמוד <span ref="lbCurrent">' + (agPvPage + 1) + '</span> מתוך <span ref="lbTotal">' + P + '</span>'
+      + btn('btNext', 'Next Page', 'next', agPvPage >= P - 1) + btn('btLast', 'Last Page', 'last', agPvPage >= P - 1) + '</span>';
+    app.querySelectorAll('[data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); });
+    const go = (pg) => { inc('agPvPg'); if (localStorage.getItem('agPvPost')) fetch('/bo/promotions/page-state', { method: 'POST', body: '{}' }).catch(() => {}); setTimeout(() => { agPvPage = pg; vp.scrollTop = 0; draw(); }, 200); };
+    const B = (ref) => document.querySelector('#agpvPg [ref=' + ref + ']');
+    B('btNext').onclick = () => { if (agPvPage < P - 1) go(agPvPage + 1); };
+    B('btPrevious').onclick = () => { if (agPvPage > 0) go(agPvPage - 1); };
+    B('btFirst').onclick = () => go(0);
+    B('btLast').onclick = () => go(P - 1);
+  };
+  if (virt) document.getElementById('agpvVp').addEventListener('scroll', draw);
+  draw();
+}
+function agPvEdit(app, id) {
+  inc('agPvEditN');
+  app.innerHTML = '<div class="promo-edit"><h2>עריכת מבצע</h2><input id="name" class="form-control" value="..."><button class="btn btn-success" data-hit="agpv-save">שמור מבצע</button><button class="btn" data-hit="agpv-cancel">ביטול</button></div>';
+  app.querySelectorAll('[data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); });
+  fetch('/bo/promotions/' + id, { headers: { 'fake-page': '1' } }).then((r) => r.text()).then((t) => { try { document.getElementById('name').value = JSON.parse(t).name || ''; } catch (e) { /* */ } }).catch(() => {});
+  const x = new XMLHttpRequest(); x.open('GET', '/bo/promotions/' + id + '/get_barcodes'); x.setRequestHeader('fake-page', '1'); x.send();
+}
 // ---------- 0.1.31: העברת מבצעים (agW=1) – כמו כספית האמיתית לפי בעל העסק (צילומי מסך 7.12) ----------
 // רשימה: ag-grid, 25 בעמוד, סיכום "1 עד 25 מ- N", שדה "חיפוש" (מסנן לפי שם, הסיכום = המסוננים). הרשימה ב-localStorage agWRows ([[id, שם], …]).
 // טופס #/advanced-promotions/new: #name, סוג (vue-multiselect #promotionTypeId), סוג 1 → "קנה" / "פריטים ב-" / discount_type (ש"ח הנחה / אחוז הנחה / ש"ח, ברירת מחדל ש"ח),
@@ -763,6 +805,10 @@ function render() {
     hit('pay-bad-nav:' + h); app.innerHTML = '<h2>מסך שאסור להיכנס אליו בהיכרות</h2>'; // 0.1.12: קישור אסור / לא תחת "דוחות" – אסור לפתוח
   } else if (['#/payment-methods-report', '#/cash-register-summary', '#/payment-reports', '#/payment-report-hos', '#/rikuz-reports', '#/payments-by-categories-reports', '#/xreports'].includes(h)) {
     payRep(app, h.slice(2));
+  } else if (h === '#/advanced-promotions' && localStorage.getItem('agPv')) {
+    agPvList(app);
+  } else if (/^#\/advanced-promotions\/\d+\/edit$/.test(h) && localStorage.getItem('agPv')) {
+    agPvEdit(app, h.split('/')[2]);
   } else if (h === '#/advanced-promotions' && localStorage.getItem('agW')) {
     agwList(app);
   } else if (h === '#/advanced-promotions/new' && localStorage.getItem('agW')) {

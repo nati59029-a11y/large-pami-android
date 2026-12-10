@@ -5217,7 +5217,7 @@ FRM.zcSend=async fm=>{if(!ZC||ZC.busy)return;const f=ZC.f,adm=isA();if(!f)return
  const id=ZC.id||(ZC.id=uid()),ff=zcClean(f),data=JSON.stringify({v:1,f:ff,rs:ZC.rs==='auto'?'auto':'manual',ack:ZC.ack?1:0,why:(c.lvl===2&&!adm)||zrs.k==='bad'?s_(ZC.why).slice(0,500):'',ai:ZC.ai||{},dw:c.dateWarn?s_(ZC.dw).slice(0,500):'',cw:co.ok?'':s_(ZC.cw).slice(0,500),nw:nso.length?s_(ZC.nw).slice(0,500):'',nsp,co:{z:co.z,s:co.s,n:co.L.length,inc:co.inc},cnt:K.m});
  const fields={uid:sv(SY.uid),by:sv(fbBy()),t:iv(Date.now()),st:sv(adm?'ok':'new'),np:iv(np),reg:sv(ZC.reg),d:sv(ff.d),tm:sv(zcTime(ff.tm)),od:sv(ff.oD||''),otm:sv(zcTime(ff.oTm)),no:sv(s_(ff.no).slice(0,30)),data:sv(data)};
  if(adm){const it={id,reg:ZC.reg,by:fbBy(),f:ff,c,ack:1,co,nsxR:zcNsxR(co.ns,co)};if(!zcIns(it,c.lvl||!co.ok||c.dateWarn||co.ns.length?'self':''))return toast('ההכנסה נכשלה');coAssign(id).catch(()=>{})}
- ZC.busy=1;rerender();let up=1;
+ ZC.busy=1;rerender();let up=1;dpMineAdd((co.L||[]).map(x=>x.id));
  /* הסגירה, ויחד איתה (commit אחד) "הסגירה האחרונה" של הקופה – רק אם היא מתקדמת בזמן (הכללים לא מתירים לעובד להחזיר אחורה) */
  try{await zcCommit(id,fields,ZC.reg,ff.d,zcTime(ff.tm),{od:ff.oD||'',otm:zcTime(ff.oTm)})}catch(e){if(!e.sent){ZC.busy=0;if(adm){ZC=zcNew();rerender();return toast('✓ נרשם בהכנסות. השמירה בענן נכשלה ('+tkErr(e)+')')}rerender();return toast(tkErr(e))}}
  /* חלקי הצילומים – אחרי הסגירה (הכללים בודקים שהסגירה של הכותב). 409 = החלק כבר עלה */
@@ -5507,7 +5507,11 @@ function dpLoad(){if(DPQ.b)return DPQ.b;DPQ.b=(async()=>{try{await DC.swait('dpq
 const dpOpen=()=>(DPQ.L||[]).filter(x=>!x.dp&&x.dep==='1');
 const dpOpenV=()=>cashSc(DPQ)?DPQ.sL.filter(x=>x&&!x.dp&&x.dep==='1'):dpOpen();/* B2b: לתצוגה בלבד (באנר ורשימה) – כולל העותק השמור */
 /* תזכורת קבועה (בית, הוצאות, סגירת קופה): נטען לכל היותר פעם בשתי דקות */
-function dpBan(){if(!fbRole()||!bzF('cashClose'))return '';cashFill();if(!DPQ.b&&Date.now()-DPQ.at>120000)dpLoad().then(dpRe).catch(()=>{});const L=dpOpenV();if(!L.length)return '';const s=rnd(sum(L,x=>x.a));
+/* 9.12: באנר ההפקדה – רק למנהל, לעובד שהוציא את המזומן (uid), ולעובד שעשה את סגירת הקופה שכללה את ההוצאה (נשמר במכשיר שלו בשליחת הסגירה) */
+const dpMK=()=>LK('lp-dp-mine:')+(SY.uid||'');function dpMineIds(){try{const a=JSON.parse(localStorage.getItem(dpMK())||'[]');return Array.isArray(a)?a.filter(idOk):[]}catch(e){return[]}}
+function dpMineAdd(ids){if(!SY.uid)return;try{const a=[...new Set(dpMineIds().concat((ids||[]).filter(idOk)))].slice(-400);localStorage.setItem(dpMK(),JSON.stringify(a))}catch(e){}}
+function dpForMe(L){if(isA())return L;const M=new Set(dpMineIds());return L.filter(x=>x&&(x.uid&&x.uid===SY.uid||M.has(x.id)))}
+function dpBan(){if(!fbRole()||!bzF('cashClose'))return '';cashFill();if(!DPQ.b&&Date.now()-DPQ.at>120000)dpLoad().then(dpRe).catch(()=>{});const L=dpForMe(dpOpenV());if(!L.length)return '';const s=rnd(sum(L,x=>x.a));
  return `<button class="ban" id="dpBan" style="margin:10px 0" data-a="go" data-v="dp"><span class="tag t4">הפקדה</span><span style="flex:1">${L.length===1?'יש הפקדה אחת שלא הועלתה':'יש <b>'+L.length+'</b> הפקדות שלא הועלו'} (${ils(s)})</span>${ico('chev')}</button>`}
 function dpRe(){const v=cur().v;if(document.querySelector('#dlg[open] form')||document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))return;if(v==='wk'&&!['home','exp'].includes(WS))return;if(['home','wk','zc','dp','exp','more','cash'].includes(v))rerender()}
 function dpTile(){return `<button class="tile" data-a="go" data-v="dp" style="font-size:1rem;text-align:center">${ico('swap')}אישור הפקדה</button>`}

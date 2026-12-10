@@ -294,6 +294,150 @@ function promoSchema(sc) {
   }
   return out;
 }
-const api = { MAX_BYTES, promoSchema, promoRaw, promoFieldRaw, promoIcon, promoIconEdit, promoList, PROMO_CUST, promoText, promoHead, promoShape, promoOpt, promoField, listSafe, hdrRaw, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape };
+// ---------- 0.1.33: ערכי המבצעים הפעילים מכספית (היכרות, קריאה בלבד) – GET /bo/promotions/{id} ו-/get_barcodes ----------
+// רשימה לבנה לפי שם המפתח וסוג הערך. ערך עובר רק כשהמפתח מוכר והערך בצורה הצפויה: דגל (bool / 0/1), מזהה (מספר), קוד / ברקוד (אותיות-ספרות),
+// תאריך / שעה, מספר (כמות / מחיר / הנחה…), סוג קצר, טקסט (שם / תיאור / הודעה – דרך הניקוי הכללי). כל מפתח אחר – רק השם והסוג (unk), בלי ערך.
+// לקוחות / אנשים (customer_group, user, created_by, phone…): רק המזהה המספרי; כל השאר נמחק ונרשם רק כנתיב (drop). סוד (token / session…) – נמחק.
+const PV_FLAG = /^(is|allow|has|can|use|only|show|apply|include|exclude|by|on)_|^(active|enabled|disabled|automatic|deleted|happy_hour|promotion_as_discount|each_item|multiple|bill_level)$/i;
+const PV_ID = /^id$|_id$|[a-z]Id$/;
+// תיקון בודק 0.1.33 (ליקוי 3): "מזהה" שהוא בעצם מספר אישי (ת"ז, דרכון, טלפון, כרטיס) – אף פעם לא כמזהה
+const PV_IDX = /id_?(number|no|num)|identi|(^|_)(tz|passport|phone|mobile|card|license)(_|$)/i;
+const pvIsId = (k) => PV_ID.test(k) && !PV_IDX.test(k);
+const PV_PERSON = /custom|client|member|club|person|user|employee|worker|cashier|agent|phone|mobile|e_?mail|address|street|contact|owner|creator|author|updater|editor|modifier|manager|admin|seller|salesman|operator|_by$|^by_|ident|id_?(number|no|num)|passport|birth|gender|first_name|last_name|full_name|(^|_)(cell|fax|city|tz|card)($|_)/i;
+const PV_CODE = /(^|_)(code|codes|barcode|barcodes|sku|ean|plu|upc|makat|catalog_number|item_number)($|_)/i;
+const PV_DATE = /date|time|_at$|^from$|^to$|until|start|end|valid|expir|day|days|hour|week/i;
+const PV_NUM = /^from$|^to$|qty|quantit|amount|price|discount|value|percent|pct|sum|total|min|max|limit|times|count|buy|get|weight|kg|level|step|threshold|points|multipl|number|^num|rate|cost|ratio|factor|^n$/i;
+const PV_ENUM = /type|kind|mode|selected|unit|status|method|scope|group|stage|tier|priority|order|sort|position|index/i;
+// תיקון בודק 0.1.33 (ליקויים 1, 4): טקסט חופשי רק בנתיבים ידועים – השם / התיאור / ההודעה של המבצע עצמו (ברמה העליונה או בעטיפה אחת data / promotion),
+// ושם הפריט ברשימת פריטים (items[] / products[]) שאף אחד מאבותיה אינו קבוצה / לקוחות / קהל / מועדון / חברים. בכל מקום אחר – רק שם וסוג
+const PV_TEXT_TOP = /^(name|description|message|title|promotion_name)$/i, PV_TEXT_ITEM = /^(name|item_name)$/i;
+const PV_WRAP = /^(data|promotion|promo|result)$/i, PV_ITEMS = /item|product/i;
+const PV_NOTEXT = /group|custom|audience|club|member|client|person|user|target|segment/i;
+function pvTextOk(k, p) {
+  const sg = String(p || '').split('.');
+  if (PV_TEXT_TOP.test(k) && (sg.length === 1 || (sg.length === 2 && PV_WRAP.test(sg[0])))) return /^(name|title|promotion_name)$/i.test(k) ? 80 : 60;
+  if (!PV_TEXT_ITEM.test(k) || sg.length < 2) return 0;
+  const par = sg[sg.length - 2];
+  if (!/\[\]$/.test(par) || !PV_ITEMS.test(par.replace(/\[\]/g, ''))) return 0;
+  return sg.slice(0, -1).some((x) => PV_NOTEXT.test(x)) ? 0 : 80;
+}
+// תיקון בודק 0.1.33 (ליקוי 2): ערך enum כמחרוזת – רק לטיני קצר בלי רווחים, או ערך מהרשימה הסגורה של כספית (סוג ההנחה / "קנה לפחות"); מפתח של קבוצה – רק מספר
+const PV_ENUM_HE = new Set(['ש"ח', 'ש"ח הנחה', 'אחוז הנחה', 'שקלים', 'פריטים', 'לפחות', 'בכפולות של']);
+const PV_DATE_V = /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?(\.\d{1,6})?(Z|[+-]\d{2}:?\d{2})?)?$|^\d{1,2}[/.]\d{1,2}[/.]\d{2,4}( \d{2}:\d{2}(:\d{2})?)?$|^\d{2}:\d{2}(:\d{2})?$/;
+const PV_NUM_S = /^-?\d{1,9}(\.\d{1,6})?$/;
+const PV_ARR = 300, PV_PATHS = 400, PV_DEPTH = 8;
+const pvTy = (v) => (v === null ? 'null' : Array.isArray(v) ? 'arr' : typeof v === 'object' ? 'obj' : typeof v === 'string' ? 'str' : typeof v === 'number' ? 'num' : typeof v === 'boolean' ? 'bool' : '?');
+const pvKey = (k) => (/^[A-Za-z_$][\w$.-]{0,39}$/.test(k) && !/\d{5}/.test(k) ? k : '{n}');
+const pvFlag = (v) => (typeof v === 'boolean' ? v : v === 0 || v === 1 ? v : v === '0' || v === '1' ? v : /^(true|false)$/i.test(String(v)) && typeof v === 'string' ? v.toLowerCase() === 'true' : undefined);
+const pvIdV = (v) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 1e12 ? v : typeof v === 'string' && /^\d{1,12}$/.test(v) ? v : undefined);
+const pvNumV = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && PV_NUM_S.test(v.trim()) ? v.trim() : undefined);
+// ערך פשוט (לא אובייקט / מערך) לפי שם המפתח; undefined = לא עובר (רק השם והסוג)
+function pvScalar(k, v, p) {
+  if (v === null) return null;
+  if (PV_FLAG.test(k)) return pvFlag(v);
+  if (pvIsId(k)) return pvIdV(v);
+  if (PV_CODE.test(k)) { const s = typeof v === 'number' && Number.isInteger(v) && v >= 0 ? String(v) : v; return typeof s === 'string' && /^[0-9A-Za-z._-]{1,30}$/.test(s) ? s : undefined; }
+  const tl = pvTextOk(k, p);
+  if (tl) return typeof v === 'string' ? scrub(pNorm(v)).slice(0, tl) : undefined;
+  if (PV_DATE.test(k)) {
+    if (typeof v === 'string' && PV_DATE_V.test(v.trim())) return v.trim();
+    if (/day|week/i.test(k) && typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 31) return v;
+    if (/day|week/i.test(k) && typeof v === 'boolean') return v;
+  }
+  if (PV_NUM.test(k)) { const n = pvNumV(v); if (n !== undefined) return n; }
+  if (PV_ENUM.test(k)) {
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+    if (typeof v === 'string' && !/group/i.test(k)) { const t = pNorm(v); if (/^[A-Za-z0-9_.%-]{1,20}$/.test(t) || PV_ENUM_HE.has(t)) return t; }
+  }
+  if (typeof v === 'boolean' && /^(is|has|allow)/i.test(k)) return v;
+  return undefined;
+}
+// מבצע אחד (או תשובת get_barcodes): { v – הערכים שעברו, paths – נתיב → סוגים, unk – נתיב → סוגים (מפתח לא מוכר / ערך בצורה לא צפויה), drop – נתיבי אנשים / סודות, cut }
+function promoVal(j) {
+  const paths = {}, unk = {}, drop = {};
+  let np = 0, cut = false;
+  const seen = (p, t, M) => { if (M[p] === undefined) { if (np >= PV_PATHS) { cut = true; return; } np++; M[p] = t; } else if (!M[p].split('|').includes(t)) M[p] = M[p].split('|').concat(t).sort().join('|'); };
+  const idOnly = (x) => { if (x && typeof x === 'object' && !Array.isArray(x)) { const i = pvIdV(x.id); return i !== undefined ? { id: i } : {}; } return undefined; };
+  const walk = (v, k, p, d) => {
+    const t = pvTy(v);
+    seen(p, t, paths);
+    if (k && SECRET_KEY.test(k)) { drop[p] = 'secret'; return undefined; }
+    // אנשים: רק המזהה (דגל כמו is_club_member_only, ומזהה כמו customer_group_id – עוברים כרגיל)
+    if (k && PV_PERSON.test(k) && (t === 'obj' || t === 'arr' || (!PV_FLAG.test(k) && !pvIsId(k)))) {
+      if (t === 'obj') { drop[p] = 'person'; return idOnly(v); }
+      if (t === 'arr') { drop[p] = 'person'; return v.slice(0, PV_ARR).map((x) => (x && typeof x === 'object' ? idOnly(x) : /group|_ids$/i.test(k) && typeof x === 'number' ? pvIdV(x) : undefined)).filter((x) => x !== undefined); }
+      if (/group/i.test(k) && typeof v === 'number' && pvIdV(v) !== undefined) return v;
+      if (v !== null) drop[p] = 'person';
+      return undefined;
+    }
+    if (t === 'obj') {
+      if (d >= PV_DEPTH) { cut = true; return undefined; }
+      const o = {};
+      for (const key of Object.keys(v).slice(0, 200)) {
+        const kk = pvKey(key), x = walk(v[key], kk === '{n}' ? '' : key, (p ? p + '.' : '') + kk, d + 1);
+        if (x !== undefined) o[kk === '{n}' ? '{n}' + Object.keys(o).length : kk] = x;
+      }
+      return o;
+    }
+    if (t === 'arr') {
+      if (d >= PV_DEPTH) { cut = true; return undefined; }
+      if (v.length > PV_ARR) cut = true;
+      const A = [];
+      for (const x of v.slice(0, PV_ARR)) { const y = walk(x, k, p + '[]', d + 1); if (y !== undefined) A.push(y); }
+      return A;
+    }
+    const s = k ? pvScalar(k, v, p) : undefined;
+    if (s === undefined && v !== null) seen(p, t, unk);
+    return s;
+  };
+  const v = walk(j, '', '', 0);
+  delete paths['']; // השורש
+  return Object.assign({ v: v === undefined ? null : v, paths, unk, drop }, cut ? { cut: true } : {});
+}
+// סוג המבצע ו"פעיל" – במפתח העליון או אובייקט עטיפה אחד (data / promotion)
+function pvTop(j, keys) {
+  const L = [j].concat(j && typeof j === 'object' && !Array.isArray(j) ? Object.values(j).filter((x) => x && typeof x === 'object' && !Array.isArray(x)) : []);
+  for (const o of L) for (const k of keys) if (o && Object.prototype.hasOwnProperty.call(o, k)) return o[k];
+  return undefined;
+}
+const pvType = (j) => { const t = pvTop(j, ['promotion_type_id', 'promotionTypeId', 'type_id', 'promotion_type', 'type']); const n = typeof t === 'string' && /^\d{1,2}$/.test(t) ? +t : t && typeof t === 'object' ? pvIdV(t.id) : t; return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 100 ? n : null; };
+const pvActive = (j) => { const a = pvFlag(pvTop(j, ['is_active', 'active', 'isActive'])); return a === undefined ? null : a === true || a === 1 || a === '1'; };
+// צבירה: מבצע פעיל → { id, ty, act, v, bc? }; לא פעיל → { id, ty, act:false } בלי ערכים. מפת מפתחות לכל סוג (schema), unk / drop מאוחדים
+const pvAcc = () => ({ promos: [], schema: {}, unk: {}, drop: {} });
+function pvMerge(M, src, max) { for (const [p, t] of Object.entries(src || {})) { if (M[p] === undefined) { if (Object.keys(M).length >= max) continue; M[p] = t; } else M[p] = [...new Set(M[p].split('|').concat(t.split('|')))].sort().join('|'); } }
+function pvAdd(acc, id, j, bc, domAct) {
+  const ty = pvType(j), a = pvActive(j), act = a !== null ? a : domAct === false ? false : domAct === true ? true : '?';
+  const r = promoVal(j), key = ty == null ? '?' : String(ty);
+  const sc = acc.schema[key] || (acc.schema[key] = { n: 0, k: {} });
+  sc.n++; pvMerge(sc.k, r.paths, PV_PATHS);
+  const rec = { id: pvIdV(id) !== undefined ? +id : null, ty, act };
+  if (act !== false) {
+    rec.v = r.v;
+    if (r.cut) rec.cut = true;
+    pvMerge(acc.unk, r.unk, PV_PATHS);
+    pvMerge(acc.drop, r.drop, 100);
+    if (bc !== undefined) {
+      const b = promoVal(bc);
+      rec.bc = b.v;
+      if (b.cut) rec.bcCut = true;
+      const bs = acc.schema.bc || (acc.schema.bc = { n: 0, k: {} });
+      bs.n++; pvMerge(bs.k, b.paths, PV_PATHS); pvMerge(acc.unk, Object.fromEntries(Object.entries(b.unk).map(([p, t]) => ['bc:' + p, t])), PV_PATHS); pvMerge(acc.drop, Object.fromEntries(Object.entries(b.drop).map(([p, t]) => ['bc:' + p, t])), 100);
+    }
+  }
+  acc.promos.push(rec);
+  return rec;
+}
+// גודל: קודם מוותרים על הברקודים (מהסוף), אחר כך על מבצעים שלמים (מהסוף) – עד max בייטים; cut = כמה קוצרו
+function pvLimit(pv, max) {
+  const o = JSON.parse(JSON.stringify(pv || {}));
+  if (!Array.isArray(o.promos) || size(o) <= max) return o;
+  let nb = 0, np = 0;
+  for (let i = o.promos.length - 1; i >= 0 && size(o) > max; i--) if (o.promos[i].bc !== undefined) { delete o.promos[i].bc; o.promos[i].bcDrop = true; nb++; }
+  while (o.promos.length && size(o) > max) { o.promos.pop(); np++; }
+  o.cut = { bc: nb, promos: np };
+  if (size(o) > max) return { st: o.st, cut: { all: true }, note: 'promo values too large' };
+  return o;
+}
+const api = { MAX_BYTES, promoVal, pvAcc, pvAdd, pvLimit, pvType, pvActive, promoSchema,promoRaw, promoFieldRaw, promoIcon, promoIconEdit, promoList, PROMO_CUST, promoText, promoHead, promoShape, promoOpt, promoField, listSafe, hdrRaw, hdrStrict, SECRET_KEY, scrub, sanitize, limit, clean, size, hdrCell, hdrSafe, cellKind, fileShape };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSanitize = api;
 })(typeof self !== 'undefined' ? self : this);

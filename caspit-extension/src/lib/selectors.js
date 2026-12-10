@@ -843,6 +843,62 @@ function promoList(doc) {
   }
   return { cols, ag: !!(t && t.closest && t.closest('.ag-root-wrapper,.ag-root')), sum: agSum(doc), filters: out };
 }
+// 0.1.33: ערכי המבצעים (היכרות, קריאה בלבד): מזהי המבצעים בעמוד הנוכחי של ag-grid (העמודה "מזהה" – רק מספר), והעמודה "מבצע פעיל" בצורה קצרה
+// (תיבת סימון → cb, טקסט קצר מרשימה קבועה → t, סמל → ic). שורה שמפוצלת בין מכלים (עמודה נעוצה) מאוחדת לפי row-index. בלי שום לחיצה
+const PV_ACT_T = new Set(['כן', 'לא', 'פעיל', 'לא פעיל', 'true', 'false', 'v', 'x', '✓', '✔', '✗', '✘', '1', '0']);
+function pvRows(doc) {
+  const H = all(doc, '.ag-header-cell[col-id]').filter((h) => !h.closest(DLG));
+  const col = (t) => { const x = H.filter((h) => norm(own(h.querySelector('.ag-header-cell-text') || h)) === t); return x.length === 1 ? x[0].getAttribute('col-id') : null; };
+  const idC = col('מזהה'), acC = col('מבצע פעיל'), s = agSum(doc);
+  const out = { idCol: !!idC, actCol: !!acC, sum: { first: s.first, last: s.last, total: s.total, page: s.page, pages: s.pages }, rows: [], bad: 0, h: String(doc.defaultView.location.hash || ''), modal: !!promoModal(doc) };
+  if (!idC) return out;
+  const actOf = (c) => {
+    const w = c.querySelector('.ag-checkbox-input-wrapper'); if (w) return { cb: w.classList.contains('ag-checked') };
+    const cb = c.querySelector('input[type=checkbox]'); if (cb) return { cb: !!cb.checked };
+    const t = norm(own(c)).toLowerCase();
+    if (t && t.length <= 10 && PV_ACT_T.has(t)) return { t };
+    const ic = iconOf(c);
+    return ic ? { ic: ic.replace(/\d/g, '').slice(0, 40) } : { t: t ? '?' : '' };
+  };
+  const M = new Map();
+  for (const r of all(doc, '.ag-row')) {
+    if (r.closest(DLG) || !visible(r)) continue;
+    const k = r.getAttribute('row-index') || r.getAttribute('row-id');
+    if (k == null) continue;
+    const x = M.get(k) || {};
+    const ci = all(r, '[col-id]').find((c) => c.getAttribute('col-id') === idC), ca = acC ? all(r, '[col-id]').find((c) => c.getAttribute('col-id') === acC) : null;
+    if (ci) x.id = norm(own(ci));
+    if (ca) x.a = actOf(ca);
+    M.set(k, x);
+  }
+  for (const [k, x] of [...M.entries()].sort((a, b) => +a[0] - +b[0])) {
+    if (x.id == null) continue;
+    if (!/^\d{1,10}$/.test(x.id)) { out.bad++; continue; }
+    out.rows.push(Object.assign({ k: +k || 0, id: x.id }, x.a ? { a: x.a } : {}));
+  }
+  return out;
+}
+// כפתור "הבא" של מחלק העמודים של ag-grid – רק בתוך .ag-paging-panel יחיד מחוץ לחלון: ref / data-ref="btNext", או סמל ag-icon-next, או aria-label / טקסט "הבא" / Next.
+// מושבת (ag-disabled / aria-disabled) → לא לוחצים. זו הלחיצה היחידה בסבב (מעבר עמוד ברשימה – לא נוגע במבצע)
+function pvNext(doc) {
+  const P = all(doc, '.ag-paging-panel').filter((p) => visible(p) && !p.closest(DLG));
+  if (P.length !== 1) return { found: false, n: P.length };
+  const B = all(P[0], '.ag-paging-button,[ref=btNext],[data-ref=btNext]').filter((b, i, A) => A.indexOf(b) === i && (b.matches('[ref=btNext],[data-ref=btNext]') || !!b.querySelector('.ag-icon-next') || /^(הבא|הדף הבא|עמוד הבא|next|next page)$/i.test(norm(b.getAttribute('aria-label') || own(b)))));
+  if (B.length !== 1) return { found: false, n: B.length };
+  const b = B[0];
+  if (b.classList.contains('ag-disabled') || b.getAttribute('aria-disabled') === 'true' || b.hasAttribute('disabled')) return { found: true, done: false, err: 'disabled' };
+  if (b.closest('form') || String(b.tagName).toLowerCase() === 'a' || b.querySelector('a,input')) return { found: true, done: false, err: 'bad' };
+  b.click();
+  return { found: true, done: true };
+}
+// גלילה של גוף הרשימה (שורות שלא צוירו – ag-grid מצייר רק מה שקרוב לחלון): frac 0..1 מגובה התוכן. בלי לחיצה
+function pvScroll(doc, frac) {
+  const V = all(doc, '.ag-body-viewport').filter((v) => visible(v) && !v.closest(DLG));
+  if (V.length !== 1) return false;
+  V[0].scrollTop = Math.max(0, Math.round((V[0].scrollHeight - V[0].clientHeight) * Math.min(1, Math.max(0, frac))));
+  V[0].dispatchEvent(new Event('scroll', { bubbles: true }));
+  return true;
+}
 // צורת ערך (בלי הערך): תאריך → תבנית (dd/mm/yyyy, yyyy-mm-dd, + HH:MM), אחרת null
 function dateFmt(v) {
   const t = norm(v);
@@ -1396,6 +1452,6 @@ function pwSave(doc) {
   if (B.length !== 1) return { ok: false, n: B.length };
   return { ok: pwClick(B[0]) };
 }
-const api = { PW, pwList, pwListSearch, pwForm, pwSetName, pwType, pwSetNum, pwDisc, pwDate, pwAddOpen, pwPick, pwPickSearch, pwPickSel, pwPickSave, pwSave, pwItems, OPS, PROMO_TYPE, promoTypeList, promoTypePick, promoPickers, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
+const api = { pvRows, pvNext, pvScroll, PW, pwList, pwListSearch, pwForm, pwSetName, pwType, pwSetNum, pwDisc, pwDate, pwAddOpen, pwPick, pwPickSearch, pwPickSel, pwPickSave, pwSave, pwItems, OPS, PROMO_TYPE, promoTypeList, promoTypePick, promoPickers, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSel = api;
 })(typeof self !== 'undefined' ? self : this);
