@@ -28,21 +28,24 @@ jobs:
           const db = admin.firestore();
           const flat = (o) => { const r = {}; for (const [k, v] of Object.entries(o || {})) { if (v === null || typeof v === 'boolean' || typeof v === 'number') r[k] = v; else if (typeof v === 'string') r[k] = /^(name|n|desc|note|nm)$/i.test(k) ? 's' + v.length : v.slice(0, 40); else r[k] = Array.isArray(v) ? 'arr' + v.length : 'obj'; } return r; };
           (async () => {
+            const bz = await db.doc('b/largpeami').get();
+            const P = bz.exists && bz.get('dataRoot') === 'legacy' ? '' : 'b/largpeami/';
+            console.log('PREFIX', JSON.stringify(P));
             const rows = process.env.CODES.split(';').map((x) => x.split(','));
-            const sl = await db.doc('cxcfg/seenLast').get();
+            const sl = await db.doc(P + 'cxcfg/seenLast').get();
             const last = new Set(String(sl.get('s') || '').split('\n'));
-            const sbc = await db.doc('cxcfg/seenBc').get();
+            const sbc = await db.doc(P + 'cxcfg/seenBc').get();
             const bcm = new Map(String(sbc.get('s') || '').split('\n').map((l) => l.split('\t')));
-            const out = { lastN: last.size, bcN: bcm.size, rows: [] };
+            const out = { P, lastN: last.size, bcN: bcm.size, rows: [] };
             for (const [c, b, ps] of rows) {
               const r = { c, b, ps, inLast: last.has(c), bcTo: b ? bcm.get(b) || null : null };
-              const x = await db.doc('cxItem/' + c).get();
+              const x = await db.doc(P + 'cxItem/' + c).get();
               r.x = x.exists ? flat(x.data()) : null;
               const pid = x.exists ? x.get('pr') : null;
-              if (pid) { const p = await db.doc('prod/' + pid).get(); r.p = p.exists ? flat(p.data()) : 'missing'; }
-              const pc = await db.collection('prod').where('cx', '==', c).get(); r.byCx = pc.docs.map((d) => d.id);
-              const pv = await db.collection('prod').where('cxv', '==', c).get(); r.byCxv = pv.size;
-              if (b) { const pb = await db.collection('prod').where('barcode', '==', b).get(); r.byBc = pb.docs.map((d) => d.id + ':' + (d.get('cx') || '') + ':' + (d.get('cxv') || '')); }
+              if (pid) { const p = await db.doc(P + 'prod/' + pid).get(); r.p = p.exists ? flat(p.data()) : 'missing'; }
+              const pc = await db.collection(P + 'prod').where('cx', '==', c).get(); r.byCx = pc.docs.map((d) => d.id);
+              const pv = await db.collection(P + 'prod').where('cxv', '==', c).get(); r.byCxv = pv.size;
+              if (b) { const pb = await db.collection(P + 'prod').where('barcode', '==', b).get(); r.byBc = pb.docs.map((d) => d.id + ':' + (d.get('cx') || '') + ':' + (d.get('cxv') || '')); }
               out.rows.push(r);
             }
             const h = require('zlib').gzipSync(Buffer.from(JSON.stringify(out))).toString('hex');
