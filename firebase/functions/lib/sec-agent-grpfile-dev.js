@@ -10,7 +10,8 @@
 //   מפתח חדש (d + 24 ספרות הקס) שלא מתנגש עם c{uid}, a{id}, f{uid}, o{uid}, w…, m…. 10 דקות, חד-פעמית. שום רשומה קיימת לא משתנה.
 // secDevFile (secretary.js) → devFile: המכשיר שולח רק בתים (base64) ושם מ-Content-Disposition. מה שנקבע בשרת: המשתמש = ticket.uid, צריכה בטרנזקציה
 //   (נמחקת לפני כל דבר אחר), תוקף, ≤ 7MB אחרי פענוח, FS.sniff, allowed() טרי (בתוך deliver), הכתובת בהודעה – מהמשימה (לא מהמכשיר), יומן via:'phone'.
-//   הכתובת הסופית שהמכשיר מדווח (fu, אחרי הפניות) משמשת רק כדי לזהות מעבר לאתר לא רשמי → שאלה, ולא נשלח.
+//   הכתובת הסופית שהמכשיר מדווח (fu, אחרי הפניות) – חובה (סבב בדיקה 1): חסרה / לא תקינה / ארוכה מ-2000 / IP / פורט וכו' → לא נשלח ('unknown-site', "פתח והורד");
+//   אותו אתר כמו המשימה או אתר רשמי → נשלח; אתר אחר לא רשמי → שאלה (כמו בשלב 1), ולא נשלח. הכתובת בהודעה – תמיד מהמשימה.
 const crypto = require('node:crypto');
 const G = require('./sec-web-guard');
 const FS = require('./sec-file-sniff');
@@ -86,8 +87,10 @@ async function devFile(db, o) {
   const tg = { gid: String(p.gid || ''), name: String(p.name || 'קבוצה'), dm: p.dm === true };
   const cd = typeof o.cd === 'string' ? o.cd.slice(0, 500) : '';
   // הפניה לאתר אחר (לפי מה שהמכשיר מדווח) שאינו רשמי – לא שולחים; אותה הצעה ושאלה כמו בשלב 1 (sec_stq/f{uid}, "כן" → confirmPending)
+  // סבב בדיקה 1: בלי כתובת סופית תקינה אין דרך לדעת מאיפה הבתים הגיעו (אולי הפניה לרשת הביתית או לאתר לא רשמי) – לא שולחים
   const fu = typeof o.fu === 'string' && o.fu.length <= 2000 ? G.urlCheck(o.fu) : { ok: false };
-  if (fu.ok && fu.host !== c.host && !ALT.official(fu.host, (Array.isArray(p.ud) ? p.ud : []).join(' '))) {
+  if (!fu.ok) return fail('unknown-site', 'לא ידוע מאיזה אתר הקובץ הגיע (אולי הפניה לכתובת לא מותרת), ולכן הוא לא נשלח.');
+  if (fu.host !== c.host && !ALT.official(fu.host, (Array.isArray(p.ud) ? p.ud : []).join(' '))) {
     const fn = FS.fileName(cd, fu.url, sn.ext);
     await GF().propRef(db, o.uid).set({ uid: o.uid, url: fu.url, sha: crypto.createHash('sha256').update(buf).digest('hex'), fs: buf.length, fn,
       c: [{ gid: tg.gid, name: tg.name, dm: tg.dm }], t: o.now, until: o.now + GF().PROP_MS });

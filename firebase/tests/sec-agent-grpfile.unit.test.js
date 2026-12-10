@@ -777,7 +777,7 @@ describe('הורדה דרך הטלפון ו"פתח והורד" (10.12.2026, lib/
     return ctx;
   };
   const dlTurn = async (o) => { const ctx = finalCtx(Object.assign({ dl: true }, o || {})); const r = await send({ url: GOV, group: 'הערות עובדת חני' }, ctx); return { r, ctx, id: (ctx.cards[0] || {}).id }; };
-  const dev = (o) => DEV.devFile(db, Object.assign({ uid: 'm1', staff: false, b64: B64(PDF), cd: '', now: NOW + 1000, who }, o));
+  const dev = (o) => DEV.devFile(db, Object.assign({ uid: 'm1', staff: false, b64: B64(PDF), cd: '', fu: GOV, now: NOW + 1000, who }, o));
 
   describe('כרטיס בתשובה', () => {
     it('מכשיר בלי dl – כרטיס open עם הכתובת המקורית, בלי משימה; ההערה מסבירה "פתח והורד"', async () => {
@@ -889,6 +889,23 @@ describe('הורדה דרך הטלפון ו"פתח והורד" (10.12.2026, lib/
       const { id } = await dlTurn();
       const r = await dev({ id, fu: 'https://cdn.gov.il/x/101.pdf' });
       assert.equal(r.sent, true, JSON.stringify(r)); assert.equal(msgs()[0][1].txt, '📥 נשלח ע"י גיטי · מקור: ' + GOV);
+    });
+    it('סבב בדיקה 1: כתובת סופית חסרה / ריקה / לא תקינה – לא נשלח (unknown-site), המשימה נצרכה', async () => {
+      for (const fu of [undefined, '', 'not a url', 'https://192.168.1.1/backup.pdf', 'https://localhost/x.pdf', 'https://nas/x.pdf', 'http://www.gov.il/BlobFolder/101.pdf']) {
+        const { id } = await dlTurn();
+        const r = await dev({ id, fu });
+        assert.equal(r.ok, false, String(fu)); assert.equal(r.code, 'unknown-site', String(fu)); assert.equal(r.sent, undefined);
+        assert.equal(db.D.get('sec_stq/d' + id), undefined, 'נצרכה');
+      }
+      none(); assert.equal(db.D.get('sec_stq/fm1'), undefined, 'בלי הצעה');
+    });
+    it('סבב בדיקה 1: הפניה לאתר לא רשמי בפורט 8443 או בכתובת ארוכה מ-2000 – לא נשלח ולא נשאל', async () => {
+      for (const fu of ['https://files.example:8443/101.pdf', 'https://cdn.files.example/101.pdf?sig=' + 'a'.repeat(2000), 'https://www.gov.il/' + 'a'.repeat(2000)]) {
+        const { id } = await dlTurn();
+        const r = await dev({ id, fu });
+        assert.equal(r.code, 'unknown-site', fu.slice(0, 50)); assert.ok(!r.asked);
+      }
+      none(); assert.equal(db.D.get('sec_stq/fm1'), undefined);
     });
     it('מזהה לא תקין – נדחה בלי לגעת במשימות', async () => {
       await dlTurn();
