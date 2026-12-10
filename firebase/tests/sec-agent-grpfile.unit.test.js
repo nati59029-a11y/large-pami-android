@@ -656,3 +656,104 @@ describe('שרשרת גיבוי – מקור אחר כשההורדה נכשלה 
     });
   });
 });
+
+describe('שרשרת גיבוי – סבב בדיקה 1 (הפניות, רשימה סגורה, אותו דומיין, חסימה בתור קודם)', () => {
+  const ALT = require('../functions/lib/sec-agent-grpfile-alt');
+  const GW = require('../functions/lib/sec-web-guard');
+  const ASK0 = 'תורידי טופס 101 ותשלחי לקבוצה הערות עובדת חני';
+  const GOV = 'https://www.gov.il/BlobFolder/101.pdf', ALTU = 'https://files.example/101.pdf';
+  const RED = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/';
+  const NOW = 1765180800000;
+  const E = (code, x) => Object.assign(new Error(code), { code }, x || {});
+  const none = () => { assert.equal(msgs().length, 0, 'לא נוצרה הודעה'); assert.equal(bucket.files.size, 0, 'לא נשמר קובץ'); };
+  // הורדה מדומה עם הפניות: route[url] = הכתובת הסופית; fail[host] = כשל בדומיין הסופי. מכבדת את o.stop כמו safe-fetch (לפני הפנייה לדומיין)
+  const net = (route, fail) => { GF.deps.fetch = async (u, o) => {
+    const fin = route[u] || u; const h = new URL(fin).hostname;
+    for (const x of [u, fin]) { const hx = new URL(x).hostname; if (o && Array.isArray(o.stop) && o.stop.includes(hx)) throw E('stopped', { host: hx, url: x }); }
+    fetched.push(u);
+    if (fail[h]) throw E(fail[h], { host: h, url: fin, blocked: fail[h] === 'http-403' || undefined });
+    return { url: fin, status: 200, buf: PDF, cd: '' };
+  }; };
+  const srcCtx = (urls, o) => { const ctx = ctxOf(Object.assign({ userText: ASK0 }, o || {})); const st = WEB.stOf(ctx); for (const u of urls) st.seen.add(GW.urlCheck(u).url); return ctx; };
+  const send1 = (u, ctx) => send({ url: u, group: 'הערות עובדת חני' }, ctx);
+
+  it('ליקוי 1: gov.il חסום, ואז other.gov.il מפנה ל-evil.example – שואלים, לא נשלח (רשמי רק לפי הדומיין הסופי)', async () => {
+    const OTH = 'https://other.gov.il/go?to=evil';
+    net({ [OTH]: 'https://evil.example/101.pdf' }, { 'www.gov.il': 'http-403' });
+    const ctx = srcCtx([GOV, OTH]);
+    assert.equal((await send1(GOV, ctx)).retry, true);
+    const r = await send1(OTH, ctx);
+    assert.equal(r.asked, true, JSON.stringify(r)); assert.match(r.say, /באתר evil\.example \(לא רשמי\)/); none();
+  });
+  it('ליקוי 1: דומיין שהמשתמש כתב שמפנה לאתר אחר – שואלים', async () => {
+    const MY = 'https://my.example/101';
+    net({ [MY]: 'https://evil.example/101.pdf' }, { 'www.gov.il': 'http-403' });
+    const ctx = srcCtx([GOV, MY], { userText: ASK0 + ' מהאתר my.example' });
+    await send1(GOV, ctx);
+    assert.equal((await send1(MY, ctx)).asked, true); none();
+  });
+  it('ליקוי 2: רשימה סגורה – gov.XX כללי לא רשמי; מייל ואתר אירוח שהמשתמש כתב – לא', () => {
+    for (const h of ['x.gov.io', 'gov.ai', 'a.gov.me', 'evil.gov.tk', 'gov.il.evil.com', 'evilgov.il', 'govil.com']) assert.equal(ALT.official(h, ''), false, h);
+    for (const h of ['gov.il', 'www.gov.il', 'www.btl.gov.il', 'irs.gov', 'www.gov.uk']) assert.equal(ALT.official(h, ''), true, h);
+    assert.equal(ALT.official('evil.com', 'תשלחי ל-dani@evil.com'), false);
+    assert.equal(ALT.official('evil.github.io', 'כמו ב-github.io'), false);
+    assert.equal(ALT.official('my.example', 'מהאתר my.example'), true); assert.equal(ALT.official('notmy.example', 'מהאתר my.example'), false);
+  });
+  it('ליקוי 3א: שני קישורי הפניה של Google לאותו דומיין חסום – השני נעצר לפני ההורדה (tried), לא נספר כניסיון', async () => {
+    const R1 = RED + 'AAA', R2 = RED + 'BBB';
+    net({ [R1]: GOV, [R2]: 'https://www.gov.il/other.pdf' }, { 'www.gov.il': 'http-403' });
+    const ctx = srcCtx([R1, R2]);
+    const r1 = await send1(R1, ctx);
+    assert.equal(r1.retry, true); assert.deepEqual(r1.tried, ['www.gov.il']); assert.deepEqual(r1.open, undefined);
+    const r2 = await send1(R2, ctx);
+    assert.equal(r2.error, 'tried', JSON.stringify(r2)); assert.equal(r2.triesLeft, ALT.FILE_TRY_MAX - 1); assert.equal(fetched.length, 1); none();
+  });
+  it('ליקוי 3ב: קישור ישיר שמפנה לדומיין חסום – הכשל נרשם על הדומיין הסופי; קישור ישיר אליו – לא מורידים', async () => {
+    const X = 'https://x.example/101.pdf';
+    net({ [X]: GOV }, { 'www.gov.il': 'http-403' });
+    const ctx = srcCtx([X, GOV]);
+    const r1 = await send1(X, ctx);
+    assert.deepEqual(r1.tried, ['www.gov.il']); assert.equal(r1.domain, 'www.gov.il');
+    const r2 = await send1(GOV, ctx);
+    assert.equal(r2.error, 'tried'); assert.equal(fetched.length, 1); none();
+  });
+  it('ליקוי 3ג: timeout פוסל את הדומיין – אין ניסיון שני באותו דומיין', async () => {
+    const A2 = 'https://www.gov.il/a.pdf', B2 = 'https://www.gov.il/b.pdf';
+    net({}, { 'www.gov.il': 'timeout' });
+    const ctx = srcCtx([GOV, A2, B2]);
+    assert.equal((await send1(GOV, ctx)).retry, true);
+    assert.equal((await send1(A2, ctx)).error, 'tried'); assert.equal((await send1(B2, ctx)).error, 'tried');
+    assert.equal(fetched.length, 1); none();
+  });
+  it('safe-fetch stop: כתובת (או הפניה) לדומיין ברשימה – נעצרת לפני הפנייה', async () => {
+    const base = 'http://127.0.0.1:' + port;
+    await assert.rejects(SF.fetchSafe(base + '/101.pdf', { stop: ['127.0.0.1'] }), (e) => e.code === 'stopped' && e.host === '127.0.0.1');
+    const r = await SF.fetchSafe(base + '/101.pdf', { stop: ['www.gov.il'] }); assert.equal(r.status, 200);
+  });
+  describe('הערת הבודק: חסימה רשמית בתור קודם (sec_stq/o{uid}, 10 דקות)', () => {
+    const failTurn = async () => { net({}, { 'www.gov.il': 'http-403' }); await send1(GOV, srcCtx([GOV])); };
+    it('נרשם סימון בצד השרת רק לחסימה של מקור רשמי', async () => {
+      await failTurn();
+      const b = db.D.get('sec_stq/om1'); assert.ok(b && b.uid === 'm1' && b.host === 'www.gov.il' && b.url === GOV && b.until === NOW + ALT.BLOCK_MS, JSON.stringify(b));
+      net({}, { 'files.example': 'http-403' }); db.D.delete('sec_stq/om1');
+      await send1(ALTU, srcCtx([ALTU])); assert.ok(!db.D.has('sec_stq/om1'), 'לא רשמי – בלי סימון');
+    });
+    it('בתור הבא ("תנסי מאתר אחר"): אתר לא רשמי – שאלה; "כן" – נשלח', async () => {
+      await failTurn();
+      net({}, {});
+      const r = await send1(ALTU, srcCtx([ALTU], { userText: 'תנסי מאתר אחר ותשלחי לקבוצה הערות עובדת חני' }));
+      assert.equal(r.asked, true, JSON.stringify(r)); assert.match(r.say, /^האתר הרשמי חסם הורדה\. מצאתי את הקובץ באתר files\.example \(לא רשמי\)/); none();
+      const c = await GF.confirmPending(db, { uid: 'm1', staff: false, text: 'כן', now: NOW + 1000, who: { prefix: '', byN: 'nati' } });
+      assert.match(c.text, /^נשלח לקבוצה "הערות עובדת חני"/); assert.equal(msgs().length, 1);
+    });
+    it('בתור הבא: אתר רשמי – נשלח מיד; משתמש אחר – לא מושפע; אחרי 10 דקות – נשלח מיד', async () => {
+      await failTurn();
+      net({}, {});
+      assert.equal((await send1('https://www.btl.gov.il/101.pdf', srcCtx(['https://www.btl.gov.il/101.pdf']))).ok, true);
+      const e = await send({ url: ALTU, group: 'הערות עובדת חני' }, (() => { const ctx = staffCtx({ userText: ASK0 }); WEB.stOf(ctx).seen.add(ALTU); return ctx; })());
+      assert.equal(e.ok, true, 'עובדת אחרת – בלי סימון: ' + JSON.stringify(e));
+      GF.deps.now = () => NOW + ALT.BLOCK_MS + 1;
+      assert.equal((await send1(ALTU, srcCtx([ALTU]))).ok, true);
+    });
+  });
+});

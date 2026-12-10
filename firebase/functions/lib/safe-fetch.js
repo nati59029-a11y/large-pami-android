@@ -15,6 +15,7 @@
 //   עם o.types מוחזר גם cd (Content-Disposition, עד 300 תווים) לשם הקובץ. בלי האפשרויות – התנהגות זהה בדיוק לקודם (מייל, readPage).
 // 10.12.2026 (שרשרת גיבוי – lib/sec-agent-grpfile-alt.js): תוספת מידע בלבד לשגיאה שנזרקת, בלי שינוי בהתנהגות:
 //   blocked: true – כשל 403 / 429 / 503 עם סימן של חומת הגנה (cf-mitigated, server: cloudflare / akamai וכו'); host / url – הכתובת האחרונה שנוסתה (אחרי הפניות).
+//   o.stop – רשימת דומיינים: כתובת (גם אחרי הפניה) שמגיעה לאחד מהם – נעצרת לפני הפנייה אליה (code 'stopped'). רק כשמעבירים אותה.
 const dns = require('node:dns');
 const net = require('node:net');
 const https = require('node:https');
@@ -116,15 +117,16 @@ function optsOf(opt) {
   const types = Array.isArray(opt.types) ? opt.types.filter((t) => typeof t === 'string' && /^[a-z0-9.+-]{1,60}\/[a-z0-9.+-]{1,100}$/.test(t)).map((t) => t.toLowerCase()) : null;
   const max = Number.isInteger(opt.max) && opt.max > 0 ? Math.min(opt.max, FILE_MAX()) : 0;
   const accept = typeof opt.accept === 'string' && opt.accept.length <= 300 && !/[\r\n\u0000-\u001f]/.test(opt.accept) ? opt.accept : '';
-  return { types, max, accept };
+  const stop = Array.isArray(opt.stop) ? new Set(opt.stop.filter((h) => typeof h === 'string' && h.length <= 253).map((h) => h.toLowerCase()).slice(0, 50)) : null;
+  return { types, max, accept, stop };
 }
 
 // סימן חסימה של חומת הגנה (WAF / Cloudflare) – לסיווג הכשל בלבד
-const WAF_SRV = /cloudflare|akamai|incapsula|imperva|sucuri|ddos-guard|awselb|cloudfront/i;
+const WAF_SRV = /cloudflare|akamai|incapsula|imperva|sucuri|ddos-guard/i;
 function wafOf(st, h) {
   if (st !== 403 && st !== 429 && st !== 503) return false;
   h = h || {};
-  return !!(h['cf-mitigated'] || h['cf-ray'] || h['x-iinfo'] || h['x-sucuri-id'] || h['x-amz-cf-id'] || WAF_SRV.test(String(h.server || '')));
+  return !!(h['cf-mitigated'] || h['x-iinfo'] || h['x-sucuri-id'] || WAF_SRV.test(String(h.server || '')));
 }
 // פנייה אחת (בלי הפניות). מחזירה { status, loc, ctype, buf }
 function once(c, ip, o) {
@@ -173,6 +175,7 @@ async function fetchSafe(raw, o) {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       const c = checkUrl(url);
       cur = c;
+      if (x.stop && x.stop.has(c.host.toLowerCase())) throw fail('stopped');
       const ip = await vet(c.host, c.emu, opt.resolve);
       if (to) throw fail('timeout');
       const r = await once(c, ip, { reqs, timedOut: () => to, x });

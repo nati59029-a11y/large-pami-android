@@ -144,9 +144,9 @@ const WHY_F = { type: 'סוג הקובץ לא נתמך (רק PDF, JPG, PNG, docx
 // ---------- הורדה ושליחה (משותף לשליחה מיידית ולאישור הצעה) ----------
 const showUrl = (u, host) => (host === REDIR_HOST ? '' : u);
 // הורדה + זיהוי. מחזירה { buf, sn, fn, url, host } (url / host – הכתובת הסופית אחרי הפניות, אם תקינה), או err
-async function getFile(c, ms) {
+async function getFile(c, ms, x) {
   let r;
-  try { r = await deps.fetch(c.url, { totalMs: ms, types: TYPES.slice(), max: FILE_MAX, accept: ACCEPT }); } catch (e) {
+  try { r = await deps.fetch(c.url, Object.assign({ totalMs: ms, types: TYPES.slice(), max: FILE_MAX, accept: ACCEPT }, x || {})); } catch (e) {
     const code = String((e && e.code) || 'error').replace(/[^\w.+-]/g, '').slice(0, 30);
     return err('fetch-failed', code === 'too-big' ? 'הקובץ גדול מ-10MB. לא נשלח.' : code === 'type' ? 'הקישור אינו קובץ PDF / תמונה / Word / Excel (אולי זה דף – נסי readPage כדי למצוא את הקישור לקובץ עצמו). לא נשלח.' : 'לא הצלחתי להוריד את הקובץ. לא נשלח. אמרי זאת בנימוס וצרפי את הקישור.', Object.assign({ code, domain: c.host }, ALT.hop(e)));
   }
@@ -262,10 +262,11 @@ async function sendWebFile(a, ctx) {
   // 6. הורדה וזיהוי
   st.fileBusy = true;
   try {
-    const f = await getFile(c, ms);
-    if (f.error) return ALT.failOf(f, c, st, ctx, MIN_MS);
-    // 10.12.2026: מקור חלופי לא רשמי – לא נשלח מיד; הצעה ושאלה (גם כשהיעד מדויק)
-    const alt = ALT.altOf(f, c, st, ctx);
+    const ao = { db, uid, now: deps.now() };
+    const f = await getFile(c, ms, ALT.fetchX(st)); // 10.12.2026: עוצרים בדרך אם הגענו לדומיין שכבר נכשל בתור
+    if (f.error) return await ALT.failOf(f, c, st, ctx, MIN_MS, ao);
+    // 10.12.2026: מקור לא רשמי אחרי כשל / חסימה רשמית קרובה – לא נשלח מיד; הצעה ושאלה (גם כשהיעד מדויק)
+    const alt = await ALT.altOf(f, st, ctx, ao);
     if (alt && alt.error) return alt;
     if (alt && !C) C = [p.t];
     if (C) {
