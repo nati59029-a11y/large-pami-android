@@ -757,3 +757,143 @@ describe('שרשרת גיבוי – סבב בדיקה 1 (הפניות, רשימ�
     });
   });
 });
+
+describe('הורדה דרך הטלפון ו"פתח והורד" (10.12.2026, lib/sec-agent-grpfile-dev.js – שלבים 3–4)', () => {
+  const DEV = require('../functions/lib/sec-agent-grpfile-dev');
+  const GW = require('../functions/lib/sec-web-guard');
+  const ASK0 = 'תורידי טופס 101 ותשלחי לקבוצה הערות עובדת חני';
+  const GOV = 'https://www.gov.il/BlobFolder/101.pdf', ALTU = 'https://files.example/101.pdf';
+  const NOW = 1765180800000;
+  const B64 = (b) => Buffer.from(b).toString('base64');
+  const who = { prefix: '', byN: 'nati' };
+  const tickets = () => [...db.D.keys()].filter((k) => /^sec_stq\/d[0-9a-f]{24}$/.test(k));
+  const none = () => { assert.equal(msgs().length, 0, 'לא נוצרה הודעה'); assert.equal(bucket.files.size, 0, 'לא נשמר קובץ'); };
+  // כשל סופי בניסיון אחד: 403 (חסימה רשמית), ואז לא נשאר זמן → retry:false עם open
+  const finalCtx = (o, userText) => {
+    let left = 30000;
+    const ctx = ctxOf(Object.assign({ userText: userText || ASK0, cards: [], web: { use: { mc: 0 }, sx: [], room: () => true, left: () => left } }, o || {}));
+    WEB.stOf(ctx).seen.add(GW.urlCheck(GOV).url);
+    GF.deps.fetch = async (u) => { fetched.push(u); left = 9000; throw Object.assign(new Error('x'), { code: 'http-403', blocked: true }); };
+    return ctx;
+  };
+  const dlTurn = async (o) => { const ctx = finalCtx(Object.assign({ dl: true }, o || {})); const r = await send({ url: GOV, group: 'הערות עובדת חני' }, ctx); return { r, ctx, id: (ctx.cards[0] || {}).id }; };
+  const dev = (o) => DEV.devFile(db, Object.assign({ uid: 'm1', staff: false, b64: B64(PDF), cd: '', now: NOW + 1000, who }, o));
+
+  describe('כרטיס בתשובה', () => {
+    it('מכשיר בלי dl – כרטיס open עם הכתובת המקורית, בלי משימה; ההערה מסבירה "פתח והורד"', async () => {
+      const ctx = finalCtx();
+      const r = await send({ url: GOV, group: 'הערות עובדת חני' }, ctx);
+      assert.equal(r.retry, false, JSON.stringify(r)); assert.deepEqual(r.open, { url: GOV });
+      assert.deepEqual(ctx.cards, [{ k: 'open', url: GOV }]); assert.match(r.note, /פתח והורד/);
+      assert.equal(tickets().length, 0); none();
+    });
+    it('dl:1 ויעד מדויק – כרטיס dl (auto) ומשימה ב-sec_stq/d{id}: המשתמש, היעד, הכתובת, 10 דקות', async () => {
+      const { r, ctx, id } = await dlTurn();
+      assert.equal(ctx.cards.length, 1); assert.deepEqual(ctx.cards[0], { k: 'dl', id, url: GOV, auto: true });
+      assert.match(id, /^[0-9a-f]{24}$/); assert.equal(r.pending, 'phone'); assert.equal(r.say, DEV.SAY_DL);
+      const t = db.D.get('sec_stq/d' + id);
+      assert.equal(t.uid, 'm1'); assert.equal(t.gid, 'g1'); assert.equal(t.url, GOV); assert.equal(t.staff, false); assert.equal(t.until - t.t, 10 * 60e3);
+      none();
+    });
+    it('dl:1 אבל יעד לא מדויק (הצעה) – כרטיס open בלבד, בלי משימה', async () => {
+      const ctx = finalCtx({ dl: true }, 'תשלחי לחני טופס 101');
+      const r = await send({ url: GOV, group: 'חני' }, ctx);
+      assert.equal(r.retry, false, JSON.stringify(r)); assert.deepEqual(ctx.cards, [{ k: 'open', url: GOV }]); assert.equal(tickets().length, 0);
+    });
+    it('כרטיס אחד לתור – קריאה נוספת אחרי הכשל הסופי לא מוסיפה כרטיס או משימה', async () => {
+      const { ctx } = await dlTurn();
+      const r2 = await send({ url: GOV, group: 'הערות עובדת חני' }, ctx);
+      assert.equal(r2.retry, false); assert.equal(ctx.cards.length, 1); assert.equal(tickets().length, 1);
+    });
+    it('בלי ctx.cards (ערוץ אחר / בדיקות קיימות) – אין כרטיס ואין משימה, התשובה כמו בשלב 1', async () => {
+      const ctx = finalCtx({ dl: true }); delete ctx.cards;
+      const r = await send({ url: GOV, group: 'הערות עובדת חני' }, ctx);
+      assert.equal(r.retry, false); assert.ok(!('pending' in r)); assert.equal(tickets().length, 0);
+    });
+  });
+
+  describe('devFile (secDevFile)', () => {
+    it('נשלח: לקבוצה מהמשימה, המקור בהודעה = כתובת המשימה (לא מה שהמכשיר מדווח באותו אתר), יומן via:phone, המשימה נמחקה', async () => {
+      const { id } = await dlTurn();
+      const r = await dev({ id, fu: 'https://www.gov.il/evil/other.pdf', cd: 'attachment; filename="101.pdf"' });
+      assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.sent, true); assert.match(r.text, /^נשלח לקבוצה "הערות עובדת חני" \(הורד דרך הטלפון\): 101\.pdf/);
+      assert.equal(msgs().length, 1); const [p, m] = msgs()[0]; assert.match(p, /^grp\/g1\/m\//); msgOkFile(p, m, '');
+      assert.equal(m.txt, '📥 נשלח ע"י גיטי · מקור: ' + GOV);
+      const lg = [...db.D.entries()].filter(([k]) => k.startsWith('sec_log/')).map(([, v]) => v);
+      assert.equal(lg.length, 1); assert.equal(lg[0].via, 'phone'); assert.equal(lg[0].act, 'grpFile');
+      assert.equal(tickets().length, 0);
+    });
+    it('משימה של משתמש אחר – נדחה, לא נמחקת; הבעלים עדיין יכול להשתמש בה', async () => {
+      const { id } = await dlTurn();
+      const r = await dev({ id, uid: 'e1', staff: true });
+      assert.equal(r.ok, false); assert.equal(r.code, 'gone'); none(); assert.equal(tickets().length, 1);
+      assert.equal((await dev({ id })).sent, true);
+    });
+    it('שימוש שני באותה משימה – נדחה', async () => {
+      const { id } = await dlTurn();
+      assert.equal((await dev({ id })).sent, true);
+      const r = await dev({ id });
+      assert.equal(r.ok, false); assert.equal(r.code, 'gone'); assert.equal(msgs().length, 1);
+    });
+    it('פג תוקף (אחרי 10 דקות) – נדחה, והמשימה נמחקה', async () => {
+      const { id } = await dlTurn();
+      const r = await dev({ id, now: NOW + DEV.DL_MS + 1 });
+      assert.equal(r.code, 'expired'); none(); assert.equal(tickets().length, 0);
+    });
+    it('HTML במקום קובץ, או קובץ עם מאקרו – נדחה ב-sniff', async () => {
+      let { id } = await dlTurn();
+      let r = await dev({ id, b64: B64('<html><body>phish</body></html>') });
+      assert.equal(r.code, 'bad-file'); assert.match(r.text, /סוג הקובץ/); none();
+      ({ id } = await dlTurn());
+      r = await dev({ id, b64: B64(DOCM) });
+      assert.equal(r.code, 'bad-file'); assert.match(r.text, /מאקרו/); none();
+    });
+    it('גדול מ-7MB אחרי פענוח – נדחה; ריק / לא base64 – נדחה', async () => {
+      let { id } = await dlTurn();
+      const big = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(DEV.DEV_MAX)]);
+      let r = await dev({ id, b64: B64(big) });
+      assert.equal(r.code, 'too-big'); assert.match(r.text, /7MB/); none();
+      ({ id } = await dlTurn());
+      r = await dev({ id, b64: '!!!' }); assert.equal(r.code, 'empty'); none();
+    });
+    it('ההרשאה לקבוצה הוסרה בין המשימה לשליחה – נדחה (allowed טרי)', async () => {
+      const { id } = await dlTurn();
+      const g = db.D.get('grp/g1'); db.D.set('grp/g1', Object.assign({}, g, { md: false }));
+      const r = await dev({ id });
+      assert.equal(r.ok, false); assert.equal(r.code, 'media-off'); assert.match(r.text, /^לא שלחתי לקבוצה "הערות עובדת חני"/); none();
+    });
+    it('עובדת: נשלח לקבוצה שהיא חברה בה; הוצאה מהקבוצה – נדחה; תפקיד שהשתנה – נדחה', async () => {
+      const sc = (o) => finalCtx(Object.assign({ dl: true, uid: 'e1', who: { uid: 'e1', bizId: 'largpeami', prefix: '', byN: 'hani' }, staff: { uid: 'e1', tools: ['sendWebFile'] } }, o || {}));
+      let ctx = sc(); await send({ url: GOV, group: 'הערות עובדת חני' }, ctx);
+      let r = await dev({ id: ctx.cards[0].id, uid: 'e1', staff: true });
+      assert.equal(r.sent, true, JSON.stringify(r));
+      const n0 = [...db.D.keys()].filter((k) => k.startsWith('sec_log/')).length; assert.equal(n0, 0, 'עובד – בלי יומן');
+      ctx = sc(); await send({ url: GOV, group: 'הערות עובדת חני' }, ctx);
+      db.D.set('grp/g1', Object.assign({}, db.D.get('grp/g1'), { mem: ['m1'] }));
+      r = await dev({ id: ctx.cards[0].id, uid: 'e1', staff: true });
+      assert.equal(r.ok, false); assert.equal(r.code, 'not-member');
+      const { id } = await dlTurn();
+      r = await dev({ id, staff: true }); assert.equal(r.code, 'not-allowed');
+      assert.equal(msgs().length, 1);
+    });
+    it('הפניה לאתר לא רשמי (לפי הכתובת הסופית מהמכשיר) – לא נשלח; שאלה, ו"כן" שולח דרך אותו confirmPending', async () => {
+      const { id } = await dlTurn();
+      const r = await dev({ id, fu: ALTU });
+      assert.equal(r.asked, true, JSON.stringify(r)); assert.match(r.text, /^האתר הרשמי חסם הורדה\. מצאתי את הקובץ באתר files\.example \(לא רשמי\)\. לשלוח את "101\.pdf" לקבוצה "הערות עובדת חני"\? \(כן \/ לא\)$/);
+      none(); assert.equal(db.D.get('sec_stq/fm1').url, ALTU);
+      GF.deps.fetch = async (u) => ({ url: u, status: 200, buf: PDF, cd: '' });
+      const c = await GF.confirmPending(db, { uid: 'm1', staff: false, text: 'כן', now: NOW + 2000, who });
+      assert.match(c.text, /^נשלח לקבוצה "הערות עובדת חני"/); assert.equal(msgs().length, 1);
+    });
+    it('הפניה לתת-דומיין רשמי – נשלח, המקור = כתובת המשימה', async () => {
+      const { id } = await dlTurn();
+      const r = await dev({ id, fu: 'https://cdn.gov.il/x/101.pdf' });
+      assert.equal(r.sent, true, JSON.stringify(r)); assert.equal(msgs()[0][1].txt, '📥 נשלח ע"י גיטי · מקור: ' + GOV);
+    });
+    it('מזהה לא תקין – נדחה בלי לגעת במשימות', async () => {
+      await dlTurn();
+      for (const id of ['', 'x', '../c1', 'A'.repeat(24)]) assert.equal((await dev({ id })).code, 'bad-id');
+      assert.equal(tickets().length, 1); none();
+    });
+  });
+});
