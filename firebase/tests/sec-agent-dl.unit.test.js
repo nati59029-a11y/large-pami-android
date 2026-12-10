@@ -52,7 +52,8 @@ describe('sec-agent-dl.js (צד המכשיר)', () => {
   it('כרטיס dl עם auto – מוריד (25 שניות), מציג "מורידה דרך הטלפון…", שולח ל-secDevFile עם הבתים, השם והכתובת הסופית', async () => {
     await chatWith([DL()]);
     assert.equal(reqs.length, 1); assert.equal(reqs[0].url, 'https://www.gov.il/BlobFolder/101.pdf'); assert.equal(reqs[0].responseType, 'blob');
-    assert.equal(reqs[0].connectTimeout, 25000); assert.equal(reqs[0].readTimeout, 25000); assert.ok(timers.includes(25000));
+    assert.ok(reqs[0].connectTimeout <= 25000 && reqs[0].connectTimeout > 24000); assert.ok(reqs[0].readTimeout <= 25000 && reqs[0].readTimeout > 24000);
+    assert.ok(timers.some((t) => t <= 25000 && t > 24000)); assert.equal(reqs[0].disableRedirects, true, 'הפניות – רק אחרי בדיקה');
     const dv = calls.find((c) => c[0] === 'secDevFile');
     assert.ok(dv, 'נשלח לשרת'); assert.equal(dv[1].id, 'a'.repeat(24)); assert.equal(dv[1].b64, PDF64); assert.equal(dv[1].cd, 'attachment; filename="101.pdf"'); assert.equal(dv[1].fu, 'https://www.gov.il/BlobFolder/101.pdf');
     assert.equal(W.__sec.msgs.length, 1); assert.match(W.__sec.msgs[0].text, /^נשלח לקבוצה/);
@@ -87,6 +88,31 @@ describe('sec-agent-dl.js (צד המכשיר)', () => {
   it('השרת דחה (למשל סוג קובץ) – ההודעה של השרת + "פתח והורד"', async () => {
     await chatWith([DL()], { dev: { ok: false, code: 'bad-file', text: 'סוג הקובץ לא נתמך. לא נשלח.' } });
     assert.match(W.__sec.msgs[0].text, /^סוג הקובץ לא נתמך\. לא נשלח\.\n.*פתח והורד/);
+  });
+  describe('סבב בדיקה 1: הפניות', () => {
+    const sent = () => calls.filter((c) => c[0] === 'secDevFile');
+    const redir = (map) => (q) => (map[q.url] ? { status: 302, url: q.url, headers: { Location: map[q.url] }, data: '' } : { status: 200, url: q.url, headers: {}, data: PDF64 });
+    it('הרכיב החזיר כתובת סופית פנימית (192.168.1.1) – לא נשלח לשרת; "פתח והורד"', async () => {
+      await chatWith([DL()], { resp: () => ({ status: 200, url: 'https://192.168.1.1/backup.pdf', headers: {}, data: PDF64 }) });
+      assert.equal(sent().length, 0); assert.match(W.__sec.msgs[0].text, /הפניה לכתובת לא מותרת.*פתח והורד/); assert.match(W.__secDl.cardH(DL()), /secDlOpen/);
+    });
+    for (const [lab, to] of [['IP פנימי', 'https://192.168.1.1/backup.pdf'], ['localhost', 'https://localhost/x.pdf'], ['שם בלי נקודה', 'https://nas/x.pdf'], ['http', 'http://files.example/101.pdf'],
+      ['אתר לא רשמי בפורט 8443', 'https://files.example:8443/101.pdf'], ['כתובת ארוכה מ-2000', 'https://cdn.files.example/101.pdf?sig=' + 'a'.repeat(2000)], ['יחסית לפורט אחר', '//files.example:8443/x.pdf']]) {
+      it('הפניה (302) ל' + lab + ' – לא פונים אליה ולא נשלח לשרת', async () => {
+        await chatWith([DL()], { resp: redir({ [DL().url]: to }) });
+        assert.equal(reqs.length, 1, 'בלי פנייה לכתובת ההפניה'); assert.equal(sent().length, 0); assert.match(W.__sec.msgs[0].text, /פתח והורד/);
+      });
+    }
+    it('הפניה לכתובת תקינה – נבדקת, מורידים ממנה, והיא נשלחת לשרת כ-fu (השרת מחליט אם לשאול)', async () => {
+      await chatWith([DL()], { resp: redir({ [DL().url]: '/other/101.pdf', 'https://www.gov.il/other/101.pdf': 'https://files.example/101.pdf' }) });
+      assert.deepEqual(reqs.map((q) => q.url), [DL().url, 'https://www.gov.il/other/101.pdf', 'https://files.example/101.pdf']);
+      assert.ok(reqs.every((q) => q.disableRedirects === true)); assert.equal(sent()[0][1].fu, 'https://files.example/101.pdf');
+    });
+    it('יותר מ-3 הפניות – לא נשלח', async () => {
+      const m = {}; for (let i = 0; i < 5; i++) m[i ? 'https://www.gov.il/r' + i : DL().url] = 'https://www.gov.il/r' + (i + 1);
+      await chatWith([DL()], { resp: redir(m) });
+      assert.equal(reqs.length, 4); assert.equal(sent().length, 0); assert.match(W.__sec.msgs[0].text, /יותר מדי הפניות/);
+    });
   });
   it('כרטיס open: הסבר וכפתור; לחיצה פותחת את הדפדפן של הטלפון (_system)', () => {
     load();

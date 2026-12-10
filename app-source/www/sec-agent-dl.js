@@ -39,9 +39,19 @@ async function run(c){
  S.st[c.id]={st:'run'};
  const m={role:'a',text:'מורידה דרך הטלפון…',t:Date.now()};X.msgs=X.msgs||[];X.msgs.push(m);re();
  const end=(st,text)=>{S.st[c.id]={st};m.text=text;re()};
- let r=null,why='';
- try{r=await Promise.race([h.request({url:u,method:'GET',responseType:'blob',connectTimeout:TMO,readTimeout:TMO,headers:{Accept:ACC}}),
-  new Promise((_,j)=>setTimeout(()=>j(Object.assign(new Error('timeout'),{tmo:1})),TMO))])}
+ let r=null,why='',cu=u;
+ /* סבב בדיקה 1: הפניות – לא אוטומטית (disableRedirects); כל קפיצה נבדקת ב-urlOk לפני הפנייה אליה (לא IP / רשת ביתית / פורט / http), עד 3 הפניות,
+    הכול בתוך 25 שניות. הכתובת הסופית (cu) נשלחת לשרת, שמחליט: אותו אתר / רשמי → נשלח; לא רשמי → שאלה; לא תקינה → לא נשלח */
+ const t0=Date.now();
+ try{for(let i=0;;i++){const left=TMO-(Date.now()-t0);if(left<=0)throw Object.assign(new Error('timeout'),{tmo:1});
+   r=await Promise.race([h.request({url:cu,method:'GET',responseType:'blob',connectTimeout:left,readTimeout:left,disableRedirects:true,headers:{Accept:ACC}}),
+    new Promise((_,j)=>setTimeout(()=>j(Object.assign(new Error('timeout'),{tmo:1})),left))]);
+   if(r&&r.url){const ru=urlOk(r.url);if(!ru){why='הפניה לכתובת לא מותרת';break}cu=ru}/* אם הרכיב עקב בכל זאת אחרי הפניה – הכתובת שהתקבלה חייבת לעבור urlOk, והיא שנשלחת לשרת */
+   if(!r||r.status<300||r.status>=400)break;
+   const loc=hdr(r,'location');let nu='';try{nu=loc?urlOk(new URL(loc,cu).href):''}catch(e){nu=''}
+   if(!nu){why='הפניה לכתובת לא מותרת';break}
+   if(i>=3){why='יותר מדי הפניות';break}
+   cu=nu}}
  catch(e){why=e&&e.tmo?'האתר לא ענה בזמן':'אין חיבור לאתר'}
  let b='';
  if(!why){
@@ -49,7 +59,7 @@ async function run(c){
   else if(+hdr(r,'content-length')>MAX)why='הקובץ גדול מ-7MB';
   else{b=b64Of(r.data);if(!b)why='הקישור אינו קובץ';else if(sizeOf(b)>MAX)why='הקובץ גדול מ-7MB'}}
  if(why)return end('fail','לא הצלחתי להוריד דרך הטלפון ('+why+'). '+FAIL);
- try{const x=await fnCall('secDevFile',{id:c.id,b64:b,cd:hdr(r,'content-disposition').slice(0,500),fu:urlOk(r.url)});
+ try{const x=await fnCall('secDevFile',{id:c.id,b64:b,cd:hdr(r,'content-disposition').slice(0,500),fu:cu});
   end(x&&x.sent?'ok':x&&x.asked?'ask':'fail',String(x&&x.text||'לא נשלח.')+(x&&!x.sent&&!x.asked?'\n'+FAIL:''))}
  catch(e){end('fail','לא הצלחתי לשלוח את הקובץ: '+(e&&e.message||'שגיאה')+'. '+FAIL)}}
 
