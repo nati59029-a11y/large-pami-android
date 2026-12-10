@@ -13,6 +13,8 @@
 // 8.12.2026 (גיטי מורידה קובץ ושולחת לקבוצה – lib/sec-agent-grpfile.js): אפשרויות חדשות, רק כשמעבירים אותן במפורש:
 //   o.types  – רשימת סוגי תוכן מותרים (במקום typeOk), o.max – תקרה בבתים (לא מעל SI.MAX_FILE), o.accept – כותרת Accept.
 //   עם o.types מוחזר גם cd (Content-Disposition, עד 300 תווים) לשם הקובץ. בלי האפשרויות – התנהגות זהה בדיוק לקודם (מייל, readPage).
+// 10.12.2026 (שרשרת גיבוי – lib/sec-agent-grpfile-alt.js): תוספת מידע בלבד לשגיאה שנזרקת, בלי שינוי בהתנהגות:
+//   blocked: true – כשל 403 / 429 / 503 עם סימן של חומת הגנה (cf-mitigated, server: cloudflare / akamai וכו'); host / url – הכתובת האחרונה שנוסתה (אחרי הפניות).
 const dns = require('node:dns');
 const net = require('node:net');
 const https = require('node:https');
@@ -117,6 +119,13 @@ function optsOf(opt) {
   return { types, max, accept };
 }
 
+// סימן חסימה של חומת הגנה (WAF / Cloudflare) – לסיווג הכשל בלבד
+const WAF_SRV = /cloudflare|akamai|incapsula|imperva|sucuri|ddos-guard|awselb|cloudfront/i;
+function wafOf(st, h) {
+  if (st !== 403 && st !== 429 && st !== 503) return false;
+  h = h || {};
+  return !!(h['cf-mitigated'] || h['cf-ray'] || h['x-iinfo'] || h['x-sucuri-id'] || h['x-amz-cf-id'] || WAF_SRV.test(String(h.server || '')));
+}
 // פנייה אחת (בלי הפניות). מחזירה { status, loc, ctype, buf }
 function once(c, ip, o) {
   return new Promise((resolve, reject) => {
@@ -128,7 +137,7 @@ function once(c, ip, o) {
       headers: { 'User-Agent': UA, Accept: o.x.accept || 'text/html,text/plain,application/pdf,image/*;q=0.9,*/*;q=0.1', 'Accept-Encoding': 'gzip, deflate, br' } }, (res) => {
       const st = res.statusCode || 0;
       if (st >= 300 && st < 400 && res.headers.location) { res.resume(); return end(null, { status: st, loc: String(res.headers.location) }); }
-      if (st < 200 || st >= 300) { res.resume(); return end(fail('http-' + st)); }
+      if (st < 200 || st >= 300) { res.resume(); const e = fail('http-' + st); if (wafOf(st, res.headers)) e.blocked = true; return end(e); }
       const ctype = String(res.headers['content-type'] || '');
       if (o.x.types ? !o.x.types.includes(mainType(ctype)) : !typeOk(ctype)) { res.destroy(); return end(fail('type')); }
       const cap = o.x.max || capOf(ctype);
@@ -158,10 +167,12 @@ async function fetchSafe(raw, o) {
   const reqs = [];
   let to = false, timer;
   const tmo = new Promise((_, rej) => { timer = setTimeout(() => { to = true; reqs.forEach((r) => { try { r.destroy(); } catch (e) { /* */ } }); rej(fail('timeout')); }, opt.totalMs || TOTAL_MS); });
+  let cur = null; // הכתובת האחרונה שנוסתה – רק לתיאור השגיאה
   const run = async () => {
     let url = String(raw || '');
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       const c = checkUrl(url);
+      cur = c;
       const ip = await vet(c.host, c.emu, opt.resolve);
       if (to) throw fail('timeout');
       const r = await once(c, ip, { reqs, timedOut: () => to, x });
@@ -176,7 +187,10 @@ async function fetchSafe(raw, o) {
     }
     throw fail('redirects');
   };
-  try { return await Promise.race([run(), tmo]); } finally { clearTimeout(timer); }
+  try { return await Promise.race([run(), tmo]); } catch (e) {
+    if (e && e.code && cur && !e.host) { e.host = cur.host; e.url = cur.u.href; }
+    throw e;
+  } finally { clearTimeout(timer); }
 }
 
 // דף HTML → טקסט פשוט (בלי סקריפטים וסגנונות), לקריאה בלבד
@@ -189,4 +203,4 @@ function htmlText(s) {
   return { title: title.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 200), text: body };
 }
 
-module.exports = { fetchSafe, checkUrl, isPrivateIp, typeOk, htmlText, MAX_REDIRECTS, TOTAL_MS, HTML_MAX };
+module.exports = { fetchSafe, checkUrl, isPrivateIp, typeOk, htmlText, wafOf, MAX_REDIRECTS, TOTAL_MS, HTML_MAX };
