@@ -1,0 +1,55 @@
+name: Read Caspit discovery report (read-only)
+# קריאה בלבד (10.12.2026, באישור בעל העסק): דוח ההיכרות האחרון – ערכי המבצעים (promoVals), סבב 3 (הדוח החדש, פלט כקובץ מצורף לשעה-יום). לא כותב ולא משנה כלום. יוסר אחרי הקריאה.
+on:
+  push:
+    branches: ["ccr-7a5d6b76-e1q3ab"]
+    paths: [".github/workflows/read-cx-disc.yml"]
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Read
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          mkdir -p "$RUNNER_TEMP/rd" && cd "$RUNNER_TEMP/rd"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > sa.json
+          trap 'rm -f "$RUNNER_TEMP/rd/sa.json"' EXIT
+          npm init -y >/dev/null && npm i --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
+          cat > rd.js <<'JS'
+          const admin = require('firebase-admin');
+          admin.initializeApp({ credential: admin.credential.cert(require('./sa.json')) });
+          const db = admin.firestore();
+          (async () => {
+            const qa = await db.collectionGroup('cxBotDisc').get();
+            const all = qa.docs.filter((d) => d.ref.parent.id === 'cxBotDisc').sort((a, b) => (b.get('at') || 0) - (a.get('at') || 0));
+            const qs = { docs: all.slice(0, 5) };
+            console.log('REPORTS', qs.docs.map((d) => new Date(d.get('at')).toISOString() + ' ver ' + d.get('ver') + ' size ' + d.get('size')).join(' | '));
+            let d = null, rep = null;
+            for (const x of qs.docs) {
+              const p = await x.ref.collection('p').get();
+              let r = null;
+              try { r = JSON.parse(p.docs.sort((a, b) => +a.id - +b.id).map((y) => y.get('s') || '').join('')); } catch (e) { console.log('PARSE-FAIL', new Date(x.get('at')).toISOString()); continue; }
+              console.log('DOC', new Date(x.get('at')).toISOString(), 'inner', r && r.ver, 'pv', !!(r && r.promoVals));
+              if (!d && r && r.promoVals) { d = x; rep = r; }
+            }
+            if (!d) return console.log('NO-PROMOVALS-REPORT');
+            const pick = { at: d.get('at'), ver: d.get('ver'), keys: Object.keys(rep || {}) };
+            for (const k of ['ok', 'err', 'ver', 'promoAlarm', 'promoVals']) if (rep && rep[k] !== undefined) pick[k] = rep[k];
+            require('fs').writeFileSync(process.env.GITHUB_WORKSPACE + '/out/pv.json', JSON.stringify(pick));
+            console.log('WROTE', JSON.stringify(pick).length);
+          })().catch((e) => { console.error('ERR', e.message); process.exit(1); });
+          JS
+          node rd.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pv
+          path: out/pv.json
+          retention-days: 1
+          if-no-files-found: ignore
