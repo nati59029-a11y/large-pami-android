@@ -838,7 +838,23 @@ async function secChat(request) {
   const pRef = db.doc('sec_stq/c' + who.uid);
   // בקשת המשתמש (29.11): עד PEND_MS – toNati מוצע (כמו קודם, ונצרך בהודעה הזו). אחרי זה ועד 7 ימים – הבקשה נשמרת; "כן" מקבל שאלת וידוא (askOf),
   // והתשובה לה (בתוך PEND_MS): "כן"/"זה" → פריט לנתי; "לא"/"משהו אחר" → לא נשלח; אחר → השיחה הרגילה
-  const pst = await db.runTransaction(async (tx) => {
+  // 10.12.2026 (sendWebFile – הצעה ואישור, lib/sec-agent-grpfile.js): אחרי "לשלוח לקבוצה X?" – ההצעה ב-sec_stq/f{uid} נצרכת בהודעה הזו בלבד.
+  // "כן" / מספר / שם → שליחה בלי המודל (הרשאה נבדקת שוב); "לא" / אחר → ההצעה נמחקת והשיחה ממשיכה כרגיל. רק כשהדגל agent ותוספת הקבוצות דלוקים.
+  // סבב בדיקה 1 (ליקוי 3): לפני noex/pold/pend – השאלה על הקובץ היא תמיד הטרייה (בתור הקודם); כשהיא טופלה, הבקשה הממתינה של noFeature לא נוגעת.
+  // (הערה 2): בדיקת הקצב (meter) – רק כשהתשובה מטופלת כאן, לפני ההורדה (gate); כשל אחר – ליומן השרת, והשיחה ממשיכה כרגיל
+  let gfFixed = null, gfStep = 0; // 1 – בתוך meter; 2 – אחרי meter
+  if (agent && GRP.grpOn(who)) {
+    try {
+      gfFixed = await require('./lib/sec-agent-grpfile').confirmPending(db, { uid: who.uid, staff: !!stf, text, now,
+        who: { prefix: typeof who.prefix === 'string' ? who.prefix : null, byN: String((request.auth && request.auth.token && request.auth.token.email) || '').split('@')[0].slice(0, 100) },
+        gate: async () => { gfStep = 1; await meter(db, who.uid, tier, false, cfg.rate); gfStep = 2; } });
+    } catch (e) {
+      if (gfStep === 1) throw e; // שגיאת הקצב – כמו בכל הודעה
+      logger.warn('secChat: grpfile confirm failed', { code: e && e.code, step: gfStep });
+      if (gfStep === 2) gfFixed = { text: 'לא הצלחתי לשלוח את הקובץ כרגע. אפשר לבקש שוב.', log: ['grpFileCf', 'error'] }; // לפני meter – השיחה ממשיכה כרגיל
+    }
+  }
+  const pst = gfFixed ? {} : await db.runTransaction(async (tx) => {
     const p = await tx.get(pRef);
     if (!p.exists) return {};
     const pq = typeof p.get('pq') === 'string' && Number(p.get('pqUntil')) > now ? p.get('pq') : '';
@@ -853,7 +869,7 @@ async function secChat(request) {
   // 8.12.2026: מנהל־על – "לרשום בתור הבקשות שלך" במקום "אשלח לנתי" / "פנה למנהל המערכת" (אותו מנגנון: noFeature → toNati → appItem)
   const saQ = who.superadmin === true && !stf;
   const NX = saQ ? SS.NOEX_SA : TB(SS.NOEX), NXS = saQ ? SS.NOEX_SENT_SA : TB(SS.NOEX_SENT_APP);
-  let fixed = null;
+  let fixed = gfFixed;
   if (pst.pold && pst.pc) {
     const c = SS.confirmOf(text);
     if (c === 'yes') {
@@ -865,7 +881,7 @@ async function secChat(request) {
     await pRef.set({ pc: '', pcUntil: now + SS.PEND_MS }, { merge: true });
     fixed = { text: SS.askOf(pst.pold), log: ['noexAsk'] };
   }
-  let noexSaid = false, natiDone = '';
+  let noexSaid = false, natiDone = '', gfAsk = null; // gfAsk – הצעת קובץ מהתור הזה (sendWebFile), נשמרת יחד עם התשובה
   const payOn = cfg.pay[who.uid] === true && !brLimited;
   // נתוני הכספים: קודם מהמכשיר (87 – רק לשיחה הזו, לא נשמרים), אחרת מהמראה (אם המתג פעיל)
   let fin = null, finFrom = '', mirrorAt = 0, pay = null, notes = null;
@@ -920,7 +936,7 @@ async function secChat(request) {
     }
   }
   if (fixed) {
-    await meter(db, who.uid, tier, false, cfg.rate); // נוסח קבוע – בלי מודל ובלי עלות
+    if (!gfFixed) await meter(db, who.uid, tier, false, cfg.rate); // נוסח קבוע – בלי מודל ובלי עלות (הצעת קובץ – כבר נבדק ב-gate)
     reply = fixed.text; mode = 'ok';
     logs.push(fixed.log);
   } else if (pol.sensitive) {
@@ -957,6 +973,7 @@ async function secChat(request) {
     // 8.12.2026 (גיטי מורידה קובץ ושולחת לקבוצה – lib/sec-agent-grpfile.js): תוספת הקבוצות (גם לעובד – לפני הדריסה של grpOn למטה; getGroupMessages נשאר סגור לעובד),
     // התחילית של העסק (נתיב הקובץ ב-Storage) והשם שבהודעה (byN – תחילית המייל, כמו isMyName בחוקים)
     ctx.grpFeat = GRP.grpOn(who); ctx.who.prefix = typeof who.prefix === 'string' ? who.prefix : null; ctx.who.byN = String((request.auth && request.auth.token && request.auth.token.email) || '').split('@')[0].slice(0, 100);
+    ctx.gfDefer = true; // 10.12.2026 (סבב בדיקה 1, ליקוי 1): הצעת קובץ לא נכתבת מהכלי – רק עם התשובה (למטה, באותו batch)
     Object.assign(ctx, { attNew, attFiles, attSeen: new Set(), brLimited }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
     if (stf) Object.assign(ctx, { staff: stf, brLimited: false, fin: null, pay: null, notes: null, grpOn: false }); // 3.12.2026 (שלב 8): עובד – הכלים נבדקים מול STAFF (ctx.staff); בלי נתוני כספים ושכר בהקשר
     ctx.aq = input.aq === 1; // 3.12.2026 (שלב 7ב, תיקון סבב 1, ליקוי 4): רק אפליקציה שמכירה את התור שולחת aq:1; בלי זה – "לבד" כמו בשלב 7
@@ -1141,11 +1158,13 @@ async function secChat(request) {
     else reply = final;
     // 29.11.2026 (סבב שינוי 2): הנוסחים הקבועים – גוברים על הטקסט של המודל
     if (natiDone) { reply = NXS; mode = 'ok'; } else if (noexSaid && mode === 'ok') reply = NX;
+    // 10.12.2026 (סבב בדיקה 1, ליקוי 1): sendWebFile הציע יעד – השרת קובע את התשובה: שאלת האישור כלשונה, בלי טקסט של המודל (שקרא תוכן מאתר) ובלי verify
+    else if (!refused && ctx._web && ctx._web.asked && ctx._web.prop) { reply = ctx._web.asked; mode = 'ok'; gfAsk = ctx._web.prop; logs.push(['grpFileAsk', '', '', String(gfAsk.c.length)]); }
   }
 
   // אחרי המודל: כללי ניסוח מחייבים, בדיקת מספרים ומקורות (80, 5.4), רעננות (44)
   let srcs = [], nums = [], unverified = [];
-  if (mode === 'ok') {
+  if (mode === 'ok' && !gfAsk && !gfFixed) { // הצעת קובץ / אישור – נוסח קבוע של השרת, כמו שהוא
     const pp = ST.applyPolicy(reply, pol, results);
     // שלב 13ב: מספרים מסיכום הסריקה מקבלים מקור (אחרון – תוצאות הכלים קודמות)
     const pool = s3 ? results.concat([{ name: 'store3d', data: { text: s3.text }, src: { k: 'store3d', l: 'סיכום סבבי סריקת החנות · נתוני הענן', at: s3.at, atText: ST.fmtAt(s3.at), s: '' } }]) : results;
@@ -1168,6 +1187,7 @@ async function secChat(request) {
 
   // שמירת השיחה (רק השרת כותב) + יומן לכל כלי (10.7; שאלה על עובד – עם tgt, 6.3 כלל 7)
   const b = db.batch();
+  if (gfAsk) b.set(db.doc('sec_stq/f' + who.uid), gfAsk); // 10.12.2026: ההצעה נשמרת רק עם התשובה שהציגה אותה – תור שנכשל לא משאיר הצעה
   const col = db.collection(`sec_chat/${who.uid}/m`);
   const ua = col.doc(), aa = col.doc();
   const am = { t: now + 1, role: 'a', text: reply, mode, deep, src: srcs.map((x) => ({ k: x.k, l: x.l, at: x.at, s: x.s })) };

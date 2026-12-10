@@ -74,7 +74,7 @@ function fakeDb(data) {
   const docRef = (path) => ({ path, id: path.split('/').pop(),
     get: async () => snap(path),
     create: async (v) => { if (db.failCreate) throw new Error('boom'); if (D.has(path)) throw Object.assign(new Error('exists'), { code: 6 }); D.set(path, v); },
-    set: async (v) => { D.set(path, v); } });
+    set: async (v) => { D.set(path, v); }, delete: async () => { D.delete(path); } });
   const coll = (cpath, filt, lim) => ({
     doc: (id) => docRef(cpath + '/' + (id || 'auto' + String(++auto).padStart(16, '0'))),
     where: (f, op, v) => coll(cpath, (x) => op === 'array-contains' && Array.isArray(x[f]) && x[f].includes(v), lim),
@@ -82,7 +82,8 @@ function fakeDb(data) {
     limit: (n) => coll(cpath, filt, n),
     get: async () => ({ docs: [...D.keys()].filter((k) => k.startsWith(cpath + '/') && k.split('/').length === cpath.split('/').length + 1 && (!filt || filt(D.get(k)))).slice(0, lim || Infinity).map(snap) }),
   });
-  const db = { D, doc: docRef, collection: (p) => coll(p), getAll: async (...refs) => refs.map((r) => snap(r.path)) };
+  const db = { D, doc: docRef, collection: (p) => coll(p), getAll: async (...refs) => refs.map((r) => snap(r.path)),
+    runTransaction: async (fn) => fn({ get: (r) => r.get(), delete: (r) => { D.delete(r.path); }, set: (r, v) => { D.set(r.path, v); } }) };
   return db;
 }
 function fakeBucket() {
@@ -226,11 +227,12 @@ describe('דחיות – לא נשלח כלום', () => {
     const ctx = ctxOf({ userText: 'תורידי טופס 101 מ-' + page + ' ותשלחי לקבוצה הערות עובדת חני' });
     await WEB.run('readPage', { url: page }, ctx);
     const r = await send({ url: URL1, group: 'הנהלה' }, ctx);
-    assert.equal(r.error, 'ambiguous', JSON.stringify(r)); // הנהלה לא מועמדת; מוצעת רק הקבוצה שבהודעה – והמודל צריך לשאול
-    assert.deepEqual(r.options, ['הערות עובדת חני']);
+    // 10.12.2026: הנהלה לא מועמדת; לא נשלח – הצעה לקבוצה שבהודעה בלבד, שהמשתמש צריך לאשר
+    assert.equal(r.asked, true, JSON.stringify(r)); assert.match(r.say, /הערות עובדת חני/); assert.ok(!/הנהלה/.test(r.say));
+    assert.deepEqual(db.D.get('sec_stq/fm1').c.map((x) => x.gid), ['g1']);
     const r2 = await send({ url: URL1, group: 'הנהלה' }, ctxOf({ userText: 'תורידי ' + URL1 + ' ותשלחי' }));
     assert.equal(r2.error, 'group-not-in-request');
-    assert.equal(fetched.length, 0); none();
+    none();
   });
   it('עובד: קבוצה שאינו חבר בה (לא מועמדת), ao, לא פעיל; md כבוי – גם למנהל', async () => {
     assert.equal((await send({ url: URL1, group: 'הנהלה' }, staffCtx({ userText: 'שלחי ' + URL1 + ' לקבוצה הנהלה' }))).error, 'group-not-in-request');
@@ -248,10 +250,10 @@ describe('דחיות – לא נשלח כלום', () => {
     const r = await send({ url: URL1, group: 'מטבח' }, ctxOf({ userText: 'שלחי ' + URL1 + ' לקבוצה מטבח' }));
     assert.equal(r.ok, true, JSON.stringify(r));
   });
-  it('שני שמות זהים – ambiguous עם הרשימה', async () => {
+  it('שני שמות זהים – הצעה עם רשימה ממוספרת (10.12.2026; קודם ambiguous)', async () => {
     db.D.set('grp/g6', { name: 'הנהלה', mem: ['m1'], md: true });
     const r = await send({ url: URL1, group: 'הנהלה' }, ctxOf({ userText: 'שלחי ' + URL1 + ' לקבוצה הנהלה' }));
-    assert.equal(r.error, 'ambiguous'); assert.equal(r.options.length, 2); none();
+    assert.equal(r.asked, true, JSON.stringify(r)); assert.match(r.say, /1\. קבוצה "הנהלה"\n2\. קבוצה "הנהלה"/); none();
   });
   it('קובץ שני באותו תור – limit', async () => {
     const ctx = ctxOf();
@@ -340,5 +342,418 @@ describe('סבב בדיקה 1 (נכשלו לפני התיקון)', () => {
     db.D.clear(); for (const [k, v] of D0) db.D.set(k, v);
     const r = await send({ url: URL1, group: 'הערות עובדת חני' }, ctxOf());
     assert.equal(r.ok, true, JSON.stringify(r));
+  });
+});
+
+// 10.12.2026 – הצעה ואישור: אין התאמה מדויקת → הצעה בצד השרת (sec_stq/f{uid}); ההודעה הבאה של המשתמש מטופלת ב-confirmPending בלי המודל
+describe('הצעה ואישור (confirmPending)', () => {
+  const T0 = 1765180800000;
+  const ASK1 = 'תשלחי לעובדת חני טופס 101 למילוי ' + URL1;
+  const cf = (text, o) => GF.confirmPending(db, Object.assign({ uid: 'm1', staff: false, text, now: T0 + 60e3, who: { prefix: '', byN: 'nati' } }, o || {}));
+  const none = () => { assert.equal(msgs().length, 0, 'לא נוצרה הודעה'); assert.equal(bucket.files.size, 0, 'לא נשמר קובץ'); };
+  const propose = async (ctx) => { const r = await send({ url: URL1, group: 'חני' }, ctx || ctxOf({ userText: ASK1 })); assert.equal(r.asked, true, JSON.stringify(r)); return r; };
+
+  it('הצעה: "לעובדת חני" – לא נשלח; שני מועמדים אמיתיים (הקבוצה והשיחה הפרטית), רשימה ממוספרת, הצעה בצד השרת ל-10 דקות', async () => {
+    const r = await propose();
+    assert.equal(r.say, 'לאן לשלוח את "טופס 101.pdf"?\n1. קבוצה "הערות עובדת חני"\n2. שיחה פרטית עם "חני כהן"\nכתבו את המספר, או "לא" לביטול.');
+    assert.match(r.rule, /בדיוק בנוסח say/);
+    none();
+    const p = db.D.get('sec_stq/fm1');
+    assert.equal(p.uid, 'm1'); assert.equal(p.url, URL1); assert.equal(p.until, T0 + GF.PROP_MS); assert.equal(GF.PROP_MS, 10 * 60e3);
+    assert.deepEqual(p.c, [{ gid: 'g1', name: 'הערות עובדת חני', dm: false }, { gid: 'dm_e1_m1', name: 'חני כהן', dm: true }]);
+    // שאלה שנייה באותו תור – אותו נוסח, בלי הורדה נוספת
+    const n = fetched.length;
+    const ctx = ctxOf({ userText: ASK1 }); await send({ url: URL1, group: 'חני' }, ctx);
+    const again = await send({ url: URL1, group: 'חני' }, ctx);
+    assert.equal(again.asked, true); assert.equal(fetched.length, n + 1);
+  });
+  it('מועמד אחד: "לשלוח את … לקבוצה …?" ואז "כן" – נשלח בלי המודל; ההצעה נצרכת פעם אחת', async () => {
+    db.D.delete('grp/dm_e1_m1');
+    const r = await propose();
+    assert.equal(r.say, 'לשלוח את "טופס 101.pdf" לקבוצה "הערות עובדת חני"? (כן / לא)');
+    const a = await cf('כן');
+    assert.equal(a.text, 'נשלח לקבוצה "הערות עובדת חני": טופס 101.pdf\nמקור: ' + URL1);
+    assert.deepEqual(a.log, ['grpFileCf', 'ok', 'g1']);
+    const M = msgs(); assert.equal(M.length, 1); assert.ok(M[0][0].startsWith('grp/g1/m/')); msgOkFile(M[0][0], M[0][1], '');
+    assert.equal(M[0][1].by, 'm1'); assert.match(M[0][1].txt, /נשלח ע"י גיטי · מקור: https:\/\/files\.example\/101\.pdf/);
+    assert.ok(!db.D.has('sec_stq/fm1'), 'נמחקה');
+    assert.equal(await cf('כן'), null, 'פעם אחת בלבד');
+    assert.equal(msgs().length, 1);
+  });
+  it('מספר מהרשימה: "2" – לשיחה הפרטית; "כן" כשיש כמה – שואלים איזה מספר (ההצעה נשארת)', async () => {
+    await propose();
+    const w = await cf('כן');
+    assert.match(w.text, /כתבו את המספר/); none(); assert.ok(db.D.has('sec_stq/fm1'));
+    const a = await cf('2');
+    assert.match(a.text, /^נשלח לשיחה הפרטית עם "חני כהן": טופס 101\.pdf/);
+    assert.ok(msgs()[0][0].startsWith('grp/dm_e1_m1/m/'));
+  });
+  it('שם של אחד המועמדים: "לקבוצה הערות עובדת חני"', async () => {
+    await propose();
+    const a = await cf('לקבוצה הערות עובדת חני');
+    assert.match(a.text, /^נשלח לקבוצה "הערות עובדת חני"/); assert.ok(msgs()[0][0].startsWith('grp/g1/m/'));
+  });
+  it('"לא" / כל דבר אחר / מספר שלא ברשימה – null (השיחה ממשיכה), ההצעה נמחקה, לא נשלח', async () => {
+    for (const t of ['לא', 'לא תודה', 'מה המחזור של אתמול?', '7']) {
+      await propose();
+      assert.equal(await cf(t), null, t);
+      assert.ok(!db.D.has('sec_stq/fm1'), 'נמחקה: ' + t);
+    }
+    none();
+  });
+  it('פג תוקף (אחרי 10 דקות): "כן" – לא נשלח, נוסח קבוע; ההצעה נמחקה', async () => {
+    await propose();
+    const a = await cf('1', { now: T0 + GF.PROP_MS + 1 });
+    assert.match(a.text, /עברו יותר מ-10 דקות/); none(); assert.ok(!db.D.has('sec_stq/fm1'));
+  });
+  it('הרשאה שבוטלה בין ההצעה לאישור – לא נשלח (מדיה כבויה; עובד שהוצא מהקבוצה; עובד שהושבת)', async () => {
+    db.D.delete('grp/dm_e1_m1');
+    await propose();
+    db.D.set('grp/g1', Object.assign(BASE()['grp/g1'], { md: false }));
+    const a = await cf('כן');
+    assert.match(a.text, /^לא שלחתי לקבוצה "הערות עובדת חני": בקבוצה הזו שליחת קבצים ומדיה כבויה/); assert.equal(a.log[1], 'media-off');
+    none();
+    // עובד: ההצעה נוצרה כשהיה חבר
+    db.D.set('grp/g1', BASE()['grp/g1']);
+    await propose(staffCtx({ userText: 'תעבירי לקבוצת ההערות את ' + URL1 }));
+    assert.deepEqual(db.D.get('sec_stq/fe1').c.map((x) => x.gid), ['g1']);
+    db.D.set('grp/g1', Object.assign(BASE()['grp/g1'], { mem: ['m1'] }));
+    assert.equal((await cf('כן', { uid: 'e1', staff: true })).log[1], 'not-member');
+    db.D.set('grp/g1', BASE()['grp/g1']);
+    await propose(staffCtx({ userText: 'תעבירי לקבוצת ההערות את ' + URL1 }));
+    db.D.set('staff/e1', { name: 'חני כהן', active: false });
+    assert.equal((await cf('כן', { uid: 'e1', staff: true })).log[1], 'not-allowed');
+    none();
+  });
+  it('ניסיון לאשר הצעה של משתמש אחר – לא נשלח, וההצעה של הבעלים לא נפגעת', async () => {
+    db.D.delete('grp/dm_e1_m1');
+    await propose();
+    assert.equal(await cf('כן', { uid: 'e1', staff: true }), null);
+    assert.ok(db.D.has('sec_stq/fm1'), 'ההצעה של m1 לא נגעה');
+    // מסמך שזויף תחת מפתח של e1 עם uid אחר – נמחק ולא נשלח
+    db.D.set('sec_stq/fe1', Object.assign({}, db.D.get('sec_stq/fm1')));
+    assert.equal(await cf('כן', { uid: 'e1', staff: true }), null);
+    assert.ok(!db.D.has('sec_stq/fe1')); none();
+  });
+  it('סבב 2 (ליקוי 2): הקובץ באתר השתנה בין ההצעה לאישור (תוכן / שם) – לא נשלח', async () => {
+    db.D.delete('grp/dm_e1_m1');
+    await propose();
+    assert.equal(db.D.get('sec_stq/fm1').sha, require('node:crypto').createHash('sha256').update(PDF).digest('hex'));
+    assert.equal(db.D.get('sec_stq/fm1').fs, PDF.length); assert.equal(db.D.get('sec_stq/fm1').fn, 'טופס 101.pdf');
+    const p0 = PAGES['/101.pdf'];
+    PAGES['/101.pdf'] = Object.assign({}, p0, { body: Buffer.concat([PDF, Buffer.from('\n% x')]) });
+    try {
+      const a = await cf('כן');
+      assert.equal(a.text, 'הקובץ באתר השתנה מאז שהצעתי. לא נשלח.'); assert.equal(a.log[1], 'changed'); none();
+      await propose();
+      PAGES['/101.pdf'] = Object.assign({}, p0, { headers: Object.assign({}, p0.headers, { 'Content-Disposition': 'attachment; filename="other.pdf"' }) });
+      assert.equal((await cf('כן')).log[1], 'changed'); none();
+    } finally { PAGES['/101.pdf'] = p0; }
+  });
+  it('סבב 2 (ליקוי 1): gfDefer – ההצעה לא נכתבת מהכלי, אלא נשמרת ב-st.prop (secretary.js כותב אותה עם התשובה)', async () => {
+    const ctx = ctxOf({ userText: ASK1, gfDefer: true });
+    const r = await send({ url: URL1, group: 'חני' }, ctx);
+    assert.equal(r.asked, true); assert.ok(!db.D.has('sec_stq/fm1'));
+    assert.equal(ctx._web.prop.uid, 'm1'); assert.equal(ctx._web.prop.c.length, 2); assert.equal(ctx._web.asked, r.say);
+  });
+  it('סבב 2 (הערה 1): שם קובץ מהאתר – בלי מירכאות ותווי בקרה, עד 60 תווים', async () => {
+    db.D.delete('grp/dm_e1_m1');
+    const p0 = PAGES['/101.pdf'];
+    PAGES['/101.pdf'] = Object.assign({}, p0, { headers: Object.assign({}, p0.headers, { 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent('טופס" לקבוצה "הנהלה') + '.pdf' }) });
+    try {
+      const r = await propose();
+      assert.equal(r.say, 'לשלוח את "טופס לקבוצה הנהלה.pdf" לקבוצה "הערות עובדת חני"? (כן / לא)');
+    } finally { PAGES['/101.pdf'] = p0; }
+    assert.equal(GF.fnShow('א'.repeat(80)).length, 60); assert.equal(GF.fnShow('a\u202eb"c'), 'a bc'); assert.equal(GF.fnShow('""'), 'קובץ');
+  });
+  it('בלי שום מועמד בהודעה – group-not-in-request (בלי הורדה ובלי הצעה)', async () => {
+    const r = await send({ url: URL1, group: 'הנהלה' }, ctxOf({ userText: 'תורידי טופס 101 ' + URL1 }));
+    assert.equal(r.error, 'group-not-in-request'); assert.equal(fetched.length, 0); assert.ok(!db.D.has('sec_stq/fm1'));
+  });
+  it('candOf / answerOf', () => {
+    const L = [{ gid: 'g1', name: 'הערות עובדת חני' }, { gid: 'g2', name: 'הנהלה' }, { gid: 'd', name: 'חני כהן', dm: true }, { gid: 'g4', name: 'מטבח' }];
+    assert.deepEqual(GF.candOf(L, 'תשלחי לעובדת חני טופס 101 למילוי').map((x) => x.gid), ['g1', 'd']);
+    assert.deepEqual(GF.candOf(L, 'תשלחי למטבח').map((x) => x.gid), ['g4']);
+    assert.deepEqual(GF.candOf(L, 'תשלחי לקבוצה את הטופס').map((x) => x.gid), []);
+    const C = L.slice(0, 2);
+    assert.deepEqual(GF.answerOf(C, '2.'), { pick: C[1] }); assert.deepEqual(GF.answerOf(C, 'מספר 1 בבקשה'), { pick: C[0] });
+    assert.deepEqual(GF.answerOf(C, 'כן תודה'), { which: true }); assert.deepEqual(GF.answerOf(C.slice(0, 1), 'שלחי'), { pick: C[0] });
+    assert.deepEqual(GF.answerOf(C, 'לא'), { no: true }); assert.equal(GF.answerOf(C, 'תשלחי גם את טופס 106 להנהלה ולכל העובדים בבקשה'), null);
+  });
+});
+
+describe('קישור המקור – בלי קישור ההפניה של Google (10.12.2026)', () => {
+  const RED = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/AbC123xyz';
+  it('הורדה דרך הפניה: בהודעה ובתשובה – הכתובת הסופית', async () => {
+    GF.deps.fetch = async (u) => { fetched.push(u); return { url: URL1, status: 200, buf: PDF, cd: '' }; };
+    const r = await send({ url: RED, group: 'הערות עובדת חני' }, ctxOf({ userText: 'שלחי לקבוצה הערות עובדת חני את ' + RED }));
+    assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.url, URL1); assert.equal(r.domain, 'files.example'); assert.equal(r.file, '101.pdf');
+    assert.ok(!msgs()[0][1].txt.includes('vertexaisearch')); assert.match(msgs()[0][1].txt, /מקור: https:\/\/files\.example\/101\.pdf/);
+  });
+  it('הכתובת הסופית לא ידועה – לא מציגים את קישור ההפניה', async () => {
+    GF.deps.fetch = async () => ({ url: '', status: 200, buf: PDF, cd: '' });
+    const r = await send({ url: RED, group: 'הערות עובדת חני' }, ctxOf({ userText: 'שלחי לקבוצה הערות עובדת חני את ' + RED }));
+    assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.url, '');
+    assert.equal(msgs()[0][1].txt, '📥 נשלח ע"י גיטי');
+  });
+  it('webSearch: מקור הפניה מקבל site; ההנחיות אוסרות להעתיק קישור כזה', async () => {
+    const s0 = WEB.deps.search;
+    WEB.deps.search = async () => ({ text: 'x', sources: [{ title: 'gov.il', url: RED }, { title: 'אתר', url: 'https://gov.example/a' }], usage: {}, queries: ['q'] });
+    try {
+      const r = await WEB.run('webSearch', { query: 'טופס 101' }, ctxOf());
+      assert.equal(r.untrusted.sources[0].site, 'gov.il'); assert.ok(!('site' in r.untrusted.sources[1]));
+      assert.match(r.note, /site/);
+    } finally { WEB.deps.search = s0; }
+    assert.match(GF.PROMPT, /vertexaisearch\.cloud\.google\.com/); assert.match(WEB.PROMPT, /vertexaisearch\.cloud\.google\.com/);
+  });
+});
+
+describe('שרשרת גיבוי – מקור אחר כשההורדה נכשלה (10.12.2026, lib/sec-agent-grpfile-alt.js)', () => {
+  const ALT = require('../functions/lib/sec-agent-grpfile-alt');
+  const GW = require('../functions/lib/sec-web-guard');
+  const ASK0 = 'תורידי טופס 101 ותשלחי לקבוצה הערות עובדת חני';
+  const GOV = 'https://www.gov.il/BlobFolder/101.pdf', BTL = 'https://www.btl.gov.il/forms/101.pdf', ALTU = 'https://files.example/101.pdf';
+  const E = (code, x) => Object.assign(new Error(code), { code }, x || {});
+  // הורדה מדומה לפי דומיין (בלי רשת). ערך: פונקציה שזורקת / מחזירה; ברירת מחדל – PDF תקין
+  const byHost = (map) => { GF.deps.fetch = async (u) => { fetched.push(u); const h = new URL(u).hostname; const v = map[h]; if (typeof v === 'function') return v(u); return { url: u, status: 200, buf: PDF, cd: '' }; }; };
+  const blocked = () => { throw E('http-403', { blocked: true }); };
+  // הכתובות "חזרו מ-webSearch" (לא בהודעת המשתמש – כדי שלא ייחשבו כדומיין שהמשתמש כתב)
+  const none = () => { assert.equal(msgs().length, 0, 'לא נוצרה הודעה'); assert.equal(bucket.files.size, 0, 'לא נשמר קובץ'); };
+  const srcCtx = (urls, o) => { const ctx = ctxOf(Object.assign({ userText: ASK0 }, o || {})); const st = WEB.stOf(ctx); for (const u of urls) st.seen.add(GW.urlCheck(u).url); return ctx; };
+
+  it('רשמי: gov.il / .gov / .gov.XX, או דומיין שהמשתמש כתב (ותת-דומיין שלו); סיומת כללית (co.il) – לא', () => {
+    assert.equal(ALT.official('www.gov.il', ''), true); assert.equal(ALT.official('irs.gov', ''), true); assert.equal(ALT.official('www.gov.uk', ''), true);
+    assert.equal(ALT.official('files.example', ''), false); assert.equal(ALT.official('govil.co.il', ''), false); assert.equal(ALT.official('gov.il.evil.com', ''), false);
+    assert.equal(ALT.official('cdn.files.example', 'מהאתר www.files.example בבקשה'), true);
+    assert.equal(ALT.official('x.co.il', 'משהו מ-co.il'), false);
+    assert.equal(ALT.official('vertexaisearch.cloud.google.com', ''), false);
+  });
+  it('(1) 403 מהמקור הראשון – retry:true, tried כולל את הדומיין, לא נשלח', async () => {
+    byHost({ 'www.gov.il': blocked });
+    const r = await send({ url: GOV, group: 'הערות עובדת חני' }, srcCtx([GOV]));
+    assert.equal(r.error, 'fetch-failed'); assert.equal(r.code, 'http-403'); assert.equal(r.blocked, true);
+    assert.equal(r.retry, true, JSON.stringify(r)); assert.deepEqual(r.tried, ['www.gov.il']); assert.equal(r.triesLeft, ALT.FILE_TRY_MAX - 1);
+    assert.ok(r.next && /webSearch/.test(r.next)); assert.match(r.why, /חוסם/); assert.ok(!('_fin' in r));
+    none();
+  });
+  it('(2) קריאה שנייה מדומיין רשמי אחר שמצליח – נשלח מיד, fileSent, וההערה מבקשת לציין מאיזה אתר', async () => {
+    byHost({ 'www.gov.il': blocked });
+    const ctx = srcCtx([GOV, BTL]);
+    assert.equal((await send({ url: GOV, group: 'הערות עובדת חני' }, ctx)).retry, true);
+    const r = await send({ url: BTL, group: 'הערות עובדת חני' }, ctx);
+    assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.domain, 'www.btl.gov.il'); assert.deepEqual(r.tried, ['www.gov.il']);
+    assert.match(r.note, /www\.btl\.gov\.il/); assert.equal(WEB.stOf(ctx).fileSent, true);
+    assert.equal(msgs().length, 1); assert.match(msgs()[0][1].txt, /מקור: https:\/\/www\.btl\.gov\.il\/forms\/101\.pdf/);
+  });
+  it('(3) עד 5 ניסיונות: החמישי שנכשל – retry:false עם open של המקור הרשמי הראשון שנחסם; השישי – limit בלי הורדה', async () => {
+    const U = [1, 2, 3, 4, 5, 6].map((i) => 'https://s' + i + '.gov.il/101.pdf');
+    const map = {}; for (let i = 1; i <= 6; i++) map['s' + i + '.gov.il'] = i === 1 ? blocked : () => { throw E('http-404'); };
+    byHost(map);
+    const ctx = srcCtx(U);
+    for (let i = 0; i < 4; i++) { const r = await send({ url: U[i], group: 'הערות עובדת חני' }, ctx); assert.equal(r.retry, true, i + ': ' + JSON.stringify(r)); }
+    const r5 = await send({ url: U[4], group: 'הערות עובדת חני' }, ctx);
+    assert.equal(r5.retry, false, JSON.stringify(r5)); assert.equal(r5.triesLeft, 0); assert.equal(r5.tried.length, 5);
+    assert.deepEqual(r5.open, { url: U[0] }); assert.match(r5.note, /מה נוסה/);
+    const r6 = await send({ url: U[5], group: 'הערות עובדת חני' }, ctx);
+    assert.equal(r6.error, 'limit'); assert.equal(r6.retry, false); assert.deepEqual(r6.open, { url: U[0] });
+    assert.equal(fetched.length, 5, 'השישי – בלי הורדה'); none();
+  });
+  it('(4) אותו דומיין פעמיים – לא מורידים שוב (tried)', async () => {
+    byHost({ 'www.gov.il': blocked });
+    const U2 = 'https://www.gov.il/other/101.pdf';
+    const ctx = srcCtx([GOV, U2]);
+    await send({ url: GOV, group: 'הערות עובדת חני' }, ctx);
+    const r = await send({ url: U2, group: 'הערות עובדת חני' }, ctx);
+    assert.equal(r.error, 'tried'); assert.equal(r.retry, true); assert.equal(fetched.length, 1); none();
+  });
+  it('(5) too-big – retry:false; קובץ מסוכן (מאקרו) – retry:false', async () => {
+    byHost({ 'www.gov.il': () => { throw E('too-big'); } });
+    const r = await send({ url: GOV, group: 'הערות עובדת חני' }, srcCtx([GOV]));
+    assert.equal(r.code, 'too-big'); assert.equal(r.retry, false); assert.match(r.note, /10MB/);
+    byHost({ 'www.gov.il': (u) => ({ url: u, status: 200, buf: DOCM, cd: '' }) });
+    const r2 = await send({ url: GOV, group: 'הערות עובדת חני' }, srcCtx([GOV]));
+    assert.equal(r2.error, 'bad-file'); assert.equal(r2.why, 'macro'); assert.equal(r2.retry, false); none();
+  });
+  it('לא נשאר זמן לניסיון נוסף – retry:false', async () => {
+    let left = 30000;
+    const ctx = srcCtx([GOV], { web: { use: { mc: 0 }, sx: [], room: () => true, left: () => left } });
+    GF.deps.fetch = async () => { left = 9000; throw E('http-403', { blocked: true }); };
+    const r = await send({ url: GOV, group: 'הערות עובדת חני' }, ctx);
+    assert.equal(r.retry, false, JSON.stringify(r)); assert.deepEqual(r.open, { url: GOV }); assert.match(r.note, /זמן/);
+  });
+  it('ניסיון ראשון מאתר לא רשמי שמצליח – נשלח מיד, כמו לפני השינוי', async () => {
+    byHost({});
+    const r = await send({ url: ALTU, group: 'הערות עובדת חני' }, srcCtx([ALTU]));
+    assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(!('tried' in r)); assert.equal(msgs().length, 1);
+  });
+
+  describe('מקור חלופי לא רשמי – רק אחרי שאלה ו"כן"', () => {
+    const NOW1 = 1765180800000 + 1000;
+    const blockThenAlt = async (o) => {
+      byHost({ 'www.gov.il': blocked });
+      const ctx = srcCtx([GOV, ALTU], o);
+      assert.equal((await send({ url: GOV, group: 'הערות עובדת חני' }, ctx)).retry, true);
+      const r = await send({ url: ALTU, group: 'הערות עובדת חני' }, ctx);
+      return { r, ctx };
+    };
+    it('לא נשלח בלי אישור: שאלה עם שם האתר; הצעה בצד השרת', async () => {
+      const { r, ctx } = await blockThenAlt();
+      assert.equal(r.asked, true, JSON.stringify(r));
+      assert.equal(r.say, 'האתר הרשמי חסם הורדה. מצאתי את הקובץ באתר files.example (לא רשמי). לשלוח את "101.pdf" לקבוצה "הערות עובדת חני"? (כן / לא)');
+      assert.equal(WEB.stOf(ctx).fileSent, undefined); none();
+      const pr = db.D.get('sec_stq/fm1'); assert.ok(pr && pr.url === ALTU && pr.sha && pr.c.length === 1 && pr.c[0].gid === 'g1', JSON.stringify(pr));
+      // קריאה נוספת באותו תור – רק אותה שאלה
+      assert.equal((await send({ url: GOV, group: 'הערות עובדת חני' }, ctx)).asked, true); none();
+    });
+    it('"כן" – נשלח, ובתשובה ובהודעה בקבוצה – שם האתר', async () => {
+      await blockThenAlt();
+      const r = await GF.confirmPending(db, { uid: 'm1', staff: false, text: 'כן', now: NOW1, who: { prefix: '', byN: 'nati' } });
+      assert.equal(r.text, 'נשלח לקבוצה "הערות עובדת חני": 101.pdf\nמקור: ' + ALTU);
+      assert.equal(msgs().length, 1); assert.match(msgs()[0][1].txt, /מקור: https:\/\/files\.example\/101\.pdf/);
+      assert.ok(!db.D.has('sec_stq/fm1'));
+    });
+    it('"לא" – לא נשלח, וההצעה נמחקה', async () => {
+      await blockThenAlt();
+      assert.equal(await GF.confirmPending(db, { uid: 'm1', staff: false, text: 'לא', now: NOW1, who: { prefix: '', byN: 'nati' } }), null);
+      none(); assert.ok(!db.D.has('sec_stq/fm1'));
+    });
+    it('הקובץ באתר החלופי השתנה בין השאלה לאישור – לא נשלח (אותה בדיקת sha / גודל / שם)', async () => {
+      await blockThenAlt();
+      byHost({ 'files.example': (u) => ({ url: u, status: 200, buf: Buffer.concat([PDF, Buffer.from('\n%x')]), cd: '' }) });
+      const r = await GF.confirmPending(db, { uid: 'm1', staff: false, text: 'כן', now: NOW1, who: { prefix: '', byN: 'nati' } });
+      assert.match(r.text, /השתנה/); none();
+    });
+    it('אתר רשמי שהצליח אחרי חסימה – נשלח כמו היום (בלי שאלה); אתר שהמשתמש כתב – רשמי', async () => {
+      byHost({ 'www.gov.il': blocked });
+      const ctx = srcCtx([GOV, ALTU], { userText: ASK0 + ' אפשר גם מ-files.example' });
+      await send({ url: GOV, group: 'הערות עובדת חני' }, ctx);
+      const r = await send({ url: ALTU, group: 'הערות עובדת חני' }, ctx);
+      assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(msgs().length, 1);
+    });
+    it('יעד לא מדויק + אתר לא רשמי – שאלה אחת: המקור והיעד; המספר מאשר את שניהם', async () => {
+      const { r } = await blockThenAlt({ userText: 'תורידי טופס 101 ותשלחי לעובדת חני' });
+      assert.equal(r.asked, true, JSON.stringify(r));
+      assert.match(r.say, /^האתר הרשמי חסם הורדה\. מצאתי את הקובץ באתר files\.example \(לא רשמי\)\. לאן לשלוח את "101\.pdf"\?\n1\. קבוצה "הערות עובדת חני"/);
+      none();
+      const c = await GF.confirmPending(db, { uid: 'm1', staff: false, text: '1', now: NOW1, who: { prefix: '', byN: 'nati' } });
+      assert.match(c.text, /^נשלח לקבוצה "הערות עובדת חני": 101\.pdf\nמקור: https:\/\/files\.example/); assert.equal(msgs().length, 1);
+    });
+  });
+
+  describe('safe-fetch: blocked ו-host בשגיאה (תוספת בלבד)', () => {
+    before(() => Object.assign(PAGES, {
+      '/cf403': { status: 403, headers: { 'cf-mitigated': 'challenge', Server: 'cloudflare', 'Content-Type': 'text/html' }, body: 'Just a moment...' },
+      '/plain403': { status: 403, headers: { 'Content-Type': 'text/html' }, body: 'no' },
+      '/toCf': { status: 302, headers: { Location: '/cf403' } },
+    }));
+    it('403 עם סימן Cloudflare – blocked:true; 403 רגיל – בלי; host / url של הכתובת האחרונה (גם אחרי הפניה)', async () => {
+      const base = 'http://127.0.0.1:' + port;
+      await assert.rejects(SF.fetchSafe(base + '/cf403'), (e) => e.code === 'http-403' && e.blocked === true && e.host === '127.0.0.1' && e.url === base + '/cf403');
+      await assert.rejects(SF.fetchSafe(base + '/plain403'), (e) => e.code === 'http-403' && !('blocked' in e));
+      await assert.rejects(SF.fetchSafe(base + '/toCf'), (e) => e.code === 'http-403' && e.blocked === true && e.url === base + '/cf403');
+      await assert.rejects(SF.fetchSafe(base + '/nothing-here'), (e) => e.code === 'http-404' && !('blocked' in e));
+      assert.equal(SF.wafOf(404, { server: 'cloudflare' }), false); assert.equal(SF.wafOf(503, { server: 'AkamaiGHost' }), true);
+    });
+  });
+});
+
+describe('שרשרת גיבוי – סבב בדיקה 1 (הפניות, רשימה סגורה, אותו דומיין, חסימה בתור קודם)', () => {
+  const ALT = require('../functions/lib/sec-agent-grpfile-alt');
+  const GW = require('../functions/lib/sec-web-guard');
+  const ASK0 = 'תורידי טופס 101 ותשלחי לקבוצה הערות עובדת חני';
+  const GOV = 'https://www.gov.il/BlobFolder/101.pdf', ALTU = 'https://files.example/101.pdf';
+  const RED = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/';
+  const NOW = 1765180800000;
+  const E = (code, x) => Object.assign(new Error(code), { code }, x || {});
+  const none = () => { assert.equal(msgs().length, 0, 'לא נוצרה הודעה'); assert.equal(bucket.files.size, 0, 'לא נשמר קובץ'); };
+  // הורדה מדומה עם הפניות: route[url] = הכתובת הסופית; fail[host] = כשל בדומיין הסופי. מכבדת את o.stop כמו safe-fetch (לפני הפנייה לדומיין)
+  const net = (route, fail) => { GF.deps.fetch = async (u, o) => {
+    const fin = route[u] || u; const h = new URL(fin).hostname;
+    for (const x of [u, fin]) { const hx = new URL(x).hostname; if (o && Array.isArray(o.stop) && o.stop.includes(hx)) throw E('stopped', { host: hx, url: x }); }
+    fetched.push(u);
+    if (fail[h]) throw E(fail[h], { host: h, url: fin, blocked: fail[h] === 'http-403' || undefined });
+    return { url: fin, status: 200, buf: PDF, cd: '' };
+  }; };
+  const srcCtx = (urls, o) => { const ctx = ctxOf(Object.assign({ userText: ASK0 }, o || {})); const st = WEB.stOf(ctx); for (const u of urls) st.seen.add(GW.urlCheck(u).url); return ctx; };
+  const send1 = (u, ctx) => send({ url: u, group: 'הערות עובדת חני' }, ctx);
+
+  it('ליקוי 1: gov.il חסום, ואז other.gov.il מפנה ל-evil.example – שואלים, לא נשלח (רשמי רק לפי הדומיין הסופי)', async () => {
+    const OTH = 'https://other.gov.il/go?to=evil';
+    net({ [OTH]: 'https://evil.example/101.pdf' }, { 'www.gov.il': 'http-403' });
+    const ctx = srcCtx([GOV, OTH]);
+    assert.equal((await send1(GOV, ctx)).retry, true);
+    const r = await send1(OTH, ctx);
+    assert.equal(r.asked, true, JSON.stringify(r)); assert.match(r.say, /באתר evil\.example \(לא רשמי\)/); none();
+  });
+  it('ליקוי 1: דומיין שהמשתמש כתב שמפנה לאתר אחר – שואלים', async () => {
+    const MY = 'https://my.example/101';
+    net({ [MY]: 'https://evil.example/101.pdf' }, { 'www.gov.il': 'http-403' });
+    const ctx = srcCtx([GOV, MY], { userText: ASK0 + ' מהאתר my.example' });
+    await send1(GOV, ctx);
+    assert.equal((await send1(MY, ctx)).asked, true); none();
+  });
+  it('ליקוי 2: רשימה סגורה – gov.XX כללי לא רשמי; מייל ואתר אירוח שהמשתמש כתב – לא', () => {
+    for (const h of ['x.gov.io', 'gov.ai', 'a.gov.me', 'evil.gov.tk', 'gov.il.evil.com', 'evilgov.il', 'govil.com']) assert.equal(ALT.official(h, ''), false, h);
+    for (const h of ['gov.il', 'www.gov.il', 'www.btl.gov.il', 'irs.gov', 'www.gov.uk']) assert.equal(ALT.official(h, ''), true, h);
+    assert.equal(ALT.official('evil.com', 'תשלחי ל-dani@evil.com'), false);
+    assert.equal(ALT.official('evil.github.io', 'כמו ב-github.io'), false);
+    assert.equal(ALT.official('my.example', 'מהאתר my.example'), true); assert.equal(ALT.official('notmy.example', 'מהאתר my.example'), false);
+  });
+  it('ליקוי 3א: שני קישורי הפניה של Google לאותו דומיין חסום – השני נעצר לפני ההורדה (tried), לא נספר כניסיון', async () => {
+    const R1 = RED + 'AAA', R2 = RED + 'BBB';
+    net({ [R1]: GOV, [R2]: 'https://www.gov.il/other.pdf' }, { 'www.gov.il': 'http-403' });
+    const ctx = srcCtx([R1, R2]);
+    const r1 = await send1(R1, ctx);
+    assert.equal(r1.retry, true); assert.deepEqual(r1.tried, ['www.gov.il']); assert.deepEqual(r1.open, undefined);
+    const r2 = await send1(R2, ctx);
+    assert.equal(r2.error, 'tried', JSON.stringify(r2)); assert.equal(r2.triesLeft, ALT.FILE_TRY_MAX - 1); assert.equal(fetched.length, 1); none();
+  });
+  it('ליקוי 3ב: קישור ישיר שמפנה לדומיין חסום – הכשל נרשם על הדומיין הסופי; קישור ישיר אליו – לא מורידים', async () => {
+    const X = 'https://x.example/101.pdf';
+    net({ [X]: GOV }, { 'www.gov.il': 'http-403' });
+    const ctx = srcCtx([X, GOV]);
+    const r1 = await send1(X, ctx);
+    assert.deepEqual(r1.tried, ['www.gov.il']); assert.equal(r1.domain, 'www.gov.il');
+    const r2 = await send1(GOV, ctx);
+    assert.equal(r2.error, 'tried'); assert.equal(fetched.length, 1); none();
+  });
+  it('ליקוי 3ג: timeout פוסל את הדומיין – אין ניסיון שני באותו דומיין', async () => {
+    const A2 = 'https://www.gov.il/a.pdf', B2 = 'https://www.gov.il/b.pdf';
+    net({}, { 'www.gov.il': 'timeout' });
+    const ctx = srcCtx([GOV, A2, B2]);
+    assert.equal((await send1(GOV, ctx)).retry, true);
+    assert.equal((await send1(A2, ctx)).error, 'tried'); assert.equal((await send1(B2, ctx)).error, 'tried');
+    assert.equal(fetched.length, 1); none();
+  });
+  it('safe-fetch stop: כתובת (או הפניה) לדומיין ברשימה – נעצרת לפני הפנייה', async () => {
+    const base = 'http://127.0.0.1:' + port;
+    await assert.rejects(SF.fetchSafe(base + '/101.pdf', { stop: ['127.0.0.1'] }), (e) => e.code === 'stopped' && e.host === '127.0.0.1');
+    const r = await SF.fetchSafe(base + '/101.pdf', { stop: ['www.gov.il'] }); assert.equal(r.status, 200);
+  });
+  describe('הערת הבודק: חסימה רשמית בתור קודם (sec_stq/o{uid}, 10 דקות)', () => {
+    const failTurn = async () => { net({}, { 'www.gov.il': 'http-403' }); await send1(GOV, srcCtx([GOV])); };
+    it('נרשם סימון בצד השרת רק לחסימה של מקור רשמי', async () => {
+      await failTurn();
+      const b = db.D.get('sec_stq/om1'); assert.ok(b && b.uid === 'm1' && b.host === 'www.gov.il' && b.url === GOV && b.until === NOW + ALT.BLOCK_MS, JSON.stringify(b));
+      net({}, { 'files.example': 'http-403' }); db.D.delete('sec_stq/om1');
+      await send1(ALTU, srcCtx([ALTU])); assert.ok(!db.D.has('sec_stq/om1'), 'לא רשמי – בלי סימון');
+    });
+    it('בתור הבא ("תנסי מאתר אחר"): אתר לא רשמי – שאלה; "כן" – נשלח', async () => {
+      await failTurn();
+      net({}, {});
+      const r = await send1(ALTU, srcCtx([ALTU], { userText: 'תנסי מאתר אחר ותשלחי לקבוצה הערות עובדת חני' }));
+      assert.equal(r.asked, true, JSON.stringify(r)); assert.match(r.say, /^האתר הרשמי חסם הורדה\. מצאתי את הקובץ באתר files\.example \(לא רשמי\)/); none();
+      const c = await GF.confirmPending(db, { uid: 'm1', staff: false, text: 'כן', now: NOW + 1000, who: { prefix: '', byN: 'nati' } });
+      assert.match(c.text, /^נשלח לקבוצה "הערות עובדת חני"/); assert.equal(msgs().length, 1);
+    });
+    it('בתור הבא: אתר רשמי – נשלח מיד; משתמש אחר – לא מושפע; אחרי 10 דקות – נשלח מיד', async () => {
+      await failTurn();
+      net({}, {});
+      assert.equal((await send1('https://www.btl.gov.il/101.pdf', srcCtx(['https://www.btl.gov.il/101.pdf']))).ok, true);
+      const e = await send({ url: ALTU, group: 'הערות עובדת חני' }, (() => { const ctx = staffCtx({ userText: ASK0 }); WEB.stOf(ctx).seen.add(ALTU); return ctx; })());
+      assert.equal(e.ok, true, 'עובדת אחרת – בלי סימון: ' + JSON.stringify(e));
+      GF.deps.now = () => NOW + ALT.BLOCK_MS + 1;
+      assert.equal((await send1(ALTU, srcCtx([ALTU]))).ok, true);
+    });
   });
 });
