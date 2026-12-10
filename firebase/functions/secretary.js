@@ -845,7 +845,7 @@ async function secChat(request) {
   let gfFixed = null, gfStep = 0; // 1 – בתוך meter; 2 – אחרי meter
   if (agent && GRP.grpOn(who)) {
     try {
-      gfFixed = await require('./lib/sec-agent-grpfile').confirmPending(db, { uid: who.uid, staff: !!stf, text, now,
+      gfFixed = await require('./lib/sec-agent-grpfile').confirmPending(db, { uid: who.uid, staff: !!stf, text, now, dl: input.dl === 1, // dl – הצעת הורדה דרך הטלפון: כרטיס dl רק כשהמכשיר הזה יודע להוריד
         who: { prefix: typeof who.prefix === 'string' ? who.prefix : null, byN: String((request.auth && request.auth.token && request.auth.token.email) || '').split('@')[0].slice(0, 100) },
         gate: async () => { gfStep = 1; await meter(db, who.uid, tier, false, cfg.rate); gfStep = 2; } });
     } catch (e) {
@@ -939,6 +939,7 @@ async function secChat(request) {
     if (!gfFixed) await meter(db, who.uid, tier, false, cfg.rate); // נוסח קבוע – בלי מודל ובלי עלות (הצעת קובץ – כבר נבדק ב-gate)
     reply = fixed.text; mode = 'ok';
     logs.push(fixed.log);
+    if (gfFixed && Array.isArray(gfFixed.cards)) cards.push(...gfFixed.cards); // 10.12.2026: "כן" להצעת הורדה דרך הטלפון – כרטיס dl / open
   } else if (pol.sensitive) {
     // שאלה שמבקשת מסקנה לפי מצב בריאותי/משפחתי (6.3 כלל 3): תשובה קבועה, בלי מודל ובלי עלות
     await meter(db, who.uid, tier, false, cfg.rate);

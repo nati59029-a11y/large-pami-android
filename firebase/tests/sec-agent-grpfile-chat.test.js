@@ -6,6 +6,7 @@
 // 10.12.2026: הצעה ואישור – שם לא מדויק ("לעובדת חני") → שאלה; "כן" → נשלח בלי המודל.
 // 10.12.2026: שרשרת גיבוי – www.gov.il חוסם (403 של Cloudflare) → מקור אחר לא רשמי → שאלה; "כן" → נשלח.
 // 10.12.2026 (שלבים 3–4): כל 5 המקורות חוסמים → בקשה עם dl:1 – כרטיס dl, ו-secDevFile שולח את מה שהטלפון הוריד; בלי dl – כרטיס open.
+// 10.12.2026: יעד לא מדויק ("לחני") + כל המקורות חוסמים → שאלה "להוריד דרך הטלפון ולשלוח…?"; "כן" עם dl:1 → כרטיס dl; בלי dl → open; "לא" → כלום.
 // (חלק מ-test:multibiz:3 – רץ רק ב-CI עם האמולטור)
 process.env.FUNCTIONS_EMULATOR = 'true';
 process.env.GEMINI_API_KEY = 'dummy-gemini-key-for-emulator';
@@ -223,6 +224,51 @@ for (const [label, pre, bizId] of [['עסק b/{bizId}', 'b/' + A + '/', A], ['ש
       const d2 = await SECF.secDevFile.run(req(M1, { id: c.id, b64: PDF.toString('base64'), fu: U[0] }));
       assert.equal(d2.sent, false); assert.equal(d2.code, 'gone'); assert.equal((await msgsOf(pre, 'g1')).length, 1);
       await assert.rejects(SECF.secDevFile.run(req(M1, { id: c.id, b64: 5 })), /הבקשה לא תקינה/);
+    });
+    it('יעד לא מדויק + 5 מקורות חוסמים (10.12.2026): dl:1 – שאלה; "כן" עם dl:1 – כרטיס dl, secDevFile שולח; "כן" בלי dl – open; "לא" – כלום', async () => {
+      const U = ['https://www.gov.il/blocked101.pdf', 'https://s1.gov.il/blocked101.pdf', 'https://s2.gov.il/blocked101.pdf', 'https://s3.gov.il/blocked101.pdf', 'https://s4.gov.il/blocked101.pdf'];
+      const SAY = 'האתר חוסם הורדה מהשרת. להוריד דרך הטלפון ולשלוח לקבוצה "הערות עובדת חני"? (כן / לא)';
+      const ask = async () => {
+        srcX = U.map((u) => ({ web: { uri: u, title: 'gov' } }));
+        model([{ calls: [{ name: 'webSearch', args: { query: 'טופס 101 להורדה' } }] }].concat(U.map((u) => ({ calls: [{ name: 'sendWebFile', args: { url: u, group: 'חני' } }] })), [{ text: 'לא הצלחתי.' }]));
+        const r = await SECF.secChat.run(req(M1, { text: 'תשלחי לחני טופס 101', dl: 1 }));
+        assert.equal(r.reply, SAY, 'המשתמש רואה את השאלה של השרת');
+        assert.ok(!(r.cards || []).some((c) => c.k === 'dl' || c.k === 'open'), JSON.stringify(r.cards));
+        const pr = await get(pre + 'sec_stq/f' + M1);
+        assert.ok(pr && pr.k === 'dl' && pr.url === U[0] && pr.c.length === 1 && pr.c[0].gid === 'g1', JSON.stringify(pr));
+      };
+      const tickets = async () => { let v = []; await prep(async (d) => { v = (await d.collection(pre + 'sec_stq').get()).docs.map((x) => x.id).filter((k) => /^d[0-9a-f]{24}$/.test(k)); }); return v; };
+      // "כן" עם dl:1 – בלי המודל; משימה וכרטיס dl; הטלפון מחזיר את הקובץ – נשלח
+      await ask();
+      const n = reqs.length;
+      const r2 = await SECF.secChat.run(req(M1, { text: 'כן', dl: 1 }));
+      assert.equal(reqs.length, n, 'בלי פנייה למודל');
+      const c = (r2.cards || [])[0];
+      assert.ok(c && c.k === 'dl' && c.auto === true && c.url === U[0] && /^[0-9a-f]{24}$/.test(c.id), JSON.stringify(r2.cards));
+      assert.match(r2.reply, /דרך הטלפון/);
+      assert.equal(await get(pre + 'sec_stq/f' + M1), null, 'ההצעה נצרכה');
+      assert.equal((await get(pre + 'sec_stq/d' + c.id)).gid, 'g1');
+      assert.equal((await msgsOf(pre, 'g1')).length, 0, 'עוד לא נשלח');
+      const d1 = await SECF.secDevFile.run(req(M1, { id: c.id, b64: PDF.toString('base64'), cd: 'attachment; filename="101.pdf"', fu: U[0] }));
+      assert.equal(d1.sent, true, JSON.stringify(d1)); assert.equal((await msgsOf(pre, 'g1')).length, 1);
+      // "כן" בלי dl – כרטיס open, בלי משימה
+      await ask();
+      const r3 = await chat(M1, 'כן');
+      assert.deepEqual(r3.cards, [{ k: 'open', url: U[0] }], JSON.stringify(r3.cards));
+      assert.deepEqual(await tickets(), []);
+      // "לא" – אין משימה ואין כרטיס; ההצעה נמחקה
+      await ask();
+      model([{ text: 'בסדר' }]);
+      const r4 = await SECF.secChat.run(req(M1, { text: 'לא', dl: 1 }));
+      assert.ok(!(r4.cards || []).some((x) => x.k === 'dl' || x.k === 'open'), JSON.stringify(r4.cards));
+      assert.deepEqual(await tickets(), []); assert.equal(await get(pre + 'sec_stq/f' + M1), null);
+      // הרשאה שהוסרה לפני "כן" – לא נוצרת משימה
+      await ask();
+      await prep((d) => d.doc(pre + 'grp/g1').update({ md: false }));
+      const r5 = await SECF.secChat.run(req(M1, { text: 'כן', dl: 1 }));
+      assert.match(r5.reply, /^לא שלחתי לקבוצה "הערות עובדת חני"/); assert.ok(!(r5.cards || []).some((x) => x.k === 'dl'));
+      assert.deepEqual(await tickets(), []);
+      assert.equal((await msgsOf(pre, 'g1')).length, 1);
     });
     it('סבב 2 (ליקוי 1): התור נכשל אחרי ההצעה – לא נשמרת הצעה', async () => {
       model([

@@ -795,10 +795,11 @@ describe('הורדה דרך הטלפון ו"פתח והורד" (10.12.2026, lib/
       assert.equal(t.uid, 'm1'); assert.equal(t.gid, 'g1'); assert.equal(t.url, GOV); assert.equal(t.staff, false); assert.equal(t.until - t.t, 10 * 60e3);
       none();
     });
-    it('dl:1 אבל יעד לא מדויק (הצעה) – כרטיס open בלבד, בלי משימה', async () => {
-      const ctx = finalCtx({ dl: true }, 'תשלחי לחני טופס 101');
+    it('בלי dl ויעד לא מדויק – כרטיס open בלבד, בלי שאלה ובלי משימה (כמו קודם)', async () => {
+      const ctx = finalCtx({}, 'תשלחי לחני טופס 101');
       const r = await send({ url: GOV, group: 'חני' }, ctx);
       assert.equal(r.retry, false, JSON.stringify(r)); assert.deepEqual(ctx.cards, [{ k: 'open', url: GOV }]); assert.equal(tickets().length, 0);
+      assert.equal(db.D.get('sec_stq/fm1'), undefined);
     });
     it('כרטיס אחד לתור – קריאה נוספת אחרי הכשל הסופי לא מוסיפה כרטיס או משימה', async () => {
       const { ctx } = await dlTurn();
@@ -809,6 +810,84 @@ describe('הורדה דרך הטלפון ו"פתח והורד" (10.12.2026, lib/
       const ctx = finalCtx({ dl: true }); delete ctx.cards;
       const r = await send({ url: GOV, group: 'הערות עובדת חני' }, ctx);
       assert.equal(r.retry, false); assert.ok(!('pending' in r)); assert.equal(tickets().length, 0);
+    });
+  });
+
+  describe('יעד לא מדויק + כל המקורות חסומים – שאלה, ואז "כן" (10.12.2026)', () => {
+    const cf = (text, o) => GF.confirmPending(db, Object.assign({ uid: 'm1', staff: false, text, now: NOW + 60e3, who }, o || {}));
+    const askTurn = async (o, userText) => {
+      const ctx = finalCtx(Object.assign({ dl: true }, o || {}), userText || 'תשלחי לחני טופס 101');
+      const r = await send({ url: GOV, group: 'חני' }, ctx);
+      return { r, ctx };
+    };
+    it('dl:1 – שאלה "האתר חוסם הורדה מהשרת. להוריד דרך הטלפון ולשלוח…", בלי כרטיס ובלי משימה; הצעה k:dl ל-10 דקות', async () => {
+      const { r, ctx } = await askTurn();
+      assert.equal(r.asked, true, JSON.stringify(r)); assert.match(r.rule, /בדיוק בנוסח say/);
+      assert.equal(r.say, 'האתר חוסם הורדה מהשרת. להוריד דרך הטלפון ולשלוח – לאן?\n1. קבוצה "הערות עובדת חני"\n2. שיחה פרטית עם "חני כהן"\nכתבו את המספר, או "לא" לביטול.');
+      assert.deepEqual(ctx.cards, []); assert.equal(tickets().length, 0); none();
+      const p = db.D.get('sec_stq/fm1');
+      assert.equal(p.k, 'dl'); assert.equal(p.uid, 'm1'); assert.equal(p.url, GOV); assert.equal(p.until - p.t, GF.PROP_MS);
+      assert.deepEqual(p.c, [{ gid: 'g1', name: 'הערות עובדת חני', dm: false }, { gid: 'dm_e1_m1', name: 'חני כהן', dm: true }]);
+      // קריאה נוספת באותו תור – אותה שאלה, בלי כרטיס
+      const r2 = await send({ url: GOV, group: 'חני' }, ctx);
+      assert.equal(r2.asked, true); assert.equal(r2.say, r.say); assert.deepEqual(ctx.cards, []);
+    });
+    it('מועמד אחד – "להוריד דרך הטלפון ולשלוח לקבוצה …? (כן / לא)"', async () => {
+      db.D.delete('grp/dm_e1_m1');
+      const { r } = await askTurn();
+      assert.equal(r.say, 'האתר חוסם הורדה מהשרת. להוריד דרך הטלפון ולשלוח לקבוצה "הערות עובדת חני"? (כן / לא)');
+    });
+    it('gfDefer – ההצעה לא נכתבת מהכלי, אלא ב-st.prop', async () => {
+      const { r, ctx } = await askTurn({ gfDefer: true });
+      assert.equal(r.asked, true); assert.equal(db.D.get('sec_stq/fm1'), undefined); assert.equal(WEB.stOf(ctx).prop.k, 'dl');
+    });
+    it('"כן" עם dl=1 – משימה d{id} לקבוצה שנבחרה וכרטיס dl; ההצעה נצרכה; לא נשלח כלום עדיין', async () => {
+      db.D.delete('grp/dm_e1_m1');
+      await askTurn();
+      const a = await cf('כן', { dl: true });
+      assert.equal(a.cards.length, 1); const c = a.cards[0];
+      assert.equal(c.k, 'dl'); assert.equal(c.auto, true); assert.equal(c.url, GOV); assert.match(c.id, /^[0-9a-f]{24}$/);
+      assert.deepEqual(a.log, ['grpFileCf', 'dl', 'g1']); assert.match(a.text, /דרך הטלפון/);
+      const t = db.D.get('sec_stq/d' + c.id);
+      assert.equal(t.uid, 'm1'); assert.equal(t.gid, 'g1'); assert.equal(t.url, GOV); assert.equal(t.staff, false); assert.equal(t.until - t.t, DEV.DL_MS);
+      assert.equal(db.D.get('sec_stq/fm1'), undefined, 'נצרכה'); none();
+      // המשך הזרימה הקיימת: הטלפון מחזיר את הקובץ – נשלח
+      const d = await dev({ id: c.id, now: NOW + 70e3 });
+      assert.equal(d.sent, true, JSON.stringify(d)); assert.equal(msgs().length, 1);
+    });
+    it('מספר מהרשימה עם dl=1 – משימה לשיחה הפרטית', async () => {
+      await askTurn();
+      const a = await cf('2', { dl: true });
+      assert.equal(db.D.get('sec_stq/d' + a.cards[0].id).gid, 'dm_e1_m1');
+    });
+    it('"כן" בלי dl – כרטיס open, בלי משימה', async () => {
+      db.D.delete('grp/dm_e1_m1');
+      await askTurn();
+      const a = await cf('כן');
+      assert.deepEqual(a.cards, [{ k: 'open', url: GOV }]); assert.deepEqual(a.log, ['grpFileCf', 'open', 'g1']); assert.match(a.text, /פתח והורד/);
+      assert.equal(tickets().length, 0); assert.equal(db.D.get('sec_stq/fm1'), undefined); none();
+    });
+    it('"לא" – null, בלי משימה ובלי כרטיס; ההצעה נמחקה', async () => {
+      await askTurn();
+      assert.equal(await cf('לא', { dl: true }), null);
+      assert.equal(tickets().length, 0); assert.equal(db.D.get('sec_stq/fm1'), undefined); none();
+    });
+    it('הרשאה שהוסרה לפני "כן" (מדיה כבויה; מנהל שהוסר) – לא נוצרת משימה', async () => {
+      db.D.delete('grp/dm_e1_m1');
+      await askTurn();
+      db.D.set('grp/g1', Object.assign({}, db.D.get('grp/g1'), { md: false }));
+      let a = await cf('כן', { dl: true });
+      assert.match(a.text, /^לא שלחתי לקבוצה "הערות עובדת חני"/); assert.ok(!a.cards); assert.equal(tickets().length, 0);
+      db.D.set('grp/g1', Object.assign({}, db.D.get('grp/g1'), { md: true }));
+      await askTurn();
+      db.D.delete('admins/m1');
+      a = await cf('כן', { dl: true });
+      assert.equal(a.log[1], 'not-allowed'); assert.ok(!a.cards); assert.equal(tickets().length, 0); none();
+    });
+    it('פג תוקף – לא נוצרת משימה', async () => {
+      await askTurn();
+      const a = await cf('1', { dl: true, now: NOW + GF.PROP_MS + 1 });
+      assert.deepEqual(a.log, ['grpFileCf', 'expired']); assert.equal(tickets().length, 0);
     });
   });
 

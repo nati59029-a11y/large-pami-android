@@ -255,7 +255,7 @@ async function sendWebFile(a, ctx) {
     if (!ok0.ok) return Object.assign(ok0, { group: p.t.name });
   }
   // 10.12.2026: כשל סופי (retry:false עם open) – כרטיס למכשיר: הורדה דרך הטלפון (יעד מדויק בלבד) או "פתח והורד"
-  const dev = (r) => DEV.card(r, ctx, { db, uid, staff, tg: C ? null : p.t, now: deps.now() });
+  const dev = (r) => DEV.card(r, ctx, { db, uid, staff, tg: C ? null : p.t, C, now: deps.now() });
   // 5. זמן
   const left = ctx.web && typeof ctx.web.left === 'function' ? ctx.web.left() : Infinity;
   const ms = Math.min(FETCH_MS, left - 5000);
@@ -291,8 +291,8 @@ async function sendWebFile(a, ctx) {
   } finally { st.fileBusy = false; }
 }
 
-// ההודעה הבאה של המשתמש אחרי הצעה (secretary.js, לפני המודל ולפני noex/pend). o: { uid, staff, text, now, who: { prefix, byN }, gate? }.
-// מחזירה null (אין הצעה / "לא" / משהו אחר – ההצעה נמחקה והשיחה ממשיכה כרגיל) או { text, log } – תשובה קבועה בלי מודל.
+// ההודעה הבאה של המשתמש אחרי הצעה (secretary.js, לפני המודל ולפני noex/pend). o: { uid, staff, text, now, who: { prefix, byN }, gate?, dl? }.
+// מחזירה null (אין הצעה / "לא" / משהו אחר – ההצעה נמחקה והשיחה ממשיכה כרגיל) או { text, log } – תשובה קבועה בלי מודל (הצעת dl – גם cards).
 // ההצעה נמחקת בטרנזקציה לפני כל דבר אחר – נצרכת פעם אחת. היעדים – רק מתוך ההצעה (שנבחרו מהרשימה האמיתית); ההרשאה נבדקת שוב לפני השליחה.
 const firstLine = (t) => String(t || '').split('\n').map((x) => x.trim()).find(Boolean) || '';
 const NUM_RE = /^(?:מספר\s*|אפשרות\s*)?([1-9])\s*[.)]?(?:[\s.!,]+(?:תודה|בבקשה))*[\s.!,]*$/;
@@ -330,6 +330,8 @@ async function confirmPending(db, o) {
   if (!c.ok) return no(err('blocked-url', 'כתובת לא מותרת. לא נשלח.'));
   const ok0 = await allowed(db, tg.gid, uid, !!o.staff);
   if (!ok0.ok) return no(ok0);
+  // 10.12.2026: הצעה מסוג dl (יעד לא מדויק + האתר חסם את השרת) – בלי הורדה כאן: משימה וכרטיס dl (o.dl – הבקשה הנוכחית עם dl:1), אחרת "פתח והורד"
+  if (p.k === 'dl') return DEV.confirmDl(db, p, tg, c, { uid, staff: !!o.staff, dl: o.dl === true, now: o.now });
   const f = await getFile(c, FETCH_MS);
   if (f.error) return no(f);
   if (f.sha !== p.sha || f.buf.length !== p.fs || f.fn !== p.fn) return { text: 'הקובץ באתר השתנה מאז שהצעתי. לא נשלח.', log: ['grpFileCf', 'changed', tg.gid] };
