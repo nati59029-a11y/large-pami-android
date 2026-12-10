@@ -17,7 +17,6 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           umask 077
-          mkdir -p "$GITHUB_WORKSPACE/out"
           mkdir -p "$RUNNER_TEMP/rd" && cd "$RUNNER_TEMP/rd"
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > sa.json
           trap 'rm -f "$RUNNER_TEMP/rd/sa.json"' EXIT
@@ -42,14 +41,9 @@ jobs:
             if (!d) return console.log('NO-PROMOVALS-REPORT');
             const pick = { at: d.get('at'), ver: d.get('ver'), keys: Object.keys(rep || {}) };
             for (const k of ['ok', 'err', 'ver', 'promoAlarm', 'promoVals']) if (rep && rep[k] !== undefined) pick[k] = rep[k];
-            require('fs').writeFileSync(process.env.GITHUB_WORKSPACE + '/out/pv.json', JSON.stringify(pick));
-            console.log('WROTE', JSON.stringify(pick).length);
+            const h = require('zlib').gzipSync(Buffer.from(JSON.stringify(pick))).toString('hex');
+            console.log('HEXLEN', h.length);
+            for (let i = 0; i < h.length; i += 4000) console.log('HX ' + h.slice(i, i + 4000));
           })().catch((e) => { console.error('ERR', e.message); process.exit(1); });
           JS
           node rd.js
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pv
-          path: out/pv.json
-          retention-days: 1
-          if-no-files-found: ignore
