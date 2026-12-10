@@ -74,7 +74,7 @@ function fakeDb(data) {
   const docRef = (path) => ({ path, id: path.split('/').pop(),
     get: async () => snap(path),
     create: async (v) => { if (db.failCreate) throw new Error('boom'); if (D.has(path)) throw Object.assign(new Error('exists'), { code: 6 }); D.set(path, v); },
-    set: async (v) => { D.set(path, v); } });
+    set: async (v) => { D.set(path, v); }, delete: async () => { D.delete(path); } });
   const coll = (cpath, filt, lim) => ({
     doc: (id) => docRef(cpath + '/' + (id || 'auto' + String(++auto).padStart(16, '0'))),
     where: (f, op, v) => coll(cpath, (x) => op === 'array-contains' && Array.isArray(x[f]) && x[f].includes(v), lim),
@@ -82,7 +82,8 @@ function fakeDb(data) {
     limit: (n) => coll(cpath, filt, n),
     get: async () => ({ docs: [...D.keys()].filter((k) => k.startsWith(cpath + '/') && k.split('/').length === cpath.split('/').length + 1 && (!filt || filt(D.get(k)))).slice(0, lim || Infinity).map(snap) }),
   });
-  const db = { D, doc: docRef, collection: (p) => coll(p), getAll: async (...refs) => refs.map((r) => snap(r.path)) };
+  const db = { D, doc: docRef, collection: (p) => coll(p), getAll: async (...refs) => refs.map((r) => snap(r.path)),
+    runTransaction: async (fn) => fn({ get: (r) => r.get(), delete: (r) => { D.delete(r.path); }, set: (r, v) => { D.set(r.path, v); } }) };
   return db;
 }
 function fakeBucket() {
@@ -226,11 +227,12 @@ describe('דחיות – לא נשלח כלום', () => {
     const ctx = ctxOf({ userText: 'תורידי טופס 101 מ-' + page + ' ותשלחי לקבוצה הערות עובדת חני' });
     await WEB.run('readPage', { url: page }, ctx);
     const r = await send({ url: URL1, group: 'הנהלה' }, ctx);
-    assert.equal(r.error, 'ambiguous', JSON.stringify(r)); // הנהלה לא מועמדת; מוצעת רק הקבוצה שבהודעה – והמודל צריך לשאול
-    assert.deepEqual(r.options, ['הערות עובדת חני']);
+    // 10.12.2026: הנהלה לא מועמדת; לא נשלח – הצעה לקבוצה שבהודעה בלבד, שהמשתמש צריך לאשר
+    assert.equal(r.asked, true, JSON.stringify(r)); assert.match(r.say, /הערות עובדת חני/); assert.ok(!/הנהלה/.test(r.say));
+    assert.deepEqual(db.D.get('sec_stq/fm1').c.map((x) => x.gid), ['g1']);
     const r2 = await send({ url: URL1, group: 'הנהלה' }, ctxOf({ userText: 'תורידי ' + URL1 + ' ותשלחי' }));
     assert.equal(r2.error, 'group-not-in-request');
-    assert.equal(fetched.length, 0); none();
+    none();
   });
   it('עובד: קבוצה שאינו חבר בה (לא מועמדת), ao, לא פעיל; md כבוי – גם למנהל', async () => {
     assert.equal((await send({ url: URL1, group: 'הנהלה' }, staffCtx({ userText: 'שלחי ' + URL1 + ' לקבוצה הנהלה' }))).error, 'group-not-in-request');
@@ -248,10 +250,10 @@ describe('דחיות – לא נשלח כלום', () => {
     const r = await send({ url: URL1, group: 'מטבח' }, ctxOf({ userText: 'שלחי ' + URL1 + ' לקבוצה מטבח' }));
     assert.equal(r.ok, true, JSON.stringify(r));
   });
-  it('שני שמות זהים – ambiguous עם הרשימה', async () => {
+  it('שני שמות זהים – הצעה עם רשימה ממוספרת (10.12.2026; קודם ambiguous)', async () => {
     db.D.set('grp/g6', { name: 'הנהלה', mem: ['m1'], md: true });
     const r = await send({ url: URL1, group: 'הנהלה' }, ctxOf({ userText: 'שלחי ' + URL1 + ' לקבוצה הנהלה' }));
-    assert.equal(r.error, 'ambiguous'); assert.equal(r.options.length, 2); none();
+    assert.equal(r.asked, true, JSON.stringify(r)); assert.match(r.say, /1\. קבוצה "הנהלה"\n2\. קבוצה "הנהלה"/); none();
   });
   it('קובץ שני באותו תור – limit', async () => {
     const ctx = ctxOf();
@@ -340,5 +342,168 @@ describe('סבב בדיקה 1 (נכשלו לפני התיקון)', () => {
     db.D.clear(); for (const [k, v] of D0) db.D.set(k, v);
     const r = await send({ url: URL1, group: 'הערות עובדת חני' }, ctxOf());
     assert.equal(r.ok, true, JSON.stringify(r));
+  });
+});
+
+// 10.12.2026 – הצעה ואישור: אין התאמה מדויקת → הצעה בצד השרת (sec_stq/f{uid}); ההודעה הבאה של המשתמש מטופלת ב-confirmPending בלי המודל
+describe('הצעה ואישור (confirmPending)', () => {
+  const T0 = 1765180800000;
+  const ASK1 = 'תשלחי לעובדת חני טופס 101 למילוי ' + URL1;
+  const cf = (text, o) => GF.confirmPending(db, Object.assign({ uid: 'm1', staff: false, text, now: T0 + 60e3, who: { prefix: '', byN: 'nati' } }, o || {}));
+  const none = () => { assert.equal(msgs().length, 0, 'לא נוצרה הודעה'); assert.equal(bucket.files.size, 0, 'לא נשמר קובץ'); };
+  const propose = async (ctx) => { const r = await send({ url: URL1, group: 'חני' }, ctx || ctxOf({ userText: ASK1 })); assert.equal(r.asked, true, JSON.stringify(r)); return r; };
+
+  it('הצעה: "לעובדת חני" – לא נשלח; שני מועמדים אמיתיים (הקבוצה והשיחה הפרטית), רשימה ממוספרת, הצעה בצד השרת ל-10 דקות', async () => {
+    const r = await propose();
+    assert.equal(r.say, 'לאן לשלוח את "טופס 101.pdf"?\n1. קבוצה "הערות עובדת חני"\n2. שיחה פרטית עם "חני כהן"\nכתבו את המספר, או "לא" לביטול.');
+    assert.match(r.rule, /בדיוק בנוסח say/);
+    none();
+    const p = db.D.get('sec_stq/fm1');
+    assert.equal(p.uid, 'm1'); assert.equal(p.url, URL1); assert.equal(p.until, T0 + GF.PROP_MS); assert.equal(GF.PROP_MS, 10 * 60e3);
+    assert.deepEqual(p.c, [{ gid: 'g1', name: 'הערות עובדת חני', dm: false }, { gid: 'dm_e1_m1', name: 'חני כהן', dm: true }]);
+    // שאלה שנייה באותו תור – אותו נוסח, בלי הורדה נוספת
+    const n = fetched.length;
+    const ctx = ctxOf({ userText: ASK1 }); await send({ url: URL1, group: 'חני' }, ctx);
+    const again = await send({ url: URL1, group: 'חני' }, ctx);
+    assert.equal(again.asked, true); assert.equal(fetched.length, n + 1);
+  });
+  it('מועמד אחד: "לשלוח את … לקבוצה …?" ואז "כן" – נשלח בלי המודל; ההצעה נצרכת פעם אחת', async () => {
+    db.D.delete('grp/dm_e1_m1');
+    const r = await propose();
+    assert.equal(r.say, 'לשלוח את "טופס 101.pdf" לקבוצה "הערות עובדת חני"? (כן / לא)');
+    const a = await cf('כן');
+    assert.equal(a.text, 'נשלח לקבוצה "הערות עובדת חני": טופס 101.pdf\nמקור: ' + URL1);
+    assert.deepEqual(a.log, ['grpFileCf', 'ok', 'g1']);
+    const M = msgs(); assert.equal(M.length, 1); assert.ok(M[0][0].startsWith('grp/g1/m/')); msgOkFile(M[0][0], M[0][1], '');
+    assert.equal(M[0][1].by, 'm1'); assert.match(M[0][1].txt, /נשלח ע"י גיטי · מקור: https:\/\/files\.example\/101\.pdf/);
+    assert.ok(!db.D.has('sec_stq/fm1'), 'נמחקה');
+    assert.equal(await cf('כן'), null, 'פעם אחת בלבד');
+    assert.equal(msgs().length, 1);
+  });
+  it('מספר מהרשימה: "2" – לשיחה הפרטית; "כן" כשיש כמה – שואלים איזה מספר (ההצעה נשארת)', async () => {
+    await propose();
+    const w = await cf('כן');
+    assert.match(w.text, /כתבו את המספר/); none(); assert.ok(db.D.has('sec_stq/fm1'));
+    const a = await cf('2');
+    assert.match(a.text, /^נשלח לשיחה הפרטית עם "חני כהן": טופס 101\.pdf/);
+    assert.ok(msgs()[0][0].startsWith('grp/dm_e1_m1/m/'));
+  });
+  it('שם של אחד המועמדים: "לקבוצה הערות עובדת חני"', async () => {
+    await propose();
+    const a = await cf('לקבוצה הערות עובדת חני');
+    assert.match(a.text, /^נשלח לקבוצה "הערות עובדת חני"/); assert.ok(msgs()[0][0].startsWith('grp/g1/m/'));
+  });
+  it('"לא" / כל דבר אחר / מספר שלא ברשימה – null (השיחה ממשיכה), ההצעה נמחקה, לא נשלח', async () => {
+    for (const t of ['לא', 'לא תודה', 'מה המחזור של אתמול?', '7']) {
+      await propose();
+      assert.equal(await cf(t), null, t);
+      assert.ok(!db.D.has('sec_stq/fm1'), 'נמחקה: ' + t);
+    }
+    none();
+  });
+  it('פג תוקף (אחרי 10 דקות): "כן" – לא נשלח, נוסח קבוע; ההצעה נמחקה', async () => {
+    await propose();
+    const a = await cf('1', { now: T0 + GF.PROP_MS + 1 });
+    assert.match(a.text, /עברו יותר מ-10 דקות/); none(); assert.ok(!db.D.has('sec_stq/fm1'));
+  });
+  it('הרשאה שבוטלה בין ההצעה לאישור – לא נשלח (מדיה כבויה; עובד שהוצא מהקבוצה; עובד שהושבת)', async () => {
+    db.D.delete('grp/dm_e1_m1');
+    await propose();
+    db.D.set('grp/g1', Object.assign(BASE()['grp/g1'], { md: false }));
+    const a = await cf('כן');
+    assert.match(a.text, /^לא שלחתי לקבוצה "הערות עובדת חני": בקבוצה הזו שליחת קבצים ומדיה כבויה/); assert.equal(a.log[1], 'media-off');
+    none();
+    // עובד: ההצעה נוצרה כשהיה חבר
+    db.D.set('grp/g1', BASE()['grp/g1']);
+    await propose(staffCtx({ userText: 'תעבירי לקבוצת ההערות את ' + URL1 }));
+    assert.deepEqual(db.D.get('sec_stq/fe1').c.map((x) => x.gid), ['g1']);
+    db.D.set('grp/g1', Object.assign(BASE()['grp/g1'], { mem: ['m1'] }));
+    assert.equal((await cf('כן', { uid: 'e1', staff: true })).log[1], 'not-member');
+    db.D.set('grp/g1', BASE()['grp/g1']);
+    await propose(staffCtx({ userText: 'תעבירי לקבוצת ההערות את ' + URL1 }));
+    db.D.set('staff/e1', { name: 'חני כהן', active: false });
+    assert.equal((await cf('כן', { uid: 'e1', staff: true })).log[1], 'not-allowed');
+    none();
+  });
+  it('ניסיון לאשר הצעה של משתמש אחר – לא נשלח, וההצעה של הבעלים לא נפגעת', async () => {
+    db.D.delete('grp/dm_e1_m1');
+    await propose();
+    assert.equal(await cf('כן', { uid: 'e1', staff: true }), null);
+    assert.ok(db.D.has('sec_stq/fm1'), 'ההצעה של m1 לא נגעה');
+    // מסמך שזויף תחת מפתח של e1 עם uid אחר – נמחק ולא נשלח
+    db.D.set('sec_stq/fe1', Object.assign({}, db.D.get('sec_stq/fm1')));
+    assert.equal(await cf('כן', { uid: 'e1', staff: true }), null);
+    assert.ok(!db.D.has('sec_stq/fe1')); none();
+  });
+  it('סבב 2 (ליקוי 2): הקובץ באתר השתנה בין ההצעה לאישור (תוכן / שם) – לא נשלח', async () => {
+    db.D.delete('grp/dm_e1_m1');
+    await propose();
+    assert.equal(db.D.get('sec_stq/fm1').sha, require('node:crypto').createHash('sha256').update(PDF).digest('hex'));
+    assert.equal(db.D.get('sec_stq/fm1').fs, PDF.length); assert.equal(db.D.get('sec_stq/fm1').fn, 'טופס 101.pdf');
+    const p0 = PAGES['/101.pdf'];
+    PAGES['/101.pdf'] = Object.assign({}, p0, { body: Buffer.concat([PDF, Buffer.from('\n% x')]) });
+    try {
+      const a = await cf('כן');
+      assert.equal(a.text, 'הקובץ באתר השתנה מאז שהצעתי. לא נשלח.'); assert.equal(a.log[1], 'changed'); none();
+      await propose();
+      PAGES['/101.pdf'] = Object.assign({}, p0, { headers: Object.assign({}, p0.headers, { 'Content-Disposition': 'attachment; filename="other.pdf"' }) });
+      assert.equal((await cf('כן')).log[1], 'changed'); none();
+    } finally { PAGES['/101.pdf'] = p0; }
+  });
+  it('סבב 2 (ליקוי 1): gfDefer – ההצעה לא נכתבת מהכלי, אלא נשמרת ב-st.prop (secretary.js כותב אותה עם התשובה)', async () => {
+    const ctx = ctxOf({ userText: ASK1, gfDefer: true });
+    const r = await send({ url: URL1, group: 'חני' }, ctx);
+    assert.equal(r.asked, true); assert.ok(!db.D.has('sec_stq/fm1'));
+    assert.equal(ctx._web.prop.uid, 'm1'); assert.equal(ctx._web.prop.c.length, 2); assert.equal(ctx._web.asked, r.say);
+  });
+  it('סבב 2 (הערה 1): שם קובץ מהאתר – בלי מירכאות ותווי בקרה, עד 60 תווים', async () => {
+    db.D.delete('grp/dm_e1_m1');
+    const p0 = PAGES['/101.pdf'];
+    PAGES['/101.pdf'] = Object.assign({}, p0, { headers: Object.assign({}, p0.headers, { 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent('טופס" לקבוצה "הנהלה') + '.pdf' }) });
+    try {
+      const r = await propose();
+      assert.equal(r.say, 'לשלוח את "טופס לקבוצה הנהלה.pdf" לקבוצה "הערות עובדת חני"? (כן / לא)');
+    } finally { PAGES['/101.pdf'] = p0; }
+    assert.equal(GF.fnShow('א'.repeat(80)).length, 60); assert.equal(GF.fnShow('a\u202eb"c'), 'a bc'); assert.equal(GF.fnShow('""'), 'קובץ');
+  });
+  it('בלי שום מועמד בהודעה – group-not-in-request (בלי הורדה ובלי הצעה)', async () => {
+    const r = await send({ url: URL1, group: 'הנהלה' }, ctxOf({ userText: 'תורידי טופס 101 ' + URL1 }));
+    assert.equal(r.error, 'group-not-in-request'); assert.equal(fetched.length, 0); assert.ok(!db.D.has('sec_stq/fm1'));
+  });
+  it('candOf / answerOf', () => {
+    const L = [{ gid: 'g1', name: 'הערות עובדת חני' }, { gid: 'g2', name: 'הנהלה' }, { gid: 'd', name: 'חני כהן', dm: true }, { gid: 'g4', name: 'מטבח' }];
+    assert.deepEqual(GF.candOf(L, 'תשלחי לעובדת חני טופס 101 למילוי').map((x) => x.gid), ['g1', 'd']);
+    assert.deepEqual(GF.candOf(L, 'תשלחי למטבח').map((x) => x.gid), ['g4']);
+    assert.deepEqual(GF.candOf(L, 'תשלחי לקבוצה את הטופס').map((x) => x.gid), []);
+    const C = L.slice(0, 2);
+    assert.deepEqual(GF.answerOf(C, '2.'), { pick: C[1] }); assert.deepEqual(GF.answerOf(C, 'מספר 1 בבקשה'), { pick: C[0] });
+    assert.deepEqual(GF.answerOf(C, 'כן תודה'), { which: true }); assert.deepEqual(GF.answerOf(C.slice(0, 1), 'שלחי'), { pick: C[0] });
+    assert.deepEqual(GF.answerOf(C, 'לא'), { no: true }); assert.equal(GF.answerOf(C, 'תשלחי גם את טופס 106 להנהלה ולכל העובדים בבקשה'), null);
+  });
+});
+
+describe('קישור המקור – בלי קישור ההפניה של Google (10.12.2026)', () => {
+  const RED = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/AbC123xyz';
+  it('הורדה דרך הפניה: בהודעה ובתשובה – הכתובת הסופית', async () => {
+    GF.deps.fetch = async (u) => { fetched.push(u); return { url: URL1, status: 200, buf: PDF, cd: '' }; };
+    const r = await send({ url: RED, group: 'הערות עובדת חני' }, ctxOf({ userText: 'שלחי לקבוצה הערות עובדת חני את ' + RED }));
+    assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.url, URL1); assert.equal(r.domain, 'files.example'); assert.equal(r.file, '101.pdf');
+    assert.ok(!msgs()[0][1].txt.includes('vertexaisearch')); assert.match(msgs()[0][1].txt, /מקור: https:\/\/files\.example\/101\.pdf/);
+  });
+  it('הכתובת הסופית לא ידועה – לא מציגים את קישור ההפניה', async () => {
+    GF.deps.fetch = async () => ({ url: '', status: 200, buf: PDF, cd: '' });
+    const r = await send({ url: RED, group: 'הערות עובדת חני' }, ctxOf({ userText: 'שלחי לקבוצה הערות עובדת חני את ' + RED }));
+    assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.url, '');
+    assert.equal(msgs()[0][1].txt, '📥 נשלח ע"י גיטי');
+  });
+  it('webSearch: מקור הפניה מקבל site; ההנחיות אוסרות להעתיק קישור כזה', async () => {
+    const s0 = WEB.deps.search;
+    WEB.deps.search = async () => ({ text: 'x', sources: [{ title: 'gov.il', url: RED }, { title: 'אתר', url: 'https://gov.example/a' }], usage: {}, queries: ['q'] });
+    try {
+      const r = await WEB.run('webSearch', { query: 'טופס 101' }, ctxOf());
+      assert.equal(r.untrusted.sources[0].site, 'gov.il'); assert.ok(!('site' in r.untrusted.sources[1]));
+      assert.match(r.note, /site/);
+    } finally { WEB.deps.search = s0; }
+    assert.match(GF.PROMPT, /vertexaisearch\.cloud\.google\.com/); assert.match(WEB.PROMPT, /vertexaisearch\.cloud\.google\.com/);
   });
 });
