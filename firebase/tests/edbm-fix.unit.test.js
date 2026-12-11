@@ -228,7 +228,7 @@ describe('שלב ג\' – ציור בשרת', () => {
   }
   const diff = (A, B) => { let n = 0; for (let i = 0; i < A.length; i += 3) if (Math.abs(A[i] - B[i]) + Math.abs(A[i + 1] - B[i + 1]) + Math.abs(A[i + 2] - B[i + 2]) > 24) n++; return n / (A.length / 3); };
   for (const [t, d0, q] of [['זום 1.8 + סיבוב 37° + היפוך', { z: 1.8, rot: 37, fl: true }, { w: 50, h: 50, sh: 'c' }], ['בהירות / ניגודיות / רוויה', { br: 30, ct: -20, sat: 50 }, { w: 60, h: 40, sh: 'r' }],
-    ['שיפור אוטומטי', { auto: true }, { w: 40, h: 40, sh: 's' }], ['הסרת רקע לפי צבע', { kc: '#808080', kt: 30 }, { w: 40, h: 40, sh: 's' }]]) {
+    ['שיפור אוטומטי', { auto: true }, { w: 40, h: 40, sh: 's' }], ['הסרת רקע לפי צבע', { kc: '#808080', kt: 30 }, { w: 40, h: 40, sh: 's' }], ['צבע רקע במקום הרקע שהוסר (11.12.2026)', { kc: '#808080', kt: 30, bg: '#ff69b4' }, { w: 40, h: 40, sh: 'c' }]]) {
     it('ציור מלא (' + t + ') – שונה מהייחוס (הקוד של העורך) בפחות מ-1% מהפיקסלים, ושונה מהציור בלי ההגדרה', async () => {
       const buf = await realJpg(320, 240), m = { p: 'x0', w: 320, h: 240 }, d = Object.assign(EC.normD({}), d0);
       const out = await sharp(await EMC.tileSpec({ buf, dims: { w: 320, h: 240 }, m }, d, q, 200)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -275,5 +275,41 @@ describe('שלב ג\' – תיקוני בודק האבטחה', () => {
   it('4: כלל ה-lifecycle של edb_mail/ – 30 יום (גיבוי; המחיקה המדויקת – clean, 14 יום מהפעילות האחרונה)', () => {
     const y = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'storage-tmp-lifecycle.yml'), 'utf8');
     assert.match(y, /\('edb_mail\/', 30\)/); assert.equal(EMC.KEEP_DAYS, 14);
+  });
+});
+
+// ---------- 11.12.2026 (בעל העסק): החלפת צבע רקע (d.bg) – גיטי מהמייל ועובד בעורך ----------
+describe('11.12.2026 – צבע רקע (d.bg)', () => {
+  const S = () => J.specNorm({ k: 'full', ds: [{}], slots: [], gi: 0, cut: true, imgs: [{ p: 'f0', w: 1000, h: 800 }] });
+  it('parseOps: d.bg רק עם kc ו-bg בצבע תקין; kt 1–80', () => {
+    const ok = FX.parseOps(JSON.stringify({ intent: 'edit', ops: [{ op: 'd.bg', d: 0, kc: '#FFFFFF', bg: '#FFC0CB', kt: 35 }] }), { nd: 1, natt: 0 });
+    assert.equal(ok.intent, 'edit');
+    for (const o of [{ op: 'd.bg', d: 0, bg: '#ffc0cb' }, { op: 'd.bg', d: 0, kc: '#ffffff' }, { op: 'd.bg', d: 0, kc: 'white', bg: '#ffc0cb' }, { op: 'd.bg', d: 0, kc: '#ffffff', bg: '#ffc0cb', kt: 99 }, { op: 'd.bg', d: 3, kc: '#ffffff', bg: '#ffc0cb' }])
+      assert.equal(FX.parseOps(JSON.stringify({ intent: 'edit', ops: [o] }), { nd: 1, natt: 0 }).intent, 'human', JSON.stringify(o));
+  });
+  it('applyOps: kc / kt / bg באותיות קטנות; לבן = הסרה בלי צבע; ביטול ההסרה מוחק גם את הצבע; התיאור בעברית', () => {
+    const ops = [{ op: 'd.bg', d: -1, kc: '#FFFFFF', bg: '#FFC0CB' }], r = FX.applyOps(S(), ops);
+    assert.equal(r.spec.ds[0].kc, '#ffffff'); assert.equal(r.spec.ds[0].kt, 25); assert.equal(r.spec.ds[0].bg, '#ffc0cb');
+    assert.match(FX.chgText(ops, r.spec), /צבע הרקע הוחלף/);
+    const w = FX.applyOps(S(), [{ op: 'd.bg', d: 0, kc: '#ffffff', bg: '#ffffff', kt: 40 }]);
+    assert.equal(w.spec.ds[0].bg, undefined); assert.equal(w.spec.ds[0].kt, 40); assert.match(FX.chgText([{ op: 'd.bg', d: 0, kc: '#ffffff', bg: '#ffffff' }], w.spec), /הרקע הוסר/);
+    const off = FX.applyOps(r.spec, [{ op: 'd.keyOff', d: 0 }]);
+    assert.equal(off.spec.ds[0].kc, undefined); assert.equal(off.spec.ds[0].bg, undefined);
+    assert.equal(J.specNorm(r.spec).ds[0].bg, '#ffc0cb', 'נשמר במפרט (specNorm)');
+  });
+  it('normD: bg נשמר רק יחד עם הסרת רקע; ערך לא תקין נופל', () => {
+    assert.equal(EC.normD({ kc: '#ffffff', bg: '#00ff00' }).bg, '#00ff00');
+    assert.equal(EC.normD({ bg: '#00ff00' }).bg, undefined);
+    assert.equal(EC.normD({ kc: '#ffffff', bg: 'red' }).bg, undefined);
+  });
+  it('ציור: רקע לבן שהוסר מתמלא בצבע שנבחר; בלי bg – לבן כמו קודם', async () => {
+    const buf = await sharp({ create: { width: 200, height: 200, channels: 3, background: '#ffffff' } }).composite([{ input: await sharp({ create: { width: 60, height: 60, channels: 3, background: '#000000' } }).png().toBuffer(), left: 70, top: 70 }]).jpeg({ quality: 95 }).toBuffer();
+    const q = { w: 40, h: 40, sh: 's' }, m = { p: 'x0', w: 200, h: 200 };
+    const px = async (d) => { const r = await sharp(await EMC.tileSpec({ buf, dims: { w: 200, h: 200 }, m }, EC.normD(d), q, 100)).removeAlpha().raw().toBuffer({ resolveWithObject: true }); const at = (x, y) => Array.from(r.data.slice((y * r.info.width + x) * 3, (y * r.info.width + x) * 3 + 3)); return { corner: at(8, 8), mid: at(r.info.width >> 1, r.info.height >> 1) }; };
+    const pink = await px({ kc: '#ffffff', kt: 30, bg: '#ff69b4' });
+    assert.ok(Math.abs(pink.corner[0] - 255) < 8 && Math.abs(pink.corner[1] - 105) < 8 && Math.abs(pink.corner[2] - 180) < 8, JSON.stringify(pink));
+    assert.ok(pink.mid.every((v) => v < 40), 'הדמות (שחור) לא השתנתה');
+    const white = await px({ kc: '#ffffff', kt: 30 });
+    assert.ok(white.corner.every((v) => v > 245), JSON.stringify(white));
   });
 });

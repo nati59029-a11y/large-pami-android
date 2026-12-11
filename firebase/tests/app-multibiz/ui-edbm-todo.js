@@ -22,7 +22,7 @@ const P = (m) => 'b/biz-o/edb_mail/' + m + '/0';
 const IMG = (m) => [{ path: P(m), type: 'image/jpeg', name: 'cake.jpg', w: 1600, h: 1200 }];
 const T0 = H.T0;
 const B = { m: {
-  [id('1')]: { from: 'dana@cust.example', subj: 'דף אכיל', txt: 'להדפיס', at: T0 - 60000, st: 'new', ua: false, ai: 'ok', files: IMG(id('1')), ack: { st: 'sent' }, hu: true, td: { why: 'human', at: T0, txt: 'אני רוצה נציג אנושי' }, pv: { st: 'printed', src: 'direct', n: 0, alb: ['AAAAAAAAAA'], jobs: ['j1'] } },
+  [id('1')]: { from: 'dana@cust.example', subj: 'דף אכיל', txt: 'להדפיס', at: T0 - 60000, st: 'new', ua: false, ai: 'ok', files: IMG(id('1')), ack: { st: 'sent' }, hu: true, td: { why: 'human', at: T0, txt: 'אני רוצה נציג אנושי' }, hx: [{ w: 'b', t: 'שלום וברכה\nקיבלנו את ההזמנה של הדף האכיל.', at: T0 - 50000 }, { w: 'c', t: 'להוריד את השורה למטה', at: T0 - 40000 }], pv: { st: 'printed', src: 'direct', n: 0, alb: ['AAAAAAAAAA'], jobs: ['j1'] } },
   [id('2')]: { from: 'dana@cust.example', subj: 'עוד הזמנה', txt: 'עד מתי אתם פתוחים?', at: T0 - 120000, st: 'new', ua: false, ai: 'ok', files: IMG(id('2')), ack: { st: 'sent' }, td: { why: 'q', at: T0, txt: 'עד מתי אתם פתוחים?', kn: { id: 'kn' + 'a'.repeat(16), a: 'עד 22:00, ואם צריך – שאלו את יעל.' } } },
   [id('3')]: { from: 'eli@cust.example', subj: 'יום הולדת', txt: '10 עיגולים', at: T0 - 180000, st: 'new', ua: false, ai: 'ok', files: IMG(id('3')), pv: { st: 'sent', n: 1, alb: ['BBBBBBBBBB'], rv: 1 } },
   [id('4')]: { from: 'noa@cust.example', subj: '', txt: '', at: T0 - 240000, st: 'new', ua: false, ai: 'ok', files: IMG(id('4')), ask: { st: 'sent', k: 'print', r: 1, text: 'להדפיס?' } },
@@ -39,6 +39,7 @@ async function routes(page) {
     const L = Object.keys(B.m).filter((k) => B.m[k].st === 'new').map((k) => ({ document: dm(k), readTime: 'x' }));
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(L.length ? L : [{ readTime: 'x' }]) });
   });
+  await page.route(/:8080\/.*\/documents\/b\/biz-o\/edbc\/_cfg/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: pfx + 'edbc/_cfg', fields: { on: { booleanValue: !!B.cfg.on } } }) }));
   await page.route(/:9199\/v0\/b\//, (route) => route.fulfill({ status: 404, body: '' }));
   await page.route(/:5001\/.*/, async (route) => {
     const n = new URL(route.request().url()).pathname.split('/').pop(); let d = {}; try { d = JSON.parse(route.request().postData()).data; } catch (e) { /* */ }
@@ -82,12 +83,21 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   await pm.evaluate(() => EdbMail.list()); await until(() => pm.evaluate(() => !!document.querySelector('[data-a=edbmTodo]')), 15000);
   const bar = await txt(pm, '[data-a=edbmTodo]');
   check('1 ברשימה: כפתור "לטיפול (3)" (ביקשה נציג, שאלה, תקלה בהדפסה) ו"הגדרות גיטי" למנהל', /לטיפול \(3\)/.test(bar) && !!(await pm.$('[data-a=edbmCfg]')), bar);
+  // 11.12.2026 (בעל העסק): פריט "חדש" (אף אחד עוד לא טיפל בו) – נספר גם הוא, והכפתור מסומן
+  const nw = await pm.evaluate(() => { const M = EdbMail.M, n0 = EdbMail.nTodo(); M.L.push({ id: 'mz', from: 'x@cust.example', files: [], at: Date.now() }); const n1 = EdbMail.nTodo(); M.L.pop(); return { n0, n1, st: EdbMail.gst({ files: [] }).t }; });
+  check('1א פריט "חדש" נספר ב"לטיפול"', nw.n0 === 3 && nw.n1 === 4 && nw.st === 'חדש', nw);
+  await until(() => pm.evaluate(() => !!document.getElementById('gitiSt')), 8000);
+  const gs0 = await txt(pm, '#gitiSt');
+  check('1ב שורת "גיטי: כבויה" למעלה (המתג כבוי)', /גיטי: כבויה/.test(gs0), gs0);
   const L0 = await txt(pm, '#dlg');
   check('1 בכרטיס: "ביקשה נציג אנושי" ו"לטיפול: הלקוחה שאלה שאלה"', /הלקוחה ביקשה נציג אנושי – גיטי לא עונה/.test(L0) && /לטיפול: הלקוחה שאלה שאלה/.test(L0) && /גיטי שלחה להדפסה ישירה/.test(L0), L0.slice(0, 400));
   await click(pm, '[data-a=edbmTodo]'); await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 10000); await H.settle(pm, 300);
   const T = await txt(pm, '#dlg');
   const iWait = T.indexOf('ממתין לנציג (3)'), iAll = T.indexOf('כל הלקוחות');
   check('1 "ממתין לנציג (3)" למעלה, ואחריו "כל הלקוחות"', iWait >= 0 && iAll > iWait, T.slice(0, 300));
+  { const cv = await pm.evaluate(() => { const d = document.querySelector('#edbmT details'); return d ? { open: d.open, t: d.innerText } : null; });
+    check('7 (11.12) "לטיפול": ההתכתבות עם הלקוחה – המייל המקורי, ההודעה שלנו והתשובה שלה', !!cv && cv.open && /ההתכתבות עם הלקוחה \(3\)/.test(cv.t) && /להדפיס/.test(cv.t) && /קיבלנו את ההזמנה של הדף האכיל/.test(cv.t) && /להוריד את השורה למטה/.test(cv.t), cv);
+    const W7 = await wide(pm); check('7 360px: ההתכתבות בלי גלילה לצד', W7.sw <= W7.cw + 1 && W7.doc <= W7.vw + 1, W7); await shot(pm, '10-7-conv.png'); }
   const top = T.slice(iWait, iAll);
   check('1 "ממתין לנציג" – שלושת הפריטים עם הסיבה', /dana@cust\.example – הלקוחה ביקשה נציג אנושי/.test(top) && /dana@cust\.example – הלקוחה שאלה שאלה/.test(top) && /avi@cust\.example – ההדפסה בתחנה נכשלה/.test(top) && !/eli@|noa@/.test(top), top);
   const groups = await pm.evaluate(() => [...document.querySelectorAll('#edbmT h4[dir=ltr]')].map((h) => h.innerText.replace(/\s+/g, ' ').trim()));
@@ -194,14 +204,27 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   const W2 = await wide(pm);
   check('3 360px: בלי גלילה לצד', W2.sw <= W2.cw + 1 && W2.doc <= W2.vw + 1, W2);
   await shot(pm, '10-3-settings.png');
+  // 3א (11.12.2026, תקלה אצל בעל העסק): סימון "גיטי מנהלת…" ← "נוסחי הודעות" ← חזרה – הסימון והשינויים נשארים (עם הודעה שעוד לא נשמר)
+  await pm.evaluate(() => { document.getElementById('gcOn').checked = true; }); await pm.fill('#gcSig', 'בדיקה');
+  await click(pm, '[data-a=edbmTpl]'); await until(() => pm.evaluate(() => /נוסחי הודעות/.test(document.querySelector('#dlg')?.innerText || '') && !document.getElementById('gcOn')), 10000);
+  await H.settle(pm, 400);
+  await click(pm, '#dlg [data-a=edbmCfg]'); await until(() => pm.evaluate(() => !!document.getElementById('gcOn')), 10000);
+  const kp = await pm.evaluate(() => ({ on: document.getElementById('gcOn').checked, sig: document.getElementById('gcSig').value, warn: !!document.getElementById('gcKept'), o5: document.getElementById('gcO5').value }));
+  check('3א חזרה מ"נוסחי הודעות" – הסימון והחתימה נשארו, עם "עוד לא נשמרו"', kp.on && kp.sig === 'בדיקה' && kp.warn && kp.o5 === '09:00', kp);
+  check('3א עוד לא נשלחה שמירה', !B.calls.some((c) => c.d.op === 'cfg' && c.d.cfg));
+  await pm.fill('#gcSig', 'גיטי – המזכירה (AI)'); await pm.evaluate(() => { document.getElementById('gcOn').checked = false; });
   await pm.fill('#gcC5', '08:00'); const n0 = B.calls.length;
   await click(pm, '[data-a=edbmCfg2]'); await H.settle(pm, 400);
   check('3 שעות לא תקינות (סגירה לפני פתיחה) – לא נשלח', B.calls.length === n0);
-  await pm.fill('#gcC5', '14:00'); await pm.evaluate(() => { document.getElementById('gcOn').checked = true; });
+  await pm.fill('#gcC5', '14:00'); await pm.evaluate(() => { document.getElementById('gcOn').checked = true; document.getElementById('gcNoSig').checked = true; });
   await click(pm, '[data-a=edbmCfg2]'); await until(() => B.calls.some((c) => c.d.op === 'cfg' && c.d.cfg), 5000);
   const cs = B.calls.find((c) => c.d.op === 'cfg' && c.d.cfg);
   check('3 נשמר: שישי 09:00-14:00, המתג דלוק, המחיר מספר, שבת ריק', cs && cs.d.cfg.hrs[5] === '09:00-14:00' && cs.d.cfg.on === true && cs.d.cfg.price === 24.9 && cs.d.cfg.hrs[6] === '' && cs.d.cfg.hrs[0] === '10:00-22:00', cs && cs.d);
+  check('3ג (11.12) "בלי חתימה" נשלח בשמירה (nosig)', cs && cs.d.cfg.nosig === true, cs && cs.d);
   check('3 תקרת דפים יומית לעסק (pday): ריק = ללא הגבלה (null) – ברירת המחדל', cs && cs.d.cfg.pday === null && !(await pm.evaluate(() => document.getElementById('gcPday')?.value || '')), cs && cs.d);
+  await until(() => pm.evaluate(() => /פעילה/.test(document.getElementById('gitiSt')?.innerText || '')), 8000);
+  const gs1 = await txt(pm, '#gitiSt');
+  check('3ב אחרי שמירה עם המתג דלוק – "גיטי: פעילה"', /גיטי: פעילה/.test(gs1), gs1);
   check('5 מנהל העסק (לא מנהל-על) – בלי "מה גיטי למדה"', !(await pm.$('#gkL')));
   // 5. מנהל-על: "מה גיטי למדה" בהגדרות גיטי
   const Ss = await open('s'), ps = Ss.page;

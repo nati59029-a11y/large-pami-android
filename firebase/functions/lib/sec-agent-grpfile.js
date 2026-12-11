@@ -23,6 +23,7 @@ const GRP = require('./sec-grp');
 const FS = require('./sec-file-sniff');
 const WEB = require('./sec-agent-web');
 const ALT = require('./sec-agent-grpfile-alt'); // 10.12.2026: שרשרת גיבוי – מקור אחר כשההורדה נכשלה (עד 5), אתר לא רשמי רק באישור
+const DEV = require('./sec-agent-grpfile-dev'); // 10.12.2026: כשל סופי – הורדה דרך הטלפון (כרטיס dl) או כפתור "פתח והורד" (כרטיס open)
 
 const FILE_MAX = 10 * 1024 * 1024;
 const FETCH_MS = 20000, MIN_MS = 8000, LIST_MAX = 300, GRP_MAX = 1000, DM_MAX = 100;
@@ -188,7 +189,7 @@ async function deliver(db, tg, f, uid, staff, who) {
     return err('send-failed', 'לא הצלחתי לשלוח את הקובץ לקבוצה. לא נשלח.');
   }
   // 9. יומן – בלי תוכן; עובד – שום שורה ביומן (מנהלים קוראים אותו – כמו secretary.js writeLogs, סבב בדיקה 1 ליקוי 4)
-  if (!staff) await db.collection('sec_log').doc().set({ t: now, by: uid, who: 'sec', act: 'grpFile', ch: 'app', tgt: tg.gid, note: (f.host + ' · ' + f.sn.ext + ' · ' + f.buf.length).slice(0, 200) }).catch(() => {});
+  if (!staff) await db.collection('sec_log').doc().set(Object.assign({ t: now, by: uid, who: 'sec', act: 'grpFile', ch: 'app', tgt: tg.gid, note: (f.host + ' · ' + f.sn.ext + ' · ' + f.buf.length).slice(0, 200) }, f.via === 'phone' ? { via: 'phone' } : {})).catch(() => {}); // via – הורדה דרך הטלפון (sec-agent-grpfile-dev)
   return { ok: true, group: where(tg), file: f.fn, size: f.buf.length, type: f.sn.ext, domain: f.host, url: su };
 }
 
@@ -253,21 +254,23 @@ async function sendWebFile(a, ctx) {
     const ok0 = await allowed(db, p.t.gid, uid, staff);
     if (!ok0.ok) return Object.assign(ok0, { group: p.t.name });
   }
+  // 10.12.2026: כשל סופי (retry:false עם open) – כרטיס למכשיר: הורדה דרך הטלפון (יעד מדויק בלבד) או "פתח והורד"
+  const dev = (r) => DEV.card(r, ctx, { db, uid, staff, tg: C ? null : p.t, C, now: deps.now() });
   // 5. זמן
   const left = ctx.web && typeof ctx.web.left === 'function' ? ctx.web.left() : Infinity;
   const ms = Math.min(FETCH_MS, left - 5000);
-  if (ms < MIN_MS) return ALT.noTime(err('no-time', 'לא נשאר זמן להוריד את הקובץ בתשובה הזו. לא נשלח.'), st);
+  if (ms < MIN_MS) return dev(ALT.noTime(err('no-time', 'לא נשאר זמן להוריד את הקובץ בתשובה הזו. לא נשלח.'), st));
   const g0 = ALT.gate(st, c); // 10.12.2026: עד 5 ניסיונות לתור; דומיין שכבר נכשל – לא שוב
-  if (g0) return g0;
+  if (g0) return dev(g0);
   // 6. הורדה וזיהוי
   st.fileBusy = true;
   try {
     const ao = { db, uid, now: deps.now() };
     const f = await getFile(c, ms, ALT.fetchX(st)); // 10.12.2026: עוצרים בדרך אם הגענו לדומיין שכבר נכשל בתור
-    if (f.error) return await ALT.failOf(f, c, st, ctx, MIN_MS, ao);
+    if (f.error) return await dev(await ALT.failOf(f, c, st, ctx, MIN_MS, ao));
     // 10.12.2026: מקור לא רשמי אחרי כשל / חסימה רשמית קרובה – לא נשלח מיד; הצעה ושאלה (גם כשהיעד מדויק)
     const alt = await ALT.altOf(f, st, ctx, ao);
-    if (alt && alt.error) return alt;
+    if (alt && alt.error) return dev(alt);
     if (alt && !C) C = [p.t];
     if (C) {
       const now = deps.now();
@@ -288,8 +291,8 @@ async function sendWebFile(a, ctx) {
   } finally { st.fileBusy = false; }
 }
 
-// ההודעה הבאה של המשתמש אחרי הצעה (secretary.js, לפני המודל ולפני noex/pend). o: { uid, staff, text, now, who: { prefix, byN }, gate? }.
-// מחזירה null (אין הצעה / "לא" / משהו אחר – ההצעה נמחקה והשיחה ממשיכה כרגיל) או { text, log } – תשובה קבועה בלי מודל.
+// ההודעה הבאה של המשתמש אחרי הצעה (secretary.js, לפני המודל ולפני noex/pend). o: { uid, staff, text, now, who: { prefix, byN }, gate?, dl? }.
+// מחזירה null (אין הצעה / "לא" / משהו אחר – ההצעה נמחקה והשיחה ממשיכה כרגיל) או { text, log } – תשובה קבועה בלי מודל (הצעת dl – גם cards).
 // ההצעה נמחקת בטרנזקציה לפני כל דבר אחר – נצרכת פעם אחת. היעדים – רק מתוך ההצעה (שנבחרו מהרשימה האמיתית); ההרשאה נבדקת שוב לפני השליחה.
 const firstLine = (t) => String(t || '').split('\n').map((x) => x.trim()).find(Boolean) || '';
 const NUM_RE = /^(?:מספר\s*|אפשרות\s*)?([1-9])\s*[.)]?(?:[\s.!,]+(?:תודה|בבקשה))*[\s.!,]*$/;
@@ -327,6 +330,8 @@ async function confirmPending(db, o) {
   if (!c.ok) return no(err('blocked-url', 'כתובת לא מותרת. לא נשלח.'));
   const ok0 = await allowed(db, tg.gid, uid, !!o.staff);
   if (!ok0.ok) return no(ok0);
+  // 10.12.2026: הצעה מסוג dl (יעד לא מדויק + האתר חסם את השרת) – בלי הורדה כאן: משימה וכרטיס dl (o.dl – הבקשה הנוכחית עם dl:1), אחרת "פתח והורד"
+  if (p.k === 'dl') return DEV.confirmDl(db, p, tg, c, { uid, staff: !!o.staff, dl: o.dl === true, now: o.now });
   const f = await getFile(c, FETCH_MS);
   if (f.error) return no(f);
   if (f.sha !== p.sha || f.buf.length !== p.fs || f.fn !== p.fn) return { text: 'הקובץ באתר השתנה מאז שהצעתי. לא נשלח.', log: ['grpFileCf', 'changed', tg.gid] };
@@ -342,4 +347,5 @@ async function run(name, a, ctx) {
   return { error: 'not-available', note: 'הכלי לא זמין' };
 }
 
-module.exports = { NAMES, DECL, SCREEN, LABEL, WHERE, PROMPT, namesFor, run, deps, norm, inText, pick, TYPES, FILE_MAX, confirmPending, candOf, answerOf, PROP_MS, REDIR_HOST, propRef, fnShow };
+module.exports = { NAMES, DECL, SCREEN, LABEL, WHERE, PROMPT, namesFor, run, deps, norm, inText, pick, TYPES, FILE_MAX, confirmPending, candOf, answerOf, PROP_MS, REDIR_HOST, propRef, fnShow,
+  WHY_F, deliver, toWhere, userNote, askText }; // 10.12.2026: WHY_F … askText – ל-sec-agent-grpfile-dev (secDevFile)

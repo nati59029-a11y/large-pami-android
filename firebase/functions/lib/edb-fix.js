@@ -23,6 +23,7 @@ const SPEC = {
   'tx.del': { req: { d: 'D', i: 'I' }, opt: {} },
   'd.set': { req: { d: 'D' }, opt: DF, min: 1 },
   'd.keyOff': { req: { d: 'D' }, opt: {} },
+  'd.bg': { req: { d: 'D', kc: ['c'], bg: ['c'] }, opt: { kt: ['n', 1, 80] } }, // 11.12.2026: החלפת צבע רקע אחיד
   k: { req: { k: ['k'] }, opt: { sh: ['sh'], w: ['n', 1, 28.7], h: ['n', 1, 28.7] } },
   lay: { req: { items: 'L' }, opt: {} },
   cut: { req: { on: ['b'] }, opt: {} },
@@ -40,6 +41,8 @@ const FIX_SYS = 'EDB-FIX-V1. את עוזרת עריכה של עסק שמדפיס
   + 'ow (עובי מסגרת 0–20), sh (צל), x,y (מיקום מרכז השורה בתוך הצורה: 0–1, 0.5 = מרכז, y קטן = למעלה), arc ("" ישר / "top" קשת עליונה / "bot" תחתונה – בעיגול), r (סיבוב במעלות). '
   + '{"op":"d.set","d":עיצוב,...} – התמונה: x,y (הזזה ביחס לגודל הצורה, -5–5; x חיובי = ימינה, y חיובי = למטה), z (זום 1–6), rot (סיבוב במעלות), fl (היפוך), '
   + 'br/ct/sat (בהירות / ניגודיות / רוויה, -100–100), auto (שיפור אוטומטי). {"op":"d.keyOff","d":עיצוב} – ביטול הסרת רקע. '
+  + '{"op":"d.bg","d":עיצוב,"kc":"#rrggbb","bg":"#rrggbb","kt":1–80} – החלפת צבע הרקע: kc – צבע הרקע הנוכחי כפי שהוא נראה בתמונה המצורפת, bg – הצבע החדש, kt – רגישות (ברירת מחדל 25; רקע עם גוונים קלים – 35–45). '
+  + 'רק כשהרקע אחיד בצבע אחד שונה מהדמות (למשל רקע לבן חלק); רקע מצולם / מעורב / דומה לצבע הדמות – "human". "להוריד את הרקע" בלי צבע – bg "#ffffff" (בלי דיו). '
   + 'd = אינדקס העיצוב מהמפרט, או -1 לכל העיצובים. '
   + '{"op":"k","k":"c12"} – פריסה קבועה (full, a5, fullL, a5L, c6, c12, c24, c36, c48, s6, s12, s24, s36, s48: c = עיגולים, s = ריבועים, המספר = הכמות בדף), '
   + 'או {"op":"k","k":"cu","sh":"c"/"s"/"r","w":ס"מ,"h":ס"מ} – גודל חופשי שממלא דף. '
@@ -55,7 +58,7 @@ function specBrief(spec, atts) {
   for (const p of P) for (const q of p.slots) { cnt[q.d] = (cnt[q.d] || 0) + 1; if (!size[q.d]) size[q.d] = q.sh === 'c' ? 'עיגול ' + C.cm(q.w) + ' ס"מ' : q.sh === 's' ? 'ריבוע ' + C.cm(q.w) + ' ס"מ' : 'מלבן ' + C.cm(q.rt ? q.h : q.w) + '×' + C.cm(q.rt ? q.w : q.h) + ' ס"מ'; }
   return {
     layout: J.layTxt(spec), k: spec.k, pages: P.length, cut: spec.cut, sheets: spec.sheets,
-    designs: spec.ds.map((d, i) => ({ d: i, slots: cnt[i] || 0, size: size[i] || '', img: d.im != null ? d.im : spec.gi, x: r1(d.x), y: r1(d.y), z: r1(d.z), rot: d.rot, fl: d.fl, br: d.br, ct: d.ct, sat: d.sat, auto: d.auto, key: !!d.kc,
+    designs: spec.ds.map((d, i) => ({ d: i, slots: cnt[i] || 0, size: size[i] || '', img: d.im != null ? d.im : spec.gi, x: r1(d.x), y: r1(d.y), z: r1(d.z), rot: d.rot, fl: d.fl, br: d.br, ct: d.ct, sat: d.sat, auto: d.auto, key: !!d.kc, bg: d.bg || '',
       tx: d.tx.map((t, j) => ({ i: j, s: t.s, f: t.f, b: t.b, sz: t.sz, col: t.col, ol: t.ol, ow: t.ow, sh: t.sh, x: r1(t.x), y: r1(t.y), arc: t.arc, r: t.r || 0 })) })).filter((x) => x.slots),
     images: spec.imgs.map((m, i) => (m ? { img: i, w: m.w, h: m.h } : null)).filter(Boolean),
     attachments: (atts || []).map((a, i) => ({ att: i, name: String(a.name || '').slice(0, 60), type: a.type })),
@@ -130,10 +133,13 @@ function applyOps(spec0, ops, att) {
       for (const i of tgt(o.d)) { if (s.ds[i].tx.length >= C.TXMAX) return { err: 'tx-max' }; s.ds[i].tx.push(Object.assign({}, NEW_T, pick(o, TXF), { s: o.s })); }
     } else if (o.op === 'd.set') {
       for (const i of tgt(o.d)) Object.assign(s.ds[i], pick(o, DF));
+    } else if (o.op === 'd.bg') {
+      for (const i of tgt(o.d)) Object.assign(s.ds[i], { kc: o.kc.toLowerCase(), kt: o.kt != null ? o.kt : 25, bg: o.bg.toLowerCase() });
+      for (const i of tgt(o.d)) if (s.ds[i].bg === '#ffffff') delete s.ds[i].bg; // לבן = בלי דיו, כמו הסרת רקע רגילה
     } else if (o.op === 'd.keyOff') {
       const L = tgt(o.d).filter((i) => s.ds[i].kc);
       if (!L.length) return { err: 'no-key' };
-      for (const i of L) { delete s.ds[i].kc; delete s.ds[i].kt; }
+      for (const i of L) { delete s.ds[i].kc; delete s.ds[i].kt; delete s.ds[i].bg; }
     } else if (o.op === 'k') {
       s.k = o.k; delete s.mx; s.slots = [];
       if (o.k === 'cu') s.cu = { sh: o.sh, w: Math.round(o.w * 10), h: Math.round((o.sh === 'r' ? o.h : o.w) * 10) };
@@ -158,7 +164,7 @@ function applyOps(spec0, ops, att) {
       if (!a || !J.okP(a.p) || !(a.w > 0 && a.h > 0)) return { err: 'att' };
       let k = s.imgs.findIndex((m) => m && m.p === a.p);
       if (k < 0) { if (s.imgs.length >= J.IMG_MAX) return { err: 'img-max' }; const F = C.fitCap(a.w, a.h, C.CAP); s.imgs.push({ p: a.p, w: F.w, h: F.h, cap: C.CAP, name: String(a.name || 'תמונה').slice(0, 60) }); k = s.imgs.length - 1; }
-      for (const i of tgt(o.d)) { Object.assign(s.ds[i], { x: 0, y: 0, z: 1, rot: 0, fl: false, im: k }); delete s.ds[i].kc; delete s.ds[i].kt; }
+      for (const i of tgt(o.d)) { Object.assign(s.ds[i], { x: 0, y: 0, z: 1, rot: 0, fl: false, im: k }); delete s.ds[i].kc; delete s.ds[i].kt; delete s.ds[i].bg; }
     } else return { err: 'op' };
   }
   const n = J.specNorm(s);
@@ -180,6 +186,7 @@ function chgText(ops, spec) {
     else if (o.op === 'tx.add') out.push('• נוסף כיתוב');
     else if (o.op === 'tx.del') out.push('• הוסרה שורת כיתוב ' + (o.i + 1));
     else if (o.op === 'd.set') out.push('• התמונה: ' + and([...new Set(Object.keys(DF).filter((k) => o[k] !== undefined).map((k) => DW[k]))]));
+    else if (o.op === 'd.bg') out.push(o.bg.toLowerCase() === '#ffffff' ? '• הרקע הוסר' : '• צבע הרקע הוחלף');
     else if (o.op === 'd.keyOff') out.push('• בוטלה הסרת הרקע');
     else if (o.op === 'k' || o.op === 'lay') out.push('• הפריסה שונתה' + (spec ? ': ' + J.layTxt(spec) : ''));
     else if (o.op === 'cut') out.push(o.on ? '• נוספו קווי חיתוך' : '• הוסרו קווי החיתוך');
@@ -214,7 +221,7 @@ const FWD_HDR = /^\s*(?:from|to|cc|date|sent|subject|מאת|אל|עותק|תאר
 const OK_AT = [].concat(...[0, 1, 2, 3, 4, 5, 6].map((d) => [7, 12, 18].map((h) => Date.UTC(2026, 0, 4 + d, h - 2))));
 function custText(t, cfg, subj) {
   const c = cfg || {}, sig = EM.sigOf(c), cp = Object.assign({ price: 0 }, c), fw = EM.isFwd(subj);
-  const own = new Set([EM.ackText(c, false), EM.printAskText(c), EM.delayText(c), EM.priceText(cp), EM.okText(c, Date.now()), ...OK_AT.map((at) => EM.okText(c, at)), humText(sig, c), EM.humAckText(c), imgText(sig, c), sig].join('\n').split('\n').map(lnNorm).filter((l) => l.length > 6));
+  const own = new Set([EM.hiText(c), EM.tdText(c), EM.ackText(c, false), EM.printAskText(c), EM.delayText(c), EM.priceText(cp), EM.okText(c, Date.now()), ...OK_AT.map((at) => EM.okText(c, at)), humText(sig, c), EM.humAckText(c), imgText(sig, c), sig].join('\n').split('\n').map(lnNorm).filter((l) => l.length > 6));
   const out = [];
   for (const l of String(t || '').split(/\r?\n/)) {
     if (fw && FWD_HDR.test(l.replace(/^[\s>]+/, ''))) continue;

@@ -28,7 +28,7 @@ function keyed(src,kc,kt){const rgb=C.hexRgb(kc);if(!rgb||!src||!src.width)retur
  KCH.push({src,kc,kt,cv});let tot=0;KCH.forEach(e=>{tot+=e.cv.width*e.cv.height});while(KCH.length>1&&(tot>6e6||KCH.length>6)){const e=KCH.shift();tot-=e.cv.width*e.cv.height;e.cv.width=e.cv.height=0}return cv}
 function freeKey(){while(KCH.length){const e=KCH.pop();e.cv.width=e.cv.height=0}}
 function draw(g,W,H,o){const d=o.d,I=o.img,wp=o.wMm*o.ppm,hp=o.hMm*o.ppm,SRC=d.kc&&o.src?keyed(o.src,d.kc,+d.kt||25):o.src;
- g.save();g.setTransform(1,0,0,1,0,0);g.fillStyle='#fff';g.fillRect(0,0,W,H);
+ g.save();g.setTransform(1,0,0,1,0,0);g.fillStyle=d.kc&&d.bg?d.bg:'#fff';g.fillRect(0,0,W,H);
  if(I&&SRC){const f=cov(I,d,wp,hp,(o.bl||0)*o.ppm),sc=f.sc;
   g.translate(o.ox+wp/2+f.tx,o.oy+hp/2+f.ty);g.rotate((+d.rot||0)*DEG);g.scale(d.fl?-1:1,1);g.imageSmoothingQuality='high';
   g.drawImage(SRC,-I.w*sc/2,-I.h*sc/2,I.w*sc,I.h*sc);g.setTransform(1,0,0,1,0,0)}
@@ -57,6 +57,7 @@ ${sec('adj','בהירות ושיפור'+(d.auto||d.br||d.ct||d.sat?' (פעיל)'
 ${rng('br','בהירות',-100,100,1,d.br)}${rng('ct','ניגודיות',-100,100,1,d.ct)}${rng('sat','רוויה',-100,100,1,d.sat)}`)}
 ${sec('key','הסרת רקע לפי צבע'+(d.kc?' (פעיל)':''),`<p class="note" style="margin:4px 0 8px">לוחצים על צבע בתמונה, וצבעים דומים הופכים לשקופים (בהדפסה: בלי דיו, כלומר לבן).</p>
 <div class="edR"><button class="btn ${E.pick?'':'g '}s" data-a="edbPick">${E.pick?'לחצו על הצבע בתמונה…':'🎯 בחירת צבע בתמונה'}</button>${d.kc?`<span style="flex:none;width:36px;height:36px;border-radius:8px;border:2px solid var(--line);background:${esc(d.kc)}" aria-label="הצבע שנבחר"></span><button class="btn g s" data-a="edbKcOff">ביטול ההסרה</button>`:''}</div>
+${d.kc?`<div class="edR" style="align-items:center"><label class="f" style="flex:1"><span>צבע במקום הרקע${d.bg?'':' (עכשיו: בלי דיו – לבן)'}</span><input type="color" data-c="edbBg" value="${esc(d.bg||'#ffffff')}" style="width:100%;min-height:44px"></label>${d.bg?'<button class="btn g s" data-a="edbBgOff">בלי צבע</button>':''}</div>`:''}
 ${d.kc?rng('kt','רגישות (כמה צבעים דומים יוסרו)',1,80,1,d.kt||25):''}`)}
 ${sec('txt','כיתוב'+(d.tx.length?' ('+d.tx.length+(d.tx.length===1?' שורה)':' שורות)'):''),txtHtml(d,L,sel,t))}`;
  return h}
@@ -123,7 +124,10 @@ CHG.edbTC=el=>{const t=D().tx[S().sel];if(!t)return;const k=el.dataset.k;t[k]=k=
 ACT.edbTR0=()=>{const t=D().tx[S().sel];if(!t)return;t.r=0;szSync(t);soon()};
 ACT.edbRot=el=>{const d=D();let r=Math.round((+d.rot||0)+(+el.dataset.v));r=((r+180)%360+360)%360-180;d.rot=r;sync();soon()};
 ACT.edbPick=()=>{E.pick=!E.pick;P().redraw()};
-ACT.edbKcOff=()=>{const d=D();delete d.kc;delete d.kt;E.pick=false;P().redraw()};
+ACT.edbKcOff=()=>{const d=D();delete d.kc;delete d.kt;delete d.bg;E.pick=false;P().redraw()};
+// 11.12.2026: צבע במקום הרקע שהוסר (d.bg; רק עם הסרת רקע). בלי – לבן (בלי דיו), כמו קודם
+CHG.edbBg=el=>{const d=D(),v=String(el.value||'').toLowerCase();if(!d.kc||!/^#[0-9a-f]{6}$/.test(v))return;d.bg=v;P().redraw()};
+ACT.edbBgOff=()=>{const d=D();delete d.bg;P().redraw()};
 ACT.edbFl=()=>{const d=D();d.fl=!d.fl;soon()};
 ACT.edbFit=el=>{const d=D(),v=el.dataset.v,I=P().imgOfD(d),L=P().lay();if(v==='reset'){Object.assign(d,{x:0,y:0,z:1,rot:0,fl:false})}else{d.x=0;d.y=0;
  if(v==='cover')d.z=1;else if(I){const q=Math.round(d.rot/90)%2!==0,a=q?I.h:I.w,b=q?I.w:I.h;d.z=Math.max(0.3,Math.min(L.w/a,L.h/b)/Math.max(L.w/a,L.h/b))}}sync();soon()};

@@ -845,7 +845,7 @@ async function secChat(request) {
   let gfFixed = null, gfStep = 0; // 1 – בתוך meter; 2 – אחרי meter
   if (agent && GRP.grpOn(who)) {
     try {
-      gfFixed = await require('./lib/sec-agent-grpfile').confirmPending(db, { uid: who.uid, staff: !!stf, text, now,
+      gfFixed = await require('./lib/sec-agent-grpfile').confirmPending(db, { uid: who.uid, staff: !!stf, text, now, dl: input.dl === 1, // dl – הצעת הורדה דרך הטלפון: כרטיס dl רק כשהמכשיר הזה יודע להוריד
         who: { prefix: typeof who.prefix === 'string' ? who.prefix : null, byN: String((request.auth && request.auth.token && request.auth.token.email) || '').split('@')[0].slice(0, 100) },
         gate: async () => { gfStep = 1; await meter(db, who.uid, tier, false, cfg.rate); gfStep = 2; } });
     } catch (e) {
@@ -939,6 +939,7 @@ async function secChat(request) {
     if (!gfFixed) await meter(db, who.uid, tier, false, cfg.rate); // נוסח קבוע – בלי מודל ובלי עלות (הצעת קובץ – כבר נבדק ב-gate)
     reply = fixed.text; mode = 'ok';
     logs.push(fixed.log);
+    if (gfFixed && Array.isArray(gfFixed.cards)) cards.push(...gfFixed.cards); // 10.12.2026: "כן" להצעת הורדה דרך הטלפון – כרטיס dl / open
   } else if (pol.sensitive) {
     // שאלה שמבקשת מסקנה לפי מצב בריאותי/משפחתי (6.3 כלל 3): תשובה קבועה, בלי מודל ובלי עלות
     await meter(db, who.uid, tier, false, cfg.rate);
@@ -974,6 +975,7 @@ async function secChat(request) {
     // התחילית של העסק (נתיב הקובץ ב-Storage) והשם שבהודעה (byN – תחילית המייל, כמו isMyName בחוקים)
     ctx.grpFeat = GRP.grpOn(who); ctx.who.prefix = typeof who.prefix === 'string' ? who.prefix : null; ctx.who.byN = String((request.auth && request.auth.token && request.auth.token.email) || '').split('@')[0].slice(0, 100);
     ctx.gfDefer = true; // 10.12.2026 (סבב בדיקה 1, ליקוי 1): הצעת קובץ לא נכתבת מהכלי – רק עם התשובה (למטה, באותו batch)
+    ctx.dl = input.dl === 1; // 10.12.2026 (הורדה דרך הטלפון): רק אפליקציה שיודעת להוריד (CapacitorHttp) שולחת dl:1 – אחרת כשל סופי מקבל כרטיס "פתח והורד" בלבד
     Object.assign(ctx, { attNew, attFiles, attSeen: new Set(), brLimited }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
     if (stf) Object.assign(ctx, { staff: stf, brLimited: false, fin: null, pay: null, notes: null, grpOn: false }); // 3.12.2026 (שלב 8): עובד – הכלים נבדקים מול STAFF (ctx.staff); בלי נתוני כספים ושכר בהקשר
     ctx.aq = input.aq === 1; // 3.12.2026 (שלב 7ב, תיקון סבב 1, ליקוי 4): רק אפליקציה שמכירה את התור שולחת aq:1; בלי זה – "לבד" כמו בשלב 7
@@ -1601,6 +1603,25 @@ exports.secState = onCall(wrap('secState', secState));
 exports.secConsent = onCall(wrap('secConsent', secConsent));
 exports.secSetup = onCall(wrap('secSetup', secSetup));
 // שלב 2. secChat: מפתח ה-AI מהכספת (אותו סוד של הזיהוי החכם – 9.3), זמן מספיק לכמה סבבי כלים
+// 10.12.2026 (גיטי – הורדה דרך הטלפון, lib/sec-agent-grpfile-dev.js): secDevFile({ id, b64, cd?, fu? }) – המכשיר מחזיר את הקובץ שהוריד בעקבות כרטיס dl.
+// אותו שער כמו secChat (מנהל / עובד עם הסכמה), הדגל agent ותוספת הקבוצות. הבדיקות עצמן (בעלות, חד-פעמיות, תוקף, 7MB, sniff, allowed, deliver) – ב-devFile.
+// התוצאה נשמרת גם כהודעת גיטי בשיחה (sec_chat/{uid}/m), כדי שתופיע גם אחרי טעינה מחדש. רישום: מנהל – ב-deliver (via:'phone') או שורת כשל; עובד – בלי יומן
+async function secDevFile(request) {
+  const input = inputObject(request);
+  const { who, cfg, db, stf } = await gate(request, { consent: true, staff: true });
+  if (!AG.agentOn(cfg, who.uid) || !GRP.grpOn(who)) throw deny('not-available', 'האפשרות לא זמינה');
+  for (const k of ['id', 'b64', 'cd', 'fu']) if (input[k] !== undefined && input[k] !== null && typeof input[k] !== 'string') throw bad('bad-input', 'הבקשה לא תקינה');
+  const now = Date.now();
+  const r = await require('./lib/sec-agent-grpfile-dev').devFile(db, { uid: who.uid, staff: !!stf, id: input.id, b64: input.b64, cd: input.cd, fu: input.fu, now,
+    who: { prefix: typeof who.prefix === 'string' ? who.prefix : null, byN: String((request.auth && request.auth.token && request.auth.token.email) || '').split('@')[0].slice(0, 100) } });
+  const b = db.batch();
+  const ref = db.collection(`sec_chat/${who.uid}/m`).doc();
+  b.set(ref, { t: now, role: 'a', text: r.text, mode: 'ok', deep: false });
+  if (!stf && !r.sent) b.set(db.collection('sec_log').doc(), logData(who.uid, 'sec', 'grpFileDev', { note: String(r.code || '').slice(0, 30) }));
+  await b.commit().catch((e) => logger.warn('secDevFile: save failed', { code: e && e.code }));
+  return { ok: r.ok, sent: !!r.sent, asked: !!r.asked, code: r.code, text: r.text, id: ref.id };
+}
+exports.secDevFile = onCall({ timeoutSeconds: 60, memory: '512MiB' }, wrap('secDevFile', secDevFile));
 exports.secChat = onCall({ secrets: [AI.GEMINI_API_KEY, SENS.SEC_SENS_KEY], timeoutSeconds: 180, memory: '512MiB' }, wrap('secChat', secChat));
 exports.secChatLoad = onCall({ secrets: [SENS.SEC_SENS_KEY] }, wrap('secChatLoad', secChatLoad));
 exports.secMirrorPut = onCall(wrap('secMirrorPut', secMirrorPut));
