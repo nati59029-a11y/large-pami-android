@@ -32,6 +32,10 @@ const prep = (fn) => env.withSecurityRulesDisabled((c) => fn(c.firestore()));
 async function get(p) { let v = null; await prep(async (d) => { const s = await d.doc(p).get(); v = s.exists ? s.data() : null; }); return v; }
 async function coll(p) { let v = []; await prep(async (d) => { v = (await d.collection(p).get()).docs.map((x) => Object.assign({ id: x.id }, x.data())); }); return v; }
 async function put(p, data) { const c = Object.assign({}, data); delete c.id; await prep((d) => d.doc(p).set(c)); }
+// 11.12.2026: שינוי מצב של עבודת edbq בבדיקה – מחיקה ויצירה מחדש (create, לא update), כדי שהטריגר האמיתי secEdbmJobB באמולטור הפונקציות (ב-CI)
+// לא יעבד את אותו מעבר במקביל לקריאה הישירה של הבדיקה (jobUpd / upd) ויתפוס את הנעילה קודם (שם השליחה ל-Google המדומה לא זמינה). מקומית בלי functions – אותו דבר
+async function jput(p, data) { const c = Object.assign({}, data); delete c.id; await prep(async (d) => { await d.doc(p).delete(); await d.doc(p).set(c); }); }
+async function until(fn, ms) { const t0 = Date.now(); let v; while (!(v = await fn()) && Date.now() - t0 < (ms || 5000)) await new Promise((r) => setTimeout(r, 100)); return v; }
 const store = () => require(require.resolve('firebase-admin/storage', { paths: [path.join(H.ROOT, 'functions')] })).getStorage().bucket(BUCKET);
 const fileOf = async (p) => { try { return (await store().file(p).download())[0]; } catch (e) { return null; } };
 const req = (uid, data) => ({ auth: uid ? { uid, token: { email: uid + '@x.invalid' } } : undefined, data: data || {} });
@@ -126,7 +130,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     const files = (o && o.files) || [F('a.jpg', await realJpg(1200, 900)), F('b.jpg', await realJpg(700, 1000))];
     return mailAndWork(Object.assign({ from: 'Dana Cohen <dana@cust.example>', headers: AUTH('cust.example'), subject: (o && o.subj) || 'דף אכיל', text, files }, (o && o.m) || {}), { ai: planAi((o && o.plan) || NOPLAN) });
   }
-  const jobsDone = async (st) => { for (const j of await jobsA()) await put(`b/${A}/edbq/${j.id}`, Object.assign({}, j, { st: st || 'done' })); };
+  const jobsDone = async (st) => { for (const j of await jobsA()) await jput(`b/${A}/edbq/${j.id}`, Object.assign({}, j, { st: st || 'done' })); };
   const jobUpd = async () => inBiz(A, async () => EMC.jobUpd((await jobsA())[0].id, Date.now()));
   before(() => { process.env.SEC_EDBM_TEST_BUCKET = BUCKET; });
   beforeEach(async () => { await seed(); await store().deleteFiles({ prefix: 'b/' }).catch(() => {}); GO.state.sent.length = 0; });
@@ -157,7 +161,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal((await work(x.id, { ai: planAi(NOPLAN) })).edb, 'dup');
     assert.equal(sent().length, 1); assert.equal((await jobsA()).length, 2);
     // עבודה אחת done – עוד לא; שתיהן – הודעה אחת, גם כשהטריגר והניקוי רצים במקביל
-    await put(`b/${A}/edbq/${J[0].id}`, Object.assign({}, J[0], { st: 'done' }));
+    await jput(`b/${A}/edbq/${J[0].id}`, Object.assign({}, J[0], { st: 'done' }));
     assert.equal(await jobUpd(), 'wait');
     await jobsDone();
     const rr = await Promise.all([jobUpd(), inBiz(A, (db) => EMC.clean(db, Date.now(), { bucket: BUCKET })), jobUpd()]);
@@ -170,7 +174,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
 
   // 11.12.2026: "ממתין לאיסוף" – התחנה שמרה את העבודות (st 'hold'); הודעה אחת ללקוחה, בלי "הודפס בהצלחה" אחרי ההדפסה בחנות
   const upd = (jid, k, now) => inBiz(A, () => EMC.jobUpd(jid, now || Date.now(), k));
-  const hold = async (j, at) => put(`b/${A}/edbq/${j.id}`, Object.assign({}, j, { st: 'hold', code: 'hold', msg: 'ממתין לאיסוף', tk: E1, holdAt: at || Date.now() }));
+  const hold = async (j, at) => jput(`b/${A}/edbq/${j.id}`, Object.assign({}, j, { st: 'hold', code: 'hold', msg: 'ממתין לאיסוף', tk: E1, holdAt: at || Date.now() }));
   it('ממתין לאיסוף: 2 דפים נשמרו → מייל "ממתין לאיסוף" אחד בשרשור (בלי פתיח); הודפסו בחנות → בלי "הודפס בהצלחה"', async () => {
     await cfg();
     const { x, r } = await mail('בבקשה להדפיס, תודה');
@@ -190,7 +194,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.deepEqual((await jobsA()).map((j) => j.st), ['hold', 'hold'], 'פחות מ-3 ימים – לא פג');
     assert.equal(sent().length, 2);
     // הלקוחה הגיעה – שני הדפים הודפסו
-    for (const j of await jobsA()) await put(`b/${A}/edbq/${j.id}`, Object.assign({}, j, { st: 'done', code: 'done' }));
+    for (const j of await jobsA()) await jput(`b/${A}/edbq/${j.id}`, Object.assign({}, j, { st: 'done', code: 'done' }));
     assert.equal(await upd(J[0].id, 'end'), 'held');
     await inBiz(A, (db) => EMC.clean(db, Date.now(), { bucket: BUCKET }));
     [m] = await edbmA();
@@ -212,7 +216,8 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     const st = Object.fromEntries((await jobsA()).map((j) => [j.id, j]));
     assert.equal(st[J[0].id].st, 'err'); assert.equal(st[J[0].id].code, 'expired'); assert.equal(st[J[0].id].holdAt, now - 3 * DAY - 60000, 'holdAt נשאר');
     assert.equal(st[J[1].id].st, 'hold', 'השני – עוד לא 3 ימים');
-    [m] = await edbmA();
+    // clean עצמו משנה את העבודה (hold → err) – ב-CI גם הטריגר האמיתי מעבד אותה (pickExp) ועשוי לנצח; מחכים לתוצאה הסופית
+    [m] = await until(async () => { const r = await edbmA(); return r[0] && r[0].td ? r : null; }) || await edbmA();
     assert.equal(m.pv.st, 'perr'); assert.equal(m.pv.why, 'pickup'); assert.equal(m.td.why, 'pickup');
     assert.equal(m.erm, undefined, 'בלי "יש עיכוב"'); assert.equal(m.tdm, undefined, 'בלי הודעת "לטיפול"'); assert.equal(sent().length, 1);
     assert.equal(await upd(J[0].id, 'exp'), 'state', 'פעם אחת');
@@ -221,7 +226,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     await cfg();
     await mail('בבקשה להדפיס, תודה');
     const J = await jobsA(), n0 = sent().length;
-    for (const j of J) await put(`b/${A}/edbq/${j.id}`, Object.assign({}, j, { st: 'err', code: 'expired', holdAt: Date.now() - 3 * DAY - 1 }));
+    for (const j of J) await jput(`b/${A}/edbq/${j.id}`, Object.assign({}, j, { st: 'err', code: 'expired', holdAt: Date.now() - 3 * DAY - 1 }));
     assert.equal(await upd(J[0].id, 'exp'), 'pickup');
     assert.equal(await upd(J[1].id, 'exp'), 'state', 'פעם אחת');
     await inBiz(A, (db) => EMC.clean(db, Date.now(), { bucket: BUCKET }));
