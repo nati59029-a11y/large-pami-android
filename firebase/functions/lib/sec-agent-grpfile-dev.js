@@ -25,15 +25,23 @@ const OPEN_NOTE = ' מתחת לתשובה מוצג למשתמש כפתור "פת
 const devRef = (db, id) => db.doc('sec_stq/d' + id);
 const GF = () => require('./sec-agent-grpfile'); // מחזורי – נטען בזמן ריצה
 
-// יצירת המשימה. o: { uid, url, tg: { gid, name, dm }, staff, userText, now }
+// יצירת המשימה. o: { uid, url, tg: { gid, name, dm }, staff, userText (או ud – מהצעה שמורה), now }
 async function ticket(db, o) {
   const id = crypto.randomBytes(12).toString('hex');
   await devRef(db, id).create({ uid: o.uid, url: o.url, gid: o.tg.gid, name: String(o.tg.name || '').slice(0, 100), dm: o.tg.dm === true, staff: !!o.staff,
-    ud: [...ALT.userDomains(o.userText)].slice(0, 10), t: o.now, until: o.now + DL_MS });
+    ud: (Array.isArray(o.ud) ? o.ud.filter((x) => typeof x === 'string').map((x) => x.slice(0, 253)) : [...ALT.userDomains(o.userText)]).slice(0, 10), t: o.now, until: o.now + DL_MS });
   return id;
 }
 
-// אחרי כשל סופי של sendWebFile (retry:false עם open) – כרטיס אחד לתור. o: { db, uid, staff, tg (יעד מדויק שעבר allowed, או null), now }
+// 10.12.2026 (יעד לא מדויק + כל המקורות חסמו): שאלה "להוריד דרך הטלפון ולשלוח ל…?" – הצעה מסוג dl באותו מקום ובאותו סגנון (sec_stq/f{uid}, 10 דקות),
+//   { uid, k:'dl', url (הכתובת המקורית), c: [{ gid, name, dm }], ud, t, until }. "כן" → confirmPending: allowed טרי, משימה d{id} וכרטיס dl (רק כשהבקשה של ה"כן" עם dl:1), אחרת כרטיס open.
+const ASK_DL = 'האתר חוסם הורדה מהשרת.';
+function askDl(C) {
+  if (C.length === 1) return ASK_DL + ' להוריד דרך הטלפון ולשלוח ' + GF().toWhere(C[0]) + '? (כן / לא)';
+  return ASK_DL + ' להוריד דרך הטלפון ולשלוח – לאן?\n' + C.map((x, i) => (i + 1) + '. ' + (x.dm ? 'שיחה פרטית עם ' : 'קבוצה ') + '"' + x.name + '"').join('\n') + '\nכתבו את המספר, או "לא" לביטול.';
+}
+
+// אחרי כשל סופי של sendWebFile (retry:false עם open) – כרטיס אחד לתור. o: { db, uid, staff, tg (יעד מדויק שעבר allowed, או null), C (מועמדים שעברו allowed, כשאין יעד מדויק), now }
 async function card(out, ctx, o) {
   if (!out || out.retry !== false || !out.open || !Array.isArray(ctx.cards)) return out;
   const st = ctx._web || {};
@@ -41,6 +49,16 @@ async function card(out, ctx, o) {
   const c = G.urlCheck(String(out.open.url || ''));
   if (!c.ok) return out;
   st.devCard = true;
+  // יעד לא מדויק במכשיר שיודע להוריד – שאלה (בלי כרטיס); במכשיר ישן – "פתח והורד" כמו קודם
+  if (ctx.dl === true && !o.tg && Array.isArray(o.C) && o.C.length && o.uid) {
+    try {
+      const doc = { uid: o.uid, k: 'dl', url: c.url, c: o.C.slice(0, 5).map((x) => ({ gid: x.gid, name: x.name, dm: x.dm === true })),
+        ud: [...ALT.userDomains(ctx.userText)].slice(0, 10), t: o.now, until: o.now + GF().PROP_MS };
+      if (ctx.gfDefer === true) st.prop = doc; else await GF().propRef(o.db, o.uid).set(doc); // כמו הצעה רגילה – ב-secChat נשמרת רק עם התשובה
+      st.asked = askDl(doc.c);
+      return { asked: true, say: st.asked, tried: out.tried, rule: 'הקובץ עוד לא נשלח. עני למשתמש בדיוק בנוסח say, בלי להוסיף ובלי קישורים. אם המשתמש יאשר בהודעה הבאה – הטלפון יוריד את הקובץ והשרת יבדוק וישלח.' };
+    } catch (e) { /* בלי הצעה – כפתור "פתח והורד" */ }
+  }
   if (ctx.dl === true && o.tg && o.tg.gid) {
     try {
       const id = await ticket(o.db, { uid: o.uid, url: c.url, tg: o.tg, staff: o.staff, userText: ctx.userText, now: o.now });
@@ -102,4 +120,16 @@ async function devFile(db, o) {
   return { ok: true, sent: true, code: 'ok', text: 'נשלח ' + GF().toWhere(tg) + ' (הורד דרך הטלפון): ' + GF().fnShow(f.fn) + (r.url ? '\nמקור: ' + r.url : '') };
 }
 
-module.exports = { DEV_MAX, DL_MS, SAY_DL, ID_RE, devRef, ticket, card, devFile };
+// "כן" להצעה מסוג dl (confirmPending, אחרי allowed טרי). o: { uid, staff, dl, now }; p – ההצעה; tg – היעד שנבחר; c – urlCheck של הכתובת
+async function confirmDl(db, p, tg, c, o) {
+  if (o.dl === true) {
+    try {
+      const id = await ticket(db, { uid: o.uid, url: c.url, tg, staff: !!o.staff, ud: Array.isArray(p.ud) ? p.ud : [], now: o.now });
+      return { text: 'מורידה דרך הטלפון שלך ושולחת ' + GF().toWhere(tg) + '…', log: ['grpFileCf', 'dl', tg.gid], cards: [{ k: 'dl', id, url: c.url, auto: true }] };
+    } catch (e) { /* בלי משימה – כפתור "פתח והורד" */ }
+  }
+  return { text: 'אי אפשר להוריד דרך הטלפון מהמכשיר הזה. אפשר לפתוח את הקובץ בדפדפן (כפתור "פתח והורד"), להוריד, ואז לשתף אותו לאפליקציה ולבחור ' + GF().toWhere(tg) + '.',
+    log: ['grpFileCf', 'open', tg.gid], cards: [{ k: 'open', url: c.url }] };
+}
+
+module.exports = { DEV_MAX, DL_MS, SAY_DL, ID_RE, devRef, ticket, card, devFile, askDl, confirmDl };
