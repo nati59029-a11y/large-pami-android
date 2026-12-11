@@ -650,11 +650,11 @@ const QA_URL = /(?:https?:\/\/|www\.)\S+|\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A
 const QA_TEL = /\+?\d[\d\s().\-]{5,}\d/g;
 const urlKey = (u) => String(u).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[.,;:!?)\]'"]+$/, '').replace(/\/+$/, '');
 const telKey = (t) => String(t).replace(/\D/g, '').replace(/^972/, '0');
-const QA_WORD = /חינם|בחינם|ללא תשלום|בלי תשלום|מתנה|קופון|קוד הנחה|\bfree\b|(?:^|[^א-ת])(?:אחד|אחת|שתיים|שניים|שלוש|שלושה|ארבע|ארבעה|חמש|חמישה|שש|שישה|שבע|שבעה|שמונה|תשע|תשעה|עשר|עשרה|עשרים|שלושים|ארבעים|חמישים|שישים|שבעים|שמונים|תשעים|מאה|מאתיים|אלף)(?=$|[^א-ת])/gi;
+const QA_WORD = /חינם|בחינם|ללא תשלום|בלי תשלום|ללא עלות|בלי עלות|מתנה|קופון|קוד הנחה|החזר|זיכוי|מתחייב|התחייבות|ערבות|פיצוי|נחזיר|יחזיר|\bfree\b|(?:^|[^א-ת])(?:אחד|אחת|שתיים|שניים|שלוש|שלושה|ארבע|ארבעה|חמש|חמישה|שש|שישה|שבע|שבעה|שמונה|תשע|תשעה|עשר|עשרה|עשרים|שלושים|ארבעים|חמישים|שישים|שבעים|שמונים|תשעים|מאה|מאתיים|אלף)(?=$|[^א-ת])/gi;
 const numKey = (n) => String(Number(String(n).replace(',', '.')));
 function qaClean(a, info) {
   const I = norm(info), IL = I.toLowerCase();
-  let s = norm(a).replace(/<[^>]*>/g, ' ').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+  let s = aiNorm(norm(a)).replace(/<[^>]*>/g, ' ').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim(); // תיקון בודק סבב 2: אותה נרמול כמו aiItem (NFKC, בלי תווים נסתרים)
   if (!/[A-Za-zא-ת]/.test(s)) return '';
   // 11.12.2026: ספרות ערביות-הודיות / פרסיות → 0–9 (נבדקות כמו שאר המספרים); מילים של מחיר / מספר במילים שלא במידע – פוסלות
   s = s.replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x6F0));
@@ -665,30 +665,34 @@ function qaClean(a, info) {
   const nums = new Set((I.match(/\d+(?:[.,]\d+)?/g) || []).map(numKey));
   let rest = s;
   for (const m of s.match(QA_MAIL) || []) { if (!mails.has(m.toLowerCase().replace(/[.,;:!?)]+$/, ''))) return ''; rest = rest.replace(m, ' '); }
+  rest = aiSq(rest); // תיקון בודק סבב 2: "evil . com" / "evil。com" / "evil dot com" – כמו aiItem
   for (const m of rest.match(QA_URL) || []) { if (!urls.has(urlKey(m))) return ''; rest = rest.replace(m, ' '); }
+  if (AI_DOM.test(rest.replace(/[\d.,]+/g, ' '))) return ''; // דומיין שלא נתפס למעלה (סיומת לא לטינית וכד')
   for (const m of rest.match(QA_TEL) || []) { if (telKey(m).length >= 7 && !tels.has(telKey(m))) return ''; if (telKey(m).length >= 7) rest = rest.replace(m, ' '); }
   for (const n of rest.match(/\d+(?:[.,]\d+)?/g) || []) if (!nums.has(numKey(n))) return '';
   if (s.length > QA_A) { s = s.slice(0, QA_A); const k = s.lastIndexOf(' '); s = (k > QA_A / 2 ? s.slice(0, k) : s) + '…'; }
   return s;
 }
 // 11.12.2026 (תיקון בודק): פריט טקסט של המודל שנשלח ללקוחה (שאלת הבהרה / בקשה שלא בוצעה) – '' = נפסל (הקורא משמיט אותו).
-//   NFKC, בלי תווים ברוחב אפס / כיוון / בקרה; נפסל: כל קישור / דומיין (כל סיומת, גם "evil . com", "evil。com", "dot"), כל מייל, רצף של 5 ספרות ומעלה
-//   (אחרי הסרת מפרידים), ומילים של כסף / התחייבות – אלא אם המספר / המילה מופיעים בדיוק בהקשר (ctx: מה שהלקוחה כתבה + המפרט)
+//   NFKC, בלי תווים ברוחב אפס / כיוון / בקרה; נפסל תמיד: כל קישור / דומיין (כל סיומת, גם "evil . com", "evil。com", "dot"), כל מייל,
+//   רצף של 5 ספרות ומעלה (אחרי הסרת מפרידים) ומילים של כסף / התחייבות – בלי פטור לפי ההקשר (הלקוחה יכולה להזריק אותם להודעה)
 const AI_ZW = /[\u00ad\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g;
 const AI_CTRL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
-const AI_MONEY = /₪|\$|€|ש"ח|ש״ח|ש''ח|\bשח\b|שקל|אגורות|החזר|זיכוי|הנחה|חינם|ללא תשלום|בלי תשלום|מבטיח|מתחייב|התחייבות|ערבות|פיצוי|\b(?:nis|ils|usd|refund|free|discount|guarantee)\b/gi;
 const aiNorm = (s) => String(s == null ? '' : s).normalize('NFKC').replace(AI_ZW, '').replace(AI_CTRL, ' ')
-  .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6F0));
-function aiItem(v, ctx) {
+  .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x6F0));
+// כסף / התחייבות – נחסם תמיד (תיקון בודק סבב 2: גם כשהמילה כתובה בהודעה של הלקוחה – היא יכולה להזריק אותה). "להחזיר" (את הצבע / הרקע) – מותר
+const AI_MONEY = /₪|\$|€|ש"ח|ש״ח|ש''ח|\bשח\b|שקל|אגורות|החזר|זיכוי|הנחה|חינם|ללא תשלום|בלי תשלום|ללא עלות|בלי עלות|על חשבוננו|קופון|מתנה|מבטיח|מתחייב|התחייבות|ערבות|פיצוי|נפצה|נחזיר|יחזיר|יוחזר|תוחזר|\b(?:nis|ils|usd|refund|free|discount|coupon|guarantee)\b/i;
+// נקודות "מוסתרות" → '.', רווחים סביב נקודה (לפני אות לטינית / אחרי רווח) – מוסרים; כך "evil . com", "evil。com", "evil dot com" → "evil.com"
+const aiSq = (s) => String(s).replace(/[。｡︒․‧·܁܂]/g, '.').replace(/\s*[[(]\s*(?:dot|period)\s*[\])]\s*|\s+(?:dot|period)\s+/gi, '.')
+  .replace(/\s+\.\s*/g, '.').replace(/\.\s+(?=[A-Za-z])/g, '.');
+const AI_DOM = /https?|:\/\/|\bwww\b|[\p{L}\p{N}_-]\.[A-Za-z][A-Za-z0-9-]+|[A-Za-z0-9_-]\.[\p{L}]{2,}/u;
+// ctx – לא בשימוש לפטור (תיקון בודק סבב 2): כסף / התחייבות, טלפון ורצף של 5 ספרות ומעלה – נחסמים תמיד
+function aiItem(v, ctx) { // eslint-disable-line no-unused-vars
   const s = aiNorm(v).replace(/\s+/g, ' ').trim();
   if (!s || !/[A-Za-zא-ת]/.test(s) || /[<>{}@]/.test(s)) return ''; // תגית / סוגריים מסולסלים / מייל
-  // דומיין בכל צורה: נקודות "מוסתרות" → '.', רווחים סביב נקודה לפני אות לטינית / אחרי רווח – מוסרים
-  const sq = s.replace(/[。｡︒․‧·܁܂]/g, '.').replace(/\s*[[(]\s*(?:dot|period)\s*[\])]\s*|\s+(?:dot|period)\s+/gi, '.')
-    .replace(/\s+\.\s*/g, '.').replace(/\.\s+(?=[A-Za-z])/g, '.');
-  if (/https?|:\/\/|\bwww\b|[\p{L}\p{N}_-]\.[A-Za-z][A-Za-z0-9-]+|[A-Za-z0-9_-]\.[\p{L}]{2,}/u.test(sq)) return '';
-  const C = aiNorm(ctx), RUN = /\d[\d\s().\-\/+_]*\d/g, CR = new Set((C.match(RUN) || []).map((m) => m.replace(/\D/g, '')).concat(C.match(/\d+/g) || []));
-  for (const m of s.match(RUN) || []) { const d = m.replace(/\D/g, ''); if (d.length >= 5 && !CR.has(d)) return ''; }
-  for (const w of s.match(AI_MONEY) || []) if (!C.toLowerCase().includes(w.toLowerCase())) return '';
+  if (AI_DOM.test(aiSq(s))) return '';
+  for (const m of s.match(/\d[\d\s().\-\/+_]*\d/g) || []) if (m.replace(/\D/g, '').length >= 5) return '';
+  if (AI_MONEY.test(s)) return '';
   return s;
 }
 // → { q, a, miss } או null (לא קריא – הקורא מתייחס לזה כשאלה בלי תשובה)

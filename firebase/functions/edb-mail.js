@@ -668,7 +668,7 @@ async function pvGo(db, mref, o) {
   if (!pg || !pg.alb.length) return back('render');
   const cfg = await gCfg(db);
   let ms = m;
-  if (o.before) { await o.before(); ms = Object.assign({}, m, { hx: (await mref.get()).get('hx') || m.hx }); } // 11.12.2026: "הבנתי, מבצעת" – רק אחרי שהתצוגה צוירה, ממש לפניה (הפתיח – רק בהודעה הראשונה)
+  if (o.before) { try { await o.before(); } catch (e) { logger.warn('edb-mail: go before preview failed', { reason: why(e) }); } ms = Object.assign({}, m, { hx: (await mref.get()).get('hx') || m.hx }); } // 11.12.2026: "הבנתי, מבצעת" – רק אחרי שהתצוגה צוירה, ממש לפניה (הפתיח – רק בהודעה הראשונה)
   const r = await thrSend(db, ms, o.text || EM.pvText(pg.jpg.length, EM.sigOf(cfg), cfg, o.add || ''), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), o.auto, now, mref, { cfg, q: o.q });
   if (!r.sent) { if (!o.keepAlb) await albDel(db, bucket, pg.alb); return back(r.no); }
   await albDel(db, bucket, pvAlbs(prev).filter((a) => !pg.alb.includes(a))); // הגרסה הקודמת שנשלחה (שליחה מחדש אחרי שינוי) – נמחקת מהאלבום
