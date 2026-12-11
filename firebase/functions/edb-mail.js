@@ -66,6 +66,7 @@ const EM = require('./lib/edb-mail');
 const ET = require('./lib/edb-text'); // ציור כיתובים (טהור, בלי תלויות)
 const J = require('./lib/edb-job'); // שלב ג': מפרט העבודה (טהור)
 const FX = require('./lib/edb-fix'); // שלב ג': תיקון לפי תשובת הלקוח (טהור)
+const EC = require('./lib/edb-core'); // 11.12.2026: בדיקת האיכות (dpi / grade) – אותה בדיקה כמו בעורך באפליקציה
 const DR = require('./lib/edb-draw'); // שלב ג': ציור משבצת עם כל העורך (Skia)
 const C = require('./secretary')._core;
 const SG = () => require('./secretary-google')._core; // עצלן – secretary-google.js טוען את הקובץ הזה
@@ -604,7 +605,9 @@ async function thrSend(db, m, text, att, auto, now, ref, go) {
   const to = G.addrOf(m.from);
   if (!to || !m.thr) return { no: 'to' };
   if (WA().waCfgOf(await db.doc('sec_cfg/wa').get()).stop.on) return { no: 'stop' }; // גם בלחיצה של העובדת (תיקון בודק סבב 2 – כמו בתוכנית)
-  if (go && go.cfg) text = EM.mailText(text, go.cfg, firstMsg(m)); // 11.12.2026: נוסחים – הפתיח רק בהודעה הראשונה בשיחה
+  const q = go && go.q && go.q.pre && !go.q.used ? go.q : null; // 11.12.2026 (בעל העסק): בלוק התשובות לשאלות – בראש ההודעה הראשונה שנשלחת, פעם אחת
+  if (go && go.cfg) text = EM.mailText(text, go.cfg, firstMsg(m), q ? q.pre : ''); // 11.12.2026: נוסחים – הפתיח רק בהודעה הראשונה בשיחה
+  else if (q) text = q.pre + '\n\n' + text;
   if (auto && ref) { const g = await gGate(db, ref, now, go); if (g) return { no: g }; } // תיקון בודק: המונים עולים רק אחרי "עצור הכל" ובדיקת התיבה
   if (!(await SGc.outTake(db, now))) return { no: 'out' };
   // Message-ID ידוע (שלנו), ואם Gmail החליף אותו – זה ש-Gmail שמר (קריאה אחת). כך תשובת הלקוחה מקושרת לשליחה המסוימת (In-Reply-To)
@@ -616,6 +619,7 @@ async function thrSend(db, m, text, att, auto, now, ref, go) {
     const res = await c.send(G.mime({ to, subj: G.reSubj(m.subj || ''), text: EM.RLM + text, html: EM.mailHtml(text), inReplyTo: m.gm || '', auto: !!auto, att: att || undefined, msgId: mid }), m.thr);
     const gmid = String((res && res.id) || '').slice(0, 64);
     try { const q = gmid ? G.parseMsg(await c.meta(gmid)) : null; if (q && /^<[^<>\s]{3,300}>$/.test(q.mid)) mid = q.mid; } catch (e) { /* נשאר המזהה שלנו */ }
+    if (q) q.used = true;
     await hxAdd(db, ref, 'b', text, now);
     return { sent: true, gmid, mid };
   } catch (e) { logger.warn('edb-mail: thread send failed', { reason: why(e) }); return { no: 'gmail' }; }
@@ -663,7 +667,7 @@ async function pvGo(db, mref, o) {
   try { pg = await o.make(m); } catch (e) { logger.warn('edb-mail: draft pages failed', { reason: why(e) }); return back(e && e.code === 'bad-alb' ? 'bad-alb' : 'render'); }
   if (!pg || !pg.alb.length) return back('render');
   const cfg = await gCfg(db);
-  const r = await thrSend(db, m, o.text || EM.pvText(pg.jpg.length, EM.sigOf(cfg), cfg, o.add || ''), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), o.auto, now, mref, { cfg });
+  const r = await thrSend(db, m, o.text || EM.pvText(pg.jpg.length, EM.sigOf(cfg), cfg, o.add || ''), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), o.auto, now, mref, { cfg, q: o.q });
   if (!r.sent) { if (!o.keepAlb) await albDel(db, bucket, pg.alb); return back(r.no); }
   await albDel(db, bucket, pvAlbs(prev).filter((a) => !pg.alb.includes(a))); // הגרסה הקודמת שנשלחה (שליחה מחדש אחרי שינוי) – נמחקת מהאלבום
   const h = typeof o.h === 'string' && /^[0-9]{1,12}$/.test(o.h) ? o.h : null; // גרסת הטיוטה כפי שנשלחה (חתימה מהאפליקציה; בשליחה האוטומטית – אין עד הפתיחה הראשונה)
@@ -688,13 +692,27 @@ async function autoPv(db, mref, bufs, o) {
   if (!spec) return 'manual';
   // 11.12.2026 (בעל העסק): בקשה מיוחדת במייל (למשל "להוריד את השורה למטה") – גיטי מנסה לבצע אותה בטיוטה, והתצוגה נשלחת לאישור. לא הצליחה – 'req' ("לטיפול")
   if (o && o.fix) { const F = await firstFix(db, mref, m, spec, bufs, o); if (!F) return 'req'; spec = F.spec; if (F.chg) add = (add ? add + '\n' : '') + F.chg; }
+  if (lowQ(spec)) add = (add ? add + '\n' : '') + EM.tplText(await gCfg(db), 'lowq', {}); // 11.12.2026 (בעל העסק): תמונה באיכות נמוכה לגודל ההדפסה – שורה בתצוגה לאישור
   const have = Object.fromEntries(bufs.map((b, i) => ['f' + i, b]).filter((x) => x[1])), bkt = bucketOf(o && o.bucket);
   const now = (o && o.now) || Date.now(), make = () => specAlb(db, bkt, spec, specSrc(bkt, mref.id, spec, have), pvName(m), 'auto', now);
   // שלב ב (החלטה 2): לבד רק ללקוח שאושר ל"שליחה לבד" (וכתובת של אדם). שלב ג': או כשהסימון של העסק דלוק. אחרת – טיוטה שמורה לבדיקה, בלי שליחה
   if (!(await autoFor(db, m.from))) { const d = await draftSave(db, mref, m, make, Object.assign({}, o || {}, { now })); return d === 'draft' ? 'draft' : 'draft-' + d; }
-  const r = await pvGo(db, mref, { auto: true, by: 'auto', now, bucket: o && o.bucket, make, add }); // add – שורת מחיר (9.12.2026: המענה המיידי מתמזג בהודעה הזו)
+  const r = await pvGo(db, mref, { auto: true, by: 'auto', now, bucket: o && o.bucket, make, add, q: o && o.q }); // add – שורת מחיר (9.12.2026: המענה המיידי מתמזג בהודעה הזו)
   if (r === 'sent') await cliSent(db, m.from, 'auto', now).catch(() => null);
   return r === 'sent' ? 'pv' : 'pv-' + r;
+}
+// 11.12.2026 (בעל העסק): איכות נמוכה – משבצת שבה הרזולוציה בפועל (EC.dpi, כמו "איכות" בעורך) מתחת ל-150 DPI (EC.grade 'r' – "תצא מטושטשת").
+//   המידות – של התמונה במפרט (spec.imgs), המידה – של המשבצת בדף. לא ידוע – לא מזהירים
+function lowQ(spec) {
+  try {
+    const im = Array.isArray(spec && spec.imgs) ? spec.imgs : [];
+    return J.pagesOf(spec).some((p) => p.slots.some((q) => {
+      const d = spec.ds[q.d], I = d && Number.isInteger(d.im) ? im[d.im] : null;
+      if (!I || !(I.w > 0 && I.h > 0)) return false;
+      const v = EC.dpi(I.w, I.h, q.rt ? q.h : q.w, q.rt ? q.w : q.h, Math.max(1, +d.z || 1), d.rot);
+      return v > 0 && EC.grade(v).c === 'r';
+    }));
+  } catch (e) { return false; }
 }
 // ---------- 7.12.2026, שלב ב: זיכרון לקוח (edbc), טיוטה שמורה, הגבלת קצב, מייל חדש ----------
 const cliRef = (db, a) => db.doc('edbc/' + EM.cliKey(a));
@@ -851,13 +869,14 @@ async function prTake(db, from, n, now, cfg) {
 // תיקון בודק: התראה אחת לכל פריט וסיבה (מפתח בלי זמן), ובלי התראה כשהפריט כבר "לטיפול" מאותה סיבה
 // 11.12.2026 (בעל העסק): כשגיטי (פעילה) מעבירה ל"לטיפול" כי לא הצליחה לבצע – הלקוחה מקבלת הודעה, פעם אחת לפריט (tdm).
 //   לא כשביקשה נציג (כבר קיבלה הודעה), לא אחרי "העברנו לנציג" מזרימת התיקונים, ולא בסיבות שהן לא בקשה שנכשלה (PDF – "קיבלנו" כבר נשלח, תקרות, תקלות הדפסה)
+//   11.12.2026: q – בלוק התשובות (thrSend go.q) נכנס בראש ההודעה; extra.nomail – בלי ההודעה (גיטי כבר ענתה באותו מייל, למשל שורת qMiss)
 const TD_MAIL = ['req', 'ask', 'no', 'q', 'render', 'thrf'];
-async function tdMail(db, ref, now) {
+async function tdMail(db, ref, now, q) {
   const cfg = await gCfg(db);
   if (!cfg.on) return '';
   const m = await claim(db, ref, 'tdm', (a, d) => !a && d.hu !== true && !d.hk && !(d.pv && d.pv.hm), { st: 'sending', at: now });
   if (!m) return '';
-  const r = await thrSend(db, m, EM.tdText(cfg), null, true, now, ref, { cfg });
+  const r = await thrSend(db, m, EM.tdText(cfg), null, true, now, ref, { cfg, q });
   await ref.update({ tdm: r.sent ? { st: 'sent', at: now } : { st: 'err', why: r.no, at: now } });
   await db.collection('sec_log').doc().set(elog(r.sent ? 'edbmTdm' : 'edbmTdmNo', { tgt: ref.id, note: r.sent ? '' : r.no }));
   return r.sent ? 'tdm' : '';
@@ -867,27 +886,27 @@ async function todo(db, ref, why, now, extra) {
   const d = (await ref.get()).data() || {}, again = !!d.td && d.td.why === why;
   await ref.update({ td: Object.assign({ why, at: now }, ex.txt ? { txt: String(ex.txt).slice(0, 300) } : {}) });
   await db.collection('sec_log').doc().set(elog('edbmTodo', { tgt: ref.id, note: why }));
-  if (TD_MAIL.includes(why)) await tdMail(db, ref, now).catch((e) => logger.warn('edb-mail: todo mail failed', { reason: (e && e.code) || 'error' }));
+  if (TD_MAIL.includes(why) && !ex.nomail) await tdMail(db, ref, now, ex.q).catch((e) => logger.warn('edb-mail: todo mail failed', { reason: (e && e.code) || 'error' }));
   if (again) return 'todo-' + why;
   await WA().notifyMgrs(db, 'edbm|' + ref.id + '|td|' + why, 'דף אכיל מהמייל – לטיפול',
     (EM.TD_WHY[why] || why) + ' (מאת ' + String(d.from || 'לא ידוע').slice(0, 100) + (ex.txt ? ': "' + String(ex.txt).slice(0, 200) + '"' : '') + '). פתחו את "דף אכיל מהמייל" ← "לטיפול".', now).catch(() => 0);
   return 'todo-' + why;
 }
 // מענה מיידי – פעם אחת לפריט (נעילה בשדה ack)
-async function ackSend(db, mref, cfg, wp, now) {
+async function ackSend(db, mref, cfg, wp, now, q) {
   const m = await claim(db, mref, 'ack', (a, d) => !a && d.st === 'new', { st: 'sending', at: now });
   if (!m) return 'ack-taken';
-  const r = await thrSend(db, m, EM.ackText(cfg, wp, EM.pagesOf(m.files)), null, true, now, mref, { cfg });
+  const r = await thrSend(db, m, EM.ackText(cfg, wp, EM.pagesOf(m.files)), null, true, now, mref, { cfg, q });
   await mref.update({ ack: r.sent ? { st: 'sent', at: now } : { st: 'err', why: r.no, at: now } });
   await db.collection('sec_log').doc().set(elog(r.sent ? 'edbmAck' : 'edbmAckNo', { tgt: mref.id, note: r.sent ? '' : r.no }));
   return r.sent ? 'ack' : 'ack-' + r.no;
 }
 // שאלה ללקוחה (k: 'miss' – פרטים חסרים, 'print' – "להדפיס?"). פעם אחת לפריט (נעילה בשדה ask)
-async function askGo(db, mref, cfg, now, k, text0) {
+async function askGo(db, mref, cfg, now, k, text0, q) {
   const m = await claim(db, mref, 'ask', (a, d) => !a && d.st === 'new', { st: 'sending', at: now, k });
   if (!m) return 'ask-taken';
   const text = text0 || EM.askMissText(m.plan, cfg, 1);
-  const r = await thrSend(db, m, text, null, true, now, mref, { cfg });
+  const r = await thrSend(db, m, text, null, true, now, mref, { cfg, q });
   if (!r.sent) { await mref.update({ ask: { st: 'err', why: r.no, at: now, k } }); await db.collection('sec_log').doc().set(elog('edbmAskNo', { tgt: mref.id, note: r.no })); return 'ask-' + r.no; }
   await mref.update({ ask: { st: 'sent', text, at: now, sentAt: now, by: 'auto', k, r: 1 } });
   await db.collection('sec_log').doc().set(elog('edbmAsk', { tgt: mref.id, note: k }));
@@ -951,33 +970,75 @@ async function directGo(db, mref, bufs0, o, now, by, cfg0) {
   await db.collection('sec_log').doc().set(rep ? Object.assign(C.logData(by, 'emp', 'edbmPrintRep', { tgt: mref.id, note: String(ids.length) }), { ch: 'mail' }) : elog('edbmDirect', { tgt: mref.id, note: String(ids.length) }));
   return 'direct';
 }
+// ---------- 11.12.2026 (החלטת בעל העסק): "גיטי קודם עונה על השאלות שנשאלה, ואחר כך מטפלת במה שביקשו" ----------
+// Q – בלוק התשובות: { pre (השורות), used (כבר נכנס להודעה), td (סיבות "לטיפול"), price, miss }. thrSend (go.q) מכניס אותו בראש ההודעה הראשונה
+//   שנשלחת בטיפול בהודעה הזו (אחרי הפתיח); לא נשלחה שום הודעה – qaSend שולח אותו לבד. כך כל מייל נכנס מקבל הודעה אחת, והתשובות לא הולכות לאיבוד.
+//   מחיר – priceBody (רק כשמותר; אחרת "לטיפול" price כמו קודם); מועד – הנוסח 'time'; שאלה אחרת – EDB-QA מתוך המידע על העסק (EM.qaInfo).
+//   first – המייל הראשון (בלי מידע – שאלה ברורה בקוד = qMiss); בשרשור בלי מידע – הזרימה הקיימת (ידע / "לטיפול")
+const qNew = () => ({ pre: '', used: false, td: [], price: false, miss: false, a: false });
+async function qaAi(db, mref, info, txt, o, now) {
+  if (!(await xCap(db, now))) return null;
+  let r = null;
+  try { r = await ((o && o.ai) || AI.multi)({ system: EM.QA_SYS, parts: [{ text: EM.qaUser(info, txt) }], json: true, timeoutMs: 30000 }); } catch (e) { logger.warn('edb-mail: qa ai failed', { reason: why(e) }); return null; }
+  await xAdd(db, now, AI.costMc('fast', (r && r.usage) || {})).catch(() => {});
+  const p = EM.parseQa(r && r.text, info);
+  await db.collection('sec_log').doc().set(elog('edbmQa0', { tgt: mref.id, note: p ? (p.q ? 'q' : 'n') + (p.a ? ':a' : '') + (p.miss ? ':m' : '') : 'bad' })).catch(() => {});
+  return p;
+}
+async function qaFill(db, mref, d, txt, cfg, o, now, Q, first) {
+  if (!txt || !cfg || !cfg.on) return Q;
+  const L = [];
+  if (EM.priceQ(txt)) { if (EM.priceCan(cfg)) { L.push(EM.priceBody(cfg, EM.pagesOf(d.files))); Q.price = true; } else Q.td.push('price'); }
+  if (EM.timeQ(txt)) { L.push(EM.tplText(cfg, 'time', {})); Q.time = true; }
+  const info = EM.qaInfo(cfg);
+  if (info && EM.otherQ(txt, false)) {
+    const r = await qaAi(db, mref, info, txt, o, now);
+    if (!r) Q.miss = true; // המודל נכשל – כמו שאלה בלי תשובה
+    else if (r.q) { if (r.a) { L.push(r.a); Q.a = true; } if (r.miss) Q.miss = true; }
+  } else if (!info && first && EM.otherQ(txt, true)) Q.miss = true;
+  Q.pre = L.join('\n');
+  return Q;
+}
+// שורת qMiss + "לטיפול" q בלי ההודעה "לא הצלחתי…" (הלקוחה מקבלת את שורת qMiss באותו מייל)
+function qMissAdd(Q, cfg) { if (!Q.miss || Q.td.includes('q')) return; Q.pre = (Q.pre ? Q.pre + '\n' : '') + EM.tplText(cfg, 'qMiss', {}); Q.td.push('q'); }
+async function qaSend(db, mref, cfg, Q, now) {
+  if (!Q || !Q.pre || Q.used) return '';
+  const m = (await mref.get()).data() || {};
+  const s = await thrSend(db, m, EM.wrapT(Q.pre, EM.sigOf(cfg)), null, true, now, mref, { cfg });
+  Q.used = true; // ניסיון אחד בלבד (גם כשנכשל – למשל תקרת השרשור, שכבר רשמה "לטיפול")
+  await db.collection('sec_log').doc().set(elog(s.sent ? 'edbmQa' : 'edbmQaNo', { tgt: mref.id, note: s.sent ? '' : s.no }));
+  return s.sent ? 'qa' : 'qa-' + s.no;
+}
 // הזרימה של גיטי במייל חדש (במקום השליחה האוטומטית של שלבים ב–ג', כשהמתג דלוק): רק לשולח מאומת שאינו בוט / דיוור.
-// מענה מיידי → (הדפסה ישירה | "להדפיס?" | טיוטה לאישור | שאלה על פרטים חסרים). שאלה על מחיר – במענה המיידי (כשמותר), אחרת "לטיפול"
+// 11.12.2026: קודם התשובות לשאלות (Q – בראש ההודעה), ואחר כך: הדפסה ישירה | "להדפיס?" | טיוטה לאישור | שאלה על פרטים חסרים | "לטיפול"
 async function gitiIn(db, mref, doc, x, bufs, t, cfg, o, now) {
   if (!(x.auth === true && doc.from && x.st !== 'sus' && !BOT_HW.includes(x.hw) && !EM.botAddr(doc.from))) return '';
-  const pq = EM.priceQ(t.subj + '\n' + FX.custText(t.txt, cfg, t.subj)), pc = pq && EM.priceCan(cfg);
-  // 9.12.2026 (החלטת בעל העסק): מייל אחד בלבד. כשנשלחת מיד הודעה נוספת ("להדפיס?", פרטים חסרים, תצוגה לאישור) – בלי "קיבלנו" נפרד;
-  //   שורת המחיר (כששאלו ומותר) נכנסת לאותה הודעה, ו-ack מסומן כנשלח (m – באיזו הודעה). אחרת (הדפסה ישירה / טיוטה שממתינה לעובד / "לטיפול") – "קיבלנו" כמו קודם
-  const out = [], add = pc ? EM.priceLine(cfg, EM.pagesOf(doc.files)) : '';
-  const ack = async () => { out.push(await ackSend(db, mref, cfg, pc, now)); };
+  const ct = FX.custText(t.txt, cfg, t.subj), Q = await qaFill(db, mref, doc, t.subj + '\n' + ct, cfg, o, now, qNew(), true);
+  qMissAdd(Q, cfg);
+  // 9.12.2026 (החלטת בעל העסק): מייל אחד בלבד. כשנשלחת מיד הודעה נוספת ("להדפיס?", פרטים חסרים, תצוגה לאישור) – בלי "קיבלנו" נפרד,
+  //   ו-ack מסומן כנשלח (m – באיזו הודעה). אחרת (הדפסה ישירה / טיוטה שממתינה לעובד / "לטיפול") – "קיבלנו" כמו קודם. התשובות – בראש אותה הודעה
+  const out = [], oq = Object.assign({}, o, { q: Q });
+  const ack = async () => { out.push(await ackSend(db, mref, cfg, false, now, Q)); };
   const merged = async (k) => { await claim(db, mref, 'ack', (a) => !a, { st: 'sent', at: now, m: k }).catch(() => null); };
+  const tds = async () => { for (const w of Q.td) out.push(await todo(db, mref, w, now, { txt: t.txt, nomail: true })); };
   const st = doc.plan.st, pl = st === 'none' ? EM.plainOf(t.subj, t.txt, t.names, x.name) : '';
-  if (pl === 'print') { await ack(); if (pq && !pc) out.push(await todo(db, mref, 'price', now, { txt: t.txt })); out.push(await directGo(db, mref, bufs, o, now, 'auto', cfg)); return out.join(','); }
+  if (pl === 'print') { await ack(); await tds(); out.push(await directGo(db, mref, bufs, o, now, 'auto', cfg)); if (Q.pre && !Q.used) out.push(await qaSend(db, mref, cfg, Q, now)); return out.join(','); }
   let a = '', fp = null;
-  if (pl === 'empty' && doc.files.every((f) => f.type !== 'application/pdf' && f.w > 0 && f.h > 0)) { a = await askGo(db, mref, cfg, now, 'print', EM.printAskText(cfg, add, doc.files.length)); if (a === 'ask-print') await merged('ask'); }
+  if (pl === 'empty' && doc.files.every((f) => f.type !== 'application/pdf' && f.w > 0 && f.h > 0)) { a = await askGo(db, mref, cfg, now, 'print', EM.printAskText(cfg, '', doc.files.length), Q); if (a === 'ask-print') await merged('ask'); }
   else if (pl === 'empty') a = 'pdf';
-  else if (st === 'ok') { a = await autoPv(db, mref, bufs, Object.assign({}, o, { add })); if (a === 'pv') await merged('pv'); }
+  else if (st === 'ok') { a = await autoPv(db, mref, bufs, oq); if (a === 'pv') await merged('pv'); }
   else if (st === 'none' && (fp = EM.fullPlan(doc.files))) { // 11.12.2026 (בעל העסק): בלי צורה / מידה – A4 מלא, כמות 1; בקשה אחרת במייל – גיטי מנסה לבצע, והתצוגה לאישור
     await mref.update({ plan0: doc.plan, plan: Object.assign({}, fp, { at: now }) });
-    a = await autoPv(db, mref, bufs, Object.assign({}, o, { add, fix: FX.custText(t.txt, cfg, t.subj) }));
+    a = await autoPv(db, mref, bufs, Object.assign({}, oq, { fix: (t.subj ? 'נושא המייל: ' + t.subj + '\n' : '') + ct })); // 11.12.2026: גם הנושא ("…, להוריד את השורה למטה")
     if (a === 'pv') await merged('pv');
   } else if (st === 'none') a = 'pdf';
-  else { a = await askGo(db, mref, cfg, now, 'miss', EM.askMissText(doc.plan, cfg, 1, add)); if (a === 'ask') await merged('ask'); }
-  if (!['ask-print', 'pv', 'ask', 'req'].includes(a)) await ack(); // req – ההודעה "לא הצלחתי… העברתי לנציג" (todo) היא המייל היחיד
-  if (pq && !pc) out.push(await todo(db, mref, 'price', now, { txt: t.txt }));
+  else { a = await askGo(db, mref, cfg, now, 'miss', EM.askMissText(doc.plan, cfg, 1, ''), Q); if (a === 'ask') await merged('ask'); }
+  if (!['ask-print', 'pv', 'ask', 'req'].includes(a)) await ack(); // req – ההודעה "לא הצלחתי… העברתי לנציג" (todo, עם התשובות בראשה) היא המייל היחיד
+  await tds();
   if (a === 'pdf') out.push(await todo(db, mref, 'pdf', now));
-  else if (a === 'req') out.push(await todo(db, mref, 'req', now, { txt: t.txt }));
+  else if (a === 'req') out.push(await todo(db, mref, 'req', now, { txt: t.txt, q: Q }));
   else { out.push(a); if (a === 'manual') out.push(await todo(db, mref, 'pdf', now)); }
+  if (Q.pre && !Q.used) out.push(await qaSend(db, mref, cfg, Q, now)); // שום הודעה לא יצאה (למשל ack-taken) – התשובות לבד
   return out.join(',');
 }
 // תשובה לשאלה על פרטים (גיטי פעילה): ברור → טיוטה לאישור (autoPv); עדיין חסר → שאלה נוספת, עד EM.ASK_ROUNDS; ואז "לטיפול"
@@ -989,7 +1050,7 @@ async function askMore(db, mref, d, txt, np, cfg, o, now) {
     await db.collection('sec_log').doc().set(elog('edbmAskAns', { tgt: mref.id, note: 'full' }));
     const a = await autoPv(db, mref, await fileBufs(bucketOf(o.bucket), d.files), Object.assign({}, o, { fix: txt }));
     if (a === 'manual') await todo(db, mref, 'pdf', now);
-    if (a === 'req') return todo(db, mref, 'req', now, { txt });
+    if (a === 'req') return todo(db, mref, 'req', now, { txt, q: o.q });
     return 'ask-' + a;
   }
   if (np && np.items.length) await mref.update({ plan0: d.plan, plan: Object.assign({}, np, { at: now }) });
@@ -1003,13 +1064,13 @@ async function askMore(db, mref, d, txt, np, cfg, o, now) {
   if (r < EM.ASK_ROUNDS) {
     const plan = np && np.items.length ? np : d.plan, text = EM.askMissText(plan, cfg, r + 1);
     if (!(await claim(db, mref, 'ask', (a) => !!a && a.st === 'sent' && (Number(a.r) || 1) === r, (a) => Object.assign({}, a, { st: 'sending' })))) return 'ask-busy';
-    const s = await thrSend(db, d, text, null, true, now, mref, { cfg });
+    const s = await thrSend(db, d, text, null, true, now, mref, { cfg, q: o.q });
     await mref.update({ ask: s.sent ? { st: 'sent', text, at: now, sentAt: now, by: 'auto', k, r: r + 1, ans: txt, ansAt: now } : { st: 'err', why: s.no, at: now, k, r, ans: txt, ansAt: now } });
     await db.collection('sec_log').doc().set(elog(s.sent ? 'edbmAsk' : 'edbmAskNo', { tgt: mref.id, note: s.sent ? k + ':' + (r + 1) : s.no }));
     return s.sent ? 'ask-again' : 'ask-' + s.no;
   }
   await mref.update({ 'ask.st': 'ans', 'ask.ans': txt, 'ask.ansAt': now, 'ask.why': 'unclear' });
-  return todo(db, mref, 'ask', now, { txt });
+  return todo(db, mref, 'ask', now, { txt, q: o.q });
 }
 // "אני רוצה נציג אנושי" (D8): hu – מאותו רגע שום שליחה או הדפסה אוטומטית בפריט; "לטיפול" + התראה אחת למנהלים.
 // בעל העסק: פעם אחת בלבד (נעילה hk, נתפסת לפני השליחה) – "העברנו לנציג" ללקוחה; אחריה שום מייל אוטומטי. לא אם כבר נשלח "העברנו לנציג" מזרימת התיקונים (pv.hm)
@@ -1043,12 +1104,11 @@ async function gitiReply(db, mref, d, x, t, same, cfg, o, now) {
     await note(db, mref.id, 'hu' + now, 'הלקוחה שביקשה נציג כתבה שוב: "' + String(t.txt || '').slice(0, 200) + '". פתחו את "דף אכיל מהמייל" ← "לטיפול".', now);
     return 'hu';
   }
-  if (ok && EM.priceQ(own)) {
-    if (!EM.priceCan(cfg)) return todo(db, mref, 'price', now, { txt: t.txt });
-    const s = await thrSend(db, d, EM.priceText(cfg, EM.pagesOf(d.files)), null, true, now, mref, { cfg });
-    await db.collection('sec_log').doc().set(elog('edbmPrice', { tgt: mref.id, note: s.sent ? '' : s.no }));
-    return s.sent ? 'price' : todo(db, mref, 'price', now, { txt: t.txt });
-  }
+  // 11.12.2026 (בעל העסק): קודם התשובות לשאלות (o.q – נכנס בראש ההודעה הבאה; replyIn שולח לבד אם לא יצאה הודעה), ואחר כך הזרימה הקיימת
+  const Q = o.q || qNew(), fin = !((d.ask && d.ask.st === 'sent' && (d.ask.k === 'print' || d.plan)) || (d.pv && PV_WAIT.includes(d.pv.st)));
+  if (ok) await qaFill(db, mref, d, own, cfg, o, now, Q, false);
+  if (!fin) qMissAdd(Q, cfg); // בזרימת התיקון / השאלה – התשובה (qMiss) נכנסת לאותה הודעה; בשאלה כללית – קודם הידע (למטה)
+  for (const w of Q.td) await todo(db, mref, w, now, { txt: t.txt, nomail: true });
   if (d.ask && d.ask.st === 'sent' && d.ask.k === 'print') { // "להדפיס?"
     if (!ok) { await mref.update({ 'ask.st': 'ans', 'ask.ans': t.txt, 'ask.ansAt': now, 'ask.why': 'from' }); return todo(db, mref, 'from', now, { txt: t.txt }); }
     // בעל העסק: אישור + הוראות ("כן, בעיגול 20") – פענוח ההוראות, שאלה על מה שחסר (עד EM.ASK_ROUNDS) וטיוטה לאישור; לא מדפיסים ישר
@@ -1059,17 +1119,24 @@ async function gitiReply(db, mref, d, x, t, same, cfg, o, now) {
     }
     await mref.update({ 'ask.st': 'ans', 'ask.ans': t.txt, 'ask.ansAt': now });
     if (!t.long && EM.yesPrint(own, x.name || '')) return 'ask-' + await directGo(db, mref, null, o, now, 'auto', cfg);
-    return todo(db, mref, 'no', now, { txt: t.txt });
+    return todo(db, mref, 'no', now, { txt: t.txt, q: Q });
   }
-  if ((d.ask && d.ask.st === 'sent' && d.plan) || (d.pv && PV_WAIT.includes(d.pv.st))) return 'none';
+  if (!fin) return 'none';
   if (!ok) return 'none';
   if (EM.okReply(own, x.name || '') === 'ok') { await mref.update({ 'rp.cust': t.txt, 'rp.custAt': now }); return 'thanks'; } // תודה / אישור בלבד – בלי "לטיפול"
+  if (Q.pre && !Q.miss) { // 11.12.2026: נענו כל השאלות (מחיר / מועד / מהמידע) – הודעה אחת עם התשובות
+    const s = await qaSend(db, mref, cfg, Q, now);
+    if (Q.price) await db.collection('sec_log').doc().set(elog('edbmPrice', { tgt: mref.id, note: s === 'qa' ? '' : s.slice(3) }));
+    return s === 'qa' ? (Q.price && !Q.a && !Q.time ? 'price' : 'qa') : Q.price ? todo(db, mref, 'price', now, { txt: t.txt }) : s;
+  }
+  if (Q.td.includes('price') && !Q.pre && !Q.miss) return 'todo-price'; // שאלה על מחיר כשהמענה כבוי – "לטיפול" (כבר נרשם), בלי הודעה
   if (!t.long) { // שלב ד' חלק ב': מענה מתוך הידע – רק כשבטוחים; אחרת "לטיפול"
     let k = '';
     try { k = await knAns(db, mref, d, own, cfg, o, now); } catch (e) { logger.warn('edb-mail: kn answer failed', { reason: why(e) }); }
     if (k) return k;
   }
-  return todo(db, mref, 'q', now, { txt: t.txt }); // שאלה כללית / כל דבר אחר – "לטיפול"
+  if (Q.miss) { qMissAdd(Q, cfg); await todo(db, mref, 'q', now, { txt: t.txt, nomail: true }); const s = await qaSend(db, mref, cfg, Q, now); return s === 'qa' ? 'todo-q' : s; } // 11.12.2026: אין תשובה במידע – qMiss
+  return todo(db, mref, 'q', now, { txt: t.txt, q: Q }); // שאלה כללית / כל דבר אחר – "לטיפול"
 }
 // שלב ד' חלק ב' (D10): מענה מתוך הידע. '' – לא עונים (הקורא מעביר ל"לטיפול"); 'kn' – נשלחה התשובה השמורה.
 // שלושה מתגים: edbc/_cfg.on (cfg.on), sec_cfg/main.kn (מנהל-על), sec_gk/main.off כבוי (מתג החירום). הצופה cust רואה רק aud:'cust' (KN.visibleTo).
@@ -1088,12 +1155,12 @@ async function knAns(db, mref, d, own, cfg, o, now) {
   const c = EK.pickId(r && r.text, C);
   if (!c) { await db.collection('sec_log').doc().set(elog('edbmKnNo', { tgt: mref.id, note: 'ai' })); return ''; }
   if (!c.ok) { // "מבקש אישור": לא שולחים לבד – "לטיפול" עם התשובה השמורה כהצעה (td.kn), והנציג שולח בלחיצה (op knsend)
-    const r2 = await todo(db, mref, 'q', now, { txt: own });
+    const r2 = await todo(db, mref, 'q', now, { txt: own, q: o && o.q });
     await mref.update({ 'td.kn': { id: c.id, a: c.a.slice(0, 300) } });
     await db.collection('sec_log').doc().set(elog('edbmKnAsk', { tgt: mref.id, note: c.id }));
     return r2;
   }
-  const s = await thrSend(db, d, EK.ansText(c.a, cfg), null, true, now, mref, { cfg });
+  const s = await thrSend(db, d, EK.ansText(c.a, cfg), null, true, now, mref, { cfg, q: o && o.q });
   await db.collection('sec_log').doc().set(elog(s.sent ? 'edbmKn' : 'edbmKnNo', { tgt: mref.id, note: s.sent ? c.id : s.no }));
   if (!s.sent) return '';
   await mref.update({ kq: { id: c.id, at: now, txt: String(own).slice(0, 300) } }); // "לטיפול" קודם (אם יש) נשאר – הוא על שאלה אחרת
@@ -1277,7 +1344,7 @@ const fixLog = (mid, act, note2) => elog(act, { tgt: mid, note: String(note2 || 
 async function humOut(db, mref, m, cur, wy, t, now, st) {
   const up = Object.assign({}, cur, { st: st || 'hum', why: String(wy).slice(0, 20), at: now, ans: t.txt, ansAt: now });
   delete up.fx0;
-  if (!cur.hm) { const cfg = await gCfg(db), r = await thrSend(db, m, FX.humText(EM.sigOf(cfg), cfg), null, true, now, mref, { cfg }); if (r.sent) Object.assign(up, { hm: true, mid: r.mid, mids: (Array.isArray(cur.mids) ? cur.mids : []).concat([r.mid]).slice(-10) }); }
+  if (!cur.hm) { const cfg = await gCfg(db), r = await thrSend(db, m, FX.humText(EM.sigOf(cfg), cfg), null, true, now, mref, { cfg, q: t.q }); if (r.sent) Object.assign(up, { hm: true, mid: r.mid, mids: (Array.isArray(cur.mids) ? cur.mids : []).concat([r.mid]).slice(-10) }); }
   await mref.update({ pv: up });
   await db.collection('sec_log').doc().set(fixLog(mref.id, 'edbmHum', wy));
   await note(db, mref.id, 'hum' + now, 'הלקוחה ענתה על טיוטת הדף האכיל והבקשה הועברה אליכם (' + (FIX_WHY[wy] || FIX_WHY[String(wy).split(':')[0]] || 'לבדוק') + '): "' + (t.txt || '').slice(0, 200) + '". פתחו את "דף אכיל מהמייל".', now);
@@ -1305,7 +1372,9 @@ async function firstFix(db, mref, m, spec, bufs, o) {
   try { const b = (bufs || []).find(Boolean); if (b) th = await sharp()(b, LIM).autoOrient().resize(1024, 1024, { fit: 'inside' }).flatten({ background: '#ffffff' }).jpeg({ quality: 80 }).toBuffer(); } catch (e) { th = null; }
   let r = null, cost = 0;
   try {
-    const intro = 'זו ההזמנה הראשונה של הלקוח (עוד לא נשלחה לו טיוטה): הטיוטה היא ברירת המחדל – כל תמונה על דף A4 מלא, כמו שהיא, כמות 1. פרטים כמו "A4", "רגיל", "כמות 1" – אינם בקשת שינוי. התמונה המקורית מצורפת.\n';
+    const intro = 'זו ההזמנה הראשונה של הלקוח (עוד לא נשלחה לו טיוטה): הטיוטה היא ברירת המחדל – כל תמונה על דף A4 מלא, כמו שהיא, כמות 1. פרטים כמו "A4", "רגיל", "כמות 1" – אינם בקשת שינוי. '
+      + 'שאלות (מחיר, מועד, שעות, כתובת, איסוף, משלוח וכל שאלה כללית) מקבלות תשובה בנפרד – התעלמי מהן לגמרי (לא human בגללן); תרגמי רק את בקשות העריכה. אם מלבדן אין בקשת שינוי – other. '
+      + 'הבקשה יכולה להופיע גם בנושא המייל. התמונה המקורית מצורפת.\n';
     r = await (o.ai || AI.multi)({ system: FX.FIX_SYS, parts: [{ text: intro + FX.fixUser(spec, txt, []) }].concat(th ? [{ mime: 'image/jpeg', b64: th.toString('base64') }] : []), json: true, timeoutMs: 60000 });
     cost = AI.costMc('fast', (r && r.usage) || {});
   } catch (e) { logger.warn('edb-mail: first fix ai failed', { reason: why(e) }); return null; }
@@ -1349,11 +1418,16 @@ async function fixGo(db, mref, d, x, t, o) {
   const P = FX.parseOps(r && r.text, { nd: spec.ds.length, natt: atts.length });
   if (P.intent === 'needImg' && m.pv.st === 'img') return humOut(db, mref, m, cur, 'img2', t, now); // בקשת תמונה שנייה ברצף, עדיין בלי קובץ – לנציג
   if (P.intent === 'needImg') {
-    const s2 = await thrSend(db, m, FX.imgText(sig, cfg), null, true, now, mref, { cfg });
+    const s2 = await thrSend(db, m, FX.imgText(sig, cfg), null, true, now, mref, { cfg, q: o.q });
     if (!s2.sent) return humOut(db, mref, m, cur, 'img', t, now);
     await mref.update({ pv: Object.assign({}, cur, { st: 'img', at: now, ans: t.txt, ansAt: now, mid: s2.mid, mids: (Array.isArray(cur.mids) ? cur.mids : []).concat([s2.mid]).slice(-10) }) });
     await db.collection('sec_log').doc().set(fixLog(mref.id, 'edbmImg', ''));
     return 'img';
+  }
+  if (P.intent === 'other' && t.q && t.q.pre && !t.q.miss) { // 11.12.2026: רק שאלות, וגיטי ענתה על כולן (replyIn שולח את התשובות) – הטיוטה נשארת לאישור, בלי "העברנו לנציג"
+    await mref.update({ pv: Object.assign({}, cur, { ans: t.txt, ansAt: now }) });
+    await db.collection('sec_log').doc().set(fixLog(mref.id, 'edbmFixQa', ''));
+    return 'fix-qa';
   }
   if (P.intent !== 'edit') return humOut(db, mref, m, cur, P.why || P.intent, t, now);
   const kp = keepPv(cur), need = new Set(P.ops.filter((op) => op.op === 'img.use').map((op) => op.att)), att = [];
@@ -1387,7 +1461,7 @@ async function fixGo(db, mref, d, x, t, o) {
     return 'fixd';
   }
   if (!ours((await mref.get()).get('pv'))) return lost(); // לפני השליחה ללקוחה
-  const s3 = await thrSend(db, m, FX.fixText(pg.jpg.length, chg, ft.length + 1, sig, cfg), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), true, now, mref, { cfg });
+  const s3 = await thrSend(db, m, FX.fixText(pg.jpg.length, chg, ft.length + 1, sig, cfg, lowQ(A.spec) ? EM.tplText(cfg, 'lowq', {}) : ''), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), true, now, mref, { cfg, q: o.q });
   if (!s3.sent) {
     await albDel(db, bucket, pg.alb);
     await mref.update({ pv: Object.assign({}, cur, kp, { st: cur.st, why: s3.no, at: now }) });
@@ -1437,10 +1511,13 @@ async function replyIn(id, o) {
     if (p && c && !bot && d.st === 'new' && ((p.att || []).length || (p.xatt || []).length)) { try { fr = await thrFiles(db, mref, d, x, c, p, full, same, o, now); } catch (e) { logger.warn('edb-mail: thread files failed', { reason: why(e) }); fr = 'err'; } }
     let r = 'none';
     const cfg = await gCfg(db); // שלב ד': נציג אנושי, מחיר, "להדפיס?", שאלה כללית – לפני הזרימה הקיימת
-    if (cfg.on) r = await gitiReply(db, mref, d, x, { full, txt, long, bot }, same, cfg, o, now);
-    if (r !== 'none') { /* טופל */ } else if (d.ask && d.ask.st === 'sent' && d.plan) r = await askAns(db, mref, d, txt, same && !bot, o);
-    else if (d.pv && PV_WAIT.includes(d.pv.st)) r = await pvAns(db, mref, d, x, { full, txt, long, bot }, same, o);
-    return fin('r-' + r.split('-')[0], Object.assign({ r }, fr ? { fr } : {}));
+    // 11.12.2026: Q – בלוק התשובות לשאלות של ההודעה הזו (נכנס בראש ההודעה הראשונה שיוצאת; לא יצאה – נשלח לבד בסוף)
+    const Q = cfg.on ? qNew() : null, oq = Q ? Object.assign({}, o, { q: Q }) : o, tt = { full, txt, long, bot, q: Q };
+    if (cfg.on) r = await gitiReply(db, mref, d, x, tt, same, cfg, oq, now);
+    if (r !== 'none') { /* טופל */ } else if (d.ask && d.ask.st === 'sent' && d.plan) r = await askAns(db, mref, d, txt, same && !bot, oq);
+    else if (d.pv && PV_WAIT.includes(d.pv.st)) r = await pvAns(db, mref, d, x, tt, same, oq);
+    const qa = Q && Q.pre && !Q.used ? await qaSend(db, mref, cfg, Q, now) : '';
+    return fin('r-' + r.split('-')[0], Object.assign({ r }, fr ? { fr } : {}, qa ? { qa } : {}));
   } catch (e) {
     logger.warn('edb-mail: reply failed', { reason: why(e) });
     await db.collection('sec_log').doc().set(elog('edbmErr', { tgt: id, note: 'r:' + String(why(e)).slice(0, 38) })).catch(() => {});
@@ -1560,6 +1637,7 @@ async function cfgOp(input, who) {
   if (!v) throw new HttpsError('invalid-argument', 'ההגדרות לא תקינות (שעות בפורמט 10:00-22:00, מחיר מספר, נוסחים לפי הרשימה)', { reason: 'bad-input' });
   const s0 = await ref.get(), p0 = s0.exists ? s0.data() : {}, keep = {};
   if (v.tpl === undefined) for (const k of ['tpl', 'tplBy', 'tplAt']) if (p0[k] !== undefined) keep[k] = p0[k]; // הנוסחים השמורים נשארים
+  if (v.info === undefined && p0.info !== undefined) keep.info = p0.info; // 11.12.2026: גרסת אפליקציה בלי השדה – המידע על העסק נשאר
   await ref.set(Object.assign({}, v, keep, { by: who.uid, at: now }));
   await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'mgr', v.on ? 'edbCfgOn' : 'edbCfgOff', { tgt: 'cfg' }), { ch: 'mail' }));
   return res(EM.cfgOf(Object.assign({}, v, keep), isLP()));
@@ -1935,4 +2013,4 @@ Object.defineProperty(exports, '_core', { enumerable: false, value: { specSrc, I
   thrOf, replyQ, replyIn, refOk, BOT_HW, askSend, autoPv, pvGo, pvOp, pvCall, page, tile, odims, rid, ALB_RE, txNorm, txOf, txLayer, canvas, txFonts,
   cliGet, cliSent, cliAuto, askAuto, userTake, draftSave, draftNote, newSend, USER_HOUR, USER_DAY, USER_NEW_DAY, AUTO_MIN,
   pageG, tileSpec, specSrc, specAlb, specPath, revAdd, jobIn, fixGo, humOut, xCap, xAdd, bizAuto, autoFor, FIX_HOUR, FIX_DAY, FIX_LEASE, PV_WAIT,
-  thrAny, payAdd, filesAdd, attLoad, thrFiles, thrHx, hxAdd, hxP, askAi, PAY_MAX, gCfg, gGate, prTake, todo, ackSend, askGo, directGo, directAlb, gitiIn, askMore, humReq, gitiReply, okSend, errSend, jobUpd, jobRun, cfgOp, todoOp, isLP } });
+  thrAny, payAdd, filesAdd, attLoad, thrFiles, thrHx, hxAdd, hxP, askAi, PAY_MAX, gCfg, gGate, prTake, todo, ackSend, askGo, directGo, directAlb, gitiIn, askMore, lowQ, qaFill, qaSend, qNew, humReq, gitiReply, okSend, errSend, jobUpd, jobRun, cfgOp, todoOp, isLP } });
