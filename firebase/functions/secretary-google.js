@@ -1674,6 +1674,9 @@ async function mailWorkIn(id, o) {
       if (x.invD) await invLate(db, id, x, now);
       if (x.hum !== true || x.st === 'sus') return fin('skip', 'staff-other');
     }
+    // 11.12.2026 (בעל העסק): מייל של דף אכיל – גיטי מטפלת בו לפי הנוסחים שלה (edb-mail.js). המזכירה לא מכינה טיוטה ולא שואלת עליו
+    if (edbMail(x)) return fin('skip', 'edb');
+    try { const s0 = await db.doc('sec_in/' + id).get(); if (s0.exists && edbMail(s0.data())) return fin('skip', 'edb'); } catch (e) { logger.warn('secretary-google: edb check failed', { reason: (e && e.code) || 'error' }); }
     if (!rep.cap) return fin('skip', 'off');
     let so = await ordThread(db, id, x); // שלב ג/5: תשובה בשרשור של טיוטת הזמנה
     const free = !!(so && ['sent', 'mgr'].includes(so.o.st) && G.addrOf(x.from) && G.addrOf(x.from) === G.addrOf(so.o.to)); // סבב 1: רק תשובת הלקוח עצמו לטיוטה פתוחה
