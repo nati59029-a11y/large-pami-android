@@ -4,6 +4,7 @@
 //  2. מעל המסך: "הזמנות ממתינות לאיסוף" עם הנושא מהמייל וכפתור "הלקוחה הגיעה – להדפיס".
 //  3. לחיצה → hold → new → התחנה מדפיסה שוב; עדיין חסר נייר → לא נשמרת שוב לאיסוף, מוצגת ההוראה הגדולה (גופן 22px ומעלה, בלי גלישה ב-360px).
 //  4. הדפסה מהחנות (לא מהמייל) שנתקלת בחסר נייר – נשארת בתור כמו היום (בלי cancel ובלי hold).
+//  5. (תיקון בודק) הזמנה מהמייל, והעוזר לא הצליח למחוק מתור Windows – לא נשמרת לאיסוף (נשארת taken, ממתינה לנייר כמו היום).
 // שימוש: NODE_PATH=/opt/node-tools/node_modules node ui-edb-pickup.js <www-dir> [<screens-dir>]
 const H = require('./harness');
 const www = process.argv[2], shots = process.argv[3] || '';
@@ -58,7 +59,9 @@ async function routes(page) {
       B.printed.push({ id, name: u.searchParams.get('name') }); B.hj[id] = B.paper ? { state: 'waiting', code: 'paper-out' } : { state: 'printing' };
       return JS({ ok: true, job: id, printer: 'EPSON L130 Series', pages: 1 });
     }
-    let mm = /^\/job\/([0-9a-f]{18})\/cancel$/.exec(u.pathname); if (mm) { B.cancels.push(mm[1]); B.hj[mm[1]] = { state: 'err', code: 'canceled' }; return JS(Object.assign({ ok: true }, B.hj[mm[1]])); }
+    let mm = /^\/job\/([0-9a-f]{18})\/cancel$/.exec(u.pathname);
+    if (mm && B.cxFail) { B.cxTry = (B.cxTry || 0) + 1; return route.fulfill({ status: 500, headers: cors, contentType: 'application/json', body: '{"ok":false}' }); } // העוזר לא הצליח למחוק
+    if (mm) { B.cancels.push(mm[1]); B.hj[mm[1]] = { state: 'err', code: 'canceled' }; return JS(Object.assign({ ok: true }, B.hj[mm[1]])); }
     mm = /^\/job\/([0-9a-f]{18})$/.exec(u.pathname);
     if (mm && B.hj[mm[1]]) { const x = B.hj[mm[1]]; return JS({ ok: true, id: mm[1], state: x.state, code: x.state === 'done' ? 'done' : x.code || 'printing', printer: 'EPSON L130 Series', pages: 1 }); }
     route.fulfill({ status: 404, headers: cors, body: '{}' });
@@ -106,6 +109,13 @@ check('1 הזמנה מהמייל + חסר נייר → נמחקה מתור Windo
   B.q.storejob001.at = await st.evaluate(() => Date.now());
   await until(() => B.printed.length >= 3, 60000); await new Promise((r) => setTimeout(r, 5000));
   check('4 הדפסה מהחנות + חסר נייר – נשארת בתור (taken, code paper-out), בלי cancel ובלי hold', B.q.storejob001.st === 'taken' && B.q.storejob001.code === 'paper-out' && B.cancels.length === 1 && !B.q.storejob001.holdAt, { q: B.q.storejob001, cancels: B.cancels });
+  // 5. העוזר לא מוחק מתור Windows – לא נשמרת לאיסוף
+  B.hj[B.printed[2].id] = { state: 'done' };
+  await until(() => B.q.storejob001.st === 'done', 30000);
+  B.cxFail = true;
+  B.q.mailjob0002 = { by: 'auto', at: await st.evaluate(() => Date.now()), st: 'new', n: 1, alb: 'alb_pick_0001', msg: 'הדפסה ישירה מהמייל (גיטי)', v: 0 };
+  await until(() => B.printed.length >= 4 && (B.cxTry || 0) >= 1, 60000); await new Promise((r) => setTimeout(r, 5000));
+  check('5 המחיקה מתור Windows נכשלה → לא נשמרת לאיסוף (taken, paper-out, בלי holdAt), וההוראה הגדולה מוצגת', B.q.mailjob0002.st === 'taken' && B.q.mailjob0002.code === 'paper-out' && !B.q.mailjob0002.holdAt && B.cxTry === 1 && /יש להכניס דף אכיל למדפסת/.test(await txt(st, '#edbOv')) && !(await st.evaluate(() => localStorage.getItem('lp-edb-park'))), { q: B.q.mailjob0002, cxTry: B.cxTry });
   check('בלי שגיאות JS', st.__errors.length === 0, st.__errors);
   await S.ctx.close(); await browser.close();
   console.log(fail ? 'נכשלו ' + fail : 'כל הבדיקות עברו'); process.exit(fail ? 1 : 0);

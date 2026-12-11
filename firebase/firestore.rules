@@ -1381,8 +1381,10 @@ service cloud.firestore {
     }
     // סבב 5: ביטול (code 'canceled') מכל מצב שאינו סופי (up / new / taken / hold) – השולח, התחנה שתפסה (tk) או מנהל (m)
     // 11.12.2026: "ממתין לאיסוף" (st 'hold', holdAt) – הזמנה מהמייל שנתקלה בחסר נייר. taken → hold: רק התחנה שתפסה, פעם אחת (אין holdAt קודם),
-    //   holdAt = עכשיו. hold → new ("הלקוחה הגיעה") ו-hold → err עם code 'expired' (3 ימים): התחנה שתפסה או מנהל;
-    //   hold → taken (המחיקה מתור Windows נכשלה): רק התחנה שתפסה. holdAt לא משתנה ולא נמחק. אחרי זה – אותם מעברים כמו היום.
+    //   holdAt = עכשיו (התחנה מוחקת קודם מתור Windows). hold → new ("הלקוחה הגיעה") ו-hold → err canceled: כל מי שמורשה ל-edbq
+    //   (מנהל / עובד עם edb – כמו מי שמפעיל תחנה; תיקון בודק: גם במחשב אחר / אחרי החלפת משמרת). העבודה חוזרת ל-'new' ונתפסת אטומית כרגיל.
+    //   hold → err עם code 'expired' (3 ימים): התחנה שתפסה או מנהל. new שחיכתה לאיסוף (holdAt) → err expired: כל מורשה, רק אחרי 3 ימים מ-holdAt;
+    //   כלל 24 השעות (new → err) לא חל עליה. holdAt לא משתנה ולא נמחק. אחרי זה – אותם מעברים כמו היום.
     function edbqUpd(o, d, m) {
       return d.keys().hasOnly(['by', 'at', 'st', 'n', 'msg', 'alb', 'tk', 'code', 'ts', 'ackA', 'ackS', 'holdAt']) && edbMsg(d) && edbX(d) && (
         (d.diff(o).affectedKeys().hasOnly(['st', 'msg', 'code', 'ts']) && o.st in ['up', 'new', 'taken', 'hold'] && d.st == 'err' && d.get('code', '') == 'canceled'
@@ -1390,12 +1392,14 @@ service cloud.firestore {
         || (d.diff(o).affectedKeys().hasOnly(['st', 'msg', 'code', 'ts', 'holdAt']) && o.st == 'taken' && o.get('tk', '') == request.auth.uid
           && d.st == 'hold' && !('holdAt' in o) && edbNow(d.holdAt))
         || (d.diff(o).affectedKeys().hasOnly(['st', 'msg', 'code', 'ts']) && o.st == 'hold' && (
-          ((o.get('tk', '') == request.auth.uid || m) && (d.st == 'new' || (d.st == 'err' && d.get('code', '') == 'expired')))
-          || (d.st == 'taken' && o.get('tk', '') == request.auth.uid)))
+          d.st == 'new' || (d.st == 'err' && d.get('code', '') == 'canceled')
+          || ((o.get('tk', '') == request.auth.uid || m) && d.st == 'err' && d.get('code', '') == 'expired')))
+        || (d.diff(o).affectedKeys().hasOnly(['st', 'msg', 'code', 'ts']) && o.st == 'new' && ('holdAt' in o) && d.st == 'err' && d.get('code', '') == 'expired'
+          && o.holdAt < request.time.toMillis() - 259200000)
         ||
         (d.diff(o).affectedKeys().hasOnly(['st', 'msg']) && (
           (o.st == 'up' && o.by == request.auth.uid && d.st in ['new', 'err'])
-          || (o.st == 'new' && d.st == 'err' && (o.by == request.auth.uid || o.at < request.time.toMillis() - 86400000))))
+          || (o.st == 'new' && d.st == 'err' && (o.by == request.auth.uid || (o.at < request.time.toMillis() - 86400000 && !('holdAt' in o))))))
         || (d.diff(o).affectedKeys().hasOnly(['st', 'msg', 'code', 'ts']) && o.st == 'taken' && o.get('tk', '') == request.auth.uid && d.st in ['taken', 'done', 'err'])
         || (d.diff(o).affectedKeys().hasOnly(['st', 'msg', 'tk']) && o.st == 'new' && d.st == 'taken' && d.get('tk', '') == request.auth.uid)
         || (o.st in ['done', 'err'] && d.diff(o).affectedKeys().hasOnly(['ackA']) && o.by == request.auth.uid)

@@ -364,18 +364,34 @@ async function cxJob(J,msg,cloud){if(J.end)return;J.end=1;const c=cfg();let m=St
  if(J.id&&!J.alb)stDel(J.id,J.n||1);
  ovUp({k:J.k,st:'err',code:'canceled',msg:m});lsW(CURK,null);if(CURJ===J)CURJ=null;W.busy=0;W.err='';dot()}
 /* ---------- 11.12.2026: "ממתין לאיסוף" (הזמנות מהמייל של גיטי) ----------
-   park: קודם בענן (taken → hold, holdAt; החוקים: רק התחנה שתפסה, פעם אחת), ואז מחיקה מתור ההדפסה של Windows (hCancel).
-   לא נמחקה / כבר הודפסה – חוזרת ל-taken (החוקים מתירים hold → taken לתחנה) וממשיכה כרגיל (חלון "חסר נייר"). true – נשמרה לאיסוף */
-const HOLDM='ממתין לאיסוף – יודפס כשהלקוחה תגיע';
+   park (תיקון בודק): קודם מחיקה מתור ההדפסה של Windows (hCancel), ורק אחרי שהעוזר אישר – בענן taken → hold (holdAt; החוקים: רק התחנה שתפסה,
+   פעם אחת). לא נמחקה / כבר הודפסה / העוזר לא ענה – לא נשמרת לאיסוף, ממשיכה כמו היום (חלון "חסר נייר"). כך עבודה במצב hold אף פעם לא נמצאת בתור של Windows.
+   PKK – "באמצע שמירה לאיסוף" במכשיר {id, hid}: נכתב לפני הביטול, נמחק כשהענן עודכן. אחרי רענון / כיבוי באמצע – resume משלים (parkFix). true – נשמרה לאיסוף */
+const HOLDM='ממתין לאיסוף – יודפס כשהלקוחה תגיע',PKK='lp-edb-park';
 const jPatch=(id,f)=>fsx('/edbq/'+id+'?'+mask(Object.keys(f))+'&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:fld(f)})});
-async function park(c,J){J.em=false;lsW(CURK,J);const now=Date.now(); // ניסיון אחד בלבד לכל עבודה
- try{await jPatch(J.id,{st:'hold',msg:HOLDM,code:'hold',ts:now,holdAt:now})}catch(e){return false} // לא נשמר בענן – ממשיכים כמו היום
- const r=await hCancel(c,J.hid);
- if(r.ok&&r.j.state!=='done'&&!/could not remove/.test(String(r.j.raw||''))){
-  J.end=1;if(CURJ===J)CURJ=null;lsW(CURK,null);W.busy=0;W.err='';lsW(OVK,ovL().filter(x=>x.k!==J.k));
-  HL.L=HL.L.filter(x=>x.id!==J.id).concat([{id:J.id,holdAt:now}]);ov();hv();dot();hPoll(true);return true}
- for(let a=0;a<3;a++){try{await jPatch(J.id,{st:'taken',msg:mtxt('paper-out'),code:'paper-out',ts:Date.now()});break}catch(e){await sleep(2000)}}
+// שגיאה זמנית (אין רשת / שרת) – מנסים שוב; דחייה (הרשאה / המסמך השתנה / לא קיים) – סופית
+const tmpErr=e=>!e||e.offline||!e.code||e.code>=500||e.code===429;
+// העבודה כבר לא בתור של Windows – שומרים בענן כ-hold, עם ניסיונות חוזרים (עד שעה). false – נדחה סופית (למשל בוטלה בטלפון בינתיים)
+async function parkSave(id){for(let a=0;a<720;a++){const now=Date.now();
+  try{await jPatch(id,{st:'hold',msg:HOLDM,code:'hold',ts:now,holdAt:now});lsW(PKK,null);HL.L=HL.L.filter(x=>x.id!==id).concat([{id,holdAt:now}]);hv();hPoll(true);return true}
+  catch(e){if(!tmpErr(e)){lsW(PKK,null);return false}await sleep(5000)}}
  return false}
+const cxOk=r=>r.ok&&r.j.state!=='done'&&!/could not remove/.test(String(r.j.raw||''));
+async function park(c,J){J.em=false;lsW(CURK,J); // ניסיון אחד בלבד לכל עבודה
+ lsW(PKK,{id:J.id,hid:J.hid});
+ const r=await hCancel(c,J.hid);
+ if(!cxOk(r)){lsW(PKK,null);return false} // לא נמחקה מתור Windows – ממשיכים לעקוב כרגיל (הדף יודפס כשיוכנס נייר)
+ J.end=1;if(CURJ===J)CURJ=null;lsW(CURK,null);W.busy=0;W.err='';lsW(OVK,ovL().filter(x=>x.k!==J.k));ov();dot();
+ await parkSave(J.id);return true}
+// אחרי רענון / כיבוי בזמן park: מוחקים שוב מתור Windows (אם עדיין שם) ומשלימים את השמירה בענן. הדף כבר הודפס – כרגיל (resume / follow)
+async function parkFix(c){const P=lsJ(PKK,null);if(!P||!P.id)return false;
+ let d=null;try{d=await fsx('/edbq/'+P.id)}catch(e){if(tmpErr(e))return true} // אין רשת – ננסה בסבב הבא
+ const j=d&&d.fields?dec(d):null;if(!j||j.st!=='taken'||j.tk!==SY.uid){lsW(PKK,null);return false}
+ const r=P.hid?await hCancel(c,P.hid):{ok:false,st:0};
+ if(r.ok&&r.j.state==='done'){lsW(PKK,null);return false} // הודפס לפני הביטול – resume / follow מסיימים כרגיל
+ if(!cxOk(r)&&r.st!==404)return true; // העוזר לא אישר – לא שומרים לאיסוף ולא מוחקים את הסימון; ננסה שוב (העבודה נשארת 'taken')
+ const J=lsJ(CURK,null);if(J&&J.id===P.id)lsW(CURK,null);lsW(OVK,ovL().filter(x=>x.k!==P.id));W.busy=0;dot();
+ await parkSave(P.id);return false}
 // הרשימה: שאילתה על edbq (st == 'hold') – כל 30 שניות (force – מיד), והפריט במייל של כל עבודה (edbm, pv.jobs) לשם / לנושא – פעם אחת לעבודה
 const HL={L:[],t:0,M:new Map(),mt:new Map(),run:0};
 async function hPoll(force){if(!ok()||!cfg().on||HL.run||(!force&&Date.now()-HL.t<30000))return;HL.run=1;HL.t=Date.now();
@@ -392,13 +408,15 @@ function hv(){const G=cfg().on&&ok()?holdG(HL.L,HL.M):[];if(!G.length){box('edbH
   'top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);width:min(600px,94vw);max-height:45vh;border:4px solid #e6a21a;')}
 const hGrp=k=>holdG(HL.L,HL.M).find(g=>g.k===k)||null;
 // "הלקוחה הגיעה – להדפיס": hold → new (בתור – לפי at המקורי, כלומר הבאה בתור). חסר נייר – ההוראה הגדולה (לא נשמרת שוב לאיסוף)
-ACT.edbHgo=async el=>{const g=hGrp(el&&el.dataset.v);if(!g)return;let bad=0;
- for(const id of g.ids){try{await jPatch(id,{st:'new',msg:'הלקוחה הגיעה – נשלח להדפסה',code:'pickup',ts:Date.now()});HL.L=HL.L.filter(x=>x.id!==id)}catch(e){bad++}}
- hv();if(bad)toast('לא הצלחתי לשלוח להדפסה – בדקו את החיבור לאינטרנט ונסו שוב');hPoll(true);kick(0)};
+// הודעת שגיאה נכונה (תיקון בודק): אין רשת / אין הרשאה / ההזמנה כבר טופלה במחשב אחר
+const hErr=(e,what)=>e&&e.offline?what+' – אין חיבור לאינטרנט. נסו שוב':e&&e.code===403?what+' – אין הרשאה (צריך מנהל או עובד עם הרשאת דף אכיל)':e&&(e.code===400||e.code===404||e.code===409)?'ההזמנה כבר לא ממתינה לאיסוף (אולי טופלה במחשב אחר) – הרשימה מתעדכנת':what+' – נסו שוב';
+ACT.edbHgo=async el=>{const g=hGrp(el&&el.dataset.v);if(!g)return;let err=null;
+ for(const id of g.ids){try{await jPatch(id,{st:'new',msg:'הלקוחה הגיעה – נשלח להדפסה',code:'pickup',ts:Date.now()});HL.L=HL.L.filter(x=>x.id!==id)}catch(e){err=e}}
+ hv();if(err)toast(hErr(err,'לא הצלחתי לשלוח להדפסה'));hPoll(true);kick(0)};
 // ביטול הזמנה שממתינה לאיסוף – שתי לחיצות (כמו "ביטול הדפסה")
-ACT.edbHx=async el=>{const k=el&&el.dataset.v,g=hGrp(k);if(!g)return;if(!arm('edbHx',k,hv))return;let bad=0;
- for(const id of g.ids){try{await jPatch(id,{st:'err',code:'canceled',msg:'ההזמנה בוטלה במחשב (המתינה לאיסוף)',ts:Date.now()});HL.L=HL.L.filter(x=>x.id!==id)}catch(e){bad++}}
- hv();if(bad)toast('הביטול נכשל – נסו שוב');hPoll(true)};
+ACT.edbHx=async el=>{const k=el&&el.dataset.v,g=hGrp(k);if(!g)return;if(!arm('edbHx',k,hv))return;let bad=null;
+ for(const id of g.ids){try{await jPatch(id,{st:'err',code:'canceled',msg:'ההזמנה בוטלה במחשב (המתינה לאיסוף)',ts:Date.now()});HL.L=HL.L.filter(x=>x.id!==id)}catch(e){bad=e}}
+ hv();if(bad)toast(hErr(bad,'הביטול נכשל'));hPoll(true)};
 async function follow(c,J){let last='',fails=0,k=0,lc='';CURJ=J;
  for(;;){await sleep(3000);if(J.end)return;
   if(++k%5===0){if(J.id){let j=null;try{const d=await fsx('/edbq/'+J.id);j=d&&d.fields?dec(d):null}catch(e){}if(J.end)return;
@@ -418,7 +436,8 @@ async function fin(J,st,code,msg){if(J.end)return;J.end=1;if(CURJ===J)CURJ=null;
  ovUp({k:J.k,st,code,msg});lsW(CURK,null);W.busy=0;W.err='';
  if(st==='done')W.last='הודפס '+new Date().toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});dot()}
 async function one(c,d){const j=dec(d.document),id=j.id,alb=typeof j.alb==='string'&&/^[A-Za-z0-9_-]{8,40}$/.test(j.alb)?j.alb:'',n=alb?1:Math.max(1,Math.min(10,+j.n||1));
- if(!fresh(j,Date.now())){try{await jSet(id,'err',+j.holdAt>0?'פג תוקף – ההזמנה לא נאספה תוך 3 ימים':'פג תוקף – לא הודפס תוך 24 שעות')}catch(e){}return}
+ // עבודה שחיכתה לאיסוף ופג תוקפה – code 'expired' (תיקון בודק: בלי code השרת שולח ללקוחה "יש עיכוב"; עם expired – "לטיפול" בלי מייל)
+ if(!fresh(j,Date.now())){try{if(+j.holdAt>0)await jSet(id,'err','פג תוקף – ההזמנה לא נאספה תוך 3 ימים','expired');else await jSet(id,'err','פג תוקף – לא הודפס תוך 24 שעות')}catch(e){}return}
  // תפיסה אטומית: רק אם המסמך לא השתנה מאז הקריאה (ובחוקים: רק מ-'new')
  try{await fsx('/edbq/'+id+'?'+mask(['st','tk','msg'])+'&currentDocument.updateTime='+encodeURIComponent(d.document.updateTime),{method:'PATCH',body:JSON.stringify({fields:fld({st:'taken',tk:SY.uid,msg:'המחשב מדפיס'})})})}catch(e){return}
  // em (11.12.2026) – הזמנה מהמייל: אם יחסר נייר – ממתינה לאיסוף (פעם אחת בלבד; עבודה שכבר חיכתה – לא)
@@ -472,7 +491,7 @@ async function qPoll(){try{const r=await fsx(':runQuery',{method:'POST',body:JSO
 const kick=ms=>{clearTimeout(W.t);W.t=setTimeout(tick,ms||0)};
 // אחרי רענון / כיבוי באמצע הדפסה: ממשיכים לעקוב (או מסמנים כישלון אם העמודים עוד לא נשלחו לעוזר)
 let RES=0;
-async function resume(c){if(RES)return;RES=1;const J=lsJ(CURK,null);if(!J||!J.k)return;
+async function resume(c){if(RES)return;if(await parkFix(c))return;RES=1;const J=lsJ(CURK,null);if(!J||!J.k)return;
  if(J.id){let d=null;try{d=await fsx('/edbq/'+J.id)}catch(e){}const j=d&&d.fields?dec(d):null;if(!j||j.st!=='taken'||j.tk!==SY.uid){lsW(CURK,null);return}}
  W.busy=1;dot();if(!J.hid)return fin(J,'err','print-failed','ההדפסה נקטעה במחשב (רענון או כיבוי) לפני שנשלחה למדפסת – שלחו שוב');
  return follow(c,J)}
