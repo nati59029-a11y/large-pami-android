@@ -168,6 +168,68 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal(await jobUpd(), 'state'); assert.equal(sent().length, 2);
   });
 
+  // 11.12.2026: "ממתין לאיסוף" – התחנה שמרה את העבודות (st 'hold'); הודעה אחת ללקוחה, בלי "הודפס בהצלחה" אחרי ההדפסה בחנות
+  const upd = (jid, k, now) => inBiz(A, () => EMC.jobUpd(jid, now || Date.now(), k));
+  const hold = async (j, at) => put(`b/${A}/edbq/${j.id}`, Object.assign({}, j, { st: 'hold', code: 'hold', msg: 'ממתין לאיסוף', tk: E1, holdAt: at || Date.now() }));
+  it('ממתין לאיסוף: 2 דפים נשמרו → מייל "ממתין לאיסוף" אחד בשרשור (בלי פתיח); הודפסו בחנות → בלי "הודפס בהצלחה"', async () => {
+    await cfg();
+    const { x, r } = await mail('בבקשה להדפיס, תודה');
+    assert.equal(r.auto, 'ack,direct', JSON.stringify(r)); assert.equal(sent().length, 1);
+    const J = await jobsA(); assert.equal(J.length, 2);
+    await hold(J[0]);
+    assert.equal(await upd(J[0].id, 'hold'), 'wait-sent');
+    let S = sent();
+    assert.equal(S.length, 2); assert.equal(S[1].threadId, x.thr); assert.equal(S[1].to, 'dana@cust.example');
+    assert.match(S[1].body, /^כדי לשמור על טריות הדף, ההזמנה ממתינה לאיסוף, והיא תודפס מיד כשתגיעו לחנות\.\n\n/);
+    assert.doesNotMatch(S[1].body, /שלום וברכה/);
+    let [m] = await edbmA(); assert.equal(m.wt.st, 'sent'); assert.equal(m.pv.st, 'printed');
+    await hold(J[1]);
+    assert.equal(await upd(J[1].id, 'hold'), 'wait-taken', 'הדף השני – בלי מייל נוסף');
+    assert.equal(await upd(J[1].id), 'wait-taken');
+    await inBiz(A, (db) => EMC.clean(db, Date.now(), { bucket: BUCKET }));
+    assert.deepEqual((await jobsA()).map((j) => j.st), ['hold', 'hold'], 'פחות מ-3 ימים – לא פג');
+    assert.equal(sent().length, 2);
+    // הלקוחה הגיעה – שני הדפים הודפסו
+    for (const j of await jobsA()) await put(`b/${A}/edbq/${j.id}`, Object.assign({}, j, { st: 'done', code: 'done' }));
+    assert.equal(await upd(J[0].id, 'end'), 'held');
+    await inBiz(A, (db) => EMC.clean(db, Date.now(), { bucket: BUCKET }));
+    [m] = await edbmA();
+    assert.equal(sent().length, 2, 'בלי "הודפס בהצלחה"'); assert.equal(m.okm, undefined); assert.equal(m.pv.st, 'done');
+    // גם okSend ישירות – לא שולח כשיש wt
+    assert.equal(await inBiz(A, (db) => EMC.okSend(db, db.doc('edbm/' + m.id), Date.now())), 'taken');
+  });
+
+  it('ממתין לאיסוף: גיטי כבויה – סימון בלי מייל; אחרי 3 ימים – פג תוקף (expired), "לטיפול" pickup, בלי מייל ללקוחה', async () => {
+    await cfg();
+    await mail('בבקשה להדפיס, תודה');
+    const J = await jobsA(), now = Date.now();
+    await cfg({ on: false });
+    await hold(J[0], now - 3 * DAY - 60000); await hold(J[1], now - 2 * DAY);
+    assert.equal(await upd(J[0].id, 'hold'), 'wait-off');
+    assert.equal(await upd(J[0].id, 'end'), 'off', 'גיטי כבויה – מעבר רגיל לא נבדק');
+    let [m] = await edbmA(); assert.equal(m.wt.st, 'err'); assert.equal(m.wt.why, 'off'); assert.equal(sent().length, 1);
+    await inBiz(A, (db) => EMC.clean(db, now, { bucket: BUCKET }));
+    const st = Object.fromEntries((await jobsA()).map((j) => [j.id, j]));
+    assert.equal(st[J[0].id].st, 'err'); assert.equal(st[J[0].id].code, 'expired'); assert.equal(st[J[0].id].holdAt, now - 3 * DAY - 60000, 'holdAt נשאר');
+    assert.equal(st[J[1].id].st, 'hold', 'השני – עוד לא 3 ימים');
+    [m] = await edbmA();
+    assert.equal(m.pv.st, 'perr'); assert.equal(m.pv.why, 'pickup'); assert.equal(m.td.why, 'pickup');
+    assert.equal(m.erm, undefined, 'בלי "יש עיכוב"'); assert.equal(m.tdm, undefined, 'בלי הודעת "לטיפול"'); assert.equal(sent().length, 1);
+    assert.equal(await upd(J[0].id, 'exp'), 'state', 'פעם אחת');
+  });
+  it('ממתין לאיסוף: גיטי דלוקה, פג תוקף דרך הטריגר (exp) – "לטיפול" pickup, בלי "יש עיכוב" ובלי הודעת "לטיפול"', async () => {
+    await cfg();
+    await mail('בבקשה להדפיס, תודה');
+    const J = await jobsA(), n0 = sent().length;
+    for (const j of J) await put(`b/${A}/edbq/${j.id}`, Object.assign({}, j, { st: 'err', code: 'expired', holdAt: Date.now() - 3 * DAY - 1 }));
+    assert.equal(await upd(J[0].id, 'exp'), 'pickup');
+    assert.equal(await upd(J[1].id, 'exp'), 'state', 'פעם אחת');
+    await inBiz(A, (db) => EMC.clean(db, Date.now(), { bucket: BUCKET }));
+    const [m] = await edbmA();
+    assert.equal(m.pv.st, 'perr'); assert.equal(m.pv.why, 'pickup'); assert.equal(m.td.why, 'pickup'); assert.equal(m.erm, undefined); assert.equal(m.tdm, undefined);
+    assert.equal(sent().length, n0, 'בלי מייל');
+  });
+
   it('D3: "להדפיס לב 15 ס"מ" – לא מודפס ישר (שאלה על פרטים); PDF – "לטיפול"; מענה אוטומטי (Auto-Submitted) – כלום', async () => {
     await cfg();
     let o = await mail('להדפיס לב 15 ס"מ'); // 11.12.2026: בלי צורה / מידה שהמודל זיהה – A4 מלא + ניסיון לבצע את הבקשה; לא הצליח (פלט לא תקין) → "קיבלנו" + "לטיפול"

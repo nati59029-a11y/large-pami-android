@@ -35,7 +35,8 @@ function norm(x){if(!x||typeof x.id!=='string')return null;
  return{hx:(Array.isArray(x.hx)?x.hx:[]).filter(h=>h&&(h.w==='c'||h.w==='b')&&typeof h.t==='string'&&h.t).slice(-20).map(h=>({w:h.w,t:str(h.t,1500),at:+h.at||0})),id:x.id,src:x.src==='app'?'app':'',from:str(x.from,200),subj:str(x.subj,200),txt:str(x.txt,1000),note:str(x.note,200),at:+x.at||0,files,pay,st:x.st,ua:x.ua===true,plan:planOf(x.plan,files.length),ask:askOf(x.ask),pv:pvOf(x.pv),
  // שלב ד': גיטי – מענה מיידי, "לטיפול", נציג אנושי, הודעת "הודפס" / "עיכוב", מענה של נציג (רק השרת כותב)
  ack:x.ack&&typeof x.ack==='object'?str(x.ack.st,10):'',td:x.td&&typeof x.td==='object'&&typeof x.td.why==='string'?{why:str(x.td.why,20),txt:str(x.td.txt,300),ans:str(x.td.ans,300),at:+x.td.at||0,kn:x.td.kn&&typeof x.td.kn==='object'&&/^kn[0-9a-f]{16}$/.test(String(x.td.kn.id||''))?{id:x.td.kn.id,a:str(x.td.kn.a,300)}:null}:null,
- hu:x.hu===true,okm:x.okm&&typeof x.okm==='object'?str(x.okm.st,10):'',erm:x.erm&&typeof x.erm==='object'?str(x.erm.st,10):'',rp:x.rp&&typeof x.rp==='object'?{txt:str(x.rp.txt,300),at:+x.rp.at||0}:null}}
+ hu:x.hu===true,okm:x.okm&&typeof x.okm==='object'?str(x.okm.st,10):'',erm:x.erm&&typeof x.erm==='object'?str(x.erm.st,10):'',rp:x.rp&&typeof x.rp==='object'?{txt:str(x.rp.txt,300),at:+x.rp.at||0}:null,
+ wt:x.wt&&typeof x.wt==='object'?str(x.wt.st,10):''}} // 11.12.2026: "ממתין לאיסוף" – התחנה שמרה את ההזמנה עד שהלקוחה תגיע (השרת כותב)
 // 30.11 סבב 2: מצב השאלה ללקוחה ומצב התצוגה לאישור (השרת כותב) – רק ערכים מוכרים
 const ASKS=['sending','sent','ans','err'],PVS=['sending','sent','stale','chg','printed','done','perr','err','draft','fix','fixd','img','hum','cap']; // 7.12 שלב ב: draft – השרת הכין טיוטה ולא שלח (לקוח בלי "לבד")
 function askOf(a){return a&&typeof a==='object'&&ASKS.includes(a.st)?{st:a.st,text:str(a.text,1200),ans:str(a.ans,300),why:str(a.why,20),k:str(a.k,10),r:Number.isInteger(a.r)?a.r:0}:null}
@@ -126,9 +127,11 @@ function stBox(x){const a=x.ask,v=x.pv,L=[],ans=t=>t?`<div dir="auto" style="mar
   else if(v.st==='img')ln('var(--acc)','✉ ביקשנו מהלקוחה לצרף תמונה – ממתין לתשובה',ans(v.ans));
   else if(v.st==='hum'||v.st==='cap')ln('#e0483e','⚠ הבקשה של הלקוחה הועברה אליכם'+(v.st==='cap'?' (הגעתם לתקרת העלות של התיקונים)':v.why==='human'?' (ביקשה נציג)':'')+' – הלקוחה קיבלה הודעה שנחזור אליה',ans(v.ans)+oBtn(x,v.rv));
   else if(v.st==='sent'||v.st==='sending')ln('var(--acc)','✉ נשלחה ללקוחה טיוטה לאישור'+(v.np>1?' ('+v.np+' דפים)':'')+(v.fn?' – תוקן אוטומטית (סבב '+v.fn+')':'')+' – כשהיא תאשר במייל, הדף יודפס לבד',(v.fn?ans(v.ans):'')+oBtn(x,v.rv));
+  else if(v.st==='printed'&&x.wt)ln('var(--acc)','⏳ ממתין לאיסוף – ההזמנה תודפס בחנות כשהלקוחה תגיע'+(x.wt==='sent'?' · נשלחה ללקוחה הודעה':''),ans(v.ans)); // 11.12.2026
   else if(v.st==='printed'||v.st==='done')ln('#3fb950',(v.src==='direct'?'✓ גיטי שלחה להדפסה ישירה (A4 מלא)':v.src==='rep'?'✓ נשלח להדפסה על ידי הצוות':'✓ הלקוחה אישרה – נשלח להדפסה בתחנה')+(x.okm==='sent'?' · נשלחה ללקוחה הודעת "הודפס בהצלחה"':''),ans(v.ans));
   else if(v.st==='chg')ln('#e0483e','⚠ הלקוחה ענתה ולא אישרה – לא הודפס'+(W?' ('+esc(W)+')':''),ans(v.ans));
   else if(v.st==='stale')ln('#e6a21a','⚠ הטיוטה שונתה אחרי השליחה – השינוי לא נשלח ללקוחה. פתחו ושלחו שוב'+(v.ans?' (הלקוחה ענתה: '+esc(W||'')+')':''),ans(v.ans));
+  else if(v.st==='perr'&&v.why==='pickup')ln('#e0483e','⚠ ההזמנה חיכתה לאיסוף ולא נאספה תוך 3 ימים – לא הודפסה',ans(v.ans)); // 11.12.2026
   else if(v.st==='perr')ln('#e0483e','⚠ הלקוחה אישרה, אבל ההדפסה בתחנה נכשלה – להדפיס מהאלבום',ans(v.ans));
   else if(v.st==='err')ln('#e6a21a','⚠ הטיוטה לא נשלחה ללקוחה ('+esc(PVE[v.why]||v.why||'תקלה')+')')}
  if(x.hu)ln('#e0483e','⚠ הלקוחה ביקשה נציג אנושי – גיטי לא עונה לה ולא מדפיסה לבד');
@@ -154,15 +157,16 @@ ${bizBar()}${gitiBar()}<div style="max-height:62vh;overflow:auto">${M.L.length?M
  if(!open&&arguments[0]==='soft')return;dlg(h);document.querySelectorAll('#edbmW img[data-p]').forEach(thumb)}
 ACT.edbmList=()=>{list()};
 /* ---------- שלב ד': חלון "לטיפול" והגדרות גיטי ---------- */
-const TDW={req:'בקשה מיוחדת במייל שגיטי לא הצליחה לבצע לבד',human:'הלקוחה ביקשה נציג אנושי',q:'הלקוחה שאלה שאלה',price:'שאלה על מחיר',pdf:'קובץ PDF / תמונה שאי אפשר להדפיס ישר',lim:'יותר מדי תמונות להדפסה ישירה',thr:'הגענו לתקרת ההודעות האוטומטיות בשיחה',addr:'הגענו לתקרת ההודעות היומית ללקוחה',ask:'הלקוחה לא השלימה את הפרטים',no:'הלקוחה לא אישרה הדפסה ישירה',perr:'ההדפסה בתחנה נכשלה',nostation:'אין תחנת הדפסה פעילה',stop:'"עצור הכל" פעיל',render:'הכנת הדף נכשלה',from:'תשובה לא מהכתובת המקורית',many:'במייל יותר מ-20 קבצים – נקלטו 20 הראשונים, את השאר לבדוק במייל',thrf:'הגיעו קבצים בשרשור והמזכירה לא בדקה אותם'};
+const TDW={req:'בקשה מיוחדת במייל שגיטי לא הצליחה לבצע לבד',human:'הלקוחה ביקשה נציג אנושי',q:'הלקוחה שאלה שאלה',price:'שאלה על מחיר',pdf:'קובץ PDF / תמונה שאי אפשר להדפיס ישר',lim:'יותר מדי תמונות להדפסה ישירה',thr:'הגענו לתקרת ההודעות האוטומטיות בשיחה',addr:'הגענו לתקרת ההודעות היומית ללקוחה',ask:'הלקוחה לא השלימה את הפרטים',no:'הלקוחה לא אישרה הדפסה ישירה',perr:'ההדפסה בתחנה נכשלה',nostation:'אין תחנת הדפסה פעילה',stop:'"עצור הכל" פעיל',render:'הכנת הדף נכשלה',from:'תשובה לא מהכתובת המקורית',many:'במייל יותר מ-20 קבצים – נקלטו 20 הראשונים, את השאר לבדוק במייל',thrf:'הגיעו קבצים בשרשור והמזכירה לא בדקה אותם',pickup:'ההזמנה לא נאספה תוך 3 ימים'};
 // הסטטוס של פריט בעברית: t – טקסט, c – צבע, w – ממתין לנציג
 function gst(x){const a=x.ask,v=x.pv,W=(t,why)=>({t,c:'#e0483e',w:true,why:why||''});
  if(x.hu)return W('אצל נציג',TDW.human);if(x.td)return W('אצל נציג',TDW[x.td.why]||'לבדוק');
  if(v){if(v.st==='hum'||v.st==='cap')return W('אצל נציג','הבקשה הועברה לנציג');if(v.st==='chg')return W('אצל נציג','ענתה ולא אישרה');
-  if(v.st==='fixd'||v.st==='draft')return W('ממתין לאישור','טיוטה ממתינה ל"שלח"');if(v.st==='perr')return W('תקלה','ההדפסה בתחנה נכשלה');if(v.st==='err')return W('תקלה','הטיוטה לא נשלחה')}
+  if(v.st==='fixd'||v.st==='draft')return W('ממתין לאישור','טיוטה ממתינה ל"שלח"');if(v.st==='perr')return W('תקלה',v.why==='pickup'?TDW.pickup:'ההדפסה בתחנה נכשלה');if(v.st==='err')return W('תקלה','הטיוטה לא נשלחה')}
  if(a&&a.st==='err')return W('תקלה','השאלה לא נשלחה');
  if(a&&(a.st==='sent'||a.st==='sending'))return{t:'נשאלה',c:'var(--acc)',why:a.k==='print'?'"להדפיס?"':'פרטים חסרים'};
  if(v){if(v.st==='sent'||v.st==='sending'||v.st==='stale')return{t:'ממתין לאישור',c:'var(--acc)'};if(v.st==='img')return{t:'נשאלה',c:'var(--acc)',why:'ביקשנו תמונה'};if(v.st==='fix')return{t:'בתיקון',c:'var(--acc)'};
+  if(v.st==='printed'&&x.wt)return{t:'ממתין לאיסוף',c:'var(--acc)',why:'יודפס כשהלקוחה תגיע'}; // 11.12.2026
   if(v.st==='printed')return{t:'נשלח להדפסה',c:'#3fb950'};if(v.st==='done')return{t:'הודפס',c:'#3fb950',why:x.okm==='sent'?'נשלחה הודעה ללקוחה':''}}
  return{t:'חדש',c:'var(--acc)'}}
 const all=()=>M.L.concat(M.A);

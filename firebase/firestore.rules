@@ -1379,11 +1379,19 @@ service cloud.firestore {
       return (!('code' in d) || (d.code is string && d.code.matches('^[a-z-]{1,24}$'))) && (!('ts' in d) || (d.ts is int && d.ts > 0))
         && (!('ackA' in d) || d.ackA == true) && (!('ackS' in d) || d.ackS == true);
     }
-    // סבב 5: ביטול (code 'canceled') מכל מצב שאינו סופי (up / new / taken) – השולח, התחנה שתפסה (tk) או מנהל (m)
+    // סבב 5: ביטול (code 'canceled') מכל מצב שאינו סופי (up / new / taken / hold) – השולח, התחנה שתפסה (tk) או מנהל (m)
+    // 11.12.2026: "ממתין לאיסוף" (st 'hold', holdAt) – הזמנה מהמייל שנתקלה בחסר נייר. taken → hold: רק התחנה שתפסה, פעם אחת (אין holdAt קודם),
+    //   holdAt = עכשיו. hold → new ("הלקוחה הגיעה") ו-hold → err עם code 'expired' (3 ימים): התחנה שתפסה או מנהל;
+    //   hold → taken (המחיקה מתור Windows נכשלה): רק התחנה שתפסה. holdAt לא משתנה ולא נמחק. אחרי זה – אותם מעברים כמו היום.
     function edbqUpd(o, d, m) {
-      return d.keys().hasOnly(['by', 'at', 'st', 'n', 'msg', 'alb', 'tk', 'code', 'ts', 'ackA', 'ackS']) && edbMsg(d) && edbX(d) && (
-        (d.diff(o).affectedKeys().hasOnly(['st', 'msg', 'code', 'ts']) && o.st in ['up', 'new', 'taken'] && d.st == 'err' && d.get('code', '') == 'canceled'
+      return d.keys().hasOnly(['by', 'at', 'st', 'n', 'msg', 'alb', 'tk', 'code', 'ts', 'ackA', 'ackS', 'holdAt']) && edbMsg(d) && edbX(d) && (
+        (d.diff(o).affectedKeys().hasOnly(['st', 'msg', 'code', 'ts']) && o.st in ['up', 'new', 'taken', 'hold'] && d.st == 'err' && d.get('code', '') == 'canceled'
           && (o.by == request.auth.uid || o.get('tk', '') == request.auth.uid || m))
+        || (d.diff(o).affectedKeys().hasOnly(['st', 'msg', 'code', 'ts', 'holdAt']) && o.st == 'taken' && o.get('tk', '') == request.auth.uid
+          && d.st == 'hold' && !('holdAt' in o) && edbNow(d.holdAt))
+        || (d.diff(o).affectedKeys().hasOnly(['st', 'msg', 'code', 'ts']) && o.st == 'hold' && (
+          ((o.get('tk', '') == request.auth.uid || m) && (d.st == 'new' || (d.st == 'err' && d.get('code', '') == 'expired')))
+          || (d.st == 'taken' && o.get('tk', '') == request.auth.uid)))
         ||
         (d.diff(o).affectedKeys().hasOnly(['st', 'msg']) && (
           (o.st == 'up' && o.by == request.auth.uid && d.st in ['new', 'err'])
