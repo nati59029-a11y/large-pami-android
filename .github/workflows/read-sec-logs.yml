@@ -48,22 +48,11 @@ jobs:
           for d in cf:
               if 'document' in d and d['document']['name'].endswith('/_cfg'):
                   f = d['document']['fields']; print('CFG', d['document']['name'].split('/documents/')[1], 'on=', val(f.get('on')))
-          ms = q({'structuredQuery': {'from': [{'collectionId': 'edbm', 'allDescendants': True}], 'orderBy': [{'field': {'fieldPath': 'at'}, 'direction': 'DESCENDING'}], 'limit': 3}})
-          for d in ms:
-              if 'document' not in d: continue
-              n = d['document']['name'].split('/documents/')[1]; f = d['document']['fields']
-              keep = {k: val(f[k]) for k in ('st', 'ua', 'ai', 'ack', 'ask', 'hu', 'td', 'gn', 'at') if k in f}
-              pv = val(f.get('pv')) if 'pv' in f else None
-              keep['pv.st'] = pv.get('st') if isinstance(pv, dict) else None
-              pl = val(f.get('plan')) if 'plan' in f else None
-              keep['plan.st'] = pl.get('st') if isinstance(pl, dict) else None
-              keep['nfiles'] = val(f.get('files'))
-              print('EDBM', n, json.dumps(keep, ensure_ascii=False)[:400])
-          si = q({'structuredQuery': {'from': [{'collectionId': 'sec_in', 'allDescendants': True}], 'orderBy': [{'field': {'fieldPath': 'edbAt'}, 'direction': 'DESCENDING'}], 'limit': 3}})
-          for d in si:
-              if 'document' not in d: continue
-              f = d['document']['fields']
-              print('SEC_IN', json.dumps({k: val(f[k]) for k in ('hw', 'auth', 'edb', 'edbAt', 'st', 'hum', 'task', 'edbR') if k in f}, ensure_ascii=False)[:300])
+          lg = q({'structuredQuery': {'from': [{'collectionId': 'sec_log'}], 'where': {'fieldFilter': {'field': {'fieldPath': 'act'}, 'op': 'IN', 'value': {'arrayValue': {'values': [{'stringValue': x} for x in ['edbCfgOn', 'edbCfgOff', 'edbTpl', 'edbmIn', 'edbmAck', 'edbmAckNo']]}}}}, 'limit': 200}}, base + '/b/largpeami')
+          rows = sorted([(int(val(d['document']['fields'].get('t')) or 0), val(d['document']['fields'].get('act')), (val(d['document']['fields'].get('by')) or '')[:6], val(d['document']['fields'].get('note')) or '') for d in lg if 'document' in d])
+          import datetime
+          for t, act, by, note in rows[-30:]:
+              print('LOG', datetime.datetime.utcfromtimestamp(t / 1000).strftime('%m-%d %H:%M:%S'), act, 'by=' + by, str(note)[:40])
           PYX
           echo "== EDIBLE PAPER (edb-mail) warnings/errors with reason (24h, max 80) =="
           gcloud logging read "$BASE AND severity>=WARNING AND (jsonPayload.message:\"edb-mail\" OR resource.labels.service_name:\"edbm\")" --project "$PROJECT" --limit 80 \
