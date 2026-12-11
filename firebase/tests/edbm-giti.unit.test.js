@@ -422,3 +422,22 @@ describe('11.12 – תשובות לשאלות (מחיר / מועד / מידע ע
     assert.equal(EM.priceBody(LP, 1), EM.priceLine(LP, 1));
   });
 });
+
+describe('11.12 – כמה בקשות: הנוסחים (qs / go / nodo)', () => {
+  const C = on(EM.cfgOf(null, false));
+  it('שאלות ממוספרות במייל אחד; "הבנתי, מבצעת"; רשימת מה שלא בוצע; נוסח שמור של העסק', () => {
+    const q = FX.qsText(['באיזה צבע?', 'איפה?'], EM.sigOf(C), C);
+    assert.match(q, /אני צריכה עוד כמה פרטים:\n1\. באיזה צבע\?\n2\. איפה\?\nאפשר פשוט להשיב/);
+    assert.ok(FX.goText(EM.sigOf(C), C).startsWith('הבנתי, מבצעת עכשיו. נעדכן ברגע שיהיה מוכן.'));
+    assert.equal(FX.noLine(['רקע של ים', 'נצנצים'], C), 'את הבקשות הבאות לא ביצעתי, ונציג/ה מהצוות יטפלו בהן:\n• רקע של ים\n• נצנצים');
+    assert.equal(FX.noLine([], C), '');
+    const t = EM.tplIn({ go: 'קיבלתי, על זה!', qs: 'שאלות:\n{list}' });
+    assert.deepEqual(t.tpl, { go: 'קיבלתי, על זה!', qs: 'שאלות:\n{list}' });
+    assert.equal(EM.tplIn({ qs: 'שאלות בלי רשימה' }).err, 'req');
+    assert.ok(FX.goText('', Object.assign({}, C, { tpl: t.tpl })).startsWith('קיבלתי, על זה!'));
+    assert.ok(EM.TD_WHY.tk && EM.TD_WHY.part);
+  });
+  it('ציטוט של "הבנתי, מבצעת" בתשובה לא נחשב מלל של הלקוח', () => {
+    assert.equal(FX.custText('מאשרת\nהבנתי, מבצעת עכשיו. נעדכן ברגע שיהיה מוכן.', C, ''), 'מאשרת');
+  });
+});

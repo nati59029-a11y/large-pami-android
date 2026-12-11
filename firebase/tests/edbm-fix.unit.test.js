@@ -313,3 +313,53 @@ describe('11.12.2026 – צבע רקע (d.bg)', () => {
     assert.ok(white.corner.every((v) => v > 245), JSON.stringify(white));
   });
 });
+
+// 11.12.2026 (בעל העסק): כמה בקשות במייל אחד – q (שאלות הבהרה) ו-no (בקשות שאין להן פעולה) נשלחים ללקוח: בדיקה קפדנית
+describe('11.12 – כמה בקשות: q / no בתשובת המודל (parseOps) ותקרת הסבבים', () => {
+  const ctx = { nd: 1, natt: 0 }, P = (o) => FX.parseOps(JSON.stringify(o), ctx), CUT = { op: 'cut', on: true };
+  it('ops + q + no תקינים; ניקוי רווחים / מספור; כפילויות יורדות', () => {
+    const r = P({ intent: 'edit', ops: [CUT, { op: 'sheets', n: 2 }], q: ['1. באיזה צבע הכיתוב?', '  איפה   למקם את הכיתוב? ', 'באיזה צבע הכיתוב?'], no: ['- להוסיף נצנצים'] });
+    assert.equal(r.intent, 'edit'); assert.equal(r.ops.length, 2);
+    assert.deepEqual(r.q, ['באיזה צבע הכיתוב?', 'איפה למקם את הכיתוב?']); assert.deepEqual(r.no, ['להוסיף נצנצים']);
+  });
+  it('בלי q / no – מערכים ריקים (תאימות לאחור); ops ריק מותר רק עם q או no', () => {
+    const r = P({ intent: 'edit', ops: [CUT] }); assert.deepEqual(r.q, []); assert.deepEqual(r.no, []);
+    assert.equal(P({ intent: 'edit', ops: [], q: ['מה הגודל?'] }).intent, 'edit');
+    assert.equal(P({ intent: 'edit', ops: [], no: ['רקע של ים'] }).intent, 'edit');
+    assert.equal(P({ intent: 'edit', ops: [] }).intent, 'human');
+    assert.equal(P({ intent: 'edit', ops: [], q: [] }).intent, 'human');
+  });
+  it('unclear עם שאלות – השאלות עוברות; intent אחר – כמו קודם', () => {
+    assert.deepEqual(P({ intent: 'unclear', q: ['מה לשנות?'] }), { intent: 'unclear', why: 'unclear', q: ['מה לשנות?'] });
+    assert.deepEqual(P({ intent: 'other' }), { intent: 'other', why: 'other' });
+  });
+  const bad = [
+    ['q לא מערך', { q: 'מה?' }], ['21 שאלות', { q: Array.from({ length: 21 }, (_, i) => 'שאלה ' + i) }], ['שאלה לא מחרוזת', { q: [5] }],
+    ['שאלה ארוכה', { q: ['א'.repeat(201)] }], ['קישור', { q: ['ראו http://evil.example'] }], ['www', { q: ['www.x.co'] }], ['דומיין', { no: ['באתר shop.com'] }],
+    ['מייל', { q: ['כתבו ל-a@b'] }], ['תגית', { no: ['<b>x</b>'] }], ['21 no', { no: Array.from({ length: 21 }, (_, i) => 'x' + i) }],
+  ];
+  for (const [t, x] of bad) it('לנציג: ' + t, () => assert.equal(P(Object.assign({ intent: 'edit', ops: [CUT] }, x)).intent, 'human', t));
+  it('תווי בקרה / כיוון – הופכים לרווח', () => assert.deepEqual(P({ intent: 'edit', ops: [CUT], q: ['מה‮הצבע\n?'] }).q, ['מה הצבע ?']));
+  it('tkStep: שאלות → ask עד 5 סבבים, ואז hum; ops → go; רק no → none; goNeed: סבב / 2 בקשות ומעלה', () => {
+    const Q = { intent: 'edit', ops: [CUT], q: ['?'], no: [] };
+    assert.equal(FX.TK_ROUNDS, 5);
+    for (let r = 0; r < 5; r++) assert.equal(FX.tkStep(Q, r), 'ask', 'סבב ' + r);
+    assert.equal(FX.tkStep(Q, 5), 'hum'); assert.equal(FX.tkStep({ intent: 'unclear', q: ['?'] }, 0), 'ask');
+    assert.equal(FX.tkStep({ intent: 'edit', ops: [CUT], q: [], no: [] }, 3), 'go');
+    assert.equal(FX.tkStep({ intent: 'edit', ops: [], q: [], no: ['x'] }, 0), 'none');
+    assert.equal(FX.tkStep({ intent: 'unclear', why: 'unclear' }, 0), 'unclear'); assert.equal(FX.tkStep({ intent: 'human' }, 0), 'human');
+    assert.equal(FX.goNeed({ ops: [CUT], no: [] }, 0), false); assert.equal(FX.goNeed({ ops: [CUT], no: ['x'] }, 0), true);
+    assert.equal(FX.goNeed({ ops: [CUT, CUT], no: [] }, 0), true); assert.equal(FX.goNeed({ ops: [CUT], no: [] }, 1), true);
+  });
+  it('tkText: הבקשה המקורית + כל השאלות והתשובות, עם תקרת אורך; ההנחיה מבקשת q / no', () => {
+    const t = FX.tkText({ req: 'להגדיל ולשנות כיתוב', qa: [{ q: ['איזה כיתוב?'], a: 'מזל טוב' }, { q: ['באיזה צבע?', 'איפה?'], a: '' }] });
+    assert.match(t, /^הבקשה המקורית של הלקוח:\nלהגדיל ולשנות כיתוב/); assert.match(t, /סבב שאלות 1[^\n]*\n1\. איזה כיתוב\?\nהתשובה של הלקוח:\nמזל טוב/); assert.match(t, /סבב שאלות 2[^\n]*\n1\. באיזה צבע\?\n2\. איפה\?$/);
+    assert.ok(FX.tkText({ req: 'א'.repeat(5000), qa: Array.from({ length: 9 }, () => ({ q: ['ש'.repeat(200)], a: 'ת'.repeat(2000) })) }).length <= 6000);
+    assert.equal(FX.tkText(null), '');
+    assert.match(FX.FIX_SYS, /"q":\[/); assert.match(FX.FIX_SYS, /"no":\[/); assert.match(FX.FIX_SYS, /^EDB-FIX-V1/);
+  });
+  it('chgText: 10 שינויים – כל הרשימה (לא נחתך ב-12)', () => {
+    const ops = Array.from({ length: 10 }, (_, i) => ({ op: 'tx.set', d: 0, i, s: 'x' })).concat([{ op: 'cut', on: true }, { op: 'sheets', n: 2 }, { op: 'd.set', d: 0, z: 2 }, { op: 'tx.add', d: 0, s: 'y' }]);
+    assert.equal(FX.chgText(ops).split('\n').length, 14);
+  });
+});

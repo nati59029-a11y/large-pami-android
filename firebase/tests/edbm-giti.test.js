@@ -367,6 +367,108 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal((await jobsA()).length, 0);
   });
 
+  // 11.12.2026 (בעל העסק): כמה בקשות במייל אחד – הכול יחד; לא ברור → כל השאלות במייל אחד, בסבבים (עד 5); "הבנתי, מבצעת" + תצוגה עם הרשימה המלאה
+  const seqFix = (plan, fixes) => { let i = 0; return async (o) => { AIQ.push(o); const j = /^EDB-FIX/.test(String(o.system || '')) ? fixes[Math.min(i++, fixes.length - 1)] : plan; return { text: JSON.stringify(j), usage: { in: 100, out: 20 } }; }; };
+  const fixQ = () => AIQ.filter((q) => /^EDB-FIX/.test(q.system));
+  const mail1 = async (text, aiF) => mailAndWork({ from: 'Dana Cohen <dana@cust.example>', headers: AUTH('cust.example'), subject: 'דף אכיל', text, files: [F('a.jpg', await realJpg(1200, 900))] }, { ai: aiF });
+  const QS0 = 'כדי לבצע את כל הבקשות בדיוק, אני צריכה עוד כמה פרטים:';
+  const GO0 = 'הבנתי, מבצעת עכשיו. נעדכן ברגע שיהיה מוכן.';
+  it('11.12 (א): 10 בקשות ברורות → מייל "הבנתי, מבצעת" אחד + תצוגה אחת עם כל הרשימה', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true });
+    const TEN = [{ op: 'd.set', d: 0, z: 1.2 }, { op: 'd.set', d: 0, br: 10 }, { op: 'd.set', d: 0, ct: 10 }, { op: 'd.set', d: 0, sat: 10 }, { op: 'd.set', d: 0, rot: 5 },
+      { op: 'd.set', d: 0, fl: true }, { op: 'tx.add', d: 0, s: 'מזל טוב' }, { op: 'tx.set', d: 0, i: 0, col: '#ff0000' }, { op: 'cut', on: true }, { op: 'sheets', n: 2 }];
+    const aiF = seqFix(PLAN1, [{ intent: 'edit', ops: TEN }]);
+    const o = await mail1('1. להגדיל 2. להבהיר 3. ניגודיות 4. רוויה 5. לסובב 6. להפוך 7. כיתוב מזל טוב 8. באדום 9. קווי חיתוך 10. שני דפים', aiF);
+    assert.equal(o.r.auto, 'pv', JSON.stringify(o.r)); assert.equal(fixQ().length, 1, 'קריאה אחת למודל – כל הבקשות יחד');
+    assert.equal(sent().length, 2, 'מייל "הבנתי" + תצוגה');
+    assert.ok(sent()[0].body.startsWith('שלום וברכה\nקיבלנו את ההזמנה של הדף האכיל.\n' + GO0), sent()[0].body);
+    const b = sent()[1].body;
+    assert.ok(b.startsWith('מצורפת תצוגה'), 'התצוגה – בלי פתיח: ' + b);
+    for (const re of [/שונה הזום/, /שונתה הבהירות/, /שונתה הניגודיות/, /שונתה הרוויה/, /סובבה/, /הופכה/, /נוסף כיתוב/, /שורת כיתוב 1: שונו הצבע/, /נוספו קווי חיתוך/, /יודפסו 2 דפים/]) assert.match(b, re);
+    const [m] = await edbmA(); assert.equal(m.pv.st, 'sent'); assert.equal(m.td, undefined); assert.equal(m.tk, undefined, 'בלי סבב שאלות');
+    assert.equal((await jobsA()).length, 0, 'לא מודפס בלי אישור');
+  });
+  it('11.12 (ב): לא ברור → מייל אחד עם כל השאלות ממוספרות → תשובה → סבב שני → "הבנתי" + תצוגה', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true });
+    const aiF = seqFix(PLAN1, [
+      { intent: 'edit', ops: [{ op: 'cut', on: true }], q: ['מה הכיתוב שתרצו?', 'באיזה צבע הכיתוב?'] },
+      { intent: 'edit', ops: [{ op: 'cut', on: true }], q: ['איפה למקם את הכיתוב – למעלה או למטה?'] },
+      { intent: 'edit', ops: [{ op: 'cut', on: true }, { op: 'tx.add', d: 0, s: 'מזל טוב נועה', col: '#ff69b4', y: 0.15 }] }]);
+    const o = await mail1('להוסיף כיתוב ולהוסיף קווי חיתוך', aiF);
+    assert.equal(o.r.auto, 'tk-ask', JSON.stringify(o.r)); assert.equal(sent().length, 1, 'מייל אחד');
+    assert.ok(sent()[0].body.startsWith('שלום וברכה\nקיבלנו את ההזמנה של הדף האכיל.\n' + QS0 + '\n1. מה הכיתוב שתרצו?\n2. באיזה צבע הכיתוב?\n'), sent()[0].body);
+    let [m] = await edbmA();
+    assert.equal(m.tk.st, 'ask'); assert.equal(m.tk.r, 1); assert.equal(m.tk.src, 'first'); assert.equal(m.pv, undefined, 'עוד לא בוצע'); assert.equal(m.ack.m, 'tk');
+    let y = await reply(o.x, { text: 'מזל טוב נועה, בוורוד' });
+    let r = await rwork(y.id, { ai: aiF });
+    assert.equal(r.r, 'tk-ask', JSON.stringify(r)); assert.equal(sent().length, 2);
+    assert.ok(sent()[1].body.startsWith(QS0 + '\n1. איפה למקם את הכיתוב – למעלה או למטה?\n'), sent()[1].body);
+    [m] = await edbmA(); assert.equal(m.tk.r, 2); assert.equal(m.tk.qa.length, 2); assert.equal(m.tk.qa[0].a, 'מזל טוב נועה, בוורוד');
+    y = await reply(o.x, { text: 'למעלה' });
+    r = await rwork(y.id, { ai: aiF });
+    assert.equal(r.r, 'tk-pv', JSON.stringify(r)); assert.equal(sent().length, 4, 'הבנתי + תצוגה');
+    assert.ok(sent()[2].body.startsWith(GO0), sent()[2].body); assert.ok(sent()[3].body.startsWith('מצורפת תצוגה'));
+    assert.match(sent()[3].body, /נוסף כיתוב/); assert.match(sent()[3].body, /נוספו קווי חיתוך/);
+    const p3 = fixQ()[2].parts[0].text;
+    assert.ok(/הבקשה המקורית של הלקוח:\nנושא המייל: דף אכיל\nלהוסיף כיתוב ולהוסיף קווי חיתוך/.test(p3) && /מזל טוב נועה, בוורוד/.test(p3) && /איפה למקם/.test(p3) && /התשובה של הלקוח:\nלמעלה/.test(p3), p3.slice(0, 1500));
+    [m] = await edbmA(); assert.equal(m.tk.st, 'done'); assert.equal(m.pv.st, 'sent'); assert.equal(m.td, undefined);
+    const rv = await get(`b/${A}/edbm/${m.id}/rev/${m.pv.rv}`); assert.equal(rv.spec.ds[0].tx[0].s, 'מזל טוב נועה');
+  });
+  it('11.12 (ג): 5 סבבי שאלות בלי בהירות → "לטיפול" (tk), בלי שאלה שישית', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true });
+    const aiF = seqFix(PLAN1, [{ intent: 'edit', ops: [], q: ['מה בדיוק לשנות?'] }]);
+    const o = await mail1('לשנות קצת', aiF);
+    assert.equal(o.r.auto, 'tk-ask');
+    for (let k = 2; k <= 5; k++) { const y = await reply(o.x, { text: 'לא יודעת, משהו יפה ' + k }); const r = await rwork(y.id, { ai: aiF }); assert.equal(r.r, 'tk-ask', k + ': ' + JSON.stringify(r)); }
+    assert.equal(sent().length, 5, '5 מיילים של שאלות');
+    let [m] = await edbmA(); assert.equal(m.tk.r, 5);
+    const y = await reply(o.x, { text: 'עדיין לא יודעת' });
+    const r = await rwork(y.id, { ai: aiF });
+    assert.equal(r.r, 'tk-todo-tk', JSON.stringify(r));
+    [m] = await edbmA(); assert.equal(m.td.why, 'tk'); assert.equal(m.tk.st, 'end'); assert.equal(m.pv, undefined);
+    assert.equal(sent().length, 6); assert.doesNotMatch(sent()[5].body, new RegExp(QS0)); assert.match(sent()[5].body, /^לא הצלחתי לבצע את הבקשה/);
+    assert.equal((await notes(/\|td\|tk$/)).length, 1, 'התראה למנהלים');
+    // תשובה נוספת אחרי ההעברה – לא נשאלות עוד שאלות
+    const y2 = await reply(o.x, { text: 'אולי ורוד' }); await rwork(y2.id, { ai: aiF });
+    assert.ok(!sent().slice(6).some((s) => s.body.includes(QS0)), 'בלי סבב נוסף');
+  });
+  it('11.12 (ד): בקשות שאפשר + בקשה שאי אפשר (בתשובה לתצוגה) → "הבנתי" + תצוגה עם מה שלא בוצע + "לטיפול" part, בלי "לא הצלחתי"', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true });
+    const aiF = seqFix(PLAN1, [FIXOK, { intent: 'edit', ops: [{ op: 'd.set', d: 0, z: 1.3 }, { op: 'tx.add', d: 0, s: 'מזל טוב' }], no: ['להחליף את הרקע לים'] }]);
+    const o = await mail1('להוריד את השורה למטה', aiF);
+    assert.equal(o.r.auto, 'pv'); assert.equal(sent().length, 1);
+    const y = await reply(o.x, { text: 'להגדיל, להוסיף מזל טוב ולשנות את הרקע לים' });
+    const r = await rwork(y.id, { ai: aiF });
+    assert.equal(r.r, 'fixed', JSON.stringify(r)); assert.equal(sent().length, 3);
+    assert.ok(sent()[1].body.startsWith(GO0), sent()[1].body);
+    const b = sent()[2].body;
+    assert.match(b, /^תיקנו את הדף האכיל/); assert.match(b, /שונה הזום/); assert.match(b, /נוסף כיתוב/);
+    assert.match(b, /את הבקשות הבאות לא ביצעתי, ונציג\/ה מהצוות יטפלו בהן:\n• להחליף את הרקע לים/);
+    assert.ok(!sent().some((s) => /לא הצלחתי|העברנו/.test(s.body)), 'בלי מייל "לא הצלחתי" / "העברנו לנציג"');
+    const [m] = await edbmA(); assert.equal(m.td.why, 'part'); assert.match(m.td.txt, /הרקע לים/); assert.equal(m.tdm, undefined); assert.equal(m.pv.st, 'sent'); assert.equal(m.pv.hm, undefined);
+    assert.equal((await notes(/\|td\|part$/)).length, 1);
+    // בקשה אחת שאין לה פעולה בלבד – לנציג כמו קודם
+    const y2 = await reply(o.x, { text: 'לשנות את הרקע לים' });
+    const r2 = await rwork(y2.id, { ai: seqFix(null, [{ intent: 'edit', ops: [], no: ['רקע של ים'] }]) });
+    assert.equal(r2.r, 'hum', JSON.stringify(r2));
+  });
+  it('11.12 (ה): תשובה לא ברורה לתצוגה → שאלות (הטיוטה ממתינה) → תשובה → "הבנתי" + תצוגה מתוקנת', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true });
+    const aiF = seqFix(PLAN1, [FIXOK, { intent: 'unclear', q: ['מה הכיתוב החדש?'] }, { intent: 'edit', ops: [{ op: 'tx.add', d: 0, s: 'מזל טוב נועה' }] }]);
+    const o = await mail1('להוריד את השורה למטה', aiF);
+    assert.equal(o.r.auto, 'pv');
+    let y = await reply(o.x, { text: 'לשנות את הכיתוב' });
+    let r = await rwork(y.id, { ai: aiF });
+    assert.equal(r.r, 'tk-ask', JSON.stringify(r)); assert.equal(sent().length, 2); assert.ok(sent()[1].body.startsWith(QS0 + '\n1. מה הכיתוב החדש?'), sent()[1].body);
+    let [m] = await edbmA(); assert.equal(m.pv.st, 'sent', 'הטיוטה ממתינה'); assert.equal(m.tk.src, 'fix'); assert.equal(m.tk.st, 'ask');
+    y = await reply(o.x, { text: 'מזל טוב נועה' });
+    r = await rwork(y.id, { ai: aiF });
+    assert.equal(r.r, 'tk-fixed', JSON.stringify(r)); assert.equal(sent().length, 4);
+    assert.ok(sent()[2].body.startsWith(GO0)); assert.match(sent()[3].body, /^תיקנו את הדף האכיל/);
+    [m] = await edbmA(); assert.equal(m.tk.st, 'done'); assert.equal(m.pv.st, 'sent'); assert.equal(m.pv.n, 2);
+    assert.match(fixQ()[2].parts[0].text, /הבקשה המקורית של הלקוח:\nלשנות את הכיתוב/);
+  });
+
   it('D8: "אני רוצה נציג אנושי" (אחרי המענה המיידי) → hu, התראה אחת, ושום מייל אוטומטי – גם לא "הודפס"; מנהל מחזיר לגיטי', async () => {
     await cfg();
     const o = await mail('בבקשה להדפיס');
