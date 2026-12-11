@@ -159,7 +159,8 @@ function gst(x){const a=x.ask,v=x.pv,W=(t,why)=>({t,c:'#e0483e',w:true,why:why||
   if(v.st==='printed')return{t:'נשלח להדפסה',c:'#3fb950'};if(v.st==='done')return{t:'הודפס',c:'#3fb950',why:x.okm==='sent'?'נשלחה הודעה ללקוחה':''}}
  return{t:'חדש',c:'var(--acc)'}}
 const all=()=>M.L.concat(M.A);
-const nTodo=()=>ok()?all().filter(x=>gst(x).w).length:0;
+// 11.12.2026 (בעל העסק): הכפתור "לטיפול" מסומן (עם מספר) גם כשיש פריט "חדש" שאף אחד עוד לא טיפל בו – לא רק כשממתין לנציג
+const nTodo=()=>ok()?all().filter(x=>{const g=gst(x);return g.w||g.t==='חדש'}).length:0;
 function gitiBar(){const k=nTodo();return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px"><button class="btn${k?'':' g'} s" data-a="edbmTodo" style="min-height:44px;flex:1">לטיפול${k?' ('+k+')':''}</button>${mgr()?'<button class="btn g s" data-a="edbmCfg" style="min-height:44px">הגדרות גיטי</button>':''}</div>`}
 function todoRow(x){const g=gst(x),last=x.td&&(x.td.ans||x.td.txt)||x.pv&&x.pv.ans||x.ask&&x.ask.ans||'',canP=!(x.pv&&['printed','done','sending','fix','stale'].includes(x.pv.st))&&(x.pv&&x.pv.np||x.files.length&&x.files.every(f=>f.type!=='application/pdf'));
  return `<div class="card" style="margin-bottom:8px;padding:10px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="padding:2px 10px;border-radius:12px;border:2px solid ${g.c};color:${g.c}">${esc(g.t)}</b><span class="note">${esc(ago(x.at))}</span>${x.subj?`<span style="overflow-wrap:anywhere">${esc(x.subj)}</span>`:''}</div>
