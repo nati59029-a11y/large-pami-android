@@ -107,7 +107,7 @@ function impOn(dir) {
   j.importEnabled = true;
   j.hkSync = false; // 0.1.21: יתרות הקפה – כבוי בעותק של הבדיקה (הבדיקות הקודמות לא משתנות); הבדיקות של hkSnap מדליקות דרך sel()
   j.branch.switch.ms = 8000; j.branch.switch.settle = 800; // 0.1.13: בבדיקה – המתנה קצרה לבחירת סניף שלא נקלטת
-  j.branch.switch.reloadMs = 6000; // 0.1.22: בבדיקה – המתנה קצרה לטעינה מחדש של כספית אחרי החלפת סניף
+  j.branch.switch.reloadMs = 6000; j.branch.switch.commitMs = 3000; // 0.1.22: בבדיקה – המתנה קצרה לטעינה מחדש של כספית אחרי החלפת סניף
   fs.writeFileSync(f, JSON.stringify(j));
 }
 test.after(async () => {
@@ -1405,7 +1405,8 @@ test('0.1.13 (ד) → 0.1.23: מעבר לנחל לכיש לא נקלט → branc
   assert.equal(r.rep.info.prod, true, 'שלבי המוצרים הסתיימו לפני המכירות');
   const brd = r.rep.info.flags.br.brd;
   assert.ok(brd && brd.want === 'נחל לכיש' && brd.tries.length === 2, JSON.stringify(brd));
-  assert.deepEqual(brd.tries[0].ev, ['focus', 'click']); assert.equal(brd.tries[0].pre.cur, 'יהודה הנשיא'); assert.equal(brd.tries[0].shown, false);
+  assert.deepEqual(brd.tries[0].ev, ['open', 'click']); assert.equal(brd.tries[0].pre.cur, 'יהודה הנשיא'); assert.equal(brd.tries[0].shown, false);
+  assert.deepEqual(brd.tries.map((t) => t.m), ['click', 'key'], '0.1.35: שיטה אחרת בכל ניסיון'); assert.deepEqual(brd.tries[1].ev.slice(-1), ['enter']);
   assert.equal(await store0(), 'יהודה הנשיא');
   // סבב בדיקה 1 (ליקוי 1): ריצה שנכשלה רושמת failSlot גם כשהמוצרים הצליחו – אחרת tick מריץ שוב כל רבע שעה
   const st1 = await store();
@@ -1482,6 +1483,67 @@ test('0.1.22 השם מופיע בפקד אבל הבחירה לא נשמרת וא
     assert.equal(await picks(), 'נחל לכיש;נחל לכיש;', 'שני ניסיונות בחירה');
     assert.equal(await store0(), 'יהודה הנשיא');
   } finally { await ls({ brFail: null, store: 'יהודה הנשיא' }); }
+});
+// 0.1.35 (תקלה 26.11–10.12 + בעל העסק 10.12): בכספית האמיתית לחיצה על אפשרות מציגה את השם אבל הרשימה נשארת פתוחה, והסניף מתחלף באמת רק כ-5 שניות
+// אחרי שהבחירה ננעלה (סגירת הרשימה); טעינה מחדש לפני כן מחזירה. כספית המדומה brFail=vms (brCommitMs), vmsKey – רק Enter על האפשרות המסומנת בוחר
+const boPage = () => ctx.pages().find((p) => /^https:\/\/caspit\.valu\.co\.il\/bo/.test(p.url()));
+const vmsTry = async (m) => {
+  const pg = boPage();
+  await pg.addScriptTag({ path: path.join(__dirname, '../src/lib/selectors.js') });
+  const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/selectors.json'), 'utf8')).branch;
+  // כמו brSet: הבחירה, ואחרי רגע – סגירת הרשימה אם נשארה פתוחה (רק בשיטות החדשות; הדרך הישנה לא סגרה)
+  return pg.evaluate(async ([c, mm]) => {
+    const B = Object.assign({ names: c.names }, c.switch), r = await window.CxSel.branchPick(document, B, 'נחל לכיש', { m: mm, win: window, sleep: (ms) => new Promise((x) => setTimeout(x, ms)) });
+    if (mm !== 'focus') { await new Promise((x) => setTimeout(x, 300)); r.ev = r.ev.concat(window.CxSel.branchClose(document, B, window).ev); }
+    return r;
+  }, [cfg, m]);
+};
+test('0.1.35 כספית המדומה (vms): הדרך הישנה (focus + click) לא ננעלת – אחרי טעינה מחדש חוזר; click (עם סגירת הרשימה) ננעל אחרי brCommitMs', async () => {
+  await ls({ brFail: 'vms', brCommitMs: '1500', brPicks: null, brCommits: null, store: 'יהודה הנשיא' });
+  try {
+    const pg = boPage();
+    assert.deepEqual(await vmsTry('focus'), { ok: true, ev: ['focus', 'click'] });
+    assert.equal(await pg.evaluate(() => getComputedStyle(document.querySelector('#store-switch-field .multiselect__content-wrapper')).display), 'block', 'הרשימה נשארה פתוחה (כמו ב-brd של 27.11)');
+    await new Promise((r) => setTimeout(r, 2500));
+    await pg.reload(); await pg.waitForLoadState('load');
+    assert.equal(await store0(), 'יהודה הנשיא', 'לא נקלט');
+    assert.deepEqual(await vmsTry('click'), { ok: true, ev: ['open', 'click', 'blur'] });
+    await pg.reload(); await pg.waitForLoadState('load');
+    assert.equal(await store0(), 'יהודה הנשיא', 'טעינה מחדש לפני שהבחירה נשמרה – חוזר');
+    assert.deepEqual(await vmsTry('click'), { ok: true, ev: ['open', 'click', 'blur'] });
+    await new Promise((r) => setTimeout(r, 2500));
+    await pg.reload(); await pg.waitForLoadState('load');
+    assert.equal(await store0(), 'נחל לכיש', 'אחרי ההמתנה – נשאר');
+  } finally { await ls({ brFail: null, brCommitMs: null, brCommits: null, store: 'יהודה הנשיא' }); }
+});
+for (const [bf, m] of [['vms', 'click'], ['vmsKey', 'key']]) {
+  test(`0.1.35 החלפת סניף שננעלת רק בסגירת הרשימה ונשמרת ~2.5 שניות אחר כך (brFail=${bf}): ${m} → נחל לכיש נשלח, חזרה ליהודה הנשיא`, async () => {
+    await ls({ brFail: bf, brCommitMs: '2500', brPicks: null, brCommits: null });
+    await sw.evaluate(async () => { await chrome.storage.local.set({ salesHash: {} }); });
+    try {
+      const { s, sales } = await syncOneDay();
+      assert.equal(s.st.lastRun.st, 'ok', JSON.stringify(s.st.lastRun));
+      assert.equal(sales.length, 1);
+      assert.equal([...new Set(sales[0].lines.map((l) => l.bk))].length, 2, 'שני הסניפים נשלחו');
+      assert.equal(await caspitPage().evaluate(() => localStorage.getItem('brCommits')), 'נחל לכיש;יהודה הנשיא;');
+      assert.equal(await store0(), 'יהודה הנשיא');
+    } finally { await ls({ brFail: null, brCommitMs: null, brCommits: null, store: 'יהודה הנשיא' }); }
+  });
+}
+test('0.1.35 טעינה מחדש לפני שכספית שמרה (brCommitMs ארוך מההמתנה): branch-switch, רק יהודה הנשיא נשלח, brd עם השיטה / פתוח / ls', async () => {
+  await ls({ brFail: 'vms', brCommitMs: '15000', brPicks: null, brCommits: null });
+  await sw.evaluate(async () => { await chrome.storage.local.set({ salesHash: {} }); });
+  try {
+    const { s, sales, rep } = await syncOneDay();
+    assert.equal(s.st.lastRun.code, 'branch-switch', JSON.stringify(s.st.lastRun));
+    assert.equal(sales.length, 1); assert.ok(sales[0].lines.every((l) => l.bk === '1'), 'רק יהודה הנשיא');
+    const brd = rep.info.flags.br.brd;
+    assert.deepEqual(brd.tries.map((t) => [t.m, t.op, t.cl, t.ls, t.shown, t.rel, t.after && t.after.cur]), [['click', true, false, 'same', true, 'own', 'יהודה הנשיא'], ['key', false, undefined, 'same', true, 'own', 'יהודה הנשיא']], JSON.stringify(brd));
+    assert.deepEqual(brd.tries[0].ev, ['open', 'click', 'blur']);
+    assert.ok(brd.tries.every((t) => t.w >= 6000), 'לא טוענים מחדש לפני reloadMs');
+    assert.equal(await caspitPage().evaluate(() => localStorage.getItem('brCommits')), null);
+    assert.equal(await store0(), 'יהודה הנשיא');
+  } finally { await ls({ brFail: null, brCommitMs: null, brCommits: null, store: 'יהודה הנשיא' }); }
 });
 test('0.1.13 היכרות לקוחות בנחל לכיש: כישלון באמצע (אין טבלה) → חזרה ליהודה הנשיא; החזרה נכשלת → branch-restore', async () => {
   await ls({ nlHkEmpty: '1', brPicks: null });
@@ -1724,9 +1786,33 @@ test('0.1.14 שעות: קובץ במבנה לא מוכר → hours-format (כו�
     assert.equal(rep.err.code, 'hours-format');
     const f = rep.info.flags.hrs.fmt;
     assert.deepEqual(f.hdr, ['מספר', 'שם', 'ערך'], JSON.stringify(f)); assert.equal(f.hi, 1); assert.equal(f.rows, 3);
+    // 0.1.35: תיאור מסונן (fmt.d) – סוג קובץ, לכל שורה סוגי תאים / אורכים / מילות כותרת מוכרות, בלי ערכים
+    assert.deepEqual([f.why, f.at, f.d.file.kind, f.d.rows, f.d.cols, f.d.r.length], ['no-hdr', 0, 'csv', 3, 3, 3], JSON.stringify(f.d));
+    assert.deepEqual(f.d.r[0].hw, ['שעות', 'עובד', 'דוח']); assert.deepEqual(f.d.r[2].k, ['num', 'text', 'time']);
     const txt = JSON.stringify(rep);
     for (const w of HRS_NAMES) assert.ok(!txt.includes(w), 'שם / שעה בדיווח: ' + w);
     assert.equal(await store0(), 'יהודה הנשיא');
+  } finally { await hrsOff(); }
+});
+test('0.1.35 שעות: קובץ עם טאבים (בשורה הראשונה אין מפריד) → ניסיון נוסף עם מפריד אחר, השעות נשלחות; קובץ "אין נתונים" (עמודה אחת) → hours-format עם התאמה לרשימה הסגורה, בלי שמות / שעות', async () => {
+  await hrsOn({ hrsLink: '1', hrsFmt: 'tab' });
+  try {
+    let n0 = srv.calls.length;
+    let r = await syncOneDay();
+    assert.notEqual(r.s.st.lastRun.code, 'hours-format', JSON.stringify(r.s.st.lastRun));
+    assert.ok(hrsUps(n0).length >= 1, 'השעות נשלחו');
+    assert.ok(hrsUps(n0).some((u) => u.emps.some((e) => e.rows && e.rows.length)), 'עם שורות');
+    await ls({ hrsFmt: 'none' });
+    n0 = srv.calls.length;
+    r = await syncOneDay();
+    assert.equal(r.s.st.lastRun.code, 'hours-format', JSON.stringify(r.s.st.lastRun));
+    assert.equal(hrsUps(n0).length, 0);
+    const d = r.rep.info.flags.hrs.fmt.d;
+    assert.deepEqual([d.file.kind, d.cols, d.rows], ['csv', 1, 6], JSON.stringify(d));
+    assert.deepEqual(d.r[4].msg, ['אין נתונים'], JSON.stringify(d.r));
+    assert.deepEqual(d.r[3].k, ['empty']); assert.equal(d.r[5].dt, 1); assert.equal(d.r[5].tm, 1);
+    const txt = JSON.stringify(r.rep);
+    for (const w of HRS_NAMES) assert.ok(!txt.includes(w), 'שם / שעה בדיווח: ' + w);
   } finally { await hrsOff(); }
 });
 test('0.1.14 שעות בימים 1–5: גם החודש הקודם (בחירה ב"בחר חודש"); בחירה שלא נקלטת → בלי החודש הקודם, pm.bad', async () => {
@@ -1848,7 +1934,15 @@ test('0.1.21 יתרות הקפה: אין כפתור יצוא → hk-export בנ�
     assert.equal(hkUps(n1).length, 0);
     const f = r2.rep.info.flags.hk;
     assert.equal(f.code, 'hk-format'); assert.equal(f.fmt.hi, 0); assert.equal(f.fmt.rows, 2); assert.equal(f.fmt.why, 'hdr');
+    assert.deepEqual([f.fmt.d.file.kind, f.fmt.d.rows, f.fmt.d.r.length], ['xlsx', 2, 2], JSON.stringify(f.fmt.d)); // 0.1.35: תיאור מסונן
     assert.ok(!JSON.stringify(r2.rep).includes('ברקוביץ'), 'בלי שמות באבחון');
+    // 0.1.35: כישלון החלפת הסניף בזמן היתרות → hk-branch (עד 0.1.34 דווח בטעות hk-format)
+    await ls({ hkXlsx: '1', brFail: 'restore' });
+    const r3 = await syncOneDay();
+    const f3 = r3.rep.info.flags.hk;
+    assert.equal(f3.code, 'hk-branch', JSON.stringify(f3)); assert.match(f3.msg, /branch-switch/); assert.equal(f3.fmt, undefined);
+    assert.ok(f3.brd && f3.brd.want === 'יהודה הנשיא', 'אבחון הפקד גם כאן');
+    await ls({ brFail: null });
   } finally { await hkOff(); }
 });
 

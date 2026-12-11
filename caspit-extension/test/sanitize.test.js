@@ -279,3 +279,19 @@ test('0.1.33 תיקון בודק 4: תיאור / הודעה – רק של המב
   assert.ok(!JSON.stringify(r.v).includes('ישראלי'));
   assert.deepEqual([r.unk['items[].description'], r.unk['groups[].description'], r.unk['audience.message']], ['str', 'str', 'str']);
 });
+
+test('0.1.35 fileDiag: תיאור קובץ לא מוכר בלי ערכים – סוגי תאים, אורכים, מפרידים, תאריך/שעה, הודעות מרשימה סגורה, מילות כותרת', () => {
+  const R = [['דוח שעות עובד - ישראל רוזנצוויג'], ['תאריך\tכניסה\tיציאה'], ['03/11/2026\t07:41\t15:58'], [''], ['אין נתונים להצגה'], [12.5, '052-1234567']];
+  const d = S.fileDiag(R, { kind: 'csv', size: 99 });
+  assert.deepEqual([d.rows, d.cols, d.file.kind, d.r.length], [6, 2, 'csv', 6]);
+  assert.deepEqual(d.r[0], { n: 1, k: ['text'], len: [31], hw: ['שעות', 'עובד', 'דוח'] });
+  assert.deepEqual(d.r[1].sep, { t: 2 }); assert.deepEqual(d.r[1].hw, ['תאריך', 'כניסה', 'יציאה']);
+  assert.deepEqual([d.r[2].dt, d.r[2].tm, d.r[2].sep], [1, 2, { t: 2 }]);
+  assert.deepEqual(d.r[3], { n: 1, k: ['empty'] });
+  assert.deepEqual(d.r[4].msg, ['אין נתונים']);
+  assert.deepEqual(d.r[5].k, ['num', 'text']);
+  const txt = JSON.stringify(d);
+  for (const w of ['רוזנצוויג', 'ישראל', '07:41', '03/11', '052', '12.5']) assert.ok(!txt.includes(w), w);
+  const big = S.fileDiag(Array.from({ length: 40 }, () => Array.from({ length: 30 }, () => 'טקסט ארוך מאוד עם שעות ותאריך ודוח ועובד')));
+  assert.ok(JSON.stringify(big).length <= 2500 && big.cut === 1 && big.r.length >= 3, JSON.stringify(big).length);
+});

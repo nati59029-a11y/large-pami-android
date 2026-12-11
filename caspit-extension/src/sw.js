@@ -644,7 +644,9 @@ async function brCfg() {
 }
 const brCurIn = (cfg, guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.branchCur(document, cfg); };
 const brDiagIn = (cfg, guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return null; return X.branchDiag(document, cfg, window); };
-const brPickIn = (cfg, name, guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.branchPick(document, cfg, name, { win: window, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) }); };
+const brPickIn = (cfg, name, guard, m) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.branchPick(document, cfg, name, { m, win: window, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) }); };
+const brCloseIn = (cfg, guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.branchClose(document, cfg, window); };
+const brSigIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return null; return X.brStoreSig(window); };
 // מצב הלשונית בזמן החלפה (כספית עשויה לטעון את הדף מחדש): bo / loading (טעינה בתוך /bo) / off (מחוץ למשרד האחורי → wrong-page)
 async function boState(tab) {
   const t = await chrome.tabs.get(tab).catch(() => null);
@@ -675,6 +677,12 @@ async function brSame(tab, tok) { try { return !!(await inIso(tab, brMarkIn, [to
 // טוענת את הדף מחדש בעצמה. לכן: מחכים לטעינה מחדש של כספית (עד reloadMs); אם לא הגיעה – טוענים מחדש בעצמנו.
 // רק אחרי טעינה מחדש בודקים שהשם נשאר. לא נשאר → בוחרים שוב (עד 2 ניסיונות), ואחר כך code.
 // 0.1.23: בכישלון – brd (אבחון מסונן, selectors.js branchDiag): לפני הבחירה, אחרי הבחירה, אחרי הטעינה מחדש; האירועים שנשלחו; האם השם הופיע; מי טען מחדש
+// 0.1.35 (תקלה 26.11–10.12: אחרי הלחיצה השם הוצג, הרשימה נשארה פתוחה, כספית לא טענה מחדש, ואחרי הטעינה שלנו חזר לסניף הקודם).
+// בעל העסק: אחרי הבחירה עוברות כ-5 שניות עד שהסניף באמת מתחלף, וטעינה מחדש לפני כן מחזירה אותו. לכן:
+// (א) כל ניסיון בשיטת בחירה אחרת (cfg.methods, ברירת מחדל click ואז key – selectors.js branchPick), שמסיימת את הבחירה כמו משתמש (סגירת הרשימה);
+// (ב) לא טוענים מחדש בעצמנו לפני שהרשימה נסגרה ועברו לפחות commitMs (ברירת מחדל 10 שניות) מהסגירה; אם ערכי האחסון של החנות השתנו
+//     (קריאה בלבד, רק "השתנה / לא" – brStoreSig) – עוד 3 שניות לפחות, ואז אפשר להמשיך בלי לחכות את כל reloadMs;
+// (ג) ההצלחה היחידה – כמו קודם: אחרי טעינה מחדש השם עדיין נבחר. brd מפרט לכל ניסיון: m (השיטה), ev, op (פתוח אחרי הבחירה), cl (פתוח אחרי הסגירה), ls (השתנה / לא), w (המתנה במילישניות)
 async function brSet(tab, name, code) {
   const cfg = await brCfg();
   if (!cfg) throw P.err(code, 'אין הגדרה לפקד הסניף');
@@ -682,38 +690,66 @@ async function brSet(tab, name, code) {
   if (!r || !r.found) throw P.err(code, `לא נמצא פקד הסניף במסך (רצינו "${name}")`);
   if (r.cur === name) return { same: true };
   const dg = () => inIso(tab, brDiagIn, [cfg, GUARD]).catch(() => null);
+  const sig = () => inIso(tab, brSigIn, [GUARD]).catch(() => null);
   const brd = { want: name, tries: [] };
-  for (let k = 0; k < 2; k++) {
+  const M = (Array.isArray(cfg.methods) && cfg.methods.length ? cfg.methods : ['click', 'key']).filter((x) => ['click', 'key', 'focus'].includes(x)).slice(0, 3);
+  const commitMs = +cfg.commitMs || 10e3;
+  for (let k = 0; k < M.length; k++) {
     if ((await boState(tab)) === 'off') throw wrongPage();
-    const tr = { pre: await dg() };
+    const tr = { m: M[k], pre: await dg() };
     brd.tries.push(tr);
     const tok = U.rid('b');
     await inIso(tab, brMarkIn, [tok, true]).catch(() => null);
-    const p = await inIso(tab, brPickIn, [cfg, name, GUARD]).catch(() => null);
+    const s0 = await sig();
+    const t0 = Date.now();
+    const p = await inIso(tab, brPickIn, [cfg, name, GUARD, M[k]]).catch(() => null);
     if (p && p.wrong) throw wrongPage();
     if (p && p.why === 'no-opt') throw P.err(code, `האפשרות "${name}" לא נמצאה בפקד הסניף`);
     tr.ev = (p && p.ev) || (p ? [] : ['err']);
+    if (p && p.why) tr.why = String(p.why).slice(0, 12);
     await sleep(1500);
     tr.post = await dg();
+    tr.op = tr.post ? !!tr.post.open : null;
+    // הרשימה עדיין פתוחה – יציאה מהפקד (כמו משתמש שלוחץ מחוץ לרשימה), ובדיקה שנסגרה
+    let closedAt = tr.post && tr.post.open === false ? Date.now() : null;
+    if (tr.post && tr.post.open) {
+      const c = await inIso(tab, brCloseIn, [cfg, GUARD]).catch(() => null);
+      if (c && c.wrong) throw wrongPage();
+      tr.ev = tr.ev.concat((c && c.ev) || []);
+      await sleep(500);
+      const d = await dg();
+      tr.cl = d ? !!d.open : null;
+      if (d && d.open === false) closedAt = Date.now();
+    }
     // 1) השם מופיע בפקד
     const end = Date.now() + (+cfg.ms || 30e3);
     let shown = false;
     while (Date.now() < end) {
-      await sleep(700);
       r = await brRead(tab, cfg, 0);
       if (r && r.cur === name) { shown = true; break; }
+      await sleep(700);
     }
     tr.shown = shown;
     if (!shown) continue;
-    // 2) כספית טוענת את הדף מחדש (הסימון נעלם)
-    const rEnd = Date.now() + (+cfg.reloadMs || 20e3);
-    let reloaded = false;
-    while (Date.now() < rEnd) {
+    // 2) כספית טוענת את הדף מחדש (הסימון נעלם), או שמרה את הבחירה (ערכי האחסון השתנו) והרשימה סגורה כבר commitMs
+    const rEnd = t0 + Math.max(+cfg.reloadMs || 20e3, commitMs);
+    let reloaded = false, lsAt = null;
+    for (;;) {
       const st = await boState(tab);
       if (st === 'off') throw wrongPage();
       if (st === 'bo' && (await brSame(tab, tok)) === false) { reloaded = true; break; }
+      if (st === 'bo') {
+        if (closedAt == null) { const c = await brRead(tab, cfg, 0); if (c && c.open === false) closedAt = Date.now(); }
+        if (lsAt == null && s0 != null) { const s1 = await sig(); if (s1 != null && s1 !== s0) lsAt = Date.now(); }
+      }
+      const now = Date.now();
+      if (lsAt != null && closedAt != null && now - closedAt >= commitMs && now - lsAt >= 3000) break;
+      if (now >= rEnd && (closedAt == null || now - closedAt >= commitMs)) break;
+      if (now >= rEnd + commitMs + 5e3) break; // הרשימה לא נסגרה בכלל – לא מחכים לנצח
       await sleep(700);
     }
+    tr.ls = lsAt != null ? 'chg' : s0 == null ? '?' : 'same';
+    tr.w = Date.now() - t0;
     tr.rel = reloaded ? 'cx' : 'own';
     if (!reloaded) { await chrome.tabs.reload(tab); await waitLoaded(tab); await ensurePage(tab); }
     if ((await boState(tab)) === 'off') throw wrongPage();
@@ -721,11 +757,11 @@ async function brSet(tab, name, code) {
     await sleep(+cfg.settle || 2000);
     r = await brRead(tab, cfg, 15e3);
     tr.after = await dg();
-    if (r && r.cur === name && (await boState(tab)) === 'bo') return { ok: true, reloaded };
+    if (r && r.cur === name && (await boState(tab)) === 'bo') return { ok: true, reloaded, m: M[k] };
   }
   throw P.err(code, `הבחירה בסניף "${name}" לא נקלטה בכספית (מוצג: ${(r && r.cur) || 'לא ידוע'})`, { brd: brdCap(brd) });
 }
-const brdCap = (x) => (JSON.stringify(x).length <= 3000 ? x : { want: x.want, n: x.tries.length, big: true, last: x.tries[x.tries.length - 1] && { ev: x.tries[x.tries.length - 1].ev, rel: x.tries[x.tries.length - 1].rel } });
+const brdCap = (x) => (JSON.stringify(x).length <= 3000 ? x : { want: x.want, n: x.tries.length, big: true, tries: x.tries.map((t) => ({ m: t.m, ev: t.ev, op: t.op, cl: t.cl, ls: t.ls, w: t.w, shown: t.shown, rel: t.rel, cur: t.after && t.after.cur })) });
 // 0.1.23 (בעל העסק, 26.11): אין "סניף בית" קבוע – לפעמים עובדים בכוונה בנחל לכיש. הסניף שמוצג עכשיו (שם מתוך names), או '' (לא זוהה / אין הגדרה)
 async function brNow(tab) {
   const B = await brCfg();
@@ -1000,7 +1036,22 @@ async function hoursBr(tab, months) {
   let inList = true, prev = null;
   // 0.1.25: הקובץ באמת של העובד? השם בכותרת הקובץ מול השם ברשימה; בלי שם – קובץ זהה לקובץ של העובד הקודם (עם שורות) = לא שלו
   const whose = (g, nm) => { const s0 = HR.sameName(g.p.nm, nm); if (s0 !== null) return s0; return !(prev && g.p.rows.length && sameBytes(g.f.bytes, prev)); };
-  const grabP = async (ym) => { const f = await hrsGrab(tab), R = rowsOf(f), p = HR.parse(R, ym); if (!p.ok) throw P.err('hours-format', `קובץ השעות מכספית במבנה לא מוכר (${R.length} שורות) – השעות לא נשלחו`, { fmt: hrsFmt(R) }); return { f, R, p }; };
+  // 0.1.35: קובץ CSV שלא פוענח – ניסיון נוסף עם מפריד אחר (טאב / נקודה-פסיק / פסיק; עד 0.1.34 המפריד נקבע רק לפי השורה הראשונה, שבקובץ עם כותרת
+  // של שורה אחת אין בה מפריד). מתקבל רק אם HR.parse מצא שורת כותרות (תאריך / כניסה / יציאה). לא פוענח – hours-format עם תיאור מסונן של הקובץ (fmt.d)
+  const grabP = async (ym) => {
+    const f = await hrsGrab(tab);
+    let R = rowsOf(f), p = HR.parse(R, ym);
+    const fk = U.fileKind(f.bytes, f.name);
+    if (!p.ok && fk.kind === 'csv') {
+      for (const sp of ['\t', ';', ',', '|']) {
+        let R2; try { R2 = U.parseCsv(C.decode(f.bytes), sp); } catch (e) { continue; }
+        const p2 = HR.parse(R2, ym);
+        if (p2.ok) { R = R2; p = p2; out.sep = sp === '\t' ? 'tab' : sp; break; }
+      }
+    }
+    if (!p.ok) throw P.err('hours-format', `קובץ השעות מכספית במבנה לא מוכר (${R.length} שורות) – השעות לא נשלחו`, { fmt: Object.assign(hrsFmt(R), { why: p.why, at: out.emps.length + out.skip, d: S.fileDiag(R, fk) }) });
+    return { f, R, p };
+  };
   for (const row of sc.rows) {
     let id = row.id;
     if (id && ids.has(id)) continue;
@@ -1150,7 +1201,7 @@ async function hkStep(run) {
       let R;
       try { R = U.readRows(f.bytes, f.name, self.XLSX, C); } catch (e) { throw P.err('hk-format', 'לא הצלחנו לקרוא את קובץ לקוחות ההקפה מכספית'); }
       const X = HK.parse(R);
-      if (!X.ok) { const sh = S.fileShape(R, 0); throw P.err('hk-format', undefined, { fmt: { rows: R.length, hi: sh.hi, hdr: sh.hdr, why: X.why } }); }
+      if (!X.ok) { const sh = S.fileShape(R, 0); throw P.err('hk-format', undefined, { fmt: { rows: R.length, hi: sh.hi, hdr: sh.hdr, why: X.why, d: S.fileDiag(R, U.fileKind(f.bytes, f.name)) } }); }
       return Object.assign(X, { via: f.via });
     };
     // 0.1.27: מתחילים בסניף שמוצג (לא בהכרח הבית), עוברים לכל סניף אחר וחוזרים לסניף שהיה מוצג – כל סניף פעם אחת
@@ -1159,9 +1210,10 @@ async function hkStep(run) {
     if (bc) { cur = await brNow(tab); if (!cur) { await brHome(tab); cur = bc.home; } }
     const parts = [await one()];
     if (bc) for (const nm of bc.names.filter((n) => n !== cur)) {
+      stage = 'branch'; // 0.1.35: עד כאן stage נשאר 'parse' מהסניף הקודם, וכישלון החלפת הסניף דווח בטעות כ-hk-format
       const r = await inBranchBack(tab, nm, cur, one);
+      if (r.back) throw P.err('branch-restore', r.back.msg); // 0.1.35: קודם החזרה – גם אם ההחלפה נכשלה, לא ממשיכים כשהחזרה לסניף נכשלה
       if (r.err) throw r.err;
-      if (r.back) throw P.err('branch-restore', r.back.msg);
       parts.push(r.res);
     }
     const byXc = new Map();
@@ -1182,9 +1234,9 @@ async function hkStep(run) {
     const code = e && typeof e.code === 'string' ? e.code : 'tab';
     if (HK_STOP.includes(code)) throw e;
     if (P.RETRY.has(code) && (run.attempt || 0) < P.BACKOFF.length) throw e;
-    const c = /^hk-/.test(code) ? code : stage === 'send' ? 'hk-server' : stage === 'get' ? 'hk-export' : 'hk-format';
+    const c = /^hk-/.test(code) ? code : /^branch-/.test(code) ? 'hk-branch' : stage === 'send' ? 'hk-server' : stage === 'get' || stage === 'branch' ? 'hk-export' : 'hk-format';
     const msg = /^hk-/.test(code) ? String((e && e.message) || P.msgOf(c)) : P.msgOf(c) + ' (' + code + ': ' + String((e && e.message) || '').slice(0, 160) + ')';
-    run.flags.hk = Object.assign({ code: c, msg: msg.slice(0, 260) }, e && e.fmt ? { fmt: e.fmt } : {});
+    run.flags.hk = Object.assign({ code: c, msg: msg.slice(0, 260) }, e && e.fmt ? { fmt: e.fmt } : {}, e && e.brd ? { brd: brdCap(e.brd) } : {});
     return { err: c };
   }
 }
@@ -1431,7 +1483,18 @@ function summary(run) {
   const i = run.info || {};
   // 0.1.23: prod = שלבי המוצרים הסתיימו (קטלוג אושר + הקבצים לכספית) – גם אם המכירות של סניף נכשלו אחר כך
   const prod = !!(i.catApply && !i.catApply.first && (run.flags && (run.flags.noImp || run.flags.noCat) || 'exportUpd' in i));
-  return { days: run.days, prod, cat: i.catalog ? { codes: i.catalog.codes } : null, first: i.catApply && i.catApply.first, sales: i.sales || {}, hrs: i.hours || null, hk: i.hk || null, nw: i.exportNew || null, price: i.exportPrice || null, upd: i.exportUpd || null, imp: run.flags && run.flags.noImp ? 'off' : 'on', flags: run.flags, ...(i.scr ? { scr: i.scr } : {}) };
+  return infoFit({ days: run.days, prod, cat: i.catalog ? { codes: i.catalog.codes } : null, first: i.catApply && i.catApply.first, sales: i.sales || {}, hrs: i.hours || null, hk: i.hk || null, nw: i.exportNew || null, price: i.exportPrice || null, upd: i.exportUpd || null, imp: run.flags && run.flags.noImp ? 'off' : 'on', flags: run.flags, ...(i.scr ? { scr: i.scr } : {}) });
+}
+// 0.1.35: השרת שומר את info רק עד 8000 תווים (מעבר לזה – רק הימים והקודים, וכל האבחון נעלם). לכן כשגדול מדי מוותרים קודם על תיאור הקבצים
+// (fmt.d של הקפה ואז של השעות), ואחר כך מקצרים את brd – כדי שהשאר (והאבחון החשוב יותר) יגיע
+const INFO_MAX = 7600;
+function infoFit(o) {
+  if (!o.flags || JSON.stringify(o).length <= INFO_MAX) return o;
+  const F = o.flags = JSON.parse(JSON.stringify(o.flags));
+  const steps = [() => F.hk && F.hk.fmt && delete F.hk.fmt.d, () => F.hrs && F.hrs.fmt && delete F.hrs.fmt.d, () => F.hrs && F.hrs.fmt && F.br && F.br.fmt && delete F.br.fmt.d,
+    () => F.hk && F.hk.brd && (F.hk.brd = brdCap(Object.assign({}, F.hk.brd, { pad: 'x'.repeat(3001) }))), () => F.back && F.back.brd && (F.back.brd = brdCap(Object.assign({}, F.back.brd, { pad: 'x'.repeat(3001) }))), () => F.br && F.br.brd && (F.br.brd = brdCap(Object.assign({}, F.br.brd, { pad: 'x'.repeat(3001) })))];
+  for (const f of steps) { if (JSON.stringify(o).length <= INFO_MAX) break; f(); }
+  return o;
 }
 
 // ---------- ריצה ----------
@@ -2012,7 +2075,8 @@ async function promoForms(tab, hash) {
 // כל התשובות עוברות רשימה לבנה (sanitize.js promoVal / pvAdd): ערכי מבצע בלבד; לקוחות / אנשים – רק מזהה; מפתח לא מוכר – רק שם וסוג.
 // בטיחות: יומן הרשת של הדף מתחילת הסבב – כל בקשה לאותו מקור שאינה GET / HEAD → אזעקה ועצירה; המספר הכולל של הרשימה לפני ואחרי – שינוי → אזעקה;
 // בסוף (try/finally) תמיד חזרה לרשימה (עמוד 1, דרך #/). תקציב זמן PV_MS לכל הסבב
-const PV_MAX = 100, PV_MS = 4 * 60e3, PV_PAGES = 8, PV_EDIT_MAX = 30, PV_BYTES = 700 * 1024;
+// 0.1.35: בכספית האמיתית 81 מבצעים, 19 בעמוד (5 עמודים) → עד 150 מבצעים, 12 עמודים, 6 דקות
+const PV_MAX = 150, PV_MS = 6 * 60e3, PV_PAGES = 12, PV_EDIT_MAX = 30, PV_BYTES = 700 * 1024;
 const PV_ON = new Set(['כן', 'פעיל', 'true', 'v', '✓', '✔', '1']), PV_OFF = new Set(['לא', 'לא פעיל', 'false', 'x', '✗', '✘', '0']);
 const pvRowsIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvRows(document); };
 const pvNextIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvNext(document); };
@@ -2094,7 +2158,7 @@ async function promoVals(tab, hash) {
       await guardBo(tab);
       const k = await inIso(tab, pvNextIn, [GUARD]).catch(() => null);
       if (k && k.wrong) throw wrongPage();
-      if (!k || !k.done) { if (s0.total != null || (k && k.found)) out.pageErr = k ? (k.found ? String(k.err || 'refused').slice(0, 12) : 'not-found') : 'err'; break; }
+      if (!k || !k.done) { if (s0.total != null || (k && k.found)) { out.pageErr = k ? (k.found ? String(k.err || 'refused').slice(0, 12) : 'not-found') : 'err'; if (k && k.pd) out.pd = k.pd; } break; }
       const ids0 = r.rows.map((x) => x.id).join(',');
       r = await stable(10e3, (q) => q.rows.map((x) => x.id).join(',') !== ids0 && (s0.first == null || q.sum.first !== s0.first));
       if (await writes()) { alarm = true; throw P.err('net-write', 'non-GET request while paging the promotions list'); }

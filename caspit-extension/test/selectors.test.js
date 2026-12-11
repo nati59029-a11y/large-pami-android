@@ -166,7 +166,7 @@ test('selectors.json: דפי ההיכרות – זרימות קיימות; עו�
   assert.ok(F.find((x) => x.op === 'waitFor' && JSON.stringify(x.t).includes('הוספת כניסה ויציאה')).stop);
   // פרטיות: לא מחכים על הכותרת עם שם העובד
   assert.ok(!JSON.stringify(F).includes('דוח שעות עובד'));
-  assert.equal(SEL.v, 16); // 0.1.33: ערכי המבצעים (promos vals); 0.1.31: העברת מבצעים לכספית; 0.1.21: hkSnap; 0.1.24: importUpd; 0.1.28: טופסי המבצע (promos form); 0.1.29: פרטי טופסי המבצע; 0.1.30: סוגי המבצע ומבנה המבצע הקיים
+  assert.equal(SEL.v, 17); // 0.1.35: החלפת סניף (methods / commitMs); 0.1.33: ערכי המבצעים (promos vals); 0.1.31: העברת מבצעים לכספית; 0.1.21: hkSnap; 0.1.24: importUpd; 0.1.28: טופסי המבצע (promos form); 0.1.29: פרטי טופסי המבצע; 0.1.30: סוגי המבצע ומבנה המבצע הקיים
 });
 
 test('selectors.json v9 (0.1.14): זרימות השעות – רק קריאה; לא לוחצים "עריכה" / "עובד חדש" / "הוספת כניסה ויציאה" / "הצג רק מנהלים" / יצוא של הרשימה', () => {
@@ -325,14 +325,71 @@ test('branchCur / branchPick (0.1.13): הסניף הנבחר מהטקסט, פת�
     d.querySelectorAll('.multiselect__option').forEach((o) => o.addEventListener('click', () => { d.querySelector('.selected-store').textContent = "לארג' פעמי-" + o.textContent; w.style.display = 'none'; window.ev.push('pick:' + o.textContent); }));
   }, BR_HTML);
   const cur = () => page.evaluate((c) => window.CxSel.branchCur(document, c), BR);
-  assert.deepEqual(await cur(), { found: true, cur: 'יהודה הנשיא', opts: ['יהודה הנשיא', 'נחל לכיש'] });
+  assert.deepEqual(await cur(), { found: true, cur: 'יהודה הנשיא', open: false, opts: ['יהודה הנשיא', 'נחל לכיש'] });
   const r = await page.evaluate((c) => window.CxSel.branchPick(document, c, 'נחל לכיש', { win: window, sleep: (ms) => new Promise((x) => setTimeout(x, ms)) }), BR);
-  assert.deepEqual(r, { ok: true, ev: ['focus', 'click'] }); // 0.1.23: האירועים שנשלחו (לאבחון)
+  assert.deepEqual(r, { ok: true, ev: ['open', 'click'] }); // 0.1.23: האירועים שנשלחו (לאבחון); 0.1.35: open = פתיחת הפקד כמו משתמש
   assert.equal((await cur()).cur, 'נחל לכיש');
   assert.deepEqual([...new Set(await ev())], ['focus', 'pick:נחל לכיש']);
   assert.equal((await page.evaluate((c) => window.CxSel.branchPick(document, c, 'סניף אחר', { win: window, sleep: (ms) => new Promise((x) => setTimeout(x, ms)) }), BR)).why, 'no-opt');
   await page.evaluate(() => { document.getElementById('store-switch-field').remove(); });
   assert.deepEqual(await cur(), { found: false });
+});
+
+// 0.1.35 (תקלה 26.11–10.12): פקד כמו שנראה בכספית האמיתית – לחיצה על אפשרות מציגה את השם אבל הרשימה נשארת פתוחה; הבחירה ננעלת (commit) רק כשהרשימה
+// נסגרת (blur) או ב-Enter על האפשרות המסומנת. הדרך הישנה (focus) לא ננעלת; click ו-key כן. key בלי סימון (highlight) – לא לוחצים Enter
+const VMS = (noHl) => `(() => {
+  window.ev = [];
+  const d = document.createElement('div'); d.id = 'vms'; d.innerHTML = ${JSON.stringify(BR_HTML)}; document.body.appendChild(d);
+  const ms = d.querySelector('.multiselect'), w = d.querySelector('.multiselect__content-wrapper'), O = [...d.querySelectorAll('.multiselect__option')];
+  let pending = null, ptr = -1;
+  const show = (nm) => { d.querySelector('.selected-store').textContent = "לארג' פעמי-" + nm; };
+  const close = () => { if (w.style.display === 'none') return; w.style.display = 'none'; if (pending) { window.ev.push('commit:' + pending); pending = null; } };
+  ms.addEventListener('focus', () => { w.style.display = 'block'; });
+  ms.addEventListener('blur', close);
+  ms.addEventListener('keydown', (e) => { if (${noHl ? 'true' : 'false'}) return; if (e.key === 'ArrowDown') { ptr = (ptr + 1) % O.length; O.forEach((o, i) => o.classList.toggle('multiselect__option--highlight', i === ptr)); } });
+  ms.addEventListener('keypress', (e) => { if (e.key === 'Enter' && e.keyCode === 13 && ptr >= 0) { pending = O[ptr].textContent; show(pending); close(); } });
+  O.forEach((o) => o.addEventListener('click', (e) => { e.stopPropagation(); pending = o.textContent; show(pending); }));
+})()`;
+test('branchPick 0.1.35: שיטות בחירה (focus הישנה / click / key) מול פקד שננעל רק בסגירה; branchClose; brStoreSig בלי ערכים', async () => {
+  const cx = '{ win: window, sleep: (ms) => new Promise((x) => setTimeout(x, ms)), m: M }';
+  const pick = (nm, m) => page.evaluate(([c0, n0, cx0, m0]) => { const M = m0; return window.CxSel.branchPick(document, c0, n0, eval('(' + cx0 + ')')); }, [BR, nm, cx, m]);
+  const cur = () => page.evaluate((c) => window.CxSel.branchCur(document, c), BR);
+  const reset = async (noHl) => { await page.evaluate(() => { const x = document.getElementById('vms'); if (x) x.remove(); if (document.activeElement) document.activeElement.blur(); }); await page.evaluate(VMS(noHl)); };
+  // הדרך הישנה: השם מוצג, הרשימה נשארת פתוחה, אין commit
+  await reset();
+  assert.deepEqual(await pick('נחל לכיש', 'focus'), { ok: true, ev: ['focus', 'click'] });
+  assert.deepEqual([(await cur()).cur, (await cur()).open], ['נחל לכיש', true]);
+  assert.deepEqual(await ev(), [], 'לא ננעל');
+  // branchClose – יציאה מהפקד: נסגר וננעל
+  assert.deepEqual(await page.evaluate((c) => window.CxSel.branchClose(document, c, window), BR), { ev: ['blur'], open: false });
+  assert.deepEqual(await ev(), ['commit:נחל לכיש']);
+  assert.deepEqual(await page.evaluate((c) => window.CxSel.branchClose(document, c, window), BR), { ev: [], open: false }, 'סגור – לא נוגעים');
+  // click: פתיחה, לחיצה מלאה, ויציאה מהפקד כשהרשימה נשארה פתוחה
+  await reset();
+  assert.deepEqual(await pick('נחל לכיש', 'click'), { ok: true, ev: ['open', 'click'] });
+  assert.equal((await cur()).open, true, 'הלחיצה לבדה לא סוגרת (כמו בכספית האמיתית)');
+  assert.deepEqual(await page.evaluate((c) => window.CxSel.branchClose(document, c, window), BR), { ev: ['blur'], open: false });
+  assert.deepEqual(await ev(), ['commit:נחל לכיש']);
+  assert.equal((await cur()).open, false);
+  // key: חיצים עד שהאפשרות המבוקשת מסומנת, ואז Enter
+  await reset();
+  const k = await pick('נחל לכיש', 'key');
+  assert.deepEqual(k, { ok: true, ev: ['open', 'down', 'down', 'enter'] });
+  assert.deepEqual(await ev(), ['commit:נחל לכיש']);
+  await reset();
+  assert.deepEqual((await pick('יהודה הנשיא', 'key')).ev, ['open', 'down', 'enter']);
+  assert.deepEqual(await ev(), ['commit:יהודה הנשיא']);
+  // key בלי סימון – לא לוחצים Enter (אולי תיבחר אפשרות אחרת), no-hl
+  await reset(true);
+  const n = await pick('נחל לכיש', 'key');
+  assert.equal(n.ok, false); assert.equal(n.why, 'no-hl'); assert.ok(!n.ev.includes('enter'));
+  assert.deepEqual(await ev(), []);
+  await page.evaluate(() => document.getElementById('vms').remove());
+  // brStoreSig: מספר בלבד; משתנה כשערך של מפתח חנות משתנה; null בלי מפתחות כאלה
+  const sig = (o) => page.evaluate((x) => { const mk = (m) => ({ get length() { return Object.keys(m).length; }, key: (i) => Object.keys(m)[i], getItem: (k) => m[k] }); return window.CxSel.brStoreSig({ localStorage: mk(x), sessionStorage: mk({}) }); }, o);
+  const a = await sig({ 'positive.bo.store_id': '1', other: 'x' }), b = await sig({ 'positive.bo.store_id': '2', other: 'x' }), c = await sig({ 'positive.bo.store_id': '1', other: 'y' });
+  assert.equal(typeof a, 'number'); assert.notEqual(a, b); assert.equal(a, c, 'רק מפתחות של חנות/סניף');
+  assert.equal(await sig({ other: 'x' }), null);
 });
 
 // 0.1.23 (תקלה 26.11): חלון אישור אחרי הבחירה – נלחץ "אישור" רק עם confirm ורק בחלון שמזכיר סניף/חנות; select רגיל – השמה + change; branchDiag בלי נתונים פרטיים
@@ -353,7 +410,7 @@ test('branchPick / branchDiag (0.1.23): חלון אישור של החלפת חנ
   const ctx = '{ win: window, sleep: (ms) => new Promise((x) => setTimeout(x, ms)) }';
   const pick = (c, nm) => page.evaluate(([c0, n0, cx]) => window.CxSel.branchPick(document, c0, n0, eval('(' + cx + ')')), [c, nm, ctx]);
   // בלי confirm – לא נוגעים בחלון (התנהגות 0.1.22)
-  assert.deepEqual(await pick(BR, 'נחל לכיש'), { ok: true, ev: ['focus', 'click'] });
+  assert.deepEqual(await pick(BR, 'נחל לכיש'), { ok: true, ev: ['open', 'click'] });
   // דף בדיקה בלי localStorage (about:blank) – חלון מדומה עם שני מפתחות
   const dg = await page.evaluate((c) => { const K = ['storeId', 'owner_phone']; return window.CxSel.branchDiag(document, c, { localStorage: { length: 2, key: (i) => K[i] }, sessionStorage: { length: 0, key: () => null } }); }, BR);
   assert.deepEqual([dg.found, dg.ms, dg.sel, dg.cur, dg.nOpt], [true, true, false, 'יהודה הנשיא', 2]);
@@ -362,12 +419,12 @@ test('branchPick / branchDiag (0.1.23): חלון אישור של החלפת חנ
   assert.ok(!JSON.stringify(dg).includes('ישראל') && !JSON.stringify(dg).includes('050'), 'בלי טקסט חופשי מהחלון');
   await page.evaluate(() => document.getElementById('cdl').remove());
   // עם confirm – לוחצים "אישור" בחלון שמזכיר חנות
-  assert.deepEqual(await pick(Object.assign({ confirm: true }, BR), 'נחל לכיש'), { ok: true, ev: ['focus', 'click', 'confirm'] });
+  assert.deepEqual(await pick(Object.assign({ confirm: true }, BR), 'נחל לכיש'), { ok: true, ev: ['open', 'click', 'confirm'] });
   assert.deepEqual(await ev(), ['confirm:נחל לכיש']);
   assert.equal((await page.evaluate((c) => window.CxSel.branchCur(document, c), BR)).cur, 'נחל לכיש');
   // חלון שלא מזכיר סניף/חנות – לא לוחצים
   await page.evaluate(() => { window.ev = []; const d = document.getElementById('brx'); d.querySelectorAll('.multiselect__option').forEach((o) => { const c = o.cloneNode(true); o.replaceWith(c); c.addEventListener('click', () => { const dl = document.createElement('div'); dl.setAttribute('role', 'dialog'); dl.id = 'odl'; dl.innerHTML = '<p>למחוק את הקובץ?</p><button type="button" id="ook">אישור</button>'; document.body.appendChild(dl); dl.querySelector('#ook').onclick = () => window.ev.push('bad-confirm'); }); }); });
-  assert.deepEqual(await pick(Object.assign({ confirm: true }, BR), 'יהודה הנשיא'), { ok: true, ev: ['focus', 'click'] });
+  assert.deepEqual(await pick(Object.assign({ confirm: true }, BR), 'יהודה הנשיא'), { ok: true, ev: ['open', 'click'] });
   assert.deepEqual(await ev(), []);
   await page.evaluate(() => { document.getElementById('odl').remove(); document.getElementById('brx').remove(); });
   // select רגיל בתוך הפקד

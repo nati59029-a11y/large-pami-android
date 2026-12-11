@@ -588,7 +588,7 @@ function branchCur(doc, cfg) {
   const f = all(doc, cfg.field)[0];
   if (!f) return { found: false };
   const N = brNames(cfg), el = f.querySelector(cfg.cur);
-  return { found: true, cur: el ? brOf(el.textContent, N) : '', opts: all(f, cfg.opt).map((o) => brOf(o.textContent, N)).filter(Boolean) };
+  return { found: true, cur: el ? brOf(el.textContent, N) : '', open: msOpen(f), opts: all(f, cfg.opt).map((o) => brOf(o.textContent, N)).filter(Boolean) };
 }
 // פתיחת הרשימה (פוקוס על .multiselect, כמו vue-multiselect) ולחיצה על האפשרות של הסניף. לא מחכים כאן לתוצאה –
 // כספית עשויה לטעון את הדף מחדש; ה-service worker בודק אחר כך (branchCur) שהבחירה נקלטה
@@ -615,10 +615,55 @@ function branchDiag(doc, cfg, win) {
   return { found: true, tag: String(box.tagName).toLowerCase(), sel: !!f.querySelector('select'), ms: /multiselect/.test(String(box.className)), act: /is-active|is-open/.test(String(box.className)), open: !!(wr && visible(wr)),
     cur: el ? brOf(el.textContent, N) : '', nOpt: all(f, cfg.opt).length, dlg: brDlgs(doc).map((d) => ({ kw: d.kw, btns: d.btns })), keys };
 }
+// 0.1.35 (תקלה 26.11–10.12, brd: אחרי focus+click השם הוצג אבל הרשימה נשארה פתוחה, כספית לא טענה מחדש, ואחרי הטעינה שלנו – חזר):
+// בעל העסק (בדיקה ידנית): לוחצים על הפקד, הרשימה נפתחת, לוחצים על הסניף – ובערך 5 שניות אחר כך הוא באמת מתחלף; F5 לפני כן מחזיר.
+// לכן הבחירה "נגמרת" כמו אצל משתמש: פתיחת הפקד, לחיצה מלאה על האפשרות (mouseover/mousedown/mouseup/click), ואם הרשימה עדיין פתוחה –
+// יציאה מהפקד (blur, branchClose – מ-brSet אחרי 1.5 שניות), כמו vue-multiselect deactivate. method (ctx.m / ברירת מחדל click):
+//   click – כמו למעלה; key – פוקוס, חיצים עד שהאפשרות המסומנת (multiselect__option--highlight) היא הסניף המבוקש, ורק אז Enter, ואז יציאה;
+//   focus – הדרך הישנה (עד 0.1.34), רק לבדיקות / השוואה.
+// אף פעם לא כותבים ל-localStorage – רק אירועים על הפקד עצמו. ev = מה שנשלח (לאבחון)
+const msOpen = (f) => { const wr = f.querySelector('.multiselect__content-wrapper'); return !!(wr && visible(wr)); };
+function keyEv(el, type, key, code, win) {
+  const W = win || (el.ownerDocument && el.ownerDocument.defaultView) || root;
+  const e = new (W.KeyboardEvent || W.Event)(type, { bubbles: true, cancelable: true, key, code: key });
+  try { Object.defineProperty(e, 'keyCode', { get: () => code }); Object.defineProperty(e, 'which', { get: () => code }); } catch (x) { /* */ }
+  el.dispatchEvent(e);
+}
+function msBlur(f, box, win) {
+  const inp = f.querySelector('.multiselect__input,input');
+  for (const el of [inp, box]) {
+    if (!el) continue;
+    try { if (el.blur) el.blur(); } catch (e) { /* */ }
+    const W = win || root;
+    el.dispatchEvent(new (W.FocusEvent || W.Event)('blur', { bubbles: false }));
+    el.dispatchEvent(new (W.FocusEvent || W.Event)('focusout', { bubbles: true }));
+  }
+}
+// סגירת הרשימה אם נשארה פתוחה (יציאה מהפקד) → { ev, open }
+function branchClose(doc, cfg, win) {
+  const f = all(doc, cfg.field)[0];
+  if (!f) return { ev: [], open: null };
+  if (!msOpen(f)) return { ev: [], open: false };
+  msBlur(f, f.querySelector(cfg.box) || f, win);
+  return { ev: ['blur'], open: msOpen(f) };
+}
+// 0.1.35: חתימה (מספר, בלי הערכים) של ערכי האחסון שקשורים לחנות/סניף (למשל positive.bo.store_id) – קריאה בלבד, כדי לדעת שכספית
+// שמרה את הבחירה לפני שאנחנו טוענים מחדש. הערכים עצמם לא יוצאים מהדף. null = אין מפתח כזה / לא נקרא
+function brStoreSig(win) {
+  let h = 5381, n = 0;
+  for (const st of ['localStorage', 'sessionStorage']) {
+    try {
+      const S = win[st];
+      const K = []; for (let i = 0; i < S.length; i++) { const k = String(S.key(i)); if (/store|branch|shop/i.test(k)) K.push(k); }
+      for (const k of K.sort()) { const v = st + k + '=' + String(S.getItem(k)); n++; for (let i = 0; i < v.length; i++) h = ((h * 33) ^ v.charCodeAt(i)) >>> 0; }
+    } catch (e) { /* */ }
+  }
+  return n ? h : null;
+}
 async function branchPick(doc, cfg, name, ctx) {
   const f = all(doc, cfg.field)[0];
   if (!f) return { ok: false, why: 'no-field' };
-  const N = brNames(cfg), want = norm(name), ev = [];
+  const N = brNames(cfg), want = norm(name), ev = [], m = (ctx && ctx.m) || 'click';
   const sel = f.querySelector('select');
   if (sel) {
     const so = Array.from(sel.options || []).find((x) => brOf(x.textContent, N) === want);
@@ -628,14 +673,47 @@ async function branchPick(doc, cfg, name, ctx) {
   } else {
     const opt = () => all(f, cfg.opt).find((o) => brOf(o.textContent, N) === want);
     if (!opt()) return { ok: false, why: 'no-opt' };
-    const box = f.querySelector(cfg.box) || f;
-    try { box.focus(); } catch (e) { /* */ }
-    fire(box, 'focus', ctx.win); ev.push('focus');
-    for (let k = 0; k < 10 && !visible(opt()); k++) await ctx.sleep(200);
-    const o = opt();
-    if (!o) return { ok: false, why: 'no-opt' };
-    fire(o, 'mousedown', ctx.win);
-    o.click(); ev.push('click');
+    const box = f.querySelector(cfg.box) || f, inp = f.querySelector('.multiselect__input');
+    const waitOpen = async () => { for (let k = 0; k < 10 && !visible(opt()); k++) await ctx.sleep(200); return visible(opt()); };
+    if (m === 'focus') {
+      try { box.focus(); } catch (e) { /* */ }
+      fire(box, 'focus', ctx.win); ev.push('focus');
+      await waitOpen();
+      const o = opt();
+      if (!o) return { ok: false, why: 'no-opt' };
+      fire(o, 'mousedown', ctx.win);
+      o.click(); ev.push('click');
+    } else {
+      // פתיחה כמו משתמש: לחיצה על אזור הפקד (הדפדפן נותן לו פוקוס → vue-multiselect activate)
+      const tags = f.querySelector('.multiselect__tags') || box;
+      if (!msOpen(f)) {
+        fire(tags, 'mousedown', ctx.win);
+        try { box.focus(); } catch (e) { /* */ }
+        fire(box, 'focus', ctx.win);
+        fire(tags, 'mouseup', ctx.win); fire(tags, 'click', ctx.win); ev.push('open');
+        if (!(await waitOpen())) { const ar = f.querySelector('.multiselect__select'); if (ar) { fire(ar, 'mousedown', ctx.win); ev.push('arrow'); await waitOpen(); } }
+      }
+      const o = opt();
+      if (!o || !visible(o)) return { ok: false, why: 'closed', ev };
+      if (m === 'key') {
+        const tgt = inp || box, hl = () => f.querySelector('.multiselect__option--highlight');
+        try { tgt.focus(); } catch (e) { /* */ }
+        let hit = false;
+        for (let k = 0; k <= Math.min(12, all(f, cfg.opt).length + 1); k++) {
+          const h = hl();
+          if (h && brOf(h.textContent, N) === want) { hit = true; break; }
+          keyEv(tgt, 'keydown', 'ArrowDown', 40, ctx.win); keyEv(tgt, 'keyup', 'ArrowDown', 40, ctx.win); ev.push('down');
+          await ctx.sleep(120);
+        }
+        if (!hit) return { ok: false, why: 'no-hl', ev }; // לא בטוח איזו אפשרות מסומנת – לא לוחצים Enter
+        keyEv(tgt, 'keydown', 'Enter', 13, ctx.win); keyEv(tgt, 'keypress', 'Enter', 13, ctx.win); keyEv(tgt, 'keyup', 'Enter', 13, ctx.win); ev.push('enter');
+      } else {
+        fire(o, 'mouseover', ctx.win); fire(o, 'mouseenter', ctx.win);
+        fire(o, 'mousedown', ctx.win); fire(o, 'mouseup', ctx.win);
+        o.click(); ev.push('click');
+      }
+      // הרשימה שנשארה פתוחה נסגרת ב-brSet (branchClose) – לא כאן, כי כספית עשויה לטעון את הדף מחדש מיד אחרי הלחיצה
+    }
   }
   if (cfg.confirm) {
     for (let k = 0; k < 8; k++) {
@@ -878,16 +956,39 @@ function pvRows(doc) {
   }
   return out;
 }
-// כפתור "הבא" של מחלק העמודים של ag-grid – רק בתוך .ag-paging-panel יחיד מחוץ לחלון: ref / data-ref="btNext", או סמל ag-icon-next, או aria-label / טקסט "הבא" / Next.
-// מושבת (ag-disabled / aria-disabled) → לא לוחצים. זו הלחיצה היחידה בסבב (מעבר עמוד ברשימה – לא נוגע במבצע)
+// כפתור "הבא" של מחלק העמודים של ag-grid – רק בתוך .ag-paging-panel מחוץ לחלון: ref / data-ref="btNext", או סמל ag-icon-next, או aria-label / טקסט "הבא" / Next.
+// מושבת (ag-disabled / aria-disabled / disabled – גם על הרכיב הפנימי) → לא לוחצים. זו הלחיצה היחידה בסבב (מעבר עמוד ברשימה – לא נוגע במבצע)
+// 0.1.35 (כספית האמיתית: pageErr 'not-found', נקראו 19 מתוך 81): בגרסאות ag-grid שבהן "הבא" הוא div[ref=btNext] ובתוכו <button class="ag-paging-button">
+// (או סמל + כפתור) נמצאו שני מועמדים מקוננים – וזה נחשב "לא נמצא". עכשיו מועמדים מקוננים זה בזה הם כפתור אחד (לוחצים על החיצוני – ה-ref,
+// שאליו ag-grid מאזין; הלחיצה על הפנימי הייתה עולה אליו ממילא). כמה מחלקי עמודים גלויים – רק זה שבאותה טבלה כמו העמודה "מזהה".
+// בכישלון: pd – תיאור מסונן של המחלק (מספר מחלקים / כפתורים, ולכל כפתור: תגית, ref מרשימה סגורה, aria-label מרשימה סגורה, סמל ag-icon-*, מושבת) לאבחון
+const PV_REF = ['btFirst', 'btPrevious', 'btNext', 'btLast'];
+const PV_NEXT_T = /^(הבא|הדף הבא|עמוד הבא|לעמוד הבא|next|next page|>|›|»)$/i;
 function pvNext(doc) {
-  const P = all(doc, '.ag-paging-panel').filter((p) => visible(p) && !p.closest(DLG));
-  if (P.length !== 1) return { found: false, n: P.length };
-  const B = all(P[0], '.ag-paging-button,[ref=btNext],[data-ref=btNext]').filter((b, i, A) => A.indexOf(b) === i && (b.matches('[ref=btNext],[data-ref=btNext]') || !!b.querySelector('.ag-icon-next') || /^(הבא|הדף הבא|עמוד הבא|next|next page)$/i.test(norm(b.getAttribute('aria-label') || own(b)))));
-  if (B.length !== 1) return { found: false, n: B.length };
+  let P = all(doc, '.ag-paging-panel').filter((p) => visible(p) && !p.closest(DLG));
+  if (P.length > 1) {
+    const H = all(doc, '.ag-header-cell[col-id]').filter((h) => !h.closest(DLG) && norm(own(h.querySelector('.ag-header-cell-text') || h)) === 'מזהה');
+    const roots = H.map((h) => h.closest('.ag-root-wrapper')).filter(Boolean);
+    const Q = P.filter((p) => roots.some((r) => r.contains(p)));
+    if (Q.length === 1) P = Q;
+  }
+  const refOf = (b) => b.getAttribute('ref') || b.getAttribute('data-ref') || '';
+  const pd = (B) => ({ n: P.length, btn: B.slice(0, 8).map((b) => Object.assign({ tag: String(b.tagName).toLowerCase() }, PV_REF.includes(refOf(b)) ? { ref: refOf(b) } : {},
+    /^(first page|previous page|next page|last page|הבא|הקודם|ראשון|אחרון|הדף הבא|הדף הקודם)$/i.test(norm(b.getAttribute('aria-label') || '')) ? { al: norm(b.getAttribute('aria-label')) } : {},
+    (() => { const ic = b.querySelector('[class*=ag-icon-]') || (/ag-icon-/.test(String(b.className)) ? b : null); const m = ic && /ag-icon-(first|previous|next|last)/.exec(String(ic.className)); return m ? { ic: m[1] } : {}; })(),
+    /ag-disabled/.test(String(b.className)) || b.getAttribute('aria-disabled') === 'true' || b.hasAttribute('disabled') ? { dis: true } : {})) });
+  if (P.length !== 1) return { found: false, n: P.length, pd: pd([]) };
+  const all0 = all(P[0], '.ag-paging-button,.ag-paging-button-wrapper,[ref],[data-ref],button,[role=button]').filter((b, i, A) => A.indexOf(b) === i);
+  const isNext = (b) => refOf(b) === 'btNext' || !!b.querySelector('.ag-icon-next') || /ag-icon-next/.test(String(b.className)) || PV_NEXT_T.test(norm(b.getAttribute('aria-label') || '')) || PV_NEXT_T.test(own(b));
+  let B = all0.filter(isNext);
+  // מקוננים → אחד: החיצוני ביותר
+  B = B.filter((b) => !B.some((o) => o !== b && o.contains(b)));
+  const btns = all0.filter((b) => b.matches('.ag-paging-button,.ag-paging-button-wrapper,[ref^=bt],[data-ref^=bt]'));
+  if (B.length !== 1) return { found: false, n: B.length, pd: pd(btns) };
   const b = B[0];
-  if (b.classList.contains('ag-disabled') || b.getAttribute('aria-disabled') === 'true' || b.hasAttribute('disabled')) return { found: true, done: false, err: 'disabled' };
-  if (b.closest('form') || String(b.tagName).toLowerCase() === 'a' || b.querySelector('a,input')) return { found: true, done: false, err: 'bad' };
+  const dis = [b].concat(all(b, '*')).some((x) => x.classList.contains('ag-disabled') || x.getAttribute('aria-disabled') === 'true' || (String(x.tagName).toLowerCase() === 'button' && x.hasAttribute('disabled'))) || b.hasAttribute('disabled');
+  if (dis) return { found: true, done: false, err: 'disabled' };
+  if (b.closest('form') || String(b.tagName).toLowerCase() === 'a' || b.querySelector('a,input') || (String(b.tagName).toLowerCase() === 'button' && String(b.getAttribute('type') || '').toLowerCase() === 'submit')) return { found: true, done: false, err: 'bad' };
   b.click();
   return { found: true, done: true };
 }
@@ -1452,6 +1553,6 @@ function pwSave(doc) {
   if (B.length !== 1) return { ok: false, n: B.length };
   return { ok: pwClick(B[0]) };
 }
-const api = { pvRows, pvNext, pvScroll, PW, pwList, pwListSearch, pwForm, pwSetName, pwType, pwSetNum, pwDisc, pwDate, pwAddOpen, pwPick, pwPickSearch, pwPickSel, pwPickSave, pwSave, pwItems, OPS, PROMO_TYPE, promoTypeList, promoTypePick, promoPickers, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
+const api = { pvRows, pvNext, pvScroll, PW, pwList, pwListSearch, pwForm, pwSetName, pwType, pwSetNum, pwDisc, pwDate, pwAddOpen, pwPick, pwPickSearch, pwPickSel, pwPickSave, pwSave, pwItems, OPS, PROMO_TYPE, promoTypeList, promoTypePick, promoPickers, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, branchClose, brStoreSig, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSel = api;
 })(typeof self !== 'undefined' ? self : this);
