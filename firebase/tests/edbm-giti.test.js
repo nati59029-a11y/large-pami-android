@@ -641,6 +641,12 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal(r.r, 'hum', JSON.stringify(r)); assert.equal(IMQ.length, 2);
     [m] = await edbmA(); assert.equal(m.td.why, 'aiimg'); assert.match(m.td.txt, /לא נשאר זמן/);
   });
+  it('AI 9 (בודק איחוד): עריכת AI על עיצוב קולאז\' → "לא בוצע" עם סיבה, בלי מודל ובלי מכסה', async () => {
+    IMQ = [];
+    const spec = { k: 'full', gi: 0, imgs: [{ p: 'f0', w: 2000, h: 2000 }, { p: 'f1', w: 2000, h: 2000 }], ds: [{ im: 0, cg: [0, 1] }] };
+    const r = await inBiz(A, (db) => EMC.aiRun(db, db.doc('edbm/ai9'), spec, [{ op: 'img.ai', d: 0, k: 'clean' }], { now: Date.now(), cfg: { on: true, aiDay: 30 }, bud: { n: 0, t0: Date.now() } }));
+    assert.equal(r.ok.length, 0); assert.deepEqual(r.no, [AIM.NODO.clean]); assert.match(r.why[0], /קולאז/); assert.equal(IMQ.length, 0); assert.equal(r.xn, 0);
+  });
   it('AI 7 (תיקון בודק): שמירת ההגדרות בלי השדה aiDay (גרסת אפליקציה קודמת) לא מוחקת את התקרה השמורה', async () => {
     await cfg({ aiDay: 0 });
     const base = { on: true, sig: '', pick: '', hrs: {}, pq: false, price: null };

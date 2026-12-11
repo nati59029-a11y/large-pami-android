@@ -1504,6 +1504,7 @@ async function aiRun(db, mref, spec0, ops, ctx) {
     const ps = [...new Set(tg.map((i) => (J.imgOfD(s, s.ds[i]) || {}).p).filter(Boolean))];
     if (!ctx.cfg.on) w = 'off';
     else if (!ps.length) w = 'img';
+    else if (tg.some((i) => EC.cgOn(s.k, s.ds[i]))) w = 'cg'; // 11.12.2026: קולאז' – הציור לפי d.cg, לא d.im → לא לבצע ולא לצרוך מכסה
     else if (bud.n + ps.length > AIM.AI_OPS_MAX) w = 'many';
     else w = AIM.budWhy(bud, Date.now());
     let okOne = false;
