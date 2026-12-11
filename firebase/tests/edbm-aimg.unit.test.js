@@ -84,11 +84,14 @@ describe('שלב הסיווג (מסמכים רשמיים) והנחיית הער�
 });
 
 describe('התמונה שחזרה, זיהוי אוטומטי, "מקורי"', () => {
-  it('fitOut: txt / erase – מידות המקור; clean / scan – עד CAP (מספיק להדפסה)', () => {
-    assert.deepEqual(AIM.fitOut('txt', 1200, 900, 1024, 768, 4000), { w: 1200, h: 900 });
-    assert.deepEqual(AIM.fitOut('erase', 1200, 900, 1024, 1024, 4000), { w: 1200, h: 1200 });
-    assert.deepEqual(AIM.fitOut('clean', 1200, 900, 1024, 768, 4000), { w: 4000, h: 3000 });
-    assert.deepEqual(AIM.fitOut('scan', 1200, 900, 768, 1024, 4000), { w: 3000, h: 4000 });
+  it('fitOut: אף פעם לא גדול מהפלט האמיתי של המודל (אזהרת האיכות לפי הגודל האמיתי); txt / erase – לא גדול מהמקור; עד CAP', () => {
+    assert.deepEqual(AIM.fitOut('txt', 1200, 900, 1024, 768, 4000), { w: 1024, h: 768 }, 'לא מגדילים לגודל המקור');
+    assert.deepEqual(AIM.fitOut('txt', 800, 600, 2048, 1536, 4000), { w: 800, h: 600 }, 'לא גדול מהמקור');
+    assert.deepEqual(AIM.fitOut('erase', 1200, 900, 1024, 1024, 4000), { w: 1024, h: 1024 });
+    assert.deepEqual(AIM.fitOut('clean', 800, 600, 1024, 768, 4000), { w: 1024, h: 768 }, 'בלי הגדלה מלאכותית ל-4000');
+    assert.deepEqual(AIM.fitOut('scan', 1200, 900, 768, 1024, 4000), { w: 768, h: 1024 });
+    assert.deepEqual(AIM.fitOut('clean', 1200, 900, 6000, 4500, 4000), { w: 4000, h: 3000 }, 'עד CAP');
+    for (const k of AIM.KINDS) for (const [aw, ah] of [[1024, 768], [768, 1024], [1500, 1500]]) { const F = AIM.fitOut(k, 1200, 900, aw, ah, 4000); assert.ok(Math.max(F.w, F.h) <= Math.max(aw, ah), k); }
     assert.equal(AIM.outOk({ format: 'png', width: 1024, height: 1024 }, 1000), true);
     for (const [m, b] of [[{ format: 'gif', width: 1024, height: 1024 }, 10], [{ format: 'png', width: 100, height: 1024 }, 10], [{ format: 'png', width: 9000, height: 1024 }, 10], [{ format: 'png', width: 1024, height: 1024 }, 0], [{ format: 'png', width: 1024, height: 1024 }, AIM.OUT_BYTES + 1], [null, 10]]) assert.equal(AIM.outOk(m, b), false, JSON.stringify(m));
   });
@@ -100,6 +103,20 @@ describe('התמונה שחזרה, זיהוי אוטומטי, "מקורי"', () 
   it('origOnly: "מקורי" ודומיו בלבד', () => {
     for (const t of ['מקורי', 'מקורי.', "'מקורי'", '"מקורי"', 'המקורית', 'את המקורית', 'התמונה המקורית', 'תחזירו את המקורית', 'מעדיפה את המקורית', 'אני מעדיפה את התמונה המקורית', 'מקורית בבקשה', 'original']) assert.equal(AIM.origOnly(t), true, t);
     for (const t of ['', 'מאשרת', 'מקורי אבל תגדילו את התמונה ותוסיפו לב', 'לא מקורי', 'זה לא נראה מקורי בכלל, תשפרו עוד']) assert.equal(AIM.origOnly(t), false, t);
+  });
+});
+
+describe('תיקוני בודק: תקרה לכל הריצה, תקציב זמן, מספור הקבצים', () => {
+  it('budWhy: עד AI_OPS_MAX עריכות לכל הריצה; עריכה מתחילה רק אם נשאר זמן לעריכה שלמה', () => {
+    const t0 = 1e9;
+    assert.equal(AIM.budWhy(null, t0), ''); assert.equal(AIM.budWhy({ n: 0, t0 }, t0), ''); assert.equal(AIM.budWhy({ n: 1, t0 }, t0 + 1000), '');
+    assert.equal(AIM.budWhy({ n: AIM.AI_OPS_MAX, t0 }, t0), 'many');
+    assert.equal(AIM.budWhy({ n: 0, t0 }, t0 + AIM.AI_RUN_MS - AIM.AI_STEP_MS), ''); assert.equal(AIM.budWhy({ n: 0, t0 }, t0 + AIM.AI_RUN_MS - AIM.AI_STEP_MS + 1), 'time');
+    assert.ok(AIM.AI_RUN_MS < 300000, 'פחות מזמן הריצה של הפונקציה'); assert.ok(AIM.WHY.time && AIM.WHY.many);
+  });
+  it('xBase: אחרי pv.xn ואחרי כל קובץ AI שרשום ב-aim (גם כש-pv.xn לא נשמר)', () => {
+    assert.equal(AIM.xBase(null, null), 0); assert.equal(AIM.xBase({ xn: 3 }, {}), 3); assert.equal(AIM.xBase({}, { x0: 'f0' }), 1);
+    assert.equal(AIM.xBase({ xn: 1 }, { x0: 'f0', x4: 'f1' }), 5); assert.equal(AIM.xBase({ xn: 7 }, { x2: 'f0' }), 7); assert.equal(AIM.xBase({ xn: -1 }, { y9: 'f0', x: 'f0' }), 0);
   });
 });
 

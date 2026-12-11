@@ -503,7 +503,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     const rv = await get(`b/${A}/edbm/${m.id}/rev/${m.pv.rv}`);
     assert.equal(imOf(rv.spec).p, 'x0'); assert.ok(rv.spec.imgs.some((x) => x && x.p === 'f0'), 'המקור נשאר במפרט');
     const meta = await sharp()(await fileOf(`b/${A}/edb_mail/${m.id}/x0`)).metadata();
-    assert.equal(meta.width, 1200); assert.equal(meta.height, 900, 'txt – במידות המקור');
+    assert.equal(meta.width, 1024); assert.equal(meta.height, 768, 'txt – לא גדול מהפלט האמיתי של המודל'); assert.equal(imOf(rv.spec).w, 1024);
     const c = await midRgb(m.pv.alb[0]); assert.ok(c[0] > 200 && c[1] < 60 && c[2] < 60, 'התצוגה – עם התמונה החדשה: ' + c);
     const b = sent()[0].body;
     assert.ok(b.includes('• ' + AIM.DONE.txt), b); assert.doesNotMatch(b, /מוישי|לבני/, 'בלי המילים במייל'); assert.ok(!b.includes(EM.TPL.aiAuto.d), 'לא שיפור אוטומטי – התמונה כבר נערכה');
@@ -512,7 +512,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
   });
   it('AI 2: תמונה באיכות נמוכה → שיפור אוטומטי + שורת aiAuto (בלי אזהרת האיכות); "מקורי" → התמונה המקורית, בלי מודל, ואזהרת האיכות חוזרת', async () => {
     await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
-    const aiF = aiR(PLAN1, [FIXOK]), aimg = imgOk(await solid(1024, 768, { r: 0, g: 0, b: 255 }));
+    const aiF = aiR(PLAN1, [FIXOK]), aimg = imgOk(await solid(4000, 3000, { r: 0, g: 0, b: 255 })); // פלט גדול מספיק להדפסה – בלי אזהרת איכות (פלט קטן – AI 6)
     const o = await mailF('להוריד את השורה למטה', await realJpg(1200, 900), { ai: aiF, aimg });
     assert.equal(o.r.auto, 'pv', JSON.stringify(o.r));
     assert.equal(IMQ.length, 1); assert.match(IMQ[0].text, /^Restore this image/); assert.equal(IMQ[0].model, AIM.MODEL); assert.equal(guards().length, 1);
@@ -560,6 +560,52 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     const rv = await get(`b/${A}/edbm/${m.id}/rev/${m.pv.rv}`);
     assert.equal(rv.spec.ds[0].z, 1.3); assert.equal(imOf(rv.spec).p, 'f0');
     assert.equal((await get(`b/${A}/sec_cfg/edbai_day`)).n, 1);
+  });
+  it('AI 6 (תיקון בודק): עד 2 עריכות לכל הריצה (הבקשה + השיפור האוטומטי יחד) – השלישית ב"לא בוצע" + "לטיפול"; פלט קטן – אזהרת האיכות נשארת; בלי זמן – לא מתחילים עריכה', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
+    const ops = [{ op: 'img.ai', d: 0, k: 'txt', from: 'מוישי', to: 'לבני' }, { op: 'img.ai', d: 0, k: 'erase', what: 'הכתם' }, { op: 'img.ai', d: 0, k: 'clean' }];
+    const aiF = aiR(PLAN1, [{ intent: 'edit', ops }, { intent: 'edit', ops: [{ op: 'img.ai', d: 0, k: 'erase', what: 'האיש' }] }]), aimg = imgOk(await solid(1024, 768, { r: 0, g: 200, b: 0 }));
+    const o = await mailF('תשני מוישי ללבני, תמחקי את הכתם ותשפרי', await realJpg(1200, 900), { ai: aiF, aimg });
+    assert.equal(o.r.auto, 'pv', JSON.stringify(o.r));
+    assert.equal(IMQ.length, 2, 'שתי עריכות בלבד – גם בלי שיפור אוטומטי נוסף');
+    const b = sent()[sent().length - 1].body;
+    assert.ok(b.includes('• ' + AIM.DONE.txt) && b.includes('• ' + AIM.DONE.erase), b); assert.ok(b.includes('• ' + AIM.NODO.clean), b);
+    assert.ok(!b.includes(EM.TPL.aiAuto.d), 'בלי שיפור אוטומטי – התקרה של הריצה נוצלה'); assert.match(b, /באיכות נמוכה/, 'פלט קטן (1024×768) – אזהרת האיכות נשארת');
+    let [m] = await edbmA();
+    assert.equal(m.td.why, 'aiimg'); assert.match(m.td.txt, /יותר מ-2 עריכות/); assert.deepEqual(m.aim, { x0: 'f0', x1: 'f0' }); assert.equal(m.pv.xn, 2);
+    // תקציב זמן: הטיפול "התחיל" מזמן – לא מתחילים עריכה, לנציג עם הסיבה
+    const y = await reply(o.x, { text: 'תמחקי את האיש' });
+    const r = await rwork(y.id, { ai: aiF, aimg, aiT0: Date.now() - 10 * 60000 });
+    assert.equal(r.r, 'hum', JSON.stringify(r)); assert.equal(IMQ.length, 2);
+    [m] = await edbmA(); assert.equal(m.td.why, 'aiimg'); assert.match(m.td.txt, /לא נשאר זמן/);
+  });
+  it('AI 7 (תיקון בודק): שמירת ההגדרות בלי השדה aiDay (גרסת אפליקציה קודמת) לא מוחקת את התקרה השמורה', async () => {
+    await cfg({ aiDay: 0 });
+    const base = { on: true, sig: '', pick: '', hrs: {}, pq: false, price: null };
+    let s = await pv({ op: 'cfg', cfg: base }, M1);
+    assert.ok(s.ok, JSON.stringify(s)); assert.equal((await get(`b/${A}/edbc/_cfg`)).aiDay, 0, '0 (כבוי) נשאר כבוי'); assert.equal(s.r.cfg.aiDay, 0);
+    s = await pv({ op: 'cfg', cfg: Object.assign({}, base, { aiDay: 12 }) }, M1);
+    assert.equal((await get(`b/${A}/edbc/_cfg`)).aiDay, 12);
+    await pv({ op: 'cfg', cfg: base }, M1);
+    assert.equal((await get(`b/${A}/edbc/_cfg`)).aiDay, 12);
+    assert.equal((await pv({ op: 'cfg', cfg: Object.assign({}, base, { aiDay: 501 }) }, M1)).reason, 'bad-input');
+  });
+  it('AI 8 (תיקון בודק): השליחה נכשלה אחרי עריכת AI – הקובץ הבא לא דורס את x0 (גם כש-pv.xn לא נשמר)', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
+    await inBiz(A, (db) => db.doc('sec_cfg/wa').set({ stop: { on: true, at: Date.now(), by: M1 } }, { merge: true }));
+    const aiF = aiR(PLAN1, [{ intent: 'edit', ops: [{ op: 'img.ai', d: 0, k: 'txt', from: 'מוישי', to: 'לבני' }] }]);
+    const src = await bigJpg();
+    await mailF('תשני מוישי ללבני', src, { ai: aiF, aimg: imgOk(await solid(1024, 768, { r: 255, g: 0, b: 0 })) });
+    let [m] = await edbmA();
+    assert.equal(m.pv.st, 'err'); assert.deepEqual(m.aim, { x0: 'f0' }); assert.equal(m.pv.xn, 1, 'xn נשמר גם בכישלון');
+    const x0 = await fileOf(`b/${A}/edb_mail/${m.id}/x0`); assert.ok(x0);
+    await put(`b/${A}/edbm/${m.id}`, Object.assign({}, m, { pv: Object.assign({}, m.pv, { xn: null }) })); // כמו פריט שבו pv.xn לא נשמר
+    await inBiz(A, (db) => db.doc('sec_cfg/wa').set({ stop: { on: false } }, { merge: true }));
+    const blue = imgOk(await solid(1024, 768, { r: 0, g: 0, b: 255 }));
+    await inBiz(A, (db) => EMC.autoPv(db, db.doc('edbm/' + m.id), [src], { bucket: BUCKET, fix: 'תשני מוישי ללבני', ai: aiF, aimg: blue }));
+    [m] = await edbmA();
+    assert.deepEqual(m.aim, { x0: 'f0', x1: 'f0' }, 'הקובץ החדש – x1');
+    assert.ok((await fileOf(`b/${A}/edb_mail/${m.id}/x0`)).equals(x0), 'x0 לא נדרס'); assert.ok(await fileOf(`b/${A}/edb_mail/${m.id}/x1`));
   });
   it('AI 5: מודל התמונות נכשל → שאר הבקשות בוצעו, התצוגה עם רשימת "לא בוצע", "לטיפול" aiimg עם הסיבה', async () => {
     await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];

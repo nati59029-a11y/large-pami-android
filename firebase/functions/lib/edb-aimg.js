@@ -17,7 +17,17 @@ function readJ(text) {
 const MODEL = 'gemini-2.5-flash-image';
 const KINDS = ['txt', 'clean', 'scan', 'erase'];
 const AI_TXT = 300;          // אורך מקסימלי ל-from / to / what
-const AI_OPS_MAX = 2;        // עריכות תמונה בסבב אחד (זמן הריצה של הפונקציה – 300 שניות)
+const AI_OPS_MAX = 2;        // עריכות תמונה בריצה אחת – כולל הבקשה של הלקוח והשיפור האוטומטי יחד (זמן הריצה של הפונקציה – 300 שניות)
+// תקציב זמן (תיקון בודק): עריכה מתחילה רק אם מתחילת הטיפול (autoPv / fixGo) + זמן עריכה במקרה הגרוע (סיווג 25 + עריכה 70 + ציור ושליחה ~40 שניות) ≤ AI_RUN_MS
+const AI_RUN_MS = 200000, AI_STEP_MS = 135000;
+// bud = { n (עריכות שכבר התחילו בריצה), t0 (תחילת הטיפול) } – משותף ל-firstFix / aiAuto / fixGo. why: '' – מותר; 'many' / 'time'
+const budWhy = (bud, now) => (!bud ? '' : bud.n >= AI_OPS_MAX ? 'many' : now - bud.t0 + AI_STEP_MS > AI_RUN_MS ? 'time' : '');
+// הקובץ הבא בתיקיית הפריט (x{n}): אחרי pv.xn וגם אחרי כל קובץ AI שרשום ב-aim (גם אם pv.xn לא נשמר – למשל שליחה שנכשלה)
+function xBase(pv, aim) {
+  let n = pv && Number.isInteger(pv.xn) && pv.xn > 0 ? pv.xn : 0;
+  for (const k of Object.keys(aim && typeof aim === 'object' ? aim : {})) { const m = /^x([0-9]{1,2})$/.exec(k); if (m) n = Math.max(n, +m[1] + 1); }
+  return n;
+}
 const AI_DAY0 = 30, AI_DAY_MAX = 500; // תקרה יומית לעסק (cfg.aiDay): ברירת מחדל 30, 0 = כבוי
 const IN_PX = 2048;          // הצד הארוך של התמונה שנשלחת למודל
 const OUT_MIN = 256, OUT_MAX = 8192, OUT_BYTES = 20 * 1024 * 1024; // בדיקת התמונה שחזרה
@@ -73,22 +83,18 @@ const NODO = { txt: 'שינוי הכיתוב בתוך התמונה', clean: 'ש�
 const WHY = {
   official: 'התמונה נראית כמו מסמך רשמי (תעודה / דרכון / צ\'ק / חתימה או חותמת) – לא עורכים אוטומטית', unsure: 'לא ברור אם התמונה היא מסמך רשמי – לבדוק ידנית',
   guard: 'בדיקת סוג התמונה נכשלה', cap: 'הגענו לתקרה היומית של עריכות תמונה ב-AI (אפשר לשנות בהגדרות גיטי)', cost: 'הגענו לתקרת העלות החודשית של גיטי',
-  off: 'עריכת תמונה ב-AI פעילה רק כשגיטי דלוקה', fail: 'מודל התמונות נכשל או לא החזיר תמונה תקינה', many: 'יותר מ-' + AI_OPS_MAX + ' עריכות תמונה בבקשה אחת', max: 'יותר מדי תמונות בפריט', img: 'התמונה המקורית לא נמצאה',
+  off: 'עריכת תמונה ב-AI פעילה רק כשגיטי דלוקה', fail: 'מודל התמונות נכשל או לא החזיר תמונה תקינה', many: 'יותר מ-' + AI_OPS_MAX + ' עריכות תמונה בבקשה אחת', time: 'לא נשאר זמן לעריכה נוספת בריצה הזו', max: 'יותר מדי תמונות בפריט', img: 'התמונה המקורית לא נמצאה',
 };
 const cut = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 const staffLine = (o, w) => NODO[o.k] + (o.k === 'txt' ? ' ("' + cut(o.from) + '" ← "' + cut(o.to) + '")' : o.k === 'erase' ? ' ("' + cut(o.what) + '")' : '') + ' – ' + (WHY[w] || WHY.fail);
 
 // ---------- התמונה שחזרה ----------
-// מידות היעד: txt / erase – המידות של המקור (אם יחס הצדדים כמעט זהה; אחרת הצד הארוך של המקור); clean / scan – הצד הארוך עד cap (שיפור – כדי שהתמונה תספיק להדפסה)
+// מידות היעד – אף פעם לא גדול מהפלט האמיתי של המודל (תיקון בודק: הגדלה מלאכותית הסתירה את אזהרת האיכות) ולא מעל cap.
+//   txt / erase – יחס הצדדים של המקור (אם כמעט זהה) ולא גדול מהמקור; clean / scan – יחס הצדדים של הפלט
 function fitOut(k, sw, sh, aw, ah, cap) {
-  const ar = aw / ah, sr = sw / sh;
-  if (k === 'txt' || k === 'erase') {
-    if (Math.abs(ar - sr) / sr <= 0.06) return { w: sw, h: sh };
-    const L = Math.max(sw, sh);
-    return ar >= 1 ? { w: L, h: Math.max(1, Math.round(L / ar)) } : { w: Math.max(1, Math.round(L * ar)), h: L };
-  }
-  const L = cap;
-  return ar >= 1 ? { w: L, h: Math.max(1, Math.round(L / ar)) } : { w: Math.max(1, Math.round(L * ar)), h: L };
+  const ar = aw / ah, sr = sw / sh, ed = k === 'txt' || k === 'erase', same = ed && Math.abs(ar - sr) / sr <= 0.06, r = same ? sr : ar;
+  const L = Math.min(Math.max(aw, ah), cap, ed ? Math.max(sw, sh) : Infinity);
+  return r >= 1 ? { w: L, h: Math.max(1, Math.round(L / r)) } : { w: Math.max(1, Math.round(L * r)), h: L };
 }
 const outOk = (meta, bytes) => !!meta && ['jpeg', 'png', 'webp'].includes(meta.format) && meta.width >= OUT_MIN && meta.height >= OUT_MIN && meta.width <= OUT_MAX && meta.height <= OUT_MAX && bytes > 0 && bytes <= OUT_BYTES;
 
@@ -110,4 +116,4 @@ function darkBorder(px, w, h) {
 const ORIG_RE = /^(?:(?:אני\s+)?(?:מעדיפ(?:ה|ים)|רוצה|תחזיר(?:ו|י)?|להחזיר|בבקשה)?\s*(?:את\s+)?ה?(?:תמונה\s+)?ה?מקורי(?:ת)?(?:\s+בבקשה)?|original)$/i;
 const origOnly = (t) => { const s = String(t || '').replace(/["'״׳“”‘’.,!?:;()\-–]/g, ' ').replace(/\s+/g, ' ').trim(); return s.length > 0 && s.length <= 40 && ORIG_RE.test(s); };
 
-module.exports = { MODEL, KINDS, AI_TXT, AI_OPS_MAX, AI_DAY0, AI_DAY_MAX, IN_PX, OUT_MIN, OUT_MAX, OUT_BYTES, aiDayOk, txtOk, opOk, EDIT_SYS, editPrompt, GUARD_SYS, parseGuard, DONE, NODO, WHY, staffLine, fitOut, outOk, darkBorder, origOnly };
+module.exports = { AI_RUN_MS, AI_STEP_MS, budWhy, xBase, MODEL, KINDS, AI_TXT, AI_OPS_MAX, AI_DAY0, AI_DAY_MAX, IN_PX, OUT_MIN, OUT_MAX, OUT_BYTES, aiDayOk, txtOk, opOk, EDIT_SYS, editPrompt, GUARD_SYS, parseGuard, DONE, NODO, WHY, staffLine, fitOut, outOk, darkBorder, origOnly };
