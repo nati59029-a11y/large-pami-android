@@ -657,11 +657,11 @@ const QA_URL = /(?:https?:\/\/|www\.)\S+|\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A
 const QA_TEL = /\+?\d[\d\s().\-]{5,}\d/g;
 const urlKey = (u) => String(u).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[.,;:!?)\]'"]+$/, '').replace(/\/+$/, '');
 const telKey = (t) => String(t).replace(/\D/g, '').replace(/^972/, '0');
-const QA_WORD = /חינם|בחינם|ללא תשלום|בלי תשלום|מתנה|קופון|קוד הנחה|\bfree\b|(?:^|[^א-ת])(?:אחד|אחת|שתיים|שניים|שלוש|שלושה|ארבע|ארבעה|חמש|חמישה|שש|שישה|שבע|שבעה|שמונה|תשע|תשעה|עשר|עשרה|עשרים|שלושים|ארבעים|חמישים|שישים|שבעים|שמונים|תשעים|מאה|מאתיים|אלף)(?=$|[^א-ת])/gi;
+const QA_WORD = /חינם|בחינם|ללא תשלום|בלי תשלום|ללא עלות|בלי עלות|מתנה|קופון|קוד הנחה|החזר|זיכוי|מתחייב|התחייבות|ערבות|פיצוי|נחזיר|יחזיר|\bfree\b|(?:^|[^א-ת])(?:אחד|אחת|שתיים|שניים|שלוש|שלושה|ארבע|ארבעה|חמש|חמישה|שש|שישה|שבע|שבעה|שמונה|תשע|תשעה|עשר|עשרה|עשרים|שלושים|ארבעים|חמישים|שישים|שבעים|שמונים|תשעים|מאה|מאתיים|אלף)(?=$|[^א-ת])/gi;
 const numKey = (n) => String(Number(String(n).replace(',', '.')));
 function qaClean(a, info) {
   const I = norm(info), IL = I.toLowerCase();
-  let s = norm(a).replace(/<[^>]*>/g, ' ').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+  let s = aiNorm(norm(a)).replace(/<[^>]*>/g, ' ').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim(); // תיקון בודק סבב 2: אותה נרמול כמו aiItem (NFKC, בלי תווים נסתרים)
   if (!/[A-Za-zא-ת]/.test(s)) return '';
   // 11.12.2026: ספרות ערביות-הודיות / פרסיות → 0–9 (נבדקות כמו שאר המספרים); מילים של מחיר / מספר במילים שלא במידע – פוסלות
   s = s.replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x6F0));
@@ -672,10 +672,34 @@ function qaClean(a, info) {
   const nums = new Set((I.match(/\d+(?:[.,]\d+)?/g) || []).map(numKey));
   let rest = s;
   for (const m of s.match(QA_MAIL) || []) { if (!mails.has(m.toLowerCase().replace(/[.,;:!?)]+$/, ''))) return ''; rest = rest.replace(m, ' '); }
+  rest = aiSq(rest); // תיקון בודק סבב 2: "evil . com" / "evil。com" / "evil dot com" – כמו aiItem
   for (const m of rest.match(QA_URL) || []) { if (!urls.has(urlKey(m))) return ''; rest = rest.replace(m, ' '); }
+  if (AI_DOM.test(rest.replace(/[\d.,]+/g, ' '))) return ''; // דומיין שלא נתפס למעלה (סיומת לא לטינית וכד')
   for (const m of rest.match(QA_TEL) || []) { if (telKey(m).length >= 7 && !tels.has(telKey(m))) return ''; if (telKey(m).length >= 7) rest = rest.replace(m, ' '); }
   for (const n of rest.match(/\d+(?:[.,]\d+)?/g) || []) if (!nums.has(numKey(n))) return '';
   if (s.length > QA_A) { s = s.slice(0, QA_A); const k = s.lastIndexOf(' '); s = (k > QA_A / 2 ? s.slice(0, k) : s) + '…'; }
+  return s;
+}
+// 11.12.2026 (תיקון בודק): פריט טקסט של המודל שנשלח ללקוחה (שאלת הבהרה / בקשה שלא בוצעה) – '' = נפסל (הקורא משמיט אותו).
+//   NFKC, בלי תווים ברוחב אפס / כיוון / בקרה; נפסל תמיד: כל קישור / דומיין (כל סיומת, גם "evil . com", "evil。com", "dot"), כל מייל,
+//   רצף של 5 ספרות ומעלה (אחרי הסרת מפרידים) ומילים של כסף / התחייבות – בלי פטור לפי ההקשר (הלקוחה יכולה להזריק אותם להודעה)
+const AI_ZW = /[\u00ad\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g;
+const AI_CTRL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+const aiNorm = (s) => String(s == null ? '' : s).normalize('NFKC').replace(AI_ZW, '').replace(AI_CTRL, ' ')
+  .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x6F0));
+// כסף / התחייבות – נחסם תמיד (תיקון בודק סבב 2: גם כשהמילה כתובה בהודעה של הלקוחה – היא יכולה להזריק אותה). "להחזיר" (את הצבע / הרקע) – מותר
+const AI_MONEY = /₪|\$|€|ש"ח|ש״ח|ש''ח|\bשח\b|שקל|אגורות|החזר|זיכוי|הנחה|חינם|ללא תשלום|בלי תשלום|ללא עלות|בלי עלות|על חשבוננו|קופון|מתנה|מבטיח|מתחייב|התחייבות|ערבות|פיצוי|נפצה|נחזיר|יחזיר|יוחזר|תוחזר|\b(?:nis|ils|usd|refund|free|discount|coupon|guarantee)\b/i;
+// נקודות "מוסתרות" → '.', רווחים סביב נקודה (לפני אות לטינית / אחרי רווח) – מוסרים; כך "evil . com", "evil。com", "evil dot com" → "evil.com"
+const aiSq = (s) => String(s).replace(/[。｡︒․‧·܁܂]/g, '.').replace(/\s*[[(]\s*(?:dot|period)\s*[\])]\s*|\s+(?:dot|period)\s+/gi, '.')
+  .replace(/\s+\.\s*/g, '.').replace(/\.\s+(?=[A-Za-z])/g, '.');
+const AI_DOM = /https?|:\/\/|\bwww\b|[\p{L}\p{N}_-]\.[A-Za-z][A-Za-z0-9-]+|[A-Za-z0-9_-]\.[\p{L}]{2,}/u;
+// ctx – לא בשימוש לפטור (תיקון בודק סבב 2): כסף / התחייבות, טלפון ורצף של 5 ספרות ומעלה – נחסמים תמיד
+function aiItem(v, ctx) { // eslint-disable-line no-unused-vars
+  const s = aiNorm(v).replace(/\s+/g, ' ').trim();
+  if (!s || !/[A-Za-zא-ת]/.test(s) || /[<>{}@]/.test(s)) return ''; // תגית / סוגריים מסולסלים / מייל
+  if (AI_DOM.test(aiSq(s))) return '';
+  for (const m of s.match(/\d[\d\s().\-\/+_]*\d/g) || []) if (m.replace(/\D/g, '').length >= 5) return '';
+  if (AI_MONEY.test(s)) return '';
   return s;
 }
 // → { q, a, miss } או null (לא קריא – הקורא מתייחס לזה כשאלה בלי תשובה)
@@ -813,8 +837,9 @@ const TD_WHY = { human: 'הלקוחה ביקשה נציג אנושי', q: 'הל�
   many: 'במייל יותר מ-20 קבצים – נקלטו 20 הראשונים, את השאר לבדוק במייל', thrf: 'הגיעו קבצים בשרשור והמזכירה לא הצליחה לבדוק אותם', req: 'בקשה מיוחדת במייל שגיטי לא הצליחה לבצע לבד', // 9.12.2026
   tk: 'הבקשות לא התבררו עד הסוף (אחרי סבבי שאלות הבהרה)', part: 'חלק מהבקשות במייל גיטי לא יכלה לבצע – השאר בוצע (הפירוט למטה)', // 11.12.2026
   aiimg: 'עריכת התמונה ב-AI לא בוצעה (הסיבה בפירוט למטה)',
-  pickup: 'ההזמנה לא נאספה תוך 3 ימים' }; // 11.12.2026: "ממתין לאיסוף" שפג תוקפו (בלי מייל ללקוחה)
+  pickup: 'ההזמנה לא נאספה תוך 3 ימים',
+  go: 'נשלח ללקוחה "הבנתי, מבצעת" והתצוגה לא נשלחה – לבדוק ולשלוח', tkx: 'הלקוחה ענתה על שאלות ההבהרה וגיטי לא הצליחה להמשיך (הטיוטה נעולה / השתנתה / תקלה) – לבדוק' }; // 11.12.2026 (go / tkx – giti-multi); // pickup – 11.12.2026: "ממתין לאיסוף" שפג תוקפו (בלי מייל ללקוחה)
 
-module.exports = { waitText, tdText, HI0, hiText, mailText, fullPlan, HX_N, HX_LEN, HX_SYS, hxItem, hxOf, hxPush, hxFrom, hxText, RLM, mailHtml, TPL, TPL_EX, tplIn, tplOf, tplText, tplDef, aiLine, fill, pagesOf, pdfPages, priceLine, isFwd, pickAll, parsePay, slashF, yesMore, humAckText, PR_BIZ_DAY, PRINT_YES_STRICT, prKey, SIG0, CFG_LP, THR_MAX, ADDR_MSG_DAY, PR_IMG_MAX, PR_ADDR_DAY, ASK_ROUNDS, cfgOf, cfgIn, sigOf, priceQ, priceCan, priceText, ackText, pickLine, okText, delayText, wrapT, timeQ, priceBody, INFO_MAX, INFO0, infoNorm, hrsInfo, qaInfo, otherQ, QA_SYS, qaUser, qaClean, parseQa,
+module.exports = { waitText, tdText, HI0, hiText, mailText, fullPlan, HX_N, HX_LEN, HX_SYS, hxItem, hxOf, hxPush, hxFrom, hxText, RLM, mailHtml, TPL, TPL_EX, tplIn, tplOf, tplText, tplDef, aiLine, fill, pagesOf, pdfPages, priceLine, isFwd, pickAll, parsePay, slashF, yesMore, humAckText, PR_BIZ_DAY, PRINT_YES_STRICT, prKey, SIG0, CFG_LP, THR_MAX, ADDR_MSG_DAY, PR_IMG_MAX, PR_ADDR_DAY, ASK_ROUNDS, cfgOf, cfgIn, sigOf, priceQ, priceCan, priceText, ackText, pickLine, okText, delayText, wrapT, timeQ, priceBody, INFO_MAX, INFO0, infoNorm, hrsInfo, qaInfo, otherQ, QA_SYS, qaUser, qaClean, parseQa, aiItem, aiNorm,
   printAskText, askMissText, ASK2_SYS, yesPrint, plainOf, fullFit, TD_WHY, hrsOk,
   AI_LINE, TO_MAX, normTo, cliKey, botAddr, cov, REPLY_MAX, PG, pack, focus, srvDraft, shrinkTo, askText, pvText, okReply, ASK_SYS, askUser, parseAsk, PLAN_PAGES, PLAN_PCS, MANY, imgMagic, TXT_MAX, SUBJ_MAX, ATT_MAX, FILE_MAX, BIG_MAX, CAP_PX, AI_PX, AREA, AI_MAX, IMG_MIN, readJ, parseBoxes, fitsA4, parsePlan, NOTE, NOTE_AI, MIMES, hasEdb, cleanText, cleanSubj, noText, attMime, pickAtts, candidate, SYS, userText, parseAi, dims, fileName };

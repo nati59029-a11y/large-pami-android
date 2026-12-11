@@ -101,20 +101,21 @@ const fixUser = (spec, txt, atts, max) => 'מפרט הטיוטה שנשלחה: '
 // tk (בפריט): { st 'ask' | 'work' | 'done' | 'end' | 'err', r (כמה מיילים של שאלות נשלחו), src 'first' (לפני טיוטה) | 'fix' (תשובה לטיוטה), req (הבקשה המקורית), qa [{ q:[...], a }] }
 const TK_ROUNDS = 5, TK_LEN = 6000, LI_MAX = 20, LI_LEN = 200;
 const CTRL_G = new RegExp(CTRL.source, 'g');
-// טקסט של המודל שנשלח ללקוח (שאלות / בקשות שלא בוצעו): בלי קישורים, כתובות מייל, תגיות או תווי בקרה; עד 20 פריטים, עד 200 תווים לפריט
-const LINK = /https?:|www\.|[a-z0-9-]+\.(?:com|net|org|il|co|io|me|info|biz|app|ly|link|xyz|site|shop)\b|@|[<>{}]/i;
-function lst(v) {
-  if (v === undefined || v === null) return [];
+// טקסט של המודל שנשלח ללקוח (שאלות / בקשות שלא בוצעו): מבנה לא תקין (לא מערך, יותר מ-20, לא מחרוזת, ארוך מאוד) → null (לנציג);
+//   כל פריט עובר EM.aiItem (תיקון בודק: קישור / דומיין / מייל / טלפון / כסף והתחייבות שלא בהקשר – הפריט נפסל ויורד). raw – לצוות בלבד (בלי תווי בקרה)
+function lst(v, ctx) {
+  if (v === undefined || v === null) return { ok: [], raw: [] };
   if (!Array.isArray(v) || v.length > LI_MAX) return null;
-  const out = [];
+  const ok = [], raw = [];
   for (const x of v) {
     if (typeof x !== 'string' || x.length > LI_LEN * 2) return null;
-    const t = x.replace(CTRL_G, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:\d{1,2}[.)]|[-•*])\s*/, '');
-    if (!t) continue;
-    if (t.length > LI_LEN || LINK.test(t)) return null;
-    out.push(t);
+    const r = EM.aiNorm(x).replace(CTRL_G, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:\d{1,2}[.)]|[-•*])\s*/, '');
+    if (!r) continue;
+    raw.push(r.slice(0, LI_LEN));
+    const t = r.length <= LI_LEN ? EM.aiItem(r, ctx) : '';
+    if (t) ok.push(t);
   }
-  return [...new Set(out)];
+  return { ok: [...new Set(ok)], raw: [...new Set(raw)] };
 }
 // מה עושים עם תשובת המודל בסבב: 'ask' – שאלות (עוד לא הגענו לתקרה), 'hum' – יש עוד שאלות אחרי TK_ROUNDS סבבים, 'go' – לבצע,
 // 'none' – אין אף פעולה (רק בקשות שאין להן פעולה), אחרת – ה-intent (other / human / needImg / unclear). r – כמה מיילים של שאלות כבר נשלחו
@@ -124,7 +125,7 @@ function tkStep(P, r) {
   return (P && P.intent) || 'human';
 }
 // "הבנתי, מבצעת" – רק אחרי סבב שאלות, או כשיש 2 בקשות ומעלה (בקשה אחת ברורה – ישר התצוגה)
-const goNeed = (P, r) => (Number(r) || 0) > 0 || (P.ops.length + (P.no || []).length) >= 2;
+const goNeed = (P, r) => (Number(r) || 0) > 0 || (P.ops.length + (P.noRaw || P.no || []).length) >= 2;
 // הבקשה המקורית + כל סבבי השאלות והתשובות – למודל (מידע בלבד)
 function tkText(tk) {
   const k = tk && typeof tk === 'object' ? tk : {}, L = [];
@@ -137,6 +138,8 @@ function tkText(tk) {
 }
 const qsText = (qs, sig, cfg) => EM.wrapT(EM.tplText(cfg, 'qs', { list: qs.map((q, i) => (i + 1) + '. ' + q).join('\n') }), sig || EM.aiLine(cfg));
 const goText = (sig, cfg) => EM.wrapT(EM.tplText(cfg, 'go', {}), sig || EM.aiLine(cfg));
+// מה שלא בוצע – ללקוחה: הפריטים שעברו את הבדיקה; פריט שנפסל → שורה כללית אחת (הפירוט המלא – לצוות, noRaw)
+const noCust = (P) => { const a = (P && P.no) || [], r = (P && P.noRaw) || a; return a.length < r.length ? a.concat(['בקשה נוספת מההודעה שלכם']) : a; };
 const noLine = (no, cfg) => (Array.isArray(no) && no.length ? EM.tplText(cfg, 'nodo', { list: no.map((x) => '• ' + x).join('\n') }) : '');
 
 // ---------- פענוח ובדיקה ----------
@@ -164,7 +167,7 @@ function val(t, v, ctx) {
   if (k === 't') return AIM.txtOk(v); // מלל של הלקוח לעריכת ה-AI: עד 300 תווים, בלי קישורים / תגיות / תווי בקרה
   return false;
 }
-// תשובת המודל → { intent:'edit', ops } או { intent (לא edit), why }. ctx = { nd (עיצובים), natt (קבצים שצורפו) }
+// תשובת המודל → { intent:'edit', ops, q, no, noRaw } או { intent (לא edit), why }. ctx = { nd (עיצובים), natt (קבצים שצורפו), txt (ההקשר – מה שהלקוחה כתבה + המפרט, ל-EM.aiItem) }
 function parseOps(text, ctx) {
   const s = String(text == null ? '' : text);
   if (s.length > RAW_MAX) return { intent: 'human', why: 'big' };
@@ -173,10 +176,12 @@ function parseOps(text, ctx) {
   if (!Object.keys(j).every((k) => ['intent', 'ops', 'why', 'q', 'no'].includes(k))) return { intent: 'human', why: 'keys' };
   if (!INTENTS.includes(j.intent)) return { intent: 'human', why: 'intent' };
   // 11.12.2026: q – שאלות הבהרה, no – בקשות שאין להן פעולה (נשלחים ללקוח – בדיקה קפדנית ב-lst; פגום → לנציג)
-  const q = lst(own(j, 'q')), no = lst(own(j, 'no'));
-  if (!q || !no) return { intent: 'human', why: 'q' };
-  if (j.intent !== 'edit') return Object.assign({ intent: j.intent, why: j.intent }, q.length ? { q } : {}, no.length ? { no } : {});
-  if (!Array.isArray(j.ops) || j.ops.length > OPS_MAX || (!j.ops.length && !q.length && !no.length)) return { intent: 'human', why: 'ops' };
+  const Lq = lst(own(j, 'q'), ctx.txt), Ln = lst(own(j, 'no'), ctx.txt);
+  if (!Lq || !Ln) return { intent: 'human', why: 'q' };
+  if (Lq.raw.length && !Lq.ok.length) return { intent: 'human', why: 'qdrop' }; // כל השאלות נפסלו – לנציג
+  const q = Lq.ok, no = Ln.ok, noRaw = Ln.raw; // no – ללקוחה (רק מה שעבר); noRaw – לצוות ("לטיפול")
+  if (j.intent !== 'edit') return Object.assign({ intent: j.intent, why: j.intent }, q.length ? { q } : {}, no.length ? { no } : {}, noRaw.length ? { noRaw } : {});
+  if (!Array.isArray(j.ops) || j.ops.length > OPS_MAX || (!j.ops.length && !q.length && !noRaw.length)) return { intent: 'human', why: 'ops' };
   const ops = [];
   for (const o of j.ops) {
     if (!o || typeof o !== 'object' || Array.isArray(o) || typeof o.op !== 'string' || !Object.prototype.hasOwnProperty.call(SPEC, o.op)) return { intent: 'human', why: 'op' };
@@ -193,7 +198,7 @@ function parseOps(text, ctx) {
     if (o.op === 'img.ai' && !AIM.opOk(o)) return { intent: 'human', why: 'ai' };
     ops.push(JSON.parse(JSON.stringify(o)));
   }
-  return { intent: 'edit', ops, q, no };
+  return { intent: 'edit', ops, q, no, noRaw };
 }
 
 // ---------- החלה על המפרט ----------
@@ -371,4 +376,4 @@ function custText(t, cfg, subj) {
   }
   return out.join('\n').trim();
 }
-module.exports = { layDesc, TK_ROUNDS, tkStep, goNeed, tkText, qsText, goText, noLine, custText, OPS_MAX, RAW_MAX, FONTS, INTENTS, FIX_SYS, specBrief, fixUser, parseOps, applyOps, chgText, fixText, IMG_TEXT, HUM_TEXT, imgText, humText, wantsHuman };
+module.exports = { layDesc, noCust, TK_ROUNDS, tkStep, goNeed, tkText, qsText, goText, noLine, custText, OPS_MAX, RAW_MAX, FONTS, INTENTS, FIX_SYS, specBrief, fixUser, parseOps, applyOps, chgText, fixText, IMG_TEXT, HUM_TEXT, imgText, humText, wantsHuman };
