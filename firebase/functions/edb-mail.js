@@ -753,7 +753,13 @@ function lowImgs(spec) {
   try {
     const im = Array.isArray(spec && spec.imgs) ? spec.imgs : [];
     for (const p of J.pagesOf(spec)) for (const q of p.slots) {
-      const d = spec.ds[q.d], I = d && Number.isInteger(d.im) ? im[d.im] : null;
+      const d = spec.ds[q.d];
+      if (EC.cgOn(spec.k, d)) { // 11.12.2026: קולאז' – כל תמונה לפי גודל התא שלה
+        const G = EC.cgCells(d.cg.length, q.w, q.h, EC.CG_GAP);
+        d.cg.forEach((i, j) => { const M = im[i], v = M && M.w > 0 && M.h > 0 && G[j] ? EC.dpi(M.w, M.h, G[j].w, G[j].h, 1, 0) : 0; if (v > 0 && EC.grade(v).c === 'r') out.add(i); });
+        continue;
+      }
+      const I = d && Number.isInteger(d.im) ? im[d.im] : null;
       if (!I || !(I.w > 0 && I.h > 0)) continue;
       const v = EC.dpi(I.w, I.h, q.rt ? q.h : q.w, q.rt ? q.w : q.h, Math.max(1, +d.z || 1), d.rot);
       if (v > 0 && EC.grade(v).c === 'r') out.add(d.im);
@@ -1516,7 +1522,7 @@ async function aiAuto(db, mref, spec, ctx) {
   if (!ctx.cfg.on || !(ctx.cfg.aiDay > 0) || AIM.budWhy(ctx.bud, Date.now())) return null; // תיקון בודק: אחרי עריכות הבקשה – רק מה שנשאר מהתקרה והזמן של הריצה
   const left = AIM.AI_OPS_MAX - ((ctx.bud && ctx.bud.n) || 0);
   const low = lowImgs(spec), ops = [], by = {};
-  for (const p of J.pagesOf(spec)) for (const q of p.slots) { const d = spec.ds[q.d], k = d && Number.isInteger(d.im) ? d.im : spec.gi; (by[k] = by[k] || new Set()).add(q.d); }
+  for (const p of J.pagesOf(spec)) for (const q of p.slots) { const d = spec.ds[q.d], k = d && Number.isInteger(d.im) ? d.im : spec.gi; if (EC.cgOn(spec.k, d)) continue; (by[k] = by[k] || new Set()).add(q.d); } // 11.12.2026: קולאז' – בלי שיפור אוטומטי (רק אזהרת האיכות)
   for (const k of Object.keys(by).map(Number)) {
     const m = spec.imgs[k];
     if (!m || typeof ctx.aim[m.p] === 'string') continue; // כבר נערכה ב-AI

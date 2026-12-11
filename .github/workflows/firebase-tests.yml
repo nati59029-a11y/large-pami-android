@@ -101,6 +101,10 @@ jobs:
       - name: ui-edb-pickup (edible print – waiting for pickup, mocked network)
         if: always()
         run: node tests/app-multibiz/ui-edb-pickup.js ../app-source/www
+      # דף אכיל (11.12.2026): קולאז' – כמה תמונות על דף A4 מלא, ברשת שווה (d.cg); ביטול וחזרה
+      - name: ui-edb-collage (edible print – collage grid, mocked network)
+        if: always()
+        run: node tests/app-multibiz/ui-edb-collage.js ../app-source/www
       # דף אכיל מהמייל (28.11.2026): תיבת הקבצים מהמייל – חלון בתחנה, מונה, רשימה, פתיחה להדפסה, "טופל" ממכשיר אחר
       - name: ui-edbm-inbox (edible print from mail – inbox, open, print, done, mocked network)
         if: always()

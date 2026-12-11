@@ -588,7 +588,7 @@ const snap=()=>{lay();return JSON.stringify({k:S.k,cu:S.cu,ds:S.ds,slots:S.slots
 let MT=0,AT=0;
 function prune(){if(!S.slots.length||S.mx)return; // 30.11: יש טיוטה משולבת – העיצובים שלה נשמרים גם כשעוברים לפריסה אחרת (אפשר לחזור אליה)
 const used=new Set([0]);S.slots.forEach(s=>used.add(s.d));if(used.size===S.ds.length)return;const map={},nd=[];S.ds.forEach((d,i)=>{if(used.has(i)){map[i]=nd.length;nd.push(d)}});S.ds=nd;S.slots.forEach(s=>{s.d=map[s.d]})}
-function gc(){const ref=new Set(),add=o=>{ref.add(o.gi);(o.ds||[]).forEach(d=>{if(d&&d.im!=null)ref.add(d.im)})};add({ds:S.ds,gi:S.gi});H.all().forEach(x=>{try{add(JSON.parse(x))}catch(e){}});S.imgs.forEach((m,i)=>{if(m&&!ref.has(i)){freeImg(m);S.imgs[i]=null}})}
+function gc(){const ref=new Set(),add=o=>{ref.add(o.gi);(o.ds||[]).forEach(d=>{if(d&&d.im!=null)ref.add(d.im);if(d&&Array.isArray(d.cg))d.cg.forEach(i=>ref.add(i))})};/* 11.12.2026: גם התמונות של הקולאז' (d.cg) */add({ds:S.ds,gi:S.gi});H.all().forEach(x=>{try{add(JSON.parse(x))}catch(e){}});S.imgs.forEach((m,i)=>{if(m&&!ref.has(i)){freeImg(m);S.imgs[i]=null}})}
 const updUR=()=>{const a=document.getElementById('edbUn'),b=document.getElementById('edbRe');if(a)a.disabled=!H.canUndo();if(b)b.disabled=!H.canRedo()};
 function commit(){if(MT){clearTimeout(MT);MT=0}if(!S.pid||!S.img)return;prune();if(H.commit(snap())){S.pr=0;gc();updUR();asv();pvChk()}} // סבב 5: שינוי אחרי הדפסה – שוב "לא הודפס"
 function mark(){if(!S.pid)return;clearTimeout(MT);MT=setTimeout(()=>{MT=0;commit()},400)}
@@ -988,7 +988,7 @@ ACT.edbBizOff2=async el=>{if(el)el.disabled=true;closeDlg();
 // שלב ג': מפרט העבודה לשרת – edbj/{id} {by, at, n} + edb_job/{id}/i{k}: התמונות שבשימוש (הקובץ המקורי מהמכשיר, או PNG של התמונה). במפרט p = 'u<k>'.
 // כל תקלה – null (השליחה עצמה ממשיכה)
 const jobF=(id,f)=>(typeof bzB==='function'&&bzB()?'b/'+SY.bizId+'/':'')+'edb_job/'+id+'/'+f;
-async function pvJob(){try{lay();const used=[...new Set([S.gi].concat(S.ds.map(d=>d&&d.im!=null?d.im:S.gi)))].filter(i=>S.imgs[i]);if(!used.length||used.length>16)return null;// עד 16 תמונות (חוקים + שרת)
+async function pvJob(){try{lay();const used=[...new Set([S.gi].concat(S.ds.map(d=>d&&d.im!=null?d.im:S.gi),...S.ds.map(d=>d&&Array.isArray(d.cg)?d.cg:[])))].filter(i=>S.imgs[i]);if(!used.length||used.length>16)return null;// עד 16 תמונות (חוקים + שרת)
  const map={};used.forEach((i,k)=>{map[i]=k});
  const rec=root.EdbCore.projPack({k:S.k,cu:S.cu,cut:S.cut,ds:S.ds,slots:S.slots,gi:S.gi,imgs:S.imgs.map((m,i)=>map[i]!=null?m:null),mx:S.mx});
  rec.imgs=rec.imgs.map((m,i)=>m&&map[i]!=null?{p:'u'+map[i],w:m.w,h:m.h,cap:m.cap,name:m.name}:null);

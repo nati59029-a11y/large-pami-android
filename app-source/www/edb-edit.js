@@ -45,7 +45,9 @@ function draw(g,W,H,o){const d=o.d,I=o.img,wp=o.wMm*o.ppm,hp=o.hMm*o.ppm,SRC=d.k
  else if(o.shape==='c'){g.globalCompositeOperation='destination-in';shapePath(g,'c',o.ox,o.oy,wp,hp,(o.bl||0)*o.ppm);g.fill();g.globalCompositeOperation='destination-over';g.fillStyle='#fff';g.fillRect(0,0,W,H);g.globalCompositeOperation='source-over'}
  g.restore()}
 function quality(d){const L=P().szD?P().szD(d):P().lay(),I=P().imgOfD(d); // 30.11: בטיוטה משולבת – המידה של המשבצות של העיצוב הזה
-if(!I||!d)return null;const v=C.dpi(I.w,I.h,L.w,L.h,Math.max(1,+d.z||1),d.rot);return Object.assign({d:v},C.grade(v))}
+if(!I||!d)return null;
+ if(C.cgOn(P().lay().k,d)){const G=C.cgCells(d.cg.length,L.w,L.h,C.CG_GAP);let v=0;d.cg.forEach((i,j)=>{const M=P().S.imgs[i];if(M&&G[j]){const x=C.dpi(M.w,M.h,G[j].w,G[j].h,1,0);if(x>0&&(!v||x<v))v=x}});if(v)return Object.assign({d:v},C.grade(v))} // 11.12.2026: קולאז' – התמונה החלשה ביותר בגודל התא שלה
+ const v=C.dpi(I.w,I.h,L.w,L.h,Math.max(1,+d.z||1),d.rot);return Object.assign({d:v},C.grade(v))}
 
 /* ---------- המסך ---------- */
 const E={cv:null,pad:0,ppm:1,raf:0,ptr:new Map(),drag:null,pin:null,ro:null};

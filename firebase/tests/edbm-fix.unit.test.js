@@ -540,3 +540,14 @@ describe('11.12 – aiItem: טקסט של המודל ללקוחה (שאלות / 
     assert.equal(FX.goNeed(b, 0), true);
   });
 });
+
+describe('11.12.2026 – קולאז\': איכות לפי התא (lowImgs)', () => {
+  it('תמונה קטנה בקולאז\' נבדקת לפי גודל התא שלה, לא לפי כל הדף', () => {
+    const base = { k: 'full', slots: [], gi: 0, cut: true };
+    const big = J.specNorm(Object.assign({}, base, { ds: [{ im: 0, cg: [0, 1, 2, 3] }], imgs: [0, 1, 2, 3].map((i) => ({ p: 'f' + i, w: 1500, h: 2000 })) }));
+    assert.equal(EMC.lowImgs(big).size, 0, '1500×2000 בתא של רבע דף – בסדר');
+    const one = J.specNorm(Object.assign({}, base, { ds: [{ im: 0 }], imgs: [{ p: 'f0', w: 600, h: 800 }] }));
+    const cg = J.specNorm(Object.assign({}, base, { ds: [{ im: 0, cg: [0, 1] }], imgs: [{ p: 'f0', w: 600, h: 800 }, { p: 'f1', w: 3000, h: 2000 }] }));
+    assert.deepEqual([...EMC.lowImgs(one)], [0]); assert.deepEqual([...EMC.lowImgs(cg)], [0], 'רק התמונה החלשה');
+  });
+});
