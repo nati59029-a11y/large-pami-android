@@ -161,7 +161,11 @@ function gst(x){const a=x.ask,v=x.pv,W=(t,why)=>({t,c:'#e0483e',w:true,why:why||
 const all=()=>M.L.concat(M.A);
 // 11.12.2026 (בעל העסק): הכפתור "לטיפול" מסומן (עם מספר) גם כשיש פריט "חדש" שאף אחד עוד לא טיפל בו – לא רק כשממתין לנציג
 const nTodo=()=>ok()?all().filter(x=>{const g=gst(x);return g.w||g.t==='חדש'}).length:0;
-function gitiBar(){const k=nTodo();return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px"><button class="btn${k?'':' g'} s" data-a="edbmTodo" style="min-height:44px;flex:1">לטיפול${k?' ('+k+')':''}</button>${mgr()?'<button class="btn g s" data-a="edbmCfg" style="min-height:44px">הגדרות גיטי</button>':''}</div>`}
+// 11.12.2026 (בעל העסק): שורה ברורה "גיטי: פעילה / כבויה" (מ-edbc/_cfg; קריאה – מנהל / עובד עם edb), כדי שלא יתבלבלו עם "שליחה לבד"
+const GS={on:null,t:0};
+function gLoad(fresh){if(!fresh&&GS.on!=null&&Date.now()-GS.t<60000)return;GS.t=Date.now();fsx('/edbc/_cfg').then(d=>{const v=!!(d&&d.fields&&d.fields.on&&d.fields.on.booleanValue===true);if(v!==GS.on){GS.on=v;paint('soft')}}).catch(e=>{if(e&&e.code===404&&GS.on!==false){GS.on=false;paint('soft')}})}
+function gitiLine(){gLoad();if(GS.on==null)return '';return `<div class="note" id="gitiSt" style="margin:0 0 6px">גיטי: <b style="color:${GS.on?'#3fb950':'#e0483e'}">${GS.on?'פעילה – מטפלת לבד במיילים החדשים':'כבויה – מיילים חדשים ממתינים לכם'}</b>${mgr()?' <span>(משנים ב"הגדרות גיטי")</span>':''}</div>`}
+function gitiBar(){const k=nTodo();return `${gitiLine()}<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px"><button class="btn${k?'':' g'} s" data-a="edbmTodo" style="min-height:44px;flex:1">לטיפול${k?' ('+k+')':''}</button>${mgr()?'<button class="btn g s" data-a="edbmCfg" style="min-height:44px">הגדרות גיטי</button>':''}</div>`}
 function todoRow(x){const g=gst(x),last=x.td&&(x.td.ans||x.td.txt)||x.pv&&x.pv.ans||x.ask&&x.ask.ans||'',canP=!(x.pv&&['printed','done','sending','fix','stale'].includes(x.pv.st))&&(x.pv&&x.pv.np||x.files.length&&x.files.every(f=>f.type!=='application/pdf'));
  return `<div class="card" style="margin-bottom:8px;padding:10px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="padding:2px 10px;border-radius:12px;border:2px solid ${g.c};color:${g.c}">${esc(g.t)}</b><span class="note">${esc(ago(x.at))}</span>${x.subj?`<span style="overflow-wrap:anywhere">${esc(x.subj)}</span>`:''}</div>
 ${g.why?`<div style="margin-top:4px;font-weight:700;color:${g.c}">${esc(g.why)}</div>`:''}${last?`<div dir="auto" class="note" style="margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere">"${esc(last)}"</div>`:''}${x.rp&&x.rp.txt?`<div class="note" style="margin-top:4px">ענינו: "${esc(x.rp.txt.slice(0,120))}"</div>`:''}
@@ -281,7 +285,7 @@ ACT.edbmKnD=async el=>{const id=el&&el.dataset.v;if(!sa()||!id)return;if(KN.del!
 ACT.edbmCfg2=async el=>{if(!mgr())return;const V=id=>(document.getElementById(id)||{}).value||'',C=id=>!!(document.getElementById(id)||{}).checked,hrs={};
  for(let d=0;d<7;d++){const o=V('gcO'+d),c=V('gcC'+d);if(!o&&!c){hrs[d]='';continue}if(!o||!c||o>=c){toast('שעות לא תקינות ביום '+DAYS[d]);return}hrs[d]=o+'-'+c}
  const pr=V('gcPrice').trim(),pds=V('gcPday').trim(),pd=pds?Number(pds):null;if(pd!==null&&(!Number.isInteger(pd)||pd<0||pd>500)){toast('מספר הדפים ביום – 0 עד 500');return}if(el)el.disabled=true;
- try{await fnCall('secEdbmPv',{op:'cfg',cfg:{on:C('gcOn'),sig:V('gcSig'),pick:V('gcPick'),hrs,pq:C('gcPq'),price:pr?Number(pr):null,pday:pd}});toast('ההגדרות נשמרו');list()}
+ try{await fnCall('secEdbmPv',{op:'cfg',cfg:{on:C('gcOn'),sig:V('gcSig'),pick:V('gcPick'),hrs,pq:C('gcPq'),price:pr?Number(pr):null,pday:pd}});toast('ההגדרות נשמרו');GS.on=null;GS.t=0;list()}
  catch(e){if(el)el.disabled=false;toast('לא נשמר: '+(e&&e.offline?'אין חיבור לאינטרנט':e&&e.message||e))}};
 // 9.12.2026 (החלטת בעל העסק): "נוסחי הודעות" – כל ההודעות שגיטי שולחת ללקוח, כולל שורת ה-AI. עריכה, תצוגה מקדימה של מה שייצא בפועל
 //   (עם החתימה ושורת ה-AI; המשתנים – בדוגמאות מהשרת), ו"חזרה לנוסח המקורי". נשמר דרך השרת (op cfg, tpl) – שם הבדיקה הקפדנית (מפתחות, אורך, משתנים)

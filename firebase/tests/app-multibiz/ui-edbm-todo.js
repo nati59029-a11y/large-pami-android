@@ -39,6 +39,7 @@ async function routes(page) {
     const L = Object.keys(B.m).filter((k) => B.m[k].st === 'new').map((k) => ({ document: dm(k), readTime: 'x' }));
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(L.length ? L : [{ readTime: 'x' }]) });
   });
+  await page.route(/:8080\/.*\/documents\/b\/biz-o\/edbc\/_cfg/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: pfx + 'edbc/_cfg', fields: { on: { booleanValue: !!B.cfg.on } } }) }));
   await page.route(/:9199\/v0\/b\//, (route) => route.fulfill({ status: 404, body: '' }));
   await page.route(/:5001\/.*/, async (route) => {
     const n = new URL(route.request().url()).pathname.split('/').pop(); let d = {}; try { d = JSON.parse(route.request().postData()).data; } catch (e) { /* */ }
@@ -85,6 +86,9 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   // 11.12.2026 (בעל העסק): פריט "חדש" (אף אחד עוד לא טיפל בו) – נספר גם הוא, והכפתור מסומן
   const nw = await pm.evaluate(() => { const M = EdbMail.M, n0 = EdbMail.nTodo(); M.L.push({ id: 'mz', from: 'x@cust.example', files: [], at: Date.now() }); const n1 = EdbMail.nTodo(); M.L.pop(); return { n0, n1, st: EdbMail.gst({ files: [] }).t }; });
   check('1א פריט "חדש" נספר ב"לטיפול"', nw.n0 === 3 && nw.n1 === 4 && nw.st === 'חדש', nw);
+  await until(() => pm.evaluate(() => !!document.getElementById('gitiSt')), 8000);
+  const gs0 = await txt(pm, '#gitiSt');
+  check('1ב שורת "גיטי: כבויה" למעלה (המתג כבוי)', /גיטי: כבויה/.test(gs0), gs0);
   const L0 = await txt(pm, '#dlg');
   check('1 בכרטיס: "ביקשה נציג אנושי" ו"לטיפול: הלקוחה שאלה שאלה"', /הלקוחה ביקשה נציג אנושי – גיטי לא עונה/.test(L0) && /לטיפול: הלקוחה שאלה שאלה/.test(L0) && /גיטי שלחה להדפסה ישירה/.test(L0), L0.slice(0, 400));
   await click(pm, '[data-a=edbmTodo]'); await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 10000); await H.settle(pm, 300);
@@ -214,6 +218,9 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   const cs = B.calls.find((c) => c.d.op === 'cfg' && c.d.cfg);
   check('3 נשמר: שישי 09:00-14:00, המתג דלוק, המחיר מספר, שבת ריק', cs && cs.d.cfg.hrs[5] === '09:00-14:00' && cs.d.cfg.on === true && cs.d.cfg.price === 24.9 && cs.d.cfg.hrs[6] === '' && cs.d.cfg.hrs[0] === '10:00-22:00', cs && cs.d);
   check('3 תקרת דפים יומית לעסק (pday): ריק = ללא הגבלה (null) – ברירת המחדל', cs && cs.d.cfg.pday === null && !(await pm.evaluate(() => document.getElementById('gcPday')?.value || '')), cs && cs.d);
+  await until(() => pm.evaluate(() => /פעילה/.test(document.getElementById('gitiSt')?.innerText || '')), 8000);
+  const gs1 = await txt(pm, '#gitiSt');
+  check('3ב אחרי שמירה עם המתג דלוק – "גיטי: פעילה"', /גיטי: פעילה/.test(gs1), gs1);
   check('5 מנהל העסק (לא מנהל-על) – בלי "מה גיטי למדה"', !(await pm.$('#gkL')));
   // 5. מנהל-על: "מה גיטי למדה" בהגדרות גיטי
   const Ss = await open('s'), ps = Ss.page;
