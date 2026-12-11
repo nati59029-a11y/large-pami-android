@@ -22,6 +22,12 @@ jobs:
           gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
           BASE='resource.type="cloud_run_revision" AND resource.labels.service_name:"sec" AND timestamp>="'$(date -u -d '-24 hours' +%Y-%m-%dT%H:%M:%SZ)'"'
           mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/[0-9]{6,}/<num>/g' | cut -c1-220; }
+          echo "== EDIBLE PAPER (edb-mail) warnings/errors with reason (24h, max 80) =="
+          gcloud logging read "$BASE AND severity>=WARNING AND (jsonPayload.message:\"edb-mail\" OR resource.labels.service_name:\"edbm\")" --project "$PROJECT" --limit 80 \
+            --format='value(timestamp,resource.labels.service_name,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.why,jsonPayload.code,textPayload)' | mask
+          echo "== EDIBLE PAPER all log lines of secedbm* (24h, max 80) =="
+          gcloud logging read "$BASE AND resource.labels.service_name:\"edbm\" AND NOT log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 80 \
+            --format='value(timestamp,resource.labels.service_name,severity,jsonPayload.message,jsonPayload.reason,textPayload)' | mask
           echo "== Requests per function (24h) =="
           gcloud logging read "$BASE AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 2000 \
             --format='value(resource.labels.service_name,httpRequest.status)' | sort | uniq -c | sort -rn
