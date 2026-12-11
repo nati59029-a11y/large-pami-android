@@ -403,3 +403,102 @@ describe('11.12 – כמה בקשות: q / no בתשובת המודל (parseOps)
     assert.equal(FX.chgText(ops).split('\n').length, 14);
   });
 });
+
+// ---------- 11.12.2026 (בעל העסק): שינוי צורה / גודל / כמות בתשובת הלקוח, וקולאז' (d.cg) ----------
+describe('11.12.2026 – צורה / גודל / כמות (k, cnt, lay) וקולאז\' (cg)', () => {
+  const imgs = (n) => Array.from({ length: n }, (_, i) => ({ p: 'f' + i, w: 1200, h: 900 }));
+  const S = (o) => J.specNorm(Object.assign({ k: 'full', ds: [{ tx: [{ s: 'מזל טוב' }], fr: '#d4af37' }], slots: [], gi: 0, cut: true, imgs: imgs(1) }, o || {}));
+  const P = (ops, natt) => FX.parseOps(JSON.stringify({ intent: 'edit', ops }), { nd: 1, natt: natt || 0 });
+  const slots = (s) => J.pagesOf(s).flatMap((p) => p.slots);
+  it('parseOps: cnt (1–200), cg (עם / בלי att), cgOff; ערכים פגומים → לנציג; cg עם att בלי קבצים → needImg', () => {
+    for (const ops of [[{ op: 'cnt', n: 12 }], [{ op: 'cg' }], [{ op: 'cgOff' }]]) assert.equal(P(ops).intent, 'edit', JSON.stringify(ops));
+    assert.equal(P([{ op: 'cg', att: [0, 1, 2] }], 3).intent, 'edit');
+    for (const ops of [[{ op: 'cnt', n: 0 }], [{ op: 'cnt', n: 201 }], [{ op: 'cnt', n: 2.5 }], [{ op: 'cnt' }], [{ op: 'cg', att: [0] }], [{ op: 'cg', att: [0, 0] }], [{ op: 'cg', att: [0, 3] }], [{ op: 'cg', att: Array.from({ length: 9 }, (_, i) => i) }], [{ op: 'cg', x: 1 }]])
+      assert.equal(P(ops, 3).intent, 'human', JSON.stringify(ops));
+    assert.equal(P([{ op: 'cg', att: [0, 1] }], 0).intent, 'needImg');
+  });
+  it('"תעשי עיגולים" / "מלבן" / "תגדילי ל-8 ס"מ" (k cu) – הצורה והגודל משתנים, התיאור בעברית', () => {
+    const c = FX.applyOps(S({ k: 'cu', cu: { sh: 's', w: 60, h: 60 } }), [{ op: 'k', k: 'cu', sh: 'c', w: 6 }]);
+    assert.equal(c.spec.cu.sh, 'c'); assert.match(FX.chgText([{ op: 'k', k: 'cu', sh: 'c', w: 6 }], c.spec), /הפריסה שונתה: \d+ עיגולים בקוטר 6\.0 ס"מ/);
+    const big = FX.applyOps(c.spec, [{ op: 'k', k: 'cu', sh: 'c', w: 8 }]);
+    assert.equal(big.spec.cu.w, 80); assert.ok(slots(big.spec).every((q) => Math.abs(q.w - 80) < 1e-6));
+    const r = FX.applyOps(c.spec, [{ op: 'k', k: 'cu', sh: 'r', w: 9, h: 6 }]);
+    assert.deepEqual([r.spec.cu.sh, r.spec.cu.w, r.spec.cu.h], ['r', 90, 60]); assert.match(FX.chgText([{ op: 'k', k: 'cu', sh: 'r', w: 9, h: 6 }], r.spec), /9\.0×6\.0 ס"מ/);
+  });
+  it('cnt: "12 עותקים" – אותה צורה ואותו גודל, 12 צורות (כמה דפים שצריך); בדף שלם / מידות מעורבות – שגיאה', () => {
+    const s = FX.applyOps(S({ k: 'cu', cu: { sh: 'c', w: 80, h: 80 } }), [{ op: 'k', k: 'cu', sh: 'c', w: 8 }]).spec || S({ k: 'cu', cu: { sh: 'c', w: 80, h: 80 } });
+    const r = FX.applyOps(s, [{ op: 'cnt', n: 12 }]);
+    assert.ok(r.spec, JSON.stringify(r)); const Q = slots(r.spec);
+    assert.equal(Q.length, 12); assert.ok(Q.every((q) => q.sh === 'c' && Math.abs(q.w - 80) < 0.11));
+    assert.ok(J.pagesOf(r.spec).length >= 2); assert.equal(r.spec.ds[0].tx[0].s, 'מזל טוב', 'הכיתוב נשמר');
+    assert.match(FX.chgText([{ op: 'cnt', n: 12 }], r.spec), /12 עיגולים בקוטר 8\.0 ס"מ \(\d דפים\)/);
+    const c6 = FX.applyOps(S({ k: 'c6' }), [{ op: 'cnt', n: 3 }]); assert.equal(slots(c6.spec).length, 3);
+    assert.equal(FX.applyOps(S({ k: 'full' }), [{ op: 'cnt', n: 3 }]).err, 'cnt-page');
+    const mix = FX.applyOps(S(), [{ op: 'lay', items: [{ d: 0, sh: 'c', w: 5, n: 2 }, { d: 0, sh: 's', w: 4, n: 2 }] }]);
+    assert.equal(FX.applyOps(mix.spec, [{ op: 'cnt', n: 6 }]).err, 'cnt-mix');
+  });
+  it('cnt עם כמה עיצובים – מתחלקים בתור (5 → 3 + 2)', () => {
+    const s = S({ k: 'mx', mx: { pages: [{ slots: [{ x: 10, y: 10, w: 50, h: 50, sh: 'c' }, { x: 70, y: 10, w: 50, h: 50, sh: 'c' }] }], sd: [0, 1] }, ds: [{}, { im: 1 }], slots: [{ d: 0 }, { d: 1 }], imgs: imgs(2) });
+    const r = FX.applyOps(s, [{ op: 'cnt', n: 5 }]), Q = slots(r.spec), cnt = {};
+    for (const q of Q) { const im = r.spec.ds[q.d].im || 0; cnt[im] = (cnt[im] || 0) + 1; }
+    assert.deepEqual(cnt, { 0: 3, 1: 2 });
+  });
+  it('cg בלי att: כל התמונות שבטיוטה (לפי הסדר) על A4 מלא, עיצוב אחד – הכיתוב והמסגרת נשמרים', () => {
+    const s = S({ k: 'mx', mx: { pages: [0, 1, 2, 3].map(() => ({ slots: [{ x: 5, y: 5, w: 200, h: 287, sh: 'r' }] })), sd: [0, 1, 2, 3] }, ds: [0, 1, 2, 3].map((i) => ({ im: i, tx: [{ s: 'מזל טוב' }], fr: '#d4af37' })), slots: [0, 1, 2, 3].map((d) => ({ d })), imgs: imgs(4) });
+    const r = FX.applyOps(s, [{ op: 'cg' }]);
+    assert.ok(r.spec, JSON.stringify(r)); assert.equal(r.spec.k, 'full'); assert.equal(r.spec.mx, undefined);
+    assert.equal(r.spec.ds.length, 1); assert.deepEqual(r.spec.ds[0].cg, [0, 1, 2, 3]); assert.equal(r.spec.ds[0].im, 0);
+    assert.equal(r.spec.ds[0].tx[0].s, 'מזל טוב'); assert.equal(r.spec.ds[0].fr, '#d4af37');
+    assert.match(FX.chgText([{ op: 'cg' }], r.spec), /קולאז' של 4 תמונות ברשת שווה על דף A4 מלא/);
+    assert.equal(FX.specBrief(r.spec).designs[0].cg, 4);
+    const off = FX.applyOps(r.spec, [{ op: 'cgOff' }]); assert.equal(off.spec.ds[0].cg, undefined); assert.match(FX.chgText([{ op: 'cgOff' }], off.spec), /הקולאז' בוטל/);
+    assert.equal(FX.applyOps(off.spec, [{ op: 'cgOff' }]).err, 'no-cg');
+    assert.equal(FX.applyOps(S(), [{ op: 'cg' }]).err, 'cg-few', 'תמונה אחת – אין קולאז\'');
+  });
+  it('cg עם att: הקבצים שהלקוח צירף נוספים לתמונות; קובץ שלא נשמר – שגיאה', () => {
+    const att = [{ p: 'x0', w: 800, h: 600, name: 'a' }, { p: 'x1', w: 600, h: 800, name: 'b' }, { p: 'x2', w: 700, h: 700, name: 'c' }];
+    const r = FX.applyOps(S(), [{ op: 'cg', att: [0, 1, 2] }], att);
+    assert.ok(r.spec, JSON.stringify(r)); assert.deepEqual(r.spec.ds[0].cg, [1, 2, 3]); assert.deepEqual(r.spec.imgs.slice(1).map((m) => m.p), ['x0', 'x1', 'x2']);
+    assert.equal(FX.applyOps(S(), [{ op: 'cg', att: [0, 1] }], [att[0], null]).err, 'att');
+  });
+  it('normD / projUnpack: cg נשמר רק תקין (2–8, בלי כפילויות, תמונות קיימות); עיצוב בלי cg – בלי שינוי', () => {
+    assert.deepEqual(EC.normD({ cg: [2, 0, 2, 'x', -1, 1.5, 3] }).cg, [2, 0, 3]);
+    assert.equal(EC.normD({ cg: [1] }).cg, undefined); assert.equal(EC.normD({ cg: 'x' }).cg, undefined);
+    assert.equal(EC.normD({ cg: Array.from({ length: 12 }, (_, i) => i) }).cg.length, EC.CG_MAX);
+    assert.equal('cg' in EC.normD({ x: 1 }), false);
+    assert.deepEqual(Object.keys(EC.normD({ x: 1 })), Object.keys(EC.normD({})), 'עיצוב ישן – אותם שדות');
+    const s = J.specNorm({ k: 'full', ds: [{ cg: [0, 1, 5] }], slots: [], gi: 0, imgs: imgs(2) }); assert.deepEqual(s.ds[0].cg, [0, 1], 'תמונה שלא קיימת יורדת');
+    assert.equal(J.specNorm({ k: 'full', ds: [{ cg: [0, 5] }], slots: [], gi: 0, imgs: imgs(2) }).ds[0].cg, undefined);
+    assert.equal(EC.cgOn('full', { cg: [0, 1] }), true); assert.equal(EC.cgOn('c12', { cg: [0, 1] }), false); assert.equal(EC.cgOn('full', {}), false);
+  });
+  it('cgCells: תאים שווים, בתוך המלבן, בלי חפיפה; 4 → 2×2, 2 → אחד מעל השני, 3 → שורה אחרונה ממורכזת', () => {
+    for (let n = 2; n <= 8; n++) {
+      const G = EC.cgCells(n, 203, 290, 2); assert.equal(G.length, n);
+      assert.ok(G.every((c) => Math.abs(c.w - G[0].w) < 1e-9 && Math.abs(c.h - G[0].h) < 1e-9 && c.x >= -1e-9 && c.y >= -1e-9 && c.x + c.w <= 203 + 1e-9 && c.y + c.h <= 290 + 1e-9), 'n=' + n);
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const a = G[i], b = G[j]; assert.ok(a.x + a.w <= b.x + 1e-9 || b.x + b.w <= a.x + 1e-9 || a.y + a.h <= b.y + 1e-9 || b.y + b.h <= a.y + 1e-9, 'חפיפה n=' + n); }
+    }
+    const g4 = EC.cgCells(4, 203, 290, 2); assert.deepEqual(g4.map((c) => [Math.round(c.x), Math.round(c.y)]), [[0, 0], [103, 0], [0, 146], [103, 146]]);
+    const g2 = EC.cgCells(2, 203, 290, 2); assert.equal(g2[0].w, 203);
+    const g3 = EC.cgCells(3, 203, 290, 2); assert.ok(Math.abs(g3[2].x + g3[2].w / 2 - 101.5) < 1e-6, 'ממורכזת');
+  });
+  it('FIX_SYS מסביר cnt / cg / cgOff ושינוי צורה וגודל; specBrief מחזיר sh / w / h', () => {
+    for (const re of [/"op":"cnt"/, /"op":"cg"/, /"op":"cgOff"/, /תעשי עיגולים/, /תגדילי/, /12 עותקים/]) assert.match(FX.FIX_SYS, re);
+    const b = FX.specBrief(S({ k: 'cu', cu: { sh: 'r', w: 90, h: 60 } })).designs[0]; assert.deepEqual([b.sh, b.w, b.h], ['r', 9, 6]);
+    assert.equal(b.cg, undefined);
+  });
+  it('ציור בשרת (tileSpec): קולאז\' של 4 צבעים – כל תא בצבע שלו; בלי cg – כמו קודם', async () => {
+    const cols = ['#ff0000', '#00ff00', '#0000ff', '#ffff00'];
+    const bufs = await Promise.all(cols.map((c) => sharp({ create: { width: 300, height: 200, channels: 3, background: c } }).jpeg({ quality: 95 }).toBuffer()));
+    const svs = bufs.map((buf, i) => ({ buf, dims: { w: 300, h: 200 }, m: { p: 'f' + i, w: 300, h: 200 } }));
+    const d = EC.normD({ cg: [0, 1, 2, 3], im: 0 }), q = { x: 5, y: 5, w: 200, h: 287, sh: 'r' };
+    const t = await EMC.tileSpec(svs[0], d, q, 50, svs);
+    const r = await sharp(t).removeAlpha().raw().toBuffer({ resolveWithObject: true }), W = r.info.width, H = r.info.height;
+    const at = (fx, fy) => Array.from(r.data.slice((Math.round(fy * H) * W + Math.round(fx * W)) * 3, (Math.round(fy * H) * W + Math.round(fx * W)) * 3 + 3));
+    const near = (c, hex) => { const v = [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)); return c.every((x, i) => Math.abs(x - v[i]) < 40); };
+    [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].forEach(([x, y], i) => assert.ok(near(at(x, y), cols[i]), i + ': ' + JSON.stringify(at(x, y))));
+    assert.ok(at(0.5, 0.5).every((v) => v > 240), 'הרווח בין התאים לבן');
+    const one = await EMC.tileSpec(svs[0], d, q, 50, null);
+    const r1 = await sharp(one).removeAlpha().raw().toBuffer({ resolveWithObject: true }); const c1 = Array.from(r1.data.slice(((r1.info.height >> 1) * r1.info.width + (r1.info.width >> 1)) * 3, ((r1.info.height >> 1) * r1.info.width + (r1.info.width >> 1)) * 3 + 3));
+    assert.ok(near(c1, '#ff0000'), 'בלי cgs – תמונה אחת ' + JSON.stringify(c1));
+  });
+});

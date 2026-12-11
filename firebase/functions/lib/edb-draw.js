@@ -22,7 +22,11 @@ function keyed(src,kc,kt){const rgb=C.hexRgb(kc);if(!rgb||!src||!src.width)retur
 function freeKey(){while(KCH.length){const e=KCH.pop();e.cv.width=e.cv.height=0}}
 function draw(g,W,H,o){const d=o.d,I=o.img,wp=o.wMm*o.ppm,hp=o.hMm*o.ppm,SRC=d.kc&&o.src?keyed(o.src,d.kc,+d.kt||25):o.src;
  g.save();g.setTransform(1,0,0,1,0,0);g.fillStyle=d.kc&&d.bg?d.bg:'#fff';g.fillRect(0,0,W,H);
- if(I&&SRC){const f=cov(I,d,wp,hp,(o.bl||0)*o.ppm),sc=f.sc;
+ const CG=o.cg&&Array.isArray(d.cg)&&d.cg.length>1?d.cg:null; // 11.12.2026: קולאז' – o.cg(i) → {img,src} של תמונה i (רק כשהפריסה A4 מלא); בלי – כמו קודם
+ if(CG){const B=(o.bl||0)*o.ppm,G=C.cgCells(CG.length,wp+2*B,hp+2*B,C.CG_GAP*o.ppm);g.imageSmoothingQuality='high';
+  G.forEach((c,i)=>{const m=o.cg(CG[i]);if(!m||!m.img||!m.src||!(m.img.w>0&&m.img.h>0))return;const x=o.ox-B+c.x,y=o.oy-B+c.y,k=Math.max(c.w/m.img.w,c.h/m.img.h),iw=m.img.w*k,ih=m.img.h*k;
+   g.save();g.beginPath();g.rect(x,y,c.w,c.h);g.clip();g.drawImage(m.src,x+(c.w-iw)/2,y+(c.h-ih)/2,iw,ih);g.restore()})}
+ else if(I&&SRC){const f=cov(I,d,wp,hp,(o.bl||0)*o.ppm),sc=f.sc;
   g.translate(o.ox+wp/2+f.tx,o.oy+hp/2+f.ty);g.rotate((+d.rot||0)*DEG);g.scale(d.fl?-1:1,1);g.imageSmoothingQuality='high';
   g.drawImage(SRC,-I.w*sc/2,-I.h*sc/2,I.w*sc,I.h*sc);g.setTransform(1,0,0,1,0,0)}
  if(C.adjNeeded(d)){const L=C.luts(I&&I.lv,d.auto,d.br,d.ct);for(let y=0;y<H;y+=256){const h=Math.min(256,H-y),id=g.getImageData(0,y,W,h);C.adjust(id.data,L,d.sat);g.putImageData(id,0,y)}}

@@ -514,16 +514,27 @@ async function pageG(pg, dpi, cache, tileOf, cut) {
 }
 // שלב ג': משבצת לפי המפרט. עיצוב "פשוט" (הזזה, סיבוב 0 / 90, כיתובים) – tile כמו קודם (אותו פלט בדיוק); אחרת – הציור המלא של העורך (lib/edb-draw.js, Skia).
 // q.rt (A4 / A5 לרוחב) – העיצוב מצויר במידה המסובבת ומסובב ב-90° (כמו pageBlob). sv = { buf, dims, m } – הקובץ, מידותיו אחרי EXIF, ורשומת התמונה במפרט
-async function tileSpec(sv, d, q, dpi) {
-  if (!q.rt && J.simple(d)) return tile(sv.buf, sv.dims, q, d, dpi);
+// 11.12.2026 (בעל העסק): cgs – קולאז' (d.cg, רק ב-A4 מלא): הקבצים של התמונות לפי הסדר ({ buf, m } מ-specSrc). כל תמונה מפוענחת רק בגודל שהתא שלה צריך
+async function tileSpec(sv, d, q, dpi, cgs) {
+  if (!q.rt && !cgs && J.simple(d)) return tile(sv.buf, sv.dims, q, d, dpi);
   const w = q.rt ? q.h : q.w, h = q.rt ? q.w : q.h, bl = EM.PG.bl, W = pxD(w + 2 * bl, dpi), H = pxD(h + 2 * bl, dpi);
-  if (!sv.img) {
+  let cg = null;
+  if (cgs) {
+    const ppm = W / (w + 2 * bl), G = J.C.cgCells(cgs.length, (w + 2 * bl) * ppm, (h + 2 * bl) * ppm, J.C.CG_GAP * ppm), L = [];
+    for (let i = 0; i < cgs.length; i++) {
+      const m = cgs[i].m, c = G[i], k = Math.max(c.w / m.w, c.h / m.h), F = J.C.fitCap(m.w, m.h, Math.min(Math.max(m.w, m.h), Math.ceil(k * Math.max(m.w, m.h)) + 2));
+      const b = await sharp()(cgs[i].buf, LIM).autoOrient().resize(F.w, F.h, { fit: 'fill' }).flatten({ background: '#ffffff' }).png({ compressionLevel: 1 }).toBuffer();
+      L.push({ img: { w: m.w, h: m.h }, src: await canvas().loadImage(b) });
+    }
+    cg = (j) => L[d.cg.indexOf(j)] || null;
+  }
+  if (!sv.img && (!cgs || J.C.adjNeeded(d))) {
     const flat = await sharp()(sv.buf, LIM).autoOrient().resize(sv.m.w, sv.m.h, { fit: 'fill' }).flatten({ background: '#ffffff' }).png({ compressionLevel: 1 }).toBuffer(); // כמו mkImg: על רקע לבן, בגודל של המפרט
     const P = J.C.fitCap(sv.m.w, sv.m.h, 1024), sm = await sharp()(flat).resize(P.w, P.h, { fit: 'fill' }).ensureAlpha().raw().toBuffer();
     sv.img = await canvas().loadImage(flat); sv.lv = DR.levels(sm);
   }
   const cv = canvas().createCanvas(W, H), g = txFonts(cv.getContext('2d'));
-  DR.draw(g, W, H, { d, img: { w: sv.m.w, h: sv.m.h, lv: sv.lv }, src: sv.img, ox: bl * W / (w + 2 * bl), oy: bl * H / (h + 2 * bl), ppm: W / (w + 2 * bl), wMm: w, hMm: h, shape: q.sh, bl });
+  DR.draw(g, W, H, { d, img: { w: sv.m.w, h: sv.m.h, lv: sv.lv }, src: cg ? null : sv.img, ox: bl * W / (w + 2 * bl), oy: bl * H / (h + 2 * bl), ppm: W / (w + 2 * bl), wMm: w, hMm: h, shape: q.sh, bl, cg });
   DR.freeKey();
   const t = await cv.encode('png');
   return q.rt ? sharp()(t).rotate(90).png({ compressionLevel: 1 }).toBuffer() : t;
@@ -558,7 +569,11 @@ async function specAlb(db, bucket, spec, src, nm, by, now) {
       let r = null;
       for (let i = 0; i < DPIS.length; i++) {
         const dpi = DPIS[i];
-        r = await pageG(pg, dpi, cache, async (q) => tileSpec(await src(spec.ds[q.d]), spec.ds[q.d], q, dpi), spec.cut);
+        r = await pageG(pg, dpi, cache, async (q) => {
+          const d = spec.ds[q.d], cgs = J.C.cgOn(spec.k, d) ? [] : null; // 11.12.2026: קולאז' – כל התמונות שלו (עד CG_MAX = IMG_DRAW)
+          if (cgs) for (const i of d.cg) cgs.push(await src({ im: i }));
+          return tileSpec(await src(d), d, q, dpi, cgs);
+        }, spec.cut);
         if (r.png.length <= PNG_MAX) break;
         while (i + 2 < DPIS.length && r.png.length * Math.pow(DPIS[i + 1] / DPIS[i], 2) > PNG_MAX * 1.05) i++; // הגודל גדל בערך כריבוע ה-DPI (כמו dpiNext באפליקציה)
       }
@@ -1641,7 +1656,7 @@ async function fixGo(db, mref, d, x, t, o) {
   if (!spec) return humOut(db, mref, m, cur, 'job', t, now);
   // הקבצים שהלקוחה צירפה (תמונות בלבד) – רק השמות למודל; ההורדה – רק כשהמודל משתמש בקובץ
   let c = null, atts = [];
-  try { c = (await SG().access(db, (T.scope() || {}).bizId, 'mail', x.box)).c; const p = G.parseMsg(await c.full(x.gid)); atts = EM.pickAtts(p.att, true).filter((a) => a.mime !== 'application/pdf').slice(0, 4); } catch (e) { atts = []; }
+  try { c = (await SG().access(db, (T.scope() || {}).bizId, 'mail', x.box)).c; const p = G.parseMsg(await c.full(x.gid)); atts = EM.pickAtts(p.att, true).filter((a) => a.mime !== 'application/pdf').slice(0, J.C.CG_MAX); } catch (e) { atts = []; } // 11.12.2026: עד 8 (קולאז'; היה 4)
   let r = null, cost = 0;
   if (!orig) try {
     let th = null;
@@ -1677,7 +1692,7 @@ async function fixGo(db, mref, d, x, t, o) {
   if (stp === 'none') return humOut(db, mref, m, cur, 'no', t, now);
   if (stp === 'unclear') return humOut(db, mref, m, cur, 'unclear', t, now);
   if (P.intent !== 'edit') return humOut(db, mref, m, cur, P.why || P.intent, t, now);
-  const kp = keepPv(cur), need = new Set(P.ops.filter((op) => op.op === 'img.use').map((op) => op.att)), att = [];
+  const kp = keepPv(cur), need = new Set(P.ops.flatMap((op) => (op.op === 'img.use' ? [op.att] : op.op === 'cg' && op.att ? op.att : []))), att = [];
   let xn = AIM.xBase(kp, aim0); // תיקון בודק: גם אחרי קובצי AI שרשומים ב-aim
   // 11.12.2026 (בעל העסק): עריכות AI של התמונה – קודם (aiRun; כל עריכה שנכשלה – רק היא לא בוצעה), ואז שאר הפעולות
   const aiOps = P.ops.filter((op) => op.op === 'img.ai'), rest = P.ops.filter((op) => op.op !== 'img.ai');

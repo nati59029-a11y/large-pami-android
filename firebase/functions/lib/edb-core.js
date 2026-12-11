@@ -144,7 +144,7 @@ const rsOf=t=>{const rs=rsNorm(t.rs,String(t.s==null?'':t.s).slice(0,60).length)
 function rsNorm(rs,n){return(Array.isArray(rs)?rs:[]).slice(0,40).map(r=>r&&{a:Math.floor(nm(r.a,0,n,0)),b:Math.floor(nm(r.b,0,n,0)),c:hx(r.c,'')}).filter(r=>r&&r.c&&r.a<r.b)}
 // עיצוב משבצת (נקרא מהמכשיר): ערכים בטווח, שדות חסרים – ברירת מחדל. im = אינדקס תמונה פרטית של המשבצת (אין = התמונה הכללית); kc/kt = צבע להסרה ורגישות
 function normD(d){d=d||{};const o={img:0,x:nm(d.x,-5,5,0),y:nm(d.y,-5,5,0),z:nm(d.z,0.3,6,1),rot:nm(d.rot,-360,360,0),fl:!!d.fl,auto:!!d.auto,br:nm(d.br,-100,100,0),ct:nm(d.ct,-100,100,0),sat:nm(d.sat,-100,100,0),tx:(Array.isArray(d.tx)?d.tx:[]).slice(0,TXMAX).map(normT)};
- if(d.im!=null&&Number.isInteger(+d.im)&&+d.im>=0)o.im=+d.im;const kc=hx(d.kc,'');if(kc){o.kc=kc;o.kt=nm(d.kt,1,100,25);const bg=hx(d.bg,'');if(bg)o.bg=bg}const fr=hx(d.fr,'');if(fr){o.fr=fr;o.fw=nm(d.fw,0.5,10,2)}return o}
+ if(d.im!=null&&Number.isInteger(+d.im)&&+d.im>=0)o.im=+d.im;const kc=hx(d.kc,'');if(kc){o.kc=kc;o.kt=nm(d.kt,1,100,25);const bg=hx(d.bg,'');if(bg)o.bg=bg}const fr=hx(d.fr,'');if(fr){o.fr=fr;o.fw=nm(d.fw,0.5,10,2)}const cg=cgNorm(d.cg);if(cg)o.cg=cg;return o}
 // גודל מקסימלי (בצד הארוך) לתמונה פרטית של משבצת: הצורך ב-600 DPI (28.11, חדות) כפול 1.5 (מרווח לזום), לפחות 600, עד CAP
 const imgCap=L=>!L||!L.n?600:Math.round(clamp(Math.max(L.w,L.h)*1.5/25.4*HDPI,600,CAP));
 /* ---------- 28.11.2026 (חדות): רזולוציית עמוד ההדפסה ----------
@@ -171,7 +171,7 @@ function projPack(st){st=st||{};const o={v:1,name:String(st.name||'').slice(0,60
  imgs:(st.imgs||[]).map(m=>m?{id:String(m.id),name:String(m.name||'').slice(0,60),w:m.w|0,h:m.h|0,cap:m.cap|0}:null)};if(st.mx)o.mx=st.mx;if(st.src)o.src=String(st.src).slice(0,40);return JSON.parse(JSON.stringify(o))}
 function projUnpack(rec){if(!rec||typeof rec!=='object'||!Array.isArray(rec.imgs))return null;
  const imgs=rec.imgs.map(m=>m&&m.id&&m.w>0&&m.h>0?{id:String(m.id),name:String(m.name||'תמונה').slice(0,60),w:m.w|0,h:m.h|0,cap:m.cap>0?m.cap|0:CAP}:null),ok=i=>Number.isInteger(i)&&i>=0&&i<imgs.length&&!!imgs[i];
- let ds=(Array.isArray(rec.ds)?rec.ds:[]).slice(0,64).map(normD);if(!ds.length)ds=[newD(0)];ds.forEach(d=>{if(d.im!=null&&!ok(d.im))delete d.im});
+ let ds=(Array.isArray(rec.ds)?rec.ds:[]).slice(0,64).map(normD);if(!ds.length)ds=[newD(0)];ds.forEach(d=>{if(d.im!=null&&!ok(d.im))delete d.im;if(d.cg){d.cg=d.cg.filter(ok);if(d.cg.length<2)delete d.cg}});
  const mx=mxNorm(rec.mx,ds.length),cu0=rec.cu||{},cu={sh:cu0.sh==='s'||cu0.sh==='r'?cu0.sh:'c',w:nm(cu0.w,10,200,50),h:nm(cu0.h,10,287,50)},k=rec.k==='mx'&&mx?'mx':rec.k==='cu'||LAYS.some(x=>x[0]===rec.k)?rec.k:'c12';
  const n=k==='mx'?mx.sd.length:layout(k,cu).n,slots=(Array.isArray(rec.slots)?rec.slots:[]).slice(0,n).map(s=>({d:s&&Number.isInteger(+s.d)&&+s.d>=0&&+s.d<ds.length?+s.d:0}));
  let gi=ok(rec.gi)?rec.gi:imgs.findIndex(Boolean);
@@ -253,7 +253,15 @@ function mbFit(iw,ih,mode){const bl=PG.bl,W=PG.w-2*PG.m,H=PG.h-2*PG.m,r=iw>ih*1.
  const BW=W+2*bl,BH=H+2*bl,k=Math.max(BW/a,BH/b),cw=BW/k,ch=BH/k,sw=r?ch:cw,sh=r?cw:ch;
  return{r,x:PG.m-bl,y:PG.m-bl,w:BW,h:BH,sx:(iw-sw)/2,sy:(ih-sh)/2,sw,sh,cut:{x:PG.m,y:PG.m,w:W,h:H}}}
 const MBMAX=50; // כמה קבצים בבת אחת: עד 50 דפים
-const API={TXMAX,rsNorm,normT,CPMAX,cpN,rep,mbFit,MBMAX,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
+/* 11.12.2026 (בעל העסק): קולאז' – כמה תמונות על דף A4 מלא, ברשת אוטומטית ושווה; כל תמונה ממלאת את התא שלה (cover).
+   d.cg – אינדקסים של תמונות (2–CG_MAX, בלי כפילויות). פעיל רק בפריסה 'full' (cgOn); עיצוב בלי השדה – בדיוק כמו קודם */
+const CG_MAX=8,CG_GAP=2;
+function cgNorm(v){if(!Array.isArray(v))return null;const o=[];for(const x of v){const i=+x;if(Number.isInteger(i)&&i>=0&&i<64&&!o.includes(i))o.push(i);if(o.length>=CG_MAX)break}return o.length>=2?o:null}
+const cgOn=(k,d)=>k==='full'&&!!d&&Array.isArray(d.cg)&&d.cg.length>=2;
+// n תאים שווים במלבן W×H (רווח g): הרשת שנותנת את התא הגדול ביותר (לפי הצלע הקצרה), בשוויון – פחות תאים ריקים. שורה אחרונה חלקית – ממורכזת. x,y – ביחס לפינה
+function cgCells(n,W,H,g){let b=null;g=g==null?CG_GAP:g;for(let c=1;c<=n;c++){const r=Math.ceil(n/c),w=(W-(c-1)*g)/c,h=(H-(r-1)*g)/r,s=Math.min(w,h);if(w>0&&h>0&&(!b||s>b.s+1e-9||(Math.abs(s-b.s)<1e-9&&c*r<b.c*b.r)))b={c,r,w,h,s}}
+ const out=[];if(!b)return out;for(let i=0;i<n;i++){const y=Math.floor(i/b.c),x=i%b.c,inRow=y===b.r-1?n-y*b.c:b.c,dx=(b.c-inRow)*(b.w+g)/2;out.push({x:dx+x*(b.w+g),y:y*(b.h+g),w:b.w,h:b.h})}return out}
+const API={TXMAX,rsNorm,normT,CPMAX,cpN,rep,mbFit,MBMAX,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack,CG_MAX,CG_GAP,cgNorm,cgOn,cgCells};
 // ---- END COPY ----
 return API;
 })({});

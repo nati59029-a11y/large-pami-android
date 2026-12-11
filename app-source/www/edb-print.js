@@ -157,7 +157,7 @@ const rsOf=t=>{const rs=rsNorm(t.rs,String(t.s==null?'':t.s).slice(0,60).length)
 function rsNorm(rs,n){return(Array.isArray(rs)?rs:[]).slice(0,40).map(r=>r&&{a:Math.floor(nm(r.a,0,n,0)),b:Math.floor(nm(r.b,0,n,0)),c:hx(r.c,'')}).filter(r=>r&&r.c&&r.a<r.b)}
 // עיצוב משבצת (נקרא מהמכשיר): ערכים בטווח, שדות חסרים – ברירת מחדל. im = אינדקס תמונה פרטית של המשבצת (אין = התמונה הכללית); kc/kt = צבע להסרה ורגישות
 function normD(d){d=d||{};const o={img:0,x:nm(d.x,-5,5,0),y:nm(d.y,-5,5,0),z:nm(d.z,0.3,6,1),rot:nm(d.rot,-360,360,0),fl:!!d.fl,auto:!!d.auto,br:nm(d.br,-100,100,0),ct:nm(d.ct,-100,100,0),sat:nm(d.sat,-100,100,0),tx:(Array.isArray(d.tx)?d.tx:[]).slice(0,TXMAX).map(normT)};
- if(d.im!=null&&Number.isInteger(+d.im)&&+d.im>=0)o.im=+d.im;const kc=hx(d.kc,'');if(kc){o.kc=kc;o.kt=nm(d.kt,1,100,25);const bg=hx(d.bg,'');if(bg)o.bg=bg}const fr=hx(d.fr,'');if(fr){o.fr=fr;o.fw=nm(d.fw,0.5,10,2)}return o}
+ if(d.im!=null&&Number.isInteger(+d.im)&&+d.im>=0)o.im=+d.im;const kc=hx(d.kc,'');if(kc){o.kc=kc;o.kt=nm(d.kt,1,100,25);const bg=hx(d.bg,'');if(bg)o.bg=bg}const fr=hx(d.fr,'');if(fr){o.fr=fr;o.fw=nm(d.fw,0.5,10,2)}const cg=cgNorm(d.cg);if(cg)o.cg=cg;return o}
 // גודל מקסימלי (בצד הארוך) לתמונה פרטית של משבצת: הצורך ב-600 DPI (28.11, חדות) כפול 1.5 (מרווח לזום), לפחות 600, עד CAP
 const imgCap=L=>!L||!L.n?600:Math.round(clamp(Math.max(L.w,L.h)*1.5/25.4*HDPI,600,CAP));
 /* ---------- 28.11.2026 (חדות): רזולוציית עמוד ההדפסה ----------
@@ -184,7 +184,7 @@ function projPack(st){st=st||{};const o={v:1,name:String(st.name||'').slice(0,60
  imgs:(st.imgs||[]).map(m=>m?{id:String(m.id),name:String(m.name||'').slice(0,60),w:m.w|0,h:m.h|0,cap:m.cap|0}:null)};if(st.mx)o.mx=st.mx;if(st.src)o.src=String(st.src).slice(0,40);return JSON.parse(JSON.stringify(o))}
 function projUnpack(rec){if(!rec||typeof rec!=='object'||!Array.isArray(rec.imgs))return null;
  const imgs=rec.imgs.map(m=>m&&m.id&&m.w>0&&m.h>0?{id:String(m.id),name:String(m.name||'תמונה').slice(0,60),w:m.w|0,h:m.h|0,cap:m.cap>0?m.cap|0:CAP}:null),ok=i=>Number.isInteger(i)&&i>=0&&i<imgs.length&&!!imgs[i];
- let ds=(Array.isArray(rec.ds)?rec.ds:[]).slice(0,64).map(normD);if(!ds.length)ds=[newD(0)];ds.forEach(d=>{if(d.im!=null&&!ok(d.im))delete d.im});
+ let ds=(Array.isArray(rec.ds)?rec.ds:[]).slice(0,64).map(normD);if(!ds.length)ds=[newD(0)];ds.forEach(d=>{if(d.im!=null&&!ok(d.im))delete d.im;if(d.cg){d.cg=d.cg.filter(ok);if(d.cg.length<2)delete d.cg}});
  const mx=mxNorm(rec.mx,ds.length),cu0=rec.cu||{},cu={sh:cu0.sh==='s'||cu0.sh==='r'?cu0.sh:'c',w:nm(cu0.w,10,200,50),h:nm(cu0.h,10,287,50)},k=rec.k==='mx'&&mx?'mx':rec.k==='cu'||LAYS.some(x=>x[0]===rec.k)?rec.k:'c12';
  const n=k==='mx'?mx.sd.length:layout(k,cu).n,slots=(Array.isArray(rec.slots)?rec.slots:[]).slice(0,n).map(s=>({d:s&&Number.isInteger(+s.d)&&+s.d>=0&&+s.d<ds.length?+s.d:0}));
  let gi=ok(rec.gi)?rec.gi:imgs.findIndex(Boolean);
@@ -266,7 +266,15 @@ function mbFit(iw,ih,mode){const bl=PG.bl,W=PG.w-2*PG.m,H=PG.h-2*PG.m,r=iw>ih*1.
  const BW=W+2*bl,BH=H+2*bl,k=Math.max(BW/a,BH/b),cw=BW/k,ch=BH/k,sw=r?ch:cw,sh=r?cw:ch;
  return{r,x:PG.m-bl,y:PG.m-bl,w:BW,h:BH,sx:(iw-sw)/2,sy:(ih-sh)/2,sw,sh,cut:{x:PG.m,y:PG.m,w:W,h:H}}}
 const MBMAX=50; // כמה קבצים בבת אחת: עד 50 דפים
-const API={TXMAX,rsNorm,normT,CPMAX,cpN,rep,mbFit,MBMAX,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack};
+/* 11.12.2026 (בעל העסק): קולאז' – כמה תמונות על דף A4 מלא, ברשת אוטומטית ושווה; כל תמונה ממלאת את התא שלה (cover).
+   d.cg – אינדקסים של תמונות (2–CG_MAX, בלי כפילויות). פעיל רק בפריסה 'full' (cgOn); עיצוב בלי השדה – בדיוק כמו קודם */
+const CG_MAX=8,CG_GAP=2;
+function cgNorm(v){if(!Array.isArray(v))return null;const o=[];for(const x of v){const i=+x;if(Number.isInteger(i)&&i>=0&&i<64&&!o.includes(i))o.push(i);if(o.length>=CG_MAX)break}return o.length>=2?o:null}
+const cgOn=(k,d)=>k==='full'&&!!d&&Array.isArray(d.cg)&&d.cg.length>=2;
+// n תאים שווים במלבן W×H (רווח g): הרשת שנותנת את התא הגדול ביותר (לפי הצלע הקצרה), בשוויון – פחות תאים ריקים. שורה אחרונה חלקית – ממורכזת. x,y – ביחס לפינה
+function cgCells(n,W,H,g){let b=null;g=g==null?CG_GAP:g;for(let c=1;c<=n;c++){const r=Math.ceil(n/c),w=(W-(c-1)*g)/c,h=(H-(r-1)*g)/r,s=Math.min(w,h);if(w>0&&h>0&&(!b||s>b.s+1e-9||(Math.abs(s-b.s)<1e-9&&c*r<b.c*b.r)))b={c,r,w,h,s}}
+ const out=[];if(!b)return out;for(let i=0;i<n;i++){const y=Math.floor(i/b.c),x=i%b.c,inRow=y===b.r-1?n-y*b.c:b.c,dx=(b.c-inRow)*(b.w+g)/2;out.push({x:dx+x*(b.w+g),y:y*(b.h+g),w:b.w,h:b.h})}return out}
+const API={TXMAX,rsNorm,normT,CPMAX,cpN,rep,mbFit,MBMAX,PG,K,PT,DPI,CAP,HDPI,CAPH,DPIS,dpiPlan,capG,pxD,dpiNext,dpiTry,dpiOfW,LAYS,inkFrac,BLANK_MIN,BLANK_MSG,albNorm,albQ,albFind,albLay,calId,albCrop,MXP,MXS,pack,focus,draft,mxNorm,mxLay,fitGrid,fitFill,place,layout,layTxt,laySz,cm,dpi,grade,CAL0,calNorm,calFrom,calMap,calXf,pdfScale,fitCap,levels,luts,adjust,adjNeeded,visual,mkPdf,newD,mkHist,hexRgb,keyColor,normD,imgCap,projPack,projUnpack,CG_MAX,CG_GAP,cgNorm,cgOn,cgCells};
 root.EdbCore=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined')return;
@@ -289,6 +297,8 @@ const freeCv=c=>{if(c){c.width=0;c.height=0}};
 const freeImg=m=>{if(m){freeCv(m.c);freeCv(m.p)}};
 // סבב 2ב: כל התמונות של העבודה (imgs; האינדקס יציב, מקום ריק = null). S.img = התמונה הכללית (imgs[gi]); לכל עיצוב (ds[i]) אפשר im = תמונה פרטית
 const imgOfD=d=>d&&d.im!=null&&S.imgs[d.im]?S.imgs[d.im]:S.img;
+// 11.12.2026: קולאז' (d.cg, רק ב-A4 מלא) – התמונות לציור (EdbEdit.draw o.cg). full – העותק המלא (הדפסה), אחרת – העותק הקטן (תצוגה)
+const cgOf=(L,d,full)=>L&&cgOn(L.k,d)?i=>{const m=S.imgs[i];return m?{img:m,src:full?m.c:m.p}:null}:null;
 const curD=()=>{const L=lay(),i=S.selS>=0&&S.selS<S.slots.length?S.selS:(L.j0||0);return S.ds[S.slots[i]?S.slots[i].d:0]||S.ds[0]};
 // גודל המשבצת של עיצוב (טיוטה משולבת: לכל עיצוב מידה משלו) – לעורך / למד האיכות
 const szD=d=>{const L=lay();if(L.k!=='mx')return L;const di=S.ds.indexOf(d),j=di<0?-1:S.slots.findIndex(x=>x.d===di);if(j<0)return L;let p=0,k=j;while(p<S.mx.pages.length&&k>=S.mx.pages[p].slots.length){k-=S.mx.pages[p].slots.length;p++}const q=S.mx.pages[p]&&S.mx.pages[p].slots[k];return q?{w:q.w,h:q.h,shape:q.sh}:L};
@@ -357,7 +367,7 @@ function pgPaint(c,hl){const E=root.EdbEdit,L=lay(),W=c.width,H=c.height,k=W/PG.
  g.setTransform(1,0,0,1,0,0);g.fillStyle='#fff';g.fillRect(0,0,W,H);if(!L.n||!E)return;const tiles={};
  try{L.slots.forEach((q,i)=>{const j=q.j!=null?q.j:i,di=S.slots[j]?S.slots[j].d:0,d=S.ds[di]||S.ds[0],I=imgOfD(d);if(!I)return;
   const qw=qW(q),qh=qH(q);let tc=tiles[di];if(!tc){const sw=Math.max(8,Math.round(qw*k*1.5)),sh=Math.max(8,Math.round(qh*k*1.5));tc=tiles[di]=document.createElement('canvas');tc.width=sw;tc.height=sh;
-   E.draw(tc.getContext('2d'),sw,sh,{d,img:I,src:I.p,ox:0,oy:0,ppm:sw/qw,wMm:qw,hMm:qh,shape:q.sh||L.shape,bl:0})}
+   E.draw(tc.getContext('2d'),sw,sh,{d,img:I,src:I.p,ox:0,oy:0,ppm:sw/qw,wMm:qw,hMm:qh,shape:q.sh||L.shape,bl:0,cg:cgOf(L,d)})}
   g.imageSmoothingQuality='high';const cc=(q.sh||L.shape)==='c';if(cc){g.save();g.beginPath();g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k,0,Math.PI*2);g.clip()}if(q.rt){g.save();g.translate((q.x+q.w)*k,q.y*k);g.rotate(Math.PI/2);g.drawImage(tc,0,0,q.h*k,q.w*k);g.restore()}else g.drawImage(tc,q.x*k,q.y*k,q.w*k,q.h*k);if(cc)g.restore()})}finally{Object.values(tiles).forEach(freeCv)}
  if(S.cut){g.strokeStyle='#999';g.lineWidth=1;L.slots.forEach(q=>{g.beginPath();if((q.sh||L.shape)==='c')g.arc((q.x+q.w/2)*k,(q.y+q.h/2)*k,q.w/2*k,0,Math.PI*2);else g.rect(q.x*k,q.y*k,q.w*k,q.h*k);g.stroke()})}
  g.setLineDash([4,3]);g.strokeStyle='#bbb';g.lineWidth=1;g.strokeRect(PG.m*k,PG.m*k,(PG.w-2*PG.m)*k,(PG.h-2*PG.m)*k);g.setLineDash([]);
@@ -448,6 +458,14 @@ const cloneD=d=>JSON.parse(JSON.stringify(d));
 function fork(i){if(!S.slots[i]||S.slots[i].d!==0)return;S.ds.push(cloneD(S.ds[0]));S.slots[i].d=S.ds.length-1}
 function slotImg(src,w,h,name,blob){const i=S.selS;lay();if(i<0||!S.slots[i])return;const k=addImg(mkImg(src,w,h,name,imgCap(lay()),blob));fork(i);
  const d=S.ds[S.slots[i].d];Object.assign(d,{x:0,y:0,z:1,rot:0,fl:false,im:k});delete d.kc;delete d.kt;S.mode='one';mark()}
+// 11.12.2026 (בעל העסק): קולאז' – התמונות L (אינדקסים ב-S.imgs) על דף A4 מלא אחד, ברשת שווה. עיצוב אחד: הכיתובים והמסגרת של העיצוב הנוכחי נשמרים
+function cgSet(L){L=(Array.isArray(L)?L:[]).filter((i,j,a)=>S.imgs[i]&&a.indexOf(i)===j).slice(0,CG_MAX);if(L.length<2){toast('לקולאז\' צריך לפחות 2 תמונות');return false}
+ relay(()=>{const d=Object.assign(cloneD(curD()),{x:0,y:0,z:1,rot:0,fl:false,im:L[0],cg:L});delete d.kc;delete d.kt;delete d.bg;S.ds=[d];S.mx=null;S.mxp=0;S.k='full';S.slots=[{d:0}];S.selS=-1;S.sel=-1;S.mode='all'});return true}
+// הוספת תמונות מהמכשיר לקולאז' (עותק עד CG_CAP בצד הארוך – מספיק לתא ב-A4, וחוסך זיכרון בטלפון)
+const CG_CAP=2400;
+async function cgAdd(files){if(S.busy||!files||!files.length)return;const d=curD(),cur=lay().k==='full'&&cgOn('full',d)?d.cg.slice():(S.gi>=0&&S.imgs[S.gi]?[S.gi]:[]),L=[];S.busy=1;redraw();
+ try{for(const f of files){if(cur.length+L.length>=CG_MAX){toast('עד '+CG_MAX+' תמונות בקולאז\'');break}const im=await loadImg(f);try{L.push(addImg(mkImg(im,im.naturalWidth,im.naturalHeight,f.name,CG_CAP,f.size<=25e6?f:null)))}finally{im.src=''}}
+  S.busy=0;if(!cgSet(cur.concat(L)))redraw()}catch(e){S.busy=0;toast(e.message||'התמונה לא נפתחה');redraw()}}
 const tgtSlot=el=>!!(el&&el.dataset&&el.dataset.t==='s'&&S.mode==='one'&&S.selS>=0);
 CHG.edbImg=async el=>{const f=el.files&&el.files[0],sl=tgtSlot(el),all=el.files?Array.from(el.files):[];el.value='';if(!f)return;
  if(all.length>1&&!sl){await mbOpen(all.map(x=>({blob:x,name:x.name})));return} // 9.12.2026: כמה קבצים – הדפסה אחתS.busy=1;redraw();
@@ -621,7 +639,7 @@ async function openProj(id,silent){if(S.busy)return;S.busy=1;redraw();
   resetWork();const L=[];
   for(const m of st.imgs){if(!m){L.push(null);continue}const b=await dbGet('img',id+'|'+m.id);if(!b){L.push(null);continue}
    const im=await loadImg(b);try{const o=mkImg(im,im.naturalWidth,im.naturalHeight,m.name,m.cap,null);o.id=m.id;o.stored=true;L.push(o)}finally{im.src=''}}
-  st.ds.forEach(d=>{if(d.im!=null&&!L[d.im])delete d.im});if(!L[st.gi])st.gi=L.findIndex(Boolean);if(st.gi<0)throw new Error('noimg');
+  st.ds.forEach(d=>{if(d.im!=null&&!L[d.im])delete d.im;if(d.cg){d.cg=d.cg.filter(i=>L[i]);if(d.cg.length<2)delete d.cg}});if(!L[st.gi])st.gi=L.findIndex(Boolean);if(st.gi<0)throw new Error('noimg');
   S.imgs=L;S.gi=st.gi;S.img=L[st.gi];S.k=st.k;S.cu=st.cu;S.cut=st.cut;S.ds=st.ds;S.slots=st.slots;S.mx=st.mx||null;S.mxp=0;S.src=st.src||'';S.L=null;S.pid=id;S.ow=rec.ow;S.pr=rec.pr===1?1:0;S.pname=st.name||autoName();lsSet(id);
   lay();H=mkHist(30);H.init(snap());S.st=2;S.saveErr='';if(!silent)closeDlg();toast(silent?'ממשיכים מהעבודה האחרונה (פרויקט חדש: בצעד 1)':'הפרויקט נפתח')}
  catch(e){resetWork();if(silent)lsSet('');else toast('הפרויקט לא נפתח')}
@@ -717,7 +735,7 @@ ACT.edbHow=async el=>{const o=PEND;PEND=null;if(!o)return;closeDlg();o.how=el.da
 // 30.11: p – דף בטיוטה המשולבת (ברירת מחדל: הדף המוצג); לכל עיצוב – המידה והצורה של המשבצות שלו
 async function build(dpi,pdf,p){const L0=lay(),L=p!=null&&L0.k==='mx'?mxLay(S.mx,p,-1):L0,E=root.EdbEdit,bl=PG.bl,jOf=(q,i)=>q.j!=null?q.j:i,used=[...new Set(L.slots.map((q,i)=>S.slots[jOf(q,i)].d))],imgs=[],cvs=[],ix={};
  try{for(const di of used){const d=S.ds[di],I=imgOfD(d);if(!d||!I)continue;const q0=L.slots.find((q,i)=>S.slots[jOf(q,i)].d===di),w=qW(q0),h=qH(q0),W=pxD(w+2*bl,dpi),H=pxD(h+2*bl,dpi),{c,g}=cvNew(W,H);cvs.push(c);
-  E.draw(g,W,H,{d,img:I,src:I.c,ox:bl*W/(w+2*bl),oy:bl*H/(h+2*bl),ppm:W/(w+2*bl),wMm:w,hMm:h,shape:q0.sh||L.shape,bl});
+  E.draw(g,W,H,{d,img:I,src:I.c,ox:bl*W/(w+2*bl),oy:bl*H/(h+2*bl),ppm:W/(w+2*bl),wMm:w,hMm:h,shape:q0.sh||L.shape,bl,cg:cgOf(L,d,1)});
   ix[di]=cvs.length-1;if(pdf)imgs.push(await imgOf(c))}}catch(e){cvs.forEach(freeCv);E.freeKey();throw e}
  const pg={imgs,draws:L.slots.map((q,i)=>Object.assign({i:ix[S.slots[jOf(q,i)].d],x:q.x-bl,y:q.y-bl,w:q.w+2*bl,h:q.h+2*bl},(q.sh||L.shape)==='c'?{c:1}:{},q.rt?{r:1}:{})).filter(d=>d.i!=null),cuts:S.cut?L.slots.map(q=>({c:(q.sh||L.shape)==='c',x:q.x,y:q.y,w:q.w,h:q.h})):[],cal:calGet()};
  E.freeKey();return{pg,cvs}}
@@ -1007,5 +1025,5 @@ try{document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.pid&
 async function shareIn(f){if(!ok()||!f)return false;try{if(S.pid&&S.img){commit();await save()}}catch(e){}resetWork();S.rst=1;/* בלי השאלה "להמשיך את העבודה הקודמת?" */
  try{if(typeof closeDlg==='function')closeDlg()}catch(e){}if(cur().v!=='edb'&&typeof root.go==='function')root.go('edb');
  const el={files:[f],value:'',dataset:{}};if(String(f.type||'')==='application/pdf')await CHG.edbPdf(el);else await CHG.edbImg(el);return true}
-root.EdbPrint={sec,shareIn,fromBlobs,fromPlan,fromSpec,bizOf,askBiz:a=>{PV.ask=a;setTimeout(pvAskBiz,400)},szD,S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
+root.EdbPrint={sec,shareIn,fromBlobs,fromPlan,fromSpec,bizOf,askBiz:a=>{PV.ask=a;setTimeout(pvAskBiz,400)},szD,S,AL,fromBlob,pdfOpen,blankChk,albGet,pvSoon,pvDraw,send,go,build,pageImg,pageBlob,calGet,setImg,ok,redraw,lay,mark,imgOfD,cgOf,cgSet,cgAdd,cd:curD,ci:()=>imgOfD(curD()),commit,save,hstep,openProj,albLoad};
 })(typeof window!=='undefined'?window:globalThis);

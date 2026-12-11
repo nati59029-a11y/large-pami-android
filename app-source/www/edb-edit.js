@@ -29,7 +29,11 @@ function keyed(src,kc,kt){const rgb=C.hexRgb(kc);if(!rgb||!src||!src.width)retur
 function freeKey(){while(KCH.length){const e=KCH.pop();e.cv.width=e.cv.height=0}}
 function draw(g,W,H,o){const d=o.d,I=o.img,wp=o.wMm*o.ppm,hp=o.hMm*o.ppm,SRC=d.kc&&o.src?keyed(o.src,d.kc,+d.kt||25):o.src;
  g.save();g.setTransform(1,0,0,1,0,0);g.fillStyle=d.kc&&d.bg?d.bg:'#fff';g.fillRect(0,0,W,H);
- if(I&&SRC){const f=cov(I,d,wp,hp,(o.bl||0)*o.ppm),sc=f.sc;
+ const CG=o.cg&&Array.isArray(d.cg)&&d.cg.length>1?d.cg:null; // 11.12.2026: קולאז' – o.cg(i) → {img,src} של תמונה i (רק כשהפריסה A4 מלא); בלי – כמו קודם
+ if(CG){const B=(o.bl||0)*o.ppm,G=C.cgCells(CG.length,wp+2*B,hp+2*B,C.CG_GAP*o.ppm);g.imageSmoothingQuality='high';
+  G.forEach((c,i)=>{const m=o.cg(CG[i]);if(!m||!m.img||!m.src||!(m.img.w>0&&m.img.h>0))return;const x=o.ox-B+c.x,y=o.oy-B+c.y,k=Math.max(c.w/m.img.w,c.h/m.img.h),iw=m.img.w*k,ih=m.img.h*k;
+   g.save();g.beginPath();g.rect(x,y,c.w,c.h);g.clip();g.drawImage(m.src,x+(c.w-iw)/2,y+(c.h-ih)/2,iw,ih);g.restore()})}
+ else if(I&&SRC){const f=cov(I,d,wp,hp,(o.bl||0)*o.ppm),sc=f.sc;
   g.translate(o.ox+wp/2+f.tx,o.oy+hp/2+f.ty);g.rotate((+d.rot||0)*DEG);g.scale(d.fl?-1:1,1);g.imageSmoothingQuality='high';
   g.drawImage(SRC,-I.w*sc/2,-I.h*sc/2,I.w*sc,I.h*sc);g.setTransform(1,0,0,1,0,0)}
  if(C.adjNeeded(d)){const L=C.luts(I&&I.lv,d.auto,d.br,d.ct);for(let y=0;y<H;y+=256){const h=Math.min(256,H-y),id=g.getImageData(0,y,W,h);C.adjust(id.data,L,d.sat);g.putImageData(id,0,y)}}
@@ -64,8 +68,16 @@ ${d.kc?rng('kt','רגישות (כמה צבעים דומים יוסרו)',1,80,1,
 ${sec('fr','מסגרת'+(d.fr?' (פעילה)':''),`<p class="note" style="margin:4px 0 8px">קו צבעוני בתוך קצה הצורה, לפי המידה האמיתית בדף.</p>
 <div class="edR" style="align-items:center"><label class="f" style="flex:1"><span>צבע המסגרת${d.fr?'':' (עכשיו: בלי מסגרת)'}</span><input type="color" data-c="edbFr" value="${esc(d.fr||'#d4af37')}" style="width:100%;min-height:44px"></label>${d.fr?'<button class="btn g s" data-a="edbFrOff" style="min-height:44px">בלי מסגרת</button>':''}</div>
 ${d.fr?rng('fw','עובי המסגרת (מ"מ)',0.5,10,0.5,d.fw||2):''}`)}
+${sec('cg','קולאז\' – כמה תמונות בדף'+(Array.isArray(d.cg)&&d.cg.length>1&&L.k==='full'?' (פעיל)':''),cgHtml(d,L))}
 ${sec('txt','כיתוב'+(d.tx.length?' ('+d.tx.length+(d.tx.length===1?' שורה)':' שורות)'):''),txtHtml(d,L,sel,t))}`;
  return h}
+// 11.12.2026 (בעל העסק): קולאז' – כמה תמונות על דף A4 מלא, ברשת שווה (d.cg). הכפתור עובר לבד ל-A4 מלא
+function cgHtml(d,L){const n=S().imgs.filter(Boolean).length,on=Array.isArray(d.cg)&&d.cg.length>1,act=on&&L.k==='full',b='min-height:44px;flex:1';
+ return `<p class="note" style="margin:4px 0 8px">כמה תמונות על דף A4 מלא אחד, ברשת שווה. כל תמונה ממלאת את המשבצת שלה. עד ${C.CG_MAX} תמונות.</p>
+${on&&!act?'<div class="edWarn">הקולאז\' פעיל רק בפריסה "A4 מלא".</div>':''}<div class="edR" style="flex-wrap:wrap">
+<label class="btn ${act?'g ':''}s" style="${b};display:flex;align-items:center;justify-content:center">${act?'+ עוד תמונות':'🧩 בחירת תמונות לקולאז\''}<input type="file" accept="image/*" multiple data-c="edbCgAdd" hidden></label>
+${on&&!act?`<button class="btn s" data-a="edbCg" style="${b}">חזרה לקולאז' (A4 מלא)</button>`:!on&&n>=2?`<button class="btn g s" data-a="edbCg" style="${b}">קולאז' מ-${n} התמונות שבעבודה</button>`:''}
+${on?`<button class="btn g s" data-a="edbCgOff" style="${b}">ביטול הקולאז'</button>`:''}</div>${act?`<p class="note" style="margin:6px 0 0">בקולאז': ${d.cg.length} תמונות</p>`:''}`}
 function txtHtml(d,L,sel,t){let h=`<div class="edR"><span></span><button class="btn g s" data-a="edbTAdd" style="flex:none">+ שורה חדשה</button></div>
 ${d.tx.length?`<div class="edR" style="flex-wrap:wrap;margin-top:8px">${d.tx.map((x,i)=>`<button class="btn s ${i===sel?'':'g'}" data-a="edbTSel" data-v="${i}" style="flex:none;max-width:48%;overflow:hidden">${esc(String(x.s||'').slice(0,14)||'(ריק)')}</button>`).join('')}</div>`:''}`;
  if(t)h+=`<label class="f"><span>הטקסט</span><input id="edbTIn" data-i="edbT" data-k="s" value="${esc(t.s)}" maxlength="60" dir="rtl" enterkeyhint="enter"></label>
@@ -89,7 +101,7 @@ function mount(){const c=document.getElementById('edbCv');if(!c)return;E.cv=c;co
  paintNow();try{if(document.fonts&&document.fonts.ready)document.fonts.ready.then(soon)}catch(e){}}
 function unmount(){E.pick=false;E.cv=null;E.ptr.clear();E.drag=null;E.pin=null}
 function paintNow(){const c=E.cv;if(!c||!c.isConnected)return;const L=P().lay(),d=D(),I=P().imgOfD(d);
- draw(c.getContext('2d'),c.width,c.height,{d,img:I,src:I&&I.p,ox:E.pad*E.ppm,oy:E.pad*E.ppm,ppm:E.ppm,wMm:L.w,hMm:L.h,shape:L.shape,prev:1});
+ draw(c.getContext('2d'),c.width,c.height,{d,img:I,src:I&&I.p,ox:E.pad*E.ppm,oy:E.pad*E.ppm,ppm:E.ppm,wMm:L.w,hMm:L.h,shape:L.shape,prev:1,cg:P().cgOf?P().cgOf(L,d):null});
  const q=quality(d),e=document.getElementById('edbQ');if(e&&q)e.innerHTML=`<span class="edQ ${q.c}"><i></i>איכות הדפסה: ${q.d} DPI – ${q.t}</span>`;
  try{if(P().pvSoon)P().pvSoon()}catch(x){}} // סבב 2: תצוגת הדף מתעדכנת (לכל היותר פעם ב-300ms)
 const soon=()=>{try{P().mark()}catch(e){}if(E.raf)return;E.raf=requestAnimationFrame(()=>{E.raf=0;paintNow()})};
@@ -136,6 +148,10 @@ ACT.edbBgOff=()=>{const d=D();delete d.bg;P().redraw()};
 // 11.12.2026: מסגרת סביב הצורה (d.fr צבע, d.fw עובי במ"מ); בלי d.fr – אין מסגרת
 CHG.edbFr=el=>{const d=D(),v=String(el.value||'').toLowerCase();if(!/^#[0-9a-f]{6}$/.test(v))return;d.fr=v;if(!d.fw)d.fw=2;P().redraw()};
 ACT.edbFrOff=()=>{const d=D();delete d.fr;delete d.fw;P().redraw()};
+// 11.12.2026: קולאז' (d.cg) – מכל התמונות שבעבודה / מתמונות חדשות מהמכשיר; ביטול – חזרה לתמונה אחת (הראשונה בקולאז')
+ACT.edbCg=()=>{const d=D(),sv=S(),all=[sv.gi].concat(sv.imgs.map((m,i)=>m?i:-1)).filter(i=>i>=0&&sv.imgs[i]);P().cgSet(Array.isArray(d.cg)&&d.cg.length>1?d.cg:all)};
+CHG.edbCgAdd=el=>{const f=el.files?Array.from(el.files):[];el.value='';if(f.length)P().cgAdd(f)};
+ACT.edbCgOff=()=>{const d=D();delete d.cg;P().redraw()};
 ACT.edbFl=()=>{const d=D();d.fl=!d.fl;soon()};
 ACT.edbFit=el=>{const d=D(),v=el.dataset.v,I=P().imgOfD(d),L=P().lay();if(v==='reset'){Object.assign(d,{x:0,y:0,z:1,rot:0,fl:false})}else{d.x=0;d.y=0;
  if(v==='cover')d.z=1;else if(I){const q=Math.round(d.rot/90)%2!==0,a=q?I.h:I.w,b=q?I.w:I.h;d.z=Math.max(0.3,Math.min(L.w/a,L.h/b)/Math.max(L.w/a,L.h/b))}}sync();soon()};
