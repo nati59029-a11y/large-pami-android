@@ -1108,6 +1108,8 @@ async function invOf(db, x) {
 // 24.11.2026 (בעל העסק): חשבונית / קבלה / תעודת משלוח / זיכוי שהגיעו כקובץ מצורף – נקלטים בתור החשבוניות (קליטת חשבוניות), ולא נפתחת עליהם משימה
 const INV_TASK_RE = /חשבונ|קבלה|קבלות|תעוד(?:ת|ות) משלוח|זיכוי|invoice|receipt/i;
 const invTask = (x, task) => hasFile(x) && INV_TASK_RE.test(String((task && task.title) || '') + ' ' + String((task && task.why) || ''));
+const EDB_TAKEN = ['q', 'work', 'rq', 'rwork', 'ok', 'dup']; // בתור, בבדיקה, או נקלט ברשימת הדף האכיל (edb-mail.js fin)
+const edbMail = (x) => !!x && (EDB_TAKEN.includes(x.edb) || !!x.edbR || (hasFile(x) && (EMx.hasEdb(x.subj) || EMx.hasEdb(x.text))));
 const hasFile = (x) => !!x && ((Array.isArray(x.files) && x.files.length > 0) || (Array.isArray(x.flags) && x.flags.includes('file')));
 // 16.11.2026: שאלת הבהרה למנהל (רק כשהמזכירה לא בטוחה). טקסט נקי, שורה אחת, עד 200 תווים. '' = אין שאלה (גם מוחק שאלה קודמת בדיוק)
 const askOf = (v) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) : '';
@@ -1118,6 +1120,9 @@ async function mailTask(db, id, x, task, now) {
   const sc = T.scope() || {}, biz = sc.biz;
   if (!task || !task.title || !biz || !biz.features || biz.features.tasks !== true) return '';
   if (invTask(x, task)) return ''; // חשבונית וכו' – לקליטת החשבוניות, לא למשימות
+  // 11.12.2026 (בעל העסק): מייל של דף אכיל (נקלט בתור הדף האכיל, או תשובה בשרשור שלו, או "דף אכיל" + קובץ) – מטופל במסך הדף האכיל, בלי משימה
+  if (edbMail(x)) return '';
+  try { const s = await db.doc('sec_in/' + id).get(); if (s.exists && edbMail(s.data())) return ''; } catch (e) { logger.warn('secretary-google: edb check failed', { reason: (e && e.code) || 'error' }); }
   const [cs, ad] = await Promise.all([db.doc('sec_cfg/main').get(), db.collection('admins').get()]);
   const cfg = C.cfgOf(cs, sc.bizId);
   const to = [], toN = [];

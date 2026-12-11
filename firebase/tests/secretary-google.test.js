@@ -1611,6 +1611,15 @@ describe('שלב ב: מענה אוטומטי למיילים', () => {
     assert.ok(tS && /יש קובץ מצורף/.test(tS.txt), 'מסמך שאינו חשבונית – משימה');
     const gS = await call('secMail', M1, { op: 'get', id: idS });
     assert.ok(gS.ok, gS.msg); assert.ok(Array.isArray(gS.r.mail.inv));
+    // 11.12.2026: מייל של דף אכיל (כתוב "דף אכיל" + קובץ, או שנקלט בתור הדף האכיל) – מטופל במסך הדף האכיל, בלי משימה
+    AIR = Object.assign({}, AIR, { task: { title: 'בדיקת קובץ להדפסה על דף אכיל', why: 'הלקוח צירף תמונה' } });
+    const idE = await mail({ subject: 'להדפיס על דף אכיל', text: 'תודה רבה', files: ['cake.jpg'] });
+    await work(idE);
+    assert.equal(await get(`b/${A}/tasks/m-${idE}`), null, 'דף אכיל + קובץ – בלי משימה');
+    const idE2 = await mail({ subject: 'בקשה', text: 'אפשר להוריד את השורה למטה', files: ['pic.jpg'] });
+    await prep((d) => d.doc(`b/${A}/sec_in/${idE2}`).update({ edb: 'ok' }));
+    await work(idE2);
+    assert.equal(await get(`b/${A}/tasks/m-${idE2}`), null, 'נקלט ברשימת הדף האכיל – בלי משימה');
     // עסק בלי תוספת המשימות
     await prep((d) => d.doc('b/' + A).update({ 'features.tasks': false }));
     const id2 = await mail({ subject: 'עוד משלוח' });

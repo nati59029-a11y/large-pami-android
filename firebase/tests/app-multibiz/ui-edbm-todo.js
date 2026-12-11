@@ -82,6 +82,9 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   await pm.evaluate(() => EdbMail.list()); await until(() => pm.evaluate(() => !!document.querySelector('[data-a=edbmTodo]')), 15000);
   const bar = await txt(pm, '[data-a=edbmTodo]');
   check('1 ברשימה: כפתור "לטיפול (3)" (ביקשה נציג, שאלה, תקלה בהדפסה) ו"הגדרות גיטי" למנהל', /לטיפול \(3\)/.test(bar) && !!(await pm.$('[data-a=edbmCfg]')), bar);
+  // 11.12.2026 (בעל העסק): פריט "חדש" (אף אחד עוד לא טיפל בו) – נספר גם הוא, והכפתור מסומן
+  const nw = await pm.evaluate(() => { const M = EdbMail.M, n0 = EdbMail.nTodo(); M.L.push({ id: 'mz', from: 'x@cust.example', files: [], at: Date.now() }); const n1 = EdbMail.nTodo(); M.L.pop(); return { n0, n1, st: EdbMail.gst({ files: [] }).t }; });
+  check('1א פריט "חדש" נספר ב"לטיפול"', nw.n0 === 3 && nw.n1 === 4 && nw.st === 'חדש', nw);
   const L0 = await txt(pm, '#dlg');
   check('1 בכרטיס: "ביקשה נציג אנושי" ו"לטיפול: הלקוחה שאלה שאלה"', /הלקוחה ביקשה נציג אנושי – גיטי לא עונה/.test(L0) && /לטיפול: הלקוחה שאלה שאלה/.test(L0) && /גיטי שלחה להדפסה ישירה/.test(L0), L0.slice(0, 400));
   await click(pm, '[data-a=edbmTodo]'); await until(() => pm.evaluate(() => !!document.getElementById('edbmT')), 10000); await H.settle(pm, 300);
