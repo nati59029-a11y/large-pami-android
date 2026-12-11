@@ -24,7 +24,7 @@ describe('שלב ד\' – הגדרות לעסק (edbc/_cfg) ומתג ראשי', 
     assert.equal(a.on, false); assert.equal(b.on, false);
     assert.equal(a.sig, 'גיטי – המזכירה (AI)'); assert.match(a.pick, /יהודה הנשיא 2/); assert.equal(a.pq, true); assert.equal(a.price, 24.9);
     assert.deepEqual(a.hrs, { 0: '10:00-22:00', 1: '10:00-22:00', 2: '10:00-22:00', 3: '10:00-22:00', 4: '10:00-22:00', 5: '09:00-13:30', 6: '' });
-    assert.deepEqual(b, { on: false, sig: '', pick: '', hrs: { 0: '', 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' }, nosig: false, pq: false, price: null, pday: null, tpl: {}, info: '' });
+    assert.deepEqual(b, { on: false, sig: '', pick: '', hrs: { 0: '', 1: '', 2: '', 3: '', 4: '', 5: '', 6: '' }, nosig: false, pq: false, price: null, pday: null, aiDay: 30, tpl: {}, info: '' }); // 11.12.2026: aiDay – עריכות תמונה ב-AI ביום (ברירת מחדל 30)
     assert.equal(a.info, EM.INFO0, '11.12.2026: המידע על העסק – ברירת המחדל רק בלארג\' פעמי'); assert.match(EM.INFO0, /יהודה הנשיא 2/);
   });
   it('שדה שנשמר (גם ריק) גובר על ברירת המחדל; ערכים לא תקינים נופלים', () => {

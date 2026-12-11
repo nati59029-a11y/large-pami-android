@@ -112,7 +112,7 @@ function payAnswer(body) {
   return { candidates: [{ content: { parts: [{ text: typeof r === 'string' ? r : JSON.stringify(r) }], role: 'model' }, finishReason: 'STOP' }], usageMetadata: state.secUsage };
 }
 const state = { payrule: null, bayscan: null, bayscanSeq: [], dr: null, mapqs: null, mapqsSeq: [], mapfix: null, mapfixSeq: [], mapdraftSeq: [], ordparse: null, shelf: null, mapdraft: null, invlines: null, invMaxImg: 0, mode: 'ok', requests: [], listCalls: 0, split: false, fenced: false, delayMs: 0, listDelayMs: 0, gone: [], strict: false, classify: null, sec: null, secUsage: { promptTokenCount: 1000, candidatesTokenCount: 200 } };
-function reset() { state.aiask = null; state.edbm = null; state.secrule = null; state.payrule = null; state.bayscan = null; state.bayscanSeq = []; state.dr = null; state.mapqs = null; state.mapqsSeq = []; state.mapfix = null; state.mapfixSeq = []; state.mapdraftSeq = []; state.ordparse = null; state.shelf = null; state.mapdraft = null; state.invlines = null; state.invMaxImg = 0; state.gone = []; state.strict = false; state.sec = null; state.secUsage = { promptTokenCount: 1000, candidatesTokenCount: 200 }; state.classify = null; state.mode = 'ok'; state.requests = []; state.listCalls = 0; state.split = false; state.fenced = false; state.delayMs = 0; state.listDelayMs = 0; }
+function reset() { state.edbaim = null; state.aiask = null; state.edbm = null; state.secrule = null; state.payrule = null; state.bayscan = null; state.bayscanSeq = []; state.dr = null; state.mapqs = null; state.mapqsSeq = []; state.mapfix = null; state.mapfixSeq = []; state.mapdraftSeq = []; state.ordparse = null; state.shelf = null; state.mapdraft = null; state.invlines = null; state.invMaxImg = 0; state.gone = []; state.strict = false; state.sec = null; state.secUsage = { promptTokenCount: 1000, candidatesTokenCount: 200 }; state.classify = null; state.mode = 'ok'; state.requests = []; state.listCalls = 0; state.split = false; state.fenced = false; state.delayMs = 0; state.listDelayMs = 0; }
 
 function kindOf(body) {
   const si = body && body.systemInstruction && body.systemInstruction.parts && body.systemInstruction.parts[0] && body.systemInstruction.parts[0].text;
@@ -123,7 +123,8 @@ function kindOf(body) {
   if (typeof si === 'string' && si.startsWith('SEC-INV-RULE-V1')) return 'secrule'; // 26.11.2026: הוראה למזכירה בכתיבה חופשית (secretary-inv.js ruleOp)
   if (typeof si === 'string' && si.startsWith('PAY-RULE-V1')) return 'payrule'; // כלל שכר בכתב חופשי (lib/pay-ai.js)
   if (typeof si === 'string' && si.startsWith('POS-OCR-V1')) return 'posocr'; // POS:M6 – מחירון מצילום (functions/pos-ocr.js)
-  if (typeof si === 'string' && /^EDB-MAIL-V\d/.test(si)) return 'edbm'; // דף אכיל מהמייל (28.11.2026, functions/edb-mail.js)
+  if (typeof si === 'string' && /^EDB-MAIL-V\d/.test(si)) return 'edbm';
+  if (typeof si === 'string' && /^EDB-AIM-V\d/.test(si)) return 'edbaim'; // 11.12.2026: עריכת תמונה ב-AI (functions/lib/edb-aimg.js) // דף אכיל מהמייל (28.11.2026, functions/edb-mail.js)
   const t = (((body.contents || [])[0] || {}).parts || [])[0];
   const s = (t && t.text) || '';
   if (s.startsWith('אתה בודק פריט אחד בהקמת חנות')) return 's3bay'; // lib/prompts-bayscan.js (הקמת חנות שלב 5)
@@ -191,6 +192,13 @@ function rawAnswer(kind, body) {
     let r = state.edbm; try { if (typeof r === 'function') r = r(body); } catch (e) { r = 'mock error'; }
     if (r == null) r = { files: Array.from({ length: nf }, (_, i) => ({ i, fit: true })), why: 'mock' };
     return { candidates: [{ content: { parts: [{ text: typeof r === 'string' ? r : JSON.stringify(r) }], role: 'model' }, finishReason: 'STOP' }], usageMetadata: state.secUsage };
+  }
+  // עריכת תמונה (11.12.2026): state.edbaim = { mime, b64 } / פונקציה (body) → { mime, b64 } | null (סירוב – טקסט REFUSED). ברירת מחדל: מחזיר את התמונה שנשלחה
+  if (kind === 'edbaim') {
+    const inl = ((((body.contents || [])[0] || {}).parts || []).find((p) => p.inlineData) || {}).inlineData;
+    let r = state.edbaim; try { if (typeof r === 'function') r = r(body); } catch (e) { r = null; }
+    if (r === undefined || (r === null && state.edbaim == null)) r = inl ? { mime: inl.mimeType, b64: inl.data } : null;
+    return { candidates: [{ content: { parts: r ? [{ inlineData: { mimeType: r.mime, data: r.b64 } }] : [{ text: 'REFUSED' }], role: 'model' }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 1300, candidatesTokenCount: 1290 } };
   }
   if (kind === 'ordparse') return ordAnswer(body || {});
   if (state.mode === 'garbage') return { candidates: [{ content: { parts: [{ text: 'not json' }], role: 'model' }, finishReason: 'STOP' }] };

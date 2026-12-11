@@ -353,6 +353,8 @@ const TPL = {
   qs: { n: 'שאלות הבהרה על הבקשות (כל השאלות במייל אחד)', v: ['list'], req: ['list'], d: 'כדי לבצע את כל הבקשות בדיוק, אני צריכה עוד כמה פרטים:\n{list}\nאפשר פשוט להשיב למייל הזה.' },
   go: { n: '"הבנתי, מבצעת" (לפני התצוגה – כמה בקשות / אחרי שאלות)', v: [], d: 'הבנתי, מבצעת עכשיו. נעדכן ברגע שיהיה מוכן.' },
   nodo: { n: 'בקשות שלא בוצעו (בתצוגה לאישור)', v: ['list'], req: ['list'], d: 'את הבקשות הבאות לא ביצעתי, ונציג/ה מהצוות יטפלו בהן:\n{list}' },
+  // 11.12.2026 (בעל העסק): גיטי שיפרה לבד תמונה באיכות נמוכה / צילום של דף (AI) – "מקורי" מחזיר את התמונה המקורית
+  aiAuto: { n: 'שיפור אוטומטי של התמונה ב-AI (בתצוגה לאישור)', v: [], d: "שיפרנו את איכות התמונה. מעדיפים את המקורית? כתבו 'מקורי'" },
   ai: { n: 'שורת ה-AI (בסוף כל מייל)', v: [], d: AI_LINE, max: 300 },
 };
 const TPL_MAX = 1200, TPL_LINES = 40;
@@ -551,6 +553,7 @@ const SIG0 = 'המזכירה (AI)';
 const HRS_LP = { 0: '10:00-22:00', 1: '10:00-22:00', 2: '10:00-22:00', 3: '10:00-22:00', 4: '10:00-22:00', 5: '09:00-13:30', 6: '' };
 const CFG_LP = { sig: 'גיטי – המזכירה (AI)', pick: "מחכים לכם בלארג' פעמי, יהודה הנשיא 2", hrs: HRS_LP, pq: true, price: 24.9 };
 const SIG_MAX = 60, PICK_MAX = 150, PRICE_MAX = 10000;
+const AIM = require('./edb-aimg'); // 11.12.2026: עריכת תמונה ב-AI – התקרה היומית (aiDay)
 const PR_BIZ_DAY = null, PR_BIZ_MAX = 500; // הדפסה ישירה: תקרה יומית לכל העסק (דפים), שדה pday בהגדרות. בעל העסק: ברירת המחדל – ללא הגבלה (null / ריק)
 const pdayOk = (v) => (Number.isInteger(v) && v >= 0 && v <= PR_BIZ_MAX ? v : null);
 const THR_MAX = 8;        // הודעות אוטומטיות לשרשור (פריט edbm אחד)
@@ -585,16 +588,19 @@ function cfgOf(raw, lp) {
   const H = has('hrs') && r.hrs && typeof r.hrs === 'object' && !Array.isArray(r.hrs) ? r.hrs : has('hrs') ? {} : D.hrs, hrs = {};
   for (let d = 0; d < 7; d++) hrs[d] = hrsOk(H[d]);
   return { on: r.on === true, sig: has('sig') ? oneLine(r.sig, SIG_MAX) : D.sig, pick: has('pick') ? oneLine(r.pick, PICK_MAX) : D.pick, hrs,
-    nosig: r.nosig === true, pq: has('pq') ? r.pq === true : D.pq, price: has('price') ? priceOk(r.price) : D.price, pday: pdayOk(r.pday), tpl: tplOf(r.tpl), info: typeof r.info === 'string' ? infoNorm(r.info).slice(0, INFO_MAX) : lp ? INFO0 : '' }; // info: חסר – ברירת המחדל; ריק שנשמר בכוונה – בלי מידע
+    nosig: r.nosig === true, pq: has('pq') ? r.pq === true : D.pq, price: has('price') ? priceOk(r.price) : D.price, pday: pdayOk(r.pday), aiDay: has('aiDay') && AIM.aiDayOk(r.aiDay) != null ? r.aiDay : AIM.AI_DAY0, tpl: tplOf(r.tpl), info: typeof r.info === 'string' ? infoNorm(r.info).slice(0, INFO_MAX) : lp ? INFO0 : '' }; // info: חסר – ברירת המחדל; ריק שנשמר בכוונה – בלי מידע
 }
 // קלט מהאפליקציה (op 'cfg') → מסמך לשמירה, או null כשמשהו לא תקין (בדיקה קפדנית: רק השדות המוכרים, בסוגים הנכונים)
 function cfgIn(v) {
-  if (!v || typeof v !== 'object' || Array.isArray(v) || !Object.keys(v).every((k) => ['on', 'sig', 'nosig', 'pick', 'hrs', 'pq', 'price', 'pday', 'tpl', 'info'].includes(k))) return null;
+  if (!v || typeof v !== 'object' || Array.isArray(v) || !Object.keys(v).every((k) => ['on', 'sig', 'nosig', 'pick', 'hrs', 'pq', 'price', 'pday', 'tpl', 'info', 'aiDay'].includes(k))) return null;
   if (v.info !== undefined && (typeof v.info !== 'string' || v.info.length > INFO_MAX * 2 || infoNorm(v.info).length > INFO_MAX)) return null; // 11.12.2026: אופציונלי (בלי info – המידע השמור לא משתנה)
   const tp = v.tpl === undefined ? null : tplIn(v.tpl); // 9.12.2026: נוסחים (אופציונלי – בלי tpl הנוסחים השמורים לא משתנים)
   if (tp && tp.err) return null;
   const pd = v.pday === undefined || v.pday === null || (typeof v.pday === 'string' && !v.pday.trim()) ? null : typeof v.pday === 'string' ? Number(v.pday) : v.pday; // ריק = ללא הגבלה
   if (pd !== null && pdayOk(pd) == null) return null;
+  // 11.12.2026: עריכות תמונה ב-AI ביום (0–500, 0 = כבוי; ריק – ברירת המחדל 30). אופציונלי – בלי השדה התקרה השמורה לא משתנה
+  const ad = v.aiDay === undefined ? undefined : v.aiDay === null || (typeof v.aiDay === 'string' && !v.aiDay.trim()) ? AIM.AI_DAY0 : typeof v.aiDay === 'string' ? Number(v.aiDay) : v.aiDay;
+  if (ad !== undefined && AIM.aiDayOk(ad) == null) return null;
   if ((v.nosig !== undefined && typeof v.nosig !== 'boolean') || typeof v.on !== 'boolean' || typeof v.sig !== 'string' || typeof v.pick !== 'string' || typeof v.pq !== 'boolean') return null;
   if (v.sig.length > SIG_MAX * 2 || v.pick.length > PICK_MAX * 2 || !v.hrs || typeof v.hrs !== 'object' || Array.isArray(v.hrs)) return null;
   const hrs = {};
@@ -602,7 +608,7 @@ function cfgIn(v) {
   if (!Object.keys(v.hrs).every((k) => /^[0-6]$/.test(k))) return null;
   const price = v.price === null || v.price === '' ? null : priceOk(typeof v.price === 'string' ? Number(v.price) : v.price);
   if (price === null && v.price !== null && v.price !== '') return null;
-  return Object.assign({ on: v.on, sig: oneLine(v.sig, SIG_MAX), nosig: v.nosig === true, pick: oneLine(v.pick, PICK_MAX), hrs, pq: v.pq, price, pday: pd }, tp ? { tpl: tp.tpl } : {}, v.info !== undefined ? { info: infoNorm(v.info) } : {});
+  return Object.assign({ on: v.on, sig: oneLine(v.sig, SIG_MAX), nosig: v.nosig === true, pick: oneLine(v.pick, PICK_MAX), hrs, pq: v.pq, price, pday: pd }, tp ? { tpl: tp.tpl } : {}, v.info !== undefined ? { info: infoNorm(v.info) } : {}, ad !== undefined ? { aiDay: ad } : {});
 }
 // החתימה בכל מייל: כבוי – בדיוק שורת ה-AI של שלב ב'; דלוק – שם המזכירה (או "המזכירה (AI)") ואחריו שורת ה-AI
 const sigOf = (cfg) => (cfg && cfg.on && !cfg.nosig ? (cfg.sig || SIG0) + '\n' + aiLine(cfg) : aiLine(cfg)); // 11.12.2026: nosig – בלי שורת השם (שורת ה-AI נשארת) // 9.12.2026: שורת ה-AI – מהנוסח השמור (ai), אם יש
@@ -803,7 +809,8 @@ const TD_WHY = { human: 'הלקוחה ביקשה נציג אנושי', q: 'הל�
   lim: 'יותר מדי תמונות להדפסה ישירה', thr: 'הגענו לתקרת ההודעות האוטומטיות בשיחה', addr: 'הגענו לתקרת ההודעות היומית ללקוחה', ask: 'הלקוחה לא השלימה את הפרטים (אחרי 2 שאלות)',
   no: 'הלקוחה לא אישרה הדפסה ישירה', perr: 'ההדפסה בתחנה נכשלה', nostation: 'אין תחנת הדפסה פעילה', stop: '"עצור הכל" פעיל', render: 'הכנת הדף נכשלה', from: 'תשובה לא מהכתובת המקורית (או לא מאומתת)',
   many: 'במייל יותר מ-20 קבצים – נקלטו 20 הראשונים, את השאר לבדוק במייל', thrf: 'הגיעו קבצים בשרשור והמזכירה לא הצליחה לבדוק אותם', req: 'בקשה מיוחדת במייל שגיטי לא הצליחה לבצע לבד', // 9.12.2026
-  tk: 'הבקשות לא התבררו עד הסוף (אחרי סבבי שאלות הבהרה)', part: 'חלק מהבקשות במייל גיטי לא יכלה לבצע – השאר בוצע (הפירוט למטה)' }; // 11.12.2026
+  tk: 'הבקשות לא התבררו עד הסוף (אחרי סבבי שאלות הבהרה)', part: 'חלק מהבקשות במייל גיטי לא יכלה לבצע – השאר בוצע (הפירוט למטה)', // 11.12.2026
+  aiimg: 'עריכת התמונה ב-AI לא בוצעה (הסיבה בפירוט למטה)' };
 
 module.exports = { tdText, HI0, hiText, mailText, wrapT, fullPlan, HX_N, HX_LEN, HX_SYS, hxItem, hxOf, hxPush, hxFrom, hxText, RLM, mailHtml, TPL, TPL_EX, tplIn, tplOf, tplText, tplDef, aiLine, fill, pagesOf, pdfPages, priceLine, isFwd, pickAll, parsePay, slashF, yesMore, humAckText, PR_BIZ_DAY, PRINT_YES_STRICT, prKey, SIG0, CFG_LP, THR_MAX, ADDR_MSG_DAY, PR_IMG_MAX, PR_ADDR_DAY, ASK_ROUNDS, cfgOf, cfgIn, sigOf, priceQ, timeQ, priceCan, priceBody, priceText, INFO_MAX, INFO0, infoNorm, hrsInfo, qaInfo, otherQ, QA_SYS, qaUser, qaClean, parseQa, ackText, pickLine, okText, delayText,
   printAskText, askMissText, ASK2_SYS, yesPrint, plainOf, fullFit, TD_WHY, hrsOk,
