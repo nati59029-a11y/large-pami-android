@@ -138,7 +138,7 @@ function stBox(x){const a=x.ask,v=x.pv,L=[],ans=t=>t?`<div dir="auto" style="mar
 // שלב ג': "שלח" (טיוטה / תיקון שממתינים), "פתח" (הגרסה מהענן לעריכה)
 const oBtn=(x,n)=>n?`<button class="btn g s" data-a="edbmRev" data-v="${esc(x.id)}|${n}" style="margin-top:6px;min-height:44px">פתח לעריכה</button>`:'';
 const dBtns=(x,v)=>`<div style="display:flex;gap:8px;margin-top:6px"><button class="btn" data-a="edbmDs" data-v="${esc(x.id)}" style="min-height:48px;flex:1">שלח ללקוח</button>${v.drv?`<button class="btn g" data-a="edbmRev" data-v="${esc(x.id)}|${v.drv}" style="min-height:48px;flex:1">פתח לעריכה</button>`:''}</div>`;
-async function list(){const H3='<h3>דפים אכילים מהמייל</h3>';dlg(H3+'<p class="note">טוען…</p>');
+async function list(){cfgKeep=null;const H3='<h3>דפים אכילים מהמייל</h3>';dlg(H3+'<p class="note">טוען…</p>');
  try{await load()}catch(e){if(!M.L.length){dlg(H3+`<p class="note">${e&&e.offline?'אין חיבור לאינטרנט – הקבצים נמצאים בענן.':'הרשימה לא נטענה.'}</p><button class="btn g w" data-a="closeDlg">סגירה</button>`);return}}
  paint()}
 function paint(){const d=document.getElementById('dlg'),open=d&&d.open&&document.getElementById('edbmW');
@@ -221,10 +221,17 @@ ACT.edbmRes=async el=>{const id=el&&el.dataset.v;if(!mgr()||!item(id))return;if(
  try{await fnCall('secEdbmPv',{op:'resume',mid:id});toast('הפריט חזר לגיטי')}catch(e){toast('לא נשמר: '+(e&&e.message||e))}await ACT.edbmTodo()};
 // הגדרות גיטי (מנהל): נקרא ונשמר דרך השרת (op cfg) – ברירות המחדל של לארג' פעמי מגיעות מהשרת
 const DAYS=['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
+// 11.12.2026 (תקלה אצל בעל העסק): מעבר מ"הגדרות גיטי" ל"נוסחי הודעות" וחזרה טען את ההגדרות מחדש מהשרת – שינוי שלא נשמר (למשל סימון "גיטי מנהלת…")
+//   נעלם, ו"שמירה" שמרה את המצב הישן. עכשיו מה שבטופס נשמר בצד בזמן המעבר, וחוזר לטופס עם הודעה שעוד לא נשמר
+let cfgKeep=null;
+function cfgGrab(){const g=id=>document.getElementById(id);if(!g('gcOn'))return null;const V=id=>(g(id)||{}).value||'',hrs={};
+ for(let d=0;d<7;d++){const o=V('gcO'+d),c=V('gcC'+d);hrs[d]=o||c?o+'-'+c:''}
+ const pr=V('gcPrice').trim(),pd=V('gcPday').trim();return{on:g('gcOn').checked,sig:V('gcSig'),pick:V('gcPick'),hrs,pq:!!(g('gcPq')||{}).checked,price:pr===''?null:Number(pr),pday:pd===''?null:Number(pd)}}
 ACT.edbmCfg=async()=>{if(!mgr())return;dlg('<h3>הגדרות גיטי</h3><p class="note">טוען…</p>');let c;
  try{c=(await fnCall('secEdbmPv',{op:'cfg'})).cfg}catch(e){dlg(`<h3>הגדרות גיטי</h3><p class="note">ההגדרות לא נטענו: ${esc(e&&e.message||'')}</p><button class="btn g w" data-a="edbmList">חזרה</button>`);return}
+ const kept=!!cfgKeep;if(cfgKeep){c=Object.assign({},c,cfgKeep);cfgKeep=null}
  const h=d=>String(c.hrs&&c.hrs[d]||'').split('-'),ti=(id,v)=>`<input type="time" id="${id}" value="${esc(v||'')}" style="flex:1;width:0;min-width:0;min-height:40px;font:inherit">`;
- dlg(`<h3>הגדרות גיטי – המזכירה (AI)</h3><div style="max-height:64vh;overflow:auto">
+ dlg(`<h3>הגדרות גיטי – המזכירה (AI)</h3><div style="max-height:64vh;overflow:auto">${kept?'<div class="edWarn" id="gcKept" style="margin:0 0 8px">יש שינויים שעוד לא נשמרו – לחצו "שמירה"</div>':''}
 <label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="gcOn"${c.on?' checked':''}> <b>גיטי מנהלת את הדף האכיל מהמייל</b></label>
 <p class="note" style="margin:0 0 8px">כבוי – הכול כמו היום. דלוק – מענה מיידי, הדפסה ישירה כשכתוב רק "להדפיס", שאלות על פרטים חסרים, והודעת "הודפס בהצלחה".</p>
 <label class="note">חתימה (ריק – "המזכירה (AI)")</label><input id="gcSig" maxlength="60" value="${esc(c.sig||'')}" style="width:100%;box-sizing:border-box;min-height:40px;font:inherit">
@@ -293,7 +300,7 @@ ${d.v.length?`<div class="note" style="margin-top:4px">אפשר להשתמש ב:
 <div class="note" style="margin-top:6px;font-weight:700">כך זה ייצא${FRAG.includes(d.k)?' (חלק מהודעה)':''}:</div><div id="tpp_${esc(d.k)}" dir="auto" style="padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--acc) 10%,transparent);white-space:pre-wrap;overflow-wrap:anywhere;font-size:.95rem">${esc(tpPrev(d))}</div>
 <button class="btn g s" data-a="edbmTpR" data-v="${esc(d.k)}" style="min-height:44px;width:100%;margin:8px 0 10px">חזרה לנוסח המקורי</button></details>`).join('')}
 const tpRe=()=>{for(const d of TP.L||[]){const e=document.getElementById('tpp_'+d.k);if(e)e.textContent=tpPrev(d)}};
-ACT.edbmTpl=async()=>{if(!mgr())return;dlg('<h3>נוסחי הודעות</h3><p class="note">טוען…</p>');let r;
+ACT.edbmTpl=async()=>{if(!mgr())return;{const k=cfgGrab();if(k)cfgKeep=k}dlg('<h3>נוסחי הודעות</h3><p class="note">טוען…</p>');let r;
  try{r=await fnCall('secEdbmPv',{op:'cfg'})}catch(e){dlg(`<h3>נוסחי הודעות</h3><p class="note">לא נטען: ${esc(e&&e.message||'')}</p><button class="btn g w" data-a="edbmCfg">חזרה</button>`);return}
  if(!r||!Array.isArray(r.tpl)){dlg('<h3>נוסחי הודעות</h3><p class="note">השרת עוד לא תומך בעריכת נוסחים.</p><button class="btn g w" data-a="edbmCfg">חזרה</button>');return}
  TP.L=r.tpl.filter(d=>d&&typeof d.k==='string'&&typeof d.d==='string').map(d=>({k:d.k,n:str(d.n,80)||d.k,v:Array.isArray(d.v)?d.v.filter(v=>typeof v==='string'):[],req:Array.isArray(d.req)?d.req.filter(v=>typeof v==='string'):[],d:d.d,cur:typeof d.cur==='string'?d.cur:'',max:+d.max||1200}));

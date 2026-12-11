@@ -197,6 +197,15 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   const W2 = await wide(pm);
   check('3 360px: בלי גלילה לצד', W2.sw <= W2.cw + 1 && W2.doc <= W2.vw + 1, W2);
   await shot(pm, '10-3-settings.png');
+  // 3א (11.12.2026, תקלה אצל בעל העסק): סימון "גיטי מנהלת…" ← "נוסחי הודעות" ← חזרה – הסימון והשינויים נשארים (עם הודעה שעוד לא נשמר)
+  await pm.evaluate(() => { document.getElementById('gcOn').checked = true; }); await pm.fill('#gcSig', 'בדיקה');
+  await click(pm, '[data-a=edbmTpl]'); await until(() => pm.evaluate(() => /נוסחי הודעות/.test(document.querySelector('#dlg')?.innerText || '') && !document.getElementById('gcOn')), 10000);
+  await H.settle(pm, 400);
+  await click(pm, '#dlg [data-a=edbmCfg]'); await until(() => pm.evaluate(() => !!document.getElementById('gcOn')), 10000);
+  const kp = await pm.evaluate(() => ({ on: document.getElementById('gcOn').checked, sig: document.getElementById('gcSig').value, warn: !!document.getElementById('gcKept'), o5: document.getElementById('gcO5').value }));
+  check('3א חזרה מ"נוסחי הודעות" – הסימון והחתימה נשארו, עם "עוד לא נשמרו"', kp.on && kp.sig === 'בדיקה' && kp.warn && kp.o5 === '09:00', kp);
+  check('3א עוד לא נשלחה שמירה', !B.calls.some((c) => c.d.op === 'cfg' && c.d.cfg));
+  await pm.fill('#gcSig', 'גיטי – המזכירה (AI)'); await pm.evaluate(() => { document.getElementById('gcOn').checked = false; });
   await pm.fill('#gcC5', '08:00'); const n0 = B.calls.length;
   await click(pm, '[data-a=edbmCfg2]'); await H.settle(pm, 400);
   check('3 שעות לא תקינות (סגירה לפני פתיחה) – לא נשלח', B.calls.length === n0);
