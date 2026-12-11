@@ -21,7 +21,7 @@ function keyed(src,kc,kt){const rgb=C.hexRgb(kc);if(!rgb||!src||!src.width)retur
  KCH.push({src,kc,kt,cv});let tot=0;KCH.forEach(e=>{tot+=e.cv.width*e.cv.height});while(KCH.length>1&&(tot>6e6||KCH.length>6)){const e=KCH.shift();tot-=e.cv.width*e.cv.height;e.cv.width=e.cv.height=0}return cv}
 function freeKey(){while(KCH.length){const e=KCH.pop();e.cv.width=e.cv.height=0}}
 function draw(g,W,H,o){const d=o.d,I=o.img,wp=o.wMm*o.ppm,hp=o.hMm*o.ppm,SRC=d.kc&&o.src?keyed(o.src,d.kc,+d.kt||25):o.src;
- g.save();g.setTransform(1,0,0,1,0,0);g.fillStyle='#fff';g.fillRect(0,0,W,H);
+ g.save();g.setTransform(1,0,0,1,0,0);g.fillStyle=d.kc&&d.bg?d.bg:'#fff';g.fillRect(0,0,W,H);
  if(I&&SRC){const f=cov(I,d,wp,hp,(o.bl||0)*o.ppm),sc=f.sc;
   g.translate(o.ox+wp/2+f.tx,o.oy+hp/2+f.ty);g.rotate((+d.rot||0)*DEG);g.scale(d.fl?-1:1,1);g.imageSmoothingQuality='high';
   g.drawImage(SRC,-I.w*sc/2,-I.h*sc/2,I.w*sc,I.h*sc);g.setTransform(1,0,0,1,0,0)}
