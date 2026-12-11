@@ -34,6 +34,8 @@ function draw(g,W,H,o){const d=o.d,I=o.img,wp=o.wMm*o.ppm,hp=o.hMm*o.ppm,SRC=d.k
   g.drawImage(SRC,-I.w*sc/2,-I.h*sc/2,I.w*sc,I.h*sc);g.setTransform(1,0,0,1,0,0)}
  if(C.adjNeeded(d)){const L=C.luts(I&&I.lv,d.auto,d.br,d.ct);for(let y=0;y<H;y+=256){const h=Math.min(256,H-y),id=g.getImageData(0,y,W,h);C.adjust(id.data,L,d.sat);g.putImageData(id,0,y)}}
  X.all(g,d.tx,o,wp,hp);
+ if(d.fr&&C.hexRgb(d.fr)){const lw=Math.max(1,(+d.fw||2)*o.ppm),h2=lw/2;g.lineWidth=lw;g.strokeStyle=d.fr;g.setLineDash([]); // 11.12.2026: מסגרת בתוך קו המתאר של הצורה
+  g.beginPath();if(o.shape==='c')g.arc(o.ox+wp/2,o.oy+hp/2,Math.max(0.5,wp/2-h2),0,Math.PI*2);else g.rect(o.ox+h2,o.oy+h2,Math.max(1,wp-lw),Math.max(1,hp-lw));g.stroke()}
  if(o.prev){g.fillStyle='rgba(0,0,0,.62)';g.beginPath();g.rect(0,0,W,H);if(o.shape==='c')g.arc(o.ox+wp/2,o.oy+hp/2,wp/2,0,Math.PI*2,true);else{g.moveTo(o.ox,o.oy);g.lineTo(o.ox,o.oy+hp);g.lineTo(o.ox+wp,o.oy+hp);g.lineTo(o.ox+wp,o.oy);g.closePath()}g.fill('evenodd');
   g.setLineDash([6,4]);g.lineWidth=2;g.strokeStyle='#e7b84d';shapePath(g,o.shape,o.ox,o.oy,wp,hp,0);g.stroke();g.setLineDash([])}
  else if(o.shape==='c'){g.globalCompositeOperation='destination-in';shapePath(g,'c',o.ox,o.oy,wp,hp,(o.bl||0)*o.ppm);g.fill();g.globalCompositeOperation='destination-over';g.fillStyle='#fff';g.fillRect(0,0,W,H);g.globalCompositeOperation='source-over'}
@@ -59,6 +61,9 @@ ${sec('key','הסרת רקע לפי צבע'+(d.kc?' (פעיל)':''),`<p class="n
 <div class="edR"><button class="btn ${E.pick?'':'g '}s" data-a="edbPick">${E.pick?'לחצו על הצבע בתמונה…':'🎯 בחירת צבע בתמונה'}</button>${d.kc?`<span style="flex:none;width:36px;height:36px;border-radius:8px;border:2px solid var(--line);background:${esc(d.kc)}" aria-label="הצבע שנבחר"></span><button class="btn g s" data-a="edbKcOff">ביטול ההסרה</button>`:''}</div>
 ${d.kc?`<div class="edR" style="align-items:center"><label class="f" style="flex:1"><span>צבע במקום הרקע${d.bg?'':' (עכשיו: בלי דיו – לבן)'}</span><input type="color" data-c="edbBg" value="${esc(d.bg||'#ffffff')}" style="width:100%;min-height:44px"></label>${d.bg?'<button class="btn g s" data-a="edbBgOff">בלי צבע</button>':''}</div>`:''}
 ${d.kc?rng('kt','רגישות (כמה צבעים דומים יוסרו)',1,80,1,d.kt||25):''}`)}
+${sec('fr','מסגרת'+(d.fr?' (פעילה)':''),`<p class="note" style="margin:4px 0 8px">קו צבעוני בתוך קצה הצורה, לפי המידה האמיתית בדף.</p>
+<div class="edR" style="align-items:center"><label class="f" style="flex:1"><span>צבע המסגרת${d.fr?'':' (עכשיו: בלי מסגרת)'}</span><input type="color" data-c="edbFr" value="${esc(d.fr||'#d4af37')}" style="width:100%;min-height:44px"></label>${d.fr?'<button class="btn g s" data-a="edbFrOff" style="min-height:44px">בלי מסגרת</button>':''}</div>
+${d.fr?rng('fw','עובי המסגרת (מ"מ)',0.5,10,0.5,d.fw||2):''}`)}
 ${sec('txt','כיתוב'+(d.tx.length?' ('+d.tx.length+(d.tx.length===1?' שורה)':' שורות)'):''),txtHtml(d,L,sel,t))}`;
  return h}
 function txtHtml(d,L,sel,t){let h=`<div class="edR"><span></span><button class="btn g s" data-a="edbTAdd" style="flex:none">+ שורה חדשה</button></div>
@@ -128,6 +133,9 @@ ACT.edbKcOff=()=>{const d=D();delete d.kc;delete d.kt;delete d.bg;E.pick=false;P
 // 11.12.2026: צבע במקום הרקע שהוסר (d.bg; רק עם הסרת רקע). בלי – לבן (בלי דיו), כמו קודם
 CHG.edbBg=el=>{const d=D(),v=String(el.value||'').toLowerCase();if(!d.kc||!/^#[0-9a-f]{6}$/.test(v))return;d.bg=v;P().redraw()};
 ACT.edbBgOff=()=>{const d=D();delete d.bg;P().redraw()};
+// 11.12.2026: מסגרת סביב הצורה (d.fr צבע, d.fw עובי במ"מ); בלי d.fr – אין מסגרת
+CHG.edbFr=el=>{const d=D(),v=String(el.value||'').toLowerCase();if(!/^#[0-9a-f]{6}$/.test(v))return;d.fr=v;if(!d.fw)d.fw=2;P().redraw()};
+ACT.edbFrOff=()=>{const d=D();delete d.fr;delete d.fw;P().redraw()};
 ACT.edbFl=()=>{const d=D();d.fl=!d.fl;soon()};
 ACT.edbFit=el=>{const d=D(),v=el.dataset.v,I=P().imgOfD(d),L=P().lay();if(v==='reset'){Object.assign(d,{x:0,y:0,z:1,rot:0,fl:false})}else{d.x=0;d.y=0;
  if(v==='cover')d.z=1;else if(I){const q=Math.round(d.rot/90)%2!==0,a=q?I.h:I.w,b=q?I.w:I.h;d.z=Math.max(0.3,Math.min(L.w/a,L.h/b)/Math.max(L.w/a,L.h/b))}}sync();soon()};

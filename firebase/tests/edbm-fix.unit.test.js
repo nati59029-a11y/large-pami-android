@@ -313,3 +313,43 @@ describe('11.12.2026 – צבע רקע (d.bg)', () => {
     assert.ok(white.corner.every((v) => v > 245), JSON.stringify(white));
   });
 });
+
+// ---------- 11.12.2026 (בעל העסק): מסגרת סביב הצורה (d.fr / d.fw) ----------
+describe('11.12.2026 – מסגרת (d.fr)', () => {
+  const S = () => J.specNorm({ k: 'full', ds: [{}], slots: [], gi: 0, cut: true, imgs: [{ p: 'f0', w: 1000, h: 800 }] });
+  const P = (o) => FX.parseOps(JSON.stringify({ intent: 'edit', ops: [o] }), { nd: 1, natt: 0 });
+  it('parseOps: d.fr רק עם צבע תקין; עובי 0.5–10; d.frOff', () => {
+    assert.equal(P({ op: 'd.fr', d: 0, c: '#D4AF37', w: 3 }).intent, 'edit');
+    assert.equal(P({ op: 'd.fr', d: -1, c: '#d4af37' }).intent, 'edit');
+    assert.equal(P({ op: 'd.frOff', d: 0 }).intent, 'edit');
+    for (const o of [{ op: 'd.fr', d: 0 }, { op: 'd.fr', d: 0, c: 'gold' }, { op: 'd.fr', d: 0, c: '#d4af37', w: 11 }, { op: 'd.fr', d: 0, c: '#d4af37', w: 0.1 }, { op: 'd.fr', d: 2, c: '#d4af37' }])
+      assert.equal(P(o).intent, 'human', JSON.stringify(o));
+  });
+  it('applyOps: fr באותיות קטנות, עובי ברירת מחדל 2, שמירה ב-specNorm; הסרה; התיאור בעברית', () => {
+    const ops = [{ op: 'd.fr', d: -1, c: '#D4AF37' }], r = FX.applyOps(S(), ops);
+    assert.equal(r.spec.ds[0].fr, '#d4af37'); assert.equal(r.spec.ds[0].fw, 2);
+    assert.match(FX.chgText(ops, r.spec), /נוספה מסגרת/);
+    assert.equal(J.specNorm(r.spec).ds[0].fr, '#d4af37');
+    const w = FX.applyOps(r.spec, [{ op: 'd.fr', d: 0, c: '#ff69b4' }]); assert.equal(w.spec.ds[0].fw, 2, 'שינוי צבע בלי עובי – העובי נשמר');
+    const w2 = FX.applyOps(S(), [{ op: 'd.fr', d: 0, c: '#ff69b4', w: 5 }]); assert.equal(w2.spec.ds[0].fw, 5);
+    const off = FX.applyOps(r.spec, [{ op: 'd.frOff', d: 0 }]);
+    assert.equal(off.spec.ds[0].fr, undefined); assert.equal(off.spec.ds[0].fw, undefined);
+    assert.match(FX.chgText([{ op: 'd.frOff', d: 0 }], off.spec), /המסגרת הוסרה/);
+  });
+  it('normD: fr נשמר רק בצבע תקין, fw מוגבל ל-0.5–10; עיצוב ישן – בלי שינוי', () => {
+    assert.deepEqual([EC.normD({ fr: '#00ff00', fw: 50 }).fr, EC.normD({ fr: '#00ff00', fw: 50 }).fw], ['#00ff00', 10]);
+    assert.equal(EC.normD({ fr: '#00ff00' }).fw, 2); assert.equal(EC.normD({ fr: '#00ff00', fw: 0 }).fw, 0.5);
+    for (const v of ['red', '', null, '#12']) { const o = EC.normD({ fr: v, fw: 4 }); assert.equal(o.fr, undefined); assert.equal(o.fw, undefined); }
+    assert.equal('fr' in EC.normD({ x: 1 }), false);
+  });
+  it('ציור: המסגרת בתוך קו המתאר (עיגול וריבוע); בלי fr – ללא שינוי', async () => {
+    const buf = await sharp({ create: { width: 200, height: 200, channels: 3, background: '#ffffff' } }).jpeg({ quality: 95 }).toBuffer();
+    const m = { p: 'x0', w: 200, h: 200 };
+    const px = async (d, sh) => { const r = await sharp(await EMC.tileSpec({ buf, dims: { w: 200, h: 200 }, m }, EC.normD(d), { w: 40, h: 40, sh }, 100)).removeAlpha().raw().toBuffer({ resolveWithObject: true }); const W = r.info.width, at = (x, y) => Array.from(r.data.slice((y * W + x) * 3, (y * W + x) * 3 + 3)); return { W, mid: at(W >> 1, W >> 1), top: at(W >> 1, Math.round(W * 0.06)), side: at(Math.round(W * 0.06), W >> 1), edge: at(W >> 1, 0), in: at(W >> 1, Math.round(W * 0.1)) }; };
+    const isG = (c) => Math.abs(c[0] - 0xd4) < 14 && Math.abs(c[1] - 0xaf) < 14 && Math.abs(c[2] - 0x37) < 20;
+    const sq = await px({ fr: '#d4af37', fw: 2 }, 's');
+    assert.ok(isG(sq.top) && isG(sq.side), JSON.stringify(sq)); assert.ok(sq.mid.every((v) => v > 245) && sq.in.every((v) => v > 245), 'פנים הצורה לא נצבע');
+    const ci = await px({ fr: '#d4af37', fw: 2 }, 'c'); assert.ok(isG(ci.top), JSON.stringify(ci)); assert.ok(ci.mid.every((v) => v > 245));
+    const none = await px({}, 's'); assert.ok(none.top.every((v) => v > 245) && none.side.every((v) => v > 245), JSON.stringify(none));
+  });
+});

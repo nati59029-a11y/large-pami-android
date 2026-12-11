@@ -24,6 +24,8 @@ const SPEC = {
   'd.set': { req: { d: 'D' }, opt: DF, min: 1 },
   'd.keyOff': { req: { d: 'D' }, opt: {} },
   'd.bg': { req: { d: 'D', kc: ['c'], bg: ['c'] }, opt: { kt: ['n', 1, 80] } }, // 11.12.2026: החלפת צבע רקע אחיד
+  'd.fr': { req: { d: 'D', c: ['c'] }, opt: { w: ['n', 0.5, 10] } }, // 11.12.2026: מסגרת צבעונית סביב הצורה
+  'd.frOff': { req: { d: 'D' }, opt: {} },
   k: { req: { k: ['k'] }, opt: { sh: ['sh'], w: ['n', 1, 28.7], h: ['n', 1, 28.7] } },
   lay: { req: { items: 'L' }, opt: {} },
   cut: { req: { on: ['b'] }, opt: {} },
@@ -43,6 +45,8 @@ const FIX_SYS = 'EDB-FIX-V1. את עוזרת עריכה של עסק שמדפיס
   + 'br/ct/sat (בהירות / ניגודיות / רוויה, -100–100), auto (שיפור אוטומטי). {"op":"d.keyOff","d":עיצוב} – ביטול הסרת רקע. '
   + '{"op":"d.bg","d":עיצוב,"kc":"#rrggbb","bg":"#rrggbb","kt":1–80} – החלפת צבע הרקע: kc – צבע הרקע הנוכחי כפי שהוא נראה בתמונה המצורפת, bg – הצבע החדש, kt – רגישות (ברירת מחדל 25; רקע עם גוונים קלים – 35–45). '
   + 'רק כשהרקע אחיד בצבע אחד שונה מהדמות (למשל רקע לבן חלק); רקע מצולם / מעורב / דומה לצבע הדמות – "human". "להוריד את הרקע" בלי צבע – bg "#ffffff" (בלי דיו). '
+  + '{"op":"d.fr","d":עיצוב,"c":"#rrggbb","w":0.5–10} – מסגרת (קו) בצבע c מסביב לצורה, בתוך הקצה שלה; w – עובי במ"מ (ברירת מחדל 2; "דקה" 1, "עבה" 4–5). {"op":"d.frOff","d":עיצוב} – "בלי מסגרת" / הסרת המסגרת. '
+  + 'את שמות הצבעים בעברית ממירים ל-hex: זהב #d4af37, כסף #c0c0c0, ורוד #ff69b4, אדום #e53935, כחול #1e5bd8, ירוק #2e9e4f, שחור #000000, לבן #ffffff, כתום #ff8c00, סגול #7b3fa0, חום #7a4a21. '
   + 'd = אינדקס העיצוב מהמפרט, או -1 לכל העיצובים. '
   + '{"op":"k","k":"c12"} – פריסה קבועה (full, a5, fullL, a5L, c6, c12, c24, c36, c48, s6, s12, s24, s36, s48: c = עיגולים, s = ריבועים, המספר = הכמות בדף), '
   + 'או {"op":"k","k":"cu","sh":"c"/"s"/"r","w":ס"מ,"h":ס"מ} – גודל חופשי שממלא דף. '
@@ -58,7 +62,7 @@ function specBrief(spec, atts) {
   for (const p of P) for (const q of p.slots) { cnt[q.d] = (cnt[q.d] || 0) + 1; if (!size[q.d]) size[q.d] = q.sh === 'c' ? 'עיגול ' + C.cm(q.w) + ' ס"מ' : q.sh === 's' ? 'ריבוע ' + C.cm(q.w) + ' ס"מ' : 'מלבן ' + C.cm(q.rt ? q.h : q.w) + '×' + C.cm(q.rt ? q.w : q.h) + ' ס"מ'; }
   return {
     layout: J.layTxt(spec), k: spec.k, pages: P.length, cut: spec.cut, sheets: spec.sheets,
-    designs: spec.ds.map((d, i) => ({ d: i, slots: cnt[i] || 0, size: size[i] || '', img: d.im != null ? d.im : spec.gi, x: r1(d.x), y: r1(d.y), z: r1(d.z), rot: d.rot, fl: d.fl, br: d.br, ct: d.ct, sat: d.sat, auto: d.auto, key: !!d.kc, bg: d.bg || '',
+    designs: spec.ds.map((d, i) => ({ d: i, slots: cnt[i] || 0, size: size[i] || '', img: d.im != null ? d.im : spec.gi, x: r1(d.x), y: r1(d.y), z: r1(d.z), rot: d.rot, fl: d.fl, br: d.br, ct: d.ct, sat: d.sat, auto: d.auto, key: !!d.kc, bg: d.bg || '', fr: d.fr || '', fw: d.fr ? d.fw : undefined,
       tx: d.tx.map((t, j) => ({ i: j, s: t.s, f: t.f, b: t.b, sz: t.sz, col: t.col, ol: t.ol, ow: t.ow, sh: t.sh, x: r1(t.x), y: r1(t.y), arc: t.arc, r: t.r || 0 })) })).filter((x) => x.slots),
     images: spec.imgs.map((m, i) => (m ? { img: i, w: m.w, h: m.h } : null)).filter(Boolean),
     attachments: (atts || []).map((a, i) => ({ att: i, name: String(a.name || '').slice(0, 60), type: a.type })),
@@ -136,6 +140,10 @@ function applyOps(spec0, ops, att) {
     } else if (o.op === 'd.bg') {
       for (const i of tgt(o.d)) Object.assign(s.ds[i], { kc: o.kc.toLowerCase(), kt: o.kt != null ? o.kt : 25, bg: o.bg.toLowerCase() });
       for (const i of tgt(o.d)) if (s.ds[i].bg === '#ffffff') delete s.ds[i].bg; // לבן = בלי דיו, כמו הסרת רקע רגילה
+    } else if (o.op === 'd.fr') {
+      for (const i of tgt(o.d)) Object.assign(s.ds[i], { fr: o.c.toLowerCase(), fw: o.w != null ? o.w : (s.ds[i].fr && s.ds[i].fw) || 2 });
+    } else if (o.op === 'd.frOff') {
+      for (const i of tgt(o.d)) { delete s.ds[i].fr; delete s.ds[i].fw; }
     } else if (o.op === 'd.keyOff') {
       const L = tgt(o.d).filter((i) => s.ds[i].kc);
       if (!L.length) return { err: 'no-key' };
@@ -187,6 +195,8 @@ function chgText(ops, spec) {
     else if (o.op === 'tx.del') out.push('• הוסרה שורת כיתוב ' + (o.i + 1));
     else if (o.op === 'd.set') out.push('• התמונה: ' + and([...new Set(Object.keys(DF).filter((k) => o[k] !== undefined).map((k) => DW[k]))]));
     else if (o.op === 'd.bg') out.push(o.bg.toLowerCase() === '#ffffff' ? '• הרקע הוסר' : '• צבע הרקע הוחלף');
+    else if (o.op === 'd.fr') out.push('• נוספה מסגרת');
+    else if (o.op === 'd.frOff') out.push('• המסגרת הוסרה');
     else if (o.op === 'd.keyOff') out.push('• בוטלה הסרת הרקע');
     else if (o.op === 'k' || o.op === 'lay') out.push('• הפריסה שונתה' + (spec ? ': ' + J.layTxt(spec) : ''));
     else if (o.op === 'cut') out.push(o.on ? '• נוספו קווי חיתוך' : '• הוסרו קווי החיתוך');
