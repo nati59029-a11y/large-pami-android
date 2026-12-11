@@ -671,6 +671,26 @@ function qaClean(a, info) {
   if (s.length > QA_A) { s = s.slice(0, QA_A); const k = s.lastIndexOf(' '); s = (k > QA_A / 2 ? s.slice(0, k) : s) + '…'; }
   return s;
 }
+// 11.12.2026 (תיקון בודק): פריט טקסט של המודל שנשלח ללקוחה (שאלת הבהרה / בקשה שלא בוצעה) – '' = נפסל (הקורא משמיט אותו).
+//   NFKC, בלי תווים ברוחב אפס / כיוון / בקרה; נפסל: כל קישור / דומיין (כל סיומת, גם "evil . com", "evil。com", "dot"), כל מייל, רצף של 5 ספרות ומעלה
+//   (אחרי הסרת מפרידים), ומילים של כסף / התחייבות – אלא אם המספר / המילה מופיעים בדיוק בהקשר (ctx: מה שהלקוחה כתבה + המפרט)
+const AI_ZW = /[\u00ad\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g;
+const AI_CTRL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+const AI_MONEY = /₪|\$|€|ש"ח|ש״ח|ש''ח|\bשח\b|שקל|אגורות|החזר|זיכוי|הנחה|חינם|ללא תשלום|בלי תשלום|מבטיח|מתחייב|התחייבות|ערבות|פיצוי|\b(?:nis|ils|usd|refund|free|discount|guarantee)\b/gi;
+const aiNorm = (s) => String(s == null ? '' : s).normalize('NFKC').replace(AI_ZW, '').replace(AI_CTRL, ' ')
+  .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6F0));
+function aiItem(v, ctx) {
+  const s = aiNorm(v).replace(/\s+/g, ' ').trim();
+  if (!s || !/[A-Za-zא-ת]/.test(s) || /[<>{}@]/.test(s)) return ''; // תגית / סוגריים מסולסלים / מייל
+  // דומיין בכל צורה: נקודות "מוסתרות" → '.', רווחים סביב נקודה לפני אות לטינית / אחרי רווח – מוסרים
+  const sq = s.replace(/[。｡︒․‧·܁܂]/g, '.').replace(/\s*[[(]\s*(?:dot|period)\s*[\])]\s*|\s+(?:dot|period)\s+/gi, '.')
+    .replace(/\s+\.\s*/g, '.').replace(/\.\s+(?=[A-Za-z])/g, '.');
+  if (/https?|:\/\/|\bwww\b|[\p{L}\p{N}_-]\.[A-Za-z][A-Za-z0-9-]+|[A-Za-z0-9_-]\.[\p{L}]{2,}/u.test(sq)) return '';
+  const C = aiNorm(ctx), RUN = /\d[\d\s().\-\/+_]*\d/g, CR = new Set((C.match(RUN) || []).map((m) => m.replace(/\D/g, '')).concat(C.match(/\d+/g) || []));
+  for (const m of s.match(RUN) || []) { const d = m.replace(/\D/g, ''); if (d.length >= 5 && !CR.has(d)) return ''; }
+  for (const w of s.match(AI_MONEY) || []) if (!C.toLowerCase().includes(w.toLowerCase())) return '';
+  return s;
+}
 // → { q, a, miss } או null (לא קריא – הקורא מתייחס לזה כשאלה בלי תשובה)
 function parseQa(text, info) {
   const j = readJ(text);
@@ -803,8 +823,9 @@ const TD_WHY = { human: 'הלקוחה ביקשה נציג אנושי', q: 'הל�
   lim: 'יותר מדי תמונות להדפסה ישירה', thr: 'הגענו לתקרת ההודעות האוטומטיות בשיחה', addr: 'הגענו לתקרת ההודעות היומית ללקוחה', ask: 'הלקוחה לא השלימה את הפרטים (אחרי 2 שאלות)',
   no: 'הלקוחה לא אישרה הדפסה ישירה', perr: 'ההדפסה בתחנה נכשלה', nostation: 'אין תחנת הדפסה פעילה', stop: '"עצור הכל" פעיל', render: 'הכנת הדף נכשלה', from: 'תשובה לא מהכתובת המקורית (או לא מאומתת)',
   many: 'במייל יותר מ-20 קבצים – נקלטו 20 הראשונים, את השאר לבדוק במייל', thrf: 'הגיעו קבצים בשרשור והמזכירה לא הצליחה לבדוק אותם', req: 'בקשה מיוחדת במייל שגיטי לא הצליחה לבצע לבד', // 9.12.2026
-  tk: 'הבקשות לא התבררו עד הסוף (אחרי סבבי שאלות הבהרה)', part: 'חלק מהבקשות במייל גיטי לא יכלה לבצע – השאר בוצע (הפירוט למטה)' }; // 11.12.2026
+  tk: 'הבקשות לא התבררו עד הסוף (אחרי סבבי שאלות הבהרה)', part: 'חלק מהבקשות במייל גיטי לא יכלה לבצע – השאר בוצע (הפירוט למטה)',
+  go: 'נשלח ללקוחה "הבנתי, מבצעת" והתצוגה לא נשלחה – לבדוק ולשלוח', tkx: 'הלקוחה ענתה על שאלות ההבהרה וגיטי לא הצליחה להמשיך (הטיוטה נעולה / השתנתה / תקלה) – לבדוק' }; // 11.12.2026
 
-module.exports = { tdText, HI0, hiText, mailText, wrapT, fullPlan, HX_N, HX_LEN, HX_SYS, hxItem, hxOf, hxPush, hxFrom, hxText, RLM, mailHtml, TPL, TPL_EX, tplIn, tplOf, tplText, tplDef, aiLine, fill, pagesOf, pdfPages, priceLine, isFwd, pickAll, parsePay, slashF, yesMore, humAckText, PR_BIZ_DAY, PRINT_YES_STRICT, prKey, SIG0, CFG_LP, THR_MAX, ADDR_MSG_DAY, PR_IMG_MAX, PR_ADDR_DAY, ASK_ROUNDS, cfgOf, cfgIn, sigOf, priceQ, timeQ, priceCan, priceBody, priceText, INFO_MAX, INFO0, infoNorm, hrsInfo, qaInfo, otherQ, QA_SYS, qaUser, qaClean, parseQa, ackText, pickLine, okText, delayText,
+module.exports = { aiItem, aiNorm, tdText, HI0, hiText, mailText, wrapT, fullPlan, HX_N, HX_LEN, HX_SYS, hxItem, hxOf, hxPush, hxFrom, hxText, RLM, mailHtml, TPL, TPL_EX, tplIn, tplOf, tplText, tplDef, aiLine, fill, pagesOf, pdfPages, priceLine, isFwd, pickAll, parsePay, slashF, yesMore, humAckText, PR_BIZ_DAY, PRINT_YES_STRICT, prKey, SIG0, CFG_LP, THR_MAX, ADDR_MSG_DAY, PR_IMG_MAX, PR_ADDR_DAY, ASK_ROUNDS, cfgOf, cfgIn, sigOf, priceQ, timeQ, priceCan, priceBody, priceText, INFO_MAX, INFO0, infoNorm, hrsInfo, qaInfo, otherQ, QA_SYS, qaUser, qaClean, parseQa, ackText, pickLine, okText, delayText,
   printAskText, askMissText, ASK2_SYS, yesPrint, plainOf, fullFit, TD_WHY, hrsOk,
   AI_LINE, TO_MAX, normTo, cliKey, botAddr, cov, REPLY_MAX, PG, pack, focus, srvDraft, shrinkTo, askText, pvText, okReply, ASK_SYS, askUser, parseAsk, PLAN_PAGES, PLAN_PCS, MANY, imgMagic, TXT_MAX, SUBJ_MAX, ATT_MAX, FILE_MAX, BIG_MAX, CAP_PX, AI_PX, AREA, AI_MAX, IMG_MIN, readJ, parseBoxes, fitsA4, parsePlan, NOTE, NOTE_AI, MIMES, hasEdb, cleanText, cleanSubj, noText, attMime, pickAtts, candidate, SYS, userText, parseAi, dims, fileName };

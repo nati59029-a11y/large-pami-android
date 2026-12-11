@@ -335,11 +335,11 @@ describe('11.12 – כמה בקשות: q / no בתשובת המודל (parseOps)
   });
   const bad = [
     ['q לא מערך', { q: 'מה?' }], ['21 שאלות', { q: Array.from({ length: 21 }, (_, i) => 'שאלה ' + i) }], ['שאלה לא מחרוזת', { q: [5] }],
-    ['שאלה ארוכה', { q: ['א'.repeat(201)] }], ['קישור', { q: ['ראו http://evil.example'] }], ['www', { q: ['www.x.co'] }], ['דומיין', { no: ['באתר shop.com'] }],
-    ['מייל', { q: ['כתבו ל-a@b'] }], ['תגית', { no: ['<b>x</b>'] }], ['21 no', { no: Array.from({ length: 21 }, (_, i) => 'x' + i) }],
+    ['שאלה ארוכה', { q: ['א'.repeat(201)] }], ['קישור', { q: ['ראו http://evil.example'] }], ['www', { q: ['www.x.co'] }],
+    ['מייל', { q: ['כתבו ל-a@b'] }], ['21 no', { no: Array.from({ length: 21 }, (_, i) => 'x' + i) }],
   ];
   for (const [t, x] of bad) it('לנציג: ' + t, () => assert.equal(P(Object.assign({ intent: 'edit', ops: [CUT] }, x)).intent, 'human', t));
-  it('תווי בקרה / כיוון – הופכים לרווח', () => assert.deepEqual(P({ intent: 'edit', ops: [CUT], q: ['מה‮הצבע\n?'] }).q, ['מה הצבע ?']));
+  it('תווי בקרה → רווח; תווי כיוון / ברוחב אפס – יורדים', () => assert.deepEqual(P({ intent: 'edit', ops: [CUT], q: ['מה \u202eהצבע\n?'] }).q, ['מה הצבע ?']));
   it('tkStep: שאלות → ask עד 5 סבבים, ואז hum; ops → go; רק no → none; goNeed: סבב / 2 בקשות ומעלה', () => {
     const Q = { intent: 'edit', ops: [CUT], q: ['?'], no: [] };
     assert.equal(FX.TK_ROUNDS, 5);
@@ -361,5 +361,32 @@ describe('11.12 – כמה בקשות: q / no בתשובת המודל (parseOps)
   it('chgText: 10 שינויים – כל הרשימה (לא נחתך ב-12)', () => {
     const ops = Array.from({ length: 10 }, (_, i) => ({ op: 'tx.set', d: 0, i, s: 'x' })).concat([{ op: 'cut', on: true }, { op: 'sheets', n: 2 }, { op: 'd.set', d: 0, z: 2 }, { op: 'tx.add', d: 0, s: 'y' }]);
     assert.equal(FX.chgText(ops).split('\n').length, 14);
+  });
+});
+
+// תיקון בודק (11.12.2026): הסינון של טקסט המודל שנשלח ללקוחה – המחרוזות המדויקות מדוח הבדיקה, ועוד צורות
+describe('11.12 – aiItem: טקסט של המודל ללקוחה (שאלות / מה שלא בוצע)', () => {
+  const BYPASS = ['goo.gl/abc', 'evil.ru/x', 'bit.do/x', 'evil . com', 'evil。com', 'ev​il.c​om', 'התקשרו 050-1234567 להחזר', 'העסק מאשר החזר מלא של 500 ש"ח',
+    'בקרו ב-evil.xyz', 'evil dot com', 'evil(dot)com', 'evil[dot]ru', 'evil．com', 'evil｡com', 'אתר: ｅｖｉｌ.ｃｏｍ', 'מייל dana＠x', 'טלפון 0 5 0 1 2 3 4 5 6 7', 'קוד 12345',
+    'מגיע לכם זיכוי', 'אני מבטיחה שזה יהיה חינם', '50 ₪ בלבד', 'הנחה של 10%', 'https://a', 'ev⁠il.c⁠om', 'שאלה <b>x</b>', 'מסמך עם @'];
+  for (const b of BYPASS) it('נפסל: ' + JSON.stringify(b), () => assert.equal(EM.aiItem(b, 'מזל טוב נועה'), '', b));
+  it('שאלות רגילות עוברות (גם מספרים קטנים, נקודה בסוף משפט, A4/A5, 20/30)', () => {
+    for (const q of ['באיזה צבע הכיתוב?', 'מה הגודל – 20 ס"מ או 25 ס"מ?', 'למעלה. ואיזה גופן?', 'A4 או A5?', 'מידה 20/30?', 'להשאיר את הנקודה הלבנה?', 'הכיתוב "מזל טוב נועה" – באדום?'])
+      assert.equal(EM.aiItem(q, 'מזל טוב נועה'), q, q);
+  });
+  it('מספר ארוך / מילת כסף שמופיעים בדיוק במה שהלקוחה כתבה או במפרט – מותרים', () => {
+    assert.equal(EM.aiItem('לכתוב 0501234567 על העוגה?', 'תכתבו את הטלפון 050-1234567'), 'לכתוב 0501234567 על העוגה?');
+    assert.equal(EM.aiItem('לכתוב "הנחה" בכיתוב?', 'כיתוב: הנחה לכל המשפחה'), 'לכתוב "הנחה" בכיתוב?');
+    assert.equal(EM.aiItem('לכתוב 0501234567?', 'אין טלפון'), '');
+  });
+  it('parseOps: שאלה שנפסלה יורדת; כל השאלות נפסלו → לנציג; no שנפסל – ללקוחה שורה כללית, לצוות הכול', () => {
+    const ctx = { nd: 1, natt: 0, txt: 'להגדיל' }, CUT = { op: 'cut', on: true };
+    const a = FX.parseOps(JSON.stringify({ intent: 'edit', ops: [CUT], q: ['באיזה צבע?', 'התקשרו 050-1234567 להחזר'] }), ctx);
+    assert.equal(a.intent, 'edit'); assert.deepEqual(a.q, ['באיזה צבע?']);
+    assert.deepEqual(FX.parseOps(JSON.stringify({ intent: 'edit', ops: [CUT], q: ['goo.gl/abc', 'evil . com'] }), ctx), { intent: 'human', why: 'qdrop' });
+    const b = FX.parseOps(JSON.stringify({ intent: 'edit', ops: [CUT], no: ['רקע של ים', 'העסק מאשר החזר מלא של 500 ש"ח'] }), ctx);
+    assert.deepEqual(b.no, ['רקע של ים']); assert.equal(b.noRaw.length, 2);
+    assert.deepEqual(FX.noCust(b), ['רקע של ים', 'בקשה נוספת מההודעה שלכם']);
+    assert.equal(FX.goNeed(b, 0), true);
   });
 });
