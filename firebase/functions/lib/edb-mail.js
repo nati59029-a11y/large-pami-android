@@ -646,11 +646,15 @@ const QA_URL = /(?:https?:\/\/|www\.)\S+|\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A
 const QA_TEL = /\+?\d[\d\s().\-]{5,}\d/g;
 const urlKey = (u) => String(u).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[.,;:!?)\]'"]+$/, '').replace(/\/+$/, '');
 const telKey = (t) => String(t).replace(/\D/g, '').replace(/^972/, '0');
+const QA_WORD = /חינם|בחינם|ללא תשלום|בלי תשלום|מתנה|קופון|קוד הנחה|\bfree\b|(?:^|[^א-ת])(?:אחד|אחת|שתיים|שניים|שלוש|שלושה|ארבע|ארבעה|חמש|חמישה|שש|שישה|שבע|שבעה|שמונה|תשע|תשעה|עשר|עשרה|עשרים|שלושים|ארבעים|חמישים|שישים|שבעים|שמונים|תשעים|מאה|מאתיים|אלף)(?=$|[^א-ת])/gi;
 const numKey = (n) => String(Number(String(n).replace(',', '.')));
 function qaClean(a, info) {
   const I = norm(info), IL = I.toLowerCase();
   let s = norm(a).replace(/<[^>]*>/g, ' ').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
   if (!/[A-Za-zא-ת]/.test(s)) return '';
+  // 11.12.2026: ספרות ערביות-הודיות / פרסיות → 0–9 (נבדקות כמו שאר המספרים); מילים של מחיר / מספר במילים שלא במידע – פוסלות
+  s = s.replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x6F0));
+  for (const w of s.match(QA_WORD) || []) if (!I.includes(w)) return '';
   const mails = new Set((IL.match(QA_MAIL) || []).map((m) => m.replace(/[.,;:!?)]+$/, '')));
   const urls = new Set((IL.replace(QA_MAIL, ' ').match(QA_URL) || []).map(urlKey));
   const tels = new Set((I.match(QA_TEL) || []).map(telKey));

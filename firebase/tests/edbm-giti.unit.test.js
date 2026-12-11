@@ -428,4 +428,13 @@ describe('11.12 – תשובות לשאלות (מחיר / מועד / מידע ע
     assert.equal(EM.mailText('מצורפת תצוגה', LP, false), 'מצורפת תצוגה');
     assert.equal(EM.priceBody(LP, 1), EM.priceLine(LP, 1));
   });
+it('11.12: qaClean – "חינם" / מספר במילים / ספרות ערביות שלא במידע נפסלים', () => {
+  const info = 'דף A4. מ-20 דפים 10% הנחה. כתובת: יהודה הנשיא 2.';
+  assert.equal(EM.qaClean('הכול בחינם היום', info), '');
+  assert.equal(EM.qaClean('המחיר ארבעים שקל', info), '');
+  assert.equal(EM.qaClean('המחיר \u0665 שקל', info), '');
+  assert.ok(EM.qaClean('הכתובת היא יהודה הנשיא 2', info));
+  assert.ok(EM.qaClean('מ-20 דפים יש 10% הנחה', info));
+});
+
 });
