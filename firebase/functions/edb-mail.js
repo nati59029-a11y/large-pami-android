@@ -595,6 +595,8 @@ const hxP = (d) => (d && Array.isArray(d.hxp) ? d.hxp : EM.hxOf(d && d.hx)); // 
 const pvName = (m) => ('ממתין לאישור – ' + (m.subj || m.from || 'דף אכיל')).slice(0, 60);
 // תשובה ללקוחה באותו שרשור, לכתובת השולח המקורית בלבד (לא Reply-To, לא מתוך המלל). אוטומטית – גם "עצור הכל". מכסת היוצאים היומית
 // שלב ד': ref – הפריט (edbm); בשליחה אוטומטית כשגיטי פעילה – השער gGate (נציג אנושי, תקרת הודעות לשרשור וליום). go – { hu: true } – מותר גם אחרי בקשת נציג
+// ההודעה הראשונה של העסק בשיחה: עוד לא נשלח שום מייל (מענה, שאלה, תצוגה, או הודעה בהיסטוריה). m – המסמך לפני השליחה
+const firstMsg = (m) => !!m && !EM.hxOf(m.hx).some((h) => h.w === 'b') && !(m.ack && m.ack.st === 'sent') && !(m.ask && m.ask.st === 'sent') && !(m.pv && Number(m.pv.n) >= 1) && !m.hk;
 async function thrSend(db, m, text, att, auto, now, ref, go) {
   const SGc = SG();
   const bx = SGc.mailCfgOf(await db.doc('sec_cfg/mail').get()).boxes[m.box];
@@ -602,6 +604,7 @@ async function thrSend(db, m, text, att, auto, now, ref, go) {
   const to = G.addrOf(m.from);
   if (!to || !m.thr) return { no: 'to' };
   if (WA().waCfgOf(await db.doc('sec_cfg/wa').get()).stop.on) return { no: 'stop' }; // גם בלחיצה של העובדת (תיקון בודק סבב 2 – כמו בתוכנית)
+  if (go && go.cfg) text = EM.mailText(text, go.cfg, firstMsg(m)); // 11.12.2026: נוסחים – הפתיח רק בהודעה הראשונה בשיחה
   if (auto && ref) { const g = await gGate(db, ref, now, go); if (g) return { no: g }; } // תיקון בודק: המונים עולים רק אחרי "עצור הכל" ובדיקת התיבה
   if (!(await SGc.outTake(db, now))) return { no: 'out' };
   // Message-ID ידוע (שלנו), ואם Gmail החליף אותו – זה ש-Gmail שמר (קריאה אחת). כך תשובת הלקוחה מקושרת לשליחה המסוימת (In-Reply-To)
@@ -681,13 +684,15 @@ async function autoPv(db, mref, bufs, o) {
   const L = EM.srvDraft(m.plan, ims);
   if (!L) return 'manual';
   // שלב ג': הטיוטה כמפרט (כמו fromPlan באפליקציה) – נשמר כגרסה, כדי שתשובת הלקוח תתוקן לבד. הציור – אותו פלט כמו קודם
-  const spec = J.specFromDraft(L, ims);
+  let spec = J.specFromDraft(L, ims), add = (o && o.add) || '';
   if (!spec) return 'manual';
+  // 11.12.2026 (בעל העסק): בקשה מיוחדת במייל (למשל "להוריד את השורה למטה") – גיטי מנסה לבצע אותה בטיוטה, והתצוגה נשלחת לאישור. לא הצליחה – 'req' ("לטיפול")
+  if (o && o.fix) { const F = await firstFix(db, mref, m, spec, bufs, o); if (!F) return 'req'; spec = F.spec; if (F.chg) add = (add ? add + '\n' : '') + F.chg; }
   const have = Object.fromEntries(bufs.map((b, i) => ['f' + i, b]).filter((x) => x[1])), bkt = bucketOf(o && o.bucket);
   const now = (o && o.now) || Date.now(), make = () => specAlb(db, bkt, spec, specSrc(bkt, mref.id, spec, have), pvName(m), 'auto', now);
   // שלב ב (החלטה 2): לבד רק ללקוח שאושר ל"שליחה לבד" (וכתובת של אדם). שלב ג': או כשהסימון של העסק דלוק. אחרת – טיוטה שמורה לבדיקה, בלי שליחה
   if (!(await autoFor(db, m.from))) { const d = await draftSave(db, mref, m, make, Object.assign({}, o || {}, { now })); return d === 'draft' ? 'draft' : 'draft-' + d; }
-  const r = await pvGo(db, mref, { auto: true, by: 'auto', now, bucket: o && o.bucket, make, add: (o && o.add) || '' }); // add – שורת מחיר (9.12.2026: המענה המיידי מתמזג בהודעה הזו)
+  const r = await pvGo(db, mref, { auto: true, by: 'auto', now, bucket: o && o.bucket, make, add }); // add – שורת מחיר (9.12.2026: המענה המיידי מתמזג בהודעה הזו)
   if (r === 'sent') await cliSent(db, m.from, 'auto', now).catch(() => null);
   return r === 'sent' ? 'pv' : 'pv-' + r;
 }
@@ -844,11 +849,25 @@ async function prTake(db, from, n, now, cfg) {
 }
 // "לטיפול": td + רישום + התראה למנהלים (הערה של המזכירה)
 // תיקון בודק: התראה אחת לכל פריט וסיבה (מפתח בלי זמן), ובלי התראה כשהפריט כבר "לטיפול" מאותה סיבה
+// 11.12.2026 (בעל העסק): כשגיטי (פעילה) מעבירה ל"לטיפול" כי לא הצליחה לבצע – הלקוחה מקבלת הודעה, פעם אחת לפריט (tdm).
+//   לא כשביקשה נציג (כבר קיבלה הודעה), לא אחרי "העברנו לנציג" מזרימת התיקונים, ולא בסיבות שהן לא בקשה שנכשלה (PDF – "קיבלנו" כבר נשלח, תקרות, תקלות הדפסה)
+const TD_MAIL = ['req', 'ask', 'no', 'q', 'render', 'thrf'];
+async function tdMail(db, ref, now) {
+  const cfg = await gCfg(db);
+  if (!cfg.on) return '';
+  const m = await claim(db, ref, 'tdm', (a, d) => !a && d.hu !== true && !d.hk && !(d.pv && d.pv.hm), { st: 'sending', at: now });
+  if (!m) return '';
+  const r = await thrSend(db, m, EM.tdText(cfg), null, true, now, ref, { cfg });
+  await ref.update({ tdm: r.sent ? { st: 'sent', at: now } : { st: 'err', why: r.no, at: now } });
+  await db.collection('sec_log').doc().set(elog(r.sent ? 'edbmTdm' : 'edbmTdmNo', { tgt: ref.id, note: r.sent ? '' : r.no }));
+  return r.sent ? 'tdm' : '';
+}
 async function todo(db, ref, why, now, extra) {
   const ex = extra && typeof extra === 'object' ? extra : {};
   const d = (await ref.get()).data() || {}, again = !!d.td && d.td.why === why;
   await ref.update({ td: Object.assign({ why, at: now }, ex.txt ? { txt: String(ex.txt).slice(0, 300) } : {}) });
   await db.collection('sec_log').doc().set(elog('edbmTodo', { tgt: ref.id, note: why }));
+  if (TD_MAIL.includes(why)) await tdMail(db, ref, now).catch((e) => logger.warn('edb-mail: todo mail failed', { reason: (e && e.code) || 'error' }));
   if (again) return 'todo-' + why;
   await WA().notifyMgrs(db, 'edbm|' + ref.id + '|td|' + why, 'דף אכיל מהמייל – לטיפול',
     (EM.TD_WHY[why] || why) + ' (מאת ' + String(d.from || 'לא ידוע').slice(0, 100) + (ex.txt ? ': "' + String(ex.txt).slice(0, 200) + '"' : '') + '). פתחו את "דף אכיל מהמייל" ← "לטיפול".', now).catch(() => 0);
@@ -944,20 +963,35 @@ async function gitiIn(db, mref, doc, x, bufs, t, cfg, o, now) {
   const merged = async (k) => { await claim(db, mref, 'ack', (a) => !a, { st: 'sent', at: now, m: k }).catch(() => null); };
   const st = doc.plan.st, pl = st === 'none' ? EM.plainOf(t.subj, t.txt, t.names, x.name) : '';
   if (pl === 'print') { await ack(); if (pq && !pc) out.push(await todo(db, mref, 'price', now, { txt: t.txt })); out.push(await directGo(db, mref, bufs, o, now, 'auto', cfg)); return out.join(','); }
-  let a = '';
+  let a = '', fp = null;
   if (pl === 'empty' && doc.files.every((f) => f.type !== 'application/pdf' && f.w > 0 && f.h > 0)) { a = await askGo(db, mref, cfg, now, 'print', EM.printAskText(cfg, add, doc.files.length)); if (a === 'ask-print') await merged('ask'); }
   else if (pl === 'empty') a = 'pdf';
   else if (st === 'ok') { a = await autoPv(db, mref, bufs, Object.assign({}, o, { add })); if (a === 'pv') await merged('pv'); }
+  else if (st === 'none' && (fp = EM.fullPlan(doc.files))) { // 11.12.2026 (בעל העסק): בלי צורה / מידה – A4 מלא, כמות 1; בקשה אחרת במייל – גיטי מנסה לבצע, והתצוגה לאישור
+    await mref.update({ plan0: doc.plan, plan: Object.assign({}, fp, { at: now }) });
+    a = await autoPv(db, mref, bufs, Object.assign({}, o, { add, fix: FX.custText(t.txt, cfg, t.subj) }));
+    if (a === 'pv') await merged('pv');
+  } else if (st === 'none') a = 'pdf';
   else { a = await askGo(db, mref, cfg, now, 'miss', EM.askMissText(doc.plan, cfg, 1, add)); if (a === 'ask') await merged('ask'); }
-  if (!['ask-print', 'pv', 'ask'].includes(a)) await ack();
+  if (!['ask-print', 'pv', 'ask', 'req'].includes(a)) await ack(); // req – ההודעה "לא הצלחתי… העברתי לנציג" (todo) היא המייל היחיד
   if (pq && !pc) out.push(await todo(db, mref, 'price', now, { txt: t.txt }));
   if (a === 'pdf') out.push(await todo(db, mref, 'pdf', now));
+  else if (a === 'req') out.push(await todo(db, mref, 'req', now, { txt: t.txt }));
   else { out.push(a); if (a === 'manual') out.push(await todo(db, mref, 'pdf', now)); }
   return out.join(',');
 }
 // תשובה לשאלה על פרטים (גיטי פעילה): ברור → טיוטה לאישור (autoPv); עדיין חסר → שאלה נוספת, עד EM.ASK_ROUNDS; ואז "לטיפול"
 async function askMore(db, mref, d, txt, np, cfg, o, now) {
   const r = Number(d.ask.r) || 1, k = d.ask.k || 'miss';
+  const fp = np && !np.items.length ? EM.fullPlan(d.files) : null;
+  if (fp) { // 11.12.2026 (בעל העסק): בלי צורה / מידה – A4 מלא, כמות 1 (ובקשה אחרת בתשובה – גיטי מנסה לבצע)
+    await mref.update({ plan0: d.plan, plan: Object.assign({}, fp, { at: now }), 'ask.st': 'ans', 'ask.ans': txt, 'ask.ansAt': now });
+    await db.collection('sec_log').doc().set(elog('edbmAskAns', { tgt: mref.id, note: 'full' }));
+    const a = await autoPv(db, mref, await fileBufs(bucketOf(o.bucket), d.files), Object.assign({}, o, { fix: txt }));
+    if (a === 'manual') await todo(db, mref, 'pdf', now);
+    if (a === 'req') return todo(db, mref, 'req', now, { txt });
+    return 'ask-' + a;
+  }
   if (np && np.items.length) await mref.update({ plan0: d.plan, plan: Object.assign({}, np, { at: now }) });
   if (np && np.st === 'ok') {
     await mref.update({ 'ask.st': 'ans', 'ask.ans': txt, 'ask.ansAt': now });
@@ -1260,6 +1294,29 @@ async function attSave(c, gid, a, bucket, mid, k) {
     await bucket.file(specPath(mid, 'x' + k)).save(buf, { contentType: chk.mime, resumable: false, metadata: { cacheControl: 'private, max-age=0' } });
     return { p: 'x' + k, w: dm.w, h: dm.h, name: EM.fileName(a.fn, k, chk.mime) };
   } catch (e) { logger.warn('edb-mail: reply attachment failed', { reason: why(e) }); return null; }
+}
+// בקשה מיוחדת בהזמנה (לפני שנשלחה טיוטה): אותן פעולות עריכה כמו בתשובה לטיוטה (FX), על טיוטת ברירת המחדל (A4 מלא, כמות 1).
+//   { spec, chg } – הטיוטה אחרי הבקשה ('other' – אין בקשת שינוי: הטיוטה כמו שהיא); null – לא הצליחה / לא ברור / נציג / תמונה אחרת / תקרת עלות
+async function firstFix(db, mref, m, spec, bufs, o) {
+  const now = o.now || Date.now(), cfg = await gCfg(db), txt = String(o.fix || '').slice(0, 1500);
+  if (!txt.trim() || FX.wantsHuman(txt, EM.sigOf(cfg))) return null;
+  if (!(await xCap(db, now))) return null;
+  let th = null;
+  try { const b = (bufs || []).find(Boolean); if (b) th = await sharp()(b, LIM).autoOrient().resize(1024, 1024, { fit: 'inside' }).flatten({ background: '#ffffff' }).jpeg({ quality: 80 }).toBuffer(); } catch (e) { th = null; }
+  let r = null, cost = 0;
+  try {
+    const intro = 'זו ההזמנה הראשונה של הלקוח (עוד לא נשלחה לו טיוטה): הטיוטה היא ברירת המחדל – כל תמונה על דף A4 מלא, כמו שהיא, כמות 1. פרטים כמו "A4", "רגיל", "כמות 1" – אינם בקשת שינוי. התמונה המקורית מצורפת.\n';
+    r = await (o.ai || AI.multi)({ system: FX.FIX_SYS, parts: [{ text: intro + FX.fixUser(spec, txt, []) }].concat(th ? [{ mime: 'image/jpeg', b64: th.toString('base64') }] : []), json: true, timeoutMs: 60000 });
+    cost = AI.costMc('fast', (r && r.usage) || {});
+  } catch (e) { logger.warn('edb-mail: first fix ai failed', { reason: why(e) }); return null; }
+  await xAdd(db, now, cost).catch(() => {});
+  const P = FX.parseOps(r && r.text, { nd: spec.ds.length, natt: 0 });
+  await db.collection('sec_log').doc().set(fixLog(mref.id, 'edbmFix0', P.intent + (P.ops ? ':' + P.ops.length : ''))).catch(() => {});
+  if (P.intent === 'other') return { spec, chg: '' };
+  if (P.intent !== 'edit' || P.ops.some((op) => op.op === 'img.use')) return null;
+  const A = FX.applyOps(spec, P.ops, []);
+  if (A.err) return null;
+  return { spec: A.spec, chg: FX.chgText(P.ops, A.spec) };
 }
 async function fixGo(db, mref, d, x, t, o) {
   const now = o.now || Date.now(), pv = d.pv, key = 'g' + String(x.gid || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60);

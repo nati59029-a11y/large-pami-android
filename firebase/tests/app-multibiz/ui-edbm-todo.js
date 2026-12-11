@@ -22,7 +22,7 @@ const P = (m) => 'b/biz-o/edb_mail/' + m + '/0';
 const IMG = (m) => [{ path: P(m), type: 'image/jpeg', name: 'cake.jpg', w: 1600, h: 1200 }];
 const T0 = H.T0;
 const B = { m: {
-  [id('1')]: { from: 'dana@cust.example', subj: 'דף אכיל', txt: 'להדפיס', at: T0 - 60000, st: 'new', ua: false, ai: 'ok', files: IMG(id('1')), ack: { st: 'sent' }, hu: true, td: { why: 'human', at: T0, txt: 'אני רוצה נציג אנושי' }, pv: { st: 'printed', src: 'direct', n: 0, alb: ['AAAAAAAAAA'], jobs: ['j1'] } },
+  [id('1')]: { from: 'dana@cust.example', subj: 'דף אכיל', txt: 'להדפיס', at: T0 - 60000, st: 'new', ua: false, ai: 'ok', files: IMG(id('1')), ack: { st: 'sent' }, hu: true, td: { why: 'human', at: T0, txt: 'אני רוצה נציג אנושי' }, hx: [{ w: 'b', t: 'שלום וברכה\nקיבלנו את ההזמנה של הדף האכיל.', at: T0 - 50000 }, { w: 'c', t: 'להוריד את השורה למטה', at: T0 - 40000 }], pv: { st: 'printed', src: 'direct', n: 0, alb: ['AAAAAAAAAA'], jobs: ['j1'] } },
   [id('2')]: { from: 'dana@cust.example', subj: 'עוד הזמנה', txt: 'עד מתי אתם פתוחים?', at: T0 - 120000, st: 'new', ua: false, ai: 'ok', files: IMG(id('2')), ack: { st: 'sent' }, td: { why: 'q', at: T0, txt: 'עד מתי אתם פתוחים?', kn: { id: 'kn' + 'a'.repeat(16), a: 'עד 22:00, ואם צריך – שאלו את יעל.' } } },
   [id('3')]: { from: 'eli@cust.example', subj: 'יום הולדת', txt: '10 עיגולים', at: T0 - 180000, st: 'new', ua: false, ai: 'ok', files: IMG(id('3')), pv: { st: 'sent', n: 1, alb: ['BBBBBBBBBB'], rv: 1 } },
   [id('4')]: { from: 'noa@cust.example', subj: '', txt: '', at: T0 - 240000, st: 'new', ua: false, ai: 'ok', files: IMG(id('4')), ask: { st: 'sent', k: 'print', r: 1, text: 'להדפיס?' } },
@@ -95,6 +95,9 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   const T = await txt(pm, '#dlg');
   const iWait = T.indexOf('ממתין לנציג (3)'), iAll = T.indexOf('כל הלקוחות');
   check('1 "ממתין לנציג (3)" למעלה, ואחריו "כל הלקוחות"', iWait >= 0 && iAll > iWait, T.slice(0, 300));
+  { const cv = await pm.evaluate(() => { const d = document.querySelector('#edbmT details'); return d ? { open: d.open, t: d.innerText } : null; });
+    check('7 (11.12) "לטיפול": ההתכתבות עם הלקוחה – המייל המקורי, ההודעה שלנו והתשובה שלה', !!cv && cv.open && /ההתכתבות עם הלקוחה \(3\)/.test(cv.t) && /להדפיס/.test(cv.t) && /קיבלנו את ההזמנה של הדף האכיל/.test(cv.t) && /להוריד את השורה למטה/.test(cv.t), cv);
+    const W7 = await wide(pm); check('7 360px: ההתכתבות בלי גלילה לצד', W7.sw <= W7.cw + 1 && W7.doc <= W7.vw + 1, W7); await shot(pm, '10-7-conv.png'); }
   const top = T.slice(iWait, iAll);
   check('1 "ממתין לנציג" – שלושת הפריטים עם הסיבה', /dana@cust\.example – הלקוחה ביקשה נציג אנושי/.test(top) && /dana@cust\.example – הלקוחה שאלה שאלה/.test(top) && /avi@cust\.example – ההדפסה בתחנה נכשלה/.test(top) && !/eli@|noa@/.test(top), top);
   const groups = await pm.evaluate(() => [...document.querySelectorAll('#edbmT h4[dir=ltr]')].map((h) => h.innerText.replace(/\s+/g, ' ').trim()));
@@ -213,10 +216,11 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   await pm.fill('#gcC5', '08:00'); const n0 = B.calls.length;
   await click(pm, '[data-a=edbmCfg2]'); await H.settle(pm, 400);
   check('3 שעות לא תקינות (סגירה לפני פתיחה) – לא נשלח', B.calls.length === n0);
-  await pm.fill('#gcC5', '14:00'); await pm.evaluate(() => { document.getElementById('gcOn').checked = true; });
+  await pm.fill('#gcC5', '14:00'); await pm.evaluate(() => { document.getElementById('gcOn').checked = true; document.getElementById('gcNoSig').checked = true; });
   await click(pm, '[data-a=edbmCfg2]'); await until(() => B.calls.some((c) => c.d.op === 'cfg' && c.d.cfg), 5000);
   const cs = B.calls.find((c) => c.d.op === 'cfg' && c.d.cfg);
   check('3 נשמר: שישי 09:00-14:00, המתג דלוק, המחיר מספר, שבת ריק', cs && cs.d.cfg.hrs[5] === '09:00-14:00' && cs.d.cfg.on === true && cs.d.cfg.price === 24.9 && cs.d.cfg.hrs[6] === '' && cs.d.cfg.hrs[0] === '10:00-22:00', cs && cs.d);
+  check('3ג (11.12) "בלי חתימה" נשלח בשמירה (nosig)', cs && cs.d.cfg.nosig === true, cs && cs.d);
   check('3 תקרת דפים יומית לעסק (pday): ריק = ללא הגבלה (null) – ברירת המחדל', cs && cs.d.cfg.pday === null && !(await pm.evaluate(() => document.getElementById('gcPday')?.value || '')), cs && cs.d);
   await until(() => pm.evaluate(() => /פעילה/.test(document.getElementById('gitiSt')?.innerText || '')), 8000);
   const gs1 = await txt(pm, '#gitiSt');
