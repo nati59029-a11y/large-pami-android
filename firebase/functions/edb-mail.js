@@ -1155,9 +1155,12 @@ async function knAns(db, mref, d, own, cfg, o, now) {
   const c = EK.pickId(r && r.text, C);
   if (!c) { await db.collection('sec_log').doc().set(elog('edbmKnNo', { tgt: mref.id, note: 'ai' })); return ''; }
   if (!c.ok) { // "מבקש אישור": לא שולחים לבד – "לטיפול" עם התשובה השמורה כהצעה (td.kn), והנציג שולח בלחיצה (op knsend)
-    const r2 = await todo(db, mref, 'q', now, { txt: own, q: o && o.q });
+    const Q = o && o.q, qm = !!(Q && Q.miss); // 11.12.2026 (תיקון בודק): אין תשובה במידע – שורת qMiss ללקוחה, בלי המייל "לא הצלחתי"
+    if (qm) qMissAdd(Q, cfg);
+    const r2 = await todo(db, mref, 'q', now, qm ? { txt: own, nomail: true } : { txt: own, q: Q });
     await mref.update({ 'td.kn': { id: c.id, a: c.a.slice(0, 300) } });
     await db.collection('sec_log').doc().set(elog('edbmKnAsk', { tgt: mref.id, note: c.id }));
+    if (qm) await qaSend(db, mref, cfg, Q, now);
     return r2;
   }
   const s = await thrSend(db, d, EK.ansText(c.a, cfg), null, true, now, mref, { cfg, q: o && o.q });
