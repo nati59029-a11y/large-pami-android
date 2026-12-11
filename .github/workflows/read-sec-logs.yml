@@ -22,6 +22,49 @@ jobs:
           gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
           BASE='resource.type="cloud_run_revision" AND resource.labels.service_name:"sec" AND timestamp>="'$(date -u -d '-24 hours' +%Y-%m-%dT%H:%M:%SZ)'"'
           mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/[0-9]{6,}/<num>/g' | cut -c1-220; }
+          echo "== EDIBLE PAPER state (read-only Firestore, no addresses) =="
+          TOK=$(gcloud auth print-access-token)
+          TOK="$TOK" PROJECT="$PROJECT" python3 - <<'PYX'
+          import json, os, urllib.request
+          tok, pr = os.environ['TOK'], os.environ['PROJECT']
+          base = 'https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents' % pr
+          def q(body, parent=base):
+              r = urllib.request.Request(parent + ':runQuery', data=json.dumps(body).encode(), headers={'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json'})
+              return json.load(urllib.request.urlopen(r))
+          def get(path):
+              try:
+                  r = urllib.request.Request(base + '/' + path, headers={'Authorization': 'Bearer ' + tok})
+                  return json.load(urllib.request.urlopen(r)).get('fields', {})
+              except Exception as e:
+                  return {'_err': str(e)[:80]}
+          def val(v):
+              if not isinstance(v, dict): return v
+              for k in ('booleanValue', 'integerValue', 'doubleValue', 'stringValue', 'timestampValue', 'nullValue'):
+                  if k in v: return v[k]
+              if 'mapValue' in v: return {k: val(x) for k, x in v['mapValue'].get('fields', {}).items()}
+              if 'arrayValue' in v: return '[%d items]' % len(v['arrayValue'].get('values', []))
+              return '?'
+          cf = q({'structuredQuery': {'from': [{'collectionId': 'edbc', 'allDescendants': True}], 'limit': 20}})
+          for d in cf:
+              if 'document' in d and d['document']['name'].endswith('/_cfg'):
+                  f = d['document']['fields']; print('CFG', d['document']['name'].split('/documents/')[1], 'on=', val(f.get('on')))
+          ms = q({'structuredQuery': {'from': [{'collectionId': 'edbm', 'allDescendants': True}], 'orderBy': [{'field': {'fieldPath': 'at'}, 'direction': 'DESCENDING'}], 'limit': 3}})
+          for d in ms:
+              if 'document' not in d: continue
+              n = d['document']['name'].split('/documents/')[1]; f = d['document']['fields']
+              keep = {k: val(f[k]) for k in ('st', 'ua', 'ai', 'ack', 'ask', 'hu', 'td', 'gn', 'at') if k in f}
+              pv = val(f.get('pv')) if 'pv' in f else None
+              keep['pv.st'] = pv.get('st') if isinstance(pv, dict) else None
+              pl = val(f.get('plan')) if 'plan' in f else None
+              keep['plan.st'] = pl.get('st') if isinstance(pl, dict) else None
+              keep['nfiles'] = val(f.get('files'))
+              print('EDBM', n, json.dumps(keep, ensure_ascii=False)[:400])
+          si = q({'structuredQuery': {'from': [{'collectionId': 'sec_in', 'allDescendants': True}], 'orderBy': [{'field': {'fieldPath': 'edbAt'}, 'direction': 'DESCENDING'}], 'limit': 3}})
+          for d in si:
+              if 'document' not in d: continue
+              f = d['document']['fields']
+              print('SEC_IN', json.dumps({k: val(f[k]) for k in ('hw', 'auth', 'edb', 'edbAt', 'st', 'hum', 'task', 'edbR') if k in f}, ensure_ascii=False)[:300])
+          PYX
           echo "== EDIBLE PAPER (edb-mail) warnings/errors with reason (24h, max 80) =="
           gcloud logging read "$BASE AND severity>=WARNING AND (jsonPayload.message:\"edb-mail\" OR resource.labels.service_name:\"edbm\")" --project "$PROJECT" --limit 80 \
             --format='value(timestamp,resource.labels.service_name,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.why,jsonPayload.code,textPayload)' | mask
