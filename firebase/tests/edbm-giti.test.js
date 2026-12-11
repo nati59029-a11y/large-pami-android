@@ -685,6 +685,45 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal((await get(`b/${A}/sec_cfg/edbai_day`)).n, 1, 'ניסיון עריכה נספר');
   });
 
+  // תיקוני בודק (11.12.2026)
+  it('11.12 (ו): שאלות לפני טיוטה, ובינתיים נשלחה טיוטה (מהצוות) → "מאשרת" הולך לזרימת האישור, בלי "הבנתי" ובלי ריצה של גיטי', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true });
+    const aiF = seqFix(PLAN1, [{ intent: 'edit', ops: [], q: ['מה הכיתוב?'] }, FIXOK]);
+    const o = await mail1('להוסיף כיתוב', aiF);
+    assert.equal(o.r.auto, 'tk-ask');
+    let [m] = await edbmA();
+    await put(`b/${A}/edbm/${m.id}`, Object.assign({}, m, { pv: { st: 'sent', n: 1, mid: '<staff.1@ea-biz.example>', mids: ['<staff.1@ea-biz.example>'], at: Date.now() } }));
+    const y = await reply(o.x, { text: 'מאשרת' });
+    const r = await rwork(y.id, { ai: aiF });
+    assert.ok(!String(r.r).startsWith('tk-'), JSON.stringify(r)); assert.equal(fixQ().length, 1, 'בלי ריצה נוספת של המודל');
+    assert.ok(!sent().some((s) => s.body.includes(GO0)), 'בלי "הבנתי"');
+    [m] = await edbmA(); assert.equal(m.tk.st, 'end'); assert.equal(m.tk.end, 'pv');
+  });
+  it('11.12 (ז): כמעט בתקרת השרשור – "הבנתי" לא נשלח והתצוגה המתוקנת יוצאת', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true });
+    const aiF = seqFix(PLAN1, [FIXOK, { intent: 'edit', ops: [{ op: 'd.set', d: 0, z: 1.3 }, { op: 'tx.add', d: 0, s: 'מזל טוב' }] }]);
+    const o = await mail1('להוריד את השורה למטה', aiF);
+    let [m] = await edbmA(); await put(`b/${A}/edbm/${m.id}`, Object.assign({}, m, { gn: EM.THR_MAX - 1 }));
+    const y = await reply(o.x, { text: 'להגדיל ולהוסיף מזל טוב' });
+    const r = await rwork(y.id, { ai: aiF });
+    assert.equal(r.r, 'fixed', JSON.stringify(r)); assert.equal(sent().length, 2, 'רק התצוגה המתוקנת');
+    assert.match(sent()[1].body, /^תיקנו את הדף האכיל/); assert.ok(!sent().some((s) => s.body.includes(GO0)));
+    [m] = await edbmA(); assert.equal(m.gn, EM.THR_MAX);
+  });
+  it('11.12 (ח): תשובה לשאלות על תיקון כשהטיוטה נעולה / השתנתה → "לטיפול" tkx + התראה, לא הולכת לאיבוד', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true });
+    const aiF = seqFix(PLAN1, [FIXOK, { intent: 'unclear', q: ['מה הכיתוב החדש?'] }, { intent: 'edit', ops: [{ op: 'tx.add', d: 0, s: 'מזל טוב' }] }]);
+    const o = await mail1('להוריד את השורה למטה', aiF);
+    let y = await reply(o.x, { text: 'לשנות את הכיתוב' });
+    assert.equal((await rwork(y.id, { ai: aiF })).r, 'tk-ask');
+    let [m] = await edbmA(); await put(`b/${A}/edbm/${m.id}`, Object.assign({}, m, { pv: Object.assign({}, m.pv, { st: 'chg' }) })); // העובדת שינתה את הטיוטה
+    y = await reply(o.x, { text: 'מזל טוב' });
+    const r = await rwork(y.id, { ai: aiF });
+    assert.match(String(r.r), /todo-tkx/, JSON.stringify(r));
+    [m] = await edbmA(); assert.equal(m.td.why, 'tkx'); assert.equal(m.td.txt, 'מזל טוב'); assert.equal(m.tk.st, 'end');
+    assert.equal((await notes(/\|td\|tkx$/)).length, 1);
+  });
+
   it('D8: "אני רוצה נציג אנושי" (אחרי המענה המיידי) → hu, התראה אחת, ושום מייל אוטומטי – גם לא "הודפס"; מנהל מחזיר לגיטי', async () => {
     await cfg();
     const o = await mail('בבקשה להדפיס');
