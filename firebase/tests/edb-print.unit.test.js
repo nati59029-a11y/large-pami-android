@@ -346,6 +346,31 @@ describe('edb-station – תור הדפסה (FIFO)', () => {
   });
 });
 
+// 11.12.2026: "ממתין לאיסוף" – רק הזמנות מהמייל של גיטי; 3 ימים במקום 24 שעות; קיבוץ לפי הפריט במייל
+describe('edb-station – ממתין לאיסוף', () => {
+  const Q = require(path.join(WWW, 'edb-station.js')), D = 864e5, now = 100 * D;
+  it('isMail: by auto / ההודעות של גיטי – כן; הדפסה מהחנות / מהצוות – לא', () => {
+    assert.equal(Q.isMail({ by: 'auto', msg: 'x' }), true);
+    for (const msg of ['הלקוחה אישרה במייל', 'אושר במייל – כתובת שהוקלדה ע"י הצוות', 'הדפסה ישירה מהמייל (גיטי)']) assert.equal(Q.isMail({ by: 'u1', msg }), true, msg);
+    for (const j of [{ by: 'u1' }, { by: 'u1', msg: 'הודפס על ידי הצוות מחלון "לטיפול"' }, { by: 'u1', msg: 'המחשב מדפיס' }, null]) assert.equal(Q.isMail(j), false, JSON.stringify(j));
+  });
+  it('fresh: עבודה רגילה – 24 שעות מ-at; חיכתה לאיסוף – 3 ימים מ-holdAt (גם כש-at ישן)', () => {
+    assert.equal(Q.fresh({ at: now - D + 60e3 }, now), true);
+    assert.equal(Q.fresh({ at: now - D - 60e3 }, now), false);
+    assert.equal(Q.fresh({ at: now - 2.5 * D, holdAt: now - 2.4 * D }, now), true, 'לא נפסלת אחרי 24 שעות');
+    assert.equal(Q.fresh({ at: now - 4 * D, holdAt: now - 3 * D - 1 }, now), false);
+    assert.equal(Q.HOLD, 3 * D);
+  });
+  it('holdG: קיבוץ לפי הפריט במייל, הישנה ראשונה; בלי פריט – כל עבודה לבד; שפגו – לא מוצגות', () => {
+    const M = new Map([['j1', { mid: 'm1', subj: 'עוגה לדנה', from: 'a@x.co' }], ['j2', { mid: 'm1', subj: 'עוגה לדנה', from: 'a@x.co' }], ['j3', { mid: 'm2', subj: 'בר מצווה' }]]);
+    const L = [{ id: 'j3', holdAt: now - 5000 }, { id: 'j1', holdAt: now - 9000 }, { id: 'j2', holdAt: now - 8000 }, { id: 'j4', holdAt: now - 1000 }, { id: 'j5', holdAt: now - 3 * D }];
+    const G = Q.holdG(L, M, now);
+    assert.deepEqual(G.map((g) => [g.k, g.ids, g.subj]), [['m:m1', ['j1', 'j2'], 'עוגה לדנה'], ['m:m2', ['j3'], 'בר מצווה'], ['j:j4', ['j4'], '']]);
+    assert.equal(G[0].at, now - 9000);
+    assert.deepEqual(Q.holdG([], M, now), []);
+  });
+});
+
 // 30.11.2026 – טיוטה לפי הוראות המייל: אריזה משולבת (pack), מרכוז על הדמות (focus), הטיוטה (draft), ורשומת פרויקט עם mx
 describe('דף אכיל – טיוטה משולבת מהמייל', () => {
   const W = EC.PG.w - EC.PG.m, H = EC.PG.h - EC.PG.m, BL = EC.PG.bl;

@@ -342,6 +342,7 @@ const TPL = {
   humAck: { n: 'העברה לנציג (הלקוח ביקש נציג)', v: [], d: 'הפנייה הועברה לנציג/ה מהצוות, ויחזרו אליכם בהקדם.' },
   ok: { n: 'הודפס בהצלחה', v: ['pickup'], d: 'הדף האכיל הודפס בהצלחה.\n{pickup}' },
   delay: { n: 'עיכוב בהדפסה', v: [], d: 'יש עיכוב בהדפסה של הדף האכיל. נציג/ה מהצוות יחזרו אליכם בהקדם.' },
+  wait: { n: 'ממתין לאיסוף (ההזמנה תודפס כשהלקוח יגיע)', v: [], d: 'כדי לשמור על טריות הדף, ההזמנה ממתינה לאיסוף, והיא תודפס מיד כשתגיעו לחנות.' }, // 11.12.2026
   price: { n: 'תשובה על מחיר', v: ['price_line', 'price', 'n'], d: '{price_line}' },
   priceLine: { n: 'שורת המחיר – דף אחד', v: ['price'], d: 'המחיר של דף אכיל בגודל A4: {price}.' },
   priceLineN: { n: 'שורת המחיר – כמה דפים', v: ['price', 'n', 'total'], d: 'המחיר של דף אכיל בגודל A4: {price} לדף ({n} דפים – {total} בסך הכול).' },
@@ -661,6 +662,7 @@ function yesMore(text, names) {
 // בעל העסק: אחרי בקשת נציג – הודעה קבועה אחת ללקוחה (נעילה hk), ואחריה שום מייל אוטומטי
 const tdText = (cfg) => wrapT(tplText(cfg, 'td', {}), sigOf(cfg)); // 11.12.2026 (בעל העסק): מעבר ל"לטיפול" – הודעה ללקוחה, פעם אחת לפריט
 const humAckText = (cfg) => wrapT(tplText(cfg, 'humAck', {}), sigOf(cfg));
+const waitText = (cfg) => wrapT(tplText(cfg, 'wait', {}), sigOf(cfg)); // 11.12.2026 (בעל העסק): ההזמנה ממתינה לאיסוף בחנות – הודעה אחת לפריט
 // הדפסה ישירה (החלטת בעל העסק 1): 'print' – כתוב במפורש להדפיס, ואין שום דרישה אחרת; 'empty' – אין מלל של ממש (או רק "דף אכיל" / ברכה) – שואלים "להדפיס?";
 // '' – יש עוד מלל (צורה, מידה, כמות, כיתוב, שאלה, כל בקשה אחרת). בקוד בלבד, בלי מודל. names – שמות הקבצים; who – שם השולח (חתימה)
 const PRINT_RE = /(?:^|[^א-ת])[ולבמשכה]{0,3}(?:להדפיס|הדפיסו|הדפיסי|תדפיסו|תדפיסי|תדפיס|ידפיסו|הדפסה|להדפסה|הדפסת|להדפסת|print|printing)(?![א-ת])/gi;
@@ -711,8 +713,9 @@ function fullPlan(files) {
 const TD_WHY = { human: 'הלקוחה ביקשה נציג אנושי', q: 'הלקוחה שאלה שאלה', price: 'שאלה על מחיר (המענה על מחיר כבוי או שאין מחיר בהגדרות)', pdf: 'קובץ PDF או תמונה שאי אפשר להדפיס ישר',
   lim: 'יותר מדי תמונות להדפסה ישירה', thr: 'הגענו לתקרת ההודעות האוטומטיות בשיחה', addr: 'הגענו לתקרת ההודעות היומית ללקוחה', ask: 'הלקוחה לא השלימה את הפרטים (אחרי 2 שאלות)',
   no: 'הלקוחה לא אישרה הדפסה ישירה', perr: 'ההדפסה בתחנה נכשלה', nostation: 'אין תחנת הדפסה פעילה', stop: '"עצור הכל" פעיל', render: 'הכנת הדף נכשלה', from: 'תשובה לא מהכתובת המקורית (או לא מאומתת)',
-  many: 'במייל יותר מ-20 קבצים – נקלטו 20 הראשונים, את השאר לבדוק במייל', thrf: 'הגיעו קבצים בשרשור והמזכירה לא הצליחה לבדוק אותם', req: 'בקשה מיוחדת במייל שגיטי לא הצליחה לבצע לבד' }; // 9.12.2026
+  many: 'במייל יותר מ-20 קבצים – נקלטו 20 הראשונים, את השאר לבדוק במייל', thrf: 'הגיעו קבצים בשרשור והמזכירה לא הצליחה לבדוק אותם', req: 'בקשה מיוחדת במייל שגיטי לא הצליחה לבצע לבד', // 9.12.2026
+  pickup: 'ההזמנה לא נאספה תוך 3 ימים' }; // 11.12.2026: "ממתין לאיסוף" שפג תוקפו (בלי מייל ללקוחה)
 
-module.exports = { tdText, HI0, hiText, mailText, fullPlan, HX_N, HX_LEN, HX_SYS, hxItem, hxOf, hxPush, hxFrom, hxText, RLM, mailHtml, TPL, TPL_EX, tplIn, tplOf, tplText, tplDef, aiLine, fill, pagesOf, pdfPages, priceLine, isFwd, pickAll, parsePay, slashF, yesMore, humAckText, PR_BIZ_DAY, PRINT_YES_STRICT, prKey, SIG0, CFG_LP, THR_MAX, ADDR_MSG_DAY, PR_IMG_MAX, PR_ADDR_DAY, ASK_ROUNDS, cfgOf, cfgIn, sigOf, priceQ, priceCan, priceText, ackText, pickLine, okText, delayText,
+module.exports = { waitText, tdText, HI0, hiText, mailText, fullPlan, HX_N, HX_LEN, HX_SYS, hxItem, hxOf, hxPush, hxFrom, hxText, RLM, mailHtml, TPL, TPL_EX, tplIn, tplOf, tplText, tplDef, aiLine, fill, pagesOf, pdfPages, priceLine, isFwd, pickAll, parsePay, slashF, yesMore, humAckText, PR_BIZ_DAY, PRINT_YES_STRICT, prKey, SIG0, CFG_LP, THR_MAX, ADDR_MSG_DAY, PR_IMG_MAX, PR_ADDR_DAY, ASK_ROUNDS, cfgOf, cfgIn, sigOf, priceQ, priceCan, priceText, ackText, pickLine, okText, delayText,
   printAskText, askMissText, ASK2_SYS, yesPrint, plainOf, fullFit, TD_WHY, hrsOk,
   AI_LINE, TO_MAX, normTo, cliKey, botAddr, cov, REPLY_MAX, PG, pack, focus, srvDraft, shrinkTo, askText, pvText, okReply, ASK_SYS, askUser, parseAsk, PLAN_PAGES, PLAN_PCS, MANY, imgMagic, TXT_MAX, SUBJ_MAX, ATT_MAX, FILE_MAX, BIG_MAX, CAP_PX, AI_PX, AREA, AI_MAX, IMG_MIN, readJ, parseBoxes, fitsA4, parsePlan, NOTE, NOTE_AI, MIMES, hasEdb, cleanText, cleanSubj, noText, attMime, pickAtts, candidate, SYS, userText, parseAi, dims, fileName };

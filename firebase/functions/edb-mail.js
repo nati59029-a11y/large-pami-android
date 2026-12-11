@@ -1104,7 +1104,8 @@ async function knAns(db, mref, d, own, cfg, o, now) {
 async function okSend(db, mref, now, cfg0) {
   const cfg = cfg0 || await gCfg(db);
   if (!cfg.on) return 'off';
-  const m = await claim(db, mref, 'okm', (v, d) => !v && !!d.pv && ['printed', 'done'].includes(d.pv.st) && (d.hu !== true || d.pv.src === 'rep'), { st: 'sending', at: now });
+  // 11.12.2026: הזמנה שחיכתה לאיסוף (wt) – הלקוחה בחנות כשהיא מודפסת, בלי "הודפס בהצלחה"
+  const m = await claim(db, mref, 'okm', (v, d) => !v && !d.wt && !!d.pv && ['printed', 'done'].includes(d.pv.st) && (d.hu !== true || d.pv.src === 'rep'), { st: 'sending', at: now });
   if (!m) return 'taken';
   const r = await thrSend(db, m, EM.okText(cfg, now), null, true, now, mref, { hu: true, cfg });
   await mref.update({ okm: r.sent ? { st: 'sent', at: now } : { st: 'err', why: r.no, at: now } });
@@ -1122,22 +1123,48 @@ async function errSend(db, mref, now, cfg0) {
   await todo(db, mref, 'perr', now);
   return r.sent ? 'err-sent' : 'err-' + r.no;
 }
+// 11.12.2026 (בעל העסק): "ממתין לאיסוף". הזמנה מהמייל שנתקלה בחסר נייר – התחנה שומרת אותה (edbq st 'hold', holdAt) ולא מדפיסה עד שהלקוחה מגיעה
+//   (app-source/www/edb-station.js). כאן: הודעה אחת ללקוחה בשרשור (waitSend, נעילה wt { st, at, why? } בפריט – שדה חדש, רק השרת כותב),
+//   בלי "הודפס בהצלחה" אחרי ההדפסה בחנות (okSend בודק wt; גיבוי – holdAt בעבודות), ופג תוקף אחרי HOLD_MS (clean): העבודה → err, code 'expired',
+//   הפריט → perr (why 'pickup') ו"לטיפול" (TD_WHY.pickup) – בלי מייל ללקוחה (לא ב-TD_MAIL, בלי errSend).
+const HOLD_MS = 3 * 864e5;
+// ההודעה ללקוחה – פעם אחת לפריט (גם כשכמה דפים ממתינים). wt נכתב גם כשגיטי כבויה / נציג אנושי (בלי מייל) – כך האפליקציה מציגה "ממתין לאיסוף"
+async function waitSend(db, mref, now, cfg) {
+  const m = await claim(db, mref, 'wt', (v, d) => !v && !!d.pv && d.pv.st === 'printed', { st: 'sending', at: now });
+  if (!m) return 'wait-taken';
+  const r = !cfg.on ? { no: 'off' } : m.hu === true ? { no: 'hu' } : m.hk ? { no: 'hk' } : await thrSend(db, m, EM.waitText(cfg), null, true, now, mref, { cfg });
+  await mref.update({ wt: r.sent ? { st: 'sent', at: now } : { st: 'err', why: r.no, at: now } });
+  await db.collection('sec_log').doc().set(elog(r.sent ? 'edbmWait' : 'edbmWaitNo', { tgt: mref.id, note: r.sent ? '' : r.no }));
+  return r.sent ? 'wait-sent' : 'wait-' + r.no;
+}
+// פג תוקף ההמתנה לאיסוף: perr (why 'pickup') + "לטיפול", בלי מייל. פעם אחת (המעבר printed → perr)
+async function pickExp(db, mref, now) {
+  if (!(await claim(db, mref, 'pv', (p) => !!p && p.st === 'printed', (p) => Object.assign({}, p, { st: 'perr', why: 'pickup' })))) return 'state';
+  await todo(db, mref, 'pickup', now);
+  return 'pickup';
+}
 // מצב העבודות של פריט שנשלח להדפסה: all done → okSend; err / gone → perr + errSend. משותף לטריגר (edbq) ול-clean
+// 11.12.2026: { st, x (פג תוקף ההמתנה לאיסוף), h (חיכתה לאיסוף) }
+const jobSt = (js) => js.map((j) => (j.exists ? { st: j.get('st'), x: j.get('st') === 'err' && j.get('code') === 'expired', h: Number(j.get('holdAt')) > 0 } : { st: 'gone', x: false, h: false }));
 async function jobsOf(db, pv) {
   const jobs = Array.isArray(pv.jobs) ? pv.jobs.filter((j) => typeof j === 'string' && ALB_RE.test(j)).slice(0, 100) : [];
   const js = jobs.length ? await db.getAll(...jobs.map((j) => db.doc('edbq/' + j))) : [];
-  return js.map((j) => (j.exists ? j.get('st') : 'gone'));
+  return jobSt(js);
 }
-async function jobUpd(jid, now) {
+// k (מהטריגר): 'hold' – העבודה נשמרה לאיסוף; 'exp' – פג תוקף ההמתנה. שני אלה – גם כשגיטי כבויה (סימון בפריט / "לטיפול", בלי מייל)
+async function jobUpd(jid, now, k) {
   if (!ALB_RE.test(String(jid || ''))) return 'bad';
   const db = T.tdb(), cfg = await gCfg(db);
-  if (!cfg.on) return 'off';
+  if (!cfg.on && k !== 'hold' && k !== 'exp') return 'off';
   const q = await db.collection('edbm').where('pv.jobs', 'array-contains', jid).limit(1).get(), d = q.docs[0];
   if (!d) return 'none';
   const pv = d.get('pv') || {};
   if (pv.st !== 'printed') return 'state';
-  const st = await jobsOf(db, pv);
-  if (st.length && st.every((v) => v === 'done')) return okSend(db, d.ref, now, cfg);
+  const J = await jobsOf(db, pv), st = J.map((j) => j.st);
+  if (J.some((j) => j.x)) return pickExp(db, d.ref, now);
+  if (!cfg.on) return st.includes('hold') ? waitSend(db, d.ref, now, cfg) : 'off';
+  if (st.length && st.every((v) => v === 'done')) return J.some((j) => j.h) ? 'held' : okSend(db, d.ref, now, cfg);
+  if (st.includes('hold') && !st.some((v) => v === 'err' || v === 'gone')) return waitSend(db, d.ref, now, cfg);
   if (st.some((v) => v === 'err' || v === 'gone')) {
     if (!(await claim(db, d.ref, 'pv', (p) => !!p && p.st === 'printed', (p) => Object.assign({}, p, { st: 'perr', why: 'print' })))) return 'state';
     return errSend(db, d.ref, now, cfg);
@@ -1874,14 +1901,24 @@ async function clean(db, now, o) {
       if (back2) { await note(db, d.id, 'lease' + now, 'תיקון אוטומטי של טיוטת דף אכיל נתקע ולא נשלח. פתחו את "דף אכיל מהמייל" ובדקו את בקשת הלקוחה.', now); out.fix = (out.fix || 0) + 1; }
     } catch (e) { logger.warn('edb-mail: clean fix failed', { reason: why(e) }); }
   }
+  // 11.12.2026: "ממתין לאיסוף" – אחרי HOLD_MS העבודה פגה (err, code 'expired'; בטרנזקציה – רק אם עדיין hold). הפריט – בלולאה הבאה (pickExp, בלי מייל)
+  const hq = await db.collection('edbq').where('st', '==', 'hold').limit(100).get();
+  for (const d of hq.docs) {
+    if (now - (Number(d.get('holdAt')) || 0) < HOLD_MS) continue;
+    try {
+      const ok = await db.runTransaction(async (tx) => { const s = await tx.get(d.ref); if (!s.exists || s.get('st') !== 'hold') return false; tx.update(d.ref, { st: 'err', code: 'expired', msg: 'פג תוקף – ההזמנה לא נאספה תוך 3 ימים', ts: now }); return true; });
+      if (ok) out.exp = (out.exp || 0) + 1;
+    } catch (e) { logger.warn('edb-mail: clean hold failed', { reason: why(e) }); }
+  }
   // 30.11 סבב 2 (החלטה 10): הלקוחה אישרה והעבודות נשלחו לתחנה – אחרי שכולן הודפסו, דפי הטיוטה נמחקים מהאלבום. נכשלה / פג תוקף – perr, הדפים נשארים
   const pr = await db.collection('edbm').where('pv.st', '==', 'printed').limit(50).get();
   for (const d of pr.docs) {
     try {
       const pv = d.get('pv') || {}, jobs = Array.isArray(pv.jobs) ? pv.jobs.filter((j) => typeof j === 'string' && ALB_RE.test(j)) : [];
       const js = jobs.length ? await db.getAll(...jobs.map((j) => db.doc('edbq/' + j))) : [];
-      const st = js.map((j) => (j.exists ? j.get('st') : 'gone'));
-      if (st.every((v) => v === 'done')) { await okSend(db, d.ref, now).catch((e) => logger.warn('edb-mail: ok message failed', { reason: why(e) })); await albDel(db, bucket, pvAlbs(pv)); await d.ref.update({ 'pv.st': 'done', 'pv.doneAt': now, 'pv.alb': [], 'pv.old': [] }); out.pr = (out.pr || 0) + 1; }
+      const J = jobSt(js), st = J.map((j) => j.st);
+      if (J.some((j) => j.x)) await pickExp(db, d.ref, now); // 11.12.2026: לא נאספה תוך 3 ימים – "לטיפול", בלי מייל
+      else if (st.every((v) => v === 'done')) { if (!J.some((j) => j.h)) await okSend(db, d.ref, now).catch((e) => logger.warn('edb-mail: ok message failed', { reason: why(e) })); await albDel(db, bucket, pvAlbs(pv)); await d.ref.update({ 'pv.st': 'done', 'pv.doneAt': now, 'pv.alb': [], 'pv.old': [] }); out.pr = (out.pr || 0) + 1; }
       else if (st.some((v) => v === 'err' || v === 'gone')) { await d.ref.update({ 'pv.st': 'perr', 'pv.why': 'print' }); await errSend(db, d.ref, now).catch((e) => logger.warn('edb-mail: delay message failed', { reason: why(e) })); }
     } catch (e) { logger.warn('edb-mail: clean printed failed', { reason: why(e) }); }
   }
@@ -1912,27 +1949,36 @@ exports.secEdbmWork = onDocumentCreated({ document: 'sec_edbq/{qid}', region: NE
 // שלב ד' (D5): עבודת הדפסה שהסתיימה בתחנה (st → done / err) → "הודפס בהצלחה" / "יש עיכוב" ללקוחה, פעם אחת. גיבוי – clean (כל 15 דקות).
 // בשורש – רק לארג' פעמי במצב legacy; b/{bizId} – שאר העסקים (כמו ordWaNotify). גיטי כבויה – יציאה אחרי קריאה אחת (edbc/_cfg)
 const JOB_OPTS = { region: NEW_REGION, retry: false, timeoutSeconds: 120, memory: '256MiB', maxInstances: 2, secrets: [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET] };
-const jobChg = (ev) => { const a = ev.data && ev.data.before && ev.data.before.exists ? ev.data.before.data() : null, b = ev.data && ev.data.after && ev.data.after.exists ? ev.data.after.data() : null; return !!a && !!b && a.st !== b.st && (b.st === 'done' || b.st === 'err'); };
-async function jobRun(bizId, jid) {
+// 11.12.2026: גם המעבר ל-'hold' (ממתין לאיסוף – הודעה ללקוחה). מחזיר '' (לא רלוונטי), 'hold', 'exp' (פג תוקף ההמתנה) או 'end' (done / err)
+const jobChg = (ev) => {
+  const a = ev.data && ev.data.before && ev.data.before.exists ? ev.data.before.data() : null, b = ev.data && ev.data.after && ev.data.after.exists ? ev.data.after.data() : null;
+  if (!a || !b || a.st === b.st) return '';
+  if (b.st === 'hold') return 'hold';
+  if (b.st === 'err' && b.code === 'expired') return 'exp';
+  return b.st === 'done' || b.st === 'err' ? 'end' : '';
+};
+async function jobRun(bizId, jid, k) {
   const biz = await T.loadBiz(bizId);
   if (!biz || biz.status !== 'active' || !biz.features || biz.features.secretary !== true) return 'biz';
-  try { return await T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, () => jobUpd(jid, Date.now())); } catch (e) { logger.error('edb-mail: job update failed', { reason: why(e), name: e && e.name }); return 'err'; }
+  try { return await T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, () => jobUpd(jid, Date.now(), k)); } catch (e) { logger.error('edb-mail: job update failed', { reason: why(e), name: e && e.name }); return 'err'; }
 }
 exports.secEdbmJob = onDocumentUpdated(Object.assign({ document: 'edbq/{jid}' }, JOB_OPTS), async (ev) => {
-  if (!jobChg(ev)) return;
+  const k = jobChg(ev);
+  if (!k) return;
   const biz = await T.loadBiz(T.BIZ0);
   if (!biz || T.bizPrefix(biz) !== '') return;
-  await jobRun(T.BIZ0, ev.params.jid);
+  await jobRun(T.BIZ0, ev.params.jid, k);
 });
 exports.secEdbmJobB = onDocumentUpdated(Object.assign({ document: 'b/{bizId}/edbq/{jid}' }, JOB_OPTS), async (ev) => {
-  if (!jobChg(ev) || !T.BIZ_RE.test(String(ev.params.bizId || ''))) return;
+  const k = jobChg(ev);
+  if (!k || !T.BIZ_RE.test(String(ev.params.bizId || ''))) return;
   const biz = await T.loadBiz(ev.params.bizId);
   if (!biz || T.bizPrefix(biz) !== 'b/' + ev.params.bizId + '/') return;
-  await jobRun(ev.params.bizId, ev.params.jid);
+  await jobRun(ev.params.bizId, ev.params.jid, k);
 });
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: { specSrc, IMG_DRAW, offer, enqueue, work, workIn, clean, classify, shrink, dayTake, midOf, KEEP_DAYS, DAY_MAX, RATE, PATH_RE,
   thrOf, replyQ, replyIn, refOk, BOT_HW, askSend, autoPv, pvGo, pvOp, pvCall, page, tile, odims, rid, ALB_RE, txNorm, txOf, txLayer, canvas, txFonts,
   cliGet, cliSent, cliAuto, askAuto, userTake, draftSave, draftNote, newSend, USER_HOUR, USER_DAY, USER_NEW_DAY, AUTO_MIN,
   pageG, tileSpec, specSrc, specAlb, specPath, revAdd, jobIn, fixGo, humOut, xCap, xAdd, bizAuto, autoFor, FIX_HOUR, FIX_DAY, FIX_LEASE, PV_WAIT,
-  thrAny, payAdd, filesAdd, attLoad, thrFiles, thrHx, hxAdd, hxP, askAi, PAY_MAX, gCfg, gGate, prTake, todo, ackSend, askGo, directGo, directAlb, gitiIn, askMore, humReq, gitiReply, okSend, errSend, jobUpd, jobRun, cfgOp, todoOp, isLP } });
+  thrAny, payAdd, filesAdd, attLoad, thrFiles, thrHx, hxAdd, hxP, askAi, PAY_MAX, gCfg, gGate, prTake, todo, ackSend, askGo, directGo, directAlb, gitiIn, askMore, humReq, gitiReply, okSend, errSend, jobUpd, jobRun, cfgOp, todoOp, isLP, waitSend, pickExp, jobChg, HOLD_MS } });

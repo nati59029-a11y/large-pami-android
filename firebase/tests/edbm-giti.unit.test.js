@@ -353,6 +353,16 @@ describe('11.12.2026 – A4 מלא כברירת מחדל, פתיח, חתימה',
     assert.equal(EM.tplIn({ hi: 'שלום' }).tpl.hi, 'שלום');
     for (const k of Object.keys(EM.TPL)) assert.ok(!/^שלום,/.test(EM.TPL[k].d), k + ': בלי "שלום," בברירת המחדל');
   });
+  it('11.12.2026 – ממתין לאיסוף: נוסח wait (ברירת מחדל, עריכה, חתימה); סיבת "לטיפול" pickup', () => {
+    assert.equal(EM.TPL.wait.d, 'כדי לשמור על טריות הדף, ההזמנה ממתינה לאיסוף, והיא תודפס מיד כשתגיעו לחנות.');
+    assert.equal(EM.waitText(LP), EM.TPL.wait.d + '\n\n' + EM.sigOf(LP));
+    assert.equal(EM.tplIn({ wait: 'ממתין לכם בחנות' }).tpl.wait, 'ממתין לכם בחנות');
+    assert.deepEqual(EM.tplIn({ wait: 'ממתין {n}' }), { err: 'var', k: 'wait' }, 'אין משתנים בנוסח');
+    assert.match(EM.waitText(Object.assign({}, LP, { tpl: { wait: 'נוסח אחר' } })), /^נוסח אחר\n\n/);
+    assert.equal(EM.mailText(EM.waitText(LP), LP, false).indexOf(EM.HI0), -1, 'בלי פתיח בהודעת המשך');
+    assert.ok(EM.tplDef(LP).some((x) => x.k === 'wait' && x.n && x.d), 'במסך הנוסחים');
+    assert.equal(EM.TD_WHY.pickup, 'ההזמנה לא נאספה תוך 3 ימים');
+  });
   it('nosig: בלי שורת השם, שורת ה-AI נשארת; cfgIn מקבל רק true / false', () => {
     const LP = EM.cfgOf({ on: true }, true);
     assert.equal(EM.sigOf(Object.assign({}, LP, { nosig: true })), EM.AI_LINE);
