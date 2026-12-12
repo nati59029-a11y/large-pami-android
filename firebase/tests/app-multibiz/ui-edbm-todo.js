@@ -31,7 +31,7 @@ const B = { m: {
 }, kn: [
   { id: 'kn' + 'a'.repeat(16), t: T0 - 864e5, tu: T0, text: 'ש: עד מתי אתם פתוחים? ת: בימים ראשון עד חמישי עד 22:00, ובשישי עד 13:30.', kind: 'biz', st: 'on', aud: 'cust', ok: false, tl: [], src: { role: 'emp', ch: 'mail', t: 1 } },
   { id: 'kn' + 'b'.repeat(16), t: T0 - 2 * 864e5, tu: T0, text: 'ש: יש חניה? ת: יש חניה ברחוב, ליד הכניסה לחנות ממול לתחנת האוטובוס, בחינם אחרי שש בערב.', kind: 'biz', st: 'off', aud: 'cust', tl: [], src: { role: 'mgr', ch: 'mail', t: 1 } },
-], calls: [], cfg: { on: false, sig: 'גיטי – המזכירה (AI)', pick: "מחכים לכם בלארג' פעמי, יהודה הנשיא 2", hrs: { 0: '10:00-22:00', 1: '10:00-22:00', 2: '10:00-22:00', 3: '10:00-22:00', 4: '10:00-22:00', 5: '09:00-13:30', 6: '' }, pq: true, price: 24.9 } };
+], calls: [], cfg: { on: false, sig: 'גיטי – המזכירה (AI)', pick: "מחכים לכם בלארג' פעמי, יהודה הנשיא 2", hrs: { 0: '10:00-22:00', 1: '10:00-22:00', 2: '10:00-22:00', 3: '10:00-22:00', 4: '10:00-22:00', 5: '09:00-13:30', 6: '' }, pq: true, price: 24.9, info: 'כתובת: יהודה הנשיא 2, בית שמש.\nמשלוחים: רק איסוף מהחנות.' } };
 async function routes(page) {
   const dm = (k) => ({ name: pfx + 'edbm/' + k, fields: Object.fromEntries(Object.entries(B.m[k]).map(([a, v]) => [a, enc(v)])), updateTime: 'u', createTime: 'c' });
   await page.route(/:8080\/.*\/documents\/b\/biz-o:runQuery/, async (route) => {
@@ -203,6 +203,9 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   check('3 ההגדרות נטענו מהשרת (ברירות המחדל של לארג\' פעמי)', !f.on && f.sig === 'גיטי – המזכירה (AI)' && /יהודה הנשיא 2/.test(f.pick) && f.o5 === '09:00' && f.c5 === '13:30' && f.o6 === '' && f.pq && f.pr === '24.9', f);
   const W2 = await wide(pm);
   check('3 360px: בלי גלילה לצד', W2.sw <= W2.cw + 1 && W2.doc <= W2.vw + 1, W2);
+  // 11.12.2026 (בעל העסק): "מידע על העסק" – תיבת טקסט מימין לשמאל, ממולאת מהשרת (ברירת המחדל / מה שנשמר), עד 3000 תווים
+  const inf = await pm.evaluate(() => { const t = document.getElementById('gcInfo'); const r = t && t.getBoundingClientRect(); return t && { v: t.value, dir: t.dir, max: t.maxLength, w: r.width, lab: (document.querySelector('label[for=gcInfo]') || {}).textContent || '' }; });
+  check('3ד (11.12) "מידע על העסק" – ממולא, RTL, עד 3000, נכנס ב-360px', inf && /יהודה הנשיא 2/.test(inf.v) && inf.dir === 'rtl' && inf.max === 3000 && inf.w <= 360 && /גיטי עונה ממנו על שאלות/.test(inf.lab), inf);
   await shot(pm, '10-3-settings.png');
   // 3א (11.12.2026, תקלה אצל בעל העסק): סימון "גיטי מנהלת…" ← "נוסחי הודעות" ← חזרה – הסימון והשינויים נשארים (עם הודעה שעוד לא נשמר)
   await pm.evaluate(() => { document.getElementById('gcOn').checked = true; }); await pm.fill('#gcSig', 'בדיקה');
@@ -216,11 +219,12 @@ const wide = (page) => page.evaluate(() => { const d = document.getElementById('
   await pm.fill('#gcC5', '08:00'); const n0 = B.calls.length;
   await click(pm, '[data-a=edbmCfg2]'); await H.settle(pm, 400);
   check('3 שעות לא תקינות (סגירה לפני פתיחה) – לא נשלח', B.calls.length === n0);
-  await pm.fill('#gcC5', '14:00'); await pm.evaluate(() => { document.getElementById('gcOn').checked = true; document.getElementById('gcNoSig').checked = true; });
+  await pm.fill('#gcInfo', 'כתובת: יהודה הנשיא 2, בית שמש.\nמשלוחים: אין.'); await pm.fill('#gcC5', '14:00'); await pm.evaluate(() => { document.getElementById('gcOn').checked = true; document.getElementById('gcNoSig').checked = true; });
   await click(pm, '[data-a=edbmCfg2]'); await until(() => B.calls.some((c) => c.d.op === 'cfg' && c.d.cfg), 5000);
   const cs = B.calls.find((c) => c.d.op === 'cfg' && c.d.cfg);
   check('3 נשמר: שישי 09:00-14:00, המתג דלוק, המחיר מספר, שבת ריק', cs && cs.d.cfg.hrs[5] === '09:00-14:00' && cs.d.cfg.on === true && cs.d.cfg.price === 24.9 && cs.d.cfg.hrs[6] === '' && cs.d.cfg.hrs[0] === '10:00-22:00', cs && cs.d);
   check('3ג (11.12) "בלי חתימה" נשלח בשמירה (nosig)', cs && cs.d.cfg.nosig === true, cs && cs.d);
+  check('3ד (11.12) "מידע על העסק" נשלח בשמירה כמו שנכתב', cs && cs.d.cfg.info === 'כתובת: יהודה הנשיא 2, בית שמש.\nמשלוחים: אין.', cs && cs.d);
   check('3 תקרת דפים יומית לעסק (pday): ריק = ללא הגבלה (null) – ברירת המחדל', cs && cs.d.cfg.pday === null && !(await pm.evaluate(() => document.getElementById('gcPday')?.value || '')), cs && cs.d);
   await until(() => pm.evaluate(() => /פעילה/.test(document.getElementById('gitiSt')?.innerText || '')), 8000);
   const gs1 = await txt(pm, '#gitiSt');
