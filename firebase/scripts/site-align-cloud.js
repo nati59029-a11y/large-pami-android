@@ -1,0 +1,223 @@
+'use strict';
+// א8 (12.12.2026): פעולות ענן להעלאת אתר החנות לפרויקט הבדיקה בלבד (largpeami-test-f4691). רץ מתוך deploy-firebase-manual.yml.
+// שימוש: node scripts/site-align-cloud.js <inspect|site-db-create|site-hosting-create|site-secrets> <project> [siteName]
+//   inspect             – קריאה בלבד: מסדי Firestore, אתרי Hosting, פונקציות לפי codebase מול הקוד, אינדקסים, חוקים פרוסים מול הענף,
+//                         סודות שהאתר צריך (קיים/חסר בלבד), והרשאת Storage לקרוא מ-Firestore. לא כותב כלום.
+//   site-db-create      – יוצר מסד Firestore בשם site באותו אזור כמו (default), עם הגנת מחיקה. אם קיים – לא עושה כלום.
+//   site-hosting-create – יוצר אתר Hosting נפרד לחנות (siteName). אם קיים בפרויקט – לא עושה כלום.
+//   site-secrets        – הסודות של שרת האתר (BACKUP_MASTER_KEY, GEMINI_API_KEY): נוצר רק סוד שחסר (404), סוד קיים לא נדרס.
+// הגנות: רק largpeami-test-f4691 (נבדק כאן ובתהליך). אין מחיקה בשום מצב. לא מודפסים סודות, אסימונים או תוכן חוקים.
+// דורש GOOGLE_APPLICATION_CREDENTIALS (חשבון השירות של פרויקט הבדיקה, נבדק בתהליך). אופציונלי: DEPLOYED_FUNCTIONS_JSON (פלט functions:list --json).
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const TEST_PROJECT = 'largpeami-test-f4691';
+const SITE_DB = 'site';
+const SITE_SECRETS = ['BACKUP_MASTER_KEY', 'GEMINI_API_KEY'];
+const mode = process.argv[2];
+const project = process.argv[3];
+const siteName = process.argv[4] || '';
+const out = [];
+const say = (m) => { console.log(m); out.push(m); };
+const fail = (m) => { console.error('::error::' + m); flush(); process.exit(1); };
+function flush() { if (process.env.GITHUB_STEP_SUMMARY && out.length) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join('\n') + '\n'); out.length = 0; }
+
+if (!['inspect', 'site-db-create', 'site-hosting-create', 'site-secrets'].includes(mode)) fail('usage');
+if (project !== TEST_PROJECT) fail('פעולות האתר מותרות רק בפרויקט הבדיקה ' + TEST_PROJECT + ' – מסרב');
+
+const ROOT = path.join(__dirname, '..');
+const fnDir = path.join(ROOT, 'functions');
+const req = (m) => require(require.resolve(m, { paths: [fnDir] }));
+
+let tok = null;
+async function token() {
+  if (!tok) {
+    const { applicationDefault } = req('firebase-admin/app');
+    tok = (await applicationDefault().getAccessToken()).access_token;
+    if (process.env.GITHUB_ACTIONS) console.log('::add-mask::' + tok);
+  }
+  return tok;
+}
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: { Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  let j = null; try { j = await r.json(); } catch (e) { j = null; }
+  return { status: r.status, j };
+}
+const FS = `https://firestore.googleapis.com/v1/projects/${project}/databases`;
+const HOST = `https://firebasehosting.googleapis.com/v1beta1/projects/${project}/sites`;
+const RULES = `https://firebaserules.googleapis.com/v1/projects/${project}`;
+const SM = `https://secretmanager.googleapis.com/v1/projects/${project}/secrets`;
+const norm = (s) => String(s || '').replace(/\r\n/g, '\n').trim();
+const sha = (s) => crypto.createHash('sha256').update(norm(s)).digest('hex').slice(0, 12);
+
+async function waitOp(name, what) {
+  for (let i = 0; i < 60; i++) {
+    const r = await api('GET', `https://firestore.googleapis.com/v1/${name}`);
+    if (r.status !== 200) fail(`${what}: בדיקת הפעולה נכשלה (HTTP ${r.status})`);
+    if (r.j.done) { if (r.j.error) fail(`${what}: נכשל (${r.j.error.code || ''} ${String(r.j.error.message || '').slice(0, 200)})`); return; }
+    await new Promise((ok) => setTimeout(ok, 5000));
+  }
+  fail(`${what}: לא הסתיים תוך 5 דקות – לבדוק במסוף ולהריץ inspect`);
+}
+
+function exportsOf(dir) {
+  try { return Object.keys(require(path.join(dir, 'index.js'))).sort(); } catch (e) { return null; }
+}
+
+// מפתח השוואה לאינדקס מורכב: אוסף + scope + שדות (בלי __name__ שהשרת מוסיף)
+function idxKey(i) {
+  const f = (i.fields || []).filter((x) => x.fieldPath !== '__name__').map((x) => x.fieldPath + ':' + (x.order || x.arrayConfig || x.vectorConfig && 'vector' || ''));
+  return [i.collectionGroup, i.queryScope || 'COLLECTION', ...f].join('|');
+}
+
+async function rulesRelease(release) {
+  const r = await api('GET', `${RULES}/releases/${release}`);
+  if (r.status === 404) return null;
+  if (r.status !== 200) return { err: r.status };
+  const s = await api('GET', `https://firebaserules.googleapis.com/v1/${r.j.rulesetName}`);
+  if (s.status !== 200) return { err: s.status };
+  return { content: ((s.j.source || {}).files || []).map((f) => f.content || '').join('\n') };
+}
+
+async function inspect() {
+  say(`## inspect – ${project} (קריאה בלבד)`);
+  // 1. מסדי Firestore
+  const dbs = await api('GET', FS);
+  let defLoc = null;
+  if (dbs.status !== 200) say(`- מסדי Firestore: לא נקרא (HTTP ${dbs.status})`);
+  else {
+    for (const d of dbs.j.databases || []) {
+      const id = d.name.split('/').pop();
+      if (id === '(default)') defLoc = d.locationId;
+      say(`- מסד Firestore \`${id}\`: אזור ${d.locationId}, סוג ${d.type}, הגנת מחיקה ${d.deleteProtectionState || '-'}`);
+    }
+    const hasSite = (dbs.j.databases || []).some((d) => d.name.endsWith('/' + SITE_DB));
+    say(hasSite ? '- מסד site: קיים' : `- מסד site: **לא קיים** – הצעד הבא: site-db-create (ייווצר באזור ${defLoc || '?'})`);
+  }
+  // 2. אתרי Hosting
+  const sites = await api('GET', HOST);
+  if (sites.status !== 200) say(`- אתרי Hosting: לא נקרא (HTTP ${sites.status})`);
+  else for (const s of sites.j.sites || []) say(`- אתר Hosting \`${s.name.split('/').pop()}\` (${s.type || 'USER_SITE'}): ${s.defaultUrl || ''}`);
+  // 3. פונקציות לפי codebase מול הקוד (שמות בלבד)
+  let deployed = null;
+  try { const j = JSON.parse(process.env.DEPLOYED_FUNCTIONS_JSON || ''); deployed = j.result || []; } catch (e) { deployed = null; }
+  if (!deployed) say('- פונקציות פרוסות: לא נקרא (functions:list נכשל)');
+  else {
+    const by = {};
+    for (const f of deployed) { const cb = f.codebase || 'default'; (by[cb] = by[cb] || new Set()).add(f.id || f.entryPoint); }
+    for (const [cb, set] of Object.entries(by)) say(`- פונקציות פרוסות ב-codebase \`${cb}\`: ${set.size}`);
+    const all = new Set(deployed.map((f) => f.id || f.entryPoint));
+    for (const [cb, dir] of [['default', fnDir], ['site', path.join(ROOT, 'site', 'functions')]]) {
+      const ex = exportsOf(dir);
+      if (!ex) { say(`- קוד ${cb}: לא נטען (חסרות חבילות?)`); continue; }
+      const miss = ex.filter((n) => !all.has(n));
+      say(`- קוד ${cb}: ${ex.length} פונקציות; לא פרוסות: ${miss.length}${miss.length ? ' – ' + miss.slice(0, 80).join(', ') + (miss.length > 80 ? ' …' : '') : ''}`);
+      if (cb === 'default') {
+        const extra = [...(by.default || [])].filter((n) => !ex.includes(n));
+        if (extra.length) say(`  - פרוסות ב-default ולא בקוד (לא נמחקות – אין --force לפונקציות): ${extra.slice(0, 40).join(', ')}`);
+      }
+    }
+  }
+  // 4. אינדקסים מורכבים של האפליקציה ((default)) מול firestore.indexes.json
+  try {
+    const want = (JSON.parse(fs.readFileSync(path.join(ROOT, 'firestore.indexes.json'), 'utf8')).indexes || []);
+    const have = await api('GET', `${FS}/(default)/collectionGroups/-/indexes?pageSize=500`);
+    if (have.status !== 200) say(`- אינדקסים (default): לא נקרא (HTTP ${have.status})`);
+    else {
+      const hs = new Set((have.j.indexes || []).map(idxKey));
+      const miss = want.filter((i) => !hs.has(idxKey(i)));
+      const building = (have.j.indexes || []).filter((i) => i.state && i.state !== 'READY').length;
+      say(`- אינדקסים (default): בקובץ ${want.length}, חסרים בענן ${miss.length}${miss.length ? ' – צריך firestore-indexes' : ''}; בבנייה ${building}`);
+    }
+  } catch (e) { say('- אינדקסים (default): השוואה נכשלה'); }
+  // 5. חוקים פרוסים מול הענף (טביעת אצבע קצרה בלבד, לא תוכן)
+  const rel = await api('GET', `${RULES}/releases?pageSize=100`);
+  const stRel = rel.status === 200 ? (rel.j.releases || []).map((x) => x.name.split('/releases/')[1]).filter((n) => n.startsWith('firebase.storage/')) : [];
+  if (stRel.length !== 1) say(`- releases של Storage: ${stRel.length ? stRel.join(', ') : 'אין / לא נקרא'}`);
+  for (const [label, release, file] of [
+    ['firestore.rules (default)', 'cloud.firestore', 'firestore.rules'],
+    ['firestore.rules (site)', 'cloud.firestore/site', 'site/firestore.rules'],
+    ...stRel.map((r) => ['storage.rules (' + r.split('/')[1] + ')', r, 'storage.rules']),
+  ]) {
+    const mine = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    const live = await rulesRelease(release);
+    if (!live) say(`- ${label}: לא פרוס (אין release ${release})`);
+    else if (live.err) say(`- ${label}: לא נקרא (HTTP ${live.err})`);
+    else say(`- ${label}: ${norm(live.content) === norm(mine) ? 'זהה לענף' : 'שונה מהענף'} (בענן ${sha(live.content)}, בענף ${sha(mine)})`);
+  }
+  // 6. סודות שהאתר צריך – קיים/חסר בלבד
+  for (const n of SITE_SECRETS) {
+    const r = await api('GET', `${SM}/${n}`);
+    say(`- סוד ${n}: ${r.status === 200 ? 'קיים' : r.status === 404 ? 'חסר (ייווצר ב-site-functions)' : 'לא נקרא (HTTP ' + r.status + ')'}`);
+  }
+  // 7. הרשאת Storage לקרוא מ-Firestore בחוקים (firestore.get) – סוכן השירות של Storage צריך firebaserules.firestoreServiceAgent
+  const pr = await api('GET', `https://cloudresourcemanager.googleapis.com/v1/projects/${project}`);
+  if (pr.status === 200) {
+    const sa = `serviceAccount:service-${pr.j.projectNumber}@gcp-sa-firebasestorage.iam.gserviceaccount.com`;
+    const pol = await api('POST', `https://cloudresourcemanager.googleapis.com/v1/projects/${project}:getIamPolicy`, {});
+    if (pol.status !== 200) say(`- הרשאת Storage→Firestore: לא נקרא (HTTP ${pol.status})`);
+    else {
+      const ok = (pol.j.bindings || []).some((b) => b.role === 'roles/firebaserules.firestoreServiceAgent' && (b.members || []).includes(sa));
+      say(`- הרשאת Storage→Firestore (roles/firebaserules.firestoreServiceAgent לסוכן של Storage): ${ok ? 'קיימת' : '**חסרה** – חוקי Storage שקוראים מ-Firestore ייכשלו (הפרסום מהתהליך לא מוסיף אותה)'}`);
+    }
+  } else say(`- פרטי הפרויקט: לא נקרא (HTTP ${pr.status})`);
+  say('inspect הסתיים. לא נכתב כלום.');
+}
+
+async function dbCreate() {
+  const def = await api('GET', `${FS}/(default)`);
+  if (def.status !== 200) fail(`לא הצלחתי לקרוא את מסד (default) (HTTP ${def.status}) – לא נוצר כלום`);
+  const loc = def.j.locationId;
+  const cur = await api('GET', `${FS}/${SITE_DB}`);
+  if (cur.status === 200) {
+    say(`מסד site כבר קיים (אזור ${cur.j.locationId}) – לא נעשה כלום.`);
+    if (cur.j.locationId !== loc) say(`::warning::מסד site באזור ${cur.j.locationId} ו-(default) באזור ${loc}`);
+    return;
+  }
+  if (cur.status !== 404) fail(`בדיקת מסד site נכשלה (HTTP ${cur.status}) – לא נוצר כלום`);
+  const r = await api('POST', `${FS}?databaseId=${SITE_DB}`, { type: 'FIRESTORE_NATIVE', locationId: loc, deleteProtectionState: 'DELETE_PROTECTION_ENABLED' });
+  if (r.status === 409) { say('מסד site כבר קיים (409) – לא נעשה כלום.'); return; }
+  if (r.status !== 200) fail(`יצירת מסד site נכשלה (HTTP ${r.status}${r.j && r.j.error ? ': ' + String(r.j.error.message).slice(0, 200) : ''})`);
+  await waitOp(r.j.name, 'יצירת מסד site');
+  say(`נוצר מסד Firestore בשם site באזור ${loc} (עם הגנת מחיקה).`);
+}
+
+async function hostingCreate() {
+  if (!/^[a-z0-9][a-z0-9-]{4,61}[a-z0-9]$/.test(siteName) || !siteName.includes('store') || siteName === project || siteName.includes('desktop')) {
+    fail('שם אתר החנות לא תקין: אותיות קטנות, ספרות ומקף, חייב לכלול store, לא שם הפרויקט ולא אתר גרסת המחשב');
+  }
+  const cur = await api('GET', `${HOST}/${siteName}`);
+  if (cur.status === 200) { say(`אתר Hosting \`${siteName}\` כבר קיים בפרויקט – לא נעשה כלום. ${cur.j.defaultUrl || ''}`); return; }
+  if (cur.status !== 404 && cur.status !== 403) fail(`בדיקת האתר נכשלה (HTTP ${cur.status}) – לא נוצר כלום`);
+  const r = await api('POST', `${HOST}?siteId=${siteName}`, {});
+  if (r.status === 409 || (r.status === 400 && /exist|taken|reserved/i.test(JSON.stringify(r.j || {})))) {
+    fail(`השם ${siteName} תפוס (כנראה בפרויקט אחר). להריץ שוב עם site_name אחר, למשל ${project}-shop`);
+  }
+  if (r.status !== 200) fail(`יצירת האתר נכשלה (HTTP ${r.status}${r.j && r.j.error ? ': ' + String(r.j.error.message).slice(0, 200) : ''})`);
+  say(`נוצר אתר Hosting \`${siteName}\`: ${r.j.defaultUrl || 'https://' + siteName + '.web.app'}. היעד store במאגר האתר צריך להצביע עליו.`);
+}
+
+async function secrets() {
+  for (const n of SITE_SECRETS) {
+    const r = await api('GET', `${SM}/${n}`);
+    if (r.status === 200) { say(`${n}: קיים – לא נוגעים`); continue; }
+    if (r.status === 403) fail('לחשבון השירות אין הרשאה ל-Secret Manager (roles/secretmanager.admin) – לא נוצר כלום');
+    if (r.status !== 404) fail(`בדיקת הסוד ${n} נכשלה (HTTP ${r.status}) – לא נוצר כלום`);
+    const c = await api('POST', `${SM}?secretId=${n}`, { replication: { automatic: {} }, labels: { 'firebase-managed': 'true' } });
+    if (c.status !== 200) fail(`יצירת הסוד ${n} נכשלה (HTTP ${c.status})`);
+    // כמו ensure-test-secrets.js של מאגר האתר: BACKUP_MASTER_KEY = 32 בתים אקראיים ב-base64; GEMINI_API_KEY = GEMINI_API_KEY_TEST או ערך-ממלא
+    const val = n === 'BACKUP_MASTER_KEY' ? crypto.randomBytes(32).toString('base64') : (String(process.env.GEMINI_API_KEY_TEST || '').trim() || 'not-configured-placeholder');
+    const v = await api('POST', `${SM}/${n}:addVersion`, { payload: { data: Buffer.from(val).toString('base64') } });
+    if (v.status !== 200) fail(`שמירת ערך לסוד ${n} נכשלה (HTTP ${v.status})`);
+    say(`${n}: נוצר (הערך לא מודפס)`);
+  }
+}
+
+(async () => {
+  if (mode === 'inspect') await inspect();
+  else if (mode === 'site-db-create') await dbCreate();
+  else if (mode === 'site-hosting-create') await hostingCreate();
+  else await secrets();
+  flush();
+})().catch((e) => fail('נכשל: ' + (e && e.code ? e.code : (e && e.message ? String(e.message).slice(0, 200) : 'error'))));

@@ -26,6 +26,7 @@ function expandMatrix() {
   ];
   for (const [service, colls, roles] of parts) {
     for (const [coll, spec] of Object.entries(colls)) {
+      if (service === 'storage' && H.APP_OWNED_STORAGE.includes(coll)) continue; // א8: של האפליקציה – נבדק ב-firebase/tests
       for (const [op, flags] of Object.entries(spec.ops)) {
         assert.equal(flags.length, roles.length, `${coll}/${op}: צריך תו לכל אחד מ-${roles.length} התפקידים`);
         roles.forEach((role, i) => cells.push({ key: `${service}|${coll}|${role}|${op}`, service, coll, role, op,
@@ -154,11 +155,16 @@ describe('כיסוי ובדיקות טקסט של הכללים', () => {
     assert.match(t, /match\s+\/\{allPaths=\*\*\}\s*\{\s*allow read, write: if false;\s*\}\s*\}\s*\}\s*$/);
     assert.deepEqual(matches.filter((p) => p.startsWith('/app') || p.startsWith('/{all')), ['/app_backups/{userId}/{fileName}', '/app_releases/{allPaths=**}', '/{allPaths=**}']);
     // כל תיקייה בכללים מופיעה ברשימה, וכל תיקייה ברשימה שיש בה "מותר" – יש לה כלל
-    const prefixes = matches.filter((p) => p !== '/b/{bucket}/o' && p !== '/{allPaths=**}')
+    // א8: הקובץ מאוחד עם חוקי האפליקציה. הרשימה כאן מכסה רק את החלק של האתר (בין הסימונים); חלק האפליקציה נבדק ב-firebase/tests
+    const raw = fs.readFileSync(path.join(H.ROOT, 'storage.rules'), 'utf8');
+    const siteT = stripComments(raw.slice(raw.indexOf('===== SITE-STORAGE-BEGIN ====='), raw.indexOf('===== SITE-STORAGE-END =====')));
+    assert.ok(siteT.length > 1000, 'לא נמצא החלק של האתר');
+    const siteMatches = [...siteT.matchAll(/match\s+(\/\S*)\s*\{/g)].map((m) => m[1]);
+    const prefixes = siteMatches.filter((p) => p !== '/b/{bucket}/o' && p !== '/{allPaths=**}')
       .map((p) => p.slice(1).split('/').filter((x) => !x.startsWith('{')).join('/') + '/');
     const keys = [...Object.keys(matrix.storage), ...Object.keys(matrix.stage1.storage)].filter((k) => k !== '_not_in_table');
     assert.deepEqual(prefixes.filter((p) => !keys.some((k) => k.startsWith(p))), [], 'תיקייה בכללים בלי שורה ברשימה');
-    const needRule = Object.entries({ ...matrix.storage, ...matrix.stage1.storage }).filter(([k, spec]) => k !== '_not_in_table' && !allDeny(spec)).map(([k]) => k);
+    const needRule = Object.entries({ ...matrix.storage, ...matrix.stage1.storage }).filter(([k, spec]) => k !== '_not_in_table' && !H.APP_OWNED_STORAGE.includes(k) && !allDeny(spec)).map(([k]) => k);
     assert.deepEqual(needRule.filter((k) => !prefixes.some((p) => k.startsWith(p))), [], 'תיקייה עם "מותר" בלי כלל');
   });
 
@@ -195,7 +201,7 @@ describe('כיסוי ובדיקות טקסט של הכללים', () => {
   });
 
   it('המקרים המיוחדים רצו', () => {
-    const need = ['case1-cfg', 'case1-shelf', 'case2-disabled-immediately', 'case2-no-self-reactivate', 'case3-manager-admins-only', 'storage-50mb-boundary', 'storage-app-releases-admins-only-and-disable', 'storage-app-releases-rest', 'anonymous',
+    const need = ['case1-cfg', 'case1-shelf', 'case2-disabled-immediately', 'case2-no-self-reactivate', 'case3-manager-admins-only', 'anonymous', // א8: שלושת מקרי ה-Storage של app_backups/app_releases עברו לבדיקות האפליקציה
       'stage1-wholesale-disabled-immediately', 'stage1-employee-disabled-immediately', 'stage1-private-no-wholesale-any-way',
       'stage1-order-no-prices-for-staff|c_whl', 'stage1-order-no-prices-for-staff|c_priv', 'stage1-order-contract']
       .concat(H.ROLES.map((r) => 'case3-' + r));

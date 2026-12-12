@@ -205,7 +205,11 @@ describe('א3: העזר siteDb וקבצי הכללים', () => {
     assert.deepEqual(bad, []);
   });
   it('storage.rules: מפנה למסד site ולאותו עסק כמו השרת', () => {
-    const t = fs.readFileSync(path.join(H.ROOT, 'storage.rules'), 'utf8');
+    // א8: קובץ מאוחד עם חוקי האפליקציה (bucket אחד). העותק כאן זהה ל-firebase/storage.rules; הבדיקה על החלק של האתר בלבד
+    const full = fs.readFileSync(path.join(H.ROOT, 'storage.rules'), 'utf8');
+    assert.equal(full, fs.readFileSync(path.join(H.ROOT, '..', 'storage.rules'), 'utf8'), 'firebase/site/storage.rules שונה מ-firebase/storage.rules');
+    const t = full.slice(full.indexOf('// ===== SITE-STORAGE-BEGIN ====='), full.indexOf('// ===== SITE-STORAGE-END ====='));
+    assert.ok(t.length > 1000, 'לא נמצא החלק של האתר');
     assert.ok(!t.includes('/databases/(default)/'), 'נשארה הפניה למסד האפליקציה');
     const biz = t.match(/function siteBiz\(\)\s*\{\s*return '([a-z0-9-]+)';\s*\}/);
     assert.ok(biz, 'חסרה siteBiz()');

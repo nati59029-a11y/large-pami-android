@@ -10,40 +10,13 @@ service firebase.storage {
   match /b/{bucket}/o {
 
     function isManager() {
-      return request.auth != null
-        && (firestore.exists(/databases/site/documents/b/$(siteBiz())/admins/$(request.auth.uid)) || isMember('admin'))
-        && staffMfaOk();
+      return request.auth != null && firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid));
     }
 
     function isActiveEmployee() {
-      return request.auth != null
-        && ((firestore.exists(/databases/site/documents/b/$(siteBiz())/staff/$(request.auth.uid))
-             && firestore.get(/databases/site/documents/b/$(siteBiz())/staff/$(request.auth.uid)).data.active == true)
-            || isMember('staff'))
-        && staffMfaOk();
+      return request.auth != null && firestore.exists(/databases/(default)/documents/staff/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/staff/$(request.auth.uid)).data.active == true;
     }
-
-    // א3 (7.12.2026): נתוני האתר במסד site תחת b/{bizId}/ (חוזה א0 סעיף 1). ל-Storage אין עסק בנתיב,
-    // ולכן העסק קבוע כאן – חייב להיות זהה ל-SITE_BIZ_ID בשרת (נבדק ב-tests/111-multibiz.js).
-    // באמולטור הבדיקות מחליפות את מסד site במסד ברירת המחדל (האמולטור לא תומך במסד בשם אחר), tests/helpers.js.
-    function siteBiz() {
-      return 'largpeami';
-    }
-    // חבר צוות מהאפליקציה (members/{uid}, רק השרת כותב) – כמו isMember ב-firestore.rules
-    function isMember(role) {
-      return firestore.exists(/databases/site/documents/b/$(siteBiz())/members/$(request.auth.uid))
-        && firestore.get(/databases/site/documents/b/$(siteBiz())/members/$(request.auth.uid)).data.role == role;
-    }
-
-    // === שלב 2.8 – התחלה ===
-    // אימות דו-שלבי לצוות (ה11) – אותו תנאי כמו ב-firestore.rules וב-requireStaff בשרת: עם mfaRequired == true
-    // צריך גורם שני מסוג TOTP בטוקן. בלי mfaRequired – כמו קודם.
-    function staffMfaOk() {
-      return !firestore.exists(/databases/site/documents/b/$(siteBiz())/staff/$(request.auth.uid))
-        || firestore.get(/databases/site/documents/b/$(siteBiz())/staff/$(request.auth.uid)).data.get('mfaRequired', false) != true
-        || request.auth.token.get('firebase', {}).get('sign_in_second_factor', '') == 'totp';
-    }
-    // === שלב 2.8 – סוף ===
 
     function isStaff() {
       return isManager() || isActiveEmployee();
@@ -71,8 +44,326 @@ service firebase.storage {
     // כתיבה ומחיקה: אסורות לכולם. ההעלאה נעשית רק בתהליך הבנייה, עם מפתח גישה של חשבון שירות,
     // שעוקף את הכללים.
     match /app_releases/{allPaths=**} {
-      allow read: if isStaff();
+      // ריבוי עסקים (שלב 5, סבב 2): לכל היותר 2 מסמכים בכל מסלול – users/{uid} ו-superadmins/{uid} (עדכון חוזה 6).
+      // חבר פעיל בכל עסק, כולל לארג' פעמי במצב legacy (מסמך users שכלי ההעברה יוצר, והשרת מסנכרן מ-admins/staff
+      // בשורש – syncLegacyAdmin / syncLegacyStaff), גם כשהעסק מושהה (עדכוני אבטחה), ומנהל־על.
+      // משתמש שורש בלי מסמך users נחסם, ולכן מפרסמים את הכלל רק אחרי ההעברה והפונקציות (ראו 5-שרת.md).
+      allow read: if relMember();
       allow write: if false;
+    }
+
+    // ---------- ריבוי עסקים (משימה 2026-11-05, שלבים 2 ו-5) ----------
+    // הכללים בשורש (app_backups/) לא השתנו. app_releases/ – ראו למעלה (קורא רק users ו-superadmins).
+    // עדכון חוזה 6: בכל הערכה בתוך b/{bizId} לכל היותר 2 קריאות מסמכים ל-Firestore: users/{uid} ו-superadmins/{uid}.
+    // השרת (שלב 5) שומר ב-users/{uid} עותק מעודכן: bizId, role ('admin'/'worker'), active, bizStatus ('active'/'suspended').
+    // מנהל = role 'admin'; עובד = role 'worker'; שניהם active == true ו-bizStatus == 'active', בעסק של הנתיב.
+    // מנהל־על = superadmins/{uid} (מנהל מלא בכל עסק, גם מושהה). users/{uid} חסר = get נכשל = לא חבר (מנהל־על עדיין עובר).
+    function uDoc() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+    function uIn(bizId, role) {
+      return request.auth != null && uDoc().get('bizId', '') == bizId && uDoc().get('role', '') == role
+        && uDoc().get('active', false) == true && uDoc().get('bizStatus', '') == 'active';
+    }
+    function bSuper() {
+      return request.auth != null && firestore.exists(/databases/(default)/documents/superadmins/$(request.auth.uid));
+    }
+    function bMgr(bizId) {
+      return uIn(bizId, 'admin') || bSuper();
+    }
+    function bEmp(bizId) {
+      return uIn(bizId, 'worker');
+    }
+    function bStaff(bizId) {
+      return uIn(bizId, 'admin') || uIn(bizId, 'worker') || bSuper();
+    }
+    // חבר פעיל בעסק כלשהו, לעדכוני APK: לא תלוי בסטטוס העסק, כדי שגם עסק מושהה יקבל עדכוני אבטחה (עדכון חוזה 6).
+    function relMember() {
+      return request.auth != null
+        && ((uDoc().get('active', false) == true && uDoc().get('role', '') in ['admin', 'worker']) || bSuper());
+    }
+
+    // גיבוי מוצפן של האפליקציה בתוך העסק: אותם תנאים כמו app_backups/ בשורש, עם התפקיד בתוך העסק.
+    match /b/{bizId}/app_backups/{userId}/{fileName} {
+      allow read: if (isSelf(userId) && bStaff(bizId)) || bMgr(bizId);
+      allow create, update: if isSelf(userId) && bStaff(bizId)
+        && request.resource.size <= 50 * 1024 * 1024
+        && request.resource.contentType == 'application/octet-stream';
+      allow delete: if isSelf(userId) && bStaff(bizId);
+    }
+
+    // לוגו העסק: קריאה – חברי העסק. כתיבה ומחיקה – מנהל־על בלבד (עדכון חוזה 14; קריאה אחת: superadmins/{uid}).
+    // מנהל העסק ועובד – קריאה בלבד. png/jpeg/webp עד 1MB. מסמך brand עצמו נשמר רק דרך setBusinessBrand (audit).
+    match /b/{bizId}/brand/logo {
+      allow read: if bStaff(bizId);
+      allow create, update: if bSuper()
+        && request.resource.size <= 1024 * 1024
+        && request.resource.contentType in ['image/png', 'image/jpeg', 'image/webp'];
+      allow delete: if bSuper();
+    }
+
+    // מסמכים ללקוח (14.11.2026, שלב 3): ar/{bizId}/{docId}.pdf (אישורי הזמנה ובהמשך חשבוניות) – בכוונה בלי כלל, ולכן סגור לכולם.
+    // רק השרת (Admin) כותב וקורא: האפליקציה מקבלת את הקובץ דרך arPdf (בדיקת הרשאה), והלקוח – דרך arFile (קישור עם אסימון).
+    // סריקת חנות בתלת מימד – store3d (14.11.2026; חוזה, סעיף 5): תמונות מדפים, צילומי אימות וטקסטורות.
+    // כתיבה ומחיקה: אף לקוח – רק השרת (shelfCheck / mapDraft / s3PutTex / s3PutPano, Admin SDK), אחרי בדיקת סוג לפי התוכן, גודל, ו"אין אדם בתמונה".
+    // קריאה: חברי העסק (bStaff – 2 קריאות: users/{uid}, superadmins/{uid}; בדיקת התוספת הייתה קריאה שלישית – לכן היא נאכפת
+    // בכך שבלי התוספת השרת לא שומר קבצים). רק get של קובץ בודד (אין list – הנתיבים מגיעים מ-Firestore), רק בנתיבים
+    // המוגדרים, רק JPEG (contentType image/jpeg, סיומת .jpg) ורק עד הגודל שבחוזה: מלאה 1,500,000 בתים, מוקטנת (_t) 150,000,
+    // טקסטורה 600,000.
+    // תהליך הקמת חנות (17.11.2026): מפתח פריט בתוכנית הצילום (cap) – מקטע, קטע קיר, קיר פנימי, רצפה, תקרה, דלת, קופה, עמוד.
+    function s3KeyRe() {
+      return '(b_f[0-9]{1,4}-[ab]-[0-9]{1,2}|w_r[0-9]{1,4}-[0-9]{1,2}-[0-9]{1,2}|iw_w[0-9]{1,4}-[ab]-[0-9]{1,2}|fl_r[0-9]{1,4}-[0-9]{1,3}|ce_r[0-9]{1,4}-[0-9]{1,3}|d_d[0-9]{1,4}|k_y[0-9]{1,4}|c_c[0-9]{1,4})';
+    }
+    function s3Jpg(max) {
+      return resource.contentType == 'image/jpeg' && resource.size <= max;
+    }
+    match /b/{bizId}/store3d/{brId}/{kind}/{folder}/{file} {
+      allow get: if bStaff(bizId) && brId.matches('^[a-z0-9_]{2,20}$') && (
+        (kind == 'run' && folder.matches('^([a-z0-9]{6,20}_[0-9]{8}|[a-z0-9]{6,20}_m[0-9]{13}|ad_[A-Za-z0-9-]{16,40})$')
+          && ((file.matches('^f[0-9]{1,4}-[ab]-[0-9]{1,2}_[atb]_[0-9]{1,2}[.]jpg$') && s3Jpg(1500000))
+              || (file.matches('^f[0-9]{1,4}-[ab]-[0-9]{1,2}_[atb]_[0-9]{1,2}_t[.]jpg$') && s3Jpg(150000))))
+        || (kind == 'tex' && folder.matches('^[sw]-[a-z0-9_]{2,20}$')
+          && file.matches('^t[0-9]{1,4}_[0-9]{1,2}[.]jpg$') && s3Jpg(600000))
+        // שלב 18א (15.11.2026): סיור 360 – מלאה (p{n}_{גרסה}.jpg) עד 3,000,000 בתים, קטנה (_s) עד 200,000. כתיבה – רק s3PutPano.
+        || (kind == 'pano' && folder.matches('^[sw]-[a-z0-9_]{2,20}$')
+          && ((file.matches('^p[0-9]{1,4}_[0-9]{1,4}[.]jpg$') && s3Jpg(3000000))
+              || (file.matches('^p[0-9]{1,4}_[0-9]{1,4}_s[.]jpg$') && s3Jpg(200000))))
+        // תהליך הקמת חנות (17.11.2026): צילומי הקמה cap/{mapId}/{key}_{n}.jpg (+_t) וחזיתות מחוברות front/{mapId}/{key}_{v}.jpg (+_t).
+        // כתיבה – רק השרת (s3CapPut), כמו כל השאר. אותם גבולות: מלאה 1,500,000 בתים, מוקטנת 150,000.
+        || (kind == 'cap' && folder.matches('^[sw]-[a-z0-9_]{2,20}$')
+          && ((file.matches('^' + s3KeyRe() + '_([1-9]|[1-9][0-9])[.]jpg$') && s3Jpg(1500000))
+              || (file.matches('^' + s3KeyRe() + '_([1-9]|[1-9][0-9])_t[.]jpg$') && s3Jpg(150000))))
+        || (kind == 'front' && folder.matches('^[sw]-[a-z0-9_]{2,20}$')
+          && ((file.matches('^' + s3KeyRe() + '_[1-9][0-9]{0,2}[.]jpg$') && s3Jpg(1500000))
+              || (file.matches('^' + s3KeyRe() + '_[1-9][0-9]{0,2}_t[.]jpg$') && s3Jpg(150000)))));
+      // עדכון 7ב: הנתיב draft/ הוסר מהקריאה (מינימום הרשאה) – השרת לא שומר את תמונות טיוטת המפה (שלב 8). אם יישמרו בעתיד – להחזיר כאן.
+      allow list, write: if false;
+    }
+    match /b/{bizId}/store3d/{brId}/fix/{file} {
+      allow get: if bStaff(bizId) && brId.matches('^[a-z0-9_]{2,20}$') && (
+        (file.matches('^[A-Za-z0-9_-]{6,80}_[0-9]{1,2}[.]jpg$') && !file.matches('.*_t[.]jpg$') && s3Jpg(1500000))
+        || (file.matches('^[A-Za-z0-9_-]{6,80}_[0-9]{1,2}_t[.]jpg$') && s3Jpg(150000)));
+      allow list, write: if false;
+    }
+
+    // קול, תמונה וסרטון למזכירה (15.11.2026, secretary-media.js): סרטון בדרך לשרת – sec_tmp/{uid}/{file} (עסק legacy) ו-b/{bizId}/sec_tmp/{uid}/{file}.
+    // יצירה: רק המשתמש עצמו, רק מנהל (legacy: admins/{uid}; בעסק: bMgr – 2 קריאות), עד 12MB, רק סרטון (webm/mp4/3gpp/quicktime), שם קובץ אקראי.
+    // קריאה, רשימה ועדכון (דריסה): אסורים לכולם – רק השרת (secMedia) קורא, ומוחק מיד אחרי ההורדה. מחיקה: המשתמש עצמו (ביטול שליחה).
+    // הרשאת המזכירה (תוספת, הסכמה) נאכפת בשרת; קובץ שלא עובד נמחק בכל מקרה ב-secMediaClean (20 דקות).
+    function secTmpOk(fname) {
+      return request.resource.size <= 12 * 1024 * 1024
+        && request.resource.contentType.matches('^video/(webm|mp4|3gpp|quicktime)(;.*)?$')
+        && fname.matches('^[A-Za-z0-9_-]{8,64}([.](webm|mp4|3gp|mov))?$');
+    }
+    match /sec_tmp/{userId}/{fileName} {
+      allow create: if resource == null && isSelf(userId) && isManager() && secTmpOk(fileName); // resource == null: בלי דריסת קובץ קיים (גם אם האמולטור מסווג דריסה כ-create)
+      allow delete: if isSelf(userId) && isManager();
+      allow read, update: if false;
+    }
+    match /b/{bizId}/sec_tmp/{userId}/{fileName} {
+      allow create: if resource == null && isSelf(userId) && bMgr(bizId) && secTmpOk(fileName);
+      allow delete: if isSelf(userId) && bMgr(bizId);
+      allow read, update: if false;
+    }
+
+    // סרטונים בקבוצות התכתבות (סבב 3, 17.11.2026): grpv/{gid}/{mid} (לארג' פעמי ב-legacy) ו-b/{bizId}/grpv/{gid}/{mid}.
+    // האפליקציה (groups.js) מעלה קודם את הסרטון, ורק אחר כך כותבת את ההודעה grp/{gid}/m/{mid} (k 'vid', vp = הנתיב המלא) –
+    // ולכן כאן לא קוראים את ההודעה. החוקים של Firestore מוודאים שה-vp של ההודעה הוא בדיוק הנתיב של אותה הודעה.
+    // הקבצים נמחקים אוטומטית אחרי 90 יום (כלל lifecycle לפי התחילית grpv/ – storage-tmp-lifecycle.yml), ומיד כשהקבוצה נמחקת (grpDel). ההודעה נשארת.
+    // מגבלת 2 קריאות מסמכים לכל הערכה (עדכון חוזה 6, לא מאומת בייצור): כל פעולה קוראת לכל היותר users/{uid} ו-grp/{gid}.
+    //   התפקיד – מ-users/{uid} (ב-legacy: העותק של largpeami שהשרת מסנכרן מ-admins/staff, כמו app_releases/). מנהל־על לא נכלל.
+    //   get (צפייה): מנהל העסק; עובד פעיל שנמצא ב-mem של הקבוצה. list – אסור (הנתיב מגיע מההודעה).
+    //   create (העלאה): הקבוצה קיימת ו-md == true; מנהל העסק, או עובד פעיל שב-mem ו-ao לא true (אותם תנאים כמו שליחת הודעה).
+    //     סרטון בלבד (mp4/webm/3gpp), עד 30MB, בלי דריסה (resource == null). update: אסור.
+    //   delete: מנהל בלבד (legacy: admins/{uid}; בעסק: bMgr).
+    // התוספת groups לא נבדקת כאן (קריאה שלישית): בלי התוספת אי אפשר לשלוח את ההודעה, ולכן הסרטון לא מוצג לאף אחד.
+    function grpvOk() {
+      return request.resource.size <= 30 * 1024 * 1024
+        && request.resource.contentType.matches('^video/(mp4|webm|3gpp)(;.*)?$');
+    }
+    function grpvSend(biz, g) {
+      return g.get('md', false) == true
+        && (uIn(biz, 'admin') || (uIn(biz, 'worker') && request.auth.uid in g.get('mem', []) && g.get('ao', false) != true));
+    }
+    match /grpv/{gid}/{mid} {
+      allow get: if uIn('largpeami', 'admin')
+        || (uIn('largpeami', 'worker') && request.auth.uid in firestore.get(/databases/(default)/documents/grp/$(gid)).data.get('mem', []));
+      allow create: if resource == null && grpvOk()
+        && grpvSend('largpeami', firestore.get(/databases/(default)/documents/grp/$(gid)).data);
+      allow delete: if isManager();
+      allow list, update: if false;
+    }
+    match /b/{bizId}/grpv/{gid}/{mid} {
+      allow get: if uIn(bizId, 'admin')
+        || (uIn(bizId, 'worker') && request.auth.uid in firestore.get(/databases/(default)/documents/b/$(bizId)/grp/$(gid)).data.get('mem', []));
+      allow create: if resource == null && grpvOk()
+        && grpvSend(bizId, firestore.get(/databases/(default)/documents/b/$(bizId)/grp/$(gid)).data);
+      allow delete: if bMgr(bizId);
+      allow list, update: if false;
+    }
+
+    // קבצים והודעות קוליות בקבוצות (26.11.2026, שיתוף לקבוצה): grpf/{gid}/{mid} ו-b/{bizId}/grpf/{gid}/{mid} – בדיוק כמו grpv,
+    // אבל כל סוג קובץ (contentType לא ריק) ועד 25MB. ההודעה (k 'file' / 'aud', fp = הנתיב המלא) נכתבת אחרי ההעלאה;
+    // חוקי Firestore מוודאים ש-fp הוא הנתיב של אותה הודעה, ובהודעה קולית – fm audio/*. נמחק אחרי 90 יום (lifecycle grpf/) ובמחיקת קבוצה (grpDel).
+    function grpfOk() {
+      return request.resource.size <= 25 * 1024 * 1024
+        && request.resource.contentType is string && request.resource.contentType.size() > 0;
+    }
+    match /grpf/{gid}/{mid} {
+      allow get: if uIn('largpeami', 'admin')
+        || (uIn('largpeami', 'worker') && request.auth.uid in firestore.get(/databases/(default)/documents/grp/$(gid)).data.get('mem', []));
+      allow create: if resource == null && grpfOk()
+        && grpvSend('largpeami', firestore.get(/databases/(default)/documents/grp/$(gid)).data);
+      allow delete: if isManager();
+      allow list, update: if false;
+    }
+    match /b/{bizId}/grpf/{gid}/{mid} {
+      allow get: if uIn(bizId, 'admin')
+        || (uIn(bizId, 'worker') && request.auth.uid in firestore.get(/databases/(default)/documents/b/$(bizId)/grp/$(gid)).data.get('mem', []));
+      allow create: if resource == null && grpfOk()
+        && grpvSend(bizId, firestore.get(/databases/(default)/documents/b/$(bizId)/grp/$(gid)).data);
+      allow delete: if bMgr(bizId);
+      allow list, update: if false;
+    }
+
+    // הדפסת דף אכיל (26.11.2026, סבב 2): תמונות עמוד בדרך לתחנת ההדפסה – edb_tmp/{jobId}/p{i}.png (לארג' פעמי ב-legacy) ו-b/{bizId}/edb_tmp/{jobId}/p{i}.png.
+    // ההרשאה עוברת דרך מסמך העבודה edbq/{jobId} ב-Firestore (שם נאכף המתג edb): 2 קריאות – users/{uid} ו-edbq/{jobId}.
+    //   create: חבר פעיל בעסק (מנהל / עובד), השולח של העבודה (by), העבודה במצב 'up' (לפני שליחה) וטרייה (at לפני פחות משעה), i < n, PNG בלבד, עד 30MB, בלי דריסה.
+    //     at נבדק מול השעון כבר ביצירת העבודה (edbNow ב-firestore.rules – עד 10 דקות הפרש, סבב 5), ולכן עובד שהמתג edb שלו בוטל יכול להעלות רק לעבודה שיצר בשעה האחרונה, לפני הביטול.
+    //   get: רק מי שתפס את העבודה (tk) כשהיא 'taken' – התחנה. list, update: אסורים.
+    //   delete: מנהל העסק, השולח או התחנה. נמחק גם אוטומטית אחרי יום (lifecycle edb_tmp/ – storage-tmp-lifecycle.yml).
+    function edbPng(f, j) {
+      return request.resource.size <= 30 * 1024 * 1024 && request.resource.contentType == 'image/png'
+        && f.matches('^p[0-9][.]png$') && int(f.replace('[^0-9]', '')) < j.get('n', 0)
+        && j.get('by', '') == request.auth.uid && j.get('st', '') == 'up' && j.get('at', 0) is int && j.get('at', 0) > request.time.toMillis() - 3600000;
+    }
+    function edbIn(biz) { return uIn(biz, 'admin') || uIn(biz, 'worker'); }
+    function edbTaken(j) { return j.get('st', '') == 'taken' && j.get('tk', '') == request.auth.uid; }
+    function edbMine(j) { return j.get('by', '') == request.auth.uid || j.get('tk', '') == request.auth.uid; }
+    match /edb_tmp/{jobId}/{f} {
+      allow create: if resource == null && edbIn('largpeami') && edbPng(f, firestore.get(/databases/(default)/documents/edbq/$(jobId)).data);
+      allow get: if edbIn('largpeami') && edbTaken(firestore.get(/databases/(default)/documents/edbq/$(jobId)).data);
+      allow delete: if uIn('largpeami', 'admin') || (uIn('largpeami', 'worker') && edbMine(firestore.get(/databases/(default)/documents/edbq/$(jobId)).data));
+      allow list, update: if false;
+    }
+    match /b/{bizId}/edb_tmp/{jobId}/{f} {
+      allow create: if resource == null && edbIn(bizId) && edbPng(f, firestore.get(/databases/(default)/documents/b/$(bizId)/edbq/$(jobId)).data);
+      allow get: if edbIn(bizId) && edbTaken(firestore.get(/databases/(default)/documents/b/$(bizId)/edbq/$(jobId)).data);
+      allow delete: if uIn(bizId, 'admin') || (uIn(bizId, 'worker') && edbMine(firestore.get(/databases/(default)/documents/b/$(bizId)/edbq/$(jobId)).data));
+      allow list, update: if false;
+    }
+
+    // הדפסת דף אכיל, סבב 5 (27.11.2026): אלבום דפים מוכנים – edb_album/{albId}/page.png (עמוד A4 מוכן, PNG עד 30MB) ו-thumb.jpg (תמונה ממוזערת, JPEG עד 300KB);
+    //   בעסק b: b/{bizId}/edb_album/{albId}/... ההרשאה עוברת דרך מסמך האלבום edba/{albId} ב-Firestore (שם נאכף המתג edb): 2 קריאות – users/{uid} ו-edba/{albId}.
+    //   create: חבר פעיל בעסק, היוצר של המסמך (by), המסמך במצב 'up' וטרי (at לפני פחות משעה), בלי דריסה.
+    //   get: חבר פעיל בעסק (מנהל / עובד), רק כשהמסמך במצב 'ok'. המתג edb לא נבדק כאן (זה היה דורש קריאה שלישית – staff);
+    //     המזהים אקראיים (20 תווים) ונמצאים רק ברשימה edba, שקוראים בה רק מנהל ועובד עם edb. delete: מנהל העסק. list, update: אסורים.
+    function edbaFile(f, a) {
+      return ((f == 'page.png' && request.resource.contentType == 'image/png' && request.resource.size <= 30 * 1024 * 1024)
+          || (f == 'thumb.jpg' && request.resource.contentType == 'image/jpeg' && request.resource.size <= 300 * 1024))
+        && a.get('by', '') == request.auth.uid && a.get('st', '') == 'up' && a.get('at', 0) is int && a.get('at', 0) > request.time.toMillis() - 3600000;
+    }
+    match /edb_album/{albId}/{f} {
+      allow create: if resource == null && edbIn('largpeami') && edbaFile(f, firestore.get(/databases/(default)/documents/edba/$(albId)).data);
+      allow get: if edbIn('largpeami') && f in ['page.png', 'thumb.jpg'] && firestore.get(/databases/(default)/documents/edba/$(albId)).data.get('st', '') == 'ok';
+      allow delete: if uIn('largpeami', 'admin');
+      allow list, update: if false;
+    }
+    match /b/{bizId}/edb_album/{albId}/{f} {
+      allow create: if resource == null && edbIn(bizId) && edbaFile(f, firestore.get(/databases/(default)/documents/b/$(bizId)/edba/$(albId)).data);
+      allow get: if edbIn(bizId) && f in ['page.png', 'thumb.jpg'] && firestore.get(/databases/(default)/documents/b/$(bizId)/edba/$(albId)).data.get('st', '') == 'ok';
+      allow delete: if uIn(bizId, 'admin');
+      allow list, update: if false;
+    }
+
+    // דף אכיל מהמייל (28.11.2026): edb_mail/{mid}/{n} (לארג' פעמי ב-legacy) ו-b/{bizId}/edb_mail/{mid}/{n} – קבצים מהמייל (תמונה / PDF, עד 10MB, n = 0..19 – עד 9.12.2026: 0..3; p0..p9 – אישורי תשלום, edbm.pay).
+    //   נכתבים רק בשרת (functions/edb-mail.js, Admin SDK) – אין create / update / list מהאפליקציה. ההרשאה עוברת דרך edbm/{mid}: 2 קריאות – users/{uid} ו-edbm/{mid}.
+    //   get: חבר פעיל בעסק (מנהל / עובד) כשהפריט 'new'. המתג edb לא נבדק כאן (קריאה שלישית – staff); המזהים (33 תווים) נמצאים רק ב-edbm, שקוראים בה רק מנהל ועובד עם edb – כמו edb_album.
+    //   delete: מנהל העסק; עובד פעיל – רק אחרי "טופל" (edbm done). נמחק גם בשרת (clean) ואחרי 14 יום (lifecycle edb_mail/ – storage-tmp-lifecycle.yml).
+    function edbmSt(m) { return m.get('st', ''); }
+    match /edb_mail/{mid}/{f} {
+      allow get: if edbIn('largpeami') && f.matches('^([0-9]|1[0-9]|x[0-9]{1,2}|p[0-9])$') && edbmSt(firestore.get(/databases/(default)/documents/edbm/$(mid)).data) == 'new';
+      allow delete: if uIn('largpeami', 'admin') || (uIn('largpeami', 'worker') && edbmSt(firestore.get(/databases/(default)/documents/edbm/$(mid)).data) == 'done');
+      allow create, list, update: if false;
+    }
+    match /b/{bizId}/edb_mail/{mid}/{f} {
+      allow get: if edbIn(bizId) && f.matches('^([0-9]|1[0-9]|x[0-9]{1,2}|p[0-9])$') && edbmSt(firestore.get(/databases/(default)/documents/b/$(bizId)/edbm/$(mid)).data) == 'new';
+      allow delete: if uIn(bizId, 'admin') || (uIn(bizId, 'worker') && edbmSt(firestore.get(/databases/(default)/documents/b/$(bizId)/edbm/$(mid)).data) == 'done');
+      allow create, list, update: if false;
+    }
+
+    // דף אכיל, שלב ג' (7.12.2026): תמונות של מפרט העבודה בשליחה ללקוח – edb_job/{jid}/i{n} (ו-b/{bizId}/edb_job/...). ההרשאה דרך edbj/{jid} (שם נאכף המתג edb):
+    //   create בלבד – היוצר (by), עד שעה מהיצירה, n < d.n, JPEG / PNG / WEBP עד 25MB, בלי דריסה. השרת קורא, בודק, מעתיק ל-edb_mail/{mid}/x{k} ומוחק (lifecycle edb_job/ – יום).
+    function edbjImg(f, j) {
+      return resource == null && request.resource.size <= 25 * 1024 * 1024 && request.resource.contentType.matches('^image/(jpeg|png|webp)$')
+        && f.matches('^i[0-9]{1,2}$') && int(f.replace('[^0-9]', '')) < j.get('n', 0)
+        && j.get('by', '') == request.auth.uid && j.get('at', 0) is int && j.get('at', 0) > request.time.toMillis() - 3600000;
+    }
+    match /edb_job/{jid}/{f} {
+      allow create: if edbIn('largpeami') && edbjImg(f, firestore.get(/databases/(default)/documents/edbj/$(jid)).data);
+      allow get, list, update, delete: if false;
+    }
+    match /b/{bizId}/edb_job/{jid}/{f} {
+      allow create: if edbIn(bizId) && edbjImg(f, firestore.get(/databases/(default)/documents/b/$(bizId)/edbj/$(jid)).data);
+      allow get, list, update, delete: if false;
+    }
+
+    // דיווח יומי (dailyRep, 16.11.2026): הקלטות העובדים – b/{bizId}/dr/{id}/a{i}.wav. רק השרת (Admin SDK) כותב וקורא;
+    // ההשמעה למנהל דרך drMgr op 'audio'. כלל חוסם מפורש (הכלל הכללי למטה כבר חוסם – זה רק תיעוד והגנה מפני כלל רחב בעתיד).
+    match /b/{bizId}/dr/{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // ===== SITE-STORAGE-BEGIN =====
+    // א8 (12.12.2026): חוקי האחסון של אתר החנות (מקור: firebase/site/storage.rules, א3). לאתר ולאפליקציה אותו bucket,
+    // ולכן יש קובץ חוקים אחד – פרסום מכל צד דורס את כל הקובץ. הקובץ firebase/site/storage.rules הוא עותק זהה (לבדיקות האתר
+    // ולאמולטור שלו), ונבדק שהוא זהה. פרסום storage רק מכאן (deploy-firebase-manual.yml, storage-rules).
+    // מה השתנה מול המקור, בלי לשנות הרשאה:
+    //  - שמות הפונקציות קיבלו תחילית s (sMgr, sEmp, sStaff, sMember, sMfaOk, sTableUploadOk), כדי לא להתנגש בפונקציות האפליקציה למעלה.
+    //  - app_backups/ ו-app_releases/ של האתר הוסרו: התיקיות האלה שייכות לאפליקציה (הכללים שלמעלה, בלי שינוי). ב-Storage כללים
+    //    על אותו נתיב מתחברים ב"או", ולכן השארתם הייתה מרחיבה הרשאה של האפליקציה (מנהל האתר היה קורא את כל הגיבויים).
+    // כל הקריאות כאן הן למסד site (/databases/site/). שאלה פתוחה (לא מאומת): האם חוקי Storage בענן יכולים לקרוא ממסד שאינו (default).
+    // אם לא – הקריאה נכשלת והכלל חוסם (fail-closed): נתיבי האתר שתלויים בצוות/לקוח נחסמים, ונתיבים ציבוריים (get: if true) ממשיכים.
+    // נבדק בעשן אחרי הפרסום לפרויקט הבדיקה (מסמך ההרצה, צעד storage-rules). הקריאות כאן לא נספרות במגבלת 2 הקריאות של האפליקציה
+    // (multi-business-storage-reads.test.js סופר רק (default)).
+    function sMgr() {
+      return request.auth != null
+        && (firestore.exists(/databases/site/documents/b/$(siteBiz())/admins/$(request.auth.uid)) || sMember('admin'))
+        && sMfaOk();
+    }
+
+    function sEmp() {
+      return request.auth != null
+        && ((firestore.exists(/databases/site/documents/b/$(siteBiz())/staff/$(request.auth.uid))
+             && firestore.get(/databases/site/documents/b/$(siteBiz())/staff/$(request.auth.uid)).data.active == true)
+            || sMember('staff'))
+        && sMfaOk();
+    }
+
+    // א3 (7.12.2026): נתוני האתר במסד site תחת b/{bizId}/ (חוזה א0 סעיף 1). ל-Storage אין עסק בנתיב,
+    // ולכן העסק קבוע כאן – חייב להיות זהה ל-SITE_BIZ_ID בשרת (נבדק ב-tests/111-multibiz.js).
+    // באמולטור הבדיקות מחליפות את מסד site במסד ברירת המחדל (האמולטור לא תומך במסד בשם אחר), tests/helpers.js.
+    function siteBiz() {
+      return 'largpeami';
+    }
+    // חבר צוות מהאפליקציה (members/{uid}, רק השרת כותב) – כמו isMember ב-firestore.rules
+    function sMember(role) {
+      return firestore.exists(/databases/site/documents/b/$(siteBiz())/members/$(request.auth.uid))
+        && firestore.get(/databases/site/documents/b/$(siteBiz())/members/$(request.auth.uid)).data.role == role;
+    }
+
+    // === שלב 2.8 – התחלה ===
+    // אימות דו-שלבי לצוות (ה11) – אותו תנאי כמו ב-firestore.rules וב-requireStaff בשרת: עם mfaRequired == true
+    // צריך גורם שני מסוג TOTP בטוקן. בלי mfaRequired – כמו קודם.
+    function sMfaOk() {
+      return !firestore.exists(/databases/site/documents/b/$(siteBiz())/staff/$(request.auth.uid))
+        || firestore.get(/databases/site/documents/b/$(siteBiz())/staff/$(request.auth.uid)).data.get('mfaRequired', false) != true
+        || request.auth.token.get('firebase', {}).get('sign_in_second_factor', '') == 'totp';
+    }
+    // === שלב 2.8 – סוף ===
+
+    function sStaff() {
+      return sMgr() || sEmp();
     }
 
     // ===================== שלב 1: האתר והחנות (טבלאות 3.3 ו-20.3) =====================
@@ -82,14 +373,14 @@ service firebase.storage {
     // כדי שגולש לא יגלה תמונות של מוצר לא פעיל (עודכן 29.10 אחרי בדיקת 1.3).
     match /products/{allPaths=**} {
       allow get: if true;
-      allow list: if isStaff();
+      allow list: if sStaff();
       allow write: if false;
     }
     match /inspirations/{allPaths=**} {
       // === שלב 3.2 – התחלה === (החלטת המתאם, סבב 2): כמו products/ – כל אחד קורא קובץ בודד (הנתיב מגיע מהמסמך המפורסם),
       // ורשימה של התיקייה – רק צוות, כדי שגולש לא יגלה צילומים של השראה בטיוטה או של השראה שהוסתרה. היה: allow read: if true
       allow get: if true;
-      allow list: if isStaff();
+      allow list: if sStaff();
       // === שלב 3.2 – סוף ===
       allow write: if false;
     }
@@ -111,17 +402,17 @@ service firebase.storage {
     }
     // צילומי מוצר מקוריים: עובד פעיל ומנהל קוראים ומעלים. רק תמונה, עד 15MB. מחיקה ודריסה – אין (המקור תמיד נשמר).
     match /product_photos_raw/{allPaths=**} {
-      allow read: if isStaff();
+      allow read: if sStaff();
       // resource == null: רק קובץ חדש. דריסה של קובץ קיים נחסמת (כך גם אם "create" חל על דריסה).
-      allow create: if resource == null && isStaff()
+      allow create: if resource == null && sStaff()
         && request.resource.size <= 15 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
       allow update, delete: if false;
     }
     // צילומי אריזה ומסירה: עובד פעיל ומנהל. רק תמונה, עד 5MB (הנחה). הלקוח – רק בקישור זמני מהשרת.
     match /orders/{orderId}/{kind}/{fileName} {
-      allow read: if (kind == 'packing' || kind == 'delivery') && isStaff();
-      allow create: if resource == null && (kind == 'packing' || kind == 'delivery') && isStaff()
+      allow read: if (kind == 'packing' || kind == 'delivery') && sStaff();
+      allow create: if resource == null && (kind == 'packing' || kind == 'delivery') && sStaff()
         && request.resource.size <= 5 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
       allow update, delete: if false;
@@ -131,15 +422,15 @@ service firebase.storage {
       // הסטטוס נקרא מ-Firestore בכל בקשה). הלקוח – לא (כמו attachments: ללקוח רק תמונת המסירה). רשימה, העלאה, דריסה ומחיקה –
       // לאף אחד (הכללים למעלה לא מתירים kind == 'design'). רק השרת כותב.
       allow get: if kind == 'design' && fileName == 'design.png'
-        && (isManager()
-          || (isActiveEmployee()
+        && (sMgr()
+          || (sEmp()
             && firestore.get(/databases/site/documents/b/$(siteBiz())/orders/$(orderId)).data.status
               in ['pending_payment', 'received', 'stock_check', 'awaiting_packing', 'packing', 'ready', 'out_for_delivery', 'delivered']));
       // === שלב 4.3 – סוף ===
     }
     // בקשות למוצר: רק מנהל קורא. כתיבה – רק פונקציה בשרת.
     match /product_requests/{id}/{allPaths=**} {
-      allow read: if isManager();
+      allow read: if sMgr();
       allow write: if false;
     }
     // customer_tables/: אף אחד ישירות (קישור זמני מהשרת). ההעלאה – רק באישור חד-פעמי מהשרת (בלוק שלב 4.4 למטה).
@@ -153,7 +444,7 @@ service firebase.storage {
     match /invoices/{year}/{file} {
       allow get: if year.matches('^[0-9]{4}$')
         && file.matches('^(tax_invoice_receipt|tax_invoice|credit_invoice|receipt)_[1-9][0-9]{0,9}([.]v[0-9]{1,4})?[.]pdf$')
-        && (isManager()
+        && (sMgr()
           || (request.auth != null
             && firestore.exists(/databases/site/documents/b/$(siteBiz())/customers/$(request.auth.uid))
             && firestore.get(/databases/site/documents/b/$(siteBiz())/invoices/$(file.split('[.]')[0])).data.buyerUid == request.auth.uid));
@@ -166,8 +457,8 @@ service firebase.storage {
     // רק מנהל קורא ומעלה. רק JPG, PNG או WebP (לא HEIC), עד 15MB. בלי דריסה ובלי מחיקה – כמו product_photos_raw.
     // הכלל בודק רק את הסוג המוצהר ואת הגודל. את התוכן עצמו בודק processInspirationFrames, שגם יוצר קובץ חדש בלי מידע נסתר.
     match /inspiration_frames_raw/{inspirationId}/{fileName} {
-      allow read: if isManager();
-      allow create: if resource == null && isManager()
+      allow read: if sMgr();
+      allow create: if resource == null && sMgr()
         && request.resource.size <= 15 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
       allow update, delete: if false;
@@ -182,7 +473,7 @@ service firebase.storage {
     // רק קובץ חדש (בלי דריסה), עד 10MB, ורק סוג מוצהר של JPG, PNG, HEIC או WebP. את התוכן עצמו בודק השרת (step=finish),
     // שיוצר עותק חדש ב-WebP ומוחק את הקובץ הזה. אחרי finish האישור נמחק, ולכן אי אפשר להעלות שוב באותו אישור.
     // עד 3 קריאות מסמכים: customers, table_designs (פעמיים – firestore.get של אותו מסמך נספר פעם אחת, לא מאומת).
-    function customerTableUploadOk(designId, fileName) {
+    function sTableUploadOk(designId, fileName) {
       let d = firestore.get(/databases/site/documents/b/$(siteBiz())/table_designs/$(designId)).data;
       let t = d.get('photoUpload', null);
       return t != null && d.get('ownerUid', '') == request.auth.uid && t.get('uid', '') == request.auth.uid
@@ -194,7 +485,7 @@ service firebase.storage {
         && firestore.exists(/databases/site/documents/b/$(siteBiz())/customers/$(request.auth.uid))
         && request.resource.size <= 10 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|heic|heif|webp)')
-        && customerTableUploadOk(designId, fileName);
+        && sTableUploadOk(designId, fileName);
       allow read, update, delete: if false;
     }
     // === שלב 4.4 – סוף ===
@@ -205,15 +496,16 @@ service firebase.storage {
     // models/approved/{jobId}/{file}: עותק שנוצר ברגע האישור. כל אחד קורא קובץ בודד (הנתיב מגיע מהצבע, שדה model3d),
     // ורשימה של התיקייה – רק צוות. (בחוזה: "כולם קוראים" – כאן מצומצם למאושר בלבד.)
     match /models/pending/{allPaths=**} {
-      allow read: if isManager();
+      allow read: if sMgr();
       allow write: if false;
     }
     match /models/approved/{jobId}/{fileName} {
       allow get: if true;
-      allow list: if isStaff();
+      allow list: if sStaff();
       allow write: if false;
     }
     // === שלב 4.6 – סוף ===
+    // ===== SITE-STORAGE-END =====
 
     // הכלל האחרון: כל מה שלא הוגדר למעלה סגור לכולם.
     match /{allPaths=**} {

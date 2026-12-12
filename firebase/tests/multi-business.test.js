@@ -685,7 +685,8 @@ describe('ריבוי עסקים – Storage: לוגו, גיבוי ועדכוני
 
   it('מגבלת 2 הקריאות (עדכון חוזה 6): בכללי Storage של b/{bizId} יש קריאה רק ל-users/{uid} ול-superadmins/{uid}', () => {
     const src = require('node:fs').readFileSync(require('node:path').join(H.ROOT, 'storage.rules'), 'utf8');
-    const block = src.slice(src.indexOf('// ---------- ריבוי עסקים'), src.indexOf('// הכלל האחרון'));
+    // א8 (12.12.2026): חוקי אתר החנות (מסד site) מאוחדים באותו קובץ, בין SITE-STORAGE-BEGIN ל-END – לא חלק מהחוזה הזה
+    const block = src.slice(src.indexOf('// ---------- ריבוי עסקים'), src.indexOf('// ===== SITE-STORAGE-BEGIN') > 0 ? src.indexOf('// ===== SITE-STORAGE-BEGIN') : src.indexOf('// הכלל האחרון'));
     const paths = [...block.matchAll(/firestore\.(?:get|exists)\(\/databases\/\(default\)\/documents\/([a-z_]+)\//g)].map((m) => m[1]);
     /* סבב 3 (17.11.2026): סרטוני קבוצות (grpv) קוראים גם את מסמך הקבוצה – grp/{gid} ב-legacy ו-b/{bizId}/grp/{gid} בעסק – עדיין לכל היותר 2 קריאות (users + grp) */
     /* הדפסת דף אכיל (26.11.2026): תמונות העמוד (edb_tmp) קוראות את מסמך העבודה – edbq/{jobId} ב-legacy ו-b/{bizId}/edbq/{jobId} בעסק – עדיין 2 קריאות (users + edbq) */

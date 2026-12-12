@@ -5,7 +5,7 @@ name: Site backend tests (emulator)
 on:
   push:
     branches: ["feature/**", "test/**"]
-    paths: ["firebase/site/**", ".github/workflows/site-backend-tests.yml"]
+    paths: ["firebase/site/**", "firebase/storage.rules", ".github/workflows/site-backend-tests.yml"]  # א8: storage.rules מאוחד (bucket אחד), העותק ב-firebase/site
   workflow_dispatch:
 permissions:
   contents: read

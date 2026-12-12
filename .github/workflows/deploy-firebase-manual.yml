@@ -9,6 +9,10 @@
 #   5. הסדר המחייב (עדכון חוזה 8א) נבדק בשרת לפני חוקים: כל הפונקציות פרוסות, users קיים לכל חבר, ולפני storage.rules – firestore.rules הפרוס זהה לענף.
 # סודות: FIREBASE_SERVICE_ACCOUNT (ייצור) / FIREBASE_SERVICE_ACCOUNT_TEST (בדיקה), מ-secrets בלבד. נכתבים לקובץ זמני ונמחקים. שום סוד לא מודפס.
 # הקובץ deploy-functions.yml הישן (רק מ-main) לא השתנה.
+# א8 (12.12.2026) – אתר החנות, רק בפרויקט הבדיקה largpeami-test-f4691 (חסום מפורשות ל-largpeami, כאן ובסקריפט):
+#   inspect (קריאה בלבד), site-db-create (מסד Firestore בשם site), site-hosting-create (אתר Hosting נפרד לחנות),
+#   site-functions (codebase site בלבד, בקבוצות – לקח Quota), site-rules (חוקי מסד site). אין מחיקה בשום אפשרות.
+#   storage-rules מפרסם את storage.rules המאוחד (אפליקציה + אתר, bucket אחד). לייצור חלק האתר מוסר לפני הפרסום (האתר לא הושק שם).
 name: Deploy Firebase (manual)
 
 on:
@@ -27,9 +31,9 @@ on:
         description: "מה לפרסם (פעם אחת, לפי הסדר: firestore-indexes -> functions -> העברה -> firestore-rules -> storage-rules; hosting בסוף). functions מפרסם קודם גם את האינדקסים"
         required: true
         type: choice
-        options: [firestore-indexes, functions, firestore-rules, storage-rules, hosting]
+        options: [firestore-indexes, functions, firestore-rules, storage-rules, hosting, inspect, site-db-create, site-hosting-create, site-functions, site-rules]
       functions:
-        description: "רק ל-functions: שמות מופרדים בפסיק, או all = כל הפונקציות שהקוד מייצא"
+        description: "רק ל-functions: שמות מופרדים בפסיק, או all = כל הפונקציות שהקוד מייצא. ל-site-functions: שמות, או batch-N (קבוצה N של 25 לפי סדר אלפביתי; all לא מתקבל)"
         required: false
         type: string
         default: "all"
@@ -38,6 +42,11 @@ on:
         required: false
         type: boolean
         default: false
+      site_name:
+        description: "רק ל-site-hosting-create: שם אתר החנות (חייב לכלול store)"
+        required: false
+        type: string
+        default: "largpeami-test-f4691-store"
       confirm:
         description: "הקלד deploy-<מה>-to-<פרויקט>, למשל deploy-functions-to-largpeami-test-f4691"
         required: true
@@ -68,6 +77,10 @@ jobs:
             *) echo "::error::מותר להפעיל רק מ-feature/multi-business או מ-main"; exit 1 ;;
           esac
           case "$P" in largpeami|largpeami-test-f4691) ;; *) echo "::error::פרויקט לא מוכר"; exit 1 ;; esac
+          # א8: אפשרויות האתר – רק בפרויקט הבדיקה (גם אם יופעלו מ-main)
+          case "$W" in inspect|site-db-create|site-hosting-create|site-functions|site-rules)
+            [ "$P" = "largpeami-test-f4691" ] && [ "$PC" = "largpeami-test-f4691" ] || { echo "::error::$W מותר רק בפרויקט הבדיקה largpeami-test-f4691 – חסום ל-largpeami"; exit 1; } ;;
+          esac
           [ "$P" = "$PC" ] || { echo "::error::מזהה הפרויקט שהוקלד שוב לא זהה"; exit 1; }
           [ "$C" = "deploy-$W-to-$P" ] || { echo "::error::קלט האישור צריך להיות בדיוק deploy-$W-to-$P"; exit 1; }
           echo "פרסום: $W ל-$P מהענף ${GITHUB_REF#refs/heads/} (קומיט ${GITHUB_SHA::7})" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -80,9 +93,16 @@ jobs:
         run: |
           python3 scripts/verify-source-matches-zip.py large-pami-android-project.zip app-source
           cmp firebase/firestore.rules app-source/firestore.rules || { echo "::error::firebase/firestore.rules ו-app-source/firestore.rules שונים"; exit 1; }
+          # א8: storage.rules מאוחד – העותק של האתר חייב להיות זהה
+          cmp firebase/storage.rules firebase/site/storage.rules || { echo "::error::firebase/storage.rules ו-firebase/site/storage.rules שונים"; exit 1; }
 
       - name: Install functions dependencies
         working-directory: firebase/functions
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Install site functions dependencies (site-functions / inspect)
+        if: inputs.what == 'site-functions' || inputs.what == 'inspect'
+        working-directory: firebase/site/functions
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       # ---------- Hosting: האתר והבנייה – לפני שהסוד נכתב לקובץ ----------
@@ -338,10 +358,121 @@ jobs:
           W: ${{ inputs.what }}
         run: |
           if [ "$W" = "firestore-rules" ]; then ONLY="firestore:rules"; else ONLY="storage"; fi
+          # א8: storage.rules מאוחד עם חוקי אתר החנות. בייצור האתר לא הושק – חלק האתר מוסר מהקובץ לפני הפרסום (רק על השרת הזה)
+          if [ "$W" = "storage-rules" ] && [ "$P" = "largpeami" ]; then
+            python3 - <<'PY'
+          import re
+          s = open('storage.rules').read()
+          b, e = '// ===== SITE-STORAGE-BEGIN =====', '// ===== SITE-STORAGE-END ====='
+          assert s.count(b) == 1 and s.count(e) == 1 and s.index(b) < s.index(e), 'site markers'
+          i = s.rindex('\n', 0, s.index(b)) + 1; j = s.index('\n', s.index(e)) + 1
+          if s[j:j + 1] == '\n': j += 1  # השורה הריקה שאחרי הסימון
+          out = s[:i] + s[j:]
+          assert 'databases/site/' not in out
+          open('storage.rules', 'w').write(out)
+          print('חלק האתר הוסר מ-storage.rules לפני הפרסום לייצור')
+          PY
+          fi
           # 23.11.2026: הכלי מסתיר את סיבת הכשל של עדכון הכללים (מציג רק 409). בכשל מדפיסים מ-firebase-debug.log רק את שורות שירות הכללים (בלי כותרות הרשאה).
           firebase deploy --only "$ONLY" --project "$P" --non-interactive --debug > deploy.log 2>&1 || { grep -E "firebaserules|\[rules\]|Error" deploy.log | grep -viE "authorization|bearer|token" | cut -c1-1500 | tail -40; exit 1; }
           grep -E "released rules|Deploy complete" deploy.log || true
           echo "פורסם $W ל-$P" >> "$GITHUB_STEP_SUMMARY"
+
+      # ---------- א8: אתר החנות – פרויקט הבדיקה בלבד ----------
+      - name: Site guard (test project only, site config points only to the site database)
+        if: inputs.what == 'inspect' || startsWith(inputs.what, 'site-')
+        env:
+          P: ${{ inputs.project }}
+        run: |
+          [ "$P" = "largpeami-test-f4691" ] || { echo "::error::רק פרויקט הבדיקה – מסרב"; exit 1; }
+          # הגנה מפני דריסת חוקי האפליקציה: ב-firebase/site/firebase.json מוגדר רק מסד site, וה-codebase הוא site
+          node -e "const j=require('./firebase/site/firebase.json');const f=j.firestore;if(!Array.isArray(f)||f.length!==1||f[0].database!=='site'){console.error('::error::firebase/site/firebase.json חייב להגדיר רק את מסד site');process.exit(1)}const fn=j.functions;if(!Array.isArray(fn)||fn.length!==1||fn[0].codebase!=='site'){console.error('::error::firebase/site/firebase.json חייב להגדיר רק codebase site');process.exit(1)}"
+
+      - name: Inspect (read only)
+        if: inputs.what == 'inspect'
+        working-directory: firebase
+        env:
+          P: ${{ inputs.project }}
+        run: |
+          L=$(firebase functions:list --project "$P" --json 2>/dev/null || echo '')
+          DEPLOYED_FUNCTIONS_JSON="$L" node scripts/site-align-cloud.js inspect "$P"
+
+      - name: Create the site Firestore database (if missing)
+        if: inputs.what == 'site-db-create'
+        working-directory: firebase
+        env:
+          P: ${{ inputs.project }}
+        run: node scripts/site-align-cloud.js site-db-create "$P"
+
+      - name: Create the store Hosting site (if missing)
+        if: inputs.what == 'site-hosting-create'
+        working-directory: firebase
+        env:
+          P: ${{ inputs.project }}
+          SN: ${{ inputs.site_name }}
+        run: |
+          echo "$SN" | grep -Eq '^[a-z0-9-]{6,63}$' || { echo "::error::שם אתר לא תקין"; exit 1; }
+          node scripts/site-align-cloud.js site-hosting-create "$P" "$SN"
+
+      - name: Site function names (codebase site, small batches)
+        if: inputs.what == 'site-functions'
+        id: sitenames
+        working-directory: firebase/site/functions
+        env:
+          IN: ${{ inputs.functions }}
+        run: |
+          node -e "
+            const ex=Object.keys(require('./index.js')).sort();const raw=String(process.env.IN||'').trim();const SIZE=25;
+            let want;const m=raw.match(/^batch-([1-9][0-9]?)$/);
+            if(raw==='all'||!raw){console.error('::error::ל-site-functions: שמות או batch-1..batch-'+Math.ceil(ex.length/SIZE)+' (לקח Quota: לא הכול בבת אחת)');process.exit(1)}
+            if(m){const n=+m[1];want=ex.slice((n-1)*SIZE,n*SIZE);if(!want.length){console.error('::error::אין קבוצה '+n+' (יש '+Math.ceil(ex.length/SIZE)+')');process.exit(1)}}
+            else want=raw.split(',').map(s=>s.trim()).filter(Boolean);
+            if(want.length>30){console.error('::error::עד 30 פונקציות בהרצה');process.exit(1)}
+            for(const n of want){if(!/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(n)||!ex.includes(n)){console.error('::error::שם לא מוכר ב-codebase site: '+n);process.exit(1)}}
+            require('fs').appendFileSync(process.env.GITHUB_OUTPUT,'only='+want.map(n=>'functions:site:'+n).join(',')+'\n');
+            console.log('פונקציות אתר לפרסום ('+want.length+' מתוך '+ex.length+'): '+want.join(', '));"
+
+      # הסודות של שרת האתר – אותו מנגנון כמו ensure-test-secrets.js במאגר האתר (deploy-test.yml הישן): נוצר רק סוד שחסר, קיים לא נדרס
+      - name: Site secrets (create if missing, never overwrite)
+        if: inputs.what == 'site-functions'
+        working-directory: firebase
+        env:
+          P: ${{ inputs.project }}
+          GEMINI_API_KEY_TEST: ${{ secrets.GEMINI_API_KEY_TEST }}
+        run: node scripts/site-align-cloud.js site-secrets "$P"
+
+      - name: Deploy site indexes and functions
+        if: inputs.what == 'site-functions'
+        working-directory: firebase/site
+        env:
+          ONLY: ${{ steps.sitenames.outputs.only }}
+          P: ${{ inputs.project }}
+          DEPLOY_TEST_PROJECT: ${{ inputs.project }}
+        run: |
+          # ערכי ברירת מחדל לפרמטרים בלי ערך (כמו בצעד הפונקציות של האפליקציה). רק על השרת הזה, לא נשמר במאגר.
+          (cd functions && node -e "
+            const fs=require('fs');require('./index.js');
+            const P=require('firebase-functions/params').declaredParams||[];
+            const have=new Set();for(const f of ['.env','.env.'+process.argv[1]]){if(fs.existsSync(f))for(const l of fs.readFileSync(f,'utf8').split(/\r?\n/)){const m=l.match(/^\s*([A-Z0-9_]+)\s*=/);if(m)have.add(m[1])}}
+            const add=[];for(const x of P){if(x.constructor.name==='SecretParam'||have.has(x.name))continue;const d=(x.options||{}).default;if(d===undefined){console.error('::error::No value and no default for '+x.name);process.exit(1)}if(typeof d==='object'){console.error('::error::Param '+x.name+' has a non-literal default');process.exit(1)}add.push(x.name+'='+String(d))}
+            if(add.length){fs.appendFileSync('.env.'+process.argv[1],'\n'+add.join('\n')+'\n');console.log('Defaults used for: '+add.map(a=>a.split('=')[0]).join(', '))}
+          " "$P")
+          # אינדקסים של מסד site (בלי --force: אינדקס קיים לא נמחק), ואז רק הפונקציות שנבחרו מ-codebase site
+          firebase deploy --only firestore:indexes --project "$P" --non-interactive
+          firebase deploy --only "$ONLY" --project "$P" --non-interactive ${{ inputs.force && '--force' || '' }}
+          echo "פורסמו פונקציות אתר ל-$P: $ONLY" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy site Firestore rules (database site only)
+        if: inputs.what == 'site-rules'
+        working-directory: firebase/site
+        env:
+          P: ${{ inputs.project }}
+          DEPLOY_TEST_PROJECT: ${{ inputs.project }}
+        run: |
+          firebase firestore:databases:get site --project "$P" --non-interactive > /dev/null 2>&1 || { echo "::error::מסד site לא קיים (או לא נקרא) – מריצים קודם site-db-create"; exit 1; }
+          firebase deploy --only firestore:rules --project "$P" --non-interactive --debug > deploy.log 2>&1 || { grep -E "firebaserules|\[rules\]|Error" deploy.log | grep -viE "authorization|bearer|token" | cut -c1-1500 | tail -40; exit 1; }
+          grep -E "released rules|Deploy complete" deploy.log || true
+          echo "פורסמו חוקי מסד site ל-$P" >> "$GITHUB_STEP_SUMMARY"
 
       # ---------- Hosting לגרסת המחשב (צעד 5): פרסום הקבצים שנבנו למעלה ----------
       - name: Deploy hosting

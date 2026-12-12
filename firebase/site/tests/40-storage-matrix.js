@@ -63,6 +63,7 @@ describe('Storage – תיקייה × תפקיד × פעולה (טבלה 20.3)',
   beforeEach(async () => { await H.clearStorageAndSeed(env); });
 
   for (const [folder, spec] of Object.entries(matrix.storage)) {
+    if (H.APP_OWNED_STORAGE.includes(folder)) continue; // א8: תיקייה של האפליקציה – נבדקת ב-firebase/tests
     for (const [op, flags] of Object.entries(spec.ops)) {
       if (!OPS[folder] || !OPS[folder][op]) throw new Error(`חסר מימוש לפעולה ${folder}/${op}`);
       H.ROLES.forEach((role, i) => {
@@ -79,36 +80,13 @@ describe('Storage – תיקייה × תפקיד × פעולה (טבלה 20.3)',
     }
   }
 
-  // גבול הגודל: בדיוק 50MB מותר (עובד פעיל), 50MB + בית אחד נחסם (נבדק בטבלה למעלה)
-  it('app_backups: קובץ של בדיוק 50MB – מותר לעובד פעיל', async () => {
-    const st = H.ctxFor(env, 'employee').storage();
-    await assertSucceeds(up(st.ref(`app_backups/u_emp/${fresh()}`), new Uint8Array(MB50), BIN));
-    H.record('special', { key: 'storage-50mb-boundary' });
-  });
-
-  // עדכוני APK: מנהל "כמו היום" (רק admins, בלי staff) קורא; עובד שהושבת באמצע נחסם מיד.
-  it('app_releases: מנהל עם admins בלבד קורא את קובץ הגרסה; עובד שהושבת נחסם מיד', async () => {
-    const mgrOld = env.authenticatedContext(H.MANAGER_ONLY_ADMINS).storage();
-    await assertSucceeds(mgrOld.ref('app_releases/latest/version.json').getMetadata());
-    await assertSucceeds(restGet(mgrOld, H.MANAGER_ONLY_ADMINS, 'app_releases/latest/large-pami.apk'));
-    const emp = H.ctxFor(env, 'employee').storage();
-    await assertSucceeds(emp.ref('app_releases/latest/version.json').getMetadata());
-    await env.withSecurityRulesDisabled((ctx) => ctx.firestore().doc('staff/u_emp').update({ active: false }));
-    await assertFails(emp.ref('app_releases/latest/version.json').getMetadata());
-    await env.withSecurityRulesDisabled((ctx) => ctx.firestore().doc('staff/u_emp').update({ active: true }));
-    H.record('special', { key: 'storage-app-releases-admins-only-and-disable' });
-  });
-
-  // אותה בקשה שהאפליקציה שולחת (REST, "Authorization: Firebase <token>", ?alt=media)
-  it('app_releases: בקשת REST כמו באפליקציה – עובד 200 עם התוכן, מחובר שאינו צוות 403, בלי כניסה 403', async () => {
-    const url = `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}/v0/b/${encodeURIComponent(env.unauthenticatedContext().storage().ref().bucket)}/o/${encodeURIComponent('app_releases/latest/version.json')}?alt=media`;
-    const get = (uid) => fetch(url, { headers: uid ? { Authorization: 'Firebase ' + H.mockToken(uid) } : {} });
-    const r1 = await get(H.UID.employee);
-    assert.equal(r1.status, 200);
-    assert.equal(JSON.parse(await r1.text()).versionCode, 1001);
-    assert.equal((await get(H.UID.signedIn)).status, 403);
-    assert.equal((await get(H.UID.disabledEmployee)).status, 403);
-    assert.equal((await get(null)).status, 403);
-    H.record('special', { key: 'storage-app-releases-rest' });
+  // א8 (12.12.2026): app_backups/ ו-app_releases/ שייכים לאפליקציה. בקובץ המאוחד אין להם כלל בחלק של האתר
+  // (כללים על אותו נתיב מתחברים ב"או" – כלל של האתר היה מרחיב את הרשאות האפליקציה). שלוש הבדיקות שהיו כאן
+  // (50MB, app_releases למנהל ישן ולעובד מושבת, REST) נבדקות בבדיקות האפליקציה (firebase/tests) מול אותו קובץ.
+  it('א8: בחלק של האתר בקובץ המאוחד אין כלל ל-app_backups/ או ל-app_releases/', () => {
+    const t = require('node:fs').readFileSync(require('node:path').join(H.ROOT, 'storage.rules'), 'utf8');
+    const site = t.slice(t.indexOf('// ===== SITE-STORAGE-BEGIN ====='), t.indexOf('// ===== SITE-STORAGE-END ====='));
+    assert.ok(site.length > 1000, 'לא נמצא החלק של האתר');
+    assert.ok(!/match\s+\/app_/.test(site.replace(/\/\/.*$/gm, '')));
   });
 });

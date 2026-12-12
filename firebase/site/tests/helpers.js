@@ -41,6 +41,9 @@ const RENAMED = { scanDocument: 'siteScanDocument', registerPushToken: 'siteRegi
 const fn = (name) => (Object.prototype.hasOwnProperty.call(RENAMED, name) ? RENAMED[name] : name);
 const siteDb = () => SDB.siteDb();
 // כללי Storage מפנים למסד site; באמולטור – (default)
+// א8 (12.12.2026): לאתר ולאפליקציה bucket אחד, ולכן קובץ חוקים אחד (firebase/storage.rules). storage.rules כאן הוא עותק זהה
+// (נבדק ב-111-multibiz.js). app_backups/ ו-app_releases/ שייכים לאפליקציה (נבדקים ב-firebase/tests), ולא נבדקים כאן.
+const APP_OWNED_STORAGE = ['app_backups/{uid}/', 'app_releases/latest/'];
 const storageRulesForEmulator = () => fs.readFileSync(path.join(ROOT, 'storage.rules'), 'utf8').split('/databases/site/documents/').join('/databases/(default)/documents/');
 function wrapCtx(ctx) {
   return new Proxy(ctx, {
@@ -117,6 +120,8 @@ async function clearStorageAndSeed(env) {
       await st.ref(`app_backups/${uid}/seed.bin`).put(new Uint8Array([1, 2, 3]), { contentType: 'application/octet-stream' });
     }
     await st.ref('unlisted/p1.jpg').put(new Uint8Array([1]), { contentType: 'image/jpeg' });
+    // א8: קובץ שרק צוות האתר קורא (sStaff, כולל אימות דו-שלבי) – לבדיקות שקודם השתמשו ב-app_backups/ (שעבר לאפליקציה)
+    await st.ref('product_photos_raw/seed_staff/p1.jpg').put(new Uint8Array([1]), { contentType: 'image/jpeg' });
     // עדכוני APK (app_releases/latest/): קובץ גרסה ו-APK לדוגמה, כמו שתהליך הבנייה מעלה
     await st.ref('app_releases/latest/version.json').put(new TextEncoder().encode(JSON.stringify({ versionCode: 1001, size: 2, sha256: '0'.repeat(64), file: 'large-pami.apk' })), { contentType: 'application/json' });
     await st.ref('app_releases/latest/large-pami.apk').put(new Uint8Array([80, 75]), { contentType: 'application/vnd.android.package-archive' });
@@ -191,5 +196,5 @@ module.exports = {
   ROOT, PROJECT_ID, ROLES, UID, OTHER, MANAGER_ONLY_ADMINS,
   getEnv, ctxFor, seed, clearStorageAndSeed, RESULTS, record,
   mockToken, fsx, sv, appSourceLines, APP_ZIP,
-  BIZ, PREFIX, RENAMED, fn, siteDb, storageRulesForEmulator,
+  BIZ, PREFIX, RENAMED, fn, siteDb, storageRulesForEmulator, APP_OWNED_STORAGE,
 };
