@@ -588,7 +588,7 @@ function branchCur(doc, cfg) {
   const f = all(doc, cfg.field)[0];
   if (!f) return { found: false };
   const N = brNames(cfg), el = f.querySelector(cfg.cur);
-  return { found: true, cur: el ? brOf(el.textContent, N) : '', opts: all(f, cfg.opt).map((o) => brOf(o.textContent, N)).filter(Boolean) };
+  return { found: true, cur: el ? brOf(el.textContent, N) : '', open: msOpen(f), opts: all(f, cfg.opt).map((o) => brOf(o.textContent, N)).filter(Boolean) };
 }
 // פתיחת הרשימה (פוקוס על .multiselect, כמו vue-multiselect) ולחיצה על האפשרות של הסניף. לא מחכים כאן לתוצאה –
 // כספית עשויה לטעון את הדף מחדש; ה-service worker בודק אחר כך (branchCur) שהבחירה נקלטה
@@ -615,10 +615,55 @@ function branchDiag(doc, cfg, win) {
   return { found: true, tag: String(box.tagName).toLowerCase(), sel: !!f.querySelector('select'), ms: /multiselect/.test(String(box.className)), act: /is-active|is-open/.test(String(box.className)), open: !!(wr && visible(wr)),
     cur: el ? brOf(el.textContent, N) : '', nOpt: all(f, cfg.opt).length, dlg: brDlgs(doc).map((d) => ({ kw: d.kw, btns: d.btns })), keys };
 }
+// 0.1.35 (תקלה 26.11–10.12, brd: אחרי focus+click השם הוצג אבל הרשימה נשארה פתוחה, כספית לא טענה מחדש, ואחרי הטעינה שלנו – חזר):
+// בעל העסק (בדיקה ידנית): לוחצים על הפקד, הרשימה נפתחת, לוחצים על הסניף – ובערך 5 שניות אחר כך הוא באמת מתחלף; F5 לפני כן מחזיר.
+// לכן הבחירה "נגמרת" כמו אצל משתמש: פתיחת הפקד, לחיצה מלאה על האפשרות (mouseover/mousedown/mouseup/click), ואם הרשימה עדיין פתוחה –
+// יציאה מהפקד (blur, branchClose – מ-brSet אחרי 1.5 שניות), כמו vue-multiselect deactivate. method (ctx.m / ברירת מחדל click):
+//   click – כמו למעלה; key – פוקוס, חיצים עד שהאפשרות המסומנת (multiselect__option--highlight) היא הסניף המבוקש, ורק אז Enter, ואז יציאה;
+//   focus – הדרך הישנה (עד 0.1.34), רק לבדיקות / השוואה.
+// אף פעם לא כותבים ל-localStorage – רק אירועים על הפקד עצמו. ev = מה שנשלח (לאבחון)
+const msOpen = (f) => { const wr = f.querySelector('.multiselect__content-wrapper'); return !!(wr && visible(wr)); };
+function keyEv(el, type, key, code, win) {
+  const W = win || (el.ownerDocument && el.ownerDocument.defaultView) || root;
+  const e = new (W.KeyboardEvent || W.Event)(type, { bubbles: true, cancelable: true, key, code: key });
+  try { Object.defineProperty(e, 'keyCode', { get: () => code }); Object.defineProperty(e, 'which', { get: () => code }); } catch (x) { /* */ }
+  el.dispatchEvent(e);
+}
+function msBlur(f, box, win) {
+  const inp = f.querySelector('.multiselect__input,input');
+  for (const el of [inp, box]) {
+    if (!el) continue;
+    try { if (el.blur) el.blur(); } catch (e) { /* */ }
+    const W = win || root;
+    el.dispatchEvent(new (W.FocusEvent || W.Event)('blur', { bubbles: false }));
+    el.dispatchEvent(new (W.FocusEvent || W.Event)('focusout', { bubbles: true }));
+  }
+}
+// סגירת הרשימה אם נשארה פתוחה (יציאה מהפקד) → { ev, open }
+function branchClose(doc, cfg, win) {
+  const f = all(doc, cfg.field)[0];
+  if (!f) return { ev: [], open: null };
+  if (!msOpen(f)) return { ev: [], open: false };
+  msBlur(f, f.querySelector(cfg.box) || f, win);
+  return { ev: ['blur'], open: msOpen(f) };
+}
+// 0.1.35: חתימה (מספר, בלי הערכים) של ערכי האחסון שקשורים לחנות/סניף (למשל positive.bo.store_id) – קריאה בלבד, כדי לדעת שכספית
+// שמרה את הבחירה לפני שאנחנו טוענים מחדש. הערכים עצמם לא יוצאים מהדף. null = אין מפתח כזה / לא נקרא
+function brStoreSig(win) {
+  let h = 5381, n = 0;
+  for (const st of ['localStorage', 'sessionStorage']) {
+    try {
+      const S = win[st];
+      const K = []; for (let i = 0; i < S.length; i++) { const k = String(S.key(i)); if (/store|branch|shop/i.test(k)) K.push(k); }
+      for (const k of K.sort()) { const v = st + k + '=' + String(S.getItem(k)); n++; for (let i = 0; i < v.length; i++) h = ((h * 33) ^ v.charCodeAt(i)) >>> 0; }
+    } catch (e) { /* */ }
+  }
+  return n ? h : null;
+}
 async function branchPick(doc, cfg, name, ctx) {
   const f = all(doc, cfg.field)[0];
   if (!f) return { ok: false, why: 'no-field' };
-  const N = brNames(cfg), want = norm(name), ev = [];
+  const N = brNames(cfg), want = norm(name), ev = [], m = (ctx && ctx.m) || 'click';
   const sel = f.querySelector('select');
   if (sel) {
     const so = Array.from(sel.options || []).find((x) => brOf(x.textContent, N) === want);
@@ -628,14 +673,47 @@ async function branchPick(doc, cfg, name, ctx) {
   } else {
     const opt = () => all(f, cfg.opt).find((o) => brOf(o.textContent, N) === want);
     if (!opt()) return { ok: false, why: 'no-opt' };
-    const box = f.querySelector(cfg.box) || f;
-    try { box.focus(); } catch (e) { /* */ }
-    fire(box, 'focus', ctx.win); ev.push('focus');
-    for (let k = 0; k < 10 && !visible(opt()); k++) await ctx.sleep(200);
-    const o = opt();
-    if (!o) return { ok: false, why: 'no-opt' };
-    fire(o, 'mousedown', ctx.win);
-    o.click(); ev.push('click');
+    const box = f.querySelector(cfg.box) || f, inp = f.querySelector('.multiselect__input');
+    const waitOpen = async () => { for (let k = 0; k < 10 && !visible(opt()); k++) await ctx.sleep(200); return visible(opt()); };
+    if (m === 'focus') {
+      try { box.focus(); } catch (e) { /* */ }
+      fire(box, 'focus', ctx.win); ev.push('focus');
+      await waitOpen();
+      const o = opt();
+      if (!o) return { ok: false, why: 'no-opt' };
+      fire(o, 'mousedown', ctx.win);
+      o.click(); ev.push('click');
+    } else {
+      // פתיחה כמו משתמש: לחיצה על אזור הפקד (הדפדפן נותן לו פוקוס → vue-multiselect activate)
+      const tags = f.querySelector('.multiselect__tags') || box;
+      if (!msOpen(f)) {
+        fire(tags, 'mousedown', ctx.win);
+        try { box.focus(); } catch (e) { /* */ }
+        fire(box, 'focus', ctx.win);
+        fire(tags, 'mouseup', ctx.win); fire(tags, 'click', ctx.win); ev.push('open');
+        if (!(await waitOpen())) { const ar = f.querySelector('.multiselect__select'); if (ar) { fire(ar, 'mousedown', ctx.win); ev.push('arrow'); await waitOpen(); } }
+      }
+      const o = opt();
+      if (!o || !visible(o)) return { ok: false, why: 'closed', ev };
+      if (m === 'key') {
+        const tgt = inp || box, hl = () => f.querySelector('.multiselect__option--highlight');
+        try { tgt.focus(); } catch (e) { /* */ }
+        let hit = false;
+        for (let k = 0; k <= Math.min(12, all(f, cfg.opt).length + 1); k++) {
+          const h = hl();
+          if (h && brOf(h.textContent, N) === want) { hit = true; break; }
+          keyEv(tgt, 'keydown', 'ArrowDown', 40, ctx.win); keyEv(tgt, 'keyup', 'ArrowDown', 40, ctx.win); ev.push('down');
+          await ctx.sleep(120);
+        }
+        if (!hit) return { ok: false, why: 'no-hl', ev }; // לא בטוח איזו אפשרות מסומנת – לא לוחצים Enter
+        keyEv(tgt, 'keydown', 'Enter', 13, ctx.win); keyEv(tgt, 'keypress', 'Enter', 13, ctx.win); keyEv(tgt, 'keyup', 'Enter', 13, ctx.win); ev.push('enter');
+      } else {
+        fire(o, 'mouseover', ctx.win); fire(o, 'mouseenter', ctx.win);
+        fire(o, 'mousedown', ctx.win); fire(o, 'mouseup', ctx.win);
+        o.click(); ev.push('click');
+      }
+      // הרשימה שנשארה פתוחה נסגרת ב-brSet (branchClose) – לא כאן, כי כספית עשויה לטעון את הדף מחדש מיד אחרי הלחיצה
+    }
   }
   if (cfg.confirm) {
     for (let k = 0; k < 8; k++) {
@@ -842,6 +920,85 @@ function promoList(doc) {
     seen.add(k); out.push(Object.assign({ k: isIn ? 'ph' : cb ? 'cb' : 'lbl', t: x.slice(0, 80) }));
   }
   return { cols, ag: !!(t && t.closest && t.closest('.ag-root-wrapper,.ag-root')), sum: agSum(doc), filters: out };
+}
+// 0.1.33: ערכי המבצעים (היכרות, קריאה בלבד): מזהי המבצעים בעמוד הנוכחי של ag-grid (העמודה "מזהה" – רק מספר), והעמודה "מבצע פעיל" בצורה קצרה
+// (תיבת סימון → cb, טקסט קצר מרשימה קבועה → t, סמל → ic). שורה שמפוצלת בין מכלים (עמודה נעוצה) מאוחדת לפי row-index. בלי שום לחיצה
+const PV_ACT_T = new Set(['כן', 'לא', 'פעיל', 'לא פעיל', 'true', 'false', 'v', 'x', '✓', '✔', '✗', '✘', '1', '0']);
+function pvRows(doc) {
+  const H = all(doc, '.ag-header-cell[col-id]').filter((h) => !h.closest(DLG));
+  const col = (t) => { const x = H.filter((h) => norm(own(h.querySelector('.ag-header-cell-text') || h)) === t); return x.length === 1 ? x[0].getAttribute('col-id') : null; };
+  const idC = col('מזהה'), acC = col('מבצע פעיל'), s = agSum(doc);
+  const out = { idCol: !!idC, actCol: !!acC, sum: { first: s.first, last: s.last, total: s.total, page: s.page, pages: s.pages }, rows: [], bad: 0, h: String(doc.defaultView.location.hash || ''), modal: !!promoModal(doc) };
+  if (!idC) return out;
+  const actOf = (c) => {
+    const w = c.querySelector('.ag-checkbox-input-wrapper'); if (w) return { cb: w.classList.contains('ag-checked') };
+    const cb = c.querySelector('input[type=checkbox]'); if (cb) return { cb: !!cb.checked };
+    const t = norm(own(c)).toLowerCase();
+    if (t && t.length <= 10 && PV_ACT_T.has(t)) return { t };
+    const ic = iconOf(c);
+    return ic ? { ic: ic.replace(/\d/g, '').slice(0, 40) } : { t: t ? '?' : '' };
+  };
+  const M = new Map();
+  for (const r of all(doc, '.ag-row')) {
+    if (r.closest(DLG) || !visible(r)) continue;
+    const k = r.getAttribute('row-index') || r.getAttribute('row-id');
+    if (k == null) continue;
+    const x = M.get(k) || {};
+    const ci = all(r, '[col-id]').find((c) => c.getAttribute('col-id') === idC), ca = acC ? all(r, '[col-id]').find((c) => c.getAttribute('col-id') === acC) : null;
+    if (ci) x.id = norm(own(ci));
+    if (ca) x.a = actOf(ca);
+    M.set(k, x);
+  }
+  for (const [k, x] of [...M.entries()].sort((a, b) => +a[0] - +b[0])) {
+    if (x.id == null) continue;
+    if (!/^\d{1,10}$/.test(x.id)) { out.bad++; continue; }
+    out.rows.push(Object.assign({ k: +k || 0, id: x.id }, x.a ? { a: x.a } : {}));
+  }
+  return out;
+}
+// כפתור "הבא" של מחלק העמודים של ag-grid – רק בתוך .ag-paging-panel מחוץ לחלון: ref / data-ref="btNext", או סמל ag-icon-next, או aria-label / טקסט "הבא" / Next.
+// מושבת (ag-disabled / aria-disabled / disabled – גם על הרכיב הפנימי) → לא לוחצים. זו הלחיצה היחידה בסבב (מעבר עמוד ברשימה – לא נוגע במבצע)
+// 0.1.35 (כספית האמיתית: pageErr 'not-found', נקראו 19 מתוך 81): בגרסאות ag-grid שבהן "הבא" הוא div[ref=btNext] ובתוכו <button class="ag-paging-button">
+// (או סמל + כפתור) נמצאו שני מועמדים מקוננים – וזה נחשב "לא נמצא". עכשיו מועמדים מקוננים זה בזה הם כפתור אחד (לוחצים על החיצוני – ה-ref,
+// שאליו ag-grid מאזין; הלחיצה על הפנימי הייתה עולה אליו ממילא). כמה מחלקי עמודים גלויים – רק זה שבאותה טבלה כמו העמודה "מזהה".
+// בכישלון: pd – תיאור מסונן של המחלק (מספר מחלקים / כפתורים, ולכל כפתור: תגית, ref מרשימה סגורה, aria-label מרשימה סגורה, סמל ag-icon-*, מושבת) לאבחון
+const PV_REF = ['btFirst', 'btPrevious', 'btNext', 'btLast'];
+const PV_NEXT_T = /^(הבא|הדף הבא|עמוד הבא|לעמוד הבא|next|next page|>|›|»)$/i;
+function pvNext(doc) {
+  let P = all(doc, '.ag-paging-panel').filter((p) => visible(p) && !p.closest(DLG));
+  if (P.length > 1) {
+    const H = all(doc, '.ag-header-cell[col-id]').filter((h) => !h.closest(DLG) && norm(own(h.querySelector('.ag-header-cell-text') || h)) === 'מזהה');
+    const roots = H.map((h) => h.closest('.ag-root-wrapper')).filter(Boolean);
+    const Q = P.filter((p) => roots.some((r) => r.contains(p)));
+    if (Q.length === 1) P = Q;
+  }
+  const refOf = (b) => b.getAttribute('ref') || b.getAttribute('data-ref') || '';
+  const pd = (B) => ({ n: P.length, btn: B.slice(0, 8).map((b) => Object.assign({ tag: String(b.tagName).toLowerCase() }, PV_REF.includes(refOf(b)) ? { ref: refOf(b) } : {},
+    /^(first page|previous page|next page|last page|הבא|הקודם|ראשון|אחרון|הדף הבא|הדף הקודם)$/i.test(norm(b.getAttribute('aria-label') || '')) ? { al: norm(b.getAttribute('aria-label')) } : {},
+    (() => { const ic = b.querySelector('[class*=ag-icon-]') || (/ag-icon-/.test(String(b.className)) ? b : null); const m = ic && /ag-icon-(first|previous|next|last)/.exec(String(ic.className)); return m ? { ic: m[1] } : {}; })(),
+    /ag-disabled/.test(String(b.className)) || b.getAttribute('aria-disabled') === 'true' || b.hasAttribute('disabled') ? { dis: true } : {})) });
+  if (P.length !== 1) return { found: false, n: P.length, pd: pd([]) };
+  const all0 = all(P[0], '.ag-paging-button,.ag-paging-button-wrapper,[ref],[data-ref],button,[role=button]').filter((b, i, A) => A.indexOf(b) === i);
+  const isNext = (b) => refOf(b) === 'btNext' || !!b.querySelector('.ag-icon-next') || /ag-icon-next/.test(String(b.className)) || PV_NEXT_T.test(norm(b.getAttribute('aria-label') || '')) || PV_NEXT_T.test(own(b));
+  let B = all0.filter(isNext);
+  // מקוננים → אחד: החיצוני ביותר
+  B = B.filter((b) => !B.some((o) => o !== b && o.contains(b)));
+  const btns = all0.filter((b) => b.matches('.ag-paging-button,.ag-paging-button-wrapper,[ref^=bt],[data-ref^=bt]'));
+  if (B.length !== 1) return { found: false, n: B.length, pd: pd(btns) };
+  const b = B[0];
+  const dis = [b].concat(all(b, '*')).some((x) => x.classList.contains('ag-disabled') || x.getAttribute('aria-disabled') === 'true' || (String(x.tagName).toLowerCase() === 'button' && x.hasAttribute('disabled'))) || b.hasAttribute('disabled');
+  if (dis) return { found: true, done: false, err: 'disabled' };
+  if (b.closest('form') || String(b.tagName).toLowerCase() === 'a' || b.querySelector('a,input') || (String(b.tagName).toLowerCase() === 'button' && String(b.getAttribute('type') || '').toLowerCase() === 'submit')) return { found: true, done: false, err: 'bad' };
+  b.click();
+  return { found: true, done: true };
+}
+// גלילה של גוף הרשימה (שורות שלא צוירו – ag-grid מצייר רק מה שקרוב לחלון): frac 0..1 מגובה התוכן. בלי לחיצה
+function pvScroll(doc, frac) {
+  const V = all(doc, '.ag-body-viewport').filter((v) => visible(v) && !v.closest(DLG));
+  if (V.length !== 1) return false;
+  V[0].scrollTop = Math.max(0, Math.round((V[0].scrollHeight - V[0].clientHeight) * Math.min(1, Math.max(0, frac))));
+  V[0].dispatchEvent(new Event('scroll', { bubbles: true }));
+  return true;
 }
 // צורת ערך (בלי הערך): תאריך → תבנית (dd/mm/yyyy, yyyy-mm-dd, + HH:MM), אחרת null
 function dateFmt(v) {
@@ -1188,6 +1345,214 @@ function promoPickers(doc, o) {
   }
   return out;
 }
-const api = { OPS, PROMO_TYPE, promoTypeList, promoTypePick, promoPickers, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
+// ---------- 0.1.31: העברת מבצע חדש לכספית (כתיבה – רק מ-sw.js promoPush, בלחיצה של בעל העסק) ----------
+// רק בטופס ההוספה (#/advanced-promotions/new) ובחלון "בחר פריטים למבצע". כל לחיצה – על רכיב יחיד עם טקסט מדויק מהרשימה הסגורה כאן;
+// אף פעם: "בחר הכל", "הפוך בחירה", מחיקה, שכפול, עריכה. כל פונקציה מחזירה מצב לאימות – ההחלטה (לשמור / לצאת / אזעקה) ב-sw.js
+const PW = { type1: 'קנה X פריטים בהנחה/מחיר קבועים', pick: 'בחר פריטים למבצע', add: 'הוסף פריטים', pickSave: 'שמור', save: 'שמור מבצע',
+  buy: 'קנה', val: 'פריטים ב-', multi: 'המבצע יכול לרדת מספר פעמים באותו חשבון', each: 'המבצע עובד על כל פריט בנפרד', from: 'בתוקף מתאריך', to: 'בתוקף עד תאריך', code: 'קוד פריט' };
+const PW_BAD = /בחר הכל|הפוך בחירה|מחק|מחיק|שכפ|העתק|עריכ|ערוך|ייבוא|יבוא|מקובץ|delete|remove|copy|clone|edit|import/i;
+const pwTx = (el) => norm(String(el.tagName).toLowerCase() === 'input' ? el.value : own(el));
+const pwModal = (doc) => { const D = all(doc, DLG).filter(visible).filter((d) => norm(d.textContent).includes(PW.pick)); return D.filter((d) => !D.some((x) => x !== d && d.contains(x)))[0] || null; };
+const pwRootOf = (doc) => doc.querySelector('#app,main,[role=main],.main-content,.content') || doc.body;
+const pwOut = (doc) => (el) => !(el.closest && (el.closest('#store-switch-field') || el.closest(PROMO_NAV) || el.closest(DLG))); // בטופס – לא בתפריט, לא בפקד הסניף, לא בחלון
+const pwLbl = (doc, el) => {
+  let lb = null;
+  try { lb = el.id ? doc.querySelector('label[for="' + el.id.replace(/["\\]/g, '') + '"]') : null; } catch (e) { lb = null; }
+  if (!lb && el.closest) lb = el.closest('label');
+  if (!lb && el.closest) { const g = el.closest('.form-group,.field,.title-on-top,.input-group,.form-item,.el-form-item,.form-field'); lb = g && g.querySelector('label,legend,.label,.control-label,.title'); }
+  if (!lb) { const p = el.previousElementSibling; if (p && /^(label|legend|span)$/i.test(p.tagName)) lb = p; }
+  if (!lb && el.parentElement) { const p = el.parentElement.previousElementSibling; if (p && /^(label|legend)$/i.test(p.tagName)) lb = p; }
+  return norm((lb && lb.textContent) || el.getAttribute('aria-label') || '').replace(/[*:]/g, '').trim();
+};
+// שדה לפי תווית מדויקת (רק גלוי, בטופס) – בדיוק אחד; אחרת { n }
+function pwField(doc, css, label) {
+  const ok = pwOut(doc), L = all(pwRootOf(doc), css).filter((el) => visible(el) && ok(el) && pwLbl(doc, el) === norm(label));
+  return L.length === 1 ? { el: L[0], n: 1 } : { el: null, n: L.length };
+}
+const pwCb = (doc, start) => {
+  const ok = pwOut(doc), L = all(pwRootOf(doc), 'input[type=checkbox]').filter((el) => ok(el) && visible(el.closest('label') || el) && (() => { const lb = el.closest('label') || el.parentElement; return norm(lb ? lb.textContent : '').startsWith(start); })());
+  return L.length === 1 ? L[0] : null;
+};
+const pwBtn = (root, text, ok) => all(root, 'button,[role=button],input[type=button],a.btn').filter((el) => visible(el) && (!ok || ok(el)) && pwTx(el) === norm(text));
+const pwClick = (el) => { if (PW_BAD.test(pwTx(el) + ' ' + (el.getAttribute('title') || '') + ' ' + (el.getAttribute('aria-label') || ''))) return false; for (const t of ['mousedown', 'mouseup']) el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true })); el.click(); return true; };
+const pwSingle = (box) => { const s = box && box.querySelector('.multiselect__single,.multiselect__tag'); return s ? norm(s.textContent) : ''; };
+const pwMs = (doc, id) => { const el = doc.querySelector('#' + id); if (!el) return null; return el.classList && el.classList.contains('multiselect') ? el : el.closest && el.closest('.multiselect'); };
+// טבלת הפריטים בטופס (כותרות "תיאור" ו"פעולות"), מחוץ לחלון: מספר השורות עם פריט (בלי שורת הכפתורים / שורה ריקה).
+// תיקון בודק (הערה א'): אם יש בטבלה עמודת "קוד פריט" – גם הקודים עצמם (codes), ו-sw.js משווה אותם לקודים שנבחרו. בלי עמודה כזו
+// (כמו שבעל העסק תיאר את כספית: "תיאור" ו"פעולות" בלבד) – רק המספר; התיאור לא ייחודי ולא ידוע באיזה פורמט כספית מציגה אותו
+function pwItems(doc) {
+  const ok = pwOut(doc);
+  const T = all(pwRootOf(doc), 'table').filter((t) => visible(t) && ok(t) && (() => { const H = all(t, 'th').map((h) => norm(own(h))); return H.includes('תיאור') && H.includes('פעולות'); })());
+  if (T.length !== 1) return { n: -1, tables: T.length };
+  const rows = all(T[0], 'tbody tr').filter((r) => r.querySelectorAll('td').length >= 2 && !pwBtn(r, PW.add).length && !(r.closest('tfoot')));
+  const H = all(T[0], 'thead th').map((h) => norm(own(h))), ci = H.indexOf(PW.code);
+  const out = { n: rows.length, tables: 1 };
+  if (ci >= 0) out.codes = rows.map((r) => { const td = r.querySelectorAll('td'); return td.length > ci ? norm(own(td[ci])) : ''; });
+  return out;
+}
+// רשימת המבצעים: המספר הכולל (ag-grid), שמות בעמודה "שם" בשורות הגלויות, ושדה החיפוש ("חיפוש") – בלי לשנות כלום
+function pwListSearchEl(doc) {
+  const L = all(doc, 'input[type=text],input[type=search],input:not([type])').filter((el) => visible(el) && !(el.closest && (el.closest(DATA) || el.closest(DLG) || el.closest(PROMO_NAV) || el.closest('#store-switch-field') || el.closest('.multiselect,.ag-root-wrapper'))))
+    .filter((el) => /חיפוש|חפש/.test([pwLbl(doc, el), el.getAttribute('placeholder') || ''].join(' ')));
+  return L;
+}
+function pwList(doc, want) {
+  const s = agSum(doc), S = pwListSearchEl(doc);
+  const head = all(doc, '.ag-header-cell[col-id]').filter((h) => !(h.closest(DLG)) && norm(own(h.querySelector('.ag-header-cell-text') || h)) === 'שם');
+  const names = [];
+  if (head.length === 1) {
+    const id = head[0].getAttribute('col-id'), seen = new Set();
+    for (const r of all(doc, '.ag-row')) { if (r.closest(DLG) || !visible(r)) continue; const k = r.getAttribute('row-index') || r.getAttribute('row-id') || String(names.length); if (seen.has(k)) continue; const c = all(r, '[col-id]').find((x) => x.getAttribute('col-id') === id); if (c) { seen.add(k); names.push(norm(own(c))); } }
+  }
+  return { h: String(doc.defaultView.location.hash || ''), modal: !!promoModal(doc) || !!pwModal(doc), total: s.total, nameCol: head.length, names, search: S.length, q: S.length === 1 ? norm(S[0].value || '') : null, hit: want != null ? names.filter((x) => x === norm(want)).length : null, qOk: want != null && S.length === 1 && norm(S[0].value || '') === norm(want) };
+}
+function pwListSearch(doc, text) {
+  const S = pwListSearchEl(doc);
+  if (S.length !== 1) return { ok: false, n: S.length };
+  setValue(S[0], String(text));
+  S[0].dispatchEvent(new KeyboardEvent('keyup', { key: String(text).slice(-1) || 'Backspace', bubbles: true }));
+  return { ok: true };
+}
+// מצב הטופס לאימות לפני השמירה (קריאה בלבד)
+function pwForm(doc) {
+  const ok = pwOut(doc), root = pwRootOf(doc);
+  const nm = all(root, '#name').filter((el) => visible(el) && ok(el));
+  const tb = pwMs(doc, 'promotionTypeId'), db = pwMs(doc, 'discount_type');
+  const num = (l) => { const f = pwField(doc, 'input[type=number],input:not([type])', l); return f.el ? { v: String(f.el.value), n: 1 } : { v: null, n: f.n }; };
+  const dt = (l) => { const f = pwField(doc, 'input', l); return f.el ? { v: String(f.el.value), n: 1, ro: !!f.el.readOnly } : { v: null, n: f.n }; };
+  const cb = (s) => { const c = pwCb(doc, s); return c ? c.checked : null; };
+  const act = all(root, '#is_active').filter((el) => ok(el))[0], ext = all(root, '#external_code').filter((el) => ok(el))[0];
+  return { h: String(doc.defaultView.location.hash || ''), name: nm.length === 1 ? String(nm[0].value) : null, nameN: nm.length, type: pwSingle(tb), dt: pwSingle(db), dtN: db ? 1 : 0,
+    buy: num(PW.buy), val: num(PW.val), multi: cb(PW.multi), each: cb(PW.each), act: act ? !!act.checked : null, ext: ext ? String(ext.value || '') : null,
+    from: dt(PW.from), to: dt(PW.to), items: pwItems(doc), add: pwBtn(root, PW.add, ok).length, save: pwBtn(root, PW.save, ok).length, pick: !!pwModal(doc) };
+}
+function pwSetName(doc, v) {
+  const ok = pwOut(doc), L = all(pwRootOf(doc), '#name').filter((el) => visible(el) && ok(el));
+  if (L.length !== 1 || isPass(L[0])) return { ok: false, n: L.length };
+  setValue(L[0], String(v));
+  return { ok: true };
+}
+async function pwType(doc, o) {
+  const sl = (o && o.sleep) || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const t = typeBox(doc);
+  if (!t || !t.box) return { ok: false, err: 'no-type' };
+  if (pwSingle(t.box).startsWith(PW.type1)) return { ok: true, already: true };
+  await typeOpen(t.box, sl);
+  const L = typeOpts(t.box).filter((x) => norm(x.textContent).startsWith(PW.type1));
+  if (L.length !== 1 || !t.box.contains(L[0])) { typeClose(doc, t.box); return { ok: false, err: 'type-opt', n: L.length }; }
+  if (L[0].classList.contains('multiselect__option--selected')) { typeClose(doc, t.box); return { ok: false, err: 'selected' }; }
+  pwClick(L[0]);
+  await sl(400);
+  return { ok: pwSingle(t.box).startsWith(PW.type1) };
+}
+function pwSetNum(doc, label, v) {
+  const f = pwField(doc, 'input[type=number],input:not([type])', label);
+  if (!f.el) return { ok: false, n: f.n };
+  setValue(f.el, String(v));
+  return { ok: true };
+}
+async function pwDisc(doc, want, o) {
+  const sl = (o && o.sleep) || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const box = pwMs(doc, 'discount_type');
+  if (!box) return { ok: false, err: 'no-disc' };
+  if (pwSingle(box) === norm(want)) return { ok: true, already: true }; // לחיצה על הנבחרת מבטלת אותה
+  await typeOpen(box, sl);
+  const L = typeOpts(box).filter((x) => norm(x.textContent) === norm(want));
+  if (L.length !== 1) { typeClose(doc, box); return { ok: false, err: 'disc-opt', n: L.length }; }
+  pwClick(L[0]);
+  await sl(400);
+  return { ok: pwSingle(box) === norm(want) };
+}
+async function pwDate(doc, label, day, o) {
+  const C = { win: doc.defaultView, sleep: (o && o.sleep) || ((ms) => new Promise((r) => setTimeout(r, ms))) };
+  const f = pwField(doc, 'input', label);
+  if (!f.el) return { ok: false, n: f.n };
+  const ok = await pickCal(doc, f.el, day, null, C);
+  return { ok, v: String(f.el.value || '') };
+}
+// "הוסף פריטים" (בדיוק, לא "הוסף פריטים מקובץ") – גם בתוך שורה / תחתית טבלה; רק כפתור שלא שולח טופס
+function pwAddOpen(doc) {
+  const ok = pwOut(doc), B = pwBtn(pwRootOf(doc), PW.add, ok);
+  if (B.length !== 1) return { ok: false, n: B.length };
+  const bad = promoSafeClick(B[0]);
+  if (bad) return { ok: false, err: bad };
+  return { ok: pwClick(B[0]) };
+}
+// חלון "בחר פריטים למבצע": שדה החיפוש, השורות (קוד פריט + נבחר), ומונה הנבחרים ("לא נבחרו פריטים" = 0)
+const pwPickSearchEl = (m) => all(m, 'input[type=text],input[type=search],input:not([type])').filter((el) => visible(el) && /הכנס שם פריט או קוד פריט או ברקוד|חיפוש מוצרים/.test([el.getAttribute('placeholder') || '', el.getAttribute('aria-label') || '', (() => { const g = el.closest('.form-group,.input-group'); const l = g && g.querySelector('label'); return l ? own(l) : ''; })()].join(' ')));
+function pwPickRows(m) {
+  // ag-grid: עמודה לפי col-id של הכותרת "קוד פריט"; שורה = row-index (גם בחלקים מוצמדים). טבלה רגילה: לפי מיקום ה-th
+  const out = [];
+  const hd = all(m, '.ag-header-cell[col-id]').filter((h) => norm(own(h.querySelector('.ag-header-cell-text') || h)) === PW.code);
+  if (hd.length === 1) {
+    const id = hd[0].getAttribute('col-id'), G = new Map();
+    for (const r of all(m, '.ag-row')) { if (!visible(r)) continue; const k = r.getAttribute('row-index') || r.getAttribute('row-id'); if (k == null) continue; if (!G.has(k)) G.set(k, []); G.get(k).push(r); }
+    for (const [k, R] of G) {
+      const c = R.map((r) => all(r, '[col-id]').find((x) => x.getAttribute('col-id') === id)).find(Boolean);
+      const cb = R.map((r) => r.querySelector('.ag-selection-checkbox input,input.ag-checkbox-input,input[type=checkbox]')).find(Boolean) || null;
+      out.push({ k, code: c ? norm(own(c)) : '', sel: R.some((r) => r.classList.contains('ag-row-selected')) || !!(cb && cb.checked), cell: c, cb });
+    }
+    return { col: 1, rows: out };
+  }
+  const T = all(m, 'table').filter(visible);
+  for (const t of T) {
+    const H = all(t, 'thead th').map((h) => norm(own(h))), i = H.indexOf(PW.code);
+    if (i < 0) continue;
+    for (const r of all(t, 'tbody tr')) { const td = r.querySelectorAll('td'); if (td.length <= i) continue; const cb = r.querySelector('input[type=checkbox]'); out.push({ k: String(out.length), code: norm(own(td[i])), sel: r.classList.contains('selected') || !!(cb && cb.checked), cell: td[i], cb }); }
+    return { col: 1, rows: out };
+  }
+  return { col: hd.length > 1 ? hd.length : 0, rows: [] };
+}
+function pwPickCount(m) {
+  const L = all(m, 'span,div,p,small,label,b,strong').filter((e) => visible(e) && /נבחר/.test(own(e)) && own(e).length <= 40 && !e.querySelector('button,input'));
+  const E = L.filter((e) => !L.some((x) => x !== e && e.contains(x)));
+  if (E.length !== 1) return null;
+  const t = own(E[0]);
+  if (/לא נבחרו/.test(t)) return 0;
+  const d = /(\d{1,4})/.exec(t);
+  return d ? +d[1] : null;
+}
+function pwPick(doc) {
+  const m = pwModal(doc);
+  if (!m) return { open: false };
+  const R = pwPickRows(m);
+  return { open: true, search: pwPickSearchEl(m).length, col: R.col, rows: R.rows.map((r) => ({ code: r.code, sel: r.sel })), cnt: pwPickCount(m), save: pwBtn(m, PW.pickSave).length };
+}
+function pwPickSearch(doc, code) {
+  const m = pwModal(doc);
+  if (!m) return { ok: false, err: 'no-modal' };
+  const S = pwPickSearchEl(m);
+  if (S.length !== 1) return { ok: false, err: 'search', n: S.length };
+  setValue(S[0], String(code));
+  S[0].dispatchEvent(new KeyboardEvent('keyup', { key: String(code).slice(-1) || 'Backspace', bubbles: true })); // לא Enter – בתוך טופס הוא עלול לשלוח אותו
+  return { ok: true };
+}
+// בחירת השורה היחידה שקוד הפריט שלה זהה בדיוק (0 או יותר מאחת → לא בוחרים)
+function pwPickSel(doc, code) {
+  const m = pwModal(doc);
+  if (!m) return { ok: false, err: 'no-modal' };
+  const R = pwPickRows(m).rows, H = R.filter((r) => r.code === norm(code));
+  if (H.length !== 1) return { ok: false, err: 'match', n: H.length };
+  if (H[0].sel) return { ok: true, already: true };
+  const tg = H[0].cb || H[0].cell;
+  if (!tg || !m.contains(tg)) return { ok: false, err: 'no-target' };
+  tg.click();
+  return { ok: true, by: H[0].cb ? 'cb' : 'cell' };
+}
+function pwPickSave(doc) {
+  const m = pwModal(doc);
+  if (!m) return { ok: false, err: 'no-modal' };
+  const B = pwBtn(m, PW.pickSave);
+  if (B.length !== 1) return { ok: false, n: B.length };
+  return { ok: pwClick(B[0]) };
+}
+// "שמור מבצע" – הלחיצה היחידה ששומרת; sw.js קורא לה רק אחרי אימות מלא ורישום בשרת
+function pwSave(doc) {
+  if (pwModal(doc)) return { ok: false, err: 'modal' };
+  const ok = pwOut(doc), B = pwBtn(pwRootOf(doc), PW.save, ok);
+  if (B.length !== 1) return { ok: false, n: B.length };
+  return { ok: pwClick(B[0]) };
+}
+const api = { pvRows, pvNext, pvScroll, PW, pwList, pwListSearch, pwForm, pwSetName, pwType, pwSetNum, pwDisc, pwDate, pwAddOpen, pwPick, pwPickSearch, pwPickSel, pwPickSave, pwSave, pwItems, OPS, PROMO_TYPE, promoTypeList, promoTypePick, promoPickers, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, branchClose, brStoreSig, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSel = api;
 })(typeof self !== 'undefined' ? self : this);

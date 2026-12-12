@@ -281,7 +281,7 @@ describe('דגל כבוי = main; חיבור', () => {
     }
     const L = ST.toolsFor('app', { agent: true, feat: {} });
     assert.ok(L.includes('proposeAppAction'));
-    assert.deepEqual(L.slice(-5), ['queryData', 'calc', 'webSearch', 'readPage', 'refuseOffTopic'], 'הסדר של data/web בסוף לא זז');
+    assert.deepEqual(L.slice(-6), ['queryData', 'calc', 'webSearch', 'readPage', 'sendWebFile', 'refuseOffTopic'] /* 8.12.2026: sendWebFile (sec-agent-grpfile) אחרון */, 'הסדר של data/web בסוף לא זז');
     const d = ST.declsOf(L, { agent: true }).find((x) => x.name === 'proposeAppAction');
     assert.ok(!d.parameters.properties.action.enum.includes('cust'), 'תוספת orders כבויה – אין פעולות הזמנות בהצהרה');
     assert.ok(ST.systemPrompt({ name: 'גיטי', today: '2026-12-03', q: 'x', pol: ST.policyOf('x'), agent: true }).includes('18. פעולות באפליקציה'));

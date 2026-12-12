@@ -163,6 +163,18 @@ describe('pos-offline – התור', () => {
     OFF.cart({ store: st, key: 'k' }).save([]);
     assert.deepEqual(OFF.cart({ store: st, key: 'k' }).load(), []);
   });
+  it('סל שנשמר עם פרטים נוספים (לקוח, תשלום שנגבה): נטען, ובלי פרטים – כמו קודם', () => {
+    const st = OFF.memStore(), c = OFF.cart({ store: st, key: 'k' });
+    c.save([{ pid: 'p1', qty: 1 }], { note: 'x', pend: { reqId: 'qabc123' } });
+    assert.deepEqual(c.load(), [{ pid: 'p1', qty: 1 }]);
+    assert.deepEqual(c.meta(), { note: 'x', pend: { reqId: 'qabc123' } });
+    c.save([], { pend: { reqId: 'qabc123' } }); // תשלום שנגבה בלי שורות – עדיין נשמר
+    assert.deepEqual(c.meta(), { pend: { reqId: 'qabc123' } });
+    c.save([{ pid: 'p2', qty: 1 }]);
+    assert.equal(c.meta(), null);
+    c.clear();
+    assert.deepEqual(c.load(), []);
+  });
   it('נורית: ארבעה מצבים, עם מספר הממתינים', () => {
     assert.match(OFF.light({ net: 'on', pending: 0 }), /מחובר/);
     assert.match(OFF.light({ net: 'off', pending: 4 }), /אין רשת \(4\)/);
@@ -284,6 +296,22 @@ describe('pos-data – מכירה בלי רשת וסנכרון (מול החוז�
     assert.equal([...S.sale.values()][0].gross, s.total);
   });
 
+  it('שמירה חוזרת עם אותו reqId מהמסך – אותה מכירה (אותו מספר), בלי כפילות במכשיר ובשרת', async () => {
+    const S = server(); const x = device(S, 'K1');
+    const s = Object.assign(saleOf(2), { reqId: 'qretry0001aa' });
+    const r1 = await x.D.saveSale(s);
+    const r2 = await x.D.saveSale(s);
+    assert.equal(r2.no, r1.no);
+    assert.equal(r2.reqId, 'qretry0001aa');
+    assert.equal((await x.D.getSales()).length, 1);
+    await drain(x.D);
+    assert.equal(S.sale.size, 1);
+    const r3 = await x.D.saveSale(saleOf(3)); // בלי reqId – מכירה חדשה
+    assert.notEqual(r3.no, r1.no);
+    const r4 = await x.D.saveSale(Object.assign(saleOf(3), { reqId: 'K1-T0001' })); // reqId של תרגול / לא תקין – מזהה חדש
+    assert.notEqual(r4.reqId, 'K1-T0001');
+  });
+
   it('מכשיר לא רשום כקופה – מצב תרגול: מספרי T, לא נשלח לשרת', async () => {
     const S = server(); const x = device(S, 'K1');
     x.deps.dev = () => '';
@@ -346,6 +374,27 @@ describe('pos-data – מכירה בלי רשת וסנכרון (מול החוז�
 
 // POS:W2 סבב 2 – ליקויים 3–5: מכירה שנדחתה (אישור) לא עוצרת את התור; החזרה על מכירה שלא נשלחה לא חוסמת החזרות אחרות;
 // החזרה שממתינה לא נרשמת במכשיר עד שהשרת מאשר, ותשובה ברקע מגיעה לממשק (onRet)
+// 8.12.2026: שרת ישן (בלי posOps caps) דוחה שדה לא מוכר – הקופה לא שולחת לו custName ולא סוג עסקה credit/imm
+describe('pos-data – תאימות לשרת ישן (יכולות השרת)', () => {
+  const sale = (o) => Object.assign(saleOf(1), { gross: saleOf(1).total, pays: [{ m: 'card', amt: saleOf(1).total, last4: '1234', appr: '55', tx: 'reg' }] }, o);
+  const payloadOf = (x, r) => x.D._q().item(r.reqId).payload;
+  it('בלי יכולות: בלי custName, וקרדיט / חיוב מיידי נחסמים לפני התור', async () => {
+    const S = server(); const x = device(S, 'K1');
+    const r = await x.D.saveSale(sale({ custName: 'משה כהן' }));
+    assert.equal('custName' in payloadOf(x, r), false);
+    for (const tx of ['credit', 'imm']) await assert.rejects(x.D.saveSale(sale({ pays: [{ m: 'card', amt: saleOf(1).total, last4: '1234', appr: '55', tx }] })));
+    assert.equal(x.D.net().pending, 1);
+  });
+  it('שרת חדש (cap custName, tx2): השם וסוג העסקה נשלחים; עם כרטיס לקוח – בלי custName', async () => {
+    const S = server(); const x = device(S, 'K1'); x.deps.cap = (n) => ['custName', 'tx2'].includes(n);
+    const r = await x.D.saveSale(sale({ custName: '  משה כהן ', pays: [{ m: 'card', amt: saleOf(1).total, last4: '1234', appr: '55', tx: 'credit' }] }));
+    const p = payloadOf(x, r);
+    assert.equal(p.custName, 'משה כהן'); assert.equal(p.pays[0].tx, 'credit');
+    const r2 = await x.D.saveSale(sale({ custName: 'x', cust: 'c1' }));
+    assert.equal('custName' in payloadOf(x, r2), false);
+  });
+});
+
 describe('POS:W2 – תור מכירות והחזרות: דחייה לא עוצרת, החזרה ממתינה לא נספרת', () => {
   function rig() {
     const S = server();

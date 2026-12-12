@@ -15,12 +15,18 @@ async function load() {
   $('upd').textContent = updTxt(s);
   $('today').textContent = todayTxt(s);
   $('prod').textContent = prodTxt(s);
+  $('promo').textContent = promoTxt(s);
+  $('pp').textContent = ppTxt(s.pp);
+  $('ppb').textContent = s.pp && s.pp.on ? 'עצירת ההאזנה ושליחת הדוח' : 'האזנה למסוף אשראי';
+  $('ppdl').classList.toggle('hide', !(s.pp && (s.pp.n || s.pp.other)));
   $('sync').disabled = !s.connected || s.busy;
   $('disc').disabled = s.busy;
+  $('ppush').disabled = !s.connected || s.busy;
   $('dl').classList.toggle('hide', !s.disc);
   $('send').classList.toggle('hide', !s.disc || !s.connected);
   // 0.1.28: אזעקה בהיכרות טופסי המבצע – הודעה בולטת (גם אם יש הודעה אחרת)
-  if (s.discSt && s.discSt.st === 'promo-alarm' && !s.busy) msg(self.CxPlan.msgOf('promo-alarm'), 'bad');
+  if (s.promo && s.promo.st === 'alarm' && !s.busy) msg(self.CxPlan.msgOf('promo-push-alarm'), 'bad'); // 0.1.31
+  else if (s.discSt && s.discSt.st === 'promo-alarm' && !s.busy) msg(self.CxPlan.msgOf('promo-alarm'), 'bad');
   else if (s.disc && s.discSt && s.discSt.st !== 'run' && !$('msg').textContent) {
     msg(s.disc.login ? 'כספית ביקשה התחברות. התחברו בלשונית של כספית ולחצו שוב "מצב היכרות".' : 'דוח היכרות מוכן (' + Math.ceil(s.disc.size / 1024) + ' KB). אפשר להוריד ולבדוק לפני שליחה.', s.disc.login ? 'bad' : 'ok');
   }
@@ -36,6 +42,73 @@ $('disc').addEventListener('click', async () => {
   const r = await send({ t: 'disc' });
   msg(r.ok ? 'מצב היכרות התחיל: נפתחת לשונית של כספית, והתוסף עובר על המסכים בלי לשנות כלום.' : self.CxPlan.msgOf(r.code), r.ok ? 'ok' : 'bad');
   setTimeout(load, 600);
+});
+// 0.1.31: העברת מבצעים חדשים לכספית – רק בלחיצה כאן, אחרי אישור עם מספר המבצעים
+$('ppush').addEventListener('click', async () => {
+  $('ppush').disabled = true;
+  const q = await send({ t: 'promoPeek' });
+  if (q && q.code === 'promo-halted') { msg(self.CxPlan.msgOf('promo-halted'), 'bad'); $('ppush').disabled = false; return; } // סבב בדיקה 1: עצירה אחרי אזעקה
+  if (!q || !q.ok) { msg('לא הצלחנו לבדוק מול האפליקציה: ' + self.CxPlan.msgOf(q && q.code), 'bad'); $('ppush').disabled = false; return; }
+  const extra = (q.man ? '\n' + q.man + ' מבצעים דורשים טיפול ידני (לא יועברו).' : '') + (q.manL && q.manL.length ? '\n' + q.manL.join('\n') : '') + (q.ed ? '\n' + q.ed + ' מבצעים שכבר הועברו ושונו אחר כך – לא יועברו (לעדכן ידנית בכספית).' : '')
+    + (q.busy ? '\n' + q.busy + ' מבצעים באמצע העברה בריצה אחרת – לא ייגעו בהם.' : '');
+  const cl = q.cl && q.cl.length ? '\n\nבדיקה בלבד (העברה קודמת נעצרה באמצע – התוסף יחפש בשם בכספית ולא ייצור):\n' + q.cl.join('\n') : '';
+  if (!q.n && !cl) { msg('אין מבצעים חדשים להעברה לכספית.' + extra.replace(/\n/g, ' '), 'ok'); $('ppush').disabled = false; return; }
+  // 0.1.32: בלי מגבלת מספר (מה שלא נכנס בתקציב הזמן – בריצה האוטומטית הבאה); עד 15 שמות בחלון
+  const pa = q.pauto, au = !pa ? '' : pa.on ? '\n\nהעברה אוטומטית: פועלת (כל 30 דקות).' : pa.off ? '\n\nהעברה אוטומטית: נעצרה באזעקה – מפעילים מחדש באפליקציה (כרטיס "רובוט").' : '\n\nהעברה אוטומטית: כבויה באפליקציה.';
+  const ok = confirm('להעביר לכספית ' + q.n + ' מבצעים חדשים?\n\n' + q.names.join('\n') + (q.n > q.names.length ? '\nועוד ' + (q.n - q.names.length) + '…' : '') + cl + '\n' + extra + au
+    + '\n\nהתוסף ימלא בכספית את טופס "הוסף מבצע" וילחץ "שמור מבצע" לבד. לא לגעת בלשונית של כספית עד הסוף.');
+  if (!ok) { $('ppush').disabled = false; return; }
+  const r = await send({ t: 'promoPush', ids: q.ids }); // בדיוק מה שהוצג ואושר – שום מבצע אחר
+  msg(r.ok ? 'ההעברה התחילה. אפשר לסגור את החלון – המצב יוצג כאן בשורה "מבצעים לכספית".' : self.CxPlan.msgOf(r.code), r.ok ? 'ok' : 'bad');
+  setTimeout(load, 600);
+});
+// מצב ההעברה האחרונה (promoSt)
+function promoTxt(s) {
+  const p = s.promo;
+  const hl = s.promoHalt ? ' · ⚠ העברה אוטומטית עצורה (אזעקה) עד הפעלה מחדש באפליקציה' : ''; // 0.1.32
+  if (!p || !p.st) return 'עוד לא רץ' + hl;
+  const at = new Date(p.end || p.at).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const n = p.n || {}, man = (p.man || []).length + (n.exists || 0) + (n.unsure || 0) + (n.item || 0) + (n.claimed || 0);
+  const pre = p.auto ? 'אוטומטי · ' : '';
+  const tail = (p.left ? ' · נשארו לריצה הבאה ' + p.left : '') + (n.ok ? ' · הועברו ' + n.ok : '') + (n.rec ? ' · אומתו ' + n.rec : '') + (man ? ' · לטיפול ידני ' + man : '') + (n.form ? ' · לא נשמרו (אי-התאמה) ' + n.form : '');
+  if (p.st === 'run') return pre + 'רץ עכשיו (' + (p.recs || []).length + ' עד כה)' + tail + hl;
+  if (p.st === 'off') return 'העברה אוטומטית כבויה (באפליקציה) · ' + at + hl;
+  if (p.st === 'none') return pre + 'אין מבצעים חדשים · ' + at + (man ? ' · לטיפול ידני ' + man : '') + hl;
+  if (p.st === 'ok') return pre + 'הסתיים · ' + at + tail + hl;
+  return pre + (p.st === 'alarm' ? 'אזעקה – נעצר: ' : 'נכשל: ') + self.CxPlan.msgOf(p.code) + ' · ' + at + tail + hl;
+}
+// 0.1.36: האזנה למסוף האשראי – הקשבה בלבד בדף הקופה של כספית, עד 12 שעות או 80 הודעות
+function ppTxt(p) {
+  const f = (t) => new Date(t).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  if (!p) return 'כבויה';
+  const n = 'נרשמו ' + (p.n || 0) + ' הודעות של המסוף' + (p.other ? ' (+' + p.other + ' אחרות)' : '');
+  if (p.on) return 'פועלת עד ' + f(p.until) + ' · ' + n;
+  const why = p.why === 'max' ? 'הגיעה למספר ההודעות המרבי' : p.why === 'time' ? 'נגמר הזמן' : 'נעצרה';
+  const sent = p.sent && p.sent.at ? 'הדוח נשלח לאפליקציה' : p.sent && p.sent.err ? 'הדוח עוד לא נשלח (' + self.CxPlan.msgOf(p.sent.err) + ') – ננסה שוב' : '';
+  return why + ' · ' + f(p.end) + ' · ' + n + (sent ? ' · ' + sent : '');
+}
+$('ppb').addEventListener('click', async () => {
+  $('ppb').disabled = true;
+  const s = await send({ t: 'status' });
+  if (s && s.pp && s.pp.on) {
+    const r = await send({ t: 'ppStop' });
+    msg(r.ok ? 'ההאזנה נעצרה והדוח נשלח לאפליקציה.' : 'ההאזנה נעצרה. השליחה לאפליקציה נכשלה (' + self.CxPlan.msgOf(r.code) + ') – אפשר להוריד את הדוח כאן.', r.ok ? 'ok' : 'bad');
+  } else {
+    const ok = confirm('להפעיל האזנה למסוף האשראי?\n\nהתוסף רק ירשום את ההודעות שהקופה של כספית מחליפה עם המסוף, כדי שנוכל לחבר אותו לקופה של האפליקציה. הוא לא לוחץ, לא משנה ולא מעכב שום דבר בקופה.\nמספרי כרטיס, מספר מסוף וכל מספר של 5 ספרות ומעלה לא נרשמים.\n\nאחרי ההפעלה: לעשות בקופה של כספית עסקת אשראי רגילה (אפשר קטנה). ההאזנה נעצרת לבד אחרי 12 שעות או 80 הודעות, והדוח נשלח לאפליקציה.');
+    if (ok) { const r = await send({ t: 'ppStart' }); msg(r.ok ? 'ההאזנה פועלת' + (r.tabs ? ' (' + r.tabs + ' לשוניות של כספית)' : '') + '. אם הקופה של כספית כבר פתוחה – כדאי לרענן אותה פעם אחת (F5), ואז לעשות עסקת אשראי.' : self.CxPlan.msgOf(r.code), r.ok ? 'ok' : 'bad'); }
+  }
+  $('ppb').disabled = false;
+  setTimeout(load, 600);
+});
+$('ppdl').addEventListener('click', async () => {
+  const r = await send({ t: 'getPP' });
+  if (!r.ok || !r.rep) return msg('אין עדיין דוח האזנה', 'bad');
+  const url = URL.createObjectURL(new Blob([JSON.stringify(r.rep, null, 1)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = 'caspit-pinpad-' + new Date().toISOString().slice(0, 10) + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  msg('דוח ההאזנה נשמר בתיקיית ההורדות', 'ok');
 });
 $('dl').addEventListener('click', downloadDisc);
 $('send').addEventListener('click', async () => {

@@ -397,6 +397,19 @@ describe('posPark, posDoc, posPromo, כללים', () => {
     const d = await call('posPromo', MGR, { op: 'dup', id: c.r.id, from: '2027-01-01', to: '2027-01-07' });
     assert.equal((await get('promo/' + d.r.id)).on, false);
     assert.equal(R(await call('posPromo', MGR, { op: 'on', id: c.r.id, on: false })), 'ok');
+    // crAt (0.1.31 – מבצעים חדשים לכספית): נקבע ביצירה וב-dup; עריכה / הדלקה שומרות אותו; מבצע ישן בלי crAt לא מקבל אותו בעריכה
+    const c0 = (await get('promo/' + c.r.id)).crAt, d0 = (await get('promo/' + d.r.id)).crAt;
+    assert.ok(Number.isInteger(c0) && Number.isInteger(d0) && d0 >= c0, JSON.stringify([c0, d0]));
+    assert.equal((await get('promo/' + c.r.id)).crAt, c0, 'on לא משנה');
+    assert.equal(R(await call('posPromo', MGR, { op: 'set', id: c.r.id, p: { n: '1+1 חדש', type: 'bxgy', buy: ['p1'], get: ['p1'], on: true } })), 'ok');
+    assert.equal((await get('promo/' + c.r.id)).crAt, c0, 'עריכה שומרת');
+    assert.equal(R(await call('posPromo', MGR, { op: 'set', id: c.r.id, p: { n: 'x', type: 'bxgy', buy: ['p1'], get: ['p1'], on: true, crAt: 1 } })), 'ok');
+    assert.equal((await get('promo/' + c.r.id)).crAt, c0, 'מהלקוח – מתעלמים');
+    await set('promo/old1', { n: 'ישן', type: 'bxgy', buy: ['p1'], get: ['p1'], on: true, at: 1 });
+    assert.equal(R(await call('posPromo', MGR, { op: 'set', id: 'old1', p: { n: 'ישן 2', type: 'bxgy', buy: ['p1'], get: ['p1'], on: true } })), 'ok');
+    assert.equal(R(await call('posPromo', MGR, { op: 'on', id: 'old1', on: false })), 'ok');
+    const o1 = await get('promo/old1');
+    assert.deepEqual([o1.n, o1.cx, o1.crAt], ['ישן 2', 'q', undefined], 'ישן נשאר ישן');
   });
 
   it('(9) אין פעולה שמוחקת מסמך: כתיבה / מחיקה ישירה נדחית לכל תפקיד; אין קריאת delete בקוד של ש2', async () => {
@@ -872,5 +885,87 @@ describe('קופה למנהל – רק לפי המתג שמנהל־על הדלי
 
   it('מנהל־על שנכנס לעסק – כמו היום: מוכר ומאשר כמנהל בלי מתג', async () => {
     assert.equal(R(await call('posSale', SUPER, Object.assign(sale(), { bizId: A }))), 'ok');
+  });
+});
+
+// ---------------------------------------------------------------------------------
+// 8.12.2026: עיגול מזומן (cashRound, possale.rnd – רק מקופה עם היכולת 'round') ו"לכבוד" בחשבונית הזיכוי
+describe('8.12.2026 – עיגול מזומן ו"לכבוד" בזיכוי', () => {
+  beforeEach(seed);
+  const FREE = (unit, qty) => ({ n: 'כללי', qty: qty || 1, unit, free: true });
+  const ret = (o) => Object.assign({ reqId: reqId(), dev: 'K1', inst: INST1, why: 'לא מתאים', tag: true }, o);
+  const doc0 = async (r) => get('ardoc/' + r.docs[0].id);
+
+  it('cashRound 0 (ברירת המחדל): rnd נדחה (rnd-off), מכירה בלי rnd – כמו קודם; rnd לא תקין – bad-rnd', async () => {
+    assert.equal(R(await call('posSale', CASH, sale({ lines: [FREE(1234)], pays: [{ m: 'cash', amt: 1230 }], rnd: -4 }))), 'rnd-off');
+    assert.equal(R(await call('posSale', CASH, sale({ lines: [FREE(1234)], pays: [{ m: 'cash', amt: 1234 }] }))), 'ok');
+    assert.equal(R(await call('posSale', CASH, sale({ lines: [FREE(1234)], pays: [{ m: 'cash', amt: 1230 }], rnd: 'x' }))), 'bad-rnd');
+    assert.equal(R(await call('posSale', CASH, sale({ lines: [FREE(1234)], pays: [{ m: 'cash', amt: 1180 }], rnd: -54 }))), 'bad-rnd');
+  });
+
+  it('cashRound 10: 1.39 → 1.40 – המסמך מציג את הסכום המעוגל (שורת "עיגול", net + vat = 1.40 = ששולם); המזומן במגירה = 1.40', async () => {
+    await set('poscfg/main', { cashRound: 10 }, true);
+    const r = await sell(CASH, { lines: [FREE(139)], pays: [{ m: 'cash', amt: 200 }], chg: 60, rnd: 1 });
+    assert.equal(r.gross, 139); assert.equal(r.paid, 140); assert.equal(r.rnd, 1);
+    const s = await get('possale/' + r.id);
+    assert.equal(s.gross, 139); assert.equal(s.rnd, 1); assert.equal(s.paid, 140); assert.equal(s.pm.cash, 140);
+    const d = await doc0(r);
+    assert.equal(d.t, 'ir'); assert.equal(d.gross, 140); assert.equal(d.net + d.vat, 140); assert.equal(d.rnd, 1);
+    assert.deepEqual(d.lines[d.lines.length - 1], { n: 'עיגול', q: 1, p: 0.01 });
+    assert.equal(d.pay.reduce((a, p) => a + p.amt, 0), 140);
+    // עיגול כלפי מטה + מעורב: אשראי 10.00, מזומן 2.30 על 12.34
+    const r2 = await sell(CASH, { lines: [FREE(1234)], pays: [{ m: 'card', amt: 1000, last4: '1234', appr: '77' }, { m: 'cash', amt: 230 }], rnd: -4 });
+    assert.equal(r2.paid, 1230); assert.equal((await doc0(r2)).gross, 1230);
+  });
+
+  it('cashRound 10: הפרש לא נכון / בלי מזומן / עם הקפה – נדחה; לקוח עסקי (inv+rc) – החשבונית נסגרת במלואה', async () => {
+    await set('poscfg/main', { cashRound: 10 }, true);
+    assert.equal(R(await call('posSale', CASH, sale({ lines: [FREE(1234)], pays: [{ m: 'cash', amt: 1240 }], rnd: 6 }))), 'rnd-bad');
+    assert.equal(R(await call('posSale', CASH, sale({ lines: [FREE(1234)], pays: [{ m: 'bit', amt: 1230, ref: '55' }], rnd: -4 }))), 'rnd-no-cash');
+    assert.equal(R(await call('posSale', CASH, sale({ cust: 'c2', lines: [FREE(1234)], pays: [{ m: 'cash', amt: 230 }], debt: 1000, rnd: -4 }))), 'rnd-debt');
+    const r = await sell(CASH, { cust: 'cb', lines: [FREE(1234)], pays: [{ m: 'cash', amt: 1230 }], rnd: -4 });
+    const inv = await get('ardoc/' + r.docs.find((x) => x.t === 'inv').id), rc = await get('ardoc/' + r.docs.find((x) => x.t === 'rc').id);
+    assert.equal(inv.gross, 1230); assert.equal(inv.open, 0); assert.equal(rc.gross, 1230);
+    assert.equal((await get('cust/cb')).ar.bal, 0);
+  });
+
+  it('סבב 2: מזומן חלקי ואז מזומן (10 אגורות / שקל), אשראי ואז מזומן, מזומן ואז אשראי – כל חלק המזומן מעוגל', async () => {
+    await set('poscfg/main', { cashRound: 10 }, true);
+    const a = await sell(CASH, { lines: [FREE(1234)], pays: [{ m: 'cash', amt: 503 }, { m: 'cash', amt: 727 }], rnd: -4 });
+    assert.equal(a.paid, 1230); assert.equal((await doc0(a)).gross, 1230);
+    const b = await sell(CASH, { lines: [FREE(1234)], pays: [{ m: 'card', amt: 1000, last4: '1234', appr: '71' }, { m: 'cash', amt: 230 }], rnd: -4 });
+    assert.equal(b.paid, 1230);
+    const c = await sell(CASH, { lines: [FREE(1234)], pays: [{ m: 'cash', amt: 503 }, { m: 'card', amt: 731, last4: '1234', appr: '72' }] });
+    assert.equal(c.paid, 1234); assert.equal(c.rnd, undefined);
+    assert.equal(R(await call('posSale', CASH, sale({ lines: [FREE(1234)], pays: [{ m: 'cash', amt: 503 }, { m: 'cash', amt: 730 }], rnd: -1 }))), 'rnd-bad'); // הכלל הישן של המסך – נדחה
+    await set('poscfg/main', { cashRound: 100 }, true);
+    const d = await sell(CASH, { lines: [FREE(1234)], pays: [{ m: 'cash', amt: 250 }, { m: 'cash', amt: 950 }], rnd: -34 });
+    assert.equal(d.paid, 1200); assert.equal((await doc0(d)).gross, 1200);
+  });
+
+  it('החזרה של מכירה מעוגלת: חלקית – לפי השורות; המשלימה – כולל העיגול; סך ההחזרים = המזומן ששולם', async () => {
+    await set('poscfg/main', { cashRound: 10 }, true);
+    const s = await sell(CASH, { lines: [FREE(617, 2)], pays: [{ m: 'cash', amt: 1230 }], rnd: -4 });
+    const q = await call('posReturn', LEAD, ret({ op: 'quote', sale: s.id, items: [{ i: 0, qty: 2 }] }));
+    assert.equal(q.r.amt, 1230); assert.equal(q.r.rnd, -4);
+    const a = await call('posReturn', LEAD, ret({ sale: s.id, items: [{ i: 0, qty: 1 }] }));
+    assert.equal(a.r.amt, 617); assert.equal(a.r.rnd, undefined);
+    const b = await call('posReturn', LEAD, ret({ sale: s.id, items: [{ i: 0, qty: 1 }] }));
+    assert.equal(b.r.amt, 613); assert.equal(b.r.rnd, -4);
+    const cr = await get('ardoc/' + b.r.docs[0].id);
+    assert.equal(cr.gross, 613); assert.ok(cr.lines.some((l) => l.n === 'עיגול' && l.p === -0.04));
+    assert.equal((await get('possale/' + s.id)).retByM.cash, 1230);
+  });
+
+  it('"לכבוד": החזרה של מכירה עם שם בלבד – השם בחשבונית הזיכוי ובהחזרה; עם כרטיס – בלי custName', async () => {
+    const s = await sell(CASH, { custName: 'משה כהן' });
+    const r = await call('posReturn', LEAD, ret({ sale: s.id, items: [{ i: 0, qty: 1 }] }));
+    assert.equal(R(r), 'ok'); assert.equal(r.r.custName, 'משה כהן');
+    const cr = await get('ardoc/' + r.r.docs[0].id);
+    assert.equal(cr.custSnap.name, 'משה כהן'); assert.equal(cr.cust, '');
+    assert.equal((await get('posret/' + r.r.id)).custName, 'משה כהן');
+    const s2 = await sell(CASH, { cust: 'c1' });
+    const r2 = await call('posReturn', LEAD, ret({ sale: s2.id, items: [{ i: 0, qty: 1 }] }));
+    assert.equal(R(r2), 'ok'); assert.equal(r2.r.custName, undefined);
   });
 });

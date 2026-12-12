@@ -1,6 +1,7 @@
 name: Caspit extension
 # תוסף Chrome לסנכרון כספית (caspit-extension/). בדיקות יחידה + Playwright, ואז zip להורדה מ-Artifacts.
 # Release בשם caspit-ext-v<version> – רק מ-main (דחיפה, או הפעלה ידנית עם "release"), רק לשרת prod, ולא דורס release קיים.
+# וגם מעדכן את המצביע caspit-ext-latest (latest.json) – המקור של העדכון האוטומטי במחשב החנות.
 # לא נוגע ב-latest / test-latest / biz-* ולא באפליקציה.
 on:
   push:
@@ -80,3 +81,35 @@ jobs:
           TAG="caspit-ext-v${{ needs.test-build.outputs.ver }}"
           if gh release view "$TAG" >/dev/null 2>&1; then echo "::notice::$TAG already exists – bump the version in caspit-extension/src/manifest.json to release"; exit 0; fi
           gh release create "$TAG" caspit-extension-*.zip --target "$GITHUB_SHA" --title "תוסף סנכרון כספית $TAG" --notes "התקנה: docs/caspit-extension-install.md"
+      # 0.1.34: מצביע קבוע caspit-ext-latest/latest.json – המקור הראשי של העדכון האוטומטי במחשב החנות (הורדה מ-github.com, בלי מגבלת ה-API).
+      # ה-sha256 מחושב מה-zip שבאמת פורסם ב-release (לא מה-zip שנבנה עכשיו), ולעולם לא מורידים את המצביע לגרסה נמוכה יותר.
+      # לא נוגע ב-release latest של האפליקציה. רץ גם כשה-release כבר קיים (כך המצביע נוצר/מתוקן בדחיפה הבאה ל-main).
+      - name: Pointer caspit-ext-latest/latest.json (never downgrades)
+        env:
+          VER: ${{ needs.test-build.outputs.ver }}
+        run: |
+          set -euo pipefail
+          echo "$VER" | grep -Eq '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$' || { echo "::error::bad version $VER"; exit 1; }
+          TAG="caspit-ext-v$VER"; ASSET="caspit-extension-$VER.zip"; PTR="caspit-ext-latest"
+          mkdir -p ptr && cd ptr
+          gh release download "$TAG" -p "$ASSET" -O pub.zip
+          SHA=$(sha256sum pub.zip | cut -d' ' -f1)
+          # נכשל סגור: כשהמצביע קיים, כל כישלון בקריאת הגרסה הנוכחית שלו עוצר את השלב (לא דורסים בלי לדעת מה יש שם).
+          # ממשיכים רק כש-GitHub ענה במפורש: ה-release לא קיים (HTTP 404) → יוצרים; או שהוא קיים ואין בו latest.json (נוצר וההעלאה נכשלה).
+          if ASSETS=$(gh api "repos/$GH_REPO/releases/tags/$PTR" --jq '[.assets[].name] | join(" ")' 2>&1); then
+            if [[ " $ASSETS " == *" latest.json "* ]]; then
+              gh release download "$PTR" -p latest.json -O old.json || { echo "::error::cannot read $PTR/latest.json – pointer not changed"; exit 1; }
+              OLD=$(node -p "String(JSON.parse(require('fs').readFileSync('old.json','utf8')).version||'')") || { echo "::error::bad $PTR/latest.json – pointer not changed"; exit 1; }
+              echo "$OLD" | grep -Eq '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$' || { echo "::error::bad version '$OLD' in $PTR/latest.json – pointer not changed"; exit 1; }
+              if [ "$(printf '%s\n%s\n' "$OLD" "$VER" | sort -V | tail -1)" != "$VER" ]; then echo "::notice::$PTR already points to $OLD (newer than $VER) – not changed"; exit 0; fi
+            else
+              echo "::warning::$PTR exists without latest.json (assets: $ASSETS) – uploading it"
+            fi
+          elif [[ "$ASSETS" == *"(HTTP 404)"* ]]; then
+            gh release create "$PTR" --target "$GITHUB_SHA" --latest=false --title "תוסף סנכרון כספית – מצביע לגרסה האחרונה" --notes "קובץ latest.json לעדכון האוטומטי במחשב החנות. לא למחוק."
+          else
+            echo "::error::cannot check $PTR: $ASSETS"; exit 1
+          fi
+          node -e "const [v,t,a,s]=process.argv.slice(1);require('fs').writeFileSync('latest.json',JSON.stringify({v:1,version:v,tag:t,asset:a,sha256:s})+'\n')" "$VER" "$TAG" "$ASSET" "$SHA"
+          cat latest.json
+          gh release upload "$PTR" latest.json --clobber

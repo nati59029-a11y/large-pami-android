@@ -139,7 +139,7 @@ describe('כלים לעובד (toolsFor / declsOf)', () => {
     for (const n of ['getPayroll', 'getEmployeeActivity', 'getSensitiveInfo', 'getEmployeeNotes', 'searchMail']) assert.ok(M.includes(n), 'הכלי באמת מוצע למנהל: ' + n);
     for (const n of L) assert.ok(s.tools.includes(n) && M.includes(n), 'חיתוך: ' + n);
     for (const n of NEVER) assert.ok(!L.includes(n), n);
-    assert.deepEqual([...L].sort(), ['calc', 'getAppHelp', 'getOrders', 'getStock', 'loanCalc', 'makeDocument', 'proposeAppAction', 'proposeJob', 'proposeMemory', 'queryData', 'readPage', 'refuseOffTopic', 'webSearch']);
+    assert.deepEqual([...L].sort(), ['calc', 'getAppHelp', 'getOrders', 'getStock', 'loanCalc', 'makeDocument', 'proposeAppAction', 'proposeJob', 'proposeMemory', 'queryData', 'readPage', 'refuseOffTopic', 'sendWebFile', 'webSearch']); // 8.12.2026: sendWebFile – לכל מי שמדבר עם גיטי (ההרשאה לקבוצה בכלי)
     const e = ST.declsOf(L, { agent: true }).find((x) => x.name === 'queryData').parameters.properties.dataset.enum;
     assert.deepEqual([...e].sort(), ['orders', 'products', 'shifts', 'stockMoves', 'tasks']);
   });

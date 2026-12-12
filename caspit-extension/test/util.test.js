@@ -95,3 +95,16 @@ test('menuPick / menuAll (היכרות 0.1.12, תיקוני בודק): רק הת
   assert.deepEqual(got.map((l) => l.h), ['#/payment-methods-report', '#/cash-register-summary']);
   assert.equal(U.menuAll(L, ['דוח אמצעי תשלום', 'סיכום קופה'], ['דוחות', 'קופות'], [], 1).length, 1, 'עד max');
 });
+
+test('0.1.35 parseCsv עם מפריד מפורש; fileKind – סוג הקובץ בלי תוכן', () => {
+  const t = 'דוח שעות עובד - פלוני\nתאריך\tכניסה\tיציאה\n03/11/2026\t07:41\t15:58\n';
+  assert.deepEqual(U.parseCsv(t)[1], ['תאריך\tכניסה\tיציאה'], 'עד 0.1.34: המפריד לפי השורה הראשונה בלבד');
+  assert.deepEqual(U.parseCsv(t, '\t')[2], ['03/11/2026', '07:41', '15:58']);
+  assert.deepEqual(U.parseCsv('a,b\n1,2\n'), [['a', 'b'], ['1', '2']], 'בלי sep – כמו קודם');
+  const enc = (s) => new TextEncoder().encode(s);
+  assert.deepEqual(U.fileKind(enc(t), 'x.csv'), { kind: 'csv', size: enc(t).length, ext: 'csv', nl: 3, crlf: false, bom: false });
+  const h = U.fileKind(enc('<html><table><tr><td>שם</td><td>x</td></tr></table></html>'), 'x.xls');
+  assert.deepEqual([h.kind, h.tags], ['html', { table: 1, tr: 1, td: 2 }]);
+  assert.equal(U.fileKind(new Uint8Array([0x50, 0x4b, 3, 4]), 'a.xlsx').kind, 'xlsx');
+  assert.ok(!JSON.stringify(h).includes('שם'));
+});

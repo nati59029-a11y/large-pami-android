@@ -7,13 +7,14 @@
         כשלון = הקבלה נשמרת בתור lp-pos-prnq ("ממתינה להדפסה"), והמכירה עצמה לא נעצרת (אפיון ד H7). אין הצלחה "עיוורת" (P3).
      Devices.reprint(id?)    הדפס שוב: הקבלה מהתור (או האחרונה). כל הדפסה חוזרת יוצאת באירוע 'reprint' (למודול שכותב ל-poslog).
      Devices.queue() / retryQueue()   התור ממתין להדפסה; retryQueue מדפיס לפי הסדר ועוצר בכשלון הראשון.
-     Devices.openDrawer(reason)  reason: 'cash' (סיום מזומן) | 'noSale' (ללא מכירה) | 'test'. אירוע 'drawer' לכל פתיחה (ל-poslog, H8).
+     Devices.openDrawer(reason)  reason: 'cash' (סיום מזומן) | 'refund' (החזר במזומן) | 'noSale' (ללא מכירה) | 'test'. אירוע 'drawer' לכל פתיחה (ל-poslog, H8).
      Devices.onScan(cb) / showCustomer(cart) / clearCustomer() / beep(kind) / vibrate(ms)
      Devices.msg(code)       הודעה לקופאי בעברית פשוטה (רק כשפעולה נכשלה – הקופאי לא רואה מצב ציוד קבוע, H18).
      Devices.state()         מצב הקופה מהשרת: 'ok' | 'pending' (מחכה לאישור מכשיר) | 'off' (מושבתת / נותקה מרחוק) | 'retired' | 'none'
      Devices.blocked()       true = אסור למכור במכשיר הזה (נותק מרחוק / מושבת / פרש / מחכה לאישור).
      Devices.on(name,cb)     'prn' (התור השתנה), 'reprint', 'drawer', 'state', 'hw' (מצב הציוד השתנה), 'scan'
    מצב הציוד מדווח לשרת (posOps op:'hw') רק מקופה רשומה: בכל שינוי ולפחות כל 5 דקות, כדי שהמנהל יראה "מדפסת מנותקת" תוך 30 שניות.
+   7.12.2026 – תחנת הדפסת קבלות: מדפסת {type:'remote'} = הקבלה נשלחת בענן (b/{bizId}/posprnq) למכשיר אחר עם מדפסת (pos-rstation.js), בלי מגירה.
    אין כאן שום טיפול בכרטיסי אשראי. ב-Node: require(...)(root) – לבדיקות (tools/pos-hw-test/pos-devices.test.js). */
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory;else root.Devices=factory(root)})(typeof self!=='undefined'?self:this,function(root){
 'use strict';
@@ -34,7 +35,8 @@ function cfg(k){try{const C=root.PosCfg;if(C&&typeof C.get==='function'){const v
 /* ---------- הודעות לקופאי (אפיון ד 3.1) ---------- */
 const MSG={PAPER_OUT:'נגמר הנייר – החליפו גליל ולחצו "הדפס שוב"',OFFLINE:'המדפסת לא מחוברת – בדקו את הכבל או את החיבור ולחצו "הדפס שוב"',
  NO_PRINTER:'לא נבחרה מדפסת במכשיר הזה – המנהל בוחר אותה באזור הניהול',ERROR:'ההדפסה נכשלה – לחצו "הדפס שוב"',NO_DRAWER:'אין מגירה מחוברת למכשיר הזה',
- BLOCKED:'המכשיר הזה לא מאושר למכירה – פנו למנהל'};
+ BLOCKED:'המכשיר הזה לא מאושר למכירה – פנו למנהל',
+ UNSURE:'לא התקבל אישור מתחנת ההדפסה – בדקו שהקבלה יצאה; אם לא – אפשר להדפיס שוב מ"מכירה אחרונה"'};
 const msg=c=>MSG[c]||MSG.ERROR;
 function codeOf(e){const c=e&&(e.code||e.errorCode);return['PAPER_OUT','OFFLINE','NO_PRINTER','ERROR'].includes(c)?c:/no printer chosen|לא נבחרה מדפסת/i.test(String(e&&e.message||''))?'NO_PRINTER':'ERROR'}
 
@@ -61,8 +63,58 @@ function browserPrint(job){const d=root.document;if(!d||!d.body||typeof job.img!
 let printing=Promise.resolve();
 /* כל ההדפסות אחת אחרי השנייה (לא שתי קבלות מעורבבות על אותה מדפסת) */
 function serial(fn){const r=printing.then(fn,fn);printing=r.catch(()=>{});return r}
+/* ---------- תחנת הדפסת קבלות (7.12.2026): מדפסת 'remote' ----------
+   הקבלה (JSON, עד 300KB) נכתבת ל-posprnq/{id}: st 'new' → 'taken' (התחנה) → 'done' / 'err' (code: PAPER_OUT / OFFLINE / ERROR / expired / canceled).
+   drawer:false תמיד – אף פעם לא פותחים מגירה מרחוק (החלטת בעל העסק). אין תחנה פעילה (posprns/main לא עודכן 90 שניות) → OFFLINE מיד, בלי לשלוח.
+   מחכים עד 20 שניות. אחר כך – ביטול (new → err 'canceled', רק אם המסמך לא השתנה מאז הקריאה). אם התחנה כבר תפסה – ממשיכים לחכות
+   לתשובה סופית עד 60 שניות מההתחלה. אין תשובה סופית (עדיין taken / המסמך נמחק בלי done) → 'UNSURE' ("לא התקבל אישור – בדקו שהקבלה יצאה"):
+   לא "הודפס", אלא נכנס לתור "ממתינה להדפסה", והקופאי מחליט אם להדפיס שוב. כשלון → התור המקומי, כמו בכל מדפסת.
+   הדפסה לתחנה לא עוברת בתור הסדרתי של המכשיר (אין מדפסת מקומית), כך שההמתנה לא מעכבת קבלות אחרות. השולח מוחק את המסמך אחרי התשובה;
+   התחנה מנקה שאריות (done / err אחרי 2 דקות, new / taken תקועות אחרי 15 דקות). */
+const RT=Object.assign({wait:20000,long:60000,poll:1500,stale:90000,max:300000},root.LpRstT||{});
+const NOSTN='תחנת ההדפסה לא פעילה – ודאו שהמחשב עם המדפסת דולק והאפליקציה פתוחה בו',
+ NONET='הקבלה לא נשלחה לתחנת ההדפסה – בדקו את החיבור לאינטרנט ולחצו "הדפס שוב"';
+const gFsx=()=>{try{return typeof fsx==='function'?fsx:root.fsx}catch(e){return root.fsx}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function fv(d,k){const v=d&&d.fields&&d.fields[k];if(!v)return undefined;if('stringValue' in v)return v.stringValue;if('integerValue' in v)return +v.integerValue;
+ if('booleanValue' in v)return v.booleanValue;if('doubleValue' in v)return +v.doubleValue;return undefined}
+function ffld(o){const f={};for(const k in o){const v=o[k];f[k]=typeof v==='boolean'?{booleanValue:v}:typeof v==='number'?{integerValue:String(Math.round(v))}:{stringValue:String(v)}}return f}
+function rid(){const a='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';let b;
+ try{b=new Uint8Array(20);root.crypto.getRandomValues(b)}catch(e){b=Array.from({length:20},()=>Math.floor(Math.random()*256))}return Array.from(b,x=>a[x%62]).join('')}
+let stnC={t:0,v:null};
+/* מצב התחנה: {on, name, at} | null (אין רשת / שגיאה). הזמן – updateTime של השרת (לא השעון של התחנה). תשובה חיובית נשמרת 15 שניות */
+async function station(force){const F=gFsx();if(typeof F!=='function')return null;if(!force&&stnC.v&&now()-stnC.t<15000)return stnC.v;
+ let v;try{const d=await F('/posprns/main');const t=Date.parse(d&&d.updateTime||'')||+fv(d,'at')||0;v={on:fv(d,'on')===true&&now()-t<RT.stale,name:String(fv(d,'name')||'').slice(0,60),at:t}}
+ catch(e){if(e&&e.code===404)v={on:false,name:'',at:0};else return null}
+ stnC={t:v.on?now():0,v};return v}
+async function remotePrint(job,p){
+ const rc0=receiptOf(job);if(!rc0)return{ok:false,code:'ERROR',msg:'קבלה לא תקינה'};
+ const rc=Object.assign({},rc0,{drawer:false});let s='';try{s=JSON.stringify(rc)}catch(e){return{ok:false,code:'ERROR',msg:'קבלה לא תקינה'}}
+ if(s.length>RT.max)return{ok:false,code:'ERROR',msg:'הקבלה גדולה מדי לשליחה לתחנת ההדפסה'};
+ const F=gFsx();if(typeof F!=='function')return{ok:false,code:'OFFLINE',msg:NOSTN};
+ const sn=await station(false);if(!sn)return{ok:false,code:'OFFLINE',msg:NONET};if(!sn.on)return{ok:false,code:'OFFLINE',msg:NOSTN};
+ const S=gSY()||{},id=rid(),P='/posprnq/'+id;
+ try{await F('/posprnq?documentId='+id,{method:'POST',body:JSON.stringify({fields:ffld({st:'new',rc:s,by:String(S.uid||''),at:now(),from:myDev(),w:p&&p.width===384?384:576})})})}
+ catch(e){return{ok:false,code:'OFFLINE',msg:e&&e.code===403?'השליחה לתחנת ההדפסה נדחתה – בדקו שהשעה והתאריך במכשיר נכונים ושלמשתמש יש הרשאת קופה':NONET}}
+ const drop=()=>{try{Promise.resolve(F(P,{method:'DELETE'})).catch(()=>{})}catch(e){}};
+ const fin=d=>{const st=fv(d,'st');if(st==='done'){drop();return{ok:true,via:'remote'}}
+  if(st==='err'){drop();const c=fv(d,'code'),code=['PAPER_OUT','OFFLINE','ERROR'].includes(c)?c:'OFFLINE';
+   return{ok:false,code,msg:'בתחנת ההדפסה: '+(code===c?msg(code):'הקבלה לא הודפסה בזמן – לחצו "הדפס שוב"')}}
+  return null};
+ const UNSURE={ok:false,code:'UNSURE',msg:msg('UNSURE')};
+ const t0=now();let last=null,tried=false;
+ while(now()-t0<RT.long){await sleep(RT.poll);let d;
+  try{d=await F(P)}catch(e){if(e&&e.code===404)return UNSURE;continue} /* נמחק בלי שראינו done – לא ידוע אם הודפס */
+  last=d;const r=fin(d);if(r)return r;
+  /* עברו 20 שניות ואף תחנה לא תפסה: ביטול – רק אם המסמך לא השתנה מאז (תנאי updateTime). נכשל = התחנה תפסה בינתיים → ממשיכים לחכות */
+  if(!tried&&now()-t0>=RT.wait&&fv(d,'st')==='new'&&d.updateTime){tried=true;
+   try{await F(P+'?updateMask.fieldPaths=st&updateMask.fieldPaths=code&updateMask.fieldPaths=ts&currentDocument.updateTime='+encodeURIComponent(d.updateTime),{method:'PATCH',body:JSON.stringify({fields:ffld({st:'err',code:'canceled',ts:now()})})});
+    drop();stnC={t:0,v:null};return{ok:false,code:'OFFLINE',msg:'תחנת ההדפסה לא ענתה – הקבלה לא הודפסה. ודאו שהאפליקציה פתוחה במכשיר עם המדפסת ולחצו "הדפס שוב"'}}catch(e){}}}
+ return UNSURE}
+function isRemote(){const H=HW();try{const p=H&&typeof H.printer==='function'?H.printer():null;return!!(p&&p.type==='remote')}catch(e){return false}}
 async function rawPrint(job){
  const H=HW();
+ {const p=H&&typeof H.printer==='function'?H.printer():null;if(p&&p.type==='remote')return remotePrint(job,p)}
  if(!H||!(await H.available())){if(browserPrint(job))return{ok:true,via:'browser'};return{ok:false,code:'NO_PRINTER'}}
  if(!H.printer()){if(H.web&&H.web()&&browserPrint(job))return{ok:true,via:'browser'};return{ok:false,code:'NO_PRINTER'}}
  const rc=receiptOf(job);if(!rc)return{ok:false,code:'ERROR',msg:'קבלה לא תקינה'};
@@ -71,26 +123,27 @@ async function rawPrint(job){
  catch(e){return{ok:false,code:codeOf(e)}}}
 async function print(job,o){o=o||{};if(!job||typeof job!=='object')throw new Error('job');
  const j=Object.assign({},job,{id:cleanId(job.id)});
- return serial(async()=>{const r=await rawPrint(j);
+ return (isRemote()?(f=>f()):serial)(async()=>{const r=await rawPrint(j);
   if(r.ok){qDrop(j.id);ls(LASTKEY,JSON.stringify(j).length<QCHARS?JSON.stringify(j):null);if(r.paperLow)hwChanged({printer:'low'});else hwChanged({printer:'ok'});return r}
-  hwChanged({printer:r.code==='PAPER_OUT'?'paper':r.code==='NO_PRINTER'?'none':'off'});
+  if(r.code!=='UNSURE')hwChanged({printer:r.code==='PAPER_OUT'?'paper':r.code==='NO_PRINTER'?'none':'off'});
   if(o.queue!==false&&j.kind!=='test'){qPut(j,r.code);return Object.assign({},r,{msg:r.msg||msg(r.code),queued:true})}
   return Object.assign({},r,{msg:r.msg||msg(r.code),queued:false})})}
 async function reprint(id){const q=qRead();let it=id?q.find(x=>x.id===id):q[0];
  if(!it){if(id)return{ok:false,code:'ERROR',msg:'הקבלה לא נמצאה'};try{const l=JSON.parse(ls(LASTKEY)||'null');if(l&&l.id)it={id:l.id,job:l,last:true}}catch(e){}}
  if(!it)return{ok:false,code:'ERROR',msg:'אין קבלה להדפסה חוזרת'};
- const r=await serial(()=>rawPrint(it.job));
+ const r=await(isRemote()?rawPrint(it.job):serial(()=>rawPrint(it.job)));
  if(r.ok){qDrop(it.id);if(!it.last){const js=JSON.stringify(it.job);ls(LASTKEY,js.length<QCHARS?js:null)}emit('reprint',{id:it.id,last:!!it.last,at:now()});hwChanged({printer:'ok'});return r}
  const a=qRead();const x=a.find(y=>y.id===it.id);if(x){x.code=r.code;x.tries=(x.tries||1)+1;qWrite(a)}
- hwChanged({printer:r.code==='PAPER_OUT'?'paper':'off'});
- return Object.assign({},r,{msg:msg(r.code)})}
+ if(r.code!=='UNSURE')hwChanged({printer:r.code==='PAPER_OUT'?'paper':'off'});
+ return Object.assign({},r,{msg:r.msg||msg(r.code)})}
 async function retryQueue(){let done=0;for(const it of qRead()){const r=await reprint(it.id);if(!r.ok)return{done,left:qRead().length,code:r.code};done++}return{done,left:0}}
 
 /* ---------- מגירה (דרך המדפסת) ---------- */
-async function openDrawer(reason){const why=['cash','noSale','test'].includes(reason)?reason:'noSale';
+async function openDrawer(reason){const why=['cash','refund','noSale','test'].includes(reason)?reason:'noSale';
  if(blocked()&&why!=='test')return{ok:false,code:'BLOCKED',msg:msg('BLOCKED')};
  if(cfg('hwDrawer')===false)return{ok:false,code:'NO_DRAWER',msg:msg('NO_DRAWER')};
- const H=HW();if(!H||!(await H.available()))return{ok:false,code:'NO_DRAWER',msg:msg('NO_DRAWER')};
+ const H=HW();{const p=H&&typeof H.printer==='function'?H.printer():null;if(p&&p.type==='remote')return{ok:false,code:'NO_DRAWER',msg:msg('NO_DRAWER')}} /* תחנת הדפסה: אף פעם לא פותחים מגירה מרחוק */
+ if(!H||!(await H.available()))return{ok:false,code:'NO_DRAWER',msg:msg('NO_DRAWER')};
  try{await serial(()=>H.openDrawer({reason:String(reason||'')}));emit('drawer',{reason:why,at:now()});if(cfg('sndDone')!==false)beep('done');return{ok:true}}
  catch(e){const c=codeOf(e);hwChanged({printer:c==='NO_PRINTER'?'none':'off'});return{ok:false,code:c,msg:msg(c)}}}
 
@@ -127,7 +180,9 @@ async function report(force){const d=myDev(),i=inst();if(!d||!i||typeof root.fnC
  const key=JSON.stringify([body.hwSt,body.qLen||0,Math.floor((body.qOldest||0)/60000)]);
  if(!force&&key===hwSent&&now()-sentAt<REPORT_MS)return false;
  try{await root.fnCall('posOps',body);hwSent=key;sentAt=now();return true}catch(e){return false}}
-async function pollHw(){const H=HW();if(!H||!(await H.available()))return;const p=H.printer();
+async function pollHw(){const H=HW();if(!H)return;
+ {const p=H.printer();if(p&&p.type==='remote'){const s=await station(true);if(s)hwChanged({printer:s.on?'ok':'off'});report(false);return}}
+ if(!(await H.available()))return;const p=H.printer();
  if(p){let st=null;try{st=await H.plug().printerStatus({printer:p,timeoutMs:600})}catch(e){}
   const v=!st||!st.connected?'off':st.paperOut||st.coverOpen?'paper':st.paperLow?'low':'ok';hwChanged({printer:v})}
  else hwChanged({printer:'none'});
@@ -156,5 +211,5 @@ try{if(root.document&&root.addEventListener){root.addEventListener('lp-biz-chang
  /* מתחיל רק כשמתג הקופה פעיל בעסק (bzF('pos')) ויש קופה רשומה במכשיר */
  setTimeout(()=>{try{if(typeof root.bzF==='function'&&root.bzF('pos'))start()}catch(e){}},4000)}}catch(e){}
 
-return{reportErr,print,reprint,queue,retryQueue,openDrawer,onScan,beep,vibrate,showCustomer,clearCustomer,msg,state,blocked,stateOf,devPoll,report,start,stop,on,
- _t:{scrub,ctxOf,receiptOf,codeOf,hwChanged,get hw(){return hw}}}});
+return{reportErr,print,reprint,queue,retryQueue,openDrawer,onScan,beep,vibrate,showCustomer,clearCustomer,msg,state,blocked,stateOf,devPoll,report,start,stop,on,serial,station,
+ _t:{scrub,ctxOf,receiptOf,codeOf,hwChanged,remotePrint,get hw(){return hw}}}});

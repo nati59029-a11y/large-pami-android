@@ -838,7 +838,23 @@ async function secChat(request) {
   const pRef = db.doc('sec_stq/c' + who.uid);
   // בקשת המשתמש (29.11): עד PEND_MS – toNati מוצע (כמו קודם, ונצרך בהודעה הזו). אחרי זה ועד 7 ימים – הבקשה נשמרת; "כן" מקבל שאלת וידוא (askOf),
   // והתשובה לה (בתוך PEND_MS): "כן"/"זה" → פריט לנתי; "לא"/"משהו אחר" → לא נשלח; אחר → השיחה הרגילה
-  const pst = await db.runTransaction(async (tx) => {
+  // 10.12.2026 (sendWebFile – הצעה ואישור, lib/sec-agent-grpfile.js): אחרי "לשלוח לקבוצה X?" – ההצעה ב-sec_stq/f{uid} נצרכת בהודעה הזו בלבד.
+  // "כן" / מספר / שם → שליחה בלי המודל (הרשאה נבדקת שוב); "לא" / אחר → ההצעה נמחקת והשיחה ממשיכה כרגיל. רק כשהדגל agent ותוספת הקבוצות דלוקים.
+  // סבב בדיקה 1 (ליקוי 3): לפני noex/pold/pend – השאלה על הקובץ היא תמיד הטרייה (בתור הקודם); כשהיא טופלה, הבקשה הממתינה של noFeature לא נוגעת.
+  // (הערה 2): בדיקת הקצב (meter) – רק כשהתשובה מטופלת כאן, לפני ההורדה (gate); כשל אחר – ליומן השרת, והשיחה ממשיכה כרגיל
+  let gfFixed = null, gfStep = 0; // 1 – בתוך meter; 2 – אחרי meter
+  if (agent && GRP.grpOn(who)) {
+    try {
+      gfFixed = await require('./lib/sec-agent-grpfile').confirmPending(db, { uid: who.uid, staff: !!stf, text, now, dl: input.dl === 1, // dl – הצעת הורדה דרך הטלפון: כרטיס dl רק כשהמכשיר הזה יודע להוריד
+        who: { prefix: typeof who.prefix === 'string' ? who.prefix : null, byN: String((request.auth && request.auth.token && request.auth.token.email) || '').split('@')[0].slice(0, 100) },
+        gate: async () => { gfStep = 1; await meter(db, who.uid, tier, false, cfg.rate); gfStep = 2; } });
+    } catch (e) {
+      if (gfStep === 1) throw e; // שגיאת הקצב – כמו בכל הודעה
+      logger.warn('secChat: grpfile confirm failed', { code: e && e.code, step: gfStep });
+      if (gfStep === 2) gfFixed = { text: 'לא הצלחתי לשלוח את הקובץ כרגע. אפשר לבקש שוב.', log: ['grpFileCf', 'error'] }; // לפני meter – השיחה ממשיכה כרגיל
+    }
+  }
+  const pst = gfFixed ? {} : await db.runTransaction(async (tx) => {
     const p = await tx.get(pRef);
     if (!p.exists) return {};
     const pq = typeof p.get('pq') === 'string' && Number(p.get('pqUntil')) > now ? p.get('pq') : '';
@@ -850,19 +866,22 @@ async function secChat(request) {
   });
   const pend = pst.pend || '';
   const TB = (t) => SS.forBiz(t, who.bizId); // מחוץ ללארג' פעמי – "מפתח האפליקציה"
-  let fixed = null;
+  // 8.12.2026: מנהל־על – "לרשום בתור הבקשות שלך" במקום "אשלח לנתי" / "פנה למנהל המערכת" (אותו מנגנון: noFeature → toNati → appItem)
+  const saQ = who.superadmin === true && !stf;
+  const NX = saQ ? SS.NOEX_SA : TB(SS.NOEX), NXS = saQ ? SS.NOEX_SENT_SA : TB(SS.NOEX_SENT_APP);
+  let fixed = gfFixed;
   if (pst.pold && pst.pc) {
     const c = SS.confirmOf(text);
     if (c === 'yes') {
       const an = who.admin && who.admin.exists && typeof who.admin.get('name') === 'string' ? who.admin.get('name').slice(0, 80) : '';
       const it = await require('./secretary-staff')._core.appItem(db, { uid: who.uid, name: an }, pst.pold, now);
-      await pRef.delete(); fixed = { text: TB(SS.NOEX_SENT_APP), log: ['toNati', '', it.id] };
+      await pRef.delete(); fixed = { text: NXS, log: ['toNati', '', it.id] };
     } else if (c === 'no') { await pRef.delete(); fixed = { text: SS.NOEX_NO, log: ['noexNo'] }; }
   } else if (pst.pold && SS.yesNo(text) === 'yes') {
     await pRef.set({ pc: '', pcUntil: now + SS.PEND_MS }, { merge: true });
     fixed = { text: SS.askOf(pst.pold), log: ['noexAsk'] };
   }
-  let noexSaid = false, natiDone = '';
+  let noexSaid = false, natiDone = '', gfAsk = null; // gfAsk – הצעת קובץ מהתור הזה (sendWebFile), נשמרת יחד עם התשובה
   const payOn = cfg.pay[who.uid] === true && !brLimited;
   // נתוני הכספים: קודם מהמכשיר (87 – רק לשיחה הזו, לא נשמרים), אחרת מהמראה (אם המתג פעיל)
   let fin = null, finFrom = '', mirrorAt = 0, pay = null, notes = null;
@@ -917,9 +936,10 @@ async function secChat(request) {
     }
   }
   if (fixed) {
-    await meter(db, who.uid, tier, false, cfg.rate); // נוסח קבוע – בלי מודל ובלי עלות
+    if (!gfFixed) await meter(db, who.uid, tier, false, cfg.rate); // נוסח קבוע – בלי מודל ובלי עלות (הצעת קובץ – כבר נבדק ב-gate)
     reply = fixed.text; mode = 'ok';
     logs.push(fixed.log);
+    if (gfFixed && Array.isArray(gfFixed.cards)) cards.push(...gfFixed.cards); // 10.12.2026: "כן" להצעת הורדה דרך הטלפון – כרטיס dl / open
   } else if (pol.sensitive) {
     // שאלה שמבקשת מסקנה לפי מצב בריאותי/משפחתי (6.3 כלל 3): תשובה קבועה, בלי מודל ובלי עלות
     await meter(db, who.uid, tier, false, cfg.rate);
@@ -951,6 +971,11 @@ async function secChat(request) {
     const ctx = { now, fin, finFrom, mirrorAt, finOff: !cfg.mirror, pay, threshold: cfg.cfTh, nr: cfg.nr, uid: who.uid, we: me.we === 'accept' ? 'accept' : 'warn', cards, notes, feat: (who.biz && who.biz.features) || {}, grpOn: GRP.grpOn(who) }; // feat: תוספות העסק (sec-biz-tools בודק בהפעלה); grpOn – קבוצות פנימיות (getGroupMessages)
     // גיטי ↔ מייל: מי שואל (who), הטקסט של בעל העסק עצמו בתור הזה (userText – לבדיקת כוונה), והמיילים שהוצגו בשיחה (mailSeen; mailNew – נשמרים ב-am.mref)
     Object.assign(ctx, { who: { uid: who.uid, bizId: who.bizId, superadmin: who.superadmin === true }, userText: text, mailOn, mailSeen: new Set(), mailNew });
+    // 8.12.2026 (גיטי מורידה קובץ ושולחת לקבוצה – lib/sec-agent-grpfile.js): תוספת הקבוצות (גם לעובד – לפני הדריסה של grpOn למטה; getGroupMessages נשאר סגור לעובד),
+    // התחילית של העסק (נתיב הקובץ ב-Storage) והשם שבהודעה (byN – תחילית המייל, כמו isMyName בחוקים)
+    ctx.grpFeat = GRP.grpOn(who); ctx.who.prefix = typeof who.prefix === 'string' ? who.prefix : null; ctx.who.byN = String((request.auth && request.auth.token && request.auth.token.email) || '').split('@')[0].slice(0, 100);
+    ctx.gfDefer = true; // 10.12.2026 (סבב בדיקה 1, ליקוי 1): הצעת קובץ לא נכתבת מהכלי – רק עם התשובה (למטה, באותו batch)
+    ctx.dl = input.dl === 1; // 10.12.2026 (הורדה דרך הטלפון): רק אפליקציה שיודעת להוריד (CapacitorHttp) שולחת dl:1 – אחרת כשל סופי מקבל כרטיס "פתח והורד" בלבד
     Object.assign(ctx, { attNew, attFiles, attSeen: new Set(), brLimited }); // 1.12.2026: קבצים לצרופה – מהתור הזה (attNew) ומ-10 ההודעות האחרונות (aref)
     if (stf) Object.assign(ctx, { staff: stf, brLimited: false, fin: null, pay: null, notes: null, grpOn: false }); // 3.12.2026 (שלב 8): עובד – הכלים נבדקים מול STAFF (ctx.staff); בלי נתוני כספים ושכר בהקשר
     ctx.aq = input.aq === 1; // 3.12.2026 (שלב 7ב, תיקון סבב 1, ליקוי 4): רק אפליקציה שמכירה את התור שולחת aq:1; בלי זה – "לבד" כמו בשלב 7
@@ -961,16 +986,16 @@ async function secChat(request) {
     ctx.noFeature = async (what) => {
       await pRef.set({ pq: (what || text).slice(0, SS.TXT_MAX), pqT: now, pqUntil: now + SS.PEND_KEEP });
       noexSaid = true;
-      return { say: TB(SS.NOEX), rule: 'עני למנהל בדיוק בנוסח say, בלי להוסיף.' };
+      return { say: NX, rule: 'עני למנהל בדיוק בנוסח say, בלי להוסיף.' };
     };
     ctx.toNati = async (details) => {
       if (!pend) return { error: 'not-available', note: 'אין בקשה ממתינה' };
-      if (natiDone) return { ok: true, say: TB(SS.NOEX_SENT_APP) };
+      if (natiDone) return { ok: true, say: NXS };
       const an = who.admin && who.admin.exists && typeof who.admin.get('name') === 'string' ? who.admin.get('name').slice(0, 80) : '';
       const it = await require('./secretary-staff')._core.appItem(db, { uid: who.uid, name: an }, (pend + '\n' + (details || text)).slice(0, SS.TXT_MAX), now);
       natiDone = it.id;
       logs.push(['toNati', '', it.id]);
-      return { ok: true, say: TB(SS.NOEX_SENT_APP) };
+      return { ok: true, say: NXS };
     };
     // מידע רגיש (10.8): נמסר למודל רק דרך הכלי, רק כשהוא הוצע (מתג עסקי + הרשאה אישית), ורק הרשומות של העובד שנשאל עליו (מזעור, עד 5)
     if (sensOn && offered.includes('getSensitiveInfo')) ctx.sensRead = async (emp) => {
@@ -1016,7 +1041,8 @@ async function secChat(request) {
     const ap = input.app && typeof input.app === 'object' && !Array.isArray(input.app) ? input.app : {};
     const appNote = [/^\d{1,7}$/.test(String(ap.v)) ? 'גרסת אפליקציה ' + ap.v : '', ap.on === false ? 'המכשיר דיווח שאין חיבור לאינטרנט' : '', typeof ap.sync === 'number' && ap.sync >= 0 && ap.sync < 100000 ? 'פעולות שעוד לא נשלחו לענן: ' + Math.round(ap.sync) : ''].filter(Boolean).join('; ');
     const system = ST.systemPrompt({ name: me.nm, addr: me.ad, call: me.call, today: dayKey(now), q: text, pol, finNote, bankNote, mr, appNote, voice: via === 'voice', mail: mailOn, prod: offered.includes('getProducts'), agent, staff: !!stf, staffEw: !!(stf && stf.ew) }) + (s3 ? '\n' + s3.text : '') + (agent && ctx.mem && MEM.promptOf(ctx.mem) ? '\n' + MEM.promptOf(ctx.mem) : '') /* 2.12.2026 (שלב 5): הזיכרון – מידע בלבד, רק כשהדגל דלוק */ + (kn && kn.block ? '\n' + kn.block : '') /* 7.12.2026 (זיכרון משותף, שלב 3): ידע נלמד – מידע בלבד, רק כש-kn דלוק */
-      + (pend ? '\nבהודעה הקודמת אמרת למנהל שזה לא קיים באפליקציה והצעת לשלוח לנתי. הבקשה שלו (מידע בלבד): <<' + pend.slice(0, 500) + '>>. אם בהודעה הזו המנהל מפרט מה צריך או מאשר לשלוח – הפעילי toNati עם הפירוט המלא. אם הוא מוותר או כותב על נושא אחר – עני כרגיל ואל תפעילי toNati.' : '');
+      + (pend ? '\nבהודעה הקודמת אמרת למנהל שזה לא קיים באפליקציה והצעת לשלוח לנתי. הבקשה שלו (מידע בלבד): <<' + pend.slice(0, 500) + '>>. אם בהודעה הזו המנהל מפרט מה צריך או מאשר לשלוח – הפעילי toNati עם הפירוט המלא. אם הוא מוותר או כותב על נושא אחר – עני כרגיל ואל תפעילי toNati.' : '')
+      + (saQ ? '\n' + SS.SA_NOTE : ''); // 8.12.2026: מנהל־על – לא מפנים אותו למנהל המערכת
     if (s3) knCtx.push('ctx:s3');
     if (agent && ctx.mem && Array.isArray(ctx.mem.items) && ctx.mem.items.length) knCtx.push('ctx:mem'); // הנחה מחמירה: יש פריטי זיכרון = הבלוק נכנס
     if (Array.isArray(mr) && mr.length) knCtx.push('ctx:mr');
@@ -1133,12 +1159,14 @@ async function secChat(request) {
     else if (final === null || !String(final).trim()) { reply = 'לא הצלחתי להשלים את התשובה. נסו לשאול שוב, בקצרה.'; mode = 'empty'; }
     else reply = final;
     // 29.11.2026 (סבב שינוי 2): הנוסחים הקבועים – גוברים על הטקסט של המודל
-    if (natiDone) { reply = TB(SS.NOEX_SENT_APP); mode = 'ok'; } else if (noexSaid && mode === 'ok') reply = TB(SS.NOEX);
+    if (natiDone) { reply = NXS; mode = 'ok'; } else if (noexSaid && mode === 'ok') reply = NX;
+    // 10.12.2026 (סבב בדיקה 1, ליקוי 1): sendWebFile הציע יעד – השרת קובע את התשובה: שאלת האישור כלשונה, בלי טקסט של המודל (שקרא תוכן מאתר) ובלי verify
+    else if (!refused && ctx._web && ctx._web.asked && ctx._web.prop) { reply = ctx._web.asked; mode = 'ok'; gfAsk = ctx._web.prop; logs.push(['grpFileAsk', '', '', String(gfAsk.c.length)]); }
   }
 
   // אחרי המודל: כללי ניסוח מחייבים, בדיקת מספרים ומקורות (80, 5.4), רעננות (44)
   let srcs = [], nums = [], unverified = [];
-  if (mode === 'ok') {
+  if (mode === 'ok' && !gfAsk && !gfFixed) { // הצעת קובץ / אישור – נוסח קבוע של השרת, כמו שהוא
     const pp = ST.applyPolicy(reply, pol, results);
     // שלב 13ב: מספרים מסיכום הסריקה מקבלים מקור (אחרון – תוצאות הכלים קודמות)
     const pool = s3 ? results.concat([{ name: 'store3d', data: { text: s3.text }, src: { k: 'store3d', l: 'סיכום סבבי סריקת החנות · נתוני הענן', at: s3.at, atText: ST.fmtAt(s3.at), s: '' } }]) : results;
@@ -1161,6 +1189,7 @@ async function secChat(request) {
 
   // שמירת השיחה (רק השרת כותב) + יומן לכל כלי (10.7; שאלה על עובד – עם tgt, 6.3 כלל 7)
   const b = db.batch();
+  if (gfAsk) b.set(db.doc('sec_stq/f' + who.uid), gfAsk); // 10.12.2026: ההצעה נשמרת רק עם התשובה שהציגה אותה – תור שנכשל לא משאיר הצעה
   const col = db.collection(`sec_chat/${who.uid}/m`);
   const ua = col.doc(), aa = col.doc();
   const am = { t: now + 1, role: 'a', text: reply, mode, deep, src: srcs.map((x) => ({ k: x.k, l: x.l, at: x.at, s: x.s })) };
@@ -1574,6 +1603,25 @@ exports.secState = onCall(wrap('secState', secState));
 exports.secConsent = onCall(wrap('secConsent', secConsent));
 exports.secSetup = onCall(wrap('secSetup', secSetup));
 // שלב 2. secChat: מפתח ה-AI מהכספת (אותו סוד של הזיהוי החכם – 9.3), זמן מספיק לכמה סבבי כלים
+// 10.12.2026 (גיטי – הורדה דרך הטלפון, lib/sec-agent-grpfile-dev.js): secDevFile({ id, b64, cd?, fu? }) – המכשיר מחזיר את הקובץ שהוריד בעקבות כרטיס dl.
+// אותו שער כמו secChat (מנהל / עובד עם הסכמה), הדגל agent ותוספת הקבוצות. הבדיקות עצמן (בעלות, חד-פעמיות, תוקף, 7MB, sniff, allowed, deliver) – ב-devFile.
+// התוצאה נשמרת גם כהודעת גיטי בשיחה (sec_chat/{uid}/m), כדי שתופיע גם אחרי טעינה מחדש. רישום: מנהל – ב-deliver (via:'phone') או שורת כשל; עובד – בלי יומן
+async function secDevFile(request) {
+  const input = inputObject(request);
+  const { who, cfg, db, stf } = await gate(request, { consent: true, staff: true });
+  if (!AG.agentOn(cfg, who.uid) || !GRP.grpOn(who)) throw deny('not-available', 'האפשרות לא זמינה');
+  for (const k of ['id', 'b64', 'cd', 'fu']) if (input[k] !== undefined && input[k] !== null && typeof input[k] !== 'string') throw bad('bad-input', 'הבקשה לא תקינה');
+  const now = Date.now();
+  const r = await require('./lib/sec-agent-grpfile-dev').devFile(db, { uid: who.uid, staff: !!stf, id: input.id, b64: input.b64, cd: input.cd, fu: input.fu, now,
+    who: { prefix: typeof who.prefix === 'string' ? who.prefix : null, byN: String((request.auth && request.auth.token && request.auth.token.email) || '').split('@')[0].slice(0, 100) } });
+  const b = db.batch();
+  const ref = db.collection(`sec_chat/${who.uid}/m`).doc();
+  b.set(ref, { t: now, role: 'a', text: r.text, mode: 'ok', deep: false });
+  if (!stf && !r.sent) b.set(db.collection('sec_log').doc(), logData(who.uid, 'sec', 'grpFileDev', { note: String(r.code || '').slice(0, 30) }));
+  await b.commit().catch((e) => logger.warn('secDevFile: save failed', { code: e && e.code }));
+  return { ok: r.ok, sent: !!r.sent, asked: !!r.asked, code: r.code, text: r.text, id: ref.id };
+}
+exports.secDevFile = onCall({ timeoutSeconds: 60, memory: '512MiB' }, wrap('secDevFile', secDevFile));
 exports.secChat = onCall({ secrets: [AI.GEMINI_API_KEY, SENS.SEC_SENS_KEY], timeoutSeconds: 180, memory: '512MiB' }, wrap('secChat', secChat));
 exports.secChatLoad = onCall({ secrets: [SENS.SEC_SENS_KEY] }, wrap('secChatLoad', secChatLoad));
 exports.secMirrorPut = onCall(wrap('secMirrorPut', secMirrorPut));

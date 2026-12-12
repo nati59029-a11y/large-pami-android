@@ -391,6 +391,77 @@ for (const E of ENVS) {
       await assertSucceeds(st(E.mgr).ref(F('s_new')).delete(), 'מנהל');
     });
   });
+
+  // 11.12.2026: "ממתין לאיסוף" (st 'hold', holdAt) – הזמנה מהמייל שנתקלה בחסר נייר
+  describe(`דף אכיל – ממתין לאיסוף (${E.name})`, () => {
+    beforeEach(seed);
+    const HOLD = (x) => Object.assign({ st: 'hold', msg: 'ממתין לאיסוף', code: 'hold', ts: Date.now(), holdAt: Date.now() }, x || {});
+    const TK = (x) => job('auto', Object.assign({ st: 'taken', tk: E.edb2, alb: 'alb_00001', msg: 'המחשב מדפיס' }, x || {}));
+    const HD = (x) => TK(Object.assign({ st: 'hold', code: 'hold', holdAt: Date.now() - 60000 }, x || {}));
+    it('taken → hold: רק התחנה שתפסה, עם holdAt עכשיו, פעם אחת בלבד', async () => {
+      await put('h1', TK());
+      for (const u of [E.edb, E.mgr, E.noe, E.oth]) await assertFails(db(u).doc(R('edbq/h1')).update(HOLD()), 'לא התחנה: ' + u);
+      const bad = [{ holdAt: Date.now() - 11 * 60000 }, { holdAt: 'now' }, { holdAt: Date.now() + 0.5 }, { st: 'new' }, { tk: E.edb }, { n: 2 }, { at: 1 }, { extra: 1 }, { code: 'Hold' }];
+      for (const x of bad) await assertFails(db(E.edb2).doc(R('edbq/h1')).update(HOLD(x)), JSON.stringify(x).slice(0, 40));
+      await assertFails(db(E.edb2).doc(R('edbq/h1')).update({ st: 'hold', msg: 'x', code: 'hold', ts: Date.now() }), 'בלי holdAt');
+      await assertFails(db(E.edb2).doc(R('edbq/h1')).update({ msg: 'x', holdAt: Date.now() }), 'holdAt בלי מעבר ל-hold');
+      await assertSucceeds(db(E.edb2).doc(R('edbq/h1')).update(HOLD()));
+      await put('h2', TK({ holdAt: Date.now() - 60000 }));
+      await assertFails(db(E.edb2).doc(R('edbq/h2')).update(HOLD()), 'כבר חיכתה לאיסוף – לא נשמרת שוב');
+      await put('h3', job(E.edb, { st: 'new' }));
+      await assertFails(db(E.edb2).doc(R('edbq/h3')).update(HOLD()), 'רק מ-taken');
+      await assertFails(db(E.edb).doc(R('edbq/job_hold_01')).set(job(E.edb, { holdAt: Date.now() })), 'אין holdAt ביצירה');
+    });
+    it('hold → new ("הלקוחה הגיעה"): כל מנהל / עובד עם edb (גם מחשב אחר / משמרת אחרת); hold → err expired: התחנה שתפסה או מנהל; holdAt לא משתנה', async () => {
+      const go = { st: 'new', msg: 'הלקוחה הגיעה', code: 'pickup', ts: Date.now() };
+      await put('g1', HD());
+      for (const u of [E.noe, E.old, E.out, E.oth]) await assertFails(db(u).doc(R('edbq/g1')).update(go), 'בלי הרשאת edb: ' + u);
+      await assertFails(env.unauthenticatedContext().firestore().doc(R('edbq/g1')).update(go), 'לא מחובר');
+      await put('g0', HD());
+      await assertSucceeds(db(E.edb).doc(R('edbq/g0')).update(go), 'עובד אחר עם edb (לא התחנה שתפסה)');
+      await assertFails(db(E.edb2).doc(R('edbq/g1')).update(Object.assign({}, go, { holdAt: Date.now() })), 'שינוי holdAt');
+      await assertFails(db(E.edb2).doc(R('edbq/g1')).update({ st: 'done', msg: 'x' }), 'hold → done');
+      await assertFails(db(E.edb2).doc(R('edbq/g1')).update({ st: 'err', msg: 'x', code: 'jam', ts: Date.now() }), 'hold → err בלי expired / canceled');
+      await assertSucceeds(db(E.edb2).doc(R('edbq/g1')).update(go), 'התחנה');
+      await put('g2', HD());
+      await assertSucceeds(db(E.mgr).doc(R('edbq/g2')).update(go), 'מנהל');
+      await put('g3', HD());
+      await assertFails(db(E.edb).doc(R('edbq/g3')).update({ st: 'err', code: 'expired', msg: 'פג תוקף', ts: Date.now() }), 'עובד אחר – expired');
+      await assertSucceeds(db(E.edb2).doc(R('edbq/g3')).update({ st: 'err', code: 'expired', msg: 'פג תוקף', ts: Date.now() }));
+      await put('g4', HD());
+      await assertSucceeds(db(E.mgr).doc(R('edbq/g4')).update({ st: 'err', code: 'expired', msg: 'פג תוקף', ts: Date.now() }), 'מנהל – expired');
+      // אחרי "הלקוחה הגיעה" – תפיסה רגילה (new → taken) ואז done; holdAt נשאר
+      await assertSucceeds(db(E.edb2).doc(R('edbq/g1')).update({ st: 'taken', tk: E.edb2, msg: 'המחשב מדפיס' }));
+      await assertSucceeds(db(E.edb2).doc(R('edbq/g1')).update({ st: 'done', msg: 'הודפס', code: 'done', ts: Date.now() }));
+    });
+    it('hold → taken – אסור (גם לתחנה); ביטול מ-hold: כל מנהל / עובד עם edb', async () => {
+      const back = { st: 'taken', msg: 'חסר נייר במדפסת', code: 'paper-out', ts: Date.now() };
+      await put('t1', HD());
+      for (const u of [E.edb2, E.mgr, E.edb]) await assertFails(db(u).doc(R('edbq/t1')).update(back), 'hold → taken: ' + u);
+      const CX = { st: 'err', code: 'canceled', msg: 'בוטל', ts: Date.now() };
+      await put('t2', HD()); await put('t3', HD()); await put('t4', HD());
+      for (const u of [E.noe, E.old, E.out, E.oth]) await assertFails(db(u).doc(R('edbq/t2')).update(CX), u);
+      await assertFails(db(E.edb).doc(R('edbq/t2')).update(Object.assign({}, CX, { code: 'jam' })), 'רק canceled');
+      await assertSucceeds(db(E.edb2).doc(R('edbq/t2')).update(CX), 'התחנה');
+      await assertSucceeds(db(E.mgr).doc(R('edbq/t3')).update(CX), 'מנהל');
+      await assertSucceeds(db(E.edb).doc(R('edbq/t4')).update(CX), 'עובד אחר עם edb');
+      await assertSucceeds(db(E.edb2).collection(R('edbq')).where('st', '==', 'hold').limit(30).get(), 'שאילתת hold – עובד עם edb');
+      await assertFails(db(E.noe).collection(R('edbq')).where('st', '==', 'hold').get(), 'בלי edb');
+    });
+    it('עבודה ששוחררה (new + holdAt): פג תוקף רק עם code expired ורק אחרי 3 ימים מ-holdAt; כלל 24 השעות לא חל עליה', async () => {
+      const EX = { st: 'err', code: 'expired', msg: 'פג תוקף', ts: Date.now() };
+      await put('e1', job('auto', { st: 'new', tk: E.edb2, alb: 'alb_00001', at: Date.now() - 2 * DAY, holdAt: Date.now() - 2 * DAY }));
+      await assertFails(db(E.edb).doc(R('edbq/e1')).update({ st: 'err', msg: 'פג תוקף – 24 שעות' }), '24 שעות – לא חל');
+      await assertFails(db(E.edb).doc(R('edbq/e1')).update(EX), 'פחות מ-3 ימים');
+      await put('e2', job('auto', { st: 'new', tk: E.edb2, alb: 'alb_00001', at: Date.now() - 4 * DAY, holdAt: Date.now() - 3 * DAY - 60000 }));
+      await assertFails(db(E.noe).doc(R('edbq/e2')).update(EX), 'בלי edb');
+      await assertFails(db(E.edb).doc(R('edbq/e2')).update(Object.assign({}, EX, { holdAt: Date.now() })), 'שינוי holdAt');
+      await assertSucceeds(db(E.edb).doc(R('edbq/e2')).update(EX), 'אחרי 3 ימים – כל עובד עם edb');
+      await put('e3', job('auto', { st: 'new', alb: 'alb_00001', at: Date.now() - 4 * DAY }));
+      await assertFails(db(E.edb).doc(R('edbq/e3')).update(EX), 'expired רק לעבודה שחיכתה לאיסוף');
+      await assertSucceeds(db(E.edb).doc(R('edbq/e3')).update({ st: 'err', msg: 'פג תוקף – 24 שעות' }), 'עבודה רגילה – כלל 24 השעות כמו קודם');
+    });
+  });
 }
 
 describe('דף אכיל – נעילת השורש (lpW) אחרי המעבר', () => {

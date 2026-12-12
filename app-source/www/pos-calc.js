@@ -109,6 +109,16 @@ function cashRound(amt, step) {
   const r = rnd(amt / s) * s;
   return { amt: r, diff: r - amt };
 }
+// 8.12.2026 עיגול מזומן במכירה – כלל אחד לקופה (PayCalc.cashDue במסך התשלום) ולשרת (posSale rndOk):
+//   חלק המזומן = gross − סכום התשלומים שאינם מזומן (גם כשהמזומן שולם בכמה פעמים); מעוגל לכפולה של step (cashRound).
+//   → { part, amt (חלק המזומן המעוגל), diff (amt − part) }. חלק מזומן ≤ 0 או עיגול ל-0 – בלי עיגול (amt = part, diff 0)
+function cashPart(gross, nonCash, step) {
+  if (!isAg(gross) || !isAg(nonCash)) throw fail('bad-amt', 'סכום לא תקין');
+  const part = gross - nonCash;
+  if (part <= 0) return { part, amt: part, diff: 0 };
+  const r = cashRound(part, step);
+  return r.amt > 0 ? { part, amt: r.amt, diff: r.diff } : { part, amt: part, diff: 0 };
+}
 // עודף במזומן: given (אגורות שהתקבלו) מול due (לתשלום, אחרי עיגול) → עודף (≥0) או null אם חסר
 function change(given, due) {
   if (!isAg(given) || !isAg(due)) throw fail('bad-amt', 'סכום לא תקין');
@@ -184,7 +194,7 @@ function discAudit(own, lines, cart, cfg) {
   }
   return { ok: true, ovr, used, top };
 }
-const api = { VAT0, isAg, rnd, toAg, pctOf, vatIn, vatEx, spread, line, sale, cashRound, change, discCap, discNeed, discAudit, LEAD_DISC_MAX };
+const api = { VAT0, isAg, rnd, toAg, pctOf, vatIn, vatEx, spread, line, sale, cashRound, cashPart, change, discCap, discNeed, discAudit, LEAD_DISC_MAX };
 // שרת (Node) – module.exports; קופה (דפדפן) – window.PosCalc
 if (typeof module === 'object' && module.exports) module.exports = api; else root.PosCalc = api;
 })(typeof self !== 'undefined' ? self : this);

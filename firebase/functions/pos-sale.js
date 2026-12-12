@@ -43,7 +43,7 @@ const D = require('./pos-doc')._core;
 const CFG0 = Object.freeze({
   payOn: ['cash', 'card', 'check', 'transfer', 'bit', 'paybox', 'gift', 'extGift', 'voucher'], partialPay: 'debt',
   refReq: ['transfer', 'bit', 'paybox'], checkPostdated: true, creditOverLimit: 'block', cashMax: 600000, cashMaxMode: 'warn', cashRound: 0,
-  instMax: 3, instMinAmt: 30000, txTypes: ['reg', 'inst', 'defer'], cardMin: 0, dupWinMin: 10, termMode: 'manual', payLinkOn: true,
+  instMax: 3, instMinAmt: 30000, txTypes: ['reg', 'inst', 'defer', 'credit', 'imm'], cardMin: 0, dupWinMin: 10, termMode: 'manual', payLinkOn: true,
   docDef: 'ir', docBiz: 'inv+rc', docSeries: 'dev', docShowSaleId: false, allocMin: 500000, allocMode: 'manual', giftDocMode: 'advance',
   retDays: 14, retNoRcpt: 'lead', retNoRcptPrice: 'cur', retNoRcptDef: 'voucher', retMgrAbove: 20000, retDefective: 'exchange', retNeedTag: true,
   retRefundPolicy: { card: ['card'], gift: ['gift'], '*': ['cash', 'voucher', 'same'] }, creditExpDays: 730,
@@ -100,7 +100,38 @@ const CTRL = /[\u0000-\u001f]/;
 const SALE_RE = /^K[1-9][0-9]{0,3}-[0-9]{6}$/;
 const CODE_RE = /^[0-9]{12}$/;
 const CPN_RE = /^[A-Za-z0-9_-]{3,40}$/;
+// 8.12.2026: סוגי עסקת אשראי מוכרים (רשימה סגורה). מה שמותר בעסק – cfg.txTypes, ורק מתוך הרשימה הזו
+const TX_ALL = ['reg', 'inst', 'defer', 'credit', 'imm'];
+// 8.12.2026 ("לכבוד"): שם לחשבונית בלי כרטיס לקוח – טקסט חופשי, עד 80 תווים, בלי תווי בקרה. ריק / לא נשלח = ''
+const NAME_CTRL = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/; // כולל תווי כיווניות (היפוך סדר התצוגה בחשבונית)
+function custNameIn(v) {
+  if (v == null || v === '') return '';
+  if (typeof v !== 'string' || NAME_CTRL.test(v)) throw bad('bad-cust-name', 'שם לחשבונית לא תקין');
+  const n = v.trim();
+  if (n.length > 80) throw bad('bad-cust-name', 'שם לחשבונית ארוך מדי (עד 80 תווים)');
+  return n;
+}
 const DAY = 86400000;
+// 8.12.2026 (עיגול מזומן, החלטת בעל העסק): rnd = הפרש העיגול באגורות (paid = gross + rnd). מגיע רק מקופה שקיבלה את היכולת 'round' (posOps caps).
+//   מותר רק כש-cashRound > 0, מחירים כולל מע"מ, בלי הקפה, ועם תשלום במזומן; rnd חייב להיות בדיוק PC.cashRound(חלק המזומן, cashRound).diff,
+//   כאשר חלק המזומן = gross − סכום האמצעים שאינם מזומן (המזומן הוא שסוגר את המכירה). המסמך עצמו מציג את הסכום המעוגל (pos-doc issueSale).
+const RND_MAX = 50; // חצי מהיחידה הגדולה ביותר (100 אגורות)
+function rndIn(v) {
+  if (v == null || v === 0) return 0;
+  if (!Number.isInteger(v) || Math.abs(v) > RND_MAX) throw bad('bad-rnd', 'הפרש עיגול לא תקין');
+  return v;
+}
+function rndOk(gross, list, debt, rnd, cfg, vm) {
+  if (!rnd) return;
+  const step = cfg.cashRound;
+  if (!Number.isInteger(step) || step <= 0) throw pre('rnd-off', 'עיגול מזומן לא פעיל בעסק');
+  if (vm !== 'inc') throw pre('rnd-vm', 'עיגול מזומן – רק במחירים כולל מע"מ');
+  if (debt > 0) throw pre('rnd-debt', 'עיגול מזומן – לא במכירה עם הקפה');
+  if (!list.some((p) => p.m === 'cash')) throw pre('rnd-no-cash', 'עיגול – רק בתשלום במזומן');
+  // כלל אחד עם הקופה (PC.cashPart – גם PayCalc.cashDue): כל חלק המזומן מעוגל, גם כשהמזומן שולם בכמה תשלומים
+  const r = PC.cashPart(gross, list.filter((p) => p.m !== 'cash').reduce((s, p) => s + p.amt, 0), step);
+  if (r.diff === 0 || r.diff !== rnd) throw pre('rnd-bad', 'הפרש העיגול לא תואם לסכום במזומן', { rnd: r.diff });
+}
 
 // 18.11.2026: גם מנהל רק עם pos / posMgr (מנהל־על מדליק; hasPerm). מנהל עם posMgr = 'mgr', מנהל עם pos בלבד = 'cashier'. פעולות ניהול (o.mgr) – כל מנהל, כמו היום, חוץ מהנפקת כרטיס מתנה / פתק זיכוי (giftIn – posMgr).
 const roleOf = (who) => (hasPerm(who, 'posMgr') ? (who.role === 'manager' ? 'mgr' : 'lead') : 'cashier');
@@ -133,6 +164,41 @@ function idsIn(input) {
   if (!K.isInst(input.inst)) throw bad('bad-inst', 'מזהה מכשיר לא תקין');
 }
 const log = (tx, db, o) => tx.set(db.collection('poslog').doc(), Object.assign({ at: Date.now() }, o));
+
+// ---------- משמרת (8.12.2026, החלטת בעל העסק) ----------
+// כל מכירה / תשלום / החזרה נושאים shift – דוח X / Z ומזומן במגירה (pos-cash.js, pos-z.js) קוראים לפיו.
+//   מכירה מקוונת – המשמרת הפתוחה של הקופה (posdev.shift). מכירה בלי רשת (off) / מהתור (rs) – המשמרת של הקופה שהייתה פתוחה ברגע המכירה (soldAt):
+//   מהחדשה לישנה (posshift/{dev}-S{no}, עד SH_BACK משמרות אחורה, בלי שאילתה ובלי אינדקס) – הראשונה שנפתחה עד soldAt.
+//   שעון מכשיר שמאחר מעט: מכירה רגע אחרי פתיחת המשמרת נופלת בדרך כלל לפער שבין ה-Z לפתיחה – ומשם למשמרת הפתוחה.
+//   המשמרת הזו כבר נסגרה (Z) – shift שלה, shLate: true (לא נספרת ב-Z הסגור), lateTo = המשמרת הפתוחה עכשיו (מוצגת שם בנפרד) + רישום ביומן.
+//   אין משמרת פתוחה – בלי lateTo ועם lateOrph: true; פתיחת המשמרת הבאה של הקופה (pos-cash.js open) מסמנת lateTo ו-lateOrph: false.
+//   נמכרה אחרי סגירת המשמרת (בין משמרות) / לא נמצאה – המשמרת הפתוחה עכשיו (אם יש).
+const SH_BACK = 10;
+async function shiftAt(tx, db, d, dev, t, off) {
+  const cur = typeof d.shift === 'string' && d.shift ? d.shift : null;
+  const last = Number.isInteger(d.lastShift) ? d.lastShift : 0;
+  if (!off || !last || !Number.isInteger(t)) return { shift: cur, late: false, cur };
+  const sid = require('./pos-cash')._core.shiftId;
+  // קודם רק האחרונה (המקרה הרגיל – קריאה אחת); לא מתאימה – עוד עד SH_BACK − 1 אחורה בקריאה אחת
+  const pick = (snaps) => {
+    for (const x of snaps) {
+      if (!x.exists) continue;
+      const v = x.data();
+      if (!Number.isInteger(v.openAt) || v.openAt > t) continue;
+      if (v.st === 'closed' && Number.isInteger(v.closeAt) && t >= v.closeAt) return { shift: cur, late: false, cur };
+      return { shift: x.id, late: v.st === 'closed' && x.id !== cur, cur };
+    }
+    return null;
+  };
+  let r = pick(await tx.getAll(db.doc('posshift/' + sid(dev, last))));
+  if (r) return r;
+  const ids = [];
+  for (let no = last - 1; no >= 1 && ids.length < SH_BACK - 1; no--) ids.push(db.doc('posshift/' + sid(dev, no)));
+  r = ids.length ? pick(await tx.getAll(...ids)) : null;
+  return r || { shift: cur, late: false, cur };
+}
+// lateOrph: מאוחרת בלי משמרת פתוחה – סימון לשאילתה בפתיחת המשמרת הבאה (pos-cash.js open), שמחליפה אותו ב-lateTo
+const shiftF = (sh) => (sh && sh.shift ? Object.assign({ shift: sh.shift }, sh.late ? { shLate: true } : {}, sh.late ? (sh.cur ? { lateTo: sh.cur } : { lateOrph: true }) : {}) : {});
 
 // ---------- אין נתוני כרטיס (ב 5 קריטריון 7) ----------
 function luhn(d) {
@@ -217,7 +283,7 @@ function paysIn(pays, gross, cfg, today) {
       if (p.termNo != null) { const t = str(p.termNo, 20); if (t) o.termNo = t; }
       let tx = p.tx == null ? (p.inst != null && p.inst > 1 ? 'inst' : 'reg') : p.tx;
       const types = Array.isArray(cfg.txTypes) ? cfg.txTypes : ['reg'];
-      if (!types.includes(tx)) throw pre('bad-tx', 'סוג עסקה לא מותר');
+      if (!TX_ALL.includes(tx) || !types.includes(tx)) throw pre('bad-tx', 'סוג עסקה לא מותר');
       o.tx = tx;
       if (tx === 'inst') {
         if (!Number.isInteger(p.inst) || p.inst < 2 || p.inst > (cfg.instMax || 1)) throw pre('bad-inst', 'מספר תשלומים לא מותר');
@@ -393,7 +459,7 @@ function discCheck(who, cfg, co, lines, input, apl) {
 }
 
 // ---------- posSale ----------
-const SALE_KEYS = ['reqId', 'dev', 'inst', 'lines', 'pays', 'chg', 'debt', 'cust', 'manDisc', 'cpns', 'promoOff', 'note', 'docAs', 'alloc', 'cashOk', 'vm', 'soldAt', 'seq', 'gross', 'off', 'rs'];
+const SALE_KEYS = ['reqId', 'dev', 'inst', 'lines', 'pays', 'chg', 'debt', 'cust', 'manDisc', 'cpns', 'promoOff', 'note', 'docAs', 'alloc', 'cashOk', 'vm', 'soldAt', 'seq', 'gross', 'off', 'rs', 'custName', 'rnd'];
 async function saleIn(request) {
   const input = inputObject(request);
   if (K.isPractice(input.reqId) || K.isPractice(input.dev)) throw bad('practice', 'מכירת תרגול לא נשלחת לשרת');
@@ -415,6 +481,8 @@ async function saleIn(request) {
   }
   const cust = input.cust == null || input.cust === '' ? '' : str(input.cust, 80);
   if (cust && !/^[A-Za-z0-9_-]{1,80}$/.test(cust)) throw bad('bad-cust', 'לקוח לא תקין');
+  // "לכבוד": שם חופשי רק כשאין כרטיס לקוח (עם כרטיס – השם מהכרטיס, כמו קודם)
+  const oneName = cust ? '' : custNameIn(input.custName);
   const cpnCodes = input.cpns == null ? [] : input.cpns;
   if (!Array.isArray(cpnCodes) || cpnCodes.length > 10 || cpnCodes.some((c) => typeof c !== 'string' || !CPN_RE.test(c)) || new Set(cpnCodes).size !== cpnCodes.length) throw bad('bad-cpn', 'קוד קופון לא תקין');
   const promoOff = input.promoOff == null ? [] : input.promoOff;
@@ -422,6 +490,7 @@ async function saleIn(request) {
   const note = input.note == null ? '' : str(input.note, 300);
   const apIds = apsIn([...new Set(lines.map((l) => l.mdisc && l.mdisc.ap).concat(input.manDisc && input.manDisc.ap).filter(Boolean))]);
   const chg = input.chg == null ? 0 : input.chg, debt = input.debt == null ? 0 : input.debt;
+  const rnd = rndIn(input.rnd);
   const cfg = await cfgOf(db);
   if (promoOff.length && cfg.promoCancelRole === 'lead' && !atLeast(who, 'lead')) throw deny('promo-off-lead', 'ביטול מבצע – באישור אחראי');
   const promos = await promosOf(db);
@@ -446,6 +515,7 @@ async function saleIn(request) {
     // אישור שפג תוקפו עד שהמכירה הגיעה – מתקבל רק במכירה שכבר נגבתה בלי רשת (off) או שנשלחה שוב מהתור (rs)
     const ap = apsCheck(snaps.slice(snaps.length - apIds.length), who, 'disc', now, { soldAt: input.soldAt, late: input.off === true || input.rs === true });
     const d = devOk(s, input.inst, cfg);
+    const sh = await shiftAt(tx, db, d, input.dev, input.soldAt, input.off === true || input.rs === true);
     const prods = {};
     pids.forEach((p, i) => { const x = snaps[2 + i]; if (x.exists) prods[p] = x.data(); });
     const cps = cpnCodes.map((c, i) => ({ code: c, s: snaps[2 + pids.length + i] }));
@@ -495,7 +565,14 @@ async function saleIn(request) {
       if ((v.n || 1) > 1) p.inst = v.n; else delete p.inst;
       if (v.brand) p.brand = v.brand; else delete p.brand;
     }
-    const cl = closeOk(gross, list, chg, debt);
+    // עיגול מזומן: מכירה בלי רשת (off) שכבר נמסרה ללקוח והעיגול בה לא תואם להגדרות השרת – נשמרת לבדיקת מנהל (chk), בלי מסמך
+    if (rnd) {
+      try { rndOk(gross, list, debt, rnd, cfg, calc.vm); } catch (e) {
+        if (input.off !== true || debt > 0 || calc.vm !== 'inc' || !list.some((p) => p.m === 'cash')) throw e;
+        chk = Object.assign(chk || {}, { devRnd: rnd });
+      }
+    }
+    const cl = closeOk(gross + rnd, list, chg, debt);
     // הקפה: partialPay='debt', לקוח מזוהה, בתוך המסגרת (lim – בשקלים, כמו בכרטיס הלקוח)
     let debtWarn = false;
     if (debt > 0) {
@@ -549,8 +626,8 @@ async function saleIn(request) {
     if (seq > K.SEQ_MAX) throw pre('too-many', 'מונה הקופה מלא');
     const id = K.saleId(input.dev, seq);
     const br = d.br || '_';
-    const docs = chk ? [] : D.issueSale(B, cfg, { lines: co.lines, vm: calc.vm, rate: calc.rate, net: calc.net, vat: calc.vat, gross, paid: cl.paid, debt, chg,
-      pays: list, cust, custData: cd, br, note, id, alloc: input.alloc && /^[0-9]{9}$/.test(String(input.alloc)) ? String(input.alloc) : '', ks });
+    const docs = chk ? [] : D.issueSale(B, cfg, { lines: co.lines, vm: calc.vm, rate: calc.rate, net: calc.net, vat: calc.vat, gross, paid: cl.paid, debt, chg, rnd,
+      pays: list, cust, custData: cd, custName: oneName, br, note, id, alloc: input.alloc && /^[0-9]{9}$/.test(String(input.alloc)) ? String(input.alloc) : '', ks });
     const md = input.manDisc ? Object.assign({ amt: calc.sdisc, why: str(input.manDisc.why, 80), by: who.uid }, input.manDisc.pct != null ? { pct: input.manDisc.pct } : {}) : null;
     const warn = [];
     if (cashLog) warn.push('cash-max');
@@ -559,16 +636,16 @@ async function saleIn(request) {
     const doc = Object.assign({
       id, reqId: input.reqId, dev: input.dev, br, seq, cashier: who.uid, vm: calc.vm, lines: co.lines.map((l) => { const o = Object.assign({}, l); if (o.mdisc) o.mdisc.by = who.uid; delete o.noPromo; return o; }),
       sub: calc.sub, pdisc: co.lines.reduce((x, l) => x + l.pdisc, 0), disc: calc.disc, net: calc.net, vat: calc.vat, gross, rate: calc.rate,
-      paid: cl.paid, chg, debt, pm: byMethod(list, chg), pays: list.map((p) => Object.assign({ m: p.m, amt: p.amt }, p.code ? { code: p.code } : {})),
+      paid: cl.paid, chg, debt, pm: byMethod(list, chg), ...(rnd ? { rnd } : {}), pays: list.map((p) => Object.assign({ m: p.m, amt: p.amt }, p.code ? { code: p.code } : {})),
       cpns: cpnCodes, promos: co.applied.map((a) => a.id), st: 'ok', docs, doc: docs.length ? docs[0].id : null, prn: 'pend',
       retQty: co.lines.map(() => 0), retAmt: co.lines.map(() => 0), retByM: {}, soldAt: input.soldAt, at: now, off: input.off === true,
-    }, cust ? { cust, custName: String((cd && (cd.bn || cd.name)) || '').slice(0, 80) } : {}, note ? { note } : {}, md ? { manDisc: md } : {},
+    }, cust ? { cust, custName: String((cd && (cd.bn || cd.name)) || '').slice(0, 80) } : oneName ? { custName: oneName } : {}, note ? { note } : {}, md ? { manDisc: md } : {},
     chk ? Object.assign({ chk: true }, chk) : {}, priceChk.length ? { chkPrice: priceChk.slice(0, 50) } : {}, warn.length ? { warn } : {}, ovr ? { discOvr: true } : {},
-    promoOff.length ? { promoOff } : {}, dc.used.length ? { aps: dc.used.map(apPub) } : {}, apLate ? { apLate: true } : {}, apCrit ? { apCrit: true } : {}, cardMock ? { test: true } : {});
+    promoOff.length ? { promoOff } : {}, dc.used.length ? { aps: dc.used.map(apPub) } : {}, apLate ? { apLate: true } : {}, apCrit ? { apCrit: true } : {}, cardMock ? { test: true } : {}, shiftF(sh));
     // ---- כתיבות ----
     B.flush();
     tx.create(db.doc('possale/' + id), doc);
-    list.forEach((p, i) => tx.create(db.doc(`pospay/${id}-${i + 1}`), Object.assign({}, p, { i: i + 1, sale: id, dev: input.dev, br, cashier: who.uid, at: now })));
+    list.forEach((p, i) => tx.create(db.doc(`pospay/${id}-${i + 1}`), Object.assign({}, p, { i: i + 1, sale: id, dev: input.dev, br, cashier: who.uid, at: now }, shiftF(sh))));
     for (const [code, amt] of Object.entries(gUse)) {
       const v = gifts[code].data();
       tx.update(gifts[code].ref, { bal: v.bal - amt, upd: now, last: id });
@@ -582,7 +659,7 @@ async function saleIn(request) {
     for (const l of co.lines) if (l.pid && prods[l.pid]) byPid[l.pid] = (byPid[l.pid] || 0) + l.qty;
     for (const [pid, q] of Object.entries(byPid)) tx.update(db.doc('prod/' + pid), { ['q.' + br]: FieldValue.increment(-q) });
     tx.update(dref, { lastSeq: seq, lastSync: now });
-    const out = { id, seq, gross, paid: cl.paid, chg, debt, docs, warn };
+    const out = Object.assign({ id, seq, gross, paid: cl.paid, chg, debt, docs, warn }, rnd ? { rnd } : {});
     tx.set(mark, { kind: 'sale', sale: id, seq, gross, at: now, res: out });
     if (cashLog) log(tx, db, { act: 'cashMax', sale: id, dev: input.dev, br, by: who.uid, amt: cashNet, note: String(cfg.cashMaxMode) });
     if (ovr) log(tx, db, { act: 'discOvr', sale: id, dev: input.dev, br, by: who.uid, note: 'מתחת למחיר מינימום' });
@@ -595,6 +672,8 @@ async function saleIn(request) {
     }
     if (promoOff.length) log(tx, db, { act: 'promoOff', sale: id, dev: input.dev, br, by: who.uid, note: promoOff.join(',').slice(0, 200) });
     if (debtWarn) log(tx, db, { act: 'creditOver', sale: id, dev: input.dev, br, by: who.uid, amt: debt });
+    if (sh.late) log(tx, db, { act: 'shiftLate', sale: id, dev: input.dev, br, by: who.uid, amt: gross, shift: sh.shift, lateTo: sh.cur, soldAt: input.soldAt,
+      note: 'מכירה בלי רשת הגיעה אחרי שדוח ה-Z של המשמרת שלה נסגר – לא נספרה ב-Z שלה' + (sh.cur ? '; מוצגת בדוח של המשמרת הנוכחית' : '; תוצג בדוח של המשמרת הבאה של הקופה') });
     res = Object.assign({ ok: true }, out);
   })).catch(async (e) => {
     if (rejectLog) { try { await db.collection('poslog').doc().set(Object.assign({ at: Date.now(), dev: input.dev, by: who.uid }, rejectLog)); } catch (x) { /* */ } }
@@ -636,6 +715,12 @@ function retLines(sale, items) {
     const amt = last ? pg - doneAmt : Math.min(pg - doneAmt, PC.rnd(pg * it.qty / l.qty));
     return { i: it.i, pid: l.pid || '', n: l.n, qty: it.qty, unit: l.unit, amt };
   });
+}
+// ההחזרה הזו משלימה את כל שורות המכירה (כמות מצטברת = שנמכרה בכל שורה)
+function retFull(sale, rl) {
+  const add = {};
+  for (const x of rl) add[x.i] = (add[x.i] || 0) + x.qty;
+  return sale.lines.every((l, i) => Math.abs(((sale.retQty || [])[i] || 0) + (add[i] || 0) - l.qty) < 1e-9);
 }
 const POL = (cfg) => (isObj(cfg.retRefundPolicy) ? cfg.retRefundPolicy : CFG0.retRefundPolicy);
 // לאן מותר להחזיר כסף ששולם באמצעי src (ב ה3). פתק זיכוי – רק לפתק (אין המרה למזומן)
@@ -757,7 +842,7 @@ async function retIn(request) {
     const ap = apsCheck(sn.slice(sn.length - apRefs.length), who, 'ret', now);
     const d = op === 'do' ? devOk(ds, input.inst, cfg) : (ds.exists ? ds.data() : (() => { throw nf('no-dev', 'הקופה לא נמצאה'); })());
     const br = d.br || '_';
-    let sale = null, rl, R, plan, rate;
+    let sale = null, rl, R, plan, rate, rRnd = 0;
     if (withSale) {
       if (!ss.exists) throw nf('no-sale', 'המכירה לא נמצאה');
       sale = ss.data();
@@ -766,6 +851,9 @@ async function retIn(request) {
       rl = retLines(sale, input.items);
       R = rl.reduce((s, x) => s + x.amt, 0);
       rate = sale.rate;
+      // 8.12.2026 עיגול מזומן: החזרה חלקית – לפי השורות (בלי העיגול). ההחזרה שמשלימה את כל המכירה – כולל הפרש העיגול,
+      // כך שסך ההחזרים = מה ששולם בפועל (ולא יותר מהמזומן שהתקבל)
+      if (Number.isInteger(sale.rnd) && sale.rnd !== 0 && retFull(sale, rl) && R + sale.rnd > 0) { rRnd = sale.rnd; R += rRnd; }
     } else {
       // בלי קבלה (ב ה1): מחיר נוכחי, ברירת מחדל פתק זיכוי
       const nr = input.noRcpt;
@@ -815,7 +903,7 @@ async function retIn(request) {
     }
     if (op === 'quote') {
       const max = withSale ? sale.lines.map((l, i) => ({ i, left: Math.round((l.qty - ((sale.retQty || [])[i] || 0)) * 1000) / 1000 })) : null;
-      res = { ok: true, amt: R, lines: rl, debtOff: plan.debtOff, debtCash: plan.debtCash, debtTo: plan.debtTo, money: plan.money, alloc: plan.alloc, max,
+      res = { ok: true, amt: R, rnd: rRnd, lines: rl, debtOff: plan.debtOff, debtCash: plan.debtCash, debtTo: plan.debtTo, money: plan.money, alloc: plan.alloc, max,
         targets: withSale ? Object.fromEntries(Object.keys(sale.pm || {}).map((m) => [m, targets(cfg, m)])) : null };
       return;
     }
@@ -838,9 +926,12 @@ async function retIn(request) {
       gref = { ref: gref, code: gp.code, bal: g.get('bal') || 0 };
     }
     const crLines = rl.map((x) => ({ n: x.n, q: x.qty, p: x.unit / 100, dsc: Math.max(0, PC.rnd(x.unit * x.qty) - x.amt), pid: x.pid || undefined })).map((x) => { if (!x.pid) delete x.pid; return x; });
+    if (rRnd) crLines.push({ n: 'עיגול', q: 1, p: rRnd / 100 });
+    // 8.12.2026 "לכבוד": מכירה עם שם בלבד (בלי כרטיס לקוח) – השם עובר לחשבונית הזיכוי (מהמכירה המקורית בשרת, לא מהמכשיר)
+    const oneName = sale && !sale.cust && typeof sale.custName === 'string' ? sale.custName.slice(0, 80) : '';
     const mset = [...new Set(refunds.map((r) => r.m))];
     const cr = D.issueCr(B, { lines: crLines, gross: R, rate, cust: plan.debtOff > 0 ? custId : '', custData: c && c.data, ref: sale && sale.doc ? sale.doc : '',
-      debtOff: plan.debtOff, refund: R - plan.debtOff, refM: mset.length === 1 ? mset[0] : 'mix', br, open });
+      debtOff: plan.debtOff, refund: R - plan.debtOff, refM: mset.length === 1 ? mset[0] : 'mix', br, open, custName: oneName });
     const vcode = vAmt > 0 ? await newCode(tx, db) : ''; // קריאה – לפני כל הכתיבות
     B.flush();
     if (vAmt > 0) {
@@ -866,11 +957,12 @@ async function retIn(request) {
     if (!dmg) { const byPid = {}; for (const x of rl) if (x.pid) byPid[x.pid] = (byPid[x.pid] || 0) + x.qty; for (const [pid, q] of Object.entries(byPid)) { const pr = db.doc('prod/' + pid); tx.set(pr, { q: { [br]: FieldValue.increment(q) } }, { merge: true }); } }
     const doc = Object.assign({ id: rid, reqId: input.reqId, dev: input.dev, br, src: withSale ? 'sale' : 'noRcpt', lines: rl, amt: R, debtOff: plan.debtOff, refunds,
       why, cond, tag: input.tag === true, dmg, by: who.uid, at: now, doc: cr.id, docs: [cr] }, sale ? { sale: input.sale, cust: custId || '' } : {}, apUsed.length ? { aps: apUsed.map(apPub) } : {},
-    vouchers.length ? { vouchers: vouchers.map((v) => v.code) } : {}, typeof input.img === 'string' && /^[A-Za-z0-9_/.-]{1,200}$/.test(input.img) ? { img: input.img } : {});
+    vouchers.length ? { vouchers: vouchers.map((v) => v.code) } : {}, rRnd ? { rnd: rRnd } : {}, oneName ? { custName: oneName } : {}, typeof input.img === 'string' && /^[A-Za-z0-9_/.-]{1,200}$/.test(input.img) ? { img: input.img } : {});
+    if (typeof d.shift === 'string' && d.shift) doc.shift = d.shift; // 8.12.2026: המשמרת הפתוחה של הקופה (דוח X / Z)
     tx.create(db.doc('posret/' + rid), doc);
     apUse(tx, db, apUsed, { ret: rid });
     tx.update(dref, { lastRet: lastRet + 1, lastSync: now });
-    const out = { id: rid, amt: R, debtOff: plan.debtOff, refunds, vouchers, docs: [cr] };
+    const out = Object.assign({ id: rid, amt: R, debtOff: plan.debtOff, refunds, vouchers, docs: [cr] }, rRnd ? { rnd: rRnd } : {}, oneName ? { custName: oneName } : {});
     tx.set(mark, { kind: 'ret', ret: rid, at: now, res: out });
     res = Object.assign({ ok: true }, out);
   }));
@@ -974,7 +1066,10 @@ async function debtIn(request) {
     const br = d.br || '_';
     const doc = D.issueRc(B, { n: 'תשלום חוב', amt: input.amt, cust, custData: c.data, br, pays: list, chg, open });
     B.flush();
-    list.forEach((p, i) => tx.create(db.doc(`pospay/D-${doc.id}-${i + 1}`), Object.assign({}, p, { i: i + 1, debtPay: doc.id, cust, dev: input.dev, br, cashier: who.uid, at: now })));
+    // 8.12.2026: shift – המזומן נכנס למגירה (pos-agg dpay). העודף – על תשלום המזומן הראשון (בלי עודף אי אפשר לחשב את המזומן נטו)
+    const ci = chg > 0 ? list.findIndex((p) => p.m === 'cash') : -1;
+    list.forEach((p, i) => tx.create(db.doc(`pospay/D-${doc.id}-${i + 1}`), Object.assign({}, p, { i: i + 1, debtPay: doc.id, cust, dev: input.dev, br, cashier: who.uid, at: now },
+      typeof d.shift === 'string' && d.shift ? { shift: d.shift } : {}, i === ci ? { chg } : {})));
     log(tx, db, { act: 'debtPay', dev: input.dev, br, by: who.uid, amt: input.amt, note: cust });
     const out = { doc, amt: input.amt, chg };
     tx.set(mark, { kind: 'debt', at: now, res: out });
@@ -1168,7 +1263,7 @@ async function promoIn(request) {
     if (!s.exists) throw nf('no-promo', 'המבצע לא נמצא');
     const o = promoClean(Object.assign({}, s.data(), { from: input.from, to: input.to, on: false }));
     const ref = db.collection('promo').doc();
-    await ref.set(Object.assign(o, { at: now, upd: now, by: who.uid, dupOf: input.id, cx: 'q' }));
+    await ref.set(Object.assign(o, { at: now, crAt: now, upd: now, by: who.uid, dupOf: input.id, cx: 'q' })); // crAt – מבצע חדש (0.1.31)
     return { ok: true, id: ref.id };
   }
   keysOk(input, ['op', 'id', 'p']);
@@ -1177,7 +1272,11 @@ async function promoIn(request) {
   // מבצע שכבר חל על מכירות לא משתנה בהן (נ13): המכירה שומרת את ההנחה בשורה, והקבלה לא נבנית מחדש מהמבצע
   const ref = input.id ? (idOk(input.id) ? db.doc('promo/' + input.id) : null) : db.collection('promo').doc();
   if (!ref) throw bad('bad-input', 'קלט לא תקין');
-  await ref.set(Object.assign(o, { upd: now, by: who.uid, cx: 'q' }, input.id ? {} : { at: now }), { merge: false });
+  // crAt (8.12.2026, העברת מבצעים לכספית 0.1.31): זמן היצירה – נקבע רק במבצע חדש (וב-dup); עריכה שומרת אותו ואף פעם לא מוסיפה.
+  //   מבצע בלי crAt (נוצר לפני השינוי) נחשב "ישן" ולא מועבר לכספית אוטומטית (caspit-bot.js promoQ). לא משנה שום שדה קיים.
+  const old = input.id ? await ref.get() : null;
+  const cr = old && old.exists && Number.isInteger(old.get('crAt')) ? { crAt: old.get('crAt') } : {};
+  await ref.set(Object.assign(o, { upd: now, by: who.uid, cx: 'q' }, input.id ? cr : { at: now, crAt: now }), { merge: false });
   return { ok: true, id: ref.id };
 }
 
@@ -1191,6 +1290,6 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 const FNS = { posSale: saleIn, posReturn: retIn, posPark: parkIn, posDebtPay: debtIn, posCouponUse: cpnIn, posGift: giftIn, posPromo: promoIn };
 for (const [n, f] of Object.entries(FNS)) exports[n] = onCall(wrap(n, f));
 Object.defineProperty(exports, '_core', { enumerable: false, value: {
-  promoClean, CFG0, PAYM, cfgOf, luhn, cardIn, hasCard, paysIn, closeOk, byMethod, linesIn, compute, discCheck, apsCheck, retLines, retAlloc, targets, QON,
+  promoClean, CFG0, PAYM, TX_ALL, custNameIn, cfgOf, luhn, cardIn, hasCard, paysIn, closeOk, rndIn, rndOk, retFull, byMethod, linesIn, compute, discCheck, apsCheck, retLines, retAlloc, targets, QON,
   call: Object.fromEntries(Object.entries(FNS).map(([n, f]) => [n, () => wrap(n, f)])),
 } });

@@ -87,7 +87,7 @@ function checkSale(s){if(!s||!Array.isArray(s.lines)||!s.lines.length)throw fail
   for(const k of Object.keys(p))if(!['m','amt','ref','chk','due','post','last4','appr','brand','inst','tx','src','term','termNo','reqId','round','code'].includes(k))throw fail('bad-field','שדה אסור בתשלום: '+k)}
  const chg=s.chg||0,debt=s.debt||0,cash=pays.filter(p=>p.m==='cash').reduce((a,p)=>a+p.amt,0),sum=pays.reduce((a,p)=>a+p.amt,0);
  if(chg<0||debt<0)throw fail('bad-amt','סכום שלילי');if(chg>cash)throw fail('bad-chg','עודף רק במזומן');
- if(sum-chg+debt!==s.gross)throw fail('not-closed','המכירה לא מאוזנת');
+ if(sum-chg+debt!==s.gross+(Number.isInteger(s.rnd)?s.rnd:0))throw fail('not-closed','המכירה לא מאוזנת');/* rnd – עיגול מזומן (8.12.2026) */
  if(debt>0){const c=CUST.find(x=>x.id===s.cust);if(!c)throw fail('debt-cust','הקפה רק ללקוח מזוהה');const free=c.limit-(st.debt[c.id]||0);if(debt>free)throw fail('debt-limit','חריגה ממסגרת ההקפה')}}
 const API={
  isMock:true,

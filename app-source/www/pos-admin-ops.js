@@ -7,6 +7,8 @@
    כל כתיבה – רק דרך השרת: posBackup, posOps (firebase/functions/pos-ops.js, pos-backup.js). */
 (function(){
 'use strict';
+/* ask של האפליקציה מקבלת פונקציה ולא מחזירה Promise – askP ממשיך רק אחרי "כן" */
+const askP=(msg,ok)=>new Promise(r=>ask(msg,()=>r(true),ok));
 if(typeof ACT==='undefined'||typeof V==='undefined')return;
 const fnCall=(n,d)=>{d=d&&typeof d==='object'?d:{};if(SY&&SY.sa&&SY.bizId&&!('bizId'in d))d=Object.assign({bizId:SY.bizId},d);return window.fnCall(n,d)};
 const on=()=>{try{return bzF('pos')&&bzB()&&!SY.mg}catch(e){return false}};
@@ -47,7 +49,7 @@ V.posOps=()=>{const T='תפעול';if(!on()||!mgr())return{t:T,h:'<div class="em
 ACT.posOpsRe=()=>{P.bk=null;P.e='';rerender()};
 ACT.posBkNow=async el=>{el.disabled=true;try{const r=await fnCall('posBackup',{op:'now'});toast('הגיבוי נשמר ('+(+r.n||0)+' רשומות)');P.bk=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
 ACT.posBkRestore=async el=>{const id=el.dataset.id;
- if(!(await ask('לשחזר את ההגדרות, המבצעים והגדרות המועדון לגרסה של '+el.dataset.at+'? לפני השחזור יישמר גיבוי של המצב הנוכחי. מכירות ותשלומים לא משתנים.')))return;
+ if(!(await askP('לשחזר את ההגדרות, המבצעים והגדרות המועדון לגרסה של '+el.dataset.at+'? לפני השחזור יישמר גיבוי של המצב הנוכחי. מכירות ותשלומים לא משתנים.')))return;
  const w=window.prompt('אישור שני: כתבו את המילה שחזור');if((w||'').trim()!=='שחזור')return toast('השחזור בוטל');
  el.disabled=true;try{const r=await fnCall('posBackup',{op:'restore',id,confirm:'שחזור'});toast('שוחזר: '+(+r.n||0)+' רשומות');P.bk=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
 ACT.posConf=async el=>{el.disabled=true;try{await fnCall('posOps',{op:'conf',id:el.dataset.id,pick:el.dataset.pick});toast('נשמר');P.bk=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
@@ -62,7 +64,7 @@ FRM.posManF=async f=>{const fd=new FormData(f);let lines;try{lines=parseLines(fd
  if(!Number.isFinite(realAt)||realAt>Date.now())return toast('שעת המכירה לא תקינה');if(!why)return toast('כתבו סיבה');
  const a=new Uint8Array(12);crypto.getRandomValues(a);const reqId='m'+Array.from(a,b=>b.toString(16).padStart(2,'0')).join('');
  let inst='';try{inst=localStorage.getItem('lp-pos-inst')||''}catch(e){}
- if(!(await ask('לשמור מכירה ידנית של '+lines.length+' פריטים?')))return;
+ if(!(await askP('לשמור מכירה ידנית של '+lines.length+' פריטים?')))return;
  try{const r=await fnCall('posOps',{op:'manual',dev:myDev(),inst,realAt,why,lines,reqId});toast('המכירה נשמרה: '+r.id);f.reset()}catch(e){err(e)}};
 window.addEventListener('lp-biz-change',()=>{P.bk=null;P.errs=null;P.conf=null;P.e=''});
 })();

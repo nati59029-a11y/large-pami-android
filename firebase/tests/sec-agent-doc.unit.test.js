@@ -81,7 +81,7 @@ describe('דגל כבוי = כמו main', () => {
     assert.ok(ST.systemPrompt(Object.assign({ agent: true }, P)).includes(DOC.PROMPT));
     const L = ST.toolsFor('app', { agent: true, feat: {} });
     assert.ok(L.includes('makeDocument') && L.indexOf('makeDocument') < L.indexOf('refuseOffTopic'));
-    assert.deepEqual(L.slice(-5), ['queryData', 'calc', 'webSearch', 'readPage', 'refuseOffTopic'], 'הסדר של data/web בסוף לא זז');
+    assert.deepEqual(L.slice(-6), ['queryData', 'calc', 'webSearch', 'readPage', 'sendWebFile', 'refuseOffTopic'] /* 8.12.2026: sendWebFile (sec-agent-grpfile) אחרון */, 'הסדר של data/web בסוף לא זז');
     assert.ok(!ST.toolsFor('app', { agent: true, brLimited: true, feat: {} }).includes('makeDocument'));
     assert.ok(AGM.includes(DOC));
     assert.match(ST.sourceOf('makeDocument', { kind: 'xlsx', title: 'הזמנות' }, { now: 5 }).l, /^קובץ Excel: הזמנות · קובץ מתוצאות הכלים$/);

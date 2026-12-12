@@ -92,7 +92,7 @@ let nid = 0;
   check('"חזרה לתמחור" – חוזר לחשבונית', await page.evaluate(() => cur().v === 'piEd'));
   // 5. צירוף לבמבה למבצע קיים (חטיפים 20%) + בדיקה בטופס
   await page.evaluate(() => document.querySelector('#pil0 [data-a="piPro"]').click()); await sleep(800);
-  await page.evaluate(() => { window.ask = async () => true; document.querySelector('[data-a="piProA"][data-id="pr2"]').click(); }); await sleep(900);
+  await page.evaluate(() => { window.ask = (m, fn) => fn(); /* כמו ask של האפליקציה: "כן" מפעיל את הפונקציה (8.12.2026 – askP) */ document.querySelector('[data-a="piProA"][data-id="pr2"]').click(); }); await sleep(900);
   const at = calls.filter((c) => c.fn === 'piPromo' && c.b.op === 'att').pop();
   check('צירוף: att עם המבצע והמוצר', at && at.b.id === 'pr2' && at.b.pid === 'pA', at);
   await page.evaluate(() => document.querySelector('[data-a="piProB"]').click()); await sleep(300);

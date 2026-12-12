@@ -101,10 +101,10 @@ describe('ימות: כל התוכן בשלוחה אחת (yemot_state/layout)', (
     assert.equal(d.single, true); assert.equal(d.ext, '1'); assert.equal(d.updatedBy, 'u_mgr');
     assert.equal(M.state.requests.length, 0, 'שינוי ההגדרה לא פונה לימות');
     const st = await core(LINE, 'lineState', 'u_emp', {});
-    assert.deepEqual(st.result.layout.exts, { recipes: '1', promos: '1', updates: '1', hours: '1' });
+    assert.deepEqual(st.result.layout.exts, { recipes: '1', promos: '1', updates: '1', hours: '4' }, 'שעות – תמיד שלוחה 4 (7.12.2026)');
   });
 
-  it('שלוחה אחת: מבצע ומתכון במקביל מקבלים מספרים שונים בשלוחה 1 (מונה משותף yemot_state/ext-1); עדכון ושעות גם לשלוחה 1', async () => {
+  it('שלוחה אחת: מבצע ומתכון במקביל מקבלים מספרים שונים בשלוחה 1 (מונה משותף yemot_state/ext-1); עדכון גם לשלוחה 1, שעות – לשלוחה 4', async () => {
     await setSingle(true);
     const [p, r] = await Promise.all([core(PROMO, 'sendPromo', 'u_mgr', promo()), core(LINE, 'publishItem', 'u_mgr', item('recipes'))]);
     assert.equal(p.status, 'OK', JSON.stringify(p.error)); assert.equal(r.status, 'OK', JSON.stringify(r.error));
@@ -115,12 +115,13 @@ describe('ימות: כל התוכן בשלוחה אחת (yemot_state/layout)', (
     assert.match(pr.path, /^ivr2:1\/00[12]\.tts$/);
     const u = await core(LINE, 'publishItem', 'u_emp', item('updates'));
     const h = await core(LINE, 'publishItem', 'u_mgr', item('hours'));
-    assert.equal(u.result.path, 'ivr2:1/003.tts'); assert.equal(h.result.path, 'ivr2:1/004.tts');
-    assert.match(u.result.message, /שלוחה 1/); assert.match(h.result.message, /שלוחה 1/);
+    assert.equal(u.result.path, 'ivr2:1/003.tts'); assert.equal(h.result.path, 'ivr2:4/001.tts');
+    assert.match(u.result.message, /שלוחה 1/); assert.match(h.result.message, /שלוחה 4/);
+    assert.equal((await readDoc(env, `yemot_items/${h.result.id}`)).ext, '4');
     assert.equal((await readDoc(env, `yemot_items/${u.result.id}`)).ext, '1');
-    assert.equal((await readDoc(env, 'yemot_state/ext-1')).nextNum, 5);
+    assert.equal((await readDoc(env, 'yemot_state/ext-1')).nextNum, 4);
     assert.equal(await readDoc(env, 'yemot_state/line'), null, 'המונה של שלוחה 2 לא נגע');
-    assert.deepEqual(names('3'), ['000.tts']); assert.deepEqual(names('4'), ['000.tts']);
+    assert.deepEqual(names('3'), ['000.tts']); assert.deepEqual(names('4'), ['000.tts', '001.tts']);
   });
 
   it('מבצע שכבר בשלוחה 2 ונשלח שוב אחרי המעבר: עולה לשלוחה 1, והקובץ הישן בשלוחה 2 נמחק אחרי ההעלאה', async () => {
@@ -189,14 +190,33 @@ describe('ימות: כל התוכן בשלוחה אחת (yemot_state/layout)', (
     assert.equal(r3.status, 'OK', JSON.stringify(r3.error)); assert.equal(r3.result.path, 'ivr2:1/007.tts');
   });
 
-  it('הודעה זמנית בשלוחה 1 יורדת בלילה; הודעה זמנית ישנה בשלוחה 4 – גם', async () => {
+  it('הודעה זמנית ישנה בשלוחה 1 (מלפני 7.12.2026) יורדת בלילה; הודעה זמנית בשלוחה 4 – גם, גם כשהיא נשלחה במצב שלוחה אחת', async () => {
     const h4 = await core(LINE, 'publishItem', 'u_mgr', item('hours', { until: israelDay() }));
     await setSingle(true);
-    const h1 = await core(LINE, 'publishItem', 'u_mgr', item('hours', { until: israelDay() }));
-    assert.equal(h4.result.path, 'ivr2:4/001.tts'); assert.equal(h1.result.path, 'ivr2:1/001.tts');
+    const h4b = await core(LINE, 'publishItem', 'u_mgr', item('hours', { until: israelDay() }));
+    assert.equal(h4.result.path, 'ivr2:4/001.tts'); assert.equal(h4b.result.path, 'ivr2:4/002.tts', 'במצב שלוחה אחת – שעות עדיין לשלוחה 4');
+    const now = new Date().toISOString();
+    M.state.dirs['1'].set('001.tts', 'שעות ישנות');
+    await writeDoc(env, 'yemot_items/it_old_hours_1', { slot: 'hours', ext: '1', status: 'live', temporary: true, until: addDays(israelDay(), -1), path: 'ivr2:1/001.tts', file: '001.tts', text: 'שעות ישנות', createdAt: now, updatedAt: now });
     const out = await require(LINE).runLineExpiry(night(2));
-    assert.equal(out.removed, 2, JSON.stringify(out));
+    assert.equal(out.removed, 3, JSON.stringify(out));
     assert.deepEqual(names('4'), ['000.tts']); assert.deepEqual(names('1'), ['000.tts']);
+  });
+
+  it('הודעת שעות ישנה בשלוחה 1 מוצגת במסך המשותף עם תווית שעות, ואפשר להוריד אותה; מסך השעות מציג את שלוחה 4', async () => {
+    await setSingle(true);
+    const now = new Date().toISOString();
+    M.state.dirs['1'].set('001.tts', 'שעות ישנות');
+    await writeDoc(env, 'yemot_items/it_old_hours_b', { slot: 'hours', ext: '1', status: 'live', path: 'ivr2:1/001.tts', file: '001.tts', title: 'שעות ישנות', text: 'שעות ישנות', createdAt: now, updatedAt: now });
+    const b = await core(BOARD, 'board', 'u_mgr', { slot: 'recipes' });
+    assert.equal(b.status, 'OK', JSON.stringify(b.error)); assert.equal(b.result.ext, '1');
+    const old = b.result.onLine.find((x) => x.file === '001.tts');
+    assert.ok(old, 'ההודעה הישנה מוצגת'); assert.equal(old.type, 'hours'); assert.equal(old.origin, 'app');
+    const bh = await core(BOARD, 'board', 'u_mgr', { slot: 'hours' });
+    assert.equal(bh.status, 'OK', JSON.stringify(bh.error)); assert.equal(bh.result.ext, '4');
+    const rm = await core(LINE, 'removeItem', 'u_mgr', { requestId: rid(), id: 'it_old_hours_b' });
+    assert.equal(rm.status, 'OK', JSON.stringify(rm.error));
+    assert.deepEqual(names('1'), ['000.tts']);
   });
 
   it('המסך המשותף: מבצע מוצג כ"מבצע" (מהאפליקציה, לא "קובץ ותיק"), ליד מתכון; הורדת המבצע מוחקת רק אותו', async () => {

@@ -26,7 +26,8 @@ function answer(fn, b, st) {
     if (b.op === 'ack') { st.ack = exp(); return { ok: true, acked: exp() }; }
     return { ok: true, shift: 'K1-S000001', st: st.closed ? 'closed' : 'open', cash, cap, cashMax: CAP };
   }
-  if (fn === 'posZ') { const rep = { z: 69000, n: 3, sales: 70000, rets: 1000, nRet: 1, voids: 0, pay: { cash: 70000 }, retBy: { cash: 1000 }, bad: 0, cash: Object.assign({}, CASH, { expected: exp() }) };
+  if (fn === 'posZ') { const rep = { z: 69000, n: 3, sales: 70000, rets: 1000, nRet: 1, voids: 0, pay: { cash: 70000 }, retBy: { cash: 1000 }, bad: 0, cash: Object.assign({}, CASH, { expected: exp(), debt: 2000 }),
+    late: { n: 1, sales: 4990, pay: { cash: 4990 }, ids: [] } }; // 8.12.2026: תשלומי חוב ומכירות מאוחרות – רק לאחראי / מנהל
     if (b.op === 'close') { st.closed = true; return { ok: true, id: 'K1-Z000001', no: 1, rep: Object.assign({ id: 'K1-Z000001', counted: b.counted, diff: b.counted - exp() }, rep) }; }
     return { ok: true, rep }; }
   return { ok: true };
@@ -98,7 +99,8 @@ const text = (page) => page.evaluate(() => document.getElementById('main').inner
   await A.page.click('[data-a=pshX]'); await sleep(1200);
   h = await text(A.page);
   check('2ז דוח X: Z = מכירות פחות החזרות', /Z – מכירות פחות החזרות ₪690.00/.test(h), h.slice(0, 400));
-  await A.page.evaluate(() => { window.ask = async () => true; });
+  check('2ז1 דוח X למנהל: מזומן מתשלומי חוב ומכירות מאוחרות ממשמרות קודמות (בנפרד)', /מזומן מתשלומי חוב ₪20.00/.test(h) && /מכירות מאוחרות ממשמרות קודמות מכירות \(1\) ₪49.90/.test(h) && /לא נכללות ב-Z/.test(h), h.slice(0, 900));
+  await A.page.evaluate(() => { window.ask = (m, ok) => { if (typeof ok === 'function') ok(); return Promise.resolve(true); }; });
   await A.page.fill('[data-f=pshZ] [name=a]', '595.00');
   await A.page.click('[data-f=pshZ] button'); await sleep(1500);
   c = A.calls.filter((x) => x.fn === 'posZ' && x.b.op === 'close');
@@ -129,6 +131,18 @@ const text = (page) => page.evaluate(() => document.getElementById('main').inner
   await A.page.evaluate(() => go('posStaff')); await sleep(1200);
   h = await text(A.page);
   check('3א קופאי: רק "הקוד שלי", בלי רשימת עובדים ובלי קריאה ל-list', /הקוד שלי/.test(h) && !/עובדי הקופה/.test(h) && !A.calls.some((x) => x.b.op === 'list'), h.slice(0, 200));
+  // 8.12.2026: קופאי – ספירה עיוורת: בלי תשלומי חוב ובלי מכירות מאוחרות, גם לא בחלון ה-Z
+  await A.page.evaluate(() => { localStorage.setItem('lp-pos-dev', JSON.stringify({ bizId: SY.bizId, dev: 'K1' })); localStorage.setItem('lp-pos-inst', 'i' + 'a'.repeat(20));
+    window.Devices = { openDrawer: async () => ({ ok: true }) }; window.ask = (m, ok) => { if (typeof ok === 'function') ok(); return Promise.resolve(true); }; go('posShift'); });
+  await sleep(1500);
+  await A.page.click('[data-f=pshOpen] button'); await sleep(1500);
+  await A.page.click('[data-a=pshX]'); await sleep(1200);
+  h = await text(A.page);
+  check('3ג קופאי, דוח X: ספירה עיוורת – בלי תשלומי חוב ובלי מכירות מאוחרות', /ספירה עיוורת/.test(h) && !/מתשלומי חוב/.test(h) && !/מכירות מאוחרות/.test(h), h.slice(0, 400));
+  await A.page.fill('[data-f=pshZ] [name=a]', '595.00');
+  await A.page.click('[data-f=pshZ] button'); await sleep(1500);
+  const dlg3 = await A.page.evaluate(() => { const d = document.getElementById('dlg'); return d && d.open ? d.innerText.replace(/\s+/g, ' ') : ''; });
+  check('3ד קופאי, חלון Z: בלי תשלומי חוב ובלי מכירות מאוחרות', /K1-Z000001/.test(dlg3) && !/מתשלומי חוב/.test(dlg3) && !/מכירות מאוחרות/.test(dlg3), dlg3.slice(0, 300));
   check('3ב אין שגיאות JS', !A.errs.length, A.errs);
   await A.ctx.close();
 

@@ -202,7 +202,7 @@ describe('חיבור כללי ב-sec-tools ו"דגל כבוי = כמו קודם"
   });
   it('דלוק: הכלים לפני refuseOffTopic; הצהרות קיימות לא נדרסו; מקור ותווית', () => {
     const L = ST.toolsFor('app', Object.assign({ agent: true, feat: {} }, OPT));
-    assert.deepEqual(L.slice(-5), ['queryData', 'calc', 'webSearch', 'readPage', 'refuseOffTopic']); // שלב 3: מודול החיפוש (sec-agent-web) אחרי sec-agent-data ברשימה
+    assert.deepEqual(L.slice(-6), ['queryData', 'calc', 'webSearch', 'readPage', 'sendWebFile', 'refuseOffTopic'] /* 8.12.2026: sendWebFile (sec-agent-grpfile) אחרון */); // שלב 3: מודול החיפוש (sec-agent-web) אחרי sec-agent-data ברשימה
     assert.deepEqual(JSON.parse(JSON.stringify(L)), [...L]);
     const s = ST.sourceOf('queryData', { dataset: 'months' }, { now: 5, fin: FIN, finFrom: 'mirror', mirrorAt: 7 }, 7);
     assert.match(s.l, /ניתוח נתונים – סיכום חודשי.*מראה הכספים בענן/); assert.equal(s.at, 7);

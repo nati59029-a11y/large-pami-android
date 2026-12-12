@@ -101,7 +101,7 @@ async function closings(db, from, to) {
 async function posDays(db, from, to) {
   const a = dayStart(from), b = dayStart(addDay(to, 1));
   const [s, r] = await Promise.all([
-    db.collection('possale').where('soldAt', '>=', a).where('soldAt', '<', b).select('soldAt', 'gross', 'debt', 'st', 'docs').limit(POS_MAX).get(),
+    db.collection('possale').where('soldAt', '>=', a).where('soldAt', '<', b).select('soldAt', 'gross', 'rnd', 'debt', 'st', 'docs').limit(POS_MAX).get(),
     db.collection('posret').where('at', '>=', a).where('at', '<', b).select('at', 'amt', 'gross', 'st', 'docs').limit(POS_MAX).get()]);
   const days = {}, docs = new Set();
   // מסמכי הקופה (ardoc) – ar-inc.js באפליקציה הופך אותם גם לתנועות הכנסה (ar_<id>); האפליקציה מוציאה אותן מ"אחר" כדי לא לספור פעמיים
@@ -111,7 +111,7 @@ async function posDays(db, from, to) {
     const x = doc.data();
     docOf(x);
     if (x.st === 'void' || !Number.isFinite(x.soldAt)) continue;
-    const o = day(ymd(x.soldAt)); o.s += ag(x.gross); o.n++; o.debt += ag(x.debt);
+    const o = day(ymd(x.soldAt)); o.s += ag(x.gross) + ag(x.rnd); o.n++; o.debt += ag(x.debt); // rnd – עיגול מזומן (8.12.2026)
   }
   for (const doc of r.docs) {
     const x = doc.data();
@@ -125,9 +125,9 @@ async function posDays(db, from, to) {
 async function posDay(db, d) {
   const a = dayStart(d), b = dayStart(addDay(d, 1));
   const [s, r] = await Promise.all([
-    db.collection('possale').where('soldAt', '>=', a).where('soldAt', '<', b).select('dev', 'seq', 'soldAt', 'gross', 'debt', 'st', 'custName', 'chk').limit(DAY_MAX).get(),
+    db.collection('possale').where('soldAt', '>=', a).where('soldAt', '<', b).select('dev', 'seq', 'soldAt', 'gross', 'rnd', 'debt', 'st', 'custName', 'chk').limit(DAY_MAX).get(),
     db.collection('posret').where('at', '>=', a).where('at', '<', b).select('dev', 'at', 'amt', 'gross', 'st', 'sale').limit(DAY_MAX).get()]);
-  const sales = s.docs.map((doc) => { const x = doc.data(); return Object.assign({ id: doc.id, dev: String(x.dev || ''), seq: Number.isInteger(x.seq) ? x.seq : null, hm: hm(x.soldAt), t: x.soldAt || 0, gross: ag(x.gross) / 100, debt: ag(x.debt) / 100, st: x.st === 'void' ? 'void' : 'ok' },
+  const sales = s.docs.map((doc) => { const x = doc.data(); return Object.assign({ id: doc.id, dev: String(x.dev || ''), seq: Number.isInteger(x.seq) ? x.seq : null, hm: hm(x.soldAt), t: x.soldAt || 0, gross: (ag(x.gross) + ag(x.rnd)) / 100, debt: ag(x.debt) / 100, st: x.st === 'void' ? 'void' : 'ok' },
     typeof x.custName === 'string' && x.custName ? { cust: x.custName.slice(0, 80) } : {}, x.chk ? { chk: true } : {}); });
   const rets = r.docs.map((doc) => { const x = doc.data(); return Object.assign({ id: doc.id, dev: String(x.dev || ''), hm: hm(x.at), t: x.at || 0, amt: (Number.isInteger(x.amt) ? x.amt : ag(x.gross)) / 100, st: x.st === 'void' ? 'void' : 'ok' },
     typeof x.sale === 'string' ? { sale: x.sale } : {}); });

@@ -2,15 +2,20 @@
 // כשהתוסף "דורך" (arm עם nonce), קובץ שכספית מורידה (blob / קישור הורדה / תשובת fetch או XHR עם קובץ) נתפס,
 // לא נשמר בתיקיית ההורדות, ונשלח ל-bridge.js עם ה-nonce. כשלא דרוך – הדף עובד רגיל לגמרי.
 // מצב היכרות (discover): רושם מבנה של בקשות רשת בלבד – שיטה, נתיב עם מצייני מקום, סטטוס, סוג תוכן, גודל, מפתחות JSON (בלי ערכים),
-// ושמות כותרות הבקשה (בלי ערכים); 0.1.30 – מבנה (בלי ערכים) של מבצע קיים בטופס העריכה (grabSchema). כותרת הרשאה של הדף נשמרת רק בזיכרון של הדף, לקריאה לנקודות קצה של כספית מתוך הדף (call) – לא יוצאת החוצה.
+// ושמות כותרות הבקשה (בלי ערכים); 0.1.33 – ערכי מבצע קיים (promoGet: GET בלבד, רק במצב היכרות; vals: גיבוי מטופס העריכה); 0.1.30 – מבנה (בלי ערכים) של מבצע קיים בטופס העריכה (grabSchema). כותרת הרשאה של הדף נשמרת רק בזיכרון של הדף, לקריאה לנקודות קצה של כספית מתוך הדף (call) – לא יוצאת החוצה.
 (() => {
   'use strict';
   if (window.__cxHook) return;
   const MAX_FILE = 30 * 1024 * 1024, LOG_MAX = 300;
   let armed = null, disc = false, sent = 0;
-  const log = [], blobs = new Map(), auth = new Map();
+  const log = [], blobs = new Map(), auth = new Map(), gh = new Map();
   const FILE_CT = /spreadsheet|excel|ms-excel|csv|octet-stream|vnd\.openxmlformats/i;
   const AUTH_H = /^(authorization|x-[\w-]*token[\w-]*|x-csrf-token|x-xsrf-token)$/i;
+  // 0.1.33 (תיקון בודק 5): הכותרות של promoGet – רשימה סגורה, רק מבקשות GET של הדף עצמו לאותו מקור: Authorization, Accept, X-Requested-With, X-CSRF / XSRF-Token,
+  // וכותרות x-* אחרות שהדף שלח ב-GET. אף פעם כותרת שמשנה שיטה (X-HTTP-Method-Override, X-Method-Override…). הערכים – רק בזיכרון של הדף, לא בדוח
+  const GH = /^(authorization|accept|x-requested-with|x-csrf-token|x-xsrf-token|x-[\w-]{1,40})$/i, GH_BAD = /method|override|tunnel/i;
+  const ghOk = (k) => GH.test(k) && !GH_BAD.test(k);
+  const PV_MAX = 600 * 1024;
   const origin = location.origin;
   // הפניות "נקיות" שנלקחות מיד בטעינה (document_start, לפני כל סקריפט של הדף): סקריפט של הדף שיחליף אחר כך את
   // window.postMessage / btoa / Blob.arrayBuffer / addEventListener לא יראה את ה-nonce ולא יחליף את הקובץ
@@ -81,6 +86,18 @@
       if (m) schemas[m[0]] = Object.assign({ st }, schema(j));
     } catch (e) { /* לא מפריעים לדף */ }
   };
+  // 0.1.33: ערכי מבצע קיים בטופס העריכה (גיבוי ל-promoGet): רק כשה-service worker הדליק (valsOn), רק GET מאותו מקור, רק שני הנתיבים של SCH_RE.
+  // הגוף (JSON, עד PV_MAX) נשמר בזיכרון של הדף עד שה-service worker קורא אותו (vals) – שם הוא עובר רשימה לבנה (sanitize.js promoVal). גם בלי content-type של JSON
+  let valsOn = false, valCap = {};
+  const valsPath = (url, method) => { try { if (!disc || !valsOn || method !== 'GET') return null; const x = new URL(url, location.href); if (x.origin !== origin) return null; const m = SCH_RE.find(([, re]) => re.test(x.pathname)); return m ? { k: m[0], id: (/\/promotions\/(\d+)/.exec(x.pathname) || [])[1] } : null; } catch (e) { return null; } };
+  const grabVals = (url, method, st, getText, j) => {
+    const w = valsPath(url, method);
+    if (!w) return;
+    try {
+      if (j !== undefined) { valCap[w.k] = { id: w.id, st, j }; return; }
+      Promise.resolve(getText()).then((t) => { if (typeof t !== 'string' || t.length > PV_MAX) { valCap[w.k] = { id: w.id, st, err: 'size' }; return; } try { valCap[w.k] = { id: w.id, st, j: JSON.parse(t) }; } catch (e) { valCap[w.k] = { id: w.id, st, err: 'not-json' }; } }).catch(() => {});
+    } catch (e) { /* לא מפריעים לדף */ }
+  };
   let pv = false; // 0.1.11: מהדף הפרטי הראשון בהיכרות – הבקשות מסומנות, וה-service worker מסתיר בהן מקטעי נתיב עם ספרות
   let nrec = 0; // 0.1.29 (תיקון בודק): מונה כל הרשומות – היומן מוגבל ל-LOG_MAX, ובלי המונה אי אפשר לדעת מה נוסף אחרי סימון
   const rec = (e) => { if (!disc) return; if (pv) e.pv = 1; nrec++; log.push(e); if (log.length > LOG_MAX) log.shift(); };
@@ -146,7 +163,7 @@
     const hn = [];
     try {
       const h = new Headers((init && init.headers) || (input && input.headers) || {});
-      h.forEach((v, k) => { hn.push(k); if (AUTH_H.test(k) && new URL(url, location.href).origin === origin) auth.set(k, v); });
+      h.forEach((v, k) => { hn.push(k); const same = new URL(url, location.href).origin === origin; if (AUTH_H.test(k) && same) auth.set(k, v); if (method === 'GET' && ghOk(k) && same) gh.set(k, v); });
     } catch (e) { /* כותרות לא תקינות – הדף יקבל את אותה שגיאה */ }
     const t0 = Date.now();
     const res = await oFetch.apply(this, arguments);
@@ -158,14 +175,15 @@
     const isFile = /attachment/i.test(cd) || FILE_CT.test(ct);
     let sz = +res.headers.get('content-length') || null, keys;
     if (armed && isFile && res.ok) { const buf = await res.arrayBuffer(); sz = buf.byteLength; await send(buf, fileName(cd, url), ct, via); }
-    else if (disc && /json/i.test(ct)) { try { const j = await res.json(); keys = shape(j, 0); grabSchema(url, method, res.status, j); } catch (e) { /* לא JSON */ } }
+    else if (disc && /json/i.test(ct)) { try { const j = await res.json(); keys = shape(j, 0); grabSchema(url, method, res.status, j); grabVals(url, method, res.status, null, j); } catch (e) { /* לא JSON */ } }
+    else if (valsPath(url, method)) grabVals(url, method, res.status, () => res.text());
     rec(Object.assign({ m: method, st: res.status, ct: ct.split(';')[0].slice(0, 60), sz, ms: Date.now() - t0, file: isFile || undefined, rh: hn.slice(0, 20), keys, via }, tmplPath(url)));
   }
   // 5) XHR
   const X = XMLHttpRequest.prototype, oOpenX = X.open, oSend = X.send, oSet = X.setRequestHeader;
   X.open = function (m, u) { this.__cx = { m: String(m || 'GET').toUpperCase(), u: String(u), hn: [] }; return oOpenX.apply(this, arguments); };
   X.setRequestHeader = function (k, v) {
-    if (this.__cx) { this.__cx.hn.push(String(k).toLowerCase()); try { if (AUTH_H.test(k) && new URL(this.__cx.u, location.href).origin === origin) auth.set(String(k).toLowerCase(), v); } catch (e) { /* */ } }
+    if (this.__cx) { this.__cx.hn.push(String(k).toLowerCase()); try { const same = new URL(this.__cx.u, location.href).origin === origin, kl = String(k).toLowerCase(); if (AUTH_H.test(k) && same) auth.set(kl, v); if (this.__cx.m === 'GET' && ghOk(kl) && same) gh.set(kl, v); } catch (e) { /* */ } }
     return oSet.apply(this, arguments);
   };
   X.send = function () {
@@ -180,7 +198,10 @@
           if (r instanceof Blob || r instanceof ArrayBuffer) { sz = r.byteLength || r.size; send(r, fileName(cd, c.u), ct, 'xhr'); }
           else if (typeof r === 'string') { const b = new TextEncoder().encode(r); sz = b.byteLength; send(b.buffer, fileName(cd, c.u), ct, 'xhr'); }
         } else if (disc && /json/i.test(ct)) {
-          try { const j = x.responseType === 'json' ? x.response : JSON.parse(x.responseText); keys = shape(j, 0); grabSchema(c.u, c.m, x.status, j); } catch (e) { /* */ }
+          try { const j = x.responseType === 'json' ? x.response : JSON.parse(x.responseText); keys = shape(j, 0); grabSchema(c.u, c.m, x.status, j); grabVals(c.u, c.m, x.status, null, j); } catch (e) { /* */ }
+        } else if (valsPath(c.u, c.m)) {
+          if (x.responseType === 'json') grabVals(c.u, c.m, x.status, null, x.response == null ? undefined : x.response);
+          else if (x.responseType === '' || x.responseType === 'text') grabVals(c.u, c.m, x.status, () => x.responseText);
         }
         rec(Object.assign({ m: c.m, st: x.status, ct: ct.split(';')[0].slice(0, 60), sz, ms: Date.now() - t0, file: isFile || undefined, rh: c.hn.slice(0, 20), keys, via: 'xhr' }, tmplPath(c.u)));
       } catch (e) { /* */ }
@@ -203,12 +224,115 @@
     if (buf.byteLength > MAX_FILE) return { st: r.status, err: 'size' };
     return { st: r.status, ct, name: fileName(r.headers.get('content-disposition'), u.href), b64: b64(buf) };
   }
+  // 0.1.33: ערכי מבצע קיים – קריאת GET בלבד מתוך הדף, עם ההרשאה והכותרות שהדף עצמו שלח. רק במצב היכרות, רק אותו מקור, רק
+  // /bo/promotions/{id} או /bo/promotions/{id}/get_barcodes עם מזהה מספרי. אין כאן POST / PUT / DELETE בכלל. הגוף חוזר רק ל-service worker (רשימה לבנה שם)
+  async function promoGet(id, which) {
+    if (!disc) return { st: 0, err: 'off' };
+    if (!/^\d{1,10}$/.test(String(id)) || (which !== 'promo' && which !== 'barcodes')) return { st: 0, err: 'arg' };
+    const u = new URL('/bo/promotions/' + String(id) + (which === 'barcodes' ? '/get_barcodes' : ''), location.href);
+    if (u.origin !== origin) return { st: 0, err: 'origin' };
+    const h = new Headers();
+    gh.forEach((v, k) => { if (ghOk(k)) { try { h.set(k, v); } catch (e) { /* */ } } });
+    if (!h.has('accept')) h.set('Accept', 'application/json, text/plain, */*');
+    if (!h.has('x-requested-with')) h.set('X-Requested-With', 'XMLHttpRequest');
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15e3);
+    try {
+      const r = await oFetch(u.href, { method: 'GET', credentials: 'include', headers: h, cache: 'no-store', redirect: 'error', signal: ac.signal });
+      const ct = (r.headers.get('content-type') || '').split(';')[0].slice(0, 60);
+      const t = await r.text();
+      if (t.length > PV_MAX) return { st: r.status, ct, err: 'size', sz: t.length };
+      if (!r.ok) return { st: r.status, ct, err: 'status', sz: t.length };
+      try { return { st: r.status, ct, sz: t.length, j: JSON.parse(t) }; } catch (e) { return { st: r.status, ct, err: 'not-json', sz: t.length }; }
+    } catch (e) { return { st: 0, err: e && e.name === 'AbortError' ? 'timeout' : 'net' }; } finally { clearTimeout(tm); }
+  }
+  // ---------- 0.1.36: האזנה למסוף האשראי (pp) – גם בדף הקופה, הקשבה בלבד ----------
+  // כבוי לגמרי עד שה-service worker מדליק (בעל העסק לחץ "האזנה למסוף אשראי" בחלון התוסף). גם כשדלוק: לא לוחצים, לא שולחים, לא משנים ולא מעכבים
+  // שום הודעה של הדף – רק מסתכלים על ההודעות שהדף מחליף עם התוסף של כספית (window.postMessage, chrome.runtime.sendMessage / connect, CustomEvent)
+  // ורושמים אותן אחרי ניקוי (lib/pp.js – נטען לפני הקובץ הזה, באותו עולם). ההעברה ל-bridge.js באירוע של document בשם שכולל את ה-nonce
+  // (לא window.postMessage – כדי שהדף והתוסף של כספית לא יקבלו הודעה זרה).
+  const PPX = window.CxPP || null;
+  const oDispatch = EventTarget.prototype.dispatchEvent, CE = window.CustomEvent;
+  const PP_MAX = 300, PP_OTHER = 15, PP_BUF = 50;
+  let ppN = null, ppInst = false, ppLive = false, ppCnt = 0, ppOther = 0, ppSkip = 0;
+  const ppBuf = [];
+  const ppEmit = (r) => {
+    if (!r) return;
+    if (!ppN) { if (ppBuf.length < PP_BUF) ppBuf.push(r); return; } // לפני ההדלקה (ppEarly) – בזיכרון של הדף בלבד, אחרי ניקוי
+    try { RA(oDispatch, document, [new CE('cxpp-' + ppN, { detail: JSON.stringify(r) })]); } catch (e) { /* */ }
+  };
+  const ppPush = (via, data) => {
+    if (!ppLive || !PPX) return;
+    try {
+      if (data && typeof data === 'object' && data.__cx) return; // ההודעות של התוסף שלנו
+      if (!PPX.rel(data)) { ppSkip++; if (ppOther >= PP_OTHER) return; ppOther++; ppEmit({ at: Date.now(), via: via + '-x', keys: PPX.keysOnly(data, 0) }); return; }
+      if (ppCnt >= PP_MAX) return;
+      ppCnt++;
+      ppEmit(PPX.rec(via, data));
+    } catch (e) { /* לא מפריעים לדף */ }
+  };
+  function ppInstall() {
+    if (ppInst || !PPX) return ppInst;
+    ppInst = true;
+    // הודעות חלון (גם מהתוסף של כספית בחזרה לדף) – מאזין פסיבי בלבד
+    RA(addEv, window, ['message', (e) => { ppPush(e.source === window ? 'msg' : 'msg-f', e.data); }, true]);
+    const rt = window.chrome && window.chrome.runtime;
+    try {
+      if (rt && typeof rt.sendMessage === 'function') {
+        const oSM = rt.sendMessage;
+        rt.sendMessage = function () {
+          const a = Array.prototype.slice.call(arguments);
+          ppPush('rt', typeof a[0] === 'string' ? a[1] : a[0]);
+          const li = a.length - 1;
+          if (li >= 0 && typeof a[li] === 'function') { const cb = a[li]; a[li] = function (r) { ppPush('rt-re', r); return cb.apply(this, arguments); }; }
+          const ret = oSM.apply(this, a);
+          if (ret && typeof ret.then === 'function') { try { ret.then((r) => ppPush('rt-re', r), () => {}); } catch (e) { /* */ } }
+          return ret;
+        };
+      }
+      if (rt && typeof rt.connect === 'function') {
+        const oC = rt.connect;
+        rt.connect = function () {
+          const p = oC.apply(this, arguments);
+          try {
+            if (p && typeof p.postMessage === 'function') { const oPM = p.postMessage; p.postMessage = function (m) { ppPush('port', m); return oPM.apply(this, arguments); }; }
+            if (p && p.onMessage && typeof p.onMessage.addListener === 'function') p.onMessage.addListener((m) => ppPush('port-re', m));
+          } catch (e) { /* */ }
+          return p;
+        };
+      }
+    } catch (e) { /* chrome.runtime לא ניתן להחלפה – נשארות הודעות החלון והאירועים */ }
+    try {
+      EventTarget.prototype.dispatchEvent = function (ev) {
+        try { if (ev instanceof CE && ev.detail != null && !/^cxpp-/.test(ev.type)) ppPush('ev-' + String(ev.type).replace(/[^\w-]/g, '').slice(0, 16), ev.detail); } catch (e) { /* */ }
+        return RA(oDispatch, this, arguments);
+      };
+    } catch (e) { /* */ }
+    ppEmit({ at: Date.now(), via: 'info', d: { rt: !!rt, sm: !!(rt && rt.sendMessage), cn: !!(rt && rt.connect), path: String(location.pathname || '').slice(0, 40), early: ppN ? 0 : 1 } });
+    return true;
+  }
+  // ppEarly – מ-content/pp-early.js (נרשם רק בזמן שההאזנה דלוקה): התקנה כבר בטעינה, כדי לא לפספס חיבור שהדף פותח מיד. בלי nonce – רק לזיכרון
+  function ppEarly() { if (!PPX) return false; ppLive = true; return ppInstall(); }
+  // pp(nonce) – הדלקה בלשונית (ה-service worker, אחרי שהדף נטען); pp(null) – כיבוי (המאזינים נשארים אבל לא רושמים כלום)
+  function pp(n) {
+    if (typeof n !== 'string' || n.length < 16) { ppN = null; ppLive = false; ppBuf.length = 0; return false; }
+    if (!PPX) return false;
+    ppN = n; ppLive = true;
+    ppInstall();
+    while (ppBuf.length) ppEmit(ppBuf.shift());
+    return true;
+  }
+  const ppStat = () => ({ on: !!ppN, live: ppLive, inst: ppInst, n: ppCnt, other: ppOther, skip: ppSkip });
+
   const api = Object.freeze({
+    pp, ppEarly, ppStat, // 0.1.36
     arm(n) { armed = typeof n === 'string' && n.length >= 16 ? n : null; sent = 0; return !!armed; },
     disarm() { armed = null; },
-    discover(on) { disc = !!on; if (!disc) { log.length = 0; pv = false; schemas = {}; } return disc; },
+    discover(on) { disc = !!on; if (!disc) { log.length = 0; pv = false; schemas = {}; valsOn = false; valCap = {}; } return disc; },
     schemas() { return JSON.parse(JSON.stringify(schemas)); }, // 0.1.30: צורה בלבד (בלי ערכים)
     schemaReset() { schemas = {}; },
+    promoGet, // 0.1.33
+    valsOn(on) { valsOn = !!on && disc; valCap = {}; return valsOn; },
+    vals() { const o = valCap; valCap = {}; return o; },
     privMark(on) { pv = !!on; return pv; },
     netLog() { return log.slice(); },
     netN() { return nrec; },

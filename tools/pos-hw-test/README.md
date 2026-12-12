@@ -66,3 +66,7 @@ cd firebase && npm run test:pos             # שרת: tests/pos-ops.test.js (כ�
 - **התנגשויות:** המסך מכריע ב-`posconf`. מי שיוצר רשומות `posconf` (ש3, סנכרון) – עוד לא קיים.
 - **סיור מודרך** על המסך – לא נבנה (יש עזרה קצרה ומדריך התקנה).
 - **מספר הפונקציות בבדיקות** (193→197) ורשימת `test:pos` ב-`package.json` – שורות משותפות שיתנגשו במיזוג עם מודולים אחרים.
+
+## תחנת הדפסת קבלות (7.12.2026)
+- מדפסת `{type:'remote'}` ב-`pos-hw.js` / `pos-devices.js`: הקבלה נשלחת בענן (`b/{bizId}/posprnq`) למכשיר אחר עם מדפסת; `www/pos-rstation.js` – צד התחנה. בלי מגירה מרחוק.
+- בדיקה: `node tools/pos-hw-test/pos-rstation.test.js` (Firestore REST מדומה: הצלחה, אין תחנה, ביטול אחרי זמן, תקלה בתחנה, קבלה גדולה, והתחנה עצמה). חוקים: `firebase/tests/pos-prn-rules.test.js`.

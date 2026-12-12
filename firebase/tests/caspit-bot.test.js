@@ -1105,3 +1105,376 @@ describe('רובוט כספית – סבב 2: התראת איחור משעות �
     await adm().doc(`b/${A}/private/cxbot`).set({ lr: null }, { merge: true });
   });
 });
+
+describe('רובוט כספית – 0.1.31 העברת מבצעים חדשים (promoQ / promoMark / report promo)', () => {
+  let TB;
+  const D = (k) => adm().doc(`b/${B}/${k}`);
+  const q1 = (body) => bot(TB, Object.assign({ ver: '0.1.31' }, body));
+  const NEW = Date.now() + 3600e3; // נוצר אחרי promoCut (שייקבע בקריאה הראשונה ל-promoQ)
+  const R1 = 'p' + 'r'.repeat(8), R2 = 'p' + 's'.repeat(8);
+  before(async () => {
+    TB = (await ok('cxBotTok', MB, { op: 'new' })).token;
+    const d = adm(), b = d.batch(), fut = BOT.addDays(today, 30);
+    b.set(D('push_tokens/' + MB), { pushTokens: ['tokB'] });
+    b.set(D('prod/p1'), { name: 'קולה', barcode: '7290000000017', cx: '101' });
+    b.set(D('cxItem/101'), { c: '101', pid: 'p1', st: 'link' });
+    b.set(D('prod/p2'), { name: 'במבה', barcode: '7290000000024' }); // בלי cx – לפי הברקוד בקטלוג האחרון
+    b.set(D('cxcfg/seenBc'), { s: '7290000000024\t102\n7290000000031\t103' });
+    b.set(D('prod/p3'), { name: 'חדש', barcode: '7290000009999', cx: '900001' });
+    b.set(D('cxItem/900001'), { c: '900001', pid: 'p3', nw: true }); // עוד לא בכספית
+    const P = (id, o) => { const v = Object.assign({ on: true, cx: 'q', at: 1, upd: 5, pids: ['p1'], crAt: NEW }, o); if (v.crAt === null) delete v.crAt; b.set(D('promo/' + id), v); };
+    P('a1', { n: 'קולה 2 ב-12', type: 'nForX', cnt: 2, price: 1200, at: 1 });
+    P('a2', { n: 'במבה 10%', type: 'pct', pct: 10, pids: ['p2', 'p1'], from: fut, to: BOT.addDays(fut, 10), at: 2 });
+    P('a3', { n: 'קולה ב-5', type: 'fixed', price: 500, at: 3 });
+    P('m1', { n: 'לפי קטגוריה', type: 'pct', pct: 5, pids: [], cats: ['c1'], at: 4 });
+    P('m2', { n: 'סל', type: 'basket', minAmt: 100, pct: 5, at: 5 });
+    P('m3', { n: 'מוצר חדש', type: 'fixed', price: 300, pids: ['p3'], at: 6 });
+    P('m4', { n: 'מועדון', type: 'fixed', price: 300, clubOnly: true, at: 7 });
+    P('o1', { n: 'כבוי', type: 'fixed', price: 300, on: false, at: 8 });
+    P('o2', { n: 'נגמר', type: 'fixed', price: 300, to: BOT.addDays(today, -1), at: 9 });
+    P('z1', { n: 'כבר הועבר', type: 'fixed', price: 300, cx: 'ok', at: 10 });
+    // ישנים (תיקון בודק 1): מתאימים בדיוק להעברה, אבל נוצרו לפני ההפעלה – בלי crAt / crAt לפני promoCut
+    P('q1', { n: 'ישן שנערך', type: 'fixed', price: 400, at: 11, crAt: null });
+    P('q2', { n: 'ישן עם תאריך', type: 'fixed', price: 400, at: 12, crAt: 5 });
+    await b.commit();
+  });
+
+  it('pqPlan / pqNew: מיפוי סוגים, ברירת מחדל לתאריך סיום (+שנה), מחיר באגורות, סיבות לטיפול ידני; "חדש" רק crAt ≥ promoCut', () => {
+    const t = '2026-12-07', pl = (p, c) => BOT.pqPlan('x', Object.assign({ n: 'מ', on: true, pids: ['a'] }, p), t, c || ['7']);
+    assert.deepEqual(pl({ type: 'fixed', price: 1990 }).x, { id: 'x', n: 'מ', k: 'fixed', buy: 1, val: 19.9, dt: 'ש"ח', from: '07/12/2026', to: '07/12/2027', items: ['7'] });
+    assert.deepEqual([pl({ type: 'nForX', n: 3, price: 1000 }).why, pl({ type: 'nForX', cnt: 3, price: 1000 }).x.buy], ['name', 3], 'נתון ישן: n = הכמות ובלי שם → ידני');
+    assert.equal(pl({ type: 'pct', pct: 12.5, from: '2026-12-01', to: '2026-12-31' }).x.from, '07/12/2026');
+    assert.equal(pl({ type: 'pct', pct: 100 }).why, 'value');
+    assert.equal(pl({ type: 'bxgy' }).why, 'type');
+    assert.equal(pl({ type: 'fixed', price: 0 }).why, 'value');
+    assert.equal(pl({ type: 'fixed', price: 5, maxPerCust: 2 }).why, 'limit');
+    assert.equal(pl({ type: 'fixed', price: 5, custGrp: 'g' }).why, 'club');
+    assert.equal(pl({ type: 'fixed', price: 5 }, ['']).why, 'no-code');
+    assert.equal(pl({ type: 'fixed', price: 5, pids: Array.from({ length: 31 }, (_, i) => 'p' + i) }, []).why, 'many-items');
+    assert.deepEqual(pl({ type: 'fixed', price: 5, on: false }), { off: 'off' });
+    assert.deepEqual(pl({ type: 'fixed', price: 5, to: '2026-12-06' }), { off: 'ended' });
+    assert.equal(BOT.addYear('2028-02-29'), '2029-02-28');
+    assert.deepEqual([BOT.pqNew({ crAt: 10 }, 10), BOT.pqNew({ crAt: 9 }, 10), BOT.pqNew({}, 10), BOT.pqNew({ crAt: 10 }, null), BOT.pqNew({ crAt: '11' }, 10)], [true, false, false, false, false]);
+  });
+
+  it('תיקון 1: promoCut נקבע פעם אחת (גם בשתי קריאות במקביל) ולא משתנה; ישנים → רק man "old" עם הסיבה, אף פעם לא list', async () => {
+    assert.equal((await D('cxcfg/main').get()).get('promoCut'), undefined);
+    const t0 = Date.now();
+    const [ra, rb] = await Promise.all([q1({ op: 'promoQ', max: 0 }), q1({ op: 'promoQ', max: 0 })]);
+    assert.deepEqual([ra.code, rb.code], [200, 200], JSON.stringify([ra.body, rb.body]));
+    const cut = (await D('cxcfg/main').get()).get('promoCut');
+    assert.ok(Number.isInteger(cut) && cut >= t0 && cut <= Date.now(), String(cut));
+    await q1({ op: 'promoQ', max: 0 });
+    assert.equal((await D('cxcfg/main').get()).get('promoCut'), cut, 'לא זז');
+    const r = await q1({ op: 'promoQ', max: 10 });
+    assert.ok(!r.body.list.some((x) => ['q1', 'q2'].includes(x.id)));
+    const old = r.body.man.filter((x) => x.why === 'old');
+    assert.deepEqual(old.map((x) => x.id).sort(), ['q1', 'q2']);
+    assert.ok(old.every((x) => x.r === 'מבצע ישן – להוסיף בכספית ידנית אם צריך'));
+    // גם אחרי עריכה / הדלקה באפליקציה (cx:'q', upd חדש) – עדיין ישן
+    await D('promo/q1').update({ upd: 99, cx: 'q', on: true });
+    assert.ok((await q1({ op: 'promoQ', max: 10 })).body.man.some((x) => x.id === 'q1' && x.why === 'old'));
+    // ושרת לא מאפשר לרשום אותו (p)
+    assert.equal((await q1({ op: 'promoMark', id: 'q1', st: 'p', nm: 'x', run: R1 })).body.reason, 'promo-old');
+    assert.equal((await q1({ op: 'promoMark', id: 'q2', st: 'p', nm: 'x', run: R1 })).body.reason, 'promo-old');
+    assert.equal((await D('cxPromo/q1').get()).exists, false);
+  });
+
+  it('promoQ: רק חדשים עם cx:q בלי רישום, עד max (הישן קודם, more); קוד מ-cxItem מקושר או מהברקוד; nw / קטגוריה / סל / מועדון → ידני; כבוי / נגמר → off', async () => {
+    const r = await q1({ op: 'promoQ', max: 2 });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.deepEqual(r.body.list.map((x) => [x.id, x.k, x.buy, x.val, x.dt, x.items.join(',')]), [['a1', 'nForX', 2, 12, 'ש"ח', '101'], ['a2', 'pct', 1, 10, 'אחוז הנחה', '102,101']]);
+    assert.equal(r.body.more, 2, 'a3 ו-m3 – מעבר למגבלה, בלי לקרוא מוצרים'); assert.equal(r.body.off, 2); assert.equal(r.body.ed, 0);
+    assert.deepEqual(r.body.man.map((x) => x.id + ':' + x.why).sort(), ['m1:cats', 'm2:type', 'm4:club', 'q1:old', 'q2:old']);
+    const r10 = await q1({ op: 'promoQ', max: 10 });
+    assert.deepEqual(r10.body.list.map((x) => x.id), ['a1', 'a2', 'a3']);
+    assert.deepEqual(r10.body.man.map((x) => x.id + ':' + x.why).sort(), ['m1:cats', 'm2:type', 'm3:no-code', 'm4:club', 'q1:old', 'q2:old']);
+    assert.equal((await q1({ op: 'promoQ', max: BOT.PQ_MAX + 1 })).body.reason, 'bad-max'); // 0.1.32: PQ_MAX = 300 (בלי מגבלת מספר)
+    assert.equal((await q1({ op: 'promoQ', max: 1, x: 1 })).body.reason, 'bad-field');
+  });
+
+  it('תיקון 6: promoQ עם ids – רק המבצעים שאושרו (ונבדקים שוב); ids לא תקין → bad-ids', async () => {
+    const r = await q1({ op: 'promoQ', max: 3, ids: ['a3', 'q1', 'zz'] });
+    assert.deepEqual(r.body.list.map((x) => x.id), ['a3']);
+    assert.deepEqual(r.body.man.map((x) => x.id + ':' + x.why), ['q1:old'], 'ישן לא הופך לחדש גם אם אושר');
+    for (const ids of [[], 'a1', ['a b'], Array.from({ length: BOT.PQ_MAX + BOT.PQ_CL + 1 }, (_, i) => 'x' + i)]) assert.equal((await q1({ op: 'promoQ', max: 3, ids })).body.reason, 'bad-ids', JSON.stringify(ids));
+  });
+
+  it('promoMark: run חובה; p רק פעם אחת; d רק אחרי p, cx → ok; עריכה אחרי d → "ed" (שונה אחרי ההעברה); x משחרר; נערך בין p ל-d → ed; לא מוחק כלום', async () => {
+    const mk = (id, st, run) => q1({ op: 'promoMark', id, st, nm: 'שם', run: run || R1 });
+    assert.equal((await q1({ op: 'promoMark', id: 'a1', st: 'p', nm: 'שם' })).body.reason, 'bad-mark', 'בלי run');
+    assert.equal((await mk('a1', 'd')).body.reason, 'promo-not-claimed');
+    assert.equal((await mk('a1', 'p')).code, 200);
+    assert.equal((await mk('a1', 'p')).body.reason, 'promo-claimed');
+    let r = await q1({ op: 'promoQ', max: 3 });
+    assert.equal(r.body.busy, 1, 'p צעיר – ריצה באמצע: לא נוגעים, לא ב-list ולא ב-cl');
+    assert.ok(!r.body.list.some((x) => x.id === 'a1') && !r.body.cl.length);
+    assert.equal((await mk('a1', 'd')).code, 200);
+    assert.equal((await mk('a1', 'd')).body.dup, true);
+    assert.equal((await D('promo/a1').get()).get('cx'), 'ok');
+    assert.equal((await D('cxPromo/a1').get()).get('st'), 'd');
+    await D('promo/a1').update({ cx: 'q', upd: 9 }); // נערך באפליקציה אחרי ההעברה
+    r = await q1({ op: 'promoQ', max: 3 });
+    assert.equal(r.body.ed, 1); assert.ok(!r.body.list.some((x) => x.id === 'a1'));
+    assert.equal((await D('promo/a1').get()).get('cx'), 'ed', 'הערה ב\': מסומן "שונה אחרי ההעברה", לא נשאר q');
+    assert.equal((await q1({ op: 'promoQ', max: 3 })).body.ed, 0, 'כבר לא בתור');
+    // x: שחרור, ואז אפשר לרשום שוב
+    assert.equal((await mk('a3', 'x')).body.reason, 'promo-not-claimed');
+    assert.equal((await mk('a3', 'p')).code, 200);
+    assert.equal((await mk('a3', 'x')).code, 200);
+    assert.equal((await mk('a3', 'p')).code, 200);
+    await D('promo/a3').update({ upd: 77 }); // נערך בין p ל-d
+    assert.equal((await mk('a3', 'd')).code, 200);
+    assert.equal((await D('promo/a3').get()).get('cx'), 'ed', 'נערך מאז הרישום – לא ok אלא "שונה אחרי ההעברה"');
+    assert.equal((await mk('nope', 'p')).body.reason, 'no-promo');
+    assert.equal((await mk('z1', 'p')).body.reason, 'promo-not-q');
+    assert.equal((await mk('m2', 'p')).body.reason, 'promo-not-ready');
+    assert.equal((await q1({ op: 'promoMark', id: 'a2', st: 'q', run: R1 })).body.reason, 'bad-mark');
+    assert.equal((await q1({ op: 'promoMark', id: 'a2', st: 'm', run: R1 })).body.reason, 'bad-mark', 'm רק בבדיקת קריסה (rc)');
+    assert.equal((await q1({ op: 'promoMark', id: 'a2', st: 'x', run: R1, rc: true })).body.reason, 'bad-mark');
+    assert.equal((await D('promo/m1').get()).exists, true);
+  });
+
+  it('תיקון 3: x / d רק מאותה ריצה ואותו מחשב כמו p (בטרנזקציה); rc – רק על p ישן מאותו מחשב', async () => {
+    const mk = (id, st, run, rc) => q1(Object.assign({ op: 'promoMark', id, st, nm: 'שם', run }, rc ? { rc: true } : {}));
+    assert.equal((await mk('a2', 'p', R1)).code, 200);
+    assert.equal((await mk('a2', 'x', R2)).body.reason, 'promo-not-owner');
+    assert.equal((await mk('a2', 'd', R2)).body.reason, 'promo-not-owner');
+    assert.equal((await mk('a2', 'd', R2, true)).body.reason, 'promo-not-owner', 'rc על p צעיר – לא');
+    assert.equal((await D('cxPromo/a2').get()).get('st'), 'p');
+    // מחשב אחר (אסימון חדש לעסק) – אותה ריצה, ובכל זאת לא
+    TB = (await ok('cxBotTok', MB, { op: 'new' })).token;
+    assert.equal((await mk('a2', 'x', R1)).body.reason, 'promo-not-owner');
+    assert.equal((await mk('a2', 'd', R1)).body.reason, 'promo-not-owner');
+    await D('cxPromo/a2').update({ at: Date.now() - BOT.PQ_STALE - 1000 }); // ישן
+    assert.equal((await mk('a2', 'd', R2, true)).body.reason, 'promo-not-owner', 'rc – רק מאותו מחשב');
+    assert.equal((await D('cxPromo/a2').get()).get('st'), 'p');
+    assert.equal((await D('promo/a2').get()).get('cx'), 'q');
+  });
+
+  it('תיקון 4: p ישן לא חוסם – לא נספר ב-max, man "stale" + cl (מאותו מחשב); rc d / m; מנהל משחרר (promoRel) – רק תקוע', async () => {
+    const dev = (await D('private/cxbot').get()).get('id');
+    await D('cxPromo/a1').set({ st: 'p', nm: 'קולה 2 ב-12', at: Date.now() - BOT.PQ_STALE - 1000, run: R1, dev, pu: 5 }); // נתוני בדיקה: מדמים קריסה ישנה
+    await D('promo/a1').update({ cx: 'q' });
+    await D('cxPromo/a2').update({ dev });
+    await D('cxPromo/m3').set({ st: 'p', nm: 'מוצר חדש', at: Date.now() - BOT.PQ_STALE - 1000, run: R1, dev: 'other', pu: 5 });
+    const r = await q1({ op: 'promoQ', max: 1 });
+    assert.equal(r.body.list.length, 0, 'a3 כבר הועבר (ed) – אין עוד חדשים; התקועים לא תופסים מקום');
+    assert.deepEqual(r.body.cl.map((x) => x.id).sort(), ['a1', 'a2'], 'רק מהמחשב הזה');
+    const st = r.body.man.filter((x) => x.why === 'stale');
+    assert.deepEqual(st.map((x) => x.id).sort(), ['a1', 'a2', 'm3']);
+    assert.equal(r.body.man[0].why, 'stale', 'תקועים בראש הרשימה'); assert.match(st[0].r, /לשחרר באפליקציה/);
+    // max לא נתפס: מבצע חדש נוסף נכנס ל-list גם עם max 1
+    await D('promo/a4').set({ n: 'עוד חדש', type: 'fixed', price: 250, on: true, cx: 'q', at: 20, upd: 1, pids: ['p1'], crAt: NEW });
+    assert.deepEqual((await q1({ op: 'promoQ', max: 1 })).body.list.map((x) => x.id), ['a4']);
+    // בדיקת קריסה: a2 נמצא בשם → d (rc); a1 לא נמצא → m (rc)
+    assert.equal((await q1({ op: 'promoMark', id: 'a2', st: 'd', run: R2, rc: true })).code, 200);
+    assert.equal((await D('promo/a2').get()).get('cx'), 'ok');
+    assert.equal((await q1({ op: 'promoMark', id: 'a1', st: 'm', run: R2, rc: true })).code, 200);
+    const r2 = await q1({ op: 'promoQ', max: 1 });
+    assert.ok(r2.body.man.some((x) => x.id === 'a1' && x.why === 'check' && /ידנית/.test(x.r))); assert.ok(!r2.body.cl.some((x) => x.id === 'a1'));
+    // האפליקציה: info מציג תקועים; מנהל משחרר; עובד / עסק אחר – לא
+    const i = await ok('cxBotTok', MB, { op: 'info' });
+    assert.deepEqual(i.pstuck.map((x) => x.id + ':' + x.st).sort(), ['a1:m', 'm3:p']);
+    assert.equal((await call('cxBotTok', E1, { op: 'promoRel', id: 'a1' })).reason, 'manager-only');
+    assert.equal((await call('cxBotTok', MGR, { op: 'promoRel', id: 'a1' })).reason, 'promo-not-stuck', 'עסק אחר – אין רישום אצלו');
+    assert.equal((await ok('cxBotTok', MB, { op: 'promoRel', id: 'a1' })).ok, true);
+    assert.equal((await D('cxPromo/a1').get()).get('st'), 'x');
+    assert.equal((await D('cxPromo/a1').get()).get('relBy'), MB);
+    await D('cxPromo/a4').set({ st: 'p', nm: 'x', at: Date.now(), run: R1, dev, pu: 1 });
+    assert.equal((await call('cxBotTok', MB, { op: 'promoRel', id: 'a4' })).reason, 'promo-not-stuck', 'p צעיר – ריצה אולי עדיין רצה');
+    assert.equal((await call('cxBotTok', MB, { op: 'promoRel', id: 'a b' })).reason, 'bad-id');
+    assert.equal((await call('cxBotTok', MB, { op: 'promoRel', id: 'a1', x: 1 })).reason, 'bad-field');
+    // אחרי שחרור: חוזר להיות מועמד (התוסף יחפש בשם לפני יצירה)
+    assert.ok((await q1({ op: 'promoQ', max: 3 })).body.list.some((x) => x.id === 'a1'));
+  });
+
+  it('report promo: נשמר pp (מספרים בלבד); אזעקה → התראה למנהל בעברית; קלט פגום נדחה', async () => {
+    const run = 'p' + 'z'.repeat(9);
+    assert.equal((await q1({ op: 'report', kind: 'promo', run, st: 'ok', n: { ok: 2, man: 1, zz: 5 } })).code, 200);
+    assert.deepEqual((await D('private/cxbot').get()).get('pp').n, { ok: 2, man: 1 });
+    PUSH.length = 0;
+    const r = await bot(TB, { op: 'report', ver: '0.1.31', kind: 'promo', run, st: 'alarm', c: 'promo-push-alarm', n: {} }, { o: { send } });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.equal((await D('private/cxbot').get()).get('pp').st, 'alarm');
+    assert.ok(PUSH.some((m) => /מבצעים/.test(JSON.stringify(m))), JSON.stringify(PUSH));
+    assert.equal((await q1({ op: 'report', kind: 'promo', run, st: 'weird' })).body.reason, 'bad-report');
+  });
+});
+
+describe('רובוט כספית – 0.1.32 העברה אוטומטית של מבצעים (promoQ / promoMark auto, promoAutoOff, cxBotTok promoAuto)', () => {
+  let TB;
+  const D = (k) => adm().doc(`b/${B}/${k}`);
+  const FV = () => require(require.resolve('firebase-admin/firestore', { paths: [FN] })).FieldValue;
+  const q1 = (body) => bot(TB, Object.assign({ ver: '0.1.32' }, body));
+  const NEW = Date.now() + 7200e3;
+  const RA = 'a' + 'q'.repeat(9), RB = 'a' + 'w'.repeat(9);
+  const IDS = Array.from({ length: 12 }, (_, i) => 'au' + String(i).padStart(2, '0'));
+  before(async () => {
+    TB = (await ok('cxBotTok', MB, { op: 'new' })).token;
+    const b = adm().batch();
+    IDS.forEach((id, i) => b.set(D('promo/' + id), { n: 'אוטו ' + i, type: 'fixed', price: 300 + i, on: true, cx: 'q', at: 100 + i, upd: 1, pids: ['p1'], crAt: NEW }));
+    b.set(D('promo/aold'), { n: 'ישן אוטו', type: 'fixed', price: 300, on: true, cx: 'q', at: 99, upd: 1, pids: ['p1'], crAt: 5 });
+    b.set(D('cxcfg/main'), { promoAutoOff: FV().delete(), promoAuto: FV().delete(), promoAutoOn: FV().delete() }, { merge: true }); // האזעקה מהבדיקה הקודמת – מתחילים מברירת המחדל
+    await b.commit();
+  });
+
+  it('ברירת מחדל – פועל; promoQ auto: כל התור בלי מגבלת מספר (12 > 10 הישן), בלי ids; ישן – לעולם לא list; max עד 300', async () => {
+    const r = await q1({ op: 'promoQ', max: BOT.PQ_MAX, auto: true });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.equal(r.body.auto, true); assert.equal(r.body.pauto.on, true); assert.equal(r.body.pauto.off, null);
+    const ids = r.body.list.map((x) => x.id);
+    assert.ok(IDS.every((id) => ids.includes(id)), JSON.stringify(ids));
+    assert.ok(!ids.includes('aold') && r.body.man.some((x) => x.id === 'aold' && x.why === 'old'), 'ישן → man old');
+    assert.ok(!r.body.more);
+    assert.equal((await q1({ op: 'promoQ', max: 3, auto: true, ids: ['au00'] })).body.reason, 'bad-ids', 'auto – בלי ids');
+    assert.equal((await q1({ op: 'promoQ', max: 3, auto: 1 })).body.reason, 'bad-ids');
+    assert.equal((await q1({ op: 'promoMark', id: 'aold', st: 'p', nm: 'x', run: RA, auto: true })).body.reason, 'promo-old', 'ישן – גם באוטומטי');
+    assert.equal((await q1({ op: 'promoMark', id: 'au00', st: 'd', nm: 'x', run: RA, auto: true })).body.reason, 'bad-mark', 'auto רק ב-p');
+    const i = await ok('cxBotTok', MB, { op: 'info' });
+    assert.deepEqual([i.pauto.on, i.pauto.en, i.pauto.off], [true, true, null]);
+  });
+
+  it('אזעקה → promoAutoOff (סיבה, זמן, ריצה, aid) + התראה; התשובה מחזירה aid; אחריה הכול עצור – גם בלי auto (לחיצה / תוסף ישן); אזעקה נוספת נרשמת ב-more ומתריעה; שליחה חוזרת – לא כפולה', async () => {
+    assert.equal((await q1({ op: 'promoMark', id: 'au00', st: 'p', nm: 'אוטו 0', run: RA, auto: true })).code, 200);
+    PUSH.length = 0; // ליקוי 2: בלי למחוק את cxbot.watch – הבדיקה הקודמת כבר שלחה promo-alarm היום, ובכל זאת מתריעים
+    const t0 = Date.now(), A1 = 'h' + 'a'.repeat(9);
+    const r = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RA, st: 'alarm', c: 'promo-push-alarm', auto: true, aid: A1, n: { ok: 1, man: 2, stk: 1, left: 3, zz: 1 } }, { o: { send } });
+    assert.equal(r.code, 200, JSON.stringify(r.body)); assert.equal(r.body.aid, A1, 'השרת מאשר שרשם את האזעקה');
+    const off = (await D('cxcfg/main').get()).get('promoAutoOff');
+    assert.deepEqual([off.c, off.run, off.id, off.n, off.more], ['promo-push-alarm', RA, A1, 1, []]); assert.ok(off.at >= t0);
+    assert.ok(PUSH.some((m) => /כבויה עד שתפעילו/.test(JSON.stringify(m))), JSON.stringify(PUSH).slice(0, 300));
+    assert.deepEqual((await D('private/cxbot').get()).get('pa').n, { ok: 1, man: 2, stk: 1, left: 3 });
+    const q = await q1({ op: 'promoQ', max: BOT.PQ_MAX, auto: true });
+    assert.deepEqual([q.body.auto, q.body.halted, q.body.list.length, q.body.cl.length, q.body.pauto.on, q.body.pauto.off.c], [false, true, 0, 0, false, 'promo-push-alarm']);
+    assert.equal((await q1({ op: 'promoMark', id: 'au01', st: 'p', nm: 'x', run: RB, auto: true })).body.reason, 'promo-halted');
+    // ליקוי 1: הלחיצה הידנית (בלי auto) ותוסף ישן (0.1.31) – גם עצורים
+    const qm = await q1({ op: 'promoQ', max: 3, ids: ['au01'] });
+    assert.deepEqual([qm.body.halted, qm.body.list.length], [true, 0]);
+    assert.equal((await q1({ op: 'promoMark', id: 'au01', st: 'p', nm: 'x', run: RB })).body.reason, 'promo-halted');
+    assert.equal((await bot(TB, { op: 'promoMark', ver: '0.1.31', id: 'au01', st: 'p', nm: 'x', run: RB })).body.reason, 'promo-halted');
+    assert.equal((await bot(TB, { op: 'promoQ', ver: '0.1.31', max: 3 })).body.list.length, 0);
+    assert.equal((await D('cxPromo/au01').get()).exists, false);
+    // סיום מבצע שכבר נרשם לפני העצירה (d) – מותר
+    assert.equal((await q1({ op: 'promoMark', id: 'au00', st: 'd', nm: 'x', run: RA })).code, 200);
+    // ליקוי 3: אזעקה נוספת בזמן העצירה – נרשמת (more, n) ומתריעה שוב
+    PUSH.length = 0;
+    const A2 = 'h' + 'b'.repeat(9);
+    const r2 = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-mark', aid: A2, n: {} }, { o: { send } });
+    assert.equal(r2.body.aid, A2);
+    let o2 = (await D('cxcfg/main').get()).get('promoAutoOff');
+    assert.deepEqual([o2.run, o2.n, o2.more.map((a) => [a.id, a.c, a.run])], [RA, 2, [[A2, 'promo-mark', RB]]]);
+    assert.ok(PUSH.length >= 1, 'התראה גם על האזעקה השנייה');
+    // שליחה חוזרת של אותה אזעקה – לא נרשמת שוב ולא מתריעה, אבל מאושרת (aid)
+    PUSH.length = 0;
+    const r3 = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-mark', aid: A2, n: {} }, { o: { send } });
+    assert.equal(r3.body.aid, A2); assert.equal(PUSH.length, 0);
+    o2 = (await D('cxcfg/main').get()).get('promoAutoOff'); assert.equal(o2.n, 2);
+    // תוסף ישן (בלי aid) – מזהה הריצה
+    const r4 = await q1({ op: 'report', kind: 'promo', run: 'p' + 'c'.repeat(9), st: 'alarm', c: 'promo-push-alarm', n: {} });
+    assert.equal(r4.body.aid, 'p' + 'c'.repeat(9));
+    assert.equal((await q1({ op: 'report', kind: 'promo', run: RB, st: 'ok', aid: A2, n: {} })).body.reason, 'bad-report', 'aid רק באזעקה');
+    const i = await ok('cxBotTok', MB, { op: 'info' });
+    assert.deepEqual([i.pauto.on, i.pauto.off.c, i.pauto.off.n, i.pauto.off.more.map((a) => a.id), i.pa.st], [false, 'promo-push-alarm', 3, [A2, 'p' + 'c'.repeat(9)], 'alarm']);
+  });
+
+  it('cxBotTok promoAuto – מנהל בלבד; on:true = הפעלה מחדש (מנקה את העצירה, onAt); on:false = כבוי; עסק אחר לא מושפע', async () => {
+    assert.equal((await call('cxBotTok', E1, { op: 'promoAuto', on: true })).reason, 'manager-only');
+    assert.equal((await call('cxBotTok', MB, { op: 'promoAuto', on: 'yes' })).reason, 'bad-on');
+    assert.equal((await call('cxBotTok', MB, { op: 'promoAuto', on: true, x: 1 })).reason, 'bad-field');
+    assert.ok((await D('cxcfg/main').get()).get('promoAutoOff'), 'עדיין עצור');
+    const t0 = Date.now();
+    const r = await ok('cxBotTok', MB, { op: 'promoAuto', on: true });
+    assert.deepEqual([r.ok, r.pauto.on, r.pauto.off], [true, true, null]); assert.ok(r.pauto.onAt >= t0);
+    const c = (await D('cxcfg/main').get()).data();
+    assert.equal(c.promoAutoOff, undefined); assert.equal(c.promoAutoOn.by, MB); assert.ok(Number.isInteger(c.promoCut), 'promoCut לא נגע');
+    // ליקוי 4: מזהי האזעקות שנוקו – התוסף מבטל עצירה מקומית רק לפיהם
+    const A1 = 'h' + 'a'.repeat(9), A2 = 'h' + 'b'.repeat(9);
+    assert.deepEqual(c.promoAutoOn.ids, [A1, A2, 'p' + 'c'.repeat(9)]); assert.deepEqual(r.pauto.clr, [A1, A2, 'p' + 'c'.repeat(9)]);
+    // שליחה חוזרת של אזעקה שכבר נוקתה – לא עוצרת שוב
+    const rr = await q1({ op: 'report', kind: 'promo', run: RB, st: 'alarm', c: 'promo-mark', aid: A2, n: {} });
+    assert.equal(rr.body.aid, A2); assert.equal((await D('cxcfg/main').get()).get('promoAutoOff'), undefined);
+    assert.equal((await q1({ op: 'promoQ', max: BOT.PQ_MAX, auto: true })).body.auto, true);
+    assert.equal((await q1({ op: 'promoMark', id: 'au01', st: 'p', nm: 'x', run: RB, auto: true })).code, 200, 'אחרי ההפעלה מחדש – מותר');
+    // כיבוי ידני
+    const r2 = await ok('cxBotTok', MB, { op: 'promoAuto', on: false });
+    assert.deepEqual([r2.pauto.on, r2.pauto.en, r2.pauto.off], [false, false, null]);
+    assert.equal((await q1({ op: 'promoQ', max: BOT.PQ_MAX, auto: true })).body.auto, false);
+    assert.equal((await q1({ op: 'promoMark', id: 'au02', st: 'p', nm: 'x', run: RB, auto: true })).body.reason, 'promo-auto-off');
+    assert.equal((await q1({ op: 'promoQ', max: 3, ids: ['au02'] })).body.list.length, 1, 'מתג כבוי (בלי אזעקה) – הלחיצה מותרת');
+    // מנהל של עסק אחר – רק אצלו
+    await ok('cxBotTok', MGR, { op: 'promoAuto', on: true });
+    assert.equal((await D('cxcfg/main').get()).get('promoAuto'), false, 'העסק הזה לא השתנה');
+    assert.equal((await adm().doc(`b/${A}/cxcfg/main`).get()).get('promoAuto'), true);
+    await ok('cxBotTok', MB, { op: 'promoAuto', on: true });
+    assert.equal((await q1({ op: 'promoQ', max: BOT.PQ_MAX, auto: true })).body.auto, true);
+    assert.deepEqual(BOT.pqAuto(null), { on: true, en: true, off: null, onAt: null, clr: [] }, 'ברירת מחדל – פועל');
+    // ליקוי 2: אזעקה חדשה אחרי הפעלה מחדש, באותו יום – מתריעה
+    PUSH.length = 0;
+    await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid: 'h' + 'd'.repeat(9), n: {} }, { o: { send } });
+    assert.ok(PUSH.length >= 1);
+    await ok('cxBotTok', MB, { op: 'promoAuto', on: true });
+  });
+
+  it('promoCut נקבע גם בריצה האוטומטית הראשונה (עסק שעוד לא לחץ) ולא זז אחר כך', async () => {
+    const ref = adm().doc(`b/${A}/cxcfg/main`);
+    await ref.set({ promoCut: FV().delete() }, { merge: true });
+    const TA = (await ok('cxBotTok', MGR, { op: 'new' })).token;
+    const t0 = Date.now();
+    const r = await bot(TA, { op: 'promoQ', ver: '0.1.32', max: BOT.PQ_MAX, auto: true });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    const cut = (await ref.get()).get('promoCut');
+    assert.ok(Number.isInteger(cut) && cut >= t0, String(cut));
+    await bot(TA, { op: 'promoQ', ver: '0.1.32', max: 0, auto: true });
+    assert.equal((await ref.get()).get('promoCut'), cut);
+  });
+
+  it('סבב בדיקה 2: ההתראה נכשלה → בלי aid בתשובה, al חסר; השליחה החוזרת מתריעה פעם אחת ומסמנת al; שליחה שלישית – בלי התראה', async () => {
+    const cfg = () => D('cxcfg/main').get().then((x) => x.get('promoAutoOff'));
+    const AF = 'h' + 'f'.repeat(9);
+    let n = 0;
+    const alertBad = async () => { n++; throw new Error('push down'); };
+    const r1 = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid: AF, n: {} }, { o: { send, alert: alertBad } });
+    assert.notEqual(r1.code, 200, JSON.stringify(r1.body)); assert.equal(n, 1);
+    let off = await cfg();
+    assert.ok(off.ids.includes(AF), 'העצירה נרשמה'); assert.ok(!(off.al || []).includes(AF));
+    assert.equal((await q1({ op: 'promoMark', id: 'au03', st: 'p', nm: 'x', run: RB })).body.reason, 'promo-halted', 'עצור גם בלי ההתראה');
+    PUSH.length = 0;
+    const r2 = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid: AF, n: {} }, { o: { send } });
+    assert.equal(r2.code, 200, JSON.stringify(r2.body)); assert.equal(r2.body.aid, AF);
+    assert.ok(PUSH.length >= 1, 'ההתראה שחסרה נשלחה');
+    off = await cfg(); assert.ok(off.al.includes(AF)); assert.equal(off.n, 1, 'לא נספרה פעמיים');
+    PUSH.length = 0;
+    const r3 = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid: AF, n: {} }, { o: { send } });
+    assert.equal(r3.body.aid, AF); assert.equal(PUSH.length, 0, 'בלי התראה כפולה');
+    await ok('cxBotTok', MB, { op: 'promoAuto', on: true });
+  });
+
+  it('סבב בדיקה 2: 25 אזעקות בעצירה אחת – פרטים עד 20, כל המזהים נשמרים ונוקים בהפעלה מחדש; promoQ { aid } → clr; ids מלא (300) → בלי aid (ניסיון חוזר)', async () => {
+    const aids = Array.from({ length: 25 }, (_, i) => 'hm' + String(i).padStart(8, '0'));
+    for (const aid of aids) assert.equal((await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid, n: {} }, { o: { send } })).body.aid, aid);
+    const off = (await D('cxcfg/main').get()).get('promoAutoOff');
+    assert.deepEqual([off.n, off.more.length, off.ids.length, off.al.length], [25, 20, 25, 25]);
+    const i = await ok('cxBotTok', MB, { op: 'info' });
+    assert.deepEqual([i.pauto.off.n, i.pauto.off.more.length], [25, 20]);
+    assert.deepEqual((await q1({ op: 'promoQ', max: 0, auto: true, aid: aids[0] })).body.pauto.clr, [], 'עוד לא נוקה');
+    await ok('cxBotTok', MB, { op: 'promoAuto', on: true });
+    const c = (await D('cxcfg/main').get()).data();
+    assert.ok(aids.every((a) => c.promoAutoClr.includes(a)), 'כל ה-25 נוקו'); assert.equal(c.promoAutoOn.ids.length, 25);
+    for (const a of [aids[0], aids[24]]) assert.deepEqual((await q1({ op: 'promoQ', max: 0, auto: true, aid: a })).body.pauto.clr, [a]);
+    assert.deepEqual((await q1({ op: 'promoQ', max: 0, auto: true, aid: 'hnope12345' })).body.pauto.clr, []);
+    assert.equal((await q1({ op: 'promoQ', max: 0, auto: true, aid: 'a b' })).body.reason, 'bad-ids');
+    // ids מלא: עצירה עם 300 מזהים – אזעקה חדשה נספרת, לא מאושרת (התוסף ממשיך לשלוח)
+    const full = Array.from({ length: 300 }, (_, k) => 'hz' + String(k).padStart(8, '0'));
+    await D('cxcfg/main').set({ promoAutoOff: { at: Date.now(), c: 'promo-push-alarm', run: RB, id: full[0], more: [], n: 300, ids: full, al: full } }, { merge: true });
+    const rf = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid: 'hextra1234', n: {} }, { o: { send } });
+    assert.equal(rf.code, 200); assert.equal(rf.body.aid, undefined);
+    const o2 = (await D('cxcfg/main').get()).get('promoAutoOff'); assert.deepEqual([o2.n, o2.ids.length], [301, 300]);
+    await ok('cxBotTok', MB, { op: 'promoAuto', on: true });
+    // אחרי ההפעלה מחדש – השליחה החוזרת פותחת עצירה חדשה (נרשמת ומאושרת), כך שהפעלה מחדש תנקה אותה
+    const rg = await bot(TB, { op: 'report', ver: '0.1.32', kind: 'promo', run: RB, st: 'alarm', c: 'promo-push-alarm', aid: 'hextra1234', n: {} }, { o: { send } });
+    assert.equal(rg.body.aid, 'hextra1234');
+    await ok('cxBotTok', MB, { op: 'promoAuto', on: true });
+    assert.deepEqual((await q1({ op: 'promoQ', max: 0, auto: true, aid: 'hextra1234' })).body.pauto.clr, ['hextra1234']);
+  });
+});

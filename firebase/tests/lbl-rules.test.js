@@ -211,3 +211,89 @@ for (const [title, P, mgr, lbl, nol, old, out, oth] of [
     });
   });
 }
+
+// הדפסת מדבקות מכל המכשירים (7.12.2026): lblq/{id} (תור למחשב המדבקות) ו-lblst/main (דופק התחנה). אותן בדיקות בשורש ובתוך b/{bizId}.
+const job = (uid, x) => Object.assign({ by: uid, at: Date.now(), st: 'new', n: 3, d: '{"v":1,"f":{},"L":[]}', nm: 'במבה' }, x || {});
+const DAY = 864e5;
+for (const [title, P, mgr, lbl, nol, old, out, oth] of [
+  ['b/{bizId}', `b/${A}/`, MGR, LBL, NOL, OLD, OUT, 'l_oth'],
+  ['שורש (legacy)', '', RMGR, RLBL, 'r_nol', ROLD, 'r_out', MGR],
+]) {
+  describe(`תור מדבקות למחשב – חוקים (${title})`, () => {
+    beforeEach(() => prep(async (d) => {
+      const b = d.batch();
+      if (!P) {
+        b.set(d.doc('staff/r_nol'), { name: 'r_nol', active: true, perms: Object.assign({}, NONE) });
+        b.set(d.doc('staff/r_out'), { name: 'r_out', active: false, perms: Object.assign({}, NONE, { lbl: true }) });
+      }
+      b.set(d.doc(`b/${OFF}/admins/l_oth`), { email: 'l_oth@example.invalid' });
+      b.set(d.doc(`b/${OFF}/staff/l_oth`), { name: 'l_oth', role: 'manager', active: true });
+      b.set(d.doc(P + 'lblq/jobNew0001'), job(lbl));
+      b.set(d.doc(P + 'lblq/jobTake001'), job(lbl, { st: 'taken', tk: mgr }));
+      b.set(d.doc(P + 'lblq/jobDone001'), job(lbl, { st: 'done', tk: mgr, msg: 'הודפס במחשב' }));
+      b.set(d.doc(P + 'lblq/jobOldD001'), job(lbl, { st: 'done', tk: mgr, at: Date.now() - DAY - 60000 }));
+      b.set(d.doc(P + 'lblq/jobOldN001'), job(lbl, { at: Date.now() - DAY - 60000 }));
+      b.set(d.doc(P + 'lblq/jobNewM001'), job(mgr));
+      b.set(d.doc(P + 'lblq/jobOldM001'), job(mgr, { at: Date.now() - DAY - 60000 }));
+      b.set(d.doc(P + 'lblst/main'), { by: mgr, at: Date.now(), on: true });
+      await b.commit();
+    }));
+    it('שליחה: מנהל ועובד עם lbl יוצרים עבודה תקינה; בלי lbl / ישן / מושבת – לא', async () => {
+      await assertSucceeds(db(lbl).doc(P + 'lblq/jobA00001').set(job(lbl)));
+      await assertSucceeds(db(mgr).doc(P + 'lblq/jobA00002').set(job(mgr)));
+      for (const u of [nol, old, out]) await assertFails(db(u).doc(P + 'lblq/jobA0000' + u.length).set(job(u)), u);
+    });
+    it('שליחה: שדות לא תקינים נחסמים', async () => {
+      const bad = [{ by: mgr }, { st: 'taken' }, { st: 'done' }, { n: 0 }, { n: 5001 }, { n: '3' }, { d: 'x' }, { d: 'x'.repeat(40001) },
+        { at: Date.now() - 3600e3 }, { nm: 'x'.repeat(41) }, { tk: lbl }, { msg: 'x' }, { extra: 1 }];
+      for (const x of bad) await assertFails(db(lbl).doc(P + 'lblq/jobB00001').set(job(lbl, x)), JSON.stringify(x).slice(0, 40));
+      await assertFails(db(lbl).doc(P + 'lblq/short').set(job(lbl)), 'מזהה קצר מדי');
+    });
+    it('קריאה: מורשה קורא את התור ואת התחנה; בלי lbl – לא', async () => {
+      await assertSucceeds(db(lbl).collection(P + 'lblq').where('st', '==', 'new').get());
+      await assertSucceeds(db(lbl).doc(P + 'lblst/main').get());
+      await assertFails(db(nol).doc(P + 'lblq/jobNew0001').get());
+      await assertFails(db(nol).doc(P + 'lblst/main').get());
+    });
+    it('התחנה: תופסת new → taken רק עם tk שלה, ומסיימת done / err רק אם היא תפסה', async () => {
+      await assertFails(db(mgr).doc(P + 'lblq/jobNew0001').update({ st: 'taken', tk: lbl }), 'tk של אחר');
+      await assertFails(db(mgr).doc(P + 'lblq/jobNew0001').update({ st: 'done' }), 'new → done ישר');
+      await assertSucceeds(db(mgr).doc(P + 'lblq/jobNew0001').update({ st: 'taken', tk: mgr }));
+      await assertFails(db(lbl).doc(P + 'lblq/jobTake001').update({ st: 'done', msg: 'x' }), 'לא תפס');
+      await assertFails(db(mgr).doc(P + 'lblq/jobTake001').update({ st: 'done', d: '{}' }), 'שינוי נתונים');
+      await assertSucceeds(db(mgr).doc(P + 'lblq/jobTake001').update({ st: 'done', msg: 'הודפס במחשב' }));
+      await assertFails(db(mgr).doc(P + 'lblq/jobDone001').update({ st: 'new' }), 'אחרי done – סופי');
+    });
+    it('ביטול: השולח או מנהל (new → err); עובד אחר – רק עבודה ישנה מיממה', async () => {
+      await assertFails(db(nol).doc(P + 'lblq/jobNew0001').update({ st: 'err', msg: 'x' }));
+      await assertFails(db(lbl).doc(P + 'lblq/jobNewM001').update({ st: 'err', msg: 'x' }), 'עובד אחר – עבודה חדשה של המנהל');
+      await assertSucceeds(db(lbl).doc(P + 'lblq/jobOldM001').update({ st: 'err', msg: 'פג תוקף' }), 'עובד אחר – עבודה ישנה מיממה');
+      await assertSucceeds(db(lbl).doc(P + 'lblq/jobNew0001').update({ st: 'err', msg: 'בוטל' }));
+      await assertSucceeds(db(mgr).doc(P + 'lblq/jobOldN001').update({ st: 'err', msg: 'פג תוקף' }));
+    });
+    it('מחיקה: עבודה שהסתיימה לפני יותר מיממה – כל מורשה; חדשה / ממתינה – רק מנהל', async () => {
+      await assertFails(db(lbl).doc(P + 'lblq/jobDone001').delete(), 'הסתיימה היום');
+      await assertFails(db(lbl).doc(P + 'lblq/jobOldN001').delete(), 'ממתינה ישנה');
+      await assertFails(db(nol).doc(P + 'lblq/jobOldD001').delete(), 'בלי lbl');
+      await assertSucceeds(db(lbl).doc(P + 'lblq/jobOldD001').delete());
+      await assertSucceeds(db(mgr).doc(P + 'lblq/jobNew0001').delete());
+    });
+    it('lblst/main: מורשה כותב דופק תקין; שדות זרים / מזהה אחר / בלי lbl – לא', async () => {
+      await assertSucceeds(db(lbl).doc(P + 'lblst/main').set({ by: lbl, at: Date.now(), on: false }));
+      await assertFails(db(lbl).doc(P + 'lblst/main').set({ by: mgr, at: Date.now(), on: true }));
+      await assertFails(db(lbl).doc(P + 'lblst/main').set({ by: lbl, at: Date.now(), on: 'yes' }));
+      await assertFails(db(lbl).doc(P + 'lblst/main').set({ by: lbl, at: Date.now(), on: true, x: 1 }));
+      await assertFails(db(lbl).doc(P + 'lblst/other').set({ by: lbl, at: Date.now(), on: true }));
+      await assertFails(db(nol).doc(P + 'lblst/main').set({ by: nol, at: Date.now(), on: true }));
+    });
+    it('משתמש של עסק אחר ומשתמש לא מחובר – לא קורא ולא כותב', async () => {
+      const anon = env.unauthenticatedContext().firestore();
+      for (const [c, u] of [[db(oth), oth], [anon, 'anon']]) {
+        await assertFails(c.doc(P + 'lblq/jobNew0001').get(), u);
+        await assertFails(c.doc(P + 'lblq/jobC00001').set(job(u)), u);
+        await assertFails(c.doc(P + 'lblst/main').get(), u);
+        await assertFails(c.doc(P + 'lblq/jobOldD001').delete(), u);
+      }
+    });
+  });
+}

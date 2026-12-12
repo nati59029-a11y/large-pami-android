@@ -17,6 +17,10 @@ const NOEX = 'כרגע זה לא קיים. אם תרצה, כתוב לי בדיו
 const NOEX_SENT = 'תודה, שלחתי לנתי לבדיקה. אם יש צילום מסך – אפשר לשלוח אותו עכשיו. ברגע שתהיה תשובה אחזור אליך.';
 const NOEX_NO = 'בסדר, לא שלחתי.';
 const NOEX_SENT_APP = 'תודה, שלחתי לנתי לבדיקה. כשתהיה תשובה תקבל התראה כאן במזכירה.';
+// 8.12.2026: מנהל־על (מנהל המערכת עצמו) – בלי "פנה למנהל המערכת" / "אשלח לנתי": הבקשה נרשמת בתור הבקשות שלו (toNati → appItem)
+const NOEX_SA = 'זה עוד לא קיים באפליקציה. לרשום את זה בתור הבקשות שלך? אפשר לכתוב "כן", או לפרט מה בדיוק צריך ואני ארשום.';
+const NOEX_SENT_SA = 'רשמתי את זה בתור הבקשות שלך.';
+const SA_NOTE = 'המשתמש הוא מנהל המערכת בעצמו (מפתח האפליקציה). לעולם אל תפני אותו "למנהל המערכת", "לנתי" או "למפתח האפליקציה". כשמשהו לא קיים באפליקציה – תכונה, מסך, פעולה, או נתון שאין לך כלי שמביא אותו – הפעילי noFeature: כך הוא יוכל לרשום את הבקשה בתור הבקשות שלו.';
 // בקשת המשתמש (29.11): עד PEND_MS – "כן"/פירוט שולח ישר. אחרי זה ועד PEND_KEEP (הנחה: 7 ימים) הבקשה נשמרת, ו"כן"/פירוט מקבלים שאלת וידוא (askOf);
 // התשובה לשאלה – בתוך PEND_MS
 const PEND_MS = 30 * 60e3;
@@ -182,5 +186,5 @@ function pack(imgs) {
 const unpack = (all) => { try { const P = String(all || '').startsWith('PAGES:') ? JSON.parse(String(all).slice(6)) : []; return Array.isArray(P) ? P : []; } catch (e) { return []; } };
 const imgOk = (u) => typeof u === 'string' && u.length <= IMG_CHARS && /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(u);
 
-module.exports = { FEAT_W, NOEX, NOEX_SENT, NOEX_NO, NOEX_SENT_APP, PEND_MS, PEND_KEEP, askOf, confirmOf, DEV, forBiz, yesNo, IDN_MAX, idnName, idnOf, helloOf, isRootBiz, PG_CH, PG_MAX, pack, unpack,
+module.exports = { FEAT_W, NOEX, NOEX_SENT, NOEX_NO, NOEX_SENT_APP, NOEX_SA, NOEX_SENT_SA, SA_NOTE, PEND_MS, PEND_KEEP, askOf, confirmOf, DEV, forBiz, yesNo, IDN_MAX, idnName, idnOf, helloOf, isRootBiz, PG_CH, PG_MAX, pack, unpack,
   HELLO, UNSURE, FEAT, MORE, OPEN_MS, IMG_MAX, IMG_CHARS, MORE_MAX, TXT_MAX, ANS_MAX, SYS, DECL, SYS_W, DECL_W, ASK_W, localPhone, mailOf, keyOf, whoOf, whoWhy, mgrOther, WHY, FEAT_HINT, hintOf, turnsOf, parse, outOk, clean, imgOk };

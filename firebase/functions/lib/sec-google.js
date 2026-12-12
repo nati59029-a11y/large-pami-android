@@ -149,7 +149,7 @@ function bodyOf(payload) {
     const mt = String(p.mimeType || '').toLowerCase();
     if (p.filename) {
       files.push(clean(p.filename, 120));
-      if (p.body && typeof p.body.attachmentId === 'string' && /^[A-Za-z0-9_-]{1,1000}$/.test(p.body.attachmentId) && att.length < 20) att.push({ id: p.body.attachmentId, fn: clean(p.filename, 120), mime: clean(mt, 80), size: Number(p.body.size) || 0 });
+      if (p.body && typeof p.body.attachmentId === 'string' && /^[A-Za-z0-9_-]{1,1000}$/.test(p.body.attachmentId) && att.length < 41) att.push({ id: p.body.attachmentId, fn: clean(p.filename, 120), mime: clean(mt, 80), size: Number(p.body.size) || 0 });
       return;
     }
     if (mt === 'text/plain' && !plain && p.body && p.body.data) plain = b64uDecode(p.body.data).toString('utf8');
@@ -159,10 +159,13 @@ function bodyOf(payload) {
   walk(payload, 0);
   const raw = plain || (html ? htmlText(html) : '');
   const text = clean(raw, TEXT_MAX + 1);
-  return { text: text.slice(0, TEXT_MAX), cut: text.length > TEXT_MAX, files: files.slice(0, 20), att };
+  // 9.12.2026 (דף אכיל מהמייל: עד 20 קבצים, ומעבר לזה – "לטיפול"): att – כמו קודם, עד 20; xatt – קבצים 21–41 (רק לספירה / בדיקה בדף אכיל)
+  return { text: text.slice(0, TEXT_MAX), cut: text.length > TEXT_MAX, files: files.slice(0, 20), att: att.slice(0, 20), xatt: att.slice(20) };
 }
 // שלב 7: מבנה המייל בלי התוכן (מייל גדול) – רק רשימת הקבצים המצורפים
 function attOf(m) { return m && m.payload ? bodyOf(m.payload).att : []; }
+// 9.12.2026: כמו attOf, כולל קבצים 21–41 (דף אכיל מהמייל – ספירה של מה שמעבר לתקרה)
+function attAll(m) { if (!m || !m.payload) return []; const b = bodyOf(m.payload); return b.att.concat(b.xatt); }
 // שלב 7, תיקון 1 (ליקוי 2): האם כתובת השולח מאומתת. קובעים רק לפי כותרת Authentication-Results הראשונה (העליונה), שהוסיף שרת
 // הקליטה של Google (mx.google.com) – כותרת כזו שהשולח עצמו הכניס למייל נמצאת מתחתיה ולא נקראת. מאומת = dmarc=pass לדומיין שב-From,
 // או dkim=pass של אותו דומיין (או דומיין־אם/תת־דומיין שלו). SPF לבד – לא מספיק. כל דבר אחר (חסר, לא ברור, נכשל) – לא מאומת.
@@ -184,18 +187,27 @@ function parseMsg(m) {
   if (!m || typeof m !== 'object' || typeof m.id !== 'string') return null;
   const h = headersOf(m.payload);
   const labels = Array.isArray(m.labelIds) ? m.labelIds.filter((x) => typeof x === 'string').slice(0, 30) : [];
-  const b = m.payload && (m.payload.parts || (m.payload.body && m.payload.body.data)) ? bodyOf(m.payload) : { text: '', cut: false, files: [], att: [] };
+  const b = m.payload && (m.payload.parts || (m.payload.body && m.payload.body.data)) ? bodyOf(m.payload) : { text: '', cut: false, files: [], att: [], xatt: [] };
   const t = Number(m.internalDate);
   return {
     gid: m.id.slice(0, 64), thr: typeof m.threadId === 'string' ? m.threadId.slice(0, 64) : '', from: addrOf(h.from), name: nameOf(h.from), replyTo: addrOf(h['reply-to']),
     subj: clean(decodeWords(h.subject || ''), SUBJ_MAX), mid: clean(h['message-id'] || '', 300).replace(/[\r\n\s]/g, ''), t: Number.isFinite(t) && t > 0 ? t : 0,
-    labels, unsub: !!h['list-unsubscribe'], size: Number(m.sizeEstimate) || 0, snippet: clean(m.snippet || '', 300), text: b.text, cut: b.cut, files: b.files,
-    att: b.att || [], ctype: clean(h['content-type'] || '', 100).toLowerCase(), auth: authOf(h['authentication-results'], addrOf(h.from)),
+    labels, unsub: !!h['list-unsubscribe'], size: Number(m.sizeEstimate) || 0, snippet: clean(ents(m.snippet || ''), 300), text: b.text, cut: b.cut, files: b.files,
+    att: b.att || [], xatt: b.xatt || [], ctype: clean(h['content-type'] || '', 100).toLowerCase(), auth: authOf(h['authentication-results'], addrOf(h.from)),
     // שלב ב (מענה אוטומטי): כותרות של דיוור / מענה אוטומטי – לזיהוי "מייל מאדם" (humanOf)
     listId: !!h['list-id'], prec: clean(h.precedence || '', 30).toLowerCase(), autoSub: clean(h['auto-submitted'] || '', 60).toLowerCase(),
     // 30.11.2026 (דף אכיל, סבב 2): על איזה מייל ענו – לקישור אישור הלקוחה לגרסה שנשלחה
     irt: (/<[^<>\s]{3,300}>/.exec(String(h['in-reply-to'] || '')) || [''])[0], refs: (String(h.references || '').match(/<[^<>\s]{3,300}>/g) || []).slice(-20),
   };
+}
+// 9.12.2026: ה-snippet של Gmail מגיע עם ישויות HTML (&lt; &gt; &amp; &quot; &#39; &#NNN; &#xHH;) – מפוענחות לתווים (התווים האסורים יורדים אחר כך ב-clean)
+const ENT = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'", nbsp: ' ' };
+function ents(s) {
+  return String(s).replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,6}));/gi, (all, d, x, n) => {
+    if (n) return Object.prototype.hasOwnProperty.call(ENT, n.toLowerCase()) ? ENT[n.toLowerCase()] : all;
+    const c = d ? parseInt(d, 10) : parseInt(x, 16);
+    return c > 0 && c <= 0x10ffff && !(c >= 0xd800 && c <= 0xdfff) ? String.fromCodePoint(c) : all;
+  });
 }
 // כותרת בקידוד =?UTF-8?B?...?= / =?UTF-8?Q?...?=
 function decodeWords(s) {
@@ -354,15 +366,23 @@ function mime(o) {
     lines.unshift('From: ' + (fn ? encWord(fn) + ' <' + fa + '>' : fa));
   }
   if (o.replyTo !== undefined && addrOf(o.replyTo)) lines.splice(lines.indexOf('MIME-Version: 1.0'), 0, 'Reply-To: ' + addrOf(o.replyTo));
-  // צרופה (מילוי טפסים) ו-HTML (ספיישל פרינט) לא משולבים – אף קורא לא שולח את שניהם
-  if (att && typeof o.html === 'string' && o.html) throw new HttpsError('invalid-argument', 'קובץ מצורף לא תקין', { reason: 'bad-att' });
-  if (typeof o.html === 'string' && o.html) {
-    const b64 = (t) => Buffer.from(String(t || '').replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+  // 9.12.2026 (דף אכיל, מייל מימין לשמאל): הכותרות של תשובה בשרשור – גם במייל עם HTML (קודם נפלו שם; ספיישל פרינט לא שולח אותן – הפלט שלו לא משתנה)
+  if (o.auto) lines.push('Auto-Submitted: auto-replied');
+  if (typeof o.msgId === 'string' && /^<[A-Za-z0-9._-]{3,100}@[A-Za-z0-9.-]{3,100}>$/.test(o.msgId)) lines.push('Message-ID: ' + o.msgId); // 30.11 (דף אכיל): מזהה ידוע של המייל היוצא // שלב ב: תשובה אוטומטית מסומנת (RFC 3834) – מונע לולאה מול מענה אוטומטי של הצד השני
+  const mid = hdr(o.inReplyTo).replace(/\s/g, '');
+  if (/^<[^<>\s]{3,300}>$/.test(mid)) lines.push('In-Reply-To: ' + mid, 'References: ' + mid);
+  // HTML + צרופה (דף אכיל): multipart/mixed ובתוכו multipart/alternative. בלי html – הפלט זהה בדיוק לקודם
+  const html = typeof o.html === 'string' && o.html ? o.html : '';
+  const b64 = (t) => Buffer.from(String(t || '').replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+  const altOf = (bd) => {
+    const part = (ct, t) => '--' + bd + '\r\nContent-Type: ' + ct + '; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + b64(t) + '\r\n';
+    return part('text/plain', o.text) + part('text/html', html) + '--' + bd + '--\r\n';
+  };
+  if (html && !att) {
     const bd = 'sp_' + crypto.randomBytes(12).toString('hex');
     const i = lines.indexOf('Content-Type: text/plain; charset="UTF-8"');
     lines.splice(i, 2, 'Content-Type: multipart/alternative; boundary="' + bd + '"');
-    const part = (ct, t) => '--' + bd + '\r\nContent-Type: ' + ct + '; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + b64(t) + '\r\n';
-    const alt = part('text/plain', o.text) + part('text/html', o.html) + '--' + bd + '--\r\n';
+    const alt = altOf(bd);
     // 6.12.2026 (ספיישל פרינט, מייל ברכה): תמונה אחת בתוך המייל (cid:splogo) – multipart/related. בלי inline – הפלט זהה לקודם
     const im = o.inline && Buffer.isBuffer(o.inline.buf) && /^image\/(png|jpeg|webp)$/.test(o.inline.mime) ? o.inline : null;
     if (!im) return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + alt, 'utf8'));
@@ -372,13 +392,11 @@ function mime(o) {
       + '--' + rb + '\r\nContent-Type: ' + im.mime + '\r\nContent-ID: <splogo>\r\nContent-Disposition: inline; filename="logo"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + b64Lines(im.buf) + '\r\n--' + rb + '--\r\n';
     return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + rel, 'utf8'));
   }
-  if (o.auto) lines.push('Auto-Submitted: auto-replied');
-  if (typeof o.msgId === 'string' && /^<[A-Za-z0-9._-]{3,100}@[A-Za-z0-9.-]{3,100}>$/.test(o.msgId)) lines.push('Message-ID: ' + o.msgId); // 30.11 (דף אכיל): מזהה ידוע של המייל היוצא // שלב ב: תשובה אוטומטית מסומנת (RFC 3834) – מונע לולאה מול מענה אוטומטי של הצד השני
-  const mid = hdr(o.inReplyTo).replace(/\s/g, '');
-  if (/^<[^<>\s]{3,300}>$/.test(mid)) lines.push('In-Reply-To: ' + mid, 'References: ' + mid);
-  const body = Buffer.from(String(o.text || '').replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+  const body = b64(o.text);
   if (!att) return b64u(Buffer.from(lines.join('\r\n') + '\r\n\r\n' + body, 'utf8'));
-  const parts = ['--' + bnd, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', body.replace(/\r\n$/, '')];
+  const ab = html ? 'sp_' + crypto.randomBytes(12).toString('hex') : '';
+  const parts = html ? ['--' + bnd, 'Content-Type: multipart/alternative; boundary="' + ab + '"', '', altOf(ab).replace(/\r\n$/, '')]
+    : ['--' + bnd, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', body.replace(/\r\n$/, '')];
   for (const a of att) {
     parts.push('--' + bnd, 'Content-Type: ' + a.mime + '; name="' + encWord(a.fn) + '"',
       'Content-Disposition: attachment; filename="' + a.ascii + '"' + (a.ascii === a.fn ? '' : "; filename*=UTF-8''" + pct5987(a.fn)),
@@ -535,6 +553,8 @@ function client(u, at) {
     list: async (q, pageToken, max) => (await call('GET', gm + '/messages?' + form(Object.assign({ maxResults: String(max || 500), includeSpamTrash: 'true', q: (q ? q + ' ' : '') + '-in:trash' }, pageToken ? { pageToken } : {})))).j || {},
     // שלב ג (0ב): השרשור – רק מזהים, תוויות ותאריכים (format=minimal, בלי תוכן)
     thread: async (id) => (await call('GET', gm + '/threads/' + enc(id) + '?format=minimal')).j || {},
+    // 9.12.2026 (דף אכיל – היסטוריית השיחה): כל השרשור עם גוף הטקסט – קריאה אחת, בלי תוכן של קבצים מצורפים (רק שדות הטקסט והכותרות)
+    threadText: async (id) => (await call('GET', gm + '/threads/' + enc(id) + '?format=full&fields=' + enc('id,messages(id,threadId,internalDate,labelIds,snippet,payload(mimeType,filename,headers(name,value),body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data),parts(mimeType,filename,body(data)))))))'))).j || {},
     send: async (raw, threadId) => (await call('POST', gm + '/messages/send', Object.assign({ raw }, threadId ? { threadId } : {}))).j || {},
     trash: async (id) => (await call('POST', gm + '/messages/' + enc(id) + '/trash', {})).j || {},
     calPrimary: async () => (await call('GET', cal)).j || {},
@@ -545,7 +565,7 @@ function client(u, at) {
   };
 }
 
-module.exports = {
+module.exports = { ents, attAll,
   SC, FORBIDDEN, gReason, ATT_RESP_MAX, scopesFor, grantedOk, STATE_TTL, CONNECT_HOUR, MAX_BOX_DEFAULT, MAX_BOX_LIMIT, HOOK_DATA_MAX, RUN_MAX, DAY_IN_MAX, FULL_MAX, TEXT_MAX, SUBJ_MAX, OUT_DAY, CLEAN_MAX,
   COUNT_PAGES, SCAN_TTL, CAL_PAGES, CAL_PUSH_MAX, BIG_OLD, RANGES, AI_PER_MAIL, STATE_RE,
   newState, pkce, authUrl, sha, b64u, seal, open, tokPath, boxIdOf, addrOf, nameOf, clean, parseMsg, authOf, bodyOf, attOf, decodeWords, kindOf, isInstr, humanOf, NEVER_RE, autoBlock, AUTO_WHY, autoWhyL, sentAfter, fileList, greetFix, domOf, taskLine, OLD_MS, mime, attFn, ATT_MAX, reSubj, rangeQ, costEstimate,

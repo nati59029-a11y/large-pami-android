@@ -1,6 +1,6 @@
 /* POS:M2 – קופה גל 2, ש2: בניית הקבלה (17.11.2026). פונקציות טהורות – בלי DOM ובלי רשת, כדי שאפשר יהיה לבדוק בשרת (node) ולהדפיס בכל מתאם.
    PosReceipt.build(data, opt) → { width, cols, rows:[…], text, html }
-     data = התשובה של posDoc({op:'get'}): { sale, pays, docs, hdr }.
+     data = התשובה של posDoc({op:'get'}): { sale, pays, docs, hdr }. sale.rnd (8.12.2026) – הפרש עיגול מזומן: שורת "עיגול" והסה"כ המעוגל.
      opt  = { fmt:'80'|'58'|'a4' (rcptWidth / rcptBizFmt), gift?:true (קבלת מתנה – בלי אף מחיר), copy?:true (הדפסה חוזרת),
               cashNo? (מספר הקופאי), cfg?:{ rcptCashier, rcptQr, rcptBarcode, rcptFooter, reprintMark, docShowSaleId } }
      rows – שורות מופשטות שמתאם ההדפסה (ש7, Devices.print) הופך לתמונה: { t:'c'|'b'|'lr'|'hr'|'qr'|'bc'|'sp', a?, b? }.
@@ -42,6 +42,7 @@ function build(data, opt) {
   add('lr', dt(s.soldAt || s.at), cfg.rcptCashier === 'none' ? '' : 'קופאי ' + (opt.cashNo != null ? opt.cashNo : '—'));
   const cs = main && main.custSnap;
   if (cs && cs.name) { add('lr', 'לקוח', cs.name); if (cs.bn) add('lr', 'ע.מ', cs.bn); if (cs.addr) add('lr', 'כתובת', cs.addr); }
+  else if (s.custName && !s.cust) add('lr', 'לכבוד', String(s.custName).slice(0, 80)); // 8.12.2026: שם לחשבונית בלי כרטיס לקוח
   if (main && main.alloc) add('lr', 'מספר הקצאה', main.alloc);
   add('hr');
   // ---- שורות ----
@@ -55,9 +56,18 @@ function build(data, opt) {
   if (!gift) {
     const md = s.manDisc && s.manDisc.amt;
     if (md > 0) add('lr', 'הנחה על החשבון', '-' + sh(md));
-    add('lr', 'סה"כ לפני מע"מ', sh(s.net));
-    add('lr', 'מע"מ ' + (s.rate != null ? s.rate : '') + '%', sh(s.vat));
-    add('b', 'סה"כ לתשלום ' + sh(s.gross) + ' ₪');
+    // 8.12.2026 עיגול מזומן (החלטת בעל העסק): שורת "עיגול" שהיא חלק מהסה"כ; לפני מע"מ ומע"מ – מהסכום המעוגל (כמו המסמך בשרת, pos-doc issueSale)
+    const rd = Number.isInteger(s.rnd) && s.rnd !== 0 ? s.rnd : 0;
+    let net = s.net, vat = s.vat, tot = s.gross;
+    if (rd) {
+      tot = s.gross + rd;
+      const PC = root.PosCalc || (typeof require === 'function' ? require('./pos-calc.js') : null);
+      if (PC) { const v = PC.vatIn(tot, s.rate != null ? s.rate : undefined); net = v.net; vat = v.vat; } else { net = s.net + rd; }
+      add('lr', 'עיגול', (rd > 0 ? '+' : '') + sh(rd));
+    }
+    add('lr', 'סה"כ לפני מע"מ', sh(net));
+    add('lr', 'מע"מ ' + (s.rate != null ? s.rate : '') + '%', sh(vat));
+    add('b', 'סה"כ לתשלום ' + sh(tot) + ' ₪');
     add('hr');
     for (const p of pays) {
       let x = PAY_N[p.m] || p.m;

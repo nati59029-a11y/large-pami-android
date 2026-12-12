@@ -1,7 +1,7 @@
 // תוסף כספית – service worker: תזמון, ריצת סנכרון (מכונת מצבים שממשיכה אחרי הפסקה), מצב היכרות, והודעות מהחלון הקופץ.
 // כל הבקשות לכספית רצות בתוך לשונית ייעודית של התוסף (מוצמדת, לא פעילה) – לא בלשונית של בעל העסק, ולא מהשרת.
 // התוסף לעולם לא ממלא שם משתמש או סיסמה: אם כספית מבקשת התחברות – מדווחים "צריך התחברות" ומנסים שוב בבדיקה הבאה.
-importScripts('config.js', 'lib/caspit-core.js', 'lib/xlsx.full.min.js', 'lib/days.js', 'lib/plan.js', 'lib/sanitize.js', 'lib/util.js', 'lib/api.js', 'lib/upd.js', 'lib/hours.js', 'lib/hk.js');
+importScripts('config.js', 'lib/caspit-core.js', 'lib/xlsx.full.min.js', 'lib/days.js', 'lib/plan.js', 'lib/sanitize.js', 'lib/util.js', 'lib/api.js', 'lib/upd.js', 'lib/hours.js', 'lib/hk.js', 'lib/pp.js');
 const P = self.CxPlan, D = self.CxDays, U = self.CxUtil, S = self.CxSanitize, C = self.CaspitCore, A = self.CxApi, UP = self.CxUpd, HR = self.CxHours;
 const VER = chrome.runtime.getManifest().version;
 const CASPIT = 'https://caspit.valu.co.il/';
@@ -49,13 +49,15 @@ chrome.runtime.onStartup.addListener(() => { setupAlarms(); trigger('startup'); 
 if (chrome.idle && chrome.idle.onStateChanged) chrome.idle.onStateChanged.addListener((s) => { if (s === 'active') trigger('idle'); });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === 'tick' || a.name === 'poll') updTick().catch(() => {});
+  if (a.name === 'tick') ppTick().catch(() => {}); // 0.1.36: סוף זמן ההאזנה למסוף / שליחה חוזרת של הדוח
   if (a.name === 'daily') { setupAlarms(); trigger('daily'); }
   // 0.1.15: בשעה עגולה שני ה-alarms (מכירות היום ושעות העובדים) באים יחד – כל אחד מריץ את שלו ואחריו את השני. הנעילה busy מונעת ריצה כפולה,
   // והמשבצת שנלקחה (todaySt / hrsSt) מונעת חזרה – כך השנייה רצה מיד אחרי הראשונה ולא מחכה ל-tick
   // 0.1.23: מוצרים כל 30 דקות (prodTick) – אחרי מכירות היום ושעות העובדים באותה חצי שעה
-  else if (a.name === 'hour') { chrome.alarms.create('hour', { when: D.nextHour(Date.now()) + 5e3 }); todayTick().then(() => hoursTick()).then(() => prodTick()).catch(() => {}); }
-  else if (a.name === 'hrs') { chrome.alarms.create('hrs', { when: D.nextHalf(Date.now()) + 10e3 }); hoursTick().then(() => todayTick()).then(() => prodTick()).catch(() => {}); }
-  else if (a.name === 'tick') tick().then(() => todayTick()).then(() => hoursTick()).then(() => prodTick()).catch(() => {}); // השלמה: שעה / חצי שעה שה-alarm שלה הוחמץ (מחשב ישן או ריצה אחרת) – פעם אחת
+  // 0.1.32: העברת מבצעים אוטומטית (promoTick) – אחרונה בשרשרת, אחרי המוצרים (קטלוג וקודי הפריטים כבר עדכניים), עם תקציב זמן
+  else if (a.name === 'hour') { chrome.alarms.create('hour', { when: D.nextHour(Date.now()) + 5e3 }); todayTick().then(() => hoursTick()).then(() => prodTick()).then(() => promoTick()).catch(() => {}); }
+  else if (a.name === 'hrs') { chrome.alarms.create('hrs', { when: D.nextHalf(Date.now()) + 10e3 }); hoursTick().then(() => todayTick()).then(() => prodTick()).then(() => promoTick()).catch(() => {}); }
+  else if (a.name === 'tick') tick().then(() => todayTick()).then(() => hoursTick()).then(() => prodTick()).then(() => promoTick()).catch(() => {}); // השלמה: שעה / חצי שעה שה-alarm שלה הוחמץ (מחשב ישן או ריצה אחרת) – פעם אחת
   else if (a.name === 'start') startAuto().catch(() => {});
   else if (a.name === 'retry') resume().catch(() => {});
   else if (a.name === 'poll') pollOnce().catch(() => {});
@@ -643,7 +645,9 @@ async function brCfg() {
 }
 const brCurIn = (cfg, guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.branchCur(document, cfg); };
 const brDiagIn = (cfg, guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return null; return X.branchDiag(document, cfg, window); };
-const brPickIn = (cfg, name, guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.branchPick(document, cfg, name, { win: window, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) }); };
+const brPickIn = (cfg, name, guard, m) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.branchPick(document, cfg, name, { m, win: window, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) }); };
+const brCloseIn = (cfg, guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.branchClose(document, cfg, window); };
+const brSigIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return null; return X.brStoreSig(window); };
 // מצב הלשונית בזמן החלפה (כספית עשויה לטעון את הדף מחדש): bo / loading (טעינה בתוך /bo) / off (מחוץ למשרד האחורי → wrong-page)
 async function boState(tab) {
   const t = await chrome.tabs.get(tab).catch(() => null);
@@ -674,6 +678,12 @@ async function brSame(tab, tok) { try { return !!(await inIso(tab, brMarkIn, [to
 // טוענת את הדף מחדש בעצמה. לכן: מחכים לטעינה מחדש של כספית (עד reloadMs); אם לא הגיעה – טוענים מחדש בעצמנו.
 // רק אחרי טעינה מחדש בודקים שהשם נשאר. לא נשאר → בוחרים שוב (עד 2 ניסיונות), ואחר כך code.
 // 0.1.23: בכישלון – brd (אבחון מסונן, selectors.js branchDiag): לפני הבחירה, אחרי הבחירה, אחרי הטעינה מחדש; האירועים שנשלחו; האם השם הופיע; מי טען מחדש
+// 0.1.35 (תקלה 26.11–10.12: אחרי הלחיצה השם הוצג, הרשימה נשארה פתוחה, כספית לא טענה מחדש, ואחרי הטעינה שלנו חזר לסניף הקודם).
+// בעל העסק: אחרי הבחירה עוברות כ-5 שניות עד שהסניף באמת מתחלף, וטעינה מחדש לפני כן מחזירה אותו. לכן:
+// (א) כל ניסיון בשיטת בחירה אחרת (cfg.methods, ברירת מחדל click ואז key – selectors.js branchPick), שמסיימת את הבחירה כמו משתמש (סגירת הרשימה);
+// (ב) לא טוענים מחדש בעצמנו לפני שהרשימה נסגרה ועברו לפחות commitMs (ברירת מחדל 10 שניות) מהסגירה; אם ערכי האחסון של החנות השתנו
+//     (קריאה בלבד, רק "השתנה / לא" – brStoreSig) – עוד 3 שניות לפחות, ואז אפשר להמשיך בלי לחכות את כל reloadMs;
+// (ג) ההצלחה היחידה – כמו קודם: אחרי טעינה מחדש השם עדיין נבחר. brd מפרט לכל ניסיון: m (השיטה), ev, op (פתוח אחרי הבחירה), cl (פתוח אחרי הסגירה), ls (השתנה / לא), w (המתנה במילישניות)
 async function brSet(tab, name, code) {
   const cfg = await brCfg();
   if (!cfg) throw P.err(code, 'אין הגדרה לפקד הסניף');
@@ -681,38 +691,66 @@ async function brSet(tab, name, code) {
   if (!r || !r.found) throw P.err(code, `לא נמצא פקד הסניף במסך (רצינו "${name}")`);
   if (r.cur === name) return { same: true };
   const dg = () => inIso(tab, brDiagIn, [cfg, GUARD]).catch(() => null);
+  const sig = () => inIso(tab, brSigIn, [GUARD]).catch(() => null);
   const brd = { want: name, tries: [] };
-  for (let k = 0; k < 2; k++) {
+  const M = (Array.isArray(cfg.methods) && cfg.methods.length ? cfg.methods : ['click', 'key']).filter((x) => ['click', 'key', 'focus'].includes(x)).slice(0, 3);
+  const commitMs = +cfg.commitMs || 10e3;
+  for (let k = 0; k < M.length; k++) {
     if ((await boState(tab)) === 'off') throw wrongPage();
-    const tr = { pre: await dg() };
+    const tr = { m: M[k], pre: await dg() };
     brd.tries.push(tr);
     const tok = U.rid('b');
     await inIso(tab, brMarkIn, [tok, true]).catch(() => null);
-    const p = await inIso(tab, brPickIn, [cfg, name, GUARD]).catch(() => null);
+    const s0 = await sig();
+    const t0 = Date.now();
+    const p = await inIso(tab, brPickIn, [cfg, name, GUARD, M[k]]).catch(() => null);
     if (p && p.wrong) throw wrongPage();
     if (p && p.why === 'no-opt') throw P.err(code, `האפשרות "${name}" לא נמצאה בפקד הסניף`);
     tr.ev = (p && p.ev) || (p ? [] : ['err']);
+    if (p && p.why) tr.why = String(p.why).slice(0, 12);
     await sleep(1500);
     tr.post = await dg();
+    tr.op = tr.post ? !!tr.post.open : null;
+    // הרשימה עדיין פתוחה – יציאה מהפקד (כמו משתמש שלוחץ מחוץ לרשימה), ובדיקה שנסגרה
+    let closedAt = tr.post && tr.post.open === false ? Date.now() : null;
+    if (tr.post && tr.post.open) {
+      const c = await inIso(tab, brCloseIn, [cfg, GUARD]).catch(() => null);
+      if (c && c.wrong) throw wrongPage();
+      tr.ev = tr.ev.concat((c && c.ev) || []);
+      await sleep(500);
+      const d = await dg();
+      tr.cl = d ? !!d.open : null;
+      if (d && d.open === false) closedAt = Date.now();
+    }
     // 1) השם מופיע בפקד
     const end = Date.now() + (+cfg.ms || 30e3);
     let shown = false;
     while (Date.now() < end) {
-      await sleep(700);
       r = await brRead(tab, cfg, 0);
       if (r && r.cur === name) { shown = true; break; }
+      await sleep(700);
     }
     tr.shown = shown;
     if (!shown) continue;
-    // 2) כספית טוענת את הדף מחדש (הסימון נעלם)
-    const rEnd = Date.now() + (+cfg.reloadMs || 20e3);
-    let reloaded = false;
-    while (Date.now() < rEnd) {
+    // 2) כספית טוענת את הדף מחדש (הסימון נעלם), או שמרה את הבחירה (ערכי האחסון השתנו) והרשימה סגורה כבר commitMs
+    const rEnd = t0 + Math.max(+cfg.reloadMs || 20e3, commitMs);
+    let reloaded = false, lsAt = null;
+    for (;;) {
       const st = await boState(tab);
       if (st === 'off') throw wrongPage();
       if (st === 'bo' && (await brSame(tab, tok)) === false) { reloaded = true; break; }
+      if (st === 'bo') {
+        if (closedAt == null) { const c = await brRead(tab, cfg, 0); if (c && c.open === false) closedAt = Date.now(); }
+        if (lsAt == null && s0 != null) { const s1 = await sig(); if (s1 != null && s1 !== s0) lsAt = Date.now(); }
+      }
+      const now = Date.now();
+      if (lsAt != null && closedAt != null && now - closedAt >= commitMs && now - lsAt >= 3000) break;
+      if (now >= rEnd && (closedAt == null || now - closedAt >= commitMs)) break;
+      if (now >= rEnd + commitMs + 5e3) break; // הרשימה לא נסגרה בכלל – לא מחכים לנצח
       await sleep(700);
     }
+    tr.ls = lsAt != null ? 'chg' : s0 == null ? '?' : 'same';
+    tr.w = Date.now() - t0;
     tr.rel = reloaded ? 'cx' : 'own';
     if (!reloaded) { await chrome.tabs.reload(tab); await waitLoaded(tab); await ensurePage(tab); }
     if ((await boState(tab)) === 'off') throw wrongPage();
@@ -720,11 +758,11 @@ async function brSet(tab, name, code) {
     await sleep(+cfg.settle || 2000);
     r = await brRead(tab, cfg, 15e3);
     tr.after = await dg();
-    if (r && r.cur === name && (await boState(tab)) === 'bo') return { ok: true, reloaded };
+    if (r && r.cur === name && (await boState(tab)) === 'bo') return { ok: true, reloaded, m: M[k] };
   }
   throw P.err(code, `הבחירה בסניף "${name}" לא נקלטה בכספית (מוצג: ${(r && r.cur) || 'לא ידוע'})`, { brd: brdCap(brd) });
 }
-const brdCap = (x) => (JSON.stringify(x).length <= 3000 ? x : { want: x.want, n: x.tries.length, big: true, last: x.tries[x.tries.length - 1] && { ev: x.tries[x.tries.length - 1].ev, rel: x.tries[x.tries.length - 1].rel } });
+const brdCap = (x) => (JSON.stringify(x).length <= 3000 ? x : { want: x.want, n: x.tries.length, big: true, tries: x.tries.map((t) => ({ m: t.m, ev: t.ev, op: t.op, cl: t.cl, ls: t.ls, w: t.w, shown: t.shown, rel: t.rel, cur: t.after && t.after.cur })) });
 // 0.1.23 (בעל העסק, 26.11): אין "סניף בית" קבוע – לפעמים עובדים בכוונה בנחל לכיש. הסניף שמוצג עכשיו (שם מתוך names), או '' (לא זוהה / אין הגדרה)
 async function brNow(tab) {
   const B = await brCfg();
@@ -999,7 +1037,22 @@ async function hoursBr(tab, months) {
   let inList = true, prev = null;
   // 0.1.25: הקובץ באמת של העובד? השם בכותרת הקובץ מול השם ברשימה; בלי שם – קובץ זהה לקובץ של העובד הקודם (עם שורות) = לא שלו
   const whose = (g, nm) => { const s0 = HR.sameName(g.p.nm, nm); if (s0 !== null) return s0; return !(prev && g.p.rows.length && sameBytes(g.f.bytes, prev)); };
-  const grabP = async (ym) => { const f = await hrsGrab(tab), R = rowsOf(f), p = HR.parse(R, ym); if (!p.ok) throw P.err('hours-format', `קובץ השעות מכספית במבנה לא מוכר (${R.length} שורות) – השעות לא נשלחו`, { fmt: hrsFmt(R) }); return { f, R, p }; };
+  // 0.1.35: קובץ CSV שלא פוענח – ניסיון נוסף עם מפריד אחר (טאב / נקודה-פסיק / פסיק; עד 0.1.34 המפריד נקבע רק לפי השורה הראשונה, שבקובץ עם כותרת
+  // של שורה אחת אין בה מפריד). מתקבל רק אם HR.parse מצא שורת כותרות (תאריך / כניסה / יציאה). לא פוענח – hours-format עם תיאור מסונן של הקובץ (fmt.d)
+  const grabP = async (ym) => {
+    const f = await hrsGrab(tab);
+    let R = rowsOf(f), p = HR.parse(R, ym);
+    const fk = U.fileKind(f.bytes, f.name);
+    if (!p.ok && fk.kind === 'csv') {
+      for (const sp of ['\t', ';', ',', '|']) {
+        let R2; try { R2 = U.parseCsv(C.decode(f.bytes), sp); } catch (e) { continue; }
+        const p2 = HR.parse(R2, ym);
+        if (p2.ok) { R = R2; p = p2; out.sep = sp === '\t' ? 'tab' : sp; break; }
+      }
+    }
+    if (!p.ok) throw P.err('hours-format', `קובץ השעות מכספית במבנה לא מוכר (${R.length} שורות) – השעות לא נשלחו`, { fmt: Object.assign(hrsFmt(R), { why: p.why, at: out.emps.length + out.skip, d: S.fileDiag(R, fk) }) });
+    return { f, R, p };
+  };
   for (const row of sc.rows) {
     let id = row.id;
     if (id && ids.has(id)) continue;
@@ -1149,7 +1202,7 @@ async function hkStep(run) {
       let R;
       try { R = U.readRows(f.bytes, f.name, self.XLSX, C); } catch (e) { throw P.err('hk-format', 'לא הצלחנו לקרוא את קובץ לקוחות ההקפה מכספית'); }
       const X = HK.parse(R);
-      if (!X.ok) { const sh = S.fileShape(R, 0); throw P.err('hk-format', undefined, { fmt: { rows: R.length, hi: sh.hi, hdr: sh.hdr, why: X.why } }); }
+      if (!X.ok) { const sh = S.fileShape(R, 0); throw P.err('hk-format', undefined, { fmt: { rows: R.length, hi: sh.hi, hdr: sh.hdr, why: X.why, d: S.fileDiag(R, U.fileKind(f.bytes, f.name)) } }); }
       return Object.assign(X, { via: f.via });
     };
     // 0.1.27: מתחילים בסניף שמוצג (לא בהכרח הבית), עוברים לכל סניף אחר וחוזרים לסניף שהיה מוצג – כל סניף פעם אחת
@@ -1158,9 +1211,10 @@ async function hkStep(run) {
     if (bc) { cur = await brNow(tab); if (!cur) { await brHome(tab); cur = bc.home; } }
     const parts = [await one()];
     if (bc) for (const nm of bc.names.filter((n) => n !== cur)) {
+      stage = 'branch'; // 0.1.35: עד כאן stage נשאר 'parse' מהסניף הקודם, וכישלון החלפת הסניף דווח בטעות כ-hk-format
       const r = await inBranchBack(tab, nm, cur, one);
+      if (r.back) throw P.err('branch-restore', r.back.msg); // 0.1.35: קודם החזרה – גם אם ההחלפה נכשלה, לא ממשיכים כשהחזרה לסניף נכשלה
       if (r.err) throw r.err;
-      if (r.back) throw P.err('branch-restore', r.back.msg);
       parts.push(r.res);
     }
     const byXc = new Map();
@@ -1181,9 +1235,9 @@ async function hkStep(run) {
     const code = e && typeof e.code === 'string' ? e.code : 'tab';
     if (HK_STOP.includes(code)) throw e;
     if (P.RETRY.has(code) && (run.attempt || 0) < P.BACKOFF.length) throw e;
-    const c = /^hk-/.test(code) ? code : stage === 'send' ? 'hk-server' : stage === 'get' ? 'hk-export' : 'hk-format';
+    const c = /^hk-/.test(code) ? code : /^branch-/.test(code) ? 'hk-branch' : stage === 'send' ? 'hk-server' : stage === 'get' || stage === 'branch' ? 'hk-export' : 'hk-format';
     const msg = /^hk-/.test(code) ? String((e && e.message) || P.msgOf(c)) : P.msgOf(c) + ' (' + code + ': ' + String((e && e.message) || '').slice(0, 160) + ')';
-    run.flags.hk = Object.assign({ code: c, msg: msg.slice(0, 260) }, e && e.fmt ? { fmt: e.fmt } : {});
+    run.flags.hk = Object.assign({ code: c, msg: msg.slice(0, 260) }, e && e.fmt ? { fmt: e.fmt } : {}, e && e.brd ? { brd: brdCap(e.brd) } : {});
     return { err: c };
   }
 }
@@ -1430,7 +1484,18 @@ function summary(run) {
   const i = run.info || {};
   // 0.1.23: prod = שלבי המוצרים הסתיימו (קטלוג אושר + הקבצים לכספית) – גם אם המכירות של סניף נכשלו אחר כך
   const prod = !!(i.catApply && !i.catApply.first && (run.flags && (run.flags.noImp || run.flags.noCat) || 'exportUpd' in i));
-  return { days: run.days, prod, cat: i.catalog ? { codes: i.catalog.codes } : null, first: i.catApply && i.catApply.first, sales: i.sales || {}, hrs: i.hours || null, hk: i.hk || null, nw: i.exportNew || null, price: i.exportPrice || null, upd: i.exportUpd || null, imp: run.flags && run.flags.noImp ? 'off' : 'on', flags: run.flags, ...(i.scr ? { scr: i.scr } : {}) };
+  return infoFit({ days: run.days, prod, cat: i.catalog ? { codes: i.catalog.codes } : null, first: i.catApply && i.catApply.first, sales: i.sales || {}, hrs: i.hours || null, hk: i.hk || null, nw: i.exportNew || null, price: i.exportPrice || null, upd: i.exportUpd || null, imp: run.flags && run.flags.noImp ? 'off' : 'on', flags: run.flags, ...(i.scr ? { scr: i.scr } : {}) });
+}
+// 0.1.35: השרת שומר את info רק עד 8000 תווים (מעבר לזה – רק הימים והקודים, וכל האבחון נעלם). לכן כשגדול מדי מוותרים קודם על תיאור הקבצים
+// (fmt.d של הקפה ואז של השעות), ואחר כך מקצרים את brd – כדי שהשאר (והאבחון החשוב יותר) יגיע
+const INFO_MAX = 7600;
+function infoFit(o) {
+  if (!o.flags || JSON.stringify(o).length <= INFO_MAX) return o;
+  const F = o.flags = JSON.parse(JSON.stringify(o.flags));
+  const steps = [() => F.hk && F.hk.fmt && delete F.hk.fmt.d, () => F.hrs && F.hrs.fmt && delete F.hrs.fmt.d, () => F.hrs && F.hrs.fmt && F.br && F.br.fmt && delete F.br.fmt.d,
+    () => F.hk && F.hk.brd && (F.hk.brd = brdCap(Object.assign({}, F.hk.brd, { pad: 'x'.repeat(3001) }))), () => F.back && F.back.brd && (F.back.brd = brdCap(Object.assign({}, F.back.brd, { pad: 'x'.repeat(3001) }))), () => F.br && F.br.brd && (F.br.brd = brdCap(Object.assign({}, F.br.brd, { pad: 'x'.repeat(3001) })))];
+  for (const f of steps) { if (JSON.stringify(o).length <= INFO_MAX) break; f(); }
+  return o;
 }
 
 // ---------- ריצה ----------
@@ -2002,6 +2067,202 @@ async function promoForms(tab, hash) {
   }
   return out;
 }
+// ---------- 0.1.33: ערכי המבצעים הפעילים בכספית (היכרות, קריאה בלבד – לייבוא מבצעים מכספית לאפליקציה בשלב 3) ----------
+// רק מ-runDisc (דף promos עם vals:true) – לעולם לא בסנכרון / במוצרים / בהעברת המבצעים. מרשימת המבצעים (ag-grid):
+// (1) מזהי המבצעים מהעמודה "מזהה" בכל העמודים – הלחיצה היחידה היא "הבא" של מחלק העמודים (selectors.js pvNext), עד PV_PAGES עמודים ו-PV_MAX מבצעים;
+// (2) לכל מבצע שלא מסומן "לא פעיל" ברשימה – GET /bo/promotions/{id} (ולמבצע פעיל גם /get_barcodes) מתוך הדף, עם ההרשאה של הדף (hook-main.js promoGet – GET בלבד);
+// (3) אם הקריאה הישירה נכשלת 3 פעמים בלי אף הצלחה – גיבוי: מעבר לכתובת העריכה #/.../{id}/edit (בלי לחיצה, בלי הקלדה) ולכידת התשובה שהדף עצמו טוען
+//     (hook-main.js vals), עד PV_EDIT_MAX מבצעים, וחזרה לרשימה בין מבצע למבצע.
+// כל התשובות עוברות רשימה לבנה (sanitize.js promoVal / pvAdd): ערכי מבצע בלבד; לקוחות / אנשים – רק מזהה; מפתח לא מוכר – רק שם וסוג.
+// בטיחות: יומן הרשת של הדף מתחילת הסבב – כל בקשה לאותו מקור שאינה GET / HEAD → אזעקה ועצירה; המספר הכולל של הרשימה לפני ואחרי – שינוי → אזעקה;
+// בסוף (try/finally) תמיד חזרה לרשימה (עמוד 1, דרך #/). תקציב זמן PV_MS לכל הסבב
+// 0.1.35: בכספית האמיתית 81 מבצעים, 19 בעמוד (5 עמודים) → עד 150 מבצעים, 12 עמודים, 6 דקות
+const PV_MAX = 150, PV_MS = 6 * 60e3, PV_PAGES = 12, PV_EDIT_MAX = 30, PV_BYTES = 700 * 1024;
+const PV_ON = new Set(['כן', 'פעיל', 'true', 'v', '✓', '✔', '1']), PV_OFF = new Set(['לא', 'לא פעיל', 'false', 'x', '✗', '✘', '0']);
+const pvRowsIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvRows(document); };
+const pvNextIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvNext(document); };
+const pvScrollIn = (guard, f) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvScroll(document, f); };
+const pvGet = (tab, id, w) => inMain(tab, (i, k) => (window.__cxHook && window.__cxHook.promoGet ? window.__cxHook.promoGet(i, k) : { st: 0, err: 'no-hook' }), [id, w]).catch(() => ({ st: 0, err: 'script' }));
+const pvCap = (tab) => inMain(tab, () => (window.__cxHook && window.__cxHook.vals ? window.__cxHook.vals() : null)).catch(() => null);
+const pvValsOn = (tab, on) => inMain(tab, (o) => !!(window.__cxHook && window.__cxHook.valsOn && window.__cxHook.valsOn(o)), [on]).catch(() => false);
+const pvDom = (a) => (!a ? null : a.cb !== undefined ? !!a.cb : a.t && PV_ON.has(a.t) ? true : a.t && PV_OFF.has(a.t) ? false : null);
+const pvShape = (a) => (!a ? '-' : a.cb !== undefined ? 'cb:' + !!a.cb : a.t !== undefined ? 't:' + a.t : a.ic ? 'ic:' + a.ic : '?');
+async function promoVals(tab, hash) {
+  const t0 = Date.now(), acc = S.pvAcc();
+  const out = { st: 'ok', via: 'fetch', n: { list: 0, ok: 0, off: 0, fail: 0, bc: 0, bcFail: 0, bad: 0 }, errs: {}, diag: [], act: {}, pages: 0 };
+  const fault = (k) => !!(self.__cxTest && self.__cxTest.fault === k); // בדיקות בלבד
+  const left = () => PV_MS - (Date.now() - t0);
+  const err1 = (k) => { out.errs[k] = (out.errs[k] || 0) + 1; };
+  const read = async () => { await guardBo(tab); const r = await inIso(tab, pvRowsIn, [GUARD]).catch(() => null); if (r && r.wrong) throw wrongPage(); return r; };
+  const sig = (r) => r.rows.map((x) => x.id).join(',') + '|' + JSON.stringify(r.sum);
+  // שתי קריאות זהות ברצף (הרשימה סיימה להיטען); cond – תנאי נוסף (עמוד חדש). null = לא הגיע
+  const stable = async (ms, cond) => {
+    const end = Date.now() + ms;
+    let last = null, r = null;
+    for (;;) {
+      r = await read();
+      const k = r && r.idCol && r.h === hash && !r.modal && (!cond || cond(r)) ? sig(r) : null;
+      if (k != null && k === last) return r;
+      last = k;
+      if (Date.now() > end) return k != null ? r : cond ? null : r;
+      await sleep(700);
+    }
+  };
+  let m0 = null, alarm = false, r = null, postErr = null, listed = false;
+  const writes = async () => {
+    if (out.netWrite || out.netLost) return true;
+    const E = m0 ? netSince(await netLog(tab), m0) : null;
+    if (!E) { out.netLost = true; return true; }
+    const w = netWrites(E);
+    if (w.length) { out.netWrite = w; return true; }
+    return false;
+  };
+  if (!(await navTo(tab, hash, true, 2000))) return Object.assign(out, { st: 'not-found', what: 'list' });
+  await inMain(tab, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {});
+  m0 = await netLog(tab);
+  try {
+    r = await stable(10e3);
+    body: {
+    if (!r || !r.idCol) { Object.assign(out, { st: 'not-found', what: r ? 'id-col' : 'list' }); break body; }
+    listed = true;
+    out.totalBefore = r.sum.total;
+    out.actCol = !!r.actCol;
+    const ids = new Map();
+    // 1) המזהים מכל העמודים
+    for (;;) {
+      out.pages++;
+      let R = r.rows.slice();
+      const exp = r.sum.first != null && r.sum.last != null ? r.sum.last - r.sum.first + 1 : null;
+      if (exp != null && R.length < exp) {
+        // ag-grid מצייר רק שורות קרובות לחלון – גלילה בגוף הרשימה (בלי לחיצה) ואיחוד
+        for (const f of [0.25, 0.5, 0.75, 1]) {
+          if ((await inIso(tab, pvScrollIn, [GUARD, f]).catch(() => null)) !== true) break;
+          await sleep(500);
+          const q = await read();
+          if (q && q.rows) for (const x of q.rows) if (!R.some((y) => y.id === x.id)) R.push(x);
+        }
+        await inIso(tab, pvScrollIn, [GUARD, 0]).catch(() => null);
+        if (R.length < exp) out.partial = (out.partial || 0) + 1;
+      }
+      out.n.bad += r.bad || 0;
+      for (const x of R) {
+        if (ids.has(x.id)) continue;
+        if (ids.size >= PV_MAX) { out.more = true; break; }
+        ids.set(x.id, x.a);
+        const k = pvShape(x.a); if (Object.keys(out.act).length < 10 || out.act[k]) out.act[k] = (out.act[k] || 0) + 1;
+      }
+      if (out.more) break;
+      const s0 = r.sum;
+      if ((s0.total != null && s0.last != null && s0.last >= s0.total) || (s0.page != null && s0.pages != null && s0.page >= s0.pages)) break;
+      if (out.pages >= PV_PAGES) { out.more = true; break; }
+      if (left() < 60e3) { out.timeUp = 'list'; break; }
+      await guardBo(tab);
+      const k = await inIso(tab, pvNextIn, [GUARD]).catch(() => null);
+      if (k && k.wrong) throw wrongPage();
+      if (!k || !k.done) { if (s0.total != null || (k && k.found)) { out.pageErr = k ? (k.found ? String(k.err || 'refused').slice(0, 12) : 'not-found') : 'err'; if (k && k.pd) out.pd = k.pd; } break; }
+      const ids0 = r.rows.map((x) => x.id).join(',');
+      r = await stable(10e3, (q) => q.rows.map((x) => x.id).join(',') !== ids0 && (s0.first == null || q.sum.first !== s0.first));
+      if (await writes()) { alarm = true; throw P.err('net-write', 'non-GET request while paging the promotions list'); }
+      if (!r) { out.pageErr = 'stuck'; break; }
+    }
+    if (await writes()) { alarm = true; throw P.err('net-write', 'non-GET request while reading the promotions list'); }
+    const list = [...ids.entries()];
+    out.n.list = list.length;
+    // 2) קריאה ישירה (GET בלבד) מתוך הדף
+    let okAny = false, failRun = 0, bcOn = true, i = 0;
+    for (; i < list.length; i++) {
+      const [id, a] = list[i], dom = pvDom(a);
+      if (left() < 5e3) { out.timeUp = 'fetch'; break; }
+      if (dom === false) { acc.promos.push({ id: +id, ty: null, act: false, dom: true }); out.n.off++; continue; } // "לא פעיל" ברשימה – בלי בקשה
+      const g = fault('fetch') ? { st: 401, ct: 'text/html', err: 'status' } : await pvGet(tab, id, 'promo');
+      if (!g || g.j === undefined) {
+        out.n.fail++; err1((g && g.err) || '?');
+        if (out.diag.length < 3) out.diag.push(Object.assign({ st: +(g && g.st) || 0, err: String((g && g.err) || '?').slice(0, 12) }, g && g.ct ? { ct: S.promoRaw(g.ct).slice(0, 60) } : {}, g && g.sz ? { sz: g.sz } : {}));
+        if (!okAny && ++failRun >= 3) { out.via = 'edit'; break; }
+        continue;
+      }
+      okAny = true; failRun = 0;
+      let bc;
+      if (bcOn && S.pvActive(g.j) !== false) {
+        const b = await pvGet(tab, id, 'barcodes');
+        if (b && b.j !== undefined) { bc = b.j; out.n.bc++; } else { out.n.bcFail++; err1('bc-' + ((b && b.err) || '?')); if (!out.n.bc && out.n.bcFail >= 3) bcOn = false; }
+      }
+      const rec = S.pvAdd(acc, id, g.j, bc, dom);
+      if (rec.act === false) out.n.off++; else out.n.ok++;
+      if (i % 20 === 19 && (await writes())) { alarm = true; throw P.err('net-write', 'non-GET request while reading promotions'); }
+    }
+    if (out.timeUp === 'fetch') out.n.skip = list.length - i;
+    // 3) גיבוי: טופס העריכה בכתובת ישירה – לכידת התשובה שהדף עצמו טוען (בלי לחיצה, בלי הקלדה, יציאה בלי שמירה)
+    if (out.via === 'edit') {
+      out.n.fail = 0;
+      const base = hash.replace(/\/+$/, '');
+      await pvValsOn(tab, true);
+      let n = 0, okE = false, failE = 0;
+      for (const [id, a] of list) {
+        const dom = pvDom(a);
+        if (dom === false) { if (!acc.promos.some((x) => String(x.id) === id)) { acc.promos.push({ id: +id, ty: null, act: false, dom: true }); out.n.off++; } continue; }
+        if (n >= PV_EDIT_MAX) { out.more = true; break; }
+        if (left() < 20e3) { out.timeUp = 'edit'; break; }
+        n++;
+        await pvCap(tab); // איפוס
+        if (!(await navTo(tab, base + '/' + id + '/edit', false, 1200))) { err1('edit-hash'); break; }
+        const cap = {};
+        for (let k = 0; k < 12; k++) {
+          const c = await pvCap(tab);
+          if (c) Object.assign(cap, c);
+          if (cap.promo && (cap.barcodes || k >= 6)) break;
+          await sleep(500);
+        }
+        const cp = cap.promo && String(cap.promo.id) === id ? cap.promo : null;
+        if (cp && cp.j !== undefined) {
+          okE = true; failE = 0;
+          const cb = cap.barcodes && String(cap.barcodes.id) === id && cap.barcodes.j !== undefined ? cap.barcodes.j : undefined;
+          const rec = S.pvAdd(acc, id, cp.j, cb, dom);
+          if (rec.act === false) out.n.off++; else { out.n.ok++; if (cb !== undefined) out.n.bc++; }
+        } else {
+          out.n.fail++; err1('edit-' + ((cp && cp.err) || (cap.promo ? 'id' : 'none')));
+          if (out.diag.length < 6) out.diag.push(Object.assign({ via: 'edit', st: +(cap.promo && cap.promo.st) || 0 }, cap.promo && cap.promo.err ? { err: String(cap.promo.err).slice(0, 12) } : {}));
+          if (!okE && ++failE >= 3) break;
+        }
+        if (await writes()) { alarm = true; throw P.err('net-write', 'non-GET request while an edit form was open'); }
+        await navTo(tab, hash, false, 1000); // חזרה לרשימה בין מבצע למבצע (כדי שהטופס הבא ייטען מחדש)
+      }
+    }
+    } // body
+  } catch (e) {
+    postErr = e;
+    out.st = alarm ? 'net-write' : 'err';
+    out.err = { code: e.code || 'fail', msg: String(e.message || '').slice(0, 120) };
+  } finally {
+    await pvValsOn(tab, false);
+    try { if (await writes()) alarm = true; } catch (e) { out.netLost = true; alarm = true; }
+    // בקשות של הדף עצמו לנתיבי המבצע (נתיב, סטטוס, סוג תוכן ושמות הכותרות – בלי ערכים): למה דוח 0.1.30 לא לכד את /bo/promotions/{id}
+    try {
+      const E = m0 ? netSince(await netLog(tab), m0) : null;
+      const P0 = (E || []).filter((e) => e && e.o === 'same' && /^\/bo\/promotions\/\{n\}(\/get_barcodes)?$/.test(String(e.p || ''))).slice(0, 4);
+      if (P0.length) out.pageReq = P0.map((e) => ({ m: String(e.m || '?').slice(0, 8), p: netPath(e), st: e.st, ct: S.promoRaw(e.ct || '').slice(0, 60), rh: (e.rh || []).slice(0, 20).map((h) => String(h).replace(/[^\w-]/g, '').slice(0, 40)), via: String(e.via || '').slice(0, 6) }));
+    } catch (e) { /* אבחון בלבד */ }
+    // תמיד: חזרה לרשימה (עמוד 1, דרך #/) וספירה חוזרת
+    try {
+      if (listed) {
+        if (fault('leave')) throw P.err('timeout', 'test fault (leave)');
+        await navTo(tab, hash, true, 2000);
+        const a = await stable(10e3);
+        out.leave = a && a.h === hash ? 'nav' : 'stuck';
+        out.totalAfter = a ? a.sum.total : null;
+        if (out.totalBefore != null && out.totalAfter !== out.totalBefore) alarm = true;
+        if (out.leave !== 'nav') alarm = true;
+      }
+    } catch (e) {
+      out.leave = 'err'; out.leaveErr = String(e.code || 'fail').slice(0, 30); alarm = true;
+      if (e.code === 'wrong-page' && !postErr) postErr = e;
+    }
+  }
+  Object.assign(out, { ms: Date.now() - t0, promos: acc.promos, schema: acc.schema, unk: acc.unk, drop: acc.drop });
+  if (alarm || out.netWrite || out.netLost) out.alarm = true;
+  if (postErr && postErr.code === 'wrong-page') throw postErr;
+  return out;
+}
 async function runDisc() {
   if (busy) return { ok: false, code: 'busy' };
   busy = true;
@@ -2010,7 +2271,7 @@ async function runDisc() {
   // מסמכי הקפה (0.1.13): החודש הקודם המלא (לפי היום של אתמול באזור הזמן של העסק)
   const pm = (() => { const [y, m] = day.split('-').map(Number), py = m === 1 ? y - 1 : y, pmn = m === 1 ? 12 : m - 1, mm = String(pmn).padStart(2, '0'); return { from: `${py}-${mm}-01`, to: D.addDays(`${y}-${String(m).padStart(2, '0')}-01`, -1) }; })();
   const rep = { v: 1, kind: 'disc', ver: VER, sel: S0.v, at: new Date().toISOString(), ua: (/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1] || '', pages: [], files: [], net: [] };
-  let tab, brUsed = false, promoAt = null;
+  let tab, brUsed = false, promoAt = null, pvOut = null;
   try {
     await set({ discSt: { st: 'run', at: Date.now() } });
     tab = await ownTab(true);
@@ -2051,6 +2312,7 @@ async function runDisc() {
       await guardBo(tab);
       // בחירת סניף (0.1.12): בכל מסך, לפני כל צעד – רק קריאה (בלי select, בלי click, בלי פוקוס על הפקד)
       await branchAdd(tab, rep.branch, pg, S0.branch);
+      if (pg.vals && !promoAt && (l || pg.hash)) promoAt = l ? l.h : pg.hash; // 0.1.33: ערכי המבצעים (vals) – גם מדף בלי זרימה (הסבב עצמו רץ אחרי כל הדפים)
       if (!pg.flow) {
         // מסך לקריאה בלבד: בלי צעדים ובלי שום לחיצה – רק פקדים, כותרות טבלה, כתובת וכותרת
         if (pg.priv) await privNet(tab);
@@ -2143,6 +2405,11 @@ async function runDisc() {
     }
     // בקשות שנרשמו מאז הדף הפרטי הראשון (pv): כל מקטע נתיב עם ספרה → '?' (מזהי לקוח/עובד)
     rep.net = ((await inMain(tab, () => window.__cxHook && window.__cxHook.netLog())) || []).map((e) => (e && e.pv ? Object.assign({}, e, { p: String(e.p || '').split('/').map((x) => (/\d/.test(x) ? '?' : x)).join('/') }) : e));
+    // 0.1.33: ערכי המבצעים הפעילים (קריאה בלבד) – לפני טופסי המבצע, כדי שאזעקה שם לא תמנע אותם; אזעקה כאן עוצרת את ההיכרות (כמו בטופסי המבצע)
+    if ((S0.disc || []).some((p) => p.vals)) {
+      pvOut = promoAt ? await promoVals(tab, promoAt) : { st: 'not-found', what: 'list' };
+      if (pvOut.alarm) { rep.promoAlarm = true; rep.ok = false; throw P.err('promo-alarm'); }
+    }
     // 0.1.28: טופסי "הוסף מבצע" ו"עריכה" – קריאה בלבד (promoForms); רק כאן, לא בשום ריצת סנכרון
     if ((S0.disc || []).some((p) => p.form)) {
       const pf = promoAt ? await promoForms(tab, promoAt) : { form: { st: 'not-found', what: 'list' }, edit: { st: 'stopped' }, alarm: false };
@@ -2166,11 +2433,449 @@ async function runDisc() {
     busy = false;
   }
   const clean = S.clean(rep);
+  // 0.1.33: ערכי המבצעים כבר עברו רשימה לבנה (sanitize.js pvAdd) – לא דרך הניקוי הכללי (שהיה מחליף קודי פריט / ברקודים ב-[n]); מוגבלים למקום שנשאר עד 1MB
+  if (pvOut) clean.promoVals = S.pvLimit(pvOut, Math.max(0, Math.min(PV_BYTES, S.MAX_BYTES - S.size(clean) - 4096)));
   const out = { at: Date.now(), size: S.size(clean), rep: clean };
   await set({ disc: out, discSt: { st: rep.ok ? 'ok' : rep.promoAlarm ? 'promo-alarm' : 'fail', at: Date.now(), code: rep.err && rep.err.code } });
   return { ok: !!rep.ok, code: rep.err && rep.err.code };
 }
 
+// ---------- 0.1.36: האזנה למסוף האשראי (pp) – גם בדף הקופה של כספית, הקשבה בלבד ----------
+// החלטת בעל העסק (10.12.2026): ללמוד איך הקופה של כספית מבקשת חיוב מהמסוף (Ingenico דרך PinPadAddon), כדי לחבר אותו לקופה של האפליקציה.
+// זה החריג היחיד לכלל "רק המשרד האחורי": בדף הקופה התוסף לא לוחץ, לא מנווט, לא שולח בקשות ולא משנה שום הודעה – רק רושם (hook-main.js pp).
+// מודלק רק בלחיצה בחלון התוסף; כבה לבד אחרי PP_HOURS שעות או PP_MAX_RECS הודעות, ואז הדוח נשלח לאפליקציה (report kind:'disc', data.kind:'pp').
+// כל רשומה מנוקה פעמיים (בדף ושוב כאן, lib/pp.js): אין מספר של 5 ספרות ומעלה, אין ערך של שדה רגיש.
+const PPL = self.CxPP;
+const PP_HOURS = 12, PP_MAX_RECS = 80, PP_OTHER_MAX = 20, PP_INFO_MAX = 10, PP_SEND_TRIES = 5;
+const PP_EARLY_ID = 'cx-pp-early';
+let ppQ = Promise.resolve();
+const ppLock = (fn) => { const p = ppQ.then(fn, fn); ppQ = p.catch(() => {}); return p; }; // רשומות שמגיעות יחד – אחת אחרי השנייה (בלי לדרוס את האחסון)
+const onCaspit = (u) => String(u || '').startsWith(CASPIT);
+async function ppTabs() { return (await chrome.tabs.query({ url: CASPIT + '*' }).catch(() => [])).filter((t) => t && t.id != null && onCaspit(t.url)); }
+async function ppArmTab(tabId, nonce) {
+  try { await chrome.tabs.sendMessage(tabId, nonce ? { t: 'cx-pp-arm', nonce } : { t: 'cx-pp-off' }); } catch (e) { /* הדף עוד נטען – ננסה שוב ב-onUpdated */ }
+  try { return !!(await inMain(tabId, (n) => (window.__cxHook && window.__cxHook.pp ? window.__cxHook.pp(n) : false), [nonce || null])); } catch (e) { return false; }
+}
+async function ppEarlyReg(on) {
+  try { await chrome.scripting.unregisterContentScripts({ ids: [PP_EARLY_ID] }); } catch (e) { /* לא היה רשום */ }
+  if (on) { try { await chrome.scripting.registerContentScripts([{ id: PP_EARLY_ID, matches: [CASPIT + '*'], js: ['content/pp-early.js'], runAt: 'document_start', world: 'MAIN', allFrames: false, persistAcrossSessions: true }]); } catch (e) { /* בלי התקנה מוקדמת – רק מהרגע שהדף נטען */ } }
+}
+const ppLive = (p, now) => !!(p && p.on && (now || Date.now()) < p.until);
+function ppStart() {
+  return ppLock(async () => {
+    const cur = await get('pp');
+    if (ppLive(cur)) return { ok: true, already: true };
+    const now = Date.now(), p = { on: true, nonce: U.rid('p') + U.rid(''), start: now, until: now + PP_HOURS * 3600e3, recs: [], other: [], info: [], skip: 0 };
+    await set({ pp: p });
+    await ppEarlyReg(true);
+    let tabs = 0;
+    for (const t of await ppTabs()) if (await ppArmTab(t.id, p.nonce)) tabs++;
+    return { ok: true, tabs };
+  });
+}
+async function ppStop(why) {
+  const done = await ppLock(async () => {
+    const p = await get('pp');
+    if (!p || !p.on) return false;
+    p.on = false; p.end = Date.now(); p.why = why || 'stop'; delete p.nonce;
+    await set({ pp: p });
+    return true;
+  });
+  if (!done) return { ok: false, code: 'pp-off' };
+  await ppEarlyReg(false);
+  for (const t of await ppTabs()) await ppArmTab(t.id, null);
+  return ppSend();
+}
+function ppData(p) {
+  return { v: 1, kind: 'pp', ver: VER, start: p.start, end: p.end || null, why: p.why || null, n: (p.recs || []).length, skip: p.skip || 0, recs: p.recs || [], other: p.other || [], info: p.info || [] };
+}
+function ppSend() {
+  return ppLock(async () => {
+    const p = await get('pp');
+    if (!p || p.on || !p.end) return { ok: false, code: 'pp-off' };
+    const tries = ((p.sent && p.sent.tries) || 0) + 1;
+    try {
+      if (!(await get('token'))) throw Object.assign(new Error('auth'), { code: 'auth' });
+      const r = await (await api()).call('report', { kind: 'disc', data: ppData(p) });
+      p.sent = { at: Date.now(), id: (r && r.id) || '', tries };
+    } catch (e) { p.sent = { err: String(e.code || 'fail').slice(0, 40), tries }; }
+    await set({ pp: p });
+    return p.sent.at ? { ok: true, id: p.sent.id } : { ok: false, code: p.sent.err };
+  });
+}
+// רשומה מהדף (bridge.js → cx-pp): רק מלשונית של כספית, רק עם ה-nonce של ההאזנה הנוכחית, אחרי ניקוי שני
+function ppRec(m) {
+  return ppLock(async () => {
+    const p = await get('pp');
+    if (!p || !p.on || typeof m.nonce !== 'string' || m.nonce !== p.nonce) return;
+    if (!ppLive(p)) { setTimeout(() => ppStop('time').catch(() => {}), 0); return; }
+    const r = PPL.again(m.r);
+    if (!r) return;
+    if (r.via === 'info') { if (p.info.length < PP_INFO_MAX) p.info.push(r); }
+    else if (/-x$/.test(r.via) || r.keys !== undefined && r.d === undefined) { p.skip = (p.skip || 0) + 1; if (p.other.length < PP_OTHER_MAX) p.other.push(r); }
+    else if (p.recs.length < PP_MAX_RECS) p.recs.push(r);
+    await set({ pp: p });
+    if (p.recs.length >= PP_MAX_RECS) setTimeout(() => ppStop('max').catch(() => {}), 0);
+  });
+}
+async function ppTick() {
+  const p = await get('pp');
+  if (p && p.on && !ppLive(p)) return ppStop('time');
+  if (p && !p.on && p.end && !(p.sent && p.sent.at) && ((p.sent && p.sent.tries) || 0) < PP_SEND_TRIES) return ppSend();
+  return null;
+}
+// לשונית של כספית שנטענה (גם קופה שנפתחה מחדש) בזמן שההאזנה דלוקה – מדליקים בה
+chrome.tabs.onUpdated.addListener((tabId, ci, tab) => {
+  if (!ci || ci.status !== 'complete' || !tab || !onCaspit(tab.url)) return;
+  get('pp').then((p) => { if (ppLive(p)) return ppArmTab(tabId, p.nonce); return null; }).catch(() => {});
+});
+const ppSum = (p) => (p ? { on: !!p.on, start: p.start, until: p.until, end: p.end || null, why: p.why || null, n: (p.recs || []).length, other: (p.other || []).length, info: (p.info || []).length, sent: p.sent || null } : null);
+
+// ---------- 0.1.31: העברת מבצעים חדשים לכספית (כתיבה בכספית – בלחיצה של בעל העסק בחלון התוסף, אחרי אישור; 0.1.32 – גם אוטומטית, promoTick) ----------
+// לכל מבצע: רשימת המבצעים → המספר הכולל N → חיפוש השם (התאמה מדויקת) → טופס "#/advanced-promotions/new":
+// שם, סוג 1, "קנה" / "פריטים ב-", סוג ההנחה, פריטים מהחלון "בחר פריטים למבצע" (חיפוש קוד פריט, רק שורה אחת שהקוד שלה זהה בדיוק), תאריכים
+// → קריאה חוזרת של הכול → אין בקשת כתיבה עד עכשיו → רישום בשרת (promoMark p) → "שמור מבצע" → בקשת כתיבה אחת בלבד (POST לנתיב המבצעים)
+// → הרשימה: בדיוק N+1 ומבצע אחד בשם → promoMark d. אי-התאמה לפני השמירה → יציאה בלי שמירה ודיווח (ממשיכים); כל דבר לא צפוי אחרי
+// השמירה (או בקשת כתיבה לפניה) → אזעקה: עוצרים את כל הריצה, rep.ok = false. אף פעם לא נוגעים במבצע קיים (בלי עריכה / מחיקה / שכפול).
+// external_code לא ממולא (החלטה 0.1.31 – לא ידוע מה כספית עושה בו, ואי אפשר לקרוא אותו בלי "עריכה"; פירוט ב-docs/caspit-handoff.md)
+// 0.1.32 (החלטת בעל העסק 8.12): בלי מגבלת מספר (היה PROMO_MAX = 3) – מבקשים מהשרת את כל התור (PROMO_ALL = התקרה של promoQ).
+// במקום מספר – תקציב זמן לכל ריצה: לא מתחילים מבצע חדש אחרי PROMO_AUTO_MIN דקות מתחילת הריצה, ובריצה האוטומטית גם לא מבצע שלפי ההערכה
+// (promoEst) לא יסתיים PROMO_EDGE_MS לפני חצי השעה הבאה (:00 / :30 – מכירות היום, שעות העובדים והמוצרים). השאר – בריצה הבאה (left).
+const PROMO_ALL = 300, PROMO_CL = 3;
+const PROMO_AUTO_MIN = 10, PROMO_MAN_MIN = 20, PROMO_EDGE_MS = 2 * 60e3;
+const promoEst = (x) => (x.cl ? 45e3 : 90e3 + 15e3 * ((x.items || []).length || 1)); // הערכה שמרנית לזמן של מבצע אחד (פריט – חיפוש, בחירה ואימות בחלון)
+const PROMO_LIST = '#/advanced-promotions', PROMO_NEW = '#/advanced-promotions/new';
+const PROMO_SAVE_RE = /^\/bo\/(advanced[_-]?)?promotions\/?$/; // הבקשה היחידה שמותרת בלחיצה על "שמור מבצע" (POST) – נתיב מדויק; /bo/promotions/{id} (עדכון מבצע קיים) → אזעקה
+const PW_FN = new Set(['pwList', 'pwListSearch', 'pwForm', 'pwSetName', 'pwType', 'pwSetNum', 'pwDisc', 'pwDate', 'pwAddOpen', 'pwPick', 'pwPickSearch', 'pwPickSel', 'pwPickSave', 'pwSave']);
+const pwCallIn = (guard, name, args) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X[name](document, ...(args || [])); };
+async function pwc(tab, name, ...args) {
+  if (!PW_FN.has(name)) throw P.err('fail', 'bad pw op');
+  await guardBo(tab);
+  const r = await inIso(tab, pwCallIn, [GUARD, name, args]).catch(() => null);
+  if (r && r.wrong) throw wrongPage();
+  return r;
+}
+const pAlarm = (msg) => P.err('promo-push-alarm', msg);
+const ymdOf = (dmy) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(dmy || '')); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
+const numEq = (v, want) => v != null && String(v).trim() !== '' && Math.abs(parseFloat(String(v).replace(',', '.')) - want) < 1e-9;
+// קריאה יציבה של הרשימה (שתי קריאות זהות, בלי חלון, בכתובת הרשימה, עם מספר כולל) → או null
+async function pwListRead(tab, want, ms, cond) {
+  const end = Date.now() + (ms || 12e3);
+  let last = null, lk = null;
+  for (;;) {
+    const L = await pwc(tab, 'pwList', want == null ? null : want);
+    const good = L && !L.modal && L.h === PROMO_LIST && L.total != null && (!cond || cond(L));
+    const k = good ? JSON.stringify([L.total, L.names, L.q]) : null;
+    if (k && k === lk) return L;
+    lk = k; last = good ? L : last;
+    if (Date.now() > end) return null;
+    await sleep(700);
+  }
+}
+// חיפוש השם ברשימה (שדה "חיפוש"), ספירת התאמות מדויקות, וניקוי החיפוש עד שהמספר הכולל חוזר. → { hit, sure, total } | { err }
+async function pwFind(tab, name, total0) {
+  const r = await pwc(tab, 'pwListSearch', name);
+  if (!r || !r.ok) return { err: 'list-search' };
+  const L = await pwListRead(tab, name, 12e3, (x) => x.qOk);
+  if (!L) return { err: 'list-search' };
+  const out = { hit: L.hit, sure: L.total <= L.names.length }; // כל התוצאות בעמוד – אחרת לא בטוחים שאין עוד אחת
+  const c = await pwc(tab, 'pwListSearch', '');
+  if (!c || !c.ok) return { err: 'list-clear' };
+  const L2 = await pwListRead(tab, null, 12e3, (x) => x.q === '' && (total0 == null || x.total === total0));
+  if (!L2) return Object.assign(out, { err: 'list-clear' });
+  out.total = L2.total;
+  return out;
+}
+// יציאה מהטופס בלי שמירה: מעבר לרשימה; אם עדיין טופס / חלון – טעינה מחדש של הרשימה
+async function pwLeave(tab) {
+  await navTo(tab, PROMO_LIST, false, 2000);
+  let L = await pwc(tab, 'pwList', null);
+  if (L && !L.modal && L.h === PROMO_LIST) return 'nav';
+  if (!L || L.h !== PROMO_LIST) await navTo(tab, PROMO_LIST, true, 2000);
+  await guardBo(tab);
+  await chrome.tabs.reload(tab);
+  await waitLoaded(tab);
+  await guardBo(tab);
+  L = await pwc(tab, 'pwList', null);
+  return L && !L.modal && L.h === PROMO_LIST ? 'reload' : 'stuck';
+}
+const writesSince = async (tab, m0) => { const E = netSince(await netLog(tab), m0); return E ? netWrites(E).concat((E || []).filter((e) => e && e.o === 'same' && !/^(GET|HEAD)$/.test(String(e.m || '').toUpperCase())).length > 5 ? [{ m: '+', p: 'more' }] : []) : null; };
+async function pwPollForm(tab, cond, ms) {
+  const end = Date.now() + (ms || 8e3);
+  for (;;) { const F = await pwc(tab, 'pwForm'); if (F && cond(F)) return F; if (Date.now() > end) return F; await sleep(500); }
+}
+async function pwPollPick(tab, cond, ms) {
+  const end = Date.now() + (ms || 6e3);
+  let lk = null;
+  for (;;) {
+    const K = await pwc(tab, 'pwPick');
+    const k = K && cond(K) ? JSON.stringify(K) : null;
+    if (k && k === lk) return K;
+    lk = k;
+    if (Date.now() > end) return K;
+    await sleep(500);
+  }
+}
+// מבצע אחד. → rec { id, st:'ok'|'rec'|'exists'|'unsure'|'item'|'form'|'claimed', ... }; אזעקה / תקלה שעוצרת את הכול → throw
+async function pwOne(tab, x, run, auto) {
+  const rec = { id: x.id, n: String(x.n || '').slice(0, 80) };
+  const mark = (st, rc) => api().then((a) => a.call('promoMark', Object.assign({ id: x.id, st, nm: x.n, run }, rc ? { rc: true } : {}, auto && st === 'p' ? { auto: true } : {}))); // 0.1.32: auto – השרת מסרב כשההעברה האוטומטית כבויה
+  if (!(await navTo(tab, PROMO_LIST, true, 2000))) throw P.err('promo-list', 'list');
+  let L0 = await pwListRead(tab, null, 15e3);
+  if (L0 && L0.q) { await pwc(tab, 'pwListSearch', ''); L0 = await pwListRead(tab, null, 12e3, (z) => z.q === ''); }
+  if (!L0 || L0.nameCol !== 1 || L0.search !== 1 || L0.q !== '') throw P.err('promo-list', 'רשימת המבצעים / החיפוש / עמודת השם לא נמצאו');
+  const N = L0.total;
+  const F = await pwFind(tab, x.n, N);
+  if (F.err === 'list-clear' && F.hit != null) throw pAlarm('המספר הכולל ברשימה לא חזר אחרי ניקוי החיפוש'); // השתנה בלי שלחצנו – מישהו מוסיף מבצעים?
+  if (F.err) throw P.err('promo-list', F.err);
+  // רישום p שנשאר מקריסה: רק בדיקה בשם – נמצא אחד → d בלי ליצור; אחרת ידני
+  if (x.cl) {
+    if (F.hit === 1 && F.sure) { await mark('d', true); rec.st = 'rec'; } else { rec.st = 'unsure'; await mark('m', true).catch(() => {}); } // לא נמצא → טיפול ידני (m), לא נבדק שוב
+    return rec;
+  }
+  if (F.hit > 0) return Object.assign(rec, { st: 'exists' });
+  if (!F.sure) return Object.assign(rec, { st: 'unsure' });
+  await inMain(tab, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {});
+  const m0 = await netLog(tab);
+  if (!m0) throw P.err('promo-list', 'net log');
+  let saved = false, claimed = false, left = null, stop = null;
+  const bad = [];
+  try {
+    if (!(await navTo(tab, PROMO_NEW, false, 1500))) throw P.err('promo-form', 'form hash');
+    let V = await pwPollForm(tab, (f) => f.h === PROMO_NEW && f.nameN === 1, 10e3);
+    if (!V || V.nameN !== 1) { rec.st = 'form'; rec.err = 'no-form'; return rec; }
+    const step = (ok, k) => { if (!ok) { rec.st = 'form'; rec.err = k; } return !!ok; };
+    if (!step(((await pwc(tab, 'pwSetName', x.n)) || {}).ok, 'name')) return rec;
+    if (!step(((await pwc(tab, 'pwType')) || {}).ok, 'type')) return rec;
+    V = await pwPollForm(tab, (f) => f.buy.n === 1 && f.val.n === 1 && f.dtN === 1, 8e3);
+    if (!step(V && V.buy.n === 1 && V.val.n === 1 && V.dtN === 1, 'type-fields')) return rec;
+    if (!step(((await pwc(tab, 'pwSetNum', 'קנה', x.buy)) || {}).ok, 'buy')) return rec;
+    if (!step(((await pwc(tab, 'pwSetNum', 'פריטים ב-', x.val)) || {}).ok, 'val')) return rec;
+    if (!step(((await pwc(tab, 'pwDisc', x.dt)) || {}).ok, 'disc')) return rec;
+    // פריטים
+    if (!step(((await pwc(tab, 'pwAddOpen')) || {}).ok, 'add')) return rec;
+    let K = await pwPollPick(tab, (k) => k.open && k.search === 1, 6e3);
+    if (!step(K && K.open && K.search === 1 && K.cnt === 0, 'pick-open')) return rec;
+    const miss = [];
+    let sel = 0;
+    for (const code of x.items) {
+      if (!step(((await pwc(tab, 'pwPickSearch', code)) || {}).ok, 'pick-search')) return rec;
+      await sleep(600);
+      K = await pwPollPick(tab, (k) => k.open && k.col === 1 && k.rows.some((r) => r.code === code), 8e3); // עד שהקוד מופיע (ויציב); אחרת – הקריאה האחרונה (0 התאמות → לא בוחרים)
+      if (!step(K && K.open && K.col === 1, 'pick-grid')) return rec;
+      const hit = K.rows.filter((r) => r.code === code).length;
+      if (hit !== 1) { miss.push({ c: code, n: hit }); continue; }
+      const s = await pwc(tab, 'pwPickSel', code);
+      if (!s || !s.ok) { miss.push({ c: code, n: s && s.n != null ? s.n : -1 }); continue; }
+      if (!s.already) sel++;
+      K = await pwPollPick(tab, (k) => k.open && k.cnt === sel, 4e3);
+      const row = K && K.rows.filter((r) => r.code === code);
+      if (!step(K && K.cnt === sel && row.length === 1 && row[0].sel, 'pick-count')) return rec;
+    }
+    if (miss.length) return Object.assign(rec, { st: 'item', miss: miss.slice(0, 30) });
+    if (!step(sel === x.items.length, 'pick-count')) return rec;
+    if (!step(((await pwc(tab, 'pwPickSave')) || {}).ok, 'pick-save')) return rec;
+    V = await pwPollForm(tab, (f) => !f.pick, 5e3);
+    if (!step(V && !V.pick, 'pick-close')) return rec;
+    // תאריכים (לוח vdp, לקריאה בלבד)
+    for (const [lb, v, k] of [['בתוקף מתאריך', x.from, 'from'], ['בתוקף עד תאריך', x.to, 'to']]) {
+      const d = ymdOf(v);
+      if (!step(d && ((await pwc(tab, 'pwDate', lb, d)) || {}).ok, k)) return rec;
+    }
+    // קריאה חוזרת של כל הערכים לפני השמירה
+    V = await pwc(tab, 'pwForm');
+    if (!V) { rec.st = 'form'; rec.err = 'read'; return rec; }
+    const chk = { name: V.name === x.n, type: String(V.type || '').startsWith('קנה X פריטים בהנחה/מחיר קבועים'), buy: numEq(V.buy.v, x.buy), val: numEq(V.val.v, x.val), dt: V.dt === x.dt,
+      multi: V.multi === true, each: V.each === false, act: V.act !== false, ext: !V.ext, from: V.from.v === x.from, to: V.to.v === x.to, items: V.items.n === x.items.length && (!Array.isArray(V.items.codes) || V.items.codes.slice().sort().join('|') === x.items.slice().sort().join('|')), save: V.save === 1, pick: !V.pick, hash: V.h === PROMO_NEW };
+    for (const [k, ok] of Object.entries(chk)) if (!ok) bad.push(k);
+    if (bad.length) return Object.assign(rec, { st: 'form', err: 'verify', bad });
+    const w0 = await writesSince(tab, m0);
+    if (!w0 || w0.length) { rec.netWrite = w0 || 'lost'; stop = pAlarm('בקשת כתיבה לכספית לפני "שמור מבצע"'); return rec; }
+    // רישום בשרת לפני הלחיצה – אם כבר רשום (ריצה אחרת / קריסה) → לא שומרים
+    try { await mark('p'); } catch (e) { return Object.assign(rec, { st: 'claimed', err: String(e.code || 'fail').slice(0, 30) }); }
+    claimed = true;
+    const mS = await netLog(tab);
+    if (!mS) { await mark('x').catch(() => {}); rec.st = 'form'; rec.err = 'net'; return rec; }
+    const sv = await pwc(tab, 'pwSave');
+    if (sv && !sv.ok) { await mark('x').catch(() => {}); rec.st = 'form'; rec.err = 'save-btn'; return rec; } // הכפתור לא נמצא / לא נלחץ – בטוח שלא נשמר
+    saved = true; // נלחץ (או לא ידוע – sv null): מכאן כל דבר לא צפוי = אזעקה; הרישום p נשאר (לא יוצרים שוב)
+    // הבקשות אחרי הלחיצה: בדיוק אחת – POST לנתיב המבצעים
+    let ws = null;
+    for (const end = Date.now() + 20e3; Date.now() < end;) { await sleep(800); ws = await writesSince(tab, mS); if (ws && ws.length) { await sleep(1500); ws = await writesSince(tab, mS); break; } }
+    rec.save = ws ? ws.map((w) => [w.m, w.p, w.st].join(' ')) : 'lost';
+    const netOk = !!ws && ws.length === 1 && ws[0].m === 'POST' && PROMO_SAVE_RE.test(String(ws[0].p || '')) && ws[0].st >= 200 && ws[0].st < 300;
+    left = await pwLeave(tab);
+    // הרשימה: בדיוק N+1, והמבצע נמצא בשם (אחד בדיוק)
+    const L1 = await pwListRead(tab, null, 20e3, (z) => z.q === '' && z.total === N + 1) || (await pwListRead(tab, null, 6e3, (z) => z.q === ''));
+    rec.before = N; rec.after = L1 ? L1.total : -1;
+    if (!L1 || L1.total !== N + 1) { stop = pAlarm('מספר המבצעים בכספית אחרי השמירה אינו N+1'); return rec; }
+    const F2 = await pwFind(tab, x.n, N + 1);
+    if (F2.err || F2.hit !== 1 || !F2.sure) { rec.found = F2.err ? F2.err : F2.hit; stop = pAlarm('המבצע החדש לא נמצא בשם ברשימה (או נמצא יותר מאחד)'); return rec; }
+    try { await mark('d'); } catch (e) { rec.st = 'ok'; rec.markErr = String(e.code || 'fail').slice(0, 30); stop = P.err('promo-mark', 'סימון בשרת נכשל'); return rec; } // הריצה הבאה תזהה בשם (cl)
+    rec.st = 'ok';
+    if (!netOk) { rec.netAlarm = true; stop = pAlarm('בקשה לא צפויה בזמן השמירה'); }
+    return rec;
+  } catch (e) {
+    // תיקון בודק 2: אחרי הלחיצה על "שמור מבצע" כל תקלה (גם wrong-page / התחברות) = אזעקה שעוצרת את הריצה; בדיקת N+1 כשאפשר
+    if (saved) {
+      stop = pAlarm('תקלה אחרי "שמור מבצע": ' + String(e.message || e.code || '').slice(0, 80));
+      rec.st = 'alarm'; rec.err = String(e.code || 'fail').slice(0, 30);
+      if (e.code === 'wrong-page') { left = 'wrong'; return rec; } // לא בדף של כספית – אי אפשר לבדוק כאן
+      try {
+        left = left || await pwLeave(tab);
+        const L1 = await pwListRead(tab, null, 10e3, (z) => z.q === '');
+        rec.before = N; rec.after = L1 ? L1.total : -1;
+        if (L1 && L1.total === N + 1) { const F2 = await pwFind(tab, x.n, N + 1); if (!F2.err && F2.hit === 1 && F2.sure) { await mark('d'); rec.st = 'ok'; } } // נוצר ואומת – לא ייווצר שוב
+      } catch (e2) { left = left || 'fail'; }
+      return rec;
+    }
+    if (claimed) await mark('x').catch(() => {}); // נרשם ולא נלחץ "שמור מבצע" – משחררים (אם נכשל: יוצג כתקוע, ומנהל ישחרר)
+    if (e.code === 'wrong-page') throw e;
+    rec.st = 'form'; rec.err = String(e.code || 'fail').slice(0, 30);
+    return rec;
+  } finally {
+    if (!left && !(stop && stop.code === 'wrong-page')) {
+      try {
+        const w1 = saved ? [] : await writesSince(tab, m0);
+        left = await pwLeave(tab);
+        const w2 = saved ? [] : await writesSince(tab, m0).catch(() => null);
+        if (!saved && (!w1 || w1.length || (left === 'nav' && (!w2 || w2.length)))) { rec.netWrite = (w1 && w1.length ? w1 : w2) || 'lost'; if (!stop) stop = pAlarm('בקשת כתיבה לכספית בלי "שמור מבצע"'); }
+        if (left === 'stuck' && !stop) stop = pAlarm('לא הצלחנו לצאת מטופס המבצע');
+        if (!saved && left !== 'stuck') {
+          const L2 = await pwListRead(tab, null, 10e3, (z) => z.q === '');
+          rec.after = L2 ? L2.total : -1;
+          if (!L2 || L2.total !== N) { rec.before = N; if (!stop) stop = pAlarm('מספר המבצעים בכספית השתנה בלי שמירה'); }
+        }
+      } catch (e) { if (stop && stop.code === 'promo-push-alarm') { /* האזעקה נשארת */ } else if (e.code === 'wrong-page') stop = e; else if (!stop) stop = pAlarm('היציאה מהטופס נכשלה'); }
+    }
+    rec.leave = left;
+    if (stop && !rec.st) rec.st = stop.code === 'promo-push-alarm' ? 'alarm' : 'err';
+    if (stop) { rec.stop = stop.code; rec.stopMsg = String(stop.message || '').slice(0, 120); }
+  }
+}
+// הריצה כולה. o = { ids } – בלחיצה בחלון התוסף (handle 'promoPush'), אחרי אישור; או { auto:true, slot } – הריצה האוטומטית (promoTick, 0.1.32).
+// → promoSt { st:'ok'|'fail'|'alarm'|'none'|'off', at, recs, n, code, msg, auto?, left? }
+// ids (תיקון בודק 6) – בדיוק המבצעים שהוצגו בחלון האישור ובעל העסק אישר; השרת מחזיר רק מהם (ובודק אותם שוב), וגם כאן מסננים – אף פעם לא משהו אחר.
+// auto – השרת מחזיר את כל התור רק כשההעברה האוטומטית פועלת (auto:true בתשובה); אחרת – כלום, ולא פותחים את כספית.
+// אזעקה (בשתי הדרכים) → promoHalt מקומי { aid } + report alarm עם aid (השרת כותב cxcfg/main.promoAutoOff ומתריע למנהל) → אין שום העברה (גם לא בלחיצה)
+// עד שמנהל מפעיל מחדש באפליקציה (סבב בדיקה 1).
+const PROMO_IDS = (v) => Array.isArray(v) && v.length > 0 && v.length <= PROMO_ALL + PROMO_CL && v.every((q) => typeof q === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(q)) && new Set(v).size === v.length;
+async function promoPush(ids) {
+  if (busy) return { ok: false, code: 'busy' };
+  if (!PROMO_IDS(ids)) return { ok: false, code: 'promo-ids' };
+  if (await get('promoHalt')) return { ok: false, code: 'promo-halted' }; // סבב בדיקה 1: אחרי אזעקה – גם הלחיצה עצורה עד הפעלה מחדש
+  return promoRun({ ids });
+}
+// סבב בדיקה 1: דיווח האזעקה לשרת. sent רק כשהשרת החזיר את אותו aid (רשם את העצירה); אחרת שולחים שוב בכל tick (גם מחוץ לשעות)
+async function haltSend(h) {
+  const c = /^[a-z0-9-]{1,30}$/.test(h.c || '') ? h.c : 'promo-push-alarm';
+  const r = await (await api()).call('report', { run: h.run, kind: 'promo', st: 'alarm', c, n: {}, aid: h.aid }).catch(() => null);
+  if (!r || r.aid !== h.aid) return h;
+  const h2 = Object.assign({}, h, { sent: true });
+  await set({ promoHalt: h2 });
+  return h2;
+}
+async function promoRun(o) {
+  if (busy) return { ok: false, code: 'busy' };
+  const auto = !!o.auto, ids = auto ? null : o.ids;
+  busy = true;
+  keepAlive(true);
+  const t0 = Date.now();
+  // תקציב הזמן (0.1.32): בדיקות יכולות להחליף (o.budgetMs) – אז בלי גבול חצי השעה, כדי שהבדיקה לא תהיה תלויה בשעה שבה היא רצה
+  const dl = o.budgetMs != null ? t0 + o.budgetMs : auto ? Math.min(t0 + PROMO_AUTO_MIN * 60e3, D.nextHalf(t0) - PROMO_EDGE_MS) : t0 + PROMO_MAN_MIN * 60e3;
+  const run = (auto ? 'a' : 'p') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const out = Object.assign({ st: 'run', at: t0, run, recs: [], n: {} }, auto ? { auto: true } : {});
+  await set({ promoSt: out });
+  let tab = null, rep = true;
+  try {
+    if (await get('promoHalt')) { rep = false; throw P.err('promo-halted', 'העברת המבצעים עצורה אחרי אזעקה'); } // סבב בדיקה 1
+    const q = await (await api()).call('promoQ', Object.assign({ max: PROMO_ALL }, auto ? { auto: true } : { ids })).catch((e) => { if (auto) rep = false; throw e; }); // אוטומטי: השרת לא ענה / שרת ישן (bad-field) – בלי report
+    if (auto && q.auto !== true) { out.st = 'off'; rep = false; out.pauto = q.pauto || null; return { ok: true, n: 0, off: true }; } // כבוי / נעצר באזעקה / שרת ישן – לא נוגעים בכספית
+    if (q.halted) { rep = false; throw P.err('promo-halted', 'העברת המבצעים עצורה אחרי אזעקה'); } // השרת: עצירה באזעקה (גם ממחשב / ריצה אחרת)
+    const ok1 = (x) => x && (!ids || ids.includes(x.id));
+    const list = (Array.isArray(q.cl) ? q.cl : []).filter(ok1).slice(0, PROMO_CL).map((x) => ({ id: x.id, n: x.n, cl: true })).concat((Array.isArray(q.list) ? q.list : []).filter((x) => ok1(x) && !x.cl)); // בדיקות קריסה (בלי יצירה) קודם
+    const man = (q.man || []).slice(0, 50);
+    Object.assign(out, { man: man.slice(0, 30).map((m) => ({ id: m.id, n: String(m.n || '').slice(0, 80), why: m.why })), stk: man.filter((m) => m.why === 'stale' || m.why === 'check').length, ed: q.ed || 0, more: q.more || 0 });
+    if (!list.length) { out.st = 'none'; if (auto) rep = false; return { ok: true, n: 0 }; } // אוטומטי בלי כלום – בלי report (כל 30 דקות)
+    tab = await ownTab(true);
+    await waitLoaded(tab);
+    await ensurePage(tab);
+    if (await isLoginTab(tab)) throw P.err('needs-login');
+    await guardBo(tab);
+    await brHome(tab);
+    await inMain(tab, () => window.__cxHook && window.__cxHook.discover(true));
+    for (let k = 0; k < list.length; k++) {
+      const x = list[k];
+      if (Date.now() + promoEst(x) > dl) { out.left = list.length - k; break; } // תקציב הזמן – השאר בריצה הבאה (הרישומים לא נגעו בהם)
+      const r = await pwOne(tab, x, run, auto);
+      out.recs.push(r);
+      await set({ promoSt: out });
+      if (r.stop) { const e = P.err(r.stop, r.stopMsg); throw e; }
+      if (auto && r.st === 'claimed' && r.err === 'promo-auto-off') throw P.err('promo-auto-off', 'ההעברה האוטומטית כובתה באמצע הריצה'); // מנהל כיבה – עוצרים בשקט
+      if (r.st === 'claimed' && r.err === 'promo-halted') throw P.err('promo-halted', 'העברת המבצעים נעצרה באזעקה באמצע הריצה'); // סבב בדיקה 1: אזעקה (גם ממקום אחר)
+    }
+    out.st = 'ok';
+    return { ok: true };
+  } catch (e) {
+    out.code = e.code || 'fail'; out.msg = String(e.message || '').slice(0, 200);
+    out.st = out.code === 'promo-push-alarm' ? 'alarm' : 'fail';
+    return { ok: false, code: out.code };
+  } finally {
+    if (tab) await inMain(tab, () => window.__cxHook && window.__cxHook.discover(false)).catch(() => {});
+    for (const r of out.recs) out.n[r.st] = (out.n[r.st] || 0) + 1;
+    out.end = Date.now();
+    // 0.1.32: גם אם הדיווח לשרת ייכשל – לא מעבירים עד שהשרת יאשר שהאזעקה הזו (aid) נוקתה בהפעלה מחדש
+    const halt = out.st === 'alarm' ? { at: out.end, run, c: out.code, aid: 'h' + out.end.toString(36) + Math.random().toString(36).slice(2, 10) } : null;
+    if (halt) await set({ promoHalt: halt });
+    await set({ promoSt: out });
+    if (auto) await set({ promoAutoSt: { slot: o.slot || null, st: out.st, at: out.at, end: out.end, run, n: out.n, left: out.left || 0, code: out.code } });
+    busy = false;
+    keepAlive(false);
+    if (rep && out.code !== 'auth') {
+      const man = (out.man || []).filter((m) => m.why !== 'stale' && m.why !== 'check').length + ['exists', 'unsure', 'item', 'claimed'].reduce((s, k) => s + (out.n[k] || 0), 0);
+      const n = { ok: out.n.ok || 0, rec: out.n.rec || 0, man, err: out.n.form || 0, stk: out.stk || 0, left: out.left || 0 };
+      const c = /^[a-z0-9-]{1,30}$/.test(out.code || '') ? out.code : out.code ? 'fail' : undefined;
+      const r = await (await api()).call('report', Object.assign({ run, kind: 'promo', st: out.st === 'run' ? 'fail' : out.st, n }, c ? { c } : {}, auto ? { auto: true } : {}, halt ? { aid: halt.aid } : {})).catch(() => null);
+      if (halt && r && r.aid === halt.aid) await set({ promoHalt: Object.assign({}, halt, { sent: true }) });
+    }
+  }
+}
+// 0.1.32: הריצה האוטומטית – אחרי המוצרים, בכל חצי שעה 07:00–23:00 (לא בשבת וחג), פעם אחת לחצי שעה (promoAutoSt.slot), לא כשריצה אחרת פעילה.
+// עצירה מקומית (promoHalt, מאזעקה) – סבב בדיקה 1: לא מעבירים. כל עוד השרת לא אישר שקיבל אותה (sent) – שולחים את הדיווח שוב בכל קריאה (גם מחוץ
+// לשעות). העצירה מתבטלת רק כשהשרת קיבל את האזעקה ואחר כך מראה שמנהל ניקה את אותו מזהה (pauto.clr כולל aid) – בלי השוואת שעונים,
+// ולא בגלל הדלקה של המתג. o.now / o.budgetMs – לבדיקות בלבד.
+async function promoTick(o) {
+  const now = (o && o.now) || Date.now();
+  if (busy || !navigator.onLine || !(await get('token'))) return null;
+  let halt = await get('promoHalt');
+  if (halt && !halt.sent) halt = await haltSend(halt);
+  const s = await sched();
+  const slot = D.halfSlot(now, s.tz, HRS_FROM, HRS_TO);
+  if (!slot || ((await get('promoAutoSt')) || {}).slot === slot) return halt && !halt.sent ? { st: 'halt' } : null;
+  const run = await get('run');
+  if (run && !P.isTerminal(run) && Date.now() - (run.touchedAt || 0) < P.STALE_MS) return null; // ריצה לילית פעילה או ממתינה לניסיון חוזר
+  await set({ promoAutoSt: Object.assign({}, (await get('promoAutoSt')) || {}, { slot, st: 'chk', at: Date.now() }) }); // חצי השעה נלקחה
+  if (halt) {
+    let pa = null;
+    if (halt.sent) { try { pa = ((await (await api()).call('promoQ', { max: 0, auto: true, aid: halt.aid })) || {}).pauto; } catch (e) { /* בפעם הבאה */ } }
+    if (!(halt.sent && pa && !pa.off && Array.isArray(pa.clr) && pa.clr.includes(halt.aid))) {
+      await set({ promoAutoSt: Object.assign({}, (await get('promoAutoSt')) || {}, { st: 'halt' }) });
+      return { st: 'halt' };
+    }
+    await chrome.storage.local.remove('promoHalt'); // מנהל ניקה את האזעקה הזו בהפעלה מחדש באפליקציה
+  }
+  if (busy) return null;
+  return promoRun({ auto: true, slot, budgetMs: o && o.budgetMs });
+}
+// בדיקה לפני האישור בחלון: כמה מבצעים ממתינים (בלי לגעת בכספית). 0.1.32 – בלי מגבלה; auto = מצב ההעברה האוטומטית בשרת
+async function promoPeek() {
+  const q = await (await api()).call('promoQ', { max: PROMO_ALL });
+  if (q.halted || (await get('promoHalt'))) return { ok: false, code: 'promo-halted' }; // סבב בדיקה 1
+  const list = Array.isArray(q.list) ? q.list : [], cl = (Array.isArray(q.cl) ? q.cl : []).slice(0, PROMO_CL), man = Array.isArray(q.man) ? q.man : [];
+  return { ok: true, n: list.length, more: q.more || 0, man: man.length, ed: q.ed || 0, off: q.off || 0, busy: q.busy || 0, names: list.slice(0, 15).map((x) => String(x.n || '').slice(0, 60)),
+    cl: cl.map((x) => String(x.n || '').slice(0, 60)), ids: cl.map((x) => x.id).concat(list.map((x) => x.id)), // ids – מה שיאושר בחלון ויועבר ל-promoPush
+    manL: man.filter((m) => m.r).slice(0, 8).map((m) => String(m.n || '').slice(0, 40) + ' – ' + String(m.r).slice(0, 100)), pauto: q.pauto || null };
+}
 // ---------- הודעות ----------
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (!m || sender.id !== chrome.runtime.id) return;
@@ -2179,6 +2884,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (w && sender.tab && sender.tab.id === w.tabId && BO_RE.test(String(sender.url || ''))) w.resolve(m);
     return;
   }
+  if (m.t === 'cx-pp') { if (sender.tab && onCaspit(sender.url)) ppRec(m).catch(() => {}); return; } // 0.1.36: האזנה למסוף האשראי
   if (!String(sender.url || '').startsWith(chrome.runtime.getURL(''))) return; // רק מהחלון הקופץ / עמוד ההגדרות
   handle(m).then(reply, (e) => reply({ ok: false, code: e.code || 'fail', msg: String(e.message || '') }));
   return true;
@@ -2188,10 +2894,18 @@ async function handle(m) {
     const [token, st, run, biz, disc, discSt, d] = await Promise.all([get('token'), get('st'), get('run'), get('biz'), get('disc'), get('discSt'), chrome.alarms.get('daily')]);
     return { ok: true, connected: !!token, backend: self.CX_CFG.backend, ver: VER, biz: biz || null, st: st || {}, sched: await sched(), next: d ? d.scheduledTime : null, busy,
       run: run ? { st: run.st, step: run.step, day: run.days && run.days[run.day], days: (run.days || []).length, err: run.err, retryAt: run.retryAt, manual: run.manual, req: !!run.req } : null,
-      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null };
+      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null, promo: (await get('promoSt')) || null, promoHalt: (await get('promoHalt')) || null, pp: ppSum(await get('pp')) };
   }
   if (m.t === 'syncNow') { if (busy) return { ok: false, code: 'busy' }; startRun({ manual: true }).catch(() => {}); return { ok: true }; }
   if (m.t === 'disc') { if (busy) return { ok: false, code: 'busy' }; runDisc().catch(() => {}); return { ok: true }; }
+  // 0.1.31: העברת מבצעים לכספית – רק מהחלון הקופץ, אחרי confirm עם מספר המבצעים (promoPeek)
+  if (m.t === 'promoPeek') { if (!(await get('token'))) return { ok: false, code: 'auth' }; return promoPeek(); }
+  if (m.t === 'promoPush') { if (busy) return { ok: false, code: 'busy' }; if (!(await get('token'))) return { ok: false, code: 'auth' }; if (!PROMO_IDS(m.ids)) return { ok: false, code: 'promo-ids' }; if (await get('promoHalt')) return { ok: false, code: 'promo-halted' }; promoPush(m.ids.slice()).catch(() => {}); return { ok: true }; }
+  // 0.1.36: האזנה למסוף האשראי – הדלקה / עצירה ושליחה / שליחה חוזרת / הורדה
+  if (m.t === 'ppStart') return ppStart();
+  if (m.t === 'ppStop') return ppStop('stop');
+  if (m.t === 'ppSend') return ppSend();
+  if (m.t === 'getPP') { const p = await get('pp'); return p && (p.recs || p.other) ? { ok: true, rep: ppData(p) } : { ok: false, code: 'none' }; }
   if (m.t === 'getDisc') { const d = await get('disc'); return { ok: !!d, rep: d ? d.rep : null }; }
   if (m.t === 'sendDisc') {
     const d = await get('disc');
@@ -2221,4 +2935,7 @@ const discBrTest = async () => { const tab = await ownTab(false); const out = aw
 const hrsRunTest = async (o) => { const x = o || {}, now = x.now || Date.now(); return runHours('t' + Date.now(), HR.monthsFor(D.dayStr(now, (await sched()).tz), !x.full)); };
 // promo (0.1.28): טופסי המבצע לבד (בלי כל ההיכרות), מרשימת המבצעים בכתובת הנתונה; 0.1.29 – בסוף מכבים את יומן הרשת (promoForms מדליק אותו)
 const promoTest = async (h) => { const t = await ownTab(false); try { return await promoForms(t, h || '#/promotions'); } finally { await inMain(t, () => window.__cxHook && window.__cxHook.discover(false)).catch(() => {}); } };
-self.__cxTest = { promo: promoTest, discBr: discBrTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };
+// promoVals (0.1.33): ערכי המבצעים לבד (בלי כל ההיכרות), מרשימת המבצעים בכתובת הנתונה; יומן הרשת מודלק לפני ומכובה בסוף
+// הנעילה busy גם כאן (כמו runDisc): בלעדיה alarm של חצי שעה מריץ prodTick באותה לשונית באמצע הבדיקה. מחכים לריצה שכבר רצה (עד 10 דקות)
+const promoValsTest = async (h) => { for (const end = Date.now() + 600e3; busy && Date.now() < end;) await sleep(500); if (busy) return { st: 'busy' }; busy = true; let t; try { t = await ownTab(false); await inMain(t, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {}); return await promoVals(t, h || '#/advanced-promotions'); } finally { busy = false; await inMain(t, () => window.__cxHook && window.__cxHook.discover(false)).catch(() => {}); } };
+self.__cxTest = { ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };

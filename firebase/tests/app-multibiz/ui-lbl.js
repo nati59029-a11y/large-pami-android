@@ -209,6 +209,46 @@ async function open(browser, www, who, calls) {
     check('m 12 בלי שגיאות JS', errs.length === 0, errs.slice(0, 3));
     await ctx.close(); }
 
+  // 8.12.2026: תחנת ההדפסה עם "מדפסת המדבקות" (CL-E321) – המדבקות יוצאות דרך עוזר ההדפסה לפי שם המדפסת (עוזר מדומה ב-127.0.0.1:17891)
+  { const calls = []; const { ctx, page, log } = await open(browser, www, 'm', calls);
+    const HS = { mode: 'down', prints: [], status: 0 };
+    await ctx.route(/127\.0\.0\.1:17891\/.*/, async (route) => {
+      const req = route.request(), u = new URL(req.url()), J = (b) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(b) });
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' } });
+      if (HS.mode === 'down') return route.abort();
+      if (u.pathname === '/status') { if (u.searchParams.get('p') === 'CL-E321') HS.status++; return J(HS.mode === 'old' ? { ok: true, v: 1, printers: ['EPSON L130', 'Citizen CL-E321'], chosen: 'Citizen CL-E321' } : { ok: true, v: 2, lbl: true, printers: ['EPSON L130', 'Citizen CL-E321'], chosen: u.searchParams.get('p') ? 'Citizen CL-E321' : 'EPSON L130' }); }
+      if (u.pathname === '/print') { const b = req.postDataBuffer(); HS.prints.push({ q: Object.fromEntries(u.searchParams), b64: b ? b.toString('base64') : '' }); return J({ ok: true, job: 'abcdef0123456789ab', printer: 'Citizen CL-E321', pages: 1 }); }
+      if (/^\/job\//.test(u.pathname)) return J(HS.mode === 'wait' ? { ok: true, state: 'waiting', code: 'paper-out' } : { ok: true, state: 'done', code: 'done' });
+      return J({ ok: false });
+    });
+    await page.evaluate(() => localStorage.setItem('lp-edb-prn', JSON.stringify({ on: true, name: 'L130', port: '17891', ln: 'CL-E321' })));
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await goLbl(page);
+    await page.evaluate(() => { window.__toasts = []; new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((e) => { if (e.nodeType === 1 && /toast/.test(e.className || '')) window.__toasts.push(e.textContent); }))).observe(document.body, { childList: true, subtree: true }); });
+    const pr = async (n) => { await page.evaluate(() => { const f = document.getElementById('lblPf'); if (f) f.remove(); window.__toasts = []; const d = document.getElementById('dlg'); if (d && d.open) d.close(); });
+      await search(page, '5901234123457'); if (n) await page.click('#main [data-a=lblQn][data-v="' + n + '"]'); await page.click('#main [data-a=lblAdd]'); await H.settle(page, 3500);
+      return page.evaluate(() => ({ pf: !!document.getElementById('lblPf'), toast: window.__toasts.concat([...document.querySelectorAll('.toast')].map((e) => e.textContent)).join(' | '), dlg: (document.querySelector('#dlg[open]') || {}).innerText || '' })); };
+    const s0 = await page.evaluate(() => ({ stn: !!(window.EdbSt && EdbSt.cfg().on), ln: window.EdbSt && EdbSt.cfg().ln }));
+    const a = await pr(0);
+    check('st 1 העוזר לא עונה – שגיאה, לא מדפיסים דרך Chrome (מדפסת אחרת)', s0.stn && s0.ln === 'CL-E321' && !a.pf && /ההדפסה נכשלה: עוזר ההדפסה במחשב לא עונה/.test(a.toast) && !HS.prints.length, { s0, a });
+    HS.mode = 'old'; const b = await pr(0);
+    check('st 2 עוזר ישן (בלי מצב מדבקות) – דרך Chrome כמו קודם, עם הודעה', b.pf && !HS.prints.length && /\) – דרך Chrome: עוזר ההדפסה במחשב ישן/.test(b.toast), b);
+    HS.mode = 'ok'; const c = await pr(10);
+    const P = HS.prints[0] || { q: {} };
+    const img = P.b64 ? await page.evaluate(async (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      const bm = await createImageBitmap(new Blob([u], { type: 'image/png' })), cv = document.createElement('canvas'); cv.width = bm.width; cv.height = bm.height; const g = cv.getContext('2d'); g.drawImage(bm, 0, 0);
+      const d = g.getImageData(0, 0, bm.width, bm.height).data; let blk = 0, gray = 0, tr = 0; for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 255) tr++; const v = d[i]; if (v < 40) blk++; else if (v < 215) gray++; }
+      const e = g.getImageData(0, 0, bm.width, 4).data; let edge = 0; for (let i = 0; i < e.length; i += 4) if (e[i] < 200) edge++;
+      return { w: bm.width, h: bm.height, blk, gray, tr, edge }; }, P.b64) : null;
+    check('st 3 עוזר חדש: בקשה אחת למדפסת CL-E321, מדבקה 50×25 מ"מ, 10 עותקים, תמונה אחת 1773×885 אטומה עם פסים שחורים, שוליים לבנים; בלי מסגרת Chrome', HS.prints.length === 1 && P.q.p === 'CL-E321' && P.q.w === '50.0' && P.q.h === '25.0' && P.q.r === '10' && P.q.name === 'labels' && P.q.s === String(atob(P.b64).length) && img && img.w === 1773 && img.h === 885 && img.tr === 0 && img.blk > 5000 && img.edge === 0 && !c.pf && /נשלח להדפסה/.test(c.toast), { q: P.q, img, c });
+    HS.mode = 'wait'; const d = await pr(0);
+    check('st 4 המדפסת מדווחת "חסר נייר" – חלון הודעה (העבודה נשארת בתור)', HS.prints.length === 2 && /המדבקות נשלחו למדפסת/.test(d.dlg) && /חסר נייר/.test(d.dlg), d);
+    HS.mode = 'ok'; await page.evaluate(() => { const o = EdbSt.cfg(); EdbSt.setCfg(Object.assign({}, o, { ln: '' })); }); const st0 = HS.status; const e = await pr(0);
+    check('st 5 שדה מדפסת המדבקות ריק – דרך Chrome כמו קודם, בלי לפנות לעוזר', e.pf && HS.status === st0 && HS.prints.length === 2 && /נשלח להדפסה/.test(e.toast), { e, st0, s: HS.status });
+    const errs = log.filter((x) => /pageerror|TypeError|ReferenceError/.test(x));
+    check('st 6 בלי שגיאות JS', errs.length === 0, errs.slice(0, 3));
+    await ctx.close(); }
+
   { const calls = []; const { ctx, page, log } = await open(browser, www, 'w', calls);
     await goLbl(page);
     await search(page, '7290000000888');

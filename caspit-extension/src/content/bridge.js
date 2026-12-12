@@ -5,10 +5,27 @@
   if (window.__cxBridge) return;
   window.__cxBridge = true;
   let nonce = null;
+  // 0.1.36: האזנה למסוף האשראי – רשומות (כבר מנוקות בדף, lib/pp.js) מגיעות באירוע 'cxpp-<nonce>' של document ומועברות ל-service worker.
+  // ה-nonce ניתן רק מה-service worker; עד 300 רשומות לדף; רק מחרוזת JSON קצרה
+  let ppN = null, ppH = null, ppC = 0;
+  const ppOff = () => { if (ppH) document.removeEventListener('cxpp-' + ppN, ppH, true); ppN = null; ppH = null; };
+  const ppOn = (n) => {
+    ppOff();
+    ppN = n;
+    ppH = (e) => {
+      if (!ppN || ppC >= 300 || typeof e.detail !== 'string' || e.detail.length > 8000) return;
+      let r; try { r = JSON.parse(e.detail); } catch (x) { return; }
+      ppC++;
+      chrome.runtime.sendMessage({ t: 'cx-pp', nonce: ppN, r }).catch(() => {});
+    };
+    document.addEventListener('cxpp-' + n, ppH, true);
+  };
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (!m || sender.id !== chrome.runtime.id || sender.tab) return;
     if (m.t === 'cx-arm') { nonce = typeof m.nonce === 'string' && m.nonce.length >= 16 ? m.nonce : null; reply({ ok: !!nonce }); }
     else if (m.t === 'cx-disarm') { nonce = null; reply({ ok: true }); }
+    else if (m.t === 'cx-pp-arm') { const ok = typeof m.nonce === 'string' && m.nonce.length >= 16; if (ok) ppOn(m.nonce); else ppOff(); reply({ ok }); }
+    else if (m.t === 'cx-pp-off') { ppOff(); reply({ ok: true }); }
     else if (m.t === 'cx-ping') reply({ ok: true, ready: document.readyState });
   });
   window.addEventListener('message', (e) => {

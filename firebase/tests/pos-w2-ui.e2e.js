@@ -115,6 +115,7 @@ async function run(width, height) {
   assert.equal(s1.length, 1); assert.equal(s1[0].gross, 900); assert.equal(s1[0].lines[0].mdisc.amt, 100);
   assert.equal(s1[0].aps, undefined);
   assert.ok(/^ApW2test/.test(s1[0].lines[0].mdisc.ap), tag + ' מזהה האישור בהנחה של השורה');
+  await page.waitForFunction(() => PosUI.UI.printed.length >= 1); // הקבלה יוצאת ברקע, אחרי שמספר המסמך הגיע (הקופאי לא מחכה)
   let pr = await page.evaluate(() => PosUI.UI.printed.map((p) => ({ kind: p.kind, docs: p.doc.docs })));
   assert.deepEqual(pr[0].docs, [{ t: 'ir', id: 'irD-K1-1', no: 1001 }], tag + ' הקבלה מודפסת עם מספר המסמך מהשרת');
   await page.click('#pos [data-pa=last]');
@@ -126,7 +127,7 @@ async function run(width, height) {
   await page.click('#posCats [data-v=bake]'); await page.waitForFunction(() => document.querySelectorAll('#pos .pos-row').length === 1);
   await page.click('#pos .pos-row:has-text("לחמניה")');
   await page.click('#posPay'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
-  await page.waitForSelector('#posChg');
+  await page.waitForSelector('#posChg'); await page.waitForFunction(() => PosUI.UI.printed.length >= 2);
   pr = await page.evaluate(() => PosUI.UI.printed.map((p) => ({ kind: p.kind, docs: p.doc.docs })));
   assert.deepEqual(pr[1].docs, [], tag + ' בלי רשת – בלי מסמך');
   await page.click('#pos [data-pa=last]');

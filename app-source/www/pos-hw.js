@@ -3,6 +3,8 @@
      available()                         -> Promise<bool>  יש תוסף LpPos (ב-APK ישן או בדפדפן: false)
      printer() / setPrinter(p)           הגדרת המדפסת של המכשיר הזה (localStorage 'lp-pos-hw', לא נשמר בענן ולא בנתוני העסק)
         p: {type:'usb'|'bt'|'net'|'mock'|'win'|'serial', width:384|576, drawerPin:2|5, host,port | address | deviceName,vendorId,productId | baud,usbVendorId,usbProductId}
+        7.12.2026: {type:'remote', width, name} – "תחנת הדפסה (מחשב אחר)": הקבלה נשלחת בענן למכשיר אחר עם מדפסת (Devices → pos-rstation.js).
+          לא דורש את התוסף (גם באנדרואיד בלי LpPos וגם בדפדפן). בלי מגירה – אף פעם לא פותחים מגירה מרחוק.
         'win' ו-'serial' – רק במחשב (דפדפן Chrome), דרך pos-hw-web.js (window.LpPosWeb). באנדרואיד – התוסף LpPos בלבד, כמו קודם.
      listDevices()                       -> {usb:[], bt:{state,devices:[]}, displays:[], keyboards:[]}
      requestUsb(dev) / requestBt()       הרשאות (USB: אנדרואיד שואל לכל מכשיר; בלוטות': רק באנדרואיד 12 ומעלה)
@@ -42,6 +44,7 @@ const BTADDR=/^[0-9A-F]{2}(?::[0-9A-F]{2}){5}$/i,BAUDS=[9600,19200,38400,115200]
 const u16=v=>v!=null&&v!==''&&+v>=0&&+v<=65535&&+v%1===0;
 /* מחזיר הגדרה נקייה (רק השדות המותרים) או null */
 function cleanPrinter(p){if(!p||typeof p!=='object')return null;
+ if(p.type==='remote')return{type:'remote',width:WIDTHS.includes(+p.width)?+p.width:576,name:String(p.name||'').slice(0,60)};
  const o={type:p.type,width:WIDTHS.includes(+p.width)?+p.width:576,drawerPin:+p.drawerPin===5?5:2,name:String(p.name||'').slice(0,60)};
  if(p.type==='net'){const port=p.port==null||p.port===''?9100:+p.port;if(!HOST.test(String(p.host||''))||!(port>=1&&port<=65535&&port%1===0))return null;o.host=String(p.host);o.port=port}
  else if(p.type==='bt'){if(!BTADDR.test(String(p.address||'')))return null;o.address=String(p.address).toUpperCase()}
@@ -64,7 +67,7 @@ function a4Print(html){const d=root.document;if(!d||!d.body)return Promise.rejec
   w.document.open();w.document.write('<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><style>@page{size:A4;margin:12mm}body{margin:0;color:#000;background:#fff}</style></head><body>'+String(html||'')+'</body></html>');w.document.close();
   setTimeout(()=>{try{w.focus();w.print();ok({ok:true,via:'win'})}catch(e){no(e)}setTimeout(()=>f.remove(),60000)},50)})}
 function pDesc(p){if(!p)return'לא נבחרה מדפסת';const w=p.width===384?'58 מ"מ':'80 מ"מ';
- return(p.type==='net'?'רשת '+p.host+':'+p.port:p.type==='bt'?'בלוטות\' '+(p.name||p.address):p.type==='usb'?'USB '+(p.name||''):p.type==='win'?'מדפסת Windows (מנהל התקן)':p.type==='serial'?'כבל Serial/USB · '+p.baud:'מדפסת מדומה (בלי חומרה)')+' · '+w}
+ return(p.type==='net'?'רשת '+p.host+':'+p.port:p.type==='bt'?'בלוטות\' '+(p.name||p.address):p.type==='usb'?'USB '+(p.name||''):p.type==='win'?'מדפסת Windows (מנהל התקן)':p.type==='serial'?'כבל Serial/USB · '+p.baud:p.type==='remote'?'תחנת הדפסה (מחשב אחר) – הקבלה נשלחת בענן':'מדפסת מדומה (בלי חומרה)')+' · '+w}
 
 /* ---------- מכשירים והרשאות ---------- */
 async function listDevices(){return need().listDevices()}
@@ -155,6 +158,12 @@ function printerState(p,st){
  if(!st.answered)return{state:'ok',msg:'מחוברת (המדפסת לא מדווחת על נייר ומכסה)'};
  return{state:'ok',msg:'מחוברת ומוכנה'}}
 async function status(){const P=plug(),p=printer(),out={native:!!P};
+ if(p&&p.type==='remote'){const R=root.PosRst;let s=null;try{s=R&&typeof R.station==='function'?await R.station(true):null}catch(e){}
+  out.printer=s==null?{state:'unknown',msg:'הקבלות נשלחות לתחנת ההדפסה במחשב אחר'}:s.on?{state:'ok',msg:'תחנת ההדפסה פעילה'+(s.name?' ('+s.name+')':'')}:{state:'err',msg:'תחנת ההדפסה לא פעילה – ודאו שהמחשב עם המדפסת דולק והאפליקציה פתוחה בו'};
+  out.drawer={state:'none',msg:'בהדפסה דרך תחנה לא פותחים מגירה'};
+  let dev=null,di=null;if(P){try{dev=await P.listDevices()}catch(e){}try{di=await P.displayInfo()}catch(e){}}
+  out.scanner=scanState(dev);out.display=di&&di.available?{state:'ok',msg:(di.showing?'מוצג על ':'מחובר: ')+((di.displays[0]||{}).name||'מסך שני')}:{state:'none',msg:'לא מחובר מסך לקוח'};
+  return out}
  if(!P){const m={state:'err',msg:'אין חיבור לחומרה בגרסה הזו של האפליקציה'};return Object.assign(out,{printer:m,drawer:m,scanner:scanState(null),display:{state:'none',msg:'אין מסך לקוח'}})}
  let st=null;if(p){try{st=await P.printerStatus({printer:p,timeoutMs:700})}catch(e){st={connected:false,error:e&&e.message}}}
  out.printer=printerState(p,st);
@@ -169,6 +178,21 @@ function scanState(dev){if(lastScan)return{state:'ok',msg:'נקלטה סריקה
  const k=dev&&Array.isArray(dev.keyboards)?dev.keyboards:[];
  if(k.length)return{state:'warn',msg:'מחובר: '+k.map(x=>x.name).slice(0,2).join(', ')+' – סרקו ברקוד לבדיקה'};
  return{state:'unknown',msg:'סרקו ברקוד כדי לבדוק את הסורק'}}
+
+/* ---------- תחנת הדפסת קבלות (7.12.2026, pos-rstation.js) – החלק בחלון "בדיקת ציוד" ---------- */
+function rstHtml(p,W){const R=root.PosRst;if(!R)return'';const c=R.cfg(),why=R.why(p),st=R.state();
+ const b='style="margin:4px 0 4px 6px;padding:10px 14px;border-radius:10px;border:1px solid #8884;background:var(--card,#f4f4f4);color:inherit;font:inherit"';
+ return'<h3>תחנת הדפסת קבלות</h3><div style="font-size:14px;opacity:.85">טאבלט או טלפון בלי מדפסת יכולים לשלוח את הקבלות דרך האינטרנט למכשיר הזה, והוא ידפיס אותן במדפסת שלו. '+
+  'בקופה ששולחת בוחרים "תחנת הדפסה (מחשב אחר)". המגירה לא נפתחת מרחוק.</div>'+
+  '<button data-k=rst '+b+(why&&!c.on?' aria-disabled=true':'')+'>'+(c.on?'✓ ':'')+'המכשיר הזה = תחנת הדפסת קבלות</button>'+
+  (c.on?'<div style="font-size:14px">מצב: '+esc(st.msg)+'</div>':'')+
+  (p&&p.type==='win'?'<div style="font-size:14px;opacity:.85">שימו לב: אם מנהל ההתקן של Windows מוגדר לפתוח מגירה בכל הדפסה – המגירה תיפתח גם בקבלות שמגיעות מהטאבלט.</div>':'')+(why?'<div style="font-size:14px;color:#c62828">'+esc(why)+'</div>':'')+
+  '<details style="margin:6px 0"><summary>הוראות לתחנה</summary><div style="font-size:14px;line-height:1.6">'+
+  '<b>במחשב:</b> פתחו את האפליקציה ב-Chrome ובחרו למעלה את מדפסת הקבלות ("מדפסת Windows" או "כבל Serial/USB"). במדפסת Windows – הפעילו את Chrome מקיצור דרך עם <code dir=ltr>--kiosk-printing</code> כדי שהקבלה תצא בלי חלון הדפסה. '+
+  'הפעילו את "המכשיר הזה = תחנת הדפסת קבלות" והשאירו את האפליקציה פתוחה ומחוברת. '+
+  'Chrome מאט לשוניות ברקע – מומלץ חלון נפרד שנשאר פתוח וגלוי (לא ממוזער), אחרת הקבלה עלולה להתעכב.<br>'+
+  '<b>במכשיר אנדרואיד:</b> בחרו מדפסת (USB, בלוטות\' או רשת), הפעילו את התחנה והשאירו את האפליקציה פתוחה על המסך.<br>'+
+  'קבלה שלא הודפסה תוך 10 דקות לא תודפס בכלל (כדי שלא יצאו פתאום קבלות ישנות). נקודה קטנה בפינת המסך מראה את מצב התחנה.</div></details>'}
 
 /* ---------- חלון "בדיקת ציוד" ---------- */
 let panel=null;
@@ -189,6 +213,7 @@ function openPanel(){const d=root.document;if(!d)return;if(panel){panel.remove()
   '<h3>מדפסת קבלות</h3><div>'+esc(pDesc(p))+'</div>'+
   (W?'<button data-k=win '+btn+'>'+(p&&p.type==='win'?'✓ ':'')+'מדפסת Windows (מנהל התקן)</button><button data-k=serial '+btn+'>'+(p&&p.type==='serial'?'✓ ':'')+'מדפסת בכבל Serial/USB (Chrome)</button>'
    :'<button data-k=find '+btn+'>חיפוש מדפסות (USB ובלוטות\')</button><button data-k=net '+btn+'>מדפסת רשת (IP)</button>')+'<button data-k=mock '+btn+'>מדפסת מדומה</button>'+
+  '<button data-k=remote '+btn+'>'+(p&&p.type==='remote'?'✓ ':'')+'תחנת הדפסה (מחשב אחר)</button>'+
   (W&&p&&p.type==='serial'?'<div>מהירות (baud): '+BAUDS.map(b=>'<button data-k=baud data-b='+b+' '+btn+'>'+(p.baud===b?'✓ ':'')+b+'</button>').join('')+'</div>':'')+
   (W?'<details style="margin:6px 0"><summary>הוראות למחשב בחנות</summary><div style="font-size:14px;line-height:1.6">'+
    '<b>מדפסת Windows:</b> התקינו את מנהל ההתקן של המדפסת וקבעו אותה כמדפסת ברירת המחדל. כדי שהקבלה תודפס בלי חלון הדפסה – צרו קיצור דרך ל-Chrome '+
@@ -196,9 +221,12 @@ function openPanel(){const d=root.document;if(!d)return;if(panel){panel.remove()
    'מגירה: בהגדרות מנהל ההתקן (העדפות הדפסה ← מגירה / Cash Drawer) בחרו "פתח מגירה בתחילת מסמך". אין דיווח אם הנייר יצא – בדקו בעין.<br>'+
    '<b>כבל Serial/USB:</b> לחצו על הכפתור ובחרו את יציאת ה-COM של המדפסת; בחרו מהירות זהה להגדרת המדפסת (בדרך כלל 9600 או 115200). '+
    'הדפדפן זוכר את היציאה. אם מנהל ההתקן של Windows תופס את המדפסת – השתמשו ב"מדפסת Windows".</div></details>':'')+
+  (p&&p.type==='remote'?'<div style="font-size:14px;opacity:.85;margin:4px 0">הקבלות נשלחות דרך האינטרנט למכשיר אחר שמוגדר בו "המכשיר הזה = תחנת הדפסת קבלות" (בדרך כלל המחשב עם מדפסת הקבלות). '+
+   'המגירה לא נפתחת מרחוק. אם התחנה לא פעילה – הקבלה נשמרת ב"ממתינות להדפסה" והמכירה ממשיכה.</div>':'')+
   (p?'<div>רוחב נייר: <button data-k=w58 '+btn+'>'+(p.width===384?'✓ ':'')+'58 מ"מ</button><button data-k=w80 '+btn+'>'+(p.width===576?'✓ ':'')+'80 מ"מ</button></div>'+
-   '<div>מגירה: <button data-k=pin2 '+btn+'>'+(p.drawerPin===2?'✓ ':'')+'פין 2</button><button data-k=pin5 '+btn+'>'+(p.drawerPin===5?'✓ ':'')+'פין 5</button></div>'+
-   '<button data-k=test '+btn+'>הדפסת קבלת בדיקה</button><button data-k=drawer '+btn+'>פתיחת מגירה</button><button data-k=forget '+btn+'>ביטול המדפסת</button>':'')+
+   (p.type==='remote'?'':'<div>מגירה: <button data-k=pin2 '+btn+'>'+(p.drawerPin===2?'✓ ':'')+'פין 2</button><button data-k=pin5 '+btn+'>'+(p.drawerPin===5?'✓ ':'')+'פין 5</button></div>')+
+   '<button data-k=test '+btn+'>הדפסת קבלת בדיקה</button>'+(p.type==='remote'?'':'<button data-k=drawer '+btn+'>פתיחת מגירה</button>')+'<button data-k=forget '+btn+'>ביטול המדפסת</button>':'')+
+  rstHtml(p,W)+
   '<div id=phDev></div><div id=phMsg aria-live=polite style="margin:8px 0;font-weight:bold"></div><div id=phPrev></div>'+
   '<h3>מדפסת A4 (מסמכים ללקוח עסקי)</h3>'+(W?'<div>'+(a4()?'מדפסת ברירת המחדל של Windows':'לא נבחרה – לקוח עסקי עם "הדפסת A4" יקבל קבלה בקופה')+'</div>'+
    '<button data-k=a4win '+btn+'>'+(a4()?'✓ ':'')+'מדפסת ברירת המחדל של Windows</button>'+(a4()?'<button data-k=a4test '+btn+'>הדפסת דף בדיקה A4</button><button data-k=a4off '+btn+'>ביטול מדפסת A4</button>':'')+
@@ -229,6 +257,8 @@ function openPanel(){const d=root.document;if(!d)return;if(panel){panel.remove()
   if(k==='serial')return act(async()=>{const r=await requestSerial();
    setPrinter({type:'serial',baud:p&&p.type==='serial'?p.baud:9600,usbVendorId:r&&r.usbVendorId,usbProductId:r&&r.usbProductId,width:p?p.width:576,drawerPin:p?p.drawerPin:2});render();msg('נבחרה מדפסת בכבל Serial/USB')});
   if(k==='baud'&&p&&p.type==='serial')return act(async()=>{setPrinter(Object.assign({},p,{baud:+b.dataset.b}));render();msg('מהירות: '+b.dataset.b)});
+  if(k==='remote')return act(async()=>{setPrinter({type:'remote',width:p?p.width:576});render();msg('נבחרה תחנת הדפסה – הקבלות יישלחו למכשיר עם המדפסת')});
+  if(k==='rst')return act(async()=>{const R=root.PosRst;if(!R)return;const on=!R.cfg().on;if(on){const why=R.why();if(why)return msg(why)}R.setCfg({on});render();msg(on?'המכשיר הזה הוא עכשיו תחנת הדפסת קבלות':'תחנת הדפסת הקבלות כובתה במכשיר הזה')});
   if(k==='mock')return act(async()=>{setPrinter({type:'mock',width:p?p.width:576});render();msg('נבחרה מדפסת מדומה – ההדפסה מוצגת כתמונה בלבד')});
   if(k==='forget')return act(async()=>{setPrinter(null);render()});
   if(k==='a4win')return act(async()=>{setA4({type:'win'});render();msg('נבחרה מדפסת A4: ברירת המחדל של Windows')});
@@ -236,6 +266,8 @@ function openPanel(){const d=root.document;if(!d)return;if(panel){panel.remove()
   if(k==='a4test')return act(async()=>{await a4Print('<div style="font-family:Arial,sans-serif;font-size:16pt;text-align:center;margin-top:40mm"><b>דף בדיקה – מדפסת A4</b><p>אם הדף הזה יצא במדפסת ה-A4 (ולא במדפסת הקבלות) – ההגדרה תקינה.</p></div>');msg('נשלח דף בדיקה למדפסת ברירת המחדל של Windows – בדקו שיצא במדפסת ה-A4')});
   if(/^w(58|80)$/.test(k)&&p)return act(async()=>{setPrinter(Object.assign({},p,{width:k==='w58'?384:576}));render()});
   if(/^pin[25]$/.test(k)&&p)return act(async()=>{setPrinter(Object.assign({},p,{drawerPin:k==='pin5'?5:2}));render()});
+  if(k==='test'&&p&&p.type==='remote')return act(async()=>{const D=root.Devices;if(!D)return msg('ההדפסה לא זמינה');msg('שולח לתחנת ההדפסה…');
+   const r=await D.print({id:'test-'+Date.now().toString(36),kind:'test',receipt:testReceipt({})},{queue:false});msg(r.ok?'הקבלה הודפסה בתחנת ההדפסה':(r.msg||'ההדפסה נכשלה'));check()});
   if(k==='test')return act(async()=>{msg('מדפיס…');const r=await printTest();msg(r.via==='win'?'נשלח למדפסת Windows – בדקו שהקבלה יצאה':'הודפס ('+r.bytes+' בתים, '+r.ms+'ms)');
    const pv=box.querySelector('#phPrev');pv.innerHTML='';if(r.preview){const im=d.createElement('img');im.alt='תצוגת הקבלה';im.src='data:image/png;base64,'+r.preview;im.style.cssText='max-width:100%;border:1px solid #8886;background:#fff';pv.append(im)}check()});
   if(k==='drawer')return act(async()=>{const r=await openDrawer({reason:'test'});msg(r&&r.slip?'הודפס פתק "פתיחת מגירה" – המגירה נפתחת דרך מנהל ההתקן':'נשלחה פקודת פתיחה למגירה')});

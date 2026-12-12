@@ -26,7 +26,7 @@ const DEFS = Object.freeze({
   wbc: { n: 'ברקוד משקל', t: 'obj', who: 'mgr',
     f: { prefix: { n: 'קידומת', t: 'str', def: '', max: 3, re: /^[0-9]{0,3}$/ }, mode: { n: 'מקודד', t: 'enum', def: 'price', opts: ['price', 'wt'] } } },
   retNoRcptPrice: { n: 'מחיר בהחזרה בלי קבלה', t: 'enum', def: 'cur', opts: ['cur', 'min90'], who: 'mgr' },
-  cashRound: { n: 'עיגול מזומן (אגורות)', t: 'enum', def: 10, opts: [1, 10, 50, 100], who: 'sa' },
+  cashRound: { n: 'עיגול מזומן (אגורות)', t: 'enum', def: 0, opts: [0, 10, 50, 100], who: 'sa' }, // 8.12.2026: כמו הסכמה (lib/pos-cfg-schema.js) – 0 = כבוי
   stockBlock: { n: 'חסימת מכירה כשהמלאי 0', t: 'bool', def: false, who: 'mgr' },
   pinOffline: { n: 'אישור אחראי ב-PIN גם בלי רשת', t: 'bool', def: true, who: 'sa' },
 });

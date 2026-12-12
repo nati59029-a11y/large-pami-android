@@ -46,6 +46,50 @@ function start(o) {
         if (!n) return send(200, { ok: true, n: 0, csv: '', rows: [] });
         return send(200, { ok: true, n, csv: b.kind === 'new' ? csvNew : b.kind === 'upd' ? (S.updBad ? csvNew : csvUpd) : csvPrice, rows: Array.from({ length: Math.min(n, 5) }, (_, i) => ({ c: String(100 + i) })) });
       }
+      // 0.1.31: מבצעים לכספית – S.pq = [מבצעים מוכנים], S.pqMan = [טיפול ידני]; S.pm = { id: 'p'|'d'|'x'|'m' } (כמו cxPromo); S.markFail = 'd' → הסימון נכשל פעם אחת
+      //   S.pr = { id: run } – הריצה שרשמה p (d / x רק מאותה ריצה, rc – רק על p); ids – רק מה שאושר; p שנשאר → cl (לא נספר ב-max) + man 'stale'
+      // 0.1.32: S.pauto = { on, en, off, onAt, clr } (כמו cxcfg/main – ברירת מחדל פועל); auto:true כשכבוי → כלום; report promo alarm → off (כמו pqAutoStop)
+      // סבב בדיקה 1: עצירה באזעקה → promoQ ריק (halted) ו-promoMark p נדחה גם בלי auto; אזעקה נוספת → off.more; התשובה ל-report מחזירה aid;
+      //   S.reportFail – report נכשל (רשת); S.reenable() – מנהל מפעיל מחדש (clr = מזהי האזעקות שנוקו)
+      const pauto = () => (S.pauto = S.pauto || { on: true, en: true, off: null, onAt: null, clr: [] });
+      S.reenable = () => { const p0 = pauto(), ids = p0.off ? [p0.off.id].concat((p0.off.more || []).map((a) => a.id)) : []; S.pauto = { on: true, en: true, off: null, onAt: Date.now(), clr: (p0.clr || []).concat(ids) }; };
+      if (op === 'promoQ' && (pauto().off || (b.auto === true && !pauto().on))) return send(200, { ok: true, list: [], cl: [], man: [], ed: 0, off: 0, busy: 0, tot: 0, auto: false, pauto: pauto(), halted: !!pauto().off });
+      if (op === 'promoMark' && b.st === 'p' && pauto().off) return send(409, { ok: false, reason: 'promo-halted' });
+      if (op === 'promoMark' && b.auto === true && !pauto().on) return send(409, { ok: false, reason: 'promo-auto-off' });
+      if (op === 'report' && b.kind === 'promo' && b.st === 'alarm') {
+        if (S.reportFail) return send(500, { ok: false, reason: 'internal' });
+        const p0 = pauto(), aid = b.aid || b.run, rec = { at: Date.now(), c: b.c, run: b.run, id: aid };
+        const known = (p0.clr || []).includes(aid) || (p0.off && [p0.off.id].concat((p0.off.more || []).map((a) => a.id)).includes(aid));
+        if (!known) S.pauto = Object.assign({}, p0, { on: false, off: p0.off ? Object.assign({}, p0.off, { more: (p0.off.more || []).concat([rec]) }) : Object.assign(rec, { more: [] }) });
+        return send(200, { ok: true, aid });
+      }
+      if (op === 'promoQ') {
+        const list = [], cl = [], man = (S.pqMan || []).slice(), max = b.max, ids = Array.isArray(b.ids) ? b.ids : null; let ed = 0, more = 0;
+        for (const x of S.pq || []) {
+          if (ids && !ids.includes(x.id)) continue;
+          const st = (S.pm || {})[x.id];
+          if (st === 'd') { ed++; continue; }
+          if (st === 'p') { cl.push({ id: x.id, n: x.n, cl: true }); man.push({ id: x.id, n: x.n, why: 'stale', r: 'נעצר באמצע' }); continue; }
+          if (st === 'm') { man.push({ id: x.id, n: x.n, why: 'check', r: 'לבדוק' }); continue; }
+          if (list.length >= max) { more++; continue; }
+          list.push(x);
+        }
+        const out = { ok: true, list, cl, man, ed, off: 0, busy: 0, more, tot: (S.pq || []).length, auto: pauto().on, pauto: pauto() };
+        if (S.haltAfterQ) { S.haltAfterQ = false; S.pauto = Object.assign({}, pauto(), { on: false, off: { at: Date.now(), c: 'promo-push-alarm', run: 'other12345', id: 'hother12345', more: [] } }); } // סבב בדיקה 1: אזעקה ממקום אחר
+        if (S.offAfterQ && b.auto === true) { S.offAfterQ = false; S.pauto = { on: false, en: false, off: null, onAt: null, clr: [] }; } // 0.1.32: כיבוי באמצע ריצה
+        return send(200, out);
+      }
+      if (op === 'promoMark') {
+        S.pm = S.pm || {}; S.pr = S.pr || {}; const cur = S.pm[b.id];
+        if (S.markFail === b.st) { S.markFail = null; return send(500, { ok: false, reason: 'internal' }); }
+        if (typeof b.run !== 'string' || !b.run) return send(400, { ok: false, reason: 'bad-mark' });
+        if (b.st === 'p' && S.claimRefuse) return send(409, { ok: false, reason: 'promo-claimed' });
+        if (b.st === 'p') { if (cur && cur !== 'x') return send(409, { ok: false, reason: 'promo-claimed' }); S.pm[b.id] = 'p'; S.pr[b.id] = b.run; return send(200, { ok: true, st: 'p' }); }
+        if (b.st === 'd' && cur === 'd') return send(200, { ok: true, st: 'd', dup: true });
+        if (cur !== 'p') return send(409, { ok: false, reason: 'promo-not-claimed' });
+        if (b.rc ? !['d', 'm'].includes(b.st) : (b.st === 'm' || S.pr[b.id] !== b.run)) return send(409, { ok: false, reason: 'promo-not-owner' });
+        S.pm[b.id] = b.st; return send(200, { ok: true, st: b.st });
+      }
       if (op === 'importResult' || op === 'report') return send(200, { ok: true });
       return send(400, { ok: false, reason: 'bad-op' });
     });

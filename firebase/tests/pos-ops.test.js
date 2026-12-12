@@ -83,6 +83,11 @@ describe('pos-ops – כללים (poserr, posconf, posbk)', () => {
 
 describe('posOps – מכשירים (O13)', () => {
   beforeEach(seed);
+  it('8.12.2026: caps – יכולות השרת לקופה (custName, tx2, round); פעולה לא מוכרת – bad-op (כך הקופה מזהה שרת ישן)', async () => {
+    const r = await call(OP, 'posOps', CASH, { op: 'caps' });
+    assert.deepEqual(r.r.caps, ['custName', 'tx2', 'round']);
+    assert.equal(R(await call(OP, 'posOps', CASH, { op: 'nope' })), 'bad-op');
+  });
   it('אישור, ניתוק מרחוק והחזרה – מנהל בלבד; קופה מנותקת לא מוכרת', async () => {
     assert.equal(R(await call(OP, 'posOps', CASH, { op: 'approve', dev: 'K1' })), 'not-manager');
     assert.equal(R(await call(OP, 'posOps', MGR, { op: 'approve', dev: 'K2' })), 'no-inst');
