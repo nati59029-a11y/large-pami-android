@@ -490,3 +490,8 @@
 - **ממצא (דוח היכרות 0.1.35, 12.12):** `promoVals` st ok, נקראו 25 מתוך 81, `pages 1`, `pageErr not-found`. `pd` הראה מחלק אחד עם `btFirst/btPrevious/btNext/btLast` (div, aria-label באנגלית), אבל הסמלים מוחלפים ב-RTL: ב-`btPrevious` יש `ag-icon-next`. `pvNext` זיהה גם אותו כ"הבא" – שני מועמדים – לא נמצא.
 - **תיקון:** כשיש מועמד עם `ref`/`data-ref` של `btNext`, רק הוא נחשב. הסמל והטקסט נשארים גיבוי למחלק בלי ref. בדיקה: `agPvPgMode=rtl` (נכשלת בלי התיקון, עוברת איתו).
 - **שעות:** הריצות הלילה עד 12.12 רצו לפני 0.1.35, ולכן עדיין בלי `fmt.d`. האבחון יגיע בריצה הלילית הבאה.
+
+## 0.1.38 – דוח ההאזנה הראשון (12.12.2026) והודעות XML מלאות
+- **ממצא:** הדף שולח `chrome.runtime.sendMessage` לתוסף של כספית: `{ method:'pinpad_addon', useChannel:true, message:{ xml } }`, והתוסף מעביר ל-`com.google.chrome.valu.pinpad_addon` (PinPadAddon.exe). פקודות שנראו: `exit` (איפוס), `Command 003` (מצב המסוף – בתשובה `SmartRetailVersion HYP-ROUTE`, `ShvaCommStatus`, `CaspitCommStatus`, `TMSCommStatus`, גרסת SDK), `Command 001` (חיוב: `PanEntryMode PinPad`, `Mti 100`, `TranType 1`, `Amount` באגורות, `Currency 376`, `XField`, `RequestId`, `TimeoutInSeconds 60`, `TermNo 1`). תשובת ביטול: `<EMV_Output>` עם `Status 1038`, `AshStatus 706`. המסוף מתחבר לשב"א בעצמו (דרך Hyp) – שרת של כספית לא נדרש לעסקה.
+- הדף קורא גם `com.google.chrome.valu.file_manager` (`READ_FILE` של `C:\valu\manifest.json` – גרסת התוסף של כספית 2.85, ו-`recoveryToken.txt` – הערך לא נשמר בדוח).
+- **0.1.38:** ההודעות נחתכו ב-400 תווים → פירוק XML לתגיות (README). הצעד הבא: חיוב + ביטול (ואם אפשר עסקה קטנה מאושרת) – לקבל את רשימת השדות המלאה של `001` ושל `EMV_Output`, ואז חיבור הקופה של האפליקציה (בכרום במחשב הזה) למסוף.

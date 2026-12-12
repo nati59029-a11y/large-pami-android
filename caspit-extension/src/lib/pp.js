@@ -10,15 +10,20 @@
 //   • מחרוזות ארוכות מקוצרות ל-STR_MAX, עומק עד 6, עד 60 מפתחות ו-10 איברים במערך, רשומה עד REC_MAX תווים
 (function (root) {
 'use strict';
-const STR_MAX = 400, REC_MAX = 6000, DEPTH = 6, KEYS = 60, ARR = 10;
+const STR_MAX = 400, REC_MAX = 10000, DEPTH = 6, KEYS = 60, ARR = 10, XKEYS = 150;
 // שם שדה רגיש: הערך לא נשמר בכלל (רק סוג ואורך). pin – אבל לא pinpad
 const SECRET = /pan\b|^pan|card_?(num|no)|cardnumber|track|cvv|cvc|cvv2|pin(?!pad)|holder|owner|exp(iry|ire|_?date|date|_?month|_?year)?$|^exp|tokef|token|pass|secret|auth|cookie|session|user(name)?$|mail|phone|tel\b|^tz$|teudat|id_?num|identity|signature|sig$|^sig|ksn|pinblock|^key$|_key$|apikey|name|cashier|customer|client|address/i;
+// 0.1.38: שמות של תגיות XML של המסוף שערכן לא נשמר (נוסף על SECRET): כרטיס, תוקף, track, בעל הכרטיס, ת"ז, BIN, 4 אחרונות
+const XSECRET = /card|exp|tokef|track|cvv|holder|owner|^id$|^tz|^bin$|pan$/i;
+// שדות שהם רק סוג / מצב (למשל PanEntryMode) – הערך נשמר גם כשהשם נראה רגיש (ספרות ארוכות עדיין מוסתרות)
+const SAFE_K = /EntryMode$|Type$|Status$/i;
+const isSecret = (k) => (SECRET.test(k) || XSECRET.test(k)) && !SAFE_K.test(k);
 const KEY_OK = /^[A-Za-z_$][\w$.-]{0,39}$/;
 // הודעה שקשורה למסוף / לתשלום (בדיקה על הטקסט הגולמי, לפני הניקוי)
 const REL = /pinpad|pin_pad|emv|addon|ashrai|credit|payment|transaction|deal|valu\.|caspitpayment|ingenico|terminal/i;
 // מציינים של הניקוי עצמו ({json}, {k}#, {+}) נשארים – כך ניקוי שני (again) של רשומה מנוקה לא מוחק את התוכן
 const PH = /^(\{[a-z]+(:\d+)?\}|#\d{1,3})$/;
-const MARK = /^\{(json|k|\+)\}#?$/;
+const MARK = /^\{(json|xml|tags|k|\+)\}#?$/;
 const safeKey = (k) => (MARK.test(k) || (KEY_OK.test(k) && !/\d{5}/.test(k)) ? k : '{k}');
 function mask(s) {
   let t = String(s);
@@ -38,9 +43,30 @@ function tyLen(v) {
   if (v === null || v === undefined) return v === null ? null : '{u}';
   return Array.isArray(v) ? '{arr:' + v.length + '}' : '{obj}';
 }
+// 0.1.38: הודעת XML של המסוף (<Request>, <Response>, <EMV_Output>) → { '{xml}': שם השורש, '{tags}': { תגית: ערך מנוקה } }.
+// כל התגיות נשמרות (עד XKEYS), כך שרואים את כל השדות של הבקשה והתשובה; ערך של תגית רגישה → '{s:<אורך>}'.
+const XML_RE = /^\s*(?:<\?xml[^>]*\?>\s*)?<([A-Za-z_][\w.-]{0,39})[\s>\/]/;
+function xmlClean(s) {
+  const m = XML_RE.exec(s);
+  if (!m || s.indexOf('</') < 0) return null;
+  const tags = {};
+  let n = 0, more = 0, mt;
+  const re = /<([A-Za-z_][\w.-]{0,39})(?:\s[^<>]*)?(?:\/>|>([^<]*)<\/\1\s*>)/g;
+  while ((mt = re.exec(s.slice(0, 200000)))) {
+    if (n >= XKEYS) { more++; continue; }
+    let k = mt[1], i = 2;
+    while (Object.prototype.hasOwnProperty.call(tags, k)) k = mt[1] + '.' + i++;
+    const v = (mt[2] || '').trim();
+    tags[k] = isSecret(mt[1]) ? '{s:' + v.length + '}' : mask(v);
+    n++;
+  }
+  if (more) tags['{+}'] = more;
+  return { '{xml}': m[1], '{tags}': tags };
+}
 // ניקוי ערך (כולל JSON בתוך מחרוזת – למשל גוף הבקשה שהקופה שולחת כמחרוזת)
-function clean(v, d) {
+function clean(v, d, lim) {
   d = d || 0;
+  lim = lim || KEYS;
   if (v === null || v === undefined || typeof v === 'boolean') return v === undefined ? '{u}' : v;
   if (typeof v === 'number') {
     if (!Number.isFinite(v)) return '{n}';
@@ -51,6 +77,7 @@ function clean(v, d) {
     if (d < DEPTH && s.length >= 2 && s.length < 200000 && ((s[0] === '{' && s.endsWith('}')) || (s[0] === '[' && s.endsWith(']')))) {
       try { return { '{json}': clean(JSON.parse(s), d + 1) }; } catch (e) { /* לא JSON – ממשיכים כמחרוזת */ }
     }
+    if (s[0] === '<') { const x = xmlClean(s); if (x) return x; }
     return mask(v);
   }
   if (typeof v === 'function') return '{fn}';
@@ -69,12 +96,12 @@ function clean(v, d) {
   let ks;
   try { ks = Object.keys(v); } catch (e) { return '{obj}'; }
   for (const k of ks) {
-    if (n >= KEYS) { o['{+}'] = ks.length - KEYS; break; }
+    if (n >= lim) { o['{+}'] = ks.length - lim; break; }
     let x;
     try { x = v[k]; } catch (e) { x = '{err}'; }
     const sk = safeKey(k);
     if (sk === '{k}') { o['{k}#'] = (o['{k}#'] || 0) + 1; n++; continue; }
-    o[sk] = SECRET.test(k) ? (typeof x === 'string' && PH.test(x) ? x : tyLen(x)) : clean(x, d + 1); // מציין מקום (מניקוי קודם) – בלי נתון, נשאר
+    o[sk] = isSecret(k) ? (typeof x === 'string' && PH.test(x) ? x : tyLen(x)) : clean(x, d + 1, k === '{tags}' ? XKEYS + 1 : 0); // +1: המונה '{+}' מהניקוי הראשון // מציין מקום (מניקוי קודם) – בלי נתון, נשאר
     n++;
   }
   return o;
@@ -116,7 +143,7 @@ function again(r) {
   try { s = JSON.stringify(o); } catch (e) { return null; }
   return s.length > REC_MAX ? { at: o.at, via: o.via, big: s.length } : o;
 }
-const api = Object.freeze({ STR_MAX, REC_MAX, SECRET, REL, mask, clean, rel, keysOnly, rec, again });
+const api = Object.freeze({ STR_MAX, REC_MAX, SECRET, REL, mask, clean, xmlClean, rel, keysOnly, rec, again });
 if (typeof module === 'object' && module.exports) module.exports = api;
 else {
   try { Object.defineProperty(root, 'CxPP', { value: api, writable: false, configurable: false, enumerable: false }); } catch (e) { root.CxPP = api; }
