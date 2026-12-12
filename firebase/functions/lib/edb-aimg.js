@@ -102,11 +102,11 @@ function fitOut(k, sw, sh, aw, ah, cap) {
 // 12.12.2026 (בעל העסק): עריכה מקומית (txt / erase) – רק האזור שהשתנה נלקח מהתמונה של המודל, השאר נשאר מהמקור (באיכות המלאה).
 // a / b – גווני אפור (w×h) של המקור ושל התוצאה באותו גודל קטן. → { m (מסכה 0/255, מורחבת ב-r פיקסלים), frac (חלק התמונה שהשתנה) }
 const MASK_W = 256, MASK_D = 40, MASK_R = 4, MASK_MAX = 0.5;
-function editMask(a, b, w, h, d, r) {
-  d = d || MASK_D; r = r == null ? MASK_R : r;
+function editMask(a, b, w, h, d, r, ch) {
+  d = d || MASK_D; r = r == null ? MASK_R : r; ch = ch || 1; // ch – ערוצים לפיקסל (3 – צבע: ההפרש הגדול מבין הערוצים)
   const n = w * h, raw = new Uint8Array(n), m = Buffer.alloc(n);
   let c = 0;
-  for (let i = 0; i < n; i++) if (Math.abs(a[i] - b[i]) > d) { raw[i] = 1; c++; }
+  for (let i = 0; i < n; i++) { let v = 0; for (let k = 0; k < ch; k++) v = Math.max(v, Math.abs(a[i * ch + k] - b[i * ch + k])); if (v > d) { raw[i] = 1; c++; } }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     if (!raw[y * w + x]) continue;
     for (let yy = Math.max(0, y - r); yy <= Math.min(h - 1, y + r); yy++) m.fill(255, yy * w + Math.max(0, x - r), yy * w + Math.min(w - 1, x + r) + 1);

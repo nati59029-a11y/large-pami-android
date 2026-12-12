@@ -1475,8 +1475,8 @@ async function aiMerge(org, ai, sw, sh) {
   const am = await sharp()(ai, LIM).metadata(), aw = (am.orientation || 1) >= 5 ? am.height : am.width, ah = (am.orientation || 1) >= 5 ? am.width : am.height;
   if (!(aw > 0 && ah > 0) || Math.abs(aw / ah - sw / sh) / (sw / sh) > 0.06) return null;
   const mw = AIM.MASK_W, mh = Math.max(8, Math.round(mw * sh / sw));
-  const g = (b) => sharp()(b, LIM).autoOrient().resize(mw, mh, { fit: 'fill' }).flatten({ background: '#ffffff' }).greyscale().raw().toBuffer();
-  const M = AIM.editMask(await g(org), await g(ai), mw, mh);
+  const g = (b) => sharp()(b, LIM).autoOrient().resize(mw, mh, { fit: 'fill' }).flatten({ background: '#ffffff' }).removeAlpha().raw().toBuffer();
+  const M = AIM.editMask(await g(org), await g(ai), mw, mh, 0, null, 3); // צבע – גם שינוי בגוון שלא משנה את הבהירות
   if (!(M.frac > 0) || M.frac > AIM.MASK_MAX) return null;
   const alpha = await sharp()(M.m, { raw: { width: mw, height: mh, channels: 1 } }).resize(sw, sh, { fit: 'fill', kernel: 'cubic' }).blur(3).raw().toBuffer();
   const top = await sharp()(ai, LIM).autoOrient().resize(sw, sh, { fit: 'fill', kernel: 'lanczos3' }).removeAlpha().joinChannel(alpha, { raw: { width: sw, height: sh, channels: 1 } }).png({ compressionLevel: 1 }).toBuffer();
