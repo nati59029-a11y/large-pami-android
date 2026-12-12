@@ -333,7 +333,8 @@ async function stt(g, input, med) {
 }
 
 // ---------- op:'see' ----------
-async function see(g, input, med, vidPath, bucket) {
+async function see(g, input, med, vidPath, bucket, pg) {
+  pg = pg || { step() {} };
   const { who, cfg, me, db, brLimited } = g;
   const kind = input.kind;
   const cap = capIn(input.cap);
@@ -354,6 +355,7 @@ async function see(g, input, med, vidPath, bucket) {
     let meta;
     try { [meta] = await f.getMetadata(); } catch (e) { if (e && e.code === 404) throw bad('no-file', 'הסרטון לא הגיע לשרת. נסו לשלוח שוב.'); throw e; }
     if (!(+meta.size > 0) || +meta.size > VID_MAX_BYTES) throw bad('too-big', 'הסרטון גדול מדי (עד 12MB)');
+    pg.step('מורידה את הסרטון');
     [buf] = await f.download();
     await delTmp(bucket, vidPath); // מיד אחרי ההורדה (ושוב ב-finally)
     if (buf.length > VID_MAX_BYTES) throw bad('too-big', 'הסרטון גדול מדי (עד 12MB)');
@@ -376,6 +378,7 @@ async function see(g, input, med, vidPath, bucket) {
   }
   if (reply === null) {
     let r;
+    pg.step(kind === 'image' ? 'מתארת את התמונה' : kind === 'pdf' ? 'קוראת את המסמך' : 'צופה בסרטון');
     try {
       r = await AI.see({ system: seeSys(me, kind, dayKey(now)), mime, b64: buf.toString('base64'), text: cap ? 'הכיתוב של המנהל: "' + cap + '"' : 'המנהל שלח בלי כיתוב.' });
     } catch (e) {
@@ -453,7 +456,13 @@ async function secMedia(request, opts) {
     vidPath = input.op === 'see' && input.kind === 'video' ? ownTmpPath(g.who, input.path) : null;
     const med = mediaOf(await g.db.doc('sec_cfg/media').get());
     if (input.op === 'stt') return await stt(g, input, med);
-    return await see(g, input, med, vidPath, bucket);
+    // 13.12.2026: מה גיטי עושה עכשיו + התראה כשמוכן ויצאו מהאפליקציה (lib/sec-prog.js). בלי rid – כמו קודם
+    const PROG = require('./lib/sec-prog');
+    const pg = PROG.tracker(g.db, g.who.uid, PROG.ridOf(input), { kind: input.kind, step: 'מקבלת את הקובץ' });
+    let r;
+    try { r = await see(g, input, med, vidPath, bucket, pg); } catch (e) { await pg.fail(); throw e; }
+    await pg.done(r && r.id, PROG.doneMsg(r && r.reply, r && r.mode === 'policy'));
+    return r;
   } finally {
     const p = vidPath || early;
     if (p) await delTmp(bucket, p);

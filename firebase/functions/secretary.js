@@ -44,6 +44,7 @@ const T = require('./lib/tenant');
 const { requireStaff, inputObject } = require('./lib/roles');
 const AI = require('./lib/sec-ai');
 const ST = require('./lib/sec-tools');
+const PROG = require('./lib/sec-prog'); // 13.12.2026: מה גיטי עושה עכשיו + התראה כשהתשובה מוכנה ויצאו מהאפליקציה
 const AG = require('./lib/sec-agent'); // 2.12.2026: גיטי כסוכנת כללית – הדגל agent (agentOn), גבולות, מעבר אוטומטי למודל האיכותי
 const WEB = require('./lib/sec-agent-web'); // 2.12.2026 (שלב 3): חיפוש באינטרנט – עלות החיפושים בתור ובשמירה מראש (רק כשהדגל דלוק)
 const MEM = require('./lib/sec-agent-mem'); // 2.12.2026 (שלב 5): זיכרון אישי (sec_mem/{uid}) – בהנחיה, בשמירה מראש וב-secPrefs (רק כשהדגל דלוק; מחיקה תמיד)
@@ -817,7 +818,9 @@ const CTRL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f‪-‮⁦-⁩]/g;
 // secChat({ text, deep?, fin? }) – צ'אט עם כלים. הכלים נקבעים כאן לפי ערוץ (app) והרשאות – לא לפי בקשת המודל (5.5)
 async function secChat(request) {
   const input = inputObject(request);
-  const { who, cfg, me, db, brLimited, sensOn, brs, stf } = await gate(request, { consent: true, staff: true, ew: input.ew === 1 }); // 3.12.2026 (שלב 8): stf – עובד (רשימה סגורה); מנהל – undefined, הכול כמו קודם. תיקון 8ב סבב 1: ew – לעובד בלבד (STF.gate)
+  const { who, cfg, me, db, brLimited, sensOn, brs, stf } = await gate(request, { consent: true, staff: true, ew: input.ew === 1 });
+  const pg = PROG.tracker(db, who.uid, PROG.ridOf(input), { kind: input.deep === true ? 'deep' : 'chat' }); // 13.12.2026: בלי rid (מסך ישן) – כלום
+  if (request && typeof request === 'object') request.__pg = pg; // 3.12.2026 (שלב 8): stf – עובד (רשימה סגורה); מנהל – undefined, הכול כמו קודם. תיקון 8ב סבב 1: ew – לעובד בלבד (STF.gate)
   if (typeof input.text !== 'string') throw bad('bad-text', 'כתבו שאלה');
   if (input.text.length > CHAT_MAX) throw bad('too-long', 'השאלה ארוכה מדי (עד ' + CHAT_MAX + ' תווים)');
   const text = input.text.replace(CTRL, '').trim();
@@ -1077,6 +1080,7 @@ async function secChat(request) {
         // 2.12.2026 (גיטי כסוכנת, רק כשהדגל דלוק): שומר עלות – סבב נוסף ועוד תשובה קצרה לא חוצים את השמירה מראש (גם אם הקלט גדל מעבר ל-MAX_IN_ROUND)
         if (agent && round > 0 && results.length && costNow() + AI.costMc(tier, { in: inEst(), out: outMaxOf(tier, LIM.think) }) + fastEst() > mt.reserved) { slow = 'budget'; logs.push(['agentCost']); break; }
         let r;
+        pg.step(round === 0 ? (tier === 'deep' ? 'חושבת לעומק על השאלה' : 'מבינה את השאלה') : 'מנסחת את התשובה');
         try {
           r = await ai(Object.assign({ tier, system, turns, tools: ST.declsOf(offered, { agent }), timeoutMs: CHAT_T.call, noCalls: round === LIM.rounds - 1 }, LIM.think ? { think: LIM.think } : {}), round); // סבב אחרון: בלי כלים – עונים עם מה שנאסף
         } catch (e) {
@@ -1102,6 +1106,7 @@ async function secChat(request) {
           if (c.name === 'getEmployeeNotes') sensUsed = true; // שלב F: תור שקרא הערות עובדים – נשמר מוצפן (sens), כמו מידע רגיש
           if (agent && MEM.THIRD.has(c.name)) { thirdUsed = true; for (const n of require('./lib/sec-agent-act').BLOCK3) { const i = offered.indexOf(n); if (i >= 0) offered.splice(i, 1); } } // שלב 5, תיקון סבב 1: מהסבב הבא – הכלי לא מוצע; שלב 7: גם proposeAppAction (BLOCK3)
           const t2 = Date.now(), dr0 = ctx._prodDocs || 0;
+          pg.step(PROG.toolStep(c.name));
           const data = await ST.runTool(c.name, c.args, ctx);
           const tgt = data._tgt, at0 = data._at; delete data._tgt; delete data._at;
           // 1.12.2026: יומן שרת לכל כלי – שם, זמן, גודל הפלט (ובכלי המוצרים – כמה מסמכים נקראו). בלי תוכן
@@ -1116,6 +1121,7 @@ async function secChat(request) {
       // 1.12.2026: חריגת זמן / תקציב אחרי שהכלים החזירו נתונים – תשובה קצרה אחת במודל המהיר, בלי כלים, עם תוצאות מקוצרות.
       // רק בתוך השמירה מראש (MAX_ROUNDS קריאות); אחרת – השגיאה המקורית, כמו קודם
       if (slow && !refused && final === null) {
+        pg.step('מסכמת את מה שמצאתי');
         if (rounds >= LIM.rounds) { if (slowErr) throw slowErr; }
         else {
           fb = true;
@@ -1187,6 +1193,8 @@ async function secChat(request) {
   else { const [us, cs] = await Promise.all([db.doc('sec_cfg/use').get(), db.doc('sec_cfg/cap').get()]); const x = usageOf(us, capOf(cs), Date.now()); u = { pct: x.pct, saving: !!x.saving }; }
   if (stf) await STF.useAdd(db, FieldValue, monthKey(now), who.uid, mt && mode !== 'saving' && sent ? costNow() : 0).catch((e) => logger.warn('secChat: staff usage failed', { code: e && e.code })); // 3.12.2026 (שלב 8): ניצול לכל עובד (מספרים בלבד). תיקון סבב 1: שורה נפרדת אחרי ה-if/else של settle – מסלול המנהל כמו ב-main
 
+  pg.step('שומרת את התשובה');
+  if (request && typeof request === 'object') request.__pgSens = !!(sensUsed || sensHist || (pol && pol.sensitive)); // 13.12.2026: תוכן ההתראה – רק בלי מידע רגיש
   // שמירת השיחה (רק השרת כותב) + יומן לכל כלי (10.7; שאלה על עובד – עם tgt, 6.3 כלל 7)
   const b = db.batch();
   if (gfAsk) b.set(db.doc('sec_stq/f' + who.uid), gfAsk); // 10.12.2026: ההצעה נשמרת רק עם התשובה שהציגה אותה – תור שנכשל לא משאיר הצעה
@@ -1622,7 +1630,21 @@ async function secDevFile(request) {
   return { ok: r.ok, sent: !!r.sent, asked: !!r.asked, code: r.code, text: r.text, id: ref.id };
 }
 exports.secDevFile = onCall({ timeoutSeconds: 60, memory: '512MiB' }, wrap('secDevFile', secDevFile));
-exports.secChat = onCall({ secrets: [AI.GEMINI_API_KEY, SENS.SEC_SENS_KEY], timeoutSeconds: 180, memory: '512MiB' }, wrap('secChat', secChat));
+// 13.12.2026: עטיפה – בסיום מסמנים "מוכן" (ומתריעים אם יצאו מהאפליקציה); בכישלון – "נכשל"
+async function secChatP(request) {
+  try {
+    const r = await secChat(request);
+    const pg = request && request.__pg;
+    if (pg) await pg.done(r && r.id, PROG.doneMsg(r && r.reply, request.__pgSens !== false));
+    return r;
+  } catch (e) { const pg = request && request.__pg; if (pg) await pg.fail(); throw e; }
+}
+async function secChatProg(request) {
+  const { who, db } = await gate(request, { consent: true, staff: true });
+  return PROG.progOp(db, who.uid, inputObject(request));
+}
+exports.secChat = onCall({ secrets: [AI.GEMINI_API_KEY, SENS.SEC_SENS_KEY], timeoutSeconds: 180, memory: '512MiB' }, wrap('secChat', secChatP));
+exports.secChatProg = onCall(wrap('secChatProg', secChatProg));
 exports.secChatLoad = onCall({ secrets: [SENS.SEC_SENS_KEY] }, wrap('secChatLoad', secChatLoad));
 exports.secMirrorPut = onCall(wrap('secMirrorPut', secMirrorPut));
 exports.secPrefs = onCall(wrap('secPrefs', secPrefs));
