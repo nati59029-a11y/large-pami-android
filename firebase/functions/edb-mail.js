@@ -738,7 +738,7 @@ async function autoPv(db, mref, bufs, o) {
   if (!(await autoFor(db, m.from))) { const d = await draftSave(db, mref, m, make, Object.assign({}, o || {}, { now, xn })); await part(); return d === 'draft' ? 'draft' : 'draft-' + d; }
   // "הבנתי, מבצעת" – אחרי שהתצוגה צוירה (pvGo o.before), ממש לפניה. נשלח והתצוגה לא יצאה – "לטיפול" go (ההבטחה "נעדכן" מגיעה לצוות)
   let went = false;
-  const before = F && F.go ? async () => { went = await goSend(db, mref, o && o.q, now); } : null;
+  const before = GO_SEP && F && F.go ? async () => { went = await goSend(db, mref, o && o.q, now); } : null; // 13.12.2026 (בעל העסק): מייל אחד – בלי "הבנתי" נפרד
   const r = await pvGo(db, mref, { auto: true, by: 'auto', now, bucket: o && o.bucket, make, add, q: o && o.q, xn, before }); // add – שורת מחיר (9.12.2026: המענה המיידי מתמזג בהודעה הזו)
   if (r === 'sent') await cliSent(db, m.from, 'auto', now).catch(() => null);
   if (r === 'sent') await part();
@@ -1667,6 +1667,8 @@ async function tkAsk(db, mref, m, qs, b, o) {
   await db.collection('sec_log').doc().set(elog('edbmTkAsk', { tgt: mref.id, note: b.src + ':' + (r + 1) + ':' + qs.length }));
   return 'tk-ask';
 }
+// 13.12.2026 (בעל העסק): "קיבלתי 2 מיילים במקום אחד" – ההודעה הנפרדת כבויה; התצוגה (עם רשימת השינויים) היא המייל היחיד
+const GO_SEP = false;
 // "הבנתי, מבצעת עכשיו" – לפני התצוגה (באותה ריצה). q – בלוק התשובות, נכנס כאן אם עוד לא יצא
 async function goSend(db, mref, q, now) {
   const cfg = await gCfg(db), m = (await mref.get()).data() || {};
@@ -1821,7 +1823,7 @@ async function fixGo(db, mref, d, x, t, o) {
     return 'fixd';
   }
   if (!ours((await mref.get()).get('pv'))) return lost(); // לפני השליחה ללקוחה
-  const went = cfg.on && FX.goNeed(P, r0) ? await goSend(db, mref, o.q, now) : false; // 11.12.2026: "הבנתי, מבצעת" (אחרי הציור והשמירה) – ואחריו התצוגה המתוקנת
+  const went = GO_SEP && cfg.on && FX.goNeed(P, r0) ? await goSend(db, mref, o.q, now) : false; // 13.12.2026: מייל אחד // 11.12.2026: "הבנתי, מבצעת" (אחרי הציור והשמירה) – ואחריו התצוגה המתוקנת
   const add3 = [FX.noLine(noAll, cfg), lowQ(A.spec) ? EM.tplText(cfg, 'lowq', {}) : ''].filter(Boolean).join('\n');
   const s3 = await thrSend(db, m, FX.fixText(pg.jpg.length, chg, ft.length + 1, sig, cfg, add3), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), true, now, mref, { cfg, q: o.q });
   if (!s3.sent) {
