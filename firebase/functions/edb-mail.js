@@ -1388,7 +1388,8 @@ async function pvAns(db, mref, d, x, t, same, o) {
   }
   const v = t.long ? 'chg' : EM.okReply(t.full, x.name || '');
   // שלב ג': לא אישור → תיקון אוטומטי (fixGo), כשכל התנאים מתקיימים; "נציג אנושי" – בקוד, לפני המודל
-  if (v !== 'ok' && v !== '' && ['sent', 'img'].includes(pv.st) && refOk(x, pv)) {
+  // 13.12.2026 (בעל העסק): בקשת שינוי מתבצעת גם כשהלקוחה ענתה על מייל אחר בשרשור (לא בדיוק על התצוגה האחרונה) – השינוי נעשה על הגרסה הנוכחית ונשלחת תצוגה חדשה לאישור. אישור (ok) – נשאר רק על התצוגה האחרונה
+  if (v !== 'ok' && v !== '' && ['sent', 'img'].includes(pv.st)) {
     const f = await fixGo(db, mref, d, x, t, o);
     if (f) return f;
   }
@@ -1537,8 +1538,13 @@ async function aiRun(db, mref, spec0, ops, ctx) {
     let q = null;
     for (const pg of J.pagesOf(s)) for (const x of pg.slots) if (!q && tg.includes(x.d)) q = x;
     if (!q || !(q.w > 0 && q.h > 0)) return 'img';
-    const t = await sharp()(buf, LIM).autoOrient().flatten({ background: '#ffffff' }).trim({ background: '#ffffff', threshold: 30 }).toBuffer({ resolveWithObject: true });
-    const tw = t.info.width, th = t.info.height;
+    const full = await sharp()(buf, LIM).autoOrient().flatten({ background: '#ffffff' }).toBuffer({ resolveWithObject: true });
+    const FW = full.info.width, FH = full.info.height, sw = Math.min(512, FW), sh = Math.max(8, Math.round(sw * FH / FW));
+    const C = AIM.contentBox(await sharp()(full.data, LIM).resize(sw, sh, { fit: 'fill' }).greyscale().raw().toBuffer(), sw, sh); // 13.12.2026: זיהוי סובלני (במקום trim)
+    if (!C) return 'img';
+    const ex = { left: Math.max(0, Math.floor(C.x0 * FW / sw) - 2), top: Math.max(0, Math.floor(C.y0 * FH / sh) - 2) };
+    ex.width = Math.min(FW - ex.left, Math.ceil((C.x1 + 1) * FW / sw) + 2 - ex.left); ex.height = Math.min(FH - ex.top, Math.ceil((C.y1 + 1) * FH / sh) + 2 - ex.top);
+    const t = { data: await sharp()(full.data, LIM).extract(ex).toBuffer() }, tw = ex.width, th = ex.height;
     if (!(tw > 8 && th > 8)) return 'img';
     const B = AIM.trimBox(tw, th, q.rt ? q.h / q.w : q.w / q.h);
     const F = J.C.fitCap(B.W, B.H, J.C.CAP);
