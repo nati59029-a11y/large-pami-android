@@ -27,12 +27,14 @@ const BZ0 = ['larg', 'peami'].join('');
   });
   await H.settle(page, 400);
   check('כפתור "פתח משימה" מוצג', await page.isVisible('[data-a=fbTask]'));
+  if (shot) { await page.evaluate(() => document.querySelector('[data-a=fbTask]').scrollIntoView({ block: 'center' })); await page.screenshot({ path: shot.replace('.png', '-btn.png') }); }
   await page.fill('form[data-f=fbsave] input[name=amt]', '123');
   await page.click('[data-a=fbTask]'); await H.settle(page, 300);
   check('נפתח חלון', await page.isVisible('form[data-f=fbTkF]'));
   check('ברירת מחדל: שורת "מה לשפר"', (await page.inputValue('form[data-f=fbTkF] textarea')) === 'להביא קופסאות קרטון לעוגות');
   check('צירוף הדף מסומן כברירת מחדל', await page.isChecked('form[data-f=fbTkF] input[name=img]'));
   if (shot) await page.screenshot({ path: shot });
+  check('הכפתור מיד אחרי שדה "מה לשפר"', await page.evaluate(() => { const b = document.querySelector('[data-a=fbTask]'); const l = b.previousElementSibling; return !!(l && l.querySelector('textarea[name=imp]')); }));
   await page.click('form[data-f=fbTkF] button.grow'); await H.settle(page, 200);
   check('בלי עובד – לא נשלח', (await page.evaluate(() => __cap.length)) === 0);
   await page.selectOption('form[data-f=fbTkF] select', 'u2');
