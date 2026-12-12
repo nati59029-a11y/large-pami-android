@@ -8,9 +8,11 @@
 // spCust({ op:'add', n, ph?, em?, noMail?, ch?, reqId }) → { ok, id, dup? }       – מנהל / עובד sp. מזהה: 'c_' + reqId
 // spCust({ op:'set', id, n?, ph?, em?, noMail?, ch? }) → { ok, id }              – מנהל / עובד sp. ch: 'mail'|'wa'|'both'|'none' (bad-ch)
 // spCust({ op:'del', id }) → { ok, id }                                          – מנהל. מחיקה רכה (off:true); לקוח עם כרטיסיות – has-packs
+//   (12.12.2026) add / set מקבלים גם איש קשר: cn (שם, עד 80) ו-cph (טלפון). ריק = אין איש קשר
+// spCust({ op:'paid', p, paid:bool }) → { ok, p, paid }                          – (12.12.2026) סימון תשלום של חבילה. מנהל / עובד sp. לא נוגע ביתרה וביומן הכסף
 // spCfgSet({ types?, items?, biz?, mail?, wa?, minp? }) → { ok, keys }                – מנהל. types מחליף את כל המפה; סוג שנמכר ממנו – type-in-use
 //   minp (2.12.2026) – מינימום דפים להדפסה רגילה, מספר שלם 0–1000 (bad-minp). לא נשלח – לא משתנה; חסר במסמך = 20
-// spLoad({ c | cust:{n,ph?,em?,noMail?}, t, start?, reqId, mail? }) → { ok, id, p, c, price, bal, exp, dup? } – מכירת כרטיסייה. מנהל / עובד sp
+// spLoad({ c | cust:{n,ph?,em?,noMail?}, t, start?, paid?, reqId, mail? }) → { ok, id, p, c, price, bal, exp, dup? } – מכירת כרטיסייה. מנהל / עובד sp
 // spUse({ p, size, mode, paper, qty, pq?, act?, items?:[{id,iq?}] | item?+iq?, note?, reqId, mail? }) → { ok, id, cost, bal, low, dup? } – רישום הדפסה. מנהל / עובד sp
 //   (1.12.2026, print-cards_17: paper = מפתח מרשימת הנייר של הסוג; pq = כמות גיליונות חלקית; items = כמה תוספות יחד; item+iq – האפליקציה הקודמת)
 // spVoid({ l, note?, reqId, mail? }) → { ok, id, cost, bal, dup? }                – ביטול הדפסה (רק k:'use', פעם אחת). מנהל
@@ -20,8 +22,9 @@
 //   לקוחות (mode 'c'): שם, טלפון, אימייל, ערוץ (רשות: מייל / וואטסאפ / שניהם / בלי, או mail/wa/both/none; ריק – לא נשמר)
 //
 // מבנה הנתונים (01-תוכנית.md, "מבנה נתונים"):
-//   spc/{id}  { n, ph, em, noMail, ch?, at, by, ut?, uby?, off?, offAt?, offBy?, imp? }
-//   spp/{id}  { c, t, tn, start, exp, price, bal, pay, nt:{}, at, by, ut?, owners?:[{from,to,at,by}], imp? }   (price, bal – אגורות)
+//   spc/{id}  { n, ph, em, noMail, ch?, cn?, cph?, at, by, ut?, uby?, off?, offAt?, offBy?, imp? }
+//   spp/{id}  { c, t, tn, start, exp, price, bal, pay, nt:{}, at, by, ut?, owners?:[{from,to,at,by}], imp?, paid?, paidAt?, paidBy? }   (price, bal – אגורות)
+//   paid (12.12.2026) – חסר = לא שולם. רק סימון לתצוגה; לא משפיע על חיוב, יתרה או תוקף
 //   spl/{id}  { p, c, k:'use'|'load'|'void'|'adj'|'imp', amt (שינוי היתרה, אגורות, ±), bal (היתרה אחרי), at, by, reqId, note?,
 //              use: size, mode, paper, pn? (שם הנייר), pq?, qty, cost, act?, actName?, item?, itemName?, iq?, items?:[{id,name,iq}], void?, voidAt?, voidBy?, voidId?;  void: of, cost;
 //              adj: from?, to?;  load: tn, imp?;  imp (סיכום ייבוא, amt 0): mode, added, made, skipped, errN }
@@ -106,6 +109,7 @@ const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const numIn = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 const nameOf = (v) => str(v, 80, 'bad-name', 'שם הלקוח חסר או ארוך מדי', true);
 const phoneOf = (v) => { const s = str(v, 20, 'bad-phone', 'טלפון לא תקין'); if (!PH_RE.test(s)) throw bad('bad-phone', 'טלפון לא תקין'); return s; };
+const cnOf = (v) => str(v, 80, 'bad-name', 'שם איש הקשר ארוך מדי (עד 80 תווים)');
 const emailOf = (v) => { const s = str(v, 200, 'bad-email', 'אימייל לא תקין'); if (s && !EM_RE.test(s)) throw bad('bad-email', 'אימייל לא תקין'); return s; };
 // ערוץ ההודעות של הלקוח (המשך 29.11): 'mail' | 'wa' | 'both' | 'none'. חסר = לא נשמר (ברירת מחדל מחושבת ב-lib/sp-wa.js chOf)
 const CHS = ['mail', 'wa', 'both', 'none'];
@@ -142,10 +146,12 @@ async function spCust(request) {
   if (['del', 'undel', 'delAll'].includes(op) && who.role !== 'manager') throw deny('not-manager', 'הפעולה זמינה למנהל בלבד');
   const now = Date.now();
   if (op === 'add') {
-    onlyKeys(input, ['op', 'n', 'ph', 'em', 'noMail', 'ch', 'reqId']);
+    onlyKeys(input, ['op', 'n', 'ph', 'em', 'noMail', 'ch', 'cn', 'cph', 'reqId']);
     const reqId = reqIdOf(input.reqId);
     const doc = { n: nameOf(input.n), ph: phoneOf(input.ph), em: emailOf(input.em), noMail: input.noMail === true, at: now, by: who.uid };
     if (input.ch !== undefined) doc.ch = chIn(input.ch);
+    if (input.cn !== undefined) doc.cn = cnOf(input.cn);
+    if (input.cph !== undefined) doc.cph = phoneOf(input.cph);
     const ref = db.doc('spc/c_' + reqId);
     const dup = await db.runTransaction(async (tx) => {
       const s = await tx.get(ref);
@@ -156,7 +162,7 @@ async function spCust(request) {
     return Object.assign({ ok: true, id: ref.id }, dup ? { dup: true } : {});
   }
   if (op === 'set') {
-    onlyKeys(input, ['op', 'id', 'n', 'ph', 'em', 'noMail', 'ch']);
+    onlyKeys(input, ['op', 'id', 'n', 'ph', 'em', 'noMail', 'ch', 'cn', 'cph']);
     const id = idOf(input.id);
     const upd = {};
     if (input.n !== undefined) upd.n = nameOf(input.n);
@@ -164,6 +170,8 @@ async function spCust(request) {
     if (input.em !== undefined) upd.em = emailOf(input.em);
     if (input.noMail !== undefined) { if (typeof input.noMail !== 'boolean') throw bad('bad-input', 'ערך לא תקין'); upd.noMail = input.noMail; }
     if (input.ch !== undefined) upd.ch = chIn(input.ch);
+    if (input.cn !== undefined) upd.cn = cnOf(input.cn);
+    if (input.cph !== undefined) upd.cph = phoneOf(input.cph);
     if (!Object.keys(upd).length) throw bad('bad-input', 'אין מה לעדכן');
     const ref = db.doc('spc/' + id);
     await db.runTransaction(async (tx) => {
@@ -172,6 +180,19 @@ async function spCust(request) {
       tx.update(ref, Object.assign(upd, { ut: now, uby: who.uid }));
     });
     return { ok: true, id };
+  }
+  // סימון תשלום של חבילה (12.12.2026): paid true/false, מי ומתי. לא משנה יתרה, תוקף או יומן פעולות הכסף
+  if (op === 'paid') {
+    onlyKeys(input, ['op', 'p', 'paid']);
+    const p = idOf(input.p, 'no-pack');
+    if (typeof input.paid !== 'boolean') throw bad('bad-input', 'ערך לא תקין');
+    const ref = db.doc('spp/' + p);
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) throw nf('no-pack', 'החבילה לא נמצאה');
+      tx.update(ref, { paid: input.paid, paidAt: now, paidBy: who.uid });
+    });
+    return { ok: true, p, paid: input.paid };
   }
   // מחיקה רכה (2.12.2026, משוב בעל העסק): off:true בלבד – גם ללקוח עם חבילות. החבילות, היתרות ויומן הפעולות לא נמחקים ולא משתנים,
   // ואפשר לשחזר (undel). לקוח מחוק: לא מקבל מיילים, האזור האישי שלו נסגר, ואי אפשר למכור לו או להעביר אליו חבילה (כמו קודם).
@@ -392,7 +413,7 @@ async function spLoad(request, o) {
   const { who, db } = await gate(request);
   const input = inputObject(request);
   const mail = takeMail(input);
-  onlyKeys(input, ['c', 'cust', 't', 'start', 'reqId']);
+  onlyKeys(input, ['c', 'cust', 't', 'start', 'paid', 'reqId']);
   const reqId = reqIdOf(input.reqId);
   const now = (o && o.now) || Date.now();
   const today = C.ilDay(now);
@@ -402,6 +423,8 @@ async function spLoad(request, o) {
     if (!C.validDay(input.start) || input.start < '2000-01-01' || input.start > C.addYears(today, 1)) throw bad('bad-start', 'תאריך הרכישה לא תקין');
     start = input.start;
   }
+  if (input.paid !== undefined && typeof input.paid !== 'boolean') throw bad('bad-input', 'ערך לא תקין');
+  const paid = input.paid === true;
   let cid = null, nc = null;
   if (input.c !== undefined && input.cust !== undefined) throw bad('bad-input', 'לקוח קיים או חדש – לא שניהם');
   if (input.c !== undefined) cid = idOf(input.c, 'no-cust');
@@ -424,7 +447,7 @@ async function spLoad(request, o) {
     else if (!cs.exists || cs.get('off') === true) throw nf('no-cust', 'הלקוח לא נמצא');
     const price = C.ag(P.price), exp = C.addYears(start, C.YEARS);
     if (!(price > 0 && price <= MAX_AG)) throw bad('bad-type', 'מחיר החבילה לא תקין');
-    tx.create(pRef, { c: cid, t: input.t, tn: P.n, start, exp, price, bal: price, pay: P.pay || 1, nt: {}, at: now, by: who.uid });
+    tx.create(pRef, Object.assign({ c: cid, t: input.t, tn: P.n, start, exp, price, bal: price, pay: P.pay || 1, nt: {}, at: now, by: who.uid }, paid ? { paid: true, paidAt: now, paidBy: who.uid } : {}));
     tx.create(logRef, { p: pRef.id, c: cid, k: 'load', tn: P.n, amt: price, bal: price, exp, at: now, by: who.uid, reqId });
     return { id: logRef.id, p: pRef.id, c: cid, price, bal: price, exp };
   });

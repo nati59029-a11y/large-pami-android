@@ -175,6 +175,49 @@ describe('ספיישל פרינט – לקוחות והגדרות', () => {
   });
 });
 
+describe('ספיישל פרינט – איש קשר וסימון תשלום (12.12)', () => {
+  it('spCust: איש קשר (שם + טלפון) בהוספה ובעדכון, ריק מוחק, קלט לא תקין נדחה', async () => {
+    const a = await call('spCust', EMP, { op: 'add', n: 'דפוס', cn: ' משה ', cph: '052-1111111', reqId: rid() });
+    assert.ok(a.ok);
+    let d = await get(`b/${A}/spc/${a.r.id}`);
+    assert.equal(d.cn, 'משה'); assert.equal(d.cph, '052-1111111');
+    assert.ok((await call('spCust', EMP, { op: 'set', id: a.r.id, cn: 'יעקב', cph: '' })).ok);
+    d = await get(`b/${A}/spc/${a.r.id}`);
+    assert.equal(d.cn, 'יעקב'); assert.equal(d.cph, ''); assert.equal(d.n, 'דפוס');
+    assert.equal((await call('spCust', EMP, { op: 'set', id: a.r.id, cph: 'abc' })).reason, 'bad-phone');
+    assert.equal((await call('spCust', EMP, { op: 'set', id: a.r.id, cn: 'x'.repeat(81) })).reason, 'bad-name');
+    assert.equal((await call('spCust', EMP, { op: 'set', id: a.r.id, cn: 5 })).reason, 'bad-name');
+  });
+  it('spCust paid: עובד sp מסמן ומבטל; היתרה והיומן לא משתנים; בלי הרשאה / קלט שגוי – נדחה', async () => {
+    const pk = await sell();
+    const p0 = await get(`b/${A}/spp/${pk.p}`), nl0 = await count(`b/${A}/spl`);
+    assert.equal(p0.paid, undefined, 'חבילה חדשה בלי סימון = לא שולם');
+    const r = await call('spCust', EMP, { op: 'paid', p: pk.p, paid: true });
+    assert.ok(r.ok); assert.equal(r.r.paid, true);
+    let p1 = await get(`b/${A}/spp/${pk.p}`);
+    assert.equal(p1.paid, true); assert.equal(p1.paidBy, EMP); assert.ok(p1.paidAt > 0);
+    assert.equal(p1.bal, p0.bal); assert.equal(p1.price, p0.price); assert.equal(p1.exp, p0.exp);
+    assert.equal(await count(`b/${A}/spl`), nl0);
+    assert.ok((await call('spCust', MGR, { op: 'paid', p: pk.p, paid: false })).ok);
+    p1 = await get(`b/${A}/spp/${pk.p}`);
+    assert.equal(p1.paid, false); assert.equal(p1.paidBy, MGR);
+    assert.equal((await call('spCust', NOS, { op: 'paid', p: pk.p, paid: true })).reason, 'no-perm');
+    assert.equal((await call('spCust', MB, { op: 'paid', p: pk.p, paid: true })).reason, 'no-pack', 'עסק אחר לא רואה את החבילה');
+    assert.equal((await call('spCust', EMP, { op: 'paid', p: 'nope', paid: true })).reason, 'no-pack');
+    assert.equal((await call('spCust', EMP, { op: 'paid', p: pk.p, paid: 'yes' })).reason, 'bad-input');
+    assert.equal((await call('spCust', EMP, { op: 'paid', p: pk.p, paid: true, bal: 1 })).reason, 'bad-input');
+    assert.equal((await get(`b/${A}/spp/${pk.p}`)).bal, p0.bal);
+  });
+  it('spLoad paid: סימון "שולם" כבר במכירה; ערך לא בוליאני נדחה', async () => {
+    const pk = await sell('basic', { paid: true });
+    const d = await get(`b/${A}/spp/${pk.p}`);
+    assert.equal(d.paid, true); assert.equal(d.paidBy, MGR);
+    const pk2 = await sell('basic', { paid: false });
+    assert.equal((await get(`b/${A}/spp/${pk2.p}`)).paid, undefined);
+    assert.equal((await call('spLoad', MGR, { cust: { n: 'x' }, t: 'basic', paid: 1, reqId: rid() }, { now: NOW })).reason, 'bad-input');
+  });
+});
+
 describe('ספיישל פרינט – כסף', () => {
   it('spLoad: יתרת פתיחה = מחיר הסוג באגורות, תוקף 5 שנים, אותו reqId = מכירה אחת', async () => {
     const r = rid();
