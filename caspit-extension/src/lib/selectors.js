@@ -981,6 +981,9 @@ function pvNext(doc) {
   const all0 = all(P[0], '.ag-paging-button,.ag-paging-button-wrapper,[ref],[data-ref],button,[role=button]').filter((b, i, A) => A.indexOf(b) === i);
   const isNext = (b) => refOf(b) === 'btNext' || !!b.querySelector('.ag-icon-next') || /ag-icon-next/.test(String(b.className)) || PV_NEXT_T.test(norm(b.getAttribute('aria-label') || '')) || PV_NEXT_T.test(own(b));
   let B = all0.filter(isNext);
+  // 0.1.37 (כספית האמיתית, דוח 12.12): ב-RTL ag-grid מחליף את הסמלים – ב-btPrevious יש ag-icon-next וב-btNext יש ag-icon-previous.
+  // לכן כשיש כפתור עם ref / data-ref של btNext – רק הוא (הסמל והטקסט הם גיבוי למחלק בלי ref)
+  if (B.some((b) => refOf(b) === 'btNext' || !!b.querySelector('[ref=btNext],[data-ref=btNext]'))) B = B.filter((b) => refOf(b) === 'btNext' || !!b.querySelector('[ref=btNext],[data-ref=btNext]'));
   // מקוננים → אחד: החיצוני ביותר
   B = B.filter((b) => !B.some((o) => o !== b && o.contains(b)));
   const btns = all0.filter((b) => b.matches('.ag-paging-button,.ag-paging-button-wrapper,[ref^=bt],[data-ref^=bt]'));
