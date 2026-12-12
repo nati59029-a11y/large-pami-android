@@ -3784,12 +3784,12 @@ ACT.fbbShot=async()=>{const B=FBB;if(!B||B.sh)return;B.sh=1;let du='';
 ACT.fbbClose=async()=>{const B=fbbStop();if(!B)return;await B.busy;if(cur().v==='fbcap')rerender()};
 ACT.fbbDone=async()=>{const B=fbbStop();if(!B)return;if(B.q)toast('מעבד את הדפים…');await B.busy;if(cur().v!=='fbcap')go('fbcap');if(FBC.length)await ACT.fbcapDone();else rerender()};
 /* ---- טופס (בדיקה / עריכה) ---- */
-function fbForm(f,fm,chk,prev){prev=prev||{};const w=n=>chk.includes(n)||false,st=(n,v)=>w(n)||(v===''||v==null)?' style="border-color:var(--warn)"':'';
+function fbForm(f,fm,chk,prev,ix){prev=prev||{};const w=n=>chk.includes(n)||false,st=(n,v)=>w(n)||(v===''||v==null)?' style="border-color:var(--warn)"':'';
  const pv=(n,v)=>prev[n]&&prev[n]!==v?`<small class="fbprev">בסריקה הקודמת: ${esc(prev[n])}<button type="button" class="chip" data-a="fbPrev" data-n="${n}" data-v="${esc(prev[n])}">החזר</button></small>`:'';
  const inp=(l,n,v,x)=>`<label class="f"><span>${l}</span><input name="${n}" value="${esc(v)}" autocomplete="off"${st(n,v)} ${x||''}>${pv(n,v)}</label>`;
  const ta=(l,n)=>`<label class="f"><span>${l}</span><textarea name="${n}" rows="2"${w(n)?' style="border-color:var(--warn)"':''}>${esc(f[n])}</textarea>${pv(n,f[n])}</label>`;
  return `${inp('שם','name',f.name)}${inp('טלפון','phone',f.phone,'inputmode="tel"')}${inp('כתובת','addr',f.addr)}${inp('מספר חשבונית','inv',f.inv)}${inp('סכום קנייה (₪)','amt',f.amt,'inputmode="decimal"')}
- ${ta('מה הכי אהבתם אצלנו','love')}${ta('מה לדעתכם ניתן לשפר','imp')}
+ ${ta('מה הכי אהבתם אצלנו','love')}${ta('מה לדעתכם ניתן לשפר','imp')}${ix||''}
  <div class="f"><div style="font-weight:700;margin-bottom:6px">ציונים (1 עד 10)</div>${FBCATS.map(([l],i)=>{const v=f.r[i]||0,bad=!v||w('r'+i),pr=(prev.r||[])[i]||0;return `<div class="pm" role="radiogroup" aria-label="${l}" style="display:block;margin:0 0 10px;${bad?'border-inline-start:3px solid var(--warn);padding-inline-start:6px':''}"><div style="font-size:.9rem;margin-bottom:4px">${l}${bad?` <small style="color:var(--warn)">${v?'לבדיקה':'לא סומן'}</small>`:''}${pr&&pr!==v?` <small class="fbprev" style="display:inline">(בסריקה הקודמת: ${pr})</small>`:''}</div><div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;direction:ltr">${[1,2,3,4,5,6,7,8,9,10].map(n=>`<label class="chip ${n===v?'on':''}" style="cursor:pointer;min-height:42px;padding:0;justify-content:center"><input type="radio" name="r${i}" value="${n}" ${n===v?'checked':''} data-c="pmr" style="position:absolute;opacity:0;pointer-events:none">${n}</label>`).join('')}</div></div>`}).join('')}</div>
  <label class="f"><span>תאריך הכנסה</span><input type="date" name="dt" value="${esc(f.dt||fbIso())}" data-c="fbdt"><div class="hd" id="fbhd">${esc(heb(f.dt||fbIso()))}</div></label>${inp('פרשת השבוע (אפשר לערוך)','pr',f.pr||prOfDate(f.dt||fbIso()))}`}
 const fbParse=x=>({dt:/^\d{4}-\d{2}-\d{2}$/.test(x.dt||'')?x.dt:fbIso(),pr:s_(x.pr||''),inv:s_(x.inv||''),amt:String(x.amt||'').replace(/[^\d.,]/g,'').replace(',','.'),love:s_(x.love||''),imp:s_(x.imp||''),name:s_(x.name||''),phone:String(x.phone||'').replace(/\D/g,''),addr:s_(x.addr||''),r:[0,1,2,3,4,5].map(i=>+x['r'+i]||0),chk:[]});
@@ -3820,7 +3820,7 @@ V.fbRev=id=>{const P=FBL.pend,i=P.findIndex(x=>x.id===id);
  ${busy?`<div class="card"><p class="note">${p.st==='ai'?'הדף בזיהוי…':'הדף ממתין לזיהוי, ינסה שוב אוטומטית'+(p.err?' ('+esc(p.err.slice(0,60))+')':'')+'.'} אפשר למלא ידנית או לחכות.</p><button class="btn g s" data-a="fbRef">רענן</button></div>`:''}
  ${p.st==='fail'?`<div class="card"><p class="note" style="color:var(--bad)">הדף לא זוהה${p.err?': '+esc(p.err):''}. מלא ידנית מול התמונה.</p><button class="btn g s" data-a="fbRetry" data-id="${esc(p.id)}">נסה לזהות שוב</button></div>`:''}
  <div class="fbsplit${p.man?' one':''}">
- <form data-f="fbsave" data-id="${esc(p.id)}" class="card">${fbForm(p.f,0,p.f.chk||[],p.prev)}
+ <form data-f="fbsave" data-id="${esc(p.id)}" class="card">${fbForm(p.f,0,p.f.chk||[],p.prev,fbTkOk()?`<button type="button" class="btn g s" data-a="fbTask" data-id="${esc(p.id)}" style="margin:-4px 0 12px">${icd('check')} פתח משימה${p.tkn?' (נפתחו '+p.tkn+')':''}</button>`:'')}
  <button class="btn w" style="margin-top:8px">אישור ${i<P.length-1?'והבא':'ושליחה'}</button>
  <div class="row" style="margin-top:8px"><button type="button" class="btn g grow" data-a="fbSkip">דלג</button><button type="button" class="btn r grow" data-a="fbDrop" data-id="${esc(p.id)}">מחק דף</button></div>${p.man||busy?'':`<button type="button" class="btn g w" data-a="fbRetry" data-id="${esc(p.id)}" style="margin-top:8px">${icd('refresh')} זהה שוב (מה שהקלדת נשמר)</button>`}</form>${p.man?'':fbPane()}</div>`}};
 ACT.fbRev=el=>go('fbRev',el.dataset.id);
@@ -3838,6 +3838,27 @@ FRM.fbsave=f=>{const id=f.dataset.id,P=FBL.pend,i=P.findIndex(x=>x.id===id);if(i
  const rec=p.cloud?{id,f:v,by:p.by||'',at:p.ts||Date.now(),hi:p.hi?1:0,st:'ok',upd:1}:{id,f:v,by:fbBy(),at:Date.now(),hi:p.man?0:1,man:p.man?1:0,st:fbAdmin()?'ok':'new'};
  FBL.out.push(rec);P.splice(i,1);if(p.cloud)fbDelHi(id);fbSave();fbPush().catch(()=>{});toast('✓ נשמר');
  const n=P[i]||P[i-1];if(n){cur().a=n.id;render(0)}else{NAV.pop();render(0)}};
+/* פתיחת משימה מדף משוב (12.12.2026): חלון "למי ומה לצרף" בלי לצאת מבדיקת הדפים. ברירת מחדל: שורת "מה לשפר" שהלקוח כתב + תמונת הדף כתמונה להוראות (m1).
+   אותם שדות כמו FRM.tkAdd בסוג "לעובד אחד" (מנהל בלבד, כשתוספת המשימות פעילה). העובד האחרון שנבחר נזכר עד סגירת האפליקציה */
+const fbTkOk=()=>fbAdmin()&&typeof bzF==='function'&&bzF('tasks');let FBTKU='';
+ACT.fbTask=async el=>{if(!fbTkOk())return;const id=el.dataset.id,p=FBL.pend.find(x=>x.id===id);if(!p)return;fbKeep();
+ if(!TKST.L){toast('טוען רשימת עובדים…');TKST.t=0;await tkStaffLoad()}const S=TKST.L||[];if(!S.length)return toast('לא ניתן לטעון את רשימת העובדים. נסה שוב');
+ const f=p.f||{},def=String(f.imp||'').trim()||String(f.love||'').trim(),cu=[f.name,f.phone].filter(Boolean).join(' · '),u0=S.some(z=>z.uid===FBTKU)?FBTKU:'';
+ dlg(`<h3>פתיחת משימה מהמשוב</h3><form data-f="fbTkF" data-id="${esc(id)}"><label class="f"><span>למי המשימה</span><select name="to" required><option value="">בחר עובד</option>${S.map(z=>`<option value="${esc(z.uid)}"${z.uid===u0?' selected':''}>${esc(z.name)}</option>`).join('')}</select></label>
+ <label class="f"><span>מה צריך לעשות</span><textarea name="txt" rows="4" maxlength="500">${esc(def)}</textarea></label>
+ <div class="f"><span>מה לצרף</span>${p.man?'':'<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" name="img" value="1" checked> את דף המשוב (תמונה)</label>'}${cu?`<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" name="cu" value="1"> פרטי הלקוח (${esc(cu)})</label>`:''}</div>
+ <div class="row"><button class="btn grow">פתח משימה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+FRM.fbTkF=async f=>{if(!fbTkOk())return;const id=f.dataset.id,p=FBL.pend.find(x=>x.id===id),x=fd(f),S=TKST.L||[],z=S.find(q=>q.uid===String(x.to||''));if(!p)return closeDlg();if(!z)return toast('בחר למי המשימה');
+ const fv=p.f||{},cu=[fv.name,fv.phone].filter(Boolean).join(' · ');let txt=String(x.txt||'').trim();if(x.cu&&cu)txt+=(txt?'\n':'')+'לקוח: '+cu;if(!txt)return toast('כתוב מה צריך לעשות');if(txt.length>500)return toast('הטקסט ארוך מ-500 תווים. קצר אותו');
+ const b=f.querySelector('button.grow');if(b)b.disabled=true;let im='';
+ if(x.img&&!p.man){try{const u=await fbImgHi(id);if(u&&imgOk(u)){im=await fbShrink(u);if(im.length>880000)im=''}}catch(e){im=''}if(!im){if(b)b.disabled=false;return toast('תמונת הדף לא נטענה. בטל את הסימון "דף המשוב" או נסה שוב')}}
+ const now=Date.now(),tid=uid(),fields={owner:sv(SY.uid),by:sv(fbBy()),role:sv('a'),txt:sv(txt),cr:iv(now),due:iv(tkDue(now)),st:sv('open'),open:sv('1'),pr:sv(''),img:sv(''),sub:iv(0),doneBy:sv(''),note:sv(''),ok:iv(0),late:sv(''),
+  to:{arrayValue:{values:[sv(z.uid)]}},toN:{arrayValue:{values:[sv(z.name)]}},ow:sv(z.uid),owN:sv(z.name),clt:iv(now),np:iv(0),wp:iv(0),mi:iv(im?1:0)};
+ try{await fsx('/tasks?documentId='+encodeURIComponent(tid),{method:'POST',body:JSON.stringify({fields})})}catch(e){if(b)b.disabled=false;return toast(tkErr(e))}
+ FBTKU=z.uid;p.tkn=(p.tkn||0)+1;fbSave();closeDlg();
+ const bt=document.querySelector('[data-a=fbTask][data-id="'+CSS.escape(id)+'"]');if(bt)bt.innerHTML=icd('check')+' פתח משימה (נפתחו '+p.tkn+')';
+ if(im){try{await tkPutImg(tid,'m1',im);toast('✓ המשימה נפתחה ל'+z.name)}catch(e){toast('המשימה נפתחה, אבל תמונת הדף לא צורפה. '+tkErr(e));try{await tkPatch(tid,{mi:0})}catch(e2){}}}else toast('✓ המשימה נפתחה ל'+z.name);
+ try{TK.at=0}catch(e){}};
 /* ---- טבלת משובים (מנהל) ---- */
 const FBF={q:'',love:'',imp:'',addr:'',scale:0};
 const fbRows=()=>{const q=FBF.q.trim().toLowerCase(),ys=(v,t)=>t===''?true:t==='y'?!!v:!v;
