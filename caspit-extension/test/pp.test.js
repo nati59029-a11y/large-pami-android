@@ -72,7 +72,7 @@ test('התאמה: הודעה של המסוף מזוהה, הודעה אחרת ל�
 });
 
 test('רשומה גדולה מדי → רק מבנה; ניקוי שני (again) – רק השדות הצפויים, ושוב ניקוי', () => {
-  const big = { method: 'pinpad', list: Array.from({ length: 10 }, () => ({ a: 'x'.repeat(390), b: 'y'.repeat(390) })) };
+  const big = { method: 'pinpad', list: Array.from({ length: 10 }, () => ({ a: 'x'.repeat(390), b: 'y'.repeat(390), c: 'z'.repeat(390) })) };
   const r = PP.rec('msg', big, 1);
   assert.ok(r.big > PP.REC_MAX && r.keys && !r.d);
   const a = PP.again({ at: 5, via: 'rt<script>', d: { cardNumber: '4580123412341234', n: '4580123412341234' }, evil: 'x' });
@@ -85,4 +85,39 @@ test('ניקוי שני של רשומה מנוקה – זהה (אידמפוטנ�
     const r = JSON.parse(JSON.stringify(PP.rec('rt', x, 1)));
     assert.deepEqual(PP.again(r), r);
   }
+});
+
+// 0.1.38: הודעות ה-XML האמיתיות של המסוף (כמו בדוח מהחנות, עם נתונים שתולים) – כל התגיות נשמרות, הרגישות מוסתרות
+const XREQ = { message: { xml: '<Request>\n  <Command>001</Command>\n  <TerminalId>0881234</TerminalId>\n  <TimeoutInSeconds>60</TimeoutInSeconds>\n  <TermNo>1</TermNo>\n  <RequestId>1797108224349</RequestId>\n  <PanEntryMode>PinPad</PanEntryMode>\n  <XField>1797108224349</XField>\n  <Mti>100</Mti>\n  <TranType>1</TranType>\n  <Amount>690</Amount>\n  <Currency>376</Currency>\n  <CreditTerms>1</CreditTerms>\n  <CardHolderName>COHEN DAVID</CardHolderName>\n</Request>' }, method: 'pinpad_addon', useChannel: true };
+const XRES = { request: { url: 'com.google.chrome.valu.pinpad_addon', result: '<?xml version="1.0"?><EMV_Output>\r\n<Command>1</Command>\r\n<ResultCode>000</ResultCode>\r\n<Status>0</Status>\r\n<AshStatus>0</AshStatus>\r\n<Amount>690</Amount>\r\n<PanEntryMode>50</PanEntryMode>\r\n<Pan>458012******1234</Pan>\r\n<CardNumber>4580123412341234</CardNumber>\r\n<ExpDate>2712</ExpDate>\r\n<Track2>4580123412341234=2712</Track2>\r\n<Last4>1234</Last4>\r\n<AuthNo>0012345</AuthNo>\r\n<Uid>26121219000001234</Uid>\r\n<Brand>1</Brand>\r\n<Solek>6</Solek>\r\n<Empty/>\r\n<Note>a</Note>\r\n<Note>b</Note>\r\n</EMV_Output>' } };
+
+test('0.1.38: XML של המסוף – כל התגיות, ערכים רגישים מוסתרים, ניקוי שני זהה', () => {
+  const q = PP.rec('rt', XREQ, 1);
+  const t = q.d.message.xml;
+  assert.equal(t['{xml}'], 'Request');
+  const g = t['{tags}'];
+  assert.deepEqual(Object.keys(g), ['Command', 'TerminalId', 'TimeoutInSeconds', 'TermNo', 'RequestId', 'PanEntryMode', 'XField', 'Mti', 'TranType', 'Amount', 'Currency', 'CreditTerms', 'CardHolderName']);
+  assert.equal(g.Command, '001'); assert.equal(g.Amount, '690'); assert.equal(g.Currency, '376'); assert.equal(g.PanEntryMode, 'PinPad');
+  assert.equal(g.TerminalId, '#7'); assert.equal(g.XField, '#13'); assert.equal(g.CardHolderName, '{s:11}');
+  const r = PP.rec('rt-re', XRES, 1);
+  const h = r.d.request.result['{tags}'];
+  assert.equal(r.d.request.result['{xml}'], 'EMV_Output');
+  assert.equal(h.ResultCode, '000'); assert.equal(h.PanEntryMode, '50'); assert.equal(h.Brand, '1'); assert.equal(h.Solek, '6');
+  assert.equal(h.Pan, '{s:16}'); assert.equal(h.CardNumber, '{s:16}'); assert.equal(h.ExpDate, '{s:4}'); assert.equal(h.Track2, '{s:21}'); assert.equal(h.Last4, '1234');
+  assert.equal(h.AuthNo, '{s:7}'); assert.equal(h.Uid, '#17'); assert.equal(h.Empty, ''); assert.equal(h.Note, 'a'); assert.equal(h['Note.2'], 'b');
+  for (const x of [q, r]) {
+    const out = JSON.stringify(x);
+    for (const s of ['4580', '0881234', 'COHEN', '2712', '0012345']) assert.ok(!out.includes(s), 'leaked ' + s + ' ' + out);
+    assert.deepEqual(PP.again(JSON.parse(out)), JSON.parse(out));
+  }
+});
+
+test('0.1.38: XML עם הרבה תגיות – עד 150, גם בניקוי השני; מחרוזת שאינה XML – כרגיל', () => {
+  const x = '<R>' + Array.from({ length: 170 }, (_, i) => '<T' + i + '>' + i + '</T' + i + '>').join('') + '</R>';
+  const c = PP.clean(x);
+  assert.equal(Object.keys(c['{tags}']).length, 151);
+  assert.equal(c['{tags}']['{+}'], 20);
+  assert.deepEqual(PP.again({ at: 1, via: 'rt', d: c }).d, c);
+  assert.equal(PP.clean('<b>שלום'), '<b>שלום');
+  assert.equal(PP.clean('a < b'), 'a < b');
 });

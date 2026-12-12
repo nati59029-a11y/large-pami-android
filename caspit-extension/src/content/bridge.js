@@ -13,7 +13,7 @@
     ppOff();
     ppN = n;
     ppH = (e) => {
-      if (!ppN || ppC >= 300 || typeof e.detail !== 'string' || e.detail.length > 8000) return;
+      if (!ppN || ppC >= 300 || typeof e.detail !== 'string' || e.detail.length > 12000) return;
       let r; try { r = JSON.parse(e.detail); } catch (x) { return; }
       ppC++;
       chrome.runtime.sendMessage({ t: 'cx-pp', nonce: ppN, r }).catch(() => {});
