@@ -562,6 +562,20 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
   const midRgb = async (alb) => { const { data, info } = await sharp()(await fileOf(`b/${A}/edb_album/${alb}/page.png`)).resize(21, 29, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true }); const i = (14 * 21 + 10) * info.channels; return [data[i], data[i + 1], data[i + 2]]; };
   const mailF = async (text, file, o) => mailAndWork({ from: 'Dana Cohen <dana@cust.example>', headers: AUTH('cust.example'), subject: 'דף אכיל', text, files: [F('a.jpg', file)] }, o);
   const imOf = (spec, d) => spec.imgs[spec.ds[d || 0].im];
+  it('12.12.2026: "באמצע העמוד" (img.ai trim) → בקוד, בלי מודל וסיווג: השוליים הלבנים נחתכו, התוכן ממורכז ביחס של הדף, מיקום וזום מאופסים', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
+    const W = 1200, H = 1700, im = await sharp()({ create: { width: W, height: H, channels: 3, background: '#ffffff' } }).composite([{ input: await solid(800, 700, { r: 200, g: 60, b: 30 }), left: 200, top: 100 }]).jpeg({ quality: 95 }).toBuffer();
+    const o = await mailF('אני רוצה שזה יהיה באמצע העמוד', im, { ai: aiR(PLAN1, [{ intent: 'edit', ops: [{ op: 'img.ai', d: 0, k: 'trim' }] }]), aimg: imgOk(await solid(10, 10, '#000000')) });
+    assert.equal(o.r.auto, 'pv', JSON.stringify(o.r));
+    assert.equal(IMQ.length, 0, 'בלי מודל התמונות'); assert.equal(guards().length, 0, 'בלי סיווג');
+    const [m] = await edbmA(), rv = await get(`b/${A}/edbm/${m.id}/rev/${m.pv.rv}`), I = imOf(rv.spec);
+    assert.equal(I.p, 'x0'); assert.deepEqual([rv.spec.ds[0].x, rv.spec.ds[0].y, rv.spec.ds[0].z], [0, 0, 1]);
+    assert.ok(Math.abs(I.w / I.h - 200 / 287) < 0.02 || Math.abs(I.w / I.h - 210 / 297) < 0.02, I.w + '×' + I.h);
+    const [buf] = await store().file(`b/${A}/edb_mail/${m.id}/x0`).download(), px = await sharp()(buf).raw().toBuffer({ resolveWithObject: true });
+    const at = (x, y) => px.data[(y * px.info.width + x) * px.info.channels], mid = Math.round(px.info.height / 2), cx = Math.round(px.info.width / 2);
+    assert.ok(at(cx, mid) > 150 && at(cx, mid) < 240, 'מרכז התמונה – התוכן (כתום)'); assert.ok(at(cx, 3) > 240 && at(cx, px.info.height - 3) > 240, 'למעלה ולמטה – לבן');
+    assert.ok(sent()[0].body.includes(AIM.DONE.trim), sent()[0].body);
+  });
   it('AI 1: "כתוב מוישי, תשני לבני" → סיווג → מודל התמונות (שרת הדמה) → התמונה החדשה בתצוגה לאישור; המקור נשמר; התקרה והעלות נספרות', async () => {
     await cfg(); await put(`b/${A}/edbc/_auto`, { on: true });
     GM.state.edbaim = { mime: 'image/png', b64: (await solid(1024, 768, { r: 255, g: 0, b: 0 })).toString('base64') };

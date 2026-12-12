@@ -15,7 +15,7 @@ function readJ(text) {
 
 // שם מודל התמונות – (לא מאומת: השם והזמינות בחשבון; אפשר להחליף כאן). המחיר – SEC_PRICE_IMG ב-lib/sec-ai.js (לא מאומת)
 const MODEL = 'gemini-2.5-flash-image';
-const KINDS = ['txt', 'clean', 'scan', 'erase'];
+const KINDS = ['txt', 'clean', 'scan', 'erase', 'trim']; // 12.12.2026: trim – מרכוז בדף (חיתוך השוליים הלבנים, בקוד, בלי מודל)
 const AI_TXT = 300;          // אורך מקסימלי ל-from / to / what
 const AI_OPS_MAX = 2;        // עריכות תמונה בריצה אחת – כולל הבקשה של הלקוח והשיפור האוטומטי יחד (זמן הריצה של הפונקציה – 300 שניות)
 // תקציב זמן (תיקון בודק): עריכה מתחילה רק אם מתחילת הטיפול (autoPv / fixGo) + זמן עריכה במקרה הגרוע (סיווג 25 + עריכה 70 + ציור ושליחה ~40 שניות) ≤ AI_RUN_MS
@@ -81,8 +81,8 @@ function parseGuard(text) {
 }
 
 // ---------- נוסחים (ללקוח – קבועים; לצוות – עם הסיבה) ----------
-const DONE = { txt: 'בתמונה: הוחלף הכיתוב שביקשתם', clean: 'שופרה איכות התמונה', scan: 'הדף בתמונה נוקה ויושר (חיתוך השוליים הכהים, יישור ורקע לבן)', erase: 'נמחק מהתמונה מה שביקשתם' };
-const NODO = { txt: 'שינוי הכיתוב בתוך התמונה', clean: 'שיפור איכות התמונה', scan: 'ניקוי ויישור הדף בתמונה', erase: 'מחיקת פרט מהתמונה' };
+const DONE = { txt: 'בתמונה: הוחלף הכיתוב שביקשתם', clean: 'שופרה איכות התמונה', scan: 'הדף בתמונה נוקה ויושר (חיתוך השוליים הכהים, יישור ורקע לבן)', erase: 'נמחק מהתמונה מה שביקשתם', trim: 'התמונה מורכזה באמצע הדף' };
+const NODO = { txt: 'שינוי הכיתוב בתוך התמונה', clean: 'שיפור איכות התמונה', scan: 'ניקוי ויישור הדף בתמונה', erase: 'מחיקת פרט מהתמונה', trim: 'מרכוז התמונה בדף' };
 const WHY = {
   official: 'התמונה נראית כמו מסמך רשמי (תעודה / דרכון / צ\'ק / חתימה או חותמת) – שינוי תוכן לא מבוצע אוטומטית (רק שיפור / ניקוי)', unsure: 'לא ברור אם התמונה היא מסמך רשמי – לבדוק ידנית',
   guard: 'בדיקת סוג התמונה נכשלה', cap: 'הגענו לתקרה היומית של עריכות תמונה ב-AI (אפשר לשנות בהגדרות גיטי)', cost: 'הגענו לתקרת העלות החודשית של גיטי',
@@ -98,6 +98,29 @@ function fitOut(k, sw, sh, aw, ah, cap) {
   const ar = aw / ah, sr = sw / sh, ed = k === 'txt' || k === 'erase', same = ed && Math.abs(ar - sr) / sr <= 0.06, r = same ? sr : ar;
   const L = Math.min(Math.max(aw, ah), cap, ed ? Math.max(sw, sh) : Infinity);
   return r >= 1 ? { w: L, h: Math.max(1, Math.round(L / r)) } : { w: Math.max(1, Math.round(L * r)), h: L };
+}
+// 12.12.2026 (בעל העסק): עריכה מקומית (txt / erase) – רק האזור שהשתנה נלקח מהתמונה של המודל, השאר נשאר מהמקור (באיכות המלאה).
+// a / b – גווני אפור (w×h) של המקור ושל התוצאה באותו גודל קטן. → { m (מסכה 0/255, מורחבת ב-r פיקסלים), frac (חלק התמונה שהשתנה) }
+const MASK_W = 256, MASK_D = 40, MASK_R = 4, MASK_MAX = 0.5;
+function editMask(a, b, w, h, d, r, ch) {
+  d = d || MASK_D; r = r == null ? MASK_R : r; ch = ch || 1; // ch – ערוצים לפיקסל (3 – צבע: ההפרש הגדול מבין הערוצים)
+  const n = w * h, raw = new Uint8Array(n), m = Buffer.alloc(n);
+  let c = 0;
+  for (let i = 0; i < n; i++) { let v = 0; for (let k = 0; k < ch; k++) v = Math.max(v, Math.abs(a[i * ch + k] - b[i * ch + k])); if (v > d) { raw[i] = 1; c++; } }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!raw[y * w + x]) continue;
+    for (let yy = Math.max(0, y - r); yy <= Math.min(h - 1, y + r); yy++) m.fill(255, yy * w + Math.max(0, x - r), yy * w + Math.min(w - 1, x + r) + 1);
+  }
+  return { m, frac: n ? c / n : 0 };
+}
+// 12.12.2026 (בעל העסק): "באמצע העמוד" – התוכן (אחרי חיתוך השוליים הלבנים, tw×th) בתוך מלבן ביחס של המשבצת (r = רוחב / גובה), ממורכז, עם שוליים m מכל צד
+function trimBox(tw, th, r, m) {
+  m = m == null ? 0.04 : m;
+  let W = tw * (1 + 2 * m), H = th * (1 + 2 * m);
+  if (W / H > r) H = W / r; else W = H * r;
+  W = Math.round(W); H = Math.round(H);
+  const l = Math.floor((W - tw) / 2), t = Math.floor((H - th) / 2);
+  return { W, H, l, t, r: W - tw - l, b: H - th - t };
 }
 const outOk = (meta, bytes) => !!meta && ['jpeg', 'png', 'webp'].includes(meta.format) && meta.width >= OUT_MIN && meta.height >= OUT_MIN && meta.width <= OUT_MAX && meta.height <= OUT_MAX && bytes > 0 && bytes <= OUT_BYTES;
 
@@ -119,4 +142,4 @@ function darkBorder(px, w, h) {
 const ORIG_RE = /^(?:(?:אני\s+)?(?:מעדיפ(?:ה|ים)|רוצה|תחזיר(?:ו|י)?|להחזיר|בבקשה)?\s*(?:את\s+)?ה?(?:תמונה\s+)?ה?מקורי(?:ת)?(?:\s+בבקשה)?|original)$/i;
 const origOnly = (t) => { const s = String(t || '').replace(/["'״׳“”‘’.,!?:;()\-–]/g, ' ').replace(/\s+/g, ' ').trim(); return s.length > 0 && s.length <= 40 && ORIG_RE.test(s); };
 
-module.exports = { OFF_OK, AI_RUN_MS, AI_STEP_MS, budWhy, xBase, MODEL, KINDS, AI_TXT, AI_OPS_MAX, AI_DAY0, AI_DAY_MAX, IN_PX, OUT_MIN, OUT_MAX, OUT_BYTES, aiDayOk, txtOk, opOk, EDIT_SYS, editPrompt, GUARD_SYS, parseGuard, DONE, NODO, WHY, staffLine, fitOut, outOk, darkBorder, origOnly };
+module.exports = { trimBox, MASK_W, MASK_MAX, editMask, OFF_OK, AI_RUN_MS, AI_STEP_MS, budWhy, xBase, MODEL, KINDS, AI_TXT, AI_OPS_MAX, AI_DAY0, AI_DAY_MAX, IN_PX, OUT_MIN, OUT_MAX, OUT_BYTES, aiDayOk, txtOk, opOk, EDIT_SYS, editPrompt, GUARD_SYS, parseGuard, DONE, NODO, WHY, staffLine, fitOut, outOk, darkBorder, origOnly };
