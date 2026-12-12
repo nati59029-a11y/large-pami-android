@@ -88,6 +88,10 @@ describe('מחיקת יתרה בתום התוקף (כמו במקור)', () => {
     assert.ok(cd('spp', 'p1', Object.assign({ bal: 100 }, base)));
     assert.equal(cd('spp', 'p2', Object.assign({ bal: -1 }, base)), null);
     assert.equal(cd('spp', 'p3', Object.assign({ bal: 2e9 }, base)), null);
+    // 12.12.2026: איש קשר ללקוח וסימון תשלום לחבילה נשמרים בשחזור
+    assert.ok(cd('spc', 'c9', { n: 'x', cn: 'משה', cph: '052-1' }));
+    assert.ok(cd('spp', 'p4', Object.assign({ bal: 100, paid: true, paidAt: NOW, paidBy: 'u1' }, base)));
+    assert.equal(cd('spp', 'p5', Object.assign({ bal: 100, paid: 'yes' }, base)), null);
   });
   it('spCard: כרטיסייה שפגה מציגה "היתרה (X) נמחקה בתום התוקף"; בלי מחיקה – מוסתרת', async () => {
     const a = await sell();
