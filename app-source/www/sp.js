@@ -127,7 +127,6 @@ async function importRows(mode,rows,hdr){/* השרת מקבל עד 100 שורו�
  return{ok:true,r:out}}
 const API={
  cust:d=>d.id?(d.off?call('cust',{op:'del',id:d.id}):call('cust',Object.assign({op:'set'},d))):call('cust',Object.assign({op:'add'},d),1),
- paid:d=>call('cust',Object.assign({op:'paid'},d)),                 /* 12.12: {p, paid:bool} – סימון תשלום של חבילה (עובד sp) */
  custAll:()=>call('cust',{op:'delAll',sure:'all'},1),            /* 2.12: מחיקה רכה של כל הלקוחות (מנהל) -> {n,batch} */
  undel:d=>call('cust',Object.assign({op:'undel'},d)),               /* 2.12: {id} | {batch} – שחזור לקוח שנמחק (מנהל) -> {n} */
  cfgType:(key,v)=>cfgWrite(b=>{const t=Object.assign({},b.types);t[key]=v;return{d:{types:srvTypes(t)}}}),   /* v:{n,ic,price,pay,c,b,a3c,thin,thick,col} (שקלים) */

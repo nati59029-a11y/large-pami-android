@@ -128,8 +128,8 @@ async function reload(){if(!H)return;
  const[c,p,l,g]=await Promise.all([listAll('/spc'),listAll('/spp'),listAll('/spl','&orderBy=at%20desc'),cfgGet()]);
  const cf=cfgOf(g);
  const ca=c.map(plainOf),offc=ca.filter(x=>x.off===true).sort((a,b)=>tms(b.offAt)-tms(a.offAt)).map(x=>({id:x.id,name:String(x.n||''),offB:String(x.offB||''),offAt:+x.offAt||0})),offI=new Set(offc.map(x=>x.id));/* 2.12: מחיקה רכה – הלקוח, החבילות והפעולות שלו מוסתרים (לא נמחקים); שחזור בלשונית גיבוי */
- const cu=ca.filter(x=>x.off!==true).sort((a,b)=>tms(b.at)-tms(a.at)).map(x=>({id:x.id,name:String(x.n||''),phone:String(x.ph||''),email:String(x.em||''),cn:String(x.cn||''),cph:String(x.cph||'')}));/* 12.12: איש קשר */
- const pk=p.map(plainOf).filter(x=>!offI.has(String(x.c||''))).sort((a,b)=>tms(a.at)-tms(b.at)).map(x=>({id:x.id,custId:String(x.c||''),type:String(x.t||''),tn:String(x.tn||''),start:d10(x.start),expiry:d10(x.exp),price:(+x.price||0)/100,balance:(+x.bal||0)/100,wipedAmount:(+x.wiped||0)/100,wipedOn:d10(x.wipedOn),paid:x.paid===true}));/* 12.12: סימון תשלום (חסר = לא שולם) */
+ const cu=ca.filter(x=>x.off!==true).sort((a,b)=>tms(b.at)-tms(a.at)).map(x=>({id:x.id,name:String(x.n||''),phone:String(x.ph||''),email:String(x.em||'')}));
+ const pk=p.map(plainOf).filter(x=>!offI.has(String(x.c||''))).sort((a,b)=>tms(a.at)-tms(b.at)).map(x=>({id:x.id,custId:String(x.c||''),type:String(x.t||''),tn:String(x.tn||''),start:d10(x.start),expiry:d10(x.exp),price:(+x.price||0)/100,balance:(+x.bal||0)/100,wipedAmount:(+x.wiped||0)/100,wipedOn:d10(x.wipedOn)}));
  pk.forEach(x=>{if(!cf.types[x.type])cf.types[x.type]={n:x.tn||'?',price:x.price,pay:1,c:null,b:null,col:'#9aa0a6',papers:[{k:'reg',n:'נייר רגיל',p:0}],_gone:1}});/* סוג שנמחק מהמחירון (לא אמור לקרות – השרת חוסם) – רק לתצוגה */
  const pkI=new Set(pk.map(x=>x.id)),hidP=new Set(p.map(x=>H.idOf(x)).filter(id=>!pkI.has(id)));
  const lg=l.map(plainOf).filter(x=>x.k==='use'&&!hidP.has(String(x.p||''))).sort((a,b)=>tms(b.at)-tms(a.at)).map(x=>({id:x.id,packId:String(x.p||''),date:isoL(tms(x.at)),
@@ -148,7 +148,7 @@ async function srv(fn){if(ST.busy){toast('פעולה קודמת עדיין מת�
 const TF=['n','price','pay','c','b','a3c','thin','thick','papers','col','ic'],IF=['id','name','price','a3','mode','pk','ic'];
 const cleanT=T=>Object.fromEntries(Object.entries(T).filter(([k,P])=>!P._gone).map(([k,P])=>{const o={};TF.forEach(f=>{if(P[f]!==undefined)o[f]=f==='papers'?P.papers.map(x=>{const y={k:x.k,n:x.n,p:+x.p||0};if(x.a3!=null&&x.a3!=='')y.a3=+x.a3;if(x.h)y.h=1;return y}):P[f]});return[k,o]}));
 const cleanI=L=>L.map(i=>{const o={};IF.forEach(f=>{if(i[f]!==undefined&&i[f]!==null&&i[f]!=='')o[f]=i[f]});return o});
-let CQ=Promise.resolve(),UQ=Promise.resolve();
+let CQ=Promise.resolve();
 function cfgDo(mut,okMsg,rr){CQ=CQ.then(async()=>{
  try{const cf=cfgOf(await cfgGet()),e=mut(cf.types,cf.items);if(e){toast(e,false);try{await reload()}catch(x){}render();return}
   await H.fnCall('spCfgSet',{types:cleanT(cf.types),items:cleanI(cf.items)});try{await reload()}catch(x){}if(rr)render();toast(okMsg||'נשמר')}
@@ -237,7 +237,7 @@ function render0(){
 }
 function vCust(){
  const t=q.trim().toLowerCase();
- const list=S.cust.filter(c=>!t||custTxt(c).includes(t));
+ const list=S.cust.filter(c=>!t||(c.name+' '+c.phone+' '+(c.email||'')).toLowerCase().includes(t));
  return`<div class="card"><h2>➕ לקוח חדש</h2><div class="row" id="addf">
  <label>שם<input id="qn" placeholder="שם הלקוח"></label>
  <label>טלפון נייד<input id="qp" type="tel" placeholder="05X-XXXXXXX"></label>
@@ -246,11 +246,10 @@ function vCust(){
  <div class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0;flex:1">הלקוחות שלי</h2>
  <label style="flex:1"><input id="sq" placeholder="🔍 חיפוש לפי שם, טלפון או אימייל" value="${esc(q)}"></label></div><div id="clist">${custList(list)}</div></div>`;
 }
-const custTxt=c=>(c.name+' '+c.phone+' '+(c.email||'')+' '+(c.cn||'')+' '+(c.cph||'')).toLowerCase();
 function custList(list){
  if(!list.length)return`<div class="empty">${S.cust.length?'לא נמצאו לקוחות.':'עדיין אין לקוחות. הוסף את הלקוח הראשון למעלה.'}</div>`;
- return list.map(c=>{const ps=S.packs.filter(p=>p.custId==c.id&&live(p));return`<div class="item"><div style="min-width:130px"><b>${esc(c.name)}</b><div class="mu">${ps.length} חבילות פעילות · ${m(ps.reduce((a,p)=>a+p.balance,0))}</div>${c.cn||c.cph?`<div class="mu">👤 איש קשר: ${esc(c.cn||'—')}${c.cph?' · '+esc(c.cph):''}</div>`:''}</div>
- <div class="in"><input value="${esc(c.phone)}" type="tel" placeholder="טלפון" data-u="${c.id}" data-f="phone"><input value="${esc(c.email||'')}" type="email" placeholder="אימייל" data-u="${c.id}" data-f="email"><input value="${esc(c.cn||'')}" maxlength="80" placeholder="👤 איש קשר – שם" data-u="${c.id}" data-f="cn"><input value="${esc(c.cph||'')}" type="tel" maxlength="20" placeholder="טלפון איש קשר" data-u="${c.id}" data-f="cph"></div>
+ return list.map(c=>{const ps=S.packs.filter(p=>p.custId==c.id&&live(p));return`<div class="item"><div style="min-width:130px"><b>${esc(c.name)}</b><div class="mu">${ps.length} חבילות פעילות · ${m(ps.reduce((a,p)=>a+p.balance,0))}</div></div>
+ <div class="in"><input value="${esc(c.phone)}" type="tel" placeholder="טלפון" data-u="${c.id}" data-f="phone"><input value="${esc(c.email||'')}" type="email" placeholder="אימייל" data-u="${c.id}" data-f="email"></div>
  <div><a class="btn g" href="#" data-a="portal" data-id="${esc(c.id)}">👤 אזור אישי</a> <button class="btn g" data-a="plink" data-id="${esc(c.id)}">🔗 העתק קישור</button> <button class="btn" data-a="sellFor" data-id="${c.id}">＋ חבילה</button> <button class="btn g" data-a="rep" data-id="${c.id}">📄 דו״ח</button> <button class="btn g d" data-a="delC" data-id="${c.id}">מחק</button></div></div>`}).join('');
 }
 function vPacks(){
@@ -258,10 +257,10 @@ function vPacks(){
  const po=Object.entries(PK).map(([k,v])=>`<option value="${k}">${v.n} – ${m(v.price)}</option>`).join('');
  const sell=S.cust.length?`<div class="card"><h2>🛒 מכירת חבילה</h2><div class="row">
  <label>לקוח<select id="sc">${co}</select></label><label>חבילה<select id="st">${po}</select></label>
- <label>תאריך רכישה<input type="date" id="sd" value="${today()}"></label><label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="spd" style="width:auto"> שולם</label><button class="btn pk" data-a="doSell">מכור חבילה</button></div>
+ <label>תאריך רכישה<input type="date" id="sd" value="${today()}"></label><button class="btn pk" data-a="doSell">מכור חבילה</button></div>
  <div class="prev" id="si"></div></div>`:`<div class="card empty">כדי למכור חבילה יש להוסיף לקוח קודם.</div>`;
  const cards=[...S.packs].sort((a,b)=>a.expiry<b.expiry?-1:1).map(p=>{const[s,c]=pkStatus(p),P=PK[p.type],pct=Math.max(0,Math.min(100,p.balance/p.price*100));
- return`<div class="pc" style="--c:${P.col}"><div class="row" style="justify-content:space-between;align-items:center"><b>${esc(cust(p.custId)?.name||'?')}</b><span><button class="tag ${p.paid?'ok':'bad'}" style="border:0;cursor:pointer;font-family:inherit" data-a="paid" data-id="${p.id}" title="לחץ לשינוי">${p.paid?'✔ שולם':'✖ לא שולם'}</button> <span class="tag ${c}">${s}</span></span></div>
+ return`<div class="pc" style="--c:${P.col}"><div class="row" style="justify-content:space-between;align-items:center"><b>${esc(cust(p.custId)?.name||'?')}</b><span class="tag ${c}">${s}</span></div>
  <div class="mu">${P.n}</div><div class="big">${m(p.balance)}</div><div class="bar"><i style="width:${pct}%;background:${P.col}"></i></div>
  <div class="mu">מתוך ${m(p.price)} · תוקף עד ${p.expiry} (${daysLeft(p.expiry)} ימים)</div>${p.wipedAmount?`<div class="mu" style="color:var(--er)">היתרה (${m(p.wipedAmount)}) נמחקה בתום התוקף</div>`:''}${p.forfeited?`<div class="mu" style="color:var(--er)">פקעה יתרה של ${m(p.forfeited)} בתאריך ${p.forfeitedOn}</div>`:''}<div class="acts">${sendBtns(p)}<button class="btn g" data-a="rep" data-id="${p.custId}">📄 דו״ח</button></div><div class="acts" style="align-items:center;border-top:1px solid var(--bd);padding-top:10px"><span class="mu">בעלים:</span><select data-own="${p.id}" style="flex:1;min-width:120px;padding:7px">${S.cust.map(c=>`<option value="${c.id}" ${c.id==p.custId?'selected':''}>${esc(c.name)}</option>`).join('')}</select><button class="btn g" data-a="chown" data-id="${p.id}">העבר חבילה</button></div>${isMgr()&&!p.wipedAmount&&daysLeft(p.expiry)>=0?`<div class="acts" style="align-items:center"><span class="mu">תאריך רכישה:</span><input type="date" data-pst="${p.id}" value="${esc(p.start)}" style="flex:1;min-width:120px;padding:7px"><button class="btn g" data-a="chstart" data-id="${p.id}">עדכן תאריך</button></div>`:''}</div>`}).join('');
  return renewList()+sell+(cards?`<div class="grid">${cards}</div>`:'')}
@@ -603,7 +602,7 @@ function vHome(){
   ${S.cust.length?`<label>לקוח קיים<select id="hc">${co}</select></label>`:''}
   <label>${S.cust.length?'או לקוח חדש – שם':'שם הלקוח'}<input id="hn" placeholder="שם הלקוח"></label>
   <label>טלפון (ללקוח חדש)<input id="hp" type="tel"></label><label>אימייל (ללקוח חדש)<input id="hm" type="email" placeholder="name@mail.com"></label>
-  <label>תאריך רכישה<input type="date" id="hd" value="${today()}"></label><label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="hpd" style="width:auto"> שולם</label></div>
+  <label>תאריך רכישה<input type="date" id="hd" value="${today()}"></label></div>
   <div class="prev">לתשלום: <b>${m(t)}</b> · עד ${P0.pay} תשלומים של <b>${m(t/P0.pay)}</b> · תוקף ${YEARS} שנים</div>
   <div class="row" style="margin-top:12px"><button class="btn pk" data-a="sellTile">✔ מכור חבילה</button><button class="btn g" data-a="cancelT">ביטול</button></div></div>`;
  }
@@ -811,7 +810,7 @@ const act={
   if(n)nc={n,ph:$('#hp').value.trim(),em:$('#hm').value.trim()};
   if(!cid&&!nc){toast('בחר לקוח או הזן שם לקוח חדש',false);return}
   const d=$('#hd').value||today();
-  const r=await srv(A=>A.load(Object.assign(nc?{cust:nc}:{c:cid},{t:k,start:d},$('#hpd')&&$('#hpd').checked?{paid:true}:{})));if(!r)return;
+  const r=await srv(A=>A.load(Object.assign(nc?{cust:nc}:{c:cid},{t:k,start:d})));if(!r)return;
   sel.sellT=null;render();toast(`החבילה "${P.n}" נמכרה ל${nc?n:(cust(cid)?.name||'')}`);
  },
  sendw(){sendVia('w')},
@@ -878,11 +877,9 @@ const act={
   const r=await srv(A=>A.cfgMinp(v));if(!r)return;render();toast('נשמר: מינימום '+minp()+' דפים')},
  lgDel(){if(confirm('להסיר את הלוגו? יוצג שוב הסמל הצבעוני.'))logoDo(null)},
  sellFor(d){sel.cust=d.id;tab='packs';render();window.scrollTo(0,0)},
- async paid(d){const p=pack(d.id);if(!p)return;const v=!p.paid;/* 12.12: סימון תשלום – לא משנה יתרה */
-  const r=await srv(A=>A.paid({p:p.id,paid:v}));if(!r)return;render();toast(v?'סומן: שולם':'סומן: לא שולם')},
  async doSell(){
   const c=$('#sc').value,t=$('#st').value,d=$('#sd').value||today();
-  const r=await srv(A=>A.load(Object.assign({c,t,start:d},$('#spd')&&$('#spd').checked?{paid:true}:{})));if(!r)return;
+  const r=await srv(A=>A.load({c,t,start:d}));if(!r)return;
   render();toast('החבילה נמכרה ונרשמה');
  },
  async doPrint(){
@@ -954,13 +951,13 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&
  const a=e.target.closest('a[target="_blank"][href]');if(a&&H&&H.native()){e.preventDefault();H.openExt(a.href)}});/* בטלפון: וואטסאפ / Gmail / מייל נפתחים מחוץ לאפליקציה */
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.closest('#addf'))act.addC()});
 document.addEventListener('input',e=>{
- if(e.target.id==='sq'){q=e.target.value;const t=q.trim().toLowerCase();$('#clist').innerHTML=custList(S.cust.filter(c=>!t||custTxt(c).includes(t)))}
+ if(e.target.id==='sq'){q=e.target.value;const t=q.trim().toLowerCase();$('#clist').innerHTML=custList(S.cust.filter(c=>!t||(c.name+' '+c.phone+' '+(c.email||'')).toLowerCase().includes(t)))}
  else if(e.target.id==='pcq'){const h=packOpts(e.target.value,sel.pack);$('#pp').innerHTML=h||'<option value="">לא נמצאו לקוחות</option>';const pp=pack($('#pp').value);if(pp){sel.pack=pp.id;refreshOpts(pp.type)}prevCost()}
  else if(e.target.closest('#pf')){if(e.target.id==='pp'){sel.pack=e.target.value;const pp=pack(sel.pack);if(pp)refreshOpts(pp.type)}prevCost()}
 });
 document.addEventListener('change',e=>{
  const t=e.target;
- if(t.dataset.u){const c=cust(t.dataset.u);if(c){const f=t.dataset.f,v=t.value.trim();const k={phone:'ph',email:'em',cn:'cn',cph:'cph'}[f];if(!k)return;UQ=UQ.then(()=>srv(A=>A.cust({id:c.id,[k]:v}))).then(r=>{if(r)toast('נשמר');else render()},()=>{})/* 12.12: שמירות שדות בתור – מעבר מהיר בין שדות לא נחסם ב"פעולה קודמת" */}}
+ if(t.dataset.u){const c=cust(t.dataset.u);if(c){const f=t.dataset.f,v=t.value.trim();srv(A=>A.cust(Object.assign({id:c.id},f==='phone'?{ph:v}:{em:v}))).then(r=>{if(r)toast('נשמר');else render()})}}
  else if(t.dataset.i){const id=t.dataset.i,g=t.dataset.g,v=t.value;
   cfgDo((T,I)=>{const it=I.find(x=>x.id===id);if(!it)return'הפריט לא נמצא';if(g==='name'){if(v.trim())it.name=v.trim()}else if(g==='mode')it.mode=v;else if(g==='ic')it.ic=v;else if(g==='a3')it.a3=v.trim()===''?null:parseFloat(v);else it.price=parseFloat(v)||0},'נשמר',g==='ic')}
  else if(t.dataset.pk){const P=PK[t.dataset.pk],x0=P&&P.papers[+t.dataset.pi];if(x0){const k=t.dataset.pk,pk=x0.k,g=t.dataset.pg,v=t.value.trim(),ch=t.checked;

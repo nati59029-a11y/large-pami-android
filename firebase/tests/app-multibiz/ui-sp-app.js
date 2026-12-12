@@ -37,9 +37,8 @@ const FN = {
     if (d.op === 'delAll') { const L = Object.values(ST.c).filter((c) => !c.off); L.forEach((c) => { c.off = true; c.offAt = Date.now(); c.offB = 'b_' + d.reqId; }); return { ok: true, n: L.length, batch: 'b_' + d.reqId }; }
     if (d.op === 'undel') { const L = Object.values(ST.c).filter((c) => c.off && (d.id ? ST.c[d.id] === c : c.offB === d.batch)); L.forEach((c) => { c.off = false; delete c.offB; }); return { ok: true, n: L.length }; }
     if (d.op === 'add') { const id = 'c_' + d.reqId; if (!ST.c[id]) ST.c[id] = { n: d.n, ph: d.ph || '', em: d.em || '', noMail: false, at: Date.now(), by: 'mgr' }; return { ok: true, id }; }
-    const c = d.op === 'paid' ? {} : ST.c[d.id]; if (!c || c.off) throw err(404, 'no-cust', 'הלקוח לא נמצא');
-    if (d.op === 'paid') { const pk = ST.p[d.p]; if (!pk) throw err(404, 'no-pack', 'החבילה לא נמצאה'); pk.paid = d.paid === true; return { ok: true, p: d.p, paid: pk.paid }; } // 12.12
-    if (d.op === 'set') { ['n', 'ph', 'em', 'cn', 'cph'].forEach((k) => { if (d[k] !== undefined) c[k] = d[k]; }); return { ok: true, id: d.id }; }
+    const c = ST.c[d.id]; if (!c || c.off) throw err(404, 'no-cust', 'הלקוח לא נמצא');
+    if (d.op === 'set') { ['n', 'ph', 'em'].forEach((k) => { if (d[k] !== undefined) c[k] = d[k]; }); return { ok: true, id: d.id }; }
     if (d.op === 'del') { c.off = true; c.offAt = Date.now(); return { ok: true, id: d.id }; } // 2.12: מחיקה רכה גם עם חבילות
     throw err(400, 'bad-op', 'פעולה לא מוכרת');
   },
@@ -47,7 +46,7 @@ const FN = {
     const P = cfgOf().types[d.t]; if (!P) throw err(400, 'bad-type', 'סוג החבילה לא קיים');
     let cid = d.c; if (d.cust) { cid = 'c_' + d.reqId; ST.c[cid] = { n: d.cust.n, ph: d.cust.ph || '', em: d.cust.em || '', at: Date.now(), by: 'mgr' }; }
     const start = d.start || C.ilDay(Date.now()), price = C.ag(P.price), pid = 'p_' + d.reqId;
-    ST.p[pid] = Object.assign({ c: cid, t: d.t, tn: P.n, start, exp: C.addYears(start, 5), price, bal: price, pay: P.pay, nt: {}, at: Date.now() }, d.paid ? { paid: true } : {});
+    ST.p[pid] = { c: cid, t: d.t, tn: P.n, start, exp: C.addYears(start, 5), price, bal: price, pay: P.pay, nt: {}, at: Date.now() };
     ST.l['r_' + d.reqId] = { p: pid, c: cid, k: 'load', tn: P.n, amt: price, bal: price, at: Date.now(), by: 'mgr', reqId: d.reqId };
     return { ok: true, id: 'r_' + d.reqId, p: pid, c: cid, price, bal: price };
   },
@@ -182,7 +181,7 @@ const TABS = ['home', 'cust', 'packs', 'types', 'print', 'log', 'stats', 'bak'];
   fs.writeFileSync(path.join(shots, 'השוואה.json'), JSON.stringify(cmp, null, 1));
   // 2.12.2026 (משוב בעל העסק): שינויים מכוונים גם בניהול (כרטיס "לוגו העסק" למנהל) ובחבילות (שינוי תאריך רכישה למנהל)
   check('8א השוואה ויזואלית לקובץ המקורי: 0% פיקסלים שונים בכל לשונית חוץ מגיבוי, ניהול וחבילות (שם השינויים המכוונים)', Object.entries(cmp).every(([k, x]) => ['bak', 'types', 'packs'].includes(k) || x.pct === 0), Object.fromEntries(Object.entries(cmp).map(([k, v]) => [k, v.pct])));
-  const same = (t) => { const a = f.evaluate((k) => { tab = k; render(); document.querySelectorAll('[data-pst]').forEach((x) => x.closest('.acts').remove()); document.querySelectorAll('[data-a=paid]').forEach((x) => x.remove()); document.querySelectorAll('#spd').forEach((x) => x.closest('label').remove());/* 12.12: תוספות מכוונות – סימון תשלום */ return document.getElementById('app').innerText.replace(/\s+/g, ' '); }, t), b = og.evaluate((k) => { tab = k; render(); return document.getElementById('app').innerText.replace(/\s+/g, ' '); }, t); return Promise.all([a, b]); };
+  const same = (t) => { const a = f.evaluate((k) => { tab = k; render(); document.querySelectorAll('[data-pst]').forEach((x) => x.closest('.acts').remove()); return document.getElementById('app').innerText.replace(/\s+/g, ' '); }, t), b = og.evaluate((k) => { tab = k; render(); return document.getElementById('app').innerText.replace(/\s+/g, ' '); }, t); return Promise.all([a, b]); };
   for (const t of ['home', 'packs', 'print', 'stats']) { const [a, b] = await same(t); check('8 טקסט זהה לקובץ המקורי (אותם נתונים): ' + t, a === b, a === b ? cmp[t] : { app: a.slice(0, 200), orig: b.slice(0, 200) }); }
   const css = await Promise.all([f.evaluate(() => document.querySelector('style').textContent), og.evaluate(() => document.querySelector('style').textContent)]);
   check('9 ה-CSS של הקובץ ללא שינוי', css[0] === css[1]);
@@ -195,22 +194,6 @@ const TABS = ['home', 'cust', 'packs', 'types', 'print', 'log', 'stats', 'bak'];
   await go('home'); await f.click('[data-a=pickT][data-id=basic]'); await f.selectOption('#hc', 'c3'); await f.click('[data-a=sellTile]'); await page.waitForTimeout(700);
   const ld = ST.calls.find(([n]) => n === 'spLoad');
   check('11 מכירת חבילה (משבצת) → spLoad, יתרה מהשרת', ld && ld[1].c === 'c3' && ld[1].t === 'basic' && /נמכרה/.test(await toasts(f)), ld);
-  // 12.12: איש קשר ליד שם הלקוח, וסימון שולם / לא שולם ליד כל חבילה
-  await go('cust'); await f.fill('[data-u=c1][data-f=cn]', 'משה'); await f.dispatchEvent('[data-u=c1][data-f=cn]', 'change'); await page.waitForTimeout(500);
-  await f.fill('[data-u=c1][data-f=cph]', '0529998877'); await f.dispatchEvent('[data-u=c1][data-f=cph]', 'change'); await page.waitForTimeout(500);
-  check('11ב איש קשר (שם + טלפון) → spCust set {cn},{cph}; מוצג ליד שם הלקוח', ST.calls.some(([n, d]) => n === 'spCust' && d.op === 'set' && d.id === 'c1' && d.cn === 'משה') && ST.c.c1.cph === '0529998877'
-    && /איש קשר: משה · 0529998877/.test(await f.evaluate(() => { render(); return document.getElementById('clist').innerText; })), ST.c.c1);
-  await go('packs');
-  const pb0 = await f.evaluate(() => document.querySelector('[data-a=paid][data-id=p1]').innerText);
-  await f.click('[data-a=paid][data-id=p1]'); await page.waitForTimeout(500);
-  const pb1 = await f.evaluate(() => document.querySelector('[data-a=paid][data-id=p1]').innerText);
-  check('11ג חבילה ישנה = "לא שולם"; לחיצה → spCust paid true → "שולם"; היתרה לא משתנה', /לא שולם/.test(pb0) && /^✔ שולם$/.test(pb1.trim()) && ST.p.p1.paid === true && ST.p.p1.bal === 64000
-    && ST.calls.some(([n, d]) => n === 'spCust' && d.op === 'paid' && d.p === 'p1' && d.paid === true), { pb0, pb1 });
-  await f.click('[data-a=paid][data-id=p1]'); await page.waitForTimeout(500);
-  check('11ד לחיצה שנייה → לא שולם', ST.p.p1.paid === false && /לא שולם/.test(await f.evaluate(() => document.querySelector('[data-a=paid][data-id=p1]').innerText)));
-  await f.check('#spd'); await f.selectOption('#sc', 'c2'); await f.click('[data-a=doSell]'); await page.waitForTimeout(700);
-  const ld2 = ST.calls.filter(([n]) => n === 'spLoad').pop();
-  check('11ה מכירה עם "שולם" מסומן → spLoad paid:true', ld2 && ld2[1].paid === true && ld2[1].c === 'c2' && ST.p[ld2[1] && 'p_' + ld2[1].reqId].paid === true, ld2);
   await go('print');
   await f.selectOption('#pp', 'p1'); await f.selectOption('#ps', 'A4'); await f.selectOption('#pm', 'c'); await f.fill('#pq', '100');
   await f.selectOption('#pa', 'thin'); await f.fill('#pq2', '40');
