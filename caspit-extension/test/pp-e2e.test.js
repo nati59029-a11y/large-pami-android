@@ -169,3 +169,52 @@ test('0.1.39: בדיקת הגשר – לא מותקן, ואז תשובה מדו�
   const st = await sw.evaluate(() => chrome.storage.local.get('nm')).then((o) => o.nm);
   assert.equal(st.code, 'ok');
 });
+
+// 0.1.39: עמדת מסוף אשראי – שרת cxPP מדומה (בתוך fetch של ה-service worker) ומארח מסוף מדומה
+test('0.1.39: עמדת מסוף – לא מופעלת בלי בדיקת חיבור; עבודה → 003 (מספר מסוף) → 001 → done; תוצאה שלא נשלחה נשמרת', async () => {
+  const r = await sw.evaluate(async () => {
+    await chrome.storage.local.remove(['nm', 'stn', 'ppTerm', 'stnPend']);
+    const a = await self.__cxTest.stnToggle(true);
+    const calls = [], nmMsgs = [];
+    let jobs = [{ id: 'K1_crabcdef01', amt: 4990, n: 1 }];
+    let doneFail = 0;
+    const of = self.fetch;
+    self.fetch = async (url, o) => {
+      if (!String(url).endsWith('/cxPP')) return of(url, o);
+      const b = JSON.parse(o.body); calls.push(b);
+      const J = (x, st) => new Response(JSON.stringify(x), { status: st || 200, headers: { 'content-type': 'application/json' } });
+      if (b.op === 'next') { const job = jobs.shift() || null; if (!job) await chrome.storage.local.set({ stn: Object.assign((await chrome.storage.local.get('stn')).stn, { on: false }) }); return J({ ok: true, job }); }
+      if (b.op === 'done') { if (doneFail-- > 0) return J({ ok: false, reason: 'internal' }, 500); return J({ ok: true, card: { st: b.r.st } }); }
+      return J({ ok: false, reason: 'bad-op' }, 400);
+    };
+    self.__cxTest.nmSend = async (m) => {
+      nmMsgs.push(m.xml);
+      if (/<Command>003</.test(m.xml)) return { reply: { result: '<Response><Command>3</Command><TerminalId>0881234</TerminalId><ResultCode>0</ResultCode></Response>' }, ms: 5 };
+      return { reply: { result: '<EMV_Output><ResultCode>0</ResultCode><Status>0</Status><AshStatus>0</AshStatus><AuthNo>0123456</AuthNo><Pan>458012******1234</Pan></EMV_Output>' }, ms: 9 };
+    };
+    try {
+      await chrome.storage.local.set({ nm: { ok: true, code: 'ok', at: 1, tries: [{ shape: 'pos' }] } });
+      const b = await self.__cxTest.stnToggle(true);
+      await self.__cxTest.stnLoop();
+      const st1 = await chrome.storage.local.get(['stn', 'ppTerm', 'stnPend']);
+      // תוצאה שהשרת לא קיבל (3 ניסיונות) → stnPend
+      jobs = [{ id: 'K1_crabcdef02', amt: 100, n: 1 }]; doneFail = 99;
+      await chrome.storage.local.set({ stn: Object.assign(st1.stn, { on: true }) });
+      await self.__cxTest.stnLoop();
+      const st2 = await chrome.storage.local.get(['stnPend']);
+      return { a, b, calls, nmMsgs, st1, pend: st2.stnPend };
+    } finally { self.fetch = of; self.__cxTest.nmSend = null; await chrome.storage.local.remove(['stn', 'stnPend']); }
+  });
+  assert.equal(r.a.code, 'stn-nm');
+  assert.equal(r.b.ok, true);
+  assert.match(r.nmMsgs[0], /<Command>003</);
+  assert.match(r.nmMsgs[1], /<Command>001<[\s\S]*<TerminalId>0881234<[\s\S]*<Amount>4990</);
+  const done = r.calls.filter((c) => c.op === 'done');
+  assert.deepEqual(done[0].r, { st: 'ok', appr: '0123456', last4: '1234' });
+  assert.equal(done[0].id, 'K1_crabcdef01');
+  assert.equal(r.st1.ppTerm, '0881234');
+  assert.equal(r.st1.stn.last.st, 'ok');
+  assert.ok(!JSON.stringify(r.calls).includes('0881234'), 'מספר המסוף לא נשלח לשרת');
+  assert.equal(r.nmMsgs.filter((x) => /<Command>003</.test(x)).length, 1, '003 פעם אחת – מספר המסוף נשמר');
+  assert.equal(r.pend.length, 1); assert.equal(r.pend[0].id, 'K1_crabcdef02');
+});

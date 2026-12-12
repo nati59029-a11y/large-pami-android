@@ -1,7 +1,7 @@
 // תוסף כספית – service worker: תזמון, ריצת סנכרון (מכונת מצבים שממשיכה אחרי הפסקה), מצב היכרות, והודעות מהחלון הקופץ.
 // כל הבקשות לכספית רצות בתוך לשונית ייעודית של התוסף (מוצמדת, לא פעילה) – לא בלשונית של בעל העסק, ולא מהשרת.
 // התוסף לעולם לא ממלא שם משתמש או סיסמה: אם כספית מבקשת התחברות – מדווחים "צריך התחברות" ומנסים שוב בבדיקה הבאה.
-importScripts('config.js', 'lib/caspit-core.js', 'lib/xlsx.full.min.js', 'lib/days.js', 'lib/plan.js', 'lib/sanitize.js', 'lib/util.js', 'lib/api.js', 'lib/upd.js', 'lib/hours.js', 'lib/hk.js', 'lib/pp.js');
+importScripts('config.js', 'lib/caspit-core.js', 'lib/xlsx.full.min.js', 'lib/days.js', 'lib/plan.js', 'lib/sanitize.js', 'lib/util.js', 'lib/api.js', 'lib/upd.js', 'lib/hours.js', 'lib/hk.js', 'lib/pp.js', 'lib/emv.js');
 const P = self.CxPlan, D = self.CxDays, U = self.CxUtil, S = self.CxSanitize, C = self.CaspitCore, A = self.CxApi, UP = self.CxUpd, HR = self.CxHours;
 const VER = chrome.runtime.getManifest().version;
 const CASPIT = 'https://caspit.valu.co.il/';
@@ -46,10 +46,12 @@ async function setupAlarms() {
 }
 chrome.runtime.onInstalled.addListener(() => { setupAlarms(); trigger('install'); });
 chrome.runtime.onStartup.addListener(() => { setupAlarms(); trigger('startup'); });
+setTimeout(() => stnKick().catch(() => {}), 2000); // 0.1.39: אחרי כל הפעלה של ה-service worker
 if (chrome.idle && chrome.idle.onStateChanged) chrome.idle.onStateChanged.addListener((s) => { if (s === 'active') trigger('idle'); });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === 'tick' || a.name === 'poll') updTick().catch(() => {});
   if (a.name === 'tick') ppTick().catch(() => {}); // 0.1.36: סוף זמן ההאזנה למסוף / שליחה חוזרת של הדוח
+  if (a.name === 'poll' || a.name === 'tick') stnKick().catch(() => {}); // 0.1.39: עמדת מסוף אשראי – מוודא שהלולאה רצה
   if (a.name === 'daily') { setupAlarms(); trigger('daily'); }
   // 0.1.15: בשעה עגולה שני ה-alarms (מכירות היום ושעות העובדים) באים יחד – כל אחד מריץ את שלו ואחריו את השני. הנעילה busy מונעת ריצה כפולה,
   // והמשבצת שנלקחה (todaySt / hrsSt) מונעת חזרה – כך השנייה רצה מיד אחרי הראשונה ולא מחכה ל-tick
@@ -2939,12 +2941,123 @@ async function nmTest() {
     return { ok: true, res };
   } finally { nmBusy = false; }
 }
+
+// 0.1.39: עמדת מסוף אשראי – חיוב מהקופה של האפליקציה (מכל מכשיר, גם מהטאבלט) במסוף שמחובר למחשב הזה.
+// מודלקת רק בלחיצה בחלון התוסף (stn.on). לולאה: cxPP next (המתנה ארוכה, עד 25 שניות) → עבודה { id, amt } → 001 למסוף → cxPP done.
+// מספר המסוף (TerminalId) נלמד מתשובת 003 ונשמר רק במחשב (ppTerm) – לא נשלח לשרת. תוצאה שלא נשלחה (ניתוק) נשמרת ב-stnPend ונשלחת שוב.
+// לא נוגעים במסוף בזמן ריצה אחרת שלנו (nmBusy). הקופה של כספית באותו רגע – המסוף יחזיר שגיאה, והתוצאה תהיה "לא אושר" / "לא ודאי".
+const EMV = self.CxEmv;
+const STN_NM_MS = 120e3;
+let stnRun = false;
+const ppUrl = () => String(self.CX_CFG.api).replace(/\/cxBot$/, '/cxPP');
+async function ppCall(body, ms) {
+  const token = await get('token');
+  if (!token) { const e = new Error('auth'); e.code = 'auth'; throw e; }
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms || 40e3);
+  try {
+    const r = await fetch(ppUrl(), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(Object.assign({ ver: VER }, body)), signal: ac.signal });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) { const e = new Error(j.msg || 'http ' + r.status); e.code = j.reason || 'http-' + r.status; throw e; }
+    return j;
+  } finally { clearTimeout(to); }
+}
+const stnSet = async (o) => set({ stn: Object.assign({}, (await get('stn')) || {}, o) });
+// מספר המסוף – מ-003 (פעם אחת, נשמר במחשב בלבד)
+async function stnTerm(shape) {
+  const t = await get('ppTerm');
+  if (t && /^\d{1,12}$/.test(t)) return t;
+  const r = await (self.__cxTest.nmSend || nmSend)(stnMsg(shape, EMV.status003(Date.now())), 75e3);
+  const term = r.err ? '' : (EMV.tags(EMV.xmlOf(r.reply)).TerminalId || '');
+  if (!/^\d{1,12}$/.test(term)) { const e = new Error('no-term'); e.code = r.err || 'no-term'; throw e; }
+  await set({ ppTerm: term });
+  return term;
+}
+const stnMsg = (shape, xml) => (shape === 'xml' ? { xml } : { positiveUseChannel: true, xml });
+// חיוב אחד במסוף → { st, appr?, last4?, msg? } לשרת. code – לתצוגה במחשב בלבד
+async function stnCharge(job) {
+  const nm = await get('nm');
+  const shape = nm && nm.ok && nm.tries ? (nm.tries.find((x) => !x.err) || {}).shape : 'pos';
+  let term;
+  try { term = await stnTerm(shape); } catch (e) {
+    return { r: { st: 'cancel', msg: 'המסוף לא זמין (' + String(e.code || 'fail').slice(0, 20) + ') – לא חויב' }, code: 'term-' + (e.code || 'fail') }; // 001 לא נשלח
+  }
+  const ka = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 20e3); // ה-service worker נשאר ער בזמן החיוב
+  let r;
+  try { r = await (self.__cxTest.nmSend || nmSend)(stnMsg(shape, EMV.sale001(job.amt, term, Date.now())), STN_NM_MS); } finally { clearInterval(ka); }
+  if (r.err === 'nm-missing' || r.err === 'nm-forbidden') return { r: { st: 'cancel', msg: 'הגשר למסוף לא מותקן במחשב – לא חויב' }, code: r.err };
+  if (r.err) return { r: { st: 'unk', msg: 'אין תשובה מהמסוף – בדקו במסוף אם החיוב עבר' }, code: r.err };
+  const c = EMV.classify001(EMV.xmlOf(r.reply));
+  const out = { st: c.st };
+  if (c.st === 'ok') { out.appr = c.appr; out.last4 = c.last4; }
+  if (c.msg) out.msg = c.msg;
+  return { r: out, code: c.code, ms: r.ms };
+}
+// שליחת תוצאה – 3 ניסיונות; לא הצליח → stnPend (נשלח שוב בסבב הבא). שגיאה ודאית מהשרת (העסקה כבר הוכרעה / לא נלקחה) – לא חוזרים
+async function stnDone(id, r) {
+  for (let i = 0; i < 3; i++) {
+    try { await ppCall({ op: 'done', id, r }, 20e3); return true; } catch (e) {
+      if (/^(not-claimed|bad-res|bad-id|no-card-tx)$/.test(e.code)) return true;
+      if (i < 2) await sleep(1500 * (i + 1));
+    }
+  }
+  const p = (await get('stnPend')) || [];
+  if (!p.some((x) => x.id === id)) p.push({ id, r, at: Date.now() });
+  await set({ stnPend: p.slice(-20) });
+  return false;
+}
+async function stnFlush() {
+  const p = (await get('stnPend')) || [];
+  if (!p.length) return;
+  const left = [];
+  for (const x of p) { if (Date.now() - x.at > 24 * 3600e3) continue; try { await ppCall({ op: 'done', id: x.id, r: x.r }, 20e3); } catch (e) { if (!/^(not-claimed|bad-res|bad-id|no-card-tx)$/.test(e.code)) left.push(x); } }
+  await set({ stnPend: left });
+}
+async function stnLoop() {
+  if (stnRun) return;
+  stnRun = true;
+  let fails = 0;
+  try {
+    for (;;) {
+      const st = (await get('stn')) || {};
+      if (!st.on || !(await get('token'))) return;
+      await chrome.runtime.getPlatformInfo(); // מאפס את שעון ההירדמות של ה-service worker
+      await stnFlush().catch(() => {});
+      let j;
+      try { j = await ppCall({ op: 'next' }, 40e3); fails = 0; } catch (e) {
+        fails++;
+        await stnSet({ err: String(e.code || 'net').slice(0, 30), errAt: Date.now() });
+        if (e.code === 'auth' || e.code === 'biz-off') return;
+        await sleep(Math.min(20e3, 2e3 * fails));
+        continue;
+      }
+      if (j.off) { await stnSet({ off: true, beat: Date.now(), err: null }); await sleep(25e3); continue; }
+      await stnSet({ off: false, beat: Date.now(), err: null });
+      if (!j.job) continue;
+      if (nmBusy) { await stnDone(j.job.id, { st: 'cancel', msg: 'המחשב היה באמצע בדיקת מסוף – לא חויב' }); continue; }
+      nmBusy = true;
+      let res;
+      try { res = await stnCharge(j.job); } catch (e) { res = { r: { st: 'unk', msg: 'תקלה בעמדה – בדקו במסוף' }, code: 'crash' }; } finally { nmBusy = false; }
+      await stnSet({ last: { at: Date.now(), amt: j.job.amt, st: res.r.st, code: String(res.code || '').slice(0, 30), ms: res.ms || null } });
+      await stnDone(j.job.id, res.r);
+    }
+  } finally { stnRun = false; }
+}
+async function stnKick() { const st = await get('stn'); if (st && st.on) stnLoop().catch(() => { stnRun = false; }); }
+async function stnToggle(on) {
+  if (on) {
+    const nm = await get('nm');
+    if (!nm || !nm.ok) return { ok: false, code: 'stn-nm' };
+    await stnSet({ on: true, since: Date.now(), err: null });
+    stnKick();
+  } else await stnSet({ on: false });
+  return { ok: true };
+}
 async function handle(m) {
   if (m.t === 'status') {
     const [token, st, run, biz, disc, discSt, d] = await Promise.all([get('token'), get('st'), get('run'), get('biz'), get('disc'), get('discSt'), chrome.alarms.get('daily')]);
     return { ok: true, connected: !!token, backend: self.CX_CFG.backend, ver: VER, biz: biz || null, st: st || {}, sched: await sched(), next: d ? d.scheduledTime : null, busy,
       run: run ? { st: run.st, step: run.step, day: run.days && run.days[run.day], days: (run.days || []).length, err: run.err, retryAt: run.retryAt, manual: run.manual, req: !!run.req } : null,
-      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null, promo: (await get('promoSt')) || null, promoHalt: (await get('promoHalt')) || null, pp: ppSum(await get('pp')), nm: (await get('nm')) ? { at: (await get('nm')).at, code: (await get('nm')).code } : null };
+      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null, promo: (await get('promoSt')) || null, promoHalt: (await get('promoHalt')) || null, pp: ppSum(await get('pp')), nm: (await get('nm')) ? { at: (await get('nm')).at, code: (await get('nm')).code } : null, stn: (await get('stn')) || null, stnPend: ((await get('stnPend')) || []).length };
   }
   if (m.t === 'syncNow') { if (busy) return { ok: false, code: 'busy' }; startRun({ manual: true }).catch(() => {}); return { ok: true }; }
   if (m.t === 'disc') { if (busy) return { ok: false, code: 'busy' }; runDisc().catch(() => {}); return { ok: true }; }
@@ -2956,6 +3069,8 @@ async function handle(m) {
   if (m.t === 'ppStop') return ppStop('stop');
   if (m.t === 'ppSend') return ppSend();
   if (m.t === 'nmTest') return nmTest(); // 0.1.39
+  if (m.t === 'stnOn') return stnToggle(true);
+  if (m.t === 'stnOff') return stnToggle(false);
   if (m.t === 'getNM') { const r = await get('nm'); return r ? { ok: true, rep: r } : { ok: false, code: 'none' }; }
   if (m.t === 'getPP') { const p = await get('pp'); return p && (p.recs || p.other) ? { ok: true, rep: ppData(p) } : { ok: false, code: 'none' }; }
   if (m.t === 'getDisc') { const d = await get('disc'); return { ok: !!d, rep: d ? d.rep : null }; }
@@ -2990,4 +3105,4 @@ const promoTest = async (h) => { const t = await ownTab(false); try { return awa
 // promoVals (0.1.33): ערכי המבצעים לבד (בלי כל ההיכרות), מרשימת המבצעים בכתובת הנתונה; יומן הרשת מודלק לפני ומכובה בסוף
 // הנעילה busy גם כאן (כמו runDisc): בלעדיה alarm של חצי שעה מריץ prodTick באותה לשונית באמצע הבדיקה. מחכים לריצה שכבר רצה (עד 10 דקות)
 const promoValsTest = async (h) => { for (const end = Date.now() + 600e3; busy && Date.now() < end;) await sleep(500); if (busy) return { st: 'busy' }; busy = true; let t; try { t = await ownTab(false); await inMain(t, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {}); return await promoVals(t, h || '#/advanced-promotions'); } finally { busy = false; await inMain(t, () => window.__cxHook && window.__cxHook.discover(false)).catch(() => {}); } };
-self.__cxTest = { nmTest, nmXml003, nmSend: null, ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };
+self.__cxTest = { nmTest, nmXml003, nmSend: null, stnLoop, stnCharge, stnToggle, ppUrl, ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };

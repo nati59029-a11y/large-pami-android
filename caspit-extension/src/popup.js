@@ -21,6 +21,8 @@ async function load() {
   $('ppdl').classList.toggle('hide', !(s.pp && (s.pp.n || s.pp.other)));
   $('nm').textContent = s.nm ? nmTxt(s.nm.code) + ' (' + new Date(s.nm.at).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ')' : 'לא נבדק';
   $('nmdl').classList.toggle('hide', !s.nm);
+  $('stn').textContent = stnTxt(s.stn, s.stnPend);
+  $('stnb').textContent = s.stn && s.stn.on ? 'כיבוי עמדת מסוף האשראי' : 'הפעלת עמדת מסוף אשראי';
   $('sync').disabled = !s.connected || s.busy;
   $('disc').disabled = s.busy;
   $('ppush').disabled = !s.connected || s.busy;
@@ -179,4 +181,26 @@ $('nmdl').addEventListener('click', async () => {
   a.href = url; a.download = 'caspit-pinpad-bridge-' + new Date().toISOString().slice(0, 10) + '.json';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+});
+
+// 0.1.39: עמדת מסוף אשראי – חיובים מהקופה של האפליקציה (גם מהטאבלט) עוברים למסוף שמחובר למחשב הזה
+const STN_ST = { ok: 'אושר', no: 'לא אושר', cancel: 'בוטל', unk: 'לא ודאי' };
+function stnTxt(t, pend) {
+  if (!t || !t.on) return 'כבויה';
+  const f = (x) => new Date(x).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+  let s = t.err ? 'פועלת · אין חיבור לשרת (' + t.err + ')' : t.off ? 'פועלת · בקופה לא נבחר "המסוף שמחובר למחשב החנות"' : 'פועלת · מחוברת' + (t.beat ? ' (' + f(t.beat) + ')' : '');
+  if (t.last) s += ' · חיוב אחרון ' + f(t.last.at) + ': ' + (STN_ST[t.last.st] || t.last.st) + ' ' + (t.last.amt / 100).toFixed(2) + ' ₪';
+  if (pend) s += ' · ' + pend + ' תוצאות ממתינות לשליחה';
+  return s;
+}
+$('stnb').addEventListener('click', async () => {
+  const s = await send({ t: 'status' });
+  const on = !!(s && s.stn && s.stn.on);
+  if (!on && !confirm('הפעלת עמדת מסוף אשראי.\n\nמעכשיו חיוב "אשראי במסוף" מהקופה של האפליקציה (גם מהטאבלט) יישלח למסוף שמחובר למחשב הזה.\nהמחשב ו-Chrome צריכים להישאר פתוחים. לא לחייב באותו רגע גם מהקופה של כספית.\n\nלהפעיל?')) return;
+  $('stnb').disabled = true;
+  const r = await send({ t: on ? 'stnOff' : 'stnOn' });
+  $('stnb').disabled = false;
+  if (!r || !r.ok) { msg(r && r.code === 'stn-nm' ? 'קודם צריך "בדיקת חיבור למסוף" שמצליחה.' : self.CxPlan.msgOf(r && r.code), 'bad'); return; }
+  msg(on ? 'עמדת מסוף האשראי כובתה.' : 'עמדת מסוף האשראי פועלת.', 'ok');
+  load();
 });

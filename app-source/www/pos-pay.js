@@ -58,14 +58,14 @@ if(typeof document==='undefined')return;
 
 const U=()=>root.PosUI;
 const cardHist=[];
-/* גל 3: אשראי במסוף מחובר. המצב (poscfg/card: on, mode) נקרא מהשרת ונשמר לדקה */
+/* גל 3: אשראי במסוף מחובר. המצב (poscfg/card: on, mode) נקרא מהשרת ונשמר לדקה. 13.12.2026: גם 'pinpad' – המסוף שמחובר למחשב החנות (רובוט כספית מבצע; אותו מסלול מכל מכשיר) */
 const TERM={mode:'off',at:0};
 const lsg=k=>{try{return root.localStorage.getItem(k)}catch(e){return null}};
 const gSY=()=>{try{return typeof SY!=='undefined'?SY:null}catch(e){return null}};
 function myDev(){try{const s=gSY(),o=JSON.parse(lsg('lp-pos-dev')||'null');return o&&s&&o.bizId===s.bizId&&/^K[1-9][0-9]{0,3}$/.test(o.dev||'')?o.dev:''}catch(e){return''}}
 const fnc=(n,d)=>{d=Object.assign({},d);const s=gSY();if(s&&s.sa&&s.bizId)d.bizId=s.bizId;return root.fnCall(n,d)};
 async function termLoad(){if(Date.now()-TERM.at<60000)return TERM.mode;
- try{const j=await fsx('/poscfg/card');const fv=typeof fvj==='function'?fvj:root.fvj;const o=j&&j.fields?fv({mapValue:j}):null;TERM.mode=o&&o.on===true&&['mock','cardcom'].includes(o.mode)?o.mode:'off';TERM.at=Date.now()}
+ try{const j=await fsx('/poscfg/card');const fv=typeof fvj==='function'?fvj:root.fvj;const o=j&&j.fields?fv({mapValue:j}):null;TERM.mode=o&&o.on===true&&['mock','cardcom','pinpad'].includes(o.mode)?o.mode:'off';TERM.at=Date.now()}
  catch(e){TERM.mode='off';TERM.at=Date.now()-50000}return TERM.mode}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const refId=()=>{const a=new Uint8Array(8);try{root.crypto.getRandomValues(a)}catch(e){for(let i=0;i<8;i++)a[i]=Math.floor(Math.random()*256)}return'c'+Date.now().toString(36)+Array.from(a,b=>b.toString(16).padStart(2,'0')).join('')};

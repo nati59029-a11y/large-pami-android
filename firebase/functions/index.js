@@ -414,6 +414,8 @@ Object.assign(exports, require('./pos-backup'));
 // POS:W3 – קופה גל 3 (19.11.2026): אשראי במסוף מחובר – posCardCfg (מנהל־על), posCardStart, posCardStatus, posCardCancel (pos-card.js).
 // הספק מופשט (lib/pos-card-prov.js): מסוף מדומה עכשיו, CardCom אחרי שיגיע תיעוד. לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./pos-card'));
+// 13.12.2026: אשראי במסוף שמחובר למחשב החנות – cxPP (HTTP לרובוט כספית, עמדת מסוף אשראי) – pos-card-pp.js
+Object.assign(exports, require('./pos-card-pp'));
 // /POS:M7
 // כפתורים בהתראת הטלפון (16.11.2026): pushAct – "טופל" / "הזכר לי מחר" / "בעוד שעה" עם אסימון חד־פעמי (onRequest, us-central1 בלבד). push-act.js
 Object.assign(exports, require('./push-act'));
