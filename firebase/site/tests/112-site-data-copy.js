@@ -189,6 +189,9 @@ describe('א4: כלי העתקת נתוני האתר (copy-site-data.js)', () =>
       for (const f of fs.readdirSync(d, { withFileTypes: true })) {
         if (['node_modules', 'test', 'tests'].includes(f.name)) continue;
         const p = path.join(d, f.name);
+        // א8 (איחוד עם א5–א7): site-*.js בשרת האפליקציה הם הגשרים שכותבים למסד site (sdb: products, categories, app_status) –
+        // אלה אוספים של האתר ולא של האפליקציה, ולכן לא נספרים כאן
+        if (!f.isDirectory() && /^site-/.test(f.name)) continue;
         if (f.isDirectory()) walk(p); else if (/\.(js|cjs|mjs)$/.test(f.name)) files.push(p);
       }
     })(path.join(appRoot, 'functions'));
