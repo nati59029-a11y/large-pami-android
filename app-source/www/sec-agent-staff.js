@@ -66,16 +66,18 @@ function chatH(S){
  if(!G.ld)loadChat();
  const L=X.msgs||[];
  const body=(L.length?L.map(bub).join(''):`<div class="secmsg a">שלום! אני גיטי. אפשר לשאול אותי כל שאלה כללית, לבקש עזרה בכתיבה וניסוח, לחפש באינטרנט, ולשאול איך עושים משהו באפליקציה. אין לי גישה לכספים, לשכר ולנתונים של עובדים אחרים.</div>`)+(G.err?`<p class="note">${esc(G.err)}</p>`:'');
- const busy=G.sending?`<div class="secmsg a sectyp" id="secWait" role="status" aria-live="polite"><span class="sectypt">כותבת</span><span class="sectypd" aria-hidden="true"><i></i><i></i><i></i></span></div>`:'';
+ const WKu=window.__secWk;/* 13.12.2026: מעל 5 שניות – מה גיטי עושה, זמן משוער, ושאפשר לצאת (secretary.js) */const busy=G.sending?`<div class="secmsg a sectyp" id="secWait" role="status" aria-live="polite" data-l="כותבת">${WKu?WKu.inner('כותבת'):'<span class="sectypt">כותבת</span><span class="sectypd" aria-hidden="true"><i></i><i></i><i></i></span>'}</div>`:'';
  return (root.__secJob?root.__secJob.barH():'')+`<div id="secChat">${body}${busy}</div>
  <form data-f="gstfAskF" id="gstfForm" style="margin-top:10px"><textarea class="secin" name="q" maxlength="2000" placeholder="כתבו שאלה…" aria-label="שאלה לגיטי">${esc(G.draft||'')}</textarea>
  <div class="row" style="margin-top:8px"><button class="btn grow" style="min-height:44px"${G.sending?' disabled':''}>שליחה</button></div></form>
  <p class="note" style="margin:6px 0 0">עד ${esc(String(S.rate||30))} הודעות בשעה. גיטי עלולה לטעות – לפני החלטה חשובה כדאי לבדוק עם המנהל. מנהל העסק לא רואה את תוכן השיחה; מנהל המערכת יכול לקרוא אותה לצורך תמיכה.</p>`}
 FRM.gstfAskF=async f=>{const q=String(fd(f).q||'').trim();if(!q||G.sending)return;
  X.msgs=X.msgs||[];X.msgs.push({role:'u',text:q,t:Date.now()});G.sending=1;G.draft='';rerender();
- try{const r=await fnCall('secChat',{text:q});X.msgs.push({role:'a',id:r.id||'',text:r.reply,src:r.src||[],cards:r.cards||[],files:r.files||[],sx:Array.isArray(r.sx)?r.sx:[],t:Date.now()})}
+ const WKu=window.__secWk,rid=WKu?WKu.start('c'):'';let wok=false;
+ try{const d={text:q};if(rid)d.rid=rid;let r;try{r=await fnCall('secChat',d)}catch(e0){if(!(e0&&e0.offline)||!rid)throw e0;const mid=await WKu.wait(rid);if(mid===null)throw e0;if(mid&&!WKu.has(mid)){const add=await WKu.fetch(mid,false);add.filter(m=>m.role==='a').forEach(m=>X.msgs.push(m))}wok=true;return}
+  wok=true;if(r.id&&WKu&&WKu.has(r.id))return;X.msgs.push({role:'a',id:r.id||'',text:r.reply,src:r.src||[],cards:r.cards||[],files:r.files||[],sx:Array.isArray(r.sx)?r.sx:[],t:Date.now()})}
  catch(e){X.msgs.push({role:'a',text:msg(e),t:Date.now()});if(e&&e.reason==='rate-limit')G.draft=q;if(e&&(e.reason==='not-manager'||e.reason==='staff-disabled')){G.st=null;setCache(false)}}
- finally{G.sending=0;rerender();try{const c=document.getElementById('secChat');if(c&&c.lastElementChild)c.lastElementChild.scrollIntoView({block:'end'})}catch(e){}}};
+ finally{if(rid)WKu.end(wok);G.sending=0;rerender();try{const c=document.getElementById('secChat');if(c&&c.lastElementChild)c.lastElementChild.scrollIntoView({block:'end'})}catch(e){}}};
 
 {const v0=V.sec;V.sec=function(){
  try{
