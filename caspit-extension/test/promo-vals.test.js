@@ -146,7 +146,7 @@ test('0.1.33 שורות שלא צוירו (ag-grid מצייר 10): גלילה ב
 });
 
 // 0.1.35 (כספית האמיתית: pageErr 'not-found', נקראו 19 מתוך 81): 81 מבצעים, 19 בעמוד – כל העמודים בכל מבנה של "הבא"
-for (const pm of ['', 'he', 'wrap', 'two']) {
+for (const pm of ['', 'he', 'wrap', 'two', 'rtl']) {
   test(`0.1.35 מעבר עמודים: 81 מבצעים, 19 בעמוד, "הבא" במבנה ${pm || 'ref + aria-label Next Page'} → כל 81, 5 עמודים, בלי לחיצות אסורות`, async () => {
     const r = await run({ agPvN: '81', agPvPs: '19', agPvPgMode: pm });
     assert.equal(r.st, 'ok', JSON.stringify(Object.assign({}, r, { promos: undefined, schema: undefined })).slice(0, 1500));

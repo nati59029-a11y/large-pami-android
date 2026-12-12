@@ -256,6 +256,25 @@ const ORG = M({ v: N(1), branches: A([M({ id: S('br1'), name: S('נחל לכיש
   await page.selectOption('[data-c=olPr] >> nth=1', '1'); await H.settle(page, 200); const mF2 = await manV();
   await page.selectOption('[data-c=olPr] >> nth=1', '-1'); await H.settle(page, 200); const mF3 = await manV(); const dF = await save();
   check('11ו כמה מבצעים: רשימה לכל קו (2 מבצעים + "בלי מבצע"); ברירת מחדל 15+15=30; קו אחד במבצע כמות → 15; שניהם → 40; אחד "בלי מבצע" → 0; pr נשלח לשרת', oF.join() === '0,1,-1' && mF0 === '30' && mF1 === '15' && mF2 === '40' && mF3 === '0' && !!dF && dF.cell.lines[0].pr === 1 && dF.cell.lines[1].pr === -1 && srvNet(dF) === 10.5, { oF, mF0, mF1, mF2, mF3, lines: dF && dF.cell.lines });
+  { // 11ז (12.12.2026): קו חדש בלי ניוד; "אותה חבילה כמו קו 1"; רווח משוער (רשות)
+    await build('0529998885', ['pP']); const nCk = calls.filter((c) => c.n === 'checkLines').length;
+    await page.click('[data-a=olAdd]'); await H.settle(page, 200);
+    await page.click('[data-a=olNw][data-v="1"] >> nth=1'); await H.settle(page, 200);
+    const tNw = await page.innerText('#olin'); const noSameNw = (await page.$$('[data-c=olSame]')).length === 1;
+    await page.check('[data-c=olSamePk] >> nth=0'); await H.settle(page, 300);
+    const selHidden = (await page.$$('[data-c=olSel][data-f=plan]')).length === 1; const tPk = await page.innerText('#olin');
+    await page.click('[data-a=olAdd]'); await H.settle(page, 200); await page.fill('[data-i=olF][data-f=phone] >> nth=1', '0534444499'); await H.settle(page, 300);
+    await page.check('[data-c=olSamePk] >> nth=1'); await H.settle(page, 300);
+    await page.fill('[data-i=olProf]', 'abc'); const bad = await save(); const tBad = globalThis.__T;
+    await page.fill('[data-i=olProf]', '120.5'); await page.setViewportSize({ width: 360, height: 780 }); await H.settle(page, 150);
+    const w = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); await page.evaluate(() => document.querySelectorAll('[data-ol]')[1].scrollIntoView({ block: 'start' })); await shot('הזמנה-קו-חדש'); await page.setViewportSize({ width: 390, height: 844 }); await H.settle(page, 100);
+    const dG = await save(); const L = dG && dG.cell && dG.cell.lines;
+    const ckNw = calls.slice(0).filter((c) => c.n === 'checkLines').length - nCk;
+    check('11ז קו חדש (בלי ניוד): בלי "הטלפון של הלקוח" ובלי בדיקת ניוד, nw נשלח בלי טלפון; "אותה חבילה כמו קו 1" – בלי בחירת חבילה, אותה חבילה/חברה/מבצע; רווח משוער: טקסט נחסם, 120.5 נשלח כ-prof; 360px',
+      /קו חדש/.test(tNw) && /מספר הקו החדש/.test(tNw) && noSameNw && selHidden && /אותה חבילה כמו קו 1/.test(tPk) && /פרטנר חדשה/.test(tPk) && !bad && /רווח משוער/.test(tBad) &&
+      !!L && L.length === 3 && L[1].nw === true && !L[1].phone && !L[1].same && L[1].plan === 'pP' && L[1].carrier === 'פרטנר' && L[2].plan === 'pP' && L[2].phone === '0534444499' && !L[2].nw && dG.cell.prof === 120.5 && w[0] <= w[1] && ckNw >= 1,
+      { L, prof: dG && dG.cell.prof, tBad, w, ckNw });
+  }
   { // 12 (2026-11-10): כרטיס לקוח – שדות מידע, חברת ניוד / נויד בפועל, סימון אדום "לא תקין"; הזמנה חדשה – סימון כשבוחרים את הלקוח; טופס עריכה
     await page.evaluate(() => { const g = document.getElementById('dlg'); if (g && g.open) g.close(); window.__oc.L = null; }); await goV('ocCard', 'p0509990000'); await H.settle(page, 900);
     const ct = await page.innerText('#main'); const red = await page.$$eval('#main [data-bad]', (e) => e.length);

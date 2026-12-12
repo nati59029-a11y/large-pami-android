@@ -245,7 +245,86 @@
       try { return { st: r.status, ct, sz: t.length, j: JSON.parse(t) }; } catch (e) { return { st: r.status, ct, err: 'not-json', sz: t.length }; }
     } catch (e) { return { st: 0, err: e && e.name === 'AbortError' ? 'timeout' : 'net' }; } finally { clearTimeout(tm); }
   }
+  // ---------- 0.1.36: האזנה למסוף האשראי (pp) – גם בדף הקופה, הקשבה בלבד ----------
+  // כבוי לגמרי עד שה-service worker מדליק (בעל העסק לחץ "האזנה למסוף אשראי" בחלון התוסף). גם כשדלוק: לא לוחצים, לא שולחים, לא משנים ולא מעכבים
+  // שום הודעה של הדף – רק מסתכלים על ההודעות שהדף מחליף עם התוסף של כספית (window.postMessage, chrome.runtime.sendMessage / connect, CustomEvent)
+  // ורושמים אותן אחרי ניקוי (lib/pp.js – נטען לפני הקובץ הזה, באותו עולם). ההעברה ל-bridge.js באירוע של document בשם שכולל את ה-nonce
+  // (לא window.postMessage – כדי שהדף והתוסף של כספית לא יקבלו הודעה זרה).
+  const PPX = window.CxPP || null;
+  const oDispatch = EventTarget.prototype.dispatchEvent, CE = window.CustomEvent;
+  const PP_MAX = 300, PP_OTHER = 15, PP_BUF = 50;
+  let ppN = null, ppInst = false, ppLive = false, ppCnt = 0, ppOther = 0, ppSkip = 0;
+  const ppBuf = [];
+  const ppEmit = (r) => {
+    if (!r) return;
+    if (!ppN) { if (ppBuf.length < PP_BUF) ppBuf.push(r); return; } // לפני ההדלקה (ppEarly) – בזיכרון של הדף בלבד, אחרי ניקוי
+    try { RA(oDispatch, document, [new CE('cxpp-' + ppN, { detail: JSON.stringify(r) })]); } catch (e) { /* */ }
+  };
+  const ppPush = (via, data) => {
+    if (!ppLive || !PPX) return;
+    try {
+      if (data && typeof data === 'object' && data.__cx) return; // ההודעות של התוסף שלנו
+      if (!PPX.rel(data)) { ppSkip++; if (ppOther >= PP_OTHER) return; ppOther++; ppEmit({ at: Date.now(), via: via + '-x', keys: PPX.keysOnly(data, 0) }); return; }
+      if (ppCnt >= PP_MAX) return;
+      ppCnt++;
+      ppEmit(PPX.rec(via, data));
+    } catch (e) { /* לא מפריעים לדף */ }
+  };
+  function ppInstall() {
+    if (ppInst || !PPX) return ppInst;
+    ppInst = true;
+    // הודעות חלון (גם מהתוסף של כספית בחזרה לדף) – מאזין פסיבי בלבד
+    RA(addEv, window, ['message', (e) => { ppPush(e.source === window ? 'msg' : 'msg-f', e.data); }, true]);
+    const rt = window.chrome && window.chrome.runtime;
+    try {
+      if (rt && typeof rt.sendMessage === 'function') {
+        const oSM = rt.sendMessage;
+        rt.sendMessage = function () {
+          const a = Array.prototype.slice.call(arguments);
+          ppPush('rt', typeof a[0] === 'string' ? a[1] : a[0]);
+          const li = a.length - 1;
+          if (li >= 0 && typeof a[li] === 'function') { const cb = a[li]; a[li] = function (r) { ppPush('rt-re', r); return cb.apply(this, arguments); }; }
+          const ret = oSM.apply(this, a);
+          if (ret && typeof ret.then === 'function') { try { ret.then((r) => ppPush('rt-re', r), () => {}); } catch (e) { /* */ } }
+          return ret;
+        };
+      }
+      if (rt && typeof rt.connect === 'function') {
+        const oC = rt.connect;
+        rt.connect = function () {
+          const p = oC.apply(this, arguments);
+          try {
+            if (p && typeof p.postMessage === 'function') { const oPM = p.postMessage; p.postMessage = function (m) { ppPush('port', m); return oPM.apply(this, arguments); }; }
+            if (p && p.onMessage && typeof p.onMessage.addListener === 'function') p.onMessage.addListener((m) => ppPush('port-re', m));
+          } catch (e) { /* */ }
+          return p;
+        };
+      }
+    } catch (e) { /* chrome.runtime לא ניתן להחלפה – נשארות הודעות החלון והאירועים */ }
+    try {
+      EventTarget.prototype.dispatchEvent = function (ev) {
+        try { if (ev instanceof CE && ev.detail != null && !/^cxpp-/.test(ev.type)) ppPush('ev-' + String(ev.type).replace(/[^\w-]/g, '').slice(0, 16), ev.detail); } catch (e) { /* */ }
+        return RA(oDispatch, this, arguments);
+      };
+    } catch (e) { /* */ }
+    ppEmit({ at: Date.now(), via: 'info', d: { rt: !!rt, sm: !!(rt && rt.sendMessage), cn: !!(rt && rt.connect), path: String(location.pathname || '').slice(0, 40), early: ppN ? 0 : 1 } });
+    return true;
+  }
+  // ppEarly – מ-content/pp-early.js (נרשם רק בזמן שההאזנה דלוקה): התקנה כבר בטעינה, כדי לא לפספס חיבור שהדף פותח מיד. בלי nonce – רק לזיכרון
+  function ppEarly() { if (!PPX) return false; ppLive = true; return ppInstall(); }
+  // pp(nonce) – הדלקה בלשונית (ה-service worker, אחרי שהדף נטען); pp(null) – כיבוי (המאזינים נשארים אבל לא רושמים כלום)
+  function pp(n) {
+    if (typeof n !== 'string' || n.length < 16) { ppN = null; ppLive = false; ppBuf.length = 0; return false; }
+    if (!PPX) return false;
+    ppN = n; ppLive = true;
+    ppInstall();
+    while (ppBuf.length) ppEmit(ppBuf.shift());
+    return true;
+  }
+  const ppStat = () => ({ on: !!ppN, live: ppLive, inst: ppInst, n: ppCnt, other: ppOther, skip: ppSkip });
+
   const api = Object.freeze({
+    pp, ppEarly, ppStat, // 0.1.36
     arm(n) { armed = typeof n === 'string' && n.length >= 16 ? n : null; sent = 0; return !!armed; },
     disarm() { armed = null; },
     discover(on) { disc = !!on; if (!disc) { log.length = 0; pv = false; schemas = {}; valsOn = false; valCap = {}; } return disc; },

@@ -170,6 +170,23 @@ describe('ניוד קווים – "שולם", היסטוריה ובדיקת ני
     // ההזמנה עצמה לא מתריעה על עצמה
     assert.equal((await call('checkLines', E1, { lines: [{ phone: '0521234567' }], ord: r.result.id })).result.hits.length, 0);
   });
+  it('12.12.2026: קו חדש בלי ניוד (nw) – טלפון רשות, לא נרשם ב-lineLog/ports ב"שולם"; רווח משוער (prof) נשמר; ולידציה', async () => {
+    const { p30 } = await setup();
+    await call('saveCust', E1, { cust });
+    const r = await order(E1, { lines: [{ phone: '0521234567', plan: p30 }, { nw: true, plan: p30 }, { nw: true, phone: '0531112222' }], prof: 120.5 }, { custId: 't' + TZ });
+    assert.equal(r.status, 'OK', r.text);
+    const c = (await get(`b/${A}/ord/${r.result.id}`)).cell;
+    assert.equal(c.n, 3); assert.equal(c.lines[1].nw, true); assert.equal(c.lines[1].phone, undefined); assert.equal(c.lines[2].phone, '0531112222'); assert.equal(c.prof, 120.5);
+    assert.equal((await call('markOrderPaid', E1, { id: r.result.id, method: 'cash' })).status, 'OK');
+    const L = await coll(`b/${A}/lineLog`);
+    assert.equal(L.length, 1); assert.equal(L[0].phone, '0521234567');
+    assert.equal((await get(`b/${A}/cust/t${TZ}`)).ports.length, 1);
+    const bad = async (cell, reason) => { const x = await order(E1, cell); assert.equal(x.reason, reason, JSON.stringify(cell) + x.text); };
+    await bad({ lines: [{ nw: true, same: true }] }, 'bad-lines');
+    await bad({ lines: [{ nw: 'כן' }] }, 'bad-lines');
+    await bad({ lines: [], prof: -5 }, 'bad-price');
+    await bad({ lines: [], prof: 'הרבה' }, 'bad-price');
+  });
   it('טווח: ניוד לפני 10 ימים בתוכנית 30 → התראה; לפני 40 → אין; בלי תוכנית – 60 יום', async () => {
     const { p30 } = await setup();
     const now = Date.now();
