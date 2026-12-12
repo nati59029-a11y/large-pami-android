@@ -592,7 +592,8 @@ function phsOf(v, main) {
 }
 // =====================================================================================
 // ניוד קווים (fb/ord-lines; החלטות 00:59, 01:45, 07:35, 07:38) – רק כשמנהל־העל הפעיל את cellular בעסק. כבוי = השרת דוחה כל שדה ניוד.
-//   ord/{id}.cell   { lines:[{phone, same?, tz?, sameTz?, plan?, carrier?}], n (כמות קווים – אוטומטי), ad?, bank?:{bank,br,acct}, ctz?, ack? }
+//   ord/{id}.cell   { lines:[{phone, same?, tz?, sameTz?, plan?, carrier?, nw?}], n (כמות קווים – אוטומטי), ad?, bank?:{bank,br,acct}, ctz?, ack?, prof? }
+//   12.12.2026: nw = קו חדש בלי ניוד (טלפון – רשות; לא נרשם ב-lineLog/ports ב"שולם"). prof = רווח משוער מהקווים (₪, רשות, מה שהעובד הזין)
 //   lineplan/{id}   { name, carrier, days (טווח התראה, ברירת מחדל 60), on, upd, details?, monthly?, ship?:{amt,pay}, sim?:{amt,pay}, promo? } – saveLinePlan
 //                   promo = { disc?, gifts?:[{pid,price}], qty?:{n,amt,scope?}, from?, to? } – מבצע של החבילה (פישוט 9.11 22:35)
 //                   promos = [promo, ...] (עד 5) – כמה מבצעים לחבילה (23:52). promo הישן נקרא כרשימה עם פריט אחד (LD.promosOf); שמירה חדשה כותבת promos ומוחקת promo.
@@ -668,16 +669,18 @@ function promoOf(p) {
 }
 function cleanCell(c, cust, cfg, plans) {
   if (!c || typeof c !== 'object' || Array.isArray(c)) throw bad('bad-cell', 'פרטי ניוד לא תקינים');
-  onlyKeys(c, ['lines', 'ad', 'bank', 'ctz', 'ack', 'man'], 'פרטי ניוד');
+  onlyKeys(c, ['lines', 'ad', 'bank', 'ctz', 'ack', 'man', 'prof'], 'פרטי ניוד');
   const o = { lines: [] };
   const L = c.lines == null ? [] : c.lines;
   if (!Array.isArray(L) || L.length > MAX_LINES) throw bad('bad-lines', `קווים לניוד: עד ${MAX_LINES}`);
   const seen = new Set();
   for (const l of L) {
     if (!l || typeof l !== 'object' || Array.isArray(l)) throw bad('bad-lines', 'קו לא תקין');
-    onlyKeys(l, ['phone', 'same', 'tz', 'sameTz', 'plan', 'carrier', 'pr', 'gift'], 'קו לניוד');
+    onlyKeys(l, ['phone', 'same', 'tz', 'sameTz', 'plan', 'carrier', 'pr', 'gift', 'nw'], 'קו לניוד');
     const r = {};
-    if (l.same === true) { if (!cust.phone) throw bad('bad-lines', 'אין טלפון ללקוח'); r.phone = cust.phone; r.same = true; } else r.phone = phone(l.phone);
+    if (l.nw != null && l.nw !== true) throw bad('bad-lines', 'קו חדש: true בלבד');
+    if (l.nw === true) { if (l.same === true) throw bad('bad-lines', 'קו חדש – בלי "הטלפון של הלקוח"'); r.nw = true; if (l.phone != null && l.phone !== '') r.phone = phone(l.phone); } // קו חדש: המספר עוד לא ידוע (רשות)
+    else if (l.same === true) { if (!cust.phone) throw bad('bad-lines', 'אין טלפון ללקוח'); r.phone = cust.phone; r.same = true; } else r.phone = phone(l.phone);
     if (l.sameTz === true) { if (!cust.tz) throw bad('bad-lines', 'אין ת.ז ללקוח'); r.tz = cust.tz; r.sameTz = true; } else if (l.tz != null && l.tz !== '') r.tz = tzOk(l.tz, 'ת.ז לניוד');
     if (l.plan != null && l.plan !== '') {
       const id = idOf(l.plan, 'תוכנית');
@@ -703,8 +706,7 @@ function cleanCell(c, cust, cfg, plans) {
       if (typeof l.carrier !== 'string' || !cfg.carriers.includes(l.carrier)) throw bad('bad-carrier', 'חברת ניוד: בחרו מהרשימה');
       r.carrier = l.carrier;
     }
-    if (seen.has(r.phone)) throw bad('bad-lines', 'אותו טלפון פעמיים');
-    seen.add(r.phone);
+    if (r.phone) { if (seen.has(r.phone)) throw bad('bad-lines', 'אותו טלפון פעמיים'); seen.add(r.phone); }
     o.lines.push(r);
   }
   o.n = o.lines.length; // כמות קווים – אוטומטי (07:35)
@@ -724,7 +726,8 @@ function cleanCell(c, cust, cfg, plans) {
   }
   if (c.ctz != null && c.ctz !== '') o.ctz = tzOk(c.ctz, 'ת.ז בעל הכרטיס');
   if (c.ack != null) { if (typeof c.ack !== 'boolean') throw bad('bad-cell', 'אישור לא תקין'); if (c.ack) o.ack = true; }
-  if (c.man != null && c.man !== '') o.man = money(c.man, 'סה"כ הנחה'); // מה שהעובד הזין (גם 0, גם מעל המוצע)
+  if (c.man != null && c.man !== '') o.man = money(c.man, 'סה"כ הנחה');
+  if (c.prof != null && c.prof !== '') o.prof = money(c.prof, 'רווח משוער מהקווים'); // 12.12.2026: רשות, לידיעה בלבד – לא משנה סכום // מה שהעובד הזין (גם 0, גם מעל המוצע)
   return o;
 }
 const PKG_KEYS = ['monthly', 'ship', 'sim', 'details', 'promo', 'promos'];
@@ -1529,7 +1532,7 @@ async function markOrderPaid(request) {
     // שלב 4: חשבונית פתוחה → קבלה; לקוח פרטי → חשבונית מס קבלה (החלטה 22). מתג כבוי – null, בלי שום קריאה נוספת שמשנה משהו
     const ar = await ARD.planOrder(tx, db, w, s, 'paid', Object.assign({}, paid, input.proofId ? { proofId: input.proofId } : {}));
     // ניוד: כל קו נרשם ב-lineLog (בדיקת ניוד חוזר בכל הסניפים) ובהיסטוריית ports של הלקוח (רק כשהמתג פעיל)
-    const cl = s.get('cell'), lines = cellOn(w) && cl && Array.isArray(cl.lines) ? cl.lines : [];
+    const cl = s.get('cell'), lines = cellOn(w) && cl && Array.isArray(cl.lines) ? cl.lines.filter((l) => l && !l.nw && l.phone) : []; // קו חדש (nw) – לא ניוד
     if (lines.length) {
       const cid = s.get('custId'), cref = typeof cid === 'string' && ID_RE.test(cid) ? db.doc('cust/' + cid) : null;
       const cs = cref ? await tx.get(cref) : null;
@@ -1566,7 +1569,7 @@ async function markOrderPaid(request) {
 // מוחק את רישומי lineLog של ההזמנה (כל מזהה, לפי ord) ומסיר מ-ports של הלקוח את מה שנוסף: לפי paid.pk, ובהזמנה ישנה – רק רשומה זהה לגמרי.
 async function linesUndo(tx, db, id, s) {
   const ll = await tx.get(db.collection('lineLog').where('ord', '==', id));
-  const pd = s.get('paid') || {}, cl = s.get('cell'), lines = cl && Array.isArray(cl.lines) ? cl.lines : [];
+  const pd = s.get('paid') || {}, cl = s.get('cell'), lines = cl && Array.isArray(cl.lines) ? cl.lines.filter((l) => l && !l.nw && l.phone) : [];
   const cid = s.get('custId'), cref = lines.length && typeof cid === 'string' && ID_RE.test(cid) ? db.doc('cust/' + cid) : null;
   const cs = cref ? await tx.get(cref) : null;
   return () => {
