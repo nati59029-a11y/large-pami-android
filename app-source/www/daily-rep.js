@@ -57,7 +57,7 @@ const loading=(T)=>({t:T,h:D.err?`<div class="card"><p class="note" style="margi
 const deny=T=>({t:T,h:'<div class="empty">התכונה לא פעילה בעסק הזה</div>'});
 
 /* ---------- קריאה ---------- */
-async function runQ(field,val,lim){const sq={from:[{collectionId:'dr'}],where:{fieldFilter:{field:{fieldPath:field},op:Array.isArray(val)?'IN':'EQUAL',value:Array.isArray(val)?{arrayValue:{values:val.map(v=>({stringValue:v}))}}:{stringValue:val}}},limit:lim||60};/* מערך = IN (ממתין לאישור: st) */if(field==='uid')sq.orderBy=[{field:{fieldPath:'day'},direction:'DESCENDING'}];/* היסטוריה: החדשים קודם (אינדקס uid+day). יום: where day== בלבד */
+async function runQ(field,val,lim){const sq={from:[{collectionId:'dr'}],where:{fieldFilter:{field:{fieldPath:field},op:Array.isArray(val)?'IN':'EQUAL',value:Array.isArray(val)?{arrayValue:{values:val.map(v=>({stringValue:v}))}}:{stringValue:val}}},limit:lim||60};if(!field){delete sq.where;sq.orderBy=[{field:{fieldPath:'day'},direction:'DESCENDING'}]}/* 12.12.2026: field ריק = כל העובדים (מנהל), החדשים קודם */ /* מערך = IN (ממתין לאישור: st) */if(field==='uid')sq.orderBy=[{field:{fieldPath:'day'},direction:'DESCENDING'}];/* היסטוריה: החדשים קודם (אינדקס uid+day). יום: where day== בלבד */
  const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:sq})});return(r||[]).filter(x=>x.document).map(x=>dec(x.document)).sort((a,b)=>String(b.day).localeCompare(String(a.day)))}
 const get404=async p=>{try{return dec(await fsx(p))}catch(e){if(e&&e.code===404)return null;throw e}};
 async function cfgLoad(){const c=await get404('/drcfg/main');D.cfg=c||{};if(D.csc){D.csc=0;D.cf=null}}
@@ -129,7 +129,7 @@ function myToday(){const t=todayIL(),c=D.cfg||{},id=SY.uid+'_'+t.replace(/-/g,''
  if(!q.on&&!isRepDay(t,c,SY.uid))return `<div class="card"><p class="note" style="margin:0">${q.sh?'אין לך משמרת היום – אין סיכום יום.':'היום ('+esc(fmtDay(t))+') אינו יום סיכום.'}</p></div>`;
  if(doc&&doc.st==='ok')return `<div class="card"><b>סיכום היום אושר</b><p class="note">הסיכום וההערות של המנהל מופיעים ב"היסטוריה".</p><button class="btn g w" data-a="drOpen" data-id="${esc(doc.id)}">לצפייה</button></div>`;
  return (doc?`<div class="card" style="padding:10px 14px"><div class="row" style="align-items:center"><b class="grow">${esc(fmtDay(t))}</b>${tag(doc)}</div></div>`:`<div class="card" style="padding:10px 14px"><b>${esc(fmtDay(t))}</b></div>`)+formH(doc)}
-function histH(L,onClick){return L.length?L.map(d=>`<button class="li" data-a="${onClick}" data-id="${esc(d.id)}"><div class="m"><b>${esc(fmtDay(d.day))}</b><small>${esc(d.n||'')}${d.e?' · '+d.e.length+' שליחות':''}</small></div>${tag(d)}${ico('chev')}</button>`).join(''):'<div class="empty">אין סיכומים</div>'}
+function histH(L,onClick,all){return L.length?L.map(d=>`<button class="li" data-a="${onClick}" data-id="${esc(d.id)}"><div class="m">${all?`<b>${esc(stf(d.uid)||d.n||d.uid||'')}</b><small>${esc(fmtDay(d.day))}`:`<b>${esc(fmtDay(d.day))}</b><small>${esc(d.n||'')}`}${d.e?' · '+d.e.length+' שליחות':''}</small></div>${tag(d)}${ico('chev','chev')}</button>`).join(''):'<div class="empty">אין סיכומים</div>'}
 /* 11.12.2026: בזמן טעינת כרטיס (או אחרי כשל) – מחרוזת HTML ולא אובייקט {t,h} (הוצג "[object Object]"), עם כפתור חזרה */
 const cardWait=()=>'<button class="btn g s" data-a="drBack" style="margin-bottom:8px">חזרה</button>'+loading('').h;
 function wView(id){const C=D.card;if(!C||C.id!==id){load('c'+id,()=>cardLoad(id));return cardWait()}
@@ -157,11 +157,11 @@ function dayH(){const c=D.cfg,L=D.dayL,by={};L.forEach(d=>{by[d.uid]=d});
  const rep=us.filter(u=>by[u]).length,ok=us.filter(u=>by[u]&&by[u].st==='ok').length;
  return `<div class="card"><label class="f"><span>יום</span><input type="date" value="${esc(D.day)}" data-c="drDay"></label>
  <p class="note" style="margin:0">${esc(fmtDay(D.day))}${c.att||isRepDay(D.day,c)||us.length?'':' · לא יום סיכום'}${us.length?` · שלחו ${rep} מתוך ${us.length} · אושרו ${ok}`:''}</p></div>
- ${us.length?us.map(u=>{const d=by[u],nm=stf(u)||(d&&d.n)||u;return d?`<button class="li" data-a="drOpen" data-id="${esc(d.id)}"><div class="m"><b>${esc(nm)}</b><small>${d.e?d.e.length+' שליחות':''}${d.ai==='cap'?' · בלי סיכום (תקרה)':''}</small></div>${tag(d)}${ico('chev')}</button>`:`<div class="li" style="cursor:default"><div class="m"><b>${esc(nm)}</b></div><span class="tag t4">${c.att?'קיבל הודעה, לא שלח':'לא שלח'}</span></div>`}).join(''):`<div class="empty">${c.att&&reqUids().length?'עוד אף עובד לא החתים יציאה וקיבל הודעה ביום הזה.':'אין עובדים חייבים בסיכום יום. אפשר לסמן במסך "עובדים".'}</div>`}`}
+ ${us.length?us.map(u=>{const d=by[u],nm=stf(u)||(d&&d.n)||u;return d?`<button class="li" data-a="drOpen" data-id="${esc(d.id)}"><div class="m"><b>${esc(nm)}</b><small>${d.e?d.e.length+' שליחות':''}${d.ai==='cap'?' · בלי סיכום (תקרה)':''}</small></div>${tag(d)}${ico('chev','chev')}</button>`:`<div class="li" style="cursor:default"><div class="m"><b>${esc(nm)}</b></div><span class="tag t4">${c.att?'קיבל הודעה, לא שלח':'לא שלח'}</span></div>`}).join(''):`<div class="empty">${c.att&&reqUids().length?'עוד אף עובד לא החתים יציאה וקיבל הודעה ביום הזה.':'אין עובדים חייבים בסיכום יום. אפשר לסמן במסך "עובדים".'}</div>`}`}
 function mHist(){const us=[...new Set([...reqUids(),...(D.staff||[]).filter(s=>s.role!=='manager').map(s=>s.uid)])];
- const sel=`<label class="f"><span>עובד</span><select data-c="drHu"><option value="">בחר עובד</option>${us.map(u=>`<option value="${esc(u)}"${u===D.hu?' selected':''}>${esc(stf(u)||u)}</option>`).join('')}</select></label>`;
- if(D.hu&&!D.hl)load('hl',async()=>{D.hl=await runQ('uid',D.hu,60)});
- return `<div class="card">${sel}</div>`+(D.hu?(D.hl?histH(D.hl,'drOpen'):'<div class="empty">טוען…</div>'):'<div class="empty">בחר עובד</div>')}
+ const sel=`<label class="f"><span>עובד</span><select data-c="drHu"><option value="">כל העובדים</option>${us.map(u=>`<option value="${esc(u)}"${u===D.hu?' selected':''}>${esc(stf(u)||u)}</option>`).join('')}</select></label>`;
+ if(!D.hl){const hu=D.hu;load('hl'+hu,async()=>{const L=hu?await runQ('uid',hu,60):await runQ(null,null,100);if(hu===D.hu)D.hl=L})}
+ return `<div class="card">${sel}</div>`+(D.hl?histH(D.hl,'drOpen',!D.hu):'<div class="empty">טוען…</div>')}
 function cardH(id){const C=D.card;if(!C||C.id!==id){load('c'+id,()=>cardLoad(id));return cardWait()}
  const d=C.doc,m=C.m||{},raw=d.st==='raw'||!m.sum,nm=stf(d.uid)||d.n||'';
  const aiN=d.ai==='cap'?'תקרת ה-AI החודשית הסתיימה, לכן מוצג מה שהעובד שלח, בלי סיכום AI.':d.ai==='err'?'הסיכום האוטומטי נכשל.':'';
@@ -189,7 +189,7 @@ function cfgH(){const c=D.cfg,F=D.cf||(D.cf={days:cfgDays(c).slice(),hr:String(c
  <button type="button" class="btn w" data-a="drCfgSave">שמור הגדרות</button>${cap}`}
 /* ממתין לאישור: כל הימים (st new/sum/raw), החדשים קודם */
 const PEND=['new','sum','raw'];
-function pendH(){const L=D.pend||[];return L.length?L.map(d=>{const nm=stf(d.uid)||d.n||d.uid;return `<button class="li" data-a="drOpen" data-id="${esc(d.id)}"><div class="m"><b>${esc(nm)}</b><small>${esc(fmtDay(d.day))}${d.e?' · '+d.e.length+' שליחות':''}${d.ai==='cap'?' · בלי סיכום (תקרה)':''}</small></div>${tag(d)}${ico('chev')}</button>`}).join(''):'<div class="empty">אין סיכומים שממתינים לאישור</div>'}
+function pendH(){const L=D.pend||[];return L.length?L.map(d=>{const nm=stf(d.uid)||d.n||d.uid;return `<button class="li" data-a="drOpen" data-id="${esc(d.id)}"><div class="m"><b>${esc(nm)}</b><small>${esc(fmtDay(d.day))}${d.e?' · '+d.e.length+' שליחות':''}${d.ai==='cap'?' · בלי סיכום (תקרה)':''}</small></div>${tag(d)}${ico('chev','chev')}</button>`}).join(''):'<div class="empty">אין סיכומים שממתינים לאישור</div>'}
 function mgrV(){const T='סיכום יום';
  if(!D.cfg){load('cfg',cfgLoad);return loading(T)}
  if(!D.staff){load('staff',staffLoad);return loading(T)}
@@ -222,7 +222,7 @@ function myStat(){if(!on()||mgr()||!isW())return null;if(!D.cfg){scFill();load('
  return doc.st==='ok'?{k:'ok',txt:'✓ אושר'}:{k:'wait',txt:'ממתין לאישור'}}
 const stCol=k=>k==='ok'?'var(--inc)':k==='new'?'var(--acc)':'var(--line)';
 window.drPin=()=>{try{const s=myStat();if(!s)return '';
- return `<button class="opt" data-a="go" data-v="dr" style="margin-bottom:10px;border-color:${stCol(s.k)}"><span>📝 <b>סיכום יום</b> · <span${s.k==='ok'?' style="color:var(--inc)"':''}>${esc(s.txt)}</span></span>${ico('chev')}</button>`}catch(e){return ''}};
+ return `<button class="opt" data-a="go" data-v="dr" style="margin-bottom:10px;border-color:${stCol(s.k)}"><span>📝 <b>סיכום יום</b> · <span${s.k==='ok'?' style="color:var(--inc)"':''}>${esc(s.txt)}</span></span>${ico('chev','chev')}</button>`}catch(e){return ''}};
 window.drTile=()=>{try{if(!on())return '';if(mgr())return `<button class="tile" data-a="addGo" data-v="dr" style="font-size:1rem">${ico('doc')}סיכום יום</button>`;
  const s=myStat();return s?`<button class="tile" data-a="go" data-v="dr" style="font-size:1rem;border-color:${stCol(s.k)}">${ico('doc')}סיכום יום<small style="display:block;font-size:.8rem;font-weight:600">${esc(s.k==='new'?'לא נשלח':s.k==='no'&&D.cfg&&D.cfg.att?'':s.txt)}</small></button>`:''}catch(e){return ''}};
 INP.drT=el=>{D.dr.txt=el.value};
