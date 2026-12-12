@@ -2889,12 +2889,62 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   handle(m).then(reply, (e) => reply({ ok: false, code: e.code || 'fail', msg: String(e.message || '') }));
   return true;
 });
+// 0.1.39: בדיקת הגשר למסוף האשראי – רק בלחיצה בחלון התוסף. שולחים פקודה אחת בלבד: 003 (מצב המסוף – לא חיוב ולא שום פעולה כספית)
+// למארח Native Messaging משלנו (com.largepami.pinpad, נרשם ב-install-pinpad-bridge.cmd), שמפנה לתוכנת המסוף של כספית (PinPadAddon.exe).
+// מנסים את צורת ההודעה שהתוסף של כספית שולח ({ positiveUseChannel, xml }), ואם התוכנה נסגרה / לא הבינה – גם { xml }. התשובה מנוקה (lib/pp.js) לפני שמירה ושליחה.
+const NM_HOST = 'com.largepami.pinpad', NM_MS = 75e3;
+let nmBusy = false;
+function nmXml003(now) {
+  const d = new Date(now), p = (n) => String(n).padStart(2, '0');
+  const rid = d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+  return '<Request>\n  <Command>003</Command>\n  <TimeoutInSeconds>60</TimeoutInSeconds>\n  <TermNo>1</TermNo>\n  <RequestId>' + rid + '</RequestId>\n</Request>';
+}
+// הודעת השגיאה של Chrome → קוד קצר
+function nmErr(m) {
+  const t = String(m || '');
+  if (/not found/i.test(t)) return 'nm-missing';
+  if (/forbidden/i.test(t)) return 'nm-forbidden';
+  if (/exited/i.test(t)) return 'nm-exited';
+  if (/communicating|invalid|message/i.test(t)) return 'nm-comm';
+  return 'nm-fail';
+}
+function nmSend(msg, ms) {
+  return new Promise((res) => {
+    const t0 = Date.now();
+    const to = setTimeout(() => res({ err: 'nm-timeout', ms: Date.now() - t0 }), ms);
+    try {
+      chrome.runtime.sendNativeMessage(NM_HOST, msg, (r) => {
+        clearTimeout(to);
+        const e = chrome.runtime.lastError;
+        res(e ? { err: nmErr(e.message), raw: String(e.message || '').slice(0, 120), ms: Date.now() - t0 } : { reply: r === undefined ? null : r, ms: Date.now() - t0 });
+      });
+    } catch (e) { clearTimeout(to); res({ err: 'nm-fail', raw: String(e.message || '').slice(0, 120), ms: Date.now() - t0 }); }
+  });
+}
+async function nmTest() {
+  if (nmBusy) return { ok: false, code: 'busy' };
+  nmBusy = true;
+  try {
+    const xml = nmXml003(Date.now()), tries = [];
+    for (const [shape, msg] of [['pos', { positiveUseChannel: true, xml }], ['xml', { xml }]]) {
+      const r = await (self.__cxTest.nmSend || nmSend)(msg, NM_MS);
+      tries.push({ shape, ms: r.ms, err: r.err || null, raw: r.raw ? PPL.mask(r.raw) : undefined, reply: r.err ? undefined : PPL.clean(r.reply, 0) });
+      if (!r.err || r.err === 'nm-missing' || r.err === 'nm-forbidden') break; // ענה / לא מותקן – אין טעם בצורה השנייה
+    }
+    const last = tries[tries.length - 1];
+    const res = { v: 1, kind: 'nm', ver: VER, at: Date.now(), ok: !last.err, code: last.err || 'ok', tries };
+    await set({ nm: res });
+    try { if (await get('token')) await (await api()).call('report', { kind: 'disc', data: res }); res.sent = true; } catch (e) { res.sent = false; }
+    await set({ nm: res });
+    return { ok: true, res };
+  } finally { nmBusy = false; }
+}
 async function handle(m) {
   if (m.t === 'status') {
     const [token, st, run, biz, disc, discSt, d] = await Promise.all([get('token'), get('st'), get('run'), get('biz'), get('disc'), get('discSt'), chrome.alarms.get('daily')]);
     return { ok: true, connected: !!token, backend: self.CX_CFG.backend, ver: VER, biz: biz || null, st: st || {}, sched: await sched(), next: d ? d.scheduledTime : null, busy,
       run: run ? { st: run.st, step: run.step, day: run.days && run.days[run.day], days: (run.days || []).length, err: run.err, retryAt: run.retryAt, manual: run.manual, req: !!run.req } : null,
-      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null, promo: (await get('promoSt')) || null, promoHalt: (await get('promoHalt')) || null, pp: ppSum(await get('pp')) };
+      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null, promo: (await get('promoSt')) || null, promoHalt: (await get('promoHalt')) || null, pp: ppSum(await get('pp')), nm: (await get('nm')) ? { at: (await get('nm')).at, code: (await get('nm')).code } : null };
   }
   if (m.t === 'syncNow') { if (busy) return { ok: false, code: 'busy' }; startRun({ manual: true }).catch(() => {}); return { ok: true }; }
   if (m.t === 'disc') { if (busy) return { ok: false, code: 'busy' }; runDisc().catch(() => {}); return { ok: true }; }
@@ -2905,6 +2955,8 @@ async function handle(m) {
   if (m.t === 'ppStart') return ppStart();
   if (m.t === 'ppStop') return ppStop('stop');
   if (m.t === 'ppSend') return ppSend();
+  if (m.t === 'nmTest') return nmTest(); // 0.1.39
+  if (m.t === 'getNM') { const r = await get('nm'); return r ? { ok: true, rep: r } : { ok: false, code: 'none' }; }
   if (m.t === 'getPP') { const p = await get('pp'); return p && (p.recs || p.other) ? { ok: true, rep: ppData(p) } : { ok: false, code: 'none' }; }
   if (m.t === 'getDisc') { const d = await get('disc'); return { ok: !!d, rep: d ? d.rep : null }; }
   if (m.t === 'sendDisc') {
@@ -2938,4 +2990,4 @@ const promoTest = async (h) => { const t = await ownTab(false); try { return awa
 // promoVals (0.1.33): ערכי המבצעים לבד (בלי כל ההיכרות), מרשימת המבצעים בכתובת הנתונה; יומן הרשת מודלק לפני ומכובה בסוף
 // הנעילה busy גם כאן (כמו runDisc): בלעדיה alarm של חצי שעה מריץ prodTick באותה לשונית באמצע הבדיקה. מחכים לריצה שכבר רצה (עד 10 דקות)
 const promoValsTest = async (h) => { for (const end = Date.now() + 600e3; busy && Date.now() < end;) await sleep(500); if (busy) return { st: 'busy' }; busy = true; let t; try { t = await ownTab(false); await inMain(t, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {}); return await promoVals(t, h || '#/advanced-promotions'); } finally { busy = false; await inMain(t, () => window.__cxHook && window.__cxHook.discover(false)).catch(() => {}); } };
-self.__cxTest = { ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };
+self.__cxTest = { nmTest, nmXml003, nmSend: null, ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };

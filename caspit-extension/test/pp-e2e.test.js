@@ -148,3 +148,24 @@ test('האזנה למסוף: נגמר הזמן → נעצרת לבד ב-tick ו�
   assert.equal(p.why, 'time');
   assert.ok(srv.ops('report').length > before);
 });
+
+// 0.1.39: בדיקת הגשר למסוף – בלי גשר מותקן: nm-missing (בלי ניסיון שני); עם תשובה מדומה: רק 003, תשובה מנוקה ונשלחת
+test('0.1.39: בדיקת הגשר – לא מותקן, ואז תשובה מדומה של המסוף', async () => {
+  const a = await sw.evaluate(() => self.__cxTest.nmTest());
+  assert.equal(a.res.code, 'nm-missing');
+  assert.equal(a.res.tries.length, 1);
+  const b = await sw.evaluate(async () => {
+    const sent = [];
+    self.__cxTest.nmSend = async (m) => { sent.push(m); return sent.length === 1 ? { err: 'nm-exited', ms: 5 } : { reply: { result: '<Response><Command>3</Command><TerminalId>0881234</TerminalId><ResultCode>0</ResultCode><ShvaCommStatus>9</ShvaCommStatus></Response>' }, ms: 900 }; };
+    try { return { r: await self.__cxTest.nmTest(), sent }; } finally { self.__cxTest.nmSend = null; }
+  });
+  assert.equal(b.sent.length, 2);
+  for (const m of b.sent) assert.match(m.xml, /^<Request>\n  <Command>003<\/Command>[\s\S]*<RequestId>\d{14}<\/RequestId>\n<\/Request>$/);
+  assert.equal(b.sent[0].positiveUseChannel, true);
+  assert.equal(b.r.res.code, 'ok');
+  const out = JSON.stringify(b.r.res);
+  assert.ok(!out.includes('0881234'));
+  assert.equal(b.r.res.tries[1].reply.result['{tags}'].ResultCode, '0');
+  const st = await sw.evaluate(() => chrome.storage.local.get('nm')).then((o) => o.nm);
+  assert.equal(st.code, 'ok');
+});
