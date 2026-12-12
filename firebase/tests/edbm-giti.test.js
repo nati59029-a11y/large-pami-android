@@ -613,6 +613,17 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.match(sent()[sent().length - 1].body, /העברנו/); assert.equal((await notes(/\|td\|aiimg$/)).length, 1);
     assert.equal(await get(`b/${A}/sec_cfg/edbai_day`), null);
   });
+  it('AI 3ב (12.12): מסמך רשמי – שיפור / ניקוי סריקה כן מבוצע (מודל התמונות נקרא, התמונה החדשה בתצוגה)', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
+    const aiF = aiR(PLAN1, [FIXOK, { intent: 'edit', ops: [{ op: 'img.ai', d: 0, k: 'scan' }] }], { t: 'official', page: true });
+    const aimg = imgOk(await solid(2400, 1800, { r: 0, g: 255, b: 0 }));
+    const o = await mailF('להוריד את השורה למטה', await bigJpg(), { ai: aiF, aimg });
+    assert.equal(o.r.auto, 'pv');
+    const y = await reply(o.x, { text: 'תנקו את הסריקה של התעודה' });
+    const r = await rwork(y.id, { ai: aiF, aimg });
+    assert.notEqual(r.r, 'hum', JSON.stringify(r)); assert.equal(IMQ.length, 1, 'מודל התמונות נקרא');
+    const [m] = await edbmA(); assert.ok(m.aim && Object.keys(m.aim).length === 1, JSON.stringify(m.aim));
+  });
   it('AI 4: התקרה היומית (aiDay) נגמרה → העריכה לא בוצעה ("לטיפול" aiimg עם הסיבה), שאר הבקשות בוצעו ונשלחו לאישור', async () => {
     await cfg({ aiDay: 1 }); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
     await put(`b/${A}/sec_cfg/edbai_day`, { d: require('../functions/secretary.js')._core.dayKey(Date.now()), n: 1 });

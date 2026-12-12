@@ -1483,7 +1483,7 @@ async function aiRun(db, mref, spec0, ops, ctx) {
     if (!dm) return 'img';
     const jpg = await sharp()(buf, LIM).autoOrient().resize(AIM.IN_PX, AIM.IN_PX, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 90 }).toBuffer();
     const g = guard[p] || (guard[p] = await aiGuard(db, jpg, o, now)); // סיווג לפני כל עריכה (פעם אחת לכל תמונה בסבב)
-    if (!g.ok) return g.why;
+    if (!g.ok && !(g.why === 'official' && AIM.OFF_OK.includes(op.k))) return g.why; // 12.12.2026: מסמך רשמי – רק שיפור / ניקוי סריקה
     if (!(await aiTake(db, now, ctx.cfg.aiDay, true))) return 'cap';
     const F = J.C.fitCap(dm.w, dm.h, J.C.CAP), e = await aiEdit(db, op, jpg, F.w, F.h, o, now);
     if (!e) return 'fail';
