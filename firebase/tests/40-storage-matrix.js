@@ -66,8 +66,8 @@ const OPS = {
     'delete-other':        (st) => st.ref(`sec_tmp/${H.OTHER}/seedvideo1.webm`).delete(),
   },
   _not_in_table: {
-    'read-other-path':   (st) => st.ref('products/p1.jpg').getMetadata(),
-    'create-other-path': (st) => up(st.ref('products/' + fresh()), new Uint8Array([1]), { contentType: 'image/jpeg' }),
+    'read-other-path':   (st) => st.ref('unlisted/p1.jpg').getMetadata(),
+    'create-other-path': (st) => up(st.ref('unlisted/' + fresh()), new Uint8Array([1]), { contentType: 'image/jpeg' }),
   },
 };
 

@@ -377,7 +377,7 @@
   },
   {
    "id": "M24",
-   "line": 3876,
+   "line": 3897,
    "snippet": "updateMask.fieldPaths=data'",
    "fn": "FRM.fbedit",
    "collection": "fb",
@@ -391,7 +391,7 @@
   },
   {
    "id": "M25",
-   "line": 3877,
+   "line": 3898,
    "snippet": "fsx('/fb/'+el.dataset.id,{method:'DELETE'})",
    "fn": "ACT.fbRm",
    "collection": "fb",
@@ -405,7 +405,7 @@
   },
   {
    "id": "M26",
-   "line": 4613,
+   "line": 4634,
    "snippet": "collectionId:coll||'bk'",
    "fn": "bkNames()",
    "collection": "bk",
@@ -419,7 +419,7 @@
   },
   {
    "id": "M27",
-   "line": 4613,
+   "line": 4634,
    "snippet": "collectionId:coll||'bk'",
    "fn": "bkNames('fb')",
    "collection": "fb",
@@ -433,7 +433,7 @@
   },
   {
    "id": "M28",
-   "line": 4614,
+   "line": 4635,
    "snippet": "fsx('/bk/'+encodeURIComponent(id),{method:'PATCH'",
    "fn": "bkPut",
    "collection": "bk",
@@ -447,7 +447,7 @@
   },
   {
    "id": "M29",
-   "line": 4632,
+   "line": 4653,
    "snippet": "fsx('/bk/'+encodeURIComponent(n),{method:'DELETE'})",
    "fn": "bkCloud",
    "collection": "bk",
@@ -461,7 +461,7 @@
   },
   {
    "id": "M30",
-   "line": 4643,
+   "line": 4664,
    "snippet": "fsx('/bk/meta')",
    "fn": "bkCloudGet",
    "collection": "bk",
@@ -475,7 +475,7 @@
   },
   {
    "id": "M31",
-   "line": 4644,
+   "line": 4665,
    "snippet": "fsx('/bk/d'+m.gen+'_'+k)",
    "fn": "bkCloudGet",
    "collection": "bk",
@@ -489,7 +489,7 @@
   },
   {
    "id": "M32",
-   "line": 4646,
+   "line": 4667,
    "snippet": "fsx('/bk/'+m.files[id].d+'_'+k)",
    "fn": "bkCloudGet",
    "collection": "bk",
@@ -559,7 +559,7 @@
   },
   {
    "id": "M37",
-   "line": 3932,
+   "line": 3953,
    "snippet": "map(x=>tkOf(x.document))",
    "fn": "tkLoad → tkQ('open') + tkQ('late') (עובד)",
    "collection": "tasks",
@@ -573,7 +573,7 @@
   },
   {
    "id": "M38",
-   "line": 3932,
+   "line": 3953,
    "snippet": "map(x=>tkOf(x.document))",
    "fn": "tkLoad → tkQ() (מנהל)",
    "collection": "tasks",
@@ -587,7 +587,7 @@
   },
   {
    "id": "M39",
-   "line": 3940,
+   "line": 3961,
    "snippet": "fsx('/tasks/'+id+'?'+mask.join('&')",
    "fn": "ACT.tkDone → tkPatch",
    "collection": "tasks",
@@ -602,7 +602,7 @@
   },
   {
    "id": "M40",
-   "line": 3940,
+   "line": 3961,
    "snippet": "fsx('/tasks/'+id+'?'+mask.join('&')",
    "fn": "CHG.tkimg → tkPatch",
    "collection": "tasks",
@@ -616,7 +616,7 @@
   },
   {
    "id": "M41",
-   "line": 3940,
+   "line": 3961,
    "snippet": "fsx('/tasks/'+id+'?'+mask.join('&')",
    "fn": "ACT.tkReq / tkOk / FRM.tkRej → tkPatch",
    "collection": "tasks",
@@ -630,7 +630,7 @@
   },
   {
    "id": "M42",
-   "line": 3940,
+   "line": 3961,
    "snippet": "fsx('/tasks/'+id+'?'+mask.join('&')",
    "fn": "FRM.tkCm → tkPatch({cAt,cBy})",
    "collection": "tasks",
@@ -645,7 +645,7 @@
   },
   {
    "id": "M43",
-   "line": 4111,
+   "line": 4132,
    "snippet": "fsx('/tasks?documentId='",
    "fn": "FRM.tkAdd",
    "collection": "tasks",
@@ -660,7 +660,7 @@
   },
   {
    "id": "M44",
-   "line": 4133,
+   "line": 4154,
    "snippet": "fsx('/tasks/'+t.id,{method:'DELETE'})",
    "fn": "ACT.tkDel",
    "collection": "tasks",
@@ -674,7 +674,7 @@
   },
   {
    "id": "M45",
-   "line": 4134,
+   "line": 4155,
    "snippet": "fsx('/tasks/'+el.dataset.id)",
    "fn": "ACT.tkImg",
    "collection": "tasks",
@@ -689,7 +689,7 @@
   },
   {
    "id": "M46",
-   "line": 4136,
+   "line": 4157,
    "snippet": "fsx('/tasks/'+id+'/c?pageSize=300'",
    "fn": "tkCmLoad",
    "collection": "tasks_c",
@@ -704,7 +704,7 @@
   },
   {
    "id": "M47",
-   "line": 4181,
+   "line": 4202,
    "snippet": "fsx('/tasks/'+id+'/c?documentId='",
    "fn": "FRM.tkCm",
    "collection": "tasks_c",
@@ -719,7 +719,7 @@
   },
   {
    "id": "M48",
-   "line": 4188,
+   "line": 4209,
    "snippet": "fsx('/tasks/'+id+'/c/'+cid,{method:'DELETE'})",
    "fn": "ACT.tkCmDel",
    "collection": "tasks_c",
@@ -761,7 +761,7 @@
   },
   {
    "id": "M51",
-   "line": 4061,
+   "line": 4082,
    "snippet": "fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:sq})});if(TKS.k!==k)return;",
    "fn": "tkSumLoad (עובד)",
    "collection": "tasks",
@@ -775,7 +775,7 @@
   },
   {
    "id": "M52",
-   "line": 4061,
+   "line": 4082,
    "snippet": "fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:sq})});if(TKS.k!==k)return;",
    "fn": "tkSumLoad (מנהל)",
    "collection": "tasks",
@@ -789,7 +789,7 @@
   },
   {
    "id": "M53",
-   "line": 4802,
+   "line": 4823,
    "snippet": "collectionId:'supinv'}],select",
    "fn": "supSync",
    "collection": "supinv",
@@ -803,7 +803,7 @@
   },
   {
    "id": "M54",
-   "line": 4809,
+   "line": 4830,
    "snippet": "await fsx('/supinv/'+id+'/p/'+k,{method:'PATCH'",
    "fn": "supSync",
    "collection": "supinv_p",
@@ -817,7 +817,7 @@
   },
   {
    "id": "M55",
-   "line": 4812,
+   "line": 4833,
    "snippet": "await fsx('/supinv/'+id,{method:'PATCH'",
    "fn": "supSync",
    "collection": "supinv",
@@ -831,7 +831,7 @@
   },
   {
    "id": "M56",
-   "line": 4815,
+   "line": 4836,
    "snippet": "await fsx('/supinv/'+id+'/p/'+k,{method:'DELETE'})",
    "fn": "supDel",
    "collection": "supinv_p",
@@ -845,7 +845,7 @@
   },
   {
    "id": "M57",
-   "line": 4816,
+   "line": 4837,
    "snippet": "await fsx('/supinv/'+id,{method:'DELETE'})",
    "fn": "supDel",
    "collection": "supinv",
@@ -859,7 +859,7 @@
   },
   {
    "id": "M58",
-   "line": 4826,
+   "line": 4847,
    "snippet": "collectionId:'supinv'}],where",
    "fn": "supLoad",
    "collection": "supinv",
@@ -873,7 +873,7 @@
   },
   {
    "id": "M59",
-   "line": 4837,
+   "line": 4858,
    "snippet": "fsx('/chunks/'+x.id+'_'+k)",
    "fn": "supImg",
    "collection": "chunks",
@@ -887,7 +887,7 @@
   },
   {
    "id": "M60",
-   "line": 4837,
+   "line": 4858,
    "snippet": "fsx('/supinv/'+x.id+'/p/'+k)",
    "fn": "supImg",
    "collection": "supinv_p",
@@ -901,7 +901,7 @@
   },
   {
    "id": "M61",
-   "line": 3940,
+   "line": 3961,
    "snippet": "fsx('/tasks/'+id+'?'+mask.join('&')",
    "fn": "FRM.tkCm → tkPatch({nc:'1'}) (עובד, לפני התגובה)",
    "collection": "tasks",
@@ -915,7 +915,7 @@
   },
   {
    "id": "M62",
-   "line": 3940,
+   "line": 3961,
    "snippet": "fsx('/tasks/'+id+'?'+mask.join('&')",
    "fn": "ACT.tkDone → tkPatch (עובד, משימה עם nc)",
    "collection": "tasks",
@@ -929,7 +929,7 @@
   },
   {
    "id": "M63",
-   "line": 3940,
+   "line": 3961,
    "snippet": "fsx('/tasks/'+id+'?'+mask.join('&')",
    "fn": "FRM.tkCm → tkPatch (מנהל, 'להחזיר לעובד')",
    "collection": "tasks",
@@ -943,7 +943,7 @@
   },
   {
    "id": "M64",
-   "line": 4925,
+   "line": 4946,
    "snippet": "collectionId:'appreq'}],select",
    "fn": "arLoad",
    "collection": "appreq",
@@ -958,7 +958,7 @@
   },
   {
    "id": "M65",
-   "line": 4957,
+   "line": 4978,
    "snippet": "fsx('/appreq?documentId='",
    "fn": "FRM.arAdd",
    "collection": "appreq",
@@ -973,7 +973,7 @@
   },
   {
    "id": "M66",
-   "line": 4960,
+   "line": 4981,
    "snippet": "fsx('/appreq/'+id+'/p?documentId='",
    "fn": "FRM.arAdd",
    "collection": "appreq_p",
@@ -988,7 +988,7 @@
   },
   {
    "id": "M67",
-   "line": 4963,
+   "line": 4984,
    "snippet": "fsx('/appreq/'+x.id+'/p/'+k),'data')",
    "fn": "ACT.arImg",
    "collection": "appreq_p",
@@ -1003,7 +1003,7 @@
   },
   {
    "id": "M68",
-   "line": 4973,
+   "line": 4994,
    "snippet": "fsx('/appreq/'+id+'?'+mask.join('&')",
    "fn": "FRM.arSt",
    "collection": "appreq",
@@ -1017,7 +1017,7 @@
   },
   {
    "id": "M69",
-   "line": 4979,
+   "line": 5000,
    "snippet": "fsx('/appreq/'+x.id+'/p/'+k,{method:'DELETE'})",
    "fn": "ACT.arDel",
    "collection": "appreq_p",
@@ -1031,7 +1031,7 @@
   },
   {
    "id": "M70",
-   "line": 4979,
+   "line": 5000,
    "snippet": "fsx('/appreq/'+x.id,{method:'DELETE'})",
    "fn": "ACT.arDel",
    "collection": "appreq",
@@ -1045,7 +1045,7 @@
   },
   {
    "id": "M71",
-   "line": 5083,
+   "line": 5104,
    "snippet": "collectionId:'closings'}]",
    "fn": "zcPull",
    "collection": "closings",
@@ -1059,7 +1059,7 @@
   },
   {
    "id": "M72",
-   "line": 5098,
+   "line": 5119,
    "snippet": "fsx('/closings/'+id+'?'+mask.join('&')",
    "fn": "zcMark",
    "collection": "closings",
@@ -1073,7 +1073,7 @@
   },
   {
    "id": "M74",
-   "line": 5224,
+   "line": 5245,
    "snippet": "fsx('/closings/'+id+'/p?documentId='",
    "fn": "FRM.zcSend",
    "collection": "closings_p",
@@ -1088,7 +1088,7 @@
   },
   {
    "id": "M75",
-   "line": 5228,
+   "line": 5249,
    "snippet": "fsx('/closings/'+x.id+'/p/'+k),'data')",
    "fn": "ACT.zcImg",
    "collection": "closings_p",
@@ -1102,7 +1102,7 @@
   },
   {
    "id": "M76",
-   "line": 5096,
+   "line": 5117,
    "snippet": "fsx('/closings/'+id+'/p/'+k+'?mask.fieldPaths=x')",
    "fn": "zcHasPics (zcPull)",
    "collection": "closings_p",
@@ -1116,7 +1116,7 @@
   },
   {
    "id": "M73",
-   "line": 5458,
+   "line": 5479,
    "snippet": "await fsx(':commit',{method:'POST',body:JSON.stringify({writes:w})})",
    "fn": "zcCommit (FRM.zcSend)",
    "collection": "closings + zlast",
@@ -1131,7 +1131,7 @@
   },
   {
    "id": "M96",
-   "line": 5298,
+   "line": 5319,
    "snippet": "collectionId:'cashout'}],where",
    "fn": "coLoad (coQ)",
    "collection": "cashout",
@@ -1146,7 +1146,7 @@
   },
   {
    "id": "M97",
-   "line": 5305,
+   "line": 5326,
    "snippet": "ZL[r]=zlParse(await fsx('/zlast/'+r))",
    "fn": "coLoad",
    "collection": "zlast",
@@ -1161,7 +1161,7 @@
   },
   {
    "id": "M98",
-   "line": 5456,
+   "line": 5477,
    "snippet": "let fwd=1;try{const z=zlParse(await fsx('/zlast/'+reg))",
    "fn": "zcCommit",
    "collection": "zlast",
@@ -1176,7 +1176,7 @@
   },
   {
    "id": "M99",
-   "line": 5461,
+   "line": 5482,
    "snippet": "async function zlRewind(reg,id){let z=null;try{z=zlParse(await fsx('/zlast/'+reg))",
    "fn": "zlRewind (FRM.zcNo)",
    "collection": "zlast",
@@ -1190,7 +1190,7 @@
   },
   {
    "id": "M100",
-   "line": 5463,
+   "line": 5484,
    "snippet": "fsx('/zlast/'+reg,{method:'DELETE'})",
    "fn": "zlRewind",
    "collection": "zlast",
@@ -1204,7 +1204,7 @@
   },
   {
    "id": "M101",
-   "line": 5464,
+   "line": 5485,
    "snippet": "fsx('/zlast/'+reg,{method:'PATCH'",
    "fn": "zlRewind",
    "collection": "zlast",
@@ -1218,7 +1218,7 @@
   },
   {
    "id": "M77",
-   "line": 5298,
+   "line": 5319,
    "snippet": "collectionId:'cashout'}],where",
    "fn": "coLoad (coQ)",
    "collection": "cashout",
@@ -1233,7 +1233,7 @@
   },
   {
    "id": "M78",
-   "line": 5298,
+   "line": 5319,
    "snippet": "collectionId:'cashout'}],where",
    "fn": "coSync (coQ)",
    "collection": "cashout",
@@ -1247,7 +1247,7 @@
   },
   {
    "id": "M79",
-   "line": 5298,
+   "line": 5319,
    "snippet": "collectionId:'cashout'}],where",
    "fn": "dpLoad (coQ)",
    "collection": "cashout",
@@ -1262,7 +1262,7 @@
   },
   {
    "id": "M80",
-   "line": 5298,
+   "line": 5319,
    "snippet": "collectionId:'cashout'}],where",
    "fn": "dqPull (coQ)",
    "collection": "cashout",
@@ -1276,7 +1276,7 @@
   },
   {
    "id": "M81",
-   "line": 5325,
+   "line": 5346,
    "snippet": "fsx('/cashout?documentId='+encodeURIComponent(it.id)",
    "fn": "coPush (pushItem)",
    "collection": "cashout",
@@ -1290,7 +1290,7 @@
   },
   {
    "id": "M82",
-   "line": 5382,
+   "line": 5403,
    "snippet": "try{await fsx('/cashout/'+id,{method:'DELETE'})}catch(e){if(e.code!==404)throw e}}",
    "fn": "coDrop (coSync)",
    "collection": "cashout",
@@ -1304,7 +1304,7 @@
   },
   {
    "id": "M83",
-   "line": 5381,
+   "line": 5402,
    "snippet": "async function coDrop(id){let d;try{d=await fsx('/cashout/'+id)}",
    "fn": "coDrop (coSync)",
    "collection": "cashout",
@@ -1318,7 +1318,7 @@
   },
   {
    "id": "M84",
-   "line": 5393,
+   "line": 5414,
    "snippet": "return await fsx('/cashout/'+id+'?'+Object.keys(fields)",
    "fn": "coSync",
    "collection": "cashout",
@@ -1332,7 +1332,7 @@
   },
   {
    "id": "M85",
-   "line": 5394,
+   "line": 5415,
    "snippet": "fsx('/cashout?documentId='+encodeURIComponent(id)",
    "fn": "coSync",
    "collection": "cashout",
@@ -1346,7 +1346,7 @@
   },
   {
    "id": "M86",
-   "line": 5502,
+   "line": 5523,
    "snippet": "fsx('/cashout/'+cid+'?updateMask.fieldPaths=zc&currentDocument.exists=true'",
    "fn": "coAssign",
    "collection": "cashout",
@@ -1360,7 +1360,7 @@
   },
   {
    "id": "M87",
-   "line": 5580,
+   "line": 5601,
    "snippet": "await fsx(':commit',{method:'POST',body:JSON.stringify({writes})})",
    "fn": "FRM.dpSend",
    "collection": "deposits + cashout",
@@ -1375,7 +1375,7 @@
   },
   {
    "id": "M88",
-   "line": 5582,
+   "line": 5603,
    "snippet": "fsx('/deposits/'+id+'/p?documentId='",
    "fn": "FRM.dpSend",
    "collection": "deposits_p",
@@ -1390,7 +1390,7 @@
   },
   {
    "id": "M89",
-   "line": 5590,
+   "line": 5611,
    "snippet": "fsx('/deposits/'+id+'/p/'+k+'?mask.fieldPaths=x')",
    "fn": "dpHasPics (dqPull)",
    "collection": "deposits_p",
@@ -1404,7 +1404,7 @@
   },
   {
    "id": "M90",
-   "line": 5592,
+   "line": 5613,
    "snippet": "fsx('/deposits/'+id+'?'+mask.join('&')",
    "fn": "dpMark",
    "collection": "deposits",
@@ -1418,7 +1418,7 @@
   },
   {
    "id": "M91",
-   "line": 5594,
+   "line": 5615,
    "snippet": "collectionId:'deposits'}]",
    "fn": "dqPull",
    "collection": "deposits",
@@ -1432,7 +1432,7 @@
   },
   {
    "id": "M92",
-   "line": 5619,
+   "line": 5640,
    "snippet": "fsx('/deposits/'+x.id+'/p/'+k),'data')",
    "fn": "ACT.dqImg",
    "collection": "deposits_p",
@@ -1446,7 +1446,7 @@
   },
   {
    "id": "M93",
-   "line": 5644,
+   "line": 5665,
    "snippet": "writes:[{update:{name:docName('deposits/'+it.id),fields},updateMask",
    "fn": "FRM.dqNo",
    "collection": "deposits + cashout",
@@ -1460,7 +1460,7 @@
   },
   {
    "id": "M94",
-   "line": 5647,
+   "line": 5668,
    "snippet": "writes:[{delete:docName('deposits/'+it.id)}]",
    "fn": "ACT.dqDel",
    "collection": "deposits + cashout",
@@ -1474,7 +1474,7 @@
   },
   {
    "id": "M95",
-   "line": 5648,
+   "line": 5669,
    "snippet": "fsx('/deposits/'+it.id+'/p/'+k,{method:'DELETE'})",
    "fn": "ACT.dqDel",
    "collection": "deposits_p",
@@ -1488,7 +1488,7 @@
   },
   {
    "id": "M102",
-   "line": 5673,
+   "line": 5694,
    "snippet": "collectionId:'closings'}],select:zsFp(ZSF)",
    "fn": "zsLoad",
    "collection": "closings",
@@ -1502,7 +1502,7 @@
   },
   {
    "id": "M103",
-   "line": 5666,
+   "line": 5687,
    "snippet": "collectionId:'cashout'}],select:zsFp(ZSC)",
    "fn": "zsCoIn",
    "collection": "cashout",
@@ -1516,7 +1516,7 @@
   },
   {
    "id": "M104",
-   "line": 5677,
+   "line": 5698,
    "snippet": "fsx(':batchGet'",
    "fn": "zsLoad",
    "collection": "deposits",
@@ -1530,7 +1530,7 @@
   },
   {
    "id": "M105",
-   "line": 5773,
+   "line": 5794,
    "snippet": "fsx('/'+coll+'/'+id+'/p/'+k)",
    "fn": "ACT.zsImg",
    "collection": "closings_p + deposits_p",
@@ -1572,7 +1572,7 @@
   },
   {
    "id": "M108",
-   "line": 5431,
+   "line": 5452,
    "snippet": "const z=zlParse(await fsx('/zlast/'+reg));ZL[reg]=z",
    "fn": "coOldB (6ח)",
    "collection": "zlast",
@@ -1586,7 +1586,7 @@
   },
   {
    "id": "M109",
-   "line": 6817,
+   "line": 6838,
    "snippet": "fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:sq})})",
    "fn": "mqQ (mqLoad / mqMine)",
    "collection": "mq",
@@ -1601,7 +1601,7 @@
   },
   {
    "id": "M110",
-   "line": 6835,
+   "line": 6856,
    "snippet": "fsx('/mq/'+x.id+'/p/'+k)",
    "fn": "mqFile",
    "collection": "mq_p",
@@ -1615,7 +1615,7 @@
   },
   {
    "id": "M111",
-   "line": 6845,
+   "line": 6866,
    "snippet": "fsx('/mq/'+id+'?updateMask.fieldPaths=st&updateMask.fieldPaths=stBy&updateMask.fieldPaths=stAt&currentDocument.exists=true'",
    "fn": "mqSt",
    "collection": "mq",
@@ -1629,7 +1629,7 @@
   },
   {
    "id": "M112",
-   "line": 6847,
+   "line": 6868,
    "snippet": "fsx('/mq/'+id+'/p/'+k,{method:'DELETE'})",
    "fn": "mqSt",
    "collection": "mq_p",
@@ -1643,7 +1643,7 @@
   },
   {
    "id": "M113",
-   "line": 6859,
+   "line": 6880,
    "snippet": "fsx('/mq?documentId='+encodeURIComponent(id)",
    "fn": "mqSend",
    "collection": "mq",
@@ -1657,7 +1657,7 @@
   },
   {
    "id": "M114",
-   "line": 6862,
+   "line": 6883,
    "snippet": "fsx('/mq/'+id+'/p?documentId='+i",
    "fn": "mqSend",
    "collection": "mq_p",
@@ -1671,7 +1671,7 @@
   },
   {
    "id": "M115",
-   "line": 3940,
+   "line": 3961,
    "snippet": "fsx('/tasks/'+id+'?'+mask.join('&')",
    "fn": "ACT.tkwNd (tasks-wc.js) → tkPatch({nd,ndN})",
    "collection": "tasks",
@@ -1685,7 +1685,7 @@
   },
   {
    "id": "M116",
-   "line": 3935,
+   "line": 3956,
    "snippet": "fsx('/rv/tk2')",
    "fn": "tkRv (גלאי גרסת הכללים, tasks-wc.js W.rvChk)",
    "collection": "rv",
@@ -1700,7 +1700,7 @@
   },
   {
    "id": "M117",
-   "line": 3940,
+   "line": 3961,
    "snippet": "fsx('/tasks/'+id+'?'+mask.join('&')",
    "fn": "ACT.tkwSa (tasks-wc.js) → tkPatch({sa})",
    "collection": "tasks",
@@ -1714,7 +1714,7 @@
   },
   {
    "id": "M118",
-   "line": 3940,
+   "line": 3961,
    "snippet": "fsx('/tasks/'+id+'?'+mask.join('&')",
    "fn": "ACT.tkwCk (tasks-wc.js) → tkPatch({ckd})",
    "collection": "tasks",
@@ -1728,7 +1728,7 @@
   },
   {
    "id": "M119",
-   "line": 4111,
+   "line": 4132,
    "snippet": "fsx('/tasks?documentId='",
    "fn": "FRM.tkAdd (עם שדות סבב 2)",
    "collection": "tasks",
@@ -1743,7 +1743,7 @@
   },
   {
    "id": "M120",
-   "line": 3935,
+   "line": 3956,
    "snippet": "fsx('/cfg/tkw')",
    "fn": "tkWpGet (הגדרת עסק \"עובדים רשאים לקבוע עדיפות ויעד\", tasks-wc.js W.wpChk)",
    "collection": "cfg",
@@ -1758,7 +1758,7 @@
   },
   {
    "id": "M121",
-   "line": 3935,
+   "line": 3956,
    "snippet": "fsx('/cfg/tkw',{method:'PATCH'",
    "fn": "tkWpSet (ACT.tkwWp ב-tasks-wc.js)",
    "collection": "cfg",
@@ -1772,7 +1772,7 @@
   },
   {
    "id": "M124",
-   "line": 5048,
+   "line": 5069,
    "snippet": "fsx('/cfg/zc')",
    "fn": "zcThrLoad – סף פער מזומן משותף (סבב 2, 17.11)",
    "collection": "cfg",
@@ -1797,13 +1797,27 @@
     "manager"
    ],
    "note": "מנהל בלבד; ערכים לא חוקיים נחסמים – tests/43-rq-photos-zcthr.js."
+  },
+  {
+   "id": "M127",
+   "line": 3857,
+   "snippet": "fsx('/tasks?documentId='+encodeURIComponent(tid)",
+   "fn": "FRM.fbTkF",
+   "collection": "tasks",
+   "op": "create",
+   "rest": "POST /tasks?documentId={id}",
+   "condition": "כמו M43 (מנהל), עם הקצאה לעובד: to/toN/ow/owN, clt, np, wp, mi",
+   "who": [
+    "manager"
+   ],
+   "note": "משוב: 'פתח משימה' מבדיקת דף (נוסף ב-main בלי שורת מיפוי; א8 12.12.2026 – הוסף במיזוג main, וגם הזזת +21 שורות מאחרי 3835)."
   }
  ],
  "fsbLine": 2763,
  "excluded": [
   {
    "id": "X-DPDATE",
-   "line": 5634,
+   "line": 5655,
    "snippet": "fsx('/deposits/'+it.id+'?'+Object.keys(fields).map(k=>'updateMask.fieldPaths='+k)",
    "fn": "תיקון תאריך הפקדה (מנהל)",
    "reason": "נוסף ב-main בלי שורה במיפוי (הבדיקה נכשלה גם ב-main). PATCH של שדות התאריך בהפקדה קיימת. בדיקת 'מותר' מול הכלל תיכתב בנפרד; עד אז – מתועד כאן."
@@ -1838,196 +1852,196 @@
   },
   {
    "id": "X05",
-   "line": 5786,
+   "line": 5807,
    "snippet": "/b?pageSize=100",
    "fn": "admLoad",
    "reason": "מסך ניהול חדש (ריבוי עסקים, שלב 6א). רשימת כל העסקים מהשורש: GET /b (list), מנהל־על בלבד. מנהל רגיל מקבל 403 (הוכח ב-ui-admin.js בדיקות 26–27). אין לה שורה ב-rows כי אין לה עדיין בדיקת \"מותר\" בקובץ 90-coverage (הכללים מגיעים משלבים 2 ו-5); היא נבדקת מול האמולטור בקובץ tests/app-multibiz/ui-admin.js. תעבור ל-rows באיחוד (שלב 7)."
   },
   {
    "id": "X06",
-   "line": 5789,
+   "line": 5810,
    "snippet": "fsx('/b/'+id+'/private/info',0,1)",
    "fn": "admInfo",
    "reason": "מסך ניהול חדש (ריבוי עסקים, שלב 6א). private/info של עסק (פרטי קשר ו-adv), get. מנהל־על ומנהל העסק קוראים; אחרים נחסמים בחוקים (שלב 2/5). אין לה שורה ב-rows כי אין לה עדיין בדיקת \"מותר\" בקובץ 90-coverage (הכללים מגיעים משלבים 2 ו-5); היא נבדקת מול האמולטור בקובץ tests/app-multibiz/ui-admin.js. תעבור ל-rows באיחוד (שלב 7)."
   },
   {
    "id": "X07",
-   "line": 5932,
+   "line": 5953,
    "snippet": "/staff?pageSize=300",
    "fn": "admStaffLoad",
    "reason": "מסך ניהול חדש (ריבוי עסקים, שלב 6א). רשימת העובדים של העסק הנוכחי (FSB), list. מנהל העסק ומנהל־על; עובד אינו מגיע למסך (isA). אין לה שורה ב-rows כי אין לה עדיין בדיקת \"מותר\" בקובץ 90-coverage (הכללים מגיעים משלבים 2 ו-5); היא נבדקת מול האמולטור בקובץ tests/app-multibiz/ui-admin.js. תעבור ל-rows באיחוד (שלב 7)."
   },
   {
    "id": "X09",
-   "line": 5932,
+   "line": 5953,
    "snippet": "fsx('/private/info')",
    "fn": "admStaffLoad (6ה)",
    "reason": "מסך עובדים, מנהל־על בלבד (SY.sa): קריאת הדרגות של העסק הנוכחי מ-b/{bizId}/private/info (FSB). אותו כלל כמו X06 (מנהל־על ומנהל העסק קוראים; עובד נחסם). נבדק מול האמולטור ב-tests/perms-6e.test.js."
   },
   {
    "id": "X10",
-   "line": 4873,
+   "line": 4894,
    "snippet": "fsx('/wv/'+id,",
    "fn": "wvSync (6ו)",
    "reason": "6ו, עדכון חוזה 16: המכשיר של המנהל מפרסם מראה לקריאה בלבד ל-b/{bizId}/wv/{inc|sal|rpi|rpe|rps}, rpo_<חודש>_<uid>_YYYY-MM (PATCH, FSB). רק במצב b – אין אוסף כזה בשורש (legacy), ולכן אין לו בדיקה בטבלה של השורש. כתיבה רק למנהל העסק / מנהל־על. נבדק מול האמולטור ב-tests/perms-6f.test.js. 6ז: הדוח מפוצל לפי רמה (עדכון חוזה 17)."
   },
   {
    "id": "X11",
-   "line": 4882,
+   "line": 4903,
    "snippet": "fsx('/wv/'+id)",
    "fn": "wvGet / wvLoad (6ו, 6ז)",
    "reason": "6ו+6ז, עדכוני חוזה 16–17: מסכי העובד – get של b/{bizId}/wv/{kind}_YYYY-MM (FSB). inc לפי incR, sal לפי sal; הדוח מפוצל: rpi_ (rep + incR), rpo_<חודש>_<uid> (rep + expR own, רק העובד עצמו), rpe_ (rep + expR כל העסק), rps_ (rep + sal). רק במצב b. נבדק מול האמולטור ב-tests/perms-6f.test.js ו-tests/perms-6g.test.js."
   },
   {
    "id": "X-TK1",
-   "line": 3943,
+   "line": 3964,
    "snippet": "updateMask.fieldPaths='+pth+'&currentDocument.exists=true",
    "fn": "tkMark (rd.<uid>) – סימון נקרא",
    "reason": "שדרוג משימות (feature/tasks-upgrade): הכלל והבדיקות של הקריאה נמצאים ב-tests/36b-tasks-claim.js (שורש ו-b/{bizId}), ולא ב-replay של האפליקציה הישנה."
   },
   {
    "id": "X-TK2",
-   "line": 3946,
+   "line": 3967,
    "snippet": "fsx('/staff?pageSize=300');TKST.L",
    "fn": "tkStaffLoad – רשימת עובדים לבחירת נמענים (מנהל; כלל staff קיים)",
    "reason": "שדרוג משימות (feature/tasks-upgrade): הכלל והבדיקות של הקריאה נמצאים ב-tests/36b-tasks-claim.js (שורש ו-b/{bizId}), ולא ב-replay של האפליקציה הישנה."
   },
   {
    "id": "X-TK3",
-   "line": 4120,
+   "line": 4141,
    "snippet": "const tkPutImg=(id,pid,du)=>fsx('/tasks/'+id+'/p/'+pid",
    "fn": "tkPutImg – תמונת מנהל m1..m5 / תמונת ביצוע w1..w3",
    "reason": "שדרוג משימות (feature/tasks-upgrade): הכלל והבדיקות של הקריאה נמצאים ב-tests/36b-tasks-claim.js (שורש ו-b/{bizId}), ולא ב-replay של האפליקציה הישנה."
   },
   {
    "id": "X-TK4",
-   "line": 4197,
+   "line": 4218,
    "snippet": "const tkWipeW=async id=>{for(const k of['w1','w2','w3'])await fsx(",
    "fn": "tkWipeW – מנהל מוחק תמונות ביצוע בביטול תפיסה/העברה",
    "reason": "שדרוג משימות (feature/tasks-upgrade): הכלל והבדיקות של הקריאה נמצאים ב-tests/36b-tasks-claim.js (שורש ו-b/{bizId}), ולא ב-replay של האפליקציה הישנה."
   },
   {
    "id": "X-TK5",
-   "line": 4208,
+   "line": 4229,
    "snippet": "fsx('/tasks/'+id+'/p?pageSize=20')",
    "fn": "ACT.tkPics – טעינת תמונות המשימה לפי דרישה",
    "reason": "שדרוג משימות (feature/tasks-upgrade): הכלל והבדיקות של הקריאה נמצאים ב-tests/36b-tasks-claim.js (שורש ו-b/{bizId}), ולא ב-replay של האפליקציה הישנה."
   },
   {
    "id": "X-RP1",
-   "line": 4095,
+   "line": 4116,
    "snippet": "fsx('/ptk?documentId='",
    "fn": "FRM.tkAdd (משימה פרטית) – יצירת ptk",
    "reason": "שלב 2 (feature/recurring-private-requests): הכלל והבדיקות של הפעולה הזו נמצאים בבדיקות החוקים של שלב 1 (ptk / rtk / rq), ולא ב-replay של האפליקציה הישנה. הממשק נבדק ב-tests/app-multibiz/ui-rq1.js (רשת מדומה). בבדיקה הכוללת מול האמולטור (שלב 3) כדאי להעביר לשורות rows."
   },
   {
    "id": "X-RP2",
-   "line": 7055,
+   "line": 7076,
    "snippet": "fsx('/'+col+'/'+id+'?'+mask.join('&')+'&currentDocument.exists=true'",
    "fn": "docPatch – עדכון ptk (בוצע/החזר), rtk (כלל קבוע), rq (תשובה/תגובה; סבב 3: ph נקראה/בטיפול ו-tk מזהה המשימה – מנהל, tasks-wc.js)",
    "reason": "שלב 2 (feature/recurring-private-requests): הכלל והבדיקות של הפעולה הזו נמצאים בבדיקות החוקים של שלב 1 (ptk / rtk / rq), ולא ב-replay של האפליקציה הישנה. הממשק נבדק ב-tests/app-multibiz/ui-rq1.js (רשת מדומה). בבדיקה הכוללת מול האמולטור (שלב 3) כדאי להעביר לשורות rows."
   },
   {
    "id": "X-RP3",
-   "line": 7056,
+   "line": 7077,
    "snippet": "fsx('/'+col+'/'+id,{method:'DELETE'})",
    "fn": "docDel – מחיקת ptk (בעלים/מנהל) ו-rtk (מנהל)",
    "reason": "שלב 2 (feature/recurring-private-requests): הכלל והבדיקות של הפעולה הזו נמצאים בבדיקות החוקים של שלב 1 (ptk / rtk / rq), ולא ב-replay של האפליקציה הישנה. הממשק נבדק ב-tests/app-multibiz/ui-rq1.js (רשת מדומה). בבדיקה הכוללת מול האמולטור (שלב 3) כדאי להעביר לשורות rows."
   },
   {
    "id": "X-RP4",
-   "line": 7061,
+   "line": 7082,
    "snippet": "fsx(':runQuery'",
    "fn": "ptQ – רשימת ptk (עובד: owner==uid; מנהל: הכול)",
    "reason": "שלב 2 (feature/recurring-private-requests): הכלל והבדיקות של הפעולה הזו נמצאים בבדיקות החוקים של שלב 1 (ptk / rtk / rq), ולא ב-replay של האפליקציה הישנה. הממשק נבדק ב-tests/app-multibiz/ui-rq1.js (רשת מדומה). בבדיקה הכוללת מול האמולטור (שלב 3) כדאי להעביר לשורות rows."
   },
   {
    "id": "X-RP5",
-   "line": 7077,
+   "line": 7098,
    "snippet": "fsx('/rtk?pageSize=300')",
    "fn": "rcLoad – רשימת משימות קבועות (מנהל)",
    "reason": "שלב 2 (feature/recurring-private-requests): הכלל והבדיקות של הפעולה הזו נמצאים בבדיקות החוקים של שלב 1 (ptk / rtk / rq), ולא ב-replay של האפליקציה הישנה. הממשק נבדק ב-tests/app-multibiz/ui-rq1.js (רשת מדומה). בבדיקה הכוללת מול האמולטור (שלב 3) כדאי להעביר לשורות rows."
   },
   {
    "id": "X-RP6",
-   "line": 7157,
+   "line": 7178,
    "snippet": "fsx('/rtk?documentId='",
    "fn": "FRM.rcSave – יצירת משימה קבועה (מנהל)",
    "reason": "שלב 2 (feature/recurring-private-requests): הכלל והבדיקות של הפעולה הזו נמצאים בבדיקות החוקים של שלב 1 (ptk / rtk / rq), ולא ב-replay של האפליקציה הישנה. הממשק נבדק ב-tests/app-multibiz/ui-rq1.js (רשת מדומה). בבדיקה הכוללת מול האמולטור (שלב 3) כדאי להעביר לשורות rows."
   },
   {
    "id": "X-RP6b",
-   "line": 7128,
+   "line": 7149,
    "snippet": "fsx('/rtk?documentId='",
    "fn": "FRM.rcPack – \"שגרת עסק\": יצירת כמה משימות קבועות בבת אחת (מנהל), אותו גוף כמו rcSave",
    "reason": "שלב 2 (feature/recurring-private-requests): הכלל והבדיקות של הפעולה הזו נמצאים בבדיקות החוקים של שלב 1 (ptk / rtk / rq), ולא ב-replay של האפליקציה הישנה. הממשק נבדק ב-tests/app-multibiz/ui-rq1.js (רשת מדומה). בבדיקה הכוללת מול האמולטור (שלב 3) כדאי להעביר לשורות rows."
   },
   {
    "id": "X-RP7",
-   "line": 7172,
+   "line": 7193,
    "snippet": "fsx(':runQuery'",
    "fn": "rqQ – רשימת בקשות (עובד: owner==uid; מנהל: st==new / st IN [done,rej])",
    "reason": "שלב 2 (feature/recurring-private-requests): הכלל והבדיקות של הפעולה הזו נמצאים בבדיקות החוקים של שלב 1 (ptk / rtk / rq), ולא ב-replay של האפליקציה הישנה. הממשק נבדק ב-tests/app-multibiz/ui-rq1.js (רשת מדומה). בבדיקה הכוללת מול האמולטור (שלב 3) כדאי להעביר לשורות rows."
   },
   {
    "id": "X-RP8",
-   "line": 7217,
+   "line": 7238,
    "snippet": "fsx('/rq?documentId='",
    "fn": "FRM.rqNew – עובד שולח בקשה למנהל (מרכז עבודה סבב 3: גם k – סוג פנייה, רק כשהגלאי מצא כללים חדשים; 403 ← נשלח שוב בלי k)",
    "reason": "שלב 2 (feature/recurring-private-requests): הכלל והבדיקות של הפעולה הזו נמצאים בבדיקות החוקים של שלב 1 (ptk / rtk / rq), ולא ב-replay של האפליקציה הישנה. הממשק נבדק ב-tests/app-multibiz/ui-rq1.js (רשת מדומה). בבדיקה הכוללת מול האמולטור (שלב 3) כדאי להעביר לשורות rows."
   },
   {
    "id": "X-RP9",
-   "line": 7224,
+   "line": 7245,
    "snippet": "fsx('/rq/'+id+'/c?pageSize=300'",
    "fn": "rqCmLoad – קריאת שרשור התגובות",
    "reason": "שלב 2 (feature/recurring-private-requests): הכלל והבדיקות של הפעולה הזו נמצאים בבדיקות החוקים של שלב 1 (ptk / rtk / rq), ולא ב-replay של האפליקציה הישנה. הממשק נבדק ב-tests/app-multibiz/ui-rq1.js (רשת מדומה). בבדיקה הכוללת מול האמולטור (שלב 3) כדאי להעביר לשורות rows."
   },
   {
    "id": "X-RP10",
-   "line": 7241,
+   "line": 7262,
    "snippet": "fsx('/rq/'+id+'/c?documentId='",
    "fn": "FRM.rqCm – כתיבת תגובה בשרשור (עובד או מנהל)",
    "reason": "שלב 2 (feature/recurring-private-requests): הכלל והבדיקות של הפעולה הזו נמצאים בבדיקות החוקים של שלב 1 (ptk / rtk / rq), ולא ב-replay של האפליקציה הישנה. הממשק נבדק ב-tests/app-multibiz/ui-rq1.js (רשת מדומה). בבדיקה הכוללת מול האמולטור (שלב 3) כדאי להעביר לשורות rows."
   },
   {
    "id": "X-ZC2",
-   "line": 5351,
+   "line": 5372,
    "snippet": "fsx('/closings/'+it.id+'/p/'+k),'data')",
    "fn": "zcNsPut – העתקת צילום הוצאה מקופה מסגירה שנשלחה",
    "reason": "אותה פעולה בדיוק כמו M75 (GET /closings/{id}/p/{k}, מנהל בלבד), שכבר מכוסה בבדיקות מותר/נחסם של M75. נוספה ל-main ב-099c515 בלי שורה במיפוי."
   },
   {
    "id": "X-RQ1",
-   "line": 7199,
+   "line": 7220,
    "snippet": "await fsx(base+'/p/'+ids[i],{method:'PATCH'",
    "fn": "rqImPut – העלאת תמונה לבקשה (rq/{id}/p/r1..r3) או לתגובה (rq/{id}/c/{cid}/p/1..3)",
    "reason": "סבב 2 (17.11.2026): תמונות בבקשות למנהל. הכלל והבדיקות (מותר/נחסם, שורש ו-b/{bizId}, וגם שחזור REST של הקריאה) נמצאים ב-tests/43-rq-photos-zcthr.js, כמו שאר קריאות rq (X-RP7..X-RP10)."
   },
   {
    "id": "X-RQ2",
-   "line": 7201,
+   "line": 7222,
    "snippet": "fsx(base+'/p?pageSize=5')",
    "fn": "rqImGet – קריאת תמונות הבקשה / התגובה בפתיחת שרשור",
    "reason": "סבב 2 (17.11.2026): תמונות בבקשות למנהל. הכלל והבדיקות (מותר/נחסם, שורש ו-b/{bizId}, וגם שחזור REST של הקריאה) נמצאים ב-tests/43-rq-photos-zcthr.js, כמו שאר קריאות rq (X-RP7..X-RP10)."
   },
   {
    "id": "X-TK6",
-   "line": 4171,
+   "line": 4192,
    "snippet": "fsx('/tasks/'+id+'/c?documentId='",
    "fn": "FRM.tkMl",
    "reason": "אותה פעולה בדיוק כמו M47 (יצירת תגובה במשימה, אותם שדות uid/by/txt/t): החלטה \"צריך / לא צריך לטפל\" במשימה מהמייל (24.11.2026). מכוסה בבדיקות של M47."
   },
   {
    "id": "X-DP1",
-   "line": 5634,
+   "line": 5655,
    "snippet": "fsx('/deposits/'+it.id+'?'+Object.keys(fields)",
    "fn": "תיקון תאריך באישור הפקדה (מנהל, 29.11.2026)",
    "reason": "עדכון d ו-data בלבד בהפקדה בסטטוס new, מנהל בלבד. הכלל והבדיקות (מותר/נחסם) נמצאים ב-tests/39-cashout.js; הקריאה נוספה אחרי שורות M88..M95 ולכן אינה בטבלה."
   },
   {
    "id": "X-AP1",
-   "line": 6905,
+   "line": 6926,
    "snippet": "fsx('/admins/'+SY.uid)",
    "fn": "ACT.admPhone – קריאת הטלפון של המנהל עצמו (secretary-staff)",
    "reason": "אותה קריאה ואותו כלל כמו M01 (get של admins/{uid} של המשתמש עצמו בלבד); רק מנהל נכנס לכאן. נבדק ב-tests/secretary-staff.test.js."
