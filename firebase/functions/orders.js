@@ -2083,7 +2083,7 @@ async function prodRows(w, input) {
         res.updated++;
       } else if (ex && ex.newId) {
         id = ex.newId; // שורה כפולה בקובץ – רק מצטרפת לכמות אם addQty
-        if (br && addQty && o.qty) { qty = o.qty; ex.q = r3(ex.q + qty); tx.set(db.doc('prod/' + id), { q: { [br]: ex.q } }, { merge: true }); }
+        if (br && addQty && o.qty) { qty = o.qty; ex.q = r3(ex.q + qty); tx.set(db.doc('prod/' + id), { q: { [br]: ex.q }, upd: now }, { merge: true }); }
       } else {
         id = 'p' + crypto.createHash('sha1').update(reqId + '|' + o.i).digest('hex').slice(0, 24); // מזהה קבוע לכל מנה+שורה
         qty = br && o.qty ? o.qty : 0;

@@ -1,7 +1,7 @@
 'use strict';
 // מחיר לאתר החנות (7.12.2026, יישור האתר לאפליקציה – שלב א1). בסיס לסנכרון הקטלוג לאתר (שלב א5); כאן אין עדיין שום כתיבה לאתר.
 //   prod/{id}/p/web  { price: מספר|null, by, at } – דריסת מחיר לאתר בלבד (כולל מע"מ). null / חסר = מחיר החנות.
-//     נכתב רק כאן (setWebPrice, מנהל בלבד). קריאה: מנהל ועובד עם הרשאת הזמנות (חוקים) – עובד רואה ולא משנה.
+//     נכתב רק כאן (setWebPrice, מנהל בלבד; מעדכן גם prod.upd ומעדכן מיד את המוצר באתר – החלטות 9, 14). קריאה: מנהל ועובד עם הרשאת הזמנות (חוקים) – עובד רואה ולא משנה.
 //     סנכרון כספית, saveProduct ו-importProducts לא כותבים ל-p/web, ולכן לא דורסים אותו. wipeStock מגבה ומוחק אותו יחד עם המוצר
 //     (כמו p/cost ו-p/ws), ו-restoreStock מחזיר אותו.
 //     לא משפיע על דף ההזמנה בקישור (ord-web.js) ולא על הזמנות באפליקציה (החלטת בעל העסק 7: רק לאתר).
@@ -44,9 +44,25 @@ async function setWebPrice(request) {
     const old = pw.exists && okP(pw.get('price')) ? pw.get('price') : null;
     if (old === price) { res = { ok: true, same: true, price }; return; }
     tx.set(wRef, { price, by: w.uid, at: now });
+    tx.update(ref, { upd: now }); // החלטה 14: חותמת עדכון – ריצת השינויים של סנכרון האתר קולטת את המוצר (גם אם העדכון המיידי למטה נכשל)
     tx.set(O.priceRef(db), { prod: pid, k: 'w', old, new: price, src: 'app', by: w.uid, at: now });
     res = { ok: true, same: false, price };
   });
+  // החלטה 9 (12.12.2026): עדכון מיידי של המוצר באתר (products.app) – אותה פונקציה של הסנכרון למוצר בודד (site-cat.js syncProd).
+  // רק לעסק שיש לו אתר. כשל לא מכשיל את השמירה – הסנכרון הבא (כל 30 דקות) יתקן. res.site: 'ok' | 'same' | 'later' | סיבת דילוג
+  if (!res.same) {
+    const SC = require('./site-cat')._core;
+    if (SC.siteBiz() && w.bizId === SC.siteBiz()) {
+      try {
+        const sc = T.scope();
+        const r = await SC.syncProd({ biz: w.biz, prefix: (sc && sc.prefix) || '' }, pid);
+        res.site = r.ok ? (r.same ? 'same' : 'ok') : r.skip;
+      } catch (e) {
+        res.site = 'later';
+        logger.warn('setWebPrice: site update failed (next sync fixes)', { name: e && e.name, code: e && e.code });
+      }
+    }
+  }
   return res;
 }
 

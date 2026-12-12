@@ -82,6 +82,8 @@ function mailKindFor(order, kind) {
     // === שלב 2.13 – סוף ===
     case 'status_ready': return o.fulfillment === 'pickup' ? kind : null;          // "מוכנה לאיסוף" – רק באיסוף
     case 'status_delivered': return o.paymentTerms === 'deferred' ? kind : null;   // שוטף: "נמסרה" + חשבונית מס
+    // החלטה 11 (12.12.2026): הזמנה בתור האפליקציה (appOrdId) שנאספה – מייל קצר "נאספה, תודה" (תור המיילים, פעם אחת: המעבר app_completed קורה פעם אחת)
+    case 'status_completed': return typeof o.appOrdId === 'string' && o.appOrdId && o.fulfillment === 'pickup' ? kind : null;
     default: return null;
   }
 }
@@ -94,6 +96,7 @@ const TEMPLATES = {
   status_ready: { subject: `${BRAND} – ההזמנה {orderNumber} מוכנה לאיסוף`, text: 'ההזמנה {orderNumber} מוכנה לאיסוף. השעות והפרטים באזור האישי.' },
   status_out_for_delivery: { subject: `${BRAND} – ההזמנה {orderNumber} בדרך אליכם`, text: 'ההזמנה {orderNumber} יצאה למשלוח ובדרך אליכם.' },
   status_delivered: { subject: `${BRAND} – ההזמנה {orderNumber} נמסרה`, text: 'ההזמנה {orderNumber} נמסרה. חשבונית המס ומועד התשלום – באזור האישי.' },
+  status_completed: { subject: `${BRAND} – ההזמנה {orderNumber} נאספה`, text: 'ההזמנה {orderNumber} נאספה. תודה שקניתם אצלנו!' }, // החלטה 11
   status_cancelled: { subject: `${BRAND} – ההזמנה {orderNumber} בוטלה`, text: 'ההזמנה {orderNumber} בוטלה. אם חויבתם – הזיכוי וחשבונית הזיכוי יופיעו באזור האישי.' },
   refund_issued: { subject: `${BRAND} – זיכוי בהזמנה {orderNumber}`, text: 'בוצע זיכוי בהזמנה {orderNumber}. חשבונית הזיכוי באזור האישי.' },
   approval_requested: { subject: `${BRAND} – נדרש אישור לשינוי בהזמנה {orderNumber}`, text: 'יש שינוי בהזמנה {orderNumber} (תחליף, הורדה או מחיר משלוח). כדי שנמשיך, אשרו את השינוי באזור האישי, או התקשרו אלינו.' },
@@ -293,7 +296,7 @@ async function rebuildPaymentLink(db, orderId, now) {
     const o = s.data();
     const num = o.orderNumber || '';
     const amount = (v) => (typeof v === 'number' ? ` ${v.toFixed(2)} ₪.` : '');
-    if (o.status === 'stock_check' && o.hold === 'payment_retry' && o.paymentRetry) {
+    if (require('./orderMoney').retryStatusOk(Object.assign({}, o)) && o.hold === 'payment_retry' && o.paymentRetry) { // החלטה 10: גם הזמנה של האפליקציה
       tx.update(ref, { 'paymentRetry.tokenHash': S.hashToken(token), 'paymentRetry.linkSentAt': iso(now) });
       const url = CO.mockPageUrl(null, orderId, token).replace(/([?&])t=/, '$1r=');
       return { subject: `${BRAND} – קישור לתשלום על הזמנה ${num}`, text: `כדי שנמשיך בהכנת הזמנה ${num} צריך להשלים את התשלום:${amount(p.exists ? p.get('paymentRetryAmount') : null)} לתשלום: ${url}` };

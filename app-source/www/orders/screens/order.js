@@ -57,6 +57,10 @@ export async function orderView(root, ctx, id, banner) {
   const byId = new Map((o.items || []).map((x) => [x.id, x]));
   const lines = (pr.items || []).map((p) => Object.assign({}, byId.get(p.itemId) || {}, p));
   const deferred = o.paymentTerms === 'deferred';
+  // החלטה 12 (12.12.2026): הזמנה שבתור האפליקציה (appOrdId), במשלוח, עם משלוח במחיר ידני – מנהל קובע כאן רק את מחיר המשלוח (setOrderPricing { orderId, shippingFee }).
+  // השרת בודק שוב הכול (מנהל, לפני חיוב, לא משלוח מהקופה). האפליקציה מעדכנת את שורת המשלוח, והחיוב בסיום הליקוט כולל אותו
+  const appShip = mgr && !!o.appOrdId && o.fulfillment === 'delivery' && !!o.pricing && ['received', 'stock_check', 'awaiting_packing', 'packing'].includes(o.status)
+    && (pr.shippingFee == null || !!pr.shippingFeeSetAt) && pr.totalOverride == null;
   const unitLbl = exVat ? 'מחיר לחבילה (בלי מע"מ)' : 'מחיר לחבילה (כולל מע"מ)';
   root.innerHTML = `<button class="btn g s" id="bk">‹ חזרה</button>
     <h2>הזמנה ${esc(o.orderNumber || o.id)}</h2>
@@ -72,6 +76,10 @@ export async function orderView(root, ctx, id, banner) {
       <div class="sum"><span>דמי משלוח</span><b id="ship">${pr.shippingFee == null ? (o.fulfillment === 'delivery' ? 'ייקבעו ידנית' : '—') : ils(pr.shippingFee)}</b></div>
       <div class="sum tot"><span>סכום כולל${pr.totalOverride != null ? ' (נקבע ידנית)' : ''}</span><b id="tot">${ils(pr.total)}</b></div>
     </div></div>
+    ${appShip ? `<div class="card" id="appship"><h3 style="margin-top:0">מחיר משלוח (הזמנה בתור האפליקציה)</h3>
+      <p class="note">ההזמנה מטופלת באפליקציה. כאן קובעים רק את מחיר המשלוח; הלקוח יחויב עליו בסיום הליקוט (מעבר לסכום שאושר בקופה – בקישור תשלום).</p>
+      <label class="f"><span>מחיר משלוח (₪, כולל מע"מ)</span><input id="shipv" inputmode="decimal" dir="ltr" value="${esc(pr.shippingFee == null ? '' : pr.shippingFee)}"></label>
+      <button class="btn w" id="saveship" style="min-height:44px">קבע מחיר משלוח</button></div>` : ''}
     ${mgr && costs ? `<div class="card cost"><b>רק מנהל:</b> רווח ${ils(costs.profit)}${costs.profitPercent != null ? ' (' + esc(costs.profitPercent) + '%)' : ''}${(costs.costMissing || []).length ? ' · חסרה עלות בחלק מהמוצרים' : ''}</div>` : ''}
     ${editable ? `<div class="card"><h3 style="margin-top:0">שינוי מחיר</h3>
       <p class="note">משנים את המחיר בשורה ולוחצים "שמור". ${mgr ? '' : 'השרת בודק את השינוי ועונה "מותר", "מותר עם התראה" או "אסור".'}</p>
@@ -117,6 +125,12 @@ export async function orderView(root, ctx, id, banner) {
     if (r.result !== 'denied') msg += r.shippingRecalculated ? ' · דמי המשלוח חושבו מחדש' : ' · דמי המשלוח לא השתנו';
     if (r.savedAsFixed) msg += ' · נשמר כמחיר קבוע ללקוח';
     ctx.replace((rt) => orderView(rt, ctx, id, { cls, text: msg }));
+  };
+  if (appShip) $('#saveship').onclick = async (ev) => {
+    const v = numOrText($('#shipv').value.trim());
+    if (typeof v !== 'number' || !(v >= 0)) { toast('מחיר משלוח: מספר (0 ומעלה)', true); return; }
+    const r = await busy(ev.target, () => api.setOrderPricing({ orderId: id, shippingFee: v }));
+    if (r) ctx.replace((rt) => orderView(rt, ctx, id, { cls: 'ok', text: r.changed ? `מחיר המשלוח נקבע: ${ils(r.shippingFee)} · סכום ${ils(r.total)}. האפליקציה תתעדכן ותנסה שוב לבד` : 'מחיר המשלוח לא השתנה' }));
   };
   if ($('#paid')) $('#paid').onclick = async (ev) => {
     const r = await busy(ev.target, () => api.markDeferredPaid({ orderId: id, paidAt: $('#pdate').value, paidMethod: $('#pmeth').value }));
