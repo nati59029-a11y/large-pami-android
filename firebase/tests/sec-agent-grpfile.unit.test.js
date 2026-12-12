@@ -891,6 +891,44 @@ describe('הורדה דרך הטלפון ו"פתח והורד" (10.12.2026, lib/
     });
   });
 
+  describe('סוף התור (13.12.2026): גיטי עצרה לפני כשל סופי אחרי חסימה רשמית – DEV.endTurn', () => {
+    // 403 רשמי עם הרבה זמן – retry:true; המודל "מוותר" וכותב טקסט משלו. השרת משלים בסוף התור
+    const stopCtx = (o, userText, code) => {
+      const ctx = ctxOf(Object.assign({ userText: userText || ASK0, cards: [], web: { use: { mc: 0 }, sx: [], room: () => true, left: () => 60000 } }, o || {}));
+      WEB.stOf(ctx).seen.add(GW.urlCheck(GOV).url);
+      GF.deps.fetch = async (u) => { fetched.push(u); throw Object.assign(new Error('x'), code ? { code } : { code: 'http-403', blocked: true }); };
+      return ctx;
+    };
+    it('יעד לא מדויק + dl:1 – שאלה והצעה k:dl; בלי כרטיס ובלי משימה; קריאה שנייה – כלום', async () => {
+      const ctx = stopCtx({ dl: true }, 'תשלחי לחני טופס 101');
+      const r = await send({ url: GOV, group: 'חני' }, ctx);
+      assert.equal(r.retry, true, JSON.stringify(r)); assert.deepEqual(ctx.cards, []);
+      const e = await DEV.endTurn(ctx, NOW);
+      assert.equal(e.asked, true); assert.match(e.say, /^האתר חוסם הורדה מהשרת\. להוריד דרך הטלפון ולשלוח/);
+      assert.equal(db.D.get('sec_stq/fm1').k, 'dl'); assert.deepEqual(ctx.cards, []); assert.equal(tickets().length, 0); none();
+      assert.equal(await DEV.endTurn(ctx, NOW), null);
+    });
+    it('יעד מדויק + dl:1 – כרטיס dl ומשימה, say של הורדה דרך הטלפון', async () => {
+      const ctx = stopCtx({ dl: true });
+      await send({ url: GOV, group: 'הערות עובדת חני' }, ctx);
+      const e = await DEV.endTurn(ctx, NOW);
+      assert.equal(e.say, DEV.SAY_DL); assert.equal(ctx.cards.length, 1); assert.equal(ctx.cards[0].k, 'dl'); assert.equal(tickets().length, 1); none();
+    });
+    it('בלי dl – כרטיס "פתח והורד"', async () => {
+      const ctx = stopCtx({});
+      await send({ url: GOV, group: 'הערות עובדת חני' }, ctx);
+      assert.deepEqual(await DEV.endTurn(ctx, NOW), { open: true }); assert.deepEqual(ctx.cards, [{ k: 'open', url: GOV }]);
+    });
+    it('בלי חסימה רשמית (404) / בלי sendWebFile / כרטיס כבר הוצג – כלום', async () => {
+      const ctx = stopCtx({ dl: true }, null, 'http-404');
+      await send({ url: GOV, group: 'הערות עובדת חני' }, ctx);
+      assert.equal(await DEV.endTurn(ctx, NOW), null); assert.deepEqual(ctx.cards, []);
+      assert.equal(await DEV.endTurn(stopCtx({ dl: true }), NOW), null);
+      const { ctx: c2 } = await dlTurn();
+      assert.equal(await DEV.endTurn(c2, NOW), null); assert.equal(c2.cards.length, 1); assert.equal(tickets().length, 1);
+    });
+  });
+
   describe('devFile (secDevFile)', () => {
     it('נשלח: לקבוצה מהמשימה, המקור בהודעה = כתובת המשימה (לא מה שהמכשיר מדווח באותו אתר), יומן via:phone, המשימה נמחקה', async () => {
       const { id } = await dlTurn();

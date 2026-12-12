@@ -1162,6 +1162,13 @@ async function secChat(request) {
     if (natiDone) { reply = NXS; mode = 'ok'; } else if (noexSaid && mode === 'ok') reply = NX;
     // 10.12.2026 (סבב בדיקה 1, ליקוי 1): sendWebFile הציע יעד – השרת קובע את התשובה: שאלת האישור כלשונה, בלי טקסט של המודל (שקרא תוכן מאתר) ובלי verify
     else if (!refused && ctx._web && ctx._web.asked && ctx._web.prop) { reply = ctx._web.asked; mode = 'ok'; gfAsk = ctx._web.prop; logs.push(['grpFileAsk', '', '', String(gfAsk.c.length)]); }
+
+    // 13.12.2026: גיטי עצרה לפני כשל סופי אחרי חסימה של אתר רשמי – השרת מציג בעצמו את השאלה / ההורדה דרך הטלפון / "פתח והורד"
+    if (!refused && !gfAsk && !natiDone && ctx._web && ctx._web.fileOpen) {
+      const de = await require('./lib/sec-agent-grpfile-dev').endTurn(ctx, now).catch(() => null);
+      if (de && de.asked && ctx._web.prop) { reply = de.say; mode = 'ok'; gfAsk = ctx._web.prop; logs.push(['grpFileAsk', '', '', String(gfAsk.c.length)]); }
+      else if (de && de.say) { reply = de.say; mode = 'ok'; }
+    }
   }
 
   // אחרי המודל: כללי ניסוח מחייבים, בדיקת מספרים ומקורות (80, 5.4), רעננות (44)
