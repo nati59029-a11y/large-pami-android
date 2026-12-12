@@ -1164,7 +1164,7 @@ async function secChat(request) {
     else if (!refused && ctx._web && ctx._web.asked && ctx._web.prop) { reply = ctx._web.asked; mode = 'ok'; gfAsk = ctx._web.prop; logs.push(['grpFileAsk', '', '', String(gfAsk.c.length)]); }
 
     // 13.12.2026: גיטי עצרה לפני כשל סופי אחרי חסימה של אתר רשמי – השרת מציג בעצמו את השאלה / ההורדה דרך הטלפון / "פתח והורד"
-    if (!refused && !gfAsk && !natiDone && ctx._web && ctx._web.fileOpen) {
+    if (!refused && !gfAsk && !natiDone && !noexSaid && !sensUsed && !sensHist && ctx._web && ctx._web.fileOpen) { // סבב בדיקה 1: לא בתור רגיש ולא אחרי נוסח noFeature
       const de = await require('./lib/sec-agent-grpfile-dev').endTurn(ctx, now).catch(() => null);
       if (de && de.asked && ctx._web.prop) { reply = de.say; mode = 'ok'; gfAsk = ctx._web.prop; logs.push(['grpFileAsk', '', '', String(gfAsk.c.length)]); }
       else if (de && de.say) { reply = de.say; mode = 'ok'; }
