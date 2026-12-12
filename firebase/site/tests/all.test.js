@@ -72,6 +72,9 @@ require('./111-multibiz'); // ריבוי עסקים: מסד site, b/{bizId}, ש�
 require('./112-app-catalog'); // א5: מוצר מקושר לאפליקציה – מחיר, הסתרה ואזל בקופה
 require('./113-app-status'); // א7: גשר הסטטוס מהאפליקציה – חוסר ← חיוב מופחת, מעברים, ביטול/זיכוי
 // === א3 – סוף ===
+// === א4 – התחלה ===
+require('./112-site-data-copy'); // כלי העתקת נתוני האתר למסד site (פרויקטי דמה נפרדים)
+// === א4 – סוף ===
 require('./90-coverage');
 const H = require('./helpers');
 after(async () => { try { (await H.getEnv()).cleanup(); } catch (e) { /* האמולטור כבר נסגר */ } });

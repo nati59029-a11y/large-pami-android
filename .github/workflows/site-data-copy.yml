@@ -1,0 +1,148 @@
+name: Site data copy (test project only)
+# א4 (8.12.2026): העתקת נתוני האתר בפרויקט הבדיקה largpeami-test-f4691 בלבד – מהשורש של מסד (default) אל מסד site, b/largpeami/.
+# הכלי: firebase/site/scripts/copy-site-data.js (הוראות בראש הקובץ). שום מחיקה, שום כתיבה למסד (default).
+# מצבים: plan (ספירה וחתימות, אפס כתיבות) / copy (גיבוי export של (default) ← בדיקה שהגיבוי קיים ← העתקה ← אימות) / verify.
+# הפעלה (שתי דרכים, אותו תהליך):
+#   1. ידני (workflow_dispatch) – רק אחרי שהקובץ הזה נמצא ב-main (מגבלה של GitHub). confirm = largpeami-test-f4691.
+#   2. דחיפה לענף ops/site-data-copy/<מצב>-largpeami-test-f4691 (למשל ops/site-data-copy/plan-largpeami-test-f4691).
+#      שם הענף הוא האישור. בדרך הזו אין עדכון מסמכים שהשתנו (update_changed=false).
+# הפרויקט קבוע כאן ולא נבחר בקלט. הסוד היחיד: FIREBASE_SERVICE_ACCOUNT_TEST (לא ייצור), נכתב לקובץ זמני ונמחק. שום סוד לא מודפס.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "plan = ספירה בלבד (אפס כתיבות). copy = גיבוי + העתקה בלי מחיקה + אימות. verify = השוואה בלבד"
+        required: true
+        type: choice
+        options: [plan, copy, verify]
+        default: plan
+      confirm:
+        description: "אישור: הקלד בדיוק largpeami-test-f4691"
+        required: true
+        type: string
+      update_changed:
+        description: "ב-copy: לעדכן מסמך שכבר קיים ביעד ושונה מהמקור? (ברירת מחדל: לא – רק מדווח)"
+        required: false
+        type: choice
+        options: ["false", "true"]
+        default: "false"
+  push:
+    branches: ["ops/site-data-copy/**"]
+
+concurrency:
+  group: site-data-copy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PROJECT: largpeami-test-f4691
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # 1. השומר – לפני כל שימוש בסוד. מצב ואישור מהקלט, או משם הענף
+      - name: Guard (fixed test project, typed confirmation)
+        id: g
+        env:
+          EV: ${{ github.event_name }}
+          IN_MODE: ${{ inputs.mode }}
+          IN_CONFIRM: ${{ inputs.confirm }}
+          IN_UPD: ${{ inputs.update_changed }}
+          REF: ${{ github.ref_name }}
+        run: |
+          if [ "$EV" = "workflow_dispatch" ]; then M="$IN_MODE"; C="$IN_CONFIRM"; U="$IN_UPD"
+          else
+            T="${REF#ops/site-data-copy/}"; M="${T%%-*}"; C="${T#*-}"; U="false"
+          fi
+          case "$M" in plan|copy|verify) ;; *) echo "::error::מצב לא מוכר. מותר: plan, copy, verify"; exit 1 ;; esac
+          [ "$C" = "$PROJECT" ] || { echo "::error::האישור חייב להיות בדיוק $PROJECT"; exit 1; }
+          [ "$U" = "true" ] || U="false"
+          echo "mode=$M" >> "$GITHUB_OUTPUT"; echo "confirm=$C" >> "$GITHUB_OUTPUT"; echo "upd=$U" >> "$GITHUB_OUTPUT"
+          echo "מצב: $M | פרויקט: $PROJECT | עדכון שונים: $U" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+
+      # 2. firebase-admin של שרת האתר (לאסימון הגישה ולבדיקת הגיבוי ב-Storage) – בלי תלות חדשה
+      - name: Install (site functions dependencies)
+        working-directory: firebase/site/functions
+        run: npm ci --no-audit --no-fund
+
+      # 3. חשבון השירות של פרויקט הבדיקה בלבד: קובץ זמני, חייב להיות של הפרויקט
+      - name: Service account (temporary file, must belong to the test project)
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_TEST }}
+        run: |
+          umask 077
+          [ -n "$SA" ] || { echo "::error::חסר הסוד FIREBASE_SERVICE_ACCOUNT_TEST"; exit 1; }
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          SP=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("project_id",""))' "$RUNNER_TEMP/sa.json")
+          [ "$SP" = "$PROJECT" ] || { rm -f "$RUNNER_TEMP/sa.json"; echo "::error::חשבון השירות שייך לפרויקט אחר"; exit 1; }
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+
+      # 4. plan מקדים: ספירה, ובדיקה שמסד site קיים (בלעדיו copy נעצר כאן, לפני הגיבוי)
+      - name: Plan (read only)
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/out"
+          node firebase/site/scripts/copy-site-data.js plan --project "$PROJECT" --confirm "${{ steps.g.outputs.confirm }}" --report "$RUNNER_TEMP/out/r-plan.json" | tee -a "$RUNNER_TEMP/out/log.txt"
+          if [ "${{ steps.g.outputs.mode }}" != "plan" ]; then
+            node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!r.dstExists){console.error("מסד site לא קיים בפרויקט – עוצרים. יצירת המסד היא פעולת ענן נפרדת.");process.exit(1)}' "$RUNNER_TEMP/out/r-plan.json"
+          fi
+
+      # 5. גיבוי export של מסד (default) ל-bucket של פרויקט הבדיקה, ובדיקה שהוא קיים – רק לפני copy
+      - name: Backup (gcloud firestore export of (default)) and check it exists
+        id: bk
+        if: ${{ steps.g.outputs.mode == 'copy' }}
+        run: |
+          set -o pipefail
+          URI="gs://$PROJECT.firebasestorage.app/site_copy_backups/run$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gcloud firestore export "$URI" --database='(default)' --project "$PROJECT" --quiet
+          LEAF="${URI##*/}"
+          gcloud storage ls -l "$URI/$LEAF.overall_export_metadata" | tee -a "$RUNNER_TEMP/out/log.txt"
+          echo "uri=$URI" >> "$GITHUB_OUTPUT"
+          echo "גיבוי: $URI" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # 6. ההרצה
+      - name: Copy / verify
+        if: ${{ steps.g.outputs.mode != 'plan' }}
+        env:
+          MODE: ${{ steps.g.outputs.mode }}
+          CONFIRM: ${{ steps.g.outputs.confirm }}
+          UPD: ${{ steps.g.outputs.upd }}
+          BK: ${{ steps.bk.outputs.uri }}
+        run: |
+          set -o pipefail
+          S=firebase/site/scripts/copy-site-data.js
+          if [ "$MODE" = "copy" ]; then
+            [ -n "$BK" ] || { echo "::error::אין גיבוי – לא מעתיקים"; exit 1; }
+            X=(); [ "$UPD" = "true" ] && X=(--update-changed)
+            node "$S" copy --project "$PROJECT" --confirm "$CONFIRM" --backup-uri "$BK" "${X[@]}" --report "$RUNNER_TEMP/out/r-copy.json" | tee -a "$RUNNER_TEMP/out/log.txt"
+          fi
+          node "$S" verify --project "$PROJECT" --confirm "$CONFIRM" --report "$RUNNER_TEMP/out/r-verify.json" | tee -a "$RUNNER_TEMP/out/log.txt"
+
+      - name: Summary
+        if: always()
+        run: '[ -f "$RUNNER_TEMP/out/log.txt" ] && tail -n 80 "$RUNNER_TEMP/out/log.txt" >> "$GITHUB_STEP_SUMMARY" || true'
+      # דוחות: ספירות, חתימות ונתיבים בלבד – בלי נתונים
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-data-copy-reports
+          path: |
+            ${{ runner.temp }}/out/r-*.json
+            ${{ runner.temp }}/out/log.txt
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Remove the service account file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
