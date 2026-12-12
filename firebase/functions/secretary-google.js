@@ -1659,6 +1659,8 @@ async function mailWorkIn(id, o) {
       if (ra) return Object.assign(await fin('th'), { th: ra.th, auto: ra.auto ? 'crule' : '', no: ra.no || [] });
     }
     if (!G.addrOf(x.rto || x.from)) return fin('skip', 'no-reply-to');
+    // 13.12.2026 (בעל העסק): מייל צוות עם תמונה ו"דף אכיל" – מטופל רק בדף האכיל (edb-mail.js), בלי תשובת "בקשה למנהל" מזרימת הצוות
+    if (x.stq && edbMail(x)) return fin('skip', 'edb');
     // 29.11.2026 (גיטי עונה לצוות): שאלה על האפליקציה / בקשה – secretary-staff.js. פנייה אחרת – הזרימה הקיימת (מייל מאדם בלבד)
     if (x.stq) {
       const sr = await staffMail(db, id, x, now, Object.assign({}, o, { dl })).catch((e) => { logger.warn('secretary-google: staff flow failed', gWhy(e)); return {}; });
