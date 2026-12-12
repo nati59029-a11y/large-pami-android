@@ -59,6 +59,6 @@ function layTxt(spec) {
   return C.layTxt(C.layout(spec.k, spec.cu));
 }
 // עיצוב "פשוט" – רק הזזה וסיבוב של 0 / 90, בלי זום / היפוך / התאמות צבע / הסרת רקע: השרת מצייר אותו בדיוק כמו קודם (tile ב-edb-mail.js)
-const simple = (d) => !!d && !(+d.z > 1) && !d.fl && !C.adjNeeded(d) && !d.kc && [0, 90].includes(+d.rot || 0);
+const simple = (d) => !!d && !(+d.z > 1) && !d.fl && !C.adjNeeded(d) && !d.kc && !d.fr && [0, 90].includes(+d.rot || 0);
 
 module.exports = { C, IMG_MAX, X_MAX, SHEETS, okP, specNorm, pagesOf, imgOfD, nPcs, specFromDraft, specHash, layTxt, simple };

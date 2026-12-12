@@ -22,6 +22,8 @@ const P = {
   priceDeep: defineString('SEC_PRICE_DEEP', { default: '1.25/10', description: 'מחיר משוער $ למיליון טוקנים, קלט/פלט – מודל איכותי (לא מאומת)' }),
   // 15.11.2026 (קול, תמונה וסרטון): קלט אודיו יקר מטקסט. ברירת מחדל שמרנית (לא מאומת: המחיר בפועל); ספירה גבוהה מדי עדיפה על נמוכה מדי בתקרה
   priceAudio: defineString('SEC_PRICE_AUDIO_IN', { default: '1.00', description: 'מחיר משוער $ למיליון טוקנים של קלט אודיו (לא מאומת)' }),
+  // 11.12.2026 (דף אכיל – עריכת תמונה): מודל התמונות – פלט תמונה יקר (לא מאומת: בערך 1290 טוקנים לתמונה במחיר הפלט). ספירה גבוהה מדי עדיפה על נמוכה מדי
+  priceImg: defineString('SEC_PRICE_IMG', { default: '0.30/30', description: 'מחיר משוער $ למיליון טוקנים, קלט/פלט – מודל עריכת תמונות (לא מאומת)' }),
 };
 const str = (p, d) => { try { const v = p.value(); return typeof v === 'string' && v.trim() ? v.trim() : d; } catch (e) { return d; } };
 
@@ -35,7 +37,7 @@ function assertSafeBase(base) {
 // עלות משוערת במילי־סנט (1/1000 סנט), מספר שלם. usage = { in, out, aud? } טוקנים. aud (15.11.2026) = חלק מ-in שהוא אודיו – במחיר האודיו
 // (המחיר הגבוה מבין מחיר האודיו למחיר הקלט של המודל). בלי aud – כמו קודם
 function costMc(tier, usage) {
-  const [pin, pout] = str(tier === 'deep' ? P.priceDeep : P.priceFast, tier === 'deep' ? '1.25/10' : '0.30/2.50').split('/').map(Number);
+  const [pin, pout] = (tier === 'img' ? str(P.priceImg, '0.30/30') : str(tier === 'deep' ? P.priceDeep : P.priceFast, tier === 'deep' ? '1.25/10' : '0.30/2.50')).split('/').map(Number); // 11.12.2026: 'img' – מודל התמונות
   const u = usage || {};
   const tin = +u.in || 0, aud = Math.min(tin, Math.max(0, +u.aud || 0));
   const paud = Math.max(Number(str(P.priceAudio, '1.00')) || 1, pin || 0);
@@ -95,7 +97,7 @@ async function gemini(o) {
   try { key = GEMINI_API_KEY.value(); } catch (e) { key = ''; }
   if (!key) throw new HttpsError('failed-precondition', 'אין מפתח AI בשרת', { reason: 'no-key' });
   const tier = o.tier === 'deep' ? 'deep' : 'fast';
-  let model = goodModel[tier] || modelOf(o.tier);
+  let model = o.model || goodModel[tier] || modelOf(o.tier); // 11.12.2026: o.model – מודל קבוע (עריכת תמונה); בלי החלפה אוטומטית במודל אחר
   const ctl = new AbortController();
   const tm = setTimeout(() => ctl.abort(), o.timeoutMs || 45000);
   const out = { sent: 0, bytes: 0 }; // bytes – גודל הבקשה האחרונה (ליומן השרת: אבחון זמן תגובה, 1.12.2026)
@@ -120,7 +122,7 @@ async function gemini(o) {
   };
   let r = await post(model);
   try {
-    if (r.status === 404) {
+    if (r.status === 404 && !o.model) {
       if (goodModel[tier] === model) goodModel[tier] = '';
       const alt = await pickModel(base, key, tier, [model], ctl.signal);
       if (alt) { model = alt; r = await post(model); }
@@ -138,7 +140,7 @@ async function gemini(o) {
       err.sent = 1; err.bytes = out.bytes;
       throw err;
     }
-    if (model !== modelOf(o.tier)) goodModel[tier] = model;
+    if (!o.model && model !== modelOf(o.tier)) goodModel[tier] = model;
     const j = await r.json();
     const c = (j.candidates || [])[0] || {};
     const parts = (c.content && c.content.parts) || [];
@@ -150,6 +152,7 @@ async function gemini(o) {
     // 15.11.2026: טוקנים של אודיו בקלט, אם Gemini מחזיר פירוט לפי סוג (promptTokensDetails; לא מאומת שתמיד מוחזר)
     if (Array.isArray(um.promptTokensDetails)) { const a = um.promptTokensDetails.filter((x) => x && x.modality === 'AUDIO').reduce((n, x) => n + (+x.tokenCount || 0), 0); usage.aud = a; }
     const res = { text, calls, usage, model, sent: 1, bytes: out.bytes, finish: typeof c.finishReason === 'string' ? c.finishReason.slice(0, 40) : '' }; // 1.12.2026 (סבב 2): סיבת הסיום – לאבחון תשובה ריקה ולניסיון חוזר ב-MAX_TOKENS
+    if (o.imgOut === true) res.imgs = parts.filter((p) => p && p.inlineData && typeof p.inlineData.data === 'string' && typeof p.inlineData.mimeType === 'string').map((p) => ({ mime: p.inlineData.mimeType.slice(0, 40), b64: p.inlineData.data })); // 11.12.2026: רק כשמבקשים
     if (o.grounding === true) res.grounding = c.groundingMetadata && typeof c.groundingMetadata === 'object' ? c.groundingMetadata : null; // 2.12.2026 (שלב 3, search): רק כשמבקשים – אחרת התשובה כמו קודם
     return res;
   } catch (e) {
@@ -240,6 +243,18 @@ async function multi(o) {
   return { text: String(r.text || ''), usage: r.usage, sent: r.sent };
 }
 
+// 11.12.2026 (דף אכיל – גיטי עורכת את התמונה, lib/edb-aimg.js): עריכת תמונה במודל התמונות של Gemini – אותו מפתח (GEMINI_API_KEY) ואותה כתובת, בלי סוד חדש.
+// { model, system, text, mime, b64, timeoutMs } → { imgs: [{ mime, b64 }], text, usage, sent, model }. (לא מאומת: responseModalities ו-systemInstruction בכל גרסת מודל התמונות)
+async function img(o) {
+  const name = str(P.provider, 'gemini');
+  if (name !== 'gemini') throw new HttpsError('failed-precondition', 'ספק AI לא מוגדר', { reason: 'no-provider' });
+  if (typeof o.model !== 'string' || !/^[a-z0-9.-]{3,80}$/.test(o.model)) throw new HttpsError('internal', 'מודל לא תקין', { reason: 'bad-model' });
+  const rawBody = { systemInstruction: { parts: [{ text: o.system }] }, contents: [{ role: 'user', parts: [{ inlineData: { mimeType: o.mime, data: o.b64 } }, { text: o.text }] }],
+    generationConfig: { temperature: 0.2, responseModalities: ['TEXT', 'IMAGE'] } };
+  const r = await gemini({ tier: 'fast', model: o.model, rawBody, timeoutMs: o.timeoutMs || 90000, imgOut: true });
+  return { imgs: r.imgs || [], text: String(r.text || '').slice(0, 2000), usage: r.usage, sent: r.sent, model: r.model };
+}
+
 // 2.12.2026 (גיטי כסוכנת, שלב 3 – webSearch ב-lib/sec-agent-web.js): חיפוש Google (grounding) בקריאה נפרדת.
 // בגוף הבקשה רק השאילתה והנחיה קצרה וכללית: בלי היסטוריה, בלי ההנחיה העסקית, בלי נתוני העסק ובלי הצהרות כלים (functionDeclarations).
 // (לא מאומת: שם הכלי google_search ומבנה groundingMetadata בכל גרסת מודל; האם אפשר לשלב עם functionDeclarations – לא בונים על זה)
@@ -269,4 +284,4 @@ async function search(o) {
   return { text: String(r.text || ''), sources, usage: r.usage, sent: r.sent, model: r.model, queries, entry: rc.length <= ENTRY_MAX ? rc : '' };
 }
 
-module.exports = { _goodModel: goodModel, _noThinkCfg: noThinkCfg, chat, search, searchBody, SEARCH_SYS, SEARCH_OUT, ENTRY_MAX, chatRetry, timedChat, isTimeout, transcribe, see, multi, STT_SYS, costMc, modelOf, geminiBody, GEMINI_API_KEY, PROVIDERS };
+module.exports = { _goodModel: goodModel, _noThinkCfg: noThinkCfg, chat, search, searchBody, SEARCH_SYS, SEARCH_OUT, ENTRY_MAX, chatRetry, timedChat, isTimeout, transcribe, see, multi, img, STT_SYS, costMc, modelOf, geminiBody, GEMINI_API_KEY, PROVIDERS };
