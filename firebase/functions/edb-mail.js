@@ -748,6 +748,8 @@ async function autoPv(db, mref, bufs, o) {
 // 11.12.2026 (בעל העסק): איכות נמוכה – משבצת שבה הרזולוציה בפועל (EC.dpi, כמו "איכות" בעורך) מתחת ל-150 DPI (EC.grade 'r' – "תצא מטושטשת").
 //   המידות – של התמונה במפרט (spec.imgs), המידה – של המשבצת בדף. לא ידוע – לא מזהירים
 // 11.12.2026: lowImgs – האינדקסים (spec.imgs) של התמונות באיכות נמוכה (לשיפור האוטומטי ב-AI)
+// 12.12.2026 (בעל העסק): אזהרה רק מתחת ל-100 DPI – תמונה טובה קיבלה אזהרה מיותרת
+const LOWQ_DPI = 100;
 function lowImgs(spec) {
   const out = new Set();
   try {
@@ -756,13 +758,13 @@ function lowImgs(spec) {
       const d = spec.ds[q.d];
       if (EC.cgOn(spec.k, d)) { // 11.12.2026: קולאז' – כל תמונה לפי גודל התא שלה
         const G = EC.cgCells(d.cg.length, q.w, q.h, EC.CG_GAP);
-        d.cg.forEach((i, j) => { const M = im[i], v = M && M.w > 0 && M.h > 0 && G[j] ? EC.dpi(M.w, M.h, G[j].w, G[j].h, 1, 0) : 0; if (v > 0 && EC.grade(v).c === 'r') out.add(i); });
+        d.cg.forEach((i, j) => { const M = im[i], v = M && M.w > 0 && M.h > 0 && G[j] ? EC.dpi(M.w, M.h, G[j].w, G[j].h, 1, 0) : 0; if (v > 0 && v < LOWQ_DPI) out.add(i); });
         continue;
       }
       const I = d && Number.isInteger(d.im) ? im[d.im] : null;
       if (!I || !(I.w > 0 && I.h > 0)) continue;
       const v = EC.dpi(I.w, I.h, q.rt ? q.h : q.w, q.rt ? q.w : q.h, Math.max(1, +d.z || 1), d.rot);
-      if (v > 0 && EC.grade(v).c === 'r') out.add(d.im);
+      if (v > 0 && v < LOWQ_DPI) out.add(d.im);
     }
   } catch (e) { return new Set(); }
   return out;
@@ -1242,13 +1244,24 @@ async function okSend(db, mref, now, cfg0) {
   await db.collection('sec_log').doc().set(elog(r.sent ? 'edbmOk' : 'edbmOkNo', { tgt: mref.id, note: r.sent ? '' : r.no }));
   return r.sent ? 'ok' : 'ok-' + r.no;
 }
+// 12.12.2026 (בעל העסק): אחרי שהלקוחה אישרה – "ההזמנה נשלחה להדפסה, נעדכן כשמוכנה". פעם אחת לפריט (נעילה psm), רק כשגיטי פעילה ובלי נציג אנושי
+async function prSent(db, mref, now) {
+  const cfg = await gCfg(db);
+  if (!cfg.on) return 'off';
+  const m = await claim(db, mref, 'psm', (v, d) => !v && d.hu !== true && !!d.pv && d.pv.st === 'printed', { st: 'sending', at: now });
+  if (!m) return 'taken';
+  const r = await thrSend(db, m, EM.wrapT(EM.tplText(cfg, 'prSent', {}), EM.sigOf(cfg)), null, true, now, mref, { cfg });
+  await mref.update({ psm: r.sent ? { st: 'sent', at: now } : { st: 'err', why: r.no, at: now } });
+  return r.sent ? 'ps' : 'ps-' + r.no;
+}
 // ההדפסה נכשלה (err / העבודה נמחקה): "יש עיכוב" (פעם אחת, נעילה erm; לא אחרי בקשת נציג) + "לטיפול"
-async function errSend(db, mref, now, cfg0) {
+// 12.12.2026 (בעל העסק): k 'cx' – נציג ביטל את ההדפסה: "ההדפסה בוטלה על ידי נציג…" במקום "יש עיכוב"
+async function errSend(db, mref, now, cfg0, k) {
   const cfg = cfg0 || await gCfg(db);
   if (!cfg.on) return 'off';
   const m = await claim(db, mref, 'erm', (v) => !v, { st: 'sending', at: now });
   if (!m) return 'taken';
-  const r = m.hu === true ? { no: 'hu' } : await thrSend(db, m, EM.delayText(cfg), null, true, now, mref, { cfg });
+  const r = m.hu === true ? { no: 'hu' } : await thrSend(db, m, k === 'cx' ? EM.wrapT(EM.tplText(cfg, 'prCx', {}), EM.sigOf(cfg)) : EM.delayText(cfg), null, true, now, mref, { cfg });
   await mref.update({ erm: r.sent ? { st: 'sent', at: now } : { st: 'err', why: r.no, at: now } });
   await todo(db, mref, 'perr', now);
   return r.sent ? 'err-sent' : 'err-' + r.no;
@@ -1275,7 +1288,7 @@ async function pickExp(db, mref, now) {
 }
 // מצב העבודות של פריט שנשלח להדפסה: all done → okSend; err / gone → perr + errSend. משותף לטריגר (edbq) ול-clean
 // 11.12.2026: { st, x (פג תוקף ההמתנה לאיסוף), h (חיכתה לאיסוף) }
-const jobSt = (js) => js.map((j) => (j.exists ? { st: j.get('st'), x: j.get('st') === 'err' && j.get('code') === 'expired', h: Number(j.get('holdAt')) > 0 } : { st: 'gone', x: false, h: false }));
+const jobSt = (js) => js.map((j) => (j.exists ? { st: j.get('st'), x: j.get('st') === 'err' && j.get('code') === 'expired', h: Number(j.get('holdAt')) > 0, cx: j.get('st') === 'err' && j.get('code') === 'canceled' } : { st: 'gone', x: false, h: false, cx: false })); // 12.12.2026: cx – בוטלה ע"י נציג
 async function jobsOf(db, pv) {
   const jobs = Array.isArray(pv.jobs) ? pv.jobs.filter((j) => typeof j === 'string' && ALB_RE.test(j)).slice(0, 100) : [];
   const js = jobs.length ? await db.getAll(...jobs.map((j) => db.doc('edbq/' + j))) : [];
@@ -1297,7 +1310,7 @@ async function jobUpd(jid, now, k) {
   if (st.includes('hold') && !st.some((v) => v === 'err' || v === 'gone')) return waitSend(db, d.ref, now, cfg);
   if (st.some((v) => v === 'err' || v === 'gone')) {
     if (!(await claim(db, d.ref, 'pv', (p) => !!p && p.st === 'printed', (p) => Object.assign({}, p, { st: 'perr', why: 'print' })))) return 'state';
-    return errSend(db, d.ref, now, cfg);
+    return errSend(db, d.ref, now, cfg, J.some((j) => j.cx) ? 'cx' : '');
   }
   return 'wait';
 }
@@ -1402,7 +1415,11 @@ async function pvAns(db, mref, d, x, t, same, o) {
       tx.update(mref, { 'pv.st': 'printed', 'pv.jobs': ids, 'pv.ans': txt, 'pv.ansAt': now, 'pv.why': FieldValue.delete() });
       return ids;
     });
-    if (jobs) { await db.collection('sec_log').doc().set(elog('edbmPrint', { tgt: mref.id, note: String(jobs.length) + (d.src === 'app' ? ':app' : '') })); return 'printed'; }
+    if (jobs) {
+      await db.collection('sec_log').doc().set(elog('edbmPrint', { tgt: mref.id, note: String(jobs.length) + (d.src === 'app' ? ':app' : '') }));
+      await prSent(db, mref, now).catch((e) => logger.warn('edb-mail: print-sent mail failed', { reason: why(e) })); // 12.12.2026 (בעל העסק): "נשלח להדפסה" מיד אחרי האישור
+      return 'printed';
+    }
     wy = 'state';
   }
   const keep = ['fix', 'fixd', 'hum', 'cap', 'img'].includes(pv.st); // שלב ג': המצב לא משתנה – רק התשובה נרשמת והמנהלים מקבלים התראה
@@ -1517,7 +1534,8 @@ async function aiRun(db, mref, spec0, ops, ctx) {
   }
   return res;
 }
-// אוטומטי (גיטי דלוקה, לפני התצוגה הראשונה): תמונה באיכות נמוכה (lowImgs) → clean; צילום של דף עם שוליים כהים (darkBorder) → scan. עד AIM.AI_OPS_MAX תמונות.
+// 12.12.2026 (בעל העסק): בלי שיפור אוטומטי לתמונה באיכות נמוכה – השיפור הוריד את האיכות; רק אזהרה (clean – רק כשהלקוח מבקש).
+// אוטומטי (גיטי דלוקה, לפני התצוגה הראשונה): צילום של דף עם שוליים כהים (darkBorder) → scan. עד AIM.AI_OPS_MAX תמונות.
 // לא בוצע (רשמי / לא בטוח / תקרה / תקלה) – בלי "לטיפול" (הלקוח לא ביקש) – אזהרת האיכות נשארת כמו קודם. → תוצאת aiRun או null
 async function aiAuto(db, mref, spec, ctx) {
   if (!ctx.cfg.on || !(ctx.cfg.aiDay > 0) || AIM.budWhy(ctx.bud, Date.now())) return null; // תיקון בודק: אחרי עריכות הבקשה – רק מה שנשאר מהתקרה והזמן של הריצה
@@ -1529,7 +1547,7 @@ async function aiAuto(db, mref, spec, ctx) {
     if (!m || typeof ctx.aim[m.p] === 'string') continue; // כבר נערכה ב-AI
     let page = false;
     try { const buf = (ctx.have && ctx.have[m.p]) || (await ctx.bucket.file(specPath(ctx.mid, m.p)).download())[0]; page = AIM.darkBorder(await sharp()(buf, LIM).autoOrient().greyscale().resize(64, 64, { fit: 'fill' }).raw().toBuffer(), 64, 64); } catch (e) { page = false; }
-    if (page || low.has(k)) ops.push({ op: 'img.ai', d: [...by[k]][0], ds: [...by[k]], k: page ? 'scan' : 'clean' });
+    if (page) ops.push({ op: 'img.ai', d: [...by[k]][0], ds: [...by[k]], k: page ? 'scan' : 'clean' });
     if (ops.length >= left) break;
   }
   if (!ops.length) return null;

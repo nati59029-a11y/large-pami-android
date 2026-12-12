@@ -1,7 +1,7 @@
 'use strict';
 // דף אכיל מהמייל (28.11.2026, בקשת בעל העסק): "תיבת דף אכיל" – edbm + קבצים ב-Storage (edb_mail), שהשרת כתב אחרי בדיקת המזכירה.
 // בדפדפן (360px), עם רשת ועוזר הדפסה מדומים (בלי אמולטור). מחשב התחנה (מנהל, "המחשב הזה = תחנת הדפסה") וטלפון (עובד עם edb), עם אותו "ענן":
-//  1. בתחנה: חלון בולט מעל המסך "הגיע דף אכיל מהמייל (2)" עם השולח והמלל. "סגירה" – החלון נעלם, הפריטים נשארים (סגירה ≠ טופל).
+//  1. בתחנה: חלון בולט מעל המסך "דף אכיל מהמייל – צריך טיפול (2)" עם השולח והמלל. "סגירה" – החלון נעלם, הפריטים נשארים (סגירה ≠ טופל).
 //  2. בטלפון: מונה על האריח בבית; בצעד 1 – מקור "מהמייל" עם מונה; ברשימה: השולח, הנושא, המלל בולט, ההערה כשאין מלל, תמונות ממוזערות.
 //  3. בתחנה: "פתח להדפסה" → הקובץ נטען כתמונה (צעד 2) → הדפסה דרך העוזר (עמוד PNG). PDF מהמייל – נפתח דרך pdf.js.
 //  4. בטלפון: "טופל" (באישור) – המסמך done (doneBy, doneAt), הקבצים נמחקים מהענן, נעלם מהרשימה; בתחנה – נעלם גם שם (רענון ברקע), החלון מתעדכן.
@@ -93,9 +93,9 @@ const txt = (page, sel) => page.evaluate((s) => { const e = document.querySelect
   await st.evaluate(() => { const s = document.getElementById('sheet'); if (s && !s.hidden && ACT.startBlank) ACT.startBlank(); });
   seedCloud(Buffer.from(await photo(st), 'base64'));
   // 1. החלון בתחנה
-  const ovOk = await until(async () => /הגיע דף אכיל מהמייל \(2\)/.test(await txt(st, '#edbmOv')), 40000);
+  const ovOk = await until(async () => /דף אכיל מהמייל – צריך טיפול \(2\)/.test(await txt(st, '#edbmOv')), 40000);
   const ovT = await txt(st, '#edbmOv');
-  check('1 בתחנה: חלון "הגיע דף אכיל מהמייל (2)" עם השולח והמלל', ovOk && /eli@cust\.example/.test(ovT) && /אנא בדקו/.test(ovT), ovT);
+  check('1 בתחנה: חלון "דף אכיל מהמייל – צריך טיפול (2)" עם השולח והמלל', ovOk && /eli@cust\.example/.test(ovT) && /אנא בדקו/.test(ovT), ovT);
   await shot(st, '9-1-station-overlay.png');
   await st.evaluate(() => document.querySelector('#edbmOv [data-a=edbmOvX]').click()); await H.settle(st, 400);
   check('1 "סגירה": החלון נעלם, הפריטים נשארים בענן (new) – סגירה ≠ טופל', !(await txt(st, '#edbmOv')) && B.m[M1].st === 'new' && B.m[M2].st === 'new', await txt(st, '#edbmOv'));
@@ -155,7 +155,7 @@ const txt = (page, sel) => page.evaluate((s) => { const e = document.querySelect
   // בתחנה (מכשיר אחר): הפריט נעלם ברענון הבא; פריט חדש מהמייל – החלון חוזר עם (1)
   B.m[M3] = { from: 'noa@cust.example', subj: 'דף אכיל', txt: 'עיגולים 6 ס"מ, 12 יחידות', at: H.T0 + 60000, st: 'new', ua: false, ai: 'ok', files: [{ path: P(M3, 0), type: 'image/jpeg', name: 'logo.jpg', w: 1600, h: 1200 }] };
   B.files[P(M3, 0)] = B.files[P(M1, 0)] || { b: Buffer.from(await photo(st), 'base64'), t: 'image/jpeg' };
-  const gone = await until(async () => (await st.evaluate(() => !EdbMail.M.L.some((x) => x.from === 'dana@cust.example'))) && /הגיע דף אכיל מהמייל \(1\)/.test(await txt(st, '#edbmOv')), 30000);
+  const gone = await until(async () => (await st.evaluate(() => !EdbMail.M.L.some((x) => x.from === 'dana@cust.example'))) && /דף אכיל מהמייל – צריך טיפול \(1\)/.test(await txt(st, '#edbmOv')), 30000);
   const ov2 = await txt(st, '#edbmOv');
   check('4 בתחנה (רענון ברקע): מה שטופל בטלפון נעלם; מייל חדש – החלון חוזר "(1)" עם המלל', gone && /noa@cust\.example/.test(ov2) && /עיגולים 6/.test(ov2), ov2);
   await shot(st, '9-9-station-new-after-done.png');

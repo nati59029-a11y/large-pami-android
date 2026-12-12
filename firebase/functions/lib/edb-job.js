@@ -44,7 +44,7 @@ function specFromDraft(L, ims) {
   const pages = L.pages.map((p) => ({ slots: p.slots.map((q) => { sd.push(q.d); return { x: q.x, y: q.y, w: q.w, h: q.h, sh: q.sh }; }) }));
   const imgs = (Array.isArray(ims) ? ims : []).slice(0, 20).map((m, i) => { if (!m || !(m.w > 0 && m.h > 0)) return null; const F = C.fitCap(m.w, m.h, C.CAP); return { p: 'f' + i, w: F.w, h: F.h, cap: C.CAP, name: 'קובץ ' + (i + 1) }; });
   const ds = L.ds.map((x) => Object.assign(C.newD(0), { im: x.f, x: x.x, y: x.y, rot: x.rot }));
-  return specNorm({ k: 'mx', cu: { sh: 'c', w: 50, h: 50 }, mx: { pages, sd, warn: [] }, ds, slots: sd.map((d) => ({ d })), cut: true, gi: L.ds[0] ? L.ds[0].f : 0, imgs, sheets: 1 });
+  return specNorm({ k: 'mx', cu: { sh: 'c', w: 50, h: 50 }, mx: { pages, sd, warn: [] }, ds, slots: sd.map((d) => ({ d })), cut: false, gi: L.ds[0] ? L.ds[0].f : 0, imgs, sheets: 1 });
 }
 // חתימת גרסה (לזיהוי "לא השתנה כלום"): FNV-1a על ה-JSON של המפרט הנקי
 function specHash(spec) {

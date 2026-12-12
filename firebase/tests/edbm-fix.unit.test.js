@@ -212,7 +212,7 @@ describe('שלב ג\' – ציור בשרת', () => {
     L.ds[0].tx = spec.ds[0].tx;
     const src = EMC.specSrc(null, 'm0', spec, { f0: a, f1: b });
     const old = await EMC.page(L.pages[0], L.ds, [a, b], ims, 300, {});
-    const nw = await EMC.pageG(J.pagesOf(spec)[0], 300, {}, async (q) => EMC.tileSpec(await src(spec.ds[q.d]), spec.ds[q.d], q, 300), spec.cut);
+    const nw = await EMC.pageG(J.pagesOf(spec)[0], 300, {}, async (q) => EMC.tileSpec(await src(spec.ds[q.d]), spec.ds[q.d], q, 300), true); // 12.12.2026: ברירת המחדל בלי קווי חיתוך – הציור הישן (page) תמיד עם קווים
     assert.ok(old.png.equals(nw.png), 'אותו PNG');
   });
   // ייחוס: הקוד של העורך עצמו (edb-edit.js), נטען מקובץ האפליקציה בסביבה נפרדת, על קנבס Skia עם התמונה באותו גודל

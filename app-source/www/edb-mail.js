@@ -2,7 +2,7 @@
    והמזכירה זיהתה שהם מתאימים לדף אכיל. השרת (functions/edb-mail.js) כותב edbm/{id} ואת הקבצים ב-Storage (edb_mail/{id}/{n}, בעסק b: b/{bizId}/edb_mail/...).
    כאן: מקור רביעי בצעד 1 "מהמייל" עם מונה, רשימה (השולח, הנושא, מלל המייל בולט, הערה כשאין מלל, תמונות ממוזערות), "פתח להדפסה" (תמונה – ישר לעריכה;
    PDF – בחירת עמוד ב-pdf.js הקיים), "טופל" (באישור) – מכל מכשיר: st new → done (החוקים: רק זה), ואז מחיקת הקבצים מהענן.
-   בתחנת ההדפסה (המחשב שמסומן "תחנת הדפסה"): חלון בולט מעל כל מסך "הגיע דף אכיל מהמייל (N)" עם השולח והמלל, עד "סגירה" (סגירה ≠ טופל).
+   בתחנת ההדפסה (המחשב שמסומן "תחנת הדפסה"): חלון בולט מעל כל מסך "דף אכיל מהמייל – צריך טיפול (N)" (12.12.2026: רק פריט שצריך טיפול) עם השולח, הסיבה והמלל, עד "סגירה" (סגירה ≠ טופל).
    מונה על האריח בבית. העובדת לא רואה את תיבת המייל – רק את הקבצים, השולח, הנושא והמלל. אין הדפסה אוטומטית.
    הרשאה: מנהל / מנהל־על, או עובד עם edb (כמו הדפסת דף אכיל). מפתח במכשיר: lp-edbm-seen|<עסק> – פריטים שהחלון בתחנה כבר נסגר עליהם.
    עסק מושהה (bzSus) – אין שום פנייה לשרת, כמו בשאר התוספות.
@@ -413,17 +413,19 @@ ACT.edbmDone2=async el=>{const id=el&&el.dataset.v,x=item(id);if(!x||!/^[A-Za-z0
 /* ---------- תחנת ההדפסה: חלון בולט מעל כל מסך, עד "סגירה" (סגירה ≠ טופל) ---------- */
 const seenK=()=>'lp-edbm-seen|'+String(SY&&SY.bizId||'');
 const seen=()=>{const L=lsJ(seenK(),[]);return Array.isArray(L)?L:[]};
+// 12.12.2026 (בעל העסק): החלון קופץ רק כשצריך טיפול של אדם (gst.w); מה שגיטי מטפלת בו לבד – בלי חלון. גיטי כבויה – כל פריט חדש
+const ovL=()=>M.L.filter(x=>{const g=gst(x);return g.w||(GS.on===false&&g.t==='חדש')});
 function ov(){const X=St();if(!X||!X.box)return;
  if(!isStn()||!ok()){X.box('edbmOv','');return}
- const S0=seen(),nw=M.L.filter(x=>!S0.includes(x.id));if(!nw.length){X.box('edbmOv','');return}
- const j=nw[0],t=j.txt||j.note||'';
+ gLoad();const S0=seen(),nw=ovL().filter(x=>!S0.includes(x.id));if(!nw.length){X.box('edbmOv','');return}
+ const j=nw[0],t=j.txt||j.note||'',g=gst(j);
  X.box('edbmOv',`<div style="border-inline-start:6px solid var(--acc,#e7b84d);padding-inline-start:12px"><div style="font-size:.85rem;opacity:.8">דף אכיל מהמייל</div>
-<div style="font-size:1.35rem;font-weight:800;color:var(--acc,#e7b84d);margin:2px 0 4px">הגיע דף אכיל מהמייל (${nw.length})</div>
+<div style="font-size:1.35rem;font-weight:800;color:var(--acc,#e7b84d);margin:2px 0 4px">דף אכיל מהמייל – צריך טיפול (${nw.length})</div>${g.why?`<div style="font-size:1.05rem;font-weight:700;color:#e0483e">${esc(g.why)}</div>`:''}
 <div style="font-size:1rem">מאת: <b dir="ltr">${esc(j.from||'(לא ידוע)')}</b></div>${j.subj?`<div style="font-size:1rem">נושא: ${esc(j.subj)}</div>`:''}
 ${t?`<div dir="auto" style="font-size:1.1rem;font-weight:700;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto">${esc(t.slice(0,300))}</div>`:''}
 <div style="display:flex;gap:8px;margin-top:10px"><button class="btn grow" data-a="edbmOvGo" style="min-height:52px;font-size:1.1rem">פתח</button><button class="btn g grow" data-a="edbmOvX">סגירה</button></div></div>`,
  'bottom:calc(env(safe-area-inset-bottom,0px) + 12px);top:auto;width:min(600px,94vw);border:4px solid var(--acc,#e7b84d);')}
-const dismiss=()=>{lsW(seenK(),[...new Set(seen().concat(M.L.map(x=>x.id)))].slice(-200));ov()};
+const dismiss=()=>{lsW(seenK(),[...new Set(seen().concat(ovL().map(x=>x.id)))].slice(-200));ov()};
 ACT.edbmOvX=()=>dismiss();
 ACT.edbmOvGo=()=>{dismiss();if(!onEdb())go('edb');setTimeout(list,0)};
 
