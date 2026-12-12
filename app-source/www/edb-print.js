@@ -180,7 +180,7 @@ async function dpiTry(plan,tryFn,lim){let last=null,i=0;const P=plan&&plan.lengt
 const dpiOfW=w=>{const d=(+w||0)*25.4/PG.w;return DPIS.reduce((a,b)=>Math.abs(b-d)<Math.abs(a-d)?b:a,DPI)};
 // st: {name,k,cu,cut,ds,slots,gi,imgs:[{id,name,w,h,cap}|null]} ← → רשומה לשמירה (בלי תמונות; הקבצים נשמרים בנפרד)
 // 30.11: mx (טיוטה משולבת) ו-src ('edbm:<מזהה>') – שדות אופציונליים; בלי טיוטה – הרשומה בדיוק כמו קודם
-function projPack(st){st=st||{};const o={v:1,name:String(st.name||'').slice(0,60),k:st.k,cu:st.cu,cut:st.cut!==false,ds:st.ds||[],slots:st.slots||[],gi:st.gi==null?-1:st.gi,
+function projPack(st){st=st||{};const o={v:1,name:String(st.name||'').slice(0,60),k:st.k,cu:st.cu,cut:st.cut===true,ds:st.ds||[],slots:st.slots||[],gi:st.gi==null?-1:st.gi,
  imgs:(st.imgs||[]).map(m=>m?{id:String(m.id),name:String(m.name||'').slice(0,60),w:m.w|0,h:m.h|0,cap:m.cap|0}:null)};if(st.mx)o.mx=st.mx;if(st.src)o.src=String(st.src).slice(0,40);return JSON.parse(JSON.stringify(o))}
 function projUnpack(rec){if(!rec||typeof rec!=='object'||!Array.isArray(rec.imgs))return null;
  const imgs=rec.imgs.map(m=>m&&m.id&&m.w>0&&m.h>0?{id:String(m.id),name:String(m.name||'תמונה').slice(0,60),w:m.w|0,h:m.h|0,cap:m.cap>0?m.cap|0:CAP}:null),ok=i=>Number.isInteger(i)&&i>=0&&i<imgs.length&&!!imgs[i];
@@ -188,7 +188,7 @@ function projUnpack(rec){if(!rec||typeof rec!=='object'||!Array.isArray(rec.imgs
  const mx=mxNorm(rec.mx,ds.length),cu0=rec.cu||{},cu={sh:cu0.sh==='s'||cu0.sh==='r'?cu0.sh:'c',w:nm(cu0.w,10,200,50),h:nm(cu0.h,10,287,50)},k=rec.k==='mx'&&mx?'mx':rec.k==='cu'||LAYS.some(x=>x[0]===rec.k)?rec.k:'c12';
  const n=k==='mx'?mx.sd.length:layout(k,cu).n,slots=(Array.isArray(rec.slots)?rec.slots:[]).slice(0,n).map(s=>({d:s&&Number.isInteger(+s.d)&&+s.d>=0&&+s.d<ds.length?+s.d:0}));
  let gi=ok(rec.gi)?rec.gi:imgs.findIndex(Boolean);
- const o={name:String(rec.name||'').slice(0,60),k,cu,cut:rec.cut!==false,ds,slots,gi,imgs};if(mx)o.mx=mx;const src=/^edbm:m[0-9a-f]{32}$/.test(String(rec.src||''))?rec.src:'';if(mx||src)o.src=src;return o} // 30.11 סבב 2: המקור (פריט מהמייל) נשמר גם בלי טיוטה משולבת – "שלח ללקוחה לאישור"
+ const o={name:String(rec.name||'').slice(0,60),k,cu,cut:rec.cut===true,ds,slots,gi,imgs};if(mx)o.mx=mx;const src=/^edbm:m[0-9a-f]{32}$/.test(String(rec.src||''))?rec.src:'';if(mx||src)o.src=src;return o} // 30.11 סבב 2: המקור (פריט מהמייל) נשמר גם בלי טיוטה משולבת – "שלח ללקוחה לאישור"
 /* ---------- סבב 5: אלבום דפים מוכנים ---------- */
 // מסמך edba מהענן (אחרי פענוח) → אובייקט נקי, או null. שם עד 60 תווים, פריסה מוכרת (אחרת 'cu'), מידות בטווח, st: ok | up
 function albNorm(o){if(!o||typeof o!=='object')return null;const id=String(o.id||'');if(!/^[A-Za-z0-9_-]{8,40}$/.test(id))return null;
@@ -281,7 +281,7 @@ if(typeof window==='undefined'||typeof ACT==='undefined'||typeof V==='undefined'
 
 /* =================== המסך =================== */
 const CALK='lp-edb-cal',T='הדפסת דף אכיל';
-const S={mb:null,mx:null,mxp:0,src:'',pr:0,alb:null,st:1,k:'c12',cu:{sh:'c',w:50,h:50},L:null,img:null,imgs:[],gi:-1,ds:[newD(0)],slots:[],selS:-1,mode:'all',pvBig:false,cut:true,cp:1,op:{},pdf:null,ptg:-1,busy:0,sel:-1,pid:null,pname:'',saveErr:'',rst:0};
+const S={mb:null,mx:null,mxp:0,src:'',pr:0,alb:null,st:1,k:'c12',cu:{sh:'c',w:50,h:50},L:null,img:null,imgs:[],gi:-1,ds:[newD(0)],slots:[],selS:-1,mode:'all',pvBig:false,cut:false,cp:1,op:{},pdf:null,ptg:-1,busy:0,sel:-1,pid:null,pname:'',saveErr:'',rst:0};
 const mgr=()=>(typeof isA==='function'&&isA())||!!(SY&&SY.sa);
 const ok=()=>!!SY&&!SY.mg&&!(typeof bzOff==='function'&&bzOff('showEdb'))&&(mgr()||(typeof isW==='function'&&isW()&&!!(SY.perms&&SY.perms.edb===true)));
 // 30.11: טיוטה משולבת (k:'mx') – הפריסה של הדף המוצג (S.mxp); משבצות כל הדפים ב-S.slots, והעיצוב של כל משבצת קבוע (S.mx.sd)
@@ -510,7 +510,7 @@ async function fromPlan(o){if(S.busy||!o)return false;closeDlg();if(root.EdbEdit
   S.imgs=ims;
   if(D.mx.pages.length){S.ds=D.ds.map(x=>Object.assign(newD(0),{im:x.f,x:x.x,y:x.y,rot:x.rot}));S.gi=D.ds[0].f;S.img=ims[S.gi];S.mx=D.mx;S.k='mx';S.mxp=0;S.slots=D.mx.sd.map(d=>({d}));S.L=null;initProj()}
   else{const gi=ims.findIndex(Boolean);S.gi=gi;S.img=ims[gi];S.ds=[newD(0)];initProj();toast(D.mx.warn[0]||'אין בטיוטה מה להדפיס')}
-  S.src=/^m[0-9a-f]{32}$/.test(String(o.mid||''))?'edbm:'+o.mid:'';S.pname=String(o.name||'').slice(0,60)||S.pname;S.cut=true;S.st=2;S.busy=0;
+  S.src=/^m[0-9a-f]{32}$/.test(String(o.mid||''))?'edbm:'+o.mid:'';S.pname=String(o.name||'').slice(0,60)||S.pname;S.cut=false;S.st=2;S.busy=0;
   pvRep(true); // השרת אולי כבר שלח ללקוחה את הטיוטה הזו – זו הגרסה שנשלחה; כל שינוי ממנה יסומן בשרת "שונתה"
   redraw();return true}
  catch(e){S.busy=0;toast(e&&e.message||'הטיוטה לא נפתחה');redraw();return false}}
