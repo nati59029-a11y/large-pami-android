@@ -1003,6 +1003,31 @@ function pvScroll(doc, frac) {
   V[0].dispatchEvent(new Event('scroll', { bubbles: true }));
   return true;
 }
+// 0.1.40 (כספית האמיתית 13.12: 62 מתוך 80, partial בשלושה עמודים): כשהגלילה של .ag-body-viewport לא הביאה את כל השורות – גוללים אל השורה
+// האחרונה שצוירה: האב שלה שגולל באמת מתקדם (או scrollIntoView – הדף עצמו). בלי לחיצה. מחזיר את מספר השורה האחרונה, או null כשאין התקדמות
+function pvScrollLast(doc) {
+  const R = all(doc, '.ag-row[row-index]').filter((r) => !r.closest(DLG) && visible(r));
+  if (!R.length) return null;
+  const r = R.reduce((a, b) => (+b.getAttribute('row-index') > +a.getAttribute('row-index') ? b : a));
+  // האב הקרוב שגולל באמת (תוכן גבוה מהחלון ו-overflow auto/scroll) – מקדמים אותו ב-80% מגובהו; אין כזה – scrollIntoView (גלילת הדף)
+  const W = doc.defaultView;
+  for (let e = r.parentElement; e && e !== doc.body && e !== doc.documentElement; e = e.parentElement) {
+    if (e.scrollHeight > e.clientHeight + 2 && /(auto|scroll)/.test(W.getComputedStyle(e).overflowY)) {
+      const t0 = e.scrollTop;
+      e.scrollTop = t0 + Math.max(30, Math.round(e.clientHeight * 0.8));
+      e.dispatchEvent(new Event('scroll', { bubbles: true }));
+      return e.scrollTop !== t0 ? +r.getAttribute('row-index') : null;
+    }
+  }
+  r.scrollIntoView({ block: 'start' });
+  return +r.getAttribute('row-index');
+}
+// תיאור מספרי בלבד של הגלילה ברשימה לאבחון (כמה .ag-body-viewport גלויים, גובה תוכן / חלון של הראשון, כמה שורות צוירו)
+function pvVpDiag(doc) {
+  const V = all(doc, '.ag-body-viewport').filter((v) => visible(v) && !v.closest(DLG));
+  const v = V[0];
+  return { vps: V.length, sh: v ? v.scrollHeight : null, ch: v ? v.clientHeight : null, rows: all(doc, '.ag-row[row-index]').filter((r) => !r.closest(DLG) && visible(r)).length, dh: doc.documentElement.scrollHeight, wh: doc.defaultView.innerHeight };
+}
 // צורת ערך (בלי הערך): תאריך → תבנית (dd/mm/yyyy, yyyy-mm-dd, + HH:MM), אחרת null
 function dateFmt(v) {
   const t = norm(v);
@@ -1556,6 +1581,6 @@ function pwSave(doc) {
   if (B.length !== 1) return { ok: false, n: B.length };
   return { ok: pwClick(B[0]) };
 }
-const api = { pvRows, pvNext, pvScroll, PW, pwList, pwListSearch, pwForm, pwSetName, pwType, pwSetNum, pwDisc, pwDate, pwAddOpen, pwPick, pwPickSearch, pwPickSel, pwPickSave, pwSave, pwItems, OPS, PROMO_TYPE, promoTypeList, promoTypePick, promoPickers, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, branchClose, brStoreSig, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
+const api = { pvRows, pvNext, pvScroll, pvScrollLast, pvVpDiag, PW, pwList, pwListSearch, pwForm, pwSetName, pwType, pwSetNum, pwDisc, pwDate, pwAddOpen, pwPick, pwPickSearch, pwPickSel, pwPickSave, pwSave, pwItems, OPS, PROMO_TYPE, promoTypeList, promoTypePick, promoPickers, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, branchClose, brStoreSig, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSel = api;
 })(typeof self !== 'undefined' ? self : this);

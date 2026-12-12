@@ -157,6 +157,14 @@ for (const pm of ['', 'he', 'wrap', 'two', 'rtl']) {
     assert.deepEqual(writes, []);
   });
 }
+// 0.1.40 (כספית האמיתית 13.12: 62 מתוך 80, partial 3): שורות שלא צוירו ו-pvScroll לא עובד → גלילה אל השורה האחרונה מביאה את כולן
+test('0.1.40 שורות שלא צוירו: גלילה אל השורה האחרונה → כל 81, בלי partial', async () => {
+  const r = await run({ agPvN: '81', agPvPs: '19', agPvVirt: '2' });
+  assert.equal(r.st, 'ok', JSON.stringify(Object.assign({}, r, { promos: undefined, schema: undefined })).slice(0, 1500));
+  assert.deepEqual([r.n.list, r.pages, r.partial, r.vpd], [81, 5, undefined, undefined]);
+  assert.deepEqual(r.promos.map((x) => x.id), Array.from({ length: 81 }, (_, i) => 501 + i));
+  assert.deepEqual(writes, []);
+});
 test('0.1.35 pvNext: "הבא" לא מזוהה → not-found עם pd (תיאור מסונן של מחלק העמודים), בלי לחיצה', async () => {
   await ls({ agPvN: '40', agPvPs: '19' });
   await page.goto('https://caspit.valu.co.il/bo#/advanced-promotions'); await page.reload(); await page.waitForSelector('#agpvPg [ref=btNext]', { state: 'attached' });
