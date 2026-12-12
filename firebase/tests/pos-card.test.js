@@ -397,8 +397,7 @@ describe('pinpad – מסוף במחשב החנות (cxPP)', () => {
     await beat(Date.now() - 61000);
     assert.equal(R(await start(CASH)), 'pp-offline');
     await beat();
-    await set('poscfg/main', { type: 'general', v: { txTypes: ['reg', 'inst'], instMax: 12 } });
-    assert.equal(R(await start(CASH, { n: 2 })), 'pp-inst');
+    assert.equal(R(await start(CASH, { n: 2, amt: 90000 })), 'pp-inst'); // תשלומים מותרים בעסק (כמו במסוף המדומה), אבל לא ב-pinpad
     const s = await start(CASH);
     assert.equal(R(s), 'ok'); assert.equal(s.r.st, 'wait');
     assert.equal((await get('poscard/' + s.r.id)).mode, 'pinpad');
