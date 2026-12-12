@@ -355,7 +355,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     const b = sent()[0].body;
     assert.ok(b.startsWith('שלום וברכה\nקיבלנו את ההזמנה של הדף האכיל.\nמחיר דף אכיל בגודל A4 הוא 24.9 ₪.\n' + TIME0 + '\n\nמצורפת תצוגה'), b);
     assert.doesNotMatch(b, /לא הצלחתי/); assert.equal((b.match(/מחיר דף אכיל/g) || []).length, 1, 'שורת המחיר פעם אחת');
-    assert.doesNotMatch(b, /באיכות נמוכה/, '12.12.2026: 1200×900 על A4 מלא – מעל 100 DPI, בלי אזהרה');
+    assert.match(b, /שימו לב: התמונה ששלחתם באיכות נמוכה/, '1200×900 לרוחב על A4 מלא לאורך – פחות מ-100 DPI');
     const rv = await get(`b/${A}/edbm/${m.id}/rev/${m.pv.rv}`);
     assert.equal(rv.spec.ds[0].z, 1.15, 'הבקשה נכנסה לטיוטה');
     // 12.12.2026 (בעל העסק): אישור הלקוחה → הדפסה + "ההזמנה נשלחה להדפסה. נעדכן…" מיד
@@ -584,7 +584,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal((await get(`b/${A}/sec_cfg/edbai_day`)).n, 1);
     assert.ok((await get(`b/${A}/sec_cfg/edbx_use`)).mc >= 3900, 'עלות מודל התמונות במונה');
   });
-  it('AI 2 (12.12.2026, בעל העסק): תמונה באיכות נמוכה → בלי שיפור אוטומטי ב-AI (השיפור הוריד את האיכות), רק אזהרת האיכות; 1200×900 – בלי אזהרה (מעל 100 DPI)', async () => {
+  it('AI 2 (12.12.2026, בעל העסק): תמונה באיכות נמוכה → בלי שיפור אוטומטי ב-AI (השיפור הוריד את האיכות), רק אזהרת האיכות; 1600×2200 – בלי אזהרה (מעל 100 DPI)', async () => {
     await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
     const aiF = aiR(PLAN1, [FIXOK]), aimg = imgOk(await solid(4000, 3000, { r: 0, g: 0, b: 255 }));
     let o = await mailF('להוריד את השורה למטה', await realJpg(600, 450), { ai: aiF, aimg });
@@ -594,7 +594,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.ok(!b.includes(EM.TPL.aiAuto.d), b); assert.match(b, /באיכות נמוכה/, '600×450 על A4 מלא – פחות מ-100 DPI');
     const [m] = await edbmA(); assert.equal(m.aim, undefined);
     await seed(); GO.state.sent.length = 0; await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
-    o = await mailF('להוריד את השורה למטה', await realJpg(1200, 900), { ai: aiR(PLAN1, [FIXOK]), aimg });
+    o = await mailF('להוריד את השורה למטה', await realJpg(1600, 2200), { ai: aiR(PLAN1, [FIXOK]), aimg });
     assert.equal(o.r.auto, 'pv', JSON.stringify(o.r)); assert.equal(IMQ.length, 0);
     b = sent()[0].body; assert.doesNotMatch(b, /באיכות נמוכה/); assert.ok(!b.includes(EM.TPL.aiAuto.d));
   });
