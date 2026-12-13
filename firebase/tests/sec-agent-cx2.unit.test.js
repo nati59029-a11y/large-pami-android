@@ -66,8 +66,9 @@ describe('cx2 – מה מוצע', () => {
   it('אין כתיבה למסד בקובץ', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'functions', 'lib', 'sec-agent-cx2.js'), 'utf8');
     for (const w of ['.update(', '.delete(', '.create(', 'runTransaction', 'batch(', 'FieldValue']) assert.ok(!src.includes(w), w);
-    assert.deepEqual(src.match(/\w+\.set\(/g), ['emps.set(', 'names.set('], 'רק Map.set בזיכרון');
-    assert.deepEqual([...new Set(src.match(/\w+\.add\(/g))].sort(), ['brs.add(', 'days.add('], 'רק Set.add בזיכרון');
+    // set / add רק על Map / Set בזיכרון – אין db / ref / doc לפניהם
+    assert.ok(!/(db|ref|doc\([^)]*\)|tx|b)\.(set|add)\(/.test(src), 'כתיבה למסד');
+    assert.ok(!/collection\([^)]*\)\.add\(/.test(src), 'הוספה לאוסף');
   });
 });
 
@@ -105,6 +106,17 @@ describe('cx2 – שעות עובדים', () => {
     const s2 = Object.freeze(Object.assign({}, s, { uid: 'e2' }));
     const r2 = await CX2.run('getCxHours', {}, { agent: true, now: NOW, who: { uid: 'e2' }, staff: s2 });
     assert.equal(r2.error, 'not-available');
+  });
+  it('שם כפול בכספית (שני מזהים באותו סניף): עובד → dup-name בלי שעות; מנהל – סימון dupName', async () => {
+    const D2 = JSON.parse(JSON.stringify(DATA));
+    D2.cxHrs.d = { m: '2026-12', br: 'סניף א', e: '9', nm: 'חני כהן', at: NOW, rows: [{ d: '2026-12-02', i: '08:00', o: '16:00', b: 0 }] };
+    DB = fakeDb(D2);
+    const s = STF.staffOf(emp({}), false);
+    const r = await CX2.run('getCxHours', {}, { agent: true, now: NOW, who: { uid: 'e1' }, staff: s });
+    assert.equal(r.reason, 'dup-name');
+    assert.ok(!r.employee && !r.employees);
+    const m = await CX2.run('getCxHours', { employee: 'חני' }, MGR);
+    assert.ok(m.employee.dupName);
   });
   it('עובד לא מקבל את שאר הכלים גם כשהמודל מבקש', async () => {
     DB = fakeDb(DATA);

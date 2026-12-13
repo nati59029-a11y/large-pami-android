@@ -14,6 +14,7 @@ const TK = require('./tk-time');
 const STF = require('./sec-agent-staff');
 
 const H = 'getCxHours', D = 'getCxDebts', I = 'getCxItems', P = 'getCxPromos';
+const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const MON_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MONTHS_MAX = 12, LIST_MAX = 30, LIST_DEF = 10, CAND_MAX = 10, BYDAY_MAX = 31, TXT_MAX = 60, READ_MAX = 3000, HRS_READ = 1000;
 const S = (props, req) => ({ type: 'object', properties: props, required: req || [] });
@@ -42,9 +43,10 @@ const NAMES = Object.keys(DECL);
 const SCREEN = { [H]: '', [D]: '', [I]: '', [P]: '' };
 const WHERE = { [H]: 'שעות עובדים (כספית)', [D]: 'לקוחות הקפה (כספית)', [I]: 'פריטים בכספית', [P]: 'מבצעים' };
 const LABEL = { [H]: () => 'שעות עובדים לפי כספית', [D]: () => 'חובות לקוחות הקפה מכספית', [I]: () => 'מחיר ועלות בכספית', [P]: () => 'מבצעים וכספית' };
-const PROMPT = 'נתונים מכספית שנקלטים באפליקציה – יש לך כלי לכל אחד: מכירות (getCxSales), שעות עובדים (getCxHours), חובות לקוחות הקפה (getCxDebts), מחיר ועלות של פריט (getCxItems), מבצעים והעברתם לכספית (getCxPromos). '
-  + 'לשאלה על אחד מהם – הפעילי את הכלי ועני רק לפי מה שחזר, עם המקור. ask בתוצאה – שאלי את המשתמש לאיזה מהם הכוונה, ואל תנחשי. '
-  + 'נתון מכספית שאין לו כלי (למשל חשבוניות ספקים או דוח אחר בכספית) – עוד לא נקלט באפליקציה: אמרי זאת בפשטות והציעי לרשום כבקשה (noFeature).';
+const PROMPT = 'עוד נתונים מכספית: שעות עובדים (getCxHours), חובות לקוחות הקפה (getCxDebts), מחיר ועלות של פריט (getCxItems), מבצעים והעברתם לכספית (getCxPromos) – הפעילי את הכלי רק אם הוא זמין לך, ועני רק לפי מה שחזר, עם המקור. '
+  + 'ask בתוצאה – שאלי את המשתמש לאיזה מהם הכוונה, ואל תנחשי. כלי שלא זמין לך – אין לך את הנתון: אל תמציאי. '
+  + 'עובד מקבל רק את השעות של עצמו; שאלה של עובד על שעות של עובד אחר, חובות או עלויות – אמרי שזה זמין רק למנהל. '
+  + 'נתון מכספית שאין לו כלי (למשל חשבוניות ספקים או דוח אחר בכספית) – עוד לא נקלט באפליקציה: אמרי זאת בפשטות, ואם noFeature זמין לך – הציעי לרשום כבקשה.';
 
 // ---------- עזר ----------
 function clean(v, n) { return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f‎‏‪-‮⁦-⁩]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n || TXT_MAX) : ''; }
@@ -109,17 +111,23 @@ async function hours(a, ctx) {
   if (ctx.staff) {
     const s = await db.doc('shfcfg/map').get();
     const m = s.exists && s.get('m') && typeof s.get('m') === 'object' ? s.get('m') : {};
-    mine = new Set(Object.keys(m).filter((nm) => m[nm] === ctx.who.uid).map(nk));
+    mine = new Set(Object.keys(m).filter((nm) => nk(nm) && typeof m[nm] === 'string' && UID_RE.test(m[nm]) && m[nm] === ctx.who.uid).map(nk));
     if (!mine.size) return NA('השם שלך בכספית עוד לא מקושר למשתמש שלך באפליקציה, ולכן אין לי את השעות שלך. המנהל יכול לקשר במסך "שעות עובדים".', 'not-mapped');
   }
   const emps = new Map(); // nk(שם) → { nm, months:{ m: { min, days:Set, open, brs:Set } }, rows:[] }
   let last = 0, cut = false;
+  const docs = []; // [m, x]
+  const ids = new Map(); // nk(שם) + סניף → מזהי עובד בכספית (שם כפול = שני עובדים שונים באותו שם, כמו g.dup במסך)
   for (const m of per.L) {
     const q = await db.collection('cxHrs').where('m', '==', m).limit(HRS_READ).get();
     if (q.size >= HRS_READ) cut = true;
-    for (const d of q.docs) {
-      const x = d.data() || {};
-      const nm = clean(String(x.nm || ''), 60) || ('עובד ' + clean(String(x.e || ''), 12));
+    for (const d of q.docs) { const x = d.data() || {}; docs.push([m, x]); const k = nk(x.nm) + '|' + String(x.br || ''); if (!ids.has(k)) ids.set(k, new Set()); ids.get(k).add(String(x.e || '')); }
+  }
+  const dupNames = new Set([...ids.entries()].filter(([, v]) => v.size > 1).map(([k]) => k.split('|')[0]));
+  if (mine && [...mine].some((n) => dupNames.has(n))) return NA('יש בכספית יותר מעובד אחד בשם שלך, ולכן אני לא יכולה לדעת בוודאות אילו שעות שלך. המנהל צריך לבדוק את זה במסך "שעות עובדים".', 'dup-name');
+  {
+    for (const [m, x] of docs) {
+      const nm = clean(String(x.nm || ''), 60) || ('עובד' + (x.e ? ' ' + clean(String(x.e), 12) : ''));
       if (mine && !mine.has(nk(x.nm))) continue;
       const k = nk(nm);
       let e = emps.get(k); if (!e) { e = { nm, k: key(nm), months: {}, rows: [] }; emps.set(k, e); }
@@ -148,7 +156,7 @@ async function hours(a, ctx) {
   }
   const sumOf = (e) => Object.values(e.months).reduce((s, x) => s + x.min, 0);
   const emp = (e, detail) => {
-    const o = { employee: e.nm, totalHours: hrs(sumOf(e)), totalHM: dur(sumOf(e)), daysWorked: Object.values(e.months).reduce((s, x) => s + x.days.size, 0) };
+    const o = { employee: e.nm, ...(dupNames.has(nk(e.nm)) ? { dupName: 'בכספית יש יותר מעובד אחד בשם הזה – השעות כאן הן של כולם יחד. לבדוק במסך "שעות עובדים".' } : {}), totalHours: hrs(sumOf(e)), totalHM: dur(sumOf(e)), daysWorked: Object.values(e.months).reduce((s, x) => s + x.days.size, 0) };
     o.byMonth = per.L.filter((m) => e.months[m]).map((m) => { const x = e.months[m]; return Object.assign({ month: m, hours: hrs(x.min), hm: dur(x.min), days: x.days.size, branches: [...x.brs] }, x.open ? { noExitPunch: x.open } : {}); });
     const open = Object.values(e.months).reduce((s, x) => s + x.open, 0);
     if (open) o.noExitNote = 'ב-' + open + ' משמרות לא הוחתמה יציאה – הן לא נספרו בשעות.';
