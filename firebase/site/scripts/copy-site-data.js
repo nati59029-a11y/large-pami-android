@@ -48,6 +48,16 @@ const MODES = ['plan', 'copy', 'verify', 'backup'];
 const NEVER = Object.freeze([...new Set([...COLL.APP_ONLY, ...COLL.APP])]);
 
 class StopError extends Error {}
+// א8 סבב 4: המאגר ציבורי – ביומנים ובדוחות רק ספירות, שמות אוספים וקודי שגיאה, לעולם לא נתיבי מסמכים או טקסט שגיאה גולמי
+function errCode(txt) {
+  try { const s = JSON.parse(txt).error.status; return /^[A-Z_]{1,40}$/.test(s) ? s : ''; } catch { return ''; }
+}
+// מספר פריטים לכל אוסף (החלק הראשון בנתיב היחסי)
+function countByColl(paths) {
+  const o = {};
+  for (const p of paths) { const c = String(p).split('/')[0]; o[c] = (o[c] || 0) + 1; }
+  return o;
+}
 const stop = (msg) => { throw new StopError(msg); };
 
 // ---- שומר: נבדק לפני כל פנייה לרשת ----
@@ -122,7 +132,7 @@ class Gcs {
       const txt = await r.text();
       if (allow404 && r.status === 404) return null;
       if ((r.status === 429 || r.status >= 500) && attempt < 5) { await new Promise((res) => setTimeout(res, 500 * attempt * attempt)); continue; }
-      const e = new Error(`Storage ${r.status}: ${txt.slice(0, 300)}`);
+      const e = new Error(`Storage ${r.status} ${errCode(txt)}`); // בלי גוף התשובה: עלול לכלול נתיב
       e.status = r.status;
       throw e;
     }
@@ -210,7 +220,7 @@ class SiteFs {
       if (r.ok) return txt ? JSON.parse(txt) : {};
       if (allow404 && r.status === 404) return null;
       if ((r.status === 429 || r.status >= 500) && attempt < 5) { await new Promise((res) => setTimeout(res, 500 * attempt * attempt)); continue; }
-      const e = new Error(`Firestore ${r.status} (${this.db}): ${txt.slice(0, 300)}`);
+      const e = new Error(`Firestore ${r.status} ${errCode(txt)} (${this.db})`); // בלי גוף התשובה: עלול לכלול נתיב מסמך
       e.status = r.status;
       throw e;
     }
@@ -268,7 +278,7 @@ class SiteFs {
   assertWritable(p) {
     if (!this.writable || this.db !== DST_DB) throw new Error('כתיבה נחסמה: המסד ' + this.db + ' פתוח לקריאה בלבד');
     const s = String(p).split('/');
-    if (s.length < 4 || s.length % 2 !== 0 || s.some((x) => !x) || s[0] !== 'b' || s[1] !== BIZ) throw new Error('כתיבה מחוץ ל-' + DST_PREFIX + '/ נחסמה: ' + p);
+    if (s.length < 4 || s.length % 2 !== 0 || s.some((x) => !x) || s[0] !== 'b' || s[1] !== BIZ) throw new Error('כתיבה מחוץ ל-' + DST_PREFIX + '/<אוסף>/<מסמך> נחסמה (הנתיב לא מודפס)');
   }
 
   // writes: [{path, fields, kind:'create'|'update', updateTime?}] → [{path, ok, error?}]
@@ -291,7 +301,7 @@ class SiteFs {
         const s = st[k] || {};
         const ok = !s.code;
         if (ok) this.stats.writes++;
-        results.push({ path: w.path, ok, error: ok ? undefined : `${s.code}: ${s.message || ''}` });
+        results.push({ path: w.path, ok, code: ok ? undefined : String(s.code) }); // בלי הודעת השגיאה של Firestore (כוללת נתיב)
       });
     }
     return results;
@@ -369,6 +379,8 @@ async function run(opts) {
     if (abs === repo || abs.startsWith(repo + path.sep)) stop('עצירה: הדוח והגיבוי לא נכתבים בתוך המאגר (' + f + ').');
   }
   if (mode === 'backup' && (!backupOut || !backupLocal)) stop('עצירה: backup דורש --backup-out gs://... ו---backup-local <קובץ>.');
+  // א8 סבב 4: copy בענן בלי גיבוי נעצר כאן – לפני כל פנייה לרשת ולפני כל כתיבה
+  if (mode === 'copy' && !tgt.emulator && !backupJson && !backupUri) stop('עצירה: copy בענן דורש גיבוי: --backup-json (גיבוי JSON שנבדק) או --backup-uri (export של מסד (default) שהסתיים).');
 
   let token;
   if (tgt.emulator) token = async () => 'owner';
@@ -405,7 +417,6 @@ async function run(opts) {
     out.backupJson = await verifyJsonBackup(gcs, backupJson, tgt.project, colls);
     log(`גיבוי JSON נבדק: ${out.backupJson.uri} (${out.backupJson.total} מסמכים, sha256 ${out.backupJson.sha256.slice(0, 12)}…)`);
   } else if (mode === 'copy' && !tgt.emulator) {
-    if (!backupUri) stop('עצירה: copy בענן דורש גיבוי: --backup-json (גיבוי JSON שנבדק) או --backup-uri (export של מסד (default) שהסתיים).');
     out.backup = await checkBackup(backupUri, tgt.project);
     log(`גיבוי נמצא: ${out.backup.uri} (${out.backup.files} קבצים)`);
   }
@@ -428,12 +439,14 @@ async function run(opts) {
     if (diff.length) stop('עצירה: המקור השתנה מאז הגיבוי (' + diff.join(', ') + '). צריך גיבוי חדש לפני העתקה.');
   }
   if (mode === 'copy') {
-    if (cmp.refs.length) stop(`עצירה: ${cmp.refs.length} מסמכים מכילים הפניה (reference) למסד (default), למשל ${cmp.refs.slice(0, 3).join(', ')}. צריך החלטה לפני העתקה.`);
+    if (cmp.refs.length) stop(`עצירה: ${cmp.refs.length} מסמכים מכילים הפניה (reference) למסד (default), לפי אוסף: ${JSON.stringify(countByColl(cmp.refs))}. צריך החלטה לפני העתקה.`);
     const writes = cmp.creates.map((rel) => ({ path: DST_PREFIX + '/' + rel, fields: srcMap.get(rel).fields, kind: 'create' }));
     if (updateChanged) for (const rel of cmp.changed) writes.push({ path: DST_PREFIX + '/' + rel, fields: srcMap.get(rel).fields, kind: 'update', updateTime: dstMap.get(rel).updateTime });
     const res = await dst.writeDocs(writes);
     const failed = res.filter((r) => !r.ok);
-    out.copy = { created: res.filter((r, i) => r.ok && writes[i].kind === 'create').length, updated: res.filter((r, i) => r.ok && writes[i].kind === 'update').length, failed: failed.length, failedPaths: failed.slice(0, 50).map((f) => f.path + ' (' + f.error + ')'), changedNotWritten: updateChanged ? 0 : cmp.changed.length, changedPaths: updateChanged ? [] : cmp.changed.slice(0, 50) };
+    const failedCodes = {};
+    for (const f of failed) failedCodes[f.code] = (failedCodes[f.code] || 0) + 1;
+    out.copy = { created: res.filter((r, i) => r.ok && writes[i].kind === 'create').length, updated: res.filter((r, i) => r.ok && writes[i].kind === 'update').length, failed: failed.length, failedByCollection: countByColl(failed.map((f) => f.path.slice(DST_PREFIX.length + 1))), failedCodes, changedNotWritten: updateChanged ? 0 : cmp.changed.length, changedByCollection: updateChanged ? {} : countByColl(cmp.changed) };
     log(`נכתבו: ${out.copy.created} חדשים, ${out.copy.updated} עודכנו, ${out.copy.failed} נכשלו. דולגו (זהים): ${Object.values(cmp.per).reduce((a, c) => a + c.same, 0)}. שונים שלא נכתבו: ${out.copy.changedNotWritten}.`);
     dstMap = await scanTree(dst, DST_PREFIX, colls);
     cmp = compare(srcMap, dstMap, colls);
@@ -519,4 +532,4 @@ if (require.main === module) {
     .catch((e) => { console.error(e instanceof StopError ? e.message : 'שגיאה: ' + (e && e.message)); process.exitCode = 2; });
 }
 
-module.exports = { run, checkTarget, checkCollections, parseGsUri, bucketOfProject, backupLooksComplete, hasReference, SiteFs, Gcs, jsonBackupTarget, verifyJsonBackup, JSON_BACKUP_DIR, StopError, TEST_PROJECT, SRC_DB, DST_DB, DST_PREFIX, NEVER };
+module.exports = { errCode, countByColl, run, checkTarget, checkCollections, parseGsUri, bucketOfProject, backupLooksComplete, hasReference, SiteFs, Gcs, jsonBackupTarget, verifyJsonBackup, JSON_BACKUP_DIR, StopError, TEST_PROJECT, SRC_DB, DST_DB, DST_PREFIX, NEVER };

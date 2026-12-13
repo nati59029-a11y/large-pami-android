@@ -113,7 +113,7 @@ describe('א4: כלי העתקת נתוני האתר (copy-site-data.js)', () =>
     const r = await run('copy');
     assert.equal(r.writes, 0);
     assert.equal(r.copy.changedNotWritten, 1);
-    assert.deepEqual(r.copy.changedPaths, ['products/p1']);
+    assert.deepEqual(r.copy.changedByCollection, { products: 1 }); // רק ספירה לפי אוסף, בלי נתיבים
     assert.equal((await get(P, 'site', 'b/largpeami/products/p1')).body.fields.name.stringValue, 'שונה ביעד');
     assert.equal((await run('verify')).ok, false);
     const u = await run('copy', { updateChanged: true });
@@ -305,11 +305,121 @@ describe('א4: כלי העתקת נתוני האתר (copy-site-data.js)', () =>
       assert.equal((await get(PB, 'site', 'b/largpeami/products/p2')).status, 404);
     });
 
-    it('שורת הפקודה מכירה את backup ו---backup-json, והודעת העצירה בענן דורשת גיבוי', () => {
+    it('שורת הפקודה מכירה את backup ו---backup-json', () => {
       const src = fs.readFileSync(SCRIPT, 'utf8');
-      assert.match(src, /--backup-json \(גיבוי JSON שנבדק\) או --backup-uri/);
       for (const k of ["a['backup-json']", "a['backup-out']", "a['backup-local']", "a['expect-plan']"]) assert.ok(src.includes(k), k);
       assert.ok(!/['"]DELETE['"]/.test(src) && !/\bdelete:\s/.test(src), 'אין מחיקה');
     });
+
+    it('manifest של פרויקט/מסד אחר, רשימת אוספים אחרת, וגודל/ספירה/חתימה שונים (כש-sha256 תקין) ← עצירה', async () => {
+      const g = gcs();
+      const body = await g.download(BUCKET, 'site_copy_backups/run1-1/backup.json');
+      const man0 = JSON.parse((await g.download(BUCKET, 'site_copy_backups/run1-1/manifest.json')).toString('utf8'));
+      const colls = T.checkCollections();
+      const cases = {
+        proj: [(m) => { m.project = 'demo-other'; }, /פרויקט או מסד אחר/],
+        db: [(m) => { m.srcDb = 'site'; }, /פרויקט או מסד אחר/],
+        colls: [(m) => { m.collections = m.collections.filter((c) => c !== 'products'); }, /רשימת האוספים/],
+        size: [(m) => { m.size += 1; }, /הגודל או ה-sha256/],
+        total: [(m) => { m.total += 1; }, /ספירה 3 מול 4/],
+        count: [(m) => { m.perCollection.products.count += 1; }, /ספירה או חתימה של products/],
+        sig: [(m) => { m.perCollection.products.sig = '0'.repeat(64); }, /ספירה או חתימה של products/],
+      };
+      for (const [k, [mut, re]] of Object.entries(cases)) {
+        const m = JSON.parse(JSON.stringify(man0));
+        mut(m);
+        assert.equal(m.sha256, man0.sha256, 'sha256 נשאר תקין');
+        await g.uploadNew(BUCKET, `site_copy_backups/t-${k}/backup.json`, body, 'application/json');
+        await g.uploadNew(BUCKET, `site_copy_backups/t-${k}/manifest.json`, Buffer.from(JSON.stringify(m)), 'application/json');
+        await assert.rejects(T.verifyJsonBackup(g, `gs://${BUCKET}/site_copy_backups/t-${k}`, PB, colls), re, k);
+      }
+      // דרך copy: עוצר לפני כל כתיבה
+      const before = await rootIds(PB, 'site');
+      await assert.rejects(runB('copy', { backupJson: `gs://${BUCKET}/site_copy_backups/t-proj` }), /פרויקט או מסד אחר/);
+      await assert.rejects(runB('copy', { backupJson: `gs://${BUCKET}/site_copy_backups/t-colls` }), /רשימת האוספים/);
+      assert.deepEqual(await rootIds(PB, 'site'), before);
+    });
+
+    it('copy בענן (לא אמולטור) בלי גיבוי נעצר לפני כל פנייה לרשת', async () => {
+      const d = fs.mkdtempSync(path.join(os.tmpdir(), 'scc-'));
+      const sa = path.join(d, 'sa.json');
+      fs.writeFileSync(sa, JSON.stringify({ project_id: CONF }));
+      const realFetch = global.fetch;
+      let calls = 0;
+      global.fetch = async () => { calls++; throw new Error('אסור לפנות לרשת בבדיקה'); };
+      try {
+        await assert.rejects(T.run({ mode: 'copy', project: CONF, confirm: CONF, log: quiet, env: { GOOGLE_APPLICATION_CREDENTIALS: sa } }), /copy בענן דורש גיבוי/);
+      } finally { global.fetch = realFetch; fs.rmSync(d, { recursive: true, force: true }); }
+      assert.equal(calls, 0, 'אין שום פנייה לרשת, ולכן אין כתיבה');
+    });
+  });
+
+  it('אין נתיבי מסמכים בדוחות וביומנים (plan, copy, שונים, verify, הפניות)', async () => {
+    const PN = 'demo-sitecopy-np';
+    const SECRET = ['zzSecretProd1', 'zzSecretOrd2', 'zzSecretSub3'];
+    await put(PN, '(default)', 'products/zzSecretProd1', { name: { stringValue: 'x' } });
+    await put(PN, '(default)', 'orders/zzSecretOrd2/order_items/zzSecretSub3', { q: { integerValue: '1' } });
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'scn-'));
+    const lines = [];
+    const log = (x) => lines.push(String(x));
+    const go = (mode, extra = {}) => T.run({ mode, project: PN, confirm: CONF, log, report: path.join(d, 'r-' + mode + '.json'), ...extra });
+    await go('plan');
+    await go('copy');
+    await call('PATCH', url(PN, 'site', 'b/largpeami/products/zzSecretProd1'), { fields: { name: { stringValue: 'שונה' } } });
+    const c = await go('copy');
+    assert.deepEqual(c.copy.changedByCollection, { products: 1 });
+    assert.equal(c.copy.changedPaths, undefined);
+    assert.equal(c.copy.failedPaths, undefined);
+    await go('verify');
+    // הפניה: הודעת העצירה רק עם ספירה לפי אוסף
+    const PR2 = 'demo-sitecopy-np2';
+    await put(PR2, '(default)', 'orders/zzSecretOrd2', { ref: { referenceValue: `projects/${PR2}/databases/(default)/documents/products/zzSecretProd1` } });
+    const e = await T.run({ mode: 'copy', project: PR2, confirm: CONF, log }).catch((x) => x);
+    assert.match(e.message, /לפי אוסף: \{"orders":1\}/);
+    lines.push(e.message);
+    const all = lines.join('\n') + fs.readdirSync(d).map((f) => fs.readFileSync(path.join(d, f), 'utf8')).join('\n');
+    assert.equal(fs.readdirSync(d).length, 3);
+    for (const id of SECRET) assert.ok(!all.includes(id), 'מזהה מסמך דלף לדוח או ליומן: ' + id);
+    assert.ok(/products/.test(all), 'שמות אוספים מותרים');
+    fs.rmSync(d, { recursive: true, force: true });
+  });
+
+  it('הודעות שגיאה בלי גוף התשובה: רק קוד הסטטוס', () => {
+    assert.equal(T.errCode('{"error":{"code":409,"message":"Document already exists: projects/p/databases/site/documents/b/largpeami/orders/zzSecret","status":"ALREADY_EXISTS"}}'), 'ALREADY_EXISTS');
+    assert.equal(T.errCode('not json zzSecret'), '');
+    assert.deepEqual(T.countByColl(['orders/a', 'orders/b/x/y', 'products/c']), { orders: 2, products: 1 });
+    const src = fs.readFileSync(SCRIPT, 'utf8');
+    assert.ok(!/txt\.slice/.test(src), 'אין הדפסה של גוף תשובה');
+    assert.ok(!/s\.message/.test(src), 'אין שמירה של הודעת השגיאה של Firestore');
+  });
+
+  it('site-data-copy.yml: אין artifact לגיבוי, Copy תלוי בגיבוי, הגשר נבדק לפני הגיבוי, פרויקט קבוע, בלי יצירת bucket', () => {
+    const yml = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', '.github', 'workflows', 'site-data-copy.yml'), 'utf8');
+    const steps = yml.split(/\n\s+- (?=name:|uses:)/).slice(1);
+    const idx = (re) => steps.findIndex((b) => re.test(b.split('\n')[0]));
+    for (const b of steps.filter((x) => /upload-artifact/.test(x))) {
+      assert.ok(!/backup/i.test(b.replace(/r-\*\.json/g, '')), 'artifact של גיבוי: ' + b.split('\n')[0]);
+      assert.ok(!/runner\.temp \}\}\/backup/.test(b));
+    }
+    const iBridge = idx(/Order bridge must not be deployed/);
+    const iBk = idx(/^name: Backup/);
+    const iCopy = idx(/^name: Copy \/ verify/);
+    assert.ok(iBridge >= 0 && iBk > iBridge && iCopy > iBk, 'הסדר: גשר ← גיבוי ← העתקה');
+    assert.match(steps[iBridge], /mode == 'copy'/);
+    assert.match(steps[iBk], /id: bk/);
+    assert.match(steps[iBk], /mode == 'copy'/);
+    assert.match(steps[iBk], /--expect-plan/);
+    assert.match(steps[iBk], /r\.ok&&r\.verified&&r\.matchesPlan/);
+    assert.match(steps[iBk], /site_copy_backups\/run/);
+    assert.match(steps[iCopy], /BK: \$\{\{ steps\.bk\.outputs\.uri \}\}/);
+    assert.match(steps[iCopy], /\[ -n "\$BK" \] \|\| \{[^}]*exit 1; \}/);
+    assert.match(steps[iCopy], /copy [^\n]*--backup-json "\$BK"/);
+    assert.ok(!/--backup-uri/.test(steps[iCopy]));
+    assert.match(yml, /\n  PROJECT: largpeami-test-f4691\n/);
+    assert.ok(!/inputs\.project|inputs\[project\]/.test(yml), 'הפרויקט לא נבחר בקלט');
+    const script = fs.readFileSync(SCRIPT, 'utf8');
+    for (const [n, t] of [['yml', yml], ['script', script]]) {
+      assert.ok(!/gsutil\s+mb|buckets\s+create|createBucket|storage\/v1\/b\?|storage\/v1\/b['"`]\s*,\s*\{?\s*method:\s*['"]POST/.test(t), 'יצירת bucket ב-' + n);
+    }
   });
 });
