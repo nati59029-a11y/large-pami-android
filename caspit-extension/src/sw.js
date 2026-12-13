@@ -2083,6 +2083,8 @@ const PV_MAX = 150, PV_MS = 6 * 60e3, PV_PAGES = 12, PV_EDIT_MAX = 30, PV_BYTES 
 const PV_ON = new Set(['כן', 'פעיל', 'true', 'v', '✓', '✔', '1']), PV_OFF = new Set(['לא', 'לא פעיל', 'false', 'x', '✗', '✘', '0']);
 const pvRowsIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvRows(document); };
 const pvNextIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvNext(document); };
+const pvLastIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvScrollLast(document); };
+const pvVpIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvVpDiag(document); };
 const pvScrollIn = (guard, f) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvScroll(document, f); };
 const pvGet = (tab, id, w) => inMain(tab, (i, k) => (window.__cxHook && window.__cxHook.promoGet ? window.__cxHook.promoGet(i, k) : { st: 0, err: 'no-hook' }), [id, w]).catch(() => ({ st: 0, err: 'script' }));
 const pvCap = (tab) => inMain(tab, () => (window.__cxHook && window.__cxHook.vals ? window.__cxHook.vals() : null)).catch(() => null);
@@ -2143,8 +2145,21 @@ async function promoVals(tab, hash) {
           const q = await read();
           if (q && q.rows) for (const x of q.rows) if (!R.some((y) => y.id === x.id)) R.push(x);
         }
+        // 0.1.40: עדיין חסר – גוללים אל השורה האחרונה שצוירה, שוב ושוב, עד שאין שורות חדשות (עד 12 פעמים)
+        let got0 = -1;
+        for (let i = 0; i < 12 && R.length < exp && R.length !== got0; i++) {
+          got0 = R.length;
+          const li = await inIso(tab, pvLastIn, [GUARD]).catch(() => null);
+          if (li == null || (li && li.wrong)) break;
+          await sleep(500);
+          const q = await read();
+          if (q && q.rows) for (const x of q.rows) if (!R.some((y) => y.id === x.id)) R.push(x);
+        }
         await inIso(tab, pvScrollIn, [GUARD, 0]).catch(() => null);
-        if (R.length < exp) out.partial = (out.partial || 0) + 1;
+        if (R.length < exp) {
+          out.partial = (out.partial || 0) + 1;
+          if (!out.vpd) { const v = await inIso(tab, pvVpIn, [GUARD]).catch(() => null); if (v && !v.wrong) out.vpd = Object.assign({ exp, got: R.length }, v); }
+        }
       }
       out.n.bad += r.bad || 0;
       for (const x of R) {

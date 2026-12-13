@@ -185,3 +185,14 @@ describe('trim – "באמצע העמוד" (12.12.2026)', () => {
     assert.ok(AIM.DONE.trim && AIM.NODO.trim); assert.match(FX.FIX_SYS, /"k":"trim"/);
   });
 });
+
+describe('contentBox – גבולות התוכן (13.12.2026)', () => {
+  it('שריד חיוור למטה ופסים שחורים של צילום מסך – לא נחשבים תוכן', () => {
+    const w = 100, h = 160, px = Buffer.alloc(w * h, 255);
+    for (let y = 0; y < 8; y++) px.fill(0, y * w, y * w + w); for (let y = 152; y < 160; y++) px.fill(0, y * w, y * w + w); // פסים שחורים
+    for (let y = 30; y < 90; y++) px.fill(60, y * w + 20, y * w + 80); // התוכן
+    for (let y = 120; y < 124; y++) px.fill(235, y * w + 10, y * w + 90); // שריד חיוור אחרי מחיקה
+    assert.deepEqual(AIM.contentBox(px, w, h), { x0: 20, y0: 30, x1: 79, y1: 89 });
+    assert.equal(AIM.contentBox(Buffer.alloc(w * h, 255), w, h), null);
+  });
+});

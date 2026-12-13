@@ -738,7 +738,7 @@ async function autoPv(db, mref, bufs, o) {
   if (!(await autoFor(db, m.from))) { const d = await draftSave(db, mref, m, make, Object.assign({}, o || {}, { now, xn })); await part(); return d === 'draft' ? 'draft' : 'draft-' + d; }
   // "הבנתי, מבצעת" – אחרי שהתצוגה צוירה (pvGo o.before), ממש לפניה. נשלח והתצוגה לא יצאה – "לטיפול" go (ההבטחה "נעדכן" מגיעה לצוות)
   let went = false;
-  const before = F && F.go ? async () => { went = await goSend(db, mref, o && o.q, now); } : null;
+  const before = GO_SEP && F && F.go ? async () => { went = await goSend(db, mref, o && o.q, now); } : null; // 13.12.2026 (בעל העסק): מייל אחד – בלי "הבנתי" נפרד
   const r = await pvGo(db, mref, { auto: true, by: 'auto', now, bucket: o && o.bucket, make, add, q: o && o.q, xn, before }); // add – שורת מחיר (9.12.2026: המענה המיידי מתמזג בהודעה הזו)
   if (r === 'sent') await cliSent(db, m.from, 'auto', now).catch(() => null);
   if (r === 'sent') await part();
@@ -749,7 +749,7 @@ async function autoPv(db, mref, bufs, o) {
 //   המידות – של התמונה במפרט (spec.imgs), המידה – של המשבצת בדף. לא ידוע – לא מזהירים
 // 11.12.2026: lowImgs – האינדקסים (spec.imgs) של התמונות באיכות נמוכה (לשיפור האוטומטי ב-AI)
 // 12.12.2026 (בעל העסק): אזהרה רק מתחת ל-100 DPI – תמונה טובה קיבלה אזהרה מיותרת
-const LOWQ_DPI = 100;
+const LOWQ_DPI = 75; // 13.12.2026: 100 → 75 (תמונת וואטסאפ רגילה על A4 מלא – בערך 90 DPI, והדפסה יוצאת סבירה)
 function lowImgs(spec) {
   const out = new Set();
   try {
@@ -1388,7 +1388,8 @@ async function pvAns(db, mref, d, x, t, same, o) {
   }
   const v = t.long ? 'chg' : EM.okReply(t.full, x.name || '');
   // שלב ג': לא אישור → תיקון אוטומטי (fixGo), כשכל התנאים מתקיימים; "נציג אנושי" – בקוד, לפני המודל
-  if (v !== 'ok' && v !== '' && ['sent', 'img'].includes(pv.st) && refOk(x, pv)) {
+  // 13.12.2026 (בעל העסק): בקשת שינוי מתבצעת גם כשהלקוחה ענתה על מייל אחר בשרשור (לא בדיוק על התצוגה האחרונה) – השינוי נעשה על הגרסה הנוכחית ונשלחת תצוגה חדשה לאישור. אישור (ok) – נשאר רק על התצוגה האחרונה
+  if (v !== 'ok' && v !== '' && ['sent', 'img'].includes(pv.st)) {
     const f = await fixGo(db, mref, d, x, t, o);
     if (f) return f;
   }
@@ -1537,8 +1538,13 @@ async function aiRun(db, mref, spec0, ops, ctx) {
     let q = null;
     for (const pg of J.pagesOf(s)) for (const x of pg.slots) if (!q && tg.includes(x.d)) q = x;
     if (!q || !(q.w > 0 && q.h > 0)) return 'img';
-    const t = await sharp()(buf, LIM).autoOrient().flatten({ background: '#ffffff' }).trim({ background: '#ffffff', threshold: 30 }).toBuffer({ resolveWithObject: true });
-    const tw = t.info.width, th = t.info.height;
+    const full = await sharp()(buf, LIM).autoOrient().flatten({ background: '#ffffff' }).toBuffer({ resolveWithObject: true });
+    const FW = full.info.width, FH = full.info.height, sw = Math.min(512, FW), sh = Math.max(8, Math.round(sw * FH / FW));
+    const C = AIM.contentBox(await sharp()(full.data, LIM).resize(sw, sh, { fit: 'fill' }).greyscale().raw().toBuffer(), sw, sh); // 13.12.2026: זיהוי סובלני (במקום trim)
+    if (!C) return 'img';
+    const ex = { left: Math.max(0, Math.floor(C.x0 * FW / sw) - 2), top: Math.max(0, Math.floor(C.y0 * FH / sh) - 2) };
+    ex.width = Math.min(FW - ex.left, Math.ceil((C.x1 + 1) * FW / sw) + 2 - ex.left); ex.height = Math.min(FH - ex.top, Math.ceil((C.y1 + 1) * FH / sh) + 2 - ex.top);
+    const t = { data: await sharp()(full.data, LIM).extract(ex).toBuffer() }, tw = ex.width, th = ex.height;
     if (!(tw > 8 && th > 8)) return 'img';
     const B = AIM.trimBox(tw, th, q.rt ? q.h / q.w : q.w / q.h);
     const F = J.C.fitCap(B.W, B.H, J.C.CAP);
@@ -1667,6 +1673,8 @@ async function tkAsk(db, mref, m, qs, b, o) {
   await db.collection('sec_log').doc().set(elog('edbmTkAsk', { tgt: mref.id, note: b.src + ':' + (r + 1) + ':' + qs.length }));
   return 'tk-ask';
 }
+// 13.12.2026 (בעל העסק): "קיבלתי 2 מיילים במקום אחד" – ההודעה הנפרדת כבויה; התצוגה (עם רשימת השינויים) היא המייל היחיד
+const GO_SEP = false;
 // "הבנתי, מבצעת עכשיו" – לפני התצוגה (באותה ריצה). q – בלוק התשובות, נכנס כאן אם עוד לא יצא
 async function goSend(db, mref, q, now) {
   const cfg = await gCfg(db), m = (await mref.get()).data() || {};
@@ -1821,7 +1829,7 @@ async function fixGo(db, mref, d, x, t, o) {
     return 'fixd';
   }
   if (!ours((await mref.get()).get('pv'))) return lost(); // לפני השליחה ללקוחה
-  const went = cfg.on && FX.goNeed(P, r0) ? await goSend(db, mref, o.q, now) : false; // 11.12.2026: "הבנתי, מבצעת" (אחרי הציור והשמירה) – ואחריו התצוגה המתוקנת
+  const went = GO_SEP && cfg.on && FX.goNeed(P, r0) ? await goSend(db, mref, o.q, now) : false; // 13.12.2026: מייל אחד // 11.12.2026: "הבנתי, מבצעת" (אחרי הציור והשמירה) – ואחריו התצוגה המתוקנת
   const add3 = [FX.noLine(noAll, cfg), lowQ(A.spec) ? EM.tplText(cfg, 'lowq', {}) : ''].filter(Boolean).join('\n');
   const s3 = await thrSend(db, m, FX.fixText(pg.jpg.length, chg, ft.length + 1, sig, cfg, add3), pg.jpg.map((b, i) => ({ fn: 'page-' + (i + 1) + '.jpg', mime: 'image/jpeg', buf: b })), true, now, mref, { cfg, q: o.q });
   if (!s3.sent) {

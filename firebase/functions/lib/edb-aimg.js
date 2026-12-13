@@ -114,6 +114,23 @@ function editMask(a, b, w, h, d, r, ch) {
   return { m, frac: n ? c / n : 0 };
 }
 // 12.12.2026 (בעל העסק): "באמצע העמוד" – התוכן (אחרי חיתוך השוליים הלבנים, tw×th) בתוך מלבן ביחס של המשבצת (r = רוחב / גובה), ממורכז, עם שוליים m מכל צד
+// 13.12.2026 (בעל העסק): גבולות התוכן לחיתוך השוליים – px גווני אפור (w×h, קטן). שורה / עמודה "תוכן" כשיש בה יותר מ-frac פיקסלים כהים (< dark);
+//   שריד חיוור אחרי מחיקה / רעש JPEG – לא תוכן. פס כהה כמעט מלא בקצה (שוליים שחורים של צילום מסך) – לא תוכן. → { x0, y0, x1, y1 } (כולל), או null
+function contentBox(px, w, h, dark, frac) {
+  dark = dark || 200; frac = frac == null ? 0.01 : frac;
+  const bar = (n, len) => n > len * 0.95; // פס כהה כמעט מלא
+  const r0 = new Array(h).fill(0), c0 = new Array(w).fill(0);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[y * w + x] < dark) { r0[y]++; c0[x]++; }
+  const rows = new Array(h).fill(0), cols = new Array(w).fill(0); // בלי פיקסלים של פסים (שורה / עמודה כהה כמעט מלאה)
+  for (let y = 0; y < h; y++) if (!bar(r0[y], w)) for (let x = 0; x < w; x++) if (!bar(c0[x], h) && px[y * w + x] < dark) { rows[y]++; cols[x]++; }
+  const rOk = (y) => rows[y] > Math.max(1, w * frac) && !bar(rows[y], w), cOk = (x) => cols[x] > Math.max(1, h * frac) && !bar(cols[x], h);
+  let y0 = 0, y1 = h - 1, x0 = 0, x1 = w - 1;
+  while (y0 < h && !rOk(y0)) y0++;
+  while (y1 > y0 && !rOk(y1)) y1--;
+  while (x0 < w && !cOk(x0)) x0++;
+  while (x1 > x0 && !cOk(x1)) x1--;
+  return y0 >= h || x0 >= w || y1 - y0 < 2 || x1 - x0 < 2 ? null : { x0, y0, x1, y1 };
+}
 function trimBox(tw, th, r, m) {
   m = m == null ? 0.04 : m;
   let W = tw * (1 + 2 * m), H = th * (1 + 2 * m);
@@ -142,4 +159,4 @@ function darkBorder(px, w, h) {
 const ORIG_RE = /^(?:(?:אני\s+)?(?:מעדיפ(?:ה|ים)|רוצה|תחזיר(?:ו|י)?|להחזיר|בבקשה)?\s*(?:את\s+)?ה?(?:תמונה\s+)?ה?מקורי(?:ת)?(?:\s+בבקשה)?|original)$/i;
 const origOnly = (t) => { const s = String(t || '').replace(/["'״׳“”‘’.,!?:;()\-–]/g, ' ').replace(/\s+/g, ' ').trim(); return s.length > 0 && s.length <= 40 && ORIG_RE.test(s); };
 
-module.exports = { trimBox, MASK_W, MASK_MAX, editMask, OFF_OK, AI_RUN_MS, AI_STEP_MS, budWhy, xBase, MODEL, KINDS, AI_TXT, AI_OPS_MAX, AI_DAY0, AI_DAY_MAX, IN_PX, OUT_MIN, OUT_MAX, OUT_BYTES, aiDayOk, txtOk, opOk, EDIT_SYS, editPrompt, GUARD_SYS, parseGuard, DONE, NODO, WHY, staffLine, fitOut, outOk, darkBorder, origOnly };
+module.exports = { contentBox, trimBox, MASK_W, MASK_MAX, editMask, OFF_OK, AI_RUN_MS, AI_STEP_MS, budWhy, xBase, MODEL, KINDS, AI_TXT, AI_OPS_MAX, AI_DAY0, AI_DAY_MAX, IN_PX, OUT_MIN, OUT_MAX, OUT_BYTES, aiDayOk, txtOk, opOk, EDIT_SYS, editPrompt, GUARD_SYS, parseGuard, DONE, NODO, WHY, staffLine, fitOut, outOk, darkBorder, origOnly };
