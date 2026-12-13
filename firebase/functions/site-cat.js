@@ -17,7 +17,9 @@
 //   out    – אין סניף מלאי עם q − r > 0 (outOf/stockBrs של דף הקישור). מוצר בלי q = לא מנוהל במלאי = במלאי.
 //   hidden – on:false, או קטגוריה שלא ב-cats, או ב-hide, או מחיר לא חיובי (אי אפשר למכור בלי מחיר), או שהמוצר נמחק באפליקציה.
 //   שדות שהאתר מנהל (תיאור, תמונות, צבעים, כשרות, unitsPerPack, active, pricePrivate…) – לא נוגעים בהם.
-// קישור מוצר אתר קיים (בלי app) למוצר מוצג באפליקציה: לפי ברקוד, ואם אין התאמה בברקוד – לפי מק"ט; רק כש-unitsPerPack === 1.
+// קישור מוצר אתר קיים (בלי app) למוצר מוצג באפליקציה: אוטומטי רק לפי ברקוד, ורק כש-unitsPerPack === 1 (החלטה 8, 12.12.2026).
+//   התאמה לפי מק"ט בלבד – הצעה למנהל (last.sug) עם "אשר קישור" / "דחה" (siteLinkDecide); עד האישור לא מקשרים ולא יוצרים מוצר אתר.
+// החלטה 14 (12.12.2026): ריצה מלאה פעם ביום / ידנית / אחרי שינוי הגדרות; בין לבין – רק prod שה-upd שלהם השתנה (כל הכותבים בשרת מסמנים upd).
 //   כמה מוצרי אתר לאותו מוצר, או כמה מוצרים לאותו מוצר אתר, או חבילה ≠ 1 – לא מקשרים, ונרשם בדוח (conf).
 // מוצר מוצג באפליקציה בלי מוצר אתר – נוצר מוצר אתר מינימלי products/a_{pid} (פעם אחת; אחר כך רק app מתעדכן):
 //   שם, מק"ט (של האפליקציה אם תקין ופנוי, אחרת A-{pid}), ברקוד (רק ספרות), pricePrivate = המחיר ביצירה (לתאימות – האתר מחייב לפי app.price),
@@ -27,7 +29,7 @@ const crypto = require('node:crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const logger = require('firebase-functions/logger');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { onCall, LEGACY_REGION } = require('./lib/region');
 const T = require('./lib/tenant');
 const { inputObject } = require('./lib/roles');
@@ -40,6 +42,12 @@ const DB_RE = /^[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 const SKU_RE = /^[\p{L}\p{N}.-]{1,64}$/u; // כמו באתר (firebase/site/functions/lib/catalog.js)
 const MAX_CATS = 500, MAX_HIDE = 5000, MAX_CONF = 50, CHUNK = 300, BATCH = 400;
 const NOW_GAP = 20 * 1000; // "סנכרן עכשיו" – לכל היותר פעם ב-20 שניות
+// החלטה 14: ריצה מלאה פעם ביום; בין לבין רק מוצרים שה-upd שלהם השתנה. מרווח ביטחון: upd נקבע לפני ה-commit של הכתיבה
+const FULL_EVERY = 24 * 3600 * 1000, DELTA_MARGIN = 5 * 60 * 1000, DELTA_SAVE = 20, MAX_SKIP = 1000;
+// החלטה 8: הצעות קישור לפי מק"ט (בדוח) וזוגות שנדחו (ordcfg/site.rej = ['pid|siteId'])
+const MAX_SUG = 50, MAX_REJ = 2000;
+const REJ_RE = /^[A-Za-z0-9_-]{1,40}\|[A-Za-z0-9_-]{1,64}$/;
+const rejOf = (d) => (d && Array.isArray(d.rej) ? d.rej.filter((x) => typeof x === 'string' && REJ_RE.test(x)) : []);
 
 const emulator = () => !!process.env.FIRESTORE_EMULATOR_HOST;
 // העסק שיש לו אתר (ריק = אין)
@@ -71,22 +79,105 @@ function keywords(name, catName, sku) { // כמו buildKeywords של האתר (�
   return [...w].slice(0, 50);
 }
 
-// הסנכרון של עסק אחד. b = { biz, prefix }. מחזיר דוח. opt.now – לבדיקות.
-async function syncBiz(b, opt) {
-  const now = (opt && opt.now) || Date.now();
+// ההקשר של ריצה אחת (הגדרות, סניף, "מוצג", חישוב app) – משותף לריצה מלאה, לריצת שינויים ולמוצר בודד (החלטה 9). null = אין ordcfg/site
+async function ctxOf(b, now) {
   const db = T.prefixed(getFirestore(), b.prefix);
   const cs = await db.doc('ordcfg/site').get();
-  if (!cs.exists) return { ok: false, reason: 'no-cfg' };
+  if (!cs.exists) return null;
   const cfg = cfgOf(cs.data());
   const cats = new Set(cfg.cats), hide = new Set(cfg.hide);
   const brs = await W.brsOf(b.biz);
   const br = brOfCfg(cfg, brs);
-  const [main, ps, cs2] = await Promise.all([db.doc('ordcfg/main').get(), db.collection('prod').get(), db.collection('cat').get()]);
+  const main = await db.doc('ordcfg/main').get();
   const sb = W.stockBrs(brs, br, main);
+  const shown = (p) => p.on !== false && !hide.has(p.id) && ((typeof p.cat === 'string' && cats.has(p.cat)) || (typeof p.sub === 'string' && cats.has(p.sub)));
+  const appOf = (p, pw) => {
+    const price = r2(Number(WP.webPrice(p, pw, br)) || 0);
+    const a = {
+      pid: p.id, name: str(p.name, 200), barcode: str(p.barcode, 32) || null, sku: str(p.sku, 64) || null,
+      cat: typeof p.sub === 'string' && cats.has(p.sub) ? p.sub : (typeof p.cat === 'string' ? p.cat : null),
+      price, out: W.outOf(p, sb), hidden: !shown(p) || !(price > 0) || !str(p.name, 200),
+    };
+    return Object.assign(a, { at: now, h: sig(a) });
+  };
+  // החלטה 14: חתימת ההקשר – שינוי בקטגוריות, בהסתרות, בסניף, בסניפי המלאי או בדחיות קישור ← הריצה הבאה מלאה
+  const ctx = crypto.createHash('sha1').update(JSON.stringify([cfg.cats.slice().sort(), cfg.hide.slice().sort(), br, sb || null, rejOf(cs.data()).slice().sort()])).digest('hex').slice(0, 16);
+  return { db, cs, cfg, cats, br, sb, shown, appOf, ctx, rej: new Set(rejOf(cs.data())) };
+}
+const pwOf = async (db, list) => { // מחיר האתר (p/web) למוצרים ברשימה
+  const pw = new Map();
+  for (let i = 0; i < list.length; i += CHUNK) {
+    const part = list.slice(i, i + CHUNK);
+    (await db.getAll(...part.map((p) => db.doc(`prod/${p.id}/p/web`)))).forEach((s, k) => { if (s.exists) pw.set(part[k].id, s.data()); });
+  }
+  return pw;
+};
+// מוצרי אתר שמקושרים למזהים האלה (app.pid) – בשאילתה (30 בכל פעם), בלי לקרוא את כל הקטלוג
+async function linkedOf(sdb, pids) {
+  const m = new Map();
+  for (let i = 0; i < pids.length; i += 30) (await sdb.collection('products').where('app.pid', 'in', pids.slice(i, i + 30)).get()).forEach((d) => { if (!m.has(d.get('app.pid'))) m.set(d.get('app.pid'), d); });
+  return m;
+}
+async function writeApps(sdb, upd) {
+  for (let i = 0; i < upd.length; i += BATCH) {
+    const bt = sdb.batch();
+    for (const [ref, a] of upd.slice(i, i + BATCH)) bt.update(ref, { app: a });
+    await bt.commit();
+  }
+}
+
+// הסנכרון של עסק אחד. b = { biz, prefix }. מחזיר דוח. opt: { now?, manual?, full? }.
+// החלטה 14 (12.12.2026): ריצה מלאה (כל prod וכל מוצרי האתר) – פעם ביום, בהרצה ידנית, כשההקשר השתנה (חתימת ctx), או כשמוצר מוצג
+// שעוד לא מקושר השתנה (מוצר חדש / שעבר לקטגוריה מוצגת). אחרת – ריצת שינויים: רק prod שה-upd שלהם מאז הריצה הקודמת (פחות מרווח ביטחון).
+async function syncBiz(b, opt) {
+  const now = (opt && opt.now) || Date.now();
+  const C = await ctxOf(b, now);
+  if (!C) return { ok: false, reason: 'no-cfg' };
+  const prev = C.cs.get('last') || null;
+  const full = !!(opt && (opt.full || opt.manual)) || !prev || !Number.isFinite(prev.since) || prev.ctx !== C.ctx || !Number.isFinite(prev.fullAt) || now - prev.fullAt >= FULL_EVERY || now < prev.since
+    || await bakSince(C.db, prev.since);
+  if (!full) {
+    const r = await deltaBiz(b, C, prev, now);
+    if (!r.escalate) return r;
+  }
+  return fullBiz(b, C, prev, now, opt);
+}
+
+// סבב 2 (ליקוי 2): מחיקת מלאי ושחזור (orders.js wipeAll/restoreAll) מוחקים / מחזירים prod בלי upd חדש ← הריצה הבאה מלאה.
+// stockBak: wAt (סוף המחיקה) / rAt (שחזור). קריאה של עד 3 מסמכים בריצת שינויים
+async function bakSince(db, since) {
+  const q = await db.collection('stockBak').orderBy('at', 'desc').limit(3).get();
+  return q.docs.some((d) => Math.max(Number(d.get('wAt')) || 0, Number(d.get('rAt')) || 0) >= since - DELTA_MARGIN);
+}
+
+// ריצת שינויים: prod שהשתנו (upd) – עדכון app של המקושרים. מוצר מוצג שלא מקושר ולא ידוע (skip) ← { escalate } (ריצה מלאה)
+async function deltaBiz(b, C, prev, now) {
+  const qs = await C.db.collection('prod').where('upd', '>=', prev.since - DELTA_MARGIN).get();
+  const P = qs.docs.map((d) => Object.assign({}, d.data(), { id: d.id }));
+  const sdb = siteDb(b.biz.bizId);
+  const linked = P.length ? await linkedOf(sdb, P.map((p) => p.id)) : new Map();
+  const pw = await pwOf(C.db, P);
+  const skip = new Set(Array.isArray(prev.skip) ? prev.skip : []);
+  const upd = [];
+  for (const p of P) {
+    const a = C.appOf(p, pw.get(p.id));
+    const s = linked.get(p.id);
+    if (!s) { if (!a.hidden && !skip.has(p.id)) return { escalate: true }; continue; }
+    if ((s.get('app') || {}).h !== a.h) upd.push([s.ref, a]);
+  }
+  await writeApps(sdb, upd);
+  const rep = Object.assign({}, prev, { ok: true, at: now, mode: 'delta', since: now, manual: false, n: Object.assign({}, prev.n || {}, { written: upd.length, read: P.length }) });
+  // הדוח נשמר רק כשמשהו נכתב או כשנקראו הרבה מוצרים (כדי שהחלון הבא יתקצר). ריצה בלי שינוי – בלי שום כתיבה
+  if (upd.length || P.length > DELTA_SAVE) await C.db.doc('ordcfg/site').set({ last: rep }, { merge: true });
+  return rep;
+}
+
+async function fullBiz(b, C, prev, now, opt) {
+  const { db, cats, br, appOf, shown } = C;
+  const [ps, cs2] = await Promise.all([db.collection('prod').get(), db.collection('cat').get()]);
   const catName = new Map(cs2.docs.map((d) => [d.id, str(d.get('name'), 100)]));
   const catOrd = new Map(cs2.docs.map((d) => [d.id, Number.isInteger(d.get('ord')) && d.get('ord') >= 0 ? d.get('ord') : 0]));
   const P = ps.docs.map((d) => Object.assign({}, d.data(), { id: d.id }));
-  const shown = (p) => p.on !== false && !hide.has(p.id) && ((typeof p.cat === 'string' && cats.has(p.cat)) || (typeof p.sub === 'string' && cats.has(p.sub)));
 
   const sdb = siteDb(b.biz.bizId);
   const [ss, sc] = await Promise.all([sdb.collection('products').get(), sdb.collection('categories').get()]);
@@ -95,24 +186,11 @@ async function syncBiz(b, opt) {
   const usedSku = new Set(ss.docs.map((d) => d.get('sku')).filter((x) => typeof x === 'string'));
 
   // מחיר האתר – רק למוצרים שמוצגים או מקושרים
-  const need = P.filter((p) => shown(p) || byPid.has(p.id));
-  const pw = new Map();
-  for (let i = 0; i < need.length; i += CHUNK) {
-    const part = need.slice(i, i + CHUNK);
-    (await db.getAll(...part.map((p) => db.doc(`prod/${p.id}/p/web`)))).forEach((s, k) => { if (s.exists) pw.set(part[k].id, s.data()); });
-  }
-  const appOf = (p) => {
-    const price = r2(Number(WP.webPrice(p, pw.get(p.id), br)) || 0);
-    const a = {
-      pid: p.id, name: str(p.name, 200), barcode: str(p.barcode, 32) || null, sku: str(p.sku, 64) || null,
-      cat: typeof p.sub === 'string' && cats.has(p.sub) ? p.sub : (typeof p.cat === 'string' ? p.cat : null),
-      price, out: W.outOf(p, sb), hidden: !shown(p) || !(price > 0) || !str(p.name, 200),
-    };
-    return Object.assign(a, { at: now, h: sig(a) });
-  };
+  const pw = await pwOf(db, P.filter((p) => shown(p) || byPid.has(p.id)));
 
-  const rep = { ok: true, br, n: { prods: P.length, shown: 0, linked: 0, newLinks: 0, created: 0, cats: 0, written: 0, gone: 0, conf: 0 }, conf: [] };
-  const conf = (p, why, extra) => { rep.n.conf++; if (rep.conf.length < MAX_CONF) rep.conf.push(Object.assign({ pid: p.id, name: str(p.name, 80), why }, extra || {})); };
+  const rep = { ok: true, br, n: { prods: P.length, shown: 0, linked: 0, newLinks: 0, created: 0, cats: 0, written: 0, gone: 0, conf: 0, sug: 0 }, conf: [], sug: [] };
+  const skip = new Set(); // מוצרים מוצגים שלא קושרו ולא נוצרו (התנגשות / הצעה / בלי קטגוריה) – ריצת שינויים לא מסלימה בגללם
+  const conf = (p, why, extra) => { skip.add(p.id); rep.n.conf++; if (rep.conf.length < MAX_CONF) rep.conf.push(Object.assign({ pid: p.id, name: str(p.name, 80), why }, extra || {})); };
   const upd = []; // [ref, app]
   const seen = new Set();
   // 1. מוצרים שכבר מקושרים
@@ -120,7 +198,7 @@ async function syncBiz(b, opt) {
     const s = byPid.get(p.id);
     if (!s) continue;
     seen.add(p.id); rep.n.linked++;
-    const a = appOf(p);
+    const a = appOf(p, pw.get(p.id));
     if (!a.hidden) rep.n.shown++;
     if ((s.get('app') || {}).h !== a.h) upd.push([s.ref, a]);
   }
@@ -133,7 +211,8 @@ async function syncBiz(b, opt) {
     Object.assign(a, { at: now, h: sig(a) });
     if (old.h !== a.h) upd.push([s.ref, a]);
   }
-  // 2. מוצרים מוצגים בלי קישור: הצעת קישור לפי ברקוד ואז מק"ט
+  // 2. מוצרים מוצגים בלי קישור. החלטה 8 (12.12.2026): קישור אוטומטי רק לפי ברקוד (חבילה של 1). התאמה לפי מק"ט בלבד ← הצעה למנהל
+  //    (rep.sug, "אשר קישור" / "דחה" – siteLinkDecide); עד האישור לא מקשרים ולא יוצרים מוצר אתר חדש. זוג שנדחה (rej) – כאילו אין התאמה
   const fBc = new Map(), fSku = new Map();
   const push = (m, k, d) => { if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push(d); };
   for (const d of free) { push(fBc, typeof d.get('barcode') === 'string' ? d.get('barcode') : null, d); push(fSku, typeof d.get('sku') === 'string' ? d.get('sku') : null, d); }
@@ -141,12 +220,12 @@ async function syncBiz(b, opt) {
   const create = [];
   for (const p of P) {
     if (byPid.has(p.id)) continue;
-    const a = appOf(p);
+    const a = appOf(p, pw.get(p.id));
     if (a.hidden) continue;
     rep.n.shown++;
     let c = a.barcode ? (fBc.get(a.barcode) || []) : [];
     let by = 'barcode';
-    if (!c.length && a.sku) { c = fSku.get(a.sku) || []; by = 'sku'; }
+    if (!c.length && a.sku) { c = (fSku.get(a.sku) || []).filter((d) => !C.rej.has(p.id + '|' + d.id)); by = 'sku'; }
     if (c.length > 1) { conf(p, 'many-site', { by, site: c.slice(0, 5).map((d) => d.id) }); continue; }
     if (c.length === 1) {
       if (c[0].get('unitsPerPack') !== 1) { conf(p, 'pack', { by, site: [c[0].id] }); continue; }
@@ -158,14 +237,16 @@ async function syncBiz(b, opt) {
   }
   for (const L of prop.values()) {
     if (L.length > 1) { for (const x of L) conf(x.p, 'many-app', { by: x.by, site: [x.s.id] }); continue; }
-    upd.push([L[0].s.ref, L[0].a]); rep.n.newLinks++;
+    const x = L[0];
+    if (x.by === 'sku') { // הצעה – לא מקשרים
+      skip.add(x.p.id); rep.n.sug++;
+      if (rep.sug.length < MAX_SUG) rep.sug.push({ pid: x.p.id, name: str(x.p.name, 80), site: x.s.id, sname: str(x.s.get('name'), 80), sku: x.a.sku });
+      continue;
+    }
+    upd.push([x.s.ref, x.a]); rep.n.newLinks++;
   }
   // 3. כתיבת app (רק מה שהשתנה)
-  for (let i = 0; i < upd.length; i += BATCH) {
-    const bt = sdb.batch();
-    for (const [ref, a] of upd.slice(i, i + BATCH)) bt.update(ref, { app: a });
-    await bt.commit();
-  }
+  await writeApps(sdb, upd);
   rep.n.written = upd.length;
   // 4. מוצרים חדשים באתר
   if (create.length) {
@@ -197,11 +278,27 @@ async function syncBiz(b, opt) {
       try { await sdb.doc('products/a_' + p.id).create(data); rep.n.created++; } catch (e) { if (!(e && e.code === 6)) throw e; }
     }
   }
-  // 5. הדוח – נשמר רק כשמשהו נכתב, כשההתנגשויות או הסניף השתנו, או בהרצה ידנית (ריצה בלי שינוי לא כותבת כלום)
-  const prev = cs.get('last');
-  const same = prev && !rep.n.written && !rep.n.created && !rep.n.cats && JSON.stringify([prev.br, prev.n && prev.n.conf, prev.conf]) === JSON.stringify([rep.br, rep.n.conf, rep.conf]);
-  if (!same || (opt && opt.manual)) await db.doc('ordcfg/site').set({ last: Object.assign({ at: now }, rep, { manual: !!(opt && opt.manual) }) }, { merge: true });
+  // 5. הדוח – בריצה מלאה תמיד נשמר (כולל since / fullAt / ctx / skip לריצות השינויים שאחריה). ריצה מלאה היא פעם ביום, ידנית, או אחרי שינוי
+  const sk = [...skip];
+  Object.assign(rep, { mode: 'full', since: now, fullAt: now, ctx: C.ctx, skip: sk.length <= MAX_SKIP ? sk : sk.slice(0, MAX_SKIP) });
+  await db.doc('ordcfg/site').set({ last: Object.assign({ at: now }, rep, { manual: !!(opt && opt.manual) }) }, { merge: true });
   return Object.assign({ at: now }, rep);
+}
+
+// החלטה 9 (12.12.2026): עדכון מיידי של app למוצר אחד (אחרי setWebPrice). אותו חישוב כמו בסנכרון. מוצר שלא מקושר – כלום (הסנכרון ייצור/יקשר)
+async function syncProd(b, pid) {
+  const C = await ctxOf(b, Date.now());
+  if (!C) return { ok: false, skip: 'no-cfg' };
+  const sdb = siteDb(b.biz.bizId);
+  const s = (await linkedOf(sdb, [pid])).get(pid);
+  if (!s) return { ok: false, skip: 'not-linked' };
+  const ps = await C.db.doc('prod/' + pid).get();
+  if (!ps.exists) return { ok: false, skip: 'no-prod' };
+  const p = Object.assign({}, ps.data(), { id: pid });
+  const a = C.appOf(p, (await pwOf(C.db, [p])).get(pid));
+  if ((s.get('app') || {}).h === a.h) return { ok: true, same: true };
+  await s.ref.update({ app: a });
+  return { ok: true, price: a.price };
 }
 
 const bOf = (biz) => ({ biz, prefix: T.bizPrefix(biz) });
@@ -224,7 +321,9 @@ async function siteCfgGet(request) {
   const brDef = await WP.webBr(w.biz);
   const errs = (await require('./site-ord')._core.errsOf().catch(() => [])) // א6 (סבב 1): הזמנות אתר ששולמו ולא נכנסו לתור – עם "נסה שוב" (siteOrdRetry)
     .concat(await require('./site-st')._core.errsOf(w.bizId).catch(() => [])); // א7: עדכוני סטטוס לאתר שלא הושלמו (k:'st')
-  return { site: true, cfg: s.exists ? cfgOf(s.data()) : null, brDef, last: (s.exists && s.get('last')) || null, errs };
+  const last = (s.exists && s.get('last')) || null;
+  if (last) delete last.skip; // רשימה פנימית של ריצת השינויים – לא נשלחת למסך
+  return { site: true, cfg: s.exists ? cfgOf(s.data()) : null, brDef, last, errs };
 }
 
 // setSiteCfg({ cats?, hide?, br? }) – מנהל. שדה שלא נשלח לא משתנה. br: null = ברירת המחדל (הסניף הפעיל הראשון)
@@ -263,6 +362,63 @@ async function setSiteCfg(request) {
   return { ok: true, cfg: cfgOf(s.data()) };
 }
 
+// החלטה 8 (12.12.2026): siteLinkDecide({ pid, site, ok }) – מנהל. הצעת קישור לפי מק"ט (last.sug):
+//   ok:true  – "אשר קישור": בודקים שוב (בטרנזקציה במסד האתר) שמוצר האתר קיים, לא מקושר, חבילה של 1, אותו מק"ט, ושאין מוצר אתר אחר שמקושר
+//              לאותו מוצר; המוצר באפליקציה קיים ומוצג. ואז נכתב רק app (כמו בסנכרון).
+//   ok:false – "דחה": הזוג נשמר ב-ordcfg/site.rej, לא מוצע שוב, והמוצר יקבל מוצר אתר משלו בסנכרון הבא (כמו מוצר בלי התאמה).
+//   בשני המקרים ההצעה יורדת מהרשימה (last.sug). מחזיר { ok, linked?|rejected?, sug }.
+async function siteLinkDecide(request) {
+  const w = await mgrSite(request);
+  const input = inputObject(request);
+  O.onlyKeys(input, ['pid', 'site', 'ok']);
+  if (!siteOn(w)) throw noSite();
+  if (typeof input.pid !== 'string' || !ID_RE.test(input.pid) || typeof input.site !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(input.site) || typeof input.ok !== 'boolean') throw O.bad('bad-link', 'בקשה לא תקינה');
+  const { pid, site } = input;
+  const sc = T.scope();
+  const b = { biz: w.biz, prefix: (sc && sc.prefix) || '' };
+  const db = T.tdb();
+  const C = await ctxOf(b, Date.now());
+  if (!C) throw O.pre('no-cfg', 'שמרו קודם את הגדרות האתר (קטגוריות)');
+  const now = Date.now();
+  const dropSug = async () => {
+    const last = C.cs.get('last');
+    if (!last || !Array.isArray(last.sug)) return [];
+    const sug = last.sug.filter((x) => !(x && x.pid === pid && x.site === site));
+    if (sug.length !== last.sug.length) await db.doc('ordcfg/site').set({ last: { sug, n: Object.assign({}, last.n || {}, { sug: Math.max(0, ((last.n && last.n.sug) || 0) - 1) }) } }, { merge: true });
+    return sug;
+  };
+  const audit = (act) => (w.biz.exists ? getFirestore().collection(`b/${w.bizId}/audit`).add({ by: w.uid, t: now, act, note: (pid + '→' + site).slice(0, 200) }) : null);
+  if (!input.ok) {
+    const cur = rejOf(C.cs.data());
+    const k = pid + '|' + site;
+    if (!cur.includes(k)) {
+      if (cur.length >= MAX_REJ) throw O.bad('too-many', 'יותר מדי דחיות שמורות');
+      await db.doc('ordcfg/site').set({ rej: FieldValue.arrayUnion(k), upd: now, by: w.uid }, { merge: true });
+    }
+    await audit('siteLinkReject');
+    return { ok: true, rejected: true, sug: await dropSug() };
+  }
+  const ps = await db.doc('prod/' + pid).get();
+  if (!ps.exists) throw new HttpsError('not-found', 'המוצר לא נמצא באפליקציה', { reason: 'no-prod' });
+  const p = Object.assign({}, ps.data(), { id: pid });
+  const a = C.appOf(p, (await pwOf(db, [p])).get(pid));
+  if (a.hidden) throw O.pre('not-shown', 'המוצר לא מוצג באתר (קטגוריה כבויה, מוסתר או בלי מחיר)');
+  const sdb = siteDb(w.bizId);
+  const sref = sdb.doc('products/' + site);
+  await sdb.runTransaction(async (tx) => {
+    const [s, q] = await Promise.all([tx.get(sref), tx.get(sdb.collection('products').where('app.pid', '==', pid).limit(1))]);
+    if (!s.exists) throw new HttpsError('not-found', 'המוצר לא נמצא באתר', { reason: 'no-site-prod' });
+    const sa = s.get('app');
+    if (sa && typeof sa === 'object' && sa.pid) throw O.pre('linked', 'המוצר באתר כבר מקושר');
+    if (!q.empty) throw O.pre('linked', 'המוצר באפליקציה כבר מקושר למוצר אחר באתר');
+    if (s.get('unitsPerPack') !== 1) throw O.pre('pack', 'במוצר באתר יש כמה יחידות בחבילה – אי אפשר לקשר');
+    if (!a.sku || s.get('sku') !== a.sku) throw O.pre('sku-changed', 'המק"ט השתנה מאז ההצעה – לא קושר');
+    tx.update(sref, { app: a });
+  });
+  await audit('siteLinkApprove');
+  return { ok: true, linked: true, sug: await dropSug() };
+}
+
 // siteCatSyncNow() – מנהל. מריץ את הסנכרון עכשיו ומחזיר את הדוח
 async function siteCatSyncNow(request) {
   const w = await mgrSite(request);
@@ -299,8 +455,9 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 });
 exports.siteCfgGet = onCall({}, wrap('siteCfgGet', siteCfgGet));
 exports.setSiteCfg = onCall({}, wrap('setSiteCfg', setSiteCfg));
+exports.siteLinkDecide = onCall({}, wrap('siteLinkDecide', siteLinkDecide));
 exports.siteCatSyncNow = onCall({ timeoutSeconds: 300, memory: '512MiB' }, wrap('siteCatSyncNow', siteCatSyncNow));
 exports.siteCatSync = onSchedule({ region: LEGACY_REGION, schedule: 'every 30 minutes', timeZone: 'Asia/Jerusalem', timeoutSeconds: 300, memory: '512MiB' }, async () => {
   try { const r = await tick(); logger.info('siteCatSync', { ok: r.ok, reason: r.reason, n: r.n }); } catch (e) { logger.error('siteCatSync failed', { name: e && e.name, code: e && e.code, msg: String(e && e.message).slice(0, 200) }); }
 });
-Object.defineProperty(exports, '_core', { enumerable: false, value: { syncBiz, tick, siteBiz, siteDbId, siteDb, cfgOf, brOfCfg, sig, setSiteCfg, siteCfgGet, siteCatSyncNow } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { syncBiz, syncProd, ctxOf, siteLinkDecide, tick, siteBiz, siteDbId, siteDb, cfgOf, brOfCfg, sig, setSiteCfg, siteCfgGet, siteCatSyncNow } });

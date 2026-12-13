@@ -26,13 +26,14 @@ const BIZ = { name: A, status: 'active', dataRoot: 'b', schemaVersion: 1, create
   org: { v: 1, branches: [{ id: 'br1', name: 'א', on: true, sig: [] }, { id: 'br2', name: 'ב', on: true, sig: [] }], banks: [], cards: [] } };
 
 // הזמנת אתר: 2 × עוגה (25) + 1 × מפית (8) = 58, משלוח 20 → 78
-async function siteOrder(oid) {
+async function siteOrder(oid, opt) {
+  const shipNull = !!(opt && opt.shipNull); // החלטה 12: משלוח במחיר ידני – עוד לא נקבע בקופה
   const b = adm().batch();
   const ref = adm().doc(P + 'orders/' + oid);
   const L = [{ pid: 'sA', packs: 2, unit: 25, name: 'עוגה' }, { pid: 'sX', packs: 1, unit: 8, name: 'מפית מהאתר' }];
   b.set(ref, { orderNumber: '081226-' + oid.slice(-4), status: 'received', contact: { name: 'רות לקוחה', phone: '050-1234567', email: 'r@x.invalid' }, fulfillment: 'delivery',
     address: { street: 'הרצל 5', city: 'חיפה' }, earliestDate: '2026-12-20', estimatedDate: null, createdAt: '2026-12-08T08:00:00.000Z' });
-  b.set(ref.collection('order_pricing').doc('main'), { vatPercent: 18, pricesIncludeVat: true, subtotal: 58, shippingFee: 20, total: 78,
+  b.set(ref.collection('order_pricing').doc('main'), { vatPercent: 18, pricesIncludeVat: true, subtotal: 58, shippingFee: shipNull ? null : 20, total: shipNull ? 58 : 78,
     items: L.map((l, i) => ({ itemId: 'i' + (i + 1), productId: l.pid, variantId: null, packs: l.packs, unitPrice: l.unit, lineTotal: l.unit * l.packs, priceSource: 'private', discountPercent: null })) });
   L.forEach((l, i) => b.set(ref.collection('order_items').doc('i' + (i + 1)), { productId: l.pid, variantId: null, nameSnapshot: l.name, colorSnapshot: null, packs: l.packs, stockStatus: 'pending' }));
   await b.commit();
@@ -66,7 +67,7 @@ before(async () => {
 });
 after(async () => { try { (await H.getEnv()).cleanup(); } catch (e) { /* */ } });
 beforeEach(() => { process.env.SITE_BIZ_ID = A; return seed(); });
-const bridge = async (oid) => { await siteOrder(oid); return (await SO.bridge(A, oid, { notify: false })).id; };
+const bridge = async (oid, opt) => { await siteOrder(oid, opt); return (await SO.bridge(A, oid, { notify: false })).id; };
 const sync = async (id) => ST.sync(A, id, await get(P + 'ord/' + id));
 const stOf = (oid) => get(P + 'app_status/' + oid);
 let rq = 0;
@@ -240,5 +241,64 @@ describe('א7 – גשר הסטטוס מהאפליקציה (צד האפליקצ�
     // הזמנה של עסק/הזמנה אחרת (site.id לא תואם) – לא נוגעים
     await adm().doc(P + 'orders/ordCanc0004').set({ status: 'cancelled', appOrdId: id3 });
     assert.equal((await SO.onWrite(A, 'ordCanc0004', await get(P + 'orders/ordCanc0004'), { notify: false }, null)).skip, 'foreign');
+  });
+});
+
+describe('החלטה 12 – מחיר משלוח שנקבע באתר (צד האפליקציה)', () => {
+  it('next(): הסכום ננעל בסיום הליקוט – חוץ מאחרי shipping-fee-missing (לפני כל חיוב)', () => {
+    const L = require('../functions/lib/site-st');
+    const prev = { st: 'ready', q: { i1: 2 }, due: 5000, v: 3 };
+    const w = { st: 'ready', q: { i1: 2 }, due: 8000 };
+    assert.equal(L.next(Object.assign({}, prev, { res: { ok: true } }), w), null, 'אחרי הצלחה – נעול');
+    assert.equal(L.next(Object.assign({}, prev, { res: { ok: false, err: 'amount-mismatch' } }), w), null, 'שגיאה אחרת – נעול');
+    assert.equal(L.next(Object.assign({}, prev, { res: { ok: false, err: 'charge-failed' } }), w), null, 'חיוב שנכשל – נעול');
+    const n = L.next(Object.assign({}, prev, { res: { ok: false, err: 'shipping-fee-missing' } }), w);
+    assert.deepEqual([n.st, n.due, n.v], ['ready', 8000, 4]);
+  });
+  it('מנהל האתר קבע מחיר משלוח ← שורת משלוח ב-ord, סכום, site.total, יומן; פעם אחת; הסכום החדש נשלח לאתר גם אחרי סיום הליקוט', async () => {
+    const oid = 'ordShip0001';
+    const id = await bridge(oid, { shipNull: true });
+    const o0 = await get(P + 'ord/' + id);
+    assert.deepEqual([o0.total, o0.site.total, o0.items.some((x) => x.adj === 'ship')], [58, 58, false]);
+    assert.match(o0.note, /דמי המשלוח ייקבעו באתר/);
+    await ok('setOrderStatus', E1, { id, status: 'work' });
+    await pickAll(id);
+    await sync(id);
+    assert.equal((await stOf(oid)).due, 5800);
+    // האתר עצר: shipping-fee-missing
+    await adm().doc(P + 'app_status/' + oid).update({ res: { ok: false, at: 'x', did: [], err: 'shipping-fee-missing', he: 'x' } });
+    // מנהל האתר קבע 30 ₪ (setOrderPricing בשרת האתר כותב order_pricing ו-appShipAt)
+    const ref = adm().doc(P + 'orders/' + oid);
+    const before = (await ref.get()).data();
+    await ref.collection('order_pricing').doc('main').update({ shippingFee: 30, total: 88, shippingFeeSetBy: 'u_mgr', shippingFeeSetAt: '2026-12-12T10:00:00.000Z' });
+    await ref.update({ appShipAt: '2026-12-12T10:00:00.000Z', status: 'packing' });
+    const r = await SO.onWrite(A, oid, (await ref.get()).data(), { notify: false }, before);
+    assert.deepEqual([r.ok, r.total, r.ship], [true, 88, 30]);
+    const o1 = await get(P + 'ord/' + id);
+    const sl = o1.items.filter((x) => x.adj === 'ship');
+    assert.deepEqual(sl.map((x) => [x.qty, x.price]), [[1, 30]]);
+    assert.deepEqual([o1.total, o1.site.total, o1.gross], [88, 88, 88]);
+    assert.equal(o1.pk.st, 'ok', 'הליקוט לא נפתח מחדש');
+    const logs = (await adm().collection(P + `ord/${id}/log`).get()).docs.map((d) => d.data()).filter((x) => x.act === 'siteShip');
+    assert.equal(logs.length, 1);
+    // פעם אחת: אותה כתיבה שוב / כתיבה אחרת בלי שינוי appShipAt
+    assert.equal((await SO.siteShip(A, oid, (await ref.get()).data())).dup, true);
+    const same = (await ref.get()).data();
+    assert.equal((await SO.onWrite(A, oid, same, { notify: false }, same)).skip, 'filter');
+    // גשר הסטטוס: הסכום החדש נשלח (הנעילה נפתחת רק בגלל shipping-fee-missing)
+    assert.equal((await sync(id)).st, 'ready');
+    const s = await stOf(oid);
+    assert.deepEqual([s.st, s.due, s.res.err], ['ready', 8800, 'shipping-fee-missing']);
+    // אחרי שהאתר הצליח – נעול שוב
+    await adm().doc(P + 'app_status/' + oid).update({ res: { ok: true, at: 'y', did: ['app_ready'] } });
+    await ref.collection('order_pricing').doc('main').update({ shippingFee: 35 });
+    const b2 = (await ref.get()).data();
+    await ref.update({ appShipAt: '2026-12-12T11:00:00.000Z' });
+    await SO.onWrite(A, oid, (await ref.get()).data(), { notify: false }, b2);
+    await sync(id);
+    assert.equal((await stOf(oid)).due, 8800, 'אחרי החיוב הסכום לא משתנה');
+    // הזמנה שבוטלה – לא נוגעים
+    await adm().doc(P + 'ord/' + id).update({ status: 'cancel' });
+    assert.equal((await SO.siteShip(A, oid, (await ref.get()).data())).skip, 'closed');
   });
 });

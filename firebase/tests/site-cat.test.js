@@ -23,7 +23,8 @@ async function call(name, uid, data) {
 const ok = async (name, uid, data) => { const r = await call(name, uid, data); assert.equal(r.status, 'OK', name + ': ' + r.text); return r.result; };
 const get = async (p) => { const s = await adm().doc(p).get(); return s.exists ? s.data() : null; };
 const upd = async (p) => (await adm().doc(p).get()).updateTime;
-const set = (p, d, m) => adm().doc(p).set(d, m ? { merge: true } : {});
+// כמו הכותבים בשרת (prodPut, סנכרון כספית, תנועות מלאי): כל כתיבה ל-prod מקבלת upd (החלטה 14 – ריצת השינויים קוראת לפיו)
+const set = (p, d, m) => adm().doc(p).set(/\/prod\/[^/]+$/.test(p) ? Object.assign({ upd: Date.now() }, d) : d, m ? { merge: true } : {});
 const SP = (id) => `b/${A}/products/${id}`;
 const BIZ = (id) => ({ name: id, status: 'active', dataRoot: 'b', schemaVersion: 1, createdAt: 1, createdBy: 'x', features: { orders: true }, brand: { name: 'חנות' },
   org: { v: 1, branches: [{ id: 'br1', name: 'א', on: true, sig: [] }, { id: 'br2', name: 'ב', on: true, sig: [] }], banks: [], cards: [] } });
@@ -128,8 +129,8 @@ describe('קטלוג האתר – הסנכרון (א5)', () => {
     assert.deepEqual(Object.keys(a1.app).sort(), ['at', 'barcode', 'cat', 'h', 'hidden', 'name', 'out', 'pid', 'price', 'sku']);
     assert.deepEqual([a1.app.pid, a1.app.price, a1.app.out, a1.app.hidden, a1.app.barcode], ['pA', 12, false, false, '1110001']);
     assert.deepEqual([a1.description, a1.pricePrivate, a1.kashrut, a1.images, a1.name, a1.active, a1.categoryId], ['תיאור של האתר', 50, 'בד"ץ', ['x.webp'], 'מוצר אתר', true, 'sc1']);
-    const a2 = await get(SP('sp2'));
-    assert.deepEqual([a2.app.pid, a2.app.out, a2.app.price], ['pB', true, 7]); // לפי מק"ט; אזל (q=0 בכל הסניפים)
+    assert.equal((await get(SP('sp2'))).app, undefined); // החלטה 8: התאמה לפי מק"ט בלבד – הצעה, לא קישור
+    assert.deepEqual(r.sug.map((x) => [x.pid, x.site, x.sku]), [['pB', 'sp2', 'SKU-B']]);
     assert.equal((await get(SP('sp3'))).app, undefined); // חבילה של 6 – לא מקושר
     assert.equal((await get(SP('sp5'))).app, undefined); // קטגוריה כבויה – לא מקושר
     assert.equal((await get(SP('sp9'))).app, undefined); // שני מוצרים באפליקציה לאותו ברקוד
@@ -141,19 +142,20 @@ describe('קטלוג האתר – הסנכרון (א5)', () => {
     assert.deepEqual(await get(`b/${A}/categories/a_c3`), { name: 'משקאות', parentId: null, order: 3, active: true, isBakingProduct: false, imagePath: null });
     for (const id of ['a_pF', 'a_pG', 'a_pE', 'a_pC', 'a_pI', 'a_pJ', 'a_pB', 'a_pA']) assert.equal(await get(SP(id)), null, id);
     assert.deepEqual(r.conf.map((x) => [x.pid, x.why]).sort(), [['pC', 'pack'], ['pI', 'many-app'], ['pJ', 'many-app']]);
-    assert.deepEqual([r.n.newLinks, r.n.created, r.n.cats, r.n.conf, r.br], [2, 2, 1, 3, 'br1']);
+    assert.deepEqual([r.n.newLinks, r.n.created, r.n.cats, r.n.conf, r.n.sug, r.br], [1, 2, 1, 3, 1, 'br1']);
     assert.equal((await get(`b/${A}/ordcfg/site`)).last.n.created, 2);
-    for (const id of ['sp1', 'sp2', 'a_pD', 'a_pH']) assert.ok(!JSON.stringify((await get(SP(id))).app).includes('cost'), id);
+    for (const id of ['sp1', 'a_pD', 'a_pH']) assert.ok(!JSON.stringify((await get(SP(id))).app).includes('cost'), id);
   });
 
   it('ריצה שנייה בלי שינוי – בלי כתיבות (גם לא לדוח)', async () => {
     await cfgA();
     await tick();
     const ids = ['sp1', 'sp2', 'a_pD', 'a_pH'];
+    assert.equal((await get(`b/${A}/ordcfg/site`)).last.mode, 'full');
     const t0 = await Promise.all(ids.map((id) => upd(SP(id))));
     const c0 = await upd(`b/${A}/ordcfg/site`);
     const r = await tick();
-    assert.deepEqual([r.n.written, r.n.created, r.n.newLinks], [0, 0, 0]);
+    assert.deepEqual([r.mode, r.n.written, r.n.read], ['delta', 0, 0]); // החלטה 14: ריצת שינויים – אף מוצר לא השתנה, לא נקרא אף מוצר
     assert.deepEqual(await Promise.all(ids.map((id) => upd(SP(id)))), t0);
     assert.deepEqual(await upd(`b/${A}/ordcfg/site`), c0);
   });
@@ -203,7 +205,7 @@ describe('קטלוג האתר – הסנכרון (א5)', () => {
     assert.equal((await get(SP('a_pD'))).app.hidden, true);
     assert.equal((await get(SP('a_pH'))).app.hidden, false);
     await adm().doc(`b/${A}/prod/pH`).delete();
-    const r = await tick();
+    const r = await SC.tick({ full: true }); // מחיקה נקלטת בריצה המלאה (פעם ביום / ידנית)
     assert.equal(r.n.gone, 1);
     const h = await get(SP('a_pH'));
     assert.deepEqual([h.app.hidden, h.app.out, h.name, h.active], [true, true, 'מיץ', true]);
@@ -218,5 +220,114 @@ describe('קטלוג האתר – הסנכרון (א5)', () => {
     const p = await get('b/largpeami/products/a_pL');
     assert.deepEqual([p.app.pid, p.app.price, p.app.out, p.categoryId], ['pL', 8, false, 'a_lc']);
     assert.equal((await call('siteCatSyncNow', LM)).reason, 'too-soon');
+  });
+});
+
+describe('החלטות 8, 9, 14 (12.12.2026)', () => {
+  it('8: הצעה לפי מק"ט – עובד נחסם; "דחה" ← מוצר אתר נפרד; "אשר קישור" ← מקושר; קישור כפול נחסם', async () => {
+    await cfgA();
+    await tick();
+    assert.equal((await call('siteLinkDecide', E1, { pid: 'pB', site: 'sp2', ok: true })).status, 'permission-denied');
+    assert.equal((await call('siteLinkDecide', M2, { pid: 'pB', site: 'sp2', ok: true })).reason, 'no-site');
+    assert.equal((await call('siteLinkDecide', MGR, { pid: 'pB', site: '../x', ok: true })).reason, 'bad-link');
+    // המק"ט באתר השתנה מאז ההצעה – לא מקשרים
+    await set(SP('sp2'), { sku: 'OTHER' }, true);
+    assert.equal((await call('siteLinkDecide', MGR, { pid: 'pB', site: 'sp2', ok: true })).reason, 'sku-changed');
+    await set(SP('sp2'), { sku: 'SKU-B' }, true);
+    const g = await ok('siteCfgGet', MGR);
+    assert.equal(g.last.skip, undefined, 'רשימה פנימית לא נשלחת');
+    assert.deepEqual(g.last.sug.map((x) => x.pid), ['pB']);
+    const r = await ok('siteLinkDecide', MGR, { pid: 'pB', site: 'sp2', ok: true });
+    assert.deepEqual([r.linked, r.sug.length], [true, 0]);
+    const a2 = (await get(SP('sp2'))).app;
+    assert.deepEqual([a2.pid, a2.out, a2.price], ['pB', true, 7]);
+    assert.equal((await call('siteLinkDecide', MGR, { pid: 'pB', site: 'sp2', ok: true })).reason, 'linked');
+    const r2 = await SC.tick({ full: true });
+    assert.deepEqual([r2.n.sug, (await get(SP('sp2'))).app.pid], [0, 'pB']); // נשאר מקושר, בלי הצעה חדשה
+    assert.equal(await get(SP('a_pB')), null);
+  });
+  it('8: "דחה" – הזוג לא מוצע שוב, והמוצר מקבל מוצר אתר משלו (ריצה מלאה, כי ההקשר השתנה)', async () => {
+    await cfgA();
+    await tick();
+    const r = await ok('siteLinkDecide', MGR, { pid: 'pB', site: 'sp2', ok: false });
+    assert.deepEqual([r.rejected, r.sug.length], [true, 0]);
+    assert.deepEqual((await get(`b/${A}/ordcfg/site`)).rej, ['pB|sp2']);
+    const t = await tick();
+    assert.equal(t.mode, 'full');
+    assert.equal(t.n.sug, 0);
+    assert.equal((await get(SP('sp2'))).app, undefined);
+    const b = await get(SP('a_pB'));
+    assert.deepEqual([b.app.pid, b.sku], ['pB', 'A-pB']); // המק"ט SKU-B תפוס באתר
+  });
+  it('9: מחיר באתר מתעדכן מיד (בלי סנכרון); כשל בעדכון לא מכשיל את השמירה, והסנכרון הבא מתקן', async () => {
+    await cfgA();
+    await tick();
+    const r = await ok('setWebPrice', MGR, { pid: 'pA', price: 17 });
+    assert.deepEqual([r.ok, r.site], [true, 'ok']);
+    assert.equal((await get(SP('sp1'))).app.price, 17);
+    assert.ok((await get(`b/${A}/prod/pA`)).upd > 0, 'prod.upd');
+    // מוצר שלא מקושר – לא נוצר כאן (הסנכרון יוצר)
+    assert.equal((await ok('setWebPrice', MGR, { pid: 'pC', price: 31 })).site, 'not-linked');
+    // כשל במסד האתר: השמירה עוברת, האתר לא עודכן עדיין
+    process.env.SITE_DB_ID = 'BAD_ID!';
+    const r2 = await ok('setWebPrice', MGR, { pid: 'pA', price: 18 });
+    delete process.env.SITE_DB_ID;
+    assert.deepEqual([r2.ok, r2.site], [true, 'later']);
+    assert.equal((await get(`b/${A}/prod/pA/p/web`)).price, 18);
+    assert.equal((await get(SP('sp1'))).app.price, 17);
+    const t = await tick();
+    assert.equal(t.mode, 'delta');
+    assert.equal((await get(SP('sp1'))).app.price, 18);
+  });
+  it('14: ריצת שינויים קוראת רק מוצרים שהשתנו; מוצר חדש מסלים לריצה מלאה; פעם ביום ריצה מלאה; שינוי הגדרות – מלאה', async () => {
+    await cfgA();
+    const f = await tick();
+    assert.equal(f.mode, 'full');
+    // כתיבה בלי upd (כותב שלא מסמן) – לא נקלטת בריצת השינויים, רק בריצה המלאה היומית
+    await adm().doc(`b/${A}/prod/pA`).set({ price: 99, bp: { br1: 99 } }, { merge: true });
+    const d1 = await tick();
+    assert.deepEqual([d1.mode, d1.n.read], ['delta', 0]);
+    assert.equal((await get(SP('sp1'))).app.price, 12);
+    const day = await SC.tick({ now: Date.now() + 24 * 3600 * 1000 + 1000 });
+    assert.equal(day.mode, 'full');
+    assert.equal((await get(SP('sp1'))).app.price, 99);
+    // מלאי (q/r) ומחיר עם upd – נקלטים בריצת השינויים, וקוראים רק את המוצר הזה
+    await SC.tick({ full: true });
+    await set(`b/${A}/prod/pA`, { r: { br1: 5 } }, true);
+    const d2 = await tick();
+    assert.deepEqual([d2.mode, d2.n.read, d2.n.written], ['delta', 1, 1]);
+    assert.equal((await get(SP('sp1'))).app.out, true);
+    // מוצר מוסתר (קטגוריה כבויה) שהשתנה – לא מסלים
+    await set(`b/${A}/prod/pE`, { price: 10 }, true);
+    assert.equal((await tick()).mode, 'delta');
+    // מוצר בהתנגשות שהשתנה (pC – חבילה של 6) – ידוע, לא מסלים
+    await set(`b/${A}/prod/pC`, { price: 31 }, true);
+    assert.equal((await tick()).mode, 'delta');
+    // מוצר חדש בקטגוריה מוצגת – מסלים לריצה מלאה ונוצר באתר
+    await set(`b/${A}/prod/pN`, { name: 'חדש', price: 4, on: true, cat: 'c1' });
+    const e = await tick();
+    assert.deepEqual([e.mode, e.n.created], ['full', 1]);
+    assert.equal((await get(SP('a_pN'))).app.pid, 'pN');
+    // שינוי הגדרות (סניף) – הריצה הבאה מלאה
+    await cfgA({ br: 'br2' });
+    assert.equal((await tick()).mode, 'full');
+  });
+
+  it('14 (סבב 2): מחיקת מלאי ושחזור ← הריצה הרגילה הבאה מלאה; המוצרים מוסתרים / חוזרים בלי {full:true}', async () => {
+    await cfgA();
+    await tick();
+    assert.equal((await get(SP('sp1'))).app.hidden, false);
+    assert.equal((await tick()).mode, 'delta'); // בלי מחיקה – ריצת שינויים
+    const w = await ok('wipeStock', MGR, { reqId: 'reqwipe' + Date.now().toString(36), confirm: 'מחק' });
+    assert.ok(w.n > 0);
+    let r = await tick();
+    assert.equal(r.mode, 'full');
+    assert.equal((await get(SP('sp1'))).app.hidden, true);
+    assert.equal((await get(SP('a_pD'))).app.hidden, true);
+    await ok('restoreStock', MGR, { reqId: 'reqrest' + Date.now().toString(36) });
+    r = await tick();
+    assert.equal(r.mode, 'full');
+    assert.equal((await get(SP('sp1'))).app.hidden, false);
+    assert.equal((await get(SP('a_pD'))).app.hidden, false);
   });
 });

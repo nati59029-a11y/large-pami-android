@@ -39,9 +39,12 @@ const HE = {
   'shipping-fee-missing': 'עוד לא נקבע מחיר משלוח בהזמנה באתר', 'amount-mismatch': 'הסכום באפליקציה שונה מהסכום שהאתר חישב – לא חויב', 'over-frame': 'הסכום גבוה ממה שהלקוח אישר בקופה – לא חויב',
   overcharged: 'כבר חויב יותר מהסכום הסופי – נדרש זיכוי חלקי (מנהל)', 'charged-before-pick': 'ההזמנה חויבה באתר לפני סיום הליקוט, והליקוט באפליקציה שונה (חוסר או סכום אחר) – נדרש זיכוי חלקי ידני באתר (מנהל). לא חויב שוב ולא עבר ל"מוכנה"', 'on-hold': 'ההזמנה באתר ממתינה (לאישור לקוח או לתשלום)', 'no-payment-provider': 'ספק התשלום באתר לא מחובר',
   'mock-blocked': 'תשלום דמה חסום בסביבה הזו', 'bad-transition': 'המעבר לא אפשרי מהסטטוס הנוכחי באתר', 'wrong-fulfillment': 'סוג המסירה באתר לא מתאים', 'bad-request': 'בקשה לא תקינה מהאפליקציה',
+  'payment-link-sent': 'החיוב בכרטיס לא הצליח – נשלח ללקוח קישור תשלום במייל. ההזמנה תתקדם לבד אחרי התשלום (לא צריך "נסה שוב")',
+  'payment-link-no-mail': 'החיוב בכרטיס לא הצליח, ולהזמנה באתר אין מייל – הקישור לא נשלח. צרו קשר עם הלקוח (תשלום או ביטול)',
   'pricing-mismatch': 'הסכום השמור באתר לא תואם לחישוב', 'bad-pricing': 'שורת מחיר לא תקינה בהזמנה באתר', 'no-vat': 'חסר אחוז מע"מ בהזמנה באתר', 'no-order': 'ההזמנה לא נמצאה באתר',
 };
-const heOf = (c) => HE[c] || (String(c).startsWith('charge-') ? 'החיוב באתר לא הצליח (' + String(c).slice(7, 40) + ') – לא חויב. אפשר לשלוח ללקוח קישור תשלום מהאתר' : 'שגיאה באתר (' + String(c).slice(0, 40) + ')');
+const heOf = (c) => HE[c] || (String(c).startsWith('charge-') ? 'החיוב באתר לא הצליח (' + String(c).slice(7, 40) + ') – לא חויב. נסו שוב, או בטלו את ההזמנה' : 'שגיאה באתר (' + String(c).slice(0, 40) + ')');
+const LINK_ERRS = ['payment-link-sent', 'payment-link-no-mail']; // החלטה 10
 const isTransient = (e) => e instanceof HttpsError && TRANSIENT.includes(e.code) && !['bad-transition'].includes(e.details && e.details.reason);
 const permOf = (e) => (e instanceof Perm ? e.code : (e instanceof HttpsError ? (e.details && e.details.reason) || e.code : null));
 
@@ -98,6 +101,9 @@ async function ready(db, ref, w) {
     if (!o.exists || !p.exists) throw new Perm('no-order');
     const order = Object.assign({ id: o.id }, o.data());
     if ((RANK[order.status] ?? -1) >= 2) return { kind: 'skip' };
+    // החלטה 10: אחרי חיוב שנכשל נשלח ללקוח קישור תשלום (hold = payment_retry). עד שישלם – בלי חיוב נוסף ובלי קישור נוסף; אותה שגיאה
+    // כמו קודם (בלי התראה חוזרת למנהל). התשלום בקישור (orderMoney.handleRetryPayment) ממשיך מכאן לבד
+    if (order.hold === 'payment_retry' && order.appOrdId) throw new Perm(LINK_ERRS.includes(w.res && w.res.err) ? w.res.err : 'payment-link-sent');
     OF.checkTransition('app_ready', order, ACTOR.role); // ממתינה (אישור לקוח / קישור תשלום) – נדחה כאן
     const pricing = p.data();
     const charged0 = OM.chargedOf(pays.docs);
@@ -139,6 +145,11 @@ async function ready(db, ref, w) {
     if (charged0 > due) throw new Perm('overcharged');
     const key = `${oid}_charge_${OM.fingerprintOf(np)}`;
     if (charged0 === due) return { kind: 'finish', key, due };
+    // סבב 2 (ליקוי 1): משלוח שהמנהל קבע (setAppShipping) – חיוב אוטומטי (מסגרת + אסימון) רק עד מה שהלקוח אישר בקופה; ההפרש בקישור תשלום
+    // סבב 3: התקרה = מה שהלקוח אישר לשלם בכרטיס בקופה (appApprovedDue, נשמר פעם אחת) – לא הזיכוי אחרי החוסרים (חוסר הקטין את הזיכוי ← התקרה גדלה).
+    // בלי appApprovedDue (נכתב לפני סבב 3) – הזהיר: כל הזיכוי שנוצל יורד מהסכום שאושר
+    const autoCap = pricing.appApprovedDue != null ? Math.max(0, ag(pricing.appApprovedDue))
+      : pricing.appApprovedTotal != null ? Math.max(0, ag(pricing.appApprovedTotal) - (ag(pricing.creditUsed) || 0)) : null;
     if (pays.docs.some((d) => ['cancel', 'refund'].includes(d.get('kind')) && d.get('status') === 'processing' && OM.fresh(d, now))) throw new HttpsError('aborted', 'ההזמנה מבוטלת עכשיו', { reason: 'cancel-in-progress' });
     if (pays.docs.some((d) => d.get('kind') === 'charge' && d.get('status') === 'processing' && OM.fresh(d, now))) throw new HttpsError('aborted', 'החיוב כבר מתבצע', { reason: 'charge-in-progress' });
     const PM = require('./payMock');
@@ -152,17 +163,25 @@ async function ready(db, ref, w) {
       installments: Number.isInteger(pricing.installments) ? pricing.installments : 1, actorUid: ACTOR.uid, via: 'app',
       createdAt: lock ? lock.get('createdAt') : at, updatedAt: at,
     }, demoOf(order)), { merge: true });
-    return { kind: 'charge', key, due };
+    return { kind: 'charge', key, due, autoCap };
   });
   if (plan.kind === 'skip') return null;
   if (plan.kind === 'charge') {
     let c;
-    try { c = await OM.chargeOnStockConfirmed({ orderId: oid, amount: plan.due, idempotencyKey: plan.key, actorUid: ACTOR.uid, at }); } catch (e) {
+    try { c = await OM.chargeOnStockConfirmed({ orderId: oid, amount: plan.due, idempotencyKey: plan.key, actorUid: ACTOR.uid, at, autoCap: plan.autoCap }); } catch (e) {
       await db.doc('payments/' + plan.key).update({ status: 'failed', reason: 'provider-error', updatedAt: at }).catch(() => {});
       if (e instanceof HttpsError) throw e;
       throw new HttpsError('unavailable', 'ספק התשלום לא זמין כרגע', { reason: 'provider-error' });
     }
-    if (c.status !== 'charged') throw new Perm('charge-' + (c.reason || c.status));
+    if (c.status !== 'charged') {
+      // החלטה 10 (12.12.2026): החיוב נכשל (מסגרת שפגה / נדחה / סכום מעל המסגרת בלי אסימון) – קישור תשלום ללקוח על היתרה, דרך המנגנון הקיים
+      // של האתר (startPaymentRetry: hold = payment_retry, מייל payment_link). פעם אחת לכל כשל: הניסיון הבא נעצר למעלה (hold) לפני כל חיוב.
+      // ההתראה למנהל – alertMgr (שגיאה חדשה). חיוב כפול לא אפשרי: התשלום בקישור נרשם על אותה נעילה (chargeKey), ואחריו charged0 === due
+      let link = null;
+      try { link = await OM.startPaymentRetry(db, oid, { due: c.remaining, chargeKey: plan.key, reason: c.reason || c.status, actor: ACTOR, once: true }); } catch (e) { console.error('appStatus payment link', e && e.message); }
+      if (link && link.sent) throw new Perm(link.mailSent ? 'payment-link-sent' : 'payment-link-no-mail');
+      throw new Perm('charge-' + (c.reason || c.status));
+    }
   }
   // המעבר: רק קריאה אחת מצליחה – ורק היא מפיקה חשבונית
   const order = await db.runTransaction(async (tx) => {
@@ -249,10 +268,15 @@ async function apply(oid) {
     if (!err) throw e; // שגיאה לא צפויה – כמו זמנית (ניסיון חוזר)
   }
   const at = iso(clock.now());
-  const prev = w.res || {};
   const res = err ? { ok: false, at, did, err: String(err).slice(0, 60), he: heOf(err) } : { ok: true, at, did };
-  await bref.update({ res });
-  if (err && prev.err !== res.err) await alertMgr(db, ref, res).catch((e) => console.error('appStatus alert', e && e.message));
+  // סבב 2: השוואה לשגיאה האחרונה בתוך טרנזקציה – שתי ריצות מקבילות עם אותה שגיאה ← התראה אחת למנהל
+  const fresh = await db.runTransaction(async (tx) => {
+    const cur = await tx.get(bref);
+    const prev = (cur.exists && cur.get('res')) || {};
+    tx.update(bref, { res });
+    return !!err && prev.err !== res.err;
+  });
+  if (fresh) await alertMgr(db, ref, res).catch((e) => console.error('appStatus alert', e && e.message));
   return res;
 }
 async function alertMgr(db, ref, res) {

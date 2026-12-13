@@ -63,6 +63,7 @@ function cleanLines(lines) {
 async function setOrderPricing(request) {
   const who = await requireStaff(request);
   const input = U.safeInput(request);
+  if (Object.prototype.hasOwnProperty.call(input, 'shippingFee')) return setAppShipping(who, input); // החלטה 12: מחיר משלוח בלבד, הזמנה בתור האפליקציה
   for (const k of Object.keys(input)) if (!['orderId', 'lines', 'total', 'saveAsFixed', 'recalcShipping'].includes(k)) throw U.bad(`שדה לא מוכר: ${k}`, 'unknown-field');
   const orderId = U.id(input.orderId, 'הזמנה');
   const lines = cleanLines(input.lines);
@@ -286,6 +287,56 @@ async function setPaymentTerms(request) {
   if (res.changed && has('creditLimit')) await require('./deferred').recomputeAccount(db, customerUid, at, who);
   // === שלב 2.4 – סוף ===
   return res;
+}
+
+// =====================================================================================
+// החלטה 12 (12.12.2026): setOrderPricing({ orderId, shippingFee }) – מנהל בלבד, ורק בהזמנה שבתור האפליקציה (appOrdId), במשלוח.
+// שאר setOrderPricing חסום להזמנה כזו (app-managed, א7). כאן נקבע רק מחיר המשלוח, ורק כשהוא "ידני": לא נקבע בקופה (null),
+// או שנקבע כאן קודם (shippingFeeSetAt) – לפני החיוב, לפני "מוכנה", בלי סכום ידני (totalOverride), ולא כשממתינים לתשלום / חיוב / ביטול.
+// נכתבים: order_pricing.shippingFee / shippingFeeSetBy / shippingFeeSetAt ו-total מחושב מחדש (totalsOf), ו-orders.appShipAt (חותמת זמן בלבד –
+// אין סכומים ב-orders). הגשר באפליקציה (firebase/functions/site-ord.js siteShip) קורא את order_pricing ומעדכן את שורת המשלוח ב-ord;
+// הסכום החדש חוזר ב-app_status.due, והחיוב בסיום הליקוט (appStatus.ready) כולל את המשלוח. עובד – permission-denied.
+// =====================================================================================
+const APP_SHIP_STATUSES = ['received', 'stock_check', 'awaiting_packing', 'packing'];
+async function setAppShipping(who, input) {
+  for (const k of Object.keys(input)) if (!['orderId', 'shippingFee'].includes(k)) throw U.bad(`שדה לא מוכר: ${String(k).slice(0, 40)}`, 'unknown-field');
+  if (who.role !== 'manager') throw new HttpsError('permission-denied', 'רק מנהל קובע מחיר משלוח', { reason: 'manager-only' });
+  const orderId = U.id(input.orderId, 'הזמנה');
+  let fee;
+  try { fee = parseMoney(input.shippingFee, 'מחיר משלוח', { allowZero: true }); } catch (e) { if (e instanceof FieldError) throw U.bad(e.message, 'invalid-fields'); throw e; }
+  if (!Number.isInteger(fee) || fee < 0) throw U.bad('מחיר משלוח לא תקין', 'invalid-fields');
+  const OM = require('./orderMoney');
+  const OF = require('./orderFlow');
+  const pre = (msg, reason) => new HttpsError('failed-precondition', msg, { reason });
+  const db = getFirestore();
+  const ref = db.doc('orders/' + orderId);
+  const at = nowIso();
+  const r = await db.runTransaction(async (tx) => {
+    const [o, p, pays] = await Promise.all([tx.get(ref), tx.get(subc(ref, 'order_pricing').doc('main')), tx.get(OM.paymentsOf(db, orderId))]);
+    if (!o.exists || !p.exists) throw new HttpsError('not-found', 'ההזמנה לא נמצאה', { reason: 'no-order' });
+    const order = Object.assign({ id: o.id }, o.data());
+    if (typeof order.appOrdId !== 'string' || !order.appOrdId) throw pre('מחיר משלוח בלבד – רק בהזמנה שבתור האפליקציה. בהזמנה רגילה – שינוי מחיר רגיל', 'not-app-order');
+    if (order.fulfillment !== 'delivery') throw pre('מחיר משלוח – רק בהזמנה במשלוח', 'wrong-fulfillment');
+    if (!APP_SHIP_STATUSES.includes(order.status)) throw pre('אי אפשר לשנות מחיר משלוח אחרי החיוב או בהזמנה סגורה', 'not-editable');
+    OM.assertPricingUnlocked(order, pays.docs, OF.clock.now());
+    if (OM.chargedOf(pays.docs) > 0) throw pre('ההזמנה כבר חויבה – אי אפשר לשנות מחיר משלוח', 'already-charged');
+    const pricing = p.data();
+    if (PR.fromShekels(pricing.totalOverride)) throw pre('בהזמנה יש סכום ידני – אי אפשר לקבוע משלוח בנפרד', 'total-override');
+    if (pricing.shippingFee != null && !pricing.shippingFeeSetAt) throw pre('מחיר המשלוח נקבע בקופה ונכלל בתשלום – אי אפשר לשנות אותו כאן', 'shipping-not-manual');
+    if (pricing.shippingFee != null && PR.fromShekels(pricing.shippingFee) === fee) return { same: true, total: PR.fromShekels(pricing.total) };
+    const t = OM.totalsOf(Object.assign({}, pricing, { shippingFee: sh(fee) }));
+    if (!Number.isInteger(t.total) || t.total <= 0) throw pre('סכום ההזמנה לא תקין', 'bad-pricing');
+    // סבב 2 (ליקוי 1): הסכום שהלקוח אישר בקופה נשמר פעם אחת (לפני המשלוח הראשון). מעליו – רק בקישור תשלום, לא באסימון (appStatus.ready)
+    // סבב 3: appApprovedDue – מה שאישר לשלם בכרטיס (הסכום פחות הזיכוי שחל בקופה, לפני חוסרים ומשלוח). קבוע: חוסר לא מגדיל אותו
+    const first = pricing.appApprovedTotal == null ? { appApprovedTotal: pricing.total } : {};
+    if (pricing.appApprovedDue == null) first.appApprovedDue = sh(Math.max(0, (PR.fromShekels(pricing.appApprovedTotal != null ? pricing.appApprovedTotal : pricing.total) || 0) - OM.creditAppliedOf(pricing)));
+    tx.update(p.ref, Object.assign({ shippingFee: sh(fee), shippingFeeSetBy: who.uid, shippingFeeSetAt: at, total: sh(t.total) }, first));
+    tx.update(ref, { appShipAt: at });
+    tx.set(subc(ref, 'order_events').doc(), Object.assign({ type: 'price_change', fromStatus: order.status, toStatus: order.status, actorUid: who.uid, actorRole: who.role, at, data: { shippingSet: true }, visibility: 'manager' }, order.isDemo === true ? { isDemo: true } : {}));
+    return { same: false, total: t.total, before: pricing.shippingFee == null ? null : pricing.shippingFee };
+  });
+  if (!r.same) await db.collection('audit_log').add({ actorUid: who.uid, action: 'order_app_shipping', target: 'orders/' + orderId, at, before: { shippingFee: r.before }, after: { shippingFee: sh(fee), total: sh(r.total) } });
+  return { orderId, result: 'allowed', changed: !r.same, shippingFee: sh(fee), total: sh(r.total) };
 }
 
 module.exports = { setOrderPricing, createOrderForCustomer, markDeferredPaid, setPaymentTerms };

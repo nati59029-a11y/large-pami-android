@@ -16,6 +16,7 @@
 //   res – התוצאה שהאתר כותב (רק האתר): { ok, at, did, err?, he? }. כתיבה של res בלבד לא מפעילה שוב את הטריגר (sigOf).
 
 const RANK = { packing: 1, ready: 2, out: 3, done: 4 };
+const UNLOCK = ['shipping-fee-missing']; // החלטה 12
 const STS = ['packing', 'ready', 'out', 'done', 'cancel'];
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const agOf = (v) => (isNum(v) ? Math.round(v * 100) : 0);
@@ -60,7 +61,9 @@ function next(prev, w) {
     return o;
   }
   const st = p && RANK[p.st] >= RANK[w.st] ? p.st : w.st;
-  const lock = p && RANK[p.st] >= RANK.ready; // הסכום נשלח לחיוב – לא משתנה יותר
+  // הסכום נשלח לחיוב – לא משתנה יותר. החלטה 12: חוץ ממצב שבו האתר עצר לפני החיוב כי לא נקבע מחיר משלוח (shipping-fee-missing –
+  // נזרק רק כשעוד לא חויב כלום): אחרי שמנהל האתר קבע מחיר, ord מתעדכן (site-ord.js siteShip) והסכום החדש נשלח
+  const lock = p && RANK[p.st] >= RANK.ready && !(p.res && p.res.ok === false && UNLOCK.includes(p.res.err));
   const q = lock ? p.q || {} : w.q;
   const due = lock && Number.isInteger(p.due) ? p.due : w.due;
   const miss = lock ? p.miss || 0 : w.miss || 0;

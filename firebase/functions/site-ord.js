@@ -280,11 +280,61 @@ async function siteCancelled(bizId, oid, after) {
 }
 // === א7 – גשר הפוך – סוף ===
 
+// === החלטה 12 (12.12.2026) – מחיר משלוח שנקבע באתר – התחלה ===
+// מנהל האתר קבע מחיר משלוח בהזמנה שבתור האפליקציה (setOrderPricing({ orderId, shippingFee }) בשרת האתר ← orders.appShipAt).
+// כאן (קוד האפליקציה – האתר לא כותב ל-ord) קוראים את order_pricing/main באתר ומעדכנים את שורת המשלוח (adj 'ship') ב-ord: total, net/vat/gross,
+// site.total, יומן. פעם אחת: אותו סכום ← dup. ההזמנה ב-ord שהשתנתה מפעילה את גשר הסטטוס (site-st.js), והסכום החדש (due) נשלח לאתר –
+// גם אחרי סיום הליקוט, כשהאתר עצר על shipping-fee-missing (lib/site-st.js next). הזמנה שבוטלה / הושלמה – לא נוגעים.
+async function siteShip(bizId, oid, after) {
+  if (!SC.siteBiz() || bizId !== SC.siteBiz() || !OID_RE.test(oid)) return { ok: false, skip: 'no-site' };
+  const id = after && after.appOrdId;
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ok: false, skip: 'no-ord' };
+  const biz = await T.loadBiz(bizId);
+  if (!biz) return { ok: false, skip: 'biz-off' };
+  const ps = await SC.siteDb(bizId).doc(`orders/${oid}/order_pricing/main`).get();
+  if (!ps.exists || !isNum(ps.get('shippingFee')) || ps.get('shippingFee') < 0) return { ok: false, skip: 'no-fee' };
+  const ship = agOf(ps.get('shippingFee'));
+  return T.runInBiz({ bizId, prefix: T.bizPrefix(biz), biz }, async () => {
+    const O = require('./orders')._core;
+    const AC = require('./lib/ar-calc');
+    const db = T.tdb(), ref = db.doc('ord/' + id);
+    return db.runTransaction(async (tx) => {
+      const x = await tx.get(ref);
+      if (!x.exists) return { ok: false, skip: 'no-ord' };
+      const d = x.data();
+      if (d.src !== 'site' || !d.site || d.site.id !== oid) return { ok: false, skip: 'foreign' };
+      if (d.status === 'cancel' || d.status === 'done') return { ok: false, skip: 'closed' };
+      const items = (Array.isArray(d.items) ? d.items : []).map((it) => Object.assign({}, it));
+      const i = items.findIndex((it) => it && it.adj === 'ship');
+      const cur = i >= 0 ? Math.round((isNum(items[i].qty) ? items[i].qty : 0) * (isNum(items[i].price) ? items[i].price : 0) * 100) : 0;
+      if (cur === ship) return { ok: true, dup: true };
+      if (i >= 0 && ship > 0) Object.assign(items[i], { qty: 1, price: ship / 100 });
+      else if (i >= 0) items.splice(i, 1);
+      else items.push({ n: 'דמי משלוח (האתר)', qty: 1, price: ship / 100, adj: 'ship' });
+      const total = O.totalOf(items);
+      const st = isNum(d.site.total) ? Math.round(d.site.total * 100) : 0;
+      const upd = { items, total, upd: Date.now(), site: Object.assign({}, d.site, { total: (st + ship - cur) / 100 }) };
+      if (d.vm) { const t = AC.totals(total, d.vm, d.vr, d.disc); Object.assign(upd, { net: t.net, vat: t.vat, gross: t.gross }); }
+      tx.update(ref, upd);
+      tx.set(O.logRef(db, id), O.logData(BY, 'siteShip', `דמי משלוח נקבעו באתר: ₪${cur / 100} → ₪${ship / 100} · סכום ₪${d.total} → ₪${total}`));
+      return { ok: true, total, ship: ship / 100 };
+    });
+  });
+}
+// === החלטה 12 – סוף ===
+
 // גוף הטריגר: רק received בלי appOrdId (כל כתיבה אחרת – בלי קריאה נוספת). before – לזיהוי הכתיבה של סימון השגיאה עצמו (בלי לולאה)
 async function onWrite(bizId, oid, after, opt, before) {
   if (after && after.status === 'cancelled' && after.appOrdId && after.isDemo !== true) { // א7: ביטול באתר ← ביטול ord (גשר הפוך)
     try { return await siteCancelled(bizId, oid, after); } catch (e) {
       logger.error('siteOrderToApp cancel failed (retry)', { bizId, oid, name: e && e.name, code: e && e.code, msg: String(e && e.message).slice(0, 200) });
+      throw e;
+    }
+  }
+  // החלטה 12: מחיר משלוח שנקבע באתר (appShipAt השתנה) ← שורת המשלוח ב-ord
+  if (after && after.appOrdId && after.appShipAt && after.isDemo !== true && (!before || before.appShipAt !== after.appShipAt)) {
+    try { return await siteShip(bizId, oid, after); } catch (e) {
+      logger.error('siteOrderToApp ship failed (retry)', { bizId, oid, name: e && e.name, code: e && e.code, msg: String(e && e.message).slice(0, 200) });
       throw e;
     }
   }
@@ -328,4 +378,4 @@ exports.siteOrderToApp = onDocumentWritten({ document: 'b/{bizId}/orders/{orderI
   const before = ev.data && ev.data.before && ev.data.before.exists ? ev.data.before.data() : null;
   await onWrite(bizId, String(ev.params.orderId || ''), after, undefined, before);
 });
-Object.defineProperty(exports, '_core', { enumerable: false, value: { bridge, onWrite, siteCancelled, _hooks, run, fail, retryAll, errsOf, siteOrdRetry: wrapCall(siteOrdRetry), linesOf, dueOf, dayOf, custOf, Perm, whyHe } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { bridge, onWrite, siteCancelled, siteShip, _hooks, run, fail, retryAll, errsOf, siteOrdRetry: wrapCall(siteOrdRetry), linesOf, dueOf, dayOf, custOf, Perm, whyHe } });
