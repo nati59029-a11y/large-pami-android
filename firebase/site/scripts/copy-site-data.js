@@ -11,6 +11,12 @@
 //           מסמך שקיים ביעד ושונה – לא נדרס ("שונה"), אלא אם --update-changed (ואז רק אם לא השתנה מאז שנקרא).
 //           בענן: חייב --backup-uri של גיבוי export של מסד (default) שהסתיים (נבדק כאן שקובץ ה-metadata קיים).
 //   verify  השוואת ספירה וחתימה לכל אוסף, מקור מול יעד. קוד יציאה 1 אם יש הבדל.
+//   backup  (א8 סבב 3) גיבוי JSON לקריאה בלבד של כל אוספי ההעתקה במסד (default), כולל תתי-אוספים, עם הערכים בדיוק כפי ש-Firestore
+//           מחזיר. נכתב לקובץ מקומי (--backup-local, לשמירה כ-artifact) ול-bucket הקיים של הפרויקט (--backup-out gs://.../site_copy_backups/...):
+//           backup.json ואחריו manifest.json (גודל, sha256, ספירה וחתימה לכל אוסף). אין דריסה (ifGenerationMatch=0) ואין מחיקה.
+//           אחרי הכתיבה הקבצים נקראים בחזרה מה-bucket ונבדקים. עם --expect-plan <r-plan.json> הספירה והחתימה חייבות להתאים ל-plan.
+//           הסיבה: export של gcloud נכשל בפרויקט הבדיקה (ה-bucket ב-us-east1, ומסד (default) ב-nam5), ולא יוצרים bucket חדש.
+//           copy מקבל את הגיבוי הזה ב---backup-json gs://... (במקום --backup-uri), בודק אותו, ועוצר אם המקור השתנה מאז הגיבוי.
 //
 // הגנות (בקוד, לא רק בתהליך GitHub):
 //   1. --confirm חייב להיות בדיוק largpeami-test-f4691. הפרויקט largpeami חסום תמיד.
@@ -37,7 +43,7 @@ const SRC_DB = '(default)';
 const DST_DB = 'site';
 const BIZ = 'largpeami';
 const DST_PREFIX = 'b/' + BIZ;
-const MODES = ['plan', 'copy', 'verify'];
+const MODES = ['plan', 'copy', 'verify', 'backup'];
 // אוספים שלעולם לא מועתקים, גם אם נוספו לרשימה בטעות (נתוני האפליקציה במסד (default))
 const NEVER = Object.freeze([...new Set([...COLL.APP_ONLY, ...COLL.APP])]);
 
@@ -94,6 +100,87 @@ async function checkBackup(uri, project) {
   const list = files.map((f) => ({ name: f.name, size: f.metadata.size }));
   if (!backupLooksComplete(list, prefix)) stop(`עצירה: הגיבוי ב-${uri} לא נמצא או לא הסתיים (אין קובץ overall_export_metadata). לא מעתיקים בלי גיבוי.`);
   return { uri, files: list.length };
+}
+
+// ---- גיבוי JSON (א8 סבב 3): Storage דרך REST (JSON API), רק GET ו-POST, רק תחת site_copy_backups/, בלי דריסה ----
+const JSON_BACKUP_DIR = 'site_copy_backups/';
+const JSON_BACKUP_FILE = 'backup.json';
+const JSON_BACKUP_MANIFEST = 'manifest.json';
+const JSON_BACKUP_KIND = 'site-copy-json-backup';
+
+class Gcs {
+  constructor({ token, emulatorHost }) {
+    this.root = emulatorHost ? `http://${emulatorHost}` : 'https://storage.googleapis.com';
+    this.token = token;
+  }
+  objUrl(bucket, name) { return `${this.root}/storage/v1/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(name)}`; }
+  async req(method, url, body, { allow404 = false, raw = false, type = 'application/json' } = {}) {
+    if (method !== 'GET' && method !== 'POST') throw new Error('שיטה אסורה: ' + method);
+    for (let attempt = 1; ; attempt++) {
+      const r = await fetch(url, { method, headers: { 'Content-Type': type, Authorization: 'Bearer ' + (await this.token()) }, body });
+      if (r.ok) return raw ? Buffer.from(await r.arrayBuffer()) : JSON.parse((await r.text()) || '{}');
+      const txt = await r.text();
+      if (allow404 && r.status === 404) return null;
+      if ((r.status === 429 || r.status >= 500) && attempt < 5) { await new Promise((res) => setTimeout(res, 500 * attempt * attempt)); continue; }
+      const e = new Error(`Storage ${r.status}: ${txt.slice(0, 300)}`);
+      e.status = r.status;
+      throw e;
+    }
+  }
+  meta(bucket, name) { return this.req('GET', this.objUrl(bucket, name), undefined, { allow404: true }); }
+  async download(bucket, name) {
+    const b = await this.req('GET', this.objUrl(bucket, name) + '?alt=media', undefined, { allow404: true, raw: true });
+    if (b === null) stop(`עצירה: הקובץ gs://${bucket}/${name} לא נמצא.`);
+    return b;
+  }
+  // יצירה בלבד: קובץ שכבר קיים לא נדרס (בדיקה מוקדמת + ifGenerationMatch=0)
+  async uploadNew(bucket, name, buf, type) {
+    if (!name.startsWith(JSON_BACKUP_DIR)) throw new Error('כתיבה ל-Storage מחוץ ל-' + JSON_BACKUP_DIR + ' נחסמה: ' + name);
+    if (await this.meta(bucket, name)) stop(`עצירה: gs://${bucket}/${name} כבר קיים – לא דורסים גיבוי.`);
+    const q = new URLSearchParams({ uploadType: 'media', name, ifGenerationMatch: '0' });
+    return this.req('POST', `${this.root}/upload/storage/v1/b/${encodeURIComponent(bucket)}/o?${q}`, buf, { type });
+  }
+}
+
+function jsonBackupTarget(uri, project) {
+  const { bucket, prefix } = parseGsUri(uri);
+  if (!bucketOfProject(bucket, project)) stop(`עצירה: ה-bucket של הגיבוי (${bucket}) אינו של ${project}.`);
+  if (!prefix.startsWith(JSON_BACKUP_DIR) || prefix.length <= JSON_BACKUP_DIR.length || prefix.split('/').some((x) => !x || x === '..' || x === '.')) {
+    stop(`עצירה: גיבוי JSON נשמר רק תחת gs://${bucket}/${JSON_BACKUP_DIR}<תיקייה>.`);
+  }
+  return { bucket, prefix };
+}
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+
+// ספירה וחתימה לכל אוסף, מתוך רשימת המסמכים שבגיבוי (אותו חישוב כמו sigOf על הסריקה)
+function perFromDocs(docs, colls) {
+  const m = new Map(docs.map((d) => [d.path, { missing: !!d.missing, hash: d.missing ? MISSING : hashFields(d.fields || {}) }]));
+  const per = {};
+  for (const c of colls) per[c] = sigOf(m, c);
+  return { per, total: docs.filter((d) => !d.missing).length };
+}
+
+// קורא את הגיבוי מה-bucket ובודק: manifest קיים ותואם, sha256 וגודל, הפרויקט והמסד, רשימת האוספים, וספירה+חתימה שמחושבות מחדש
+async function verifyJsonBackup(gcs, uri, project, colls) {
+  const { bucket, prefix } = jsonBackupTarget(uri, project);
+  const man = JSON.parse((await gcs.download(bucket, prefix + '/' + JSON_BACKUP_MANIFEST)).toString('utf8'));
+  const bad = (why) => stop(`עצירה: גיבוי ה-JSON ב-${uri} לא תקין (${why}). לא מעתיקים בלי גיבוי.`);
+  if (man.kind !== JSON_BACKUP_KIND || man.version !== 1) bad('manifest לא מוכר');
+  if (man.project !== project || man.srcDb !== SRC_DB) bad('פרויקט או מסד אחר');
+  if (JSON.stringify(man.collections) !== JSON.stringify(colls)) bad('רשימת האוספים שונה מזו שמועתקת');
+  const buf = await gcs.download(bucket, prefix + '/' + JSON_BACKUP_FILE);
+  if (buf.length !== man.size || sha256(buf) !== man.sha256) bad('הגודל או ה-sha256 לא תואמים ל-manifest');
+  const b = JSON.parse(buf.toString('utf8'));
+  if (b.kind !== JSON_BACKUP_KIND || b.project !== project || b.srcDb !== SRC_DB || !Array.isArray(b.docs)) bad('תוכן הקובץ');
+  const { per, total } = perFromDocs(b.docs, colls);
+  if (total !== man.total) bad(`ספירה ${total} מול ${man.total} ב-manifest`);
+  for (const c of colls) if (!(man.perCollection || {})[c] || per[c].count !== man.perCollection[c].count || per[c].sig !== man.perCollection[c].sig) bad('ספירה או חתימה של ' + c);
+  return { uri, total, size: buf.length, sha256: man.sha256, perCollection: per };
+}
+
+// הספירה והחתימה של הגיבוי (או של הסריקה) מול דוח plan / מול הגיבוי. מחזיר רשימת אוספים שלא תואמים
+function perMismatch(per, ref, colls, key = (r) => r) {
+  return colls.filter((c) => { const r = ref[c] && key(ref[c]); return !r || r.count !== per[c].count || r.sig !== per[c].sig; });
 }
 
 // ---- לקוח REST קטן למסד אחד ----
@@ -270,16 +357,18 @@ function compare(src, dst, colls) {
 
 // ---- הרצה ----
 async function run(opts) {
-  const { mode, project, confirm, report, backupUri, updateChanged = false, log = console.log, env = process.env } = opts;
+  const { mode, project, confirm, report, backupUri, backupJson, backupOut, backupLocal, expectPlan, updateChanged = false, log = console.log, env = process.env } = opts;
   if (!MODES.includes(mode)) stop('עצירה: מצב לא מוכר "' + mode + '". מותר: ' + MODES.join(', '));
   const emulatorHost = env.FIRESTORE_EMULATOR_HOST || '';
   const tgt = checkTarget({ project, confirm, emulatorHost, env });
   const colls = checkCollections(COLL.COPY.slice());
-  if (report) {
-    const abs = path.resolve(report);
-    const repo = path.resolve(__dirname, '..', '..', '..');
-    if (abs === repo || abs.startsWith(repo + path.sep)) stop('עצירה: הדוח לא נכתב בתוך המאגר (' + report + ').');
+  const repo = path.resolve(__dirname, '..', '..', '..');
+  for (const f of [report, backupLocal]) {
+    if (!f) continue;
+    const abs = path.resolve(f);
+    if (abs === repo || abs.startsWith(repo + path.sep)) stop('עצירה: הדוח והגיבוי לא נכתבים בתוך המאגר (' + f + ').');
   }
+  if (mode === 'backup' && (!backupOut || !backupLocal)) stop('עצירה: backup דורש --backup-out gs://... ו---backup-local <קובץ>.');
 
   let token;
   if (tgt.emulator) token = async () => 'owner';
@@ -297,6 +386,11 @@ async function run(opts) {
   }
 
   const src = new SiteFs({ project: tgt.project, db: SRC_DB, writable: false, emulatorHost, token });
+  const storageHost = tgt.emulator ? env.FIREBASE_STORAGE_EMULATOR_HOST || '' : '';
+  const useGcs = mode === 'backup' || (mode === 'copy' && backupJson);
+  if (useGcs && tgt.emulator && !storageHost) stop('עצירה: באמולטור גיבוי JSON דורש FIREBASE_STORAGE_EMULATOR_HOST.');
+  const gcs = useGcs ? new Gcs({ token, emulatorHost: storageHost }) : null;
+  if (mode === 'backup') return runBackup({ tgt, src, gcs, colls, backupOut, backupLocal, expectPlan, report, log });
   const dst = new SiteFs({ project: tgt.project, db: DST_DB, writable: mode === 'copy', emulatorHost, token });
   const out = { mode, project: tgt.project, emulator: tgt.emulator, srcDb: SRC_DB, dstDb: DST_DB, dstPrefix: DST_PREFIX + '/', at: new Date().toISOString() };
 
@@ -307,8 +401,11 @@ async function run(opts) {
     log(`מסד "${DST_DB}" לא קיים בפרויקט ${tgt.project}. צריך ליצור אותו (פעולת ענן נפרדת, באישור) לפני העתקה.`);
     if (mode !== 'plan') { writeReport(report, { ...out, ok: false, error: 'dst-db-missing' }); stop('עצירה: מסד היעד site לא קיים.'); }
   }
-  if (mode === 'copy' && !tgt.emulator) {
-    if (!backupUri) stop('עצירה: copy בענן דורש --backup-uri (גיבוי export של מסד (default) שהסתיים).');
+  if (mode === 'copy' && backupJson) {
+    out.backupJson = await verifyJsonBackup(gcs, backupJson, tgt.project, colls);
+    log(`גיבוי JSON נבדק: ${out.backupJson.uri} (${out.backupJson.total} מסמכים, sha256 ${out.backupJson.sha256.slice(0, 12)}…)`);
+  } else if (mode === 'copy' && !tgt.emulator) {
+    if (!backupUri) stop('עצירה: copy בענן דורש גיבוי: --backup-json (גיבוי JSON שנבדק) או --backup-uri (export של מסד (default) שהסתיים).');
     out.backup = await checkBackup(backupUri, tgt.project);
     log(`גיבוי נמצא: ${out.backup.uri} (${out.backup.files} קבצים)`);
   }
@@ -324,6 +421,12 @@ async function run(opts) {
   let dstMap = dstExists ? await scanTree(dst, DST_PREFIX, colls) : null;
   let cmp = compare(srcMap, dstMap, colls);
 
+  if (mode === 'copy' && out.backupJson) {
+    const per = {};
+    for (const c of colls) per[c] = sigOf(srcMap, c);
+    const diff = perMismatch(per, out.backupJson.perCollection, colls);
+    if (diff.length) stop('עצירה: המקור השתנה מאז הגיבוי (' + diff.join(', ') + '). צריך גיבוי חדש לפני העתקה.');
+  }
   if (mode === 'copy') {
     if (cmp.refs.length) stop(`עצירה: ${cmp.refs.length} מסמכים מכילים הפניה (reference) למסד (default), למשל ${cmp.refs.slice(0, 3).join(', ')}. צריך החלטה לפני העתקה.`);
     const writes = cmp.creates.map((rel) => ({ path: DST_PREFIX + '/' + rel, fields: srcMap.get(rel).fields, kind: 'create' }));
@@ -350,6 +453,36 @@ async function run(opts) {
   if (out.unknownSubcollections.length) log('תתי-אוספים שלא ברשימה (מועתקים עם האב): ' + out.unknownSubcollections.join(', '));
   out.ok = mode === 'plan' ? true : (mode === 'copy' ? out.copy.failed === 0 : out.allEqual);
   if (mode === 'verify') log(out.allEqual ? 'אימות: כל האוספים שווים (ספירה וחתימה).' : 'אימות: יש הבדלים – ראו את השורות המסומנות ✗.');
+  writeReport(report, out);
+  return out;
+}
+
+// backup: סריקה לקריאה בלבד ← קובץ מקומי ← bucket (backup.json ואז manifest.json) ← קריאה חוזרת ובדיקה ← השוואה ל-plan
+async function runBackup({ tgt, src, gcs, colls, backupOut, backupLocal, expectPlan, report, log }) {
+  const { bucket, prefix } = jsonBackupTarget(backupOut, tgt.project);
+  log(`== גיבוי JSON: פרויקט ${tgt.project}${tgt.emulator ? ' (אמולטור)' : ''} | ${SRC_DB} (קריאה בלבד) → gs://${bucket}/${prefix}/ ==`);
+  const srcMap = await scanTree(src, '', colls);
+  const docs = [...srcMap.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([p, d]) => (d.missing ? { path: p, missing: true } : { path: p, fields: d.fields, updateTime: d.updateTime }));
+  const at = new Date().toISOString();
+  const { per, total } = perFromDocs(docs, colls);
+  const out = { mode: 'backup', project: tgt.project, emulator: tgt.emulator, srcDb: SRC_DB, at, uri: `gs://${bucket}/${prefix}`, total, perCollection: per, writes: 0 };
+  if (expectPlan) {
+    const plan = typeof expectPlan === 'string' ? JSON.parse(fs.readFileSync(expectPlan, 'utf8')) : expectPlan;
+    const diff = perMismatch(per, plan.collections || {}, colls, (r) => ({ count: r.srcCount, sig: r.srcSig }));
+    if (plan.srcTotal !== total || diff.length) { writeReport(report, { ...out, ok: false, error: 'plan-mismatch' }); stop(`עצירה: הגיבוי (${total} מסמכים) לא תואם ל-plan (${plan.srcTotal})${diff.length ? ': ' + diff.join(', ') : ''}. המקור השתנה? להריץ שוב.`); }
+    out.matchesPlan = true;
+  }
+  const body = Buffer.from(JSON.stringify({ kind: JSON_BACKUP_KIND, version: 1, project: tgt.project, srcDb: SRC_DB, collections: colls, at, total, perCollection: per, docs }));
+  fs.writeFileSync(backupLocal, body, { mode: 0o600 });
+  const man = { kind: JSON_BACKUP_KIND, version: 1, project: tgt.project, srcDb: SRC_DB, collections: colls, at, total, perCollection: per, file: JSON_BACKUP_FILE, size: body.length, sha256: sha256(body) };
+  fs.writeFileSync(path.join(path.dirname(backupLocal), JSON_BACKUP_MANIFEST), JSON.stringify(man, null, 1), { mode: 0o600 });
+  await gcs.uploadNew(bucket, prefix + '/' + JSON_BACKUP_FILE, body, 'application/json');
+  await gcs.uploadNew(bucket, prefix + '/' + JSON_BACKUP_MANIFEST, Buffer.from(JSON.stringify(man, null, 1)), 'application/json');
+  out.writes = 2;
+  const v = await verifyJsonBackup(gcs, out.uri, tgt.project, colls);
+  if (v.total !== total || v.sha256 !== man.sha256) stop('עצירה: הגיבוי שנקרא מה-bucket לא זהה למה שנכתב.');
+  Object.assign(out, { size: v.size, sha256: v.sha256, verified: true, ok: true });
+  log(`גיבוי JSON נכתב ונבדק: ${out.uri}/${JSON_BACKUP_FILE} | ${total} מסמכים | ${v.size} בתים | sha256 ${v.sha256}${out.matchesPlan ? ' | תואם ל-plan' : ''}`);
   writeReport(report, out);
   return out;
 }
@@ -381,9 +514,9 @@ function parseArgs(argv) {
 
 if (require.main === module) {
   const a = parseArgs(process.argv.slice(2));
-  run({ mode: a._[0], project: a.project, confirm: a.confirm, report: a.report, backupUri: a['backup-uri'], updateChanged: !!a['update-changed'] })
+  run({ mode: a._[0], project: a.project, confirm: a.confirm, report: a.report, backupUri: a['backup-uri'], backupJson: a['backup-json'], backupOut: a['backup-out'], backupLocal: a['backup-local'], expectPlan: a['expect-plan'], updateChanged: !!a['update-changed'] })
     .then((r) => { process.exitCode = r.ok ? 0 : 1; })
     .catch((e) => { console.error(e instanceof StopError ? e.message : 'שגיאה: ' + (e && e.message)); process.exitCode = 2; });
 }
 
-module.exports = { run, checkTarget, checkCollections, parseGsUri, bucketOfProject, backupLooksComplete, hasReference, SiteFs, StopError, TEST_PROJECT, SRC_DB, DST_DB, DST_PREFIX, NEVER };
+module.exports = { run, checkTarget, checkCollections, parseGsUri, bucketOfProject, backupLooksComplete, hasReference, SiteFs, Gcs, jsonBackupTarget, verifyJsonBackup, JSON_BACKUP_DIR, StopError, TEST_PROJECT, SRC_DB, DST_DB, DST_PREFIX, NEVER };

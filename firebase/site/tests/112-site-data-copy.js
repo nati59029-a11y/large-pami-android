@@ -3,7 +3,8 @@
 // מקור: (default) בשורש. יעד: מסד site, b/largpeami/. פרויקטי דמה נפרדים (demo-sitecopy*), כדי לא לגעת בנתוני שאר הבדיקות.
 // נבדק: plan בלי כתיבה; copy + verify שווים (כולל טיפוס double ותתי-אוספים); הרצה חוזרת לא כותבת; מסמך ששונה ביעד לא נדרס
 // (אלא עם --update-changed); המקור לא משתנה; largpeami ופרויקט אחר נחסמים; הפניות עוצרות את ההעתקה; בדיקת הגיבוי.
-// אפשר להריץ לבד: npx firebase emulators:exec --only firestore --project demo-sitecopy "node --test tests/112-site-data-copy.js"
+// א8 סבב 3: גיבוי JSON (backup) ל-Storage + copy עם --backup-json (אמולטור Storage).
+// אפשר להריץ לבד: npx firebase emulators:exec --only firestore,storage --project demo-sitecopy "node --test tests/112-site-data-copy.js"
 
 const { describe, it, before } = require('node:test');
 const assert = require('node:assert/strict');
@@ -228,5 +229,87 @@ describe('א4: כלי העתקת נתוני האתר (copy-site-data.js)', () =>
     assert.equal(T.backupLooksComplete([{ name: pre + '/run1.overall_export_metadata', size: '0' }], pre), false);
     assert.equal(T.backupLooksComplete([{ name: pre + '/all_namespaces/x', size: '9' }], pre), false);
     assert.equal(T.backupLooksComplete([], pre), false);
+  });
+
+  // א8 סבב 3: export של gcloud נכשל בפרויקט הבדיקה (bucket ב-us-east1) – גיבוי JSON לקריאה בלבד במקומו
+  describe('גיבוי JSON (backup) ו-copy עם --backup-json', () => {
+    const PB = 'demo-sitecopy-bk';
+    const BUCKET = PB + '.firebasestorage.app';
+    const URI = `gs://${BUCKET}/site_copy_backups/run1-1`;
+    const SHOST = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scb-'));
+    const local = path.join(dir, 'backup.json');
+    const runB = (mode, extra = {}) => T.run({ mode, project: PB, confirm: CONF, log: quiet, ...extra });
+    const gcs = () => new T.Gcs({ token: async () => 'owner', emulatorHost: SHOST });
+    let plan;
+    before(async () => {
+      assert.ok(SHOST, 'צריך אמולטור Storage');
+      await put(PB, '(default)', 'products/p1', { name: { stringValue: 'בלון' }, price: { doubleValue: 3 } });
+      await put(PB, '(default)', 'products/p1/product_variants/v1', { c: { stringValue: 'כחול' } });
+      await put(PB, '(default)', 'orders/o9/order_events/e1', { t: { stringValue: 'x' } }); // אב "ריק"
+      await put(PB, '(default)', 'staff/u1', { role: { stringValue: 'manager' } }); // של האפליקציה – לא בגיבוי
+      plan = await runB('plan');
+    });
+
+    it('backup: קריאה בלבד, תואם ל-plan, נכתב לקובץ מקומי ול-bucket ונבדק בקריאה חוזרת', async () => {
+      const r = await runB('backup', { backupOut: URI, backupLocal: local, expectPlan: plan });
+      assert.equal(r.ok, true);
+      assert.equal(r.verified, true);
+      assert.equal(r.matchesPlan, true);
+      assert.equal(r.total, plan.srcTotal);
+      assert.equal(r.total, 3); // p1, v1, e1 (o9 "ריק" לא נספר)
+      assert.equal(r.writes, 2, 'רק backup.json ו-manifest.json');
+      const b = JSON.parse(fs.readFileSync(local, 'utf8'));
+      assert.deepEqual(b.docs.map((d) => d.path), ['orders/o9', 'orders/o9/order_events/e1', 'products/p1', 'products/p1/product_variants/v1']);
+      assert.deepEqual(b.docs[2].fields.price, { doubleValue: 3 }, 'double נשאר double');
+      assert.ok(!b.docs.some((d) => d.path.startsWith('staff/')), 'אוסף של האפליקציה לא בגיבוי');
+      assert.ok(fs.existsSync(path.join(dir, 'manifest.json')));
+      const v = await T.verifyJsonBackup(gcs(), URI, PB, T.checkCollections());
+      assert.equal(v.total, 3);
+      assert.equal(v.sha256, r.sha256);
+      assert.deepEqual(await rootIds(PB, 'site'), [], 'הגיבוי לא כותב ל-Firestore');
+      assert.deepEqual(await rootIds(PB, '(default)'), ['orders', 'products', 'staff']);
+      await assert.rejects(runB('backup', { backupOut: URI, backupLocal: local }), /כבר קיים/, 'אין דריסה של גיבוי');
+    });
+
+    it('backup עוצר אם לא תואם ל-plan, ונשמר רק תחת site_copy_backups/ של הפרויקט', async () => {
+      const bad = JSON.parse(JSON.stringify(plan));
+      bad.srcTotal += 1;
+      await assert.rejects(runB('backup', { backupOut: URI + 'x', backupLocal: local, expectPlan: bad }), /לא תואם ל-plan/);
+      assert.equal(await gcs().meta(BUCKET, 'site_copy_backups/run1-1x/backup.json'), null, 'שום דבר לא נכתב');
+      await assert.rejects(runB('backup', { backupOut: `gs://${BUCKET}/other/run1`, backupLocal: local }), /site_copy_backups/);
+      await assert.rejects(runB('backup', { backupOut: `gs://${BUCKET}/site_copy_backups/../x`, backupLocal: local }), /site_copy_backups/);
+      await assert.rejects(runB('backup', { backupOut: 'gs://largpeami.firebasestorage.app/site_copy_backups/r', backupLocal: local }), /אינו של/);
+      await assert.rejects(runB('backup', { backupOut: URI + 'y' }), /--backup-local/);
+      await assert.rejects(runB('backup', { backupOut: URI + 'z', backupLocal: path.join(__dirname, 'x.json') }), /בתוך המאגר/);
+      await assert.rejects(gcs().uploadNew(BUCKET, 'product_photos/x.json', Buffer.from('{}'), 'application/json'), /נחסמה/);
+    });
+
+    it('copy עם --backup-json: עובד עם גיבוי תקין, ועוצר עם גיבוי פגום, חסר או ישן', async () => {
+      // גיבוי פגום: התוכן לא תואם ל-sha256 שב-manifest
+      const g = gcs();
+      const man = JSON.parse((await g.download(BUCKET, 'site_copy_backups/run1-1/manifest.json')).toString('utf8'));
+      await g.uploadNew(BUCKET, 'site_copy_backups/bad/backup.json', Buffer.from('{"kind":"x"}'), 'application/json');
+      await g.uploadNew(BUCKET, 'site_copy_backups/bad/manifest.json', Buffer.from(JSON.stringify(man)), 'application/json');
+      await assert.rejects(runB('copy', { backupJson: `gs://${BUCKET}/site_copy_backups/bad` }), /sha256/);
+      await assert.rejects(runB('copy', { backupJson: `gs://${BUCKET}/site_copy_backups/none` }), /לא נמצא/);
+      assert.deepEqual(await rootIds(PB, 'site'), [], 'שום דבר לא הועתק');
+      const r = await runB('copy', { backupJson: URI });
+      assert.equal(r.ok, true);
+      assert.equal(r.backupJson.total, 3);
+      assert.equal(r.copy.created, 3);
+      assert.equal(r.allEqual, true);
+      // המקור השתנה אחרי הגיבוי ← לא מעתיקים עד גיבוי חדש
+      await put(PB, '(default)', 'products/p2', { name: { stringValue: 'חדש' } });
+      await assert.rejects(runB('copy', { backupJson: URI }), /השתנה מאז הגיבוי/);
+      assert.equal((await get(PB, 'site', 'b/largpeami/products/p2')).status, 404);
+    });
+
+    it('שורת הפקודה מכירה את backup ו---backup-json, והודעת העצירה בענן דורשת גיבוי', () => {
+      const src = fs.readFileSync(SCRIPT, 'utf8');
+      assert.match(src, /--backup-json \(גיבוי JSON שנבדק\) או --backup-uri/);
+      for (const k of ["a['backup-json']", "a['backup-out']", "a['backup-local']", "a['expect-plan']"]) assert.ok(src.includes(k), k);
+      assert.ok(!/['"]DELETE['"]/.test(src) && !/\bdelete:\s/.test(src), 'אין מחיקה');
+    });
   });
 });

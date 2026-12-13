@@ -1,7 +1,9 @@
 name: Site data copy (test project only)
 # א4 (8.12.2026): העתקת נתוני האתר בפרויקט הבדיקה largpeami-test-f4691 בלבד – מהשורש של מסד (default) אל מסד site, b/largpeami/.
 # הכלי: firebase/site/scripts/copy-site-data.js (הוראות בראש הקובץ). שום מחיקה, שום כתיבה למסד (default).
-# מצבים: plan (ספירה וחתימות, אפס כתיבות) / copy (גיבוי export של (default) ← בדיקה שהגיבוי קיים ← העתקה ← אימות) / verify.
+# מצבים: plan (ספירה וחתימות, אפס כתיבות) / copy (גיבוי JSON של אוספי ההעתקה ב-(default) ← בדיקה ← העתקה ← אימות) / verify.
+# א8 סבב 3: export של gcloud נכשל כאן (ה-bucket ב-us-east1, המסד ב-nam5 – הרצה 49055230508), ולא יוצרים bucket חדש.
+# לכן הגיבוי הוא JSON לקריאה בלבד: נשמר ב-bucket הקיים (site_copy_backups/run…/) וגם כ-artifact, ונבדק מול plan.
 # הפעלה (שתי דרכים, אותו תהליך):
 #   1. ידני (workflow_dispatch) – רק אחרי שהקובץ הזה נמצא ב-main (מגבלה של GitHub). confirm = largpeami-test-f4691.
 #   2. דחיפה לענף ops/site-data-copy/<מצב>-largpeami-test-f4691 (למשל ops/site-data-copy/plan-largpeami-test-f4691).
@@ -111,18 +113,32 @@ jobs:
           fi
           echo "גשר ההזמנות לא פרוס – אפשר להעתיק" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # 5. גיבוי export של מסד (default) ל-bucket של פרויקט הבדיקה, ובדיקה שהוא קיים – רק לפני copy
-      - name: Backup (gcloud firestore export of (default)) and check it exists
+      # 5. גיבוי JSON לקריאה בלבד של כל אוספי ההעתקה במסד (default) – רק לפני copy.
+      # backup.json + manifest.json ב-bucket הקיים של הפרויקט (בלי דריסה), קריאה חוזרת ובדיקת sha256, וספירה+חתימה חייבות להתאים ל-plan.
+      - name: Backup (read-only JSON of the copied (default) collections, checked against plan)
         id: bk
         if: ${{ steps.g.outputs.mode == 'copy' }}
+        env:
+          CONFIRM: ${{ steps.g.outputs.confirm }}
         run: |
           set -o pipefail
           URI="gs://$PROJECT.firebasestorage.app/site_copy_backups/run$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          gcloud firestore export "$URI" --database='(default)' --project "$PROJECT" --quiet
-          LEAF="${URI##*/}"
-          gcloud storage ls -l "$URI/$LEAF.overall_export_metadata" | tee -a "$RUNNER_TEMP/out/log.txt"
+          umask 077
+          mkdir -p "$RUNNER_TEMP/backup"
+          node firebase/site/scripts/copy-site-data.js backup --project "$PROJECT" --confirm "$CONFIRM" --backup-out "$URI" --backup-local "$RUNNER_TEMP/backup/backup.json" --expect-plan "$RUNNER_TEMP/out/r-plan.json" --report "$RUNNER_TEMP/out/r-backup.json" | tee -a "$RUNNER_TEMP/out/log.txt"
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!(r.ok&&r.verified&&r.matchesPlan)){console.error("הגיבוי לא נבדק – לא מעתיקים");process.exit(1)}' "$RUNNER_TEMP/out/r-backup.json"
           echo "uri=$URI" >> "$GITHUB_OUTPUT"
-          echo "גיבוי: $URI" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "גיבוי JSON: $URI (backup.json + manifest.json), וגם ב-artifact site-data-copy-backup" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # 5ב. עותק של הגיבוי כ-artifact (מכיל את נתוני האתר שמועתקים – לא סודות). נכשל ← לא מעתיקים
+      - name: Upload JSON backup (artifact)
+        if: ${{ steps.g.outputs.mode == 'copy' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-data-copy-backup
+          path: ${{ runner.temp }}/backup/
+          if-no-files-found: error
+          retention-days: 30
 
       # 6. ההרצה
       - name: Copy / verify
@@ -137,8 +153,9 @@ jobs:
           S=firebase/site/scripts/copy-site-data.js
           if [ "$MODE" = "copy" ]; then
             [ -n "$BK" ] || { echo "::error::אין גיבוי – לא מעתיקים"; exit 1; }
+            # הכלי קורא שוב את הגיבוי מה-bucket, בודק sha256 וספירה, ועוצר אם המקור השתנה מאז הגיבוי
             X=(); [ "$UPD" = "true" ] && X=(--update-changed)
-            node "$S" copy --project "$PROJECT" --confirm "$CONFIRM" --backup-uri "$BK" "${X[@]}" --report "$RUNNER_TEMP/out/r-copy.json" | tee -a "$RUNNER_TEMP/out/log.txt"
+            node "$S" copy --project "$PROJECT" --confirm "$CONFIRM" --backup-json "$BK" "${X[@]}" --report "$RUNNER_TEMP/out/r-copy.json" | tee -a "$RUNNER_TEMP/out/log.txt"
           fi
           node "$S" verify --project "$PROJECT" --confirm "$CONFIRM" --report "$RUNNER_TEMP/out/r-verify.json" | tee -a "$RUNNER_TEMP/out/log.txt"
 
