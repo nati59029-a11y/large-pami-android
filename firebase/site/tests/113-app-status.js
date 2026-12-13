@@ -460,6 +460,29 @@ describe('א7 – גשר הסטטוס מהאפליקציה (צד האתר)', () 
     assert.equal((await docOf(`orders/${id2}/order_pricing/main`)).paymentRetryAmount, 30);
   });
 
+  it('החלטה 12 (סבב 3): זיכוי + חוסר + אסימון – התקרה היא מה שאושר בכרטיס בקופה (50), לא גדלה בגלל החוסר; 30 ₪ רק בקישור', async () => {
+    const SO = require('../functions/lib/staffOrders');
+    const rq = (uid, data) => ({ auth: { uid, token: { email: uid + '@example.invalid' } }, data });
+    const id = 'asTokCr001';
+    // בקופה: 250 ₪, זיכוי 200 ← מסגרת בכרטיס 50 ₪, ויש אסימון
+    await mkOrder(env, { id, kind: 'delivery', shipNull: true, token: true, credit: 200 });
+    assert.equal((await push(id, ord(id, 'work', { i1: 1 }, { pk: true, credit: 100 }))).res.err, 'shipping-fee-missing');
+    await SO.setOrderPricing(rq('u_mgr', { orderId: id, shippingFee: 80 }));
+    const pr = await docOf(`orders/${id}/order_pricing/main`);
+    assert.deepEqual([pr.appApprovedTotal, pr.appApprovedDue], [250, 50], 'מה שאושר בכרטיס – נשמר פעם אחת');
+    // חוסר: המוצרים ירדו ל-100 (הזיכוי שחל – 100), משלוח 80 ← לתשלום 80. אושר בכרטיס 50 ← 50 מהמסגרת, 30 בקישור, 0 באסימון
+    const r = await push(id, ord(id, 'work', { i1: 1 }, { pk: true, ship: 80, credit: 100 }));
+    assert.deepEqual([r.res.ok, r.res.err], [false, 'payment-link-sent'], JSON.stringify(r.res));
+    assert.deepEqual(PM._mock.calls('capture').map((c) => c.amount), [5000]);
+    assert.equal(PM._mock.calls('chargeToken').length, 0, 'אין חיוב באסימון מעל מה שאושר בכרטיס');
+    assert.equal((await docOf(`orders/${id}/order_pricing/main`)).paymentRetryAmount, 30);
+    assert.equal(linkMails(id).length, 1);
+    const paid = await OM.handleRetryPayment({ provider: 'mock', event: 'retry_charged', orderId: id, token: linkToken(id), amount: 3000, providerTxId: 'mockl_cr_' + id, ts: Date.now() });
+    assert.equal(paid.paid, true);
+    assert.equal(await status(id), 'ready');
+    assert.equal((await pays(id)).filter((p) => p.kind === 'charge').reduce((t, p) => t + (p.chargedAmount || 0), 0), 80);
+  });
+
   it('סבב 2: שתי ריצות מקבילות שהחיוב שלהן נכשל – מייל קישור אחד והתראה אחת למנהל', async () => {
     const id = 'asRace0001';
     await mkOrder(env, { id, kind: 'pickup' });

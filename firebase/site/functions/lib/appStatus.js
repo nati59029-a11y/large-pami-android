@@ -146,7 +146,10 @@ async function ready(db, ref, w) {
     const key = `${oid}_charge_${OM.fingerprintOf(np)}`;
     if (charged0 === due) return { kind: 'finish', key, due };
     // סבב 2 (ליקוי 1): משלוח שהמנהל קבע (setAppShipping) – חיוב אוטומטי (מסגרת + אסימון) רק עד מה שהלקוח אישר בקופה; ההפרש בקישור תשלום
-    const autoCap = pricing.appApprovedTotal != null ? Math.max(0, ag(pricing.appApprovedTotal) - OM.creditAppliedOf(np)) : null;
+    // סבב 3: התקרה = מה שהלקוח אישר לשלם בכרטיס בקופה (appApprovedDue, נשמר פעם אחת) – לא הזיכוי אחרי החוסרים (חוסר הקטין את הזיכוי ← התקרה גדלה).
+    // בלי appApprovedDue (נכתב לפני סבב 3) – הזהיר: כל הזיכוי שנוצל יורד מהסכום שאושר
+    const autoCap = pricing.appApprovedDue != null ? Math.max(0, ag(pricing.appApprovedDue))
+      : pricing.appApprovedTotal != null ? Math.max(0, ag(pricing.appApprovedTotal) - (ag(pricing.creditUsed) || 0)) : null;
     if (pays.docs.some((d) => ['cancel', 'refund'].includes(d.get('kind')) && d.get('status') === 'processing' && OM.fresh(d, now))) throw new HttpsError('aborted', 'ההזמנה מבוטלת עכשיו', { reason: 'cancel-in-progress' });
     if (pays.docs.some((d) => d.get('kind') === 'charge' && d.get('status') === 'processing' && OM.fresh(d, now))) throw new HttpsError('aborted', 'החיוב כבר מתבצע', { reason: 'charge-in-progress' });
     const PM = require('./payMock');
