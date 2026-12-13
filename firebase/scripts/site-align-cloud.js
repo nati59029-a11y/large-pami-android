@@ -7,7 +7,7 @@
 //   site-hosting-create – יוצר אתר Hosting נפרד לחנות (siteName). אם קיים בפרויקט – לא עושה כלום.
 //   site-secrets        – הסודות של שרת האתר (BACKUP_MASTER_KEY, GEMINI_API_KEY): נוצר רק סוד שחסר (404), סוד קיים לא נדרס.
 // הגנות: רק largpeami-test-f4691 (נבדק כאן ובתהליך). אין מחיקה בשום מצב. לא מודפסים סודות, אסימונים או תוכן חוקים.
-// דורש GOOGLE_APPLICATION_CREDENTIALS (חשבון השירות של פרויקט הבדיקה, נבדק בתהליך). אופציונלי: DEPLOYED_FUNCTIONS_JSON (פלט functions:list --json).
+// דורש GOOGLE_APPLICATION_CREDENTIALS (חשבון השירות של פרויקט הבדיקה, נבדק בתהליך). אופציונלי: DEPLOYED_FUNCTIONS_FILE (קובץ עם פלט functions:list --json; קובץ ולא משתנה סביבה – סבב 2, מגבלת 128KB למשתנה).
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -101,7 +101,7 @@ async function inspect() {
   else for (const s of sites.j.sites || []) say(`- אתר Hosting \`${s.name.split('/').pop()}\` (${s.type || 'USER_SITE'}): ${s.defaultUrl || ''}`);
   // 3. פונקציות לפי codebase מול הקוד (שמות בלבד)
   let deployed = null;
-  try { const j = JSON.parse(process.env.DEPLOYED_FUNCTIONS_JSON || ''); deployed = j.result || []; } catch (e) { deployed = null; }
+  try { const j = JSON.parse(fs.readFileSync(process.env.DEPLOYED_FUNCTIONS_FILE || '', 'utf8')); deployed = j.result || []; } catch (e) { deployed = null; }
   if (!deployed) say('- פונקציות פרוסות: לא נקרא (functions:list נכשל)');
   else {
     const by = {};
@@ -145,6 +145,26 @@ async function inspect() {
     if (!live) say(`- ${label}: לא פרוס (אין release ${release})`);
     else if (live.err) say(`- ${label}: לא נקרא (HTTP ${live.err})`);
     else say(`- ${label}: ${norm(live.content) === norm(mine) ? 'זהה לענף' : 'שונה מהענף'} (בענן ${sha(live.content)}, בענף ${sha(mine)})`);
+  }
+  // 5ב. גשר ההזמנות (א6, סבב 2 של א8): siteOrderToApp מכניס לתור האפליקציה ומשריין מלאי לכל הזמנת אתר במצב received בלי appOrdId,
+  // בכל כתיבה אליה (SITE_BIZ_ID=largpeami בפרויקט הבדיקה). לכן: ההעתקה רצה לפני שהגשר עולה, ואחר כך יודעים כמה הזמנות כאלה יש.
+  if (deployed) {
+    const names = new Set(deployed.map((f) => f.id || f.entryPoint));
+    const br = ['siteOrderToApp', 'siteOrdStatus', 'siteOrdStatusB'].filter((n) => names.has(n));
+    say(`- גשרי ההזמנות פרוסים: ${br.length ? '**' + br.join(', ') + '** – לא להריץ copy בלי החלטה (ראו מסמך ההרצה, צעד 3ב)' : 'לא – אפשר להעתיק לפני שהם עולים'}`);
+  }
+  for (const [label, db, parent] of [['(default) בשורש – מקור ההעתקה', '(default)', ''], ['site תחת b/largpeami – יעד ההעתקה', SITE_DB, '/b/largpeami']]) {
+    const r = await api('POST', `${FS}/${db}/documents${parent}:runQuery`, { structuredQuery: { from: [{ collectionId: 'orders' }], where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'received' } } }, select: { fields: [{ fieldPath: 'appOrdId' }, { fieldPath: 'isDemo' }] }, limit: 5000 } });
+    if (r.status === 404) { say(`- הזמנות received בלי appOrdId, ${label}: המסד לא קיים`); continue; }
+    if (r.status !== 200 || !Array.isArray(r.j)) { say(`- הזמנות received בלי appOrdId, ${label}: לא נקרא (HTTP ${r.status})`); continue; }
+    const docs = r.j.filter((x) => x.document).map((x) => x.document.fields || {});
+    const open = docs.filter((f) => !(f.appOrdId && f.appOrdId.stringValue) && !(f.isDemo && f.isDemo.booleanValue === true)).length;
+    say(`- הזמנות received בלי appOrdId, ${label}: ${open}${open ? ' – כל כתיבה להזמנה כזו אחרי שהגשר עולה תכניס אותה לתור ותשריין מלאי' : ''}`);
+  }
+  for (const [label, parent] of [['ord בשורש', ''], ['b/largpeami/ord', '/b/largpeami']]) {
+    const r = await api('POST', `${FS}/(default)/documents${parent}:runAggregationQuery`, { structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: 'ord' }], where: { fieldFilter: { field: { fieldPath: 'src' }, op: 'EQUAL', value: { stringValue: 'site' } } } }, aggregations: [{ alias: 'n', count: {} }] } });
+    const n = r.status === 200 && Array.isArray(r.j) && r.j[0] && r.j[0].result ? Number(r.j[0].result.aggregateFields.n.integerValue) : null;
+    say(`- הזמנות בתור האפליקציה שהגיעו מהאתר (src site), ${label}: ${n === null ? 'לא נקרא (HTTP ' + r.status + ')' : n}`);
   }
   // 6. סודות שהאתר צריך – קיים/חסר בלבד
   for (const n of SITE_SECRETS) {
@@ -192,7 +212,7 @@ async function hostingCreate() {
   if (cur.status !== 404 && cur.status !== 403) fail(`בדיקת האתר נכשלה (HTTP ${cur.status}) – לא נוצר כלום`);
   const r = await api('POST', `${HOST}?siteId=${siteName}`, {});
   if (r.status === 409 || (r.status === 400 && /exist|taken|reserved/i.test(JSON.stringify(r.j || {})))) {
-    fail(`השם ${siteName} תפוס (כנראה בפרויקט אחר). להריץ שוב עם site_name אחר, למשל ${project}-shop`);
+    fail(`השם ${siteName} תפוס (כנראה בפרויקט אחר). להריץ שוב עם site_name אחר, למשל ${project}-store2 (חייב לכלול store)`);
   }
   if (r.status !== 200) fail(`יצירת האתר נכשלה (HTTP ${r.status}${r.j && r.j.error ? ': ' + String(r.j.error.message).slice(0, 200) : ''})`);
   say(`נוצר אתר Hosting \`${siteName}\`: ${r.j.defaultUrl || 'https://' + siteName + '.web.app'}. היעד store במאגר האתר צריך להצביע עליו.`);

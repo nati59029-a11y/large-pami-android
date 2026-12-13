@@ -98,6 +98,19 @@ jobs:
             node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!r.dstExists){console.error("מסד site לא קיים בפרויקט – עוצרים. יצירת המסד היא פעולת ענן נפרדת.");process.exit(1)}' "$RUNNER_TEMP/out/r-plan.json"
           fi
 
+      # 4ב (א8 סבב 2): גשר ההזמנות (siteOrderToApp, codebase default, SITE_BIZ_ID=largpeami בפרויקט הבדיקה) מכניס לתור האפליקציה
+      # ומשריין מלאי לכל הזמנת אתר received בלי appOrdId שנכתבת. לכן copy רץ רק כשהגשר עוד לא פרוס. קריאה בלבד (רשימת פונקציות).
+      # אם הגשר כבר פרוס – עוצרים לפני הגיבוי וההעתקה; להמשיך רק בהחלטה מפורשת (שינוי של השורה הזו בקומיט נפרד).
+      - name: Order bridge must not be deployed yet (copy only)
+        if: ${{ steps.g.outputs.mode == 'copy' }}
+        run: |
+          set -o pipefail
+          L=$(gcloud functions list --project "$PROJECT" --format='value(name)' 2>&1) || { echo "::error::לא הצלחתי לקרוא את רשימת הפונקציות – עוצרים בלי להעתיק"; exit 1; }
+          if printf '%s\n' "$L" | grep -Eq '(^|/)(siteOrderToApp|siteOrdStatus|siteOrdStatusB)$'; then
+            echo "::error::גשר ההזמנות כבר פרוס בפרויקט – העתקת הזמנות received תכניס אותן לתור ותשריין מלאי. עוצרים (החלטה נדרשת, מסמך ההרצה צעד 3ב)"; exit 1
+          fi
+          echo "גשר ההזמנות לא פרוס – אפשר להעתיק" | tee -a "$GITHUB_STEP_SUMMARY"
+
       # 5. גיבוי export של מסד (default) ל-bucket של פרויקט הבדיקה, ובדיקה שהוא קיים – רק לפני copy
       - name: Backup (gcloud firestore export of (default)) and check it exists
         id: bk

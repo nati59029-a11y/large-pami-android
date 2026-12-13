@@ -2,7 +2,7 @@
 # אינדקסים: נפרסים גם לבד (firestore-indexes) וגם אוטומטית לפני פונקציות. תמיד בלי --force – אינדקס קיים בשרת שלא מופיע בקובץ לא נמחק.
 # ידני בלבד (Actions -> "Deploy Firebase (manual)" -> Run workflow). אין push, אין schedule.
 # שכבות הגנה:
-#   1. רק מהענפים feature/multi-business או main.
+#   1. רק מהענפים feature/multi-business או main; ענפי claude/* – רק לפרויקט הבדיקה (החלטה 5, 14.11).
 #   2. בחירה מפורשת של פרויקט (רשימה סגורה) + הקלדת המזהה שוב + הקלדת deploy-<מה>-to-<פרויקט>.
 #   3. GitHub environment לכל פרויקט (firebase-test / firebase-prod) – אפשר לדרוש בו אישור ידני של בעל המאגר לפני הריצה.
 #   4. חשבון השירות חייב להיות של הפרויקט שנבחר (נבדק לפני כל פרסום).
@@ -394,8 +394,11 @@ jobs:
         env:
           P: ${{ inputs.project }}
         run: |
-          L=$(firebase functions:list --project "$P" --json 2>/dev/null || echo '')
-          DEPLOYED_FUNCTIONS_JSON="$L" node scripts/site-align-cloud.js inspect "$P"
+          # סבב 2: הפלט עובר בקובץ ולא במשתנה סביבה (מגבלת 128KB למשתנה אחד ב-Linux)
+          F="$RUNNER_TEMP/functions-list.json"
+          firebase functions:list --project "$P" --json > "$F" 2>/dev/null || echo '' > "$F"
+          echo "גודל רשימת הפונקציות: $(wc -c < "$F") בתים"
+          DEPLOYED_FUNCTIONS_FILE="$F" node scripts/site-align-cloud.js inspect "$P"
 
       - name: Create the site Firestore database (if missing)
         if: inputs.what == 'site-db-create'
