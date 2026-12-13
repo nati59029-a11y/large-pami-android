@@ -56,7 +56,7 @@ function invH(o){if(!live()||o.status==='cancel')return '';const v=o.inv&&o.inv.
  return `<div class="sec"><h3>חשבונית</h3></div><div class="card" id="arinv"><p style="margin:0"><b>${esc(TN[v.t]||'חשבונית')} #${esc(v.no)}</b> ${v.draft?DRAFT:''}</p>
   <div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arDShare" data-id="${esc(v.id)}">שיתוף</button><button class="btn g grow" data-a="arDSend" data-id="${esc(v.id)}" data-ch="wa">ווטסאפ</button><button class="btn g grow" data-a="arDSend" data-id="${esc(v.id)}" data-ch="mail">מייל</button></div>
   <button class="btn g w" style="margin-top:8px" data-a="arCr" data-id="${esc(v.id)}">זיכוי</button></div>`}
-{const f=V.oxOrd;if(f)V.oxOrd=id=>{const r=f(id);try{if(!r||!r.h||!on()||R.cfg===undefined)return r;const o=ordOf(id);if(!o)return r;const h=invH(o);if(!h)return r;
+{const f=V.oxOrd;if(f)V.oxOrd=id=>{const r=f(id);try{if(!r||!r.h||!on()||R.cfg===undefined)return r;const o=ordOf(id);if(!o||o.src==='site')return r; /* א7: הזמנה מהאתר – החשבונית מהאתר (החלטה 5) */const h=invH(o);if(!h)return r;
  const i=r.h.indexOf('<div class="sec"><h3>תשלום</h3>'),j=r.h.indexOf('<div class="sec"><h3>היסטוריה</h3>'),k=i>=0?i:j;r.h=k>=0?r.h.slice(0,k)+h+r.h.slice(k):r.h+h}catch(e){}return r}}
 const toOx=()=>{closeDlg();const i=NAV.findIndex(n=>n.v==='ox');if(i>=0){NAV.length=i+1;render(0)}else go('ox')};
 async function issue(id,x,el){const o=ordOf(id);if(el)el.disabled=true;

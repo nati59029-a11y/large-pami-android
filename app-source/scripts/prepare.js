@@ -26,9 +26,10 @@ if(!/[\\/]app-source$/.test(process.cwd()))fs.rmSync('www/store3d-dev',{recursiv
   sub('www/index.html',"enterApp(false);syCheck()}","enterApp(false);syCheck();LP_MFA.check()}");
   const left=fs.readFileSync('www/index.html','utf8').match(/'largpeami'|largpeami\.appspot\.com|largpeami\.firebasestorage\.app/g);
   if(left)throw new Error('SITE_BACKEND=test: index.html still points at largpeami: '+left.join(','));
+  // אף קובץ ב-www לא מפנה לפרויקט האמיתי. חריג יחיד: SITE_BIZ ב-orders/backend.js הוא מזהה העסק (גם בפרויקט הבדיקה העסק הוא largpeami), לא הפרויקט.
   // אף קובץ ב-www לא מפנה לפרויקט האמיתי: לא המפתח שלו, לא ה-bucket שלו ולא המזהה שלו בגרשיים.
   const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]);
-  for(const f of walk('www').filter(f=>/\.(html|js|json|css)$/.test(f))){const m=fs.readFileSync(f,'utf8').match(/AIzaSyAoYfIJUwFeFDyvJha0GYw0sOtiTrlf2fo|largpeami\.appspot\.com|largpeami\.firebaseapp\.com|largpeami\.firebasestorage\.app|['"`]largpeami['"`]/g);
+  for(const f of walk('www').filter(f=>/\.(html|js|json|css)$/.test(f))){const m=fs.readFileSync(f,'utf8').replace(f.endsWith(path.join('orders','backend.js'))?"export const SITE_BIZ = 'largpeami';":'\u0000','').match(/AIzaSyAoYfIJUwFeFDyvJha0GYw0sOtiTrlf2fo|largpeami\.appspot\.com|largpeami\.firebaseapp\.com|largpeami\.firebasestorage\.app|['"`]largpeami['"`]/g);
    if(m)throw new Error('SITE_BACKEND=test: '+f+' still points at largpeami: '+m.join(','))}
   console.log('SITE_BACKEND=test: app + tab ->',T.projectId)}}
 // barcode decoder (ZXing)

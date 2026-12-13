@@ -245,6 +245,14 @@ const REPLAY = {
     return [await fsx(uid, '/tasks?documentId=' + encodeURIComponent(fresh('t')), { method: 'POST', body: JSON.stringify({ fields }) })];
   } },
   M44: { run: async (uid) => [await fsx(uid, '/tasks/' + 't_open', { method: 'DELETE' })] },
+  // M127 (א8, מיזוג main): FRM.fbTkF – 'פתח משימה' מהמשוב (מנהל בלבד, fbTkOk), עם הקצאה לעובד – אותם שדות כמו בקוד
+  M127: { run: async (uid) => {
+    const now = Date.now(); const z = H.UID.employee;
+    const fields = { owner: sv(uid), by: sv(uid), role: sv('a'), txt: sv('לתקן את הדף'), cr: iv(now), due: iv(now + 4 * 86400000), st: sv('open'), open: sv('1'),
+      pr: sv(''), img: sv(''), sub: iv(0), doneBy: sv(''), note: sv(''), ok: iv(0), late: sv(''),
+      to: { arrayValue: { values: [sv(z)] } }, toN: { arrayValue: { values: [sv('עובד')] } }, ow: sv(z), owN: sv('עובד'), clt: iv(now), np: iv(0), wp: iv(0), mi: iv(0) };
+    return [await fsx(uid, '/tasks?documentId=' + encodeURIComponent(fresh('t')), { method: 'POST', body: JSON.stringify({ fields }) })];
+  } },
   M45: { run: async (uid) => [await fsx(uid, '/tasks/' + 't_wait')] },
   // tkCmLoad: שרשור התגובות
   M46: { run: async (uid) => {

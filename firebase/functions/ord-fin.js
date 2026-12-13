@@ -163,6 +163,7 @@ const sigOf = (d, B, body) => crypto.createHash('sha256').update(JSON.stringify(
 async function plan(tx, db, w, s, edit) {
   const d = s.data();
   if (d.status === 'cancel') throw C.pre('locked', 'ההזמנה בוטלה');
+  C.siteNo(d); // 8.12.2026 (א6): הזמנה מהאתר – החשבונית מהאתר
   if (d.status !== 'work' || d.shp) throw C.pre('bad-status', 'אפשר לסיים טיפול רק בהזמנה במצב "בטיפול"');
   if (!d.vm) throw C.pre('no-vm', 'הזמנה ישנה – בלי חשבונית בסוף הליקוט');
   const B = new ARD.Book(tx, db, w);
