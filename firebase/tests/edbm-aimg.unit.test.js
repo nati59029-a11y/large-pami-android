@@ -143,3 +143,56 @@ describe('התקרה היומית (aiDay) – הגדרות ותפיסה', () => 
     assert.equal(await EMC.aiTake(db, t0, 0, true), false); assert.equal(await EMC.aiTake(db, t0, undefined, true), false);
   });
 });
+
+// 12.12.2026 (בעל העסק): מחיקה / החלפת טקסט ב-AI לא מורידות את איכות כל התמונה – רק האזור שהשתנה מהמודל, השאר מהמקור בגודל המלא
+describe('aiMerge / editMask – רק האזור שהשתנה', () => {
+  const sharp = require('../functions/node_modules/sharp');
+  it('editMask: פיקסל אחד שהשתנה → מסכה מורחבת; בלי שינוי → frac 0', () => {
+    const w = 20, h = 10, a = Buffer.alloc(w * h, 100), b = Buffer.from(a); b[5 * w + 10] = 250;
+    const M = AIM.editMask(a, b, w, h, 40, 2);
+    assert.ok(M.frac > 0 && M.frac < 0.01); assert.equal(M.m[5 * w + 12], 255); assert.equal(M.m[5 * w + 13], 0); assert.equal(M.m[0], 0);
+    assert.equal(AIM.editMask(a, Buffer.from(a), w, h).frac, 0);
+  });
+  it('aiMerge: תוצאה קטנה של המודל עם פס שנמחק → בגודל המקור, הפס לבן, ושאר התמונה זהה למקור', async () => {
+    const W = 1600, H = 1200, px = Buffer.alloc(W * H * 3);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 3; px[i] = (x * 7 + y * 3) % 256; px[i + 1] = (x * 2) % 256; px[i + 2] = (y * 5) % 256; }
+    for (let y = 1050; y < 1110; y++) for (let x = 300; x < 1300; x++) px.fill(0, (y * W + x) * 3, (y * W + x) * 3 + 3); // "שורת הכתובת" – פס שחור
+    const org = await sharp(px, { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 95 }).toBuffer();
+    const ai = await sharp(px, { raw: { width: W, height: H, channels: 3 } }).resize(800, 600).composite([{ input: { create: { width: 540, height: 50, channels: 3, background: '#ffffff' } }, left: 140, top: 522 }]).jpeg({ quality: 90 }).toBuffer();
+    const r = await EMC.aiMerge(org, ai, W, H);
+    assert.ok(r, 'יש תוצאה'); assert.equal(r.w, W); assert.equal(r.h, H);
+    const m = await sharp(r.buf).metadata(); assert.equal(m.width, W); assert.equal(m.height, H);
+    const o = await sharp(r.buf).raw().toBuffer(), at = (x, y) => o[(y * W + x) * 3];
+    assert.ok(at(800, 1080) > 200, 'הפס נמחק (לבן)');
+    const ref = await sharp(org).raw().toBuffer(); let d = 0; for (const [x, y] of [[100, 100], [1500, 200], [800, 500], [50, 1150]]) d = Math.max(d, Math.abs(o[(y * W + x) * 3] - ref[(y * W + x) * 3]));
+    assert.ok(d < 12, 'מחוץ לאזור – כמו המקור: ' + d);
+  });
+  it('aiMerge: המודל שינה את כל התמונה / יחס אחר → null (נשארת התנהגות קודמת)', async () => {
+    const org = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#ff0000' } }).jpeg().toBuffer();
+    assert.equal(await EMC.aiMerge(org, await sharp({ create: { width: 400, height: 300, channels: 3, background: '#0000ff' } }).jpeg().toBuffer(), 800, 600), null);
+    assert.equal(await EMC.aiMerge(org, await sharp({ create: { width: 400, height: 400, channels: 3, background: '#ff0000' } }).jpeg().toBuffer(), 800, 600), null);
+  });
+});
+
+describe('trim – "באמצע העמוד" (12.12.2026)', () => {
+  it('trimBox: תוכן ריבועי בדף לאורך → ריפוד למעלה ולמטה שווה, ביחס של המשבצת', () => {
+    const B = AIM.trimBox(1000, 1000, 210 / 297, 0.04);
+    assert.ok(Math.abs(B.W / B.H - 210 / 297) < 0.01); assert.ok(Math.abs(B.t - B.b) <= 1); assert.ok(Math.abs(B.l - B.r) <= 1); assert.equal(B.W, 1080);
+    assert.equal(B.W - B.l - B.r, 1000); assert.equal(B.H - B.t - B.b, 1000);
+  });
+  it('trim – סוג תקין בלי from / to / what; DONE / NODO', () => {
+    assert.equal(AIM.opOk({ op: 'img.ai', d: 0, k: 'trim' }), true); assert.equal(AIM.opOk({ op: 'img.ai', d: 0, k: 'trim', what: 'x' }), false);
+    assert.ok(AIM.DONE.trim && AIM.NODO.trim); assert.match(FX.FIX_SYS, /"k":"trim"/);
+  });
+});
+
+describe('contentBox – גבולות התוכן (13.12.2026)', () => {
+  it('שריד חיוור למטה ופסים שחורים של צילום מסך – לא נחשבים תוכן', () => {
+    const w = 100, h = 160, px = Buffer.alloc(w * h, 255);
+    for (let y = 0; y < 8; y++) px.fill(0, y * w, y * w + w); for (let y = 152; y < 160; y++) px.fill(0, y * w, y * w + w); // פסים שחורים
+    for (let y = 30; y < 90; y++) px.fill(60, y * w + 20, y * w + 80); // התוכן
+    for (let y = 120; y < 124; y++) px.fill(235, y * w + 10, y * w + 90); // שריד חיוור אחרי מחיקה
+    assert.deepEqual(AIM.contentBox(px, w, h), { x0: 20, y0: 30, x1: 79, y1: 89 });
+    assert.equal(AIM.contentBox(Buffer.alloc(w * h, 255), w, h), null);
+  });
+});

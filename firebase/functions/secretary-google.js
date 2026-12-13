@@ -1547,7 +1547,7 @@ async function staffMailSend(db, id, x, text, kind, now) {
   let res;
   try {
     const c = (await access(db, T.scope().bizId, 'mail', x.box)).c;
-    res = await c.send(G.mime({ to, subj: G.reSubj(x.subj || ''), text, inReplyTo: x.mid, auto: true }), x.thr || '');
+    res = await c.send(G.mime({ to, subj: G.reSubj(x.subj || ''), text: EMx.RLM + text, html: EMx.mailHtml(text), inReplyTo: x.mid, auto: true }) /* 13.12.2026 (בעל העסק): מימין לשמאל ובגופן כמו מיילי הדף האכיל */, x.thr || '');
   } catch (e) {
     await db.collection('sec_log').doc().set(glog('', 'auto', 'staffFail', { tgt: id, note: String((e && e.details && e.details.reason) || 'error').slice(0, 30) }));
     return { fail: true };
@@ -1570,7 +1570,7 @@ async function appqReply(db, item, text, now, o) {
   if (!(await outTake(db, now))) return 'limit';
   try {
     const c = (await access(db, T.scope().bizId, 'mail', item.box)).c;
-    await c.send(G.mime({ to, subj: G.reSubj(item.subj || ''), text, inReplyTo: item.mid || '' }), item.thr || '');
+    await c.send(G.mime({ to, subj: G.reSubj(item.subj || ''), text: EMx.RLM + text, html: EMx.mailHtml(text), inReplyTo: item.mid || '' }) /* 13.12.2026: מימין לשמאל */, item.thr || '');
     await db.collection('sec_log').doc().set(glog((o && o.by) || '', 'sa', 'staffAns', { tgt: item.in || '' }));
     return 'sent';
   } catch (e) {
@@ -1659,6 +1659,8 @@ async function mailWorkIn(id, o) {
       if (ra) return Object.assign(await fin('th'), { th: ra.th, auto: ra.auto ? 'crule' : '', no: ra.no || [] });
     }
     if (!G.addrOf(x.rto || x.from)) return fin('skip', 'no-reply-to');
+    // 13.12.2026 (בעל העסק): מייל צוות עם תמונה ו"דף אכיל" – מטופל רק בדף האכיל (edb-mail.js), בלי תשובת "בקשה למנהל" מזרימת הצוות
+    if (x.stq && edbMail(x)) return fin('skip', 'edb');
     // 29.11.2026 (גיטי עונה לצוות): שאלה על האפליקציה / בקשה – secretary-staff.js. פנייה אחרת – הזרימה הקיימת (מייל מאדם בלבד)
     if (x.stq) {
       const sr = await staffMail(db, id, x, now, Object.assign({}, o, { dl })).catch((e) => { logger.warn('secretary-google: staff flow failed', gWhy(e)); return {}; });
@@ -2709,7 +2711,7 @@ async function tryMrAuto(db, id, x, r, now) {
   let res;
   try {
     const c = gc || (await access(db, T.scope().bizId, 'mail', x.box)).c;
-    res = await c.send(G.mime({ to, subj: G.reSubj(x.subj || ''), text: r.text, inReplyTo: x.mid, auto: true }), x.thr || '');
+    res = await c.send(G.mime({ to, subj: G.reSubj(x.subj || ''), text: EMx.RLM + r.text, html: EMx.mailHtml(r.text), inReplyTo: x.mid, auto: true }) /* 13.12.2026: מימין לשמאל */, x.thr || '');
   } catch (e) {
     await dRef.update({ st: 'pend', flags: FieldValue.arrayUnion('autoFail'), mrNo: ['fail'] }).catch(() => {});
     await give();

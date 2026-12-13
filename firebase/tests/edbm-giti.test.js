@@ -461,10 +461,9 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     const aiF = seqFix(PLAN1, [{ intent: 'edit', ops: TEN }]);
     const o = await mail1('1. להגדיל 2. להבהיר 3. ניגודיות 4. רוויה 5. לסובב 6. להפוך 7. כיתוב מזל טוב 8. באדום 9. קווי חיתוך 10. שני דפים', aiF);
     assert.equal(o.r.auto, 'pv', JSON.stringify(o.r)); assert.equal(fixQ().length, 1, 'קריאה אחת למודל – כל הבקשות יחד');
-    assert.equal(sent().length, 2, 'מייל "הבנתי" + תצוגה');
-    assert.ok(sent()[0].body.startsWith('שלום וברכה\nקיבלנו את ההזמנה של הדף האכיל.\n' + GO0), sent()[0].body);
-    const b = sent()[1].body;
-    assert.ok(b.startsWith('מצורפת תצוגה'), 'התצוגה – בלי פתיח: ' + b);
+    assert.equal(sent().length, 1, '13.12.2026: מייל אחד – בלי "הבנתי" נפרד');
+    const b = sent()[0].body;
+    assert.ok(b.startsWith('שלום וברכה\nקיבלנו את ההזמנה של הדף האכיל.\n'), b); assert.ok(b.includes('מצורפת תצוגה'), b); assert.ok(!b.includes(GO0), b);
     for (const re of [/שונה הזום/, /שונתה הבהירות/, /שונתה הניגודיות/, /שונתה הרוויה/, /סובבה/, /הופכה/, /נוסף כיתוב/, /שורת כיתוב 1: שונו הצבע/, /נוספו קווי חיתוך/, /יודפסו 2 דפים/]) assert.match(b, re);
     const [m] = await edbmA(); assert.equal(m.pv.st, 'sent'); assert.equal(m.td, undefined); assert.equal(m.tk, undefined, 'בלי סבב שאלות');
     assert.equal((await jobsA()).length, 0, 'לא מודפס בלי אישור');
@@ -487,9 +486,9 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     [m] = await edbmA(); assert.equal(m.tk.r, 2); assert.equal(m.tk.qa.length, 2); assert.equal(m.tk.qa[0].a, 'מזל טוב נועה, בוורוד');
     y = await reply(o.x, { text: 'למעלה' });
     r = await rwork(y.id, { ai: aiF });
-    assert.equal(r.r, 'tk-pv', JSON.stringify(r)); assert.equal(sent().length, 4, 'הבנתי + תצוגה');
-    assert.ok(sent()[2].body.startsWith(GO0), sent()[2].body); assert.ok(sent()[3].body.startsWith('מצורפת תצוגה'));
-    assert.match(sent()[3].body, /נוסף כיתוב/); assert.match(sent()[3].body, /נוספו קווי חיתוך/);
+    assert.equal(r.r, 'tk-pv', JSON.stringify(r)); assert.equal(sent().length, 3, '13.12.2026: רק התצוגה');
+    assert.ok(sent()[2].body.includes('מצורפת תצוגה'), sent()[2].body); assert.ok(!sent()[2].body.includes(GO0));
+    assert.match(sent()[2].body, /נוסף כיתוב/); assert.match(sent()[2].body, /נוספו קווי חיתוך/);
     const p3 = fixQ()[2].parts[0].text;
     assert.ok(/הבקשה המקורית של הלקוח:\nנושא המייל: דף אכיל\nלהוסיף כיתוב ולהוסיף קווי חיתוך/.test(p3) && /מזל טוב נועה, בוורוד/.test(p3) && /איפה למקם/.test(p3) && /התשובה של הלקוח:\nלמעלה/.test(p3), p3.slice(0, 1500));
     [m] = await edbmA(); assert.equal(m.tk.st, 'done'); assert.equal(m.pv.st, 'sent'); assert.equal(m.td, undefined);
@@ -520,9 +519,8 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal(o.r.auto, 'pv'); assert.equal(sent().length, 1);
     const y = await reply(o.x, { text: 'להגדיל, להוסיף מזל טוב ולשנות את הרקע לים' });
     const r = await rwork(y.id, { ai: aiF });
-    assert.equal(r.r, 'fixed', JSON.stringify(r)); assert.equal(sent().length, 3);
-    assert.ok(sent()[1].body.startsWith(GO0), sent()[1].body);
-    const b = sent()[2].body;
+    assert.equal(r.r, 'fixed', JSON.stringify(r)); assert.equal(sent().length, 2, '13.12.2026: בלי "הבנתי" נפרד');
+    const b = sent()[1].body;
     assert.match(b, /^תיקנו את הדף האכיל/); assert.match(b, /שונה הזום/); assert.match(b, /נוסף כיתוב/);
     assert.match(b, /את הבקשות הבאות לא ביצעתי, ונציג\/ה מהצוות יטפלו בהן:\n• להחליף את הרקע לים/);
     assert.ok(!sent().some((s) => /לא הצלחתי|העברנו/.test(s.body)), 'בלי מייל "לא הצלחתי" / "העברנו לנציג"');
@@ -544,8 +542,8 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     let [m] = await edbmA(); assert.equal(m.pv.st, 'sent', 'הטיוטה ממתינה'); assert.equal(m.tk.src, 'fix'); assert.equal(m.tk.st, 'ask');
     y = await reply(o.x, { text: 'מזל טוב נועה' });
     r = await rwork(y.id, { ai: aiF });
-    assert.equal(r.r, 'tk-fixed', JSON.stringify(r)); assert.equal(sent().length, 4);
-    assert.ok(sent()[2].body.startsWith(GO0)); assert.match(sent()[3].body, /^תיקנו את הדף האכיל/);
+    assert.equal(r.r, 'tk-fixed', JSON.stringify(r)); assert.equal(sent().length, 3);
+    assert.match(sent()[2].body, /^תיקנו את הדף האכיל/);
     [m] = await edbmA(); assert.equal(m.tk.st, 'done'); assert.equal(m.pv.st, 'sent'); assert.equal(m.pv.n, 2);
     assert.match(fixQ()[2].parts[0].text, /הבקשה המקורית של הלקוח:\nלשנות את הכיתוב/);
   });
@@ -562,6 +560,20 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
   const midRgb = async (alb) => { const { data, info } = await sharp()(await fileOf(`b/${A}/edb_album/${alb}/page.png`)).resize(21, 29, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true }); const i = (14 * 21 + 10) * info.channels; return [data[i], data[i + 1], data[i + 2]]; };
   const mailF = async (text, file, o) => mailAndWork({ from: 'Dana Cohen <dana@cust.example>', headers: AUTH('cust.example'), subject: 'דף אכיל', text, files: [F('a.jpg', file)] }, o);
   const imOf = (spec, d) => spec.imgs[spec.ds[d || 0].im];
+  it('12.12.2026: "באמצע העמוד" (img.ai trim) → בקוד, בלי מודל וסיווג: השוליים הלבנים נחתכו, התוכן ממורכז ביחס של הדף, מיקום וזום מאופסים', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
+    const W = 1200, H = 1700, im = await sharp()({ create: { width: W, height: H, channels: 3, background: '#ffffff' } }).composite([{ input: await solid(800, 700, { r: 200, g: 60, b: 30 }), left: 200, top: 100 }]).jpeg({ quality: 95 }).toBuffer();
+    const o = await mailF('אני רוצה שזה יהיה באמצע העמוד', im, { ai: aiR(PLAN1, [{ intent: 'edit', ops: [{ op: 'img.ai', d: 0, k: 'trim' }] }]), aimg: imgOk(await solid(10, 10, '#000000')) });
+    assert.equal(o.r.auto, 'pv', JSON.stringify(o.r));
+    assert.equal(IMQ.length, 0, 'בלי מודל התמונות'); assert.equal(guards().length, 0, 'בלי סיווג');
+    const [m] = await edbmA(), rv = await get(`b/${A}/edbm/${m.id}/rev/${m.pv.rv}`), I = imOf(rv.spec);
+    assert.equal(I.p, 'x0'); assert.deepEqual([rv.spec.ds[0].x, rv.spec.ds[0].y, rv.spec.ds[0].z], [0, 0, 1]);
+    assert.ok(Math.abs(I.w / I.h - 200 / 287) < 0.02 || Math.abs(I.w / I.h - 210 / 297) < 0.02, I.w + '×' + I.h);
+    const [buf] = await store().file(`b/${A}/edb_mail/${m.id}/x0`).download(), px = await sharp()(buf).raw().toBuffer({ resolveWithObject: true });
+    const at = (x, y) => px.data[(y * px.info.width + x) * px.info.channels], mid = Math.round(px.info.height / 2), cx = Math.round(px.info.width / 2);
+    assert.ok(at(cx, mid) > 150 && at(cx, mid) < 240, 'מרכז התמונה – התוכן (כתום)'); assert.ok(at(cx, 3) > 240 && at(cx, px.info.height - 3) > 240, 'למעלה ולמטה – לבן');
+    assert.ok(sent()[0].body.includes(AIM.DONE.trim), sent()[0].body);
+  });
   it('AI 1: "כתוב מוישי, תשני לבני" → סיווג → מודל התמונות (שרת הדמה) → התמונה החדשה בתצוגה לאישור; המקור נשמר; התקרה והעלות נספרות', async () => {
     await cfg(); await put(`b/${A}/edbc/_auto`, { on: true });
     GM.state.edbaim = { mime: 'image/png', b64: (await solid(1024, 768, { r: 255, g: 0, b: 0 })).toString('base64') };
