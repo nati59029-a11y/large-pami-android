@@ -3,7 +3,7 @@ name: Site data copy (test project only)
 # הכלי: firebase/site/scripts/copy-site-data.js (הוראות בראש הקובץ). שום מחיקה, שום כתיבה למסד (default).
 # מצבים: plan (ספירה וחתימות, אפס כתיבות) / copy (גיבוי JSON של אוספי ההעתקה ב-(default) ← בדיקה ← העתקה ← אימות) / verify.
 # א8 סבב 3: export של gcloud נכשל כאן (ה-bucket ב-us-east1, המסד ב-nam5 – הרצה 49055230508), ולא יוצרים bucket חדש.
-# לכן הגיבוי הוא JSON לקריאה בלבד: נשמר ב-bucket הקיים (site_copy_backups/run…/) וגם כ-artifact, ונבדק מול plan.
+# לכן הגיבוי הוא JSON לקריאה בלבד: נשמר ב-bucket הקיים (site_copy_backups/run…/) בלבד (המאגר ציבורי), ונבדק מול plan.
 # הפעלה (שתי דרכים, אותו תהליך):
 #   1. ידני (workflow_dispatch) – רק אחרי שהקובץ הזה נמצא ב-main (מגבלה של GitHub). confirm = largpeami-test-f4691.
 #   2. דחיפה לענף ops/site-data-copy/<מצב>-largpeami-test-f4691 (למשל ops/site-data-copy/plan-largpeami-test-f4691).
@@ -128,17 +128,9 @@ jobs:
           node firebase/site/scripts/copy-site-data.js backup --project "$PROJECT" --confirm "$CONFIRM" --backup-out "$URI" --backup-local "$RUNNER_TEMP/backup/backup.json" --expect-plan "$RUNNER_TEMP/out/r-plan.json" --report "$RUNNER_TEMP/out/r-backup.json" | tee -a "$RUNNER_TEMP/out/log.txt"
           node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!(r.ok&&r.verified&&r.matchesPlan)){console.error("הגיבוי לא נבדק – לא מעתיקים");process.exit(1)}' "$RUNNER_TEMP/out/r-backup.json"
           echo "uri=$URI" >> "$GITHUB_OUTPUT"
-          echo "גיבוי JSON: $URI (backup.json + manifest.json), וגם ב-artifact site-data-copy-backup" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "גיבוי JSON: $URI (backup.json + manifest.json)" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # 5ב. עותק של הגיבוי כ-artifact (מכיל את נתוני האתר שמועתקים – לא סודות). נכשל ← לא מעתיקים
-      - name: Upload JSON backup (artifact)
-        if: ${{ steps.g.outputs.mode == 'copy' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: site-data-copy-backup
-          path: ${{ runner.temp }}/backup/
-          if-no-files-found: error
-          retention-days: 30
+      # 5ב. אין artifact לגיבוי: המאגר ציבורי, והגיבוי מכיל נתוני עסק (עלויות, מחירי סיטונאות). נשמר רק ב-bucket של פרויקט הבדיקה.
 
       # 6. ההרצה
       - name: Copy / verify
