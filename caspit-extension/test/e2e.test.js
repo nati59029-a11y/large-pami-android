@@ -1811,6 +1811,8 @@ test('0.1.35 שעות: קובץ עם טאבים (בשורה הראשונה אי�
     assert.deepEqual([d.file.kind, d.cols, d.rows], ['csv', 1, 6], JSON.stringify(d));
     assert.deepEqual(d.r[4].msg, ['אין נתונים'], JSON.stringify(d.r));
     assert.deepEqual(d.r[3].k, ['empty']); assert.equal(d.r[5].dt, 1); assert.equal(d.r[5].tm, 1);
+    // 0.1.42: השרת שומר מ-flags רק קוד והודעה – האבחון גם ב-info.hrs.fmt (שנשמר כמו שהוא)
+    assert.deepEqual(r.rep.info.hrs.fmt, r.rep.info.flags.hrs.fmt); assert.equal(r.rep.info.hrs.err, 'hours-format');
     const txt = JSON.stringify(r.rep);
     for (const w of HRS_NAMES) assert.ok(!txt.includes(w), 'שם / שעה בדיווח: ' + w);
   } finally { await hrsOff(); }
