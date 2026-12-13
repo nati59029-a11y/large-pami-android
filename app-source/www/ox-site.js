@@ -6,6 +6,7 @@
 (function(){
 'use strict';
 if(typeof V==='undefined'||typeof V.oxCfg!=='function'||typeof ACT==='undefined')return;
+if(typeof window.lpSiteOn!=='function'||!window.lpSiteOn())return; /* 13.12.2026: רק בגרסת הבדיקה או באמולטור (index.html, lpSiteOn). בגרסה הרגילה – בלי כרטיס ובלי קריאות לשרת */
 const fnCall=(n,d)=>{d=d&&typeof d==='object'?d:{};if(typeof SY!=='undefined'&&SY&&SY.sa&&SY.bizId&&!('bizId'in d))d=Object.assign({bizId:SY.bizId},d);return window.fnCall(n,d)};
 const mgr=()=>isA()||!!(typeof SY!=='undefined'&&SY&&SY.sa);
 const O=()=>window.__ox||{};

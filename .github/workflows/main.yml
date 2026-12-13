@@ -77,6 +77,10 @@ jobs:
       - run: pip install pillow==10.4.0
       - run: npm install
       - run: node scripts/prepare.js
+      # Regular build: the store-site screens (ox-site.js, "web price") must stay hidden. Static check, a few seconds (firebase/tests/site-off.unit.test.js).
+      - name: Site screens are hidden in the regular build
+        if: env.SITE_BACKEND != 'test'
+        run: SITE_OFF_WWW=www node --test ../firebase/tests/site-off.unit.test.js
       - run: npx cap add android
       - run: bash scripts/patch-android.sh
       # Test build only: a separate app (com.largepami.finance.test) next to the regular one. A regular build skips this step.

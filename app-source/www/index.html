@@ -2849,6 +2849,10 @@ async function pullInbox2(){inbHeal();await rqFlush();await chqFlush();const doc
    יום שכבר נרשם לא נרשם שוב ולא משתנה. הסכום = total מהשרת (נטו: חיובים ותשלומי שוטף פחות זיכויים; היום לפי שעון ישראל, נקבע בשרת).
    יום עם נטו 0 או במינוס לא נרשם, כי באפליקציה אין הכנסה במינוס – מוצגת הודעה. */
 const siOn=()=>isA()&&!/^largpeami$/i.test(FB.projectId)&&(!!EMU||window.LP_SITE_BACKEND==='test');
+/* מתג אחד לכל מסכי האתר (13.12.2026, מיזוג יישור האתר ל-main כשהאתר כבוי): "קטלוג באתר החנות" (ox-site.js), "מחיר באתר" בעריכת מוצר (orders-staff.js),
+   הצעות קישור, שגיאות siteerr וכל קריאה ל-siteCfgGet/setSiteCfg/siteCatSyncNow/siteLinkDecide/setWebPrice/siteOrdRetry – רק בגרסת הבדיקה (בנייה עם SITE_BACKEND=test) או באמולטור.
+   בגרסה הרגילה כבוי: לא מוצג ולא נקרא לשרת. אותו תנאי כמו siOn, בלי בדיקת התפקיד */
+window.lpSiteOn=()=>!/^largpeami$/i.test(FB.projectId)&&(!!EMU||window.LP_SITE_BACKEND==='test');
 const siNum=(d,k)=>{const v=d&&d.fields&&d.fields[k];return v?Number(v.integerValue!=null?v.integerValue:v.doubleValue):NaN};
 async function pullSiteInc(){if(!siOn()||pullSiteInc.b)return null;pullSiteInc.b=1;try{
  const from=ymd(new Date(Date.now()-92*864e5));
