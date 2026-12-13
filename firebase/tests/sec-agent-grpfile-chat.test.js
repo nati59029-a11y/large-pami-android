@@ -300,5 +300,28 @@ for (const [label, pre, bizId] of [['עסק b/{bizId}', 'b/' + A + '/', A], ['ש
       assert.deepEqual(await tickets(), []);
       assert.equal((await msgsOf(pre, 'g1')).length, 1);
     });
+    it('סוף התור (13.12.2026): gov.il חוסם, המודל מוותר אחרי ניסיון אחד (retry עדיין true) – השרת שואל / כרטיס dl / פתח והורד', async () => {
+      const U0 = 'https://www.gov.il/blocked101.pdf';
+      const stop = (text) => { srcX = [{ web: { uri: U0, title: 'gov' } }]; model([{ calls: [{ name: 'webSearch', args: { query: 'טופס 101' } }] }, { calls: [{ name: 'sendWebFile', args: { url: U0, group: text } }] }, { text: 'האתר הממשלתי חוסם. אפשר להוריד ידנית: ' + U0 }]); };
+      // יעד לא מדויק + dl:1 – שאלת השרת והצעה k:dl, בלי כרטיסים
+      stop('חני');
+      const r1 = await SECF.secChat.run(req(M1, { text: 'תשלחי לעובדת חני טופס 101', dl: 1 }));
+      assert.match(r1.reply, /^האתר חוסם הורדה מהשרת\. להוריד דרך הטלפון ולשלוח/, r1.reply);
+      assert.ok(!(r1.cards || []).some((c) => c.k === 'dl' || c.k === 'open'), JSON.stringify(r1.cards));
+      const p1 = await get(pre + 'sec_stq/f' + M1);
+      assert.ok(p1 && p1.k === 'dl' && p1.url === U0, JSON.stringify(p1));
+      await prep((d) => d.doc(pre + 'sec_stq/f' + M1).delete());
+      // יעד מדויק + dl:1 – כרטיס dl ומשימה, נוסח ההורדה דרך הטלפון
+      stop('הערות עובדת חני');
+      const r2 = await SECF.secChat.run(req(M1, { text: 'תשלחי לקבוצה הערות עובדת חני טופס 101', dl: 1 }));
+      const c2 = (r2.cards || []).find((c) => c.k === 'dl');
+      assert.ok(c2 && c2.url === U0, JSON.stringify(r2.cards)); assert.match(r2.reply, /דרך הטלפון/, r2.reply);
+      assert.equal((await get(pre + 'sec_stq/d' + c2.id)).gid, 'g1');
+      // בלי dl – כרטיס "פתח והורד" לצד תשובת המודל
+      stop('הערות עובדת חני');
+      const r3 = await chat(M1, 'תשלחי לקבוצה הערות עובדת חני טופס 101');
+      assert.deepEqual((r3.cards || []).filter((c) => c.k === 'open' || c.k === 'dl'), [{ k: 'open', url: U0 }], JSON.stringify(r3.cards));
+      assert.equal((await msgsOf(pre, 'g1')).length, 0, 'שום דבר לא נשלח');
+    });
   });
 }

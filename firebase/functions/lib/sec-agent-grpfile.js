@@ -256,6 +256,7 @@ async function sendWebFile(a, ctx) {
   }
   // 10.12.2026: כשל סופי (retry:false עם open) – כרטיס למכשיר: הורדה דרך הטלפון (יעד מדויק בלבד) או "פתח והורד"
   const dev = (r) => DEV.card(r, ctx, { db, uid, staff, tg: C ? null : p.t, C, now: deps.now() });
+  st.devO = { db, uid, staff, tg: C ? null : p.t, C }; // 13.12.2026: לסוף התור (DEV.endTurn) – אם גיטי עצרה לפני כשל סופי אחרי חסימה רשמית
   // 5. זמן
   const left = ctx.web && typeof ctx.web.left === 'function' ? ctx.web.left() : Infinity;
   const ms = Math.min(FETCH_MS, left - 5000);

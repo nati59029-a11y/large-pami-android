@@ -71,6 +71,18 @@ async function card(out, ctx, o) {
   return out;
 }
 
+// 13.12.2026: גיטי עצרה לפני כשל סופי (retry עדיין true), אחרי שאתר רשמי חסם את השרת, וכתבה טקסט משלה – בסוף התור השרת מפעיל
+// את אותו כרטיס שהיה בכשל סופי: שאלה (יעד לא מדויק), משימת dl (יעד מדויק, מכשיר שיודע להוריד) או "פתח והורד". בלי תלות במודל.
+// מחזירה null (אין מה לעשות) / { asked, say } / { say } (dl) / { open: true }
+async function endTurn(ctx, now) {
+  const st = ctx && ctx._web;
+  if (!st || !st.fileOpen || !st.devO || st.devCard || st.fileSent || st.asked || st.fileBusy) return null;
+  const out = await card({ retry: false, open: { url: st.fileOpen }, tried: (st.fileTried || []).slice() }, ctx, Object.assign({}, st.devO, { now }));
+  if (out && out.asked) return { asked: true, say: out.say };
+  if (out && out.pending === 'phone') return { say: out.say };
+  return st.devCard ? { open: true } : null;
+}
+
 // ---------- secDevFile ----------
 // o: { uid, staff, id, b64, cd, fu, now, who: { prefix, byN } }. מחזירה { ok, code, text, sent?, asked? } – text מוצג בצ'אט
 const fail = (code, text) => ({ ok: false, code, text });
@@ -132,4 +144,4 @@ async function confirmDl(db, p, tg, c, o) {
     log: ['grpFileCf', 'open', tg.gid], cards: [{ k: 'open', url: c.url }] };
 }
 
-module.exports = { DEV_MAX, DL_MS, SAY_DL, ID_RE, devRef, ticket, card, devFile, askDl, confirmDl };
+module.exports = { DEV_MAX, DL_MS, SAY_DL, ID_RE, devRef, ticket, card, endTurn, devFile, askDl, confirmDl };
