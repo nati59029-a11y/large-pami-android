@@ -546,6 +546,8 @@ function hrsPage(app, id) {
 // 0.1.35: agPvPs – שורות בעמוד (ברירת מחדל 25; בכספית האמיתית 19). agPvPgMode – מבנה כפתורי מחלק העמודים:
 //   (ברירת מחדל) div.ag-paging-button[ref=btNext] עם סמל, aria-label "Next Page"; he – data-ref ו-aria-label בעברית ("הבא"), מושבת = ag-disabled בלבד;
 //   wrap – כמו ag-grid 21–23: div[ref=btNext].ag-paging-button-wrapper ובתוכו סמל + <button class="ag-paging-button">הבא</button> (מושבת – disabled על הכפתור);
+//   rtl – כמו כספית האמיתית (דוח 12.12): ref ו-aria-label באנגלית, אבל הסמלים מוחלפים (btNext עם ag-icon-previous, btPrevious עם ag-icon-next וכו');
+//   (agPvVirt=2) – כמו agPvVirt, ועוד .ag-body-viewport גלוי ריק (pvScroll נכשל – רק הגלילה אל השורה האחרונה מביאה את השאר);
 //   two – מחלק עמודים נוסף, גלוי, של טבלה אחרת בדף (בלי עמודת "מזהה")
 let agPvPage = 0;
 function agPvList(app) {
@@ -555,15 +557,17 @@ function agPvList(app) {
   const virt = !!localStorage.getItem('agPvVirt');
   const cell = (c, v) => '<div class="ag-cell" role="gridcell" col-id="' + c + '"><span class="ag-cell-value">' + v + '</span></div>';
   const HE = { 'First Page': 'ראשון', 'Previous Page': 'הקודם', 'Next Page': 'הבא', 'Last Page': 'אחרון' };
-  const btn = (ref, lbl, ic, dis) => PM === 'wrap'
+  const RTL = { first: 'last', previous: 'next', next: 'previous', last: 'first' };
+  const btn = (ref, lbl, ic0, dis) => { const ic = PM === 'rtl' ? RTL[ic0] : ic0; return PM === 'wrap'
     ? '<div ref="' + ref + '" class="ag-paging-button-wrapper' + (dis ? ' ag-disabled' : '') + '"><span class="ag-icon ag-icon-' + ic + '" unselectable="on"></span><button type="button" class="ag-paging-button"' + (dis ? ' disabled' : '') + '>' + HE[lbl] + '</button></div>'
     : PM === 'he'
       ? '<div class="ag-button ag-paging-button' + (dis ? ' ag-disabled' : '') + '" data-ref="' + ref + '" role="button" aria-label="' + HE[lbl] + '" tabindex="0"><span class="ag-icon ag-icon-' + ic + '"></span></div>'
-      : '<div class="ag-button ag-paging-button' + (dis ? ' ag-disabled' : '') + '" ref="' + ref + '" role="button" aria-label="' + lbl + '"' + (dis ? ' aria-disabled="true"' : '') + '><span class="ag-icon ag-icon-' + ic + '"></span></div>';
+      : '<div class="ag-button ag-paging-button' + (dis ? ' ag-disabled' : '') + '" ref="' + ref + '" role="button" aria-label="' + lbl + '"' + (dis ? ' aria-disabled="true"' : '') + '><span class="ag-icon ag-icon-' + ic + '"></span></div>'; };
   app.innerHTML = '<div class="promotion-index"><h2>מבצעים</h2><div class="panel panel-default"><div class="panel-body"><div class="col-sm-2"><button type="button" class="btn btn-success" data-hit="agpv-new">הוסף מבצע</button></div></div></div>'
     + '<div class="ag-root-wrapper"><div class="ag-root" role="grid"><div class="ag-header"><div class="ag-header-row" role="row">'
     + [['id', 'מזהה'], ['name', 'שם'], ['active', 'מבצע פעיל'], ['act', 'פעולות']].map(([c, t]) => '<div class="ag-header-cell" role="columnheader" col-id="' + c + '"><span class="ag-header-cell-text">' + t + '</span></div>').join('') + '</div></div>'
     + '<div class="ag-body-viewport" id="agpvVp" style="' + (virt ? 'height:300px;overflow:auto;position:relative' : '') + '"><div class="ag-center-cols-container" id="agpvBody" style="position:relative"></div></div></div><div class="ag-paging-panel" id="agpvPg"></div></div></div>'
+    + (localStorage.getItem('agPvVirt') === '2' ? '<div class="ag-body-viewport" id="agpvVp2" style="height:20px">-</div>' : '')
     + (PM === 'two' ? '<div class="ag-root-wrapper" id="agpvOther"><div class="ag-header-cell" col-id="x"><span class="ag-header-cell-text">סניף</span></div><div class="ag-paging-panel"><span class="ag-paging-page-summary-panel"><div class="ag-button ag-paging-button" ref="btNext" role="button" aria-label="Next Page" data-hit="agpv-other-next"><span class="ag-icon ag-icon-next"></span></div></span></div></div>' : '');
   const draw = () => {
     const page = R.slice(agPvPage * PS, agPvPage * PS + PS), vp = document.getElementById('agpvVp'), body = document.getElementById('agpvBody');

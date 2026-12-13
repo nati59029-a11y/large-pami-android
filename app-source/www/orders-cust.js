@@ -340,7 +340,7 @@ function cpVal(k,o,c){const u=Object.assign({},o.cust||{}),t=v=>String(v==null?'
  if(['phone','tz','mail','st','city','fl','apt'].includes(k))return t(c[k]||u[k]);
  if(k==='bank'){if(t(c.bank))return t(c.bank);const b=o.cell&&o.cell.bank;return b?`בנק ${t(b.bank)} סניף ${t(b.br)} חשבון ${t(b.acct)}`:''}
  if(INFK.includes(k))return t(c[k]);
- if(k==='lines')return ((o.cell&&o.cell.lines)||[]).map((l,i)=>'\n  קו '+(i+1)+': '+[t(l.phone),l.tz?'ת.ז '+t(l.tz):'',t(l.carrier)].filter(Boolean).join(', ')).join('');
+ if(k==='lines')return ((o.cell&&o.cell.lines)||[]).map((l,i)=>'\n  קו '+(i+1)+': '+[l.nw?'קו חדש':'',t(l.phone),l.tz?'ת.ז '+t(l.tz):'',t(l.carrier)].filter(Boolean).join(', ')).join('');
  if(k==='no')return o.no!=null?'#'+o.no:'';
  if(k==='total')return (o.vm==='ex'||o.vm==='inc')&&typeof o.gross==='number'?ils(o.gross):typeof o.total==='number'?ils(o.total):''; // סבב 3: לתשלום (gross ?? total)
  if(k.startsWith('x:'))return t(c.x&&c.x[k.slice(2)]);return ''}

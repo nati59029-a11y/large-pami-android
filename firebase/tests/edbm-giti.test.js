@@ -184,7 +184,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal(await upd(J[0].id, 'hold'), 'wait-sent');
     let S = sent();
     assert.equal(S.length, 2); assert.equal(S[1].threadId, x.thr); assert.equal(S[1].to, 'dana@cust.example');
-    assert.match(S[1].body, /^כדי לשמור על טריות הדף, ההזמנה ממתינה לאיסוף, והיא תודפס מיד כשתגיעו לחנות\.\n\n/);
+    assert.match(S[1].body, /^ההזמנה נשלחה להדפסה, והיא תודפס תוך כמה דקות מההגעה לחנות\.\n\n/);
     assert.doesNotMatch(S[1].body, /שלום וברכה/);
     let [m] = await edbmA(); assert.equal(m.wt.st, 'sent'); assert.equal(m.pv.st, 'printed');
     await hold(J[1]);
@@ -282,9 +282,10 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     y = await reply(o.x, { text: 'כן, בצורה של לב' });
     r = await rwork(y.id, { ai: unclear });
     assert.equal(r.r, 'ask-again'); assert.equal(sent().length, 2); assert.match(sent()[1].body, /עדיין חסרים לנו/); assert.equal((await jobsA()).length, 0);
+    for (let k = 3; k <= 5; k++) { y = await reply(o.x, { text: 'כן, לב ' + k }); r = await rwork(y.id, { ai: unclear }); assert.equal(r.r, 'ask-again'); assert.equal(sent().length, k); } // 12.12.2026: עד 5 סבבי שאלות
     y = await reply(o.x, { text: 'כן, לב' });
     r = await rwork(y.id, { ai: unclear });
-    assert.equal(r.r, 'todo-ask'); assert.equal((await jobsA()).length, 0); assert.equal(sent().length, 3); assert.match(sent()[2].body, /^לא הצלחתי לבצע את הבקשה[\s\S]*נציג אנושי/); // 11.12.2026: הודעה ללקוחה במעבר ל"לטיפול"
+    assert.equal(r.r, 'todo-ask'); assert.equal((await jobsA()).length, 0); assert.equal(sent().length, 6); assert.match(sent()[5].body, /^לא הצלחתי לבצע את הבקשה[\s\S]*נציג אנושי/); // 11.12.2026: הודעה ללקוחה במעבר ל"לטיפול"
   });
 
   it('D4: חסרה כמות → שאלה אחת; תשובה ברורה → טיוטה לאישור; שתי תשובות לא ברורות → "לטיפול" (ask)', async () => {
@@ -307,9 +308,10 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     y = await reply(o.x, { text: 'כמו בפעם הקודמת' });
     r = await rwork(y.id, { ai: unclear });
     assert.equal(r.r, 'ask-again'); assert.equal(sent().length, 2); assert.ok(sent()[1].body.startsWith('עדיין חסרים לנו'), 'הודעה חוזרת – עניינית, בלי פתיח: ' + sent()[1].body);
+    for (let k = 3; k <= 5; k++) { y = await reply(o.x, { text: 'לא יודעת ' + k }); r = await rwork(y.id, { ai: unclear }); assert.equal(r.r, 'ask-again'); assert.equal(sent().length, k); } // 12.12.2026: עד 5 סבבי שאלות
     y = await reply(o.x, { text: 'לא יודעת' });
     r = await rwork(y.id, { ai: unclear });
-    assert.equal(r.r, 'todo-ask'); assert.equal(sent().length, 3); assert.match(sent()[2].body, /^לא הצלחתי לבצע את הבקשה/);
+    assert.equal(r.r, 'todo-ask'); assert.equal(sent().length, 6); assert.match(sent()[5].body, /^לא הצלחתי לבצע את הבקשה/);
     [m] = await edbmA();
     assert.equal(m.td.why, 'ask'); assert.equal(m.ask.why, 'unclear');
   });
@@ -351,11 +353,16 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.ok(!AIQ.some((x) => /^EDB-QA/.test(x.system)), 'רק מחיר ומועד – בלי קריאה ל-EDB-QA');
     assert.equal(sent().length, 1, 'מייל אחד');
     const b = sent()[0].body;
-    assert.ok(b.startsWith('שלום וברכה\nקיבלנו את ההזמנה של הדף האכיל.\nהמחיר של דף אכיל בגודל A4: 24.9 ₪.\n' + TIME0 + '\n\nמצורפת תצוגה'), b);
-    assert.doesNotMatch(b, /לא הצלחתי/); assert.equal((b.match(/המחיר של דף אכיל/g) || []).length, 1, 'שורת המחיר פעם אחת');
-    assert.match(b, /שימו לב: התמונה ששלחתם באיכות נמוכה/, '1200×900 על A4 מלא – פחות מ-150 DPI');
+    assert.ok(b.startsWith('שלום וברכה\nקיבלנו את ההזמנה של הדף האכיל.\nמחיר דף אכיל בגודל A4 הוא 24.9 ₪.\n' + TIME0 + '\n\nמצורפת תצוגה'), b);
+    assert.doesNotMatch(b, /לא הצלחתי/); assert.equal((b.match(/מחיר דף אכיל/g) || []).length, 1, 'שורת המחיר פעם אחת');
+    assert.match(b, /שימו לב: התמונה ששלחתם באיכות נמוכה/, '1200×900 לרוחב על A4 מלא לאורך – פחות מ-100 DPI');
     const rv = await get(`b/${A}/edbm/${m.id}/rev/${m.pv.rv}`);
     assert.equal(rv.spec.ds[0].z, 1.15, 'הבקשה נכנסה לטיוטה');
+    // 12.12.2026 (בעל העסק): אישור הלקוחה → הדפסה + "ההזמנה נשלחה להדפסה. נעדכן…" מיד
+    const y = await reply(o.x, { text: 'מאשרת' }), r = await rwork(y.id, {});
+    assert.equal(r.r, 'printed', JSON.stringify(r)); assert.ok((await jobsA()).length >= 1);
+    assert.equal(sent().length, 2); assert.match(sent()[1].body, /^ההזמנה נשלחה להדפסה\. נעדכן אתכם כשהיא מוכנה\./);
+    assert.equal((await edbmA())[0].psm.st, 'sent');
   });
   it('11.12: שאלה מהמידע על העסק → התשובה בראש המייל עם התצוגה; שאלה שאין עליה תשובה → qMiss + "לטיפול" q בלי מייל "לא הצלחתי"; הוראה בתוך השאלה לא משנה כלום', async () => {
     const INFO = 'משלוחים: אין משלוח – רק איסוף מהחנות.\nטלפון: 053-546-7094.';
@@ -401,7 +408,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     let o = await mailAndWork({ from: 'Dana Cohen <dana@cust.example>', headers: AUTH('cust.example'), subject: 'דף אכיל', text: 'לשנות את הרקע לים. כמה זה עולה?', files: [F('a.jpg', await realJpg(1200, 900))] },
       { ai: qaAi(PLAN1, { intent: 'human' }, null) });
     assert.match(String(o.r.auto), /todo-req/, JSON.stringify(o.r));
-    assert.equal(sent().length, 1); assert.match(sent()[0].body, /^שלום וברכה\n[^\n]+\nהמחיר של דף אכיל בגודל A4: 24\.9 ₪\.\n\nלא הצלחתי לבצע את הבקשה/);
+    assert.equal(sent().length, 1); assert.match(sent()[0].body, /^שלום וברכה\n[^\n]+\nמחיר דף אכיל בגודל A4 הוא 24\.9 ₪\.\n\nלא הצלחתי לבצע את הבקשה/);
     await seed(); GO.state.sent.length = 0; await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); AIQ = [];
     const big = await sharp()({ create: { width: 3000, height: 4000, channels: 3, background: { r: 200, g: 120, b: 40 } } }).jpeg({ quality: 80 }).toBuffer();
     o = await mailAndWork({ from: 'Dana Cohen <dana@cust.example>', headers: AUTH('cust.example'), subject: 'דף אכיל', text: 'להוריד את השורה למטה', files: [F('a.jpg', big)] }, { ai: qaAi(PLAN1, FIXOK, null) });
@@ -454,10 +461,9 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     const aiF = seqFix(PLAN1, [{ intent: 'edit', ops: TEN }]);
     const o = await mail1('1. להגדיל 2. להבהיר 3. ניגודיות 4. רוויה 5. לסובב 6. להפוך 7. כיתוב מזל טוב 8. באדום 9. קווי חיתוך 10. שני דפים', aiF);
     assert.equal(o.r.auto, 'pv', JSON.stringify(o.r)); assert.equal(fixQ().length, 1, 'קריאה אחת למודל – כל הבקשות יחד');
-    assert.equal(sent().length, 2, 'מייל "הבנתי" + תצוגה');
-    assert.ok(sent()[0].body.startsWith('שלום וברכה\nקיבלנו את ההזמנה של הדף האכיל.\n' + GO0), sent()[0].body);
-    const b = sent()[1].body;
-    assert.ok(b.startsWith('מצורפת תצוגה'), 'התצוגה – בלי פתיח: ' + b);
+    assert.equal(sent().length, 1, '13.12.2026: מייל אחד – בלי "הבנתי" נפרד');
+    const b = sent()[0].body;
+    assert.ok(b.startsWith('שלום וברכה\nקיבלנו את ההזמנה של הדף האכיל.\n'), b); assert.ok(b.includes('מצורפת תצוגה'), b); assert.ok(!b.includes(GO0), b);
     for (const re of [/שונה הזום/, /שונתה הבהירות/, /שונתה הניגודיות/, /שונתה הרוויה/, /סובבה/, /הופכה/, /נוסף כיתוב/, /שורת כיתוב 1: שונו הצבע/, /נוספו קווי חיתוך/, /יודפסו 2 דפים/]) assert.match(b, re);
     const [m] = await edbmA(); assert.equal(m.pv.st, 'sent'); assert.equal(m.td, undefined); assert.equal(m.tk, undefined, 'בלי סבב שאלות');
     assert.equal((await jobsA()).length, 0, 'לא מודפס בלי אישור');
@@ -480,9 +486,9 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     [m] = await edbmA(); assert.equal(m.tk.r, 2); assert.equal(m.tk.qa.length, 2); assert.equal(m.tk.qa[0].a, 'מזל טוב נועה, בוורוד');
     y = await reply(o.x, { text: 'למעלה' });
     r = await rwork(y.id, { ai: aiF });
-    assert.equal(r.r, 'tk-pv', JSON.stringify(r)); assert.equal(sent().length, 4, 'הבנתי + תצוגה');
-    assert.ok(sent()[2].body.startsWith(GO0), sent()[2].body); assert.ok(sent()[3].body.startsWith('מצורפת תצוגה'));
-    assert.match(sent()[3].body, /נוסף כיתוב/); assert.match(sent()[3].body, /נוספו קווי חיתוך/);
+    assert.equal(r.r, 'tk-pv', JSON.stringify(r)); assert.equal(sent().length, 3, '13.12.2026: רק התצוגה');
+    assert.ok(sent()[2].body.includes('מצורפת תצוגה'), sent()[2].body); assert.ok(!sent()[2].body.includes(GO0));
+    assert.match(sent()[2].body, /נוסף כיתוב/); assert.match(sent()[2].body, /נוספו קווי חיתוך/);
     const p3 = fixQ()[2].parts[0].text;
     assert.ok(/הבקשה המקורית של הלקוח:\nנושא המייל: דף אכיל\nלהוסיף כיתוב ולהוסיף קווי חיתוך/.test(p3) && /מזל טוב נועה, בוורוד/.test(p3) && /איפה למקם/.test(p3) && /התשובה של הלקוח:\nלמעלה/.test(p3), p3.slice(0, 1500));
     [m] = await edbmA(); assert.equal(m.tk.st, 'done'); assert.equal(m.pv.st, 'sent'); assert.equal(m.td, undefined);
@@ -513,9 +519,8 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal(o.r.auto, 'pv'); assert.equal(sent().length, 1);
     const y = await reply(o.x, { text: 'להגדיל, להוסיף מזל טוב ולשנות את הרקע לים' });
     const r = await rwork(y.id, { ai: aiF });
-    assert.equal(r.r, 'fixed', JSON.stringify(r)); assert.equal(sent().length, 3);
-    assert.ok(sent()[1].body.startsWith(GO0), sent()[1].body);
-    const b = sent()[2].body;
+    assert.equal(r.r, 'fixed', JSON.stringify(r)); assert.equal(sent().length, 2, '13.12.2026: בלי "הבנתי" נפרד');
+    const b = sent()[1].body;
     assert.match(b, /^תיקנו את הדף האכיל/); assert.match(b, /שונה הזום/); assert.match(b, /נוסף כיתוב/);
     assert.match(b, /את הבקשות הבאות לא ביצעתי, ונציג\/ה מהצוות יטפלו בהן:\n• להחליף את הרקע לים/);
     assert.ok(!sent().some((s) => /לא הצלחתי|העברנו/.test(s.body)), 'בלי מייל "לא הצלחתי" / "העברנו לנציג"');
@@ -537,8 +542,8 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     let [m] = await edbmA(); assert.equal(m.pv.st, 'sent', 'הטיוטה ממתינה'); assert.equal(m.tk.src, 'fix'); assert.equal(m.tk.st, 'ask');
     y = await reply(o.x, { text: 'מזל טוב נועה' });
     r = await rwork(y.id, { ai: aiF });
-    assert.equal(r.r, 'tk-fixed', JSON.stringify(r)); assert.equal(sent().length, 4);
-    assert.ok(sent()[2].body.startsWith(GO0)); assert.match(sent()[3].body, /^תיקנו את הדף האכיל/);
+    assert.equal(r.r, 'tk-fixed', JSON.stringify(r)); assert.equal(sent().length, 3);
+    assert.match(sent()[2].body, /^תיקנו את הדף האכיל/);
     [m] = await edbmA(); assert.equal(m.tk.st, 'done'); assert.equal(m.pv.st, 'sent'); assert.equal(m.pv.n, 2);
     assert.match(fixQ()[2].parts[0].text, /הבקשה המקורית של הלקוח:\nלשנות את הכיתוב/);
   });
@@ -555,6 +560,20 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
   const midRgb = async (alb) => { const { data, info } = await sharp()(await fileOf(`b/${A}/edb_album/${alb}/page.png`)).resize(21, 29, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true }); const i = (14 * 21 + 10) * info.channels; return [data[i], data[i + 1], data[i + 2]]; };
   const mailF = async (text, file, o) => mailAndWork({ from: 'Dana Cohen <dana@cust.example>', headers: AUTH('cust.example'), subject: 'דף אכיל', text, files: [F('a.jpg', file)] }, o);
   const imOf = (spec, d) => spec.imgs[spec.ds[d || 0].im];
+  it('12.12.2026: "באמצע העמוד" (img.ai trim) → בקוד, בלי מודל וסיווג: השוליים הלבנים נחתכו, התוכן ממורכז ביחס של הדף, מיקום וזום מאופסים', async () => {
+    await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
+    const W = 1200, H = 1700, im = await sharp()({ create: { width: W, height: H, channels: 3, background: '#ffffff' } }).composite([{ input: await solid(800, 700, { r: 200, g: 60, b: 30 }), left: 200, top: 100 }]).jpeg({ quality: 95 }).toBuffer();
+    const o = await mailF('אני רוצה שזה יהיה באמצע העמוד', im, { ai: aiR(PLAN1, [{ intent: 'edit', ops: [{ op: 'img.ai', d: 0, k: 'trim' }] }]), aimg: imgOk(await solid(10, 10, '#000000')) });
+    assert.equal(o.r.auto, 'pv', JSON.stringify(o.r));
+    assert.equal(IMQ.length, 0, 'בלי מודל התמונות'); assert.equal(guards().length, 0, 'בלי סיווג');
+    const [m] = await edbmA(), rv = await get(`b/${A}/edbm/${m.id}/rev/${m.pv.rv}`), I = imOf(rv.spec);
+    assert.equal(I.p, 'x0'); assert.deepEqual([rv.spec.ds[0].x, rv.spec.ds[0].y, rv.spec.ds[0].z], [0, 0, 1]);
+    assert.ok(Math.abs(I.w / I.h - 200 / 287) < 0.02 || Math.abs(I.w / I.h - 210 / 297) < 0.02, I.w + '×' + I.h);
+    const [buf] = await store().file(`b/${A}/edb_mail/${m.id}/x0`).download(), px = await sharp()(buf).raw().toBuffer({ resolveWithObject: true });
+    const at = (x, y) => px.data[(y * px.info.width + x) * px.info.channels], mid = Math.round(px.info.height / 2), cx = Math.round(px.info.width / 2);
+    assert.ok(at(cx, mid) > 150 && at(cx, mid) < 240, 'מרכז התמונה – התוכן (כתום)'); assert.ok(at(cx, 3) > 240 && at(cx, px.info.height - 3) > 240, 'למעלה ולמטה – לבן');
+    assert.ok(sent()[0].body.includes(AIM.DONE.trim), sent()[0].body);
+  });
   it('AI 1: "כתוב מוישי, תשני לבני" → סיווג → מודל התמונות (שרת הדמה) → התמונה החדשה בתצוגה לאישור; המקור נשמר; התקרה והעלות נספרות', async () => {
     await cfg(); await put(`b/${A}/edbc/_auto`, { on: true });
     GM.state.edbaim = { mime: 'image/png', b64: (await solid(1024, 768, { r: 255, g: 0, b: 0 })).toString('base64') };
@@ -577,27 +596,19 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal((await get(`b/${A}/sec_cfg/edbai_day`)).n, 1);
     assert.ok((await get(`b/${A}/sec_cfg/edbx_use`)).mc >= 3900, 'עלות מודל התמונות במונה');
   });
-  it('AI 2: תמונה באיכות נמוכה → שיפור אוטומטי + שורת aiAuto (בלי אזהרת האיכות); "מקורי" → התמונה המקורית, בלי מודל, ואזהרת האיכות חוזרת', async () => {
+  it('AI 2 (12.12.2026, בעל העסק): תמונה באיכות נמוכה → בלי שיפור אוטומטי ב-AI (השיפור הוריד את האיכות), רק אזהרת האיכות; 1600×2200 – בלי אזהרה (מעל 100 DPI)', async () => {
     await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
-    const aiF = aiR(PLAN1, [FIXOK]), aimg = imgOk(await solid(4000, 3000, { r: 0, g: 0, b: 255 })); // פלט גדול מספיק להדפסה – בלי אזהרת איכות (פלט קטן – AI 6)
-    const o = await mailF('להוריד את השורה למטה', await realJpg(1200, 900), { ai: aiF, aimg });
+    const aiF = aiR(PLAN1, [FIXOK]), aimg = imgOk(await solid(4000, 3000, { r: 0, g: 0, b: 255 }));
+    let o = await mailF('להוריד את השורה למטה', await realJpg(600, 450), { ai: aiF, aimg });
     assert.equal(o.r.auto, 'pv', JSON.stringify(o.r));
-    assert.equal(IMQ.length, 1); assert.match(IMQ[0].text, /^Restore this image/); assert.equal(IMQ[0].model, AIM.MODEL); assert.equal(guards().length, 1);
-    const b = sent()[0].body;
-    assert.ok(b.includes(EM.TPL.aiAuto.d), b); assert.doesNotMatch(b, /באיכות נמוכה/, 'אחרי השיפור – בלי אזהרת האיכות');
-    let [m] = await edbmA();
-    assert.deepEqual(m.aim, { x0: 'f0' });
-    let rv = await get(`b/${A}/edbm/${m.id}/rev/${m.pv.rv}`);
-    assert.equal(imOf(rv.spec).p, 'x0'); assert.equal(imOf(rv.spec).w, 4000); assert.equal(rv.spec.ds[0].z, 1.15, 'הבקשה בוצעה גם היא');
-    const n0 = AIQ.length;
-    const y = await reply(o.x, { text: 'מקורי' });
-    const r = await rwork(y.id, { ai: aiF, aimg });
-    assert.equal(r.r, 'fixed', JSON.stringify(r));
-    assert.equal(AIQ.length, n0, '"מקורי" – בקוד, בלי מודל'); assert.equal(IMQ.length, 1);
-    const b2 = sent()[sent().length - 1].body;
-    assert.match(b2, /^תיקנו את הדף האכיל/); assert.ok(b2.includes('• הוחזרה התמונה המקורית'), b2); assert.match(b2, /באיכות נמוכה/, 'אזהרת האיכות חוזרת');
-    [m] = await edbmA(); rv = await get(`b/${A}/edbm/${m.id}/rev/${m.pv.rv}`);
-    assert.equal(imOf(rv.spec).p, 'f0'); assert.equal(rv.spec.ds[0].z, 1.15, 'שאר העיצוב נשאר');
+    assert.equal(IMQ.length, 0, 'בלי מודל התמונות'); assert.equal(guards().length, 0);
+    let b = sent()[0].body;
+    assert.ok(!b.includes(EM.TPL.aiAuto.d), b); assert.match(b, /באיכות נמוכה/, '600×450 על A4 מלא – פחות מ-100 DPI');
+    const [m] = await edbmA(); assert.equal(m.aim, undefined);
+    await seed(); GO.state.sent.length = 0; await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
+    o = await mailF('להוריד את השורה למטה', await realJpg(1600, 2200), { ai: aiR(PLAN1, [FIXOK]), aimg });
+    assert.equal(o.r.auto, 'pv', JSON.stringify(o.r)); assert.equal(IMQ.length, 0);
+    b = sent()[0].body; assert.doesNotMatch(b, /באיכות נמוכה/); assert.ok(!b.includes(EM.TPL.aiAuto.d));
   });
   it('AI 3: מסמך רשמי (הסיווג) → לא עורכים: "לטיפול" aiimg עם הסיבה + "העברנו לנציג"; מודל התמונות לא נקרא והתקרה לא נספרת', async () => {
     await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
@@ -779,7 +790,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     await cfg({ pq: true, price: 24.9 });
     const o = await mail('בבקשה להדפיס');
     let r = await rwork((await reply(o.x, { text: 'כמה זה עולה?' })).id);
-    assert.equal(r.r, 'price'); assert.match(sent()[1].body, /המחיר של דף אכיל בגודל A4: 24\.9 ₪ לדף \(2 דפים – 49\.8 ₪ בסך הכול\)\./); // 9.12.2026: 2 דפים – שורת המחיר עם הסך
+    assert.equal(r.r, 'price'); assert.match(sent()[1].body, /מחיר דף אכיל בגודל A4 הוא 24\.9 ₪ לדף \(2 דפים – 49\.8 ₪ בסך הכול\)\./); // 9.12.2026: 2 דפים – שורת המחיר עם הסך
     await cfg({ pq: false, price: 24.9 });
     r = await rwork((await reply(o.x, { text: 'מה המחיר?' })).id);
     assert.equal(r.r, 'todo-price'); assert.equal(sent().length, 2);
@@ -833,6 +844,15 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal(S.length, 2); assert.match(S[1].body, /יש עיכוב בהדפסה/); assert.doesNotMatch(S[1].body, /הודפס בהצלחה/);
     const [m] = await edbmA();
     assert.equal(m.pv.st, 'perr'); assert.equal(m.td.why, 'perr'); assert.equal(m.erm.st, 'sent');
+  });
+
+  it('12.12.2026: נציג ביטל את ההדפסה (err, code canceled) → "ההדפסה בוטלה על ידי נציג…" במקום "יש עיכוב"', async () => {
+    await cfg();
+    await mail('להדפיס');
+    for (const j of await jobsA()) await jput(`b/${A}/edbq/${j.id}`, Object.assign({}, j, { st: 'err', code: 'canceled' }));
+    assert.equal(await jobUpd(), 'err-sent');
+    const S = sent();
+    assert.equal(S.length, 2); assert.match(S[1].body, /^ההדפסה בוטלה על ידי נציג\. אם רצונכם בכל זאת להדפיס, יש לשלוח שוב בקשה להדפסה\./); assert.doesNotMatch(S[1].body, /יש עיכוב/);
   });
 
   it('חלון "לטיפול" (שרת): מענה של נציג בשרשור; "הדפסה" במקום הלקוחה (טיוטה באלבום / דף מלא) → "הודפס" נשלח גם אחרי בקשת נציג; הגדרות – מנהל בלבד', async () => {

@@ -43,22 +43,31 @@ const opts=(list,v,empty)=>`<option value="">${empty}</option>`+list.map(x=>`<op
 
 /* ---------- טיוטה ---------- */
 const CS=D=>{if(!D.cell)D.cell={on:false,lines:[],ad:'',bank:{bank:'',br:'',acct:''},ctz:'',hits:{},ok:{}};return D.cell};
-const lnNew=first=>({k:Math.random().toString(36).slice(2,8),same:!!first,phone:'',sameTz:!!first,tz:'',plan:'',carrier:''});
-const lnPhone=(D,l)=>l.same?phN(D.phone):phN(l.phone);
+const lnNew=first=>({k:Math.random().toString(36).slice(2,8),same:!!first,phone:'',sameTz:!!first,tz:'',plan:'',carrier:'',nw:false,samePk:false});
+/* 12.12.2026: nw = קו חדש בלי ניוד (מספר חדש – רשות, בלי בדיקת ניוד חוזר, לא נרשם כניוד ב"שולם").
+   samePk = "אותה חבילה כמו קו 1": החבילה, החברה והמבצע נלקחים מהקו הראשון (המתנה – לכל קו בנפרד) */
+function pkSync(D){const S=CS(D),f=S.lines[0];if(!f)return false;if(f.samePk)f.samePk=false;let ch=false;
+ for(const l of S.lines.slice(1)){if(!l.samePk)continue;const pl=l.plan;l.plan=f.plan||'';l.carrier=f.carrier||'';if(Number.isInteger(f.pr))l.pr=f.pr;else delete l.pr;
+  if(pl!==l.plan)l.gift='';const had=D.items.some(it=>it.gk===l.k);giftSync(D,l);if(had||D.items.some(it=>it.gk===l.k))ch=true}
+ return ch}
+const lnPhone=(D,l)=>l.nw?phN(l.phone):l.same?phN(D.phone):phN(l.phone);
 const lnTz=(D,l)=>l.sameTz?tzN(D.tz):tzN(l.tz);
 // התראה: מאז ההוספה/שינוי – hits[k] = [{d,br,days}] ; ok[k] = העובד בחר "המשך בכל זאת"
 const hitH=(D,l)=>{const S=CS(D),h=S.hits[l.k];if(h==='wait')return '<p class="note">בודק ניודים קודמים…</p>';if(!Array.isArray(h)||!h.length)return '';
  const t=h.map(x=>`קו זה כבר נויד בתאריך <b>${dd(x.d)}</b>${x.br?' בסניף <b>'+esc(bn(x.br))+'</b>':''}`).join('<br>');
  return S.ok[l.k]?`<p class="note" role="status">${t}<br>העובד אישר להמשיך בכל זאת.</p>`:`<div class="ban" role="alert" style="display:block;margin:6px 0;border-color:var(--neg)"><p style="margin:0 0 6px">${t}. האם להמשיך בכל זאת בניוד?</p><div class="row"><button type="button" class="btn grow s" data-a="olOk" data-k="${esc(l.k)}">המשך בכל זאת</button><button type="button" class="btn g grow s" data-a="olDel" data-k="${esc(l.k)}">בטל ניוד לקו</button></div></div>`};
-const lineH=(D,l,i)=>{const P=plans(),C=carriers(),pk=l.plan&&plan(l.plan);return `<div class="card" style="margin:6px 0" data-ol="${esc(l.k)}"><b>קו ${i+1}</b>
- <label class="row" style="min-height:44px;gap:8px"><input type="checkbox" data-c="olSame" data-k="${esc(l.k)}"${l.same?' checked':''}>הטלפון של הלקוח${l.same&&phN(D.phone)?' (<bdi dir="ltr">'+esc(phN(D.phone))+'</bdi>)':''}</label>
- ${l.same?'':`<label class="f"><span>טלפון לניוד</span><input data-i="olF" data-f="phone" data-k="${esc(l.k)}" type="tel" inputmode="tel" dir="ltr" value="${esc(l.phone)}" autocomplete="off"></label>`}
+const lineH=(D,l,i)=>{const P=plans(),C=carriers(),pk=l.plan&&plan(l.plan);const sp=i>0&&l.samePk,f0=CS(D).lines[0],kk=esc(l.k);
+ return `<div class="card" style="margin:6px 0" data-ol="${kk}"><b>קו ${i+1}</b>
+ <div class="row" role="group" aria-label="סוג הקו" style="gap:6px;margin:4px 0"><button type="button" class="btn ${l.nw?'g ':''}s grow" data-a="olNw" data-v="0" data-k="${kk}" aria-pressed="${!l.nw}">ניוד</button><button type="button" class="btn ${l.nw?'':'g '}s grow" data-a="olNw" data-v="1" data-k="${kk}" aria-pressed="${!!l.nw}">קו חדש</button></div>
+ ${l.nw?`<label class="f"><span>מספר הקו החדש (רשות)</span><input data-i="olF" data-f="phone" data-k="${kk}" type="tel" inputmode="tel" dir="ltr" value="${esc(l.phone)}" autocomplete="off"></label>`:`<label class="row" style="min-height:44px;gap:8px"><input type="checkbox" data-c="olSame" data-k="${kk}"${l.same?' checked':''}>הטלפון של הלקוח${l.same&&phN(D.phone)?' (<bdi dir="ltr">'+esc(phN(D.phone))+'</bdi>)':''}</label>
+ ${l.same?'':`<label class="f"><span>טלפון לניוד</span><input data-i="olF" data-f="phone" data-k="${kk}" type="tel" inputmode="tel" dir="ltr" value="${esc(l.phone)}" autocomplete="off"></label>`}`}
  <label class="row" style="min-height:44px;gap:8px"><input type="checkbox" data-c="olSameTz" data-k="${esc(l.k)}"${l.sameTz?' checked':''}>הת.ז של הלקוח</label>
- ${l.sameTz?'':`<label class="f"><span>ת.ז לניוד</span><input data-i="olF" data-f="tz" data-k="${esc(l.k)}" inputmode="numeric" maxlength="9" value="${esc(l.tz)}" autocomplete="off"></label>`}
- ${P.length?`<label class="f"><span>חבילה</span><select data-c="olSel" data-f="plan" data-k="${esc(l.k)}"><option value="">בלי חבילה</option>${pkGroups(P,l.plan)}</select></label>`:''}
- ${pk?pkH(pk):''}${prSel(l,pk)}${giftSel(l)}
- ${C.length&&!(pk&&pk.carrier)?`<label class="f"><span>חברת ניוד</span><select data-c="olSel" data-f="carrier" data-k="${esc(l.k)}">${opts(C,l.carrier,'בחר')}</select></label>`:''}
- <div data-olh="${esc(l.k)}">${hitH(D,l)}</div><button type="button" class="btn g s" data-a="olRm" data-k="${esc(l.k)}">הסר קו</button></div>`};
+ ${l.sameTz?'':`<label class="f"><span>${l.nw?'ת.ז לקו':'ת.ז לניוד'}</span><input data-i="olF" data-f="tz" data-k="${esc(l.k)}" inputmode="numeric" maxlength="9" value="${esc(l.tz)}" autocomplete="off"></label>`}
+ ${i>0&&(P.length||C.length)?`<label class="row" style="min-height:44px;gap:8px"><input type="checkbox" data-c="olSamePk" data-k="${kk}"${sp?' checked':''}>אותה חבילה כמו קו 1</label>`:''}
+ ${sp?`<p class="note" style="margin:0 0 6px">חבילה: <b>${esc(pk?pk.name:'בלי חבילה')}</b>${l.carrier?' · '+esc(l.carrier):''}${f0&&Number.isInteger(f0.pr)&&pk&&lnPr(l)?' · '+esc(prTxt(lnPr(l).pr)):''}</p>`:`${P.length?`<label class="f"><span>חבילה</span><select data-c="olSel" data-f="plan" data-k="${esc(l.k)}"><option value="">בלי חבילה</option>${pkGroups(P,l.plan)}</select></label>`:''}
+ ${pk?pkH(pk):''}${prSel(l,pk)}`}${giftSel(l)}
+ ${!sp&&C.length&&!(pk&&pk.carrier)?`<label class="f"><span>חברת ניוד</span><select data-c="olSel" data-f="carrier" data-k="${esc(l.k)}">${opts(C,l.carrier,'בחר')}</select></label>`:''}
+ <div data-olh="${esc(l.k)}">${l.nw?'':hitH(D,l)}</div><button type="button" class="btn g s" data-a="olRm" data-k="${esc(l.k)}">הסר קו</button></div>`};
 /* ---------- חבילה לכל קו, הנחות ומבצעים בטופס (שלב 4, 2026-11-09). החישוב – אותה פונקציה של השרת (line-discount.js, window.LineDisc) ---------- */
 const PAY0={store:'לחנות',carrier:'לחברה'};
 const pkFee=(l,f)=>f&&typeof f.amt==='number'&&f.amt>0?`${l} ${ils(f.amt)} – ${f.pay==='carrier'?'משלמים לחברה':'משלמים לחנות'}`:'';
@@ -108,14 +117,15 @@ const totSet=r=>{const t=document.getElementById('oxtot');if(t&&r)t.textContent=
 function paintCalc(){const D=O.draft;if(!D||!cell())return;const r=calcOf(D),b=document.getElementById('olcalc');
  if(b){if(document.activeElement&&document.activeElement.id==='olman'&&r){const s=document.getElementById('olsug');if(s)s.textContent=sugT(r)}else{const h=calcH(D);b.innerHTML=h;b.hidden=!h}}totSet(r)}
 const boxH=D=>{const S=CS(D);if(!S.on)return '';const A=ads();
- return `${S.lines.map((l,i)=>lineH(D,l,i)).join('')}<button type="button" class="btn g s w" data-a="olAdd">＋ קו נוסף לניוד</button>
- <p class="note">כמות קווים: <b id="oln">${S.lines.length}</b></p>
+ return `${S.lines.map((l,i)=>lineH(D,l,i)).join('')}<button type="button" class="btn g s w" data-a="olAdd">＋ קו נוסף</button>
+ <p class="note">כמות קווים: <b id="oln">${S.lines.length}</b>${S.lines.some(l=>l.nw)?` (ניוד ${S.lines.filter(l=>!l.nw).length} · קו חדש ${S.lines.filter(l=>l.nw).length})`:''}</p>
  ${A.length?`<label class="f"><span>מאיזה פרסום הגיעו</span><select data-c="olAd">${opts(A,S.ad,'לא ידוע')}</select></label>`:''}
+ <label class="f"><span>רווח משוער מהקווים ₪ (רשות)</span><input data-i="olProf" inputmode="decimal" maxlength="9" value="${esc(S.prof||'')}" autocomplete="off"></label>
  <details${S.bank.bank||S.bank.br||S.bank.acct||S.ctz?' open':''}><summary class="note" style="min-height:44px;display:flex;align-items:center">פרטי בנק ות.ז בעל הכרטיס (רשות)</summary>
  <div class="row"><label class="f grow"><span>בנק</span><input data-i="olB" data-f="bank" inputmode="numeric" maxlength="3" value="${esc(S.bank.bank)}" autocomplete="off"></label><label class="f grow"><span>סניף</span><input data-i="olB" data-f="br" inputmode="numeric" maxlength="4" value="${esc(S.bank.br)}" autocomplete="off"></label></div>
  <label class="f"><span>מספר חשבון</span><input data-i="olB" data-f="acct" inputmode="numeric" maxlength="12" value="${esc(S.bank.acct)}" autocomplete="off"></label>
  <label class="f"><span>ת.ז בעל הכרטיס</span><input data-i="olB" data-f="ctz" inputmode="numeric" maxlength="9" value="${esc(S.ctz)}" autocomplete="off"></label></details>`};
-const secH=D=>{const S=CS(D);return `<div class="sec"><h3>ניוד קווים</h3></div><div class="card" id="olbox"><label class="row" style="min-height:44px;gap:8px"><input type="checkbox" data-c="olOn"${S.on?' checked':''}><b>הלקוח רוצה ניוד</b></label><div id="olin">${boxH(D)}</div></div>`};
+const secH=D=>{const S=CS(D);return `<div class="sec"><h3>ניוד קווים</h3></div><div class="card" id="olbox"><label class="row" style="min-height:44px;gap:8px"><input type="checkbox" data-c="olOn"${S.on?' checked':''}><b>הלקוח רוצה ניוד או קו חדש</b></label><div id="olin">${boxH(D)}</div></div>`};
 const repaint=()=>{const D=O.draft,b=document.getElementById('olin');if(D&&b)b.innerHTML=boxH(D);paintCalc()};
 // שינוי שמוסיף/מסיר שורת מתנה – מצייר את כל הטופס (גם רשימת המוצרים)
 const repaintAll=()=>{if(typeof rerender==='function')rerender();else repaint()};
@@ -123,7 +133,7 @@ const paintHit=(D,l)=>{const b=document.querySelector(`[data-olh="${l.k}"]`);if(
 const lnOf=el=>{const D=O.draft;if(!D)return [null,null];const l=CS(D).lines.find(x=>x.k===el.dataset.k);return [D,l]};
 
 // בדיקת ניוד חוזר לקו אחד (מיד – לפני שמירה). תוצאה ישנה (שהטלפון השתנה אחריה) נזרקת.
-async function check(D,l){const S=CS(D),ph=lnPhone(D,l);delete S.ok[l.k];if(!ph){delete S.hits[l.k];paintHit(D,l);return}
+async function check(D,l){const S=CS(D),ph=lnPhone(D,l);delete S.ok[l.k];if(!ph||l.nw){delete S.hits[l.k];paintHit(D,l);return}
  const my=l.seq=(l.seq||0)+1;S.hits[l.k]='wait';paintHit(D,l);const ln={phone:ph};const z=lnTz(D,l);if(z&&tzOk(z))ln.tz=z;if(l.plan)ln.plan=l.plan;
  try{const r=await fnCall('checkLines',{lines:[ln]});if(O.draft!==D||my!==l.seq)return;S.hits[l.k]=(r&&r.hits||[]).filter(h=>h.i===0)}
  catch(e){if(my!==l.seq)return;S.hits[l.k]=[];err(e)}if(O.draft===D)paintHit(D,l)}
@@ -131,32 +141,37 @@ const checkAll=D=>CS(D).lines.forEach(l=>check(D,l));
 
 CHG.olOn=el=>{const D=O.draft;if(!D)return;const S=CS(D);S.on=el.checked;if(S.on&&!S.lines.length)S.lines.push(lnNew(true));if(!S.on){S.lines.forEach(l=>giftDrop(D,l.k));repaintAll()}else repaint();if(S.on){lload();checkAll(D)}};
 ACT.olAdd=()=>{const D=O.draft;if(!D)return;const S=CS(D);if(S.lines.length>=20)return toast('עד 20 קווים');S.lines.push(lnNew(false));repaint()};
-ACT.olRm=el=>{const[D,l]=lnOf(el);if(!l)return;const S=CS(D);S.lines=S.lines.filter(x=>x!==l);delete S.hits[l.k];delete S.ok[l.k];const g=D.items.some(it=>it.gk===l.k);giftDrop(D,l.k);if(g)repaintAll();else repaint()};
+ACT.olRm=el=>{const[D,l]=lnOf(el);if(!l)return;const S=CS(D);S.lines=S.lines.filter(x=>x!==l);delete S.hits[l.k];delete S.ok[l.k];const g=D.items.some(it=>it.gk===l.k);giftDrop(D,l.k);if(pkSync(D)||g)repaintAll();else repaint()};
+ACT.olNw=el=>{const[D,l]=lnOf(el);if(!l)return;const nw=el.dataset.v==='1';if(l.nw===nw)return;l.nw=nw;if(nw){if(l.same){l.same=false;l.phone=''}delete CS(D).hits[l.k];delete CS(D).ok[l.k]}repaint();if(!nw)check(D,l)};
+CHG.olSamePk=el=>{const[D,l]=lnOf(el);if(!l)return;l.samePk=el.checked;if(pkSync(D))repaintAll();else repaint();if(l.samePk)check(D,l)};
+INP.olProf=el=>{const D=O.draft;if(D)CS(D).prof=el.value};
 ACT.olDel=ACT.olRm;
 ACT.olOk=el=>{const[D,l]=lnOf(el);if(!l)return;CS(D).ok[l.k]=1;paintHit(D,l)};
 CHG.olSame=el=>{const[D,l]=lnOf(el);if(!l)return;l.same=el.checked;repaint();check(D,l)};
 CHG.olSameTz=el=>{const[D,l]=lnOf(el);if(!l)return;l.sameTz=el.checked;repaint()};
-CHG.olSel=el=>{const[D,l]=lnOf(el);if(!l)return;l[el.dataset.f]=el.value;if(el.dataset.f==='plan'){const p=plan(l.plan);if(p&&p.carrier)l.carrier=p.carrier;delete l.pr;l.gift='';const had=D.items.some(it=>it.gk===l.k);giftSync(D,l);if(had||D.items.some(it=>it.gk===l.k))repaintAll();else repaint();check(D,l)}else paintCalc()};
-CHG.olPr=el=>{const[D,l]=lnOf(el);if(!l)return;l.pr=+el.value;l.gift='';giftSync(D,l);repaintAll()};
+CHG.olSel=el=>{const[D,l]=lnOf(el);if(!l)return;l[el.dataset.f]=el.value;const s0=CS(D).lines[0]===l;if(el.dataset.f==='plan'){const p=plan(l.plan);if(p&&p.carrier)l.carrier=p.carrier;delete l.pr;l.gift='';const had=D.items.some(it=>it.gk===l.k);giftSync(D,l);const ch=s0&&pkSync(D);if(ch||had||D.items.some(it=>it.gk===l.k))repaintAll();else repaint();check(D,l);if(s0)CS(D).lines.filter(x=>x.samePk).forEach(x=>check(D,x))}else if(s0&&CS(D).lines.some(x=>x.samePk)){if(pkSync(D))repaintAll();else repaint()}else paintCalc()};
+CHG.olPr=el=>{const[D,l]=lnOf(el);if(!l)return;l.pr=+el.value;l.gift='';giftSync(D,l);if(CS(D).lines[0]===l)pkSync(D);repaintAll()};
 CHG.olGift=el=>{const[D,l]=lnOf(el);if(!l)return;l.gift=el.value;giftSync(D,l);repaintAll()};
 INP.olMan=el=>{const D=O.draft;if(!D)return;const S=CS(D),t=String(el.value).trim().replace(',','.');S.manRaw=el.value;
  if(t===''){S.man=null}else if(/^\d+(\.\d{1,2})?$/.test(t)&&+t<=100000)S.man=+t;else{S.man=NaN}paintCalc()};
 CHG.olAd=el=>{const D=O.draft;if(D)CS(D).ad=el.value};
-INP.olF=el=>{const[D,l]=lnOf(el);if(!l)return;l[el.dataset.f]=el.value;if(el.dataset.f==='phone'){if(phN(l.phone))check(D,l);else{delete CS(D).hits[l.k];paintHit(D,l)}}};
+INP.olF=el=>{const[D,l]=lnOf(el);if(!l)return;l[el.dataset.f]=el.value;if(el.dataset.f==='phone'&&!l.nw){if(phN(l.phone))check(D,l);else{delete CS(D).hits[l.k];paintHit(D,l)}}};
 INP.olB=el=>{const D=O.draft;if(!D)return;const S=CS(D);if(el.dataset.f==='ctz')S.ctz=el.value;else S.bank[el.dataset.f]=el.value};
 // שינוי כמות/מחיר/סניף בפריטים → הסכום וההנחה מחושבים מחדש (orders-staff.js מצייר את סה"כ הפריטים, ואנחנו אחריו)
 {const f=INP.oxLn;if(f)INP.oxLn=el=>{f(el);paintCalc()}}
 // טלפון הלקוח השתנה → קווים עם "הטלפון של הלקוח" נבדקים שוב
-{const f=INP.oxD;if(f)INP.oxD=el=>{f(el);paintCalc();const D=O.draft;if(D&&cell()&&D.cell&&D.cell.on&&el.dataset.k==='phone'&&phN(D.phone))D.cell.lines.filter(l=>l.same).forEach(l=>check(D,l))}}
+{const f=INP.oxD;if(f)INP.oxD=el=>{f(el);paintCalc();const D=O.draft;if(D&&cell()&&D.cell&&D.cell.on&&el.dataset.k==='phone'&&phN(D.phone))D.cell.lines.filter(l=>l.same&&!l.nw).forEach(l=>check(D,l))}}
 
 // בונה את cell לשרת. זורק שגיאה בעברית אם חסר / לא תקין / יש התראה שלא נענתה.
 function out(D){const S=CS(D);if(!S.on)return undefined;const o={lines:[]};
- for(const l of S.lines){const ph=lnPhone(D,l);if(!ph)throw new Error(l.same?'חסר טלפון לקוח לקו לניוד':'טלפון לניוד לא תקין');
-  const r=l.same?{same:true}:{phone:ph};if(l.sameTz){if(!tzN(D.tz))throw new Error('אין ת.ז ללקוח – הקלידו ת.ז לקו');r.sameTz=true}else if(dig(l.tz)){const z=tzN(l.tz);if(!z||!tzOk(z))throw new Error('ת.ז לניוד לא תקינה');r.tz=z}
+ for(const l of S.lines){const ph=lnPhone(D,l);let r;
+  if(l.nw){if(dig(l.phone)&&!ph)throw new Error('מספר הקו החדש לא תקין');r={nw:true};if(ph)r.phone=ph}
+  else{if(!ph)throw new Error(l.same?'חסר טלפון לקוח לקו לניוד':'טלפון לניוד לא תקין');r=l.same?{same:true}:{phone:ph}}if(l.sameTz){if(!tzN(D.tz))throw new Error('אין ת.ז ללקוח – הקלידו ת.ז לקו');r.sameTz=true}else if(dig(l.tz)){const z=tzN(l.tz);if(!z||!tzOk(z))throw new Error('ת.ז לניוד לא תקינה');r.tz=z}
   if(l.plan)r.plan=l.plan;if(l.carrier)r.carrier=l.carrier;if(l.plan&&Number.isInteger(l.pr))r.pr=l.pr;if(l.plan&&l.gift&&gifts(l).some(g=>g.pid===l.gift))r.gift=l.gift;
-  const h=S.hits[l.k];if(h==='wait')throw new Error('עוד בודק ניודים קודמים – נסו שוב בעוד רגע');if(Array.isArray(h)&&h.length){if(!S.ok[l.k])throw new Error('יש קו שכבר נויד – בחרו "המשך בכל זאת" או "בטל ניוד לקו"');o.ack=true}
+  const h=l.nw?null:S.hits[l.k];if(h==='wait')throw new Error('עוד בודק ניודים קודמים – נסו שוב בעוד רגע');if(Array.isArray(h)&&h.length){if(!S.ok[l.k])throw new Error('יש קו שכבר נויד – בחרו "המשך בכל זאת" או "בטל ניוד לקו"');o.ack=true}
   o.lines.push(r)}
  if(S.ad)o.ad=S.ad;
+ {const v=nm(S.prof);if(Number.isNaN(v)||(v!=null&&v>1000000))throw new Error('רווח משוער: מספר (רשות)');if(v!=null)o.prof=v}
  const b=S.bank,bb=[b.bank,b.br,b.acct].map(x=>String(x||'').trim());if(bb.some(Boolean)){if(!/^\d{2,3}$/.test(bb[0]))throw new Error('מספר בנק: 2–3 ספרות');if(!/^\d{3,4}$/.test(bb[1]))throw new Error('מספר סניף: 3–4 ספרות');if(!/^\d{4,12}$/.test(bb[2]))throw new Error('מספר חשבון: 4–12 ספרות');o.bank={bank:bb[0],br:bb[1],acct:bb[2]}}
  if(dig(S.ctz)){const z=tzN(S.ctz);if(!z||!tzOk(z))throw new Error('ת.ז בעל הכרטיס לא תקינה');o.ctz=z}
  if(Number.isNaN(S.man))throw new Error('סה״כ הנחה: מספר (0 = בלי הנחה)');const c=calcOf(D);if(c)o.man=S.man==null?c.sug:S.man; // נשמר מה שהעובד ראה/הזין
@@ -170,8 +185,8 @@ function out(D){const S=CS(D);if(!S.on)return undefined;const o={lines:[]};
 
 /* ---------- כרטיס הזמנה: פרטי הניוד (קריאה בלבד) ---------- */
 {const vo=V.oxOrd;if(vo)V.oxOrd=id=>{const r=vo(id);if(!r||!r.h||!on()||!cell())return r;const o=(O.L||[]).find(x=>x.id===id),c=o&&o.cell;if(!c)return r;if(!L.P)lload();
-  const ls=(c.lines||[]).map((l,i)=>`<p class="note" style="margin:2px 0">קו ${i+1}: <bdi dir="ltr">${esc(l.phone)}</bdi>${l.same?' (של הלקוח)':''}${l.tz?' · ת.ז '+esc(l.tz):''}${l.plan?' · '+esc((plan(l.plan)||{}).name||'חבילה'):''}${l.carrier?' · '+esc(l.carrier):''}</p>`).join('');
-  const h=`<div class="card"><b>ניוד קווים · ${c.n||0} קווים</b>${c.ack?' <span class="tag">אושר למרות ניוד קודם</span>':''}${ls}${c.ad?`<p class="note" style="margin:2px 0">פרסום: ${esc(c.ad)}</p>`:''}${c.bank?`<p class="note" style="margin:2px 0">בנק ${esc(c.bank.bank)} · סניף ${esc(c.bank.br)} · חשבון ${esc(c.bank.acct)}</p>`:''}${c.ctz?`<p class="note" style="margin:2px 0">ת.ז בעל הכרטיס ${esc(c.ctz)}</p>`:''}${c.calc&&c.calc.disc?`<p style="margin:4px 0 0"><b>הנחה: ${ils(c.calc.disc)}</b></p>`:''}</div>`;
+  const ls=(c.lines||[]).map((l,i)=>`<p class="note" style="margin:2px 0">קו ${i+1}: ${l.nw?'<span class="tag">קו חדש</span> ':''}${l.phone?`<bdi dir="ltr">${esc(l.phone)}</bdi>`:''}${l.same?' (של הלקוח)':''}${l.tz?' · ת.ז '+esc(l.tz):''}${l.plan?' · '+esc((plan(l.plan)||{}).name||'חבילה'):''}${l.carrier?' · '+esc(l.carrier):''}</p>`).join('');
+  const h=`<div class="card"><b>${(c.lines||[]).some(l=>l.nw)?'קווים (ניוד / חדש)':'ניוד קווים'} · ${c.n||0} קווים</b>${c.ack?' <span class="tag">אושר למרות ניוד קודם</span>':''}${ls}${c.ad?`<p class="note" style="margin:2px 0">פרסום: ${esc(c.ad)}</p>`:''}${c.bank?`<p class="note" style="margin:2px 0">בנק ${esc(c.bank.bank)} · סניף ${esc(c.bank.br)} · חשבון ${esc(c.bank.acct)}</p>`:''}${c.ctz?`<p class="note" style="margin:2px 0">ת.ז בעל הכרטיס ${esc(c.ctz)}</p>`:''}${typeof c.prof==='number'?`<p class="note" style="margin:2px 0">רווח משוער מהקווים: ${ils(c.prof)}</p>`:''}${c.calc&&c.calc.disc?`<p style="margin:4px 0 0"><b>הנחה: ${ils(c.calc.disc)}</b></p>`:''}</div>`;
   r.h=r.h.replace('<div class="sec"><h3>פריטים</h3>',h+'<div class="sec"><h3>פריטים</h3>');return r}}
 
 /* ---------- חבילות ניוד (מלאי: מנהל ועובד עם הרשאת הזמנות), כולל מבצע לחבילה (פישוט 9.11 22:35) ---------- */

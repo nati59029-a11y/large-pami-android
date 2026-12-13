@@ -212,7 +212,7 @@ describe('שלב ג\' – ציור בשרת', () => {
     L.ds[0].tx = spec.ds[0].tx;
     const src = EMC.specSrc(null, 'm0', spec, { f0: a, f1: b });
     const old = await EMC.page(L.pages[0], L.ds, [a, b], ims, 300, {});
-    const nw = await EMC.pageG(J.pagesOf(spec)[0], 300, {}, async (q) => EMC.tileSpec(await src(spec.ds[q.d]), spec.ds[q.d], q, 300), spec.cut);
+    const nw = await EMC.pageG(J.pagesOf(spec)[0], 300, {}, async (q) => EMC.tileSpec(await src(spec.ds[q.d]), spec.ds[q.d], q, 300), true); // 12.12.2026: ברירת המחדל בלי קווי חיתוך – הציור הישן (page) תמיד עם קווים
     assert.ok(old.png.equals(nw.png), 'אותו PNG');
   });
   // ייחוס: הקוד של העורך עצמו (edb-edit.js), נטען מקובץ האפליקציה בסביבה נפרדת, על קנבס Skia עם התמונה באותו גודל
@@ -547,7 +547,7 @@ describe('11.12.2026 – קולאז\': איכות לפי התא (lowImgs)', () =
     const big = J.specNorm(Object.assign({}, base, { ds: [{ im: 0, cg: [0, 1, 2, 3] }], imgs: [0, 1, 2, 3].map((i) => ({ p: 'f' + i, w: 1500, h: 2000 })) }));
     assert.equal(EMC.lowImgs(big).size, 0, '1500×2000 בתא של רבע דף – בסדר');
     const one = J.specNorm(Object.assign({}, base, { ds: [{ im: 0 }], imgs: [{ p: 'f0', w: 600, h: 800 }] }));
-    const cg = J.specNorm(Object.assign({}, base, { ds: [{ im: 0, cg: [0, 1] }], imgs: [{ p: 'f0', w: 600, h: 800 }, { p: 'f1', w: 3000, h: 2000 }] }));
+    const cg = J.specNorm(Object.assign({}, base, { ds: [{ im: 0, cg: [0, 1] }], imgs: [{ p: 'f0', w: 400, h: 530 }, { p: 'f1', w: 3000, h: 2000 }] }));
     assert.deepEqual([...EMC.lowImgs(one)], [0]); assert.deepEqual([...EMC.lowImgs(cg)], [0], 'רק התמונה החלשה');
   });
 });

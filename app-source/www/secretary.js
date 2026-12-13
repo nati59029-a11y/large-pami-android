@@ -285,7 +285,7 @@ function chatH(S){const pct=Number.isFinite(S.pct)?S.pct:null,fin=!!secFinOk();
  const hi=S.call?`שלום ${esc(S.call)}! `:'שלום! ';
  const L=X.msgs||[];
  const body=X.mb&&!L.length?'<div class="empty">טוען…</div>':(L.length?L.map(bub).join(''):`<div class="secmsg a">${hi}אני ${esc(S.name)}. אפשר לשאול אותי על הכספים, הספקים, העובדים, המשימות וההזמנות של העסק, על היומן, על כל שאלה בניהול העסק – וגם איך עושים משהו באפליקציה או מה לעשות כשמשהו לא עובד.</div>`)+(X.msgErr?`<p class="note">${esc(X.msgErr)}</p>`:'');
- const busy=X.sending||X.mst?`<div class="secmsg a sectyp" id="secWait" role="status" aria-live="polite"><span class="sectypt">${X.mst?esc(String(X.mst).replace(/…$/,'')):X.deep?'חושבת לעומק':'כותבת'}</span><span class="sectypd" aria-hidden="true"><i></i><i></i><i></i></span></div>`:'';
+ const wl=X.mst?String(X.mst).replace(/…$/,''):X.deep?'חושבת לעומק':'כותבת';const busy=X.sending||X.mst?`<div class="secmsg a sectyp" id="secWait" role="status" aria-live="polite" data-l="${esc(wl)}">${wkInner(wl)}</div>`:'';if(!X.sending&&!X.mst&&!GW.rid)setTimeout(wkResume,300);
  return bar+warn+(window.__secJob?window.__secJob.barH():'')+`<div id="secChat">${body}${busy}</div>
  <div class="chips" style="margin:10px 0 6px">${qsL().map(q=>`<button class="chip" data-a="secQ" data-v="${esc(q)}" style="min-height:40px">${esc(q)}</button>`).join('')}</div>
  <form data-f="secAskF" id="secForm"><textarea class="secin" name="q" maxlength="2000" placeholder="כתבו שאלה על העסק…" aria-label="שאלה למזכירה"${typeof RC!=='undefined'&&RC.live&&RC.tgt==='chat'?' readonly':''}>${esc(X.draft||'')}</textarea>
@@ -332,18 +332,58 @@ FRM.secThF=f=>{const v=String(f.a.value||'').replace(/[,\s₪]/g,'');if(v===''){
 const scrollEnd=()=>setTimeout(()=>{const f=document.getElementById('secForm');if(f&&f.scrollIntoView)f.scrollIntoView({block:'end'})},30);
 // 13.11.2026: קוד הסיבה כשספק ה-AI נכשל (reason מ-functions/lib/sec-ai.js), כדי שיהיה אפשר לאבחן מהמסך
 const AIR={'ai-quota':'נגמרה המכסה או אין חיוב פעיל בחשבון ה-AI','ai-rejected':'שירות ה-AI דחה את הבקשה – מפתח או מודל לא תקינים','ai-model':'מודל ה-AI לא נמצא בשירות','ai-overloaded':'עומס זמני בשירות ה-AI','ai-timeout':'שירות ה-AI לא ענה בזמן','ai-network':'אין חיבור מהשרת לשירות ה-AI','ai-error':'שגיאה לא מוכרת בשירות ה-AI'};
+/* 13.12.2026 (בקשת בעל העסק): בקשה שלוקחת יותר מ-5 שניות – במקום "כותבת" גיטי כותבת מה היא עושה עכשיו (שלבים אמיתיים מהשרת, secChatProg),
+   כמה זמן משוער עד שזה מוכן (לפי סוג הבקשה, ולומדת מהזמנים בפועל במכשיר), ושאפשר לצאת מהאפליקציה: השרת ממשיך לעבוד גם כשהאפליקציה ברקע או סגורה,
+   ושולח התראה "גיטי סיימה" (lib/sec-prog.js). כשחוזרים – התשובה נטענת מהשרת לשיחה, גם אם החיבור של הבקשה המקורית נותק */
+const GW={rid:'',k:'',t0:0,step:'',iv:0,pl:0,lp:0},WKK='lp-sec-wk',WKD='lp-sec-dur',WKDEF={c:20,d:60,image:25,pdf:45,video:90},WKS=5000;
+function wkRid(){const a='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';let r='';try{const b=new Uint8Array(16);crypto.getRandomValues(b);b.forEach(x=>r+=a[x%62])}catch(e){for(let i=0;i<16;i++)r+=a[Math.floor(Math.random()*62)]}return r}
+function wkDur(){try{const o=JSON.parse(localStorage.getItem(WKD)||'{}');return o&&typeof o==='object'?o:{}}catch(e){return {}}}
+function wkEst(k){const L=(wkDur()[k]||[]).filter(n=>Number.isFinite(n));const d=(WKDEF[k]||20)*1000;if(L.length<2)return d;const s=L.slice().sort((a,b)=>a-b),m=s[Math.floor(s.length/2)];return Math.max(6000,Math.min(170000,Math.round(m*1.2)))}
+function wkLearn(k,ms){if(!(ms>=1000&&ms<=200000))return;const o=wkDur();o[k]=(o[k]||[]).concat([ms]).slice(-8);try{localStorage.setItem(WKD,JSON.stringify(o))}catch(e){}}
+function wkLeft(){const left=wkEst(GW.k)-(Date.now()-GW.t0);if(left<=4000)return 'עוד רגע';const s=Math.ceil(left/1000);if(s<60)return 'מוכן בעוד כ-'+(Math.ceil(s/5)*5)+' שניות';const m=Math.round(s/60);return m<=1?'מוכן בעוד כדקה':'מוכן בעוד כ-'+m+' דקות'}
+function wkOn(){return !!(GW.rid&&Date.now()-GW.t0>=WKS)}
+/* תוכן בועת ההמתנה. lbl – מה שהיה מוצג קודם ("כותבת", "חושבת לעומק", "קוראת את המסמך"…) */
+function wkInner(lbl){const dots='<span class="sectypd" aria-hidden="true"><i></i><i></i><i></i></span>';
+ if(!wkOn())return `<span class="sectypt">${esc(lbl)}</span>${dots}`;
+ return `<span class="sectypt">${esc(GW.step||lbl)}</span>${dots}<div style="font-size:.9em;margin-top:6px;font-weight:600">⏱ ${esc(wkLeft())}</div><div class="note" style="margin-top:4px">אפשר לצאת מהאפליקציה בינתיים – גיטי ממשיכה לעבוד ותשלח התראה כשהתשובה מוכנה.</div>`}
+function wkUi(){const el=document.getElementById('secWait');if(!el||!GW.rid)return;const t=el.querySelector('.sectypt');const lbl=el.dataset.l||(t?t.textContent:'כותבת');el.dataset.l=lbl;el.innerHTML=wkInner(lbl)}
+async function wkPoll(){if(!GW.rid||GW.pl)return null;GW.pl=1;const rid=GW.rid;try{const r=await fnCall('secChatProg',{op:'get',rid});if(GW.rid===rid&&r&&r.step)GW.step=String(r.step).slice(0,80);return r}catch(e){return null}finally{GW.pl=0}}
+function wkStart(k){wkStop();GW.rid=wkRid();GW.k=k;GW.t0=Date.now();GW.step='';GW.lp=0;try{localStorage.setItem(WKK,JSON.stringify({rid:GW.rid,k,t0:GW.t0}))}catch(e){}
+ GW.iv=setInterval(()=>{if(!GW.rid)return wkStop();if(!wkOn())return;wkUi();if(Date.now()-GW.lp>=2500){GW.lp=Date.now();wkPoll().then(()=>wkUi())}},1000);return GW.rid}
+function wkStop(){if(GW.iv)clearInterval(GW.iv);GW.iv=0}
+function wkEnd(ok){if(ok&&GW.rid)wkLearn(GW.k,Date.now()-GW.t0);wkStop();GW.rid='';GW.step='';try{localStorage.removeItem(WKK)}catch(e){}}
+/* התשובה שהשרת כבר שמר (secChatLoad מפענח גם הודעה רגישה). withQ – גם השאלה (כשהאפליקציה נסגרה והשיחה התחילה נקייה) */
+async function wkFetch(mid,withQ){const r=await fnCall('secChatLoad',{limit:8});const L=(r&&r.msgs||[]).slice().sort((a,b)=>(a.t||0)-(b.t||0));const i=L.findIndex(m=>m.id===mid);if(i<0)return [];const a=L[i];const q=withQ&&i>0&&L[i-1].role==='u'?[L[i-1]]:[];return q.concat([a])}
+/* הבקשה המקורית נותקה (אנדרואיד עצר את החיבור ברקע) – מחכים לשרת עד שהתשובה מוכנה */
+async function wkWait(rid){const end=Date.now()+200000;while(Date.now()<end){await new Promise(r=>setTimeout(r,2500));const r=await fnCall('secChatProg',{op:'get',rid}).catch(()=>null);if(!r)continue;if(r.step&&GW.rid===rid){GW.step=r.step;wkUi()}if(r.st==='done')return r.mid||'';if(r.st==='err'||r.st==='none')return null}return null}
+const wkHas=id=>(X.msgs||[]).some(m=>m.id&&m.id===id);
+/* פתיחה מחדש / לחיצה על ההתראה: בקשה שעוד לא הוצגה (נשמרה במכשיר) – מביאים את התשובה לשיחה */
+let wkRes=0;async function wkResume(){if(wkRes||GW.rid||X.sending||X.mst)return;let o=null;try{o=JSON.parse(localStorage.getItem(WKK)||'null')}catch(e){}if(!o||typeof o.rid!=='string')return;
+ if(!(Date.now()-(+o.t0||0)<15*60000)){try{localStorage.removeItem(WKK)}catch(e){}return}wkRes=1;
+ try{let r=await fnCall('secChatProg',{op:'fg',rid:o.rid}).catch(()=>null);if(!r)return;
+  if(r.st==='run'){X.sending=1;GW.rid=o.rid;GW.k=o.k||'c';GW.t0=+o.t0||Date.now();GW.step=r.step||'';rerender();scrollEnd();wkStart0();const mid=await wkWait(o.rid);r=mid?{st:'done',mid}:{st:'err'};X.sending=0}
+  if(r.st==='done'&&r.mid&&!wkHas(r.mid)){const add=await wkFetch(r.mid,!(X.msgs||[]).length).catch(()=>[]);X.msgs=X.msgs||[];add.forEach(m=>{if(!wkHas(m.id))X.msgs.push(m)});if(add.length)toast('התשובה של גיטי מוכנה')}
+  else if(r.st==='err')toast('גיטי לא הצליחה לסיים את הבקשה הקודמת. נסו לשלוח שוב.');
+  wkEnd(r.st==='done');try{localStorage.removeItem(WKK)}catch(e){}}
+ finally{wkRes=0;X.sending=0;if(cur().v==='sec')rerender();scrollEnd()}}
+function wkStart0(){wkStop();GW.iv=setInterval(()=>{if(!GW.rid)return wkStop();if(wkOn())wkUi()},1000)}
+/* יציאה מהאפליקציה / חזרה – מודיעים לשרת (גם בלי זה השרת מזהה שהאפליקציה הפסיקה לשאול) */
+document.addEventListener('visibilitychange',()=>{try{if(document.visibilityState==='hidden'){if(GW.rid)fnCall('secChatProg',{op:'bg',rid:GW.rid}).catch(()=>{})}else{if(GW.rid)fnCall('secChatProg',{op:'fg',rid:GW.rid}).catch(()=>{});else if(cur().v==='sec')setTimeout(wkResume,400)}}catch(e){}});
+window.__secWk={start:wkStart,end:wkEnd,inner:wkInner,wait:wkWait,fetch:wkFetch,has:wkHas,on:wkOn,resume:wkResume};
 async function ask2(q,deep,via){q=q.replace(/\s+$/,'');if(!q.trim()||X.sending)return;if(q.length>2000)return toast('השאלה ארוכה מדי (עד 2,000 תווים)');
  /* 22.11.2026: פקודת משימה מזוהה – מטופלת כאן בלי AI (sec-cmd.js). לא מזוהה – הזרימה לשרת כמו קודם */
  try{if(await cxTry(q,via))return}catch(e){X.sending=0}
- X.msgs=X.msgs||[];X.msgs.push({role:'u',text:q,via:via==='voice'?'voice':undefined,t:Date.now()});X.sending=1;X.deep=deep;X.draft='';X.vdr=0;rerender();scrollEnd();
- try{const fin=secFin({pay:!!X.st.pay,rec:true,notes:X.st.sens===true});const d={text:q,deep};if(via==='voice')d.via='voice';if(fin)d.fin=fin;/* 15.11.2026: לשאלות על תקלות – גרסה ומצב חיבור בלבד */try{const vc=typeof APP_VC!=='undefined'?String(APP_VC):'';d.app={on:navigator.onLine!==false};if(/^\d{1,7}$/.test(vc))d.app.v=vc}catch(e){}
-  const r=await fnCall('secChat',d);
+ X.msgs=X.msgs||[];X.msgs.push({role:'u',text:q,via:via==='voice'?'voice':undefined,t:Date.now()});X.sending=1;X.deep=deep;X.draft='';X.vdr=0;const rid=wkStart(deep?'d':'c');rerender();scrollEnd();let wok=false;
+ try{const fin=secFin({pay:!!X.st.pay,rec:true,notes:X.st.sens===true});const d={text:q,deep,rid};if(via==='voice')d.via='voice';if(fin)d.fin=fin;/* 15.11.2026: לשאלות על תקלות – גרסה ומצב חיבור בלבד */try{const vc=typeof APP_VC!=='undefined'?String(APP_VC):'';d.app={on:navigator.onLine!==false};if(/^\d{1,7}$/.test(vc))d.app.v=vc}catch(e){}
+  let r;try{r=await fnCall('secChat',d)}catch(e0){/* 13.12.2026: החיבור נותק (יצאו מהאפליקציה) – השרת ממשיך; מחכים לו ומביאים את התשובה ששמר */
+   if(!(e0&&e0.offline))throw e0;const mid=await wkWait(rid);if(mid===null)throw e0;if(mid&&!wkHas(mid)){const add=await wkFetch(mid,false);add.filter(m=>m.role==='a').forEach(m=>X.msgs.push(m))}wok=true;return}
+  wok=true;if(r.id&&wkHas(r.id))return;
   X.msgs.push({role:'a',id:r.id||'',text:r.reply,src:r.src||[],ideas:r.ideas||[],th:r.th||null,cards:r.cards||[],files:r.files||[],sx:Array.isArray(r.sx)?r.sx:[],stale:!!r.stale,mode:r.mode,t:Date.now()});if((r.cards||[]).length){X.fl=null;X.cl=null;eyStale()}
   /* 24.11.2026 (גיטי סבב 4, החלטה 2): כרטיס משימה / תזכורת שהשרת סימן auto ("לבד" במסך ההרשאות) – מאושר מיד באותה זרימה */
   (r.cards||[]).filter(c=>c&&c.k==='tkp'&&c.auto===true).forEach(c=>setTimeout(()=>window.__secTpAuto(c.id),300));
   if(Number.isFinite(r.pct))X.st.pct=r.pct;X.st.saving=r.saving?(X.st.saving||'month'):'';if(r.mode==='saving')X.st.saving=X.st.saving||'month'}
  catch(e){const rs=e&&Object.prototype.hasOwnProperty.call(AIR,e.reason)?' (סיבה: '+AIR[e.reason]+')':'';X.msgs.push({role:'a',text:((e&&e.message)||'השליחה נכשלה. נסו שוב.')+rs,t:Date.now()});if(e&&e.reason==='rate-limit')X.draft=q}
- finally{X.sending=0;X.deep=0;if(cur().v==='sec')rerender();scrollEnd()}}
+ finally{wkEnd(wok);X.sending=0;X.deep=0;if(cur().v==='sec')rerender();scrollEnd()}}
 window.__secAsk=ask2;
 
 /* =====================================================================================
@@ -910,7 +950,7 @@ async function pushReg(){try{if(PN.done||!(isA()||isW()))return;const C=window.C
  const g=await G.state();if(!g||g.ready!==true)return;PN.ready=1;PN.act=g.act===true;PN.rcv=g.rcv===true;
  /* 16.11.2026: act:1 רק כשה-APK עצמו (Java) בונה התראות עם כפתורים – לא לפי קוד המסכים, שעדכון חי יכול להביא ל-APK ישן. act נשלח תמיד (0/1): רישום בלי act = מסכים ישנים. 24.11.2026: rcv:1 – ה-APK (Java) שולח אישור קבלה בקבוצות; בלי rcv השרת שולח לו בקבוצות את ההתראה הרגילה */
  await P.addListener('registration',t=>{if(t&&t.value&&(isA()||isW())){PN.tk=t.value;pnSend()}});
- await P.addListener('pushNotificationActionPerformed',a=>{const d=a&&a.notification&&a.notification.data||{};/* 4.12.2026: עוזר ניהולי – התראה יומית (ai-assist.js) */if(d.k==='aia'&&typeof window.aiaOpen==='function'){try{window.aiaOpen('auto')}catch(e){}return}/* 3.12.2026: הזמנת רכש ממתינה לאישור (po.js) */if(d.k==='po'&&typeof window.poOpen==='function'){try{window.poOpen(d.id)}catch(e){}return}if(d.k==='s3'&&(isA()||isW())&&typeof V.st3==='function'){try{go('st3')}catch(e){}return}/* מרכז עבודה סבב 3: "הזכר לעובד" (tkNudge) – פותח את המשימות בלשונית "היום שלי" *//* רובוט כספית (caspit-bot.js בשרת): התראה למנהל – פותח את "סנכרון כספית" */if(d.k==='cx'&&isA()&&typeof V.cxSync==='function'){try{go('cxSync')}catch(e){}return}/* משמרות (shifts.js בשרת, shTick): תזכורת לעובד / זמנים בלי עובדים למנהל – פותח את טבלת המשמרות */if(d.k==='sh'&&(isA()||isW())&&typeof window.shOpen==='function'){try{window.shOpen()}catch(e){}return}if(d.k==='dr'&&(isA()||isW())&&typeof window.drOpen==='function'){try{window.drOpen(d.id)}catch(e){}return}if(d.k==='tk'&&(isA()||isW())&&typeof V.tk==='function'){try{TKT='my';if(window.TKW)TKW.d0=1;if(cur().v!=='tk')go('tk');else rerender()}catch(e){}return}/* חוסר חדש ממתין לאישור (27.11.2026) */if(d.k==='hs'&&typeof window.hsPush==='function'){window.hsPush();return}if(d.k==='grp'&&window.GRP&&typeof GRP.open==='function'){GRP.open(d.id);return}/* מלאי שמור (2.12.2026, ord-rsv.js בשרת): התראה למנהל – פותח את ההזמנה */if(d.k==='ord'&&(isA()||isW())&&typeof V.oxOrd==='function'&&/^[A-Za-z0-9_-]{1,40}$/.test(String(d.id||''))){try{go('oxOrd',d.id)}catch(e){}return}if(d.k==='sec')pnTap(d.id)});
+ await P.addListener('pushNotificationActionPerformed',a=>{const d=a&&a.notification&&a.notification.data||{};/* 4.12.2026: עוזר ניהולי – התראה יומית (ai-assist.js) */if(d.k==='aia'&&typeof window.aiaOpen==='function'){try{window.aiaOpen('auto')}catch(e){}return}/* 3.12.2026: הזמנת רכש ממתינה לאישור (po.js) */if(d.k==='po'&&typeof window.poOpen==='function'){try{window.poOpen(d.id)}catch(e){}return}if(d.k==='s3'&&(isA()||isW())&&typeof V.st3==='function'){try{go('st3')}catch(e){}return}/* מרכז עבודה סבב 3: "הזכר לעובד" (tkNudge) – פותח את המשימות בלשונית "היום שלי" *//* רובוט כספית (caspit-bot.js בשרת): התראה למנהל – פותח את "סנכרון כספית" */if(d.k==='cx'&&isA()&&typeof V.cxSync==='function'){try{go('cxSync')}catch(e){}return}/* משמרות (shifts.js בשרת, shTick): תזכורת לעובד / זמנים בלי עובדים למנהל – פותח את טבלת המשמרות */if(d.k==='sh'&&(isA()||isW())&&typeof window.shOpen==='function'){try{window.shOpen()}catch(e){}return}if(d.k==='dr'&&(isA()||isW())&&typeof window.drOpen==='function'){try{window.drOpen(d.id)}catch(e){}return}if(d.k==='tk'&&(isA()||isW())&&typeof V.tk==='function'){try{TKT='my';if(window.TKW)TKW.d0=1;if(cur().v!=='tk')go('tk');else rerender()}catch(e){}return}/* חוסר חדש ממתין לאישור (27.11.2026) */if(d.k==='hs'&&typeof window.hsPush==='function'){window.hsPush();return}if(d.k==='grp'&&window.GRP&&typeof GRP.open==='function'){GRP.open(d.id);return}/* מלאי שמור (2.12.2026, ord-rsv.js בשרת): התראה למנהל – פותח את ההזמנה */if(d.k==='ord'&&(isA()||isW())&&typeof V.oxOrd==='function'&&/^[A-Za-z0-9_-]{1,40}$/.test(String(d.id||''))){try{go('oxOrd',d.id)}catch(e){}return}if(d.k==='secc'){/* 13.12.2026: "גיטי סיימה" – פותחים את השיחה, והתשובה נטענת (wkResume) */try{X.tab='chat';X.set=0;X.edit=0;X.mrv=0;go('sec');setTimeout(wkResume,500)}catch(e){}return}if(d.k==='sec')pnTap(d.id)});
  let p=await P.checkPermissions();
  /* 18.11.2026 (החלטת בעל העסק): גם עובד מתבקש פעם אחת – כשתוסף המשימות פעיל בעסק (bzF('tasks')); אם הבדיקה לא זמינה – מבקשים. אותו סימון lp-push-asked כמו אצל מנהל */
  if((isA()||(isW()&&pnTkOn()))&&(p.receive==='prompt'||p.receive==='prompt-with-rationale')){let asked=false;try{asked=localStorage.getItem('lp-push-asked')==='1'}catch(e){}
@@ -2173,15 +2213,17 @@ async function mediaSend(via,prep){
  X.msgs=X.msgs||[];X.mst=via==='image'?'מכינה את התמונה…':via==='pdf'?'מכינה את המסמך…':'בודקת את הסרטון…';rerender();scrollEnd();
  let p=null;
  try{p=await prep()}catch(e){X.mst='';rerender();return toast(e&&e.message||'לא הצלחנו להכין את הקובץ')}
- X.draft='';X.msgs.push({role:'u',text:cap||(via==='image'?'תמונה':via==='pdf'?'מסמך':'סרטון'),via,t:Date.now()});X.mst=via==='image'?'מתארת את התמונה…':via==='pdf'?'קוראת את המסמך…':'מעבדת את הסרטון…';rerender();scrollEnd();
- try{const d=Object.assign({},p.call);if(cap)d.cap=cap;const r=await fnCall('secMedia',d);
+ X.draft='';X.msgs.push({role:'u',text:cap||(via==='image'?'תמונה':via==='pdf'?'מסמך':'סרטון'),via,t:Date.now()});X.mst=via==='image'?'מתארת את התמונה…':via==='pdf'?'קוראת את המסמך…':'מעבדת את הסרטון…';const rid=p.call&&p.call.op==='see'?wkStart(via):'';rerender();scrollEnd();let wok=false;
+ try{const d=Object.assign({},p.call);if(cap)d.cap=cap;if(rid)d.rid=rid;let r;try{r=await fnCall('secMedia',d)}catch(e0){/* 13.12.2026: כמו בשאלה – חיבור שנותק, השרת ממשיך */
+   if(!(e0&&e0.offline)||!rid)throw e0;const mid=await wkWait(rid);if(mid===null)throw e0;if(mid&&!wkHas(mid)){const add=await wkFetch(mid,false);add.filter(m=>m.role==='a').forEach(m=>X.msgs.push(m))}wok=true;return}
+  wok=true;if(r.id&&wkHas(r.id))return;
   const cards=r.cards||[];X.msgs.push({role:'a',id:r.id||'',text:r.reply,src:r.src||[],ideas:[],th:null,cards,stale:false,mvia:via,t:Date.now()});
   if(via==='image'&&p.du&&r.id&&cards.some(c=>c.k==='scan'||c.k==='task')){X.media=X.media||{};X.media[r.id]=p.du}
   if(cards.length){X.fl=null;X.cl=null;eyStale()}
   if(Number.isFinite(r.pct))X.st.pct=r.pct;X.st.saving=r.saving?(X.st.saving||'month'):''}
  catch(e){const rs=e&&Object.prototype.hasOwnProperty.call(AIR,e.reason)?' (סיבה: '+AIR[e.reason]+')':'';X.msgs.push({role:'a',text:((e&&e.message)||'השליחה נכשלה. נסו שוב.')+rs,t:Date.now()});
   if(p.path){tok().then(t=>fetch(STB()+'/'+encodeURIComponent(p.path),{method:'DELETE',headers:{Authorization:'Firebase '+t}})).catch(()=>{})}}/* גיבוי: השרת וגם הניקוי המתוזמן מוחקים בכל מקרה */
- finally{X.mst='';p=null;if(cur().v==='sec')rerender();scrollEnd()}}
+ finally{if(rid)wkEnd(wok);X.mst='';p=null;if(cur().v==='sec')rerender();scrollEnd()}}
 CHG.secImgF=el=>{const f=el.files&&el.files[0];el.value='';const l=mlim();if(!f||!l||!l.img)return;
  mediaSend('image',async()=>{if(f.type&&!/^image\//.test(f.type))throw new Error('הקובץ אינו תמונה');
   const du=await fbShrink(await rdU(f));if(du.length>1400000)throw new Error('התמונה גדולה מדי');

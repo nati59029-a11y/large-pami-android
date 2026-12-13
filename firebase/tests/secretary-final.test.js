@@ -298,7 +298,7 @@ describe('קריטריון 6: בדיקת קובצי PDF (lib/sec-inv.js) – ע�
 // קריטריון 1: כל הפונקציות שאפשר לקרוא להן מהאפליקציה – אותו שער: לא מחובר, עובד, מנהל של עסק אחר, מנהל־על שאינו מנהל העסק.
 // בידוד: שום תשובה למנהל של עסק B לא מכילה נתון של עסק A; מנהל עם הגבלת סניפים לא רואה ולא תופס חשבונית של סניף אחר.
 const FNS = {
-  secState: {}, secConsent: { op: 'get' }, secSetup: {}, secChat: { text: 'מה המצב?' }, secChatLoad: {}, secMirrorPut: { op: 'off' }, secPrefs: { op: 'get' },
+  secState: {}, secConsent: { op: 'get' }, secSetup: {}, secChat: { text: 'מה המצב?' }, secChatProg: { op: 'get', rid: 'abcdefgh12' }, secChatLoad: {}, secMirrorPut: { op: 'off' }, secPrefs: { op: 'get' },
   secFacts: { op: 'list' }, secSens: { op: 'list' }, secRules: { op: 'list' }, secCal: { op: 'list' }, secImport: { op: 'plan' },
   secNotes: { op: 'list' }, secReports: { op: 'list' }, secHistory: { op: 'ask' },
   secInbox: { op: 'list' }, secSend: { id: 'x' }, secWaCfg: { op: 'get' },

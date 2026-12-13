@@ -1802,15 +1802,15 @@
    "id": "M127",
    "line": 3857,
    "snippet": "fsx('/tasks?documentId='+encodeURIComponent(tid)",
-   "fn": "FRM.fbTkF",
+   "fn": "FRM.fbTkF (פתיחת משימה מדף משוב, 12.12.2026)",
    "collection": "tasks",
    "op": "create",
    "rest": "POST /tasks?documentId={id}",
-   "condition": "כמו M43 (מנהל), עם הקצאה לעובד: to/toN/ow/owN, clt, np, wp, mi",
+   "condition": "מנהל בלבד (fbAdmin + תוספת המשימות); אותם שדות כמו FRM.tkAdd \"לעובד אחד\": to/toN/ow/owN, clt, np, wp, mi",
    "who": [
     "manager"
    ],
-   "note": "משוב: 'פתח משימה' מבדיקת דף (נוסף ב-main בלי שורת מיפוי; א8 12.12.2026 – הוסף במיזוג main, וגם הזזת +21 שורות מאחרי 3835)."
+   "note": "משימה לעובד מתוך משוב לקוח, עם שורת 'מה לשפר' ותמונת הדף (רשות)."
   }
  ],
  "fsbLine": 2763,

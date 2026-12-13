@@ -580,6 +580,14 @@ const REPLAY = {
       dl: iv(now + 5 * 3600000), pri: sv('h'), cat: sv('מלאי'), est: iv(30), ck: { arrayValue: { values: [sv('מדף 1'), sv('מדף 2')] } }, ckd: { arrayValue: {} } };
     return [await fsx(uid, '/tasks?documentId=' + encodeURIComponent(fresh('t')), { method: 'POST', body: JSON.stringify({ fields }) })];
   } },
+  // FRM.fbTkF (12.12.2026): משימה מדף משוב – מנהל, לעובד אחד, בדיוק השדות של האפליקציה
+  M127: { run: async (uid) => {
+    const now = Date.now(); const to = H.UID.employee;
+    const fields = { owner: sv(uid), by: sv(uid), role: sv('a'), txt: sv('לשפר את השירות בקופה\nלקוח: דנה · 0501234567'), cr: iv(now), due: iv(now + 4 * 86400000), st: sv('open'), open: sv('1'),
+      pr: sv(''), img: sv(''), sub: iv(0), doneBy: sv(''), note: sv(''), ok: iv(0), late: sv(''),
+      to: { arrayValue: { values: [sv(to)] } }, toN: { arrayValue: { values: [sv('עובד')] } }, ow: sv(to), owN: sv('עובד'), clt: iv(now), np: iv(0), wp: iv(0), mi: iv(1) };
+    return [await fsx(uid, '/tasks?documentId=' + encodeURIComponent(fresh('t')), { method: 'POST', body: JSON.stringify({ fields }) })];
+  } },
 };
 
 const ROLE_UID = { employee: H.UID.employee, manager: H.UID.manager, managerAdminsOnly: H.MANAGER_ONLY_ADMINS,

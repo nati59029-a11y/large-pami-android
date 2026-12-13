@@ -175,12 +175,12 @@ describe('שלב ד\' – שאלות, מחיר ומענה מיידי (נוסחי
     for (const t of ['מה המחיר ותוך כמה זמן יהיה מוכן?', 'מתי זה יהיה מוכן', 'כמה זמן לוקח?', 'מתי אפשר לאסוף']) assert.equal(EM.timeQ(t), true, t);
     for (const t of ['כמה עותקים צריך?', 'מאשרת', 'להוריד את השורה למטה', 'מה המחיר?']) assert.equal(EM.timeQ(t), false, t);
     assert.equal(EM.priceCan(LP), true); assert.equal(EM.priceCan(OTHER), false); assert.equal(EM.priceCan(EM.cfgOf(null, true)), false, 'המתג כבוי');
-    assert.match(EM.priceText(LP), /המחיר של דף אכיל בגודל A4: 24\.9 ₪\./);
-    assert.match(EM.ackText(LP, true), /^ההזמנה בטיפול, ונעדכן אתכם בכל שלב\.\nהמחיר של דף אכיל בגודל A4: 24\.9 ₪\.\n\nגיטי/); // 9.12.2026: נוסח ניטרלי
+    assert.match(EM.priceText(LP), /מחיר דף אכיל בגודל A4 הוא 24\.9 ₪\./);
+    assert.match(EM.ackText(LP, true), /^ההזמנה בטיפול, ונעדכן אתכם בכל שלב\.\nמחיר דף אכיל בגודל A4 הוא 24\.9 ₪\.\n\nגיטי/); // 9.12.2026: נוסח ניטרלי
     assert.doesNotMatch(EM.ackText(OTHER, false), /מחיר|גיטי/);
   });
   it('תקרות (D6): עד 8 הודעות אוטומטיות לשרשור, 5 תמונות להדפסה ישירה, 10 ביום לכתובת, 2 סבבי שאלות', () => {
-    assert.deepEqual([EM.THR_MAX, EM.PR_IMG_MAX, EM.PR_ADDR_DAY, EM.ASK_ROUNDS], [8, 5, 10, 2]);
+    assert.deepEqual([EM.THR_MAX, EM.PR_IMG_MAX, EM.PR_ADDR_DAY, EM.ASK_ROUNDS], [8, 5, 10, 5]);
   });
 });
 
@@ -216,7 +216,7 @@ describe('9.12.2026 – תיקון 2: עמודי PDF – כל עמוד דף נפ
     assert.equal(await EM.pdfPages(Buffer.from('not a pdf')), 0);
     const F = [{ type: 'application/pdf', pg: 3 }, { type: 'image/jpeg' }, { type: 'application/pdf' }];
     assert.equal(EM.pagesOf(F), 5);
-    assert.match(EM.priceLine(LP, 5), /24\.9 ₪ לדף \(5 דפים – 124\.5 ₪ בסך הכול\)/); assert.match(EM.priceLine(LP, 1), /^המחיר של דף אכיל בגודל A4: 24\.9 ₪\.$/);
+    assert.match(EM.priceLine(LP, 5), /24\.9 ₪ לדף \(5 דפים – 124\.5 ₪ בסך הכול\)/); assert.match(EM.priceLine(LP, 1), /^מחיר דף אכיל בגודל A4 הוא 24\.9 ₪\.$/);
     assert.match(EM.ackText(LP, true, 5), /\(5 דפים\) בטיפול[\s\S]*124\.5 ₪/);
   });
 });
@@ -357,7 +357,7 @@ describe('11.12.2026 – A4 מלא כברירת מחדל, פתיח, חתימה',
     for (const k of Object.keys(EM.TPL)) assert.ok(!/^שלום,/.test(EM.TPL[k].d), k + ': בלי "שלום," בברירת המחדל');
   });
   it('11.12.2026 – ממתין לאיסוף: נוסח wait (ברירת מחדל, עריכה, חתימה); סיבת "לטיפול" pickup', () => {
-    assert.equal(EM.TPL.wait.d, 'כדי לשמור על טריות הדף, ההזמנה ממתינה לאיסוף, והיא תודפס מיד כשתגיעו לחנות.');
+    assert.equal(EM.TPL.wait.d, 'ההזמנה נשלחה להדפסה, והיא תודפס תוך כמה דקות מההגעה לחנות.');
     assert.equal(EM.waitText(LP), EM.TPL.wait.d + '\n\n' + EM.sigOf(LP));
     assert.equal(EM.tplIn({ wait: 'ממתין לכם בחנות' }).tpl.wait, 'ממתין לכם בחנות');
     assert.deepEqual(EM.tplIn({ wait: 'ממתין {n}' }), { err: 'var', k: 'wait' }, 'אין משתנים בנוסח');
