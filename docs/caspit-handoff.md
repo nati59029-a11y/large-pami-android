@@ -495,3 +495,8 @@
 - **ממצא:** הדף שולח `chrome.runtime.sendMessage` לתוסף של כספית: `{ method:'pinpad_addon', useChannel:true, message:{ xml } }`, והתוסף מעביר ל-`com.google.chrome.valu.pinpad_addon` (PinPadAddon.exe). פקודות שנראו: `exit` (איפוס), `Command 003` (מצב המסוף – בתשובה `SmartRetailVersion HYP-ROUTE`, `ShvaCommStatus`, `CaspitCommStatus`, `TMSCommStatus`, גרסת SDK), `Command 001` (חיוב: `PanEntryMode PinPad`, `Mti 100`, `TranType 1`, `Amount` באגורות, `Currency 376`, `XField`, `RequestId`, `TimeoutInSeconds 60`, `TermNo 1`). תשובת ביטול: `<EMV_Output>` עם `Status 1038`, `AshStatus 706`. המסוף מתחבר לשב"א בעצמו (דרך Hyp) – שרת של כספית לא נדרש לעסקה.
 - הדף קורא גם `com.google.chrome.valu.file_manager` (`READ_FILE` של `C:\valu\manifest.json` – גרסת התוסף של כספית 2.85, ו-`recoveryToken.txt` – הערך לא נשמר בדוח).
 - **0.1.38:** ההודעות נחתכו ב-400 תווים → פירוק XML לתגיות (README). הצעד הבא: חיוב + ביטול (ואם אפשר עסקה קטנה מאושרת) – לקבל את רשימת השדות המלאה של `001` ושל `EMV_Output`, ואז חיבור הקופה של האפליקציה (בכרום במחשב הזה) למסוף.
+
+## 0.1.40 – שורות שלא צוירו ברשימת המבצעים (13.12.2026)
+- **ממצא (דוח היכרות 0.1.38, 13.12):** מעבר העמודים עובד (4 עמודים, 80 בסך הכול), אבל נקראו 62 – `partial 3`: בשלושה עמודים חסרו שורות שלא צוירו.
+- **תיקון:** אחרי הגלילה הרגילה, אם עדיין חסר – מקדמים את האב שגולל באמת של השורה האחרונה ב-80% מגובהו (או scrollIntoView), עד 12 פעמים או עד שאין שורות חדשות. אם עדיין חסר – `promoVals.vpd` (exp, got, מספר viewports, גבהים, שורות שצוירו – מספרים בלבד).
+- **שעות:** השעתי שומר את הקוד בלבד (`hrsSt`) בלי `fmt`; האבחון `fmt.d` מגיע רק בריצה הלילית (`flags.hrs`). הריצה הלילית האחרונה שנקראה (12.12 01:01Z) הייתה לפני 0.1.35.
