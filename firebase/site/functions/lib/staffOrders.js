@@ -329,7 +329,7 @@ async function setAppShipping(who, input) {
     // סבב 2 (ליקוי 1): הסכום שהלקוח אישר בקופה נשמר פעם אחת (לפני המשלוח הראשון). מעליו – רק בקישור תשלום, לא באסימון (appStatus.ready)
     // סבב 3: appApprovedDue – מה שאישר לשלם בכרטיס (הסכום פחות הזיכוי שחל בקופה, לפני חוסרים ומשלוח). קבוע: חוסר לא מגדיל אותו
     const first = pricing.appApprovedTotal == null ? { appApprovedTotal: pricing.total } : {};
-    if (pricing.appApprovedDue == null) first.appApprovedDue = sh(Math.max(0, (PR.fromShekels(pricing.total) || 0) - OM.creditAppliedOf(pricing)));
+    if (pricing.appApprovedDue == null) first.appApprovedDue = sh(Math.max(0, (PR.fromShekels(pricing.appApprovedTotal != null ? pricing.appApprovedTotal : pricing.total) || 0) - OM.creditAppliedOf(pricing)));
     tx.update(p.ref, Object.assign({ shippingFee: sh(fee), shippingFeeSetBy: who.uid, shippingFeeSetAt: at, total: sh(t.total) }, first));
     tx.update(ref, { appShipAt: at });
     tx.set(subc(ref, 'order_events').doc(), Object.assign({ type: 'price_change', fromStatus: order.status, toStatus: order.status, actorUid: who.uid, actorRole: who.role, at, data: { shippingSet: true }, visibility: 'manager' }, order.isDemo === true ? { isDemo: true } : {}));
