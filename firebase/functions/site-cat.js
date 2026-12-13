@@ -134,12 +134,20 @@ async function syncBiz(b, opt) {
   const C = await ctxOf(b, now);
   if (!C) return { ok: false, reason: 'no-cfg' };
   const prev = C.cs.get('last') || null;
-  const full = !!(opt && (opt.full || opt.manual)) || !prev || !Number.isFinite(prev.since) || prev.ctx !== C.ctx || !Number.isFinite(prev.fullAt) || now - prev.fullAt >= FULL_EVERY || now < prev.since;
+  const full = !!(opt && (opt.full || opt.manual)) || !prev || !Number.isFinite(prev.since) || prev.ctx !== C.ctx || !Number.isFinite(prev.fullAt) || now - prev.fullAt >= FULL_EVERY || now < prev.since
+    || await bakSince(C.db, prev.since);
   if (!full) {
     const r = await deltaBiz(b, C, prev, now);
     if (!r.escalate) return r;
   }
   return fullBiz(b, C, prev, now, opt);
+}
+
+// סבב 2 (ליקוי 2): מחיקת מלאי ושחזור (orders.js wipeAll/restoreAll) מוחקים / מחזירים prod בלי upd חדש ← הריצה הבאה מלאה.
+// stockBak: wAt (סוף המחיקה) / rAt (שחזור). קריאה של עד 3 מסמכים בריצת שינויים
+async function bakSince(db, since) {
+  const q = await db.collection('stockBak').orderBy('at', 'desc').limit(3).get();
+  return q.docs.some((d) => Math.max(Number(d.get('wAt')) || 0, Number(d.get('rAt')) || 0) >= since - DELTA_MARGIN);
 }
 
 // ריצת שינויים: prod שהשתנו (upd) – עדכון app של המקושרים. מוצר מוצג שלא מקושר ולא ידוע (skip) ← { escalate } (ריצה מלאה)

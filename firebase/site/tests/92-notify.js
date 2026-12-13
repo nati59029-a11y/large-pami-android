@@ -406,7 +406,26 @@ describe('שלב 2.5 – מיילים, Push והתראות (אמולטור)', ()
       await X.N.processMailQueue();
       const all = (await X.db.collection('notifications').where('orderId', '==', 'rn').get()).docs.map((d) => d.data());
       assert.deepEqual(all.filter((n) => n.channel === 'site').map((n) => n.kind).sort(), ['status_awaiting_packing', 'status_delivered', 'status_packing', 'status_ready', 'status_stock_check']);
-      assert.deepEqual(all.filter((n) => n.channel === 'email').map((n) => n.kind).sort(), ['status_awaiting_packing', 'status_ready'], 'רק "יש הכול" ו"מוכנה לאיסוף" במייל');
+      assert.deepEqual(all.filter((n) => n.channel === 'email').map((n) => n.kind).sort(), ['status_awaiting_packing', 'status_completed', 'status_ready'], '"יש הכול", "מוכנה לאיסוף" ו"נאספה, תודה" (החלטה 11) במייל');
+    });
+
+    it('החלטה 11: איסוף שהושלם באתר (picked_up) – מייל קצר "נאספה, תודה" אחד; שוטף – רק "נמסרה" + חשבונית (מייל אחד); משלוח – בלי', async () => {
+      const c = await mkOrder(X.db, { id: 'r11', status: 'ready' });
+      await tr('r11', 'picked_up');
+      const m = await expectMail('r11', c.email, 'status_completed', false);
+      assert.match(m.subject, /נאספה/);
+      await tr('r11', 'complete', 'system'); // "הושלמה" האוטומטי – בלי מייל נוסף
+      await assert.rejects(tr('r11', 'picked_up')); // מעבר חוזר לא אפשרי
+      await X.N.processMailQueue();
+      assert.deepEqual((await emailDocs(X.db, 'r11')).map((n) => n.kind), ['status_completed']);
+      const c2 = await mkOrder(X.db, { id: 'r11b', status: 'ready', terms: 'deferred' });
+      await tr('r11b', 'picked_up');
+      await expectMail('r11b', c2.email, 'status_delivered', true);
+      assert.deepEqual((await emailDocs(X.db, 'r11b')).map((n) => n.kind), ['status_delivered'], 'שוטף – מייל אחד בלבד');
+      await mkOrder(X.db, { id: 'r11c', status: 'out_for_delivery', kind: 'delivery' });
+      await tr('r11c', 'deliver');
+      await X.N.processMailQueue();
+      assert.equal((await emailDocs(X.db, 'r11c')).length, 0, 'משלוח בכרטיס – בלי מייל');
     });
 
     it('הזמנה שהצוות פתח: מייל הסטטוס של שלב 1 (order_status) – בלי כפילות, וחיוני לפי הסטטוס', async () => {

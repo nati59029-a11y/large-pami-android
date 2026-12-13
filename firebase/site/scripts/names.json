@@ -250,7 +250,7 @@
     "orders (א6)": ["appOrdId", "appSyncError"],
     "orders (א7)": ["appStatusAt"],
     "orders (החלטה 12)": ["appShipAt"],
-    "order_pricing (החלטה 12)": ["shippingFeeSetAt"],
+    "order_pricing (החלטה 12)": ["shippingFeeSetAt", "appApprovedTotal"],
     "app_status (א7)": ["oid", "ord", "st", "q", "due", "why", "v", "at", "poke", "miss", "res"],
     "orders (שלבים 3–5)": ["discounts", "creditUsed", "designId", "source"],
     "orders.discounts[]": ["source", "id", "amount"],

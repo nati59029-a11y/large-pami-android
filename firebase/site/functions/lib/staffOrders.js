@@ -326,7 +326,8 @@ async function setAppShipping(who, input) {
     if (pricing.shippingFee != null && PR.fromShekels(pricing.shippingFee) === fee) return { same: true, total: PR.fromShekels(pricing.total) };
     const t = OM.totalsOf(Object.assign({}, pricing, { shippingFee: sh(fee) }));
     if (!Number.isInteger(t.total) || t.total <= 0) throw pre('סכום ההזמנה לא תקין', 'bad-pricing');
-    tx.update(p.ref, { shippingFee: sh(fee), shippingFeeSetBy: who.uid, shippingFeeSetAt: at, total: sh(t.total) });
+    // סבב 2 (ליקוי 1): הסכום שהלקוח אישר בקופה נשמר פעם אחת (לפני המשלוח הראשון). מעליו – רק בקישור תשלום, לא באסימון (appStatus.ready)
+    tx.update(p.ref, Object.assign({ shippingFee: sh(fee), shippingFeeSetBy: who.uid, shippingFeeSetAt: at, total: sh(t.total) }, pricing.appApprovedTotal == null ? { appApprovedTotal: pricing.total } : {}));
     tx.update(ref, { appShipAt: at });
     tx.set(subc(ref, 'order_events').doc(), Object.assign({ type: 'price_change', fromStatus: order.status, toStatus: order.status, actorUid: who.uid, actorRole: who.role, at, data: { shippingSet: true }, visibility: 'manager' }, order.isDemo === true ? { isDemo: true } : {}));
     return { same: false, total: t.total, before: pricing.shippingFee == null ? null : pricing.shippingFee };

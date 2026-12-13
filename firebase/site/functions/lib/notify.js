@@ -81,9 +81,12 @@ function mailKindFor(order, kind) {
     case 'estimate_changed': return kind;
     // === שלב 2.13 – סוף ===
     case 'status_ready': return o.fulfillment === 'pickup' ? kind : null;          // "מוכנה לאיסוף" – רק באיסוף
-    case 'status_delivered': return o.paymentTerms === 'deferred' ? kind : null;   // שוטף: "נמסרה" + חשבונית מס
-    // החלטה 11 (12.12.2026): הזמנה בתור האפליקציה (appOrdId) שנאספה – מייל קצר "נאספה, תודה" (תור המיילים, פעם אחת: המעבר app_completed קורה פעם אחת)
-    case 'status_completed': return typeof o.appOrdId === 'string' && o.appOrdId && o.fulfillment === 'pickup' ? kind : null;
+    // החלטה 11 (12.12.2026, סבב 2 – כל איסוף שהושלם): מייל קצר "נאספה, תודה" (status_completed), פעם אחת – המעבר קורה פעם אחת בטרנזקציה.
+    // באתר: picked_up (מוכנה ← נמסרה). שוטף כבר מקבל כאן "נמסרה" + חשבונית – רק המייל הזה (מייל אחד). באפליקציה: app_completed (מוכנה ← הושלמה)
+    case 'status_delivered':
+      if (o.paymentTerms === 'deferred') return kind;                               // שוטף: "נמסרה" + חשבונית מס
+      return o.fulfillment === 'pickup' ? 'status_completed' : null;
+    case 'status_completed': return o.fulfillment === 'pickup' ? kind : null;    // app_completed: אין מייל אחר במעבר הזה (גם בשוטף)
     default: return null;
   }
 }

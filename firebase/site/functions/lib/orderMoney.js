@@ -236,9 +236,11 @@ async function chargeOnStockConfirmed(args) {
   const attempts = [];
   let reason = null;
   const auth = latestAuth(pays.docs);
-  if (due > 0 && auth) {
+  // סבב 2 (החלטה 12): autoCap = הסכום הכולל שמותר לגבות אוטומטית (מסגרת + אסימון) – מה שהלקוח אישר. מעליו ← קישור תשלום (remaining)
+  const capLeft = () => (Number.isInteger(a.autoCap) ? Math.max(0, a.autoCap - other - mine()) : Infinity);
+  if (due > 0 && auth && capLeft() > 0) {
     const authAg = ag(auth.get('authorizedAmount')) || 0;
-    const take = Math.min(due, authAg);
+    const take = Math.min(due, authAg, capLeft());
     const created = Date.parse(auth.get('createdAt') || '');
     const expiresAt = ms.authValidityHours && created ? created + ms.authValidityHours * 3600000 : null;
     const r = await PM.provider.capture({ idempotencyKey: a.idempotencyKey + ':capture', providerTxId: auth.get('providerTxId'), amount: take, authorizedAmount: authAg, expiresAt, now });
@@ -251,16 +253,19 @@ async function chargeOnStockConfirmed(args) {
       reason = r.result === 'expired' ? 'expired' : 'failed';
       await auth.ref.update(Object.assign({ attempts: FieldValue.arrayUnion({ at, result: r.result, code: r.code || null, by: lockRef.id }) }, r.result === 'expired' ? { status: 'expired' } : {}));
     }
-  } else if (due > 0) {
+  } else if (due > 0 && !auth) {
     reason = 'no-authorization';
   }
   if (due > 0) {
     // שכבה 2: אסימון כרטיס (רק אם נשמר במסמך תשלום של ההזמנה – דמה; בפועל: אם חברת הסליקה תומכת והלקוח הסכים, לא מאומת)
     const tok = pays.docs.find((d) => typeof d.get('cardToken') === 'string' && d.get('cardToken'));
-    if (tok) {
-      const r = await PM.provider.chargeToken({ idempotencyKey: a.idempotencyKey + ':token', cardToken: tok.get('cardToken'), amount: due });
+    const tAmt = Math.min(due, capLeft());
+    if (tok && tAmt <= 0) {
+      reason = reason || 'over-approved'; // מעל מה שהלקוח אישר – לא באסימון
+    } else if (tok) {
+      const r = await PM.provider.chargeToken({ idempotencyKey: a.idempotencyKey + ':token', cardToken: tok.get('cardToken'), amount: tAmt });
       attempts.push({ at, op: 'token', result: r.result, code: r.code || null });
-      if (r.result === 'charged') { parts.push({ method: 'token', amount: due, providerTxId: r.providerTxId, at }); due = 0; } else reason = reason || 'failed';
+      if (r.result === 'charged') { parts.push({ method: 'token', amount: tAmt, providerTxId: r.providerTxId, at }); due -= tAmt; if (due > 0) reason = reason || 'over-approved'; } else reason = reason || 'failed';
       if (r.result !== 'charged' && reason === 'expired') reason = 'expired';
     } else if (!reason) {
       reason = 'over-limit'; // ה8: חויב עד גובה המסגרת, ואין אסימון – קישור תשלום להפרש
@@ -587,6 +592,8 @@ async function startPaymentRetry(db, orderId, o) {
     const order = Object.assign({ id: s.id }, s.data());
     const prev = order.paymentRetry || {};
     const again = order.hold === 'payment_retry';
+    // סבב 2: o.once (הגשר מהאפליקציה) – קישור כבר נשלח על אותה נעילת חיוב (ניסיון מקביל) ← לא שולחים קישור/מייל נוסף
+    if (o.once && again && prev.chargeKey === o.chargeKey) return { dup: true };
     tx.update(ref, { hold: 'payment_retry', paymentRetry: {
       startedAt: again && prev.startedAt ? prev.startedAt : at, linkSentAt: at, deadline, reason: o.reason || null, chargeKey: o.chargeKey,
       tokenHash: S.hashToken(token), sentCount: (again ? prev.sentCount || 0 : 0) + 1, timeoutAlertedAt: null, paidAt: null,
@@ -597,6 +604,7 @@ async function startPaymentRetry(db, orderId, o) {
     return order;
   });
   if (!res) return { sent: false };
+  if (res.dup) return { sent: true, dup: true, mailSent: true };
   let mailSent = false;
   const to = res.contact && res.contact.email;
   if (to) {

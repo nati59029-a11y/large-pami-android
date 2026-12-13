@@ -312,4 +312,22 @@ describe('החלטות 8, 9, 14 (12.12.2026)', () => {
     await cfgA({ br: 'br2' });
     assert.equal((await tick()).mode, 'full');
   });
+
+  it('14 (סבב 2): מחיקת מלאי ושחזור ← הריצה הרגילה הבאה מלאה; המוצרים מוסתרים / חוזרים בלי {full:true}', async () => {
+    await cfgA();
+    await tick();
+    assert.equal((await get(SP('sp1'))).app.hidden, false);
+    assert.equal((await tick()).mode, 'delta'); // בלי מחיקה – ריצת שינויים
+    const w = await ok('wipeStock', MGR, { reqId: 'reqwipe' + Date.now().toString(36), confirm: 'מחק' });
+    assert.ok(w.n > 0);
+    let r = await tick();
+    assert.equal(r.mode, 'full');
+    assert.equal((await get(SP('sp1'))).app.hidden, true);
+    assert.equal((await get(SP('a_pD'))).app.hidden, true);
+    await ok('restoreStock', MGR, { reqId: 'reqrest' + Date.now().toString(36) });
+    r = await tick();
+    assert.equal(r.mode, 'full');
+    assert.equal((await get(SP('sp1'))).app.hidden, false);
+    assert.equal((await get(SP('a_pD'))).app.hidden, false);
+  });
 });

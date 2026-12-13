@@ -77,7 +77,7 @@ export async function orderView(root, ctx, id, banner) {
       <div class="sum tot"><span>סכום כולל${pr.totalOverride != null ? ' (נקבע ידנית)' : ''}</span><b id="tot">${ils(pr.total)}</b></div>
     </div></div>
     ${appShip ? `<div class="card" id="appship"><h3 style="margin-top:0">מחיר משלוח (הזמנה בתור האפליקציה)</h3>
-      <p class="note">ההזמנה מטופלת באפליקציה. כאן קובעים רק את מחיר המשלוח; הלקוח יחויב עליו בסיום הליקוט (מעבר לסכום שאושר בקופה – בקישור תשלום).</p>
+      <p class="note">ההזמנה מטופלת באפליקציה. כאן קובעים רק את מחיר המשלוח. בסיום הליקוט הלקוח יחויב אוטומטית רק עד הסכום שאישר בקופה; את ההפרש (המשלוח) ישלם בקישור תשלום שיישלח אליו במייל.</p>
       <label class="f"><span>מחיר משלוח (₪, כולל מע"מ)</span><input id="shipv" inputmode="decimal" dir="ltr" value="${esc(pr.shippingFee == null ? '' : pr.shippingFee)}"></label>
       <button class="btn w" id="saveship" style="min-height:44px">קבע מחיר משלוח</button></div>` : ''}
     ${mgr && costs ? `<div class="card cost"><b>רק מנהל:</b> רווח ${ils(costs.profit)}${costs.profitPercent != null ? ' (' + esc(costs.profitPercent) + '%)' : ''}${(costs.costMissing || []).length ? ' · חסרה עלות בחלק מהמוצרים' : ''}</div>` : ''}

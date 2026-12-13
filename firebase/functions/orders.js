@@ -458,7 +458,7 @@ async function wipeAll(db, w, input, coll, bak, mark, label) {
   const last = await lastBak(db, bak);
   const resume = !!last && last.get('st') === 'done';
   if (all.empty) {
-    if (resume) await last.ref.update({ st: 'wiped' });
+    if (resume) await last.ref.update({ st: 'wiped', wAt: now });
     await mark.set({ t: now, by: w.uid, k: 'wipe:' + coll, n: 0 }); return { ok: true, dup: false, n: 0 };
   }
   const subs = [];
@@ -476,7 +476,7 @@ async function wipeAll(db, w, input, coll, bak, mark, label) {
   await inChunks(db, add);
   if (resume) { if (add.length) await bref.update({ n: have.size + add.length }); } else await bref.update({ st: 'done' }); // מכאן הגיבוי שלם – רק עכשיו מוחקים
   await inChunks(db, all.docs.map((d, i) => subs[i].docs.map((x) => (b) => b.delete(x.ref)).concat([(b) => b.delete(d.ref)])));
-  await bref.update({ st: 'wiped' });
+  await bref.update({ st: 'wiped', wAt: Date.now() }); // wAt – site-cat: ריצה מלאה אחרי מחיקה (סבב 2, החלטה 14)
   await mark.set({ t: now, by: w.uid, k: 'wipe:' + coll, n: all.size, bak: bref.id });
   logger.info('wipe ' + coll, { biz: w.bizId || '', n: all.size, bak: bref.id, resume });
   return { ok: true, dup: false, n: all.size };
