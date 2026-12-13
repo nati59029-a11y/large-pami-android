@@ -1357,14 +1357,14 @@ const STEP = {
       await hoursSend(A.list, months, U.rid('ch'), run.srv);
       const info = hoursInfo(A, months);
       if (A.back) run.flags.back = run.flags.back || A.back;
-      if (A.br) run.flags.hrs = A.br;
+      if (A.br) { run.flags.hrs = A.br; if (A.br.fmt) info.fmt = A.br.fmt; } // 0.1.42: גם ב-info.hrs – השרת שומר מ-flags רק קוד והודעה
       else if (info.pm && info.pm.bad && !info.pm.ok) run.flags.hrs = { code: 'hours-month', msg: P.msgOf('hours-month') };
       return info;
     } catch (e) {
       const code = e && typeof e.code === 'string' ? e.code : 'tab';
       if (['wrong-page', 'needs-login'].includes(code)) throw e;
       run.flags.hrs = Object.assign({ code: /^hours-/.test(code) ? code : 'hours-fail', msg: String((e && e.message) || P.msgOf(code)).slice(0, 260) }, e && e.fmt ? { fmt: e.fmt } : {});
-      return { err: run.flags.hrs.code };
+      return Object.assign({ err: run.flags.hrs.code }, e && e.fmt ? { fmt: e.fmt } : {}); // 0.1.42: האבחון גם ב-info.hrs (מ-flags השרת שומר רק קוד והודעה)
     }
   },
   hk: (run) => hkStep(run), // 0.1.21: יתרות הקפה – כישלון לא מפיל את הריצה
@@ -1488,13 +1488,14 @@ function summary(run) {
   const prod = !!(i.catApply && !i.catApply.first && (run.flags && (run.flags.noImp || run.flags.noCat) || 'exportUpd' in i));
   return infoFit({ days: run.days, prod, cat: i.catalog ? { codes: i.catalog.codes } : null, first: i.catApply && i.catApply.first, sales: i.sales || {}, hrs: i.hours || null, hk: i.hk || null, nw: i.exportNew || null, price: i.exportPrice || null, upd: i.exportUpd || null, imp: run.flags && run.flags.noImp ? 'off' : 'on', flags: run.flags, ...(i.scr ? { scr: i.scr } : {}) });
 }
+// 0.1.42: השרת שומר מ-info.flags רק קוד והודעה (בלי fmt) – לכן אבחון קובץ השעות נשלח גם ב-info.hrs.fmt, וגם הוא מקוצר כאן (d) כשצריך
 // 0.1.35: השרת שומר את info רק עד 8000 תווים (מעבר לזה – רק הימים והקודים, וכל האבחון נעלם). לכן כשגדול מדי מוותרים קודם על תיאור הקבצים
 // (fmt.d של הקפה ואז של השעות), ואחר כך מקצרים את brd – כדי שהשאר (והאבחון החשוב יותר) יגיע
 const INFO_MAX = 7600;
 function infoFit(o) {
   if (!o.flags || JSON.stringify(o).length <= INFO_MAX) return o;
   const F = o.flags = JSON.parse(JSON.stringify(o.flags));
-  const steps = [() => F.hk && F.hk.fmt && delete F.hk.fmt.d, () => F.hrs && F.hrs.fmt && delete F.hrs.fmt.d, () => F.hrs && F.hrs.fmt && F.br && F.br.fmt && delete F.br.fmt.d,
+  const steps = [() => F.hk && F.hk.fmt && delete F.hk.fmt.d, () => F.hrs && F.hrs.fmt && delete F.hrs.fmt.d, () => o.hrs && o.hrs.fmt && o.hrs.fmt.d && (o.hrs = Object.assign({}, o.hrs, { fmt: Object.assign({}, o.hrs.fmt, { d: undefined }) })), () => F.hrs && F.hrs.fmt && F.br && F.br.fmt && delete F.br.fmt.d,
     () => F.hk && F.hk.brd && (F.hk.brd = brdCap(Object.assign({}, F.hk.brd, { pad: 'x'.repeat(3001) }))), () => F.back && F.back.brd && (F.back.brd = brdCap(Object.assign({}, F.back.brd, { pad: 'x'.repeat(3001) }))), () => F.br && F.br.brd && (F.br.brd = brdCap(Object.assign({}, F.br.brd, { pad: 'x'.repeat(3001) })))];
   for (const f of steps) { if (JSON.stringify(o).length <= INFO_MAX) break; f(); }
   return o;
