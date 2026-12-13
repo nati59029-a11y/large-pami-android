@@ -448,7 +448,8 @@ test('מצב היכרות: דוח מסונן, עד 1MB, בלי סודות שתו
   assert.equal(hf.hi, 1);
   assert.deepEqual(hf.kinds, [['text'], ['text', 'text', 'text', 'text', 'num', 'num'], ['date', 'time', 'time', 'time', 'num', 'num'], ['date', 'time', 'time', 'time', 'num', 'num']]);
   // פרטיות: אין שמות עובדים, טלפונים או שעות מהרשימה / מדף השעות / מהקובץ
-  for (const nm of ['שפרינצק', 'רוזנצוויג', 'טננבאום', '7654321', '7654322', '07:41', '15:58', '8:17', '07:39']) assert.ok(!txt.includes(nm), 'שם / טלפון / שעה של עובד בדוח: ' + nm);
+  const txtNoTs = txt.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?Z?/g, ''); // חותמות זמן ISO של הדוח עצמו (בריצה ב-08:17 UTC נמצא "8:17")
+  for (const nm of ['שפרינצק', 'רוזנצוויג', 'טננבאום', '7654321', '7654322', '07:41', '15:58', '8:17', '07:39']) assert.ok(!txtNoTs.includes(nm), 'שם / טלפון / שעה של עובד בדוח: ' + nm);
   assert.ok(rep.menu.some((l) => l.t === 'רשימת עובדים' && l.h === '#/employees'), JSON.stringify(rep.menu));
   // לא נלחצו: "עריכה", "עובד חדש", "הצג רק מנהלים", "יצוא לאקסל" של הרשימה, "הוספת כניסה ויציאה", ולא "עובדים" בתפריט
   assert.equal(await bo0.evaluate(() => localStorage.getItem('attHits')), null, 'לא נלחץ שום כפתור אסור');
@@ -1811,6 +1812,8 @@ test('0.1.35 שעות: קובץ עם טאבים (בשורה הראשונה אי�
     assert.deepEqual([d.file.kind, d.cols, d.rows], ['csv', 1, 6], JSON.stringify(d));
     assert.deepEqual(d.r[4].msg, ['אין נתונים'], JSON.stringify(d.r));
     assert.deepEqual(d.r[3].k, ['empty']); assert.equal(d.r[5].dt, 1); assert.equal(d.r[5].tm, 1);
+    // 0.1.42: השרת שומר מ-flags רק קוד והודעה – האבחון גם ב-info.hrs.fmt (שנשמר כמו שהוא)
+    assert.deepEqual(r.rep.info.hrs.fmt, r.rep.info.flags.hrs.fmt); assert.equal(r.rep.info.hrs.err, 'hours-format');
     const txt = JSON.stringify(r.rep);
     for (const w of HRS_NAMES) assert.ok(!txt.includes(w), 'שם / שעה בדיווח: ' + w);
   } finally { await hrsOff(); }
