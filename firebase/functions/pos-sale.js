@@ -556,6 +556,7 @@ async function saleIn(request) {
       const v = x && x.exists ? x.data() : null;
       if (!v) throw nf('card-tx-none', 'עסקת האשראי לא נמצאה', { i: p.i });
       if (v.st !== 'ok') throw pre('card-tx-st', 'עסקת האשראי לא אושרה', { i: p.i });
+      if (v.kind === 'ref') throw pre('card-tx-ref', 'זה זיכוי במסוף, לא חיוב', { i: p.i }); // 14.12.2026
       if (v.sale) throw pre('card-tx-used', 'עסקת האשראי כבר שייכת למכירה אחרת', { i: p.i });
       if (v.dev !== input.dev) throw pre('card-tx-dev', 'עסקת האשראי שייכת לקופה אחרת', { i: p.i });
       if (v.amt !== p.amt) throw pre('card-tx-amt', 'סכום התשלום שונה מסכום החיוב במסוף', { i: p.i });

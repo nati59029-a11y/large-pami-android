@@ -2990,23 +2990,25 @@ async function stnTerm(shape) {
 }
 const stnMsg = (shape, xml) => (shape === 'xml' ? { xml } : { positiveUseChannel: true, xml });
 // חיוב אחד במסוף → { st, appr?, last4?, msg? } לשרת. code – לתצוגה במחשב בלבד
+// job.kind 'ref' (14.12.2026) = זיכוי להחזרה: אותה פקודה עם TranType 53 (EMV.refund001); הלקוח מעביר שוב את הכרטיס
 async function stnCharge(job) {
+  const ref = job.kind === 'ref';
   const nm = await get('nm');
   const shape = nm && nm.ok && nm.tries ? (nm.tries.find((x) => !x.err) || {}).shape : 'pos';
   let term;
   try { term = await stnTerm(shape); } catch (e) {
-    return { r: { st: 'cancel', msg: 'המסוף לא זמין (' + String(e.code || 'fail').slice(0, 20) + ') – לא חויב' }, code: 'term-' + (e.code || 'fail') }; // 001 לא נשלח
+    return { r: { st: 'cancel', msg: 'המסוף לא זמין (' + String(e.code || 'fail').slice(0, 20) + ') – ' + (ref ? 'לא זוכה' : 'לא חויב') }, code: 'term-' + (e.code || 'fail') }; // 001 לא נשלח
   }
   const ka = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 20e3); // ה-service worker נשאר ער בזמן החיוב
   let r;
-  try { r = await (self.__cxTest.nmSend || nmSend)(stnMsg(shape, EMV.sale001(job.amt, term, Date.now())), STN_NM_MS); } finally { clearInterval(ka); }
-  if (r.err === 'nm-missing' || r.err === 'nm-forbidden') return { r: { st: 'cancel', msg: 'הגשר למסוף לא מותקן במחשב – לא חויב' }, code: r.err };
-  if (r.err) return { r: { st: 'unk', msg: 'אין תשובה מהמסוף – בדקו במסוף אם החיוב עבר' }, code: r.err };
+  try { r = await (self.__cxTest.nmSend || nmSend)(stnMsg(shape, EMV.sale001(job.amt, term, Date.now(), ref)), STN_NM_MS); } finally { clearInterval(ka); }
+  if (r.err === 'nm-missing' || r.err === 'nm-forbidden') return { r: { st: 'cancel', msg: 'הגשר למסוף לא מותקן במחשב – ' + (ref ? 'לא זוכה' : 'לא חויב') }, code: r.err };
+  if (r.err) return { r: { st: 'unk', msg: 'אין תשובה מהמסוף – בדקו במסוף אם ' + (ref ? 'הזיכוי' : 'החיוב') + ' עבר' }, code: r.err };
   const c = EMV.classify001(EMV.xmlOf(r.reply));
   const out = { st: c.st };
-  if (c.st === 'ok') { out.appr = c.appr; out.last4 = c.last4; }
+  if (c.st === 'ok') { out.appr = c.appr; out.last4 = c.last4; if (c.brand) out.brand = c.brand; }
   if (c.msg) out.msg = c.msg;
-  return { r: out, code: c.code, ms: r.ms };
+  return Object.assign({ r: out, code: c.code, ms: r.ms }, c.shape ? { shape: String(c.shape).slice(0, 40) } : {});
 }
 // שליחת תוצאה – 3 ניסיונות; לא הצליח → stnPend (נשלח שוב בסבב הבא). שגיאה ודאית מהשרת (העסקה כבר הוכרעה / לא נלקחה) – לא חוזרים
 async function stnDone(id, r) {
@@ -3049,11 +3051,11 @@ async function stnLoop() {
       if (j.off) { await stnSet({ off: true, beat: Date.now(), err: null }); await sleep(25e3); continue; }
       await stnSet({ off: false, beat: Date.now(), err: null });
       if (!j.job) continue;
-      if (nmBusy) { await stnDone(j.job.id, { st: 'cancel', msg: 'המחשב היה באמצע בדיקת מסוף – לא חויב' }); continue; }
+      if (nmBusy) { await stnDone(j.job.id, { st: 'cancel', msg: 'המחשב היה באמצע בדיקת מסוף – ' + (j.job.kind === 'ref' ? 'לא זוכה' : 'לא חויב') }); continue; }
       nmBusy = true;
       let res;
       try { res = await stnCharge(j.job); } catch (e) { res = { r: { st: 'unk', msg: 'תקלה בעמדה – בדקו במסוף' }, code: 'crash' }; } finally { nmBusy = false; }
-      await stnSet({ last: { at: Date.now(), amt: j.job.amt, st: res.r.st, code: String(res.code || '').slice(0, 30), ms: res.ms || null } });
+      await stnSet({ last: Object.assign({ at: Date.now(), amt: j.job.amt, kind: j.job.kind === 'ref' ? 'ref' : 'sale', st: res.r.st, code: String(res.code || '').slice(0, 30), ms: res.ms || null }, res.shape ? { shape: res.shape } : {}) });
       await stnDone(j.job.id, res.r);
     }
   } finally { stnRun = false; }

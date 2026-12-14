@@ -176,7 +176,7 @@ test('0.1.39: עמדת מסוף – לא מופעלת בלי בדיקת חיבו
     await chrome.storage.local.remove(['nm', 'stn', 'ppTerm', 'stnPend']);
     const a = await self.__cxTest.stnToggle(true);
     const calls = [], nmMsgs = [];
-    let jobs = [{ id: 'K1_crabcdef01', amt: 4990, n: 1 }];
+    let jobs = [{ id: 'K1_crabcdef01', amt: 4990, n: 1 }, { id: 'K1_crabcdef03', amt: 100, n: 1, kind: 'ref' }];
     let doneFail = 0;
     const of = self.fetch;
     self.fetch = async (url, o) => {
@@ -212,8 +212,11 @@ test('0.1.39: עמדת מסוף – לא מופעלת בלי בדיקת חיבו
   const done = r.calls.filter((c) => c.op === 'done');
   assert.deepEqual(done[0].r, { st: 'ok', appr: '0123456', last4: '1234' });
   assert.equal(done[0].id, 'K1_crabcdef01');
+  // 14.12: זיכוי – TranType 53, בלי SwitchSend
+  assert.match(r.nmMsgs[2], /<TranType>53<[\s\S]*<Amount>100</); assert.doesNotMatch(r.nmMsgs[2], /SwitchSend/); assert.match(r.nmMsgs[1], /<TranType>1</);
+  assert.equal(done[1].id, 'K1_crabcdef03'); assert.equal(done[1].r.st, 'ok');
   assert.equal(r.st1.ppTerm, '0881234');
-  assert.equal(r.st1.stn.last.st, 'ok');
+  assert.equal(r.st1.stn.last.st, 'ok'); assert.equal(r.st1.stn.last.kind, 'ref');
   assert.ok(!JSON.stringify(r.calls).includes('0881234'), 'מספר המסוף לא נשלח לשרת');
   assert.equal(r.nmMsgs.filter((x) => /<Command>003</.test(x)).length, 1, '003 פעם אחת – מספר המסוף נשמר');
   assert.equal(r.pend.length, 1); assert.equal(r.pend[0].id, 'K1_crabcdef02');

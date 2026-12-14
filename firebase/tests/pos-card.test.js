@@ -458,6 +458,32 @@ describe('pinpad – מסוף במחשב החנות (cxPP)', () => {
     assert.equal((await get('poscard/' + s2.r.id)).st, 'ok');
   });
 
+  it('14.12 זיכוי להחזרה: רק pinpad; סכום = ההחזר באשראי; זיכוי אחד (ניסיון חוזר רק אחרי כישלון); העמדה מקבלת kind ref; לא מתבטל מהקופה', async () => {
+    await set('posret/R1', { id: 'R1', amt: 4990, refunds: [{ m: 'card', amt: 4990 }] });
+    await set('posret/R2', { id: 'R2', amt: 1000, refunds: [{ m: 'cash', amt: 1000 }] });
+    await cfgSet('mock');
+    assert.equal(R(await start(CASH, { ret: 'R1' })), 'ref-mode');
+    await cfgSet('pinpad'); await beat();
+    assert.equal(R(await start(CASH, { ret: 'R9' })), 'no-ret');
+    assert.equal(R(await start(CASH, { ret: 'R2', amt: 1000 })), 'ret-no-card');
+    assert.equal(R(await start(CASH, { ret: 'R1', amt: 4000 })), 'ret-amt');
+    assert.equal(R(await start(CASH, { ret: 'bad/x' })), 'bad-ret');
+    const s1 = await start(CASH, { ret: 'R1' });
+    assert.equal(R(s1), 'ok'); assert.equal(s1.r.kind, 'ref'); assert.equal(s1.r.ret, 'R1');
+    assert.equal((await get('posret/R1')).ppr, s1.r.id);
+    assert.equal(R(await start(CASH, { ret: 'R1' })), 'ret-card-busy');
+    const a = await pp({ op: 'next' });
+    assert.deepEqual(a.body.job, { id: s1.r.id, amt: 4990, n: 1, kind: 'ref' });
+    await pp({ op: 'done', id: s1.r.id, r: { st: 'no' } });
+    const s2 = await start(CASH, { ret: 'R1' }); // הקודם נדחה – מותר שוב
+    assert.equal(R(s2), 'ok');
+    await pp({ op: 'next' });
+    await pp({ op: 'done', id: s2.r.id, r: { st: 'ok', appr: '0654321', last4: '4321' } });
+    assert.equal(R(await start(CASH, { ret: 'R1' })), 'ret-card-done');
+    assert.equal(R(await call('posCardCancel', CASH, { id: s2.r.id })), 'ref-void');
+    assert.equal((await get('poscard/' + s2.r.id)).sale, 'ret:R1'); // לא "חיוב בלי מכירה" ולא נקשר למכירה
+  });
+
   it('cxPP: אסימון שגוי → 401; מצב לא pinpad → off; פעולה / שדה זרים → 400; next ממתין לעבודה חדשה (onSnapshot) ומחזיר אותה', async () => {
     assert.equal((await pp({ op: 'next' }, A + '.' + 'Z'.repeat(43))).code, 401);
     await cfgSet('mock');

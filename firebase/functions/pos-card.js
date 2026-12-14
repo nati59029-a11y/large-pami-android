@@ -29,6 +29,10 @@
 //   • posCardStatus – לא נלקחה תוך PP_CLAIM_MS → 'cancel' (בטוח שלא נשלח, בטרנזקציה מול ppClaim); נלקחה ואין תשובה PP_RUN_MS → 'unk'.
 //   • posCardCancel – לא נלקחה → 'cancel'; כבר נשלחה למסוף → 'unk' ("בטלו במסוף"), והתוצאה מהעמדה עוד תכריע.
 //   • ביטול חיוב שאושר – רק במסוף (refund זורק → החיוב נשאר 'ok').
+// 14.12.2026 – זיכוי במסוף להחזרה (רק pinpad): posCardStart({ dev, inst, amt, ref, ret }) – ret = מזהה ההחזרה (posret) שאושרה בשרת.
+//   הסכום חייב להיות בדיוק ההחזר באשראי של ההחזרה (refunds m:'card'). זיכוי אחד להחזרה: posret.ppr = הניסיון האחרון, וניסיון חדש
+//   מותר רק כשהקודם נכשל / בוטל (no / cancel / err). הרשומה: kind 'ref', ret, sale = 'ret:<id>' – לא נקשרת למכירה, לא "חיוב בלי מכירה"
+//   ולא מתבטלת מהקופה (ביטול זיכוי – במסוף). העמדה שולחת TranType 53 (הלקוח מעביר שוב את הכרטיס).
 
 const { HttpsError } = require('firebase-functions/v2/https');
 const { defineSecret } = require('firebase-functions/params');
@@ -44,6 +48,8 @@ const CRED = 'private/posCard';
 const CFG = 'poscfg/card';
 const AMT_MAX = 5000000; // 50,000 ₪ – תקרה לעסקה אחת במסוף
 const ID_RE = /^K[1-9][0-9]{0,3}_[A-Za-z0-9_-]{6,64}$/;
+const RET_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const REF_RETRY = ['no', 'cancel', 'err']; // זיכוי קודם שנכשל בוודאות – אפשר לנסות שוב
 const CTRL = /[\u0000-\u001f\u007f]/;
 const { bad, pre, deny, nf } = G;
 const keysOk = (o, ks) => { for (const k of Object.keys(o)) if (!ks.includes(k)) throw bad('bad-input', 'קלט לא תקין: ' + String(k).slice(0, 20)); };
@@ -87,7 +93,7 @@ const credFull = (c) => !!(c && c.term && c.user && c.pass);
 // מה שהקופה רואה – בלי pid ובלי שום פרט של הספק
 function pub(id, r) {
   const o = { id, st: r.st, amt: r.amt, n: r.n || 1, tx: r.tx || 'reg' };
-  for (const k of ['appr', 'last4', 'brand', 'msg', 'sale', 'mock']) if (r[k] != null) o[k] = r[k];
+  for (const k of ['appr', 'last4', 'brand', 'msg', 'sale', 'mock', 'kind', 'ret']) if (r[k] != null) o[k] = r[k];
   return o;
 }
 
@@ -179,7 +185,9 @@ async function cfgIn(request) {
 async function startIn(request) {
   const input = inputObject(request);
   const { who, db } = await G.gate(request, { sell: true });
-  keysOk(input, ['dev', 'inst', 'amt', 'n', 'ref']);
+  keysOk(input, ['dev', 'inst', 'amt', 'n', 'ref', 'ret']);
+  const ret = input.ret == null ? null : input.ret;
+  if (ret !== null && (typeof ret !== 'string' || !RET_RE.test(ret))) throw bad('bad-ret', 'מזהה החזרה לא תקין');
   if (K.isPractice(input.dev) || K.isPractice(input.ref)) throw bad('practice', 'מצב תרגול – אשראי במסוף לא זמין');
   if (!K.isDev(input.dev)) throw bad('bad-dev', 'קוד קופה לא תקין');
   if (!K.isInst(input.inst)) throw bad('bad-inst', 'מזהה מכשיר לא תקין');
@@ -190,6 +198,8 @@ async function startIn(request) {
   if (mode === 'mock' && !PV.mockOk()) throw pre('mock-prod', 'מסוף מדומה זמין רק בסביבת בדיקה. פנו למנהל המערכת.'); // סבב 2 (ליקוי 5)
   const { d, cfg } = await devChk(db, input.dev, input.inst);
   const ins = instOf(input.n, amt, cfg);
+  if (ret && mode !== 'pinpad') throw pre('ref-mode', 'זיכוי מהקופה זמין רק במסוף שמחובר למחשב החנות. זכו במסוף.');
+  if (ret && ins.n !== 1) throw bad('bad-inst', 'זיכוי – עסקה רגילה בלבד');
   if (mode === 'pinpad') {
     if (ins.n !== 1) throw pre('pp-inst', 'תשלומים במסוף שמחובר למחשב – עוד לא נתמך. בחרו עסקה רגילה.');
     const c = await db.doc(CFG).get();
@@ -203,11 +213,29 @@ async function startIn(request) {
     const s = await tx.get(ref);
     if (s.exists) {
       rec = s.data();
-      if (rec.amt !== amt || (rec.n || 1) !== ins.n) throw pre('ref-used', 'מזהה הניסיון כבר שימש לחיוב אחר');
+      if (rec.amt !== amt || (rec.n || 1) !== ins.n || (rec.ret || null) !== ret) throw pre('ref-used', 'מזהה הניסיון כבר שימש לחיוב אחר');
       return;
     }
-    rec = Object.assign({ id, st: 'wait', amt, n: ins.n, tx: ins.tx, ref: input.ref, dev: input.dev, br: d.br || '_', by: who.uid, at: now, upd: now, mode, sale: null }, mode === 'mock' ? { mock: true } : {});
+    let rr = null;
+    if (ret) {
+      rr = db.doc('posret/' + ret);
+      const r0 = await tx.get(rr);
+      if (!r0.exists) throw nf('no-ret', 'ההחזרה לא נמצאה');
+      const rd = r0.data();
+      const cardAmt = (Array.isArray(rd.refunds) ? rd.refunds : []).filter((x) => x && x.m === 'card').reduce((a, x) => a + (Number.isInteger(x.amt) ? x.amt : 0), 0);
+      if (!cardAmt) throw pre('ret-no-card', 'בהחזרה הזו אין החזר באשראי');
+      if (amt !== cardAmt) throw pre('ret-amt', 'סכום הזיכוי שונה מההחזר באשראי שאושר');
+      if (rd.ppr) {
+        const p0 = await tx.get(db.doc('poscard/' + rd.ppr));
+        const pst = p0.exists ? p0.get('st') : 'err';
+        if (pst === 'ok') throw pre('ret-card-done', 'הזיכוי להחזרה הזו כבר בוצע');
+        if (!REF_RETRY.includes(pst)) throw pre('ret-card-busy', 'יש זיכוי פתוח להחזרה הזו – בדקו במסוף לפני ניסיון נוסף');
+      }
+    }
+    rec = Object.assign({ id, st: 'wait', amt, n: ins.n, tx: ins.tx, ref: input.ref, dev: input.dev, br: d.br || '_', by: who.uid, at: now, upd: now, mode, sale: ret ? 'ret:' + ret : null },
+      mode === 'mock' ? { mock: true } : {}, ret ? { kind: 'ref', ret } : {});
     tx.create(ref, rec);
+    if (rr) tx.update(rr, { ppr: id, upd: now });
     made = true;
   });
   if (!made) return Object.assign(pub(id, rec), { dup: true });
@@ -272,6 +300,7 @@ async function cancelIn(request) {
     if (rec.st !== 'ok') { await logIt(db, who, 'cardCancel', rec); return pub(id, rec); }
   }
   if (rec.st === 'ok') {
+    if (rec.kind === 'ref') throw pre('ref-void', 'ביטול זיכוי שבוצע – במסוף בלבד');
     if (rec.sale) throw pre('card-in-sale', 'החיוב כבר שייך למכירה ' + rec.sale + ' – ביטול דרך החזרה');
     if (!canVoid(who, role, rec)) throw deny('not-lead', 'ביטול חיוב שאושר – רק מי שחייב, אחראי משמרת או מנהל');
     // ליקוי 1: קודם 'voiding' בטרנזקציה (posSale מקבל רק 'ok' בדיוק, וביטול מקביל לא מבצע החזר שני), ורק אחר כך ההחזר אצל הספק
@@ -361,7 +390,7 @@ async function ppClaim(db, now) {
       tx.update(ref, { ppc: now, upd: now });
       return x;
     });
-    if (got) return { id: got.id, amt: got.amt, n: got.n || 1 };
+    if (got) return Object.assign({ id: got.id, amt: got.amt, n: got.n || 1 }, got.kind === 'ref' ? { kind: 'ref' } : {});
   }
   return null;
 }
@@ -385,6 +414,6 @@ async function logIt(db, who, k, rec) {
 const FNS = { posCardCfg: cfgIn, posCardStart: startIn, posCardStatus: statusIn, posCardCancel: cancelIn, posCardList: listIn };
 for (const [n, f] of Object.entries(FNS)) exports[n] = onCall({ secrets: [CARD_ENC_KEY] }, G.wrap(n, f));
 Object.defineProperty(exports, '_core', { enumerable: false, value: {
-  AMT_MAX, ID_RE, FINAL, OPEN, asOpen, PP_STALE, PP_CLAIM_MS, PP_RUN_MS, ppAge, ppCancel, ppOn, ppBeat, ppClaim, ppDone, amtOf, instOf, modeOf, credOf, credFull, pub, PV,
+  AMT_MAX, ID_RE, RET_RE, FINAL, OPEN, asOpen, PP_STALE, PP_CLAIM_MS, PP_RUN_MS, ppAge, ppCancel, ppOn, ppBeat, ppClaim, ppDone, amtOf, instOf, modeOf, credOf, credFull, pub, PV,
   call: Object.fromEntries(Object.entries(FNS).map(([n, f]) => [n, () => G.wrap(n, f)])),
 } });
