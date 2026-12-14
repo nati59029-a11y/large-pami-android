@@ -1556,7 +1556,8 @@ test('0.1.44 סבב שני: כספית שומרת אחרי 5 שניות – בס
     assert.equal(s.st.lastRun.st, 'ok', JSON.stringify(s.st.lastRun));
     assert.equal(rep.info.flags.br, undefined, JSON.stringify(rep.info.flags));
     assert.equal(rep.info.brd, undefined);
-    assert.ok((await picks()).split(';').filter((x) => x === 'נחל לכיש').length >= 3, 'נחל לכיש נבחר גם בסבב השני: ' + (await picks()));
+    // לפני 0.1.44 אותו מצב נגמר ב-branch-switch. בסבב השני: או שהסניף כבר מוצג אחרי הטעינה מחדש (נשמר בינתיים), או בחירה נוספת
+    assert.ok((await picks()).startsWith('נחל לכיש;נחל לכיש;'), 'שתי השיטות של הסבב הראשון: ' + (await picks()));
     assert.equal(await store0(), 'יהודה הנשיא', 'חזרה ליהודה הנשיא');
   } finally { await ls({ brFail: null, brCommitMs: null, brCommits: null, store: 'יהודה הנשיא' }); }
 });
