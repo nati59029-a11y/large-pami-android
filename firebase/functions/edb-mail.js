@@ -1925,7 +1925,7 @@ async function pvOp(request, o0) {
   if (!isMember(who)) throw new HttpsError('permission-denied', 'רק מנהל או עובד של העסק יכולים לשלוח ללקוחות של העסק', { reason: 'not-member' });
   if (!R.hasPerm(who, 'edb')) throw new HttpsError('permission-denied', 'אין לך הרשאה לדף אכיל', { reason: 'no-perm' });
   if (input.op === 'knok') return knOkOp(input, who); // "בכל פעם – לענות לבד?" (מנהל / עובד עם edb – כמו rep)
-  const op = ['send', 'ver', 'mail', 'auto', 'dsend', 'back', 'rep', 'print', 'resume', 'knsend'].includes(input.op) ? input.op : '';
+  const op = ['send', 'ver', 'mail', 'auto', 'dsend', 'back', 'rep', 'print', 'resume', 'knsend', 'okm'].includes(input.op) ? input.op : '';
   if (op === 'mail' || op === 'auto') return op === 'mail' ? mailOp(input, who) : autoOp(input, who);
   const mid = String(input.mid || '');
   if (!op || !MID_RE.test(mid)) throw new HttpsError('invalid-argument', 'בקשה לא תקינה', { reason: 'bad-input' });
@@ -1947,6 +1947,17 @@ async function pvOp(request, o0) {
     return { ok: true, st: st || ((s.get('pv') || {}).st || '') };
   }
   if (op === 'dsend' || op === 'back') return draftOp(op, input, who, db, mref, s, now);
+  // 14.12.2026 (בעל העסק): הדפיסו לבד ("פתח להדפסה") ולוחצים "טופל" – הודעת "הודפס בהצלחה" ללקוחה לפני הסימון. פעם אחת (נעילה okm)
+  if (op === 'okm') {
+    const cfg = await gCfg(db);
+    const m = await claim(db, mref, 'okm', (v) => !v || v.st === 'err', { st: 'sending', at: now });
+    if (!m) return { ok: true, okm: 'taken' };
+    const r = await thrSend(db, m, EM.okText(cfg, now), null, false, now, mref);
+    await mref.update({ okm: r.sent ? { st: 'sent', at: now, by: who.uid } : { st: 'err', why: r.no, at: now } });
+    await db.collection('sec_log').doc().set(Object.assign(C.logData(who.uid, 'emp', r.sent ? 'edbmOkRep' : 'edbmOkNo', { tgt: mref.id, note: r.sent ? '' : r.no }), { ch: 'mail' }));
+    if (!r.sent) throw new HttpsError('unavailable', PV_ERR[r.no] || 'השליחה נכשלה', { reason: r.no });
+    return { ok: true, okm: 'sent' };
+  }
   if (op === 'rep' || op === 'print' || op === 'resume') return todoOp(op, input, who, db, mref, s, now, tst);
   if (op === 'knsend') return knSendOp(input, who, db, mref, s, now);
   const alb = Array.isArray(input.alb) ? input.alb : [];
