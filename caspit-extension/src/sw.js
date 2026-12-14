@@ -1071,7 +1071,7 @@ async function hoursBr(tab, months) {
     ids.add(id);
     const pg = await runFlow(tab, 'hrsPage', {}, null, true);
     if (!pg.ok) throw P.err('hours-fail', `דף השעות של עובד לא נטען (צעד ${(pg.miss || 0) + 1})`);
-    const e = { id: String(id), nm: String(row.nm || '').slice(0, 60), m: {}, z: {} };
+    const e = { id: String(id), nm: String(row.nm || '').slice(0, 60), m: {}, z: {}, nc: {} };
     let moved = false, bad = false;
     for (const ym of [cur].concat(months.filter((x) => x !== cur))) {
       if (ym !== cur) {
@@ -1096,7 +1096,7 @@ async function hoursBr(tab, months) {
       // 0.1.15: היצוא הצליח ופוענח, ואין בו אף שורה – לא מחודש אחר (out) ולא שורה שלא פוענחה (bad) – כל השעות של העובד בחודש נמחקו בכספית → מועמד ל-empty.
       // רק החודש הנוכחי (ברירת המחדל של הדף); בחודש הקודם אי אפשר לוודא שהבחירה נקלטה כשהקובץ ריק. יצוא שנכשל / מבנה לא מוכר – נזרק למעלה, ולא מגיע לכאן
       else if (ym === cur && !p.out && !p.bad && !p.noCols) e.z[ym] = 1;
-      if (p.noCols) out.ncol = (out.ncol || 0) + 1; // 0.1.44: קובץ מקוצר של חודש בלי נוכחות – אין שורות ולא empty (רק נספר)
+      if (p.noCols) { e.nc[ym] = 1; out.ncol = (out.ncol || 0) + 1; } // 0.1.44: קובץ מקוצר של חודש בלי נוכחות – אין שורות ולא empty (רק נספר)
     }
     // חזרה לחודש הנוכחי (אם כספית זוכרת את הבחירה). לא אושרה (הערך בפקד "בחר חודש" לא התחלף) – היצוא הבא עלול להיות מהחודש הקודם,
     // ולכן אין empty לאף עובד בסניף הזה בריצה הזו (zOff)
