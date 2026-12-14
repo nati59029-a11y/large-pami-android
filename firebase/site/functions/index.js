@@ -3,10 +3,11 @@
 //   scanDocument       – זיהוי חשבונית, מוצר או טופס משוב דרך Gemini, עם המפתח בכספת של השרת.
 //   registerPushToken  – רישום הטלפון להתראות: staff/{uid}.pushTokens.
 //   reportBackupStatus – עדכון מצב הגיבוי: app_backup_status/{uid} של השולח בלבד.
-//   getBackupKey       – מפתח הצפנה קבוע לכל משתמש, נגזר מ-BACKUP_MASTER_KEY ומהמזהה שלו.
+//   getBackupKey       – מפתח הצפנה קבוע לכל משתמש, נגזר מ-SITE_BACKUP_MASTER_KEY ומהמזהה שלו.
 // כולן: רק מנהל (admins/{uid}) או עובד פעיל (staff/{uid}.active == true). התפקיד נקרא מהמסד בכל קריאה.
 
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { HttpsError } = require('firebase-functions/v2/https');
+const { onCall } = require('./lib/siteMode'); // ב1/א1: כל סוגי הפונקציות עטופים במתג SITE_MODE (lib/siteMode.js)
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { defineSecret, defineInt, defineString } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
@@ -25,7 +26,8 @@ setGlobalOptions({ region: REGION, maxInstances: 5 });
 
 // ---- סודות (Secret Manager). באמולטור: ערכי דמה מתוך functions/.secret.local, שלא נכנס למאגר ----
 const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
-const BACKUP_MASTER_KEY = defineSecret('BACKUP_MASTER_KEY');
+// ב1/א5 (14.12.2026, החלטה ה3): סוד נפרד לאתר – לא BACKUP_MASTER_KEY של האפליקציה (אותו פרויקט). שם המשתנה בקוד נשאר כדי לא לשנות שורות אחרות.
+const BACKUP_MASTER_KEY = defineSecret('SITE_BACKUP_MASTER_KEY');
 
 // ---- הגדרות שאפשר לשנות בלי לגעת בקוד (functions/.env) ----
 const SCAN_DAILY_LIMIT = defineInt('SCAN_DAILY_LIMIT', { default: 100, description: 'מספר זיהויים מותר ביום לכל משתמש' });
@@ -158,7 +160,7 @@ exports.createWholesaleCustomer = onCall((request) => catalog.createWholesaleCus
 // =====================================================================================
 const checkout = require('./lib/checkout');
 const sessions = require('./lib/sessions');
-const { onRequest } = require('firebase-functions/v2/https');
+const { onRequest } = require('./lib/siteMode'); // ב1/א1
 
 exports.getCheckoutQuote = onCall((request) => checkout.getCheckoutQuote(request));
 exports.siteCreateOrder = onCall({ memory: '512MiB' }, (request) => checkout.createOrder(request)); // שלב 4.3: זיכרון לציור תמונת העיצוב, כמו בשאר הפונקציות שמציירות
@@ -166,7 +168,7 @@ exports.getOrderByAccessToken = onCall((request) => checkout.getOrderByAccessTok
 exports.sendLoginLink = onCall((request) => sessions.sendLoginLink(request));
 exports.redeemLoginLink = onCall((request) => sessions.redeemLoginLink(request));
 exports.revokeAllSessions = onCall((request) => sessions.revokeAllSessions(request));
-// מפתח החתימה של הדמה נגזר מ-BACKUP_MASTER_KEY (עם תווית נפרדת) – כדי לא להוסיף סוד חדש לפני שהשם אושר
+// מפתח החתימה של הדמה נגזר מ-SITE_BACKUP_MASTER_KEY (עם תווית נפרדת) – כדי לא להוסיף סוד חדש לפני שהשם אושר
 exports.paymentWebhook = onRequest({ secrets: [BACKUP_MASTER_KEY] }, (req, res) => checkout.paymentWebhook(req, res, BACKUP_MASTER_KEY.value()));
 exports.mockPaymentPage = onRequest({ secrets: [BACKUP_MASTER_KEY] }, (req, res) => checkout.mockPaymentPage(req, res, BACKUP_MASTER_KEY.value()));
 
@@ -174,7 +176,7 @@ exports.mockPaymentPage = onRequest({ secrets: [BACKUP_MASTER_KEY] }, (req, res)
 // שלב 1.10א: החלטות המשתמש מ-29.10 (functions/lib/staffOrders.js, functions/lib/checkout.js).
 // =====================================================================================
 const staffOrders = require('./lib/staffOrders');
-const { onSchedule } = require('firebase-functions/v2/scheduler');
+const { onSchedule } = require('./lib/siteMode'); // ב1/א1
 
 exports.setOrderPricing = onCall((request) => staffOrders.setOrderPricing(request));
 exports.createOrderForCustomer = onCall((request) => staffOrders.createOrderForCustomer(request));
@@ -368,7 +370,7 @@ exports.processModelJobs = onSchedule({ schedule: 'every 2 minutes', timeZone: '
 // siteCreateOrder, siteCancelOrder. הבדיקה tests/111-multibiz.js נכשלת אם יש שם זהה ל-firebase/functions.
 // העתקת הרשאות הצוות מהאפליקציה (lib/members.js): כל שינוי ב-users/admins/staff במסד האפליקציה ← members/{uid} במסד האתר,
 // שינוי ב-b/{bizId} (השעיה) ← סנכרון מלא, ופעם ביום סנכרון מלא (גם אחרי פרסום ראשון). הטריגרים קוראים רק את המסמך שהשתנה ולא כותבים למסד האפליקציה.
-const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { onDocumentWritten } = require('./lib/siteMode'); // ב1/א1
 const members = require('./lib/members');
 const memberTrigger = (coll) => onDocumentWritten({ document: coll + '/{uid}', database: '(default)' }, async (event) => { await members.syncMember(event.params.uid); });
 exports.siteMemberFromUser = memberTrigger('users');

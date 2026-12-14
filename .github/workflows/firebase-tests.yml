@@ -4,7 +4,8 @@ on:
   push:
     branches: ["feature/**", "test/**"]  # test/** (18.11.2026): ענפי בדיקה (למשל test/pos-wave2). בטוח: אמולטור ופרויקט demo בלבד, הרשאת קריאה, בלי סודות ובלי פרסום
     # א2 (7.12.2026): firebase/site (שרת האתר) נבדק ב-site-backend-tests.yml – שינוי רק בתיקייה הזו לא מריץ את בדיקות האפליקציה
-    paths: ["firebase/**", "!firebase/site/**", "app-source/**", "large-pami-android-project.zip", ".github/workflows/firebase-tests.yml"]
+    # ב1 (14.12.2026): גם שינוי בתהליכי הפרסום/הגיבוי ובשומר הפרסום של האתר מריץ את הבדיקות הסטטיות שלהם (site-align-cloud-guard, firestore-backup-workflow)
+    paths: ["firebase/**", "!firebase/site/**", "firebase/site/scripts/predeploy-guard.js", "firebase/site/scripts/lib/project-guard.js", "firebase/site/functions/.env.largpeami", "app-source/**", "large-pami-android-project.zip", ".github/workflows/firebase-tests.yml", ".github/workflows/deploy-firebase-manual.yml", ".github/workflows/firestore-backup.yml"]
   workflow_dispatch:
 permissions:
   contents: read

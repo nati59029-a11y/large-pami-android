@@ -1,0 +1,143 @@
+name: Firestore backup – PITR and daily schedule (manual)
+
+# ב1/ה4 (14.12.2026, החלטת בעל העסק): גיבוי למסד (default) – שחזור לנקודת זמן (PITR, 7 ימים אחורה) ותוכנית גיבוי יומית עם שמירה 14 יום.
+# לפני המעבר, אף גיבוי קיים לא מכסה את כל b/largpeami (ראו משימה 2026-12-07, תוכנית ב1, סעיף 3).
+# ידני בלבד, רק מ-main. שני מצבים:
+#   inspect – קריאה בלבד: אזור המסד, מצב PITR ותוכניות הגיבוי הקיימות. לא משנה כלום.
+#   enable  – מפעיל PITR אם הוא כבוי, ויוצר תוכנית גיבוי יומית (14 יום) רק אם אין כבר תוכנית יומית.
+#             הפעלה חוזרת לא עושה כלום. תוכנית קיימת לא משתנה ולא מוסרת. אין כאן שום פקודה שמסירה או משחזרת נתונים.
+# חשבון השירות הקיים: FIREBASE_SERVICE_ACCOUNT (ייצור) / FIREBASE_SERVICE_ACCOUNT_TEST (בדיקה). חסרה הרשאה ← עצירה עם שם התפקיד החסר.
+# המאגר ציבורי: לא מודפסים מפתחות, אסימונים, כתובות מייל של חשבונות או מספר הפרויקט (גם הודעות שגיאה מסוננות).
+# עלות (לא מאומת): PITR וגיבויים מחויבים לפי נפח האחסון – לבדוק בחשבון של Google Cloud אחרי חודש.
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "הפרויקט (ייצור או בדיקה)"
+        required: true
+        type: choice
+        options: [largpeami, largpeami-test-f4691]
+      mode:
+        description: "inspect = הצגה בלבד; enable = הפעלת PITR וגיבוי יומי (רק מה שחסר)"
+        required: true
+        type: choice
+        options: [inspect, enable]
+        default: inspect
+      confirm:
+        description: "הקלד enable-backup-to-<פרויקט>, למשל enable-backup-to-largpeami (נדרש גם ב-inspect)"
+        required: true
+        type: string
+
+concurrency:
+  group: firestore-backup-${{ inputs.project }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.project == 'largpeami' && 'firebase-prod' || 'firebase-test' }}
+    steps:
+      - name: Guard (main only, known project, typed confirmation)
+        env:
+          P: ${{ inputs.project }}
+          M: ${{ inputs.mode }}
+          C: ${{ inputs.confirm }}
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::מותר להפעיל רק מ-main"; exit 1; }
+          case "$P" in largpeami|largpeami-test-f4691) ;; *) echo "::error::פרויקט לא מוכר"; exit 1 ;; esac
+          case "$M" in inspect|enable) ;; *) echo "::error::מצב לא מוכר"; exit 1 ;; esac
+          [ "$C" = "enable-backup-to-$P" ] || { echo "::error::קלט האישור צריך להיות בדיוק enable-backup-to-$P"; exit 1; }
+          echo "גיבוי Firestore: $M ב-$P מהענף main (קומיט ${GITHUB_SHA::7})" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Service account (temporary file, must belong to the chosen project)
+        env:
+          SA: ${{ inputs.project == 'largpeami' && secrets.FIREBASE_SERVICE_ACCOUNT || secrets.FIREBASE_SERVICE_ACCOUNT_TEST }}
+          P: ${{ inputs.project }}
+        run: |
+          umask 077
+          [ -n "$SA" ] || { echo "::error::חסר הסוד של חשבון השירות (FIREBASE_SERVICE_ACCOUNT לייצור, FIREBASE_SERVICE_ACCOUNT_TEST לבדיקה)"; exit 1; }
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          SP=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("project_id",""))' "$RUNNER_TEMP/sa.json")
+          [ "$SP" = "$P" ] || { rm -f "$RUNNER_TEMP/sa.json"; echo "::error::חשבון השירות שייך לפרויקט אחר"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/gcloud"
+          echo "CLOUDSDK_CONFIG=$RUNNER_TEMP/gcloud" >> "$GITHUB_ENV"
+          echo "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+          echo "CLOUDSDK_CORE_DISABLE_PROMPTS=1" >> "$GITHUB_ENV"
+
+      - name: Backup state / enable (PITR + daily schedule, 14 days)
+        env:
+          P: ${{ inputs.project }}
+          M: ${{ inputs.mode }}
+        run: |
+          set -u
+          DB='(default)'
+          ERR="$RUNNER_TEMP/gc.err"
+          exec 3>&1  # הודעות שגיאה של g תמיד ליומן, גם כשהפלט של gcloud מופנה לקובץ
+          say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          # מריץ gcloud. בכשל: הודעה בעברית עם התפקיד החסר. הודעת המקור מסוננת (בלי מייל, בלי מספרים ארוכים) ומקוצרת
+          g() {
+            local role="$1"; shift
+            if gcloud "$@" --project="$P" 2>"$ERR"; then return 0; fi
+            local why; why=$(sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<account>/g; s/[0-9]{8,}/<n>/g' "$ERR" | grep -v '^\s*$' | tail -3 | cut -c1-300)
+            if grep -qiE 'PERMISSION_DENIED|403|does not have permission|forbidden' "$ERR"; then
+              echo "::error::לחשבון השירות אין הרשאה לפעולה הזו בפרויקט $P. צריך להוסיף לו את התפקיד $role (במסוף: IAM ← חשבון השירות ← Grant access). לא שונה כלום מעבר למה שדווח למעלה" >&3
+            else
+              echo "::error::הפקודה נכשלה (gcloud ${1:-} ${2:-} ${3:-}). לא שונה כלום מעבר למה שדווח למעלה" >&3
+            fi
+            echo "$why" >&3
+            exit 1
+          }
+          state() {
+            g roles/datastore.viewer firestore databases describe --database="$DB" --format=json > "$RUNNER_TEMP/db.json"
+            g roles/datastore.viewer firestore backups schedules list --database="$DB" --format=json > "$RUNNER_TEMP/sch.json"
+            python3 - "$RUNNER_TEMP/db.json" "$RUNNER_TEMP/sch.json" > "$RUNNER_TEMP/state.env" <<'PY'
+          import json, shlex, sys
+          db = json.load(open(sys.argv[1]))
+          sch = json.load(open(sys.argv[2])) or []
+          pitr = db.get('pointInTimeRecoveryEnablement', '')
+          daily = [s for s in sch if 'dailyRecurrence' in s]
+          def days(s):
+              try: return str(round(float(str(s.get('retention', '0')).rstrip('s')) / 86400))
+              except ValueError: return '?'
+          desc = '; '.join(('יומי' if 'dailyRecurrence' in s else 'שבועי' if 'weeklyRecurrence' in s else '?') + ', שמירה ' + days(s) + ' יום' for s in sch)
+          print('LOC=' + shlex.quote(str(db.get('locationId', '?'))))
+          print('PITR=' + ('on' if pitr == 'POINT_IN_TIME_RECOVERY_ENABLED' else 'off' if pitr == 'POINT_IN_TIME_RECOVERY_DISABLED' else 'unknown'))
+          print('NSCH=' + str(len(sch)))
+          print('NDAILY=' + str(len(daily)))
+          print('DESC=' + shlex.quote(desc))
+          PY
+            . "$RUNNER_TEMP/state.env"
+          }
+          show() {
+            say "- מסד $DB: אזור $LOC"
+            case "$PITR" in on) say "- PITR: מופעל" ;; off) say "- PITR: כבוי" ;; *) say "- PITR: לא ידוע" ;; esac
+            say "- תוכניות גיבוי: $NSCH${DESC:+ ($DESC)}"
+          }
+          state
+          say "### מצב לפני ($P)"
+          show
+          if [ "$M" = "inspect" ]; then say "inspect הסתיים. לא שונה כלום."; exit 0; fi
+
+          # enable – רק מה שחסר. קודם PITR, אחר כך התוכנית היומית
+          if [ "$PITR" = "on" ]; then say "PITR כבר מופעל – לא נוגעים"
+          else
+            g roles/datastore.owner firestore databases update --database="$DB" --enable-pitr --format=none
+            say "PITR הופעל"
+          fi
+          if [ "$NDAILY" -gt 0 ]; then say "יש כבר תוכנית גיבוי יומית – לא נוצרת חדשה ולא משתנה הקיימת"
+          else
+            g roles/datastore.owner firestore backups schedules create --database="$DB" --recurrence=daily --retention=14d --format=none
+            say "נוצרה תוכנית גיבוי יומית, שמירה 14 יום"
+          fi
+          state
+          say "### מצב אחרי ($P)"
+          show
+          [ "$PITR" = "on" ] && [ "$NDAILY" -gt 0 ] || { echo "::error::אחרי ההפעלה PITR או התוכנית היומית עדיין לא מופיעים – להריץ inspect שוב בעוד כמה דקות"; exit 1; }
+
+      - name: Remove the service account file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/sa.json" "$RUNNER_TEMP/gcloud"

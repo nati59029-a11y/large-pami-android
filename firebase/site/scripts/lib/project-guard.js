@@ -126,4 +126,12 @@ function checkEnvironment(id, env = process.env) {
   }
 }
 
-module.exports = { REAL_PROJECT, TEST_PROJECT, OLD_TEST_PROJECT, DEFAULT_RC, ROOT, GuardError, loadRc, checkProjectId, checkEnvironment, isRealProject };
+// ב1/א6 (14.12.2026): פרסום שרת האתר לייצור (האתר כבוי, SITE_MODE=off) – רק דרך deploy-firebase-manual.yml, שמגדיר
+// DEPLOY_PROD_SITE=largpeami רק בשני צעדי הפרסום (site-functions, site-rules) ורק אחרי ההגנות שלו (main, קלט אישור, SITE_MODE=off).
+// מותרים רק החלקים functions ו-firestore (מסד site בלבד – firebase.json). storage ו-hosting לעולם לא מכאן לייצור (הערה 1 של הבודק).
+const PROD_SITE_PARTS = Object.freeze(['functions', 'firestore']);
+function prodSiteDeployAllowed(id, part, env = process.env) {
+  return id === REAL_PROJECT && env.DEPLOY_PROD_SITE === REAL_PROJECT && PROD_SITE_PARTS.includes(part);
+}
+
+module.exports = { REAL_PROJECT, TEST_PROJECT, OLD_TEST_PROJECT, DEFAULT_RC, ROOT, GuardError, loadRc, checkProjectId, checkEnvironment, isRealProject, PROD_SITE_PARTS, prodSiteDeployAllowed };

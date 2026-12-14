@@ -5,10 +5,16 @@
 //  - הפרויקט הוא largpeami, ריק, לא תקין, או פרויקט דמה (demo-...);
 //  - הפרסום לא הופעל דרך npm run deploy:test (שמגדיר DEPLOY_TEST_PROJECT עם אותו מזהה).
 // כך "firebase deploy" ישיר, גם אחרי "firebase use largpeami" או עם --project, לא מפרסם כלום.
+// ב1/א6 (14.12.2026): חריג – largpeami מותר רק ל-functions ול-firestore, ורק כש-DEPLOY_PROD_SITE=largpeami (מוגדר רק בתהליך הפרסום הידני).
 // הערה: הכלי פונה לשרת (בדיקת הרשאות) עוד לפני השמירה הזו. היא מונעת את הפרסום עצמו.
 const G = require('./lib/project-guard');
 
 const part = process.argv[2] || '?';
+// ב1/א6: חריג יחיד לייצור – ראו prodSiteDeployAllowed ב-lib/project-guard.js (רק functions/firestore, רק עם DEPLOY_PROD_SITE מהתהליך)
+if (G.prodSiteDeployAllowed(process.env.GCLOUD_PROJECT || '', part)) {
+  console.log(`שמירה לפני פרסום (${part}): largpeami – פרסום שרת האתר כשהוא כבוי, מהתהליך deploy-firebase-manual.yml.`);
+  process.exit(0);
+}
 try {
   const id = G.checkProjectId(process.env.GCLOUD_PROJECT || '');
   if (process.env.DEPLOY_TEST_PROJECT !== id) {
