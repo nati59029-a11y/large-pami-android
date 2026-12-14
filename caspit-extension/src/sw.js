@@ -1095,7 +1095,8 @@ async function hoursBr(tab, months) {
       if (p.rows.length) e.m[ym] = p.rows;
       // 0.1.15: היצוא הצליח ופוענח, ואין בו אף שורה – לא מחודש אחר (out) ולא שורה שלא פוענחה (bad) – כל השעות של העובד בחודש נמחקו בכספית → מועמד ל-empty.
       // רק החודש הנוכחי (ברירת המחדל של הדף); בחודש הקודם אי אפשר לוודא שהבחירה נקלטה כשהקובץ ריק. יצוא שנכשל / מבנה לא מוכר – נזרק למעלה, ולא מגיע לכאן
-      else if (ym === cur && !p.out && !p.bad) e.z[ym] = 1;
+      else if (ym === cur && !p.out && !p.bad && !p.noCols) e.z[ym] = 1;
+      if (p.noCols) out.ncol = (out.ncol || 0) + 1; // 0.1.44: קובץ מקוצר של חודש בלי נוכחות – אין שורות ולא empty (רק נספר)
     }
     // חזרה לחודש הנוכחי (אם כספית זוכרת את הבחירה). לא אושרה (הערך בפקד "בחר חודש" לא התחלף) – היצוא הבא עלול להיות מהחודש הקודם,
     // ולכן אין empty לאף עובד בסניף הזה בריצה הזו (zOff)
@@ -1177,7 +1178,7 @@ async function hoursSend(list, months, run, log) {
 function hoursInfo(A, months) {
   const pm = A.list.reduce((a, x) => ({ ok: a.ok + x.r.pm.ok, bad: a.bad + x.r.pm.bad, none: a.none + x.r.pm.none, why: a.why || x.r.pm.why }), { ok: 0, bad: 0, none: 0, why: '' });
   return Object.assign({ m: months, brs: A.list.map((x) => [x.br, x.r.seen, x.r.emps.filter((e) => Object.keys(e.m).length).length, x.r.emps.reduce((s0, e) => s0 + Object.values(e.m).reduce((a, r) => a + r.length, 0), 0)]) },
-    months.length > 1 ? { pm } : {}, A.list.some((x) => x.zw) ? { warn: A.list.find((x) => x.zw).zw } : {}, A.list.some((x) => x.r.skip) ? { skip: A.list.reduce((a, x) => a + x.r.skip, 0) } : {}, A.list.some((x) => x.r.wrong) ? { wrong: A.list.reduce((a, x) => a + (x.r.wrong || 0), 0) } : {}, A.list.some((x) => x.r.paged) ? { paged: true } : {});
+    months.length > 1 ? { pm } : {}, A.list.some((x) => x.zw) ? { warn: A.list.find((x) => x.zw).zw } : {}, A.list.some((x) => x.r.skip) ? { skip: A.list.reduce((a, x) => a + x.r.skip, 0) } : {}, A.list.some((x) => x.r.wrong) ? { wrong: A.list.reduce((a, x) => a + (x.r.wrong || 0), 0) } : {}, A.list.some((x) => x.r.paged) ? { paged: true } : {}, A.list.some((x) => x.r.ncol) ? { ncol: A.list.reduce((a, x) => a + (x.r.ncol || 0), 0) } : {});
 }
 
 // ---------- יתרות הקפה (0.1.21) ----------

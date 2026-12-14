@@ -101,11 +101,35 @@ function titleName(rows, hi) {
   }
   return '';
 }
-// rows (U.readRows) + ym 'YYYY-MM' → { ok:true, rows, out, nm } | { ok:false, why }
+// 0.1.44: "חודש בלי נוכחות" – בכספית האמיתית (אבחון 14.12): עובד בלי אף החתמה בחודש מקבל קובץ מקוצר בעמודה אחת: כותרת "דוח שעות עובד - <שם>",
+// שורה "תאריך" לבד, "סה"כ" לבד, שורה ריקה והערות – בלי עמודות כניסה / יציאה. מזהים רק כשהכול מתקיים: עד 15 שורות, בכל שורה לכל היותר תא אחד מלא,
+// שורת כותרת הדוח (דוח + שעות + עובד), אחריה שורה שהיא בדיוק "תאריך", ואין בשום תא מספר, תאריך או שעה. → אינדקס שורת "תאריך", או -1
+const DT_RE = /(?:^|\D)(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{1,2}-\d{1,2})(?!\d)/, TM_RE = /(?:^|\D)\d{1,2}:\d{2}(?!\d)/;
+function noColsMonth(rows) {
+  const R = Array.isArray(rows) ? rows : [];
+  if (!R.length || R.length > 15) return -1;
+  let ti = -1, di = -1;
+  for (let i = 0; i < R.length; i++) {
+    const C = (Array.isArray(R[i]) ? R[i] : []).filter((v) => norm(v) !== '');
+    if (C.length > 1) return -1;
+    if (!C.length) continue;
+    if (typeof C[0] !== 'string') return -1;
+    const t = norm(C[0]);
+    if (DT_RE.test(t) || TM_RE.test(t)) return -1;
+    if (ti < 0 && /דוח/.test(t) && /שעות/.test(t) && /עובד/.test(t)) ti = i;
+    else if (di < 0 && ti >= 0 && t === 'תאריך') di = i;
+  }
+  return di;
+}
+// rows (U.readRows) + ym 'YYYY-MM' → { ok:true, rows, out, nm, noCols? } | { ok:false, why }
+// noCols (0.1.44): חודש בלי נוכחות בקובץ המקוצר – אין שורות, אבל לא מועמד ל-empty (לא מוחקים שעות שנשלחו בעבר לפי קובץ כזה)
 function parse(rows, ym) {
   if (!M_RE.test(String(ym || ''))) return { ok: false, why: 'bad-month' };
   const H = header(rows);
-  if (!H) return { ok: false, why: 'no-hdr' };
+  if (!H) {
+    const di = noColsMonth(rows);
+    return di >= 0 ? { ok: true, rows: [], out: 0, bad: 0, nm: titleName(rows, di), noCols: 1 } : { ok: false, why: 'no-hdr' };
+  }
   const c = H.c, out = [];
   let skip = 0, bad = 0;
   for (const r of rows.slice(H.hi + 1)) {
@@ -162,6 +186,6 @@ function sameName(a, b) {
   const [s, l] = A.length <= B.length ? [A, new Set(B)] : [B, new Set(A)];
   return s.every((x) => l.has(x));
 }
-const api = { MAX_ROWS, M_RE, pDate, pTime, pDur, header, parse, monthsFor, titleName, emptyPick, sameName };
+const api = { MAX_ROWS, M_RE, pDate, pTime, pDur, header, noColsMonth, parse, monthsFor, titleName, emptyPick, sameName };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxHours = api;
 })(typeof self !== 'undefined' ? self : this);
