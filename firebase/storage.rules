@@ -314,6 +314,199 @@ service firebase.storage {
       allow read, write: if false;
     }
 
+    // ===== SITE-STORAGE-BEGIN =====
+    // א8 (12.12.2026): חוקי האחסון של אתר החנות (מקור: firebase/site/storage.rules, א3). לאתר ולאפליקציה אותו bucket,
+    // ולכן יש קובץ חוקים אחד – פרסום מכל צד דורס את כל הקובץ. הקובץ firebase/site/storage.rules הוא עותק זהה (לבדיקות האתר
+    // ולאמולטור שלו), ונבדק שהוא זהה. פרסום storage רק מכאן (deploy-firebase-manual.yml, storage-rules).
+    // מה השתנה מול המקור, בלי לשנות הרשאה:
+    //  - שמות הפונקציות קיבלו תחילית s (sMgr, sEmp, sStaff, sMember, sMfaOk, sTableUploadOk), כדי לא להתנגש בפונקציות האפליקציה למעלה.
+    //  - app_backups/ ו-app_releases/ של האתר הוסרו: התיקיות האלה שייכות לאפליקציה (הכללים שלמעלה, בלי שינוי). ב-Storage כללים
+    //    על אותו נתיב מתחברים ב"או", ולכן השארתם הייתה מרחיבה הרשאה של האפליקציה (מנהל האתר היה קורא את כל הגיבויים).
+    // כל הקריאות כאן הן למסד site (/databases/site/). שאלה פתוחה (לא מאומת): האם חוקי Storage בענן יכולים לקרוא ממסד שאינו (default).
+    // אם לא – הקריאה נכשלת והכלל חוסם (fail-closed): נתיבי האתר שתלויים בצוות/לקוח נחסמים, ונתיבים ציבוריים (get: if true) ממשיכים.
+    // נבדק בעשן אחרי הפרסום לפרויקט הבדיקה (מסמך ההרצה, צעד storage-rules). הקריאות כאן לא נספרות במגבלת 2 הקריאות של האפליקציה
+    // (multi-business-storage-reads.test.js סופר רק (default)).
+    function sMgr() {
+      return request.auth != null
+        && (firestore.exists(/databases/site/documents/b/$(siteBiz())/admins/$(request.auth.uid)) || sMember('admin'))
+        && sMfaOk();
+    }
+
+    function sEmp() {
+      return request.auth != null
+        && ((firestore.exists(/databases/site/documents/b/$(siteBiz())/staff/$(request.auth.uid))
+             && firestore.get(/databases/site/documents/b/$(siteBiz())/staff/$(request.auth.uid)).data.active == true)
+            || sMember('staff'))
+        && sMfaOk();
+    }
+
+    // א3 (7.12.2026): נתוני האתר במסד site תחת b/{bizId}/ (חוזה א0 סעיף 1). ל-Storage אין עסק בנתיב,
+    // ולכן העסק קבוע כאן – חייב להיות זהה ל-SITE_BIZ_ID בשרת (נבדק ב-tests/111-multibiz.js).
+    // באמולטור הבדיקות מחליפות את מסד site במסד ברירת המחדל (האמולטור לא תומך במסד בשם אחר), tests/helpers.js.
+    function siteBiz() {
+      return 'largpeami';
+    }
+    // חבר צוות מהאפליקציה (members/{uid}, רק השרת כותב) – כמו isMember ב-firestore.rules
+    function sMember(role) {
+      return firestore.exists(/databases/site/documents/b/$(siteBiz())/members/$(request.auth.uid))
+        && firestore.get(/databases/site/documents/b/$(siteBiz())/members/$(request.auth.uid)).data.role == role;
+    }
+
+    // === שלב 2.8 – התחלה ===
+    // אימות דו-שלבי לצוות (ה11) – אותו תנאי כמו ב-firestore.rules וב-requireStaff בשרת: עם mfaRequired == true
+    // צריך גורם שני מסוג TOTP בטוקן. בלי mfaRequired – כמו קודם.
+    function sMfaOk() {
+      return !firestore.exists(/databases/site/documents/b/$(siteBiz())/staff/$(request.auth.uid))
+        || firestore.get(/databases/site/documents/b/$(siteBiz())/staff/$(request.auth.uid)).data.get('mfaRequired', false) != true
+        || request.auth.token.get('firebase', {}).get('sign_in_second_factor', '') == 'totp';
+    }
+    // === שלב 2.8 – סוף ===
+
+    function sStaff() {
+      return sMgr() || sEmp();
+    }
+
+    // ===================== שלב 1: האתר והחנות (טבלאות 3.3 ו-20.3) =====================
+    // כל הקבצים הציבוריים (מוצרים, השראות, קטגוריות, באנרים, פריטי השלמה, שולחנות ריקים): כולם קוראים,
+    // ורק פונקציה בשרת כותבת (Admin SDK עוקף את הכללים).
+    // products/: כל אחד קורא קובץ בודד (האתר מקבל את הנתיב ממסמך הצבע). רשימה של התיקייה – רק צוות,
+    // כדי שגולש לא יגלה תמונות של מוצר לא פעיל (עודכן 29.10 אחרי בדיקת 1.3).
+    match /products/{allPaths=**} {
+      allow get: if true;
+      allow list: if sStaff();
+      allow write: if false;
+    }
+    match /inspirations/{allPaths=**} {
+      // === שלב 3.2 – התחלה === (החלטת המתאם, סבב 2): כמו products/ – כל אחד קורא קובץ בודד (הנתיב מגיע מהמסמך המפורסם),
+      // ורשימה של התיקייה – רק צוות, כדי שגולש לא יגלה צילומים של השראה בטיוטה או של השראה שהוסתרה. היה: allow read: if true
+      allow get: if true;
+      allow list: if sStaff();
+      // === שלב 3.2 – סוף ===
+      allow write: if false;
+    }
+    match /categories/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /site/banners/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /staging_items/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /table_bases/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+    // צילומי מוצר מקוריים: עובד פעיל ומנהל קוראים ומעלים. רק תמונה, עד 15MB. מחיקה ודריסה – אין (המקור תמיד נשמר).
+    match /product_photos_raw/{allPaths=**} {
+      allow read: if sStaff();
+      // resource == null: רק קובץ חדש. דריסה של קובץ קיים נחסמת (כך גם אם "create" חל על דריסה).
+      allow create: if resource == null && sStaff()
+        && request.resource.size <= 15 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow update, delete: if false;
+    }
+    // צילומי אריזה ומסירה: עובד פעיל ומנהל. רק תמונה, עד 5MB (הנחה). הלקוח – רק בקישור זמני מהשרת.
+    match /orders/{orderId}/{kind}/{fileName} {
+      allow read: if (kind == 'packing' || kind == 'delivery') && sStaff();
+      allow create: if resource == null && (kind == 'packing' || kind == 'delivery') && sStaff()
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow update, delete: if false;
+      // === שלב 4.3 – התחלה ===
+      // orders/{orderId}/design/: תמונת העיצוב שהשרת צייר (createOrder עם designId, lib/orderDesign.js) – בלי פריטי השלמה,
+      // ולעולם לא הצילום של הלקוח. קריאה של קובץ בודד: מנהל, ועובד פעיל רק כשההזמנה פתוחה (כמו staffSeesOrder ב-firestore.rules;
+      // הסטטוס נקרא מ-Firestore בכל בקשה). הלקוח – לא (כמו attachments: ללקוח רק תמונת המסירה). רשימה, העלאה, דריסה ומחיקה –
+      // לאף אחד (הכללים למעלה לא מתירים kind == 'design'). רק השרת כותב.
+      allow get: if kind == 'design' && fileName == 'design.png'
+        && (sMgr()
+          || (sEmp()
+            && firestore.get(/databases/site/documents/b/$(siteBiz())/orders/$(orderId)).data.status
+              in ['pending_payment', 'received', 'stock_check', 'awaiting_packing', 'packing', 'ready', 'out_for_delivery', 'delivered']));
+      // === שלב 4.3 – סוף ===
+    }
+    // בקשות למוצר: רק מנהל קורא. כתיבה – רק פונקציה בשרת.
+    match /product_requests/{id}/{allPaths=**} {
+      allow read: if sMgr();
+      allow write: if false;
+    }
+    // customer_tables/: אף אחד ישירות (קישור זמני מהשרת). ההעלאה – רק באישור חד-פעמי מהשרת (בלוק שלב 4.4 למטה).
+
+    // === שלב 2.3 – התחלה ===
+    // invoices/{year}/{invoiceId}.pdf (וגרסאות קודמות: {invoiceId}.v{N}.pdf). invoiceId = {docType}_{number}, כמו מזהה המסמך ב-invoices.
+    // קריאה של קובץ: מנהל – הכול. לקוח (יש לו customers/{uid}, כמו isCustomerAccount ב-Firestore) – רק כשהוא ה-buyerUid
+    // של החשבונית (נקרא מ-Firestore בכל בקשה). עובד – לא (אין לו כרטיס לקוח, וגם לא חשבונית על שמו; גם לא של סיטונאי).
+    // עד 3 קריאות למסמכים בכל בקשה (admins, customers, invoices).
+    // רשימה של התיקייה, העלאה, דריסה ומחיקה – לאף אחד. רק השרת כותב (Admin SDK עוקף את הכללים).
+    match /invoices/{year}/{file} {
+      allow get: if year.matches('^[0-9]{4}$')
+        && file.matches('^(tax_invoice_receipt|tax_invoice|credit_invoice|receipt)_[1-9][0-9]{0,9}([.]v[0-9]{1,4})?[.]pdf$')
+        && (sMgr()
+          || (request.auth != null
+            && firestore.exists(/databases/site/documents/b/$(siteBiz())/customers/$(request.auth.uid))
+            && firestore.get(/databases/site/documents/b/$(siteBiz())/invoices/$(file.split('[.]')[0])).data.buyerUid == request.auth.uid));
+      allow list, write: if false;
+    }
+    // === שלב 2.3 – סוף ===
+
+    // === שלב 3.2 – התחלה ===
+    // inspiration_frames_raw/{inspirationId}/{fileName}: הצילומים המקוריים של סדרת השראה (חוזה שמות 3–5).
+    // רק מנהל קורא ומעלה. רק JPG, PNG או WebP (לא HEIC), עד 15MB. בלי דריסה ובלי מחיקה – כמו product_photos_raw.
+    // הכלל בודק רק את הסוג המוצהר ואת הגודל. את התוכן עצמו בודק processInspirationFrames, שגם יוצר קובץ חדש בלי מידע נסתר.
+    match /inspiration_frames_raw/{inspirationId}/{fileName} {
+      allow read: if sMgr();
+      allow create: if resource == null && sMgr()
+        && request.resource.size <= 15 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow update, delete: if false;
+    }
+    // === שלב 3.2 – סוף ===
+
+    // === שלב 4.4 – התחלה ===
+    // customer_tables/{designId}/: צילומי שולחן של לקוחות (20.3, 20.4). קריאה, רשימה, דריסה ומחיקה – לאף אחד, גם לא לבעלים ולמנהל.
+    // הבעלים רואה את הצילום רק בקישור חתום ל-10 דקות מהשרת (getCustomerTablePhotoUrl).
+    // העלאה: רק בעזרת "אישור העלאה" חד-פעמי שהשרת יצר (uploadCustomerTablePhoto, step=start) ושמור ב-table_designs/{designId}.photoUpload:
+    // רק לקוח (יש לו כרטיס), רק הבעלים של העיצוב ושל האישור, רק בשם הקובץ upload_<מזהה האישור>, רק לפני שהאישור פג (10 דקות),
+    // רק קובץ חדש (בלי דריסה), עד 10MB, ורק סוג מוצהר של JPG, PNG, HEIC או WebP. את התוכן עצמו בודק השרת (step=finish),
+    // שיוצר עותק חדש ב-WebP ומוחק את הקובץ הזה. אחרי finish האישור נמחק, ולכן אי אפשר להעלות שוב באותו אישור.
+    // עד 3 קריאות מסמכים: customers, table_designs (פעמיים – firestore.get של אותו מסמך נספר פעם אחת, לא מאומת).
+    function sTableUploadOk(designId, fileName) {
+      let d = firestore.get(/databases/site/documents/b/$(siteBiz())/table_designs/$(designId)).data;
+      let t = d.get('photoUpload', null);
+      return t != null && d.get('ownerUid', '') == request.auth.uid && t.get('uid', '') == request.auth.uid
+        && fileName == 'upload_' + t.get('id', '-') && request.time < t.get('expiresAt', request.time);
+    }
+    match /customer_tables/{designId}/{fileName} {
+      allow create: if request.auth != null && resource == null
+        && fileName.matches('^upload_[0-9a-f]{24}$')
+        && firestore.exists(/databases/site/documents/b/$(siteBiz())/customers/$(request.auth.uid))
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|heic|heif|webp)')
+        && sTableUploadOk(designId, fileName);
+      allow read, update, delete: if false;
+    }
+    // === שלב 4.4 – סוף ===
+
+    // === שלב 4.6 – התחלה ===
+    // models/: קבצי "תלת-ממד מכל תמונה". רק השרת כותב (אף כלל כתיבה).
+    // models/pending/{jobId}/: מודל שעוד לא אושר – רק מנהל קורא. לא מוחזר לעורך ולא לאתר.
+    // models/approved/{jobId}/{file}: עותק שנוצר ברגע האישור. כל אחד קורא קובץ בודד (הנתיב מגיע מהצבע, שדה model3d),
+    // ורשימה של התיקייה – רק צוות. (בחוזה: "כולם קוראים" – כאן מצומצם למאושר בלבד.)
+    match /models/pending/{allPaths=**} {
+      allow read: if sMgr();
+      allow write: if false;
+    }
+    match /models/approved/{jobId}/{fileName} {
+      allow get: if true;
+      allow list: if sStaff();
+      allow write: if false;
+    }
+    // === שלב 4.6 – סוף ===
+    // ===== SITE-STORAGE-END =====
+
     // הכלל האחרון: כל מה שלא הוגדר למעלה סגור לכולם.
     match /{allPaths=**} {
       allow read, write: if false;

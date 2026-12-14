@@ -658,7 +658,7 @@ async function saleIn(request) {
     // מלאי (מינימלי עד ש6 – lib/pos-stock.js): q.{סניף} יורד בכמות, גם מתחת ל-0 (ב ס8)
     const byPid = {};
     for (const l of co.lines) if (l.pid && prods[l.pid]) byPid[l.pid] = (byPid[l.pid] || 0) + l.qty;
-    for (const [pid, q] of Object.entries(byPid)) tx.update(db.doc('prod/' + pid), { ['q.' + br]: FieldValue.increment(-q) });
+    for (const [pid, q] of Object.entries(byPid)) tx.update(db.doc('prod/' + pid), { ['q.' + br]: FieldValue.increment(-q), upd: now }); // upd – סנכרון האתר (החלטה 14)
     tx.update(dref, { lastSeq: seq, lastSync: now });
     const out = Object.assign({ id, seq, gross, paid: cl.paid, chg, debt, docs, warn }, rnd ? { rnd } : {});
     tx.set(mark, { kind: 'sale', sale: id, seq, gross, at: now, res: out });
@@ -955,7 +955,7 @@ async function retIn(request) {
       tx.update(sref, { retQty: rq, retAmt: ra, retByM: bm, rets: FieldValue.arrayUnion(rid), retSt: all ? 'all' : 'part', upd: now });
     }
     // מלאי: תקין חוזר למלאי; פגום – רק רישום (ב ה5)
-    if (!dmg) { const byPid = {}; for (const x of rl) if (x.pid) byPid[x.pid] = (byPid[x.pid] || 0) + x.qty; for (const [pid, q] of Object.entries(byPid)) { const pr = db.doc('prod/' + pid); tx.set(pr, { q: { [br]: FieldValue.increment(q) } }, { merge: true }); } }
+    if (!dmg) { const byPid = {}; for (const x of rl) if (x.pid) byPid[x.pid] = (byPid[x.pid] || 0) + x.qty; for (const [pid, q] of Object.entries(byPid)) { const pr = db.doc('prod/' + pid); tx.set(pr, { q: { [br]: FieldValue.increment(q) }, upd: now }, { merge: true }); } } // upd – סנכרון האתר (החלטה 14)
     const doc = Object.assign({ id: rid, reqId: input.reqId, dev: input.dev, br, src: withSale ? 'sale' : 'noRcpt', lines: rl, amt: R, debtOff: plan.debtOff, refunds,
       why, cond, tag: input.tag === true, dmg, by: who.uid, at: now, doc: cr.id, docs: [cr] }, sale ? { sale: input.sale, cust: custId || '' } : {}, apUsed.length ? { aps: apUsed.map(apPub) } : {},
     vouchers.length ? { vouchers: vouchers.map((v) => v.code) } : {}, rRnd ? { rnd: rRnd } : {}, oneName ? { custName: oneName } : {}, typeof input.img === 'string' && /^[A-Za-z0-9_/.-]{1,200}$/.test(input.img) ? { img: input.img } : {});

@@ -309,6 +309,14 @@ Object.assign(exports, require('./ai-assist'));
 Object.assign(exports, require('./ord-promo'));
 // דף הזמנה בקישור ללקוחות (7.12.2026, חלק א): ordWeb (onRequest, us-central1 בלבד – כתובת קבועה בקישור) – ord-web.js
 Object.assign(exports, require('./ord-web'));
+// מחיר לאתר החנות (7.12.2026, יישור האתר – שלב א1): setWebPrice (מנהל) – prod/{id}/p/web + priceLog k:'w'. לא משפיע על ordWeb – web-price.js
+Object.assign(exports, require('./web-price'));
+// סנכרון קטלוג האתר (8.12.2026, יישור האתר – שלב א5): siteCfgGet, setSiteCfg, siteCatSyncNow (מנהל) + siteCatSync (כל 30 דק') – מסד האפליקציה → site:/b/{bizId}/products.app – site-cat.js
+Object.assign(exports, require('./site-cat'));
+// גשר הזמנות אתר → תור ההזמנות (8.12.2026, יישור האתר – שלב א6): siteOrderToApp – טריגר על site:/b/{bizId}/orders (received) → ord src 'site' דרך createCore – site-ord.js
+Object.assign(exports, require('./site-ord'));
+// גשר סטטוס אפליקציה → אתר (8.12.2026, יישור האתר – שלב א7): siteOrdStatus / siteOrdStatusB – טריגר על ord (src 'site') → site:/b/{bizId}/app_status (מצב רצוי; שרת האתר מבצע) – site-st.js
+Object.assign(exports, require('./site-st'));
 // הזמנות מהמזכירה ועדכוני לקוח (7.12.2026, חלקים ב–ג): ordLineOk – ord-notify.js
 Object.assign(exports, require('./ord-notify'));
 // הצעת מחיר ללקוח (24.11.2026): qtSave, qtSet (ובהמשך כל פונקציה שנוספת ל-FNS ב-quotes.js – מיוצאת אוטומטית). quotes.js. לא מפורסם עד מיזוג ואישור

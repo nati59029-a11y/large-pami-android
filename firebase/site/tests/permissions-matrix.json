@@ -1,0 +1,1943 @@
+{
+  "_about": "הרשימה 'אוסף × תפקיד × פעולה' – מה מותר ומה אסור, לפי טבלת ההרשאות המחייבת באפיון (פרק 3.3, ופרק 20.3 ל-app_backup_status ול-app_backups). הבדיקה 90-coverage משווה אוטומטית את הרשימה הזו לבדיקות שרצו ועברו. A = מותר, D = אסור.",
+  "roles": ["guest", "signedIn", "disabledEmployee", "employee", "manager"],
+  "roleNames": {
+    "guest": "גולש (לא מחובר)",
+    "signedIn": "מחובר שאינו ב-staff",
+    "disabledEmployee": "עובד מושבת (staff עם active == false)",
+    "employee": "עובד פעיל (staff עם active == true)",
+    "manager": "מנהל (admins/{uid}, וגם staff פעיל עם role: manager)"
+  },
+  "roleToTableColumn": {
+    "guest": "גולש",
+    "signedIn": "פרטי / סיטונאי (כל מחובר שאינו צוות)",
+    "disabledEmployee": "פרטי / סיטונאי – עובד מושבת אינו 'עובד', כי 'עובד' = מסמך פעיל ב-staff (פרק 3.3, 'איך לקרוא')",
+    "employee": "עובד",
+    "manager": "מנהל"
+  },
+  "firestore": {
+    "admins": {
+      "source": "3.3",
+      "tableText": { "guest": "אין", "signedIn": "שלו בלבד (בפועל אין לו מסמך)", "disabledEmployee": "כמו פרטי: שלו בלבד", "employee": "קריאה: שלו בלבד", "manager": "קריאה: שלו בלבד. כתיבה רק בלוח הבקרה" },
+      "ops": {
+        "get-own":   "DAAAA",
+        "get-other": "DDDDD",
+        "list":      "DDDDD",
+        "create":    "DDDDD",
+        "update":    "DDDDD",
+        "delete":    "DDDDD"
+      }
+    },
+    "cfg": {
+      "source": "3.3",
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "קריאה", "manager": "קריאה וכתיבה (בלי מפתח Gemini בתוכו)" },
+      "ops": {
+        "get":    "DDDAA",
+        "list":   "DDDAA",
+        "create": "DDDDA",
+        "update": "DDDDA",
+        "delete": "DDDDA"
+      }
+    },
+    "shelf": {
+      "source": "3.3",
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "קריאה וכתיבה", "manager": "קריאה וכתיבה" },
+      "ops": {
+        "get":    "DDDAA",
+        "list":   "DDDAA",
+        "create": "DDDAA",
+        "update": "DDDAA",
+        "delete": "DDDAA"
+      }
+    },
+    "fb": {
+      "source": "3.3",
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "יצירה בשמו; קריאה רק משוב מאושר", "manager": "הכול" },
+      "ops": {
+        "get-approved":       "DDDAA",
+        "get-new":            "DDDDA",
+        "list-approved":      "DDDAA",
+        "list-all":           "DDDDA",
+        "create-own-new":     "DDDAA",
+        "create-own-approved":"DDDDA",
+        "create-other-owner": "DDDDD",
+        "update":             "DDDDA",
+        "delete":             "DDDDA"
+      }
+    },
+    "bk": {
+      "source": "3.3",
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "אין", "manager": "קריאה וכתיבה" },
+      "ops": {
+        "get":    "DDDDA",
+        "list":   "DDDDA",
+        "create": "DDDDA",
+        "update": "DDDDA",
+        "delete": "DDDDA"
+      }
+    },
+    "chunks": {
+      "source": "3.3",
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "יצירה בשמו; קריאה של שלו", "manager": "קריאה: הכול; מחיקה" },
+      "ops": {
+        "get-own":            "DDDAA",
+        "get-other":          "DDDDA",
+        "list-own":           "DDDAA",
+        "list-all":           "DDDDA",
+        "create-own":         "DDDAD",
+        "create-other-owner": "DDDDD",
+        "update-own":         "DDDDD",
+        "delete-own":         "DDDDA",
+        "delete-other":       "DDDDA"
+      }
+    },
+    "inbox": {
+      "source": "3.3",
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "יצירה בשמו (סטטוס 'חדש'); קריאה של שלו", "manager": "קריאה, עדכון ומחיקה" },
+      "ops": {
+        "get-own":              "DDDAA",
+        "get-other":            "DDDDA",
+        "list-own":             "DDDAA",
+        "list-new":             "DDDDA",
+        "list-all":             "DDDDA",
+        "create-own-new":       "DDDAD",
+        "create-own-imported":  "DDDDD",
+        "create-without-chunk": "DDDDD",
+        "create-other-owner":   "DDDDD",
+        "update-other":         "DDDDA",
+        "delete-other":         "DDDDA"
+      }
+    },
+    "staff": {
+      "source": "3.3",
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "קריאה: שלו בלבד. רישום הטלפון ל-Push: דרך שרת", "manager": "קריאה: הכול. כתיבה: דרך שרת" },
+      "ops": {
+        "get-own":      "DDDAA",
+        "get-other":    "DDDDA",
+        "list":         "DDDDA",
+        "set-own":      "DDDDD",
+        "update-other": "DDDDD",
+        "delete-other": "DDDDD"
+      }
+    },
+    "app_backup_status": {
+      "source": "20.3",
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "קריאה: שלו בלבד. כתיבה: דרך שרת (reportBackupStatus)", "manager": "קריאה: הכול. כתיבה של המסמך שלו: דרך שרת" },
+      "ops": {
+        "get-own":      "DDDAA",
+        "get-other":    "DDDDA",
+        "list":         "DDDDA",
+        "set-own":      "DDDDD",
+        "update-other": "DDDDD",
+        "delete-other": "DDDDD"
+      }
+    },
+    "_not_in_table": {
+      "source": "3.3 – 'ברירת מחדל לכל אוסף שלא מופיע בטבלה: אין גישה לאף אחד'",
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "אין", "manager": "אין" },
+      "ops": {
+        "get-unlisted":       "DDDDD",
+        "list-unlisted":      "DDDDD",
+        "create-unlisted":    "DDDDD",
+        "create-cfg-subcollection": "DDDDD"
+      }
+    }
+  },
+  "storage": {
+    "app_backups/{uid}/": {
+      "source": "20.3",
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "קריאה וכתיבה: רק התיקייה של עצמו; רק קובץ מוצפן, עד 50MB", "manager": "קריאה: הכול; כתיבה: רק התיקייה של עצמו" },
+      "ops": {
+        "read-own":             "DDDAA",
+        "read-other":           "DDDDA",
+        "list-own":             "DDDAA",
+        "list-other":           "DDDDA",
+        "create-own":           "DDDAA",
+        "overwrite-own":        "DDDAA",
+        "create-own-too-big":   "DDDDD",
+        "create-own-not-binary":"DDDDD",
+        "create-other":         "DDDDD",
+        "delete-own":           "DDDAA",
+        "delete-other":         "DDDDD"
+      }
+    },
+    "app_releases/latest/": {
+      "source": "החלטת המשתמש 29.10.2026 (00-בקשה.md): עדכוני APK מ-Storage, רק לעובד או למנהל מחובר",
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "קריאה בלבד", "manager": "קריאה בלבד" },
+      "ops": {
+        "read-version":         "DDDAA",
+        "download-version":     "DDDAA",
+        "download-apk":         "DDDAA",
+        "list":                 "DDDAA",
+        "create-apk":           "DDDDD",
+        "overwrite-version":    "DDDDD",
+        "overwrite-apk":        "DDDDD",
+        "delete-apk":           "DDDDD",
+        "create-other-folder":  "DDDDD"
+      }
+    },
+    "_not_in_table": {
+      "source": "3.3 – Storage: 'כל השאר: אף אחד'",
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "אין", "manager": "אין" },
+      "ops": {
+        "read-other-path":   "DDDDD",
+        "create-other-path": "DDDDD"
+      }
+    }
+  },
+  "stage1": {
+    "_about": "שלב 1: כל האוספים והתיקיות של טבלאות 3.3 ו-20.3 × 7 תפקידים × פעולה. A = מותר, D = נחסם. 90-coverage.js נכשל אם חסרה שורה בטבלה, אוסף בכללים בלי שורה כאן, או תא בלי בדיקה שעברה.",
+    "roles": [
+      "guest",
+      "customerPrivate",
+      "wholesale",
+      "wholesaleDisabled",
+      "disabledEmployee",
+      "employee",
+      "manager"
+    ],
+    "roleNames": {
+      "guest": "גולש (לא מחובר)",
+      "customerPrivate": "לקוח פרטי (customers, customer_private, פעיל)",
+      "wholesale": "סיטונאי פעיל (customers, customer_wholesale, פעיל)",
+      "wholesaleDisabled": "סיטונאי מושבת (active == false)",
+      "disabledEmployee": "עובד מושבת (staff, active == false)",
+      "employee": "עובד פעיל",
+      "manager": "מנהל (admins + staff)"
+    },
+    "tableRows": [
+      {
+        "source": "3.3",
+        "row": "admins",
+        "covers": [
+          "legacy:admins"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "cfg",
+        "covers": [
+          "legacy:cfg"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "shelf",
+        "covers": [
+          "legacy:shelf"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "fb",
+        "covers": [
+          "legacy:fb"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "bk",
+        "covers": [
+          "legacy:bk"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "chunks",
+        "covers": [
+          "legacy:chunks"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "inbox",
+        "covers": [
+          "legacy:inbox"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "staff",
+        "covers": [
+          "legacy:staff"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "wholesale_prices",
+        "covers": [
+          "fs:wholesale_prices"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "wholesale_terms + wholesale_terms/{customerUid}/prices",
+        "covers": [
+          "fs:wholesale_terms",
+          "fs:wholesale_terms/{customerUid}/prices"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "categories",
+        "covers": [
+          "fs:categories"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "products",
+        "covers": [
+          "fs:products"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "products/{productId}/product_variants",
+        "covers": [
+          "fs:products/{productId}/product_variants"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "quantity_rules",
+        "covers": [
+          "fs:quantity_rules"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "event_types",
+        "covers": [
+          "fs:event_types"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "inspirations",
+        "covers": [
+          "fs:inspirations"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "product_costs",
+        "covers": [
+          "fs:product_costs"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "customers",
+        "covers": [
+          "fs:customers"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "customer_sessions",
+        "covers": [
+          "fs:customer_sessions"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "carts/{uid}/cart_items",
+        "covers": [
+          "fs:carts/{uid}/cart_items"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "table_designs",
+        "covers": [
+          "fs:table_designs"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "credits",
+        "covers": [
+          "fs:credits"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "credit_rules",
+        "covers": [
+          "fs:credit_rules"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "orders",
+        "covers": [
+          "fs:orders"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "orders/{orderId}/order_items",
+        "covers": [
+          "fs:orders/{orderId}/order_items"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "orders/{orderId}/order_internal",
+        "covers": [
+          "fs:orders/{orderId}/order_internal"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "orders/{orderId}/order_events",
+        "covers": [
+          "fs:orders/{orderId}/order_events"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "orders/{orderId}/attachments",
+        "covers": [
+          "fs:orders/{orderId}/attachments"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "payments",
+        "covers": [
+          "fs:payments"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "invoices",
+        "covers": [
+          "fs:invoices"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "invoice_counters",
+        "covers": [
+          "fs:invoice_counters"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "notifications",
+        "covers": [
+          "fs:notifications"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "settings/public",
+        "covers": [
+          "fs:settings/public"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "settings/private",
+        "covers": [
+          "fs:settings/private"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "settings/manager",
+        "covers": [
+          "fs:settings/manager"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "audit_log",
+        "covers": [
+          "fs:audit_log"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "site_income_daily",
+        "covers": [
+          "fs:site_income_daily"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "faqs",
+        "covers": [
+          "fs:faqs"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "recipes",
+        "covers": [
+          "fs:recipes"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "ai_conversations",
+        "covers": [
+          "fs:ai_conversations"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "ai_usage",
+        "covers": [
+          "fs:ai_usage"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "orders/{orderId}/order_pricing (נוסף 29.10)",
+        "covers": [
+          "fs:orders/{orderId}/order_pricing"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "orders/{orderId}/order_costs (נוסף 29.10)",
+        "covers": [
+          "fs:orders/{orderId}/order_costs"
+        ]
+      },
+      {
+        "source": "3.3",
+        "row": "products/{productId}/variant_internal (נוסף 29.10)",
+        "covers": [
+          "fs:products/{productId}/variant_internal"
+        ]
+      },
+      {
+        "source": "20.3",
+        "row": "product_requests",
+        "covers": [
+          "fs:product_requests"
+        ]
+      },
+      {
+        "source": "20.3",
+        "row": "improvement_ideas",
+        "covers": [
+          "fs:improvement_ideas"
+        ]
+      },
+      {
+        "source": "20.3",
+        "row": "photo_jobs",
+        "covers": [
+          "fs:photo_jobs"
+        ]
+      },
+      {
+        "source": "20.3",
+        "row": "recognition_jobs",
+        "covers": [
+          "fs:recognition_jobs"
+        ]
+      },
+      {
+        "source": "20.3",
+        "row": "app_backup_status",
+        "covers": [
+          "legacy:app_backup_status"
+        ]
+      },
+      {
+        "source": "20.3",
+        "row": "staging_items",
+        "covers": [
+          "fs:staging_items"
+        ]
+      },
+      {
+        "source": "20.3",
+        "row": "customers/{uid}/favorites",
+        "covers": [
+          "fs:customers/{uid}/favorites"
+        ]
+      },
+      {
+        "source": "20.3",
+        "row": "inspirations (שדות חדשים)",
+        "covers": [
+          "fs:inspirations"
+        ]
+      },
+      {
+        "source": "20.3",
+        "row": "table_designs (שדות חדשים)",
+        "covers": [
+          "fs:table_designs"
+        ]
+      },
+      {
+        "source": "3.3 Storage",
+        "row": "products/",
+        "covers": [
+          "st:products/"
+        ]
+      },
+      {
+        "source": "3.3 Storage",
+        "row": "inspirations/",
+        "covers": [
+          "st:inspirations/"
+        ]
+      },
+      {
+        "source": "3.3 Storage",
+        "row": "orders/{orderId}/packing/, orders/{orderId}/delivery/",
+        "covers": [
+          "st:orders/{orderId}/packing|delivery/",
+          "st:orders/{orderId}/design/"
+        ]
+      },
+      {
+        "source": "3.3 Storage",
+        "row": "invoices/",
+        "covers": [
+          "st:invoices/"
+        ]
+      },
+      {
+        "source": "3.3 Storage",
+        "row": "כל השאר",
+        "covers": [
+          "st:_not_in_table",
+          "legacyst:_not_in_table"
+        ]
+      },
+      {
+        "source": "20.3 Storage",
+        "row": "inspirations/{id}/frames/",
+        "covers": [
+          "st:inspirations/"
+        ]
+      },
+      {
+        "source": "20.3 Storage",
+        "row": "staging_items/",
+        "covers": [
+          "st:staging_items/"
+        ]
+      },
+      {
+        "source": "20.3 Storage",
+        "row": "product_photos_raw/",
+        "covers": [
+          "st:product_photos_raw/"
+        ]
+      },
+      {
+        "source": "20.3 Storage",
+        "row": "app_backups/{uid}/",
+        "covers": [
+          "legacyst:app_backups/{uid}/"
+        ]
+      },
+      {
+        "source": "20.3 Storage",
+        "row": "customer_tables/{designId}/",
+        "covers": [
+          "st:customer_tables/"
+        ]
+      },
+      {
+        "source": "20.3 Storage",
+        "row": "product_requests/{id}/",
+        "covers": [
+          "st:product_requests/"
+        ]
+      },
+      {
+        "source": "5.1",
+        "row": "promotions (שלב 5.1)",
+        "covers": [
+          "fs:promotions"
+        ]
+      },
+      {
+        "source": "5.1",
+        "row": "coupons (שלב 5.1)",
+        "covers": [
+          "fs:coupons"
+        ]
+      },
+      {
+        "source": "שלב 3.2",
+        "row": "inspiration_frames_raw/ (חוזה שמות שלבים 3–5)",
+        "covers": [
+          "st:inspiration_frames_raw/"
+        ]
+      },
+      {
+        "source": "שלב 4.6",
+        "row": "model_jobs (חוזה שמות שלבים 3–5)",
+        "covers": [
+          "fs:model_jobs"
+        ]
+      },
+      {
+        "source": "שלב 4.6",
+        "row": "models/ (חוזה שמות שלבים 3–5)",
+        "covers": [
+          "st:models/pending/",
+          "st:models/approved/"
+        ]
+      }
+    ],
+    "firestore": {
+      "customers": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "קריאה: שלו בלבד. כתיבה: דרך שרת",
+          "wholesale": "כמו פרטי",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "כרטיס של לקוח סיטונאי: קריאה (גם רשימה, עם where type == customer_wholesale). לקוח פרטי: רק דרך ההזמנה הפתוחה (עודכן 29.10, החלטת המשתמש)",
+          "manager": "קריאה: הכול. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-own": "DAAAAAA",
+          "get-other": "DDDDDAA",
+          "list": "DDDDDDA",
+          "set-own": "DDDDDDD",
+          "list-wholesale": "DDDDDAA"
+        }
+      },
+      "customers/{uid}/favorites": {
+        "source": "20.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "קריאה: שלו בלבד. כתיבה: דרך שרת",
+          "wholesale": "כמו פרטי",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה: הכול"
+        },
+        "ops": {
+          "get-own": "DAAADDA",
+          "get-other": "DDDDDDA",
+          "create-own": "DDDDDDD"
+        }
+      },
+      "customer_sessions": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "אין"
+        },
+        "ops": {
+          "get": "DDDDDDD",
+          "list": "DDDDDDD",
+          "create": "DDDDDDD"
+        }
+      },
+      "categories": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "קריאה: רק פעילות",
+          "customerPrivate": "קריאה: רק פעילות",
+          "wholesale": "קריאה: רק פעילות",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה: רק פעילות",
+          "manager": "קריאה: הכול. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-active": "AAAAAAA",
+          "get-inactive": "DDDDDDA",
+          "list-active": "AAAAAAA",
+          "list-no-filter": "DDDDDDA",
+          "create": "DDDDDDD"
+        }
+      },
+      "products": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "קריאה: פעילים",
+          "customerPrivate": "קריאה: פעילים",
+          "wholesale": "קריאה: פעילים",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה: הכול",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-active": "AAAAAAA",
+          "get-inactive": "DDDDDAA",
+          "list-active": "AAAAAAA",
+          "list-active-by-category": "AAAAAAA",
+          "list-no-filter": "DDDDDAA",
+          "update": "DDDDDDD",
+          "create": "DDDDDDD"
+        }
+      },
+      "products/{productId}/product_variants": {
+        "source": "3.3 (עודכן 29.10 אחרי בדיקת 1.3)",
+        "tableText": {
+          "guest": "קריאה: של מוצר פעיל",
+          "customerPrivate": "קריאה: של מוצר פעיל",
+          "wholesale": "קריאה: של מוצר פעיל",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה. \"חסר\" (שמסמן \"אזל\"): דרך שרת",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-active-product": "AAAAAAA",
+          "list-active-product": "AAAAAAA",
+          "get-inactive-product": "DDDDDAA",
+          "list-inactive-product": "DDDDDAA",
+          "update-soldOut": "DDDDDDD"
+        }
+      },
+      "products/{productId}/variant_internal": {
+        "source": "שם חדש (עודכן 29.10 אחרי בדיקת 1.3): מי סימן אזל ובאיזו הזמנה",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get": "DDDDDAA",
+          "list": "DDDDDAA",
+          "create": "DDDDDDD"
+        }
+      },
+      "quantity_rules": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "קריאה",
+          "customerPrivate": "קריאה",
+          "wholesale": "קריאה",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get": "AAAAAAA",
+          "create": "DDDDDDD"
+        }
+      },
+      "event_types": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "קריאה",
+          "customerPrivate": "קריאה",
+          "wholesale": "קריאה",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get": "AAAAAAA",
+          "create": "DDDDDDD"
+        }
+      },
+      "inspirations": {
+        "source": "3.3 + 20.3",
+        "tableText": {
+          "guest": "קריאה: רק מה שמוצג היום, ורק נקודות שאושרו",
+          "customerPrivate": "כמו גולש",
+          "wholesale": "כמו גולש",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה: הכול",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-shown-today": "AAAAAAA",
+          "get-ended": "DDDDDAA",
+          "list-no-filter": "DDDDDAA",
+          "create": "DDDDDDD"
+        }
+      },
+      "staging_items": {
+        "source": "20.3",
+        "tableText": {
+          "guest": "קריאה: רק פעילים",
+          "customerPrivate": "כמו גולש",
+          "wholesale": "כמו גולש",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה",
+          "manager": "קריאה: הכול. כתיבה: דרך שרת בלבד"
+        },
+        "ops": {
+          "get-active": "AAAAAAA",
+          "get-inactive": "DDDDDAA",
+          "list-active": "AAAAAAA",
+          "list-no-filter": "DDDDDAA",
+          "create": "DDDDDDD"
+        }
+      },
+      "product_costs": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה: הכול. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get": "DDDDDDA",
+          "list": "DDDDDDA",
+          "set": "DDDDDDD"
+        },
+        "sensitive": true
+      },
+      "wholesale_prices": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "קריאה: הכול (רק סיטונאי פעיל)",
+          "wholesaleDisabled": "כמו סיטונאי פעיל: רואה הכול ומשתמש בעגלה ובשולחנות. רק שליחת הזמנה חסומה (בשרת) (עודכן 29.10, החלטת המשתמש)",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get": "DDAADDA",
+          "list": "DDAADDA",
+          "set": "DDDDDDD"
+        },
+        "sensitive": true
+      },
+      "wholesale_terms": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "קריאה: שלו בלבד",
+          "wholesaleDisabled": "כמו סיטונאי פעיל: רואה הכול ומשתמש בעגלה ובשולחנות. רק שליחת הזמנה חסומה (בשרת) (עודכן 29.10, החלטת המשתמש)",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-own": "DDAADDA",
+          "get-other": "DDDDDDA",
+          "list": "DDDDDDA",
+          "set-own": "DDDDDDD"
+        },
+        "sensitive": true
+      },
+      "wholesale_terms/{customerUid}/prices": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "קריאה: שלו בלבד",
+          "wholesaleDisabled": "כמו סיטונאי פעיל: רואה הכול ומשתמש בעגלה ובשולחנות. רק שליחת הזמנה חסומה (בשרת) (עודכן 29.10, החלטת המשתמש)",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-own": "DDAADDA",
+          "list-own": "DDAADDA",
+          "get-other": "DDDDDDA",
+          "list-other": "DDDDDDA",
+          "set-own": "DDDDDDD"
+        },
+        "sensitive": true
+      },
+      "carts/{uid}/cart_items": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין (העגלה של גולש נשמרת במכשיר)",
+          "customerPrivate": "ישירה, שלו בלבד: מזהה מוצר וכמות, בלי מחיר",
+          "wholesale": "כמו פרטי",
+          "wholesaleDisabled": "כמו סיטונאי פעיל: רואה הכול ומשתמש בעגלה ובשולחנות. רק שליחת הזמנה חסומה (בשרת) (עודכן 29.10, החלטת המשתמש)",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה: הכול"
+        },
+        "ops": {
+          "read-own": "DAAADDA",
+          "read-other": "DDDDDDA",
+          "list-own": "DAAADDA",
+          "create-own": "DAAADDD",
+          "create-own-with-price": "DDDDDDD",
+          "create-own-unitPrice": "DDDDDDD",
+          "create-own-unknown-product": "DDDDDDD",
+          "create-own-inactive-product": "DDDDDDD",
+          "create-own-nested-id": "DDDDDDD",
+          "create-own-bad-packs": "DDDDDDD",
+          "create-other": "DDDDDDD",
+          "update-own": "DAAADDD",
+          "update-own-add-price": "DDDDDDD",
+          "delete-own": "DAAADDD",
+          "delete-other": "DDDDDDD"
+        }
+      },
+      "table_designs": {
+        "source": "3.3 + 20.3",
+        "tableText": {
+          "guest": "אין (עיצוב של גולש נשמר במכשיר)",
+          "customerPrivate": "ישירה, שלו בלבד – חוץ מ-photoPath, corners ו-photoExpiresAt, שרק השרת כותב (שלב 4.4: וגם photoUpload. הדפדפן לא מוסיף ולא משנה אותם, ומותר לו רק להסיר אותם – אז הצילום מתנתק ונמחק בניקוי)",
+          "wholesale": "כמו פרטי",
+          "wholesaleDisabled": "כמו סיטונאי פעיל: רואה הכול ומשתמש בעגלה ובשולחנות. רק שליחת הזמנה חסומה (בשרת) (עודכן 29.10, החלטת המשתמש)",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "רק שולחן של הזמנה פתוחה – בלי הצילום המקורי (בשלב 1: אין, כי אין עדיין קישור בין שולחן להזמנה)",
+          "manager": "קריאה: הכול, בלי הצילום המקורי"
+        },
+        "ops": {
+          "get-own": "DAAADDA",
+          "get-other": "DDDDDDA",
+          "list-own": "DAAADDA",
+          "create-own": "DAAADDD",
+          "create-own-photoPath": "DDDDDDD",
+          "create-for-other": "DDDDDDD",
+          "update-own": "DAAADDD",
+          "update-own-corners": "DDDDDDD",
+          "delete-own": "DAAADDD",
+          "delete-other": "DDDDDDD",
+          "update-own-with-photo": "DAAADDD",
+          "change-own-photoPath": "DDDDDDD",
+          "add-own-photoUpload": "DDDDDDD",
+          "drop-own-photo-fields": "DAAADDD"
+        }
+      },
+      "credits": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "קריאה: שלו בלבד",
+          "wholesale": "קריאה: שלו בלבד",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-own": "DAAADDA",
+          "get-other": "DDDDDDA",
+          "list-own": "DAAADDA",
+          "create": "DDDDDDD"
+        }
+      },
+      "credit_rules": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "קריאה: כללים פעילים",
+          "customerPrivate": "כמו גולש",
+          "wholesale": "כמו גולש",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-active": "AAAAADA",
+          "get-inactive": "DDDDDDA",
+          "list-active": "AAAAADA",
+          "create": "DDDDDDD"
+        }
+      },
+      "orders": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין. יצירה: דרך שרת (פונקציית התשלום)",
+          "customerPrivate": "קריאה: שלו בלבד. יצירה: דרך שרת. אין ביטול עצמי",
+          "wholesale": "כמו פרטי",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה: רק הזמנות פתוחות. שינוי סטטוס: דרך שרת",
+          "manager": "קריאה: הכול. שינוי ידני, ביטול, זיכוי: דרך שרת"
+        },
+        "ops": {
+          "get-own-open": "DAAADAA",
+          "get-other-open": "DDDDDAA",
+          "get-other-done": "DDDDDDA",
+          "list-own": "DAAADDA",
+          "list-open": "DDDDDAA",
+          "list-no-filter": "DDDDDDA",
+          "create": "DDDDDDD",
+          "cancel-own": "DDDDDDD"
+        }
+      },
+      "orders/{orderId}/order_items": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "קריאה: של ההזמנות שלו",
+          "wholesale": "כמו פרטי",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה: רק של הזמנות פתוחות. וי / חסר / תחליף: דרך שרת",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-own": "DAAADAA",
+          "list-own": "DAAADAA",
+          "get-other-open": "DDDDDAA",
+          "get-other-done": "DDDDDDA",
+          "update-own-price": "DDDDDDD"
+        }
+      },
+      "orders/{orderId}/order_internal": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה: רק של הזמנות פתוחות. כתיבה: דרך שרת",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-own-order": "DDDDDAA",
+          "list-own-order": "DDDDDAA",
+          "get-other-open": "DDDDDAA",
+          "get-other-done": "DDDDDDA",
+          "create": "DDDDDDD"
+        },
+        "sensitive": true
+      },
+      "orders/{orderId}/order_events": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "קריאה: שלו, רק אירועים \"גלויים ללקוח\"",
+          "wholesale": "כמו פרטי",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה: הזמנות פתוחות, חוץ משינויים ידניים של מנהל וסטטוס שליחת הודעות",
+          "manager": "קריאה: הכול. אף אחד לא מעדכן ולא מוחק"
+        },
+        "ops": {
+          "list-own-customer-visible": "DAAADAA",
+          "list-own-no-filter": "DDDDDDA",
+          "get-own-staff-event": "DDDDDAA",
+          "get-other-open-staff-event": "DDDDDAA",
+          "get-other-open-manager-event": "DDDDDDA",
+          "list-other-open-staff-visible": "DDDDDAA",
+          "update": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "orders/{orderId}/attachments": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "קריאה: רק תמונת המסירה שלו",
+          "wholesale": "כמו פרטי",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה: הזמנות פתוחות. העלאה: לפי כללי Storage",
+          "manager": "קריאה: הכול"
+        },
+        "ops": {
+          "get-own-delivery": "DAAADAA",
+          "get-own-packing": "DDDDDAA",
+          "get-other-open-packing": "DDDDDAA",
+          "create": "DDDDDDD",
+          "get-own-design": "DDDDDAA",
+          "get-other-open-design": "DDDDDAA",
+          "get-other-done-design": "DDDDDDA",
+          "list-other-done-attachments": "DDDDDDA"
+        }
+      },
+      "orders/{orderId}/order_pricing": {
+        "source": "שם חדש (עודכן 29.10 אחרי בדיקת 1.3; הכרעת המתאם): מחירים בהזמנה",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "קריאה: של ההזמנות שלו",
+          "wholesale": "כמו פרטי",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה: רק של הזמנות פתוחות – מחיר יחידה, סכומים ודמי משלוח. בלי עלות ובלי רווח (עודכן 29.10, החלטת המשתמש)",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-own-summary": "DAAADAA",
+          "get-own-line": "DAAADAA",
+          "list-own": "DAAADAA",
+          "get-other-open": "DDDDDAA",
+          "list-other-open": "DDDDDAA",
+          "get-other-done": "DDDDDDA",
+          "create": "DDDDDDD"
+        },
+        "sensitive": true
+      },
+      "orders/{orderId}/order_costs": {
+        "source": "שם חדש (עודכן 29.10 אחרי בדיקת 1.3; הוראת המשתמש: עלות רק למנהל)",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-own-order": "DDDDDDA",
+          "get-other-open": "DDDDDDA",
+          "list-other-open": "DDDDDDA",
+          "get-other-done": "DDDDDDA",
+          "create": "DDDDDDD"
+        },
+        "sensitive": true
+      },
+      "payments": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין (רואה \"שולם / לא שולם\" בהזמנה)",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה: הכול"
+        },
+        "ops": {
+          "get": "DDDDDDA",
+          "list": "DDDDDDA",
+          "create": "DDDDDDD"
+        }
+      },
+      "invoices": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "קריאה: כל החשבוניות שהופקו לו",
+          "wholesale": "כמו פרטי – כולל החשבונית הפתוחה בשוטף",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "חשבוניות של לקוח סיטונאי (בכרטיס שלו). של לקוח פרטי – אין (עודכן 29.10, החלטת המשתמש)",
+          "manager": "קריאה: הכול"
+        },
+        "ops": {
+          "get-own": "DAAADDA",
+          "get-other": "DDDDDAA",
+          "list-own": "DAAADDA",
+          "list-no-filter": "DDDDDDA",
+          "create": "DDDDDDD",
+          "list-wholesale": "DDDDDAA"
+        }
+      },
+      "invoice_counters": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה בלבד"
+        },
+        "ops": {
+          "get": "DDDDDDA",
+          "update": "DDDDDDD"
+        }
+      },
+      "notifications": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "קריאה: שלו. סימון \"נקרא\": ישירה, רק השדה הזה",
+          "wholesale": "כמו פרטי",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה: הכול"
+        },
+        "ops": {
+          "get-own": "DAAADDA",
+          "get-other": "DDDDDDA",
+          "list-own": "DAAADDA",
+          "mark-read-own": "DAAADDD",
+          "mark-read-other": "DDDDDDD",
+          "mark-read-own-past-time": "DDDDDDD",
+          "update-own-content": "DDDDDDD",
+          "create": "DDDDDDD",
+          "delete-own": "DDDDDDD"
+        }
+      },
+      "settings/public": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "קריאה",
+          "customerPrivate": "קריאה",
+          "wholesale": "קריאה",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה",
+          "manager": "קריאה. כתיבה: דרך שרת (נרשם ביומן)"
+        },
+        "ops": {
+          "get": "AAAAAAA",
+          "update": "DDDDDDD"
+        }
+      },
+      "settings/private": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get": "DDDDDAA",
+          "update": "DDDDDDD"
+        }
+      },
+      "settings/manager": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get": "DDDDDDA",
+          "update": "DDDDDDD"
+        }
+      },
+      "settings": {
+        "source": "3.3 (שאילתה על כל האוסף ומסמך נוסף)",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "אין"
+        },
+        "ops": {
+          "list": "DDDDDDD",
+          "create-other-doc": "DDDDDDD"
+        }
+      },
+      "audit_log": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה בלבד. אף אחד לא מעדכן ולא מוחק"
+        },
+        "ops": {
+          "get": "DDDDDDA",
+          "list": "DDDDDDA",
+          "create": "DDDDDDD",
+          "update": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "site_income_daily": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין (נתון כספי)",
+          "manager": "קריאה בלבד. כותבת רק dailyIncomeSummary"
+        },
+        "ops": {
+          "get": "DDDDDDA",
+          "create": "DDDDDDD"
+        }
+      },
+      "faqs": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "קריאה: רק פעילות",
+          "customerPrivate": "קריאה: רק פעילות",
+          "wholesale": "קריאה: רק פעילות",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה: רק פעילות",
+          "manager": "קריאה: הכול. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-active": "AAAAAAA",
+          "get-inactive": "DDDDDDA",
+          "list-active": "AAAAAAA",
+          "list-no-filter": "DDDDDDA",
+          "create": "DDDDDDD"
+        }
+      },
+      "recipes": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "קריאה: רק פעילים",
+          "customerPrivate": "קריאה: רק פעילים",
+          "wholesale": "קריאה: רק פעילים",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה: רק פעילים",
+          "manager": "קריאה: הכול. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-active": "AAAAAAA",
+          "get-inactive": "DDDDDDA",
+          "list-active": "AAAAAAA",
+          "create": "DDDDDDD"
+        }
+      },
+      "ai_conversations": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה: הכול. מחיקה: דרך שרת"
+        },
+        "ops": {
+          "get": "DDDDDDA",
+          "delete": "DDDDDDD"
+        }
+      },
+      "ai_usage": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה בלבד. כותב רק השרת"
+        },
+        "ops": {
+          "get": "DDDDDDA",
+          "update": "DDDDDDD"
+        }
+      },
+      "product_requests": {
+        "source": "20.3",
+        "tableText": {
+          "guest": "יצירה: דרך שרת (עם פרטי קשר). קריאה: אין",
+          "customerPrivate": "יצירה: דרך שרת. קריאה: שלו בלבד",
+          "wholesale": "כמו פרטי",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה: הכול. כתיבה: דרך שרת"
+        },
+        "ops": {
+          "get-own": "DAAADDA",
+          "get-other": "DDDDDDA",
+          "list-own": "DAAADDA",
+          "create": "DDDDDDD"
+        }
+      },
+      "improvement_ideas": {
+        "source": "20.3",
+        "tableText": {
+          "guest": "יצירה: דרך שרת. קריאה: אין",
+          "customerPrivate": "כמו גולש",
+          "wholesale": "כמו גולש",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה: הכול. סטטוס: דרך שרת"
+        },
+        "ops": {
+          "get": "DDDDDDA",
+          "list": "DDDDDDA",
+          "create": "DDDDDDD"
+        }
+      },
+      "photo_jobs": {
+        "source": "20.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "יצירה: דרך שרת (העלאה). קריאה: שלו",
+          "manager": "קריאה: הכול. אישור: דרך שרת"
+        },
+        "ops": {
+          "get-own": "DDDDDAA",
+          "get-other": "DDDDDDA",
+          "list-own": "DDDDDAA",
+          "create": "DDDDDDD"
+        }
+      },
+      "recognition_jobs": {
+        "source": "20.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה: הכול. אישור: דרך שרת"
+        },
+        "ops": {
+          "get": "DDDDDDA",
+          "update": "DDDDDDD"
+        }
+      },
+      "promotions": {
+        "source": "5.1",
+        "tableText": {
+          "guest": "קריאה: מבצעים פעילים (שלב 5.1, ב11)",
+          "customerPrivate": "כמו גולש",
+          "wholesale": "כמו גולש",
+          "wholesaleDisabled": "כמו גולש",
+          "disabledEmployee": "כמו גולש",
+          "employee": "כמו גולש",
+          "manager": "קריאה: הכול. כתיבה: דרך שרת (savePromotion)"
+        },
+        "ops": {
+          "get-active": "AAAAAAA",
+          "get-inactive": "DDDDDDA",
+          "list-active": "AAAAAAA",
+          "list-no-filter": "DDDDDDA",
+          "create": "DDDDDDD",
+          "update-active": "DDDDDDD"
+        }
+      },
+      "coupons": {
+        "source": "5.1",
+        "sensitive": true,
+        "tableText": {
+          "guest": "אין – כדי שלא יגלו קודים (שלב 5.1). הקוד נבדק רק בשרת",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "אין",
+          "disabledEmployee": "אין",
+          "employee": "אין",
+          "manager": "קריאה: הכול. כתיבה: דרך שרת (saveCoupon). usedCount – רק השרת"
+        },
+        "ops": {
+          "get": "DDDDDDA",
+          "list": "DDDDDDA",
+          "list-active": "DDDDDDA",
+          "create": "DDDDDDD",
+          "update-usedCount": "DDDDDDD"
+        }
+      },
+      "model_jobs": {
+        "source": "שלב 4.6 – חוזה שמות שלבים 3–5",
+        "sensitive": true,
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "אין",
+          "disabledEmployee": "אין",
+          "employee": "אין – עובד לא קורא ולא מאשר",
+          "manager": "קריאה: הכול (גם עבודה שלא אושרה). כתיבה ואישור: רק דרך השרת (reviewModelJob)"
+        },
+        "ops": {
+          "get": "DDDDDDA",
+          "list": "DDDDDDA",
+          "create": "DDDDDDD",
+          "update": "DDDDDDD"
+        }
+      },
+      "_not_in_table": {
+        "source": "3.3 – 'ברירת מחדל לכל אוסף שלא מופיע בטבלה: אין גישה לאף אחד'",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "אין"
+        },
+        "ops": {
+          "get-unlisted": "DDDDDDD",
+          "create-unlisted": "DDDDDDD",
+          "create-carts-parent": "DDDDDDD"
+        }
+      }
+    },
+    "storage": {
+      "products/": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "כולם",
+          "customerPrivate": "כולם",
+          "wholesale": "כולם",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "כולם",
+          "manager": "כולם. כתיבה: רק פונקציה בשרת"
+        },
+        "ops": {
+          "read": "AAAAAAA",
+          "list": "DDDDDAA",
+          "create": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "inspirations/": {
+        "source": "3.3 + 20.3 (inspirations/{id}/frames/)",
+        "tableText": {
+          "guest": "קריאת קובץ: כולם. רשימת קבצים (list): לא – רק צוות (שלב 3.2)",
+          "customerPrivate": "קריאת קובץ: כולם. רשימת קבצים (list): לא – רק צוות (שלב 3.2)",
+          "wholesale": "קריאת קובץ: כולם. רשימת קבצים (list): לא – רק צוות (שלב 3.2)",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "כולם",
+          "manager": "כולם. כתיבה: רק פונקציה בשרת"
+        },
+        "ops": {
+          "read": "AAAAAAA",
+          "list": "DDDDDAA",
+          "create": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "staging_items/": {
+        "source": "20.3",
+        "tableText": {
+          "guest": "כולם",
+          "customerPrivate": "כולם",
+          "wholesale": "כולם",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "כולם",
+          "manager": "כולם. כתיבה: רק פונקציה בשרת"
+        },
+        "ops": {
+          "read": "AAAAAAA",
+          "list": "AAAAAAA",
+          "create": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "table_bases/": {
+        "source": "20.2",
+        "tableText": {
+          "guest": "כולם",
+          "customerPrivate": "כולם",
+          "wholesale": "כולם",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "כולם",
+          "manager": "כולם. כתיבה: רק פונקציה בשרת"
+        },
+        "ops": {
+          "read": "AAAAAAA",
+          "list": "AAAAAAA",
+          "create": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "categories/": {
+        "source": "שם חדש (תוספת 6, 01-תוכנית-שלב-1.md)",
+        "tableText": {
+          "guest": "כולם",
+          "customerPrivate": "כולם",
+          "wholesale": "כולם",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "כולם",
+          "manager": "כולם. כתיבה: רק פונקציה בשרת"
+        },
+        "ops": {
+          "read": "AAAAAAA",
+          "list": "AAAAAAA",
+          "create": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "site/banners/": {
+        "source": "שם חדש (תוספת 6, 01-תוכנית-שלב-1.md)",
+        "tableText": {
+          "guest": "כולם",
+          "customerPrivate": "כולם",
+          "wholesale": "כולם",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "כולם",
+          "manager": "כולם. כתיבה: רק פונקציה בשרת"
+        },
+        "ops": {
+          "read": "AAAAAAA",
+          "list": "AAAAAAA",
+          "create": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "product_photos_raw/": {
+        "source": "20.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה וכתיבה: רק תמונה, עד 15MB",
+          "manager": "קריאה וכתיבה: רק תמונה, עד 15MB"
+        },
+        "ops": {
+          "read": "DDDDDAA",
+          "create-image": "DDDDDAA",
+          "create-too-big": "DDDDDDD",
+          "create-not-image": "DDDDDDD",
+          "overwrite": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "orders/{orderId}/packing|delivery/": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "קישור זמני מהשרת בלבד",
+          "wholesale": "קישור זמני מהשרת בלבד",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה וכתיבה: רק תמונה, עד 5MB",
+          "manager": "קריאה וכתיבה: רק תמונה, עד 5MB"
+        },
+        "ops": {
+          "read-delivery": "DDDDDAA",
+          "read-packing": "DDDDDAA",
+          "create-delivery-image": "DDDDDAA",
+          "create-packing-image": "DDDDDAA",
+          "create-too-big": "DDDDDDD",
+          "create-not-image": "DDDDDDD",
+          "create-other-kind": "DDDDDDD",
+          "overwrite": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "invoices/": {
+        "source": "3.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "שלב 2.3 (01-תוכנית-שלב-2): קורא רק את קובצי החשבוניות שלו (buyerUid). באפיון 3.3: קישור זמני מהשרת",
+          "wholesale": "שלב 2.3: כמו פרטי – רק שלו",
+          "wholesaleDisabled": "סיטונאי מושבת – קורא את ההיסטוריה שלו, כולל החשבוניות",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין (שלב 2.3: עובד לא קורא קובצי חשבוניות)",
+          "manager": "שלב 2.3: קריאה של כל קובץ. רשימה, העלאה ומחיקה – אין"
+        },
+        "ops": {
+          "read": "DDDDDDD",
+          "read-own": "DAAADDA",
+          "read-other": "DDDDDDA",
+          "list": "DDDDDDD",
+          "create": "DDDDDDD",
+          "overwrite": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "customer_tables/": {
+        "source": "20.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "קריאה: אין (קישור זמני מהשרת, 10 דקות). כתיבה: שלב 4.4 – רק קובץ אחד upload_<מזהה> עם אישור העלאה חד-פעמי מהשרת (uploadCustomerTablePhoto), שלו בלבד, 10 דקות, עד 10MB, JPG/PNG/HEIC/WebP, בלי דריסה. השרת בודק את התוכן, יוצר עותק נקי ומוחק את הקובץ",
+          "wholesale": "כמו פרטי",
+          "wholesaleDisabled": "כמו סיטונאי פעיל: משתמש בשולחנות (החלטת המשתמש 29.10), ולכן גם באישור העלאה. קריאה: אין",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח. אין",
+          "employee": "אין (גם עם אישור העלאה על שמו – אין לו כרטיס לקוח)",
+          "manager": "אין (גם עם אישור העלאה על שמו – אין לו כרטיס לקוח)"
+        },
+        "ops": {
+          "read": "DDDDDDD",
+          "create": "DDDDDDD",
+          "create-ticket-own": "DAAADDD",
+          "create-ticket-10mb": "DAAADDD",
+          "create-ticket-other": "DDDDDDD",
+          "create-ticket-expired": "DDDDDDD",
+          "create-ticket-wrong-name": "DDDDDDD",
+          "create-ticket-too-big": "DDDDDDD",
+          "create-ticket-not-image": "DDDDDDD",
+          "overwrite-upload": "DDDDDDD",
+          "read-own-upload": "DDDDDDD",
+          "read-own-photo": "DDDDDDD",
+          "list-own": "DDDDDDD",
+          "delete-own-upload": "DDDDDDD",
+          "delete-own-photo": "DDDDDDD"
+        }
+      },
+      "product_requests/": {
+        "source": "20.3",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה. כתיבה: רק פונקציה בשרת"
+        },
+        "ops": {
+          "read": "DDDDDDA",
+          "create": "DDDDDDD"
+        }
+      },
+      "inspiration_frames_raw/": {
+        "source": "שלב 3.2 – חוזה שמות שלבים 3–5 (רק מנהל מעלה, רק תמונה, עד 15MB)",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "קריאה והעלאה: רק JPG, PNG או WebP, עד 15MB, בלי דריסה ומחיקה"
+        },
+        "ops": {
+          "read": "DDDDDDA",
+          "create-image": "DDDDDDA",
+          "create-too-big": "DDDDDDD",
+          "create-not-image": "DDDDDDD",
+          "create-heic": "DDDDDDD",
+          "overwrite": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "orders/{orderId}/design/": {
+        "source": "שלב 4.3 – תמונת העיצוב עם ההזמנה (אפיון 19 יג, 20.4; הכרעה 60). השרת בלבד כותב. עובד – רק הזמנה פתוחה (כמו attachments)",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין (ללקוח – רק תמונת המסירה)",
+          "wholesale": "כמו פרטי",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "קריאה: רק של הזמנה פתוחה. בלי העלאה",
+          "manager": "קריאה: הכול. בלי העלאה"
+        },
+        "ops": {
+          "read-own-open": "DDDDDAA",
+          "read-other-open": "DDDDDAA",
+          "read-other-done": "DDDDDDA",
+          "read-other-name": "DDDDDDD",
+          "list-open": "DDDDDDD",
+          "create-open": "DDDDDDD",
+          "overwrite": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "models/pending/": {
+        "source": "שלב 4.6 – חוזה שמות שלבים 3–5 (מודל שעוד לא אושר)",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "אין",
+          "disabledEmployee": "אין",
+          "employee": "אין",
+          "manager": "קריאה ורשימה: הכול. כתיבה: רק השרת"
+        },
+        "ops": {
+          "read": "DDDDDDA",
+          "list": "DDDDDDA",
+          "create": "DDDDDDD",
+          "overwrite": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "models/approved/": {
+        "source": "שלב 4.6 – חוזה שמות שלבים 3–5 (מודל שאושר: כולם קוראים קובץ בודד)",
+        "tableText": {
+          "guest": "קריאה של קובץ בודד (הנתיב מגיע מהצבע המאושר). בלי רשימה",
+          "customerPrivate": "כמו גולש",
+          "wholesale": "כמו גולש",
+          "wholesaleDisabled": "כמו גולש",
+          "disabledEmployee": "כמו גולש. בלי רשימה (עובד מושבת אינו צוות)",
+          "employee": "כמו גולש, וגם רשימה של התיקייה",
+          "manager": "כמו עובד. כתיבה: רק השרת"
+        },
+        "ops": {
+          "read": "AAAAAAA",
+          "list": "DDDDDAA",
+          "create": "DDDDDDD",
+          "overwrite": "DDDDDDD",
+          "delete": "DDDDDDD"
+        }
+      },
+      "_not_in_table": {
+        "source": "3.3 – Storage: 'כל השאר: אף אחד'",
+        "tableText": {
+          "guest": "אין",
+          "customerPrivate": "אין",
+          "wholesale": "אין",
+          "wholesaleDisabled": "סיטונאי מושבת – לא בטבלה. הנחה: נחסם בכל מה ששמור ללקוח פעיל או לסיטונאי פעיל; קורא את ההיסטוריה שלו",
+          "disabledEmployee": "עובד מושבת – אינו 'עובד' (מסמך פעיל ב-staff); כמו מחובר שאינו לקוח",
+          "employee": "אין",
+          "manager": "אין"
+        },
+        "ops": {
+          "read-site-other": "DDDDDDD",
+          "create-site-other": "DDDDDDD",
+          "read-unlisted": "DDDDDDD"
+        }
+      }
+    },
+    "orderFieldContract": {
+      "_about": "חוזה לשרת (עודכן 29.10, החלטת המשתמש): עובד רואה מחירים, סכומים ודמי משלוח, אבל אף פעם לא עלות או רווח. במסמכים שעובד קורא אין אף אחד מהשדות האלה, בשום עומק. עלות ורווח – רק ב-orders/{orderId}/order_costs (מנהל). נבדק ב-60-store-matrix.js וב-85-checkout.js.",
+      "staffReadable": [
+        "orders",
+        "orders/{orderId}/order_items",
+        "orders/{orderId}/order_pricing",
+        "orders/{orderId}/order_internal",
+        "orders/{orderId}/order_events",
+        "orders/{orderId}/attachments"
+      ],
+      "forbiddenFields": [
+        "cost",
+        "unitCost",
+        "totalCost",
+        "totalCostWithVat",
+        "profit",
+        "profitPercent",
+        "costMissing",
+        "marginScore",
+        "assistantPriority",
+        "margin",
+        "marginPercent"
+      ]
+    }
+  }
+}

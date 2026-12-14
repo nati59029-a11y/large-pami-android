@@ -96,6 +96,7 @@ async function sendEv(db, oid, d, ev, cfg, o) {
 }
 // גוף הטריגר, בתוך העסק (T.runInBiz). o = { now?, token?, send?, bizId }
 async function onOrd(oid, a, b, o) {
+  if (b && b.src === 'site') return []; // 8.12.2026 (א6): הזמנה מהאתר – ההודעות ללקוח נשלחות מהאתר (מייל לכל שינוי סטטוס, החלטה 5)
   const evs = evOf(a, b);
   if (!evs.length) return [];
   const s = T.scope();

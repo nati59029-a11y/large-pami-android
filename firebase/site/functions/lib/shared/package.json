@@ -1,0 +1,4 @@
+{
+  "type": "module",
+  "description": "שלב 4.3: עותק זהה של site/src/table-layout.js ו-site/src/editor-design.js, כדי שהשרת ישתמש באותו מנוע סידור (רק תיקיית functions עולה לענן). הבדיקה 104 נכשלת אם העותק שונה מהמקור."
+}

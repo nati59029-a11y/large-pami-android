@@ -81,7 +81,7 @@ async function orderPick(request) {
   if (input.upd !== undefined && (typeof input.upd !== 'number' || !Number.isFinite(input.upd))) throw C.bad('bad-field', 'upd לא תקין');
   const id = C.idOf(input.id, 'הזמנה');
   const reqId = C.reqIdOf(input);
-  if (!Array.isArray(input.l) || !input.l.length || input.l.length > 50) throw C.bad('bad-pick', 'סימונים חסרים');
+  if (!Array.isArray(input.l) || !input.l.length || input.l.length > C.SITE_MAX_ITEMS) throw C.bad('bad-pick', 'סימונים חסרים'); // 8.12.2026 (א6): עד SITE_MAX_ITEMS (64) רק בהזמנה מהאתר – נבדק בטרנזקציה
   const db = T.tdb();
   const ref = db.doc('ord/' + id);
   let res = null;
@@ -90,12 +90,14 @@ async function orderPick(request) {
     const s = await tx.get(ref);
     access(w, s.exists ? s.data() : null);
     const d = s.data();
+    if (input.l.length > 50 && !C.isSite(d)) throw C.bad('bad-pick', 'סימונים חסרים');
     const items = Array.isArray(d.items) ? d.items : [];
     const old = d.pk && typeof d.pk === 'object' ? d.pk : null;
     const again = !!(old && old.rq === reqId);
     // אותו reqId והפריטים כבר שונו (updateOrder הצליח) – לא נוגעים, רק מחזירים
     if (again && old.sum && !sameIt(old.sum.it, items)) { res = { ok: true, st: old.st, applied: true, dup: true, so: (old.l || []).filter((x) => x.so).map((x) => x.so), upd: d.upd }; return; }
     lockCheck(d);
+    if (C.isSite(d) && old && old.st === 'ok' && !again) throw C.pre('site-charged', 'הזמנה מהאתר: הליקוט הסתיים והסכום נשלח לחיוב באתר. אין ליקוט מחדש – רק ביטול (מנהל)'); // א7 (site-st.js)
     // חריג: הסימון הקודם כלל הורדה/החלפה שלא נשמרה (updateOrder נכשל, למשל stale) – הפריטים עדיין כמו ב"לפני", ולכן אין שינוי להסתיר
     const unapplied = !!(old && old.sum && sameIt(old.sum.it, items) && (old.l || []).some((x) => x.act === 'rm' || x.act === 'rep'));
     if (!again && old && old.st === 'chg' && !unapplied) throw C.pre('pick-pending', 'יש שינויים שהלקוח עוד לא אישר. קודם "הלקוח אישר את השינויים" (תיקון פריטים – ב"עריכה")');
@@ -228,6 +230,7 @@ async function orderAuth(request) {
     const [s, p] = await tx.getAll(ref, db.doc('private/pay'));
     access(w, s.exists ? s.data() : null);
     const d = s.data();
+    C.siteNo(d); // 8.12.2026 (א6): הזמנה מהאתר – התשלום באתר, בלי מסגרת כאן
     if (!OPEN.includes(d.status)) throw C.pre('bad-status', d.status === 'cancel' ? 'ההזמנה בוטלה' : 'ההזמנה כבר שולמה');
     if (d.shp) throw C.pre('locked', 'ההזמנה נשלחה');
     if (!(p.exists && p.get('mode') === 'link' && p.get('link') && p.get('after') === true)) throw C.pre('no-after', 'בעסק לא מוגדר חיוב אחרי ליקוט');
