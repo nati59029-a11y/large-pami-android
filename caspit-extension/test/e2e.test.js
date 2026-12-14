@@ -119,7 +119,7 @@ test.after(async () => {
 test('התוסף נטען עם המזהה הקבוע (key), הרשאות מינימליות', async () => {
   assert.equal(new URL(sw.url()).host, EXT_ID);
   const m = await sw.evaluate(() => chrome.runtime.getManifest());
-  assert.deepEqual(m.permissions.sort(), ['alarms', 'idle', 'scripting', 'storage']);
+  assert.deepEqual(m.permissions.sort(), ['alarms', 'idle', 'nativeMessaging', 'scripting', 'storage']); // nativeMessaging – הגשר למסוף (0.1.39+)
   assert.deepEqual(m.host_permissions, ['https://caspit.valu.co.il/*', 'http://127.0.0.1/*']);
   const al = await waitFor(async () => { const a = await sw.evaluate(async () => (await chrome.alarms.getAll()).map((x) => x.name)); return a.includes('daily') && a.includes('tick') && a.includes('poll') ? a : null; }, 10e3, 'alarms');
   assert.ok(al.length >= 3);
