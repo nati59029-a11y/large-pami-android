@@ -1405,9 +1405,10 @@ test('0.1.13 (ד) → 0.1.23: מעבר לנחל לכיש לא נקלט → branc
   assert.equal(r.s.st.lastRun.code, 'branch-switch', JSON.stringify(r.s.st.lastRun));
   assert.equal(r.rep.info.prod, true, 'שלבי המוצרים הסתיימו לפני המכירות');
   const brd = r.rep.info.flags.br.brd;
-  assert.ok(brd && brd.want === 'נחל לכיש' && brd.tries.length === 2, JSON.stringify(brd));
+  assert.ok(brd && brd.want === 'נחל לכיש' && brd.tries.length === 4, JSON.stringify(brd));
   assert.deepEqual(brd.tries[0].ev, ['open', 'click']); assert.equal(brd.tries[0].pre.cur, 'יהודה הנשיא'); assert.equal(brd.tries[0].shown, false);
-  assert.deepEqual(brd.tries.map((t) => t.m), ['click', 'key'], '0.1.35: שיטה אחרת בכל ניסיון'); assert.deepEqual(brd.tries[1].ev.slice(-1), ['enter']);
+  assert.deepEqual(brd.tries.map((t) => [t.m, t.rd]), [['click', undefined], ['key', undefined], ['click', 2], ['key', 2]], '0.1.35: שיטה אחרת בכל ניסיון; 0.1.44: סבב שני אחרי טעינה מחדש');
+  assert.deepEqual(r.rep.info.brd, brd, '0.1.44: האבחון גם ב-info.brd (השרת מוחק את flags.*.brd)'); assert.deepEqual(brd.tries[1].ev.slice(-1), ['enter']);
   assert.equal(await store0(), 'יהודה הנשיא');
   // סבב בדיקה 1 (ליקוי 1): ריצה שנכשלה רושמת failSlot גם כשהמוצרים הצליחו – אחרת tick מריץ שוב כל רבע שעה
   const st1 = await store();
@@ -1481,7 +1482,7 @@ test('0.1.22 השם מופיע בפקד אבל הבחירה לא נשמרת וא
     assert.equal(s.st.lastRun.code, 'branch-switch', JSON.stringify(s.st.lastRun));
     assert.equal(rep.err.code, 'branch-switch');
     assert.equal(sales.length, 1); assert.ok(sales[0].lines.every((l) => l.bk === '1'), 'רק יהודה הנשיא');
-    assert.equal(await picks(), 'נחל לכיש;נחל לכיש;', 'שני ניסיונות בחירה');
+    assert.equal(await picks(), 'נחל לכיש;'.repeat(4), 'שני ניסיונות בחירה בכל סבב (0.1.44: שני סבבים)');
     assert.equal(await store0(), 'יהודה הנשיא');
   } finally { await ls({ brFail: null, store: 'יהודה הנשיא' }); }
 });
@@ -1539,11 +1540,24 @@ test('0.1.35 טעינה מחדש לפני שכספית שמרה (brCommitMs אר
     assert.equal(s.st.lastRun.code, 'branch-switch', JSON.stringify(s.st.lastRun));
     assert.equal(sales.length, 1); assert.ok(sales[0].lines.every((l) => l.bk === '1'), 'רק יהודה הנשיא');
     const brd = rep.info.flags.br.brd;
-    assert.deepEqual(brd.tries.map((t) => [t.m, t.op, t.cl, t.ls, t.shown, t.rel, t.after && t.after.cur]), [['click', true, false, 'same', true, 'own', 'יהודה הנשיא'], ['key', false, undefined, 'same', true, 'own', 'יהודה הנשיא']], JSON.stringify(brd));
+    assert.deepEqual(brd.tries.slice(0, 2).map((t) => [t.m, t.op, t.cl, t.ls, t.shown, t.rel, t.after && t.after.cur]), [['click', true, false, 'same', true, 'own', 'יהודה הנשיא'], ['key', false, undefined, 'same', true, 'own', 'יהודה הנשיא']], JSON.stringify(brd));
+    assert.deepEqual(brd.tries.slice(2).map((t) => [t.m, t.rd, t.after && t.after.cur]), [['click', 2, 'יהודה הנשיא'], ['key', 2, 'יהודה הנשיא']], '0.1.44: גם הסבב השני (המתנה כפולה 6 שניות < 15) לא נשמר');
     assert.deepEqual(brd.tries[0].ev, ['open', 'click', 'blur']);
     assert.ok(brd.tries.every((t) => t.w >= 6000), 'לא טוענים מחדש לפני reloadMs');
     assert.equal(await caspitPage().evaluate(() => localStorage.getItem('brCommits')), null);
     assert.equal(await store0(), 'יהודה הנשיא');
+  } finally { await ls({ brFail: null, brCommitMs: null, brCommits: null, store: 'יהודה הנשיא' }); }
+});
+test('0.1.44 סבב שני: כספית שומרת אחרי 5 שניות – בסבב הראשון (המתנה 3) לא נקלט, אחרי טעינה מחדש ובסבב השני (המתנה 6) נקלט: שני הסניפים נשלחו, בלי branch-switch', async () => {
+  await ls({ brFail: 'vms', brCommitMs: '5000', brPicks: null, brCommits: null, store: 'יהודה הנשיא' });
+  await sw.evaluate(async () => { await chrome.storage.local.set({ salesHash: {} }); });
+  try {
+    const { s, rep } = await syncOneDay();
+    assert.equal(s.st.lastRun.st, 'ok', JSON.stringify(s.st.lastRun));
+    assert.equal(rep.info.flags.br, undefined, JSON.stringify(rep.info.flags));
+    assert.equal(rep.info.brd, undefined);
+    assert.ok((await picks()).split(';').filter((x) => x === 'נחל לכיש').length >= 3, 'נחל לכיש נבחר גם בסבב השני: ' + (await picks()));
+    assert.equal(await store0(), 'יהודה הנשיא', 'חזרה ליהודה הנשיא');
   } finally { await ls({ brFail: null, brCommitMs: null, brCommits: null, store: 'יהודה הנשיא' }); }
 });
 test('0.1.13 היכרות לקוחות בנחל לכיש: כישלון באמצע (אין טבלה) → חזרה ליהודה הנשיא; החזרה נכשלת → branch-restore', async () => {

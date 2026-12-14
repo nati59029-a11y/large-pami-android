@@ -694,10 +694,23 @@ async function brSet(tab, name, code) {
   const sig = () => inIso(tab, brSigIn, [GUARD]).catch(() => null);
   const brd = { want: name, tries: [] };
   const M = (Array.isArray(cfg.methods) && cfg.methods.length ? cfg.methods : ['click', 'key']).filter((x) => ['click', 'key', 'focus'].includes(x)).slice(0, 3);
-  const commitMs = +cfg.commitMs || 10e3;
+  const commitMs0 = +cfg.commitMs || 10e3;
+  // 0.1.44 (תקלה: ב-3 מתוך 8 לילות 7.12–14.12 הבחירה לא נקלטה, בשני הכיוונים): כל השיטות נכשלו → סבב שני: טעינה מחדש של הדף, 5 שניות המתנה,
+  // בדיקה אם הסניף כבר מוצג (ואז הצלחה), ואחרת אותן שיטות שוב עם המתנה כפולה (commitMs × 2). ההצלחה נבדקת כמו קודם – רק אחרי טעינה מחדש. tries[].rd = 2 בסבב השני
+  for (let rd = 1; rd <= 2; rd++) {
+  const commitMs = commitMs0 * rd;
+  if (rd === 2) {
+    if ((await boState(tab)) === 'off') throw wrongPage();
+    await chrome.tabs.reload(tab); await waitLoaded(tab); await ensurePage(tab);
+    if ((await boState(tab)) === 'off') throw wrongPage();
+    await sleep(5000);
+    r = await brRead(tab, cfg, 15e3);
+    if (r && r.cur === name && (await boState(tab)) === 'bo') return { ok: true, reloaded: true, m: 'rd2' };
+    if (!r || !r.found) break;
+  }
   for (let k = 0; k < M.length; k++) {
     if ((await boState(tab)) === 'off') throw wrongPage();
-    const tr = { m: M[k], pre: await dg() };
+    const tr = Object.assign({ m: M[k], pre: await dg() }, rd > 1 ? { rd } : {});
     brd.tries.push(tr);
     const tok = U.rid('b');
     await inIso(tab, brMarkIn, [tok, true]).catch(() => null);
@@ -759,6 +772,7 @@ async function brSet(tab, name, code) {
     r = await brRead(tab, cfg, 15e3);
     tr.after = await dg();
     if (r && r.cur === name && (await boState(tab)) === 'bo') return { ok: true, reloaded, m: M[k] };
+  }
   }
   throw P.err(code, `הבחירה בסניף "${name}" לא נקלטה בכספית (מוצג: ${(r && r.cur) || 'לא ידוע'})`, { brd: brdCap(brd) });
 }
@@ -1485,17 +1499,20 @@ function summary(run) {
   const i = run.info || {};
   // 0.1.23: prod = שלבי המוצרים הסתיימו (קטלוג אושר + הקבצים לכספית) – גם אם המכירות של סניף נכשלו אחר כך
   const prod = !!(i.catApply && !i.catApply.first && (run.flags && (run.flags.noImp || run.flags.noCat) || 'exportUpd' in i));
-  return infoFit({ days: run.days, prod, cat: i.catalog ? { codes: i.catalog.codes } : null, first: i.catApply && i.catApply.first, sales: i.sales || {}, hrs: i.hours || null, hk: i.hk || null, nw: i.exportNew || null, price: i.exportPrice || null, upd: i.exportUpd || null, imp: run.flags && run.flags.noImp ? 'off' : 'on', flags: run.flags, ...(i.scr ? { scr: i.scr } : {}) });
+  return infoFit({ days: run.days, prod, cat: i.catalog ? { codes: i.catalog.codes } : null, first: i.catApply && i.catApply.first, sales: i.sales || {}, hrs: i.hours || null, hk: i.hk || null, nw: i.exportNew || null, price: i.exportPrice || null, upd: i.exportUpd || null, imp: run.flags && run.flags.noImp ? 'off' : 'on', flags: run.flags, ...(brdTop(run.flags) ? { brd: brdTop(run.flags) } : {}), ...(i.scr ? { scr: i.scr } : {}) });
 }
 // 0.1.42: השרת שומר מ-info.flags רק קוד והודעה (בלי fmt) – לכן אבחון קובץ השעות נשלח גם ב-info.hrs.fmt, וגם הוא מקוצר כאן (d) כשצריך
 // 0.1.35: השרת שומר את info רק עד 8000 תווים (מעבר לזה – רק הימים והקודים, וכל האבחון נעלם). לכן כשגדול מדי מוותרים קודם על תיאור הקבצים
 // (fmt.d של הקפה ואז של השעות), ואחר כך מקצרים את brd – כדי שהשאר (והאבחון החשוב יותר) יגיע
+// 0.1.44: גם אבחון בחירת הסניף (brd) נמחק בשרת עם flags – לכן נשלח גם ב-info.brd (הראשון מבין hk / br / back / hrs), ומקוצר כאן כשצריך
+const brdTop = (F) => (F && ((F.hk && F.hk.brd) || (F.br && F.br.brd) || (F.back && F.back.brd) || (F.hrs && F.hrs.brd))) || null;
 const INFO_MAX = 7600;
 function infoFit(o) {
   if (!o.flags || JSON.stringify(o).length <= INFO_MAX) return o;
   const F = o.flags = JSON.parse(JSON.stringify(o.flags));
   const steps = [() => F.hk && F.hk.fmt && delete F.hk.fmt.d, () => F.hrs && F.hrs.fmt && delete F.hrs.fmt.d, () => o.hrs && o.hrs.fmt && o.hrs.fmt.d && (o.hrs = Object.assign({}, o.hrs, { fmt: Object.assign({}, o.hrs.fmt, { d: undefined }) })), () => F.hrs && F.hrs.fmt && F.br && F.br.fmt && delete F.br.fmt.d,
-    () => F.hk && F.hk.brd && (F.hk.brd = brdCap(Object.assign({}, F.hk.brd, { pad: 'x'.repeat(3001) }))), () => F.back && F.back.brd && (F.back.brd = brdCap(Object.assign({}, F.back.brd, { pad: 'x'.repeat(3001) }))), () => F.br && F.br.brd && (F.br.brd = brdCap(Object.assign({}, F.br.brd, { pad: 'x'.repeat(3001) })))];
+    () => F.hk && F.hk.brd && (F.hk.brd = brdCap(Object.assign({}, F.hk.brd, { pad: 'x'.repeat(3001) }))), () => F.back && F.back.brd && (F.back.brd = brdCap(Object.assign({}, F.back.brd, { pad: 'x'.repeat(3001) }))), () => F.br && F.br.brd && (F.br.brd = brdCap(Object.assign({}, F.br.brd, { pad: 'x'.repeat(3001) }))),
+    () => o.brd && (o.brd = brdCap(Object.assign({}, o.brd, { pad: 'x'.repeat(3001) }))), () => o.brd && delete o.brd];
   for (const f of steps) { if (JSON.stringify(o).length <= INFO_MAX) break; f(); }
   return o;
 }
