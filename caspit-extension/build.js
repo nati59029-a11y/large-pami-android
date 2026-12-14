@@ -12,7 +12,7 @@ const URLS = {
   prod: 'https://europe-west1-largpeami.cloudfunctions.net/cxBot',
   test: 'https://europe-west1-largpeami-test-f4691.cloudfunctions.net/cxBot',
 };
-const PERMS = ['alarms', 'storage', 'scripting', 'idle'];
+const PERMS = ['alarms', 'storage', 'scripting', 'idle', 'nativeMessaging']; // 0.1.39: nativeMessaging – רק למארח com.largepami.pinpad (גשר למסוף)
 const SRC = path.join(__dirname, 'src');
 
 function arg(name, def) { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : def; }

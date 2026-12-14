@@ -48,6 +48,7 @@
 //   לשאלה כללית בשרשור (knAns) – רק כשהמתג של העסק (edbc/_cfg.on), הדגל kn של מנהל-העל (sec_cfg/main.kn) דלוקים ומתג החירום (sec_gk/main.off) כבוי;
 //   התאמה חזקה + אישור המודל המהיר מרשימה סגורה (מונה העלות edbx ותקרתו), והתשובה השמורה נשלחת מילה במילה. כל השאר – "לטיפול".
 const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
+const PDF = require('./lib/edb-pdf'); // 14.12.2026: PDF להדפסה ישירה
 const logger = require('firebase-functions/logger');
 const { getFirestore } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
@@ -1000,7 +1001,9 @@ const PR_MSG = { direct: 'הדפסה ישירה מהמייל (גיטי)', rep: '
 async function directGo(db, mref, bufs0, o, now, by, cfg0) {
   const d = (await mref.get()).data() || {}, files = Array.isArray(d.files) ? d.files : [], rep = by !== 'auto';
   const no = (why) => (rep ? why : todo(db, mref, why, now));
-  if (!files.length || files.length > EM.PR_IMG_MAX || !files.every((f) => f && f.type !== 'application/pdf' && f.w > 0 && f.h > 0)) return no('pdf');
+  // 14.12.2026 (בעל העסק): גם PDF – כל עמוד דף (lib/edb-pdf). התקרה: EM.PR_IMG_MAX דפים בסך הכול (PDF – לפי f.pg; לא ידוע – 1 עד שיפוענח)
+  const pgs = files.reduce((a, f) => a + (f && f.type === 'application/pdf' ? Math.max(1, Number(f.pg) || 0) : 1), 0);
+  if (!files.length || pgs > EM.PR_IMG_MAX || !files.every((f) => f && (f.type === 'application/pdf' || (f.w > 0 && f.h > 0)))) return no('pdf');
   if (!rep && d.hu === true) return 'hu';
   if (!(await db.doc('edbs/main').get()).exists) return no('nostation');
   if (!rep && WA().waCfgOf(await db.doc('sec_cfg/wa').get()).stop.on) return no('stop');
@@ -1010,9 +1013,23 @@ async function directGo(db, mref, bufs0, o, now, by, cfg0) {
   if (!m) return 'busy';
   const prev = m.pv && typeof m.pv === 'object' ? m.pv : {}, bucket = bucketOf(o && o.bucket);
   // תיקון בודק: המכסה יורדת רק אחרי "עצור הכל" והנעילה. מעבר לתקרה (כתובת / עסק) – הנעילה משתחררת והפריט "לטיפול" (lim)
-  if (!rep && !(await prTake(db, d.from, files.length, now, cfg0 || await gCfg(db)))) { await mref.update({ pv: m.pv ? prev : FieldValue.delete() }); return no('lim'); }
+  let bufs = bufs0;
+  if (files.some((f) => f.type === 'application/pdf')) { // PDF – ההורדה והפענוח לפני המכסה; נכשל / יותר מהתקרה – הנעילה משתחררת והפריט "לטיפול" (pdf)
+    const bucket0 = bucketOf(o && o.bucket), L = [];
+    try {
+      for (const f of files) {
+        if (f.type !== 'application/pdf') { L.push((bufs0 && bufs0[files.indexOf(f)]) || (await fileBufs(bucket0, [f]))[0]); continue; }
+        const im = PATH_RE.test(String(f.path || '')) ? await PDF.pdfImgs((await bucket0.file(f.path).download())[0], EM.PR_IMG_MAX) : null;
+        if (!im) throw new Error('pdf');
+        L.push(...im);
+      }
+    } catch (e) { L.length = 0; }
+    if (!L.length || L.length > EM.PR_IMG_MAX || L.some((b) => !b)) { await mref.update({ pv: m.pv ? prev : FieldValue.delete() }); return no('pdf'); }
+    bufs = L;
+  }
+  if (!rep && !(await prTake(db, d.from, bufs ? bufs.length : files.length, now, cfg0 || await gCfg(db)))) { await mref.update({ pv: m.pv ? prev : FieldValue.delete() }); return no('lim'); }
   let alb = null;
-  try { alb = await directAlb(db, bucket, bufs0 || await fileBufs(bucket, files), ('הדפסה ישירה – ' + (m.subj || m.from || 'דף אכיל')), rep ? by : 'auto', now); } catch (e) { logger.warn('edb-mail: direct pages failed', { reason: why(e) }); }
+  try { alb = await directAlb(db, bucket, bufs || await fileBufs(bucket, files), ('הדפסה ישירה – ' + (m.subj || m.from || 'דף אכיל')), rep ? by : 'auto', now); } catch (e) { logger.warn('edb-mail: direct pages failed', { reason: why(e) }); }
   if (!alb || !alb.length) { await mref.update({ pv: Object.assign({}, prev, { st: 'err', why: 'render', at: now }) }); return no('render'); }
   const ids = alb.map(() => rid()), src = rep ? 'rep' : 'direct';
   const done = await db.runTransaction(async (tx) => {
@@ -1080,7 +1097,7 @@ async function gitiIn(db, mref, doc, x, bufs, t, cfg, o, now) {
   const st = doc.plan.st, pl = st === 'none' ? EM.plainOf(t.subj, t.txt, t.names, x.name) : '';
   if (pl === 'print') { await ack(); await tds(); out.push(await directGo(db, mref, bufs, o, now, 'auto', cfg)); if (Q.pre && !Q.used) out.push(await qaSend(db, mref, cfg, Q, now)); return out.join(','); }
   let a = '', fp = null;
-  if (pl === 'empty' && doc.files.every((f) => f.type !== 'application/pdf' && f.w > 0 && f.h > 0)) { a = await askGo(db, mref, cfg, now, 'print', EM.printAskText(cfg, '', doc.files.length), Q); if (a === 'ask-print') await merged('ask'); }
+  if (pl === 'empty' && doc.files.every((f) => f.type === 'application/pdf' || (f.w > 0 && f.h > 0))) { a = await askGo(db, mref, cfg, now, 'print', EM.printAskText(cfg, '', doc.files.reduce((n, f) => n + (f.type === 'application/pdf' ? Math.max(1, Number(f.pg) || 0) : 1), 0)), Q); if (a === 'ask-print') await merged('ask'); }
   else if (pl === 'empty') a = 'pdf';
   else if (st === 'ok') { a = await autoPv(db, mref, bufs, oq); if (a === 'pv') await merged('pv'); }
   else if (st === 'none' && (fp = EM.fullPlan(doc.files))) { // 11.12.2026 (בעל העסק): בלי צורה / מידה – A4 מלא, כמות 1; בקשה אחרת במייל – גיטי מנסה לבצע, והתצוגה לאישור

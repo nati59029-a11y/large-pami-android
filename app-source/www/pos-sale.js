@@ -324,7 +324,11 @@ async function ret(prefill){const r=await root.PosRet.open({role:role(),prefill}
  UI().Dev.print({kind:'ret',doc:Object.assign({},r.ret,r.r)});
  /* המגירה – לפי מה שהשרת אישר במזומן (במצב תרגול – לפי החישוב במכשיר) */
  const cash=r.r&&Array.isArray(r.r.refunds)?r.r.refunds.filter(x=>x.m==='cash').reduce((a,x)=>a+x.amt,0):(r.ret.byM.cash||0);
- if(cash>0)UI().Dev.openDrawer('refund');UI().toast('ההחזרה נשמרה: '+UI().fmt(r.r&&r.r.amt!=null?r.r.amt:r.ret.total));refresh()}
+ if(cash>0)UI().Dev.openDrawer('refund');UI().toast('ההחזרה נשמרה: '+UI().fmt(r.r&&r.r.amt!=null?r.r.amt:r.ret.total));
+ /* 14.12.2026: החזר באשראי + מסוף במחשב החנות → זיכוי במסוף מכאן (השרת: סכום = ההחזר באשראי, פעם אחת) */
+ const card=r.r&&Array.isArray(r.r.refunds)?r.r.refunds.filter(x=>x.m==='card').reduce((a,x)=>a+x.amt,0):0;
+ if(card>0&&r.r.id&&root.PosPay&&root.PosPay.termRefund)try{await root.PosPay.termRefund({ret:r.r.id,amt:card})}catch(e){}
+ refresh()}
 
 /* ברקוד לא מוכר (א 5.7): הוספה מהירה – המוצר נוצר, נמכר באותה מכירה, מסומן fromPos והמנהל מקבל התראה */
 async function unknown(code){const{cfg,modal,E,parseAmt,toast}=UI();if(cfg('bc.unknown')!=='quickAdd'||cfg('bc.cashierCreate')==='never'){toast('ברקוד לא מוכר: '+code,'bad');return}
