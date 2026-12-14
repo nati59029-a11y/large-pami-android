@@ -78,7 +78,8 @@ jobs:
           esac
           case "$P" in largpeami|largpeami-test-f4691) ;; *) echo "::error::פרויקט לא מוכר"; exit 1 ;; esac
           # א8: אפשרויות האתר – רק בפרויקט הבדיקה (גם אם יופעלו מ-main)
-          case "$W" in inspect|site-db-create|site-hosting-create|site-functions|site-rules)
+          # 14.12.2026 (בעל העסק): site-db-create (יצירת מסד site בלבד, בלי מחיקה) ו-inspect מותרים גם ל-largpeami – בלי המסד לא עולות לשם פונקציות
+          case "$W" in site-hosting-create|site-functions|site-rules)
             [ "$P" = "largpeami-test-f4691" ] && [ "$PC" = "largpeami-test-f4691" ] || { echo "::error::$W מותר רק בפרויקט הבדיקה largpeami-test-f4691 – חסום ל-largpeami"; exit 1; } ;;
           esac
           [ "$P" = "$PC" ] || { echo "::error::מזהה הפרויקט שהוקלד שוב לא זהה"; exit 1; }

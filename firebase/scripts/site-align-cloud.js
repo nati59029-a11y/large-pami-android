@@ -24,7 +24,7 @@ const fail = (m) => { console.error('::error::' + m); flush(); process.exit(1); 
 function flush() { if (process.env.GITHUB_STEP_SUMMARY && out.length) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join('\n') + '\n'); out.length = 0; }
 
 if (!['inspect', 'site-db-create', 'site-hosting-create', 'site-secrets'].includes(mode)) fail('usage');
-if (project !== TEST_PROJECT) fail('פעולות האתר מותרות רק בפרויקט הבדיקה ' + TEST_PROJECT + ' – מסרב');
+if (project !== TEST_PROJECT && !(project === 'largpeami' && (mode === 'site-db-create' || mode === 'inspect'))) fail('פעולות האתר מותרות רק בפרויקט הבדיקה ' + TEST_PROJECT + ' – מסרב');
 
 const ROOT = path.join(__dirname, '..');
 const fnDir = path.join(ROOT, 'functions');
