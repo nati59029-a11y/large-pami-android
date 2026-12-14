@@ -384,8 +384,10 @@ jobs:
         if: inputs.what == 'inspect' || startsWith(inputs.what, 'site-')
         env:
           P: ${{ inputs.project }}
+          W: ${{ inputs.what }}
         run: |
-          [ "$P" = "largpeami-test-f4691" ] || { echo "::error::רק פרויקט הבדיקה – מסרב"; exit 1; }
+          # 14.12.2026 (בעל העסק): site-db-create ו-inspect מותרים גם ל-largpeami
+          [ "$P" = "largpeami-test-f4691" ] || { [ "$P" = "largpeami" ] && { [ "$W" = "site-db-create" ] || [ "$W" = "inspect" ]; }; } || { echo "::error::רק פרויקט הבדיקה – מסרב"; exit 1; }
           # הגנה מפני דריסת חוקי האפליקציה: ב-firebase/site/firebase.json מוגדר רק מסד site, וה-codebase הוא site
           node -e "const j=require('./firebase/site/firebase.json');const f=j.firestore;if(!Array.isArray(f)||f.length!==1||f[0].database!=='site'){console.error('::error::firebase/site/firebase.json חייב להגדיר רק את מסד site');process.exit(1)}const fn=j.functions;if(!Array.isArray(fn)||fn.length!==1||fn[0].codebase!=='site'){console.error('::error::firebase/site/firebase.json חייב להגדיר רק codebase site');process.exit(1)}"
 
