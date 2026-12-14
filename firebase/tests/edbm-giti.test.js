@@ -247,6 +247,11 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal(o.r.auto, 'ack,todo-pdf'); assert.equal((await jobsA()).length, 0);
     [m] = await edbmA();
     assert.equal(m.td.why, 'pdf'); assert.equal((await notes(/\|td\|pdf/)).length, 1);
+    // 14.12.2026 (בעל העסק): PDF תקין – גיטי מדפיסה לבד, כל עמוד דף נפרד
+    await seed(); GO.state.sent.length = 0; await cfg();
+    { const { PDFDocument } = require('../functions/node_modules/pdf-lib'); const d = await PDFDocument.create(); for (let i = 0; i < 2; i++) d.addPage([595, 842]).drawText('Page ' + i, { x: 50, y: 700, size: 30 });
+      o = await mail('להדפיס', { files: [F('design2.pdf', Buffer.from(await d.save()))], plan: { files: [{ i: 0, fit: true }], items: [] } }); }
+    assert.equal(o.r.auto, 'ack,direct', JSON.stringify(o.r)); assert.equal((await jobsA()).length, 2);
     await seed(); GO.state.sent.length = 0; await cfg();
     o = await mail('להדפיס', { m: { headers: AUTH('cust.example').concat([{ name: 'Auto-Submitted', value: 'auto-replied' }]) } });
     assert.equal(o.r.auto, undefined); assert.equal(sent().length, 0); assert.equal((await jobsA()).length, 0);
