@@ -1118,4 +1118,4 @@ exports.cxBotWatch = onSchedule({ region: LEGACY_REGION, schedule: 'every 60 min
   if (Object.values(r).some((x) => x && (x.length || x.error))) logger.info('cxBotWatch', r);
 });
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { pqPlan, pqNew, pqAuto, addYear, PQ_MAX, PQ_CL, PQ_STALE, handle, logMsg, verify, scrOut, clientIp, FAIL_BUCKETS, REQ_MS, RUN_MS, PL_MS, NOW_VER, UPD_VER, CAPS, cxBotTok, cxBotDisc, runWatch, watchBiz, alertBiz, daysFor, cmpVer, updOf, ilDay, addDays, EXT_ORIGIN, MIN_VER, LIM, OPS, MSG, brdOf } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { pqPlan, pqNew, pqAuto, addYear, PQ_MAX, PQ_CL, PQ_STALE, handle, logMsg, verify, scrOut, clientIp, ipBlocked, ipFail, EXT_ORIGIN, FAIL_BUCKETS, REQ_MS, RUN_MS, PL_MS, NOW_VER, UPD_VER, CAPS, cxBotTok, cxBotDisc, runWatch, watchBiz, alertBiz, daysFor, cmpVer, updOf, ilDay, addDays, EXT_ORIGIN, MIN_VER, LIM, OPS, MSG, brdOf } });

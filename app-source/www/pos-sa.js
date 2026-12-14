@@ -17,15 +17,16 @@ function load(){if(X.busy||X.err)return;X.busy=1;fnCall('posSa',{op:'get'}).then
 function cardLoad(){if(X.cardBusy||X.card)return;X.cardBusy=1;fnCall('posCardCfg',{op:'get'}).then(r=>{X.card=r}).catch(e=>{X.card={err:e&&e.message||'הטעינה נכשלה'}}).finally(()=>{X.cardBusy=0;if(cur().v==='posSa'&&!document.querySelector('#dlg[open]'))rerender()})}
 function cardHtml(){if(!X.card){cardLoad();return'<div class="card"><h3 style="margin-top:0">אשראי במסוף מחובר</h3><div class="empty">טוען…</div></div>'}
  if(X.card.err)return`<div class="card"><h3 style="margin-top:0">אשראי במסוף מחובר</h3><p class="note">${esc(X.card.err)}</p><button class="btn g w" data-a="posSaCardRe">נסה שוב</button></div>`;
- const c=X.card;return`<div class="card"><h3 style="margin-top:0">אשראי במסוף מחובר (CardCom)</h3><form data-f="posSaCard" autocomplete="off">
-   <label class="f"><span>מצב</span><select name="mode">${[['off','כבוי'],['mock','מסוף מדומה (בדיקה, בלי חיוב אמיתי)'],['cardcom','CardCom']].map(([v,n])=>`<option value="${v}"${c.mode===v?' selected':''}>${n}</option>`).join('')}</select></label>
+ const c=X.card;return`<div class="card"><h3 style="margin-top:0">אשראי במסוף מחובר</h3><form data-f="posSaCard" autocomplete="off">
+   <label class="f"><span>מצב</span><select name="mode">${[['off','כבוי'],['mock','מסוף מדומה (בדיקה, בלי חיוב אמיתי)'],['cardcom','CardCom'],['pinpad','המסוף שמחובר למחשב החנות (דרך רובוט כספית)']].map(([v,n])=>`<option value="${v}"${c.mode===v?' selected':''}>${n}</option>`).join('')}</select></label>
    <p class="note">פרטי חיבור: ${c.saved?'נשמר ✓'+(c.at?' ('+esc(new Date(c.at).toLocaleDateString('he-IL'))+')':''):'לא נשמרו'}. שדה ריק = בלי שינוי.</p>
    <label class="f"><span>מספר מסוף</span><input name="term" inputmode="numeric" dir="ltr" autocomplete="off"></label>
    <label class="f"><span>שם משתמש API</span><input name="user" dir="ltr" autocomplete="off"></label>
    <label class="f"><span>סיסמת API</span><input name="pass" type="password" dir="ltr" autocomplete="new-password"></label>
    ${c.saved?'<label class="chip"><input type="checkbox" name="del"> מחיקת פרטי החיבור</label>':''}
    <button class="btn w">שמירה</button></form>
-   <p class="note">החיבור ל-CardCom עדיין לא הושלם – ממתין לתיעוד. עד אז מצב CardCom יחזיר בקופה הודעה מתאימה, ו"אשראי ידני (מסוף חיצוני)" ממשיך לעבוד.</p></div>`}
+   <p class="note">החיבור ל-CardCom עדיין לא הושלם – ממתין לתיעוד. עד אז מצב CardCom יחזיר בקופה הודעה מתאימה, ו"אשראי ידני (מסוף חיצוני)" ממשיך לעבוד.</p>
+   <p class="note">"המסוף שמחובר למחשב החנות": בלי פרטי חיבור. החיוב (מכל קופה – גם מהטאבלט) עובר לרובוט כספית במחשב, שמעביר אותו למסוף. צריך שבחלון הרובוט "עמדת מסוף אשראי" תהיה פעילה. רק עסקה רגילה; ביטול חיוב שאושר – במסוף עצמו.</p></div>`}
 ACT.posSaCardRe=()=>{X.card=null;rerender()};
 FRM.posSaCard=async f=>{const fd=new FormData(f),g=k=>String(fd.get(k)||'');const d={op:'set',mode:g('mode')};
  if(fd.get('del'))d.cred=null;else{const c={};for(const k of['term','user','pass'])if(g(k).trim())c[k]=k==='pass'?g(k):g(k).trim();if(Object.keys(c).length)d.cred=c}

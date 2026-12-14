@@ -58,14 +58,14 @@ if(typeof document==='undefined')return;
 
 const U=()=>root.PosUI;
 const cardHist=[];
-/* גל 3: אשראי במסוף מחובר. המצב (poscfg/card: on, mode) נקרא מהשרת ונשמר לדקה */
+/* גל 3: אשראי במסוף מחובר. המצב (poscfg/card: on, mode) נקרא מהשרת ונשמר לדקה. 13.12.2026: גם 'pinpad' – המסוף שמחובר למחשב החנות (רובוט כספית מבצע; אותו מסלול מכל מכשיר) */
 const TERM={mode:'off',at:0};
 const lsg=k=>{try{return root.localStorage.getItem(k)}catch(e){return null}};
 const gSY=()=>{try{return typeof SY!=='undefined'?SY:null}catch(e){return null}};
 function myDev(){try{const s=gSY(),o=JSON.parse(lsg('lp-pos-dev')||'null');return o&&s&&o.bizId===s.bizId&&/^K[1-9][0-9]{0,3}$/.test(o.dev||'')?o.dev:''}catch(e){return''}}
 const fnc=(n,d)=>{d=Object.assign({},d);const s=gSY();if(s&&s.sa&&s.bizId)d.bizId=s.bizId;return root.fnCall(n,d)};
 async function termLoad(){if(Date.now()-TERM.at<60000)return TERM.mode;
- try{const j=await fsx('/poscfg/card');const fv=typeof fvj==='function'?fvj:root.fvj;const o=j&&j.fields?fv({mapValue:j}):null;TERM.mode=o&&o.on===true&&['mock','cardcom'].includes(o.mode)?o.mode:'off';TERM.at=Date.now()}
+ try{const j=await fsx('/poscfg/card');const fv=typeof fvj==='function'?fvj:root.fvj;const o=j&&j.fields?fv({mapValue:j}):null;TERM.mode=o&&o.on===true&&['mock','cardcom','pinpad'].includes(o.mode)?o.mode:'off';TERM.at=Date.now()}
  catch(e){TERM.mode='off';TERM.at=Date.now()-50000}return TERM.mode}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const refId=()=>{const a=new Uint8Array(8);try{root.crypto.getRandomValues(a)}catch(e){for(let i=0;i<8;i++)a[i]=Math.floor(Math.random()*256)}return'c'+Date.now().toString(36)+Array.from(a,b=>b.toString(16).padStart(2,'0')).join('')};
@@ -212,5 +212,33 @@ function open(ctx){const{E,fmt,cfg,M_NAME,parseAmt}=U();return new Promise(res=>
  if(ctx.quick==='card'&&(cfg('payOn')||[]).includes('card'))S.m='card';
  draw();
  if(ctx.quick==='cash'&&(cfg('payOn')||[]).includes('cash')){S.m='cash';addP(cDue().due)}})}
-root.PosPay={open,PayCalc};
+/* 14.12.2026: זיכוי במסוף להחזרה שאושרה בשרת (רק 'pinpad' – המסוף במחשב החנות). o={ret, amt}. השרת בודק שהסכום = ההחזר באשראי, ושזיכוי
+   אחד בלבד. הלקוח מעביר שוב את הכרטיס במסוף. → 'ok' | 'fail' | 'skip' (לא pinpad / הקופאי ויתר – זיכוי ידני במסוף, כמו קודם) */
+async function termRefund(o){const{E,fmt}=U();
+ if(!o||!o.ret||!(o.amt>0)||(await termLoad())!=='pinpad')return'skip';
+ const dev=myDev(),inst=lsg('lp-pos-inst')||'';if(!dev)return'skip';
+ if(!(await U().confirmBox('להעביר זיכוי של '+fmt(o.amt)+' למסוף? הלקוח יעביר את הכרטיס במסוף.','זיכוי במסוף')))return'skip';
+ const R=U().UI.root||document.body,w=document.createElement('div');w.className='pos-modal';w.setAttribute('role','dialog');w.setAttribute('aria-modal','true');w.setAttribute('aria-label','זיכוי במסוף');
+ w.innerHTML=`<div class="pos-card"><div class="pos-sh"><h2>זיכוי במסוף: ${E(fmt(o.amt))}</h2></div><p class="pos-ask" id="trMsg">שולח למסוף…</p><button class="pos-b g" id="trStop">ביטול</button></div>`;
+ R.append(w);U().UI.stack.push(w);let stop=false;w._close=()=>{stop=true};w.querySelector('#trStop').addEventListener('click',()=>{stop=true});
+ const msg=t=>{const m=w.querySelector('#trMsg');if(m)m.textContent=t};
+ const end=(t,k)=>{w.remove();U().UI.stack=U().UI.stack.filter(x=>x!==w);U().toast(t,k==='ok'?'ok':'bad');return k};
+ const ref=refId(),id=dev+'_'+ref,data={dev,inst,amt:o.amt,ref,ret:o.ret};
+ let r=null,er=null;
+ try{r=await fnc('posCardStart',data)}catch(e){er=e}
+ if(!r&&!sure(er)){try{r=await fnc('posCardStart',data);er=null}catch(e){er=e}}
+ if(!r){if(!sure(er))try{await fnc('posCardCancel',{id})}catch(e){}return end((er&&er.message||'אין חיבור לשרת')+' – הזיכוי לא בוצע. אפשר לזכות ידנית במסוף.','fail')}
+ msg('הלקוח מעביר את הכרטיס במסוף…');const t0=Date.now();
+ while(r.st==='wait'||r.st==='unk'){
+  if(stop||Date.now()-t0>TERM_TMO){let c=null;try{c=await fnc('posCardCancel',{id})}catch(e){}
+   if(c&&c.st==='ok'){r=c;break}
+   if(c&&c.st==='cancel')return end('הזיכוי בוטל – לא זוכה.','fail');
+   return end('הזיכוי כבר נשלח למסוף – בדקו במסוף אם עבר. אל תזכו שוב לפני שבודקים.','fail')}
+  await sleep(TERM_POLL);
+  if(stop)continue;
+  try{r=await fnc('posCardStatus',{id})}catch(e){}
+ }
+ if(r.st==='ok'){root.PosData.log('cardRef',{amt:r.amt,id:r.id,ret:o.ret});return end('הזיכוי במסוף אושר: '+fmt(r.amt)+(r.last4?' (כרטיס '+r.last4+')':''),'ok')}
+ return end((r.st==='no'?'המסוף לא אישר את הזיכוי':r.st==='cancel'?'הזיכוי בוטל':(r.msg||'שגיאה בזיכוי'))+(r.msg&&r.st!=='unk'?' ('+r.msg+')':'')+'. אפשר לזכות ידנית במסוף.','fail')}
+root.PosPay={open,PayCalc,termRefund};
 })(typeof window!=='undefined'?window:globalThis);

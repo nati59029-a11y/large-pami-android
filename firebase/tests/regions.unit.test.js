@@ -30,7 +30,7 @@ describe('אזורי פונקציות (מעבר לאירופה)', () => {
 
   it('כל פונקציה מיוצאת היא onCall או אחת מהפונקציות המיוחדות', () => {
     const other = entries.filter(([, f]) => !ep(f).callableTrigger).map(([n]) => n).sort();
-    assert.deepEqual(other, ['aiAuto', 'arFile', 'arRemind', 'cxBot', 'cxBotWatch', 'drRemind', 'expirePromosOnLine', 'grpDel', 'grpDelB', 'grpMDel', 'grpMDelB', 'grpMsg', 'grpMsgB', 'grpNew', 'grpNewB', 'grpSch', 'hsPush', 'hsPushB', 'ordPromoTick', 'ordRsvTick', 'ordWaNotify', 'ordWaNotifyB', 'ordWeb', 'piInbox', 'piInboxB', 'piRetry', 'posBackupDaily', 'posOpsWatch', 'posSaleSend', 'ptkPush', 'ptkPushB', 'publicBrand', 'pushAct', 'recurringTasks', 'runImportChunk', 's3Clean', 's3Rounds', 'secBackupDaily', 'secCalSync', 'secDaily', 'secEdbmJob', 'secEdbmJobB', 'secEdbmWork', 'secMailHook', 'secMailWork', 'secMediaClean', 'secOAuthCb', 'secRemind', 'secWaEsPage', 'secWaHook', 'secWaWork', 'shTick', 'siteCatSync', 'siteOrdStatus', 'siteOrdStatusB', 'siteOrderToApp', 'spCard', 'spDaily', 'spOAuthCb', 'syncLegacyAdmin', 'syncLegacyStaff', 'tkPush', 'tkPushB']);
+    assert.deepEqual(other, ['aiAuto', 'arFile', 'arRemind', 'cxBot', 'cxBotWatch', 'cxPP', 'drRemind', 'expirePromosOnLine', 'grpDel', 'grpDelB', 'grpMDel', 'grpMDelB', 'grpMsg', 'grpMsgB', 'grpNew', 'grpNewB', 'grpSch', 'hsPush', 'hsPushB', 'ordPromoTick', 'ordRsvTick', 'ordWaNotify', 'ordWaNotifyB', 'ordWeb', 'piInbox', 'piInboxB', 'piRetry', 'posBackupDaily', 'posOpsWatch', 'posSaleSend', 'ptkPush', 'ptkPushB', 'publicBrand', 'pushAct', 'recurringTasks', 'runImportChunk', 's3Clean', 's3Rounds', 'secBackupDaily', 'secCalSync', 'secDaily', 'secEdbmJob', 'secEdbmJobB', 'secEdbmWork', 'secMailHook', 'secMailWork', 'secMediaClean', 'secOAuthCb', 'secRemind', 'secWaEsPage', 'secWaHook', 'secWaWork', 'shTick', 'siteCatSync', 'siteOrdStatus', 'siteOrdStatusB', 'siteOrderToApp', 'spCard', 'spDaily', 'spOAuthCb', 'syncLegacyAdmin', 'syncLegacyStaff', 'tkPush', 'tkPushB']);
     assert.ok(callable.length >= 60, 'נמצאו רק ' + callable.length + ' פונקציות onCall');
   });
 
@@ -144,6 +144,12 @@ describe('אזורי פונקציות (מעבר לאירופה)', () => {
     assert.deepEqual(regions(ex.cxBot), ['europe-west1']);
     assert.ok(ep(ex.cxBotWatch).scheduleTrigger, 'cxBotWatch מתוזמנת');
     for (const n of ['cxBotTok', 'cxBotDisc']) assert.deepEqual(regions(ex[n]), BOTH, n);
+  });
+
+  it('אשראי במסוף במחשב החנות (13.12.2026): cxPP – onRequest ב-europe-west1 בלבד, 256MiB, מכונה אחת לבקשה', () => {
+    assert.ok(ep(ex.cxPP).httpsTrigger, 'cxPP היא onRequest');
+    assert.deepEqual(regions(ex.cxPP), ['europe-west1']);
+    assert.equal(ep(ex.cxPP).availableMemoryMb, 256);
   });
 
   it('אין פונקציה שאינה onCall ביותר מאזור אחד', () => {

@@ -10,15 +10,19 @@
 //   cancel(rec, cred)       → { st:'cancel' } | { st:'ok', ... } (כבר אושרה – לא בוטלה)      ביטול עסקה שעוד ממתינה
 //   refund(rec, cred)       → { st:'void' }                                                ביטול חיוב שאושר (עוד לא שייך למכירה)
 //
-// שני מימושים:
+// שלושה מימושים:
 //   mock    – מסוף מדומה (לבדיקות ולהדגמה): מאשר אחרי MOCK.delay מ"ש. סכום שמסתיים ב-13 אגורות – נדחה; ב-99 אגורות – "אין תשובה" (לבדיקת timeout).
 //   cardcom – עדיין לא מחובר: כל פעולה זורקת שגיאה ברורה. לא הומצאו כתובות או שדות של CardCom – ממתינים לתיעוד.
+//   pinpad  – 13.12.2026: המסוף של בעל העסק (Ingenico, דרך PinPadAddon של כספית) שמחובר למחשב החנות. השרת לא מדבר עם המסוף:
+//             הרשומה poscard (st 'wait') היא העבודה, ורובוט כספית במחשב (תוסף 0.1.40, "עמדת מסוף אשראי") לוקח אותה ב-cxPP (pos-card-pp.js),
+//             שולח למסוף ומחזיר תוצאה. כאן – רק "ממתין"; הכרעה (לא נלקחה בזמן → בוטלה, נלקחה ואין תשובה → לא ודאי) – ב-pos-card.js.
+//             ביטול חיוב שאושר – רק במסוף עצמו (refund זורק failed-precondition = לא נשלח כלום).
 // שום פונקציה כאן לא כותבת ליומן, ושום שגיאה לא כוללת פרטי חיבור.
 
 const crypto = require('node:crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
 
-const MODES = Object.freeze(['off', 'mock', 'cardcom']);
+const MODES = Object.freeze(['off', 'mock', 'cardcom', 'pinpad']);
 const MOCK = { delay: 3000 }; // מ"ש עד שהמסוף המדומה "עונה" (בבדיקות – 0)
 
 const h = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -52,6 +56,14 @@ const cardcom = Object.freeze({
   async refund() { throw notReady(); },
 });
 
+const pinpad = Object.freeze({
+  name: 'pinpad',
+  async start() { return { st: 'wait' }; },
+  async status() { return { st: 'wait' }; },
+  async cancel() { return { st: 'wait' }; },
+  async refund() { throw new HttpsError('failed-precondition', 'ביטול חיוב שאושר במסוף שמחובר למחשב – במסוף עצמו', { reason: 'pinpad-void' }); },
+});
+
 // סבב 2 (ליקוי 5): מסוף מדומה רק באמולטור, בפרויקט דמה (demo-*, לא ניתן לפרסום) או בפרויקט הבדיקה. בייצור – אסור (חיוב בלי כסף)
 const TEST_PROJECTS = Object.freeze(['largpeami-test-f4691']);
 function projectId() {
@@ -67,6 +79,7 @@ function mockOk() {
 function prov(mode) {
   if (mode === 'mock') return mock;
   if (mode === 'cardcom') return cardcom;
+  if (mode === 'pinpad') return pinpad;
   throw new HttpsError('failed-precondition', 'אשראי במסוף לא פעיל בעסק', { reason: 'card-off' });
 }
 
@@ -85,4 +98,4 @@ function clean(r) {
   return o;
 }
 
-module.exports = { MODES, MOCK, TEST_PROJECTS, mockOk, mock, cardcom, prov, clean };
+module.exports = { MODES, MOCK, TEST_PROJECTS, mockOk, mock, cardcom, pinpad, prov, clean };

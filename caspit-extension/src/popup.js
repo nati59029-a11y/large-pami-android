@@ -19,6 +19,10 @@ async function load() {
   $('pp').textContent = ppTxt(s.pp);
   $('ppb').textContent = s.pp && s.pp.on ? 'עצירת ההאזנה ושליחת הדוח' : 'האזנה למסוף אשראי';
   $('ppdl').classList.toggle('hide', !(s.pp && (s.pp.n || s.pp.other)));
+  $('nm').textContent = s.nm ? nmTxt(s.nm.code) + ' (' + new Date(s.nm.at).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ')' : 'לא נבדק';
+  $('nmdl').classList.toggle('hide', !s.nm);
+  $('stn').textContent = stnTxt(s.stn, s.stnPend);
+  $('stnb').textContent = s.stn && s.stn.on ? 'כיבוי עמדת מסוף האשראי' : 'הפעלת עמדת מסוף אשראי';
   $('sync').disabled = !s.connected || s.busy;
   $('disc').disabled = s.busy;
   $('ppush').disabled = !s.connected || s.busy;
@@ -147,3 +151,56 @@ function updTxt(s) {
   return t + (s.upd.disk && s.upd.disk !== s.ver ? ' · גרסה ' + s.upd.disk + ' הורדה וממתינה לטעינה' : ' · עדכון אוטומטי תקין') + ' (נבדק ' + at + ')';
 }
 load();
+
+// 0.1.39: בדיקת הגשר למסוף – פקודת "מצב המסוף" אחת (003), בלי חיוב
+const NM_TXT = {
+  ok: 'המסוף ענה – החיבור עובד',
+  'nm-missing': 'הגשר לא מותקן – יש להפעיל את install-pinpad-bridge.cmd מתיקיית התוסף',
+  'nm-forbidden': 'Chrome חסם את הגשר (ההרשאה לתוסף לא תקינה)',
+  'nm-exited': 'תוכנת המסוף נסגרה מיד – כנראה לא מסכימה לעבוד מול התוסף שלנו',
+  'nm-comm': 'תוכנת המסוף ענתה בפורמט לא צפוי',
+  'nm-timeout': 'אין תשובה מהמסוף (75 שניות)',
+  'nm-fail': 'הבדיקה נכשלה',
+};
+const nmTxt = (c) => NM_TXT[c] || NM_TXT['nm-fail'];
+$('nmb').addEventListener('click', async () => {
+  if (!confirm('בדיקת חיבור למסוף האשראי.\n\nהרובוט ישלח למסוף רק בקשת "מצב המסוף" – בלי חיוב ובלי שום פעולה כספית.\nלפני כן: לסגור את הקופה של כספית (הלשונית שלה), ולוודא שהגשר הותקן (install-pinpad-bridge.cmd).\n\nלהמשיך?')) return;
+  $('nmb').disabled = true;
+  msg('בודק את החיבור למסוף… (עד דקה וחצי)', 'ok');
+  const r = await send({ t: 'nmTest' });
+  $('nmb').disabled = false;
+  if (!r || !r.ok) { msg(self.CxPlan.msgOf(r && r.code), 'bad'); return; }
+  msg(nmTxt(r.res.code) + (r.res.sent ? ' · התוצאה נשלחה לאפליקציה' : ''), r.res.ok ? 'ok' : 'bad');
+  load();
+});
+$('nmdl').addEventListener('click', async () => {
+  const r = await send({ t: 'getNM' });
+  if (!r || !r.ok) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(r.rep, null, 1)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = 'caspit-pinpad-bridge-' + new Date().toISOString().slice(0, 10) + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+});
+
+// 0.1.39: עמדת מסוף אשראי – חיובים מהקופה של האפליקציה (גם מהטאבלט) עוברים למסוף שמחובר למחשב הזה
+const STN_ST = { ok: 'אושר', no: 'לא אושר', cancel: 'בוטל', unk: 'לא ודאי' };
+function stnTxt(t, pend) {
+  if (!t || !t.on) return 'כבויה';
+  const f = (x) => new Date(x).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+  let s = t.err ? 'פועלת · אין חיבור לשרת (' + t.err + ')' : t.off ? 'פועלת · בקופה לא נבחר "המסוף שמחובר למחשב החנות"' : 'פועלת · מחוברת' + (t.beat ? ' (' + f(t.beat) + ')' : '');
+  if (t.last) s += (t.last.kind === 'ref' ? ' · זיכוי אחרון ' : ' · חיוב אחרון ') + f(t.last.at) + ': ' + (STN_ST[t.last.st] || t.last.st) + ' ' + (t.last.amt / 100).toFixed(2) + ' ₪';
+  if (pend) s += ' · ' + pend + ' תוצאות ממתינות לשליחה';
+  return s;
+}
+$('stnb').addEventListener('click', async () => {
+  const s = await send({ t: 'status' });
+  const on = !!(s && s.stn && s.stn.on);
+  if (!on && !confirm('הפעלת עמדת מסוף אשראי.\n\nמעכשיו חיוב "אשראי במסוף" מהקופה של האפליקציה (גם מהטאבלט) יישלח למסוף שמחובר למחשב הזה.\nהמחשב ו-Chrome צריכים להישאר פתוחים. לא לחייב באותו רגע גם מהקופה של כספית.\n\nלהפעיל?')) return;
+  $('stnb').disabled = true;
+  const r = await send({ t: on ? 'stnOff' : 'stnOn' });
+  $('stnb').disabled = false;
+  if (!r || !r.ok) { msg(r && r.code === 'stn-nm' ? 'קודם צריך "בדיקת חיבור למסוף" שמצליחה.' : self.CxPlan.msgOf(r && r.code), 'bad'); return; }
+  msg(on ? 'עמדת מסוף האשראי כובתה.' : 'עמדת מסוף האשראי פועלת.', 'ok');
+  load();
+});

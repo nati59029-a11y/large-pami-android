@@ -368,3 +368,134 @@ describe('סבב 2 – ליקוי 5: מסוף מדומה רק בסביבת בד�
     assert.equal((await get('possale/' + c.r.id)).test, undefined);
   });
 });
+
+// 13.12.2026: mode 'pinpad' – המסוף שמחובר למחשב החנות. העמדה (רובוט כספית) לוקחת עבודות ב-cxPP (pos-card-pp.js) ומחזירה תוצאה
+describe('pinpad – מסוף במחשב החנות (cxPP)', () => {
+  const crypto = require('node:crypto');
+  const T = require('../functions/lib/tenant');
+  const TOKEN = A + '.' + 'Q'.repeat(43);
+  let PP;
+  const inBiz = async (fn) => { const biz = await T.loadBiz(A); return T.runInBiz({ bizId: A, prefix: T.bizPrefix(biz), biz }, () => fn(T.tdb())); };
+  // קריאה ל-cxPP כמו מהתוסף (req / res מדומים)
+  async function pp(body, tok, o) {
+    PP = PP || require('../functions/pos-card-pp.js')._core;
+    const out = {};
+    const res = { status(c) { out.code = c; return res; }, set() { return res; }, json(b) { out.body = b; return res; }, send() { return res; }, headersSent: false };
+    await PP.handle({ method: 'POST', headers: { authorization: 'Bearer ' + (tok || TOKEN), 'content-type': 'application/json', origin: 'chrome-extension://mianlmahikfdnffiipdfpojnfjhcipbp' }, body, rawBody: Buffer.from(JSON.stringify(body)) }, res, Object.assign({ wait: 300 }, o));
+    return out;
+  }
+  const beat = (t) => set('poscfg/card', { stnAt: t === undefined ? Date.now() : t }, true);
+  beforeEach(async () => {
+    await seed();
+    await set('private/cxbot', { h: crypto.createHash('sha256').update(TOKEN).digest('hex'), id: 'dev1', at: 1 });
+  });
+
+  it('הגדרה: pinpad בלי פרטי חיבור; עמדה לא פעילה → pp-offline; תשלומים → pp-inst; רק עם "דופק" טרי נוצרת עבודה', async () => {
+    assert.equal(R(await cfgSet('pinpad')), 'ok');
+    assert.deepEqual(Object.keys((await call('posCardCfg', SUPER, { bizId: A, op: 'get' })).r).sort(), ['at', 'mode', 'on', 'saved']);
+    assert.equal(R(await start(CASH)), 'pp-offline');
+    await beat(Date.now() - 61000);
+    assert.equal(R(await start(CASH)), 'pp-offline');
+    await beat();
+    assert.equal(R(await start(CASH, { n: 2, amt: 90000 })), 'pp-inst'); // תשלומים מותרים בעסק (כמו במסוף המדומה), אבל לא ב-pinpad
+    const s = await start(CASH);
+    assert.equal(R(s), 'ok'); assert.equal(s.r.st, 'wait');
+    assert.equal((await get('poscard/' + s.r.id)).mode, 'pinpad');
+  });
+
+  it('cxPP next → העבודה נלקחת פעם אחת (ppc); done ok → הקופה רואה אישור ו-4 ספרות; done שני לא דורס', async () => {
+    await cfgSet('pinpad'); await beat();
+    const s = await start(CASH);
+    const a = await pp({ op: 'next' });
+    assert.equal(a.code, 200); assert.deepEqual(a.body.job, { id: s.r.id, amt: 4990, n: 1 });
+    assert.ok((await get('poscard/' + s.r.id)).ppc > 0);
+    assert.equal((await pp({ op: 'next' })).body.job, null); // כבר נלקחה
+    const d = await pp({ op: 'done', id: s.r.id, r: { st: 'ok', appr: '0123456', last4: '1234', brand: 'ויזה' } });
+    assert.equal(d.code, 200); assert.equal(d.body.card.st, 'ok'); assert.equal(d.body.card.last4, '1234');
+    const st = await call('posCardStatus', CASH, { id: s.r.id });
+    assert.equal(st.r.st, 'ok'); assert.equal(st.r.appr, '0123456');
+    assert.equal((await pp({ op: 'done', id: s.r.id, r: { st: 'no' } })).body.card.st, 'ok');
+  });
+
+  it('done ok בלי מספר אישור / בלי 4 ספרות → לא ודאי (unk); no → נדחה; תוצאה לרשומה שלא נלקחה → not-claimed; שדה זר → bad-res', async () => {
+    await cfgSet('pinpad'); await beat();
+    const s1 = await start(CASH);
+    await pp({ op: 'next' });
+    assert.equal((await pp({ op: 'done', id: s1.r.id, r: { st: 'ok', appr: '12' } })).body.card.st, 'unk');
+    const s2 = await start(CASH);
+    assert.equal((await pp({ op: 'done', id: s2.r.id, r: { st: 'no' } })).body.reason, 'not-claimed');
+    await pp({ op: 'next' });
+    assert.equal((await pp({ op: 'done', id: s2.r.id, r: { st: 'no', pan: '4580' } })).body.reason, 'bad-res');
+    const n = await pp({ op: 'done', id: s2.r.id, r: { st: 'no', msg: 'סירוב 4580123412341234' } });
+    assert.equal(n.body.card.st, 'no'); assert.equal(JSON.stringify(n.body).includes('4580123412341234'), false);
+  });
+
+  it('לא נלקחה תוך 15 שניות → בוטלה (בטוח שלא חויב), ואז העמדה לא לוקחת אותה; ביטול מהקופה לפני הלקיחה → cancel; אחרי הלקיחה → unk', async () => {
+    await cfgSet('pinpad'); await beat();
+    const s1 = await start(CASH);
+    await set('poscard/' + s1.r.id, { at: Date.now() - 16000 }, true);
+    assert.equal((await call('posCardStatus', CASH, { id: s1.r.id })).r.st, 'cancel');
+    assert.equal((await pp({ op: 'next' })).body.job, null);
+    const s2 = await start(CASH);
+    assert.equal((await call('posCardCancel', CASH, { id: s2.r.id })).r.st, 'cancel');
+    const s3 = await start(CASH);
+    await pp({ op: 'next' });
+    const c = await call('posCardCancel', CASH, { id: s3.r.id });
+    assert.equal(c.r.st, 'unk');
+    assert.equal((await pp({ op: 'done', id: s3.r.id, r: { st: 'cancel' } })).body.card.st, 'cancel'); // התוצאה מהמסוף מכריעה
+  });
+
+  it('נלקחה ואין תשובה 150 שניות → unk; ביטול חיוב שאושר → נשאר ok, "בטלו במסוף"', async () => {
+    await cfgSet('pinpad'); await beat();
+    const s = await start(CASH);
+    await pp({ op: 'next' });
+    await set('poscard/' + s.r.id, { ppc: Date.now() - 151000 }, true);
+    assert.equal((await call('posCardStatus', CASH, { id: s.r.id })).r.st, 'unk');
+    const s2 = await start(CASH);
+    await pp({ op: 'next' });
+    await pp({ op: 'done', id: s2.r.id, r: { st: 'ok', appr: '777', last4: '4321' } });
+    assert.equal(R(await call('posCardCancel', CASH, { id: s2.r.id })), 'void-fail');
+    assert.equal((await get('poscard/' + s2.r.id)).st, 'ok');
+  });
+
+  it('14.12 זיכוי להחזרה: רק pinpad; סכום = ההחזר באשראי; זיכוי אחד (ניסיון חוזר רק אחרי כישלון); העמדה מקבלת kind ref; לא מתבטל מהקופה', async () => {
+    await set('posret/R1', { id: 'R1', amt: 4990, refunds: [{ m: 'card', amt: 4990 }] });
+    await set('posret/R2', { id: 'R2', amt: 1000, refunds: [{ m: 'cash', amt: 1000 }] });
+    await cfgSet('mock');
+    assert.equal(R(await start(CASH, { ret: 'R1' })), 'ref-mode');
+    await cfgSet('pinpad'); await beat();
+    assert.equal(R(await start(CASH, { ret: 'R9' })), 'no-ret');
+    assert.equal(R(await start(CASH, { ret: 'R2', amt: 1000 })), 'ret-no-card');
+    assert.equal(R(await start(CASH, { ret: 'R1', amt: 4000 })), 'ret-amt');
+    assert.equal(R(await start(CASH, { ret: 'bad/x' })), 'bad-ret');
+    const s1 = await start(CASH, { ret: 'R1' });
+    assert.equal(R(s1), 'ok'); assert.equal(s1.r.kind, 'ref'); assert.equal(s1.r.ret, 'R1');
+    assert.equal((await get('posret/R1')).ppr, s1.r.id);
+    assert.equal(R(await start(CASH, { ret: 'R1' })), 'ret-card-busy');
+    const a = await pp({ op: 'next' });
+    assert.deepEqual(a.body.job, { id: s1.r.id, amt: 4990, n: 1, kind: 'ref' });
+    await pp({ op: 'done', id: s1.r.id, r: { st: 'no' } });
+    const s2 = await start(CASH, { ret: 'R1' }); // הקודם נדחה – מותר שוב
+    assert.equal(R(s2), 'ok');
+    await pp({ op: 'next' });
+    await pp({ op: 'done', id: s2.r.id, r: { st: 'ok', appr: '0654321', last4: '4321' } });
+    assert.equal(R(await start(CASH, { ret: 'R1' })), 'ret-card-done');
+    assert.equal(R(await call('posCardCancel', CASH, { id: s2.r.id })), 'ref-void');
+    assert.equal((await get('poscard/' + s2.r.id)).sale, 'ret:R1'); // לא "חיוב בלי מכירה" ולא נקשר למכירה
+  });
+
+  it('cxPP: אסימון שגוי → 401; מצב לא pinpad → off; פעולה / שדה זרים → 400; next ממתין לעבודה חדשה (onSnapshot) ומחזיר אותה', async () => {
+    assert.equal((await pp({ op: 'next' }, A + '.' + 'Z'.repeat(43))).code, 401);
+    await cfgSet('mock');
+    assert.equal((await pp({ op: 'next' })).body.off, true);
+    assert.equal((await pp({ op: 'hello' })).body.reason, 'bad-op');
+    assert.equal((await pp({ op: 'next', x: 1 })).body.reason, 'bad-field');
+    await cfgSet('pinpad'); await beat();
+    const p = pp({ op: 'next' }, null, { wait: 8000 });
+    await new Promise((r) => setTimeout(r, 600));
+    const s = await start(CASH);
+    const a = await p;
+    assert.equal(a.body.job && a.body.job.id, s.r.id);
+    assert.ok((await get('poscfg/card')).stnAt > Date.now() - 20000);
+  });
+});

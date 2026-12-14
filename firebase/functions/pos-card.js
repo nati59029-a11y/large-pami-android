@@ -21,6 +21,18 @@
 //   posCardList({})                              – סבב 2: חיובים בלי מכירה (מנהל / אחראי), מהחדש לישן, + canVoid
 // st: 'wait' | 'ok' | 'no' (נדחה) | 'err' (בטוח שלא נשלח) | 'cancel' | 'void' | 'unk' (לא ודאי – ממשיך להיבדק, אצל המנהל) | 'voiding' (ביטול בתהליך)
 // מסוף מדומה (mode 'mock') – רק באמולטור או בפרויקט הבדיקה (PV.mockOk). כל חיוב מדומה – mock:true, והמכירה שנקשרה אליו – test:true.
+//
+// 13.12.2026 – mode 'pinpad': המסוף שמחובר למחשב החנות. רובוט כספית ("עמדת מסוף אשראי") מושך עבודות ב-cxPP (pos-card-pp.js):
+//   • posCardStart – רק כשהעמדה פעילה (poscfg/card.stnAt לפני פחות מ-PP_STALE), ורק עסקה רגילה (תשלומים – עוד לא).
+//   • ppClaim (העמדה) – לוקחת רשומה 'wait' שלא נלקחה, בטרנזקציה: ppc = מתי. לא לוקחים רשומה בת יותר מ-PP_CLAIM_MS.
+//   • ppDone (העמדה) – התוצאה מהמסוף → settle (ok רק עם מספר אישור ו-4 ספרות; אחרת לא ודאי).
+//   • posCardStatus – לא נלקחה תוך PP_CLAIM_MS → 'cancel' (בטוח שלא נשלח, בטרנזקציה מול ppClaim); נלקחה ואין תשובה PP_RUN_MS → 'unk'.
+//   • posCardCancel – לא נלקחה → 'cancel'; כבר נשלחה למסוף → 'unk' ("בטלו במסוף"), והתוצאה מהעמדה עוד תכריע.
+//   • ביטול חיוב שאושר – רק במסוף (refund זורק → החיוב נשאר 'ok').
+// 14.12.2026 – זיכוי במסוף להחזרה (רק pinpad): posCardStart({ dev, inst, amt, ref, ret }) – ret = מזהה ההחזרה (posret) שאושרה בשרת.
+//   הסכום חייב להיות בדיוק ההחזר באשראי של ההחזרה (refunds m:'card'). זיכוי אחד להחזרה: posret.ppr = הניסיון האחרון, וניסיון חדש
+//   מותר רק כשהקודם נכשל / בוטל (no / cancel / err). הרשומה: kind 'ref', ret, sale = 'ret:<id>' – לא נקשרת למכירה, לא "חיוב בלי מכירה"
+//   ולא מתבטלת מהקופה (ביטול זיכוי – במסוף). העמדה שולחת TranType 53 (הלקוח מעביר שוב את הכרטיס).
 
 const { HttpsError } = require('firebase-functions/v2/https');
 const { defineSecret } = require('firebase-functions/params');
@@ -36,6 +48,8 @@ const CRED = 'private/posCard';
 const CFG = 'poscfg/card';
 const AMT_MAX = 5000000; // 50,000 ₪ – תקרה לעסקה אחת במסוף
 const ID_RE = /^K[1-9][0-9]{0,3}_[A-Za-z0-9_-]{6,64}$/;
+const RET_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const REF_RETRY = ['no', 'cancel', 'err']; // זיכוי קודם שנכשל בוודאות – אפשר לנסות שוב
 const CTRL = /[\u0000-\u001f\u007f]/;
 const { bad, pre, deny, nf } = G;
 const keysOk = (o, ks) => { for (const k of Object.keys(o)) if (!ks.includes(k)) throw bad('bad-input', 'קלט לא תקין: ' + String(k).slice(0, 20)); };
@@ -55,7 +69,7 @@ function instOf(n, amt, cfg) {
   return { n, tx: 'inst' };
 }
 function modeOf(v) {
-  if (!PV.MODES.includes(v)) throw bad('bad-mode', 'מצב: כבוי, מסוף מדומה או CardCom');
+  if (!PV.MODES.includes(v)) throw bad('bad-mode', 'מצב: כבוי, מסוף מדומה, CardCom או מסוף במחשב החנות');
   return v;
 }
 // פרטי חיבור: undefined = בלי שינוי, null = מחיקה, אובייקט = שמירה. ההודעות בלי הערכים
@@ -79,7 +93,7 @@ const credFull = (c) => !!(c && c.term && c.user && c.pass);
 // מה שהקופה רואה – בלי pid ובלי שום פרט של הספק
 function pub(id, r) {
   const o = { id, st: r.st, amt: r.amt, n: r.n || 1, tx: r.tx || 'reg' };
-  for (const k of ['appr', 'last4', 'brand', 'msg', 'sale', 'mock']) if (r[k] != null) o[k] = r[k];
+  for (const k of ['appr', 'last4', 'brand', 'msg', 'sale', 'mock', 'kind', 'ret']) if (r[k] != null) o[k] = r[k];
   return o;
 }
 
@@ -113,6 +127,8 @@ const idIn = (v) => { if (typeof v !== 'string' || !ID_RE.test(v)) throw bad('ba
 // ממשיך להיבדק (posCardStatus), לא נקשר למכירה, ומופיע למנהל עד הכרעה. 'err' – רק כשבטוח שהבקשה לא נשלחה (NOT_SENT).
 const FINAL = ['ok', 'no', 'cancel', 'void'];
 const OPEN = ['wait', 'unk']; // ממתין להכרעה מהספק
+// pinpad: זמנים (מ"ש)
+const PP_STALE = 60000, PP_CLAIM_MS = 15000, PP_RUN_MS = 150000;
 // שגיאה שבה ידוע שלא נשלח כלום לספק: הספק לא מוגדר / ממתין לתיעוד, אין פרטי חיבור, אין מפתח הצפנה
 const NOT_SENT = (e) => e instanceof HttpsError && e.code === 'failed-precondition';
 // מעדכן רשומה פתוחה (wait / unk) לפי תוצאת הספק. לא דורס מצב סופי. r.st 'wait' – בלי שינוי; 'unk' – מסמן לא ודאי
@@ -169,7 +185,9 @@ async function cfgIn(request) {
 async function startIn(request) {
   const input = inputObject(request);
   const { who, db } = await G.gate(request, { sell: true });
-  keysOk(input, ['dev', 'inst', 'amt', 'n', 'ref']);
+  keysOk(input, ['dev', 'inst', 'amt', 'n', 'ref', 'ret']);
+  const ret = input.ret == null ? null : input.ret;
+  if (ret !== null && (typeof ret !== 'string' || !RET_RE.test(ret))) throw bad('bad-ret', 'מזהה החזרה לא תקין');
   if (K.isPractice(input.dev) || K.isPractice(input.ref)) throw bad('practice', 'מצב תרגול – אשראי במסוף לא זמין');
   if (!K.isDev(input.dev)) throw bad('bad-dev', 'קוד קופה לא תקין');
   if (!K.isInst(input.inst)) throw bad('bad-inst', 'מזהה מכשיר לא תקין');
@@ -180,6 +198,13 @@ async function startIn(request) {
   if (mode === 'mock' && !PV.mockOk()) throw pre('mock-prod', 'מסוף מדומה זמין רק בסביבת בדיקה. פנו למנהל המערכת.'); // סבב 2 (ליקוי 5)
   const { d, cfg } = await devChk(db, input.dev, input.inst);
   const ins = instOf(input.n, amt, cfg);
+  if (ret && mode !== 'pinpad') throw pre('ref-mode', 'זיכוי מהקופה זמין רק במסוף שמחובר למחשב החנות. זכו במסוף.');
+  if (ret && ins.n !== 1) throw bad('bad-inst', 'זיכוי – עסקה רגילה בלבד');
+  if (mode === 'pinpad') {
+    if (ins.n !== 1) throw pre('pp-inst', 'תשלומים במסוף שמחובר למחשב – עוד לא נתמך. בחרו עסקה רגילה.');
+    const c = await db.doc(CFG).get();
+    if (!(Date.now() - ((c.exists && c.get('stnAt')) || 0) < PP_STALE)) throw pre('pp-offline', 'עמדת המסוף במחשב החנות לא פעילה. ודאו שהמחשב דלוק, ש-Chrome פתוח ושברובוט "עמדת מסוף אשראי" פועלת.');
+  }
   const id = input.dev + '_' + input.ref, ref = db.doc('poscard/' + id);
   const now = Date.now();
   let made = false, rec;
@@ -188,11 +213,29 @@ async function startIn(request) {
     const s = await tx.get(ref);
     if (s.exists) {
       rec = s.data();
-      if (rec.amt !== amt || (rec.n || 1) !== ins.n) throw pre('ref-used', 'מזהה הניסיון כבר שימש לחיוב אחר');
+      if (rec.amt !== amt || (rec.n || 1) !== ins.n || (rec.ret || null) !== ret) throw pre('ref-used', 'מזהה הניסיון כבר שימש לחיוב אחר');
       return;
     }
-    rec = Object.assign({ id, st: 'wait', amt, n: ins.n, tx: ins.tx, ref: input.ref, dev: input.dev, br: d.br || '_', by: who.uid, at: now, upd: now, mode, sale: null }, mode === 'mock' ? { mock: true } : {});
+    let rr = null;
+    if (ret) {
+      rr = db.doc('posret/' + ret);
+      const r0 = await tx.get(rr);
+      if (!r0.exists) throw nf('no-ret', 'ההחזרה לא נמצאה');
+      const rd = r0.data();
+      const cardAmt = (Array.isArray(rd.refunds) ? rd.refunds : []).filter((x) => x && x.m === 'card').reduce((a, x) => a + (Number.isInteger(x.amt) ? x.amt : 0), 0);
+      if (!cardAmt) throw pre('ret-no-card', 'בהחזרה הזו אין החזר באשראי');
+      if (amt !== cardAmt) throw pre('ret-amt', 'סכום הזיכוי שונה מההחזר באשראי שאושר');
+      if (rd.ppr) {
+        const p0 = await tx.get(db.doc('poscard/' + rd.ppr));
+        const pst = p0.exists ? p0.get('st') : 'err';
+        if (pst === 'ok') throw pre('ret-card-done', 'הזיכוי להחזרה הזו כבר בוצע');
+        if (!REF_RETRY.includes(pst)) throw pre('ret-card-busy', 'יש זיכוי פתוח להחזרה הזו – בדקו במסוף לפני ניסיון נוסף');
+      }
+    }
+    rec = Object.assign({ id, st: 'wait', amt, n: ins.n, tx: ins.tx, ref: input.ref, dev: input.dev, br: d.br || '_', by: who.uid, at: now, upd: now, mode, sale: ret ? 'ret:' + ret : null },
+      mode === 'mock' ? { mock: true } : {}, ret ? { kind: 'ref', ret } : {});
     tx.create(ref, rec);
+    if (rr) tx.update(rr, { ppr: id, upd: now });
     made = true;
   });
   if (!made) return Object.assign(pub(id, rec), { dup: true });
@@ -217,6 +260,7 @@ async function statusIn(request) {
   if (!s.exists) throw nf('no-card-tx', 'העסקה לא נמצאה');
   let rec = s.data();
   if (!OPEN.includes(rec.st)) return pub(id, rec);
+  if (rec.mode === 'pinpad') return pub(id, await ppAge(db, ref, rec, Date.now()));
   let r;
   try { r = asOpen(PV.clean(await PV.prov(rec.mode).status(rec, credLoader(db, who.bizId), Date.now()))); } catch (e) {
     return Object.assign(pub(id, rec), { msg: provErr(e) }); // הספק לא ענה – המצב לא משתנה (הקופה מחליטה מתי לבטל)
@@ -242,6 +286,11 @@ async function cancelIn(request) {
   const P = PV.prov(rec.mode);
   const cred = credLoader(db, who.bizId);
   const now = Date.now();
+  if (OPEN.includes(rec.st) && rec.mode === 'pinpad') {
+    rec = await ppCancel(db, ref, now);
+    await logIt(db, who, 'cardCancel', rec);
+    return pub(id, rec);
+  }
   if (OPEN.includes(rec.st)) {
     // ליקוי 3: רק "בוטל" מפורש מהספק = cancel. תשובה אחרת / תקלה → 'unk' (נשאר אצל המנהל)
     let r;
@@ -251,6 +300,7 @@ async function cancelIn(request) {
     if (rec.st !== 'ok') { await logIt(db, who, 'cardCancel', rec); return pub(id, rec); }
   }
   if (rec.st === 'ok') {
+    if (rec.kind === 'ref') throw pre('ref-void', 'ביטול זיכוי שבוצע – במסוף בלבד');
     if (rec.sale) throw pre('card-in-sale', 'החיוב כבר שייך למכירה ' + rec.sale + ' – ביטול דרך החזרה');
     if (!canVoid(who, role, rec)) throw deny('not-lead', 'ביטול חיוב שאושר – רק מי שחייב, אחראי משמרת או מנהל');
     // ליקוי 1: קודם 'voiding' בטרנזקציה (posSale מקבל רק 'ok' בדיוק, וביטול מקביל לא מבצע החזר שני), ורק אחר כך ההחזר אצל הספק
@@ -296,6 +346,67 @@ async function listIn(request) {
     .map((x) => Object.assign(pub(x.id, x), { dev: x.dev, at: x.at, by: x.by }, x.mock ? { mock: true } : {}));
   return { list, canVoid: canVoid(who, role, null), more: q.size >= 200 };
 }
+// ---------- pinpad (13.12.2026): המסוף במחשב החנות ----------
+// רשומה פתוחה לפי הגיל: לא נלקחה תוך PP_CLAIM_MS → בוטלה (בטרנזקציה – ppClaim בודק st באותה טרנזקציה); נלקחה ואין תשובה PP_RUN_MS → לא ודאי
+async function ppAge(db, ref, rec, now) {
+  if (rec.st === 'wait' && !rec.ppc && now - rec.at > PP_CLAIM_MS) {
+    return G.runTx(db, async (tx) => {
+      const x = (await tx.get(ref)).data();
+      if (x.st !== 'wait' || x.ppc) return x;
+      const upd = { st: 'cancel', msg: 'עמדת המסוף לא קיבלה את החיוב – לא חויב', upd: now, doneAt: now };
+      tx.update(ref, upd);
+      return Object.assign({}, x, upd);
+    });
+  }
+  if (rec.st === 'wait' && rec.ppc && now - rec.ppc > PP_RUN_MS) return settle(db, ref, { st: 'unk', msg: 'אין תשובה מהמסוף – בדקו במסוף אם החיוב עבר' }, now);
+  return rec;
+}
+// ביטול מהקופה: לא נלקחה → בוטלה; כבר במסוף → לא ודאי (התוצאה מהעמדה עוד תכריע)
+async function ppCancel(db, ref, now) {
+  return G.runTx(db, async (tx) => {
+    const x = (await tx.get(ref)).data();
+    if (!OPEN.includes(x.st)) return x;
+    const upd = !x.ppc ? { st: 'cancel', upd: now, doneAt: now } : x.st === 'wait' ? { st: 'unk', msg: 'החיוב כבר נשלח למסוף – בטלו במסוף', upd: now } : null;
+    if (!upd) return x;
+    tx.update(ref, upd);
+    return Object.assign({}, x, upd);
+  });
+}
+const ppOn = async (db) => { const c = await db.doc(CFG).get(); return c.exists && c.get('on') === true && c.get('mode') === 'pinpad'; };
+// "דופק" העמדה – לכל היותר פעם ב-15 שניות
+async function ppBeat(db, now) {
+  const ref = db.doc(CFG), c = await ref.get();
+  if (!c.exists || now - (c.get('stnAt') || 0) >= 15000) await ref.set({ stnAt: now }, { merge: true });
+}
+// העמדה לוקחת עבודה אחת (הישנה ביותר שלא נלקחה, צעירה מ-PP_CLAIM_MS). → { id, amt, n } או null
+async function ppClaim(db, now) {
+  const q = await db.collection('poscard').where('mode', '==', 'pinpad').where('st', '==', 'wait').limit(20).get();
+  const list = q.docs.map((d) => d.data()).filter((x) => !x.ppc && now - x.at <= PP_CLAIM_MS).sort((a, b) => a.at - b.at);
+  for (const c of list) {
+    const ref = db.doc('poscard/' + c.id);
+    const got = await G.runTx(db, async (tx) => {
+      const x = (await tx.get(ref)).data();
+      if (!x || x.st !== 'wait' || x.ppc || x.mode !== 'pinpad' || now - x.at > PP_CLAIM_MS) return null;
+      tx.update(ref, { ppc: now, upd: now });
+      return x;
+    });
+    if (got) return Object.assign({ id: got.id, amt: got.amt, n: got.n || 1 }, got.kind === 'ref' ? { kind: 'ref' } : {});
+  }
+  return null;
+}
+// תוצאה מהעמדה. r: { st:'ok'|'no'|'cancel'|'unk', appr?, last4?, brand?, msg? }. רק לרשומה שנלקחה
+const PP_ST = ['ok', 'no', 'cancel', 'unk'];
+async function ppDone(db, id, r, now) {
+  if (typeof id !== 'string' || !ID_RE.test(id)) throw bad('bad-id', 'מזהה עסקה לא תקין');
+  if (!r || typeof r !== 'object' || Array.isArray(r) || !PP_ST.includes(r.st) || Object.keys(r).some((k) => !['st', 'appr', 'last4', 'brand', 'msg'].includes(k))) throw bad('bad-res', 'תוצאה לא תקינה');
+  const ref = db.doc('poscard/' + id), s = await ref.get();
+  if (!s.exists) throw nf('no-card-tx', 'העסקה לא נמצאה');
+  const rec = s.data();
+  if (rec.mode !== 'pinpad' || !rec.ppc) throw pre('not-claimed', 'העסקה לא נלקחה על ידי העמדה');
+  const c = r.st === 'unk' ? { st: 'unk', msg: typeof r.msg === 'string' ? r.msg.replace(/[\u0000-\u001f]/g, ' ').replace(/\d{5,}/g, '').slice(0, 120) : 'אין תשובה ודאית מהמסוף' } : asOpen(PV.clean(r));
+  const out = await settle(db, ref, c, now);
+  return pub(id, out);
+}
 async function logIt(db, who, k, rec) {
   try { await db.collection('poslog').add({ k, by: who.uid, dev: rec.dev, at: Date.now(), amt: rec.amt, card: rec.id, note: rec.st }); } catch (e) { /* יומן בלבד */ }
 }
@@ -303,6 +414,6 @@ async function logIt(db, who, k, rec) {
 const FNS = { posCardCfg: cfgIn, posCardStart: startIn, posCardStatus: statusIn, posCardCancel: cancelIn, posCardList: listIn };
 for (const [n, f] of Object.entries(FNS)) exports[n] = onCall({ secrets: [CARD_ENC_KEY] }, G.wrap(n, f));
 Object.defineProperty(exports, '_core', { enumerable: false, value: {
-  AMT_MAX, ID_RE, FINAL, OPEN, asOpen, amtOf, instOf, modeOf, credOf, credFull, pub, PV,
+  AMT_MAX, ID_RE, RET_RE, FINAL, OPEN, asOpen, PP_STALE, PP_CLAIM_MS, PP_RUN_MS, ppAge, ppCancel, ppOn, ppBeat, ppClaim, ppDone, amtOf, instOf, modeOf, credOf, credFull, pub, PV,
   call: Object.fromEntries(Object.entries(FNS).map(([n, f]) => [n, () => G.wrap(n, f)])),
 } });
