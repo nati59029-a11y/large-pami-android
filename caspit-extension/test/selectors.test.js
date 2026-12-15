@@ -888,7 +888,7 @@ test('0.1.31 pw*: בחלון "בחר פריטים למבצע" – בחירה ר�
 const mkStore = (m) => ({ get length() { return Object.keys(m).length; }, key: (i) => Object.keys(m)[i], getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } });
 test('0.1.51 brStoreVals: רק מספר שלם קצר יוצא; ערך לא מספרי / ארוך / JSON – רק סוג ואורך, בלי הערך', () => {
   const X = require('../src/lib/selectors.js');
-  const L = { 'positive.bo.store_id': '12', 'Service.AutoEmployeeStore': '{"name":"ישראל ישראלי","tz":"012345678"}', storeNm: 'יהודה הנשיא', branchQ: '"7"', shopBig: '1234567890', other: '99' };
+  const L = { 'positive.bo.store_id': '12', 'Service.AutoEmployeeStore': '{"name":"ישראל ישראלי","tz":"012345678"}', storeNm: 'יהודה הנשיא', branchQ: '"7"', shopBig: '1234567890', shopTz: '012345678', other: '99' };
   const r = X.brStoreVals({ localStorage: mkStore(L), sessionStorage: mkStore({ storeX: '5' }) });
   assert.deepEqual(r, [
     { s: 'l', k: 'positive.bo.store_id', v: 12 },
@@ -896,10 +896,11 @@ test('0.1.51 brStoreVals: רק מספר שלם קצר יוצא; ערך לא מס
     { s: 'l', k: 'storeNm', t: 'str', len: L.storeNm.length },
     { s: 'l', k: 'branchQ', v: 7 },
     { s: 'l', k: 'shopBig', t: 'json', len: 10 },
+    { s: 'l', k: 'shopTz', t: 'str', len: 9 },
     { s: 's', k: 'storeX', v: 5 },
   ]);
   const txt = JSON.stringify(r);
-  for (const w of ['ישראל', '012345678', 'יהודה', '1234567890']) assert.ok(!txt.includes(w), 'ערך נחשף: ' + w);
+  for (const w of ['ישראל', '012345678', '12345678', 'יהודה', '1234567890']) assert.ok(!txt.includes(w), 'ערך נחשף: ' + w);
   assert.deepEqual(X.brStoreVals({ localStorage: mkStore({ a: '1' }), sessionStorage: null }), []);
   assert.deepEqual(X.brStoreVals({ get localStorage() { throw new Error('denied'); } }), []);
   assert.equal(X.brIdCur(r), 12); assert.equal(X.brIdCur([{ s: 'l', k: 'positive.bo.store_id', t: 'str', len: 3 }]), null); assert.equal(X.brIdCur(null), null);

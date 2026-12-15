@@ -661,13 +661,13 @@ function brStoreSig(win) {
   return n ? h : null;
 }
 // 0.1.51 (כספית האמיתית 15.12: הבחירה ב"יהודה הנשיא" לא נקלטה, ls:'same'; המפתחות l:positive.bo.store_id, l:Service.AutoEmployeeStore):
-// ערכי האחסון של חנות/סניף – קריאה בלבד. הערך יוצא רק אם הוא מספר שלם קצר (/^\d{1,9}$/, או JSON שהוא מספר כזה / מחרוזת של ספרות כאלה);
+// ערכי האחסון של חנות/סניף – קריאה בלבד. הערך יוצא רק אם הוא מספר שלם קצר (/^\d{1,6}$/, או JSON שהוא מספר כזה / מחרוזת של ספרות כאלה);
 // אחרת רק סוג ואורך. → [{ s:'l'|'s', k, v }] | [{ s, k, t:'json'|'str', len }] (עד 10; [] בלי מפתחות כאלה)
-const BR_ID_KEY = 'positive.bo.store_id', BR_ID_RAW = /^"?\d{1,9}"?$/;
+const BR_ID_KEY = 'positive.bo.store_id', BR_ID_RAW = /^"?\d{1,6}"?$/;
 const brIdOf = (raw) => {
   const s = String(raw == null ? '' : raw);
-  if (/^\d{1,9}$/.test(s)) return { v: +s };
-  try { const j = JSON.parse(s); if ((typeof j === 'number' && Number.isInteger(j) && j >= 0 && j <= 999999999) || (typeof j === 'string' && /^\d{1,9}$/.test(j))) return { v: +j }; return { t: 'json' }; } catch (e) { return { t: 'str' }; }
+  if (/^\d{1,6}$/.test(s)) return { v: +s };
+  try { const j = JSON.parse(s); if ((typeof j === 'number' && Number.isInteger(j) && j >= 0 && j <= 999999) || (typeof j === 'string' && /^\d{1,6}$/.test(j))) return { v: +j }; return { t: 'json' }; } catch (e) { return { t: 'str' }; }
 };
 function brStoreVals(win) {
   const out = [];
