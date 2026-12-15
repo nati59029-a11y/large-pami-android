@@ -90,4 +90,9 @@ window.posTile=()=>{if(!on())return '';let h='';
 /* עובד (קופאי / אחראי משמרת) – כניסה לקופה בראש מסך "עוד" (למנהל יש אריח במסך "הוספה"). כבוי / בלי הרשאה = המסך לא משתנה */
 {const o=V.more;if(typeof o==='function')V.more=function(){const r=o.apply(this,arguments);try{if(on()&&seller()&&!mgr()&&r&&typeof r.h==='string'&&r.h.startsWith('<div class="mlist">'))r.h='<div class="mlist"><button class="opt" data-a="go" data-v="pos"><span>קופה<small>מכירה בדלפק</small></span>'+ico('chev')+'</button>'+r.h.slice(19)}catch(e){}return r}}
 window.addEventListener('lp-biz-change',reset);
+/* 15.12.2026: עובד (גם משתמש הקופה למחשב, בלי שום הרשאה אחרת) – כניסה לקופה בראש "עוד" ובראש מסך הבית של העובד.
+   עד היום ההוק למעלה היה רק על V.more (מסך המנהל), ולעובד לא הייתה שום כניסה לקופה */
+const posOpt=()=>`<div class="mlist" style="margin-bottom:12px"><button class="opt" data-a="go" data-v="pos"><span>קופה<small>מכירה בדלפק</small></span>${ico('chev')}</button></div>`;
+{const o=V.wkMore;if(typeof o==='function')V.wkMore=function(){const r=o.apply(this,arguments);try{if(on()&&seller()&&!mgr()&&r&&typeof r.h==='string'&&!r.h.includes('data-v="pos"'))r.h=posOpt()+r.h}catch(e){}return r}}
+{const o=V.wk;if(typeof o==='function')V.wk=function(){const r=o.apply(this,arguments);try{if((typeof WS==='undefined'||WS==='home')&&on()&&seller()&&!mgr()&&r&&typeof r.h==='string'&&!r.h.includes('data-v="pos"'))r.h=posOpt()+r.h}catch(e){}return r}}
 })();
