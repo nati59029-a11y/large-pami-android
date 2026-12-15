@@ -101,11 +101,41 @@ function titleName(rows, hi) {
   }
   return '';
 }
-// rows (U.readRows) + ym 'YYYY-MM' → { ok:true, rows, out, nm } | { ok:false, why }
+// 0.1.44: "חודש בלי נוכחות" – בכספית האמיתית (אבחון 14.12): עובד בלי אף החתמה בחודש מקבל קובץ מקוצר בעמודה אחת: כותרת "דוח שעות עובד - <שם>",
+// שורה "תאריך" לבד, "סה"כ" לבד, שורה ריקה והערות – בלי עמודות כניסה / יציאה. מזהים רק את הרצף המדויק, הכול בעמודה הראשונה בלבד (תא מלא בעמודה אחרת → לא):
+// כותרת הדוח (דוח + שעות + עובד, עד 80 תווים, בלי תאריך / שעה) ← "תאריך" בדיוק ← "סה"כ" בדיוק ← רק הערות: טקסט של 40 תווים לפחות עם "שעות", בלי תאריך / שעה
+// ולא מספר בלבד. בלי תא שאינו טקסט, ועד 15 שורות. → אינדקס שורת "תאריך", או -1
+const DT_RE = /(?:^|\D)(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{1,2}-\d{1,2})(?!\d)/, TM_RE = /(?:^|\D)\d{1,2}:\d{2}(?!\d)/;
+function noColsMonth(rows) {
+  const R = Array.isArray(rows) ? rows : [];
+  if (!R.length || R.length > 15) return -1;
+  const T = [];
+  for (let i = 0; i < R.length; i++) {
+    const r = Array.isArray(R[i]) ? R[i] : [];
+    if (r.some((v, j) => j > 0 && norm(v) !== '')) return -1;
+    const v = r[0];
+    if (norm(v) === '') continue;
+    if (typeof v !== 'string') return -1;
+    const t = norm(v);
+    if (DT_RE.test(t) || TM_RE.test(t)) return -1;
+    T.push([i, t]);
+  }
+  if (T.length < 3) return -1;
+  const [h, d, s] = T;
+  if (!(h[1].length <= 80 && /דוח/.test(h[1]) && /שעות/.test(h[1]) && /עובד/.test(h[1]))) return -1;
+  if (d[1] !== 'תאריך' || !/^סה"?כ$/.test(s[1])) return -1;
+  for (const [, t] of T.slice(3)) if (t.length < 40 || !/שעות/.test(t)) return -1;
+  return d[0];
+}
+// rows (U.readRows) + ym 'YYYY-MM' → { ok:true, rows, out, nm, noCols? } | { ok:false, why }
+// noCols (0.1.44): חודש בלי נוכחות בקובץ המקוצר – אין שורות, אבל לא מועמד ל-empty (לא מוחקים שעות שנשלחו בעבר לפי קובץ כזה)
 function parse(rows, ym) {
   if (!M_RE.test(String(ym || ''))) return { ok: false, why: 'bad-month' };
   const H = header(rows);
-  if (!H) return { ok: false, why: 'no-hdr' };
+  if (!H) {
+    const di = noColsMonth(rows);
+    return di >= 0 ? { ok: true, rows: [], out: 0, bad: 0, nm: titleName(rows, di), noCols: 1 } : { ok: false, why: 'no-hdr' };
+  }
   const c = H.c, out = [];
   let skip = 0, bad = 0;
   for (const r of rows.slice(H.hi + 1)) {
@@ -150,7 +180,9 @@ function emptyPick(emps, ym, seen, max) {
   const z = L.filter((e) => e && e.z && e.z[ym]);
   const ids = z.map((e) => String(e.id)).filter((id) => S.has(id));
   if (!ids.length) return { ids: [], warn: '' };
-  if (z.length === L.length || ids.length > lim) return { ids: [], warn: 'hours-empty-many' };
+  // 0.1.44: עובד עם הקובץ המקוצר (nc – חודש בלי נוכחות) נספר כ"ריק" לבלם "כל העובדים ריקים" בלבד (הוא עצמו אף פעם לא נמחק)
+  const zAll = L.filter((e) => e && ((e.z && e.z[ym]) || (e.nc && e.nc[ym]))).length;
+  if (zAll === L.length || ids.length > lim) return { ids: [], warn: 'hours-empty-many' };
   return { ids, warn: '' };
 }
 // 0.1.25 (29.11.2026, תקלה: כל הקבצים יצאו של העובד הראשון): האם השם בכותרת הקובץ (a) הוא של העובד מהרשימה (b).
@@ -162,6 +194,6 @@ function sameName(a, b) {
   const [s, l] = A.length <= B.length ? [A, new Set(B)] : [B, new Set(A)];
   return s.every((x) => l.has(x));
 }
-const api = { MAX_ROWS, M_RE, pDate, pTime, pDur, header, parse, monthsFor, titleName, emptyPick, sameName };
+const api = { MAX_ROWS, M_RE, pDate, pTime, pDur, header, noColsMonth, parse, monthsFor, titleName, emptyPick, sameName };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxHours = api;
 })(typeof self !== 'undefined' ? self : this);
