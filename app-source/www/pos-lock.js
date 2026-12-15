@@ -127,6 +127,8 @@ root.addEventListener('keydown',e=>{try{if(e.key!=='F12'||!on()||selOk()||!posOp
 
 /* ---------- פעולות ---------- */
 ACT.plkGo=el=>{const v=el.dataset.v;if(!allowed(v))return;NAV=[{v:'pos'}];if(v!=='pos')NAV.push({v});render(0)};
+/* 15.12.2026: הגדרת המדפסת לחשבון הקופה הייעודי (אין לו "ניהול קופה") – רק כשהמחשב לא נעול */
+ACT.plkHw2=()=>{if(on())return toast(LOCK_MSG);try{if(root.LpPosHw&&typeof root.LpPosHw.openPanel==='function')return root.LpPosHw.openPanel()}catch(e){}toast('אין חיבור לחומרה בגרסה הזו')};
 /* 15.12.2026 (בעל העסק): בלי "מדפסת וציוד" במחשב הנעול – הגדרת המדפסת רק אחרי פתיחת הנעילה. תחנת ההדפסה ממשיכה לפעול. */
 ACT.plkSel=()=>{selAsk()};
 ACT.plkUn=()=>{dlg(`<h3 style="margin-top:0">פתיחת הנעילה</h3><p class="note">רק בעל העסק: הקלידו את קוד הקופה שלכם (הקוד ממסך "עובדים וקוד"). אחרי 5 קודים שגויים הפתיחה ננעלת ומנהלי העסק מקבלים התראה.</p>
@@ -145,7 +147,7 @@ ACT.plkOn=async el=>{if(!seller()||!posOn())return toast('אין לך הרשאת
 
 /* כרטיס "נעילת המחשב" במסך הקופה (רק במחשב / דפדפן, כשלא נעול) */
 {const o=V.pos;if(typeof o==='function')V.pos=function(){const r=o.apply(this,arguments);try{if(!on()&&!nat()&&posOn()&&seller()&&r&&typeof r.h==='string'&&!r.h.includes('התכונה לא פעילה')&&!r.h.includes('טוען'))
- r.h+='<div class="card"><h3 style="margin-top:0">מחשב קופה נעול</h3><p class="note" style="margin-top:0">למחשב של החנות: רק הקופה, שעון הנוכחות, המשמרת והמדפסת. כל עובד מקליד את קוד המוכר שלו (קוד השעון) לפני תשלום. פתיחת הנעילה – רק בקוד הקופה של בעל העסק. מומלץ: חשבון עובד ייעודי עם הרשאת קופה בלבד.</p><button class="btn g w" data-a="plkOn">נעילת המחשב למצב קופה</button></div>'}catch(e){}return r}}
+ r.h+='<div class="card"><h3 style="margin-top:0">מחשב קופה נעול</h3><p class="note" style="margin-top:0">למחשב של החנות: רק הקופה, שעון הנוכחות והמשמרת. כל עובד מוכר בלי קוד; הקוד האישי – לשעון הנוכחות בלבד. פתיחת הנעילה – רק בקוד הקופה של בעל העסק. מומלץ: חשבון עובד ייעודי עם הרשאת קופה בלבד. את המדפסת מגדירים לפני הנעילה.</p><button class="btn g w" data-a="plkHw2">מדפסת וציוד (מדפסת קבלות, תחנת הדפסה לטאבלט)</button><button class="btn g w" data-a="plkOn" style="margin-top:8px">נעילת המחשב למצב קופה</button></div>'}catch(e){}return r}}
 
 /* מחשב שעוד לא רשום כקופה, עם חשבון עובד (החשבון הייעודי "קופה" לא רואה את "ניהול קופה"): רישום על קופה פנויה (posDev claim – כל מי שבקופה).
    אחר כך מנהל מאשר את המכשיר מרחוק ("ציוד ומכשירים"). קופה פנויה = פעילה ועוד לא רשומה על שום מכשיר; מנהל מוסיף אותה ב"ניהול קופה" (גם מהטלפון) */
