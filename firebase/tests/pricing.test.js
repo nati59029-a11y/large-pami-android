@@ -808,6 +808,8 @@ describe('תמחור – חיסכון לפי עובד וממתין לזיכוי�
 // 15.12.2026 (מבצעים בקנייה, משימה 2026-12-15_מבצעים-בחשבונית): עלות רגילה במלאי, מאגר יחידות המבצע (p/deal), הזמנה שלוקחת ממנו, עריכה, ביטול ודוח
 describe('תמחור חשבונית – מבצעים בקנייה', () => {
   beforeEach(() => seed());
+  const dOf = (k) => new Date(Date.now() + k * 864e5).toISOString().slice(0, 10);
+  const RNG = () => ({ from: dOf(-2), to: dOf(2) }); // דוח – טווח של עד שנה
   const fin = async (id, lines) => {
     const c = await call('piClaim', MGR, { id });
     assert.equal(c.status, 'OK', c.text); assert.equal(c.result.dl, 1, 'השרת מסמן שהוא מכיר מבצעים');
@@ -832,12 +834,12 @@ describe('תמחור חשבונית – מבצעים בקנייה', () => {
     assert.equal(u.status, 'OK', u.text);
     it = (await get(PFX() + 'ord/' + o.result.id)).items[0];
     assert.equal(it.dq, 1); assert.equal((await get(PFX() + 'prod/pA/p/deal')).q, 1, 'הקטנה מחזירה יחידה למאגר');
-    const rep = await call('repRun', MGR, { r: 'oprof', from: '2020-01-01', to: '2030-12-31' });
+    const rep = await call('repRun', MGR, Object.assign({ r: 'oprof' }, RNG()));
     assert.equal(rep.status, 'OK', rep.text);
     assert.equal(rep.result.rows[0].deal, 5.9); assert.ok(rep.result.cols.some((c) => c.k === 'deal'));
-    const pp = await call('repRun', MGR, { r: 'pprof', from: '2020-01-01', to: '2030-12-31' });
+    const pp = await call('repRun', MGR, Object.assign({ r: 'pprof' }, RNG()));
     assert.equal(pp.status, 'OK', pp.text); assert.equal(pp.result.rows[0].deal, 5.9);
-    const cu = await call('repRun', MGR, { r: 'cust', from: '2020-01-01', to: '2030-12-31' });
+    const cu = await call('repRun', MGR, Object.assign({ r: 'cust' }, RNG()));
     assert.equal(cu.status, 'OK', cu.text); assert.equal(cu.result.rows[0].deal, 5.9);
     // עריכה בלי שינוי כמות – המאגר לא זז (סבב 1, ליקוי 1)
     assert.equal((await call('updateOrder', MGR, { id: o.result.id, items: [{ pid: 'pA', qty: 1, price: 10 }], note: 'x' })).status, 'OK');
@@ -857,7 +859,7 @@ describe('תמחור חשבונית – מבצעים בקנייה', () => {
     await fin(id, [
       { n: 'a', bc: '729001', qty: 10, unit: 'u', cost: 9, rc: 10, dk: 'fix', pid: 'pA' },
       { n: 'b', bc: '729002', qty: 10, unit: 'u', cost: 2, bg: 1, pid: 'pN' },
-      { n: 'c', bc: '729099', qty: 10, unit: 'u', cost: 1, rc: 5, dk: 'bon', bg: 1, dt: 'בזכות ביסלי' },
+      { n: 'c', bc: '729099', qty: 10, unit: 'u', cost: 1, rc: 5, dk: 'bon', bg: 1, dt: 'בזכות ביסלי', price: 8 },
     ]);
     assert.equal((await get(PFX() + 'prod/pA/p/cost')).cost, 10.62, 'הנחה קבועה – העלות אחרי ההנחה (9)');
     assert.equal(await get(PFX() + 'prod/pA/p/deal'), null);
