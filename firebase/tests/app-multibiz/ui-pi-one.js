@@ -18,7 +18,7 @@ const M = [{ m: P('pA', 'במבה'), k: 'pid', oth: [] }, { k: '', oth: [] }, { 
   const browser = await H.launch();
   const cfg = { mode: 'new', users: { m: 'biz-o' }, biz: { 'biz-o': { dataRoot: 'b', features: ALL, name: 'עסק' } }, admins: { 'b/biz-o/|m': 1 }, staff: {} };
   const { ctx, page } = await H.newPage(browser, www, cfg, [], 'm@x.co'); await page.setViewportSize({ width: 360, height: 760 });
-  const calls = []; let IMG = '';
+  const calls = []; let IMG = "", imgHits = 0, imgFail = 1e6;
   for (const fn of ['piClaim', 'piDraft', 'piBeat', 'piRelease', 'piFinish', 'piPromo']) await ctx.route('**/' + fn, async (route) => {
     let b = {}; try { b = JSON.parse(route.request().postData()).data || {}; } catch (e) { /* */ }
     calls.push({ fn, b });
@@ -27,7 +27,7 @@ const M = [{ m: P('pA', 'במבה'), k: 'pid', oth: [] }, { k: '', oth: [] }, { 
     if (fn === 'piPromo') return ok(route, { ok: true, today: '2026-12-15', pr: [], all: [] });
     return ok(route, { ok: true, dup: false, updated: 2, added: 1, qty: 17, sv: 0, cr: 0 });
   });
-  await ctx.route('**/pinv/i1/p/0*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: 'x/pinv/i1/p/0', fields: { data: { stringValue: IMG } } }) }));
+  await ctx.route('**/pinv/i1/p/0*', (route) => { imgHits++; if (imgFail) { imgFail--; return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: { code: 403, status: 'PERMISSION_DENIED', message: 'x' } }) }); } return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: 'x/pinv/i1/p/0', fields: { data: { stringValue: IMG } } }) }); });
   await H.login(page, 'm@x.co');
   await page.evaluate(() => { const sh = document.getElementById('sheet'); if (sh && !sh.hidden && typeof ACT.startBlank === 'function') ACT.startBlank(); });
   await H.settle(page, 300);
@@ -37,9 +37,16 @@ const M = [{ m: P('pA', 'במבה'), k: 'pid', oth: [] }, { k: '', oth: [] }, { 
   const st = () => page.evaluate(() => { const im = document.querySelector('#piOneImg img'); let px = null, h = 0;
     if (im && im.complete && im.naturalWidth) { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(Math.floor(c.width / 2), Math.floor(c.height / 2), 1, 1).data; px = [d[0], d[1], d[2]]; h = im.naturalHeight; }
     return { n: document.querySelectorAll('.pil').length, t: (document.querySelector('#main') || document.body).innerText.match(/מוצר \d+ מתוך \d+/), px, h, imgs: document.querySelectorAll('#piOneImg img').length }; });
+  const f0 = await page.evaluate(() => document.getElementById('piOneImg').innerText);
+  check('כישלון בטעינת הצילום – הודעה ו"נסה שוב" (לא "אין צילום")', /נכשלה/.test(f0) && !/אין צילום/.test(f0), f0);
+  imgFail = 0; await page.evaluate(() => document.querySelector('[data-a="piOneRe"]').click()); await sleep(1200);
   let s = await st();
   check('ברירת מחדל: מוצר אחד, "מוצר 1 מתוך 3", צילום השורה (אדום) חתוך', s.n === 1 && s.t && s.t[0] === 'מוצר 1 מתוך 3' && s.px && s.px[0] > 200 && s.px[1] < 60 && s.h > 0 && s.h < 400, s);
   if (shots) await page.screenshot({ path: path.join(shots, 'pi-one-1.png'), fullPage: true });
+  await page.evaluate(() => { const i = document.querySelector('#pil0 input[data-k="bc"]'); i.value = '12'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(100);
+  await page.evaluate(() => ACT.piOneN()); await sleep(300);
+  check('שדה מסומן באדום – "הבא" לא עובר', ((await st()).t || [])[0] === 'מוצר 1 מתוך 3');
+  await page.evaluate(() => { const i = document.querySelector('#pil0 input[data-k="bc"]'); i.value = '729001'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(100);
   await page.evaluate(() => ACT.piOneN()); await sleep(800);
   s = await st();
   check('"הבא" – מוצר 2, השורה הירוקה', s.t && s.t[0] === 'מוצר 2 מתוך 3' && s.px && s.px[1] > 200 && s.px[0] < 60, s);
@@ -52,6 +59,8 @@ const M = [{ m: P('pA', 'במבה'), k: 'pid', oth: [] }, { k: '', oth: [] }, { 
   check('שורה בלי מיקום (חשבונית ישנה) – כל הצילום, לחיצה להגדלה', s.t && s.t[0] === 'מוצר 3 מתוך 3' && s.imgs === 1 && await page.evaluate(() => !!document.querySelector('#piOneImg [data-a="piImgV"]') && /להגדיל/.test(document.getElementById('piOneImg').innerText)), s);
   if (shots) await page.screenshot({ path: path.join(shots, 'pi-one-3.png'), fullPage: true });
   check('במוצר האחרון אין "הבא"', await page.evaluate(() => !document.querySelector('[data-a="piOneN"]') && /המוצר האחרון/.test(document.getElementById('main').innerText)));
+  const h0 = imgHits; await page.evaluate(() => ACT.piImgV()); await sleep(600); await page.evaluate(() => { try { ACT.closeDlg && ACT.closeDlg(); } catch (e) { /* */ } const x = document.querySelector('.iv-close,[data-a="ivClose"]'); if (x) x.click(); }); await sleep(200);
+  check('"לכל הצילום" – בלי הורדה נוספת מהענן', imgHits === h0, { imgHits, h0 });
   await page.evaluate(() => ACT.piOneP()); await sleep(500);
   check('"הקודם" – חזרה למוצר 2', ((await st()).t || [])[0] === 'מוצר 2 מתוך 3');
   await page.evaluate(() => document.querySelector('[data-a="piOneAll"][data-v="1"]').click()); await sleep(400);

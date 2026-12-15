@@ -119,7 +119,7 @@ async function run(j){
   let x;try{x=PricingLines.invLines(String(await ai(parts)||''),await vatOf())}
   catch(e){/* 25.11.2026: חשבונית של כמה עמודים שלא הספיקה בזמן – מזהים עמוד-עמוד ומחברים את השורות */
    if(parts.length<2||!(e&&(e.ab||e.http===504||e.rs==='time-budget'||e.rs==='timeout'||e.st==='DEADLINE_EXCEEDED')))throw e;
-   x={sup:'',inv:'',date:'',lines:[]};for(const p of parts){const y=PricingLines.invLines(String(await ai([p])||''),await vatOf());x.sup=x.sup||y.sup;x.inv=x.inv||y.inv;x.date=x.date||y.date;x.lines=x.lines.concat(y.lines||[])}}
+   x={sup:'',inv:'',date:'',lines:[]};for(let pk=0;pk<parts.length;pk++){const p=parts[pk],y=PricingLines.invLines(String(await ai([p])||''),await vatOf());(y.lines||[]).forEach(l=>{if(l.bx)l.bx[0]=pk});/* עמוד שזוהה לבד – מספר העמוד האמיתי */x.sup=x.sup||y.sup;x.inv=x.inv||y.inv;x.date=x.date||y.date;x.lines=x.lines.concat(y.lines||[])}}
   j.r={sup:x.sup,inv:x.inv,date:x.date,lines:x.lines};
   const L=qGet(),k=L.findIndex(y=>y.rq===j.rq&&y.t===j.t);if(k>=0){L[k].r=j.r;qSet(L)}}
  const r=j.r,d={reqId:j.rq,sup:String(j.sup||r.sup||'').slice(0,60),inv:String(j.inv||r.inv||'').slice(0,30),date:DATE_OK(j.date)?j.date:(DATE_OK(r.date)?r.date:''),lines:(r.lines||[]).slice(0,100)};
