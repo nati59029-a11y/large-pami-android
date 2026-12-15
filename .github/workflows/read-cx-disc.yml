@@ -1,5 +1,5 @@
 name: Read Caspit bot runs (read-only)
-# קריאה בלבד (15.12.2026, באישור בעל העסק): ריצות הרובוט (0.1.44: שעות, brd) ומצב העברת המבצעים (ספירות בלבד, בלי שמות). לא כותב כלום. יוסר אחרי הקריאה.
+# קריאה בלבד (15.12.2026, באישור בעל העסק): ריצות הרובוט (0.1.44: שעות, brd) – שלבי הריצה הידנית האחרונה. לא כותב כלום. יוסר אחרי הקריאה.
 on:
   push:
     branches: ["ccr-7a5d6b76-e1q3ab"]
@@ -28,14 +28,9 @@ jobs:
           (async () => {
             const P = 'b/largpeami/';
             const rs = await db.collection(P + 'cxBotRun').orderBy('at', 'desc').limit(5).get();
-            const runs = rs.docs.map((x) => { const r = x.data() || {}; const i = r.info || {}; return { at: r.at, end: r.end || null, manual: !!r.manual, ver: r.ver || null, st: r.st, err: r.err || null, fl: Object.keys(i.flags || {}), hrs: i.hrs || null, brd: i.brd || null, brf: i.flags && i.flags.br ? i.flags.br : null }; });
-            const cx = (await db.doc(P + 'private/cxbot').get()).data() || {};
-            const cfg = (await db.doc(P + 'cxcfg/main').get()).data() || {};
-            const cut = cfg.promoCut || null, cnt = {};
-            const ps = await db.collection(P + 'promo').select('cx', 'crAt').get();
-            for (const d of ps.docs) { const v = d.get('cx'); const a = d.get('crAt'); const k = (typeof v === 'string' ? (v.length > 4 ? 'id' : v) : 'none') + (a && cut && a >= cut ? '/new' : '/old'); cnt[k] = (cnt[k] || 0) + 1; }
-            const mp = {}; (await db.collection(P + 'cxPromo').select('st').get()).docs.forEach((d) => { const v = String(d.get('st')); mp[v] = (mp[v] || 0) + 1; });
-            const pick = { runs, upd: cx.upd || null, tf: cx.tf || null, pa: cx.pa || null, pp: cx.pp || null, promo: { total: ps.size, cnt, cxPromo: mp, auto: cfg.promoAuto !== false, off: cfg.promoAutoOff ? { at: cfg.promoAutoOff.at, c: cfg.promoAutoOff.c, n: cfg.promoAutoOff.n } : null, cut } };
+            const rs1 = await db.collection(P + 'cxBotRun').orderBy('at', 'desc').limit(1).get();
+            const x0 = rs1.docs[0], r = x0.data() || {}, i = r.info || {};
+            const pick = { at: r.at, ver: r.ver, st: r.st, err: r.err || null, steps: r.steps || [], keys: Object.keys(i), flags: i.flags || null, hrs: i.hrs || null, brd: i.brd || null, sales: i.sales ? Object.keys(i.sales) : null, days: i.days || null };
             const h = require('zlib').gzipSync(Buffer.from(JSON.stringify(pick))).toString('hex');
             console.log('HEXLEN', h.length);
             for (let i = 0; i < h.length; i += 4000) console.log('HX ' + h.slice(i, i + 4000));
