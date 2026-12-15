@@ -509,7 +509,7 @@ function empGrid(app) {
     + '</div>' + (PS ? '<div class="ag-paging-panel" id="empPgP"></div>' : '') + '</div></div>';
   const vp = virt ? app.querySelector('#empSp') : app.querySelector('.ag-body-viewport'), cc = app.querySelector('.ag-center-cols-container'), grid = app.querySelector('[role=grid]');
   const draw = () => {
-    const A = HE.filter((e) => (!document.getElementById('onlyAct').checked || e[2]) && !(localStorage.getItem('hrsBrDiff') === '1' && STORE() === 'נחל לכיש' && e[0] === 14)), // 0.1.51: hrsBrDiff=1 – בנחל לכיש בלי עובד 14 P = PS ? Math.max(1, Math.ceil(A.length / PS)) : 1, base = PS ? pg * PS : 0, kb = localStorage.getItem('hrsPgDup') === '1' ? 0 : base, L = PS ? A.slice(base, base + PS) : A;
+    const A = HE.filter((e) => (!document.getElementById('onlyAct').checked || e[2]) && !(localStorage.getItem('hrsBrDiff') === '1' && STORE() === 'נחל לכיש' && e[0] === 14)), /* 0.1.51: hrsBrDiff=1 – בנחל לכיש בלי עובד 14 */ P = PS ? Math.max(1, Math.ceil(A.length / PS)) : 1, base = PS ? pg * PS : 0, kb = localStorage.getItem('hrsPgDup') === '1' ? 0 : base, L = PS ? A.slice(base, base + PS) : A;
     grid.setAttribute('aria-rowcount', String(L.length + 1));
     cc.style.height = (L.length * H) + 'px';
     const a = virt ? Math.round(vp.scrollTop / H) : Math.floor(vp.scrollTop / H), b = Math.min(L.length, a + VIS + (virt ? 0 : 1));
