@@ -3,7 +3,7 @@
      • מדליקים במסך "קופה" (כל מי שמוכר בקופה, במחשב – לא באפליקציה בטלפון). אפשר רק כשלבעל העסק יש קוד קופה (posAuth op 'owner').
        נשמר במכשיר לכל עסק: localStorage 'lp-pos-lock' = { [bizId]: { on, at, by } }.
      • בזמן נעילה מותרים רק: הקופה (V.pos ומסך המכירה – תשלום, החזרה, השהיות, הדפסת קבלה), שעון הנוכחות (posClk), משמרת ומזומן
-       (posShift – פתיחה, תנועות, X / Z), וחלון המדפסת והציוד (LpPosHw.openPanel). כל מסך אחר מוחזר לקופה (שומר על render),
+       (posShift – פתיחה, תנועות, X / Z), (15.12: בלי חלון המדפסת והציוד – רק אחרי פתיחת הנעילה). כל מסך אחר מוחזר לקופה (שומר על render),
        התפריטים, הסרגלים וכפתורי הכותרת מוסתרים, לחיצות מחוץ לתוכן נחסמות, התנתקות חסומה (בדפדפן היא מוחקת את כל האחסון – גם את התור
        של מכירות שלא נשלחו), "חזרה" של הדפדפן לא יוצאת מהאפליקציה, והחזרה האוטומטית לבית אחרי חצי שעה (idle-home.js) לא פועלת.
        תחנת הדפסת הקבלות (pos-rstation.js) ממשיכה לרוץ ברקע כרגיל.
@@ -102,7 +102,7 @@ function fixNav(){if(!on())return;let bad=!NAV.length||NAV[0].v!=='pos';for(cons
  try{if(A)sheetClose()}catch(e){}}
 function barH(){const s=SEL||null,v=(typeof cur==='function'&&cur().v)||'pos',b=(k,t)=>`<button class="btn s${v===k?'':' g'}" data-a="plkGo" data-v="${k}"${v===k?' aria-current="page"':''}>${t}</button>`;
  return `<div class="card" id="plkBar" role="region" aria-label="מחשב קופה נעול" style="border-color:var(--acc)"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><b>מחשב קופה נעול</b><small class="note">${s?'מוכר: '+esc(s.name):'אין מוכר'}</small></div>
- <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">${b('pos','קופה')}${b('posClk','שעון נוכחות')}${b('posShift','משמרת ומזומן')}<button class="btn s g" data-a="plkHw">מדפסת וציוד</button><button class="btn s g" data-a="plkSel">${s?'מוכר: '+esc(s.name)+' · החלפה':'קוד מוכר'}</button><button class="btn s g" data-a="plkUn">פתיחת הנעילה</button></div></div>`}
+ <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">${b('pos','קופה')}${b('posClk','שעון נוכחות')}${b('posShift','משמרת ומזומן')}<button class="btn s g" data-a="plkSel">${s?'מוכר: '+esc(s.name)+' · החלפה':'קוד מוכר'}</button><button class="btn s g" data-a="plkUn">פתיחת הנעילה</button></div></div>`}
 function barIns(){const m=document.getElementById('main');if(!m||document.getElementById('plkBar'))return;m.insertAdjacentHTML('afterbegin',barH())}
 function trap(){try{if(on()&&!(history.state&&history.state.plk))history.pushState({plk:1},'',location.href)}catch(e){}}
 if(typeof render==='function'){const r0=render;render=function(){const L=on();if(L)fixNav();document.body.classList.toggle('pos-lock',L);const r=r0.apply(this,arguments);if(L){barIns();trap()}return r}}
@@ -125,7 +125,7 @@ root.addEventListener('keydown',e=>{try{if(e.key!=='F12'||!on()||selOk()||!posOp
 
 /* ---------- פעולות ---------- */
 ACT.plkGo=el=>{const v=el.dataset.v;if(!allowed(v))return;NAV=[{v:'pos'}];if(v!=='pos')NAV.push({v});render(0)};
-ACT.plkHw=()=>{try{if(root.LpPosHw&&typeof root.LpPosHw.openPanel==='function')return root.LpPosHw.openPanel()}catch(e){}toast('אין חיבור לחומרה בגרסה הזו')};
+/* 15.12.2026 (בעל העסק): בלי "מדפסת וציוד" במחשב הנעול – הגדרת המדפסת רק אחרי פתיחת הנעילה. תחנת ההדפסה ממשיכה לפעול. */
 ACT.plkSel=()=>{selAsk()};
 ACT.plkUn=()=>{dlg(`<h3 style="margin-top:0">פתיחת הנעילה</h3><p class="note">רק בעל העסק: הקלידו את קוד הקופה שלכם (הקוד ממסך "עובדים וקוד"). אחרי 5 קודים שגויים הפתיחה ננעלת ומנהלי העסק מקבלים התראה.</p>
  <form data-f="plkUnF"><label class="f"><span>קוד הבעלים</span><input name="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" dir="ltr" required autofocus></label><button class="btn w">פתיחה</button></form><button class="btn g w" style="margin-top:8px" data-a="closeDlg">ביטול</button>`)};
