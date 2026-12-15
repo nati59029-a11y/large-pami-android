@@ -878,8 +878,14 @@ async function reportRun(w, b, x, o) {
     });
     const info = b.info && typeof b.info === 'object' && !Array.isArray(b.info) ? b.info : {};
     let lite = JSON.parse(JSON.stringify(info));
-    if (JSON.stringify(lite).length > 8000) lite = { days: (Array.isArray(info.days) ? info.days : []).filter((d) => typeof d === 'string' && CX.DATE_RE.test(d)).slice(0, MAX_DAYS)  };
-    if (lite.days && flOf(info, null)) lite.flags = Object.fromEntries(FL_KEYS.filter((k) => info.flags[k] && typeof info.flags[k].code === 'string').map((k) => [k, { code: str(info.flags[k].code, 40), msg: str(info.flags[k].msg, 300) }]));
+    // 15.12.2026: רק דיווח גדול מדי מקוצר. קודם התנאי (lite.days) התקיים כמעט בכל ריצה, וה-flags המלאים (fmt / brd) נמחקו גם בדיווח רגיל
+    if (JSON.stringify(lite).length > 8000) {
+      lite = { days: (Array.isArray(info.days) ? info.days : []).filter((d) => typeof d === 'string' && CX.DATE_RE.test(d)).slice(0, MAX_DAYS) };
+      if (flOf(info, null)) lite.flags = Object.fromEntries(FL_KEYS.filter((k) => info.flags[k] && typeof info.flags[k].code === 'string').map((k) => [k, { code: str(info.flags[k].code, 40), msg: str(info.flags[k].msg, 300) }]));
+      // פירוט פקד הסניף (br / back) נשמר גם בדיווח מקוצר, אם הוא קטן (brdOf מסנן אותו בקריאה)
+      const f = info.flags && typeof info.flags === 'object' ? info.flags : {};
+      for (const k of ['br', 'back']) if (f[k] && typeof f[k] === 'object' && typeof f[k].code === 'string' && JSON.stringify(f[k]).length <= 3000) (lite.flags = lite.flags || {})[k] = f[k];
+    }
     const ref = runRef(b.run), rs = await ref.get();
     const rv = Object.assign({ st, err: e, steps, info: lite, end: x.now, ver: x.ver, dev: x.dev.id }, rs.exists ? {} : { at: x.now, d: ilDay(x.now), days: [] });
     await ref.set(rv, { mergeFields: Object.keys(rv) }); // כל שדה מוחלף במלואו (info בלי שאריות מדיווח קודם)
