@@ -733,7 +733,7 @@ describe('ימות שלב 2: תוכן שלוחות, שכבת קול, מילון,
     const all = await call('getLineState', 'u_emp', {});
     assert.deepEqual(Object.keys(all.result.slots).sort(), ['recipes', 'updates']);
     const m = await call('getLineState', 'u_mgr', {});
-    assert.deepEqual(Object.keys(m.result.slots).sort(), ['hours', 'opening', 'recipes', 'updates']);
+    assert.deepEqual(Object.keys(m.result.slots).sort(), ['hours', 'opening', 'recipes', 'updates', 'winners']);
     assert.equal((await call('getLineState', 'u_mgr', { slots: ['bad'] })).error.details.reason, 'bad-input');
     assert.equal(M.state.requests.length, 0);
   });
