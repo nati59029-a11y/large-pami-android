@@ -11,22 +11,29 @@
 //     act 'disc' – הנחה באחוזים (pct): עד discMax.cashier – בלי אישור; אחראי משמרת – עד 10% (ולא יותר מ-discMax.lead); מעל זה – מנהל.
 //     act 'void' | 'ret' | 'price' | 'drawer' – אחראי משמרת או מנהל.
 //     האישור נרשם ב-poslog/{ap} (k:'appr'); ש2 מצרף את ap למכירה.
+//   15.12.2026 – קוד שעון אישי לכל כרטיס עובד (lib/pos-ecode.js; ההחתמה עצמה – posClock op 'code'). מנהל־על בלבד:
+//   op 'ecList'                     → { cards: [{ id, name, has, setAt, gone? }] } – כרטיסי העובדים מ-cfg/main והאם יש קוד (אף פעם לא הקוד).
+//                                     gone = יש קוד לכרטיס שכבר לא ברשימה שפורסמה.
+//   op 'ecSet',  { card, code }     → { ok } – קביעה / החלפה. 4 ספרות, ייחודי בעסק (code-taken), כרטיס שלא ב-cfg/main – no-card.
+//   op 'ecDel',  { card }           → { ok } – הסרת הקוד. נרשם ב-poslog (ecode-set / ecode-del).
 // אחרי 5 קודים שגויים ברצף – נעילה ל-30 שניות והתראה למנהל (poslog k:'pin-lock' + הודעה לטלפון).
 // שגיאות (details.reason): bad-op, bad-input, bad-pin, weak-pin, no-pin, pin-locked, not-owner, not-manager, not-pos, no-user, bad-act,
-//   bad-disc, need-manager, need-lead, legacy, feature-off.
+//   bad-disc, need-manager, need-lead, legacy, feature-off; קוד שעון: not-superadmin, bad-code, weak-code, no-card, code-taken, no-card-key.
 
 const { onCall } = require('./lib/region');
 const { inputObject } = require('./lib/roles');
 const CF = require('./lib/pos-cfg');
 const AG = require('./lib/pos-agg');
 const G = require('./lib/pos-gate');
+const EC = require('./lib/pos-ecode');
 
 const ACTS = ['disc', 'void', 'ret', 'price', 'drawer'];
 
 async function auth(request) {
   const input = inputObject(request);
   const op = input.op;
-  if (!['list', 'leads', 'set', 'reset', 'verify', 'approve'].includes(op)) throw G.bad('bad-op', 'פעולה לא מוכרת');
+  if (!['list', 'leads', 'set', 'reset', 'verify', 'approve', 'ecList', 'ecSet', 'ecDel'].includes(op)) throw G.bad('bad-op', 'פעולה לא מוכרת');
+  if (op === 'ecList' || op === 'ecSet' || op === 'ecDel') return ecode(request, input);
   if (op === 'list') return list(request);
   if (op === 'leads') return leads(request);
   if (op === 'reset') return reset(request, input);
@@ -155,5 +162,60 @@ async function approve(request, input) {
   return { ok: true, ap, by: input.by, name: x.name, role: x.role, need };
 }
 
-exports.posAuth = onCall(G.wrap('posAuth', auth));
+// ---------- קוד שעון לכרטיס עובד (מנהל־על בלבד) ----------
+async function ecode(request, input) {
+  const { who, db } = await G.gate(request, {});
+  if (!who.superadmin) throw G.deny('not-superadmin', 'קוד שעון לעובד – רק מנהל־על');
+  const cards = await EC.cardsOf(db);
+  if (input.op === 'ecList') {
+    const s = await db.collection('posecode').limit(1000).get();
+    const has = new Map(s.docs.filter((d) => typeof d.get('k') === 'string').map((d) => [d.id, d]));
+    const out = [...cards].map(([id, name]) => ({ id, name, has: has.has(id), setAt: has.has(id) ? has.get(id).get('setAt') || null : null }));
+    for (const [id, d] of has) if (!cards.has(id)) out.push({ id, name: d.get('n') || id, has: true, setAt: d.get('setAt') || null, gone: true });
+    out.sort((a, b) => String(a.name).localeCompare(String(b.name), 'he'));
+    return { ok: true, cards: out };
+  }
+  const card = input.card;
+  if (typeof card !== 'string' || !EC.CARD_RE.test(card)) throw G.bad('bad-input', 'כרטיס עובד לא תקין');
+  const now = Date.now();
+  const cRef = db.doc('posecode/' + card);
+  if (input.op === 'ecDel') {
+    await G.runTx(db, async (tx) => {
+      const c = await tx.get(cRef);
+      const k = c.exists ? c.get('k') : null;
+      const kRef = typeof k === 'string' ? db.doc('posecodek/' + k) : null;
+      const ks = kRef ? await tx.get(kRef) : null;
+      if (ks && ks.exists && ks.get('card') === card) tx.delete(kRef);
+      if (c.exists) tx.delete(cRef);
+      tx.set(db.collection('poslog').doc(), { k: 'ecode-del', card, by: who.uid, at: now });
+    });
+    return { ok: true };
+  }
+  if (!cards.has(card)) throw G.nf('no-card', 'העובד לא נמצא ברשימת העובדים שפורסמה. פרסמו את ההגדרות במכשיר המנהל ונסו שוב');
+  try { EC.checkNew(input.code); } catch (e) { throw G.aggErr(e); }
+  const k = EC.lookup(who.bizId, input.code); // לפני הטרנזקציה: סוד חסר → שום דבר לא נכתב
+  await G.runTx(db, async (tx) => {
+    const kRef = db.doc('posecodek/' + k);
+    const [c, ks] = [await tx.get(cRef), await tx.get(kRef)];
+    const other = ks.exists ? ks.get('card') : null;
+    // הטביעה רשומה על כרטיס אחר – תפוס, אלא אם הרישום יתום (הכרטיס האחר כבר עם קוד אחר / בלי קוד)
+    if (typeof other === 'string' && other !== card && EC.CARD_RE.test(other)) {
+      const o = await tx.get(db.doc('posecode/' + other));
+      if (o.exists && o.get('k') === k) throw G.pre('code-taken', 'הקוד הזה כבר שייך לעובד אחר. בחרו קוד אחר');
+    }
+    const old = c.exists ? c.get('k') : null;
+    let oldRef = null;
+    if (typeof old === 'string' && old !== k) {
+      const os = await tx.get(db.doc('posecodek/' + old));
+      if (os.exists && os.get('card') === card) oldRef = os.ref;
+    }
+    if (oldRef) tx.delete(oldRef);
+    tx.set(cRef, { k, n: cards.get(card), setAt: now, setBy: who.uid });
+    tx.set(kRef, { card, at: now });
+    tx.set(db.collection('poslog').doc(), { k: 'ecode-set', card, by: who.uid, at: now });
+  });
+  return { ok: true };
+}
+
+exports.posAuth = onCall({ secrets: [EC.KEY] }, G.wrap('posAuth', auth));
 Object.defineProperty(exports, '_core', { enumerable: false, value: { auth, call: () => G.wrap('posAuth', auth) } });

@@ -9,13 +9,19 @@
 //   op 'status', { uid? }                  → { open: null | { id, in } } – לעצמי; לעובד אחר – אחראי / מנהל.
 //   op 'list',  { from, to, uid? }         → { recs, sum } – מנהל: רשומות בטווח (עד 62 יום) וסיכום דקות לכל עובד.
 //   op 'fix',   { id, in?, out?, note }    → { ok } – מנהל: תיקון החתמה (הערך הקודם נשמר ב-fix, ונרשם ב-poslog).
-// שגיאות: bad-op, bad-input, bad-time, clocked-in, not-in, no-rec, no-user, not-manager, not-lead, + שגיאות PIN.
+//   op 'code',  { code, dev? }             → { ok, act: 'in'|'out', name, id, in, out?, min? } – 15.12.2026: שעון בקוד בלבד (כל מי שבקופה).
+//                                          העובד מקליד רק את הקוד האישי (4 ספרות, posAuth ecSet); השרת מוצא את כרטיס העובד ומחליף כניסה ↔ יציאה.
+//                                          נרשם על who = 'c_' + מזהה הכרטיס (הקישור כרטיס ↔ משתמש לא מגיע לשרת – lib/pos-ecode.js).
+//                                          הגנה: מונה קודים שגויים למכשיר ולעסק (poseclk) עם נעילה מדורגת והתראה למנהל.
+// שגיאות: bad-op, bad-input, bad-time, clocked-in, not-in, no-rec, no-user, not-manager, not-lead, + שגיאות PIN;
+//   קוד: bad-code, code-locked, no-card, just-in, no-card-key.
 
 const logger = require('firebase-functions/logger');
 const { onCall } = require('./lib/region');
 const { inputObject } = require('./lib/roles');
 const AG = require('./lib/pos-agg');
 const G = require('./lib/pos-gate');
+const EC = require('./lib/pos-ecode');
 
 const RANGE_MAX = 62 * AG.DAY_MS;
 const ID_RE = /^[A-Za-z0-9_-]{1,128}_[0-9]{13}$/;
@@ -23,7 +29,8 @@ const ID_RE = /^[A-Za-z0-9_-]{1,128}_[0-9]{13}$/;
 async function clock(request) {
   const input = inputObject(request);
   const op = input.op;
-  if (!['in', 'out', 'status', 'list', 'fix'].includes(op)) throw G.bad('bad-op', 'פעולה לא מוכרת');
+  if (!['in', 'out', 'status', 'list', 'fix', 'code'].includes(op)) throw G.bad('bad-op', 'פעולה לא מוכרת');
+  if (op === 'code') return byCode(request, input);
   if (op === 'list') return list(request, input);
   if (op === 'fix') return fix(request, input);
   const { who, role, db } = await G.gate(request, { sell: true });
@@ -107,5 +114,63 @@ async function fix(request, input) {
   return { ok: true };
 }
 
-exports.posClock = onCall(G.wrap('posClock', clock));
+// ---------- שעון בקוד בלבד (15.12.2026) ----------
+async function byCode(request, input) {
+  const { who, db } = await G.gate(request, { sell: true });
+  if (typeof input.code !== 'string' || !EC.CODE_RE.test(input.code)) throw G.bad('bad-code', 'כתבו קוד בן 4 ספרות');
+  const dev = G.K.isDev(input.dev) ? input.dev : null;
+  const k = EC.lookup(who.bizId, input.code); // סוד חסר → שגיאה לפני כל ספירה
+  const cards = await EC.cardsOf(db);
+  const now = Date.now();
+  const uRef = db.doc('poseclk/u_' + who.uid), bRef = db.doc('poseclk/biz');
+  let out = null, f = null;
+  await G.runTx(db, async (tx) => {
+    out = null; f = null;
+    const u = await tx.get(uRef), b = await tx.get(bRef), ks = await tx.get(db.doc('posecodek/' + k));
+    const ur = u.exists ? u.data() : null, br = b.exists ? b.data() : null;
+    const lu = EC.lockState(ur, now), lb = EC.lockState(br, now);
+    if (lu.locked || lb.locked) { f = { why: 'code-locked', wait: Math.max(lu.wait, lb.wait), biz: lb.locked }; return; }
+    const card = ks.exists ? ks.get('card') : null;
+    const cs = typeof card === 'string' && EC.CARD_RE.test(card) ? await tx.get(db.doc('posecode/' + card)) : null;
+    if (!cs || !cs.exists || cs.get('k') !== k) {
+      const nu = EC.afterFail(ur, now, EC.DEV), nb = EC.afterFail(br, now, EC.BIZ);
+      const row = (x) => ({ n: x.n, w: x.w, lv: x.lv, lockUntil: x.lockUntil, lastLock: x.lastLock, upd: now });
+      tx.set(uRef, Object.assign(row(nu), { uid: who.uid, dev }));
+      tx.set(bRef, row(nb));
+      if (nu.lock) tx.set(db.collection('poslog').doc(), { k: 'ecode-lock', by: who.uid, dev, lv: nu.lv, until: nu.lockUntil, at: now });
+      if (nb.lock) tx.set(db.collection('poslog').doc(), { k: 'ecode-biz-lock', by: who.uid, dev, until: nb.lockUntil, at: now });
+      f = nu.lock || nb.lock ? { why: 'code-locked', wait: Math.max(nu.lock ? nu.dur : 0, nb.lock ? nb.dur : 0), aU: nu.lock, aB: nb.lock, uDur: nu.dur, bDur: nb.dur, biz: nb.lock }
+        : { why: 'bad-code', left: nu.left };
+      return;
+    }
+    if (!cards.has(card)) { f = { why: 'no-card' }; return; } // הכרטיס הוסר מרשימת העובדים – לא נספר כשגוי
+    const whoK = EC.WHO_PFX + card, name = cards.get(card);
+    const s = await tx.get(db.collection('posclock').where('who', '==', whoK).where('out', '==', null).limit(1));
+    if (s.empty) {
+      const id = whoK + '_' + now;
+      tx.create(db.doc('posclock/' + id), { who: whoK, name, in: now, out: null, day: AG.dayOf(now), dev, br: null, by: who.uid, card, src: 'code' });
+      out = { ok: true, act: 'in', name, id, in: now };
+      return;
+    }
+    const d = s.docs[0];
+    if (Number.isInteger(d.get('in')) && now - d.get('in') < EC.JUST_IN_MS) { f = { why: 'just-in' }; return; }
+    tx.update(d.ref, { out: now, outBy: who.uid });
+    out = { ok: true, act: 'out', name, id: d.id, in: d.get('in'), out: now, min: AG.clockMin({ in: d.get('in'), out: now }, now).min };
+  });
+  if (f) {
+    if (f.aU || f.aB) {
+      const me = (who.staff && who.staff.exists && who.staff.get('name')) || '';
+      const where = (dev ? 'קופה ' + dev : 'מכשיר') + (me ? ', ' + me : '');
+      if (f.aU) await G.alertMgrs(db, who, 'קופה – נעילת שעון הנוכחות', `5 קודים שגויים בשעון הנוכחות (${where}). השעון במכשיר הזה ננעל ל-${EC.minTxt(f.uDur)} דקות.`, 'ecl_' + who.uid + '_' + now);
+      if (f.aB) await G.alertMgrs(db, who, 'קופה – נעילת שעון הנוכחות בכל העסק', `יותר מדי קודים שגויים בשעון הנוכחות (אחרון: ${where}). השעון בקוד ננעל בכל הקופות ל-${EC.minTxt(f.bDur)} דקות.`, 'eclb_' + now);
+    }
+    if (f.why === 'code-locked') throw G.pre('code-locked', `יותר מדי קודים שגויים. השעון נעול${f.biz ? ' בכל העסק' : ''} – נסו שוב בעוד ${EC.minTxt(f.wait)} דקות`);
+    if (f.why === 'no-card') throw G.nf('no-card', 'העובד לא נמצא ברשימת העובדים. פנו למנהל');
+    if (f.why === 'just-in') throw G.pre('just-in', 'הכניסה נרשמה לפני רגע. ליציאה – הקלידו שוב בעוד דקה');
+    throw G.deny('bad-code', f.left > 0 ? `קוד שגוי. נותרו ${f.left} ניסיונות` : 'קוד שגוי');
+  }
+  return out;
+}
+
+exports.posClock = onCall({ secrets: [EC.KEY] }, G.wrap('posClock', clock));
 Object.defineProperty(exports, '_core', { enumerable: false, value: { clock, call: () => G.wrap('posClock', clock) } });

@@ -3145,6 +3145,17 @@ service cloud.firestore {
       match /pospin/{id} {
         allow read, create, update, delete: if false;
       }
+      // קוד שעון אישי לכרטיס עובד (15.12.2026): posecode/{cardId} (טביעת הקוד), posecodek/{k} (אינדקס לייחודיות), poseclk/{id} (מונה קודים
+      // שגויים ונעילות). רק השרת (pos-auth.js ecSet / ecDel, pos-clock.js op 'code') – אף אחד לא קורא ולא כותב מהאפליקציה, גם לא מנהל
+      match /posecode/{id} {
+        allow read, create, update, delete: if false;
+      }
+      match /posecodek/{id} {
+        allow read, create, update, delete: if false;
+      }
+      match /poseclk/{id} {
+        allow read, create, update, delete: if false;
+      }
       // /POS:M5
 
       // ----- דיווח יומי – dailyRep (16.11.2026). רק בתוך העסק (לא בשורש). כל כתיבה – רק השרת (daily-rep.js). התוספת כבויה = אין גישה. -----

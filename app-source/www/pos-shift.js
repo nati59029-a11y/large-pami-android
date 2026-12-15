@@ -2,6 +2,10 @@
    V.posShift – משמרת ומזומן (במכשיר הרשום כקופה): פתיחת משמרת, הוצאה / הפקדה / הכנסה, מזומן צפוי ואזהרת תקרה (הקופאי מאשר),
                 דוח X, סגירה בדוח Z (ספירת המגירה), החתמת כניסה / יציאה. אחראי משמרת / מנהל – גם רשימת המשמרות של כל הקופות.
    V.posStaff – עובדים וקוד (מנהל): מצב הקוד של כל עובד, איפוס קוד (רק לבעלים), דוח שעון נוכחות ותיקון החתמה. כל עובד קופה – קביעת הקוד שלו.
+                15.12.2026: מנהל־על (SY.sa) – גם "קודי שעון לעובדים": כרטיסי העובדים מ-cfg/main, קביעה / החלפה / הסרה של קוד אישי (posAuth ecList/ecSet/ecDel).
+                הקוד לא מוצג אף פעם – רק "יש קוד" / "אין קוד". בדוח השעון – החתמות בקוד (who = 'c_' + כרטיס) בשם הכרטיס.
+   V.posClk   – שעון נוכחות בקוד בלבד (15.12.2026, כל מי שבקופה): מקלדת גדולה, 4 ספרות → posClock op 'code' → "<שם> – כניסה / יציאה בשעה ..".
+                גם מהמקלדת של המחשב (ספרות, Backspace, Esc). בעתיד – המסך הראשי של מחשב קופה נעול.
    window.PosShift – ממשק למסך המכירה (ש2): verify / approve / shift / open / mv / state / ack / x / z / clockIn / clockOut / drawer.
    כל כתיבה – רק דרך posAuth / posCash / posZ / posClock. סכומים באגורות; במסך – בשקלים.
    ממשקים של מודולים אחרים, עם גרסה מדומה עד שיהיו מוכנים:
@@ -30,7 +34,7 @@ const dmy=t=>{const d=new Date(t);return d.getDate()+'.'+(d.getMonth()+1)+'.'+d.
 const mins=m=>Math.floor(m/60)+':'+String(m%60).padStart(2,'0');
 
 /* ---------- ממשקים של מודולים אחרים (מדומים עד שיתמזגו) ---------- */
-const S={cfg:null,shift:null,state:null,shifts:null,staff:null,clk:null,clkOpen:undefined,rep:null,err:'',busy:0};
+const S={cfg:null,shift:null,state:null,shifts:null,staff:null,clk:null,ec:null,clkOpen:undefined,rep:null,err:'',busy:0};
 async function cfg(k){try{if(window.PosCfg&&typeof PosCfg.get==='function'){const v=await PosCfg.get(k);if(v!==undefined)return v}}catch(e){}
  if(!S.cfg)S.cfg=await fnCall('posCfg',{});return S.cfg&&S.cfg.cfg?S.cfg.cfg[k]:undefined}
 async function drawer(){try{if(window.Devices&&typeof Devices.openDrawer==='function')return await Devices.openDrawer();return{mock:true}}catch(e){toast('המגירה לא נפתחה: '+(e&&e.message||e));return{ok:false}}}
@@ -58,7 +62,7 @@ const API={
 };
 window.PosShift=API;
 
-const reset=()=>{Object.assign(S,{cfg:null,shift:null,state:null,shifts:null,staff:null,clk:null,clkOpen:undefined,rep:null,err:''})};
+const reset=()=>{Object.assign(S,{cfg:null,shift:null,state:null,shifts:null,staff:null,clk:null,ec:null,clkOpen:undefined,rep:null,err:''});Object.assign(K,{code:'',busy:0,res:null,err:''})};
 const ld={};
 const typing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.closest('#main'))};
 const load=(k,fn)=>{if(ld[k]||S.err)return;ld[k]=1;fn().catch(e=>{S.err=e&&e.message||'הטעינה נכשלה'}).finally(()=>{ld[k]=0;if(['posShift','posStaff'].includes(cur().v)&&!typing()&&!document.querySelector('#dlg[open]'))rerender()})};
@@ -140,7 +144,16 @@ ACT.pshZv=async el=>{try{const j=await fsx('/posz/'+encodeURIComponent(el.datase
 
 /* ---------- V.posStaff ---------- */
 const dayStart=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()};
-async function staffLoad(){if(mgr()){S.staff=(await fnCall('posAuth',{op:'list'})).staff;const to=Date.now(),from=dayStart(to-6*86400000);S.clk=await fnCall('posClock',{op:'list',from,to:to+1})}else{S.staff=[];S.clk=null}}
+const sa=()=>{try{return !!(SY&&SY.sa)}catch(e){return false}};
+async function staffLoad(){if(mgr()){S.staff=(await fnCall('posAuth',{op:'list'})).staff;const to=Date.now(),from=dayStart(to-6*86400000);S.clk=await fnCall('posClock',{op:'list',from,to:to+1})}else{S.staff=[];S.clk=null}
+ S.ec=null;if(sa()){try{S.ec=(await fnCall('posAuth',{op:'ecList'})).cards}catch(e){S.ec={err:e&&e.message||'הטעינה נכשלה'}}}}
+/* מנהל־על: קודי שעון לכרטיסי העובדים. הקוד עצמו לא מוצג אף פעם */
+function ecH(){if(!sa())return'';const L=S.ec;
+ let h='<div class="card"><h3 style="margin-top:0">קודי שעון לעובדים</h3><p class="note" style="margin-top:0">לכל עובד ברשימת העובדים קוד אישי בן 4 ספרות להחתמה במסך "שעון נוכחות" – רק הקוד, בלי לבחור שם. כל קוד שונה. הקוד לא מוצג אחרי השמירה – מוסרים אותו לעובד בעצמכם.</p>';
+ if(!L)return h+'<div class="empty">טוען…</div></div>';
+ if(L.err)return h+`<p class="note">${esc(L.err)}</p></div>`;
+ if(!L.length)return h+'<div class="empty">אין כרטיסי עובדים ברשימה שפורסמה. מוסיפים כרטיס עובד במשכורות ומפרסמים את ההגדרות במכשיר המנהל.</div></div>';
+ return h+L.map(x=>`<div class="li" style="cursor:default;min-height:48px"><div class="m"><b>${esc(x.name||x.id)}</b><small>${x.has?'<span class="tag t3">יש קוד</span>':'<span class="tag t1">אין קוד</span>'}${x.gone?' · הכרטיס כבר לא ברשימת העובדים':''}</small></div>${x.gone?'':`<button class="btn s${x.has?' g':''}" style="min-height:44px" data-a="pshEcSet" data-id="${esc(x.id)}" data-n="${esc(x.name||'')}">${x.has?'החלפת קוד':'קביעת קוד'}</button>`}${x.has?` <button class="btn s g" style="min-height:44px" data-a="pshEcDel" data-id="${esc(x.id)}" data-n="${esc(x.name||'')}">הסרת קוד</button>`:''}</div>`).join('')+'</div>'}
 V.posStaff=()=>{const T='עובדים וקוד';if(!on()||!(seller()||mgr()))return deny(T);
  if(!S.staff){load('st',staffLoad);return loading(T)}
  let h=`<div class="card"><h3 style="margin-top:0">הקוד שלי</h3><form data-f="pshPin"><label class="f"><span>קוד נוכחי (אם כבר יש)</span><input name="old" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>
@@ -150,18 +163,51 @@ V.posStaff=()=>{const T='עובדים וקוד';if(!on()||!(seller()||mgr()))ret
   h+=`<div class="card"><h3 style="margin-top:0">עובדי הקופה</h3>${S.staff.length?S.staff.map(x=>`<div class="li" style="cursor:default"><div class="m"><b>${esc(x.name||x.uid)}</b><small>${RN[x.role]||''} · ${x.hasPin?'יש קוד':'אין קוד'}${x.locked?' · נעול ('+x.wait+' שניות)':''}</small></div>${x.hasPin||x.locked?`<button class="btn s g" data-a="pshReset" data-uid="${esc(x.uid)}" data-n="${esc(x.name||'')}">איפוס קוד</button>`:''}</div>`).join(''):'<div class="empty">אין עובדים עם הרשאת קופה</div>'}
    <p class="note">איפוס קוד – רק לבעלים. אחרי האיפוס העובד קובע קוד חדש בעצמו.</p></div>`;
   const c=S.clk||{recs:[],sum:{}},nm=Object.fromEntries(S.staff.map(x=>[x.uid,x.name]));
+  /* 15.12.2026: החתמה בקוד – who = 'c_' + כרטיס; השם מהרשומה (או מרשימת הכרטיסים של מנהל־העל), עם סימון "כרטיס" */
+  if(Array.isArray(S.ec))for(const x of S.ec)if(!nm['c_'+x.id])nm['c_'+x.id]=x.name;
+  for(const r of c.recs||[])if(r&&typeof r.who==='string'&&!nm[r.who]&&r.name)nm[r.who]=r.name;
+  for(const k of Object.keys(nm))if(k.startsWith('c_')&&nm[k])nm[k]+=' (קוד)';
   h+=`<div class="card"><h3 style="margin-top:0">שעון נוכחות – 7 ימים אחרונים</h3>${Object.entries(c.sum).map(([u,s])=>kv(nm[u]||u,mins(s.min)+' שעות'+(s.open?' · בעבודה עכשיו':'')+(s.long?' · '+s.long+' בלי יציאה':''))).join('')||'<div class="empty">אין החתמות</div>'}
-   ${c.recs.slice(-60).reverse().map(r=>`<div class="li" style="cursor:default"><div class="m"><b>${esc(r.name||nm[r.who]||r.who)}</b><small>${dmy(r.in)} ${hm(r.in)} – ${r.out?hm(r.out):'פתוח'} · ${mins(r.min)}${r.fix&&r.fix.length?' · תוקן':''}</small></div><button class="btn s g" data-a="pshFix" data-id="${esc(r.id)}" data-in="${r.in}" data-out="${r.out||''}">תיקון</button></div>`).join('')}</div>`}
+   ${c.recs.slice(-60).reverse().map(r=>`<div class="li" style="cursor:default"><div class="m"><b>${esc(nm[r.who]||r.name||r.who)}</b><small>${dmy(r.in)} ${hm(r.in)} – ${r.out?hm(r.out):'פתוח'} · ${mins(r.min)}${r.fix&&r.fix.length?' · תוקן':''}</small></div><button class="btn s g" data-a="pshFix" data-id="${esc(r.id)}" data-in="${r.in}" data-out="${r.out||''}">תיקון</button></div>`).join('')}</div>`}
+ h+=ecH();
  return{t:T,h}};
 FRM.pshPin=async f=>{const pin=f.elements.pin.value.trim(),old=f.elements.old.value.trim();try{await fnCall('posAuth',Object.assign({op:'set',pin},old?{old}:{}));toast('הקוד נשמר');f.reset();if(mgr()){S.staff=null;rerender()}}catch(e){err(e)}};
 ACT.pshReset=async el=>{if(!(await askP('לאפס את הקוד של '+(el.dataset.n||'העובד')+'?')))return;el.disabled=true;try{await fnCall('posAuth',{op:'reset',uid:el.dataset.uid});toast('הקוד אופס');S.staff=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
+ACT.pshEcSet=async el=>{const n=el.dataset.n||'העובד';const v=prompt('קוד שעון חדש ל'+n+' (4 ספרות). אחרי השמירה הקוד לא יוצג שוב.','');if(v==null)return;const code=v.trim();if(!/^[0-9]{4}$/.test(code))return toast('הקוד – 4 ספרות בדיוק');
+ el.disabled=true;try{await fnCall('posAuth',{op:'ecSet',card:el.dataset.id,code});toast('הקוד של '+n+' נשמר');S.staff=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
+ACT.pshEcDel=async el=>{const n=el.dataset.n||'העובד';if(!(await askP('להסיר את קוד השעון של '+n+'? אחרי ההסרה הקוד לא יעבוד בשעון.')))return;el.disabled=true;try{await fnCall('posAuth',{op:'ecDel',card:el.dataset.id});toast('הקוד הוסר');S.staff=null;rerender()}catch(e){err(e)}finally{el.disabled=false}};
 /* תיקון החתמה: שעת יציאה (HH:MM) באותו יום + סיבה */
 ACT.pshFix=async el=>{const t=+el.dataset.in,o=el.dataset.out?+el.dataset.out:null;const s=prompt('שעת יציאה נכונה (למשל 17:30)',o?hm(o):'');if(s==null)return;const m=/^([01]?[0-9]|2[0-3]):([0-5][0-9])$/.exec(s.trim());if(!m)return toast('שעה לא תקינה');
  const d=new Date(t);d.setHours(+m[1],+m[2],0,0);const note=prompt('סיבת התיקון','');if(!note||!note.trim())return toast('חובה לכתוב סיבה');
  try{await fnCall('posClock',{op:'fix',id:el.dataset.id,out:d.getTime(),note:note.trim()});toast('ההחתמה תוקנה');S.staff=null;rerender()}catch(e){err(e)}};
 
+/* ---------- V.posClk – שעון נוכחות בקוד בלבד (15.12.2026) ---------- */
+const K={code:'',busy:0,res:null,err:''};let kT=0;
+const kClear=ms=>{clearTimeout(kT);kT=setTimeout(()=>{K.res=null;K.err='';K.code='';if(cur().v==='posClk'&&!document.querySelector('#dlg[open]'))rerender()},ms)};
+V.posClk=()=>{const T='שעון נוכחות';if(!on()||!seller())return deny(T);
+ const dots=[0,1,2,3].map(i=>i<K.code.length?'●':'○').join('');
+ const kb='style="min-height:72px;font-size:1.8rem;font-weight:700"';
+ let msg='';
+ if(K.res){const r=K.res;msg=`<div class="card" role="status" style="border-color:var(--inc);text-align:center"><p style="margin:0;font-size:1.5rem"><b>${esc(r.name)}</b> – ${r.act==='in'?'כניסה':'יציאה'} בשעה <span dir="ltr">${hm(r.act==='in'?r.in:r.out)}</span></p>${r.act==='out'&&Number.isInteger(r.min)?`<p class="note" style="margin:6px 0 0">${mins(r.min)} שעות במשמרת</p>`:''}</div>`}
+ else if(K.err)msg=`<div class="card" role="alert" style="border-color:var(--warn);text-align:center"><p style="margin:0;font-size:1.2rem">${esc(K.err)}</p></div>`;
+ const h=`<div class="card" style="text-align:center"><p class="note" style="margin-top:0">הקלידו את הקוד האישי (4 ספרות). כניסה או יציאה נרשמות לפי המצב.</p>
+  <div dir="ltr" aria-label="ספרות שהוקלדו: ${K.code.length} מתוך 4" style="font-size:2.6rem;letter-spacing:.5em;margin:6px 0 12px">${K.busy?'…':dots}</div>
+  <div dir="ltr" role="group" aria-label="מקלדת" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:420px;margin:0 auto">
+  ${['1','2','3','4','5','6','7','8','9','c','0','bs'].map(k=>`<button type="button" class="btn${k==='c'||k==='bs'?' g':''}" ${kb} data-a="pclK" data-v="${k}"${K.busy?' disabled':''} aria-label="${k==='c'?'ניקוי':k==='bs'?'מחיקת ספרה':k}">${k==='c'?'נקה':k==='bs'?'⌫':k}</button>`).join('')}</div></div>`;
+ return{t:T,h:msg+h}};
+async function kSend(){if(K.busy||K.code.length!==4)return;const code=K.code;K.busy=1;K.res=null;K.err='';rerender();
+ try{K.res=await fnCall('posClock',{op:'code',code,dev:myDev()||undefined});kClear(8000)}catch(e){K.err=e&&e.message||'הפעולה נכשלה';kClear(6000)}
+ finally{K.busy=0;K.code='';if(cur().v==='posClk')rerender()}}
+function kKey(k){if(K.busy)return;if(K.res||K.err){K.res=null;K.err='';clearTimeout(kT)}
+ if(k==='c')K.code='';else if(k==='bs')K.code=K.code.slice(0,-1);else if(/^[0-9]$/.test(k)&&K.code.length<4)K.code+=k;
+ rerender();if(K.code.length===4)kSend()}
+ACT.pclK=el=>kKey(el.dataset.v);
+/* מקלדת המחשב: ספרות, Backspace, Esc – רק במסך השעון, בלי שדה פתוח ובלי חלונית */
+document.addEventListener('keydown',e=>{try{if(cur().v!=='posClk'||document.querySelector('#dlg[open]')||typing()||e.ctrlKey||e.metaKey||e.altKey)return;
+ const k=/^[0-9]$/.test(e.key)?e.key:e.key==='Backspace'?'bs':e.key==='Escape'?'c':null;if(!k)return;e.preventDefault();kKey(k)}catch(x){}});
+
 /* אריחים: "משמרת ומזומן" (כל מי שבקופה) ו"עובדים וקוד" (כל מי שבקופה – הקוד שלו; מנהל – גם הניהול). נוסף אחרי האריחים של pos-base.js */
-{const o=window.posTile;window.posTile=function(){let h=typeof o==='function'?o.apply(this,arguments):'';try{if(on()&&seller())h+=`<button class="tile" data-a="addGo" data-v="posShift" style="font-size:1rem">${ico('swap')}משמרת ומזומן</button>`;if(on()&&(seller()||mgr()))h+=`<button class="tile" data-a="addGo" data-v="posStaff" style="font-size:1rem">${ico('swap')}עובדים וקוד</button>`/* 18.11.2026: "עובדים וקוד" – ניהול, גם למנהל בלי מתג קופה */}catch(e){}return h}}
+{const o=window.posTile;window.posTile=function(){let h=typeof o==='function'?o.apply(this,arguments):'';try{if(on()&&seller())h+=`<button class="tile" data-a="addGo" data-v="posShift" style="font-size:1rem">${ico('swap')}משמרת ומזומן</button>`;if(on()&&(seller()||mgr()))h+=`<button class="tile" data-a="addGo" data-v="posStaff" style="font-size:1rem">${ico('swap')}עובדים וקוד</button>`;if(on()&&seller())h+=`<button class="tile" data-a="addGo" data-v="posClk" style="font-size:1rem">${ico('swap')}שעון נוכחות</button>`/* 15.12.2026: שעון בקוד בלבד *//* 18.11.2026: "עובדים וקוד" – ניהול, גם למנהל בלי מתג קופה */}catch(e){}return h}}
 /* במסך הקופה – קיצור למשמרת */
 {const o=V.pos;if(typeof o==='function')V.pos=function(){const r=o.apply(this,arguments);try{if(on()&&seller()&&r&&typeof r.h==='string'&&myDev())r.h+='<div class="card"><button class="btn w" data-a="go" data-v="posShift">משמרת ומזומן</button></div>'}catch(e){}return r}}
 window.addEventListener('lp-biz-change',reset);

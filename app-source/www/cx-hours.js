@@ -3,6 +3,8 @@
    V.cxHrs – בחירת חודש (הנוכחי כברירת מחדל). לכל עובד ולכל יום: כניסה/יציאה מכספית (עם הסניף) לצד השעון של הקופה (posclock).
      "לבדוק": הפרש מעל 5 דקות בכניסה או ביציאה, יציאה רק באחד המקורות, או רשומה שקיימת רק באחד המקורות. סיכום חודשי לעובד (שעות לפי מקור).
      כל מספר ומשבצת לחיצים ומציגים את השורות שמרכיבות אותם.
+   15.12.2026: החתמה בשעון בקוד (posClock op 'code') נרשמת על 'c_' + מזהה כרטיס העובד (cfg/main) – מוצגת בשם הכרטיס (shApi cfg מחזיר cards),
+     ואפשר להתאים אליה עובד מכספית בבחירה ידנית (ההצעה האוטומטית – רק משתמשים, כמו קודם).
    התאמת עובד כספית ← משתמש (shfcfg/map, נשמר ב-shApi setCfg{map} הקיים – כל הטבלה): עובד שאינו ממופה – הצעה לפי שם
      (התאמה מדויקת אחרי נרמול רווחים וגרשיים; שם כפול / לא ברור – "לבדוק" בלי הצעה), "אשר" או בחירה ידנית. עד אישור – בלי השוואה לקופה.
    בלי השעון של הקופה (העסק בלי תוספת הקופה / שגיאה) – מוצגת רק כספית, בלי סימוני "לבדוק".
@@ -57,9 +59,9 @@ function pair(cs,ps){const used=new Set(),out=[];
   out.push({c,p,why})}
  ps.forEach((p,j)=>{if(!used.has(j))out.push({c:null,p,why:['רק בקופה']})});
  return out.sort((a,b)=>(a.c||a.p).im-(b.c||b.p).im)}
-function build(D){const m=D.m,cfg=D.cfg||{},staff=Array.isArray(cfg.staff)?cfg.staff:[],mapK=new Map();
+function build(D){const m=D.m,cfg=D.cfg||{},staff=Array.isArray(cfg.staff)?cfg.staff:[],cards=Array.isArray(cfg.cards)?cfg.cards:[],mapK=new Map();
  for(const [k,u] of Object.entries(cfg.map||{}))if(typeof u==='string')mapK.set(nk(k),u);
- const stN=u=>{const s=staff.find(x=>x.uid===u);return s?s.name:''};
+ const stN=u=>{const s=staff.find(x=>x.uid===u)||cards.find(x=>x.uid===u);return s?s.name:''};
  /* קבוצות כספית לפי שם (אותו אדם בשני הסניפים = אותו שם); שם כפול = שני מזהים שונים באותו סניף */
  const G=new Map();
  for(const x of D.list){const key=nk(x.nm)||('#'+x.e);let g=G.get(key);if(!g){g={nm:nk(x.nm)||('עובד '+x.e),key,ids:{},brs:new Set(),rows:[],dup:false};G.set(key,g)}
@@ -82,7 +84,7 @@ function build(D){const m=D.m,cfg=D.cfg||{},staff=Array.isArray(cfg.staff)?cfg.s
  const sug=un.filter(g=>!g.key.startsWith('#')).map(g=>{const q=nq(g.nm),hit=staff.filter(s=>nq(s.name)===q);
   const ok=!g.dup&&qc.get(q)===1&&hit.length===1&&cnt.get(q)===1;return{nm:g.nm,brs:[...g.brs],s:ok?hit[0]:null,why:g.dup?'שם כפול בכספית':hit.length>1?'כמה משתמשים עם השם הזה':hit.length?'':'אין משתמש עם שם זהה'}});
  const at=D.list.reduce((a,x)=>Math.max(a,x.at||0),0);
- return{list,sug,staff,at,pos:!!pos,map:cfg.map||{}}}
+ return{list,sug,staff,cards,at,pos:!!pos,map:cfg.map||{}}}
 
 /* ---------- תצוגה ---------- */
 const cTxt=r=>`<span dir="ltr">${esc(r.i)}–${r.o?esc(r.o):'?'}</span>${r.n?' ☾':''}`;
@@ -98,11 +100,11 @@ function person(x){const op=!!S.open[x.k];
  h+=`<button class="btn g w" ${big} data-a="cxhTog" data-k="${esc(x.k)}" style="margin-top:8px">${op?'הסתר ימים':'פירוט ימים ('+x.days.length+')'}</button>`;
  if(op)h+=`<div style="margin-top:6px">${x.days.map(z=>dayBtn(x,z)).join('')||'<p class="note">אין שורות בחודש הזה.</p>'}</div>`;
  return h+'</div>'}
-function sugH(P){if(!P.sug.length)return'';const st=P.staff;
+function sugH(P){if(!P.sug.length)return'';const st=P.staff,cd=P.cards||[];
  return `<div class="card"><h3 style="margin-top:0">עובדים בכספית שעוד לא הותאמו למשתמש</h3><p class="note" style="margin-top:0">עד שמאשרים – השעות שלהם מוצגות בלי השוואה לשעון של הקופה.</p>
  ${P.sug.map((g,i)=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><b>${esc(g.nm)}</b> <small class="note">${esc(g.brs.join(', '))}</small><br>
  ${g.s?`<span class="note">הצעה: <b>${esc(g.s.name)}</b></span> <button class="btn s" style="min-height:44px" data-a="cxhOk" data-v="${i}">אשר</button>`:`<span class="tag t4">לבדוק</span> <span class="note">${esc(g.why||'אין הצעה')} – בחרו ידנית</span>`}
- <div class="row" style="align-items:flex-end;margin-top:4px"><label class="f grow" style="margin:0"><span>או בחירה ידנית</span><select id="cxhSel${i}" style="min-height:48px"><option value="">— בחרו משתמש —</option>${st.map(s=>`<option value="${esc(s.uid)}">${esc(s.name)}${s.mgr?' (מנהל)':''}</option>`).join('')}</select></label><button class="btn g s" style="min-height:48px" data-a="cxhPick" data-v="${i}">שמירה</button></div></div>`).join('')}</div>`}
+ <div class="row" style="align-items:flex-end;margin-top:4px"><label class="f grow" style="margin:0"><span>או בחירה ידנית</span><select id="cxhSel${i}" style="min-height:48px"><option value="">— בחרו משתמש —</option>${st.map(s=>`<option value="${esc(s.uid)}">${esc(s.name)}${s.mgr?' (מנהל)':''}</option>`).join('')}${cd.length?`<optgroup label="כרטיסי עובדים (שעון בקוד)">${cd.map(s=>`<option value="${esc(s.uid)}">${esc(s.name)} (כרטיס)</option>`).join('')}</optgroup>`:''}</select></label><button class="btn g s" style="min-height:48px" data-a="cxhPick" data-v="${i}">שמירה</button></div></div>`).join('')}</div>`}
 V.cxHrs=()=>{const T='שעות עובדים';if(!on())return{t:T,h:'<div class="empty">המסך זמין למנהל בלבד</div>'};
  if(!S.m)S.m=curM();
  const nav=`<div class="row" style="margin-bottom:8px"><button class="btn g grow" ${big} data-a="cxhM" data-v="-1" aria-label="חודש קודם">› הקודם</button><button class="btn g grow" ${big} data-a="cxhM" data-v="0">${esc(mLbl(S.m))}</button><button class="btn g grow" ${big} data-a="cxhM" data-v="1" aria-label="חודש הבא"${S.m>=curM()?' disabled':''}>הבא ‹</button></div>`;
