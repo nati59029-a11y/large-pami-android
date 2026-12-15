@@ -6055,7 +6055,8 @@ const DS_BASE={a:['#222427','#2c2f33','#eef0f2',.07,.06],b:['#f3f1ee','#fbfaf8',
 const dsOf=br=>br&&typeof br==='object'?(dsOk(br.theme)?br.theme:dsMap(br.base)):'a';
 function dsBiz(){const b=SY.biz&&SY.biz.brand;if(b&&typeof b==='object')return dsOf(b);if(!SY.refresh){const o=bzLastO();if(o&&dsOk(o.t))return o.t}return'a'}
 const dsKey=()=>SY.uid?LK('lp-ds:'+SY.uid):'';
-function dsMine(){try{if(typeof isA==='function'&&isA()&&dsKey()){const v=localStorage.getItem(dsKey());return dsOk(v)?v:''}}catch(e){}return''}
+/* 15.12.2026: גם משתמש קופה בלי מייל (מחשב הקופה) בוחר ערכה למכשיר שלו – בכרטיס "מחשב קופה נעול" במסך הקופה */const dsKupa=()=>/@pos\.largepami\.invalid$/i.test(String(SY.email||'').trim());
+function dsMine(){try{if(((typeof isA==='function'&&isA())||dsKupa())&&dsKey()){const v=localStorage.getItem(dsKey());return dsOk(v)?v:''}}catch(e){}return''}
 const dsTheme=()=>dsMine()||dsBiz();
 function dsDerive(t,acc){const[bg,card,ink,m1,m2]=DS_BASE[dsOk(t)?t:'a'],a=bzNorm(acc)||bzNorm(DS_BASE.a[0]);
  const c={acc:a,bg:bzMix(bg,a,m1),card:bzMix(card,a,m2),ink:bzMix(ink,a,.04)};c.acc2=bzAcc2(c.acc,c.bg);c.onacc=bzCR(BZ_K,c.acc)>=bzCR(BZ_W,c.acc)?BZ_K:BZ_W;return bzFix(c)}
