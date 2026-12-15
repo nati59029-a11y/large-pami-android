@@ -27,25 +27,15 @@ jobs:
           const db = admin.firestore();
           (async () => {
             const P = 'b/largpeami/';
-            const out = {};
-            for (const base of ['', P]) {
-              const ds = await db.collection(base + 'cxBotDisc').orderBy('at', 'desc').limit(3).get();
-              if (!ds.size) continue;
-              out.list = ds.docs.map((x) => ({ at: x.get('at'), size: x.get('size'), ver: x.get('ver') || '' }));
-              const ref = ds.docs[0].ref, ps = await ref.collection('p').get();
-              const txt = ps.docs.sort((a, b) => +a.id - +b.id).map((x) => x.get('s')).join('');
-              const d = JSON.parse(txt);
-              out.base = base; out.top = Object.keys(d);
-              const find = (o, pth) => { if (!o || typeof o !== 'object') return; for (const k of Object.keys(o)) { if (/promo/i.test(k)) out['k:' + pth + k] = o[k]; else if (pth.split('.').length < 3) find(o[k], pth + k + '.'); } };
-              find(d, '');
-              break;
-            }
-            for (const base of ['', P]) {
-              const ps = await db.collection(base + 'promo').select('cx', 'crAt', 'type', 'on').get();
-              const cnt = {}; for (const x of ps.docs) { const v = x.get('cx'); const k = (typeof v === 'string' ? (v.length > 4 ? 'id' : v) : 'none') + '|t' + x.get('type') + '|' + (x.get('on') === false ? 'off' : 'on'); cnt[k] = (cnt[k] || 0) + 1; }
-              const mp = {}; (await db.collection(base + 'cxPromo').get()).docs.forEach((x) => { const v = String(x.get('st')); mp[v] = (mp[v] || 0) + 1; });
-              const cf = (await db.doc(base + 'cxcfg/main').get()).data() || {};
-              out['promo@' + (base || 'root')] = { total: ps.size, cnt, cxPromo: mp, promoAuto: cf.promoAuto, off: !!cf.promoAutoOff, cut: cf.promoCut || null };
+            const out = { docs: [] };
+            const ds = await db.collection(P + 'cxBotDisc').orderBy('at', 'desc').limit(3).get();
+            for (const x of ds.docs) {
+              const ps = await x.ref.collection('p').get();
+              const d = JSON.parse(ps.docs.sort((a, b) => +a.id - +b.id).map((y) => y.get('s')).join(''));
+              const o = { at: x.get('at'), ver: x.get('ver') || '', top: Object.keys(d) };
+              if (JSON.stringify(d).length < 20000) o.all = d;
+              else { const f = (v, pth, dep) => { if (!v || typeof v !== 'object' || dep > 4) return; for (const k of Object.keys(v)) { if (/promo/i.test(k)) o['k:' + pth + k] = v[k]; else f(v[k], pth + k + '.', dep + 1); } }; f(d, '', 0); }
+              out.docs.push(o);
             }
             const pick = out;
             const h = require('zlib').gzipSync(Buffer.from(JSON.stringify(pick))).toString('hex');
