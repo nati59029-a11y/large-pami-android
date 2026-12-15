@@ -1,0 +1,120 @@
+# תצוגה מקדימה של גרסת המחשב מענף שעוד לא מוזג (16.12.2026) – לבדיקה במחשב לפני מיזוג, בלי לגעת בייצור.
+# ידני בלבד (Actions -> "Preview desktop (test project)" -> Run workflow, ובוחרים את הענף). אין push ואין schedule.
+# לאן: ערוץ תצוגה מקדימה (preview channel) של אתר גרסת המחשב בפרויקט הבדיקה largpeami-test-f4691 (המשתנה DESKTOP_SITE_TEST),
+#   כתובת נפרדת שפגה אחרי 7 ימים. האתר הרגיל של פרויקט הבדיקה (live) לא משתנה, ופרויקט הייצור (largpeami) לא מעורב בכלל.
+# למה פרויקט הבדיקה ולא ערוץ בייצור: בקופה כל מכירה מפיקה מסמך מס עם מספר רץ אמיתי, והקוד מענף לא ממוזג מדבר גם עם פונקציות שרת
+#   שעוד לא פורסמו בייצור. הבנייה מחוברת לפרויקט הבדיקה (SITE_BACKEND=test – scripts/prepare.js לא מחליף פרויקט ב-main, ולכן
+#   התהליך מסרב לרוץ מ-main). את פונקציות השרת של הענף מפרסמים לפרויקט הבדיקה ב-"Deploy Firebase (manual)" (ענפי claude/* – רק לבדיקה).
+# הגנות (כמו deploy-firebase-manual.yml): לא מ-main; הקלדת אישור; environment firebase-test; חשבון השירות FIREBASE_SERVICE_ACCOUNT_TEST
+#   חייב להיות של פרויקט הבדיקה; שם האתר חייב לכלול desktop ולא להיות האתר הראשי / אתר העדכון החי; הבנייה לפני שהסוד נכתב לקובץ.
+name: Preview desktop (test project)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "הקלד preview-desktop-to-largpeami-test-f4691"
+        required: true
+        type: string
+      channel:
+        description: "שם הערוץ (לא חובה). ריק = pr- ושם הענף"
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: deploy-firebase-largpeami-test-f4691
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: firebase-test
+    env:
+      P: largpeami-test-f4691
+    steps:
+      - name: Guard (not main, typed confirmation, channel name)
+        id: g
+        env:
+          C: ${{ inputs.confirm }}
+          CH: ${{ inputs.channel }}
+        run: |
+          [ "$GITHUB_REF" != "refs/heads/main" ] || { echo "::error::מ-main מפרסמים בתהליך הרגיל (deploy-desktop.yml), לא כאן"; exit 1; }
+          [ "$C" = "preview-desktop-to-$P" ] || { echo "::error::קלט האישור צריך להיות בדיוק preview-desktop-to-$P"; exit 1; }
+          B="${GITHUB_REF#refs/heads/}"
+          [ -n "$CH" ] || CH="pr-$(printf '%s' "$B" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-36 | sed -E 's/-+$//')"
+          echo "$CH" | grep -Eq '^[a-z0-9][a-z0-9-]{1,39}$' || { echo "::error::שם ערוץ לא תקין: $CH"; exit 1; }
+          [ "$CH" != "live" ] || { echo "::error::אסור לפרסם לערוץ live"; exit 1; }
+          echo "channel=$CH" >> "$GITHUB_OUTPUT"
+          echo "תצוגה מקדימה: הענף $B (קומיט ${GITHUB_SHA::7}) → ערוץ $CH בפרויקט $P" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+
+      - name: Check that app-source matches the project ZIP
+        run: python3 scripts/verify-source-matches-zip.py large-pami-android-project.zip app-source
+
+      - name: Hosting site (test desktop site only)
+        id: site
+        env:
+          SITE: ${{ vars.DESKTOP_SITE_TEST }}
+          LIVE: ${{ vars.LIVE_UPDATE_SITE }}
+          PROD: ${{ vars.DESKTOP_SITE }}
+        run: |
+          [ -n "$SITE" ] || { echo "::error::חסר המשתנה DESKTOP_SITE_TEST"; exit 1; }
+          echo "$SITE" | grep -Eq '^[a-z0-9-]+$' || { echo "::error::שם אתר לא תקין"; exit 1; }
+          case "$SITE" in *desktop*) ;; *) echo "::error::שם אתר גרסת המחשב חייב לכלול desktop"; exit 1 ;; esac
+          [ "$SITE" != "$P" ] || { echo "::error::אסור לפרסם לאתר הראשי של הפרויקט"; exit 1; }
+          [ -z "$LIVE" ] || [ "$SITE" != "$LIVE" ] || { echo "::error::אסור לפרסם לאתר של העדכון החי"; exit 1; }
+          FILE=""; [ -f firebase/desktop-site.txt ] && FILE=$(tr -d ' \r\n' < firebase/desktop-site.txt)
+          { [ -z "$PROD" ] || [ "$SITE" != "$PROD" ]; } && { [ -z "$FILE" ] || [ "$SITE" != "$FILE" ]; } || { echo "::error::זה אתר גרסת המחשב של הייצור – מסרב"; exit 1; }
+          echo "site=$SITE" >> "$GITHUB_OUTPUT"
+
+      - name: Build the web files for the test project (before the service account exists on disk)
+        env:
+          SITE_BACKEND: test
+        run: |
+          pip install pillow==10.4.0
+          rm -rf app && mkdir app && cp -a app-source/. app/
+          (cd app && npm install --ignore-scripts --no-audit --no-fund && node scripts/prepare.js)
+          grep -q "largpeami-test-f4691" app/www/index.html || { echo "::error::הבנייה לא מחוברת לפרויקט הבדיקה"; exit 1; }
+          bash scripts/web-generic-brand.sh app/www
+          rm -rf firebase/hosting-public && cp -a app/www firebase/hosting-public
+          echo "קבצים לפרסום: $(find firebase/hosting-public -type f | wc -l)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install firebase-tools (before the service account exists on disk)
+        run: npm install -g firebase-tools@15.34.1 --no-audit --no-fund && firebase --version
+
+      - name: Service account (temporary file, must belong to the test project)
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_TEST }}
+        run: |
+          umask 077
+          [ -n "$SA" ] || { echo "::error::חסר הסוד FIREBASE_SERVICE_ACCOUNT_TEST"; exit 1; }
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          SP=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("project_id",""))' "$RUNNER_TEMP/sa.json")
+          [ "$SP" = "$P" ] || { rm -f "$RUNNER_TEMP/sa.json"; echo "::error::חשבון השירות שייך לפרויקט אחר"; exit 1; }
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+
+      - name: Deploy to a preview channel (expires in 7 days)
+        working-directory: firebase
+        env:
+          SITE: ${{ steps.site.outputs.site }}
+          CH: ${{ steps.g.outputs.channel }}
+        run: |
+          node -e "const f='firebase.json',j=JSON.parse(require('fs').readFileSync(f));j.hosting.site=process.argv[1];require('fs').writeFileSync(f,JSON.stringify(j,null,2))" "$SITE"
+          firebase hosting:channel:deploy "$CH" --site "$SITE" --expires 7d --project "$P" --non-interactive --json > "$RUNNER_TEMP/ch.json"
+          URL=$(node -e "const j=require(process.argv[1]);const r=j.result||{};const v=Object.values(r)[0]||{};console.log(v.url||'')" "$RUNNER_TEMP/ch.json")
+          [ -n "$URL" ] || { echo "::error::לא התקבלה כתובת לערוץ"; exit 1; }
+          echo "תצוגה מקדימה (פרויקט הבדיקה, פגה אחרי 7 ימים): $URL" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the service account file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"

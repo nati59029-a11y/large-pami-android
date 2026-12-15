@@ -218,7 +218,7 @@ async function manualOp(request, db, who, input, cfg) {
   return { ok: true, id: r.id, seq: r.seq, gross: r.gross, dup: !!r.dup };
 }
 
-const CAPS = ['custName', 'tx2', 'round'];
+const CAPS = ['custName', 'tx2', 'round', 'ec']; // ec (16.12.2026) – אסימון מוכר (ecTok) ב-posSale / posReturn
 async function ops(request) {
   const input = inputObject(request);
   const op = input.op;

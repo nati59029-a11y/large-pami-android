@@ -16,9 +16,15 @@
 //                                     gone = יש קוד לכרטיס שכבר לא ברשימה שפורסמה.
 //   op 'ecSet',  { card, code }     → { ok } – קביעה / החלפה. 4 ספרות, ייחודי בעסק (code-taken), כרטיס שלא ב-cfg/main – no-card.
 //   op 'ecDel',  { card }           → { ok } – הסרת הקוד. נרשם ב-poslog (ecode-set / ecode-del).
+//   16.12.2026 – קופה נעולה ומוכר בקוד (כל מי שבקופה):
+//   op 'seller', { code, dev? }     → { ok, card, name, tok, exp } – העובד (בלי חשבון) מקליד את קוד השעון שלו; tok = אסימון חתום (lib/pos-ecode.js)
+//                                     ש-posSale / posReturn רושמים ממנו ec / ecn. אותם מונים ונעילות כמו השעון בקוד (poseclk/u_, biz).
+//   op 'owner',  { pin?, dev? }     → בלי pin: { ok, has } – האם יש בעל עסק עם קוד (אפשר לנעול את הקופה). עם pin: { ok } – קוד הבעלים
+//                                     (pos-pin.verifyOwner) לפתיחת קופה נעולה. מונה נפרד (poseclk/own_u_, own_biz), נעילה והתראה. נרשם ב-poslog (pos-unlock).
 // אחרי 5 קודים שגויים ברצף – נעילה ל-30 שניות והתראה למנהל (poslog k:'pin-lock' + הודעה לטלפון).
 // שגיאות (details.reason): bad-op, bad-input, bad-pin, weak-pin, no-pin, pin-locked, not-owner, not-manager, not-pos, no-user, bad-act,
-//   bad-disc, need-manager, need-lead, legacy, feature-off; קוד שעון: not-superadmin, bad-code, weak-code, no-card, code-taken, no-card-key.
+//   bad-disc, need-manager, need-lead, legacy, feature-off; קוד שעון: not-superadmin, bad-code, weak-code, no-card, code-taken, no-card-key;
+//   מוכר / בעלים (16.12.2026): code-locked.
 
 const { onCall } = require('./lib/region');
 const { inputObject } = require('./lib/roles');
@@ -26,14 +32,17 @@ const CF = require('./lib/pos-cfg');
 const AG = require('./lib/pos-agg');
 const G = require('./lib/pos-gate');
 const EC = require('./lib/pos-ecode');
+const PIN = require('./lib/pos-pin');
 
 const ACTS = ['disc', 'void', 'ret', 'price', 'drawer'];
 
 async function auth(request) {
   const input = inputObject(request);
   const op = input.op;
-  if (!['list', 'leads', 'set', 'reset', 'verify', 'approve', 'ecList', 'ecSet', 'ecDel'].includes(op)) throw G.bad('bad-op', 'פעולה לא מוכרת');
+  if (!['list', 'leads', 'set', 'reset', 'verify', 'approve', 'ecList', 'ecSet', 'ecDel', 'seller', 'owner'].includes(op)) throw G.bad('bad-op', 'פעולה לא מוכרת');
   if (op === 'ecList' || op === 'ecSet' || op === 'ecDel') return ecode(request, input);
+  if (op === 'seller') return seller(request, input);
+  if (op === 'owner') return owner(request, input);
   if (op === 'list') return list(request);
   if (op === 'leads') return leads(request);
   if (op === 'reset') return reset(request, input);
@@ -215,6 +224,69 @@ async function ecode(request, input) {
     tx.set(db.collection('poslog').doc(), { k: 'ecode-set', card, by: who.uid, at: now });
   });
   return { ok: true };
+}
+
+// ---------- מוכר בקוד (16.12.2026): עובד בלי חשבון מוכר בקופה ----------
+async function seller(request, input) {
+  const { who, db } = await G.gate(request, { sell: true });
+  if (typeof input.code !== 'string' || !EC.CODE_RE.test(input.code)) throw G.bad('bad-code', 'כתבו קוד בן 4 ספרות');
+  const dev = G.K.isDev(input.dev) ? input.dev : null;
+  const k = EC.lookup(who.bizId, input.code); // סוד חסר → שגיאה לפני כל ספירה
+  const cards = await EC.cardsOf(db);
+  const now = Date.now();
+  let card = null, f = null;
+  await G.runTx(db, async (tx) => {
+    card = null; f = null;
+    const g = await EC.guardTx(tx, db, who.uid, dev, now, async () => {
+      const ks = await tx.get(db.doc('posecodek/' + k));
+      card = ks.exists ? ks.get('card') : null;
+      const cs = typeof card === 'string' && EC.CARD_RE.test(card) ? await tx.get(db.doc('posecode/' + card)) : null;
+      return !!(cs && cs.exists && cs.get('k') === k);
+    });
+    if (!g.ok) f = g.f;
+  });
+  if (f) {
+    await lockAlert(db, who, dev, f, 'קוד מוכר', 'הקוד למוכרים ולשעון');
+    if (f.why === 'code-locked') throw G.pre('code-locked', `יותר מדי קודים שגויים. נסו שוב בעוד ${EC.minTxt(f.wait)} דקות${f.biz ? ' (נעול בכל העסק)' : ''}`);
+    throw G.deny('bad-code', f.left > 0 ? `קוד שגוי. נותרו ${f.left} ניסיונות` : 'קוד שגוי');
+  }
+  if (!cards.has(card)) throw G.nf('no-card', 'העובד לא נמצא ברשימת העובדים. פנו למנהל');
+  const name = cards.get(card), exp = now + EC.TOK_MS;
+  const tok = EC.tokSign(who.bizId, { u: who.uid, c: card, n: name, d: dev, i: now, e: exp });
+  return { ok: true, card, name, tok, exp };
+}
+
+// ---------- קוד הבעלים – פתיחת קופה נעולה (16.12.2026) ----------
+async function owner(request, input) {
+  const { who, db } = await G.gate(request, { sell: true });
+  if (input.pin == null) {
+    const ad = await db.collection('admins').where('own', '==', true).limit(20).get();
+    const pins = await Promise.all(ad.docs.map((d) => db.doc('pospin/' + d.id).get()));
+    return { ok: true, has: pins.some((s) => s.exists && !!s.get('h')) };
+  }
+  if (typeof input.pin !== 'string' || !/^[0-9]{4,8}$/.test(input.pin)) throw G.bad('bad-pin', 'כתבו את קוד הבעלים');
+  const dev = G.K.isDev(input.dev) ? input.dev : null;
+  const now = Date.now();
+  let f = null, by = null;
+  await G.runTx(db, async (tx) => {
+    f = null; by = null;
+    const g = await EC.guardTx(tx, db, who.uid, dev, now, async () => { by = await PIN.verifyOwner(db, input.pin); return !!by; }, { pfx: 'own_', logK: ['own-lock', 'own-biz-lock'] });
+    if (!g.ok) { f = g.f; return; }
+    tx.set(db.collection('poslog').doc(), { k: 'pos-unlock', by: who.uid, own: by, dev, at: now });
+  });
+  if (f) {
+    await lockAlert(db, who, dev, f, 'קוד בעלים', 'פתיחת הקופה הנעולה');
+    if (f.why === 'code-locked') throw G.pre('code-locked', `יותר מדי ניסיונות. נסו שוב בעוד ${EC.minTxt(f.wait)} דקות`);
+    throw G.deny('bad-pin', f.left > 0 ? `קוד שגוי. נותרו ${f.left} ניסיונות` : 'קוד שגוי');
+  }
+  return { ok: true };
+}
+async function lockAlert(db, who, dev, f, what, scope) {
+  if (!f.aU && !f.aB) return;
+  const me = (who.staff && who.staff.exists && who.staff.get('name')) || '';
+  const where = (dev ? 'קופה ' + dev : 'מכשיר') + (me ? ', ' + me : '');
+  if (f.aU) await G.alertMgrs(db, who, 'קופה – נעילת ' + what, `5 קודים שגויים (${what}, ${where}). ${scope} ננעל במכשיר הזה ל-${EC.minTxt(f.uDur)} דקות.`, 'lk_' + who.uid + '_' + Date.now());
+  if (f.aB) await G.alertMgrs(db, who, 'קופה – נעילת ' + what + ' בכל העסק', `יותר מדי קודים שגויים (${what}, אחרון: ${where}). ${scope} ננעל בכל הקופות ל-${EC.minTxt(f.bDur)} דקות.`, 'lkb_' + Date.now());
 }
 
 exports.posAuth = onCall({ secrets: [EC.KEY] }, G.wrap('posAuth', auth));

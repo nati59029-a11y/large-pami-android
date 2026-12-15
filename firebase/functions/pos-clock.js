@@ -122,27 +122,18 @@ async function byCode(request, input) {
   const k = EC.lookup(who.bizId, input.code); // סוד חסר → שגיאה לפני כל ספירה
   const cards = await EC.cardsOf(db);
   const now = Date.now();
-  const uRef = db.doc('poseclk/u_' + who.uid), bRef = db.doc('poseclk/biz');
   let out = null, f = null;
   await G.runTx(db, async (tx) => {
     out = null; f = null;
-    const u = await tx.get(uRef), b = await tx.get(bRef), ks = await tx.get(db.doc('posecodek/' + k));
-    const ur = u.exists ? u.data() : null, br = b.exists ? b.data() : null;
-    const lu = EC.lockState(ur, now), lb = EC.lockState(br, now);
-    if (lu.locked || lb.locked) { f = { why: 'code-locked', wait: Math.max(lu.wait, lb.wait), biz: lb.locked }; return; }
-    const card = ks.exists ? ks.get('card') : null;
-    const cs = typeof card === 'string' && EC.CARD_RE.test(card) ? await tx.get(db.doc('posecode/' + card)) : null;
-    if (!cs || !cs.exists || cs.get('k') !== k) {
-      const nu = EC.afterFail(ur, now, EC.DEV), nb = EC.afterFail(br, now, EC.BIZ);
-      const row = (x) => ({ n: x.n, w: x.w, lv: x.lv, lockUntil: x.lockUntil, lastLock: x.lastLock, upd: now });
-      tx.set(uRef, Object.assign(row(nu), { uid: who.uid, dev }));
-      tx.set(bRef, row(nb));
-      if (nu.lock) tx.set(db.collection('poslog').doc(), { k: 'ecode-lock', by: who.uid, dev, lv: nu.lv, until: nu.lockUntil, at: now });
-      if (nb.lock) tx.set(db.collection('poslog').doc(), { k: 'ecode-biz-lock', by: who.uid, dev, until: nb.lockUntil, at: now });
-      f = nu.lock || nb.lock ? { why: 'code-locked', wait: Math.max(nu.lock ? nu.dur : 0, nb.lock ? nb.dur : 0), aU: nu.lock, aB: nb.lock, uDur: nu.dur, bDur: nb.dur, biz: nb.lock }
-        : { why: 'bad-code', left: nu.left };
-      return;
-    }
+    let card = null;
+    // 16.12.2026: המונים והנעילות – EC.guardTx (משותף עם המוכר בקוד, posAuth op 'seller')
+    const g = await EC.guardTx(tx, db, who.uid, dev, now, async () => {
+      const ks = await tx.get(db.doc('posecodek/' + k));
+      card = ks.exists ? ks.get('card') : null;
+      const cs = typeof card === 'string' && EC.CARD_RE.test(card) ? await tx.get(db.doc('posecode/' + card)) : null;
+      return !!(cs && cs.exists && cs.get('k') === k);
+    });
+    if (!g.ok) { f = g.f; return; }
     if (!cards.has(card)) { f = { why: 'no-card' }; return; } // הכרטיס הוסר מרשימת העובדים – לא נספר כשגוי
     const whoK = EC.WHO_PFX + card, name = cards.get(card);
     const s = await tx.get(db.collection('posclock').where('who', '==', whoK).where('out', '==', null).limit(1));
