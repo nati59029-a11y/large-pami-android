@@ -833,10 +833,15 @@ describe('תמחור חשבונית – מבצעים בקנייה', () => {
     it = (await get(PFX() + 'ord/' + o.result.id)).items[0];
     assert.equal(it.dq, 1); assert.equal((await get(PFX() + 'prod/pA/p/deal')).q, 1, 'הקטנה מחזירה יחידה למאגר');
     const rep = await call('repRun', MGR, { r: 'oprof', from: '2020-01-01', to: '2030-12-31' });
-    if (rep.status === 'OK') {
-      const row = rep.result.rows[0];
-      assert.equal(row.deal, 5.9); assert.ok(rep.result.cols.some((c) => c.k === 'deal'));
-    }
+    assert.equal(rep.status, 'OK', rep.text);
+    assert.equal(rep.result.rows[0].deal, 5.9); assert.ok(rep.result.cols.some((c) => c.k === 'deal'));
+    const pp = await call('repRun', MGR, { r: 'pprof', from: '2020-01-01', to: '2030-12-31' });
+    assert.equal(pp.status, 'OK', pp.text); assert.equal(pp.result.rows[0].deal, 5.9);
+    const cu = await call('repRun', MGR, { r: 'cust', from: '2020-01-01', to: '2030-12-31' });
+    assert.equal(cu.status, 'OK', cu.text); assert.equal(cu.result.rows[0].deal, 5.9);
+    // עריכה בלי שינוי כמות – המאגר לא זז (סבב 1, ליקוי 1)
+    assert.equal((await call('updateOrder', MGR, { id: o.result.id, items: [{ pid: 'pA', qty: 1, price: 10 }], note: 'x' })).status, 'OK');
+    assert.equal((await get(PFX() + 'prod/pA/p/deal')).q, 1);
     assert.equal((await call('cancelOrder', MGR, { id: o.result.id, reason: 'בדיקה' })).status, 'OK');
     assert.equal((await get(PFX() + 'prod/pA/p/deal')).q, 2, 'ביטול מחזיר למאגר');
     const o2 = await call('createOrder', MGR, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pN', qty: 1, price: 10 }] });

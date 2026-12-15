@@ -299,7 +299,7 @@ function init(e,r){const inv=r.inv||{};e.inv=inv;e.cats=Array.isArray(r.cats)?r.
   if(!l.pid&&!l.nw&&m.m&&['bc','sku','name','al'].includes(m.k)){link(e,i,m.m);delete l.cat;delete l.sub;if(m.k==='bc')AB.push(i)}/* הצעה – מקושרת כברירת מחדל; אפשר לבטל ("מוצר חדש") */
   else if(l.pid&&m.m&&m.m.pid===l.pid)link(e,i,m.m);
   if(!e.ord){delete l.wp;delete l.wpSrc;delete l.cto;delete l.nm}else autoWp(e,l);
-  e.B[i]=l.unit==='ct'?{n:l.ct?l.qty/l.ct:l.qty,cp:l.ct&&l.cost!=null?l.cost*l.ct:null}:null});bcChk(e,AB);if(e.dl&&PI.dealInit)PI.dealInit(e)}/* שורת קרטונים: מספר הקרטונים ומחיר קרטון – לשינוי כמות בקרטון */
+  e.B[i]=l.unit==='ct'?{n:l.ct?l.qty/l.ct:l.qty,cp:l.ct&&l.cost!=null?l.cost*l.ct:null}:null});bcChk(e,AB);if(e.dl&&PI.dealInit){PI.dealInit(e);e.L.forEach(l=>autoWp(e,l))}}/* סבב 1, ליקוי 6: הסיטונאי האוטומטי מחושב שוב אחרי זיהוי המבצעים (עלות רגילה) *//* שורת קרטונים: מספר הקרטונים ומחיר קרטון – לשינוי כמות בקרטון */
 /* 3.12.2026 (חשבונית פאלאס 1759372: שורת מגבונים קיבלה בסריקה את הברקוד של צלחת מרק ונכנסה למלאי שלה): בדיקת שיוך לפי ברקוד שנעשה עכשיו (AB).
    1. כמה שורות עם אותו ברקוד ושמות שונים – רק השורה שהכי דומה בשם למוצר נשארת מקושרת; השאר – "מוצר חדש" + "לבדיקה" (אפשר "קשר למוצר קיים").
    2. השם בחשבונית לא דומה בכלל לשם במלאי (ProdMatch, ציון < 0.35) – נשאר מקושר, מסומן "לבדיקה", ואזהרה במסך הסיום. */

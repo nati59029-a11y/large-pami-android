@@ -96,5 +96,7 @@ describe('תמחור – חישובים טהורים', () => {
     assert.deepEqual(PC.dealPlan(null), { L: [], G: {} });
     r = PC.dealPlan([{ n: 'x', qty: 2, cost: 0 }]);
     assert.equal(r.G['n:x|0'].g, 0, 'שורה בחינם בלי עלות רגילה – לא מבצע');
+    r = PC.dealPlan([{ pid: 'a', qty: 0, cost: 9 }, { pid: 'a', qty: 10, cost: 5 }]);
+    assert.deepEqual(r.G['p:a'], { reg: 5, q: 10, dq: 0, g: 0 }, 'שורה של 0 יחידות לא קובעת את העלות הרגילה');
   });
 });

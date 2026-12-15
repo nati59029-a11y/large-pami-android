@@ -80,7 +80,7 @@ const dealKey = (l, i) => (l.pid ? 'p:' + l.pid : l.bc ? 'b:' + l.bc : 'n:' + l.
 function dealPlan(lines) {
   const out = { L: [], G: {} };
   if (!Array.isArray(lines)) return out;
-  const R = {}, A = [];
+  const R = {}, R1 = {}, A = []; // R1 – רק שורות עם כמות (סבב 1, ליקוי 5: שורה של 0 יחידות לא קובעת את העלות הרגילה)
   lines.forEach((l, i) => {
     out.L.push(null);
     if (!l || typeof l !== 'object' || l.skip) return;
@@ -89,8 +89,10 @@ function dealPlan(lines) {
     const ca = ag(c), rc = num(l.rc), own = l.dk !== 'fix' && rc != null && ag(rc) > ca;
     const k = dealKey(l, i), r = own ? ag(rc) : ca, q = num(l.qty) || 0;
     if (!(k in R) || r > R[k]) R[k] = r;
+    if (q > 0 && (!(k in R1) || r > R1[k])) R1[k] = r;
     A.push({ i, k, ca, q, own, dk: l.dk, bg: Number.isInteger(l.bg) && l.bg >= 1 && l.bg <= 9 ? l.bg : 0 });
   });
+  for (const k of Object.keys(R1)) R[k] = R1[k];
   for (const x of A) x.g = Math.max(0, Math.round(x.q * (R[x.k] - x.ca)));
   // בונוס: החיסכון של הקבוצה נפרס לפי כמות × עלות רגילה (השורה האחרונה מקבלת את השארית, כדי שהסכום יישאר זהה)
   const BG = {};

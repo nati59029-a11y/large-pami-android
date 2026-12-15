@@ -709,8 +709,8 @@ async function piFinish(request) {
         const pool = (pid, cur) => { // מאגר המבצע: יחידות שנקנו במבצע ורווח ליחידה (כולל מע"מ, כמו העלות). נוסף למה שנשאר
           if (!dg || !(dg.dq > 0) || !(dg.g > 0)) return;
           const q0 = cur && cur.exists && isNum(cur.get('q')) && cur.get('q') > 0 ? cur.get('q') : 0, u0 = q0 && isNum(cur.get('u')) ? cur.get('u') : 0;
-          const u1 = PC.withVat(dg.g / dg.dq, vat), q = O.r3(q0 + dg.dq);
-          tx.set(db.doc(`prod/${pid}/p/deal`), { q, u: Math.round((q0 * u0 + dg.dq * u1) * 100 / q) / 100, at: now, pinv: id });
+          const u1 = dg.g * (100 + vat) / 100 / dg.dq, q = O.r3(q0 + dg.dq); // סבב 1, ליקוי 4: בלי עיגול לאגורה ליחידה
+          tx.set(db.doc(`prod/${pid}/p/deal`), { q, u: Math.round((q0 * u0 + dg.dq * u1) * 10000 / q) / 10000, at: now, pinv: id });
           res.dl = (res.dl || 0) + 1;
         };
         try {
