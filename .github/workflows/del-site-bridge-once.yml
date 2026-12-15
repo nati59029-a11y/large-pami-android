@@ -1,0 +1,30 @@
+# חד-פעמי (15.12.2026, באישור בעל הפרויקט): מחיקת siteOrderToApp (us-central1) מ-largpeami, שנוצרה בטעות בעדכון הפונקציות.
+# רץ רק בדחיפה של הקובץ הזה לענף claude/busy-curie-yeiclr; הקובץ נמחק מיד אחרי הריצה.
+name: Delete siteOrderToApp (one-time)
+on:
+  push:
+    branches: [claude/busy-curie-yeiclr]
+    paths: ['.github/workflows/del-site-bridge-once.yml']
+permissions: { contents: read }
+jobs:
+  del:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Delete
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
+          trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
+          P=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["project_id"])' "$RUNNER_TEMP/sa.json")
+          [ "$P" = "largpeami" ] || { echo "::error::unexpected project"; exit 1; }
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          F="npx --yes firebase-tools@15.34.1"
+          $F functions:list --project largpeami | grep -E "siteOrd|siteOrderToApp" || true
+          $F functions:delete siteOrderToApp --region us-central1 --project largpeami --force
+          echo "--- after:"
+          $F functions:list --project largpeami | grep -E "siteOrd|siteOrderToApp" || true
+          ! $F functions:list --project largpeami | grep -q "siteOrderToApp" || { echo "::error::still there"; exit 1; }
