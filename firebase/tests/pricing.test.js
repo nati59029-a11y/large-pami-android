@@ -870,4 +870,12 @@ describe('תמחור חשבונית – מבצעים בקנייה', () => {
     // סה"כ חיסכון 40 לפני מע"מ, נפרס לפי 20:50 → ב 11.43, ג 28.57
     assert.equal(Math.round((dN.u + dC.u) * 10 / 1.18), 40);
   });
+  it('מיקום השורה בצילום (bx, 15.12.2026): נשמר ב-piCreate; לא תקין – לא נשמר מהזיהוי ונדחה מהמסך', async () => {
+    const id = await mk(MGR, [{ n: 'a', qty: 1, cost: 1, bx: [0, 100, 200] }, { n: 'b', qty: 1, cost: 1, bx: [0, 300, 200] }]);
+    const L = (await get(PFX() + 'pinv/' + id)).lines;
+    assert.deepEqual(L[0].bx, [0, 100, 200]); assert.equal(L[1].bx, undefined);
+    assert.equal((await call('piClaim', MGR, { id })).status, 'OK');
+    assert.equal((await call('piDraft', MGR, { id, lines: [{ n: 'a', qty: 1, cost: 1, bx: [0, 1.5, 2] }] })).reason, 'bad-field');
+    assert.equal((await call('piDraft', MGR, { id, lines: [{ n: 'a', qty: 1, cost: 1, bx: [2, 10, 20] }] })).status, 'OK');
+  });
 });

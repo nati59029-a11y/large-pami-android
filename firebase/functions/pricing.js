@@ -42,14 +42,14 @@ const BC_RE = /^[0-9A-Za-z-]{3,30}$/;
 const DATE_RE = /^20\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const UNITS = ['u', 'pk', 'ct'];
 const WP_SRC = ['stock', 'auto', 'man'];
-const LINE_KEYS = ['n', 'bc', 'sku', 'qty', 'unit', 'pk', 'ct', 'cost', 'raw', 'chk', 'pid', 'nw', 'skip', 'price', 'wp', 'wpSrc', 'cto', 'nm', 'cat', 'sub', 'dn', 'dnN', 'up', 'rc', 'dk', 'dt', 'bg']; // cat/sub – 26.11.2026: קטגוריה (חובה) ותת קטגוריה (רשות) למוצר חדש
+const LINE_KEYS = ['n', 'bc', 'sku', 'qty', 'unit', 'pk', 'ct', 'cost', 'raw', 'chk', 'pid', 'nw', 'skip', 'price', 'wp', 'wpSrc', 'cto', 'nm', 'cat', 'sub', 'dn', 'dnN', 'up', 'rc', 'dk', 'dt', 'bg', 'bx']; // cat/sub – 26.11.2026: קטגוריה (חובה) ותת קטגוריה (רשות) למוצר חדש
 // dn / dnN / up – 29.11.2026 (חיסכון לפי עובד וממתין לזיכויים): dn = כרטיס העובד (משכורות) שהוריד את המחיר, dnN = שמו כפי שהמסך ראה;
 //   up = 'ok' (המחיר עלה במודע) | 'cr' (צריך חשבונית זיכוי). השרת קובע בעצמו אם העלות ירדה / עלתה (מול העלות במלאי בזמן הסיום)
 const UP_VALS = ['ok', 'cr'];
 // rc / dk / dt / bg – 15.12.2026 (מבצעים בקנייה, PC.dealPlan): rc = עלות רגילה ליחידת מלאי לפני מע"מ, dk = סוג (pct / man / bon / fix),
 //   dt = הערה ("בזכות כפיות ומזלגות"), bg = קבוצת בונוס 1–9. piClaim מחזיר dl: 1 – הסימן לאפליקציה שהשרת מכיר אותם
 const DK_VALS = ['pct', 'man', 'bon', 'fix'];
-const CREATE_KEYS = ['n', 'bc', 'sku', 'qty', 'unit', 'pk', 'ct', 'cost', 'raw', 'chk']; // piCreate: שדות זיהוי בלבד (ליקוי 2)
+const CREATE_KEYS = ['n', 'bc', 'sku', 'qty', 'unit', 'pk', 'ct', 'cost', 'raw', 'chk', 'bx']; // bx – 15.12.2026: מיקום השורה בצילום [עמוד, למעלה, למטה] (0–1000) // piCreate: שדות זיהוי בלבד (ליקוי 2)
 const NAME_MAX = 60; // כמו שם מוצר ב-saveProduct (prodClean) – ליקוי 5
 // שינוי שם וכינויים (משימה 2026-11-14, שלב 2 חלק א'; תשובות 46–54): בשורה nm = "שם במלאי". piFinish: השם החדש הופך לראשי,
 //   והשם הקודם במלאי + השם בחשבונית נשמרים בכינויים (prod.al) – בלי כפילות (השוואה אחרי נרמול, PM.key). כינוי ששווה לשם החדש יוצא
@@ -131,6 +131,7 @@ function cleanLine(l, i, strict) {
   if (l.rc != null && l.rc !== '') { if (isNum(l.rc) && l.rc >= 0 && l.rc <= 1000000) o.rc = Math.round(l.rc * 100) / 100; else fail('bad-price', 'עלות רגילה: מספר בין 0 ל-1,000,000'); }
   if (l.dk != null && l.dk !== '') { if (DK_VALS.includes(l.dk)) o.dk = l.dk; else fail('bad-field', 'סוג מבצע לא תקין'); }
   if (l.dt != null && l.dt !== '') { const v = soft(l.dt, NAME_MAX); if (v) o.dt = v; }
+  if (l.bx != null) { const b = l.bx; if (Array.isArray(b) && b.length === 3 && b.every((v) => Number.isInteger(v)) && b[0] >= 0 && b[0] <= 7 && b[1] >= 0 && b[2] <= 1000 && b[1] < b[2]) o.bx = b.slice(); else fail('bad-field', 'מיקום שורה לא תקין'); }
   if (l.bg != null && l.bg !== '' && l.bg !== 0) { if (Number.isInteger(l.bg) && l.bg >= 1 && l.bg <= 9) o.bg = l.bg; else fail('bad-field', 'קבוצת בונוס: 1 עד 9'); }
   return o;
 }

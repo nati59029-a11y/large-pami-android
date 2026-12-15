@@ -99,4 +99,12 @@ describe('תמחור – חישובים טהורים', () => {
     r = PC.dealPlan([{ pid: 'a', qty: 0, cost: 9 }, { pid: 'a', qty: 10, cost: 5 }]);
     assert.deepEqual(r.G['p:a'], { reg: 5, q: 10, dq: 0, g: 0 }, 'שורה של 0 יחידות לא קובעת את העלות הרגילה');
   });
+  it('invLines – מיקום השורה בצילום (bx, 15.12.2026): עמוד ו-box_2d → [עמוד, למעלה, למטה]; לא תקין – בלי bx; הקבצים זהים', () => {
+    const PL = require('../functions/lib/pricing-lines');
+    const a = fs.readFileSync(path.join(__dirname, '../../app-source/www/pricing-lines.js'), 'utf8');
+    assert.equal(a, fs.readFileSync(path.join(__dirname, '../functions/lib/pricing-lines.js'), 'utf8'));
+    const L = (o) => PL.invLines({ lines: [Object.assign({ name: 'x', qty: 1, price: 2 }, o)] }).lines[0];
+    assert.deepEqual(L({ page: 1, box_2d: [520, 10, 480, 990] }).bx, [1, 480, 520]);
+    for (const o of [{}, { page: 0 }, { box_2d: [1, 2, 3, 4] }, { page: 9, box_2d: [1, 2, 3, 4] }, { page: 0, box_2d: [1, 2, 3] }, { page: 0, box_2d: [5, 0, 5, 9] }, { page: 0, box_2d: [-1, 0, 5, 9] }, { page: '0', box_2d: [1, 2, 3, 4] }]) assert.equal(L(o).bx, undefined, JSON.stringify(o));
+  });
 });
