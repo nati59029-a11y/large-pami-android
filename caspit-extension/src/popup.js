@@ -189,7 +189,7 @@ function stnTxt(t, pend) {
   if (!t || !t.on) return 'כבויה';
   const f = (x) => new Date(x).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
   let s = t.err ? 'פועלת · אין חיבור לשרת (' + t.err + ')' : t.off ? 'פועלת · בקופה לא נבחר "המסוף שמחובר למחשב החנות"' : 'פועלת · מחוברת' + (t.beat ? ' (' + f(t.beat) + ')' : '');
-  if (t.last) s += (t.last.kind === 'ref' ? ' · זיכוי אחרון ' : ' · חיוב אחרון ') + f(t.last.at) + ': ' + (STN_ST[t.last.st] || t.last.st) + ' ' + (t.last.amt / 100).toFixed(2) + ' ₪';
+  if (t.last) s += (t.last.kind === 'ref' ? ' · זיכוי אחרון ' : ' · חיוב אחרון ') + f(t.last.at) + ': ' + (STN_ST[t.last.st] || t.last.st) + ' ' + (t.last.amt / 100).toFixed(2) + ' ₪' + (t.last.via === 'cx' ? ' (דרך הקופה של כספית)' : '');
   if (pend) s += ' · ' + pend + ' תוצאות ממתינות לשליחה';
   return s;
 }
