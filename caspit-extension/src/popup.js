@@ -21,7 +21,7 @@ async function load() {
   $('ppdl').classList.toggle('hide', !(s.pp && (s.pp.n || s.pp.other)));
   $('nm').textContent = s.nm ? nmTxt(s.nm.code) + ' (' + new Date(s.nm.at).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ')' : 'לא נבדק';
   $('nmdl').classList.toggle('hide', !s.nm);
-  $('stn').textContent = stnTxt(s.stn, s.stnPend);
+  $('stn').textContent = stnTxt(s.stn, s.stnPend) + (s.term ? ' · מסוף ' + s.term : ' · חסר מספר המסוף');
   $('stnb').textContent = s.stn && s.stn.on ? 'כיבוי עמדת מסוף האשראי' : 'הפעלת עמדת מסוף אשראי';
   $('sync').disabled = !s.connected || s.busy;
   $('disc').disabled = s.busy;
@@ -158,7 +158,7 @@ const NM_TXT = {
   'nm-missing': 'הגשר לא מותקן – יש להפעיל את install-pinpad-bridge.cmd מתיקיית התוסף',
   'nm-forbidden': 'Chrome חסם את הגשר (ההרשאה לתוסף לא תקינה)',
   'nm-exited': 'תוכנת המסוף נסגרה מיד – כנראה לא מסכימה לעבוד מול התוסף שלנו',
-  'nm-comm': 'תוכנת המסוף ענתה בפורמט לא צפוי',
+  'nm-comm': 'תוכנת המסוף לא ענתה – כנראה הקופה של כספית פתוחה ותופסת את המסוף. סגרו אותה ונסו שוב',
   'nm-timeout': 'אין תשובה מהמסוף (75 שניות)',
   'nm-fail': 'הבדיקה נכשלה',
 };
@@ -170,7 +170,7 @@ $('nmb').addEventListener('click', async () => {
   const r = await send({ t: 'nmTest' });
   $('nmb').disabled = false;
   if (!r || !r.ok) { msg(self.CxPlan.msgOf(r && r.code), 'bad'); return; }
-  msg(nmTxt(r.res.code) + (r.res.sent ? ' · התוצאה נשלחה לאפליקציה' : ''), r.res.ok ? 'ok' : 'bad');
+  msg(nmTxt(r.res.code) + (r.res.ok && !r.res.term ? ' · חסר מספר המסוף – לחצו "מספר המסוף"' : '') + (r.res.sent ? ' · התוצאה נשלחה לאפליקציה' : ''), r.res.ok ? 'ok' : 'bad');
   load();
 });
 $('nmdl').addEventListener('click', async () => {
@@ -189,7 +189,7 @@ function stnTxt(t, pend) {
   if (!t || !t.on) return 'כבויה';
   const f = (x) => new Date(x).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
   let s = t.err ? 'פועלת · אין חיבור לשרת (' + t.err + ')' : t.off ? 'פועלת · בקופה לא נבחר "המסוף שמחובר למחשב החנות"' : 'פועלת · מחוברת' + (t.beat ? ' (' + f(t.beat) + ')' : '');
-  if (t.last) s += (t.last.kind === 'ref' ? ' · זיכוי אחרון ' : ' · חיוב אחרון ') + f(t.last.at) + ': ' + (STN_ST[t.last.st] || t.last.st) + ' ' + (t.last.amt / 100).toFixed(2) + ' ₪';
+  if (t.last) s += (t.last.kind === 'ref' ? ' · זיכוי אחרון ' : ' · חיוב אחרון ') + f(t.last.at) + ': ' + (STN_ST[t.last.st] || t.last.st) + ' ' + (t.last.amt / 100).toFixed(2) + ' ₪' + (t.last.via === 'cx' ? ' (דרך הקופה של כספית)' : '');
   if (pend) s += ' · ' + pend + ' תוצאות ממתינות לשליחה';
   return s;
 }
@@ -202,5 +202,16 @@ $('stnb').addEventListener('click', async () => {
   $('stnb').disabled = false;
   if (!r || !r.ok) { msg(r && r.code === 'stn-nm' ? 'קודם צריך "בדיקת חיבור למסוף" שמצליחה.' : self.CxPlan.msgOf(r && r.code), 'bad'); return; }
   msg(on ? 'עמדת מסוף האשראי כובתה.' : 'עמדת מסוף האשראי פועלת.', 'ok');
+  load();
+});
+
+// 0.1.48: מספר המסוף (TerminalId) – המסוף לא עונה בלעדיו. נשמר רק במחשב הזה
+$('termb').addEventListener('click', async () => {
+  const s = await send({ t: 'status' });
+  const v = prompt('מספר המסוף (TerminalId) – ספרות בלבד.\nמופיע בקובץ C:\\valu\\pinpad_addon\\log.txt בשורה <TerminalId>, או אצל כספית.\nריק = מחיקה.', (s && s.term) || '');
+  if (v === null) return;
+  const r = await send({ t: 'setTerm', term: v.trim() });
+  if (!r || !r.ok) { msg(r && r.code === 'bad-term' ? 'מספר המסוף – ספרות בלבד (עד 12).' : self.CxPlan.msgOf(r && r.code), 'bad'); return; }
+  msg(r.term ? 'מספר המסוף נשמר: ' + r.term : 'מספר המסוף נמחק.', 'ok');
   load();
 });

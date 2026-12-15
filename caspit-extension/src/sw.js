@@ -1139,7 +1139,7 @@ async function hoursBr(tab, months) {
         if (p2.ok) { R = R2; p = p2; out.sep = sp === '\t' ? 'tab' : sp; break; }
       }
     }
-    if (!p.ok) throw P.err('hours-format', `קובץ השעות מכספית במבנה לא מוכר (${R.length} שורות) – השעות לא נשלחו`, { fmt: Object.assign(hrsFmt(R), { why: p.why, at: out.emps.length + out.skip, d: S.fileDiag(R, fk) }) });
+    if (!p.ok) throw P.err('hours-format', `קובץ השעות מכספית במבנה לא מוכר (${R.length} שורות) – השעות לא נשלחו`, { fmt: Object.assign(hrsFmt(R), { why: p.why, at: out.emps.length + out.skip, d: S.fileDiag(R, fk) }, R.dim ? { dim: R.dim } : {}) });
     return { f, R, p };
   };
   for (const row of rows) {
@@ -3045,14 +3045,16 @@ async function nmTest() {
   if (nmBusy) return { ok: false, code: 'busy' };
   nmBusy = true;
   try {
-    const xml = nmXml003(Date.now()), tries = [];
+    // 0.1.48: המסוף עונה ל-003 רק עם מספר המסוף (בלעדיו: ResultCode 10036 – יומן כספית 15.12.2026). ידוע (ppTerm) – מצרפים
+    const term = await get('ppTerm'), hasTerm = !!(term && /^\d{1,12}$/.test(term));
+    const xml = hasTerm ? EMV.status003(Date.now(), term) : nmXml003(Date.now()), tries = [];
     for (const [shape, msg] of [['pos', { positiveUseChannel: true, xml }], ['xml', { xml }]]) {
       const r = await (self.__cxTest.nmSend || nmSend)(msg, NM_MS);
       tries.push({ shape, ms: r.ms, err: r.err || null, raw: r.raw ? PPL.mask(r.raw) : undefined, reply: r.err ? undefined : PPL.clean(r.reply, 0) });
       if (!r.err || r.err === 'nm-missing' || r.err === 'nm-forbidden') break; // ענה / לא מותקן – אין טעם בצורה השנייה
     }
     const last = tries[tries.length - 1];
-    const res = { v: 1, kind: 'nm', ver: VER, at: Date.now(), ok: !last.err, code: last.err || 'ok', tries };
+    const res = { v: 1, kind: 'nm', ver: VER, at: Date.now(), ok: !last.err, code: last.err || 'ok', tries, term: hasTerm };
     await set({ nm: res });
     try { if (await get('token')) await (await api()).call('report', { kind: 'disc', data: res }); res.sent = true; } catch (e) { res.sent = false; }
     await set({ nm: res });
@@ -3084,11 +3086,69 @@ const stnSet = async (o) => set({ stn: Object.assign({}, (await get('stn')) || {
 async function stnTerm(shape) {
   const t = await get('ppTerm');
   if (t && /^\d{1,12}$/.test(t)) return t;
-  const r = await (self.__cxTest.nmSend || nmSend)(stnMsg(shape, EMV.status003(Date.now())), 75e3);
+  const r = await ppSendAny(shape, EMV.status003(Date.now()), 75e3);
   const term = r.err ? '' : (EMV.tags(EMV.xmlOf(r.reply)).TerminalId || '');
   if (!/^\d{1,12}$/.test(term)) { const e = new Error('no-term'); e.code = r.err || 'no-term'; throw e; }
   await set({ ppTerm: term });
   return term;
+}
+// 0.1.48: הסיבה בעברית, לקופה (גם בטאבלט)
+function stnWhy(c) {
+  if (c === 'no-term') return 'חסר מספר המסוף במחשב (בחלון הרובוט: "מספר המסוף")';
+  if (c === 'nm-comm') return 'הקופה של כספית פתוחה במחשב ותופסת את המסוף – סגרו אותה ונסו שוב';
+  if (c === 'nm-missing' || c === 'nm-forbidden') return 'הגשר למסוף לא מותקן במחשב';
+  if (c === 'nm-timeout') return 'המסוף לא ענה';
+  return 'המסוף לא זמין (' + String(c || 'fail').slice(0, 20) + ')';
+}
+// 0.1.50 (בקשת בעל העסק 15.12.2026): כשהקופה של כספית פתוחה, תוכנת המסוף (PinPadAddon) רצה אצלה ותופסת את המסוף – עותק שני שלנו נסגר מיד.
+// אז שולחים את הבקשה בדיוק כמו הקופה של כספית: מתוך הלשונית שלה, chrome.runtime.sendMessage לתוסף של כספית ({ method:'pinpad_addon', useChannel, message:{xml} }
+// – המבנה מדוח ההאזנה 12.12). שום דבר במסך הקופה לא משתנה (לא נוגעים ב-DOM); רק הודעה אחת לכל פקודה. אין לשונית / אין חיבור – הגשר הרגיל (nmSend).
+const CX_PP_EXT = 'cmocchjblapfodknpnamoiebikflhobo'; // התוסף של כספית (allowed_origins של com.google.chrome.valu.pinpad_addon במחשב החנות)
+async function cxTab() {
+  const ts = await ppTabs();
+  ts.sort((a, b) => (BO_RE.test(a.url) ? 1 : 0) - (BO_RE.test(b.url) ? 1 : 0)); // קודם דף הקופה, אחר כך המשרד האחורי
+  return ts[0] || null;
+}
+// בתוך הלשונית של כספית (MAIN): הודעה אחת לתוסף של כספית → { reply } | { err, raw }
+function cxPPIn(id, xml, ms) {
+  return new Promise((res) => {
+    const rt = window.chrome && window.chrome.runtime;
+    if (!rt || typeof rt.sendMessage !== 'function') { res({ err: 'cx-noconn', raw: 'no-runtime' }); return; }
+    let done = false;
+    const fin = (o) => { if (!done) { done = true; clearTimeout(t); res(o); } };
+    const t = setTimeout(() => fin({ err: 'nm-timeout' }), ms);
+    try {
+      rt.sendMessage(id, { method: 'pinpad_addon', useChannel: true, message: { xml } }, (r) => {
+        const e = window.chrome.runtime.lastError;
+        if (e) { const m = String(e.message || ''); fin({ err: /establish|receiving end|not exist|invalid/i.test(m) ? 'cx-noconn' : 'cx-err', raw: m.slice(0, 120) }); return; }
+        fin({ reply: r === undefined ? null : r });
+      });
+    } catch (e) { fin({ err: 'cx-noconn', raw: String(e.message || '').slice(0, 120) }); }
+  });
+}
+// תשובת התוסף של כספית: { request: { body, result: '<xml>' } } (דוח ההאזנה) – או מחרוזת / שדה result ישיר
+function cxXml(r) {
+  if (r && typeof r === 'object' && r.request && typeof r.request === 'object' && typeof r.request.result === 'string') return r.request.result;
+  return EMV.xmlOf(r);
+}
+async function cxSend(tabId, xml, ms) {
+  if (self.__cxTest.cxSend) return self.__cxTest.cxSend(tabId, xml, ms);
+  const t0 = Date.now();
+  let r;
+  try { r = await inMain(tabId, cxPPIn, [CX_PP_EXT, xml, ms]); } catch (e) { r = { err: 'cx-noconn', raw: String(e.message || '').slice(0, 120) }; }
+  if (!r || typeof r !== 'object') r = { err: 'cx-noconn' };
+  if (r.err) return Object.assign({ ms: Date.now() - t0 }, r);
+  const x = cxXml(r.reply);
+  return x ? { reply: x, ms: Date.now() - t0 } : { err: 'cx-bad', ms: Date.now() - t0 };
+}
+// פקודה אחת למסוף: דרך הקופה של כספית אם היא פתוחה, אחרת (או אם אין שם חיבור – לא נשלח כלום) הגשר שלנו. via לתצוגה במחשב
+async function ppSendAny(shape, xml, ms) {
+  const tab = await (self.__cxTest.cxTab || cxTab)();
+  if (tab) {
+    const r = await cxSend(tab.id, xml, ms);
+    if (r.err !== 'cx-noconn') return Object.assign({ via: 'cx' }, r);
+  }
+  return Object.assign({ via: 'nm' }, await (self.__cxTest.nmSend || nmSend)(stnMsg(shape, xml), ms));
 }
 const stnMsg = (shape, xml) => (shape === 'xml' ? { xml } : { positiveUseChannel: true, xml });
 // חיוב אחד במסוף → { st, appr?, last4?, msg? } לשרת. code – לתצוגה במחשב בלבד
@@ -3099,18 +3159,20 @@ async function stnCharge(job) {
   const shape = nm && nm.ok && nm.tries ? (nm.tries.find((x) => !x.err) || {}).shape : 'pos';
   let term;
   try { term = await stnTerm(shape); } catch (e) {
-    return { r: { st: 'cancel', msg: 'המסוף לא זמין (' + String(e.code || 'fail').slice(0, 20) + ') – ' + (ref ? 'לא זוכה' : 'לא חויב') }, code: 'term-' + (e.code || 'fail') }; // 001 לא נשלח
+    return { r: { st: 'cancel', msg: stnWhy(e.code) + ' – ' + (ref ? 'לא זוכה' : 'לא חויב') }, code: 'term-' + (e.code || 'fail') }; // 001 לא נשלח
   }
   const ka = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 20e3); // ה-service worker נשאר ער בזמן החיוב
   let r;
-  try { r = await (self.__cxTest.nmSend || nmSend)(stnMsg(shape, EMV.sale001(job.amt, term, Date.now(), ref)), STN_NM_MS); } finally { clearInterval(ka); }
+  try { r = await ppSendAny(shape, EMV.sale001(job.amt, term, Date.now(), ref), STN_NM_MS); } finally { clearInterval(ka); }
+  // 0.1.48: nm-comm תוך שניות = עותק אחר של תוכנת המסוף (הקופה של כספית פתוחה) תופס אותו; העותק שלנו נסגר בלי לקרוא את הבקשה – לא נשלח כלום למסוף
+  if (r.err === 'nm-comm' && r.ms < 5000) return { r: { st: 'cancel', msg: stnWhy('nm-comm') + ' – ' + (ref ? 'לא זוכה' : 'לא חויב') }, code: r.err };
   if (r.err === 'nm-missing' || r.err === 'nm-forbidden') return { r: { st: 'cancel', msg: 'הגשר למסוף לא מותקן במחשב – ' + (ref ? 'לא זוכה' : 'לא חויב') }, code: r.err };
-  if (r.err) return { r: { st: 'unk', msg: 'אין תשובה מהמסוף – בדקו במסוף אם ' + (ref ? 'הזיכוי' : 'החיוב') + ' עבר' }, code: r.err };
+  if (r.err) return { r: { st: 'unk', msg: 'אין תשובה מהמסוף – בדקו במסוף אם ' + (ref ? 'הזיכוי' : 'החיוב') + ' עבר' }, code: r.err, via: r.via };
   const c = EMV.classify001(EMV.xmlOf(r.reply));
   const out = { st: c.st };
   if (c.st === 'ok') { out.appr = c.appr; out.last4 = c.last4; if (c.brand) out.brand = c.brand; }
   if (c.msg) out.msg = c.msg;
-  return Object.assign({ r: out, code: c.code, ms: r.ms }, c.shape ? { shape: String(c.shape).slice(0, 40) } : {});
+  return Object.assign({ r: out, code: c.code, ms: r.ms, via: r.via }, c.shape ? { shape: String(c.shape).slice(0, 40) } : {});
 }
 // שליחת תוצאה – 3 ניסיונות; לא הצליח → stnPend (נשלח שוב בסבב הבא). שגיאה ודאית מהשרת (העסקה כבר הוכרעה / לא נלקחה) – לא חוזרים
 async function stnDone(id, r) {
@@ -3136,6 +3198,9 @@ async function stnLoop() {
   if (stnRun) return;
   stnRun = true;
   let fails = 0;
+  // 0.1.48: Chrome מכבה service worker אחרי 30 שניות בלי קריאה ל-API של התוסף, וגם באמצע fetch (ההמתנה לעבודה – עד 25 שניות + רשת).
+  // אז הלולאה מתה, והחיוב מהטאבלט חיכה עד ההתעוררות הבאה (התראה כל דקה) – דקה של המתנה (15.12.2026). פעימה כל 15 שניות כל עוד העמדה פועלת
+  const ka = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 15e3);
   try {
     for (;;) {
       const st = (await get('stn')) || {};
@@ -3157,10 +3222,10 @@ async function stnLoop() {
       nmBusy = true;
       let res;
       try { res = await stnCharge(j.job); } catch (e) { res = { r: { st: 'unk', msg: 'תקלה בעמדה – בדקו במסוף' }, code: 'crash' }; } finally { nmBusy = false; }
-      await stnSet({ last: Object.assign({ at: Date.now(), amt: j.job.amt, kind: j.job.kind === 'ref' ? 'ref' : 'sale', st: res.r.st, code: String(res.code || '').slice(0, 30), ms: res.ms || null }, res.shape ? { shape: res.shape } : {}) });
+      await stnSet({ last: Object.assign({ at: Date.now(), amt: j.job.amt, kind: j.job.kind === 'ref' ? 'ref' : 'sale', st: res.r.st, code: String(res.code || '').slice(0, 30), ms: res.ms || null }, res.shape ? { shape: res.shape } : {}, res.via ? { via: res.via } : {}) });
       await stnDone(j.job.id, res.r);
     }
-  } finally { stnRun = false; }
+  } finally { clearInterval(ka); stnRun = false; }
 }
 async function stnKick() { const st = await get('stn'); if (st && st.on) stnLoop().catch(() => { stnRun = false; }); }
 async function stnToggle(on) {
@@ -3177,7 +3242,7 @@ async function handle(m) {
     const [token, st, run, biz, disc, discSt, d] = await Promise.all([get('token'), get('st'), get('run'), get('biz'), get('disc'), get('discSt'), chrome.alarms.get('daily')]);
     return { ok: true, connected: !!token, backend: self.CX_CFG.backend, ver: VER, biz: biz || null, st: st || {}, sched: await sched(), next: d ? d.scheduledTime : null, busy,
       run: run ? { st: run.st, step: run.step, day: run.days && run.days[run.day], days: (run.days || []).length, err: run.err, retryAt: run.retryAt, manual: run.manual, req: !!run.req } : null,
-      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null, promo: (await get('promoSt')) || null, promoHalt: (await get('promoHalt')) || null, pp: ppSum(await get('pp')), nm: (await get('nm')) ? { at: (await get('nm')).at, code: (await get('nm')).code } : null, stn: (await get('stn')) || null, stnPend: ((await get('stnPend')) || []).length };
+      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null, promo: (await get('promoSt')) || null, promoHalt: (await get('promoHalt')) || null, pp: ppSum(await get('pp')), nm: (await get('nm')) ? { at: (await get('nm')).at, code: (await get('nm')).code } : null, stn: (await get('stn')) || null, term: (await get('ppTerm')) || '', stnPend: ((await get('stnPend')) || []).length };
   }
   if (m.t === 'syncNow') { if (busy) return { ok: false, code: 'busy' }; startRun({ manual: true }).catch(() => {}); return { ok: true }; }
   if (m.t === 'disc') { if (busy) return { ok: false, code: 'busy' }; runDisc().catch(() => {}); return { ok: true }; }
@@ -3189,6 +3254,8 @@ async function handle(m) {
   if (m.t === 'ppStop') return ppStop('stop');
   if (m.t === 'ppSend') return ppSend();
   if (m.t === 'nmTest') return nmTest(); // 0.1.39
+  // 0.1.48: מספר המסוף (TerminalId) – מוקלד בחלון הרובוט; נשמר רק במחשב, לא נשלח לשרת. ריק = מחיקה
+  if (m.t === 'setTerm') { const t = String(m.term || '').trim(); if (t && !/^\d{1,12}$/.test(t)) return { ok: false, code: 'bad-term' }; if (t) await set({ ppTerm: t }); else await chrome.storage.local.remove('ppTerm'); return { ok: true, term: t }; }
   if (m.t === 'stnOn') return stnToggle(true);
   if (m.t === 'stnOff') return stnToggle(false);
   if (m.t === 'getNM') { const r = await get('nm'); return r ? { ok: true, rep: r } : { ok: false, code: 'none' }; }
@@ -3225,4 +3292,4 @@ const promoTest = async (h) => { const t = await ownTab(false); try { return awa
 // promoVals (0.1.33): ערכי המבצעים לבד (בלי כל ההיכרות), מרשימת המבצעים בכתובת הנתונה; יומן הרשת מודלק לפני ומכובה בסוף
 // הנעילה busy גם כאן (כמו runDisc): בלעדיה alarm של חצי שעה מריץ prodTick באותה לשונית באמצע הבדיקה. מחכים לריצה שכבר רצה (עד 10 דקות)
 const promoValsTest = async (h) => { for (const end = Date.now() + 600e3; busy && Date.now() < end;) await sleep(500); if (busy) return { st: 'busy' }; busy = true; let t; try { t = await ownTab(false); await inMain(t, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {}); return await promoVals(t, h || '#/advanced-promotions'); } finally { busy = false; await inMain(t, () => window.__cxHook && window.__cxHook.discover(false)).catch(() => {}); } };
-self.__cxTest = { nmTest, nmXml003, nmSend: null, stnLoop, stnCharge, stnToggle, ppUrl, ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };
+self.__cxTest = { nmTest, nmXml003, nmSend: null, cxSend: null, cxTab: null, cxXml, stnLoop, stnCharge, stnToggle, handle, ppUrl, ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };

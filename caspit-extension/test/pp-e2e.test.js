@@ -221,3 +221,76 @@ test('0.1.39: עמדת מסוף – לא מופעלת בלי בדיקת חיבו
   assert.equal(r.nmMsgs.filter((x) => /<Command>003</.test(x)).length, 1, '003 פעם אחת – מספר המסוף נשמר');
   assert.equal(r.pend.length, 1); assert.equal(r.pend[0].id, 'K1_crabcdef02');
 });
+
+// 0.1.48: מספר המסוף מוקלד בחלון הרובוט (המסוף לא עונה ל-003 בלעדיו – ResultCode 10036); הקופה של כספית תופסת את המסוף → nm-comm מהיר = בוטל עם סיבה ברורה
+test('0.1.48: setTerm; בדיקת חיבור עם מספר המסוף; no-term ו-nm-comm – הודעה ברורה ולא חויב', async () => {
+  const r = await sw.evaluate(async () => {
+    const T = self.__cxTest;
+    await chrome.storage.local.remove(['ppTerm']);
+    const bad = await T.handle({ t: 'setTerm', term: '12a' });
+    const nmMsgs = [];
+    let mode = 'noterm';
+    T.nmSend = async (m) => {
+      nmMsgs.push(m.xml);
+      if (mode === 'comm') return { err: 'nm-comm', raw: 'Error when communicating with the native messaging host.', ms: 380 };
+      if (/<Command>003</.test(m.xml)) return { reply: { result: '<Response><Command>3</Command><ResultCode>10036</ResultCode><Status>2000</Status><AshStatus>417</AshStatus></Response>' }, ms: 5 };
+      return { reply: { result: '<EMV_Output><ResultCode>0</ResultCode></EMV_Output>' }, ms: 5 };
+    };
+    try {
+      const t0 = await T.nmTest();
+      const c1 = await T.stnCharge({ id: 'K1_x1', amt: 100 });
+      const ok = await T.handle({ t: 'setTerm', term: ' 6328947 ' });
+      const st = await T.handle({ t: 'status' });
+      nmMsgs.length = 0;
+      const t1 = await T.nmTest();
+      mode = 'comm';
+      const c2 = await T.stnCharge({ id: 'K1_x2', amt: 100 });
+      const c3 = await T.stnCharge({ id: 'K1_x3', amt: 100, kind: 'ref' });
+      const clr = await T.handle({ t: 'setTerm', term: '' });
+      const left = (await chrome.storage.local.get('ppTerm')).ppTerm;
+      return { bad, t0: t0.res, c1, ok, term: st.term, msg003: nmMsgs[0], t1: t1.res, c2, c3, clr, left };
+    } finally { T.nmSend = null; await chrome.storage.local.remove(['ppTerm', 'nm']); }
+  });
+  assert.equal(r.bad.code, 'bad-term');
+  assert.equal(r.t0.ok, true); assert.equal(r.t0.term, false);
+  assert.equal(r.c1.r.st, 'cancel'); assert.match(r.c1.r.msg, /חסר מספר המסוף/); assert.match(r.c1.r.msg, /לא חויב/);
+  assert.equal(r.ok.term, '6328947'); assert.equal(r.term, '6328947');
+  assert.match(r.msg003, /<Command>003<\/Command>[\s\S]*<TerminalId>6328947</); assert.equal(r.t1.term, true);
+  assert.equal(r.c2.r.st, 'cancel'); assert.match(r.c2.r.msg, /הקופה של כספית/); assert.match(r.c2.r.msg, /לא חויב/);
+  assert.equal(r.c3.r.st, 'cancel'); assert.match(r.c3.r.msg, /לא זוכה/);
+  assert.equal(r.clr.ok, true); assert.equal(r.left, undefined);
+});
+
+// 0.1.50: הקופה של כספית פתוחה → החיוב נשלח דרכה (התוסף של כספית), לא דרך הגשר; אין חיבור שם → הגשר; תשובת התוסף של כספית { request: { result } }
+test('0.1.50: חיוב דרך הקופה של כספית כשהיא פתוחה; אין חיבור שם – הגשר', async () => {
+  const r = await sw.evaluate(async () => {
+    const T = self.__cxTest;
+    await chrome.storage.local.set({ ppTerm: '6328947' });
+    const cx = [], nm = [];
+    let cxMode = 'ok';
+    T.cxTab = async () => ({ id: 77, url: 'https://caspit.valu.co.il/' });
+    T.cxSend = async (tabId, xml) => {
+      cx.push({ tabId, xml });
+      if (cxMode === 'noconn') return { err: 'cx-noconn', ms: 3 };
+      if (cxMode === 'timeout') return { err: 'nm-timeout', ms: 120000 };
+      return { reply: T.cxXml({ request: { body: { xml }, result: '<?xml version="1.0"?><EMV_Output><ResultCode>0</ResultCode><Status>0</Status><AshStatus>0</AshStatus><AuthManpikNo>0766964</AuthManpikNo><Pan>458012******1234</Pan><CardName>בהז הזיו</CardName></EMV_Output>' } }), ms: 9 };
+    };
+    T.nmSend = async (m) => { nm.push(m.xml); return { reply: { result: '<EMV_Output><ResultCode>0</ResultCode><Status>0</Status><AshStatus>0</AshStatus><AuthNo>0123456</AuthNo><Pan>458012******9876</Pan></EMV_Output>' }, ms: 5 }; };
+    try {
+      const a = await T.stnCharge({ id: 'K1_a', amt: 100 });
+      cxMode = 'noconn';
+      const b = await T.stnCharge({ id: 'K1_b', amt: 100 });
+      cxMode = 'timeout';
+      const c = await T.stnCharge({ id: 'K1_c', amt: 100 });
+      T.cxTab = async () => null;
+      const d = await T.stnCharge({ id: 'K1_d', amt: 100 });
+      return { a, b, c, d, cx, nmN: nm.length };
+    } finally { T.cxSend = null; T.cxTab = null; T.nmSend = null; await chrome.storage.local.remove(['ppTerm']); }
+  });
+  assert.equal(r.a.via, 'cx'); assert.deepEqual(r.a.r, { st: 'ok', appr: '0766964', last4: '1234', brand: 'ויזה זהב' });
+  assert.equal(r.cx[0].tabId, 77); assert.match(r.cx[0].xml, /<Command>001<[\s\S]*<TerminalId>6328947<[\s\S]*<Amount>100</);
+  assert.equal(r.b.via, 'nm'); assert.equal(r.b.r.last4, '9876');
+  assert.equal(r.c.via, 'cx'); assert.equal(r.c.r.st, 'unk', 'נשלח דרך כספית ולא חזרה תשובה – לא ודאי, לא מנסים שוב בגשר');
+  assert.equal(r.d.via, 'nm');
+  assert.equal(r.nmN, 2);
+});

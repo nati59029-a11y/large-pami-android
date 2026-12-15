@@ -54,7 +54,12 @@ function last4Of(t) {
 // צורת מספר הכרטיס בלי ספרות (ספרה → 9) – לאבחון בלבד, כשלא זוהו 4 ספרות
 function panShape(t) { for (const k of MASKED) if (t[k]) return k + ':' + String(t[k]).slice(0, 30).replace(/\d/g, '9').replace(/[A-Za-z]/g, 'a'); return ''; }
 // שם הכרטיס (CardName) – בלי ספרות, עד 20 תווים
-function brandOf(t) { const v = String(t.CardName || '').replace(/[\u0000-\u001f\d<>&]/g, '').trim().slice(0, 20); return v; }
+// 0.1.49: המסוף מחזיר שם כרטיס בעברית בסדר תצוגה הפוך ("בהז הזיו" = ויזה זהב – חיוב אמיתי 15.12.2026). שם בלי אותיות לטיניות שיש בו עברית – הופכים את סדר התווים
+function brandOf(t) {
+  let v = String(t.CardName || '').replace(/[\u0000-\u001f\d<>&]/g, '').replace(/\s+/g, ' ').trim();
+  if (/[\u0590-\u05ff]/.test(v) && !/[A-Za-z]/.test(v)) v = Array.from(v).reverse().join('').replace(/[()[\]{}]/g, (c) => ({ '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{' })[c]);
+  return v.slice(0, 20);
+}
 function apprOf(t) { for (const k of APPR) { const v = t[k]; if (v && /^[A-Za-z0-9-]{1,20}$/.test(v) && !zero(v)) return v; } return ''; }
 // סיווג תשובת חיוב (001). → { st:'ok'|'no'|'unk', appr?, last4?, code, msg? }
 function classify001(xml) {
