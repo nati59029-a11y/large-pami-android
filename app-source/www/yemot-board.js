@@ -7,12 +7,12 @@
 'use strict';
 if(typeof ACT==='undefined'||!window.ylApi)return;
 const A=window.ylApi;
-const SLOTS={'1':'recipes','2':'promos','3':'updates','4':'hours',open:'opening'}; // מסך ← שלוחה
-const NAME={recipes:'שלוחה 1 · מתכונים',promos:'שלוחה 2 · מבצעים',updates:'שלוחה 3 · עדכונים',hours:'שלוחה 4 · שעות וכתובת',opening:'הודעת הפתיחה'};
+const SLOTS={'1':'recipes','2':'promos','3':'updates','4':'hours',w:'winners',open:'opening'}; // מסך ← שלוחה
+const NAME={recipes:'שלוחה 1 · מתכונים',promos:'שלוחה 2 · מבצעים',updates:'שלוחה 3 · עדכונים',hours:'שלוחה 4 · שעות וכתובת',winners:'זוכה השבוע',opening:'הודעת הפתיחה'};
 // שם השלוחה לפי מבנה השלוחות הנוכחי (משימה 2026-11-17: "כל התוכן בשלוחה אחת"); בלי מידע – השמות הקבועים
-const TNAME={recipes:'מתכונים',promos:'מבצעים',updates:'עדכונים',hours:'שעות וכתובת'};
+const TNAME={recipes:'מתכונים',promos:'מבצעים',updates:'עדכונים',hours:'שעות וכתובת',winners:'זוכה השבוע'};
 const nm=slot=>A.extN&&TNAME[slot]?`שלוחה ${A.extN(slot)} · ${TNAME[slot]}`:NAME[slot];
-const TYPE={recipes:'מתכון',promos:'מבצע',updates:'עדכון',hours:'שעות וכתובת'}; // סוג ההודעה, כשכמה סוגים חולקים שלוחה
+const TYPE={recipes:'מתכון',promos:'מבצע',updates:'עדכון',hours:'שעות וכתובת',winners:'זוכה השבוע'}; // סוג ההודעה, כשכמה סוגים חולקים שלוחה
 const typeTag=(slot,x)=>x.type&&TYPE[x.type]?tag('t2',TYPE[x.type]):''; // השרת שולח type רק בשלוחה משותפת
 const SCR=Object.fromEntries(Object.entries(SLOTS).map(([a,s])=>[s,a]));
 const WHY={removed:'הורדה',expired:'פג תוקף',replaced:'הוחלפה',['legacy-removed']:'קובץ ותיק שהוסר'};

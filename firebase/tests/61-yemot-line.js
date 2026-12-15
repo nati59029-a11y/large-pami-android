@@ -712,8 +712,9 @@ describe('ימות שלב 2: תוכן שלוחות, שכבת קול, מילון,
     assert.equal((await call('removeLineItem', 'u_mgr', { requestId: rid(), id: 'fake00000d' })).error.details.reason, 'bad-slot');
     assert.equal(M.state.requests.length, 0);
     const { safePath } = require(LINE)._core;
-    assert.deepEqual(['ivr2:1/001.tts', 'ivr2:4/999.wav', 'ivr2:/M1000.tts', 'ivr2:1/000.tts', 'ivr2:2/001.tts', 'ivr2:/M0000.tts', 'ivr2:1/../5/ext.ini', 'ivr2:5/001.tts'].map(safePath),
-      [true, true, true, false, false, false, false, false]);
+    // זוכה השבוע (משימה 2026-12-15): פריט של האפליקציה בשלוחה 5 (מבנה רגיל) – מותר להסרה לפי מזהה. שלוחה 6 – לא
+    assert.deepEqual(['ivr2:1/001.tts', 'ivr2:4/999.wav', 'ivr2:/M1000.tts', 'ivr2:1/000.tts', 'ivr2:2/001.tts', 'ivr2:/M0000.tts', 'ivr2:1/../5/ext.ini', 'ivr2:5/001.tts', 'ivr2:5/000.tts', 'ivr2:6/001.tts'].map(safePath),
+      [true, true, true, false, false, false, false, true, false, false]);
   });
 
   // ---------------- 10. getLineState ----------------
@@ -732,7 +733,7 @@ describe('ימות שלב 2: תוכן שלוחות, שכבת קול, מילון,
     const all = await call('getLineState', 'u_emp', {});
     assert.deepEqual(Object.keys(all.result.slots).sort(), ['recipes', 'updates']);
     const m = await call('getLineState', 'u_mgr', {});
-    assert.deepEqual(Object.keys(m.result.slots).sort(), ['hours', 'opening', 'recipes', 'updates']);
+    assert.deepEqual(Object.keys(m.result.slots).sort(), ['hours', 'opening', 'recipes', 'updates', 'winners']);
     assert.equal((await call('getLineState', 'u_mgr', { slots: ['bad'] })).error.details.reason, 'bad-input');
     assert.equal(M.state.requests.length, 0);
   });
@@ -1046,10 +1047,10 @@ describe('ימות שלב 2: תוכן שלוחות, שכבת קול, מילון,
 
   it('ש4 getLineState: אורך הקלטה לכל שלוחה (פתיחה 60) ו-canRecord לפי תפקיד', async () => {
     const e = await call('getLineState', 'u_emp', {});
-    assert.deepEqual(e.result.limits.recordSecBySlot, { recipes: 120, promos: 120, updates: 120, hours: 120, opening: 60 });
-    assert.deepEqual(e.result.limits.canRecord, { recipes: true, promos: true, updates: true, hours: false, opening: false });
+    assert.deepEqual(e.result.limits.recordSecBySlot, { recipes: 120, promos: 120, updates: 120, hours: 120, winners: 120, opening: 60 });
+    assert.deepEqual(e.result.limits.canRecord, { recipes: true, promos: true, updates: true, hours: false, winners: false, opening: false });
     const m = await call('getLineState', 'u_mgr', {});
-    assert.deepEqual(m.result.limits.canRecord, { recipes: true, promos: true, updates: true, hours: true, opening: true });
+    assert.deepEqual(m.result.limits.canRecord, { recipes: true, promos: true, updates: true, hours: true, winners: true, opening: true });
     assert.equal(M.state.requests.length, 0);
   });
 

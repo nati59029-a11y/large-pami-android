@@ -8,8 +8,8 @@
 (function(){
 'use strict';
 if(typeof V==='undefined'||typeof ACT==='undefined')return;
-const DK=(typeof LK==='function'?LK:(k=>k))('lp-yl-draft'),ID=/^[A-Za-z0-9_-]{8,64}$/,MG=['4','open','lex','cfg'];
-const DEF={recipes:2500,updates:800,hours:600,opening:600,promo:400,lex:8000,recordSec:120,tempMaxDays:60,promoMaxDays:60}; // ברירות מחדל לפי החוזה; השרת מחזיר את הערכים האמיתיים ב-getLineState
+const DK=(typeof LK==='function'?LK:(k=>k))('lp-yl-draft'),ID=/^[A-Za-z0-9_-]{8,64}$/,MG=['4','open','lex','cfg','w'];
+const DEF={recipes:2500,updates:800,hours:600,winners:600,opening:600,promo:400,lex:8000,recordSec:120,tempMaxDays:60,promoMaxDays:60}; // ברירות מחדל לפי החוזה; השרת מחזיר את הערכים האמיתיים ב-getLineState
 const LEX_DENY='רק מנהל יכול לשנות את מילון ההגייה.';
 const MSG={ // הודעות לפי reason מהשרת (גיבוי, אם ההודעה מהשרת לא בעברית)
  'tzintuk-manager-only':'רק מנהל יכול לשלוח צינתוק. אפשר לשלוח לקו בלי צינתוק.','manual-manager-only':'רק מנהל יכול להוסיף מבצע ידני.',
@@ -36,9 +36,9 @@ const Y={d:{},uid:null,st:null,files:null,modes:{},rec:null,recBusy:false,c:null
 function getD(){const u=(SY&&SY.uid)||'';if(Y.uid===u)return Y.d;Y.uid=u;try{const o=JSON.parse(localStorage.getItem(DK)||'null');Y.d=o&&o.uid===u&&o.d&&typeof o.d==='object'?o.d:{}}catch(e){Y.d={}}return Y.d}
 function save(){try{localStorage.setItem(DK,JSON.stringify({uid:Y.uid,d:Y.d}))}catch(e){}}
 const lim=()=>Object.assign({},DEF,(Y.st&&Y.st.r&&Y.st.r.limits)||{});
-const SLACT={recipes:'1',promos:'2',updates:'3',hours:'4',opening:'open'}; // שלוחה (שם בשרת) ← מסך באפליקציה
+const SLACT={recipes:'1',promos:'2',updates:'3',hours:'4',winners:'w',opening:'open'}; // שלוחה (שם בשרת) ← מסך באפליקציה
 // מבנה השלוחות (משימה 2026-11-17): מ-getLineState (layout). עד שנטען – המבנה הרגיל. single = כל התוכן בשלוחה אחת.
-const DEXT={recipes:'1',promos:'2',updates:'3',hours:'4'};
+const DEXT={recipes:'1',promos:'2',updates:'3',hours:'4',winners:'5'}; // winners: 3 ב"שלוחה אחת", 5 במבנה הרגיל (מהשרת)
 const LY=()=>{const l=Y.st&&Y.st.r&&Y.st.r.layout;return l&&l.exts?l:{single:false,ext:'1',exts:DEXT}};
 const xn=slot=>String(LY().exts[slot]||DEXT[slot]); // מספר השלוחה שאליה עולה סוג התוכן עכשיו
 const lySig=()=>JSON.stringify(LY().exts)+(['','cfg'].includes(cur().a||'')?(Y.st?'1':'0'):''); // במסך הראשי ובהגדרות הקו: גם "נטען" (כרטיס ההגדרה מוצג רק אחרי טעינה)
@@ -81,8 +81,8 @@ function sync(f,max){ // מעדכן מונה וכפתור שליחה בלי לב
  const b=box(f),v=b?b.value:'',c=document.getElementById('ylc_'+f),g=document.getElementById('ylgo_'+f);
  if(c)c.textContent=v.length+' / '+max;
  if(g)g.disabled=!v.trim()||v.length>max}
-const FMAX=f=>({r:lim().recipes,u:lim().updates,h:lim().hours,o:lim().opening,m:lim().promo,x:lim().lex})[f];
-INP.ylin=el=>{const f=el.dataset.f;getD()[f]=el.value;save();sync(f,FMAX(f));if(f==='x')lexInfo()};
+const FMAX=f=>({r:lim().recipes,u:lim().updates,h:lim().hours,w:lim().winners,o:lim().opening,m:lim().promo,x:lim().lex})[f];
+INP.ylin=el=>{const f=el.dataset.f;getD()[f]=el.value;if(f==='w')getD().wEd=true;save();sync(f,FMAX(f));if(f==='x')lexInfo()};
 function setBox(f,v){const b=box(f);if(b){b.value=v;sync(f,FMAX(f))}}
 const field=(f,label,rows,ph)=>{const v=getD()[f]==null?'':String(getD()[f]);return`<label class="f"><span>${label}</span><textarea id="yl_${f}" rows="${rows}" dir="auto" data-i="ylin" data-f="${f}"${ph?` placeholder="${esc(ph)}"`:''}>${esc(v)}</textarea><span class="note" id="ylc_${f}" dir="ltr" style="text-align:left;margin:4px 0 0">${v.length} / ${FMAX(f)}</span></label>`};
 const sendBtn=(f,s,txt)=>`<button class="btn w" id="ylgo_${f}" data-a="ylSend" data-s="${s}"${String(getD()[f]||'').trim()?'':' disabled'}>${txt||'שלח לקו…'}</button>`;
@@ -110,13 +110,13 @@ V.yl=a=>{a=a||'';
  if(!ylOk())return{t:'שלוחות הקו',h:'<div class="empty">אין לך הרשאה לשלוחות הקו. פנו למנהל.</div>'};
  if(MG.includes(a)&&!isA())return{t:'שלוחות הקו',h:'<div class="empty">הפעולה הזו מותרת למנהל בלבד.</div>'};
  getD();setTimeout(()=>ylLoad(a),0);Y.ly=lySig();
- return({'':vMain,'1':vRecipes,'2':vPromos,'3':vUpdates,'4':vHours,open:vOpen,lex:vLex,cfg:vCfg}[a]||vMain)()};
+ return({'':vMain,'1':vRecipes,'2':vPromos,'3':vUpdates,'4':vHours,w:vWin,open:vOpen,lex:vLex,cfg:vCfg}[a]||vMain)()};
 function vMain(){const m=isA(),ly=LY();
  return{t:'שלוחות הקו',s:m?'מנהל':'עובד',h:`<p class="note" style="margin:0 0 12px">בוחרים שלוחה, כותבים או מקליטים, שומעים איך זה ייראה, ורק אחרי אישור זה עולה לקו.${ly.single?` כל התוכן עולה עכשיו לשלוחה ${esc(ly.ext)}, והחדש מושמע ראשון.`:''}</p>${m?'<div id="ylVoice"></div>':''}
  ${opt('1',`שלוחה ${xn('recipes')} · מתכונים`,'כתיבה או סריקה מצילום · החדש מושמע ראשון')}
  ${opt('2',`שלוחה ${xn('promos')} · מבצעים`,'בחירת מבצע מהמדף, תיקון נוסח ושליחה')}
  ${opt('3',`שלוחה ${xn('updates')} · עדכונים`,'הקלדה או הקלטה · החדש מושמע ראשון')}
- ${m?`${opt('4',`שלוחה ${xn('hours')} · שעות וכתובת`,'הודעה קבועה או זמנית, ומחיקה')}${opt('open','הודעת פתיחה','מה שנשמע בכניסה לקו')}${opt('cfg','הגדרות הקו','מילון הגייה, לקוחות משוב בימות, מספרים בקו, כל התוכן בשלוחה אחת')}${window.ytOpen?tzOpt():''}${window.yrOpen?rpOpt():''}`:''}`}}
+ ${m?`${opt('4',`שלוחה ${xn('hours')} · שעות וכתובת`,'הודעה קבועה או זמנית, ומחיקה')}${opt('w',`שלוחה ${xn('winners')} · זוכה השבוע`,'הגרלת דף משוב והודעה לקו · מנהל')}${opt('open','הודעת פתיחה','מה שנשמע בכניסה לקו')}${opt('cfg','הגדרות הקו','מילון הגייה, לקוחות משוב בימות, מספרים בקו, כל התוכן בשלוחה אחת')}${window.ytOpen?tzOpt():''}${window.yrOpen?rpOpt():''}`:''}`}}
 // "הגדרות הקו" (מנהל, משימה 2026-11-18): שלושת הכרטיסים שהיו במסך הראשי – בלי שינוי בהתנהגות שלהם
 function vCfg(){return{t:'הגדרות הקו',s:'מנהל',h:`${opt('lex','מילון הגייה','איך לבטא שמות ומילים בקו')}${window.yfOpen?fbOpt():''}${window.ynOpen?numOpt():''}${Y.st?layoutCard():'<p class="note">טוען…</p>'}`}}
 // כרטיס מנהל: "כל התוכן בשלוחה אחת" (setLineLayout). מוצג רק אחרי שהמצב נטען מהשרת, כדי לא להציג מצב שגוי.
@@ -143,7 +143,8 @@ function paintVoice(v){const el=document.getElementById('ylVoice'),q=v&&v.quota;
 function paintList(slot){const el=document.getElementById('ylList');if(el)el.innerHTML=listHtml(slot)}
 async function ylLoad(a,force){
  if(a===''||a==='cfg'){try{const s=await state(force);if(a===''&&here('')&&isA())paintVoice(s.r&&s.r.voice)}catch(e){}return} // מנהל: מצב התקרה של הקול האנושי. כולם: מבנה השלוחות (התוויות)
- if(!here(a)||!['1','2','3','4','open','lex'].includes(a))return;
+ if(!here(a)||!['1','2','3','4','w','open','lex'].includes(a))return;
+ if(a==='w')wLoad(); // דפי המשוב המאושרים מהשרת (ברקע) – למאגר ההגרלה
  const el=document.getElementById('ylList'),fail=e=>{if(!here(a))return;if(window.ylBoard&&ylBoard.slots[a]){toast(errMsg(e));return} // הרשימה של yemot-board.js נשארת במסך
   if(el)el.innerHTML=`<p class="note" style="color:var(--bad)">לא הצלחנו לטעון: ${esc(errMsg(e))}</p>`};
  try{
@@ -154,6 +155,7 @@ async function ylLoad(a,force){
   const s=await state(force);if(!here(a))return;
   if(a==='1')paintList('recipes');
   if(a==='3')paintList('updates');
+  if(a==='w')paintList('winners');
   if(a==='open'){const cur0=s.r.slots&&s.r.slots.opening&&s.r.slots.opening.current;if(getD().o==null&&cur0&&cur0.text)setBox('o',cur0.text);
    const n=document.getElementById('ylOpenNote');if(n)n.textContent=cur0&&cur0.createdAt?'הנוסח הנוכחי נשלח ב-'+fdt(cur0.createdAt)+'.':'עוד לא נשלחה הודעת פתיחה מהאפליקציה. כתבו את הנוסח המלא.'}
   if(a==='lex'){if(getD().x==null)setBox('x',s.r.lexicon||'');lexInfo()}
@@ -285,6 +287,53 @@ async function doRemove(p,a){
   toast(r&&he(r.message)?r.message:'✓ הוסר מהקו');Y.st=null;Y.files=null;
   if(here(a)){const el=document.getElementById('ylList');if(el)el.innerHTML='<p class="note">טוען…</p>';ylLoad(a,true)}}
  catch(e){toast(errMsg(e))}finally{Y.sending=false}}
+// ---------- זוכה השבוע (מנהל, משימה 2026-12-15) ----------
+// הגרלה של דף אקראי מדפי המשוב של השבוע – גם דפים שממתינים לבדיקה (FBL.pend) וגם מאושרים (FBL.cache, מ-index.html).
+// מציגים את הדף ואת כל הפרטים, ומתחת – הנוסח לקו (פרשה + שם משפחה), עם עריכה. השליחה – כמו כל שלוחה (publishLineItem, slot winners).
+// כל שבוע נשאר בקו (history), והחדש מושמע ראשון. שם המשפחה בלבד יוצא לקו – לא שם פרטי, טלפון או כתובת.
+const W={pick:null,loading:false};
+const wTxt=(pr,fam)=>`מזל טוב לזוכי השבוע, ${String(pr||'').trim()||'פרשת ___'} – משפחת ${String(fam||'').trim()||'___'}! הזוכים כבר קיבלו מאיתנו שיחה על זכייתם. תודה לכל מי שמילא דף משוב – בזכותכם אנחנו מתייעלים ומשתפרים כל הזמן. ובשבוע הבא – אולי תזכו אתם!`;
+const wDow=iso=>new Date(iso+'T12:00:00Z').getUTCDay(); // 0 = ראשון
+function wWeek(back){const t=isoDay(new Date()),sun=addDays(t,-wDow(t)-7*(back?1:0));return{from:sun,to:addDays(sun,6)}} // ראשון עד שבת (שעון ישראל)
+const wPr=wk=>{try{return typeof prOfDate==='function'?prOfDate(wk.to)||'':''}catch(e){return''}};
+const wDay=x=>{const dt=x&&x.f&&x.f.dt;return /^\d{4}-\d{2}-\d{2}$/.test(dt||'')?dt:isoDay(new Date(x.ts||x.at||0))};
+function wPool(back){const wk=wWeek(back),seen=new Set(),out=[];
+ const add=(x,pend)=>{if(!x||!x.id||seen.has(x.id))return;const day=wDay(x);if(day<wk.from||day>wk.to)return;seen.add(x.id);out.push({id:x.id,f:x.f||{},pend,st:x.st||'ok'})};
+ try{(typeof FBL!=='undefined'&&FBL.pend||[]).forEach(x=>add(x,true));(typeof FBL!=='undefined'&&FBL.cache||[]).forEach(x=>add(x,false))}catch(e){}
+ return out}
+const wFam=name=>{const w=String(name||'').trim().replace(/^(משפחת|משפ['׳]?|מש['׳])\s*/,'').split(/\s+/).filter(Boolean);return w.length?w[w.length-1]:''}; // הנחה: המילה האחרונה בשם (עורכים לפני שליחה)
+const wRnd=n=>{try{const a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]%n}catch(e){return Math.floor(Math.random()*n)}};
+function vWin(){const d=getD(),back=d.wk===1,wk=wWeek(back),pool=wPool(back),pr=wPr(wk);
+ if(d.wid&&!W.pick)W.pick=pool.find(x=>x.id===d.wid)||null;
+ const P=W.pick,f=P?P.f:{},row=(l,v)=>v?`<div class="row" style="justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:6px 0"><span class="note">${l}</span><b style="overflow-wrap:anywhere">${v}</b></div>`:'';
+ const tel=String(f.phone||'').replace(/\D/g,'');
+ const pick=P?`<div class="card" style="margin-top:12px"><b>הדף שהוגרל</b> ${P.pend?'<span class="tag t1">ממתין לבדיקה</span>':'<span class="tag t2">מאושר</span>'}
+  <div style="margin:8px 0;text-align:center"><p id="ylWImL" class="note">טוען תמונה…</p><img id="ylWIm" alt="דף המשוב שהוגרל" hidden style="max-width:100%;max-height:70vh;border:1px solid var(--line);border-radius:8px"></div>
+  ${P.pend&&!f.name&&!f.phone?'<p class="note">הדף עוד לא זוהה, ולכן אין פרטים מוקלדים. אפשר לקרוא אותם מהתמונה.</p>':''}
+  ${row('שם',esc(f.name))}${row('טלפון',tel?`<a href="tel:${esc(tel)}" dir="ltr">${esc(f.phone)}</a>`:'')}${row('כתובת',esc(f.addr))}${row('מספר חשבונית',esc(f.inv))}${row('סכום קנייה',f.amt?esc(f.amt)+' ₪':'')}${row('תאריך הכנסה',esc(heDate(wDay(P))))}
+  ${f.love?row('מה הכי אהבו',esc(f.love)):''}${f.imp?row('מה לשפר',esc(f.imp)):''}</div>
+ <div class="card" style="margin-top:12px"><b>ההודעה לקו</b><p class="note" style="margin:4px 0 10px">רק שם המשפחה יושמע בקו. בדקו שהשם נכון לפני השליחה.</p>
+  <label class="f"><span>פרשת השבוע</span><input id="ylWPr" data-i="ylwf" data-k="wp" value="${esc(d.wp!=null?d.wp:pr)}" autocomplete="off"></label>
+  <label class="f"><span>שם המשפחה</span><input id="ylWFam" data-i="ylwf" data-k="wf" value="${esc(d.wf!=null?d.wf:wFam(f.name))}" autocomplete="off"></label>
+  ${field('w','הנוסח שיוקרא בקו',6)}${d.wEd?'<button type="button" class="btn s g" data-a="ylWReset" style="margin:0 0 10px">החזר לנוסח הקבוע</button>':''}${sendBtn('w','winners')}</div>`:'';
+ return{t:'זוכה השבוע',s:'שלוחה '+xn('winners')+' · מנהל',h:`<div class="card"><p class="note" style="margin:0 0 10px">ההגרלה בוחרת דף אקראי מכל דפי המשוב של השבוע, גם מדפים שעוד ממתינים לבדיקה.</p>
+ <div class="chips" role="radiogroup">${[[0,'השבוע'],[1,'שבוע שעבר']].map(([v,t])=>`<button type="button" class="chip ${(back?1:0)===v?'on':''}" role="radio" aria-checked="${(back?1:0)===v}" data-a="ylWWk" data-v="${v}">${t}</button>`).join('')}</div>
+ <p class="note" id="ylWCnt" style="margin:8px 0">${esc(heDate(wk.from))}–${esc(heDate(wk.to))}${pr?' · '+esc(pr):''} · ${pool.length?pool.length+' דפי משוב':'אין דפי משוב בשבוע הזה'}${W.loading?' · מעדכן…':''}</p>
+ <button class="btn w" data-a="ylWDraw"${pool.length?'':' disabled'}>${P?'הגרל דף אחר':'הגרל דף'}</button></div>
+ ${pick}
+ <div class="sec"><h3>ההודעות שבקו</h3></div><div id="ylList">${listHtml('winners')}</div>`}}
+async function wLoad(){if(W.loading||typeof fbLoad!=='function')return;W.loading=true;try{await fbLoad()}catch(e){}finally{W.loading=false}
+ if(here('w')&&!typing()){const el=document.getElementById('ylWCnt');if(el&&!W.pick)redraw()}}
+function wImg(id){setTimeout(async()=>{const im=document.getElementById('ylWIm'),L=()=>document.getElementById('ylWImL');if(!im)return;
+ try{const u=typeof fbImgHi==='function'?await fbImgHi(id):null;if(document.getElementById('ylWIm')!==im)return;
+  if(u&&(typeof imgOk!=='function'||imgOk(u))){im.onload=()=>{const l=L();if(l)l.remove();im.hidden=false};im.src=u}else if(L())L().textContent='אין תמונה לדף הזה'}
+ catch(e){if(L())L().textContent='התמונה לא נטענה'}},0)}
+function wSet(P){const d=getD();W.pick=P;d.wid=P?P.id:null;d.wp=null;d.wf=null;d.wEd=false;d.w=P?wTxt(wPr(wWeek(d.wk===1)),wFam(P.f.name)):'';save();redraw();if(P)wImg(P.id)}
+ACT.ylWDraw=()=>{const d=getD(),pool=wPool(d.wk===1);if(!pool.length){toast('אין דפי משוב בשבוע הזה');return}
+ const rest=pool.length>1&&W.pick?pool.filter(x=>x.id!==W.pick.id):pool;wSet(rest[wRnd(rest.length)])};
+ACT.ylWWk=el=>{const d=getD(),v=+el.dataset.v===1?1:0;if((d.wk===1?1:0)===v)return;d.wk=v;save();wSet(null)};
+ACT.ylWReset=()=>{const d=getD();d.wEd=false;d.w=wTxt(d.wp!=null?d.wp:wPr(wWeek(d.wk===1)),d.wf!=null?d.wf:wFam(W.pick&&W.pick.f.name));save();redraw();if(W.pick)wImg(W.pick.id)};
+INP.ylwf=el=>{const d=getD();d[el.dataset.k]=el.value;if(!d.wEd){d.w=wTxt(d.wp!=null?d.wp:wPr(wWeek(d.wk===1)),d.wf!=null?d.wf:wFam(W.pick&&W.pick.f.name));setBox('w',d.w)}save()};
 // הודעת פתיחה (מנהל)
 function vOpen(){return{t:'הודעת פתיחה',s:'מנהל',h:`<div class="card"><p class="note" style="margin:0 0 6px" id="ylOpenNote">טוען את הנוסח הנוכחי…</p>
  <p class="note" style="margin:0 0 10px;color:var(--warn);font-weight:700">זו ההודעה שנשמעת בכניסה לקו. כתבו אותה במלואה, כולל הוראות התפריט (איזה מקש לאיזו שלוחה).</p>
@@ -308,14 +357,15 @@ ACT.ylLexSave=async()=>{
  catch(e){toast(e&&e.offline?'אין חיבור לאינטרנט. בדקו ונסו שוב.':e&&e.code===403?(isA()?'השמירה נדחתה. בדקו שהשעה בטלפון נכונה ושהחשבון הוא של מנהל.':LEX_DENY):'שמירת המילון נכשלה. נסו שוב מאוחר יותר.')}
  finally{Y.sending=false;if(b)b.disabled=false}};
 // ---------- חלון אישור (לכל שליחה) ----------
-const LABELS=s=>({recipes:['שליחת מתכון לקו',`המתכון יעלה לשלוחה ${xn('recipes')} ויושמע ראשון.`],updates:['שליחת עדכון לקו',`העדכון יעלה לשלוחה ${xn('updates')} ויושמע ראשון.`],opening:['החלפת הודעת הפתיחה','ההודעה תחליף את הפתיחה של הקו. כל מי שיתקשר ישמע אותה.']})[s];
-const FIELD={recipes:'r',updates:'u',hours:'h',opening:'o',manual:'m'};
+const LABELS=s=>({recipes:['שליחת מתכון לקו',`המתכון יעלה לשלוחה ${xn('recipes')} ויושמע ראשון.`],updates:['שליחת עדכון לקו',`העדכון יעלה לשלוחה ${xn('updates')} ויושמע ראשון.`],winners:['שליחת זוכה השבוע לקו',`ההודעה תעלה לשלוחה ${xn('winners')} ותושמע ראשונה. ההודעות של השבועות הקודמים נשארות בקו אחריה.`],opening:['החלפת הודעת הפתיחה','ההודעה תחליף את הפתיחה של הקו. כל מי שיתקשר ישמע אותה.']})[s];
+const FIELD={recipes:'r',updates:'u',hours:'h',winners:'w',opening:'o',manual:'m'};
 ACT.ylSend=el=>{const s=el.dataset.s,f=FIELD[s],d=getD(),bx=box(f),text=String(bx?bx.value:d[f]||''),L=lim();
  if(s==='manual'){cOpen({kind:'promo',slot:'promos',manual:true,heading:'שליחת מבצע ידני לקו',note:`מבצע בלי בסיס במדף. יעלה לשלוחה ${xn('promos')}.`,text,field:'m',max:L.promo,untilReq:true,until:d.mu||'',maxDays:L.promoMaxDays,untilLabel:'מתי להוריד את המבצע מהקו?',tzChoice:true,key:'man_'+(d.mk=d.mk||rand()),clear:()=>{d.m='';d.mu='';d.mk=null;save()}});return}
  if(s==='hours'){const tmp=!!d.ht;
   cOpen({kind:'item',slot:'hours',heading:'שליחת הודעה לשלוחה '+xn('hours'),note:tmp?'ההודעה תושמע עד התאריך שתבחרו (כולל), ותימחק אוטומטית בלילה שאחריו.':'ההודעה תעלה כקובץ חדש ותושמע ראשונה. ההודעות הקודמות נשארות עד שתמחקו אותן.',text,field:'h',max:L.hours,source:'typed',untilReq:tmp,until:d.hu||'',maxDays:L.tempMaxDays,untilLabel:'עד איזה תאריך להשמיע (כולל)?',untilField:'hu',clear:()=>{d.h='';save()}});return}
+ if(s==='winners'&&/___/.test(text)){toast('חסרים שם המשפחה או הפרשה בנוסח');return}
  const lb=LABELS(s);
- cOpen({kind:'item',slot:s,heading:lb[0],note:lb[1],text,field:f,max:L[s],source:s==='recipes'?(d.rs==='scan'?'scan':'typed'):'typed',clear:()=>{if(s==='opening')d.o=null;else d[f]='';if(s==='recipes')d.rs='typed';save()}})};
+ cOpen({kind:'item',slot:s,heading:lb[0],note:lb[1],text,field:f,max:L[s],source:s==='recipes'?(d.rs==='scan'?'scan':'typed'):'typed',clear:()=>{if(s==='opening')d.o=null;else d[f]='';if(s==='recipes')d.rs='typed';if(s==='winners'){d.wid=null;d.wp=null;d.wf=null;d.wEd=false;W.pick=null}save()}})};
 function cBad(c){
  if(c.kind==='audio'){if(!c.b64)return'אין הקלטה'}
  else{const t=c.text.trim();if(!t)return'הנוסח ריק';if(t.length>c.max)return`הנוסח ארוך מדי (עד ${c.max} תווים)`}

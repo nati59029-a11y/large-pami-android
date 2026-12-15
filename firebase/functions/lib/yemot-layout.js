@@ -7,10 +7,12 @@
 // מונה המספרים לכל שלוחה (counterDoc): שלוחת המבצעים ← yemot_state/line (כמו היום), כל שלוחה אחרת ← yemot_state/ext-N.
 //   כך כשכמה סוגים חולקים שלוחה – הם חולקים גם את המונה, ושתי העלאות במקביל לא מקבלות אותו מספר.
 // מחיקה/הורדה/החזרה – תמיד לפי הנתיב השמור ברשומה (dirOf), לא לפי ההגדרה הנוכחית. רק מסמכים חדשים, בלי מיגרציה.
+// זוכה השבוע (משימה 2026-12-15, winners): single ← שלוחה 3 (פנויה, כי העדכונים עולים לשלוחה 1). מבנה רגיל ← שלוחה 5 (3 שייכת לעדכונים).
 
 const LAYOUT_DOC = 'yemot_state/layout';
-const CONTENT_SLOTS = ['recipes', 'promos', 'updates', 'hours'];
-const DEFAULT_EXT = { recipes: '1', updates: '3', hours: '4', opening: '' }; // promos = YEMOT_EXT
+const CONTENT_SLOTS = ['recipes', 'promos', 'updates', 'hours', 'winners'];
+const DEFAULT_EXT = { recipes: '1', updates: '3', hours: '4', winners: '5', opening: '' }; // promos = YEMOT_EXT
+const WINNERS_SINGLE_EXT = '3'; // זוכה השבוע כש-single (שלוחה 3 פנויה)
 const SHARED_SLOTS = ['recipes', 'promos', 'updates']; // הסוגים שעוברים לשלוחה אחת כש-single. שעות – לא (7.12.2026)
 const SINGLE_EXTS = ['1']; // היום: רק שלוחה 1 (בקשת המשתמש 17.11)
 const DEFAULT_LAYOUT = Object.freeze({ single: false, ext: '1' });
@@ -27,6 +29,7 @@ async function loadLayout(db) {
 function extOf(slot, layout, promoExt) {
   if (slot === 'opening') return '';
   const L = layout || DEFAULT_LAYOUT;
+  if (slot === 'winners') return L.single ? WINNERS_SINGLE_EXT : DEFAULT_EXT.winners;
   if (L.single && SHARED_SLOTS.includes(slot)) return String(L.ext);
   if (slot === 'promos') return String(promoExt);
   return DEFAULT_EXT[slot];
@@ -78,4 +81,4 @@ async function heldNums(db, ext) {
   return nums;
 }
 
-module.exports = { LAYOUT_DOC, CONTENT_SLOTS, SHARED_SLOTS, DEFAULT_EXT, SINGLE_EXTS, DEFAULT_LAYOUT, loadLayout, extOf, slotsOfExt, counterDoc, dirOf, promoExts, heldNums, HOLD_STATUS };
+module.exports = { LAYOUT_DOC, WINNERS_SINGLE_EXT, CONTENT_SLOTS, SHARED_SLOTS, DEFAULT_EXT, SINGLE_EXTS, DEFAULT_LAYOUT, loadLayout, extOf, slotsOfExt, counterDoc, dirOf, promoExts, heldNums, HOLD_STATUS };

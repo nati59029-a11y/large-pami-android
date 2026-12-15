@@ -76,7 +76,7 @@ describe('ימות: כל התוכן בשלוחה אחת (yemot_state/layout)', (
   it('בלי מסמך הגדרה: getLineState מחזיר את המבנה הרגיל (1/2/3/4), והעלאות הולכות לשלוחות של היום', async () => {
     const st = await core(LINE, 'lineState', 'u_emp', {});
     assert.equal(st.status, 'OK');
-    assert.deepEqual(st.result.layout, { single: false, ext: '1', exts: { recipes: '1', promos: '2', updates: '3', hours: '4' } });
+    assert.deepEqual(st.result.layout, { single: false, ext: '1', exts: { recipes: '1', promos: '2', updates: '3', hours: '4', winners: '5' } });
     assert.equal((await core(PROMO, 'sendPromo', 'u_mgr', promo())).status, 'OK');
     assert.equal((await core(LINE, 'publishItem', 'u_mgr', item('updates'))).status, 'OK');
     assert.deepEqual(names('2'), ['000.tts', '001.tts']);
@@ -101,7 +101,7 @@ describe('ימות: כל התוכן בשלוחה אחת (yemot_state/layout)', (
     assert.equal(d.single, true); assert.equal(d.ext, '1'); assert.equal(d.updatedBy, 'u_mgr');
     assert.equal(M.state.requests.length, 0, 'שינוי ההגדרה לא פונה לימות');
     const st = await core(LINE, 'lineState', 'u_emp', {});
-    assert.deepEqual(st.result.layout.exts, { recipes: '1', promos: '1', updates: '1', hours: '4' }, 'שעות – תמיד שלוחה 4 (7.12.2026)');
+    assert.deepEqual(st.result.layout.exts, { recipes: '1', promos: '1', updates: '1', hours: '4', winners: '3' }, 'שעות – תמיד שלוחה 4 (7.12.2026); זוכה השבוע – שלוחה 3 (15.12.2026)');
   });
 
   it('שלוחה אחת: מבצע ומתכון במקביל מקבלים מספרים שונים בשלוחה 1 (מונה משותף yemot_state/ext-1); עדכון גם לשלוחה 1, שעות – לשלוחה 4', async () => {
@@ -253,9 +253,32 @@ describe('ימות: כל התוכן בשלוחה אחת (yemot_state/layout)', (
     assert.equal(u.result.path, 'ivr2:3/001.tts');
     assert.equal((await readDoc(env, 'yemot_state/line')).nextNum, 2);
     const st = await core(LINE, 'lineState', 'u_emp', {});
-    assert.deepEqual(st.result.layout.exts, { recipes: '1', promos: '2', updates: '3', hours: '4' });
+    assert.deepEqual(st.result.layout.exts, { recipes: '1', promos: '2', updates: '3', hours: '4', winners: '5' });
     // המבצע שעלה לשלוחה 1 בזמן "שלוחה אחת" עדיין יורד בתאריך שלו
     const out = await require(PROMO).runExpiry(night(10));
     assert.equal(out.removed, 2, JSON.stringify(out)); assert.deepEqual(names('1'), ['000.tts']);
+  });
+
+  // זוכה השבוע (משימה 2026-12-15): מנהל בלבד; "שלוחה אחת" ← שלוחה 3 (פנויה), מבנה רגיל ← שלוחה 5; כל שבוע נשאר (history)
+  it('זוכה השבוע: עובד נדחה ולא מקבל את השלוחה; שלוחה אחת ← שלוחה 3, כל ההודעות נשארות; מבנה רגיל ← שלוחה 5', async () => {
+    M.reset(undefined, { '5': {} });
+    const w = await core(LINE, 'publishItem', 'u_emp', item('winners'));
+    assert.equal(w.status, 'PERMISSION_DENIED'); assert.equal(w.error.details.reason, 'slot-manager-only');
+    const se = await core(LINE, 'lineState', 'u_emp', {});
+    assert.equal(se.result.slots.winners, undefined, 'עובד לא מקבל את רשימת הזוכים');
+    await setSingle(true);
+    const a = await core(LINE, 'publishItem', 'u_mgr', item('winners', { text: 'מזל טוב לזוכי השבוע, פרשת וישב – משפחת כהן!' }));
+    assert.equal(a.status, 'OK', JSON.stringify(a.error)); assert.match(a.result.path, /^ivr2:3\//); assert.match(a.result.message, /שלוחה 3/);
+    const b = await core(LINE, 'publishItem', 'u_mgr', item('winners', { text: 'מזל טוב לזוכי השבוע, פרשת מקץ – משפחת לוי!' }));
+    assert.equal(b.status, 'OK'); assert.notEqual(b.result.file, a.result.file);
+    assert.equal((await readDoc(env, 'yemot_items/' + a.result.id)).status, 'live', 'הזוכה הקודם נשאר בקו');
+    assert.ok(names('3').includes(a.result.file) && names('3').includes(b.result.file));
+    const sm = await core(LINE, 'lineState', 'u_mgr', {});
+    assert.equal(sm.result.slots.winners.length, 2); assert.equal(sm.result.limits.winners, 600);
+    await setSingle(false);
+    const c = await core(LINE, 'publishItem', 'u_mgr', item('winners'));
+    assert.equal(c.status, 'OK', JSON.stringify(c.error)); assert.match(c.result.path, /^ivr2:5\//);
+    assert.equal((await core(LINE, 'removeItem', 'u_mgr', { requestId: rid(), id: c.result.id })).status, 'OK', 'הסרה לפי מזהה בשלוחה 5');
+    assert.ok(!names('5').includes(c.result.file));
   });
 });
