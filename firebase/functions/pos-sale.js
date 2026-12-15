@@ -16,6 +16,9 @@
 //     pays: [{ m, amt, ref?, reqId?, + card: last4, appr, brand?, inst?, tx?, src?, term?, termNo? · check: chk{no,bank}, due?, post? · gift/voucher: code }]
 //     → { id, seq, gross, paid, chg, debt, docs:[{t,id,no}], warn[], dup? }
 //   posReturn({ op:'quote'|'do', reqId, dev, inst, sale?, items?[{i,qty}], noRcpt?[{pid,qty}], why, cond?, tag, dmg?, refunds?[{m,amt}], debtTo?, aps? })
+//   ecTok (16.12.2026, posSale / posReturn 'do') – אסימון מוכר מ-posAuth op 'seller' (עובד בלי חשבון שהקליד את הקוד שלו). השרת בודק את החתימה,
+//     שהאסימון של המשתמש המחובר, בתוקף ושקוד העובד עדיין קיים – ורושם ec (כרטיס העובד) ו-ecn (שם). cashier / by נשארים המשתמש המחובר.
+//     אסימון לא תקף לא מפיל מכירה שכבר נגבתה: המכירה נרשמת בלי מוכר, warn 'seller-drop' ורישום ביומן (act 'ecBad', note = הסיבה).
 //   aps (POS:W2) – מזהי אישור של ש5 (posAuth op:'approve'): 'disc' במכירה, 'ret' בהחזרה. נבדקים בשרת ומסומנים used (ראו apsCheck).
 //     → quote: { amt, debtOff, debtCash, money, alloc, max } · do: { id, amt, debtOff, refunds, vouchers, docs, dup? }
 //   posPark({ op:'save'|'done'|'list'|'flag', ... })      – עגלות מושהות (pospark). flag = בסגירת יום: פתוחות ← 'flag'.
@@ -37,6 +40,7 @@ const CF = require('./lib/pos-cfg');
 const K = require('./lib/pos-core');
 const ARD = require('./lib/ar-doc');
 const D = require('./pos-doc')._core;
+const EC = require('./lib/pos-ecode');
 
 // ---------- הגדרות (מדומה עד ש4) ----------
 // השמות והערכים – האפיון הסופי, פרק 2 (ערך לעסק הנוכחי).
@@ -164,6 +168,23 @@ function idsIn(input) {
   if (!K.isInst(input.inst)) throw bad('bad-inst', 'מזהה מכשיר לא תקין');
 }
 const log = (tx, db, o) => tx.set(db.collection('poslog').doc(), Object.assign({ at: Date.now() }, o));
+
+// ---------- מוכר בקוד (16.12.2026) ----------
+// → null (בלי אסימון) | { ec, ecn } | { bad: סיבה }. לא זורק: אסימון פגום / ישן לא מפיל מכירה ששולמה – היא נרשמת בלי מוכר
+async function sellerIn(db, who, input, now) {
+  if (input.ecTok == null) return null;
+  if (typeof input.ecTok !== 'string' || input.ecTok.length > 700) return { bad: 'format' };
+  let o;
+  try { o = EC.tokOpen(who.bizId, input.ecTok); } catch (e) { return { bad: 'no-key' }; }
+  if (!o.ok) return { bad: o.why };
+  const late = input.off === true || input.rs === true;
+  const why = EC.tokFits(o.p, { uid: who.uid, dev: input.dev, soldAt: input.soldAt, now, late });
+  if (why) return { bad: why };
+  // מכירה מקוונת: קוד העובד עדיין קיים (מנהל־על לא הסיר אותו בינתיים). מכירה מהתור – נבדקה ברגע ההנפקה
+  if (!late) { const c = await db.doc('posecode/' + o.p.c).get(); if (!c.exists) return { bad: 'gone' }; }
+  return { ec: o.p.c, ecn: o.p.n };
+}
+const sellerF = (sel) => (sel && sel.ec ? { ec: sel.ec, ecn: sel.ecn } : {});
 
 // ---------- משמרת (8.12.2026, החלטת בעל העסק) ----------
 // כל מכירה / תשלום / החזרה נושאים shift – דוח X / Z ומזומן במגירה (pos-cash.js, pos-z.js) קוראים לפיו.
@@ -459,7 +480,7 @@ function discCheck(who, cfg, co, lines, input, apl) {
 }
 
 // ---------- posSale ----------
-const SALE_KEYS = ['reqId', 'dev', 'inst', 'lines', 'pays', 'chg', 'debt', 'cust', 'manDisc', 'cpns', 'promoOff', 'note', 'docAs', 'alloc', 'cashOk', 'vm', 'soldAt', 'seq', 'gross', 'off', 'rs', 'custName', 'rnd'];
+const SALE_KEYS = ['reqId', 'dev', 'inst', 'lines', 'pays', 'chg', 'debt', 'cust', 'manDisc', 'cpns', 'promoOff', 'note', 'docAs', 'alloc', 'cashOk', 'vm', 'soldAt', 'seq', 'gross', 'off', 'rs', 'custName', 'rnd', 'ecTok'];
 async function saleIn(request) {
   const input = inputObject(request);
   if (K.isPractice(input.reqId) || K.isPractice(input.dev)) throw bad('practice', 'מכירת תרגול לא נשלחת לשרת');
@@ -499,6 +520,7 @@ async function saleIn(request) {
   paysIn(input.pays, Number.MAX_SAFE_INTEGER, cfg, today);
   const ctx = [...new Set((input.pays || []).filter((p) => p && p.m === 'card' && typeof p.cardTx === 'string').map((p) => p.cardTx))];
   if (ctx.length !== (input.pays || []).filter((p) => p && p.m === 'card' && p.cardTx != null).length) throw bad('bad-card-tx', 'אותה עסקת אשראי פעמיים במכירה');
+  const sel = await sellerIn(db, who, input, now);
   const mark = db.doc('posreq/' + input.dev + '_' + input.reqId), dref = db.doc('posdev/' + input.dev);
   const pids = [...new Set(lines.filter((l) => l.pid).map((l) => l.pid))];
   let res, rejectLog = null;
@@ -633,6 +655,7 @@ async function saleIn(request) {
     const warn = [];
     if (cashLog) warn.push('cash-max');
     if (debtWarn) warn.push('over-limit');
+    if (sel && sel.bad) warn.push('seller-drop');
     const priceChk = co.lines.filter((l) => l.pid && !l.free && prods[l.pid] && typeof prods[l.pid].price === 'number' && PC.toAg(prods[l.pid].price) !== l.unit).map((l) => l.pid);
     const doc = Object.assign({
       id, reqId: input.reqId, dev: input.dev, br, seq, cashier: who.uid, vm: calc.vm, lines: co.lines.map((l) => { const o = Object.assign({}, l); if (o.mdisc) o.mdisc.by = who.uid; delete o.noPromo; return o; }),
@@ -642,7 +665,7 @@ async function saleIn(request) {
       retQty: co.lines.map(() => 0), retAmt: co.lines.map(() => 0), retByM: {}, soldAt: input.soldAt, at: now, off: input.off === true,
     }, cust ? { cust, custName: String((cd && (cd.bn || cd.name)) || '').slice(0, 80) } : oneName ? { custName: oneName } : {}, note ? { note } : {}, md ? { manDisc: md } : {},
     chk ? Object.assign({ chk: true }, chk) : {}, priceChk.length ? { chkPrice: priceChk.slice(0, 50) } : {}, warn.length ? { warn } : {}, ovr ? { discOvr: true } : {},
-    promoOff.length ? { promoOff } : {}, dc.used.length ? { aps: dc.used.map(apPub) } : {}, apLate ? { apLate: true } : {}, apCrit ? { apCrit: true } : {}, cardMock ? { test: true } : {}, shiftF(sh));
+    promoOff.length ? { promoOff } : {}, dc.used.length ? { aps: dc.used.map(apPub) } : {}, apLate ? { apLate: true } : {}, apCrit ? { apCrit: true } : {}, cardMock ? { test: true } : {}, shiftF(sh), sellerF(sel));
     // ---- כתיבות ----
     B.flush();
     tx.create(db.doc('possale/' + id), doc);
@@ -660,7 +683,7 @@ async function saleIn(request) {
     for (const l of co.lines) if (l.pid && prods[l.pid]) byPid[l.pid] = (byPid[l.pid] || 0) + l.qty;
     for (const [pid, q] of Object.entries(byPid)) tx.update(db.doc('prod/' + pid), { ['q.' + br]: FieldValue.increment(-q), upd: now }); // upd – סנכרון האתר (החלטה 14)
     tx.update(dref, { lastSeq: seq, lastSync: now });
-    const out = Object.assign({ id, seq, gross, paid: cl.paid, chg, debt, docs, warn }, rnd ? { rnd } : {});
+    const out = Object.assign({ id, seq, gross, paid: cl.paid, chg, debt, docs, warn }, rnd ? { rnd } : {}, sellerF(sel));
     tx.set(mark, { kind: 'sale', sale: id, seq, gross, at: now, res: out });
     if (cashLog) log(tx, db, { act: 'cashMax', sale: id, dev: input.dev, br, by: who.uid, amt: cashNet, note: String(cfg.cashMaxMode) });
     if (ovr) log(tx, db, { act: 'discOvr', sale: id, dev: input.dev, br, by: who.uid, note: 'מתחת למחיר מינימום' });
@@ -672,6 +695,7 @@ async function saleIn(request) {
         at: now, by: who.uid, dev: input.dev, sent: false });
     }
     if (promoOff.length) log(tx, db, { act: 'promoOff', sale: id, dev: input.dev, br, by: who.uid, note: promoOff.join(',').slice(0, 200) });
+    if (sel && sel.bad) log(tx, db, { act: 'ecBad', sale: id, dev: input.dev, br, by: who.uid, note: sel.bad });
     if (debtWarn) log(tx, db, { act: 'creditOver', sale: id, dev: input.dev, br, by: who.uid, amt: debt });
     if (sh.late) log(tx, db, { act: 'shiftLate', sale: id, dev: input.dev, br, by: who.uid, amt: gross, shift: sh.shift, lateTo: sh.cur, soldAt: input.soldAt,
       note: 'מכירה בלי רשת הגיעה אחרי שדוח ה-Z של המשמרת שלה נסגר – לא נספרה ב-Z שלה' + (sh.cur ? '; מוצגת בדוח של המשמרת הנוכחית' : '; תוצג בדוח של המשמרת הבאה של הקופה') });
@@ -799,7 +823,7 @@ function retAlloc(sale, R, cfg, o) {
   }
   return out;
 }
-const RET_KEYS = ['op', 'reqId', 'dev', 'inst', 'sale', 'items', 'noRcpt', 'why', 'cond', 'tag', 'dmg', 'refunds', 'debtTo', 'img', 'aps'];
+const RET_KEYS = ['op', 'reqId', 'dev', 'inst', 'sale', 'items', 'noRcpt', 'why', 'cond', 'tag', 'dmg', 'refunds', 'debtTo', 'img', 'aps', 'ecTok'];
 async function retIn(request) {
   const input = inputObject(request);
   if (K.isPractice(input.reqId) || K.isPractice(input.dev)) throw bad('practice', 'פעולת תרגול לא נשלחת לשרת');
@@ -832,6 +856,7 @@ async function retIn(request) {
     if (cfg.retNoRcpt === 'lead' && RANK[r0] < RANK.lead) throw deny('ret-lead', 'החזרה בלי קבלה – באישור אחראי');
   }
   const mark = op === 'do' ? db.doc('posreq/' + input.dev + '_' + input.reqId) : null;
+  const sel = op === 'do' ? await sellerIn(db, who, Object.assign({}, input, { soldAt: now }), now) : null; // החזרה נרשמת עכשיו (אין soldAt)
   const dref = db.doc('posdev/' + input.dev);
   const sref = withSale ? db.doc('possale/' + input.sale) : null;
   let res;
@@ -958,12 +983,13 @@ async function retIn(request) {
     if (!dmg) { const byPid = {}; for (const x of rl) if (x.pid) byPid[x.pid] = (byPid[x.pid] || 0) + x.qty; for (const [pid, q] of Object.entries(byPid)) { const pr = db.doc('prod/' + pid); tx.set(pr, { q: { [br]: FieldValue.increment(q) }, upd: now }, { merge: true }); } } // upd – סנכרון האתר (החלטה 14)
     const doc = Object.assign({ id: rid, reqId: input.reqId, dev: input.dev, br, src: withSale ? 'sale' : 'noRcpt', lines: rl, amt: R, debtOff: plan.debtOff, refunds,
       why, cond, tag: input.tag === true, dmg, by: who.uid, at: now, doc: cr.id, docs: [cr] }, sale ? { sale: input.sale, cust: custId || '' } : {}, apUsed.length ? { aps: apUsed.map(apPub) } : {},
-    vouchers.length ? { vouchers: vouchers.map((v) => v.code) } : {}, rRnd ? { rnd: rRnd } : {}, oneName ? { custName: oneName } : {}, typeof input.img === 'string' && /^[A-Za-z0-9_/.-]{1,200}$/.test(input.img) ? { img: input.img } : {});
+    vouchers.length ? { vouchers: vouchers.map((v) => v.code) } : {}, rRnd ? { rnd: rRnd } : {}, oneName ? { custName: oneName } : {}, typeof input.img === 'string' && /^[A-Za-z0-9_/.-]{1,200}$/.test(input.img) ? { img: input.img } : {}, sellerF(sel));
     if (typeof d.shift === 'string' && d.shift) doc.shift = d.shift; // 8.12.2026: המשמרת הפתוחה של הקופה (דוח X / Z)
     tx.create(db.doc('posret/' + rid), doc);
     apUse(tx, db, apUsed, { ret: rid });
+    if (sel && sel.bad) log(tx, db, { act: 'ecBad', ret: rid, dev: input.dev, br, by: who.uid, note: sel.bad });
     tx.update(dref, { lastRet: lastRet + 1, lastSync: now });
-    const out = Object.assign({ id: rid, amt: R, debtOff: plan.debtOff, refunds, vouchers, docs: [cr] }, rRnd ? { rnd: rRnd } : {}, oneName ? { custName: oneName } : {});
+    const out = Object.assign({ id: rid, amt: R, debtOff: plan.debtOff, refunds, vouchers, docs: [cr] }, rRnd ? { rnd: rRnd } : {}, oneName ? { custName: oneName } : {}, sellerF(sel), sel && sel.bad ? { warn: ['seller-drop'] } : {});
     tx.set(mark, { kind: 'ret', ret: rid, at: now, res: out });
     res = Object.assign({ ok: true }, out);
   }));
@@ -1289,7 +1315,8 @@ const wrap = (name, fn) => T.scoped(async (request) => {
   }
 });
 const FNS = { posSale: saleIn, posReturn: retIn, posPark: parkIn, posDebtPay: debtIn, posCouponUse: cpnIn, posGift: giftIn, posPromo: promoIn };
-for (const [n, f] of Object.entries(FNS)) exports[n] = onCall(wrap(n, f));
+// 16.12.2026: posSale / posReturn קוראים את הסוד CARD_ENC_KEY (בדיקת אסימון המוכר – lib/pos-ecode.js)
+for (const [n, f] of Object.entries(FNS)) exports[n] = n === 'posSale' || n === 'posReturn' ? onCall({ secrets: [EC.KEY] }, wrap(n, f)) : onCall(wrap(n, f));
 Object.defineProperty(exports, '_core', { enumerable: false, value: {
   promoClean, CFG0, PAYM, TX_ALL, custNameIn, cfgOf, luhn, cardIn, hasCard, paysIn, closeOk, rndIn, rndOk, retFull, byMethod, linesIn, compute, discCheck, apsCheck, retLines, retAlloc, targets, QON,
   call: Object.fromEntries(Object.entries(FNS).map(([n, f]) => [n, () => wrap(n, f)])),

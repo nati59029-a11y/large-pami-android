@@ -235,6 +235,22 @@ describe('קבלה (ב 5.10, ה 5.16) – pos-receipt.js', () => {
     for (const x of r.rows) if (x.t === 'lr' && x.a !== RC.build(data, {}).rows.find((y) => y.t === 'lr').a) assert.ok(!/\d+\.\d\d$/.test(String(x.b)), JSON.stringify(x));
     assert.ok(!r.rows.some((x) => /סה"כ|מע"מ|מזומן|ביט/.test(String(x.a))));
   });
+  it('15.12.2026: אשראי במסוף – סוג הכרטיס ומספר האישור; ידני – כמו קודם; לעולם לא יותר מ-4 ספרות מהכרטיס', () => {
+    const d = (p) => Object.assign({}, data, { pays: [p] });
+    const t = { m: 'card', amt: 2000, last4: '4321', appr: '0654321', brand: 'CAL VISA', src: 'term' };
+    const r80 = RC.build(d(t), { fmt: '80' });
+    assert.ok(r80.rows.some((x) => x.t === 'lr' && x.a === 'אשראי CAL VISA 4321 · אישור 0654321' && x.b === '20.00'), JSON.stringify(r80.rows));
+    // 58 מ"מ – האישור בשורה נפרדת
+    const r58 = RC.build(d(t), { fmt: '58' });
+    assert.ok(r58.rows.some((x) => x.t === 'lr' && x.a === 'אשראי CAL VISA 4321' && x.b === '20.00'));
+    assert.ok(r58.rows.some((x) => x.t === 'lr' && /אישור 0654321/.test(x.a)));
+    // בלי brand – רק אישור; ידני – בלי אישור (כמו קודם)
+    assert.ok(RC.build(d(Object.assign({}, t, { brand: undefined })), { fmt: '80' }).rows.some((x) => x.a === 'אשראי 4321 · אישור 0654321'));
+    assert.ok(RC.build(d({ m: 'card', amt: 2000, last4: '4321', appr: '777', src: 'manual' }), { fmt: '80' }).rows.some((x) => x.a === 'אשראי 4321'));
+    // ערכים חריגים: last4 ארוך / brand עם מספר כרטיס – לא מודפסים
+    const bad = RC.build(d(Object.assign({}, t, { last4: '4580123412344321', brand: 'VISA 4580123412344321' })), { fmt: 'a4' }).text;
+    assert.ok(!bad.includes('45801234') && !bad.includes('1234432') && bad.includes('אשראי VISA 4321 · אישור 0654321'), bad);
+  });
 });
 
 // POS:W2 סבב 2 (ליקוי 6): החלון (posAuth → discNeed, וגם הקופה – PosCalc.discNeed) והשרת (posSale → discCheck) מחליטים אותו דבר בכל הצירופים

@@ -32,6 +32,7 @@ const { requireStaff, inputObject, hasPerm } = require('./lib/roles');
 const T = require('./lib/tenant');
 const TK = require('./lib/tk-time');
 const SC = require('./lib/shifts-core');
+const EC = () => require('./lib/pos-ecode'); // כרטיסי העובדים (cfg/main) – התאמת כספית לשעון בקוד
 
 const MAX_DEFS = 300;
 const MAX_TASKS = 30;
@@ -317,9 +318,10 @@ async function opTaskDel(g, input) {
 async function opCfg(g, input) {
   onlyKeys(input, ['op']);
   const { db } = g;
-  const [c, m, staff] = await Promise.all([db.doc('shfcfg/main').get(), db.doc('shfcfg/map').get(), staffList(db)]);
+  const [c, m, staff, cards] = await Promise.all([db.doc('shfcfg/main').get(), db.doc('shfcfg/map').get(), staffList(db), EC().cardsOf(db)]);
   const raw = m.exists && m.get('m') && typeof m.get('m') === 'object' ? m.get('m') : {};
-  return { cfg: SC.cfgOf(c.exists ? c.data() : null), map: raw, staff };
+  // 15.12.2026: כרטיסי העובדים (cfg/main) – ההחתמה בקוד נרשמת על 'c_' + כרטיס (pos-clock.js op 'code'); אפשר להתאים אליהם שם מכספית
+  return { cfg: SC.cfgOf(c.exists ? c.data() : null), map: raw, staff, cards: [...cards].map(([id, name]) => ({ uid: EC().WHO_PFX + id, name })) };
 }
 
 async function opSetCfg(g, input) {
@@ -330,7 +332,7 @@ async function opSetCfg(g, input) {
   if (input.late !== undefined) { if (!Number.isInteger(input.late) || input.late < 0 || input.late > 60) throw bad('bad-late', 'סף איחור: 0–60 דקות'); upd.late = input.late; }
   if (input.at !== undefined) { if (!SC.isHM(input.at)) throw bad('bad-at', 'שעת התראה לא תקינה'); upd.at = input.at; }
   if (input.hrs !== undefined) { const h = SC.normHrs(input.hrs); if (!h) throw bad('bad-hrs', 'שעות הפעילות לא תקינות'); upd.hrs = h; }
-  let map = null;
+  let map = null, cards = null;
   if (input.map !== undefined) {
     const m = input.map;
     if (!m || typeof m !== 'object' || Array.isArray(m) || Object.keys(m).length > MAX_MAP) throw bad('bad-map', 'טבלת ההתאמה לא תקינה (עד ' + MAX_MAP + ' שורות)');
@@ -338,7 +340,10 @@ async function opSetCfg(g, input) {
     for (const [k, v] of Object.entries(m)) {
       const name = String(k).replace(/\s+/g, ' ').trim();
       if (!name || name.length > 60 || /[\u0000-\u001f]/.test(name) || typeof v !== 'string' || !UID_RE.test(v)) throw bad('bad-map', 'שורה לא תקינה בטבלת ההתאמה');
-      if ((await userName(db, v)) === null) throw bad('bad-map', 'משתמש לא פעיל בטבלת ההתאמה: ' + name);
+      if (v.startsWith(EC().WHO_PFX)) { // 15.12.2026: כרטיס עובד (שעון בקוד) – רק כרטיס שפורסם ב-cfg/main
+        if (!cards) cards = await EC().cardsOf(db);
+        if (!cards.has(v.slice(EC().WHO_PFX.length))) throw bad('bad-map', 'כרטיס עובד לא קיים בטבלת ההתאמה: ' + name);
+      } else if ((await userName(db, v)) === null) throw bad('bad-map', 'משתמש לא פעיל בטבלת ההתאמה: ' + name);
       map[name] = v;
     }
   }
