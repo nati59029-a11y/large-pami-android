@@ -95,6 +95,9 @@ function fakeSerial(o){o=o||{};const written=[],opened=[];
  assert.strictEqual(H0.printerState({type:'win'},{connected:true,via:'win',answered:false}).state,'ok');
  // win: no paper slip right after a cash receipt (driver already opened the drawer) – here no receipt was sent, so a slip is needed (needs canvas → fails in Node with ERROR)
  await assert.rejects(webF({}).openDrawer({printer:{type:'win'},reason:'noSale'}),e=>e.code==='ERROR');
+ // 15.12.2026: cash/refund never print a slip – even before the receipt went out (the drawer opens before the receipt prints)
+ assert.deepStrictEqual(await webF({}).openDrawer({printer:{type:'win'},reason:'cash'}),{ok:true,via:'win',slip:false});
+ assert.deepStrictEqual(await webF({}).openDrawer({printer:{type:'win'},reason:'refund'}),{ok:true,via:'win',slip:false});
  const sl=T.drawerSlip({width:576},'דנה');assert.strictEqual(sl.lines[0].text,'פתיחת מגירה');assert.strictEqual(sl.lines[2].text,'עובד: דנה');assert.strictEqual(sl.cut,true);
  assert.strictEqual(T.drawerSlip({width:384},'').lines.length,2,'no worker line when unknown');
 

@@ -197,8 +197,9 @@ function drawerSlip(p,who){const lines=[{t:'text',text:'פתיחת מגירה',a
 async function openDrawer(a){a=a||{};const p=needPrinter(a.printer),pin=+a.pin===5?5:+a.pin===2?2:(p.drawerPin===5?5:2);
  if(p.type==='serial'){await serialWrite(p,Uint8Array.from(drawer(pin,100,200)));return{ok:true,via:'serial'}}
  if(p.type==='win'){
-  /* מזומן/החזר מיד אחרי קבלה שנשלחה עכשיו: מנהל ההתקן כבר פתח את המגירה עם הקבלה – לא מדפיסים עוד פתק */
-  if((a.reason==='cash'||a.reason==='refund')&&Date.now()-lastWinAt<DRAWER_SKIP_MS)return{ok:true,via:'win',slip:false};
+  /* 15.12.2026: מזומן/החזר – אף פעם לא מדפיסים פתק נוסף. הקבלה של המכירה (שיוצאת כמה שניות אחרי) פותחת את המגירה דרך מנהל ההתקן.
+     קודם נבדק רק "קבלה ב-30 השניות האחרונות", אבל המגירה נפתחת לפני שהקבלה מודפסת – ולכן יצא דף נוסף בכל מכירה במזומן */
+  if(a.reason==='cash'||a.reason==='refund')return{ok:true,via:'win',slip:false};
   const cv=await render(drawerSlip(p,a.who!=null?String(a.who).slice(0,40):whoNow()));await winPrint(cv,cv.width);return{ok:true,via:'win',slip:true}}
  if(p.type==='mock')return{ok:true,via:'mock'};
  throw err('ERROR','סוג מדפסת לא נתמך במחשב')}
