@@ -84,7 +84,8 @@ const SYS = 'AI-ASK-V1 אתה עוזר ניהולי לבעל עסק. ענה בע
 function digest(rep) {
   const facts = [{ l: 'שורות', v: rep.n, f: 'n' }];
   if (rep.r === 'sum') return { facts: rep.rows.slice(0, 6).map((x) => ({ l: x.name, v: x.v, f: /מכירות|ממוצע|סכום/.test(x.name) ? 'm' : 'n' })), top: [] };
-  for (const c of rep.cols) if (c.f === 'm') facts.push({ l: 'סה"כ ' + c.l, v: Math.round(rep.rows.reduce((a, x) => a + (isNum(x[c.k]) ? x[c.k] : 0), 0) * 100) / 100, f: 'm' });
+  for (const c of rep.cols) if (c.f === 'm') facts.push({ l: c.k === 'all' ? 'סה"כ רווח' : 'סה"כ ' + c.l, // 15.12.2026: רווח כולל (רגיל + מבצעים) – "סה"כ רווח" כמו לפני הפיצול
+      v: Math.round(rep.rows.reduce((a, x) => a + (isNum(x[c.k]) ? x[c.k] : 0), 0) * 100) / 100, f: 'm' });
   if (rep.r === 'oprof') {
     const t = facts.find((x) => x.l === 'סה"כ סכום'), p = facts.find((x) => x.l === 'סה"כ רווח');
     if (t && p && t.v) facts.push({ l: '% רווח', v: Math.round(p.v * 1000 / t.v) / 10, f: 'n' });

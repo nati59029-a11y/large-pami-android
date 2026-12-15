@@ -62,11 +62,11 @@ function groupBy(L, key, label) {
   const M = new Map();
   for (const o of L) {
     const k = key(o);
-    if (!M.has(k)) M.set(k, { name: label(o), n: 0, net: 0, total: 0, profit: 0 });
+    if (!M.has(k)) M.set(k, { name: label(o), n: 0, net: 0, total: 0, profit: 0, deal: 0 });
     const g = M.get(k);
-    g.n++; g.net += Math.round(netOf(o) * 100); g.total += Math.round(AC.payOf(o) * 100); g.profit += o._p || 0;
+    g.n++; g.net += Math.round(netOf(o) * 100); g.total += Math.round(AC.payOf(o) * 100); g.profit += o._p || 0; g.deal += o._d || 0;
   }
-  return [...M.values()].sort((a, b) => b.net - a.net).map((g) => ({ name: g.name, n: g.n, net: ag(g.net), total: ag(g.total), profit: ag(g.profit) }));
+  return [...M.values()].sort((a, b) => b.net - a.net).map((g) => ({ name: g.name, n: g.n, net: ag(g.net), total: ag(g.total), profit: ag(g.profit), deal: ag(g.deal), all: ag(g.profit + g.deal) }));
 }
 
 const RUN = {
@@ -85,18 +85,19 @@ const RUN = {
   async cust(db, w, R, br, fin) {
     const V = live(await ordsIn(db, w, R, br));
     if (fin) await withProfit(db, V);
-    return { cols: [col('name', 'לקוח'), col('n', 'הזמנות', 'n'), col('net', 'לפני מע"מ', 'm'), col('total', 'כולל מע"מ', 'm'), col('profit', 'רווח', 'm', true)], rows: groupBy(V, (o) => o.custId || ('n:' + nm(o)), (o) => nm(o) || 'ללא שם') };
+    return { cols: [col('name', 'לקוח'), col('n', 'הזמנות', 'n'), col('net', 'לפני מע"מ', 'm'), col('total', 'כולל מע"מ', 'm'), col('profit', 'רווח במחיר רגיל', 'm', true), col('deal', 'רווח ממבצעים', 'm', true), col('all', 'רווח כולל', 'm', true)], rows: groupBy(V, (o) => o.custId || ('n:' + nm(o)), (o) => nm(o) || 'ללא שם') };
   },
   async emp(db, w, R, br, fin) {
     const V = live(await ordsIn(db, w, R, br));
     if (fin) await withProfit(db, V);
-    return { cols: [col('name', 'עובד'), col('n', 'הזמנות', 'n'), col('net', 'לפני מע"מ', 'm'), col('total', 'כולל מע"מ', 'm'), col('profit', 'רווח', 'm', true)], rows: groupBy(V, (o) => o.by || '', (o) => String(o.byName || '').slice(0, 40) || 'לא ידוע') };
+    return { cols: [col('name', 'עובד'), col('n', 'הזמנות', 'n'), col('net', 'לפני מע"מ', 'm'), col('total', 'כולל מע"מ', 'm'), col('profit', 'רווח במחיר רגיל', 'm', true), col('deal', 'רווח ממבצעים', 'm', true), col('all', 'רווח כולל', 'm', true)], rows: groupBy(V, (o) => o.by || '', (o) => String(o.byName || '').slice(0, 40) || 'לא ידוע') };
   },
   async oprof(db, w, R, br) {
     const V = live(await ordsIn(db, w, R, br));
     const cur = await costsFor(db, V), nc = await ncOf(db);
-    const rows = V.map((o) => { const p = profitOf(o, cur, nc); return { no: o.no || 0, name: nm(o), at: o.at || 0, total: ag(p.total), cost: ag(p.cost), profit: ag(p.profit), pct: p.total ? Math.round(p.profit * 1000 / p.total) / 10 : 0, miss: p.miss }; });
-    return { cols: [col('no', 'הזמנה', 'n'), col('name', 'לקוח'), col('at', 'תאריך', 'd'), col('total', 'סכום', 'm'), col('cost', 'עלות', 'm', true), col('profit', 'רווח', 'm', true), col('pct', '% רווח', 'n', true), col('miss', 'שורות בלי עלות', 'n')], rows };
+    // 15.12.2026 (מבצעים בקנייה): "רווח" = לפי העלות הרגילה; "רווח ממבצעים" = יחידות שנקנו במבצע; "רווח כולל" = שניהם
+    const rows = V.map((o) => { const p = profitOf(o, cur, nc); return { no: o.no || 0, name: nm(o), at: o.at || 0, total: ag(p.total), cost: ag(p.cost), profit: ag(p.profit), deal: ag(p.deal || 0), all: ag(p.profit + (p.deal || 0)), pct: p.total ? Math.round((p.profit + (p.deal || 0)) * 1000 / p.total) / 10 : 0, miss: p.miss }; });
+    return { cols: [col('no', 'הזמנה', 'n'), col('name', 'לקוח'), col('at', 'תאריך', 'd'), col('total', 'סכום', 'm'), col('cost', 'עלות רגילה', 'm', true), col('profit', 'רווח במחיר רגיל', 'm', true), col('deal', 'רווח ממבצעים', 'm', true), col('all', 'רווח כולל', 'm', true), col('pct', '% רווח', 'n', true), col('miss', 'שורות בלי עלות', 'n')], rows };
   },
   async pprof(db, w, R, br) {
     const V = live(await ordsIn(db, w, R, br));
@@ -107,15 +108,16 @@ const RUN = {
       for (const it of o.items || []) {
         if (!it) continue;
         const k = it.pid || 'n:' + String(it.n || '');
-        if (!M.has(k)) M.set(k, { name: String(it.n || '').slice(0, 60), q: 0, rev: 0, cost: 0, miss: 0 });
+        if (!M.has(k)) M.set(k, { name: String(it.n || '').slice(0, 60), q: 0, rev: 0, cost: 0, miss: 0, deal: 0 });
         const g = M.get(k), q = isNum(it.qty) ? it.qty : 0;
         g.q += q; g.rev += Math.round(q * (isNum(it.price) ? it.price : 0) * k0 * 100);
         const c = isNum(it.c) ? it.c : (it.pid && isNum(cur.get(it.pid)) ? cur.get(it.pid) : null);
         if (c == null) g.miss++; else g.cost += Math.round(q * c * 100);
+        if (isNum(it.dq) && it.dq > 0 && isNum(it.du) && it.du > 0) g.deal += Math.round(it.dq * it.du * 100); // 15.12.2026: רווח ממבצע בקנייה
       }
     }
-    const rows = [...M.values()].map((g) => ({ name: g.name, q: Math.round(g.q * 1000) / 1000, rev: ag(g.rev), cost: ag(g.cost), profit: g.miss ? null : ag(g.rev - g.cost), miss: g.miss })).sort((a, b) => (b.profit || 0) - (a.profit || 0));
-    return { cols: [col('name', 'מוצר'), col('q', 'כמות', 'n'), col('rev', 'מכירות', 'm'), col('cost', 'עלות', 'm', true), col('profit', 'רווח', 'm', true), col('miss', 'שורות בלי עלות', 'n')], rows };
+    const rows = [...M.values()].map((g) => ({ name: g.name, q: Math.round(g.q * 1000) / 1000, rev: ag(g.rev), cost: ag(g.cost), profit: g.miss ? null : ag(g.rev - g.cost), deal: ag(g.deal), all: g.miss ? null : ag(g.rev - g.cost + g.deal), miss: g.miss })).sort((a, b) => (b.all || 0) - (a.all || 0));
+    return { cols: [col('name', 'מוצר'), col('q', 'כמות', 'n'), col('rev', 'מכירות', 'm'), col('cost', 'עלות רגילה', 'm', true), col('profit', 'רווח במחיר רגיל', 'm', true), col('deal', 'רווח ממבצעים', 'm', true), col('all', 'רווח כולל', 'm', true), col('miss', 'שורות בלי עלות', 'n')], rows };
   },
   async open(db, w, R, br) {
     const L = (await ordsIn(db, w, R, br)).filter((o) => !['done', 'cancel'].includes(o.status));
@@ -226,7 +228,7 @@ const RUN = {
 };
 async function withProfit(db, V) {
   const cur = await costsFor(db, V), nc = await ncOf(db);
-  for (const o of V) o._p = profitOf(o, cur, nc).profit;
+  for (const o of V) { const p = profitOf(o, cur, nc); o._p = p.profit; o._d = p.deal || 0; } // _d – 15.12.2026: רווח ממבצע בקנייה
 }
 
 // repRun({ r, from, to, br? }) → { r, from, to, fin, cols:[{ k, l, f }], rows:[…], n, more? }

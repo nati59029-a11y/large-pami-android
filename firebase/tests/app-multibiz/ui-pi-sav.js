@@ -27,6 +27,7 @@ const M = [{ m: { pid: 'pA', name: 'במבה', price: 5.9, sup: 'אסם', costx:
     return ok(route, { ok: true, closed: 1, part: 0, dup: false, cr: 1, updated: 2, added: 0, qty: 15 });
   });
   await H.login(page, 'm@x.co');
+  await page.evaluate(() => localStorage.setItem('lp-pione', 'all')); // 15.12.2026: הבדיקה הזו – על רשימת כל השורות (pricing-one.js)
   await page.evaluate(() => { const sh = document.getElementById('sheet'); if (sh && !sh.hidden && typeof ACT.startBlank === 'function') ACT.startBlank(); });
   await H.settle(page, 300);
   // עובדים לבחירה (משכורות)

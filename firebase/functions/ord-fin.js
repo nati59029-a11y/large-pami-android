@@ -126,6 +126,7 @@ async function itemsOf(tx, db, w, d, raw, nIt) {
   }
   const pd = C.plain(prods);
   const costs = await C.loadCosts(tx, db, pids);
+  const deals = await C.loadDeals(tx, db, pids.concat(old.filter((x) => x && x.pid).map((x) => x.pid))); // 15.12.2026: מאגר המבצעים
   const pc = await C.priceCtx(tx, db, typeof d.custId === 'string' && C.ID_RE.test(d.custId) ? d.custId : '', pids, cm);
   if (d.vm === 'ex' || d.vm === 'inc') pc.vm = d.vm; // כמו updateOrder: אופן המחירים ואחוז המע"מ של ההזמנה
   if (isNum(d.vr)) pc.vat = d.vr;
@@ -135,6 +136,7 @@ async function itemsOf(tx, db, w, d, raw, nIt) {
   items.forEach((it, i) => { if (src0[i] === null) return; if (src0[i]) it.from = src0[i]; else delete it.from; }); // פריט קיים – אותו סניף מקור (כמו בהזמנה); מוצר חדש – לפי ordcfg/main.src
   C.priceRun(w, items, R, pc, pd, br, costs, new Set(old.filter((x) => x && x.pid).map((x) => x.pid + '|' + x.price + '|' + x.qty)));
   C.snapCosts(items, costs, old);
+  const dlu = C.dealMove(items, old, deals);
   items.forEach((it) => { delete it.ct; });
   C.cartons(items, pd, true, old, d.cell, d.cell); // התהליך – ללקוח סיטונאי בלבד
   const lines = raw.map((l, i) => {
@@ -145,7 +147,7 @@ async function itemsOf(tx, db, w, d, raw, nIt) {
     const q = Number(it.qty), ct = Number(it.ct);
     return Object.assign({ n: String(it.n || '').slice(0, 120), q, p: Number(it.price), u: ct > 0 && Number.isInteger(q / ct) ? `${q / ct} קרטונים × ${ct}` : '' }, it.pid ? { pid: it.pid } : {}, it.from ? { fr: it.from } : {});
   });
-  return { items, lines };
+  return { items, lines, dlu };
 }
 function discOf(v) {
   if (v === undefined) return undefined;
@@ -187,7 +189,7 @@ async function plan(tx, db, w, s, edit) {
     const kmap = raw.map((l) => l.k);
     const io = await itemsOf(tx, db, w, d, raw, nIt);
     const lines = io.lines;
-    edit.items = io.items;
+    edit.items = io.items; edit.dlu = io.dlu;
     const vm = d.vm === 'ex' ? 'ex' : 'inc';
     const rate = B.rateOf(d.vr);
     const disc0 = isNum(d.disc) && d.disc > 0 ? d.disc : 0;
@@ -284,6 +286,7 @@ async function orderPickFin(request) {
     const nd = ch ? Object.assign({}, p.d, ch.upd) : p.d;
     tx.update(ref, Object.assign(ch ? ch.upd : {}, ch && !p.body.disc && p.d.disc ? { disc: FV().delete() } : {}, { inv: { id: r.id, no: r.d.no, t: 'inv', draft: r.d.draft }, status: 'out', pkf: { at: now, by: w.uid, miss: p.miss.length, w: true },
       'pk.st': 'ok', 'pk.fin': C.pickFin(nd), upd: now }, rsv ? { rsv } : {}));
+    if (ch && edit.dlu) C.dealWrite(tx, db, edit.dlu, now); // 15.12.2026: מאגר המבצעים – ההפרש בעריכה
     if (ch && ch.stock) tx.set(C.logRef(db, id), C.logData(w, 'edit', 'עריכה בתצוגה המקדימה של החשבונית'));
     tx.set(C.logRef(db, id), C.logData(w, 'ardoc', `חשבונית מס #${r.d.no}${r.d.draft ? ' (טיוטה)' : ''}${edit ? ' · נערכה ע"י מנהל' : ''}`));
     tx.set(C.logRef(db, id), C.logData(w, 'pickfin', 'work→out' + (p.miss.length ? ' · חסרו ' + p.miss.length : '')));

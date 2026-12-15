@@ -37,6 +37,7 @@ let nid = 0;
     return ok(route, { ok: true, dup: false, updated: 2, added: 1, qty: 17, sv: 0, cr: 0 });
   });
   await H.login(page, 'm@x.co');
+  await page.evaluate(() => localStorage.setItem('lp-pione', 'all')); // 15.12.2026: הבדיקה הזו – על רשימת כל השורות (pricing-one.js)
   await page.evaluate(() => { const sh = document.getElementById('sheet'); if (sh && !sh.hidden && typeof ACT.startBlank === 'function') ACT.startBlank(); });
   await H.settle(page, 300);
   const shots = process.argv[3]; if (shots) require('fs').mkdirSync(shots, { recursive: true });
