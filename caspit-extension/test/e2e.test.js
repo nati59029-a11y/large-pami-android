@@ -1710,6 +1710,7 @@ async function hrsOff() {
   await sw.evaluate(async () => { await chrome.storage.local.remove(['caps', 'hrsSt']); await self.__cxTest.setupAlarms(); });
 }
 const byId = (up) => Object.fromEntries(up.emps.map((e) => [e.id, e]));
+const lst0 = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !['pg', 'pgN', 'ncK', 'ce'].includes(k))); // 0.1.51: בלי האבחון החדש
 test('0.1.14 שעות בסנכרון הלילי: אחרי המכירות (0.1.23: וההעלאות לכספית לפני שתיהן), שני סניפים, רק עובדים עם שעות; גלילה ברשימה; בלי לחיצות אסורות; בלי שמות בדיווח', async () => {
   await hrsOn();
   try {
@@ -1905,7 +1906,13 @@ test('0.1.45 שעות: רשימה מחולקת לעמודים עם שורות ש
     const r = await sw.evaluate(() => self.__cxTest.hrsRun());
     assert.equal(r.st, 'ok', JSON.stringify(r));
     assert.deepEqual(r.brs, [['יהודה הנשיא', 4, 2, 4], ['נחל לכיש', 4, 1, 1]], JSON.stringify(r));
-    assert.deepEqual(r.lst, [{ tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3 }, { tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3 }], JSON.stringify(r.lst));
+    assert.deepEqual(r.lst.map(lst0), [{ tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3 }, { tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3 }], JSON.stringify(r.lst));
+    // 0.1.51: pg – לכל עמוד n / nc / שורת הסיכום / vr ([aria-rowcount, נסרקו, לפי גובה]); ce – תאים לא ריקים; בלי ncK (אין שורות בלי הפקד); הכול קטן מ-1500
+    for (const x of r.lst) {
+      assert.deepEqual(x.pg, [{ n: 2, nc: 0, first: 1, last: 2, total: 4, page: 1, pages: 2, vr: [3, 2, 2] }, { n: 2, nc: 0, first: 3, last: 4, total: 4, page: 2, pages: 2, vr: [3, 2, 2] }], JSON.stringify(x));
+      assert.deepEqual(x.ce, [5, null]); assert.equal(x.ncK, undefined);
+    }
+    assert.ok(JSON.stringify(r.lst).length < 1500);
     const up = hrsUps(n0);
     assert.deepEqual(up.map((u) => u.br), ['יהודה הנשיא', 'נחל לכיש']);
     assert.deepEqual(up[0].emps.map((e) => e.id).sort(), ['12', '15'], '15 – בעמוד 2, בשורה שלא צוירה');
@@ -1927,7 +1934,9 @@ test('0.1.45 שעות: מגן – הרשימה נקראה חלקית ("הבא" �
     const run = async () => { const n0 = srv.calls.length; const r = await sw.evaluate(() => self.__cxTest.hrsRun()); return { r, up: hrsUps(n0) }; };
     let { r, up } = await run(); // 12 ו-15 נשלחים עם שורות (hrsSeen)
     assert.equal(r.st, 'ok', JSON.stringify(r));
-    assert.deepEqual(r.lst[0], { tot: 4, pages: 2, noCtl: 1, grid: 1, cnt: 3 }, JSON.stringify(r.lst)); assert.equal(r.brs[0][1], 3);
+    assert.deepEqual(lst0(r.lst[0]), { tot: 4, pages: 2, noCtl: 1, grid: 1, cnt: 3 }, JSON.stringify(r.lst)); assert.equal(r.brs[0][1], 3);
+    // 0.1.51: השורה בלי "שעות לעובד" – רק "עריכה" (לא ברשימה הלבנה → button בלבד), 5 תאים לא ריקים; בעמוד שלה nc 1
+    assert.deepEqual([r.lst[0].ncK, r.lst[0].ce, r.lst[0].pg.map((p) => [p.n, p.nc])], [{ button: 1 }, [5, 5], [[1, 1], [2, 0]]], JSON.stringify(r.lst[0]));
     await ls({ hrsGone: '12' });
     ({ r, up } = await run());
     assert.equal(r.warn, undefined, JSON.stringify(r));
@@ -1938,7 +1947,7 @@ test('0.1.45 שעות: מגן – הרשימה נקראה חלקית ("הבא" �
     assert.equal(r.warn, 'hours-empty-list', JSON.stringify(r));
     assert.ok(up.every((u) => !('empty' in u)), JSON.stringify(up.map((u) => [u.br, u.empty])));
     assert.deepEqual(r.brs.map((x) => x.slice(0, 2)), [['יהודה הנשיא', 2], ['נחל לכיש', 2]]);
-    assert.deepEqual(r.lst[0], { tot: 4, pages: 1, noCtl: 0, grid: 1, cnt: 3, pe: 'stuck', short: 1 }, JSON.stringify(r.lst));
+    assert.deepEqual(lst0(r.lst[0]), { tot: 4, pages: 1, noCtl: 0, grid: 1, cnt: 3, pe: 'stuck', short: 1 }, JSON.stringify(r.lst));
     assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null);
     // סבב בדיקה 1: "הבא" חוזר אחורה (העמוד התחלף, אבל לא התקדם) → back, וה-row-index חוזר על עצמו בעמוד הבא → dup; בשניהם short ובלי empty
     await ls({ hrsPgStuck: null, hrsNoCtl: null, hrsVirt: null, hrsPg: '1', hrsPgBack: '1' });
@@ -1964,6 +1973,52 @@ test('0.1.45 שעות: המעבר לנחל לכיש לא נקלט → אבחון
     assert.equal(h2.code, 'hours-branch'); assert.ok(h2.brd && h2.brd.want === 'נחל לכיש', JSON.stringify(h2));
     assert.equal(await store0(), 'יהודה הנשיא');
   } finally { await hrsOff(); }
+});
+// ---------- 0.1.51: החלפת סניף דרך positive.bo.store_id (שיטה 'ls') ----------
+// כספית המדומה brFail=lost: בחירה בלחיצה / במקלדת לא נשמרת (בשני הכיוונים). brById=1: הסניף המוצג נקבע לפי positive.bo.store_id
+const LS_KEYS = ['positive.bo.store_id', 'Service.AutoEmployeeStore', 'brById'];
+const lsVals = () => caspitPage().evaluate((K) => Object.fromEntries(K.map((k) => [k, localStorage.getItem(k)])), LS_KEYS);
+const brIdsSet = (o) => sw.evaluate(async (x) => { await chrome.storage.local.remove(['brIds', 'brIdsAt']); if (x) await chrome.storage.local.set({ brIds: x }); }, o || null);
+const AUTO_EMP = '{"name":"ישראל ישראלי","tz":"012345678"}';
+test('0.1.51 שעות: הבחירה בלחיצה לא נשמרת, אבל כתיבה ל-positive.bo.store_id ואז טעינה מחדש מחליפה → שעות משני הסניפים, חזרה ליהודה הנשיא באותה שיטה; brIds נלמד ומדווח; מפתח אחר לא נגע', async () => {
+  await hrsOn({ hrsLink: '1', brFail: 'lost', brById: '1', 'positive.bo.store_id': '1', 'Service.AutoEmployeeStore': AUTO_EMP });
+  try {
+    await brIdsSet({ 'נחל לכיש': 2 }); // נלמד בעבר, כשעבדו בנחל לכיש; יהודה הנשיא – נלמד עכשיו (brNow)
+    const r = await sw.evaluate(() => self.__cxTest.hrsRun());
+    assert.equal(r.st, 'ok', JSON.stringify(r));
+    assert.deepEqual(r.brs.map((x) => x.slice(0, 3)), [['יהודה הנשיא', 4, 2], ['נחל לכיש', 4, 1]], JSON.stringify(r));
+    assert.deepEqual(r.brIds, { 'יהודה הנשיא': 1, 'נחל לכיש': 2 });
+    assert.equal(r.back, undefined, JSON.stringify(r.back));
+    const m = curYm(), X = await caspitPage().evaluate(() => localStorage.getItem('hrsX') || '');
+    assert.ok(X.includes('13|' + m + '|נחל לכיש;'), X);
+    assert.deepEqual(await lsVals(), { 'positive.bo.store_id': '1', 'Service.AutoEmployeeStore': AUTO_EMP, brById: '1' }, 'חזרה ליהודה הנשיא; Service.AutoEmployeeStore לא השתנה');
+    assert.equal(await store0(), 'יהודה הנשיא', 'store לא נכתב (הבחירה בלחיצה לא נשמרה)');
+    assert.ok((await picks()).includes('נחל לכיש;') && (await picks()).includes('יהודה הנשיא;'), 'השיטות הרגילות נוסו קודם');
+    const st = await sw.evaluate(() => chrome.storage.local.get(['brIds', 'brIdsAt']));
+    assert.deepEqual(st.brIds, { 'יהודה הנשיא': 1, 'נחל לכיש': 2 }); assert.ok(st.brIdsAt['יהודה הנשיא'] > 0, JSON.stringify(st));
+    const txt = JSON.stringify(r);
+    for (const w of ['ישראל', '012345678']) assert.ok(!txt.includes(w), 'ערך האחסון נחשף: ' + w);
+  } finally { await brIdsSet(); await ls({ brById: null, 'positive.bo.store_id': null, 'Service.AutoEmployeeStore': null }); await hrsOff(); }
+});
+test('0.1.51 שעות: הערך של נחל לכיש לא ידוע → לא נכתב כלום, השגיאה הרגילה (brd.ls why unk, sv0/sv1); הכתיבה לא עוזרת → הערך הקודם מוחזר, השגיאה הרגילה (brd.ls tried 1, ok 0, rb 1)', async () => {
+  await hrsOn({ hrsLink: '1', brFail: 'lost', 'positive.bo.store_id': '1', 'Service.AutoEmployeeStore': AUTO_EMP });
+  try {
+    await brIdsSet();
+    let r = await sw.evaluate(() => self.__cxTest.hrsRun());
+    assert.equal(r.code, 'hours-branch', JSON.stringify(r));
+    assert.deepEqual(r.brd.ls, { tried: 0, why: 'unk' }, JSON.stringify(r.brd));
+    assert.ok([r.brd.sv0, r.brd.sv1].every((v) => Array.isArray(v) && v.some((x) => x.k === 'positive.bo.store_id' && x.v === 1) && v.some((x) => x.k === 'Service.AutoEmployeeStore' && x.t === 'json' && !('v' in x))), JSON.stringify([r.brd.sv0, r.brd.sv1]));
+    assert.deepEqual(r.brIds, { 'יהודה הנשיא': 1 });
+    assert.deepEqual(await lsVals(), { 'positive.bo.store_id': '1', 'Service.AutoEmployeeStore': AUTO_EMP, brById: null }, 'לא נכתב כלום');
+    // brById כבוי: הכתיבה לא מחליפה סניף → מחזירים '1'
+    await brIdsSet({ 'יהודה הנשיא': 1, 'נחל לכיש': 2 });
+    r = await sw.evaluate(() => self.__cxTest.hrsRun());
+    assert.equal(r.code, 'hours-branch', JSON.stringify(r));
+    assert.deepEqual(r.brd.ls, { tried: 1, ok: 0, rb: 1, cur: 'יהודה הנשיא' }, JSON.stringify(r.brd));
+    assert.deepEqual(await lsVals(), { 'positive.bo.store_id': '1', 'Service.AutoEmployeeStore': AUTO_EMP, brById: null }, 'הערך הקודם הוחזר');
+    assert.equal(await store0(), 'יהודה הנשיא');
+    assert.ok(!JSON.stringify(r).includes('012345678'));
+  } finally { await brIdsSet(); await ls({ 'positive.bo.store_id': null, 'Service.AutoEmployeeStore': null }); await hrsOff(); }
 });
 
 // ---------- 0.1.21: יתרות הקפה (hkSnap) ----------

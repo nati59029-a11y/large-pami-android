@@ -35,7 +35,9 @@ document.getElementById('hkm').addEventListener('click', () => hit('hk-menu-clic
 // פקד הסניף (0.1.12): אסור לשנות / ללחוץ / לפקס – כל אירוע נרשם (attHits)
 // פקד הסניף (0.1.13, כמו בכספית האמיתית: vue-multiselect ב-#store-switch-field): פוקוס פותח, לחיצה על אפשרות בוחרת (localStorage store) וכספית טוענת את הדף מחדש.
 // brPicks – כל בחירה (שם הסניף). brFail: switch – הבחירה בנחל לכיש לא נקלטת; restore – הבחירה ביהודה הנשיא לא נקלטת
-const STORE = () => localStorage.getItem('store') || 'יהודה הנשיא';
+// 0.1.51: brById=1 – הסניף המוצג נקבע (בטעינה) לפי positive.bo.store_id (1 – יהודה הנשיא, 2 – נחל לכיש), אם יש; אחרת לפי store.
+// עם brFail=lost – בחירה בלחיצה / במקלדת לא נשמרת, וכתיבה ל-positive.bo.store_id ואז טעינה מחדש כן מחליפה סניף
+const STORE = () => (localStorage.getItem('brById') === '1' && { 1: 'יהודה הנשיא', 2: 'נחל לכיש' }[localStorage.getItem('positive.bo.store_id')]) || localStorage.getItem('store') || 'יהודה הנשיא';
 {
   const f = document.getElementById('store-switch-field'), ms = f.querySelector('.multiselect'), w = f.querySelector('.multiselect__content-wrapper');
   f.querySelector('.selected-store').textContent = "לארג' פעמי-" + STORE();
