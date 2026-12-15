@@ -18,7 +18,7 @@ const FMGR = 'pos_fmgr', OMGR = 'pos_omgr', LEG = 'pos_legacy';
 const NONE = { incR: false, incW: false, expR: false, expW: false, sup: false, sal: false, rep: false, ord: false, trf: false, bal: false, ordP: false, prc: false, s3m: false, pos: false, posMgr: false };
 const W = (o) => Object.assign({}, NONE, o);
 // כל אוספי הקופה החדשים (תוכנית, פרק "הנתונים" 5.3) + posreq
-const COLLS = ['possale', 'pospay', 'posret', 'posshift', 'posz', 'posdev', 'promo', 'clubcfg', 'clublog', 'poscfg', 'poslog', 'posgift', 'posgiftlog', 'posclock', 'posimp', 'pos_income_daily', 'posreq'];
+const COLLS = ['possale', 'pospay', 'posret', 'posshift', 'posz', 'posdev', 'promo', 'clubcfg', 'clublog', 'poscfg', 'poslog', 'posgift', 'posgiftlog', 'posclock', 'posimp', 'pos_income_daily', 'posreq', 'posecode', 'posecodek', 'poseclk'];
 const INST1 = 'inst_aaaaaaaaaaaaaaaa', INST2 = 'inst_bbbbbbbbbbbbbbbb';
 
 let env, PS, ARD, T, getFirestore;

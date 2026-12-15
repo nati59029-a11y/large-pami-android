@@ -1,4 +1,4 @@
-﻿# לארג' פעמי – 0.1.39: התקנה חד-פעמית של "הגשר למסוף האשראי" (בדיקה בלבד). מופעל מ-install-pinpad-bridge.cmd שבתיקיית התוסף.
+﻿# לארג' פעמי – 0.1.39 (0.1.46: עמיד לקובץ כספית לא תקני): התקנה חד-פעמית של "הגשר למסוף האשראי" (בדיקה בלבד). מופעל מ-install-pinpad-bridge.cmd שבתיקיית התוסף.
 # רושם למשתמש הנוכחי (HKCU, בלי הרשאות מנהל) מארח Native Messaging בשם com.largepami.pinpad, שמותר רק לתוסף שלנו,
 # ומפנה לאותה תוכנת מסוף שהקופה של כספית משתמשת בה (PinPadAddon.exe). לא משנה ולא מוחק שום קובץ או רישום של כספית.
 # הסרה: install-pinpad-bridge.cmd remove. הקובץ נשמר ב-UTF-8 עם BOM (בשביל ההודעות בעברית ב-Windows PowerShell 5.1).
@@ -29,9 +29,12 @@ try {
     if (-not $exe -and (Test-Path -LiteralPath $k)) {
       $mf = (Get-Item -LiteralPath $k).GetValue('')
       if ($mf -and (Test-Path -LiteralPath $mf)) {
-        $p = (Get-Content -LiteralPath $mf -Raw | ConvertFrom-Json).path
+        # 0.1.46: הקובץ של כספית לא תמיד JSON תקני (התקלה "Invalid JSON primitive" במחשב החנות) – קוראים רק את path, ואם לא הצליח – המיקום הידוע
+        $p = $null
+        try { $p = (Get-Content -LiteralPath $mf -Raw | ConvertFrom-Json).path } catch { $p = $null }
+        if (-not $p) { try { $t = [IO.File]::ReadAllText($mf); if ($t -match '"path"\s*:\s*"([^"]+)"') { $p = $Matches[1] -replace '\\\\', '\' } } catch { $p = $null } }
         if ($p -and -not [IO.Path]::IsPathRooted($p)) { $p = Join-Path (Split-Path -Parent $mf) $p }
-        if ($p -and (Test-Path -LiteralPath $p)) { $exe = [IO.Path]::GetFullPath($p) }
+        try { if ($p -and (Test-Path -LiteralPath $p)) { $exe = [IO.Path]::GetFullPath($p) } } catch { $exe = $null }
       }
     }
   }

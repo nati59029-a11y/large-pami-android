@@ -70,11 +70,19 @@ function build(data, opt) {
     add('b', 'סה"כ לתשלום ' + sh(tot) + ' ₪');
     add('hr');
     for (const p of pays) {
-      let x = PAY_N[p.m] || p.m;
-      if (p.m === 'card' && p.last4) x += ' ' + p.last4 + (p.inst > 1 ? ' (' + p.inst + ' תשלומים)' : '');
+      let x = PAY_N[p.m] || p.m, ap = '';
+      // 15.12.2026: אשראי במסוף מחובר – גם סוג הכרטיס ומספר האישור ("אשראי CAL VISA 4321 · אישור 0654321"). מהכרטיס – רק 4 ספרות אחרונות
+      const term = p.m === 'card' && p.src === 'term';
+      if (term && p.brand) { const br = String(p.brand).replace(/[0-9]{5,}/g, '').replace(/\s+/g, ' ').trim().slice(0, 20); if (br) x += ' ' + br; }
+      const l4 = p.m === 'card' && p.last4 ? String(p.last4).replace(/[^0-9]/g, '').slice(-4) : '';
+      if (p.m === 'card' && l4) x += ' ' + l4 + (p.inst > 1 ? ' (' + p.inst + ' תשלומים)' : '');
+      if (term && p.appr) ap = 'אישור ' + String(p.appr).replace(/[^A-Za-z0-9-]/g, '').slice(0, 20);
       if (p.m === 'check' && p.chk) x += ' ' + p.chk.no + (p.due ? ' לפירעון ' + p.due : '');
       if (p.ref && p.m !== 'card') x += ' אסמ\' ' + p.ref;
+      // שורה צרה (58 מ"מ) – האישור בשורה נפרדת מתחת
+      if (ap && (x + ' · ' + ap).length + sh(p.amt).length + 1 <= cols) { add('lr', x + ' · ' + ap, sh(p.amt)); continue; }
       add('lr', x, sh(p.amt));
+      if (ap) add('lr', '  ' + ap, '');
     }
     if (s.chg > 0) add('lr', 'עודף', sh(s.chg));
     if (s.debt > 0) add('lr', 'יתרה בהקפה', sh(s.debt));

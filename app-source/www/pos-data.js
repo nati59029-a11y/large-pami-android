@@ -236,10 +236,14 @@ function create(deps) {
             return o;
           });
         }
+        // 16.12.2026 מוכר בקוד (pos-lock.js): אסימון המוכר – רק לשרת שמכיר את השדה (cap 'ec'). השרת רושם ממנו ec / ecn
+        if (typeof sale.ecTok === 'string' && sale.ecTok && cap('ec')) payload.ecTok = sale.ecTok;
         const it = q().add({ reqId, fn: 'posSale', kind: 'sale', payload }, { seq: true }); // נכתב למכשיר כאן, לפני הקבלה
         no = it.seq; id = d + '-' + pad(no);
       }
-      led.sales.push(Object.assign(clone(sale), { id, no, at, day: dayOf(at), reqId, dev: d, cashier: who.id, shift: shiftOf().id }, practice ? { practice: true } : {}));
+      const rec = Object.assign(clone(sale), { id, no, at, day: dayOf(at), reqId, dev: d, cashier: who.id, shift: shiftOf().id }, practice ? { practice: true } : {});
+      delete rec.ecTok; // האסימון רק בתור (לשליחה), לא ברשימת המכירות במכשיר
+      led.sales.push(rec);
       ledSave();
       return { id, no, at, reqId, sync: practice ? 'T' : q().mark(reqId) };
     },
@@ -265,6 +269,7 @@ function create(deps) {
       if (Array.isArray(o.refunds) && o.refunds.length) payload.refunds = o.refunds;
       if (o.debtTo) payload.debtTo = o.debtTo;
       if (Array.isArray(o.aps) && o.aps.length) payload.aps = o.aps.slice(0, 5);
+      if (typeof o.ecTok === 'string' && o.ecTok && cap('ec')) payload.ecTok = o.ecTok; // 16.12.2026: מוכר בקוד
       if (o.saleReq) payload._sr = o.saleReq;
       payload._m = Object.assign({ saleNo: o.saleNo, lines: (o.lines || []).map((l) => ({ pid: l.pid, qty: l.qty })), total: o.total || 0 }, o.meta ? { meta: o.meta } : {}); // נשאר במכשיר (לא נשלח)
       fg.add(reqId);

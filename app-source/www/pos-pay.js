@@ -72,6 +72,8 @@ const refId=()=>{const a=new Uint8Array(8);try{root.crypto.getRandomValues(a)}ca
 /* שגיאה "ודאית" מהשרת (נדחה בבדיקה) – לעומת אין רשת / שגיאה פנימית, שבהן לא ידוע אם החיוב נוצר */
 const sure=e=>!!(e&&e.reason&&!e.offline&&e.reason!=='internal');
 const TERM_TMO=90000,TERM_POLL=1500;
+/* 15.12.2026: הסיבה מהשרת / מעמדת המסוף (למשל "עמדת המסוף לא קיבלה את החיוב", "המסוף לא זמין") – מוצגת בסוגריים */
+const why=x=>x&&typeof x.msg==='string'&&x.msg.trim()?' ('+x.msg.trim().slice(0,120)+')':'';
 const MANUAL_HINT=' אפשר לנסות שוב, או "אשראי ידני (מסוף חיצוני)" / אמצעי אחר.';
 /* ctx: {gross, cust, role, me, quick?:'cash'|'card', vm?} – quick (8.12.2026): תשלום ישיר מהמסך הראשי – מזומן מדויק נסגר מיד; אשראי – הטופס פתוח */
 function open(ctx){const{E,fmt,cfg,M_NAME,parseAmt}=U();return new Promise(res=>{
@@ -102,7 +104,7 @@ function open(ctx){const{E,fmt,cfg,M_NAME,parseAmt}=U();return new Promise(res=>
   while(r.st==='wait'||r.st==='unk'){ /* סבב 2: 'unk' (לא ודאי) – ממשיכים לשאול עד ה-timeout */
    if(S.term.stop||Date.now()-t0>TERM_TMO){const tmo=!S.term.stop;let c=null;try{c=await fnc('posCardCancel',{id})}catch(e){}
     if(c&&c.st==='ok'){r=c;break}
-    if(c&&(c.st==='cancel'||c.st==='void'))return termEnd((tmo?'אין תשובה מהמסוף. ':'')+'החיוב בוטל.'+MANUAL_HINT);
+    if(c&&(c.st==='cancel'||c.st==='void'))return termEnd((tmo?'אין תשובה מהמסוף. ':'')+'החיוב בוטל'+why(c)+'.'+MANUAL_HINT);
     return termEnd((tmo?'אין תשובה מהמסוף. ':'')+'הביטול לא אושר – בדקו במסוף. אם החיוב עבר, הוא יופיע אצל המנהל.'+MANUAL_HINT)}
    await sleep(TERM_POLL);
    if(S.term.stop)continue;
@@ -110,7 +112,7 @@ function open(ctx){const{E,fmt,cfg,M_NAME,parseAmt}=U();return new Promise(res=>
   }
   if(r.st==='no')return termEnd('הכרטיס נדחה'+(r.msg?' ('+r.msg+')':'')+'.'+MANUAL_HINT);
   if(r.st==='voiding')return termEnd('החיוב בתהליך ביטול.'+MANUAL_HINT);
-  if(r.st!=='ok')return termEnd((r.st==='cancel'||r.st==='void'?'החיוב בוטל.':(r.msg||'שגיאה בחיוב במסוף')+'.')+MANUAL_HINT);
+  if(r.st!=='ok')return termEnd((r.st==='cancel'||r.st==='void'?'החיוב בוטל'+why(r)+'.':(r.msg||'שגיאה בחיוב במסוף')+'.')+MANUAL_HINT);
   const p={m:'card',amt:r.amt,last4:r.last4,appr:r.appr,ref:r.appr,src:'term',cardTx:r.id,tx:r.tx||'reg'};if(r.n>1)p.inst=r.n;if(r.brand)p.brand=r.brand;
   const a=PayCalc.add(gross,S.pays,S.debt,p,opt());
   if(!a.ok){S.term=null;await termVoid(p);S.err=a.err;draw();return} /* לא אמור לקרות (הסכום נבדק לפני החיוב) */
@@ -232,7 +234,7 @@ async function termRefund(o){const{E,fmt}=U();
  while(r.st==='wait'||r.st==='unk'){
   if(stop||Date.now()-t0>TERM_TMO){let c=null;try{c=await fnc('posCardCancel',{id})}catch(e){}
    if(c&&c.st==='ok'){r=c;break}
-   if(c&&c.st==='cancel')return end('הזיכוי בוטל – לא זוכה.','fail');
+   if(c&&c.st==='cancel')return end('הזיכוי בוטל'+why(c)+' – לא זוכה.','fail');
    return end('הזיכוי כבר נשלח למסוף – בדקו במסוף אם עבר. אל תזכו שוב לפני שבודקים.','fail')}
   await sleep(TERM_POLL);
   if(stop)continue;
