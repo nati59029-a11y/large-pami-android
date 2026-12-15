@@ -1139,7 +1139,7 @@ async function hoursBr(tab, months) {
         if (p2.ok) { R = R2; p = p2; out.sep = sp === '\t' ? 'tab' : sp; break; }
       }
     }
-    if (!p.ok) throw P.err('hours-format', `קובץ השעות מכספית במבנה לא מוכר (${R.length} שורות) – השעות לא נשלחו`, { fmt: Object.assign(hrsFmt(R), { why: p.why, at: out.emps.length + out.skip, d: S.fileDiag(R, fk) }) });
+    if (!p.ok) throw P.err('hours-format', `קובץ השעות מכספית במבנה לא מוכר (${R.length} שורות) – השעות לא נשלחו`, { fmt: Object.assign(hrsFmt(R), { why: p.why, at: out.emps.length + out.skip, d: S.fileDiag(R, fk) }, R.dim ? { dim: R.dim } : {}) });
     return { f, R, p };
   };
   for (const row of rows) {

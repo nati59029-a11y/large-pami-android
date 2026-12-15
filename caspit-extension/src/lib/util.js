@@ -43,6 +43,25 @@ function parseCsv(text, sepIn) {
   if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
   return rows;
 }
+// 0.1.47: יש קובצי xlsx מכספית שבהם הגודל המוצהר של הגיליון (dimension) קטן מהתאים בפועל (למשל רק עמודת התאריך),
+// וספריית האקסל מתעלמת מכל מה שמחוץ לו. מרחיבים את הטווח לפי התאים שקיימים בפועל. מחזיר { ref, act } אם הורחב.
+function fixRef(ws, X) {
+  if (!ws || !X || !X.utils || Array.isArray(ws)) return null;
+  let r0 = Infinity, c0 = Infinity, r1 = -1, c1 = -1;
+  for (const k of Object.keys(ws)) {
+    if (k[0] === '!') continue;
+    const a = X.utils.decode_cell(k);
+    if (!(a.r >= 0 && a.c >= 0)) continue;
+    if (a.r < r0) r0 = a.r; if (a.c < c0) c0 = a.c; if (a.r > r1) r1 = a.r; if (a.c > c1) c1 = a.c;
+  }
+  if (r1 < 0) return null;
+  const old = ws['!ref'] ? X.utils.decode_range(ws['!ref']) : null;
+  if (old && old.s.r <= r0 && old.s.c <= c0 && old.e.r >= r1 && old.e.c >= c1) return null;
+  const R = old ? { s: { r: Math.min(old.s.r, r0), c: Math.min(old.s.c, c0) }, e: { r: Math.max(old.e.r, r1), c: Math.max(old.e.c, c1) } } : { s: { r: r0, c: c0 }, e: { r: r1, c: c1 } };
+  const act = X.utils.encode_range(R), ref = ws['!ref'] || '';
+  ws['!ref'] = act;
+  return { ref: String(ref).slice(0, 20), act: act.slice(0, 20) };
+}
 // בייטים של קובץ מכספית → שורות. Excel (xlsx/xls/HTML) דרך XLSX, אחרת CSV (UTF-8 או windows-1255 דרך CaspitCore.decode)
 function readRows(u8, name, X, C) {
   const head = Array.from(u8.subarray(0, 8));
@@ -51,7 +70,10 @@ function readRows(u8, name, X, C) {
   if (zip || ole || /\.xlsx?$/i.test(name || '') || htmlish) {
     if (!X) throw Object.assign(new Error('ספריית האקסל לא נטענה'), { code: 'parse' });
     const wb = X.read(u8, { type: 'array', cellDates: false });
-    return X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+    const ws = wb.Sheets[wb.SheetNames[0]], dim = fixRef(ws, X);
+    const rows = X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+    if (dim) Object.defineProperty(rows, 'dim', { value: dim, enumerable: false });
+    return rows;
   }
   return parseCsv(C ? C.decode(u8) : new TextDecoder().decode(u8));
 }
