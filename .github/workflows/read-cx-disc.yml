@@ -1,0 +1,56 @@
+name: Read Caspit bot runs (read-only)
+# קריאה בלבד (15.12.2026, באישור בעל העסק): חלק המבצעים מדוח ההיכרות האחרון (שלב 3) + ספירת מבצעים (בלי שמות). לא כותב כלום. יוסר אחרי הקריאה.
+on:
+  push:
+    branches: ["ccr-7a5d6b76-e1q3ab"]
+    paths: [".github/workflows/read-cx-disc.yml"]
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Read
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/rd" && cd "$RUNNER_TEMP/rd"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > sa.json
+          trap 'rm -f "$RUNNER_TEMP/rd/sa.json"' EXIT
+          npm init -y >/dev/null && npm i --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
+          cat > rd.js <<'JS'
+          const admin = require('firebase-admin');
+          admin.initializeApp({ credential: admin.credential.cert(require('./sa.json')) });
+          const db = admin.firestore();
+          (async () => {
+            const P = 'b/largpeami/';
+            const out = {};
+            for (const base of ['', P]) {
+              const ds = await db.collection(base + 'cxBotDisc').orderBy('at', 'desc').limit(3).get();
+              if (!ds.size) continue;
+              out.list = ds.docs.map((x) => ({ at: x.get('at'), size: x.get('size'), ver: x.get('ver') || '' }));
+              const ref = ds.docs[0].ref, ps = await ref.collection('p').get();
+              const txt = ps.docs.sort((a, b) => +a.id - +b.id).map((x) => x.get('s')).join('');
+              const d = JSON.parse(txt);
+              out.base = base; out.top = Object.keys(d);
+              const find = (o, pth) => { if (!o || typeof o !== 'object') return; for (const k of Object.keys(o)) { if (/promo/i.test(k)) out['k:' + pth + k] = o[k]; else if (pth.split('.').length < 3) find(o[k], pth + k + '.'); } };
+              find(d, '');
+              break;
+            }
+            for (const base of ['', P]) {
+              const ps = await db.collection(base + 'promo').select('cx', 'crAt', 'type', 'on').get();
+              const cnt = {}; for (const x of ps.docs) { const v = x.get('cx'); const k = (typeof v === 'string' ? (v.length > 4 ? 'id' : v) : 'none') + '|t' + x.get('type') + '|' + (x.get('on') === false ? 'off' : 'on'); cnt[k] = (cnt[k] || 0) + 1; }
+              const mp = {}; (await db.collection(base + 'cxPromo').get()).docs.forEach((x) => { const v = String(x.get('st')); mp[v] = (mp[v] || 0) + 1; });
+              const cf = (await db.doc(base + 'cxcfg/main').get()).data() || {};
+              out['promo@' + (base || 'root')] = { total: ps.size, cnt, cxPromo: mp, promoAuto: cf.promoAuto, off: !!cf.promoAutoOff, cut: cf.promoCut || null };
+            }
+            const pick = out;
+            const h = require('zlib').gzipSync(Buffer.from(JSON.stringify(pick))).toString('hex');
+            console.log('HEXLEN', h.length);
+            for (let i = 0; i < h.length; i += 4000) console.log('HX ' + h.slice(i, i + 4000));
+          })().catch((e) => { console.error('ERR', e.message); process.exit(1); });
+          JS
+          node rd.js
