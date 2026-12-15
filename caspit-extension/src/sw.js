@@ -3045,14 +3045,16 @@ async function nmTest() {
   if (nmBusy) return { ok: false, code: 'busy' };
   nmBusy = true;
   try {
-    const xml = nmXml003(Date.now()), tries = [];
+    // 0.1.48: המסוף עונה ל-003 רק עם מספר המסוף (בלעדיו: ResultCode 10036 – יומן כספית 15.12.2026). ידוע (ppTerm) – מצרפים
+    const term = await get('ppTerm'), hasTerm = !!(term && /^\d{1,12}$/.test(term));
+    const xml = hasTerm ? EMV.status003(Date.now(), term) : nmXml003(Date.now()), tries = [];
     for (const [shape, msg] of [['pos', { positiveUseChannel: true, xml }], ['xml', { xml }]]) {
       const r = await (self.__cxTest.nmSend || nmSend)(msg, NM_MS);
       tries.push({ shape, ms: r.ms, err: r.err || null, raw: r.raw ? PPL.mask(r.raw) : undefined, reply: r.err ? undefined : PPL.clean(r.reply, 0) });
       if (!r.err || r.err === 'nm-missing' || r.err === 'nm-forbidden') break; // ענה / לא מותקן – אין טעם בצורה השנייה
     }
     const last = tries[tries.length - 1];
-    const res = { v: 1, kind: 'nm', ver: VER, at: Date.now(), ok: !last.err, code: last.err || 'ok', tries };
+    const res = { v: 1, kind: 'nm', ver: VER, at: Date.now(), ok: !last.err, code: last.err || 'ok', tries, term: hasTerm };
     await set({ nm: res });
     try { if (await get('token')) await (await api()).call('report', { kind: 'disc', data: res }); res.sent = true; } catch (e) { res.sent = false; }
     await set({ nm: res });
@@ -3090,6 +3092,14 @@ async function stnTerm(shape) {
   await set({ ppTerm: term });
   return term;
 }
+// 0.1.48: הסיבה בעברית, לקופה (גם בטאבלט)
+function stnWhy(c) {
+  if (c === 'no-term') return 'חסר מספר המסוף במחשב (בחלון הרובוט: "מספר המסוף")';
+  if (c === 'nm-comm') return 'הקופה של כספית פתוחה במחשב ותופסת את המסוף – סגרו אותה ונסו שוב';
+  if (c === 'nm-missing' || c === 'nm-forbidden') return 'הגשר למסוף לא מותקן במחשב';
+  if (c === 'nm-timeout') return 'המסוף לא ענה';
+  return 'המסוף לא זמין (' + String(c || 'fail').slice(0, 20) + ')';
+}
 const stnMsg = (shape, xml) => (shape === 'xml' ? { xml } : { positiveUseChannel: true, xml });
 // חיוב אחד במסוף → { st, appr?, last4?, msg? } לשרת. code – לתצוגה במחשב בלבד
 // job.kind 'ref' (14.12.2026) = זיכוי להחזרה: אותה פקודה עם TranType 53 (EMV.refund001); הלקוח מעביר שוב את הכרטיס
@@ -3099,11 +3109,13 @@ async function stnCharge(job) {
   const shape = nm && nm.ok && nm.tries ? (nm.tries.find((x) => !x.err) || {}).shape : 'pos';
   let term;
   try { term = await stnTerm(shape); } catch (e) {
-    return { r: { st: 'cancel', msg: 'המסוף לא זמין (' + String(e.code || 'fail').slice(0, 20) + ') – ' + (ref ? 'לא זוכה' : 'לא חויב') }, code: 'term-' + (e.code || 'fail') }; // 001 לא נשלח
+    return { r: { st: 'cancel', msg: stnWhy(e.code) + ' – ' + (ref ? 'לא זוכה' : 'לא חויב') }, code: 'term-' + (e.code || 'fail') }; // 001 לא נשלח
   }
   const ka = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 20e3); // ה-service worker נשאר ער בזמן החיוב
   let r;
   try { r = await (self.__cxTest.nmSend || nmSend)(stnMsg(shape, EMV.sale001(job.amt, term, Date.now(), ref)), STN_NM_MS); } finally { clearInterval(ka); }
+  // 0.1.48: nm-comm תוך שניות = עותק אחר של תוכנת המסוף (הקופה של כספית פתוחה) תופס אותו; העותק שלנו נסגר בלי לקרוא את הבקשה – לא נשלח כלום למסוף
+  if (r.err === 'nm-comm' && r.ms < 5000) return { r: { st: 'cancel', msg: stnWhy('nm-comm') + ' – ' + (ref ? 'לא זוכה' : 'לא חויב') }, code: r.err };
   if (r.err === 'nm-missing' || r.err === 'nm-forbidden') return { r: { st: 'cancel', msg: 'הגשר למסוף לא מותקן במחשב – ' + (ref ? 'לא זוכה' : 'לא חויב') }, code: r.err };
   if (r.err) return { r: { st: 'unk', msg: 'אין תשובה מהמסוף – בדקו במסוף אם ' + (ref ? 'הזיכוי' : 'החיוב') + ' עבר' }, code: r.err };
   const c = EMV.classify001(EMV.xmlOf(r.reply));
@@ -3136,6 +3148,9 @@ async function stnLoop() {
   if (stnRun) return;
   stnRun = true;
   let fails = 0;
+  // 0.1.48: Chrome מכבה service worker אחרי 30 שניות בלי קריאה ל-API של התוסף, וגם באמצע fetch (ההמתנה לעבודה – עד 25 שניות + רשת).
+  // אז הלולאה מתה, והחיוב מהטאבלט חיכה עד ההתעוררות הבאה (התראה כל דקה) – דקה של המתנה (15.12.2026). פעימה כל 15 שניות כל עוד העמדה פועלת
+  const ka = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 15e3);
   try {
     for (;;) {
       const st = (await get('stn')) || {};
@@ -3160,7 +3175,7 @@ async function stnLoop() {
       await stnSet({ last: Object.assign({ at: Date.now(), amt: j.job.amt, kind: j.job.kind === 'ref' ? 'ref' : 'sale', st: res.r.st, code: String(res.code || '').slice(0, 30), ms: res.ms || null }, res.shape ? { shape: res.shape } : {}) });
       await stnDone(j.job.id, res.r);
     }
-  } finally { stnRun = false; }
+  } finally { clearInterval(ka); stnRun = false; }
 }
 async function stnKick() { const st = await get('stn'); if (st && st.on) stnLoop().catch(() => { stnRun = false; }); }
 async function stnToggle(on) {
@@ -3177,7 +3192,7 @@ async function handle(m) {
     const [token, st, run, biz, disc, discSt, d] = await Promise.all([get('token'), get('st'), get('run'), get('biz'), get('disc'), get('discSt'), chrome.alarms.get('daily')]);
     return { ok: true, connected: !!token, backend: self.CX_CFG.backend, ver: VER, biz: biz || null, st: st || {}, sched: await sched(), next: d ? d.scheduledTime : null, busy,
       run: run ? { st: run.st, step: run.step, day: run.days && run.days[run.day], days: (run.days || []).length, err: run.err, retryAt: run.retryAt, manual: run.manual, req: !!run.req } : null,
-      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null, promo: (await get('promoSt')) || null, promoHalt: (await get('promoHalt')) || null, pp: ppSum(await get('pp')), nm: (await get('nm')) ? { at: (await get('nm')).at, code: (await get('nm')).code } : null, stn: (await get('stn')) || null, stnPend: ((await get('stnPend')) || []).length };
+      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null, promo: (await get('promoSt')) || null, promoHalt: (await get('promoHalt')) || null, pp: ppSum(await get('pp')), nm: (await get('nm')) ? { at: (await get('nm')).at, code: (await get('nm')).code } : null, stn: (await get('stn')) || null, term: (await get('ppTerm')) || '', stnPend: ((await get('stnPend')) || []).length };
   }
   if (m.t === 'syncNow') { if (busy) return { ok: false, code: 'busy' }; startRun({ manual: true }).catch(() => {}); return { ok: true }; }
   if (m.t === 'disc') { if (busy) return { ok: false, code: 'busy' }; runDisc().catch(() => {}); return { ok: true }; }
@@ -3189,6 +3204,8 @@ async function handle(m) {
   if (m.t === 'ppStop') return ppStop('stop');
   if (m.t === 'ppSend') return ppSend();
   if (m.t === 'nmTest') return nmTest(); // 0.1.39
+  // 0.1.48: מספר המסוף (TerminalId) – מוקלד בחלון הרובוט; נשמר רק במחשב, לא נשלח לשרת. ריק = מחיקה
+  if (m.t === 'setTerm') { const t = String(m.term || '').trim(); if (t && !/^\d{1,12}$/.test(t)) return { ok: false, code: 'bad-term' }; if (t) await set({ ppTerm: t }); else await chrome.storage.local.remove('ppTerm'); return { ok: true, term: t }; }
   if (m.t === 'stnOn') return stnToggle(true);
   if (m.t === 'stnOff') return stnToggle(false);
   if (m.t === 'getNM') { const r = await get('nm'); return r ? { ok: true, rep: r } : { ok: false, code: 'none' }; }
@@ -3225,4 +3242,4 @@ const promoTest = async (h) => { const t = await ownTab(false); try { return awa
 // promoVals (0.1.33): ערכי המבצעים לבד (בלי כל ההיכרות), מרשימת המבצעים בכתובת הנתונה; יומן הרשת מודלק לפני ומכובה בסוף
 // הנעילה busy גם כאן (כמו runDisc): בלעדיה alarm של חצי שעה מריץ prodTick באותה לשונית באמצע הבדיקה. מחכים לריצה שכבר רצה (עד 10 דקות)
 const promoValsTest = async (h) => { for (const end = Date.now() + 600e3; busy && Date.now() < end;) await sleep(500); if (busy) return { st: 'busy' }; busy = true; let t; try { t = await ownTab(false); await inMain(t, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {}); return await promoVals(t, h || '#/advanced-promotions'); } finally { busy = false; await inMain(t, () => window.__cxHook && window.__cxHook.discover(false)).catch(() => {}); } };
-self.__cxTest = { nmTest, nmXml003, nmSend: null, stnLoop, stnCharge, stnToggle, ppUrl, ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };
+self.__cxTest = { nmTest, nmXml003, nmSend: null, stnLoop, stnCharge, stnToggle, handle, ppUrl, ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };
