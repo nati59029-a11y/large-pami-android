@@ -53,9 +53,9 @@ const ON_LINE = ['live', 'remove-failed'];
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const BACKUP_ID_RE = /^\d{8}-\d{6}-[A-Za-z0-9]{1,6}$/;
 const RESTORE_REQ_RE = /^[A-Za-z0-9_-]{8,56}$/;
-const SLOT_EXT = { recipes: '1', promos: null, updates: '3', hours: '4', opening: '' }; // promos = YEMOT_EXT (ברירת מחדל '2')
+const SLOT_EXT = { recipes: '1', promos: null, updates: '3', hours: '4', winners: '5', opening: '' }; // promos = YEMOT_EXT (ברירת מחדל '2')
 const EMP_SLOTS = ['recipes', 'promos', 'updates'];
-const EXT_SLOT = { 1: 'recipes', 2: 'promos', 3: 'updates', 4: 'hours' };
+const EXT_SLOT = { 1: 'recipes', 2: 'promos', 3: 'updates', 4: 'hours', 5: 'winners' };
 const CONTENT_RE = /^\d{3}\.[A-Za-z0-9]{1,5}$/;
 const OPENING_RE = /^M1000\.[A-Za-z0-9]{1,5}$/;
 

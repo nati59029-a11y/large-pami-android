@@ -59,6 +59,8 @@ const SLOTS = Object.freeze({
   recipes: { ext: '1', name: 'המתכונים', mode: 'history', managerOnly: false, max: () => YEMOT_RECIPE_MAX.value(), state: 'yemot_state/ext-1', audio: true },
   updates: { ext: '3', name: 'העדכונים', mode: 'history', managerOnly: false, max: () => 800, state: 'yemot_state/ext-3', audio: true },
   // שלוחה 4 (סבב 3): היסטוריה – כל הודעה בקובץ חדש. המנהל מוחק ישנות בעצמו. הודעה זמנית (until) נמחקת בלילה שאחרי.
+  // זוכה השבוע (משימה 2026-12-15): מנהל בלבד, היסטוריה (כל שבוע נשאר, החדש ראשון). השלוחה לפי המבנה: 3 ב"שלוחה אחת", אחרת 5 (yemot-layout.js)
+  winners: { ext: '5', name: 'זוכה השבוע', mode: 'history', managerOnly: true, max: () => 600, state: 'yemot_state/ext-5', audio: true },
   hours: { ext: '4', name: 'השעות והכתובת', mode: 'history', managerOnly: true, max: () => 600, state: 'yemot_state/ext-4', temporary: true, audio: true },
   opening: { ext: '', name: 'הודעת הפתיחה', mode: 'replace', managerOnly: true, max: () => 600, state: 'yemot_state/structure', fixedName: 'M1000', audio: true, recMaxSec: YEMOT_OPENING_REC_MAX_SEC },
 });
@@ -75,7 +77,7 @@ function slotIn(slot, S0, layout) {
 // נתיב שהשרת רשאי למחוק: קובץ ממוספר 001-999 בשלוחות 1/3, 000-999 בשלוחה 4 (גם הקובץ הוותיק 000), או קובץ הפתיחה M1000 בשורש.
 // תמיד קובץ אחד בנתיב מדויק – אף פעם לא תיקייה. ("כל התוכן בשלוחה אחת" = שלוחה 1, ולכן פריטים לעולם לא בשלוחה 2.)
 function safePath(p) {
-  const m = /^ivr2:([134])\/(\d{3})\.[A-Za-z0-9]+$/.exec(String(p || ''));
+  const m = /^ivr2:([1345])\/(\d{3})\.[A-Za-z0-9]+$/.exec(String(p || '')); // 5 = זוכה השבוע במבנה הרגיל (משימה 2026-12-15)
   if (m) return m[1] === '4' || Number(m[2]) >= 1;
   return /^ivr2:\/M1000\.[A-Za-z0-9]+$/.test(String(p || ''));
 }
@@ -160,6 +162,7 @@ async function allocate(db, ctx, S, itemRef, rendered) {
 const DONE_MSG = {
   recipes: (ext) => `המתכון עלה לקו (שלוחה ${ext}), ויושמע ראשון.`,
   updates: (ext) => `העדכון עלה לקו (שלוחה ${ext}), ויושמע ראשון.`,
+  winners: (ext) => `ההודעה על זוכה השבוע עלתה לקו (שלוחה ${ext}), ותושמע ראשונה.`,
   hours: (ext) => `ההודעה עלתה לשלוחה ${ext}, ותושמע ראשונה.`,
   opening: () => 'הודעת הפתיחה עודכנה בקו.',
 };
@@ -672,10 +675,10 @@ async function lineState(request) {
     voice: vInfo, layout,
     ok: true, role: who.role, slots, lexicon: lx.exists && typeof lx.get('text') === 'string' ? lx.get('text') : '',
     limits: {
-      recipes: YEMOT_RECIPE_MAX.value(), updates: 800, hours: 600, opening: 600, recordSec: YEMOT_REC_MAX_SEC.value(), recordBytes: REC_MAX_BYTES, tempMaxDays: YEMOT_TEMP_MAX_DAYS.value(),
+      recipes: YEMOT_RECIPE_MAX.value(), updates: 800, hours: 600, winners: 600, opening: 600, recordSec: YEMOT_REC_MAX_SEC.value(), recordBytes: REC_MAX_BYTES, tempMaxDays: YEMOT_TEMP_MAX_DAYS.value(),
       // משימה 2026-11-04 (חוזה 5.5.9): אורך הקלטה לכל שלוחה, ומה מותר למשתמש הזה להקליט (התצוגה בלבד – האכיפה בשרת)
-      recordSecBySlot: { recipes: recMaxSec(SLOTS.recipes), promos: YEMOT_REC_MAX_SEC.value(), updates: recMaxSec(SLOTS.updates), hours: recMaxSec(SLOTS.hours), opening: recMaxSec(SLOTS.opening) },
-      canRecord: { recipes: true, promos: true, updates: true, hours: mgr, opening: mgr },
+      recordSecBySlot: { recipes: recMaxSec(SLOTS.recipes), promos: YEMOT_REC_MAX_SEC.value(), updates: recMaxSec(SLOTS.updates), hours: recMaxSec(SLOTS.hours), winners: recMaxSec(SLOTS.winners), opening: recMaxSec(SLOTS.opening) },
+      canRecord: { recipes: true, promos: true, updates: true, hours: mgr, winners: mgr, opening: mgr },
     },
     preview: 'phone', structure: 'off',
   };
