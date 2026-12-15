@@ -68,7 +68,50 @@ function costChange(newEx, oldEx) {
   return d > 0 ? 'up' : d < 0 ? 'down' : '';
 }
 
-const api = { num, ag, roundWs, wsDefault, withVat, noVat, margin, marginInc, packCost, cartonPrice, unitCost, costChange, WS_MUL, VAT0 };
+// מבצעים בקנייה (15.12.2026, משימה 2026-12-15_מבצעים-בחשבונית; החלטות המשתמש: במלאי העלות הרגילה, רווח המבצע לפי כמות המבצע,
+//   הנחת ספק – לבחירה בכל שורה (ברירת מחדל: מבצע), בונוס על מוצרים אחרים – נפרס על כל המוצרים בקבוצה לפי הסכום הרגיל).
+// dealPlan(lines) – פונקציה טהורה, אותו חישוב במסך ובשרת (piFinish). שורה: { qty, cost, rc?, dk?, bg?, skip?, pid?, bc?, n? }
+//   rc = עלות רגילה ליחידת מלאי לפני מע"מ (כשהשורה במבצע); dk = סוג: 'pct' הנחת ספק, 'man' ידני, 'bon' בונוס, 'fix' הנחה קבועה (לא מבצע);
+//   bg = מספר קבוצת בונוס (1–9): החיסכון של כל שורות הקבוצה נפרס על כולן לפי כמות × עלות רגילה.
+//   אותו מוצר בכמה שורות (לפי pid / ברקוד / שם) – העלות הרגילה = הגבוהה מביניהן; שורה זולה יותר (או בחינם) = מבצע ('dup').
+// מחזיר { L:[לכל שורה { reg, g, why } או null], G:{ מפתח: { reg, q, dq, g } } }: reg – עלות רגילה ליחידה, g – רווח מבצע בש"ח לפני מע"מ,
+//   q – כמות כוללת, dq – כמות היחידות שנקנו במבצע. הכול לפני מע"מ, החישוב באגורות.
+const dealKey = (l, i) => (l.pid ? 'p:' + l.pid : l.bc ? 'b:' + l.bc : 'n:' + l.n + '|' + i);
+function dealPlan(lines) {
+  const out = { L: [], G: {} };
+  if (!Array.isArray(lines)) return out;
+  const R = {}, A = [];
+  lines.forEach((l, i) => {
+    out.L.push(null);
+    if (!l || typeof l !== 'object' || l.skip) return;
+    const c = num(l.cost);
+    if (c == null) return;
+    const ca = ag(c), rc = num(l.rc), own = l.dk !== 'fix' && rc != null && ag(rc) > ca;
+    const k = dealKey(l, i), r = own ? ag(rc) : ca, q = num(l.qty) || 0;
+    if (!(k in R) || r > R[k]) R[k] = r;
+    A.push({ i, k, ca, q, own, dk: l.dk, bg: Number.isInteger(l.bg) && l.bg >= 1 && l.bg <= 9 ? l.bg : 0 });
+  });
+  for (const x of A) x.g = Math.max(0, Math.round(x.q * (R[x.k] - x.ca)));
+  // בונוס: החיסכון של הקבוצה נפרס לפי כמות × עלות רגילה (השורה האחרונה מקבלת את השארית, כדי שהסכום יישאר זהה)
+  const BG = {};
+  for (const x of A) if (x.bg) (BG[x.bg] = BG[x.bg] || []).push(x);
+  for (const b of Object.keys(BG)) {
+    const L = BG[b], S = L.reduce((a, x) => a + x.g, 0), W = L.reduce((a, x) => a + x.q * R[x.k], 0);
+    if (L.length < 2 || S <= 0 || W <= 0) continue;
+    let left = S;
+    L.forEach((x, j) => { const v = j === L.length - 1 ? left : Math.round(S * x.q * R[x.k] / W); x.g = Math.max(0, Math.min(v, left)); left -= x.g; x.sp = 1; });
+  }
+  for (const x of A) {
+    const why = x.g <= 0 ? '' : x.sp ? 'bon' : x.own ? (x.dk === 'pct' || x.dk === 'bon' ? x.dk : 'man') : 'dup';
+    out.L[x.i] = { reg: sh(R[x.k]), g: sh(x.g), why };
+    const G = out.G[x.k] || (out.G[x.k] = { reg: sh(R[x.k]), q: 0, dq: 0, g: 0 });
+    G.q = Math.round((G.q + x.q) * 1000) / 1000;
+    if (x.g > 0) { G.dq = Math.round((G.dq + x.q) * 1000) / 1000; G.g = sh(ag(G.g) + x.g); }
+  }
+  return out;
+}
+
+const api = { dealPlan, dealKey, num, ag, roundWs, wsDefault, withVat, noVat, margin, marginInc, packCost, cartonPrice, unitCost, costChange, WS_MUL, VAT0 };
 // שרת (Node) – module.exports; מסך התמחור (דפדפן) – window.PricingCalc. אותו קובץ בדיוק: app-source/www/pricing-calc.js (בדיקה ב-pricing-calc.unit.test.js)
 if (typeof module === 'object' && module.exports) module.exports = api; else root.PricingCalc = api;
 })(typeof self !== 'undefined' ? self : this);

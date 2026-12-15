@@ -82,4 +82,19 @@ describe('תמחור – חישובים טהורים', () => {
     assert.equal(PC.num('  '), null); assert.equal(PC.num('₪'), null); assert.equal(PC.num(' ₪ '), null);
     assert.equal(PC.wsDefault(' '), null); assert.equal(PC.withVat('₪', 18), null); assert.equal(PC.margin(' ', 3), null);
   });
+  it('dealPlan (15.12.2026): אותו מוצר בשני מחירים / בחינם, הנחת ספק, הנחה קבועה, בונוס שנפרס, שורה שדילגו עליה', () => {
+    let r = PC.dealPlan([{ pid: 'a', qty: 10, cost: 5 }, { pid: 'a', qty: 2, cost: 0 }]);
+    assert.deepEqual(r.G['p:a'], { reg: 5, q: 12, dq: 2, g: 10 }); assert.equal(r.L[1].why, 'dup'); assert.equal(r.L[0].g, 0);
+    r = PC.dealPlan([{ bc: '111', qty: 4, cost: 9, rc: 10, dk: 'pct' }]);
+    assert.deepEqual(r.G['b:111'], { reg: 10, q: 4, dq: 4, g: 4 }); assert.equal(r.L[0].why, 'pct');
+    r = PC.dealPlan([{ pid: 'a', qty: 4, cost: 9, rc: 10, dk: 'fix' }]);
+    assert.deepEqual(r.G['p:a'], { reg: 9, q: 4, dq: 0, g: 0 });
+    r = PC.dealPlan([{ pid: 's', qty: 10, cost: 2, bg: 1 }, { pid: 'c', qty: 10, cost: 1, rc: 5, dk: 'bon', bg: 1 }]);
+    assert.equal(PC.ag(r.G['p:s'].g + r.G['p:c'].g), 4000, 'הסכום הכולל נשמר'); assert.equal(r.G['p:s'].g, 11.43); assert.equal(r.G['p:c'].reg, 5);
+    r = PC.dealPlan([{ pid: 'a', qty: 3, cost: 1, rc: 5, skip: true }, { n: 'x', qty: 1 }, null, 'bad']);
+    assert.deepEqual(r.G, {}); assert.deepEqual(r.L, [null, null, null, null]);
+    assert.deepEqual(PC.dealPlan(null), { L: [], G: {} });
+    r = PC.dealPlan([{ n: 'x', qty: 2, cost: 0 }]);
+    assert.equal(r.G['n:x|0'].g, 0, 'שורה בחינם בלי עלות רגילה – לא מבצע');
+  });
 });

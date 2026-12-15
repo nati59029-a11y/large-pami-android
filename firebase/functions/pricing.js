@@ -42,10 +42,13 @@ const BC_RE = /^[0-9A-Za-z-]{3,30}$/;
 const DATE_RE = /^20\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const UNITS = ['u', 'pk', 'ct'];
 const WP_SRC = ['stock', 'auto', 'man'];
-const LINE_KEYS = ['n', 'bc', 'sku', 'qty', 'unit', 'pk', 'ct', 'cost', 'raw', 'chk', 'pid', 'nw', 'skip', 'price', 'wp', 'wpSrc', 'cto', 'nm', 'cat', 'sub', 'dn', 'dnN', 'up']; // cat/sub – 26.11.2026: קטגוריה (חובה) ותת קטגוריה (רשות) למוצר חדש
+const LINE_KEYS = ['n', 'bc', 'sku', 'qty', 'unit', 'pk', 'ct', 'cost', 'raw', 'chk', 'pid', 'nw', 'skip', 'price', 'wp', 'wpSrc', 'cto', 'nm', 'cat', 'sub', 'dn', 'dnN', 'up', 'rc', 'dk', 'dt', 'bg']; // cat/sub – 26.11.2026: קטגוריה (חובה) ותת קטגוריה (רשות) למוצר חדש
 // dn / dnN / up – 29.11.2026 (חיסכון לפי עובד וממתין לזיכויים): dn = כרטיס העובד (משכורות) שהוריד את המחיר, dnN = שמו כפי שהמסך ראה;
 //   up = 'ok' (המחיר עלה במודע) | 'cr' (צריך חשבונית זיכוי). השרת קובע בעצמו אם העלות ירדה / עלתה (מול העלות במלאי בזמן הסיום)
 const UP_VALS = ['ok', 'cr'];
+// rc / dk / dt / bg – 15.12.2026 (מבצעים בקנייה, PC.dealPlan): rc = עלות רגילה ליחידת מלאי לפני מע"מ, dk = סוג (pct / man / bon / fix),
+//   dt = הערה ("בזכות כפיות ומזלגות"), bg = קבוצת בונוס 1–9. piClaim מחזיר dl: 1 – הסימן לאפליקציה שהשרת מכיר אותם
+const DK_VALS = ['pct', 'man', 'bon', 'fix'];
 const CREATE_KEYS = ['n', 'bc', 'sku', 'qty', 'unit', 'pk', 'ct', 'cost', 'raw', 'chk']; // piCreate: שדות זיהוי בלבד (ליקוי 2)
 const NAME_MAX = 60; // כמו שם מוצר ב-saveProduct (prodClean) – ליקוי 5
 // שינוי שם וכינויים (משימה 2026-11-14, שלב 2 חלק א'; תשובות 46–54): בשורה nm = "שם במלאי". piFinish: השם החדש הופך לראשי,
@@ -125,6 +128,10 @@ function cleanLine(l, i, strict) {
   if (l.dn != null && l.dn !== '') { if (typeof l.dn === 'string' && O.ID_RE.test(l.dn)) o.dn = l.dn; else fail('bad-emp', 'עובד לא תקין'); }
   if (o.dn && l.dnN != null && l.dnN !== '') { const v = soft(l.dnN, NAME_MAX); if (v) o.dnN = v; }
   if (l.up != null && l.up !== '') { if (UP_VALS.includes(l.up)) o.up = l.up; else fail('bad-field', 'בחירה לא תקינה בעליית מחיר'); }
+  if (l.rc != null && l.rc !== '') { if (isNum(l.rc) && l.rc >= 0 && l.rc <= 1000000) o.rc = Math.round(l.rc * 100) / 100; else fail('bad-price', 'עלות רגילה: מספר בין 0 ל-1,000,000'); }
+  if (l.dk != null && l.dk !== '') { if (DK_VALS.includes(l.dk)) o.dk = l.dk; else fail('bad-field', 'סוג מבצע לא תקין'); }
+  if (l.dt != null && l.dt !== '') { const v = soft(l.dt, NAME_MAX); if (v) o.dt = v; }
+  if (l.bg != null && l.bg !== '' && l.bg !== 0) { if (Number.isInteger(l.bg) && l.bg >= 1 && l.bg <= 9) o.bg = l.bg; else fail('bad-field', 'קבוצת בונוס: 1 עד 9'); }
   return o;
 }
 function cleanLines(v, strict, allowEmpty, keys) {
@@ -517,7 +524,7 @@ async function piClaim(request) {
   const cats = w.ord ? (await db.collection('cat').limit(1000).get()).docs.map((x) => ({ id: x.id, name: String(x.get('name') || ''), parent: x.get('parent') || '', ord: Number(x.get('ord')) || 0 })) : null;
   // sav: 1 (29.11.2026) – הסימן לאפליקציה שהשרת מכיר dn / dnN / up בשורה (מסך חדש מול שרת ישן לא שולח אותם)
   // pcat: 1 (2.12.2026) – השרת מעדכן קטגוריה גם במוצר קיים (cat/sub בשורה עם pid). pro: 1 – יש piPromo (מבצע מתוך התמחור)
-  return Object.assign({ ok: true, id, inv, rev: revOf(d), lk: d.lk, until: now + LOCK_MS, vat, ord: w.ord, m, sav: 1 }, cats ? { cats, pcat: 1 } : {}, w.ord ? { pro: 1 } : {});
+  return Object.assign({ ok: true, id, inv, rev: revOf(d), lk: d.lk, until: now + LOCK_MS, vat, ord: w.ord, m, sav: 1 }, cats ? { cats, pcat: 1 } : {}, w.ord ? { pro: 1, dl: 1 } : {});
 }
 
 // piBeat({ id }) – "עדיין בטיפול" (כל דקה מהמסך): מחדש את הנעילה
@@ -646,8 +653,9 @@ async function piFinish(request) {
     const out = lines.map((l) => Object.assign({}, l));
     const pids = w.ord ? [...new Set(act.map((x) => x.l.pid).filter(Boolean))] : [];
     // 29.11.2026: גם העלות הקודמת במלאי (p/cost) והחלקים של העובדים (psav) – כל הקריאות לפני הכתיבות
-    const [s, cfg, ...ps0] = await tx.getAll(ref, db.doc('ordcfg/main'), ...pids.map((p) => db.doc('prod/' + p)), ...pids.map((p) => db.doc(`prod/${p}/p/cost`)), ...pids.map((p) => db.doc('psav/' + p)));
+    const [s, cfg, ...ps0] = await tx.getAll(ref, db.doc('ordcfg/main'), ...pids.map((p) => db.doc('prod/' + p)), ...pids.map((p) => db.doc(`prod/${p}/p/cost`)), ...pids.map((p) => db.doc('psav/' + p)), ...pids.map((p) => db.doc(`prod/${p}/p/deal`)));
     const np = pids.length, ps = ps0.slice(0, np);
+    const DL = new Map(pids.map((p, k) => [p, ps0[3 * np + k]])); // 15.12.2026: מאגר יחידות המבצע של המוצר
     const C0 = new Map(pids.map((p, k) => [p, ps0[np + k]])), SV = new Map(pids.map((p, k) => [p, ps0[2 * np + k]]));
     if (s.exists && s.get('st') === 'done' && s.get('fin') && s.get('fin').rq === reqId) { Object.assign(res, { dup: true }, s.get('fin').res || {}); return; }
     const d = open(s);
@@ -680,6 +688,7 @@ async function piFinish(request) {
       const keyOf = (l) => (l.pid ? 'p:' + l.pid : l.bc ? 'b:' + l.bc : 'n:' + l.n + '|' + l.i);
       act.forEach(({ l, i }) => { const k = keyOf(Object.assign({ i }, l)); qBy.set(k, O.r3((qBy.get(k) || 0) + (l.qty || 0))); });
       const done = new Set();
+      const DP = PC.dealPlan(lines); // 15.12.2026: מבצעים בקנייה – עלות רגילה ורווח מבצע לכל מוצר (אותו חישוב במסך)
       const supOk = sup && O.digRun(sup) < 8 ? sup : '';
       const hd = { sup, supId: h.supId !== undefined ? h.supId : (d.supId || ''), inv: h.inv !== undefined ? h.inv : (d.inv || ''), date: h.date !== undefined ? h.date : (d.date || '') };
       for (const { l, i } of act) {
@@ -694,13 +703,22 @@ async function piFinish(request) {
         const ext = {};
         for (const f of ['pk', 'ct', 'wp']) if (l[f] != null) ext[f] = l[f];
         if (typeof l.cto === 'boolean') ext.cto = l.cto;
-        if (l.cost != null) ext.cost = PC.withVat(l.cost, vat); // החלטה 2: במלאי העלות כולל מע"מ
+        const dg = DP.G[keyOf(Object.assign({ i }, l))] || null; // אותו מפתח כמו PC.dealKey
+        const regEx = dg && l.cost != null ? dg.reg : l.cost; // 15.12.2026: במלאי – העלות הרגילה (הגבוהה מבין השורות / לפני המבצע)
+        if (regEx != null) ext.cost = PC.withVat(regEx, vat); // החלטה 2: במלאי העלות כולל מע"מ
+        const pool = (pid, cur) => { // מאגר המבצע: יחידות שנקנו במבצע ורווח ליחידה (כולל מע"מ, כמו העלות). נוסף למה שנשאר
+          if (!dg || !(dg.dq > 0) || !(dg.g > 0)) return;
+          const q0 = cur && cur.exists && isNum(cur.get('q')) && cur.get('q') > 0 ? cur.get('q') : 0, u0 = q0 && isNum(cur.get('u')) ? cur.get('u') : 0;
+          const u1 = PC.withVat(dg.g / dg.dq, vat), q = O.r3(q0 + dg.dq);
+          tx.set(db.doc(`prod/${pid}/p/deal`), { q, u: Math.round((q0 * u0 + dg.dq * u1) * 100 / q) / 100, at: now, pinv: id });
+          res.dl = (res.dl || 0) + 1;
+        };
         try {
           if (l.pid) {
             const p = P.get(l.pid);
             if (!p || !p.exists) throw new HttpsError('not-found', 'המוצר לא נמצא', { reason: 'no-prod' });
             const o = p.data() || {};
-            const sv = savPlan(l, C0.get(l.pid), SV.get(l.pid), vat, EMP, id, now); // 29.11.2026: חיסכון לפי עובד / זיכוי
+            const sv = savPlan(regEx !== l.cost ? Object.assign({}, l, { cost: regEx }) : l, C0.get(l.pid), SV.get(l.pid), vat, EMP, id, now); // 29.11.2026: חיסכון לפי עובד / זיכוי
             if (sv && sv.keepCost) delete ext.cost; // "צריך חשבונית זיכוי": במלאי נשארת העלות הקודמת
             const price = l.price != null ? l.price : o.price;
             const name = l.nm && l.nm !== o.name ? l.nm : o.name; // שינוי שם (שלב 2): השם הקודם והשם בחשבונית – לכינויים
@@ -710,6 +728,7 @@ async function piFinish(request) {
             if (name !== o.name) extra.al = alMerge(o.al, [o.name, l.n], c.name);
             O.prodPut(tx, db, w, l.pid, o, c, now, extra);
             if (qty) tx.set(O.stockRef(db), { prod: l.pid, name: c.name, br, delta: qty, why: 'pinv', note: `חשבונית ${d.inv || ''} ${sup}`.trim().slice(0, 300), pinv: id, by: w.uid, at: now });
+            pool(l.pid, DL.get(l.pid));
             if (sv) { const z = savWrite(tx, db, w, sv, { pid: l.pid, pn: c.name, i, qty: qBy.get(k) || 0, pinv: id, hd, vat, now }); res.sv += z.sv; res.cr += z.cr; }
             res.updated++;
           } else {
@@ -719,6 +738,7 @@ async function piFinish(request) {
             const al = l.nm ? alMerge([], [l.n], c.name) : [];
             O.prodPut(tx, db, w, nid, null, c, now, Object.assign({ q: qty ? { [br]: qty } : {}, src: 'pinv' }, qty ? { lin: now } : {}, al.length ? { al } : {}));
             if (qty) tx.set(O.stockRef(db), { prod: nid, name: c.name, br, delta: qty, why: 'pinv', note: `חשבונית ${d.inv || ''} ${sup}`.trim().slice(0, 300), pinv: id, by: w.uid, at: now });
+            pool(nid, null);
             out[i].pid = nid; // נשמר בחשבונית הסגורה – איזה מוצר נוצר
             res.added++;
           }
