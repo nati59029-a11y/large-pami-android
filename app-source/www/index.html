@@ -4768,7 +4768,7 @@ function showGate(msg){
   <p class="gk">ברוכים הבאים</p>
   <h1 class="gh">למערכת ניהול<br><b>${esc(bzLastN())}</b></h1>
   <form id="gform" autocomplete="on" novalidate>
-   <label class="gf"><span>אימייל</span><input name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" dir="ltr" required></label>
+   <label class="gf"><span>אימייל / משתמש קופה</span><input name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" dir="ltr" required></label>
    <label class="gf"><span>סיסמה</span><input name="pw" type="password" autocomplete="current-password" dir="ltr" required><button type="button" class="geye" id="geye" aria-label="הצג סיסמה">${eyeI}</button></label>
    <p class="gerr" id="gerr" role="alert">${msg?esc(msg):''}</p>
    <button class="gbtn" id="gbtn"><span>כניסה</span></button>
@@ -4778,7 +4778,7 @@ function showGate(msg){
  document.body.append(g);
  const f=g.querySelector('#gform'),pw=f.pw,err=g.querySelector('#gerr'),bt=g.querySelector('#gbtn');
  g.querySelector('#geye').onclick=()=>{pw.type=pw.type==='password'?'text':'password'};g.querySelector('#gfgt').onclick=e=>pwForgot(f.email.value.trim(),err,e.currentTarget);
- f.onsubmit=async e=>{e.preventDefault();const em=f.email.value.trim(),p=pw.value;err.textContent='';
+ f.onsubmit=async e=>{e.preventDefault();const em=kupaEm(f.email.value),p=pw.value;/* משתמש קופה: שם משתמש בלי @ (kupaEm) */err.textContent='';
   if(!em||!p){err.textContent='יש להזין אימייל וסיסמה';return}
   bt.disabled=true;bt.classList.add('ld');bt.firstChild.textContent='מתחבר…';
   try{await syLogin(em,p);g.remove();document.body.classList.remove('gate');enterApp(true)}
@@ -5965,7 +5965,7 @@ FRM.admStaffAdd=async f=>{const x=fd(f),nm=s_(x.name),em=s_(x.email),ph=s_(x.pho
 /* 6ו: "רואה הוצאות" – שלוש אפשרויות בשדה אחד (expR = true | 'own' | false) */const PME=[['all','רואה את כל ההוצאות של העסק'],['own','רואה רק את ההוצאות שהוא הזין'],['none','לא רואה הוצאות']],pmEv=v=>v===true||v===1?'all':v==='own'?'own':'none';
 const pmBoxes=p=>PMK.map(([k,t])=>k==='expR'?`<label class="f"><span>${t}</span><select name="p_expR">${PME.map(([v,l])=>`<option value="${v}"${pmEv(p&&p.expR)===v?' selected':''}>${l}</option>`).join('')}</select></label>`:`<label class="cb"><input type="checkbox" name="p_${k}" value="1"${p&&p[k]?' checked':''}> ${t}</label>${k==='bal'&&brAll().length>=2?`<div class="f" data-balb><span>סניפים בטבלת מצב העסק (בלי סימון = כל הסניפים)</span>${brAll().map(b=>`<label class="cb"><input type="checkbox" name="p_balB" value="${esc(b.id)}"${p&&Array.isArray(p.balB)&&p.balB.includes(b.id)?' checked':''}> ${esc(b.name)}${b.on?'':' (מושבת)'}</label>`).join('')}</div>`:''}`).join(''),pmRead=(x,f)=>{const o=Object.fromEntries(PMK.map(([k])=>[k,k==='expR'?(x.p_expR==='own'?'own':x.p_expR==='all'):!!x['p_'+k]])),B=f?[...f.querySelectorAll('[name=p_balB]:checked')].map(c=>c.value):[];if(B.length)o.balB=B;return o};
 /* 12.11.2026: מייל ידני לעובד (מנהל־על בלבד; השרת – sendInviteMail – בודק שוב): שם, העסק והלוגו שלו, מייל לכניסה, קישור לקביעת סיסמה, הורדת האפליקציה של העסק וגרסת המחשב. אם מערכת המייל לא זמינה – נשלח המייל הרגיל של קביעת סיסמה */
-ACT.admStfMail=el=>{if(!SY.sa)return;const u=(ADM.staff||[]).find(x=>x.uid===el.dataset.uid);if(!u||!u.email)return;
+ACT.admStfMail=el=>{if(!SY.sa)return;const u=(ADM.staff||[]).find(x=>x.uid===el.dataset.uid);if(!u||!u.email)return;if(isKupa(u.email))return toast(KUPA_PW);
  ask(`לשלוח ל${u.name||u.email} מייל עם פרטי הכניסה, קישור לקביעת סיסמה, הורדת האפליקציה וכניסה מהמחשב? (נשלח ל-${u.email})`,async()=>{el.disabled=true;try{const r=await invMail(u.email,SY.bizId);toast(r==='sent'?'נשלח מייל עם הפרטים ל-'+u.email:'נשלח מייל קביעת סיסמה רגיל ל-'+u.email+' (מערכת המייל המעוצב לא זמינה כרגע)')}catch(e){toast(e.offline?'אין חיבור לאינטרנט':'שליחת המייל נכשלה, נסה שוב')}finally{el.disabled=false}},'כן, שלח')};
 ACT.admPerm=el=>{const u=(ADM.staff||[]).find(x=>x.uid===el.dataset.uid);if(!u||!SY.sa)return;const p=u.perms||PMD,rk=ADM.ranks||[];
  dlg(`<h3>הרשאות: ${esc(u.name||u.email)}</h3><form data-f="admPermSave" data-uid="${esc(u.uid)}"><label class="f"><span>דרגה (ממלאת את המתגים; אפשר לשנות כל מתג)</span><select name="rank" data-c="admRk"><option value="">בלי דרגה</option>${rk.map(r=>`<option value="${esc(r.id)}"${r.id===u.rank?' selected':''}>${esc(r.name)}</option>`).join('')}</select></label>${pmBoxes(p)}${u.perms?'':'<p class="note">לעובד הזה עוד לא נקבעו מתגים: מוצגות ההרשאות שיש לו היום.</p>'}<div class="row" style="margin-top:8px"><button class="btn grow">שמירה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
@@ -6146,7 +6146,9 @@ async function brSave(reset){if(!ADM.sa||!BR||BR.busy)return;const id=BR.id,bz=b
  ד. התנתקות בדפדפן: מחיקת כל האחסון של האפליקציה במחשב. בטלפון: כמו קודם, ועוד ביטול טביעת האצבע. */
 const DV_TRUST=30*864e5,DV_LINK=60*6e4,DV_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DV_SENT='אם המייל רשום במערכת, נשלח אליו קישור לקביעת סיסמה. כדאי לבדוק גם בתיקיית הספאם.';
-/* X-Firebase-Locale: המייל בעברית (אם הוגדרה תבנית). אם הכותרת נחסמת בדפדפן (CORS – לא מאומת), שולחים שוב בלעדיה */async function oob(o){const u=`${GAPI('identitytoolkit.googleapis.com')}/v1/accounts:sendOobCode?key=${FB.apiKey}`,b=JSON.stringify(o);try{return await jf(u,{method:'POST',headers:{'Content-Type':'application/json','X-Firebase-Locale':'he'},body:b})}catch(e){if(!e.offline)throw e;return jf(u,{method:'POST',headers:{'Content-Type':'application/json'},body:b})}}
+/* 15.12.2026: משתמש קופה בלי מייל (מנהל־על יוצר ב"קופה – מנהל־על", posAuth acAdd): במסך הכניסה מקלידים רק את שם המשתמש (בלי @) → <user>@pos.largepami.invalid.
+   לכתובת כזו אף פעם לא נשלח מייל (oob נחסם; גם השרת – sendInviteMail – דוחה). את הסיסמה מאפס מנהל־העל */const KUPA_DOM='pos.largepami.invalid',KUPA_PW='סיסמה של משתמש קופה מאפסים אצל מנהל־העל',kupaEm=v=>{const t=String(v||'').trim();return /^[a-z0-9][a-z0-9-]{2,23}$/i.test(t)?t.toLowerCase()+'@'+KUPA_DOM:t},isKupa=e=>/@pos\.largepami\.invalid$/i.test(String(e||'').trim());
+/* X-Firebase-Locale: המייל בעברית (אם הוגדרה תבנית). אם הכותרת נחסמת בדפדפן (CORS – לא מאומת), שולחים שוב בלעדיה */async function oob(o){if(isKupa(o&&o.email)){const x=new Error(KUPA_PW);x.kupa=1;throw x}const u=`${GAPI('identitytoolkit.googleapis.com')}/v1/accounts:sendOobCode?key=${FB.apiKey}`,b=JSON.stringify(o);try{return await jf(u,{method:'POST',headers:{'Content-Type':'application/json','X-Firebase-Locale':'he'},body:b})}catch(e){if(!e.offline)throw e;return jf(u,{method:'POST',headers:{'Content-Type':'application/json'},body:b})}}
 /* דף פתיחה (2026-11-08): continueUrl בדומיין firebaseapp.com של הפרויקט (מורשה תמיד) עם biz – דף welcome.html (Action URL מותאם בקונסול) קורא ממנו את העסק. אם השליחה עם continueUrl נדחית – שולחים בלעדיו */
 /* מייל הזמנה עצמי (2026-11-08): קודם השרת (sendInviteMail – Gmail של המערכת, קישור לדף הפתיחה). רק למנהל־על ורק עם עסק. אם השרת מחזיר fallback או נכשל – המייל המובנה של Firebase, כמו קודם */
 const invMail=async(em,bz)=>{if(SY.sa&&BZOK(bz)){try{const r=await fnCall('sendInviteMail',{bizId:bz,email:em});if(r&&r.status==='sent')return 'sent'}catch(e){if(e.offline)throw e}}await pwMail(em,bz);return 'fb'};
@@ -6161,7 +6163,7 @@ async function admMailSend(em,head,quiet,nb){const fin=nb?brOffer(nb):'<button c
 ACT.admMail=async el=>{const I=ADM.info[el.dataset.id]||{};if(!I.email)return toast('מייל המנהל לא נטען');el.disabled=true;
  try{await invMail(I.email,el.dataset.id);(ADM.sent=ADM.sent||{})[el.dataset.id]=1;if(cur().v==='sab')rerender();dlg(`<h3>הזמנה</h3><p>נשלח מייל לקביעת סיסמה ל-<bdi dir="ltr">${esc(I.email)}</bdi>.</p><button class="btn w" data-a="closeDlg">הבנתי</button>`)}catch(e){toast(e.offline?e.message:'שליחת המייל נכשלה, נסה שוב')}finally{el.disabled=false}};
 /* "שכחתי סיסמה / קביעת סיסמה" במסך הכניסה */
-async function pwForgot(em,out,btn){if(!DV_RE.test(em)){out.textContent='הזינו את כתובת האימייל, ואז לחצו שוב על "שכחתי סיסמה"';return}
+async function pwForgot(em,out,btn){em=kupaEm(em);if(isKupa(em)){out.textContent=KUPA_PW;return}if(!DV_RE.test(em)){out.textContent='הזינו את כתובת האימייל, ואז לחצו שוב על "שכחתי סיסמה"';return}
  btn.disabled=true;setTimeout(()=>{btn.disabled=false},30000);
  try{await pwMail(em);out.textContent=DV_SENT}catch(e){out.textContent=e.offline?e.message:/TOO_MANY|EXCEED/.test(e.message||'')?'יותר מדי בקשות. נסו שוב מאוחר יותר':DV_SENT}}
 /* ---- מחשב חדש ---- */

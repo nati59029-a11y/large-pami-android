@@ -3,16 +3,18 @@
    · "החל תבנית מחדש" עם רשימת הבדלים (רק מה שסומן) · עריכת תבניות (גלובלי) · דיווחי בעיה מכל העסקים.
    כל כתיבה – posSa / posCfgSet (מפתחות sa.* נכתבים בשרת גם ל-saPub באותה טרנזקציה).
    גל 3 (19.11.2026): אשראי במסוף מחובר – מצב (כבוי / מסוף מדומה / CardCom) ופרטי חיבור (posCardCfg). הפרטים נשמרים מוצפנים בשרת ולא מוצגים
-   אחרי השמירה – רק "נשמר ✓". שדה ריק = בלי שינוי. */
+   אחרי השמירה – רק "נשמר ✓". שדה ריק = בלי שינוי.
+   15.12.2026: "משתמש קופה למחשב (בלי מייל)" – posAuth acList / acAdd / acPass / acDel (lib/pos-acct.js). חשבון עובד עם "קופה – מכירה" בלבד ומייל סינתטי
+   (<user>@pos.largepami.invalid). הסיסמה מוצגת פעם אחת בלבד (ביצירה / באיפוס) ולא נשמרת במכשיר. במסך הכניסה מקלידים רק את שם המשתמש. */
 (function(){
 'use strict';
 if(typeof ACT==='undefined'||typeof V==='undefined'||!window.PosCfgSchema)return;
 const SC=window.PosCfgSchema,TP=window.PosCfgTpl||{TPL:{}};
 const fnCall=(n,d)=>{d=d&&typeof d==='object'?d:{};if(SY&&SY.sa&&SY.bizId&&!('bizId'in d))d=Object.assign({bizId:SY.bizId},d);return window.fnCall(n,d)};
 const ok=()=>{try{return !!(SY&&SY.sa)&&bzB()&&!SY.mg}catch(e){return false}};
-const X={d:null,diff:null,bugs:null,err:'',busy:0,tpl:'',card:null,cardBusy:0};
+const X={d:null,diff:null,bugs:null,err:'',busy:0,tpl:'',card:null,cardBusy:0,ac:null,acBusy:0};
 const err=e=>toast(e&&e.message||'הפעולה נכשלה');
-const reload=()=>{X.d=null;X.diff=null;X.err='';X.card=null;try{window.PosAdm&&PosAdm.reset()}catch(e){}rerender()};
+const reload=()=>{X.d=null;X.diff=null;X.err='';X.card=null;X.ac=null;try{window.PosAdm&&PosAdm.reset()}catch(e){}rerender()};
 function load(){if(X.busy||X.err)return;X.busy=1;fnCall('posSa',{op:'get'}).then(r=>{X.d=r}).catch(e=>{X.err=e&&e.message||'הטעינה נכשלה'}).finally(()=>{X.busy=0;if(cur().v==='posSa'&&!document.querySelector('#dlg[open]'))rerender()})}
 function cardLoad(){if(X.cardBusy||X.card)return;X.cardBusy=1;fnCall('posCardCfg',{op:'get'}).then(r=>{X.card=r}).catch(e=>{X.card={err:e&&e.message||'הטעינה נכשלה'}}).finally(()=>{X.cardBusy=0;if(cur().v==='posSa'&&!document.querySelector('#dlg[open]'))rerender()})}
 function cardHtml(){if(!X.card){cardLoad();return'<div class="card"><h3 style="margin-top:0">אשראי במסוף מחובר</h3><div class="empty">טוען…</div></div>'}
@@ -31,6 +33,30 @@ ACT.posSaCardRe=()=>{X.card=null;rerender()};
 FRM.posSaCard=async f=>{const fd=new FormData(f),g=k=>String(fd.get(k)||'');const d={op:'set',mode:g('mode')};
  if(fd.get('del'))d.cred=null;else{const c={};for(const k of['term','user','pass'])if(g(k).trim())c[k]=k==='pass'?g(k):g(k).trim();if(Object.keys(c).length)d.cred=c}
  try{const r=await fnCall('posCardCfg',d);f.reset();X.card={mode:r.mode,on:r.on,saved:r.saved,at:r.saved?Date.now():null};toast('נשמר');rerender()}catch(e){err(e)}};
+/* משתמש קופה למחשב (בלי מייל) */
+const AC_T='משתמש קופה למחשב (בלי מייל)';
+function acLoad(){if(X.acBusy||X.ac)return;X.acBusy=1;fnCall('posAuth',{op:'acList'}).then(r=>{X.ac={accts:r.accts||[]}}).catch(e=>{X.ac={err:e&&e.message||'הטעינה נכשלה'}}).finally(()=>{X.acBusy=0;if(cur().v==='posSa'&&!document.querySelector('#dlg[open]'))rerender()})}
+function acHtml(){const H=`<h3 style="margin-top:0">${AC_T}</h3>`;if(!X.ac){acLoad();return`<div class="card">${H}<div class="empty">טוען…</div></div>`}
+ if(X.ac.err)return`<div class="card">${H}<p class="note">${esc(X.ac.err)}</p><button class="btn g w" data-a="posSaAcRe">נסה שוב</button></div>`;
+ const L=X.ac.accts;return`<div class="card">${H}<p class="note">חשבון למחשב הקופה בחנות: עובד עם הרשאת "קופה – מכירה" בלבד (כל שאר ההרשאות כבויות), בלי מייל. בכניסה מקלידים את שם המשתמש בשדה "אימייל" (בלי @) ואת הסיסמה. הסיסמה מוצגת פעם אחת בלבד.</p>
+   ${L.length?L.map(a=>`<div class="li" style="cursor:default"><div class="m"><b dir="ltr">${esc(a.user)}</b><small>${esc(a.name)}${a.at?' · נוצר '+esc(new Date(a.at).toLocaleDateString('he-IL')):''}</small></div><button class="btn s g" data-a="posSaAcPass" data-uid="${esc(a.uid)}">איפוס סיסמה</button><button class="btn s r" data-a="posSaAcDel" data-uid="${esc(a.uid)}">הסרה</button></div>`).join(''):'<div class="empty">אין עדיין משתמש קופה</div>'}
+   <form data-f="posSaAc" autocomplete="off">
+   <label class="f"><span>שם לתצוגה (לא חובה)</span><input name="name" maxlength="60" placeholder="קופה"></label>
+   <label class="f"><span>שם משתמש (לא חובה – ריק = נוצר אוטומטית, kupa-…)</span><input name="user" dir="ltr" maxlength="24" autocapitalize="off" spellcheck="false" autocomplete="off"></label>
+   <button class="btn w">יצירת משתמש קופה</button></form></div>`}
+function acShow(head,user,pass){dlg(`<h3>${esc(head)}</h3><p><b>רשמו את הפרטים עכשיו – הסיסמה לא תוצג שוב.</b></p>
+  <p>שם משתמש: <bdi dir="ltr" style="font-size:1.25rem;font-weight:700;user-select:all">${esc(user)}</bdi></p>
+  <p>סיסמה: <bdi dir="ltr" style="font-size:1.25rem;font-weight:700;letter-spacing:.04em;user-select:all">${esc(pass)}</bdi></p>
+  <p class="note">במחשב הקופה: במסך הכניסה מקלידים את שם המשתמש בשדה "אימייל" (בלי @) ואת הסיסמה. אין מייל לחשבון – אם הסיסמה אבדה, מאפסים אותה כאן.</p>
+  <button class="btn w" data-a="closeDlg">רשמתי</button>`)}
+ACT.posSaAcRe=()=>{X.ac=null;rerender()};
+const acRefresh=async()=>{try{X.ac={accts:(await fnCall('posAuth',{op:'acList'})).accts||[]}}catch(e){X.ac=null}if(cur().v==='posSa')rerender()};
+FRM.posSaAc=async f=>{const fd=new FormData(f),d={op:'acAdd'},n=String(fd.get('name')||'').trim(),u=String(fd.get('user')||'').trim().toLowerCase();if(n)d.name=n;if(u)d.user=u;
+ const b=f.querySelector('button');if(b)b.disabled=true;try{const r=await fnCall('posAuth',d);f.reset();await acRefresh();acShow('משתמש קופה נוצר',r.user,r.pass)}catch(e){err(e)}finally{if(b)b.disabled=false}};
+ACT.posSaAcPass=el=>{const a=((X.ac&&X.ac.accts)||[]).find(x=>x.uid===el.dataset.uid);if(!a)return;
+ ask(`לאפס את הסיסמה של ${a.user}? מחשב הקופה יתנתק ויצטרך להיכנס עם הסיסמה החדשה`,async()=>{try{const r=await fnCall('posAuth',{op:'acPass',uid:a.uid});acShow('סיסמה חדשה ל-'+a.user,r.user||a.user,r.pass)}catch(e){err(e)}},'כן, איפוס')};
+ACT.posSaAcDel=el=>{const a=((X.ac&&X.ac.accts)||[]).find(x=>x.uid===el.dataset.uid);if(!a)return;
+ ask(`להסיר את משתמש הקופה ${a.user}? החשבון יושבת ומחשב הקופה יתנתק. היסטוריית המכירות נשארת`,async()=>{try{await fnCall('posAuth',{op:'acDel',uid:a.uid});toast('משתמש הקופה הוסר');await acRefresh()}catch(e){err(e)}},'כן, הסרה')};
 const tname=t=>{const x=(X.d&&X.d.tpls||[]).find(z=>z.type===t)||TP.TPL[t];return x?x.name:t};
 const typeSel=(nm,v)=>`<select name="${nm}">${SC.TYPES.map(t=>`<option value="${t}"${t===v?' selected':''}>${esc(tname(t))}</option>`).join('')}</select>`;
 const val=v=>v===undefined||v===null?'—':typeof v==='object'?JSON.stringify(v):String(v);
@@ -57,6 +83,7 @@ V.posSa=()=>{const T='קופה – מנהל־על';if(!ok())return{t:T,h:'<div c
    <button class="btn w">שמירה</button></form>
    <p class="note">תבנית: ${esc(tname(sa.tpl||e.type))} (גרסה ${esc(String(sa.tplVer||''))}) · נפתח ${esc(new Date(sa.openedAt).toLocaleDateString('he-IL'))}</p></div>
   ${cardHtml()}
+  ${acHtml()}
   <div class="card"><h3 style="margin-top:0">החל תבנית מחדש</h3>${X.diff?diffHtml():'<button class="btn g w" data-a="posSaDiff">הצג הבדלים מול התבנית</button>'}</div>`;
  h+=`<div class="card"><h3 style="margin-top:0">תבניות (לכל העסקים)</h3><form data-f="posSaTpl"><label class="f"><span>סוג</span>${typeSel('type',X.tpl||'grocery')}</label>
    <label class="f"><span>ערכים (JSON: {"מפתח": ערך})</span><textarea name="vals" dir="ltr" rows="4">${esc(JSON.stringify(((X.d.tpls||[]).find(z=>z.type===(X.tpl||'grocery'))||{}).vals||{}))}</textarea></label>
@@ -84,5 +111,5 @@ FRM.posSaApply=async f=>{const fd=new FormData(f),keys=fd.getAll('k'),mods=fd.ge
 FRM.posSaTpl=async f=>{const fd=new FormData(f);let vals;try{vals=JSON.parse(String(fd.get('vals')||'{}'))}catch(e){return toast('JSON לא תקין')}
  X.tpl=String(fd.get('type'));try{await fnCall('posSa',{op:'tplSet',type:X.tpl,vals});toast('התבנית נשמרה');reload()}catch(e){err(e)}};
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.name==='type'&&t.closest('[data-f=posSaTpl]')){X.tpl=t.value;rerender()}});
-window.addEventListener('lp-biz-change',()=>{X.d=null;X.diff=null;X.bugs=null;X.err='';X.card=null});
+window.addEventListener('lp-biz-change',()=>{X.d=null;X.diff=null;X.bugs=null;X.err='';X.card=null;X.ac=null});
 })();

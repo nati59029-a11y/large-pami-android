@@ -21,10 +21,14 @@
 //                                     ש-posSale / posReturn רושמים ממנו ec / ecn. אותם מונים ונעילות כמו השעון בקוד (poseclk/u_, biz).
 //   op 'owner',  { pin?, dev? }     → בלי pin: { ok, has } – האם יש בעל עסק עם קוד (אפשר לנעול את הקופה). עם pin: { ok } – קוד הבעלים
 //                                     (pos-pin.verifyOwner) לפתיחת קופה נעולה. מונה נפרד (poseclk/own_u_, own_biz), נעילה והתראה. נרשם ב-poslog (pos-unlock).
+//   15.12.2026 – משתמש קופה למחשב בלי מייל (lib/pos-acct.js), מנהל־על בלבד:
+//   op 'acList'                     → { accts: [{ uid, user, name, at }] }
+//   op 'acAdd', { user?, name?, pass? } → { ok, uid, user, email, pass } – הסיסמה חוזרת פעם אחת בלבד
+//   op 'acPass', { uid, pass? }     → { ok, uid, user, pass } · op 'acDel', { uid } → { ok } (השבתה, לא מחיקה)
 // אחרי 5 קודים שגויים ברצף – נעילה ל-30 שניות והתראה למנהל (poslog k:'pin-lock' + הודעה לטלפון).
 // שגיאות (details.reason): bad-op, bad-input, bad-pin, weak-pin, no-pin, pin-locked, not-owner, not-manager, not-pos, no-user, bad-act,
 //   bad-disc, need-manager, need-lead, legacy, feature-off; קוד שעון: not-superadmin, bad-code, weak-code, no-card, code-taken, no-card-key;
-//   מוכר / בעלים (16.12.2026): code-locked.
+//   מוכר / בעלים (16.12.2026): code-locked. משתמש קופה: bad-user, weak-pass, user-taken, no-acct.
 
 const { onCall } = require('./lib/region');
 const { inputObject } = require('./lib/roles');
@@ -33,13 +37,15 @@ const AG = require('./lib/pos-agg');
 const G = require('./lib/pos-gate');
 const EC = require('./lib/pos-ecode');
 const PIN = require('./lib/pos-pin');
+const ACCT = require('./lib/pos-acct');
 
 const ACTS = ['disc', 'void', 'ret', 'price', 'drawer'];
 
 async function auth(request) {
   const input = inputObject(request);
   const op = input.op;
-  if (!['list', 'leads', 'set', 'reset', 'verify', 'approve', 'ecList', 'ecSet', 'ecDel', 'seller', 'owner'].includes(op)) throw G.bad('bad-op', 'פעולה לא מוכרת');
+  if (!['list', 'leads', 'set', 'reset', 'verify', 'approve', 'ecList', 'ecSet', 'ecDel', 'seller', 'owner', 'acList', 'acAdd', 'acPass', 'acDel'].includes(op)) throw G.bad('bad-op', 'פעולה לא מוכרת');
+  if (op === 'acList' || op === 'acAdd' || op === 'acPass' || op === 'acDel') return ACCT.acct(request, input);
   if (op === 'ecList' || op === 'ecSet' || op === 'ecDel') return ecode(request, input);
   if (op === 'seller') return seller(request, input);
   if (op === 'owner') return owner(request, input);
