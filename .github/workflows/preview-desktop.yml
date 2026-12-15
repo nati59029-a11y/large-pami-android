@@ -110,7 +110,7 @@ jobs:
           CH: ${{ steps.g.outputs.channel }}
         run: |
           node -e "const f='firebase.json',j=JSON.parse(require('fs').readFileSync(f));j.hosting.site=process.argv[1];require('fs').writeFileSync(f,JSON.stringify(j,null,2))" "$SITE"
-          firebase hosting:channel:deploy "$CH" --site "$SITE" --expires 7d --project "$P" --non-interactive --json > "$RUNNER_TEMP/ch.json"
+          firebase hosting:channel:deploy "$CH" --expires 7d --project "$P" --non-interactive --json > "$RUNNER_TEMP/ch.json"
           URL=$(node -e "const j=require(process.argv[1]);const r=j.result||{};const v=Object.values(r)[0]||{};console.log(v.url||'')" "$RUNNER_TEMP/ch.json")
           [ -n "$URL" ] || { echo "::error::לא התקבלה כתובת לערוץ"; exit 1; }
           echo "תצוגה מקדימה (פרויקט הבדיקה, פגה אחרי 7 ימים): $URL" | tee -a "$GITHUB_STEP_SUMMARY"

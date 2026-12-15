@@ -21,5 +21,13 @@ const URL = 'file://' + path.join(__dirname, '../../app-source/www/index.html');
   assert.equal(await has('wk', { pos: true }), true, 'בית העובד – יש קופה');
   assert.equal(await has('wkMore', { pos: false }), false, 'בלי הרשאת קופה – אין');
   assert.equal(await has('wk', { pos: false }), false, 'בלי הרשאת קופה – אין (בית)');
+  // 15.12.2026: משתמש קופה בלי מייל בוחר צבעי תצוגה למחשב שלו; עובד רגיל – לא
+  const ds = (email) => page.evaluate((email) => {
+    SY.email = email; localStorage.removeItem(dsKey());
+    ACT.dsMine({ dataset: { v: 'c' } }); const mine = dsMine(), th = dsTheme();
+    localStorage.removeItem(dsKey()); return { mine, th, pick: dsKupa() };
+  }, email);
+  assert.deepEqual(await ds('kupa-ab12cd@pos.largepami.invalid'), { mine: 'c', th: 'c', pick: true }, 'משתמש קופה – בוחר ערכה למכשיר');
+  assert.deepEqual(await ds('worker@example.com'), { mine: '', th: 'a', pick: false }, 'עובד רגיל – ברירת המחדל של העסק');
   await browser.close(); console.log('PASS');
 })().catch((e) => { console.error(e); process.exit(1); });
