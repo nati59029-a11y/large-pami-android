@@ -108,3 +108,30 @@ test('0.1.35 parseCsv עם מפריד מפורש; fileKind – סוג הקובץ
   assert.equal(U.fileKind(new Uint8Array([0x50, 0x4b, 3, 4]), 'a.xlsx').kind, 'xlsx');
   assert.ok(!JSON.stringify(h).includes('שם'));
 });
+
+test('readRows 0.1.47: xlsx שהגודל המוצהר שלו קטן מהתאים בפועל (רק עמודת תאריך) → כל העמודות נקראות', () => {
+  const ws = X.utils.aoa_to_sheet([['דוח שעות עובד'], ['תאריך', 'כניסה', 'יציאה'], ['01/12/2026', '08:00', '16:00'], ['02/12/2026', '09:00', '17:30']]);
+  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'S');
+  // כותבים קובץ מלא, ואז מקטינים רק את הגודל המוצהר בתוך ה-XML (כמו בקובץ מכספית)
+  const z = X.CFB.read(new Uint8Array(X.write(wb, { type: 'array', bookType: 'xlsx' })), { type: 'array' });
+  const f = X.CFB.find(z, '/xl/worksheets/sheet1.xml');
+  const xml = Buffer.from(f.content).toString('utf8');
+  assert.match(xml, /<dimension ref="A1:C4"\/>/);
+  f.content = Buffer.from(xml.replace('<dimension ref="A1:C4"/>', '<dimension ref="A1:A4"/>'), 'utf8');
+  const bytes = new Uint8Array(X.CFB.write(z, { type: 'array', fileType: 'zip' }));
+  const raw = X.read(bytes, { type: 'array' });
+  assert.equal(raw.Sheets[raw.SheetNames[0]]['!ref'], 'A1:A4', 'הקובץ באמת מצהיר על עמודה אחת');
+  const rows = U.readRows(bytes, 'hours.xlsx', X, C);
+  assert.deepEqual(rows[1], ['תאריך', 'כניסה', 'יציאה']);
+  assert.deepEqual(rows[3], ['02/12/2026', '09:00', '17:30']);
+  assert.deepEqual(rows.dim, { ref: 'A1:A4', act: 'A1:C4' });
+  assert.equal(Object.keys(rows).includes('dim'), false);
+});
+
+test('readRows 0.1.47: קובץ תקין לא משתנה ואין dim', () => {
+  const ws = X.utils.aoa_to_sheet([['a', 'b'], [1, 2]]);
+  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'S');
+  const rows = U.readRows(new Uint8Array(X.write(wb, { type: 'array', bookType: 'xlsx' })), 'x.xlsx', X, C);
+  assert.deepEqual(rows, [['a', 'b'], [1, 2]]);
+  assert.equal(rows.dim, undefined);
+});
