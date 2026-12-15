@@ -3148,6 +3148,9 @@ async function stnLoop() {
   if (stnRun) return;
   stnRun = true;
   let fails = 0;
+  // 0.1.48: Chrome מכבה service worker אחרי 30 שניות בלי קריאה ל-API של התוסף, וגם באמצע fetch (ההמתנה לעבודה – עד 25 שניות + רשת).
+  // אז הלולאה מתה, והחיוב מהטאבלט חיכה עד ההתעוררות הבאה (התראה כל דקה) – דקה של המתנה (15.12.2026). פעימה כל 15 שניות כל עוד העמדה פועלת
+  const ka = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 15e3);
   try {
     for (;;) {
       const st = (await get('stn')) || {};
@@ -3172,7 +3175,7 @@ async function stnLoop() {
       await stnSet({ last: Object.assign({ at: Date.now(), amt: j.job.amt, kind: j.job.kind === 'ref' ? 'ref' : 'sale', st: res.r.st, code: String(res.code || '').slice(0, 30), ms: res.ms || null }, res.shape ? { shape: res.shape } : {}) });
       await stnDone(j.job.id, res.r);
     }
-  } finally { stnRun = false; }
+  } finally { clearInterval(ka); stnRun = false; }
 }
 async function stnKick() { const st = await get('stn'); if (st && st.on) stnLoop().catch(() => { stnRun = false; }); }
 async function stnToggle(on) {
