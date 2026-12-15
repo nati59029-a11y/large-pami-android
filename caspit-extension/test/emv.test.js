@@ -66,3 +66,10 @@ test('14.12: זיכוי = 001 עם TranType 53 ובלי SwitchSend (כמו בק�
   assert.equal(t.TranType, '53'); assert.equal(t.Amount, '100');
   assert.throws(() => E.refund001(0, '1', 1));
 });
+
+test('0.1.49: שם כרטיס בעברית מהמסוף – בסדר הפוך; מתקנים. לטיני – כמו שהוא', () => {
+  assert.equal(E.brandOf({ CardName: 'בהז הזיו' }), 'ויזה זהב');
+  assert.equal(E.brandOf({ CardName: 'דראקרטסאמ' }), 'מאסטרקארד');
+  assert.equal(E.brandOf({ CardName: 'CAL VISA' }), 'CAL VISA');
+  assert.equal(E.brandOf({}), '');
+});
