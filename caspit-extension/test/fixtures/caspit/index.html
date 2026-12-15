@@ -509,7 +509,7 @@ function empGrid(app) {
     + '</div>' + (PS ? '<div class="ag-paging-panel" id="empPgP"></div>' : '') + '</div></div>';
   const vp = virt ? app.querySelector('#empSp') : app.querySelector('.ag-body-viewport'), cc = app.querySelector('.ag-center-cols-container'), grid = app.querySelector('[role=grid]');
   const draw = () => {
-    const A = HE.filter((e) => !document.getElementById('onlyAct').checked || e[2]), P = PS ? Math.max(1, Math.ceil(A.length / PS)) : 1, base = PS ? pg * PS : 0, kb = localStorage.getItem('hrsPgDup') === '1' ? 0 : base, L = PS ? A.slice(base, base + PS) : A;
+    const A = HE.filter((e) => (!document.getElementById('onlyAct').checked || e[2]) && !(localStorage.getItem('hrsBrDiff') === '1' && STORE() === 'נחל לכיש' && e[0] === 14)), // 0.1.51: hrsBrDiff=1 – בנחל לכיש בלי עובד 14 P = PS ? Math.max(1, Math.ceil(A.length / PS)) : 1, base = PS ? pg * PS : 0, kb = localStorage.getItem('hrsPgDup') === '1' ? 0 : base, L = PS ? A.slice(base, base + PS) : A;
     grid.setAttribute('aria-rowcount', String(L.length + 1));
     cc.style.height = (L.length * H) + 'px';
     const a = virt ? Math.round(vp.scrollTop / H) : Math.floor(vp.scrollTop / H), b = Math.min(L.length, a + VIS + (virt ? 0 : 1));
@@ -745,6 +745,8 @@ function agwForm(app) {
 function render() {
   const h = location.hash || '#/';
   // מדמה את כספית האמיתית: מסך מסוים (redir) / כל טעינה (redirLoad) מעבירים אל מחוץ למשרד האחורי (/bo) – לקופה
+  // 0.1.51: brLsOff=<ערך> – כש-positive.bo.store_id הוא הערך הזה, כל טעינה מעבירה לקופה (wrong-page באמצע מעבר 'ls')
+  if (localStorage.getItem('brLsOff') && localStorage.getItem('brLsOff') === localStorage.getItem('positive.bo.store_id')) { location.href = '/pos/#/'; return; }
   if (localStorage.getItem('redirLoad') === '1' || (localStorage.getItem('redir') && h.startsWith(localStorage.getItem('redir')))) { location.href = '/' + h.slice(2).split('/')[0] + h; return; }
   const app = document.getElementById('app');
   document.getElementById('hdr').hidden = !authed();

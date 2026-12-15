@@ -655,6 +655,27 @@ const brValsIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)
 const brLearnIn = (guard, ids, at, name, names, now) => { const X = self.CxSel; if (!X.onPath(window, guard)) return null; return X.brIdLearn(ids, at, name, X.brStoreVals(window), names, now); };
 const brPlanIn = (guard, ids, name, on) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.brLsPlan(ids, name, X.brStoreVals(window), on); };
 const brIdSetIn = (guard, id, prev) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.brStoreSet(window, id, prev); };
+const brRawIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return { x: X.brStoreRaw(window) }; };
+// החזרה מותנית: רק אם הערך הנוכחי עדיין id (מה שכתבנו) → prev בדיוק. אחרת לא נוגעים (did 0)
+const brUndoIn = (guard, id, prev) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; const c = X.brStoreRaw(window); if (!c || c.v !== id) return { did: 0, ok: true }; const w = X.brStoreSet(window, null, prev); return { did: 1, ok: !!w.ok }; };
+// סבב בדיקה 1 (0.1.51): רשומת החזרה brLsUndo { prev, id, at } נשמרת ב-chrome.storage לפני כל כתיבה ל-positive.bo.store_id, ונמחקת רק כשהערך הוחזר
+// (או כבר שונה ממה שכתבנו). בכל כניסה (תחילת brNow ו-brSet): אם הערך הנוכחי עדיין id → מחזירים prev, טוענים מחדש, ומוחקים. כך גם קריסה / wrong-page
+// באמצע מתוקנים בכניסה הבאה. אחרי מעבר מוצלח ב-'ls' הרשומה נשארת – והחזרה לסניף המקורי (branch-back) נעשית דרכה. brUndoN – מספר ההחזרות (info.hrs.lsUndo)
+let brUndoN = 0;
+async function brUndo(tab, cfg) {
+  const u = await get('brLsUndo');
+  if (!u || u.prev == null || !Number.isInteger(u.id)) return 0;
+  if ((await boState(tab)) !== 'bo') return 0;
+  const c = await inIso(tab, brUndoIn, [GUARD, u.id, u.prev]).catch(() => null);
+  if (!c || c.wrong || !c.ok) return 0;
+  await chrome.storage.local.remove('brLsUndo');
+  if (!c.did) return 0;
+  brUndoN++;
+  await chrome.tabs.reload(tab); await waitLoaded(tab); await ensurePage(tab);
+  if ((await boState(tab)) === 'off') throw wrongPage();
+  await sleep(+cfg.settle || 2000);
+  return 1;
+}
 // 0.1.51: למידת המיפוי סניף → positive.bo.store_id (chrome.storage brIds / brIdsAt), כשהסניף המוצג זוהה בוודאות (שם מתוך names). לא זורק
 async function brLearn(tab, name, cfg) {
   try {
@@ -702,12 +723,13 @@ async function brSame(tab, tok) { try { return !!(await inIso(tab, brMarkIn, [to
 async function brSet(tab, name, code) {
   const cfg = await brCfg();
   if (!cfg) throw P.err(code, 'אין הגדרה לפקד הסניף');
+  const und = await brUndo(tab, cfg); // 0.1.51: החזרה ממעבר קודם ב-'ls' (גם החזרה לסניף המקורי אחרי מעבר מוצלח)
   let r = await brRead(tab, cfg, 15e3);
   if (!r || !r.found) throw P.err(code, `לא נמצא פקד הסניף במסך (רצינו "${name}")`);
   if (r.cur === name) return { same: true };
   const dg = () => inIso(tab, brDiagIn, [cfg, GUARD]).catch(() => null);
   const sig = () => inIso(tab, brSigIn, [GUARD]).catch(() => null);
-  const brd = { want: name, tries: [] };
+  const brd = Object.assign({ want: name, tries: [] }, und ? { undo: 1 } : {});
   const sv = () => inIso(tab, brValsIn, [GUARD]).catch(() => null);
   brd.sv0 = await sv(); // 0.1.51: ערכי האחסון לפני הניסיונות (רק מספרים; אחרת סוג ואורך)
   let rd2 = false;
@@ -795,25 +817,29 @@ async function brSet(tab, name, code) {
   }
   brd.sv1 = await sv(); // 0.1.51: ערכי האחסון אחרי הניסיונות
   // 0.1.51: כל השיטות נכשלו בשני הסבבים → החלפה דרך האחסון (brLsTry), רק אם המיפוי של היעד ידוע (brIds) והשיטה מופעלת (branch.lsSet)
-  if (rd2) {
-    const L = await brLsTry(tab, cfg, name, brd);
-    if (L.ok) return L.ok;
-    if (L.r) r = L.r;
-  }
+  // סבב בדיקה 1: ההחלטה (כולל "הסבב השני לא רץ" – rd1) ב-brLsPlan, ותמיד נרשמת ב-brd.ls
+  const L = await brLsTry(tab, cfg, name, brd, rd2);
+  if (L.ok) return L.ok;
+  if (L.r) r = L.r;
   throw P.err(code, `הבחירה בסניף "${name}" לא נקלטה בכספית (מוצג: ${(r && r.cur) || 'לא ידוע'})`, { brd: brdCap(brd) });
 }
 // 0.1.51 (כספית האמיתית 15.12: כל הבחירות לא נקלטו, ls:'same', positive.bo.store_id ב-localStorage): שיטה 'ls' – כשכל השיטות נכשלו בשני הסבבים.
 // רק אם brLsPlan מאשר (branch.lsSet, brIds[name] ידוע, הערך הנוכחי מספרי ושונה, ואף סניף אחר לא ממופה לאותו ערך):
 // שומרים את הערך הנוכחי, כותבים את brIds[name] ל-positive.bo.store_id (שום מפתח אחר), טוענים מחדש ובודקים שהשם המוצג הוא היעד ו-boState 'bo'.
 // לא → מחזירים את הערך הקודם, טוענים מחדש, והשגיאה הרגילה (brd.ls = { tried:1, ok:0, rb }). → { ok:{ ok:true, reloaded:true, m:'ls' } } | { r } | {}
-async function brLsTry(tab, cfg, name, brd) {
-  const pl = await inIso(tab, brPlanIn, [GUARD, (await get('brIds')) || null, name, !!cfg.lsSet]).catch(() => null);
+async function brLsTry(tab, cfg, name, brd, rd2) {
+  const pl = await inIso(tab, brPlanIn, [GUARD, (await get('brIds')) || null, name, { on: !!cfg.lsSet, rd2: !!rd2 }]).catch(() => null);
   if (pl && pl.wrong) throw wrongPage();
   if (!pl || !pl.go) { brd.ls = { tried: 0, why: String((pl && pl.why) || 'err').slice(0, 8) }; return {}; }
   brd.ls = { tried: 1, ok: 0 };
+  // סבב בדיקה 1: רשומת ההחזרה לפני הכתיבה
+  const c0 = await inIso(tab, brRawIn, [GUARD]).catch(() => null);
+  if (c0 && c0.wrong) throw wrongPage();
+  if (!c0 || !c0.x || c0.x.v !== pl.cur) { brd.ls.why = 'raw'; return {}; }
+  await chrome.storage.local.set({ brLsUndo: { prev: c0.x.raw, id: pl.id, at: Date.now() } });
   const w = await inIso(tab, brIdSetIn, [GUARD, pl.id, null]).catch(() => null);
-  if (w && w.wrong) throw wrongPage();
-  if (!w || w.prev === undefined) { brd.ls.why = String((w && w.why) || 'err').slice(0, 8); return {}; } // לא נכתב כלום
+  if (w && w.wrong) throw wrongPage(); // הרשומה נשארת – החזרה בכניסה הבאה
+  if (!w || w.prev === undefined) { brd.ls.why = String((w && w.why) || 'err').slice(0, 8); await chrome.storage.local.remove('brLsUndo'); return {}; } // לא נכתב כלום
   const reload = async () => { await chrome.tabs.reload(tab); await waitLoaded(tab); await ensurePage(tab); if ((await boState(tab)) === 'off') throw wrongPage(); };
   let r = null, err = null;
   if (w.ok) {
@@ -821,19 +847,23 @@ async function brLsTry(tab, cfg, name, brd) {
       await reload();
       await sleep(+cfg.settle || 2000);
       r = await brRead(tab, cfg, 15e3);
-      if (r && r.cur === name && (await boState(tab)) === 'bo') { brd.ls.ok = 1; return { ok: { ok: true, reloaded: true, m: 'ls' } }; }
+      if (r && r.cur === name && (await boState(tab)) === 'bo') { brd.ls.ok = 1; return { ok: { ok: true, reloaded: true, m: 'ls' } }; } // הרשומה נשארת עד החזרה
     } catch (e) { err = e; }
-    if (err && err.code === 'wrong-page') throw err;
+    if (err && err.code === 'wrong-page') throw err; // הרשומה נשארת – החזרה בכניסה הבאה
   }
-  // החזרת הערך הקודם (בדיוק כמו שהיה), טעינה מחדש
-  const b = await inIso(tab, brIdSetIn, [GUARD, null, w.prev]).catch(() => null);
-  if (b && b.wrong) throw wrongPage();
-  brd.ls.rb = b && b.ok ? 1 : 0;
-  if (err) throw err;
-  await reload();
-  await sleep(+cfg.settle || 2000);
-  r = await brRead(tab, cfg, 15e3);
-  brd.ls.cur = (r && r.cur) || '';
+  // החזרת הערך הקודם (רק אם עדיין שלנו); לא הצליח (למשל דף שגיאה) – טעינה מחדש וניסיון נוסף
+  const undo = async () => { const b = await inIso(tab, brUndoIn, [GUARD, pl.id, c0.x.raw]).catch(() => null); if (b && b.wrong) throw wrongPage(); return !!(b && b.ok); };
+  let rb = await undo();
+  if (!rb) { try { await reload(); rb = await undo(); } catch (e) { if (e.code === 'wrong-page') throw e; err = err || e; } }
+  brd.ls.rb = rb ? 1 : 0;
+  if (rb) await chrome.storage.local.remove('brLsUndo');
+  try {
+    await reload();
+    await sleep(+cfg.settle || 2000);
+    r = await brRead(tab, cfg, 15e3);
+    brd.ls.cur = (r && r.cur) || '';
+  } catch (e) { if (e.code === 'wrong-page') throw e; err = err || e; }
+  if (err) brd.ls.ec = String(err.code || 'tab').slice(0, 20); // הקוד המקורי; הזריקה – P.err(code) הרגילה עם brd (brSet)
   return { r };
 }
 const brdCap = (x) => (JSON.stringify(x).length <= 3000 ? x : { want: x.want, n: x.tries.length, big: true, sv0: x.sv0, sv1: x.sv1, ls: x.ls, tries: x.tries.map((t) => ({ m: t.m, ev: t.ev, op: t.op, cl: t.cl, ls: t.ls, w: t.w, shown: t.shown, rel: t.rel, cur: t.after && t.after.cur })) });
@@ -841,6 +871,7 @@ const brdCap = (x) => (JSON.stringify(x).length <= 3000 ? x : { want: x.want, n:
 async function brNow(tab) {
   const B = await brCfg();
   if (!B) return '';
+  await brUndo(tab, B); // 0.1.51: מעבר 'ls' שלא הוחזר (קריסה / wrong-page באמצע)
   const r = await brRead(tab, B, 15e3);
   const cur = r && r.found && B.names.includes(r.cur) ? r.cur : '';
   if (cur) await brLearn(tab, cur, B); // 0.1.51: המיפוי סניף → positive.bo.store_id
@@ -849,7 +880,7 @@ async function brNow(tab) {
 // fn בסניף name, ואחר כך חזרה לסניף back (שהיה מוצג בתחילת הריצה). לא זורק על כישלון בחזרה: { res, err, back:{ code:'branch-back', br, msg, brd? } }
 async function inBranchBack(tab, name, back, fn) {
   let res, err = null, bk = null;
-  try { await brSet(tab, name, 'branch-switch'); res = await fn(); } catch (e) { err = e; }
+  try { const sw = await brSet(tab, name, 'branch-switch'); res = await fn(sw); } catch (e) { err = e; } // 0.1.51: fn מקבל את תוצאת המעבר (m:'ls')
   if (!(err && err.code === 'wrong-page')) {
     try { await brSet(tab, back, 'branch-back'); } catch (e) {
       if (e.code === 'wrong-page') throw e;
@@ -1131,11 +1162,20 @@ function hrsFmt(R) {
 }
 // סניף אחד: כל העובדים מהרשימה, לכל עובד החודשים (הנוכחי תמיד; הקודם – בחירה ב"בחר חודש", ובסוף חזרה לנוכחי).
 // → { emps:[{ id, nm, m:{ 'YYYY-MM': rows } }], seen, skip, out, pm:{ ok, bad, none, why } }
-async function hoursBr(tab, months) {
+// 0.1.51 (סבב בדיקה 1): sw – תוצאת המעבר לסניף (inBranchBack). מעבר דרך האחסון (m:'ls') → בדיקת השם המוצג אחרי כל טעינה של הרשימה / דף עובד ובסוף;
+// שם אחר → hours-branch (הסניף הזה לא נשלח). out.ls = 1 – להשוואת העובדים מול סניף ההתחלה (hoursAll)
+async function hoursBr(tab, months, sw) {
   const H0 = (await sel()).hours || {}, max = Math.min(+H0.max || 300, 500), cur = months[months.length - 1];
+  const chkNm = sw && sw.m === 'ls' ? (await brCfg()) : null, want = chkNm ? String(sw.br || '') : '';
+  const chk = async () => {
+    if (!chkNm || !want) return;
+    const r = await brRead(tab, chkNm, 15e3);
+    if (!r || r.cur !== want) throw P.err('hours-branch', `אחרי המעבר דרך האחסון מוצג סניף אחר (${(r && r.cur) || 'לא ידוע'} במקום ${want}) – השעות של ${want} לא נשלחו`, { brd: { want, tries: [], ls: { ok: 1, post: (r && r.cur) || '' } } });
+  };
   const list = async () => {
     const L = await runFlow(tab, 'hrsList', {}, null, true);
     if (!L.ok) throw P.err('hours-list', `רשימת העובדים לא נמצאה בכספית (צעד ${(L.miss || 0) + 1})`);
+    await chk();
   };
   await list();
   const scan = async (n) => { await guardBo(tab); const r = await inIso(tab, empIn, [GUARD, n, null]); if (r && r.wrong) throw wrongPage(); return r; };
@@ -1241,6 +1281,7 @@ async function hoursBr(tab, months) {
     ids.add(id);
     const pg = await runFlow(tab, 'hrsPage', {}, null, true);
     if (!pg.ok) throw P.err('hours-fail', `דף השעות של עובד לא נטען (צעד ${(pg.miss || 0) + 1})`);
+    await chk();
     const e = { id: String(id), nm: String(row.nm || '').slice(0, 60), m: {}, z: {}, nc: {} };
     let moved = false, bad = false;
     for (const ym of [cur].concat(months.filter((x) => x !== cur))) {
@@ -1277,6 +1318,8 @@ async function hoursBr(tab, months) {
     }
     if (!bad) out.emps.push(e);
   }
+  await chk();
+  if (chkNm) out.ls = 1;
   return out;
 }
 const sameBytes = (a, b) => { if (!a || !b || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
@@ -1300,23 +1343,29 @@ async function hrsOpen(tab, id) {
 async function hoursAll(tab, months) {
   const B = await brCfg();
   if (!B) return { list: [{ br: 'main', r: await hoursBr(tab, months) }], br: null, back: null };
+  brUndoN = 0;
   const start = await brNow(tab);
-  if (!start) return { list: [], br: { code: 'hours-branch', msg: 'לא זיהינו איזה סניף מוצג בכספית – השעות לא נשלחו' }, back: null };
+  if (!start) return { list: [], br: { code: 'hours-branch', msg: 'לא זיהינו איזה סניף מוצג בכספית – השעות לא נשלחו' }, back: null, undo: brUndoN };
   const out = { list: [{ br: start, r: await hoursBr(tab, months) }], br: null, back: null };
   for (const name of B.names.filter((n) => n !== start)) {
-    const x = await inBranchBack(tab, name, start, () => hoursBr(tab, months));
+    const x = await inBranchBack(tab, name, start, (sw) => hoursBr(tab, months, sw && sw.m === 'ls' ? Object.assign({ br: name }, sw) : null));
     if (x.back) out.back = x.back;
     if (x.err) {
       const e = x.err, code = e && typeof e.code === 'string' ? e.code : 'tab';
       if (['wrong-page', 'needs-login'].includes(code)) throw e;
       // 0.1.45: כמו במכירות – גם אבחון בחירת הסניף (brd, vals), כדי שיגיע ב-info.brd (brdTop) ולא רק "לא נקלטה"
       if (!out.br) out.br = Object.assign({ code: code === 'hours-format' ? code : 'hours-branch', msg: (name + ': ' + String((e && e.message) || P.msgOf(code))).slice(0, 260) }, e.fmt ? { fmt: e.fmt } : {}, e.vals ? { vals: e.vals } : {}, e.brd ? { brd: e.brd } : {});
+    } else if (x.res.ls && sameEmps(out.list[0].r.emps, x.res.emps)) {
+      // 0.1.51 (סבב בדיקה 1): אחרי מעבר דרך האחסון – אותם עובדים בדיוק כמו בסניף ההתחלה → כנראה הסניף לא הוחלף באמת (רק השם). לא שולחים
+      if (!out.br) out.br = { code: 'hours-branch', msg: `${name}: אחרי המעבר דרך האחסון רשימת העובדים זהה לזו של ${start} – השעות של ${name} לא נשלחו`.slice(0, 260), brd: { want: name, tries: [], ls: { ok: 1, same: 1 } } };
     } else out.list.push({ br: name, r: x.res });
     if (x.back) break;
   }
+  out.undo = brUndoN; // 0.1.51: החזרות 'ls' בריצה (info.hrs.lsUndo)
   out.ids = await brIdsRep(B); // 0.1.51: המיפוי שנלמד (מספרים בלבד) – info.hrs.brIds
   return out;
 }
+const sameEmps = (a, b) => { const A = new Set((a || []).map((e) => String(e.id))), Bs = new Set((b || []).map((e) => String(e.id))); return A.size > 0 && A.size === Bs.size && [...A].every((i) => Bs.has(i)); };
 const brIdsRep = async (B) => { const m = (await get('brIds')) || {}; return Object.fromEntries(B.names.filter((n) => Number.isInteger(m[n])).map((n) => [n, m[n]])); };
 // העלאה: לכל סניף ולכל חודש – העלאה אחת עם העובדים שיש להם לפחות שורת נוכחות אחת בחודש (השרת מחליף לכל סניף+חודש+עובד)
 // 0.1.15: עם caps.hours2 – גם empty: עובדים שהיצוא שלהם הצליח בלי אף שורה בחודש, ושנשלחו בעבר עם שורות לאותו סניף+חודש (hrsSeen – רק להם יש מה למחוק).
@@ -1354,21 +1403,11 @@ async function hoursSend(list, months, run, log) {
 // grid (1 = ag-grid), cnt (aria-rowcount); ורק כשיש – pe (קוד קצר של כישלון מעבר העמודים) ו-short (נקראו פחות מהמספר הכולל)
 // 0.1.51: וגם pg – לכל עמוד { n (שורות עם "שעות לעובד"), nc (בלי), first, last, total, page, pages, vr:[aria-rowcount, נסרקו, לפי גובה] };
 // ncK – סוגי הפקדים בשורות בלי "שעות לעובד" (ספירה; selectors.js empRowDiag); ce – [ממוצע תאים לא ריקים בשורות עם הפקד, בשורות בלי]. כל lst – עד 1500 תווים (hrsLstCap)
-const avg1 = (a, n) => (n ? Math.round((a / n) * 10) / 10 : null);
-const hrsLst = (r) => Object.assign({ tot: r.tot != null ? r.tot : null, pages: r.pages || 0, noCtl: r.noCtl || 0, grid: r.grid ? 1 : 0, cnt: r.cnt || 0 }, r.pgErr ? { pe: r.pgErr } : {}, r.short ? { short: 1 } : {},
-  Array.isArray(r.pgs) && r.pgs.length ? { pg: r.pgs } : {}, r.dg && Object.keys(r.dg.k || {}).length ? { ncK: r.dg.k } : {}, r.dg && (r.dg.rc || r.dg.rn) ? { ce: [avg1(r.dg.cc, r.dg.rc), avg1(r.dg.cn, r.dg.rn)] } : {});
-function hrsLstCap(L, max) {
-  const M = max || 1500, len = () => JSON.stringify(L).length;
-  for (const x of L) if (len() > M && x.pg && x.pg.length > 6) { x.pgN = x.pg.length; x.pg = x.pg.slice(0, 3).concat(x.pg.slice(-3)); }
-  for (const x of L) if (len() > M && x.pg) x.pg = x.pg.map((p) => { const o = Object.assign({}, p); delete o.vr; delete o.total; delete o.pages; return o; });
-  for (const x of L) if (len() > M && x.ncK) delete x.ncK;
-  for (const x of L) if (len() > M && x.pg) { x.pgN = x.pgN || x.pg.length; delete x.pg; }
-  return L;
-}
+const hrsLst = HR.lst, hrsLstCap = HR.lstCap; // 0.1.51: ב-lib/hours.js (בדיקות יחידה)
 function hoursInfo(A, months) {
   const pm = A.list.reduce((a, x) => ({ ok: a.ok + x.r.pm.ok, bad: a.bad + x.r.pm.bad, none: a.none + x.r.pm.none, why: a.why || x.r.pm.why }), { ok: 0, bad: 0, none: 0, why: '' });
   return Object.assign({ m: months, brs: A.list.map((x) => [x.br, x.r.seen, x.r.emps.filter((e) => Object.keys(e.m).length).length, x.r.emps.reduce((s0, e) => s0 + Object.values(e.m).reduce((a, r) => a + r.length, 0), 0)]) },
-    months.length > 1 ? { pm } : {}, A.list.some((x) => x.zw) ? { warn: A.list.find((x) => x.zw).zw } : {}, A.list.some((x) => x.r.skip) ? { skip: A.list.reduce((a, x) => a + x.r.skip, 0) } : {}, A.list.some((x) => x.r.wrong) ? { wrong: A.list.reduce((a, x) => a + (x.r.wrong || 0), 0) } : {}, A.list.some((x) => x.r.paged) ? { paged: true } : {}, A.list.some((x) => x.r.ncol) ? { ncol: A.list.reduce((a, x) => a + (x.r.ncol || 0), 0) } : {}, A.list.length ? { lst: hrsLstCap(A.list.map((x) => hrsLst(x.r))) } : {}, A.ids && Object.keys(A.ids).length ? { brIds: A.ids } : {});
+    months.length > 1 ? { pm } : {}, A.list.some((x) => x.zw) ? { warn: A.list.find((x) => x.zw).zw } : {}, A.list.some((x) => x.r.skip) ? { skip: A.list.reduce((a, x) => a + x.r.skip, 0) } : {}, A.list.some((x) => x.r.wrong) ? { wrong: A.list.reduce((a, x) => a + (x.r.wrong || 0), 0) } : {}, A.list.some((x) => x.r.paged) ? { paged: true } : {}, A.list.some((x) => x.r.ncol) ? { ncol: A.list.reduce((a, x) => a + (x.r.ncol || 0), 0) } : {}, A.list.length ? { lst: hrsLstCap(A.list.map((x) => hrsLst(x.r))) } : {}, A.ids && Object.keys(A.ids).length ? { brIds: A.ids } : {}, A.undo ? { lsUndo: A.undo } : {});
 }
 
 // ---------- יתרות הקפה (0.1.21) ----------
@@ -3374,6 +3413,7 @@ async function handle(m) {
 }
 // לבדיקות (Playwright): הפעלת טריגר ידנית
 // discBr (0.1.13): היכרות הלקוחות בנחל לכיש לבד (בלי כל ההיכרות) + הסניף הנבחר אחרי
+const brNowTest = async () => { brUndoN = 0; const tab = await ownTab(false); const cur = await brNow(tab); return { cur, undo: brUndoN }; }; // 0.1.51: בדיקות בלבד – החזרת 'ls' בכניסה
 const discBrTest = async () => { const tab = await ownTab(false); const out = await discBranch(tab, await sel(), D.addDays(D.dayStr(Date.now(), (await sched()).tz), -1)); const r = await brRead(tab, await brCfg(), 5e3); return { out, cur: r && r.cur }; };
 // hrsRun (0.1.14): שעות העובדים מיד, בלי חלון הבוקר – full: גם החודש הקודם אם now בימים 1–5 (כמו בלילה)
 const hrsRunTest = async (o) => { const x = o || {}, now = x.now || Date.now(); return runHours('t' + Date.now(), HR.monthsFor(D.dayStr(now, (await sched()).tz), !x.full)); };
@@ -3382,4 +3422,4 @@ const promoTest = async (h) => { const t = await ownTab(false); try { return awa
 // promoVals (0.1.33): ערכי המבצעים לבד (בלי כל ההיכרות), מרשימת המבצעים בכתובת הנתונה; יומן הרשת מודלק לפני ומכובה בסוף
 // הנעילה busy גם כאן (כמו runDisc): בלעדיה alarm של חצי שעה מריץ prodTick באותה לשונית באמצע הבדיקה. מחכים לריצה שכבר רצה (עד 10 דקות)
 const promoValsTest = async (h) => { for (const end = Date.now() + 600e3; busy && Date.now() < end;) await sleep(500); if (busy) return { st: 'busy' }; busy = true; let t; try { t = await ownTab(false); await inMain(t, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {}); return await promoVals(t, h || '#/advanced-promotions'); } finally { busy = false; await inMain(t, () => window.__cxHook && window.__cxHook.discover(false)).catch(() => {}); } };
-self.__cxTest = { nmTest, nmXml003, nmSend: null, cxSend: null, cxTab: null, cxXml, stnLoop, stnCharge, stnToggle, handle, ppUrl, ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };
+self.__cxTest = { nmTest, nmXml003, nmSend: null, cxSend: null, cxTab: null, cxXml, stnLoop, stnCharge, stnToggle, handle, ppUrl, ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, brNow: brNowTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };

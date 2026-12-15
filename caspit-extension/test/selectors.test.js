@@ -960,3 +960,20 @@ test('0.1.51 empRowDiag: סוגי פקדים רק דרך הרשימה הלבנה
   const txt = JSON.stringify(r);
   for (const w of ['ישראל', '012345678', 'משה', 'דנה', 'לוי', 'עריכה', 'פרטי']) assert.ok(!txt.includes(w), 'נחשף: ' + w);
 });
+test('0.1.51 (סבב בדיקה 1): החזרה בצורה עם מירכאות מדויקת; brStoreRaw; brLsPlan – rd1 כשהסבב השני לא רץ ו-off כש-lsSet כבוי; selectors.json branch.lsSet', () => {
+  const X = require('../src/lib/selectors.js');
+  const q = { 'positive.bo.store_id': '"2"' }, w = { localStorage: mkStore(q) };
+  assert.deepEqual(X.brStoreRaw(w), { raw: '"2"', v: 2 });
+  const a = X.brStoreSet(w, 1, null);
+  assert.deepEqual([a, q['positive.bo.store_id']], [{ ok: true, prev: '"2"' }, '"1"']);
+  assert.deepEqual(X.brStoreSet(w, null, a.prev), { ok: true, prev: '"1"' });
+  assert.equal(q['positive.bo.store_id'], '"2"', 'בדיוק כמו שהיה, עם המירכאות');
+  assert.equal(X.brStoreRaw({ localStorage: mkStore({ 'positive.bo.store_id': '{"id":2}' }) }), null);
+  assert.equal(X.brStoreRaw({ localStorage: mkStore({ 'positive.bo.store_id': '1234567' }) }), null, 'יותר מ-6 ספרות');
+  assert.equal(X.brStoreRaw({ localStorage: mkStore({}) }), null);
+  const ids = { 'יהודה הנשיא': 1, 'נחל לכיש': 2 }, v = [{ s: 'l', k: 'positive.bo.store_id', v: 2 }];
+  assert.deepEqual(X.brLsPlan(ids, 'יהודה הנשיא', v, { on: true, rd2: true }), { go: true, id: 1, cur: 2 });
+  assert.deepEqual(X.brLsPlan(ids, 'יהודה הנשיא', v, { on: true, rd2: false }), { go: false, why: 'rd1' });
+  assert.deepEqual(X.brLsPlan(ids, 'יהודה הנשיא', v, { on: false, rd2: true }), { go: false, why: 'off' });
+  assert.equal(SEL.branch.lsSet, true, 'מופעל במשלוח; false מכבה (brCfg: lsSet === true בלבד)');
+});

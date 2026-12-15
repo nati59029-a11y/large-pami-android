@@ -697,9 +697,12 @@ function brIdLearn(ids0, at0, name, vals, names, now) {
   return { brIds: ids, brIdsAt: at };
 }
 // החלטה על החלפת סניף דרך האחסון (שיטה 'ls'): רק כשמופעל (on), הערך של היעד ידוע, הערך הנוכחי ידוע ושונה ממנו, ואף סניף אחר לא ממופה לאותו ערך.
-// → { go:true, id, cur } | { go:false, why: off / unk / nocur / same / amb }
-function brLsPlan(ids, name, vals, on) {
+// o: true/false (branch.lsSet), או { on, rd2 } – סבב בדיקה 1: רק כשהסבב השני של השיטות הרגילות באמת רץ (rd2 === false → rd1)
+// → { go:true, id, cur } | { go:false, why: off / rd1 / unk / nocur / same / amb }
+function brLsPlan(ids, name, vals, o) {
+  const on = o && typeof o === 'object' ? o.on : o;
   if (!on) return { go: false, why: 'off' };
+  if (o && typeof o === 'object' && o.rd2 === false) return { go: false, why: 'rd1' };
   const id = ids && Number.isInteger(ids[name]) ? ids[name] : null;
   if (id == null) return { go: false, why: 'unk' };
   const cur = brIdCur(vals);
@@ -707,6 +710,10 @@ function brLsPlan(ids, name, vals, on) {
   if (cur === id) return { go: false, why: 'same' };
   if (Object.keys(ids).some((k) => k !== name && ids[k] === id)) return { go: false, why: 'amb' };
   return { go: true, id, cur };
+}
+// סבב בדיקה 1: הערך הגולמי של positive.bo.store_id – רק אם בצורה מספרית קצרה (לרשומת ההחזרה brLsUndo), אחרת null. → { raw, v } | null
+function brStoreRaw(win) {
+  try { const raw = win.localStorage.getItem(BR_ID_KEY); if (raw == null || !BR_ID_RAW.test(raw)) return null; const x = brIdOf(raw); return x.v != null ? { raw, v: x.v } : null; } catch (e) { return null; }
 }
 // כתיבה ל-localStorage positive.bo.store_id בלבד (שום מפתח אחר). id – ערך חדש (רק אם הערך הנוכחי מספרי; באותה צורה – עם / בלי מירכאות);
 // prev – החזרת הערך הקודם בדיוק כמו שהיה (רק בצורה מספרית). → { ok, prev } (prev – הערך הגולמי שהיה, להחזרה) | { ok:false, why }
@@ -1669,6 +1676,6 @@ function pwSave(doc) {
   if (B.length !== 1) return { ok: false, n: B.length };
   return { ok: pwClick(B[0]) };
 }
-const api = { pvRows, pvNext, pvScroll, pvScrollLast, pvVpDiag, PW, pwList, pwListSearch, pwForm, pwSetName, pwType, pwSetNum, pwDisc, pwDate, pwAddOpen, pwPick, pwPickSearch, pwPickSel, pwPickSave, pwSave, pwItems, OPS, PROMO_TYPE, promoTypeList, promoTypePick, promoPickers, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, branchClose, brStoreSig, brStoreVals, brIdCur, brIdLearn, brLsPlan, brStoreSet, empRowDiag, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
+const api = { pvRows, pvNext, pvScroll, pvScrollLast, pvVpDiag, PW, pwList, pwListSearch, pwForm, pwSetName, pwType, pwSetNum, pwDisc, pwDate, pwAddOpen, pwPick, pwPickSearch, pwPickSel, pwPickSave, pwSave, pwItems, OPS, PROMO_TYPE, promoTypeList, promoTypePick, promoPickers, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, branchClose, brStoreSig, brStoreVals, brIdCur, brIdLearn, brLsPlan, brStoreSet, brStoreRaw, empRowDiag, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSel = api;
 })(typeof self !== 'undefined' ? self : this);
