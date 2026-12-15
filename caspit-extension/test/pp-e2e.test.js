@@ -221,3 +221,42 @@ test('0.1.39: עמדת מסוף – לא מופעלת בלי בדיקת חיבו
   assert.equal(r.nmMsgs.filter((x) => /<Command>003</.test(x)).length, 1, '003 פעם אחת – מספר המסוף נשמר');
   assert.equal(r.pend.length, 1); assert.equal(r.pend[0].id, 'K1_crabcdef02');
 });
+
+// 0.1.48: מספר המסוף מוקלד בחלון הרובוט (המסוף לא עונה ל-003 בלעדיו – ResultCode 10036); הקופה של כספית תופסת את המסוף → nm-comm מהיר = בוטל עם סיבה ברורה
+test('0.1.48: setTerm; בדיקת חיבור עם מספר המסוף; no-term ו-nm-comm – הודעה ברורה ולא חויב', async () => {
+  const r = await sw.evaluate(async () => {
+    const T = self.__cxTest;
+    await chrome.storage.local.remove(['ppTerm']);
+    const bad = await T.handle({ t: 'setTerm', term: '12a' });
+    const nmMsgs = [];
+    let mode = 'noterm';
+    T.nmSend = async (m) => {
+      nmMsgs.push(m.xml);
+      if (mode === 'comm') return { err: 'nm-comm', raw: 'Error when communicating with the native messaging host.', ms: 380 };
+      if (/<Command>003</.test(m.xml)) return { reply: { result: '<Response><Command>3</Command><ResultCode>10036</ResultCode><Status>2000</Status><AshStatus>417</AshStatus></Response>' }, ms: 5 };
+      return { reply: { result: '<EMV_Output><ResultCode>0</ResultCode></EMV_Output>' }, ms: 5 };
+    };
+    try {
+      const t0 = await T.nmTest();
+      const c1 = await T.stnCharge({ id: 'K1_x1', amt: 100 });
+      const ok = await T.handle({ t: 'setTerm', term: ' 6328947 ' });
+      const st = await T.handle({ t: 'status' });
+      nmMsgs.length = 0;
+      const t1 = await T.nmTest();
+      mode = 'comm';
+      const c2 = await T.stnCharge({ id: 'K1_x2', amt: 100 });
+      const c3 = await T.stnCharge({ id: 'K1_x3', amt: 100, kind: 'ref' });
+      const clr = await T.handle({ t: 'setTerm', term: '' });
+      const left = (await chrome.storage.local.get('ppTerm')).ppTerm;
+      return { bad, t0: t0.res, c1, ok, term: st.term, msg003: nmMsgs[0], t1: t1.res, c2, c3, clr, left };
+    } finally { T.nmSend = null; await chrome.storage.local.remove(['ppTerm', 'nm']); }
+  });
+  assert.equal(r.bad.code, 'bad-term');
+  assert.equal(r.t0.ok, true); assert.equal(r.t0.term, false);
+  assert.equal(r.c1.r.st, 'cancel'); assert.match(r.c1.r.msg, /חסר מספר המסוף/); assert.match(r.c1.r.msg, /לא חויב/);
+  assert.equal(r.ok.term, '6328947'); assert.equal(r.term, '6328947');
+  assert.match(r.msg003, /<Command>003<\/Command>[\s\S]*<TerminalId>6328947</); assert.equal(r.t1.term, true);
+  assert.equal(r.c2.r.st, 'cancel'); assert.match(r.c2.r.msg, /הקופה של כספית/); assert.match(r.c2.r.msg, /לא חויב/);
+  assert.equal(r.c3.r.st, 'cancel'); assert.match(r.c3.r.msg, /לא זוכה/);
+  assert.equal(r.clr.ok, true); assert.equal(r.left, undefined);
+});
