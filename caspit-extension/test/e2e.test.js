@@ -1935,8 +1935,8 @@ test('0.1.45 שעות: מגן – הרשימה נקראה חלקית ("הבא" �
     let { r, up } = await run(); // 12 ו-15 נשלחים עם שורות (hrsSeen)
     assert.equal(r.st, 'ok', JSON.stringify(r));
     assert.deepEqual(lst0(r.lst[0]), { tot: 4, pages: 2, noCtl: 1, grid: 1, cnt: 3 }, JSON.stringify(r.lst)); assert.equal(r.brs[0][1], 3);
-    // 0.1.51: השורה בלי "שעות לעובד" – רק "עריכה" (לא ברשימה הלבנה → button בלבד), 5 תאים לא ריקים; בעמוד שלה nc 1
-    assert.deepEqual([r.lst[0].ncK, r.lst[0].ce, r.lst[0].pg.map((p) => [p.n, p.nc])], [{ button: 1 }, [5, 5], [[1, 1], [2, 0]]], JSON.stringify(r.lst[0]));
+    // 0.1.51: השורה בלי "שעות לעובד" – רק "עריכה" (לא ברשימה הלבנה → button בלבד), 5 תאים לא ריקים; בעמוד שלה (השני: 12,13 | 14,15) nc 1
+    assert.deepEqual([r.lst[0].ncK, r.lst[0].ce, r.lst[0].pg.map((p) => [p.n, p.nc])], [{ button: 1 }, [5, 5], [[2, 0], [1, 1]]], JSON.stringify(r.lst[0]));
     await ls({ hrsGone: '12' });
     ({ r, up } = await run());
     assert.equal(r.warn, undefined, JSON.stringify(r));
