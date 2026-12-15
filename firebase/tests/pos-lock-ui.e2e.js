@@ -82,27 +82,14 @@ async function run() {
   assert.ok(await page.evaluate(() => localStorage.getItem('lp-pos-lock')), 'ההתנתקות לא מחקה את האחסון');
   assert.equal(await page.evaluate(() => !!document.querySelector('#dlg[open]')), false, 'אין חלון התנתקות');
 
-  // מסך המכירה: בלי מוכר – חלון קוד מוכר; קוד שגוי – הודעה; נכון – "מוכר: דנה"
+  // 15.12.2026: הקוד לשעון בלבד – בקופה הנעולה אין חלון "קוד מוכר", אין "מוכר:" בפס העליון ואין כפתור "קוד מוכר"
   await page.evaluate(() => window.posOpen());
-  await page.waitForSelector('#pos .pos-modal[aria-label="קוד מוכר"]');
-  for (const k of '1357') await page.keyboard.press(k);
-  await page.waitForSelector('#pos .pos-modal[aria-label="קוד מוכר"] .pos-err');
-  assert.match(await page.locator('#pos .pos-modal .pos-err').innerText(), /קוד שגוי/);
-  for (const k of '2580') await page.keyboard.press(k);
-  await page.waitForFunction(() => !document.querySelector('#pos .pos-modal[aria-label="קוד מוכר"]'));
-  await page.waitForFunction(() => /מוכר: דנה/.test(document.querySelector('#posTop .pos-who').textContent));
-  const sc = (await page.evaluate(() => window.__calls.filter((c) => c[1] && c[1].op === 'seller').map((c) => c[1].code)));
-  assert.deepEqual(sc, ['1357', '2580']);
-  assert.equal(await page.evaluate(() => POS_DEBUG.S.sess.cashier.no), 'דנה', 'הקבלה ("קופאי …") – שם המוכר');
-  const cur0 = await page.evaluate(() => { const L = window.PosLock.seller(); return L && { card: L.card, name: L.name, tok: L.tok }; });
-  assert.deepEqual(cur0, { card: 'e1', name: 'דנה', tok: 'aaaaaaaaaaaaaaaaaaaaaaaa.bbbb' });
-  // החלפת מוכר מהפס העליון
-  await page.click('#posTop [data-plk=sel]');
-  await page.waitForSelector('#pos .pos-modal[aria-label="קוד מוכר"]');
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => !document.querySelector('#pos .pos-modal[aria-label="קוד מוכר"]'));
-  // 15 דקות בלי שימוש – המוכר מתנקה
-  await page.evaluate(() => { const o = JSON.parse(localStorage.getItem('lp-pos-seller')); o.last = Date.now() - 16 * 60000; localStorage.setItem('lp-pos-seller', JSON.stringify(o)); });
+  await page.waitForSelector('#pos #posTop');
+  await page.waitForTimeout(700);
+  assert.equal(await page.evaluate(() => !!document.querySelector('#pos .pos-modal[aria-label="קוד מוכר"]')), false, 'אין חלון קוד מוכר');
+  assert.equal(await page.evaluate(() => !!document.querySelector('#posTop [data-plk=sel]')), false, 'אין כפתור מוכר בפס העליון');
+  assert.equal(await page.evaluate(() => !!document.querySelector('#plkBar [data-a=plkSel]')), false, 'אין "קוד מוכר" בפס הנעילה');
+  assert.equal(await page.evaluate(() => window.__calls.filter((c) => c[1] && c[1].op === 'seller').length), 0, 'לא נשלחה בקשת מוכר');
   await page.evaluate(() => window.posClose());
   await page.waitForFunction(() => !document.getElementById('pos'));
   await page.reload();

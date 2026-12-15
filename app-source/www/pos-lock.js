@@ -16,6 +16,8 @@
 (function(root){
 'use strict';
 const LK='lp-pos-lock',SK='lp-pos-seller',IDLE=15*60000;
+/* 15.12.2026 (בעל העסק): הקוד של העובד הוא לשעון הנוכחות בלבד. הקופה פתוחה – כל עובד מוכר בלי קוד. "מוכר בקוד" כבוי (הקוד נשאר, לא בשימוש) */
+const SELLER_ON=false;
 const OK_V=['pos','posClk','posShift'];
 /* ---------- פונקציות טהורות (גם לבדיקות: window._posLock) ---------- */
 const allowed=v=>OK_V.includes(v);
@@ -52,14 +54,14 @@ function selGet(){if(!inApp())return null;const n=Date.now();if(SEL===null){try{
 function selSet(r){SKIP=0;SEL={biz:SY.bizId,uid:SY.uid,card:String(r.card||''),name:String(r.name||'').slice(0,60),tok:String(r.tok||''),exp:+r.exp||0,last:Date.now()};lsf(SK,JSON.stringify(SEL));paint()}
 function selClear(){SEL=false;lsf(SK,null);paint()}
 const skipOk=()=>SKIP&&Date.now()-SKIP<IDLE;
-const selOk=()=>!!selGet()||skipOk();
+const selOk=()=>!SELLER_ON||!!selGet()||skipOk();
 function touch(){if(!SEL&&SEL!==null)return;const s=selGet();if(!s)return;const n=Date.now();s.last=n;if(n-lastW>15000){lastW=n;lsf(SK,JSON.stringify(s))}}
 ['pointerdown','keydown'].forEach(t=>document.addEventListener(t,()=>{try{if(on())touch()}catch(e){}},{capture:true,passive:true}));
 setInterval(()=>{try{selGet();if(on()&&!document.body.classList.contains('pos-lock'))document.body.classList.add('pos-lock')}catch(e){}},20000);
 
 /* שם המוכר במסך המכירה: הקבלה ("קופאי …") נבנית מ-S.sess.cashier.no – בזמן שיש מוכר זה השם שלו; אחר כך חוזר לשם החשבון */
 function sessPaint(){try{const S=root.POS_DEBUG&&root.POS_DEBUG.S,c=S&&S.sess&&S.sess.cashier;if(!c)return;if(c.no0===undefined)c.no0=c.no;const s=SEL||null;c.no=s?s.name:c.no0}catch(e){}}
-function chip(){const w=document.querySelector('#pos #posTop .pos-who');if(!w)return;let x=w.querySelector('.plk-sel');
+function chip(){if(!SELLER_ON)return;const w=document.querySelector('#pos #posTop .pos-who');if(!w)return;let x=w.querySelector('.plk-sel');
  if(!on()){if(x)x.remove();return}
  const s=SEL||null,b=w.querySelector('b'),t=s?'מוכר: '+s.name:'אין מוכר';if(b&&b.textContent!==t)b.textContent=t;
  if(!x){x=document.createElement('button');x.type='button';x.className='pos-b g plk-sel';x.dataset.plk='sel';x.style.cssText='min-height:40px;padding:4px 10px;font-size:.9rem';if(b&&b.nextSibling)w.insertBefore(x,b.nextSibling);else w.append(x)}
@@ -101,8 +103,8 @@ function fixNav(){if(!on())return;let bad=!NAV.length||NAV[0].v!=='pos';for(cons
  if(bad){const keep=NAV.filter(n=>n&&allowed(n.v)&&n.v!=='pos');NAV=[{v:'pos'}].concat(keep.slice(-1))}
  try{if(A)sheetClose()}catch(e){}}
 function barH(){const s=SEL||null,v=(typeof cur==='function'&&cur().v)||'pos',b=(k,t)=>`<button class="btn s${v===k?'':' g'}" data-a="plkGo" data-v="${k}"${v===k?' aria-current="page"':''}>${t}</button>`;
- return `<div class="card" id="plkBar" role="region" aria-label="מחשב קופה נעול" style="border-color:var(--acc)"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><b>מחשב קופה נעול</b><small class="note">${s?'מוכר: '+esc(s.name):'אין מוכר'}</small></div>
- <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">${b('pos','קופה')}${b('posClk','שעון נוכחות')}${b('posShift','משמרת ומזומן')}<button class="btn s g" data-a="plkSel">${s?'מוכר: '+esc(s.name)+' · החלפה':'קוד מוכר'}</button><button class="btn s g" data-a="plkUn">פתיחת הנעילה</button></div></div>`}
+ return `<div class="card" id="plkBar" role="region" aria-label="מחשב קופה נעול" style="border-color:var(--acc)"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><b>מחשב קופה נעול</b>${SELLER_ON?`<small class="note">${s?'מוכר: '+esc(s.name):'אין מוכר'}</small>`:''}</div>
+ <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">${b('pos','קופה')}${b('posClk','שעון נוכחות')}${b('posShift','משמרת ומזומן')}${SELLER_ON?`<button class="btn s g" data-a="plkSel">${s?'מוכר: '+esc(s.name)+' · החלפה':'קוד מוכר'}</button>`:''}<button class="btn s g" data-a="plkUn">פתיחת הנעילה</button></div></div>`}
 function barIns(){const m=document.getElementById('main');if(!m||document.getElementById('plkBar'))return;m.insertAdjacentHTML('afterbegin',barH())}
 function trap(){try{if(on()&&!(history.state&&history.state.plk))history.pushState({plk:1},'',location.href)}catch(e){}}
 if(typeof render==='function'){const r0=render;render=function(){const L=on();if(L)fixNav();document.body.classList.toggle('pos-lock',L);const r=r0.apply(this,arguments);if(L){barIns();trap()}return r}}
