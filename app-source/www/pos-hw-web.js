@@ -178,6 +178,19 @@ async function serialWrite(p,bytes){const pt=await openPort(p);if(!pt.writable)t
  try{for(let i=0;i<bytes.length;i+=1024)await wr.write(bytes.subarray(i,i+1024))}catch(e){await closePort().catch(()=>{});throw err('OFFLINE','השליחה למדפסת נכשלה')}finally{try{wr.releaseLock()}catch(e){}}
  return bytes.length}
 
+/* ---------- 'helper': עוזר ההדפסה במחשב (tools/pos-helper, 15.12.2026) ----------
+   הקבלה נבנית כאן כפקודות של מדפסת קבלות (ESC/POS, כמו ב-'serial') ונשלחת ל-127.0.0.1 – העוזר כותב אותה ישר למדפסת של Windows
+   (בלי Chrome, בלי חלון, תמיד למדפסת הקבלות לפי השם). גם פתיחת מגירה בלי הדפסה. מקומי בלבד – בלי אינטרנט ובלי תור */
+const HELPER='http://127.0.0.1:17892',HPN=/^[A-Za-z0-9 ._()-]{1,40}$/;
+const hName=p=>p&&HPN.test(String(p.pname||''))?String(p.pname):'80mm';
+async function helperFetch(path,o,ms){let ac=null,t=0;try{ac=new AbortController();t=setTimeout(()=>ac.abort(),ms||8000)}catch(e){}
+ let r;try{r=await root.fetch(HELPER+path,Object.assign({mode:'cors',credentials:'omit',cache:'no-store'},o||{},ac?{signal:ac.signal}:{}))}
+ catch(e){throw err('OFFLINE','עוזר ההדפסה לא פועל במחשב הזה')}finally{clearTimeout(t)}
+ let j=null;try{j=await r.json()}catch(e){}
+ if(!j||!j.ok){const c=j&&j.err;throw c==='no-printer'?err('NO_PRINTER','מדפסת הקבלות לא נמצאה במחשב'):err('ERROR','ההדפסה נכשלה'+(j&&j.msg?' ('+String(j.msg).slice(0,80)+')':''))}
+ return j}
+function helperRaw(p,bytes){return helperFetch('/raw?p='+encodeURIComponent(hName(p)),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:bytes})}
+
 /* ---------- ממשק התוסף ---------- */
 function needPrinter(p){if(!p||!p.type)throw err('NO_PRINTER','לא נבחרה מדפסת');return p}
 async function print(a){a=a||{};const p=a.printer||null,rc=a.receipt;if(!rc||typeof rc!=='object')throw err('ERROR','no receipt');const t0=Date.now();
@@ -186,6 +199,8 @@ async function print(a){a=a||{};const p=a.printer||null,rc=a.receipt;if(!rc||typ
  const type=p&&p.type;
  if(!p||type==='none'){out.printed=false;out.bytes=0}
  else if(type==='win'){await winPrint(cv,cv.width);out.printed=true;out.via='win';out.bytes=0} /* "נשלח" – Windows לא מדווח אם יצא נייר */
+ else if(type==='helper'){const bytes=job(luma(cv),cv.width,cv.height,{dither:!!rc.dither,cut:rc.cut!==false,drawer:!!rc.drawer,pin:p.drawerPin});
+  await helperRaw(p,bytes);out.bytes=bytes.length;out.printed=true;out.via='helper'}
  else if(type==='serial'||type==='mock'){const bytes=job(luma(cv),cv.width,cv.height,{dither:!!rc.dither,cut:rc.cut!==false,drawer:!!rc.drawer,pin:p.drawerPin});
   out.bytes=bytes.length;if(type==='serial')await serialWrite(p,bytes);out.printed=true;out.via=type}
  else throw err('ERROR','סוג מדפסת לא נתמך במחשב');
@@ -196,9 +211,11 @@ function drawerSlip(p,who){const lines=[{t:'text',text:'פתיחת מגירה',a
  if(who)lines.push({t:'text',text:'עובד: '+who,align:'center'});return{width:p.width||576,lines,cut:true}}
 async function openDrawer(a){a=a||{};const p=needPrinter(a.printer),pin=+a.pin===5?5:+a.pin===2?2:(p.drawerPin===5?5:2);
  if(p.type==='serial'){await serialWrite(p,Uint8Array.from(drawer(pin,100,200)));return{ok:true,via:'serial'}}
+ if(p.type==='helper'){await helperRaw(p,Uint8Array.from(drawer(pin,100,200)));return{ok:true,via:'helper'}} /* פותח מיד, בלי נייר */
  if(p.type==='win'){
-  /* מזומן/החזר מיד אחרי קבלה שנשלחה עכשיו: מנהל ההתקן כבר פתח את המגירה עם הקבלה – לא מדפיסים עוד פתק */
-  if((a.reason==='cash'||a.reason==='refund')&&Date.now()-lastWinAt<DRAWER_SKIP_MS)return{ok:true,via:'win',slip:false};
+  /* 15.12.2026: מזומן/החזר – אף פעם לא מדפיסים פתק נוסף. הקבלה של המכירה (שיוצאת כמה שניות אחרי) פותחת את המגירה דרך מנהל ההתקן.
+     קודם נבדק רק "קבלה ב-30 השניות האחרונות", אבל המגירה נפתחת לפני שהקבלה מודפסת – ולכן יצא דף נוסף בכל מכירה במזומן */
+  if(a.reason==='cash'||a.reason==='refund')return{ok:true,via:'win',slip:false};
   const cv=await render(drawerSlip(p,a.who!=null?String(a.who).slice(0,40):whoNow()));await winPrint(cv,cv.width);return{ok:true,via:'win',slip:true}}
  if(p.type==='mock')return{ok:true,via:'mock'};
  throw err('ERROR','סוג מדפסת לא נתמך במחשב')}
@@ -206,6 +223,8 @@ async function printerStatus(a){const p=a&&a.printer;
  if(!p)return{connected:false,error:'no printer chosen'};
  if(p.type==='win')return{connected:true,via:'win',answered:false};
  if(p.type==='mock')return{connected:true,via:'mock',answered:false};
+ if(p.type==='helper'){try{const j=await helperFetch('/status?p='+encodeURIComponent(hName(p)),{},a&&a.timeoutMs>0?Math.max(a.timeoutMs,1500):3000);
+  return j.chosen?{connected:true,via:'helper',answered:false,name:String(j.chosen).slice(0,80)}:{connected:false,error:'מדפסת הקבלות לא נמצאה במחשב'}}catch(e){return{connected:false,error:e.message}}}
  if(p.type==='serial'){try{await findPort(p);return{connected:true,via:'serial',answered:false}}catch(e){return{connected:false,error:e.message}}}
  return{connected:false,error:'סוג מדפסת לא נתמך במחשב'}}
 async function listDevices(){let serial=[];try{if(hasSerial())serial=(await root.navigator.serial.getPorts()).map(pt=>{const i=pt.getInfo?pt.getInfo()||{}:{};return{usbVendorId:i.usbVendorId,usbProductId:i.usbProductId}})}catch(e){}

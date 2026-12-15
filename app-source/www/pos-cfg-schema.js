@@ -1,7 +1,7 @@
 /* POS:M4 – סכמת ההגדרות של הקופה (poscfg). קובץ אחד, זהה בדיוק בשני המקומות:
      app-source/www/pos-cfg-schema.js  (דפדפן: window.PosCfgSchema)
      firebase/functions/lib/pos-cfg-schema.js  (שרת: module.exports)
-   מקור: האפיון הסופי (06-אפיון-סופי.md), פרק 2 – כל שורה בטבלה = שורה כאן (313 מפתחות; + rcptBizRc – החלטת בעל העסק 19.11.2026 = 314). פורמט השורה: אפיון ה 0.4.
+   מקור: האפיון הסופי (06-אפיון-סופי.md), פרק 2 – כל שורה בטבלה = שורה כאן (313 מפתחות; + rcptBizRc – החלטת בעל העסק 19.11.2026 = 314; + rcptLogoImg, rcptHdr – 15.12.2026 = 316). פורמט השורה: אפיון ה 0.4.
    כללים (פרק 2):
      - נקודה בשם = אובייקט מקונן בתוך poscfg/main (למשל cat.nameMax נשמר כ-main.cat.nameMax).
      - מפתחות sa.* נשמרים ב-poscfg/sa (בלי הקידומת). sa.on, sa.st, sa.type, sa.mods מועתקים בשרת, באותה טרנזקציה, ל-poscfg/saPub.
@@ -208,7 +208,10 @@ R('rcpt','mgr','rcptBizRc','enum','print','קבלה ללקוח עסקי שמקב
 R('rcpt','sa','rcptSend','list',['wa','mail'],'שליחת קבלה',{vals:['wa','mail','sms']});
 R('rcpt','mgr','mailBizOnly','bool',true,'מייל רק ללקוח עסקי');
 R('rcpt','mgr','rcptLogo','enum','bw','לוגו בקבלה',{vals:['off','bw']});
-R('rcpt','own','rcptFooter','str','תודה ולהתראות','שורה בתחתית הקבלה',{max:300,help:'תודה + כתובת + מדיניות החזרה'});
+R('rcpt','own','rcptFooter','text','תודה ולהתראות','שורות בתחתית הקבלה',{max:600,lines:12,help:'שורה לכל משפט: מבצעים, שעות פתיחה, מדיניות החזרה, תודה'});
+/* 15.12.2026 (החלטת בעל העסק): ראש קבלה כמו בקופות רגילות – תמונת לוגו (שחור-לבן) ושורות פרטי העסק מתחתיה */
+R('rcpt','mgr','rcptLogoImg','img',null,'תמונת הלוגו בקבלה',{nul:true,max:60000,help:'מועלית מהמחשב, נשמרת בשחור-לבן ברוחב הקבלה. ריק = בלי לוגו'});
+R('rcpt','mgr','rcptHdr','text','','שורות מתחת ללוגו',{max:400,lines:8,help:'שורה לכל פרט: שם, כתובת, טלפון, ע.מ / ח.פ'});
 R('rcpt','mgr','rcptQr','bool',true,'QR בקבלה');
 R('rcpt','mgr','rcptBarcode','bool',true,'ברקוד בקבלה (להחזרה)');
 R('rcpt','mgr','rcptCashier','enum','num','שם הקופאי בקבלה',{vals:['off','num','name']});
@@ -411,7 +414,7 @@ const pathOf=k=>isSa(k)?k.slice(3).split('.'):k.split('.');
 function pget(o,k){let c=o;for(const p of pathOf(k)){if(!isObj(c)||!has(c,p))return undefined;c=c[p]}return c}
 function pset(o,k,v){const ps=pathOf(k);let c=o;for(let i=0;i<ps.length-1;i++){if(!isObj(c[ps[i]]))c[ps[i]]={};c=c[ps[i]]}c[ps[ps.length-1]]=v}
 function pdel(o,k){const ps=pathOf(k);let c=o;for(let i=0;i<ps.length-1;i++){if(!isObj(c[ps[i]]))return;c=c[ps[i]]}delete c[ps[ps.length-1]]}
-const TIME_RE=/^([01][0-9]|2[0-3]):[0-5][0-9]$/,DATE_RE=/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/,CTRL=/[\u0000-\u001f]/;
+const TIME_RE=/^([01][0-9]|2[0-3]):[0-5][0-9]$/,DATE_RE=/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/,CTRL=/[\u0000-\u001f]/,CTRL_TX=/[\u0000-\u0009\u000b-\u001f]/,IMG_RE=/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 function jsonOk(v,depth){if(depth>6)return false;if(v===null||typeof v==='boolean'||typeof v==='string')return typeof v!=='string'||(v.length<=500&&!CTRL.test(v));
  if(typeof v==='number')return Number.isFinite(v);if(Array.isArray(v))return v.length<=200&&v.every(x=>!Array.isArray(x)&&jsonOk(x,depth+1));/* Firestore: אין מערך בתוך מערך */
  if(isObj(v)){const ks=Object.keys(v);return ks.length<=200&&ks.every(k=>k.length<=60&&!CTRL.test(k)&&jsonOk(v[k],depth+1))}return false}
@@ -426,6 +429,9 @@ function check(r,v,k){
   case 'int':if(!Number.isInteger(v)||v<lo||v>hi)throw bad();return v;
   case 'num':if(typeof v!=='number'||!Number.isFinite(v)||v<lo||v>hi)throw bad();return Math.round(v*100)/100;
   case 'str':if(typeof v!=='string'||v.length>(r.max||200)||CTRL.test(v)||(r.re&&!new RegExp(r.re).test(v)))throw bad();return v;
+  /* 15.12.2026: text – כמה שורות (רק \n מותר מבין תווי הבקרה); img – תמונת PNG בשחור-לבן (data URL), עד max תווים */
+  case 'text':if(typeof v!=='string'||v.length>(r.max||400)||CTRL_TX.test(v)||v.split('\n').length>(r.lines||10))throw bad();return v.replace(/[ \t]+$/gm,'');
+  case 'img':if(typeof v!=='string'||v.length>(r.max||60000)||!IMG_RE.test(v))throw bad();return v;
   case 'enum':if(!r.vals.some(x=>x===v))throw bad();return v;
   case 'list':{if(!Array.isArray(v)||new Set(v).size!==v.length||v.some(x=>!r.vals.includes(x)))throw bad();return r.ord?v.slice():r.vals.filter(x=>v.includes(x))}
   case 'time':if(typeof v!=='string'||!TIME_RE.test(v))throw bad();return v;

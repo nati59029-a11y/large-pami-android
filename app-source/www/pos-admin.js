@@ -36,7 +36,7 @@ const can=k=>RANK[role()]>=RANK[whoOf(k)];
 const shown=r=>!(M.c&&M.c.off&&M.c.off[r.k])&&(M.adv||!r.adv||(M.c&&M.c.src&&M.c.src[r.k]==='biz'));
 const ag=r=>r.u==='ag';
 const money=v=>v==null?'':String(v/100);
-function fmt(r,v){if(v===null||v===undefined)return 'לא הוגדר';if(r.t==='bool')return v?'כן':'לא';if(ag(r)&&typeof v==='number')return '₪'+(v/100).toLocaleString('he-IL');
+function fmt(r,v){if(v===null||v===undefined)return 'לא הוגדר';if(r.t==='img')return 'תמונה';if(r.t==='bool')return v?'כן':'לא';if(ag(r)&&typeof v==='number')return '₪'+(v/100).toLocaleString('he-IL');
  if(r.t==='days')return v.map(d=>DAYS[d]).join(' ');if(r.t==='enum'&&r.k)return vHe(r,v);if(r.t==='list'&&r.k&&Array.isArray(v))return v.map(x=>vHe(r,x)).join(', ');if(Array.isArray(v))return v.map(x=>ag(r)?'₪'+x/100:x).join(', ');if(typeof v==='object')return JSON.stringify(v);return String(v)}
 const unit=r=>({ag:' (₪)',pct:' (%)',min:' (דקות)',day:' (ימים)',yr:' (שנים)'})[r.u]||'';
 
@@ -108,6 +108,9 @@ function input(r,v,nm,dis){const d=dis?' disabled':'';
   case 'int':case 'num':return `<input name="${nm}" inputmode="decimal" dir="ltr" value="${esc(v==null?'':ag(r)?money(v):String(v))}" placeholder="${r.nul?'ריק = לא הוגדר':''}"${d}>`;
   case 'nums':return `<input name="${nm}" dir="ltr" value="${esc((v||[]).map(x=>ag(r)?x/100:x).join(', '))}" placeholder="מופרד בפסיקים"${d}>`;
   case 'strs':return `<input name="${nm}" value="${esc((v||[]).join(', '))}" placeholder="מופרד בפסיקים"${d}>`;
+  case 'text':return `<textarea name="${nm}" rows="${Math.min(r.lines||6,8)}" maxlength="${r.max||400}"${d}>${esc(v==null?'':String(v))}</textarea>`;
+  /* 15.12.2026: תמונת לוגו – הקובץ מומר כאן לשחור-לבן ברוחב הקבלה (posImg), והערך (data URL) נשמר בשדה הנסתר */
+  case 'img':return `<div class="posimg"><img alt="תצוגת הלוגו" src="${esc(v||'')}" style="display:${v?'block':'none'};max-width:240px;background:#fff;padding:6px;border-radius:6px;margin:4px 0"><input type="hidden" name="${nm}" value="${esc(v||'')}">${d?'':`<input type="file" accept="image/*" data-posimg="${esc(nm)}" aria-label="בחירת תמונת לוגו"> <button type="button" class="btn g" data-posimgclr="${esc(nm)}">הסר לוגו</button><small class="note" data-posimgmsg></small>`}</div>`;
   case 'json':return `<textarea name="${nm}" dir="ltr" rows="3"${d}>${esc(v==null?'':JSON.stringify(v))}</textarea>`;
   default:return `<input name="${nm}" value="${esc(v==null?'':String(v))}" maxlength="${r.max||200}"${d}>`}}
 function read(fm,r,nm){if(r.t==='json'&&FORMS[r.k])return jsRead(fm,r,nm);const els=fm.querySelectorAll(`[name="${nm}"]`);if(!els.length)return undefined;const s=String(els[0].value||'').trim();
@@ -120,6 +123,8 @@ function read(fm,r,nm){if(r.t==='json'&&FORMS[r.k])return jsRead(fm,r,nm);const 
   case 'int':case 'num':return s===''&&r.nul?null:num(s);
   case 'nums':return s?s.split(/[,\s]+/).filter(Boolean).map(num):[];
   case 'strs':if(!s&&r.nul)return null;return s?s.split(',').map(x=>x.trim()).filter(Boolean):[];
+  case 'text':return s;
+  case 'img':return s?s:null;
   case 'json':if(!s&&r.nul)return null;try{return JSON.parse(s)}catch(e){return {__bad:1}}
   default:return s}}
 function field(r){const c=M.c,v=c.cfg[r.k],ok=can(r.k),nm='pa_'+r.k;
@@ -161,6 +166,18 @@ V.posAdm=()=>{const T='ניהול קופה';if(!on()||!mgr())return deny(T);
   </div>`;
  return{t:T,h}};
 ACT.posAdmAdv=el=>{M.adv=el.checked?1:0;rerender()};
+/* 15.12.2026: לוגו לקבלה – כל תמונה (PNG/JPG) → שחור-לבן, רוחב עד 576 נקודות (80 מ"מ), גובה עד 240; גדול מדי – מוקטן */
+function posImg(file){return new Promise((ok,no)=>{if(!file||!/^image\//.test(file.type||''))return no(new Error('זה לא קובץ תמונה'));
+ const u=URL.createObjectURL(file),im=new Image();im.onerror=()=>{URL.revokeObjectURL(u);no(new Error('לא הצלחתי לקרוא את התמונה'))};
+ im.onload=()=>{URL.revokeObjectURL(u);let out='';for(const W of [576,480,384,288]){const sc=Math.min(W/im.naturalWidth,240/im.naturalHeight,1)||1,w=Math.max(8,Math.round(im.naturalWidth*sc)),h=Math.max(8,Math.round(im.naturalHeight*sc));
+   const cv=document.createElement('canvas');cv.width=w;cv.height=h;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,h);g.drawImage(im,0,0,w,h);
+   const d=g.getImageData(0,0,w,h),p=d.data;for(let i=0;i<p.length;i+=4){const y=(p[i]*299+p[i+1]*587+p[i+2]*114)/1000,a=p[i+3]/255,v=(y*a+255*(1-a))<160?0:255;p[i]=p[i+1]=p[i+2]=v;p[i+3]=255}
+   g.putImageData(d,0,0);out=cv.toDataURL('image/png');if(out.length<=60000)break}
+  out.length<=60000?ok(out):no(new Error('התמונה מורכבת מדי – נסו לוגו פשוט יותר'))};im.src=u})}
+document.addEventListener('change',e=>{const t=e.target;if(!t||!t.dataset||t.dataset.posimg==null)return;const box=t.closest('.posimg');if(!box)return;const m=box.querySelector('[data-posimgmsg]');
+ posImg(t.files&&t.files[0]).then(v=>{box.querySelector('input[type=hidden]').value=v;const im=box.querySelector('img');im.src=v;im.style.display='block';if(m)m.textContent='התמונה מוכנה – לחצו "שמור"'}).catch(x=>{if(m)m.textContent=x.message;else toast(x.message)})});
+document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('[data-posimgclr]');if(!b)return;const box=b.closest('.posimg');if(!box)return;
+ box.querySelector('input[type=hidden]').value='';const im=box.querySelector('img');im.removeAttribute('src');im.style.display='none';const f=box.querySelector('input[type=file]');if(f)f.value='';const m=box.querySelector('[data-posimgmsg]');if(m)m.textContent='הלוגו יוסר – לחצו "שמור"'});
 document.addEventListener('input',e=>{const t=e.target;if(t&&t.id==='posAdmQ'){M.q=t.value;clearTimeout(M.qt);M.qt=setTimeout(()=>{const p=t.selectionStart;rerender();const n=document.getElementById('posAdmQ');if(n){n.focus();try{n.setSelectionRange(p,p)}catch(x){}}},350)}});
 
 /* ---------- מדור הגדרות ---------- */
