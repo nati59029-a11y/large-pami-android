@@ -221,6 +221,8 @@ async function sendInvite(request, deps) {
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
   if (!T.BIZ_RE.test(bizId)) throw new HttpsError('invalid-argument', 'מזהה העסק לא תקין', { reason: 'bad-biz' });
   if (!EMAIL_RE.test(email) || email.length > 254) throw new HttpsError('invalid-argument', 'כתובת המייל לא תקינה', { reason: 'bad-email' });
+  // 15.12.2026: משתמש קופה בלי מייל (lib/pos-acct.js, ‎@pos.largepami.invalid) – הכתובת לא מקבלת דואר. לא שולחים, וגם לא fallback באפליקציה
+  if (require('./lib/pos-acct').isSynth(email)) throw new HttpsError('failed-precondition', 'למשתמש קופה אין מייל. את הסיסמה מאפסים אצל מנהל־העל', { reason: 'no-mailbox' });
   const biz = await T.loadBiz(bizId);
   if (!biz) throw new HttpsError('not-found', 'העסק לא נמצא', { reason: 'no-biz' });
   const who = await belongs(biz, email);
