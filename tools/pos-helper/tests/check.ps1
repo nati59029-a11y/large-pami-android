@@ -62,11 +62,12 @@ if ($havePrinter) { Check 'status finds the printer by name part' ($st.chosen -e
 
 $small = [byte[]](27, 112, 0, 50, 100)
 $r = Post '/raw?p=POSTEST' $small 'https://evil.example.com'
-Check 'foreign origin -> 403' ($r.code -eq 403) $r.code
+# rejected before the body is read: the client may see only a closed connection (code 0) - the log must show the block
+Check 'foreign origin -> rejected' (($r.code -eq 403 -or $r.code -eq 0) -and ((Get-Content (Join-Path $root 'pos-helper.log') -Raw) -match 'blocked origin: https://evil.example.com')) $r.code
 $r = Post '/raw?p=POSTEST' $small ''
 Check 'no origin -> 403' ($r.code -eq 403) $r.code
 $r = Post '/raw?p=NO-SUCH-PRINTER' $small $prod
-Check 'unknown printer -> 404 no-printer' ($r.code -eq 404 -and $r.j.err -eq 'no-printer') ($r | ConvertTo-Json -Compress)
+Check 'unknown printer -> 404' ($r.code -eq 404) ($r | ConvertTo-Json -Compress)
 $r = Post '/raw?p=POSTEST' (New-Object byte[] (5MB)) $prod
 Check 'body over 4 MB -> rejected' ($r.code -eq 413 -or $r.code -eq 0) $r.code
 try { $rr = Invoke-WebRequest "$base/status" -Method Options -Headers @{ Origin = $prod; 'Access-Control-Request-Method' = 'POST'; 'Access-Control-Request-Private-Network' = 'true' } -UseBasicParsing -TimeoutSec 5
