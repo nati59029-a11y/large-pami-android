@@ -16,8 +16,8 @@
   Endpoints:
     GET  /status[?p=<name part>]   -> {ok, v, printers[], chosen, saved, port, lbl, plain, def}   (v 2 / lbl true: label mode;
                                    v 3 / plain true: plain mode; def = the Windows default printer)
-         With &m=plain: chosen = the printer that plain mode would use (p, or the Windows default printer when p is
-         empty or '*default*'), and same = true when that printer is the edible or the label printer (plain mode refuses it).
+         With &m=plain: chosen = the printer that plain mode would use (p is required - no Windows default fallback),
+         and same = true when that printer is the edible or the label printer (plain mode refuses it).
     POST /print?p=<name part>&s=<size1,size2,...>&name=<job name>
          body = the PNG files one after another (Content-Type: application/octet-stream), sizes in "s"
          Label mode (v2, 8.12.2026): add &w=<mm>&h=<mm>&r=<n1,n2,...> - every image is a whole label of w x h mm
@@ -25,10 +25,10 @@
          (the driver's own size when it has one, else a custom size), margins 0, driver defaults (no devmode.bin).
          Plain mode (v3, 15.12.2026, regular app pages, e.g. shelf price / promo pages): add &m=plain[&x=<edible name part>]
          [&y=<label printer name part>] - ordinary A4 pages, each image scaled to fit the printable area (aspect kept,
-         centered), driver defaults (no devmode.bin). Printer: p (name part), or the Windows default printer when p is empty
-         or '*default*' (a Wi-Fi / network printer works the same, once it is installed in Windows). HARD RULE: plain mode
-         never prints on the edible or the label printer - a printer whose name contains -Printer (default L130), x or y
-         -> {ok:false, err:'same-printer'}.
+         centered), driver defaults (no devmode.bin). Printer: p (name part, REQUIRED - empty -> no-printer; the Windows
+         default printer is never used). A Wi-Fi / network printer works the same, once it is installed in Windows.
+         HARD RULE: plain mode never prints on the edible or the label printer - a printer whose name contains -Printer
+         (default L130), CL-E321, x or y -> {ok:false, err:'same-printer'}.
          Not combined with w/h/r (label mode) -> bad-request.
          -> {ok, job, printer, pages} immediately (asynchronous), or {ok:false, err:'no-printer'|'bad-request'|'too-big'|'bad-png'|'same-printer', msg}
          The pages are then spooled to the Windows print queue. The job is NEVER cancelled because of paper-out or a printer
@@ -113,16 +113,18 @@ function Get-DefaultPrinter {
   try { $s = New-Object System.Drawing.Printing.PrinterSettings; if ($s.IsValid -and $s.PrinterName) { return [string]$s.PrinterName } } catch { }
   return $null
 }
+# No fallback to the Windows default printer (it may be the label printer): the name part is required.
 function Find-Plain([string]$part) {
-  if ([string]::IsNullOrWhiteSpace($part) -or $part -eq '*default*') { return Get-DefaultPrinter }
+  if ([string]::IsNullOrWhiteSpace($part) -or $part -eq '*default*') { return $null }
   foreach ($p in Get-Printers) { if ($p.IndexOf($part, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $p } }
   return $null
 }
 # true when $name is the edible printer or the label printer: contains the configured edible name (-Printer),
-# the app's edible name part ($x) or the app's label printer name part ($y)
+# the default label printer name ($LabelDefault), the app's edible name part ($x) or the app's label printer name part ($y)
+$LabelDefault = 'CL-E321'
 function Is-Edible([string]$name, [string]$x, [string]$y = '') {
   if (-not $name) { return $false }
-  foreach ($e in @($Printer, $x, $y)) { if (-not [string]::IsNullOrWhiteSpace($e) -and $name.IndexOf($e.Trim(), [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true } }
+  foreach ($e in @($Printer, $LabelDefault, $x, $y)) { if (-not [string]::IsNullOrWhiteSpace($e) -and $name.IndexOf($e.Trim(), [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true } }
   return $false
 }
 

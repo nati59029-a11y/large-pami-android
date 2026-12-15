@@ -185,6 +185,9 @@ for (const E of ENVS) {
       await assertSucceeds(db(E.mgr).doc(R('edbs/main')).set(stn(E.mgr, { on: false })));
       await assertSucceeds(db(E.edb).doc(R('edbs/main')).set({ by: E.edb, at: Date.now(), on: true }));
       await assertSucceeds(db(E.edb2).doc(R('edbs/main')).get());
+      await assertSucceeds(db(E.edb).doc(R('edbs/main')).set(stn(E.edb, { dk: true })), '15.12.2026: dk – תחנה שמדפיסה דפים רגילים');
+      await assertSucceeds(db(E.edb).doc(R('edbs/main')).set(stn(E.edb, { dk: false })));
+      for (const dk of ['true', 1, null]) await assertFails(db(E.edb).doc(R('edbs/main')).set(stn(E.edb, { dk })), 'dk=' + JSON.stringify(dk));
       for (const x of [{ by: E.mgr }, { on: 'yes' }, { pr: 'x'.repeat(81) }, { hp: 1 }, { at: '1' }, { extra: 1 }]) await assertFails(db(E.edb).doc(R('edbs/main')).set(stn(E.edb, x)), JSON.stringify(x).slice(0, 30));
       await assertFails(db(E.edb).doc(R('edbs/other')).set(stn(E.edb)), 'רק main');
       for (const u of [E.noe, E.old, E.out, E.oth]) { await assertFails(db(u).doc(R('edbs/main')).get(), u); await assertFails(db(u).doc(R('edbs/main')).set(stn(u)), u); }

@@ -3314,7 +3314,7 @@ const shB64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.a
 const shFile=k=>'LargePami_'+(k==='imp'?'import':k)+'_'+stamp()+'.pdf';
 ACT.shPrint=async el=>{const k=el.dataset.k;toast('מכין להדפסה…');try{const pdf=await shDoc(k),C=shNat();if(C&&C.Plugins.PdfPrint){await C.Plugins.PdfPrint.print({name:shName(k),data:shB64(pdf)})}else{window.open(URL.createObjectURL(new Blob([pdf],{type:'application/pdf'})),'_blank')}}catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}};
 /* 15.12.2026: "הדפס במדפסת בחנות" – ישר למדפסת בחנות דרך תחנת ההדפסה (StorePrint ב-edb-station.js), בלי חלון הדפסה.
-   הכפתור מוסתר (hidden) ומוצג רק כשמותר (מנהל / עובד עם edb) ויש תחנה פעילה – StorePrint.sync. "הדפס" הרגיל לא השתנה */
+   הכפתור מוסתר (hidden) ומוצג רק כשמותר (מנהל / עובד עם edb) ויש תחנה פעילה שמוגדרת לדפים רגילים (dk) – StorePrint.sync. "הדפס" הרגיל לא השתנה */
 const shSpB=(k,c,st)=>{if(!window.StorePrint)return'';setTimeout(()=>{try{StorePrint.sync()}catch(e){}},0);return`<button class="${c}" data-a="shStore" data-k="${k}" data-sp="1" hidden${st?` style="${st}"`:''}>הדפס במדפסת בחנות</button>`};
 ACT.shStore=async el=>{const k=el.dataset.k,SP=window.StorePrint;if(!SP||el.disabled)return;const alt=' – אפשר להדפיס עם "הדפס" הרגיל';
  if(k==='imp'&&Math.ceil(SH.imp.items.length/20)>SP.MAX){toast('בקובץ '+Math.ceil(SH.imp.items.length/20)+' דפים – למדפסת בחנות אפשר לשלוח עד '+SP.MAX+' דפים בבת אחת'+alt);return}

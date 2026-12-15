@@ -32,8 +32,11 @@
     window.StorePrint: ok() – מותר (מנהל / עובד עם edb) ויש תחנה פעילה; sync() – מציג / מסתיר כל כפתור עם data-sp; sendPdf(pdf, name) –
     כל עמוד ב-PDF הופך ל-PNG של 300 DPI (pdf.js; עמוד לרוחב מסובב לאורך) ונשלח כמו דף אכיל (אותו תור, חלון מצב ופס), עם k:'doc' במסמך העבודה. עד 30 דפים.
     בתחנה: עבודה עם k 'doc' נשלחת לעוזר במצב plain (A4 רגיל, התאמה לשטח ההדפסה, הגדרות ברירת המחדל של המדפסת) ל"מדפסת הרגילה"
-    (lp-edb-prn.dn; ריק = מדפסת ברירת המחדל של Windows). כלל בטיחות: אף פעם לא במדפסת הדף האכיל ולא במדפסת המדבקות – נבדק בתחנה
-    (/status?m=plain) וגם בעוזר (x, y). עוזר ישן (בלי plain) – העבודה נכשלת עם הודעה לעדכן את העוזר, בלי נסיגה למצב דף אכיל. */
+     (lp-edb-prn.dn – חובה; אין נסיגה למדפסת ברירת המחדל של Windows). כלל בטיחות: אף פעם לא במדפסת הדף האכיל ולא במדפסת המדבקות
+     (השדות בהגדרות וגם שמות ברירת המחדל L130 / CL-E321) – נבדק בתחנה (/status?m=plain) וגם בעוזר (x, y). עוזר ישן (בלי plain) – העבודה
+     נכשלת עם הודעה, בלי נסיגה למצב דף אכיל. תיקון בודק: התחנה מפרסמת בדופק dk:true רק כשהיא יודעת להדפיס דף רגיל (עוזר עם plain,
+     מדפסת רגילה מוגדרת ונמצאה) – הטלפון מציג את הכפתור ושולח רק אז (תחנה ישנה לא כותבת dk). דף רגיל וחסר מדפסת דף אכיל לא חוסמים
+     זה את זה: כשמדפסת הדף האכיל לא נמצאה – התחנה עדיין מדפיסה דפים רגילים; דף רגיל שממתין לתקלה במדפסת יותר מ-10 דקות – מבוטל (err). */
 (function(root){
 'use strict';
 /* ---------- התור – החלק הטהור (גם ל-Node: firebase/tests/edb-print.unit.test.js) ----------
@@ -157,6 +160,7 @@ function view(j){const c=String(j.code||''),P=PX(c,j.dk);
  if(j.st==='new'&&+j.q>0)return{lv:'run',t:'ממתין בתור (מספר '+(+j.q)+')',m:+j.q===1?'יודפס מיד אחרי ההדפסה הנוכחית':'לפניו עוד '+(+j.q-1)+' הדפסות בתור – יודפס לבד כשיגיע תורו',d:''}; // 28.11: תור
  if(j.st==='err'&&(c==='canceled'||c==='timeout'))return{lv:'bad',t:'ההדפסה בוטלה',m:j.msg&&j.msg!=='ההדפסה בוטלה'?j.msg:'',d:P.d}; // סבב 5: ביטול ידני / אוטומטי – עד "אישור"
  if(j.st==='done')return{lv:'ok',t:'הודפס בהצלחה',m:j.msg&&!/^הודפס/.test(j.msg)?j.msg:'',d:''};
+ if(j.st==='err'&&j.dk&&WAITC.includes(c))return{lv:'bad',t:'ההדפסה נכשלה',m:j.msg||'',d:'תקנו את המדפסת ושלחו שוב, או הדפיסו עם "הדפס" הרגיל (חלון ההדפסה של הטלפון).'};
  if(j.st==='err')return{lv:'bad',t:'ההדפסה נכשלה',m:j.msg||'',d:P&&P.d||(j.dk?'אפשר להדפיס גם עם "הדפס" הרגיל (חלון ההדפסה של הטלפון).':'')};
  if(j.st==='taken'&&WAITC.includes(c))return{lv:'warn',t:j.msg||(P||PX('error',j.dk)).t,m:'',d:(P||PX('error',j.dk)).d};
  return{lv:'run',t:ST[j.st]||j.st,m:j.st==='taken'&&c==='spool'?PS.spool.t:'',d:''}}
@@ -323,9 +327,10 @@ function dot(){let e=document.getElementById('edbStDot');const c=cfg();
   const s=document.createElement('style');s.textContent='@media print{#edbStDot{display:none!important}}';e.appendChild(s);document.body.appendChild(e)}
  const col=!ok()?'#888':W.err?'#e0483e':W.busy?'#e6b422':'#2fae5b';e.style.background=col;
  e.title='תחנת דף אכיל: '+(!ok()?'אין הרשאה / לא מחובר':W.err||(W.busy?'מדפיס…':'פעילה'))}
-async function beat(force){const c=cfg();if(!ok())return;const on=c.on,hp=W.hp===true;
- if(!force&&W.hbOn===on&&W.hbHp===hp&&Date.now()-W.hb<10*60000)return;
- try{await fsx('/edbs/main',{method:'PATCH',body:JSON.stringify({fields:fld({by:SY.uid,at:Date.now(),on,pr:(W.pr||c.name||'').slice(0,80),hp})})});W.hb=Date.now();W.hbOn=on;W.hbHp=hp;SN={t:0,v:null}}catch(e){}}
+// dk (15.12.2026) – התחנה יודעת להדפיס דפים רגילים (W.dk – נבדק בכל סבב ב-tick)
+async function beat(force){const c=cfg();if(!ok())return;const on=c.on,hp=W.hp===true,dk=on&&W.dk===true;
+ if(!force&&W.hbOn===on&&W.hbHp===hp&&W.hbDk===dk&&Date.now()-W.hb<10*60000)return;
+ try{await fsx('/edbs/main',{method:'PATCH',body:JSON.stringify({fields:fld({by:SY.uid,at:Date.now(),on,pr:(W.pr||c.name||'').slice(0,80),hp,dk})})});W.hb=Date.now();W.hbOn=on;W.hbHp=hp;W.hbDk=dk;SN={t:0,v:null}}catch(e){}}
 /* ---------- הודעות בתחנה: חלון בולט מעל כל מסך (גם מסך המדבקות), עד "אישור". נשמר במכשיר – נשאר גם אחרי רענון ----------
    פריט: {k (מפתח), id (מסמך בענן; ריק בהדפסה ישירה מהמחשב), st, code, msg, t, nm}. מוצג הפריט החדש ביותר; בזמן הדפסה רגילה אפשר "הסתרה" */
 const OVK='lp-edb-ov',CURK='lp-edb-cur-job';
@@ -441,12 +446,19 @@ async function follow(c,J){let last='',fails=0,k=0,lc='';CURJ=J;
   if(!r.ok){if(r.st===404||++fails>=40)return fin(J,'err','lost',PS.lost.t);continue}
   fails=0;const x=r.j,code=PS[x.code]?x.code:'error';if(x.state==='waiting'&&WAITC.includes(code))lc=code;
   if(J.em&&J.id&&x.state==='waiting'&&code==='paper-out'&&await park(c,J))return; // 11.12.2026: הזמנה מהמייל – ממתינה לאיסוף
+  if(J.dk&&x.state==='waiting'&&+x.wait>=DKW)return dkStuck(c,J,code); // 15.12.2026: דף רגיל לא חוסם את התור יותר מ-10 דקות
   if(x.state==='done')return fin(J,'done','done','הודפס בהצלחה'+(x.printer?' ב-'+String(x.printer).slice(0,60):''));
   if(x.state==='err')return fin(J,'err',code,code==='timeout'?toMsg(String(x.why||'')||lc):code==='canceled'?'ההדפסה בוטלה':mtxt(code,x.raw,J.dk));
   const msg=x.state==='waiting'?mtxt(code,x.raw,J.dk):(PS[code]||PS.printing).t;
   if(code+'|'+msg!==last){last=code+'|'+msg;ovUp({k:J.k,st:'taken',code,msg});W.err=x.state==='waiting'?msg:'';dot();
    if(J.id){try{await fsx('/edbq/'+J.id+'?'+mask(['msg','code','ts'])+'&currentDocument.exists=true',{method:'PATCH',body:JSON.stringify({fields:fld({msg,code,ts:Date.now()})})})}catch(e){}}}
   beat()}}
+// 15.12.2026: דף רגיל שממתין לתקלה במדפסת (חסר נייר, מנותקת…) יותר מ-10 דקות – מבוטל אצל העוזר (נמחק מתור Windows) ומסומן err עם קוד התקלה
+const DKW=600;
+async function dkStuck(c,J,code){const r=J.hid?await hCancel(c,J.hid):{ok:false,j:{}};if(J.end)return;
+ if(r.ok&&r.j.state==='done')return fin(J,'done','done','הודפס בהצלחה');
+ let m='המדפסת בחנות לא הדפיסה – '+PX(code,true).t;if(!cxOk(r))m+=' (לא אושר שהעבודה נמחקה מתור ההדפסה של Windows – בדקו שם)';
+ return fin(J,'err',code,m.slice(0,200))}
 async function fin(J,st,code,msg){if(J.end)return;J.end=1;if(CURJ===J)CURJ=null;if(J.id){try{await jSet(J.id,st,msg,code)}catch(e){}if(!J.alb)stDel(J.id,J.n)}
  ovUp({k:J.k,st,code,msg});lsW(CURK,null);W.busy=0;W.err='';
  if(st==='done')W.last='הודפס '+new Date().toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});dot()}
@@ -505,7 +517,7 @@ async function runLocal0(c,J){CURJ=J;W.busy=1;dot();ovUp(Object.assign({k:J.k,st
  return follow(c,J)}
 // העבודות מהענן שממתינות – לשורה "ממתינות בתור" ולמספרים בתור (גם בזמן הדפסה, כל 15 שניות)
 async function qPoll(){try{const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'edbq'}],where:{fieldFilter:{field:{fieldPath:'st'},op:'EQUAL',value:{stringValue:'new'}}},limit:10}})});
- const L=(r||[]).filter(x=>x&&x.document);W.cq=L.map(x=>({id:idOf(x.document),at:+fvj(x.document.fields.at)||0}));qRefresh();return L}catch(e){return null}}
+ const L=(r||[]).filter(x=>x&&x.document);W.cq=L.map(x=>{const f=x.document.fields||{};return{id:idOf(x.document),at:+fvj(f.at)||0,dk:!!f.k&&fvj(f.k)==='doc'&&!f.alb}});qRefresh();return L}catch(e){return null}}
 const kick=ms=>{clearTimeout(W.t);W.t=setTimeout(tick,ms||0)};
 // אחרי רענון / כיבוי באמצע הדפסה: ממשיכים לעקוב (או מסמנים כישלון אם העמודים עוד לא נשלחו לעוזר)
 let RES=0;
@@ -521,11 +533,15 @@ async function tick(){let wait=15000,lk=0;
   if(W.busy||W.lk){wait=5000;return}
   W.lk=lk=1;
   if(navigator.onLine===false&&!LQ.length){W.err='אין חיבור לאינטרנט';wait=30000;return}
-  const h=await hStatus(c);W.hp=h.ok;W.pr=h.ok?String(h.j.chosen||''):W.pr;W.err=h.ok?(h.j.chosen?'':'מדפסת "'+c.name+'" לא נמצאה במחשב'):'עוזר ההדפסה לא עונה';dot();beat();
-  if(!h.ok||!h.j.chosen){const m=h.ok?'המדפסת "'+c.name+'" לא נמצאה במחשב':'עוזר ההדפסה במחשב לא עונה (בדקו שהחלון של edb-helper פתוח)';for(const J of LQ){const w=J.wait;J.wait=null;J.q=qPos([...LQ,...W.cq],J);ovUp(Object.assign({k:J.k,st:'new',code:'nopr',msg:m,nm:J.nm==='edible'?'':J.nm,q:J.q},jg(J)));if(w)w.res({ok:true,queued:J.q})}wait=30000;return} // 7.12.2026: ממתינה למדפסת (לא נכשלת)
+  const h=await hStatus(c);W.hp=h.ok;W.pr=h.ok?String(h.j.chosen||''):W.pr;W.err=h.ok?(h.j.chosen?'':'מדפסת "'+c.name+'" לא נמצאה במחשב'):'עוזר ההדפסה לא עונה';
+  W.dk=h.ok&&!!c.dn&&(await docPr(c)).ok;dot();beat(); // 15.12.2026: יכולת להדפיס דפים רגילים – לדופק (dk)
+  const eOk=h.ok&&!!h.j.chosen; // מדפסת הדף האכיל נמצאה
+  if(!eOk){const m=h.ok?'המדפסת "'+c.name+'" לא נמצאה במחשב':'עוזר ההדפסה במחשב לא עונה (בדקו שהחלון של edb-helper פתוח)';for(const J of LQ){const w=J.wait;J.wait=null;J.q=qPos([...LQ,...W.cq],J);ovUp(Object.assign({k:J.k,st:'new',code:'nopr',msg:m,nm:J.nm==='edible'?'':J.nm,q:J.q},jg(J)));if(w)w.res({ok:true,queued:J.q})}wait=30000;if(!W.dk)return} // 7.12.2026: ממתינה למדפסת (לא נכשלת). 15.12.2026: דפים רגילים ממשיכים
+
   if(!RES){await resume(c);wait=1000;return}
   const L=navigator.onLine===false?null:await qPoll();if(!L)W.cq=[];
-  const nx=qNext(LQ,W.cq);if(!nx)return;
+  // בלי מדפסת דף אכיל – רק דפים רגילים מהענן (דף אכיל לא נתפס; התפיסה עצמה – אטומית ב-one, כמו קודם)
+  const nx=eOk?qNext(LQ,W.cq):qNext([],W.cq.filter(x=>x.dk));if(!nx)return;
   // הדפסה ישירה שחיכתה למסירה לעוזר, אבל התברר שיש לפניה עבודה מהענן – עוברת להמתנה בתור (המסך ששלח משתחרר)
   for(const J of LQ)if(J.wait&&J!==nx.x){const w=J.wait;J.wait=null;J.q=qPos([...LQ,...W.cq],J);ovUp(Object.assign({k:J.k,st:'new',code:'queue',msg:'',nm:J.nm==='edible'?'':J.nm,q:J.q},jg(J)));w.res({ok:true,queued:J.q})}
   wait=1000; // יש עבודה – הבאה בתור מיד אחריה
@@ -538,21 +554,24 @@ setTimeout(tick,8000);
   בודק בעוזר (/status?m=plain) לאיזו מדפסת הדף ילך, לפני כל הדפסה. {ok, p (לכתובת hPrint), x (תוספת לכתובת)} או {ok:false, msg} */
 const lcs=s=>String(s||'').trim().toLowerCase();
 // כלל בטיחות: המדפסת שנבחרה היא מדפסת הדף האכיל או המדבקות (לפי השם או חלק ממנו, ולפי המדפסת שהעוזר מצא לדף האכיל)
-const sameP=(pr,c)=>{const a=lcs(pr);if(!a)return false;return[c.name,c.ln].some(e=>lcs(e)&&a.includes(lcs(e)))||(!!W.pr&&a===lcs(W.pr))};
-async function docPr(c){c=c||cfg();const x='&m=plain&x='+encodeURIComponent(c.name||'')+'&y='+encodeURIComponent(c.ln||''),pn=c.dn||'*default*';
+const sameP=(pr,c)=>{const a=lcs(pr);if(!a)return false;return[c.name,c.ln,DEF.name,DEF.ln].some(e=>lcs(e)&&a.includes(lcs(e)))||(!!W.pr&&a===lcs(W.pr))};
+async function docPr(c){c=c||cfg();const x='&m=plain&x='+encodeURIComponent(c.name||'')+'&y='+encodeURIComponent(c.ln||DEF.ln),pn=c.dn;
+ if(!pn)return{ok:false,msg:'לא הוגדרה "מדפסת רגילה" בהגדרות התחנה – דפים רגילים לא מודפסים (אין שימוש במדפסת ברירת המחדל של Windows)'};
  const h=await hFetch(hUrl(c,'/status?p='+encodeURIComponent(pn)+x),{method:'GET'},5000);
  if(!h.ok)return{ok:false,msg:'עוזר ההדפסה במחשב לא עונה (בדקו שהחלון של edb-helper פתוח)'};
  if(h.j.plain!==true)return{ok:false,msg:'עוזר ההדפסה במחשב ישן ולא יודע להדפיס דפים רגילים – מעתיקים את הגרסה החדשה של edb-helper.ps1 (הוראות ההתקנה). הדף לא הודפס.'};
  const pr=String(h.j.chosen||'');
- if(!pr)return{ok:false,msg:c.dn?'המדפסת הרגילה "'+c.dn+'" לא נמצאה במחשב התחנה (מדפסת Wi-Fi צריכה להיות מותקנת ב-Windows)':'אין מדפסת ברירת מחדל ב-Windows במחשב התחנה – בוחרים "מדפסת רגילה" בהגדרות התחנה'};
+ if(!pr)return{ok:false,msg:'המדפסת הרגילה "'+pn+'" לא נמצאה במחשב התחנה (מדפסת Wi-Fi צריכה להיות מותקנת ב-Windows)'};
  if(h.j.same===true||sameP(pr,c))return{ok:false,msg:('המדפסת הרגילה שנבחרה ("'+pr+'") היא מדפסת הדף האכיל או המדבקות – הדף לא הודפס. בהגדרות התחנה בוחרים מדפסת אחרת.').slice(0,200)};
  return{ok:true,pr,p:Object.assign({},c,{name:pn}),x}}
 /* window.StorePrint – "הדפס במדפסת בחנות" מכל מסך (דף רגיל, PDF). המסך מוסיף כפתור עם data-sp ו-hidden, וקורא ל-StorePrint.sync() */
-async function spOk(){if(!ok())return false;try{return stnOn(await stn())}catch(e){return false}}
+// רק כשהתחנה פרסמה dk:true (תחנה חדשה, עוזר עם plain, מדפסת רגילה מוגדרת ונמצאה)
+const stnDk=v=>stnOn(v)&&v.dk===true;
+async function spOk(){if(!ok())return false;try{return stnDk(await stn())}catch(e){return false}}
 let SPP=null; // כמה כפתורים באותו מסך – בדיקה אחת
 async function spSync(){const on=await(SPP||(SPP=spOk().finally(()=>{SPP=null})));if(typeof document==='undefined')return on;document.querySelectorAll('[data-sp]').forEach(b=>{b.hidden=!on});return on}
 // pdf: Uint8Array / ArrayBuffer. העמודים נוצרים רק כשמגיע תורם (לא כל הדפים בזיכרון). מחזיר true כשהכול נשלח (המצב – בחלון ובפס)
-async function sendPdf(pdf,name){if(!ok())throw new Error('אין הרשאה להדפסה במדפסת בחנות');if(!stnOn(await stn(true)))throw new Error('אין תחנת הדפסה פעילה בחנות');
+async function sendPdf(pdf,name){if(!ok())throw new Error('אין הרשאה להדפסה במדפסת בחנות');if(!stnDk(await stn(true)))throw new Error('אין תחנת הדפסה פעילה בחנות שמוגדרת להדפסת דפים רגילים');
  const P=root.LP_PDF;if(!P||!P.load)throw new Error('רכיב ה-PDF לא נטען');const L=await P.load(),bytes=pdf instanceof ArrayBuffer?new Uint8Array(pdf):new Uint8Array(pdf);
  let D=null;const open=async()=>D||(D=await L.getDocument({data:bytes.slice()}).promise),close=()=>{const d=D;D=null;try{d&&d.destroy()}catch(e){}};
  let n=0;try{n=(await open()).numPages}catch(e){close();throw new Error('קובץ ה-PDF לא נפתח')}
@@ -566,5 +585,5 @@ root.StorePrint={ok:spOk,sync:spSync,sendPdf,MAX:DOCMAX};
 
 function setCfg(o){const was=cfg().on;cfgSet(Object.assign({},o,{port:DEF.port}));dot();ov();hv();if(o.on!==was||o.on){W.hbOn=null;beat(true)}clearTimeout(W.t);W.t=setTimeout(tick,1000)}
 
-root.EdbSt={HL,hPoll,box,cfg,setCfg,ok,stn,stnOn,stnTxt,send,sendAlb,local,LQ,EdbQ,GMAX,mineG,ovG,gView,RP,hStatus,hPrint,hJob,hCancel,HE,PS,view,mtxt,toMsg,W,DEF,docPr,sameP,DOCMAX};
+root.EdbSt={HL,hPoll,box,cfg,setCfg,ok,stn,stnOn,stnTxt,send,sendAlb,local,LQ,EdbQ,GMAX,mineG,ovG,gView,RP,hStatus,hPrint,hJob,hCancel,HE,PS,view,mtxt,toMsg,W,DEF,docPr,sameP,DOCMAX,stnDk};
 })(typeof window!=='undefined'?window:globalThis);

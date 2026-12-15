@@ -1409,10 +1409,12 @@ service cloud.firestore {
         || (o.st in ['done', 'err'] && d.diff(o).affectedKeys().hasOnly(['ackA']) && o.by == request.auth.uid)
         || (o.st in ['done', 'err'] && d.diff(o).affectedKeys().hasOnly(['ackS']) && o.get('tk', '') == request.auth.uid));
     }
+    // 15.12.2026: dk (רשות, bool) – התחנה החדשה יודעת להדפיס דפים רגילים (k 'doc'): עוזר עם plain ו"מדפסת רגילה" מוגדרת ונמצאה.
+    //   הטלפון שולח דף רגיל רק כש-dk == true (תחנה ישנה כותבת את הדופק בלי dk – והשדה נמחק).
     function edbsOk(d) {
-      return d.keys().hasOnly(['by', 'at', 'on', 'pr', 'hp']) && d.keys().hasAll(['by', 'at', 'on'])
+      return d.keys().hasOnly(['by', 'at', 'on', 'pr', 'hp', 'dk']) && d.keys().hasAll(['by', 'at', 'on'])
         && d.by == request.auth.uid && d.at is int && d.at > 0 && d.on is bool
-        && (!('pr' in d) || (d.pr is string && d.pr.size() <= 80)) && (!('hp' in d) || d.hp is bool);
+        && (!('pr' in d) || (d.pr is string && d.pr.size() <= 80)) && (!('hp' in d) || d.hp is bool) && (!('dk' in d) || d.dk is bool);
     }
     // סבב 5 – אלבום דפים מוכנים (edba/{id}): nm (שם), k (פריסה), by, at, w/h (פיקסלים), st ('up' → 'ok' אחרי העלאת הקבצים).
     //   28.11.2026: w/h עד 8000 (דף A4 ב-600 DPI = 4961×7016; היה 4000 = רק 300 DPI), ופריסות 48 (c48 / s48 – נוספו באפליקציה ב-28.11 ונחסמו כאן).

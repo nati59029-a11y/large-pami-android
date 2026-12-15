@@ -108,7 +108,9 @@ if ($havePrinter) {
   Check 'status plain: label printer reported as same' ($s2.chosen -eq $prn -and $s2.same -eq $true) ($s2 | ConvertTo-Json -Compress)
 }
 $s3 = Invoke-RestMethod "$base/status?m=plain&p=*default*" -TimeoutSec 5
-Check 'status plain: empty name = the Windows default printer' ([string]$s3.chosen -eq [string]$s3.def) ($s3 | ConvertTo-Json -Compress)
+Check 'status plain: no name -> no printer (never the Windows default)' (-not $s3.chosen) ($s3 | ConvertTo-Json -Compress)
+$r = Post "/print?p=&s=$($png.Length)&m=plain" $png
+Check 'plain mode: empty printer name -> 404 (never the Windows default)' ($r.code -eq 404) ($r | ConvertTo-Json -Compress)
 $log0 = Get-Content (Join-Path $root 'edb-helper.log') -Raw
 Check 'rejected requests did not print' ($log0 -notmatch 'print labels|spooled') ''
 if ($havePrinter) {
