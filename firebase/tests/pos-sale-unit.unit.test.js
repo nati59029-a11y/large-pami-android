@@ -223,8 +223,13 @@ describe('קבלה (ב 5.10, ה 5.16) – pos-receipt.js', () => {
   it('80 מ"מ: מע"מ בנפרד, מספר קופאי, הנחה בשורה נפרדת, QR וברקוד של המסמך; בלי מזהה מכירה פנימי', () => {
     const r = RC.build(data, { fmt: '80', cashNo: 3 });
     assert.equal(r.cols, 48);
-    assert.ok(r.rows.some((x) => x.t === 'lr' && /מע"מ 18%/.test(x.a) && x.b === '3.05'));
-    assert.ok(r.rows.some((x) => x.t === 'lr' && x.b === 'קופאי 3'));
+    assert.ok(r.rows.some((x) => x.t === 'lr' && x.a === 'מע"מ' && x.b === '3.05 ש"ח'));
+    assert.ok(r.rows.some((x) => x.t === 'lr' && /חייב במע"מ 18%/.test(x.a) && x.b === '16.95 ש"ח'));
+    assert.ok(r.rows.some((x) => x.t === 'lr' && x.a === 'שם קופאי' && x.b === 'קופאי 3'));
+    assert.ok(r.rows.some((x) => x.t === 'r4' && x.a.join('|') === 'צלחת|2|12.50|25.00'));
+    // 15.12.2026: שם קופאי מלא כשהוגדר rcptCashier=name; off – בלי שורת קופאי
+    assert.ok(RC.build(data, { cashNo: 3, cashName: 'ישראל ישראלי', cfg: { rcptCashier: 'name' } }).rows.some((x) => x.a === 'שם קופאי' && x.b === 'ישראל ישראלי'));
+    assert.ok(!RC.build(data, { cashNo: 3, cfg: { rcptCashier: 'off' } }).rows.some((x) => x.a === 'שם קופאי'));
     assert.ok(r.rows.some((x) => x.t === 'lr' && /הנחה/.test(x.a) && x.b === '-5.00'));
     assert.ok(r.rows.some((x) => x.t === 'qr' && x.a === 'irO-K1-12') && r.rows.some((x) => x.t === 'bc' && x.a === 'irO-K1-12'));
     assert.ok(!r.text.includes('K1-000007'));
@@ -239,17 +244,18 @@ describe('קבלה (ב 5.10, ה 5.16) – pos-receipt.js', () => {
     const d = (p) => Object.assign({}, data, { pays: [p] });
     const t = { m: 'card', amt: 2000, last4: '4321', appr: '0654321', brand: 'CAL VISA', src: 'term' };
     const r80 = RC.build(d(t), { fmt: '80' });
-    assert.ok(r80.rows.some((x) => x.t === 'lr' && x.a === 'אשראי CAL VISA 4321 · אישור 0654321' && x.b === '20.00'), JSON.stringify(r80.rows));
-    // 58 מ"מ – האישור בשורה נפרדת
-    const r58 = RC.build(d(t), { fmt: '58' });
-    assert.ok(r58.rows.some((x) => x.t === 'lr' && x.a === 'אשראי CAL VISA 4321' && x.b === '20.00'));
-    assert.ok(r58.rows.some((x) => x.t === 'lr' && /אישור 0654321/.test(x.a)));
-    // בלי brand – רק אישור; ידני – בלי אישור (כמו קודם)
-    assert.ok(RC.build(d(Object.assign({}, t, { brand: undefined })), { fmt: '80' }).rows.some((x) => x.a === 'אשראי 4321 · אישור 0654321'));
-    assert.ok(RC.build(d({ m: 'card', amt: 2000, last4: '4321', appr: '777', src: 'manual' }), { fmt: '80' }).rows.some((x) => x.a === 'אשראי 4321'));
+    const has = (rows, a, b) => rows.some((x) => x.t === 'lr' && x.a === a && x.b === b);
+    for (const f of ['80', '58']) {
+      const rr = RC.build(d(t), { fmt: f }).rows;
+      assert.ok(has(rr, 'אשראי', '20.00') && has(rr, 'שם כרטיס', 'CAL VISA') && has(rr, 'מספר כרטיס', '4321') && has(rr, 'מספר אישור', '0654321'), JSON.stringify(rr));
+    }
+    // בלי brand – בלי שורת שם כרטיס; ידני – בלי אישור (כמו קודם)
+    assert.ok(!RC.build(d(Object.assign({}, t, { brand: undefined })), { fmt: '80' }).rows.some((x) => x.a === 'שם כרטיס'));
+    const man = RC.build(d({ m: 'card', amt: 2000, last4: '4321', appr: '777', src: 'manual' }), { fmt: '80' }).rows;
+    assert.ok(has(man, 'מספר כרטיס', '4321') && !man.some((x) => x.a === 'מספר אישור'));
     // ערכים חריגים: last4 ארוך / brand עם מספר כרטיס – לא מודפסים
     const bad = RC.build(d(Object.assign({}, t, { last4: '4580123412344321', brand: 'VISA 4580123412344321' })), { fmt: 'a4' }).text;
-    assert.ok(!bad.includes('45801234') && !bad.includes('1234432') && bad.includes('אשראי VISA 4321 · אישור 0654321'), bad);
+    assert.ok(!bad.includes('45801234') && !bad.includes('1234432') && /שם כרטיס\s+VISA/.test(bad) && /מספר כרטיס\s+4321/.test(bad), bad);
   });
 });
 
@@ -394,14 +400,14 @@ describe('עיגול מזומן ו"לכבוד" בזיכוי (8.12.2026)', () => 
     const sale = { lines: [{ n: 'x', qty: 1, unit: 139 }], net: 118, vat: 21, gross: 139, rate: 18, soldAt: AT, rnd: 1, chg: 60 };
     const r = RC.build({ sale, pays: [{ m: 'cash', amt: 200 }], docs: [{ t: 'ir', id: 'a', no: 1 }] }, {});
     assert.ok(r.rows.some((x) => x.t === 'lr' && x.a === 'עיגול' && x.b === '+0.01'));
-    assert.ok(r.rows.some((x) => x.t === 'b' && /1\.40/.test(x.a)));
+    assert.ok(r.rows.some((x) => x.t === 'lrb' && /1\.40/.test(x.b)));
     const v = PC.vatIn(140, 18);
-    assert.ok(r.rows.some((x) => x.t === 'lr' && /מע"מ/.test(x.a) && x.b === RC.sh(v.vat)));
-    assert.ok(r.rows.some((x) => x.t === 'lr' && /לפני מע"מ/.test(x.a) && x.b === RC.sh(v.net)));
+    assert.ok(r.rows.some((x) => x.t === 'lr' && x.a === 'מע"מ' && x.b.startsWith(RC.sh(v.vat))));
+    assert.ok(r.rows.some((x) => x.t === 'lr' && /חייב במע"מ/.test(x.a) && x.b.startsWith(RC.sh(v.net))));
     const r2 = RC.build({ sale: Object.assign({}, sale, { rnd: -4, gross: 1234, net: 1046, vat: 188 }), pays: [], docs: [] }, {});
-    assert.ok(r2.rows.some((x) => x.a === 'עיגול' && x.b === '-0.04') && r2.rows.some((x) => x.t === 'b' && /12\.30/.test(x.a)));
+    assert.ok(r2.rows.some((x) => x.a === 'עיגול' && x.b === '-0.04') && r2.rows.some((x) => x.t === 'lrb' && /12\.30/.test(x.b)));
     const r3 = RC.build({ sale: Object.assign({}, sale, { rnd: 0 }), pays: [], docs: [] }, {});
-    assert.ok(!r3.rows.some((x) => x.a === 'עיגול') && r3.rows.some((x) => x.t === 'b' && /1\.39/.test(x.a)));
+    assert.ok(!r3.rows.some((x) => x.a === 'עיגול') && r3.rows.some((x) => x.t === 'lrb' && /1\.39/.test(x.b)));
   });
   it('PayCalc.cashDue (מסך התשלום) = אותו כלל כמו השרת (PC.cashRound) בכל סכום', () => {
     const { PayCalc } = require(path.join(ROOT, 'app-source/www/pos-pay.js'));

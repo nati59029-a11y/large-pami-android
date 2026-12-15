@@ -182,12 +182,16 @@ function cfgv(k){try{return root.PosUI?root.PosUI.cfg(k):undefined}catch(e){retu
 function receiptOfDoc(job){const R=root.PosReceipt,d=job.doc;if(!R||!d||!Array.isArray(d.lines))return null;const s=gSY()||{},b=s.biz||{};
  const fmt=String(d.fmt||'r80').replace(/^r/,'');
  const docs=(Array.isArray(d.docs)?d.docs:[]).filter(x=>x&&x.no!=null).map(x=>({t:x.t,no:x.no,id:x.id}));
- const data={hdr:{name:b.name||b.n||''},docs,pays:job.kind==='ret'?[]:(d.pays||[]),
+ const lg=cfgv('rcptLogoImg'),hl=cfgv('rcptHdr');
+ /* 15.12.2026: ראש הקבלה מההגדרות – לוגו (rcptLogoImg) ושורות מתחתיו (rcptHdr); בלי לוגו – שם העסק כמו קודם */
+ const data={hdr:{name:b.name||b.n||'',logo:typeof lg==='string'?lg:null,lines:typeof hl==='string'?hl:''},docs,pays:job.kind==='ret'?[]:(d.pays||[]),
   sale:{id:d.id,at:d.at,soldAt:d.at,lines:d.lines.map(l=>({n:l.name,unit:l.unit,qty:l.qty,disc:l.disc||0,promo:l.promo||null})),manDisc:d.manDisc||null,net:d.net!=null?d.net:(d.gross||d.total||0)-(d.vat||0),vat:d.vat||0,rate:cfgv('vatRate')||18,gross:(d.gross!=null?d.gross:(d.amt!=null?d.amt:(d.total||0)))-(job.kind==='ret'&&Number.isInteger(d.rnd)?d.rnd:0),rnd:Number.isInteger(d.rnd)?d.rnd:0,chg:d.chg||0,debt:d.debt||0,note:d.note||'',cust:d.cust||'',custName:typeof d.custName==='string'?d.custName:''}};
  /* 8.12.2026 עיגול מזומן: rnd – שורת "עיגול" והסה"כ המעוגל (PosReceipt). בהחזרה הסכום (amt) כבר כולל את העיגול – לכן gross = amt − rnd */
  /* החזרה: חשבונית הזיכוי מהשרת (posReturn → docs). בלי תשובה עדיין – PosReceipt מדפיס "ממתין למסמך" */
- const out=R.build(data,{fmt:fmt==='a4'?'a4':fmt==='58'?'58':'80',gift:job.kind==='gift',copy:!!job.copy,cashNo:d.cashierNo,cfg:{rcptFooter:cfgv('rcptFooter'),rcptQr:false,rcptBarcode:false,reprintMark:!!job.copy}/* 8.12.2026: כל עותק (copy:true – חשבוניות קודמות, "הדפסת עותק") מסומן "העתק"; ההדפסה הראשונה – בלי */});
- const lines=out.rows.map(r=>r.t==='hr'?{t:'line'}:r.t==='sp'?{t:'feed',n:12}:r.t==='lr'?{t:'cols',cols:[{text:String(r.a||''),w:0.68,align:'right'},{text:String(r.b||''),w:0.32,align:'left'}]}:r.t==='qr'?{t:'qr',data:String(r.a||''),size:0.5}:r.t==='bc'?{t:'barcode',data:String(r.a||''),format:'CODE128',h:60,text:true}:{t:'text',text:String(r.a||''),align:'center',bold:r.t==='b'});
+ const out=R.build(data,{fmt:fmt==='a4'?'a4':fmt==='58'?'58':'80',gift:job.kind==='gift',copy:!!job.copy,cashNo:d.cashierNo,cashName:d.cashierName,cfg:{rcptFooter:cfgv('rcptFooter'),rcptCashier:cfgv('rcptCashier'),rcptQr:false,rcptBarcode:false,reprintMark:!!job.copy}/* 8.12.2026: כל עותק (copy:true – חשבוניות קודמות, "הדפסת עותק") מסומן "העתק"; ההדפסה הראשונה – בלי */});
+ const lines=out.rows.map(r=>r.t==='hr'?{t:'line'}:r.t==='sp'?{t:'feed',n:12}:r.t==='img'?{t:'image',data:String(r.a||''),w:0.6}
+  :r.t==='r4'?{t:'cols',bold:r.b==='h',cols:(r.a||[]).map((x,i)=>({text:String(x==null?'':x),w:[0.46,0.12,0.21,0.21][i],align:i?'left':'right'}))}
+  :r.t==='lrb'?{t:'cols',bold:true,size:2,cols:[{text:String(r.a||''),w:0.5,align:'right'},{text:String(r.b||''),w:0.5,align:'left'}]}:r.t==='lr'?{t:'cols',cols:[{text:String(r.a||''),w:0.68,align:'right'},{text:String(r.b||''),w:0.32,align:'left'}]}:r.t==='qr'?{t:'qr',data:String(r.a||''),size:0.5}:r.t==='bc'?{t:'barcode',data:String(r.a||''),format:'CODE128',h:60,text:true}:{t:'text',text:String(r.a||''),align:'center',bold:r.t==='b'});
  return{width:fmt==='58'?384:576,lines}}
 function hookPrint(){const D=root.Devices;if(!D||typeof D.print!=='function'||D._w2)return false;const p0=D.print;
  D.print=function(job,o){try{if(job&&job.kind&&job.doc&&!job.receipt&&!job.img){const rc=receiptOfDoc(job);if(rc)job={id:String(job.doc.id||job.doc.no||'')+(job.kind==='sale'?'':'-'+job.kind)+(job.copy?'-c'+Date.now().toString(36):''),kind:job.kind,receipt:rc}}}catch(e){}return p0.call(this,job,o)};
