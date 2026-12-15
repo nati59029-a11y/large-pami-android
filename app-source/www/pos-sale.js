@@ -36,8 +36,9 @@ async function open(){if(S.open)return;if(!D()||!PC()||!UI()){if(typeof root.toa
 async function close(){if(!S.open)return;
  /* מכירה ששולמה ועוד לא נשמרה – נשארת שמורה במכשיר ומוצעת שוב בכניסה הבאה לקופה */
  if(S.pend){cartSave(true);S.cart=[];S.pend=null;S.cust=null;S.note='';S.manDisc=null;S.undo=null}
- else{if(S.cart.length){if(!(await UI().confirmBox('לצאת מהקופה? העגלה הפתוחה תבוטל. אפשר להשהות אותה קודם.','צא ובטל עגלה',{bad:1})))return;D().log('cartClear',{n:S.cart.length,why:'exit'});S.cart=[]}
-  if(!S.rst)cartDrop()}
+ /* 15.12.2026: יציאה מהקופה לא מוחקת את העגלה – היא נשמרת במכשיר וחוזרת בכניסה הבאה לקופה */
+ else if(S.cart.length){const c=CS();if(c)c.save(S.cart,{cust:S.cust||null,note:S.note||'',manDisc:S.manDisc||null,pend:null});D().log('cartKeep',{n:S.cart.length,why:'exit'});S.cart=[];S.cust=null;S.note='';S.manDisc=null;S.undo=null}
+ else if(!S.rst)cartDrop();
  clearTimeout(cartT);S.open=false;S.rst=false;document.removeEventListener('keydown',onKey,true);root.removeEventListener('resize',drawVL);NET_EV.forEach(n=>root.removeEventListener(n,netPaint));R.remove();R=null;VL=null;UI().setRoot(null);document.body.classList.remove('pos-on');try{root.PosCustomer&&root.PosCustomer.unmount()}catch(e){}}
 function back(){if(!S.open)return false;if(UI().closeTop())return true;if(S.q){setQ('');return true}close();return true}
 
@@ -277,14 +278,15 @@ async function cartRestore(){const c=CS();if(!c||S.cart.length||S.pend){S.rst=fa
  /* מכירה ששולמה – אולי נשמרה רגע לפני שהאפליקציה נסגרה: אם היא כבר ברשימת המכירות במכשיר (אותו reqId) – לא שואלים */
  if(pend){let sv=null;try{sv=((await D().getSales())||[]).find(z=>z&&z.reqId===pend.reqId)}catch(e){}
   if(sv){S.rst=false;c.clear();D().log('cartRestore',{pend:true,saved:sv.no});UI().toast('המכירה האחרונה כבר נשמרה ('+(sv.id||sv.no)+')');return}}
- const ok=await UI().confirmBox('נמצאה מכירה שלא הסתיימה – להמשיך?'+(pend?' התשלום ('+UI().fmt(pend.t.gross)+') כבר נגבה ועוד לא נשמר. אם לא ממשיכים – יש להחזיר אותו ללקוח.':''),'המשך המכירה');
+ /* עגלה רגילה (בלי תשלום) – חוזרת בלי שאלה; מי שלא רוצה אותה לוחץ "בטל עגלה" */
+ const ok=!pend||await UI().confirmBox('נמצאה מכירה שלא הסתיימה – להמשיך?'+(pend?' התשלום ('+UI().fmt(pend.t.gross)+') כבר נגבה ועוד לא נשמר. אם לא ממשיכים – יש להחזיר אותו ללקוח.':''),'המשך המכירה');
  /* מכירה ששולמה: "ביטול" / חזרה / Esc לא מוחקים. מחיקה רק באישור שני ומפורש; אחרת היא נטענת למסך ("שמירה חוזרת" או "בטל עגלה") ונשארת שמורה */
  let drop=!ok;if(!ok&&pend&&S.open)drop=await UI().confirmBox('למחוק את המכירה ששולמה ('+UI().fmt(pend.t.gross)+')? המכירה לא תירשם, ויש להחזיר ללקוח את התשלום ידנית.','בטל מכירה – הכסף הוחזר',{bad:1});
  S.rst=false;if(!S.open)return;
  if(S.cart.length||S.pend){cartSave(true);return}
  if(drop){D().log(pend?'pendDrop':'cartClear',pend?{reqId:pend.reqId,gross:pend.t.gross,why:'restore'}:{n:L.length,why:'restore'});c.clear();return}
  S.cart=L.map(l=>Object.assign({},l,{key:'l'+(++seq)}));S.sel='';S.cust=x&&x.cust||null;S.note=x&&typeof x.note==='string'?x.note:'';S.manDisc=x&&x.manDisc||null;S.pend=pend;S.chg=null;S.ask=null;
- D().log('cartRestore',{n:S.cart.length,pend:!!pend});cart();cust();UI().toast(pend?'המכירה שוחזרה – לחצו "שמירה חוזרת"':'המכירה שוחזרה')}
+ D().log('cartRestore',{n:S.cart.length,pend:!!pend});cart();cust();UI().toast(pend?'המכירה שוחזרה – לחצו "שמירה חוזרת"':'העגלה מהפעם הקודמת חזרה')}
 /* מכירה אחרונה (ס17): עותק, קבלת מתנה, שליחה */
 /* POS:W2: מספר המסמך הרשמי מהשרת (docs), לא מספר המכירה הפנימי (ב מ8). עוד אין – "ממתין למסמך" */
 const DOCN={ir:'חשבונית מס קבלה',inv:'חשבונית מס',rc:'קבלה',cr:'חשבונית זיכוי'};
