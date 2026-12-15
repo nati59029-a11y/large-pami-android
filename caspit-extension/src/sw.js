@@ -239,7 +239,7 @@ async function runHours(slot, months) {
     await STEP.login(r0);
     const A = await hoursAll(r0.tab, months);
     await hoursSend(A.list, months, U.rid('ch'));
-    out = Object.assign({ slot, st: A.br ? 'fail' : 'ok', at: Date.now() }, hoursInfo(A, months), A.br ? { code: A.br.code, msg: A.br.msg } : {}, A.back ? { back: A.back } : {});
+    out = Object.assign({ slot, st: A.br ? 'fail' : 'ok', at: Date.now() }, hoursInfo(A, months), A.br ? { code: A.br.code, msg: A.br.msg } : {}, A.br && A.br.brd ? { brd: A.br.brd } : {}, A.back ? { back: A.back } : {}); // 0.1.45: גם אבחון בחירת הסניף
   } catch (e) {
     const code = e && typeof e.code === 'string' ? e.code : 'tab';
     if (code === 'branch-restore') {
@@ -899,8 +899,11 @@ async function salesAll(tab, vars, ms, o) {
 // הרשימה עשויה להיות ag-grid עם שורות וירטואליות: גוללים עד הסוף (עד 300 גלילות / max שורות), כל שורה לפי row-index פעם אחת, וכל עובד (מזהה) פעם אחת.
 // פרטיות: שמות ושעות רק בהעלאה לשרת – לא בהודעות, לא ב-hrsSt ולא בדיווח הריצה (שם רק מספרים).
 const HRS_RE = /#\/employee-time-tracks\/(\d{1,12})(?:[/?]|$)/;
+// 0.1.45: רשימת עובדים מחולקת לעמודים – עד HRS_PAGES עמודים, וכל מעבר עמוד עד HRS_PG_MS לבדיקה שהעמוד התחלף
+const HRS_PAGES = 40, HRS_PG_MS = 15e3;
 // בתוך הדף: סריקת הרשימה (clickK = null) או לחיצה על "שעות לעובד" בשורה clickK. → { rows:[{ k, id, nm }], grid, cnt, noCtl } | { clicked } | { miss }
-const empIn = async (guard, max, clickK) => {
+// 0.1.45: clickNm – השם שנקרא בסריקה; במצב לחיצה, כשיש שם בשתי הקריאות והוא שונה → miss (לא לוחצים על עובד אחר)
+const empIn = async (guard, max, clickK, clickNm) => {
   const X = self.CxSel;
   if (!X.onPath(window, guard)) return { wrong: true };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -941,23 +944,27 @@ const empIn = async (guard, max, clickK) => {
   }
   const vp = grid ? ['.ag-body-viewport', '.ag-body-vertical-scroll-viewport', '.ag-center-cols-viewport'].map((c) => grid.querySelector(c)).find((e) => e && e.scrollHeight > e.clientHeight + 2) : null;
   const scrollTo = async (y) => { vp.scrollTop = y; vp.dispatchEvent(new Event('scroll')); await sleep(450); };
-  const got = new Map();
-  let noCtl = 0;
+  // 0.1.45: האב שגולל באמת (כמו במבצעים 0.1.40 – לפעמים זה לא .ag-body-viewport) – חוזר לראש העמוד לפני הקריאה
+  const sp = (() => { const r0 = grid && grid.querySelector('.ag-row[row-index]'); for (let e = r0 && r0.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(e).overflowY)) return e; return null; })();
+  const got = new Map(), none = new Set(), seenK = new Set();
   const take = () => {
     for (const [k, els] of rowsNow()) {
+      seenK.add(k);
       if (got.has(k)) continue;
       const ctl = ctlOf(els);
       if (clickK != null) {
         if (k !== clickK) continue;
         if (!ctl || X.denied(ctl)) return { miss: true };
+        if (clickNm) { const n1 = nameOf(els); if (n1 && n1 !== clickNm) return { miss: true }; }
         ctl.click();
         return { clicked: true };
       }
-      if (!ctl) { noCtl++; continue; }
+      if (!ctl) { none.add(k); continue; } // 0.1.45: כל שורה בלי "שעות לעובד" נספרת פעם אחת (קודם – בכל קריאה מחדש)
       if (got.size < max) got.set(k, { k, id: idOf(els, ctl), nm: nameOf(els) });
     }
     return null;
   };
+  if (sp && sp !== vp) { sp.scrollTop = 0; sp.dispatchEvent(new Event('scroll', { bubbles: true })); await sleep(450); }
   if (vp) await scrollTo(0);
   let r = take();
   for (let it = 0; !r && vp && it < 300 && got.size < max; it++) {
@@ -968,11 +975,32 @@ const empIn = async (guard, max, clickK) => {
     if (vp.scrollTop === y0) break;
   }
   if (!r && vp) r = take();
+  // 0.1.45 (כספית האמיתית 15.12: נקרא עובד אחד בלבד, הרשימה מחולקת לעמודים): שורות שלא צוירו – כמו במבצעים (0.1.40), גלילה של האב שגולל באמת
+  // אל אחרי השורה האחרונה שצוירה (selectors.js pvScrollLast), עד 20 פעמים: עד שנקראו כל השורות של העמוד לפי שורת הסיכום (first..last),
+  // עד שאין התקדמות בגלילה, או 3 גלילות בלי שורה חדשה. בלי לחיצה
+  const S0 = grid ? X.agSum(document) : {}, exp = S0.first != null && S0.last != null ? S0.last - S0.first + 1 : null;
+  for (let i = 0, idle = 0; !r && grid && i < 20 && idle < 3 && got.size < max; i++) {
+    if (clickK == null && exp != null && got.size + none.size >= exp) break;
+    const n0 = seenK.size;
+    if (X.pvScrollLast(document) == null) break;
+    await sleep(500);
+    r = take();
+    idle = seenK.size > n0 ? 0 : idle + 1;
+  }
   if (r) return r;
   if (clickK != null) return { miss: true };
   const g = grid && (grid.matches('[role=grid],[role=treegrid]') ? grid : grid.querySelector('[role=grid],[role=treegrid]'));
-  const pg = grid && Array.from(grid.querySelectorAll('.ag-paging-panel')).some(vis);
-  return { rows: [...got.values()].sort((a, b) => a.k - b.k), grid: !!grid, cnt: g ? +g.getAttribute('aria-rowcount') || 0 : 0, noCtl, paged: !!pg };
+  const pg = grid && Array.from(document.querySelectorAll('.ag-paging-panel')).some(vis);
+  const S = grid ? X.agSum(document) : {};
+  return { rows: [...got.values()].sort((a, b) => a.k - b.k), grid: !!grid, cnt: g ? +g.getAttribute('aria-rowcount') || 0 : 0, noCtl: none.size, paged: !!pg, sum: { first: S.first, last: S.last, total: S.total, page: S.page, pages: S.pages } };
+};
+// 0.1.45: בתוך הדף – סימן העמוד הנוכחי ברשימת העובדים (לבדיקה שהעמוד התחלף אחרי "הבא"). השורה הראשונה (t0) נשארת בזיכרון בלבד, לא נשלחת
+const empPgIn = (guard) => {
+  const X = self.CxSel;
+  if (!X.onPath(window, guard)) return { wrong: true };
+  const s = X.agSum(document), R = Array.from(document.querySelectorAll('.ag-row[row-index]')).filter((e) => e.getClientRects().length > 0 && !(e.closest && e.closest('.ag-floating-top,.ag-floating-bottom,.ag-header')));
+  const k0 = R.length ? Math.min(...R.map((e) => +e.getAttribute('row-index') || 0)) : -1, r0 = R.find((e) => (+e.getAttribute('row-index') || 0) === k0);
+  return { first: s.first, page: s.page, k0, t0: r0 ? X.norm(r0.textContent).slice(0, 80) : '' };
 };
 // בתוך הדף: בחירת חודש בדף השעות ("בחר חודש": שדה טקסט MM/YYYY, type=month או select). לוח שנה / פורמט לא מוכר → לא נוגעים ({ ok:false, why })
 const monthIn = async (ym, guard) => {
@@ -1044,13 +1072,58 @@ async function hoursBr(tab, months) {
     if (!L.ok) throw P.err('hours-list', `רשימת העובדים לא נמצאה בכספית (צעד ${(L.miss || 0) + 1})`);
   };
   await list();
-  await guardBo(tab);
-  const sc = await inIso(tab, empIn, [GUARD, max, null]);
-  if (sc && sc.wrong) throw wrongPage();
-  if (!sc || !Array.isArray(sc.rows) || !sc.rows.length) throw P.err('hours-list', 'לא נמצאו עובדים עם "שעות לעובד" ברשימה');
-  const out = { emps: [], seen: sc.rows.length, skip: 0, wrong: 0, out: 0, pm: { ok: 0, bad: 0, none: 0, why: '' }, grid: !!sc.grid, cnt: sc.cnt || 0, noCtl: sc.noCtl || 0, paged: !!sc.paged };
+  const scan = async (n) => { await guardBo(tab); const r = await inIso(tab, empIn, [GUARD, n, null]); if (r && r.wrong) throw wrongPage(); return r; };
+  const pgSig = async () => { await guardBo(tab); const r = await inIso(tab, empPgIn, [GUARD]).catch(() => null); if (r && r.wrong) throw wrongPage(); return r; };
+  const same = (a, b) => (a.first != null || b.first != null ? a.first === b.first : a.page != null || b.page != null ? a.page === b.page : a.k0 === b.k0 && a.t0 === b.t0);
+  const fwd = (q, b) => (q.first != null && b.first != null ? q.first > b.first : q.page != null && b.page != null ? q.page > b.page : true);
+  // 0.1.45: "הבא" של מחלק העמודים – אותה לחיצה מוגבלת כמו במבצעים (selectors.js pvNext: רק ref=btNext ב-RTL, לא מושבת, לא קישור / טופס),
+  // ובדיקה שהעמוד באמת התקדם (סבב בדיקה 1): first / page גדולים מקודם; בלי שורת סיכום – רק שהשורה הראשונה התחלפה.
+  // → '' (עבר) או קוד קצר: disabled (העמוד האחרון) / not-found / back (העמוד התחלף אחורה / לא התקדם) / stuck / …
+  const nextPg = async () => {
+    const b = await pgSig();
+    if (!b) return 'err';
+    await guardBo(tab);
+    const k = await inIso(tab, pvNextIn, [GUARD]).catch(() => null);
+    if (k && k.wrong) throw wrongPage();
+    if (!k || !k.done) return k ? (k.found ? String(k.err || 'refused').slice(0, 12) : 'not-found') : 'err';
+    let moved = false;
+    for (const end = Date.now() + HRS_PG_MS; Date.now() < end;) {
+      await sleep(700);
+      const q = await pgSig();
+      if (q && (q.k0 >= 0 || q.first != null) && !same(q, b)) { if (fwd(q, b)) { await sleep(700); return ''; } moved = true; }
+    }
+    return moved ? 'back' : 'stuck';
+  };
+  // 0.1.45 (כספית האמיתית 15.12: נקרא עובד אחד, paged): כל העמודים של הרשימה – בכל עמוד גלילה לשורות שלא צוירו (empIn), ואז "הבא"
+  let sc = await scan(max);
+  if (!sc || !Array.isArray(sc.rows)) throw P.err('hours-list', 'לא נמצאו עובדים עם "שעות לעובד" ברשימה');
+  const rows = [], pgAt = [], ks = new Set();
+  let pgN = 0, pgErr = '', noCtl = 0, tot = null;
+  for (;;) {
+    const s0 = sc.sum || {};
+    pgAt.push(s0.first != null ? s0.first : null);
+    // סבב בדיקה 1: שורה (row-index) שכבר נאספה בעמוד קודם – לא מוסיפים, והרשימה מסומנת חלקית (dup → short, בלי empty)
+    let dup = false;
+    for (const x of sc.rows) { if (ks.has(x.k)) { dup = true; continue; } ks.add(x.k); rows.push(Object.assign(x, { pg: pgN })); }
+    pgN++; noCtl += sc.noCtl || 0;
+    if (s0.total != null) tot = Math.max(tot || 0, s0.total);
+    if (dup) { pgErr = 'dup'; break; }
+    if (!sc.paged || rows.length >= max) break;
+    if ((s0.total != null && s0.last != null && s0.last >= s0.total) || (s0.page != null && s0.pages != null && s0.page >= s0.pages)) break;
+    if (pgN >= HRS_PAGES) { pgErr = 'max'; break; }
+    const e = await nextPg();
+    if (e) { if (e !== 'disabled') pgErr = e; break; }
+    sc = await scan(max - rows.length);
+    if (!sc || !Array.isArray(sc.rows)) { pgErr = 'scan'; break; }
+  }
+  if (!rows.length) throw P.err('hours-list', 'לא נמצאו עובדים עם "שעות לעובד" ברשימה');
+  // מגן (0.1.45): נקראו פחות שורות מהמספר הכולל בשורת הסיכום (עובדים + שורות בלי "שעות לעובד" – סבב בדיקה 1: שורה בלי הפקד נקראה, היא לא חסרה),
+  // או שמעבר העמודים נכשל → הרשימה חלקית: בלי empty לסניף הזה (hoursSend – hours-empty-list)
+  const short = !!pgErr || (tot != null && rows.length + noCtl < tot);
+  const out = Object.assign({ emps: [], seen: rows.length, skip: 0, wrong: 0, out: 0, pm: { ok: 0, bad: 0, none: 0, why: '' }, grid: !!sc.grid, cnt: sc.cnt || 0, noCtl, paged: !!sc.paged, tot, pages: pgN },
+    pgErr ? { pgErr } : {}, short ? { short: 1 } : {});
   const ids = new Set();
-  let inList = true, prev = null;
+  let inList = true, prev = null, curPg = pgN - 1;
   // 0.1.25: הקובץ באמת של העובד? השם בכותרת הקובץ מול השם ברשימה; בלי שם – קובץ זהה לקובץ של העובד הקודם (עם שורות) = לא שלו
   const whose = (g, nm) => { const s0 = HR.sameName(g.p.nm, nm); if (s0 !== null) return s0; return !(prev && g.p.rows.length && sameBytes(g.f.bytes, prev)); };
   // 0.1.35: קובץ CSV שלא פוענח – ניסיון נוסף עם מפריד אחר (טאב / נקודה-פסיק / פסיק; עד 0.1.34 המפריד נקבע רק לפי השורה הראשונה, שבקובץ עם כותרת
@@ -1069,14 +1142,19 @@ async function hoursBr(tab, months) {
     if (!p.ok) throw P.err('hours-format', `קובץ השעות מכספית במבנה לא מוכר (${R.length} שורות) – השעות לא נשלחו`, { fmt: Object.assign(hrsFmt(R), { why: p.why, at: out.emps.length + out.skip, d: S.fileDiag(R, fk) }) });
     return { f, R, p };
   };
-  for (const row of sc.rows) {
+  for (const row of rows) {
     let id = row.id;
     if (id && ids.has(id)) continue;
-    if (id) { inList = false; if (!(await hrsOpen(tab, id))) { out.skip++; continue; } }
+    if (id) { inList = false; if (!(await hrsOpen(tab, id))) { out.skip++; continue; } } // יש מזהה מהקישור – ישר לדף השעות, בלי הרשימה ובלי עמודים
     else {
-      if (!inList) await list();
+      // 0.1.45: העובד בעמוד אחר – חזרה לרשימה (עמוד 1) ו"הבא" עד העמוד שלו, ובדיקה שזה אותו עמוד (שורת הסיכום – גם בעמוד 1); לא הגיע → מדלגים (skip)
+      if (!inList || curPg > row.pg) { await list(); curPg = 0; }
+      let pe = '';
+      while (!pe && curPg < row.pg) { pe = await nextPg(); if (!pe) curPg++; }
+      if (!pe && pgAt[row.pg] != null) { const q = await pgSig(); if (!q || q.first !== pgAt[row.pg]) pe = 'page'; }
+      if (pe) { out.skip++; inList = false; continue; }
       await guardBo(tab);
-      const c = await inIso(tab, empIn, [GUARD, max, row.k]);
+      const c = await inIso(tab, empIn, [GUARD, max, row.k, row.nm || '']);
       if (c && c.wrong) throw wrongPage();
       if (!c || !c.clicked) { out.skip++; inList = true; continue; }
       id = await hrsWaitId(tab, 20e3);
@@ -1155,7 +1233,8 @@ async function hoursAll(tab, months) {
     if (x.err) {
       const e = x.err, code = e && typeof e.code === 'string' ? e.code : 'tab';
       if (['wrong-page', 'needs-login'].includes(code)) throw e;
-      if (!out.br) out.br = Object.assign({ code: code === 'hours-format' ? code : 'hours-branch', msg: (name + ': ' + String((e && e.message) || P.msgOf(code))).slice(0, 260) }, e.fmt ? { fmt: e.fmt } : {});
+      // 0.1.45: כמו במכירות – גם אבחון בחירת הסניף (brd, vals), כדי שיגיע ב-info.brd (brdTop) ולא רק "לא נקלטה"
+      if (!out.br) out.br = Object.assign({ code: code === 'hours-format' ? code : 'hours-branch', msg: (name + ': ' + String((e && e.message) || P.msgOf(code))).slice(0, 260) }, e.fmt ? { fmt: e.fmt } : {}, e.vals ? { vals: e.vals } : {}, e.brd ? { brd: e.brd } : {});
     } else out.list.push({ br: name, r: x.res });
     if (x.back) break;
   }
@@ -1165,6 +1244,7 @@ async function hoursAll(tab, months) {
 // 0.1.15: עם caps.hours2 – גם empty: עובדים שהיצוא שלהם הצליח בלי אף שורה בחודש, ושנשלחו בעבר עם שורות לאותו סניף+חודש (hrsSeen – רק להם יש מה למחוק).
 // השרת מוחק רק את המסמכים שלהם באותו סניף+חודש. מעצור (HR.emptyPick): כל העובדים בסניף ריקים / יותר מ-2 → בלי empty, x.zw = 'hours-empty-many'.
 // החזרה לחודש הנוכחי לא אושרה (zOff) → בלי empty לסניף, x.zw = 'hours-empty-month'
+// 0.1.45: רשימת העובדים נקראה חלקית (short – פחות מהמספר הכולל בשורת הסיכום, או מעבר עמודים שנכשל) → בלי empty לסניף, x.zw = 'hours-empty-list'
 async function hoursSend(list, months, run, log) {
   let n = 0;
   const cl = await api(), h2 = !!((await get('caps')) || {}).hours2, seen = (await get('hrsSeen')) || {};
@@ -1175,7 +1255,8 @@ async function hoursSend(list, months, run, log) {
       let empty = [];
       if (h2) {
         const pk = HR.emptyPick(x.r.emps, ym, seen[key], 2);
-        if (pk.ids.length && x.r.zOff) x.zw = 'hours-empty-month';
+        if (x.r.short) { if (pk.ids.length || pk.warn) x.zw = 'hours-empty-list'; } // 0.1.45: רשימת העובדים נקראה חלקית – לא מוחקים לפיה (אזהרה רק כשהיו מועמדים)
+        else if (pk.ids.length && x.r.zOff) x.zw = 'hours-empty-month';
         else if (pk.warn) x.zw = pk.warn;
         else empty = pk.ids;
       }
@@ -1191,10 +1272,13 @@ async function hoursSend(list, months, run, log) {
   return n;
 }
 // מספרים בלבד (בלי שמות ושעות) – לחלון התוסף ולדיווח הריצה
+// 0.1.45: lst – לכל סניף (באותו סדר כמו brs) אבחון הרשימה: tot (המספר הכולל בשורת הסיכום, null אם אין), pages (עמודים שנקראו), noCtl (שורות בלי "שעות לעובד"),
+// grid (1 = ag-grid), cnt (aria-rowcount); ורק כשיש – pe (קוד קצר של כישלון מעבר העמודים) ו-short (נקראו פחות מהמספר הכולל)
+const hrsLst = (r) => Object.assign({ tot: r.tot != null ? r.tot : null, pages: r.pages || 0, noCtl: r.noCtl || 0, grid: r.grid ? 1 : 0, cnt: r.cnt || 0 }, r.pgErr ? { pe: r.pgErr } : {}, r.short ? { short: 1 } : {});
 function hoursInfo(A, months) {
   const pm = A.list.reduce((a, x) => ({ ok: a.ok + x.r.pm.ok, bad: a.bad + x.r.pm.bad, none: a.none + x.r.pm.none, why: a.why || x.r.pm.why }), { ok: 0, bad: 0, none: 0, why: '' });
   return Object.assign({ m: months, brs: A.list.map((x) => [x.br, x.r.seen, x.r.emps.filter((e) => Object.keys(e.m).length).length, x.r.emps.reduce((s0, e) => s0 + Object.values(e.m).reduce((a, r) => a + r.length, 0), 0)]) },
-    months.length > 1 ? { pm } : {}, A.list.some((x) => x.zw) ? { warn: A.list.find((x) => x.zw).zw } : {}, A.list.some((x) => x.r.skip) ? { skip: A.list.reduce((a, x) => a + x.r.skip, 0) } : {}, A.list.some((x) => x.r.wrong) ? { wrong: A.list.reduce((a, x) => a + (x.r.wrong || 0), 0) } : {}, A.list.some((x) => x.r.paged) ? { paged: true } : {}, A.list.some((x) => x.r.ncol) ? { ncol: A.list.reduce((a, x) => a + (x.r.ncol || 0), 0) } : {});
+    months.length > 1 ? { pm } : {}, A.list.some((x) => x.zw) ? { warn: A.list.find((x) => x.zw).zw } : {}, A.list.some((x) => x.r.skip) ? { skip: A.list.reduce((a, x) => a + x.r.skip, 0) } : {}, A.list.some((x) => x.r.wrong) ? { wrong: A.list.reduce((a, x) => a + (x.r.wrong || 0), 0) } : {}, A.list.some((x) => x.r.paged) ? { paged: true } : {}, A.list.some((x) => x.r.ncol) ? { ncol: A.list.reduce((a, x) => a + (x.r.ncol || 0), 0) } : {}, A.list.length ? { lst: A.list.map((x) => hrsLst(x.r)) } : {});
 }
 
 // ---------- יתרות הקפה (0.1.21) ----------

@@ -333,7 +333,10 @@ describe('רובוט כספית – cxBotTok ו-cxBot', () => {
     // 27.11.2026: "פירוט פקד הסניף" – brd מדיווח ריצה שנכשל (flags.br.brd) מגיע ל"הריצות האחרונות" מסונן: שדות לא צפויים / אירוע לא מוכר נזרקים
     const DG = { found: true, tag: 'div', sel: false, ms: true, act: false, open: true, cur: 'יהודה הנשיא', nOpt: 2, dlg: [{ kw: true, btns: ['אישור'], el: 'x' }], keys: ['l:store'], html: '<b>owner@x.co.il</b>' };
     const h3 = await okb(TOK, { op: 'hello', mode: 'sync' });
-    await okb(TOK, { op: 'report', run: h3.runId, kind: 'run', st: 'fail', err: { code: 'branch-switch', msg: 'x', step: 'sales' }, steps: [], info: { flags: { br: { code: 'branch-switch', msg: 'x', brd: { want: 'נחל לכיש', tries: [{ pre: DG, post: DG, ev: ['focus', 'click', 'evil'], shown: false, rel: 'zz', pw: '1' }] } } } } });
+    await okb(TOK, { op: 'report', run: h3.runId, kind: 'run', st: 'fail', err: { code: 'branch-switch', msg: 'x', step: 'sales' }, steps: [], info: { days: [today], flags: { br: { code: 'branch-switch', msg: 'x', brd: { want: 'נחל לכיש', tries: [{ pre: DG, post: DG, ev: ['focus', 'click', 'evil'], shown: false, rel: 'zz', pw: '1' }] } }, hrs: { code: 'hours-format', msg: 'x', fmt: { n: 6 } } } } });
+    // 15.12.2026: דיווח רגיל (עם days) נשמר במלואו – קודם ה-flags הוחלפו ב-{ code, msg } בכל ריצה
+    const raw3 = (await adm().doc(`b/${A}/cxBotRun/${h3.runId}`).get()).data();
+    assert.deepEqual(raw3.info.flags.hrs.fmt, { n: 6 }, 'fmt לא נמחק'); assert.equal(raw3.info.flags.br.brd.want, 'נחל לכיש');
     const rb = (await ok('cxBotTok', MGR, { op: 'info' })).runs.find((x) => x.id === h3.runId);
     assert.equal(rb.brd.length, 1);
     const b0 = rb.brd[0], t0 = b0.tries[0];
@@ -341,6 +344,12 @@ describe('רובוט כספית – cxBotTok ו-cxBot', () => {
     assert.deepEqual(t0.pre, { found: true, tag: 'div', sel: false, ms: true, act: false, open: true, cur: 'יהודה הנשיא', nOpt: 2, dlg: [{ kw: true, btns: ['אישור'] }], keys: ['l:store'] });
     assert.equal(t0.after, null); assert.ok(!JSON.stringify(rb.brd).includes('owner@') && !('pw' in t0));
     assert.equal((await ok('cxBotTok', MGR, { op: 'info' })).runs.find((x) => x.id === h.runId).brd, null, 'בלי brd – null');
+    // דיווח גדול מדי (מעל 8000): days + flags בקוד והודעה בלבד, ופירוט פקד הסניף הקטן נשמר
+    const h4 = await okb(TOK, { op: 'hello', mode: 'sync' });
+    await okb(TOK, { op: 'report', run: h4.runId, kind: 'run', st: 'fail', err: { code: 'branch-switch', msg: 'x', step: 'sales' }, steps: [], info: { days: [today], big: 'y'.repeat(9000), flags: { hrs: { code: 'hours-format', msg: 'm', fmt: { n: 6 } }, br: { code: 'branch-switch', msg: 'x', brd: { want: 'נחל לכיש', tries: [] } } } } });
+    const raw4 = (await adm().doc(`b/${A}/cxBotRun/${h4.runId}`).get()).data();
+    assert.equal(raw4.info.big, undefined); assert.deepEqual(raw4.info.days, [today]);
+    assert.deepEqual(raw4.info.flags.hrs, { code: 'hours-format', msg: 'm' }); assert.equal(raw4.info.flags.br.brd.want, 'נחל לכיש');
     const h2 = await okb(TOK, { op: 'hello', mode: 'sync' });
     await okb(TOK, { op: 'report', run: h2.runId, kind: 'run', st: 'ok', steps: [], info: { prod: true, flags: {} } });
     assert.equal((await dev()).bw, null, 'ריצה תקינה מנקה את האזהרה');
