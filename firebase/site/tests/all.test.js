@@ -75,6 +75,9 @@ require('./113-app-status'); // א7: גשר הסטטוס מהאפליקציה �
 // === א4 – התחלה ===
 require('./112-site-data-copy'); // כלי העתקת נתוני האתר למסד site (פרויקטי דמה נפרדים)
 // === א4 – סוף ===
+// === ב1 – התחלה ===
+require('./114-site-mode-off'); // מתג SITE_MODE: כל 86 הייצואים כבויים בלי גישה למסד (בלי אמולטור, תהליך נפרד)
+// === ב1 – סוף ===
 require('./90-coverage');
 const H = require('./helpers');
 after(async () => { try { (await H.getEnv()).cleanup(); } catch (e) { /* האמולטור כבר נסגר */ } });

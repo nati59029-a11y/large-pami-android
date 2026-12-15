@@ -13,6 +13,10 @@
 #   inspect (קריאה בלבד), site-db-create (מסד Firestore בשם site), site-hosting-create (אתר Hosting נפרד לחנות),
 #   site-functions (codebase site בלבד, בקבוצות – לקח Quota), site-rules (חוקי מסד site). אין מחיקה בשום אפשרות.
 #   storage-rules מפרסם את storage.rules המאוחד (אפליקציה + אתר, bucket אחד). לייצור חלק האתר מוסר לפני הפרסום (האתר לא הושק שם).
+# ב1 (14.12.2026, בעל העסק: "תעביר את התשתית כשהאתר כבוי") – site-hosting-create, site-functions ו-site-rules מותרים גם ל-largpeami, רק כש:
+#   מופעל מ-main, המזהה הוקלד פעמיים, הוקלד prod_site=site-off-to-largpeami, ו-firebase/site/functions/.env.largpeami קובע SITE_MODE=off.
+#   רק אחרי כל אלה התהליך מגדיר PROD_SITE_OK לסקריפט (site-align-cloud.js), ו-DEPLOY_PROD_SITE=largpeami רק לשני צעדי הפרסום
+#   (site-functions, site-rules) – predeploy-guard.js מתיר בייצור רק functions ו-firestore. בלי אישור ידני ב-environment (החלטה ה8).
 name: Deploy Firebase (manual)
 
 on:
@@ -51,6 +55,11 @@ on:
         description: "הקלד deploy-<מה>-to-<פרויקט>, למשל deploy-functions-to-largpeami-test-f4691"
         required: true
         type: string
+      prod_site:
+        description: "רק ל-site-hosting-create / site-functions / site-rules ב-largpeami (מ-main): הקלד site-off-to-largpeami. אחרת השאר ריק"
+        required: false
+        type: string
+        default: ""
 
 concurrency:
   group: deploy-firebase-${{ inputs.project }}
@@ -70,6 +79,7 @@ jobs:
           PC: ${{ inputs.project_confirm }}
           W: ${{ inputs.what }}
           C: ${{ inputs.confirm }}
+          PS: ${{ inputs.prod_site }}
         run: |
           case "$GITHUB_REF" in
             refs/heads/feature/multi-business|refs/heads/main) ;;
@@ -79,8 +89,15 @@ jobs:
           case "$P" in largpeami|largpeami-test-f4691) ;; *) echo "::error::פרויקט לא מוכר"; exit 1 ;; esac
           # א8: אפשרויות האתר – רק בפרויקט הבדיקה (גם אם יופעלו מ-main)
           # 14.12.2026 (בעל העסק): site-db-create (יצירת מסד site בלבד, בלי מחיקה) ו-inspect מותרים גם ל-largpeami – בלי המסד לא עולות לשם פונקציות
+          # ב1 (14.12.2026): ל-largpeami – רק מ-main ועם prod_site=site-off-to-largpeami (האתר עולה כבוי)
           case "$W" in site-hosting-create|site-functions|site-rules)
-            [ "$P" = "largpeami-test-f4691" ] && [ "$PC" = "largpeami-test-f4691" ] || { echo "::error::$W מותר רק בפרויקט הבדיקה largpeami-test-f4691 – חסום ל-largpeami"; exit 1; } ;;
+            if [ "$P" = "largpeami" ]; then
+              [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::$W ל-largpeami מותר רק מ-main"; exit 1; }
+              [ "$PC" = "largpeami" ] || { echo "::error::מזהה הפרויקט שהוקלד שוב לא זהה"; exit 1; }
+              [ "$PS" = "site-off-to-largpeami" ] || { echo "::error::$W ל-largpeami: בשדה prod_site צריך להקליד בדיוק site-off-to-largpeami"; exit 1; }
+            else
+              [ "$P" = "largpeami-test-f4691" ] && [ "$PC" = "largpeami-test-f4691" ] || { echo "::error::$W מותר רק בפרויקט הבדיקה largpeami-test-f4691 או ב-largpeami (מ-main, עם prod_site)"; exit 1; }
+            fi ;;
           esac
           [ "$P" = "$PC" ] || { echo "::error::מזהה הפרויקט שהוקלד שוב לא זהה"; exit 1; }
           [ "$C" = "deploy-$W-to-$P" ] || { echo "::error::קלט האישור צריך להיות בדיוק deploy-$W-to-$P"; exit 1; }
@@ -380,14 +397,26 @@ jobs:
           echo "פורסם $W ל-$P" >> "$GITHUB_STEP_SUMMARY"
 
       # ---------- א8: אתר החנות – פרויקט הבדיקה בלבד ----------
-      - name: Site guard (test project only, site config points only to the site database)
+      - name: Site guard (test project, or largpeami with the site off; site config points only to the site database)
         if: inputs.what == 'inspect' || startsWith(inputs.what, 'site-')
         env:
           P: ${{ inputs.project }}
           W: ${{ inputs.what }}
+          PS: ${{ inputs.prod_site }}
         run: |
           # 14.12.2026 (בעל העסק): site-db-create ו-inspect מותרים גם ל-largpeami
-          [ "$P" = "largpeami-test-f4691" ] || { [ "$P" = "largpeami" ] && { [ "$W" = "site-db-create" ] || [ "$W" = "inspect" ]; }; } || { echo "::error::רק פרויקט הבדיקה – מסרב"; exit 1; }
+          # ב1: site-hosting-create / site-functions / site-rules ל-largpeami – רק מ-main, עם prod_site, וכשהאתר כבוי ב-.env.largpeami
+          if [ "$P" = "largpeami" ] && { [ "$W" = "site-hosting-create" ] || [ "$W" = "site-functions" ] || [ "$W" = "site-rules" ]; }; then
+            [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::רק מ-main – מסרב"; exit 1; }
+            [ "$PS" = "site-off-to-largpeami" ] || { echo "::error::חסר האישור prod_site=site-off-to-largpeami – מסרב"; exit 1; }
+            grep -qx 'SITE_MODE=off' firebase/site/functions/.env.largpeami || { echo "::error::firebase/site/functions/.env.largpeami חייב לקבוע SITE_MODE=off – מסרב"; exit 1; }
+            [ "$(grep -c '^SITE_MODE=' firebase/site/functions/.env.largpeami)" = "1" ] || { echo "::error::SITE_MODE מוגדר יותר מפעם אחת ב-.env.largpeami – מסרב"; exit 1; }
+            ! grep -q '^SITE_MODE=' firebase/site/functions/.env || { echo "::error::SITE_MODE לא נקבע ב-.env המשותף – מסרב"; exit 1; }
+            echo "PROD_SITE_OK=site-off-to-largpeami" >> "$GITHUB_ENV"
+            echo "אתר החנות ל-largpeami: $W, האתר כבוי (SITE_MODE=off)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            [ "$P" = "largpeami-test-f4691" ] || { [ "$P" = "largpeami" ] && { [ "$W" = "site-db-create" ] || [ "$W" = "inspect" ]; }; } || { echo "::error::רק פרויקט הבדיקה – מסרב"; exit 1; }
+          fi
           # הגנה מפני דריסת חוקי האפליקציה: ב-firebase/site/firebase.json מוגדר רק מסד site, וה-codebase הוא site
           node -e "const j=require('./firebase/site/firebase.json');const f=j.firestore;if(!Array.isArray(f)||f.length!==1||f[0].database!=='site'){console.error('::error::firebase/site/firebase.json חייב להגדיר רק את מסד site');process.exit(1)}const fn=j.functions;if(!Array.isArray(fn)||fn.length!==1||fn[0].codebase!=='site'){console.error('::error::firebase/site/firebase.json חייב להגדיר רק codebase site');process.exit(1)}"
 
@@ -444,7 +473,8 @@ jobs:
         working-directory: firebase
         env:
           P: ${{ inputs.project }}
-          GEMINI_API_KEY_TEST: ${{ secrets.GEMINI_API_KEY_TEST }}
+          # ב1/א4: מפתח הבדיקה רק לפרויקט הבדיקה. בייצור הסקריפט לא יוצר את GEMINI_API_KEY (רק בודק שקיים)
+          GEMINI_API_KEY_TEST: ${{ inputs.project == 'largpeami-test-f4691' && secrets.GEMINI_API_KEY_TEST || '' }}
         run: node scripts/site-align-cloud.js site-secrets "$P"
 
       - name: Deploy site indexes and functions
@@ -453,7 +483,9 @@ jobs:
         env:
           ONLY: ${{ steps.sitenames.outputs.only }}
           P: ${{ inputs.project }}
-          DEPLOY_TEST_PROJECT: ${{ inputs.project }}
+          DEPLOY_TEST_PROJECT: ${{ inputs.project == 'largpeami-test-f4691' && inputs.project || '' }}
+          # ב1/א6: רק בשני צעדי פרסום האתר, ורק לייצור. predeploy-guard.js מתיר בייצור רק functions ו-firestore (מסד site)
+          DEPLOY_PROD_SITE: ${{ inputs.project == 'largpeami' && env.PROD_SITE_OK == 'site-off-to-largpeami' && 'largpeami' || '' }}
         run: |
           # ערכי ברירת מחדל לפרמטרים בלי ערך (כמו בצעד הפונקציות של האפליקציה). רק על השרת הזה, לא נשמר במאגר.
           (cd functions && node -e "
@@ -473,7 +505,8 @@ jobs:
         working-directory: firebase/site
         env:
           P: ${{ inputs.project }}
-          DEPLOY_TEST_PROJECT: ${{ inputs.project }}
+          DEPLOY_TEST_PROJECT: ${{ inputs.project == 'largpeami-test-f4691' && inputs.project || '' }}
+          DEPLOY_PROD_SITE: ${{ inputs.project == 'largpeami' && env.PROD_SITE_OK == 'site-off-to-largpeami' && 'largpeami' || '' }}
         run: |
           firebase firestore:databases:get site --project "$P" --non-interactive > /dev/null 2>&1 || { echo "::error::מסד site לא קיים (או לא נקרא) – מריצים קודם site-db-create"; exit 1; }
           firebase deploy --only firestore:rules --project "$P" --non-interactive --debug > deploy.log 2>&1 || { grep -E "firebaserules|\[rules\]|Error" deploy.log | grep -viE "authorization|bearer|token" | cut -c1-1500 | tail -40; exit 1; }

@@ -5,16 +5,41 @@
 //                         סודות שהאתר צריך (קיים/חסר בלבד), והרשאת Storage לקרוא מ-Firestore. לא כותב כלום.
 //   site-db-create      – יוצר מסד Firestore בשם site באותו אזור כמו (default), עם הגנת מחיקה. אם קיים – לא עושה כלום.
 //   site-hosting-create – יוצר אתר Hosting נפרד לחנות (siteName). אם קיים בפרויקט – לא עושה כלום.
-//   site-secrets        – הסודות של שרת האתר (BACKUP_MASTER_KEY, GEMINI_API_KEY): נוצר רק סוד שחסר (404), סוד קיים לא נדרס.
-// הגנות: רק largpeami-test-f4691 (נבדק כאן ובתהליך). אין מחיקה בשום מצב. לא מודפסים סודות, אסימונים או תוכן חוקים.
+//   site-secrets        – הסודות של שרת האתר (SITE_BACKUP_MASTER_KEY, GEMINI_API_KEY): נוצר רק סוד שחסר (404), סוד קיים לא נדרס.
+//                         ב1/א4 (14.12.2026): בייצור נוצר רק SITE_BACKUP_MASTER_KEY (ערך אקראי). סודות האפליקציה (BACKUP_MASTER_KEY, GEMINI_API_KEY)
+//                         רק נבדקים שהם קיימים – אם חסר, עוצרים. אין ערך זמני ואין GEMINI_API_KEY_TEST בייצור.
+// הגנות: largpeami-test-f4691 – הכול. largpeami (ב1/א3, 14.12.2026): inspect ו-site-db-create כמו קודם; site-hosting-create ו-site-secrets
+//   רק כש-PROD_SITE_OK=site-off-to-largpeami (התהליך מגדיר אותו רק אחרי כל ההגנות) וגם GITHUB_REF=refs/heads/main. כל מצב אחר – מסרב.
+// אין מחיקה בשום מצב. לא מודפסים סודות, אסימונים או תוכן חוקים. בייצור inspect מדפיס ספירות הזמנות רק כ"0 / יותר מ-0" (המאגר ציבורי).
 // דורש GOOGLE_APPLICATION_CREDENTIALS (חשבון השירות של פרויקט הבדיקה, נבדק בתהליך). אופציונלי: DEPLOYED_FUNCTIONS_FILE (קובץ עם פלט functions:list --json; קובץ ולא משתנה סביבה – סבב 2, מגבלת 128KB למשתנה).
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
 const TEST_PROJECT = 'largpeami-test-f4691';
+const PROD_PROJECT = 'largpeami';
+const PROD_SITE_OK = 'site-off-to-largpeami';
 const SITE_DB = 'site';
-const SITE_SECRETS = ['BACKUP_MASTER_KEY', 'GEMINI_API_KEY'];
+// ב1/א5: לשרת האתר סוד גיבוי משלו (SITE_BACKUP_MASTER_KEY); GEMINI_API_KEY משותף עם האפליקציה (החלטה ה3)
+const SITE_SECRETS = ['SITE_BACKUP_MASTER_KEY', 'GEMINI_API_KEY'];
+// ב1/א4: בייצור – סודות האפליקציה רק נבדקים; נוצר רק סוד האתר
+const PROD_CHECK_ONLY = ['BACKUP_MASTER_KEY', 'GEMINI_API_KEY'];
+const PROD_CREATE = ['SITE_BACKUP_MASTER_KEY'];
+// ב1/א7: inspect מציג קיים/חסר ומספר גרסה (בלי ערך) לכל אלה
+const INSPECT_SECRETS = ['BACKUP_MASTER_KEY', 'GEMINI_API_KEY', 'SITE_BACKUP_MASTER_KEY'];
+const MODES = ['inspect', 'site-db-create', 'site-hosting-create', 'site-secrets'];
+
+// ב1/א3: השער. מחזיר null כשמותר, או הודעת סירוב. טהור – נבדק ב-firebase/tests/site-align-cloud-guard.test.js
+function gate(m, p, env = process.env) {
+  if (!MODES.includes(m)) return 'usage';
+  if (p === TEST_PROJECT) return null;
+  if (p === PROD_PROJECT) {
+    if (m === 'inspect' || m === 'site-db-create') return null;
+    if (env.PROD_SITE_OK === PROD_SITE_OK && env.GITHUB_REF === 'refs/heads/main') return null;
+    return m + ' ב-' + PROD_PROJECT + ' מותר רק מ-main ועם האישור prod_site=' + PROD_SITE_OK + ' – מסרב';
+  }
+  return 'פעולות האתר מותרות רק בפרויקט הבדיקה ' + TEST_PROJECT + ' (ובייצור לפי השער) – מסרב';
+}
 const mode = process.argv[2];
 const project = process.argv[3];
 const siteName = process.argv[4] || '';
@@ -23,8 +48,8 @@ const say = (m) => { console.log(m); out.push(m); };
 const fail = (m) => { console.error('::error::' + m); flush(); process.exit(1); };
 function flush() { if (process.env.GITHUB_STEP_SUMMARY && out.length) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join('\n') + '\n'); out.length = 0; }
 
-if (!['inspect', 'site-db-create', 'site-hosting-create', 'site-secrets'].includes(mode)) fail('usage');
-if (project !== TEST_PROJECT && !(project === 'largpeami' && (mode === 'site-db-create' || mode === 'inspect'))) fail('פעולות האתר מותרות רק בפרויקט הבדיקה ' + TEST_PROJECT + ' – מסרב');
+const MAIN = require.main === module;
+if (MAIN) { const g = gate(mode, project); if (g) fail(g); }
 
 const ROOT = path.join(__dirname, '..');
 const fnDir = path.join(ROOT, 'functions');
@@ -80,16 +105,28 @@ async function rulesRelease(release) {
   return { content: ((s.j.source || {}).files || []).map((f) => f.content || '').join('\n') };
 }
 
+// ב1/א7(ד): בייצור (מאגר ציבורי) ספירות של הזמנות מודפסות רק כ"0 / יותר מ-0"
+const shown = (n) => (project === PROD_PROJECT ? (n > 0 ? 'יותר מ-0' : '0') : String(n));
+
+// ב1/א7(א): מספר הגרסה הפעילה האחרונה של סוד (מספר בלבד, בלי ערך)
+async function secretVersion(n) {
+  const r = await api('GET', `${SM}/${n}/versions?filter=state:ENABLED&pageSize=100`);
+  if (r.status !== 200) return null;
+  const nums = ((r.j && r.j.versions) || []).map((v) => Number(String(v.name || '').split('/').pop())).filter((x) => Number.isInteger(x));
+  return nums.length ? Math.max(...nums) : 0;
+}
+
 async function inspect() {
   say(`## inspect – ${project} (קריאה בלבד)`);
   // 1. מסדי Firestore
   const dbs = await api('GET', FS);
   let defLoc = null;
+  let defDb = null;
   if (dbs.status !== 200) say(`- מסדי Firestore: לא נקרא (HTTP ${dbs.status})`);
   else {
     for (const d of dbs.j.databases || []) {
       const id = d.name.split('/').pop();
-      if (id === '(default)') defLoc = d.locationId;
+      if (id === '(default)') { defLoc = d.locationId; defDb = d; }
       say(`- מסד Firestore \`${id}\`: אזור ${d.locationId}, סוג ${d.type}, הגנת מחיקה ${d.deleteProtectionState || '-'}`);
     }
     const hasSite = (dbs.j.databases || []).some((d) => d.name.endsWith('/' + SITE_DB));
@@ -159,17 +196,46 @@ async function inspect() {
     if (r.status !== 200 || !Array.isArray(r.j)) { say(`- הזמנות received בלי appOrdId, ${label}: לא נקרא (HTTP ${r.status})`); continue; }
     const docs = r.j.filter((x) => x.document).map((x) => x.document.fields || {});
     const open = docs.filter((f) => !(f.appOrdId && f.appOrdId.stringValue) && !(f.isDemo && f.isDemo.booleanValue === true)).length;
-    say(`- הזמנות received בלי appOrdId, ${label}: ${open}${open ? ' – כל כתיבה להזמנה כזו אחרי שהגשר עולה תכניס אותה לתור ותשריין מלאי' : ''}`);
+    say(`- הזמנות received בלי appOrdId, ${label}: ${shown(open)}${open ? ' – כל כתיבה להזמנה כזו אחרי שהגשר עולה תכניס אותה לתור ותשריין מלאי' : ''}`);
   }
   for (const [label, parent] of [['ord בשורש', ''], ['b/largpeami/ord', '/b/largpeami']]) {
     const r = await api('POST', `${FS}/(default)/documents${parent}:runAggregationQuery`, { structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: 'ord' }], where: { fieldFilter: { field: { fieldPath: 'src' }, op: 'EQUAL', value: { stringValue: 'site' } } } }, aggregations: [{ alias: 'n', count: {} }] } });
     const n = r.status === 200 && Array.isArray(r.j) && r.j[0] && r.j[0].result ? Number(r.j[0].result.aggregateFields.n.integerValue) : null;
-    say(`- הזמנות בתור האפליקציה שהגיעו מהאתר (src site), ${label}: ${n === null ? 'לא נקרא (HTTP ' + r.status + ')' : n}`);
+    say(`- הזמנות בתור האפליקציה שהגיעו מהאתר (src site), ${label}: ${n === null ? 'לא נקרא (HTTP ' + r.status + ')' : shown(n)}`);
   }
-  // 6. סודות שהאתר צריך – קיים/חסר בלבד
-  for (const n of SITE_SECRETS) {
+  // 5ג. ב1/א7(ב): יש מסמכים במסד site? ספירה (עד 1) לכל אוסף ברשימת site-collections.js, בכל עומק. בייצור מודפס רק כן/לא
+  try {
+    const { ALL_IDS } = require(path.join(ROOT, 'site', 'scripts', 'lib', 'site-collections.js'));
+    const full = [];
+    let err = null;
+    for (const c of ALL_IDS) {
+      const r = await api('POST', `${FS}/${SITE_DB}/documents:runAggregationQuery`, { structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: c, allDescendants: true }] }, aggregations: [{ alias: 'n', count: { upTo: 1 } }] } });
+      if (r.status === 404) { err = 'המסד לא קיים'; break; }
+      if (r.status !== 200 || !Array.isArray(r.j) || !r.j[0] || !r.j[0].result) { err = 'לא נקרא (HTTP ' + r.status + ')'; break; }
+      if (Number(r.j[0].result.aggregateFields.n.integerValue) > 0) full.push(c);
+    }
+    if (err) say(`- יש מסמכים במסד site: ${err}`);
+    else say(`- יש מסמכים במסד site: ${full.length ? 'כן' : 'לא'} (נבדקו ${ALL_IDS.length} אוספים)${full.length && project !== PROD_PROJECT ? ' – ' + full.join(', ') : ''}`);
+  } catch (e) { say('- יש מסמכים במסד site: הבדיקה נכשלה'); }
+  // 6. סודות – קיים/חסר ומספר הגרסה הפעילה האחרונה (ב1/א7(א)). לא ערך
+  for (const n of INSPECT_SECRETS) {
     const r = await api('GET', `${SM}/${n}`);
-    say(`- סוד ${n}: ${r.status === 200 ? 'קיים' : r.status === 404 ? 'חסר (ייווצר ב-site-functions)' : 'לא נקרא (HTTP ' + r.status + ')'}`);
+    let ver = '';
+    if (r.status === 200) { const v = await secretVersion(n); ver = v === null ? ', גרסה: לא נקרא' : v === 0 ? ', אין גרסה פעילה' : ', גרסה פעילה אחרונה ' + v; }
+    const missing = n === 'SITE_BACKUP_MASTER_KEY' ? 'חסר (ייווצר ב-site-functions)' : 'חסר';
+    say(`- סוד ${n}: ${r.status === 200 ? 'קיים' + ver : r.status === 404 ? missing : 'לא נקרא (HTTP ' + r.status + ')'}`);
+  }
+  // 6ב. ב1/א7(ג): גיבוי מסד (default) – PITR ותוכניות גיבוי
+  if (defDb) {
+    const pitr = defDb.pointInTimeRecoveryEnablement;
+    say(`- PITR (default): ${pitr === 'POINT_IN_TIME_RECOVERY_ENABLED' ? 'מופעל' : pitr === 'POINT_IN_TIME_RECOVERY_DISABLED' ? 'כבוי' : (pitr || 'לא ידוע')}`);
+  }
+  const bs = await api('GET', `${FS}/(default)/backupSchedules`);
+  if (bs.status !== 200) say(`- תוכניות גיבוי (default): לא נקרא (HTTP ${bs.status})`);
+  else {
+    const list = (bs.j && bs.j.backupSchedules) || [];
+    const desc = list.map((b) => (b.dailyRecurrence ? 'יומי' : b.weeklyRecurrence ? 'שבועי' : '?') + ', שמירה ' + (Math.round(parseInt(String(b.retention || '0'), 10) / 86400) || '?') + ' יום');
+    say(`- תוכניות גיבוי (default): ${list.length}${list.length ? ' (' + desc.join('; ') + ')' : ''}`);
   }
   // 7. הרשאת Storage לקרוא מ-Firestore בחוקים (firestore.get) – סוכן השירות של Storage צריך firebaserules.firestoreServiceAgent
   const pr = await api('GET', `https://cloudresourcemanager.googleapis.com/v1/projects/${project}`);
@@ -219,25 +285,40 @@ async function hostingCreate() {
 }
 
 async function secrets() {
-  for (const n of SITE_SECRETS) {
+  const prod = project === PROD_PROJECT;
+  if (prod) {
+    // ב1/א4: קודם בודקים את סודות האפליקציה – אם אחד חסר, עוצרים לפני שנוצר משהו
+    for (const n of PROD_CHECK_ONLY) {
+      const r = await api('GET', `${SM}/${n}`);
+      if (r.status === 403) fail('לחשבון השירות אין הרשאה ל-Secret Manager (roles/secretmanager.admin) – לא נוצר כלום');
+      if (r.status !== 200) fail(`הסוד של האפליקציה ${n} לא נמצא בייצור (HTTP ${r.status}) – עוצר. לא יוצרים סוד של האפליקציה מכאן`);
+      say(`${n}: קיים (של האפליקציה) – לא נוגעים`);
+    }
+  }
+  for (const n of (prod ? PROD_CREATE : SITE_SECRETS)) {
     const r = await api('GET', `${SM}/${n}`);
     if (r.status === 200) { say(`${n}: קיים – לא נוגעים`); continue; }
     if (r.status === 403) fail('לחשבון השירות אין הרשאה ל-Secret Manager (roles/secretmanager.admin) – לא נוצר כלום');
     if (r.status !== 404) fail(`בדיקת הסוד ${n} נכשלה (HTTP ${r.status}) – לא נוצר כלום`);
+    if (prod && n !== 'SITE_BACKUP_MASTER_KEY') fail(`${n}: בייצור נוצר רק SITE_BACKUP_MASTER_KEY – מסרב`);
     const c = await api('POST', `${SM}?secretId=${n}`, { replication: { automatic: {} }, labels: { 'firebase-managed': 'true' } });
     if (c.status !== 200) fail(`יצירת הסוד ${n} נכשלה (HTTP ${c.status})`);
-    // כמו ensure-test-secrets.js של מאגר האתר: BACKUP_MASTER_KEY = 32 בתים אקראיים ב-base64; GEMINI_API_KEY = GEMINI_API_KEY_TEST או ערך-ממלא
-    const val = n === 'BACKUP_MASTER_KEY' ? crypto.randomBytes(32).toString('base64') : (String(process.env.GEMINI_API_KEY_TEST || '').trim() || 'not-configured-placeholder');
+    // כמו ensure-test-secrets.js של מאגר האתר: מפתח-אב = 32 בתים אקראיים ב-base64; GEMINI_API_KEY (בדיקה בלבד) = GEMINI_API_KEY_TEST או ערך-ממלא
+    const val = n === 'SITE_BACKUP_MASTER_KEY' ? crypto.randomBytes(32).toString('base64') : (String(process.env.GEMINI_API_KEY_TEST || '').trim() || 'not-configured-placeholder');
     const v = await api('POST', `${SM}/${n}:addVersion`, { payload: { data: Buffer.from(val).toString('base64') } });
     if (v.status !== 200) fail(`שמירת ערך לסוד ${n} נכשלה (HTTP ${v.status})`);
     say(`${n}: נוצר (הערך לא מודפס)`);
   }
 }
 
-(async () => {
-  if (mode === 'inspect') await inspect();
-  else if (mode === 'site-db-create') await dbCreate();
-  else if (mode === 'site-hosting-create') await hostingCreate();
-  else await secrets();
-  flush();
-})().catch((e) => fail('נכשל: ' + (e && e.code ? e.code : (e && e.message ? String(e.message).slice(0, 200) : 'error'))));
+if (MAIN) {
+  (async () => {
+    if (mode === 'inspect') await inspect();
+    else if (mode === 'site-db-create') await dbCreate();
+    else if (mode === 'site-hosting-create') await hostingCreate();
+    else await secrets();
+    flush();
+  })().catch((e) => fail('נכשל: ' + (e && e.code ? e.code : (e && e.message ? String(e.message).slice(0, 200) : 'error'))));
+}
+
+module.exports = { gate, TEST_PROJECT, PROD_PROJECT, PROD_SITE_OK, SITE_SECRETS, PROD_CHECK_ONLY, PROD_CREATE };

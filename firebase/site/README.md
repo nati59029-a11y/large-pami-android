@@ -1,3 +1,9 @@
+> **מעבר לייצור כשהאתר כבוי (ב1, 14.12.2026).**
+> - **מתג `SITE_MODE`** (`functions/lib/siteMode.js`): כל 86 הפונקציות עטופות. `off` (או לא מוגדר בפרויקט `largpeami`, או ערך לא מוכר) ← `onCall` נדחית ב-`failed-precondition` "האתר כבוי כרגע", `onRequest` מחזירה 503, משימות וטריגרים חוזרים מיד – בלי שום גישה למסד. `functions/.env.largpeami` קובע `SITE_MODE=off`. שינוי הערך דורש פרסום מחדש של כל 86 הפונקציות (4 קבוצות `site-functions`). נבדק ב-`tests/114-site-mode-off.js`.
+> - **סוד נפרד:** שרת האתר משתמש ב-`SITE_BACKUP_MASTER_KEY` (לא ב-`BACKUP_MASTER_KEY` של האפליקציה). הסוד נוצר עם ערך אקראי בצעד הסודות של `site-functions`, רק אם חסר.
+> - **פרויקט הבדיקה `largpeami-test-f4691`:** בהרצה הבאה של `site-functions` (כל קבוצה מספיקה) ייווצר שם `SITE_BACKUP_MASTER_KEY` חדש. אחרי זה צריך לפרסם מחדש את **כל** 4 הקבוצות, אחרת פונקציות ישנות ימשיכו לקרוא את `BACKUP_MASTER_KEY`. מפתחות הגיבוי של האתר וחתימת התשלום בדמה בבדיקה משתנים (אין שם נתוני אמת; הזמנה בדמה שנפתחה לפני כן לא תאומת – פותחים חדשה). את `BACKUP_MASTER_KEY` הישן לא מוחקים: האפליקציה משתמשת בו.
+> - **פרסום לייצור:** רק מ-`main` דרך `deploy-firebase-manual.yml` עם `prod_site=site-off-to-largpeami`. `predeploy-guard.js` מתיר `largpeami` רק ל-`functions` ול-`firestore` (מסד `site`), ורק כשהתהליך מגדיר `DEPLOY_PROD_SITE`.
+
 > **ריבוי עסקים (א3, 7.12.2026).** codebase `site`; נתוני האתר במסד Firestore בשם `site`, תחת `b/{bizId}/` (העסק מ-`SITE_BIZ_ID` ב-`functions/.env`, ברירת מחדל `largpeami`).
 > - כל השרת פונה למסד דרך `functions/lib/siteDb.js` (התחילית נוספת שם). באמולטור המסד הוא `(default)`, כי אמולטור Firestore לא מפעיל כללים על מסד בשם אחר.
 > - 8 שמות קיבלו תחילית `site` (גם באפליקציה יש פונקציות בשמות האלה): `siteScanDocument`, `siteRegisterPushToken`, `siteReportBackupStatus`, `siteGetBackupKey`, `siteSaveProduct`, `siteImportProducts`, `siteCreateOrder`, `siteCancelOrder`.
