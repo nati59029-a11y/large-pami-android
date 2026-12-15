@@ -239,7 +239,7 @@ async function runHours(slot, months) {
     await STEP.login(r0);
     const A = await hoursAll(r0.tab, months);
     await hoursSend(A.list, months, U.rid('ch'));
-    out = Object.assign({ slot, st: A.br ? 'fail' : 'ok', at: Date.now() }, hoursInfo(A, months), A.br ? { code: A.br.code, msg: A.br.msg } : {}, A.back ? { back: A.back } : {});
+    out = Object.assign({ slot, st: A.br ? 'fail' : 'ok', at: Date.now() }, hoursInfo(A, months), A.br ? { code: A.br.code, msg: A.br.msg } : {}, A.br && A.br.brd ? { brd: A.br.brd } : {}, A.back ? { back: A.back } : {}); // 0.1.45: גם אבחון בחירת הסניף
   } catch (e) {
     const code = e && typeof e.code === 'string' ? e.code : 'tab';
     if (code === 'branch-restore') {
@@ -902,7 +902,8 @@ const HRS_RE = /#\/employee-time-tracks\/(\d{1,12})(?:[/?]|$)/;
 // 0.1.45: רשימת עובדים מחולקת לעמודים – עד HRS_PAGES עמודים, וכל מעבר עמוד עד HRS_PG_MS לבדיקה שהעמוד התחלף
 const HRS_PAGES = 40, HRS_PG_MS = 15e3;
 // בתוך הדף: סריקת הרשימה (clickK = null) או לחיצה על "שעות לעובד" בשורה clickK. → { rows:[{ k, id, nm }], grid, cnt, noCtl } | { clicked } | { miss }
-const empIn = async (guard, max, clickK) => {
+// 0.1.45: clickNm – השם שנקרא בסריקה; במצב לחיצה, כשיש שם בשתי הקריאות והוא שונה → miss (לא לוחצים על עובד אחר)
+const empIn = async (guard, max, clickK, clickNm) => {
   const X = self.CxSel;
   if (!X.onPath(window, guard)) return { wrong: true };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -954,6 +955,7 @@ const empIn = async (guard, max, clickK) => {
       if (clickK != null) {
         if (k !== clickK) continue;
         if (!ctl || X.denied(ctl)) return { miss: true };
+        if (clickNm) { const n1 = nameOf(els); if (n1 && n1 !== clickNm) return { miss: true }; }
         ctl.click();
         return { clicked: true };
       }
@@ -1073,8 +1075,10 @@ async function hoursBr(tab, months) {
   const scan = async (n) => { await guardBo(tab); const r = await inIso(tab, empIn, [GUARD, n, null]); if (r && r.wrong) throw wrongPage(); return r; };
   const pgSig = async () => { await guardBo(tab); const r = await inIso(tab, empPgIn, [GUARD]).catch(() => null); if (r && r.wrong) throw wrongPage(); return r; };
   const same = (a, b) => (a.first != null || b.first != null ? a.first === b.first : a.page != null || b.page != null ? a.page === b.page : a.k0 === b.k0 && a.t0 === b.t0);
+  const fwd = (q, b) => (q.first != null && b.first != null ? q.first > b.first : q.page != null && b.page != null ? q.page > b.page : true);
   // 0.1.45: "הבא" של מחלק העמודים – אותה לחיצה מוגבלת כמו במבצעים (selectors.js pvNext: רק ref=btNext ב-RTL, לא מושבת, לא קישור / טופס),
-  // ובדיקה שהעמוד באמת התחלף (שורת הסיכום / השורה הראשונה). → '' (עבר) או קוד קצר: disabled (העמוד האחרון) / not-found / stuck / …
+  // ובדיקה שהעמוד באמת התקדם (סבב בדיקה 1): first / page גדולים מקודם; בלי שורת סיכום – רק שהשורה הראשונה התחלפה.
+  // → '' (עבר) או קוד קצר: disabled (העמוד האחרון) / not-found / back (העמוד התחלף אחורה / לא התקדם) / stuck / …
   const nextPg = async () => {
     const b = await pgSig();
     if (!b) return 'err';
@@ -1082,24 +1086,28 @@ async function hoursBr(tab, months) {
     const k = await inIso(tab, pvNextIn, [GUARD]).catch(() => null);
     if (k && k.wrong) throw wrongPage();
     if (!k || !k.done) return k ? (k.found ? String(k.err || 'refused').slice(0, 12) : 'not-found') : 'err';
+    let moved = false;
     for (const end = Date.now() + HRS_PG_MS; Date.now() < end;) {
       await sleep(700);
       const q = await pgSig();
-      if (q && (q.k0 >= 0 || q.first != null) && !same(q, b)) { await sleep(700); return ''; }
+      if (q && (q.k0 >= 0 || q.first != null) && !same(q, b)) { if (fwd(q, b)) { await sleep(700); return ''; } moved = true; }
     }
-    return 'stuck';
+    return moved ? 'back' : 'stuck';
   };
   // 0.1.45 (כספית האמיתית 15.12: נקרא עובד אחד, paged): כל העמודים של הרשימה – בכל עמוד גלילה לשורות שלא צוירו (empIn), ואז "הבא"
   let sc = await scan(max);
   if (!sc || !Array.isArray(sc.rows)) throw P.err('hours-list', 'לא נמצאו עובדים עם "שעות לעובד" ברשימה');
-  const rows = [], pgAt = [];
+  const rows = [], pgAt = [], ks = new Set();
   let pgN = 0, pgErr = '', noCtl = 0, tot = null;
   for (;;) {
     const s0 = sc.sum || {};
     pgAt.push(s0.first != null ? s0.first : null);
-    for (const x of sc.rows) rows.push(Object.assign(x, { pg: pgN }));
+    // סבב בדיקה 1: שורה (row-index) שכבר נאספה בעמוד קודם – לא מוסיפים, והרשימה מסומנת חלקית (dup → short, בלי empty)
+    let dup = false;
+    for (const x of sc.rows) { if (ks.has(x.k)) { dup = true; continue; } ks.add(x.k); rows.push(Object.assign(x, { pg: pgN })); }
     pgN++; noCtl += sc.noCtl || 0;
     if (s0.total != null) tot = Math.max(tot || 0, s0.total);
+    if (dup) { pgErr = 'dup'; break; }
     if (!sc.paged || rows.length >= max) break;
     if ((s0.total != null && s0.last != null && s0.last >= s0.total) || (s0.page != null && s0.pages != null && s0.page >= s0.pages)) break;
     if (pgN >= HRS_PAGES) { pgErr = 'max'; break; }
@@ -1109,8 +1117,9 @@ async function hoursBr(tab, months) {
     if (!sc || !Array.isArray(sc.rows)) { pgErr = 'scan'; break; }
   }
   if (!rows.length) throw P.err('hours-list', 'לא נמצאו עובדים עם "שעות לעובד" ברשימה');
-  // מגן (0.1.45): נקראו פחות עובדים מהמספר הכולל בשורת הסיכום, או שמעבר העמודים נכשל → הרשימה חלקית: בלי empty לסניף הזה (hoursSend – hours-empty-list)
-  const short = !!pgErr || (tot != null && rows.length < tot);
+  // מגן (0.1.45): נקראו פחות שורות מהמספר הכולל בשורת הסיכום (עובדים + שורות בלי "שעות לעובד" – סבב בדיקה 1: שורה בלי הפקד נקראה, היא לא חסרה),
+  // או שמעבר העמודים נכשל → הרשימה חלקית: בלי empty לסניף הזה (hoursSend – hours-empty-list)
+  const short = !!pgErr || (tot != null && rows.length + noCtl < tot);
   const out = Object.assign({ emps: [], seen: rows.length, skip: 0, wrong: 0, out: 0, pm: { ok: 0, bad: 0, none: 0, why: '' }, grid: !!sc.grid, cnt: sc.cnt || 0, noCtl, paged: !!sc.paged, tot, pages: pgN },
     pgErr ? { pgErr } : {}, short ? { short: 1 } : {});
   const ids = new Set();
@@ -1138,14 +1147,14 @@ async function hoursBr(tab, months) {
     if (id && ids.has(id)) continue;
     if (id) { inList = false; if (!(await hrsOpen(tab, id))) { out.skip++; continue; } } // יש מזהה מהקישור – ישר לדף השעות, בלי הרשימה ובלי עמודים
     else {
-      // 0.1.45: העובד בעמוד אחר – חזרה לרשימה (עמוד 1) ו"הבא" עד העמוד שלו, ובדיקה שזה אותו עמוד (שורת הסיכום); לא הגיע → מדלגים (skip)
+      // 0.1.45: העובד בעמוד אחר – חזרה לרשימה (עמוד 1) ו"הבא" עד העמוד שלו, ובדיקה שזה אותו עמוד (שורת הסיכום – גם בעמוד 1); לא הגיע → מדלגים (skip)
       if (!inList || curPg > row.pg) { await list(); curPg = 0; }
       let pe = '';
       while (!pe && curPg < row.pg) { pe = await nextPg(); if (!pe) curPg++; }
-      if (!pe && row.pg > 0 && pgAt[row.pg] != null) { const q = await pgSig(); if (!q || q.first !== pgAt[row.pg]) pe = 'page'; }
+      if (!pe && pgAt[row.pg] != null) { const q = await pgSig(); if (!q || q.first !== pgAt[row.pg]) pe = 'page'; }
       if (pe) { out.skip++; inList = false; continue; }
       await guardBo(tab);
-      const c = await inIso(tab, empIn, [GUARD, max, row.k]);
+      const c = await inIso(tab, empIn, [GUARD, max, row.k, row.nm || '']);
       if (c && c.wrong) throw wrongPage();
       if (!c || !c.clicked) { out.skip++; inList = true; continue; }
       id = await hrsWaitId(tab, 20e3);

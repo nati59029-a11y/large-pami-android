@@ -1706,7 +1706,7 @@ async function hrsOn(o) {
 }
 async function hrsOff() {
   srv.caps = null;
-  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
+  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgBack: null, hrsPgDup: null, hrsNoCtl: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
   await sw.evaluate(async () => { await chrome.storage.local.remove(['caps', 'hrsSt']); await self.__cxTest.setupAlarms(); });
 }
 const byId = (up) => Object.fromEntries(up.emps.map((e) => [e.id, e]));
@@ -1919,14 +1919,15 @@ test('0.1.45 שעות: רשימה מחולקת לעמודים עם שורות ש
     for (const w of HRS_NAMES) assert.ok(!st.includes(w), 'שם / שעה בחלון התוסף: ' + w);
   } finally { await hrsOff(); }
 });
-test('0.1.45 שעות: מגן – הרשימה נקראה חלקית ("הבא" לא מחליף עמוד) → בלי empty, אזהרה hours-empty-list, lst עם short / pe; כשהרשימה מלאה – empty נשלח', async () => {
-  await hrsOn({ hrsPg: '2', hrsVirt: '1' });
+test('0.1.45 שעות: מגן – הרשימה נקראה חלקית ("הבא" לא מחליף עמוד) → בלי empty, אזהרה hours-empty-list, lst עם short / pe; כשהרשימה מלאה (גם עם שורה בלי "שעות לעובד") – empty נשלח', async () => {
+  await hrsOn({ hrsPg: '2', hrsVirt: '1', hrsNoCtl: '14' }); // סבב בדיקה 1: שורה בלי הפקד (noCtl) נקראה – לא חסרה, ולא מסמנת short
   try {
     srv.caps = ['hours', 'hours2'];
     await sw.evaluate(async () => { await chrome.storage.local.remove('hrsSeen'); return chrome.storage.local.set({ caps: { today: false, uq: false, hours: true, hours2: true } }); });
     const run = async () => { const n0 = srv.calls.length; const r = await sw.evaluate(() => self.__cxTest.hrsRun()); return { r, up: hrsUps(n0) }; };
     let { r, up } = await run(); // 12 ו-15 נשלחים עם שורות (hrsSeen)
     assert.equal(r.st, 'ok', JSON.stringify(r));
+    assert.deepEqual(r.lst[0], { tot: 4, pages: 2, noCtl: 1, grid: 1, cnt: 3 }, JSON.stringify(r.lst)); assert.equal(r.brs[0][1], 3);
     await ls({ hrsGone: '12' });
     ({ r, up } = await run());
     assert.equal(r.warn, undefined, JSON.stringify(r));
@@ -1939,6 +1940,16 @@ test('0.1.45 שעות: מגן – הרשימה נקראה חלקית ("הבא" �
     assert.deepEqual(r.brs.map((x) => x.slice(0, 2)), [['יהודה הנשיא', 2], ['נחל לכיש', 2]]);
     assert.deepEqual(r.lst[0], { tot: 4, pages: 1, noCtl: 0, grid: 1, cnt: 3, pe: 'stuck', short: 1 }, JSON.stringify(r.lst));
     assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null);
+    // סבב בדיקה 1: "הבא" חוזר אחורה (העמוד התחלף, אבל לא התקדם) → back, וה-row-index חוזר על עצמו בעמוד הבא → dup; בשניהם short ובלי empty
+    await ls({ hrsPgStuck: null, hrsNoCtl: null, hrsVirt: null, hrsPg: '1', hrsPgBack: '1' });
+    ({ r, up } = await run());
+    assert.equal(r.warn, 'hours-empty-list', JSON.stringify(r)); assert.ok(up.every((u) => !('empty' in u)));
+    assert.deepEqual([r.lst[0].pe, r.lst[0].short, r.lst[0].pages, r.brs[0][1]], ['back', 1, 2, 2], JSON.stringify(r.lst));
+    await ls({ hrsPgBack: null, hrsPg: '2', hrsPgDup: '1' });
+    ({ r, up } = await run());
+    assert.equal(r.warn, 'hours-empty-list', JSON.stringify(r)); assert.ok(up.every((u) => !('empty' in u)));
+    assert.deepEqual([r.lst[0].pe, r.lst[0].short, r.lst[0].pages, r.brs[0][1]], ['dup', 1, 2, 2], JSON.stringify(r.lst));
+    assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null);
   } finally { await sw.evaluate(() => chrome.storage.local.remove('hrsSeen')); await hrsOff(); }
 });
 test('0.1.45 שעות: המעבר לנחל לכיש לא נקלט → אבחון בחירת הסניף (brd) גם ב-flags.hrs, ו-info.brd לא null', async () => {
@@ -1949,6 +1960,8 @@ test('0.1.45 שעות: המעבר לנחל לכיש לא נקלט → אבחון
     assert.equal(h && h.code, 'hours-branch', JSON.stringify(h));
     assert.ok(h.brd && h.brd.want === 'נחל לכיש' && Array.isArray(h.brd.tries), JSON.stringify(h.brd));
     assert.ok(r.rep.info.brd && r.rep.info.brd.want === 'נחל לכיש', 'info.brd');
+    const h2 = await sw.evaluate(() => self.__cxTest.hrsRun()); // השעתי: brd גם ב-hrsSt
+    assert.equal(h2.code, 'hours-branch'); assert.ok(h2.brd && h2.brd.want === 'נחל לכיש', JSON.stringify(h2));
     assert.equal(await store0(), 'יהודה הנשיא');
   } finally { await hrsOff(); }
 });
