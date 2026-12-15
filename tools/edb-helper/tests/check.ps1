@@ -49,8 +49,10 @@ function Post([string]$q, [byte[]]$body) {
     return @{ code = [int]$r.StatusCode; j = ($r.Content | ConvertFrom-Json) }
   } catch [System.Net.WebException] {
     $resp = $_.Exception.Response; if (-not $resp) { return @{ code = 0; j = $null } }
-    $sr = New-Object System.IO.StreamReader($resp.GetResponseStream()); $t = $sr.ReadToEnd()
-    return @{ code = [int]$resp.StatusCode; j = ($t | ConvertFrom-Json) }
+    # Windows PowerShell 5.1 already read the error body into ErrorDetails.Message (the stream is then empty)
+    $t = if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $_.ErrorDetails.Message } else { (New-Object System.IO.StreamReader($resp.GetResponseStream())).ReadToEnd() }
+    $j = $null; try { if ($t) { $j = $t | ConvertFrom-Json } } catch {}
+    return @{ code = [int]$resp.StatusCode; j = $j }
   }
 }
 
