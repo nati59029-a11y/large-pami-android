@@ -95,6 +95,27 @@ function fakeSerial(o){o=o||{};const written=[],opened=[];
  assert.strictEqual(H0.printerState({type:'win'},{connected:true,via:'win',answered:false}).state,'ok');
  // win: no paper slip right after a cash receipt (driver already opened the drawer) – here no receipt was sent, so a slip is needed (needs canvas → fails in Node with ERROR)
  await assert.rejects(webF({}).openDrawer({printer:{type:'win'},reason:'noSale'}),e=>e.code==='ERROR');
+ // 15.12.2026: 'helper' (tools/pos-helper on 127.0.0.1:17892) – drawer = ESC p straight away (no paper), status by printer name part
+ {const calls=[];const fetch=async(u,o)=>{calls.push({u,o});if(u.includes('/status'))return{json:async()=>({ok:true,v:1,chosen:'80mm Series Printer'})};return{json:async()=>({ok:true,printer:'80mm Series Printer',bytes:o.body.length})}};
+  const HW=webF({fetch});
+  assert.deepStrictEqual(await HW.openDrawer({printer:{type:'helper',pname:'80mm'},reason:'cash'}),{ok:true,via:'helper'});
+  assert.strictEqual(calls[0].u,'http://127.0.0.1:17892/raw?p=80mm');assert.strictEqual(calls[0].o.method,'POST');assert.strictEqual(hex(calls[0].o.body),'1b 70 00 32 64','drawer kick, pin 2');
+  await HW.openDrawer({printer:{type:'helper',pname:'80mm',drawerPin:5},reason:'noSale'});assert.strictEqual(hex(calls[1].o.body),'1b 70 01 32 64','noSale: kick only, pin 5');
+  const st=await HW.printerStatus({printer:{type:'helper'}});assert.deepStrictEqual(st,{connected:true,via:'helper',answered:false,name:'80mm Series Printer'});
+  assert.strictEqual(calls[2].u,'http://127.0.0.1:17892/status?p=80mm','default name part 80mm');
+  await HW.printerStatus({printer:{type:'helper',pname:'bad/../x'}});assert.ok(calls[3].u.endsWith('?p=80mm'),'bad name part -> default');
+  const off=webF({fetch:async()=>{throw new TypeError('Failed to fetch')}});
+  await assert.rejects(off.openDrawer({printer:{type:'helper'},reason:'cash'}),e=>e.code==='OFFLINE'&&/עוזר ההדפסה לא פועל/.test(e.message));
+  assert.strictEqual((await off.printerStatus({printer:{type:'helper'}})).connected,false);
+  const nop=webF({fetch:async()=>({json:async()=>({ok:false,err:'no-printer'})})});
+  await assert.rejects(nop.openDrawer({printer:{type:'helper'}}),e=>e.code==='NO_PRINTER');
+  assert.strictEqual((await nop.printerStatus({printer:{type:'helper'}})).connected,false);}
+ // 15.12.2026: www/downloads/pos-helper.zip = an exact copy of tools/pos-helper (what the store PC downloads)
+ {const cp=require('child_process'),Z=W+'downloads/pos-helper.zip',D=path.join(__dirname,'../pos-helper/');
+  for(const f of ['pos-helper.ps1','pos-helper.bat','pos-helper-stop.bat','pos-helper-test.bat','pos-helper-drawer.bat']){
+   let z=null;try{z=cp.execFileSync('unzip',['-p',Z,f])}catch(e){z=null}
+   if(z===null){console.log('SKIP zip check (no unzip)');break}
+   assert.ok(z.equals(fs.readFileSync(D+f)),'pos-helper.zip is out of date: '+f+' (rebuild: cd tools/pos-helper && zip -qX ../../app-source/www/downloads/pos-helper.zip pos-helper*.ps1 pos-helper*.bat)')}}
  // 15.12.2026: cash/refund never print a slip – even before the receipt went out (the drawer opens before the receipt prints)
  assert.deepStrictEqual(await webF({}).openDrawer({printer:{type:'win'},reason:'cash'}),{ok:true,via:'win',slip:false});
  assert.deepStrictEqual(await webF({}).openDrawer({printer:{type:'win'},reason:'refund'}),{ok:true,via:'win',slip:false});

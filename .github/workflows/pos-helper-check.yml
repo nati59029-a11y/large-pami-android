@@ -1,0 +1,25 @@
+name: pos-helper check (Windows)
+# בדיקת עוזר ההדפסה של הקופה (tools/pos-helper/pos-helper.ps1) במחשב Windows אמיתי של GitHub, ב-Windows PowerShell 5.1:
+# תחביר, דחיית בקשות לא מורשות, והדפסה RAW למדפסת בדיקה שכותבת לקובץ (הבתים חייבים להגיע בלי שינוי). זמן התגובה נרשם ביומן.
+# לא מפרסם ולא בונה כלום.
+on:
+  push:
+    paths:
+      - 'tools/pos-helper/**'
+      - '.github/workflows/pos-helper-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check helper (Windows PowerShell 5.1)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\pos-helper\tests\check.ps1
+      - name: Helper log
+        if: always()
+        shell: powershell
+        run: if (Test-Path tools\pos-helper\pos-helper.log) { Get-Content tools\pos-helper\pos-helper.log -Tail 80 }
