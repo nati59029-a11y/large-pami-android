@@ -36,8 +36,9 @@ async function open(){if(S.open)return;if(!D()||!PC()||!UI()){if(typeof root.toa
 async function close(){if(!S.open)return;
  /* מכירה ששולמה ועוד לא נשמרה – נשארת שמורה במכשיר ומוצעת שוב בכניסה הבאה לקופה */
  if(S.pend){cartSave(true);S.cart=[];S.pend=null;S.cust=null;S.note='';S.manDisc=null;S.undo=null}
- else{if(S.cart.length){if(!(await UI().confirmBox('לצאת מהקופה? העגלה הפתוחה תבוטל. אפשר להשהות אותה קודם.','צא ובטל עגלה',{bad:1})))return;D().log('cartClear',{n:S.cart.length,why:'exit'});S.cart=[]}
-  if(!S.rst)cartDrop()}
+ /* 15.12.2026: יציאה מהקופה לא מוחקת את העגלה – היא נשמרת במכשיר וחוזרת בכניסה הבאה לקופה */
+ else if(S.cart.length){const c=CS();if(c)c.save(S.cart,{cust:S.cust||null,note:S.note||'',manDisc:S.manDisc||null,pend:null});D().log('cartKeep',{n:S.cart.length,why:'exit'});S.cart=[];S.cust=null;S.note='';S.manDisc=null;S.undo=null}
+ else if(!S.rst)cartDrop();
  clearTimeout(cartT);S.open=false;S.rst=false;document.removeEventListener('keydown',onKey,true);root.removeEventListener('resize',drawVL);NET_EV.forEach(n=>root.removeEventListener(n,netPaint));R.remove();R=null;VL=null;UI().setRoot(null);document.body.classList.remove('pos-on');try{root.PosCustomer&&root.PosCustomer.unmount()}catch(e){}}
 function back(){if(!S.open)return false;if(UI().closeTop())return true;if(S.q){setQ('');return true}close();return true}
 
@@ -244,7 +245,7 @@ async function finish(p){const{cfg,toast,fmt}=UI();const t=p.t,r=p.r,s=S.sess||{
   sub:t.sub,sdisc:t.sdisc||0,gross:t.gross,net:t.net,vat:t.vat,pays:r.pays,chg:r.chg,debt:r.debt};if(p.manDisc)sale.manDisc=p.manDisc;if(once)sale.custName=once;
  if(Number.isInteger(r.rnd)&&r.rnd)sale.rnd=r.rnd;/* 8.12.2026 עיגול מזומן: gross נשאר סכום השורות; ששולם = gross + rnd */
  let res;try{res=await D().saveSale(sale)}catch(e){S.busy=0;if(S.later.length){S.later=[];toast('פריטים שנסרקו בזמן השמירה לא נוספו – סרקו אותם שוב אחרי השמירה','warn')}cart();toast('המכירה לא נשמרה: '+(e&&e.message||'שגיאה')+'. התשלום שנגבה נשמר – לחצו "שמירה חוזרת"','bad');return}
- const bc=p.cust&&!p.cust.once?p.cust:null,doc=Object.assign({},sale,res,{cashierNo:(s.cashier||{}).no,custObj:bc,fmt:bc&&bc.biz?cfg('rcptBizFmt'):'r'+(cfg('rcptWidth')||80)});
+ const bc=p.cust&&!p.cust.once?p.cust:null,doc=Object.assign({},sale,res,{cashierNo:(s.cashier||{}).no,cashierName:String((s.cashier||{}).name||'').slice(0,40),custObj:bc,fmt:bc&&bc.biz?cfg('rcptBizFmt'):'r'+(cfg('rcptWidth')||80)});
  S.last=doc;S.pend=null;if(r.pays.some(x=>x.m==='cash'))UI().Dev.openDrawer('cash');
  /* הקופאי משוחרר מיד (העגלה מתרוקנת, אפשר לסרוק את המכירה הבאה). הקבלה – ברקע, אחרי שמספר המסמך הרשמי הגיע (עם רשת עד 6 שניות; בלי רשת – "ממתין למסמך", כמו קודם) */
  const mode=cfg('rcptPrint'),ready=docsFor(doc);
@@ -277,14 +278,15 @@ async function cartRestore(){const c=CS();if(!c||S.cart.length||S.pend){S.rst=fa
  /* מכירה ששולמה – אולי נשמרה רגע לפני שהאפליקציה נסגרה: אם היא כבר ברשימת המכירות במכשיר (אותו reqId) – לא שואלים */
  if(pend){let sv=null;try{sv=((await D().getSales())||[]).find(z=>z&&z.reqId===pend.reqId)}catch(e){}
   if(sv){S.rst=false;c.clear();D().log('cartRestore',{pend:true,saved:sv.no});UI().toast('המכירה האחרונה כבר נשמרה ('+(sv.id||sv.no)+')');return}}
- const ok=await UI().confirmBox('נמצאה מכירה שלא הסתיימה – להמשיך?'+(pend?' התשלום ('+UI().fmt(pend.t.gross)+') כבר נגבה ועוד לא נשמר. אם לא ממשיכים – יש להחזיר אותו ללקוח.':''),'המשך המכירה');
+ /* עגלה רגילה (בלי תשלום) – חוזרת בלי שאלה; מי שלא רוצה אותה לוחץ "בטל עגלה" */
+ const ok=!pend||await UI().confirmBox('נמצאה מכירה שלא הסתיימה – להמשיך?'+(pend?' התשלום ('+UI().fmt(pend.t.gross)+') כבר נגבה ועוד לא נשמר. אם לא ממשיכים – יש להחזיר אותו ללקוח.':''),'המשך המכירה');
  /* מכירה ששולמה: "ביטול" / חזרה / Esc לא מוחקים. מחיקה רק באישור שני ומפורש; אחרת היא נטענת למסך ("שמירה חוזרת" או "בטל עגלה") ונשארת שמורה */
  let drop=!ok;if(!ok&&pend&&S.open)drop=await UI().confirmBox('למחוק את המכירה ששולמה ('+UI().fmt(pend.t.gross)+')? המכירה לא תירשם, ויש להחזיר ללקוח את התשלום ידנית.','בטל מכירה – הכסף הוחזר',{bad:1});
  S.rst=false;if(!S.open)return;
  if(S.cart.length||S.pend){cartSave(true);return}
  if(drop){D().log(pend?'pendDrop':'cartClear',pend?{reqId:pend.reqId,gross:pend.t.gross,why:'restore'}:{n:L.length,why:'restore'});c.clear();return}
  S.cart=L.map(l=>Object.assign({},l,{key:'l'+(++seq)}));S.sel='';S.cust=x&&x.cust||null;S.note=x&&typeof x.note==='string'?x.note:'';S.manDisc=x&&x.manDisc||null;S.pend=pend;S.chg=null;S.ask=null;
- D().log('cartRestore',{n:S.cart.length,pend:!!pend});cart();cust();UI().toast(pend?'המכירה שוחזרה – לחצו "שמירה חוזרת"':'המכירה שוחזרה')}
+ D().log('cartRestore',{n:S.cart.length,pend:!!pend});cart();cust();UI().toast(pend?'המכירה שוחזרה – לחצו "שמירה חוזרת"':'העגלה מהפעם הקודמת חזרה')}
 /* מכירה אחרונה (ס17): עותק, קבלת מתנה, שליחה */
 /* POS:W2: מספר המסמך הרשמי מהשרת (docs), לא מספר המכירה הפנימי (ב מ8). עוד אין – "ממתין למסמך" */
 const DOCN={ir:'חשבונית מס קבלה',inv:'חשבונית מס',rc:'קבלה',cr:'חשבונית זיכוי'};
@@ -314,7 +316,7 @@ async function hist(){const{modal,E,fmt,hm,cfg}=UI();const L=await todaySales();
  const v=await modal(`<div class="pos-sh"><h2>חשבוניות קודמות – היום</h2></div><label class="pos-f"><span>חיפוש: מספר, סכום או שם</span><input id="hQ" type="search" autocomplete="off" aria-label="חיפוש מכירה לפי מספר, סכום או שם"></label><div class="pos-rl" id="hL" aria-live="polite">${listH('')}</div><button class="pos-b g w" data-v="no">סגירה</button>`,
   {label:'חשבוניות קודמות',cls:'wide',init:w=>w.addEventListener('input',ev=>{if(ev.target.id==='hQ')w.querySelector('#hL').innerHTML=listH(ev.target.value)})});
  if(!v||v==='no'||!S.open)return;const x=L[+String(v).slice(1)];if(!x)return;
- const s=S.sess||{},me=s.cashier||{};const d=Object.assign({},x,{cashierNo:x.cashierNo!=null?x.cashierNo:(x.cashier&&x.cashier===me.id?me.no:''),fmt:'r'+(cfg('rcptWidth')||80)});
+ const s=S.sess||{},me=s.cashier||{};const d=Object.assign({},x,{cashierNo:x.cashierNo!=null?x.cashierNo:(x.cashier&&x.cashier===me.id?me.no:''),cashierName:x.cashierName||(x.cashier&&x.cashier===me.id?String(me.name||'').slice(0,40):''),fmt:'r'+(cfg('rcptWidth')||80)});
  if(!(Array.isArray(d.docs)&&d.docs.length)&&d.sync!=='T')d.docPend=true;
  const a=await modal(`<div class="pos-sh"><h2>מכירה ${E(d.no)}</h2></div>${rcptHtml(d,false)}<div class="pos-grid2"><button class="pos-b g" data-v="copy">הדפסת עותק</button><button class="pos-b" data-v="no" data-def>סגירה</button></div>`,{label:'מכירה '+d.no,cls:'wide'});
  if(a!=='copy')return;await docsFor(d);UI().Dev.print({kind:'sale',doc:d,copy:true});D().log('reprint',{no:d.no,from:'hist'});UI().toast('נשלח להדפסה')}

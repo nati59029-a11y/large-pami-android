@@ -201,8 +201,20 @@ async function run(width, height, ds, role) {
   assert.ok(ov2 <= 0, tag + ' overflow בטקסט גדול ' + ov2);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `s1-big-${width}-${ds}.png`) });
 
-  // יציאה עם עגלה – אישור
-  await page.click('#pos [data-pa=exit]'); await page.click(`${modal} [data-v=yes]`);
+  // יציאה עם עגלה – בלי שאלה, והעגלה נשמרת וחוזרת בכניסה הבאה (15.12.2026)
+  const nBefore = await page.locator('#pos .pos-line').count();
+  assert.ok(nBefore > 0, tag + ' אין שורות בעגלה לפני יציאה');
+  await page.click('#pos [data-pa=exit]');
+  await page.waitForFunction(() => !document.querySelector('#pos'));
+  await page.evaluate(() => window.posOpen());
+  await page.waitForFunction((n) => document.querySelectorAll('#pos .pos-line').length === n, nBefore, { timeout: 5000 });
+  assert.equal(await page.locator(`${modal}`).count(), 0, tag + ' חלון שאלה בכניסה עם עגלה שמורה');
+  // ביטול מפורש עדיין מוחק – העגלה לא חוזרת
+  await page.click('#pos [data-pa=clear]'); await page.waitForTimeout(200); if (await page.locator(`${modal} [data-v=yes]`).count()) await page.click(`${modal} [data-v=yes]`);
+  await page.click('#pos [data-pa=exit]'); await page.waitForFunction(() => !document.querySelector('#pos'));
+  await page.evaluate(() => window.posOpen()); await page.waitForTimeout(400);
+  assert.equal(await page.locator('#pos .pos-line').count(), 0, tag + ' עגלה שבוטלה חזרה');
+  await page.click('#pos [data-pa=exit]');
   await page.waitForFunction(() => !document.querySelector('#pos'));
   assert.deepEqual(errs.filter((e) => /pos|Pos/.test(e)), [], tag + ' שגיאות JS');
   await browser.close();

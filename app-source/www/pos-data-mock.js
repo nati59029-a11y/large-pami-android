@@ -108,6 +108,8 @@ const API={
  searchCust:async q=>{const s=norm(q);if(!s)return[];return clone(CUST.filter(c=>norm(c.name).includes(s)||c.phone.includes(s.replace(/\D/g,'')||'#')).slice(0,10).map(c=>Object.assign({},c,{bal:st.debt[c.id]||0})))},
  getCust:async id=>{const c=CUST.find(x=>x.id===id);return c?Object.assign(clone(c),{bal:st.debt[c.id]||0}):null},
  giftBalance:async(m,code)=>{const k=String(code||'').trim().toUpperCase(),g=GIFT0[k];if(!g||g.m!==m)return{ok:false,bal:0};const used=st.gifts[k]||0;return{ok:true,bal:g.bal-used}},
+ /* 15.12.2026: הסל הפתוח נשמר גם בגרסה המדומה (כמו ב-pos-data.js) – לבדיקת "יציאה לא מוחקת עגלה" */
+ cart:()=>{const O=root.PosOffline;return O&&typeof O.cart==='function'&&O.lsStore?O.cart({store:O.lsStore,key:'lp-pos-mock'}):null},
  park:async cart=>{const id='k'+Date.now().toString(36)+st.parks.length;st.parks.push(Object.assign(clone(cart),{id,at:Date.now(),st:'open'}));API.log('park',{id});persist();return{id}},
  parked:async()=>clone(st.parks.filter(k=>k.st!=='done').reverse()),
  unpark:async id=>{const k=st.parks.find(x=>x.id===id);if(!k||k.st==='done')return null;k.st='done';persist();return clone(k)},

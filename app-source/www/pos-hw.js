@@ -52,6 +52,7 @@ function cleanPrinter(p){if(!p||typeof p!=='object')return null;
   if(p.deviceName)o.deviceName=String(p.deviceName);if(p.vendorId>=0)o.vendorId=+p.vendorId|0;if(p.productId>=0)o.productId=+p.productId|0}
  else if(p.type==='serial'){const b=p.baud==null||p.baud===''?9600:+p.baud;if(!BAUDS.includes(b))return null;o.baud=b;
   if(u16(p.usbVendorId))o.usbVendorId=+p.usbVendorId;if(u16(p.usbProductId))o.usbProductId=+p.usbProductId}
+ else if(p.type==='helper'){const n=String(p.pname||'80mm');if(!/^[A-Za-z0-9 ._()-]{1,40}$/.test(n))return null;o.pname=n}
  else if(p.type!=='mock'&&p.type!=='win')return null;
  return o}
 function printer(){return cleanPrinter(cfg().printer)}
@@ -67,7 +68,7 @@ function a4Print(html){const d=root.document;if(!d||!d.body)return Promise.rejec
   w.document.open();w.document.write('<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><style>@page{size:A4;margin:12mm}body{margin:0;color:#000;background:#fff}</style></head><body>'+String(html||'')+'</body></html>');w.document.close();
   setTimeout(()=>{try{w.focus();w.print();ok({ok:true,via:'win'})}catch(e){no(e)}setTimeout(()=>f.remove(),60000)},50)})}
 function pDesc(p){if(!p)return'לא נבחרה מדפסת';const w=p.width===384?'58 מ"מ':'80 מ"מ';
- return(p.type==='net'?'רשת '+p.host+':'+p.port:p.type==='bt'?'בלוטות\' '+(p.name||p.address):p.type==='usb'?'USB '+(p.name||''):p.type==='win'?'מדפסת Windows (מנהל התקן)':p.type==='serial'?'כבל Serial/USB · '+p.baud:p.type==='remote'?'תחנת הדפסה (מחשב אחר) – הקבלה נשלחת בענן':'מדפסת מדומה (בלי חומרה)')+' · '+w}
+ return(p.type==='net'?'רשת '+p.host+':'+p.port:p.type==='bt'?'בלוטות\' '+(p.name||p.address):p.type==='usb'?'USB '+(p.name||''):p.type==='win'?'מדפסת Windows (מנהל התקן)':p.type==='helper'?'עוזר הדפסה במחשב ("'+(p.pname||'80mm')+'")':p.type==='serial'?'כבל Serial/USB · '+p.baud:p.type==='remote'?'תחנת הדפסה (מחשב אחר) – הקבלה נשלחת בענן':'מדפסת מדומה (בלי חומרה)')+' · '+w}
 
 /* ---------- מכשירים והרשאות ---------- */
 async function listDevices(){return need().listDevices()}
@@ -154,6 +155,7 @@ function printerState(p,st){
  if(st.coverOpen)return{state:'err',msg:'המכסה פתוח'};
  if(st.online===false)return{state:'err',msg:'המדפסת לא מוכנה (שגיאה או לא מקוונת)'};
  if(st.paperLow)return{state:'warn',msg:'הנייר עומד להיגמר'};
+ if(st.via==='helper')return{state:'ok',msg:'מחוברת דרך עוזר ההדפסה'+(st.name?' ('+st.name+')':'')};
  if(st.via==='win')return{state:'ok',msg:'מוגדרת – ההדפסה עוברת דרך Windows (אין דיווח אם הנייר יצא)'};
  if(!st.answered)return{state:'ok',msg:'מחוברת (המדפסת לא מדווחת על נייר ומכסה)'};
  return{state:'ok',msg:'מחוברת ומוכנה'}}
@@ -211,11 +213,13 @@ function openPanel(){const d=root.document;if(!d)return;if(panel){panel.remove()
   box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:8px 0">בדיקת ציוד קופה</h2><button data-k=close '+btn+'>סגירה</button></div>'+
   '<div id=phSum aria-live=polite></div><button data-k=check '+btn+'>בדיקה מחדש</button>'+
   '<h3>מדפסת קבלות</h3><div>'+esc(pDesc(p))+'</div>'+
-  (W?'<button data-k=win '+btn+'>'+(p&&p.type==='win'?'✓ ':'')+'מדפסת Windows (מנהל התקן)</button><button data-k=serial '+btn+'>'+(p&&p.type==='serial'?'✓ ':'')+'מדפסת בכבל Serial/USB (Chrome)</button>'
+  (W?'<button data-k=helper '+btn+'>'+(p&&p.type==='helper'?'✓ ':'')+'עוזר הדפסה במחשב (מומלץ)</button><button data-k=win '+btn+'>'+(p&&p.type==='win'?'✓ ':'')+'מדפסת Windows (מנהל התקן)</button><button data-k=serial '+btn+'>'+(p&&p.type==='serial'?'✓ ':'')+'מדפסת בכבל Serial/USB (Chrome)</button>'
    :'<button data-k=find '+btn+'>חיפוש מדפסות (USB ובלוטות\')</button><button data-k=net '+btn+'>מדפסת רשת (IP)</button>')+'<button data-k=mock '+btn+'>מדפסת מדומה</button>'+
   '<button data-k=remote '+btn+'>'+(p&&p.type==='remote'?'✓ ':'')+'תחנת הדפסה (מחשב אחר)</button>'+
   (W&&p&&p.type==='serial'?'<div>מהירות (baud): '+BAUDS.map(b=>'<button data-k=baud data-b='+b+' '+btn+'>'+(p.baud===b?'✓ ':'')+b+'</button>').join('')+'</div>':'')+
   (W?'<details style="margin:6px 0"><summary>הוראות למחשב בחנות</summary><div style="font-size:14px;line-height:1.6">'+
+   '<b>עוזר הדפסה (מומלץ למדפסת קבלות שמחוברת ב-Windows):</b> מורידים את <a href="downloads/pos-helper.zip" download>pos-helper.zip</a>, מחלצים ל-<code dir=ltr>C:\\Users\\Public\\Documents\\pos-helper</code> ומפעילים את <code dir=ltr>pos-helper.bat</code> (וקיצור דרך שלו ב-<code dir=ltr>shell:startup</code>). '+
+   'הקבלה נשלחת מיד ישר למדפסת הקבלות (לפי השם "80mm"), בלי חלון הדפסה; המגירה נפתחת בפקודה, בלי נייר. הגדרות Windows לא משתנות.<br>'+
    '<b>מדפסת Windows:</b> התקינו את מנהל ההתקן של המדפסת וקבעו אותה כמדפסת ברירת המחדל. כדי שהקבלה תודפס בלי חלון הדפסה – צרו קיצור דרך ל-Chrome '+
    'והוסיפו בסוף שדה "יעד": <code dir=ltr>--kiosk-printing</code> (סגרו את כל חלונות Chrome ופתחו מהקיצור). '+
    'מגירה: בהגדרות מנהל ההתקן (העדפות הדפסה ← מגירה / Cash Drawer) בחרו "פתח מגירה בתחילת מסמך". אין דיווח אם הנייר יצא – בדקו בעין.<br>'+
@@ -253,6 +257,9 @@ function openPanel(){const d=root.document;if(!d)return;if(panel){panel.remove()
   if(k==='bt')return act(async()=>{const x=box._bt[+b.dataset.i];if(!x)return;setPrinter({type:'bt',address:x.address,name:x.name,width:p?p.width:576});render();msg('נבחרה מדפסת בלוטות\'')});
   if(k==='net')return act(async()=>{const h=(root.prompt('כתובת IP של המדפסת (לדוגמה 192.168.1.50):',p&&p.host||'')||'').trim();if(!h)return;
    const port=(root.prompt('פורט (בדרך כלל 9100):',String(p&&p.port||9100))||'9100').trim();setPrinter({type:'net',host:h,port:+port,width:p?p.width:576});render();msg('נבחרה מדפסת רשת')});
+  if(k==='helper')return act(async()=>{setPrinter({type:'helper',pname:p&&p.pname||'80mm',width:p?p.width:576,drawerPin:p?p.drawerPin:2});render();
+   const P=plug();let st=null;try{st=await P.printerStatus({printer:printer()})}catch(e){}
+   msg(st&&st.connected?'נבחר עוזר ההדפסה – מדפסת: '+(st.name||''):'נבחר עוזר ההדפסה, אבל '+((st&&st.error)||'אין תשובה')+'. ודאו שהעוזר הופעל במחשב (pos-helper.bat)')});
   if(k==='win')return act(async()=>{setPrinter({type:'win',width:p?p.width:576,drawerPin:p?p.drawerPin:2});render();msg('נבחרה מדפסת Windows – הקבלה נשלחת למדפסת ברירת המחדל')});
   if(k==='serial')return act(async()=>{const r=await requestSerial();
    setPrinter({type:'serial',baud:p&&p.type==='serial'?p.baud:9600,usbVendorId:r&&r.usbVendorId,usbProductId:r&&r.usbProductId,width:p?p.width:576,drawerPin:p?p.drawerPin:2});render();msg('נבחרה מדפסת בכבל Serial/USB')});
