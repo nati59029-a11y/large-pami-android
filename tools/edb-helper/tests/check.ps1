@@ -23,6 +23,17 @@ try {
   Add-Printer -Name $prn -DriverName 'Generic / Text Only' -PortName $out -ErrorAction Stop
   $havePrinter = $true
 } catch { Write-Host "NOTE test printer not available: $($_.Exception.Message)" }
+# plain mode (15.12.2026): a second file printer for regular A4 pages
+$out2 = Join-Path $env:RUNNER_TEMP 'plaintest.prn'
+$prn2 = 'PLAINTEST Office A4'
+$havePlain = $false
+if ($havePrinter) {
+  try {
+    Add-PrinterPort -Name $out2 -ErrorAction Stop
+    Add-Printer -Name $prn2 -DriverName 'Generic / Text Only' -PortName $out2 -ErrorAction Stop
+    $havePlain = $true
+  } catch { Write-Host "NOTE plain test printer not available: $($_.Exception.Message)" }
+}
 
 # 3) start the helper (edible printer name that does not exist - edible mode is not exercised here)
 $p = Start-Process powershell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ps1, '-Printer', 'NO-SUCH-EDB') -PassThru -WindowStyle Hidden
@@ -50,7 +61,7 @@ function Rejected($r) {
   try { Invoke-RestMethod "$base/status" -TimeoutSec 5 | Out-Null; return $true } catch { return $false }
 }
 $st = Invoke-RestMethod "$base/status?p=CL-E321" -TimeoutSec 5
-Check 'status v2 with label mode' ($st.v -eq 2 -and $st.lbl -eq $true) ($st | ConvertTo-Json -Compress)
+Check 'status v3 with label mode and plain mode' ($st.v -eq 3 -and $st.lbl -eq $true -and $st.plain -eq $true) ($st | ConvertTo-Json -Compress)
 if ($havePrinter) { Check 'status finds the label printer by name part' ($st.chosen -eq $prn) $st.chosen }
 
 # a 50x25 mm label at 900 dpi (1773x885), 32bpp with alpha like the app's canvas, black bars
@@ -79,6 +90,23 @@ $big = New-Object System.Drawing.Bitmap(3000, 900); $gb = [System.Drawing.Graphi
 $ms2 = New-Object System.IO.MemoryStream; $big.Save($ms2, [System.Drawing.Imaging.ImageFormat]::Png); $big.Dispose(); $bigPng = $ms2.ToArray()
 $r = Post "/print?p=CL-E321&s=$($bigPng.Length)&w=50&h=25&r=1" $bigPng
 Check 'label mode: image wider than 1200 dpi of the label -> 400' ($r.code -eq 400) $r.code
+# plain mode: rejections (never the edible / label printer, not together with label mode, only m=plain)
+$r = Post "/print?p=CL-E321&s=$($png.Length)&m=plain&w=50&h=25&r=1" $png
+Check 'plain mode: together with label mode -> rejected' (Rejected $r) $r.code
+$r = Post "/print?p=CL-E321&s=$($png.Length)&m=edible" $png
+Check 'plain mode: unknown m -> rejected' (Rejected $r) $r.code
+$r = Post "/print?p=NO-SUCH-PRINTER&s=$($png.Length)&m=plain" $png
+Check 'plain mode: unknown printer -> 404' ($r.code -eq 404) ($r | ConvertTo-Json -Compress)
+if ($havePrinter) {
+  $r = Post "/print?p=CL-E321&s=$($png.Length)&m=plain&x=NO-SUCH-EDB&y=CL-E321" $png
+  Check 'plain mode: the label printer (y) -> same-printer' ($r.code -eq 400 -and $r.j.err -eq 'same-printer') ($r | ConvertTo-Json -Compress)
+  $r = Post "/print?p=LBLTEST&s=$($png.Length)&m=plain&x=LBLTEST" $png
+  Check 'plain mode: the edible printer (x) -> same-printer' ($r.code -eq 400 -and $r.j.err -eq 'same-printer') ($r | ConvertTo-Json -Compress)
+  $s2 = Invoke-RestMethod "$base/status?m=plain&p=CL-E321&y=CL-E321" -TimeoutSec 5
+  Check 'status plain: label printer reported as same' ($s2.chosen -eq $prn -and $s2.same -eq $true) ($s2 | ConvertTo-Json -Compress)
+}
+$s3 = Invoke-RestMethod "$base/status?m=plain&p=*default*" -TimeoutSec 5
+Check 'status plain: empty name = the Windows default printer' ([string]$s3.chosen -eq [string]$s3.def) ($s3 | ConvertTo-Json -Compress)
 $log0 = Get-Content (Join-Path $root 'edb-helper.log') -Raw
 Check 'rejected requests did not print' ($log0 -notmatch 'print labels|spooled') ''
 if ($havePrinter) {
@@ -94,6 +122,22 @@ if ($havePrinter) {
   Check 'log: NearestNeighbor (label)' ($log -match 'NearestNeighbor \(label\)|1:1 NearestNeighbor') ''
   Check 'output file written' ((Test-Path $out) -and ((Get-Item $out).Length -gt 0)) ''
 } else { Write-Host 'SKIP real print (no test printer on this runner)' }
+if ($havePlain) {
+  # an A4 page at 100 dpi (827x1169), 32bpp with alpha
+  $a4 = New-Object System.Drawing.Bitmap(827, 1169, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+  $g3 = [System.Drawing.Graphics]::FromImage($a4); $g3.Clear([System.Drawing.Color]::White); $g3.FillRectangle([System.Drawing.Brushes]::Black, 100, 100, 600, 80); $g3.Dispose()
+  $ms3 = New-Object System.IO.MemoryStream; $a4.Save($ms3, [System.Drawing.Imaging.ImageFormat]::Png); $a4.Dispose(); $a4Png = $ms3.ToArray()
+  $r = Post "/print?p=PLAINTEST&s=$($a4Png.Length)&m=plain&x=NO-SUCH-EDB&y=CL-E321&name=doc-test" $a4Png
+  Check 'plain mode: job accepted on the plain printer' ($r.code -eq 200 -and $r.j.ok -and $r.j.printer -eq $prn2) ($r | ConvertTo-Json -Compress)
+  $state = ''
+  if ($r.j.job) {
+    for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Seconds 1; $j = Invoke-RestMethod "$base/job/$($r.j.job)" -TimeoutSec 20; $state = "$($j.state)/$($j.code)"; if ($j.state -eq 'done' -or $j.state -eq 'err') { break } }
+  }
+  Check 'plain mode: job finished (done)' ($state -eq 'done/done') $state
+  $log = Get-Content (Join-Path $root 'edb-helper.log') -Raw
+  Check 'log: plain mode, driver defaults, fit to printable area' (($log -match 'plain mode \(driver defaults\)') -and ($log -match 'fit: printable')) ''
+  Check 'plain output file written' ((Test-Path $out2) -and ((Get-Item $out2).Length -gt 0)) ''
+} else { Write-Host 'SKIP plain print (no plain test printer on this runner)' }
 
 try { Stop-Process -Id $p.Id -Force } catch { }
 if ($fail) { Write-Host "RESULT: $fail failed"; exit 1 }

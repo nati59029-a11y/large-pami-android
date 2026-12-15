@@ -3313,6 +3313,14 @@ const shNat=()=>{const C=window.Capacitor;return C&&C.isNativePlatform&&C.isNati
 const shB64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
 const shFile=k=>'LargePami_'+(k==='imp'?'import':k)+'_'+stamp()+'.pdf';
 ACT.shPrint=async el=>{const k=el.dataset.k;toast('מכין להדפסה…');try{const pdf=await shDoc(k),C=shNat();if(C&&C.Plugins.PdfPrint){await C.Plugins.PdfPrint.print({name:shName(k),data:shB64(pdf)})}else{window.open(URL.createObjectURL(new Blob([pdf],{type:'application/pdf'})),'_blank')}}catch(e){toast('ההדפסה נכשלה: '+(e&&e.message||e))}};
+/* 15.12.2026: "הדפס במדפסת בחנות" – ישר למדפסת בחנות דרך תחנת ההדפסה (StorePrint ב-edb-station.js), בלי חלון הדפסה.
+   הכפתור מוסתר (hidden) ומוצג רק כשמותר (מנהל / עובד עם edb) ויש תחנה פעילה – StorePrint.sync. "הדפס" הרגיל לא השתנה */
+const shSpB=(k,c,st)=>{if(!window.StorePrint)return'';setTimeout(()=>{try{StorePrint.sync()}catch(e){}},0);return`<button class="${c}" data-a="shStore" data-k="${k}" data-sp="1" hidden${st?` style="${st}"`:''}>הדפס במדפסת בחנות</button>`};
+ACT.shStore=async el=>{const k=el.dataset.k,SP=window.StorePrint;if(!SP||el.disabled)return;const alt=' – אפשר להדפיס עם "הדפס" הרגיל';
+ if(k==='imp'&&Math.ceil(SH.imp.items.length/20)>SP.MAX){toast('בקובץ '+Math.ceil(SH.imp.items.length/20)+' דפים – למדפסת בחנות אפשר לשלוח עד '+SP.MAX+' דפים בבת אחת'+alt);return}
+ el.disabled=true;toast('מכין להדפסה במדפסת בחנות…');
+ try{const ok=await SP.sendPdf(await shDoc(k),shName(k));if(!ok)toast('ההדפסה במדפסת בחנות לא הושלמה'+alt)}
+ catch(e){toast('ההדפסה במדפסת בחנות נכשלה: '+(e&&e.message||e)+alt)}finally{el.disabled=false}};
 ACT.shPdf=async el=>{const k=el.dataset.k;toast('מכין PDF…');try{const pdf=await shDoc(k),C=shNat(),f=shFile(k);
  if(C&&C.Plugins.Filesystem&&C.Plugins.Share){const r=await C.Plugins.Filesystem.writeFile({path:f,data:shB64(pdf),directory:'CACHE'});try{await C.Plugins.Share.share({title:f,url:r.uri,dialogTitle:'שליחת ה-PDF'})}catch(e){if(!/cancel/i.test(String(e&&(e.message||e))))throw e}}else await saveFile(f,pdf,'application/pdf')}catch(e){toast('יצירת ה-PDF נכשלה: '+(e&&e.message||e))}}; // 22.11.2026: "PDF" = שליחה/שיתוף; "הורד" = שמירה במכשיר
 ACT.shDev=async el=>{const k=el.dataset.k;toast('מכין קובץ…');try{const pdf=await shDoc(k),C=shNat();if(C&&C.Plugins.SaveFile){await C.Plugins.SaveFile.save({filename:shFile(k),mime:'application/pdf',data:shB64(pdf)});toast('✓ נשמר במכשיר')}else await saveFile(shFile(k),pdf,'application/pdf')}catch(e){const m=String(e&&(e.message||e));toast(/cancel/i.test(m)?'השמירה בוטלה':'השמירה נכשלה: '+m)}};
@@ -3320,7 +3328,7 @@ ACT.shDev=async el=>{const k=el.dataset.k;toast('מכין קובץ…');try{cons
 let SHW=null;
 function shWarn(k,go,txt){SHW={go};const c=shCount(k),cap=SHC[k]?SHC[k].cap:0;
  dlg(`<h3>${k==='imp'?'קובץ הייבוא הקודם יימחק':cap===1?'כבר יש מבצע בדף':`הדף מלא (${c} מתוך ${cap})`}</h3><p>${txt||(cap===1?'אם תמשיך, המבצע הקיים יוחלף במבצע החדש.':'אם תמשיך, הפתק הישן ביותר יימחק והדף יתחיל מההתחלה.')} כדאי להדפיס או לייצא את הדף הנוכחי קודם.</p>
- <div style="display:grid;gap:8px"><button class="btn" data-a="shPrint" data-k="${k}">הדפס את הדף</button><button class="btn g" data-a="shPdf" data-k="${k}">שלח PDF</button><button class="btn g" data-a="shDev" data-k="${k}">שמור למכשיר</button><button class="btn r" data-a="shGoOn">המשך ומחק את הישן</button><button class="btn g" data-a="closeDlg">ביטול</button></div>`)}
+ <div style="display:grid;gap:8px"><button class="btn" data-a="shPrint" data-k="${k}">הדפס את הדף</button>${shSpB(k,'btn g','')}<button class="btn g" data-a="shPdf" data-k="${k}">שלח PDF</button><button class="btn g" data-a="shDev" data-k="${k}">שמור למכשיר</button><button class="btn r" data-a="shGoOn">המשך ומחק את הישן</button><button class="btn g" data-a="closeDlg">ביטול</button></div>`)}
 ACT.shGoOn=()=>{const g=SHW&&SHW.go;SHW=null;closeDlg();if(g)g()};
 /* ---- זיהוי מוצר מצילום ---- */
 async function shImg(f,max){const u=URL.createObjectURL(f);try{const im=new Image();await new Promise((ok,no)=>{im.onload=ok;im.onerror=()=>no(new Error('התמונה לא נקראה'));im.src=u});const r=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*r);c.height=Math.round(im.naturalHeight*r);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.85)}finally{URL.revokeObjectURL(u)}}
@@ -3503,7 +3511,7 @@ FRM.shpromo=()=>{const q=SHP,it=shpItem();if(!it.n)return toast('חסר שם מ�
  const key=q.size,edit=q.edit,bc=(q.bc||'').trim(),fin=()=>{const i=shAdd(key,it,edit);shLearn(bc,it.n,it.d);SHP=null;toast(edit>=0?'✓ המבצע עודכן':`✓ נוסף: מבצע ${i+1} מתוך ${SHC[key].cap}`);if(edit>=0)goBack();else rerender()};
  if(edit<0&&shNeedWarn(key))shWarn(key,fin);else fin()};
 /* --- טיוטות --- */
-const shAct=k=>`<div class="row" style="margin-top:10px"><button class="btn s" data-a="shPrint" data-k="${k}">הדפס</button><button class="btn s g" data-a="shPdf" data-k="${k}">PDF</button><button class="btn s g" data-a="shDev" data-k="${k}">הורד</button><button class="btn s g" data-a="shOpen" data-k="${k}">פתח</button></div>`;
+const shAct=k=>`<div class="row" style="margin-top:10px"><button class="btn s" data-a="shPrint" data-k="${k}">הדפס</button><button class="btn s g" data-a="shPdf" data-k="${k}">PDF</button><button class="btn s g" data-a="shDev" data-k="${k}">הורד</button><button class="btn s g" data-a="shOpen" data-k="${k}">פתח</button></div>${shSpB(k,'btn s g w','margin-top:8px')}`;
 V.shDrafts=()=>{const live=['price','p8','p2','p1'].map(k=>`<div class="card"><b>${SHC[k].t}</b><br><span class="note">${shCount(k)} מתוך ${SHC[k].cap}${SH[k].at?' · עודכן '+new Date(SH[k].at).toLocaleString('he-IL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):''}</span>${shCount(k)?shAct(k):'<p class="note" style="margin:8px 0 0">אין פתקים עדיין.</p>'}</div>`).join('');
  const im=SH.imp.items.length?`<div class="card" style="border-color:var(--acc)"><b>ייבוא אחרון${SH.imp.name?': '+esc(SH.imp.name):''}</b><br><span class="note">${SH.imp.items.length} מוצרים · ${Math.ceil(SH.imp.items.length/20)} דפים</span>${shAct('imp')}</div>`:'';
  return{t:'טיוטות',s:'הדפים שנוצרו',h:live+im}};

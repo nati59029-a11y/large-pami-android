@@ -14,13 +14,23 @@
   Optional: -Port 17891 -Printer L130
 
   Endpoints:
-    GET  /status[?p=<name part>]   -> {ok, v, printers[], chosen, saved, port, lbl}   (v 2 / lbl true: label mode)
+    GET  /status[?p=<name part>]   -> {ok, v, printers[], chosen, saved, port, lbl, plain, def}   (v 2 / lbl true: label mode;
+                                   v 3 / plain true: plain mode; def = the Windows default printer)
+         With &m=plain: chosen = the printer that plain mode would use (p, or the Windows default printer when p is
+         empty or '*default*'), and same = true when that printer is the edible or the label printer (plain mode refuses it).
     POST /print?p=<name part>&s=<size1,size2,...>&name=<job name>
          body = the PNG files one after another (Content-Type: application/octet-stream), sizes in "s"
          Label mode (v2, 8.12.2026): add &w=<mm>&h=<mm>&r=<n1,n2,...> - every image is a whole label of w x h mm
          (10..200 mm), printed n times (r: one count per image, 1..999, 20000 labels in total), on paper of that size
          (the driver's own size when it has one, else a custom size), margins 0, driver defaults (no devmode.bin).
-         -> {ok, job, printer, pages} immediately (asynchronous), or {ok:false, err:'no-printer'|'bad-request'|'too-big'|'bad-png', msg}
+         Plain mode (v3, 15.12.2026, regular app pages, e.g. shelf price / promo pages): add &m=plain[&x=<edible name part>]
+         [&y=<label printer name part>] - ordinary A4 pages, each image scaled to fit the printable area (aspect kept,
+         centered), driver defaults (no devmode.bin). Printer: p (name part), or the Windows default printer when p is empty
+         or '*default*' (a Wi-Fi / network printer works the same, once it is installed in Windows). HARD RULE: plain mode
+         never prints on the edible or the label printer - a printer whose name contains -Printer (default L130), x or y
+         -> {ok:false, err:'same-printer'}.
+         Not combined with w/h/r (label mode) -> bad-request.
+         -> {ok, job, printer, pages} immediately (asynchronous), or {ok:false, err:'no-printer'|'bad-request'|'too-big'|'bad-png'|'same-printer', msg}
          The pages are then spooled to the Windows print queue. The job is NEVER cancelled because of paper-out or a printer
          error: it stays in the Windows queue and continues by itself when the problem is fixed.
     GET  /job/<id>                 -> {ok, id, state, code, raw, printer, pages, age, wait, why}
@@ -96,6 +106,24 @@ function Find-Printer([string]$part) {
   if ([string]::IsNullOrWhiteSpace($part)) { $part = $Printer }
   foreach ($p in Get-Printers) { if ($p.IndexOf($part, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $p } }
   return $null
+}
+
+# Plain mode (15.12.2026): the printer for regular pages - name part, or the Windows default printer (empty / '*default*').
+function Get-DefaultPrinter {
+  try { $s = New-Object System.Drawing.Printing.PrinterSettings; if ($s.IsValid -and $s.PrinterName) { return [string]$s.PrinterName } } catch { }
+  return $null
+}
+function Find-Plain([string]$part) {
+  if ([string]::IsNullOrWhiteSpace($part) -or $part -eq '*default*') { return Get-DefaultPrinter }
+  foreach ($p in Get-Printers) { if ($p.IndexOf($part, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $p } }
+  return $null
+}
+# true when $name is the edible printer or the label printer: contains the configured edible name (-Printer),
+# the app's edible name part ($x) or the app's label printer name part ($y)
+function Is-Edible([string]$name, [string]$x, [string]$y = '') {
+  if (-not $name) { return $false }
+  foreach ($e in @($Printer, $x, $y)) { if (-not [string]::IsNullOrWhiteSpace($e) -and $name.IndexOf($e.Trim(), [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true } }
+  return $false
 }
 
 # Saved DEVMODE is valid only for the same printer (dmDeviceName, first 32 UTF-16 chars) and with a consistent size.
@@ -179,6 +207,8 @@ public class EdbPrintDoc : PrintDocument {
   // page size in mm (A4 unless label mode) and the print order (indexes into Pages; null = each page once)
   public float PW = 210f, PH = 297f;
   public int[] Seq;
+  // plain mode (15.12.2026): scale each page to fit the printable area (aspect kept, centered) instead of the exact paper size
+  public bool Fit;
   // label mode: each distinct image is flattened once and reused for all its copies (disposed in OnEndPrint)
   Dictionary<int, Bitmap> flatCache = new Dictionary<int, Bitmap>();
   public int Count { get { return Seq != null ? Seq.Length : (Pages == null ? 0 : Pages.Length); } }
@@ -251,15 +281,25 @@ public class EdbPrintDoc : PrintDocument {
         bool same = Math.Abs(sx - 1f) < 0.002f && Math.Abs(sy - 1f) < 0.002f;
         // label mode: always NearestNeighbor - the label is drawn at a high resolution, and the barcode bars must stay
         // solid black (a smoothed edge turns gray, and a thermal printer prints gray as dots)
-        bool nn = same || Seq != null;
+        bool nn = (same && !Fit) || Seq != null;
         g.InterpolationMode = nn ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
         g.PixelOffsetMode = nn ? PixelOffsetMode.Half : PixelOffsetMode.HighQuality;
         if (Seq == null || Index == 0) Notes.Add(string.Format(CultureInfo.InvariantCulture, "page {0}: image {1:0.#} dpi -> device {2}x{3} dpi (scale {4:0.###}x{5:0.###}), {6}",
           Index + 1, flat.Width / (PW / 25.4f), g.DpiX, g.DpiY, sx, sy, same ? "1:1 NearestNeighbor" : nn ? "NearestNeighbor (label)" : "HighQualityBicubic"));
         g.SmoothingMode = SmoothingMode.HighQuality;
-        // origin is the printable-area corner: move back by the hard margins to the physical paper corner
-        g.TranslateTransform(-ux * 0.254f, -uy * 0.254f);
-        g.DrawImage(flat, new RectangleF(0f, 0f, PW, PH));
+        RectangleF pa = ps.PrintableArea;
+        float aw = pa.Width * 0.254f, ah = pa.Height * 0.254f;
+        if (Fit && aw > 10f && ah > 10f && !float.IsNaN(aw) && !float.IsNaN(ah)) {
+          // plain mode: origin is the printable-area corner; the image (its own aspect ratio) is fitted into it and centered
+          float ia = flat.Width / (float)Math.Max(1, flat.Height), dw = aw, dh = aw / ia;
+          if (dh > ah) { dh = ah; dw = ah * ia; }
+          if (Index == 0) Notes.Add(string.Format(CultureInfo.InvariantCulture, "fit: printable {0:0.#}x{1:0.#} mm, drawn {2:0.#}x{3:0.#} mm", aw, ah, dw, dh));
+          g.DrawImage(flat, new RectangleF((aw - dw) / 2f, (ah - dh) / 2f, dw, dh));
+        } else {
+          // origin is the printable-area corner: move back by the hard margins to the physical paper corner
+          g.TranslateTransform(-ux * 0.254f, -uy * 0.254f);
+          g.DrawImage(flat, new RectangleF(0f, 0f, PW, PH));
+        }
       } finally { if (own) flat.Dispose(); }
       Index++;
       e.HasMorePages = Index < Count;
@@ -275,7 +315,8 @@ public class EdbPrintDoc : PrintDocument {
 # Prints all pages in one job: A4, margins 0, each image drawn at exactly 210x297 mm from the physical page corner.
 # Label mode ($lbl = @{ w = mm; h = mm; seq = int[] }): paper w x h mm, each image drawn at exactly w x h mm, in the order of seq,
 # driver defaults (devmode.bin belongs to the edible printer and is not used).
-function Print-Pages([string]$name, [object[]]$images, [string]$job, $lbl = $null) {
+# Plain mode ($plain): A4, each image scaled to fit the printable area, driver defaults (no devmode.bin, no resolution change).
+function Print-Pages([string]$name, [object[]]$images, [string]$job, $lbl = $null, [bool]$plain = $false) {
   $info = @()
   $k = 0
   foreach ($im in $images) { $k++; $info += "$k) $($im.Width)x$($im.Height) $($im.PixelFormat) $([int]$im.HorizontalResolution)dpi" }
@@ -285,8 +326,8 @@ function Print-Pages([string]$name, [object[]]$images, [string]$job, $lbl = $nul
     if (-not $doc.PrinterSettings.IsValid) { throw "printer not valid: $name" }
     $doc.DocumentName = $job
     $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController  # no "Printing..." window
-    $dm = if ($lbl) { $null } else { Read-DevMode $name }
-    $dmInfo = if ($lbl) { 'label mode (driver defaults' } else { 'not saved (driver defaults' }
+    $dm = if ($lbl -or $plain) { $null } else { Read-DevMode $name }
+    $dmInfo = if ($lbl) { 'label mode (driver defaults' } elseif ($plain) { 'plain mode (driver defaults)' } else { 'not saved (driver defaults' }
     if ($dm) {
       $h = [EdbWin]::GlobalAlloc(2, [UIntPtr]::new([uint64]$dm.Length)); $p = [EdbWin]::GlobalLock($h)
       [System.Runtime.InteropServices.Marshal]::Copy($dm, 0, $p, $dm.Length); [EdbWin]::GlobalUnlock($h) | Out-Null
@@ -297,7 +338,7 @@ function Print-Pages([string]$name, [object[]]$images, [string]$job, $lbl = $nul
       } catch {
         $dmInfo = "FAILED to apply ($($dm.Length) bytes: $($_.Exception.Message)) - driver defaults used"
       } finally { [EdbWin]::GlobalFree($h) | Out-Null }
-    } else {
+    } elseif (-not $plain) {
       $hi = $doc.PrinterSettings.PrinterResolutions | Where-Object { $_.Kind -eq [System.Drawing.Printing.PrinterResolutionKind]::High } | Select-Object -First 1
       if ($hi) { $doc.DefaultPageSettings.PrinterResolution = $hi; $dmInfo += ', resolution High)' } else { $dmInfo += ')' }
     }
@@ -324,6 +365,7 @@ function Print-Pages([string]$name, [object[]]$images, [string]$job, $lbl = $nul
       $a4 = $doc.PrinterSettings.PaperSizes | Where-Object { $_.Kind -eq [System.Drawing.Printing.PaperKind]::A4 } | Select-Object -First 1
       if ($a4) { $doc.DefaultPageSettings.PaperSize = $a4 }
       $paper = "A4 found: $([bool]$a4)"
+      if ($plain) { $doc.Fit = $true; $paper += '; plain mode, fit to printable area' }
     }
     $doc.DefaultPageSettings.Landscape = $false
     $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
@@ -580,9 +622,15 @@ function Handle($client) {
   }
 
   if ($method -eq 'GET' -and $path -eq '/status') {
+    $def = Get-DefaultPrinter
+    if ([string]$Q['m'] -eq 'plain') {
+      $ch = Find-Plain ([string]$Q['p'])
+      Send-Resp $stream 200 @{ ok = $true; v = 3; lbl = $true; plain = $true; printers = @(Get-Printers); chosen = $ch; same = (Is-Edible $ch ([string]$Q['x']) ([string]$Q['y'])); def = $def; port = $Port } $ao $false
+      return
+    }
     $want = if ($Q.ContainsKey('p') -and $Q['p']) { $Q['p'] } else { $Printer }
     $ch = Find-Printer $want
-    Send-Resp $stream 200 @{ ok = $true; v = 2; lbl = $true; printers = @(Get-Printers); chosen = $ch; saved = [bool]($ch -and (Read-DevMode $ch)); port = $Port } $ao $false
+    Send-Resp $stream 200 @{ ok = $true; v = 3; lbl = $true; plain = $true; printers = @(Get-Printers); chosen = $ch; saved = [bool]($ch -and (Read-DevMode $ch)); def = $def; port = $Port } $ao $false
     return
   }
 
@@ -614,13 +662,21 @@ function Handle($client) {
       if (-not $okL -or $sizes.Count -gt $MaxLblImages) { Send-Resp $stream 400 @{ ok = $false; err = 'bad-request' } $ao $false; return }
       $lbl = @{ w = [Math]::Round($w, 1); h = [Math]::Round($hh, 1); seq = $seq.ToArray() }
     }
+    # plain mode (m=plain): not together with label mode
+    $plain = $false
+    if ($Q.ContainsKey('m')) {
+      if ([string]$Q['m'] -ne 'plain' -or $lbl) { Send-Resp $stream 400 @{ ok = $false; err = 'bad-request' } $ao $false; return }
+      $plain = $true
+    }
     $maxP = if ($lbl) { $MaxLblImages } else { $MaxPages }
     if ($sizes.Count -lt 1 -or $sizes.Count -gt $maxP -or $sum -ne $len) { Send-Resp $stream 400 @{ ok = $false; err = 'bad-request' } $ao $false; return }
     $client.ReceiveTimeout = 120000
     $body = New-Object byte[] $len
     Read-Exact $stream $body 0 ([int]$len)
-    $name = Find-Printer ([string]$Q['p'])
+    $name = if ($plain) { Find-Plain ([string]$Q['p']) } else { Find-Printer ([string]$Q['p']) }
     if (-not $name) { Send-Resp $stream 404 @{ ok = $false; err = 'no-printer'; msg = 'printer not found' } $ao $false; return }
+    # HARD RULE: plain (regular) pages never go to the edible printer or the label printer
+    if ($plain -and (Is-Edible $name ([string]$Q['x']) ([string]$Q['y']))) { Log "plain print refused: '$name' is the edible / label printer"; Send-Resp $stream 400 @{ ok = $false; err = 'same-printer'; msg = 'plain mode never prints on the edible or the label printer'; printer = $name } $ao $false; return }
     $sig = [byte[]](137, 80, 78, 71, 13, 10, 26, 10)
     $streams = @(); $images = @()
     try {
@@ -641,7 +697,7 @@ function Handle($client) {
       }
       $job = ([string]$Q['name']) -replace '[^A-Za-z0-9_.-]', ''
       if ($job.Length -gt 40) { $job = $job.Substring(0, 40) }
-      if (-not $job) { $job = if ($lbl) { 'labels' } else { 'edible' } }
+      if (-not $job) { $job = if ($lbl) { 'labels' } elseif ($plain) { 'plain' } else { 'edible' } }
       # asynchronous: answer with the job id now, then spool (the station polls GET /job/<id>)
       Prune-Jobs
       $hid = New-JobId
@@ -651,7 +707,7 @@ function Handle($client) {
       Send-Resp $stream 200 @{ ok = $true; job = $hid; printer = $name; pages = $np } $ao $false
       try { $client.Close() } catch { }
       try {
-        Print-Pages $name $images $j.doc $lbl
+        Print-Pages $name $images $j.doc $lbl $plain
         $j.code = 'printing'
         Log "spooled $np page(s) on '$name' ($($j.doc))"
       } catch {

@@ -419,6 +419,8 @@ ${nat?'<p class="note">ההגדרה נעשית במחשב שמחוברת אלי�
 <div class="edR"><label class="f"><span>שם המדפסת (או חלק ממנו)</span><input name="name" maxlength="80" dir="ltr" value="${esc(p.name)}"></label><label class="f"><span>פורט (קבוע)</span><input name="port" dir="ltr" value="${esc(X.DEF.port)}" readonly disabled></label></div>
 <label class="f"><span>מדפסת המדבקות (שם או חלק ממנו)</span><input name="ln" maxlength="80" dir="ltr" value="${esc(p.ln)}" placeholder="CL-E321"></label>
 <small class="note" style="display:block">המדבקות יודפסו רק במדפסת הזו, דרך עוזר ההדפסה – גם אם מדפסת ברירת המחדל של המחשב היא מדפסת אחרת. השדה ריק – המדבקות יודפסו דרך Chrome במדפסת ברירת המחדל (כמו קודם). גודל המדבקה – לפי התבנית במסך המדבקות.</small>
+<label class="f"><span>מדפסת רגילה (כל הדפים)</span><input name="dn" maxlength="80" dir="ltr" value="${esc(p.dn||'')}" placeholder="ריק = מדפסת ברירת המחדל של Windows"></label>
+<small class="note" style="display:block">דפים רגילים מהאפליקציה (למשל מחירים ומבצעים למדף) שנשלחים ב"הדפס במדפסת בחנות" יודפסו במדפסת הזו – שם או חלק ממנו; ריק = מדפסת ברירת המחדל של Windows. מדפסת Wi-Fi צריכה להיות מותקנת ב-Windows במחשב הזה. אף פעם לא במדפסת הדף האכיל ולא במדפסת המדבקות.</small>
 <small class="note" style="display:block">הפורט קבוע: 17891. הגדרות האבטחה של האתר מתירות פנייה רק אליו – פורט אחר דורש שינוי גם בקובץ firebase.json (CSP) ופרסום מחדש של האתר.</small>
 <button class="btn g w" type="submit">שמירה</button></form>
 <button class="btn g w" data-a="edbHlp" style="margin-top:8px">בדיקת עוזר ההדפסה</button><div id="edbHlpR" class="note" style="margin-top:6px"></div>`}</details>`:''}`;
@@ -773,11 +775,12 @@ ACT.edbCal0=()=>{calSet(CAL0);toast('הכיול אופס');redraw()};
 // הגדרת התחנה (רק במכשיר הזה). שם ריק = L130; פורט – מספר בלבד
 FRM.edbPrn=f=>{const X=St();if(!X)return;const q=n=>f.querySelector('[name='+n+']')||{},on=!!q('on').checked,n=String(q('name').value||'').trim().slice(0,80)||X.DEF.name,p=X.DEF.port; // פורט קבוע (CSP)
  const ln=q('ln').value==null?X.cfg().ln:String(q('ln').value).trim().slice(0,80); // מדפסת המדבקות; ריק = דרך Chrome
- X.setCfg({on,name:n,port:p,ln});toast(on?'נשמר – המחשב הזה הוא תחנת ההדפסה':'נשמר – המחשב הזה אינו תחנת הדפסה');redraw()};
+ const dn=q('dn').value==null?X.cfg().dn:String(q('dn').value).trim().slice(0,80); // 15.12.2026: המדפסת הרגילה; ריק = ברירת המחדל של Windows
+ X.setCfg({on,name:n,port:p,ln,dn});toast(on?'נשמר – המחשב הזה הוא תחנת ההדפסה':'נשמר – המחשב הזה אינו תחנת הדפסה');redraw()};
 ACT.edbHlp=async()=>{const X=St(),o=document.getElementById('edbHlpR');if(!X||!o)return;o.textContent='בודק…';const c=X.cfg(),r=await X.hStatus(c),e=document.getElementById('edbHlpR');if(!e)return;
  if(!r.ok){e.textContent='עוזר ההדפסה לא עונה בכתובת http://127.0.0.1:'+c.port+' – בודקים שהוא הופעל במחשב הזה (edb-helper.bat).';return}
- const P=Array.isArray(r.j.printers)?r.j.printers:[];
- e.innerHTML=`<b>העוזר עונה.</b> ${r.j.chosen?'מדפסת: <span dir="ltr">'+esc(r.j.chosen)+'</span>':'<b style="color:#e0483e">לא נמצאה מדפסת שמכילה "'+esc(c.name)+'"</b>'} · הגדרות איכות שמורות: ${r.j.saved?'כן':'לא (להריץ edb-helper-setup.bat)'}${!c.ln?'<br>מדבקות: דרך Chrome (מדפסת ברירת המחדל)':!(+r.j.v>=2)?'<br><b style="color:#e0483e">מדבקות: עוזר ההדפסה ישן – צריך להעתיק את הגרסה החדשה של edb-helper.ps1</b>':P.some(x=>String(x).toLowerCase().includes(c.ln.toLowerCase()))?'<br>מדפסת מדבקות: <span dir="ltr">'+esc(P.find(x=>String(x).toLowerCase().includes(c.ln.toLowerCase())))+'</span>':'<br><b style="color:#e0483e">לא נמצאה מדפסת מדבקות שמכילה "'+esc(c.ln)+'"</b>'}${P.length?'<br>מדפסות במחשב: <span dir="ltr">'+P.map(esc).join(' · ')+'</span>':''}`};
+ const P=Array.isArray(r.j.printers)?r.j.printers:[],dp=X.docPr?await X.docPr(c):null; // 15.12.2026: לאן ילכו דפים רגילים
+ e.innerHTML=`<b>העוזר עונה.</b> ${r.j.chosen?'מדפסת: <span dir="ltr">'+esc(r.j.chosen)+'</span>':'<b style="color:#e0483e">לא נמצאה מדפסת שמכילה "'+esc(c.name)+'"</b>'} · הגדרות איכות שמורות: ${r.j.saved?'כן':'לא (להריץ edb-helper-setup.bat)'}${!c.ln?'<br>מדבקות: דרך Chrome (מדפסת ברירת המחדל)':!(+r.j.v>=2)?'<br><b style="color:#e0483e">מדבקות: עוזר ההדפסה ישן – צריך להעתיק את הגרסה החדשה של edb-helper.ps1</b>':P.some(x=>String(x).toLowerCase().includes(c.ln.toLowerCase()))?'<br>מדפסת מדבקות: <span dir="ltr">'+esc(P.find(x=>String(x).toLowerCase().includes(c.ln.toLowerCase())))+'</span>':'<br><b style="color:#e0483e">לא נמצאה מדפסת מדבקות שמכילה "'+esc(c.ln)+'"</b>'}${dp?(dp.ok?'<br>מדפסת רגילה: <span dir="ltr">'+esc(dp.pr)+'</span>':'<br><b style="color:#e0483e">מדפסת רגילה: '+esc(dp.msg)+'</b>'):''}${P.length?'<br>מדפסות במחשב: <span dir="ltr">'+P.map(esc).join(' · ')+'</span>':''}`};
 
 /* =================== סבב 5: "להמשיך את העבודה הקודמת?" =================== */
 // בכניסה למסך: אם הפרויקט האחרון במכשיר (של המשתמש הזה) לא הודפס – פס למטה ל-10 שניות. לחיצה = פתיחה בצעד 2. אחרי 10 שניות הפס נעלם (הפרויקט נשאר ב"פרויקטים")

@@ -70,6 +70,30 @@ for (const E of ENVS) {
       await assertFails(db(E.edb).doc(R('edbq/short')).set(job(E.edb)), 'מזהה קצר');
       await assertFails(db(E.edb).doc(R('edbq/job_bad_0002')).set({ by: E.edb, at: Date.now(), st: 'up' }), 'חסר n');
     });
+    it('15.12.2026 – k: רק "doc" (דף רגיל, למשל מחירים ומבצעים למדף), רק ביצירה, לא עם alb; את k אי אפשר לשנות', async () => {
+      await assertSucceeds(db(E.edb).doc(R('edbq/job_shelf_001')).set(job(E.edb, { k: 'doc' })));
+      await assertSucceeds(db(E.mgr).doc(R('edbq/job_shelf_002')).set(job(E.mgr, { k: 'doc', msg: 'מחירים ומבצעים' })));
+      for (const u of [E.noe, E.old, E.out, E.oth]) await assertFails(db(u).doc(R('edbq/job_shelf_' + u)).set(job(u, { k: 'doc' })), u);
+      for (const k of ['edible', 'shelf', 'Doc', '', 1, true, null]) await assertFails(db(E.edb).doc(R('edbq/job_shelf_bad')).set(job(E.edb, { k })), 'k=' + JSON.stringify(k));
+      await prep((d) => d.doc(R('edba/alb_shelf_001')).set({ nm: 'x', k: 'full', by: E.edb, at: Date.now(), w: 2480, h: 3508, st: 'ok' }));
+      await assertSucceeds(db(E.edb).doc(R('edbq/job_alb_0001')).set(job(E.edb, { st: 'new', alb: 'alb_shelf_001' })), 'alb בלי k – כמו קודם');
+      await assertFails(db(E.edb).doc(R('edbq/job_alb_0002')).set(job(E.edb, { st: 'new', alb: 'alb_shelf_001', k: 'doc' })), 'alb עם k');
+      // מחזור חיים מלא של עבודת דף רגיל: up → new → taken → דיווח → done → אישורים; k לא משתנה ולא נמחק
+      await assertSucceeds(db(E.edb).doc(R('edbq/job_shelf_001')).update({ st: 'new' }));
+      await assertFails(db(E.edb2).doc(R('edbq/job_shelf_001')).update({ st: 'taken', tk: E.edb2, k: 'x' }), 'שינוי k בתפיסה');
+      await assertSucceeds(db(E.edb2).doc(R('edbq/job_shelf_001')).update({ st: 'taken', tk: E.edb2, msg: 'המחשב מדפיס' }));
+      await assertSucceeds(db(E.edb2).doc(R('edbq/job_shelf_001')).update({ msg: 'חסר נייר', code: 'paper-out', ts: Date.now() }));
+      await assertSucceeds(db(E.edb2).doc(R('edbq/job_shelf_001')).update({ st: 'done', msg: 'הודפס', code: 'done', ts: Date.now() }));
+      await assertSucceeds(db(E.edb).doc(R('edbq/job_shelf_001')).update({ ackA: true }));
+      await assertSucceeds(db(E.edb2).doc(R('edbq/job_shelf_001')).update({ ackS: true }));
+      const deleteField = () => require('firebase/compat/app').default.firestore.FieldValue.delete(); // כמו ב-44-groups
+      await put('job_shelf_003', job(E.edb, { k: 'doc' }));
+      await assertFails(db(E.edb).doc(R('edbq/job_shelf_003')).update({ st: 'new', k: 'edible' }), 'שינוי k');
+      await assertFails(db(E.edb).doc(R('edbq/job_shelf_003')).update({ st: 'new', k: deleteField() }), 'מחיקת k');
+      await put('job_shelf_004', job(E.edb));
+      await assertFails(db(E.edb).doc(R('edbq/job_shelf_004')).update({ st: 'new', k: 'doc' }), 'הוספת k אחרי היצירה');
+      await assertFails(db(E.edb).doc(R('edbq/job_shelf_bad2')).set(job(E.edb, { k: 'doc', n: 11 })), 'n עדיין עד 10');
+    });
     it('סבב 5 – שעון הטלפון: at עד 10 דקות הפרש (קדימה ואחורה) מותר; 11 דקות – נחסם', async () => {
       await assertSucceeds(db(E.edb).doc(R('edbq/job_clk_0001')).set(job(E.edb, { at: Date.now() - 9 * 60000 })), '9 דקות אחורה');
       await assertSucceeds(db(E.edb).doc(R('edbq/job_clk_0002')).set(job(E.edb, { at: Date.now() + 9 * 60000 })), '9 דקות קדימה');

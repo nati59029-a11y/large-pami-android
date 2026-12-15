@@ -1368,9 +1368,13 @@ service cloud.firestore {
     // סבב 5: at – עד 10 דקות הפרש משעון השרת (edbNow; שעון טלפון לא מדויק). alb – הדפסה מהאלבום: בלי העלאה, ישר ל-'new', עמוד אחד
     function edbNow(t) { return t is int && math.abs(t - request.time.toMillis()) < 600000; }
     function edbId(x) { return x is string && x.matches('^[A-Za-z0-9_-]{8,40}$'); }
+    // 15.12.2026: k (רשות) – סוג העבודה. 'doc' = דף רגיל מהאפליקציה (למשל "מחירים ומבצעים למדף"): התחנה מדפיסה אותו ב"מדפסת הרגילה",
+    //   A4 רגיל – אף פעם לא במדפסת הדף האכיל ולא במדפסת המדבקות. רק הערך 'doc', רק ביצירה (edbqUpd לא מתיר לשנות אותו), ולא יחד עם alb.
+    //   בלי k – דף אכיל, כמו קודם. כל דף = מסמך נפרד (n=1, כמו בדף אכיל) – מגבלת 30 הדפים נאכפת באפליקציה.
+    function edbK(d) { return !('k' in d) || (d.k == 'doc' && !('alb' in d)); }
     function edbqNew(id, d) {
-      return edbId(id) && d.keys().hasOnly(['by', 'at', 'st', 'n', 'msg', 'alb']) && d.keys().hasAll(['by', 'at', 'st', 'n'])
-        && d.by == request.auth.uid && d.n is int && d.n >= 1 && d.n <= 10 && edbNow(d.at) && edbMsg(d)
+      return edbId(id) && d.keys().hasOnly(['by', 'at', 'st', 'n', 'msg', 'alb', 'k']) && d.keys().hasAll(['by', 'at', 'st', 'n'])
+        && d.by == request.auth.uid && d.n is int && d.n >= 1 && d.n <= 10 && edbNow(d.at) && edbMsg(d) && edbK(d)
         && (('alb' in d) ? (edbId(d.alb) && d.st == 'new' && d.n == 1) : d.st == 'up');
     }
     // סבב 3: code (קוד מצב המדפסת, למשל paper-out), ts (זמן הדיווח) – רק התחנה שתפסה, taken→taken / done / err.
@@ -1386,7 +1390,7 @@ service cloud.firestore {
     //   hold → err עם code 'expired' (3 ימים): התחנה שתפסה או מנהל. new שחיכתה לאיסוף (holdAt) → err expired: כל מורשה, רק אחרי 3 ימים מ-holdAt;
     //   כלל 24 השעות (new → err) לא חל עליה. holdAt לא משתנה ולא נמחק. אחרי זה – אותם מעברים כמו היום.
     function edbqUpd(o, d, m) {
-      return d.keys().hasOnly(['by', 'at', 'st', 'n', 'msg', 'alb', 'tk', 'code', 'ts', 'ackA', 'ackS', 'holdAt']) && edbMsg(d) && edbX(d) && (
+      return d.keys().hasOnly(['by', 'at', 'st', 'n', 'msg', 'alb', 'k', 'tk', 'code', 'ts', 'ackA', 'ackS', 'holdAt']) && edbMsg(d) && edbX(d) && (
         (d.diff(o).affectedKeys().hasOnly(['st', 'msg', 'code', 'ts']) && o.st in ['up', 'new', 'taken', 'hold'] && d.st == 'err' && d.get('code', '') == 'canceled'
           && (o.by == request.auth.uid || o.get('tk', '') == request.auth.uid || m))
         || (d.diff(o).affectedKeys().hasOnly(['st', 'msg', 'code', 'ts', 'holdAt']) && o.st == 'taken' && o.get('tk', '') == request.auth.uid
