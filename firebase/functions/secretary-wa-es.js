@@ -19,6 +19,7 @@
 // כל מה שקשור לכללי Meta – (לא מאומת מול השירות האמיתי). בלי הגדרות – הודעה ברורה "לא הוגדר בשרת" ושום דבר אחר לא נפגע.
 
 const { onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineSecret } = require('firebase-functions/params');
 const logger = require('firebase-functions/logger');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
@@ -347,6 +348,76 @@ async function finishConnect(st, yes, now) {
   return { code: 200, title: 'החיבור הושלם', body: 'המספר ' + W.waShow(st.num) + ' חובר לעסק. התבניות הוגשו ל-Meta ומחכות לאישור, ואפשר לראות את הסטטוס באפליקציה. אפשר לחזור לאפליקציה.' };
 }
 
+// =====================================================================================
+// secWaTok – הארכה אוטומטית של האסימון של כל עסק (פעם ביום). אסימון של 60 יום מוחלף בחדש כשנשארו פחות מ-50 יום,
+// כך שיש עשרות ניסיונות לפני שהוא פג. אם ההארכה לא מצליחה – התראה למנהלים 14, 7, 3 ויום אחד לפני, וכשפג.
+// לא נוגעים בחיבור עצמו: האסימון החדש נשמר רק אם Meta אישרה שהוא תקף, של האפליקציה שלנו, ומורשה לאותו WABA.
+// =====================================================================================
+const DAY = 864e5, REFRESH_LEFT = 50 * DAY, WARN_DAYS = [1, 3, 7, 14];
+function warnBucket(valid, exp, now) {
+  if (!valid) return 0;
+  if (!exp) return null;
+  const left = Math.ceil((exp - now) / DAY);
+  if (left <= 0) return 0;
+  const d = WARN_DAYS.find((x) => left <= x);
+  return d === undefined ? null : d;
+}
+async function tokBiz(biz, now, cfg, secret) {
+  return inBiz(biz, async () => {
+    const db = T.tdb(), bizId = biz.bizId, ref = db.doc(WT.TOK_PATH);
+    const snap = await ref.get();
+    if (!snap.exists) return { skip: 'none' };
+    const box = snap.get('box'), o = WT.open(bizId, box);
+    if (!o || typeof o.at !== 'string' || !o.at) return { skip: 'open' };
+    const wc = rawOf(await db.doc('sec_cfg/wa').get()), waba = typeof wc.waba === 'string' ? wc.waba : '';
+    const info = await WE.tokenInfo(cfg, secret, o.at);
+    if (!info) return { err: 'info' }; // תקלה זמנית אצל Meta – מנסים שוב מחר, בלי התראה
+    let exp = info.exp, out = { ok: 1 };
+    if (info.valid && exp && exp - now < REFRESH_LEFT) {
+      const nt = await WE.refreshToken(cfg, secret, o.at);
+      const ni = nt ? await WE.tokenInfo(cfg, secret, nt) : null;
+      if (ni && ni.valid && (!waba || ni.wabas.includes(waba)) && (ni.exp === 0 || ni.exp > exp)) {
+        const saved = await getFirestore().runTransaction(async (tx) => {
+          const c = await tx.get(ref);
+          if (!c.exists || JSON.stringify(c.get('box')) !== JSON.stringify(box)) return false; // בינתיים חוברו מחדש – לא דורסים
+          tx.set(ref, { box: WT.seal(bizId, { at: nt, pin: o.pin || '' }), at: Number(c.get('at')) || now, rf: now, exp: ni.exp });
+          return true;
+        });
+        if (saved) { exp = ni.exp; out = { refreshed: 1 }; }
+        await db.collection('sec_log').doc().set(elog('', 'auto', 'waTokRefresh', { note: saved ? 'ok:' + (ni.exp ? Math.round((ni.exp - now) / DAY) + 'd' : 'never') : 'race' }));
+        if (saved) return out;
+      } else {
+        out = { fail: 1 };
+        await db.collection('sec_log').doc().set(elog('', 'auto', 'waTokRefresh', { note: 'fail' }));
+      }
+    }
+    const b = warnBucket(info.valid, exp, now);
+    if (b !== null && b !== snap.get('wb') && bizOk(biz)) {
+      const left = Math.max(0, Math.ceil((exp - now) / DAY));
+      const title = b === 0 ? 'החיבור לווצאפ פג' : 'החיבור לווצאפ עומד לפוג';
+      const body = (b === 0 ? 'האישור של Meta לחיבור הווצאפ של העסק פג, והמזכירה לא יכולה לשלוח הודעות.' : 'האישור של Meta לחיבור הווצאפ של העסק יפוג בעוד ' + left + ' ימים, וההארכה האוטומטית לא הצליחה.')
+        + ' כדי לחדש: המזכירה ← הגדרות ← ווצאפ ← "חבר וואטסאפ".';
+      await WA.notifyMgrs(db, 'watok|' + (exp || 0) + '|' + b, title, body, now).catch(() => {});
+      await ref.set({ wb: b }, { merge: true });
+      out.warn = b;
+    }
+    return out;
+  });
+}
+async function runTok(opts) {
+  const o = opts || {}, now = o.now || Date.now(), out = {};
+  const { ok, cfg } = configured(), secret = sv(WA_APP_SECRET);
+  if (!ok) return { skipped: 'not-configured' };
+  const ids = new Set();
+  for (const d of (await getFirestore().collection('sec_waba').get()).docs) { const b = d.get('biz'); if (typeof b === 'string' && b) ids.add(b); }
+  for (const id of ids) {
+    try { const biz = await T.loadBiz(id); out[id] = biz ? await tokBiz(biz, now, cfg, secret) : { skip: 'biz' }; } catch (e) {
+      logger.error('secWaTok: biz failed', { biz: id, name: e && e.name });
+      out[id] = { error: 1 };
+    }
+  }
+  return out;
+}
 const SECRETS = [WA_APP_SECRET, WT.WA_TOK_KEY];
 exports.secWaEsPage = onRequest({ region: LEGACY_REGION, secrets: SECRETS, timeoutSeconds: 120, memory: '256MiB', maxInstances: 5 }, async (req, res) => {
   try { await handleEs(req, res); } catch (e) {
@@ -355,5 +426,9 @@ exports.secWaEsPage = onRequest({ region: LEGACY_REGION, secrets: SECRETS, timeo
   }
 });
 exports.secWaEs = onCall({ secrets: SECRETS, timeoutSeconds: 120 }, wrap('secWaEs', secWaEs));
+exports.secWaTok = onSchedule({ region: LEGACY_REGION, schedule: 'every day 03:40', timeZone: 'Asia/Jerusalem', secrets: SECRETS, timeoutSeconds: 300, memory: '256MiB' }, async () => {
+  const out = await runTok();
+  if (Object.values(out).some((r) => r && (r.refreshed || r.fail || r.warn !== undefined || r.error || r.err))) logger.info('secWaTok', out);
+});
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { handleEs, prepConnect, finishConnect, configured, syncTpl, statusOut, call: { secWaEs: wrap('secWaEs', secWaEs) } } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { handleEs, runTok, warnBucket, prepConnect, finishConnect, configured, syncTpl, statusOut, call: { secWaEs: wrap('secWaEs', secWaEs) } } });

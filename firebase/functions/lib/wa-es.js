@@ -183,6 +183,24 @@ async function exchangeCode(cfg, secret, code, redirectUri) {
 }
 // האם האסימון באמת מורשה ל-WABA הזה (ולא רק מה שהדפדפן אמר): debug_token עם אסימון האפליקציה appId|secret. (לא מאומת: מבנה granular_scopes)
 // חשבונות ה-WABA שהאסימון באמת מורשה להם (debug_token עם אסימון האפליקציה appId|secret). null = כשל או אסימון לא תקף. (לא מאומת: מבנה granular_scopes)
+// פרטי אסימון מ-debug_token: { valid, exp (מילישניות; 0 = בלי תפוגה), wabas[] }. null = הפנייה נכשלה או אסימון של אפליקציה אחרת
+async function tokenInfo(cfg, secret, token) {
+  const r = await gcall('GET', 'debug_token', { query: { input_token: token, access_token: cfg.appId + '|' + secret } });
+  if (!r.ok) metaErr('debug_token', r);
+  const d = r.ok && r.j && r.j.data && typeof r.j.data === 'object' ? r.j.data : null;
+  if (!d) return null;
+  if (d.app_id !== undefined && String(d.app_id) !== cfg.appId) return null;
+  const ids = [];
+  for (const g of Array.isArray(d.granular_scopes) ? d.granular_scopes : []) if (g && g.scope === 'whatsapp_business_management' && Array.isArray(g.target_ids)) for (const t of g.target_ids) { const v = String(t); if (ID_RE.test(v) && !ids.includes(v)) ids.push(v); }
+  const e = Number(d.expires_at);
+  return { valid: d.is_valid !== false, exp: Number.isFinite(e) && e > 0 ? e * 1000 : 0, wabas: ids };
+}
+// הארכת אסימון: החלפה באסימון חדש לפני שפג (לא מאומת: שזה עובד גם באסימון system-user של Embedded Signup – לכן בודקים את התוצאה ב-debug_token)
+async function refreshToken(cfg, secret, token) {
+  const r = await gcall('GET', 'oauth/access_token', { query: { grant_type: 'fb_exchange_token', client_id: cfg.appId, client_secret: secret, fb_exchange_token: token } });
+  if (!r.ok) metaErr('refresh', r);
+  return r.ok && r.j && typeof r.j.access_token === 'string' && /^[\x21-\x7e]{10,2048}$/.test(r.j.access_token) ? r.j.access_token : '';
+}
 async function wabaTargets(cfg, secret, token) {
   const r = await gcall('GET', 'debug_token', { query: { input_token: token, access_token: cfg.appId + '|' + secret } });
   if (!r.ok) metaErr('debug_token', r);
@@ -257,5 +275,5 @@ async function submitAll(cfg, token, waba) {
 module.exports = {
   STATE_TTL, CONNECT_HOUR, STATE_RE, ID_RE, CODE_RE, STATUS_TXT, TEMPLATES, TPL_BY,
   CODE_TRIES, codeHash, sha, newState, newPin, cfgOf, pageUrl, dialogUrl, stOf, varsOf, tplBody, tplEvents, applyStatuses,
-  gcall, exchangeCode, wabaTargets, wabaAccess, phoneInfo, wabaPhones, wabaHasPhone, subscribe, registerPhone, listTemplates, uploadSample, submitAll,
+  gcall, exchangeCode, tokenInfo, refreshToken, wabaTargets, wabaAccess, phoneInfo, wabaPhones, wabaHasPhone, subscribe, registerPhone, listTemplates, uploadSample, submitAll,
 };

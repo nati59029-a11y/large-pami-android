@@ -611,3 +611,91 @@ describe('אסימון לכל עסק עם נפילה לאסימון הגלובל
     assert.deepEqual(seen, [GLOBAL, 'BIZ-TOKEN-A']);
   });
 });
+
+describe('secWaTok – הארכה אוטומטית של האסימון והתראה לפני שפג', () => {
+  beforeEach(() => seed());
+  const DAY = 864e5;
+  async function connected(expDays) {
+    const { res } = await toConfirm(M1, 'coexist');
+    assert.equal((await confirm(confirmTok(res))).code, 200);
+    WM.state.es.tokens[TOKEN].exp = Math.floor((Date.now() + expDays * DAY) / 1000);
+    WM.state.requests = [];
+  }
+  const tokNow = async () => WT.open(A, (await get(`b/${A}/private/sec_wa_tok`)).box).at;
+  const notes = async () => (await coll(`b/${A}/sec_note/${M1}/n`)).filter((x) => /^watok\|/.test(x.key || ''));
+  const refLogs = async () => (await coll(`b/${A}/sec_log`)).filter((l) => l.act === 'waTokRefresh');
+
+  it('נשארו פחות מ-50 יום: מוחלף באסימון חדש (מוצפן), נרשם ביומן, בלי התראה', async () => {
+    await connected(40);
+    const out = await CORE.runTok();
+    assert.equal(out[A].refreshed, 1, JSON.stringify(out));
+    const nt = await tokNow();
+    assert.notEqual(nt, TOKEN); assert.match(nt, /^EAAB-refreshed-/);
+    const raw = await get(`b/${A}/private/sec_wa_tok`);
+    assert.ok(!JSON.stringify(raw).includes(nt), 'האסימון לא נשמר גלוי');
+    assert.ok(raw.exp > Date.now() + 55 * DAY);
+    assert.ok((await refLogs()).some((l) => /^ok:/.test(l.note)));
+    assert.equal((await notes()).length, 0);
+    assert.ok(!JSON.stringify(await coll(`b/${A}/sec_log`)).includes(nt));
+    // ריצה שנייה – כבר רחוק מהתפוגה, אין הארכה נוספת
+    WM.state.requests = [];
+    await CORE.runTok();
+    assert.equal(metaReqs(/oauth\/access_token/).length, 0);
+  });
+  it('נשארו יותר מ-50 יום: לא נוגעים', async () => {
+    await connected(55);
+    const out = await CORE.runTok();
+    assert.equal(out[A].ok, 1);
+    assert.equal(metaReqs(/oauth\/access_token/).length, 0);
+    assert.equal(await tokNow(), TOKEN);
+  });
+  it('ההארכה נכשלה ונשארו 6 ימים: התראה למנהל פעם אחת בלבד, והאסימון הישן נשאר', async () => {
+    await connected(6); WM.state.es.refreshFail = true;
+    const out = await CORE.runTok();
+    assert.equal(out[A].fail, 1); assert.equal(out[A].warn, 7);
+    assert.equal(await tokNow(), TOKEN);
+    let n = await notes();
+    assert.equal(n.length, 1); assert.match(n[0].title, /עומד לפוג/); assert.match(n[0].body, /6 ימים/);
+    await put(`b/${A}/sec_note/${M1}/n/${n[0].id}`, Object.assign({}, n[0], { seen: true, pend: false }));
+    const out2 = await CORE.runTok();
+    assert.equal(out2[A].warn, undefined);
+    n = await notes();
+    assert.equal(n.length, 1); assert.equal(n[0].seen, true, 'לא מתריעים שוב על אותו שלב');
+    assert.ok((await refLogs()).some((l) => l.note === 'fail'));
+  });
+  it('האסימון החדש לא מורשה ל-WABA של העסק: לא נשמר', async () => {
+    await connected(20); WM.state.es.refreshTo = { wabas: ['999000999'] };
+    const out = await CORE.runTok();
+    assert.equal(out[A].fail, 1);
+    assert.equal(await tokNow(), TOKEN);
+  });
+  it('האסימון כבר לא תקף: התראה "פג", בלי ניסיון הארכה', async () => {
+    await connected(30); WM.state.es.tokens[TOKEN].valid = false;
+    const out = await CORE.runTok();
+    assert.equal(out[A].warn, 0);
+    assert.equal(metaReqs(/oauth\/access_token/).length, 0);
+    assert.match((await notes())[0].title, /פג/);
+  });
+  it('Meta לא עונה (debug_token נכשל): לא משנים כלום ולא מתריעים', async () => {
+    await connected(5); delete WM.state.es.tokens[TOKEN];
+    const out = await CORE.runTok();
+    assert.equal(out[A].err, 'info');
+    assert.equal((await notes()).length, 0);
+  });
+  it('עסק בלי חיבור אוטומטי: מדלגים', async () => {
+    const out = await CORE.runTok();
+    assert.equal(out[A], undefined);
+  });
+  it('warnBucket: שלבי ההתראה', () => {
+    const now = 1e12;
+    assert.equal(CORE.warnBucket(true, 0, now), null);
+    assert.equal(CORE.warnBucket(true, now + 20 * DAY, now), null);
+    assert.equal(CORE.warnBucket(true, now + 14 * DAY, now), 14);
+    assert.equal(CORE.warnBucket(true, now + 5 * DAY, now), 7);
+    assert.equal(CORE.warnBucket(true, now + 2 * DAY, now), 3);
+    assert.equal(CORE.warnBucket(true, now + 1000, now), 1);
+    assert.equal(CORE.warnBucket(true, now - 1, now), 0);
+    assert.equal(CORE.warnBucket(false, now + 30 * DAY, now), 0);
+  });
+});
+
