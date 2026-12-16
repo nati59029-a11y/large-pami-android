@@ -226,6 +226,7 @@ async function registerPhone(token, pnid, pin) {
 }
 async function listTemplates(token, waba) {
   const r = await gcall('GET', waba + '/message_templates', { token, query: { fields: 'name,status,language', limit: 200 } });
+  if (!r.ok) metaErr('tpl_list', r);
   if (!r.ok || !r.j || !Array.isArray(r.j.data)) return null;
   return r.j.data.filter((x) => x && typeof x.name === 'string' && typeof x.status === 'string' && (!x.language || x.language === 'he')).map((x) => ({ name: x.name, status: x.status }));
 }
@@ -233,9 +234,11 @@ async function listTemplates(token, waba) {
 const SAMPLE_PDF = Buffer.from('%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R/Size 4>>\n%%EOF\n', 'latin1');
 async function uploadSample(cfg, token) {
   const a = await gcall('POST', cfg.appId + '/uploads', { token, query: { file_length: SAMPLE_PDF.length, file_type: 'application/pdf', file_name: 'sample.pdf' } });
+  if (!a.ok) metaErr('upload_start', a);
   const id = a.ok && a.j && typeof a.j.id === 'string' && /^upload:[A-Za-z0-9_:=?&.-]{1,400}$/.test(a.j.id) ? a.j.id : '';
   if (!id) return '';
   const b = await gcall('POST', id, { token, scheme: 'OAuth', headers: { file_offset: '0', 'Content-Type': 'application/pdf' }, raw: SAMPLE_PDF });
+  if (!b.ok) metaErr('upload_send', b);
   return b.ok && b.j && typeof b.j.h === 'string' && b.j.h ? b.j.h : '';
 }
 // הגשת כל התבניות שעוד לא קיימות אצל Meta. תבנית שכבר קיימת – לא מוגשת שוב (נקראת מהרשימה). מחזירה { list, sent, failed }
@@ -249,7 +252,7 @@ async function submitAll(cfg, token, waba) {
     if (names.has(t.name)) continue;
     if (t.doc && !handle) { handle = await uploadSample(cfg, token); if (!handle) { failed++; continue; } }
     const r = await gcall('POST', waba + '/message_templates', { token, json: tplBody(t, handle) });
-    if (r.ok && r.j && typeof r.j.id === 'string') { sent++; list.push({ name: t.name, status: typeof r.j.status === 'string' ? r.j.status : 'PENDING' }); } else failed++;
+    if (r.ok && r.j && typeof r.j.id === 'string') { sent++; list.push({ name: t.name, status: typeof r.j.status === 'string' ? r.j.status : 'PENDING' }); } else { failed++; metaErr('tpl_create:' + t.name, r); }
   }
   return { list, sent, failed };
 }
