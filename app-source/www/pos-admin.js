@@ -127,11 +127,38 @@ function read(fm,r,nm){if(r.t==='json'&&FORMS[r.k])return jsRead(fm,r,nm);const 
   case 'img':return s?s:null;
   case 'json':if(!s&&r.nul)return null;try{return JSON.parse(s)}catch(e){return {__bad:1}}
   default:return s}}
+/* 16.12.2026: cat.tiles – בחירת הכפתורים הקבועים במסך המכירה: מועדפים, קטגוריות ומוצרים, בסדר שנבחר (↑ ↓ ✕).
+   נשמר כרשימה 'fav' / 'c:<קטגוריה>' / 'p:<מוצר>' בשדה נסתר (נקרא כמו כל 'strs'). שמות – מ-PosM6 (מוצרים וקטגוריות של הניהול) */
+const P6=()=>window.PosM6;
+const tlGet=w=>String(w.querySelector('input[type=hidden]').value||'').split(',').map(x=>x.trim()).filter(Boolean);
+function tlName(x){const C=(P6()&&P6().C)||{};if(x==='fav')return'מועדפים';const id=x.slice(2);
+ if(x.startsWith('c:')){const c=(C.cats||[]).find(y=>String(y.id)===id);return c?'קטגוריה: '+c.name:C.cats?'קטגוריה שנמחקה (לא תוצג)':'קטגוריה…'}
+ if(x.startsWith('p:')){const p=(C.prods||[]).find(y=>String(y.id)===id);return p?'מוצר: '+p.name:C.prods?'מוצר שנמחק (לא יוצג)':'מוצר…'}return x}
+function tlListH(L,dis){return L.length?L.map((x,i)=>`<div class="jrow" style="${ROWST};display:flex;align-items:center;gap:6px"><span style="flex:1">${esc(tlName(x))}</span>${dis?'':`<button type="button" class="btn s g" data-a="posTlMv" data-i="${i}" data-d="-1" aria-label="להזיז למעלה">↑</button><button type="button" class="btn s g" data-a="posTlMv" data-i="${i}" data-d="1" aria-label="להזיז למטה">↓</button><button type="button" class="btn s g" data-a="posTlDel" data-i="${i}" aria-label="הסרה">✕</button>`}</div>`).join(''):'<small class="note">לא נבחר כלום – בקופה יוצגו מועדפים וכל הקטגוריות</small>'}
+const tlCatsH=()=>{const C=(P6()&&P6().C)||{};return'<option value="fav">מועדפים</option>'+(C.cats||[]).map(c=>`<option value="c:${esc(c.id)}">קטגוריה: ${esc(c.name)}</option>`).join('')};
+function tlDraw(w){const h=w.querySelector('input[type=hidden]');w.querySelector('[data-ptl]').innerHTML=tlListH(tlGet(w),h.disabled);const sc=w.querySelector('[data-ptl-cat]');if(sc)sc.innerHTML=tlCatsH()}
+function tlSet(w,L){w.querySelector('input[type=hidden]').value=L.join(',');tlDraw(w)}
+function tlField(r,v,nm,dis,head,help){const m=P6(),C=m&&m.C||{};const L=Array.isArray(v)?v:[];
+ if(m&&typeof m.load==='function'&&(!C.cats||!C.prods))Promise.resolve(m.load()).then(()=>document.querySelectorAll('[data-k="cat.tiles"]').forEach(tlDraw)).catch(()=>{});
+ return`<div class="f" data-k="${esc(r.k)}">${head}<input type="hidden" name="${nm}" value="${esc(L.join(','))}"${dis?' disabled':''}><div data-ptl>${tlListH(L,dis)}</div>
+  ${dis?'':`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px"><select data-ptl-cat aria-label="קטגוריה להוספה" style="flex:1;min-width:160px">${tlCatsH()}</select><button type="button" class="btn s" data-a="posTlAddC">הוספה</button></div>
+  <input data-ptl-q autocomplete="off" aria-label="חיפוש מוצר להוספה" placeholder="הוספת מוצר: שם או ברקוד" style="margin-top:6px"><div data-ptl-res></div>`}${help}</div>`}
+const tlW=el=>el.closest('[data-k="cat.tiles"]');
+ACT.posTlAddC=el=>{const w=tlW(el);if(!w)return;const v=w.querySelector('[data-ptl-cat]').value,L=tlGet(w);if(v&&!L.includes(v)){L.push(v);tlSet(w,L)}};
+ACT.posTlAddP=el=>{const w=tlW(el);if(!w)return;const v='p:'+el.dataset.v,L=tlGet(w);if(!L.includes(v)){L.push(v);tlSet(w,L)}const q=w.querySelector('[data-ptl-q]');if(q)q.value='';w.querySelector('[data-ptl-res]').innerHTML=''};
+ACT.posTlDel=el=>{const w=tlW(el);if(!w)return;const L=tlGet(w);L.splice(+el.dataset.i,1);tlSet(w,L)};
+ACT.posTlMv=el=>{const w=tlW(el);if(!w)return;const L=tlGet(w),i=+el.dataset.i,j=i+(+el.dataset.d);if(j<0||j>=L.length)return;const t=L[i];L[i]=L[j];L[j]=t;tlSet(w,L)};
+document.addEventListener('input',ev=>{const q=ev.target;if(!q||!q.matches||!q.matches('[data-ptl-q]'))return;const w=tlW(q),res=w&&w.querySelector('[data-ptl-res]');if(!res)return;
+ const s=q.value.trim().toLowerCase(),P=(P6()&&P6().C&&P6().C.prods)||null;if(!s){res.innerHTML='';return}if(!P){res.innerHTML='<small class="note">טוען מוצרים…</small>';return}
+ const F=P.filter(p=>p&&p.on!==false&&(String(p.name||'').toLowerCase().includes(s)||String(p.barcode||'')===s||String(p.sku||'').toLowerCase()===s)).slice(0,8);
+ res.innerHTML=F.length?F.map(p=>`<button type="button" class="opt" data-a="posTlAddP" data-v="${esc(p.id)}"><span>${esc(p.name)}<small>${esc(p.barcode||'')}</small></span></button>`).join(''):'<small class="note">לא נמצא</small>'});
+document.addEventListener('keydown',ev=>{const q=ev.target;if(ev.key==='Enter'&&q&&q.matches&&q.matches('[data-ptl-q]'))ev.preventDefault()});
 function field(r){const c=M.c,v=c.cfg[r.k],ok=can(r.k),nm='pa_'+r.k;
  const lock=ok?'':` <span class="tag t4">${esc(WHO_HE[whoOf(r.k)]||'נעול')}</span>`;
  const sens=r.sens?' <span class="tag t1">רגישה</span>':'';
  const br=r.brOk?' <span class="tag t3">אפשר לסניף</span>':'';
  const hl=HE.help(r.k,r.help);const help=hl?`<small class="note">${esc(hl)}</small>`:'';
+ if(r.k==='cat.tiles')return tlField(r,v,nm,!ok,`<span>${esc(r.he)}${sens}${br}${lock}</span>`,help);
  if(r.t==='json'&&FORMS[r.k])return `<div class="f" data-k="${esc(r.k)}"><span>${esc(r.he)}${unit(r)}${sens}${br}${lock}</span>${jsForm(r,v,nm,!ok)}${help}</div>`;
  if(r.t==='obj'){const fs=Object.entries(r.fields).map(([f,fd])=>`<label class="f"><span>${esc(fd.he||f)}${unit(fd)}</span>${input(Object.assign({},fd,{k:r.k+'.'+f}),v&&v[f],nm+'__'+f,!ok)}</label>`).join('');
   return `<div class="f" data-k="${esc(r.k)}"><span><b>${esc(r.he)}</b>${unit(r)}${sens}${lock}</span>${fs}${help}</div>`}

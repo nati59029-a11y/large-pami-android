@@ -75,7 +75,9 @@ const TERM_TMO=90000,TERM_POLL=1500;
 /* 15.12.2026: הסיבה מהשרת / מעמדת המסוף (למשל "עמדת המסוף לא קיבלה את החיוב", "המסוף לא זמין") – מוצגת בסוגריים */
 const why=x=>x&&typeof x.msg==='string'&&x.msg.trim()?' ('+x.msg.trim().slice(0,120)+')':'';
 const MANUAL_HINT=' אפשר לנסות שוב, או "אשראי ידני (מסוף חיצוני)" / אמצעי אחר.';
-/* ctx: {gross, cust, role, me, quick?:'cash'|'card', vm?} – quick (8.12.2026): תשלום ישיר מהמסך הראשי – מזומן מדויק נסגר מיד; אשראי – הטופס פתוח */
+/* ctx: {gross, cust, role, me, quick?:'cash'|'card', start?:'cash'|'card'|'check'|'debt', vm?} – quick (8.12.2026): תשלום ישיר מהמסך הראשי – מזומן מדויק נסגר מיד; אשראי – הטופס פתוח.
+   16.12.2026 (מסך חדש): מסך מלא עם לשוניות לאמצעי התשלום, מקלדת, "שלם הכל", שטרות ומטבעות, ולמטה לתשלום / שולם / יתרה.
+   start – הכפתור שנלחץ במסך המכירה: הלשונית שלו פתוחה (בלי לסגור אוטומטית). כל החוקים (PayCalc, עיגול, תקרה, מסוף, הקפה) – כמו קודם. */
 function open(ctx){const{E,fmt,cfg,M_NAME,parseAmt}=U();return new Promise(res=>{
  const S={pays:[],debt:0,m:'',busy:0,err:''};const gross=ctx.gross;
  /* 8.12.2026 עיגול מזומן: רק כשהשרת מכיר את השדה (cap 'round') וההגדרה cashRound > 0 (ברירת מחדל 0 – כבוי), ורק במחירים כולל מע"מ. בלי – בדיוק כמו קודם */
@@ -83,7 +85,7 @@ function open(ctx){const{E,fmt,cfg,M_NAME,parseAmt}=U();return new Promise(res=>
  const cDue=()=>PayCalc.cashDue(gross,S.pays,S.debt,step);const opt=()=>({payOn:cfg('payOn'),refReq:cfg('refReq'),txTypes:U().txTypes(),instMax:cfg('instMax'),instMinAmt:cfg('instMinAmt'),checkPostdated:cfg('checkPostdated')});
  const R=U().UI.root||document.body,w=document.createElement('div');w.className='pos-modal';w.setAttribute('role','dialog');w.setAttribute('aria-modal','true');w.setAttribute('aria-label','תשלום');R.append(w);U().UI.stack.push(w);
  const done=v=>{if(!w.isConnected)return;w.remove();U().UI.stack=U().UI.stack.filter(x=>x!==w);res(v)};w._close=async()=>{if(S.term)return;if(S.pays.length&&!(await voidAll()))return;done(null)};
- termLoad().then(()=>{if(!w.isConnected||S.term)return;if(ctx.quick==='card'&&S.m==='card'&&!S.pays.length&&TERM.mode!=='off'&&!val('payL4')&&!val('payAppr')&&!val('payAmt'))S.m='term';draw()});
+ termLoad().then(()=>{if(!w.isConnected||S.term)return;if((ctx.quick==='card'||ctx.start==='card')&&S.m==='card'&&!S.pays.length&&TERM.mode!=='off'&&!val('payL4')&&!val('payAppr')&&!val('payAmt'))S.m='term';draw()});
  async function voidAll(){const a=await U().approve({role:ctx.role,need:cfg('payVoidRole'),text:'ביטול תשלומים שנרשמו'});if(a.ok){for(const p of S.pays.filter(x=>x.cardTx))if(!(await termVoid(p)))return false;S.pays.forEach(p=>root.PosData.log('payVoid',{m:p.m,amt:p.amt,by:a.by}));return true}return false}
  /* ביטול תשלום של אשראי במסוף = ביטול החיוב אצל הספק. נכשל → שואלים; אם מסירים בכל זאת, החיוב נשאר "בלי מכירה" ומופיע אצל המנהל */
  async function termVoid(p){try{const r=await fnc('posCardCancel',{id:p.cardTx});if(r&&(r.st==='void'||r.st==='cancel'))return true}catch(e){
@@ -120,45 +122,63 @@ function open(ctx){const{E,fmt,cfg,M_NAME,parseAmt}=U();return new Promise(res=>
   S.pays=a.pays;S.err='';S.m='';U().say('אשראי במסוף אושר '+fmt(p.amt)+'. נותר '+fmt(PayCalc.remaining(gross,S.pays,S.debt)));
   if(PayCalc.isClosed(gross,S.pays,S.debt)){const c=PayCalc.close(gross,S.pays,S.debt);done({pays:S.pays,chg:c.chg,debt:c.debt});return}draw()}
  function termEnd(msg){S.term=null;S.err=msg;draw();U().toast(msg,'bad')}
- /* 8.12.2026: כפתורי מזומן חכמים – מדויק, ואז הסכומים העגולים הבאים (למשל 84 → 90, 100, 200), ו-quickCash מההגדרות */
- const quick=rem=>{const L=[rem];[1000,5000,10000,20000].map(st=>Math.ceil(rem/st)*st).concat(cfg('quickCash')||[]).filter(v=>Number.isInteger(v)&&v>rem).sort((a,b)=>a-b).forEach(v=>{if(!L.includes(v))L.push(v)});return L.slice(0,4)};
+ /* 16.12.2026: כפתורי הסכומים (מדויק / עגולים) הוסרו – כפילות לשטרות ול"שלם הכל". 8.12.2026: כפתורי מזומן חכמים – מדויק, ואז הסכומים העגולים הבאים (למשל 84 → 90, 100, 200), ו-quickCash מההגדרות */
  /* שטרות ומטבעות שמצטברים לסכום המזומן */
  const NOTES=[20000,10000,5000,2000,1000,500,200,100,50,10];
  const noteL=v=>v>=100?'₪'+v/100:v+' אג׳';
  const TXN={reg:'רגילה',inst:'תשלומים',credit:'קרדיט',imm:'חיוב מיידי',defer:'חיוב נדחה'};
  /* מקלדת מספרים על המסך (בלי מקלדת המערכת בטאבלט; במחשב אפשר עדיין להקליד) + "שלם הכל" = כל היתרה באמצעי שנבחר */
  const kpH=()=>`<div class="pos-kp" role="group" aria-label="מקלדת מספרים">${['7','8','9','4','5','6','1','2','3','.','0','bs'].map(k=>`<button type="button" class="pos-b g" data-pa="kp" data-v="${k}" aria-label="${k==='bs'?'מחיקת ספרה':k==='.'?'נקודה עשרונית':k}">${k==='bs'?'⌫':k}</button>`).join('')}</div><button type="button" class="pos-b w" data-pa="all">שלם הכל</button>`;
- function form(){const m=S.m;if(!m)return'';const rem=PayCalc.remaining(gross,S.pays,S.debt);const mn=m==='term'?'אשראי במסוף':M_NAME[m];const amt=`<label class="pos-f"><span>סכום ב${E(mn)} (₪)</span><input id="payAmt" data-autof inputmode="decimal" autocomplete="off" dir="ltr" placeholder="${(rem/100).toFixed(2)}" aria-label="סכום ב${E(mn)}"></label>`;
-  const cd=m==='cash'?cDue():null,crem=cd?cd.due:rem;
-  let f='';if(m==='cash')f=(cd.rnd?`<div class="pos-kv"><span>לתשלום במזומן <small>עיגול ${cd.rnd>0?'+':'−'}${fmt(Math.abs(cd.rnd))}</small></span><b id="payCashDue">${fmt(cd.due)}</b></div>`:'')+amt.replace('placeholder="'+(rem/100).toFixed(2)+'"','placeholder="'+(crem/100).toFixed(2)+'"')+`<div class="pos-quick">${quick(crem).map(v=>`<button class="pos-b g" data-pa="q" data-v="${v}" aria-label="${v===crem?'מדויק ':''}${fmt(v)}">${v===crem?'מדויק '+fmt(v):fmt(v)}</button>`).join('')}</div>
-   <div class="pos-notes" role="group" aria-label="שטרות ומטבעות – מוסיפים לסכום">${NOTES.map(v=>`<button type="button" class="pos-b g" data-pa="bn" data-v="${v}" aria-label="הוספת ${fmt(v)}">${noteL(v)}</button>`).join('')}</div><button type="button" class="pos-b g w" data-pa="bn0">אפס מזומן</button>`;
-  else if(m==='card')f=amt+`<div class="pos-grid2"><label class="pos-f"><span>4 ספרות אחרונות</span><input id="payL4" inputmode="numeric" maxlength="4" autocomplete="off" dir="ltr" aria-label="4 ספרות אחרונות"></label><label class="pos-f"><span>מספר אישור</span><input id="payAppr" inputmode="numeric" maxlength="12" autocomplete="off" dir="ltr" aria-label="מספר אישור"></label></div>
-   <label class="pos-f"><span>סוג עסקה</span><select id="payTx" aria-label="סוג עסקת אשראי">${U().txTypes().filter(t=>TXN[t]).map(t=>`<option value="${t}">${TXN[t]}</option>`).join('')}</select></label>
-   <label class="pos-f" id="payInstW" hidden><span>מספר תשלומים (2–${cfg('instMax')}, מעל ${fmt(cfg('instMinAmt'))})</span><input id="payInst" inputmode="numeric" maxlength="2" dir="ltr" aria-label="מספר תשלומים"></label>
-   <p class="pos-note">${cfg('termMode')==='manual'?'הקלדה ידנית: מבצעים את החיוב במסוף, ומקלידים כאן 4 ספרות ומספר אישור. לעולם לא מקלידים מספר כרטיס.':''}</p><button class="pos-b g" data-pa="cardFail">הכרטיס נדחה</button>`;
-  else if(m==='term')f=amt+`<div class="pos-seg" role="radiogroup" aria-label="סוג עסקה">${(cfg('txTypes')||['reg']).filter(t=>t==='reg'||t==='inst').map((t,i)=>`<button role="radio" aria-checked="${i===0}" data-pa="tx" data-v="${t}">${TXN[t]}</button>`).join('')}</div>
-   <label class="pos-f" id="payInstW" hidden><span>מספר תשלומים (2–${cfg('instMax')}, מעל ${fmt(cfg('instMinAmt'))})</span><input id="payInst" inputmode="numeric" maxlength="2" dir="ltr" aria-label="מספר תשלומים"></label>
+ /* 16.12.2026: סמלים ללשוניות (קו בלבד, בצבע הטקסט) */
+ const IC={cash:'<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/>',card:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
+  check:'<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 14l2-2 2 2 3-3M15 14h4"/>',transfer:'<path d="M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18"/>',
+  bit:'<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/>',voucher:'<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M8 8h8M8 12h8"/>',
+  gift:'<rect x="3" y="9" width="18" height="12" rx="1"/><path d="M3 13h18M12 9v12M12 9c-2-4-6-4-6-1s6 1 6 1zm0 0c2-4 6-4 6-1s-6 1-6 1z"/>',debt:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/>'};
+ IC.term=IC.card;IC.paybox=IC.bit;IC.extGift=IC.gift;
+ const icon=m=>`<svg viewBox="0 0 24 24" aria-hidden="true">${IC[m]||IC.cash}</svg>`;
+ const termOn=()=>TERM.mode!=='off'&&(cfg('payOn')||[]).includes('card');
+ function form(){const m=S.m;if(!m)return`<div class="pos-payf none"><p class="pos-note">בחרו אמצעי תשלום למעלה</p>${paysH()}</div>`;
+  const rem=PayCalc.remaining(gross,S.pays,S.debt);
+  if(m==='debt'){const c=ctx.cust;return`<div class="pos-payf one"><div class="pos-payo">${c?`<div class="pos-kv big"><span>הקפה – ${E(c.name)}<small>מסגרת פנויה ${fmt((c.limit||0)-(c.bal||0))}</small></span><b>${fmt(rem)}</b></div><button class="pos-b big w" data-pa="debt" ${rem>0?'':'disabled'}>העברת ${fmt(rem)} להקפה</button>`:'<p class="pos-err">הקפה רק לחבר מועדון עם מסגרת – חזרו למכירה ובחרו "חבר מועדון"</p>'}${paysH()}</div></div>`}
+  const mn=m==='term'?'אשראי במסוף':M_NAME[m];const cd=m==='cash'?cDue():null,crem=cd?cd.due:rem;
+  const amt=`<label class="pos-f"><span>סכום ב${E(mn)} (₪)</span><input id="payAmt" data-autof inputmode="decimal" autocomplete="off" dir="ltr" placeholder="${(crem/100).toFixed(2)}" aria-label="סכום ב${E(mn)}"></label>`;
+  const inst=`<label class="pos-f" id="payInstW" hidden><span>מספר תשלומים (2–${cfg('instMax')}, מעל ${fmt(cfg('instMinAmt'))})</span><input id="payInst" inputmode="numeric" maxlength="2" dir="ltr" aria-label="מספר תשלומים"></label>`;
+  /* במסוף מחובר: שני מסלולים באותה לשונית – העברת כרטיס במסוף, או הקלדה ידנית (מסוף חיצוני) */
+  const cardSw=termOn()&&(m==='term'||m==='card')?`<div class="pos-seg pos-cardsw" role="radiogroup" aria-label="איך גובים באשראי"><button role="radio" aria-checked="${m==='term'}" data-pa="m" data-v="term">העברת כרטיס במסוף</button><button role="radio" aria-checked="${m==='card'}" data-pa="m" data-v="card" class="man">הקלדה ידנית</button></div>`:'';
+  let o='';
+  if(m==='cash')o=(cd.rnd?`<div class="pos-kv"><span>לתשלום במזומן <small>עיגול ${cd.rnd>0?'+':'−'}${fmt(Math.abs(cd.rnd))}</small></span><b id="payCashDue">${fmt(cd.due)}</b></div>`:'')+
+   `<div class="pos-notes" role="group" aria-label="שטרות ומטבעות – מוסיפים לסכום"><div class="pos-bills">${NOTES.filter(v=>v>=2000).map(v=>`<button type="button" class="pos-bill n${v/100}" data-pa="bn" data-v="${v}" aria-label="הוספת ${fmt(v)}"><i class="bn-c" aria-hidden="true">${v/100}</i><b class="bn-n">${v/100}</b><small class="bn-t">שקלים<br>חדשים</small></button>`).join('')}</div>
+    <div class="pos-coins">${NOTES.filter(v=>v<2000).map(v=>`<button type="button" class="pos-coin c${v}${v<100?' ag':v===1000?' bi':''}" data-pa="bn" data-v="${v}" aria-label="הוספת ${fmt(v)}"><span>${v>=100?v/100:v===50?'½':v}</span><small>${v>=100?(v===100?'שקל':'שקלים'):v===50?'שקל':'אגורות'}</small></button>`).join('')}</div></div>
+   <div class="pos-quick"><button type="button" class="pos-b g bad" data-pa="bn0">אפס מזומן</button></div>`;
+  else if(m==='card')o=cardSw+`<label class="pos-f"><span>סוג עסקה</span><select id="payTx" aria-label="סוג עסקת אשראי">${U().txTypes().filter(t=>TXN[t]).map(t=>`<option value="${t}">${TXN[t]}</option>`).join('')}</select></label>${inst}
+   <div class="pos-grid2"><label class="pos-f"><span>4 ספרות אחרונות</span><input id="payL4" inputmode="numeric" maxlength="4" autocomplete="off" dir="ltr" aria-label="4 ספרות אחרונות"></label><label class="pos-f"><span>מספר אישור</span><input id="payAppr" inputmode="numeric" maxlength="12" autocomplete="off" dir="ltr" aria-label="מספר אישור"></label></div>
+   <p class="pos-note">${cfg('termMode')==='manual'||termOn()?'הקלדה ידנית: מבצעים את החיוב במסוף, ומקלידים כאן 4 ספרות ומספר אישור. לעולם לא מקלידים מספר כרטיס.':''}</p><button class="pos-b g" data-pa="cardFail">הכרטיס נדחה</button>`;
+  else if(m==='term')o=cardSw+`<div class="pos-seg" role="radiogroup" aria-label="סוג עסקה">${(cfg('txTypes')||['reg']).filter(t=>t==='reg'||t==='inst').map((t,i)=>`<button role="radio" aria-checked="${i===0}" data-pa="tx" data-v="${t}">${TXN[t]}</button>`).join('')}</div>${inst}
    <p class="pos-note">${TERM.mode==='mock'?'מסוף מדומה (בדיקה) – אין חיוב אמיתי. ':''}הלקוח מעביר את הכרטיס במסוף; לא מקלידים כאן שום פרט כרטיס.</p>`;
-  else if(m==='check')f=amt+`<div class="pos-grid2"><label class="pos-f"><span>מספר צ'ק</span><input id="payChk" inputmode="numeric" dir="ltr" aria-label="מספר צ'ק"></label><label class="pos-f"><span>בנק</span><input id="payBank" inputmode="numeric" dir="ltr" aria-label="בנק"></label></div>${cfg('checkPostdated')?`<label class="pos-chk"><input type="checkbox" id="payPost"> צ'ק דחוי</label><label class="pos-f"><span>תאריך פירעון</span><input id="payDue" type="date" dir="ltr" aria-label="תאריך פירעון"></label>`:''}`;
-  else if(m==='gift'||m==='voucher')f=amt+`<label class="pos-f"><span>קוד ${E(M_NAME[m])} (סריקה או הקלדה)</span><input id="payCode" autocomplete="off" dir="ltr" aria-label="קוד ${E(M_NAME[m])}"></label>`;
-  else f=amt+`<label class="pos-f"><span>אסמכתא${(cfg('refReq')||[]).includes(m)||m==='extGift'?' (חובה)':''}</span><input id="payRef" autocomplete="off" dir="ltr" aria-label="אסמכתא"></label>`;
-  return`<div class="pos-payf">${f}${kpH()}<button class="pos-b big w" data-pa="add" data-def>${m==='term'?'חיוב במסוף':'הוספת תשלום ב'+E(M_NAME[m])}</button></div>`}
+  else if(m==='check')o=`<div class="pos-grid2"><label class="pos-f"><span>מספר צ'ק</span><input id="payChk" inputmode="numeric" dir="ltr" aria-label="מספר צ'ק"></label><label class="pos-f"><span>בנק</span><input id="payBank" inputmode="numeric" dir="ltr" aria-label="בנק"></label></div>${cfg('checkPostdated')?`<label class="pos-chk"><input type="checkbox" id="payPost"> צ'ק דחוי</label><label class="pos-f"><span>תאריך פירעון</span><input id="payDue" type="date" dir="ltr" aria-label="תאריך פירעון"></label>`:''}`;
+  else if(m==='gift'||m==='voucher')o=`<label class="pos-f"><span>קוד ${E(M_NAME[m])} (סריקה או הקלדה)</span><input id="payCode" autocomplete="off" dir="ltr" aria-label="קוד ${E(M_NAME[m])}"></label>`;
+  else o=`<label class="pos-f"><span>אסמכתא${(cfg('refReq')||[]).includes(m)||m==='extGift'?' (חובה)':''}</span><input id="payRef" autocomplete="off" dir="ltr" aria-label="אסמכתא"></label>`;
+  return`<div class="pos-payf"><div class="pos-payk">${amt}${kpH()}<button class="pos-b big w${m==='term'?' ok':''}" data-pa="add" data-def>${m==='term'?'העבר כרטיס במסוף':m==='cash'?'אישור מזומן':'הוספת תשלום ב'+E(M_NAME[m])}</button></div><div class="pos-payo">${o}${paysH()}</div></div>`}
+ /* תשלומים שכבר נרשמו (עם ביטול) */
+ function paysH(){const cust=ctx.cust;return S.pays.length||S.debt?`<div class="pos-pays" aria-label="תשלומים שנרשמו"><h3>תשלומים שנרשמו</h3>${S.pays.map((p,i)=>`<div class="pos-kv"><span>${E(M_NAME[p.m])}${p.ref?` <small>אסמכתא ${E(p.ref)}</small>`:''}${p.last4?` <small>•••• ${E(p.last4)}</small>`:''}${p.cardTx?' <small>במסוף</small>':''}${p.due?` <small>פירעון ${E(p.due)}</small>`:''}</span><b>${fmt(p.amt)}</b><button class="pos-ib x" data-pa="void" data-i="${i}" aria-label="ביטול תשלום ${E(M_NAME[p.m])} ${fmt(p.amt)}">✕</button></div>`).join('')}${S.debt?`<div class="pos-kv"><span>הקפה – ${E(cust.name)}</span><b>${fmt(S.debt)}</b><button class="pos-ib x" data-pa="undebt" aria-label="ביטול הקפה">✕</button></div>`:''}</div>`:''}
  function draw(){if(S.term){w.innerHTML=`<div class="pos-card pos-pay" aria-busy="true"><div class="pos-sh"><h2>אשראי במסוף</h2></div>
    <div class="pos-kv big"><span>סכום</span><b>${fmt(S.term.amt)}</b></div>
    <p class="pos-note" role="status" aria-live="polite">${S.term.stop?'מבטל…':'העבירו כרטיס במסוף…'}</p>
-   <button class="pos-b w g" data-pa="termX"${S.term.stop?' disabled':''}>ביטול החיוב</button></div>`;return}
-  const rem=PayCalc.remaining(gross,S.pays,S.debt),pri=cfg('payPrimary'),cust=ctx.cust,termOn=TERM.mode!=='off'&&(cfg('payOn')||[]).includes('card');
-  let ms=(cfg('payOn')||[]).filter(m=>m!=='link');if(termOn)ms=ms.flatMap(m=>m==='card'?['term','card']:[m]);
-  const MN=m=>m==='term'?'אשראי במסוף':m==='card'&&termOn?'אשראי ידני (מסוף חיצוני)':M_NAME[m];
-  const canDebt=cfg('partialPay')==='debt'&&cust&&(cust.limit||0)>0&&rem>0;
-  w.innerHTML=`<div class="pos-card pos-pay"><div class="pos-sh"><h2>תשלום</h2><button class="pos-ib" data-pa="x" aria-label="סגירת חלון התשלום">✕</button></div>
-  <div class="pos-kv big"><span>לתשלום</span><b id="payTotal">${fmt(gross)}</b></div>
-  ${S.pays.length||S.debt?`<div class="pos-pays">${S.pays.map((p,i)=>`<div class="pos-kv"><span>${E(M_NAME[p.m])}${p.ref?` <small>אסמכתא ${E(p.ref)}</small>`:''}${p.last4?` <small>•••• ${E(p.last4)}</small>`:''}${p.cardTx?' <small>במסוף</small>':''}${p.due?` <small>פירעון ${E(p.due)}</small>`:''}</span><b>${fmt(p.amt)}</b><button class="pos-ib x" data-pa="void" data-i="${i}" aria-label="ביטול תשלום ${E(M_NAME[p.m])} ${fmt(p.amt)}">✕</button></div>`).join('')}${S.debt?`<div class="pos-kv"><span>הקפה – ${E(cust.name)}</span><b>${fmt(S.debt)}</b><button class="pos-ib x" data-pa="undebt" aria-label="ביטול הקפה">✕</button></div>`:''}</div>`:''}
-  <div class="pos-kv big"><span>נותר לתשלום</span><b id="payRem" aria-live="polite">${fmt(rem)}</b></div>
-  <div class="pos-ms" role="group" aria-label="אמצעי תשלום">${ms.map(m=>`<button class="pos-m${m===pri?' pri':''}${S.m===m?' on':''}" data-pa="m" data-v="${m}" aria-pressed="${S.m===m}" aria-label="${E(MN(m))}">${E(MN(m))}</button>`).join('')}${canDebt?`<button class="pos-m" data-pa="debt" aria-label="העברת היתרה להקפה">הקפה</button>`:''}</div>
+   <button class="pos-b w g" data-pa="termX"${S.term.stop?' disabled':''}>ביטול החיוב</button></div>`;w.classList.remove('pos-payx');return}
+  w.classList.add('pos-payx');
+  const rem=PayCalc.remaining(gross,S.pays,S.debt),pri=cfg('payPrimary'),cust=ctx.cust,tOn=termOn();
+  /* לשונית אחת לאשראי: במסוף מחובר היא פותחת את המסוף, ובתוכה אפשר לעבור להקלדה ידנית */
+  let ms=(cfg('payOn')||[]).filter(m=>m!=='link');if(tOn)ms=ms.map(m=>m==='card'?'term':m);
+  const MN=m=>m==='term'||m==='card'?'אשראי':M_NAME[m];
+  const canDebt=cfg('partialPay')==='debt'&&cust&&(cust.limit||0)>0&&(rem>0||S.m==='debt');
+  const isOn=m=>S.m===m||(m==='term'&&S.m==='card');
+  const paid=PayCalc.sum(S.pays),chg=PayCalc.change(gross,S.pays,S.debt);
+  w.innerHTML=`<div class="pos-card pos-pay"><div class="pos-sh"><h2>תשלום</h2><span class="pos-payg">לתשלום <b id="payTotal">${fmt(gross)}</b></span><button class="pos-ib" data-pa="x" aria-label="סגירת חלון התשלום">✕</button></div>
+  <div class="pos-ms" role="group" aria-label="אמצעי תשלום">${ms.map(m=>`<button class="pos-m pm-${m}${m===pri||(m==='term'&&pri==='card')?' pri':''}${isOn(m)?' on':''}" data-pa="m" data-v="${m}" aria-pressed="${isOn(m)}" aria-label="${E(m==='term'?'אשראי במסוף':MN(m))}">${icon(m)}<span>${E(MN(m))}</span></button>`).join('')}${canDebt?`<button class="pos-m pm-debt${S.m==='debt'?' on':''}" data-pa="m" data-v="debt" aria-pressed="${S.m==='debt'}" aria-label="הקפה – העברת היתרה לחשבון הלקוח">${icon('debt')}<span>הקפה</span></button>`:''}</div>
   ${form()}
   ${S.err?`<p class="pos-err" role="alert">${E(S.err)}</p>`:''}
-  <button class="pos-b w g" data-pa="fin" disabled aria-label="סיום">סיום – נותר ${fmt(rem)}</button></div>`;
+  <div class="pos-payft"><div class="pos-bal"><span>לתשלום<b>${fmt(gross)}</b></span><span>שולם<b>${fmt(paid)}</b></span>${S.debt?`<span>בהקפה<b>${fmt(S.debt)}</b></span>`:''}<span class="rem">יתרה לתשלום<b id="payRem" aria-live="polite">${fmt(rem)}</b></span>${chg?`<span class="chg">עודף<b>${fmt(chg)}</b></span>`:''}</div>
+   <button class="pos-b g" data-pa="x" aria-label="חזרה למכירה">→ חזרה למכירה</button></div></div>`;
   /* מסך מגע: השדות המספריים בלי מקלדת המערכת (המקלדת שעל המסך); במחשב – הקלדה רגילה */
   if(coarse())w.querySelectorAll('.pos-payf input[inputmode=decimal],.pos-payf input[inputmode=numeric]').forEach(el=>el.setAttribute('inputmode','none'));
   S.kt='payAmt';const f=w.querySelector('[data-autof]');if(f)try{f.focus({preventScroll:true})}catch(e){}}
@@ -196,7 +216,7 @@ function open(ctx){const{E,fmt,cfg,M_NAME,parseAmt}=U();return new Promise(res=>
   if(a==='termX'){if(S.term&&!S.term.stop){S.term.stop=true;draw()}return}
   if(S.term)return;
   if(a==='x')return w._close();
-  if(a==='m'){S.m=S.m===b.dataset.v?'':b.dataset.v;S.err='';draw();return}
+  if(a==='m'){S.m=b.dataset.v;S.err='';draw();return}
   if(a==='q')return addP(+b.dataset.v);
   if(a==='bn')return note(+b.dataset.v);
   if(a==='bn0'){const el=w.querySelector('#payAmt');if(el)el.value='';return}
@@ -212,6 +232,8 @@ function open(ctx){const{E,fmt,cfg,M_NAME,parseAmt}=U();return new Promise(res=>
  w.addEventListener('change',ev=>{if(ev.target.id==='payTx'){const iw=w.querySelector('#payInstW');if(iw)iw.hidden=ev.target.value!=='inst'}});
  w.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.tagName==='INPUT'&&S.m){ev.preventDefault();addP()}});
  if(ctx.quick==='card'&&(cfg('payOn')||[]).includes('card'))S.m='card';
+ /* 16.12.2026: הכפתור שנלחץ במסך המכירה – הלשונית שלו פתוחה (אשראי: במסוף מחובר – המסוף, לפי termLoad למעלה) */
+ {const st=ctx.start,on=cfg('payOn')||[];if(st&&!ctx.quick){if(st==='debt')S.m='debt';else if(on.includes(st))S.m=st}}
  draw();
  if(ctx.quick==='cash'&&(cfg('payOn')||[]).includes('cash')){S.m='cash';addP(cDue().due)}})}
 /* 14.12.2026: זיכוי במסוף להחזרה שאושרה בשרת (רק 'pinpad' – המסוף במחשב החנות). o={ret, amt}. השרת בודק שהסכום = ההחזר באשראי, ושזיכוי

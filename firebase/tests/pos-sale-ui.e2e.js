@@ -29,7 +29,7 @@ async function run(width, height, ds, role) {
   // POS:W2: גם הציוד של ש7 (Devices) מנותק כאן – הבדיקה סופרת הדפסות ופתיחות מגירה דרך הגרסה המדומה של PosUI.Dev
   await page.evaluate(() => { window.Devices = undefined; });
   await page.evaluate(() => window.posOpen());
-  await page.waitForSelector('#pos .pos-row');
+  await page.waitForSelector('#pos .pos-t');
   const tag = `${width}/${ds}/${role}`;
   const tot = async () => (await txt(page, '#posTotal')).trim();
 
@@ -38,15 +38,39 @@ async function run(width, height, ds, role) {
   for (const w of ['קופאי 7', 'משמרת 1', 'מכירה', 'החזרה', 'השהיות', 'המכירות שלי']) assert.ok(topT.includes(w), tag + ' ' + w);
   assert.equal(await page.locator('#pos').getByText(/הגדרות/).count(), 0, tag + ' אין הגדרות בקופה');
 
-  // רשימה וירטואלית וחיפוש (ס4)
-  await page.click('#posCats [data-v=milk]');
+  // 16.12.2026 מסך חדש: אין רשימת מוצרים פתוחה – רק כפתורים קבועים; העגלה משמאל, המוצרים מימין
+  assert.equal(await page.locator('#pos .pos-row').count(), 0, tag + ' אין רשימה פתוחה');
+  assert.equal(await page.locator('#pos [data-pa=custT]').count(), 0, tag + ' מסך לקוח – רק בהגדרות');
+  if (width >= 1100) { const bx = await page.evaluate(() => [document.querySelector('#posCart').getBoundingClientRect().x, document.querySelector('.pos-prod').getBoundingClientRect().x]); assert.ok(bx[0] < bx[1], tag + ' העגלה משמאל'); }
+  // קטגוריה – רשימה וירטואלית עם "חזרה" (ס4)
+  await page.click('#posTiles [data-v=milk]');
+  await page.waitForSelector('#posCatV:not([hidden]) .pos-row');
   assert.ok(await page.locator('#pos .pos-row').count() < 60, tag + ' virtual');
+  assert.match(await txt(page, '#posCatN'), /חלב/, tag);
+  await page.click('#pos [data-pa=tiles]');
+  assert.ok(await page.locator('#posTiles').isVisible(), tag + ' חזרה לכפתורים');
+  // חיפוש – רשימה נפתחת רק כשמקלידים
   await page.fill('#posQ', 'חלב');
   await page.waitForFunction(() => /תוצאות/.test(document.querySelector('#posCnt').textContent));
-  assert.ok(await page.locator('#pos .pos-row').count() <= 10, tag + ' searchMax');
+  assert.ok(await page.locator('#posDd .pos-row').count() <= 10, tag + ' searchMax');
   await page.fill('#posQ', 'תנוכה');
-  await page.waitForFunction(() => [...document.querySelectorAll('#pos .pos-row')].some((r) => r.textContent.includes('חלב תנובה')));
+  await page.waitForFunction(() => [...document.querySelectorAll('#posDd .pos-row')].some((r) => r.textContent.includes('חלב תנובה')));
   await page.fill('#posQ', '');
+  await page.waitForFunction(() => document.querySelector('#posDd').hidden);
+  // ↓ ו-Enter מוסיפים את השורה המסומנת, והחיפוש נסגר
+  await page.fill('#posQ', 'לחם אחיד');
+  await page.waitForFunction(() => document.querySelectorAll('#posDd .pos-row').length > 0);
+  await page.press('#posQ', 'Enter');
+  await page.waitForFunction(() => document.querySelectorAll('#pos .pos-line').length === 1);
+  assert.equal(await page.inputValue('#posQ'), '', tag + ' החיפוש התנקה');
+  assert.ok(await page.locator('#posDd').isHidden(), tag + ' הרשימה נסגרה');
+  // שאילתה – מחיר בלי הוספה
+  await page.click('#pos [data-pa=query]'); await page.fill('#qQ', 'חלב תנובה');
+  await page.waitForFunction(() => /₪/.test((document.querySelector('#qL') || {}).textContent || ''));
+  await page.click(`${modal} [data-v=no]`);
+  assert.equal(await page.locator('#pos .pos-line').count(), 1, tag + ' שאילתה לא מוסיפה');
+  await page.click('#pos [data-pa=clear]');
+  assert.equal(await page.locator('#pos .pos-line').count(), 0, tag);
 
   // סורק (H9): בלי פוקוס בשדה
   await page.evaluate(() => document.activeElement && document.activeElement.blur());
@@ -88,7 +112,7 @@ async function run(width, height, ds, role) {
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `s1-sale-${width}-${ds}.png`) });
 
   // תשלום משולב (ב 5.5–5.6): אף אמצעי לא מסומן; ביט בלי אסמכתא נחסם; אשראי מעל היתרה נחסם; מזומן עם עודף סוגר
-  await page.click('#posPay');
+  await page.keyboard.press('F12');/* F12 – מסך התשלום בלי לשונית (ת9) */
   await page.waitForSelector('#payTotal');
   assert.equal(await page.locator(`${modal} .pos-m[aria-pressed=true]`).count(), 0, tag + ' אף אמצעי לא נבחר');
   await page.click(`${modal} [data-pa=m][data-v=bit]`); await page.fill('#payAmt', '10'); await page.click(`${modal} [data-pa=add]`);
@@ -97,18 +121,18 @@ async function run(width, height, ds, role) {
   assert.equal((await txt(page, '#payRem')).trim(), '₪40.60', tag);
   await page.click(`${modal} [data-pa=m][data-v=card]`); await page.fill('#payAmt', '100'); await page.fill('#payL4', '1234'); await page.fill('#payAppr', '555'); await page.click(`${modal} [data-pa=add]`);
   await page.waitForSelector(`${modal} .pos-err`); assert.match(await txt(page, `${modal} .pos-err`), /גבוה מהיתרה/, tag);
-  assert.ok(await page.locator(`${modal} [data-pa=fin]`).isDisabled(), tag + ' סיום לא פעיל עם יתרה');
+  assert.equal(await page.locator('#pos .pos-modal').count(), 1, tag + ' לא נסגר עם יתרה');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `s1-pay-${width}-${ds}.png`) });
-  await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q][data-v="5000"]`);
+  await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=bn][data-v="5000"]`); await page.click(`${modal} [data-pa=add]`);
   await page.waitForSelector('#posChg');
   assert.equal((await txt(page, '#posChg')).trim(), '₪9.40', tag); // 5000 − 4060
   assert.equal(await page.evaluate(() => PosUI.UI.printed.length), 1, tag + ' קבלה הודפסה אוטומטית');
   assert.equal(await page.evaluate(() => PosUI.UI.drawer.length), 1, tag + ' מגירה נפתחה במזומן');
   assert.equal(await page.locator('#pos .pos-line').count(), 0, tag + ' מסך נקי');
 
-  // U1: 3 פריטים במזומן – 3 לחיצות אחרי הסריקה
+  // U1: 3 פריטים במזומן – 2 לחיצות אחרי הסריקה ("מזומן" פותח את לשונית המזומן, "מדויק" סוגר)
   await scan(page, '7290000000015'); await scan(page, '7290000000022'); await scan(page, '7290000000015');
-  await page.click('#posPay'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
+  await page.click('#pos [data-pa=payM][data-v=cash]'); assert.equal(await page.locator(`${modal} .pos-m.on`).getAttribute('data-v'), 'cash', tag); await page.click(`${modal} [data-pa=all]`);
   await page.waitForSelector('#posChg');
   assert.equal((await txt(page, '#posChg')).trim(), '₪0.00', tag);
 
@@ -143,7 +167,7 @@ async function run(width, height, ds, role) {
   await page.waitForFunction(() => document.querySelector('#posLines').textContent.includes('מוצר חדש'));
   assert.equal(await tot(), '₪51.90', tag); // 39.90 + 12
   // סכום חופשי – מחיר ידני רק בשורת מוצר כללי (א 5.8)
-  await page.click('#posCats [data-v=fav]'); await page.click('#pos .pos-row:has-text("סכום חופשי")');
+  await page.click('#posTiles [data-pa=free]');
   await page.fill('#fAmt', '5'); await page.click(`${modal} [data-v=ok]`);
   assert.equal(await page.locator('#pos [data-pa=price]').count(), 1, tag + ' שינוי מחיר רק בפריט כללי');
   await page.click('#pos [data-pa=clear]');
@@ -171,7 +195,7 @@ async function run(width, height, ds, role) {
   // 8.12.2026 עיגול מזומן (cashRound 50; בנתונים מדומים היכולת 'round' פעילה): חלב 6.90 → במזומן 7.00, שורת "עיגול" בקבלה; אשראי – בלי עיגול
   await page.evaluate(() => { const c0 = PosUI.cfg; window.__cfg0 = c0; PosUI.cfg = (k) => (k === 'cashRound' ? 50 : c0(k)); });
   await scan(page, '7290000000015');
-  await page.click('#posPay'); await page.click(`${modal} [data-pa=m][data-v=card]`);
+  await page.click('#pos [data-pa=payM][data-v=card]');
   assert.equal(await page.locator('#payCashDue').count(), 0, tag + ' אשראי – בלי עיגול');
   await page.click(`${modal} [data-pa=m][data-v=cash]`);
   assert.equal((await txt(page, '#payCashDue')).trim(), '₪7.00', tag);
@@ -180,7 +204,7 @@ async function run(width, height, ds, role) {
   await page.fill('#payAmt', '2.30'); await page.click(`${modal} [data-pa=add]`);
   await page.click(`${modal} [data-pa=m][data-v=cash]`);
   assert.equal((await txt(page, '#payCashDue')).trim(), '₪4.70', tag);
-  await page.click(`${modal} [data-pa=q]`);
+  await page.click(`${modal} [data-pa=all]`);
   await page.waitForSelector('#posChg');
   assert.equal((await txt(page, '#posChg')).trim(), '₪0.00', tag);
   await page.click('#pos [data-pa=last]');
@@ -191,12 +215,14 @@ async function run(width, height, ds, role) {
 
   // מסך לקוח
   await scan(page, '7290000000022');
-  await page.click('#pos [data-pa=custT]');
+  /* 16.12.2026: אין כפתור בקופה – ההגדרה hwCustPanel; כאן מפעילים ישירות */
+  await page.evaluate(() => PosCustomer.toggle(true));
   await page.waitForSelector('#pcTotal');
   assert.equal((await txt(page, '#pcTotal')).trim(), '₪8.50', tag);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `s1-cust-${width}-${ds}.png`) });
-  if (width < 1100) await page.click('#posCust'); else await page.click('#pos [data-pa=custT]');
+  await page.evaluate(() => PosCustomer.toggle(false));
 
+  await page.mouse.move(1, 1); await page.waitForTimeout(250);/* בערכה b כפתור שהעכבר מעליו מוקטן מעט – מודדים בלי ריחוף */
   // U2/U10: כל כפתור לפחות 52px (חוץ מקישורי טקסט), ולכל כפתור שם נגיש; בלי גלילה אופקית
   const bad = await page.evaluate(() => [...document.querySelectorAll('#pos button')].filter((b) => b.offsetParent && !b.classList.contains('pos-lnk') && b.getBoundingClientRect().height < 51.5).map((b) => b.textContent.trim().slice(0, 20)));
   assert.deepEqual(bad, [], tag + ' כפתורים קטנים');
