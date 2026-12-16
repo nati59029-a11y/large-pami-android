@@ -102,6 +102,11 @@ async function refUsed(db, cid, ref, rk, pid) {
   if (ds.docs.some((d) => !d.get('void') && P.refOf((d.get('pay') || {}).conf) === ref)) return true;
   return !!(ps && ps.docs.some((d) => d.id !== pid));
 }
+// סבב 2: מספר האסמכתא שווה למספר של מסמך של העסק (חשבונית, קבלה, הצעה...) – כנראה המסמך של העסק נשלח בחזרה ולא אישור העברה
+async function refIsDoc(db, ref) {
+  if (!/^\d{1,9}$/.test(String(ref || ''))) return false;
+  return !(await db.collection('ardoc').where('no', '==', Number(ref)).limit(1).get()).empty;
+}
 // המייל כבר בטיפול של כלל לקוח / "תטפלי בזה" (מסמך שכבר הופק לפי המייל, או תוכנית קיימת)
 async function mailBusy(db, snd) {
   for (const mid of snd.mails) {
@@ -269,15 +274,15 @@ async function tryProof(db, id, x, data, o) {
   const custN = one ? String(card.name || card.bn || '').slice(0, 80) : '';
   const match = one ? P.matchOne(opens[cid], ai.ag) : null;
   const rk = one ? P.refKey(cid, ai.ref) : '';
-  const [stopS, offS, dayS, refDup, busy, own] = await Promise.all([db.doc('sec_cfg/wa').get(), db.doc('arcfg/off').get(), db.doc('arcfg/pa_' + C.dayKey(now)).get(),
-    one ? refUsed(db, cid, ai.ref, rk, pid) : false, mailBusy(db, snd), TH().ownOk(db, pa.uid)]);
+  const [stopS, offS, dayS, refDup, busy, own, refInv] = await Promise.all([db.doc('sec_cfg/wa').get(), db.doc('arcfg/off').get(), db.doc('arcfg/pa_' + C.dayKey(now)).get(),
+    one ? refUsed(db, cid, ai.ref, rk, pid) : false, mailBusy(db, snd), TH().ownOk(db, pa.uid), refIsDoc(db, ai.ref)]);
   const invD = match && match.inv ? ((opens[cid] || []).find((v) => v.id === match.inv) || {}).d : '';
   const st0 = stopS.exists ? stopS.get('stop') : null;
   const dc = dayS.exists && dayS.get('c') && typeof dayS.get('c') === 'object' ? dayS.get('c') : {};
   const no = P.paNo({ stop: !!(st0 && typeof st0 === 'object' && st0.on === true), arOn: cfg.on === true, off: !!(offS.exists && offS.get('on') === true), auth: snd.auth, sus: snd.sus, old: snd.old,
     cust: { n: cards.length, blk: !!(one && card.blk === true) }, ai, dateWhy: P.dateWhy(ai.date, now), invD, match, refDup,
     dupMail: busy, dayN: dayS.exists ? Number(dayS.get('n')) || 0 : 0, custDayN: cid ? Number(dc[cid]) || 0 : 0, ownerOk: own === true, perm: '',
-    bankWhy: P.AUTO_M.includes(ai.method) ? P.bankWhy(cfg.bank, ai, cfg.name) : '' }); // החלטה 8: הכסף הועבר לחשבון של העסק (פרטי הבנק לא נכתבים ליומן)
+    bankWhy: P.AUTO_M.includes(ai.method) ? P.bankWhy(cfg.bank, ai, cfg.name) : '', refInv }); // החלטה 8: הכסף הועבר לחשבון של העסק (פרטי הבנק לא נכתבים ליומן)
   // הרשאת בעל המתג לסוג 'doc' – רק כשכל השאר עבר (לא שואלים את המנהל שאלת הרשאה מיותרת), ואחר כך המונה היומי
   if (!no.length) { const pw = await PERM().blockWhy(db, pa.uid, 'doc', {}, 'קבלה אוטומטית מאסמכתא של לקוח'); if (pw) no.push('perm'); }
   if (!no.length) { const tk = await takeDay(db, cid, now); if (tk) no.push(tk); }
@@ -319,4 +324,4 @@ async function tryProof(db, id, x, data, o) {
   return { k: 'unk', notInv: 'payproof', pa: st, pf: pid, rc: res ? res.id : '', why: whyL };
 }
 
-module.exports = { tryProof, senderOf, custIds, openOf, anyOpen, refUsed, sendSrc, _t };
+module.exports = { tryProof, senderOf, custIds, openOf, anyOpen, refUsed, refIsDoc, sendSrc, _t };

@@ -471,7 +471,29 @@ describe('החלטה 8: הכסף הועבר לחשבון הבנק של העסק'
     await seed(); await invOf(1170);
     await toMgr(await arrive({ ai: AI({ via: 'paybox', toAcct: null, toName: null }) }), 'no-payee');
     await seed(); await invOf(1170);
-    await toMgr(await arrive({ ai: AI({ via: 'bit', toName: null }) }), 'no-payee'); // ביט – לפי שם בלבד, גם כשמופיע חשבון
+    await toMgr(await arrive({ ai: AI({ via: 'bit', toAcct: null, toBranch: null, toName: null }) }), 'no-payee');
+  });
+  it('סבב 2: ביט / פייבוקס עם מספר חשבון זר ושם תואם → למנהל (החשבון נבדק תמיד)', async () => {
+    await invOf(1170);
+    await toMgr(await arrive({ ai: AI({ via: 'bit', toAcct: '999999', toName: 'עסק בדיקה בע"מ' }) }), 'acct-diff');
+    await seed(); await invOf(1170);
+    await toMgr(await arrive({ ai: AI({ via: 'paybox', toAcct: '000***7', toName: 'עסק בדיקה' }) }), 'acct-short');
+  });
+  it('סבב 2: בנק אחר באסמכתא (אותו מספר חשבון) → למנהל', async () => {
+    await invOf(1170);
+    await toMgr(await arrive({ ai: AI({ toBank: 'בנק הפועלים' }) }), 'bank-diff');
+  });
+  it('סבב 2: מספר האסמכתא = מספר החשבונית של העסק (החשבונית נשלחה בחזרה) → למנהל', async () => {
+    const inv = await invOf(1170);
+    const no = (await get(`b/${A}/ardoc/${inv.id}`)).no;
+    assert.ok(Number.isInteger(no));
+    const nt = await toMgr(await arrive({ ai: AI({ ref: String(no) }) }), 'ref-inv');
+    assert.ok(nt.body.includes('נשלחה בחזרה'), nt.body);
+  });
+  it('סבב 2: חשבון העסק בהגדרות כולו אפסים → no-bank', async () => {
+    const c = await get(`b/${A}/arcfg/main`); c.bank = Object.assign({}, BANK, { acct: '0000' }); await put(`b/${A}/arcfg/main`, c);
+    await invOf(1170);
+    await toMgr(await arrive({ ai: AI({ toAcct: '0' }) }), 'no-bank');
   });
   it('אין פרטי בנק בהגדרות → אף קבלה לא לבד, והמנהל מקבל הסבר למלא אותם', async () => {
     const c = await get(`b/${A}/arcfg/main`); delete c.bank; await put(`b/${A}/arcfg/main`, c);

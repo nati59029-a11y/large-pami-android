@@ -95,27 +95,51 @@ function acctWhy(seen, acct) {
   if (parts.length > 2 && parts.slice(1, -1).some((g) => dig(g))) return 'acct-diff';
   const head = MASK_RE.test(raw.trim()[0]) ? '' : dig(parts[0]);
   const tail = parts.length > 1 ? dig(parts[parts.length - 1]) : '';
-  if (head.length + tail.length < 3) return 'acct-short';
-  if (head.length + tail.length > A.length) return 'acct-diff';
-  const full = dig(acct);
-  if (head && !(full.startsWith(head) || A.startsWith(head.replace(/^0+/, '')))) return 'acct-diff';
+  // סבב 2: אפסים מובילים בחלק הגלוי שבתחילה לא נספרים – לפחות 3 ספרות בעלות משמעות (00***6 / 0***56 – לא מספיק)
+  const headS = head.replace(/^0+/, '');
+  if (headS.length + tail.length < 3) return 'acct-short';
+  if (headS.length + tail.length > A.length) return 'acct-diff';
+  if (headS && !A.startsWith(headS)) return 'acct-diff';
   if (tail && !A.endsWith(tail)) return 'acct-diff';
   return '';
 }
+// קוד בנק (סבב 2): ספרות → הקוד; שם → לפי מילה שלמה מהטבלה. יותר מקוד אחד / לא מוכר → null (לא משווים – לא מנחשים)
+// הקודים של הבנקים הגדולים בישראל (הנחה – לא נבדק מול מקור רשמי בסבב הזה). בטבלה רק מילים חד-משמעיות ("בינלאומי" ≠ "לאומי" – מילה שלמה)
+const BANK_W = Object.freeze({ 'לאומי': 10, 'leumi': 10, 'דיסקונט': 11, 'discount': 11, 'הפועלים': 12, 'פועלים': 12, 'hapoalim': 12, 'poalim': 12,
+  'מרכנתיל': 17, 'mercantile': 17, 'מזרחי': 20, 'טפחות': 20, 'mizrahi': 20, 'tefahot': 20, 'הבינלאומי': 31, 'בינלאומי': 31, 'fibi': 31,
+  'מסד': 46, 'massad': 46, 'יהב': 4, 'yahav': 4 });
+function bankCode(v) {
+  const w = nameWords(v);
+  if (!w.length) return null;
+  const set = new Set();
+  for (const t of w) {
+    if (/^\d{1,3}$/.test(t)) set.add(Number(t));
+    else if (Object.prototype.hasOwnProperty.call(BANK_W, t)) set.add(BANK_W[t]);
+  }
+  return set.size === 1 ? [...set][0] : null;
+}
 function bankWhy(bank, ai, bizName) {
   const b = bank && typeof bank === 'object' && !Array.isArray(bank) ? bank : {};
-  if (!/^\d{3,12}$/.test(String(b.acct || ''))) return 'no-bank';
+  // חשבון שכולו אפסים (או פחות מ-3 ספרות בעלות משמעות) – לא נחשב פרטי בנק תקינים
+  if (!/^\d{3,12}$/.test(String(b.acct || '')) || nz(b.acct).length < 3) return 'no-bank';
   const a = ai || {}, to = a.to || {};
+  // סבב 2: יש באסמכתא ספרות של מספר חשבון – תמיד בודקים חשבון + סניף + בנק, בלי קשר ל-via (המודל לא בוחר את המסלול)
+  if (dig(to.acct)) {
+    const w = acctWhy(to.acct, b.acct);
+    if (w) return w;
+    if (dig(to.branch) && dig(b.branch) && nz(to.branch) !== nz(b.branch)) return 'branch-diff';
+    const c1 = bankCode(to.bank), c2 = bankCode(b.bankName);
+    if (c1 != null && c2 != null && c1 !== c2) return 'bank-diff';
+    return '';
+  }
+  // לפי שם בלבד – רק ביט / פייבוקס, ורק כשאין באסמכתא מספר חשבון
   if (a.via === 'bit' || a.via === 'paybox') {
     if (!nameWords(to.name).length) return 'no-payee';
     return sameName(to.name, b.holder) || sameName(to.name, bizName) ? '' : 'payee-diff';
   }
-  const w = acctWhy(to.acct, b.acct);
-  if (w) return w;
-  if (dig(to.branch) && dig(b.branch) && nz(to.branch) !== nz(b.branch)) return 'branch-diff';
-  return '';
+  return 'no-acct';
 }
-// x: { stop, off (רשמי), arOn (מסמכים פעילים), auth, sus, old, staff, cust:{ n, blk }, ai (aiOf), dateWhy, invD (תאריך החשבונית), match, refDup, dupMail, dayN, custDayN, ownerOk, perm (סיבת חסימה או ''), bankWhy (החלטה 8 – bankWhy() או '') }
+// x: { stop, off (רשמי), arOn (מסמכים פעילים), auth, sus, old, staff, cust:{ n, blk }, ai (aiOf), dateWhy, invD (תאריך החשבונית), match, refDup, dupMail, dayN, custDayN, ownerOk, perm (סיבת חסימה או ''), bankWhy (החלטה 8 – bankWhy() או ''), refInv }
 function paNo(x) {
   x = x || {};
   const out = [];
@@ -146,6 +170,7 @@ function paNo(x) {
   if (x.ownerOk !== true) out.push('owner');
   if (x.perm) out.push('perm');
   if (x.bankWhy) out.push(x.bankWhy); // החלטה 8
+  if (x.refInv) out.push('ref-inv'); // סבב 2: מספר האסמכתא = מספר מסמך של העסק (כנראה חשבונית / תזכורת שנשלחה בחזרה)
   return [...new Set(out)];
 }
 // הסבר למנהל (התראה) – קצר, בעברית
@@ -163,6 +188,7 @@ const WHY = Object.freeze({
   'no-acct': 'באסמכתא לא מופיע מספר החשבון שאליו הועבר הכסף – אי אפשר לוודא שהועבר לחשבון של העסק',
   'acct-short': 'מספר החשבון באסמכתא מוסתר כמעט כולו – אי אפשר לוודא שהועבר לחשבון של העסק',
   'acct-diff': 'מספר החשבון באסמכתא שונה ממספר החשבון של העסק', 'branch-diff': 'מספר הסניף באסמכתא שונה מהסניף של העסק',
+  'bank-diff': 'הבנק באסמכתא שונה מהבנק של העסק', 'ref-inv': 'מספר האסמכתא זהה למספר של מסמך של העסק – ייתכן שנשלחה בחזרה החשבונית או התזכורת ולא אישור העברה',
   'no-payee': 'באסמכתא (ביט / פייבוקס) לא מופיע שם המוטב – אי אפשר לוודא שהכסף הועבר לעסק',
   'payee-diff': 'שם המוטב באסמכתא (ביט / פייבוקס) לא זהה לשם בעל החשבון או לשם העסק',
 });
@@ -175,4 +201,4 @@ function reqOf(custId, invId) { return 'pa' + sha(String(custId) + '|' + String(
 // מפתח לבדיקת "מספר אסמכתא שכבר שימש" – לקוח + מספר (לא נשמר המספר לבדו במפתח של לקוח אחר)
 function refKey(custId, ref) { return ref && ID_RE.test(String(custId || '')) ? sha(custId + '|' + ref).slice(0, 32) : ''; }
 
-module.exports = { VIA, nameWords, sameName, acctWhy, bankWhy, AG_MAX, OLD_DAYS, DAY_MAX, CUST_DAY_MAX, FAIL_MAX, AUTO_M, PROOF_M, WHY, agOf, matchOne, dateWhy, refOf, aiOf, paNo, whyTxt, proofIdOf, reqOf, refKey };
+module.exports = { VIA, nameWords, sameName, acctWhy, bankCode, bankWhy, AG_MAX, OLD_DAYS, DAY_MAX, CUST_DAY_MAX, FAIL_MAX, AUTO_M, PROOF_M, WHY, agOf, matchOne, dateWhy, refOf, aiOf, paNo, whyTxt, proofIdOf, reqOf, refKey };

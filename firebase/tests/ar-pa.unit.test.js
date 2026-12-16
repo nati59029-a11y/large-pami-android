@@ -187,7 +187,43 @@ describe('bankWhy – החלטה 8: הכסף הועבר לחשבון של העס
     assert.equal(bw({ via: 'paybox', toName: '"" -' }), 'no-payee');
     assert.equal(bw({ via: 'bit', toName: 'בע"מ' }, Object.assign({}, BK, { holder: 'בע"מ' }), ''), '', 'מילה אחת – לא נמחקת');
     assert.equal(bw({ via: 'bit', toName: 'משה' }, BK, ''), 'payee-diff', 'שם עסק ריק לא מתאים לכל שם');
-    assert.equal(bw({ via: 'bit', toAcct: '45678877' }), 'no-payee', 'ביט – לפי שם בלבד');
+    assert.equal(bw({ via: 'bit', toAcct: '45678877' }), '', 'ביט עם מספר חשבון – נבדק החשבון');
+  });
+  it('סבב 2: אפסים מובילים במספר מוסתר לא נספרים – לפחות 3 ספרות בעלות משמעות', () => {
+    for (const a of ['00***6', '000***6', '0***56', '0000***', '00012***']) assert.equal(bw({ via: 'bank', toAcct: a }), 'acct-short', a);
+    assert.equal(P.acctWhy('000***6', '123456'), 'acct-short');
+    assert.equal(P.acctWhy('0***456', '123456'), '', '3 ספרות בעלות משמעות בסוף');
+    assert.equal(P.acctWhy('012***6', '123456'), '', '12 + 6');
+    assert.equal(P.acctWhy('013***6', '123456'), 'acct-diff');
+  });
+  it('סבב 2: יש מספר חשבון באסמכתא → תמיד בודקים חשבון, גם כשהמודל אמר ביט / פייבוקס', () => {
+    for (const via of ['bit', 'paybox']) {
+      assert.equal(bw({ via, toAcct: '999999', toName: NAME }), 'acct-diff', via + ' + חשבון זר + שם תואם');
+      assert.equal(bw({ via, toAcct: '***999', toName: NAME }), 'acct-diff');
+      assert.equal(bw({ via, toAcct: '45678877', toBranch: '813', toName: NAME }), 'branch-diff');
+      assert.equal(bw({ via, toAcct: '***', toName: NAME }), '', 'רק כוכביות (בלי ספרות) – לפי שם');
+    }
+  });
+  it('סבב 2: קוד בנק – כשמופיע וגם בהגדרות ואפשר להשוות בוודאות, חייב להתאים', () => {
+    assert.equal(P.bankCode('לאומי'), 10); assert.equal(P.bankCode('בנק לאומי לישראל'), 10); assert.equal(P.bankCode('10'), 10); assert.equal(P.bankCode('010'), 10);
+    assert.equal(P.bankCode('הבינלאומי'), 31, 'בינלאומי ≠ לאומי'); assert.equal(P.bankCode('בנק הפועלים'), 12); assert.equal(P.bankCode('12 - הפועלים'), 12);
+    assert.equal(P.bankCode('10 הפועלים'), null, 'סותר – לא משווים'); assert.equal(P.bankCode('בנק כלשהו'), null); assert.equal(P.bankCode(''), null);
+    assert.equal(bw({ via: 'bank', toAcct: '45678877', toBank: 'הפועלים' }), 'bank-diff');
+    assert.equal(bw({ via: 'bank', toAcct: '45678877', toBank: '12' }), 'bank-diff');
+    assert.equal(bw({ via: 'bank', toAcct: '45678877', toBank: 'הבינלאומי' }), 'bank-diff');
+    assert.equal(bw({ via: 'bank', toAcct: '45678877', toBank: '10' }), '');
+    assert.equal(bw({ via: 'bank', toAcct: '45678877', toBank: 'Bank Leumi' }), '');
+    assert.equal(bw({ via: 'bank', toAcct: '45678877', toBank: 'בנק לא מוכר' }), '', 'לא ניתן להשוות – מדלגים');
+    assert.equal(bw({ via: 'bank', toAcct: '45678877', toBank: 'הפועלים' }, Object.assign({}, BK, { bankName: '' })), '', 'אין בנק בהגדרות – מדלגים');
+  });
+  it('סבב 2: חשבון עסק שכולו אפסים / פחות מ-3 ספרות בעלות משמעות → no-bank', () => {
+    for (const acct of ['000', '0000000', '00012']) assert.equal(P.bankWhy(Object.assign({}, BK, { acct }), ai({ via: 'bank', toAcct: '0' }), NAME), 'no-bank', acct);
+    assert.equal(P.bankWhy(Object.assign({}, BK, { acct: '000123' }), ai({ via: 'bank', toAcct: '123' }), NAME), '');
+  });
+  it('סבב 2: paNo – refInv → ref-inv; ריק → מותר', () => {
+    assert.deepEqual(no({ refInv: true }), ['ref-inv']);
+    assert.deepEqual(no({ refInv: false }), []);
+    assert.ok(/[א-ת]/.test(P.WHY['ref-inv']) && /[א-ת]/.test(P.WHY['bank-diff']));
   });
   it('אין פרטי בנק בהגדרות (או אין מספר חשבון) → אף קבלה לא לבד', () => {
     for (const bk of [null, undefined, {}, [], { holder: NAME, bankName: 'לאומי' }, { acct: '' }, { acct: 'abc' }]) {
