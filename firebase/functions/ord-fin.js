@@ -89,6 +89,7 @@ function finLines(v, orig, isMgr, nIt) {
       if (o.pid) l.pid = o.pid;
       if (o.fr) l.fr = o.fr;
       if (o.u && o.q === q) l.u = o.u;
+      if (o.dk && Math.round(p * 100) === Math.round(Number(o.p) * 100)) Object.assign(l, ARD.discOf(o)); // 16.12.2026: אותו מחיר – תצוגת ההנחה נשארת
     }
     return l;
   });
@@ -145,7 +146,7 @@ async function itemsOf(tx, db, w, d, raw, nIt) {
     if (l.nw && !isMgr && l.pIn !== null && Math.round(l.pIn * 100) !== Math.round(it.price * 100)) throw C.deny('manager-only', 'מחיר המוצר נקבע לפי המחירון של הלקוח – שינוי מחיר מנהל בלבד');
     if (it.pid && !l.nw) it.n = l.n; // תיאור השורה (מנהל רשאי לשנות) – זהה בהזמנה ובחשבונית
     const q = Number(it.qty), ct = Number(it.ct);
-    return Object.assign({ n: String(it.n || '').slice(0, 120), q, p: Number(it.price), u: ct > 0 && Number.isInteger(q / ct) ? `${q / ct} קרטונים × ${ct}` : '' }, it.pid ? { pid: it.pid } : {}, it.from ? { fr: it.from } : {});
+    return Object.assign({ n: String(it.n || '').slice(0, 120), q, p: Number(it.price), u: ct > 0 && Number.isInteger(q / ct) ? `${q / ct} קרטונים × ${ct}` : '' }, it.pid ? { pid: it.pid } : {}, it.from ? { fr: it.from } : {}, l.dk && Math.round(Number(l.p) * 100) === Math.round(Number(it.price) * 100) ? ARD.discOf(l) : {});
   });
   return { items, lines, dlu };
 }

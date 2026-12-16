@@ -44,7 +44,7 @@ const estP=(o,pid)=>{try{const b=window.__obBiz;if(b&&b.defOf)return b.defOf({cu
 /* ---------- מצב הליקוט (בזיכרון, עד הסיום) ---------- */
 const PS={};
 function sess(o){let s=PS[o.id];if(!s||(!s.sent&&s.l.length!==o.items.length)){s=PS[o.id]={rq:rid(),upd:o.upd,sent:0,err:'',it:o.items.map(x=>Object.assign({},x)),l:o.items.map(()=>({ok:null,act:'',pid:'',q:'',sup:'',qty:'',eta:''}))}}return s}
-const supOf=it=>{const p=it&&it.pid?prod(it.pid):null;return p&&typeof p.sup==='string'?p.sup:''};
+const supOf=it=>{const p=it&&it.pid?prod(it.pid):null;return p&&typeof p.sup==='string'?p.sup:it&&typeof it.sup==='string'?it.sup:''}; // 16.12.2026: שורה ידנית – הספק שנכתב בהזמנה
 
 /* ---------- חיפוש מוצר חלופי (החיפוש החכם הקיים – ProdMatch) ---------- */
 const IX={src:null,idx:null};
@@ -56,7 +56,7 @@ const hitsH=(o,i,t)=>{const H=hits(o,i,t);return H.length?H.map(p=>`<button type
 /* ---------- מסך הליקוט ---------- */
 const chip=(on,a,o,i,k,t)=>`<button type="button" class="chip${on?' on':''}" data-a="${a}" data-id="${esc(o.id)}" data-n="${i}"${k?` data-k="${k}"`:''} aria-pressed="${!!on}">${t}</button>`;
 function lineH(o,s,i){const it=s.it[i],x=s.l[i],p=it.pid?prod(it.pid):null;
- let h=`<div class="card" style="margin:8px 0${x.ok===false?';border-color:var(--acc)':''}"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start"><b style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(it.n)}</b><b class="a">${ils(lineT(it))}</b></div>
+ let h=`<div class="card" style="margin:8px 0${x.ok===false?';border-color:var(--acc)':''}"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start"><b style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(it.n)}${it.sup?` <span class="tag">ספק: ${esc(it.sup)}</span>`:''}</b><b class="a">${ils(lineT(it))}</b></div>
  <small class="note">${n3(it.qty)} × ${ils(it.price)}${p?` · במלאי${hasBr()&&o.br!==NB?' ב'+esc(brNm(o.br)):''}: ${n3(q(p,o.br))}`:''}</small>
  <div class="row" style="margin-top:6px;gap:6px">${chip(x.ok===true,'oxPkYes1',o,i,'','✓ יש במלאי')}${chip(x.ok===false,'oxPkNo',o,i,'','✗ אין במלאי')}</div>`;
  if(x.ok===false){
@@ -112,7 +112,7 @@ ACT.oxPkDone=async el=>{const id=el.dataset.id,o=ordOf(id);if(!o)return;const s=
  try{const r=await fnCall('orderPick',Object.assign({id,reqId:s.rq,l:L},typeof s.upd==='number'?{upd:s.upd}:{}));s.sent=1;
   if(s.l.some(x=>drop(x.act)||x.act==='rep')&&!(r&&r.applied)){
    const items=[];s.it.forEach((it,i)=>{const x=s.l[i];if(drop(x.act))return;if(x.act==='rep'){items.push({pid:x.pid,qty:it.qty});return}
-    const w={qty:it.qty,price:it.price};if(it.pid){w.pid=it.pid;if(it.from)w.from=it.from}else{w.n=it.n;if(typeof it.c==='number')w.c=it.c;if(it.lb)w.lb=it.lb}items.push(w)});
+    const w={qty:it.qty,price:it.price};if(it.pid){w.pid=it.pid;if(it.from)w.from=it.from}else{w.n=it.n;if(typeof it.c==='number')w.c=it.c;if(it.lb)w.lb=it.lb;if(it.sup)w.sup=it.sup}if(window.__oxDk)Object.assign(w,window.__oxDk(it,it.price));items.push(w)});
    try{const u=await fnCall('updateOrder',Object.assign({id,items},r&&typeof r.upd==='number'?{ver:r.upd}:{}));if(u&&u.warn&&u.warn.length)setTimeout(()=>toast('שים לב: אין מספיק במלאי – '+u.warn.map(w=>w.n).join(', ')),2700)}
    catch(e){el.disabled=false;if(e&&e.reason==='stale')return stale(id);s.err=(e&&e.message||'הפעולה נכשלה')+' – השינויים במוצרים לא נשמרו. תקנו ולחצו שוב "סיום וסיכום".';toast(s.err);rerender();return}}
   delete PS[id];await after(id);
