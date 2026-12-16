@@ -138,6 +138,7 @@ PD.findSales=async o=>{o=o||{};if(o.no){const s=await PD.getSale(o.no);return s&
  const days=o.day?[o.day]:Array.from({length:14},(_,i)=>dayOf(Date.now()-i*86400000));let L=[];
  for(const d of days)L=L.concat(((await PD.getSales({day:d}))||[]).filter(s=>!s.rej).map(asUi));
  if(o.phone){const dg=String(o.phone).replace(/\D/g,'');let C=[];try{C=(await custList()).filter(c=>c.phone.includes(dg)||c.phx.some(p=>p.includes(dg))).map(c=>c.id)}catch(e){}L=L.filter(s=>s.cust&&C.includes(s.cust))}
+ if(o.doc){const n=+o.doc;L=L.filter(s=>Array.isArray(s.docs)&&s.docs.some(d=>d&&+d.no===n))}/* 16.12.2026: מספר החשבונית שעל הקבלה */
  if(o.gross)L=L.filter(s=>s.gross===o.gross);return L.slice(0,100)};
 PD.myStats=async cid=>{const S=((await PD.getSales({day:dayOf(Date.now())}))||[]).filter(s=>!s.rej&&(!cid||s.cashier===cid));return{sales:S.length,total:S.reduce((a,s)=>a+(s.gross!=null?s.gross:s.total||0)+(Number.isInteger(s.rnd)?s.rnd:0),0)}};/* rnd – עיגול מזומן (8.12.2026) */
 /* החזרה → posReturn של ש2 (PosData.returnSrv): השרת בודק בטרנזקציה אחת את כל התקרות (ה15) – כמות וסכום לשורה, לכל אמצעי, קיזוז חוב,

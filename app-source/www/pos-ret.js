@@ -59,11 +59,13 @@ function open(ctx){const{E,fmt,cfg,M_NAME,hm,dmy}=U();return new Promise(res=>{
   <button class="pos-b big w" data-pa="do" ${t>0&&!S.busy?'':'disabled'} aria-label="אישור החזרה">אישור החזרה</button></div>`}
   const f=w.querySelector('[data-autof]');if(f)try{f.focus({preventScroll:true})}catch(e){}}
  const sync=()=>{const g=id=>w.querySelector('#'+id);if(g('retWhy'))S.why=g('retWhy').value;if(g('retCond'))S.cond=g('retCond').value;if(g('retTag'))S.tag=g('retTag').checked;if(g('retDmg'))S.dmg=g('retDmg').checked};
- async function pick(no){const s=await D().getSale(no);if(!s){S.err='לא נמצאה קבלה '+no;draw();return}
+ async function pick(no,s0){const s=s0||await D().getSale(no);if(!s){S.err='לא נמצאה קבלה '+no;draw();return}
   if(!RetCalc.inDays(s.at,Date.now(),cfg('retDays'))){S.err='עברו יותר מ-'+cfg('retDays')+' ימים מהמכירה. החזרה בלי קבלה – באישור אחראי (בהמשך).';draw();return}
   Object.assign(S,{sale:s,step:2,q:{},err:'',m:''});draw()}
  async function find(q){q=String(q||'').replace(/\D/g,'');if(!q)return;const pre=(cfg('bc.prefixes')||{}).rcpt;if(pre&&q.startsWith(pre)&&q.length>pre.length+2)q=String(+q.slice(pre.length));
-  if(q.length>=9){const L=await D().findSales({phone:q});if(!L.length){S.err='לא נמצאו מכירות לטלפון הזה';draw();return}S.list=L;S.err='';draw();return}return pick(+q)}
+  if(q.length>=9){const L=await D().findSales({phone:q});if(!L.length){S.err='לא נמצאו מכירות לטלפון הזה';draw();return}S.list=L;S.err='';draw();return}/* 16.12.2026: על הקבלה מודפס מספר החשבונית (למשל 50011), לא מספר המכירה הפנימי – מחפשים קודם לפיו */
+  try{const n=+q,L=((await D().findSales({doc:n}))||[]).filter(s=>!s.rej&&Array.isArray(s.docs)&&s.docs.some(d=>d&&+d.no===n));if(L.length===1)return pick(n,L[0]);if(L.length>1){S.list=L;S.err='';draw();return}}catch(e){}
+  return pick(+q)}
  async function doRet(){sync();const L=lines().filter(x=>x.q>0),t=total();if(!L.length||S.busy)return;
   if(!S.why){S.err='בחרו סיבת החזרה';draw();return}if(cfg('retNeedTag')&&!S.tag&&!S.dmg){S.err='מוצר בלי תג ואריזה לא מתקבל';draw();return}
   if(S.dmg&&cfg('retDefective')==='exchange'){S.err='מוצר פגום – החלפה בלבד. החלפה בתוך מכירה חדשה תגיע בשלב הבא.';draw();return}
