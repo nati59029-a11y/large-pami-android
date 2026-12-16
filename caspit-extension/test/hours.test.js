@@ -164,3 +164,8 @@ test('0.1.51 lst / lstCap: pg / ncK / ce; מעל 1500 תווים – קיצוץ 
   assert.ok(JSON.stringify(huge).length <= 1500, String(JSON.stringify(huge).length));
   assert.ok(huge.every((x) => x.tot === 1000 && x.pages === 40), 'השדות הבסיסיים נשארים');
 });
+// 0.1.55 (סבב בדיקה 1): nh – שורות שלא הוכרעו ("חצי מצוירות" / נגמר תקציב ההמתנה) – באבחון רק כשגדול מ-0, יחד עם short
+test('0.1.55 lst: nh רק כשיש; nh 0 – בלי השדה', () => {
+  assert.deepEqual(H.lst({ tot: 25, pages: 1, noCtl: 0, nh: 3, short: 1, grid: 1, cnt: -1 }), { tot: 25, pages: 1, noCtl: 0, grid: 1, cnt: -1, short: 1, nh: 3 });
+  assert.equal('nh' in H.lst({ tot: 25, pages: 1, noCtl: 0, nh: 0, grid: 1, cnt: -1 }), false);
+});
