@@ -54,6 +54,11 @@ async function open(browser, www, who, calls, pa) {
     await page.click('input[data-c=arPa]'); await H.settle(page, 800);
     const sc = calls.slice(n0).filter((x) => x.n === 'setArCfg');
     check('m 4 לחיצה → setArCfg {pa:true} בלבד (בלי שאר ההגדרות)', sc.length === 1 && JSON.stringify(Object.keys(sc[0].d).filter((k) => k !== 'bizId')) === '["pa"]' && sc[0].d.pa === true, sc.map((x) => x.d));
+    // ערכת "לוגו" (בעל הפרויקט עובד בה): אותו מסך, צילום אחד
+    await page.evaluate(() => { S.theme = 'logo'; });
+    const gl = await view(page, 'arCfg');
+    if (shots) await page.screenshot({ path: path.join(shots, 'm-arpa-360-logo.png'), fullPage: true });
+    check('m 4א ערכת "לוגו": המתג מופיע, 360px בלי גלילה לרוחב', gl.has && gl.ov <= 0, gl.ov);
     const errs = log.filter((x) => /pageerror|TypeError|ReferenceError/.test(x));
     check('m 5 בלי שגיאות JS', errs.length === 0, errs.slice(0, 3));
     await ctx.close();

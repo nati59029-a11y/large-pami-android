@@ -10,8 +10,8 @@ const P = require('../functions/lib/ar-pa');
 const NOW = Date.UTC(2026, 11, 16, 10, 0, 0);
 const inv = (id, open, o) => Object.assign({ id, open, dr: true }, o || {});
 // מצב "הכול תקין" – כל בדיקה משנה פרט אחד
-const OK = () => ({ stop: false, arOn: true, off: true, auth: true, sus: false, old: false, cust: { n: 1, blk: false }, ai: P.aiOf({ method: 'transfer', amt: 1170, cur: 'ILS', date: '2026-12-15' }),
-  dateWhy: '', match: { inv: 'invO1' }, refDup: false, dupMail: false, dayN: 0, custDayN: 0, ownerOk: true, perm: '' });
+const OK = () => ({ stop: false, arOn: true, off: true, auth: true, sus: false, old: false, cust: { n: 1, blk: false }, ai: P.aiOf({ method: 'transfer', amt: 1170, cur: 'ILS', date: '2026-12-15', ref: '556677' }),
+  dateWhy: '', invD: '2026-12-01', match: { inv: 'invO1' }, refDup: false, dupMail: false, dayN: 0, custDayN: 0, ownerOk: true, perm: '' });
 const no = (patch) => P.paNo(Object.assign(OK(), patch));
 
 describe('agOf – סכום לאגורות', () => {
@@ -104,8 +104,12 @@ describe('paNo – כל סיבה בנפרד', () => {
     ['תקרה יומית ללקוח', { custDayN: P.CUST_DAY_MAX }, 'cust-day-cap'],
     ['בעל המתג כבר לא מנהל', { ownerOk: false }, 'owner'],
     ['הרשאת מסמכים חוסמת', { perm: 'pmAsk' }, 'perm'],
+    ['בלי מספר אסמכתא (סבב 2)', { ai: P.aiOf({ method: 'transfer', amt: 1170, cur: 'ILS', date: '2026-12-15' }) }, 'no-ref'],
+    ['מספר אסמכתא לא קריא (רק תווים אחרים)', { ai: P.aiOf({ method: 'transfer', amt: 1170, cur: 'ILS', date: '2026-12-15', ref: '<>' }) }, 'no-ref'],
+    ['העברה לפני תאריך החשבונית (סבב 2)', { invD: '2026-12-16' }, 'date-before-inv'],
   ];
   for (const [name, patch, want] of cases) it(name + ' → ' + want, () => { const r = no(patch); assert.ok(r.includes(want), JSON.stringify(r)); assert.ok(P.whyTxt(r).length > 0); });
+  it('העברה באותו יום של החשבונית או אחריו – מותר; בלי תאריך חשבונית – לא נבדק', () => { assert.deepEqual(no({ invD: '2026-12-15' }), []); assert.deepEqual(no({ invD: '' }), []); });
   it('מתחת לתקרה – מותר', () => { assert.deepEqual(no({ dayN: P.DAY_MAX - 1, custDayN: P.CUST_DAY_MAX - 1 }), []); });
   it('רק העברה מופקת לבד (החלטה 5)', () => assert.deepEqual(P.AUTO_M, ['transfer']));
   it('קלט ריק → לא מותר (ברירת מחדל בטוחה)', () => { const r = P.paNo({}); assert.ok(r.length > 5); assert.ok(r.includes('ar-off') && r.includes('draft') && r.includes('owner')); });

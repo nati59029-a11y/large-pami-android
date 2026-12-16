@@ -31,7 +31,7 @@ const PERM = () => require('./lib/sec-perm');
 
 const OLD_MS = 48 * 3600e3;   // כמו מייל ישן (lib/sec-google OLD_MS)
 const PF_CH = 700000;         // גודל חלק ב-arproof/{id}/p/{k} – כמו arProof (ar.js)
-const CUST_MAX = 5, SCAN_MAX = 3000, OPEN_MAX = 50;
+const CUST_MAX = 5, SCAN_MAX = 3000, OPEN_MAX = 50, DOC_SCAN = 2000;
 const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const RACE = Object.freeze(['pa-open', 'bad-alloc', 'proof-used', 'pa-proof']); // מצב השתנה בינתיים (תשלום ידני) – למנהל, לא "כשל"
 // בדיקות בלבד: transport מדומה למייל (lib/ar-send deps) ושליחת ווטסאפ מדומה. בפרודקשן null
@@ -87,7 +87,20 @@ async function custIds(db, snd) {
 // חשבוניות פתוחות של הלקוח (חוב, לא מבוטלות, open > 0) – כמו rcCore
 async function openOf(db, cid) {
   const q = await db.collection('ardoc').where('cust', '==', cid).where('open', '>', 0).limit(OPEN_MAX).get();
-  return q.docs.filter((d) => ARD.isDr(d.data()) && !d.get('void')).map((d) => ({ id: d.id, no: d.get('no'), open: d.get('open'), dr: true }));
+  return q.docs.filter((d) => ARD.isDr(d.data()) && !d.get('void')).map((d) => ({ id: d.id, no: d.get('no'), open: d.get('open'), d: String(d.get('d') || ''), dr: true }));
+}
+// בדיקה זולה לפני סריקת כרטיסי הלקוחות: יש בעסק חשבונית פתוחה כלשהי (חוב, לא מבוטלת). 50 מסמכים פתוחים בלי אף חוב – ממשיכים (לא מנחשים)
+async function anyOpen(db) {
+  const q = await db.collection('ardoc').where('open', '>', 0).limit(OPEN_MAX).get();
+  return q.size >= OPEN_MAX || q.docs.some((d) => ARD.isDr(d.data()) && !d.get('void'));
+}
+// מספר האסמכתא כבר רשום אצל הלקוח: בקבלה / חשבונית מס קבלה שלא בוטלה (גם ידנית – pay.conf, מנורמל כמו ref),
+// או באסמכתא אחרת מאותו לקוח (כל מצב – גם כזו שהועברה למנהל)
+async function refUsed(db, cid, ref, rk, pid) {
+  if (!ref) return false;
+  const [ds, ps] = await Promise.all([db.collection('ardoc').where('cust', '==', cid).select('pay', 'void').limit(DOC_SCAN).get(), rk ? db.collection('arproof').where('pa.rk', '==', rk).limit(5).get() : null]);
+  if (ds.docs.some((d) => !d.get('void') && P.refOf((d.get('pay') || {}).conf) === ref)) return true;
+  return !!(ps && ps.docs.some((d) => d.id !== pid));
 }
 // המייל כבר בטיפול של כלל לקוח / "תטפלי בזה" (מסמך שכבר הופק לפי המייל, או תוכנית קיימת)
 async function mailBusy(db, snd) {
@@ -125,6 +138,16 @@ async function takeDay(db, cid, now) {
     tx.set(ref, { n: n + 1, c: { [cid]: (Number(c[cid]) || 0) + 1 } }, { merge: true });
     return '';
   });
+}
+// ההפקה נכשלה אחרי שנלקח מקום במונה – המקום חוזר
+async function giveDay(db, cid, now) {
+  const ref = db.doc('arcfg/pa_' + C.dayKey(now));
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) return;
+    const n = Number(s.get('n')) || 0, c = s.get('c') && typeof s.get('c') === 'object' ? s.get('c') : {};
+    tx.set(ref, { n: Math.max(0, n - 1), c: { [cid]: Math.max(0, (Number(c[cid]) || 0) - 1) } }, { merge: true });
+  }).catch(() => {});
 }
 // כשל בהפקה: מונה רציף; FAIL_MAX → המתג נכבה לבד. הצלחה – המונה מתאפס
 async function failCount(db, ok, now) {
@@ -214,6 +237,7 @@ async function tryProof(db, id, x, data, o) {
   // ספק מקושר (sec_cfg/inv.links) – תור הספקים כרגיל
   if (SI.invCfgOf(await db.doc('sec_cfg/inv').get()).links[snd.key]) return null;
   if (await isStaff(db, snd)) return null;
+  if (!(await anyOpen(db))) return null; // אין בעסק חשבונית פתוחה – בלי סריקת הכרטיסים
   const ids = await custIds(db, snd);
   if (!ids.length) return null;
   const cards = (await db.getAll(...ids.map((c) => db.doc('cust/' + c)))).filter((s) => s.exists && !s.get('mv'));
@@ -245,12 +269,13 @@ async function tryProof(db, id, x, data, o) {
   const custN = one ? String(card.name || card.bn || '').slice(0, 80) : '';
   const match = one ? P.matchOne(opens[cid], ai.ag) : null;
   const rk = one ? P.refKey(cid, ai.ref) : '';
-  const [stopS, offS, dayS, refQ, busy, own] = await Promise.all([db.doc('sec_cfg/wa').get(), db.doc('arcfg/off').get(), db.doc('arcfg/pa_' + C.dayKey(now)).get(),
-    rk ? db.collection('arproof').where('pa.rk', '==', rk).limit(5).get() : null, mailBusy(db, snd), TH().ownOk(db, pa.uid)]);
+  const [stopS, offS, dayS, refDup, busy, own] = await Promise.all([db.doc('sec_cfg/wa').get(), db.doc('arcfg/off').get(), db.doc('arcfg/pa_' + C.dayKey(now)).get(),
+    one ? refUsed(db, cid, ai.ref, rk, pid) : false, mailBusy(db, snd), TH().ownOk(db, pa.uid)]);
+  const invD = match && match.inv ? ((opens[cid] || []).find((v) => v.id === match.inv) || {}).d : '';
   const st0 = stopS.exists ? stopS.get('stop') : null;
   const dc = dayS.exists && dayS.get('c') && typeof dayS.get('c') === 'object' ? dayS.get('c') : {};
   const no = P.paNo({ stop: !!(st0 && typeof st0 === 'object' && st0.on === true), arOn: cfg.on === true, off: !!(offS.exists && offS.get('on') === true), auth: snd.auth, sus: snd.sus, old: snd.old,
-    cust: { n: cards.length, blk: !!(one && card.blk === true) }, ai, dateWhy: P.dateWhy(ai.date, now), match, refDup: !!(refQ && refQ.docs.some((d) => d.id !== pid && d.get('pa.st') === 'rc')),
+    cust: { n: cards.length, blk: !!(one && card.blk === true) }, ai, dateWhy: P.dateWhy(ai.date, now), invD, match, refDup,
     dupMail: busy, dayN: dayS.exists ? Number(dayS.get('n')) || 0 : 0, custDayN: cid ? Number(dc[cid]) || 0 : 0, ownerOk: own === true, perm: '' });
   // הרשאת בעל המתג לסוג 'doc' – רק כשכל השאר עבר (לא שואלים את המנהל שאלת הרשאה מיותרת), ואחר כך המונה היומי
   if (!no.length) { const pw = await PERM().blockWhy(db, pa.uid, 'doc', {}, 'קבלה אוטומטית מאסמכתא של לקוח'); if (pw) no.push('perm'); }
@@ -262,7 +287,7 @@ async function tryProof(db, id, x, data, o) {
   if (!no.length) {
     try {
       res = await AR().rcCore(w, { reqId: P.reqOf(cid, id), cust: cid, amt: ai.ag / 100, method: 'transfer', ...(ai.ref ? { conf: ai.ref } : {}), proofId: pid, alloc: [{ inv: match.inv, amt: ai.ag / 100 }] }, { pa: { proof: pid } });
-    } catch (e) { err = why(e); logger.warn('secretary-pa: receipt failed', { reason: err }); }
+    } catch (e) { err = why(e); logger.warn('secretary-pa: receipt failed', { reason: err }); await giveDay(db, cid, now); }
   }
   if (res) { try { sent = await sendSrc(db, w, res, snd, cfg); } catch (e) { logger.warn('secretary-pa: send failed', { reason: why(e) }); sent = Array.isArray(res.sent) ? res.sent : []; } }
   const st = res ? 'rc' : no.length || RACE.includes(err) ? 'mgr' : 'err';
@@ -293,4 +318,4 @@ async function tryProof(db, id, x, data, o) {
   return { k: 'unk', notInv: 'payproof', pa: st, pf: pid, rc: res ? res.id : '', why: whyL };
 }
 
-module.exports = { tryProof, senderOf, custIds, openOf, sendSrc, _t };
+module.exports = { tryProof, senderOf, custIds, openOf, anyOpen, refUsed, sendSrc, _t };

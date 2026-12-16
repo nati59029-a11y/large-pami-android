@@ -26,7 +26,8 @@ const dayIL = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia
 const W = (uid, biz) => ({ uid, role: 'manager', bizId: biz || A, mine: null });
 const jpg = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('JFIF proof ' + (++SEQ) + ' ' + Date.now()), Buffer.alloc(300, 7)]);
 const midOf = (gid) => 'g' + crypto.createHash('sha256').update(gid).digest('hex').slice(0, 40);
-const AI = (o) => Object.assign({ method: 'transfer', amt: 1170, cur: 'ILS', date: dayIL(Date.now()), payer: 'משה כהן', ref: '556677' }, o || {});
+let REFN = 100000;
+const AI = (o) => Object.assign({ method: 'transfer', amt: 1170, cur: 'ILS', date: dayIL(Date.now()), payer: 'משה כהן', ref: String(++REFN) }, o || {}); // מספר אסמכתא שונה בכל אסמכתא
 const UNK = { type: 'unknown', type_confidence: 0.3, fields: {}, confidence: {} };
 
 // מייל המסמכים: transport מדומה. ווטסאפ: שליחה מדומה
@@ -136,7 +137,7 @@ describe('(א) מייל: העברה בסכום מדויק של חשבונית פ
     assert.equal(rc.id, f.w.rc);
     assert.equal(rc.gross, 117000); assert.equal(rc.open, 0); assert.equal(rc.cust, 'c1'); assert.equal(rc.draft, false);
     assert.deepEqual(rc.pa, { proof: f.w.pf }); assert.equal(rc.proof, f.w.pf); assert.equal(rc.by, M1);
-    assert.equal(rc.pay.m, 'transfer'); assert.equal(rc.pay.conf, '556677');
+    assert.equal(rc.pay.m, 'transfer'); assert.match(rc.pay.conf, /^\d{6}$/);
     const iv = await get(`b/${A}/ardoc/${inv.id}`);
     assert.equal(iv.open, 0); assert.equal(iv.st, 'paid');
     const p = await proofOf(f.id);
@@ -351,8 +352,67 @@ describe('אמצעי הגנה – כל סיבה: אין קבלה, יש התרא�
     const cfg = await get(`b/${A}/arcfg/main`);
     assert.equal(cfg.pa.on, false); assert.equal(cfg.pa.offBy, 'auto'); assert.equal(cfg.pa.fail, 3);
     assert.ok((await notes()).some((v) => v.key.startsWith('paoff|')));
+    assert.equal((await get(`b/${A}/arcfg/pa_${C.dayKey(Date.now())}`)).n, 0, 'המקום במונה היומי חזר בכל כשל');
     // כבוי עכשיו – אסמכתא נוספת הולכת לתור הספקים
     PAI = 0; await arrive(); assert.equal(PAI, 0);
+  });
+});
+
+describe('תיקון סבב 2: אותו תשלום לא נרשם פעמיים (מספר אסמכתא, תאריך)', () => {
+  it('תרחיש הבודק: חיוב חודשי קבוע, אותו צילום דחוס בווטסאפ (קובץ אחר) מול חשבונית חדשה באותו סכום → אין קבלה שנייה, התראה', async () => {
+    await invOf(1170);
+    const first = await arrive({ ai: AI({ ref: '8812345' }) });
+    assert.equal(first.w.pa, 'rc');
+    const inv2 = await invOf(1170); // החשבונית של החודש הבא
+    sent = [];
+    // אותו צילום, דחוס (קובץ אחר) – המודל קורא את אותו מספר אסמכתא
+    const again = await arrive({ ch: 'wa', ai: AI({ ref: '8812345' }) });
+    assert.equal(again.w.pa, 'mgr'); assert.ok(again.w.why.includes('ref-dup'), JSON.stringify(again.w));
+    // ועוד פעם – והפעם המודל לא מצא מספר אסמכתא
+    const noRef = await arrive({ ai: AI({ ref: null }) });
+    assert.equal(noRef.w.pa, 'mgr'); assert.ok(noRef.w.why.includes('no-ref'), JSON.stringify(noRef.w));
+    assert.equal((await rcs()).length, 1, 'רק הקבלה הראשונה');
+    assert.equal((await get(`b/${A}/ardoc/${inv2.id}`)).open, 117000, 'החשבונית החדשה עדיין פתוחה');
+    assert.equal(sent.length + waSent.length, 0);
+    for (const f of [again, noRef]) assert.ok((await notes()).some((v) => v.key === 'pa|' + f.w.pf), 'התראה');
+  });
+  it('בלי מספר אסמכתא → למנהל (סיבה no-ref)', async () => {
+    await invOf(1170);
+    const nt = await toMgr(await arrive({ ai: AI({ ref: null }) }), 'no-ref');
+    assert.ok(nt.body.includes('מספר אסמכתא'), nt.body);
+  });
+  it('מספר האסמכתא כבר רשום בקבלה ידנית של הלקוח (pay.conf עם מקפים) → למנהל', async () => {
+    const small = await invOf(500); await invOf(1170);
+    await inBiz(A, () => AR.rcCore(W(M1), { reqId: 'manualconf01', cust: 'c1', amt: 500, method: 'transfer', conf: '55-66-77', alloc: [{ inv: small.id, amt: 500 }] }));
+    const f = await arrive({ ai: AI({ ref: '556677' }) });
+    assert.equal(f.w.pa, 'mgr'); assert.ok(f.w.why.includes('ref-dup'), JSON.stringify(f.w));
+    assert.equal((await rcs()).length, 1, 'רק הקבלה הידנית');
+  });
+  it('קבלה ידנית שבוטלה – המספר שלה לא חוסם', async () => {
+    const small = await invOf(500); await invOf(1170);
+    const r = await inBiz(A, () => AR.rcCore(W(M1), { reqId: 'manualconf02', cust: 'c1', amt: 500, method: 'transfer', conf: '556678', alloc: [{ inv: small.id, amt: 500 }] }));
+    await put(`b/${A}/ardoc/${r.id}`, { void: { at: 1, why: 'טעות' } }, true);
+    const f = await arrive({ ai: AI({ ref: '556678' }) });
+    assert.equal(f.w.pa, 'rc', JSON.stringify(f.w));
+  });
+  it('מספר האסמכתא כבר הופיע באסמכתא שהועברה למנהל → גם בקובץ אחר לא לבד', async () => {
+    await invOf(1170);
+    const a = await arrive({ ai: AI({ amt: 1169.99, ref: 'R9001' }) });
+    assert.equal(a.w.pa, 'mgr');
+    const b = await arrive({ ai: AI({ ref: 'R9001' }) });
+    assert.equal(b.w.pa, 'mgr'); assert.ok(b.w.why.includes('ref-dup'), JSON.stringify(b.w));
+    assert.equal((await rcs()).length, 0);
+  });
+  it('תאריך ההעברה לפני תאריך החשבונית → למנהל', async () => {
+    await invOf(1170);
+    await toMgr(await arrive({ ai: AI({ date: dayIL(Date.now() - 2 * 864e5) }) }), 'date-before-inv');
+  });
+  it('אין בעסק אף חשבונית פתוחה → בלי זיהוי אסמכתא (בדיקה זולה לפני סריקת הכרטיסים)', async () => {
+    await arrive();
+    assert.equal(PAI, 0); assert.equal(CLS, 1);
+    assert.equal(await inBiz(A, (db) => SP.anyOpen(db)), false);
+    await invOf(1170);
+    assert.equal(await inBiz(A, (db) => SP.anyOpen(db)), true);
   });
 });
 

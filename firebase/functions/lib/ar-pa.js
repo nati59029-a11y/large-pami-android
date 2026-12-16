@@ -63,7 +63,7 @@ function aiOf(raw) {
   const cur = typeof r.cur === 'string' && /^[A-Za-z]{3}$/.test(r.cur.trim()) ? r.cur.trim().toUpperCase() : '';
   return { proof: method !== 'other', method, amt: ag == null ? null : ag / 100, ag, date: typeof r.date === 'string' ? clean(r.date, 10) : '', cur, ref: refOf(r.ref), payer: clean(r.payer, 80) };
 }
-// x: { stop, off (רשמי), arOn (מסמכים פעילים), auth, sus, old, staff, cust:{ n, blk }, ai (aiOf), dateWhy, match, refDup, dupMail, dayN, custDayN, ownerOk, perm (סיבת חסימה או '') }
+// x: { stop, off (רשמי), arOn (מסמכים פעילים), auth, sus, old, staff, cust:{ n, blk }, ai (aiOf), dateWhy, invD (תאריך החשבונית), match, refDup, dupMail, dayN, custDayN, ownerOk, perm (סיבת חסימה או '') }
 function paNo(x) {
   x = x || {};
   const out = [];
@@ -82,6 +82,10 @@ function paNo(x) {
   if (a.ag == null) out.push('amt');
   if (a.cur !== 'ILS') out.push('cur');
   if (x.dateWhy) out.push(x.dateWhy);
+  // סבב 2 (החלטה 9): לבד רק כשזוהה מספר אסמכתא (בלעדיו אי אפשר לדעת שאותו תשלום לא נרשם כבר – למשל אותו צילום דחוס בווטסאפ)
+  if (!a.ref) out.push('no-ref');
+  // תאריך ההעברה לפני תאריך החשבונית שנבחרה – כנראה תשלום על משהו אחר
+  if (x.invD && a.date && YMD.test(a.date) && YMD.test(x.invD) && a.date < x.invD) out.push('date-before-inv');
   if (a.ag != null && x.match && x.match.why) out.push(x.match.why);
   if (x.refDup) out.push('ref-dup');
   if (x.dupMail) out.push('dup-mail');
@@ -98,7 +102,8 @@ const WHY = Object.freeze({
   'cust-blk': 'הלקוח חסום', method: 'אמצעי התשלום אינו העברה (אשראי, צ\'ק ומזומן – רק בבדיקה שלך)', amt: 'הסכום לא זוהה בוודאות', cur: 'המטבע לא זוהה כשקלים',
   'no-date': 'אין תאריך באסמכתא', 'bad-date': 'התאריך באסמכתא לא תקין', 'date-future': 'התאריך באסמכתא עתידי', 'date-old': 'האסמכתא ישנה מ-30 יום',
   'no-open': 'אין ללקוח חשבונית פתוחה', 'multi-match': 'יש כמה חשבוניות פתוחות באותו סכום', 'multi-sum': 'הסכום שווה לכמה חשבוניות יחד', partial: 'הסכום קטן מהחשבונית (תשלום חלקי?)',
-  over: 'הסכום גדול מהחשבונית', 'ref-dup': 'מספר האסמכתא כבר שימש לקבלה אוטומטית ללקוח הזה', 'dup-mail': 'המייל כבר בטיפול (כלל לקוח / "תטפלי בזה")',
+  over: 'הסכום גדול מהחשבונית', 'ref-dup': 'מספר האסמכתא כבר רשום אצל הלקוח הזה (בקבלה או באסמכתא קודמת)',
+  'no-ref': 'לא זוהה מספר אסמכתא – אי אפשר לוודא שהתשלום לא נרשם כבר', 'date-before-inv': 'תאריך ההעברה לפני תאריך החשבונית', 'dup-mail': 'המייל כבר בטיפול (כלל לקוח / "תטפלי בזה")',
   'day-cap': 'הגעתם לתקרה היומית של קבלות אוטומטיות', 'cust-day-cap': 'הגעתם לתקרה היומית של קבלות אוטומטיות ללקוח הזה', owner: 'המנהל שהפעיל את המתג כבר לא מורשה',
   perm: 'אין הרשאה להפיק מסמכים לבד', fail: 'ההפקה נכשלה',
 });
