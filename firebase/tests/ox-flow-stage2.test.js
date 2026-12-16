@@ -157,6 +157,62 @@ describe('שלב ב׳ – סניף ההזמנה לפי שיוך הלקוח (הע
   });
 });
 
+describe('קישור אוטומטי ללקוח קיים (בלי custId): ת"ז → טלפון → שם מדויק, רק התאמה אחת', () => {
+  const it1 = [{ n: 'א', qty: 1, price: 5 }];
+  const ord = async (uid, br, cust) => { const r = await call('createOrder', uid, { reqId: rid(), br, cust, items: it1 }); return { r, o: r.status === 'OK' ? await get(`b/${A}/ord/${r.result.id}`) : null }; };
+  it('טלפון של לקוח משויך ל-br2: עובד מ-br1 נחסם; עובד מ-br2 – ההזמנה מקושרת ללקוח', async () => {
+    await prep((d) => d.doc(`b/${A}/cust/cAuto1`).set({ name: 'אהרן קישור', phone: '0525550001', brs: ['br2'], at: 1 }));
+    const a = await ord(E1, 'br1', { name: 'שם אחר', phone: '052-555-0001' });
+    assert.equal(a.r.status, 'PERMISSION_DENIED', a.r.text); assert.match(a.r.text, /cust-br/);
+    const b = await ord(E2, 'br2', { name: 'שם אחר', phone: '0525550001' });
+    assert.equal(b.r.status, 'OK', b.r.text); assert.equal(b.o.custId, 'cAuto1');
+  });
+  it('טלפון נוסף (phs), ת"ז, ושם מדויק יחיד – מקושרים', async () => {
+    await prep(async (d) => {
+      await d.doc(`b/${A}/cust/cAuto2`).set({ name: 'בנימין קישור', phone: '0525550002', phs: ['0525550012'], at: 1 });
+      await d.doc(`b/${A}/cust/t012345678`).set({ name: 'גד קישור', phone: '0525550003', tz: '012345678', at: 1 });
+      await d.doc(`b/${A}/cust/cAuto4`).set({ name: 'דן קישור', phone: '0525550004', at: 1 });
+    });
+    assert.equal((await ord(E1, 'br1', { name: 'x', phone: '0525550012' })).o.custId, 'cAuto2');
+    assert.equal((await ord(E1, 'br1', { name: 'x', phone: '0525559999', tz: '12345678' })).o.custId, 't012345678');
+    assert.equal((await ord(E1, 'br1', { name: ' דן קישור ', phone: '0525559998' })).o.custId, 'cAuto4');
+  });
+  it('לא מקשרים: שם של שני לקוחות, טלפון של שני לקוחות (גם לא לפי השם), לקוח שהועבר (mv), ובלי שום התאמה', async () => {
+    await prep(async (d) => {
+      await d.doc(`b/${A}/cust/cAuto5`).set({ name: 'זבולון כפול', phone: '0525550005', at: 1 });
+      await d.doc(`b/${A}/cust/cAuto6`).set({ name: 'זבולון כפול', phone: '0525550006', at: 1 });
+      await d.doc(`b/${A}/cust/cAuto7`).set({ name: 'חיים יחיד', phone: '0525550007', at: 1 });
+      await d.doc(`b/${A}/cust/cAuto8`).set({ name: 'טוביה', phone: '0525550017', phs: ['0525550007'], at: 1 });
+      await d.doc(`b/${A}/cust/cAuto9`).set({ name: 'יוסף הועבר', phone: '0525550009', brs: ['br2'], mv: 't099999999', at: 1 });
+    });
+    for (const c of [{ name: 'זבולון כפול', phone: '0525559997' }, { name: 'חיים יחיד', phone: '0525550007' }, { name: 'יוסף הועבר', phone: '0525550009' }, { name: 'אף אחד', phone: '0525559996' }]) {
+      const x = await ord(E1, 'br1', c);
+      assert.equal(x.r.status, 'OK', x.r.text); assert.equal(x.o.custId, undefined, JSON.stringify(c));
+    }
+  });
+  it('הערות בודק: טלפון של איש קשר (phx), שם העסק (bn), ת"ז סותרת לא מקשרת (וגם לא לפי שם), לקוח חסום – עובד נחסם ומנהל מקושר', async () => {
+    await prep(async (d) => {
+      await d.doc(`b/${A}/cust/cAutoP`).set({ name: 'מנחם קשר', phone: '0525550020', cts: [{ n: 'נחום', ph: '0525550021' }], phx: ['0525550020', '0525550021'], at: 1 });
+      await d.doc(`b/${A}/cust/cAutoN`).set({ name: 'סעדיה', bn: 'עסק קישור בעמ', phone: '0525550022', at: 1 });
+      await d.doc(`b/${A}/cust/cAutoT`).set({ name: 'לוי סותר', phone: '0525550023', tz: '000111222', at: 1 });
+      await d.doc(`b/${A}/cust/cAutoB`).set({ name: 'עזרא חסום', phone: '0525550024', blk: true, at: 1 });
+    });
+    assert.equal((await ord(E1, 'br1', { name: 'x', phone: '0525550021' })).o.custId, 'cAutoP');
+    assert.equal((await ord(E1, 'br1', { name: 'עסק קישור בעמ', phone: '0525559995' })).o.custId, 'cAutoN');
+    const t = await ord(E1, 'br1', { name: 'לוי סותר', phone: '0525550023', tz: '333444555' });
+    assert.equal(t.r.status, 'OK', t.r.text); assert.equal(t.o.custId, undefined);
+    assert.equal((await ord(E1, 'br1', { name: 'y', phone: '0525550023', tz: '000111222' })).o.custId, 'cAutoT');
+    const b = await ord(E1, 'br1', { name: 'y', phone: '0525550024' });
+    assert.equal(b.r.status, 'PERMISSION_DENIED', b.r.text); assert.match(b.r.text, /cust-blocked/);
+    assert.equal((await ord(MGR, 'br1', { name: 'y', phone: '0525550024' })).o.custId, 'cAutoB');
+  });
+  it('custId שנשלח – נשאר כמו שהוא (לא מחפשים)', async () => {
+    await prep((d) => d.doc(`b/${A}/cust/cAutoX`).set({ name: 'כלב שלח', phone: '0525550010', at: 1 }));
+    const r = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust: { name: 'בנימין קישור', phone: '0525550002' }, custId: 'cAutoX', items: it1 });
+    assert.equal(r.status, 'OK', r.text); assert.equal((await get(`b/${A}/ord/${r.result.id}`)).custId, 'cAutoX');
+  });
+});
+
 describe('שלב ב׳ – מסמך (PDF) ושורות המסמך', () => {
   it('ordLines מעביר dk/lp/dp רק כשתקין; הסכום לפי המחיר', () => {
     const L = ARD.ordLines({ total: 21, items: [{ pid: 'p', n: 'א', qty: 2, price: 9, dk: 'pct', lp: 10, dp: 10 }, { n: 'ב', qty: 1, price: 3, dk: 'cust', lp: 2 }] });

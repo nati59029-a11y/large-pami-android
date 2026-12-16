@@ -1308,7 +1308,27 @@ async function createOrder(request) {
   const custId = input.custId == null || input.custId === '' ? '' : idOf(input.custId, 'לקוח');
   const disc = discIn(input.disc);
   if (input.cell !== undefined) needCell(w);
-  return createCore(T.tdb(), w, { reqId, br, cust, raw, note, custId, input, disc, brChk: true });
+  const db = T.tdb();
+  const cid = custId || await autoCust(db, cust); // 16.12.2026: לקוח שנכתב ידנית – מקושר ללקוח קיים (ואז גם בדיקת הסניף, החסימה והמחירים שלו)
+  return createCore(db, w, { reqId, br, cust, raw, note, custId: cid, input, disc, brChk: true });
+}
+// 16.12.2026 (בקשת בעל העסק): הזמנה מהאפליקציה בלי custId – מחפשים לקוח קיים: ת"ז → טלפון (phx/ראשי/נוסף, גם איש קשר) → שם מדויק (name או bn).
+// מקשרים רק כשיש התאמה אחת בלבד. טלפון שמתאים לכמה לקוחות או ללקוח עם ת"ז אחרת – לא מקשרים (וגם לא ממשיכים לשם). mv = לקוח שהועבר – לא מועמד.
+// שם בלבד (הטלפון לא של אף לקוח) – מקשרים לפי בקשת בעל העסק; הסיכון (שני אנשים באותו שם) ידוע לו.
+// רק createOrder (האפליקציה). האתר, המזכירה, הצעות המחיר וקישור ההזמנה – בלי שינוי.
+async function autoCust(db, cust) {
+  // ת"ז שהוקלדה ולקוח עם ת"ז אחרת – לא אותו אדם (למשל בן/בת זוג עם אותו טלפון) → לא מקשרים
+  const live = (s) => s.docs.filter((d) => !d.get('mv') && !(cust.tz && d.get('tz') && d.get('tz') !== cust.tz));
+  const one = (docs) => { const ids = [...new Set(docs.map((d) => d.id))]; return ids.length === 1 ? ids[0] : ''; };
+  if (cust.tz) { const t = await db.doc('cust/t' + cust.tz).get(); if (t.exists && !t.get('mv')) return t.id; }
+  if (cust.phone) { // כמו findCust (customers.js): phx = כל הטלפונים לזיהוי (גם אנשי קשר); phone/phs – לרשומות ישנות בלי phx
+    const qs = await Promise.all([['phx', 'array-contains'], ['phone', '=='], ['phs', 'array-contains']].map(([f, op]) => db.collection('cust').where(f, op, cust.phone).limit(10).get()));
+    if (qs.some((q) => q.docs.some((d) => !d.get('mv')))) return one(qs.flatMap(live)) || ''; // הטלפון שייך ללקוח – מחליטים לפיו בלבד (לא ממשיכים לשם)
+  }
+  const nm = typeof cust.name === 'string' ? cust.name.trim() : '';
+  if (!nm) return '';
+  const qn = await Promise.all(['name', 'bn'].map((f) => db.collection('cust').where(f, '==', nm).limit(10).get())); // bn = שם העסק (לקוח עסקי)
+  return one(qn.flatMap(live)) || '';
 }
 // 15.11.2026 (המזכירה, שלב ג/6): גוף הטרנזקציה של createOrder – בלי בדיקת הרשאות ובלי ניקוי קלט (הקורא אחראי לשניהם).
 // w = היוצר: { uid, name, branches, activeBr, mine, biz? } (by/byName בהזמנה). p = { reqId, br, cust, raw, note, custId, input, src?, sec? }.
