@@ -54,7 +54,7 @@ function needOn(cfg) { if (cfg.on !== true) throw pre('ar-off', 'מסמכים ל
 // חתימת התוכן של ההזמנה – כשהיא משתנה (עריכה), אישור ההזמנה הבא הוא מהדורה חדשה
 function sigOf(d, vm, rate) {
   const c = d.cust || {};
-  const items = (Array.isArray(d.items) ? d.items : []).map((i) => [i.pid || '', i.n || '', i.qty, i.price, i.ct || 0]);
+  const items = (Array.isArray(d.items) ? d.items : []).map((i) => [i.pid || '', i.n || '', i.qty, i.price, i.ct || 0].concat(i.dk ? [i.dk, i.lp, i.dp || 0] : [])); // dk – רק כשיש (חתימה של הזמנה ישנה לא משתנה)
   const s = JSON.stringify([items, d.total, d.gross, d.disc || 0, vm, rate, c.name || '', c.phone || '', c.addr || '', (c.ship && c.ship.addr) || '', d.custId || '']);
   return crypto.createHash('sha256').update(s).digest('hex').slice(0, 20);
 }
@@ -73,7 +73,7 @@ async function custOf(db, d) {
 function linesOf(d) {
   const lines = (Array.isArray(d.items) ? d.items : []).map((it) => {
     const q = Number(it.qty), ct = Number(it.ct);
-    return { n: String(it.n || ''), q, p: Number(it.price), u: ct > 0 && Number.isInteger(q / ct) ? `${q / ct} קרטונים × ${ct}` : '' };
+    return Object.assign({ n: String(it.n || ''), q, p: Number(it.price), u: ct > 0 && Number.isInteger(q / ct) ? `${q / ct} קרטונים × ${ct}` : '' }, require('./lib/ar-doc').discOf(it));
   });
   const sum = lines.reduce((s, l) => s + Math.round(l.q * l.p * 100), 0);
   const tot = isNum(d.total) ? AC.ag(d.total) : sum;

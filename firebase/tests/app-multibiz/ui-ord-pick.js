@@ -56,6 +56,7 @@ async function open(browser, www, who, calls, S) {
     else if (n === 'orderPickOk' && o) { o.pk.st = 'ok'; o.pk.okAt = Date.now(); }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: R }) });
   });
+  await page.addInitScript(() => { window.__oxFlowOff = 1; }); // ox-flow.js: הבדיקה הזו בודקת את הטופס המלא הקודם (המנגנונים שמתחת למסך החדש)
   await H.login(page, who + '@x.co');
   await page.evaluate(() => { const s = document.getElementById('sheet'); if (s && !s.hidden && ACT.startBlank) ACT.startBlank(); });
   await page.setViewportSize({ width: 360, height: 740 });

@@ -90,6 +90,7 @@ const scKeys = (pg) => pg.evaluate(() => new Promise((res) => { const r = indexe
   const [www] = process.argv.slice(2); const browser = await H.launch();
   const cfg = { mode: 'new', users: { ma: 'acme' }, biz: { acme: { dataRoot: 'b', features: { orders: true, cashClose: true } } }, admins: { 'b/acme/|ma': 1 } };
   const x = await H.newPage(browser, www, cfg, [], 'm-instant2'); const pg = x.page; await pg.setViewportSize({ width: 412, height: 900 });
+  await pg.addInitScript(() => { window.__oxFlowOff = 1; }); // ox-flow.js: הבדיקה הזו בודקת את הטופס המלא הקודם על עותק שמור
   await mock(x.ctx); await H.login(pg, 'ma@x.co');
   await pg.evaluate(() => { const s = document.getElementById('sheet'); if (s && !s.hidden && typeof ACT.startBlank === 'function') ACT.startBlank(); });
 

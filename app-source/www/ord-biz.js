@@ -129,7 +129,7 @@ document.addEventListener('input',e=>{const el=e.target;if(el&&el.matches&&el.ma
 
 /* ---------- הקמה / עריכה של לקוח עסקי ---------- */
 const FLD=[['bn','שם העסק / המוסד','maxlength="60"'],['vat','ע.מ / ח.פ','inputmode="numeric" maxlength="11"'],['phone','טלפון ראשי','inputmode="tel" dir="ltr"'],['ct','איש קשר ראשי','maxlength="60"'],['mail','מייל','type="email" dir="ltr"'],['st','רחוב ומספר','maxlength="80"'],['city','עיר','maxlength="40"']];
-function fNew(c,from){const t=c?AC.termsOfCust(c):{b:'imm',d:0};return {id:c?c.id:'',from:from||'',v:Object.fromEntries(FLD.map(([k])=>[k,String(c&&c[k]||'')])),cts:(c&&Array.isArray(c.cts)?c.cts:[]).map(x=>Object.assign({n:'',ph:'',mail:''},x)),
+function fNew(c,from){const t=c?AC.termsOfCust(c):{b:'imm',d:0};return {brs:c&&Array.isArray(c.brs)?c.brs.slice():[],brs0:c&&Array.isArray(c.brs)?c.brs.slice():[],id:c?c.id:'',from:from||'',v:Object.fromEntries(FLD.map(([k])=>[k,String(c&&c[k]||'')])),cts:(c&&Array.isArray(c.cts)?c.cts:[]).map(x=>Object.assign({n:'',ph:'',mail:''},x)),
  addrs:(c&&Array.isArray(c.addrs)?c.addrs:[]).map(x=>Object.assign({nm:'',st:'',city:''},x)),tb:t.b,td:t.b==='imm'?'':String(t.d),blk:!!(c&&c.blk),lim:c&&typeof c.lim==='number'?String(c.lim):'',hadT:!!(c&&c.terms)}}
 ACT.obNew=el=>{B.f=fNew(null,el&&el.dataset.v);const D=O.draft;if(D&&B.f.from==='ord'){if(D.phone)B.f.v.phone=D.phone;if(D.obq&&!/\d{5}/.test(D.obq))B.f.v.bn=D.obq}go('obNew')};
 ACT.obEdit=async el=>{try{const c=await custL(el.dataset.id,1);if(!c)return toast('הלקוח לא נמצא');B.f=fNew(c);go('obNew')}catch(e){err(e)}};
@@ -158,6 +158,7 @@ function fOut(F){const v=F.v,t=k=>String(v[k]||'').trim(),c={};
  for(const a of addrs)if(!a.st)throw new Error('כתובת בלי רחוב: '+(a.nm||a.city));
  Object.assign(c,{bn:t('bn'),name:t('bn'),vat,ct,st:t('st'),city:t('city'),cts:cts.map(x=>Object.fromEntries(Object.entries(x).filter(([,y])=>y))),addrs:addrs.map(x=>Object.fromEntries(Object.entries(x).filter(([,y])=>y)))});
  if(t('mail'))c.mail=t('mail');
+ if(Array.isArray(F.brs)&&JSON.stringify(F.brs)!==JSON.stringify(F.brs0||[]))c.brs=F.brs.slice(); // 16.12.2026: שיוך לסניפים – נשלח רק כשהשתנה
  if(!F.id||mgr()){const d=F.tb==='imm'?0:parseInt(F.td,10);if(F.tb!=='imm'&&!(d>=0&&d<=365))throw new Error('תנאי תשלום: מספר ימים 0–365');const nt={b:F.tb,d};
   if(!F.id||mgr())c.terms=nt}
  if(mgr()&&F.id){c.blk=!!F.blk;const l=String(F.lim||'').trim();c.lim=l?num(l):null;if(l&&!(c.lim>=0))throw new Error('מסגרת אשראי לא תקינה')}else if(mgr()&&!F.id){if(F.blk)c.blk=true;const l=String(F.lim||'').trim();if(l){c.lim=num(l);if(!(c.lim>=0))throw new Error('מסגרת אשראי לא תקינה')}}
@@ -215,5 +216,5 @@ FRM.obCfgF=async f=>{const x=fd(f),o={},cat={};const pv=(v,l)=>{const s=String(v
 ACT.obCfgOff=()=>ask('לכבות את מגבלת המחיר? העובדים יוכלו לשנות מחיר בלי מינימום. ההגדרות נשמרות.',async()=>{try{await fnCall('setPriceCfg',{off:true});await cfgL(true);toast('המגבלה כובתה');rerender()}catch(e){err(e)}},'כבה');
 ACT.obAlOk=async el=>{el.disabled=true;try{await fnCall('ackPriceAlert',{id:el.dataset.id});B.al=(B.al||[]).filter(x=>x.id!==el.dataset.id);rerender()}catch(e){el.disabled=false;err(e)}};
 {const f=V.oxCfg;if(f)V.oxCfg=()=>{const r=f();try{if(r&&r.h&&on()&&mgr())r.h+='<button class="btn g w" style="margin-top:10px" data-a="go" data-v="obCfg">מחירים ללקוח עסקי ומגבלת מחיר</button>'}catch(e){}return r}}
-window.__obBiz={B,bizFind,defOf,nameScore};
+window.__obBiz={B,bizFind,defOf,nameScore,sumPaint};
 })();
