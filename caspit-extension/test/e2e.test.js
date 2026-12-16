@@ -1706,7 +1706,7 @@ async function hrsOn(o) {
 }
 async function hrsOff() {
   srv.caps = null;
-  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgBack: null, hrsPgDup: null, hrsNoCtl: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
+  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgBack: null, hrsPgDup: null, hrsNoCtl: null, hrsLate: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
   await sw.evaluate(async () => { await chrome.storage.local.remove(['caps', 'hrsSt']); await self.__cxTest.setupAlarms(); });
 }
 const byId = (up) => Object.fromEntries(up.emps.map((e) => [e.id, e]));
@@ -1959,6 +1959,38 @@ test('0.1.45 שעות: מגן – הרשימה נקראה חלקית ("הבא" �
     assert.equal(r.warn, 'hours-empty-list', JSON.stringify(r)); assert.ok(up.every((u) => !('empty' in u)));
     assert.deepEqual([r.lst[0].pe, r.lst[0].short, r.lst[0].pages, r.brs[0][1]], ['dup', 1, 2, 2], JSON.stringify(r.lst));
     assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null);
+  } finally { await sw.evaluate(() => chrome.storage.local.remove('hrsSeen')); await hrsOff(); }
+});
+// ---------- 0.1.55: שורות "חצי מצוירות" ברשימת העובדים (כספית האמיתית: 18 שורות בלי "שעות לעובד" ועם ~3 תאים, והקריאה נעצרה ב-19 מתוך 25) ----------
+// כספית המדומה hrsLate=1500: כל שורה שמצוירת לראשונה – רק שם וכרטיס, בלי תא הפעולות; הכפתורים מופיעים אחרי 1.5 שניות.
+// השורה נבדקת שוב (זמנית), וכשהפקד מופיע – נקראת כעובד (pg[].late). שורה שבאמת אין בה "שעות לעובד" (hrsNoCtl) – עדיין noCtl, בלי short
+test('0.1.55 שעות: שורות שמצוירות בהדרגה בשני העמודים → כל העובדים נקראים (late), ושורה בלי "שעות לעובד" עדיין נספרת noCtl', async () => {
+  await hrsOn({ hrsPg: '2', hrsVirt: '1', hrsLate: '1500' });
+  try {
+    const run = async () => { const n0 = srv.calls.length; const r = await sw.evaluate(() => self.__cxTest.hrsRun()); return { r, up: hrsUps(n0) }; };
+    let { r, up } = await run();
+    assert.equal(r.st, 'ok', JSON.stringify(r));
+    assert.deepEqual(r.brs, [['יהודה הנשיא', 4, 2, 4], ['נחל לכיש', 4, 1, 1]], JSON.stringify(r));
+    assert.deepEqual(r.lst.map(lst0), [{ tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3 }, { tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3 }], JSON.stringify(r.lst));
+    for (const x of r.lst) {
+      assert.deepEqual(x.pg.map((p) => [p.n, p.nc, p.first, p.last]), [[2, 0, 1, 2], [2, 0, 3, 4]], JSON.stringify(x));
+      assert.ok(x.pg.some((p) => p.late > 0), 'שורה שנקראה קודם בלי הפקד והפקד הופיע: ' + JSON.stringify(x));
+      assert.deepEqual(x.ce, [5, null]); assert.equal(x.ncK, undefined);
+    }
+    assert.deepEqual(up.map((u) => u.br), ['יהודה הנשיא', 'נחל לכיש']);
+    assert.deepEqual(up[0].emps.map((e) => e.id).sort(), ['12', '15']);
+    assert.deepEqual(up[1].emps.map((e) => e.id), ['13']);
+    const m = curYm(), X = await caspitPage().evaluate(() => localStorage.getItem('hrsX') || '');
+    for (const br of ['יהודה הנשיא', 'נחל לכיש']) for (const id of ['12', '13', '14', '15']) assert.ok(X.includes(id + '|' + m + '|' + br + ';'), br + ' ' + id + ': ' + X);
+    assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null, 'רק "שעות לעובד", "יצוא לאקסל" של דף השעות ו"הבא"');
+    // שורה שבאמת אין בה "שעות לעובד" (14, בעמוד השני) – אחרי ההמתנה noCtl; הרשימה לא חלקית
+    await ls({ hrsNoCtl: '14', hrsX: null });
+    ({ r, up } = await run());
+    assert.equal(r.st, 'ok', JSON.stringify(r));
+    assert.deepEqual(lst0(r.lst[0]), { tot: 4, pages: 2, noCtl: 1, grid: 1, cnt: 3 }, JSON.stringify(r.lst)); assert.equal(r.brs[0][1], 3);
+    assert.deepEqual([r.lst[0].ncK, r.lst[0].ce, r.lst[0].pg.map((p) => [p.n, p.nc])], [{ button: 1 }, [5, 5], [[2, 0], [1, 1]]], JSON.stringify(r.lst[0]));
+    const st = JSON.stringify(await sw.evaluate(() => chrome.storage.local.get('hrsSt'))) + JSON.stringify(r.lst);
+    for (const w of HRS_NAMES) assert.ok(!st.includes(w), 'שם / שעה בחלון התוסף / באבחון: ' + w);
   } finally { await sw.evaluate(() => chrome.storage.local.remove('hrsSeen')); await hrsOff(); }
 });
 test('0.1.45 שעות: המעבר לנחל לכיש לא נקלט → אבחון בחירת הסניף (brd) גם ב-flags.hrs, ו-info.brd לא null', async () => {

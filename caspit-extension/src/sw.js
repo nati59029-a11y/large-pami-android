@@ -1038,58 +1038,92 @@ const empIn = async (guard, max, clickK, clickNm) => {
   // 0.1.45: האב שגולל באמת (כמו במבצעים 0.1.40 – לפעמים זה לא .ag-body-viewport) – חוזר לראש העמוד לפני הקריאה
   const sp = (() => { const r0 = grid && grid.querySelector('.ag-row[row-index]'); for (let e = r0 && r0.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(e).overflowY)) return e; return null; })();
   const got = new Map(), none = new Set(), seenK = new Set();
-  // 0.1.51: אבחון השורות (פעם אחת לשורה, רק בסריקה): סוגי הפקדים בשורות בלי "שעות לעובד" (selectors.js empRowDiag – רשימה לבנה בלבד), ותאים לא ריקים
-  const dg = { k: {}, cc: 0, rc: 0, cn: 0, rn: 0 }, dk = new Set();
+  // 0.1.51: אבחון השורות (רק בסריקה): סוגי הפקדים בשורות בלי "שעות לעובד" (selectors.js empRowDiag – רשימה לבנה בלבד), ותאים לא ריקים
+  // 0.1.55 (כספית האמיתית: 18 שורות נקראו "חצי מצוירות" – בלי הפקד ועם ~3 תאים מתוך 6 – ונספרו noCtl, והגלילה נעצרה ב-19): שורה בלי "שעות לעובד"
+  // היא זמנית (pend) – נבדקת שוב בכל קריאה, וכשהפקד מופיע עוברת לעובדים (late). שורה שעדיין מוצגת ובלי הפקד – המתנה קצרה (settle) לפני ההחלטה:
+  // עד ROW_MS לשורה שנראית שלמה, עד HALF_MS לשורה "חצי מצוירת" (בלי פקדים, או מעט תאים לעומת שורות עם הפקד), ועד PG_MS המתנה בסך הכול לעמוד.
+  // רק אחרי ההמתנה השורה נספרת noCtl (none), ורק אז היא נספרת מול שורת הסיכום (exp). אבחון השורות בלי הפקד – לפי המצב הסופי (nd)
+  const dg = { k: {}, cc: 0, rc: 0, cn: 0, rn: 0 }, dk = new Set(), pend = new Map(), nd = new Map();
+  const ROW_MS = 1500, HALF_MS = 5000, PG_MS = 10e3;
+  let cur = new Set(), kWait = null, waitT = 0, late = 0;
   const take = () => {
+    cur = new Set();
     for (const [k, els] of rowsNow()) {
-      seenK.add(k);
+      seenK.add(k); cur.add(k);
       if (got.has(k)) continue;
       const ctl = ctlOf(els);
       if (clickK != null) {
         if (k !== clickK) continue;
-        if (!ctl || X.denied(ctl)) return { miss: true };
+        if (!ctl) { if (kWait == null) kWait = Date.now(); return null; } // 0.1.55: אולי עוד לא צוירה – settle
+        if (X.denied(ctl)) return { miss: true };
         if (clickNm) { const n1 = nameOf(els); if (n1 && n1 !== clickNm) return { miss: true }; }
         ctl.click();
         return { clicked: true };
       }
-      if (!dk.has(k)) { dk.add(k); const d = X.empRowDiag(els); if (ctl) { dg.cc += d.c; dg.rc++; } else { dg.cn += d.c; dg.rn++; for (const x of d.k) if (dg.k[x] || Object.keys(dg.k).length < 10) dg.k[x] = (dg.k[x] || 0) + 1; } }
-      if (!ctl) { none.add(k); continue; } // 0.1.45: כל שורה בלי "שעות לעובד" נספרת פעם אחת (קודם – בכל קריאה מחדש)
+      if (!ctl) {
+        const d = X.empRowDiag(els), avg = dg.rc ? dg.cc / dg.rc : 0, half = !d.k.length || d.c < (avg ? avg * 0.75 : 4);
+        nd.set(k, d);
+        if (!none.has(k)) { const p = pend.get(k); if (p) p.half = half; else pend.set(k, { t: Date.now(), half }); }
+        continue;
+      }
+      if (pend.has(k) || none.has(k)) { late++; pend.delete(k); none.delete(k); nd.delete(k); }
+      if (!dk.has(k)) { dk.add(k); const d = X.empRowDiag(els); dg.cc += d.c; dg.rc++; }
       if (got.size < max) got.set(k, { k, id: idOf(els, ctl), nm: nameOf(els) });
     }
     return null;
   };
+  // 0.1.55: המתנה לשורות שמוצגות עכשיו בלי "שעות לעובד" (בלחיצה – לשורה clickK בלבד): כל ~0.5 שנייה אירוע גלילה (בלי להזיז) וקריאה מחדש
+  const settle = async () => {
+    for (;;) {
+      const now = Date.now(), over = waitT >= PG_MS;
+      let need = false;
+      if (clickK != null) { if (kWait == null) return null; if (over || now - kWait >= HALF_MS) return { miss: true }; need = true; }
+      else for (const k of cur) { const p = pend.get(k); if (!p) continue; if (over || now - p.t >= (p.half ? HALF_MS : ROW_MS)) { pend.delete(k); none.add(k); } else need = true; }
+      if (!need) return null;
+      const t = Date.now(), nv = vp || sp;
+      await sleep(400);
+      if (nv) nv.dispatchEvent(new Event('scroll'));
+      await sleep(100);
+      waitT += Date.now() - t;
+      const r = take();
+      if (r) return r;
+    }
+  };
   if (sp && sp !== vp) { sp.scrollTop = 0; sp.dispatchEvent(new Event('scroll', { bubbles: true })); await sleep(450); }
   if (vp) await scrollTo(0);
-  let r = take();
+  let r = take() || await settle();
   for (let it = 0; !r && vp && it < 300 && got.size < max; it++) {
     const y0 = vp.scrollTop;
     if (y0 + vp.clientHeight >= vp.scrollHeight - 2) break;
     await scrollTo(y0 + Math.max(30, Math.floor(vp.clientHeight * 0.7)));
-    r = take();
+    r = take() || await settle();
     if (vp.scrollTop === y0) break;
   }
-  if (!r && vp) r = take();
+  if (!r && vp) r = take() || await settle();
   // 0.1.45 (כספית האמיתית 15.12: נקרא עובד אחד בלבד, הרשימה מחולקת לעמודים): שורות שלא צוירו – כמו במבצעים (0.1.40), גלילה של האב שגולל באמת
   // אל אחרי השורה האחרונה שצוירה (selectors.js pvScrollLast), עד 20 פעמים: עד שנקראו כל השורות של העמוד לפי שורת הסיכום (first..last),
-  // עד שאין התקדמות בגלילה, או 3 גלילות בלי שורה חדשה. בלי לחיצה
+  // עד שאין התקדמות בגלילה, או 3 גלילות בלי שורה חדשה. בלי לחיצה. 0.1.55: שורות זמניות (pend) לא נספרות מול exp
   const S0 = grid ? X.agSum(document) : {}, exp = S0.first != null && S0.last != null ? S0.last - S0.first + 1 : null;
   for (let i = 0, idle = 0; !r && grid && i < 20 && idle < 3 && got.size < max; i++) {
     if (clickK == null && exp != null && got.size + none.size >= exp) break;
     const n0 = seenK.size;
     if (X.pvScrollLast(document) == null) break;
     await sleep(500);
-    r = take();
+    r = take() || await settle();
     idle = seenK.size > n0 ? 0 : idle + 1;
   }
   if (r) return r;
   if (clickK != null) return { miss: true };
+  // 0.1.55: שורה שנשארה זמנית (יצאה מהתצוגה לפני ההחלטה) – noCtl; האבחון של השורות בלי הפקד – לפי הקריאה האחרונה שלהן
+  for (const k of pend.keys()) none.add(k);
+  for (const k of none) { const d = nd.get(k); if (!d) continue; dg.cn += d.c; dg.rn++; for (const x of d.k) if (dg.k[x] || Object.keys(dg.k).length < 10) dg.k[x] = (dg.k[x] || 0) + 1; }
   const g = grid && (grid.matches('[role=grid],[role=treegrid]') ? grid : grid.querySelector('[role=grid],[role=treegrid]'));
   const pg = grid && Array.from(document.querySelectorAll('.ag-paging-panel')).some(vis);
   const S = grid ? X.agSum(document) : {};
   // 0.1.51: vr – [aria-rowcount, שורות שנסרקו (row-index שונים), הערכה לפי גובה המכל / גובה שורה]
   const cc = grid && grid.querySelector('.ag-center-cols-container'), r1 = grid && grid.querySelector('.ag-row[row-index]'), hc = cc ? parseFloat(cc.style.height) : NaN;
   const vr = grid ? [g ? +g.getAttribute('aria-rowcount') || 0 : null, seenK.size, r1 && r1.offsetHeight && hc > 0 ? Math.round(hc / r1.offsetHeight) : null] : null;
-  return { rows: [...got.values()].sort((a, b) => a.k - b.k), grid: !!grid, cnt: g ? +g.getAttribute('aria-rowcount') || 0 : 0, noCtl: none.size, paged: !!pg, sum: { first: S.first, last: S.last, total: S.total, page: S.page, pages: S.pages }, vr, dg };
+  return { rows: [...got.values()].sort((a, b) => a.k - b.k), grid: !!grid, cnt: g ? +g.getAttribute('aria-rowcount') || 0 : 0, noCtl: none.size, paged: !!pg, sum: { first: S.first, last: S.last, total: S.total, page: S.page, pages: S.pages }, vr, dg, late };
 };
 // 0.1.45: בתוך הדף – סימן העמוד הנוכחי ברשימת העובדים (לבדיקה שהעמוד התחלף אחרי "הבא"). השורה הראשונה (t0) נשארת בזיכרון בלבד, לא נשלחת
 const empPgIn = (guard) => {
@@ -1211,6 +1245,7 @@ async function hoursBr(tab, months, sw) {
     const s1 = q.sum || {}, it = { n: q.rows.length, nc: q.noCtl || 0 };
     for (const k of ['first', 'last', 'total', 'page', 'pages']) if (s1[k] != null) it[k] = s1[k];
     if (Array.isArray(q.vr)) it.vr = q.vr;
+    if (q.late) it.late = q.late; // 0.1.55: שורות שנקראו קודם בלי "שעות לעובד" והפקד הופיע אחרי המתנה
     pgs.push(it);
     const d = q.dg;
     if (d) { for (const k of ['cc', 'rc', 'cn', 'rn']) dgA[k] += +d[k] || 0; for (const [k, v] of Object.entries(d.k || {})) if (dgA.k[k] || Object.keys(dgA.k).length < 10) dgA.k[k] = (dgA.k[k] || 0) + v; }
