@@ -3,13 +3,17 @@
    מבנה: פס עליון (קופאי, משמרת, תפריט מכירה/החזרה/השהיות, המכירות שלי ויעד, מכירה אחרונה, יציאה) · חיפוש קבוע ·
    לשוניות קטגוריה + אריחים (רשימה וירטואלית – אלפי מוצרים בלי האטה) · עגלה (שם, כמות, מחיר, הנחה, מלאי, X) · לקוח, הערה, הנחה (אחראי ומעלה),
    השהיה, ביטול עגלה, כפתור תשלום עם הסכום. במאוזן – עגלה ואריחים זה לצד זה; במאונך – עגלה למעלה ואריחים למטה (U12).
+   16.12.2026 (בעל העסק – מסך חדש): העגלה משמאל; בצד ימין אין רשימת מוצרים פתוחה – רק כפתורים קבועים (cat.tiles: מועדפים / קטגוריות / מוצרים),
+    חיפוש שנפתח כרשימה נפתחת רק כשמקלידים, וקטגוריה נפתחת כרשימה עם "חזרה". שורת פעולות: הנחה, הערה, השהיה, שאילתה, חבר מועדון, לכבוד.
+    מתחת לסכום – כפתורי אמצעי התשלום (מזומן / אשראי / צ'ק / הקפה) שפותחים את מסך התשלום בלשונית שלהם, בלי כפתור "תשלום" נפרד.
+    "מסך לקוח" עבר להגדרות (hwCustPanel).
    במסך הקופה אין שום הגדרה (ה 5.10): ההגדרות נקראות רק דרך PosUI.cfg (PosCfg של ש4). הנתונים – רק דרך PosData. */
 (function(root){
 'use strict';
 if(typeof document==='undefined')return;
 const UI=()=>root.PosUI,D=()=>root.PosData,PC=()=>root.PosCalc;
 const ROW=60;
-const S={open:false,sess:null,cats:[],cat:'fav',q:'',res:[],tok:0,cart:[],sel:'',cust:null,note:'',manDisc:null,last:null,chg:null,mine:null,undo:null,busy:0,parkN:0,pend:null,ask:null,rst:false,later:[]};
+const S={open:false,sess:null,cats:[],cat:'',view:'tiles',q:'',res:[],dd:[],ddq:'',hi:-1,tok:0,cart:[],sel:'',cust:null,note:'',manDisc:null,last:null,chg:null,mine:null,undo:null,busy:0,parkN:0,pend:null,ask:null,rst:false,later:[]};
 let R=null,VL=null,scan=null,undoT=0,seq=0,cartT=0;
 const stk=v=>typeof v==='number'&&Number.isFinite(v);/* מלאי מוצג רק כשהוא מספר (לא "מלאי undefined") */
 const role=()=>(S.sess&&S.sess.cashier&&S.sess.cashier.role)||'cashier';
@@ -32,7 +36,7 @@ async function open(){if(S.open)return;if(!D()||!PC()||!UI()){if(typeof root.toa
  R.addEventListener('focusin',ev=>{const t=ev.target;if(t&&t.dataset&&t.dataset.pq!=null)try{t.select()}catch(e){}});/* 8.12.2026: נגיעה בכמות – הכמות מסומנת, מקלידים חדשה */
  document.addEventListener('keydown',onKey,true);root.addEventListener('resize',drawVL);NET_EV.forEach(n=>root.addEventListener(n,netPaint));
  try{S.sess=await D().getSession()}catch(e){S.sess=null}try{S.cats=await D().getCategories()}catch(e){S.cats=[]}
- frame();await refresh();await showCat('fav');try{root.PosCustomer&&root.PosCustomer.mount(R.querySelector('#posCust'))}catch(e){}cust();focusQ();cartRestore().catch(()=>{S.rst=false})}
+ frame();await refresh();await tiles();try{root.PosCustomer&&root.PosCustomer.mount(R.querySelector('#posCust'));custPanel()}catch(e){}cust();focusQ();cartRestore().catch(()=>{S.rst=false})}
 async function close(){if(!S.open)return;
  /* מכירה ששולמה ועוד לא נשמרה – נשארת שמורה במכשיר ומוצעת שוב בכניסה הבאה לקופה */
  if(S.pend){cartSave(true);S.cart=[];S.pend=null;S.cust=null;S.note='';S.manDisc=null;S.undo=null}
@@ -40,17 +44,22 @@ async function close(){if(!S.open)return;
  else if(S.cart.length){const c=CS();if(c)c.save(S.cart,{cust:S.cust||null,note:S.note||'',manDisc:S.manDisc||null,pend:null});D().log('cartKeep',{n:S.cart.length,why:'exit'});S.cart=[];S.cust=null;S.note='';S.manDisc=null;S.undo=null}
  else if(!S.rst)cartDrop();
  clearTimeout(cartT);S.open=false;S.rst=false;document.removeEventListener('keydown',onKey,true);root.removeEventListener('resize',drawVL);NET_EV.forEach(n=>root.removeEventListener(n,netPaint));R.remove();R=null;VL=null;UI().setRoot(null);document.body.classList.remove('pos-on');try{root.PosCustomer&&root.PosCustomer.unmount()}catch(e){}}
-function back(){if(!S.open)return false;if(UI().closeTop())return true;if(S.q){setQ('');return true}close();return true}
+function back(){if(!S.open)return false;if(UI().closeTop())return true;if(S.q){setQ('');return true}if(S.view==='cat'){showTiles();return true}close();return true}
+/* 16.12.2026: מסך לקוח – לפי ההגדרה hwCustPanel (לא כפתור בקופה), ורק במסך רחב; בטלפון הוא היה מכסה את כל הקופה */
+function custPanel(){const P=root.PosCustomer;if(!P)return;let wide=false;try{wide=!!(root.matchMedia&&root.matchMedia('(min-width: 1100px)').matches)}catch(e){}const want=!!UI().cfg('hwCustPanel')&&wide;if(P.shown()!==want)P.toggle(want)}
 
 /* ---------- שלד ---------- */
-function frame(){const{E}=UI();R.innerHTML=`<header class="pos-top" id="posTop"></header>
+function frame(){R.innerHTML=`<header class="pos-top" id="posTop"></header>
 <div class="pos-main">
- <section class="pos-cart" id="posCart" aria-label="עגלה"></section>
  <section class="pos-prod" aria-label="מוצרים">
-  <div class="pos-search"><input id="posQ" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="חיפוש מוצר, מק&quot;ט או ברקוד" aria-label="חיפוש מוצר, מק&quot;ט או ברקוד"><span class="pos-cnt" id="posCnt" aria-live="polite"></span></div>
-  <nav class="pos-cats" id="posCats" aria-label="קטגוריות"><button data-pa="cat" data-v="fav" aria-label="מועדפים ושירותים">מועדפים</button>${S.cats.map((c,i)=>`<button data-pa="cat" data-v="${E(c.id)}" class="c${i%8}" aria-label="${E(c.name)}">${E(c.name)}</button>`).join('')}</nav>
-  <div class="pos-vl" id="posVl" role="listbox" aria-label="מוצרים"><div class="pos-vl-in" id="posVlIn"></div></div>
+  <div class="pos-search"><input id="posQ" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="סריקה או הקלדת שם, מק&quot;ט או ברקוד" aria-label="חיפוש מוצר, מק&quot;ט או ברקוד" role="combobox" aria-expanded="false" aria-controls="posDd" aria-autocomplete="list"><span class="pos-cnt" id="posCnt" aria-live="polite"></span>
+   <div class="pos-dd" id="posDd" role="listbox" aria-label="תוצאות חיפוש" hidden></div></div>
+  <div class="pos-tiles" id="posTiles" role="group" aria-label="קטגוריות ומוצרים קבועים"></div>
+  <div class="pos-catv" id="posCatV" hidden><div class="pos-clh"><button class="pos-b g" data-pa="tiles" aria-label="חזרה לכפתורים">→ חזרה</button><h3 id="posCatN"></h3><small id="posCatC"></small></div>
+   <div class="pos-vl" id="posVl" role="listbox" aria-label="מוצרים"><div class="pos-vl-in" id="posVlIn"></div></div></div>
+  <div class="pos-tools" id="posTools" role="group" aria-label="פעולות"></div>
  </section>
+ <section class="pos-cart" id="posCart" aria-label="עגלה"></section>
  <aside class="pos-cust" id="posCust" hidden aria-label="מסך לקוח"></aside>
 </div>`;
  VL=R.querySelector('#posVl');VL.addEventListener('scroll',()=>requestAnimationFrame(drawVL),{passive:true});top();cart()}
@@ -61,7 +70,7 @@ function top(){const el=R&&R.querySelector('#posTop');if(!el)return;const{E,fmt,
  el.innerHTML=`<div class="pos-who"><b>קופאי ${E(c.no||'')}</b><small>משמרת ${E(sh.no||'–')}${sh.openedAt?' · מ-'+hm(sh.openedAt):''}${s.dev?' · '+E(s.dev):''}</small><span class="pos-netw" id="posNet">${netH()}</span></div>
  <nav class="pos-menu" aria-label="תפריט"><button class="on" data-pa="nav" data-v="sale" aria-current="page">מכירה</button><button data-pa="nav" data-v="ret">החזרה</button><button data-pa="nav" data-v="park">השהיות${S.parkN?` <b class="pos-bdg">${S.parkN}</b>`:''}</button><button data-pa="nav" data-v="hist" aria-label="חשבוניות קודמות – מכירות היום והדפסה חוזרת">חשבוניות קודמות</button></nav>
  ${view('myRep')?`<div class="pos-mine" aria-label="המכירות שלי היום"><small>המכירות שלי</small><b>${fmt(m.total)}</b><small>${m.sales} מכירות</small>${goal?`<span class="pos-goal" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="יעד יומי ${pct}%"><i style="width:${pct}%"></i></span>`:''}</div>`:''}
- <div class="pos-acts"><button class="pos-b g" data-pa="last" ${S.last?'':'disabled'} aria-label="מכירה אחרונה – עותק, קבלת מתנה ושליחה">מכירה אחרונה</button><button class="pos-b g" data-pa="custT" aria-label="מסך לקוח" aria-pressed="${!!(root.PosCustomer&&root.PosCustomer.shown())}">מסך לקוח</button><button class="pos-b g" data-pa="drawer" aria-label="פתיחת מגירה בלי מכירה">פתח מגירה</button><button class="pos-b g" data-pa="exit" aria-label="יציאה מהקופה">יציאה</button></div>`}
+ <div class="pos-acts"><button class="pos-b g c0" data-pa="last" ${S.last?'':'disabled'} aria-label="מכירה אחרונה – עותק, קבלת מתנה ושליחה">מכירה אחרונה</button><button class="pos-b g c2" data-pa="drawer" aria-label="פתיחת מגירה בלי מכירה">פתח מגירה</button><button class="pos-b g bad" data-pa="exit" aria-label="יציאה מהקופה">יציאה</button></div>`}
 /* 8.12.2026: חיווי רשת ומכירות שממתינות לשליחה (PosData.net של pos-data; בלי – לפי navigator.onLine). מתעדכן באירוע lp-pos-net ובשינוי רשת */
 const NET_EV=['lp-pos-net','online','offline'];
 function netSt(){let s=null;try{if(typeof D().net==='function')s=D().net()}catch(e){}const up=root.navigator.onLine!==false&&!(s&&s.net==='off');
@@ -77,19 +86,44 @@ async function noSale(){const{cfg,toast}=UI();if(S.busy){toast(BUSY_MSG,'bad');r
 async function refresh(){try{S.mine=await D().myStats((S.sess&&S.sess.cashier||{}).id)}catch(e){}try{S.parkN=(await D().parked()).length}catch(e){}top()}
 
 /* ---------- אריחים, קטגוריות וחיפוש ---------- */
-async function showCat(cat){S.cat=cat;S.q='';const q=R.querySelector('#posQ');if(q)q.value='';R.querySelectorAll('#posCats button').forEach(b=>{const on=b.dataset.v===cat;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on))});
- let L=[];if(cat==='fav'){const{cfg}=UI();const fixed=[{id:'_free',name:'סכום חופשי',free:true}];for(const pid of cfg('svcPids')||[]){const p=await D().getProduct(pid);if(p)fixed.push(p)}
+/* 16.12.2026: כפתורים קבועים (cat.tiles בהגדרות): 'fav' = מועדפים, 'c:<קטגוריה>', 'p:<מוצר>' – בסדר שנבחר. ריק = מועדפים וכל הקטגוריות.
+   קטגוריה / מוצר שנמחקו – פשוט לא מוצגים. "סכום חופשי" תמיד ראשון (כשמותר – freeAmt) */
+async function tiles(){const{E,fmt,cfg}=UI();const T=cfg('cat.tiles');const L=Array.isArray(T)&&T.length?T:['fav'].concat(S.cats.map(c=>'c:'+c.id));const out=[];
+ for(const x of L){const v=String(x||'');if(v==='fav')out.push({k:'fav',n:'מועדפים',ci:0});
+  else if(v.startsWith('c:')){const i=S.cats.findIndex(c=>String(c.id)===v.slice(2));if(i>=0)out.push({k:'c',id:S.cats[i].id,n:S.cats[i].name,ci:i%8})}
+  else if(v.startsWith('p:')){let p=null;try{p=await D().getProduct(v.slice(2))}catch(e){}if(p)out.push({k:'p',id:p.id,n:p.name,pr:p.price,free:!!(p.free||p.gen),ci:Math.max(0,S.cats.findIndex(c=>c.id===p.cat))%8})}}
+ const el=R&&R.querySelector('#posTiles');if(!el)return;
+ el.innerHTML=(cfg('freeAmt')?'<button class="pos-t sp" data-pa="free" aria-label="סכום חופשי – פריט כללי">סכום חופשי<small>פריט כללי</small></button>':'')+
+  out.map(t=>t.k==='p'?`<button class="pos-t pp c${t.ci}" data-pa="addp" data-v="${E(t.id)}" aria-label="${E(t.n)}${t.free?'':', '+fmt(t.pr)}">${E(t.n)}<small>${t.free?'מחיר ידני':fmt(t.pr)}</small></button>`
+   :`<button class="pos-t c${t.ci}" data-pa="cat" data-v="${t.k==='fav'?'fav':E(t.id)}" aria-label="${E(t.n)}">${E(t.n)}</button>`).join('')+
+  (out.length?'':'<p class="pos-note">אין קטגוריות. סורקים ברקוד או מקלידים שם מוצר.</p>')}
+/* קטגוריה (או מועדפים) – רשימה במקום הכפתורים, עם "חזרה" */
+async function showCat(cat){S.cat=cat;S.view='cat';const{cfg}=UI();let L=[],n='מועדפים';
+ if(cat==='fav'){const fixed=[{id:'_free',name:'סכום חופשי',free:true}];for(const pid of cfg('svcPids')||[]){const p=await D().getProduct(pid);if(p)fixed.push(p)}
   L=fixed.concat(await D().favorites(cfg('cat.favMax')||24))}
- else L=await D().byCat(cat);S.res=L;R.querySelector('#posCnt').textContent='';list()}
+ else{L=await D().byCat(cat);const c=S.cats.find(x=>String(x.id)===String(cat));n=c?c.name:''}
+ if(!R||S.cat!==cat||S.view!=='cat')return;S.res=L;R.querySelector('#posCatN').textContent=n;R.querySelector('#posCatC').textContent=L.length+' מוצרים';
+ R.querySelector('#posTiles').hidden=true;R.querySelector('#posCatV').hidden=false;list()}
+function showTiles(){S.view='tiles';S.cat='';S.res=[];if(!R)return;R.querySelector('#posCatV').hidden=true;R.querySelector('#posTiles').hidden=false}
 function setQ(v){const q=R.querySelector('#posQ');if(q)q.value=v;doSearch(v)}
-async function doSearch(q){q=String(q||'').trim();S.q=q;if(!q)return showCat(S.cat==='fav'||!S.cat?'fav':S.cat);const t=++S.tok;let r=[];try{r=await D().search(q,UI().cfg('searchMax')||10)}catch(e){}if(t!==S.tok||!R)return;
- S.res=r;R.querySelector('#posCnt').textContent=r.length?r.length+' תוצאות':'לא נמצא';R.querySelectorAll('#posCats button').forEach(b=>b.classList.remove('on'));list()}
+/* חיפוש: רשימה נפתחת מתחת לשדה, רק כשמקלידים. ↑↓ בוחרים, Enter מוסיף, Esc סוגר */
+async function doSearch(q){q=String(q||'').trim();S.q=q;const t=++S.tok;if(!q){S.dd=[];S.ddq='';S.hi=-1;dd();return}
+ let r=[];try{r=await D().search(q,UI().cfg('searchMax')||10)}catch(e){}if(t!==S.tok||!R)return;S.dd=r||[];S.ddq=q;S.hi=S.dd.length?0:-1;dd()}
+const hlq=s=>{const{E}=UI();const t=String(s==null?'':s),q=S.q,i=q?t.toLowerCase().indexOf(q.toLowerCase()):-1;return i<0?E(t):E(t.slice(0,i))+'<mark>'+E(t.slice(i,i+q.length))+'</mark>'+E(t.slice(i+q.length))};
+function rowIn(p,hl){const{E,fmt}=UI(),st=view('stock');return`<span class="n"><span class="nn">${hl?hlq(p.name):E(p.name)}</span><small>${p.free?'מוצר כללי – מקלידים מחיר':p.gen?'מחיר ידני':E(p.barcode||p.sku||'')}${st&&!p.free&&!p.svc&&!p.gen&&stk(p.stock)?` · מלאי ${p.stock}`:''}</small></span><b class="p">${p.free||p.gen?'₪ ?':fmt(p.price)}</b>`}
+const catIx=p=>Math.max(0,S.cats.findIndex(c=>c.id===p.cat))%8;
+function dd(){const el=R&&R.querySelector('#posDd');if(!el)return;const{E,fmt}=UI(),q=R.querySelector('#posQ'),cn=R.querySelector('#posCnt'),on=!!S.q;
+ el.hidden=!on;if(q)q.setAttribute('aria-expanded',String(on));if(cn)cn.textContent=on?(S.dd.length?S.dd.length+' תוצאות':'לא נמצא'):'';
+ if(!on){el.innerHTML='';if(q)q.removeAttribute('aria-activedescendant');return}
+ el.innerHTML=S.dd.length?S.dd.map((p,i)=>`<button class="pos-row c${catIx(p)}${i===S.hi?' hi':''}" id="posDd${i}" role="option" aria-selected="${i===S.hi}" data-pa="add" data-src="dd" data-i="${i}" aria-label="${E(p.name)}${p.free?'':', '+fmt(p.price)}">${rowIn(p,true)}</button>`).join('')+'<div class="pos-ddf">חצים ↑↓ לבחירה · Enter להוספה · Esc לסגירה</div>':'<div class="pos-empty">לא נמצאו מוצרים</div>';
+ if(q){if(S.hi>=0)q.setAttribute('aria-activedescendant','posDd'+S.hi);else q.removeAttribute('aria-activedescendant')}
+ const h=el.querySelector('.hi');if(h&&h.scrollIntoView)h.scrollIntoView({block:'nearest'})}
 function list(){const inn=R.querySelector('#posVlIn');inn.style.height=(S.res.length*ROW)+'px';VL.scrollTop=0;drawVL()}
 function drawVL(){if(!VL||!R)return;const{E,fmt}=UI();const inn=R.querySelector('#posVlIn'),h=VL.clientHeight||400,n=S.res.length;
- if(!n){inn.innerHTML=`<div class="pos-empty">${S.q?'לא נמצאו מוצרים':'אין מוצרים'}</div>`;return}
- const s=Math.max(0,Math.floor(VL.scrollTop/ROW)-6),e=Math.min(n,s+Math.ceil(h/ROW)+12);let html='';const st=view('stock');
- for(let i=s;i<e;i++){const p=S.res[i];const ci=Math.max(0,S.cats.findIndex(c=>c.id===p.cat))%8;
-  html+=`<button class="pos-row c${ci}" role="option" data-pa="add" data-i="${i}" style="transform:translateY(${i*ROW}px)" aria-label="${E(p.name)}${p.free?'':', '+fmt(p.price)}"><span class="n">${E(p.name)}<small>${p.free?'מוצר כללי – מקלידים מחיר':p.gen?'מחיר ידני':E(p.barcode||p.sku||'')}${st&&!p.free&&!p.svc&&!p.gen&&stk(p.stock)?` · מלאי ${p.stock}`:''}</small></span><b class="p">${p.free||p.gen?'₪ ?':fmt(p.price)}</b></button>`}
+ if(!n){inn.innerHTML='<div class="pos-empty">אין מוצרים</div>';return}
+ const s=Math.max(0,Math.floor(VL.scrollTop/ROW)-6),e=Math.min(n,s+Math.ceil(h/ROW)+12);let html='';
+ for(let i=s;i<e;i++){const p=S.res[i];
+  html+=`<button class="pos-row c${catIx(p)}" role="option" data-pa="add" data-i="${i}" style="transform:translateY(${i*ROW}px)" aria-label="${E(p.name)}${p.free?'':', '+fmt(p.price)}">${rowIn(p,false)}</button>`}
  inn.innerHTML=html}
 function focusQ(){const q=R&&R.querySelector('#posQ');if(q&&!UI().UI.stack.length)try{q.focus({preventScroll:true})}catch(e){}}
 
@@ -117,7 +151,7 @@ function undo(){const u=S.undo;if(!u||Date.now()>u.until)return;const i=S.cart.f
 
 /* ---------- עגלה ---------- */
 function cart(){const el=R&&R.querySelector('#posCart');if(!el)return;const{E,fmt}=UI();const t=calc(),st=view('stock'),disc=canDisc();
- el.innerHTML=`<div class="pos-cbar"><button class="pos-b g" data-pa="cust" aria-label="${S.cust?(S.cust.once?'לכבוד: ':'לקוח: ')+E(S.cust.name):'בחירת לקוח'}">${S.cust?(S.cust.once?'לכבוד: ':'👤 ')+E(S.cust.name):'לקוח'}</button><button class="pos-b g" data-pa="note" aria-label="הערה למכירה">${S.note?'הערה ✓':'הערה'}</button>${disc?`<button class="pos-b g" data-pa="disc" ${S.cart.length?'':'disabled'} aria-label="הנחה">הנחה</button>`:''}<button class="pos-b g" data-pa="park" ${S.cart.length&&!S.busy?'':'disabled'} aria-label="השהיית העגלה">השהיה</button></div>
+ el.innerHTML=`${S.cust||S.note?`<div class="pos-cbar">${S.cust?`<span class="pos-chip">${S.cust.once?'לכבוד: ':'חבר מועדון: '}${E(S.cust.name)}</span><button class="pos-ib x" data-pa="uncust" aria-label="הסרת ${S.cust.once?'השם לחשבונית':'הלקוח'} מהמכירה">✕</button>`:''}${S.note?'<small>יש הערה</small>':''}</div>`:''}
  <div class="pos-lines" id="posLines">${t.lines.length?t.lines.map(l=>`<div class="pos-line${l.key===S.sel?' sel':''}" data-k="${l.key}">
   <div class="n"><b>${E(l.name)}</b><small>${fmt(l.unit)}${l.gen?` <button class="pos-lnk" data-pa="price" data-k="${l.key}" aria-label="שינוי מחיר ${E(l.name)}">שינוי מחיר</button>`:''}${st&&stk(l.stock)?` · מלאי ${l.stock-inCart(l.pid)}`:''}${l.pdisc?` · <span class="pos-promo">מבצע −${fmt(l.pdisc)}</span>`:''}${l.mdisc?` · <span class="pos-promo">הנחה −${fmt(l.mdisc.amt)}</span>`:''}</small></div>
   <div class="q"><button class="pos-ib" data-pa="qty" data-k="${l.key}" data-d="-1" aria-label="הפחתת כמות ${E(l.name)}">−</button><input class="pos-qn" inputmode="numeric" data-pq="${l.key}" value="${l.qty}" aria-label="כמות ${E(l.name)}"><button class="pos-ib" data-pa="qty" data-k="${l.key}" data-d="1" aria-label="הוספת כמות ${E(l.name)}">+</button></div>
@@ -127,11 +161,19 @@ function cart(){const el=R&&R.querySelector('#posCart');if(!el)return;const{E,fm
  <div class="pos-sum">${t.disc?`<div class="pos-kv"><span>לפני הנחות</span><b>${fmt(t.sub)}</b></div><div class="pos-kv"><span>הנחות${S.manDisc?` <button class="pos-lnk" data-pa="undisc" aria-label="ביטול הנחת החשבון">ביטול הנחת חשבון</button>`:''}</span><b>−${fmt(t.disc)}</b></div>`:''}
   <div class="pos-tot"><span>לתשלום <small>${t.items} פריטים · מתוכו מע"מ ${fmt(t.vat)}${S.note?' · יש הערה':''}</small></span><b id="posTotal">${fmt(t.gross)}</b></div>
   ${S.pend?`<p class="pos-err" role="alert">התשלום (${fmt(S.pend.t.gross)}) נגבה, אבל המכירה עוד לא נשמרה – לחצו "שמירה חוזרת"</p>`:''}
-  <div class="pos-row2"><button class="pos-b g" data-pa="clear" ${(S.cart.length||S.pend)&&!S.busy?'':'disabled'} aria-label="ביטול כל העגלה">בטל עגלה</button>${S.pend?'':qpayH(t)}${S.pend?`<button class="pos-b big" id="posPay" data-pa="pay" ${S.busy?'disabled':''} aria-label="שמירה חוזרת של המכירה ששולמה ${fmt(S.pend.t.gross)}">שמירה חוזרת ${fmt(S.pend.t.gross)}</button>`:`<button class="pos-b big" id="posPay" data-pa="pay" ${t.gross>0?'':'disabled'} aria-label="תשלום ${fmt(t.gross)}">תשלום ${fmt(t.gross)}</button>`}</div></div>`;
- cartSave()}
-/* 8.12.2026: תשלום ישיר מהמסך הראשי – "מזומן מדויק" ו"אשראי" (אותו חלון תשלום; באשראי עדיין מקלידים 4 ספרות ואישור) */
-function qpayH(t){const{fmt}=UI(),on=UI().cfg('payOn')||[],off=t.gross>0&&!S.busy?'':'disabled';if(!on.includes('cash')&&!on.includes('card'))return'';
- return`${on.includes('cash')?`<button class="pos-b g pos-qp" data-pa="payQ" data-v="cash" ${off} aria-label="מזומן מדויק ${fmt(t.gross)}">מזומן מדויק</button>`:''}${on.includes('card')?`<button class="pos-b g pos-qp" data-pa="payQ" data-v="card" ${off} aria-label="אשראי ${fmt(t.gross)}">אשראי</button>`:''}`}
+  <div class="pos-payrow">${S.pend?'':payH(t)}
+  <div class="pos-row2"><button class="pos-b g bad" data-pa="clear" ${(S.cart.length||S.pend)&&!S.busy?'':'disabled'} aria-label="ביטול כל העגלה">בטל עגלה</button>${S.pend?`<button class="pos-b big" id="posPay" data-pa="pay" ${S.busy?'disabled':''} aria-label="שמירה חוזרת של המכירה ששולמה ${fmt(S.pend.t.gross)}">שמירה חוזרת ${fmt(S.pend.t.gross)}</button>`:''}</div></div></div>`;
+ tools();cartSave()}
+/* 16.12.2026: כפתורי אמצעי התשלום מתחת לסכום – כל כפתור פותח את מסך התשלום בלשונית שלו (בלי כפתור "תשלום" נפרד).
+   רק אמצעים פעילים (payOn); "הקפה" – כשההגדרה partialPay מאפשרת. אמצעים אחרים (ביט, העברה, שובר…) – בלשוניות שבמסך התשלום.
+   אם אף אחד מהשלושה לא פעיל – כפתור "תשלום" אחד. F12 – מסך התשלום בלי לשונית */
+function payH(t){const{fmt,cfg}=UI(),on=cfg('payOn')||[],off=t.gross>0&&!S.busy?'':'disabled';
+ const M=[['cash','מזומן',1],['card','אשראי',1],['check',"צ'ק",0]].filter(x=>on.includes(x[0]));if(cfg('partialPay')==='debt')M.push(['debt','הקפה',0]);
+ if(!M.some(x=>x[0]!=='debt'))M.unshift(['','תשלום',1]);
+ return`<div class="pos-pm" role="group" aria-label="תשלום – ${fmt(t.gross)}">${M.map(([m,n,pr])=>`<button class="pos-b big pm-${m||'any'}" data-pa="payM" data-v="${m}" ${off} aria-label="${m?'תשלום ב'+n:n} ${fmt(t.gross)}">${n}</button>`).join('')}</div>`}
+/* 16.12.2026: שורת הפעולות בצד המוצרים */
+function tools(){const el=R&&R.querySelector('#posTools');if(!el)return;const n=S.cart.length;
+ el.innerHTML=`${canDisc()?`<button class="pos-b g c3" data-pa="disc" ${n?'':'disabled'} aria-label="הנחה">הנחה</button>`:''}<button class="pos-b g c2" data-pa="note" aria-label="הערה למכירה">${S.note?'הערה ✓':'הערה'}</button><button class="pos-b g c6" data-pa="park" ${n&&!S.busy?'':'disabled'} aria-label="השהיית העגלה">השהיה</button><button class="pos-b g c7" data-pa="query" aria-label="שאילתה – מחיר ומלאי בלי להוסיף למכירה">שאילתה</button><button class="pos-b g c1" data-pa="club" aria-label="חבר מועדון – בחירת לקוח">חבר מועדון</button>${UI().cap('custName')?'<button class="pos-b g c4" data-pa="once" aria-label="לכבוד – שם לחשבונית בלי כרטיס לקוח">לכבוד</button>':''}`}
 function cust(){try{if(!root.PosCustomer)return;const t=calc();root.PosCustomer.update(S.chg!=null&&!S.cart.length?{scr:'done',total:S.last?S.last.gross+(S.last.rnd||0):0,change:S.chg}:{scr:S.cart.length?'sale':'idle',lines:t.lines.map(l=>({name:l.name,qty:l.qty,price:l.unit,tot:l.tot})),total:t.gross,items:t.items})}catch(e){}}
 async function delLine(key){const l=S.cart.find(x=>x.key===key);if(!l)return;if(UI().cfg('uiConfirmDel')&&!(await UI().confirmBox('למחוק את '+l.name+' מהעגלה?','מחיקה',{bad:1})))return;
  S.cart=S.cart.filter(x=>x.key!==key);D().log('lineDel',{pid:l.pid,qty:l.qty,unit:l.unit});cart();cust()}
@@ -174,7 +216,17 @@ async function linePrice(key){const{modal,parseAmt}=UI();const l=S.cart.find(x=>
  if(!(v>0))return;const i=S.cart.findIndex(x=>x.key===key);S.cart[i]=Object.assign({},l,{unit:v});cart();cust()}
 
 /* ---------- לקוח, הערה, השהיות ---------- */
-async function pickCust(){const c=await root.PosCust.pick({cur:S.cust});if(c===null)return;S.cust=c||null;cart();cust()}
+async function pickCust(mode){const c=await root.PosCust.pick({cur:S.cust,mode:mode||''});if(c===null)return;S.cust=c||null;cart();cust()}
+/* 16.12.2026: "שאילתה" – מחיר ומלאי של מוצר (הקלדה או סריקה), בלי להוסיף למכירה */
+async function query(){const{modal,E,fmt,cfg}=UI();const st=view('stock');let tok=0;
+ await modal(`<div class="pos-sh"><h2>שאילתה – מחיר ומלאי</h2></div><label class="pos-f"><span>שם, מק"ט או ברקוד (אפשר לסרוק)</span><input id="qQ" data-autof autocomplete="off" aria-label="חיפוש מוצר לבדיקת מחיר"></label>
+  <div class="pos-rl" id="qL" aria-live="polite"><p class="pos-note">שום דבר לא נוסף למכירה.</p></div><button class="pos-b g w" data-v="no">סגירה</button>`,
+  {label:'שאילתה',cls:'wide',init:w=>{const L=w.querySelector('#qL');
+   const show=r=>{L.innerHTML=r.length?r.map(p=>`<div class="pos-kv"><span>${E(p.name)}<small dir="ltr">${E(p.barcode||p.sku||'')}</small>${st&&stk(p.stock)?`<small>מלאי ${p.stock}</small>`:''}</span><b>${p.free||p.gen?'מחיר ידני':fmt(p.price)}</b></div>`).join(''):'<div class="pos-empty">לא נמצא</div>'};
+   const go=async q=>{q=String(q||'').trim();const t=++tok;if(!q){L.innerHTML='<p class="pos-note">שום דבר לא נוסף למכירה.</p>';return}let r=[];try{const b=await D().byBarcode(q);r=b?[b]:await D().search(q,cfg('searchMax')||10)}catch(e){}if(t===tok&&w.isConnected)show(r||[])};
+   w.addEventListener('input',ev=>{if(ev.target.id==='qQ')go(ev.target.value)});
+   w.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.id==='qQ')ev.preventDefault()});
+   w._scan=code=>{const i=w.querySelector('#qQ');if(i)i.value=code;go(code)}}})}
 async function note(){const{modal,E}=UI();const v=await modal(`<div class="pos-sh"><h2>הערה למכירה</h2></div><label class="pos-f"><span>מודפסת בקבלה</span><input id="nTxt" data-autof maxlength="120" value="${E(S.note)}" aria-label="הערה"></label><div class="pos-row2"><button class="pos-b g" data-v="no">ביטול</button><button class="pos-b" data-v="ok" data-def>שמירה</button></div>`,{label:'הערה',read:(w,v)=>v==='ok'?w.querySelector('#nTxt').value.trim():null});
  if(v!=null){S.note=v;cart()}}
 const PEND_MSG='יש מכירה ששולמה ועוד לא נשמרה – לחצו "שמירה חוזרת" או בטלו אותה';
@@ -221,14 +273,16 @@ async function apScope(){const{fmt}=UI();let last=null;
   if(at<0)S.manDisc=null;else{const l=Object.assign({},S.cart[i]);delete l.mdisc;S.cart[i]=l}
   D().log('discOff',{why:'apScope',ref});cart();cust();UI().toast('ההנחה חרגה ממה שאושר והוסרה. לתשלום עכשיו: '+fmt(calc().gross)+' – בדקו ולחצו שוב על תשלום','warn');return false}
  UI().toast('ההנחות לא אושרו – בדקו אותן ולחצו שוב על תשלום','bad');return false}
-async function pay(q){if(S.busy)return;if(S.pend)return retry();const t0=calc();if(!(t0.gross>0))return;/* ס18: אין תשלום בעגלה ריקה */
+async function pay(q){if(S.busy)return;if(S.pend)return retry();const t0=calc();if(!(t0.gross>0))return;
+ /* הקפה – רק לחבר מועדון עם מסגרת (PayCalc.toDebt בודק שוב במסך התשלום) */
+ if(q==='debt'&&!(S.cust&&!S.cust.once&&(S.cust.limit||0)>0)){UI().toast('הקפה רק לחבר מועדון עם מסגרת הקפה – בחרו קודם "חבר מועדון"','bad');return}/* ס18: אין תשלום בעגלה ריקה */
  S.busy=1;/* נגד כניסה כפולה (F12 / לחיצה כפולה) – כבר לפני חלון האישור, ועד שהמכירה נשמרה או בוטלה */
  try{
   if(!(await apFresh()))return;const t=calc();
   /* POS:W2 (איחוד): קופה שנותקה מרחוק / מושבתת / מחכה לאישור מכשיר (ש7) – לא מתחילים תשלום */
   try{const DV=root.Devices;if(DV&&typeof DV.blocked==='function'&&DV.blocked()){UI().toast((DV.msg&&DV.msg('BLOCKED'))||'הקופה חסומה למכירה. פנו למנהל','bad');return}}catch(e){}
   cartSave(true);
-  const r=await root.PosPay.open({gross:t.gross,cust:S.cust&&!S.cust.once?S.cust:null,role:role(),quick:q==='cash'||q==='card'?q:''});if(!r)return;
+  const r=await root.PosPay.open({gross:t.gross,cust:S.cust&&!S.cust.once?S.cust:null,role:role(),start:['cash','card','check','debt'].includes(q)?q:''});if(!r)return;
   await finish({reqId:UI().reqId(),t,r,cust:S.cust,note:S.note||'',manDisc:S.manDisc});
  }finally{S.busy=0;cart()}}
 /* שמירה חוזרת של מכירה ששולמה ולא נשמרה: אותו reqId ואותם תשלומים – התור במכשיר והשרת (posreq) מזהים אותו, ולכן אין מכירה כפולה */
@@ -339,9 +393,18 @@ async function unknown(code){const{cfg,modal,E,parseAmt,toast}=UI();if(cfg('bc.u
  if(!v)return;try{const p=await D().quickAdd({barcode:code,name:v.name,price:v.price});addP(p)}catch(e){toast(e&&e.message||'ההוספה נכשלה','bad')}}
 
 /* ---------- אירועים ---------- */
-function onClick(ev){const b=ev.target.closest('[data-pa]');if(!b||!R||!R.contains(b)||b.disabled||b.closest('.pos-modal'))return;const a=b.dataset.pa,k=b.dataset.k;
+function onClick(ev){if(S.q&&R&&!ev.target.closest('.pos-search,.pos-modal'))setQ('');/* לחיצה מחוץ לחיפוש סוגרת את הרשימה הנפתחת */
+ const b=ev.target.closest('[data-pa]');if(!b||!R||!R.contains(b)||b.disabled||b.closest('.pos-modal'))return;const a=b.dataset.pa,k=b.dataset.k;
  switch(a){
-  case'add':{const p=S.res[+b.dataset.i];if(p)addP(p);break}
+  case'add':{const dd=b.dataset.src==='dd',p=(dd?S.dd:S.res)[+b.dataset.i];if(p){if(dd){setQ('');focusQ()}addP(p)}break}
+  case'tiles':showTiles();break;
+  case'free':addP({id:'_free',name:'סכום חופשי',free:true});break;
+  case'addp':D().getProduct(b.dataset.v).then(p=>{if(p)addP(p);else UI().toast('המוצר לא נמצא','bad')}).catch(()=>{});break;
+  case'payM':pay(b.dataset.v);break;
+  case'club':pickCust('club');break;
+  case'once':pickCust('once');break;
+  case'uncust':S.cust=null;cart();cust();break;
+  case'query':query();break;
   case'cat':showCat(b.dataset.v);break;
   case'qty':{const l=S.cart.find(x=>x.key===k);if(l)setQty(k,l.qty+ +b.dataset.d);break}
   case'del':delLine(k);break;
@@ -360,7 +423,6 @@ function onClick(ev){const b=ev.target.closest('[data-pa]');if(!b||!R||!R.contai
   case'park':park();break;
   case'nav':if(b.dataset.v==='ret')ret();else if(b.dataset.v==='park')parks();else if(b.dataset.v==='hist')hist();break;
   case'last':last();break;
-  case'custT':if(root.PosCustomer){root.PosCustomer.toggle();cust();top()}break;
   case'exit':close();break;
  }}
 function onInput(ev){const t=ev.target;if(t.id==='posQ'){const q=t.value;requestAnimationFrame(()=>{if(S.open&&q===t.value)doSearch(q)})}}
@@ -371,11 +433,13 @@ function onKey(ev){if(!S.open)return;const now=ev.timeStamp||performance.now(),t
  if(code&&!(t&&t.id==='payCode')){ev.preventDefault();ev.stopPropagation();if(t&&t.tagName==='INPUT'&&typeof t.value==='string'){t.value=root.PosScan.unscan(t.value,code);if(t.id==='posQ')doSearch(t.value)}onScan(code);return}
  if(ev.key==='Escape'){ev.preventDefault();back();return}
  if(cfg('kbdKeys')&&!UI().UI.stack.length){if(ev.key==='F2'){ev.preventDefault();focusQ();return}if(ev.key==='F9'){ev.preventDefault();park();return}if(ev.key==='F12'){ev.preventDefault();pay();return}}
+ if((ev.key==='ArrowDown'||ev.key==='ArrowUp')&&t&&t.id==='posQ'&&S.dd.length&&S.ddq===S.q){ev.preventDefault();S.hi=(S.hi+(ev.key==='ArrowDown'?1:-1)+S.dd.length)%S.dd.length;dd();return}
  if(ev.key==='Enter'&&t&&t.id==='posQ'){ev.preventDefault();enterQ(t);return}
  if(ev.key==='Enter'&&t&&t.dataset&&t.dataset.pq!=null){ev.preventDefault();setQty(t.dataset.pq,t.value);focusQ();return}
  if(!UI().UI.stack.length&&ev.key.length===1&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey&&!(t&&/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))focusQ()}
-async function enterQ(t){const q=t.value.trim();if(!q)return;let p=await D().byBarcode(q);if(!p&&S.res.length===1)p=S.res[0];if(p){addP(p);t.value='';doSearch('');return}
- if(/^\d{8,14}$/.test(q)){t.value='';doSearch('');return unknown(q)}UI().toast(S.res.length?'בחרו מוצר מהרשימה':'לא נמצא: '+q)}
+/* Enter בחיפוש: ברקוד מדויק → הוספה; אחרת – השורה המסומנת ברשימה הנפתחת (רק אם הרשימה היא של הטקסט הנוכחי) */
+async function enterQ(t){const q=t.value.trim();if(!q)return;let p=await D().byBarcode(q);const cur=S.ddq===q;if(!p&&cur&&S.hi>=0)p=S.dd[S.hi]||null;if(!p&&cur&&S.dd.length===1)p=S.dd[0];if(p){addP(p);t.value='';doSearch('');return}
+ if(/^\d{8,14}$/.test(q)){t.value='';doSearch('');return unknown(q)}UI().toast(cur&&S.dd.length?'בחרו מוצר מהרשימה':'לא נמצא: '+q)}
 async function onScan(code){const top=UI().UI.stack[UI().UI.stack.length-1];if(top){if(typeof top._scan==='function')top._scan(code);else UI().toast('סיימו את החלון הפתוח לפני סריקה');return}
  const pre=(UI().cfg('bc.prefixes')||{}).rcpt;if(pre&&code.startsWith(pre)&&!(await D().byBarcode(code))){if(!S.cart.length)return ret(code);UI().toast('סריקת קבלה – סיימו קודם את העגלה');return}
  const p=await D().byBarcode(code);if(!p){if(UI().cfg('bc.beep'))UI().Dev.beep('bad');return unknown(code)}addP(p)}

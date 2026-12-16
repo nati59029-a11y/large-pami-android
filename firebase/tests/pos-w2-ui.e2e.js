@@ -59,21 +59,23 @@ async function run(width, height) {
     };
   });
   await page.evaluate(() => window.posOpen());
-  await page.waitForSelector('#pos #posCats');
+  await page.waitForSelector('#pos #posTiles .pos-t');
   const tag = String(width);
   const tot = async () => (await txt(page, '#posTotal')).trim();
 
   // ---- קטגוריות ואריחים ----
-  await page.waitForFunction(() => document.querySelectorAll('#posCats button').length >= 3);
-  const tabs = await page.$$eval('#posCats button', (b) => b.map((x) => x.textContent.trim()));
+  /* 16.12.2026: כפתורים קבועים במקום לשוניות; קטגוריה נפתחת כרשימה עם "חזרה" */
+  const cat = async (v) => { if (await page.locator('#posCatV').isVisible()) await page.click('#pos [data-pa=tiles]'); await page.click(`#posTiles [data-v=${v}]`); };
+  await page.waitForFunction(() => document.querySelectorAll('#posTiles [data-pa=cat]').length >= 3);
+  const tabs = await page.$$eval('#posTiles [data-pa=cat]', (b) => b.map((x) => x.textContent.trim()));
   assert.deepEqual(tabs, ['מועדפים', 'משקאות', 'מאפים'], tag + ' לשוניות: רק קטגוריות ראשיות עם מוצרים, לפי הסדר');
-  await page.click('#posCats [data-v=drinks]');
+  await cat('drinks');
   await page.waitForFunction(() => document.querySelectorAll('#pos .pos-row').length === 2);
   const tiles = await page.$$eval('#pos .pos-row .n', (b) => b.map((x) => x.firstChild.textContent.trim()).sort());
   assert.deepEqual(tiles, ['מיץ תפוזים', 'קולה'].sort(), tag + ' משקאות: כולל תת־הקטגוריה מיצים');
-  await page.click('#posCats [data-v=bake]');
+  await cat('bake');
   await page.waitForFunction(() => document.querySelectorAll('#pos .pos-row').length === 1);
-  await page.click('#posCats [data-v=drinks]');
+  await cat('drinks');
   await page.waitForFunction(() => document.querySelectorAll('#pos .pos-row').length === 2);
 
   // ---- אישור אחראי: קופאית מבקשת 10% הנחה ----
@@ -96,7 +98,7 @@ async function run(width, height) {
 
   // ---- סבב 2 (ליקוי 3): אישור שפג (25 דקות במכשיר) – מתבקש מחדש לפני התשלום; סירוב – ההנחה יורדת ולא גובים ----
   await page.evaluate(() => { window.POS_DEBUG.S.cart[0].mdisc.apAt = Date.now() - 26 * 60000; });
-  await page.click('#posPay');
+  await page.click('#pos [data-pa=payM][data-v=cash]');
   await page.waitForSelector('#apPin');
   assert.match(await txt(page, `${modal} .pos-ask`), /פג/, tag + ' בקשת אישור מחדש');
   await page.click(`${modal} [data-v=no]`);
@@ -109,7 +111,7 @@ async function run(width, height) {
   assert.equal(await tot(), '₪9.00', tag);
 
   // ---- תשלום: מזהה האישור ל-posSale, מספר המסמך בקבלה ----
-  await page.click('#posPay'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
+  await page.click('#pos [data-pa=payM][data-v=cash]'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
   await page.waitForSelector('#posChg');
   const s1 = await page.evaluate(() => window.__w2.calls.filter((c) => c.fn === 'posSale').map((c) => c.b));
   assert.equal(s1.length, 1); assert.equal(s1[0].gross, 900); assert.equal(s1[0].lines[0].mdisc.amt, 100);
@@ -124,9 +126,9 @@ async function run(width, height) {
 
   // ---- בלי רשת: "ממתין למסמך", והמסמך מגיע כשהרשת חוזרת ----
   await ctx.setOffline(true); await page.evaluate(() => { window.__w2.off = true; });
-  await page.click('#posCats [data-v=bake]'); await page.waitForFunction(() => document.querySelectorAll('#pos .pos-row').length === 1);
+  await cat('bake'); await page.waitForFunction(() => document.querySelectorAll('#pos .pos-row').length === 1);
   await page.click('#pos .pos-row:has-text("לחמניה")');
-  await page.click('#posPay'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
+  await page.click('#pos [data-pa=payM][data-v=cash]'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
   await page.waitForSelector('#posChg'); await page.waitForFunction(() => PosUI.UI.printed.length >= 2);
   pr = await page.evaluate(() => PosUI.UI.printed.map((p) => ({ kind: p.kind, docs: p.doc.docs })));
   assert.deepEqual(pr[1].docs, [], tag + ' בלי רשת – בלי מסמך');
@@ -176,15 +178,15 @@ async function run(width, height) {
 
   // ---- סבב 2 (ליקוי 3): מכירה שהשרת דחה (אישור פג) – הודעה, "מכירות שנדחו", נורית אדומה, והמכירה הבאה נשלחת ----
   await page.evaluate(() => { window.__w2.rejSale = true; });
-  await page.click('#posCats [data-v=bake]'); await page.waitForFunction(() => document.querySelectorAll('#pos .pos-row').length === 1);
+  await cat('bake'); await page.waitForFunction(() => document.querySelectorAll('#pos .pos-row').length === 1);
   await page.click('#pos .pos-row:has-text("לחמניה")');
-  await page.click('#posPay'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
+  await page.click('#pos [data-pa=payM][data-v=cash]'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
   await page.waitForFunction(() => PosData.rejected().length === 1, null, { timeout: 10000 });
   await page.waitForSelector('#pos .pos-toast.bad');
   assert.match(await txt(page, '#pos .pos-toast.bad'), /נדחתה|נדחו/, tag);
   assert.equal(await page.evaluate(() => PosData.net().net), 'err', tag + ' נורית אדומה');
   await page.click('#pos .pos-row:has-text("לחמניה")');
-  await page.click('#posPay'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
+  await page.click('#pos [data-pa=payM][data-v=cash]'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
   await page.waitForFunction(() => PosData.net().pending === 0, null, { timeout: 10000 });
   const nos = await page.evaluate(() => window.__w2.calls.filter((c) => c.fn === 'posSale').map((c) => c.b.seq));
   assert.equal(nos[nos.length - 1], 3, tag + ' המכירה הבאה נשלחה עם המספר הבא בשרת (בלי חור): ' + nos.join(','));
@@ -196,7 +198,7 @@ async function run(width, height) {
   const pin = async () => { await page.waitForSelector('#apPin'); await page.waitForFunction(() => document.querySelectorAll('#apBy option').length >= 1); await page.fill('#apPin', '4826'); await page.click(`${modal} [data-v=ok]`); await page.waitForFunction(() => !document.querySelector('#apPin')); };
   const cartDisc = async (amt) => { await page.click('#pos [data-pa=disc]'); await page.click(`${modal} [data-sc=all]`); await page.fill('#dAmt', amt); await page.click(`${modal} [data-v=ok]`); };
   const cash = async () => { await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`); await page.waitForSelector('#posChg'); };
-  await page.click('#posCats [data-v=drinks]'); await page.waitForFunction(() => document.querySelectorAll('#pos .pos-row').length === 2);
+  await cat('drinks'); await page.waitForFunction(() => document.querySelectorAll('#pos .pos-row').length === 2);
   const colas = async (n) => { for (let i = 0; i < n; i++) await page.click('#pos .pos-row:has-text("קולה")'); };
   for (const refuse of [false, true]) {
     await colas(4); assert.equal(await tot(), '₪20.00', tag);
@@ -206,7 +208,7 @@ async function run(width, height) {
     const apLead = await page.evaluate(() => window.POS_DEBUG.S.manDisc.ap);
     await page.click('#pos [data-pa=qty][data-d="-1"]'); assert.equal(await tot(), '₪13.00', tag + ' העגלה קטנה, ההנחה בסכום קבוע');
     const n0 = (await sales()).length;
-    await page.click('#posPay');
+    await page.click('#pos [data-pa=payM][data-v=cash]');
     await page.waitForSelector('#apPin');
     assert.match(await txt(page, `${modal} h2`), /נדרש אישור מנהל/, tag + ' POC-A: 13.3% – אישור חדש של מנהל לפני הגבייה');
     assert.match(await txt(page, `${modal} .pos-ask`), /13\.3%.*לתשלום: ₪13\.00/, tag + ' האחוז הנוכחי והסכום לתשלום');
@@ -215,7 +217,7 @@ async function run(width, height) {
       assert.equal(await tot(), '₪15.00', tag + ' בלי אישור – ההנחה ירדה, הסכום החדש מוצג');
       assert.match(await txt(page, '#pos .pos-toast.warn'), /הוסרה.*₪15\.00/, tag);
       assert.equal((await sales()).length, n0, tag + ' לא נשלחה מכירה ולא נפתח תשלום');
-      await page.click('#posPay'); await cash();
+      await page.click('#pos [data-pa=payM][data-v=cash]'); await cash();
       const s = (await sales()).pop(); assert.deepEqual([s.gross, s.manDisc], [1500, undefined], tag + ' נגבה הסכום החדש, בלי הנחה');
     } else {
       await pin();
@@ -236,7 +238,7 @@ async function run(width, height) {
   assert.match(await txt(page, `${modal} h2`), /נדרש אישור מנהל/, tag + ' POC-B: ההנחה השנייה חורגת מהתקרה המשותפת – מנהל');
   await pin(); assert.equal(await tot(), '₪16.20', tag);
   const nB = (await sales()).length;
-  await page.click('#posPay'); await cash();
+  await page.click('#pos [data-pa=payM][data-v=cash]'); await cash();
   const sB = await sales(); assert.equal(sB.length, nB + 1, tag + ' בלי בקשת אישור נוספת');
   assert.equal(sB[sB.length - 1].gross, 1620, tag);
   assert.ok(sB[sB.length - 1].lines[0].mdisc.ap && sB[sB.length - 1].manDisc.ap, tag + ' שני האישורים נשלחו');
@@ -244,7 +246,7 @@ async function run(width, height) {
   // ---- סבב 2 (ליקוי 5): החזרה בלי רשת (אחראי – בלי אישור): בלי קבלה ובלי מגירה; כשהשרת מאשר – הודעה "אפשר להחזיר כסף", קבלה ומגירה ----
   await page.evaluate(async () => { SY.perms = { posMgr: true }; });
   await page.evaluate(() => window.posClose()); await page.waitForFunction(() => !document.querySelector('#pos'));
-  await page.evaluate(() => window.posOpen()); await page.waitForSelector('#pos #posCats');
+  await page.evaluate(() => window.posOpen()); await page.waitForSelector('#pos #posTiles .pos-t');
   const pr0 = await page.evaluate(() => [PosUI.UI.printed.filter((p) => p.kind === 'ret').length, PosUI.UI.drawer.filter((x) => x === 'refund').length]);
   await ctx.setOffline(true); await page.evaluate(() => { window.__w2.off = true; });
   await page.click('#pos [data-pa=nav][data-v=ret]');

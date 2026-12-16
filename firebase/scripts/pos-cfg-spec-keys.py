@@ -26,7 +26,7 @@ for line in s.splitlines():
         keys.append([re.sub(r'\{.*', '', k), ws[i] if len(ws) > 1 else ws[0], bool(st)])
 repl += re.findall(r'`([^`]+)`←', s21)
 # מפתחות שנוספו בהחלטת בעל העסק אחרי פרק 2 (שם, מי משנה, רגישה, אחרי איזה מפתח)
-EXTRA = [('rcptBizRc', 'mgr', False, 'rcptBizFmt'), ('rcptLogoImg', 'mgr', False, 'rcptBizRc'), ('rcptHdr', 'mgr', False, 'rcptLogoImg')]  # 15.12.2026: ראש קבלה (לוגו + שורות)
+EXTRA = [('rcptBizRc', 'mgr', False, 'rcptBizFmt'), ('rcptLogoImg', 'mgr', False, 'rcptBizRc'), ('rcptHdr', 'mgr', False, 'rcptLogoImg'), ('cat.tiles', 'mgr', False, 'cat.favMax'), ('hwCustPanel', 'mgr', False, 'hwCustShow')]  # 16.12.2026: מסך הקופה החדש  # 15.12.2026: ראש קבלה (לוגו + שורות)
 # rcptBizRc – קופה גל 3, 19.11.2026: קבלה ללקוח עסקי שמקבל רק חשבוניות
 for k, w, sens, aft in EXTRA:
     keys.insert([x[0] for x in keys].index(aft) + 1, [k, w, sens])

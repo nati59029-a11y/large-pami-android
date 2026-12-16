@@ -1,7 +1,7 @@
 /* POS:M4 – סכמת ההגדרות של הקופה (poscfg). קובץ אחד, זהה בדיוק בשני המקומות:
      app-source/www/pos-cfg-schema.js  (דפדפן: window.PosCfgSchema)
      firebase/functions/lib/pos-cfg-schema.js  (שרת: module.exports)
-   מקור: האפיון הסופי (06-אפיון-סופי.md), פרק 2 – כל שורה בטבלה = שורה כאן (313 מפתחות; + rcptBizRc – החלטת בעל העסק 19.11.2026 = 314; + rcptLogoImg, rcptHdr – 15.12.2026 = 316). פורמט השורה: אפיון ה 0.4.
+   מקור: האפיון הסופי (06-אפיון-סופי.md), פרק 2 – כל שורה בטבלה = שורה כאן (313 מפתחות; + rcptBizRc – החלטת בעל העסק 19.11.2026 = 314; + rcptLogoImg, rcptHdr – 15.12.2026 = 316; + cat.tiles, hwCustPanel – מסך הקופה החדש 16.12.2026 = 318). פורמט השורה: אפיון ה 0.4.
    כללים (פרק 2):
      - נקודה בשם = אובייקט מקונן בתוך poscfg/main (למשל cat.nameMax נשמר כ-main.cat.nameMax).
      - מפתחות sa.* נשמרים ב-poscfg/sa (בלי הקידומת). sa.on, sa.st, sa.type, sa.mods מועתקים בשרת, באותה טרנזקציה, ל-poscfg/saPub.
@@ -105,7 +105,7 @@ R('inv','mgr','cat.manualPrice','enum','genOnly','הקלדת מחיר ידנית
 R('inv','sa','cat.bundles','bool',true,'מארזים');
 R('inv','sa','cat.track','list',['lot','exp'],'מעקב',{vals:['lot','exp','sn'],help:'exp רק במוצר שסומן'});
 R('inv','sa','cat.decimalQty','bool',false,'כמות עשרונית');
-R('inv','mgr','cat.favMax','int',24,'מספר אריחים מועדפים',{min:0,max:200});
+R('inv','mgr','cat.favMax','int',24,'מספר אריחים מועדפים',{min:0,max:200}); R('inv','mgr','cat.tiles','strs',[],'כפתורים קבועים במסך המכירה',{maxLen:80,itemMax:60,help:'ריק = מועדפים וכל הקטגוריות'});
 R('inv','mgr','cat.tileMode','enum','mix','אריחים במסך המכירה',{vals:['fav','cat','mix']});
 R('inv','mgr','tileImg','enum','imgTxt','תוכן האריח',{vals:['txt','img','imgTxt'],help:'טקסט כל עוד אין תמונות'});
 R('inv','mgr','tileSize','enum','md','גודל אריח',{vals:['sm','md','lg']});
@@ -330,7 +330,7 @@ R('rep','mgr','rpt.alerts','json',{drop:30,voids:10,bigRet:50000},'ספי התר
 /* ===== חומרה, בלי רשת וגיבוי ===== */
 R('hw','mgr','hwAutoCut','bool',true,'חיתוך נייר אוטומטי');
 R('hw','mgr','hwPaperOut','enum','reprint','נגמר הנייר',{vals:['reprint','ask','skip']});
-R('hw','mgr','hwCustShow','list',['cart','promo','qr'],'מה מוצג במסך הלקוח',{vals:['cart','promo','qr','logo'],mod:'custDisplay'});
+R('hw','mgr','hwCustPanel','bool',false,'מסך לקוח בתוך הקופה',{mod:'custDisplay',help:'רק במסך רחב (מחשב / טאבלט גדול)'}); R('hw','mgr','hwCustShow','list',['cart','promo','qr'],'מה מוצג במסך הלקוח',{vals:['cart','promo','qr','logo'],mod:'custDisplay'});
 R('hw','mgr','hwStatusTo','enum','mgr','התראת תקלת חומרה ל',{vals:ROLES});
 R('off','sa','offSale','bool',true,'מכירה בלי רשת');
 R('off','sa','devApprove','bool',true,'אישור מכשיר חדש');
