@@ -247,7 +247,7 @@ body.gate{padding:0;background:var(--bg)}
 .fbsplit.one{display:block}
 .fbsplit>form.card{padding:10px;margin:0}
 .fbimgw{position:sticky;top:calc(72px + env(safe-area-inset-top))}
-.fbzb{position:relative;overflow:hidden;touch-action:none;height:calc(100vh - 215px - env(safe-area-inset-top) - env(safe-area-inset-bottom));height:calc(100dvh - 215px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:260px;border:1px solid var(--line);border-radius:10px;background:#2b2e30;cursor:grab}
+.fbzb{position:relative;overflow:hidden;touch-action:none;height:calc(100vh - 215px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--kbo,0px));height:calc(100dvh - 215px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--kbo,0px));min-height:140px;border:1px solid var(--line);border-radius:10px;background:#2b2e30;cursor:grab}
 .fbzb img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;pointer-events:none;user-select:none;-webkit-user-select:none}
 .fbzc{position:absolute;bottom:6px;left:6px;display:flex;gap:4px;z-index:2}
 .fbzc .ib{width:38px;height:38px;border-radius:10px;background:rgba(255,255,255,.92);color:#222;font-size:1.1rem;font-weight:800;border-color:transparent}
@@ -3799,8 +3799,8 @@ const fbPane=()=>`<div class="fbimgw"><div class="fbzb"><p id="fbimL" class="not
 function fbLoadImg(id){setTimeout(async()=>{const e=document.getElementById('fbim');if(!e)return;const L=()=>document.getElementById('fbimL');
  try{let u=await fbImgHi(id);if(document.getElementById('fbim')!==e)return;if(u&&!imgOk(u)){if(L())L().textContent='התמונה לא תקינה ולא תוצג';return}if(u){e.onload=()=>{const l=L();if(l)l.remove();e.hidden=false;fbPZ(e)};e.src=u}else if(L())L().textContent='אין תמונה לדף הזה'}catch(x){if(L())L().textContent='התמונה לא נטענה'}},0)}
 /* הגדלה והזזה בתוך המשבצת: צביטה, גרירה, גלגלת, הקשה כפולה וכפתורים */
-function fbPZ(img){const box=img.parentElement,P=new Map(),iw=img.naturalWidth,ih=img.naturalHeight;let s=1,x=0,y=0,s0=1,pd=0,pm=null,lt=0,down=null,moved=false;
- const ap=()=>{const bw=box.clientWidth,bh=box.clientHeight,W=iw*s,H=ih*s;x=W<=bw?(bw-W)/2:Math.min(0,Math.max(bw-W,x));y=H<=bh?(bh-H)/2:Math.min(0,Math.max(bh-H,y));img.style.transform=`translate(${x}px,${y}px) scale(${s})`};
+function fbPZ(img){const box=img.parentElement,P=new Map(),iw=img.naturalWidth,ih=img.naturalHeight;let s=1,x=0,y=0,s0=1,pd=0,pm=null,lt=0,down=null,moved=false,RG=null,rz=false;
+ const ap=()=>{const bw=box.clientWidth,bh=box.clientHeight,W=iw*s,H=ih*s;x=W<=bw?(bw-W)/2:Math.min(0,Math.max(bw-W,x));y=H<=bh?(bh-H)/2:Math.min(0,Math.max(bh-H,y));img.style.transform=`translate(${x}px,${y}px) scale(${s})`;if(!rz&&bw&&bh)RG={cx:(bw/2-x)/s,cy:(bh/2-y)/s,w:bw/s,h:bh/s}};
  const fit=()=>{s0=box.clientWidth/iw;s=s0;x=0;y=0;ap()};
  const zm=(f,cx,cy)=>{const mn=Math.min(box.clientWidth/iw,box.clientHeight/ih),ns=Math.min(s0*10,Math.max(mn,s*f));x=cx-(cx-x)*ns/s;y=cy-(cy-y)*ns/s;s=ns;ap()};
  const pt=e=>{const r=box.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
@@ -3813,7 +3813,12 @@ function fbPZ(img){const box=img.parentElement,P=new Map(),iw=img.naturalWidth,i
  box.onpointerup=box.onpointercancel=up;
  box.onwheel=e=>{e.preventDefault();const q=pt(e);zm(e.deltaY<0?1.2:1/1.2,q[0],q[1])};
  box.querySelector('.fbzc').onclick=e=>{const b=e.target.closest('[data-z]');if(!b)return;if(b.dataset.z==='fit')fit();else zm(b.dataset.z==='in'?1.5:1/1.5,box.clientWidth/2,box.clientHeight/2)};
+ /* 16.12.2026 (בעל העסק): כשהמקלדת נפתחת המשבצת מתכווצת מעליה – ומה שנראה בתמונה לפני כן נשאר כולו בתמונה (מקטינים מעט סביב אותו מרכז). כשהמקלדת נסגרת – חוזרים לאותה הגדלה */
+ let bw0=0,bh0=0;try{if(window.FBRO)FBRO.disconnect();window.FBRO=new ResizeObserver(()=>{if(!box.isConnected){FBRO.disconnect();return}const bw=box.clientWidth,bh=box.clientHeight;if(!bw||!bh)return;if(!bw0||!bh0||!RG||(bw===bw0&&bh===bh0)){bw0=bw;bh0=bh;return}bw0=bw;bh0=bh;
+  s0=bw/iw;s=Math.min(s0*10,Math.max(Math.min(bw/iw,bh/ih),Math.min(bw/RG.w,bh/RG.h)));x=bw/2-RG.cx*s;y=bh/2-RG.cy*s;rz=true;ap();rz=false});FBRO.observe(box)}catch(e){}
  fit()}
+/* 16.12.2026: מקלדת שמכסה את המסך בלי לכווץ אותו – הגובה שלה (--kbo) מוקטן ממשבצת התמונה בדפי המשוב */
+if(window.visualViewport){const vv=visualViewport,kb=()=>{const k=Math.max(0,Math.round(innerHeight-vv.height-vv.offsetTop));document.documentElement.style.setProperty('--kbo',(k>80?k:0)+'px')};vv.addEventListener('resize',kb);addEventListener('resize',kb)}
 V.fbRev=id=>{const P=FBL.pend,i=P.findIndex(x=>x.id===id);
  if(i<0)return{t:'בדיקת דף',h:`<p class="note">אין דפים לבדיקה.</p><button class="btn w" data-a="back">חזרה</button>`};
  const p=P[i],busy=p.st==='q'||p.st==='ai';if(!p.man)fbLoadImg(p.id);
