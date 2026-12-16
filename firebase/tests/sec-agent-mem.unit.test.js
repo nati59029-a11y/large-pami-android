@@ -82,7 +82,9 @@ describe('דגל כבוי = main (secretary.js)', () => {
     assert.match(SECJS, /const withMem = \(mc, tier, n\) => \(Number\.isFinite\(mc\) \? mc \+ MEM\.reserveMc\(tier, n\) : undefined\);/);
     assert.equal(SECJS.split('\n').filter((l) => l.includes('MEM.reserveMc(')).length, 1, 'רק דרך withMem');
     const res = SECJS.split('\n').filter((l) => l.includes('withMem(') && !l.includes('const withMem'));
-    assert.equal(res.length, 2);
+    assert.equal(res.length, 3);
+    const up = res.find((l) => /const want = used \+/.test(l)); // 16.12.2026: thinkDeep
+    assert.ok(up && /if \(askDeep && /.test(SECJS.slice(SECJS.indexOf(up) - 300, SECJS.indexOf(up))) && /const askDeep = agent && /.test(SECJS), 'thinkDeep – רק כשהדגל דלוק');
     assert.ok(res.some((l) => /withMem\(reserveOf\('deep', L2\.rounds, L2\.think\) \+ WEB\.reserveMc\(\), 'deep', L2\.rounds\)/.test(l) && /if \(agent && !deep && AG\.autoDeep\(text\)\)/.test(SECJS.slice(SECJS.indexOf(l) - 400, SECJS.indexOf(l)))), 'מעבר אוטומטי ל-deep – רק כשהדגל דלוק');
     assert.ok(res.some((l) => l.includes('withMem(agent ? reserveOf(tier, LIM.rounds, LIM.think) + WEB.reserveMc() : undefined, tier, LIM.rounds)')));
     const SEC = require(path.join(FN, 'secretary.js'))._core;

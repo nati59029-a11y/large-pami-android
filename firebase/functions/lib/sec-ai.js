@@ -46,6 +46,8 @@ function costMc(tier, usage) {
 }
 const modelOf = (tier) => (tier === 'deep' ? str(P.deep, 'gemini-2.5-pro') : str(P.fast, 'gemini-2.5-flash'));
 
+const OUT_MAX = 16384; // 16.12.2026: o.out – תקרת פלט מוגדלת לסבב (ברירת מחדל: כמו קודם, 2,048 מהיר / 8,192 איכותי)
+
 // ---------- Gemini (REST generateContent עם הצהרות כלים) ----------
 function geminiBody(o) {
   const contents = [];
@@ -56,11 +58,11 @@ function geminiBody(o) {
     else if (t.role === 'res') contents.push({ role: 'user', parts: t.results.map((r) => ({ functionResponse: { name: r.name, response: { content: r.data } } })) });
   }
   const body = { systemInstruction: { parts: [{ text: o.system }] }, contents, generationConfig: o.tier === 'deep'
-    ? { temperature: 0.3, maxOutputTokens: 8192 } // מודל איכותי: "חשיבה" פעילה (נספרת בעלות)
+    ? { temperature: 0.3, maxOutputTokens: o.out > 8192 ? Math.min(o.out, OUT_MAX) : 8192 } // מודל איכותי: "חשיבה" פעילה (נספרת בעלות)
     : Number.isInteger(o.think) && o.think > 0
       // 2.12.2026 (גיטי כסוכנת, שלב 1 – רק כשהדגל agent דלוק): "חשיבה" מוגבלת במודל המהיר; maxOutputTokens גדל בתקציב החשיבה כדי שהחשיבה לא "תאכל" את התשובה.
       // (לא מאומת: אם החשיבה נספרת בתוך maxOutputTokens; ואם בדגמי Gemini 3 השדה הוא thinkingLevel. מודל שדוחה את ההגדרה – noThinkCfg, למטה)
-      ? { temperature: 0.2, maxOutputTokens: 2048 + Math.min(o.think, 4096), thinkingConfig: { thinkingBudget: Math.min(o.think, 4096) } }
+      ? { temperature: 0.2, maxOutputTokens: (o.out > 2048 ? Math.min(o.out, OUT_MAX) : 2048) + Math.min(o.think, 4096), thinkingConfig: { thinkingBudget: Math.min(o.think, 4096) } }
       : { temperature: 0.2, maxOutputTokens: 2048, thinkingConfig: { thinkingBudget: 0 } } }; // מהיר וזול: בלי "חשיבה" (לא מאומת: שם השדה בכל גרסת מודל)
   if (o.tools && o.tools.length) {
     body.tools = [{ functionDeclarations: o.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }];
