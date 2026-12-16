@@ -196,7 +196,7 @@ const NAMES = Object.keys(DECL);
 const SCREEN = { makeDocument: '' };
 const LABEL = { makeDocument: (a) => (a && a.kind === 'xlsx' ? 'קובץ Excel' : 'מסמך PDF') + (a && typeof a.title === 'string' && txt(a.title, 40, false).s ? ': ' + txt(a.title, 40, false).s : '') };
 const WHERE = { makeDocument: 'קובץ מתוצאות הכלים' };
-const PROMPT = 'מסמכים (makeDocument): כשמבקשים קובץ, דוח, טבלה או מסמך (PDF או Excel) – קודם אספי את הנתונים בכלים (queryData, calc וכלים אחרים), ואז makeDocument. '
+const PROMPT = 'מסמכים (makeDocument): כשמבקשים קובץ, דוח, טבלה או מסמך (PDF או Excel) – קודם אספי את הנתונים בכלים (queryData, calc וכלים אחרים), ואז makeDocument. לרשימה מלאה – queryData עם limit: 200; אם יש יותר רשומות מזה – קובץ לכל תקופה, ואמרי זאת. '
   + 'במסמך – רק מספרים שחזרו מהכלים (מספר אחר יסומן "(לא אומת)"). בטבלה: סכום או כמות – num (זיכוי – מספר שלילי), כל השאר – text. אחרי שהקובץ נוצר – אל תכתבי "שלחתי".';
 
 // מוצע רק כשהדגל דלוק, ולמנהל בלי הגבלת סניפים (כמו קובצי המוצרים – sec-prod-tools)
