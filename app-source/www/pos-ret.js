@@ -7,9 +7,9 @@
 (function(root){
 'use strict';
 const RetCalc=(function(){
- const cum=(fin,qty,k)=>k>=qty?fin:Math.round(fin*k/qty);
  /* sl={qty,fin}; prevQty/prevAmt = מה שכבר הוחזר מהשורה; q = כמות עכשיו */
- function lineAmt(sl,prevQty,prevAmt,q){prevQty=prevQty||0;prevAmt=prevAmt||0;if(!(q>0))return 0;if(prevQty+q>sl.qty)return NaN;return Math.max(0,cum(sl.fin,sl.qty,prevQty+q)-prevAmt)}
+ /* 16.12.2026: אותה נוסחה כמו בשרת (pos-sale.js retLines): rnd(fin*q/qty), לא יותר ממה שנשאר; ההחזרה שמשלימה את השורה – כל השארית */
+ function lineAmt(sl,prevQty,prevAmt,q){prevQty=prevQty||0;prevAmt=prevAmt||0;if(!(q>0))return 0;if(prevQty+q>sl.qty+1e-9)return NaN;const left=sl.fin-prevAmt;if(Math.abs(prevQty+q-sl.qty)<1e-9)return Math.max(0,left);return Math.max(0,Math.min(left,Math.round(sl.fin*q/sl.qty)))}
  const paidBy=(s,m)=>{const a=(s.pays||[]).filter(p=>p.m===m).reduce((x,p)=>x+p.amt,0);return m==='cash'?a-(s.chg||0):a};
  function options(s,policy){policy=policy||{'*':['cash','voucher','same']};const out=[];const ms=[...new Set((s.pays||[]).map(p=>p.m))];
   if(!ms.length&&s.debt)ms.push('*');
@@ -64,9 +64,9 @@ function open(ctx){const{E,fmt,cfg,M_NAME,hm,dmy}=U();return new Promise(res=>{
   Object.assign(S,{sale:s,step:2,q:{},err:'',m:''});draw()}
  async function find(q){q=String(q||'').replace(/\D/g,'');if(!q)return;const pre=(cfg('bc.prefixes')||{}).rcpt;if(pre&&q.startsWith(pre)&&q.length>pre.length+2)q=String(+q.slice(pre.length));
   if(q.length>=9){const L=await D().findSales({phone:q});if(!L.length){S.err='לא נמצאו מכירות לטלפון הזה';draw();return}S.list=L;S.err='';draw();return}/* 16.12.2026: על הקבלה מודפס מספר החשבונית (למשל 50011), לא מספר המכירה הפנימי – מחפשים קודם לפיו */
-  try{const n=+q,L=((await D().findSales({doc:n}))||[]).filter(s=>!s.rej&&Array.isArray(s.docs)&&s.docs.some(d=>d&&+d.no===n));if(L.length===1)return pick(n,L[0]);if(L.length>1){S.list=L;S.err='';draw();return}}catch(e){}
-  /* 16.12.2026: לא במכשיר – בשרת, מכל הקופות (14 יום). בלי רשת – ממשיכים לחיפוש במכשיר */
+  /* 16.12.2026: קודם בשרת – מכל הקופות (14 יום), עם מה שכבר הוחזר בכל הקופות. בלי רשת / שרת ישן – ברשימה במכשיר */
   if(typeof D().findRemote==='function'){let R=null;try{R=await D().findRemote(+q)}catch(e){R=null}if(R&&R.length===1)return pick(+q,R[0]);if(R&&R.length>1){S.list=R;S.err='';draw();return}}
+  try{const n=+q,L=((await D().findSales({doc:n}))||[]).filter(s=>!s.rej&&Array.isArray(s.docs)&&s.docs.some(d=>d&&+d.no===n));if(L.length===1)return pick(n,L[0]);if(L.length>1){S.list=L;S.err='';draw();return}}catch(e){}
   return pick(+q)}
  async function doRet(){sync();const L=lines().filter(x=>x.q>0),t=total();if(!L.length||S.busy)return;
   if(!S.why){S.err='בחרו סיבת החזרה';draw();return}if(cfg('retNeedTag')&&!S.tag&&!S.dmg){S.err='מוצר בלי תג ואריזה לא מתקבל';draw();return}

@@ -826,16 +826,16 @@ function retAlloc(sale, R, cfg, o) {
 const RET_KEYS = ['op', 'reqId', 'dev', 'inst', 'sale', 'items', 'noRcpt', 'why', 'cond', 'tag', 'dmg', 'refunds', 'debtTo', 'img', 'aps', 'ecTok', 'q'];
 // 16.12.2026 (בעל העסק: "שזה יעבוד על 14 יום מכל הקופות"): posReturn op 'find' – חיפוש מכירה לפי המספר שמודפס על הקבלה
 //   (מספר החשבונית / הקבלה), בכל הקופות של העסק, ב-14 הימים האחרונים, רק בסניף של הקופה ששואלת. קריאה בלבד.
-//   { op:'find', dev, q } → { ok, sales:[{ id, reqId, no, dev, at, lines:[{pid,name,qty,unit,fin,pg}], gross, rnd?, chg, debt, pays, retQty, retAmt, retByM, cust?, custName?, docs }] }
+//   המכשיר חייב להיות הרשום על הקופה (devOk – inst), כמו במכירה ובהחזרה, כך שהסניף הוא באמת של מי ששואל.
+//   בלי מזהה הלקוח (cust: true בלבד – לסימון שיש לקוח; השם – ל"לכבוד" בזיכוי). { op:'find', dev, inst, q } → { ok, sales:[{ id, reqId, no, dev, at, lines:[{pid,name,qty,unit,fin,pg}], gross, rnd?, chg, debt, pays, retQty, retAmt, retByM, cust?, custName?, docs }] }
 const FIND_DAYS = 14, FIND_TYPES = ['ir', 'inv', 'rc'];
 async function retFind(db, input, now) {
-  for (const k of Object.keys(input)) if (!['op', 'dev', 'q'].includes(k)) throw bad('bad-input', 'קלט לא תקין');
+  for (const k of Object.keys(input)) if (!['op', 'dev', 'inst', 'q'].includes(k)) throw bad('bad-input', 'קלט לא תקין');
   if (!K.isDev(input.dev)) throw bad('bad-dev', 'קוד קופה לא תקין');
   const n = input.q;
   if (!Number.isInteger(n) || n < 1 || n > 999999999) throw bad('bad-q', 'מספר קבלה לא תקין');
-  const ds = await db.doc('posdev/' + input.dev).get();
-  if (!ds.exists) throw nf('no-dev', 'הקופה לא נמצאה');
-  const br = ds.get('br') || '_';
+  const [ds, cfg] = await Promise.all([db.doc('posdev/' + input.dev).get(), cfgOf(db)]);
+  const br = devOk(ds, input.inst, cfg).br || '_';
   const since = now - FIND_DAYS * DAY;
   const dq = await db.collection('ardoc').where('no', '==', n).limit(30).get();
   const keys = dq.docs.filter((x) => FIND_TYPES.includes(x.get('t')) && (x.get('at') || 0) >= since).map((x) => ({ t: x.get('t'), id: x.id, no: n })).slice(0, 10);
@@ -846,7 +846,7 @@ async function retFind(db, input, now) {
     lines: (d.lines || []).map((l) => ({ pid: l.pid || '', name: String(l.n || ''), qty: l.qty, unit: l.unit, fin: l.fin, pg: Number.isInteger(l.pg) ? l.pg : l.fin })),
     gross: d.gross, chg: d.chg || 0, debt: d.debt || 0, pays: (d.pays || []).map((p) => ({ m: p.m, amt: p.amt })),
     retQty: d.retQty || [], retAmt: d.retAmt || [], retByM: d.retByM || {}, docs: (d.docs || []).map((x) => ({ t: x.t, id: x.id, no: x.no })),
-  }, Number.isInteger(d.rnd) && d.rnd ? { rnd: d.rnd } : {}, d.cust ? { cust: d.cust } : {}, d.custName ? { custName: String(d.custName).slice(0, 80) } : {}));
+  }, Number.isInteger(d.rnd) && d.rnd ? { rnd: d.rnd } : {}, d.cust ? { cust: true } : {}, d.custName ? { custName: String(d.custName).slice(0, 80) } : {}));
   return { ok: true, sales };
 }
 async function retIn(request) {

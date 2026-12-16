@@ -151,10 +151,13 @@ function retApply(saleNo,lines,byM){const M=retMap(),m=M[saleNo]||{q:{},a:{},m:{
 const retpR=()=>jget(K('retp'))||{},retpW=o=>ls(K('retp'),JSON.stringify(o));
 /* 16.12.2026: חיפוש מכירה בשרת לפי המספר שעל הקבלה – מכל הקופות, 14 יום (posReturn op 'find'). מכירה של הקופה הזו – מהרשימה במכשיר.
    מכירה מקופה אחרת מסומנת remote: מספר ההצגה = המספר שעל הקבלה, וההחזרה לא נרשמת ברשימה של המכשיר (שם המספרים של הקופה הזו) */
-PD.findRemote=async q=>{const dev=(()=>{try{return(jget('lp-pos-dev')||{}).dev||''}catch(e){return''}})();if(!dev||!root.fnCall)return[];
- const r=await fn('posReturn',{op:'find',dev,q:+q});const out=[];
+PD.findRemote=async q=>{const o=jget('lp-pos-dev')||{},dev=o.bizId===bizId()&&/^K[1-9][0-9]{0,3}$/.test(o.dev||'')?o.dev:'',inst=ls('lp-pos-inst')||'';if(!dev||!inst||!root.fnCall)return null;
+ const r=await fn('posReturn',{op:'find',dev,inst,q:+q});const out=[];
  for(const x of(r&&Array.isArray(r.sales)?r.sales:[])){
-  if(x.dev===dev){const l=await PD.getSale(x.no);if(l&&(l.srvId===x.id||l.id===x.id)){out.push(l);continue}}
+  /* מכירה של הקופה הזו – העותק במכשיר, עם מה שכבר הוחזר לפי השרת (גם החזרות שנעשו בקופה אחרת) */
+  if(x.dev===dev){const l=await PD.getSale(x.no);if(l&&(l.srvId===x.id||l.id===x.id)){
+   (x.retQty||[]).forEach((v,i)=>{l.retQty[i]=Math.max(l.retQty[i]||0,v||0)});(x.retAmt||[]).forEach((v,i)=>{l.retAmt[i]=Math.max(l.retAmt[i]||0,v||0)});
+   Object.entries(x.retByM||{}).forEach(([k,v])=>{l.retByM[k]=Math.max(l.retByM[k]||0,v||0)});out.push(l);continue}}
   out.push(Object.assign({},x,{remote:true,srvId:x.id,no:+q,lines:(x.lines||[]).map(l=>Object.assign({},l,{fin:l.pg}))}))}
  return out};
 PD.saveReturn=async ret=>{const rm=ret.remote&&ret.remote.remote?ret.remote:null;const s=rm||await PD.getSale(ret.saleNo);if(ret.src==='sale'&&!s)throw fail('no-sale','המכירה לא נמצאה');
