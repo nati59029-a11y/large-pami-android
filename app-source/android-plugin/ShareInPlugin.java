@@ -198,11 +198,15 @@ public class ShareInPlugin extends Plugin {
         String own = getContext().getPackageName();
         for (Uri u : uris) {
             String au = u.getAuthority();
-            if (au == null || au.indexOf('@') >= 0 || au.startsWith(own) || ownProvider(au, own)) {
+            String why = ownWhy(au, own);
+            if (why != null) {
                 // Our own FileProvider (cache + external storage): another app must not make us import our own files
+                android.util.Log.w("ShareIn", "rejected " + why + ": " + au);
                 JSObject b = new JSObject();
                 b.put("name", cleanName(u.getLastPathSegment()));
                 b.put("why", "own");
+                // 16.12.2026: the technical reason, shown small in the dialog (no path, only the provider name)
+                b.put("src", cleanName(why + " " + au));
                 bad.add(b);
                 continue;
             }
@@ -237,6 +241,44 @@ public class ShareInPlugin extends Plugin {
      * true when the provider behind this authority belongs to this app (any of its names).
      * "user@authority" (e.g. 0@...) is rejected before this: ContentResolver strips the user part and would open our own provider.
      */
+    /**
+     * null = the file comes from another app. Otherwise a short reason why it points at our own files.
+     * 16.12.2026: "N@authority" (a file from another profile / user, e.g. Gmail in a work profile) was always rejected.
+     * Now the "N@" part (digits only) is removed and the provider behind it is checked like any other:
+     * rejected only when it is ours. Anything else before "@" is still rejected.
+     */
+    interface Ours {
+        boolean test(String authority);
+    }
+
+    static String ownWhy(String au, String own, Ours isOurs) {
+        if (au == null || au.isEmpty()) {
+            return "none";
+        }
+        int at = au.indexOf('@');
+        if (at >= 0) {
+            String user = au.substring(0, at);
+            au = au.substring(at + 1);
+            if (user.isEmpty() || !user.matches("[0-9]{1,6}") || au.isEmpty() || au.indexOf('@') >= 0) {
+                return "user";
+            }
+        }
+        if (au.equals(own) || au.startsWith(own + ".") || au.startsWith(own + ";")) {
+            return "name";
+        }
+        // A list "a;b" is one provider with several names: each name is checked
+        for (String one : au.split(";")) {
+            if (one.isEmpty() || isOurs.test(one)) {
+                return "pkg";
+            }
+        }
+        return null;
+    }
+
+    private String ownWhy(String au, String own) {
+        return ownWhy(au, own, a -> ownProvider(a, own));
+    }
+
     private boolean ownProvider(String au, String own) {
         try {
             android.content.pm.ProviderInfo pi = getContext().getPackageManager().resolveContentProvider(au, 0);

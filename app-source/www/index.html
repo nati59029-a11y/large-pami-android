@@ -4458,7 +4458,7 @@ const siL=()=>siIn_()?siLoad():[];
 const siN=()=>{if(!isA())return 0;siPrune();return siL().length};
 /* קבלת קבצים: מהתוסף, או (בבדיקות) ישירות. files: [{name, du}] */
 async function siIn(files,meta){meta=meta||{};files=Array.isArray(files)?files:[];
- const bad0=(Array.isArray(meta.rejected)?meta.rejected:[]).map(r=>({name:siName(r&&r.name),why:SIW[r&&r.why]||'הקובץ לא התקבל'}));
+ const bad0=(Array.isArray(meta.rejected)?meta.rejected:[]).map(r=>({name:siName(r&&r.name),why:SIW[r&&r.why]||'הקובץ לא התקבל',src:r&&typeof r.src==='string'?r.src.slice(0,90):''}))/* 16.12.2026: src = הסיבה הטכנית לחסימת קובץ פנימי, באותיות קטנות – לאבחון */;
  if(!siIn_()||!S){SIM.push(...files);SIMx.over+=+meta.over||0;SIMx.bad.push(...bad0);return}
  SIing++;try{siLoad();const rep={ok:0,dup:[],dupQ:[],bad:bad0,over:+meta.over||0};let fs=files;
  if(fs.length>SI_MAX){rep.over+=fs.length-SI_MAX;fs=fs.slice(0,SI_MAX)}
@@ -4489,9 +4489,9 @@ function siShow(rep){rep.dupQ=rep.dupQ||[];const issues=rep.dup.length||rep.bad.
  if(!issues){if(rep.ok||rep.dupQ.length)toast(rep.ok?head+(rep.dupQ.length?' · '+rep.dupQ.length+' כבר בתור':''):rep.dupQ.length+(rep.dupQ.length>1?' מסמכים כבר בתור':' מסמך כבר בתור')+' "מסמכים שהתקבלו"');return}
  rep.dup=rep.dup.concat(rep.dupQ);
  if($('#dlg').open){toast(head+(rep.dup.length?' · '+rep.dup.length+' כבר התקבלו':'')+(rep.over?' · '+rep.over+' מעבר למגבלה':''));return}
- dlg(`<h3>מסמכים ששותפו</h3><p>${head}.</p>${rep.over?`<p class="note neg">שותפו יותר מ-${SI_MAX} קבצים בבת אחת. התקבלו ${SI_MAX} הראשונים, ו-${rep.over} לא התקבלו. שתפו אותם שוב, בחלק נוסף.</p>`:''}${rep.dup.length?`<p><b>כבר התקבל</b> (לא נשמר שוב):</p><ul>${rep.dup.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}${rep.bad.length?`<p><b>לא התקבלו:</b></p><ul>${rep.bad.map(b=>`<li>${esc(b.name)} – ${esc(b.why)}</li>`).join('')}</ul>`:''}<button class="btn w" data-a="closeDlg">הבנתי</button>`)}
+ dlg(`<h3>מסמכים ששותפו</h3><p>${head}.</p>${rep.over?`<p class="note neg">שותפו יותר מ-${SI_MAX} קבצים בבת אחת. התקבלו ${SI_MAX} הראשונים, ו-${rep.over} לא התקבלו. שתפו אותם שוב, בחלק נוסף.</p>`:''}${rep.dup.length?`<p><b>כבר התקבל</b> (לא נשמר שוב):</p><ul>${rep.dup.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}${rep.bad.length?`<p><b>לא התקבלו:</b></p><ul>${rep.bad.map(b=>`<li>${esc(b.name)} – ${esc(b.why)}${b.src?`<br><small class="note" dir="ltr">${esc(b.src)}</small>`:''}</li>`).join('')}</ul>`:''}<button class="btn w" data-a="closeDlg">הבנתי</button>`)}
 /* אחרי כניסה: הקבצים שחיכו בזיכרון נכנסים לתור; זיהוי ממשיך מאיפה שנעצר */
-function siReady(){if(!siIn_())return;siLoad();if(SIM.length||SIMx.bad.length||SIMx.over){const f=SIM.splice(0),m={over:SIMx.over,rejected:SIMx.bad.map(b=>({name:b.name,why:Object.keys(SIW).find(k=>SIW[k]===b.why)||'read'}))};SIMx={over:0,bad:[]};siIn(f,m)}else if(isA())siPump();if(isA()){siRestore();bqRestore()}}
+function siReady(){if(!siIn_())return;siLoad();if(SIM.length||SIMx.bad.length||SIMx.over){const f=SIM.splice(0),m={over:SIMx.over,rejected:SIMx.bad.map(b=>({name:b.name,why:Object.keys(SIW).find(k=>SIW[k]===b.why)||'read',src:b.src}))};SIMx={over:0,bad:[]};siIn(f,m)}else if(isA())siPump();if(isA()){siRestore();bqRestore()}}
 /* התוסף של אנדרואיד */
 const siP=()=>{const C=window.Capacitor;return C&&C.Plugins&&C.Plugins.ShareIn||null};
 function siHook(){const P=siP();if(!P||siHook.on)return;siHook.on=1;try{const r=P.addListener('shareIn',()=>siPull());if(r&&r.catch)r.catch(()=>{})}catch(e){}siPull()}
