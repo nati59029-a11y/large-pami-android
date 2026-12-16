@@ -247,7 +247,7 @@ body.gate{padding:0;background:var(--bg)}
 .fbsplit.one{display:block}
 .fbsplit>form.card{padding:10px;margin:0}
 .fbimgw{position:sticky;top:calc(72px + env(safe-area-inset-top))}
-.fbzb{position:relative;overflow:hidden;touch-action:none;height:calc(100vh - 215px - env(safe-area-inset-top) - env(safe-area-inset-bottom));height:calc(100dvh - 215px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:260px;border:1px solid var(--line);border-radius:10px;background:#2b2e30;cursor:grab}
+.fbzb{position:relative;overflow:hidden;touch-action:none;height:calc(100vh - 215px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--kbo,0px));height:calc(100dvh - 215px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--kbo,0px));min-height:140px;border:1px solid var(--line);border-radius:10px;background:#2b2e30;cursor:grab}
 .fbzb img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;pointer-events:none;user-select:none;-webkit-user-select:none}
 .fbzc{position:absolute;bottom:6px;left:6px;display:flex;gap:4px;z-index:2}
 .fbzc .ib{width:38px;height:38px;border-radius:10px;background:rgba(255,255,255,.92);color:#222;font-size:1.1rem;font-weight:800;border-color:transparent}
@@ -806,10 +806,12 @@ function wbUp(){const nb=document.querySelector('.wbar');if(!nb)return;const on=
 ACT.wtab=el=>{if(!isW())return;const w=el.dataset.w;WS='home';tab(w==='tk'?'tk':w==='rq'?'rq':w==='gr'?'gr':w==='more'?'wkMore':'wk')};
 V.wkMore=()=>({t:'עוד',s:esc((SY.email||'').split('@')[0]),h:`<button class="btn g" style="width:100%" data-a="updChk">בדוק עדכון והתקן</button><button class="btn g" style="width:100%;margin-top:8px" data-a="syOut">התנתק</button><p class="note" style="margin:12px 0 0">הכנסות, הוצאות, סריקה ושאר המסכים נמצאים בבית.</p>`});
 let SCROLL={};
+/* 16.12.2026: רענון ברקע בזמן הקלדה לגיטי – תיבת הכתיבה עצמה לא מוחלפת (sec-layout.js), כדי שהטקסט, הסמן והמקלדת יישארו */
+function mainPut(h){let k=false;try{k=!!(window.__secKeep&&window.__secKeep(h))}catch(e){}if(!k)$('#main').innerHTML=h}
 function render(dir,keep){
  try{catFix()}catch(e){}const c=cur();try{if(c.v!=='brand'&&BR)brFree()}catch(e){}/* 7: שחרור תמונות המיתוג ביציאה מהמסך */const sp=dsPar(),px=sp?V[sp.v](sp.a):null;/* תצוגת מחשב שלב 2: הרשימה (המסך הקודם) מצוירת לפני המסך הנוכחי, כדי שמצב המסך הנוכחי יגבר */const x=V[c.v]?V[c.v](c.a):{t:'?',h:''};
  const y=window.scrollY;
- if(px){const o=document.querySelector('#main>.dsplit>.dspl'),k=sp.v+'|'+(sp.a||''),py=o&&o.dataset.k===k?o.scrollTop:0;$('#main').innerHTML=`<div class="dsplit"><section class="dspl" data-k="${esc(k)}">${px.h}</section><section class="dsmn">${x.h}</section></div>`;const n=$('#main>.dsplit>.dspl');n.scrollTop=py;dsMark(n,c)}else $('#main').innerHTML=x.h;document.body.classList.toggle('dssp',!!px);
+ if(px){const o=document.querySelector('#main>.dsplit>.dspl'),k=sp.v+'|'+(sp.a||''),py=o&&o.dataset.k===k?o.scrollTop:0;mainPut(`<div class="dsplit"><section class="dspl" data-k="${esc(k)}">${px.h}</section><section class="dsmn">${x.h}</section></div>`);const n=$('#main>.dsplit>.dspl');n.scrollTop=py;dsMark(n,c)}else mainPut(x.h);document.body.classList.toggle('dssp',!!px);
  $('#ttl').innerHTML=`${x.s?`<small>${esc(x.s)}</small>`:''}${esc(x.t)}`;
  $('#bk').style.display=NAV.length>1?'':'none';
  const root=NAV[0].v;$$('.bar [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===root));try{wbUp()}catch(e){}try{ALOG.nav(c,x)}catch(e){}
@@ -3797,8 +3799,8 @@ const fbPane=()=>`<div class="fbimgw"><div class="fbzb"><p id="fbimL" class="not
 function fbLoadImg(id){setTimeout(async()=>{const e=document.getElementById('fbim');if(!e)return;const L=()=>document.getElementById('fbimL');
  try{let u=await fbImgHi(id);if(document.getElementById('fbim')!==e)return;if(u&&!imgOk(u)){if(L())L().textContent='התמונה לא תקינה ולא תוצג';return}if(u){e.onload=()=>{const l=L();if(l)l.remove();e.hidden=false;fbPZ(e)};e.src=u}else if(L())L().textContent='אין תמונה לדף הזה'}catch(x){if(L())L().textContent='התמונה לא נטענה'}},0)}
 /* הגדלה והזזה בתוך המשבצת: צביטה, גרירה, גלגלת, הקשה כפולה וכפתורים */
-function fbPZ(img){const box=img.parentElement,P=new Map(),iw=img.naturalWidth,ih=img.naturalHeight;let s=1,x=0,y=0,s0=1,pd=0,pm=null,lt=0,down=null,moved=false;
- const ap=()=>{const bw=box.clientWidth,bh=box.clientHeight,W=iw*s,H=ih*s;x=W<=bw?(bw-W)/2:Math.min(0,Math.max(bw-W,x));y=H<=bh?(bh-H)/2:Math.min(0,Math.max(bh-H,y));img.style.transform=`translate(${x}px,${y}px) scale(${s})`};
+function fbPZ(img){const box=img.parentElement,P=new Map(),iw=img.naturalWidth,ih=img.naturalHeight;let s=1,x=0,y=0,s0=1,pd=0,pm=null,lt=0,down=null,moved=false,RG=null,rz=false;
+ const ap=()=>{const bw=box.clientWidth,bh=box.clientHeight,W=iw*s,H=ih*s;x=W<=bw?(bw-W)/2:Math.min(0,Math.max(bw-W,x));y=H<=bh?(bh-H)/2:Math.min(0,Math.max(bh-H,y));img.style.transform=`translate(${x}px,${y}px) scale(${s})`;if(!rz&&bw&&bh)RG={cx:(bw/2-x)/s,cy:(bh/2-y)/s,w:bw/s,h:bh/s}};
  const fit=()=>{s0=box.clientWidth/iw;s=s0;x=0;y=0;ap()};
  const zm=(f,cx,cy)=>{const mn=Math.min(box.clientWidth/iw,box.clientHeight/ih),ns=Math.min(s0*10,Math.max(mn,s*f));x=cx-(cx-x)*ns/s;y=cy-(cy-y)*ns/s;s=ns;ap()};
  const pt=e=>{const r=box.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
@@ -3811,7 +3813,12 @@ function fbPZ(img){const box=img.parentElement,P=new Map(),iw=img.naturalWidth,i
  box.onpointerup=box.onpointercancel=up;
  box.onwheel=e=>{e.preventDefault();const q=pt(e);zm(e.deltaY<0?1.2:1/1.2,q[0],q[1])};
  box.querySelector('.fbzc').onclick=e=>{const b=e.target.closest('[data-z]');if(!b)return;if(b.dataset.z==='fit')fit();else zm(b.dataset.z==='in'?1.5:1/1.5,box.clientWidth/2,box.clientHeight/2)};
+ /* 16.12.2026 (בעל העסק): כשהמקלדת נפתחת המשבצת מתכווצת מעליה – ומה שנראה בתמונה לפני כן נשאר כולו בתמונה (מקטינים מעט סביב אותו מרכז). כשהמקלדת נסגרת – חוזרים לאותה הגדלה */
+ let bw0=0,bh0=0;try{if(window.FBRO)FBRO.disconnect();window.FBRO=new ResizeObserver(()=>{if(!box.isConnected){FBRO.disconnect();return}const bw=box.clientWidth,bh=box.clientHeight;if(!bw||!bh)return;if(!bw0||!bh0||!RG||(bw===bw0&&bh===bh0)){bw0=bw;bh0=bh;return}bw0=bw;bh0=bh;
+  s0=bw/iw;s=Math.min(s0*10,Math.max(Math.min(bw/iw,bh/ih),Math.min(bw/RG.w,bh/RG.h)));x=bw/2-RG.cx*s;y=bh/2-RG.cy*s;rz=true;ap();rz=false});FBRO.observe(box)}catch(e){}
  fit()}
+/* 16.12.2026: מקלדת שמכסה את המסך בלי לכווץ אותו – הגובה שלה (--kbo) מוקטן ממשבצת התמונה בדפי המשוב */
+if(window.visualViewport){const vv=visualViewport,kb=()=>{const k=Math.max(0,Math.round(innerHeight-vv.height-vv.offsetTop));document.documentElement.style.setProperty('--kbo',(k>80?k:0)+'px')};vv.addEventListener('resize',kb);addEventListener('resize',kb)}
 V.fbRev=id=>{const P=FBL.pend,i=P.findIndex(x=>x.id===id);
  if(i<0)return{t:'בדיקת דף',h:`<p class="note">אין דפים לבדיקה.</p><button class="btn w" data-a="back">חזרה</button>`};
  const p=P[i],busy=p.st==='q'||p.st==='ai';if(!p.man)fbLoadImg(p.id);
@@ -4280,6 +4287,8 @@ async function fileOut(t,name){let du;try{du=await fget(t.file)}catch(e){}if(!du
  if(pgs&&pgs.length)return{name:base+'.pdf',data:await mkScanPdf(pgs),mime:'application/pdf'};
  const b=du2b(du);return{name:base+(MEXT[b.type]||'.bin'),data:new Uint8Array(await b.arrayBuffer()),mime:b.type}}
 async function outSave(o,mode){const C=window.Capacitor;
+ /* 16.12.2026: "שיתוף" באפליקציה פותח מיד את חלון השיתוף של המכשיר, בלי חלון "שמירה בשם" */
+ if(mode==='share'&&isNat()&&C.Plugins.Filesystem&&C.Plugins.Share){try{const r=await C.Plugins.Filesystem.writeFile({path:o.name,data:u8b64(o.data),directory:'CACHE'});await C.Plugins.Share.share({title:o.name,url:r.uri,dialogTitle:'שיתוף המסמך'})}catch(e){const m=String(e&&(e.message||e));if(!/cancel/i.test(m))toast('השיתוף נכשל: '+m)}return}
  if(mode==='dl'&&isNat()&&C.Plugins.SaveFile){try{await C.Plugins.SaveFile.save({filename:o.name,mime:o.mime,data:u8b64(o.data)});toast('✓ נשמר במכשיר')}catch(e){const m=String(e&&(e.message||e));toast(/cancel/i.test(m)?'השמירה בוטלה':'השמירה נכשלה: '+m)}return}
  await saveFile(o.name,o.data,o.mime)}
 async function fileAct(id,mode){const t=S.tx.find(x=>x.id===id);if(!t||!t.file)return toast('אין קובץ מצורף');
@@ -4449,7 +4458,7 @@ const siL=()=>siIn_()?siLoad():[];
 const siN=()=>{if(!isA())return 0;siPrune();return siL().length};
 /* קבלת קבצים: מהתוסף, או (בבדיקות) ישירות. files: [{name, du}] */
 async function siIn(files,meta){meta=meta||{};files=Array.isArray(files)?files:[];
- const bad0=(Array.isArray(meta.rejected)?meta.rejected:[]).map(r=>({name:siName(r&&r.name),why:SIW[r&&r.why]||'הקובץ לא התקבל'}));
+ const bad0=(Array.isArray(meta.rejected)?meta.rejected:[]).map(r=>({name:siName(r&&r.name),why:SIW[r&&r.why]||'הקובץ לא התקבל',src:r&&typeof r.src==='string'?r.src.slice(0,90):''}))/* 16.12.2026: src = הסיבה הטכנית לחסימת קובץ פנימי, באותיות קטנות – לאבחון */;
  if(!siIn_()||!S){SIM.push(...files);SIMx.over+=+meta.over||0;SIMx.bad.push(...bad0);return}
  SIing++;try{siLoad();const rep={ok:0,dup:[],dupQ:[],bad:bad0,over:+meta.over||0};let fs=files;
  if(fs.length>SI_MAX){rep.over+=fs.length-SI_MAX;fs=fs.slice(0,SI_MAX)}
@@ -4480,9 +4489,9 @@ function siShow(rep){rep.dupQ=rep.dupQ||[];const issues=rep.dup.length||rep.bad.
  if(!issues){if(rep.ok||rep.dupQ.length)toast(rep.ok?head+(rep.dupQ.length?' · '+rep.dupQ.length+' כבר בתור':''):rep.dupQ.length+(rep.dupQ.length>1?' מסמכים כבר בתור':' מסמך כבר בתור')+' "מסמכים שהתקבלו"');return}
  rep.dup=rep.dup.concat(rep.dupQ);
  if($('#dlg').open){toast(head+(rep.dup.length?' · '+rep.dup.length+' כבר התקבלו':'')+(rep.over?' · '+rep.over+' מעבר למגבלה':''));return}
- dlg(`<h3>מסמכים ששותפו</h3><p>${head}.</p>${rep.over?`<p class="note neg">שותפו יותר מ-${SI_MAX} קבצים בבת אחת. התקבלו ${SI_MAX} הראשונים, ו-${rep.over} לא התקבלו. שתפו אותם שוב, בחלק נוסף.</p>`:''}${rep.dup.length?`<p><b>כבר התקבל</b> (לא נשמר שוב):</p><ul>${rep.dup.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}${rep.bad.length?`<p><b>לא התקבלו:</b></p><ul>${rep.bad.map(b=>`<li>${esc(b.name)} – ${esc(b.why)}</li>`).join('')}</ul>`:''}<button class="btn w" data-a="closeDlg">הבנתי</button>`)}
+ dlg(`<h3>מסמכים ששותפו</h3><p>${head}.</p>${rep.over?`<p class="note neg">שותפו יותר מ-${SI_MAX} קבצים בבת אחת. התקבלו ${SI_MAX} הראשונים, ו-${rep.over} לא התקבלו. שתפו אותם שוב, בחלק נוסף.</p>`:''}${rep.dup.length?`<p><b>כבר התקבל</b> (לא נשמר שוב):</p><ul>${rep.dup.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}${rep.bad.length?`<p><b>לא התקבלו:</b></p><ul>${rep.bad.map(b=>`<li>${esc(b.name)} – ${esc(b.why)}${b.src?`<br><small class="note" dir="ltr">${esc(b.src)}</small>`:''}</li>`).join('')}</ul>`:''}<button class="btn w" data-a="closeDlg">הבנתי</button>`)}
 /* אחרי כניסה: הקבצים שחיכו בזיכרון נכנסים לתור; זיהוי ממשיך מאיפה שנעצר */
-function siReady(){if(!siIn_())return;siLoad();if(SIM.length||SIMx.bad.length||SIMx.over){const f=SIM.splice(0),m={over:SIMx.over,rejected:SIMx.bad.map(b=>({name:b.name,why:Object.keys(SIW).find(k=>SIW[k]===b.why)||'read'}))};SIMx={over:0,bad:[]};siIn(f,m)}else if(isA())siPump();if(isA()){siRestore();bqRestore()}}
+function siReady(){if(!siIn_())return;siLoad();if(SIM.length||SIMx.bad.length||SIMx.over){const f=SIM.splice(0),m={over:SIMx.over,rejected:SIMx.bad.map(b=>({name:b.name,why:Object.keys(SIW).find(k=>SIW[k]===b.why)||'read',src:b.src}))};SIMx={over:0,bad:[]};siIn(f,m)}else if(isA())siPump();if(isA()){siRestore();bqRestore()}}
 /* התוסף של אנדרואיד */
 const siP=()=>{const C=window.Capacitor;return C&&C.Plugins&&C.Plugins.ShareIn||null};
 function siHook(){const P=siP();if(!P||siHook.on)return;siHook.on=1;try{const r=P.addListener('shareIn',()=>siPull());if(r&&r.catch)r.catch(()=>{})}catch(e){}siPull()}

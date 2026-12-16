@@ -183,6 +183,9 @@ async function open(browser, www, o) {
     await page.fill('#secForm textarea', 'תחשבי לעומק על התזרים'); await page.click('#secForm button[value=d]'); await H.settle(page, 600);
     const b2 = bodies.filter((b) => b[0] === 'secChat').pop();
     check(`${w}: "חשבי לעומק" שולח deep=true`, b2 && b2[1].deep === true);
+    // 16.12.2026: השרת עובר לעומק לבד (secState.ad) – הכפתור לא מוצג, ו"שליחה" נשארת
+    const ad = await page.evaluate(() => { const r = () => ['n', 'd'].map((v) => !!document.querySelector('#secForm button[value=' + v + ']')); const st = window.__sec.st; st.ad = true; render(0, true); const on = r(); delete st.ad; render(0, true); return { on, off: r() }; });
+    check(`${w}: ad – בלי "חשבי לעומק", עם "שליחה"; בלי ad – שניהם`, ad.on[0] && !ad.on[1] && ad.off[0] && ad.off[1], ad);
     // סף מוצע ו"לא רלוונטי"
     await page.click('#secChat [data-a=secTh]'); await H.settle(page, 400);
     const th = bodies.filter((b) => b[0] === 'secPrefs').pop();

@@ -196,7 +196,7 @@ function sameName(a, b) {
 }
 // 0.1.51: אבחון רשימת העובדים לסניף (info.hrs.lst) – מספרים ומילים מהרשימה הלבנה בלבד; lstCap – כל lst עד max (1500) תווים
 const avg1 = (a, n) => (n ? Math.round((a / n) * 10) / 10 : null);
-const lst = (r) => Object.assign({ tot: r.tot != null ? r.tot : null, pages: r.pages || 0, noCtl: r.noCtl || 0, grid: r.grid ? 1 : 0, cnt: r.cnt || 0 }, r.pgErr ? { pe: r.pgErr } : {}, r.short ? { short: 1 } : {},
+const lst = (r) => Object.assign({ tot: r.tot != null ? r.tot : null, pages: r.pages || 0, noCtl: r.noCtl || 0, grid: r.grid ? 1 : 0, cnt: r.cnt || 0 }, r.pgErr ? { pe: r.pgErr } : {}, r.short ? { short: 1 } : {}, r.nh ? { nh: r.nh } : {},
   Array.isArray(r.pgs) && r.pgs.length ? { pg: r.pgs } : {}, r.dg && Object.keys(r.dg.k || {}).length ? { ncK: r.dg.k } : {}, r.dg && (r.dg.rc || r.dg.rn) ? { ce: [avg1(r.dg.cc, r.dg.rc), avg1(r.dg.cn, r.dg.rn)] } : {});
 function lstCap(L, max) {
   const M = max || 1500, len = () => JSON.stringify(L).length;

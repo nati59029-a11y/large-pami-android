@@ -495,9 +495,12 @@ function hrsData(id, ym) {
 // hrsVirt=1 – בכל עמוד מצוירת שורה אחת בלבד, ו-.ag-body-viewport לא גולל: רק הגלילה של האב (שגולל באמת) מביאה את שאר השורות.
 // hrsPgStuck=1 – "הבא" לא עושה כלום (העמוד לא מתחלף). hrsPgBack=1 – מעמוד 2 ואילך "הבא" חוזר עמוד אחד אחורה.
 // hrsPgDup=1 – שורת הסיכום מתקדמת, אבל ה-row-index מתחיל מ-0 בכל עמוד (שורות שכבר נאספו). hrsNoCtl=<מזהה> – לעובד הזה אין "שעות לעובד"
+// 0.1.55: hrsLate=<ms> – שורה שמצוירת לראשונה (בכל טעינה של הרשימה) "חצי מצוירת": רק שם וכרטיס, בלי תא הפעולות; התאים והכפתורים מופיעים אחרי ms (כמו ag-grid בכספית האמיתית)
+// hrsHalf=<מזהים, בפסיקים> – השורות של העובדים האלה נשארות "חצי מצוירות" תמיד (סבב בדיקה 1: ag-grid שלא מסיים לצייר – הרשימה short, בלי empty)
 function empGrid(app) {
   const link = localStorage.getItem('hrsLink') === '1', PS = +(localStorage.getItem('hrsPg') || 0), virt = PS && localStorage.getItem('hrsVirt') === '1', H = 40, VIS = virt ? 1 : 2;
   let pg = 0;
+  const late = +(localStorage.getItem('hrsLate') || 0), ripe = new Set(), half = (localStorage.getItem('hrsHalf') || '').split(',').filter(Boolean);
   const RTL = { first: 'last', previous: 'next', next: 'previous', last: 'first' };
   const btn = (ref, lbl, ic, dis) => '<div class="ag-button ag-paging-button' + (dis ? ' ag-disabled' : '') + '" ref="' + ref + '" role="button" aria-label="' + lbl + '"' + (dis ? ' aria-disabled="true"' : '') + '><span class="ag-icon ag-icon-' + RTL[ic] + '"></span></div>';
   app.innerHTML = '<div class="employees"><h2>עובדים</h2><div class="custom-control custom-checkbox"><input type="checkbox" id="onlyAct" class="custom-control-input"><label class="custom-control-label" for="onlyAct">הצג רק עובדים פעילים</label></div>'
@@ -513,9 +516,12 @@ function empGrid(app) {
     grid.setAttribute('aria-rowcount', String(L.length + 1));
     cc.style.height = (L.length * H) + 'px';
     const a = virt ? Math.round(vp.scrollTop / H) : Math.floor(vp.scrollTop / H), b = Math.min(L.length, a + VIS + (virt ? 0 : 1));
+    const raw = late > 0 ? L.slice(a, b).map((e, j) => String(kb + a + j)).filter((k) => !ripe.has(k)) : [];
+    if (raw.length) setTimeout(() => { raw.forEach((k) => ripe.add(k)); if (cc.isConnected) draw(); }, late); /* רק אם הרשימה הזו עדיין מוצגת */
+    L.slice(a, b).forEach((e, j) => { if (half.includes(String(e[0]))) raw.push(String(kb + a + j)); });
     cc.innerHTML = L.slice(a, b).map((e, j) => '<div class="ag-row" role="row" row-index="' + (kb + a + j) + '" style="position:absolute;top:' + ((a + j) * H) + 'px;height:' + H + 'px;width:100%">'
-      + '<div class="ag-cell" col-id="name">' + e[1] + '</div><div class="ag-cell" col-id="card">77' + e[0] + '</div><div class="ag-cell" col-id="phone">05' + e[0] + '-7654321</div><div class="ag-cell" col-id="st">' + (e[2] ? 'פעיל' : 'לא פעיל') + '</div>'
-      + '<div class="ag-cell" col-id="act"><button class="btn" data-a="edit" data-id="' + e[0] + '">עריכה</button>' + (String(e[0]) === localStorage.getItem('hrsNoCtl') ? '' : link ? '<a href="#/employee-time-tracks/' + e[0] + '">שעות לעובד</a>' : '<button class="btn" data-a="hours" data-id="' + e[0] + '">שעות לעובד</button>') + '</div></div>').join('');
+      + (raw.includes(String(kb + a + j)) ? '<div class="ag-cell" col-id="name">' + e[1] + '</div><div class="ag-cell" col-id="card">77' + e[0] + '</div><div class="ag-cell" col-id="phone"></div><div class="ag-cell" col-id="st"></div></div>' : '<div class="ag-cell" col-id="name">' + e[1] + '</div><div class="ag-cell" col-id="card">77' + e[0] + '</div><div class="ag-cell" col-id="phone">05' + e[0] + '-7654321</div><div class="ag-cell" col-id="st">' + (e[2] ? 'פעיל' : 'לא פעיל') + '</div>'
+      + '<div class="ag-cell" col-id="act"><button class="btn" data-a="edit" data-id="' + e[0] + '">עריכה</button>' + (String(e[0]) === localStorage.getItem('hrsNoCtl') ? '' : link ? '<a href="#/employee-time-tracks/' + e[0] + '">שעות לעובד</a>' : '<button class="btn" data-a="hours" data-id="' + e[0] + '">שעות לעובד</button>') + '</div></div>')).join('');
     cc.querySelectorAll('button').forEach((x) => { x.onclick = () => { if (x.dataset.a === 'hours') location.hash = '#/employee-time-tracks/' + x.dataset.id; else hit('emp-' + x.dataset.a); }; });
     if (!PS) return;
     document.getElementById('empPgP').innerHTML = '<span class="ag-paging-row-summary-panel"><span ref="lbFirstRowOnPage" class="ag-paging-row-summary-panel-number">' + (L.length ? base + 1 : 0) + '</span> עד <span ref="lbLastRowOnPage" class="ag-paging-row-summary-panel-number">' + (base + L.length) + '</span> מ- <span ref="lbRecordCount" class="ag-paging-row-summary-panel-number">' + A.length + '</span></span>'

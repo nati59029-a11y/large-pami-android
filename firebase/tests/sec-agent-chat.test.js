@@ -218,3 +218,71 @@ describe('תיקון סבב 1 – שומר העלות (הדגל דלוק)', () =
     assert.equal(r.mode, 'ok'); assert.equal(secReqs().length, 1);
   });
 });
+
+// 16.12.2026: פלט גדול לקובץ ארוך, ומעבר לעומק בלי כפתור (המודל המהיר מבקש thinkDeep)
+describe('פלט גדול ומעבר אוטומטי לעומק', () => {
+  const useDoc = async () => (await get(`b/${A}/sec_cfg/use`)) || {};
+  const names = (b) => (((b.tools || [])[0] || {}).functionDeclarations || []).map((d) => d.name);
+  const help = { calls: [{ name: 'getAppHelp', args: { question: 'גיבוי' } }] };
+  it('אחרי שכלי החזיר נתונים – פלט גדול; בסבב הראשון ובדגל כבוי – כמו קודם', async () => {
+    await seed(); await on([M1]);
+    model([help, { text: 'תשובה' }]);
+    await chat(M1, 'איך מגבים?');
+    let q = secReqs();
+    assert.equal(q[0].body.generationConfig.maxOutputTokens, 2048 + AG.THINK_FAST);
+    assert.equal(q[1].body.generationConfig.maxOutputTokens, AG.OUT_BIG + AG.THINK_FAST);
+    GM.state.requests = [];
+    model([help, { text: 'תשובה' }]);
+    await chat(M2, 'איך מגבים?');
+    q = secReqs();
+    assert.equal(q[1].body.generationConfig.maxOutputTokens, 2048);
+    assert.ok(!names(q[0].body).includes('thinkDeep'), 'דגל כבוי – לא מוצע');
+  });
+  it('תקרה נמוכה: הפלט הגדול לא נשלח, והעלות לא עוברת את התקרה', async () => {
+    await seed({ capCents: 45 }); await on([M1]); // יומית 4,500 מילי־סנט
+    model([help, { text: 'תשובה' }]);
+    const r = await chat(M1, 'איך מגבים?');
+    assert.equal(r.mode, 'ok');
+    assert.equal(secReqs()[1].body.generationConfig.maxOutputTokens, 2048 + AG.THINK_FAST);
+  });
+  it('מסמך PDF של 150 שורות נוצר', async () => {
+    await seed(); await on([M1]);
+    const rows = Array.from({ length: 150 }, (_, i) => [{ text: 'ספק ' + i }, { text: '2026-10-01' }, { num: 100 + i }]);
+    model([help, { calls: [{ name: 'makeDocument', args: { kind: 'pdf', title: 'חשבוניות פתוחות', table: { head: ['ספק', 'תאריך', 'יתרה'], rows } } }] }, { text: 'הקובץ מוכן.' }]);
+    const r = await chat(M1, 'תכיני קובץ pdf של כל החשבוניות הפתוחות');
+    assert.equal(r.mode, 'ok'); assert.equal((await lastMsg(M1)).files.length, 1);
+  });
+  it('thinkDeep: עובר למודל האיכותי, מוצע רק בסבב הראשון, והעלות מדויקת', async () => {
+    await seed(); await on([M1]);
+    GM.state.secUsage = { promptTokenCount: 10000, candidatesTokenCount: 1000 };
+    model([{ calls: [{ name: 'thinkDeep', args: {} }, help.calls[0]] }, help, { text: 'מסקנה' }]);
+    const r = await chat(M1, 'למה הרווח ירד?');
+    assert.equal(r.mode, 'ok'); assert.equal(r.reply, 'מסקנה');
+    const q = secReqs();
+    assert.deepEqual(q.map((x) => x.model), ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-pro']);
+    assert.ok(names(q[0].body).includes('thinkDeep')); assert.ok(!names(q[1].body).includes('thinkDeep'));
+    assert.ok(!JSON.stringify(q[1].body.contents).includes('thinkDeep'), 'לא נכנס להיסטוריה');
+    assert.equal((await lastMsg(M1)).auto, true);
+    const AI = require('../functions/lib/sec-ai');
+    assert.equal((await useDoc()).mc, AI.costMc('fast', { in: 10000, out: 1000 }) + AI.costMc('deep', { in: 20000, out: 2000 }));
+  });
+  it('thinkDeep בלי מקום בתקרה: ממשיך במהיר, בלי שגיאה', async () => {
+    await seed({ capCents: 100 }); await on([M1]);
+    model([{ calls: [{ name: 'thinkDeep', args: {} }] }, { text: 'תשובה קצרה' }]);
+    const r = await chat(M1, 'למה הרווח ירד?');
+    assert.equal(r.reply, 'תשובה קצרה');
+    assert.deepEqual(secReqs().map((x) => x.model), ['gemini-2.5-flash', 'gemini-2.5-flash']);
+    assert.equal((await lastMsg(M1)).auto, undefined);
+  });
+  it('נחתך גם בפלט הגדול: הודעה שמסבירה לבקש בחלקים', async () => {
+    await seed(); await on([M1]);
+    model([help, { text: '', finish: 'MAX_TOKENS' }, { text: '' }]);
+    const r = await chat(M1, 'תכיני קובץ pdf ענק');
+    assert.equal(r.mode, 'empty'); assert.match(r.reply, /ארוכה מדי.*בחלקים/);
+  });
+  it('secState: ad רק כשהדגל דלוק', async () => {
+    await seed(); await on([M1]);
+    assert.equal((await fn('secState', M1)).r.ad, true);
+    assert.equal((await fn('secState', M2)).r.ad, undefined);
+  });
+});
