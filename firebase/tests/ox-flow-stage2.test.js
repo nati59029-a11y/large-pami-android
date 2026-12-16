@@ -190,6 +190,22 @@ describe('קישור אוטומטי ללקוח קיים (בלי custId): ת"ז �
       assert.equal(x.r.status, 'OK', x.r.text); assert.equal(x.o.custId, undefined, JSON.stringify(c));
     }
   });
+  it('הערות בודק: טלפון של איש קשר (phx), שם העסק (bn), ת"ז סותרת לא מקשרת (וגם לא לפי שם), לקוח חסום – עובד נחסם ומנהל מקושר', async () => {
+    await prep(async (d) => {
+      await d.doc(`b/${A}/cust/cAutoP`).set({ name: 'מנחם קשר', phone: '0525550020', cts: [{ n: 'נחום', ph: '0525550021' }], phx: ['0525550020', '0525550021'], at: 1 });
+      await d.doc(`b/${A}/cust/cAutoN`).set({ name: 'סעדיה', bn: 'עסק קישור בעמ', phone: '0525550022', at: 1 });
+      await d.doc(`b/${A}/cust/cAutoT`).set({ name: 'לוי סותר', phone: '0525550023', tz: '000111222', at: 1 });
+      await d.doc(`b/${A}/cust/cAutoB`).set({ name: 'עזרא חסום', phone: '0525550024', blk: true, at: 1 });
+    });
+    assert.equal((await ord(E1, 'br1', { name: 'x', phone: '0525550021' })).o.custId, 'cAutoP');
+    assert.equal((await ord(E1, 'br1', { name: 'עסק קישור בעמ', phone: '0525559995' })).o.custId, 'cAutoN');
+    const t = await ord(E1, 'br1', { name: 'לוי סותר', phone: '0525550023', tz: '333444555' });
+    assert.equal(t.r.status, 'OK', t.r.text); assert.equal(t.o.custId, undefined);
+    assert.equal((await ord(E1, 'br1', { name: 'y', phone: '0525550023', tz: '000111222' })).o.custId, 'cAutoT');
+    const b = await ord(E1, 'br1', { name: 'y', phone: '0525550024' });
+    assert.equal(b.r.status, 'PERMISSION_DENIED', b.r.text); assert.match(b.r.text, /cust-blocked/);
+    assert.equal((await ord(MGR, 'br1', { name: 'y', phone: '0525550024' })).o.custId, 'cAutoB');
+  });
   it('custId שנשלח – נשאר כמו שהוא (לא מחפשים)', async () => {
     await prep((d) => d.doc(`b/${A}/cust/cAutoX`).set({ name: 'כלב שלח', phone: '0525550010', at: 1 }));
     const r = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust: { name: 'בנימין קישור', phone: '0525550002' }, custId: 'cAutoX', items: it1 });
