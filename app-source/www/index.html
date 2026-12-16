@@ -2304,7 +2304,7 @@ async function saveFile(name,data,type){const b=new Blob([data],{type}),C=window
 const bkName=()=>'LargePami_Backup_'+stamp()+'.json';
 async function bkSave(mode){let txt;toast('מכין גיבוי…');try{txt=await mkBackup((i,n)=>{if(n>20&&i%20===0)toast('אוסף קבצים '+i+' מתוך '+n)})}catch(e){toast('יצירת הגיבוי נכשלה: '+(e.message||e));return}const C=window.Capacitor,nat=C&&C.isNativePlatform&&C.isNativePlatform();
  if(mode==='device'&&nat&&C.Plugins.SaveFile){try{const u=new TextEncoder().encode(txt);let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));await C.Plugins.SaveFile.save({filename:bkName(),mime:'application/json',data:btoa(s)});S.lastBackup=new Date().toISOString();save();toast('✓ הגיבוי נשמר במכשיר')}catch(e){const m=String(e&&(e.message||e));toast(/cancel/i.test(m)?'השמירה בוטלה, לא נשמר קובץ':'השמירה נכשלה: '+m)}return}
- await saveFile(bkName(),txt,'application/json');S.lastBackup=new Date().toISOString();save()}
+ if(mode==='share'&&nat){if(await shareOut(bkName(),txt,'application/json')===false)return}else await saveFile(bkName(),txt,'application/json');S.lastBackup=new Date().toISOString();save()}
 V.data=()=>{const old=!!localStorage.getItem(OLDKEY),nf=bkFileIds().filter(i=>!/^fb/.test(i)).length,nfb=(FBL.cache||[]).length,adm=typeof isA==='function'&&isA();
  const cl=S.lastCloudBackup?new Date(S.lastCloudBackup).toLocaleString('he-IL'):'';
  return{t:'גיבוי ושחזור',s:'הנתונים שלך',h:`${abkRow()}<div class="card"><p>${S.tx.length} תנועות · ${nf} קבצים מצורפים (חשבוניות ואסמכתאות) · ${nfb} דפי משוב · ${S.subs.length} כרטיסים</p><p class="note">${S.lastBackup?'גיבוי אחרון לקובץ: '+new Date(S.lastBackup).toLocaleString('he-IL'):'עוד לא נוצר גיבוי לקובץ מהמכשיר הזה'}</p><p class="note" style="margin-bottom:0">הגיבוי כולל את כל הנתונים, החשבוניות הסרוקות, דפי המשוב והמדף${typeof S3BK!=='undefined'&&S3BK.on()?', ונתוני סריקת החנות (בלי תמונות)':''}.${typeof S3BK!=='undefined'&&S3BK.warn()?'<br>'+esc(S3BK.warn()):''}</p></div>
@@ -3151,7 +3151,7 @@ async function viewImg(fid,name,du0){let du=du0;if(!du)try{du=await fget(fid)}ca
  v.innerHTML=`<div class="vbar"><button class="btn" data-a="vwClose">חזרה</button><button class="btn g" data-a="vwShare">${pgs.length>1?'שיתוף כקובץ אחד (PDF)':'שיתוף'}</button></div><div class="vimg" style="${pgs.length>1?'display:block;text-align:center':''}">${pgs.map((u,i)=>`<img alt="עמוד ${i+1}" src="${esc(u)}" style="${pgs.length>1?'display:block;margin:0 auto 10px;max-width:100%':''}">`).join('')}</div>`;v.hidden=false}
 function vwClose(){const v=document.getElementById('viewer');if(v)v.remove();VW=null}
 ACT.vwClose=vwClose;
-ACT.vwShare=async()=>{if(!VW)return;try{if(VW.pgs.length===1)saveFile(VW.name+'.jpg',du2b(VW.pgs[0]),'image/jpeg');else saveFile(VW.name+'.pdf',await mkScanPdf(VW.pgs),'application/pdf')}catch(e){toast('היצירה נכשלה: '+(e.message||e))}};
+ACT.vwShare=async()=>{if(!VW)return;try{if(VW.pgs.length===1)await shareOut(VW.name+'.jpg',du2b(VW.pgs[0]),'image/jpeg');else await shareOut(VW.name+'.pdf',await mkScanPdf(VW.pgs),'application/pdf')}catch(e){toast('היצירה נכשלה: '+(e.message||e))}};
 ACT.inbView=el=>{const it=S.inbox.find(x=>x.id===el.dataset.id);if(it)viewImg(it.file,'LargePami_'+it.id)};
 ACT.fileView=el=>{const t=S.tx.find(x=>x.id===el.dataset.id);if(t&&t.file)viewImg(t.file,'LargePami_'+t.id)};
 
@@ -4288,9 +4288,11 @@ async function fileOut(t,name){let du;try{du=await fget(t.file)}catch(e){}if(!du
  const b=du2b(du);return{name:base+(MEXT[b.type]||'.bin'),data:new Uint8Array(await b.arrayBuffer()),mime:b.type}}
 async function outSave(o,mode){const C=window.Capacitor;
  /* 16.12.2026: "שיתוף" באפליקציה פותח מיד את חלון השיתוף של המכשיר, בלי חלון "שמירה בשם" */
- if(mode==='share'&&isNat()&&C.Plugins.Filesystem&&C.Plugins.Share){try{const r=await C.Plugins.Filesystem.writeFile({path:o.name,data:u8b64(o.data),directory:'CACHE'});await C.Plugins.Share.share({title:o.name,url:r.uri,dialogTitle:'שיתוף המסמך'})}catch(e){const m=String(e&&(e.message||e));if(!/cancel/i.test(m))toast('השיתוף נכשל: '+m)}return}
+ if(mode==='share'&&isNat()&&C.Plugins.Filesystem&&C.Plugins.Share){try{const r=await C.Plugins.Filesystem.writeFile({path:o.name,data:u8b64(o.data),directory:'CACHE'});await C.Plugins.Share.share({title:o.name,url:r.uri,dialogTitle:'שיתוף המסמך'});return true}catch(e){const m=String(e&&(e.message||e));if(!/cancel/i.test(m))toast('השיתוף נכשל: '+m);return false}}
  if(mode==='dl'&&isNat()&&C.Plugins.SaveFile){try{await C.Plugins.SaveFile.save({filename:o.name,mime:o.mime,data:u8b64(o.data)});toast('✓ נשמר במכשיר')}catch(e){const m=String(e&&(e.message||e));toast(/cancel/i.test(m)?'השמירה בוטלה':'השמירה נכשלה: '+m)}return}
  await saveFile(o.name,o.data,o.mime)}
+/* 16.12.2026: כל כפתור "שיתוף" של קובץ שנוצר באפליקציה – חלון השיתוף (וואטסאפ, מייל…) בטלפון ובטאבלט; בדפדפן – הורדה, כמו קודם. מחזיר false אם בוטל או נכשל */
+async function shareOut(name,data,type){return outSave({name,data:new Uint8Array(await new Blob([data]).arrayBuffer()),mime:type},'share')}
 async function fileAct(id,mode){const t=S.tx.find(x=>x.id===id);if(!t||!t.file)return toast('אין קובץ מצורף');
  try{const o=await fileOut(t);if(!o)return toast('הקובץ לא נמצא במכשיר');await outSave(o,mode)}catch(e){toast('הפעולה נכשלה: '+(e.message||e))}}
 ACT.fileShare=el=>fileAct(el.dataset.id,'share');
@@ -4329,7 +4331,7 @@ ACT.invxGo=async el=>{const L=invxList();if(!L.length)return;const mode=el.datas
  const skipped=L.length-outs.length;
  if(mode==='dl'||INVX.fmt==='zip'){const zip=mkZip(outs),name=invxName()+'.zip';closeDlg();
   if(mode==='dl'&&isNat()&&window.Capacitor.Plugins.SaveFile){try{await window.Capacitor.Plugins.SaveFile.save({filename:name,mime:'application/zip',data:u8b64(new Uint8Array(await zip.arrayBuffer()))});toast('✓ נשמר במכשיר')}catch(e){const m=String(e&&(e.message||e));toast(/cancel/i.test(m)?'השמירה בוטלה':'השמירה נכשלה: '+m)}}
-  else await saveFile(name,zip,'application/zip');
+  else await shareOut(name,zip,'application/zip');
   if(skipped)toast(skipped+' חשבוניות לא נמצאו במכשיר');return}
  /* קבצים נפרדים, בחלקים */
  let items;
