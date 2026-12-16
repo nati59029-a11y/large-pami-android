@@ -127,7 +127,7 @@ const noHs = (page) => page.evaluate(() => document.documentElement.scrollWidth 
     // ---- שאלה → כרטיס תזכורת → אישור ----
     await tab(page, 'chat');
     await page.fill('#secForm textarea', 'תזכירי לי מחר ב-9 להתקשר לספק'); await page.click('#secForm button[value=n]'); await H.settle(page, 800);
-    check('כרטיס "לקבוע תזכורת?" עם אשר/בטל, ו"↩ תגובה" על התשובה', /לקבוע תזכורת\?/.test(await txt(page, '#secChat')) && !!(await page.$('#secChat [data-a=secCOk][data-id=k7]')) && !!(await page.$('#secChat [data-a=secMrReply][data-id=a9]')));
+    check('כרטיס "לקבוע תזכורת?" עם אשר/בטל, ובלי "↩ תגובה" בשיחה', /לקבוע תזכורת\?/.test(await txt(page, '#secChat')) && !!(await page.$('#secChat [data-a=secCOk][data-id=k7]')) && !(await page.$('#secChat [data-a=secMrReply]')));
     await page.click('#secChat [data-a=secCOk][data-id=k7]'); await H.settle(page, 700);
     const k7 = await page.evaluate(() => { const c = document.querySelector('#secChat [data-card=k7]'); return c ? { st: c.dataset.st, t: c.innerText, btn: c.querySelectorAll('button').length } : null; });
     check('אחרי אישור: "אושר ✓" בלי כפתורים', k7 && k7.st === 'ok' && /אושר ✓/.test(k7.t) && k7.btn === 0, k7);
@@ -147,6 +147,10 @@ const noHs = (page) => page.evaluate(() => document.documentElement.scrollWidth 
     check('כניסה מחדש: אין את השאלה והכרטיס הקודמים, ו"מול העיניים" נטען עם visit:true', last(bodies, 'secLearn', (b) => b.op === 'eyes')[1].visit === true);
     // ---- צ'אט קודם ----
     await tab(page, 'prev');
+    check('"צ\'אט קודם" צמוד ל"שיחה" בלשוניות', await page.evaluate(() => [...document.querySelectorAll('#secTabs [data-v]')].slice(0, 2).map((b) => b.dataset.v).join()) === 'chat,prev');
+    const inV = (w) => page.evaluate((x) => { const a = [...document.querySelectorAll('#secPrev .secmsg')], r = (x === 'last' ? a[a.length - 1] : a[0]).getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: innerHeight, sh: document.documentElement.scrollHeight, n: a.length }; }, w);
+    const lv = await inV('last');
+    check('"צ\'אט קודם": נפתח על ההודעה האחרונה (בתחתית), לא על הישנה', lv.sh > lv.h && lv.bottom <= lv.h && lv.bottom > 0 && (await inV('first')).top < 0, lv);
     const pv = await page.evaluate(() => { const q = (id) => document.querySelector('#secPrev [data-card=' + id + ']'); const f = (id) => { const c = q(id); return c ? { st: c.dataset.st || '', t: c.innerText, btn: c.querySelectorAll('button').length } : null; }; return { k1: f('k1'), k2: f('k2'), k3: f('k3'), rt: f('rt0123456789abcdef'), form: !!document.getElementById('secForm') }; });
     check('"צ\'אט קודם": נטען דרך secChatLoad (limit 30), קריאה בלבד (בלי תיבת שאלה)', (last(bodies, 'secChatLoad') || [0, {}])[1].limit === 30 && !pv.form);
     check('"צ\'אט קודם": כרטיס שאושר – "אושר ✓" בלי כפתורים; שבוטל – "בוטל" בלי כפתורים', pv.k1 && pv.k1.st === 'ok' && /אושר ✓/.test(pv.k1.t) && pv.k1.btn === 0 && pv.k2 && pv.k2.st === 'no' && /בוטל/.test(pv.k2.t) && pv.k2.btn === 0, pv);

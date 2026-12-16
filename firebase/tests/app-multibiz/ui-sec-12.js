@@ -124,7 +124,7 @@ const fakeMic = (page, deny, badStart) => page.evaluate(([d, bs]) => {
     check('מעבר לשונית באמצע הקלטה: המיקרופון שוחרר ולא נשלח תמלול', (await page.evaluate(() => window.__tracks)) === 0 && all(o.bodies, 'secMedia', (b) => b.op === 'stt').length === s0 && all(o.bodies, 'secChat').length === 1 /* 16.11: הקלטה לא נשלחת לבד – רק השליחה הידנית */);
     await page.click('#secTabs [data-v=chat]'); await H.settle(page, 400);
     // --- 🎤 בחלון "↩ תגובה" ---
-    await page.click('#secChat [data-a=secMrReply][data-id=a1]'); await H.settle(page, 400);
+    await page.evaluate(() => ACT.secMrReply({ dataset: { k: 'chat', id: 'a1' } })); await H.settle(page, 400);
     check('חלון "↩ תגובה": כפתור 🎤 ושורת הפרטיות', !!(await page.$('#dlg [data-a=secMrMic]')) && /נשלח לעיבוד ב-AI ונמחק/.test(await txt(page, '#dlg')));
     const c0 = all(o.bodies, 'secChat').length;
     await page.click('#dlg [data-a=secMrMic]'); await H.settle(page, 300); await page.click('#dlg [data-a=secMrMic]'); await H.settle(page, 1400);
@@ -134,7 +134,7 @@ const fakeMic = (page, deny, badStart) => page.evaluate(([d, bs]) => {
     // --- סגירת חלון "↩ תגובה" באמצע הקלטה (ליקוי 3): בכפתור "ביטול" וב-Esc – המיקרופון נסגר ולא נשלח תמלול ---
     for (const how of ['ביטול', 'Esc']) {
       const s1 = all(o.bodies, 'secMedia', (b) => b.op === 'stt').length;
-      await page.click('#secChat [data-a=secMrReply][data-id=a1]'); await H.settle(page, 400);
+      await page.evaluate(() => ACT.secMrReply({ dataset: { k: 'chat', id: 'a1' } })); await H.settle(page, 400);
       await page.click('#dlg [data-a=secMrMic]'); await H.settle(page, 300);
       const rec = (await page.evaluate(() => window.__tracks)) === 1;
       if (how === 'Esc') await page.keyboard.press('Escape'); else await page.click('#dlg [data-a=closeDlg]');
@@ -147,7 +147,7 @@ const fakeMic = (page, deny, badStart) => page.evaluate(([d, bs]) => {
     await page.setInputFiles('[data-c=secImgF]', { name: 'a.png', mimeType: 'image/png', buffer: PNG }); await H.settle(page, 1500);
     let see = last(o.bodies, 'secMedia', (b) => b.op === 'see');
     check('תמונה: see עם JPEG (מוקטן), כיתוב, ובלי נתיב', see && see[1].kind === 'image' && see[1].mime === 'image/jpeg' && see[1].b64.startsWith('/9j/') && see[1].cap === 'חשבונית מהספק' && !see[1].path, see && Object.keys(see[1]));
-    check('"↩ תגובה" מוצג על תשובת המזכירה לתמונה (ליקוי 6)', !!(await page.$('#secChat [data-a=secMrReply][data-k=chat][data-id=img1]')));
+    check('בשיחה אין "↩ תגובה" (גם לא על תשובה לתמונה)', !(await page.$('#secChat [data-a=secMrReply][data-k=chat][data-id=img1]')));
     check('בועת משתמש עם 📷, תשובה וכרטיס "לסריקה"', /📷 חשבונית מהספק/.test(await txt(page, '#secChat')) && /להעביר לסריקה\?/.test(await txt(page, '#secChat')) && !!(await page.$('[data-a=secScOk][data-id=sc1]')));
     await page.evaluate(() => { window.__sg = 0; ACT.scanGo = () => { window.__sg++; }; });
     await page.click('[data-a=secScOk][data-id=sc1]'); await H.settle(page, 800);
