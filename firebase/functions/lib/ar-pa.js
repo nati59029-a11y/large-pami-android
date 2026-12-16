@@ -132,11 +132,9 @@ function bankWhy(bank, ai, bizName) {
     if (c1 != null && c2 != null && c1 !== c2) return 'bank-diff';
     return '';
   }
-  // לפי שם בלבד – רק ביט / פייבוקס, ורק כשאין באסמכתא מספר חשבון
-  if (a.via === 'bit' || a.via === 'paybox') {
-    if (!nameWords(to.name).length) return 'no-payee';
-    return sameName(to.name, b.holder) || sameName(to.name, bizName) ? '' : 'payee-diff';
-  }
+  // 16.12.2026 (החלטת בעל העסק): ביט / פייבוקס בלי מספר חשבון באסמכתא – תמיד למנהל (אין יותר אישור לפי שם המוטב בלבד).
+  //   sameName / no-payee / payee-diff נשארים מיוצאים (תאימות), אבל לא משמשים להחלטה.
+  if (a.via === 'bit' || a.via === 'paybox') return 'no-acct-app';
   return 'no-acct';
 }
 // x: { stop, off (רשמי), arOn (מסמכים פעילים), auth, sus, old, staff, cust:{ n, blk }, ai (aiOf), dateWhy, invD (תאריך החשבונית), match, refDup, dupMail, dayN, custDayN, ownerOk, perm (סיבת חסימה או ''), bankWhy (החלטה 8 – bankWhy() או ''), refInv }
@@ -185,6 +183,7 @@ const WHY = Object.freeze({
   'day-cap': 'הגעתם לתקרה היומית של קבלות אוטומטיות', 'cust-day-cap': 'הגעתם לתקרה היומית של קבלות אוטומטיות ללקוח הזה', owner: 'המנהל שהפעיל את המתג כבר לא מורשה',
   perm: 'אין הרשאה להפיק מסמכים לבד', fail: 'ההפקה נכשלה',
   'no-bank': 'לא מולאו פרטי חשבון הבנק של העסק (בהגדרות אישור הזמנה – "פרטי חשבון בנק להעברה"). בלעדיהם אי אפשר לוודא שהכסף הגיע אליכם, ולכן קבלה לא יוצאת לבד. מלאו מספר חשבון כדי שהקבלות יצאו לבד',
+  'no-acct-app': 'ביט / פייבוקס בלי מספר חשבון באסמכתא – לפי ההחלטה שלך עובר לבדיקה שלך ולא מפיק קבלה לבד',
   'no-acct': 'באסמכתא לא מופיע מספר החשבון שאליו הועבר הכסף – אי אפשר לוודא שהועבר לחשבון של העסק',
   'acct-short': 'מספר החשבון באסמכתא מוסתר כמעט כולו – אי אפשר לוודא שהועבר לחשבון של העסק',
   'acct-diff': 'מספר החשבון באסמכתא שונה ממספר החשבון של העסק', 'branch-diff': 'מספר הסניף באסמכתא שונה מהסניף של העסק',

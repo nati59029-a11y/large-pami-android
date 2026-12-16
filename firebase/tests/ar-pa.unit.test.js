@@ -174,20 +174,14 @@ describe('bankWhy – החלטה 8: הכסף הועבר לחשבון של העס
     assert.equal(bw({ via: 'bank', toAcct: '***', toName: NAME }), 'no-acct');
     assert.equal(bw({ toName: NAME }), 'no-acct');
   });
-  it('ביט / פייבוקס: שם המוטב שווה לבעל החשבון או לשם העסק (גרשיים, רווחים, בע"מ) → מותר', () => {
+  it('16.12: ביט / פייבוקס בלי מספר חשבון → תמיד למנהל, גם כששם המוטב זהה', () => {
     for (const via of ['bit', 'paybox']) {
-      for (const n of ['לארג׳ פעמי בע"מ', "לארג' פעמי", 'לארג פעמי', '  לארג׳   פעמי  בע״מ ', 'לארג׳-פעמי']) assert.equal(bw({ via, toName: n }), '', via + ' ' + n);
+      for (const n of ['לארג׳ פעמי בע"מ', 'לארג פעמי', 'לארג פעמים', '', undefined]) assert.equal(bw({ via, toName: n }), 'no-acct-app', via + ' ' + n);
+      assert.equal(bw({ via, toName: NAME, toAcct: '***' }), 'no-acct-app', 'כוכביות בלי ספרות = אין חשבון');
     }
-    assert.equal(bw({ via: 'bit', toName: 'Large Pami Ltd' }, Object.assign({}, BK, { holder: 'LARGE PAMI' })), '');
-    assert.equal(bw({ via: 'bit', toName: 'לארג פעמי' }, Object.assign({}, BK, { holder: '' })), '', 'בלי בעל חשבון – לפי שם העסק');
-  });
-  it('ביט / פייבוקס: שם דומה אבל שונה / מכיל / חסר → למנהל', () => {
-    for (const n of ['לארג פעמים', 'לארג', 'פעמי לארג', 'לארג פעמי סניף 2', 'מאפיית לארג פעמי', 'לארג פעמי 2']) assert.equal(bw({ via: 'bit', toName: n }), 'payee-diff', n);
-    assert.equal(bw({ via: 'bit' }), 'no-payee');
-    assert.equal(bw({ via: 'paybox', toName: '"" -' }), 'no-payee');
-    assert.equal(bw({ via: 'bit', toName: 'בע"מ' }, Object.assign({}, BK, { holder: 'בע"מ' }), ''), '', 'מילה אחת – לא נמחקת');
-    assert.equal(bw({ via: 'bit', toName: 'משה' }, BK, ''), 'payee-diff', 'שם עסק ריק לא מתאים לכל שם');
-    assert.equal(bw({ via: 'bit', toAcct: '45678877' }), '', 'ביט עם מספר חשבון – נבדק החשבון');
+    assert.equal(bw({ via: 'bit', toName: 'Large Pami Ltd' }, Object.assign({}, BK, { holder: 'LARGE PAMI' })), 'no-acct-app');
+    assert.equal(bw({ via: 'bit', toAcct: '45678877' }), '', 'ביט עם מספר חשבון תואם – נבדק החשבון ומותר');
+    assert.ok(P.WHY['no-acct-app'] || (typeof P.why === 'function' && P.why('no-acct-app')), 'יש הסבר בעברית');
   });
   it('סבב 2: אפסים מובילים במספר מוסתר לא נספרים – לפחות 3 ספרות בעלות משמעות', () => {
     for (const a of ['00***6', '000***6', '0***56', '0000***', '00012***']) assert.equal(bw({ via: 'bank', toAcct: a }), 'acct-short', a);
@@ -201,7 +195,7 @@ describe('bankWhy – החלטה 8: הכסף הועבר לחשבון של העס
       assert.equal(bw({ via, toAcct: '999999', toName: NAME }), 'acct-diff', via + ' + חשבון זר + שם תואם');
       assert.equal(bw({ via, toAcct: '***999', toName: NAME }), 'acct-diff');
       assert.equal(bw({ via, toAcct: '45678877', toBranch: '813', toName: NAME }), 'branch-diff');
-      assert.equal(bw({ via, toAcct: '***', toName: NAME }), '', 'רק כוכביות (בלי ספרות) – לפי שם');
+      assert.equal(bw({ via, toAcct: '***', toName: NAME }), 'no-acct-app', 'רק כוכביות (בלי ספרות) – אין חשבון → למנהל (16.12)');
     }
   });
   it('סבב 2: קוד בנק – כשמופיע וגם בהגדרות ואפשר להשוות בוודאות, חייב להתאים', () => {

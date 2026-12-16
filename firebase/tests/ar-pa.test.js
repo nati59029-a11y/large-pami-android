@@ -457,21 +457,13 @@ describe('החלטה 8: הכסף הועבר לחשבון הבנק של העסק'
     await seed(); await invOf(1170);
     await toMgr(await arrive({ ai: AI({ via: null, toAcct: null }) }), 'no-acct');
   });
-  it('ביט – שם המוטב זהה לבעל החשבון (גרשיים, רווחים) או לשם העסק → קבלה', async () => {
+  it('16.12: ביט / פייבוקס בלי מספר חשבון → למנהל, גם עם שם מוטב זהה', async () => {
     await invOf(1170);
-    assert.equal((await arrive({ ai: AI({ via: 'bit', toAcct: null, toBranch: null, toName: '  עסק  בדיקה בע״מ ' }) })).w.pa, 'rc');
+    await toMgr(await arrive({ ai: AI({ via: 'bit', toAcct: null, toBranch: null, toName: '  עסק  בדיקה בע״מ ' }) }), 'no-acct-app');
     await seed(); await invOf(1170);
-    assert.equal((await arrive({ ai: AI({ via: 'paybox', toAcct: null, toBranch: null, toName: 'עסק בדיקה' }) })).w.pa, 'rc');
-  });
-  it('ביט / פייבוקס – שם דומה אבל שונה / מכיל / חסר → למנהל', async () => {
-    for (const n of ['עסק בדיקות', 'עסק', 'עסק בדיקה נוסף בע"מ']) {
-      await seed(); await invOf(1170);
-      await toMgr(await arrive({ ai: AI({ via: 'bit', toAcct: null, toName: n }) }), 'payee-diff');
-    }
+    await toMgr(await arrive({ ai: AI({ via: 'paybox', toAcct: null, toBranch: null, toName: 'עסק בדיקה' }) }), 'no-acct-app');
     await seed(); await invOf(1170);
-    await toMgr(await arrive({ ai: AI({ via: 'paybox', toAcct: null, toName: null }) }), 'no-payee');
-    await seed(); await invOf(1170);
-    await toMgr(await arrive({ ai: AI({ via: 'bit', toAcct: null, toBranch: null, toName: null }) }), 'no-payee');
+    await toMgr(await arrive({ ai: AI({ via: 'bit', toAcct: null, toBranch: null, toName: null }) }), 'no-acct-app');
   });
   it('סבב 2: ביט / פייבוקס עם מספר חשבון זר ושם תואם → למנהל (החשבון נבדק תמיד)', async () => {
     await invOf(1170);
