@@ -2,7 +2,8 @@
    או אנדרואיד עם USB / בלוטות' / רשת) מדפיס קבלות שקופה אחרת (טאבלט / טלפון בלי מדפסת, מדפסת {type:'remote'}) שולחת בענן.
    השולח – pos-devices.js (remotePrint). כאן – רק צד התחנה:
      הגדרה במכשיר "המכשיר הזה = תחנת הדפסת קבלות" (localStorage 'lp-pos-rst': {on, biz} – לעסק שבו הופעלה). מותר רק כשיש למכשיר מדפסת מקומית (לא 'remote').
-     כשהיא דולקת והמשתמש מורשה לקופה (pos / posMgr, בעסק עם התוספת): לולאה ברקע בכל מסך – כל 3 שניות כשהמסך גלוי, כל 15 שניות ברקע.
+     כשהיא דולקת והמשתמש מורשה לקופה (pos / posMgr, בעסק עם התוספת): לולאה ברקע בכל מסך – כל 3 שניות – גם כשהלשונית ברקע (16.12: היה 15 שניות ברקע, ו-Chrome מאט שעונים של לשונית ברקע עד פעם בדקה – הקבלה הגיעה באיחור;
+     עכשיו השעון רץ ב-Worker, ש-Chrome לא מאט כך, ו-setTimeout רגיל נשאר כגיבוי).
      "דופק" b/{bizId}/posprns/main {by, at, on, name} כל 30 שניות (השולח: אין עדכון 90 שניות = אין תחנה).
      תפיסה אטומית של עבודה 'new' ב-posprnq (PATCH עם currentDocument.updateTime; החוקים: new → taken רק עם tk = המשתמש), הדפסה
      ב-LpPosHw.print דרך התור של Devices (לא מתערבב עם הדפסה מקומית), ואז done / err (code: PAPER_OUT / OFFLINE / ERROR / expired).
@@ -73,6 +74,14 @@ async function clean(){W.cl=now();try{const r=await qry('IN',{arrayValue:{values
   const old=st==='done'||st==='err'?now()-(Date.parse(doc.updateTime)||now())>KEEP:now()-(Date.parse(doc.createTime)||now())>STUCK&&now()-(+fv(doc,'at')||now())>STUCK+60000;
   if(old)await fsx('/posprnq/'+did(doc),{method:'DELETE'}).catch(()=>{})}}catch(e){}}
 const hidden=()=>document.visibilityState==='hidden';
+/* שעון שלא מואט ברקע: Worker קטן (Blob) שולח הודעה כשהזמן עבר. בלי Worker (או שנכשל) – setTimeout רגיל.
+   גם setTimeout גיבוי תמיד רץ במקביל; מה שמגיע ראשון מפעיל את הסבב, והשני מתבטל (tok) */
+let WK=null,tok=0;
+try{if(typeof Worker==='function'&&root.Blob&&root.URL&&typeof URL.createObjectURL==='function'){
+ WK=new Worker(URL.createObjectURL(new Blob(['let t=0;onmessage=e=>{clearTimeout(t);const d=e.data||{};if(d.ms>=0)t=setTimeout(()=>postMessage(d.k),d.ms)}'],{type:'text/javascript'})));
+ WK.onmessage=e=>fire(e.data);WK.onerror=()=>{WK=null}}}catch(e){WK=null}
+function fire(k){if(k!==tok)return;tok=0;clearTimeout(W.t);W.t=null;tick()}
+function sched(ms){const k=++tok;clearTimeout(W.t);W.t=setTimeout(()=>fire(k),ms);if(WK){try{WK.postMessage({k,ms})}catch(e){WK=null}}}
 async function tick(){let wait=15000,lk=0;
  try{const c=cfg();
   if(!c.on||!can()){W.err='';if(c.on===false&&W.hbOn===true){try{await beat(false,true)}catch(e){}}return}
@@ -86,14 +95,14 @@ async function tick(){let wait=15000,lk=0;
   if(W.pf.length)await finRetry();
   for(const doc of L)await one(doc);
   if(now()-W.cl>CLEAN)await clean();
-  wait=L.length?300:hidden()?15000:3000}
+  wait=L.length?300:3000}
  catch(e){W.busy=0;wait=30000}
- finally{if(lk)W.lk=0;dot();clearTimeout(W.t);W.t=setTimeout(tick,wait)}}
-function kick(ms){clearTimeout(W.t);W.t=setTimeout(tick,ms||0)}
+ finally{if(lk)W.lk=0;dot();sched(wait)}}
+function kick(ms){sched(ms||0)}
 function setCfg(o){const on=!!(o&&o.on===true);try{localStorage.setItem(KEY,JSON.stringify({on,biz:String(SY&&SY.bizId||'')}))}catch(e){}W.err='';dot();
  if(!on){W.hbOn=null;beat(false,true).catch(()=>{})}else W.hbOn=null;kick(300)}
 document.addEventListener('visibilitychange',()=>{if(!hidden()&&cfg().on)kick(200)});
 root.addEventListener('lp-biz-change',()=>{W.hbOn=null;W.hb=0;W.cl=0;W.err='';kick(3000)});
-setTimeout(tick,6000);
+sched(6000);
 root.PosRst={cfg,setCfg,why,state,can,W,station:f=>{const d=D();return d&&typeof d.station==='function'?d.station(f):Promise.resolve(null)}};
 })(window);
