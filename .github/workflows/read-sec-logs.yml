@@ -1,5 +1,5 @@
 name: Read secretary function logs (read-only)
-# Reads only (16.12.2026, Webhook check): requests and warnings of secWaHook in the last 3 hours. Changes nothing.
+# Reads only (16.12.2026, WA connect check): requests and warnings of secWaHook in the last 3 hours. Changes nothing.
 on:
   push:
     branches: ["fix/wa-hook-logs"]
@@ -19,15 +19,41 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
           PROJECT=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["project_id"])' "$RUNNER_TEMP/sa.json")
           gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
-          BASE='resource.type="cloud_run_revision" AND resource.labels.service_name="secwahook" AND timestamp>="'$(date -u -d '-3 hours' +%Y-%m-%dT%H:%M:%SZ)'"'
-          mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/(verify_token|challenge)=[^& ]*/\1=<hidden>/g' | cut -c1-200; }
-          echo "== secWaHook requests (3h): time, method, status =="
-          gcloud logging read "$BASE AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 50 \
-            --format='value(timestamp,httpRequest.requestMethod,httpRequest.status)' | mask
-          echo "== secWaHook warnings/errors (3h) =="
-          gcloud logging read "$BASE AND severity>=WARNING" --project "$PROJECT" --limit 30 \
-            --format='value(timestamp,severity,jsonPayload.message,jsonPayload.reason,textPayload)' | mask
-          echo "== Secret versions in use by secwahook revision =="
-          gcloud run services describe secwahook --region us-central1 --project "$PROJECT" --format='value(spec.template.spec.containers[0].env)' 2>&1 | grep -o -E "WA_[A-Z_]+[^,]*version[^,]*" | head; true
-          echo "== WA_VERIFY_TOKEN versions (state only) =="
-          gcloud secrets versions list WA_VERIFY_TOKEN --project "$PROJECT" --format='value(name,state,createTime)' 2>&1 | head -5
+          SINCE=$(date -u -d '-2 hours' +%Y-%m-%dT%H:%M:%SZ)
+          mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/(code|token|verify_token|challenge|s)=[^& ]*/\1=<hidden>/g' | cut -c1-220; }
+          for SVC in secwaespage secwaes; do
+            echo "== $SVC requests (2h): time, method, status =="
+            gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"$SVC\" AND timestamp>=\"$SINCE\" AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 30 \
+              --format='value(timestamp,httpRequest.requestMethod,httpRequest.status)' | mask
+            echo "== $SVC app logs (2h) =="
+            gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"$SVC\" AND timestamp>=\"$SINCE\" AND NOT log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 40 \
+              --format='value(timestamp,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.ev,jsonPayload.waba,jsonPayload.pnid,textPayload)' | mask
+          done
+          echo "== waEs entries in sec_log (last 2h): time, act, note =="
+          TOK=$(gcloud auth print-access-token)
+          python3 - "$PROJECT" "$TOK" <<'PY'
+          import json, sys, time, urllib.request
+          proj, tok = sys.argv[1], sys.argv[2]
+          base = f"https://firestore.googleapis.com/v1/projects/{proj}/databases/(default)/documents"
+          def call(url, body=None):
+              r = urllib.request.Request(url, data=json.dumps(body).encode() if body else None, headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json"})
+              return json.load(urllib.request.urlopen(r))
+          since = int(time.time() * 1000) - 2 * 3600 * 1000
+          parents = [base]
+          try:
+              for d in call(base + "/b?pageSize=50&mask.fieldPaths=name").get("documents", []):
+                  parents.append(base + "/" + d["name"].split("/documents/", 1)[1])
+          except Exception as e:
+              print("list b failed", type(e).__name__)
+          for par in parents:
+              q = {"structuredQuery": {"from": [{"collectionId": "sec_log"}], "where": {"fieldFilter": {"field": {"fieldPath": "t"}, "op": "GREATER_THAN", "value": {"integerValue": str(since)}}}, "limit": 50}}
+              try:
+                  for row in call(par + ":runQuery", q):
+                      f = (row.get("document") or {}).get("fields") or {}
+                      act = f.get("act", {}).get("stringValue", "")
+                      if act.startswith("waEs") or f.get("ch", {}).get("stringValue") == "wa":
+                          t = int(f.get("t", {}).get("integerValue", "0")) // 1000
+                          print(time.strftime("%H:%M:%S", time.gmtime(t)), par.rsplit("/", 1)[-1][:8], act, f.get("note", {}).get("stringValue", ""))
+              except Exception as e:
+                  print("query failed", par.rsplit("/", 1)[-1][:8], type(e).__name__)
+          PY
