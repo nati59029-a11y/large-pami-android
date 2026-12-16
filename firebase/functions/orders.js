@@ -1308,7 +1308,25 @@ async function createOrder(request) {
   const custId = input.custId == null || input.custId === '' ? '' : idOf(input.custId, 'לקוח');
   const disc = discIn(input.disc);
   if (input.cell !== undefined) needCell(w);
-  return createCore(T.tdb(), w, { reqId, br, cust, raw, note, custId, input, disc, brChk: true });
+  const db = T.tdb();
+  const cid = custId || await autoCust(db, cust); // 16.12.2026: לקוח שנכתב ידנית – מקושר ללקוח קיים (ואז גם בדיקת הסניף, החסימה והמחירים שלו)
+  return createCore(db, w, { reqId, br, cust, raw, note, custId: cid, input, disc, brChk: true });
+}
+// 16.12.2026 (בקשת בעל העסק): הזמנה מהאפליקציה בלי custId – מחפשים לקוח קיים: ת"ז → טלפון (ראשי או נוסף) → שם מדויק.
+// מקשרים רק כשיש התאמה אחת בלבד. טלפון שמתאים לכמה לקוחות – לא מקשרים (וגם לא ממשיכים לשם). mv = לקוח שהועבר – לא מועמד.
+// רק createOrder (האפליקציה). האתר, המזכירה, הצעות המחיר וקישור ההזמנה – בלי שינוי.
+async function autoCust(db, cust) {
+  const live = (s) => s.docs.filter((d) => !d.get('mv'));
+  if (cust.tz) { const t = await db.doc('cust/t' + cust.tz).get(); if (t.exists && !t.get('mv')) return t.id; }
+  if (cust.phone) {
+    const [a, b] = await Promise.all([db.collection('cust').where('phone', '==', cust.phone).limit(3).get(), db.collection('cust').where('phs', 'array-contains', cust.phone).limit(3).get()]);
+    const ids = [...new Set(live(a).concat(live(b)).map((d) => d.id))];
+    if (ids.length) return ids.length === 1 ? ids[0] : '';
+  }
+  const nm = typeof cust.name === 'string' ? cust.name.trim() : '';
+  if (!nm) return '';
+  const L = live(await db.collection('cust').where('name', '==', nm).limit(3).get());
+  return L.length === 1 ? L[0].id : '';
 }
 // 15.11.2026 (המזכירה, שלב ג/6): גוף הטרנזקציה של createOrder – בלי בדיקת הרשאות ובלי ניקוי קלט (הקורא אחראי לשניהם).
 // w = היוצר: { uid, name, branches, activeBr, mine, biz? } (by/byName בהזמנה). p = { reqId, br, cust, raw, note, custId, input, src?, sec? }.
