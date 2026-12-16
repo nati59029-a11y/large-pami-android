@@ -173,8 +173,8 @@ const grossNow=()=>{const e=document.querySelector('#obsum .amt');if(!e)return N
 function tdCalc(D){const v=nv(TD.v),cur=+D.disc||0,G=grossNow(),G0=cur<100?G/(1-cur/100):NaN;if(!(v>=0))return{err:''};
  if(TD.m==='pct'){if(!(v>=0&&v<100))return{err:'אחוז בין 0 ל-100'};const d=Math.round(v*100)/100;return{d,txt:isFinite(G0)?`לתשלום כ-${ils(Math.round(G0*(100-d))/100)}`:''}}
  if(!(G0>0))return{err:'אין סכום'};if(v>G0)return{err:'הסכום גבוה מהסכום בלי הנחה ('+ils(G0)+')'};const d=Math.round((1-v/G0)*10000)/100,g=Math.round(G0*(100-d))/100;
- // ההנחה נשמרת כאחוז (2 ספרות) – הסכום בפועל יכול לסטות באגורות מהמוקלד. מציגים את מה שיתקבל; הסכום המדויק – בסיכום אחרי האישור
- return{d,txt:`הנחה ${d}% · לתשלום ${Math.abs(g-v)<0.005?'':'כ-'}${ils(g)}`}}
+ // ההנחה נשמרת כאחוז (2 ספרות) – הסכום בפועל יכול לסטות באגורות מהמוקלד. השרת מחשב לפני מע"מ ומעגל – לכן תמיד "כ-"; הסכום המדויק – בסיכום אחרי האישור
+ return{d,txt:`הנחה ${d}% · לתשלום כ-${ils(g)} (הסכום המדויק – בסיכום אחרי האישור)`}}
 const tdH=D=>!TD||TD.d!==D?'':`<div class="oxf-pop" id="oxftd"><div class="chips">${[['amt','סכום חדש'],['pct','הנחה %']].map(([k,l])=>`<button type="button" class="chip${TD.m===k?' on':''}" data-a="oxfTm" data-m="${k}" aria-pressed="${TD.m===k}">${l}</button>`).join('')}</div>
  <label class="f"><span>${TD.m==='pct'?'אחוז הנחה על כל ההזמנה':'סכום לתשלום אחרי הנחה ₪'}</span><input data-i="oxfTv" id="oxftv" inputmode="decimal" value="${esc(TD.v)}" autocomplete="off"></label><div class="oxf-pv"><span class="note" id="oxftpv"></span><span>${+D.disc?'<button type="button" class="btn g s" data-a="oxfT0">בלי הנחה</button> ':''}<button type="button" class="btn g s" data-a="oxfTX">ביטול</button> <button type="button" class="btn s" data-a="oxfTok">אישור</button></span></div></div>`;
 const tdPaint=()=>{const D=O.draft,e=document.getElementById('oxftdw'),hn=document.getElementById('oxfthint');if(hn)hn.hidden=!!TD;if(D&&e){e.innerHTML=tdH(D)+(+D.disc&&!TD?`<p class="note" style="margin:4px 2px">הנחה ${D.disc}% על כל ההזמנה</p>`:'')}};
