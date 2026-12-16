@@ -1171,7 +1171,7 @@ exports.secWaHook = onRequest({ region: LEGACY_REGION, secrets: [WA_APP_SECRET, 
     if (!res.headersSent) res.status(500).set('Content-Type', 'text/plain; charset=utf-8').send('error'); // Meta תנסה שוב; הכפולה תיעצר לפי מזהה ההודעה
   }
 });
-exports.secWaWork = onDocumentCreated({ document: 'sec_waq/{qid}', region: NEW_REGION, retry: false, timeoutSeconds: 180, memory: '512MiB', maxInstances: 3, secrets: [AI.GEMINI_API_KEY, WA_ACCESS_TOKEN, WT.WA_TOK_KEY] }, async (ev) => {
+exports.secWaWork = onDocumentCreated({ document: 'sec_waq/{qid}', region: NEW_REGION, retry: false, timeoutSeconds: 180, memory: '512MiB', maxInstances: 3, secrets: [AI.GEMINI_API_KEY, WA_ACCESS_TOKEN, WT.WA_TOK_KEY, ...require('./lib/ar-send').MAIL_SECRETS] }, async (ev) => { // MAIL_SECRETS (16.12.2026): קבלה אוטומטית מאסמכתא נשלחת במייל (secretary-pa.js)
   const s = ev.data;
   const d = s && s.data ? s.data() : null;
   if (!d || typeof d.biz !== 'string' || typeof d.id !== 'string' || !ID_RE.test(d.id)) return;

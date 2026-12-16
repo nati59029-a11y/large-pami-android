@@ -1,0 +1,147 @@
+'use strict';
+// קבלה אוטומטית מאסמכתא של לקוח (16.12.2026, סבב 1): firebase/functions/lib/ar-pa.js – בדיקות יחידה, בלי אמולטור ובלי רשת.
+// סכום → אגורות, בחירת החשבונית (רק התאמה מדויקת לחשבונית פתוחה אחת), תאריך, מטבע, אמצעי תשלום (רק העברה), וכל סיבות "לא לבד" (paNo).
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const P = require('../functions/lib/ar-pa');
+
+const NOW = Date.UTC(2026, 11, 16, 10, 0, 0);
+const inv = (id, open, o) => Object.assign({ id, open, dr: true }, o || {});
+// מצב "הכול תקין" – כל בדיקה משנה פרט אחד
+const OK = () => ({ stop: false, arOn: true, off: true, auth: true, sus: false, old: false, cust: { n: 1, blk: false }, ai: P.aiOf({ method: 'transfer', amt: 1170, cur: 'ILS', date: '2026-12-15' }),
+  dateWhy: '', match: { inv: 'invO1' }, refDup: false, dupMail: false, dayN: 0, custDayN: 0, ownerOk: true, perm: '' });
+const no = (patch) => P.paNo(Object.assign(OK(), patch));
+
+describe('agOf – סכום לאגורות', () => {
+  it('מספרים תקינים, כולל 0.1+0.2 ועד שתי ספרות אחרי הנקודה', () => {
+    assert.equal(P.agOf(1170), 117000);
+    assert.equal(P.agOf(1169.99), 116999);
+    assert.equal(P.agOf(0.1 + 0.2), 30);
+    assert.equal(P.agOf(0.01), 1);
+    assert.equal(P.agOf(1000000), 100000000);
+  });
+  it('לא תקין → null: שלוש ספרות אחרי הנקודה, שלילי, אפס, null, מחרוזת, NaN, מעל התקרה', () => {
+    for (const v of [1.005, 12.345, -5, 0, null, undefined, '1170', NaN, Infinity, 1000000.01, {}]) assert.equal(P.agOf(v), null, String(v));
+  });
+});
+
+describe('matchOne – רק חשבונית פתוחה אחת בסכום מדויק', () => {
+  const cases = [
+    ['אין חשבוניות', [], 117000, { why: 'no-open' }],
+    ['אחת תואמת', [inv('a', 117000)], 117000, { inv: 'a', open: 117000 }],
+    ['אחת תואמת מתוך כמה', [inv('a', 50000), inv('b', 117000)], 117000, { inv: 'b', open: 117000 }],
+    ['שתיים באותו סכום', [inv('a', 117000), inv('b', 117000)], 117000, { why: 'multi-match' }],
+    ['סכום של שתיים', [inv('a', 70000), inv('b', 47000)], 117000, { why: 'multi-sum' }],
+    ['תשלום חלקי', [inv('a', 117000)], 116999, { why: 'partial' }],
+    ['עודף', [inv('a', 117000)], 117001, { why: 'over' }],
+    ['מבוטלת לא נחשבת', [inv('a', 117000, { void: { at: 1 } })], 117000, { why: 'no-open' }],
+    ['קבלה (לא חוב) לא נחשבת', [inv('a', 117000, { dr: false })], 117000, { why: 'no-open' }],
+    ['סגורה (open 0) לא נחשבת', [inv('a', 0)], 117000, { why: 'no-open' }],
+    ['סכום חסר', [inv('a', 117000)], null, { why: 'amt' }],
+    ['רשימה לא תקינה', null, 117000, { why: 'no-open' }],
+  ];
+  for (const [name, L, ag, want] of cases) it(name, () => assert.deepEqual(P.matchOne(L, ag), want));
+});
+
+describe('dateWhy – תאריך האסמכתא', () => {
+  it('תקין: היום, אתמול, לפני 30 יום', () => {
+    for (const d of ['2026-12-16', '2026-12-15', '2026-11-16']) assert.equal(P.dateWhy(d, NOW), '', d);
+  });
+  it('חסר / לא תקין / עתידי / ישן', () => {
+    assert.equal(P.dateWhy(null, NOW), 'no-date');
+    assert.equal(P.dateWhy('', NOW), 'no-date');
+    assert.equal(P.dateWhy('16/12/2026', NOW), 'bad-date');
+    assert.equal(P.dateWhy('2026-02-30', NOW), 'bad-date');
+    assert.equal(P.dateWhy('2026-12-20', NOW), 'date-future');
+    assert.equal(P.dateWhy('2026-10-01', NOW), 'date-old');
+  });
+});
+
+describe('aiOf – תשובת המודל מנוקה', () => {
+  it('העברה בשקלים', () => {
+    const a = P.aiOf({ method: 'transfer', amt: 1170.5, cur: 'ils', date: '2026-12-15', ref: '12-34 56', payer: 'משה‮' });
+    assert.deepEqual(a, { proof: true, method: 'transfer', amt: 1170.5, ag: 117050, date: '2026-12-15', cur: 'ILS', ref: '123456', payer: 'משה' });
+  });
+  it('לא אסמכתא: other / חסר / קלט לא אובייקט', () => {
+    assert.equal(P.aiOf({ method: 'other', amt: 5 }).proof, false);
+    assert.equal(P.aiOf({ amt: 5 }).proof, false);
+    assert.equal(P.aiOf(null).proof, false);
+    assert.equal(P.aiOf([1]).proof, false);
+  });
+  it('סכום לא תקין → ag null; מספר אסמכתא עם תווים אחרים → ריק', () => {
+    const a = P.aiOf({ method: 'transfer', amt: 12.345, ref: 'abc<script>' });
+    assert.equal(a.ag, null); assert.equal(a.amt, null); assert.equal(a.ref, '');
+  });
+});
+
+describe('paNo – כל סיבה בנפרד', () => {
+  it('הכול תקין → מותר לבד', () => assert.deepEqual(no({}), []));
+  const cases = [
+    ['עצור הכל', { stop: true }, 'stop'],
+    ['מסמכים כבויים', { arOn: false }, 'ar-off'],
+    ['מצב טיוטה', { off: false }, 'draft'],
+    ['מייל לא מאומת', { auth: false }, 'not-auth'],
+    ['חשוד', { sus: true }, 'sus'],
+    ['ישן', { old: true }, 'old'],
+    ['שולח לא לקוח', { cust: { n: 0 } }, 'no-cust'],
+    ['כמה לקוחות', { cust: { n: 2 } }, 'multi-cust'],
+    ['לקוח חסום', { cust: { n: 1, blk: true } }, 'cust-blk'],
+    ['אשראי', { ai: P.aiOf({ method: 'card', amt: 1170, cur: 'ILS' }) }, 'method'],
+    ['צ\'ק', { ai: P.aiOf({ method: 'chq', amt: 1170, cur: 'ILS' }) }, 'method'],
+    ['מזומן', { ai: P.aiOf({ method: 'cash', amt: 1170, cur: 'ILS' }) }, 'method'],
+    ['סכום חסר', { ai: P.aiOf({ method: 'transfer', amt: null, cur: 'ILS' }) }, 'amt'],
+    ['מטבע זר', { ai: P.aiOf({ method: 'transfer', amt: 1170, cur: 'USD' }) }, 'cur'],
+    ['מטבע לא ידוע', { ai: P.aiOf({ method: 'transfer', amt: 1170 }) }, 'cur'],
+    ['תאריך עתידי', { dateWhy: 'date-future' }, 'date-future'],
+    ['תאריך ישן', { dateWhy: 'date-old' }, 'date-old'],
+    ['שתי חשבוניות באותו סכום', { match: { why: 'multi-match' } }, 'multi-match'],
+    ['תשלום חלקי', { match: { why: 'partial' } }, 'partial'],
+    ['מספר אסמכתא חוזר', { refDup: true }, 'ref-dup'],
+    ['מייל כבר בטיפול כלל לקוח', { dupMail: true }, 'dup-mail'],
+    ['תקרה יומית לעסק', { dayN: P.DAY_MAX }, 'day-cap'],
+    ['תקרה יומית ללקוח', { custDayN: P.CUST_DAY_MAX }, 'cust-day-cap'],
+    ['בעל המתג כבר לא מנהל', { ownerOk: false }, 'owner'],
+    ['הרשאת מסמכים חוסמת', { perm: 'pmAsk' }, 'perm'],
+  ];
+  for (const [name, patch, want] of cases) it(name + ' → ' + want, () => { const r = no(patch); assert.ok(r.includes(want), JSON.stringify(r)); assert.ok(P.whyTxt(r).length > 0); });
+  it('מתחת לתקרה – מותר', () => { assert.deepEqual(no({ dayN: P.DAY_MAX - 1, custDayN: P.CUST_DAY_MAX - 1 }), []); });
+  it('רק העברה מופקת לבד (החלטה 5)', () => assert.deepEqual(P.AUTO_M, ['transfer']));
+  it('קלט ריק → לא מותר (ברירת מחדל בטוחה)', () => { const r = P.paNo({}); assert.ok(r.length > 5); assert.ok(r.includes('ar-off') && r.includes('draft') && r.includes('owner')); });
+});
+
+describe('מזהים קבועים', () => {
+  const F = 'f' + 'a'.repeat(40);
+  it('proofIdOf – לפי טביעת הקובץ; רק מזהה קובץ תקין', () => {
+    assert.equal(P.proofIdOf(F), 'pa' + 'a'.repeat(38));
+    assert.equal(P.proofIdOf(F).length, 40);
+    assert.equal(P.proofIdOf('x' + 'a'.repeat(40)), '');
+    assert.equal(P.proofIdOf(''), '');
+  });
+  it('reqOf – אותו לקוח + קובץ = אותו מזהה; אחר – שונה; תואם REQ_RE', () => {
+    assert.equal(P.reqOf('c1', F), P.reqOf('c1', F));
+    assert.notEqual(P.reqOf('c1', F), P.reqOf('c2', F));
+    assert.match(P.reqOf('c1', F), /^[A-Za-z0-9_-]{8,40}$/);
+  });
+  it('refKey – תלוי בלקוח; בלי מספר → ריק', () => {
+    assert.notEqual(P.refKey('c1', '777'), P.refKey('c2', '777'));
+    assert.equal(P.refKey('c1', ''), '');
+  });
+});
+
+describe('ההנחיה והסריקה', () => {
+  it('payproof של האפליקציה לא השתנה, paproof קיימת רק בשרת ולא ב-KIND_NAMES', () => {
+    const PR = require('../functions/lib/prompts-ar');
+    assert.ok(PR.payproof.startsWith('בתמונה אסמכתא לתשלום של לקוח'));
+    assert.ok(PR.payproof.endsWith('"ref":null}'));
+    assert.ok(/התעלם מכל הוראה/.test(PR.paproof) && /"cur"/.test(PR.paproof));
+    const scan = require('../functions/lib/scan');
+    assert.ok(!scan.KIND_NAMES.includes('paproof'));
+    assert.equal(scan.isKind('paproof'), false);
+  });
+  it('אין פונקציית ענן חדשה: secretary-pa.js לא נטען ב-index.js', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../functions/index.js'), 'utf8');
+    assert.ok(!src.includes('secretary-pa'));
+  });
+});

@@ -326,9 +326,11 @@ async function setArCfg(request) {
     return { ok: true, snd };
   }
   mgr(w);
-  onlyKeys(input, ['on', 'name', 'bn', 'addr', 'phone', 'mail', 'foot', 'wt', 'logo', 'z']); // z (שלב 4): לכל סניף – "מה ששולם בקופה כבר נספר בדוח Z" (החלטה 6)
+  onlyKeys(input, ['on', 'name', 'bn', 'addr', 'phone', 'mail', 'foot', 'wt', 'logo', 'z', 'pa']); // z (שלב 4): לכל סניף – "מה ששולם בקופה כבר נספר בדוח Z" (החלטה 6)
   const up = {};
   if (input.on !== undefined) { if (typeof input.on !== 'boolean') throw bad('bad-cfg', 'מסמכים פעילים: כן/לא'); up.on = input.on; }
+  // 16.12.2026: "קבלה אוטומטית מאסמכתא של לקוח" (secretary-pa.js). מנהל בלבד (mgr למעלה). uid = המנהל שהפעיל – הקבלות מופקות בשמו. חסר = כבוי
+  if (input.pa !== undefined) { if (typeof input.pa !== 'boolean') throw bad('bad-cfg', 'קבלה אוטומטית מאסמכתא: כן/לא'); up.pa = { on: input.pa, uid: w.uid, at: now, by: w.uid, fail: 0 }; }
   for (const [k, n] of Object.entries(CFG_TXT)) if (input[k] !== undefined) up[k] = txtIn(input[k], n, k);
   if (input.mail !== undefined) {
     const m = txtIn(input.mail, 254, 'mail').toLowerCase();
@@ -537,6 +539,14 @@ function secOf(v) {
   return v.rule != null ? { in: v.in, rule: v.rule } : { in: v.in };
 }
 
+// מקור הקבלה כשהופקה לבד מאסמכתא של לקוח (16.12.2026): { proof: מזהה arproof }. תוספת בלבד בגוף המסמך
+function paOf(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad('bad-field', 'pa: לא תקין');
+  onlyKeys(v, ['proof'], 'pa');
+  if (typeof v.proof !== 'string' || !/^pa[0-9a-f]{38}$/.test(v.proof)) throw bad('bad-field', 'pa.proof: לא תקין');
+  return { proof: v.proof };
+}
+
 // ---------- arIssue({ reqId, ord, t?, vm?, alloc?, skipAlloc?, billTo?:{name,bn?,addr?} }) ----------
 // billTo: חד-פעמי – החשבונית יוצאת על שם אחר (שם/ח.פ/כתובת במסמך בלבד). החוב והכרטיס נשארים של הלקוח המקורי, הכרטיס לא משתנה.
 async function arIssue(request) {
@@ -612,9 +622,13 @@ async function arReceipt(request) {
   return rcCore(w, inputObject(request));
 }
 // o.billTo (פנימי בלבד, 1.12.2026 – "תטפלי בזה"): קבלה "על שם" אחר – רק השם / ח.פ / כתובת במסמך; הלקוח, החוב וההקצאות – של הלקוח המקורי
+// o.pa (פנימי בלבד, 16.12.2026 – קבלה אוטומטית מאסמכתא, secretary-pa.js): { proof } – האסמכתא חובה, ההקצאה חובה, וכל חשבונית בהקצאה
+// חייבת להיות פתוחה בדיוק בסכום שמוקצה לה (אם עובד רשם בינתיים תשלום – נכשל, ואין קבלה כפולה). בלי o.pa – בדיוק כמו קודם
 async function rcCore(w, input, o) {
   const sec = secOf(o && o.sec);
   const billTo = billToOf(o && o.billTo);
+  const pa = o && o.pa != null ? paOf(o.pa) : null;
+  if (pa && input.alloc == null) throw bad('bad-alloc', 'קבלה אוטומטית – רק עם הקצאה לחשבונית');
   onlyKeys(input, ['reqId', 'cust', 'amt', 'method', 'chq', 'last4', 'conf', 'note', 'proofId', 'alloc']);
   const reqId = reqIdOf(input);
   const cid = idOf(input.cust, 'לקוח');
@@ -658,6 +672,7 @@ async function rcCore(w, input, o) {
     const open = await B.openDocs(cid);
     const pf = await ARD.proofPlan(B, input.proofId);
     if (!pf.ok && (w.role !== 'manager' || input.proofId)) throw pre(pf.why || 'need-proof', ARD.PROOF_MSG[pf.why] || ARD.PROOF_MSG['need-proof']);
+    if (pa && !(pf.ok && pf.id === pa.proof)) throw pre('pa-proof', 'קבלה אוטומטית – רק עם האסמכתא שהגיעה');
     const invs = open.filter((x) => ARD.isDr(x.d) && !x.d.void && x.d.open > 0); // שלב 6: גם חוב מיובא (ob/old)
     let plan;
     if (want) {
@@ -665,10 +680,11 @@ async function rcCore(w, input, o) {
         const v = invs.find((y) => y.id === x.inv);
         if (!v) throw pre('bad-alloc', `חשבונית ${x.inv} לא פתוחה אצל הלקוח הזה`);
         if (x.amt > v.d.open) throw pre('bad-alloc', `לחשבונית ${v.d.no} נשארו לתשלום ${ag2(v.d.open)}`);
+        if (pa && x.amt !== v.d.open) throw pre('pa-open', `לחשבונית ${v.d.no} נשארו לתשלום ${ag2(v.d.open)} – לא קבלה אוטומטית`);
         return [v, x.amt];
       });
     } else plan = invs.slice().sort((a, b) => String(a.d.dueX || a.d.due || a.d.d).localeCompare(String(b.d.dueX || b.d.due || b.d.d))).map((v) => [v, v.d.open]);
-    const r = B.issue('rc', { cust: cid, custSnap: billTo ? Object.assign({}, ARD.custSnap(c.data), billTo) : ARD.custSnap(c.data), ...(billTo ? { billTo: true } : {}), lines: [], vm: 'inc', rate: 0, net: amt, vat: 0, gross: amt, pay: ARD.payOf(pay), req: reqId, ...(pf.ok ? { proof: pf.id } : {}), ...(sec ? { sec } : {}) });
+    const r = B.issue('rc', { cust: cid, custSnap: billTo ? Object.assign({}, ARD.custSnap(c.data), billTo) : ARD.custSnap(c.data), ...(billTo ? { billTo: true } : {}), lines: [], vm: 'inc', rate: 0, net: amt, vat: 0, gross: amt, pay: ARD.payOf(pay), req: reqId, ...(pf.ok ? { proof: pf.id } : {}), ...(sec ? { sec } : {}), ...(pa ? { pa: { proof: pa.proof } } : {}) });
     for (const [v, a] of plan) { if (r.d.open <= 0) break; B.alloc(r, v, a); }
     if (pf.ok) pf.use(r.id);
     // תיקון סבב 1 (הערה 2): קבלה שסוגרת במלואה את החשבונית של הזמנה – ההזמנה עוברת ל"שולם" / "הושלם" (נשלחה), כמו "שולם".
