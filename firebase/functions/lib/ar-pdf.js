@@ -278,12 +278,16 @@ async function render(docIn, opts) {
     // תיאור ארוך – עד 3 שורות בעמודה
     const descI = hasTable ? -1 : 1;
     const desc = descI >= 0 ? P.wrap(cells[descI], cols[descI].w - 8, false, 9, 3) : null;
-    const hRow = Math.max(1, desc ? desc.length : 1) * 12 + 6;
+    // הערת בודק (שלב ב'): טקסט ההנחה ("מחיר לקוח ₪…" עם מספר גדול) – עד 2 שורות בעמודה, לא חורג ממנה
+    const dI = hasD ? 4 : -1;
+    const dW = dI >= 0 ? P.wrap(String(cells[dI] || ''), cols[dI].w - 8, false, 9, 2) : null;
+    const hRow = Math.max(1, desc ? desc.length : 1, dW ? dW.length : 1) * 12 + 6;
     if (y + hRow > BOTTOM) newPage();
     let x = R;
     cols.forEach((c, ci) => {
       x -= c.w;
       if (ci === descI) desc.forEach((ln, li) => P.text(ln, { size: 9, x: x + 4, w: c.w - 8, y: y + 3 + li * 12 }));
+      else if (ci === dI) dW.forEach((ln, li) => P.text(ln, { size: 9, x: x + 4, w: c.w - 8, y: y + 3 + li * 12 }));
       else if (c.num) P.ltr(String(cells[ci] == null ? '' : cells[ci]), { size: 9, x: x + 4, w: c.w - 8, y: y + 3, align: 'center' });
       else P.text(cells[ci], { size: 9, x: x + 4, w: c.w - 8, y: y + 3 });
     });

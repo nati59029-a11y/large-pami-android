@@ -1165,7 +1165,8 @@ async function priceCtx(tx, db, custId, pids, cfgMain) {
     if (c0 && c0.exists && isNum(c0.get('p'))) cp.set(p, { p: c0.get('p'), vm: c0.get('vm'), mg: c0.get('mg') === true });
   });
   const v = cfgMain && cfgMain.exists ? cfgMain.get('vat') : null;
-  return { cfg, biz, blk: !!(cs && cs.exists && cs.get('blk') === true), wp, cp, vm: biz ? 'ex' : 'inc', vat: isNum(v) && v >= 0 && v <= 100 ? v : AC.VAT0 };
+  const b0 = cs && cs.exists ? cs.get('brs') : null; // שלב ב': סניפי הלקוח (customers.js) – ריק/חסר = כל הסניפים
+  return { cfg, biz, blk: !!(cs && cs.exists && cs.get('blk') === true), brs: Array.isArray(b0) ? b0.filter((x) => typeof x === 'string') : [], wp, cp, vm: biz ? 'ex' : 'inc', vat: isNum(v) && v >= 0 && v <= 100 ? v : AC.VAT0 };
 }
 // מחיר קבוע ביחידה של ההזמנה (סבב 2, ליקוי 5): נשמר עם vm; לקוח שעבר מפרטי לעסקי (או להפך) – המרה לפי אחוז המע"מ
 const cpOf = (pc, pid) => { const x = pc.cp.get(pid); return x ? AC.cpConv(x.p, x.vm, pc.vm, pc.vat) : undefined; };
@@ -1307,7 +1308,7 @@ async function createOrder(request) {
   const custId = input.custId == null || input.custId === '' ? '' : idOf(input.custId, 'לקוח');
   const disc = discIn(input.disc);
   if (input.cell !== undefined) needCell(w);
-  return createCore(T.tdb(), w, { reqId, br, cust, raw, note, custId, input, disc });
+  return createCore(T.tdb(), w, { reqId, br, cust, raw, note, custId, input, disc, brChk: true });
 }
 // 15.11.2026 (המזכירה, שלב ג/6): גוף הטרנזקציה של createOrder – בלי בדיקת הרשאות ובלי ניקוי קלט (הקורא אחראי לשניהם).
 // w = היוצר: { uid, name, branches, activeBr, mine, biz? } (by/byName בהזמנה). p = { reqId, br, cust, raw, note, custId, input, src?, sec? }.
@@ -1337,6 +1338,8 @@ async function createCore(db, w, p) {
     const pc = await priceCtx(tx, db, custId, raw.filter((x) => x.pid).map((x) => x.pid), c);
     if (pc.blk && w.role !== 'manager') throw deny('cust-blocked', 'הלקוח חסום. רק מנהל יכול לפתוח לו הזמנה');
     discOk(w, disc, pc);
+    // הערת בודק (שלב ב'): לקוח משויך לסניפים – עובד פותח לו הזמנה רק באחד מהם (מהאפליקציה בלבד: p.brChk). מנהל – רשאי, כמו שינוי השיוך
+    if (p.brChk === true && w.role !== 'manager' && br !== NB && pc.brs.length && !pc.brs.includes(br)) throw deny('cust-br', 'הלקוח לא משויך לסניף הזה. בחרו אחד מהסניפים שלו');
     const { cell, plans } = await prepCell(tx, db, w, input, cust);
     const src = c.exists && c.get('src') && typeof c.get('src') === 'object' ? c.get('src')[br] : null;
     const pd = plain(prods);
