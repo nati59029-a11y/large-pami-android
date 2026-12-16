@@ -215,5 +215,5 @@ FRM.obCfgF=async f=>{const x=fd(f),o={},cat={};const pv=(v,l)=>{const s=String(v
 ACT.obCfgOff=()=>ask('לכבות את מגבלת המחיר? העובדים יוכלו לשנות מחיר בלי מינימום. ההגדרות נשמרות.',async()=>{try{await fnCall('setPriceCfg',{off:true});await cfgL(true);toast('המגבלה כובתה');rerender()}catch(e){err(e)}},'כבה');
 ACT.obAlOk=async el=>{el.disabled=true;try{await fnCall('ackPriceAlert',{id:el.dataset.id});B.al=(B.al||[]).filter(x=>x.id!==el.dataset.id);rerender()}catch(e){el.disabled=false;err(e)}};
 {const f=V.oxCfg;if(f)V.oxCfg=()=>{const r=f();try{if(r&&r.h&&on()&&mgr())r.h+='<button class="btn g w" style="margin-top:10px" data-a="go" data-v="obCfg">מחירים ללקוח עסקי ומגבלת מחיר</button>'}catch(e){}return r}}
-window.__obBiz={B,bizFind,defOf,nameScore};
+window.__obBiz={B,bizFind,defOf,nameScore,sumPaint};
 })();
