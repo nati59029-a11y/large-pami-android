@@ -111,7 +111,7 @@ async function run(width, height) {
   assert.equal(await tot(), '₪9.00', tag);
 
   // ---- תשלום: מזהה האישור ל-posSale, מספר המסמך בקבלה ----
-  await page.click('#pos [data-pa=payM][data-v=cash]'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
+  await page.click('#pos [data-pa=payM][data-v=cash]'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=all]`);
   await page.waitForSelector('#posChg');
   const s1 = await page.evaluate(() => window.__w2.calls.filter((c) => c.fn === 'posSale').map((c) => c.b));
   assert.equal(s1.length, 1); assert.equal(s1[0].gross, 900); assert.equal(s1[0].lines[0].mdisc.amt, 100);
@@ -128,7 +128,7 @@ async function run(width, height) {
   await ctx.setOffline(true); await page.evaluate(() => { window.__w2.off = true; });
   await cat('bake'); await page.waitForFunction(() => document.querySelectorAll('#pos .pos-row').length === 1);
   await page.click('#pos .pos-row:has-text("לחמניה")');
-  await page.click('#pos [data-pa=payM][data-v=cash]'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
+  await page.click('#pos [data-pa=payM][data-v=cash]'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=all]`);
   await page.waitForSelector('#posChg'); await page.waitForFunction(() => PosUI.UI.printed.length >= 2);
   pr = await page.evaluate(() => PosUI.UI.printed.map((p) => ({ kind: p.kind, docs: p.doc.docs })));
   assert.deepEqual(pr[1].docs, [], tag + ' בלי רשת – בלי מסמך');
@@ -180,13 +180,13 @@ async function run(width, height) {
   await page.evaluate(() => { window.__w2.rejSale = true; });
   await cat('bake'); await page.waitForFunction(() => document.querySelectorAll('#pos .pos-row').length === 1);
   await page.click('#pos .pos-row:has-text("לחמניה")');
-  await page.click('#pos [data-pa=payM][data-v=cash]'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
+  await page.click('#pos [data-pa=payM][data-v=cash]'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=all]`);
   await page.waitForFunction(() => PosData.rejected().length === 1, null, { timeout: 10000 });
   await page.waitForSelector('#pos .pos-toast.bad');
   assert.match(await txt(page, '#pos .pos-toast.bad'), /נדחתה|נדחו/, tag);
   assert.equal(await page.evaluate(() => PosData.net().net), 'err', tag + ' נורית אדומה');
   await page.click('#pos .pos-row:has-text("לחמניה")');
-  await page.click('#pos [data-pa=payM][data-v=cash]'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`);
+  await page.click('#pos [data-pa=payM][data-v=cash]'); await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=all]`);
   await page.waitForFunction(() => PosData.net().pending === 0, null, { timeout: 10000 });
   const nos = await page.evaluate(() => window.__w2.calls.filter((c) => c.fn === 'posSale').map((c) => c.b.seq));
   assert.equal(nos[nos.length - 1], 3, tag + ' המכירה הבאה נשלחה עם המספר הבא בשרת (בלי חור): ' + nos.join(','));
@@ -197,7 +197,7 @@ async function run(width, height) {
   const approvals = async () => page.evaluate(() => window.__w2.calls.filter((c) => c.fn === 'posAuth' && c.b.op === 'approve').map((c) => c.b));
   const pin = async () => { await page.waitForSelector('#apPin'); await page.waitForFunction(() => document.querySelectorAll('#apBy option').length >= 1); await page.fill('#apPin', '4826'); await page.click(`${modal} [data-v=ok]`); await page.waitForFunction(() => !document.querySelector('#apPin')); };
   const cartDisc = async (amt) => { await page.click('#pos [data-pa=disc]'); await page.click(`${modal} [data-sc=all]`); await page.fill('#dAmt', amt); await page.click(`${modal} [data-v=ok]`); };
-  const cash = async () => { await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q]`); await page.waitForSelector('#posChg'); };
+  const cash = async () => { await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=all]`); await page.waitForSelector('#posChg'); };
   await cat('drinks'); await page.waitForFunction(() => document.querySelectorAll('#pos .pos-row').length === 2);
   const colas = async (n) => { for (let i = 0; i < n; i++) await page.click('#pos .pos-row:has-text("קולה")'); };
   for (const refuse of [false, true]) {

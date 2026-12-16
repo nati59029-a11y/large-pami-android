@@ -232,3 +232,8 @@ body.pos-on{overflow:hidden}
 .pos-app .pos-coin.c500{clip-path:polygon(50% 0,75% 7%,93% 25%,100% 50%,93% 75%,75% 93%,50% 100%,25% 93%,7% 75%,0 50%,7% 25%,25% 7%)}
 .pos-app .pos-coin.c10{width:58px;height:58px}.pos-app .pos-coin.c100{width:62px;height:62px}
 @media (max-width:760px){.pos-app .pos-coin.c10{width:46px;height:46px}.pos-app .pos-coin.c100{width:48px;height:48px}.pos-bill .bn-c{display:none}}
+/* 16.12.2026: מטבעות פרוסים יותר */
+.pos-payx .pos-coins{gap:22px;justify-content:space-evenly;padding:8px 0}
+.pos-app .pos-coin{width:76px;height:76px}.pos-app .pos-coin.c10{width:64px;height:64px}.pos-app .pos-coin.c100{width:70px;height:70px}
+.pos-payx .pos-quick{grid-template-columns:minmax(140px,220px)}
+@media (max-width:760px){.pos-payx .pos-coins{gap:14px}.pos-app .pos-coin{width:58px;height:58px}.pos-app .pos-coin.c10{width:50px;height:50px}.pos-app .pos-coin.c100{width:54px;height:54px}}

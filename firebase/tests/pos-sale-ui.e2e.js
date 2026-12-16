@@ -123,7 +123,7 @@ async function run(width, height, ds, role) {
   await page.waitForSelector(`${modal} .pos-err`); assert.match(await txt(page, `${modal} .pos-err`), /גבוה מהיתרה/, tag);
   assert.equal(await page.locator('#pos .pos-modal').count(), 1, tag + ' לא נסגר עם יתרה');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `s1-pay-${width}-${ds}.png`) });
-  await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=q][data-v="5000"]`);
+  await page.click(`${modal} [data-pa=m][data-v=cash]`); await page.click(`${modal} [data-pa=bn][data-v="5000"]`); await page.click(`${modal} [data-pa=add]`);
   await page.waitForSelector('#posChg');
   assert.equal((await txt(page, '#posChg')).trim(), '₪9.40', tag); // 5000 − 4060
   assert.equal(await page.evaluate(() => PosUI.UI.printed.length), 1, tag + ' קבלה הודפסה אוטומטית');
@@ -132,7 +132,7 @@ async function run(width, height, ds, role) {
 
   // U1: 3 פריטים במזומן – 2 לחיצות אחרי הסריקה ("מזומן" פותח את לשונית המזומן, "מדויק" סוגר)
   await scan(page, '7290000000015'); await scan(page, '7290000000022'); await scan(page, '7290000000015');
-  await page.click('#pos [data-pa=payM][data-v=cash]'); assert.equal(await page.locator(`${modal} .pos-m.on`).getAttribute('data-v'), 'cash', tag); await page.click(`${modal} [data-pa=q]`);
+  await page.click('#pos [data-pa=payM][data-v=cash]'); assert.equal(await page.locator(`${modal} .pos-m.on`).getAttribute('data-v'), 'cash', tag); await page.click(`${modal} [data-pa=all]`);
   await page.waitForSelector('#posChg');
   assert.equal((await txt(page, '#posChg')).trim(), '₪0.00', tag);
 
@@ -195,7 +195,7 @@ async function run(width, height, ds, role) {
   await page.fill('#payAmt', '2.30'); await page.click(`${modal} [data-pa=add]`);
   await page.click(`${modal} [data-pa=m][data-v=cash]`);
   assert.equal((await txt(page, '#payCashDue')).trim(), '₪4.70', tag);
-  await page.click(`${modal} [data-pa=q]`);
+  await page.click(`${modal} [data-pa=all]`);
   await page.waitForSelector('#posChg');
   assert.equal((await txt(page, '#posChg')).trim(), '₪0.00', tag);
   await page.click('#pos [data-pa=last]');
