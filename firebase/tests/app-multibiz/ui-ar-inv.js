@@ -57,6 +57,7 @@ async function open(browser, www, who, calls, arOn) {
     calls.push({ n, d });
     const R = { getCosts: { cost: {} }, ordProfit: { n: 0, total: 0, paid: 0, paidN: 0 }, arProof: { ok: true, id: 'pTESTPROOF01', done: true }, arReceipt: { id: 'rcD2', no: 2, draft: true, gross: 5000, left: 0 },
       arCredit: { id: 'crD1', no: 1, draft: true, gross: 1180, left: 0 }, markOrderPaid: { ok: true, dup: false, ar: { t: 'rc', id: 'rcD3', no: 3 } }, arIssue: { t: 'ir', id: 'irD1', no: 1, draft: true, gross: 6200 }, arDoc: { b64: 'JVBERi0xLjQ=', name: 'x.pdf' } };
+    if (n === 'arDoc' && d && d.op === 'send') R.arDoc = { id: d.id, sent: [d.to === 'fail' ? { ch: d.ch, ok: false, why: 'no-tpl' } : { ch: d.ch, to: d.to, ok: true }] };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: R[n] || { ok: true } }) });
   });
   await H.login(page, who + '@x.co');
@@ -86,6 +87,20 @@ async function open(browser, www, who, calls, arOn) {
     await page.evaluate(() => go('ox')); await H.settle(page, 1500);
     const a = await view(page, 'oxOrd', 'o8'); await shot(page, who + '-01-חשבונית-בהזמנה');
     check(who + ' 1 הזמנה שנשלחה עם חשבונית: "חשבונית מס #1", טיוטה, שיתוף / ווטסאפ / מייל / זיכוי, בלי גלילה לרוחב', a.inv && /חשבונית מס #1/.test(a.t) && /טיוטה – לא מסמך רשמי/.test(a.t) && a.share && a.cr && a.ov <= 0, a);
+    // 16.12.2026: צפייה במסמך (בלי שיתוף), וחלון "שליחה ללקוח" – כישלון מוצג בעברית עם אפשרות שליחה דרך הטלפון, הצלחה סוגרת
+    { const n0 = calls.length; await page.evaluate(() => { window.__shr = 0; const o = window.dxShareDU; window.dxShareDU = async () => { window.__shr++; }; window.__pv = 0; const p = window.pdfView; window.pdfView = async () => { window.__pv++; return true; }; });
+      await page.click('#arinv [data-a=arDView]'); await H.settle(page, 500);
+      const v = await page.evaluate(() => ({ pv: window.__pv, sh: window.__shr, lbl: [...document.querySelectorAll('#arinv button')].map((b) => b.textContent.trim()) }));
+      const pd = calls.slice(n0).find((x) => x.n === 'arDoc');
+      check(who + ' 1ב "צפייה במסמך" – arDoc op:pdf ותצוגה במכשיר, בלי שיתוף; כפתורים "שליחה ללקוח בווטסאפ / במייל"', pd && pd.d.op === 'pdf' && v.pv === 1 && v.sh === 0 && v.lbl.includes('שליחה ללקוח בווטסאפ') && v.lbl.includes('שליחה ללקוח במייל'), v);
+      await page.click('#arinv [data-a=arDSend][data-ch=wa]'); await H.settle(page, 300);
+      await page.fill('#dlg input[name=to]', 'fail'); await page.click('#dlg form[data-f=arDSendF] button:not([type])'); await H.settle(page, 600);
+      const e = await page.evaluate(() => { const d = document.querySelector('#dlg'); return { open: d.open, h: d.querySelector('h3').textContent, err: (d.querySelector('#arDSendE') || {}).textContent, x: !!d.querySelector('#arDSendX:not([style*="none"])') }; });
+      check(who + ' 1ג שליחה בווטסאפ שנכשלה: החלון נשאר, הסיבה בעברית, ו"שליחה דרך הטלפון"', e.open && /שליחה ללקוח בווטסאפ/.test(e.h) && /אין תבנית ווטסאפ מאושרת/.test(e.err || '') && e.x, e);
+      await page.fill('#dlg input[name=to]', '0541111111'); await page.click('#dlg form[data-f=arDSendF] button:not([type])'); await H.settle(page, 600);
+      const sd = calls.filter((x) => x.n === 'arDoc' && x.d.op === 'send');
+      check(who + ' 1ד שליחה חוזרת מצליחה – בקשה חדשה (reqId אחר) והחלון נסגר', sd.length === 2 && sd[0].d.reqId !== sd[1].d.reqId && !(await page.evaluate(() => document.querySelector('#dlg').open)), sd.map((x) => x.d.reqId));
+    }
     const b = await view(page, 'oxOrd', 'o9'), c1 = await view(page, 'oxOrd', 'o1');
     check(who + ' 2 הזמנה ששולמה בלי חשבונית – "הפק חשבונית"; הזמנה בטיפול – בלי סעיף חשבונית', b.iss && !c1.inv, { b: b.iss, c1: c1.inv });
     // "סמן שולם" בהזמנה עם חשבונית פתוחה

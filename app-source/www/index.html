@@ -4287,6 +4287,8 @@ async function fileOut(t,name){let du;try{du=await fget(t.file)}catch(e){}if(!du
  if(pgs&&pgs.length)return{name:base+'.pdf',data:await mkScanPdf(pgs),mime:'application/pdf'};
  const b=du2b(du);return{name:base+(MEXT[b.type]||'.bin'),data:new Uint8Array(await b.arrayBuffer()),mime:b.type}}
 async function outSave(o,mode){const C=window.Capacitor;
+ /* 16.12.2026: "שיתוף" באפליקציה פותח מיד את חלון השיתוף של המכשיר, בלי חלון "שמירה בשם" */
+ if(mode==='share'&&isNat()&&C.Plugins.Filesystem&&C.Plugins.Share){try{const r=await C.Plugins.Filesystem.writeFile({path:o.name,data:u8b64(o.data),directory:'CACHE'});await C.Plugins.Share.share({title:o.name,url:r.uri,dialogTitle:'שיתוף המסמך'})}catch(e){const m=String(e&&(e.message||e));if(!/cancel/i.test(m))toast('השיתוף נכשל: '+m)}return}
  if(mode==='dl'&&isNat()&&C.Plugins.SaveFile){try{await C.Plugins.SaveFile.save({filename:o.name,mime:o.mime,data:u8b64(o.data)});toast('✓ נשמר במכשיר')}catch(e){const m=String(e&&(e.message||e));toast(/cancel/i.test(m)?'השמירה בוטלה':'השמירה נכשלה: '+m)}return}
  await saveFile(o.name,o.data,o.mime)}
 async function fileAct(id,mode){const t=S.tx.find(x=>x.id===id);if(!t||!t.file)return toast('אין קובץ מצורף');
