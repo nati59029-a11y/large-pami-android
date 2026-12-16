@@ -3210,9 +3210,11 @@ function nmSend(msg, ms) {
   });
 }
 async function nmTest() {
-  if (nmBusy) return { ok: false, code: 'busy' };
+  if (nmBusy || WP.busy) return { ok: false, code: 'busy' };
   nmBusy = true;
   try {
+    if (WP.warming) await WP.warming; // 0.1.56: הבדיקה מפעילה את התוכנה מחדש – קודם משחררים את החיבור החם
+    wpClose('test'); WP.badUntil = 0;
     // 0.1.48: המסוף עונה ל-003 רק עם מספר המסוף (בלעדיו: ResultCode 10036 – יומן כספית 15.12.2026). ידוע (ppTerm) – מצרפים
     const term = await get('ppTerm'), hasTerm = !!(term && /^\d{1,12}$/.test(term));
     const xml = hasTerm ? EMV.status003(Date.now(), term) : nmXml003(Date.now()), tries = [];
@@ -3309,14 +3311,90 @@ async function cxSend(tabId, xml, ms) {
   const x = cxXml(r.reply);
   return x ? { reply: x, ms: Date.now() - t0 } : { err: 'cx-bad', ms: Date.now() - t0 };
 }
-// פקודה אחת למסוף: דרך הקופה של כספית אם היא פתוחה, אחרת (או אם אין שם חיבור – לא נשלח כלום) הגשר שלנו. via לתצוגה במחשב
+// 0.1.56 (16.12.2026: חיוב מהטאבלט הגיע למסוף אחרי כחצי דקה): כל הפעלה של תוכנת המסוף (PinPadAddon) מחדש לוקחת כחצי דקה עד שהיא מדברת עם המסוף
+// (בדיקת החיבור 15.12 – 43 שניות). הקופה של כספית מחזיקה אותה פתוחה (useChannel), ולכן אצלה זה מיידי. כאן: "חיבור חם" – בזמן שעמדת המסוף פועלת
+// ואין לשונית קופה של כספית, מחזיקים חיבור אחד פתוח לתוכנת המסוף (connectNative), מחממים אותו בבדיקת מצב (003), והחיובים עוברים בו.
+// לשונית קופה של כספית נפתחת → סוגרים מיד את החיבור (בסוף חיוב שבאמצע), כדי שכספית תקבל את המסוף. התוכנה לא נשארת פתוחה אחרי תשובה (או לא עונה) –
+// לא מנסים שוב חצי שעה, והחיובים עוברים כמו קודם (הפעלה לכל חיוב).
+const WP = { port: null, ok: false, warming: null, pend: null, busy: false, closeAfter: false, badUntil: 0, err: '', warmMs: null, at: 0 };
+const isPosTab = (t) => !!(t && onCaspit(t.url || t.pendingUrl) && !BO_RE.test(t.url || t.pendingUrl));
+function wpClose(why) {
+  const p = WP.port, f = WP.pend;
+  WP.port = null; WP.ok = false; WP.closeAfter = false;
+  if (why) WP.err = String(why).slice(0, 30);
+  if (p) { try { p.disconnect(); } catch (e) { /* */ } }
+  if (f) f({ err: 'wp-drop', raw: 'closed:' + why });
+}
+function wpOpen() {
+  const p = chrome.runtime.connectNative(NM_HOST);
+  WP.port = p; WP.ok = false; WP.at = Date.now();
+  p.onMessage.addListener((m) => { if (WP.port === p && WP.pend) WP.pend({ reply: m === undefined ? null : m }); });
+  p.onDisconnect.addListener(() => {
+    const e = chrome.runtime.lastError, m = String((e && e.message) || '');
+    if (WP.port !== p) return;
+    WP.port = null; WP.ok = false; WP.err = m ? nmErr(m) : 'wp-exit';
+    if (WP.pend) WP.pend({ err: 'wp-drop', raw: m.slice(0, 120) });
+  });
+  return p;
+}
+// הודעה אחת בחיבור: התשובה הראשונה / ניתוק / זמן. dead = לא נשלח כלום (החיבור כבר מת) – מותר לשלוח בדרך אחרת
+function wpPost(msg, ms) {
+  if (self.__cxTest.wpPost) return self.__cxTest.wpPost(msg, ms);
+  return new Promise((res) => {
+    const t0 = Date.now();
+    let port = WP.port;
+    if (!port) { try { port = wpOpen(); } catch (e) { res({ err: 'wp-dead', raw: String(e.message || '').slice(0, 120), ms: 0 }); return; } }
+    let to = null;
+    const fin = (o) => { if (WP.pend !== fin) return; WP.pend = null; clearTimeout(to); res(Object.assign({ ms: Date.now() - t0 }, o)); };
+    WP.pend = fin;
+    to = setTimeout(() => fin({ err: 'nm-timeout' }), ms);
+    try { port.postMessage(msg); } catch (e) { fin({ err: 'wp-dead', raw: String(e.message || '').slice(0, 120) }); }
+  });
+}
+async function posTabOpen() { return isPosTab(await (self.__cxTest.cxTab || cxTab)()); } // cxTab: לשונית הקופה לפני המשרד האחורי
+// חימום: רק כשהעמדה פועלת, מספר המסוף ידוע, אין לשונית קופה של כספית, ואין חיבור חם / חימום / בדיקת מסוף כרגע
+function wpWarm() {
+  if (self.__cxTest.wpOff) return null;
+  if (WP.warming || WP.ok || WP.busy || nmBusy || Date.now() < WP.badUntil) return WP.warming;
+  WP.warming = (async () => {
+    const term = await get('ppTerm');
+    if (!term || !/^\d{1,12}$/.test(term) || (await posTabOpen())) return;
+    const nm = await get('nm');
+    const shape = nm && nm.ok && nm.tries ? (nm.tries.find((x) => !x.err) || {}).shape : 'pos';
+    const r = await wpPost(stnMsg(shape, EMV.status003(Date.now(), term)), NM_MS);
+    if (r.err) { wpClose(r.err); WP.badUntil = Date.now() + (r.ms < 5000 ? 60e3 : 10 * 60e3); return; } // תפוס (כספית) – שוב בעוד דקה
+    await sleep(1500);
+    if (WP.port) { WP.ok = true; WP.err = ''; WP.warmMs = r.ms; if (WP.closeAfter || (await posTabOpen())) wpClose('pos'); }
+    else { WP.badUntil = Date.now() + 30 * 60e3; WP.err = 'one-shot'; } // התוכנה נסגרה אחרי התשובה – אין חיבור חם
+  })().catch(() => { wpClose('warm-fail'); WP.badUntil = Date.now() + 60e3; }).finally(() => { WP.warming = null; });
+  return WP.warming;
+}
+// לשונית קופה של כספית נפתחת / נטענת → משחררים את המסוף (חיוב באמצע – מיד בסופו)
+function wpPosSeen(t) { if (!isPosTab(t) || !WP.port) return; if (WP.busy || WP.warming) WP.closeAfter = true; else wpClose('pos'); }
+chrome.tabs.onUpdated.addListener((tabId, ci, tab) => { if (ci && (ci.url || ci.status)) wpPosSeen(tab); });
+chrome.tabs.onCreated.addListener((tab) => wpPosSeen(tab));
+// פקודה אחת למסוף. via לתצוגה ולדיווח: cx – דרך הקופה של כספית (לשונית הקופה פתוחה – התוכנה כבר פועלת אצלה); wp – החיבור החם שלנו;
+// nm – הפעלה חדשה של התוכנה (איטי); אם היא תפוסה מיד (nm-comm) ויש לשונית של כספית (גם המשרד האחורי) – דרך התוסף של כספית
 async function ppSendAny(shape, xml, ms) {
   const tab = await (self.__cxTest.cxTab || cxTab)();
-  if (tab) {
+  if (tab && !BO_RE.test(tab.url)) {
     const r = await cxSend(tab.id, xml, ms);
     if (r.err !== 'cx-noconn') return Object.assign({ via: 'cx' }, r);
   }
-  return Object.assign({ via: 'nm' }, await (self.__cxTest.nmSend || nmSend)(stnMsg(shape, xml), ms));
+  if (WP.warming) await WP.warming;
+  if (WP.port && WP.ok) {
+    WP.busy = true;
+    let r;
+    try { r = await wpPost(stnMsg(shape, xml), ms); } finally { WP.busy = false; }
+    if (r.err) wpClose(r.err); else if (WP.closeAfter) wpClose('pos');
+    if (r.err !== 'wp-dead') return Object.assign({ via: 'wp' }, r); // נשלח ונותק / לא ענה – לא שולחים שוב (אולי כבר חויב)
+  }
+  const r = Object.assign({ via: 'nm' }, await (self.__cxTest.nmSend || nmSend)(stnMsg(shape, xml), ms));
+  if (r.err === 'nm-comm' && r.ms < 5000 && tab && BO_RE.test(tab.url)) {
+    const c = await cxSend(tab.id, xml, ms);
+    if (c.err !== 'cx-noconn') return Object.assign({ via: 'cx' }, c);
+  }
+  return r;
 }
 const stnMsg = (shape, xml) => (shape === 'xml' ? { xml } : { positiveUseChannel: true, xml });
 // חיוב אחד במסוף → { st, appr?, last4?, msg? } לשרת. code – לתצוגה במחשב בלבד
@@ -3375,6 +3453,7 @@ async function stnLoop() {
       if (!st.on || !(await get('token'))) return;
       await chrome.runtime.getPlatformInfo(); // מאפס את שעון ההירדמות של ה-service worker
       await stnFlush().catch(() => {});
+      wpWarm(); // 0.1.56: חיבור חם למסוף (ברקע – לא עוצר את ההמתנה לעבודה)
       let j;
       try { j = await ppCall({ op: 'next' }, 40e3); fails = 0; } catch (e) {
         fails++;
@@ -3389,11 +3468,19 @@ async function stnLoop() {
       if (nmBusy) { await stnDone(j.job.id, { st: 'cancel', msg: 'המחשב היה באמצע בדיקת מסוף – ' + (j.job.kind === 'ref' ? 'לא זוכה' : 'לא חויב') }); continue; }
       nmBusy = true;
       let res;
+      const t0 = Date.now();
       try { res = await stnCharge(j.job); } catch (e) { res = { r: { st: 'unk', msg: 'תקלה בעמדה – בדקו במסוף' }, code: 'crash' }; } finally { nmBusy = false; }
       await stnSet({ last: Object.assign({ at: Date.now(), amt: j.job.amt, kind: j.job.kind === 'ref' ? 'ref' : 'sale', st: res.r.st, code: String(res.code || '').slice(0, 30), ms: res.ms || null }, res.shape ? { shape: res.shape } : {}, res.via ? { via: res.via } : {}) });
       await stnDone(j.job.id, res.r);
+      stnReport(j.job, res, Date.now() - t0).catch(() => {});
     }
-  } finally { clearInterval(ka); stnRun = false; }
+  } finally { clearInterval(ka); stnRun = false; wpClose('stn-off'); }
+}
+// 0.1.56: דיווח זמנים לשרת אחרי כל חיוב (כדי לראות איפה הזמן הולך בלי צילומי מסך): דרך, זמן, תוצאה. בלי מספר כרטיס / אישור
+async function stnReport(job, res, took) {
+  if (!(await get('token'))) return;
+  const data = { v: 1, kind: 'stn', ver: VER, at: Date.now(), took, ref: job.kind === 'ref', via: res.via || null, ms: res.ms || null, st: res.r && res.r.st, code: String(res.code || '').slice(0, 30), wp: { ok: WP.ok, err: WP.err || null, warmMs: WP.warmMs } };
+  await (await api()).call('report', { kind: 'disc', data });
 }
 async function stnKick() { const st = await get('stn'); if (st && st.on) stnLoop().catch(() => { stnRun = false; }); }
 async function stnToggle(on) {
@@ -3402,7 +3489,7 @@ async function stnToggle(on) {
     if (!nm || !nm.ok) return { ok: false, code: 'stn-nm' };
     await stnSet({ on: true, since: Date.now(), err: null });
     stnKick();
-  } else await stnSet({ on: false });
+  } else { await stnSet({ on: false }); wpClose('stn-off'); }
   return { ok: true };
 }
 async function handle(m) {
@@ -3410,7 +3497,7 @@ async function handle(m) {
     const [token, st, run, biz, disc, discSt, d] = await Promise.all([get('token'), get('st'), get('run'), get('biz'), get('disc'), get('discSt'), chrome.alarms.get('daily')]);
     return { ok: true, connected: !!token, backend: self.CX_CFG.backend, ver: VER, biz: biz || null, st: st || {}, sched: await sched(), next: d ? d.scheduledTime : null, busy,
       run: run ? { st: run.st, step: run.step, day: run.days && run.days[run.day], days: (run.days || []).length, err: run.err, retryAt: run.retryAt, manual: run.manual, req: !!run.req } : null,
-      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null, promo: (await get('promoSt')) || null, promoHalt: (await get('promoHalt')) || null, pp: ppSum(await get('pp')), nm: (await get('nm')) ? { at: (await get('nm')).at, code: (await get('nm')).code } : null, stn: (await get('stn')) || null, term: (await get('ppTerm')) || '', stnPend: ((await get('stnPend')) || []).length };
+      disc: disc ? { at: disc.at, size: disc.size, ok: !!(disc.rep && disc.rep.ok), login: !!(disc.rep && disc.rep.login) } : null, discSt: discSt || null, imp: (await sel()).importEnabled === true, upd: (await get('upd')) || null, today: (await get('todaySt')) || null, capsToday: !!((await get('caps')) || {}).today, hrs: (await get('hrsSt')) || null, prod: (await get('prodSt')) || null, promo: (await get('promoSt')) || null, promoHalt: (await get('promoHalt')) || null, pp: ppSum(await get('pp')), nm: (await get('nm')) ? { at: (await get('nm')).at, code: (await get('nm')).code } : null, stn: (await get('stn')) || null, term: (await get('ppTerm')) || '', stnPend: ((await get('stnPend')) || []).length, wp: { ok: WP.ok, err: WP.err || null } };
   }
   if (m.t === 'syncNow') { if (busy) return { ok: false, code: 'busy' }; startRun({ manual: true }).catch(() => {}); return { ok: true }; }
   if (m.t === 'disc') { if (busy) return { ok: false, code: 'busy' }; runDisc().catch(() => {}); return { ok: true }; }
@@ -3461,4 +3548,4 @@ const promoTest = async (h) => { const t = await ownTab(false); try { return awa
 // promoVals (0.1.33): ערכי המבצעים לבד (בלי כל ההיכרות), מרשימת המבצעים בכתובת הנתונה; יומן הרשת מודלק לפני ומכובה בסוף
 // הנעילה busy גם כאן (כמו runDisc): בלעדיה alarm של חצי שעה מריץ prodTick באותה לשונית באמצע הבדיקה. מחכים לריצה שכבר רצה (עד 10 דקות)
 const promoValsTest = async (h) => { for (const end = Date.now() + 600e3; busy && Date.now() < end;) await sleep(500); if (busy) return { st: 'busy' }; busy = true; let t; try { t = await ownTab(false); await inMain(t, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {}); return await promoVals(t, h || '#/advanced-promotions'); } finally { busy = false; await inMain(t, () => window.__cxHook && window.__cxHook.discover(false)).catch(() => {}); } };
-self.__cxTest = { nmTest, nmXml003, nmSend: null, cxSend: null, cxTab: null, cxXml, stnLoop, stnCharge, stnToggle, handle, ppUrl, ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, brNow: brNowTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };
+self.__cxTest = { nmTest, nmXml003, nmSend: null, cxSend: null, cxTab: null, cxXml, wpPost: null, wpOff: null, wpWarm, WP, stnLoop, stnCharge, stnToggle, handle, ppUrl, ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, brNow: brNowTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };
