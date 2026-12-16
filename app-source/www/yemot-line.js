@@ -144,7 +144,7 @@ function paintList(slot){const el=document.getElementById('ylList');if(el)el.inn
 async function ylLoad(a,force){
  if(a===''||a==='cfg'){try{const s=await state(force);if(a===''&&here('')&&isA())paintVoice(s.r&&s.r.voice)}catch(e){}return} // מנהל: מצב התקרה של הקול האנושי. כולם: מבנה השלוחות (התוויות)
  if(!here(a)||!['1','2','3','4','w','open','lex'].includes(a))return;
- if(a==='w')wLoad(); // דפי המשוב המאושרים מהשרת (ברקע) – למאגר ההגרלה
+ if(a==='w'){wLoad(force);if(W.pick)wImg(W.pick.id)} // דפי המשוב המאושרים מהשרת (ברקע) – למאגר ההגרלה; ותמונת הדף שהוגרל גם בחזרה למסך
  const el=document.getElementById('ylList'),fail=e=>{if(!here(a))return;if(window.ylBoard&&ylBoard.slots[a]){toast(errMsg(e));return} // הרשימה של yemot-board.js נשארת במסך
   if(el)el.innerHTML=`<p class="note" style="color:var(--bad)">לא הצלחנו לטעון: ${esc(errMsg(e))}</p>`};
  try{
@@ -298,7 +298,7 @@ function wWeek(back){const t=isoDay(new Date()),sun=addDays(t,-wDow(t)-7*(back?1
 const wPr=wk=>{try{return typeof prOfDate==='function'?prOfDate(wk.to)||'':''}catch(e){return''}};
 const wDay=x=>{const dt=x&&x.f&&x.f.dt;return /^\d{4}-\d{2}-\d{2}$/.test(dt||'')?dt:isoDay(new Date(x.ts||x.at||0))};
 function wPool(back){const wk=wWeek(back),seen=new Set(),out=[];
- const add=(x,pend)=>{if(!x||!x.id||seen.has(x.id))return;const day=wDay(x);if(day<wk.from||day>wk.to)return;seen.add(x.id);out.push({id:x.id,f:x.f||{},pend,st:x.st||'ok'})};
+ const add=(x,pend)=>{if(!x||!x.id||seen.has(x.id))return;const day=wDay(x);if(day<wk.from||day>wk.to)return;seen.add(x.id);out.push({id:x.id,f:x.f||{},pend,man:!!x.man,st:x.st||'ok'})};
  try{(typeof FBL!=='undefined'&&FBL.pend||[]).forEach(x=>add(x,true));(typeof FBL!=='undefined'&&FBL.cache||[]).forEach(x=>add(x,false))}catch(e){}
  return out}
 const wFam=name=>{const w=String(name||'').trim().replace(/^(משפחת|משפ['׳]?|מש['׳])\s*/,'').split(/\s+/).filter(Boolean);return w.length?w[w.length-1]:''}; // הנחה: המילה האחרונה בשם (עורכים לפני שליחה)
@@ -311,7 +311,8 @@ function vWin(){const d=getD(),back=d.wk===1,wk=wWeek(back),pool=wPool(back),pr=
   <div style="margin:8px 0;text-align:center"><p id="ylWImL" class="note">טוען תמונה…</p><img id="ylWIm" alt="דף המשוב שהוגרל" hidden style="max-width:100%;max-height:70vh;border:1px solid var(--line);border-radius:8px"></div>
   ${P.pend&&!f.name&&!f.phone?'<p class="note">הדף עוד לא זוהה, ולכן אין פרטים מוקלדים. אפשר לקרוא אותם מהתמונה.</p>':''}
   ${row('שם',esc(f.name))}${row('טלפון',tel?`<a href="tel:${esc(tel)}" dir="ltr">${esc(f.phone)}</a>`:'')}${row('כתובת',esc(f.addr))}${row('מספר חשבונית',esc(f.inv))}${row('סכום קנייה',f.amt?esc(f.amt)+' ₪':'')}${row('תאריך הכנסה',esc(heDate(wDay(P))))}
-  ${f.love?row('מה הכי אהבו',esc(f.love)):''}${f.imp?row('מה לשפר',esc(f.imp)):''}</div>
+  ${f.love?row('מה הכי אהבו',esc(f.love)):''}${f.imp?row('מה לשפר',esc(f.imp)):''}
+  ${wTkOk()?`<button type="button" class="btn g w" data-a="ylWTask" style="margin-top:12px">${wTkLbl()}</button>`:''}</div>
  <div class="card" style="margin-top:12px"><b>ההודעה לקו</b><p class="note" style="margin:4px 0 10px">רק שם המשפחה יושמע בקו. בדקו שהשם נכון לפני השליחה.</p>
   <label class="f"><span>פרשת השבוע</span><input id="ylWPr" data-i="ylwf" data-k="wp" value="${esc(d.wp!=null?d.wp:pr)}" autocomplete="off"></label>
   <label class="f"><span>שם המשפחה</span><input id="ylWFam" data-i="ylwf" data-k="wf" value="${esc(d.wf!=null?d.wf:wFam(f.name))}" autocomplete="off"></label>
@@ -322,18 +323,49 @@ function vWin(){const d=getD(),back=d.wk===1,wk=wWeek(back),pool=wPool(back),pr=
  <button class="btn w" data-a="ylWDraw"${pool.length?'':' disabled'}>${P?'הגרל דף אחר':'הגרל דף'}</button></div>
  ${pick}
  <div class="sec"><h3>ההודעות שבקו</h3></div><div id="ylList">${listHtml('winners')}</div>`}}
-async function wLoad(){if(W.loading||typeof fbLoad!=='function')return;W.loading=true;try{await fbLoad()}catch(e){}finally{W.loading=false}
+async function wLoad(force){if(W.loading||typeof fbLoad!=='function'||(!force&&Date.now()-(W.at||0)<60000))return;W.loading=true;W.at=Date.now(); // פעם בדקה: הציור שאחרי הטעינה קורא לכאן שוב, ובלי זה הטעינה חוזרת בלי סוף
+ try{await fbLoad()}catch(e){}finally{W.loading=false}
  if(here('w')&&!typing()){const el=document.getElementById('ylWCnt');if(el&&!W.pick)redraw()}}
 function wImg(id){setTimeout(async()=>{const im=document.getElementById('ylWIm'),L=()=>document.getElementById('ylWImL');if(!im)return;
  try{const u=typeof fbImgHi==='function'?await fbImgHi(id):null;if(document.getElementById('ylWIm')!==im)return;
   if(u&&(typeof imgOk!=='function'||imgOk(u))){im.onload=()=>{const l=L();if(l)l.remove();im.hidden=false};im.src=u}else if(L())L().textContent='אין תמונה לדף הזה'}
  catch(e){if(L())L().textContent='התמונה לא נטענה'}},0)}
-function wSet(P){const d=getD();W.pick=P;d.wid=P?P.id:null;d.wp=null;d.wf=null;d.wEd=false;d.w=P?wTxt(wPr(wWeek(d.wk===1)),wFam(P.f.name)):'';save();redraw();if(P)wImg(P.id)}
+function wSet(P){const d=getD();W.pick=P;d.wid=P?P.id:null;d.wp=null;d.wf=null;d.wEd=false;d.wtk=0;d.w=P?wTxt(wPr(wWeek(d.wk===1)),wFam(P.f.name)):'';save();redraw();if(P)wImg(P.id)}
 ACT.ylWDraw=()=>{const d=getD(),pool=wPool(d.wk===1);if(!pool.length){toast('אין דפי משוב בשבוע הזה');return}
  const rest=pool.length>1&&W.pick?pool.filter(x=>x.id!==W.pick.id):pool;wSet(rest[wRnd(rest.length)])};
 ACT.ylWWk=el=>{const d=getD(),v=+el.dataset.v===1?1:0;if((d.wk===1?1:0)===v)return;d.wk=v;save();wSet(null)};
 ACT.ylWReset=()=>{const d=getD();d.wEd=false;d.w=wTxt(d.wp!=null?d.wp:wPr(wWeek(d.wk===1)),d.wf!=null?d.wf:wFam(W.pick&&W.pick.f.name));save();redraw();if(W.pick)wImg(W.pick.id)};
 INP.ylwf=el=>{const d=getD();d[el.dataset.k]=el.value;if(!d.wEd){d.w=wTxt(d.wp!=null?d.wp:wPr(wWeek(d.wk===1)),d.wf!=null?d.wf:wFam(W.pick&&W.pick.f.name));setBox('w',d.w)}save()};
+/* פתיחת משימה מהדף שהוגרל (16.12.2026): כמו "פתח משימה" בבדיקת דף משוב (ACT.fbTask ב-index.html), עם נוסח קבוע להתקשר לזוכה.
+   לצירוף: תמונת הדף (m1) ושם + טלפון. הפרטים ניתנים לעריכה, כי דף שעוד לא זוהה מגיע בלי פרטים – ממלאים אותם מהתמונה שבחלון. */
+const WTK='זוכה השבוע, יש להתקשר לעדכן';
+const wTkOk=()=>{try{return typeof fbTkOk==='function'&&fbTkOk()}catch(e){return false}};
+const wTkLbl=()=>{const n=+getD().wtk||0;return icd('check')+' פתח משימה'+(n?` (נפתחו ${n})`:'')};
+ACT.ylWTask=async()=>{const P0=W.pick;if(!wTkOk()||!P0)return;
+ if(!TKST.L){toast('טוען רשימת עובדים…');TKST.t=0;await tkStaffLoad();if(W.pick!==P0||!here('w'))return}
+ const S=TKST.L||[];if(!S.length){toast('לא ניתן לטעון את רשימת העובדים. נסה שוב');return}
+ const P=wPool(getD().wk===1).find(x=>x.id===P0.id)||P0,f=P.f||{},ck='display:flex;gap:8px;align-items:center;margin:6px 0'; // הפרטים העדכניים, אם הדף זוהה אחרי ההגרלה
+ dlg(`<h3>פתיחת משימה לזוכה השבוע</h3><form data-f="ylWTkF" data-id="${esc(P.id)}"><label class="f"><span>למי המשימה</span><select name="to" required><option value="">בחר עובד</option>${S.map(z=>`<option value="${esc(z.uid)}"${z.uid===FBTKU?' selected':''}>${esc(z.name)}</option>`).join('')}</select></label>
+ <label class="f"><span>מה צריך לעשות</span><textarea name="txt" rows="2" maxlength="400">${WTK}</textarea></label>
+ ${P.man?'':`<label style="${ck}"><input type="checkbox" name="img" value="1" checked> לצרף את דף המשוב (תמונה)</label><div style="max-height:34vh;overflow:auto;border:1px solid var(--line);border-radius:8px;margin:0 0 8px"><p id="ylWTkL" class="note" style="margin:8px">טוען תמונה…</p><img id="ylWTkIm" alt="דף המשוב שהוגרל" hidden style="display:block;width:100%"></div>`}
+ <label style="${ck}"><input type="checkbox" name="cu" value="1" checked> לצרף שם וטלפון</label>
+ <div class="row" style="gap:8px"><label class="f grow"><span>שם</span><input name="nm" maxlength="60" value="${esc(f.name||'')}" autocomplete="off"></label><label class="f grow"><span>טלפון</span><input name="ph" type="tel" dir="ltr" maxlength="30" value="${esc(f.phone||'')}" autocomplete="off"></label></div>
+ <div class="row"><button class="btn grow">פתח משימה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`);
+ const im=document.getElementById('ylWTkIm');if(!im)return;const L=document.getElementById('ylWTkL');
+ try{const u=await fbImgHi(P.id);if(!u||!imgOk(u))throw 0;im.src=u;im.hidden=false;L.remove()}catch(e){L.textContent='התמונה לא נטענה'}};
+FRM.ylWTkF=async f=>{if(!wTkOk())return;const id=f.dataset.id,x=fd(f),z=(TKST.L||[]).find(q=>q.uid===String(x.to||''));if(!z){toast('בחר למי המשימה');return}
+ let txt=String(x.txt||'').trim();if(!txt){toast('כתוב מה צריך לעשות');return}
+ if(x.cu){const nm=String(x.nm||'').trim(),ph=String(x.ph||'').trim();if(!nm||!ph){toast('חסר '+(!nm&&!ph?'שם וטלפון':nm?'טלפון':'שם')+'. מלאו מהתמונה, או בטלו את הסימון "לצרף שם וטלפון"');return}txt+='\nשם: '+nm+'\nטלפון: '+ph}
+ if(txt.length>500){toast('הטקסט ארוך מדי. קצר אותו');return}
+ const b=f.querySelector('button.grow');if(b.disabled)return;b.disabled=true;let im='';
+ if(x.img){try{const u=await fbImgHi(id);if(u&&imgOk(u)){im=await fbShrink(u);if(im.length>880000)im=''}}catch(e){im=''}if(!im){b.disabled=false;toast('תמונת הדף לא נטענה. בטל את הסימון "לצרף את דף המשוב" או נסה שוב');return}}
+ const now=Date.now(),tid=uid(),fields={owner:sv(SY.uid),by:sv(fbBy()),role:sv('a'),txt:sv(txt),cr:iv(now),due:iv(tkDue(now)),st:sv('open'),open:sv('1'),pr:sv(''),img:sv(''),sub:iv(0),doneBy:sv(''),note:sv(''),ok:iv(0),late:sv(''),
+  to:{arrayValue:{values:[sv(z.uid)]}},toN:{arrayValue:{values:[sv(z.name)]}},ow:sv(z.uid),owN:sv(z.name),clt:iv(now),np:iv(0),wp:iv(0),mi:iv(im?1:0)};
+ try{await fsx('/tasks?documentId='+encodeURIComponent(tid),{method:'POST',body:JSON.stringify({fields})})}catch(e){b.disabled=false;toast(tkErr(e));return}
+ FBTKU=z.uid;TK.at=0;if(W.pick&&W.pick.id===id){const d=getD();d.wtk=(+d.wtk||0)+1;save();const bt=document.querySelector('[data-a=ylWTask]');if(bt)bt.innerHTML=wTkLbl()}
+ closeDlg();
+ if(im){try{await tkPutImg(tid,'m1',im)}catch(e){toast('המשימה נפתחה, אבל תמונת הדף לא צורפה. '+tkErr(e));try{await tkPatch(tid,{mi:0})}catch(e2){}return}}
+ toast('✓ המשימה נפתחה ל'+z.name)};
 // הודעת פתיחה (מנהל)
 function vOpen(){return{t:'הודעת פתיחה',s:'מנהל',h:`<div class="card"><p class="note" style="margin:0 0 6px" id="ylOpenNote">טוען את הנוסח הנוכחי…</p>
  <p class="note" style="margin:0 0 10px;color:var(--warn);font-weight:700">זו ההודעה שנשמעת בכניסה לקו. כתבו אותה במלואה, כולל הוראות התפריט (איזה מקש לאיזו שלוחה).</p>
