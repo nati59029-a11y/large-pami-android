@@ -11,7 +11,7 @@
    כל תקלה בסידור – מוחזר המסך המקורי כמו שהוא. */
 (()=>{
 const QK=['ocList','oxStock','oxSup','pi'];
-const GR=[['מכירות',['oxQt','dlvDay','arDebt']],['רכש וספקים',['poL','piSav','piCred']],['ניהול',['oxProf','cmR','cmMe','rep','aia','oxLines','oxCfg']]];
+const GR=[['מכירות',['oxQt','dlvDay','arDebt']],['רכש וספקים',['poL','piSav','piCred']],['ניהול',['oxProf','cmR','cmMe','orep','aia','oxLines','oxCfg']]];
 const TK=new Set(GR.flatMap(g=>g[1]));
 const MAINST=new Set(['open','wait_pay','done','all']);
 const SVG=p=>`<svg class="oxl-i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;

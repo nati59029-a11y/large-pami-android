@@ -307,7 +307,8 @@ ACT.oxAuthSend=async el=>{const id=el.dataset.id,o=(O.L||[]).find(x=>x.id===id);
 ACT.oxAmGo=async el=>{if(!AM)return closeDlg();const k=el.dataset.k,t=AM.t,p=AM.ph;AM=null;closeDlg();
  if(k==='wa')window.open('https://wa.me/'+intl(p)+'?text='+encodeURIComponent(t),'_system');
  else if(k==='sms')window.open('sms:'+p.replace(/[^\d+]/g,'')+'?body='+encodeURIComponent(t),'_system');
- else{try{if(navigator.share)await navigator.share({text:t});else{await navigator.clipboard.writeText(t);toast('ההודעה הועתקה – הדביקו אותה ללקוח')}}catch(e){if(!(e&&e.name==='AbortError')){try{await navigator.clipboard.writeText(t);toast('ההודעה הועתקה – הדביקו אותה ללקוח')}catch(x){toast('השיתוף נכשל')}}}}
+ else{const C=window.Capacitor;if(typeof isNat==='function'&&isNat()&&C.Plugins.Share){try{await C.Plugins.Share.share({text:t,dialogTitle:'שליחת הקישור ללקוח'})}catch(e){if(!/cancel/i.test(String(e&&e.message)))toast('השיתוף נכשל')}setTimeout(rerender,600);return}
+  try{if(navigator.share)await navigator.share({text:t});else{await navigator.clipboard.writeText(t);toast('ההודעה הועתקה – הדביקו אותה ללקוח')}}catch(e){if(!(e&&e.name==='AbortError')){try{await navigator.clipboard.writeText(t);toast('ההודעה הועתקה – הדביקו אותה ללקוח')}catch(x){toast('השיתוף נכשל')}}}}
  setTimeout(rerender,600)};
 ACT.oxAmX=()=>{AM=null;closeDlg()};
 ACT.oxAuthOk=el=>{const id=el.dataset.id,o=(O.L||[]).find(x=>x.id===id);if(!o)return;const v=AV[id]||'call';

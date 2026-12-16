@@ -294,3 +294,53 @@ test('0.1.50: חיוב דרך הקופה של כספית כשהיא פתוחה; 
   assert.equal(r.d.via, 'nm');
   assert.equal(r.nmN, 2);
 });
+
+// 0.1.56: חיבור חם למסוף – חימום ב-003, חיובים בחיבור (בלי הפעלה מחדש); לשונית קופה של כספית → החיבור נסגר והחיוב דרך כספית;
+// לשונית המשרד האחורי בלבד – לא דרך כספית, אלא אם התוכנה תפוסה מיד (nm-comm); ניתוק אחרי השליחה – לא ודאי, בלי שליחה חוזרת
+test('0.1.56: חיבור חם למסוף; לשונית הקופה משחררת אותו; המשרד האחורי רק כגיבוי', async () => {
+  const r = await sw.evaluate(async () => {
+    const T = self.__cxTest, W = T.WP, out = {};
+    await chrome.storage.local.set({ ppTerm: '6328947' });
+    const wp = [], nm = [], cx = [];
+    let tab = null, wpMode = 'ok', nmMode = 'ok';
+    const OK = '<EMV_Output><ResultCode>0</ResultCode><Status>0</Status><AshStatus>0</AshStatus><AuthManpikNo>0766964</AuthManpikNo><Pan>458012******4321</Pan></EMV_Output>';
+    T.cxTab = async () => tab;
+    T.cxSend = async (id, xml) => { cx.push(xml); return { reply: OK, ms: 4 }; };
+    T.nmSend = async (m) => { nm.push(m.xml); return nmMode === 'comm' ? { err: 'nm-comm', ms: 300 } : { reply: { result: OK }, ms: 30000 }; };
+    T.wpPost = async (m) => {
+      wp.push(m.xml);
+      if (!W.port) W.port = { disconnect() { W.port = null; } };
+      if (wpMode === 'drop') { W.port = null; return { err: 'wp-drop', ms: 50 }; }
+      return { reply: { result: /<Command>003/.test(m.xml) ? '<Response><Command>3</Command><ResultCode>0</ResultCode></Response>' : OK }, ms: 40 };
+    };
+    try {
+      if (W.warming) await W.warming.catch(() => {});
+      W.badUntil = 0; W.port = null; W.ok = false; // לולאת עמדה בבדיקות קודמות ניסתה חיבור אמיתי (אין תוכנת מסוף כאן)
+      await T.wpWarm();
+      out.warm = { ok: W.ok, first: wp[0] };
+      out.a = await T.stnCharge({ id: 'K1_wa', amt: 100 });
+      tab = { id: 9, url: 'https://caspit.valu.co.il/bo/' }; // משרד אחורי בלבד – עדיין החיבור החם
+      out.b = await T.stnCharge({ id: 'K1_wb', amt: 100 });
+      wpMode = 'drop';
+      out.c = await T.stnCharge({ id: 'K1_wc', amt: 100 });
+      out.afterDrop = { ok: W.ok, port: !!W.port };
+      nmMode = 'comm'; // התוכנה תפוסה (כספית) ויש לשונית משרד אחורי → דרך התוסף של כספית
+      out.d = await T.stnCharge({ id: 'K1_wd', amt: 100 });
+      tab = { id: 8, url: 'https://caspit.valu.co.il/' }; // לשונית הקופה – ישר דרך כספית
+      out.e = await T.stnCharge({ id: 'K1_we', amt: 100 });
+      out.n = { wp: wp.length, nm: nm.length, cx: cx.length };
+      const st = await T.handle({ t: 'status' });
+      out.stWp = st.wp;
+      return out;
+    } finally { T.wpPost = null; T.cxSend = null; T.cxTab = null; T.nmSend = null; W.port = null; W.ok = false; W.badUntil = 0; await chrome.storage.local.remove(['ppTerm']); }
+  });
+  assert.equal(r.warm.ok, true); assert.match(r.warm.first, /<Command>003<[\s\S]*<TerminalId>6328947</);
+  assert.equal(r.a.via, 'wp'); assert.equal(r.a.r.st, 'ok'); assert.equal(r.a.r.last4, '4321');
+  assert.equal(r.b.via, 'wp');
+  assert.equal(r.c.via, 'wp'); assert.equal(r.c.r.st, 'unk', 'נשלח ונותק – לא ודאי, לא נשלח שוב');
+  assert.deepEqual(r.afterDrop, { ok: false, port: false });
+  assert.equal(r.d.via, 'cx'); assert.equal(r.d.r.st, 'ok');
+  assert.equal(r.e.via, 'cx');
+  assert.deepEqual(r.n, { wp: 4, nm: 1, cx: 2 });
+  assert.equal(typeof r.stWp, 'object');
+});

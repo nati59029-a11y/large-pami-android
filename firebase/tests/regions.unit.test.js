@@ -191,7 +191,7 @@ describe('אזור הפונקציות באפליקציה', () => {
     assert.equal((read('orders/backend.js').match(/export const FN_REGION = '([^']+)'/) || [])[1], 'europe-west1');
     for (const f of ['orders/api.js', 'orders/trial.js']) {
       const s = read(f);
-      assert.ok(s.includes("import { FN_REGION } from './backend.js';"), f);
+      assert.ok(/import \{[^}]*\bFN_REGION\b[^}]*\} from '\.\/backend\.js';/.test(s), f);
       assert.ok(/getFunctions\(app, FN_REGION\)/.test(s), f);
     }
   });

@@ -151,6 +151,12 @@ describe('ש1 – החזרה בסיסית (צד הממשק)', () => {
     assert.equal(a1, 333); assert.equal(a1 + a2 + a3, 1000);
     assert.ok(Number.isNaN(RC.lineAmt(sl, 3, 1000, 1)), 'יחידה רביעית – נדחית');
   });
+  it('16.12.2026: אותה נוסחה כמו בשרת (retLines) – 10 ₪ × 3: 3.33, 3.33, 3.34 (לפני כן הממשק חישב 3.34 בשנייה והשרת דחה)', () => {
+    const sl = { qty: 3, fin: 1000 };
+    assert.deepEqual([RC.lineAmt(sl, 0, 0, 1), RC.lineAmt(sl, 1, 333, 1), RC.lineAmt(sl, 2, 666, 1)], [333, 333, 334]);
+    assert.equal(RC.lineAmt(sl, 0, 0, 2), 667); assert.equal(RC.lineAmt(sl, 0, 0, 3), 1000);
+    assert.equal(RC.lineAmt({ qty: 1.5, fin: 999 }, 0.5, 333, 1), 666, 'משקל – השלמת השורה = השארית');
+  });
   it('עסקת אשראי – החזר רק לכרטיס; מזומן – מזומן, פתק זיכוי או אותו אמצעי', () => {
     const pol = UI.DEF.retRefundPolicy;
     assert.deepEqual(RC.options({ pays: [{ m: 'card', amt: 100 }] }, pol), ['card']);

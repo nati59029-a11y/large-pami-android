@@ -17,7 +17,7 @@ document.head.append(st);
 const EXT={'image/png':'.png','image/webp':'.webp','image/gif':'.gif','image/bmp':'.bmp','image/heic':'.heic','image/heif':'.heif','image/avif':'.avif'};
 const ext=t=>EXT[t]||'.jpg';
 const base=()=>safeN((VW&&VW.name)||'LargePami_image')||'LargePami_image';
-const share=o=>typeof shareFile==='function'?shareFile(o):saveFile(o.name,o.b,o.mime);
+const share=o=>typeof shareFile==='function'?shareFile(o):shareOut(o.name,o.b,o.mime);
 const gal=o=>typeof galSave==='function'?galSave(o):saveFile(o.name,o.b,o.mime);
 const pdfDU=du=>typeof du==='string'&&/^data:application\/pdf;base64,[A-Za-z0-9+/=]*$/.test(du);
 

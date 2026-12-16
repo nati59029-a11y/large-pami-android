@@ -66,7 +66,7 @@ V.aia=()=>{const T='עוזר ניהולי';if(!on())return{t:T,h:'<div class="em
 ACT.aiaT=el=>{Q.t=el.dataset.k;Q.err='';rerender()};
 ACT.aiaAsk=()=>{const e=document.getElementById('aiaQ');const q=e?e.value.trim():'';if(!q)return toast('כתבו שאלה');if(!Q.busy)ask(q)};
 ACT.aiaEx=el=>{if(!Q.busy)ask(el.dataset.q)};
-ACT.aiaLink=()=>{const l=Q.a&&Q.a.link;if(!l)return;if(l.v==='rep'&&typeof window.repOpen==='function')window.repOpen(l.r,l.from,l.to);else go(l.v==='poSug'?'poSug':'rep')};
+ACT.aiaLink=()=>{const l=Q.a&&Q.a.link;if(!l)return;if(l.v==='rep'&&typeof window.repOpen==='function')window.repOpen(l.r,l.from,l.to);else go(l.v==='poSug'?'poSug':'orep')};
 ACT.aiaRec=el=>{if(!Q.busy)recs(el.dataset.k)};
 ACT.aiaBr=el=>{Q.br=el.dataset.id;Q.st=null;rerender()};
 CHG.aiaCfg=el=>{if(!Q.cfg||!Q.cfg.mgr)return;cfg({[el.dataset.k]:!!el.checked})};

@@ -254,6 +254,41 @@ describe('posReturn – החזרה (ב 5.11, ה15)', () => {
   beforeEach(seed);
   const ret = (o) => Object.assign({ reqId: reqId(), dev: 'K1', inst: INST1, why: 'לא מתאים', tag: true }, o);
 
+  it('16.12.2026: op find – לפי המספר שעל הקבלה, מכל הקופות, 14 יום, רק בסניף; אחרי החזרה – הכמות שהוחזרה; קלט שגוי נדחה', async () => {
+    const s2 = await sell(CASH, { dev: 'K2', inst: INST2, lines: [L({ qty: 2 })], pays: [{ m: 'cash', amt: 9980 }] });
+    const no = s2.docs[0].no;
+    const f = await call('posReturn', CASH, { op: 'find', dev: 'K1', inst: INST1, q: no });
+    assert.equal(R(f), 'ok', f.msg);
+    assert.equal(f.r.sales.length, 1);
+    const x = f.r.sales[0];
+    assert.deepEqual([x.id, x.dev, x.gross, x.lines[0].qty, x.lines[0].name, x.lines[0].fin], [s2.id, 'K2', 9980, 2, 'מטען', 9980]);
+    assert.ok(x.docs.some((d) => d.no === no) && x.pays[0].m === 'cash');
+    // החזרה מקופה 1 של מכירה מקופה 2 – ואז find מראה מה כבר הוחזר
+    assert.equal(R(await call('posReturn', LEAD, ret({ sale: x.id, items: [{ i: 0, qty: 1 }] }))), 'ok');
+    const f2 = await call('posReturn', CASH, { op: 'find', dev: 'K1', inst: INST1, q: no });
+    assert.equal(f2.r.sales[0].retQty[0], 1);
+    // מספר שלא קיים; מכירה בת 15 יום; סניף אחר – לא נמצאים
+    assert.equal((await call('posReturn', CASH, { op: 'find', dev: 'K1', inst: INST1, q: 987654 })).r.sales.length, 0);
+    const old = await sell(CASH, { soldAt: Date.now() - 15 * DAY });
+    const od = (await get('possale/' + old.id)).docs[0];
+    await set('ardoc/' + od.id, { at: Date.now() - 15 * DAY }, true);
+    assert.ok(!(await call('posReturn', CASH, { op: 'find', dev: 'K1', inst: INST1, q: od.no })).r.sales.some((x) => x.id === old.id)); // מספור לכל קופה – אותו מספר יכול להיות בקופה אחרת
+    await set('posdev/K1', { br: 'b2' }, true);
+    assert.equal((await call('posReturn', CASH, { op: 'find', dev: 'K1', inst: INST1, q: no })).r.sales.length, 0);
+    await set('posdev/K1', { br: 'b1' }, true);
+    // קלט שגוי
+    assert.equal(R(await call('posReturn', CASH, { op: 'find', dev: 'K1', inst: INST1, q: 'abc' })), 'bad-q');
+    assert.equal(R(await call('posReturn', CASH, { op: 'find', dev: 'K1', inst: INST1, q: no, sale: 'x' })), 'bad-input');
+    assert.equal(R(await call('posReturn', CASH, { op: 'find', dev: 'K9', q: no })), 'no-dev');
+    // מכשיר שלא רשום על הקופה (inst של קופה אחרת / בלי inst) – נדחה, גם אם הקופה קיימת
+    assert.equal(R(await call('posReturn', CASH, { op: 'find', dev: 'K1', inst: INST2, q: no })), 'dev-taken');
+    assert.equal(R(await call('posReturn', CASH, { op: 'find', dev: 'K1', q: no })), 'dev-taken');
+    // בלי מזהה לקוח בתשובה
+    const sc = await sell(CASH, { dev: 'K2', inst: INST2, custName: 'משה' });
+    const fc = (await call('posReturn', CASH, { op: 'find', dev: 'K1', inst: INST1, q: sc.docs[0].no })).r.sales.find((y) => y.id === sc.id);
+    assert.ok(fc && fc.custName === 'משה' && fc.cust === undefined);
+  });
+
   it('קבלה בת 15 יום – נחסמת; קופאי – נדחה; 250 ₪ – דורש מנהל; פגום – רק פתק החלפה', async () => {
     const old = await sell(CASH, { soldAt: Date.now() - 15 * DAY });
     assert.equal(R(await call('posReturn', LEAD, ret({ sale: old.id, items: [{ i: 0, qty: 1 }] }))), 'ret-too-old');

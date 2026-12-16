@@ -873,6 +873,8 @@ async function shSend(s,g){const tc={gid:g.id,msgs:[]},n=s.all.length,bad=[];let
  toast(!bad.length?(n>1?'✓ נשלחו '+n+' לקבוצה '+g.name:'✓ נשלח לקבוצה '+g.name):'נשלחו '+ok+' מתוך '+n+'. '+bad[0]);
  if(ok){const c=GR.c,v=cur();if(c&&c.gid===g.id&&v.v==='grc'&&v.a===g.id)grPoll(c,0);else if(!A&&!US&&!$('#dlg').open)grOpenId(g.id)}}
 window.GRP.shareIn=grShareIn;
+/* 16.12.2026: img-zoom.js (מסך הצפייה) משתמש בשתי הפונקציות האלה. בלי החשיפה הזו "שיתוף" ו"שמירה בגלריה" נפלו לחלון "שמירה בשם" */
+window.shareFile=shareFile;window.galSave=galSave;
 
 /* ---- הגדרות קבוצה (מנהל) ---- */
 async function grStaff(){if(GR.staff)return;try{const j=await fsx('/staff?pageSize=300');GR.staff=((j&&j.documents)||[]).map(d=>{const f=fvj({mapValue:d}),id=idOf(d);return{uid:id,name:String(f.name||'').trim()||String(f.email||'').split('@')[0]||id,active:f.active===true}}).filter(x=>x.active&&idOk(x.uid)).sort((a,b)=>a.name.localeCompare(b.name,'he'))}catch(e){GR.staff=null;GR.s.err=tkErr(e)}
