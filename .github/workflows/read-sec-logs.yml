@@ -19,15 +19,15 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/sa.json"' EXIT
           PROJECT=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["project_id"])' "$RUNNER_TEMP/sa.json")
           gcloud auth activate-service-account --key-file="$RUNNER_TEMP/sa.json" --quiet
-          SINCE=$(date -u -d '-15 minutes' +%Y-%m-%dT%H:%M:%SZ)
-          mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/(code|token|verify_token|challenge|s)=[^& ]*/\1=<hidden>/g' | cut -c1-220; }
+          SINCE=$(date -u -d '-10 minutes' +%Y-%m-%dT%H:%M:%SZ)
+          mask() { sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/(code|token|verify_token|challenge|s)=[^& ]*/\1=<hidden>/g' | cut -c1-700; }
           for SVC in secwaes; do
             echo "== $SVC requests (2h): time, method, status =="
             gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"$SVC\" AND timestamp>=\"$SINCE\" AND log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 30 \
               --format='value(timestamp,httpRequest.requestMethod,httpRequest.status)' | mask
             echo "== $SVC app logs (2h) =="
             gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"$SVC\" AND timestamp>=\"$SINCE\" AND NOT log_id(\"run.googleapis.com/requests\")" --project "$PROJECT" --limit 40 \
-              --format='value(timestamp,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.ev,jsonPayload.waba,jsonPayload.pnid,jsonPayload.step,jsonPayload.status,jsonPayload.type,jsonPayload.mcode,jsonPayload.sub,jsonPayload.msg,textPayload)' | mask
+              --format='value(timestamp,severity,jsonPayload.message,jsonPayload.reason,jsonPayload.ev,jsonPayload.waba,jsonPayload.pnid,jsonPayload.step,jsonPayload.status,jsonPayload.type,jsonPayload.mcode,jsonPayload.sub,jsonPayload.msg,jsonPayload.utitle,jsonPayload.umsg,textPayload)' | mask
           done
           echo "== waEs entries in sec_log (last 2h): time, act, note =="
           TOK=$(gcloud auth print-access-token)
