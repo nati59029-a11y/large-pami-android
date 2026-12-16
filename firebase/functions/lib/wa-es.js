@@ -171,7 +171,10 @@ async function gcall(method, path, o) {
 function metaErr(step, r) {
   const e = r && r.j && r.j.error && typeof r.j.error === 'object' ? r.j.error : {};
   const clean = (v, n) => String(v === undefined ? '' : v).replace(/[^\x20-\x7e]/g, '').slice(0, n);
-  logger.warn('secretary-wa-es: meta error', { step, status: r ? r.status : 0, type: clean(e.type, 40), mcode: clean(e.code, 10), sub: clean(e.error_subcode, 10), msg: clean(e.message, 160).replace(/[A-Za-z0-9_-]{25,}/g, '<x>') });
+  // ההסבר המפורט של Meta (error_user_title / error_user_msg, לפעמים בעברית) – בלי תווי בקרה, וקטע ארוך שנראה כמו אסימון מוסתר
+  const txt = (v, n) => String(v === undefined ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, n).replace(/[A-Za-z0-9_-]{25,}/g, '<x>');
+  logger.warn('secretary-wa-es: meta error', { step, status: r ? r.status : 0, type: clean(e.type, 40), mcode: clean(e.code, 10), sub: clean(e.error_subcode, 10), msg: clean(e.message, 160).replace(/[A-Za-z0-9_-]{25,}/g, '<x>'),
+    utitle: txt(e.error_user_title, 100), umsg: txt(e.error_user_msg, 300) });
 }
 // redirectUri: בזרימת ההפניה (dialog/oauth) חייבים לשלוח בדיוק את אותה כתובת חזרה, אחרת Meta דוחה (OAuthException 100/36008)
 async function exchangeCode(cfg, secret, code, redirectUri) {
