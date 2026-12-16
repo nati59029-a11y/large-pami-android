@@ -660,7 +660,7 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
     const ops = [{ op: 'img.ai', d: 0, k: 'txt', from: 'מוישי', to: 'לבני' }, { op: 'img.ai', d: 0, k: 'erase', what: 'הכתם' }, { op: 'img.ai', d: 0, k: 'clean' }];
     const aiF = aiR(PLAN1, [{ intent: 'edit', ops }, { intent: 'edit', ops: [{ op: 'img.ai', d: 0, k: 'erase', what: 'האיש' }] }]), aimg = imgOk(await solid(800, 600, { r: 0, g: 200, b: 0 })); // 13.12.2026: סף האזהרה 75 DPI – פלט 800×600 על A4 מלא ≈ 71 DPI (1024×768 ≈ 91, כבר לא מתחת לסף)
-    const o = await mailF('תשני מוישי ללבני, תמחקי את הכתם ותשפרי', await realJpg(1200, 900), { ai: aiF, aimg });
+    const o = await mailF('תשני מוישי ללבני, תמחקי את הכתם ותשפרי', await realJpg(800, 600), { ai: aiF, aimg }); // 16.12.2026: האזהרה נקבעת גם לפי תמונת המקור – מקור 1200×900 (≈83 DPI) כבר עובר את סף 75, לכן מקור קטן
     assert.equal(o.r.auto, 'pv', JSON.stringify(o.r));
     assert.equal(IMQ.length, 2, 'שתי עריכות בלבד – גם בלי שיפור אוטומטי נוסף');
     const b = sent()[sent().length - 1].body;
