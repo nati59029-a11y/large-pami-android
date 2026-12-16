@@ -1,6 +1,7 @@
 'use strict';
 // נקודת כניסה אחת לכל הבדיקות, בסדר קבוע: קודם כל הבדיקות, ובסוף בדיקת הכיסוי (שצריכה את התוצאות שלהן).
 const { after } = require('node:test');
+require('./fsx-map.unit.test'); // מיפוי קריאות Firestore לפי תוכן (16.12.2026)
 require('./10-firestore-matrix');
 require('./20-app-replay');
 require('./30-special-cases');
