@@ -360,7 +360,8 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     const b = sent()[0].body;
     assert.ok(b.startsWith('שלום וברכה\nקיבלנו את ההזמנה של הדף האכיל.\nמחיר דף אכיל בגודל A4 הוא 24.9 ₪.\n' + TIME0 + '\n\nמצורפת תצוגה'), b);
     assert.doesNotMatch(b, /לא הצלחתי/); assert.equal((b.match(/מחיר דף אכיל/g) || []).length, 1, 'שורת המחיר פעם אחת');
-    assert.match(b, /שימו לב: התמונה ששלחתם באיכות נמוכה/, '1200×900 לרוחב על A4 מלא לאורך – פחות מ-100 DPI');
+    // 13.12.2026 (eb7b066): סף האזהרה ירד מ-100 ל-75 DPI. 1200×900 על A4 מלא עם זום 1.15 – כ-92 DPI, לכן בלי אזהרה
+    assert.doesNotMatch(b, /שימו לב: התמונה ששלחתם באיכות נמוכה/, '1200×900 על A4 מלא – כ-92 DPI, מעל סף 75 – בלי אזהרה');
     const rv = await get(`b/${A}/edbm/${m.id}/rev/${m.pv.rv}`);
     assert.equal(rv.spec.ds[0].z, 1.15, 'הבקשה נכנסה לטיוטה');
     // 12.12.2026 (בעל העסק): אישור הלקוחה → הדפסה + "ההזמנה נשלחה להדפסה. נעדכן…" מיד
@@ -658,13 +659,13 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
   it('AI 6 (תיקון בודק): עד 2 עריכות לכל הריצה (הבקשה + השיפור האוטומטי יחד) – השלישית ב"לא בוצע" + "לטיפול"; פלט קטן – אזהרת האיכות נשארת; בלי זמן – לא מתחילים עריכה', async () => {
     await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
     const ops = [{ op: 'img.ai', d: 0, k: 'txt', from: 'מוישי', to: 'לבני' }, { op: 'img.ai', d: 0, k: 'erase', what: 'הכתם' }, { op: 'img.ai', d: 0, k: 'clean' }];
-    const aiF = aiR(PLAN1, [{ intent: 'edit', ops }, { intent: 'edit', ops: [{ op: 'img.ai', d: 0, k: 'erase', what: 'האיש' }] }]), aimg = imgOk(await solid(1024, 768, { r: 0, g: 200, b: 0 }));
+    const aiF = aiR(PLAN1, [{ intent: 'edit', ops }, { intent: 'edit', ops: [{ op: 'img.ai', d: 0, k: 'erase', what: 'האיש' }] }]), aimg = imgOk(await solid(800, 600, { r: 0, g: 200, b: 0 })); // 13.12.2026: סף האזהרה 75 DPI – פלט 800×600 על A4 מלא ≈ 71 DPI (1024×768 ≈ 91, כבר לא מתחת לסף)
     const o = await mailF('תשני מוישי ללבני, תמחקי את הכתם ותשפרי', await realJpg(1200, 900), { ai: aiF, aimg });
     assert.equal(o.r.auto, 'pv', JSON.stringify(o.r));
     assert.equal(IMQ.length, 2, 'שתי עריכות בלבד – גם בלי שיפור אוטומטי נוסף');
     const b = sent()[sent().length - 1].body;
     assert.ok(b.includes('• ' + AIM.DONE.txt) && b.includes('• ' + AIM.DONE.erase), b); assert.ok(b.includes('• ' + AIM.NODO.clean), b);
-    assert.ok(!b.includes(EM.TPL.aiAuto.d), 'בלי שיפור אוטומטי – התקרה של הריצה נוצלה'); assert.match(b, /באיכות נמוכה/, 'פלט קטן (1024×768) – אזהרת האיכות נשארת');
+    assert.ok(!b.includes(EM.TPL.aiAuto.d), 'בלי שיפור אוטומטי – התקרה של הריצה נוצלה'); assert.match(b, /באיכות נמוכה/, 'פלט קטן (800×600) – אזהרת האיכות נשארת');
     let [m] = await edbmA();
     assert.equal(m.td.why, 'aiimg'); assert.match(m.td.txt, /יותר מ-2 עריכות/); assert.deepEqual(m.aim, { x0: 'f0', x1: 'f0' }); assert.equal(m.pv.xn, 2);
     // תקציב זמן: הטיפול "התחיל" מזמן – לא מתחילים עריכה, לנציג עם הסיבה
