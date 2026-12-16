@@ -227,6 +227,45 @@ describe('דף החיבור (GET) וקבלת התוצאה: state חד־פעמי,
     assert.equal(WM.state.requests.length, 0);
     assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail'));
   });
+  it('דו־קיום: Meta שלחה רק waba (בלי מזהה מספר) – השרת משלים מ-Meta, ודף האישור והחיבור עובדים', async () => {
+    const m = meta(); const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: m.waba, pnid: '', ev: 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' });
+    assert.equal(res.code, 200, res.body);
+    const tok = confirmTok(res); assert.ok(tok);
+    assert.equal((await confirm(tok)).code, 200);
+    const cfg = await get(`b/${A}/sec_cfg/wa`);
+    assert.equal(cfg.pnid, PNID); assert.equal(cfg.waba, WABA); assert.equal(cfg.link, 'coexist');
+  });
+  it('לא התקבלו waba ולא מספר: הכול נגזר מהאסימון (WABA אחד, מספר אחד)', async () => {
+    const m = meta(); const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: '', pnid: '' });
+    assert.equal(res.code, 200, res.body);
+    assert.ok(confirmTok(res));
+    const stage = (await coll('sec_waes')).find((d) => d.cf);
+    assert.equal(stage.waba, WABA); assert.equal(stage.pnid, PNID);
+  });
+  it('בלי מזהה מספר, ובחשבון שני מספרים: לא מנחשים – נדחה ונרשם ביומן', async () => {
+    const m = meta(); WM.state.es.phones[PNID2] = { num: NUM2, name: 'x', waba: WABA };
+    const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: m.waba, pnid: '' });
+    assert.equal(res.code, 400); assert.equal(confirmTok(res), '');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail' && l.note === 'phone-many'));
+    assert.equal(await get('sec_route/' + PNID), null);
+  });
+  it('בלי waba, והאסימון מורשה לשני חשבונות: לא מנחשים – נדחה', async () => {
+    const m = meta({ grant: [WABA, WABA2] });
+    const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: '', pnid: '' });
+    assert.equal(res.code, 400); assert.equal(confirmTok(res), '');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail' && l.note === 'waba-many'));
+  });
+  it('waba מהדפדפן שהאסימון לא מורשה לו, גם בלי מזהה מספר: נדחה', async () => {
+    const m = meta({ grant: ['999000999'] });
+    const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: m.waba, pnid: '' });
+    assert.equal(res.code, 400); assert.equal(confirmTok(res), '');
+    assert.equal(metaReqs(/phone_numbers/).length, 0);
+  });
   it('האסימון לא מורשה ל-WABA שהדפדפן דיווח עליו: נדחה, שום דבר לא נכתב', async () => {
     const m = meta({ grant: ['999000999'] });
     const s = stateOf(await startUrl(M1, 'coexist'));

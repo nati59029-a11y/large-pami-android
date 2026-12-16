@@ -162,22 +162,36 @@ async function exchangeCode(cfg, secret, code) {
   return r.ok && r.j && typeof r.j.access_token === 'string' && /^[\x21-\x7e]{10,2048}$/.test(r.j.access_token) ? r.j.access_token : '';
 }
 // האם האסימון באמת מורשה ל-WABA הזה (ולא רק מה שהדפדפן אמר): debug_token עם אסימון האפליקציה appId|secret. (לא מאומת: מבנה granular_scopes)
-async function wabaAccess(cfg, secret, token, waba) {
+// חשבונות ה-WABA שהאסימון באמת מורשה להם (debug_token עם אסימון האפליקציה appId|secret). null = כשל או אסימון לא תקף. (לא מאומת: מבנה granular_scopes)
+async function wabaTargets(cfg, secret, token) {
   const r = await gcall('GET', 'debug_token', { query: { input_token: token, access_token: cfg.appId + '|' + secret } });
   const d = r.ok && r.j && r.j.data && typeof r.j.data === 'object' ? r.j.data : null;
-  if (!d || d.is_valid === false) return false;
-  if (d.app_id !== undefined && String(d.app_id) !== cfg.appId) return false;
+  if (!d || d.is_valid === false) return null;
+  if (d.app_id !== undefined && String(d.app_id) !== cfg.appId) return null;
   const gs = Array.isArray(d.granular_scopes) ? d.granular_scopes : [];
-  return gs.some((g) => g && g.scope === 'whatsapp_business_management' && Array.isArray(g.target_ids) && g.target_ids.map(String).includes(waba));
+  const ids = [];
+  for (const g of gs) if (g && g.scope === 'whatsapp_business_management' && Array.isArray(g.target_ids)) for (const t of g.target_ids) { const v = String(t); if (ID_RE.test(v) && !ids.includes(v)) ids.push(v); }
+  return ids;
+}
+// האם האסימון באמת מורשה ל-WABA הזה (ולא רק מה שהדפדפן אמר)
+async function wabaAccess(cfg, secret, token, waba) {
+  const ids = await wabaTargets(cfg, secret, token);
+  return !!ids && ids.includes(waba);
 }
 async function phoneInfo(token, pnid) {
   const r = await gcall('GET', pnid, { token, query: { fields: 'display_phone_number,verified_name' } });
   const num = r.ok && r.j && typeof r.j.display_phone_number === 'string' ? W.waNum(r.j.display_phone_number) : null;
   return num ? { num, name: typeof r.j.verified_name === 'string' ? r.j.verified_name.slice(0, 80) : '' } : null;
 }
-async function wabaHasPhone(token, waba, pnid) {
+// מזהי המספרים שב-WABA (null = כשל)
+async function wabaPhones(token, waba) {
   const r = await gcall('GET', waba + '/phone_numbers', { token, query: { fields: 'id', limit: 100 } });
-  return r.ok && r.j && Array.isArray(r.j.data) && r.j.data.some((x) => x && String(x.id) === pnid);
+  if (!r.ok || !r.j || !Array.isArray(r.j.data)) return null;
+  return r.j.data.map((x) => (x && x.id !== undefined ? String(x.id) : '')).filter((v) => ID_RE.test(v));
+}
+async function wabaHasPhone(token, waba, pnid) {
+  const ids = await wabaPhones(token, waba);
+  return !!ids && ids.includes(pnid);
 }
 async function subscribe(token, waba) {
   const r = await gcall('POST', waba + '/subscribed_apps', { token, json: {} });
@@ -221,5 +235,5 @@ async function submitAll(cfg, token, waba) {
 module.exports = {
   STATE_TTL, CONNECT_HOUR, STATE_RE, ID_RE, CODE_RE, STATUS_TXT, TEMPLATES, TPL_BY,
   CODE_TRIES, codeHash, sha, newState, newPin, cfgOf, pageUrl, stOf, varsOf, tplBody, tplEvents, applyStatuses,
-  gcall, exchangeCode, wabaAccess, phoneInfo, wabaHasPhone, subscribe, registerPhone, listTemplates, uploadSample, submitAll,
+  gcall, exchangeCode, wabaTargets, wabaAccess, phoneInfo, wabaPhones, wabaHasPhone, subscribe, registerPhone, listTemplates, uploadSample, submitAll,
 };

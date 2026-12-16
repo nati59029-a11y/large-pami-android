@@ -170,7 +170,7 @@ function signupPage(res, o) {
   const script = `
 var cfg = JSON.parse(document.getElementById('cfg').textContent);
 var msg = document.getElementById('msg'), btn = document.getElementById('go');
-var waba = '', pnid = '', code = '', cancelled = false, sent = false;
+var waba = '', pnid = '', code = '', evn = '', cancelled = false, sent = false;
 function say(t) { msg.textContent = t; }
 // הודעות מהחלון של Meta: WA_EMBEDDED_SIGNUP (לא מאומת: השמות והמבנה). רק ממקורות facebook.com
 window.addEventListener('message', function (ev) {
@@ -179,13 +179,15 @@ window.addEventListener('message', function (ev) {
   if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { return; } }
   if (!d || d.type !== 'WA_EMBEDDED_SIGNUP') return;
   if (d.event === 'CANCEL') { cancelled = true; return; }
-  if (d.data && d.data.waba_id && d.data.phone_number_id) { waba = String(d.data.waba_id); pnid = String(d.data.phone_number_id); }
+  if (typeof d.event === 'string') evn = d.event.slice(0, 60);
+  // דו־קיום: אירוע הסיום מביא לפעמים רק waba_id בלי phone_number_id – השרת ישלים מ-Meta (לא מאומת)
+  if (d.data && d.data.waba_id) { waba = String(d.data.waba_id); if (d.data.phone_number_id) pnid = String(d.data.phone_number_id); }
 });
 window.fbAsyncInit = function () { FB.init({ appId: cfg.appId, autoLogAppEvents: true, xfbml: false, version: cfg.ver }); btn.disabled = false; };
 function submit() {
   if (sent) return; sent = true;
   var f = document.createElement('form'); f.method = 'post'; f.action = location.pathname;
-  [['s', cfg.s], ['code', code], ['waba', waba], ['pnid', pnid]].forEach(function (p) { var i = document.createElement('input'); i.type = 'hidden'; i.name = p[0]; i.value = p[1]; f.appendChild(i); });
+  [['s', cfg.s], ['code', code], ['waba', waba], ['pnid', pnid], ['ev', evn]].forEach(function (p) { var i = document.createElement('input'); i.type = 'hidden'; i.name = p[0]; i.value = p[1]; f.appendChild(i); });
   document.body.appendChild(f); f.submit();
 }
 btn.addEventListener('click', function () {
@@ -195,7 +197,8 @@ btn.addEventListener('click', function () {
   FB.login(function (r) {
     if (!r || !r.authResponse || !r.authResponse.code) { say(cancelled ? 'החיבור בוטל. אפשר לסגור את החלון.' : 'החיבור לא הושלם. אפשר לנסות שוב.'); btn.disabled = false; return; }
     code = r.authResponse.code; say('מסיימים את החיבור…');
-    var n = 0, t = setInterval(function () { n++; if ((waba && pnid) || n > 60) { clearInterval(t); if (waba && pnid) submit(); else { say('לא התקבל מזהה המספר מ-Meta. התחילו שוב מהאפליקציה.'); btn.disabled = false; } } }, 250);
+    // מחכים עד 15 שניות להודעת הסיום; אחר כך שולחים בכל מקרה – השרת משלים את החסר מתוך האסימון ובודק הכול בעצמו
+    var n = 0, t = setInterval(function () { n++; if ((waba && pnid) || n > 60) { clearInterval(t); submit(); } }, 250);
   }, { config_id: cfg.configId, response_type: 'code', override_default_response_type: true, extras: extras });
 });
 btn.disabled = true;
@@ -251,6 +254,7 @@ async function handleEs(req, res) {
 // שלב א': קבלת התוצאה מהדפדפן
 async function handlePrep(f, res) {
   const state = typeof f.s === 'string' ? f.s : '', code = typeof f.code === 'string' ? f.code : '', waba = typeof f.waba === 'string' ? f.waba : '', pnid = typeof f.pnid === 'string' ? f.pnid : '';
+  const ev = typeof f.ev === 'string' && /^[A-Z_]{1,60}$/.test(f.ev) ? f.ev : '';
   if (!WE.STATE_RE.test(state)) { logger.warn('secretary-wa-es: result rejected', { reason: 'bad-state' }); return page(res, 400, 'הקישור לא תקין', BAD_LINK); }
   const now = Date.now(), ref = getFirestore().doc('sec_waes/' + WE.sha(state));
   // שימוש אחד: נמחק לפני כל דבר אחר (גם אם ההמשך נכשל)
@@ -259,10 +263,11 @@ async function handlePrep(f, res) {
   const biz = await T.loadBiz(st.biz);
   if (!bizOk(biz)) return page(res, 403, 'אין הרשאה', 'המזכירה לא פעילה בעסק.');
   if (!configured().ok) return page(res, 503, 'לא הוגדר בשרת', NOT_SET);
-  if (!WE.CODE_RE.test(code) || !WE.ID_RE.test(waba) || !WE.ID_RE.test(pnid)) {
+  if (!WE.CODE_RE.test(code) || (waba && !WE.ID_RE.test(waba)) || (pnid && !WE.ID_RE.test(pnid))) {
     await inBiz(biz, () => T.tdb().collection('sec_log').doc().set(elog(st.uid, st.sa ? 'sa' : 'mgr', 'waEsFail', { note: 'bad-input' })));
     return page(res, 400, 'החיבור לא הושלם', 'לא התקבלו כל הפרטים מ-Meta. התחילו שוב מהאפליקציה.');
   }
+  if (!waba || !pnid) logger.info('secretary-wa-es: ids from token', { ev, waba: !!waba, pnid: !!pnid });
   const r = await inBiz(biz, () => prepConnect(st, { code, waba, pnid }, now, biz));
   return page(res, r.code, r.title, r.body, r.form);
 }
@@ -279,15 +284,24 @@ async function prepConnect(st, f, now, biz) {
   const token = await WE.exchangeCode(cfg, secret, f.code);
   if (!token) return fail('exchange');
   // לא סומכים על מה שהדפדפן שלח: האסימון חייב להיות מורשה ל-WABA, והמספר חייב להיות שייך לו
-  if (!(await WE.wabaAccess(cfg, secret, token, f.waba))) return fail('waba-access');
-  const info = await WE.phoneInfo(token, f.pnid);
+  // מה שחסר (בדו־קיום Meta לא תמיד שולחת את מזהה המספר) משלימים מ-Meta עצמה, ורק כשאין ספק: WABA אחד ומספר אחד
+  const wabas = await WE.wabaTargets(cfg, secret, token);
+  if (!wabas) return fail('waba-access');
+  const waba = f.waba || (wabas.length === 1 ? wabas[0] : '');
+  if (!waba) return fail(wabas.length ? 'waba-many' : 'waba-none', 400, wabas.length ? 'יש כמה חשבונות WhatsApp Business בהרשאה. התחילו שוב ובחרו בחלון של Meta רק את החשבון של העסק.' : FAIL_BODY);
+  if (!wabas.includes(waba)) return fail('waba-access');
+  const phones = await WE.wabaPhones(token, waba);
+  if (!phones) return fail('phone-waba');
+  const pnid = f.pnid || (phones.length === 1 ? phones[0] : '');
+  if (!pnid) return fail(phones.length ? 'phone-many' : 'phone-none', 400, phones.length ? 'בחשבון WhatsApp Business יש כמה מספרים. פנו לתמיכה כדי לבחור את המספר.' : 'המספר עוד לא הופיע בחשבון ב-Meta. חכו דקה והתחילו שוב מהאפליקציה.');
+  if (!phones.includes(pnid)) return fail('phone-waba');
+  const info = await WE.phoneInfo(token, pnid);
   if (!info) return fail('phone');
-  if (!(await WE.wabaHasPhone(token, f.waba, f.pnid))) return fail('phone-waba');
-  const [rs, ws] = await Promise.all([getFirestore().doc('sec_route/' + f.pnid).get(), getFirestore().doc('sec_waba/' + f.waba).get()]);
+  const [rs, ws] = await Promise.all([getFirestore().doc('sec_route/' + pnid).get(), getFirestore().doc('sec_waba/' + waba).get()]);
   if ((rs.exists && rs.get('biz') !== bizId) || (ws.exists && ws.get('biz') !== bizId)) return fail('taken', 409, 'המספר הזה כבר מחובר לעסק אחר.'); // בידוד: מספר אחד → עסק אחד
   const p = WE.newState(), path = 'sec_waes/c_' + p.hash;
   const box = S.seal(WT.keyOf(), bizId, path, { at: token, pin: st.mode === 'new' ? WE.newPin() : '' });
-  await getFirestore().doc(path).create({ cf: true, biz: bizId, uid: st.uid, sa: !!st.sa, mode: st.mode === 'coexist' ? 'coexist' : 'new', waba: f.waba, pnid: f.pnid, num: info.num, box, sh: typeof st.sh === 'string' ? st.sh : '', ch: typeof st.ch === 'string' ? st.ch : '', bn: (biz && biz.name) || bizId, tries: 0, t: now, exp: now + WE.STATE_TTL });
+  await getFirestore().doc(path).create({ cf: true, biz: bizId, uid: st.uid, sa: !!st.sa, mode: st.mode === 'coexist' ? 'coexist' : 'new', waba, pnid, num: info.num, box, sh: typeof st.sh === 'string' ? st.sh : '', ch: typeof st.ch === 'string' ? st.ch : '', bn: (biz && biz.name) || bizId, tries: 0, t: now, exp: now + WE.STATE_TTL });
   const bizName = (biz && biz.name) || bizId;
   return { code: 200, title: 'אישור חיבור', body: 'לחבר את מספר הווצאפ ' + W.waShow(info.num) + (info.name ? ' (' + info.name + ')' : '') + ' לעסק "' + bizName + '"?',
     form: confirmForm(p.state, bizName) };
