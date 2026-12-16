@@ -163,56 +163,15 @@ function page(res, code, title, body, form) {
         + '<button name="ok" value="0" ' + BTN + 'background:transparent;color:#eee;border:1px solid #666">לא לחבר</button></form>' : '<p style="margin:14px 0 0;color:#aaa">אפשר לסגור את החלון ולחזור לאפליקציה.</p>')
       + '</div></body></html>');
 }
-// הדף עם ה-SDK של Meta. CSP מורחב רק לדומייני Meta הדרושים (לא מאומת: הרשימה המלאה), והסקריפט – עם nonce.
+// דף הפתיחה: קישור רגיל לחלון של Meta (זרימת הפניה, בלי SDK ובלי חלון קופץ). Meta מחזירה לאותה כתובת עם code ו-state.
+// (16.12.2026: ב-SDK בדפדפן בטלפון Meta לא הציגה את מסכי ההרשמה, והחלפת הקוד נדחתה – redirect_uri לא תאם)
 function signupPage(res, o) {
-  const nonce = require('node:crypto').randomBytes(16).toString('base64');
-  const data = JSON.stringify({ appId: o.appId, configId: o.configId, ver: o.ver, mode: o.mode, s: o.state }).replace(/</g, '\\u003c');
-  const script = `
-var cfg = JSON.parse(document.getElementById('cfg').textContent);
-var msg = document.getElementById('msg'), btn = document.getElementById('go');
-var waba = '', pnid = '', code = '', evn = '', cancelled = false, sent = false;
-function say(t) { msg.textContent = t; }
-// הודעות מהחלון של Meta: WA_EMBEDDED_SIGNUP (לא מאומת: השמות והמבנה). רק ממקורות facebook.com
-window.addEventListener('message', function (ev) {
-  if (!/^https:\\/\\/([a-z0-9-]+\\.)?facebook\\.com$/.test(ev.origin)) return;
-  var d = ev.data;
-  if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { return; } }
-  if (!d || d.type !== 'WA_EMBEDDED_SIGNUP') return;
-  if (d.event === 'CANCEL') { cancelled = true; return; }
-  if (typeof d.event === 'string') evn = d.event.slice(0, 60);
-  // דו־קיום: אירוע הסיום מביא לפעמים רק waba_id בלי phone_number_id – השרת ישלים מ-Meta (לא מאומת)
-  if (d.data && d.data.waba_id) { waba = String(d.data.waba_id); if (d.data.phone_number_id) pnid = String(d.data.phone_number_id); }
-});
-window.fbAsyncInit = function () { FB.init({ appId: cfg.appId, autoLogAppEvents: true, xfbml: false, version: cfg.ver }); btn.disabled = false; };
-function submit() {
-  if (sent) return; sent = true;
-  var f = document.createElement('form'); f.method = 'post'; f.action = location.pathname;
-  [['s', cfg.s], ['code', code], ['waba', waba], ['pnid', pnid], ['ev', evn]].forEach(function (p) { var i = document.createElement('input'); i.type = 'hidden'; i.name = p[0]; i.value = p[1]; f.appendChild(i); });
-  document.body.appendChild(f); f.submit();
-}
-btn.addEventListener('click', function () {
-  btn.disabled = true; say('ממתינים לחלון של Meta…');
-  var extras = { setup: {}, sessionInfoVersion: '3' };
-  if (cfg.mode === 'coexist') extras.featureType = 'whatsapp_business_app_onboarding';
-  FB.login(function (r) {
-    if (!r || !r.authResponse || !r.authResponse.code) { say(cancelled ? 'החיבור בוטל. אפשר לסגור את החלון.' : 'החיבור לא הושלם. אפשר לנסות שוב.'); btn.disabled = false; return; }
-    code = r.authResponse.code; say('מסיימים את החיבור…');
-    // מחכים עד 15 שניות להודעת הסיום; אחר כך שולחים בכל מקרה – השרת משלים את החסר מתוך האסימון ובודק הכול בעצמו
-    var n = 0, t = setInterval(function () { n++; if ((waba && (pnid || /^FINISH/.test(evn))) || n > 60) { clearInterval(t); submit(); } }, 250);
-  }, { config_id: cfg.configId, response_type: 'code', override_default_response_type: true, extras: extras });
-});
-btn.disabled = true;
-`;
-  const fb = "https://*.facebook.com https://*.facebook.net https://*.fbcdn.net"; // (לא מאומת)
-  res.status(200).set(Object.assign({}, SEC_HDR, { 'Referrer-Policy': 'origin',
-    'Content-Security-Policy': "default-src 'none'; script-src 'nonce-" + nonce + "' https://connect.facebook.net; style-src 'unsafe-inline'; img-src " + fb + " data:; connect-src 'self' " + fb + "; frame-src " + fb + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" }))
+  res.status(200).set(Object.assign({}, SEC_HDR, { 'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }))
     .send(BASE_HEAD('חיבור ווצאפ לעסק') + '<p style="line-height:1.6;margin:0">' + esc(o.mode === 'coexist' ? 'מחברים מספר שכבר פועל באפליקציית WhatsApp Business, לעסק "' + o.bizName + '".' : 'מחברים מספר חדש ייעודי לעסק "' + o.bizName + '".')
-      + '</p><p style="line-height:1.6;margin:10px 0 0;color:#ccc">לחצו על הכפתור וממשיכים בחלון של Meta. את התשלום ל-Meta מסדירים שם, ישירות מול Meta.</p>'
-      + '<button id="go" ' + BTN + 'background:#c9a227;color:#111;border:0;font-weight:700">התחברות עם Meta</button><p id="msg" style="margin:12px 0 0;color:#aaa" aria-live="polite"></p>'
-      + '<script type="application/json" id="cfg">' + data + '</script><script nonce="' + nonce + '">' + script + '</script>'
-      + '<script async defer nonce="' + nonce + '" src="https://connect.facebook.net/en_US/sdk.js"></script></div></body></html>');
+      + '</p><p style="line-height:1.6;margin:10px 0 0;color:#ccc">לחצו על הכפתור וממשיכים במסכים של Meta. את התשלום ל-Meta מסדירים שם, ישירות מול Meta. בסוף תחזרו לכאן לאישור.</p>'
+      + '<a id="go" href="' + esc(o.dialog) + '" ' + BTN.replace('display:block;', 'display:block;box-sizing:border-box;text-align:center;line-height:48px;text-decoration:none;') + 'background:#c9a227;color:#111;border:0;font-weight:700">התחברות עם Meta</a></div></body></html>');
 }
-
 const qp = (req, k) => { const v = req.query && req.query[k]; return typeof v === 'string' ? v : ''; };
 function bodyOf(req) {
   let body = req.body;
@@ -240,6 +199,8 @@ async function handleEs(req, res) {
   }
   if (req.method !== 'GET') return page(res, 405, 'לא נתמך', 'הכתובת הזו מיועדת לחיבור ווצאפ מהאפליקציה.');
   if (String(req.originalUrl || req.url || '').length > 2048) return page(res, 414, 'הקישור לא תקין', 'הקישור ארוך מדי.');
+  // חזרה מ-Meta (זרימת הפניה): ?code=...&state=... או ?error=...&state=...
+  if (!qp(req, 's') && qp(req, 'state')) return handlePrep({ s: qp(req, 'state'), code: qp(req, 'code'), waba: '', pnid: '', ev: qp(req, 'code') ? 'REDIRECT' : 'CANCEL' }, res, true);
   const state = qp(req, 's');
   if (!WE.STATE_RE.test(state)) { logger.warn('secretary-wa-es: page rejected', { reason: 'bad-state' }); return page(res, 400, 'הקישור לא תקין', BAD_LINK); }
   const { ok, cfg } = configured();
@@ -249,10 +210,11 @@ async function handleEs(req, res) {
   if (!s.exists || s.get('cf') || !(s.get('exp') > Date.now()) || typeof s.get('biz') !== 'string') return page(res, 400, 'הקישור לא תקין', BAD_LINK);
   const biz = await T.loadBiz(s.get('biz'));
   if (!bizOk(biz)) return page(res, 403, 'אין הרשאה', 'המזכירה לא פעילה בעסק.');
-  return signupPage(res, { appId: cfg.appId, configId: cfg.configId, ver: cfg.ver, mode: s.get('mode') === 'coexist' ? 'coexist' : 'new', state, bizName: (biz && biz.name) || biz.bizId });
+  const mode = s.get('mode') === 'coexist' ? 'coexist' : 'new';
+  return signupPage(res, { mode, dialog: WE.dialogUrl(cfg, state, mode), bizName: (biz && biz.name) || biz.bizId });
 }
 // שלב א': קבלת התוצאה מהדפדפן
-async function handlePrep(f, res) {
+async function handlePrep(f, res, viaRedirect) {
   const state = typeof f.s === 'string' ? f.s : '', code = typeof f.code === 'string' ? f.code : '', waba = typeof f.waba === 'string' ? f.waba : '', pnid = typeof f.pnid === 'string' ? f.pnid : '';
   const ev = typeof f.ev === 'string' && /^[A-Z_]{1,60}$/.test(f.ev) ? f.ev : '';
   if (!WE.STATE_RE.test(state)) { logger.warn('secretary-wa-es: result rejected', { reason: 'bad-state' }); return page(res, 400, 'הקישור לא תקין', BAD_LINK); }
@@ -263,15 +225,19 @@ async function handlePrep(f, res) {
   const biz = await T.loadBiz(st.biz);
   if (!bizOk(biz)) return page(res, 403, 'אין הרשאה', 'המזכירה לא פעילה בעסק.');
   if (!configured().ok) return page(res, 503, 'לא הוגדר בשרת', NOT_SET);
+  if (viaRedirect && !code) {
+    await inBiz(biz, () => T.tdb().collection('sec_log').doc().set(elog(st.uid, st.sa ? 'sa' : 'mgr', 'waEsFail', { note: 'cancel' })));
+    return page(res, 400, 'החיבור בוטל', 'החיבור לא הושלם במסכים של Meta. אפשר להתחיל שוב מהאפליקציה.');
+  }
   if (!WE.CODE_RE.test(code) || (waba && !WE.ID_RE.test(waba)) || (pnid && !WE.ID_RE.test(pnid))) {
     await inBiz(biz, () => T.tdb().collection('sec_log').doc().set(elog(st.uid, st.sa ? 'sa' : 'mgr', 'waEsFail', { note: 'bad-input' })));
     return page(res, 400, 'החיבור לא הושלם', 'לא התקבלו כל הפרטים מ-Meta. התחילו שוב מהאפליקציה.');
   }
   if (!waba || !pnid) logger.info('secretary-wa-es: ids from token', { ev, waba: !!waba, pnid: !!pnid });
-  const r = await inBiz(biz, () => prepConnect(st, { code, waba, pnid }, now, biz));
+  const r = await inBiz(biz, () => prepConnect(st, { code, waba, pnid, ru: viaRedirect === true }, now, biz));
   return page(res, r.code, r.title, r.body, r.form);
 }
-const confirmForm = (tok, bizName, err) => ({ tok, action: '', code: true, biz: bizName, err: err || '', yes: 'כן, לחבר לעסק "' + bizName + '"',
+const confirmForm = (tok, bizName, err) => ({ tok, action: '?', code: true, biz: bizName, err: err || '', yes: 'כן, לחבר לעסק "' + bizName + '"',
   note: 'אם לא ביקשת לחבר את המספר לעסק הזה – אל תאשר, ולחצו "לא לחבר". כל מנהלי העסק מקבלים הודעה על כל חיבור.' });
 async function prepConnect(st, f, now, biz) {
   const db = T.tdb(), bizId = T.scope().bizId, by = st.sa ? 'sa' : 'mgr';
@@ -281,7 +247,7 @@ async function prepConnect(st, f, now, biz) {
     await db.collection('sec_log').doc().set(elog(st.uid, by, 'waEsFail', { note: why }));
     return { code: code || 400, title: 'החיבור לא הושלם', body: body || FAIL_BODY };
   };
-  const token = await WE.exchangeCode(cfg, secret, f.code);
+  const token = await WE.exchangeCode(cfg, secret, f.code, f.ru ? WE.pageUrl() : '');
   if (!token) return fail('exchange');
   // לא סומכים על מה שהדפדפן שלח: האסימון חייב להיות מורשה ל-WABA, והמספר חייב להיות שייך לו
   // מה שחסר (בדו־קיום Meta לא תמיד שולחת את מזהה המספר) משלימים מ-Meta עצמה, ורק כשאין ספק: WABA אחד ומספר אחד

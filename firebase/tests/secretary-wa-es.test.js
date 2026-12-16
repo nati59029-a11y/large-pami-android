@@ -35,6 +35,7 @@ async function call(uid, data) {
 function fakeRes() { return { code: 0, headers: {}, body: '', headersSent: false, status(c) { this.code = c; return this; }, set(h) { Object.assign(this.headers, h); return this; }, send(b) { this.body = String(b); this.headersSent = true; return this; } }; }
 const stateOf = (url) => new URL(url).searchParams.get('s');
 async function pageGet(s) { const res = fakeRes(); await CORE.handleEs({ method: 'GET', query: { s }, originalUrl: '/secWaEsPage?s=' + s }, res); return res; }
+async function cbGet(query) { const res = fakeRes(); await CORE.handleEs({ method: 'GET', query, originalUrl: '/secWaEsPage?x' }, res); return res; }
 async function post(body) { const res = fakeRes(); await CORE.handleEs({ method: 'POST', body, originalUrl: '/secWaEsPage' }, res); return res; }
 const confirmTok = (res) => { const m = /name="tok" value="([A-Za-z0-9_-]{43})"/.exec(res.body || ''); return m ? m[1] : ''; };
 const metaReqs = (re) => WM.state.requests.filter((r) => re.test(r.path));
@@ -182,15 +183,21 @@ describe('דף החיבור (GET) וקבלת התוצאה: state חד־פעמי,
     const s = stateOf(await startUrl(M1, 'coexist'));
     const res = await pageGet(s);
     assert.equal(res.code, 200, res.body);
-    assert.match(res.body, /connect\.facebook\.net\/en_US\/sdk\.js/);
-    assert.match(res.body, /9876543210/);
-    assert.match(res.body, /whatsapp_business_app_onboarding/);
-    assert.match(res.headers['Content-Security-Policy'], /script-src 'nonce-/);
+    const href = /id="go" href="([^"]+)"/.exec(res.body)[1].replace(/&amp;/g, '&');
+    const u = new URL(href);
+    assert.equal(u.origin + u.pathname.replace(/v\d+\.\d+/, 'V'), 'https://www.facebook.com/V/dialog/oauth');
+    assert.equal(u.searchParams.get('config_id'), '9876543210');
+    assert.equal(u.searchParams.get('state'), s);
+    assert.equal(u.searchParams.get('redirect_uri'), WE.pageUrl());
+    assert.equal(u.searchParams.get('response_type'), 'code');
+    assert.equal(JSON.parse(u.searchParams.get('extras')).featureType, 'whatsapp_business_app_onboarding');
+    assert.ok(!/<script/.test(res.body), 'בלי סקריפטים');
+    assert.doesNotMatch(res.headers['Content-Security-Policy'], /script-src/);
     assert.ok(!res.body.includes(process.env.WA_APP_SECRET));
     assert.equal((await pageGet(s)).code, 200, 'GET לא צורך');
     assert.equal((await coll('sec_waes')).length, 1);
     const rn = await pageGet(stateOf(await startUrl(M1, 'new')));
-    assert.ok(rn.body.includes('"mode":"new"'));
+    assert.ok(!/featureType/.test(decodeURIComponent(/id="go" href="([^"]+)"/.exec(rn.body)[1])));
   });
   it('קישור לא תקין / לא מוכר / שפג – דף שגיאה גנרי בעברית', async () => {
     assert.equal((await pageGet('abc')).code, 400);
@@ -294,6 +301,37 @@ describe('דף החיבור (GET) וקבלת התוצאה: state חד־פעמי,
     assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail' && l.note === 'taken'));
     assert.equal((await get('sec_route/' + PNID)).biz, B);
     assert.equal(await get(`b/${A}/sec_cfg/wa`), null);
+  });
+  it('חזרה מ-Meta בהפניה (GET code+state): ההחלפה נשלחת עם redirect_uri זהה, ומגיעים לדף האישור', async () => {
+    const m = meta(); const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await cbGet({ code: m.code, state: s });
+    assert.equal(res.code, 200, res.body);
+    const tok = confirmTok(res); assert.ok(tok);
+    const ex = metaReqs(/oauth\/access_token/);
+    assert.equal(ex.length, 1); assert.equal(ex[0].query.redirect_uri, WE.pageUrl());
+    assert.match(res.body, /action="\?"/);
+    assert.equal((await confirm(tok)).code, 200);
+    assert.equal((await get(`b/${A}/sec_cfg/wa`)).pnid, PNID);
+    // שימוש חוזר באותו state – נדחה
+    assert.equal((await cbGet({ code: m.code, state: s })).code, 400);
+  });
+  it('חזרה מ-Meta עם ביטול (error, בלי code): ה-state נצרך, נרשם ביטול, בלי פנייה ל-Meta', async () => {
+    const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await cbGet({ error: 'access_denied', state: s });
+    assert.equal(res.code, 400);
+    assert.equal(WM.state.requests.length, 0);
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail' && l.note === 'cancel'));
+    assert.equal((await coll('sec_waes')).length, 0);
+  });
+  it('חזרה עם state לא מוכר / לא תקין: נדחה בלי פנייה ל-Meta', async () => {
+    assert.equal((await cbGet({ code: 'CODE1', state: 'A'.repeat(43) })).code, 400);
+    assert.equal((await cbGet({ code: 'CODE1', state: 'x' })).code, 400);
+    assert.equal(WM.state.requests.length, 0);
+  });
+  it('בקשת POST לא יכולה להפעיל את מצב ההפניה (ru) מבחוץ', async () => {
+    const m = meta(); const s = stateOf(await startUrl(M1, 'coexist'));
+    assert.equal((await post({ s, code: m.code, waba: m.waba, pnid: m.pnid, ru: 'true' })).code, 200);
+    assert.equal(metaReqs(/oauth\/access_token/)[0].query.redirect_uri, undefined);
   });
   it('המספר כבר מחובר לעסק אחר: נדחה (409), הניתוב של העסק האחר לא משתנה', async () => {
     await put('sec_route/' + PNID, { biz: B, mgr: {}, upd: 1 });

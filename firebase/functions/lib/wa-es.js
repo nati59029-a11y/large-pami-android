@@ -33,6 +33,15 @@ function cfgOf() {
   const appId = str(P.appId, ''), configId = str(P.configId, '');
   return { appId: /^\d{5,25}$/.test(appId) ? appId : '', configId: /^\d{5,25}$/.test(configId) ? configId : '', ver: W.verOf() };
 }
+// כתובת החלון של Meta בזרימת הפניה (בלי SDK ובלי חלון קופץ – עובד גם בדפדפן בטלפון). (לא מאומת: extras בזרימה הזו)
+function dialogUrl(cfg, state, mode) {
+  const extras = { setup: {}, sessionInfoVersion: '3' };
+  if (mode === 'coexist') extras.featureType = 'whatsapp_business_app_onboarding';
+  const u = new URL('https://www.facebook.com/' + cfg.ver + '/dialog/oauth');
+  const q = { client_id: cfg.appId, redirect_uri: pageUrl(), state, config_id: cfg.configId, response_type: 'code', override_default_response_type: 'true', extras: JSON.stringify(extras) };
+  for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v);
+  return u.toString();
+}
 function pageUrl() {
   const u = str(P.pageUrl, '');
   if (u) return u;
@@ -164,8 +173,11 @@ function metaErr(step, r) {
   const clean = (v, n) => String(v === undefined ? '' : v).replace(/[^\x20-\x7e]/g, '').slice(0, n);
   logger.warn('secretary-wa-es: meta error', { step, status: r ? r.status : 0, type: clean(e.type, 40), mcode: clean(e.code, 10), sub: clean(e.error_subcode, 10), msg: clean(e.message, 160).replace(/[A-Za-z0-9_-]{25,}/g, '<x>') });
 }
-async function exchangeCode(cfg, secret, code) {
-  const r = await gcall('GET', 'oauth/access_token', { query: { client_id: cfg.appId, client_secret: secret, code } });
+// redirectUri: בזרימת ההפניה (dialog/oauth) חייבים לשלוח בדיוק את אותה כתובת חזרה, אחרת Meta דוחה (OAuthException 100/36008)
+async function exchangeCode(cfg, secret, code, redirectUri) {
+  const query = { client_id: cfg.appId, client_secret: secret, code };
+  if (redirectUri) query.redirect_uri = redirectUri;
+  const r = await gcall('GET', 'oauth/access_token', { query });
   if (!r.ok) metaErr('exchange', r);
   return r.ok && r.j && typeof r.j.access_token === 'string' && /^[\x21-\x7e]{10,2048}$/.test(r.j.access_token) ? r.j.access_token : '';
 }
@@ -244,6 +256,6 @@ async function submitAll(cfg, token, waba) {
 
 module.exports = {
   STATE_TTL, CONNECT_HOUR, STATE_RE, ID_RE, CODE_RE, STATUS_TXT, TEMPLATES, TPL_BY,
-  CODE_TRIES, codeHash, sha, newState, newPin, cfgOf, pageUrl, stOf, varsOf, tplBody, tplEvents, applyStatuses,
+  CODE_TRIES, codeHash, sha, newState, newPin, cfgOf, pageUrl, dialogUrl, stOf, varsOf, tplBody, tplEvents, applyStatuses,
   gcall, exchangeCode, wabaTargets, wabaAccess, phoneInfo, wabaPhones, wabaHasPhone, subscribe, registerPhone, listTemplates, uploadSample, submitAll,
 };
