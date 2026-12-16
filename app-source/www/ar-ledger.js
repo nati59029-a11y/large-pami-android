@@ -117,30 +117,39 @@ function debtRows(){const q=S.df,M=new Map();
  return [...M.values()].map(g=>Object.assign(g,{late:lateOf(g.due)})).sort((a,b)=>b.open-a.open)}
 /* החלק התחתון – מסמכים מיובאים מכספית (ob/old), שורה לכל מסמך: לקוח, מספר, תאריך, סכום פתוח */
 function xRows(){return (S.debt||[]).filter(x=>isX(x)&&debtOk(x)).sort((a,b)=>String((a.custSnap&&a.custSnap.name)||a.cust||'').localeCompare(String((b.custSnap&&b.custSnap.name)||b.cust||''),'he')||String(a.d).localeCompare(String(b.d)))}
-const xNo=x=>x.t==='ob'&&!x.ext&&!x.no?'יתרת פתיחה':(x.t==='ob'?'יתרת פתיחה ':'#')+String(x.ext||x.no||'');
+const xCur=x=>String(x.ext!=null?x.ext:(x.no!=null?x.no:''));/* המספר המוצג – כמו בשרת */
+const xNo=x=>x.t==='ob'&&!xCur(x)?'יתרת פתיחה':(x.t==='ob'?'יתרת פתיחה ':'#')+xCur(x);
+/* תיקון סבב 2 (החלטה 4): לקוח שמסונכרן מכספית – שינוי סכום / מחיקה מוציאים אותו מהסנכרון הלילי. הבדיקה בשרת (arImpEdit peek) */
+const SYNC_W='הלקוח הזה מסונכרן כל לילה מכספית. שינוי הסכום או מחיקת החוב יוציאו אותו מהסנכרון: מעכשיו חובות חדשים שלו בכספית לא ייובאו לאפליקציה לבד. שינוי תאריך, מספר או הערה – לא משפיע על הסנכרון.';
 function xRowH(x){const nm=String((x.custSnap&&x.custSnap.name)||x.cust||''),du=isDr(x)?(x.dueX||x.due||''):'',lt=du?lateOf(du):0;
  return `<div class="li" data-xid="${esc(x.id)}"><div class="m"><b>${esc(nm)}</b><small>${esc(xNo(x))} · ${dd(x.d)}${du?' · לתשלום עד '+dd(du)+(lt>0?' · באיחור '+lt+' ימים':''):''}${x.note&&x.note!=='מסמך מיובא'?' · '+esc(x.note):''}</small></div><b class="a" dir="ltr">${ag(x.open)}</b>${mgr()?`<button class="btn g s" style="flex:0 0 auto;margin-inline-start:6px" data-a="arXEd" data-id="${esc(x.id)}" aria-label="עריכה">עריכה</button>`:''}</div>`}
 const xDoc=id=>(S.debt||[]).find(x=>x.id===id);
 const xGone=x=>{S.debt=undefined;if(x&&x.cust){S.c[x.cust]=undefined;try{if(R.c)R.c[x.cust]=undefined}catch(e){}}};
 ACT.arXEd=el=>{if(!mgr())return;const x=xDoc(el.dataset.id);if(!x)return;const used=(x.gross||0)-(x.open||0),dr=isDr(x),nm=String((x.custSnap&&x.custSnap.name)||x.cust||'');
  dlg(`<h3>עריכת ${dr?'חוב':'זכות'} מכספית</h3><p class="note" style="margin-top:0">${esc(nm)} · ${esc(xNo(x))} · ${dd(x.d)}</p>
+  <p class="note" style="margin:0 0 6px">סכום המסמך <b dir="ltr">${ag(x.gross)}</b> · ${dr?'שולם / קוזז עד כה':'הוקצה עד כה'} <b dir="ltr">${ag(used)}</b> · ${dr?'נשאר לתשלום':'זכות פתוחה'} <b dir="ltr">${ag(x.open)}</b></p>
+  <div id="arXSync"></div>
   <form data-f="arXEdF"><input type="hidden" name="id" value="${esc(x.id)}">
   <label class="f"><span>סכום המסמך (₪)${used>0?' – לפחות '+ag(used)+' ('+(dr?'כבר שולם / קוזז':'כבר הוקצה')+')':''}</span><input name="amt" inputmode="decimal" dir="ltr" value="${((x.gross||0)/100).toFixed(2)}" required></label>
   ${dr?`<label class="f"><span>תאריך לתשלום</span><input type="date" name="due" value="${esc(x.dueX||x.due||'')}"></label>`:''}
-  <label class="f"><span>מספר מסמך${x.t==='ob'?' (אפשר ריק)':''}</span><input name="no" maxlength="30" dir="ltr" value="${esc(String(x.ext||x.no||''))}"${x.t==='old'?' required':''}></label>
+  <label class="f"><span>מספר מסמך${x.t==='ob'?' (אפשר ריק)':''}</span><input name="no" maxlength="30" dir="ltr" value="${esc(xCur(x))}"${x.t==='old'?' required':''}></label>
   <label class="f"><span>הערה</span><input name="note" maxlength="200" value="${esc(x.note||'')}"></label>
   <p class="note" style="margin:0 0 8px">כל שינוי נשמר בהיסטוריה של המסמך (מי, מתי, הערך הקודם והחדש). היתרה של הלקוח מתעדכנת לפי ההפרש.</p>
   <div class="row"><button class="btn grow">שמור</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div>
-  <button type="button" class="btn r w" style="margin-top:8px" data-a="arXDel" data-id="${esc(x.id)}">מחיקת ה${dr?'חוב':'זכות'} (סימון מבוטל)</button></form>`)};
+  <button type="button" class="btn r w" style="margin-top:8px" data-a="arXDel" data-id="${esc(x.id)}">מחיקת ה${dr?'חוב':'זכות'} (סימון מבוטל)</button></form>`);
+ const syncH=()=>{const e=document.getElementById('arXSync');if(e&&x._sync)e.innerHTML=`<div class="card" style="border-color:var(--gold);margin:0 0 8px"><b>לקוח שמסונכרן מכספית</b><p class="note" style="margin:4px 0 0">${esc(SYNC_W)}</p></div>`};
+ if(x._sync===undefined)fnCall('arImpEdit',{id:x.id,peek:true}).then(r=>{x._sync=!!(r&&r.sync);syncH()},()=>{});else syncH()};
 FRM.arXEdF=async f=>{const v=fd(f),x=xDoc(v.id);if(!x)return closeDlg();const p={id:x.id};
  const a=String(v.amt||'').replace(/[,\s₪]/g,'');if(!/^\d+(\.\d{1,2})?$/.test(a)||!(+a>0))return toast('סכום לא תקין');const amt=Math.round(+a*100);const used=(x.gross||0)-(x.open||0);
  if(amt<used)return toast('הסכום לא יכול להיות קטן מ-'+ag(used));if(amt!==x.gross)p.amt=amt;
  if(isDr(x)&&v.due!==undefined&&v.due!==(x.dueX||x.due||'')){if(!/^\d{4}-\d{2}-\d{2}$/.test(v.due||''))return toast('תאריך לתשלום לא תקין');p.due=v.due}
- const no=String(v.no||'').trim();if(x.t==='old'&&!no)return toast('חסר מספר מסמך');if(no!==String(x.ext||x.no||''))p.no=no;
+ const no=String(v.no||'').trim();if(x.t==='old'&&!no)return toast('חסר מספר מסמך');if(no!==xCur(x))p.no=no;
  const nt=String(v.note||'').trim();if(nt!==String(x.note||''))p.note=nt;
  if(Object.keys(p).length<2){closeDlg();return toast('לא שונה דבר')}
- const b=f.querySelectorAll('button');b.forEach(e=>e.disabled=true);try{await fnCall('arImpEdit',p);closeDlg();xGone(x);toast('נשמר');rerender()}catch(e){b.forEach(e=>e.disabled=false);err(e)}};
-ACT.arXDel=el=>{const x=xDoc(el.dataset.id);if(!x||!mgr())return;ask(`למחוק את ה${isDr(x)?'חוב':'זכות'} של ${String((x.custSnap&&x.custSnap.name)||'')} (${ag(x.open)})? המסמך יסומן כמבוטל ולא יימחק, ויוסר מהיתרה של הלקוח.`,async()=>{
+ const save=async()=>{const b=f.querySelectorAll('button');b.forEach(e=>e.disabled=true);try{await fnCall('arImpEdit',p);closeDlg();xGone(x);toast('נשמר');rerender()}catch(e){b.forEach(e=>e.disabled=false);err(e)}};
+ if(p.amt&&x._sync)return ask(SYNC_W+' לשמור את הסכום החדש?',save,'כן, לשמור');
+ return save()};
+ACT.arXDel=el=>{const x=xDoc(el.dataset.id);if(!x||!mgr())return;ask(`למחוק את ה${isDr(x)?'חוב':'זכות'} של ${String((x.custSnap&&x.custSnap.name)||'')} (${ag(x.open)})? המסמך יסומן כמבוטל ולא יימחק, ויוסר מהיתרה של הלקוח.${x._sync?' '+SYNC_W:''}`,async()=>{
  try{await fnCall('arImpEdit',{id:x.id,del:true,reason:'מחיקה מדוח החובות'});closeDlg();xGone(x);toast('בוטל');rerender()}catch(e){err(e)}},'כן, למחוק')};
 FRM.arDebtF=f=>{const x=fd(f);if(x.from&&x.to&&x.from>x.to)return toast('טווח תאריכים לא תקין');S.df={q:String(x.q||''),from:x.from||'',to:x.to||'',t:x.t==='cr'?'cr':'inv'};rerender()};
 ACT.arDebtRe=()=>{S.debt=undefined;rerender()};

@@ -50,7 +50,7 @@ async function open(browser, www, who, calls, arOn) {
   await ctx.route(/:5001\/.*/, async (route) => {
     const n = new URL(route.request().url()).pathname.split('/').pop(); let d = {}; try { d = JSON.parse(route.request().postData()).data; } catch (e) { /* */ }
     calls.push({ n, d });
-    const R = { getCosts: { cost: {} }, ordProfit: { n: 0, total: 0, paid: 0, paidN: 0 }, arStatement: { b64: 'JVBERi0xLjQ=', name: 'x.pdf', bal: 12500, sent: d && d.ch ? [{ ch: d.ch, ok: true }] : [] },
+    const R = { arImpEdit: d && d.peek ? { ok: true, id: d.id, sync: d.id === 'x_ob_cX', used: 0 } : { ok: true }, getCosts: { cost: {} }, ordProfit: { n: 0, total: 0, paid: 0, paidN: 0 }, arStatement: { b64: 'JVBERi0xLjQ=', name: 'x.pdf', bal: 12500, sent: d && d.ch ? [{ ch: d.ch, ok: true }] : [] },
       setRemCfg: d && d.get ? { cfg: { on: true, hour: 8, b: 2, steps: [0, 5], mon: 0, cap: 50, txt: 'שלום {שם}' }, sums: [{ d: '2026-11-15', sent: [{ cust: 'cT', name: 'חברת שוטף בע"מ', ok: true }, { cust: 'cX', name: 'בלי מייל', ok: false, why: 'no-to' }], owe: [], nOwe: 2, tot: 12500 }] } : { ok: true } };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: R[n] || { ok: true } }) });
   });
@@ -141,19 +141,32 @@ async function open(browser, www, who, calls, arOn) {
       // עריכה: סכום ותאריך לתשלום → arImpEdit עם השדות ששונו בלבד (אגורות)
       await page.click('#arxl [data-xid=x_inv_55] [data-a=arXEd]'); await H.settle(page, 300);
       await shot(page, 'm-04ב-עריכת-חוב-מכספית-360');
+      const e0 = await page.evaluate(() => document.querySelector('#dlg').innerText);
+      check('m 7ו2 חלון העריכה: סכום המסמך, "שולם / קוזז עד כה" ונשאר לתשלום; בלי אזהרת סנכרון (לקוח לא מסונכרן)', /סכום המסמך\s*‏?50\.00/.test(e0) && /שולם \/ קוזז עד כה\s*‏?10\.00/.test(e0) && /נשאר לתשלום\s*‏?40\.00/.test(e0) && !/מסונכרן/.test(e0), e0.slice(0, 300));
       await page.fill('#dlg [name=amt]', '9'); let n1 = calls.length; await page.click('#dlg form[data-f=arXEdF] button:not([type=button])'); await H.settle(page, 400);
       check('m 7ז עריכה: סכום מתחת למה ששולם (₪10) – נחסם במכשיר', !calls.slice(n1).some((x) => x.n === 'arImpEdit'), '');
       await page.fill('#dlg [name=amt]', '45'); await page.fill('#dlg [name=due]', '2027-01-31'); n1 = calls.length;
       await page.click('#dlg form[data-f=arXEdF] button:not([type=button])'); await H.settle(page, 1200);
-      const ed = calls.slice(n1).find((x) => x.n === 'arImpEdit');
+      const ed = calls.slice(n1).find((x) => x.n === 'arImpEdit' && !x.d.peek);
       check('m 7ח עריכה: arImpEdit {id, amt 4500, due} – רק מה ששונה', ed && JSON.stringify(ed.d) === JSON.stringify({ id: 'x_inv_55', amt: 4500, due: '2027-01-31' }), ed && ed.d);
       await view(page, 'arDebt');
-      await page.click('#arxl [data-xid=x_ob_cX] [data-a=arXEd]'); await H.settle(page, 300);
+      await page.click('#arxl [data-xid=x_ob_cX] [data-a=arXEd]'); await H.settle(page, 600);
+      const e1 = await page.evaluate(() => document.querySelector('#dlg').innerText);
+      check('m 7ט0 לקוח שמסונכרן מכספית: אזהרה בחלון העריכה (peek)', /לקוח שמסונכרן מכספית/.test(e1) && calls.some((x) => x.n === 'arImpEdit' && x.d.peek === true && x.d.id === 'x_ob_cX'), e1.slice(0, 300));
+      // שינוי סכום ללקוח מסונכרן – שאלת אישור לפני שמירה
+      await page.fill('#dlg [name=amt]', '350'); n1 = calls.length; await page.click('#dlg form[data-f=arXEdF] button:not([type=button])'); await H.settle(page, 400);
+      const aq = await page.evaluate(() => document.querySelector('#dlg').innerText);
+      check('m 7ט1 סכום ללקוח מסונכרן: שאלה לפני שמירה, ולא נשמר עד אישור', /יוציאו אותו מהסנכרון/.test(aq) && !calls.slice(n1).some((x) => x.n === 'arImpEdit'), aq.slice(0, 200));
+      await page.click('#dlg [data-a=yes]'); await H.settle(page, 1200);
+      const a2 = calls.slice(n1).find((x) => x.n === 'arImpEdit' && !x.d.peek);
+      check('m 7ט2 אחרי אישור: arImpEdit {id, amt 35000}', a2 && JSON.stringify(a2.d) === JSON.stringify({ id: 'x_ob_cX', amt: 35000 }), a2 && a2.d);
+      await view(page, 'arDebt');
+      await page.click('#arxl [data-xid=x_ob_cX] [data-a=arXEd]'); await H.settle(page, 600);
       await page.click('#dlg [data-a=arXDel]'); await H.settle(page, 300); n1 = calls.length;
       const q = await page.evaluate(() => document.querySelector('#dlg').innerText);
       await page.click('#dlg [data-a=yes]'); await H.settle(page, 1200);
-      const dl = calls.slice(n1).find((x) => x.n === 'arImpEdit');
-      check('m 7ט מחיקת חוב בודד: שאלת אישור, ואז arImpEdit {id, del:true}', /יסומן כמבוטל/.test(q) && dl && dl.d.id === 'x_ob_cX' && dl.d.del === true && !('amt' in dl.d), dl && dl.d);
+      const dl = calls.slice(n1).find((x) => x.n === 'arImpEdit' && !x.d.peek);
+      check('m 7ט מחיקת חוב בודד: שאלת אישור (כולל אזהרת הסנכרון), ואז arImpEdit {id, del:true}', /יסומן כמבוטל/.test(q) && /יוציאו אותו מהסנכרון/.test(q) && dl && dl.d.id === 'x_ob_cX' && dl.d.del === true && !('amt' in dl.d), dl && dl.d);
       await view(page, 'arDebt');
     }
     await page.fill('form[data-f=arDebtF] [name=q]', 'xyz'); await page.click('form[data-f=arDebtF] button'); await H.settle(page, 300);

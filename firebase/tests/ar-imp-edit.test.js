@@ -209,4 +209,66 @@ describe('arImpEdit – מול האמולטור', { skip: EMU ? false : 'אין 
     let left = 1, k = 0; while (left > 0 && k++ < 5) left = (await ok('arImpVoid', MGR, { batch: 'bXED00001', reason: 'בדיקה' })).left;
     await balanced(C1); await balanced(C2);
   });
+
+  // ---------- תיקון סבב 2 (תרחישי הבודק) ----------
+  const imp = (batch, kind, rows, dry) => ok('arImp', MGR, Object.assign({ kind, rows }, dry ? { dry: true } : { batch }));
+  it('סבב 2 / ליקוי 1: חוב שנמחק בודד – ייבוא חוזר = "כבר יובא ונמחק", בלי _v2; ביטול קבוצה – כמו קודם (_v2)', async () => {
+    const row = [{ phone: '0541230001', no: '7001', amt: 200, d: '2026-02-01' }];
+    await ok('arImpEdit', MGR, { id: 'x_inv_7001', del: true });
+    assert.equal((await get('ardoc/x_inv_7001')).void.one, true);
+    const pv = await imp(null, 'inv', row, true);
+    assert.deepEqual([pv.add, pv.dup, pv.bad], [0, 1, 0]);
+    assert.match(pv.rows[0].msg, /נמחק ידנית/);
+    const r = await imp('bXED00004', 'inv', row);
+    assert.deepEqual([r.add, r.dup], [0, 1]);
+    assert.equal(await get('ardoc/x_inv_7001_v2'), null, 'לא נוצר חוב מחדש');
+    // הקבוצה bXED00001 בוטלה כולה (arImpVoid) – ייבוא חוזר יוצר _v2 כמו קודם
+    const r2 = await imp('bXED00005', 'ob', [{ phone: '0541230002', amt: 70, d: '2026-01-01' }]);
+    assert.equal(r2.add, 1);
+    assert.equal((await get('ardoc/x_ob_' + C2 + '_v2')).gross, 7000);
+    await balanced(C1); await balanced(C2);
+  });
+
+  it('סבב 2 / ליקוי 2: שינוי מספר – חסום כשהמספר תפוס; כינוי – ייבוא עם המספר החדש או הישן = "כבר יובא", בלי חוב כפול', async () => {
+    await imp('bXED00006', 'inv', [{ phone: '0541230002', no: '8001', amt: 200, d: '2026-04-01' }, { phone: '0541230002', no: '8003', amt: 100, d: '2026-04-02' }]);
+    await ok('arImpEdit', MGR, { id: 'x_inv_8001', no: '8002' });
+    const al = await get('arxal/x_inv_8002');
+    assert.equal(al.to, 'x_inv_8001'); assert.equal(al.by, MGR); assert.equal(al.ot, 'inv');
+    const pv = await imp(null, 'inv', [{ phone: '0541230002', no: '8002', amt: 200, d: '2026-04-01' }], true);
+    assert.deepEqual([pv.add, pv.dup], [0, 1]);
+    assert.match(pv.rows[0].msg, /נערך באפליקציה/);
+    const r = await imp('bXED00007', 'inv', [{ phone: '0541230002', no: '8002', amt: 200, d: '2026-04-01' }, { phone: '0541230002', no: '8001', amt: 200, d: '2026-04-01' }]);
+    assert.deepEqual([r.add, r.dup, r.bad], [0, 2, 0]);
+    assert.equal(await get('ardoc/x_inv_8002'), null, 'לא נוצר חוב כפול');
+    const s0 = await state();
+    assert.equal((await call('arImpEdit', MGR, { id: 'x_inv_8003', no: '8002' })).reason, 'no-taken', 'כינוי של מסמך פעיל');
+    assert.equal((await call('arImpEdit', MGR, { id: 'x_inv_8003', no: '8001' })).reason, 'no-taken', 'המזהה המקורי של מסמך פעיל');
+    assert.equal(await state(), s0, 'עריכה שנדחתה – בלי שינוי');
+    // arxal – שרת בלבד: גם מנהל לא קורא ולא כותב מהאפליקציה
+    const { assertFails } = require('@firebase/rules-unit-testing');
+    const mdb = env.authenticatedContext(MGR).firestore();
+    await assertFails(mdb.doc(`b/${A}/arxal/x_inv_8002`).get());
+    await assertFails(mdb.doc(`b/${A}/arxal/x_inv_9999`).set({ to: 'x_inv_8003' }));
+    // מספר של מסמך מיובא מסוג אחר (קבלה) – מותר
+    await ok('arImpEdit', MGR, { id: 'x_inv_8003', no: '9001' });
+    await balanced(C2);
+  });
+
+  it('סבב 2 / הערות: ייבוא חוזר אחרי עריכת סכום = "כבר יובא ונערך"; due המקורי בהיסטוריה כשיש dueX; מספר מוצג זהה – בלי שינוי', async () => {
+    await ok('arImpEdit', MGR, { id: 'x_inv_8003', amt: 15000 });
+    const pv = await imp(null, 'inv', [{ phone: '0541230002', no: '8003', amt: 100, d: '2026-04-02' }], true);
+    assert.deepEqual([pv.add, pv.dup, pv.bad], [0, 1, 0]);
+    assert.match(pv.rows[0].msg, /נערך באפליקציה/);
+    const d0 = await get('ardoc/x_inv_8003');
+    await adm().doc(`b/${A}/ardoc/x_inv_8003`).update({ dueX: '2027-03-01' }); // מועד שמנהל שינה בעבר
+    await ok('arImpEdit', MGR, { id: 'x_inv_8003', due: '2027-04-01' });
+    const x = await get('ardoc/x_inv_8003');
+    assert.deepEqual([x.due, x.dueX], ['2027-04-01', '2027-04-01']);
+    assert.deepEqual(x.hist[x.hist.length - 1].ch, { dueX: ['2027-03-01', '2027-04-01'], due: [d0.due, '2027-04-01'] });
+    await adm().doc(`b/${A}/ardoc/x_inv_8001`).update({ no: 'פנימי' }); // ext ≠ no
+    const s0 = await state();
+    assert.equal((await ok('arImpEdit', MGR, { id: 'x_inv_8001', no: '8002' })).same, true, 'המספר המוצג (ext) לא השתנה');
+    assert.equal(await state(), s0);
+    await balanced(C2);
+  });
 });
