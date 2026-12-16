@@ -47,7 +47,7 @@ const css=`.sl-top{display:flex;align-items:center;gap:8px;margin:0 0 6px}
 .sl.sl-chat .sl-qs,.sl.sl-chat #secBar,.sl.sl-chat .sl-disc,.sl.sl-chat .sl-priv{display:none!important}
 .sl.sl-chat .sl-top{margin-bottom:4px}
 .sl.sl-chat #secChat{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:0 2px;border-radius:12px}
-.sl.sl-chat #secForm textarea.secin{min-height:46px;max-height:120px}
+.sl.sl-chat #secForm textarea.secin{min-height:46px}
 .sl.sl-chat .sl-send{margin-top:6px}
 body:has(.sl.sl-chat) .toast{inset:calc(70px + env(safe-area-inset-top)) 14px auto 14px}`;
 const addCss=()=>{if(document.getElementById('sl-css'))return;const s=document.createElement('style');s.id='sl-css';s.textContent=css;document.head.appendChild(s)};
@@ -98,14 +98,37 @@ function lay(h){
  if(form&&c.querySelector('#secChat')&&X0&&((X0.msgs&&X0.msgs.length)||X0.sending))root.classList.add('sl-chat');
  root.appendChild(c);root.append(bg,sh);
  return root.outerHTML}
+/* 16.12.2026 (בקשת בעל הפרויקט): תיבת הכתיבה גדלה עם הטקסט – עד חצי מהגובה הפנוי, ומשם נגללת בתוכה */
+const box=()=>document.querySelector('#secForm textarea[name="q"],#gstfForm textarea[name="q"]');
+function grow(){const t=box();if(!t)return;const y=window.scrollY,s=t.scrollTop,vh=(window.visualViewport&&visualViewport.height)||window.innerHeight,mx=Math.max(120,Math.floor(vh*.5));
+ t.style.height='auto';if(!t.value){t.style.height='';t.style.overflowY='';return}
+ const n=t.scrollHeight+t.offsetHeight-t.clientHeight;t.style.height=Math.min(n,mx)+'px';t.style.overflowY=n>mx?'auto':'hidden';t.scrollTop=s;if(window.scrollY!==y)window.scrollTo(0,y)}
+const upd=()=>{const t=box();if(!t)return;const h=t.offsetHeight;grow();if(t.offsetHeight!==h)fit(false)};
+window.__secGrow=upd;
+document.addEventListener('input',e=>{if(e.target===box())upd()});
+/* 16.12.2026: המסך מתרענן ברקע (התראות, תשובה שהגיעה) בזמן שכותבים – מחליפים את כל מה שמסביב לתיבה, והתיבה עצמה נשארת במקומה.
+   בלי זה הטקסט נמחק, הסמן קופץ והמקלדת נסגרת. מחזיר false כשאין תיבה בפוקוס או שהמסך החדש בלי תיבה – ואז מציירים כרגיל */
+window.__secKeep=h=>{const t=box(),m=document.getElementById('main');if(!t||!m||document.activeElement!==t||!m.contains(t))return false;
+ const tp=document.createElement('template');tp.innerHTML=h;const n=tp.content.querySelector('#'+t.form.id+' textarea[name="q"]');if(!n)return false;
+ const path=(e,top)=>{const a=[];for(;e&&e!==top;e=e.parentNode)a.push(e);return a},A=path(t,m),B=path(n,tp.content);
+ if(A.length!==B.length||A.some((e,i)=>e.tagName!==B[i].tagName))return false;
+ A.forEach((o,i)=>{const w=B[i];
+  if(o===t)o.readOnly=n.readOnly;else{[...o.attributes].forEach(a=>{if(!w.hasAttribute(a.name))o.removeAttribute(a.name)});[...w.attributes].forEach(a=>{if(o.getAttribute(a.name)!==a.value)o.setAttribute(a.name,a.value)})}
+  while(o.previousSibling)o.previousSibling.remove();while(o.nextSibling)o.nextSibling.remove();
+  while(w.parentNode.firstChild!==w)o.before(w.parentNode.firstChild);while(w.nextSibling)o.parentNode.appendChild(w.nextSibling)});
+ if(n.value!==t.value.replace(/^\n/,''))t.value=n.value;
+ return true};
+{const r0=window.render;if(typeof r0==='function')window.render=function(){const r=r0.apply(this,arguments);try{grow()}catch(e){}return r}}
 /* גובה אזור ההודעות: מהמקום שלו עד מעל תיבת הכתיבה, הסרגל התחתון וכפתור ה-➕ */
 function fit(end){const ch=document.querySelector('.sl.sl-chat #secChat');if(!ch)return;const f=document.getElementById('secForm');if(!f)return;
  if((window.scrollY||document.documentElement.scrollTop)>0)window.scrollTo(0,0);
  const bar=document.querySelector('.bar:not(.wbar)'),bh=bar&&getComputedStyle(bar).display!=='none'?bar.offsetHeight+26:12;
  const top=ch.getBoundingClientRect().top,fh=f.getBoundingClientRect().bottom-ch.getBoundingClientRect().bottom;
- const H=Math.max(180,Math.floor(window.innerHeight-top-fh-bh-8));const was=ch.scrollHeight-ch.scrollTop-ch.clientHeight<40;ch.style.height=H+'px';
- if(end||was)ch.scrollTop=ch.scrollHeight}
-window.addEventListener('resize',()=>fit(false));
+ const H=Math.max(document.activeElement===box()?90:180,Math.floor(window.innerHeight-top-fh-bh-8));const was=ch.scrollHeight-ch.scrollTop-ch.clientHeight<40;ch.style.height=H+'px';
+ if(end||was)ch.scrollTop=ch.scrollHeight;
+ /* מסך נמוך (מקלדת פתוחה): התיבה שכותבים בה נשארת גלויה מעל הסרגל */
+ const t=box();if(t&&document.activeElement===t){const ov=t.getBoundingClientRect().bottom-(window.innerHeight-bh+10);if(ov>0)window.scrollBy(0,Math.ceil(ov))}}
+window.addEventListener('resize',()=>{grow();fit(false)});
 
 const f=V.sec;
 if(typeof f==='function'){addCss();V.sec=function(){const r=f.apply(this,arguments);try{if(r&&typeof r.h==='string'&&r.h.includes('id="secTabs"')){r.h=lay(r.h);
