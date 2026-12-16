@@ -103,6 +103,7 @@ async function qtSave(request) {
     const pnotes = O.priceRun(w, items, raw, pc, pd, br, costs, null); // עובד מתחת למינימום → price-floor
     O.snapCosts(items, costs);
     O.cartons(items, pd, pc.biz, null, null);
+    O.discFix(items);
     for (const it of items) if (it.pid && prods.get(it.pid).get('on') === false) throw pre('prod-off', `המוצר "${it.n}" לא זמין`);
     const total = O.totalOf(items);
     const no = (q.exists && typeof q.get('n') === 'number' ? q.get('n') : 0) + 1;
@@ -179,7 +180,8 @@ function rawOf(items) {
   return items.map((it) => {
     const o = { qty: it.qty, price: it.price };
     if (it.pid) o.pid = it.pid;
-    else { o.n = it.n; if (typeof it.c === 'number') o.c = it.c; if (it.lb) o.lb = it.lb; }
+    else { o.n = it.n; if (typeof it.c === 'number') o.c = it.c; if (it.lb) o.lb = it.lb; if (it.sup) o.sup = it.sup; }
+    if (it.dk === 'pct' || it.dk === 'cust') { o.dk = it.dk; o.lp = it.lp; if (it.dk === 'pct') o.dp = it.dp; } // 16.12.2026: נבדק שוב ב-rawItems / priceRun / discFix
     return o;
   });
 }

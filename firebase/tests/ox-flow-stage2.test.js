@@ -89,6 +89,12 @@ describe('שלב ב׳ – שורות הזמנה', () => {
     const y = await call('createOrder', MGR, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pA', qty: 1, price: 9, dk: 'cust', lp: 10, dp: 10 }] });
     assert.equal(y.status, 'INVALID_ARGUMENT', y.text);
   });
+  it('מחיר רגיל מזויף (lp שאינו המחיר האמיתי): תצוגת ההנחה יורדת, המחיר נשאר', async () => {
+    const r = await call('createOrder', MGR, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pA', qty: 1, price: 10, dk: 'cust', lp: 50 }, { pid: 'pA', qty: 1, price: 100, dk: 'pct', lp: 200, dp: 50 }] });
+    assert.equal(r.status, 'OK', r.text);
+    const o = await get(`b/${A}/ord/${r.result.id}`);
+    assert.equal(o.items[0].dk, undefined); assert.equal(o.items[0].lp, undefined); assert.equal(o.items[1].dk, undefined); assert.equal(o.total, 110);
+  });
   it('עובד: מגבלת המחיר המינימלי חלה על המחיר אחרי ההנחה (כמו שינוי מחיר רגיל)', async () => {
     await prep((d) => d.doc(`b/${A}/ordcfg/price`).set({ pct: 0, upd: 1 }));
     const r = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pA', qty: 1, price: 3, dk: 'pct', lp: 10, dp: 70 }] });

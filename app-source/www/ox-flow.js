@@ -29,7 +29,7 @@ const css=`.oxf-row{display:flex;gap:8px;align-items:flex-end}.oxf-row>.f{flex:1
 .oxf-pr{border:0;background:none;color:var(--acc);text-decoration:underline;min-height:44px;padding:0 4px;cursor:pointer;font:inherit}
 .oxf-lt{margin-inline-start:auto;align-self:center;font-weight:700}
 .oxf-pop{background:var(--card);border:1px solid var(--acc);border-radius:14px;padding:10px;margin-top:8px}.oxf-pop .f{margin:6px 0}.oxf-pv{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
-.oxf #obsum{cursor:pointer}
+.oxf.oxf-m #obsum{cursor:pointer}
 .oxf-warn{color:var(--bad);font-size:.8rem;display:block}
 .oxf-type{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}.oxf-type .btn{min-height:70px;font-size:1.05rem}
 #oxq.oxf-q{resize:none;overflow:hidden;min-height:48px;line-height:1.4;font:inherit}`;
@@ -105,10 +105,13 @@ ACT.oxfOBr=el=>{const b=window.__obBiz,F=b&&b.B&&b.B.f;if(!F)return;if(!Array.is
  const h=`<div class="sec"><h3>סניפים של הלקוח</h3></div><div class="card"><p class="note" style="margin:0 0 4px">לאיזה סניף הלקוח שייך? אפשר כמה. בהזמנה – רק הסניפים שלו.${ro?' שינוי – מנהל בלבד.':''}</p>${brChips(F.brs||[],'oxfOBr',ro)}</div>`;
  const k='<div class="sec"><h3>תנאי תשלום</h3></div>';r.h=r.h.includes(k)?r.h.replace(k,h+k):r.h.replace('<button class="btn w" data-a="obSave">',h+'<button class="btn w" data-a="obSave">')}catch(e){}return r}}
 // כרטיס לקוח: השיוך לסניפים – לחיצה שומרת מיד. לקוח עם שיוך – רק מנהל משנה (השרת אוכף)
-ACT.oxfCBr=async el=>{const id=el.dataset.c,c=custOf(id);if(!c)return;const L=Array.isArray(c.brs)?c.brs.slice():[],b=el.dataset.id,i=L.indexOf(b);if(i>=0)L.splice(i,1);else L.push(b);
- el.disabled=true;try{await fnCall('saveCust',{id,cust:{brs:L}});c.brs=L;const bz=window.__obBiz;if(bz&&bz.B&&bz.B.c&&bz.B.c[id])bz.B.c[id].brs=L;toast('נשמר');rerender()}catch(e){el.disabled=false;toast(e&&e.message||'השמירה נכשלה')}};
-{const v2=V.ocCard;if(typeof v2==='function')V.ocCard=function(id){const r=v2.apply(this,arguments);try{const c=custOf(id);if(!r||!r.h||!c||allBr().length<2||window.__oxFlowOff)return r;const L=Array.isArray(c.brs)?c.brs:[],ro=!mgr()&&L.length>0;
- r.h=`<div class="card"><b>סניפים</b><p class="note" style="margin:2px 0 4px">${ro?'שינוי השיוך – מנהל בלבד':'לחיצה מוסיפה או מורידה סניף'}</p>${brChips(L,'oxfCBr',ro,` data-c="${esc(c.id)}"`)}</div>`+r.h}catch(e){}return r}}
+// בחירה של כמה סניפים ואז "שמור שיוך" (בדיקה עצמאית: שמירה בכל לחיצה נעלה עובד אחרי הסניף הראשון)
+let CB=null;
+ACT.oxfCBr=el=>{const id=el.dataset.c,c=custOf(id);if(!c)return;if(!CB||CB.id!==id)CB={id,L:Array.isArray(c.brs)?c.brs.slice():[]};const b=el.dataset.id,i=CB.L.indexOf(b);if(i>=0)CB.L.splice(i,1);else CB.L.push(b);rerender()};
+ACT.oxfCBrS=async el=>{const id=el.dataset.c,c=custOf(id);if(!c||!CB||CB.id!==id)return;const L=CB.L.slice();
+ el.disabled=true;try{await fnCall('saveCust',{id,cust:{brs:L}});c.brs=L;const bz=window.__obBiz;if(bz&&bz.B&&bz.B.c&&bz.B.c[id])bz.B.c[id].brs=L;CB=null;toast('השיוך נשמר');rerender()}catch(e){el.disabled=false;toast(e&&e.message||'השמירה נכשלה')}};
+{const v2=V.ocCard;if(typeof v2==='function')V.ocCard=function(id){const r=v2.apply(this,arguments);try{const c=custOf(id);if(!r||!r.h||!c||allBr().length<2||window.__oxFlowOff)return r;const L0=Array.isArray(c.brs)?c.brs:[],ro=!mgr()&&L0.length>0,ed=CB&&CB.id===c.id,L=ed?CB.L:L0,ch=ed&&JSON.stringify(CB.L)!==JSON.stringify(L0);
+ r.h=`<div class="card"><b>סניפים</b><p class="note" style="margin:2px 0 4px">${ro?'שינוי השיוך – מנהל בלבד':'בוחרים סניף אחד או כמה, ושומרים'}</p>${brChips(L,'oxfCBr',ro,` data-c="${esc(c.id)}"`)}${ch?`<button type="button" class="btn s" data-a="oxfCBrS" data-c="${esc(c.id)}">שמור שיוך</button>`:''}</div>`+r.h}catch(e){}return r}}
 
 const brOpts=tp=>{const s=tp.content.querySelector('select[data-k="br"]');return s?[...s.options].filter(o=>o.value).map(o=>({id:o.value,n:o.textContent})):[]};
 const brH=(B,D)=>`<div class="card"><b>לאיזה סניף ההזמנה${D&&D.cName?' של '+esc(D.cName):''}?</b>${cBrs(D||{}).length?'<p class="note" style="margin:2px 0 0">מוצגים רק הסניפים של הלקוח הזה</p>':''}<div class="oxf-type">${B.map(b=>`<button type="button" class="btn g" data-a="oxfBr" data-id="${esc(b.id)}">${esc(b.n)}</button>`).join('')}</div></div>`;
@@ -169,7 +172,9 @@ let TD=null;
 const grossNow=()=>{const e=document.querySelector('#obsum .amt');if(!e)return NaN;return +String(e.textContent).replace(/[^0-9.]/g,'')};
 function tdCalc(D){const v=nv(TD.v),cur=+D.disc||0,G=grossNow(),G0=cur<100?G/(1-cur/100):NaN;if(!(v>=0))return{err:''};
  if(TD.m==='pct'){if(!(v>=0&&v<100))return{err:'אחוז בין 0 ל-100'};const d=Math.round(v*100)/100;return{d,txt:isFinite(G0)?`לתשלום כ-${ils(Math.round(G0*(100-d))/100)}`:''}}
- if(!(G0>0))return{err:'אין סכום'};if(v>G0)return{err:'הסכום גבוה מהסכום בלי הנחה ('+ils(G0)+')'};const d=Math.round((1-v/G0)*10000)/100;return{d,txt:`הנחה של ${ils(Math.round((G0-v)*100)/100)} (${d}%)`}}
+ if(!(G0>0))return{err:'אין סכום'};if(v>G0)return{err:'הסכום גבוה מהסכום בלי הנחה ('+ils(G0)+')'};const d=Math.round((1-v/G0)*10000)/100,g=Math.round(G0*(100-d))/100;
+ // ההנחה נשמרת כאחוז (2 ספרות) – הסכום בפועל יכול לסטות באגורות מהמוקלד. מציגים את מה שיתקבל; הסכום המדויק – בסיכום אחרי האישור
+ return{d,txt:`הנחה ${d}% · לתשלום ${Math.abs(g-v)<0.005?'':'כ-'}${ils(g)}`}}
 const tdH=D=>!TD||TD.d!==D?'':`<div class="oxf-pop" id="oxftd"><div class="chips">${[['amt','סכום חדש'],['pct','הנחה %']].map(([k,l])=>`<button type="button" class="chip${TD.m===k?' on':''}" data-a="oxfTm" data-m="${k}" aria-pressed="${TD.m===k}">${l}</button>`).join('')}</div>
  <label class="f"><span>${TD.m==='pct'?'אחוז הנחה על כל ההזמנה':'סכום לתשלום אחרי הנחה ₪'}</span><input data-i="oxfTv" id="oxftv" inputmode="decimal" value="${esc(TD.v)}" autocomplete="off"></label><div class="oxf-pv"><span class="note" id="oxftpv"></span><span>${+D.disc?'<button type="button" class="btn g s" data-a="oxfT0">בלי הנחה</button> ':''}<button type="button" class="btn g s" data-a="oxfTX">ביטול</button> <button type="button" class="btn s" data-a="oxfTok">אישור</button></span></div></div>`;
 const tdPaint=()=>{const D=O.draft,e=document.getElementById('oxftdw'),hn=document.getElementById('oxfthint');if(hn)hn.hidden=!!TD;if(D&&e){e.innerHTML=tdH(D)+(+D.disc&&!TD?`<p class="note" style="margin:4px 2px">הנחה ${D.disc}% על כל ההזמנה</p>`:'')}};
@@ -222,8 +227,8 @@ function itemsH(D,tp,B){const fr=tp.content,X=[];
  const qH=`<div class="oxf-row"><label class="f"><span>מוצר – שם, ספק, ברקוד, או הדבקת רשימה</span><textarea data-i="oxQ" id="oxq" class="oxf-q" rows="1" autocomplete="off" enterkeyhint="search">${esc(D.q||'')}</textarea></label><button type="button" class="btn g" data-a="oxfFree">＋ הוסף שורה</button></div>`;
  const T=D.items.length?D.items.reduce((s,it)=>s+ltot(D,it),0):0;
  const sumH=sum?sum.outerHTML:'',totH=totC?(sum?totC.outerHTML.replace('<div class="card"','<div class="card" hidden'):totC.outerHTML):`<b id="oxtot" hidden>${ils(T)}</b>`;
- if(TD&&TD.d!==D)TD=null;const discH=dl?`<div id="oxfdisc" hidden>${dl.outerHTML}</div><div id="oxftdw">${tdH(D)}${+D.disc&&!TD?`<p class="note" style="margin:4px 2px">הנחה ${D.disc}% על כל ההזמנה</p>`:''}</div>${sum?'<p class="note" id="oxfthint" style="margin:0 2px 6px">מנהל: לחיצה על הסכום – הנחה על כל ההזמנה</p>':''}`:'';
- return `<div class="oxf">${head}${qH}${hits.outerHTML}<div id="oxlines" data-oxf="1">${linesH(D)}</div>
+ if(TD&&TD.d!==D)TD=null;const discH=dl?`<div id="oxfdisc" hidden>${dl.outerHTML}</div><div id="oxftdw">${tdH(D)}${+D.disc&&!TD?`<p class="note" style="margin:4px 2px">הנחה ${D.disc}% על כל ההזמנה</p>`:''}</div>${sum&&mgr()?'<p class="note" id="oxfthint" style="margin:0 2px 6px">מנהל: לחיצה על הסכום – הנחה על כל ההזמנה</p>':''}`:'';
+ return `<div class="oxf${mgr()?' oxf-m':''}">${head}${qH}${hits.outerHTML}<div id="oxlines" data-oxf="1">${linesH(D)}</div>
  ${D.items.length?`<div class="sec"><h3>סיכום ההזמנה (${D.items.length} שורות)</h3></div>`:''}${sumH}${totH}${discH}${nl?nl.outerHTML.replace(/<span>[^<]*<\/span>/,'<span>הערה להזמנה (לא להקליד פרטי אשראי)</span>'):''}
  ${rest?`<details style="margin:8px 0"><summary class="note" style="min-height:44px;display:flex;align-items:center">פרטים נוספים להזמנה</summary>${rest}</details>`:''}
  ${save.outerHTML}${drop?drop.outerHTML.replace('style="margin-top:8px"','style="margin-top:8px"'):''}</div>`}

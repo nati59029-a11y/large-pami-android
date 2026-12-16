@@ -1205,6 +1205,8 @@ function priceRun(w, items, raw, pc, pd, br, costs, keep, floorOk) {
     const base = AC.defPrice({ wp: pc.wp.get(it.pid), price: brPrice(p, br), vm: pc.vm, vat: pc.vat });
     const def = AC.defPrice({ cp: cpOf(pc, it.pid), wp: pc.wp.get(it.pid), price: brPrice(p, br), vm: pc.vm, vat: pc.vat });
     if (raw && raw[i] && raw[i].price == null) it.price = def;
+    // 16.12.2026 (בדיקה עצמאית, ליקוי 3): "המחיר הרגיל" בתצוגת ההנחה חייב להיות המחיר האמיתי של הלקוח בסניף (def, או המחירון בלי מחיר קבוע – base). אחרת התצוגה יורדת
+    if (it.dk && ![def, base].some((v) => Math.abs(AC.ag(v) - AC.ag(it.lp)) <= 1)) { delete it.dk; delete it.lp; delete it.dp; }
     if (AC.ag(it.price) !== AC.ag(def)) notes.push(`${it.n}: ₪${def} → ₪${it.price}`);
     if (w.role === 'manager' || floorOk === true || (keep && keep.has(it.pid + '|' + it.price + '|' + it.qty))) return;
     // סבב 2 (ליקויים 2, 3): מחיר קבוע לא מכשיר את עצמו (בודקים מול base); לקוח עסקי – לא מתחת לעלות גם בלי מגבלה
@@ -2663,4 +2665,4 @@ const ARF = ['setOrderStatus', 'markOrderPaid']; // 15.11.2026 (שלב 4): מפ�
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall(BIG.includes(k) ? { timeoutSeconds: 540, memory: '512MiB' } : SEC.includes(k) ? { secrets: [CARD_ENC_KEY] } : AIF.includes(k) ? { secrets: [AI.GEMINI_API_KEY], timeoutSeconds: 60, memory: '512MiB' } : ARF.includes(k) ? { secrets: AR_SEC, timeoutSeconds: 120, memory: '512MiB' } : {}, wrap(k, f));
 Object.defineProperty(exports, '_core', { enumerable: false, value: { who, withBr, createCore, cancelCore, cleanCust, rawItems, prodClean, prodPut, catChk, NO_CAT, stockRef, priceRef, snapAll, ixDrop, qOf, r3, money, qtyOf, idOf, reqIdOf, onlyKeys, brOf, hasBranches, NB, ID_RE, bad, deny, pre, prodRows, prodBr, MAX_IMPORT, wipeAll, restoreAll, phsOf, MAX_PHS, custParts, CPART_KEYS, NAME_MAX, ADDR_MAX, digRun, cardLike, cardAt, NEXT, STATUSES, PAYABLE, PAY_METHODS, WS_SHOW, txt, totalOf, moves, invert, resolveItems, brPrice, catIdOf, priceCtx, cpPre, cpAlert, discIn, alJoin, opLines, opQty, OP_SURE, OP_GAP, applyMoves, loadProds, ordAccess, rOf, avOf, isRv, rsvOn, stkOut, rsvMoves, applyRsv, rsvExit, rsvDue, RSV_DAYS, crLess, crKey, logRef, logData, pickFin, isSite, siteNo, SITE_SRC, SITE_MAX_ITEMS,
   // 24.11.2026 (הצעת מחיר, quotes.js): ייצוא בלבד – אותו תמחור ואותו ניקוי כמו createCore, בלי שינוי התנהגות
-  priceRun, discOk, cartons, loadCosts, snapCosts, loadDeals, dealMove, dealWrite, plain, freeHits, freeCheck, sums } });
+  priceRun, discOk, discFix, cartons, loadCosts, snapCosts, loadDeals, dealMove, dealWrite, plain, freeHits, freeCheck, sums } });

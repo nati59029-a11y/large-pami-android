@@ -113,7 +113,8 @@ async function itemsOf(tx, db, w, d, raw, nIt) {
     let x;
     if (l.nw) x = Object.assign({ pid: l.pid, qty: l.q }, l.p !== null ? { price: l.p } : {});
     else if (o && o.pid) x = Object.assign({ pid: o.pid, qty: l.q, price: l.p }, o.from ? { from: o.from } : {});
-    else x = Object.assign({ n: l.n, qty: l.q, price: l.p }, o && typeof o.c === 'number' ? { c: o.c } : {}, o && o.lb ? { lb: o.lb } : {});
+    else x = Object.assign({ n: l.n, qty: l.q, price: l.p }, o && typeof o.c === 'number' ? { c: o.c } : {}, o && o.lb ? { lb: o.lb } : {}, o && o.sup ? { sup: o.sup } : {});
+    if (o && o.dk && !l.nw && Math.round(Number(l.p) * 100) === Math.round(Number(o.price) * 100)) Object.assign(x, ARD.discOf(o)); // 16.12.2026: אותו מחיר – תצוגת ההנחה וספק נשמרים
     at.push(R.length); R.push(x); src0.push(o && o.pid ? (o.from || '') : null);
   }
   const pids = R.filter((x) => x.pid).map((x) => x.pid);
@@ -140,6 +141,7 @@ async function itemsOf(tx, db, w, d, raw, nIt) {
   const dlu = C.dealMove(items, old, deals);
   items.forEach((it) => { delete it.ct; });
   C.cartons(items, pd, true, old, d.cell, d.cell); // התהליך – ללקוח סיטונאי בלבד
+  C.discFix(items);
   const lines = raw.map((l, i) => {
     if (at[i] < 0) return { n: l.n, q: l.q, p: l.p, u: l.u || '' };
     const it = items[at[i]];
