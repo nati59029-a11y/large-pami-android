@@ -5,6 +5,7 @@
 // כלל: אף פונקציה כאן לא רושמת ולא מחזירה אסימון / קוד / סוד בשגיאה. שגיאת רשת → תוצאה ריקה (ok:false), בלי גוף התשובה.
 
 const crypto = require('node:crypto');
+const logger = require('firebase-functions/logger');
 const { defineString } = require('firebase-functions/params');
 const W = require('./sec-wa');
 
@@ -157,14 +158,22 @@ async function gcall(method, path, o) {
   } catch (e) { return { ok: false, status: 0, j: null }; } finally { clearTimeout(tm); }
 }
 // החלפת הקוד באסימון של העסק (בשרת בלבד; ה-Client Secret לא יוצא מכאן אלא ל-Meta). (לא מאומת: אין redirect_uri בקוד של ה-JS SDK)
+// אבחון: רק פרטי השגיאה ש-Meta החזירה (סוג, קוד, הודעה קצרה) – בלי הקוד, האסימון או הסוד
+function metaErr(step, r) {
+  const e = r && r.j && r.j.error && typeof r.j.error === 'object' ? r.j.error : {};
+  const clean = (v, n) => String(v === undefined ? '' : v).replace(/[^\x20-\x7e]/g, '').slice(0, n);
+  logger.warn('secretary-wa-es: meta error', { step, status: r ? r.status : 0, type: clean(e.type, 40), mcode: clean(e.code, 10), sub: clean(e.error_subcode, 10), msg: clean(e.message, 160).replace(/[A-Za-z0-9_-]{25,}/g, '<x>') });
+}
 async function exchangeCode(cfg, secret, code) {
   const r = await gcall('GET', 'oauth/access_token', { query: { client_id: cfg.appId, client_secret: secret, code } });
+  if (!r.ok) metaErr('exchange', r);
   return r.ok && r.j && typeof r.j.access_token === 'string' && /^[\x21-\x7e]{10,2048}$/.test(r.j.access_token) ? r.j.access_token : '';
 }
 // האם האסימון באמת מורשה ל-WABA הזה (ולא רק מה שהדפדפן אמר): debug_token עם אסימון האפליקציה appId|secret. (לא מאומת: מבנה granular_scopes)
 // חשבונות ה-WABA שהאסימון באמת מורשה להם (debug_token עם אסימון האפליקציה appId|secret). null = כשל או אסימון לא תקף. (לא מאומת: מבנה granular_scopes)
 async function wabaTargets(cfg, secret, token) {
   const r = await gcall('GET', 'debug_token', { query: { input_token: token, access_token: cfg.appId + '|' + secret } });
+  if (!r.ok) metaErr('debug_token', r);
   const d = r.ok && r.j && r.j.data && typeof r.j.data === 'object' ? r.j.data : null;
   if (!d || d.is_valid === false) return null;
   if (d.app_id !== undefined && String(d.app_id) !== cfg.appId) return null;
@@ -186,6 +195,7 @@ async function phoneInfo(token, pnid) {
 // מזהי המספרים שב-WABA (null = כשל)
 async function wabaPhones(token, waba) {
   const r = await gcall('GET', waba + '/phone_numbers', { token, query: { fields: 'id', limit: 100 } });
+  if (!r.ok) metaErr('phone_numbers', r);
   if (!r.ok || !r.j || !Array.isArray(r.j.data)) return null;
   return r.j.data.map((x) => (x && x.id !== undefined ? String(x.id) : '')).filter((v) => ID_RE.test(v));
 }
