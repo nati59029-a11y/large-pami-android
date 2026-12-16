@@ -806,10 +806,12 @@ function wbUp(){const nb=document.querySelector('.wbar');if(!nb)return;const on=
 ACT.wtab=el=>{if(!isW())return;const w=el.dataset.w;WS='home';tab(w==='tk'?'tk':w==='rq'?'rq':w==='gr'?'gr':w==='more'?'wkMore':'wk')};
 V.wkMore=()=>({t:'עוד',s:esc((SY.email||'').split('@')[0]),h:`<button class="btn g" style="width:100%" data-a="updChk">בדוק עדכון והתקן</button><button class="btn g" style="width:100%;margin-top:8px" data-a="syOut">התנתק</button><p class="note" style="margin:12px 0 0">הכנסות, הוצאות, סריקה ושאר המסכים נמצאים בבית.</p>`});
 let SCROLL={};
+/* 16.12.2026: רענון ברקע בזמן הקלדה לגיטי – תיבת הכתיבה עצמה לא מוחלפת (sec-layout.js), כדי שהטקסט, הסמן והמקלדת יישארו */
+function mainPut(h){let k=false;try{k=!!(window.__secKeep&&window.__secKeep(h))}catch(e){}if(!k)$('#main').innerHTML=h}
 function render(dir,keep){
  try{catFix()}catch(e){}const c=cur();try{if(c.v!=='brand'&&BR)brFree()}catch(e){}/* 7: שחרור תמונות המיתוג ביציאה מהמסך */const sp=dsPar(),px=sp?V[sp.v](sp.a):null;/* תצוגת מחשב שלב 2: הרשימה (המסך הקודם) מצוירת לפני המסך הנוכחי, כדי שמצב המסך הנוכחי יגבר */const x=V[c.v]?V[c.v](c.a):{t:'?',h:''};
  const y=window.scrollY;
- if(px){const o=document.querySelector('#main>.dsplit>.dspl'),k=sp.v+'|'+(sp.a||''),py=o&&o.dataset.k===k?o.scrollTop:0;$('#main').innerHTML=`<div class="dsplit"><section class="dspl" data-k="${esc(k)}">${px.h}</section><section class="dsmn">${x.h}</section></div>`;const n=$('#main>.dsplit>.dspl');n.scrollTop=py;dsMark(n,c)}else $('#main').innerHTML=x.h;document.body.classList.toggle('dssp',!!px);
+ if(px){const o=document.querySelector('#main>.dsplit>.dspl'),k=sp.v+'|'+(sp.a||''),py=o&&o.dataset.k===k?o.scrollTop:0;mainPut(`<div class="dsplit"><section class="dspl" data-k="${esc(k)}">${px.h}</section><section class="dsmn">${x.h}</section></div>`);const n=$('#main>.dsplit>.dspl');n.scrollTop=py;dsMark(n,c)}else mainPut(x.h);document.body.classList.toggle('dssp',!!px);
  $('#ttl').innerHTML=`${x.s?`<small>${esc(x.s)}</small>`:''}${esc(x.t)}`;
  $('#bk').style.display=NAV.length>1?'':'none';
  const root=NAV[0].v;$$('.bar [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===root));try{wbUp()}catch(e){}try{ALOG.nav(c,x)}catch(e){}

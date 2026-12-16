@@ -24,7 +24,7 @@ const ready=()=>ok()&&X.st.consented;
 
 async function load(force){
  if(!elig()){X.st=null;fabSync();return}
- const k=keyNow();if(k!==X.key){X.key=k;X.st=null;X.log=null;X.wz=0;X.edit=0}
+ const k=keyNow();if(k!==X.key){X.key=k;X.draft='';X.vdr=0;X.st=null;X.log=null;X.wz=0;X.edit=0}
  if(X.busy||(!force&&X.st&&Date.now()-X.at<60000))return;
  X.busy=1;
  try{X.st=await fnCall('secState',{})}
@@ -382,7 +382,7 @@ async function ask2(q,deep,via){q=q.replace(/\s+$/,'');if(!q.trim()||X.sending)r
   /* 24.11.2026 (גיטי סבב 4, החלטה 2): כרטיס משימה / תזכורת שהשרת סימן auto ("לבד" במסך ההרשאות) – מאושר מיד באותה זרימה */
   (r.cards||[]).filter(c=>c&&c.k==='tkp'&&c.auto===true).forEach(c=>setTimeout(()=>window.__secTpAuto(c.id),300));
   if(Number.isFinite(r.pct))X.st.pct=r.pct;X.st.saving=r.saving?(X.st.saving||'month'):'';if(r.mode==='saving')X.st.saving=X.st.saving||'month'}
- catch(e){const rs=e&&Object.prototype.hasOwnProperty.call(AIR,e.reason)?' (סיבה: '+AIR[e.reason]+')':'';X.msgs.push({role:'a',text:((e&&e.message)||'השליחה נכשלה. נסו שוב.')+rs,t:Date.now()});if(e&&e.reason==='rate-limit')X.draft=q}
+ catch(e){const rs=e&&Object.prototype.hasOwnProperty.call(AIR,e.reason)?' (סיבה: '+AIR[e.reason]+')':'';X.msgs.push({role:'a',text:((e&&e.message)||'השליחה נכשלה. נסו שוב.')+rs,t:Date.now()});if(e&&e.reason==='rate-limit'&&!X.draft)X.draft=q}
  finally{wkEnd(wok);X.sending=0;X.deep=0;if(cur().v==='sec')rerender();scrollEnd()}}
 window.__secAsk=ask2;
 
@@ -2113,6 +2113,8 @@ const micLbl=()=>RC.on?(RC.stp?'⏳ מסיימת…':'⏹ עצור ('+fsec(RC.el
 const mBusy=()=>!!(X.mst||X.sending);
 function micUi(){document.querySelectorAll('[data-a=secMic],[data-a=secMrMic]').forEach(b=>{b.textContent=micLbl();b.disabled=!RC.on&&mBusy()})}
 const keepDraft=()=>{const f=document.getElementById('secForm');if(f&&f.q)X.draft=f.q.value};
+/* 16.12.2026: כל הקלדה נשמרת מיד כטיוטה – רענון של המסך (או מעבר ללשונית / מסך אחר וחזרה) לא מוחק אותה */
+document.addEventListener('input',e=>{const t=e.target;if(t&&t.name==='q'&&t.form&&t.form.id==='secForm')X.draft=t.value});
 const updWait=()=>{const w=document.querySelector('#secWait small');if(w)w.textContent=X.mst};
 const micErr=e=>{const n=e&&e.name;
  if(n==='NotAllowedError'||n==='SecurityError'||n==='PermissionDeniedError')return'אין הרשאה למיקרופון. אפשרו לאפליקציה גישה למיקרופון בהגדרות הטלפון ונסו שוב.';
@@ -2181,7 +2183,7 @@ const micFld=tg=>{if(tg==='mr')return document.getElementById('secMrT');const f=
 const micFocus=tg=>setTimeout(()=>{const t=micFld(tg);if(t){try{t.focus();const n=t.value.length;t.setSelectionRange(n,n)}catch(e){}}},40);
 const liveTxt=()=>{const max=RC.tgt==='mr'?300:2000;return[RC.base,RC.fin,RC.par].map(x=>String(x||'').trim()).filter(Boolean).join(' ').slice(0,max)};
 function liveShow(){if(!RC.live)return;const v=liveTxt(),t=micFld(RC.tgt);if(RC.tgt==='chat')X.draft=v;
- if(t){t.readOnly=true;if(t.value!==v)t.value=v;try{t.scrollTop=t.scrollHeight}catch(e){}}}
+ if(t){t.readOnly=true;if(t.value!==v)t.value=v;try{window.__secGrow&&window.__secGrow();t.scrollTop=t.scrollHeight}catch(e){}}}
 const LVE={perm:'אין הרשאה למיקרופון. אפשרו לאפליקציה גישה למיקרופון בהגדרות הטלפון ונסו שוב.',net:'זיהוי הדיבור צריך חיבור לאינטרנט. בדקו את החיבור ונסו שוב, או הקלידו.',lang:'זיהוי דיבור בעברית לא זמין בטלפון הזה. אפשר להקליד.',audio:'המיקרופון תפוס או לא זמין.',silence:'לא שמעתי דיבור. נסו שוב.',fail:'זיהוי הדיבור נעצר. אפשר להמשיך להקליד או להקליט שוב.'};
 async function liveStart(tgt,P,max){
  const f=micFld(tgt);Object.assign(RC,{on:1,live:1,stp:0,tgt,P,max,t0:performance.now(),el:0,x:0,auto:0,tm:0,fin:'',par:'',hs:[],base:f?String(f.value||''):''});
