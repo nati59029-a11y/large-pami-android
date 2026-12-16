@@ -7,6 +7,7 @@
 //                           net, vat:0, gross, due?, ref?, ord:[], br:'_', draft:false, bt, imp (קבוצה), note:'מסמך מיובא', by, at, sent:[], upd, open, st }
 //       ob = יתרת פתיחה (המזהה x_ob_{מזהה הלקוח} – אחת ללקוח), old = מסמך ישן עם המספר המקורי (ext), מחוץ למספור שלנו, בלי PDF.
 //       k = צד: dr חובה (כמו חשבונית, st open/part/paid) / cr זכות (כמו קבלה, st ok). סכומים באגורות, חיוביים. תוכן קבוע – רק docUpd (open/st/void).
+//       16.12.2026: חריג אחד – arImpEdit (מנהל) עורך מסמך מיובא בודד: gross/net/open/st, due, ext/no, note, או ביטול (void); כל שינוי ב-hist.
 //       סכום שלילי: חשבונית / יתרה → זכות; קבלה → חובה (למשל צ׳ק חוזר); זיכוי – תמיד זכות.
 //       ייבוא חוזר: אותו מזהה קיים → "כבר יובא" (0 חדשים). מזהה של מסמך מבוטל (ביטול קבוצה) → x_..._v2 ... _v9, כדי שאפשר לייבא קובץ מתוקן.
 //   aralloc  – כמו בקבלה רגילה: קבלה/זיכוי מיובאים עם "מספר חשבונית" (ref) סוגרים קודם את החשבונית הזו, ואז כל זכות פתוחה של הלקוח
@@ -309,6 +310,114 @@ async function arImpVoid(request) {
   return res;
 }
 
+// ---------- arImpEdit({ id, amt?, due?, no?, note?, del?, reason? }) – עריכת מסמך מיובא בודד (16.12.2026, "חובות מכספית" בדוח החובות). מנהל בלבד ----------
+// רק t:'ob'|'old' שלא בוטל. amt = סכום המסמך החדש באגורות (gross=net), לא פחות ממה שכבר הוקצה (gross − open); open ו-cust.ar מתעדכנים לפי ההפרש:
+//   חובה: open += Δ, cust.open += Δ, bal += Δ, st לפי היתרה. זכות: open += Δ, cust.cr += Δ, bal −= Δ.
+// due – תאריך לתשלום (רק בחובה; גם dueX אם מנהל שינה בעבר; dueT:0 – כבר לא לפי תנאי התשלום). no – מספר המסמך (ext ו-no, עד 30 תווים; במסמך ישן – חובה).
+// note – הערה (עד 200). del:true – ביטול המסמך בלבד (void כמו arImpVoid: open=0, st:'void', ההקצאות שלו מבוטלות והצד השני נפתח מחדש) – לא מחיקה.
+// מזהה המסמך לא משתנה. כל שינוי נרשם ב-hist: [{ at, by, op:'edit'|'void', ch:{ שדה: [קודם, חדש] }, why? }] – בלי למחוק ערכים קודמים.
+const EDIT_KEYS = ['id', 'amt', 'due', 'no', 'note', 'del', 'reason'];
+const XID_RE = /^x_[A-Za-z0-9_-]{2,120}$/;
+const HIST_MAX = 100;
+const txtOf = (v, n) => String(v).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f‪-‮⁦-⁩]/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, n + 1);
+// קלט → { id, del, why, amt?, due?, no?, note? } (בלי גישה לנתונים). זורק bad על כל ערך לא תקין
+function editIn(input) {
+  onlyKeys(input, EDIT_KEYS);
+  if (typeof input.id !== 'string' || !XID_RE.test(input.id)) throw bad('bad-id', 'מסמך לא תקין');
+  const o = { id: input.id, del: input.del === true };
+  if (input.del != null && typeof input.del !== 'boolean') throw bad('bad-del', 'ביטול: כן / לא');
+  if (input.reason != null) { if (typeof input.reason !== 'string' || input.reason.length > 400) throw bad('bad-reason', 'סיבה: עד 200 תווים'); o.why = txtOf(input.reason, 200).slice(0, 200); }
+  const has = (k) => input[k] !== undefined && input[k] !== null;
+  if (o.del) { if (['amt', 'due', 'no', 'note'].some(has)) throw bad('bad-del', 'ביטול – בלי שינויים נוספים'); return o; }
+  if (has('amt')) { if (!Number.isSafeInteger(input.amt) || input.amt <= 0 || input.amt > AG_MAX) throw bad('bad-amt', 'סכום לא תקין (אגורות, יותר מ-0)'); o.amt = input.amt; }
+  if (has('due')) { if (typeof input.due !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input.due) || dateOf(input.due) !== input.due) throw bad('bad-due', MSG['bad-due']); o.due = input.due; }
+  if (has('no')) { if (typeof input.no !== 'string' || input.no.length > 80) throw bad('bad-no', MSG['bad-no']); const s = strOf(input.no, 40); if (s.length > 30) throw bad('bad-no', MSG['bad-no']); o.no = s; }
+  if (has('note')) { if (typeof input.note !== 'string' || input.note.length > 400) throw bad('bad-note', 'הערה: עד 200 תווים'); const s = txtOf(input.note, 200); if (s.length > 200) throw bad('bad-note', 'הערה: עד 200 תווים'); o.note = s; }
+  if (!['amt', 'due', 'no', 'note'].some((k) => k in o)) throw bad('no-change', 'אין מה לשנות');
+  return o;
+}
+// חישוב השינוי בסכום (טהור, גם לבדיקות). d = המסמך, amt = הסכום החדש → { gross, open, st, dc:{ bal, open, cr } } או { why }
+function amtPlan(d, amt) {
+  const used = d.gross - d.open;
+  if (!(Number.isInteger(d.gross) && Number.isInteger(d.open) && used >= 0)) return { why: 'bad-doc' };
+  if (amt < used) return { why: 'below-used', used };
+  const dl = amt - d.gross, open = d.open + dl, dr = d.k === 'dr';
+  return { gross: amt, open, st: dr ? ARD.stOf('inv', open, amt) : 'ok', dc: dr ? { bal: dl, open: dl, cr: 0 } : { bal: -dl, open: 0, cr: dl } };
+}
+async function arImpEdit(request) {
+  const w = await who(request);
+  const input = editIn(inputObject(request));
+  const db = T.tdb();
+  let res = null;
+  await db.runTransaction(async (tx) => {
+    const B = await new ARD.Book(tx, db, w).init();
+    const x = await B.needDoc(input.id);
+    if (!x) throw new HttpsError('not-found', 'המסמך לא נמצא', { reason: 'no-doc' });
+    const ref = x.ref, d = x.d || {};
+    if (!['ob', 'old'].includes(d.t)) throw pre('not-imp', 'אפשר לערוך כאן רק מסמך מיובא');
+    if (d.void) throw pre('doc-void', 'המסמך כבר בוטל');
+    if (!['dr', 'cr'].includes(d.k)) throw pre('bad-doc', 'מסמך לא תקין');
+    const hist = Array.isArray(d.hist) ? d.hist : [];
+    if (hist.length >= HIST_MAX) throw pre('hist-full', 'המסמך נערך יותר מדי פעמים');
+    const dr = d.k === 'dr';
+    if (input.del) {
+      // ביטול מסמך בודד – כמו arImpVoid (אותם חישובים), למסמך אחד
+      const [a1, a2] = await Promise.all([tx.get(db.collection('aralloc').where('rc', '==', input.id)), tx.get(db.collection('aralloc').where('inv', '==', input.id))]);
+      const mine = a1.docs.concat(a2.docs).filter((a) => !a.get('void'));
+      for (const a of mine) await B.needDoc(a.get('rc') === input.id ? a.get('inv') : a.get('rc'));
+      const c = await B.needCust(d.cust);
+      const done = new Set();
+      for (const a of mine) {
+        if (done.has(a.id)) continue;
+        done.add(a.id);
+        const amt = a.get('amt'), o = B.docs[dr ? a.get('rc') : a.get('inv')];
+        if (o) { if (dr) B.set(o, { open: o.d.open + amt }); else B.set(o, { open: o.d.open + amt, st: ARD.stOf('inv', o.d.open + amt, o.d.gross) }); }
+        if (c && c.data) { if (dr) c.ar.cr += amt; else c.ar.open += amt; }
+        tx.update(a.ref, { void: true, voidAt: B.now, voidBy: w.uid });
+      }
+      if (c && c.data) { if (dr) { c.ar.open -= x.d.open; c.ar.bal -= x.d.gross; } else { c.ar.cr -= x.d.open; c.ar.bal += x.d.gross; } c.dirty = true; }
+      const why = input.why || 'ביטול חוב מיובא';
+      const h = { at: B.now, by: w.uid, op: 'void', ch: { open: [x.d.open, 0], st: [x.d.st || '', 'void'] }, why };
+      x.patch = {}; // המסמך עצמו נכתב פעם אחת למטה (עם hist, שאינו בשדות של docUpd – רק במסמך מיובא)
+      B.flush();
+      tx.update(ref, { open: 0, st: 'void', void: { at: B.now, by: w.uid, why }, upd: B.now, hist: hist.concat([h]) });
+      res = { ok: true, id: input.id, void: true, allocs: done.size };
+      return;
+    }
+    const ch = {}, patch = {};
+    if ('amt' in input && input.amt !== d.gross) {
+      const p = amtPlan(d, input.amt);
+      if (p.why === 'below-used') throw pre('below-used', `הסכום לא יכול להיות קטן ממה שכבר ${dr ? 'שולם / קוזז' : 'הוקצה'} על המסמך (₪${(p.used / 100).toFixed(2)})`);
+      if (p.why) throw pre('bad-doc', 'מסמך לא תקין');
+      Object.assign(patch, { gross: p.gross, net: p.gross, open: p.open, st: p.st });
+      ch.gross = [d.gross, p.gross]; ch.open = [d.open, p.open];
+      if (p.st !== d.st) ch.st = [d.st || '', p.st];
+      const c = await B.needCust(d.cust);
+      if (c && c.data) { c.ar.bal += p.dc.bal; c.ar.open += p.dc.open; c.ar.cr += p.dc.cr; c.dirty = true; }
+    }
+    if ('due' in input) {
+      if (!dr) throw bad('bad-due', 'תאריך לתשלום – רק בחוב');
+      const cur = d.dueX || d.due || '';
+      if (input.due !== cur) {
+        patch.due = input.due; ch.due = [cur, input.due];
+        if (d.dueX) patch.dueX = input.due;
+        if (d.dueT) patch.dueT = 0;
+      }
+    }
+    if ('no' in input) {
+      if (d.t === 'old' && !input.no) throw bad('no-no', MSG['no-no']);
+      const cur = String(d.ext != null ? d.ext : d.no != null ? d.no : '');
+      if (input.no !== cur || input.no !== String(d.no != null ? d.no : '')) { patch.ext = input.no; patch.no = input.no; ch.no = [cur, input.no]; }
+    }
+    if ('note' in input && input.note !== String(d.note == null ? '' : d.note)) { patch.note = input.note; ch.note = [String(d.note == null ? '' : d.note), input.note]; }
+    if (!Object.keys(ch).length) { res = { ok: true, id: input.id, same: true }; return; }
+    B.flush(); // רק cust.ar (במסמך עצמו אין patch ב-Book – הוא נכתב כאן למטה)
+    tx.update(ref, Object.assign(patch, { upd: B.now, hist: hist.concat([{ at: B.now, by: w.uid, op: 'edit', ch }]) }));
+    res = { ok: true, id: input.id, ch: Object.keys(ch) };
+  }, { maxAttempts: 30 });
+  return res;
+}
+
 // ---------- arImpList() – הקבוצות האחרונות והתאמות העמודות השמורות ----------
 async function arImpList(request) {
   await who(request);
@@ -326,6 +435,6 @@ const wrap = (name, fn) => T.scoped(async (request) => {
     throw new HttpsError('internal', 'שגיאה בפעולה. נסו שוב.', { reason: 'internal' });
   }
 });
-const FNS = { arImp, arImpVoid, arImpList };
+const FNS = { arImp, arImpVoid, arImpList, arImpEdit };
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall({ memory: '512MiB', timeoutSeconds: 120 }, wrap(k, f));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { dateOf, agOf, keyOf, sideOf, parseRow, slotOf, MSG } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { dateOf, agOf, keyOf, sideOf, parseRow, slotOf, MSG, editIn, amtPlan } });

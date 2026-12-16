@@ -102,7 +102,7 @@ V.arCfg=()=>{const T='הגדרות אישור הזמנה';if(!on()||!mgr())retur
   <b>פרטי חשבון בנק להעברה</b>
   <p class="note" style="margin:2px 0 8px">אפשר להשאיר ריק. כשממלאים, הפרטים מופיעים בתחתית אישור הזמנה, הצעת מחיר, חשבונית וסיכום חשבון (לא בקבלה ולא בזיכוי), ובתזכורת תשלום במקום המילה {בנק} בנוסח ההודעה.</p>
   <label class="f"><span>שם הבנק</span><input name="bankName" value="${esc(bk.bankName||'')}" maxlength="40"></label>
-  <div class="row" style="gap:8px"><label class="f grow"><span>מספר סניף</span><input name="branch" value="${esc(bk.branch||'')}" maxlength="10" dir="ltr" inputmode="numeric"></label><label class="f grow"><span>מספר חשבון</span><input name="acct" value="${esc(bk.acct||'')}" maxlength="20" dir="ltr" inputmode="numeric"></label></div>
+  <div class="row" style="gap:8px"><label class="f grow"><span>מספר סניף</span><input name="branch" value="${esc(bk.branch||'')}" maxlength="5" dir="ltr" inputmode="numeric"></label><label class="f grow"><span>מספר חשבון</span><input name="acct" value="${esc(bk.acct||'')}" maxlength="20" dir="ltr" inputmode="numeric"></label></div>
   <label class="f"><span>שם בעל החשבון</span><input name="holder" value="${esc(bk.holder||'')}" maxlength="80"></label>
   <label class="f"><span>שם תבנית ווטסאפ מאושרת לאישור הזמנה</span><input name="wt" value="${esc((c.wt&&c.wt.oc)||'')}" dir="ltr" maxlength="100" placeholder="order_confirmation"></label>
   <p class="note" style="margin:0 0 8px">בלי תבנית שאושרה ב-Meta אי אפשר לשלוח את המסמך בווטסאפ מהמספר העסקי. שיתוף מהטלפון ומייל – עובדים גם בלעדיה.</p>
