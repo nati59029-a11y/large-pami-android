@@ -47,6 +47,7 @@ async function open(browser, www, who, calls, S) {
     if (n === 'qtSend') return J(route, 200, { result: { no: 1, sent: [d.ch === 'wa' ? { ch: 'wa', to: d.to, ok: false, why: 'no-tpl', at: Date.now() } : { ch: 'mail', to: d.to, ok: true, at: Date.now() }] } });
     return J(route, 200, { result: R[n] || { ok: true } });
   });
+  await page.addInitScript(() => { window.__oxFlowOff = 1; }); // ox-flow.js: הבדיקה הזו בודקת את הטופס המלא הקודם (המנגנונים שמתחת למסך החדש)
   await H.login(page, who + '@x.co');
   await page.evaluate(() => { const s = document.getElementById('sheet'); if (s && !s.hidden && ACT.startBlank) ACT.startBlank(); window.__shared = []; window.dxShareDU = async (du, b) => { window.__shared.push([du.slice(0, 30), b]); }; });
   await page.setViewportSize({ width: 360, height: 740 });

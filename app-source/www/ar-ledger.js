@@ -46,7 +46,7 @@ function ledH(cid,L){const f=S.f[cid]||{},lg=AC.ledger(L,f.from||'',f.to||'');co
   ${f.from?`<tr><td ${td}>${dd(f.from)}</td><td ${td}>יתרת פתיחה</td><td ${tn}></td><td ${tn}></td><td ${tn} dir="ltr">${ag(lg.open)}</td></tr>`:''}
   ${rows.map(r=>`<tr><td ${td}>${dd(r.d)}</td><td ${td}>${esc((tnOf(r)+' '+(r.no||'')).trim())}</td><td ${tn} dir="ltr">${r.dr?ag(r.dr):''}</td><td ${tn} dir="ltr">${r.cr?ag(r.cr):''}</td><td ${tn} dir="ltr">${ag(r.bal)}</td></tr>`).join('')||`<tr><td colspan="5" ${td}>אין תנועות בטווח</td></tr>`}
   </tbody></table></div><p class="note" style="margin:6px 0">סה״כ חובה ${ag(lg.dr)} · סה״כ זכות ${ag(lg.cr)} · יתרה לסוף התקופה <b dir="ltr">${ag(lg.end)}</b></p>
-  <div class="row"><button class="btn g grow" data-a="arLedPdf" data-id="${esc(cid)}">PDF</button><button class="btn g grow" data-a="arLedXls" data-id="${esc(cid)}">Excel</button><button class="btn g grow" data-a="arLedSend" data-id="${esc(cid)}">שליחה ללקוח</button></div>`}
+  <div class="row"><button class="btn g grow" data-a="arLedPdf" data-id="${esc(cid)}">${shLb('PDF')}</button><button class="btn g grow" data-a="arLedXls" data-id="${esc(cid)}">${shLb('אקסל')}</button><button class="btn g grow" data-a="arLedSend" data-id="${esc(cid)}">שליחה ללקוח</button></div>`}
 V.arLed=cid=>{const T='כרטיס חשבון';if(!on())return{t:T,h:'<div class="empty">אין לך הרשאה להזמנות</div>'};
  if(R.cfg===undefined){AD.cfgL().then(()=>redraw('arLed'));return{t:T,h:'<div class="empty">טוען…</div>'}}
  if(!live())return{t:T,h:'<div class="empty">מסמכים ללקוח כבויים</div>'};
@@ -73,7 +73,7 @@ ACT.arLedPdf=async el=>{const cid=el.dataset.id,f=S.f[cid]||{};el.disabled=true;
 ACT.arLedXls=el=>{const cid=el.dataset.id,f=S.f[cid]||{},L=S.c[cid]||[],lg=AC.ledger(L,f.from||'',f.to||''),c=S.cu[cid]||{};
  const rows=[['תאריך','מסמך','מספר','חובה','זכות','יתרה']];if(f.from)rows.push([f.from,'יתרת פתיחה','','','',lg.open/100]);
  lg.rows.filter(r=>!f.t||f.t===tOf(r)||(f.t==='inv'&&r.t==='ir')).forEach(r=>rows.push([r.d,tnOf(r),r.no,r.dr/100,r.cr/100,r.bal/100]));
- xlsOrCsv('כרטסת-'+String(c.bn||c.name||cid).replace(/[\\/:*?"<>|]/g,'').slice(0,40),{'כרטסת':rows})};
+ xlsOrCsv('כרטסת-'+String(c.bn||c.name||cid).replace(/[\\/:*?"<>|]/g,'').slice(0,40),{'כרטסת':rows},1)};
 ACT.arLedSend=el=>{const cid=el.dataset.id;dlg(`<h3>שליחת כרטסת ללקוח</h3><form data-f="arLedSF"><input type="hidden" name="cid" value="${esc(cid)}"><input type="hidden" name="q" value="${rid()}">
   <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="radio" name="what" value="led" checked> כרטסת (לפי הסינון)</label><label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="radio" name="what" value="open"> פירוט יתרה פתוחה בלבד</label>
   <div class="row"><button class="btn grow" name="ch" value="mail">מייל</button><button class="btn g grow" name="ch" value="wa">ווטסאפ</button></div><button type="button" class="btn g w" style="margin-top:8px" data-a="closeDlg">ביטול</button></form>`)};
@@ -97,7 +97,7 @@ V.arDebt=()=>{const T='דוח חובות לקוחות';if(!on())return{t:T,h:'<d
   <div class="row" style="gap:6px;align-items:end;margin-top:6px"><label class="f grow" style="margin:0"><span>סוג מסמך</span><select name="t"><option value="inv"${q.t==='inv'?' selected':''}>חשבוניות פתוחות (חוב)</option><option value="cr"${q.t==='cr'?' selected':''}>זכויות פתוחות (קבלות / זיכויים)</option></select></label><button class="btn g">סינון</button></div></form>
   <div class="card"><div class="row" style="justify-content:space-between"><span>${G.length} לקוחות</span><b dir="ltr" id="ardebt">${ag(tot)}</b></div></div>
   ${G.map(g=>`<button class="li" data-a="go" data-v="arLed" data-arg="${esc(g.cust)}"><div class="m"><b>${esc(g.name)}</b><small>${g.n} מסמכים${q.t==='inv'?' · הוותיק לתשלום עד '+dd(g.due)+(g.late>0?' · באיחור '+g.late+' ימים':''):''}</small></div><b class="a" dir="ltr">${ag(g.open)}</b></button>`).join('')||'<div class="empty">אין חובות פתוחים</div>'}
-  ${G.length?'<button class="btn g w" style="margin-top:8px" data-a="arDebtXls">Excel</button>':''}<button class="btn g s w" style="margin-top:6px" data-a="arDebtRe">רענן</button>`;
+  ${G.length?`<button class="btn g w" style="margin-top:8px" data-a="arDebtXls">${shLb('אקסל')}</button>`:''}<button class="btn g s w" style="margin-top:6px" data-a="arDebtRe">רענן</button>`;
  return{t:T,s:'חשבוניות פתוחות לפי לקוח',h}};
 function debtRows(){const q=S.df,nq=String(q.q||'').trim().toLowerCase(),M=new Map();
  for(const x of S.debt||[]){const isInv=isDr(x);if(q.t==='inv'?!isInv:!isCrd(x))continue;if(q.from&&x.d<q.from)continue;if(q.to&&x.d>q.to)continue;
@@ -106,7 +106,7 @@ function debtRows(){const q=S.df,nq=String(q.q||'').trim().toLowerCase(),M=new M
  return [...M.values()].map(g=>Object.assign(g,{late:lateOf(g.due)})).sort((a,b)=>b.open-a.open)}
 FRM.arDebtF=f=>{const x=fd(f);if(x.from&&x.to&&x.from>x.to)return toast('טווח תאריכים לא תקין');S.df={q:String(x.q||''),from:x.from||'',to:x.to||'',t:x.t==='cr'?'cr':'inv'};rerender()};
 ACT.arDebtRe=()=>{S.debt=undefined;rerender()};
-ACT.arDebtXls=()=>{const G=debtRows(),rows=[['לקוח','מסמכים פתוחים','סכום פתוח','הוותיק לתשלום עד','ימי איחור']];G.forEach(g=>rows.push([g.name,g.n,g.open/100,g.due,g.late>0?g.late:0]));xlsOrCsv('דוח-חובות-'+today(),{'חובות':rows})};
+ACT.arDebtXls=()=>{const G=debtRows(),rows=[['לקוח','מסמכים פתוחים','סכום פתוח','הוותיק לתשלום עד','ימי איחור']];G.forEach(g=>rows.push([g.name,g.n,g.open/100,g.due,g.late>0?g.late:0]));xlsOrCsv('דוח-חובות-'+today(),{'חובות':rows},1)};
 
 /* ---------- הגדרות: תזכורות תשלום (מנהל) ---------- */
 const TXT0='שלום {שם},\nתזכורת ידידותית: לפי הרישומים שלנו יתרה פתוחה לתשלום בסך {סכום}.\n{פירוט}\nאם התשלום כבר בוצע – תודה, ואפשר להתעלם מההודעה.\n{קישור}\n{עסק}';

@@ -13,6 +13,7 @@ const ALL = Object.fromEntries(['scan', 'shelf', 'feedback', 'tasks', 'suppliers
     const log = []; const { ctx, page } = await H.newPage(browser, www, cfg, log, who);
     const rq = [];
     await ctx.route(/:8080\/.*/, (route) => { const b = route.request().postData() || ''; if (/:runQuery$/.test(new URL(route.request().url()).pathname)) rq.push(route.request().url() + ' ' + b); return route.fallback(); });
+    await page.addInitScript(() => { window.__oxFlowOff = 1; }); // ox-flow.js: הבדיקה הזו בודקת את הטופס המלא הקודם (המנגנונים שמתחת למסך החדש)
     await H.login(page, who + '@x.co'); await page.evaluate(() => { const s = document.getElementById('sheet'); if (s && !s.hidden && ACT.startBlank) ACT.startBlank(); }); await H.settle(page, 500);
     const boot = rq.filter((x) => /"(ord|prod|ordpay|stockLog)"/.test(x)).length;
     check(`${who}: בכניסה – אין שום בקשת הזמנות (התנהגות קיימת לא השתנתה)`, boot === 0, boot);

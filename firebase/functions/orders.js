@@ -772,7 +772,7 @@ function rawItems(items, neg) {
   if (!Array.isArray(items) || !items.length || items.length > mx) throw bad('bad-items', `פריטים: 1 עד ${mx}`);
   return items.map((it) => {
     if (!it || typeof it !== 'object' || Array.isArray(it)) throw bad('bad-items', 'פריט לא תקין');
-    onlyKeys(it, ['pid', 'n', 'qty', 'price', 'from', 'c', 'lb'], 'פריט');
+    onlyKeys(it, ['pid', 'n', 'qty', 'price', 'from', 'c', 'lb', 'sup', 'dk', 'lp', 'dp'], 'פריט');
     const o = { qty: qtyOf(it.qty) };
     if (it.pid != null && it.pid !== '') o.pid = idOf(it.pid, 'מוצר');
     else o.n = txt(it.n, 80, 'bad-items', 'שם הפריט', true);
@@ -788,8 +788,36 @@ function rawItems(items, neg) {
       if (it.c != null && it.c !== '') o.c = money(it.c, 'עלות');
       if (it.lb != null && it.lb !== '') { if (typeof it.lb !== 'string' || !BR_RE.test(it.lb)) throw bad('bad-br', 'סניף השורה לא תקין'); o.lb = it.lb; }
     }
+    // 16.12.2026 (שלב ב'): sup = ספק של שורה ידנית (מוצר שלא במלאי), עד 60 תווים
+    if (it.sup != null && it.sup !== '') { if (o.pid) throw bad('bad-items', 'ספק לשורה – רק בשורה ידנית'); o.sup = txt(it.sup, 60, 'bad-items', 'ספק'); }
+    Object.assign(o, lineDisc(it, o.price));
+
     return o;
   });
+}
+// 16.12.2026 (שלב ב'): איך מוצגת הנחה בשורה (רק תצוגה – המחיר לתשלום הוא price, כמו קודם; כל החישובים, המלאי והמגבלות לפי price).
+//   dk 'pct' – lp = המחיר לפני ההנחה, dp = אחוז (עד 2 ספרות): price = lp × (100 − dp) / 100 (סטייה עד אגורה). בחשבונית: מחיר lp, הנחה dp%.
+//   dk 'cust' – "הנחת לקוח": lp = המחיר הרגיל, price = מחיר הלקוח (נמוך ממנו). בחשבונית: מחיר רגיל lp, הנחת לקוח price.
+//   בלי dk – שורה רגילה ("שינוי מחיר" = רק price), כמו קודם.
+function lineDisc(it, price) {
+  const has = (v) => v != null && v !== '';
+  if (!has(it.dk)) { if (has(it.lp) || has(it.dp)) throw bad('bad-disc', 'הנחה בשורה: חסר סוג ההנחה'); return {}; }
+  if (it.dk !== 'pct' && it.dk !== 'cust') throw bad('bad-disc', 'הנחה בשורה: סוג לא תקין');
+  if (typeof price !== 'number' || price < 0) throw bad('bad-disc', 'הנחה בשורה: מחיר לא תקין');
+  const lp = money(it.lp, 'מחיר לפני הנחה');
+  if (!(lp > price)) throw bad('bad-disc', 'הנחה בשורה: המחיר אחרי ההנחה חייב להיות נמוך מהמחיר הרגיל');
+  if (it.dk === 'cust') { if (has(it.dp)) throw bad('bad-disc', 'הנחת לקוח – בלי אחוז'); return { dk: 'cust', lp }; }
+  const dp = it.dp;
+  if (typeof dp !== 'number' || !Number.isFinite(dp) || dp <= 0 || dp >= 100 || Math.abs(Math.round(dp * 100) - dp * 100) > 1e-6) throw bad('bad-disc', 'הנחה באחוזים: בין 0 ל-100');
+  if (Math.abs(Math.round(lp * (100 - dp)) - Math.round(price * 100)) > 1) throw bad('bad-disc', 'הנחה באחוזים: המחיר לא מתאים לאחוז');
+  return { dk: 'pct', lp, dp };
+}
+function discFix(items) {
+  for (const it of items) {
+    if (!it.dk) continue;
+    const ok = typeof it.lp === 'number' && it.lp > it.price && (it.dk !== 'pct' || Math.abs(Math.round(it.lp * (100 - it.dp)) - Math.round(it.price * 100)) <= 1);
+    if (!ok) { delete it.dk; delete it.lp; delete it.dp; }
+  }
 }
 // מחיר המוצר בסניף: bp[br] אם הוגדר, אחרת מחיר הבסיס (מוצר ישן בלי bp – בדיוק כמו קודם)
 const brPrice = (p, br) => (p && p.bp && typeof p.bp === 'object' && typeof p.bp[br] === 'number' ? p.bp[br] : (typeof (p && p.price) === 'number' ? p.price : 0));
@@ -804,6 +832,8 @@ function resolveItems(w, br, raw, prods, cfgSrc) {
     if (!it.pid) {
       const o = { n: it.n, qty: it.qty, price: it.price };
       if (it.c != null) o.c = it.c;
+      if (it.sup) o.sup = it.sup;
+      if (it.dk) Object.assign(o, it.dk === 'pct' ? { dk: it.dk, lp: it.lp, dp: it.dp } : { dk: it.dk, lp: it.lp });
       if (it.lb != null && it.lb !== br) o.lb = brOf(w, it.lb, 'סניף השורה'); // עובד – רק סניף שמותר לו
       return o;
     }
@@ -824,6 +854,7 @@ function resolveItems(w, br, raw, prods, cfgSrc) {
     }
     const o = { pid: it.pid, n: String(p.name || '').slice(0, 80), qty: it.qty, price: it.price != null ? it.price : brPrice(p, br) };
     if (from !== br) o.from = from;
+    if (it.dk && it.price != null) Object.assign(o, it.dk === 'pct' ? { dk: it.dk, lp: it.lp, dp: it.dp } : { dk: it.dk, lp: it.lp });
     return o;
   });
   return { items, warn, fixed };
@@ -1174,6 +1205,8 @@ function priceRun(w, items, raw, pc, pd, br, costs, keep, floorOk) {
     const base = AC.defPrice({ wp: pc.wp.get(it.pid), price: brPrice(p, br), vm: pc.vm, vat: pc.vat });
     const def = AC.defPrice({ cp: cpOf(pc, it.pid), wp: pc.wp.get(it.pid), price: brPrice(p, br), vm: pc.vm, vat: pc.vat });
     if (raw && raw[i] && raw[i].price == null) it.price = def;
+    // 16.12.2026 (בדיקה עצמאית, ליקוי 3): "המחיר הרגיל" בתצוגת ההנחה חייב להיות המחיר האמיתי של הלקוח בסניף (def, או המחירון בלי מחיר קבוע – base). אחרת התצוגה יורדת
+    if (it.dk && ![def, base].some((v) => Math.abs(AC.ag(v) - AC.ag(it.lp)) <= 1)) { delete it.dk; delete it.lp; delete it.dp; }
     if (AC.ag(it.price) !== AC.ag(def)) notes.push(`${it.n}: ₪${def} → ₪${it.price}`);
     if (w.role === 'manager' || floorOk === true || (keep && keep.has(it.pid + '|' + it.price + '|' + it.qty))) return;
     // סבב 2 (ליקויים 2, 3): מחיר קבוע לא מכשיר את עצמו (בודקים מול base); לקוח עסקי – לא מתחת לעלות גם בלי מגבלה
@@ -1317,6 +1350,7 @@ async function createCore(db, w, p) {
     snapCosts(items, costs);
     const dlu = dealMove(items, null, deals);
     cartons(items, pd, await isWs(tx, db, custId), null, cell);
+    discFix(items); // 16.12.2026: תצוגת הנחה בשורה שהמחיר שלה השתנה בדרך (מבצע וכו') – יורדת, המחיר נשאר
     if (!fixed) for (const it of items) if (it.pid && prods.get(it.pid).get('on') === false) throw pre('prod-off', `המוצר "${it.n}" לא זמין`);
     const ct = cell ? cellTotal(items, cell, plans) : { total: totalOf(items), calc: null };
     const total = ct.total;
@@ -1419,6 +1453,7 @@ async function updateOrder(request) {
       snapCosts(items, costs, oldItems);
       dlu = dealMove(items, oldItems, deals);
       cartons(items, pd, await isWs(tx, db, d.custId), oldItems, cell !== undefined ? cell : d.cell, d.cell);
+      discFix(items);
       }
       if (!isRv(d)) { // הזמנה ישנה – כמו קודם: המלאי הפיזי לפי ההפרש
         const mv = invert(moves(d.br, oldItems.filter((x) => !x.pid || prods.has(x.pid))), 'edit').concat(moves(d.br, items).map((x) => Object.assign(x, { why: x.why === 'order' ? 'order' : x.why })));
@@ -2630,4 +2665,4 @@ const ARF = ['setOrderStatus', 'markOrderPaid']; // 15.11.2026 (שלב 4): מפ�
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall(BIG.includes(k) ? { timeoutSeconds: 540, memory: '512MiB' } : SEC.includes(k) ? { secrets: [CARD_ENC_KEY] } : AIF.includes(k) ? { secrets: [AI.GEMINI_API_KEY], timeoutSeconds: 60, memory: '512MiB' } : ARF.includes(k) ? { secrets: AR_SEC, timeoutSeconds: 120, memory: '512MiB' } : {}, wrap(k, f));
 Object.defineProperty(exports, '_core', { enumerable: false, value: { who, withBr, createCore, cancelCore, cleanCust, rawItems, prodClean, prodPut, catChk, NO_CAT, stockRef, priceRef, snapAll, ixDrop, qOf, r3, money, qtyOf, idOf, reqIdOf, onlyKeys, brOf, hasBranches, NB, ID_RE, bad, deny, pre, prodRows, prodBr, MAX_IMPORT, wipeAll, restoreAll, phsOf, MAX_PHS, custParts, CPART_KEYS, NAME_MAX, ADDR_MAX, digRun, cardLike, cardAt, NEXT, STATUSES, PAYABLE, PAY_METHODS, WS_SHOW, txt, totalOf, moves, invert, resolveItems, brPrice, catIdOf, priceCtx, cpPre, cpAlert, discIn, alJoin, opLines, opQty, OP_SURE, OP_GAP, applyMoves, loadProds, ordAccess, rOf, avOf, isRv, rsvOn, stkOut, rsvMoves, applyRsv, rsvExit, rsvDue, RSV_DAYS, crLess, crKey, logRef, logData, pickFin, isSite, siteNo, SITE_SRC, SITE_MAX_ITEMS,
   // 24.11.2026 (הצעת מחיר, quotes.js): ייצוא בלבד – אותו תמחור ואותו ניקוי כמו createCore, בלי שינוי התנהגות
-  priceRun, discOk, cartons, loadCosts, snapCosts, loadDeals, dealMove, dealWrite, plain, freeHits, freeCheck, sums } });
+  priceRun, discOk, discFix, cartons, loadCosts, snapCosts, loadDeals, dealMove, dealWrite, plain, freeHits, freeCheck, sums } });
