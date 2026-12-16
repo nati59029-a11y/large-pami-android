@@ -1042,8 +1042,10 @@ const empIn = async (guard, max, clickK, clickNm) => {
   // 0.1.55 (כספית האמיתית: 18 שורות נקראו "חצי מצוירות" – בלי הפקד ועם ~3 תאים מתוך 6 – ונספרו noCtl, והגלילה נעצרה ב-19): שורה בלי "שעות לעובד"
   // היא זמנית (pend) – נבדקת שוב בכל קריאה, וכשהפקד מופיע עוברת לעובדים (late). שורה שעדיין מוצגת ובלי הפקד – המתנה קצרה (settle) לפני ההחלטה:
   // עד ROW_MS לשורה שנראית שלמה, עד HALF_MS לשורה "חצי מצוירת" (בלי פקדים, או מעט תאים לעומת שורות עם הפקד), ועד PG_MS המתנה בסך הכול לעמוד.
-  // רק אחרי ההמתנה השורה נספרת noCtl (none), ורק אז היא נספרת מול שורת הסיכום (exp). אבחון השורות בלי הפקד – לפי המצב הסופי (nd)
-  const dg = { k: {}, cc: 0, rc: 0, cn: 0, rn: 0 }, dk = new Set(), pend = new Map(), nd = new Map();
+  // רק שורה שנראית שלמה ונשארה בלי הפקד אחרי ההמתנה נספרת noCtl (none) ומול שורת הסיכום (exp). סבב בדיקה 1: שורה "חצי מצוירת" בסוף ההמתנה,
+  // שורה שעוד לא הוכרעה כשתקציב העמוד (PG_MS) נגמר, או שנשארה זמנית בסוף – לא מוכרעת (nh): לא noCtl, לא נספרת מול exp, והרשימה מסומנת short
+  // (hoursBr – בלי empty). אבחון השורות בלי הפקד – לפי המצב הסופי (nd)
+  const dg = { k: {}, cc: 0, rc: 0, cn: 0, rn: 0 }, dk = new Set(), pend = new Map(), nd = new Map(), nh = new Set();
   const ROW_MS = 1500, HALF_MS = 5000, PG_MS = 10e3;
   let cur = new Set(), kWait = null, waitT = 0, late = 0;
   const take = () => {
@@ -1063,10 +1065,11 @@ const empIn = async (guard, max, clickK, clickNm) => {
       if (!ctl) {
         const d = X.empRowDiag(els), avg = dg.rc ? dg.cc / dg.rc : 0, half = !d.k.length || d.c < (avg ? avg * 0.75 : 4);
         nd.set(k, d);
-        if (!none.has(k)) { const p = pend.get(k); if (p) p.half = half; else pend.set(k, { t: Date.now(), half }); }
+        if (nh.has(k)) { if (!half && waitT < PG_MS) { nh.delete(k); pend.set(k, { t: Date.now(), half }); } } // צוירה בינתיים במלואה – הכרעה מחדש
+        else if (!none.has(k)) { const p = pend.get(k); if (p) p.half = half; else pend.set(k, { t: Date.now(), half }); }
         continue;
       }
-      if (pend.has(k) || none.has(k)) { late++; pend.delete(k); none.delete(k); nd.delete(k); }
+      if (pend.has(k) || none.has(k) || nh.has(k)) { late++; pend.delete(k); none.delete(k); nh.delete(k); nd.delete(k); }
       if (!dk.has(k)) { dk.add(k); const d = X.empRowDiag(els); dg.cc += d.c; dg.rc++; }
       if (got.size < max) got.set(k, { k, id: idOf(els, ctl), nm: nameOf(els) });
     }
@@ -1078,7 +1081,7 @@ const empIn = async (guard, max, clickK, clickNm) => {
       const now = Date.now(), over = waitT >= PG_MS;
       let need = false;
       if (clickK != null) { if (kWait == null) return null; if (over || now - kWait >= HALF_MS) return { miss: true }; need = true; }
-      else for (const k of cur) { const p = pend.get(k); if (!p) continue; if (over || now - p.t >= (p.half ? HALF_MS : ROW_MS)) { pend.delete(k); none.add(k); } else need = true; }
+      else for (const k of cur) { const p = pend.get(k); if (!p) continue; if (!p.half && now - p.t >= ROW_MS) { pend.delete(k); none.add(k); } else if (over || (p.half && now - p.t >= HALF_MS)) { pend.delete(k); nh.add(k); } else need = true; }
       if (!need) return null;
       const t = Date.now(), nv = vp || sp;
       await sleep(400);
@@ -1114,8 +1117,8 @@ const empIn = async (guard, max, clickK, clickNm) => {
   }
   if (r) return r;
   if (clickK != null) return { miss: true };
-  // 0.1.55: שורה שנשארה זמנית (יצאה מהתצוגה לפני ההחלטה) – noCtl; האבחון של השורות בלי הפקד – לפי הקריאה האחרונה שלהן
-  for (const k of pend.keys()) none.add(k);
+  // 0.1.55: שורה שנשארה זמנית (יצאה מהתצוגה לפני ההחלטה) – לא מוכרעת (nh, סבב בדיקה 1); האבחון של השורות בלי הפקד – לפי הקריאה האחרונה שלהן
+  for (const k of pend.keys()) nh.add(k);
   for (const k of none) { const d = nd.get(k); if (!d) continue; dg.cn += d.c; dg.rn++; for (const x of d.k) if (dg.k[x] || Object.keys(dg.k).length < 10) dg.k[x] = (dg.k[x] || 0) + 1; }
   const g = grid && (grid.matches('[role=grid],[role=treegrid]') ? grid : grid.querySelector('[role=grid],[role=treegrid]'));
   const pg = grid && Array.from(document.querySelectorAll('.ag-paging-panel')).some(vis);
@@ -1123,7 +1126,7 @@ const empIn = async (guard, max, clickK, clickNm) => {
   // 0.1.51: vr – [aria-rowcount, שורות שנסרקו (row-index שונים), הערכה לפי גובה המכל / גובה שורה]
   const cc = grid && grid.querySelector('.ag-center-cols-container'), r1 = grid && grid.querySelector('.ag-row[row-index]'), hc = cc ? parseFloat(cc.style.height) : NaN;
   const vr = grid ? [g ? +g.getAttribute('aria-rowcount') || 0 : null, seenK.size, r1 && r1.offsetHeight && hc > 0 ? Math.round(hc / r1.offsetHeight) : null] : null;
-  return { rows: [...got.values()].sort((a, b) => a.k - b.k), grid: !!grid, cnt: g ? +g.getAttribute('aria-rowcount') || 0 : 0, noCtl: none.size, paged: !!pg, sum: { first: S.first, last: S.last, total: S.total, page: S.page, pages: S.pages }, vr, dg, late };
+  return { rows: [...got.values()].sort((a, b) => a.k - b.k), grid: !!grid, cnt: g ? +g.getAttribute('aria-rowcount') || 0 : 0, noCtl: none.size, paged: !!pg, sum: { first: S.first, last: S.last, total: S.total, page: S.page, pages: S.pages }, vr, dg, late, nh: nh.size };
 };
 // 0.1.45: בתוך הדף – סימן העמוד הנוכחי ברשימת העובדים (לבדיקה שהעמוד התחלף אחרי "הבא"). השורה הראשונה (t0) נשארת בזיכרון בלבד, לא נשלחת
 const empPgIn = (guard) => {
@@ -1238,13 +1241,14 @@ async function hoursBr(tab, months, sw) {
   let sc = await scan(max);
   if (!sc || !Array.isArray(sc.rows)) throw P.err('hours-list', 'לא נמצאו עובדים עם "שעות לעובד" ברשימה');
   const rows = [], pgAt = [], ks = new Set();
-  let pgN = 0, pgErr = '', noCtl = 0, tot = null;
+  let pgN = 0, pgErr = '', noCtl = 0, nh = 0, tot = null;
   // 0.1.51 (כספית האמיתית 15.12: tot 39, נקראו 15 + noCtl 18 – 6 שורות לא נראו): אבחון לכל עמוד ושל השורות בלי "שעות לעובד" – מספרים ומילים מהרשימה הלבנה בלבד
   const pgs = [], dgA = { k: {}, cc: 0, rc: 0, cn: 0, rn: 0 };
   const addPg = (q) => {
     const s1 = q.sum || {}, it = { n: q.rows.length, nc: q.noCtl || 0 };
     for (const k of ['first', 'last', 'total', 'page', 'pages']) if (s1[k] != null) it[k] = s1[k];
     if (Array.isArray(q.vr)) it.vr = q.vr;
+    if (q.nh) it.nh = q.nh; // 0.1.55 סבב בדיקה 1: שורות שלא הוכרעו (חצי מצוירות / נגמר הזמן) – הרשימה short
     if (q.late) it.late = q.late; // 0.1.55: שורות שנקראו קודם בלי "שעות לעובד" והפקד הופיע אחרי המתנה
     pgs.push(it);
     const d = q.dg;
@@ -1256,7 +1260,7 @@ async function hoursBr(tab, months, sw) {
     // סבב בדיקה 1: שורה (row-index) שכבר נאספה בעמוד קודם – לא מוסיפים, והרשימה מסומנת חלקית (dup → short, בלי empty)
     let dup = false;
     for (const x of sc.rows) { if (ks.has(x.k)) { dup = true; continue; } ks.add(x.k); rows.push(Object.assign(x, { pg: pgN })); }
-    pgN++; noCtl += sc.noCtl || 0; addPg(sc);
+    pgN++; noCtl += sc.noCtl || 0; nh += sc.nh || 0; addPg(sc);
     if (s0.total != null) tot = Math.max(tot || 0, s0.total);
     if (dup) { pgErr = 'dup'; break; }
     if (!sc.paged || rows.length >= max) break;
@@ -1270,8 +1274,8 @@ async function hoursBr(tab, months, sw) {
   if (!rows.length) throw P.err('hours-list', 'לא נמצאו עובדים עם "שעות לעובד" ברשימה');
   // מגן (0.1.45): נקראו פחות שורות מהמספר הכולל בשורת הסיכום (עובדים + שורות בלי "שעות לעובד" – סבב בדיקה 1: שורה בלי הפקד נקראה, היא לא חסרה),
   // או שמעבר העמודים נכשל → הרשימה חלקית: בלי empty לסניף הזה (hoursSend – hours-empty-list)
-  const short = !!pgErr || (tot != null && rows.length + noCtl < tot);
-  const out = Object.assign({ emps: [], seen: rows.length, skip: 0, wrong: 0, out: 0, pm: { ok: 0, bad: 0, none: 0, why: '' }, grid: !!sc.grid, cnt: sc.cnt || 0, noCtl, paged: !!sc.paged, tot, pages: pgN, pgs, dg: dgA },
+  const short = !!pgErr || nh > 0 || (tot != null && rows.length + noCtl < tot); // 0.1.55 סבב בדיקה 1: שורה שלא הוכרעה – הרשימה חלקית
+  const out = Object.assign({ emps: [], seen: rows.length, skip: 0, wrong: 0, out: 0, pm: { ok: 0, bad: 0, none: 0, why: '' }, grid: !!sc.grid, cnt: sc.cnt || 0, noCtl, nh, paged: !!sc.paged, tot, pages: pgN, pgs, dg: dgA },
     pgErr ? { pgErr } : {}, short ? { short: 1 } : {});
   const ids = new Set();
   let inList = true, prev = null, curPg = pgN - 1;

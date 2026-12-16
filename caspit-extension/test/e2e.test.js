@@ -1706,7 +1706,7 @@ async function hrsOn(o) {
 }
 async function hrsOff() {
   srv.caps = null;
-  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgBack: null, hrsPgDup: null, hrsNoCtl: null, hrsLate: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
+  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgBack: null, hrsPgDup: null, hrsNoCtl: null, hrsLate: null, hrsHalf: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
   await sw.evaluate(async () => { await chrome.storage.local.remove(['caps', 'hrsSt']); await self.__cxTest.setupAlarms(); });
 }
 const byId = (up) => Object.fromEntries(up.emps.map((e) => [e.id, e]));
@@ -1991,6 +1991,33 @@ test('0.1.55 שעות: שורות שמצוירות בהדרגה בשני העמ�
     assert.deepEqual([r.lst[0].ncK, r.lst[0].ce, r.lst[0].pg.map((p) => [p.n, p.nc])], [{ button: 1 }, [5, 5], [[2, 0], [1, 1]]], JSON.stringify(r.lst[0]));
     const st = JSON.stringify(await sw.evaluate(() => chrome.storage.local.get('hrsSt'))) + JSON.stringify(r.lst);
     for (const w of HRS_NAMES) assert.ok(!st.includes(w), 'שם / שעה בחלון התוסף / באבחון: ' + w);
+  } finally { await sw.evaluate(() => chrome.storage.local.remove('hrsSeen')); await hrsOff(); }
+});
+// 0.1.55 סבב בדיקה 1: hrsHalf=<מזהים> – השורות נשארות "חצי מצוירות" (ag-grid שלא מסיים לצייר, למשל לשונית ברקע): לא noCtl ולא מוכרעות (nh),
+// הרשימה short ו-empty לא נשלח; הזמן מוגבל. עמוד אחד עם 3 שורות כאלה – תקציב ההמתנה לעמוד (10 שניות) נגמר, והשלישית לא מוכרעת מיד (לא noCtl)
+test('0.1.55 שעות: שורה שנשארת "חצי מצוירת" → nh ו-short, בלי empty, בזמן מוגבל; גם כשתקציב ההמתנה לעמוד נגמר', async () => {
+  await hrsOn({ hrsPg: '2', hrsVirt: '1' });
+  try {
+    srv.caps = ['hours', 'hours2'];
+    await sw.evaluate(async () => { await chrome.storage.local.remove('hrsSeen'); return chrome.storage.local.set({ caps: { today: false, uq: false, hours: true, hours2: true } }); });
+    const run = async () => { const n0 = srv.calls.length, t0 = Date.now(); const r = await sw.evaluate(() => self.__cxTest.hrsRun()); return { r, up: hrsUps(n0), ms: Date.now() - t0 }; };
+    let { r, up, ms } = await run(); // 12 ו-15 נשלחים עם שורות (hrsSeen)
+    assert.equal(r.st, 'ok', JSON.stringify(r)); assert.equal(r.lst[0].short, undefined, JSON.stringify(r.lst));
+    const ms0 = ms;
+    await ls({ hrsGone: '12', hrsHalf: '14' }); // 12 מועמד ל-empty; 14 (עמוד 2) לא מסיים להצטייר
+    ({ r, up, ms } = await run());
+    assert.equal(r.warn, 'hours-empty-list', JSON.stringify(r));
+    assert.ok(up.every((u) => !('empty' in u)), JSON.stringify(up.map((u) => [u.br, u.empty])));
+    assert.deepEqual(lst0(r.lst[0]), { tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3, short: 1, nh: 1 }, JSON.stringify(r.lst));
+    assert.deepEqual(r.lst[0].pg.map((p) => [p.n, p.nc, p.nh || 0]), [[2, 0, 0], [1, 0, 1]], JSON.stringify(r.lst[0]));
+    assert.equal(r.lst[0].ncK, undefined, 'שורה לא מוכרעת – לא באבחון השורות בלי הפקד');
+    assert.ok(ms < ms0 + 60e3, `זמן מוגבל: ${ms} מול ${ms0}`);
+    await ls({ hrsPg: '4', hrsHalf: '12,13,14' }); // עמוד אחד: 3 שורות "חצי מצוירות" (5 שניות לכל אחת > 10 שניות לעמוד)
+    ({ r, up, ms } = await run());
+    assert.ok(up.every((u) => !('empty' in u)), JSON.stringify(up.map((u) => [u.br, u.empty])));
+    assert.deepEqual([r.lst[0].noCtl, r.lst[0].nh, r.lst[0].short, r.lst[0].pg.map((p) => [p.n, p.nc, p.nh])], [0, 3, 1, [[1, 0, 3]]], JSON.stringify(r.lst[0]));
+    assert.ok(ms < ms0 + 60e3, `זמן מוגבל: ${ms} מול ${ms0}`);
+    assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null);
   } finally { await sw.evaluate(() => chrome.storage.local.remove('hrsSeen')); await hrsOff(); }
 });
 test('0.1.45 שעות: המעבר לנחל לכיש לא נקלט → אבחון בחירת הסניף (brd) גם ב-flags.hrs, ו-info.brd לא null', async () => {
