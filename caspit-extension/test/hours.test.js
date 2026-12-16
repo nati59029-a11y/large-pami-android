@@ -147,3 +147,20 @@ test('0.1.44 חודש בלי נוכחות – הקובץ המקוצר של כס�
   r = H.parse([['דוח שעות עובד - פלוני'], ['תאריך', 'כניסה', 'יציאה'], ['03/12/2026', '07:41', '15:58']], '2026-12');
   assert.equal(r.ok, true); assert.equal(r.rows.length, 1); assert.equal(r.noCols, undefined);
 });
+
+// 0.1.51 (סבב בדיקה 1): אבחון רשימת העובדים – lst ו-lstCap (כל lst עד 1500 תווים)
+test('0.1.51 lst / lstCap: pg / ncK / ce; מעל 1500 תווים – קיצוץ pg לשלושה ראשונים ושלושה אחרונים (pgN), ואחר כך הסרת שדות; קטן – בלי שינוי', () => {
+  const pgs = (n) => Array.from({ length: n }, (_, i) => ({ n: 20, nc: 5, first: i * 25 + 1, last: i * 25 + 25, total: n * 25, page: i + 1, pages: n, vr: [26, 25, 25] }));
+  const r = (n) => ({ tot: n * 25, pages: n, noCtl: n * 5, grid: 1, cnt: 26, pgs: pgs(n), dg: { k: { button: n * 5, 'a:hrs-hid': 3 }, cc: 50, rc: 10, cn: 20, rn: 4 } });
+  const one = H.lst(r(2));
+  assert.deepEqual([one.ce, one.ncK, one.pg.length], [[5, 5], { button: 10, 'a:hrs-hid': 3 }, 2]);
+  assert.deepEqual(H.lst({ tot: null, pages: 1, noCtl: 0, grid: 0, cnt: 0 }), { tot: null, pages: 1, noCtl: 0, grid: 0, cnt: 0 }, 'בלי אבחון – כמו 0.1.45');
+  const small = [H.lst(r(2)), H.lst(r(2))], j0 = JSON.stringify(small);
+  assert.equal(JSON.stringify(H.lstCap(small)), j0, 'קטן – בלי שינוי');
+  const big = H.lstCap([H.lst(r(30)), H.lst(r(30))]);
+  assert.ok(JSON.stringify(big).length <= 1500, String(JSON.stringify(big).length));
+  assert.deepEqual([big[0].pgN, big[0].pg.map((p) => p.page)], [30, [1, 2, 3, 28, 29, 30]]);
+  const huge = H.lstCap(Array.from({ length: 6 }, () => H.lst(r(40))));
+  assert.ok(JSON.stringify(huge).length <= 1500, String(JSON.stringify(huge).length));
+  assert.ok(huge.every((x) => x.tot === 1000 && x.pages === 40), 'השדות הבסיסיים נשארים');
+});

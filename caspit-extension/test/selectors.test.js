@@ -883,3 +883,97 @@ test('0.1.31 pw*: בחלון "בחר פריטים למבצע" – בחירה ר�
   assert.deepEqual(ch, [true, false, false, false]);
   assert.deepEqual(await page.evaluate(() => window.ev), ['psave']);
 });
+
+// ---------- 0.1.51: ערכי האחסון של הסניף, למידת brIds, ההחלטה על שיטה 'ls', כתיבה ל-positive.bo.store_id, אבחון שורות העובדים ----------
+const mkStore = (m) => ({ get length() { return Object.keys(m).length; }, key: (i) => Object.keys(m)[i], getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); } });
+test('0.1.51 brStoreVals: רק מספר שלם קצר יוצא; ערך לא מספרי / ארוך / JSON – רק סוג ואורך, בלי הערך', () => {
+  const X = require('../src/lib/selectors.js');
+  const L = { 'positive.bo.store_id': '12', 'Service.AutoEmployeeStore': '{"name":"ישראל ישראלי","tz":"012345678"}', storeNm: 'יהודה הנשיא', branchQ: '"7"', shopBig: '1234567890', shopTz: '012345678', other: '99' };
+  const r = X.brStoreVals({ localStorage: mkStore(L), sessionStorage: mkStore({ storeX: '5' }) });
+  assert.deepEqual(r, [
+    { s: 'l', k: 'positive.bo.store_id', v: 12 },
+    { s: 'l', k: 'Service.AutoEmployeeStore', t: 'json', len: L['Service.AutoEmployeeStore'].length },
+    { s: 'l', k: 'storeNm', t: 'str', len: L.storeNm.length },
+    { s: 'l', k: 'branchQ', v: 7 },
+    { s: 'l', k: 'shopBig', t: 'json', len: 10 },
+    { s: 'l', k: 'shopTz', t: 'str', len: 9 },
+    { s: 's', k: 'storeX', v: 5 },
+  ]);
+  const txt = JSON.stringify(r);
+  for (const w of ['ישראל', '012345678', '12345678', 'יהודה', '1234567890']) assert.ok(!txt.includes(w), 'ערך נחשף: ' + w);
+  assert.deepEqual(X.brStoreVals({ localStorage: mkStore({ a: '1' }), sessionStorage: null }), []);
+  assert.deepEqual(X.brStoreVals({ get localStorage() { throw new Error('denied'); } }), []);
+  assert.equal(X.brIdCur(r), 12); assert.equal(X.brIdCur([{ s: 'l', k: 'positive.bo.store_id', t: 'str', len: 3 }]), null); assert.equal(X.brIdCur(null), null);
+});
+test('0.1.51 brIdLearn: רק שם מתוך names ורק ערך מספרי; עדכון כשהערך השתנה; בלי שינוי → null; שמות שלא ב-names נמחקים', () => {
+  const X = require('../src/lib/selectors.js'), N = ['יהודה הנשיא', 'נחל לכיש'];
+  const v = (x) => [{ s: 'l', k: 'positive.bo.store_id', v: x }];
+  const a = X.brIdLearn(null, null, 'נחל לכיש', v(2), N, 100);
+  assert.deepEqual(a, { brIds: { 'נחל לכיש': 2 }, brIdsAt: { 'נחל לכיש': 100 } });
+  const b = X.brIdLearn(a.brIds, a.brIdsAt, 'יהודה הנשיא', v(1), N, 200);
+  assert.deepEqual(b, { brIds: { 'נחל לכיש': 2, 'יהודה הנשיא': 1 }, brIdsAt: { 'נחל לכיש': 100, 'יהודה הנשיא': 200 } });
+  assert.equal(X.brIdLearn(b.brIds, b.brIdsAt, 'יהודה הנשיא', v(1), N, 300), null, 'אותו ערך – בלי כתיבה');
+  assert.deepEqual(X.brIdLearn(b.brIds, b.brIdsAt, 'יהודה הנשיא', v(3), N, 300).brIds['יהודה הנשיא'], 3);
+  assert.equal(X.brIdLearn(b.brIds, b.brIdsAt, 'סניף אחר', v(9), N, 300), null, 'שם שלא ב-names');
+  assert.equal(X.brIdLearn(b.brIds, b.brIdsAt, 'נחל לכיש', [{ s: 'l', k: 'positive.bo.store_id', t: 'str', len: 4 }], N, 300), null, 'ערך לא מספרי');
+  assert.equal(X.brIdLearn(null, null, 'נחל לכיש', [{ s: 's', k: 'positive.bo.store_id', v: 2 }], N, 300), null, 'רק localStorage');
+  assert.deepEqual(X.brIdLearn({ ישן: 5 }, { ישן: 1 }, 'נחל לכיש', v(2), N, 300), { brIds: { 'נחל לכיש': 2 }, brIdsAt: { 'נחל לכיש': 300 } });
+});
+test('0.1.51 brLsPlan: רק כשמופעל, הערך של היעד ידוע, הנוכחי מספרי ושונה, ואין סניף אחר עם אותו ערך', () => {
+  const X = require('../src/lib/selectors.js'), ids = { 'יהודה הנשיא': 1, 'נחל לכיש': 2 };
+  const v = (x) => [{ s: 'l', k: 'positive.bo.store_id', v: x }];
+  assert.deepEqual(X.brLsPlan(ids, 'יהודה הנשיא', v(2), true), { go: true, id: 1, cur: 2 });
+  assert.deepEqual(X.brLsPlan(ids, 'יהודה הנשיא', v(2), false), { go: false, why: 'off' });
+  assert.deepEqual(X.brLsPlan({ 'נחל לכיש': 2 }, 'יהודה הנשיא', v(2), true), { go: false, why: 'unk' });
+  assert.deepEqual(X.brLsPlan(null, 'יהודה הנשיא', v(2), true), { go: false, why: 'unk' });
+  assert.deepEqual(X.brLsPlan(ids, 'יהודה הנשיא', [{ s: 'l', k: 'positive.bo.store_id', t: 'json', len: 9 }], true), { go: false, why: 'nocur' });
+  assert.deepEqual(X.brLsPlan(ids, 'יהודה הנשיא', v(1), true), { go: false, why: 'same' });
+  assert.deepEqual(X.brLsPlan({ 'יהודה הנשיא': 1, 'נחל לכיש': 1 }, 'יהודה הנשיא', v(2), true), { go: false, why: 'amb' });
+});
+test('0.1.51 brStoreSet: כותב רק את positive.bo.store_id באותה צורה; ערך נוכחי לא מספרי – לא נוגע; החזרה מדויקת של הערך הקודם', () => {
+  const X = require('../src/lib/selectors.js');
+  const m = { 'positive.bo.store_id': '2', 'Service.AutoEmployeeStore': '{"a":1}' }, w = { localStorage: mkStore(m) };
+  const a = X.brStoreSet(w, 1, null);
+  assert.deepEqual(a, { ok: true, prev: '2' });
+  assert.deepEqual(m, { 'positive.bo.store_id': '1', 'Service.AutoEmployeeStore': '{"a":1}' });
+  assert.deepEqual(X.brStoreSet(w, null, a.prev), { ok: true, prev: '1' }); assert.equal(m['positive.bo.store_id'], '2');
+  const q = { 'positive.bo.store_id': '"2"' };
+  assert.equal(X.brStoreSet({ localStorage: mkStore(q) }, 1, null).ok, true); assert.equal(q['positive.bo.store_id'], '"1"', 'אותה צורה (מירכאות)');
+  const t = { 'positive.bo.store_id': '{"id":2}' };
+  assert.deepEqual(X.brStoreSet({ localStorage: mkStore(t) }, 1, null), { ok: false, why: 'cur' }); assert.equal(t['positive.bo.store_id'], '{"id":2}');
+  const n = {};
+  assert.deepEqual(X.brStoreSet({ localStorage: mkStore(n) }, 1, null), { ok: false, why: 'cur' }); assert.deepEqual(n, {}, 'אין מפתח – לא יוצרים');
+  assert.deepEqual(X.brStoreSet(w, 1.5, null), { ok: false, why: 'cur' });
+  assert.deepEqual(X.brStoreSet(w, null, 'abc'), { ok: false, why: 'val' }); assert.equal(m['positive.bo.store_id'], '2');
+});
+test('0.1.51 empRowDiag: סוגי פקדים רק דרך הרשימה הלבנה, "שעות לעובד" מוסתר / ב-title, תאים לא ריקים – בלי שמות', async () => {
+  await page.setContent(`<div id="g">
+    <div class="ag-row" row-index="0"><div col-id="nm">ישראל ישראלי</div><div col-id="tz">012345678</div><div col-id="x"></div><div col-id="act"><button>עריכה</button><button>שעות לעובד</button></div></div>
+    <div class="ag-row" row-index="1"><div col-id="nm">משה כהן</div><div col-id="act"><button>עריכה</button><a style="display:none">שעות לעובד</a><button>הצג משה</button></div></div>
+    <div class="ag-row" row-index="2"><div col-id="nm">דנה לוי</div><div col-id="act"><i title="שעות לעובד" class="fa fa-clock"></i><span title="פרטי דנה לוי">i</span></div></div>
+  </div>`);
+  await page.addScriptTag({ content: SRC });
+  const r = await page.evaluate(() => [0, 1, 2].map((k) => self.CxSel.empRowDiag([document.querySelector('[row-index="' + k + '"]')])));
+  assert.deepEqual(r[0], { k: ['button', 'button:hrs'], c: 3 });
+  assert.deepEqual(r[1], { k: ['button', 'a:hrs-hid', 'button:הצג'], c: 2 });
+  assert.deepEqual(r[2], { k: ['i:hrs-ttl', 'span'], c: 2 });
+  const txt = JSON.stringify(r);
+  for (const w of ['ישראל', '012345678', 'משה', 'דנה', 'לוי', 'עריכה', 'פרטי']) assert.ok(!txt.includes(w), 'נחשף: ' + w);
+});
+test('0.1.51 (סבב בדיקה 1): החזרה בצורה עם מירכאות מדויקת; brStoreRaw; brLsPlan – rd1 כשהסבב השני לא רץ ו-off כש-lsSet כבוי; selectors.json branch.lsSet', () => {
+  const X = require('../src/lib/selectors.js');
+  const q = { 'positive.bo.store_id': '"2"' }, w = { localStorage: mkStore(q) };
+  assert.deepEqual(X.brStoreRaw(w), { raw: '"2"', v: 2 });
+  const a = X.brStoreSet(w, 1, null);
+  assert.deepEqual([a, q['positive.bo.store_id']], [{ ok: true, prev: '"2"' }, '"1"']);
+  assert.deepEqual(X.brStoreSet(w, null, a.prev), { ok: true, prev: '"1"' });
+  assert.equal(q['positive.bo.store_id'], '"2"', 'בדיוק כמו שהיה, עם המירכאות');
+  assert.equal(X.brStoreRaw({ localStorage: mkStore({ 'positive.bo.store_id': '{"id":2}' }) }), null);
+  assert.equal(X.brStoreRaw({ localStorage: mkStore({ 'positive.bo.store_id': '1234567' }) }), null, 'יותר מ-6 ספרות');
+  assert.equal(X.brStoreRaw({ localStorage: mkStore({}) }), null);
+  const ids = { 'יהודה הנשיא': 1, 'נחל לכיש': 2 }, v = [{ s: 'l', k: 'positive.bo.store_id', v: 2 }];
+  assert.deepEqual(X.brLsPlan(ids, 'יהודה הנשיא', v, { on: true, rd2: true }), { go: true, id: 1, cur: 2 });
+  assert.deepEqual(X.brLsPlan(ids, 'יהודה הנשיא', v, { on: true, rd2: false }), { go: false, why: 'rd1' });
+  assert.deepEqual(X.brLsPlan(ids, 'יהודה הנשיא', v, { on: false, rd2: true }), { go: false, why: 'off' });
+  assert.equal(SEL.branch.lsSet, true, 'מופעל במשלוח; false מכבה (brCfg: lsSet === true בלבד)');
+});
