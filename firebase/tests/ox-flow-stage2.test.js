@@ -177,8 +177,12 @@ describe('שלב ב׳ – מסמך (PDF) ושורות המסמך', () => {
   it('PDF: "מחיר לקוח" עם מספר גדול – נשבר לשורה שנייה בעמודה, הסכום שלם והשורה הבאה במקומה (הערת בודק)', async () => {
     const doc = { t: 'oc', no: 6, d: '2026-12-16', biz: { name: 'עסק' }, cust: { name: 'לקוח' }, vm: 'inc', rate: 18,
       lines: [{ n: 'מכונה', q: 1, p: 987654.32, dk: 'cust', lp: 1234567.89 }, { n: 'שוקולד', q: 1, p: 4.5 }] };
-    const t = (await extract(await P.render(doc))).join('\n');
-    assert.ok(t.includes(rev('מחיר לקוח')), t); assert.ok(t.includes('987,654.32'), t); assert.ok(t.includes('1,234,567.89'), t);
-    assert.ok(t.includes(rev('שוקולד')), t);
+    const L = (await extract(await P.render(doc))).flat(), t = L.join('\n');
+    // לפי השורות: שורת "מכונה" עם "מחיר לקוח"; הסכום שלו לבד בשורה הבאה (נשבר בתוך העמודה – לא צמוד לעמודת המחיר); אחריה שורת "שוקולד"
+    const i = L.findIndex((l) => l.includes(rev('מכונה')));
+    assert.ok(i >= 0 && L[i].includes(rev('מחיר לקוח')) && L[i].includes('1,234,567.89'), t);
+    assert.equal(L[i].split('987,654.32').length, 2, 'הסכום של "מחיר לקוח" לא באותה שורה (רק סה"כ השורה): ' + t);
+    assert.equal(L[i + 1], '₪987,654.32', t);
+    assert.ok(L[i + 2].includes(rev('שוקולד')), t);
   });
 });
