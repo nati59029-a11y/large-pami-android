@@ -66,6 +66,9 @@ elif lm.group(1) != "singleTask":
     new = tag.replace(lm.group(0), 'android:launchMode="singleTask"')
 else:
     new = tag
+# 16.12.2026: keyboard opens -> the screen shrinks above it (the chat's last lines rise instead of hiding behind it)
+if "android:windowSoftInputMode" not in new:
+    new = new.replace("<activity", '<activity android:windowSoftInputMode="adjustResize"', 1)
 s = s[:m.start()] + new + s[m.end():]
 start = m.start() + len(new)
 end = s.find("</activity>", start)
