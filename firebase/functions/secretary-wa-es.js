@@ -337,14 +337,15 @@ async function finishConnect(st, yes, now) {
   await getFirestore().collection('b/' + bizId + '/audit').doc().set({ by: st.uid, t: now, act: 'secWaEs', note: 'connect:' + st.mode });
   await WA.notifyMgrs(db, 'waeson|' + now, 'חובר מספר ווצאפ', 'מספר הווצאפ ' + W.waShow(st.num) + ' חובר למזכירה של העסק, על ידי ' + who.label + '. אם לא ידוע לך על החיבור – אפשר לנתק בהגדרות המזכירה.', now).catch(() => {});
   // הגשת התבניות (נכשל? החיבור נשאר – אפשר "עדכן סטטוס תבניות" אחר כך)
-  let tp = 'ok';
+  let tp = 'ok', tplOk = false;
   try {
     const r = await WE.submitAll(WE.cfgOf(), o.at, st.waba);
     if (r.list) await WE.applyStatuses(db, r.list, now);
     tp = r.list ? 'sent:' + r.sent + '/' + r.failed : 'list-fail';
+    tplOk = !!r.list && !r.failed;
   } catch (e) { tp = 'error'; }
   await db.collection('sec_log').doc().set(elog(st.uid, by, 'waEsTpl', { note: tp })).catch(() => {});
-  return { code: 200, title: 'החיבור הושלם', body: 'המספר ' + W.waShow(st.num) + ' חובר לעסק. התבניות הוגשו ל-Meta ומחכות לאישור, ואפשר לראות את הסטטוס באפליקציה. אפשר לחזור לאפליקציה.' };
+  return { code: 200, title: 'החיבור הושלם', body: 'המספר ' + W.waShow(st.num) + ' חובר לעסק. ' + (tplOk ? 'התבניות הוגשו ל-Meta ומחכות לאישור, ואפשר לראות את הסטטוס באפליקציה.' : 'הגשת חלק מהתבניות ל-Meta לא הצליחה. אפשר לנסות שוב מהאפליקציה, בכפתור עדכון התבניות.') + ' אפשר לחזור לאפליקציה.' };
 }
 
 const SECRETS = [WA_APP_SECRET, WT.WA_TOK_KEY];

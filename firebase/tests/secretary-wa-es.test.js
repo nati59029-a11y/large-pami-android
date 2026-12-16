@@ -363,6 +363,19 @@ describe('דף החיבור (GET) וקבלת התוצאה: state חד־פעמי,
 
 describe('אישור החיבור: כתיבה מוצפנת, ניתוב, webhook, תבניות', () => {
   beforeEach(() => seed());
+  it('הגשת התבניות נכשלה: החיבור נשאר, והדף אומר שהתבניות לא הוגשו (לא "הוגשו")', async () => {
+    const { res } = await toConfirm(M1, 'coexist');
+    WM.state.es.tplFail = true;
+    const r = await confirm(confirmTok(res));
+    assert.equal(r.code, 200, r.body);
+    assert.match(r.body, /לא הצליחה/); assert.doesNotMatch(r.body, /התבניות הוגשו/);
+    assert.equal((await get(`b/${A}/sec_cfg/wa`)).pnid, PNID);
+  });
+  it('הגשת התבניות הצליחה: הדף אומר שהתבניות הוגשו', async () => {
+    const { res } = await toConfirm(M1, 'coexist');
+    const r = await confirm(confirmTok(res));
+    assert.equal(r.code, 200, r.body); assert.match(r.body, /התבניות הוגשו/);
+  });
 
   it('דף האישור: שם העסק והמספר; עד האישור לא נכתב כלום ולא נקרא ה-webhook אצל Meta', async () => {
     const { res, tok } = await toConfirm(M1, 'coexist');
