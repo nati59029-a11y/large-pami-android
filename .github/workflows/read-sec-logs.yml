@@ -57,3 +57,22 @@ jobs:
               except Exception as e:
                   print("query failed", par.rsplit("/", 1)[-1][:8], type(e).__name__)
           PY
+          echo "== Meta check: does WA_APP_SECRET (latest) match the app? (prints only ok / Meta error, never the secret) =="
+          gcloud secrets versions list WA_APP_SECRET --project "$PROJECT" --format='value(name,state,createTime)' 2>&1 | head -5
+          SEC=$(gcloud secrets versions access latest --secret WA_APP_SECRET --project "$PROJECT" 2>/dev/null) || { echo "no access to secret"; exit 0; }
+          echo "secret length: ${#SEC}, has whitespace: $([[ "$SEC" =~ [[:space:]] ]] && echo yes || echo no)"
+          SECX="$SEC" python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse, urllib.error
+          sec = os.environ["SECX"].strip()
+          q = urllib.parse.urlencode({"client_id": "750650710649586", "client_secret": sec, "grant_type": "client_credentials"})
+          try:
+              j = json.load(urllib.request.urlopen("https://graph.facebook.com/v27.0/oauth/access_token?" + q, timeout=20))
+              print("app secret OK (Meta returned an app token)" if j.get("access_token") else "unexpected reply")
+          except urllib.error.HTTPError as e:
+              try: err = json.load(e).get("error", {})
+              except Exception: err = {}
+              print("Meta error:", e.code, err.get("type"), err.get("code"), err.get("error_subcode"), str(err.get("message", ""))[:160])
+          except Exception as e:
+              print("request failed", type(e).__name__)
+          PY
+          unset SEC
