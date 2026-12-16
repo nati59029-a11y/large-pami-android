@@ -198,7 +198,7 @@ btn.addEventListener('click', function () {
     if (!r || !r.authResponse || !r.authResponse.code) { say(cancelled ? 'החיבור בוטל. אפשר לסגור את החלון.' : 'החיבור לא הושלם. אפשר לנסות שוב.'); btn.disabled = false; return; }
     code = r.authResponse.code; say('מסיימים את החיבור…');
     // מחכים עד 15 שניות להודעת הסיום; אחר כך שולחים בכל מקרה – השרת משלים את החסר מתוך האסימון ובודק הכול בעצמו
-    var n = 0, t = setInterval(function () { n++; if ((waba && pnid) || n > 60) { clearInterval(t); submit(); } }, 250);
+    var n = 0, t = setInterval(function () { n++; if ((waba && (pnid || /^FINISH/.test(evn))) || n > 60) { clearInterval(t); submit(); } }, 250);
   }, { config_id: cfg.configId, response_type: 'code', override_default_response_type: true, extras: extras });
 });
 btn.disabled = true;

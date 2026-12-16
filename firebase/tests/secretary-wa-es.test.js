@@ -277,6 +277,24 @@ describe('דף החיבור (GET) וקבלת התוצאה: state חד־פעמי,
     assert.equal(await get(`b/${A}/sec_cfg/wa`), null);
     assert.equal(metaReqs(/subscribed_apps|register/).length, 0);
   });
+  it('מספר מהדפדפן ששייך ל-WABA אחר: נדחה (phone-waba), שום ניתוב לא נכתב', async () => {
+    const m = meta(); WM.state.es.phones[PNID2] = { num: NUM2, name: 'x', waba: WABA2 };
+    const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: m.waba, pnid: PNID2 });
+    assert.equal(res.code, 400); assert.equal(confirmTok(res), '');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail' && l.note === 'phone-waba'));
+    assert.equal(await get('sec_route/' + PNID2), null);
+    assert.equal((await coll('sec_waes')).filter((d) => d.cf).length, 0);
+  });
+  it('מזהים שהשרת השלים, והמספר כבר מחובר לעסק אחר: נדחה (409 taken)', async () => {
+    await put('sec_route/' + PNID, { biz: B, mgr: {}, upd: 1 });
+    const m = meta(); const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: '', pnid: '' });
+    assert.equal(res.code, 409); assert.equal(confirmTok(res), '');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail' && l.note === 'taken'));
+    assert.equal((await get('sec_route/' + PNID)).biz, B);
+    assert.equal(await get(`b/${A}/sec_cfg/wa`), null);
+  });
   it('המספר כבר מחובר לעסק אחר: נדחה (409), הניתוב של העסק האחר לא משתנה', async () => {
     await put('sec_route/' + PNID, { biz: B, mgr: {}, upd: 1 });
     const { res } = await toConfirm(M1, 'coexist');
