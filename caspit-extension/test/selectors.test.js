@@ -930,6 +930,37 @@ test('0.1.51 brLsPlan: רק כשמופעל, הערך של היעד ידוע, ה�
   assert.deepEqual(X.brLsPlan(ids, 'יהודה הנשיא', v(1), true), { go: false, why: 'same' });
   assert.deepEqual(X.brLsPlan({ 'יהודה הנשיא': 1, 'נחל לכיש': 1 }, 'יהודה הנשיא', v(2), true), { go: false, why: 'amb' });
 });
+// 0.1.57 (כספית האמיתית: brIds עם אותו ערך לשני הסניפים – המעבר נכשל ב-'same'): לא לומדים ערך שסניף אחר מחזיק; מיפוי כפול נמחק משני השמות
+test('0.1.57 brIdLearn: ערך שסניף אחר מחזיק – לא נלמד; ערך כפול במיפוי – נמחק מכל השמות; למידה רגילה ללא שינוי', () => {
+  const X = require('../src/lib/selectors.js'), N = ['יהודה הנשיא', 'נחל לכיש'];
+  const v = (x) => [{ s: 'l', k: 'positive.bo.store_id', v: x }];
+  const ok = { brIds: { 'יהודה הנשיא': 6, 'נחל לכיש': 4 }, brIdsAt: { 'יהודה הנשיא': 100, 'נחל לכיש': 200 } };
+  // השם המוצג "יהודה הנשיא" והערך באחסון עדיין של נחל לכיש → בלי שינוי
+  assert.equal(X.brIdLearn(ok.brIds, ok.brIdsAt, 'יהודה הנשיא', v(4), N, 300), null);
+  assert.equal(X.brIdLearn({ 'נחל לכיש': 4 }, { 'נחל לכיש': 200 }, 'יהודה הנשיא', v(4), N, 300), null, 'גם כשליעד אין עדיין ערך');
+  // מיפוי כפול (כמו בדוח) – נמחק משני השמות, גם בלי ערך באחסון / עם ערך שלא נלמד
+  const dup = { 'יהודה הנשיא': 4, 'נחל לכיש': 4 }, dupAt = { 'יהודה הנשיא': 300, 'נחל לכיש': 200 };
+  assert.deepEqual(X.brIdLearn(dup, dupAt, 'יהודה הנשיא', [], N, 400), { brIds: {}, brIdsAt: {} });
+  assert.deepEqual(X.brIdLearn(dup, dupAt, 'סניף אחר', v(9), N, 400), { brIds: {}, brIdsAt: {} });
+  assert.deepEqual(dup, { 'יהודה הנשיא': 4, 'נחל לכיש': 4 }, 'הקלט לא משתנה');
+  // תיקון + למידה נכונה באותה קריאה
+  assert.deepEqual(X.brIdLearn(dup, dupAt, 'נחל לכיש', v(4), N, 400), { brIds: { 'נחל לכיש': 4 }, brIdsAt: { 'נחל לכיש': 400 } });
+  // ערך כפול רק בין שניים מתוך שלושה – השלישי נשאר
+  assert.deepEqual(X.brIdLearn({ א: 1, ב: 1, ג: 2 }, { א: 1, ב: 1, ג: 1 }, 'ג', v(2), ['א', 'ב', 'ג'], 5), { brIds: { ג: 2 }, brIdsAt: { ג: 1 } });
+  // למידה רגילה – כמו קודם
+  assert.deepEqual(X.brIdLearn(ok.brIds, ok.brIdsAt, 'יהודה הנשיא', v(7), N, 500), { brIds: { 'יהודה הנשיא': 7, 'נחל לכיש': 4 }, brIdsAt: { 'יהודה הנשיא': 500, 'נחל לכיש': 200 } });
+  assert.equal(X.brIdLearn(ok.brIds, ok.brIdsAt, 'נחל לכיש', v(4), N, 500), null);
+  assert.deepEqual(X.brIdLearn({ 'נחל לכיש': 4 }, { 'נחל לכיש': 200 }, 'יהודה הנשיא', v(6), N, 500), { brIds: { 'נחל לכיש': 4, 'יהודה הנשיא': 6 }, brIdsAt: { 'נחל לכיש': 200, 'יהודה הנשיא': 500 } });
+});
+test('0.1.57 brLsPlan: מיפוי כפול → amb לפני same / nocur', () => {
+  const X = require('../src/lib/selectors.js'), dup = { 'יהודה הנשיא': 4, 'נחל לכיש': 4 };
+  const v = (x) => [{ s: 'l', k: 'positive.bo.store_id', v: x }];
+  assert.deepEqual(X.brLsPlan(dup, 'יהודה הנשיא', v(4), true), { go: false, why: 'amb' }, 'הערך הנוכחי שווה למיפוי הכפול – amb, לא same');
+  assert.deepEqual(X.brLsPlan(dup, 'יהודה הנשיא', [], true), { go: false, why: 'amb' });
+  assert.deepEqual(X.brLsPlan({ 'יהודה הנשיא': 6, 'נחל לכיש': 4 }, 'יהודה הנשיא', v(6), true), { go: false, why: 'same' });
+  assert.deepEqual(X.brLsPlan({ 'יהודה הנשיא': 6, 'נחל לכיש': 4 }, 'יהודה הנשיא', v(4), true), { go: true, id: 6, cur: 4 });
+  assert.deepEqual(X.brLsPlan(dup, 'יהודה הנשיא', v(4), false), { go: false, why: 'off' });
+});
 test('0.1.51 brStoreSet: כותב רק את positive.bo.store_id באותה צורה; ערך נוכחי לא מספרי – לא נוגע; החזרה מדויקת של הערך הקודם', () => {
   const X = require('../src/lib/selectors.js');
   const m = { 'positive.bo.store_id': '2', 'Service.AutoEmployeeStore': '{"a":1}' }, w = { localStorage: mkStore(m) };

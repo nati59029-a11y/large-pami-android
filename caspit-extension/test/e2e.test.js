@@ -1706,7 +1706,7 @@ async function hrsOn(o) {
 }
 async function hrsOff() {
   srv.caps = null;
-  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgBack: null, hrsPgDup: null, hrsNoCtl: null, hrsLate: null, hrsHalf: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
+  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgBack: null, hrsPgDup: null, hrsNoCtl: null, hrsLate: null, hrsHalf: null, hrsHalfP1: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
   await sw.evaluate(async () => { await chrome.storage.local.remove(['caps', 'hrsSt']); await self.__cxTest.setupAlarms(); });
 }
 const byId = (up) => Object.fromEntries(up.emps.map((e) => [e.id, e]));
@@ -2010,14 +2010,47 @@ test('0.1.55 שעות: שורה שנשארת "חצי מצוירת" → nh ו-sho
     assert.ok(up.every((u) => !('empty' in u)), JSON.stringify(up.map((u) => [u.br, u.empty])));
     assert.deepEqual(lst0(r.lst[0]), { tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3, short: 1, nh: 1 }, JSON.stringify(r.lst));
     assert.deepEqual(r.lst[0].pg.map((p) => [p.n, p.nc, p.nh || 0]), [[2, 0, 0], [1, 0, 1]], JSON.stringify(r.lst[0]));
+    // 0.1.57: בעמוד האחרון עם שורה לא מוכרעת – הלוך-חזור ("הקודם" ו"הבא") וקריאה נוספת; השורה נשארת לא מוכרעת
+    assert.deepEqual(r.lst[0].pg.map((p) => [p.rr, p.nh0]), [[undefined, undefined], [1, 1]], JSON.stringify(r.lst[0]));
     assert.equal(r.lst[0].ncK, undefined, 'שורה לא מוכרעת – לא באבחון השורות בלי הפקד');
     assert.ok(ms < ms0 + 60e3, `זמן מוגבל: ${ms} מול ${ms0}`);
     await ls({ hrsPg: '4', hrsHalf: '12,13,14' }); // עמוד אחד: 3 שורות "חצי מצוירות" (5 שניות לכל אחת > 10 שניות לעמוד)
     ({ r, up, ms } = await run());
     assert.ok(up.every((u) => !('empty' in u)), JSON.stringify(up.map((u) => [u.br, u.empty])));
     assert.deepEqual([r.lst[0].noCtl, r.lst[0].nh, r.lst[0].short, r.lst[0].pg.map((p) => [p.n, p.nc, p.nh])], [0, 3, 1, [[1, 0, 3]]], JSON.stringify(r.lst[0]));
+    assert.equal(r.lst[0].pg[0].rr, undefined, '0.1.57: רשימה של עמוד אחד – בלי הלוך-חזור');
     assert.ok(ms < ms0 + 60e3, `זמן מוגבל: ${ms} מול ${ms0}`);
     assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null);
+  } finally { await sw.evaluate(() => chrome.storage.local.remove('hrsSeen')); await hrsOff(); }
+});
+// 0.1.57 (כספית האמיתית, סנכרון ידני על 0.1.55: עמוד 1 – n:1, nh:18, ועמוד 2 נקרא במלואו): כספית המדומה hrsHalfP1=<מזהים> – השורות "חצי מצוירות"
+// בעמוד 1 עד שהעמוד צויר מחדש דרך מחלק העמודים. עמוד עם nh > 0 וכשיש עמוד נוסף – "הבא" ו"הקודם" (רק מחלק העמודים) וקריאה נוספת: כל העובדים, בלי short
+test('0.1.57 שעות: עמוד 1 "חצי מצויר" עד ציור מחדש → הלוך-חזור במחלק העמודים וקריאה חוזרת: כל העובדים, בלי short, pg[0].rr / nh0; רק לחיצות מותרות', async () => {
+  await hrsOn({ hrsPg: '2', hrsVirt: '1', hrsHalfP1: '12,13' });
+  try {
+    srv.caps = ['hours', 'hours2'];
+    await sw.evaluate(async () => { await chrome.storage.local.remove('hrsSeen'); return chrome.storage.local.set({ caps: { today: false, uq: false, hours: true, hours2: true } }); });
+    const n0 = srv.calls.length;
+    const r = await sw.evaluate(() => self.__cxTest.hrsRun());
+    assert.equal(r.st, 'ok', JSON.stringify(r)); assert.equal(r.warn, undefined, JSON.stringify(r));
+    assert.deepEqual(r.brs.map((x) => x.slice(0, 2)), [['יהודה הנשיא', 4], ['נחל לכיש', 4]], JSON.stringify(r));
+    for (const x of r.lst) {
+      assert.deepEqual(lst0(x), { tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3 }, JSON.stringify(r.lst));
+      assert.deepEqual(x.pg.map((p) => [p.n, p.nc, p.nh || 0, p.first, p.last]), [[2, 0, 0, 1, 2], [2, 0, 0, 3, 4]], JSON.stringify(x));
+      assert.equal(x.pg[1].rr, undefined);
+    }
+    assert.deepEqual([r.lst[0].pg[0].rr, r.lst[0].pg[0].nh0], [1, 2], JSON.stringify(r.lst[0]));
+    const up = hrsUps(n0);
+    assert.deepEqual(up.map((u) => u.br), ['יהודה הנשיא', 'נחל לכיש']);
+    assert.deepEqual(up[0].emps.map((e) => e.id).sort(), ['12', '15']);
+    assert.deepEqual(up[1].emps.map((e) => e.id), ['13']);
+    const m = curYm(), X = await caspitPage().evaluate(() => localStorage.getItem('hrsX') || '');
+    for (const br of ['יהודה הנשיא', 'נחל לכיש']) for (const id of ['12', '13', '14', '15']) assert.ok(X.includes(id + '|' + m + '|' + br + ';'), br + ' ' + id + ': ' + X);
+    assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null, 'רק "שעות לעובד", "יצוא לאקסל" של דף השעות ומחלק העמודים');
+    assert.equal(await store0(), 'יהודה הנשיא');
+    const st = JSON.stringify(await sw.evaluate(() => chrome.storage.local.get('hrsSt'))) + JSON.stringify(r.lst);
+    for (const w of HRS_NAMES) assert.ok(!st.includes(w), 'שם / שעה בחלון התוסף / באבחון: ' + w);
+    assert.ok(!/kN[ch]/.test(st), 'מספרי השורות למיזוג לא יוצאים');
   } finally { await sw.evaluate(() => chrome.storage.local.remove('hrsSeen')); await hrsOff(); }
 });
 test('0.1.45 שעות: המעבר לנחל לכיש לא נקלט → אבחון בחירת הסניף (brd) גם ב-flags.hrs, ו-info.brd לא null', async () => {

@@ -497,10 +497,13 @@ function hrsData(id, ym) {
 // hrsPgDup=1 – שורת הסיכום מתקדמת, אבל ה-row-index מתחיל מ-0 בכל עמוד (שורות שכבר נאספו). hrsNoCtl=<מזהה> – לעובד הזה אין "שעות לעובד"
 // 0.1.55: hrsLate=<ms> – שורה שמצוירת לראשונה (בכל טעינה של הרשימה) "חצי מצוירת": רק שם וכרטיס, בלי תא הפעולות; התאים והכפתורים מופיעים אחרי ms (כמו ag-grid בכספית האמיתית)
 // hrsHalf=<מזהים, בפסיקים> – השורות של העובדים האלה נשארות "חצי מצוירות" תמיד (סבב בדיקה 1: ag-grid שלא מסיים לצייר – הרשימה short, בלי empty)
+// 0.1.57: hrsHalfP1=<מזהים> – השורות של העובדים האלה "חצי מצוירות" בעמוד 1 בלבד, עד שהעמוד צויר מחדש דרך מחלק העמודים (מעבר לעמוד אחר וחזרה);
+// אחרי זה – מלאות עד טעינה מחדש של הדף (כמו ההשערה על כספית האמיתית: ag-grid בלשונית ברקע לא מסיים את הציור הראשון). hrsP1Ok – העמוד צויר מחדש
+let hrsP1Ok = false;
 function empGrid(app) {
   const link = localStorage.getItem('hrsLink') === '1', PS = +(localStorage.getItem('hrsPg') || 0), virt = PS && localStorage.getItem('hrsVirt') === '1', H = 40, VIS = virt ? 1 : 2;
   let pg = 0;
-  const late = +(localStorage.getItem('hrsLate') || 0), ripe = new Set(), half = (localStorage.getItem('hrsHalf') || '').split(',').filter(Boolean);
+  const late = +(localStorage.getItem('hrsLate') || 0), ripe = new Set(), half = (localStorage.getItem('hrsHalf') || '').split(',').filter(Boolean), halfP1 = (localStorage.getItem('hrsHalfP1') || '').split(',').filter(Boolean);
   const RTL = { first: 'last', previous: 'next', next: 'previous', last: 'first' };
   const btn = (ref, lbl, ic, dis) => '<div class="ag-button ag-paging-button' + (dis ? ' ag-disabled' : '') + '" ref="' + ref + '" role="button" aria-label="' + lbl + '"' + (dis ? ' aria-disabled="true"' : '') + '><span class="ag-icon ag-icon-' + RTL[ic] + '"></span></div>';
   app.innerHTML = '<div class="employees"><h2>עובדים</h2><div class="custom-control custom-checkbox"><input type="checkbox" id="onlyAct" class="custom-control-input"><label class="custom-control-label" for="onlyAct">הצג רק עובדים פעילים</label></div>'
@@ -518,7 +521,7 @@ function empGrid(app) {
     const a = virt ? Math.round(vp.scrollTop / H) : Math.floor(vp.scrollTop / H), b = Math.min(L.length, a + VIS + (virt ? 0 : 1));
     const raw = late > 0 ? L.slice(a, b).map((e, j) => String(kb + a + j)).filter((k) => !ripe.has(k)) : [];
     if (raw.length) setTimeout(() => { raw.forEach((k) => ripe.add(k)); if (cc.isConnected) draw(); }, late); /* רק אם הרשימה הזו עדיין מוצגת */
-    L.slice(a, b).forEach((e, j) => { if (half.includes(String(e[0]))) raw.push(String(kb + a + j)); });
+    L.slice(a, b).forEach((e, j) => { if (half.includes(String(e[0])) || (pg === 0 && !hrsP1Ok && halfP1.includes(String(e[0])))) raw.push(String(kb + a + j)); });
     cc.innerHTML = L.slice(a, b).map((e, j) => '<div class="ag-row" role="row" row-index="' + (kb + a + j) + '" style="position:absolute;top:' + ((a + j) * H) + 'px;height:' + H + 'px;width:100%">'
       + (raw.includes(String(kb + a + j)) ? '<div class="ag-cell" col-id="name">' + e[1] + '</div><div class="ag-cell" col-id="card">77' + e[0] + '</div><div class="ag-cell" col-id="phone"></div><div class="ag-cell" col-id="st"></div></div>' : '<div class="ag-cell" col-id="name">' + e[1] + '</div><div class="ag-cell" col-id="card">77' + e[0] + '</div><div class="ag-cell" col-id="phone">05' + e[0] + '-7654321</div><div class="ag-cell" col-id="st">' + (e[2] ? 'פעיל' : 'לא פעיל') + '</div>'
       + '<div class="ag-cell" col-id="act"><button class="btn" data-a="edit" data-id="' + e[0] + '">עריכה</button>' + (String(e[0]) === localStorage.getItem('hrsNoCtl') ? '' : link ? '<a href="#/employee-time-tracks/' + e[0] + '">שעות לעובד</a>' : '<button class="btn" data-a="hours" data-id="' + e[0] + '">שעות לעובד</button>') + '</div></div>')).join('');
@@ -527,7 +530,7 @@ function empGrid(app) {
     document.getElementById('empPgP').innerHTML = '<span class="ag-paging-row-summary-panel"><span ref="lbFirstRowOnPage" class="ag-paging-row-summary-panel-number">' + (L.length ? base + 1 : 0) + '</span> עד <span ref="lbLastRowOnPage" class="ag-paging-row-summary-panel-number">' + (base + L.length) + '</span> מ- <span ref="lbRecordCount" class="ag-paging-row-summary-panel-number">' + A.length + '</span></span>'
       + '<span class="ag-paging-page-summary-panel">' + btn('btFirst', 'First Page', 'first', pg === 0) + btn('btPrevious', 'Previous Page', 'previous', pg === 0) + ' עמוד <span ref="lbCurrent">' + (pg + 1) + '</span> מתוך <span ref="lbTotal">' + P + '</span>'
       + btn('btNext', 'Next Page', 'next', pg >= P - 1) + btn('btLast', 'Last Page', 'last', pg >= P - 1) + '</span>';
-    const go = (p) => { inc('hrsPgN'); if (localStorage.getItem('hrsPgStuck') === '1') return; setTimeout(() => { pg = p; vp.scrollTop = 0; draw(); }, 200); };
+    const go = (p) => { inc('hrsPgN'); if (localStorage.getItem('hrsPgStuck') === '1') return; setTimeout(() => { if (p !== pg) hrsP1Ok = true; pg = p; vp.scrollTop = 0; draw(); }, 200); }; /* 0.1.57: מעבר עמוד – עמוד 1 יצויר מחדש במלואו (hrsHalfP1) */
     const B = (ref) => document.querySelector('#empPgP [ref=' + ref + ']');
     B('btNext').onclick = () => { if (pg < P - 1) go(localStorage.getItem('hrsPgBack') === '1' && pg > 0 ? pg - 1 : pg + 1); };
     B('btPrevious').onclick = () => { if (pg > 0) go(pg - 1); };
