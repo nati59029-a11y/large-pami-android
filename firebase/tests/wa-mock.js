@@ -17,6 +17,16 @@ const sends = () => state.requests.filter((r) => r.method === 'POST' && /\/messa
 function esRoute(req, path, q, body, json) {
   const es = state.es, tokOf = () => (req.headers.authorization || '').replace(/^(Bearer|OAuth) /, '');
   let m;
+  if (req.method === 'GET' && /\/oauth\/access_token$/.test(path) && q.grant_type === 'fb_exchange_token') {
+    // הארכת אסימון (דמה): refreshFail – כשל; refreshTo – שדות לאסימון החדש (wabas / exp / valid)
+    const old = es.tokens[q.fb_exchange_token];
+    if (es.refreshFail || !old || !q.client_secret) return json(400, { error: { type: 'OAuthException', code: 190, message: 'cannot refresh' } }), true;
+    const nt = 'EAAB-refreshed-' + (++state.n) + '-aaaaaaaaaaaaaaaaaaaa';
+    es.tokens[nt] = Object.assign({ wabas: old.wabas.slice(), exp: Math.floor(Date.now() / 1000) + 60 * 86400 }, es.refreshTo || {});
+    const reply = () => json(200, { access_token: nt, token_type: 'bearer', expires_in: 5184000 });
+    if (es.onRefresh) { Promise.resolve(es.onRefresh()).then(reply, reply); return true; } // לבדיקת מרוץ: פעולה באמצע ההארכה
+    return reply(), true;
+  }
   if (req.method === 'GET' && /\/oauth\/access_token$/.test(path)) {
     const t = es.codes[q.code];
     return t && q.client_id && q.client_secret ? (json(200, { access_token: t, token_type: 'bearer' }), true) : (json(400, { error: { message: 'bad code' } }), true);
@@ -24,7 +34,11 @@ function esRoute(req, path, q, body, json) {
   if (req.method === 'GET' && /\/debug_token$/.test(path)) {
     const t = es.tokens[q.input_token];
     if (!t || !/^\d+\|.+/.test(q.access_token || '')) return json(400, { error: { message: 'bad token' } }), true;
-    return json(200, { data: { app_id: q.access_token.split('|')[0], is_valid: true, granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: t.wabas }, { scope: 'whatsapp_business_messaging', target_ids: t.wabas }] } }), true;
+    // app: אפליקציה אחרת (null = בלי app_id); noValid: בלי is_valid
+    const d = { app_id: t.app !== undefined ? t.app : q.access_token.split('|')[0], is_valid: t.valid !== false, expires_at: t.exp || 0, granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: t.wabas }, { scope: 'whatsapp_business_messaging', target_ids: t.wabas }] };
+    if (t.app === null) delete d.app_id;
+    if (t.noValid) delete d.is_valid;
+    return json(200, { data: d }), true;
   }
   if (req.method === 'POST' && (m = /^\/v\d+\.\d+\/(\d+)\/uploads$/.exec(path))) return es.upFail ? (json(500, { error: {} }), true) : (json(200, { id: 'upload:MOCK1' }), true);
   if (req.method === 'POST' && /^\/v\d+\.\d+\/upload:/.test(path)) return json(200, { h: '4::mock-handle' }), true;
