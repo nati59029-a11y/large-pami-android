@@ -149,14 +149,22 @@ const saveReturn0=PD.saveReturn;
 function byMOf(res){const m={};for(const r of(res&&res.refunds)||[]){const k=r.src==='debt'?'debt':r.src||r.m;m[k]=(m[k]||0)+r.amt}if(res&&res.debtOff)m.debt=(m.debt||0)+res.debtOff;return m}
 function retApply(saleNo,lines,byM){const M=retMap(),m=M[saleNo]||{q:{},a:{},m:{}};lines.forEach(l=>{m.q[l.i]=(m.q[l.i]||0)+l.qty;m.a[l.i]=(m.a[l.i]||0)+l.amt});Object.entries(byM||{}).forEach(([k,a])=>{m.m[k]=(m.m[k]||0)+a});M[saleNo]=m;ls(K('ret'),JSON.stringify(M))}
 const retpR=()=>jget(K('retp'))||{},retpW=o=>ls(K('retp'),JSON.stringify(o));
-PD.saveReturn=async ret=>{const s=await PD.getSale(ret.saleNo);if(ret.src==='sale'&&!s)throw fail('no-sale','המכירה לא נמצאה');
+/* 16.12.2026: חיפוש מכירה בשרת לפי המספר שעל הקבלה – מכל הקופות, 14 יום (posReturn op 'find'). מכירה של הקופה הזו – מהרשימה במכשיר.
+   מכירה מקופה אחרת מסומנת remote: מספר ההצגה = המספר שעל הקבלה, וההחזרה לא נרשמת ברשימה של המכשיר (שם המספרים של הקופה הזו) */
+PD.findRemote=async q=>{const dev=(()=>{try{return(jget('lp-pos-dev')||{}).dev||''}catch(e){return''}})();if(!dev||!root.fnCall)return[];
+ const r=await fn('posReturn',{op:'find',dev,q:+q});const out=[];
+ for(const x of(r&&Array.isArray(r.sales)?r.sales:[])){
+  if(x.dev===dev){const l=await PD.getSale(x.no);if(l&&(l.srvId===x.id||l.id===x.id)){out.push(l);continue}}
+  out.push(Object.assign({},x,{remote:true,srvId:x.id,no:+q,lines:(x.lines||[]).map(l=>Object.assign({},l,{fin:l.pg}))}))}
+ return out};
+PD.saveReturn=async ret=>{const rm=ret.remote&&ret.remote.remote?ret.remote:null;const s=rm||await PD.getSale(ret.saleNo);if(ret.src==='sale'&&!s)throw fail('no-sale','המכירה לא נמצאה');
  if(s)for(const l of ret.lines){const sl=s.lines[l.i];if(!sl)throw fail('bad-line','שורה לא קיימת');if((s.retQty[l.i]||0)+l.qty>sl.qty)throw fail('over-qty','כמות גבוהה ממה שנמכר');if((s.retAmt[l.i]||0)+l.amt>sl.fin)throw fail('over-amt','סכום גבוה ממה ששולם')}
  if(s&&!s.practice&&typeof PD.returnSrv==='function'&&!(PD.practice&&PD.practice())){
   const money=ret.total-(ret.debtOff||0),lines=ret.lines.map(l=>({i:l.i,qty:l.qty,amt:l.amt}));
-  const srv=await PD.returnSrv({reqId:ret.reqId,sale:s.srvId||s.id,saleReq:s.reqId,saleNo:s.no,items:ret.lines.map(l=>({i:l.i,qty:l.qty})),why:ret.why,cond:ret.cond,tag:ret.tag,dmg:ret.dmg,
+  const srv=await PD.returnSrv({reqId:ret.reqId,sale:s.srvId||s.id,saleReq:rm?undefined:s.reqId,saleNo:rm?undefined:s.no,items:ret.lines.map(l=>({i:l.i,qty:l.qty})),why:ret.why,cond:ret.cond,tag:ret.tag,dmg:ret.dmg,
    refunds:money>0&&ret.method?[{m:ret.method,amt:money}]:undefined,aps:ret.ap?[ret.ap]:undefined,lines:ret.lines.map(l=>({pid:l.pid,qty:l.qty})),total:ret.total});
-  if(srv.pend){const P=retpR();P[srv.reqId]={saleNo:s.no,lines,ret:clone(ret),at:Date.now()};retpW(P);return{id:'',no:'',at:Date.now(),doc:'cr',docs:[],reqId:srv.reqId,pend:true}}
-  const x=srv.res||{};retApply(s.no,lines,byMOf(x));
+  if(srv.pend){const P=retpR();P[srv.reqId]={saleNo:rm?null:s.no,lines,ret:clone(Object.assign({},ret,{remote:undefined})),at:Date.now()};retpW(P);return{id:'',no:'',at:Date.now(),doc:'cr',docs:[],reqId:srv.reqId,pend:true}}
+  const x=srv.res||{};if(!rm)retApply(s.no,lines,byMOf(x));
   return{id:x.id||'',no:x.id||'',at:Date.now(),doc:'cr',docs:Array.isArray(x.docs)?x.docs:[],reqId:srv.reqId,pend:false,amt:x.amt,refunds:x.refunds||[],vouchers:x.vouchers||[],debtOffSrv:x.debtOff||0}}
  /* מצב תרגול – במכשיר בלבד, כמו קודם */
  const r=await saveReturn0(Object.assign(clone(ret),{lines:ret.lines.map(l=>Object.assign({},l,{price:l.unit,total:l.amt}))}));
@@ -166,7 +174,7 @@ PD.saveReturn=async ret=>{const s=await PD.getSale(ret.saleNo);if(ret.src==='sal
    נדחתה – ההחזרה מבוטלת במכשיר (המונה לא עודכן מלכתחילה) והודעה */
 const U2=()=>root.PosUI;
 root.addEventListener('lp-pos-ret',ev=>{const x=ev.detail||{},P=retpR(),p=P[x.reqId];delete P[x.reqId];retpW(P);const U=U2();
- if(x.st==='ok'){const res=x.res||{};if(p)retApply(p.saleNo,p.lines,byMOf(res));
+ if(x.st==='ok'){const res=x.res||{};if(p&&p.saleNo!=null)retApply(p.saleNo,p.lines,byMOf(res));
   const cash=(res.refunds||[]).filter(r=>r.m==='cash').reduce((a,r)=>a+r.amt,0);
   try{if(U){U.toast('ההחזרה אושרה בשרת – אפשר להחזיר כסף ללקוח: '+U.fmt(res.amt||0)+(cash?' (מזומן '+U.fmt(cash)+')':''),'ok');if(p)U.Dev.print({kind:'ret',doc:Object.assign({},p.ret,{id:res.id,no:res.id,docs:res.docs||[],amt:res.amt,refunds:res.refunds||[]})});if(cash>0)U.Dev.openDrawer('refund')}}catch(e){}}
  else{try{if(U)U.toast('החזרה נדחתה בשרת: '+(x.msg||'')+' – לא להחזיר כסף. ההחזרה בוטלה','bad')}catch(e){}}});
