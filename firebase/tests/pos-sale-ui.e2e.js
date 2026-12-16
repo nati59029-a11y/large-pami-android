@@ -150,7 +150,16 @@ async function run(width, height, ds, role) {
 
   // החזרה בסיסית: קבלה 1, יחידת חלב אחת
   await page.click('#pos [data-pa=nav][data-v=ret]');
-  await page.waitForSelector(`${modal} [data-pa=pick][data-no="1"]`); await page.click(`${modal} [data-pa=pick][data-no="1"]`);
+  await page.waitForSelector(`${modal} [data-pa=pick][data-no="1"]`);
+  // 16.12.2026: חיפוש לפי מספר החשבונית שמודפס על הקבלה (50011) – לא מספר המכירה הפנימי
+  await page.evaluate(() => { const f = PosData.findSales; window.__fs = f; PosData.findSales = async (o) => { if (o && o.doc) { const s = await PosData.getSale(1); s.docs = [{ t: 'ir', no: 50011 }]; return [s, Object.assign({}, s, { no: 2, docs: [{ t: 'ir', no: 50012 }] })]; } return f(o); }; });
+  await page.fill('#retQ', '50011'); await page.press('#retQ', 'Enter');
+  await page.waitForFunction(() => /החזרה – קבלה 1/.test(document.querySelector('#pos .pos-modal').textContent));
+  await page.click(`${modal} [data-pa=x]`); await page.waitForSelector('#retQ');
+  await page.fill('#retQ', '99999'); await page.press('#retQ', 'Enter');
+  await page.waitForFunction(() => /לא נמצאה קבלה 99999/.test(document.querySelector('#pos .pos-modal').textContent));
+  await page.evaluate(() => { PosData.findSales = window.__fs; });
+  await page.click(`${modal} [data-pa=pick][data-no="1"]`);
   await page.click(`${modal} .pos-line:has-text("חלב") [data-pa=rq][data-d="1"]`);
   assert.equal((await txt(page, '#retTotal')).trim(), '₪6.90', tag);
   await page.selectOption('#retWhy', { index: 1 }); await page.check('#retTag');

@@ -50,6 +50,9 @@ async function run(width, height) {
       if (fn === 'posSale' && W.rejSale) { W.rejSale = false; throw Object.assign(new Error('פג תוקף האישור (30 דקות) – בקשו אישור חדש'), { details: { reason: 'ap-old' }, code: 'permission-denied' }); }
       if (fn === 'posSale' && b.seq !== W.seq + 1) throw err(b.seq > W.seq + 1 ? 'seq-gap' : 'seq-used', 'מספור');
       if (fn === 'posSale') { W.seq = b.seq; W.doc += 1; return { ok: true, id: 'K1-' + String(b.seq).padStart(6, '0'), seq: b.seq, gross: b.gross, docs: [{ t: 'ir', id: 'irD-K1-' + b.seq, no: W.doc }] }; }
+      // 16.12.2026: חיפוש בשרת לפי המספר שעל הקבלה – מכירה מקופה K2 (מספר 777)
+      if (fn === 'posReturn' && b.op === 'find') return { ok: true, sales: b.q === 777 ? [{ id: 'K2-000009', reqId: 'rqK2', no: 9, dev: 'K2', at: Date.now() - 2 * 86400000, gross: 2000, chg: 0, debt: 0,
+        lines: [{ pid: 'p9', name: 'צלחת', qty: 2, unit: 1000, fin: 2000, pg: 2000 }], pays: [{ m: 'cash', amt: 2000 }], retQty: [0], retAmt: [0], retByM: {}, docs: [{ t: 'ir', id: 'irO-K2-777', no: 777 }] }] : [] };
       if (fn === 'posReturn') {
         if (W.rejectRet) throw err('ret-qty', 'הכמות גדולה ממה שנשאר להחזרה בשורה');
         W.rseq += 1; const amt = (b.refunds || []).reduce((s, r) => s + r.amt, 0);
@@ -159,6 +162,29 @@ async function run(width, height) {
   assert.deepEqual(pr[0], [{ t: 'cr', id: 'crD-K1-1', no: 501 }], tag + ' חשבונית זיכוי מהשרת');
   assert.ok(await page.evaluate(() => PosUI.UI.drawer.includes('refund')), tag + ' מגירה נפתחה להחזר במזומן');
 
+  // ---- 16.12.2026: החזרה של מכירה מקופה אחרת – נמצאת בשרת לפי המספר שעל הקבלה ----
+  const retMap0 = await page.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => /^lp-pos-w2:.*:ret$/.test(k)).map((k) => localStorage.getItem(k))));
+  await page.click('#pos [data-pa=nav][data-v=ret]');
+  await page.waitForSelector('#retQ'); await page.fill('#retQ', '777'); await page.press('#retQ', 'Enter');
+  await page.waitForFunction(() => /החזרה – קבלה 777/.test(document.querySelector('#pos .pos-modal').textContent));
+  await page.click(`${modal} .pos-line:has-text("צלחת") [data-pa=rq][data-d="1"]`);
+  assert.equal((await txt(page, '#retTotal')).trim(), '₪10.00', tag + ' מכירה מקופה אחרת – סכום השורה');
+  await page.selectOption('#retWhy', { index: 1 }); await page.check('#retTag');
+  await page.click(`${modal} [data-pa=do]`);
+  await page.waitForSelector('#apPin'); await page.waitForFunction(() => document.querySelectorAll('#apBy option').length === 2);
+  await page.fill('#apPin', '4826'); await page.click('#pos .pos-modal:last-child [data-v=ok]');
+  await page.waitForFunction(() => !document.querySelector('#pos .pos-modal'));
+  const r2 = await page.evaluate(() => window.__w2.calls.filter((c) => c.fn === 'posReturn' && c.b.op === 'do').map((c) => c.b));
+  const rr = r2[r2.length - 1];
+  assert.deepEqual([rr.sale, rr.items, rr.refunds], ['K2-000009', [{ i: 0, qty: 1 }], [{ m: 'cash', amt: 1000 }]], tag + ' החזרה בשרת למכירה של K2');
+  assert.ok(!('_sr' in rr), tag + ' בלי תלות במכירה מקומית');
+  assert.equal(await page.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => /^lp-pos-w2:.*:ret$/.test(k)).map((k) => localStorage.getItem(k)))), retMap0, tag + ' לא נרשם על מכירה מקומית');
+  // מספר שלא קיים בשום מקום – "לא נמצאה"
+  await page.click('#pos [data-pa=nav][data-v=ret]');
+  await page.waitForSelector('#retQ'); await page.fill('#retQ', '778'); await page.press('#retQ', 'Enter');
+  await page.waitForFunction(() => /לא נמצאה קבלה 778/.test(document.querySelector('#pos .pos-modal').textContent));
+  await page.click(`${modal} [data-pa=x]`);
+
   // ---- החזרה שהשרת דחה: הודעה בחלון, לא נשארת בתור ----
   await page.evaluate(() => { window.__w2.rejectRet = true; });
   await page.click('#pos [data-pa=nav][data-v=ret]');
@@ -257,13 +283,13 @@ async function run(width, height) {
   assert.match(await txt(page, '#pos .pos-toast.warn'), /אין להחזיר כסף/, tag);
   let pr1 = await page.evaluate(() => [PosUI.UI.printed.filter((p) => p.kind === 'ret').length, PosUI.UI.drawer.filter((x) => x === 'refund').length]);
   assert.deepEqual(pr1, pr0, tag + ' ממתינה – בלי קבלה ובלי מגירה');
-  assert.equal((await page.evaluate(() => PosData.dayStats())).returns, 1, tag + ' רק ההחזרה שאושרה קודם בדוח היום');
+  assert.equal((await page.evaluate(() => PosData.dayStats())).returns, 2, tag + ' רק ההחזרות שאושרו קודם בדוח היום (כולל זו של מכירה מקופה אחרת – הכסף יצא מהמגירה הזו)');
   await page.evaluate(() => { window.__w2.off = false; }); await ctx.setOffline(false);
   await page.waitForFunction(() => PosUI.UI.drawer.filter((x) => x === 'refund').length > 1, null, { timeout: 15000 });
   pr1 = await page.evaluate(() => [PosUI.UI.printed.filter((p) => p.kind === 'ret').length, PosUI.UI.drawer.filter((x) => x === 'refund').length]);
   assert.deepEqual(pr1, [pr0[0] + 1, pr0[1] + 1], tag + ' אושרה – קבלה ומגירה');
   assert.match(await page.evaluate(() => [...document.querySelectorAll('#pos .pos-toast, .pos-toast')].map((x) => x.textContent).join(' ')), /אפשר להחזיר כסף/, tag);
-  assert.equal((await page.evaluate(() => PosData.dayStats())).returns, 2, tag + ' עכשיו בדוח היום');
+  assert.equal((await page.evaluate(() => PosData.dayStats())).returns, 3, tag + ' עכשיו בדוח היום');
 
   // בלי גלישה אופקית, בלי שגיאות JS
   const ov = await page.evaluate(() => document.querySelector('#pos').scrollWidth - document.querySelector('#pos').clientWidth);
