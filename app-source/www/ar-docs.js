@@ -41,7 +41,7 @@ function boxH(o){const c=R.cfg||{};
  const head=oc?`<p style="margin:0"><b>אישור הזמנה #${esc(oc.no)}</b>${oc.ed>1?' · מהדורה '+esc(oc.ed):''} <small class="note">· ${tm(oc.at)}</small></p>`:'';
  const sent=oc&&(oc.sent||[]).length?`<div class="note" style="margin-top:6px">${oc.sent.slice(-4).map(s=>`<div>${esc(tm(s.at))} · ${esc(sentTxt(s))}${s.ed>1?' · מהדורה '+esc(s.ed):''}</div>`).join('')}</div>`:'';
  const main=!oc||edited?`<button class="btn w" data-a="arOc" data-id="${esc(o.id)}">${oc?'הפק מהדורה חדשה ושלח':'שלח אישור הזמנה'}</button>`:'';
- const more=oc?`<div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arShare" data-id="${esc(o.id)}">שיתוף</button><button class="btn g grow" data-a="arSendD" data-id="${esc(o.id)}" data-ch="wa">ווטסאפ</button><button class="btn g grow" data-a="arSendD" data-id="${esc(o.id)}" data-ch="mail">מייל</button></div>`:'';
+ const more=oc?`<button class="btn g w" style="margin-top:8px" data-a="arView" data-id="${esc(o.id)}">צפייה באישור ההזמנה</button><div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arShare" data-id="${esc(o.id)}">שיתוף</button></div><div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arSendD" data-id="${esc(o.id)}" data-ch="wa">שליחה ללקוח בווטסאפ</button><button class="btn g grow" data-a="arSendD" data-id="${esc(o.id)}" data-ch="mail">שליחה ללקוח במייל</button></div>`:'';
  return `<div class="sec"><h3>אישור הזמנה</h3></div><div class="card" id="arbox"${just?' style="border-color:var(--acc)"':''}>${just&&!oc?'<p style="margin:0 0 8px"><b>ההזמנה נשמרה.</b> לשלוח ללקוח אישור הזמנה?</p>':''}${head}${edited?'<p class="note" style="margin:4px 0 0;color:var(--bad)">ההזמנה נערכה אחרי אישור ההזמנה.</p>':''}${main}${more}${sent}</div>`}
 {const f=V.oxOrd;if(f)V.oxOrd=id=>{const r=f(id);try{if(!r||!r.h||!on())return r;const o=ordOf(id);if(!o||o.src==='site')return r; /* א7: הזמנה מהאתר – המסמכים ללקוח מהאתר */
  if(R.cfg===undefined){cfgL().then(()=>redraw('oxOrd'));return r}
@@ -58,11 +58,14 @@ ACT.arOc=el=>{const o=ordOf(el.dataset.id);if(!o)return;if(!o.vm&&!(o.oc&&o.oc.v
 ACT.arVm=el=>{closeDlg();ocRun(el.dataset.id,el.dataset.vm)};
 ACT.arShare=async el=>{if(el.dataset.busy)return;el.dataset.busy='1';try{const r=await fnCall('arPdf',{id:el.dataset.id});if(r.stale)toast('שימו לב: ההזמנה נערכה אחרי אישור ההזמנה');
   await dxShareDU('data:application/pdf;base64,'+r.b64,'אישור הזמנה '+r.no+(r.ed>1?'-'+r.ed:''))}catch(e){err(e)}finally{delete el.dataset.busy}};
+/* 16.12.2026: צפייה באישור ההזמנה במכשיר, בלי לשתף */
+ACT.arView=async el=>{if(el.dataset.busy)return;el.dataset.busy='1';const t0=el.textContent;el.textContent='טוען…';try{const r=await fnCall('arPdf',{id:el.dataset.id});if(r.stale)toast('שימו לב: ההזמנה נערכה אחרי אישור ההזמנה');
+  if(!(typeof pdfView==='function'&&await pdfView('data:application/pdf;base64,'+r.b64,'אישור הזמנה '+r.no)))toast('לא הצלחנו להציג את המסמך במכשיר')}catch(e){err(e)}finally{delete el.dataset.busy;el.textContent=t0}};
 ACT.arSendD=async el=>{const o=ordOf(el.dataset.id);if(!o)return;const ch=el.dataset.ch,k=o.cust||{};const c=o.custId?await custL(o.custId):null;
  const v=ch==='wa'?(k.phone||(c&&c.phone)||''):(k.mail||(c&&c.mail)||'');
- dlg(`<h3>שליחת אישור הזמנה ב${CHN[ch]}</h3><form data-f="arSendF"><input type="hidden" name="id" value="${esc(o.id)}"><input type="hidden" name="ch" value="${esc(ch)}"><input type="hidden" name="q" value="${rid()}">
-  <label class="f"><span>${ch==='wa'?'מספר ווטסאפ':'כתובת מייל'}</span><input name="to" value="${esc(v)}" dir="ltr" ${ch==='wa'?'inputmode="tel"':'type="email"'} required maxlength="254"></label>
-  <div class="row"><button class="btn grow">שלח</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+ dlg(`<h3>שליחת אישור הזמנה ללקוח ב${CHN[ch]}</h3><p class="note" style="margin-top:0">אישור ההזמנה יישלח ${ch==='wa'?'בהודעת ווטסאפ':'במייל, כקובץ מצורף,'} ישירות ללקוח${k.name?' <b>'+esc(k.name)+'</b>':''}, מהמערכת.</p><form data-f="arSendF"><input type="hidden" name="id" value="${esc(o.id)}"><input type="hidden" name="ch" value="${esc(ch)}"><input type="hidden" name="q" value="${rid()}">
+  <label class="f"><span>${ch==='wa'?'מספר הווטסאפ של הלקוח':'כתובת המייל של הלקוח'}</span><input name="to" value="${esc(v)}" dir="ltr" ${ch==='wa'?'inputmode="tel"':'type="email"'} required maxlength="254"></label>
+  <div class="row"><button class="btn grow">שלח ללקוח ב${CHN[ch]}</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
 FRM.arSendF=async f=>{const x=fd(f),b=f.querySelector('button');b.disabled=true;
  try{const r=await fnCall('arSend',{id:x.id,reqId:x.q,ch:x.ch,to:String(x.to||'').trim()});closeDlg();const o=ordOf(x.id);if(o&&o.oc&&r.sent){o.oc.sent=(o.oc.sent||[]).concat(r.sent).slice(-50)}toast((r.sent||[]).map(sentTxt).join(' · ')||'נשלח');redraw('oxOrd')}catch(e){b.disabled=false;err(e)}};
 
