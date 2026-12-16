@@ -48,13 +48,22 @@ async function proofAI(file){const du=await shrinkDU(file),m=/^data:([^;]+);base
  let o=null;try{o=JSON.parse(String(t).replace(/```json|```/g,'').trim())}catch(e){}return o||{}}
 const proofBox=(req)=>`<label class="f"><span>צילום אסמכתא${req?' (חובה)':' (רשות)'} – העברה, צ׳ק, אישור אשראי, או צילום של הכסף / פתק חתום</span><input type="file" name="pf" accept="image/*,application/pdf" capture="environment"${req?' required':''}></label>`;
 
+/* כפתורי מסמך (16.12.2026): צפייה במכשיר בלי לשתף, שיתוף (חלון השיתוף של המכשיר), ושליחה ללקוח מהמערכת – בווטסאפ או במייל */
+const dBtns=(id,mt)=>`<button class="btn w"${mt?' style="margin-top:8px"':''} data-a="arDView" data-id="${esc(id)}">צפייה במסמך</button>
+  <div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arDShare" data-id="${esc(id)}">שיתוף</button></div>
+  <div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arDSend" data-id="${esc(id)}" data-ch="wa">שליחה ללקוח בווטסאפ</button><button class="btn g grow" data-a="arDSend" data-id="${esc(id)}" data-ch="mail">שליחה ללקוח במייל</button></div>`;
+const SWHY={'no-tpl':'אין תבנית ווטסאפ מאושרת (בהגדרות המסמכים)','stopped':'"עצור הכל" פעיל','limit':'הגעתם למכסת ההודעות היומית','no-wa':'ווטסאפ העסקי לא מחובר','bad-to':'המספר או הכתובת לא תקינים','no-to':'אין ללקוח טלפון / מייל','no-secrets':'שליחת מייל לא מוגדרת בשרת','no-smtp':'שליחת מייל לא מוגדרת בשרת','rate':'הגעתם למכסת המיילים','send':'השליחה נכשלה','bad-link':'הקישור למסמך לא תקין','bad-pdf':'קובץ המסמך לא תקין','wa-rejected':'ווטסאפ דחה את ההודעה','wa-quota':'מכסת ווטסאפ'};
+async function dPdf(id){const r=await fnCall('arDoc',{id,op:'pdf'});return{du:'data:application/pdf;base64,'+r.b64,nm:String(r.name||'מסמך').replace(/\.pdf$/,'')}}
+ACT.arDView=async el=>{if(el.dataset.busy)return;el.dataset.busy='1';const t0=el.textContent;el.textContent='טוען…';
+ try{const p=await dPdf(el.dataset.id);if(!(typeof pdfView==='function'&&await pdfView(p.du,p.nm)))toast('לא הצלחנו להציג את המסמך במכשיר')}catch(e){err(e)}finally{delete el.dataset.busy;el.textContent=t0}};
+
 /* ---------- כרטיס ההזמנה: חשבונית ---------- */
 function invH(o){if(!live()||o.status==='cancel')return '';const v=o.inv&&o.inv.id?o.inv:null;
  // בלי חשבונית: הכפתור רק אחרי "נשלח" / "שולם" (שם החשבונית הייתה אמורה לצאת לבד – הזמנה ישנה, סכום שלא תאם, או לפני שהמסמכים הופעלו)
  if(!v){if(!(o.shp||o.paid))return '';
   return `<div class="sec"><h3>חשבונית</h3></div><div class="card" id="arinv"><p class="note" style="margin:0 0 8px">עוד לא הופקה חשבונית להזמנה.</p><button class="btn g w" data-a="arIss" data-id="${esc(o.id)}">הפק חשבונית</button></div>`}
  return `<div class="sec"><h3>חשבונית</h3></div><div class="card" id="arinv"><p style="margin:0"><b>${esc(TN[v.t]||'חשבונית')} #${esc(v.no)}</b> ${v.draft?DRAFT:''}</p>
-  <div class="row" style="margin-top:8px"><button class="btn g grow" data-a="arDShare" data-id="${esc(v.id)}">שיתוף</button><button class="btn g grow" data-a="arDSend" data-id="${esc(v.id)}" data-ch="wa">ווטסאפ</button><button class="btn g grow" data-a="arDSend" data-id="${esc(v.id)}" data-ch="mail">מייל</button></div>
+  ${dBtns(v.id,1)}
   <button class="btn g w" style="margin-top:8px" data-a="arCr" data-id="${esc(v.id)}">זיכוי</button></div>`}
 {const f=V.oxOrd;if(f)V.oxOrd=id=>{const r=f(id);try{if(!r||!r.h||!on()||R.cfg===undefined)return r;const o=ordOf(id);if(!o||o.src==='site')return r; /* א7: הזמנה מהאתר – החשבונית מהאתר (החלטה 5) */const h=invH(o);if(!h)return r;
  const i=r.h.indexOf('<div class="sec"><h3>תשלום</h3>'),j=r.h.indexOf('<div class="sec"><h3>היסטוריה</h3>'),k=i>=0?i:j;r.h=k>=0?r.h.slice(0,k)+h+r.h.slice(k):r.h+h}catch(e){}return r}}
@@ -82,14 +91,19 @@ FRM.arIssF=f=>{const x=fd(f);BILL=null;const name=String(x.bnm||'').trim(),bn=St
 ACT.arIssX=el=>{closeDlg();issue(el.dataset.id,{vm:el.dataset.vm})};
 FRM.arAllocF=f=>{const x=fd(f);if(!/^\d{1,20}$/.test(x.al||''))return toast('ספרות בלבד');issue(x.id,Object.assign({alloc:x.al},x.vm?{vm:x.vm}:{}))};
 ACT.arAllocSkip=el=>issue(el.dataset.id,Object.assign({skipAlloc:true},el.dataset.vm?{vm:el.dataset.vm}:{}));
-ACT.arDShare=async el=>{if(el.dataset.busy)return;el.dataset.busy='1';try{const r=await fnCall('arDoc',{id:el.dataset.id,op:'pdf'});await dxShareDU('data:application/pdf;base64,'+r.b64,String(r.name||'מסמך').replace(/\.pdf$/,''))}catch(e){err(e)}finally{delete el.dataset.busy}};
-ACT.arDSend=async el=>{const id=el.dataset.id,ch=el.dataset.ch;let v='';const d=docOf(id);const o=(O.L||[]).find(x=>x.inv&&x.inv.id===id);
- const k=(d&&d.custSnap)||(o&&o.cust)||{};v=ch==='wa'?(k.phone||''):(k.mail||'');
- dlg(`<h3>שליחה ב${ch==='wa'?'ווטסאפ':'מייל'}</h3><form data-f="arDSendF"><input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="ch" value="${esc(ch)}"><input type="hidden" name="q" value="${rid()}">
-  <label class="f"><span>${ch==='wa'?'מספר ווטסאפ':'כתובת מייל'}</span><input name="to" value="${esc(v)}" dir="ltr" ${ch==='wa'?'inputmode="tel"':'type="email"'} required maxlength="254"></label>
-  <div class="row"><button class="btn grow">שלח</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
-FRM.arDSendF=async f=>{const x=fd(f),b=f.querySelector('button');b.disabled=true;
- try{const r=await fnCall('arDoc',{id:x.id,op:'send',ch:x.ch,to:String(x.to||'').trim(),reqId:x.q});closeDlg();const s=(r.sent||[])[0];toast(s?(s.ok?'נשלח ✓':'לא נשלח – '+(s.why||'שגיאה')):'נשלח')}catch(e){b.disabled=false;err(e)}};
+ACT.arDShare=async el=>{if(el.dataset.busy)return;el.dataset.busy='1';try{const p=await dPdf(el.dataset.id);await dxShareDU(p.du,p.nm)}catch(e){err(e)}finally{delete el.dataset.busy}};
+ACT.arDSend=async el=>{const id=el.dataset.id,ch=el.dataset.ch,wa=ch==='wa';const d=docOf(id);const o=(O.L||[]).find(x=>x.inv&&x.inv.id===id);
+ const k=(d&&d.custSnap)||(o&&o.cust)||{},v=wa?(k.phone||''):(k.mail||''),nm=d?esc(tn(d))+(d.no!==''&&d.no!=null?' #'+esc(d.no):''):'המסמך';
+ dlg(`<h3>${wa?'שליחה ללקוח בווטסאפ':'שליחה ללקוח במייל'}</h3><p class="note" style="margin-top:0">${nm} יישלח ${wa?'בהודעת ווטסאפ':'במייל, כקובץ מצורף,'} ישירות ללקוח${k.name?' <b>'+esc(k.name)+'</b>':''}, מהמערכת.</p><form data-f="arDSendF"><input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="ch" value="${esc(ch)}"><input type="hidden" name="q" value="${rid()}">
+  <label class="f"><span>${wa?'מספר הווטסאפ של הלקוח':'כתובת המייל של הלקוח'}</span><input name="to" value="${esc(v)}" dir="ltr" ${wa?'inputmode="tel"':'type="email"'} required maxlength="254"></label>
+  <p class="note" id="arDSendE" style="display:none;color:var(--bad);margin:0 0 8px"></p>
+  <div class="row"><button class="btn grow">${wa?'שלח ללקוח בווטסאפ':'שלח ללקוח במייל'}</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div>
+  <button type="button" class="btn g w" id="arDSendX" style="display:none;margin-top:8px" data-a="arDShare" data-id="${esc(id)}">שליחה דרך הטלפון (חלון השיתוף)</button></form>`)};
+/* תוצאה: הצלחה – סגירה. כישלון – החלון נשאר עם הסיבה בעברית, ואפשרות לשלוח דרך הטלפון */
+FRM.arDSendF=async f=>{const x=fd(f),b=f.querySelector('button:not([type])'),e1=f.querySelector('#arDSendE'),bx=f.querySelector('#arDSendX');b.disabled=true;if(e1)e1.style.display='none';
+ const bad=m=>{b.disabled=false;f.querySelector('[name=q]').value=rid();if(e1){e1.textContent='לא נשלח – '+m;e1.style.display=''}if(bx)bx.style.display=''};
+ try{const r=await fnCall('arDoc',{id:x.id,op:'send',ch:x.ch,to:String(x.to||'').trim(),reqId:x.q});const s=(r.sent||[])[0];
+  if(s&&!s.ok)return bad(SWHY[s.why]||'שגיאה');closeDlg();toast(x.ch==='wa'?'נשלח ללקוח בווטסאפ ✓':'נשלח ללקוח במייל ✓')}catch(e){bad((e&&e.message)||'שגיאה')}};
 
 /* ---------- "סמן שולם" בהזמנה עם חשבונית פתוחה: עובד – חובה אסמכתא ---------- */
 {const f=ACT.oxPaid;if(f)ACT.oxPaid=el=>{const o=ordOf(el.dataset.id);if(!(o&&live()&&o.inv&&o.inv.t==='inv'&&!mgr()))return f(el);
@@ -111,7 +125,7 @@ function rowH(x){const sg=isCrd(x)?-1:1;
   ${L.length?L.slice(0,40).map(rowH).join(''):'<div class="empty">אין עדיין מסמכים</div>'}`}catch(e){}return r}}
 ACT.arDocV=el=>{const x=docOf(el.dataset.id);if(!x)return;const p=x.pay||{};
  dlg(`<h3>${esc(tn(x))}${x.no!==''&&x.no!=null?' #'+esc(x.no):''} ${x.draft?DRAFT:''}</h3>${isX(x)?'<p class="note" style="margin:0 0 6px">מסמך מיובא מתוכנה קודמת – בלי קובץ</p>':''}${x.t==='cr'&&refTx(x.ref)?`<p style="margin:0 0 6px;font-size:1.05em"><b style="color:var(--acc)">${esc(refTx(x.ref))}</b></p>`:''}${x.t==='cr'&&rfTx(x.rf)?`<p style="margin:0 0 6px"><b>${esc(rfTx(x.rf))}</b></p>`:''}<p class="note" style="margin-top:0">${dd(x.d)} · ${ag(x.gross)}${x.t==='inv'?' · לתשלום עד '+dd(x.dueX||x.due)+' · '+(STN[x.st]||''):''}${x.t==='rc'?' · '+(PAYN[p.m]||'')+(p.chq?` · צ׳ק ${esc(p.chq.no)} (${esc(p.chq.bank)}, ${dd(p.chq.d)})`:''):''}${x.void?' · <b style="color:var(--bad)">מבוטלת</b>: '+esc(x.void.why||''):''}</p>
-  ${isX(x)?'':`<div class="row"><button class="btn g grow" data-a="arDShare" data-id="${esc(x.id)}">שיתוף</button><button class="btn g grow" data-a="arDSend" data-id="${esc(x.id)}" data-ch="wa">ווטסאפ</button><button class="btn g grow" data-a="arDSend" data-id="${esc(x.id)}" data-ch="mail">מייל</button></div>`}
+  ${isX(x)?'':dBtns(x.id)}
   ${['inv','ir'].includes(x.t)?`<button class="btn g w" style="margin-top:8px" data-a="arCr" data-id="${esc(x.id)}">זיכוי</button>`:''}
   ${x.t==='inv'&&mgr()?`<form data-f="arDueF" class="row" style="margin-top:8px;align-items:end"><input type="hidden" name="id" value="${esc(x.id)}"><label class="f grow" style="margin:0"><span>מועד תשלום</span><input type="date" name="due" value="${esc(x.dueX||x.due||'')}" min="${esc(x.d)}"></label><button class="btn g">שנה</button></form>`:''}
   ${x.t==='rc'&&mgr()&&!x.void?`<div class="row" style="margin-top:8px">${x.proof?`<button class="btn g grow" data-a="arPfV" data-id="${esc(x.proof)}">אסמכתא</button>`:''}<button class="btn r grow" id="arVoidB" data-a="arVoid" data-id="${esc(x.id)}">ביטול קבלה</button></div><p class="note" id="arVoidN" style="display:none;margin:6px 0 0"></p>`:''}
