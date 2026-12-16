@@ -122,7 +122,7 @@ V.arRemCfg=()=>{const T='תזכורות תשלום';if(!on()||!mgr())return{t:T,
   <div class="row" style="gap:6px"><label class="f grow"><span>שעת שליחה (6–19)</span><input name="hour" inputmode="numeric" value="${Number.isInteger(c.hour)?c.hour:9}" dir="ltr"></label><label class="f grow"><span>ימים לפני המועד</span><input name="b" inputmode="numeric" value="${Number.isInteger(c.b)?c.b:3}" dir="ltr"></label></div>
   <label class="f"><span>ימים אחרי המועד (0 = ביום המועד), מופרדים בפסיק</span><input name="steps" value="${esc(st.join(', '))}" dir="ltr"></label>
   <div class="row" style="gap:6px"><label class="f grow"><span>חזרה כל X ימים (0 = בלי)</span><input name="mon" inputmode="numeric" value="${Number.isInteger(c.mon)?c.mon:30}" dir="ltr"></label><label class="f grow"><span>תקרה יומית</span><input name="cap" inputmode="numeric" value="${Number.isInteger(c.cap)?c.cap:200}" dir="ltr"></label></div>
-  <label class="f"><span>נוסח ההודעה. אפשר לשנות כל מילה. המילים בסוגריים מתחלפות לבד: {שם} שם הלקוח · {סכום} היתרה לתשלום · {פירוט} רשימת החשבוניות · {קישור} קישור לתשלום · {עסק} שם העסק</span><textarea name="txt" id="arRemTxt" rows="9" maxlength="1500">${esc(c.txt||TXT0)}</textarea></label>
+  <label class="f"><span>נוסח ההודעה. אפשר לשנות כל מילה. המילים בסוגריים מתחלפות לבד: {שם} שם הלקוח · {סכום} היתרה לתשלום · {פירוט} רשימת החשבוניות · {קישור} קישור לתשלום · {עסק} שם העסק · {בנק} פרטי חשבון הבנק להעברה (מההגדרות; ריק אם לא מולאו)</span><textarea name="txt" id="arRemTxt" rows="9" maxlength="1500">${esc(c.txt||TXT0)}</textarea></label>
   <div class="row" style="gap:6px;margin-bottom:8px"><button type="button" class="btn g grow" data-a="arRemPv">תצוגה מקדימה</button><button type="button" class="btn g grow" data-a="arRemTx0">חזרה לנוסח המקורי</button></div>
   <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" name="sum"${c.sum===false?'':' checked'}> סיכום יומי למנהל במייל</label><p class="note" style="margin:0 0 8px">למי נשלח ומי עדיין חייב – למייל העסק שבהגדרות אישור הזמנה.</p>
   <button class="btn w">שמור</button></form>`;
@@ -138,8 +138,8 @@ FRM.arRemF=async f=>{const x=fd(f),b=f.querySelector('button');const n=(v,d)=>{c
  if(t0&&!/\{סכום\}/.test(t0))return ask('בנוסח אין {סכום} – הלקוח לא יראה בהודעה כמה הוא חייב. לשמור בכל זאת?',save,'כן, לשמור');
  return save()};
 // תצוגה מקדימה של הנוסח – עם ערכי דוגמה בסוגריים מרובעים (לא נתוני העסק), כמו msgOf בשרת (ar-remind.js)
-const remPv=t=>{const v={'שם':'[שם הלקוח]','סכום':'[₪1,170.00]','פירוט':'• חשבונית [1001] מיום [01/11/2026]: [₪1,170.00], לתשלום עד [30/11/2026]','קישור':'[לתשלום: קישור]','עסק':'[שם העסק]'};
- return (String(t||'').trim()||TXT0).replace(/\{(שם|סכום|פירוט|עסק|קישור)\}/g,(_,k)=>v[k]).replace(/\n{3,}/g,'\n\n').trim()};
+const remPv=t=>{const v={'שם':'[שם הלקוח]','סכום':'[₪1,170.00]','פירוט':'• חשבונית [1001] מיום [01/11/2026]: [₪1,170.00], לתשלום עד [30/11/2026]','קישור':'[לתשלום: קישור]','עסק':'[שם העסק]','בנק':'[להעברה בנקאית: פרטי החשבון]'};
+ return (String(t||'').trim()||TXT0).replace(/\{(שם|סכום|פירוט|עסק|קישור|בנק)\}/g,(_,k)=>v[k]).replace(/\n{3,}/g,'\n\n').trim()};
 ACT.arRemPv=()=>{const ta=document.getElementById('arRemTxt');dlg(`<h3>כך תיראה ההודעה</h3><p class="note" style="margin-top:0">בסוגריים מרובעים – דוגמה בלבד. בהודעה האמיתית יופיעו הפרטים של הלקוח.</p><div class="card" style="white-space:pre-wrap">${esc(remPv(ta?ta.value:''))}</div><button class="btn w" data-a="closeDlg">סגור</button>`)};
 ACT.arRemTx0=()=>{const ta=document.getElementById('arRemTxt');if(ta){ta.value=TXT0;toast('הנוסח המקורי הוחזר – לא לשכוח לשמור')}};
 window.__arLed={S,debtRows,remPv};

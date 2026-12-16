@@ -1,0 +1,74 @@
+'use strict';
+// 16.12.2026 (פרטי חשבון בנק להעברה): www/ar-docs.js – שדות הבנק במסך הגדרות המסמכים, מול רשת מדומה.
+// מנהל: רואה את השדות (ריקים כשאין bank), שמירה שולחת bank עם 4 השדות; פרטים שמורים נטענים לשדות. עובד: לא רואה. 360px בלי גלילה לרוחב.
+// שימוש: node ui-ar-bank.js <www-dir> [out.json] [shots-dir]
+const fs = require('fs');
+const path = require('path');
+const H = require('./harness');
+const out = {}; let fail = 0;
+const check = (name, ok, info) => { out[name] = { ok: !!ok, info }; if (!ok) fail++; console.log((ok ? 'עבר  ' : 'נכשל ') + name + (info !== undefined ? ' | ' + JSON.stringify(info).slice(0, 500) : '')); };
+const ALL = Object.fromEntries(['scan', 'shelf', 'feedback', 'tasks', 'suppliers', 'requests', 'cashClose', 'yemot', 'orders'].map((k) => [k, true]));
+const S = (v) => ({ stringValue: v }), N = (v) => ({ integerValue: String(v) }), M = (o) => ({ mapValue: { fields: o } }), A = (a) => ({ arrayValue: { values: a } }), B = (v) => ({ booleanValue: v });
+
+async function open(browser, www, who, calls, pa) {
+  const cfg = { mode: 'new', users: { m: 'biz-o', w: 'biz-o' }, biz: { 'biz-o': { dataRoot: 'b', features: ALL, name: 'עסק בדיקה' } }, admins: { 'b/biz-o/|m': 1 }, staff: { 'b/biz-o/|w': 1 } };
+  const log = [];
+  const { ctx, page } = await H.newPage(browser, www, cfg, log, 'apa' + who + (pa ? 1 : 0));
+  page.on('pageerror', (e) => log.push('pageerror: ' + e.message));
+  await ctx.route(/:8080\/.*/, async (route) => {
+    const req = route.request(); const u = new URL(req.url());
+    const J = (st, b) => route.fulfill({ status: st, contentType: 'application/json', body: JSON.stringify(b) });
+    if (/:runQuery$/.test(u.pathname)) return J(200, [{ readTime: '2026-12-16T09:00:00Z' }]);
+    if (/\/arcfg\/main$/.test(u.pathname)) return J(200, { name: 'x', fields: Object.assign({ on: B(true), name: S('עסק'), wt: M({ oc: S('order_doc') }) }, pa ? { bank: M({ bankName: S('לאומי'), branch: S('800'), acct: S('12345678'), holder: S('עסק בדיקה') }) } : {}) });
+    if (/\/arcfg\/off$/.test(u.pathname)) return J(404, { error: { code: 404 } });
+    if (/\/ordcfg\/main$/.test(u.pathname)) return J(200, { name: 'x', fields: { pay: M({ mode: S('phone') }) } });
+    if (/\/documents\/b\/biz-o$/.test(u.pathname) && req.method() === 'GET') return J(200, { name: 'x', fields: { dataRoot: S('b'), status: S('active'), name: S('עסק בדיקה'), features: M(Object.fromEntries(Object.keys(ALL).map((k) => [k, B(true)]))), org: M({ v: N(1), branches: A([M({ id: S('br1'), name: S('נחל לכיש'), on: B(true) })]) }) } });
+    return route.fallback();
+  });
+  await ctx.route(/:5001\/.*/, async (route) => {
+    const n = new URL(route.request().url()).pathname.split('/').pop(); let d = {}; try { d = JSON.parse(route.request().postData()).data; } catch (e) { /* */ }
+    calls.push({ n, d });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: n === 'getCosts' ? { cost: {} } : { ok: true } }) });
+  });
+  await H.login(page, who + '@x.co');
+  await page.evaluate(() => { const s = document.getElementById('sheet'); if (s && !s.hidden && ACT.startBlank) ACT.startBlank(); });
+  await page.setViewportSize({ width: 360, height: 740 });
+  return { ctx, page, log };
+}
+
+(async () => {
+  const [www, outFile, shots] = process.argv.slice(2);
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const browser = await H.launch();
+  const view = async (page, v) => { await page.evaluate((a) => go(a), v); await H.settle(page, 1200); await page.evaluate((a) => go(a), v); await H.settle(page, 500);
+    return page.evaluate(() => { const m = document.getElementById('main'); const g = (n) => { const e = m.querySelector('[name=' + n + ']'); return e ? e.value : null; }; return { t: m.innerText, bankName: g('bankName'), branch: g('branch'), acct: g('acct'), holder: g('holder'), ov: document.documentElement.scrollWidth - innerWidth }; }); };
+  { const calls = []; const { ctx, page, log } = await open(browser, www, 'm', calls, false);
+    await page.evaluate(() => go('ox')); await H.settle(page, 1200);
+    const g = await view(page, 'arCfg');
+    check('m 1 מנהל: 4 שדות בנק מופיעים, ריקים כשאין פרטים', g.bankName === '' && g.branch === '' && g.acct === '' && g.holder === '' && /פרטי חשבון בנק להעברה/.test(g.t) && /\{בנק\}/.test(g.t), g.t.slice(0, 400));
+    check('m 2 360px בלי גלילה לרוחב', g.ov <= 0, g.ov);
+    await page.fill('[name=bankName]', 'פועלים'); await page.fill('[name=branch]', '612'); await page.fill('[name=acct]', '998877'); await page.fill('[name=holder]', 'לארג׳ פעמי');
+    if (shots) await page.screenshot({ path: path.join(shots, 'm-arbank-360.png'), fullPage: true });
+    const n0 = calls.length;
+    await page.click('form[data-f=arCfgF] button'); await H.settle(page, 800);
+    const sc = calls.slice(n0).filter((x) => x.n === 'setArCfg');
+    check('m 3 שמירה → setArCfg עם bank מלא', sc.length === 1 && JSON.stringify(sc[0].d.bank) === JSON.stringify({ bankName: 'פועלים', branch: '612', acct: '998877', holder: 'לארג׳ פעמי' }), sc.map((x) => x.d.bank));
+    check('m 4 בלי שגיאות JS', !log.some((x) => /pageerror|TypeError|ReferenceError/.test(x)), log.slice(0, 3));
+    await ctx.close();
+  }
+  { const calls = []; const { ctx, page, log } = await open(browser, www, 'm', calls, true);
+    await page.evaluate(() => go('ox')); await H.settle(page, 1200);
+    const g = await view(page, 'arCfg');
+    check('m 5 פרטים שמורים נטענים לשדות', g.bankName === 'לאומי' && g.branch === '800' && g.acct === '12345678' && g.holder === 'עסק בדיקה', g);
+    await ctx.close();
+  }
+  { const calls = []; const { ctx, page, log } = await open(browser, www, 'w', calls, true);
+    await page.evaluate(() => go('ox')); await H.settle(page, 1200);
+    const g = await view(page, 'arCfg');
+    check('w 1 עובד: לא רואה את השדות', g.bankName === null, g.t.slice(0, 200));
+    await ctx.close();
+  }
+  await browser.close();
+  if (outFile) fs.writeFileSync(outFile, JSON.stringify({ out }, null, 1));
+  console.log(fail ? `תוצאה: נכשל (${fail})` : 'תוצאה: הכול עבר'); process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
