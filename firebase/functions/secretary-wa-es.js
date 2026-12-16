@@ -367,38 +367,45 @@ async function tokBiz(biz, now, cfg, secret) {
     const db = T.tdb(), bizId = biz.bizId, ref = db.doc(WT.TOK_PATH);
     const snap = await ref.get();
     if (!snap.exists) return { skip: 'none' };
-    const box = snap.get('box'), o = WT.open(bizId, box);
+    const box = snap.get('box'), boxJ = JSON.stringify(box), o = WT.open(bizId, box);
     if (!o || typeof o.at !== 'string' || !o.at) return { skip: 'open' };
     const wc = rawOf(await db.doc('sec_cfg/wa').get()), waba = typeof wc.waba === 'string' ? wc.waba : '';
+    if (!waba) return { skip: 'no-waba' }; // בלי WABA ידוע אי אפשר לוודא שהאסימון החדש שייך לעסק – לא מאריכים
     const info = await WE.tokenInfo(cfg, secret, o.at);
     if (!info) return { err: 'info' }; // תקלה זמנית אצל Meta – מנסים שוב מחר, בלי התראה
     let exp = info.exp, out = { ok: 1 };
     if (info.valid && exp && exp - now < REFRESH_LEFT) {
       const nt = await WE.refreshToken(cfg, secret, o.at);
       const ni = nt ? await WE.tokenInfo(cfg, secret, nt) : null;
-      if (ni && ni.valid && (!waba || ni.wabas.includes(waba)) && (ni.exp === 0 || ni.exp > exp)) {
+      if (ni && ni.strict && ni.wabas.includes(waba) && (ni.exp === 0 || ni.exp > exp)) {
         const saved = await getFirestore().runTransaction(async (tx) => {
           const c = await tx.get(ref);
-          if (!c.exists || JSON.stringify(c.get('box')) !== JSON.stringify(box)) return false; // בינתיים חוברו מחדש – לא דורסים
+          if (!c.exists || JSON.stringify(c.get('box')) !== boxJ) return false; // בינתיים חוברו מחדש או נותקו – לא דורסים
           tx.set(ref, { box: WT.seal(bizId, { at: nt, pin: o.pin || '' }), at: Number(c.get('at')) || now, rf: now, exp: ni.exp });
           return true;
         });
-        if (saved) { exp = ni.exp; out = { refreshed: 1 }; }
         await db.collection('sec_log').doc().set(elog('', 'auto', 'waTokRefresh', { note: saved ? 'ok:' + (ni.exp ? Math.round((ni.exp - now) / DAY) + 'd' : 'never') : 'race' }));
-        if (saved) return out;
-      } else {
-        out = { fail: 1 };
-        await db.collection('sec_log').doc().set(elog('', 'auto', 'waTokRefresh', { note: 'fail' }));
+        return saved ? { refreshed: 1 } : { race: 1 };
       }
+      out = { fail: 1 };
+      await db.collection('sec_log').doc().set(elog('', 'auto', 'waTokRefresh', { note: 'fail' }));
     }
     const b = warnBucket(info.valid, exp, now);
     if (b !== null && b !== snap.get('wb') && bizOk(biz)) {
+      // שלב ההתראה נרשם רק אם האסימון לא הוחלף בינתיים (ולא יוצרים מחדש מסמך שנמחק בניתוק)
+      const mark = await getFirestore().runTransaction(async (tx) => {
+        const c = await tx.get(ref);
+        if (!c.exists || JSON.stringify(c.get('box')) !== boxJ) return false;
+        tx.update(ref, { wb: b });
+        return true;
+      });
+      if (!mark) return { race: 1 };
       const left = Math.max(0, Math.ceil((exp - now) / DAY));
       const title = b === 0 ? 'החיבור לווצאפ פג' : 'החיבור לווצאפ עומד לפוג';
-      const body = (b === 0 ? 'האישור של Meta לחיבור הווצאפ של העסק פג, והמזכירה לא יכולה לשלוח הודעות.' : 'האישור של Meta לחיבור הווצאפ של העסק יפוג בעוד ' + left + ' ימים, וההארכה האוטומטית לא הצליחה.')
+      const when = left <= 1 ? 'עד מחר' : 'בעוד ' + left + ' ימים';
+      const body = (b === 0 ? 'האישור של Meta לחיבור הווצאפ של העסק פג, והמזכירה לא יכולה לשלוח הודעות.' : 'האישור של Meta לחיבור הווצאפ של העסק יפוג ' + when + ', וההארכה האוטומטית לא הצליחה.')
         + ' כדי לחדש: המזכירה ← הגדרות ← ווצאפ ← "חבר וואטסאפ".';
       await WA.notifyMgrs(db, 'watok|' + (exp || 0) + '|' + b, title, body, now).catch(() => {});
-      await ref.set({ wb: b }, { merge: true });
       out.warn = b;
     }
     return out;
@@ -410,7 +417,8 @@ async function runTok(opts) {
   if (!ok) return { skipped: 'not-configured' };
   const ids = new Set();
   for (const d of (await getFirestore().collection('sec_waba').get()).docs) { const b = d.get('biz'); if (typeof b === 'string' && b) ids.add(b); }
-  for (const id of ids) {
+  const list = [...ids].sort(() => Math.random() - 0.5); // סדר מעורבב: עסק בסוף הרשימה לא נדחה כל יום
+  for (const id of list) {
     try { const biz = await T.loadBiz(id); out[id] = biz ? await tokBiz(biz, now, cfg, secret) : { skip: 'biz' }; } catch (e) {
       logger.error('secWaTok: biz failed', { biz: id, name: e && e.name });
       out[id] = { error: 1 };
@@ -426,9 +434,9 @@ exports.secWaEsPage = onRequest({ region: LEGACY_REGION, secrets: SECRETS, timeo
   }
 });
 exports.secWaEs = onCall({ secrets: SECRETS, timeoutSeconds: 120 }, wrap('secWaEs', secWaEs));
-exports.secWaTok = onSchedule({ region: LEGACY_REGION, schedule: 'every day 03:40', timeZone: 'Asia/Jerusalem', secrets: SECRETS, timeoutSeconds: 300, memory: '256MiB' }, async () => {
+exports.secWaTok = onSchedule({ region: LEGACY_REGION, schedule: 'every day 03:40', timeZone: 'Asia/Jerusalem', secrets: SECRETS, timeoutSeconds: 540, memory: '256MiB' }, async () => {
   const out = await runTok();
-  if (Object.values(out).some((r) => r && (r.refreshed || r.fail || r.warn !== undefined || r.error || r.err))) logger.info('secWaTok', out);
+  if (Object.values(out).some((r) => r && (r.refreshed || r.fail || r.race || r.warn !== undefined || r.error || r.err))) logger.info('secWaTok', out);
 });
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: { handleEs, runTok, warnBucket, prepConnect, finishConnect, configured, syncTpl, statusOut, call: { secWaEs: wrap('secWaEs', secWaEs) } } });

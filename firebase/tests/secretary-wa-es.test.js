@@ -655,7 +655,7 @@ describe('secWaTok – הארכה אוטומטית של האסימון והתר�
     assert.equal(out[A].fail, 1); assert.equal(out[A].warn, 7);
     assert.equal(await tokNow(), TOKEN);
     let n = await notes();
-    assert.equal(n.length, 1); assert.match(n[0].title, /עומד לפוג/); assert.match(n[0].body, /6 ימים/);
+    assert.equal(n.length, 1); assert.match(n[0].title, /עומד לפוג/); assert.match(n[0].body, /בעוד 6 ימים/);
     await put(`b/${A}/sec_note/${M1}/n/${n[0].id}`, Object.assign({}, n[0], { seen: true, pend: false }));
     const out2 = await CORE.runTok();
     assert.equal(out2[A].warn, undefined);
@@ -685,6 +685,70 @@ describe('secWaTok – הארכה אוטומטית של האסימון והתר�
   it('עסק בלי חיבור אוטומטי: מדלגים', async () => {
     const out = await CORE.runTok();
     assert.equal(out[A], undefined);
+  });
+  it('מרוץ: חיבור מחדש באמצע ההארכה – האסימון החדש לא דורס, נרשם race', async () => {
+    await connected(20);
+    const other = 'EAAB-reconnected-aaaaaaaaaaaaaaaaaaaa';
+    WM.state.es.onRefresh = () => put(`b/${A}/private/sec_wa_tok`, { box: WT.seal(A, { at: other, pin: '' }), at: 5 });
+    const out = await CORE.runTok();
+    assert.equal(out[A].race, 1);
+    assert.equal(await tokNow(), other);
+    assert.ok((await refLogs()).some((l) => l.note === 'race'));
+  });
+  it('מרוץ: ניתוק באמצע – לא יוצרים מחדש את מסמך האסימון', async () => {
+    // הניתוק קורה באמצע ההארכה (שנכשלת – אסימון לא מורשה), ואחר כך אסור לכתוב את שלב ההתראה
+    await connected(6); WM.state.es.refreshTo = { wabas: ['999000999'] };
+    WM.state.es.onRefresh = () => prep((d) => d.doc(`b/${A}/private/sec_wa_tok`).delete());
+    const out = await CORE.runTok();
+    assert.equal(out[A].race, 1);
+    assert.equal(await get(`b/${A}/private/sec_wa_tok`), null);
+    assert.equal((await notes()).length, 0);
+  });
+  it('אסימון חדש של אפליקציה אחרת / בלי app_id / בלי is_valid: לא נשמר', async () => {
+    for (const bad of [{ app: '111222333' }, { app: null }, { noValid: true }]) {
+      await seed(); await connected(20); WM.state.es.refreshTo = bad;
+      const out = await CORE.runTok();
+      assert.equal(out[A].fail, 1, JSON.stringify(bad));
+      assert.equal(await tokNow(), TOKEN);
+    }
+  });
+  it('אסימון חדש שלא מאריך את התפוגה: לא נשמר', async () => {
+    await connected(20); WM.state.es.refreshTo = { exp: Math.floor((Date.now() + 10 * DAY) / 1000) };
+    assert.equal((await CORE.runTok())[A].fail, 1);
+    assert.equal(await tokNow(), TOKEN);
+  });
+  it('אסימון קיים של אפליקציה אחרת: נחשב לא תקף – התראה, בלי הארכה', async () => {
+    await connected(30); WM.state.es.tokens[TOKEN].app = '111222333';
+    const out = await CORE.runTok();
+    assert.equal(out[A].warn, 0);
+    assert.equal(metaReqs(/oauth\/access_token/).length, 0);
+  });
+  it('בלי WABA בהגדרות העסק: לא מאריכים', async () => {
+    await connected(20);
+    await prep((d) => d.doc(`b/${A}/sec_cfg/wa`).set({ waba: '' }, { merge: true }));
+    assert.equal((await CORE.runTok())[A].skip, 'no-waba');
+    assert.equal(metaReqs(/debug_token|oauth/).length, 0);
+  });
+  it('עסק שהמזכירה בו כבויה: אין התראה ואין רישום שלב', async () => {
+    await connected(6); WM.state.es.refreshFail = true;
+    await prep((d) => d.doc('b/' + A).set({ features: { secretary: false } }, { merge: true }));
+    const out = await CORE.runTok();
+    assert.equal(out[A].warn, undefined);
+    assert.equal((await notes()).length, 0);
+    assert.equal((await get(`b/${A}/private/sec_wa_tok`)).wb, undefined);
+  });
+  it('שני עסקים: כל אחד עם האסימון שלו, בלי השפעה הדדית', async () => {
+    await connected(20);
+    const TB = 'EAAB-biz-B-token-aaaaaaaaaaaaaaaaaaa';
+    WM.state.es.tokens[TB] = { wabas: [WABA2], exp: Math.floor((Date.now() + 55 * DAY) / 1000) };
+    await put(`b/${B}/private/sec_wa_tok`, { box: WT.seal(B, { at: TB, pin: '' }), at: 1 });
+    await put(`b/${B}/sec_cfg/wa`, { waba: WABA2, pnid: PNID2 });
+    await put('sec_waba/' + WABA2, { biz: B, t: 1 });
+    const out = await CORE.runTok();
+    assert.equal(out[A].refreshed, 1); assert.equal(out[B].ok, 1);
+    assert.equal(WT.open(B, (await get(`b/${B}/private/sec_wa_tok`)).box).at, TB);
+    assert.notEqual(await tokNow(), TB);
+    assert.deepEqual(metaReqs(/debug_token/).map((r) => r.query.input_token).filter((t) => t === TB).length, 1);
   });
   it('warnBucket: שלבי ההתראה', () => {
     const now = 1e12;

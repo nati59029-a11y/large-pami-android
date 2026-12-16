@@ -185,19 +185,21 @@ async function exchangeCode(cfg, secret, code, redirectUri) {
 // חשבונות ה-WABA שהאסימון באמת מורשה להם (debug_token עם אסימון האפליקציה appId|secret). null = כשל או אסימון לא תקף. (לא מאומת: מבנה granular_scopes)
 // פרטי אסימון מ-debug_token: { valid, exp (מילישניות; 0 = בלי תפוגה), wabas[] }. null = הפנייה נכשלה או אסימון של אפליקציה אחרת
 async function tokenInfo(cfg, secret, token) {
-  const r = await gcall('GET', 'debug_token', { query: { input_token: token, access_token: cfg.appId + '|' + secret } });
+  const r = await gcall('GET', 'debug_token', { query: { input_token: token, access_token: cfg.appId + '|' + secret }, ms: 10000 });
   if (!r.ok) metaErr('debug_token', r);
   const d = r.ok && r.j && r.j.data && typeof r.j.data === 'object' ? r.j.data : null;
   if (!d) return null;
-  if (d.app_id !== undefined && String(d.app_id) !== cfg.appId) return null;
+  // strict: Meta אמרה במפורש שהאסימון תקף ושל האפליקציה שלנו (נדרש לאסימון חדש שמחליף קיים)
+  const strict = d.is_valid === true && String(d.app_id) === cfg.appId;
+  if (d.app_id !== undefined && String(d.app_id) !== cfg.appId) return { valid: false, foreign: true, strict: false, exp: 0, wabas: [] };
   const ids = [];
   for (const g of Array.isArray(d.granular_scopes) ? d.granular_scopes : []) if (g && g.scope === 'whatsapp_business_management' && Array.isArray(g.target_ids)) for (const t of g.target_ids) { const v = String(t); if (ID_RE.test(v) && !ids.includes(v)) ids.push(v); }
   const e = Number(d.expires_at);
-  return { valid: d.is_valid !== false, exp: Number.isFinite(e) && e > 0 ? e * 1000 : 0, wabas: ids };
+  return { valid: d.is_valid !== false, strict, exp: Number.isFinite(e) && e > 0 ? e * 1000 : 0, wabas: ids };
 }
 // הארכת אסימון: החלפה באסימון חדש לפני שפג (לא מאומת: שזה עובד גם באסימון system-user של Embedded Signup – לכן בודקים את התוצאה ב-debug_token)
 async function refreshToken(cfg, secret, token) {
-  const r = await gcall('GET', 'oauth/access_token', { query: { grant_type: 'fb_exchange_token', client_id: cfg.appId, client_secret: secret, fb_exchange_token: token } });
+  const r = await gcall('GET', 'oauth/access_token', { query: { grant_type: 'fb_exchange_token', client_id: cfg.appId, client_secret: secret, fb_exchange_token: token }, ms: 10000 });
   if (!r.ok) metaErr('refresh', r);
   return r.ok && r.j && typeof r.j.access_token === 'string' && /^[\x21-\x7e]{10,2048}$/.test(r.j.access_token) ? r.j.access_token : '';
 }
