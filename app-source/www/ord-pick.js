@@ -230,7 +230,7 @@ V.oxInvPv=id=>{const T='תצוגה מקדימה – חשבונית מס';if(!on(
  <button type="button" class="btn g w" data-a="oxPvX" data-id="${esc(id)}" style="margin-top:6px">בטל – לא להפיק</button>`}};
 const pvP=el=>{const P=PV[el.dataset.id];return P&&P.r?P:null};
 const pvHits=(o,t)=>{t=String(t||'').trim();if(!t)return '';const I=ix();const R=(I?ProdMatch.search(I,t,{limit:7}).map(r=>r.p):(O.P||[]).filter(p=>p.on!==false&&String(p.name).includes(t))).filter(p=>p&&p.on!==false).slice(0,6);
- return R.length?R.map(p=>`<button type="button" class="li" data-a="oxPvPick" data-id="${esc(o.id)}" data-p="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b><small>זמין${hasBr()&&o.br!==NB?' ב'+esc(brNm(o.br)):''}: ${av(p,o.br)}</small></div>${ico('plus')}</button>`).join(''):'<p class="note">לא נמצא מוצר.</p>'};
+ return R.length?R.map(p=>`<button type="button" class="li" data-a="oxPvPick" data-id="${esc(o.id)}" data-p="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b><small>זמין${hasBr()&&o.br!==NB?' ב'+esc(brNm(o.br)):''}: ${av(p,o.br)}</small></div>${ico('plus','chev')}</button>`).join(''):'<p class="note">לא נמצא מוצר.</p>'};
 INP.oxPvQ=el=>{const P=pvP(el),o=ordOf(el.dataset.id);if(!P||!o)return;P.q=el.value;const h=document.getElementById('oxpvh');if(h)h.innerHTML=pvHits(o,el.value)};
 ACT.oxPvPick=el=>{const P=pvP(el),p=prod(el.dataset.p);if(!P||!p)return;P.lines.push({pid:p.id,n:String(p.name||''),q:1,p:null,k:undefined});P.q='';P.dirty=1;rerender()};
 INP.oxPvF=el=>{const P=pvP(el);if(!P)return;const l=P.lines[+el.dataset.n];if(!l)return;const k=el.dataset.k;l[k]=el.value;if(k==='p')l.pe=1;P.dirty=1;const b=document.querySelector('[data-a="oxPvOk"]');if(b){b.disabled=true;b.textContent='עדכנו תצוגה קודם'}};
