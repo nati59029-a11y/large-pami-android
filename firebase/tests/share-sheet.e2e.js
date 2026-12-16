@@ -46,6 +46,16 @@ const URL = 'file://' + (process.env.APP_INDEX || path.join(__dirname, '../../ap
     Object.assign(SY, { role: 'admin', refresh: 'x', mg: undefined });
     const emp = { id: 'sEmp', cat: 'e_sal', name: 'עובד בדיקה', pay: { mode: 'hr', rate: 4000, slip: true } }; S.subs.push(emp);
     for (const o of ['pdf', 'xlsx']) await go('שכר: פירוט לעובד ' + o, 'share', () => PayOut.empReport(emp, today().slice(0, 7), o));
+    S.subs.push({ id: 'sSup', cat: 'e_sup', name: 'ספק בדיקה' });
+    ACT.rep(btn('rep', { s: 'sub:sSup' }));
+    res.push({ name: '"דוח / PDF" בכרטיס ספק פותח את דוח הספק', ok: cur().v === 'rep' && /ספק בדיקה/.test(V.rep().s || ''), got: JSON.stringify(V.rep()).slice(0, 150) });
+    res.push({ name: 'דוחות ההזמנות – מסך נפרד', ok: typeof V.orep === 'function' && V.orep().t === 'דוחות', got: '' });
+    for (const a of ['repPdf', 'repXls']) await go('דוחות: ' + a, 'share', () => ACT[a](btn(a)));
+    for (const a of ['ledPdf', 'ledXls']) await go('כרטסת ספק: ' + a, 'share', () => ACT[a](btn(a, { id: 'sSup' })));
+    await go('קובץ דוגמה לייבוא נשאר שמירה', 'save', () => ACT.impTpl());
+    for (const [n, h] of [['דוחות', V.rep().h], ['כרטסת', V.ledger && V.ledger('sSup').h]]) res.push({ name: 'שמות הכפתורים: ' + n, ok: /שיתוף PDF/.test(h) && /שיתוף אקסל/.test(h), got: String(h).slice(0, 150) });
+    Capacitor.isNativePlatform = () => false;
+    res.push({ name: 'במחשב השם נשאר PDF', ok: shLb('PDF') === 'PDF', got: shLb('PDF') });
     return res;
   });
   let bad = 0; for (const r of R) { if (!r.ok) bad++; console.log((r.ok ? '✓ ' : '✗ ') + r.name + (r.ok ? '' : '  ' + r.got.slice(0, 200))); }
