@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const matrix = require('./permissions-matrix.json');
 const ops = require('./app-operations.json');
+const { matchFsx, DEF } = require('./fsx-map');
 const H = require('./helpers');
 
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
@@ -71,21 +72,18 @@ describe('כיסוי ובדיקות טקסט של הכללים', () => {
     assert.deepEqual(missing, []);
   });
 
-  it('כיסוי: כל קריאה ל-Firestore בקוד האפליקציה (fsx) מופיעה בטבלת המיפוי, בשורה הנכונה', () => {
+  it('כיסוי: כל קריאה ל-Firestore בקוד האפליקציה (fsx) מופיעה בטבלת המיפוי', () => {
     const lines = H.appSourceLines();
-    const calls = [];
-    lines.forEach((l, i) => { const n = (l.match(/fsx\(/g) || []).length; for (let k = 0; k < n; k++) calls.push(i + 1); });
-    const callLines = calls.filter((n) => n !== ops.fsxDefinitionLine);
-    assert.ok(lines[ops.fsxDefinitionLine - 1].includes('async function fsx('), 'שורת ההגדרה של fsx זזה');
-    // כל שורה עם קריאה – יש לה שורת מיפוי; כל שורת מיפוי – הקטע שלה באמת נמצא בשורה הזו
-    // excluded: קריאות שבכוונה אין להן כלל בקובץ הזה (עם סיבה כתובה), למשל קוד שרץ רק מול פרויקט הבדיקות
-    const excluded = ops.excluded || [];
-    for (const n of new Set(callLines)) assert.ok(ops.rows.some((r) => r.line === n) || excluded.some((r) => r.line === n), `שורה ${n}: קריאה ל-fsx בלי שורה בטבלת המיפוי`);
-    for (const r of ops.rows.concat(excluded)) assert.ok(lines[r.line - 1].includes(r.snippet), `${r.id}: הקטע "${r.snippet}" לא נמצא בשורה ${r.line}`);
+    assert.equal(lines.filter((l) => l.includes(DEF)).length, 1, 'הגדרת fsx לא נמצאה, או שיש יותר מאחת');
+    // ההתאמה לפי תוכן ולא לפי מספר שורה (fsx-map.js). excluded: קריאות שבכוונה אין להן כלל בקובץ הזה (עם סיבה כתובה), למשל קוד שרץ רק מול פרויקט הבדיקות
+    const m = matchFsx(lines, ops.rows.concat(ops.excluded || []));
+    assert.deepEqual(m.unmapped.map((i) => `שורה ${i + 1}: קריאה ל-fsx בלי שורה בטבלת המיפוי`), []);
+    assert.deepEqual(m.missing.map((g) => g.rows.map((r) => `${r.id}: הקטע "${r.snippet}" לא נמצא בקוד`)), []);
     // אין פנייה ל-Firestore שלא דרך fsx
     const direct = lines.map((l, i) => [i + 1, l]).filter(([, l]) => /firestore\.googleapis\.com/.test(l));
-    assert.deepEqual(direct.map(([n]) => n), [ops.fsbLine], 'פנייה ישירה ל-Firestore מחוץ ל-FSB');
-    console.log(`# קריאות fsx בקוד: ${callLines.length} (ב-${new Set(callLines).size} שורות); שורות במיפוי: ${ops.rows.length}`);
+    assert.equal(direct.length, 1, 'פנייה ישירה ל-Firestore מחוץ ל-FSB: שורות ' + direct.map(([n]) => n).join(', '));
+    assert.ok(/\bFSB\s*=/.test(direct[0][1]), 'הפנייה הישירה היחידה ל-Firestore אינה FSB');
+    console.log(`# קריאות fsx בקוד: ${lines.join('\n').replace(DEF, '').split('fsx(').length - 1} (ב-${m.calls.length} שורות); שורות במיפוי: ${ops.rows.length}`);
   });
 
   for (const f of ['firestore.rules', 'storage.rules']) {

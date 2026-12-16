@@ -141,6 +141,22 @@ describe('שלב ב׳ – שיוך לקוח לסניפים', () => {
   });
 });
 
+describe('שלב ב׳ – סניף ההזמנה לפי שיוך הלקוח (הערת בודק)', () => {
+  it('לקוח משויך ל-br2: עובד מ-br1 נחסם, עובד מ-br2 פותח; מנהל רשאי בכל סניף; לקוח בלי שיוך – כמו קודם', async () => {
+    await prep((d) => d.doc(`b/${A}/cust/cB2`).set({ name: 'משה', phone: '0524443333', brs: ['br2'], at: 1 }));
+    await prep((d) => d.doc(`b/${A}/cust/cNo`).set({ name: 'יעקב', phone: '0524443334', at: 1 }));
+    const c2 = { name: 'משה', phone: '0524443333' };
+    const e1 = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust: c2, custId: 'cB2', items: [{ n: 'א', qty: 1, price: 5 }] });
+    assert.equal(e1.status, 'PERMISSION_DENIED', e1.text); assert.match(e1.text, /cust-br/);
+    const e2 = await call('createOrder', E2, { reqId: rid(), br: 'br2', cust: c2, custId: 'cB2', items: [{ n: 'א', qty: 1, price: 5 }] });
+    assert.equal(e2.status, 'OK', e2.text);
+    const m = await call('createOrder', MGR, { reqId: rid(), br: 'br1', cust: c2, custId: 'cB2', items: [{ n: 'א', qty: 1, price: 5 }] });
+    assert.equal(m.status, 'OK', m.text);
+    const n = await call('createOrder', E1, { reqId: rid(), br: 'br1', cust: { name: 'יעקב', phone: '0524443334' }, custId: 'cNo', items: [{ n: 'א', qty: 1, price: 5 }] });
+    assert.equal(n.status, 'OK', n.text);
+  });
+});
+
 describe('שלב ב׳ – מסמך (PDF) ושורות המסמך', () => {
   it('ordLines מעביר dk/lp/dp רק כשתקין; הסכום לפי המחיר', () => {
     const L = ARD.ordLines({ total: 21, items: [{ pid: 'p', n: 'א', qty: 2, price: 9, dk: 'pct', lp: 10, dp: 10 }, { n: 'ב', qty: 1, price: 3, dk: 'cust', lp: 2 }] });
@@ -157,5 +173,16 @@ describe('שלב ב׳ – מסמך (PDF) ושורות המסמך', () => {
     const t = b.join('\n');
     assert.ok(t.includes(rev('הנחה')), t); assert.ok(t.includes('10%'), t); assert.ok(t.includes('5.00') && t.includes('18.00') && t.includes('26.00'), t);
     assert.ok(t.includes(rev('מחיר לקוח')), t);
+  });
+  it('PDF: "מחיר לקוח" עם מספר גדול – נשבר לשורה שנייה בעמודה, הסכום שלם והשורה הבאה במקומה (הערת בודק)', async () => {
+    const doc = { t: 'oc', no: 6, d: '2026-12-16', biz: { name: 'עסק' }, cust: { name: 'לקוח' }, vm: 'inc', rate: 18,
+      lines: [{ n: 'מכונה', q: 1, p: 987654.32, dk: 'cust', lp: 1234567.89 }, { n: 'שוקולד', q: 1, p: 4.5 }] };
+    const L = (await extract(await P.render(doc))).flat(), t = L.join('\n');
+    // לפי השורות: שורת "מכונה" עם "מחיר לקוח"; הסכום שלו לבד בשורה הבאה (נשבר בתוך העמודה – לא צמוד לעמודת המחיר); אחריה שורת "שוקולד"
+    const i = L.findIndex((l) => l.includes(rev('מכונה')));
+    assert.ok(i >= 0 && L[i].includes(rev('מחיר לקוח')) && L[i].includes('1,234,567.89'), t);
+    assert.equal(L[i].split('987,654.32').length, 2, 'הסכום של "מחיר לקוח" לא באותה שורה (רק סה"כ השורה): ' + t);
+    assert.equal(L[i + 1], '₪987,654.32', t);
+    assert.ok(L[i + 2].includes(rev('שוקולד')), t);
   });
 });
