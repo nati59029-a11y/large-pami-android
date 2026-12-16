@@ -42,6 +42,7 @@ async function open(browser, www, who, calls) {
     const R = { cancelOrder: { ok: true, dup: false }, getCosts: { cost: {} }, createOrder: { id: 'oN', no: 9, total: 12 }, saveCust: { ok: true, id: d && d.id }, setOrderStatus: { ok: true, status: 'wait_pay' }, ordProfit: { n: 0, total: 0, paid: 0, paidN: 0 } };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: R[n] || { ok: true } }) });
   });
+  await page.addInitScript(() => { window.__oxFlowOff = 1; }); // ox-flow.js: הבדיקה הזו בודקת את הטופס המלא הקודם (המנגנונים שמתחת למסך החדש)
   await H.login(page, who + '@x.co');
   await page.evaluate(() => { const s = document.getElementById('sheet'); if (s && !s.hidden && ACT.startBlank) ACT.startBlank(); });
   await page.setViewportSize({ width: 360, height: 740 });

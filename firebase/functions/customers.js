@@ -76,8 +76,8 @@ const FLAG = [['bph', 30, 'טלפון (לא תקין)'], ['btz', 20, 'ת.ז (ל�
 const FLAG_KEYS = FLAG.map((x) => x[0]);
 const PACT = ['y', 'n', 'u']; // נויד בפועל: כן / לא / לא ידוע
 const BIZF = ['bn', 'vat', 'ct', 'pay', 'payTxt']; // לקוח עסקי
-const NBF = ['cts', 'addrs', 'terms', 'blk', 'lim']; // 14.11.2026: לקוח עסקי (שלב 1) – מושווים כ-JSON, לא כערך פשוט
-const MAX_CTS = 10, MAX_ADDRS = 20, MAX_PHX = 15;
+const NBF = ['cts', 'addrs', 'terms', 'blk', 'lim', 'brs']; // brs (16.12.2026): סניפים שהלקוח משויך אליהם – רשימה, [] = מחיקה; // 14.11.2026: לקוח עסקי (שלב 1) – מושווים כ-JSON, לא כערך פשוט
+const MAX_CTS = 10, MAX_ADDRS = 20, MAX_PHX = 15, MAX_BRS = 30;
 const PAYS = ['cash', 'n30', 'n60', 'n90', 'credit', 'transfer', 'other'];
 const FIELDS = ['name', 'phone', 'tz', 'mail', 'addr', 'last4', 'port', 'xc'].concat(core.CPART_KEYS, BIZF, INFO_KEYS, FLAG_KEYS);
 const CKEYS = ['name', 'phone', 'tz', 'mail', 'addr', 'last4', 'port', 'x', 'ports', 'phs'].concat(core.CPART_KEYS, INFO_KEYS, FLAG_KEYS);
@@ -282,6 +282,11 @@ function bizClean(c, o) {
     if (!AC.termsOk(v)) throw bad('bad-terms', 'תנאי תשלום: מיידי, שוטף+ימים או ימים מהחשבונית (0–365)');
     o.terms = v;
   }
+  if (c.brs != null) { // 16.12.2026: שיוך הלקוח לסניפים (מזהי סניף; הקיום בסניפי העסק נבדק ב-saveCust)
+    if (!Array.isArray(c.brs) || c.brs.length > MAX_BRS) throw bad('bad-brs', `סניפים: עד ${MAX_BRS}`);
+    for (const b of c.brs) if (typeof b !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(b)) throw bad('bad-brs', 'סניף לא תקין');
+    o.brs = c.brs.filter((b, i, A) => A.indexOf(b) === i);
+  }
   if (c.blk !== undefined) { if (typeof c.blk !== 'boolean') throw bad('bad-field', 'חסום: כן/לא'); o.blk = c.blk; }
   if (c.lim !== undefined) {
     if (c.lim === null || c.lim === '') o.lim = '';
@@ -296,6 +301,9 @@ function bizGuard(base, o, mgr, opts) {
   if (o.blk !== undefined && (base ? base.blk === true : false) !== o.blk) throw deny('manager-only', 'חסימת לקוח – מנהל בלבד');
   if (o.lim !== undefined && J(base && typeof base.lim === 'number' ? base.lim : '') !== J(o.lim)) throw deny('manager-only', 'מסגרת אשראי – מנהל בלבד');
   if (base && o.terms !== undefined && J(base.terms) !== J(o.terms)) throw deny('manager-only', 'שינוי תנאי תשלום אחרי ההקמה – מנהל בלבד');
+  // 16.12.2026: שיוך לסניפים – עובד קובע בהקמה (או ללקוח שעוד אין לו שיוך); שינוי שיוך קיים – מנהל בלבד
+  const bb = base && Array.isArray(base.brs) ? base.brs : [];
+  if (o.brs !== undefined && bb.length && J(bb) !== J(o.brs) && !(opts && opts.fill)) throw deny('manager-only', 'שינוי שיוך הלקוח לסניפים – מנהל בלבד');
   // 14.11.2026 (משוב סבב 2, תיקון אחרי בדיקה): לקוח בלי terms – התנאים לפי pay הישן. עובד לא משנה אותם דרך pay בלקוח קיים
   // (כך עובד לא יכול להפוך לקוח ל"בשוטף" ולסמן "נשלח" בלי תשלום). pay ששומר על אותם תנאים (למשל cash→transfer) – מותר כמו קודם.
   // fill לא דורס pay קיים – אז אין שינוי. ייבוא (src:'import') – מנהל בלבד (importCusts / imports.js), בלי שינוי
@@ -502,6 +510,7 @@ async function saveCore(w, input, so) {
   if (input.cust && input.cust.ports !== undefined && !cellOn(w)) throw deny('feature-off', 'ניודים – התוספת "סלולר" כבויה בעסק הזה');
   if (hasInfo(input.cust) && !cellOn(w)) throw deny('feature-off', 'שדות המידע (בנק, מוצר, סטטוס…) – רק כשהתוספת "סלולר" פעילה');
   const o = clean(input.cust, await xKeys(db), input.cust && input.cust.ports ? await brIds(w) : [], !!id);
+  if (o.brs && o.brs.length) { const ok = await brIds(w); if (o.brs.some((b) => !ok.includes(b))) throw bad('bad-brs', 'סניף לא קיים בעסק'); }
   // עריכה (לא fill): חלק ששדה אחר מקבוצתו נשלח ריק – נמחק, כדי שהשדה הנפרד יתאים לרשור החדש
   if (input.fill !== true) for (const g of [['fn', 'ln'], ['st', 'city', 'fl', 'apt']]) if (g.some((k) => o[k] !== undefined)) for (const k of g) if (o[k] === undefined) o[k] = '';
   // עריכה: addr:'' בלי אף חלק כתובת = מחיקת הכתובת כולה (גם החלקים). ב-fill מתעלמים

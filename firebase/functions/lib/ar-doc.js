@@ -46,12 +46,18 @@ function custSnap(c, k) {
     addr: String((k.ship && k.ship.addr) || k.addr || c.addr || '').slice(0, 160), phone: String(k.phone || c.phone || '').slice(0, 30), mail: String(k.mail || c.mail || '').slice(0, 254) };
 }
 // שורות מהזמנה (כמו linesOf של אישור ההזמנה) + pid ו-fr (סניף המקור) – לזיכוי עם החזרה למלאי. חבילת קווים: שורת התאמה
+// 16.12.2026 (שלב ב'): תצוגת הנחה בשורה (dk/lp/dp מההזמנה) – רק תצוגה במסמך; p (המחיר לתשלום) לא משתנה
+function discOf(it) {
+  if (!it || (it.dk !== 'pct' && it.dk !== 'cust') || !isNum(it.lp) || !(it.lp > Number(it.price != null ? it.price : it.p))) return {};
+  return it.dk === 'pct' ? (isNum(it.dp) && it.dp > 0 && it.dp < 100 ? { dk: 'pct', lp: it.lp, dp: it.dp } : {}) : { dk: 'cust', lp: it.lp };
+}
 function ordLines(d) {
   const lines = (Array.isArray(d.items) ? d.items : []).map((it) => {
     const q = Number(it.qty), ct = Number(it.ct);
     const l = { n: String(it.n || '').slice(0, 120), q, p: Number(it.price), u: ct > 0 && Number.isInteger(q / ct) ? `${q / ct} קרטונים × ${ct}` : '' };
     if (it.pid) l.pid = String(it.pid);
     if (it.from) l.fr = String(it.from);
+    Object.assign(l, discOf(it));
     return l;
   });
   const sum = lines.reduce((s, l) => s + Math.round(l.q * l.p * 100), 0);
@@ -294,4 +300,4 @@ async function proofPlan(B, id) {
   return { ok: true, id, use: (rcId) => B.extra.push(() => B.tx.update(s.ref, { used: rcId, usedAt: B.now })) };
 }
 
-module.exports = { PROOF_MSG, Book, TYPES, MUT, BTS, PAYM, docUpd, custSnap, ordLines, ordBody, needAlloc, planOrder, proofPlan, payOf, dueFor, isBiz, ilDay, docId, fileOf, arOf, stOf, isDr, isCr, NB };
+module.exports = { PROOF_MSG, Book, TYPES, MUT, BTS, PAYM, docUpd, custSnap, ordLines, discOf, ordBody, needAlloc, planOrder, proofPlan, payOf, dueFor, isBiz, ilDay, docId, fileOf, arOf, stOf, isDr, isCr, NB };
