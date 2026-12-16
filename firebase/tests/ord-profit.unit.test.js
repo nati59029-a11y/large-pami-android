@@ -42,4 +42,9 @@ describe('חצות בשעון ישראל', () => {
     assert.equal(new Date(ilDayStart('2026-03-27')).toISOString(), '2026-03-26T22:00:00.000Z');
     assert.equal(new Date(ilDayStart('2026-03-28')).toISOString(), '2026-03-27T21:00:00.000Z');
   });
+  it('רווח ממבצע בקנייה (15.12.2026): dq × du בנפרד מהרווח הרגיל', () => {
+    const p = profitOf({ total: 30, items: [{ pid: 'a', qty: 3, price: 10, c: 5.9, dq: 2, du: 5.9 }, { pid: 'b', qty: 1, price: 0, c: 1, dq: 0, du: 3 }] }, new Map(), 'skip');
+    assert.equal(p.profit, 3000 - 1770 - 100); assert.equal(p.deal, 1180);
+    assert.equal(profitOf(ORD, new Map(), 'skip').deal, undefined);
+  });
 });

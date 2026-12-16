@@ -127,7 +127,10 @@ function calc(doc) {
   const rows = lines.map((l) => {
     const q = Number(l && l.q), p = Number(l && l.p);
     if (!isNum(q) || !isNum(p) || Math.abs(q) > 1e6 || Math.abs(p) > 1e8) throw docErr('bad-line');
-    return { n: clean(l.n, 120), u: clean(l.u, 20), q, p, a: Math.round(q * p * 100) };
+    const r = { n: clean(l.n, 120), u: clean(l.u, 20), q, p, a: Math.round(q * p * 100) };
+    // 16.12.2026: תצוגת הנחה בשורה (רק תצוגה; הסכום a לפי p כמו קודם). לא תקין – מתעלמים
+    if ((l.dk === 'pct' || l.dk === 'cust') && isNum(l.lp) && l.lp > p && l.lp <= 1e8 && (l.dk === 'cust' || (isNum(l.dp) && l.dp > 0 && l.dp < 100))) { r.dk = l.dk; r.lp = l.lp; if (l.dk === 'pct') r.dp = l.dp; }
+    return r;
   });
   const sumAg = rows.reduce((s, r) => s + r.a, 0);
   if (doc.total != null && (!isNum(doc.total) || C.ag(doc.total) !== sumAg)) throw docErr('total-mismatch');
@@ -254,7 +257,10 @@ async function render(docIn, opts) {
 
   // --- טבלה ---
   // עמודות מימין לשמאל. מסמך עם שורות: # | תיאור | כמות | מחיר ליח׳ | סה״כ
-  const cols = hasTable ? tableCols(doc.table, W) : [
+  const hasD = !hasTable && k.rows.some((r) => r.dk); // 16.12.2026: עמודת "הנחה" – רק כשיש שורה עם הנחה
+  const cols = hasTable ? tableCols(doc.table, W) : hasD ? [
+    { h: '#', w: 26 }, { h: 'תיאור', w: W - 26 - 45 - 110 - 85 - 75 }, { h: 'כמות', w: 45, num: true }, { h: k.vm === 'ex' ? 'מחיר ליח׳' : 'מחיר ליח׳ (כולל מע״מ)', w: 110, num: true }, { h: 'הנחה', w: 85 }, { h: 'סה״כ', w: 75, num: true },
+  ] : [
     { h: '#', w: 26 }, { h: 'תיאור', w: W - 26 - 60 - 85 - 90 }, { h: 'כמות', w: 60, num: true }, { h: k.vm === 'ex' ? 'מחיר ליח׳' : 'מחיר ליח׳ (כולל מע״מ)', w: 85, num: true }, { h: 'סה״כ', w: 90, num: true },
   ];
   const head = () => {
@@ -265,7 +271,9 @@ async function render(docIn, opts) {
   };
   const newPage = () => { pdf.addPage(); y = PAGE.m; head(); };
   head();
-  const rows = hasTable ? tableRows(doc.table, cols) : k.rows.map((r, i) => [String(i + 1), r.n + (r.u ? ' (' + r.u + ')' : ''), qtyTxt(r.q), money(r.p), moneyAg(r.a)]);
+  const dTxt = (r) => (r.dk === 'pct' ? r.dp + '%' : r.dk === 'cust' ? 'מחיר לקוח ' + money(r.p) : '');
+  const rows = hasTable ? tableRows(doc.table, cols) : hasD ? k.rows.map((r, i) => [String(i + 1), r.n + (r.u ? ' (' + r.u + ')' : ''), qtyTxt(r.q), money(r.dk ? r.lp : r.p), dTxt(r), moneyAg(r.a)])
+    : k.rows.map((r, i) => [String(i + 1), r.n + (r.u ? ' (' + r.u + ')' : ''), qtyTxt(r.q), money(r.p), moneyAg(r.a)]);
   rows.forEach((cells, ri) => {
     // תיאור ארוך – עד 3 שורות בעמודה
     const descI = hasTable ? -1 : 1;

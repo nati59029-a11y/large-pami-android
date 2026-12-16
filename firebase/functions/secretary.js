@@ -216,6 +216,7 @@ async function secState(request) {
   out.idn = { nm: cfg.idn.nm, of: cfg.idn.of, def: !!cfg.idn.def, max: require('./lib/sec-staff').IDN_MAX, edit: !brLimited }; // 29.11.2026 (סבב שינוי 2): שם המזכירה לכל העסק
   out.cmt = { on: cfg.cmt, edit: !brLimited };
   out.mrq = { on: cfg.mrq, edit: !!who.superadmin }; // 29.11.2026 (בקשות מנהלים, שלב 4): מתג עסקי, כמו cmt // 24.11.2026: זיהוי התחייבויות (מתג עסקי; מנהל עם הגבלת סניפים – צפייה בלבד)
+  if (AG.agentOn(cfg, who.uid)) out.ad = true; // 16.12.2026: גיטי עוברת לעומק לבד – האפליקציה מסתירה את הכפתור "חשבי לעומק"
   if (AG.agentOn(cfg, who.uid)) out.stf = { on: cfg.stf === true, edit: !brLimited }; // 3.12.2026 (שלב 8): מתג "גיטי לעובדים" – רק כשגיטי החדשה דלוקה למנהל
   out.perm = PERM.stateOf(await PERM.readRec(db, who.uid)); // 24.11.2026 (סבב 4 חלק א): מסך "הרשאות" – ההגדרות של המנהל המחובר בלבד (sec_perm/{uid})
   { // "עצור הכל" (sec_cfg/wa.stop.on) – לכלל "לבד" שרץ במכשיר (התראות מהטלפון, sec-notif.js). קריאה אחת
@@ -297,7 +298,7 @@ const EMPTY_LONG = 'חשוב: התשובה הקודמת נחתכה כי היית
 // 1.12.2026 (תיקון "שירות ה-AI לא ענה בזמן"): זמנים של תור שיחה, במילי־שניות. אובייקט – כדי שהבדיקה תוכל לקצר.
 //   call – תקרה לקריאה אחת למודל; budget – אחרי זה לא מפעילים עוד סבב כלים, אלא עונים בקצרה ממה שנאסף;
 //   hard – אף קריאה לא נמשכת מעבר לזה מתחילת התור (זמן הפונקציה 180 שניות); fallback – תקרה לתשובה הקצרה במודל המהיר
-const CHAT_T = { call: 45000, budget: 120000, hard: 165000, fallback: 30000 };
+const CHAT_T = { big: 80000, /* 16.12.2026: סבב עם פלט מוגדל (AG.OUT_BIG) – קובץ ארוך לוקח יותר זמן */ call: 45000, budget: 120000, hard: 165000, fallback: 30000 };
 const isTimeout = (e) => !!e && (e.code === 'deadline-exceeded' || (e.details && e.details.reason === 'ai-timeout'));
 // תוצאות כלים מקוצרות לתשובה הקצרה (אחרי חריגת זמן): שדות פשוטים, מחרוזות עד 300 תווים, רשימות עד 10, עומק 3
 function compactData(v, dep) {
@@ -352,6 +353,23 @@ async function meter(db, uid, tier, reserve, rate, maxMc) {
     tx.set(useRef, upd, { merge: true });
     return { saving: reserve ? u.saving : '', reserved, m: u.m, day: u.day, capMc: u.capMc, low };
   });
+}
+// 16.12.2026: מעבר למודל האיכותי באמצע תור – הגדלת השמירה מראש ל-want, או למה שנשאר בתקרות, ורק אם זה לפחות need. אין מקום – false, והתור ממשיך במהיר
+async function topUp(db, mt, need, want) {
+  if (mt.reserved >= want) return true;
+  const useRef = db.doc('sec_cfg/use');
+  const add = await db.runTransaction(async (tx) => {
+    const [us, cs] = await Promise.all([tx.get(useRef), tx.get(db.doc('sec_cfg/cap'))]);
+    const u = usageOf(us, capOf(cs), Date.now());
+    if (u.m !== mt.m || u.day !== mt.day) return -1; // התחלף יום / חודש באמצע התור
+    const a = Math.min(want - mt.reserved, Math.floor(Math.min(u.capMc - u.mc, u.capMc / DAY_CAP_DIV - u.dmc)));
+    if (a <= 0 || mt.reserved + a < need) return -1;
+    tx.set(useRef, { m: u.m, mc: u.mc + a, d: u.day, dmc: u.dmc + a }, { merge: true });
+    return a;
+  });
+  if (add < 0) return false;
+  mt.reserved += add;
+  return true;
 }
 // אחרי הקריאה: מעדכנים לעלות בפועל (delta יכול להיות שלילי). התראה ב-80% וב-100% – פעם בחודש, ביומן (התראת push – שלב 4)
 async function settle(db, uid, mt, delta, deep) {
@@ -1079,10 +1097,13 @@ async function secChat(request) {
         if (round > 0 && results.length && Date.now() - now > CHAT_T.budget) { slow = 'budget'; break; }
         // 2.12.2026 (גיטי כסוכנת, רק כשהדגל דלוק): שומר עלות – סבב נוסף ועוד תשובה קצרה לא חוצים את השמירה מראש (גם אם הקלט גדל מעבר ל-MAX_IN_ROUND)
         if (agent && round > 0 && results.length && costNow() + AI.costMc(tier, { in: inEst(), out: outMaxOf(tier, LIM.think) }) + fastEst() > mt.reserved) { slow = 'budget'; logs.push(['agentCost']); break; }
+        // 16.12.2026: אחרי שהכלים החזירו נתונים – תקרת פלט גדולה (תשובה מלאה / קובץ ארוך), רק כשהעלות המרבית נכנסת בשמירה מראש יחד עם תשובה קצרה
+        const big = agent && results.length > 0 && costNow() + AI.costMc(tier, { in: inEst(), out: AG.OUT_BIG + 2 * LIM.think }) + fastEst() <= mt.reserved;
+        const askDeep = agent && !stf && round === 0 && tier === 'fast';
         let r;
         pg.step(round === 0 ? (tier === 'deep' ? 'חושבת לעומק על השאלה' : 'מבינה את השאלה') : 'מנסחת את התשובה');
         try {
-          r = await ai(Object.assign({ tier, system, turns, tools: ST.declsOf(offered, { agent }), timeoutMs: CHAT_T.call, noCalls: round === LIM.rounds - 1 }, LIM.think ? { think: LIM.think } : {}), round); // סבב אחרון: בלי כלים – עונים עם מה שנאסף
+          r = await ai(Object.assign({ tier, system, turns, tools: ST.declsOf(offered, { agent }).concat(askDeep ? [AG.DEEP_DECL] : []), timeoutMs: big ? CHAT_T.big : CHAT_T.call, noCalls: round === LIM.rounds - 1 }, LIM.think ? { think: LIM.think } : {}, big ? { out: AG.OUT_BIG } : {}), round); // סבב אחרון: בלי כלים – עונים עם מה שנאסף
         } catch (e) {
           // חריגת זמן אחרי שהכלים כבר החזירו נתונים – לא מפילים את כל התור: ניסיון אחד במודל המהיר עם נתונים מקוצרים (למטה)
           if (isTimeout(e) && results.length) { slow = 'timeout'; slowErr = e; sent += e.sent ? 1 : 0; rounds++; break; }
@@ -1092,6 +1113,17 @@ async function secChat(request) {
         rounds++; lastFin = r.finish || ''; lastUse = r.usage;
         if (!r.calls.length) { final = r.text; break; }
         if (r.text && String(r.text).trim()) callText = (callText ? callText + '\n' : '') + String(r.text).trim(); // טקסט שהגיע יחד עם קריאות לכלים – נשמר לגיבוי
+        // 16.12.2026: המודל המהיר ביקש לחשוב לעומק – התור מתחיל מחדש במודל האיכותי (הקריאה עצמה לא נכנסת להיסטוריה). אין מקום בתקרה – ממשיכים במהיר, בלי שגיאה
+        if (askDeep && r.calls.some((c) => c.name === 'thinkDeep')) {
+          const L2 = AG.limitsOf(true, 'deep'), used = costNow();
+          const want = used + withKn(withMem(reserveOf('deep', L2.rounds, L2.think) + WEB.reserveMc(), 'deep', L2.rounds), knOn, 'deep', L2.rounds);
+          const need = used + reserveOf('deep', 2, L2.think) + fastEst();
+          const up = await topUp(db, mt, need, want).catch((e) => { logger.warn('secChat: deep top-up failed', { code: e && e.code }); return false; });
+          logs.push(['autoDeep', up ? 'ok' : 'no-room']);
+          if (up) { usageF.in += usage.in; usageF.out += usage.out; usage.in = 0; usage.out = 0; tier = 'deep'; auto = true; LIM = L2; pg.step('חושבת לעומק על השאלה'); } // מה שכבר נוצל – במחיר המהיר
+          r.calls = r.calls.filter((c) => c.name !== 'thinkDeep');
+          if (up || !r.calls.length) continue;
+        }
         const calls = r.calls.slice(0, LIM.calls);
         turns.push({ role: 'call', calls });
         const res = [];
@@ -1162,7 +1194,7 @@ async function secChat(request) {
     // 3.12.2026 (גיטי כסוכנת, שלב 6): התור נגמר בלי סיום (תקציב זמן/עלות או כל הסבבים) והדגל דלוק – כרטיס "להמשיך ברקע?" (proposeJob, בלי כתיבה). לא אחרי מידע רגיש
     if (agent && !refused && (slow || rounds >= LIM.rounds) && results.length && !sensUsed && !sensHist && !natiDone && offered.includes('proposeJob') && !cards.some((c) => c && c.k === 'job') && text.length >= 3) { const jr = await require('./lib/sec-agent-job').run('proposeJob', { goal: text.slice(0, require('./lib/sec-agent-job').GOAL_MAX), steps: require('./lib/sec-agent-job').MORE_STEPS }, ctx).catch(() => null); if (jr && jr.proposed) logs.push(['jobOffer']); }
     if (refused) { reply = agent ? ST.TXT.offTopicAgent : ST.TXT.offTopic; mode = 'offTopic'; logs.push(['offTopic']); } // 2.12.2026: הדגל דלוק – הנוסח החדש
-    else if (final === null || !String(final).trim()) { reply = 'לא הצלחתי להשלים את התשובה. נסו לשאול שוב, בקצרה.'; mode = 'empty'; }
+    else if (final === null || !String(final).trim()) { reply = lastFin === 'MAX_TOKENS' && results.length ? 'הרשימה ארוכה מדי לתשובה או לקובץ אחד. אפשר לבקש בחלקים – למשל קובץ לכל חודש, או רק חלק מהספקים.' : 'לא הצלחתי להשלים את התשובה. נסו לשאול שוב, בקצרה.'; mode = 'empty'; }
     else reply = final;
     // 29.11.2026 (סבב שינוי 2): הנוסחים הקבועים – גוברים על הטקסט של המודל
     if (natiDone) { reply = NXS; mode = 'ok'; } else if (noexSaid && mode === 'ok') reply = NX;
@@ -1668,7 +1700,7 @@ exports.secBackupDaily = onSchedule({ region: LEGACY_REGION, schedule: 'every da
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: { UNMET,
   CONSENT, CONSENT_VER, SEC_COLLS, SEC_ROOT_COLLS, SEC_SUBS, BACKUP_KEEP_DAYS, cfgOf, runSecBackup, restoreSecBackup, pruneSecBackups, enc, dec, dayKey,
-  usageOf, capOf, DEFAULT_CAP_CENTS, reserveOf, outMaxOf, MAX_ROUNDS, MAX_CALLS, CHAT_T, compactData, MEDIA_DEF, MEDIA_MAX, mediaOf, msgOut, PREFS_HOUR, CHAT_MAX, FIN_MAX, RATE_HOUR, STALE_MS,
+  topUp, usageOf, capOf, DEFAULT_CAP_CENTS, reserveOf, outMaxOf, MAX_ROUNDS, MAX_CALLS, CHAT_T, compactData, MEDIA_DEF, MEDIA_MAX, mediaOf, msgOut, PREFS_HOUR, CHAT_MAX, FIN_MAX, RATE_HOUR, STALE_MS,
   // לשלב 3 (secretary-know.js): אותו שער הרשאה ואותו יומן
   gate, logData, logRes, hourKey, bad, deny, pre, wrap,
   // 15.11.2026 (צ'אט נקי): מצב כרטיס אישור בהודעה

@@ -73,6 +73,12 @@ function line(o, vat, inclVat) {
   const raw = was.trim().slice(0, 200);
   if (raw) l.raw = raw;
   if (c) l.chk = c.slice(0, 120);
+  // 15.12.2026 (מוצר אחד בכל פעם + צילום השורה): bx = [עמוד, למעלה, למטה] – מיקום השורה בעמוד, 0–1000. לא תקין / חסר – בלי bx
+  const pg = Number.isInteger(o.page) && o.page >= 0 && o.page <= 7 ? o.page : null, b = Array.isArray(o.box_2d) ? o.box_2d.map(Number) : null;
+  if (pg != null && b && b.length === 4 && b.every((v) => Number.isFinite(v) && v >= 0 && v <= 1000)) {
+    const y0 = Math.round(Math.min(b[0], b[2])), y1 = Math.round(Math.max(b[0], b[2]));
+    if (y1 > y0) l.bx = [pg, y0, y1];
+  }
   return { l, c };
 }
 

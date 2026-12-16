@@ -12,6 +12,8 @@ if(typeof ACT==='undefined'||typeof V==='undefined')return;
 const X=root.__sec;if(!X)return;
 const fnCall=(n,d)=>{d=d&&typeof d==='object'?d:{};if(typeof SY!=='undefined'&&SY&&SY.sa&&SY.bizId&&!('bizId'in d))d=Object.assign({bizId:SY.bizId},d);return root.fnCall(n,d)};
 const msg=e=>e&&e.message||'הפעולה נכשלה. נסו שוב.';
+/* 16.12.2026: הקלדה נשמרת מיד כטיוטה – רענון של המסך לא מוחק אותה */
+document.addEventListener('input',e=>{const t=e.target;if(t&&t.name==='q'&&t.form&&t.form.id==='gstfForm')G.draft=t.value});
 const re=()=>{try{if(cur().v==='sec'&&!(typeof typing==='function'&&typing()))rerender()}catch(e){}};
 const G=root.__secStf={st:null,key:'',busy:0,sending:0,ld:0,err:'',use:null,useLd:0};
 const LS='lp-gstf',RECHECK=12*3600e3;
@@ -76,7 +78,7 @@ FRM.gstfAskF=async f=>{const q=String(fd(f).q||'').trim();if(!q||G.sending)retur
  const WKu=window.__secWk,rid=WKu?WKu.start('c'):'';let wok=false;
  try{const d={text:q};if(rid)d.rid=rid;let r;try{r=await fnCall('secChat',d)}catch(e0){if(!(e0&&e0.offline)||!rid)throw e0;const mid=await WKu.wait(rid);if(mid===null)throw e0;if(mid&&!WKu.has(mid)){const add=await WKu.fetch(mid,false);add.filter(m=>m.role==='a').forEach(m=>X.msgs.push(m))}wok=true;return}
   wok=true;if(r.id&&WKu&&WKu.has(r.id))return;X.msgs.push({role:'a',id:r.id||'',text:r.reply,src:r.src||[],cards:r.cards||[],files:r.files||[],sx:Array.isArray(r.sx)?r.sx:[],t:Date.now()})}
- catch(e){X.msgs.push({role:'a',text:msg(e),t:Date.now()});if(e&&e.reason==='rate-limit')G.draft=q;if(e&&(e.reason==='not-manager'||e.reason==='staff-disabled')){G.st=null;setCache(false)}}
+ catch(e){X.msgs.push({role:'a',text:msg(e),t:Date.now()});if(e&&e.reason==='rate-limit'&&!G.draft)G.draft=q;if(e&&(e.reason==='not-manager'||e.reason==='staff-disabled')){G.st=null;setCache(false)}}
  finally{if(rid)WKu.end(wok);G.sending=0;rerender();try{const c=document.getElementById('secChat');if(c&&c.lastElementChild)c.lastElementChild.scrollIntoView({block:'end'})}catch(e){}}};
 
 {const v0=V.sec;V.sec=function(){

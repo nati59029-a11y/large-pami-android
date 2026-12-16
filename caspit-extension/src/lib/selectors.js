@@ -660,6 +660,101 @@ function brStoreSig(win) {
   }
   return n ? h : null;
 }
+// 0.1.51 (כספית האמיתית 15.12: הבחירה ב"יהודה הנשיא" לא נקלטה, ls:'same'; המפתחות l:positive.bo.store_id, l:Service.AutoEmployeeStore):
+// ערכי האחסון של חנות/סניף – קריאה בלבד. הערך יוצא רק אם הוא מספר שלם קצר (/^\d{1,6}$/, או JSON שהוא מספר כזה / מחרוזת של ספרות כאלה);
+// אחרת רק סוג ואורך. → [{ s:'l'|'s', k, v }] | [{ s, k, t:'json'|'str', len }] (עד 10; [] בלי מפתחות כאלה)
+const BR_ID_KEY = 'positive.bo.store_id', BR_ID_RAW = /^"?\d{1,6}"?$/;
+const brIdOf = (raw) => {
+  const s = String(raw == null ? '' : raw);
+  if (/^\d{1,6}$/.test(s)) return { v: +s };
+  try { const j = JSON.parse(s); if ((typeof j === 'number' && Number.isInteger(j) && j >= 0 && j <= 999999) || (typeof j === 'string' && /^\d{1,6}$/.test(j))) return { v: +j }; return { t: 'json' }; } catch (e) { return { t: 'str' }; }
+};
+function brStoreVals(win) {
+  const out = [];
+  for (const st of ['localStorage', 'sessionStorage']) {
+    try {
+      const S = win[st];
+      for (let i = 0; i < S.length && out.length < 10; i++) {
+        const k = String(S.key(i));
+        if (!/store|branch|shop/i.test(k)) continue;
+        const raw = S.getItem(k), x = brIdOf(raw), o = { s: st[0], k: k.replace(/[^\w.-]/g, '?').slice(0, 40) };
+        out.push(x.v != null ? Object.assign(o, { v: x.v }) : Object.assign(o, { t: x.t, len: String(raw == null ? '' : raw).length }));
+      }
+    } catch (e) { /* */ }
+  }
+  return out;
+}
+// הערך הנוכחי של positive.bo.store_id (localStorage) מתוך brStoreVals, או null
+const brIdCur = (vals) => { const e = (Array.isArray(vals) ? vals : []).find((x) => x && x.s === 'l' && x.k === BR_ID_KEY && Number.isInteger(x.v)); return e ? e.v : null; };
+// למידת המיפוי סניף → positive.bo.store_id (רק כשהסניף זוהה בוודאות ושמו מתוך names, ורק ערך מספרי). → { brIds, brIdsAt } חדשים, או null (אין שינוי)
+function brIdLearn(ids0, at0, name, vals, names, now) {
+  const id = brIdCur(vals);
+  if (id == null || !Array.isArray(names) || !names.includes(name)) return null;
+  const ids = Object.assign({}, ids0 || {}), at = Object.assign({}, at0 || {});
+  if (ids[name] === id && at[name]) return null;
+  ids[name] = id; at[name] = now;
+  for (const k of Object.keys(ids)) if (!names.includes(k)) { delete ids[k]; delete at[k]; }
+  return { brIds: ids, brIdsAt: at };
+}
+// החלטה על החלפת סניף דרך האחסון (שיטה 'ls'): רק כשמופעל (on), הערך של היעד ידוע, הערך הנוכחי ידוע ושונה ממנו, ואף סניף אחר לא ממופה לאותו ערך.
+// o: true/false (branch.lsSet), או { on, rd2 } – סבב בדיקה 1: רק כשהסבב השני של השיטות הרגילות באמת רץ (rd2 === false → rd1)
+// → { go:true, id, cur } | { go:false, why: off / rd1 / unk / nocur / same / amb }
+function brLsPlan(ids, name, vals, o) {
+  const on = o && typeof o === 'object' ? o.on : o;
+  if (!on) return { go: false, why: 'off' };
+  if (o && typeof o === 'object' && o.rd2 === false) return { go: false, why: 'rd1' };
+  const id = ids && Number.isInteger(ids[name]) ? ids[name] : null;
+  if (id == null) return { go: false, why: 'unk' };
+  const cur = brIdCur(vals);
+  if (cur == null) return { go: false, why: 'nocur' };
+  if (cur === id) return { go: false, why: 'same' };
+  if (Object.keys(ids).some((k) => k !== name && ids[k] === id)) return { go: false, why: 'amb' };
+  return { go: true, id, cur };
+}
+// סבב בדיקה 1: הערך הגולמי של positive.bo.store_id – רק אם בצורה מספרית קצרה (לרשומת ההחזרה brLsUndo), אחרת null. → { raw, v } | null
+function brStoreRaw(win) {
+  try { const raw = win.localStorage.getItem(BR_ID_KEY); if (raw == null || !BR_ID_RAW.test(raw)) return null; const x = brIdOf(raw); return x.v != null ? { raw, v: x.v } : null; } catch (e) { return null; }
+}
+// כתיבה ל-localStorage positive.bo.store_id בלבד (שום מפתח אחר). id – ערך חדש (רק אם הערך הנוכחי מספרי; באותה צורה – עם / בלי מירכאות);
+// prev – החזרת הערך הקודם בדיוק כמו שהיה (רק בצורה מספרית). → { ok, prev } (prev – הערך הגולמי שהיה, להחזרה) | { ok:false, why }
+function brStoreSet(win, id, prev) {
+  let S; try { S = win.localStorage; } catch (e) { return { ok: false, why: 'ls' }; }
+  if (!S) return { ok: false, why: 'ls' };
+  const cur = S.getItem(BR_ID_KEY);
+  let v;
+  if (prev != null) v = String(prev);
+  else {
+    if (cur == null || !BR_ID_RAW.test(cur) || !Number.isInteger(id) || id < 0 || id > 999999999) return { ok: false, why: 'cur' };
+    v = /^"/.test(cur) ? JSON.stringify(String(id)) : String(id);
+  }
+  if (!BR_ID_RAW.test(v)) return { ok: false, why: 'val' };
+  try { S.setItem(BR_ID_KEY, v); } catch (e) { return { ok: false, why: 'set' }; }
+  return { ok: S.getItem(BR_ID_KEY) === v, prev: cur };
+}
+// 0.1.51: אבחון שורה ברשימת העובדים (שורות בלי "שעות לעובד") – בלי שמות ובלי ערכים: סוג כל פקד בשורה (תג + מילות פעולה מהרשימה הלבנה SCR_ACT,
+// מהטקסט / title / aria-label), "שעות לעובד" שקיים אבל מוסתר (hrs-hid), ארוך (hrs-long) או רק ב-title / aria (hrs-ttl), ומספר התאים הלא ריקים. → { k:[…], c }
+const EMP_HRS = /שעות לעובד/;
+function empRowDiag(els) {
+  const K = [], seen = new Set();
+  let c = 0, hrsEl = false;
+  for (const r of els || []) {
+    for (const x of all(r, '[col-id],td')) if (norm(x.textContent)) c++;
+    for (const el of all(r, 'a,button,[role=button],input[type=button],[title],[aria-label]')) {
+      if (seen.has(el) || K.length >= 12) continue;
+      seen.add(el);
+      const tag = String(el.tagName).toLowerCase(), t = tag === 'input' ? norm(el.value) : norm(el.textContent);
+      const ta = [el.getAttribute('title'), el.getAttribute('aria-label')].filter(Boolean).map(norm).join(' ');
+      let k;
+      if (EMP_HRS.test(t)) k = 'hrs' + (!visible(el) ? '-hid' : t.length > 30 ? '-long' : '');
+      else if (EMP_HRS.test(ta)) k = 'hrs-ttl';
+      else { const w = [...new Set((t + ' ' + ta).toLowerCase().split(/[^a-zא-ת]+/).filter((x) => SCR_ACT.has(x)))].sort().slice(0, 3); k = w.join('+'); }
+      if (/^hrs/.test(k)) hrsEl = true;
+      K.push(tag + (k ? ':' + k : ''));
+    }
+    if (!hrsEl && EMP_HRS.test(norm(r.textContent))) { hrsEl = true; K.push('txt:hrs'); }
+  }
+  return { k: K, c };
+}
 async function branchPick(doc, cfg, name, ctx) {
   const f = all(doc, cfg.field)[0];
   if (!f) return { ok: false, why: 'no-field' };
@@ -1581,6 +1676,6 @@ function pwSave(doc) {
   if (B.length !== 1) return { ok: false, n: B.length };
   return { ok: pwClick(B[0]) };
 }
-const api = { pvRows, pvNext, pvScroll, pvScrollLast, pvVpDiag, PW, pwList, pwListSearch, pwForm, pwSetName, pwType, pwSetNum, pwDisc, pwDate, pwAddOpen, pwPick, pwPickSearch, pwPickSel, pwPickSave, pwSave, pwItems, OPS, PROMO_TYPE, promoTypeList, promoTypePick, promoPickers, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, branchClose, brStoreSig, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
+const api = { pvRows, pvNext, pvScroll, pvScrollLast, pvVpDiag, PW, pwList, pwListSearch, pwForm, pwSetName, pwType, pwSetNum, pwDisc, pwDate, pwAddOpen, pwPick, pwPickSearch, pwPickSel, pwPickSave, pwSave, pwItems, OPS, PROMO_TYPE, promoTypeList, promoTypePick, promoPickers, DENY_HE, denied, deniedLink, norm, find, setValue, onPath, runSteps, peek, monthYear, pickCal, histRows, queueRows, controls, screen, isLogin, dateFor, fill, cssPath, b64bytes, branchCur, branchPick, branchDiag, branchClose, brStoreSig, brStoreVals, brIdCur, brIdLearn, brLsPlan, brStoreSet, brStoreRaw, empRowDiag, lists, errDialogs, rowScan, PROMO_ADD, promoRows, promoCount, promoModal, promoAdd, promoEdit, promoForm, dateFmt, promoList, promoTabList, promoTabClick, agSum, stateless };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxSel = api;
 })(typeof self !== 'undefined' ? self : this);

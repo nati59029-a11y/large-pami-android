@@ -873,6 +873,8 @@ async function shSend(s,g){const tc={gid:g.id,msgs:[]},n=s.all.length,bad=[];let
  toast(!bad.length?(n>1?'✓ נשלחו '+n+' לקבוצה '+g.name:'✓ נשלח לקבוצה '+g.name):'נשלחו '+ok+' מתוך '+n+'. '+bad[0]);
  if(ok){const c=GR.c,v=cur();if(c&&c.gid===g.id&&v.v==='grc'&&v.a===g.id)grPoll(c,0);else if(!A&&!US&&!$('#dlg').open)grOpenId(g.id)}}
 window.GRP.shareIn=grShareIn;
+/* 16.12.2026: img-zoom.js (מסך הצפייה) משתמש בשתי הפונקציות האלה. בלי החשיפה הזו "שיתוף" ו"שמירה בגלריה" נפלו לחלון "שמירה בשם" */
+window.shareFile=shareFile;window.galSave=galSave;
 
 /* ---- הגדרות קבוצה (מנהל) ---- */
 async function grStaff(){if(GR.staff)return;try{const j=await fsx('/staff?pageSize=300');GR.staff=((j&&j.documents)||[]).map(d=>{const f=fvj({mapValue:d}),id=idOf(d);return{uid:id,name:String(f.name||'').trim()||String(f.email||'').split('@')[0]||id,active:f.active===true}}).filter(x=>x.active&&idOk(x.uid)).sort((a,b)=>a.name.localeCompare(b.name,'he'))}catch(e){GR.staff=null;GR.s.err=tkErr(e)}
@@ -962,7 +964,7 @@ ACT.grStars=()=>{const L=stars().slice().reverse();dlg(`<h3>⭐ הודעות מ�
 ACT.grStarGo=async el=>{const g=el.dataset.g,m=el.dataset.m;closeDlg();if(!GR.c||GR.c.gid!==g){await grOpenId(g);await new Promise(r=>setTimeout(r,900))}try{grJump(m,1)}catch(e){}};
 /* רקע וגודל טקסט */
 const BGS={'':'רגיל',d:'נקודות',w:'גלים',s:'רך'};
-function uiApply(){const u=uiG(),e=document.body;e.dataset.grbg=u.bg||'';e.style.setProperty('--grfs',(u.fs||100)+'%')}
+function uiApply(){const u=uiG(),e=document.body;e.dataset.grbg=u.bg||'';e.style.setProperty('--grfs',(u.fs||100)+'%');const lg=lgUrl();e.classList.toggle('grlg',!!lg);if(lg)e.style.setProperty('--grlg',lg)}
 ACT.grLook=()=>{const u=uiG();dlg(`<h3>מראה השיחה</h3><b>רקע</b><div class="row" style="flex-wrap:wrap;margin:6px 0 12px">${Object.keys(BGS).map(k=>`<button class="chip${(u.bg||'')===k?' on':''}" data-a="grBg" data-k="${k}">${BGS[k]}</button>`).join('')}</div><b>גודל טקסט</b><div class="row" style="margin:6px 0 12px">${[90,100,115,130].map(n=>`<button class="chip${(u.fs||100)===n?' on':''}" data-a="grFs" data-n="${n}">${n===90?'קטן':n===100?'רגיל':n===115?'גדול':'גדול מאוד'}</button>`).join('')}</div><button class="btn g w" data-a="closeDlg">סגור</button>`)};
 ACT.grBg=el=>{const u=uiG();u.bg=BGS[el.dataset.k]!==undefined?el.dataset.k:'';uiS(u);uiApply();ACT.grLook()};
 ACT.grFs=el=>{const u=uiG();u.fs=+el.dataset.n||100;uiS(u);uiApply();ACT.grLook()};
@@ -987,6 +989,27 @@ body[data-grbg="s"] #grmsgs{background:linear-gradient(180deg,color-mix(in srgb,
 .gr-cel{position:fixed;inset:0;pointer-events:none;z-index:9999;overflow:hidden}.gr-cel span{position:absolute;top:-40px;animation:grfall 2.6s ease-in forwards}
 @keyframes grfall{to{transform:translateY(110vh) rotate(540deg);opacity:.3}}
 @media (prefers-reduced-motion:reduce){.gr-cel{display:none}}`;document.head.append(st);uiApply()})();
+/* 16.12.2026: (1) כשהמקלדת נפתחת – המסך "נגמר" מעליה וההודעות האחרונות עולות לבד (לא צריך לגלול). עובד גם כשהמסך מתכווץ וגם כשהמקלדת מכסה אותו.
+   (2) לוגו העסק חלש ברקע של כל השיחות (רק כשיש לוגו) */
+(function(){const st=document.createElement('style');st.textContent=`
+#grmsgs{position:relative;isolation:isolate}
+body.grlg #grmsgs::before{content:'';position:fixed;top:50%;left:50%;width:min(62vw,320px);height:min(62vw,320px);transform:translate(-50%,-50%);border-radius:50%;background:var(--grlg) center/cover no-repeat;opacity:.08;pointer-events:none;z-index:-1}
+#grcomp{bottom:var(--grkb,0px)}
+body.grkb{padding-bottom:var(--grkb,0px)}`;document.head.append(st);
+ const VV=window.visualViewport,vh=()=>VV?VV.height:innerHeight,inC=()=>{try{return cur().v==='grc'&&!!document.getElementById('grmsgs')}catch(e){return false}};
+ let H=vh(),K=0,bot=true,raf=0;
+ const setK=k=>{if(k===K)return;K=k;const b=document.body;b.style.setProperty('--grkb',k+'px');b.classList.toggle('grkb',k>0)};
+ addEventListener('scroll',()=>{if(inC()&&Math.abs(vh()-H)<2)bot=atBottom()},{passive:true});
+ function fit(){raf=0;const h=vh();if(!inC()){H=h;setK(0);return}
+  /* מקלדת שמכסה את המסך בלי שהוא מתכווץ: מרימים את שורת הכתיבה ומוסיפים מקום בתחתית */
+  const k=VV?Math.max(0,Math.round(innerHeight-VV.height-VV.offsetTop)):0;setK(k>80?k:0);
+  const d=Math.round(H-h);H=h;
+  if(d>0){if(bot)window.scrollTo(0,document.documentElement.scrollHeight);else window.scrollBy(0,d)}else bot=atBottom()}
+ const on=()=>{if(!raf)raf=requestAnimationFrame(fit)};
+ addEventListener('resize',on);if(VV)VV.addEventListener('resize',on);
+ /* לחיצה על תיבת הכתיבה כשרואים את סוף השיחה: נשארים בסוף גם אחרי שהמקלדת סיימה להיפתח */
+ document.addEventListener('focusin',e=>{if(!e.target||e.target.id!=='grtx'||!inC())return;bot=atBottom();if(bot)[120,320,600].forEach(t=>setTimeout(()=>{if(inC()&&document.activeElement&&document.activeElement.id==='grtx')window.scrollTo(0,document.documentElement.scrollHeight)},t))});
+})();
 /* ===== 30.11.2026 צ'אט פלוס (חבילה ב'): עריכה ומחיקה לכולם (עד שעה, המנהל רואה את המקור), תיוג @, סקר, "מקליד…", אישור קריאה חובה (מנהל), שיחה פרטית ===== */
 const EDW=3600000,canEd=m=>!m.pend&&!m.del&&mineId(m)&&Date.now()-m.t<=EDW;
 const gName=g=>{if(!g||!g.dm)return g?g.name:'';const o=(g.mem||[]).find(u=>u!==SY.uid);return(o&&nm(o,''))||(fbAdmin()&&!g.mem.includes(SY.uid)?(g.mem.map(u=>nm(u,'')).filter(Boolean).join(' ↔ ')||g.name):g.name)||'שיחה פרטית'};

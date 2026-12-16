@@ -804,3 +804,80 @@ describe('תמחור – חיסכון לפי עובד וממתין לזיכוי�
   });
 });
 
+
+// 15.12.2026 (מבצעים בקנייה, משימה 2026-12-15_מבצעים-בחשבונית): עלות רגילה במלאי, מאגר יחידות המבצע (p/deal), הזמנה שלוקחת ממנו, עריכה, ביטול ודוח
+describe('תמחור חשבונית – מבצעים בקנייה', () => {
+  beforeEach(() => seed());
+  const dOf = (k) => new Date(Date.now() + k * 864e5).toISOString().slice(0, 10);
+  const RNG = () => ({ from: dOf(-2), to: dOf(2) }); // דוח – טווח של עד שנה
+  const fin = async (id, lines) => {
+    const c = await call('piClaim', MGR, { id });
+    assert.equal(c.status, 'OK', c.text); assert.equal(c.result.dl, 1, 'השרת מסמן שהוא מכיר מבצעים');
+    const r = await call('piFinish', MGR, { id, reqId: rid(), br: 'br1', lines });
+    assert.equal(r.status, 'OK', r.text);
+    return r.result;
+  };
+  it('אותו מוצר בשני מחירים + שורה בחינם: במלאי העלות הרגילה, 2 יחידות במאגר; הזמנה לוקחת, עריכה מחזירה, ביטול מחזיר; דוח רווחיות', async () => {
+    const id = await mk(MGR, [{ n: 'במבה', bc: '729001', qty: 10, unit: 'u', cost: 5 }, { n: 'במבה מתנה', bc: '729001', qty: 2, unit: 'u', cost: 0 }]);
+    await fin(id, [{ n: 'במבה', bc: '729001', qty: 10, unit: 'u', cost: 5, pid: 'pA' }, { n: 'במבה מתנה', bc: '729001', qty: 2, unit: 'u', cost: 0, pid: 'pA' }]);
+    assert.equal((await get(PFX() + 'prod/pA/p/cost')).cost, 5.9, 'העלות הרגילה (5 לפני מע"מ) – לא 0 של השורה בחינם');
+    assert.equal((await get(PFX() + 'prod/pA')).q.br1, 16);
+    const dl = await get(PFX() + 'prod/pA/p/deal');
+    assert.equal(dl.q, 2); assert.equal(dl.u, 5.9, 'רווח מבצע ליחידה כולל מע"מ');
+    const cust = { name: 'דנה', phone: '050-1234567' };
+    const o = await call('createOrder', MGR, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pA', qty: 3, price: 10 }] });
+    assert.equal(o.status, 'OK', o.text);
+    let it = (await get(PFX() + 'ord/' + o.result.id)).items[0];
+    assert.equal(it.c, 5.9); assert.equal(it.dq, 2); assert.equal(it.du, 5.9);
+    assert.equal((await get(PFX() + 'prod/pA/p/deal')).q, 0);
+    const u = await call('updateOrder', MGR, { id: o.result.id, items: [{ pid: 'pA', qty: 1, price: 10 }] });
+    assert.equal(u.status, 'OK', u.text);
+    it = (await get(PFX() + 'ord/' + o.result.id)).items[0];
+    assert.equal(it.dq, 1); assert.equal((await get(PFX() + 'prod/pA/p/deal')).q, 1, 'הקטנה מחזירה יחידה למאגר');
+    const rep = await call('repRun', MGR, Object.assign({ r: 'oprof' }, RNG()));
+    assert.equal(rep.status, 'OK', rep.text);
+    assert.equal(rep.result.rows[0].deal, 5.9); assert.ok(rep.result.cols.some((c) => c.k === 'deal'));
+    const pp = await call('repRun', MGR, Object.assign({ r: 'pprof' }, RNG()));
+    assert.equal(pp.status, 'OK', pp.text); assert.equal(pp.result.rows[0].deal, 5.9);
+    const cu = await call('repRun', MGR, Object.assign({ r: 'cust' }, RNG()));
+    assert.equal(cu.status, 'OK', cu.text); assert.equal(cu.result.rows[0].deal, 5.9);
+    // עריכה בלי שינוי כמות – המאגר לא זז (סבב 1, ליקוי 1)
+    assert.equal((await call('updateOrder', MGR, { id: o.result.id, items: [{ pid: 'pA', qty: 1, price: 10 }], note: 'x' })).status, 'OK');
+    assert.equal((await get(PFX() + 'prod/pA/p/deal')).q, 1);
+    assert.equal((await call('cancelOrder', MGR, { id: o.result.id, reason: 'בדיקה' })).status, 'OK');
+    assert.equal((await get(PFX() + 'prod/pA/p/deal')).q, 2, 'ביטול מחזיר למאגר');
+    const o2 = await call('createOrder', MGR, { reqId: rid(), br: 'br1', cust, items: [{ pid: 'pN', qty: 1, price: 10 }] });
+    assert.equal(o2.status, 'OK', o2.text);
+    assert.equal((await get(PFX() + 'ord/' + o2.result.id)).items[0].dq, undefined, 'מוצר בלי מבצע – בלי dq');
+  });
+  it('הנחת ספק באחוזים, "הנחה קבועה" ובונוס שנפרס על כל הקבוצה; שדה לא תקין נדחה', async () => {
+    const id = await mk(MGR, [{ n: 'a', bc: '729001', qty: 10, unit: 'u', cost: 9 }, { n: 'b', bc: '729002', qty: 10, unit: 'u', cost: 2 }, { n: 'c', bc: '729099', qty: 10, unit: 'u', cost: 1 }]);
+    const c = await call('piClaim', MGR, { id });
+    assert.equal(c.status, 'OK', c.text);
+    assert.equal((await call('piFinish', MGR, { id, reqId: rid(), br: 'br1', lines: [{ n: 'a', qty: 1, cost: 1, rc: 2, dk: 'xx' }] })).reason, 'bad-field');
+    assert.equal((await call('piFinish', MGR, { id, reqId: rid(), br: 'br1', lines: [{ n: 'a', qty: 1, cost: 1, bg: 12 }] })).reason, 'bad-field');
+    await fin(id, [
+      { n: 'a', bc: '729001', qty: 10, unit: 'u', cost: 9, rc: 10, dk: 'fix', pid: 'pA' },
+      { n: 'b', bc: '729002', qty: 10, unit: 'u', cost: 2, bg: 1, pid: 'pN' },
+      { n: 'c', bc: '729099', qty: 10, unit: 'u', cost: 1, rc: 5, dk: 'bon', bg: 1, dt: 'בזכות ביסלי', price: 8 },
+    ]);
+    assert.equal((await get(PFX() + 'prod/pA/p/cost')).cost, 10.62, 'הנחה קבועה – העלות אחרי ההנחה (9)');
+    assert.equal(await get(PFX() + 'prod/pA/p/deal'), null);
+    const dN = await get(PFX() + 'prod/pN/p/deal');
+    assert.equal(dN.q, 10); assert.ok(dN.u > 0, 'הבונוס נפרס גם על המוצר שבזכותו קיבלנו');
+    const nw = (await get(PFX() + 'pinv/' + id)).lines[2];
+    assert.equal(nw.dt, 'בזכות ביסלי'); assert.equal(nw.dk, 'bon');
+    assert.equal((await get(`${PFX()}prod/${nw.pid}/p/cost`)).cost, 5.9, 'מוצר חדש – העלות הרגילה');
+    const dC = await get(`${PFX()}prod/${nw.pid}/p/deal`);
+    // סה"כ חיסכון 40 לפני מע"מ, נפרס לפי 20:50 → ב 11.43, ג 28.57
+    assert.equal(Math.round((dN.u + dC.u) * 10 / 1.18), 40);
+  });
+  it('מיקום השורה בצילום (bx, 15.12.2026): נשמר ב-piCreate; לא תקין – לא נשמר מהזיהוי ונדחה מהמסך', async () => {
+    const id = await mk(MGR, [{ n: 'a', qty: 1, cost: 1, bx: [0, 100, 200] }, { n: 'b', qty: 1, cost: 1, bx: [0, 300, 200] }]);
+    const L = (await get(PFX() + 'pinv/' + id)).lines;
+    assert.deepEqual(L[0].bx, [0, 100, 200]); assert.equal(L[1].bx, undefined);
+    assert.equal((await call('piClaim', MGR, { id })).status, 'OK');
+    assert.equal((await call('piDraft', MGR, { id, lines: [{ n: 'a', qty: 1, cost: 1, bx: [0, 1.5, 2] }] })).reason, 'bad-field');
+    assert.equal((await call('piDraft', MGR, { id, lines: [{ n: 'a', qty: 1, cost: 1, bx: [2, 10, 20] }] })).status, 'OK');
+  });
+});

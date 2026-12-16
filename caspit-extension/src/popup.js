@@ -21,7 +21,7 @@ async function load() {
   $('ppdl').classList.toggle('hide', !(s.pp && (s.pp.n || s.pp.other)));
   $('nm').textContent = s.nm ? nmTxt(s.nm.code) + ' (' + new Date(s.nm.at).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ')' : 'לא נבדק';
   $('nmdl').classList.toggle('hide', !s.nm);
-  $('stn').textContent = stnTxt(s.stn, s.stnPend) + (s.term ? ' · מסוף ' + s.term : ' · חסר מספר המסוף');
+  $('stn').textContent = stnTxt(s.stn, s.stnPend) + (s.term ? ' · מסוף ' + s.term : ' · חסר מספר המסוף') + (s.stn && s.stn.on && s.wp && s.wp.ok ? ' · המסוף מוכן (חיבור מהיר)' : '');
   $('stnb').textContent = s.stn && s.stn.on ? 'כיבוי עמדת מסוף האשראי' : 'הפעלת עמדת מסוף אשראי';
   $('sync').disabled = !s.connected || s.busy;
   $('disc').disabled = s.busy;
@@ -189,7 +189,7 @@ function stnTxt(t, pend) {
   if (!t || !t.on) return 'כבויה';
   const f = (x) => new Date(x).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
   let s = t.err ? 'פועלת · אין חיבור לשרת (' + t.err + ')' : t.off ? 'פועלת · בקופה לא נבחר "המסוף שמחובר למחשב החנות"' : 'פועלת · מחוברת' + (t.beat ? ' (' + f(t.beat) + ')' : '');
-  if (t.last) s += (t.last.kind === 'ref' ? ' · זיכוי אחרון ' : ' · חיוב אחרון ') + f(t.last.at) + ': ' + (STN_ST[t.last.st] || t.last.st) + ' ' + (t.last.amt / 100).toFixed(2) + ' ₪' + (t.last.via === 'cx' ? ' (דרך הקופה של כספית)' : '');
+  if (t.last) s += (t.last.kind === 'ref' ? ' · זיכוי אחרון ' : ' · חיוב אחרון ') + f(t.last.at) + ': ' + (STN_ST[t.last.st] || t.last.st) + ' ' + (t.last.amt / 100).toFixed(2) + ' ₪' + (t.last.via === 'cx' ? ' (דרך הקופה של כספית)' : t.last.via === 'wp' ? ' (חיבור מהיר)' : '');
   if (pend) s += ' · ' + pend + ' תוצאות ממתינות לשליחה';
   return s;
 }

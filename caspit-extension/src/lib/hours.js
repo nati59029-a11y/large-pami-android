@@ -194,6 +194,18 @@ function sameName(a, b) {
   const [s, l] = A.length <= B.length ? [A, new Set(B)] : [B, new Set(A)];
   return s.every((x) => l.has(x));
 }
-const api = { MAX_ROWS, M_RE, pDate, pTime, pDur, header, noColsMonth, parse, monthsFor, titleName, emptyPick, sameName };
+// 0.1.51: אבחון רשימת העובדים לסניף (info.hrs.lst) – מספרים ומילים מהרשימה הלבנה בלבד; lstCap – כל lst עד max (1500) תווים
+const avg1 = (a, n) => (n ? Math.round((a / n) * 10) / 10 : null);
+const lst = (r) => Object.assign({ tot: r.tot != null ? r.tot : null, pages: r.pages || 0, noCtl: r.noCtl || 0, grid: r.grid ? 1 : 0, cnt: r.cnt || 0 }, r.pgErr ? { pe: r.pgErr } : {}, r.short ? { short: 1 } : {}, r.nh ? { nh: r.nh } : {},
+  Array.isArray(r.pgs) && r.pgs.length ? { pg: r.pgs } : {}, r.dg && Object.keys(r.dg.k || {}).length ? { ncK: r.dg.k } : {}, r.dg && (r.dg.rc || r.dg.rn) ? { ce: [avg1(r.dg.cc, r.dg.rc), avg1(r.dg.cn, r.dg.rn)] } : {});
+function lstCap(L, max) {
+  const M = max || 1500, len = () => JSON.stringify(L).length;
+  for (const x of L) if (len() > M && x.pg && x.pg.length > 6) { x.pgN = x.pg.length; x.pg = x.pg.slice(0, 3).concat(x.pg.slice(-3)); }
+  for (const x of L) if (len() > M && x.pg) x.pg = x.pg.map((p) => { const o = Object.assign({}, p); delete o.vr; delete o.total; delete o.pages; return o; });
+  for (const x of L) if (len() > M && x.ncK) delete x.ncK;
+  for (const x of L) if (len() > M && x.pg) { x.pgN = x.pgN || x.pg.length; delete x.pg; }
+  return L;
+}
+const api = { MAX_ROWS, lst, lstCap, M_RE, pDate, pTime, pDur, header, noColsMonth, parse, monthsFor, titleName, emptyPick, sameName };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.CxHours = api;
 })(typeof self !== 'undefined' ? self : this);

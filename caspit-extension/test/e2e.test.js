@@ -1706,10 +1706,11 @@ async function hrsOn(o) {
 }
 async function hrsOff() {
   srv.caps = null;
-  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgBack: null, hrsPgDup: null, hrsNoCtl: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
+  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgBack: null, hrsPgDup: null, hrsNoCtl: null, hrsLate: null, hrsHalf: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
   await sw.evaluate(async () => { await chrome.storage.local.remove(['caps', 'hrsSt']); await self.__cxTest.setupAlarms(); });
 }
 const byId = (up) => Object.fromEntries(up.emps.map((e) => [e.id, e]));
+const lst0 = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !['pg', 'pgN', 'ncK', 'ce'].includes(k))); // 0.1.51: בלי האבחון החדש
 test('0.1.14 שעות בסנכרון הלילי: אחרי המכירות (0.1.23: וההעלאות לכספית לפני שתיהן), שני סניפים, רק עובדים עם שעות; גלילה ברשימה; בלי לחיצות אסורות; בלי שמות בדיווח', async () => {
   await hrsOn();
   try {
@@ -1905,7 +1906,13 @@ test('0.1.45 שעות: רשימה מחולקת לעמודים עם שורות ש
     const r = await sw.evaluate(() => self.__cxTest.hrsRun());
     assert.equal(r.st, 'ok', JSON.stringify(r));
     assert.deepEqual(r.brs, [['יהודה הנשיא', 4, 2, 4], ['נחל לכיש', 4, 1, 1]], JSON.stringify(r));
-    assert.deepEqual(r.lst, [{ tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3 }, { tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3 }], JSON.stringify(r.lst));
+    assert.deepEqual(r.lst.map(lst0), [{ tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3 }, { tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3 }], JSON.stringify(r.lst));
+    // 0.1.51: pg – לכל עמוד n / nc / שורת הסיכום / vr ([aria-rowcount, נסרקו, לפי גובה]); ce – תאים לא ריקים; בלי ncK (אין שורות בלי הפקד); הכול קטן מ-1500
+    for (const x of r.lst) {
+      assert.deepEqual(x.pg, [{ n: 2, nc: 0, first: 1, last: 2, total: 4, page: 1, pages: 2, vr: [3, 2, 2] }, { n: 2, nc: 0, first: 3, last: 4, total: 4, page: 2, pages: 2, vr: [3, 2, 2] }], JSON.stringify(x));
+      assert.deepEqual(x.ce, [5, null]); assert.equal(x.ncK, undefined);
+    }
+    assert.ok(JSON.stringify(r.lst).length < 1500);
     const up = hrsUps(n0);
     assert.deepEqual(up.map((u) => u.br), ['יהודה הנשיא', 'נחל לכיש']);
     assert.deepEqual(up[0].emps.map((e) => e.id).sort(), ['12', '15'], '15 – בעמוד 2, בשורה שלא צוירה');
@@ -1927,7 +1934,9 @@ test('0.1.45 שעות: מגן – הרשימה נקראה חלקית ("הבא" �
     const run = async () => { const n0 = srv.calls.length; const r = await sw.evaluate(() => self.__cxTest.hrsRun()); return { r, up: hrsUps(n0) }; };
     let { r, up } = await run(); // 12 ו-15 נשלחים עם שורות (hrsSeen)
     assert.equal(r.st, 'ok', JSON.stringify(r));
-    assert.deepEqual(r.lst[0], { tot: 4, pages: 2, noCtl: 1, grid: 1, cnt: 3 }, JSON.stringify(r.lst)); assert.equal(r.brs[0][1], 3);
+    assert.deepEqual(lst0(r.lst[0]), { tot: 4, pages: 2, noCtl: 1, grid: 1, cnt: 3 }, JSON.stringify(r.lst)); assert.equal(r.brs[0][1], 3);
+    // 0.1.51: השורה בלי "שעות לעובד" – רק "עריכה" (לא ברשימה הלבנה → button בלבד), 5 תאים לא ריקים; בעמוד שלה (השני: 12,13 | 14,15) nc 1
+    assert.deepEqual([r.lst[0].ncK, r.lst[0].ce, r.lst[0].pg.map((p) => [p.n, p.nc])], [{ button: 1 }, [5, 5], [[2, 0], [1, 1]]], JSON.stringify(r.lst[0]));
     await ls({ hrsGone: '12' });
     ({ r, up } = await run());
     assert.equal(r.warn, undefined, JSON.stringify(r));
@@ -1938,7 +1947,7 @@ test('0.1.45 שעות: מגן – הרשימה נקראה חלקית ("הבא" �
     assert.equal(r.warn, 'hours-empty-list', JSON.stringify(r));
     assert.ok(up.every((u) => !('empty' in u)), JSON.stringify(up.map((u) => [u.br, u.empty])));
     assert.deepEqual(r.brs.map((x) => x.slice(0, 2)), [['יהודה הנשיא', 2], ['נחל לכיש', 2]]);
-    assert.deepEqual(r.lst[0], { tot: 4, pages: 1, noCtl: 0, grid: 1, cnt: 3, pe: 'stuck', short: 1 }, JSON.stringify(r.lst));
+    assert.deepEqual(lst0(r.lst[0]), { tot: 4, pages: 1, noCtl: 0, grid: 1, cnt: 3, pe: 'stuck', short: 1 }, JSON.stringify(r.lst));
     assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null);
     // סבב בדיקה 1: "הבא" חוזר אחורה (העמוד התחלף, אבל לא התקדם) → back, וה-row-index חוזר על עצמו בעמוד הבא → dup; בשניהם short ובלי empty
     await ls({ hrsPgStuck: null, hrsNoCtl: null, hrsVirt: null, hrsPg: '1', hrsPgBack: '1' });
@@ -1949,6 +1958,65 @@ test('0.1.45 שעות: מגן – הרשימה נקראה חלקית ("הבא" �
     ({ r, up } = await run());
     assert.equal(r.warn, 'hours-empty-list', JSON.stringify(r)); assert.ok(up.every((u) => !('empty' in u)));
     assert.deepEqual([r.lst[0].pe, r.lst[0].short, r.lst[0].pages, r.brs[0][1]], ['dup', 1, 2, 2], JSON.stringify(r.lst));
+    assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null);
+  } finally { await sw.evaluate(() => chrome.storage.local.remove('hrsSeen')); await hrsOff(); }
+});
+// ---------- 0.1.55: שורות "חצי מצוירות" ברשימת העובדים (כספית האמיתית: 18 שורות בלי "שעות לעובד" ועם ~3 תאים, והקריאה נעצרה ב-19 מתוך 25) ----------
+// כספית המדומה hrsLate=1500: כל שורה שמצוירת לראשונה – רק שם וכרטיס, בלי תא הפעולות; הכפתורים מופיעים אחרי 1.5 שניות.
+// השורה נבדקת שוב (זמנית), וכשהפקד מופיע – נקראת כעובד (pg[].late). שורה שבאמת אין בה "שעות לעובד" (hrsNoCtl) – עדיין noCtl, בלי short
+test('0.1.55 שעות: שורות שמצוירות בהדרגה בשני העמודים → כל העובדים נקראים (late), ושורה בלי "שעות לעובד" עדיין נספרת noCtl', async () => {
+  await hrsOn({ hrsPg: '2', hrsVirt: '1', hrsLate: '1500' });
+  try {
+    const run = async () => { const n0 = srv.calls.length; const r = await sw.evaluate(() => self.__cxTest.hrsRun()); return { r, up: hrsUps(n0) }; };
+    let { r, up } = await run();
+    assert.equal(r.st, 'ok', JSON.stringify(r));
+    assert.deepEqual(r.brs, [['יהודה הנשיא', 4, 2, 4], ['נחל לכיש', 4, 1, 1]], JSON.stringify(r));
+    assert.deepEqual(r.lst.map(lst0), [{ tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3 }, { tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3 }], JSON.stringify(r.lst));
+    for (const x of r.lst) {
+      assert.deepEqual(x.pg.map((p) => [p.n, p.nc, p.first, p.last]), [[2, 0, 1, 2], [2, 0, 3, 4]], JSON.stringify(x));
+      assert.ok(x.pg.some((p) => p.late > 0), 'שורה שנקראה קודם בלי הפקד והפקד הופיע: ' + JSON.stringify(x));
+      assert.deepEqual(x.ce, [5, null]); assert.equal(x.ncK, undefined);
+    }
+    assert.deepEqual(up.map((u) => u.br), ['יהודה הנשיא', 'נחל לכיש']);
+    assert.deepEqual(up[0].emps.map((e) => e.id).sort(), ['12', '15']);
+    assert.deepEqual(up[1].emps.map((e) => e.id), ['13']);
+    const m = curYm(), X = await caspitPage().evaluate(() => localStorage.getItem('hrsX') || '');
+    for (const br of ['יהודה הנשיא', 'נחל לכיש']) for (const id of ['12', '13', '14', '15']) assert.ok(X.includes(id + '|' + m + '|' + br + ';'), br + ' ' + id + ': ' + X);
+    assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null, 'רק "שעות לעובד", "יצוא לאקסל" של דף השעות ו"הבא"');
+    // שורה שבאמת אין בה "שעות לעובד" (14, בעמוד השני) – אחרי ההמתנה noCtl; הרשימה לא חלקית
+    await ls({ hrsNoCtl: '14', hrsX: null });
+    ({ r, up } = await run());
+    assert.equal(r.st, 'ok', JSON.stringify(r));
+    assert.deepEqual(lst0(r.lst[0]), { tot: 4, pages: 2, noCtl: 1, grid: 1, cnt: 3 }, JSON.stringify(r.lst)); assert.equal(r.brs[0][1], 3);
+    assert.deepEqual([r.lst[0].ncK, r.lst[0].ce, r.lst[0].pg.map((p) => [p.n, p.nc])], [{ button: 1 }, [5, 5], [[2, 0], [1, 1]]], JSON.stringify(r.lst[0]));
+    const st = JSON.stringify(await sw.evaluate(() => chrome.storage.local.get('hrsSt'))) + JSON.stringify(r.lst);
+    for (const w of HRS_NAMES) assert.ok(!st.includes(w), 'שם / שעה בחלון התוסף / באבחון: ' + w);
+  } finally { await sw.evaluate(() => chrome.storage.local.remove('hrsSeen')); await hrsOff(); }
+});
+// 0.1.55 סבב בדיקה 1: hrsHalf=<מזהים> – השורות נשארות "חצי מצוירות" (ag-grid שלא מסיים לצייר, למשל לשונית ברקע): לא noCtl ולא מוכרעות (nh),
+// הרשימה short ו-empty לא נשלח; הזמן מוגבל. עמוד אחד עם 3 שורות כאלה – תקציב ההמתנה לעמוד (10 שניות) נגמר, והשלישית לא מוכרעת מיד (לא noCtl)
+test('0.1.55 שעות: שורה שנשארת "חצי מצוירת" → nh ו-short, בלי empty, בזמן מוגבל; גם כשתקציב ההמתנה לעמוד נגמר', async () => {
+  await hrsOn({ hrsPg: '2', hrsVirt: '1' });
+  try {
+    srv.caps = ['hours', 'hours2'];
+    await sw.evaluate(async () => { await chrome.storage.local.remove('hrsSeen'); return chrome.storage.local.set({ caps: { today: false, uq: false, hours: true, hours2: true } }); });
+    const run = async () => { const n0 = srv.calls.length, t0 = Date.now(); const r = await sw.evaluate(() => self.__cxTest.hrsRun()); return { r, up: hrsUps(n0), ms: Date.now() - t0 }; };
+    let { r, up, ms } = await run(); // 12 ו-15 נשלחים עם שורות (hrsSeen)
+    assert.equal(r.st, 'ok', JSON.stringify(r)); assert.equal(r.lst[0].short, undefined, JSON.stringify(r.lst));
+    const ms0 = ms;
+    await ls({ hrsGone: '12', hrsHalf: '14' }); // 12 מועמד ל-empty; 14 (עמוד 2) לא מסיים להצטייר
+    ({ r, up, ms } = await run());
+    assert.equal(r.warn, 'hours-empty-list', JSON.stringify(r));
+    assert.ok(up.every((u) => !('empty' in u)), JSON.stringify(up.map((u) => [u.br, u.empty])));
+    assert.deepEqual(lst0(r.lst[0]), { tot: 4, pages: 2, noCtl: 0, grid: 1, cnt: 3, short: 1, nh: 1 }, JSON.stringify(r.lst));
+    assert.deepEqual(r.lst[0].pg.map((p) => [p.n, p.nc, p.nh || 0]), [[2, 0, 0], [1, 0, 1]], JSON.stringify(r.lst[0]));
+    assert.equal(r.lst[0].ncK, undefined, 'שורה לא מוכרעת – לא באבחון השורות בלי הפקד');
+    assert.ok(ms < ms0 + 60e3, `זמן מוגבל: ${ms} מול ${ms0}`);
+    await ls({ hrsPg: '4', hrsHalf: '12,13,14' }); // עמוד אחד: 3 שורות "חצי מצוירות" (5 שניות לכל אחת > 10 שניות לעמוד)
+    ({ r, up, ms } = await run());
+    assert.ok(up.every((u) => !('empty' in u)), JSON.stringify(up.map((u) => [u.br, u.empty])));
+    assert.deepEqual([r.lst[0].noCtl, r.lst[0].nh, r.lst[0].short, r.lst[0].pg.map((p) => [p.n, p.nc, p.nh])], [0, 3, 1, [[1, 0, 3]]], JSON.stringify(r.lst[0]));
+    assert.ok(ms < ms0 + 60e3, `זמן מוגבל: ${ms} מול ${ms0}`);
     assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null);
   } finally { await sw.evaluate(() => chrome.storage.local.remove('hrsSeen')); await hrsOff(); }
 });
@@ -1964,6 +2032,88 @@ test('0.1.45 שעות: המעבר לנחל לכיש לא נקלט → אבחון
     assert.equal(h2.code, 'hours-branch'); assert.ok(h2.brd && h2.brd.want === 'נחל לכיש', JSON.stringify(h2));
     assert.equal(await store0(), 'יהודה הנשיא');
   } finally { await hrsOff(); }
+});
+// ---------- 0.1.51: החלפת סניף דרך positive.bo.store_id (שיטה 'ls') ----------
+// כספית המדומה brFail=lost: בחירה בלחיצה / במקלדת לא נשמרת (בשני הכיוונים). brById=1: הסניף המוצג נקבע לפי positive.bo.store_id
+const LS_KEYS = ['positive.bo.store_id', 'Service.AutoEmployeeStore', 'brById'];
+const lsVals = () => caspitPage().evaluate((K) => Object.fromEntries(K.map((k) => [k, localStorage.getItem(k)])), LS_KEYS);
+const brIdsSet = (o) => sw.evaluate(async (x) => { await chrome.storage.local.remove(['brIds', 'brIdsAt']); if (x) await chrome.storage.local.set({ brIds: x }); }, o || null);
+const AUTO_EMP = '{"name":"ישראל ישראלי","tz":"012345678"}';
+test('0.1.51 שעות: הבחירה בלחיצה לא נשמרת, אבל כתיבה ל-positive.bo.store_id ואז טעינה מחדש מחליפה; אותם עובדים כמו ביהודה הנשיא → לא נשלח (ls.same); עובדים שונים → שעות משני הסניפים; החזרה דרך brLsUndo; brIds נלמד; מפתח אחר לא נגע', async () => {
+  await hrsOn({ hrsLink: '1', brFail: 'lost', brById: '1', 'positive.bo.store_id': '1', 'Service.AutoEmployeeStore': AUTO_EMP });
+  try {
+    await brIdsSet({ 'נחל לכיש': 2 }); // נלמד בעבר, כשעבדו בנחל לכיש; יהודה הנשיא – נלמד עכשיו (brNow)
+    // (א) סבב בדיקה 1: רשימת העובדים בנחל לכיש זהה לזו של יהודה הנשיא → אולי רק השם הוחלף: לא שולחים את נחל לכיש
+    let n0 = srv.calls.length;
+    let r = await sw.evaluate(() => self.__cxTest.hrsRun());
+    assert.equal(r.code, 'hours-branch', JSON.stringify(r));
+    assert.deepEqual(r.brd.ls, { ok: 1, same: 1 }, JSON.stringify(r.brd));
+    assert.deepEqual(hrsUps(n0).map((u) => u.br), ['יהודה הנשיא'].concat(r.m.length > 1 ? ['יהודה הנשיא'] : []));
+    assert.equal(r.lsUndo, 1, 'החזרה לסניף המקורי דרך brLsUndo');
+    assert.deepEqual(await lsVals(), { 'positive.bo.store_id': '1', 'Service.AutoEmployeeStore': AUTO_EMP, brById: '1' });
+    assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get('brLsUndo')).brLsUndo), undefined);
+    // (ב) עובדים שונים (hrsBrDiff: בנחל לכיש בלי 14) → נשלח
+    await ls({ hrsBrDiff: '1', brPicks: null });
+    n0 = srv.calls.length;
+    r = await sw.evaluate(() => self.__cxTest.hrsRun());
+    assert.equal(r.st, 'ok', JSON.stringify(r));
+    assert.deepEqual(r.brs.map((x) => x.slice(0, 3)), [['יהודה הנשיא', 4, 2], ['נחל לכיש', 3, 1]], JSON.stringify(r));
+    assert.deepEqual(r.brIds, { 'יהודה הנשיא': 1, 'נחל לכיש': 2 });
+    assert.equal(r.back, undefined, JSON.stringify(r.back)); assert.equal(r.lsUndo, 1);
+    assert.deepEqual([...new Set(hrsUps(n0).map((u) => u.br))], ['יהודה הנשיא', 'נחל לכיש']);
+    const m = curYm(), X = await caspitPage().evaluate(() => localStorage.getItem('hrsX') || '');
+    assert.ok(X.includes('13|' + m + '|נחל לכיש;'), X);
+    assert.deepEqual(await lsVals(), { 'positive.bo.store_id': '1', 'Service.AutoEmployeeStore': AUTO_EMP, brById: '1' }, 'חזרה ליהודה הנשיא; Service.AutoEmployeeStore לא השתנה');
+    assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get('brLsUndo')).brLsUndo), undefined, 'הרשומה נמחקה בחזרה');
+    assert.equal(await store0(), 'יהודה הנשיא', 'store לא נכתב (הבחירה בלחיצה לא נשמרה)');
+    assert.ok((await picks()).includes('נחל לכיש;'), 'השיטות הרגילות נוסו קודם');
+    const st = await sw.evaluate(() => chrome.storage.local.get(['brIds', 'brIdsAt']));
+    assert.deepEqual(st.brIds, { 'יהודה הנשיא': 1, 'נחל לכיש': 2 }); assert.ok(st.brIdsAt['יהודה הנשיא'] > 0, JSON.stringify(st));
+    const txt = JSON.stringify(r);
+    for (const w of ['ישראל', '012345678']) assert.ok(!txt.includes(w), 'ערך האחסון נחשף: ' + w);
+  } finally { await brIdsSet(); await ls({ brById: null, hrsBrDiff: null, 'positive.bo.store_id': null, 'Service.AutoEmployeeStore': null }); await sw.evaluate(() => chrome.storage.local.remove('brLsUndo')); await hrsOff(); }
+});
+test('0.1.51 (סבב בדיקה 1) wrong-page באמצע מעבר ls → הרשומה brLsUndo נשארת; בכניסה הבאה (brNow) הערך מוחזר, טעינה מחדש, והרשומה נמחקת', async () => {
+  await hrsOn({ hrsLink: '1', brFail: 'lost', brById: '1', 'positive.bo.store_id': '1', brLsOff: '2' });
+  try {
+    await brIdsSet({ 'נחל לכיש': 2 });
+    const r = await sw.evaluate(() => self.__cxTest.hrsRun());
+    assert.equal(r.code, 'wrong-page', JSON.stringify(r));
+    const u = await sw.evaluate(async () => (await chrome.storage.local.get('brLsUndo')).brLsUndo);
+    assert.deepEqual([u && u.prev, u && u.id], ['1', 2], JSON.stringify(u));
+    assert.equal(await caspitPage().evaluate(() => localStorage.getItem('positive.bo.store_id')), '2', 'הכתיבה נשארה (הלשונית עברה לקופה)');
+    await caspitPage().evaluate(() => localStorage.removeItem('brLsOff'));
+    const b = await sw.evaluate(() => self.__cxTest.brNow());
+    assert.deepEqual(b, { cur: 'יהודה הנשיא', undo: 1 });
+    assert.equal(await caspitPage().evaluate(() => localStorage.getItem('positive.bo.store_id')), '1');
+    assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get('brLsUndo')).brLsUndo), undefined);
+    assert.deepEqual(await sw.evaluate(() => self.__cxTest.brNow()), { cur: 'יהודה הנשיא', undo: 0 }, 'אין מה להחזיר');
+  } finally {
+    await brIdsSet(); await sw.evaluate(() => chrome.storage.local.remove('brLsUndo'));
+    await caspitPage().evaluate(() => { for (const k of ['brLsOff', 'brById', 'positive.bo.store_id']) localStorage.removeItem(k); });
+    await hrsOff();
+  }
+});
+test('0.1.51 שעות: הערך של נחל לכיש לא ידוע → לא נכתב כלום, השגיאה הרגילה (brd.ls why unk, sv0/sv1); הכתיבה לא עוזרת → הערך הקודם מוחזר, השגיאה הרגילה (brd.ls tried 1, ok 0, rb 1)', async () => {
+  await hrsOn({ hrsLink: '1', brFail: 'lost', 'positive.bo.store_id': '1', 'Service.AutoEmployeeStore': AUTO_EMP });
+  try {
+    await brIdsSet();
+    let r = await sw.evaluate(() => self.__cxTest.hrsRun());
+    assert.equal(r.code, 'hours-branch', JSON.stringify(r));
+    assert.deepEqual(r.brd.ls, { tried: 0, why: 'unk' }, JSON.stringify(r.brd));
+    assert.ok([r.brd.sv0, r.brd.sv1].every((v) => Array.isArray(v) && v.some((x) => x.k === 'positive.bo.store_id' && x.v === 1) && v.some((x) => x.k === 'Service.AutoEmployeeStore' && x.t === 'json' && !('v' in x))), JSON.stringify([r.brd.sv0, r.brd.sv1]));
+    assert.deepEqual(r.brIds, { 'יהודה הנשיא': 1 });
+    assert.deepEqual(await lsVals(), { 'positive.bo.store_id': '1', 'Service.AutoEmployeeStore': AUTO_EMP, brById: null }, 'לא נכתב כלום');
+    // brById כבוי: הכתיבה לא מחליפה סניף → מחזירים '1'
+    await brIdsSet({ 'יהודה הנשיא': 1, 'נחל לכיש': 2 });
+    r = await sw.evaluate(() => self.__cxTest.hrsRun());
+    assert.equal(r.code, 'hours-branch', JSON.stringify(r));
+    assert.deepEqual(r.brd.ls, { tried: 1, ok: 0, rb: 1, cur: 'יהודה הנשיא' }, JSON.stringify(r.brd));
+    assert.deepEqual(await lsVals(), { 'positive.bo.store_id': '1', 'Service.AutoEmployeeStore': AUTO_EMP, brById: null }, 'הערך הקודם הוחזר');
+    assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get('brLsUndo')).brLsUndo), undefined, 'הוחזר – הרשומה נמחקה');
+    assert.equal(await store0(), 'יהודה הנשיא');
+    assert.ok(!JSON.stringify(r).includes('012345678'));
+  } finally { await brIdsSet(); await ls({ 'positive.bo.store_id': null, 'Service.AutoEmployeeStore': null }); await hrsOff(); }
 });
 
 // ---------- 0.1.21: יתרות הקפה (hkSnap) ----------

@@ -772,7 +772,7 @@ function rawItems(items, neg) {
   if (!Array.isArray(items) || !items.length || items.length > mx) throw bad('bad-items', `פריטים: 1 עד ${mx}`);
   return items.map((it) => {
     if (!it || typeof it !== 'object' || Array.isArray(it)) throw bad('bad-items', 'פריט לא תקין');
-    onlyKeys(it, ['pid', 'n', 'qty', 'price', 'from', 'c', 'lb'], 'פריט');
+    onlyKeys(it, ['pid', 'n', 'qty', 'price', 'from', 'c', 'lb', 'sup', 'dk', 'lp', 'dp'], 'פריט');
     const o = { qty: qtyOf(it.qty) };
     if (it.pid != null && it.pid !== '') o.pid = idOf(it.pid, 'מוצר');
     else o.n = txt(it.n, 80, 'bad-items', 'שם הפריט', true);
@@ -788,8 +788,36 @@ function rawItems(items, neg) {
       if (it.c != null && it.c !== '') o.c = money(it.c, 'עלות');
       if (it.lb != null && it.lb !== '') { if (typeof it.lb !== 'string' || !BR_RE.test(it.lb)) throw bad('bad-br', 'סניף השורה לא תקין'); o.lb = it.lb; }
     }
+    // 16.12.2026 (שלב ב'): sup = ספק של שורה ידנית (מוצר שלא במלאי), עד 60 תווים
+    if (it.sup != null && it.sup !== '') { if (o.pid) throw bad('bad-items', 'ספק לשורה – רק בשורה ידנית'); o.sup = txt(it.sup, 60, 'bad-items', 'ספק'); }
+    Object.assign(o, lineDisc(it, o.price));
+
     return o;
   });
+}
+// 16.12.2026 (שלב ב'): איך מוצגת הנחה בשורה (רק תצוגה – המחיר לתשלום הוא price, כמו קודם; כל החישובים, המלאי והמגבלות לפי price).
+//   dk 'pct' – lp = המחיר לפני ההנחה, dp = אחוז (עד 2 ספרות): price = lp × (100 − dp) / 100 (סטייה עד אגורה). בחשבונית: מחיר lp, הנחה dp%.
+//   dk 'cust' – "הנחת לקוח": lp = המחיר הרגיל, price = מחיר הלקוח (נמוך ממנו). בחשבונית: מחיר רגיל lp, הנחת לקוח price.
+//   בלי dk – שורה רגילה ("שינוי מחיר" = רק price), כמו קודם.
+function lineDisc(it, price) {
+  const has = (v) => v != null && v !== '';
+  if (!has(it.dk)) { if (has(it.lp) || has(it.dp)) throw bad('bad-disc', 'הנחה בשורה: חסר סוג ההנחה'); return {}; }
+  if (it.dk !== 'pct' && it.dk !== 'cust') throw bad('bad-disc', 'הנחה בשורה: סוג לא תקין');
+  if (typeof price !== 'number' || price < 0) throw bad('bad-disc', 'הנחה בשורה: מחיר לא תקין');
+  const lp = money(it.lp, 'מחיר לפני הנחה');
+  if (!(lp > price)) throw bad('bad-disc', 'הנחה בשורה: המחיר אחרי ההנחה חייב להיות נמוך מהמחיר הרגיל');
+  if (it.dk === 'cust') { if (has(it.dp)) throw bad('bad-disc', 'הנחת לקוח – בלי אחוז'); return { dk: 'cust', lp }; }
+  const dp = it.dp;
+  if (typeof dp !== 'number' || !Number.isFinite(dp) || dp <= 0 || dp >= 100 || Math.abs(Math.round(dp * 100) - dp * 100) > 1e-6) throw bad('bad-disc', 'הנחה באחוזים: בין 0 ל-100');
+  if (Math.abs(Math.round(lp * (100 - dp)) - Math.round(price * 100)) > 1) throw bad('bad-disc', 'הנחה באחוזים: המחיר לא מתאים לאחוז');
+  return { dk: 'pct', lp, dp };
+}
+function discFix(items) {
+  for (const it of items) {
+    if (!it.dk) continue;
+    const ok = typeof it.lp === 'number' && it.lp > it.price && (it.dk !== 'pct' || Math.abs(Math.round(it.lp * (100 - it.dp)) - Math.round(it.price * 100)) <= 1);
+    if (!ok) { delete it.dk; delete it.lp; delete it.dp; }
+  }
 }
 // מחיר המוצר בסניף: bp[br] אם הוגדר, אחרת מחיר הבסיס (מוצר ישן בלי bp – בדיוק כמו קודם)
 const brPrice = (p, br) => (p && p.bp && typeof p.bp === 'object' && typeof p.bp[br] === 'number' ? p.bp[br] : (typeof (p && p.price) === 'number' ? p.price : 0));
@@ -804,6 +832,8 @@ function resolveItems(w, br, raw, prods, cfgSrc) {
     if (!it.pid) {
       const o = { n: it.n, qty: it.qty, price: it.price };
       if (it.c != null) o.c = it.c;
+      if (it.sup) o.sup = it.sup;
+      if (it.dk) Object.assign(o, it.dk === 'pct' ? { dk: it.dk, lp: it.lp, dp: it.dp } : { dk: it.dk, lp: it.lp });
       if (it.lb != null && it.lb !== br) o.lb = brOf(w, it.lb, 'סניף השורה'); // עובד – רק סניף שמותר לו
       return o;
     }
@@ -824,6 +854,7 @@ function resolveItems(w, br, raw, prods, cfgSrc) {
     }
     const o = { pid: it.pid, n: String(p.name || '').slice(0, 80), qty: it.qty, price: it.price != null ? it.price : brPrice(p, br) };
     if (from !== br) o.from = from;
+    if (it.dk && it.price != null) Object.assign(o, it.dk === 'pct' ? { dk: it.dk, lp: it.lp, dp: it.dp } : { dk: it.dk, lp: it.lp });
     return o;
   });
   return { items, warn, fixed };
@@ -986,6 +1017,58 @@ function snapCosts(items, costs, oldItems) {
   return items;
 }
 
+// 15.12.2026 (מבצעים בקנייה, משימה 2026-12-15_מבצעים-בחשבונית; החלטה: "רווח המבצע לפי כמות המבצע"): בסיום תמחור חשבונית (pricing.js)
+// היחידות שנקנו במבצע נכנסות למאגר prod/{id}/p/deal { q: יחידות שנשארו, u: רווח מבצע ליחידה, כולל מע"מ כמו העלות }. במלאי נשמרת העלות הרגילה,
+// כך ש-it.c = העלות הרגילה. הזמנה שמוכרת את המוצר לוקחת יחידות מהמאגר עד שנגמרות: בשורה dq = יחידות מבצע, du = רווח מבצע ליחידה
+// (רווח המבצע של השורה = dq × du, בנוסף לרווח הרגיל). עריכה – רק ההפרש (הקטנה מחזירה למאגר, הגדלה לוקחת עוד); ביטול – הכול חוזר.
+// הצעת מחיר ושורות שנוספו בסיום ההזמנה (ord-fin.js) לא לוקחות מהמאגר.
+async function loadDeals(tx, db, pids) {
+  const ids = [...new Set(pids)], m = new Map();
+  if (!ids.length) return m;
+  for (const s of await tx.getAll(...ids.map((id) => db.doc(`prod/${id}/p/deal`)))) {
+    const q = s.exists ? s.get('q') : null, u = s.exists ? s.get('u') : null;
+    m.set(s.ref.parent.parent.id, { q: isNum(q) && q > 0 ? q : 0, u: isNum(u) && u > 0 ? u : 0, ex: s.exists });
+  }
+  return m;
+}
+// מעדכן את השורות (dq / du) ומחזיר את מצב המאגר החדש לכל מוצר שהשתנה. בלי כתיבה – הכתיבה אחרי כל הקריאות.
+// לפי הכמות הכוללת של המוצר בהזמנה (סבב 1, ליקוי 1): הגדלה לוקחת מהמאגר רק את ההפרש; הקטנה מורידה קודם יחידות רגילות, ורק מה שחורג
+// מהכמות החדשה חוזר למאגר; בלי שינוי כמות – המאגר לא משתנה (גם בהזמנה ישנה בלי dq). keepOut – ביטול אחרי שהסחורה יצאה בלי החזרה למלאי:
+// יחידות המבצע לא חוזרות למאגר (ליקוי 7). du – רווח מבצע ליחידה, 4 ספרות אחרי הנקודה (ליקוי 4: העיגול לאגורות רק בסכום)
+function dealMove(items, oldItems, deals, keepOut) {
+  const r4 = (x) => Math.round(x * 10000) / 10000;
+  const old = new Map();
+  for (const it of oldItems || []) {
+    if (!it || !it.pid) continue;
+    const o = old.get(it.pid) || { q: 0, d: 0, v: 0 };
+    o.q = r3(o.q + (isNum(it.qty) && it.qty > 0 ? it.qty : 0));
+    if (isNum(it.dq) && it.dq > 0) { o.d = r3(o.d + it.dq); o.v += it.dq * (isNum(it.du) ? it.du : 0); }
+    old.set(it.pid, o);
+  }
+  const want = new Map();
+  for (const it of items) { if (!it || !it.pid) continue; delete it.dq; delete it.du; if (!want.has(it.pid)) want.set(it.pid, { L: [], q: 0 }); const w = want.get(it.pid); w.L.push(it); w.q = r3(w.q + (isNum(it.qty) && it.qty > 0 ? it.qty : 0)); }
+  const upd = new Map();
+  for (const pid of new Set([...old.keys(), ...want.keys()])) {
+    const o = old.get(pid) || { q: 0, d: 0, v: 0 }, w = want.get(pid), nq = w ? w.q : 0, ou = o.d ? o.v / o.d : 0;
+    const P = deals.get(pid);
+    let kq = Math.min(o.d, nq), kv = kq * ou;
+    if (P) {
+      let pq = P.q, pu = P.u;
+      const back = r3(o.d - kq);
+      if (back > 0 && !keepOut) { pu = (pq * pu + back * ou) / (pq + back); pq = r3(pq + back); }
+      else if (nq > o.q && pq > 0) { const take = Math.min(pq, r3(nq - o.q)); kv += take * pu; kq = r3(kq + take); pq = r3(pq - take); }
+      if (pq !== P.q || r4(pu) !== r4(P.u)) upd.set(pid, { q: pq, u: pq > 0 ? r4(pu) : 0 });
+    }
+    if (w && kq > 0) { // פיזור על שורות המוצר, כל שורה עד הכמות שלה
+      const du = r4(kv / kq);
+      let left = kq;
+      for (const it of w.L) { if (left <= 0) break; const t = Math.min(left, isNum(it.qty) && it.qty > 0 ? it.qty : 0); if (t > 0) { it.dq = r3(t); it.du = du; left = r3(left - t); } }
+    }
+  }
+  return upd;
+}
+const dealWrite = (tx, db, upd, now) => { for (const [pid, v] of upd) tx.set(db.doc(`prod/${pid}/p/deal`), Object.assign({ at: now }, v), { merge: true }); };
+
 // 12.11.2026 (תמחור חשבונית, שלב 5א; החלטה 3 + הבהרה): מוצר "רק קרטונים סגורים" (cto, עם ct ≥ 2) בהזמנה של לקוח סיטונאי (cust.wholesale) –
 // הכמות בשורה נשמרת במארזים (כמו תמיד) וחייבת להיות כפולה של ct. המחיר נשאר מחיר מארז, כך שסה"כ = קרטונים × ct × מחיר מארז,
 // והמלאי, הרווחיות והדוחות לא משתנים. בשורה כזו נשמר ct (מארזים בקרטון) – לתצוגה בקרטונים. לקוח רגיל / מוצר בלי ct תקין – כמו קודם.
@@ -1122,6 +1205,8 @@ function priceRun(w, items, raw, pc, pd, br, costs, keep, floorOk) {
     const base = AC.defPrice({ wp: pc.wp.get(it.pid), price: brPrice(p, br), vm: pc.vm, vat: pc.vat });
     const def = AC.defPrice({ cp: cpOf(pc, it.pid), wp: pc.wp.get(it.pid), price: brPrice(p, br), vm: pc.vm, vat: pc.vat });
     if (raw && raw[i] && raw[i].price == null) it.price = def;
+    // 16.12.2026 (בדיקה עצמאית, ליקוי 3): "המחיר הרגיל" בתצוגת ההנחה חייב להיות המחיר האמיתי של הלקוח בסניף (def, או המחירון בלי מחיר קבוע – base). אחרת התצוגה יורדת
+    if (it.dk && ![def, base].some((v) => Math.abs(AC.ag(v) - AC.ag(it.lp)) <= 1)) { delete it.dk; delete it.lp; delete it.dp; }
     if (AC.ag(it.price) !== AC.ag(def)) notes.push(`${it.n}: ₪${def} → ₪${it.price}`);
     if (w.role === 'manager' || floorOk === true || (keep && keep.has(it.pid + '|' + it.price + '|' + it.qty))) return;
     // סבב 2 (ליקויים 2, 3): מחיר קבוע לא מכשיר את עצמו (בודקים מול base); לקוח עסקי – לא מתחת לעלות גם בלי מגבלה
@@ -1248,6 +1333,7 @@ async function createCore(db, w, p) {
     if (wb.exists && wb.get('cust') !== custId) throw deny('ws-not-linked', 'מחיר הסיטונאי נטען ללקוח אחר. בחרו שוב את הלקוח');
     const prods = await loadProds(tx, db, raw.filter((x) => x.pid).map((x) => x.pid));
     const costs = await loadCosts(tx, db, raw.filter((x) => x.pid).map((x) => x.pid));
+    const deals = await loadDeals(tx, db, raw.filter((x) => x.pid).map((x) => x.pid)); // 15.12.2026: מאגר המבצעים
     const pc = await priceCtx(tx, db, custId, raw.filter((x) => x.pid).map((x) => x.pid), c);
     if (pc.blk && w.role !== 'manager') throw deny('cust-blocked', 'הלקוח חסום. רק מנהל יכול לפתוח לו הזמנה');
     discOk(w, disc, pc);
@@ -1262,7 +1348,9 @@ async function createCore(db, w, p) {
     const pnotes = fixed ? [] : priceRun(w, items, ppre ? ppre.raw2 : raw, pc, pd, br, costs, null, p.floorOk === true);
     if (ppre) promoPost(items, ppre, null);
     snapCosts(items, costs);
+    const dlu = dealMove(items, null, deals);
     cartons(items, pd, await isWs(tx, db, custId), null, cell);
+    discFix(items); // 16.12.2026: תצוגת הנחה בשורה שהמחיר שלה השתנה בדרך (מבצע וכו') – יורדת, המחיר נשאר
     if (!fixed) for (const it of items) if (it.pid && prods.get(it.pid).get('on') === false) throw pre('prod-off', `המוצר "${it.n}" לא זמין`);
     const ct = cell ? cellTotal(items, cell, plans) : { total: totalOf(items), calc: null };
     const total = ct.total;
@@ -1284,6 +1372,7 @@ async function createCore(db, w, p) {
     if (custId) doc.custId = custId;
     if (cell && cell.n + Object.keys(cell).length > 2) doc.cell = cell;
     tx.set(ref, doc);
+    dealWrite(tx, db, dlu, now);
     tx.set(seq, { n: no });
     tx.set(logRef(db, ref.id), logData(w, 'create', `₪${total}${doc.cell && doc.cell.n ? ` · ${doc.cell.n} קווים לניוד${doc.cell.ack ? ' (אושר למרות ניוד קודם)' : ''}` : ''}${disc ? ` · הנחה ${disc}%` : ''}${pnotes.length ? ' · מחיר שונה: ' + pnotes.join('; ') : ''}`));
     out = Object.assign({ id: ref.id, no, total, gross: doc.gross, dup: false, warn }, ct.calc ? { calc: ct.calc, hint: ct.hint || null } : {});
@@ -1337,7 +1426,7 @@ async function updateOrder(request) {
     // 3.12.2026 (החלטת בעל העסק): עריכה של הזמנה rv:1 שהשמירה שלה פגה (rsv.rel) ועוד לא יצאה/בוטלה – שומרים מלאי מחדש לכל הכמויות,
     // מאפסים את מצב השחרור (rel, wn) ואת ספירת 7 הימים (upd = עכשיו). יומן ההזמנה (act 'rsvre') ו-stockLog (why 'rsvre')
     const reRsv = isRv(d) && !rsvOn(d) && !!(d.rsv && d.rsv.rel) && !d.rsv.out && !d.rsv.cx;
-    let reDone = false;
+    let reDone = false, dlu = null; // dlu – 15.12.2026: מאגר המבצעים
     if (raw) {
       const oldItems = Array.isArray(d.items) ? d.items : [];
       const prods = await loadProds(tx, db, raw.filter((x) => x.pid).map((x) => x.pid).concat(oldItems.filter((x) => x.pid).map((x) => x.pid)));
@@ -1348,7 +1437,8 @@ async function updateOrder(request) {
       // 2.12.2026: הזמנה ששומרת מלאי – הבחירה "לפי המלאי" לא סופרת את השמירה של ההזמנה עצמה (היא משתחררת בעריכה)
       if (rsvOn(d)) for (const x of rsvMoves(d.br, oldItems.filter((y) => y && y.pid && pd.has(y.pid)), -1)) { const o = pd.get(x.pid); pd.set(x.pid, Object.assign({}, o, { r: Object.assign({}, o.r || {}, { [x.br]: r3(rOf(o, x.br) + x.rd) }) })); }
       let items;
-      if (site) items = siteLines(raw, oldItems);
+      const deals = await loadDeals(tx, db, raw.filter((x) => x.pid).map((x) => x.pid).concat(oldItems.filter((x) => x && x.pid).map((x) => x.pid))); // 15.12.2026: מאגר המבצעים
+      if (site) { items = siteLines(raw, oldItems); dlu = dealMove(items, oldItems, deals); }
       else {
       const costs = await loadCosts(tx, db, raw.filter((x) => x.pid).map((x) => x.pid));
       ({ items } = resolveItems(w, d.br, raw, pd, src));
@@ -1361,7 +1451,9 @@ async function updateOrder(request) {
       priceRun(w, items, ppre ? ppre.raw2 : raw, prc, pd, d.br, costs, new Set(oldItems.filter((x) => x && x.pid).map((x) => x.pid + '|' + x.price + '|' + x.qty)));
       if (ppre) promoPost(items, ppre, pkeep);
       snapCosts(items, costs, oldItems);
+      dlu = dealMove(items, oldItems, deals);
       cartons(items, pd, await isWs(tx, db, d.custId), oldItems, cell !== undefined ? cell : d.cell, d.cell);
+      discFix(items);
       }
       if (!isRv(d)) { // הזמנה ישנה – כמו קודם: המלאי הפיזי לפי ההפרש
         const mv = invert(moves(d.br, oldItems.filter((x) => !x.pid || prods.has(x.pid))), 'edit').concat(moves(d.br, items).map((x) => Object.assign(x, { why: x.why === 'order' ? 'order' : x.why })));
@@ -1419,6 +1511,7 @@ async function updateOrder(request) {
     if (note !== null) upd.note = note;
     if (cell !== undefined) { upd.cell = cell && cell.n + Object.keys(cell).length > 2 ? cell : FV().delete(); notes.push('פרטי ניוד'); }
     tx.update(ref, upd);
+    if (dlu) dealWrite(tx, db, dlu, Date.now());
     tx.set(logRef(db, id), logData(w, 'edit', notes.join('; ') || 'פרטים'));
     if (reDone) tx.set(logRef(db, id), logData(w, 'rsvre', `המלאי נשמר מחדש בעריכה (השמירה שוחררה ב-${new Date(d.rsv.rel).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' })}). ספירת ${RSV_DAYS} הימים מתחילה מחדש`));
   });
@@ -1708,6 +1801,7 @@ async function cancelCore(db, w, id, reason, restock, opt) {
     if (d.status === 'paid') mgr(w); // 18:56: "יצא למשלוח" – גם עובד; "שולם" (לפני משלוח) – מנהל, כמו קודם
     const items = Array.isArray(d.items) ? d.items : [];
     const prods = await loadProds(tx, db, items.filter((x) => x.pid).map((x) => x.pid));
+    const dlu = dealMove([], items, await loadDeals(tx, db, items.filter((x) => x && x.pid && isNum(x.dq) && x.dq > 0).map((x) => x.pid)), stkOut(d) && !(!d.shp || input.restock === true)); // 15.12.2026: יחידות המבצע חוזרות למאגר (לא כשהסחורה יצאה ולא חזרה למלאי)
     const undo = ['paid', 'out'].includes(d.status) ? await linesUndo(tx, db, id, s) : null; // 12.11.2026: ביטול הזמנה ששולמה מבטל גם את הניוד
     if (undo) undo();
     // 2.12.2026 (החלטה 3): הזמנה במודל החדש שהסחורה שלה עוד לא יצאה – רק משחררים את השמירה (שמירה שפגה – כלום). יצאה – כמו קודם (החלטה 21)
@@ -1717,6 +1811,7 @@ async function cancelCore(db, w, id, reason, restock, opt) {
     if (rel) applyRsv(tx, db, w, prods, rsvMoves(d.br, crLess(d, items.filter((x) => x.pid && prods.has(x.pid))), -1, 'rsvcancel'), { ord: id, no: d.no });
     if (['paid', 'out'].includes(d.status) && d.paid && d.paid.sup) tx.set(db.doc('ordpay/' + id), { st: 'void', upd: Date.now(), why: 'cancel' }, { merge: true });
     const now = Date.now();
+    dealWrite(tx, db, dlu, now);
     tx.update(ref, Object.assign({ status: 'cancel', cancel: Object.assign({ at: now, by: w.uid, reason, from: d.status }, d.shp ? { rs: back } : {}), upd: now }, rel ? { rsv: Object.assign({}, d.rsv, { on: false, cx: now }) } : {}));
     tx.set(logRef(db, id), logData(w, 'cancel', reason + (d.shp ? (back ? ' · הוחזר למלאי' : ' · בלי החזרה למלאי') : '') + (rel ? ' · המלאי השמור שוחרר' : '')));
     res = { ok: true, dup: false };
@@ -2231,13 +2326,13 @@ async function ordProfit(request) {
   const cur = new Map();
   for (let k = 0; k < need.length; k += 300) (await db.getAll(...need.slice(k, k + 300).map((id) => db.doc(`prod/${id}/p/cost`)))).forEach((s) => { if (s.exists && typeof s.get('cost') === 'number') cur.set(s.ref.parent.parent.id, s.get('cost')); });
   const ag = (x) => Math.round(x) / 100;
-  const T0 = { total: 0, cost: 0, profit: 0, miss: 0 };
+  const T0 = { total: 0, cost: 0, profit: 0, miss: 0, deal: 0 }; // deal – 15.12.2026: רווח ממבצע בקנייה (בנפרד מ-profit)
   const rows = L.map((o) => {
     const r = profitOf(o, cur, nc);
-    T0.total += r.total; T0.cost += r.cost; T0.profit += r.profit; T0.miss += r.miss;
-    return { id: o.id, no: o.no || 0, name: String((o.cust && o.cust.name) || '').slice(0, 60), at: o.at || 0, br: o.br || NB, st: o.status || '', total: ag(r.total), cost: ag(r.cost), profit: ag(r.profit), miss: r.miss };
+    T0.total += r.total; T0.cost += r.cost; T0.profit += r.profit; T0.miss += r.miss; T0.deal += r.deal || 0;
+    return Object.assign({ id: o.id, no: o.no || 0, name: String((o.cust && o.cust.name) || '').slice(0, 60), at: o.at || 0, br: o.br || NB, st: o.status || '', total: ag(r.total), cost: ag(r.cost), profit: ag(r.profit), miss: r.miss }, r.deal ? { deal: ag(r.deal) } : {});
   });
-  return { n: rows.length, total: ag(T0.total), cost: ag(T0.cost), profit: ag(T0.profit), miss: T0.miss, nc, paid: ag(paidA), paidN, rows };
+  return Object.assign({ n: rows.length, total: ag(T0.total), cost: ag(T0.cost), profit: ag(T0.profit), miss: T0.miss, nc, paid: ag(paidA), paidN, rows }, T0.deal ? { deal: ag(T0.deal) } : {});
 }
 
 // getCosts({ after? }) → { cost: { <pid>: עלות }, next? } – מנהל ועובד עם ord (החלטה 00:12: עובד רואה עלות בכל מקום).
@@ -2570,4 +2665,4 @@ const ARF = ['setOrderStatus', 'markOrderPaid']; // 15.11.2026 (שלב 4): מפ�
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall(BIG.includes(k) ? { timeoutSeconds: 540, memory: '512MiB' } : SEC.includes(k) ? { secrets: [CARD_ENC_KEY] } : AIF.includes(k) ? { secrets: [AI.GEMINI_API_KEY], timeoutSeconds: 60, memory: '512MiB' } : ARF.includes(k) ? { secrets: AR_SEC, timeoutSeconds: 120, memory: '512MiB' } : {}, wrap(k, f));
 Object.defineProperty(exports, '_core', { enumerable: false, value: { who, withBr, createCore, cancelCore, cleanCust, rawItems, prodClean, prodPut, catChk, NO_CAT, stockRef, priceRef, snapAll, ixDrop, qOf, r3, money, qtyOf, idOf, reqIdOf, onlyKeys, brOf, hasBranches, NB, ID_RE, bad, deny, pre, prodRows, prodBr, MAX_IMPORT, wipeAll, restoreAll, phsOf, MAX_PHS, custParts, CPART_KEYS, NAME_MAX, ADDR_MAX, digRun, cardLike, cardAt, NEXT, STATUSES, PAYABLE, PAY_METHODS, WS_SHOW, txt, totalOf, moves, invert, resolveItems, brPrice, catIdOf, priceCtx, cpPre, cpAlert, discIn, alJoin, opLines, opQty, OP_SURE, OP_GAP, applyMoves, loadProds, ordAccess, rOf, avOf, isRv, rsvOn, stkOut, rsvMoves, applyRsv, rsvExit, rsvDue, RSV_DAYS, crLess, crKey, logRef, logData, pickFin, isSite, siteNo, SITE_SRC, SITE_MAX_ITEMS,
   // 24.11.2026 (הצעת מחיר, quotes.js): ייצוא בלבד – אותו תמחור ואותו ניקוי כמו createCore, בלי שינוי התנהגות
-  priceRun, discOk, cartons, loadCosts, snapCosts, plain, freeHits, freeCheck, sums } });
+  priceRun, discOk, discFix, cartons, loadCosts, snapCosts, loadDeals, dealMove, dealWrite, plain, freeHits, freeCheck, sums } });

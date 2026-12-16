@@ -86,6 +86,7 @@ async function open(browser, www, cfg, email, w, perms) {
   await server(ctx, uid);
   if (perms) await ctx.route((u) => u.port === '8080' && new RegExp('/staff/' + uid + '$').test(u.pathname), (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ name: 'x', fields: { active: { booleanValue: true }, perms: { mapValue: { fields: Object.fromEntries(Object.entries(perms).map(([k, v]) => [k, { booleanValue: v }])) } } } }) }));
   await H.login(page, email);
+  await page.evaluate(() => localStorage.setItem('lp-pione', 'all')); // 15.12.2026: הבדיקה הזו – על רשימת כל השורות (pricing-one.js)
   await page.evaluate(() => { const sh = document.getElementById('sheet'); if (sh && !sh.hidden && typeof ACT.startBlank === 'function') ACT.startBlank(); if (window.PI) { PI.draftMs = 300; PI.beatMs = 700; } });
   await H.settle(page, 300);
   return { ctx, page };
