@@ -53,9 +53,15 @@ function cFind(q){const L=(C().L||[]).filter(c=>!c.mv);const R=L.map(c=>({c,s:cS
  return R.sort((a,b)=>b.s-a.s||String(a.c.name||'').localeCompare(String(b.c.name||''),'he')).slice(0,12).map(x=>x.c)}
 const cTag=c=>c.wholesale===true?'<span class="tag t1">לקוח עסקי</span>':'<span class="tag">פרטי</span>';
 const cSub=c=>[c.phone,c.ct&&c.wholesale===true?'איש קשר: '+c.ct:'',c.addr||[c.st,c.city].filter(Boolean).join(', '),c.vat?'ע.מ '+c.vat:''].filter(Boolean).map(esc).join(' · ');
-function cHitsH(){const q=F.q.trim();if(!q)return C().L?'':'<p class="note">טוען לקוחות…</p>';
+/* 16.12.2026 (בקשת בעל הפרויקט): השורה ריקה – הלקוחות האחרונים שהזמינו (מההזמנות שכבר נטענו), לחיצה = ישר להזמנה שלהם */
+const cHitH=(c,x)=>`<button type="button" class="li" data-a="oxfPick" data-id="${esc(c.id)}"><div class="m"><b>${esc(c.name||c.bn||'')}</b> ${cTag(c)}<small>${x?x+' · ':''}${cSub(c)}</small></div>${typeof ico==='function'?ico('chev','chev'):''}</button>`;
+function recentH(){const L=C().L||[],seen=new Set(),out=[];
+ [...(O.L||[])].filter(o=>o&&o.custId&&o.status!=='cancel').sort((a,b)=>(b.at||0)-(a.at||0)).forEach(o=>{if(out.length>=8||seen.has(o.custId))return;seen.add(o.custId);const c=L.find(x=>x.id===o.custId&&!x.mv);if(c)out.push([c,o])});
+ if(!out.length)return '';const d=t=>{try{return new Date(t).toLocaleDateString('he-IL',{day:'numeric',month:'numeric'})}catch(e){return ''}};
+ return `<div class="sec"><h3>לקוחות אחרונים</h3></div>`+out.map(([c,o])=>cHitH(c,o.at?'הזמנה אחרונה '+d(o.at):'')).join('')}
+function cHitsH(){const q=F.q.trim();if(!q)return C().L?recentH():'<p class="note">טוען לקוחות…</p>';
  if(!C().L)return '<p class="note">טוען לקוחות…</p>';
- const R=cFind(q);return R.length?R.map(c=>`<button type="button" class="li" data-a="oxfPick" data-id="${esc(c.id)}"><div class="m"><b>${esc(c.name||c.bn||'')}</b> ${cTag(c)}<small>${cSub(c)}</small></div>${typeof ico==='function'?ico('chev','chev'):''}</button>`).join('')
+ const R=cFind(q);return R.length?R.map(c=>cHitH(c)).join('')
   :'<p class="note">לא נמצא לקוח. אפשר להקים לקוח חדש.</p>'}
 const custH=()=>`<div class="card"><div class="oxf-row"><label class="f"><span>לקוח – שם, טלפון, כתובת, ע.מ או כל פרט אחר</span><input data-i="oxfQ" id="oxfq" value="${esc(F.q)}" autocomplete="off" enterkeyhint="search"></label><button type="button" class="btn" data-a="oxfNew">＋ לקוח חדש</button></div><div id="oxfhits">${cHitsH()}</div></div>`;
 INP.oxfQ=el=>{F.q=el.value;const h=document.getElementById('oxfhits');if(h)h.innerHTML=cHitsH();

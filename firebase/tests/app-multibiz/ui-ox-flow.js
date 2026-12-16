@@ -97,6 +97,9 @@ const ORG = M({ v: N(1), branches: A([M({ id: S('br1'), name: S('נחל לכיש
   const s1 = await screen('flow-1-לקוח', async () => { await page.evaluate(() => { window.__ox.draft = null; NAV = [{ v: 'home' }]; go('oxNew'); }); await H.settle(page, 400); });
   const v1 = await vis(); const t1 = await page.innerText('#main');
   check('1 מסך ראשון: רק שורת חיפוש לקוח וכפתור לקוח חדש; מגע/ניגודיות/גלילה', okAll(s1) && v1.length === 1 && v1[0] === 'oxfq' && /לקוח חדש/.test(t1) && !/מוצרים/.test(t1) && !/סה״כ/.test(t1), { v1, s1: sum(s1) });
+  const rc = await page.evaluate(() => ({ t: document.getElementById('oxfhits').innerText, ids: [...document.querySelectorAll('#oxfhits [data-a=oxfPick]')].map((b) => b.dataset.id) }));
+  await shot('flow-1-אחרונים');
+  check('1ב שורה ריקה: "לקוחות אחרונים" מההזמנות, לחיצה פותחת ישר את ההזמנה ללקוח', /לקוחות אחרונים/.test(rc.t) && rc.ids[0] === 't' + TZ && rc.ids.length === 1, rc);
   // 2. חיפוש לפי חלק משם, טלפון, עיר וע.מ – פרטי ועסקי
   const hit = async (q) => { await page.fill('#oxfq', q); await H.settle(page, 300); return page.evaluate(() => [...document.querySelectorAll('#oxfhits [data-a=oxfPick]')].map((b) => b.dataset.id)); };
   const hName = await hit('כהן'), hPh = await hit('050-1234567'), hCity = await hit('בני ברק'), hVat = await hit('514000001'), hTypo = await hit('מרכל'), hExact = await hit('משה כהן');
