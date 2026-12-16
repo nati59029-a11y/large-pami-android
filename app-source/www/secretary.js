@@ -278,7 +278,7 @@ function bub(m,i){if(m.role!=='a'){const t=String(m.text||''),q=t.startsWith('�
  const ideas=(m.ideas||[]).filter(x=>!(X.nr||{})[x.key]).map(x=>`<div class="card" style="margin:6px 0 0;padding:8px"><small>${esc(x.seen||'')}</small><button class="chip" data-a="secNr" data-k="${esc(x.key)}" style="min-height:40px;margin-top:4px">לא רלוונטי – לא להציע 90 יום</button></div>`).join('');
  const th=m.th&&X.st&&X.st.cfTh!=null?`<div class="card" style="margin:6px 0 0;padding:8px"><small><b>אושר ✓</b> סף התראת תזרים: ${esc(Number(X.st.cfTh).toLocaleString('he-IL'))} ₪</small></div>`:m.th&&X.st&&X.st.cfTh==null?`<div class="card" style="margin:6px 0 0;padding:8px"><small>סף מוצע להתראת תזרים: ${esc(Number(m.th).toLocaleString('he-IL'))} ₪</small><div class="row" style="margin-top:4px"><button class="chip" data-a="secTh" data-v="${esc(String(m.th))}" style="min-height:40px">לאשר את הסף</button><button class="chip" data-a="secThEd" style="min-height:40px">סף אחר</button></div></div>`:'';
  const cards=(m.cards||[]).map(c=>cardH(c,m.id)).join('');
- return `<div class="secmsg a${m.stale?' secwarn':''}">${tx}${cards}${fileH(m)}${sxH(m)}${src?`<details class="secsrc"><summary>מקורות (${(m.src||[]).length})</summary><ol style="margin:4px 0;padding-inline-start:18px;list-style:none">${src}</ol></details>`:''}${ideas}${th}${m.id?`<div class="secrow">${mrBtnH('chat',m.id)}</div>`:''}</div>`}
+ return `<div class="secmsg a${m.stale?' secwarn':''}">${tx}${cards}${fileH(m)}${sxH(m)}${src?`<details class="secsrc"><summary>מקורות (${(m.src||[]).length})</summary><ol style="margin:4px 0;padding-inline-start:18px;list-style:none">${src}</ol></details>`:''}${ideas}${th}${i==='prev'&&m.id?`<div class="secrow">${mrBtnH('chat',m.id)}</div>`:''}</div>`}/* 16.12.2026: בשיחה עצמה בלי "↩ תגובה" – ההודעה הבאה שכותבים היא התשובה; ב"צ'אט קודם" אין תיבת כתיבה, ולכן הכפתור נשאר */
 function chatH(S){const pct=Number.isFinite(S.pct)?S.pct:null,fin=!!secFinOk();
  const bar=`<div class="secbar" id="secBar"><span>${fin?'נתוני הכספים: מהמכשיר, נכונים ל-'+esc(fmtAt(Date.now())):S.mirror===false?'מראה הכספים כבוי':S.mirrorAt?'נתוני הכספים נכונים ל-'+esc(fmtAt(S.mirrorAt)):'אין נתוני כספים במכשיר הזה'}</span>${pct!=null?`<span id="secPct">ניצול החודש: <bdi dir="ltr">${pct}%</bdi></span>`:''}<button class="chip" data-a="secSet" style="min-height:36px;margin-inline-start:auto">הגדרות</button></div>`;
  const warn=S.saving?`<div class="card secwarn" id="secSaving"><small>${S.saving==='day'?'הגעתם לתקרת השימוש היומית – אפשר להמשיך מחר.':'הגעתם לתקרת השימוש החודשית – המזכירה במצב חיסכון עד תחילת החודש או הגדלת התקרה.'}</small></div>`:pct>=80?`<div class="card secwarn"><small>ניצלתם ${pct}% מתקרת השימוש החודשית.</small></div>`:'';
@@ -1972,7 +1972,7 @@ function mrH(){const back='<button class="btn g w" data-a="secMrBack" style="mar
  const L=R.rules;
  const log=R.log.length?R.log.map(x=>`<div class="secli"><p dir="auto">${x.st==='sent'?'נשלח ✓':'נכשל'} · ${esc(MRCH[x.ch]||x.ch)} · <bdi dir="ltr">${esc(x.to)}</bdi></p><small class="note">${esc(tm(x.t))} · ${x.mine?'לפי הכלל שלי':'לפי הכלל של '+esc(x.by)}${x.ri?': "'+esc(x.ri)+'"':''}</small></div>`).join(''):'<p class="note">עוד לא נשלח שום דבר לבד.</p>';
  return back+stopH()+`<div class="card" id="secMr"><p class="note" style="margin:0 0 6px">הכללים שלך גוברים על ברירת המחדל של המזכירה, אבל לא על כללי הבטיחות: תשלום או העברת כסף, מחיקת נתונים ושליחת סיסמאות או פרטים רגישים – תמיד באישור שלך. "עצור הכל" עוצר גם את השליחה לבד.</p>${R.br?'<p class="note" style="margin:0 0 6px">למנהל עם הגבלת סניפים אין כללים על מייל וווצאפ.</p>':''}
- ${L.length?L.map(mrRuleH).join(''):'<p class="note" style="margin:0">עוד אין כללים. בכל הודעה של המזכירה יש כפתור "↩ תגובה".</p>'}<p class="note" style="margin:6px 0 0">כלל ניתוב (למשל "חשבוניות מהיום – למסך לטיפול") קובע מה מופיע ב"מול העיניים" בצ'אט ומה עובר למסך "לטיפול" באפליקציה. בלי כלל – הכול בצ'אט.</p><small class="note" style="display:block;margin-top:6px">${L.length} מתוך ${R.max} כללים</small></div>
+ ${L.length?L.map(mrRuleH).join(''):'<p class="note" style="margin:0">עוד אין כללים. בהתראות, בטיוטות וב"צ\'אט קודם" יש כפתור "↩ תגובה".</p>'}<p class="note" style="margin:6px 0 0">כלל ניתוב (למשל "חשבוניות מהיום – למסך לטיפול") קובע מה מופיע ב"מול העיניים" בצ'אט ומה עובר למסך "לטיפול" באפליקציה. בלי כלל – הכול בצ'אט.</p><small class="note" style="display:block;margin-top:6px">${L.length} מתוך ${R.max} כללים</small></div>
  <div class="sec"><h3>נשלח לבד</h3></div><div class="card" id="secMrLog">${log}</div>`}
 CHG.secMrOn=async el=>{const on=!!el.checked;el.disabled=true;try{await fnCall('secLearn',{op:'set',id:el.dataset.id,on});toast(on?'הכלל פעיל':'הכלל כובה')}catch(e){el.checked=!on;mrErr(e)}finally{X.mrl=null;eyStale();rerender()}};
 CHG.secMrAu=el=>{const on=!!el.checked,id=el.dataset.id;const run=async()=>{el.disabled=true;try{await fnCall('secLearn',{op:'auto',id,on});toast(on?'מעכשיו לבד':'מעכשיו אשאל לפני כל שליחה')}catch(e){mrErr(e)}finally{X.mrl=null;rerender()}};
@@ -1994,7 +1994,7 @@ const css10=document.createElement('style');
 css10.textContent='.secey{margin:0 0 8px}.secey .secli{padding:8px 0}.secey .secli p{margin:0 0 2px}.secey .secrow .chip{min-height:44px}.secey .eyh{display:flex;justify-content:space-between;align-items:center;gap:8px}'
 +'.secey .secday{margin:10px 0 2px}.secdone b{color:var(--acc)}#secPrev .secday{text-align:center;font-size:.85rem}';
 document.head.appendChild(css10);
-TABS.splice(1,0,['eyes','מרכז שליטה'],['prev',"צ'אט קודם"]);/* 23.11.2026: "מול העיניים" הפך ל"מרכז שליטה" (sec-hub.js מוסיף חיבורים, פעולות מהירות ופריטי תשומת לב; כל יכולות "מול העיניים" נשארו כאן) *//* 15.11.2026: "מול העיניים" עבר ללשונית משלו – הצ'אט נפתח ריק בכל כניסה */
+TABS.splice(1,0,['prev',"צ'אט קודם"],['eyes','מרכז שליטה']);/* 16.12.2026: "צ'אט קודם" צמוד ל"שיחה" *//* 23.11.2026: "מול העיניים" הפך ל"מרכז שליטה" (sec-hub.js מוסיף חיבורים, פעולות מהירות ופריטי תשומת לב; כל יכולות "מול העיניים" נשארו כאן) *//* 15.11.2026: "מול העיניים" עבר ללשונית משלו – הצ'אט נפתח ריק בכל כניסה */
 const RKL={inv:'חשבוניות',rem:'תזכורות',note:'התראות',draft:'טיוטות תשובה',appr:'הצעות לאישור'},RDL={hold:'מסך "לטיפול" באפליקציה',tab:"רק בלשונית שלהן (לא בצ'אט)",chat:'לשונית "מול העיניים"'};
 const rtL=c=>'מעכשיו '+(RKL[c.kind]||'פריטים')+' ← '+(RDL[c.dest]||'');
 /* ---------- "מול העיניים" ---------- */
@@ -2041,14 +2041,16 @@ async function rtDo(el,no){const mid=el.dataset.mid,cid=el.dataset.id;if(!mid||!
 ACT.secRtOk=el=>rtDo(el,false);
 ACT.secRtNo=el=>rtDo(el,true);
 /* ---------- "צ'אט קודם": קריאה בלבד, 30 הודעות בכל פעם ---------- */
-async function pcLoad(){const P=X.pc;if(!P||P.b)return;P.b=1;const d={limit:30},o=(P.L||[]).find(m=>Number.isInteger(m.t));if(o)d.before=o.t;
+/* 16.12.2026: בכניסה – ישר לסוף, להודעה האחרונה; אחרי "הודעות קודמות" – נשארים על ההודעה שקראו (הישנות נוספות מעליה) */
+function pcScroll(first,fromEnd){const go=()=>{if(cur().v!=='sec'||X.tab!=='prev'||!document.getElementById('secPrev'))return;const H=document.documentElement.scrollHeight;window.scrollTo(0,first?H:Math.max(0,H-fromEnd))};go();if(first)setTimeout(go,120)}
+async function pcLoad(){const P=X.pc;if(!P||P.b)return;P.b=1;const first=!P.ld;const d={limit:30},o=(P.L||[]).find(m=>Number.isInteger(m.t));if(o)d.before=o.t;
  try{const r=await fnCall('secChatLoad',d),m=(r&&r.msgs||[]).filter(x=>!P.L.some(y=>y.id&&y.id===x.id));if(X.pc!==P)return;P.L=m.concat(P.L);P.more=r&&typeof r.more==='boolean'?r.more:m.length>=30;P.err=''}
- catch(e){P.err=e&&e.message||'השיחה לא נטענה'}finally{P.b=0;P.ld=1;if(cur().v==='sec'&&!typing())rerender()}}
+ catch(e){P.err=e&&e.message||'השיחה לא נטענה'}finally{P.b=0;P.ld=1;if(X.pc===P&&cur().v==='sec'&&!typing()){const fe=document.documentElement.scrollHeight-window.scrollY;rerender();if(X.tab==='prev'&&P.L.length)pcScroll(first,fe)}}}
 const dayH=t=>{try{return new Date(t).toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'numeric',year:'2-digit'})}catch(e){return ''}};
 function prevH(){const P=X.pc||(X.pc={L:[],b:0,more:true,err:'',ld:0});
  if(!P.ld){if(!P.b)pcLoad();return '<div class="empty">טוען…</div>'}
  if(P.err&&!P.L.length)return `<div class="card"><p class="note">${esc(P.err)}</p><button class="btn g w" data-a="secTab" data-v="prev">נסה שוב</button></div>`;
- let last='',h='';for(const m of P.L){const d=m.t?dayH(m.t):'';if(d&&d!==last){last=d;h+=`<div class="secday">${esc(d)}</div>`}h+=bub(m)}
+ let last='',h='';for(const m of P.L){const d=m.t?dayH(m.t):'';if(d&&d!==last){last=d;h+=`<div class="secday">${esc(d)}</div>`}h+=bub(m,'prev')}
  return `<p class="note" style="margin:0 0 6px">השיחות הקודמות – לקריאה בלבד. ${esc(X.st.name||'המזכירה')} זוכרת אותן גם כשהן לא מוצגות בצ'אט.</p>
  ${P.more&&P.L.length?`<button class="btn g w" data-a="secPcMore"${P.b?' disabled':''} style="margin-bottom:8px">הודעות קודמות</button>`:''}
  <div id="secPrev">${h||'<div class="empty">אין שיחה קודמת</div>'}</div>${P.err?`<p class="note">${esc(P.err)}</p>`:''}`}
