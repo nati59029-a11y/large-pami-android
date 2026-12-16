@@ -185,12 +185,23 @@ async function debts(a, ctx) {
   const L0 = q.docs.map((d) => d.data() || {}).filter((x) => x.st !== 'del' && Number.isFinite(+x.bal));
   if (!L0.length) return NA('אין עדיין יתרות לקוחות הקפה מכספית באפליקציה (הייבוא הראשון לא אושר, או שהרובוט עוד לא שלח). לא להמציא נתון.', 'no-data');
   const ids = [...new Set(L0.map((x) => x.cust).filter((c) => typeof c === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(c)))];
-  const names = new Map();
-  for (let i = 0; i < ids.length; i += 300) (await db.getAll(...ids.slice(i, i + 300).map((c) => db.doc('cust/' + c)), { fieldMask: ['name'] })).forEach((s) => { if (s.exists) names.set(s.id, clean(String(s.get('name') || ''), 60)); });
+  const names = new Map(), appBal = new Map();
+  // 16.12.2026 (החלטת בעל העסק): לקוח שיצא מהסנכרון אחרי עריכה באפליקציה (hkc.st 'man') – היתרה מהאפליקציה (cust.ar.bal), לא היתרה הישנה מכספית
+  for (let i = 0; i < ids.length; i += 300) (await db.getAll(...ids.slice(i, i + 300).map((c) => db.doc('cust/' + c)), { fieldMask: ['name', 'ar'] })).forEach((s) => {
+    if (!s.exists) return;
+    names.set(s.id, clean(String(s.get('name') || ''), 60));
+    const ar = s.get('ar'); if (ar && typeof ar === 'object' && Number.isFinite(+ar.bal)) appBal.set(s.id, +ar.bal);
+  });
   let day = '', at = 0;
-  const L = L0.map((x) => { if (typeof x.day === 'string' && x.day > day) day = x.day; at = Math.max(at, +x.at || 0); const nm = names.get(x.cust) || ('לקוח ' + clean(String(x.xc || ''), 12)); return { nm, k: key(nm), bal: R2((+x.bal) / 100), chk: x.st === 'chk' }; });
+  const L = L0.map((x) => {
+    const man = x.st === 'man';
+    if (!man) { if (typeof x.day === 'string' && x.day > day) day = x.day; at = Math.max(at, +x.at || 0); }
+    const nm = names.get(x.cust) || ('לקוח ' + clean(String(x.xc || ''), 12));
+    const ag = man ? (appBal.has(x.cust) ? appBal.get(x.cust) : 0) : +x.bal;
+    return { nm, k: key(nm), bal: R2(ag / 100), chk: x.st === 'chk', app: man };
+  });
   const out = { source: 'לקוחות הקפה מכספית – היתרה האחרונה שנקלטה' + (day ? ' (תמונה מ-' + day + ')' : '') };
-  const row = (x) => Object.assign({ customer: x.nm, balance: x.bal }, x.chk ? { pendingCheck: true } : {});
+  const row = (x) => Object.assign({ customer: x.nm, balance: x.bal }, x.chk ? { pendingCheck: true } : {}, x.app ? { fromApp: true } : {});
   if (a.customer !== undefined && a.customer !== null && a.customer !== '') {
     const r = pick(L, clean(String(a.customer)));
     if (r.many) return Object.assign(out, { ask: true, candidates: r.many.slice(0, CAND_MAX).map((x) => x.nm), note: 'יש כמה לקוחות בשם דומה. שאלי לאיזה מהם הכוונה.', _at: at || ctx.now });
@@ -203,7 +214,7 @@ async function debts(a, ctx) {
     out.top = deb.slice(0, lim).map(row);
     if (deb.length > lim) out.more = deb.length - lim;
   }
-  out.rule = 'balance בש"ח: חיובי = הלקוח חייב, שלילי = זכות ללקוח. pendingCheck = הלקוח ממתין לבדיקת התאמה באפליקציה. ציייני שהמקור הוא כספית ואת תאריך התמונה.';
+  out.rule = 'balance בש"ח: חיובי = הלקוח חייב, שלילי = זכות ללקוח. pendingCheck = הלקוח ממתין לבדיקת התאמה באפליקציה. ציייני שהמקור הוא כספית ואת תאריך התמונה. fromApp = הלקוח כבר לא מסונכרן מכספית (נערך באפליקציה) – היתרה מהאפליקציה; ציייני זאת.';
   out._at = at || ctx.now;
   return out;
 }
