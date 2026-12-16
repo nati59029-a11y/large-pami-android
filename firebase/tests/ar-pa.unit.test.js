@@ -62,7 +62,8 @@ describe('dateWhy – תאריך האסמכתא', () => {
 describe('aiOf – תשובת המודל מנוקה', () => {
   it('העברה בשקלים', () => {
     const a = P.aiOf({ method: 'transfer', amt: 1170.5, cur: 'ils', date: '2026-12-15', ref: '12-34 56', payer: 'משה‮' });
-    assert.deepEqual(a, { proof: true, method: 'transfer', amt: 1170.5, ag: 117050, date: '2026-12-15', cur: 'ILS', ref: '123456', payer: 'משה' });
+    assert.deepEqual(a, { proof: true, method: 'transfer', amt: 1170.5, ag: 117050, date: '2026-12-15', cur: 'ILS', ref: '123456', payer: 'משה',
+      via: '', to: { bank: '', branch: '', acct: '', name: '' } });
   });
   it('לא אסמכתא: other / חסר / קלט לא אובייקט', () => {
     assert.equal(P.aiOf({ method: 'other', amt: 5 }).proof, false);
@@ -131,6 +132,80 @@ describe('מזהים קבועים', () => {
   it('refKey – תלוי בלקוח; בלי מספר → ריק', () => {
     assert.notEqual(P.refKey('c1', '777'), P.refKey('c2', '777'));
     assert.equal(P.refKey('c1', ''), '');
+  });
+});
+
+describe('bankWhy – החלטה 8: הכסף הועבר לחשבון של העסק', () => {
+  const BK = { bankName: 'לאומי', branch: '812', acct: '45678877', holder: 'לארג׳ פעמי בע"מ' };
+  const NAME = 'לארג\' פעמי';
+  const ai = (o) => P.aiOf(Object.assign({ method: 'transfer', amt: 1170, cur: 'ILS', date: '2026-12-15', ref: '556677' }, o));
+  const bw = (o, bk, nm) => P.bankWhy(bk === undefined ? BK : bk, ai(o), nm === undefined ? NAME : nm);
+  it('aiOf – פרטי המוטב מנוקים; app → bank; via לא מוכר → ריק', () => {
+    const a = ai({ via: 'app', toBank: 'לאומי', toBranch: 812, toAcct: ' ***877 ', toName: 'לארג‮ פעמי' });
+    assert.equal(a.via, 'bank'); assert.deepEqual(a.to, { bank: 'לאומי', branch: '812', acct: '***877', name: 'לארג פעמי' });
+    assert.equal(ai({ via: 'paypal' }).via, '');
+    assert.deepEqual(ai({}).to, { bank: '', branch: '', acct: '', name: '' });
+  });
+  it('העברה בנקאית: חשבון תואם (גם עם מקפים / רווחים / אפסים מובילים) → מותר', () => {
+    for (const a of ['45678877', '45-678-877', ' 0045678877 ', '45 678 877']) assert.equal(bw({ via: 'bank', toAcct: a }), '', a);
+    assert.equal(bw({ via: 'bank', toAcct: '45678877', toBranch: '812' }), '');
+    assert.equal(bw({ via: 'bank', toAcct: '45678877', toBranch: '0812' }), '');
+    assert.equal(bw({ toAcct: '45678877' }), '', 'via לא ידוע – בדיקה לפי חשבון');
+  });
+  it('העברה בנקאית: חשבון שונה / סניף שונה → למנהל', () => {
+    assert.equal(bw({ via: 'bank', toAcct: '45678878' }), 'acct-diff');
+    assert.equal(bw({ via: 'bank', toAcct: '145678877' }), 'acct-diff', 'החשבון של העסק "מוכל" בחשבון אחר – לא מספיק');
+    assert.equal(bw({ via: 'bank', toAcct: '5678877' }), 'acct-diff');
+    assert.equal(bw({ via: 'bank', toAcct: '45678877', toBranch: '813' }), 'branch-diff');
+  });
+  it('חשבון מוסתר חלקית: הספרות הגלויות תואמות (לפחות 3) → מותר; אחרת למנהל', () => {
+    for (const a of ['***877', 'XXXXX877', '****8877', '45***877', '456xx', '•••• 877', '**-***-877']) assert.equal(bw({ via: 'bank', toAcct: a }), '', a);
+    assert.equal(bw({ via: 'bank', toAcct: '***878' }), 'acct-diff');
+    assert.equal(bw({ via: 'bank', toAcct: '46***877' }), 'acct-diff');
+    assert.equal(bw({ via: 'bank', toAcct: '***77' }), 'acct-short');
+    assert.equal(bw({ via: 'bank', toAcct: '45xxx' }), 'acct-short');
+    assert.equal(bw({ via: 'bank', toAcct: '*****7' }), 'acct-short');
+    assert.equal(bw({ via: 'bank', toAcct: '***877', toBranch: '999' }), 'branch-diff', 'מוסתר + סניף שונה');
+    assert.equal(bw({ via: 'bank', toAcct: '12***34***77' }), 'acct-diff', 'ספרות גלויות באמצע – לא נבדק, לא לבד');
+    assert.equal(bw({ via: 'bank', toAcct: '123456789***' }), 'acct-diff', 'יותר ספרות גלויות מאורך החשבון');
+  });
+  it('אין חשבון באסמכתא → למנהל (גם כשיש שם מוטב תואם)', () => {
+    assert.equal(bw({ via: 'bank' }), 'no-acct');
+    assert.equal(bw({ via: 'bank', toAcct: '***', toName: NAME }), 'no-acct');
+    assert.equal(bw({ toName: NAME }), 'no-acct');
+  });
+  it('ביט / פייבוקס: שם המוטב שווה לבעל החשבון או לשם העסק (גרשיים, רווחים, בע"מ) → מותר', () => {
+    for (const via of ['bit', 'paybox']) {
+      for (const n of ['לארג׳ פעמי בע"מ', "לארג' פעמי", 'לארג פעמי', '  לארג׳   פעמי  בע״מ ', 'לארג׳-פעמי']) assert.equal(bw({ via, toName: n }), '', via + ' ' + n);
+    }
+    assert.equal(bw({ via: 'bit', toName: 'Large Pami Ltd' }, Object.assign({}, BK, { holder: 'LARGE PAMI' })), '');
+    assert.equal(bw({ via: 'bit', toName: 'לארג פעמי' }, Object.assign({}, BK, { holder: '' })), '', 'בלי בעל חשבון – לפי שם העסק');
+  });
+  it('ביט / פייבוקס: שם דומה אבל שונה / מכיל / חסר → למנהל', () => {
+    for (const n of ['לארג פעמים', 'לארג', 'פעמי לארג', 'לארג פעמי סניף 2', 'מאפיית לארג פעמי', 'לארג פעמי 2']) assert.equal(bw({ via: 'bit', toName: n }), 'payee-diff', n);
+    assert.equal(bw({ via: 'bit' }), 'no-payee');
+    assert.equal(bw({ via: 'paybox', toName: '"" -' }), 'no-payee');
+    assert.equal(bw({ via: 'bit', toName: 'בע"מ' }, Object.assign({}, BK, { holder: 'בע"מ' }), ''), '', 'מילה אחת – לא נמחקת');
+    assert.equal(bw({ via: 'bit', toName: 'משה' }, BK, ''), 'payee-diff', 'שם עסק ריק לא מתאים לכל שם');
+    assert.equal(bw({ via: 'bit', toAcct: '45678877' }), 'no-payee', 'ביט – לפי שם בלבד');
+  });
+  it('אין פרטי בנק בהגדרות (או אין מספר חשבון) → אף קבלה לא לבד', () => {
+    for (const bk of [null, undefined, {}, [], { holder: NAME, bankName: 'לאומי' }, { acct: '' }, { acct: 'abc' }]) {
+      assert.equal(P.bankWhy(bk, ai({ via: 'bank', toAcct: '45678877' }), NAME), 'no-bank', JSON.stringify(bk));
+      assert.equal(P.bankWhy(bk, ai({ via: 'bit', toName: NAME }), NAME), 'no-bank');
+    }
+  });
+  it('paNo – הסיבה נכנסת לרשימה; כל סיבה חדשה עם הסבר בעברית', () => {
+    assert.deepEqual(no({ bankWhy: '' }), []);
+    for (const k of ['no-bank', 'no-acct', 'acct-short', 'acct-diff', 'branch-diff', 'no-payee', 'payee-diff']) {
+      assert.deepEqual(no({ bankWhy: k }), [k]);
+      assert.ok(/[א-ת]/.test(P.WHY[k]), k);
+    }
+    assert.ok(/פרטי חשבון בנק להעברה/.test(P.whyTxt(['no-bank'])));
+  });
+  it('ההנחיה מבקשת את פרטי המוטב', () => {
+    const PR = require('../functions/lib/prompts-ar');
+    for (const f of ['"via"', '"toBank"', '"toBranch"', '"toAcct"', '"toName"']) assert.ok(PR.paproof.includes(f), f);
   });
 });
 

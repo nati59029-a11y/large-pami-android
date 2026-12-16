@@ -10,7 +10,7 @@
 //     ועם האסמכתא → שליחה בערוץ המקור (אם afterIssue עוד לא שלח בו) → התראה למנהל. אחרת – התראה למנהל עם הסיבה (בלי קבלה).
 //   הרשומה בתור הספקים נסגרת כ"לא חשבונית – אסמכתא של לקוח" (st:'rej', rejBy:'auto', notInv:'payproof', pf).
 // תוכן הקובץ הוא מידע בלבד: הנמען לעולם לא נלקח מהקובץ – רק מהשולח המזוהה. הקבלה מופקת בשם המנהל שהדליק את המתג (pa.uid).
-// arproof/{pa…}.pa = { st:'rc'|'mgr'|'err', why[], cust, inv, amt (אגורות), rc, no, ai:{method,amt,cur,date,ref,payer}, rk, t }   src = { ch, from, in, inv }
+// arproof/{pa…}.pa = { st:'rc'|'mgr'|'err', why[], cust, inv, amt (אגורות), rc, no, ai:{method,amt,cur,date,ref,payer,via} (פרטי המוטב לא נשמרים), rk, t }   src = { ch, from, in, inv }
 // arcfg/pa_{יום} = { n, c:{ [custId]: n } } – מונה יומי נפרד (לא המונה של כלל הלקוח)
 const logger = require('firebase-functions/logger');
 const { FieldValue } = require('firebase-admin/firestore');
@@ -276,7 +276,8 @@ async function tryProof(db, id, x, data, o) {
   const dc = dayS.exists && dayS.get('c') && typeof dayS.get('c') === 'object' ? dayS.get('c') : {};
   const no = P.paNo({ stop: !!(st0 && typeof st0 === 'object' && st0.on === true), arOn: cfg.on === true, off: !!(offS.exists && offS.get('on') === true), auth: snd.auth, sus: snd.sus, old: snd.old,
     cust: { n: cards.length, blk: !!(one && card.blk === true) }, ai, dateWhy: P.dateWhy(ai.date, now), invD, match, refDup,
-    dupMail: busy, dayN: dayS.exists ? Number(dayS.get('n')) || 0 : 0, custDayN: cid ? Number(dc[cid]) || 0 : 0, ownerOk: own === true, perm: '' });
+    dupMail: busy, dayN: dayS.exists ? Number(dayS.get('n')) || 0 : 0, custDayN: cid ? Number(dc[cid]) || 0 : 0, ownerOk: own === true, perm: '',
+    bankWhy: P.AUTO_M.includes(ai.method) ? P.bankWhy(cfg.bank, ai, cfg.name) : '' }); // החלטה 8: הכסף הועבר לחשבון של העסק (פרטי הבנק לא נכתבים ליומן)
   // הרשאת בעל המתג לסוג 'doc' – רק כשכל השאר עבר (לא שואלים את המנהל שאלת הרשאה מיותרת), ואחר כך המונה היומי
   if (!no.length) { const pw = await PERM().blockWhy(db, pa.uid, 'doc', {}, 'קבלה אוטומטית מאסמכתא של לקוח'); if (pw) no.push('perm'); }
   if (!no.length) { const tk = await takeDay(db, cid, now); if (tk) no.push(tk); }
@@ -295,7 +296,7 @@ async function tryProof(db, id, x, data, o) {
   const off = !no.length && !RACE.includes(err) ? await failCount(db, !!res, now) : false;
   const invNo = match && match.inv ? ((opens[cid] || []).find((v) => v.id === match.inv) || {}).no : '';
   await db.doc('arproof/' + pid).set({ pa: { st, why: whyL.slice(0, 20), cust: cid, inv: (match && match.inv) || '', amt: ai.ag, rc: res ? res.id : '', no: res ? res.no : 0,
-    ai: { method: ai.method, amt: ai.amt, cur: ai.cur, date: ai.date, ref: ai.ref, payer: ai.payer }, rk, t: now } }, { merge: true });
+    ai: { method: ai.method, amt: ai.amt, cur: ai.cur, date: ai.date, ref: ai.ref, payer: ai.payer, via: ai.via }, rk, t: now } }, { merge: true });
   // הרשומה בתור הספקים – "לא חשבונית: אסמכתא של לקוח" (לא מופיעה בממתינות). האסמכתא עצמה נשמרה ב-arproof
   if (!(await o.live({ st: 'rej', k: 'unk', notInv: 'payproof', pf: pid, rejAt: now, rejBy: 'auto', el: false, why: ['type'], wk: FieldValue.delete(), qwt: FieldValue.delete(), purgeAt: now + SI.KEEP_DAYS * 864e5 }))) {
     logger.info('secretary-pa: queue item already rejected', { st });

@@ -27,7 +27,9 @@ const W = (uid, biz) => ({ uid, role: 'manager', bizId: biz || A, mine: null });
 const jpg = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('JFIF proof ' + (++SEQ) + ' ' + Date.now()), Buffer.alloc(300, 7)]);
 const midOf = (gid) => 'g' + crypto.createHash('sha256').update(gid).digest('hex').slice(0, 40);
 let REFN = 100000;
-const AI = (o) => Object.assign({ method: 'transfer', amt: 1170, cur: 'ILS', date: dayIL(Date.now()), payer: 'משה כהן', ref: String(++REFN) }, o || {}); // מספר אסמכתא שונה בכל אסמכתא
+// החלטה 8: פרטי הבנק של העסק (arcfg/main.bank). ברירת המחדל באסמכתא – העברה בנקאית לחשבון הזה (כל הבדיקות הקודמות רצות עם פרטים תואמים)
+const BANK = { bankName: 'לאומי', branch: '812', acct: '45678877', holder: 'עסק בדיקה בע"מ' };
+const AI = (o) => Object.assign({ method: 'transfer', amt: 1170, cur: 'ILS', date: dayIL(Date.now()), payer: 'משה כהן', ref: String(++REFN), via: 'bank', toBank: 'לאומי', toBranch: '812', toAcct: '45678877', toName: 'עסק בדיקה בע"מ' }, o || {}); // מספר אסמכתא שונה בכל אסמכתא
 const UNK = { type: 'unknown', type_confidence: 0.3, fields: {}, confidence: {} };
 
 // מייל המסמכים: transport מדומה. ווטסאפ: שליחה מדומה
@@ -45,7 +47,7 @@ async function seedBiz(d, b, biz, mgr) {
   b.set(d.doc(`b/${biz}/sec_perm/${mgr}`), { perm: { doc: { m: 'auto', t: 1 }, mail: { m: 'auto', t: 1 } } });
   b.set(d.doc(`b/${biz}/sec_cfg/wa`), { pnid: '1110001', num: '97230000000', stop: { on: false } });
   b.set(d.doc(`b/${biz}/ordcfg/main`), { vat: 18 });
-  b.set(d.doc(`b/${biz}/arcfg/main`), { on: true, name: 'עסק בדיקה', bn: '512345678', mail: 'biz@pa-biz.example', pa: { on: true, uid: mgr, at: 1, by: mgr, fail: 0 } });
+  b.set(d.doc(`b/${biz}/arcfg/main`), { on: true, name: 'עסק בדיקה', bn: '512345678', mail: 'biz@pa-biz.example', pa: { on: true, uid: mgr, at: 1, by: mgr, fail: 0 }, bank: BANK });
   b.set(d.doc(`b/${biz}/arcfg/off`), { on: true, bt: 'osek' }); // מצב רשמי
   b.set(d.doc(`b/${biz}/cust/c1`), { name: 'משה כהן', bn: 'משה כהן בע"מ', vat: '515555555', wholesale: true, terms: { b: 'eom', d: 30 }, phone: PHONE, phx: [PHONE], mail: CUST,
     cts: [{ n: 'הנהלת חשבונות', mail: CTS }, { n: 'בעל העסק', mail: BOSS }], at: 1, upd: 1, x: {} });
@@ -413,6 +415,77 @@ describe('תיקון סבב 2: אותו תשלום לא נרשם פעמיים (�
     assert.equal(await inBiz(A, (db) => SP.anyOpen(db)), false);
     await invOf(1170);
     assert.equal(await inBiz(A, (db) => SP.anyOpen(db)), true);
+  });
+});
+
+describe('החלטה 8: הכסף הועבר לחשבון הבנק של העסק', () => {
+  const noLeak = async () => { // פרטי הבנק (מספר חשבון / סניף) לא נכתבים ליומן ולא נשמרים באסמכתא
+    const lg = JSON.stringify(await coll(`b/${A}/sec_log`));
+    assert.ok(!lg.includes('45678877') && !lg.includes('877'.padStart(6, '*')), 'אין מספר חשבון ביומן');
+    for (const p of await coll(`b/${A}/arproof`)) assert.ok(!JSON.stringify(p.pa || {}).includes('45678877') && !JSON.stringify(p.pa || {}).includes('***'), 'אין פרטי מוטב באסמכתא');
+  };
+  it('העברה בנקאית – חשבון וסניף תואמים → קבלה (כמו קודם)', async () => {
+    await invOf(1170);
+    const f = await arrive({ ai: AI({ toAcct: '45-678-877', toBranch: '0812' }) });
+    assert.equal(f.w.pa, 'rc', JSON.stringify(f.w));
+    assert.equal((await proofOf(f.id)).pa.ai.via, 'bank');
+    await noLeak();
+  });
+  it('העברה בנקאית – חשבון מוסתר חלקית (***877) שתואם → קבלה; מוסתר שלא תואם → למנהל', async () => {
+    await invOf(1170);
+    assert.equal((await arrive({ ai: AI({ toAcct: '***877', toBranch: null }) })).w.pa, 'rc');
+    await seed(); await invOf(1170);
+    await toMgr(await arrive({ ai: AI({ toAcct: '***878' }) }), 'acct-diff');
+    await seed(); await invOf(1170);
+    await toMgr(await arrive({ ai: AI({ toAcct: '****77' }) }), 'acct-short');
+    await seed(); await invOf(1170);
+    await toMgr(await arrive({ ai: AI({ toAcct: '***877', toBranch: '813' }) }), 'branch-diff');
+    await noLeak();
+  });
+  it('העברה בנקאית – חשבון אחר → למנהל, עם הסבר בהתראה (בלי מספר החשבון)', async () => {
+    await invOf(1170);
+    const nt = await toMgr(await arrive({ ai: AI({ toAcct: '45678878' }) }), 'acct-diff');
+    assert.ok(nt.body.includes('מספר החשבון באסמכתא שונה'), nt.body);
+    assert.ok(!nt.body.includes('45678877') && !nt.body.includes('45678878'));
+    await noLeak();
+  });
+  it('העברה בנקאית / אפליקציית בנק / לא ידוע – בלי מספר חשבון באסמכתא → למנהל', async () => {
+    await invOf(1170);
+    await toMgr(await arrive({ ai: AI({ toAcct: null }) }), 'no-acct');
+    await seed(); await invOf(1170);
+    await toMgr(await arrive({ ai: AI({ via: 'app', toAcct: null }) }), 'no-acct');
+    await seed(); await invOf(1170);
+    await toMgr(await arrive({ ai: AI({ via: null, toAcct: null }) }), 'no-acct');
+  });
+  it('ביט – שם המוטב זהה לבעל החשבון (גרשיים, רווחים) או לשם העסק → קבלה', async () => {
+    await invOf(1170);
+    assert.equal((await arrive({ ai: AI({ via: 'bit', toAcct: null, toBranch: null, toName: '  עסק  בדיקה בע״מ ' }) })).w.pa, 'rc');
+    await seed(); await invOf(1170);
+    assert.equal((await arrive({ ai: AI({ via: 'paybox', toAcct: null, toBranch: null, toName: 'עסק בדיקה' }) })).w.pa, 'rc');
+  });
+  it('ביט / פייבוקס – שם דומה אבל שונה / מכיל / חסר → למנהל', async () => {
+    for (const n of ['עסק בדיקות', 'עסק', 'עסק בדיקה נוסף בע"מ']) {
+      await seed(); await invOf(1170);
+      await toMgr(await arrive({ ai: AI({ via: 'bit', toAcct: null, toName: n }) }), 'payee-diff');
+    }
+    await seed(); await invOf(1170);
+    await toMgr(await arrive({ ai: AI({ via: 'paybox', toAcct: null, toName: null }) }), 'no-payee');
+    await seed(); await invOf(1170);
+    await toMgr(await arrive({ ai: AI({ via: 'bit', toName: null }) }), 'no-payee'); // ביט – לפי שם בלבד, גם כשמופיע חשבון
+  });
+  it('אין פרטי בנק בהגדרות → אף קבלה לא לבד, והמנהל מקבל הסבר למלא אותם', async () => {
+    const c = await get(`b/${A}/arcfg/main`); delete c.bank; await put(`b/${A}/arcfg/main`, c);
+    await invOf(1170);
+    const nt = await toMgr(await arrive(), 'no-bank');
+    assert.ok(nt.body.includes('פרטי חשבון בנק להעברה') && nt.body.includes('מלאו'), nt.body);
+    await seed(); await invOf(1170);
+    const c2 = await get(`b/${A}/arcfg/main`); c2.bank = { bankName: 'לאומי', holder: 'עסק בדיקה' }; await put(`b/${A}/arcfg/main`, c2); // בלי מספר חשבון
+    await toMgr(await arrive({ ai: AI({ via: 'bit', toAcct: null, toName: 'עסק בדיקה' }) }), 'no-bank');
+  });
+  it('אשראי / צ\'ק – הסיבה היא אמצעי התשלום בלבד (לא נוספת סיבת חשבון)', async () => {
+    await invOf(1170);
+    const f = await arrive({ ai: AI({ method: 'card', toAcct: null }) });
+    assert.ok(f.w.why.includes('method') && !f.w.why.includes('no-acct'), JSON.stringify(f.w.why));
   });
 });
 

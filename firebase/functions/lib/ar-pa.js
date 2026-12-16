@@ -4,7 +4,8 @@
 //   agOf(v)            – סכום מה-AI (שקלים) → אגורות שלמות, או null (לא מספר / אפס / שלילי / יותר משתי ספרות אחרי הנקודה / מעל התקרה)
 //   matchOne(invs, ag) – בדיוק חשבונית פתוחה אחת של הלקוח עם יתרה ששווה בדיוק לסכום → { inv }; אחרת { why }
 //   dateWhy(d, now)    – תאריך האסמכתא: חסר / לא תקין / עתידי / ישן מ-30 יום → סיבה; תקין → ''
-//   aiOf(raw)          – תשובת המודל → { proof, method, amt, ag, date, cur, ref, payer } (נתונים בלבד, מנוקים)
+//   aiOf(raw)          – תשובת המודל → { proof, method, amt, ag, date, cur, ref, payer, via, to:{bank,branch,acct,name} } (נתונים בלבד, מנוקים)
+//   bankWhy(bank, ai, name) – החלטה 8: הכסף הועבר לחשבון של העסק (מספר חשבון / שם מוטב) → '' או סיבה
 //   paNo(x)            – כל הסיבות שבגללן לא מפיקים לבד (ריק = מותר), בסגנון autoNo של כלל לקוח (lib/sec-th.js)
 //   reqOf / proofIdOf / refKey – מזהים קבועים (ניסיון חוזר = אותה קבלה; אותו קובץ = אותה אסמכתא)
 // החלטות בעל הפרויקט (00-בקשה.md): לבד רק בהתאמה מדויקת לחשבונית פתוחה אחת, רק העברה (כולל ביט / פייבוקס / אפליקציית בנק), שולח רק לפי מייל / טלפון בכרטיס.
@@ -61,9 +62,60 @@ function aiOf(raw) {
   const method = PROOF_M.includes(r.method) ? r.method : 'other';
   const ag = agOf(r.amt);
   const cur = typeof r.cur === 'string' && /^[A-Za-z]{3}$/.test(r.cur.trim()) ? r.cur.trim().toUpperCase() : '';
-  return { proof: method !== 'other', method, amt: ag == null ? null : ag / 100, ag, date: typeof r.date === 'string' ? clean(r.date, 10) : '', cur, ref: refOf(r.ref), payer: clean(r.payer, 80) };
+  const via = VIA.includes(r.via) ? (r.via === 'app' ? 'bank' : r.via) : '';
+  const sv = (v, n) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : clean(v, n));
+  return { proof: method !== 'other', method, amt: ag == null ? null : ag / 100, ag, date: typeof r.date === 'string' ? clean(r.date, 10) : '', cur, ref: refOf(r.ref), payer: clean(r.payer, 80),
+    via, to: { bank: sv(r.toBank, 40), branch: sv(r.toBranch, 20), acct: sv(r.toAcct, 40), name: clean(r.toName, 80) } };
 }
-// x: { stop, off (רשמי), arOn (מסמכים פעילים), auth, sus, old, staff, cust:{ n, blk }, ai (aiOf), dateWhy, invD (תאריך החשבונית), match, refDup, dupMail, dayN, custDayN, ownerOk, perm (סיבת חסימה או '') }
+
+// ---------- החלטה 8 (16.12.2026): הכסף הועבר לחשבון של העסק (arcfg/main.bank) ----------
+// העברה בנקאית / אפליקציית בנק (או לא ידוע) – מספר החשבון של המוטב באסמכתא חייב להתאים (ספרות בלבד, בלי אפסים מובילים).
+//   מוסתר חלקית (***877 / 12***7) – הספרות הגלויות חייבות להתאים לתחילת / לסוף החשבון, ולפחות 3 גלויות. סניף – אם מופיע, חייב להתאים.
+// ביט / פייבוקס – שם המוטב חייב להיות שווה (מילים שלמות, אחרי ניקוי) לשם בעל החשבון או לשם העסק.
+// אין מספר חשבון בהגדרות – אף קבלה לא יוצאת לבד ('no-bank'). מחזיר '' (מותר) או סיבה
+const VIA = Object.freeze(['bank', 'app', 'bit', 'paybox']);
+const MASK_RE = /[*xX×•·●∙#]/;
+const dig = (v) => String(v == null ? '' : v).replace(/\D/g, '');
+const nz = (v) => dig(v).replace(/^0+/, '');
+const LEGAL = new Set(['בעמ', 'בע', 'ltd', 'inc', 'עמ', 'עפ']);
+// שם → מילים: בלי גרשיים / מירכאות / סימנים, רווחים מצומצמים, אותיות קטנות, בלי סיומת משפטית (בע"מ, Ltd) בסוף
+function nameWords(v) {
+  const w = String(v == null ? '' : v).normalize('NFKC').toLowerCase().replace(/["'`״׳\u2018\u2019\u201c\u201d]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+  while (w.length > 1 && LEGAL.has(w[w.length - 1])) w.pop();
+  return w;
+}
+const sameName = (a, b) => { const x = nameWords(a), y = nameWords(b); return x.length > 0 && x.join(' ') === y.join(' '); };
+function acctWhy(seen, acct) {
+  const raw = String(seen || '').trim();
+  if (!dig(raw)) return 'no-acct';
+  const A = nz(acct);
+  if (!MASK_RE.test(raw)) return nz(raw) === A ? '' : 'acct-diff';
+  // מוסתר חלקית: לכל היותר חלק גלוי בתחילה וחלק גלוי בסוף
+  const parts = raw.replace(/[\s\-–/.]/g, '').split(/[*xX×•·●∙#]+/);
+  if (parts.length > 2 && parts.slice(1, -1).some((g) => dig(g))) return 'acct-diff';
+  const head = MASK_RE.test(raw.trim()[0]) ? '' : dig(parts[0]);
+  const tail = parts.length > 1 ? dig(parts[parts.length - 1]) : '';
+  if (head.length + tail.length < 3) return 'acct-short';
+  if (head.length + tail.length > A.length) return 'acct-diff';
+  const full = dig(acct);
+  if (head && !(full.startsWith(head) || A.startsWith(head.replace(/^0+/, '')))) return 'acct-diff';
+  if (tail && !A.endsWith(tail)) return 'acct-diff';
+  return '';
+}
+function bankWhy(bank, ai, bizName) {
+  const b = bank && typeof bank === 'object' && !Array.isArray(bank) ? bank : {};
+  if (!/^\d{3,12}$/.test(String(b.acct || ''))) return 'no-bank';
+  const a = ai || {}, to = a.to || {};
+  if (a.via === 'bit' || a.via === 'paybox') {
+    if (!nameWords(to.name).length) return 'no-payee';
+    return sameName(to.name, b.holder) || sameName(to.name, bizName) ? '' : 'payee-diff';
+  }
+  const w = acctWhy(to.acct, b.acct);
+  if (w) return w;
+  if (dig(to.branch) && dig(b.branch) && nz(to.branch) !== nz(b.branch)) return 'branch-diff';
+  return '';
+}
+// x: { stop, off (רשמי), arOn (מסמכים פעילים), auth, sus, old, staff, cust:{ n, blk }, ai (aiOf), dateWhy, invD (תאריך החשבונית), match, refDup, dupMail, dayN, custDayN, ownerOk, perm (סיבת חסימה או ''), bankWhy (החלטה 8 – bankWhy() או '') }
 function paNo(x) {
   x = x || {};
   const out = [];
@@ -93,6 +145,7 @@ function paNo(x) {
   if (Number.isInteger(x.custDayN) && x.custDayN >= CUST_DAY_MAX) out.push('cust-day-cap');
   if (x.ownerOk !== true) out.push('owner');
   if (x.perm) out.push('perm');
+  if (x.bankWhy) out.push(x.bankWhy); // החלטה 8
   return [...new Set(out)];
 }
 // הסבר למנהל (התראה) – קצר, בעברית
@@ -106,6 +159,12 @@ const WHY = Object.freeze({
   'no-ref': 'לא זוהה מספר אסמכתא – אי אפשר לוודא שהתשלום לא נרשם כבר', 'date-before-inv': 'תאריך ההעברה לפני תאריך החשבונית', 'dup-mail': 'המייל כבר בטיפול (כלל לקוח / "תטפלי בזה")',
   'day-cap': 'הגעתם לתקרה היומית של קבלות אוטומטיות', 'cust-day-cap': 'הגעתם לתקרה היומית של קבלות אוטומטיות ללקוח הזה', owner: 'המנהל שהפעיל את המתג כבר לא מורשה',
   perm: 'אין הרשאה להפיק מסמכים לבד', fail: 'ההפקה נכשלה',
+  'no-bank': 'לא מולאו פרטי חשבון הבנק של העסק (בהגדרות אישור הזמנה – "פרטי חשבון בנק להעברה"). בלעדיהם אי אפשר לוודא שהכסף הגיע אליכם, ולכן קבלה לא יוצאת לבד. מלאו מספר חשבון כדי שהקבלות יצאו לבד',
+  'no-acct': 'באסמכתא לא מופיע מספר החשבון שאליו הועבר הכסף – אי אפשר לוודא שהועבר לחשבון של העסק',
+  'acct-short': 'מספר החשבון באסמכתא מוסתר כמעט כולו – אי אפשר לוודא שהועבר לחשבון של העסק',
+  'acct-diff': 'מספר החשבון באסמכתא שונה ממספר החשבון של העסק', 'branch-diff': 'מספר הסניף באסמכתא שונה מהסניף של העסק',
+  'no-payee': 'באסמכתא (ביט / פייבוקס) לא מופיע שם המוטב – אי אפשר לוודא שהכסף הועבר לעסק',
+  'payee-diff': 'שם המוטב באסמכתא (ביט / פייבוקס) לא זהה לשם בעל החשבון או לשם העסק',
 });
 const whyTxt = (no) => [...new Set((no || []).map((k) => WHY[k] || k))].join('; ');
 const sha = (s) => crypto.createHash('sha256').update(String(s), 'utf8').digest('hex');
@@ -116,4 +175,4 @@ function reqOf(custId, invId) { return 'pa' + sha(String(custId) + '|' + String(
 // מפתח לבדיקת "מספר אסמכתא שכבר שימש" – לקוח + מספר (לא נשמר המספר לבדו במפתח של לקוח אחר)
 function refKey(custId, ref) { return ref && ID_RE.test(String(custId || '')) ? sha(custId + '|' + ref).slice(0, 32) : ''; }
 
-module.exports = { AG_MAX, OLD_DAYS, DAY_MAX, CUST_DAY_MAX, FAIL_MAX, AUTO_M, PROOF_M, WHY, agOf, matchOne, dateWhy, refOf, aiOf, paNo, whyTxt, proofIdOf, reqOf, refKey };
+module.exports = { VIA, nameWords, sameName, acctWhy, bankWhy, AG_MAX, OLD_DAYS, DAY_MAX, CUST_DAY_MAX, FAIL_MAX, AUTO_M, PROOF_M, WHY, agOf, matchOne, dateWhy, refOf, aiOf, paNo, whyTxt, proofIdOf, reqOf, refKey };
