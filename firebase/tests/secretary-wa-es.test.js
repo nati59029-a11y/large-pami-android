@@ -323,6 +323,16 @@ describe('דף החיבור (GET) וקבלת התוצאה: state חד־פעמי,
     assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail' && l.note === 'cancel'));
     assert.equal((await coll('sec_waes')).length, 0);
   });
+  it('חזרה מ-Meta עם state שפג תוקפו (גם עם code וגם בביטול): נדחה ונמחק, בלי פנייה ל-Meta', async () => {
+    const m = meta();
+    for (const q of [{ code: m.code }, { error: 'access_denied' }]) {
+      const s = stateOf(await startUrl(M1, 'coexist'));
+      const [d] = await coll('sec_waes'); await put('sec_waes/' + d.id, Object.assign({}, d, { exp: Date.now() - 1 }));
+      assert.equal((await cbGet(Object.assign({ state: s }, q))).code, 400);
+      assert.equal((await coll('sec_waes')).length, 0);
+    }
+    assert.equal(WM.state.requests.length, 0);
+  });
   it('חזרה עם state לא מוכר / לא תקין: נדחה בלי פנייה ל-Meta', async () => {
     assert.equal((await cbGet({ code: 'CODE1', state: 'A'.repeat(43) })).code, 400);
     assert.equal((await cbGet({ code: 'CODE1', state: 'x' })).code, 400);
