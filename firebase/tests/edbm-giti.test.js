@@ -659,14 +659,13 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
   it('AI 6 (תיקון בודק): עד 2 עריכות לכל הריצה (הבקשה + השיפור האוטומטי יחד) – השלישית ב"לא בוצע" + "לטיפול"; פלט קטן – אזהרת האיכות נשארת; בלי זמן – לא מתחילים עריכה', async () => {
     await cfg(); await put(`b/${A}/edbc/_auto`, { on: true }); IMQ = [];
     const ops = [{ op: 'img.ai', d: 0, k: 'txt', from: 'מוישי', to: 'לבני' }, { op: 'img.ai', d: 0, k: 'erase', what: 'הכתם' }, { op: 'img.ai', d: 0, k: 'clean' }];
-    const aiF = aiR(PLAN1, [{ intent: 'edit', ops }, { intent: 'edit', ops: [{ op: 'img.ai', d: 0, k: 'erase', what: 'האיש' }] }]), aimg = imgOk(await solid(800, 600, { r: 0, g: 200, b: 0 })); // 13.12.2026: סף האזהרה 75 DPI – פלט 800×600 על A4 מלא ≈ 71 DPI (1024×768 ≈ 91, כבר לא מתחת לסף)
+    const aiF = aiR(PLAN1, [{ intent: 'edit', ops }, { intent: 'edit', ops: [{ op: 'img.ai', d: 0, k: 'erase', what: 'האיש' }] }]), aimg = imgOk(await solid(640, 480, { r: 0, g: 200, b: 0 })); // 17.12.2026: סף האזהרה 75 DPI – המשבצת 200×266.6 מ"מ, מסובבת: 800×600 ≈ 76 DPI (בלי אזהרה), 640×480 ≈ 61 DPI. (קודם: 800×600 על A4 מלא ≈ 71 DPI (1024×768 ≈ 91, כבר לא מתחת לסף)
     const o = await mailF('תשני מוישי ללבני, תמחקי את הכתם ותשפרי', await realJpg(1200, 900), { ai: aiF, aimg });
     assert.equal(o.r.auto, 'pv', JSON.stringify(o.r));
     assert.equal(IMQ.length, 2, 'שתי עריכות בלבד – גם בלי שיפור אוטומטי נוסף');
     const b = sent()[sent().length - 1].body;
     assert.ok(b.includes('• ' + AIM.DONE.txt) && b.includes('• ' + AIM.DONE.erase), b); assert.ok(b.includes('• ' + AIM.NODO.clean), b);
-    assert.ok(!b.includes(EM.TPL.aiAuto.d), 'בלי שיפור אוטומטי – התקרה של הריצה נוצלה'); if (!/באיכות נמוכה/.test(b)) { const [dm] = await edbmA(); const dr = dm && dm.pv && dm.pv.rv ? await get(`b/${A}/edbm/${dm.id}/rev/${dm.pv.rv}`) : null; console.log('DIAG-LOWQ ' + JSON.stringify({ pv: dm && dm.pv, aim: dm && dm.aim, spec: dr && dr.spec, low: dr && dr.spec ? [...EMC.lowImgs(dr.spec)] : null })); } // אבחון זמני (17.12.2026)
-    assert.match(b, /באיכות נמוכה/, 'פלט קטן (800×600) – אזהרת האיכות נשארת');
+    assert.ok(!b.includes(EM.TPL.aiAuto.d), 'בלי שיפור אוטומטי – התקרה של הריצה נוצלה'); assert.match(b, /באיכות נמוכה/, 'פלט קטן (640×480, ≈61 DPI) – אזהרת האיכות נשארת');
     let [m] = await edbmA();
     assert.equal(m.td.why, 'aiimg'); assert.match(m.td.txt, /יותר מ-2 עריכות/); assert.deepEqual(m.aim, { x0: 'f0', x1: 'f0' }); assert.equal(m.pv.xn, 2);
     // תקציב זמן: הטיפול "התחיל" מזמן – לא מתחילים עריכה, לנציג עם הסיבה
