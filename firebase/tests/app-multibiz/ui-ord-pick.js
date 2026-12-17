@@ -86,6 +86,11 @@ async function open(browser, www, who, calls, S) {
     await page.click('[data-a=oxPkYes1][data-n="0"]'); await page.click('[data-a=oxPkNo][data-n="1"]'); await H.settle(page, 150);
     const three = await page.evaluate(() => [...document.querySelectorAll('[data-a=oxPkAct][data-n="1"]')].map((b) => b.innerText.trim()));
     check(who + ' 3 "אין" → 4 אפשרויות (כולל "יש חלק", 17.12.2026)', JSON.stringify(three) === JSON.stringify(['להוריד מההזמנה', 'מוצר דומה', 'להזמין מספק', 'יש חלק']), three);
+    // 17.12.2026: "יש חלק" ישר בשורה, בלי לעבור דרך "אין"
+    await page.click('[data-a=oxPkPart][data-n="0"]'); await H.settle(page, 150);
+    const pt = await page.evaluate(() => ({ on: document.querySelector('[data-a=oxPkPart][data-n="0"]').getAttribute('aria-pressed'), no: document.querySelector('[data-a=oxPkNo][data-n="0"]').getAttribute('aria-pressed'), f: !!document.querySelector('[data-i=oxPkF][data-k=have]'), ov: document.documentElement.scrollWidth - innerWidth }));
+    check(who + ' 3א כפתור "יש חלק" בשורה: מסומן, שדה "כמה יש" נפתח, "אין" לא מסומן, בלי גלילה לרוחב', pt.on === 'true' && pt.no === 'false' && pt.f && pt.ov <= 0, pt);
+    await page.click('[data-a=oxPkYes1][data-n="0"]'); await H.settle(page, 150);
     await page.click('[data-a=oxPkAct][data-n="1"][data-k=rm]'); await page.click('[data-a=oxPkNo][data-n="2"]'); await H.settle(page, 100); await page.click('[data-a=oxPkAct][data-n="2"][data-k=ord]'); await H.settle(page, 150);
     const f2 = await page.evaluate(() => ({ sup: document.querySelector('[data-i=oxPkF][data-k=sup]').value, qty: document.querySelector('[data-i=oxPkF][data-k=qty]').value, rm: /הסכום ירד ב-/.test(document.getElementById('main').innerText) }));
     check(who + ' 4 להזמין: ספק מזוהה מהמוצר כברירת מחדל, כמות = הכמות בהזמנה; להוריד: "הסכום ירד"', f2.sup === 'ספק המפיות' && f2.qty === '3' && f2.rm, f2);
@@ -154,6 +159,44 @@ async function open(browser, www, who, calls, S) {
     const rq1 = await page.evaluate(() => window.__oxPick.PS.o3 && window.__oxPick.PS.o3.rq);
     const pv = await page.evaluate(() => ({ v: cur().v, n: document.querySelectorAll('[data-a=oxPkYes1]').length }));
     check(who + ' 11א ההזמנה השתנתה בינתיים (stale) → הודעה, טעינה מחדש, מסך סימון חדש (reqId חדש)', since(k, 'updateOrder').length === 1 && !!rq0 && !!rq1 && rq0 !== rq1 && pv.v === 'oxPick' && pv.n === 3, { rq0, rq1, pv });
+    // 7ב (17.12.2026): יש חלק ← "מה לעשות עם מה שחסר" (להוריד / להזמין מספק), כמה ספקים
+    await page.click('[data-a=oxPkAll]'); await H.settle(page, 100);
+    await page.click('[data-a=oxPkPart][data-n="2"]'); await H.settle(page, 150);
+    await page.fill('[data-i=oxPkF][data-k=have][data-n="2"]', '1');
+    const q0 = await page.evaluate(() => [...document.querySelectorAll('[data-a=oxPkRest][data-n="2"]')].map((b) => b.innerText.trim()));
+    k = calls.length; await page.click('[data-a=oxPkDone]'); await H.settle(page, 300);
+    const blocked = since(k, 'orderPick').length === 0;
+    await page.click('[data-a=oxPkRest][data-n="2"][data-k=ord]'); await H.settle(page, 150);
+    const f7 = await page.evaluate(() => ({ sup: document.querySelector('[data-i=oxPkF][data-k=sup][data-n="2"]').value, qty: document.querySelector('[data-i=oxPkF][data-k=qty][data-n="2"]').value }));
+    await page.fill('[data-i=oxPkF][data-k=have][data-n="2"]', '2'); const qf = await page.inputValue('[data-i=oxPkF][data-k=qty][data-n="2"]'); // הכמות להזמין עוקבת אחרי "כמה יש"
+    await page.fill('[data-i=oxPkF][data-k=have][data-n="2"]', '1'); f7.follow = qf === '1' && await page.inputValue('[data-i=oxPkF][data-k=qty][data-n="2"]') === '2';
+    await page.click('[data-a=oxPkSupAdd][data-n="2"]'); await H.settle(page, 150);
+    await page.fill('[data-i=oxPkF][data-k=sx][data-n="2"]', 'ספק נוסף');
+    if (who === 'w') await shot(page, 'יש-חלק-להזמין-360');
+    const ov7 = await ov(page);
+    k = calls.length; await page.click('[data-a=oxPkDone]'); await H.settle(page, 1500);
+    const op7 = since(k, 'orderPick')[0], m2 = op7 && op7.d.l[2];
+    check(who + ' 11ב יש חלק: שאלה "מה לעשות עם מה שחסר" (חובה); להזמין: ספק מהמוצר, כמות = היתרה, ספק נוסף; נשלח rest+sups; ההזמנה לא משתנה (בלי updateOrder); בלי גלילה לרוחב',
+      JSON.stringify(q0) === JSON.stringify(['להוריד מההזמנה', 'להזמין מספק']) && blocked && f7.sup === 'ספק המפיות' && f7.qty === '2' && f7.follow && !!m2 && m2.act === 'part' && m2.have === 1 && m2.rest === 'ord' && m2.qty === 2
+      && JSON.stringify(m2.sups) === JSON.stringify(['ספק המפיות', 'ספק נוסף']) && since(k, 'updateOrder').length === 0 && ov7 <= 0, { q0, blocked, f7, m2, ov7 });
+    await page.evaluate(() => { const d = document.getElementById('dlg'); if (d && d.open) closeDlg(); }); await H.settle(page, 100);
+    // 7ג (17.12.2026): "להזמין מספקים" – שורה עם שני ספקים מופיעה אצל שניהם; "הוזמן אצל" ספק אחד; שינוי כמות
+    SUP.push(doc('supord/s5', { ord: 'o4', no: 4, br: 'br1', n: 'כוסות', qty: 200, sup: 'ספק א', sups: ['ספק א', 'ספק ב'], st: 'open', at: T1 + 2 }));
+    await page.evaluate(() => { NAV = [{ v: 'home' }]; go('ox'); go('oxSup'); }); await H.settle(page, 300); await page.click('[data-a=oxSoRe]'); await H.settle(page, 1000);
+    const g7 = await page.evaluate(() => [...document.querySelectorAll('#main .sec h3')].map((h) => h.innerText.trim()));
+    const nOrd = await page.evaluate(() => document.querySelectorAll('[data-a=oxSoSt][data-id=s5][data-s=ord]').length);
+    const also = /רשום גם אצל: ספק ב/.test(await txt(page)) && /רשום גם אצל: ספק א/.test(await txt(page));
+    if (who === 'w') await shot(page, 'כמה-ספקים-360');
+    k = calls.length; await page.click('[data-a=oxSoSt][data-id=s5][data-s=ord][data-sup="ספק ב"]'); await H.settle(page, 500);
+    const so7 = since(k, 'supOrdSet')[0];
+    const after7 = await page.evaluate(() => ({ t: document.getElementById('main').innerText, n: document.querySelectorAll('[data-a=oxSoSt][data-id=s5][data-s=ord]').length }));
+    await page.click('[data-a=oxSoQty][data-id=s5]'); await H.settle(page, 200);
+    await page.fill('#dlg input[name=q]', '150'); k = calls.length; await page.click('#dlg button:not([type])'); await H.settle(page, 500);
+    const sq = since(k, 'supOrdSet')[0];
+    check(who + ' 11ג "להזמין מספקים": שני ספקים – השורה אצל שניהם עם "רשום גם אצל"; "הוזמן אצל ספק ב" → supOrdSet עם sup, ואצל א "הוזמן אצל ספק ב"; שינוי כמות → supOrdSet qty',
+      g7.includes('ספק א (1)') && g7.includes('ספק ב (1)') && nOrd === 2 && also && !!so7 && so7.d.st === 'ord' && so7.d.sup === 'ספק ב' && /הוזמן אצל ספק ב/.test(after7.t) && after7.n === 0 && !!sq && sq.d.qty === 150 && /כמות 150/.test(await txt(page)),
+      { g7, nOrd, also, so7: so7 && so7.d, n: after7.n, sq: sq && sq.d });
+    SUP.pop();
     // 8. הזמנה עם pk chg ישן (o4) – הכרטיס מציג באנר; הזמנה בלי pk – בלי באנר
     await card('o4'); const b4 = /ממתינים לאישור הלקוח/.test(await txt(page));
     check(who + ' 12 הזמנה עם שינויים שלא אושרו – באנר; "להזמין" בסיכום מוצג מתוך pk', b4, { b4 });

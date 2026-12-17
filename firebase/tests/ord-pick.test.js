@@ -123,6 +123,52 @@ describe('ליקוט – יש / להוריד / להזמין, סכום ומלאי
     assert.equal((await call('orderPickOk', E1, { id })).status, 'OK');
     assert.equal((await call('setOrderStatus', E1, { id, status: 'wait_pay' })).status, 'OK');
   });
+  it('יש חלק + להזמין את היתרה (17.12.2026): supord עם היתרה ושני ספקים, ההזמנה לא משתנה; rest לא מוכר ← bad-rest; בלי ספק ← no-sup', async () => {
+    const id = await mk([{ pid: 'pC', qty: 8, price: 5 }, { pid: 'pA', qty: 1, price: 10 }]);
+    const pk = (m) => call('orderPick', E1, { id, reqId: rid(), l: [Object.assign({ i: 0, ok: false, act: 'part', have: 5 }, m), { i: 1, ok: true }] });
+    assert.equal((await pk({ rest: 'x' })).reason, 'bad-rest');
+    assert.equal((await pk({ rest: 'ord', qty: 3, sups: ['א', 'ב', 'ג', 'ד', 'ה', 'ו'] })).reason, 'bad-sup', 'עד 5 ספקים');
+    const r = await pk({ rest: 'ord', qty: 3, sup: 'ספק א', sups: ['ספק א', 'ספק ב', 'ספק א'] });
+    assert.equal(r.status, 'OK', r.text); assert.equal(r.result.st, 'chg');
+    const o = await get(`b/${A}/ord/${id}`);
+    assert.equal(o.items[0].qty, 8, 'הכמות בהזמנה לא השתנתה');
+    assert.deepEqual(o.pk.l[0], { i: 0, ok: false, act: 'part', have: 5, rest: 'ord', so: r.result.so[0], sup: 'ספק א', sups: ['ספק א', 'ספק ב'], qty: 3 });
+    const so = await get(`b/${A}/supord/${r.result.so[0]}`);
+    assert.equal(so.qty, 3); assert.equal(so.sup, 'ספק א'); assert.deepEqual(so.sups, ['ספק א', 'ספק ב']); assert.equal(so.st, 'open');
+    // ההזמנה לא השתנתה בכוונה – סימון מחדש לפני "הלקוח אישר" נחסם (pick-pending, תיקון בודק)
+    assert.equal((await call('orderPick', E1, { id, reqId: rid(), l: [{ i: 0, ok: true }, { i: 1, ok: true }] })).reason, 'pick-pending');
+    // בלי ספק במוצר ובלי ספק בסימון ← no-sup; מוצר עם prod.sup ← ספק ברירת המחדל
+    const id2 = await mk([{ pid: 'pA', qty: 3, price: 10 }, { pid: 'pC', qty: 1, price: 5 }]);
+    const r2 = await call('orderPick', E1, { id: id2, reqId: rid(), l: [{ i: 0, ok: false, act: 'part', have: 1, rest: 'ord', qty: 2 }, { i: 1, ok: true }] });
+    assert.equal(r2.reason, 'no-sup');
+    // אפליקציה ישנה: בלי rest – כמו קודם (בלי supord)
+    assert.equal((await call('orderPickOk', E1, { id })).status, 'OK');
+    const r3 = await pk({});
+    assert.equal(r3.status, 'OK', r3.text); assert.deepEqual(r3.result.so, []);
+  });
+
+  it('supOrdSet (17.12.2026): "הוזמן" אצל ספק נרשם (osup) ולא נדרס; שינוי כמות; חזרה ל"להזמין" מוחקת; כמות בשורה שהגיעה ← so-closed', async () => {
+    const id = await mk([{ pid: 'pC', qty: 8, price: 5 }, { pid: 'pA', qty: 1, price: 10 }]);
+    const r = await call('orderPick', E1, { id, reqId: rid(), l: [{ i: 0, ok: false, act: 'ord', qty: 8, sups: ['ספק א', 'ספק ב'] }, { i: 1, ok: true }] });
+    assert.equal(r.status, 'OK', r.text);
+    const sid = r.result.so[0], P = `b/${A}/supord/${sid}`;
+    assert.equal((await call('supOrdSet', E1, { id: sid, st: 'ord', sup: 'ספק ג' })).reason, 'bad-sup', 'ספק שלא רשום במוצר');
+    assert.equal((await call('supOrdSet', E1, { id: sid, qty: 6 })).status, 'OK');
+    assert.equal((await get(P)).qty, 6);
+    assert.equal((await call('supOrdSet', E1, { id: sid, qty: 0 })).status === 'OK', false);
+    assert.equal((await call('supOrdSet', E1, { id: sid, st: 'ord', sup: 'ספק ב' })).status, 'OK');
+    assert.equal((await get(P)).osup, 'ספק ב');
+    assert.equal((await call('supOrdSet', E1, { id: sid, st: 'ord', sup: 'ספק א' })).reason, 'so-taken', 'השני מקבל הודעה');
+    assert.equal((await call('supOrdSet', E1, { id: sid, st: 'ord', sup: 'ספק ב' })).status, 'OK', 'אותו ספק שוב – בסדר');
+    assert.equal((await get(P)).osup, 'ספק ב', 'מי שהזמין ראשון נשאר');
+    assert.equal((await call('supOrdSet', E1, { id: sid, st: 'open' })).status, 'OK');
+    assert.equal((await get(P)).osup, undefined);
+    assert.equal((await call('supOrdSet', E1, { id: sid, st: 'done' })).status, 'OK');
+    assert.equal((await call('supOrdSet', E1, { id: sid, qty: 2 })).reason, 'so-closed');
+    assert.equal((await call('supOrdSet', E1, { id: sid })).reason, 'bad-status');
+    assert.equal(await q('pC', 'br1'), 2, 'לא משנה מלאי');
+  });
+
   it('הכול במלאי ← st ok, לא נחסם; הזמנה ישנה בלי pk – כמו היום', async () => {
     const id = await mk();
     const r = await call('orderPick', E1, { id, reqId: rid(), l: [0, 1, 2].map((i) => ({ i, ok: true })) });
