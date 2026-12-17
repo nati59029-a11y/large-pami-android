@@ -246,7 +246,7 @@ async function runHours(slot, months) {
       const run = await get('run').catch(() => null);
       if (P.isTerminal(run)) await (await api()).call('report', { run: U.rid('ch'), kind: 'run', st: 'fail', err: { code, msg: String(e.message || '').slice(0, 300), step: 'hours' }, steps: [], info: { hrs: months } }).catch(() => {});
     }
-    out = { slot, st: 'fail', at: Date.now(), m: months, code, msg: String((e && e.message) || '').slice(0, 200) };
+    out = Object.assign({ slot, st: 'fail', at: Date.now(), m: months, code, msg: String((e && e.message) || '').slice(0, 200) }, e && e.vis ? { vis: e.vis } : {}); // 0.1.58: אבחון הציור ברקע גם בכישלון
     if (code === 'bad-field' || code === 'bad-kind') await set({ caps: Object.assign((await get('caps')) || {}, { hours: false }) }); // שרת שלא מכיר – עד ה-poll הבא
   } finally { keepAlive(false); busy = false; }
   await set({ hrsSt: out });
@@ -398,6 +398,71 @@ async function inMain(tabId, func, args) {
   const [r] = await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func, args: args || [] });
   return r && r.result;
 }
+// 0.1.58 (כספית האמיתית 0.1.57: עמוד 1 – n:1, nh:18 גם אחרי ציור מחדש; עמוד 2 – n:0, nh:14): ההשערה (לא מאומת) – Chrome לא מריץ requestAnimationFrame
+// בלשונית מוסתרת, ו-ag-grid מצייר את התאים דרכו. ציור ברקע (החלטת בעל העסק): בלשונית של הרובוט בלבד (עולם MAIN), כשהיא מוסתרת – תחליף זמני ל-rAF /
+// cancelAnimationFrame שמריץ את ה-callbacks במקרו-משימה של MessageChannel (לא מוגבלת ברקע) עם performance.now(). קצב: "דלי" של עד 60 פריימים, מתמלא
+// פריים לכל 16ms; דלי ריק → setTimeout (מוגבל ברקע) – בלי לולאה שתופסת את המעבד. אידמפוטנטי (window.__cxBgP); המקור מוחזר כשהלשונית נעשית גלויה
+// ובסוף קריאת השעות (bgPaintOffIn). probe – בדיקה חד-פעמית (עד שנייה) אם rAF המקורי רץ, לפני ההתקנה. → { g (מזהה טעינת הדף), n, h, on, raf }
+const bgPaintIn = async (probe) => {
+  const W = window;
+  let S = W.__cxBgP;
+  if (!S) S = W.__cxBgP = { g: Math.random().toString(36).slice(2, 10), n: 0, on: 0, off: null };
+  const h = document.hidden ? 1 : 0;
+  let raf = null;
+  if (probe && !S.on) {
+    raf = await new Promise((res) => {
+      let done = false;
+      const fin = (v) => { if (!done) { done = true; res(v); } };
+      setTimeout(() => fin(0), 1000);
+      try { W.requestAnimationFrame(() => fin(1)); } catch (e) { fin(0); }
+    });
+  }
+  if (document.hidden && !S.on) {
+    const oR = W.requestAnimationFrame, oC = W.cancelAnimationFrame, q = new Map(), mc = new MessageChannel();
+    let id = 1e9, sched = false, tok = 60, tT = performance.now();
+    const flush = () => {
+      sched = false;
+      const t = performance.now(), L = [...q.values()];
+      q.clear();
+      for (const cb of L) { S.n++; try { cb(t); } catch (e) { setTimeout(() => { throw e; }); } }
+    };
+    mc.port1.onmessage = flush;
+    const kick = () => {
+      if (sched || !q.size) return;
+      sched = true;
+      const t = performance.now();
+      tok = Math.min(60, tok + (t - tT) / 16); tT = t;
+      if (tok >= 1) { tok--; mc.port2.postMessage(0); } else setTimeout(() => mc.port2.postMessage(0), 16);
+    };
+    const nR = function (cb) { if (!document.hidden || typeof cb !== 'function') return oR.call(W, cb); const i = ++id; q.set(i, cb); kick(); return i; };
+    const nC = function (i) { if (q.delete(i)) return; return oC.call(W, i); };
+    const onVis = () => { if (!document.hidden && S.off) S.off(); };
+    S.off = () => {
+      if (W.requestAnimationFrame === nR) W.requestAnimationFrame = oR;
+      if (W.cancelAnimationFrame === nC) W.cancelAnimationFrame = oC;
+      document.removeEventListener('visibilitychange', onVis);
+      S.on = 0; S.off = null;
+      kick(); // callbacks שכבר נרשמו – רצים פעם אחת
+    };
+    W.requestAnimationFrame = nR; W.cancelAnimationFrame = nC;
+    document.addEventListener('visibilitychange', onVis);
+    S.on = 1;
+  }
+  return { g: S.g, n: S.n, h, on: S.on, raf };
+};
+const bgPaintOffIn = () => { const S = window.__cxBgP; if (!S) return null; if (S.off) S.off(); return { g: S.g, n: S.n }; };
+// מצב הציור ברקע לקריאת שעות אחת (hoursAll): V.vis – { h, raf, sh, n } (מספרים בלבד, info.hrs.vis). selectors.json hours.bgPaint:false – כבוי
+const bgPaintNew = async () => ({ vis: { h: null, raf: null, sh: 0, n: 0 }, gs: {}, off: ((await sel()).hours || {}).bgPaint === false });
+async function bgPaint(tab, V) {
+  if (!V || V.off) return;
+  const r = await inMain(tab, bgPaintIn, [V.vis.raf == null]).catch(() => null);
+  if (!r) return;
+  if (V.vis.h == null) V.vis.h = r.h;
+  if (r.raf != null && V.vis.raf == null) V.vis.raf = r.raf;
+  if (r.on) V.vis.sh = 1;
+  bgPaintN(V, r);
+}
+const bgPaintN = (V, r) => { if (r && r.g) { V.gs[r.g] = Math.max(V.gs[r.g] || 0, +r.n || 0); V.vis.n = Object.values(V.gs).reduce((a, b) => a + b, 0); } };
 const peekIn = (p, guard) => (self.CxSel.onPath(window, guard) ? self.CxSel.peek(document, p, { win: window, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) }) : { wrong: true });
 const runFlowIn = (steps, vars, files, probe, guard) => self.CxSel.runSteps(steps, { doc: document, win: window, vars, files, probe, guard });
 const wrongPage = () => P.err('wrong-page');
@@ -1201,7 +1266,7 @@ function hrsFmt(R) {
 // → { emps:[{ id, nm, m:{ 'YYYY-MM': rows } }], seen, skip, out, pm:{ ok, bad, none, why } }
 // 0.1.51 (סבב בדיקה 1): sw – תוצאת המעבר לסניף (inBranchBack). מעבר דרך האחסון (m:'ls') → בדיקת השם המוצג אחרי כל טעינה של הרשימה / דף עובד ובסוף;
 // שם אחר → hours-branch (הסניף הזה לא נשלח). out.ls = 1 – להשוואת העובדים מול סניף ההתחלה (hoursAll)
-async function hoursBr(tab, months, sw) {
+async function hoursBr(tab, months, sw, V) {
   const H0 = (await sel()).hours || {}, max = Math.min(+H0.max || 300, 500), cur = months[months.length - 1];
   const chkNm = sw && sw.m === 'ls' ? (await brCfg()) : null, want = chkNm ? String(sw.br || '') : '';
   const chk = async () => {
@@ -1210,12 +1275,13 @@ async function hoursBr(tab, months, sw) {
     if (!r || r.cur !== want) throw P.err('hours-branch', `אחרי המעבר דרך האחסון מוצג סניף אחר (${(r && r.cur) || 'לא ידוע'} במקום ${want}) – השעות של ${want} לא נשלחו`, { brd: { want, tries: [], ls: { ok: 1, post: (r && r.cur) || '' } } });
   };
   const list = async () => {
+    await bgPaint(tab, V); // 0.1.58: לפני טעינת הרשימה – ההמתנה ל"שעות לעובד" (hrsList) כבר עם הציור ברקע (מעבר המסך הוא שינוי hash, בלי טעינה מחדש)
     const L = await runFlow(tab, 'hrsList', {}, null, true);
     if (!L.ok) throw P.err('hours-list', `רשימת העובדים לא נמצאה בכספית (צעד ${(L.miss || 0) + 1})`);
     await chk();
   };
   await list();
-  const scan = async (n) => { await guardBo(tab); const r = await inIso(tab, empIn, [GUARD, n, null]); if (r && r.wrong) throw wrongPage(); return r; };
+  const scan = async (n) => { await guardBo(tab); await bgPaint(tab, V); const r = await inIso(tab, empIn, [GUARD, n, null]); if (r && r.wrong) throw wrongPage(); return r; };
   const pgSig = async () => { await guardBo(tab); const r = await inIso(tab, empPgIn, [GUARD]).catch(() => null); if (r && r.wrong) throw wrongPage(); return r; };
   const same = (a, b) => (a.first != null || b.first != null ? a.first === b.first : a.page != null || b.page != null ? a.page === b.page : a.k0 === b.k0 && a.t0 === b.t0);
   const fwd = (q, b) => (q.first != null && b.first != null ? q.first > b.first : q.page != null && b.page != null ? q.page > b.page : true);
@@ -1227,6 +1293,7 @@ async function hoursBr(tab, months, sw) {
     const b = await pgSig();
     if (!b) return 'err';
     await guardBo(tab);
+    await bgPaint(tab, V); // 0.1.58: ציור ברקע – גם לעמוד שמצויר אחרי הלחיצה
     const k = await inIso(tab, back ? pvPrevIn : pvNextIn, [GUARD]).catch(() => null);
     if (k && k.wrong) throw wrongPage();
     if (!k || !k.done) return k ? (k.found ? String(k.err || 'refused').slice(0, 12) : 'not-found') : 'err';
@@ -1349,6 +1416,7 @@ async function hoursBr(tab, months, sw) {
       if (!pe && pgAt[row.pg] != null) { const q = await pgSig(); if (!q || q.first !== pgAt[row.pg]) pe = 'page'; }
       if (pe) { out.skip++; inList = false; continue; }
       await guardBo(tab);
+      await bgPaint(tab, V);
       const c = await inIso(tab, empIn, [GUARD, max, row.k, row.nm || '']);
       if (c && c.wrong) throw wrongPage();
       if (!c || !c.clicked) { out.skip++; inList = true; continue; }
@@ -1419,15 +1487,29 @@ async function hrsOpen(tab, id) {
 // wrong-page / needs-login / branch-restore – תמיד נזרקות. → { list:[{ br, r }], br: null | { code, msg, fmt? } }
 // 0.1.23: כמו המכירות – קודם הסניף שמוצג (start), אחר כך האחרים, וחזרה ל-start (כישלון בחזרה → back, לא עוצר).
 // הסניף המוצג לא זוהה → לא שולחים שעות בכלל (אחרת השעות היו נרשמות לסניף הלא נכון): br hours-branch.
+// 0.1.58: ציור ברקע (bgPaint) לכל קריאת השעות; המקור של rAF מוחזר בסוף, גם בשגיאה. A.vis / e.vis – האבחון (info.hrs.vis)
 async function hoursAll(tab, months) {
+  const V = await bgPaintNew();
+  try {
+    const A = await hoursAll0(tab, months, V);
+    if (!V.off) A.vis = V.vis;
+    return A;
+  } catch (e) {
+    if (e && typeof e === 'object' && !V.off) e.vis = V.vis;
+    throw e;
+  } finally {
+    if (!V.off) bgPaintN(V, await inMain(tab, bgPaintOffIn, []).catch(() => null));
+  }
+}
+async function hoursAll0(tab, months, V) {
   const B = await brCfg();
-  if (!B) return { list: [{ br: 'main', r: await hoursBr(tab, months) }], br: null, back: null };
+  if (!B) return { list: [{ br: 'main', r: await hoursBr(tab, months, null, V) }], br: null, back: null };
   brUndoN = 0;
   const start = await brNow(tab);
   if (!start) return { list: [], br: { code: 'hours-branch', msg: 'לא זיהינו איזה סניף מוצג בכספית – השעות לא נשלחו' }, back: null, undo: brUndoN };
-  const out = { list: [{ br: start, r: await hoursBr(tab, months) }], br: null, back: null };
+  const out = { list: [{ br: start, r: await hoursBr(tab, months, null, V) }], br: null, back: null };
   for (const name of B.names.filter((n) => n !== start)) {
-    const x = await inBranchBack(tab, name, start, (sw) => hoursBr(tab, months, sw && sw.m === 'ls' ? Object.assign({ br: name }, sw) : null));
+    const x = await inBranchBack(tab, name, start, (sw) => hoursBr(tab, months, sw && sw.m === 'ls' ? Object.assign({ br: name }, sw) : null, V));
     if (x.back) out.back = x.back;
     if (x.err) {
       const e = x.err, code = e && typeof e.code === 'string' ? e.code : 'tab';
@@ -1486,7 +1568,7 @@ const hrsLst = HR.lst, hrsLstCap = HR.lstCap; // 0.1.51: ב-lib/hours.js (בדי
 function hoursInfo(A, months) {
   const pm = A.list.reduce((a, x) => ({ ok: a.ok + x.r.pm.ok, bad: a.bad + x.r.pm.bad, none: a.none + x.r.pm.none, why: a.why || x.r.pm.why }), { ok: 0, bad: 0, none: 0, why: '' });
   return Object.assign({ m: months, brs: A.list.map((x) => [x.br, x.r.seen, x.r.emps.filter((e) => Object.keys(e.m).length).length, x.r.emps.reduce((s0, e) => s0 + Object.values(e.m).reduce((a, r) => a + r.length, 0), 0)]) },
-    months.length > 1 ? { pm } : {}, A.list.some((x) => x.zw) ? { warn: A.list.find((x) => x.zw).zw } : {}, A.list.some((x) => x.r.skip) ? { skip: A.list.reduce((a, x) => a + x.r.skip, 0) } : {}, A.list.some((x) => x.r.wrong) ? { wrong: A.list.reduce((a, x) => a + (x.r.wrong || 0), 0) } : {}, A.list.some((x) => x.r.paged) ? { paged: true } : {}, A.list.some((x) => x.r.ncol) ? { ncol: A.list.reduce((a, x) => a + (x.r.ncol || 0), 0) } : {}, A.list.length ? { lst: hrsLstCap(A.list.map((x) => hrsLst(x.r))) } : {}, A.ids && Object.keys(A.ids).length ? { brIds: A.ids } : {}, A.undo ? { lsUndo: A.undo } : {});
+    months.length > 1 ? { pm } : {}, A.list.some((x) => x.zw) ? { warn: A.list.find((x) => x.zw).zw } : {}, A.list.some((x) => x.r.skip) ? { skip: A.list.reduce((a, x) => a + x.r.skip, 0) } : {}, A.list.some((x) => x.r.wrong) ? { wrong: A.list.reduce((a, x) => a + (x.r.wrong || 0), 0) } : {}, A.list.some((x) => x.r.paged) ? { paged: true } : {}, A.list.some((x) => x.r.ncol) ? { ncol: A.list.reduce((a, x) => a + (x.r.ncol || 0), 0) } : {}, A.list.length ? { lst: hrsLstCap(A.list.map((x) => hrsLst(x.r))) } : {}, A.ids && Object.keys(A.ids).length ? { brIds: A.ids } : {}, A.undo ? { lsUndo: A.undo } : {}, A.vis ? { vis: A.vis } : {}); // 0.1.58: vis – אבחון הציור ברקע
 }
 
 // ---------- יתרות הקפה (0.1.21) ----------
@@ -1671,7 +1753,7 @@ const STEP = {
       const code = e && typeof e.code === 'string' ? e.code : 'tab';
       if (['wrong-page', 'needs-login'].includes(code)) throw e;
       run.flags.hrs = Object.assign({ code: /^hours-/.test(code) ? code : 'hours-fail', msg: String((e && e.message) || P.msgOf(code)).slice(0, 260) }, e && e.fmt ? { fmt: e.fmt } : {});
-      return Object.assign({ err: run.flags.hrs.code }, e && e.fmt ? { fmt: e.fmt } : {}); // 0.1.42: האבחון גם ב-info.hrs (מ-flags השרת שומר רק קוד והודעה)
+      return Object.assign({ err: run.flags.hrs.code }, e && e.fmt ? { fmt: e.fmt } : {}, e && e.vis ? { vis: e.vis } : {}); // 0.1.58: vis – אבחון הציור ברקע. 0.1.42: האבחון גם ב-info.hrs (מ-flags השרת שומר רק קוד והודעה)
     }
   },
   hk: (run) => hkStep(run), // 0.1.21: יתרות הקפה – כישלון לא מפיל את הריצה
@@ -3731,4 +3813,4 @@ const promoTest = async (h) => { const t = await ownTab(false); try { return awa
 // promoVals (0.1.33): ערכי המבצעים לבד (בלי כל ההיכרות), מרשימת המבצעים בכתובת הנתונה; יומן הרשת מודלק לפני ומכובה בסוף
 // הנעילה busy גם כאן (כמו runDisc): בלעדיה alarm של חצי שעה מריץ prodTick באותה לשונית באמצע הבדיקה. מחכים לריצה שכבר רצה (עד 10 דקות)
 const promoValsTest = async (h) => { for (const end = Date.now() + 600e3; busy && Date.now() < end;) await sleep(500); if (busy) return { st: 'busy' }; busy = true; let t; try { t = await ownTab(false); await inMain(t, () => window.__cxHook && window.__cxHook.discover(true)).catch(() => {}); return await promoVals(t, h || '#/advanced-promotions'); } finally { busy = false; await inMain(t, () => window.__cxHook && window.__cxHook.discover(false)).catch(() => {}); } };
-self.__cxTest = { nmTest, nmXml003, nmSend: null, cxSend: null, cxTab: null, cxXml, wpPost: null, wpOff: null, wpWarm, WP, stnLoop, stnCharge, stnToggle, handle, ppUrl, ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoSync, piAfter, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, brNow: brNowTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, updReq, reload: null, isBusy: () => busy };
+self.__cxTest = { nmTest, nmXml003, nmSend: null, cxSend: null, cxTab: null, cxXml, wpPost: null, wpOff: null, wpWarm, WP, stnLoop, stnCharge, stnToggle, handle, ppUrl, ppStart, ppStop, ppTick, ppSend, promoVals: promoValsTest, promoSync, piAfter, promoPush, promoPeek, promoTick, promo: promoTest, discBr: discBrTest, brNow: brNowTest, sel, trigger, tick, startAuto, resume, setupAlarms, startRun, pollOnce, updInfo, updTick, todayTick, hoursTick, prodTick, hrsRun: hrsRunTest, bgPaintT: { on: (t) => inMain(t, bgPaintIn, [true]), off: (t) => inMain(t, bgPaintOffIn, []) }, updReq, reload: null, isBusy: () => busy };
