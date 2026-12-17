@@ -380,7 +380,8 @@ const jpegDims = (page, b64) => page.evaluate(async (b) => { const bl = await fe
   }
 
   // ---- 7. מיני בבית: נבנה פעם אחת, לא נבנה מחדש בכל ציור, ונהרס ביציאה ----
-  await A.page.evaluate(() => { NAV = [{ v: 'home' }]; render(0); }); await sleep(2500);
+  await A.page.evaluate(() => { NAV = [{ v: 'home' }]; render(0); }); await sleep(800);
+  await A.page.waitForFunction(() => !!document.querySelector('#s3mini canvas'), null, { timeout: 15000 }).catch(() => {}); // 17.12.2026: במקום המתנה קבועה – בשרת הבדיקות האיטי 2.5 שניות לא תמיד הספיקו
   const m0 = await A.page.evaluate(() => ({ mc: window.__mc, md: window.__md, canvas: !!document.querySelector('#s3mini canvas') }));
   await A.page.evaluate(() => { rerender(); rerender(); rerender(); }); await sleep(800);
   const m1 = await A.page.evaluate(() => ({ mc: window.__mc, md: window.__md, canvas: !!document.querySelector('#s3mini canvas') }));
