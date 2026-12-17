@@ -86,6 +86,11 @@ async function open(browser, www, who, calls, S) {
     await page.click('[data-a=oxPkYes1][data-n="0"]'); await page.click('[data-a=oxPkNo][data-n="1"]'); await H.settle(page, 150);
     const three = await page.evaluate(() => [...document.querySelectorAll('[data-a=oxPkAct][data-n="1"]')].map((b) => b.innerText.trim()));
     check(who + ' 3 "אין" → 4 אפשרויות (כולל "יש חלק", 17.12.2026)', JSON.stringify(three) === JSON.stringify(['להוריד מההזמנה', 'מוצר דומה', 'להזמין מספק', 'יש חלק']), three);
+    // 17.12.2026: "יש חלק" ישר בשורה, בלי לעבור דרך "אין"
+    await page.click('[data-a=oxPkPart][data-n="0"]'); await H.settle(page, 150);
+    const pt = await page.evaluate(() => ({ on: document.querySelector('[data-a=oxPkPart][data-n="0"]').getAttribute('aria-pressed'), no: document.querySelector('[data-a=oxPkNo][data-n="0"]').getAttribute('aria-pressed'), f: !!document.querySelector('[data-i=oxPkF][data-k=have]'), ov: document.documentElement.scrollWidth - innerWidth }));
+    check(who + ' 3א כפתור "יש חלק" בשורה: מסומן, שדה "כמה יש" נפתח, "אין" לא מסומן, בלי גלילה לרוחב', pt.on === 'true' && pt.no === 'false' && pt.f && pt.ov <= 0, pt);
+    await page.click('[data-a=oxPkYes1][data-n="0"]'); await H.settle(page, 150);
     await page.click('[data-a=oxPkAct][data-n="1"][data-k=rm]'); await page.click('[data-a=oxPkNo][data-n="2"]'); await H.settle(page, 100); await page.click('[data-a=oxPkAct][data-n="2"][data-k=ord]'); await H.settle(page, 150);
     const f2 = await page.evaluate(() => ({ sup: document.querySelector('[data-i=oxPkF][data-k=sup]').value, qty: document.querySelector('[data-i=oxPkF][data-k=qty]').value, rm: /הסכום ירד ב-/.test(document.getElementById('main').innerText) }));
     check(who + ' 4 להזמין: ספק מזוהה מהמוצר כברירת מחדל, כמות = הכמות בהזמנה; להוריד: "הסכום ירד"', f2.sup === 'ספק המפיות' && f2.qty === '3' && f2.rm, f2);
