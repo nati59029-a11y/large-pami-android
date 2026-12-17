@@ -105,6 +105,24 @@ describe('ליקוט – יש / להוריד / להזמין, סכום ומלאי
     const lg = await coll(`b/${A}/ord/${id}/log`);
     assert.equal(lg.filter((x) => x.act === 'pick').length, 1); assert.equal(lg.filter((x) => x.act === 'pickok').length, 1);
   });
+  // 17.12.2026 (בקשת בעל העסק): "יש חלק" – השורה נשארת עם הכמות שיש, הסכום והשמירה יורדים לפי ההפרש
+  it('יש חלק: have נשמר בסימון; כמות לא תקינה ← bad-have; updateOrder עם הכמות שיש ← סכום ומלאי; נחסם עד "הלקוח אישר"', async () => {
+    const id = await mk([{ pid: 'pC', qty: 8, price: 5 }, { pid: 'pA', qty: 1, price: 10 }]);
+    assert.equal(await q('pC', 'br1'), 2);
+    const pk1 = (hv) => call('orderPick', E1, { id, reqId: rid(), l: [{ i: 0, ok: false, act: 'part', have: hv }, { i: 1, ok: true }] });
+    for (const hv of [8, 9]) assert.equal((await pk1(hv)).reason, 'bad-have', 'have ' + hv);
+    for (const hv of [0, -1, 'x']) assert.notEqual((await pk1(hv)).status, 'OK', 'have ' + hv);
+    const r = await call('orderPick', E1, { id, reqId: rid(), l: [{ i: 0, ok: false, act: 'part', have: 5 }, { i: 1, ok: true }] });
+    assert.equal(r.status, 'OK', r.text); assert.equal(r.result.st, 'chg');
+    let o = await get(`b/${A}/ord/${id}`);
+    assert.deepEqual(o.pk.l[0], { i: 0, ok: false, act: 'part', have: 5 });
+    const u = await call('updateOrder', E1, { id, items: [{ pid: 'pC', qty: 5, price: 5 }, { pid: 'pA', qty: 1, price: 10 }], ver: r.result.upd });
+    assert.equal(u.status, 'OK', u.text); assert.equal(u.result.total, 35);
+    assert.equal(await q('pC', 'br1'), 5, 'השמירה ירדה לפי הכמות שיש');
+    assert.equal((await call('setOrderStatus', E1, { id, status: 'wait_pay' })).reason, 'pick-chg');
+    assert.equal((await call('orderPickOk', E1, { id })).status, 'OK');
+    assert.equal((await call('setOrderStatus', E1, { id, status: 'wait_pay' })).status, 'OK');
+  });
   it('הכול במלאי ← st ok, לא נחסם; הזמנה ישנה בלי pk – כמו היום', async () => {
     const id = await mk();
     const r = await call('orderPick', E1, { id, reqId: rid(), l: [0, 1, 2].map((i) => ({ i, ok: true })) });

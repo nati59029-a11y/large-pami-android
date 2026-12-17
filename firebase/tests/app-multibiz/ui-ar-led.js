@@ -1,6 +1,7 @@
 'use strict';
 // 15.11.2026 (שלב 5 – כרטסת, דוח חובות ותזכורות): www/ar-ledger.js מול רשת מדומה. כרטיס חשבון (לשוניות, כרטסת עם סינון, יתרה = cust.ar.bal),
 // PDF / Excel / שליחה, תזכורות ללקוח (מנהל), דוח חובות (סינון לפי שם / סוג / תאריך), הגדרות תזכורות (מנהל), ובלי "מסמכים פעילים" – אין שום שינוי.
+// 16.12.2026: דוח החובות – למעלה רק מסמכי האפליקציה, למטה "חובות מכספית (מיובא)" (ob/old) עם סכום, שורת סה"כ, עריכה ומחיקה (arImpEdit) למנהל בלבד, וגיליון נפרד באקסל.
 // ב-360 וב-412 פיקסלים, בלי גלילה לרוחב ובלי שגיאות JS. שימוש: node ui-ar-led.js <www-dir> [out.json] [shots-dir]
 const fs = require('fs');
 const path = require('path');
@@ -20,6 +21,12 @@ const ARDOC = [doc('ardoc/invD1', Object.assign({ t: S('inv'), ser: S('D'), no: 
   doc('ardoc/rcD1', Object.assign({ t: S('rc'), ser: S('D'), no: N(1), d: S('2026-11-14'), cust: S('cT'), net: N(2132), vat: N(0), gross: N(2132), open: N(0), st: S('ok'), pay: M({ m: S('transfer') }), at: N(T2 + 2) }, base, { lines: A([]) })),
   doc('ardoc/rcD9', Object.assign({ t: S('rc'), ser: S('D'), no: N(9), d: S('2026-11-14'), cust: S('cT'), net: N(999), vat: N(0), gross: N(999), open: N(0), st: S('void'), void: M({ at: N(T2), why: S('x') }), pay: M({ m: S('cash') }), at: N(T2 + 3) }, base, { lines: A([]) }))];
 
+// מסמכים מיובאים מכספית (ob/old) – רק בשאילתת דוח החובות (open>0), כדי לא לשנות את בדיקות הכרטסת
+const XS = (id, f) => doc('ardoc/' + id, Object.assign({ ser: S('X'), lines: A([]), vm: S('inc'), rate: N(0), vat: N(0), draft: B(false), br: S('_'), ord: A([]), imp: S('bAAAAAAAA1'), note: S('מסמך מיובא'), at: N(T2), upd: N(T2) }, f));
+const XDOC = [XS('x_ob_cX', { t: S('ob'), k: S('dr'), no: S(''), ext: S(''), d: S('2025-09-01'), due: S('2025-10-31'), cust: S('cX'), custSnap: M({ name: S('לקוח מכספית') }), net: N(30000), gross: N(30000), open: N(30000), st: S('open') }),
+  XS('x_inv_55', { t: S('old'), k: S('dr'), ot: S('inv'), no: S('55'), ext: S('55'), d: S('2025-09-02'), due: S('2026-12-31'), cust: S('cT'), custSnap: SNAP, net: N(5000), gross: N(5000), open: N(4000), st: S('part') }),
+  XS('x_rc_77', { t: S('old'), k: S('cr'), ot: S('rc'), no: S('77'), ext: S('77'), d: S('2025-09-03'), cust: S('cT'), custSnap: SNAP, net: N(1500), gross: N(1500), open: N(1500), st: S('ok') })];
+
 async function open(browser, www, who, calls, arOn) {
   const cfg = { mode: 'new', users: { m: 'biz-o', w: 'biz-o' }, biz: { 'biz-o': { dataRoot: 'b', features: ALL, name: 'עסק בדיקה' } }, admins: { 'b/biz-o/|m': 1 }, staff: { 'b/biz-o/|w': 1 } };
   const log = [];
@@ -30,7 +37,7 @@ async function open(browser, www, who, calls, arOn) {
     const J = (st, b) => route.fulfill({ status: st, contentType: 'application/json', body: JSON.stringify(b) });
     if (/:runQuery$/.test(u.pathname)) { let c = '', f = null; try { const q = JSON.parse(body).structuredQuery; c = q.from[0].collectionId; f = q.where && q.where.fieldFilter; } catch (e) { /* */ }
       if (c === 'ardoc') { calls.push({ n: 'q:ardoc', d: f ? f.field.fieldPath + ' ' + f.op : '' });
-        const L = !f ? ARDOC : ARDOC.filter((d) => { const v = d.document.fields[f.field.fieldPath]; if (!v) return false; return f.op === 'GREATER_THAN' ? +(v.integerValue || 0) > +(f.value.integerValue || 0) : v.stringValue === f.value.stringValue; });
+        const L = !f ? ARDOC : ARDOC.concat(f.op === 'GREATER_THAN' ? XDOC : []).filter((d) => { const v = d.document.fields[f.field.fieldPath]; if (!v) return false; return f.op === 'GREATER_THAN' ? +(v.integerValue || 0) > +(f.value.integerValue || 0) : v.stringValue === f.value.stringValue; });
         return J(200, L); }
       return J(200, c === 'cust' ? CUST : [{ readTime: '2026-11-03T09:00:00Z' }]); }
     if (/\/arcfg\/main$/.test(u.pathname)) return arOn ? J(200, { name: 'x', fields: { on: B(true), name: S('עסק') } }) : J(404, { error: { code: 404 } });
@@ -43,7 +50,7 @@ async function open(browser, www, who, calls, arOn) {
   await ctx.route(/:5001\/.*/, async (route) => {
     const n = new URL(route.request().url()).pathname.split('/').pop(); let d = {}; try { d = JSON.parse(route.request().postData()).data; } catch (e) { /* */ }
     calls.push({ n, d });
-    const R = { getCosts: { cost: {} }, ordProfit: { n: 0, total: 0, paid: 0, paidN: 0 }, arStatement: { b64: 'JVBERi0xLjQ=', name: 'x.pdf', bal: 12500, sent: d && d.ch ? [{ ch: d.ch, ok: true }] : [] },
+    const R = { arImpEdit: d && d.peek ? { ok: true, id: d.id, sync: d.id === 'x_ob_cX', used: 0 } : { ok: true }, getCosts: { cost: {} }, ordProfit: { n: 0, total: 0, paid: 0, paidN: 0 }, arStatement: { b64: 'JVBERi0xLjQ=', name: 'x.pdf', bal: 12500, sent: d && d.ch ? [{ ch: d.ch, ok: true }] : [] },
       setRemCfg: d && d.get ? { cfg: { on: true, hour: 8, b: 2, steps: [0, 5], mon: 0, cap: 50, txt: 'שלום {שם}' }, sums: [{ d: '2026-11-15', sent: [{ cust: 'cT', name: 'חברת שוטף בע"מ', ok: true }, { cust: 'cX', name: 'בלי מייל', ok: false, why: 'no-to' }], owe: [], nOwe: 2, tot: 12500 }] } : { ok: true } };
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: R[n] || { ok: true } }) });
   });
@@ -61,7 +68,7 @@ async function open(browser, www, who, calls, arOn) {
   const view = async (page, v, id) => { await page.evaluate(([a, b]) => go(a, b), [v, id]); await H.settle(page, 1200); await page.evaluate(([a, b]) => go(a, b), [v, id]); await H.settle(page, 500);
     return page.evaluate(() => { const m = document.getElementById('main'); const t = m.querySelector('#arled table');
       return { t: m.innerText, led: !!m.querySelector('[data-v=arLed]'), debt: !!m.querySelector('[data-v=arDebt]'), rows: t ? [...t.querySelectorAll('tbody tr')].map((r) => [...r.cells].map((c) => c.innerText.trim())) : null,
-        bal: (m.querySelector('#arbal') || {}).innerText || '', dt: (m.querySelector('#ardebt') || {}).innerText || '', li: m.querySelectorAll('.li').length, rem: !!m.querySelector('form[data-f=arCRemF]'), ov: document.documentElement.scrollWidth - innerWidth }; }); };
+        bal: (m.querySelector('#arbal') || {}).innerText || '', dt: (m.querySelector('#ardebt') || {}).innerText || '', li: m.querySelectorAll('.li').length - m.querySelectorAll('#arxl .li').length, xl: m.querySelectorAll('#arxl .li').length, dx: (m.querySelector('#ardebtx') || {}).innerText || '', dtt: (m.querySelector('#ardebtt') || {}).innerText || '', xed: m.querySelectorAll('#arxl [data-a=arXEd]').length, rem: !!m.querySelector('form[data-f=arCRemF]'), ov: document.documentElement.scrollWidth - innerWidth }; }); };
   const num = (s) => +String(s || '').replace(/[^\d.-]/g, '');
 
   // בלי "מסמכים פעילים": אין שום תוספת
@@ -122,11 +129,56 @@ async function open(browser, www, who, calls, arOn) {
     check(who + ' 7 מסך ההזמנות: "דוח חובות לקוחות"', o.debt, '');
     const d = await view(page, 'arDebt'); await shot(page, who + '-04-דוח-חובות-360');
     check(who + ' 7א דוח חובות: לקוח אחד, ₪125 (חשבוניות פתוחות), שאילתת open>0, בלי גלילה לרוחב', d.li === 1 && num(d.dt) === 125 && /הוותיק לתשלום עד 30\/11\/26/.test(d.t) && calls.some((x) => x.n === 'q:ardoc' && x.d === 'open GREATER_THAN') && d.ov <= 0, { li: d.li, dt: d.dt, ov: d.ov });
+    check(who + ' 7ד חובות מכספית בנפרד: 2 מסמכים (יתרת פתיחה + #55), ₪340, סה"כ ₪465, ולמעלה רק מסמכי האפליקציה', d.xl === 2 && num(d.dx) === 340 && num(d.dtt) === 465 && /חובות מהאפליקציה/.test(d.t) && /חובות מכספית \(מיובא\)/.test(d.t) && /יתרת פתיחה/.test(d.t) && /#55/.test(d.t), { xl: d.xl, dx: d.dx, dtt: d.dtt });
+    check(who + (who === 'm' ? ' 7ה מנהל – כפתור עריכה לכל מסמך מיובא' : ' 7ה עובד – בלי כפתורי עריכה'), who === 'm' ? d.xed === 2 : d.xed === 0, d.xed);
+    if (who === 'm') {
+      // אקסל: גיליון "חובות" (אפליקציה) וגיליון נפרד "חובות מכספית" – ספריית אקסל מדומה בדף
+      await page.evaluate(() => { window.__wb = null; window.XLSX = { utils: { book_new: () => ({ s: [] }), aoa_to_sheet: (a) => a, book_append_sheet: (wb, sh, n) => wb.s.push([n, sh]) }, write: (wb) => { window.__wb = wb.s; return new Uint8Array(1); } }; });
+      await page.click('[data-a=arDebtXls]'); await H.settle(page, 500);
+      const wb = await page.evaluate(() => { const w = window.__wb; delete window.XLSX; return w; });
+      const xs = wb && wb.find((x) => x[0] === 'חובות מכספית'), ap = wb && wb.find((x) => x[0] === 'חובות');
+      check('m 7ו אקסל: גיליון נפרד לכספית (2 מסמכים + סה"כ), ובגיליון החובות רק האפליקציה + סה"כ', !!xs && !!ap && ap[1].length === 3 && ap[1][1][2] === 125 && xs[1].length === 5 && xs[1][3][0] === 'סה״כ כספית' && xs[1][3][4] === 340 && xs[1][4][4] === 465, wb);
+      // עריכה: סכום ותאריך לתשלום → arImpEdit עם השדות ששונו בלבד (אגורות)
+      await page.click('#arxl [data-xid=x_inv_55] [data-a=arXEd]'); await H.settle(page, 300);
+      await shot(page, 'm-04ב-עריכת-חוב-מכספית-360');
+      const e0 = await page.evaluate(() => document.querySelector('#dlg').innerText);
+      check('m 7ו2 חלון העריכה: סכום המסמך, "שולם / קוזז עד כה" ונשאר לתשלום; בלי אזהרת סנכרון (לקוח לא מסונכרן)', /סכום המסמך\s*‏?50\.00/.test(e0) && /שולם \/ קוזז עד כה\s*‏?10\.00/.test(e0) && /נשאר לתשלום\s*‏?40\.00/.test(e0) && !/מסונכרן/.test(e0), e0.slice(0, 300));
+      await page.fill('#dlg [name=amt]', '9'); let n1 = calls.length; await page.click('#dlg form[data-f=arXEdF] button:not([type=button])'); await H.settle(page, 400);
+      check('m 7ז עריכה: סכום מתחת למה ששולם (₪10) – נחסם במכשיר', !calls.slice(n1).some((x) => x.n === 'arImpEdit'), '');
+      await page.fill('#dlg [name=amt]', '45'); await page.fill('#dlg [name=due]', '2027-01-31'); n1 = calls.length;
+      await page.click('#dlg form[data-f=arXEdF] button:not([type=button])'); await H.settle(page, 1200);
+      const ed = calls.slice(n1).find((x) => x.n === 'arImpEdit' && !x.d.peek);
+      check('m 7ח עריכה: arImpEdit {id, amt 4500, due} – רק מה ששונה', ed && JSON.stringify(ed.d) === JSON.stringify({ id: 'x_inv_55', amt: 4500, due: '2027-01-31' }), ed && ed.d);
+      await view(page, 'arDebt');
+      await page.click('#arxl [data-xid=x_ob_cX] [data-a=arXEd]'); await H.settle(page, 600);
+      const e1 = await page.evaluate(() => document.querySelector('#dlg').innerText);
+      check('m 7ט0 לקוח שמסונכרן מכספית: אזהרה בחלון העריכה (peek)', /לקוח שמסונכרן מכספית/.test(e1) && calls.some((x) => x.n === 'arImpEdit' && x.d.peek === true && x.d.id === 'x_ob_cX'), e1.slice(0, 300));
+      // שינוי סכום ללקוח מסונכרן – שאלת אישור לפני שמירה
+      await page.fill('#dlg [name=amt]', '350'); n1 = calls.length; await page.click('#dlg form[data-f=arXEdF] button:not([type=button])'); await H.settle(page, 400);
+      const aq = await page.evaluate(() => document.querySelector('#dlg').innerText);
+      check('m 7ט1 סכום ללקוח מסונכרן: שאלה לפני שמירה, ולא נשמר עד אישור', /יוציאו אותו מהסנכרון/.test(aq) && !calls.slice(n1).some((x) => x.n === 'arImpEdit'), aq.slice(0, 200));
+      await page.click('#dlg [data-a=yes]'); await H.settle(page, 1200);
+      const a2 = calls.slice(n1).find((x) => x.n === 'arImpEdit' && !x.d.peek);
+      check('m 7ט2 אחרי אישור: arImpEdit {id, amt 35000}', a2 && JSON.stringify(a2.d) === JSON.stringify({ id: 'x_ob_cX', amt: 35000 }), a2 && a2.d);
+      await view(page, 'arDebt');
+      await page.click('#arxl [data-xid=x_ob_cX] [data-a=arXEd]'); await H.settle(page, 600);
+      await page.click('#dlg [data-a=arXDel]'); await H.settle(page, 300); n1 = calls.length;
+      const q = await page.evaluate(() => document.querySelector('#dlg').innerText);
+      await page.click('#dlg [data-a=yes]'); await H.settle(page, 1200);
+      const dl = calls.slice(n1).find((x) => x.n === 'arImpEdit' && !x.d.peek);
+      check('m 7ט מחיקת חוב בודד: שאלת אישור (כולל אזהרת הסנכרון), ואז arImpEdit {id, del:true}', /יסומן כמבוטל/.test(q) && /יוציאו אותו מהסנכרון/.test(q) && dl && dl.d.id === 'x_ob_cX' && dl.d.del === true && !('amt' in dl.d), dl && dl.d);
+      await view(page, 'arDebt');
+    }
     await page.fill('form[data-f=arDebtF] [name=q]', 'xyz'); await page.click('form[data-f=arDebtF] button'); await H.settle(page, 300);
     const d2 = await view(page, 'arDebt');
     await page.fill('form[data-f=arDebtF] [name=q]', 'שוטף'); await page.fill('form[data-f=arDebtF] [name=from]', '2026-11-10'); await page.click('form[data-f=arDebtF] button'); await H.settle(page, 300);
     const d3 = await view(page, 'arDebt');
     check(who + ' 7ב סינון לפי שם (xyz – אין; "שוטף" + מתאריך 10.11 – רק חשבונית 2, ₪51.84)', d2.li === 0 && d3.li === 1 && num(d3.dt) === 51.84, { d2: d2.li, d3: d3.dt });
+    check(who + ' 7ב2 אותו סינון גם בחלק של כספית (xyz – 0; "שוטף" + מתאריך – 0, סה"כ ₪51.84)', d2.xl === 0 && d3.xl === 0 && num(d3.dtt) === 51.84, { d2: d2.xl, d3: d3.xl, t: d3.dtt });
+    await page.fill('form[data-f=arDebtF] [name=q]', ''); await page.fill('form[data-f=arDebtF] [name=from]', ''); await page.selectOption('form[data-f=arDebtF] [name=t]', 'cr'); await page.click('form[data-f=arDebtF] button'); await H.settle(page, 300);
+    const d4 = await view(page, 'arDebt');
+    check(who + ' 7ב3 זכויות פתוחות: אותה הפרדה – למעלה אין, למטה קבלה #77 ₪15', d4.li === 0 && d4.xl === 1 && num(d4.dx) === 15 && /זכויות מכספית/.test(d4.t) && /#77/.test(d4.t), { li: d4.li, xl: d4.xl, dx: d4.dx });
+    await page.selectOption('form[data-f=arDebtF] [name=t]', 'inv'); await page.click('form[data-f=arDebtF] button'); await H.settle(page, 300);
     await page.setViewportSize({ width: 412, height: 800 }); await H.settle(page, 300);
     const dw = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     check(who + ' 7ג דוח חובות ב-412 – בלי גלילה לרוחב', dw <= 0, dw);

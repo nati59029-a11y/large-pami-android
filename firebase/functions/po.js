@@ -439,6 +439,7 @@ async function poPdf(request) {
   const AR = require('./ar')._core, PDF = require('./lib/ar-pdf');
   const cfg = await AR.cfgOf(db);
   const biz = await AR.bizOf(db, w, cfg);
+  delete biz.bank; // פרטי הבנק שלנו לא שייכים להזמנת רכש לספק
   const brN = (w.branches.find((b) => b.id === d.br) || {}).name || '';
   const rows = (d.lines || []).map((l, i) => [String(i + 1), l.n || '', UNIT_HE[l.unit] || '', PDF.qtyTxt(l.qty), isNum(l.price) ? l.price : '', isNum(l.price) ? Math.round(l.qty * l.price * 100) / 100 : '']);
   const doc = { t: 'oc', title: 'הזמנת רכש', no: d.no, d: new Date(d.at || Date.now()).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }), biz,

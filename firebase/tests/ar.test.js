@@ -218,6 +218,21 @@ describe('setArCfg וחוקים', () => {
     assert.equal((await call('setArCfg', MGR, { logo: 'data:image/png;base64,AAAA' })).reason, 'bad-logo');
     assert.equal((await call('setArCfg', MGR, { foot: 'א'.repeat(1501) })).reason, 'bad-cfg');
     assert.equal((await call('setArCfg', MGR, { zz: 1 })).reason, 'bad-field');
+    // 16.12.2026: פרטי בנק – מנהל בלבד, אימות, רשות (ריק = מחיקה), לא נמחק כששדה אחר נשמר
+    assert.equal((await call('setArCfg', E1, { bank: { acct: '123456' } })).reason, 'manager-only');
+    assert.equal((await call('setArCfg', MGR, { bank: { acct: '12ab56' } })).reason, 'bad-cfg');
+    assert.equal((await call('setArCfg', MGR, { bank: { branch: '12x' } })).reason, 'bad-cfg');
+    assert.equal((await call('setArCfg', MGR, { bank: { acct: '1234567890123' } })).reason, 'bad-cfg');
+    assert.equal((await call('setArCfg', MGR, { bank: { bankName: 'א'.repeat(41) } })).reason, 'bad-cfg');
+    assert.equal((await call('setArCfg', MGR, { bank: { holder: 'א'.repeat(81) } })).reason, 'bad-cfg');
+    assert.equal((await call('setArCfg', MGR, { bank: { zz: 1 } })).reason, 'bad-field');
+    assert.equal((await call('setArCfg', MGR, { bank: 'x' })).reason, 'bad-cfg');
+    assert.equal((await call('setArCfg', MGR, { bank: { bankName: ' לאומי ', branch: '800', acct: '123-456 78', holder: 'עסק' } })).status, 'OK');
+    assert.deepEqual((await get(`b/${A}/arcfg/main`)).bank, { bankName: 'לאומי', branch: '800', acct: '12345678', holder: 'עסק' });
+    assert.equal((await call('setArCfg', MGR, { foot: 'x' })).status, 'OK');
+    assert.equal((await get(`b/${A}/arcfg/main`)).bank.acct, '12345678', 'שמירת שדה אחר לא מוחקת את הבנק');
+    assert.equal((await call('setArCfg', MGR, { bank: { bankName: '', branch: '', acct: '', holder: '' } })).status, 'OK');
+    assert.equal((await get(`b/${A}/arcfg/main`)).bank, undefined, 'כל השדות ריקים – נמחק');
     const png = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5f0000000049454e44ae426082', 'hex').toString('base64');
     assert.equal((await call('setArCfg', MGR, { logo: png })).status, 'OK');
     assert.equal((await get(`b/${A}/arcfg/logo`)).d, png); assert.equal((await get(`b/${A}/arcfg/main`)).logo, true);

@@ -1403,7 +1403,7 @@ async function createCore(db, w, p) {
   return out;
 }
 
-// updateOrder({ id, items, cust?, note? }) – רק לפני "שולם" (ולא בוטלה). מנהל או עובד עם ord בסניף. מלאי מתעדכן לפי ההפרש.
+// updateOrder({ id, items, cust?, note? }) – עד "שולם" או חשבונית (ולא בוטלה). מנהל או עובד עם ord בסניף; אחרי שנשלחה/יצאה/הושלמה – מנהל בלבד. מלאי מתעדכן לפי ההפרש.
 async function updateOrder(request) {
   const w = await who(request);
   const input = inputObject(request);
@@ -1425,10 +1425,14 @@ async function updateOrder(request) {
     const [s, c] = await tx.getAll(ref, db.doc('ordcfg/main'));
     ordAccess(w, s.exists ? s.data() : null);
     const d = s.data();
-    if (!PAYABLE.includes(d.status)) throw pre('locked', d.status === 'cancel' ? 'ההזמנה בוטלה' : 'ההזמנה שולמה – אי אפשר לשנות פריטים או סכום');
-    if (d.shp) throw pre('locked', 'ההזמנה נשלחה – אי אפשר לשנות פריטים, סכום או פרטים. תיקון – בזיכוי'); // משוב סבב 2 (החלטה 16)
+    // 17.12.2026 (החלטת בעל העסק): עריכה בכל שלב עד חשבונית, כל עוד לא שולם. שולם – נעול (תיקון = הזמנה חדשה).
+    // אחרי שההזמנה נסגרה (נשלח / יצא / הושלם) – מנהל בלבד. הזמנה מהאתר – כמו קודם (רק בשלבים הפתוחים ולפני "נשלח").
+    if (d.status === 'cancel') throw pre('locked', 'ההזמנה בוטלה');
+    if (d.status === 'paid' || d.paid) throw pre('locked', 'ההזמנה שולמה – אי אפשר לשנות אותה. לתיקון – הזמנה חדשה');
+    if (isSite(d) && (!PAYABLE.includes(d.status) || d.shp)) throw pre('locked', 'הזמנה מהאתר שנשלחה – אי אפשר לשנות אותה');
     if (d.inv) throw pre('locked', 'להזמנה יש חשבונית – אי אפשר לשנות אותה. תיקון – בזיכוי'); // שלב 4
     if (d.dv && Array.isArray(d.dv.dl)) throw pre('locked', 'חלק מההזמנה כבר סופק – אי אפשר לשנות פריטים. תיקון – בזיכוי'); // 3.12.2026 (משלוחים, dlv.js)
+    if ((!PAYABLE.includes(d.status) || d.shp) && w.role !== 'manager') throw deny('manager-only', 'ההזמנה כבר נשלחה – עריכה רק למנהל'); // 17.12.2026
     if (input.ver !== undefined && d.upd !== input.ver) throw pre('stale', 'ההזמנה השתנתה בינתיים. טענו אותה מחדש ונסו שוב');
     const site = isSite(d); // 8.12.2026 (א6): הזמנה מהאתר – מחירים קבועים, רק הורדה/הקטנה (siteLines), בלי הנחה כללית
     if (site && raw && d.pk && d.pk.st === 'ok') throw pre('site-charged', 'הזמנה מהאתר: הליקוט הסתיים והסכום נשלח לחיוב באתר. אי אפשר לשנות פריטים – רק ביטול (מנהל)'); // א7: החיוב באתר – פעם אחת, לפי סיום הליקוט (site-st.js)
@@ -1478,7 +1482,7 @@ async function updateOrder(request) {
       cartons(items, pd, await isWs(tx, db, d.custId), oldItems, cell !== undefined ? cell : d.cell, d.cell);
       discFix(items);
       }
-      if (!isRv(d)) { // הזמנה ישנה – כמו קודם: המלאי הפיזי לפי ההפרש
+      if (stkOut(d)) { // הזמנה ישנה, או הזמנה שהסחורה שלה כבר יצאה (17.12.2026: עריכה אחרי "נשלח"/"יצא"/"הושלם") – המלאי הפיזי לפי ההפרש
         const mv = invert(moves(d.br, oldItems.filter((x) => !x.pid || prods.has(x.pid))), 'edit').concat(moves(d.br, items).map((x) => Object.assign(x, { why: x.why === 'order' ? 'order' : x.why })));
         applyMoves(tx, db, w, prods, mv, { ord: id, no: d.no }, warn);
       } else if (rsvOn(d)) { // 2.12.2026 (החלטה 3): הקטנה משחררת, הגדלה שומרת עוד

@@ -721,6 +721,7 @@ const RWHY = Object.freeze({
   'dup-mail': 'כבר הופק מסמך למייל הזה', 'dup-7d': 'כבר הופק ללקוח מסמך באותו סכום ב-7 הימים האחרונים', 'day-cap': 'הגעתי למכסת המסמכים לבד להיום', 'rule-day-cap': 'הגעתי למכסת הכלל להיום',
   steps: 'התוכנית כוללת פעולות שלא מבוצעות לבד', miss: 'חסרים פרטים', rto: 'המייל מבקש תשובה לכתובת אחרת', ask: 'המזכירה שואלת אותך', pmAsk: 'טרם הוגדרה הרשאה – נשלחה אליך שאלה',
   pmApr: 'לפי מסך ההרשאות – באישור', pmDeny: 'לפי מסך ההרשאות – אסור לבד', pmStop: '"עצור הכל" פעיל', pmOwner: 'בעל הכלל לא ידוע', fail: 'הביצוע נכשל',
+  pf: 'הקובץ במייל כבר טופל כאסמכתא של לקוח (קבלה אוטומטית מאסמכתא)',
 });
 const whyTxt = (no) => [...new Set(no.map((k) => RWHY[k] || k))].join('; ');
 const ruleNote = () => 'כלל קבוע של המנהל ללקוח הזה: כשהלקוח מבקש מסמך (חשבונית / קבלה) – להפיק ולשלוח לו את המסמך. אם חסר פרט שרק הלקוח יודע – לשאול את הלקוח. אחרת – לשאול את המנהל.';
@@ -916,6 +917,8 @@ async function ruleTry(db, id, x, doc, m, now) {
     if (isAsk) no = no.filter((k) => !['pick', 'rule-t', 'draft', 'alloc', 'dup-mail', 'day-cap'].includes(k)); // שאלה ללקוח – בלי תנאי המסמך
     if (isDoc ? ks.join(',') !== 'doc,send,done' : !isAsk) no.push('steps');
     if ((doc.miss || []).length) no.push('miss');
+    // 16.12.2026: קובץ מהמייל כבר טופל כאסמכתא של לקוח (secretary-pa.js – arproof עם המקור) – לא מפיקים מסמך נוסף לבד
+    if (typeof x.gid === 'string' && x.gid && !(await db.collection('arproof').where('src.in', '==', x.gid).limit(1).get()).empty) no.push('pf');
     if (isAsk) {
       const a = doc.steps[0].a;
       if (!tplOk(a) || !needOk(a.need, card, doc.facts)) no.push('need'); // רק שאלה מהתבנית, על פרט שבאמת חסר
@@ -967,4 +970,4 @@ async function ruleTry(db, id, x, doc, m, now) {
 // saveMail (ה-hook): האם להכניס לתור גם כשהטיוטות האוטומטיות כבויות – יש כלל לקוח פעיל שמתאים לשולח
 async function ruleWants(db, from) { return !!(await ruleHit(db, from)); }
 
-module.exports = { sumOf, thOp, thOut, onReply, waiting, docReq, _t, TH_SYS, AI_T, noQuote, cruleOp, ruleRun, ruleWants, ruleHit, RWHY, fileSend };
+module.exports = { sumOf, thOp, thOut, onReply, waiting, docReq, _t, TH_SYS, AI_T, noQuote, cruleOp, ruleRun, ruleWants, ruleHit, RWHY, fileSend, ownOk }; // ownOk – גם לקבלה אוטומטית מאסמכתא (secretary-pa.js)

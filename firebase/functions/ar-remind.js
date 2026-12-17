@@ -60,10 +60,10 @@ const dueOf = (x) => x.dueX || x.due || x.dueV || '';
 // תיקון בודק (סבב 1): חוב מיובא שנשמר בלי מועד (יובא לפני 15.11.2026) – המועד מחושב בזמן התזכורת לפי תנאי התשלום של הלקוח (בזיכרון בלבד, לא נכתב)
 const fillDue = (x, c) => { if (x.t !== 'inv' && !AC.ymdOk(x.dueX || x.due) && c) { const v = ARD.dueFor(AC.termsOfCust(c), x.d); if (AC.ymdOk(v)) x.dueV = v; } return x; };
 
-// נוסח ההודעה: {שם} {סכום} {פירוט} {עסק} {קישור}. שורות ריקות כפולות (בלי קישור) מצטמצמות
+// נוסח ההודעה: {שם} {סכום} {פירוט} {עסק} {קישור} {בנק}. שורות ריקות כפולות (בלי קישור) מצטמצמות
 function msgOf(txt, v) {
   const t = String(txt || '').trim() || TXT0;
-  return t.replace(/\{(שם|סכום|פירוט|עסק|קישור)\}/g, (_, k) => v[k] || '').replace(/\n{3,}/g, '\n\n').trim();
+  return t.replace(/\{(שם|סכום|פירוט|עסק|קישור|בנק)\}/g, (_, k) => v[k] || '').replace(/\n{3,}/g, '\n\n').trim();
 }
 function detailOf(list, today) {
   return list.slice(0, 30).map((x) => {
@@ -152,7 +152,7 @@ async function remind(db, w, cfg, rc, now, today, deps, res) {
     if (!to) r = { ch: 'mail', to: '', at: now, ok: false, why: 'no-to' };
     else {
       const st = await AR.stmtBuild(db, w, cfg, c, live, { open: true });
-      const text = msgOf(rc.txt, { 'שם': name, 'סכום': PDF.moneyAg(sum), 'פירוט': detailOf(live, today) + crLine, 'עסק': cfg.name || '', 'קישור': link ? 'לתשלום: ' + link : '' });
+      const text = msgOf(rc.txt, { 'שם': name, 'סכום': PDF.moneyAg(sum), 'פירוט': detailOf(live, today) + crLine, 'עסק': cfg.name || '', 'קישור': link ? 'לתשלום: ' + link : '', 'בנק': PDF.bankLine(cfg.bank) });
       r = await send(w.bizId, { to, subject: `תזכורת תשלום${cfg.name ? ' – ' + cfg.name : ''}`, text, replyTo: cfg.mail, fromName: cfg.name || '', pdf: st.buf, fileName: st.name, by: WHO, now });
     }
     if (r && r.why === 'rate') { // מכסת המייל לשעה – מבטלים את הנעילה ומנסים בריצה הבאה

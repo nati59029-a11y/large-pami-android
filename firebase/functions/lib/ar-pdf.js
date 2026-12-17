@@ -27,6 +27,13 @@ const FONT = path.join(__dirname, '..', 'assets', 'IBMPlexSansHebrew-Regular.ttf
 const FONT_B = path.join(__dirname, '..', 'assets', 'IBMPlexSansHebrew-Bold.ttf');
 const LIM = { lines: 500, rows: 2000, txt: 200, foot: 1500, note: 600, logo: 1024 * 1024 };
 const TITLES = { oc: 'אישור הזמנה', inv: 'חשבונית מס', ir: 'חשבונית מס / קבלה', rc: 'קבלה', cr: 'חשבונית מס זיכוי', st: 'כרטסת לקוח', qt: 'הצעת מחיר' };
+// 16.12.2026: פרטי חשבון הבנק של העסק להעברה – במסמכים אלה בלבד (לא בקבלה ולא בזיכוי); בלי פרטים – אין שורה
+const BANK_DOCS = ['oc', 'inv', 'qt', 'st'];
+function bankLine(b) {
+  if (!b || typeof b !== 'object') return '';
+  const p = [b.bankName ? clean(b.bankName, 40) : '', b.branch ? 'סניף ' + clean(b.branch, 10) : '', b.acct ? 'חשבון ' + clean(b.acct, 20) : '', b.holder ? 'על שם ' + clean(b.holder, 80) : ''].filter(Boolean);
+  return p.length ? 'להעברה בנקאית: ' + p.join(' · ') : '';
+}
 const DRAFT_TXT = 'טיוטה – לא מסמך רשמי';
 
 // ---------- bidi ----------
@@ -320,6 +327,14 @@ async function render(docIn, opts) {
     y += 8;
     for (const ln of P.wrap(clean(doc.note, LIM.note), W, false, 9, 6)) { if (y > BOTTOM) { pdf.addPage(); y = PAGE.m; } P.text(ln, { size: 9, x: L, w: W, y }); y += 12; }
   }
+  // --- פרטי חשבון הבנק להעברה ---
+  const bl = BANK_DOCS.includes(t) ? bankLine(biz.bank) : '';
+  if (bl) {
+    y += 10;
+    const bw = P.wrap(bl, W, true, 9, 12);
+    if (y + bw.length * 13 > BOTTOM) { pdf.addPage(); y = PAGE.m; }
+    for (const ln of bw) { P.text(ln, { b: true, size: 9, x: L, w: W, y }); y += 13; }
+  }
   // --- טקסט תחתון של העסק (62) ---
   if (biz.foot) {
     const fl = P.wrap(clean(biz.foot, LIM.foot), W, false, 8, 12);
@@ -356,4 +371,4 @@ function tableRows(tb, cols) {
   }));
 }
 
-module.exports = { painter, PAGE, COL, render, calc, bidiRuns, visual, bidiType, moneyAg, money, qtyTxt, dateTxt, clean, logoBuf, TITLES, DRAFT_TXT, FONT, FONT_B };
+module.exports = { painter, PAGE, COL, render, calc, bidiRuns, visual, bidiType, moneyAg, money, qtyTxt, dateTxt, clean, logoBuf, TITLES, DRAFT_TXT, bankLine, FONT, FONT_B };
