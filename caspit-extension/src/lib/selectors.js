@@ -687,11 +687,19 @@ function brStoreVals(win) {
 // הערך הנוכחי של positive.bo.store_id (localStorage) מתוך brStoreVals, או null
 const brIdCur = (vals) => { const e = (Array.isArray(vals) ? vals : []).find((x) => x && x.s === 'l' && x.k === BR_ID_KEY && Number.isInteger(x.v)); return e ? e.v : null; };
 // למידת המיפוי סניף → positive.bo.store_id (רק כשהסניף זוהה בוודאות ושמו מתוך names, ורק ערך מספרי). → { brIds, brIdsAt } חדשים, או null (אין שינוי)
+// 0.1.57 (כספית האמיתית, סנכרון ידני על 0.1.55: brIds {יהודה הנשיא: X, נחל לכיש: X} – כנראה השם המוצג התחלף לפני הערך באחסון, והלמידה דרסה; ואז
+// brLsPlan החזיר 'same' והמעבר נכשל): (1) תיקון – ערך שמופיע תחת שני שמות או יותר נמחק מכולם (גם brIdsAt), והלמידה הנכונה הבאה תשלים;
+// (2) לא לומדים ערך שסניף אחר כבר מחזיק (בלי שינוי – null, או המיפוי המתוקן אם היה תיקון)
 function brIdLearn(ids0, at0, name, vals, names, now) {
+  const ids = Object.assign({}, ids0 || {}), at = Object.assign({}, at0 || {}), cnt = new Map();
+  for (const k of Object.keys(ids)) if (Number.isInteger(ids[k])) cnt.set(ids[k], (cnt.get(ids[k]) || 0) + 1);
+  let fix = false;
+  for (const k of Object.keys(ids)) if (cnt.get(ids[k]) > 1) { delete ids[k]; delete at[k]; fix = true; }
+  const res = () => (fix ? { brIds: ids, brIdsAt: at } : null);
   const id = brIdCur(vals);
-  if (id == null || !Array.isArray(names) || !names.includes(name)) return null;
-  const ids = Object.assign({}, ids0 || {}), at = Object.assign({}, at0 || {});
-  if (ids[name] === id && at[name]) return null;
+  if (id == null || !Array.isArray(names) || !names.includes(name)) return res();
+  if (Object.keys(ids).some((k) => k !== name && ids[k] === id)) return res();
+  if (ids[name] === id && at[name]) return res();
   ids[name] = id; at[name] = now;
   for (const k of Object.keys(ids)) if (!names.includes(k)) { delete ids[k]; delete at[k]; }
   return { brIds: ids, brIdsAt: at };
@@ -705,10 +713,10 @@ function brLsPlan(ids, name, vals, o) {
   if (o && typeof o === 'object' && o.rd2 === false) return { go: false, why: 'rd1' };
   const id = ids && Number.isInteger(ids[name]) ? ids[name] : null;
   if (id == null) return { go: false, why: 'unk' };
+  if (Object.keys(ids).some((k) => k !== name && ids[k] === id)) return { go: false, why: 'amb' }; // 0.1.57: לפני 'same' – מיפוי כפול מתגלה ראשון
   const cur = brIdCur(vals);
   if (cur == null) return { go: false, why: 'nocur' };
   if (cur === id) return { go: false, why: 'same' };
-  if (Object.keys(ids).some((k) => k !== name && ids[k] === id)) return { go: false, why: 'amb' };
   return { go: true, id, cur };
 }
 // סבב בדיקה 1: הערך הגולמי של positive.bo.store_id – רק אם בצורה מספרית קצרה (לרשומת ההחזרה brLsUndo), אחרת null. → { raw, v } | null
@@ -1059,7 +1067,9 @@ function pvRows(doc) {
 // בכישלון: pd – תיאור מסונן של המחלק (מספר מחלקים / כפתורים, ולכל כפתור: תגית, ref מרשימה סגורה, aria-label מרשימה סגורה, סמל ag-icon-*, מושבת) לאבחון
 const PV_REF = ['btFirst', 'btPrevious', 'btNext', 'btLast'];
 const PV_NEXT_T = /^(הבא|הדף הבא|עמוד הבא|לעמוד הבא|next|next page|>|›|»)$/i;
-function pvNext(doc) {
+// 0.1.57: dir = 'prev' – "הקודם" (רק לציור מחדש של עמוד ברשימת העובדים: הלוך-חזור). רק לפי ref / data-ref="btPrevious" – בלי סמל / טקסט,
+// כי ב-RTL הסמלים מוחלפים (0.1.37) ואין דרך בטוחה לזהות "הקודם" בלי ref. אותן בדיקות: לא מושבת, לא קישור / טופס
+function pvNext(doc, dir) {
   let P = all(doc, '.ag-paging-panel').filter((p) => visible(p) && !p.closest(DLG));
   if (P.length > 1) {
     const H = all(doc, '.ag-header-cell[col-id]').filter((h) => !h.closest(DLG) && norm(own(h.querySelector('.ag-header-cell-text') || h)) === 'מזהה');
@@ -1075,10 +1085,10 @@ function pvNext(doc) {
   if (P.length !== 1) return { found: false, n: P.length, pd: pd([]) };
   const all0 = all(P[0], '.ag-paging-button,.ag-paging-button-wrapper,[ref],[data-ref],button,[role=button]').filter((b, i, A) => A.indexOf(b) === i);
   const isNext = (b) => refOf(b) === 'btNext' || !!b.querySelector('.ag-icon-next') || /ag-icon-next/.test(String(b.className)) || PV_NEXT_T.test(norm(b.getAttribute('aria-label') || '')) || PV_NEXT_T.test(own(b));
-  let B = all0.filter(isNext);
+  let B = dir === 'prev' ? all0.filter((b) => refOf(b) === 'btPrevious' || !!b.querySelector('[ref=btPrevious],[data-ref=btPrevious]')) : all0.filter(isNext);
   // 0.1.37 (כספית האמיתית, דוח 12.12): ב-RTL ag-grid מחליף את הסמלים – ב-btPrevious יש ag-icon-next וב-btNext יש ag-icon-previous.
   // לכן כשיש כפתור עם ref / data-ref של btNext – רק הוא (הסמל והטקסט הם גיבוי למחלק בלי ref)
-  if (B.some((b) => refOf(b) === 'btNext' || !!b.querySelector('[ref=btNext],[data-ref=btNext]'))) B = B.filter((b) => refOf(b) === 'btNext' || !!b.querySelector('[ref=btNext],[data-ref=btNext]'));
+  if (dir !== 'prev' && B.some((b) => refOf(b) === 'btNext' || !!b.querySelector('[ref=btNext],[data-ref=btNext]'))) B = B.filter((b) => refOf(b) === 'btNext' || !!b.querySelector('[ref=btNext],[data-ref=btNext]'));
   // מקוננים → אחד: החיצוני ביותר
   B = B.filter((b) => !B.some((o) => o !== b && o.contains(b)));
   const btns = all0.filter((b) => b.matches('.ag-paging-button,.ag-paging-button-wrapper,[ref^=bt],[data-ref^=bt]'));
