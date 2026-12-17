@@ -342,6 +342,7 @@ const edHits=t=>{t=String(t||'').trim();if(!t)return'';const H=(O.P||[]).filter(
 const edPrice=p=>{const E=O.ed,o=E.o||{};try{const b=window.__obBiz;if(b&&b.defOf)return b.defOf({custId:o.custId||'',br:o.br,wholesale:o.vm==='ex'},p.id)}catch(e){}return unitP(p,o.br)};
 // שומר את מה שהוקלד בטופס לפני ציור מחדש
 const edKeep=()=>{const f=document.querySelector('form[data-f="oxEdF"]');if(!f)return;const x=fd(f);O.ed.items.forEach((it,i)=>{if(('q'+i)in x)it.qty=x['q'+i];if(('p'+i)in x&&!O.ed.site)it.price=x['p'+i];it.rm=!!x['d'+i]})};
+document.addEventListener('keydown',e=>{const t=e.target;if(e.key==='Enter'&&t&&t.dataset&&t.dataset.i==='oxEdQ')e.preventDefault()},true); // Enter בחיפוש – לא שומר את העריכה
 INP.oxEdQ=el=>{if(!O.ed)return;O.ed.q=el.value;const h=document.getElementById('oxedh');if(h)h.innerHTML=edHits(el.value)};
 ACT.oxEdAdd=el=>{const E=O.ed,p=prod(el.dataset.p);if(!E||!p)return;edKeep();const o=E.o||{},ct=o.custId&&o.vm==='ex'?ctoOf(p):0;
  const ex=E.items.find(it=>it.pid===p.id&&!it.adj&&!it.rm&&(it.ct||0)===ct);if(ex)ex.qty=String((num(ex.qty)||0)+1);else E.items.push({pid:p.id,n:p.name,qty:'1',price:String(edPrice(p)),from:'',ct,adj:'',sup:'',dk:'',add:1});

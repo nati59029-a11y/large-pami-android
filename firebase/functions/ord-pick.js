@@ -47,7 +47,7 @@ const snapIt = (items) => items.map((x) => Object.assign({ n: String(x.n || '').
 const sameIt = (a, b) => JSON.stringify(snapIt(a || [])) === JSON.stringify(snapIt(b || []));
 
 // סימון אחד מהמסך: { i, ok, act?, pid? (rep), sup?, qty?, eta? (ord), have? (part) }
-function markOf(m, n, base) {
+function markOf(m, n, base, items) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) throw C.bad('bad-pick', 'סימון לא תקין');
   C.onlyKeys(m, ['i', 'ok', 'act', 'pid', 'sup', 'qty', 'eta', 'have'], 'סימון');
   if (!Number.isInteger(m.i) || m.i < 0 || m.i >= n) throw C.bad('bad-pick', 'סימון לשורה שלא קיימת');
@@ -60,6 +60,8 @@ function markOf(m, n, base) {
     const b = base && base[m.i];
     o.have = C.qtyOf(m.have);
     if (!b || !(o.have < b.qty)) throw C.bad('bad-have', `"${String((b && b.n) || '')}": הכמות שיש צריכה להיות קטנה מהכמות שהוזמנה`);
+    const ct = items && items[m.i] && items[m.i].pid === b.pid && Number.isInteger(items[m.i].ct) && items[m.i].ct >= 2 ? items[m.i].ct : 0; // שורת קרטונים – רק קרטונים שלמים
+    if (ct && Math.round(o.have * 1000) % (ct * 1000) !== 0) throw C.bad('bad-have', `"${String(b.n || '')}": הכמות שיש – בקרטונים שלמים (${ct} מארזים בקרטון)`);
   }
   if (m.act === 'ord') {
     o.sup = C.txt(m.sup, 60, 'bad-sup', 'ספק');
@@ -109,7 +111,7 @@ async function orderPick(request) {
     // גרסה: בקריאה ראשונה – ההזמנה כפי שנטענה; בניסיון חוזר עם אותו reqId – רק הסימון שלנו כתב מאז (upd === pk.at)
     if (input.upd !== undefined && d.upd !== (again ? old.at : input.upd)) throw C.pre('stale', 'ההזמנה השתנתה בינתיים. טענו אותה מחדש וסמנו שוב');
     const base = again && old.sum ? old.sum.it : snapIt(items); // צילום "לפני": מהקריאה הראשונה עם ה-reqId הזה
-    const L = input.l.map((m) => markOf(m, base.length, base));
+    const L = input.l.map((m) => markOf(m, base.length, base, items));
     if (new Set(L.map((x) => x.i)).size !== L.length || L.length !== base.length) throw C.bad('bad-pick', 'צריך סימון אחד לכל מוצר בהזמנה');
     L.sort((a, b) => a.i - b.i);
     if (L.every((x) => x.act === 'rm')) throw C.bad('all-rm', 'כל המוצרים מסומנים להורדה. לביטול ההזמנה – "ביטול הזמנה"');
