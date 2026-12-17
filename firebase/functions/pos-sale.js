@@ -29,7 +29,7 @@
 // ההגדרות – cfgOf: ש4 (lib/pos-cfg-schema.js, PosCfg) כשקיים; עד אז ברירות המחדל של האפיון הסופי פרק 2 (CFG0) + מה שנשמר לעסק.
 
 const { HttpsError } = require('firebase-functions/v2/https');
-const { FieldValue } = require('firebase-admin/firestore');
+const { FieldValue, FieldPath } = require('firebase-admin/firestore');
 const logger = require('firebase-functions/logger');
 const { onCall } = require('./lib/region');
 const { requireStaff, inputObject, hasPerm } = require('./lib/roles');
@@ -365,9 +365,18 @@ function linesIn(lines) {
     return o;
   });
 }
+// שלב 3 (17.12.2026): כל המבצעים, בעמודים (כמו pricing.js piPromo) – עד אז limit(500) השמיט מבצעים בשקט מעבר לתקרה. עד 20,000 – הגנה
 async function promosOf(db) {
-  const q = await db.collection('promo').limit(500).get();
-  return q.docs.map((d) => Object.assign({}, d.data(), { id: d.id }));
+  const out = [];
+  for (let last = null; out.length < 20000;) {
+    let q = db.collection('promo').orderBy(FieldPath.documentId()).limit(1000);
+    if (last) q = q.startAfter(last);
+    const g = await q.get();
+    for (const d of g.docs) out.push(Object.assign({}, d.data(), { id: d.id }));
+    if (g.size < 1000) break;
+    last = g.docs[g.size - 1].id;
+  }
+  return out;
 }
 const expired = (exp, now) => (typeof exp === 'number' ? exp < now : typeof exp === 'string' && DATE_RE.test(exp) ? exp < PP.dayOf(now) : false);
 const limAg = (c) => (c && typeof c.lim === 'number' && Number.isFinite(c.lim) && c.lim >= 0 ? Math.round(c.lim * 100) : 0);
@@ -1300,11 +1309,16 @@ async function promoIn(request) {
   if (!['set', 'on', 'dup'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
   const now = Date.now();
   const idOk = (x) => typeof x === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(x);
+  // שלב 3: מבצע שיובא מכספית (src:'cx', promo/cx_<xid>) – לצפייה בלבד: לא עריכה, לא הפעלה/כיבוי, לא שכפול (אחרת חוזר לכספית בכפילות)
+  const ro = () => pre('promo-ro', 'מבצע מכספית – לצפייה בלבד. משנים אותו בכספית.');
+  if (idOk(input.id) && /^cx_/.test(input.id)) throw ro(); // המזהים האלה שמורים לייבוא
   if (op === 'on') {
     keysOk(input, ['op', 'id', 'on']);
     if (!idOk(input.id) || typeof input.on !== 'boolean') throw bad('bad-input', 'קלט לא תקין');
     const ref = db.doc('promo/' + input.id);
-    if (!(await ref.get()).exists) throw nf('no-promo', 'המבצע לא נמצא');
+    const s0 = await ref.get();
+    if (!s0.exists) throw nf('no-promo', 'המבצע לא נמצא');
+    if (s0.get('src') === 'cx') throw ro();
     await ref.update({ on: input.on, upd: now, by: who.uid, cx: 'q' }); // cx:'q' (2.12.2026) – ממתין להעברה לכספית (שלב ב')
     return { ok: true, id: input.id, on: input.on };
   }
@@ -1314,6 +1328,7 @@ async function promoIn(request) {
     if (!idOk(input.id)) throw bad('bad-input', 'קלט לא תקין');
     const s = await db.doc('promo/' + input.id).get();
     if (!s.exists) throw nf('no-promo', 'המבצע לא נמצא');
+    if (s.get('src') === 'cx') throw ro();
     const o = promoClean(Object.assign({}, s.data(), { from: input.from, to: input.to, on: false }));
     const ref = db.collection('promo').doc();
     await ref.set(Object.assign(o, { at: now, crAt: now, upd: now, by: who.uid, dupOf: input.id, cx: 'q' })); // crAt – מבצע חדש (0.1.31)
@@ -1328,6 +1343,7 @@ async function promoIn(request) {
   // crAt (8.12.2026, העברת מבצעים לכספית 0.1.31): זמן היצירה – נקבע רק במבצע חדש (וב-dup); עריכה שומרת אותו ואף פעם לא מוסיפה.
   //   מבצע בלי crAt (נוצר לפני השינוי) נחשב "ישן" ולא מועבר לכספית אוטומטית (caspit-bot.js promoQ). לא משנה שום שדה קיים.
   const old = input.id ? await ref.get() : null;
+  if (old && old.exists && old.get('src') === 'cx') throw ro();
   const cr = old && old.exists && Number.isInteger(old.get('crAt')) ? { crAt: old.get('crAt') } : {};
   await ref.set(Object.assign(o, { upd: now, by: who.uid, cx: 'q' }, input.id ? cr : { at: now, crAt: now }), { merge: false });
   return { ok: true, id: ref.id };

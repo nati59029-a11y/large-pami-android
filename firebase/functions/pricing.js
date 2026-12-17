@@ -841,7 +841,9 @@ const PRO_V = ['id', 'n', 'type', 'on', 'from', 'to', 'pct', 'price', 'cnt', 'cl
 const PID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const proView = (s) => { const x = s.data() || {}; const o = { id: s.id }; for (const k of PRO_V.slice(1)) if (x[k] !== undefined) o[k] = x[k];
   if (x.type === 'nForX' && o.cnt === undefined && Number.isInteger(x.n)) { o.cnt = x.n; o.n = ''; } // נתון ישן: n = הכמות
-  o.np = Array.isArray(x.pids) ? x.pids.length : 0; o.nc = Array.isArray(x.cats) ? x.cats.length : 0; o.ed = PRO_T.includes(x.type); o.cx = x.cx || ''; return o; };
+  o.np = Array.isArray(x.pids) ? x.pids.length : 0; o.nc = Array.isArray(x.cats) ? x.cats.length : 0; o.ed = PRO_T.includes(x.type); o.cx = x.cx || '';
+  if (x.src === 'cx') { o.ed = false; o.xs = 'cx'; o.ro = x.ro === true; } // שלב 3: מבצע מכספית – לצפייה בלבד (xs = המקור; ro = גם לא חל בקופה)
+  return o; };
 async function piPromo(request) {
   const w = await pw(request);
   if (!w.ord) throw pre('no-orders', 'מבצע מתוך התמחור – רק בעסק עם מלאי (הזמנות)');
@@ -875,7 +877,7 @@ async function piPromo(request) {
       const P = Array.isArray(x.pids) ? x.pids : [], C = Array.isArray(x.cats) ? x.cats : [];
       const mine = pids.filter((p) => P.includes(p) || (cat.get(p) || []).some((c) => C.includes(c)));
       if (mine.length) pr.push(Object.assign(proView(s), { mine }));
-      if (PRO_T.includes(x.type) && P.length && !C.length) att.push(proView(s));
+      if (PRO_T.includes(x.type) && P.length && !C.length && x.src !== 'cx') att.push(proView(s)); // שלב 3: מבצע מכספית – לא לצירוף
     }
     const by = (a, b) => String(a.from || '').localeCompare(String(b.from || '')) || String(a.n || '').localeCompare(String(b.n || ''), 'he');
     return { ok: true, pr: pr.sort(by), all: att.sort(by).slice(0, 200), today };
@@ -886,6 +888,7 @@ async function piPromo(request) {
   if (typeof pid !== 'string' || !PID_RE.test(pid)) throw bad('bad-input', 'מוצר לא תקין');
   if (input.id != null && (typeof input.id !== 'string' || !PID_RE.test(input.id))) throw bad('bad-input', 'מבצע לא תקין');
   if (op !== 'set' && !input.id) throw bad('bad-input', 'מבצע לא תקין');
+  if (input.id && /^cx_/.test(input.id)) throw pre('promo-ro', 'מבצע מכספית – לצפייה בלבד. משנים אותו בכספית.'); // שלב 3: המזהים האלה שמורים לייבוא
   const { promoClean } = require('./pos-sale')._core; // טעינה מאוחרת – בלי תלות מעגלית בטעינת הקבצים
   let p = null;
   if (op === 'set') {
@@ -906,6 +909,7 @@ async function piPromo(request) {
     if (!ps.exists) throw new HttpsError('not-found', 'המוצר לא נמצא', { reason: 'no-prod' });
     if (input.id && !s.exists) throw new HttpsError('not-found', 'המבצע לא נמצא', { reason: 'no-promo' });
     const x = s.exists ? s.data() || {} : {};
+    if (x.src === 'cx') throw pre('promo-ro', 'מבצע מכספית – לצפייה בלבד. משנים אותו בכספית.'); // שלב 3: לא עריכה, לא צירוף, לא הוצאה
     const P = Array.isArray(x.pids) ? x.pids.slice() : [];
     let o;
     if (op === 'set') {
