@@ -44,6 +44,7 @@ function pickState(d) {
     const b = pk.sum.it[x.i] || {};
     if (x.ok) exp.push(keyOf(b));
     else if (x.act === 'rep' && x.rep && x.rep.pid) exp.push('p:' + x.rep.pid);
+    else if (x.act === 'part' && isNum(x.have)) { exp.push(keyOf(b)); miss.push({ n: String(b.n || '').slice(0, 80), qty: Math.round(((isNum(b.qty) ? b.qty : 0) - x.have) * 1000) / 1000 }); } // 17.12.2026: יש חלק – השורה נשארת, השאר חסר
     else miss.push({ n: String(b.n || '').slice(0, 80), qty: isNum(b.qty) ? b.qty : 0 });
   }
   const have = (Array.isArray(d.items) ? d.items : []).map(keyOf);

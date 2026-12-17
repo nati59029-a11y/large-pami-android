@@ -5,7 +5,7 @@
 // כאן: שמירת הסימונים, צילום ההזמנה לפני השינויים (לסיכום "לפני/אחרי"), רשימת "להזמין מספקים", ו"הלקוח אישר את השינויים".
 //
 // נתונים (תוספות בלבד, בלי מיגרציה; הזמנה ישנה בלי pk מתנהגת כמו קודם):
-//   ord/{id}.pk = { st:'ok'|'chg', rq, l:[{ i, ok, act?:'rm'|'rep'|'ord', rep?:{pid,n}, so?, sup?, qty?, eta? }], sum:{ it:[{pid?,n,qty,price}], t, g? }, by, at, okBy?, okAt?, fin? }
+//   ord/{id}.pk = { st:'ok'|'chg', rq, l:[{ i, ok, act?:'rm'|'rep'|'ord'|'part', rep?:{pid,n}, so?, sup?, qty?, eta?, have? }], sum:{ it:[{pid?,n,qty,price}], t, g? }, by, at, okBy?, okAt?, fin? }
 //     fin (החלטה 32, תיקון סבב 1) = { due, k } – חותמת ההזמנה כש-st נהיה 'ok' (C.pickFin). "חויב" על הזמנה שהשתנתה מאז נדחה (pick-old) עד ליקוט מחדש.
 //     i = מיקום השורה ב-sum.it (ההזמנה לפני השינויים). st 'chg' = יש שינויים שהלקוח עוד לא אישר; 'ok' = הכול במלאי או שהלקוח אישר.
 //     כש-st === 'chg' השרת חוסם "נשלח" / "ממתין לתשלום" / "יצא למשלוח" / "הושלם" (setOrderStatus ב-orders.js). מנהל עוקף עם force:true.
@@ -28,7 +28,7 @@ const FV = () => require('firebase-admin/firestore').FieldValue; // who, idOf, r
 
 const OPEN = ['new', 'work', 'wait_pay'];
 const AC = require('./lib/ar-calc'); // כמו PAYABLE ב-orders.js – אחרי "שולם" / ביטול / "נשלח" אין ליקוט
-const ACTS = ['rm', 'rep', 'ord'];
+const ACTS = ['rm', 'rep', 'ord', 'part']; // part (17.12.2026): יש רק חלק מהכמות – השורה נשארת עם הכמות שיש (have)
 const SO_ST = ['open', 'ord', 'done', 'void'];
 const ETA_RE = /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
@@ -46,16 +46,21 @@ const logData = (w, act, note) => ({ t: Date.now(), by: w.uid, act, note: String
 const snapIt = (items) => items.map((x) => Object.assign({ n: String(x.n || '').slice(0, 80), qty: x.qty, price: x.price }, x.pid ? { pid: x.pid } : {}));
 const sameIt = (a, b) => JSON.stringify(snapIt(a || [])) === JSON.stringify(snapIt(b || []));
 
-// סימון אחד מהמסך: { i, ok, act?, pid? (rep), sup?, qty?, eta? (ord) }
-function markOf(m, n) {
+// סימון אחד מהמסך: { i, ok, act?, pid? (rep), sup?, qty?, eta? (ord), have? (part) }
+function markOf(m, n, base) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) throw C.bad('bad-pick', 'סימון לא תקין');
-  C.onlyKeys(m, ['i', 'ok', 'act', 'pid', 'sup', 'qty', 'eta'], 'סימון');
+  C.onlyKeys(m, ['i', 'ok', 'act', 'pid', 'sup', 'qty', 'eta', 'have'], 'סימון');
   if (!Number.isInteger(m.i) || m.i < 0 || m.i >= n) throw C.bad('bad-pick', 'סימון לשורה שלא קיימת');
   if (m.ok === true) { if (m.act != null) throw C.bad('bad-pick', 'מוצר שיש במלאי – בלי פעולה'); return { i: m.i, ok: true }; }
   if (m.ok !== false) throw C.bad('bad-pick', 'סמנו לכל מוצר "יש" או "אין"');
-  if (!ACTS.includes(m.act)) throw C.bad('no-act', 'מוצר שאין במלאי: בחרו להוריד, מוצר דומה או להזמין');
+  if (!ACTS.includes(m.act)) throw C.bad('no-act', 'מוצר שאין במלאי: בחרו להוריד, מוצר דומה, להזמין או יש חלק');
   const o = { i: m.i, ok: false, act: m.act };
   if (m.act === 'rep') o.pid = C.idOf(m.pid, 'מוצר חלופי');
+  if (m.act === 'part') { // הכמות שיש – יותר מ-0 ופחות מהכמות שהוזמנה
+    const b = base && base[m.i];
+    o.have = C.qtyOf(m.have);
+    if (!b || !(o.have < b.qty)) throw C.bad('bad-have', `"${String((b && b.n) || '')}": הכמות שיש צריכה להיות קטנה מהכמות שהוזמנה`);
+  }
   if (m.act === 'ord') {
     o.sup = C.txt(m.sup, 60, 'bad-sup', 'ספק');
     o.qty = C.qtyOf(m.qty);
@@ -99,12 +104,12 @@ async function orderPick(request) {
     lockCheck(d);
     if (C.isSite(d) && old && old.st === 'ok' && !again) throw C.pre('site-charged', 'הזמנה מהאתר: הליקוט הסתיים והסכום נשלח לחיוב באתר. אין ליקוט מחדש – רק ביטול (מנהל)'); // א7 (site-st.js)
     // חריג: הסימון הקודם כלל הורדה/החלפה שלא נשמרה (updateOrder נכשל, למשל stale) – הפריטים עדיין כמו ב"לפני", ולכן אין שינוי להסתיר
-    const unapplied = !!(old && old.sum && sameIt(old.sum.it, items) && (old.l || []).some((x) => x.act === 'rm' || x.act === 'rep'));
+    const unapplied = !!(old && old.sum && sameIt(old.sum.it, items) && (old.l || []).some((x) => x.act === 'rm' || x.act === 'rep' || x.act === 'part'));
     if (!again && old && old.st === 'chg' && !unapplied) throw C.pre('pick-pending', 'יש שינויים שהלקוח עוד לא אישר. קודם "הלקוח אישר את השינויים" (תיקון פריטים – ב"עריכה")');
     // גרסה: בקריאה ראשונה – ההזמנה כפי שנטענה; בניסיון חוזר עם אותו reqId – רק הסימון שלנו כתב מאז (upd === pk.at)
     if (input.upd !== undefined && d.upd !== (again ? old.at : input.upd)) throw C.pre('stale', 'ההזמנה השתנתה בינתיים. טענו אותה מחדש וסמנו שוב');
     const base = again && old.sum ? old.sum.it : snapIt(items); // צילום "לפני": מהקריאה הראשונה עם ה-reqId הזה
-    const L = input.l.map((m) => markOf(m, base.length));
+    const L = input.l.map((m) => markOf(m, base.length, base));
     if (new Set(L.map((x) => x.i)).size !== L.length || L.length !== base.length) throw C.bad('bad-pick', 'צריך סימון אחד לכל מוצר בהזמנה');
     L.sort((a, b) => a.i - b.i);
     if (L.every((x) => x.act === 'rm')) throw C.bad('all-rm', 'כל המוצרים מסומנים להורדה. לביטול ההזמנה – "ביטול הזמנה"');
@@ -122,6 +127,7 @@ async function orderPick(request) {
     for (const x of L) {
       const o = { i: x.i, ok: x.ok };
       if (x.act) o.act = x.act;
+      if (x.act === 'part') o.have = x.have;
       if (x.act === 'rep') {
         const p = P.get(x.pid);
         if (!p) throw new HttpsError('not-found', 'המוצר החלופי לא נמצא', { reason: 'no-prod' });
@@ -154,7 +160,7 @@ async function orderPick(request) {
     if (st === 'ok') pk.fin = C.pickFin(d); // תיקון סבב 1: הכול במלאי – הפריטים כפי שהם עכשיו הם מה שלוקט
     tx.update(ref, { pk, upd: now });
     const cnt = (a) => out.filter((x) => x.act === a).length;
-    tx.set(logRef(db, id), logData(w, 'pick', st === 'ok' ? 'הכול במלאי' : [`${out.filter((x) => x.ok).length} במלאי`, cnt('rm') && `${cnt('rm')} להוריד`, cnt('rep') && `${cnt('rep')} מוצר דומה`, cnt('ord') && `${cnt('ord')} להזמין מספק`].filter(Boolean).join(' · ')));
+    tx.set(logRef(db, id), logData(w, 'pick', st === 'ok' ? 'הכול במלאי' : [`${out.filter((x) => x.ok).length} במלאי`, cnt('rm') && `${cnt('rm')} להוריד`, cnt('rep') && `${cnt('rep')} מוצר דומה`, cnt('ord') && `${cnt('ord')} להזמין מספק`, cnt('part') && `${cnt('part')} יש חלק`].filter(Boolean).join(' · ')));
     res = { ok: true, st, applied: false, so, upd: now };
   });
   return res;
