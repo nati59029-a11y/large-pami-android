@@ -2064,7 +2064,7 @@ test('0.1.58 שעות: לשונית ברקע ו-rAF מוקפא – בלי הצי
     const m = curYm();
     // (1) בלי הציור ברקע: התאים לא מצוירים – שורות לא מוכרעות (nh), הרשימה short, בלי vis
     await bgSet(false);
-    await ls({ hrsX: null });
+    await caspitPage().reload(); await ls({ hrsX: null }); // בהרצה המלאה בדיקות קודמות משאירות את __cxBgP בדף (CI 50084131529) – מתחילים מדף נקי
     let n0 = srv.calls.length, r = await sw.evaluate(() => self.__cxTest.hrsRun());
     assert.ok(r.lst && r.lst.length, JSON.stringify(r));
     const L0 = r.lst[0];
