@@ -13,7 +13,7 @@ const bv=v=>({booleanValue:!!v}),iv_=v=>({integerValue:String(Math.round(+v||0))
 const dayOf=ms=>{try{return new Date(ms).toLocaleDateString('en-CA',{timeZone:TZ})}catch(e){return ''}};
 const hm=ms=>{try{return new Date(ms).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit',timeZone:TZ,hour12:false})}catch(e){return ''}};
 const fmtD=d=>d?d.split('-').reverse().join('/'):'';
-const dur=ms=>{const m=Math.round(Math.max(0,ms)/6e4);if(m<1)return ms>0?'פחות מדקה':'0 ד׳';const h=Math.floor(m/60),r=m%60;return[h?h+' ש׳':'',r?r+' ד׳':''].filter(Boolean).join(' ')};
+const dur=ms=>{ms=Math.max(0,+ms||0);if(ms<6e4)return ms>0?Math.min(59,Math.max(1,Math.round(ms/1e3)))+' שנ׳':'0 ד׳';const m=Math.round(ms/6e4);const h=Math.floor(m/60),r=m%60;return[h?h+' ש׳':'',r?r+' ד׳':''].filter(Boolean).join(' ')};
 const E=s=>typeof esc==='function'?esc(s):String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fv=v=>{try{return typeof fvj==='function'?fvj(v):null}catch(e){return null}};
 const QK=()=>{try{return LK('lp-act')}catch(e){return 'lp-act'}};
