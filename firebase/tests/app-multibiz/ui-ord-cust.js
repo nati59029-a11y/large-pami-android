@@ -293,17 +293,20 @@ const ORG = M({ v: N(1), branches: A([M({ id: S('br1'), name: S('נחל לכיש
     check('12 לקוח ישן ארוך ואז שינוי טלפון: name/addr/מייל וקישור נמחקים, אין שמירה בלי שם', a.name === LN && a.addr === LA && a.custId === 't' + TZL && !b.name && !b.addr && !b.mail && !b.custId && !b.tz && b.phone === '0529990000' && !after.includes('createOrder') && !after.includes('saveCust'), { a: [a.name && a.name.length, a.addr && a.addr.length], b, after });
     // לקוח עסקי בטופס לקוח חדש (עובד): שם עסק, ע.מ, איש קשר, תנאי תשלום "אחר" + פירוט → saveCust wholesale:true
     await page.evaluate(() => { SY.role = 'worker'; }); await goV('ocList'); await H.settle(page, 300);
-    await page.click('[data-a=ocNew]'); await H.settle(page, 300); await page.click('#dlg [data-a=ocFt][data-t=biz]'); await H.settle(page, 200);
-    const fz = await page.evaluate(() => { const d = document.querySelector('#dlg'); return { names: [...d.querySelectorAll('input:not([type=hidden]),select')].map((e) => e.name), sw: d.scrollWidth <= d.clientWidth + 1 }; });
-    await shot('לקוח-עסקי-a');
-    await page.fill('#dlg input[name=bn]', 'מאפיית הדר'); await page.fill('#dlg input[name=vat]', '515555555'); await page.fill('#dlg input[name=ct]', 'יוסי'); await page.fill('#dlg input[name=phone]', '0541234567');
-    const req = await page.evaluate(() => ['bn', 'vat', 'ct', 'phone', 'st', 'city', 'pay'].every((n) => document.querySelector('#dlg [name=' + n + ']').required));
-    const n5 = calls.length;
-    await page.evaluate(() => FRM.ocF(document.querySelector('#dlg form'))); await H.settle(page, 300); const blkCity = calls.slice(n5).filter((c) => c.n === 'saveCust').length === 0;
-    await page.fill('#dlg input[name=st]', 'הרצל 3'); await page.fill('#dlg input[name=city]', 'אשדוד'); await page.selectOption('#dlg select[name=pay]', 'other'); await H.settle(page, 100); await page.click('#dlg form button.grow:not(.g)'); await H.settle(page, 300); const blk = calls.slice(n5).filter((c) => c.n === 'saveCust').length === 0;
-    await page.fill('#dlg input[name=payTxt]', 'צק דחוי'); await page.click('#dlg form button.grow:not(.g)'); await H.settle(page, 600);
+    await page.click('[data-a=ocNew]'); await H.settle(page, 300); await page.fill('#dlg input[name=fn]', 'x'); await page.click('#dlg [data-a=ocFt][data-t=biz]'); await H.settle(page, 300);
+    // 2026-12-16: "לקוח עסקי" בבחירת הסוג פותח את מסך הלקוח העסקי הקיים (obNew); שם/טלפון שנכתבו עוברים
+    const fz = await page.evaluate(() => ({ v: cur().v, sel: !!document.querySelector('[data-a=obReg]'), noOld: !document.querySelector('[data-a=obNew]') }));
+    await page.setViewportSize({ width: 360, height: 800 }); await H.settle(page, 150); await shot('לקוח-עסקי-a'); await page.setViewportSize({ width: 390, height: 844 });
+    const F = (k, x) => page.fill('input[data-i=obF][data-k=' + k + ']', x);
+    await F('bn', 'מאפיית הדר'); await F('vat', '515555555'); await F('ct', 'יוסי'); await F('phone', '0541234567'); await F('st', 'הרצל 3'); await F('city', 'אשדוד');
+    const n5 = calls.length; await page.click('[data-a=obSave]'); await H.settle(page, 600);
     const bz = calls.slice(n5).filter((c) => c.n === 'saveCust').pop();
-    check('13 עובד פותח לקוח עסקי (סיטונאי): שם העסק, ע.מ, איש קשר, טלפון, כתובת, עיר, תנאי תשלום; "אחר" בלי פירוט נחסם; saveCust wholesale:true', req && blkCity && ['bn', 'vat', 'ct', 'pay', 'phone', 'st', 'city'].every((k) => fz.names.includes(k)) && !fz.names.includes('fn') && blk && !!bz && bz.d.wholesale === true && bz.d.cust.bn === 'מאפיית הדר' && bz.d.cust.vat === '515555555' && bz.d.cust.pay === 'other' && bz.d.cust.payTxt === 'צק דחוי' && bz.d.cust.city === 'אשדוד' && !bz.d.id, { req, blkCity, fz, bz: bz && bz.d });
+    // חזרה ללקוח רגיל: חוזר לטופס הפרטי עם הטלפון
+    await goV('ocList'); await H.settle(page, 300); await page.click('[data-a=ocNew]'); await H.settle(page, 300); await page.fill('#dlg input[name=fn]', 'שרה'); await page.fill('#dlg input[name=phone]', '0529998888'); await page.click('#dlg [data-a=ocFt][data-t=biz]'); await H.settle(page, 300);
+    const sw = await page.evaluate(() => ({ v: cur().v, bn: document.querySelector('input[data-i=obF][data-k=bn]').value, ph: document.querySelector('input[data-i=obF][data-k=phone]').value }));
+    await page.click('[data-a=obReg]'); await H.settle(page, 400);
+    const bk = await page.evaluate(() => ({ fn: (document.querySelector('#dlg input[name=fn]') || {}).value, ph: (document.querySelector('#dlg input[name=phone]') || {}).value }));
+    check('13 לקוח חדש: בחירת סוג – "לקוח עסקי" פותח את מסך הלקוח העסקי (שם/טלפון עוברים, אין כפתור נפרד ברשימה), שמירה wholesale:true, וחזרה ל"לקוח רגיל" משמרת שם/טלפון', fz.v === 'obNew' && fz.sel && sw.v === 'obNew' && sw.bn === 'שרה' && sw.ph === '0529998888' && bk.fn === 'שרה' && bk.ph === '0529998888' && !!bz && bz.d.wholesale === true && bz.d.cust.bn === 'מאפיית הדר' && bz.d.cust.vat === '515555555' && bz.d.cust.city === 'אשדוד' && !bz.d.id, { fz, sw, bk, bz: bz && bz.d });
     // לקוח רגיל חדש עם טלפון קיים → חלון בחירה: פתיחה / צירוף / חדש
     await page.evaluate(() => { try { closeDlg(); } catch (e) { /* */ } }); await goV('ocList'); await H.settle(page, 300); await page.click('[data-a=ocNew]'); await H.settle(page, 300);
     await page.fill('#dlg input[name=fn]', 'דן'); await page.fill('#dlg input[name=ln]', 'לוי'); await page.fill('#dlg input[name=phone]', '0501234567');

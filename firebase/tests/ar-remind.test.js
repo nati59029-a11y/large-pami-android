@@ -51,7 +51,7 @@ async function seed(o) {
   b.set(adm.doc(`${P}cust/c2`), { ar: BIG, name: 'לקוח c2', mail: 'c2@x.invalid', phone: '0541111112', wholesale: true, terms: { b: 'eom', d: 30 }, rem: { on: false }, at: 1, upd: 1, x: {} });
   b.set(adm.doc(`${P}cust/c3`), { ar: BIG, name: 'לקוח c3', phone: '0541111113', wholesale: true, terms: { b: 'eom', d: 30 }, at: 1, upd: 1, x: {} });
   b.set(adm.doc(`${P}cust/c4`), { ar: BIG, name: 'לקוח c4', mail: 'c4@x.invalid', phone: '0541111114', wholesale: true, terms: { b: 'eom', d: 30 }, at: 1, upd: 1, x: {} });
-  if (o.main !== false) b.set(adm.doc(`${P}arcfg/main`), { on: true, name: 'עסק תזכורות', mail: 'biz@x.invalid' });
+  if (o.main !== false) b.set(adm.doc(`${P}arcfg/main`), Object.assign({ on: true, name: 'עסק תזכורות', mail: 'biz@x.invalid' }, o.bank ? { bank: o.bank } : {}));
   if (o.rem !== false) b.set(adm.doc(`${P}arcfg/rem`), Object.assign({ on: true }, o.rem || {}));
   await b.commit();
 }
@@ -163,6 +163,28 @@ describe('arRemind – תרחיש של 40 יום מדומים (קריטריון 
     assert.equal((await run(at('2026-12-12', 10), m))[A].skipped, 'not-biz-day', 'שבת');
     await run(at('2026-12-07', 10), m);
     assert.equal(m.cust()[0].text, 'היי לקוח c1, חוב ₪118.00.\nלתשלום: https://pay.example.invalid/x');
+  });
+  it('{בנק} (16.12.2026): פרטי הבנק נכנסים להודעה; בלי פרטים – ריק; נוסח בלי {בנק} – כמו היום', async () => {
+    const BI = require('../functions/ar.js')._core.bankIn, rs = (f) => { try { f(); return ''; } catch (e) { return e.details && e.details.reason || e.message; } };
+    assert.deepEqual(BI({ bankName: ' לאומי ', branch: '800', acct: '123-456 78', holder: 'עסק' }), { bankName: 'לאומי', branch: '800', acct: '12345678', holder: 'עסק' });
+    assert.deepEqual(BI({ acct: '123456' }), { acct: '123456' });
+    for (const v of [null, {}, { acct: '' }]) assert.equal(BI(v).constructor.name, 'DeleteTransform', 'ריק = מחיקה');
+    for (const v of [{ acct: '12ab56' }, { branch: '12x' }, { acct: '1234567890123' }, { acct: '12' }, { branch: '123456' }, { bankName: 'א'.repeat(41) }, { holder: 'א'.repeat(81) }, { acct: 5 }, 'x', [], { zz: 1 }]) assert.notEqual(rs(() => BI(v)), '', JSON.stringify(v));
+    assert.equal(R.msgOf('א {בנק} ב', { 'בנק': '' }), 'א  ב');
+    assert.equal(R.msgOf('{שם}\n{בנק}\n{עסק}', { 'שם': 'x', 'בנק': '', 'עסק': 'y' }), 'x\n\ny');
+    const bank = { bankName: 'לאומי', branch: '800', acct: '12345678', holder: 'עסק' };
+    const m = mailer();
+    await seed({ bank, rem: { txt: 'חוב {סכום}.\n{בנק}' } }); await put('invD1', inv('invD1', 'c1', '2026-11-20', '2026-12-10', 11800));
+    await run(at('2026-12-07', 10), m);
+    assert.equal(m.cust()[0].text, 'חוב ₪118.00.\nלהעברה בנקאית: לאומי · סניף 800 · חשבון 12345678 · על שם עסק');
+    const m2 = mailer();
+    await seed({ rem: { txt: 'חוב {סכום}.\n{בנק}' } }); await put('invD1', inv('invD1', 'c1', '2026-11-20', '2026-12-10', 11800));
+    await run(at('2026-12-07', 10), m2);
+    assert.equal(m2.cust()[0].text, 'חוב ₪118.00.');
+    const m3 = mailer();
+    await seed({ bank }); await put('invD1', inv('invD1', 'c1', '2026-11-20', '2026-12-10', 11800));
+    await run(at('2026-12-07', 10), m3);
+    assert.ok(!m3.cust()[0].text.includes('12345678'), 'נוסח ברירת המחדל לא כולל {בנק}');
   });
 });
 

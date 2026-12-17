@@ -335,7 +335,7 @@ Object.assign(exports, require('./ar-file'));
 Object.assign(exports, require('./ar'));
 // כרטסת ותזכורות (15.11.2026, שלב 5): arStatement, setRemCfg (ar.js); arRemind – מתוזמנת כל 15 דקות (ar-remind.js)
 Object.assign(exports, require('./ar-remind'));
-// ייבוא מתוכנה קודמת (15.11.2026, שלב 6): arImp (תצוגה מקדימה / ייבוא במנות של 25), arImpVoid (ביטול קבוצה = void), arImpList. ar-import.js
+// ייבוא מתוכנה קודמת (15.11.2026, שלב 6): arImp (תצוגה מקדימה / ייבוא במנות של 25), arImpVoid (ביטול קבוצה = void), arImpList; 16.12.2026: arImpEdit (עריכה / ביטול של מסמך מיובא בודד). ar-import.js
 Object.assign(exports, require('./ar-import'));
 // לקוחות הקפה מכספית (24.11.2026): hkGet (מצב / תצוגה מקדימה / "לבדוק"), hkApprove ("אשר ייבוא ראשון", במנות), hkChkDone ("טופל", סבב 2) – מנהל בלבד. hk-import.js (התמונה עצמה – cxBot op:'hkSnap')
 Object.assign(exports, require('./hk-import'));

@@ -3,6 +3,8 @@
 // ספרייה בלבד – בלי onCall. מי שקורא (ar.js, שלב 3 חלק ב') בודק הרשאות, מעביר את הסודות ורושם את התוצאה ב-ardoc.sent[].
 //
 //   sendWa(db, { to, tpl:{ name, lang, params[] }, link, fileName, auto, by, token, now, send?, noDoc? })   – noDoc (7.12.2026): תבנית טקסט בלי מסמך (עדכוני הזמנה)
+//     win (16.12.2026, קבלה אוטומטית מאסמכתא – secretary-pa.js): בלי תבנית – הודעת מסמך רגילה (link, fileName, caption). רק כשהמתקשר כבר בדק
+//     שהלקוח כתב לעסק ב-24 השעות האחרונות (W.inWindow). בלי הדגל – בדיוק כמו קודם (no-tpl)
 //     → { ch:'wa', to, at, ok, id?, why? }
 //     - db = מסד העסק (T.tdb()). המספר העסקי והעצירה – sec_cfg/wa (של המזכירה).
 //     - "עצור הכל" (stop.on) עוצר כל שליחה אוטומטית (auto !== false). שליחה בלחיצה (auto:false) – כמו secSend (החלטה 31).
@@ -57,7 +59,8 @@ async function sendWa(db, a) {
   const to = W.waNum(a.to);
   if (!to) return rec('wa', a.to, now, false, { why: 'bad-to' });
   const tpl = a.tpl && TPL_RE.test(String(a.tpl.name || '')) ? a.tpl : null;
-  if (!tpl) return rec('wa', to, now, false, { why: 'no-tpl' });
+  const win = !tpl && a.win === true && a.noDoc !== true;
+  if (!tpl && !win) return rec('wa', to, now, false, { why: 'no-tpl' });
   const noDoc = a.noDoc === true; // 7.12.2026 (עדכוני הזמנה, ord-notify.js): תבנית בלי כותרת מסמך. בלי הדגל – בדיוק כמו קודם
   if (!noDoc && !W.docLinkOk(a.link)) return rec('wa', to, now, false, { why: 'bad-link' });
   const cs = await db.doc('sec_cfg/wa').get();
@@ -74,11 +77,12 @@ async function sendWa(db, a) {
     return rec('wa', to, now, false, { why: 'limit' });
   }
   try {
-    const payload = { tpl: { name: tpl.name, lang: LANG_RE.test(String(tpl.lang || '')) ? tpl.lang : 'he', params: Array.isArray(tpl.params) ? tpl.params : [] } };
-    if (!noDoc) payload.tpl.doc = { link: a.link, filename: a.fileName || 'document.pdf' };
+    const payload = win ? { doc: { link: a.link, filename: a.fileName || 'document.pdf', caption: String(a.caption || '').slice(0, 1000) } }
+      : { tpl: { name: tpl.name, lang: LANG_RE.test(String(tpl.lang || '')) ? tpl.lang : 'he', params: Array.isArray(tpl.params) ? tpl.params : [] } };
+    if (!noDoc && !win) payload.tpl.doc = { link: a.link, filename: a.fileName || 'document.pdf' };
     // אסימון הווצאפ של העסק (חיבור אוטומטי) – ואם אין, האסימון הגלובלי שהועבר (a.token)
     const r = await (a.send || W.send)(await WT.tokHere(db, a.token, a.bizId), cfg.pnid, to, payload);
-    await db.collection('sec_log').doc().set(logW(a.by, 'arSend', { tgt: to, note: (auto ? 'auto' : 'click') + (noDoc ? ':ord' : '') }));
+    await db.collection('sec_log').doc().set(logW(a.by, 'arSend', { tgt: to, note: (auto ? 'auto' : 'click') + (noDoc ? ':ord' : '') + (win ? ':win' : '') }));
     return rec('wa', to, now, true, { id: r && r.wamid ? String(r.wamid).slice(0, 300) : '' });
   } catch (e) {
     await db.collection('sec_log').doc().set(logW(a.by, 'sendFail', { tgt: to, note: 'ar:' + reasonOf(e) }));

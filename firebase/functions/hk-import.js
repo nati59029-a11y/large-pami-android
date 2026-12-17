@@ -15,7 +15,9 @@
 //
 //   hkcfg/main         { st?:'on', pend?:{ sid, day, at, n, parts, pv }, apr?:{ sid, batch, pos, n, day, at, by, c }, first?:{ batch, day, at, by, n, c }, night?:{ day, at, batch, ...מונים } }
 //   hkpend/{sid}_{k}   { sid, k, rows:[{ xc, tz, name, ph, addr, bal, p? }] } – עד PART שורות לחלק. נמחק אחרי האישור או כשתמונה חדשה מחליפה.
-//   hkc/{xc}           { xc, st:'ok'|'chk'|'del', cust?, bal, day, b, why?, at, upd } – היתרה האחרונה בכספית שהוחלה, והלקוח באפליקציה.
+//   hkc/{xc}           { xc, st:'ok'|'chk'|'del'|'man', cust?, bal, day, b, why?, at, upd } – היתרה האחרונה בכספית שהוחלה, והלקוח באפליקציה.
+//                      man (16.12.2026, החלטה 4): מנהל שינה סכום / מחק חוב מיובא של הלקוח באפליקציה (arImpEdit, ar-import.js) → man{at,by,doc,op,prev};
+//                      הריצה הלילית מדלגת עליו מעכשיו (בלי מסמך, בלי "לבדוק", hkc לא משתנה). אין החזרה אוטומטית.
 //   hkchk/{id}         { xc, name, ph, why, day, at, cust?, diff?, open, doneAt?, doneBy? } – "לבדוק" למנהל. a_{xc} = התאמה בעייתית; n_{YYYYMMDD}_{xc} = הפרש שלילי (diff אגורות, שלילי).
 //                      סבב 2: p_{YYYYMMDD}_{xc} = חיוב חדש (diff חיובי, מצטבר) ללקוח שממתין לבדיקה (hkc.st='chk'); v_{YYYYMMDD}_{xc} = חיוב נוסף באותו יום כשכל 9 המזהים
 //                      של היום תפוסים (diff = ההפרש שלא נכנס, נדרס – לא מצטבר; היתרה לא מתעדכנת, ולכן החיוב ייכנס בתמונה של היום הבא).
@@ -303,6 +305,7 @@ async function night(w, db, cfg, day, rows, now) {
         it.h = h;
         if (typeof h.day === 'string' && day < h.day) { it.mode = 'old0'; continue; } // תמונה ישנה / מקבילה – בלי שום שינוי
         if (h.st === 'del') { it.mode = 'del0'; continue; }
+        if (h.st === 'man') { it.mode = 'man0'; continue; } // נערך ידנית באפליקציה – מחוץ לסנכרון
         if (h.st === 'chk') {
           if (!it.p || it.p.k === 'new') it.p = { k: 'chk', why: h.why || 'changed' }; // רק התאמה חד־משמעית ללקוח קיים משחררת (לא "לקוח חדש")
           await readPlan(tx, B, db, it);
@@ -332,7 +335,7 @@ async function night(w, db, cfg, day, rows, now) {
       for (const it of L) {
         const hk = db.doc('hkc/' + it.xc);
         if (it.mode === 'plan') { const r = writePlan(tx, B, db, w, it, ctx, made, open); cnt[r.k]++; if (r.ob) { cnt.ob++; cnt.obSum += r.ag; } continue; }
-        if (it.mode === 'old0') { cnt.skip++; continue; }
+        if (it.mode === 'old0' || it.mode === 'man0') { cnt.skip++; continue; }
         if (it.mode === 'del0') { cnt.del++; continue; }
         if (it.mode === 'chk0') { cnt.chk++; continue; }
         if (it.mode === 'chkN') {

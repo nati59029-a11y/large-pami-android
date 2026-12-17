@@ -190,6 +190,18 @@ async function geminiClassify(file) {
     return raw;
   } catch (e) { e.sent = stats.sent; throw e; }
 }
+// 16.12.2026 (קבלה אוטומטית מאסמכתא, secretary-pa.js): זיהוי אסמכתא של לקוח – הנחיה בשרת בלבד (lib/prompts-ar.js paproof), אותם זמנים ואותה הגדרה כמו payproof.
+// לא דרך scan.buildGeminiBody, כדי ש-scanDocument לא יכיר את ההנחיה החדשה (KIND_NAMES לא משתנה)
+async function geminiPa(file) {
+  let key = ''; try { key = AI.GEMINI_API_KEY.value(); } catch (e) { key = ''; }
+  if (!key) throw new HttpsError('failed-precondition', 'אין מפתח לזיהוי', { reason: 'no-key' });
+  const t = scan.timesFor('payproof');
+  const body = { contents: [{ parts: [{ text: require('./lib/prompts-ar').paproof }, { inline_data: { mime_type: file.mimeType, data: file.data } }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0 } };
+  const r = await scan.callGemini(GEMINI_API_BASE.value().replace(/\/+$/, ''), key, body, t.timeoutMs, false, { deadline: Date.now() + t.budgetMs, stats: { sent: 0 } });
+  const raw = scan.parseLikeApp(r.text);
+  if (!raw) throw new HttpsError('internal', 'התשובה מהזיהוי לא נקראה', { reason: 'bad-answer' });
+  return raw;
+}
 async function workIn(id, o) {
   const db = T.tdb();
   const now = o.now || Date.now();
@@ -207,6 +219,15 @@ async function workIn(id, o) {
   const fail = async (err) => { if (!(await live({ st: 'new', k: 'unk', err, el: false, why: ['type'] }))) return { skip: 'rej' }; await db.collection('sec_log').doc().set(ilog('', 'sec', 'invErr', { tgt: id, note: err })); return { err }; };
   const data = await readFile(db, id, x.np || 0);
   if (!data) return fail('file');
+  // 16.12.2026: אסמכתא של לקוח מוכר → קבלה אוטומטית או התראה למנהל (secretary-pa.js). רק כשהמנהל הדליק את המתג (arcfg/main.pa.on);
+  // כבוי – קריאה אחת ל-arcfg/main, ומכאן בדיוק כמו קודם. null = לא אסמכתא של לקוח – הזיהוי הרגיל של תור הספקים. o.payproof – מודל מדומה בבדיקות
+  if (x.frc !== true && x.hist !== true) {
+    let pr = null;
+    try { pr = await require('./secretary-pa').tryProof(db, id, x, data, { now, ai: o.payproof || geminiPa, live, scanUid: SEC_SCAN_UID, userDay: SEC_USER_DAY }); } catch (e) {
+      logger.warn('secretary-inv: payproof flow failed', { reason: (e && e.details && e.details.reason) || (e && e.code) || 'error' }); // תקלה – הזיהוי הרגיל, כמו קודם
+    }
+    if (pr) return pr;
+  }
   // 109: הזיהוי עובר דרך המכסה הקיימת של העסק, קובץ = 1 (גם PDF של 4 עמודים)
   const bizId = (T.scope() || {}).bizId;
   // קובץ ממייל ישן: בזמן "ביטול הגבלה" של מנהל־העל (sec_cfg/mail_auto.noCapUntil) – לא נבדק ולא נספר במכסות. אחרת – מכסה מלאה: ממתין למחר (לא כרטיס "מכסה")

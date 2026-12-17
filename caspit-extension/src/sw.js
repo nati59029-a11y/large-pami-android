@@ -1126,7 +1126,7 @@ const empIn = async (guard, max, clickK, clickNm) => {
   // 0.1.51: vr – [aria-rowcount, שורות שנסרקו (row-index שונים), הערכה לפי גובה המכל / גובה שורה]
   const cc = grid && grid.querySelector('.ag-center-cols-container'), r1 = grid && grid.querySelector('.ag-row[row-index]'), hc = cc ? parseFloat(cc.style.height) : NaN;
   const vr = grid ? [g ? +g.getAttribute('aria-rowcount') || 0 : null, seenK.size, r1 && r1.offsetHeight && hc > 0 ? Math.round(hc / r1.offsetHeight) : null] : null;
-  return { rows: [...got.values()].sort((a, b) => a.k - b.k), grid: !!grid, cnt: g ? +g.getAttribute('aria-rowcount') || 0 : 0, noCtl: none.size, paged: !!pg, sum: { first: S.first, last: S.last, total: S.total, page: S.page, pages: S.pages }, vr, dg, late, nh: nh.size };
+  return { rows: [...got.values()].sort((a, b) => a.k - b.k), grid: !!grid, cnt: g ? +g.getAttribute('aria-rowcount') || 0 : 0, noCtl: none.size, paged: !!pg, sum: { first: S.first, last: S.last, total: S.total, page: S.page, pages: S.pages }, vr, dg, late, nh: nh.size, kNc: [...none], kNh: [...nh] }; // 0.1.57: kNc / kNh – row-index בלבד, למיזוג אחרי ציור מחדש (לא נשלחים)
 };
 // 0.1.45: בתוך הדף – סימן העמוד הנוכחי ברשימת העובדים (לבדיקה שהעמוד התחלף אחרי "הבא"). השורה הראשונה (t0) נשארת בזיכרון בלבד, לא נשלחת
 const empPgIn = (guard) => {
@@ -1222,20 +1222,50 @@ async function hoursBr(tab, months, sw) {
   // 0.1.45: "הבא" של מחלק העמודים – אותה לחיצה מוגבלת כמו במבצעים (selectors.js pvNext: רק ref=btNext ב-RTL, לא מושבת, לא קישור / טופס),
   // ובדיקה שהעמוד באמת התקדם (סבב בדיקה 1): first / page גדולים מקודם; בלי שורת סיכום – רק שהשורה הראשונה התחלפה.
   // → '' (עבר) או קוד קצר: disabled (העמוד האחרון) / not-found / back (העמוד התחלף אחורה / לא התקדם) / stuck / …
-  const nextPg = async () => {
+  // 0.1.57: back – "הקודם" (pvPrevIn), ובדיקה שהעמוד חזר אחורה. nc – לא נלחץ כלום (העמוד לא זז); אחרת (back / stuck / err) – המיקום לא ודאי
+  const nextPg = async (back) => {
     const b = await pgSig();
     if (!b) return 'err';
     await guardBo(tab);
-    const k = await inIso(tab, pvNextIn, [GUARD]).catch(() => null);
+    const k = await inIso(tab, back ? pvPrevIn : pvNextIn, [GUARD]).catch(() => null);
     if (k && k.wrong) throw wrongPage();
     if (!k || !k.done) return k ? (k.found ? String(k.err || 'refused').slice(0, 12) : 'not-found') : 'err';
     let moved = false;
     for (const end = Date.now() + HRS_PG_MS; Date.now() < end;) {
       await sleep(700);
       const q = await pgSig();
-      if (q && (q.k0 >= 0 || q.first != null) && !same(q, b)) { if (fwd(q, b)) { await sleep(700); return ''; } moved = true; }
+      if (q && (q.k0 >= 0 || q.first != null) && !same(q, b)) { if (back ? fwd(b, q) : fwd(q, b)) { await sleep(700); return ''; } moved = true; }
     }
     return moved ? 'back' : 'stuck';
+  };
+  const NOCLK = new Set(['not-found', 'disabled', 'bad', 'refused']); // קודים שבהם לא הייתה לחיצה – העמוד לא זז
+  // 0.1.57 (כספית האמיתית, סנכרון ידני על 0.1.55: עמוד 1 – n:1, nh:18; עמוד 2 נקרא במלואו; ההמתנה לא עזרה): ההשערה (לא מאומת) – ag-grid בלשונית ברקע
+  // לא מסיים לצייר את העמוד הראשון, ומעבר עמוד מצייר אותו מחדש. עמוד עם nh > 0, כשיש עמוד נוסף: הלוך-חזור במחלק העמודים בלבד ("הבא" ו"הקודם";
+  // בעמוד האחרון – "הקודם" ו"הבא"), בדיקה שחזרנו לאותו עמוד (שורת הסיכום), וקריאה נוספת של העמוד (empIn) – פעם אחת לעמוד. מיזוג (rrMerge): שורה
+  // שהוכרעה באחת הקריאות – מוכרעת; עובד באחת – עובד. → { sc } (מוזג / בלי שינוי), ו-at: 'next' – נשארנו בעמוד הבא (החזרה לא נלחצה), או pe – המיקום לא ודאי
+  const rrMerge = (a, b) => {
+    const got = new Map(a.rows.map((x) => [x.k, x]));
+    for (const x of b.rows) if (!got.has(x.k)) got.set(x.k, x);
+    const none = new Set([...(a.kNc || []), ...(b.kNc || [])].filter((k) => !got.has(k)));
+    const nhS = new Set([...(a.kNh || []), ...(b.kNh || [])].filter((k) => !got.has(k) && !none.has(k)));
+    return Object.assign({}, b, { rows: [...got.values()].sort((x, y) => x.k - y.k), noCtl: none.size, nh: nhS.size, late: (a.late || 0) + (b.late || 0), kNc: [...none], kNh: [...nhS], rr: 1, nh0: a.nh });
+  };
+  // סבב בדיקה 1: סימן העמוד (pgSig) נשמר לפני הלחיצה הראשונה, ואחרי החזרה נדרשת התאמה מלאה – first כשיש, אחרת page, אחרת השורה הראשונה (k0 + t0).
+  // אין סימן שאפשר להשוות – בלי ניסיון (העמוד נשאר nh / short כמו קודם)
+  const rrPage = async (sc, last, n) => {
+    const b0 = await pgSig();
+    if (!b0 || (b0.first == null && b0.page == null && !(b0.k0 >= 0 && b0.t0))) return { sc };
+    const e1 = await nextPg(last);
+    if (e1) return NOCLK.has(e1) ? { sc } : { sc, pe: e1 };
+    const e2 = await nextPg(!last);
+    if (e2) return NOCLK.has(e2) && !last ? { sc, at: 'next' } : { sc, pe: NOCLK.has(e2) ? 'rr' : e2 };
+    const q = await pgSig();
+    if (!q || !(b0.first != null ? q.first === b0.first : b0.page != null ? q.page === b0.page : q.k0 === b0.k0 && q.t0 === b0.t0)) return { sc, pe: 'rr' };
+    const sc2 = await scan(n);
+    if (!sc2 || !Array.isArray(sc2.rows)) return { sc, pe: 'rr' };
+    const m = rrMerge(sc, sc2);
+    if (m.rows.length > n) m.rows = m.rows.slice(0, n);
+    return { sc: m };
   };
   // 0.1.45 (כספית האמיתית 15.12: נקרא עובד אחד, paged): כל העמודים של הרשימה – בכל עמוד גלילה לשורות שלא צוירו (empIn), ואז "הבא"
   let sc = await scan(max);
@@ -1250,12 +1280,21 @@ async function hoursBr(tab, months, sw) {
     if (Array.isArray(q.vr)) it.vr = q.vr;
     if (q.nh) it.nh = q.nh; // 0.1.55 סבב בדיקה 1: שורות שלא הוכרעו (חצי מצוירות / נגמר הזמן) – הרשימה short
     if (q.late) it.late = q.late; // 0.1.55: שורות שנקראו קודם בלי "שעות לעובד" והפקד הופיע אחרי המתנה
+    if (q.rr) it.rr = 1; // 0.1.57: העמוד צויר מחדש (הלוך-חזור במחלק העמודים) ונקרא שוב
+    if (q.rr && q.nh0 > 0) it.nh0 = q.nh0; // 0.1.57: שורות לא מוכרעות לפני הקריאה החוזרת
     pgs.push(it);
     const d = q.dg;
     if (d) { for (const k of ['cc', 'rc', 'cn', 'rn']) dgA[k] += +d[k] || 0; for (const [k, v] of Object.entries(d.k || {})) if (dgA.k[k] || Object.keys(dgA.k).length < 10) dgA.k[k] = (dgA.k[k] || 0) + v; }
   };
+  let lost = false;
   for (;;) {
-    const s0 = sc.sum || {};
+    let s0 = sc.sum || {}, onNext = false, rpe = '';
+    // 0.1.57: עמוד עם שורות לא מוכרעות (nh), כשיש עמוד נוסף – ציור מחדש וקריאה חוזרת (rrPage), פעם אחת לעמוד. רשימה של עמוד אחד – בלי
+    const isLast = (s0.total != null && s0.last != null && s0.last >= s0.total) || (s0.page != null && s0.pages != null && s0.page >= s0.pages);
+    if (sc.nh > 0 && sc.paged && rows.length < max && !(isLast && pgN === 0)) {
+      const R = await rrPage(sc, isLast, max - rows.length);
+      sc = R.sc; s0 = sc.sum || {}; onNext = R.at === 'next'; rpe = R.pe || '';
+    }
     pgAt.push(s0.first != null ? s0.first : null);
     // סבב בדיקה 1: שורה (row-index) שכבר נאספה בעמוד קודם – לא מוסיפים, והרשימה מסומנת חלקית (dup → short, בלי empty)
     let dup = false;
@@ -1263,10 +1302,11 @@ async function hoursBr(tab, months, sw) {
     pgN++; noCtl += sc.noCtl || 0; nh += sc.nh || 0; addPg(sc);
     if (s0.total != null) tot = Math.max(tot || 0, s0.total);
     if (dup) { pgErr = 'dup'; break; }
+    if (rpe) { pgErr = rpe; lost = true; break; } // 0.1.57: המיקום אחרי הלוך-חזור לא ודאי – הרשימה חלקית (short), והלחיצות מתחילות מטעינה של הרשימה
     if (!sc.paged || rows.length >= max) break;
     if ((s0.total != null && s0.last != null && s0.last >= s0.total) || (s0.page != null && s0.pages != null && s0.page >= s0.pages)) break;
     if (pgN >= HRS_PAGES) { pgErr = 'max'; break; }
-    const e = await nextPg();
+    const e = onNext ? '' : await nextPg(); // 0.1.57: כבר בעמוד הבא (החזרה בהלוך-חזור לא נלחצה) – קוראים אותו בלי לחיצה נוספת
     if (e) { if (e !== 'disabled') pgErr = e; break; }
     sc = await scan(max - rows.length);
     if (!sc || !Array.isArray(sc.rows)) { pgErr = 'scan'; break; }
@@ -1278,7 +1318,7 @@ async function hoursBr(tab, months, sw) {
   const out = Object.assign({ emps: [], seen: rows.length, skip: 0, wrong: 0, out: 0, pm: { ok: 0, bad: 0, none: 0, why: '' }, grid: !!sc.grid, cnt: sc.cnt || 0, noCtl, nh, paged: !!sc.paged, tot, pages: pgN, pgs, dg: dgA },
     pgErr ? { pgErr } : {}, short ? { short: 1 } : {});
   const ids = new Set();
-  let inList = true, prev = null, curPg = pgN - 1;
+  let inList = !lost, prev = null, curPg = pgN - 1; // 0.1.57: lost – המיקום ברשימה לא ודאי, הלחיצה הראשונה מתחילה מטעינה של הרשימה
   // 0.1.25: הקובץ באמת של העובד? השם בכותרת הקובץ מול השם ברשימה; בלי שם – קובץ זהה לקובץ של העובד הקודם (עם שורות) = לא שלו
   const whose = (g, nm) => { const s0 = HR.sameName(g.p.nm, nm); if (s0 !== null) return s0; return !(prev && g.p.rows.length && sameBytes(g.f.bytes, prev)); };
   // 0.1.35: קובץ CSV שלא פוענח – ניסיון נוסף עם מפריד אחר (טאב / נקודה-פסיק / פסיק; עד 0.1.34 המפריד נקבע רק לפי השורה הראשונה, שבקובץ עם כותרת
@@ -2354,6 +2394,7 @@ const PV_MAX = 150, PV_MS = 6 * 60e3, PV_PAGES = 12, PV_EDIT_MAX = 30, PV_BYTES 
 const PV_ON = new Set(['כן', 'פעיל', 'true', 'v', '✓', '✔', '1']), PV_OFF = new Set(['לא', 'לא פעיל', 'false', 'x', '✗', '✘', '0']);
 const pvRowsIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvRows(document); };
 const pvNextIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvNext(document); };
+const pvPrevIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvNext(document, 'prev'); }; // 0.1.57: רק ref=btPrevious
 const pvLastIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvScrollLast(document); };
 const pvVpIn = (guard) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvVpDiag(document); };
 const pvScrollIn = (guard, f) => { const X = self.CxSel; if (!X.onPath(window, guard)) return { wrong: true }; return X.pvScroll(document, f); };

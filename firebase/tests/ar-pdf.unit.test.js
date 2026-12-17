@@ -154,4 +154,21 @@ describe('ar-pdf: קובץ PDF – חילוץ טקסט מהקובץ עצמו', (
     assert.ok(has(pg, '₪734.50') && has(pg, '1234 ק׳צ'));
     assert.ok(pg.some((l) => l.startsWith('₪1,234.50') && l.endsWith(P.visual('סה״כ שולם'))));
   });
+  it('פרטי בנק (16.12.2026): מופיעים באישור הזמנה / חשבונית / הצעת מחיר / כרטסת – לא בקבלה ולא בזיכוי; בלי פרטים – אותו מסמך בדיוק', async () => {
+    const bank = { bankName: 'לאומי', branch: '800', acct: '98765432', holder: 'לארג׳ פעמי בע״מ' };
+    const L1 = [{ n: 'x', q: 1, p: 10 }];
+    const mk = (t, b) => ({ t, no: 7, d: '2026-12-16', biz: Object.assign({}, BIZ, b === undefined ? {} : { bank: b }), cust: { name: 'א' }, vm: 'inc', rate: 18, lines: L1 });
+    for (const t of ['oc', 'inv', 'qt']) {
+      const pg = extract(await P.render(mk(t, bank)))[0];
+      assert.ok(has(pg, P.visual('להעברה בנקאית:')) && has(pg, '98765432') && has(pg, P.visual('לאומי')) && has(pg, P.visual('על שם')), t);
+    }
+    const st = extract(await P.render({ t: 'st', no: 1, d: '2026-12-16', biz: Object.assign({}, BIZ, { bank }), cust: { name: 'א' }, table: { head: ['תאריך', 'סכום'], rows: [['1/1/2026', 5]], num: [1] } }))[0];
+    assert.ok(has(st, '98765432'), 'st');
+    for (const t of ['rc', 'cr']) assert.ok(!has(extract(await P.render(mk(t, bank)))[0], '98765432'), t);
+    for (const t of ['oc', 'inv', 'qt', 'rc', 'cr']) {
+      const a = extract(await P.render(mk(t)))[0], b = extract(await P.render(mk(t, null)))[0], c = extract(await P.render(mk(t, {})))[0];
+      assert.deepEqual(b, a, t); assert.deepEqual(c, a, t); assert.ok(!has(a, P.visual('להעברה בנקאית:')), t);
+    }
+    assert.equal(P.bankLine(null), ''); assert.equal(P.bankLine({}), ''); assert.equal(P.bankLine({ acct: '123' }), 'להעברה בנקאית: חשבון 123');
+  });
 });
