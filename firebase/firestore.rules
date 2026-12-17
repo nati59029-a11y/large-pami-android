@@ -1454,6 +1454,10 @@ service cloud.firestore {
       allow delete: if lpW() && rMgr();
       match /rev/{n} { allow read: if rEdb(); } // שלב ג': גרסאות הטיוטה – נכתב רק בשרת
     }
+    // 17.12.2026: edbw/{id} – אזהרה "מייל על דף אכיל שלא נקלט" (הסיבה). נכתב ונמחק רק בשרת (edb-mail.js); קריאה – מנהל או עובד עם edb
+    match /edbw/{id} {
+      allow read: if rEdb();
+    }
     // שלב ג': edbj/{id} – מפרט שהאפליקציה שולחת (התמונות: edb_job/{id}/i{n}, n < d.n). יצירה בלבד; השרת קורא ומוחק
     function edbjNew(id, d) { return edbId(id) && d.keys().hasOnly(['by', 'at', 'n']) && d.by == request.auth.uid && edbNow(d.at) && d.n is int && d.n >= 1 && d.n <= 16; }
     match /edbj/{id} {
@@ -2712,6 +2716,10 @@ service cloud.firestore {
         allow update: if perm('edb') && edbmDone(resource.data, request.resource.data);
         allow delete: if bMgr();
         match /rev/{n} { allow read: if perm('edb'); }
+      }
+      // 17.12.2026: edbw – אזהרה "מייל על דף אכיל שלא נקלט"; נכתב רק בשרת; קריאה – מנהל / עובד עם edb
+      match /edbw/{id} {
+        allow read: if perm('edb');
       }
       match /edbj/{id} {
         allow create: if perm('edb') && edbjNew(id, request.resource.data);

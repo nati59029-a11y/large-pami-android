@@ -100,11 +100,31 @@ const gone404 = (e) => !!(e && e.details && e.details.status === 404);
 const why = (e) => (e && e.details && e.details.reason) || (e && e.code) || 'error';
 const elog = (act, extra) => Object.assign(C.logData('', 'auto', act, extra), { ch: 'mail' });
 
+// 17.12.2026 (בעל העסק): אזהרה "מייל על דף אכיל שלא נקלט" – edbw/{מזהה sec_in} { why, at, from, subj }. רק השרת כותב (Admin SDK);
+//   קריאה – מנהל / עובד עם edb (firestore.rules); נמחקת אחרי W_DAYS (clean), או כשהמייל נקלט בכל זאת (workIn). רק מייל שכתוב בו במפורש "דף אכיל"
+//   (או שבעל העסק העביר – force), כדי שמיילים רגילים עם תמונה לא יציפו את החלון. לא זורק – תקלה כאן לא פוגעת בקליטה
+const W_DAYS = 7, W_WHY = ['nostation', 'sus', 'promo', 'spam', 'nofile', 'cap', 'gone', 'queue', 'err'];
+async function warn(db, id, why0, m, now) {
+  try {
+    if (typeof id !== 'string' || !ID_RE.test(id) || !W_WHY.includes(why0)) return;
+    const from = G.addrOf((m && m.from) || '') || '';
+    await db.doc('edbw/' + id).set({ why: why0, at: now || Date.now(), from: from.slice(0, 200), subj: EM.cleanSubj((m && m.subj) || '').slice(0, 200) });
+  } catch (e) { logger.warn('edb-mail: warn failed', { reason: why(e) }); }
+}
+const edbSaid = (subj, txt) => EM.hasEdb(subj) || EM.hasEdb(txt);
+
 // ---------- קליטה (מתוך saveMail): מועמד → תור ----------
 // o: { id (sec_in), p (המייל המפוענח), big, sus, kind, hist, now }. מחזיר 'q' | '' | סיבה. לא זורק (תקלה כאן לא פוגעת בקליטת המייל)
 async function offer(db, o) {
+  let wx = null; // 17.12.2026: מייל שכתוב בו "דף אכיל" (או force) – דילוג / תקלה נרשמים כאזהרה (edbw)
   try {
-    if (!o || o.hist || o.sus || o.kind || !o.p) return '';
+    if (!o || o.hist || !o.p) return '';
+    if (o.sus || o.kind) { // ההחלטה לא משתנה (לא נקלט); רק אזהרה כשכתוב "דף אכיל" ויש קובץ תמונה / PDF
+      const p0 = o.p, a0 = (p0.att || []).concat(p0.xatt || []);
+      if (o.force !== true && edbSaid(p0.subj, o.big ? p0.snippet : p0.text) && (EM.pickAll(a0, true).length > 0 || (!a0.length && /^multipart\/(mixed|related)/.test(p0.ctype || ''))))
+        await warn(db, o.id, o.sus ? 'sus' : o.kind === 'spam' ? 'spam' : 'promo', p0, o.now);
+      return '';
+    }
     const p = o.p;
     let ok;
     // 29.11.2026 (גיטי ↔ מייל): force – בעל העסק ביקש בשיחה להעביר את הקבצים לדף אכיל. מדלגים רק על בדיקת המלל ("דף אכיל" / מייל בלי מלל);
@@ -119,25 +139,27 @@ async function offer(db, o) {
     if (o.big && o.force !== true && o.c && typeof o.c.full === 'function' && p.gid && await needFull()) {
       try { const f = G.parseMsg(await o.c.full(p.gid)); if (f) { if (f.text) txt = f.text; att = f.att.concat(f.xatt || []); fullOk = true; } } catch (e) { /* התקציר */ }
     }
+    if (o.force === true || edbSaid(p.subj, txt) || (o.big && !fullOk && edbSaid(p.subj, p.snippet))) wx = p;
     if (o.force === true) ok = !!(att.length && EM.candidate(p.subj, '', att).atts.length);
     else if (att.length) ok = EM.candidate(p.subj, txt, att).ok;
     else if (o.big && !fullOk && /^multipart\/(mixed|related)/.test(p.ctype || '')) ok = EM.hasEdb(p.subj) || EM.hasEdb(p.snippet) || EM.noText(p.subj, EM.cleanText(p.snippet, p.subj), []); // מייל גדול: הקבצים נבדקים בעובד
     else return '';
     // 9.12.2026: קובץ בשרשור של פריט דף אכיל קיים (שכבר טופל – פריט פתוח עובר ל-replyIn) – נבדק תמיד בעובד (אישור תשלום / דף נוסף)
     if (!ok && o.force !== true && att.length && p.thr && await thrAny(db, p.thr).catch(() => null)) ok = EM.pickAll(att, true).length > 0;
-    if (!ok) return '';
-    if (!(await db.doc('edbs/main').get()).exists) return 'no-station'; // בעסק בלי תחנת הדפסה לדף אכיל – בלי בדיקה ובלי עלות
+    if (!ok) { if (wx && att.length) await warn(db, o.id, 'nofile', wx, o.now); return ''; } // כתוב "דף אכיל" ויש קבצים – אבל אף אחד לא מתאים (סוג / גודל)
+    if (!(await db.doc('edbs/main').get()).exists) { if (wx) await warn(db, o.id, 'nostation', wx, o.now); return 'no-station'; } // בעסק בלי תחנת הדפסה לדף אכיל – בלי בדיקה ובלי עלות
     const now = o.now || Date.now();
     await db.doc('sec_in/' + o.id).update(Object.assign({ edb: 'q', edbAt: now, edbN: 0 }, o.force === true ? { edbF: true } : {}));
-    await enqueue(o.id, now, 0);
+    if (!(await enqueue(o.id, now, 0)) && wx) await warn(db, o.id, 'queue', wx, now); // הניסיון החוזר (clean, REQ_AGE) נשאר כמו שהוא
     return 'q';
-  } catch (e) { logger.warn('edb-mail: offer failed', { reason: why(e) }); return 'err'; }
+  } catch (e) { logger.warn('edb-mail: offer failed', { reason: why(e) }); if (wx) await warn(db, o.id, 'err', wx, o.now); return 'err'; }
 }
+// 17.12.2026: מחזיר true כשהפריט נוצר בתור (או כבר קיים / מצב בדיקה), false כשלא – כדי שהקליטה תרשום אזהרה
 async function enqueue(id, now, n, k) {
   const bizId = (T.scope() || {}).bizId;
-  if (!bizId) return;
-  if (process.env.FUNCTIONS_EMULATOR === 'true' && process.env.SEC_EDBM_TEST_NOQUEUE === '1') return; // בדיקות שמריצות את העובד בתוך התהליך
-  await getFirestore().doc('sec_edbq/' + bizId + '__' + id + (k ? '__' + k : '') + (n ? '__' + n : '')).create(Object.assign({ biz: bizId, id, t: now }, k ? { k } : {})).catch(() => {});
+  if (!bizId) return false;
+  if (process.env.FUNCTIONS_EMULATOR === 'true' && process.env.SEC_EDBM_TEST_NOQUEUE === '1') return true; // בדיקות שמריצות את העובד בתוך התהליך
+  return getFirestore().doc('sec_edbq/' + bizId + '__' + id + (k ? '__' + k : '') + (n ? '__' + n : '')).create(Object.assign({ biz: bizId, id, t: now }, k ? { k } : {})).then(() => true, (e) => !!(e && e.code === 6));
 }
 
 // 9.12.2026: הפריט האחרון בשרשור (בכל מצב) – למייל בשרשור של פריט קיים. null – אין
@@ -297,24 +319,30 @@ async function workIn(id, o) {
     return v;
   });
   if (!x) return { skip: 'taken' };
-  const fin = (st, extra) => ref.update({ edb: st, edbAt: now }).then(() => Object.assign({ edb: st }, extra || {}));
+  // 17.12.2026: כל סיום בלי אזהרה משלו (ok, dup, ai, notfit, pay...) מוחק אזהרה קודמת של אותו מייל (מניסיון קודם) – כדי שלא תישאר אזהרה ישנה
+  const fin = async (st, extra, keepW) => { if (!keepW) await db.doc('edbw/' + id).delete().catch(() => {}); await ref.update({ edb: st, edbAt: now }); return Object.assign({ edb: st }, extra || {}); };
+  // 17.12.2026: מייל שכתוב בו "דף אכיל" (או שבעל העסק העביר) ולא נקלט – אזהרה בחלון "דפים אכילים מהמייל". נקלט – אזהרה קודמת (אם הייתה) נמחקת
+  let wsaid = x.edbF === true || edbSaid(x.subj, x.text);
+  const wfin = async (st, w, extra) => { if (wsaid) await warn(db, id, w, x, now); return fin(st, extra, wsaid); };
+  let made = false; // הפריט כבר נוצר (edbm) – תקלה אחרי זה לא נחשבת 'לא נקלט'
   try {
     const mid = midOf(id), mref = db.doc('edbm/' + mid);
     if ((await mref.get()).exists) return fin('dup');
-    if (typeof x.box !== 'string' || typeof x.gid !== 'string') return fin('bad');
+    if (typeof x.box !== 'string' || typeof x.gid !== 'string') return wfin('bad', 'err');
     const { c } = await SG().access(db, sc.bizId, 'mail', x.box);
     let p = null;
-    try { p = G.parseMsg(await c.full(x.gid)); } catch (e) { if (gone404(e)) return fin('gone'); p = null; } // מייל גדול מדי לשליפה מלאה – המבנה בלבד והמלל שנשמר
+    try { p = G.parseMsg(await c.full(x.gid)); } catch (e) { if (gone404(e)) return wfin('gone', 'gone'); p = null; } // מייל גדול מדי לשליפה מלאה – המבנה בלבד והמלל שנשמר
     let att = p && p.att.length ? p.att.concat(p.xatt || []) : null;
-    if (!att) { try { att = G.attAll(await c.struct(x.gid)); } catch (e) { if (gone404(e)) return fin('gone'); throw e; } }
+    if (!att) { try { att = G.attAll(await c.struct(x.gid)); } catch (e) { if (gone404(e)) return wfin('gone', 'gone'); throw e; } }
     const raw = (p && p.text) || x.text || '';
     const subj = EM.cleanSubj((p && p.subj) || x.subj || ''), txt = EM.cleanText(raw, subj);
     const c0 = EM.candidate(subj, raw, att);
+    wsaid = wsaid || edbSaid(subj, raw);
     // 9.12.2026 (החלטת בעל העסק): מייל בשרשור של פריט דף אכיל קיים – כל קובץ נבדק על ידי המזכירה ("Re: דף אכיל" בנושא לא מספיק). אישור תשלום – נשמר בפריט הקודם, לא להדפסה
     const thrD = x.edbF === true || !x.thr ? null : await thrAny(db, x.thr).catch(() => null);
     const cand = x.edbF === true && c0.atts.length ? Object.assign({}, c0, { ok: true, why: 'edb' }) : thrD && c0.atts.length ? Object.assign({}, c0, { ok: true, why: 'thr' }) : c0; // 29.11.2026: בעל העסק ביקש (offer force)
-    if (!cand.ok) return fin('no');
-    if (!(await dayTake(db, now))) { await db.collection('sec_log').doc().set(elog('edbmCap', { tgt: id })); return fin('cap'); }
+    if (!cand.ok) return wfin('no', 'nofile');
+    if (!(await dayTake(db, now))) { await db.collection('sec_log').doc().set(elog('edbmCap', { tgt: id })); return wfin('cap', 'cap'); }
     const files = [], edb = cand.why === 'edb';
     let tot = 0;
     for (const a of cand.atts) {
@@ -333,7 +361,7 @@ async function workIn(id, o) {
       else if (!edb) continue;
       files.push({ buf, mime: chk.mime, name: EM.fileName(a.fn, files.length, chk.mime), ai: ai && ai.buf, toAi, big: big ? { w: big.w, h: big.h } : null, pg });
     }
-    if (!files.length) return fin('nofile');
+    if (!files.length) return wfin('nofile', 'nofile');
     const sent = files.filter((f) => f.toAi), nc = files.length - sent.length; // nc – קבצים שלא נכנסו לבדיקה (תקרת AI_MAX)
     let res = null, err = '';
     const hx = thrD && sent.length ? await thrHx(db, c, { thr: x.thr, box: x.box, from: G.addrOf(x.from) || '', hx: thrD.get('hx') }, x) : null; // 9.12.2026: קבצים בשרשור – עם השיחה
@@ -380,7 +408,9 @@ async function workIn(id, o) {
     if (unchecked) doc.note = EM.NOTE_AI; else if (!txt) doc.note = EM.NOTE;
     if (!unchecked && keep.some((f) => !f.toAi)) doc.note = ((doc.note ? doc.note + '. ' : '') + 'חלק מהקבצים גדולים מדי לבדיקה של המזכירה ולא נבדקו – אנא בדקו אותם').slice(0, 200); // 9.12.2026
     try { await mref.create(doc); } catch (e) { if (e && e.code === 6) return fin('dup'); throw e; }
+    made = true;
     await db.collection('sec_log').doc().set(elog('edbmIn', { tgt: mid, note: out.length + '/' + files.length + (unchecked ? ':unchecked' : '') + (nc ? ':nc' + nc : '') }));
+    await db.doc('edbw/' + id).delete().catch(() => {}); // 17.12.2026: נקלט – בלי אזהרה ישנה (למשל "תקלה" לפני ניסיון חוזר)
     // 9.12.2026: יותר מ-20 קבצים – לא נזרקים בשקט: "לטיפול" עם הסיבה. אישור תשלום – נשמר בפריט (לא להדפסה) והמנהלים מקבלים התראה
     if (cand.over > 0) await todo(db, mref, 'many', now, { txt: 'במייל ' + (cand.atts.length + cand.over) + (cand.over >= 21 ? '+' : '') + ' קבצים מתאימים; נקלטו ' + cand.atts.length }).catch((e) => logger.warn('edb-mail: many todo failed', { reason: why(e) }));
     if (pays.length) await payAdd(db, mref, bucket, pays, x, now).catch((e) => logger.warn('edb-mail: pay save failed', { reason: why(e) }));
@@ -396,6 +426,7 @@ async function workIn(id, o) {
   } catch (e) {
     logger.warn('edb-mail: work failed', { reason: why(e) });
     await db.collection('sec_log').doc().set(elog('edbmErr', { tgt: id, note: String(why(e)).slice(0, 40) })).catch(() => {});
+    if (wsaid && !made) await warn(db, id, 'err', x, now);
     await ref.update({ edb: 'err', edbAt: now }).catch(() => {});
     return { edb: 'err' };
   }
@@ -2341,6 +2372,9 @@ async function clean(db, now, o) {
     try { await delFiles(bucket, d.get('files')); await delFiles(bucket, d.get('pay')); await delX(bucket, d.id); await albDel(db, bucket, pvAlbs(d.get('pv'))); await delSub(d.ref); await d.ref.delete(); out.old++; } catch (e) { logger.warn('edb-mail: clean old failed', { reason: why(e) }); }
   }
   // תיקון בודק: מסמכי edbj (מפרט מהאפליקציה) שלא נוצלו – נמחקים אחרי יום, עם הקבצים הזמניים (גם כלל ה-lifecycle של edb_job/)
+  // 17.12.2026: אזהרות "לא נקלט" (edbw) – נמחקות אחרי W_DAYS. out.w רק כשנמחק משהו
+  const wq = await db.collection('edbw').where('at', '<', now - W_DAYS * 864e5).limit(200).get().catch(() => ({ docs: [] }));
+  for (const d of wq.docs) { await d.ref.delete().catch(() => {}); out.w = (out.w || 0) + 1; }
   const jq = await db.collection('edbj').where('at', '<', now - 864e5).limit(200).get();
   for (const d of jq.docs) { await bucket.deleteFiles({ prefix: ((T.scope() || {}).prefix || '') + 'edb_job/' + d.id + '/' }).catch(() => {}); await d.ref.delete().catch(() => {}); out.job = (out.job || 0) + 1; }
   const done = await db.collection('edbm').where('st', '==', 'done').where('gone', '==', false).limit(100).get(); // gone:false נכתב ביצירה – כך לא נקראים שוב פריטים שכבר נוקו
@@ -2433,7 +2467,7 @@ exports.secEdbmJobB = onDocumentUpdated(Object.assign({ document: 'b/{bizId}/edb
   await jobRun(ev.params.bizId, ev.params.jid, k);
 });
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { specSrc, IMG_DRAW, offer, enqueue, work, workIn, clean, classify, shrink, dayTake, midOf, KEEP_DAYS, DAY_MAX, RATE, PATH_RE,
+Object.defineProperty(exports, '_core', { enumerable: false, value: { specSrc, IMG_DRAW, offer, enqueue, warn, W_DAYS, W_WHY, work, workIn, clean, classify, shrink, dayTake, midOf, KEEP_DAYS, DAY_MAX, RATE, PATH_RE,
   thrOf, replyQ, replyIn, refOk, BOT_HW, askSend, autoPv, pvGo, pvOp, pvCall, page, tile, odims, rid, ALB_RE, txNorm, txOf, txLayer, canvas, txFonts,
   cliGet, cliSent, cliAuto, askAuto, userTake, draftSave, draftNote, newSend, USER_HOUR, USER_DAY, USER_NEW_DAY, AUTO_MIN,
   pageG, tileSpec, specSrc, specAlb, specPath, revAdd, jobIn, fixGo, humOut, xCap, xAdd, bizAuto, autoFor, FIX_HOUR, FIX_DAY, FIX_LEASE, PV_WAIT,
