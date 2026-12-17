@@ -1250,14 +1250,17 @@ async function hoursBr(tab, months, sw) {
     const nhS = new Set([...(a.kNh || []), ...(b.kNh || [])].filter((k) => !got.has(k) && !none.has(k)));
     return Object.assign({}, b, { rows: [...got.values()].sort((x, y) => x.k - y.k), noCtl: none.size, nh: nhS.size, late: (a.late || 0) + (b.late || 0), kNc: [...none], kNh: [...nhS], rr: 1, nh0: a.nh });
   };
+  // סבב בדיקה 1: סימן העמוד (pgSig) נשמר לפני הלחיצה הראשונה, ואחרי החזרה נדרשת התאמה מלאה – first כשיש, אחרת page, אחרת השורה הראשונה (k0 + t0).
+  // אין סימן שאפשר להשוות – בלי ניסיון (העמוד נשאר nh / short כמו קודם)
   const rrPage = async (sc, last, n) => {
-    const s0 = sc.sum || {};
+    const b0 = await pgSig();
+    if (!b0 || (b0.first == null && b0.page == null && !(b0.k0 >= 0 && b0.t0))) return { sc };
     const e1 = await nextPg(last);
     if (e1) return NOCLK.has(e1) ? { sc } : { sc, pe: e1 };
     const e2 = await nextPg(!last);
     if (e2) return NOCLK.has(e2) && !last ? { sc, at: 'next' } : { sc, pe: NOCLK.has(e2) ? 'rr' : e2 };
     const q = await pgSig();
-    if (!q || (s0.first != null ? q.first !== s0.first : s0.page != null && q.page !== s0.page)) return { sc, pe: 'rr' };
+    if (!q || !(b0.first != null ? q.first === b0.first : b0.page != null ? q.page === b0.page : q.k0 === b0.k0 && q.t0 === b0.t0)) return { sc, pe: 'rr' };
     const sc2 = await scan(n);
     if (!sc2 || !Array.isArray(sc2.rows)) return { sc, pe: 'rr' };
     const m = rrMerge(sc, sc2);

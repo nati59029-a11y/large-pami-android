@@ -961,6 +961,24 @@ test('0.1.57 brLsPlan: מיפוי כפול → amb לפני same / nocur', () =>
   assert.deepEqual(X.brLsPlan({ 'יהודה הנשיא': 6, 'נחל לכיש': 4 }, 'יהודה הנשיא', v(4), true), { go: true, id: 6, cur: 4 });
   assert.deepEqual(X.brLsPlan(dup, 'יהודה הנשיא', v(4), false), { go: false, why: 'off' });
 });
+// 0.1.57 סבב בדיקה 1: "הקודם" (רק לציור מחדש של עמוד ברשימת העובדים) – רק לפי ref / data-ref="btPrevious"; ב-RTL הסמלים מוחלפים
+test('0.1.57 pvNext(doc, "prev"): רק btPrevious; מושבת → disabled; בלי ref → not-found בלי לחיצה; "הבא" ללא שינוי', async () => {
+  const H = (body) => page.setContent('<!doctype html><html dir="rtl"><body>' + body + '<script>window.ev=[];document.addEventListener("click",(e)=>ev.push(e.target.id||e.target.tagName),true)</script></body></html>').then(() => page.addScriptTag({ content: SRC }));
+  const b = (id, ref, ic, dis, al) => '<div id="' + id + '" class="ag-button ag-paging-button' + (dis ? ' ag-disabled' : '') + '"' + (ref ? ' ref="' + ref + '"' : '') + ' role="button" aria-label="' + (al || '') + '"><span class="ag-icon ag-icon-' + ic + '"></span></div>';
+  const P = (prev) => '<div class="ag-paging-panel"><span class="ag-paging-page-summary-panel">' + b('f', 'btFirst', 'last') + prev + b('n', 'btNext', 'previous') + b('l', 'btLast', 'first') + '</span></div>';
+  await H(P(b('p', 'btPrevious', 'next')));
+  assert.deepEqual(await page.evaluate(() => CxSel.pvNext(document, 'prev')), { found: true, done: true });
+  assert.deepEqual(await page.evaluate(() => ev), ['p']);
+  await H(P(b('p', 'btPrevious', 'next')));
+  assert.deepEqual(await page.evaluate(() => CxSel.pvNext(document)), { found: true, done: true });
+  assert.deepEqual(await page.evaluate(() => ev), ['n'], '"הבא" – רק btNext');
+  await H(P(b('p', 'btPrevious', 'next', true)));
+  assert.deepEqual(await page.evaluate(() => CxSel.pvNext(document, 'prev')), { found: true, done: false, err: 'disabled' });
+  await H(P(b('p', '', 'previous', false, 'Previous Page')));
+  const r = await page.evaluate(() => CxSel.pvNext(document, 'prev'));
+  assert.equal(r.found, false);
+  assert.deepEqual(await page.evaluate(() => ev), [], 'בלי ref – לא לוחצים (גם לא לפי סמל / aria-label)');
+});
 test('0.1.51 brStoreSet: כותב רק את positive.bo.store_id באותה צורה; ערך נוכחי לא מספרי – לא נוגע; החזרה מדויקת של הערך הקודם', () => {
   const X = require('../src/lib/selectors.js');
   const m = { 'positive.bo.store_id': '2', 'Service.AutoEmployeeStore': '{"a":1}' }, w = { localStorage: mkStore(m) };

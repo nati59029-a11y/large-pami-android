@@ -1706,7 +1706,7 @@ async function hrsOn(o) {
 }
 async function hrsOff() {
   srv.caps = null;
-  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgBack: null, hrsPgDup: null, hrsNoCtl: null, hrsLate: null, hrsHalf: null, hrsHalfP1: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
+  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgBack: null, hrsPgDup: null, hrsNoCtl: null, hrsLate: null, hrsHalf: null, hrsHalfP1: null, hrsNoSum: null, hrsNoPrev: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
   await sw.evaluate(async () => { await chrome.storage.local.remove(['caps', 'hrsSt']); await self.__cxTest.setupAlarms(); });
 }
 const byId = (up) => Object.fromEntries(up.emps.map((e) => [e.id, e]));
@@ -2052,6 +2052,42 @@ test('0.1.57 שעות: עמוד 1 "חצי מצויר" עד ציור מחדש →
     for (const w of HRS_NAMES) assert.ok(!st.includes(w), 'שם / שעה בחלון התוסף / באבחון: ' + w);
     assert.ok(!/kN[ch]/.test(st), 'מספרי השורות למיזוג לא יוצאים');
   } finally { await sw.evaluate(() => chrome.storage.local.remove('hrsSeen')); await hrsOff(); }
+});
+// 0.1.57 סבב בדיקה 1: אימות החזרה לאותו עמוד – בלי שורת סיכום (hrsNoSum) לפי השורה הראשונה (k0 + t0); השורה הראשונה השתנתה → pe 'rr', short,
+// והלחיצות מתחילות מטעינה של הרשימה. "הקודם" לא מזוהה (hrsNoPrev) → נשארים בעמוד הבא וקוראים אותו בלי לחיצה נוספת (at:'next')
+test('0.1.57 (סבב בדיקה 1) שעות: הלוך-חזור בלי שורת סיכום – אימות לפי השורה הראשונה; אימות שנכשל → pe rr ו-short; "הקודם" לא מזוהה → העמוד הבא בלי דילוג', async () => {
+  await hrsOn({ hrsPg: '2', hrsNoSum: '1', hrsHalfP1: '13' });
+  try {
+    const m = curYm();
+    const run = async () => { await caspitPage().reload(); await ls({ hrsX: null }); const n0 = srv.calls.length; const r = await sw.evaluate(() => self.__cxTest.hrsRun()); return { r, up: hrsUps(n0), X: await caspitPage().evaluate(() => localStorage.getItem('hrsX') || '') }; };
+    // (1) בלי שורת סיכום, השורה הראשונה (12) לא משתנה – החזרה מאומתת, 13 נקרא בקריאה החוזרת
+    let { r, up, X } = await run();
+    assert.equal(r.st, 'ok', JSON.stringify(r));
+    let L = r.lst[0];
+    assert.deepEqual([L.pages, L.short, L.nh, L.pe, L.tot], [2, undefined, undefined, undefined, null], JSON.stringify(L));
+    assert.deepEqual(L.pg.map((p) => [p.n, p.nc, p.nh || 0, p.rr, p.nh0]), [[2, 0, 0, 1, 1], [2, 0, 0, undefined, undefined]], JSON.stringify(L));
+    assert.deepEqual(up[0].emps.map((e) => e.id).sort(), ['12', '15']);
+    for (const id of ['12', '13', '14', '15']) assert.ok(X.includes(id + '|' + m + '|יהודה הנשיא;'), id + ': ' + X);
+    // (2) השורה הראשונה (12) "חצי מצוירת" – אחרי החזרה הטקסט שלה שונה, ואין דרך לוודא שזה אותו עמוד → בלי מיזוג, pe 'rr', short, בלי עמוד 2;
+    // הלחיצות מתחילות מטעינה של הרשימה (13 נמצא ונלחץ)
+    await ls({ hrsHalfP1: '12' });
+    ({ r, up, X } = await run());
+    L = r.lst[0];
+    assert.deepEqual([L.pages, L.short, L.nh, L.pe], [1, 1, 1, 'rr'], JSON.stringify(L));
+    assert.deepEqual(L.pg.map((p) => [p.n, p.nc, p.nh || 0, p.rr]), [[1, 0, 1, undefined]], JSON.stringify(L));
+    assert.ok(X.includes('13|' + m + '|יהודה הנשיא;'), X);
+    for (const id of ['12', '14', '15']) assert.ok(!X.includes(id + '|' + m + '|יהודה הנשיא;'), id + ': ' + X);
+    assert.ok(up.every((u) => !('empty' in u)));
+    // (3) עם שורת סיכום, "הקודם" לא מזוהה: "הבא" נלחץ, "הקודם" לא – העמוד הבא נקרא בלי לחיצה נוספת; עמוד 1 נשאר nh (short), בלי דילוג ובלי כפילות
+    await ls({ hrsNoSum: null, hrsNoPrev: '1' });
+    ({ r, up, X } = await run());
+    L = r.lst[0];
+    assert.deepEqual([L.pages, L.short, L.nh, L.pe], [2, 1, 1, undefined], JSON.stringify(L));
+    assert.deepEqual(L.pg.map((p) => [p.n, p.nc, p.nh || 0, p.first, p.last, p.rr]), [[1, 0, 1, 1, 2, undefined], [2, 0, 0, 3, 4, undefined]], JSON.stringify(L));
+    for (const id of ['13', '14', '15']) assert.ok(X.includes(id + '|' + m + '|יהודה הנשיא;'), id + ': ' + X);
+    assert.ok(!X.includes('12|' + m + '|יהודה הנשיא;'), X);
+    assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null);
+  } finally { await hrsOff(); }
 });
 test('0.1.45 שעות: המעבר לנחל לכיש לא נקלט → אבחון בחירת הסניף (brd) גם ב-flags.hrs, ו-info.brd לא null', async () => {
   await hrsOn({ hrsLink: '1', brFail: 'switch' });
