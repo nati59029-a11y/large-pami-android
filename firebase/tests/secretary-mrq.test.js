@@ -75,7 +75,8 @@ async function mail(o) {
   const r = await inA(() => GC.mailWork(A, x.id, { ai, push, now: Date.now() }));
   return { x, r };
 }
-const body = (i) => Buffer.from(GO.state.sent[i].raw.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/\r\n/g, '\n').trim().replace(Q.FOOT.trim(), '').trim(); // סבב 4: השורה הקבועה נבדקת בנפרד
+const plain = (raw) => { const i = raw.indexOf('Content-Type: text/plain'); const b = raw.slice(i).split('\r\n\r\n')[1] || ''; return Buffer.from(b.split('\r\n--')[0].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/^\u200f/, ''); }; // 13.12.2026: מייל מהמזכירה – HTML מימין לשמאל (multipart), החלק הטקסטואלי מתחיל ב-RLM
+const body = (i) => plain(GO.state.sent[i].raw).replace(/\r\n/g, '\n').trim().replace(Q.FOOT.trim(), '').trim(); // סבב 4: השורה הקבועה נבדקת בנפרד
 const mrqs = () => coll(`b/${A}/sec_mrq`);
 const msgs = async (id) => (await coll(`b/${A}/sec_mrq/${id}/m`)).sort((a, b) => a.t - b.t);
 
@@ -119,7 +120,7 @@ describe('תוספת במייל: בירור → בעל העסק → אפיון �
     const [c0] = await mrqs();
     assert.deepEqual([c0.st, c0.typ, c0.ch, c0.to, c0.uid, c0.thr, c0.rounds.clar], ['clar', 'feat', 'mail', M1_MAIL, M1, x.thr, 1]);
     assert.equal(GO.state.sent.length, 1); assert.ok(body(0).startsWith('היי, כאן גיטי, המזכירה של נתי\n\nבאיזה מסך'));
-    assert.ok(Buffer.from(GO.state.sent[0].raw.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/\r\n/g, '\n').trim().endsWith(Q.FOOT.trim()), 'סבב 4: שורה קבועה בסוף');
+    assert.ok(plain(GO.state.sent[0].raw).replace(/\r\n/g, '\n').trim().endsWith(Q.FOOT.trim()), 'סבב 4: שורה קבועה בסוף');
     assert.equal(GO.state.sent[0].threadId, x.thr); assert.match(GO.state.sent[0].raw, /To: m1@mq-owner\.example/);
     const ar = await get(`b/${A}/appreq/${c0.id}`);
     assert.deepEqual([ar.src, ar.ms, ar.st, ar.mr], ['mgr', 'clar', 'new', c0.id]);
