@@ -17,7 +17,7 @@ const O = require('./orders')._core;
 
 const F = ['n', 'type', 'on', 'from', 'to', 'pids', 'cats', 'clubOnly', 'custGrp', 'maxPerCust', 'prio', 'pct', 'amt', 'price', 'cnt', 'buy', 'get', 'bn', 'gn', 'getPct', 'need', 'minAmt', 'giftPid', 'brs'];
 const pick = (p) => { const o = { id: p.id }; for (const k of F) if (p[k] !== undefined) o[k] = p[k]; if (typeof p.n === 'number' && o.cnt === undefined) o.cnt = p.n; return o; };
-// שלב 3: כל המבצעים בעמודים, בלי מבצעים מיובאים מכספית (רק בקופה – lib/promo-read.js)
+// שלב 3: כל המבצעים בעמודים, כולל מיובאים מכספית, חוץ מכש-promoInAll כבוי (lib/promo-read.js)
 async function promosOf(db) { return require('./lib/promo-read').all(db, { who: 'ord-promo' }); }
 
 async function ordPromos(request) {

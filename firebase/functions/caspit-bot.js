@@ -229,7 +229,7 @@ async function cxBotTok(w, input) {
     out.pp = d.h ? d.pp || null : null;
     out.pi = d.h ? d.pi || null : null; // שלב 3: ייבוא המבצעים האחרון (מספרים בלבד)
     out.piDry = !(c.exists && c.get('promoInDry') === false); // שלב 3: ריצה יבשה (ברירת מחדל: כן)
-    out.piAll = !!(c.exists && c.get('promoInAll') === true); // סבב בדיקה 1: מבצע מיובא גם מחוץ לקופה (ברירת מחדל: לא)
+    out.piAll = !(c.exists && c.get('promoInAll') === false); // מבצע מיובא גם מחוץ לקופה (ברירת מחדל: כן – החלטת בעל העסק 17.12.2026)
     if (w.superadmin) out.disc = (await db.collection('cxBotDisc').orderBy('at', 'desc').limit(5).get()).docs.map((x) => ({ id: x.id, at: x.get('at'), size: x.get('size') }));
     return out;
   }
@@ -313,7 +313,7 @@ async function cxBotTok(w, input) {
     logger.info('cxBotTok: promoInDry', { biz: w.bizId, on: input.on });
     return { ok: true, piDry: input.on };
   }
-  // סבב בדיקה 1 (ממתין להחלטת בעל העסק): מבצע מיובא חל רק בקופה; on:true – גם בהזמנות / באתר / בהמלצות / בסוכן (lib/promo-read.js). מנהל בלבד
+  // סבב בדיקה 1 (החלטת בעל העסק 17.12.2026): מבצע מיובא חל בכל המקומות (ברירת מחדל); on:false – רק בקופה (מתג חירום) (lib/promo-read.js). מנהל בלבד
   if (input.op === 'promoInAll') {
     if (typeof input.on !== 'boolean') throw bad('bad-on', 'ערך לא תקין');
     await T.tdb().doc(CX.CFG).set({ promoInAll: input.on, promoInAllBy: { at: Date.now(), by: w.uid } }, { merge: true });

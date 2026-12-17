@@ -140,6 +140,13 @@ describe('cx-promo-map – fromCaspit (המפתחות האמיתיים, fixture 
     const r = M.build(c, T, { pids: ['a', 'b', 'c'], miss: [] });
     assert.deepEqual([r.ro, r.doc.type, r.doc.cnt, r.doc.price, r.doc.from, r.doc.to, r.on], [false, 'nForX', 2, 1200, '2026-12-01', '2026-12-31', true]);
   });
+  it('שעות ברירת מחדל ("כל היום") – לא הגבלה', () => {
+    for (const [sh, sm, eh, em] of [[0, 0, 23, 59], [0, 0, 0, 0], [0, 0, 24, 0], [null, 0, null, null], ['0', '0', '23', '59']]) {
+      const j = J(); Object.assign(j.promotion, { start_hour: sh, start_minute: sm, end_hour: eh, end_minute: em, happy_hour_starting_minutes: 0, happy_hour_ending_minutes: 0 });
+      const r = M.build(go(j), T, { pids: ['a', 'b', 'c'], miss: [] });
+      assert.equal(r.ro, false, JSON.stringify([sh, sm, eh, em, r.doc.why]));
+    }
+  });
   it('שמרני – כל אחד מאלה → לצפייה בלבד', () => {
     const ro = (f, w, act) => { const j = J(); f(j.promotion); const r = M.build(go(j, act), T, { pids: ['a', 'b', 'c'], miss: [] }); assert.equal(r.ro, true, w); assert.ok(r.doc.why.includes(w), w + ': ' + JSON.stringify(r.doc.why)); };
     ro((p) => { p.data.salim[0][1].selectAllMode = true; }, 'sel');
@@ -154,6 +161,9 @@ describe('cx-promo-map – fromCaspit (המפתחות האמיתיים, fixture 
     ro((p) => { p.is_happy_hour = true; }, 'time');
     ro((p) => { p.start_hour = 8; }, 'time');
     ro((p) => { p.happy_hour_days = '1,2'; }, 'time');
+    ro((p) => { p.start_hour = 0; p.start_minute = 30; }, 'time');
+    ro((p) => { p.end_hour = 18; p.end_minute = 0; }, 'time');
+    ro((p) => { p.happy_hour_starting_hour = 10; }, 'time');
     ro((p) => { p.promotion_as_discount = true; }, 'pad');
     ro((p) => { p.has_barcode = true; }, 'pbc');
     ro((p) => { p.quantity_sal2 = 3; }, 'tier');

@@ -154,10 +154,10 @@ describe('cx2 – חובות, פריטים, מבצעים', () => {
     assert.equal(r.count, 1);
     assert.equal(r.promos[0].caspit, 'הועבר לכספית');
   });
-  it('שלב 3: מבצע מיובא מכספית (src:cx) – לא מוצג, אלא אם cxcfg/main.promoInAll === true', async () => {
+  it('שלב 3: מבצע מיובא מכספית (src:cx) – מוצג (ברירת מחדל: בכל המקומות), חוץ מכש-cxcfg/main.promoInAll === false', async () => {
     const cx = { n: 'מכספית', type: 'fixed', price: 500, on: true, src: 'cx', xid: '7', ro: false };
     DB = fakeDb(Object.assign({}, DATA, { promo: Object.assign({}, DATA.promo, { cx_7: cx }) }));
-    assert.equal((await CX2.run('getCxPromos', { active: true }, MGR)).count, 1, 'ברירת מחדל – רק בקופה');
+    assert.equal((await CX2.run('getCxPromos', { active: true }, MGR)).count, 2, 'ברירת מחדל – בכל המקומות');
     DB = fakeDb(Object.assign({}, DATA, { promo: Object.assign({}, DATA.promo, { cx_7: cx }), cxcfg: { main: { promoInAll: false } } }));
     assert.equal((await CX2.run('getCxPromos', { active: true }, MGR)).count, 1);
     DB = fakeDb(Object.assign({}, DATA, { promo: Object.assign({}, DATA.promo, { cx_7: cx }), cxcfg: { main: { promoInAll: true } } }));

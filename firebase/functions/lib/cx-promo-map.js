@@ -173,8 +173,15 @@ function fromCaspit(j, listAct) {
       it.push({ c: r.code == null ? '' : r.code, b: r.barcode == null ? '' : r.barcode });
     }
   }
-  const happy = [P, D].some((o) => Object.keys(o).some((k) => /^happy_hour_/.test(k) && nn(o[k])));
-  const tm = g('is_happy_hour') === true || happy || ['start_hour', 'end_hour', 'start_minute', 'end_minute'].some((k) => g(k) != null);
+  // 17.12.2026: בדוח ההיכרות start_minute = 0 בכל 80 המבצעים, ו-happy_hour_starting_minutes = 0 ב-60 – ערכי ברירת מחדל ולא הגבלה.
+  // "כל היום" (לא הגבלה): התחלה ריקה / 00:00, וסיום ריק / 00:00 / 23:59 / 24:00. שדות happy_hour_* – רק 0 / ריק נחשבים "לא בשימוש".
+  // כל ערך אחר (או is_happy_hour true) → הגבלת שעות → לצפייה בלבד (why 'time'). שמרני: לא ידוע = הגבלה.
+  const z = (k) => { const v = g(k); return v == null || v === 0 || v === '0'; };
+  const num = (k) => { const v = g(k); return v == null ? 0 : typeof v === 'number' ? v : /^\d{1,2}$/.test(String(v)) ? +v : NaN; };
+  const sh = num('start_hour'), sm = num('start_minute'), eh = num('end_hour'), em = num('end_minute');
+  const allDay = sh === 0 && sm === 0 && ((eh === 0 && em === 0) || (eh === 23 && em === 59) || (eh === 24 && em === 0));
+  const happy = [P, D].some((o) => Object.keys(o).some((k) => /^happy_hour_/.test(k) && nn(o[k]) && !(o[k] === 0 || o[k] === '0')));
+  const tm = g('is_happy_hour') === true || happy || !allDay;
   const amw = g('allow_multiple_times_same_sale');
   const id = P.id;
   // שורת פריט שאי אפשר לייצג (לא אובייקט) – c:null; clean מחשיב אותה כ"פגומה" (bad)

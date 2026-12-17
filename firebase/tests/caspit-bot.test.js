@@ -1666,17 +1666,17 @@ describe('רובוט כספית – שלב 3: ייבוא מבצעים מכספי
     assert.deepEqual([r2.body.full, r2.body.n.new, r2.body.n.nf, r2.body.n.gone], [false, 1, 0, 0]);
   });
 
-  it('סבב בדיקה 1: מבצע מיובא חל רק בקופה – הזמנות (ordPromos) מדלגות עליו, אלא אם promoInAll (מנהל בלבד)', async () => {
+  it('מבצע מיובא חל בכל המקומות (החלטת בעל העסק 17.12) – הזמנות (ordPromos) מדלגות עליו רק אם promoInAll כבוי (מנהל בלבד)', async () => {
     const has = async () => { const r = await call('ordPromos', MB, {}); assert.equal(r.status, 'OK', r.text); return r.result.L.some((p) => p.id === 'cx_701'); };
     assert.equal((await D('promo/cx_701').get()).get('on'), true);
-    assert.equal(await has(), false, 'ברירת מחדל: רק בקופה');
-    assert.ok((await call('ordPromos', MB, {})).result.L.some((p) => p.id === 'ap1'), 'מבצע רגיל – כמו קודם');
-    assert.notEqual((await call('cxBotTok', E1, { op: 'promoInAll', on: true })).status, 'OK', 'לא עובד');
-    assert.equal((await ok('cxBotTok', MB, { op: 'promoInAll', on: true })).piAll, true);
+    assert.equal(await has(), true, 'ברירת מחדל: בכל המקומות');
     assert.equal((await ok('cxBotTok', MB, { op: 'info' })).piAll, true);
-    assert.equal(await has(), true);
-    await ok('cxBotTok', MB, { op: 'promoInAll', on: false });
+    assert.ok((await call('ordPromos', MB, {})).result.L.some((p) => p.id === 'ap1'), 'מבצע רגיל – כמו קודם');
+    assert.notEqual((await call('cxBotTok', E1, { op: 'promoInAll', on: false })).status, 'OK', 'לא עובד');
+    assert.equal((await ok('cxBotTok', MB, { op: 'promoInAll', on: false })).piAll, false);
     assert.equal(await has(), false);
+    await ok('cxBotTok', MB, { op: 'promoInAll', on: true });
+    assert.equal(await has(), true);
   });
 
   it('קלט לא תקין נדחה; דיווח promoIn – מספרים בלבד ב-private/cxbot ובכרטיס (info.pi)', async () => {
