@@ -2096,7 +2096,7 @@ test('0.1.58 שעות: לשונית ברקע ו-rAF מוקפא – בלי הצי
     for (const id of ['12', '13', '14', '15']) assert.ok(X.includes(id + '|' + m + '|יהודה הנשיא;'), id + ': ' + X);
     // (3) המקור מוחזר בסוף הקריאה: בכל לשונית של כספית – rAF הוא המקורי (של הדף), והתחליף כבוי (הלשונית נטענת מחדש בכל עובד – לכן גם (4))
     const P = await pagesSt();
-    assert.ok(P.every((x) => (!x.nat || x.orig) && (!x.s || x.on === 0)) && P.some((x) => x.s && x.nat && x.orig), JSON.stringify(P));
+    assert.ok(P.every((x) => (!x.nat || x.orig) && (!x.s || x.on === 0)) && P.some((x) => x.nat && x.orig), JSON.stringify(P)); // הלשונית של הרובוט נטענת מחדש – לכן לא דורשים __cxBgP
     // (4) ישירות בלשונית של הרובוט: התקנה (rAF המקורי לא רץ תוך שנייה), התקנה שנייה לא מתקינה שוב, callback רץ עם performance.now(), והחזרת המקור
     const Q = await sw.evaluate(async () => {
       const { tab } = await chrome.storage.session.get('tab'), T = self.__cxTest.bgPaintT;
