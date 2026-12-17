@@ -120,7 +120,7 @@ async function orderPick(request) {
     lockCheck(d);
     if (C.isSite(d) && old && old.st === 'ok' && !again) throw C.pre('site-charged', 'הזמנה מהאתר: הליקוט הסתיים והסכום נשלח לחיוב באתר. אין ליקוט מחדש – רק ביטול (מנהל)'); // א7 (site-st.js)
     // חריג: הסימון הקודם כלל הורדה/החלפה שלא נשמרה (updateOrder נכשל, למשל stale) – הפריטים עדיין כמו ב"לפני", ולכן אין שינוי להסתיר
-    const unapplied = !!(old && old.sum && sameIt(old.sum.it, items) && (old.l || []).some((x) => x.act === 'rm' || x.act === 'rep' || x.act === 'part'));
+    const unapplied = !!(old && old.sum && sameIt(old.sum.it, items) && (old.l || []).some((x) => x.act === 'rm' || x.act === 'rep' || (x.act === 'part' && x.rest !== 'ord'))); // part+להזמין: ההזמנה לא משתנה (17.12.2026, תיקון בודק)
     if (!again && old && old.st === 'chg' && !unapplied) throw C.pre('pick-pending', 'יש שינויים שהלקוח עוד לא אישר. קודם "הלקוח אישר את השינויים" (תיקון פריטים – ב"עריכה")');
     // גרסה: בקריאה ראשונה – ההזמנה כפי שנטענה; בניסיון חוזר עם אותו reqId – רק הסימון שלנו כתב מאז (upd === pk.at)
     if (input.upd !== undefined && d.upd !== (again ? old.at : input.upd)) throw C.pre('stale', 'ההזמנה השתנתה בינתיים. טענו אותה מחדש וסמנו שוב');
@@ -158,7 +158,7 @@ async function orderPick(request) {
         const sup = sups[0];
         const sid = soId(id, it);
         const g = grp.get(sid);
-        if (g) { g.qty = Math.round((g.qty + x.qty) * 1000) / 1000; g.sups = [...new Set(g.sups.concat(sups))].slice(0, 5); g.sup = g.sups[0]; if (x.eta) g.eta = x.eta; }
+        if (g) { g.qty = Math.round((g.qty + x.qty) * 1000) / 1000; sups.forEach((v) => { if (!g.sups.some((y) => y.toLowerCase() === v.toLowerCase())) g.sups.push(v); }); g.sups = g.sups.slice(0, 5); g.sup = g.sups[0]; if (x.eta) g.eta = x.eta; }
         else grp.set(sid, Object.assign({ ord: id, no: d.no, br: d.br || C.NB, n: it.n, qty: x.qty, sup, sups }, it.pid ? { pid: it.pid } : {}, x.eta ? { eta: x.eta } : {}, d.cust && typeof d.cust.name === 'string' ? { cust: d.cust.name.slice(0, 60) } : {}));
         Object.assign(o, { so: sid, sup, sups, qty: x.qty }, x.eta ? { eta: x.eta } : {}); if (!so.includes(sid)) so.push(sid); // לסיכום במסך (העותק המלא ב-supord)
       }
@@ -168,6 +168,7 @@ async function orderPick(request) {
     for (const [sid, doc] of grp) {
       const e = SO.get(sid), keep = e && e.exists && e.get('st') === 'ord';
       if (e && e.exists && !doc.eta && e.get('eta')) doc.eta = FV().delete();
+      if (!keep && e && e.exists && e.get('osup')) doc.osup = FV().delete(); // נפתחה מחדש – "הוזמן אצל" הישן לא נשאר
       tx.set(db.doc('supord/' + sid), Object.assign(doc, { st: keep ? 'ord' : 'open', by: w.uid, upd: now }, e && e.exists ? {} : { at: now }), { merge: true });
     }
     // שורה מהסימון הקודם שכבר לא "להזמין" – void אם עוד לא הוזמנה (לא נמחקת; "הוזמן"/"הגיע" נשארים כמו שהם)
@@ -232,7 +233,13 @@ async function supOrdSet(request) {
       if (qty !== s.get('qty')) u.qty = qty;
     }
     if (st !== cur) u.st = st;
-    if (st === 'ord' && sup && (cur !== 'ord' || !s.get('osup'))) u.osup = sup; // מי שהזמין ראשון – לא נדרס
+    if (st === 'ord' && sup && input.st != null) {
+      const own = (Array.isArray(s.get('sups')) && s.get('sups').length ? s.get('sups') : [s.get('sup')]).filter((v) => typeof v === 'string');
+      if (!own.some((v) => v.toLowerCase() === sup.toLowerCase())) throw C.bad('bad-sup', 'הספק לא רשום במוצר הזה');
+      const os = s.get('osup');
+      if (cur === 'ord' && os && os.toLowerCase() !== sup.toLowerCase()) throw C.pre('so-taken', `כבר הוזמן אצל ${os}`); // מי שהזמין ראשון – לא נדרס, והשני יודע
+      if (cur !== 'ord' || !os) u.osup = sup;
+    }
     if (st === 'open' && s.get('osup')) u.osup = FV().delete();
     if (!Object.keys(u).length) return;
     tx.update(ref, Object.assign(u, { upd: Date.now(), sby: w.uid }));

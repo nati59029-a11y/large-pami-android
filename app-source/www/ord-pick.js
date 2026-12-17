@@ -105,7 +105,9 @@ ACT.oxPkRep=el=>{const r=S_(el);if(!r)return;r.x.pid=el.dataset.p;rerender()};
 ACT.oxPkRepX=el=>{const r=S_(el);if(!r)return;r.x.pid='';rerender()};
 ACT.oxPkBack=()=>back();
 INP.oxPkQ=el=>{const r=S_(el);if(!r)return;r.x.q=el.value;const h=document.getElementById('oxpkh'+r.i);if(h)h.innerHTML=hitsH(r.o,r.i,el.value)};
-INP.oxPkF=el=>{const r=S_(el);if(!r)return;if(el.dataset.k==='sx'){(r.x.sx=r.x.sx||[])[+el.dataset.j]=el.value;return}r.x[el.dataset.k]=el.value};
+INP.oxPkF=el=>{const r=S_(el);if(!r)return;if(el.dataset.k==='sx'){(r.x.sx=r.x.sx||[])[+el.dataset.j]=el.value;return}
+ if(el.dataset.k==='have'&&r.x.act==='part'&&r.x.rest==='ord'){const q=r.s.it[r.i].qty,o=num(r.x.have),nw=num(el.value),old=o>0&&o<q?String(n3(q-o)):'';if(!r.x.qty||r.x.qty===old){r.x.qty=nw>0&&nw<q?String(n3(q-nw)):'';const f=document.querySelector(`[data-i=oxPkF][data-k=qty][data-id="${r.o.id}"][data-n="${r.i}"]`);if(f)f.value=r.x.qty}} /* כמות היתרה עוקבת אחרי "כמה יש" כל עוד לא שונתה ידנית */
+ r.x[el.dataset.k]=el.value};
 ACT.oxPkDone=async el=>{const id=el.dataset.id,o=ordOf(id);if(!o)return;const s=sess(o);const L=[];
  for(let i=0;i<s.l.length;i++){const x=s.l[i],n=s.it[i].n;
   if(x.ok===null)return toast(`"${n}": סמנו יש או אין במלאי`);
@@ -212,7 +214,7 @@ V.oxSup=()=>{const T='להזמין מספקים';if(!on())return{t:T,h:'<div cla
  ${gs.length?gs.map(g=>`<div class="sec"><h3>${esc(g.n)} (${g.L.length})</h3></div>${g.L.map(x=>row(x,g)).join('')}`).join(''):'<div class="empty">אין מוצרים להזמין</div>'}
  <button type="button" class="btn g s w" data-a="oxSoRe" style="margin-top:8px">רענן</button>`}};
 ACT.oxSoRe=()=>{SO.L=null;SO.err='';soLoad();rerender()};
-ACT.oxSoSt=el=>{const id=el.dataset.id,st=el.dataset.s,sp=el.dataset.sup;const run=async()=>{el.disabled=true;try{await fnCall('supOrdSet',Object.assign({id,st},st==='ord'&&sp?{sup:sp}:{}));const x=(SO.L||[]).find(y=>y.id===id);if(x){if(st==='done'||st==='void')SO.L=SO.L.filter(y=>y!==x);else{x.st=st;if(st==='ord'&&sp&&!x.osup)x.osup=sp}}toast(st==='done'?'סומן: הגיע. אל תשכחו להכניס למלאי':'עודכן');rerender()}catch(e){el.disabled=false;err(e)}};
+ACT.oxSoSt=el=>{const id=el.dataset.id,st=el.dataset.s,sp=el.dataset.sup;const run=async()=>{el.disabled=true;try{await fnCall('supOrdSet',Object.assign({id,st},st==='ord'&&sp?{sup:sp}:{}));const x=(SO.L||[]).find(y=>y.id===id);if(x){if(st==='done'||st==='void')SO.L=SO.L.filter(y=>y!==x);else{x.st=st;if(st==='ord'&&sp&&!x.osup)x.osup=sp}}toast(st==='done'?'סומן: הגיע. אל תשכחו להכניס למלאי':'עודכן');rerender()}catch(e){el.disabled=false;if(e&&e.reason==='so-taken'){toast((e.message||'כבר הוזמן אצל ספק אחר')+' – הרשימה נטענת מחדש');ACT.oxSoRe();return}err(e)}};
  if(st==='void')ask('להוריד את המוצר מהרשימה "להזמין מספקים"?',run,'כן, להוריד');else run()};
 // 17.12.2026: שינוי הכמות ב"להזמין מספקים"
 ACT.oxSoQty=el=>{const x=(SO.L||[]).find(y=>y.id===el.dataset.id);if(!x)return;

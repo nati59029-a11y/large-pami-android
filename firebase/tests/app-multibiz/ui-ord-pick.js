@@ -168,6 +168,8 @@ async function open(browser, www, who, calls, S) {
     const blocked = since(k, 'orderPick').length === 0;
     await page.click('[data-a=oxPkRest][data-n="2"][data-k=ord]'); await H.settle(page, 150);
     const f7 = await page.evaluate(() => ({ sup: document.querySelector('[data-i=oxPkF][data-k=sup][data-n="2"]').value, qty: document.querySelector('[data-i=oxPkF][data-k=qty][data-n="2"]').value }));
+    await page.fill('[data-i=oxPkF][data-k=have][data-n="2"]', '2'); const qf = await page.inputValue('[data-i=oxPkF][data-k=qty][data-n="2"]'); // הכמות להזמין עוקבת אחרי "כמה יש"
+    await page.fill('[data-i=oxPkF][data-k=have][data-n="2"]', '1'); f7.follow = qf === '1' && await page.inputValue('[data-i=oxPkF][data-k=qty][data-n="2"]') === '2';
     await page.click('[data-a=oxPkSupAdd][data-n="2"]'); await H.settle(page, 150);
     await page.fill('[data-i=oxPkF][data-k=sx][data-n="2"]', 'ספק נוסף');
     if (who === 'w') await shot(page, 'יש-חלק-להזמין-360');
@@ -175,7 +177,7 @@ async function open(browser, www, who, calls, S) {
     k = calls.length; await page.click('[data-a=oxPkDone]'); await H.settle(page, 1500);
     const op7 = since(k, 'orderPick')[0], m2 = op7 && op7.d.l[2];
     check(who + ' 11ב יש חלק: שאלה "מה לעשות עם מה שחסר" (חובה); להזמין: ספק מהמוצר, כמות = היתרה, ספק נוסף; נשלח rest+sups; ההזמנה לא משתנה (בלי updateOrder); בלי גלילה לרוחב',
-      JSON.stringify(q0) === JSON.stringify(['להוריד מההזמנה', 'להזמין מספק']) && blocked && f7.sup === 'ספק המפיות' && f7.qty === '2' && !!m2 && m2.act === 'part' && m2.have === 1 && m2.rest === 'ord' && m2.qty === 2
+      JSON.stringify(q0) === JSON.stringify(['להוריד מההזמנה', 'להזמין מספק']) && blocked && f7.sup === 'ספק המפיות' && f7.qty === '2' && f7.follow && !!m2 && m2.act === 'part' && m2.have === 1 && m2.rest === 'ord' && m2.qty === 2
       && JSON.stringify(m2.sups) === JSON.stringify(['ספק המפיות', 'ספק נוסף']) && since(k, 'updateOrder').length === 0 && ov7 <= 0, { q0, blocked, f7, m2, ov7 });
     await page.evaluate(() => { const d = document.getElementById('dlg'); if (d && d.open) closeDlg(); }); await H.settle(page, 100);
     // 7ג (17.12.2026): "להזמין מספקים" – שורה עם שני ספקים מופיעה אצל שניהם; "הוזמן אצל" ספק אחד; שינוי כמות
