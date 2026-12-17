@@ -665,7 +665,8 @@ describe('שלב ד\' – גיטי המזכירה AI', () => {
     assert.equal(IMQ.length, 2, 'שתי עריכות בלבד – גם בלי שיפור אוטומטי נוסף');
     const b = sent()[sent().length - 1].body;
     assert.ok(b.includes('• ' + AIM.DONE.txt) && b.includes('• ' + AIM.DONE.erase), b); assert.ok(b.includes('• ' + AIM.NODO.clean), b);
-    assert.ok(!b.includes(EM.TPL.aiAuto.d), 'בלי שיפור אוטומטי – התקרה של הריצה נוצלה'); assert.match(b, /באיכות נמוכה/, 'פלט קטן (800×600) – אזהרת האיכות נשארת');
+    assert.ok(!b.includes(EM.TPL.aiAuto.d), 'בלי שיפור אוטומטי – התקרה של הריצה נוצלה'); if (!/באיכות נמוכה/.test(b)) { const [dm] = await edbmA(); const dr = dm && dm.pv && dm.pv.rv ? await get(`b/${A}/edbm/${dm.id}/rev/${dm.pv.rv}`) : null; console.log('DIAG-LOWQ ' + JSON.stringify({ pv: dm && dm.pv, aim: dm && dm.aim, spec: dr && dr.spec, low: dr && dr.spec ? [...EMC.lowImgs(dr.spec)] : null })); } // אבחון זמני (17.12.2026)
+    assert.match(b, /באיכות נמוכה/, 'פלט קטן (800×600) – אזהרת האיכות נשארת');
     let [m] = await edbmA();
     assert.equal(m.td.why, 'aiimg'); assert.match(m.td.txt, /יותר מ-2 עריכות/); assert.deepEqual(m.aim, { x0: 'f0', x1: 'f0' }); assert.equal(m.pv.xn, 2);
     // תקציב זמן: הטיפול "התחיל" מזמן – לא מתחילים עריכה, לנציג עם הסיבה
