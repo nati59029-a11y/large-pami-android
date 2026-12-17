@@ -1049,19 +1049,22 @@ describe('לקוח בשוטף – נשלח, נעילה ושולם (משוב סב
     const lg = await coll(`b/${A}/ord/${id}/log`);
     assert.equal(lg.filter((x) => x.act === 'ship').length, 1); assert.equal(lg.find((x) => x.act === 'ship').note, 'work→wait_pay');
   });
-  it('אחרי "נשלח": עריכה נעולה (עובד ומנהל, גם הערה בלבד), אין חזרה לבטיפול, המלאי לא משתנה', async () => {
+  // 17.12.2026 (החלטת בעל העסק): אחרי "נשלח" (לא שולם, בלי חשבונית) – עריכה למנהל בלבד; המלאי הפיזי לפי ההפרש. אין חזרה לבטיפול
+  it('אחרי "נשלח": עובד – manager-only; מנהל עורך והמלאי יורד לפי ההפרש; אין חזרה לבטיפול', async () => {
     await seedT();
     const id = await mk('cV');
     await setSt(id, 'work');
     assert.equal((await call('setOrderStatus', E1, { id, status: 'out' })).status, 'OK');
     const q0 = avl(await get(`b/${A}/prod/pA`), 'br1');
-    for (const u of [E1, MGR]) {
-      assert.equal((await call('updateOrder', u, { id, items: [{ pid: 'pA', qty: 2, price: 10 }] })).reason, 'locked');
-      assert.equal((await call('updateOrder', u, { id, note: 'x' })).reason, 'locked');
-      assert.equal((await call('setOrderStatus', u, { id, status: 'work' })).reason, 'locked');
-    }
-    const o = await get(`b/${A}/ord/${id}`);
+    assert.equal((await call('updateOrder', E1, { id, items: [{ pid: 'pA', qty: 2, price: 10 }] })).reason, 'manager-only');
+    assert.equal((await call('updateOrder', E1, { id, note: 'x' })).reason, 'manager-only');
+    for (const u of [E1, MGR]) assert.equal((await call('setOrderStatus', u, { id, status: 'work' })).reason, 'locked');
+    let o = await get(`b/${A}/ord/${id}`);
     assert.equal(o.status, 'wait_pay'); assert.equal(o.total, 10); assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), q0);
+    const r = await call('updateOrder', MGR, { id, items: [{ pid: 'pA', qty: 2, price: 10 }] });
+    assert.equal(r.status, 'OK', r.text);
+    o = await get(`b/${A}/ord/${id}`);
+    assert.equal(o.status, 'wait_pay'); assert.equal(o.total, 20); assert.equal(avl(await get(`b/${A}/prod/pA`), 'br1'), q0 - 1);
   });
   it('נשלח ושולם ← ישר "הושלם", נספר כשולם בסיכום; מנהל מבטל "שולם" ← ממתין לתשלום וה-shp נשאר; עובד – לא', async () => {
     await seedT();
