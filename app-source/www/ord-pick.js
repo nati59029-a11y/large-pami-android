@@ -43,7 +43,7 @@ const estP=(o,pid)=>{try{const b=window.__obBiz;if(b&&b.defOf)return b.defOf({cu
 
 /* ---------- מצב הליקוט (בזיכרון, עד הסיום) ---------- */
 const PS={};
-function sess(o){let s=PS[o.id];if(!s||(!s.sent&&s.l.length!==o.items.length)){s=PS[o.id]={rq:rid(),upd:o.upd,sent:0,err:'',it:o.items.map(x=>Object.assign({},x)),l:o.items.map(()=>({ok:null,act:'',pid:'',q:'',sup:'',qty:'',eta:'',have:''}))}}return s}
+function sess(o){let s=PS[o.id];if(!s||(!s.sent&&s.l.length!==o.items.length)){s=PS[o.id]={rq:rid(),upd:o.upd,sent:0,err:'',it:o.items.map(x=>Object.assign({},x)),l:o.items.map(()=>({ok:null,act:'',pid:'',q:'',sup:'',qty:'',eta:'',have:'',rest:'',sx:[]}))}}return s}
 const supOf=it=>{const p=it&&it.pid?prod(it.pid):null;return p&&typeof p.sup==='string'?p.sup:it&&typeof it.sup==='string'?it.sup:''}; // 16.12.2026: שורה ידנית – הספק שנכתב בהזמנה
 
 /* ---------- חיפוש מוצר חלופי (החיפוש החכם הקיים – ProdMatch) ---------- */
@@ -55,21 +55,28 @@ const hitsH=(o,i,t)=>{const H=hits(o,i,t);return H.length?H.map(p=>`<button type
 
 /* ---------- מסך הליקוט ---------- */
 const chip=(on,a,o,i,k,t)=>`<button type="button" class="chip${on?' on':''}" data-a="${a}" data-id="${esc(o.id)}" data-n="${i}"${k?` data-k="${k}"`:''} aria-pressed="${!!on}">${t}</button>`;
+// 17.12.2026: "להזמין מספק" – כמה ספקים (הראשון + sx), כמות וצפי. משמש גם ליתרה של "יש חלק"
+function ordH(o,i,x,it,note){const sp=supOf(it),a=(k,j,v,ph)=>`<input data-i="oxPkF" data-k="${k}"${j!=null?` data-j="${j}"`:''} data-id="${esc(o.id)}" data-n="${i}" maxlength="60" value="${esc(v)}" list="oxSupDL" autocomplete="off"${ph?` placeholder="${ph}"`:''}>`;
+ return`<label class="f" style="margin-top:6px"><span>ספק${sp?' (זוהה לפי המוצר – אפשר לשנות)':' (לא זוהה – כתבו את שם הספק)'}</span>${a('sup',null,x.sup)}</label>${window.supDL?window.supDL('oxSupDL'):''}
+ ${(x.sx||[]).map((v,j)=>`<div class="row" style="gap:6px;align-items:flex-end;margin-bottom:8px"><label class="f grow" style="margin:0"><span>ספק נוסף ${j+2}</span>${a('sx',j,v,'שם הספק')}</label><button type="button" class="btn g s" data-a="oxPkSupRm" data-id="${esc(o.id)}" data-n="${i}" data-j="${j}" aria-label="הסרת הספק">✕</button></div>`).join('')}
+ ${(x.sx||[]).length<4?`<button type="button" class="btn g s" data-a="oxPkSupAdd" data-id="${esc(o.id)}" data-n="${i}" style="margin-bottom:8px">+ ספק נוסף (מי שיזמין ראשון)</button>`:''}
+ <div class="row" style="gap:8px"><label class="f grow"><span>כמות להזמין</span><input data-i="oxPkF" data-k="qty" data-id="${esc(o.id)}" data-n="${i}" inputmode="decimal" value="${esc(x.qty)}"></label><label class="f grow"><span>תאריך צפי (רשות)</span><input type="date" data-i="oxPkF" data-k="eta" data-id="${esc(o.id)}" data-n="${i}" value="${esc(x.eta)}"></label></div>
+ <p class="note" style="margin:0">${note}${(x.sx||[]).some(v=>String(v||'').trim())?' המוצר יופיע אצל כל הספקים, וכשמזמינים אצל אחד – אצל השאר יופיע "הוזמן אצל…".':''}</p>`}
 function lineH(o,s,i){const it=s.it[i],x=s.l[i],p=it.pid?prod(it.pid):null;
  let h=`<div class="card" style="margin:8px 0${x.ok===false?';border-color:var(--acc)':''}"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start"><b style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(it.n)}${it.sup?` <span class="tag">ספק: ${esc(it.sup)}</span>`:''}</b><b class="a">${ils(lineT(it))}</b></div>
  <small class="note">${n3(it.qty)} × ${ils(it.price)}${p?` · במלאי${hasBr()&&o.br!==NB?' ב'+esc(brNm(o.br)):''}: ${n3(q(p,o.br))}`:''}</small>
  <div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap">${chip(x.ok===true,'oxPkYes1',o,i,'','✓ יש במלאי')}${chip(x.ok===false&&x.act==='part','oxPkPart',o,i,'part','◐ יש חלק')}${chip(x.ok===false&&x.act!=='part','oxPkNo',o,i,'','✗ אין במלאי')}</div>`; /* 17.12.2026: "יש חלק" ישר בשורה (בעל העסק לא מצא אותו מתחת ל"אין") */
  if(x.ok===false){
   h+=`<div class="chips" role="group" aria-label="מה עושים עם המוצר" style="flex-wrap:wrap;gap:6px;margin-top:8px">${chip(x.act==='rm','oxPkAct',o,i,'rm','להוריד מההזמנה')}${chip(x.act==='rep','oxPkAct',o,i,'rep','מוצר דומה')}${chip(x.act==='ord','oxPkAct',o,i,'ord','להזמין מספק')}${chip(x.act==='part','oxPkAct',o,i,'part','יש חלק')}</div>`;
-  if(x.act==='part'){const hv=num(x.have);h+=`<label class="f" style="margin-top:6px"><span>כמה יש (הוזמן ${n3(it.qty)}${it.ct>=2?` · בקרטונים של ${it.ct}`:''})</span><input data-i="oxPkF" data-k="have" data-id="${esc(o.id)}" data-n="${i}" inputmode="decimal" value="${esc(x.have)}"></label><p class="note" style="margin:0">השורה תישאר בהזמנה עם הכמות שיש${hv>0&&hv<it.qty?`, והסכום ירד ב-${ils(Math.round((it.qty-hv)*it.price*100)/100)}`:''}. יש לעדכן את הלקוח.</p>`}
+  if(x.act==='part'){const hv=num(x.have),ok=hv>0&&hv<it.qty,rs=ok?n3(it.qty-hv):'',bf=bizFin(o);h+=`<label class="f" style="margin-top:6px"><span>כמה יש (הוזמן ${n3(it.qty)}${it.ct>=2?` · בקרטונים של ${it.ct}`:''})</span><input data-i="oxPkF" data-k="have" data-id="${esc(o.id)}" data-n="${i}" inputmode="decimal" value="${esc(x.have)}"></label>
+   <p style="margin:6px 0 4px"><b>מה לעשות עם מה שחסר${rs?` (${rs})`:''}?</b></p><div class="chips" role="group" aria-label="מה לעשות עם מה שחסר" style="flex-wrap:wrap;gap:6px">${chip(x.rest==='rm','oxPkRest',o,i,'rm','להוריד מההזמנה')}${chip(x.rest==='ord','oxPkRest',o,i,'ord','להזמין מספק')}</div>`;
+   if(x.rest==='rm')h+=`<p class="note" style="margin:6px 0 0">השורה תישאר בהזמנה עם הכמות שיש${ok?`, והסכום ירד ב-${ils(Math.round((it.qty-hv)*it.price*100)/100)}`:''}. יש לעדכן את הלקוח.</p>`;
+   if(x.rest==='ord')h+=ordH(o,i,x,it,`מה שחסר נכנס לרשימה "להזמין מספקים". לא נשלח לספק. ${bf?`בחשבונית רק הכמות שיש${ok?' ('+n3(hv)+')':''}, והלקוח מקבל הודעה על החוסר.`:`הכמות בהזמנה נשארת ${n3(it.qty)}: הלקוח מקבל עכשיו את מה שיש, והשאר כשיגיע מהספק.`}`)}
   if(x.act==='rm')h+=`<p class="note" style="margin:6px 0 0">המוצר יוסר מההזמנה, והסכום ירד ב-${ils(lineT(it))}.</p>`;
   if(x.act==='rep'){h+=`<p style="margin:6px 0 0;color:var(--acc)"><b>יש לעדכן את הלקוח</b> על המוצר החלופי.</p>`;
    if(x.pid){const np=prod(x.pid);h+=`<div class="li" style="cursor:default"><div class="m"><b>במקום: ${esc(np?np.name:x.pid)}</b><small>${n3(it.qty)} יח' · מחיר משוער ${ils(estP(o,x.pid))} (המחיר הסופי לפי כללי המחיר)</small></div></div><button type="button" class="btn g s" data-a="oxPkRepX" data-id="${esc(o.id)}" data-n="${i}">בחירת מוצר אחר</button>`}
    else h+=`<label class="f" style="margin-top:6px"><span>חיפוש מוצר חלופי</span><input data-i="oxPkQ" data-id="${esc(o.id)}" data-n="${i}" value="${esc(x.q)}" autocomplete="off"></label><div id="oxpkh${i}">${hitsH(o,i,x.q)}</div>`}
-  if(x.act==='ord'){const sp=supOf(it);
-   h+=`<label class="f" style="margin-top:6px"><span>ספק${sp?' (זוהה לפי המוצר – אפשר לשנות)':' (לא זוהה – כתבו את שם הספק)'}</span><input data-i="oxPkF" data-k="sup" data-id="${esc(o.id)}" data-n="${i}" maxlength="60" value="${esc(x.sup)}" list="oxSupDL" autocomplete="off"></label>${window.supDL?window.supDL('oxSupDL'):''}
-   <div class="row" style="gap:8px"><label class="f grow"><span>כמות</span><input data-i="oxPkF" data-k="qty" data-id="${esc(o.id)}" data-n="${i}" inputmode="decimal" value="${esc(x.qty)}"></label><label class="f grow"><span>תאריך צפי (רשות)</span><input type="date" data-i="oxPkF" data-k="eta" data-id="${esc(o.id)}" data-n="${i}" value="${esc(x.eta)}"></label></div>
-   <p class="note" style="margin:0">נכנס לרשימה "להזמין מספקים". לא נשלח לספק, ${bizFin(o)?'והמוצר יורד מההזמנה ומהחשבונית (הלקוח מקבל הודעה על החוסר).':'והמוצר נשאר בהזמנה.'}</p>`}
+  if(x.act==='ord')h+=ordH(o,i,x,it,`נכנס לרשימה "להזמין מספקים". לא נשלח לספק, ${bizFin(o)?'והמוצר יורד מההזמנה ומהחשבונית (הלקוח מקבל הודעה על החוסר).':'והמוצר נשאר בהזמנה.'}`);
  }
  return h+'</div>'}
 V.oxPick=id=>{const T='טיפול בהזמנה';if(!on())return{t:T,h:'<div class="empty">אין לך הרשאה להזמנות</div>'};
@@ -89,13 +96,16 @@ const S_=el=>{const o=ordOf(el.dataset.id);if(!o)return null;const s=sess(o),i=+
 ACT.oxPkYes1=el=>{const r=S_(el);if(!r)return;Object.assign(r.x,{ok:true,act:''});rerender()};
 ACT.oxPkNo=el=>{const r=S_(el);if(!r)return;r.x.ok=false;rerender()};
 ACT.oxPkAll=el=>{const o=ordOf(el.dataset.id);if(!o)return;sess(o).l.forEach(x=>Object.assign(x,{ok:true,act:''}));rerender()};
-ACT.oxPkAct=el=>{const r=S_(el);if(!r)return;r.x.act=el.dataset.k;if(r.x.act==='part'&&!r.x.have){const it=r.s.it[r.i],p=it.pid?prod(it.pid):null,b=it.from||r.o.br;let hq=p?n3(q(p,b)-((p.r&&typeof p.r[b]==='number')?p.r[b]:0)+it.qty):0;if(it.ct>=2)hq=Math.floor(hq/it.ct)*it.ct;if(hq>0&&hq<it.qty)r.x.have=String(hq)} /* הזמין בסניף המקור + מה ששמור להזמנה הזו */if(r.x.act==='ord'){const it=r.s.it[r.i];if(!r.x.sup)r.x.sup=supOf(it);if(!r.x.qty)r.x.qty=String(n3(it.qty))}rerender()};
+ACT.oxPkAct=el=>{const r=S_(el);if(!r)return;const pv=r.x.act;r.x.act=el.dataset.k;if(pv!==r.x.act&&(pv==='part'||r.x.act==='part'))r.x.qty=''; /* כמות היתרה ≠ כמות להזמנה מלאה */if(r.x.act==='part'&&!r.x.have){const it=r.s.it[r.i],p=it.pid?prod(it.pid):null,b=it.from||r.o.br;let hq=p?n3(q(p,b)-((p.r&&typeof p.r[b]==='number')?p.r[b]:0)+it.qty):0;if(it.ct>=2)hq=Math.floor(hq/it.ct)*it.ct;if(hq>0&&hq<it.qty)r.x.have=String(hq)} /* הזמין בסניף המקור + מה ששמור להזמנה הזו */if(r.x.act==='ord'){const it=r.s.it[r.i];if(!r.x.sup)r.x.sup=supOf(it);if(!r.x.qty)r.x.qty=String(n3(it.qty))}rerender()};
 ACT.oxPkPart=el=>{const r=S_(el);if(!r)return;r.x.ok=false;ACT.oxPkAct(el)};
+ACT.oxPkRest=el=>{const r=S_(el);if(!r)return;r.x.rest=el.dataset.k;if(r.x.rest==='ord'){const it=r.s.it[r.i],hv=num(r.x.have);if(!r.x.sup)r.x.sup=supOf(it);if(!r.x.qty&&hv>0&&hv<it.qty)r.x.qty=String(n3(it.qty-hv))}rerender()};
+ACT.oxPkSupAdd=el=>{const r=S_(el);if(!r)return;r.x.sx=(r.x.sx||[]).concat('');rerender();const f=document.querySelectorAll(`[data-k=sx][data-n="${r.i}"]`);if(f.length)f[f.length-1].focus()};
+ACT.oxPkSupRm=el=>{const r=S_(el);if(!r)return;(r.x.sx||[]).splice(+el.dataset.j,1);rerender()};
 ACT.oxPkRep=el=>{const r=S_(el);if(!r)return;r.x.pid=el.dataset.p;rerender()};
 ACT.oxPkRepX=el=>{const r=S_(el);if(!r)return;r.x.pid='';rerender()};
 ACT.oxPkBack=()=>back();
 INP.oxPkQ=el=>{const r=S_(el);if(!r)return;r.x.q=el.value;const h=document.getElementById('oxpkh'+r.i);if(h)h.innerHTML=hitsH(r.o,r.i,el.value)};
-INP.oxPkF=el=>{const r=S_(el);if(!r)return;r.x[el.dataset.k]=el.value};
+INP.oxPkF=el=>{const r=S_(el);if(!r)return;if(el.dataset.k==='sx'){(r.x.sx=r.x.sx||[])[+el.dataset.j]=el.value;return}r.x[el.dataset.k]=el.value};
 ACT.oxPkDone=async el=>{const id=el.dataset.id,o=ordOf(id);if(!o)return;const s=sess(o);const L=[];
  for(let i=0;i<s.l.length;i++){const x=s.l[i],n=s.it[i].n;
   if(x.ok===null)return toast(`"${n}": סמנו יש או אין במלאי`);
@@ -104,18 +114,20 @@ ACT.oxPkDone=async el=>{const id=el.dataset.id,o=ordOf(id);if(!o)return;const s=
   if(x.act==='rep'&&!x.pid)return toast(`"${n}": בחרו מוצר חלופי`);
   const m={i,ok:false,act:x.act};
   if(x.act==='rep')m.pid=x.pid;
-  if(x.act==='part'){const hv=num(x.have),ct=s.it[i].ct>=2?s.it[i].ct:0;if(!(hv>0)||!(hv<s.it[i].qty))return toast(`"${n}": כמה יש – יותר מ-0 ופחות מ-${n3(s.it[i].qty)}`);if(ct&&Math.round(hv*1000)%(ct*1000))return toast(`"${n}": כמה יש – בקרטונים שלמים (${ct} מארזים בקרטון)`);m.have=hv}
-  if(x.act==='ord'){const sp=String(x.sup||'').trim(),qt=num(x.qty);if(!sp)return toast(`"${n}": כתבו את שם הספק`);if(!(qt>0))return toast(`"${n}": כמות לא תקינה`);m.sup=sp;m.qty=qt;if(x.eta)m.eta=x.eta}
+  if(x.act==='part'){const hv=num(x.have),ct=s.it[i].ct>=2?s.it[i].ct:0;if(!(hv>0)||!(hv<s.it[i].qty))return toast(`"${n}": כמה יש – יותר מ-0 ופחות מ-${n3(s.it[i].qty)}`);if(ct&&Math.round(hv*1000)%(ct*1000))return toast(`"${n}": כמה יש – בקרטונים שלמים (${ct} מארזים בקרטון)`);m.have=hv;
+   if(!x.rest)return toast(`"${n}": מה לעשות עם מה שחסר – להוריד מההזמנה או להזמין מספק`);if(x.rest==='ord')m.rest='ord'}
+  if(x.act==='ord'||(x.act==='part'&&x.rest==='ord')){const sp=String(x.sup||'').trim(),qt=num(x.qty);if(!sp)return toast(`"${n}": כתבו את שם הספק`);if(!(qt>0))return toast(`"${n}": כמות להזמין לא תקינה`);
+   const ss=[sp];(x.sx||[]).forEach(v=>{const t=String(v||'').replace(/\s+/g,' ').trim();if(t&&!ss.some(y=>y.toLowerCase()===t.toLowerCase()))ss.push(t)});m.sup=sp;if(ss.length>1)m.sups=ss.slice(0,5);m.qty=qt;if(x.eta)m.eta=x.eta}
   L.push(m)}
- const bf=bizFin(o),drop=a=>a==='rm'||(bf&&a==='ord'); // לקוח עסקי (30.11.2026): "להזמין מספק" יורד מההזמנה – החשבונית רק על מה שקיים
+ const bf=bizFin(o),drop=a=>a==='rm'||(bf&&a==='ord'),cut=x=>x.act==='part'&&(x.rest!=='ord'||bf); // יש חלק: הכמות יורדת, חוץ מ"להזמין" ללקוח רגיל (17.12.2026) // לקוח עסקי (30.11.2026): "להזמין מספק" יורד מההזמנה – החשבונית רק על מה שקיים
  if(L.every(m=>drop(m.act)))return toast('כל המוצרים מסומנים להורדה. לביטול ההזמנה – "ביטול הזמנה" בכרטיס ההזמנה');
  el.disabled=true;s.err='';
  // 19.11.2026: מוצרים שסומנו "להזמין מספק" – אחרי השמירה שואלים אם להוסיף גם לחוסרים (hs.js, window.hsAskSo). אותו מוצר פעמיים – שורה אחת, הכמויות מצטרפות (כמו בשרת)
- const SOQ=[];s.l.forEach((x,i)=>{if(x.act!=='ord')return;const it=s.it[i],k=it.pid?'p:'+it.pid:'n:'+it.n,q=num(x.qty),e=SOQ.find(y=>y.k===k);if(e){e.qty=n3(e.qty+q);e.sup=String(x.sup||'').trim()}else SOQ.push({k,n:it.n,qty:q,sup:String(x.sup||'').trim()})});
+ const SOQ=[];s.l.forEach((x,i)=>{if(x.act!=='ord'&&!(x.act==='part'&&x.rest==='ord'))return;const it=s.it[i],k=it.pid?'p:'+it.pid:'n:'+it.n,q=num(x.qty),sps=[x.sup].concat(x.sx||[]).map(v=>String(v||'').trim()).filter(Boolean),e=SOQ.find(y=>y.k===k);if(e){e.qty=n3(e.qty+q);e.sup=sps[0]||'';e.sups=sps}else SOQ.push({k,n:it.n,qty:q,sup:sps[0]||'',sups:sps})});
  try{const r=await fnCall('orderPick',Object.assign({id,reqId:s.rq,l:L},typeof s.upd==='number'?{upd:s.upd}:{}));s.sent=1;
-  if(s.l.some(x=>drop(x.act)||x.act==='rep'||x.act==='part')&&!(r&&r.applied)){
+  if(s.l.some(x=>drop(x.act)||x.act==='rep'||cut(x))&&!(r&&r.applied)){
    const items=[];s.it.forEach((it,i)=>{const x=s.l[i];if(drop(x.act))return;if(x.act==='rep'){items.push({pid:x.pid,qty:it.qty});return}
-    const w={qty:x.act==='part'?num(x.have):it.qty,price:it.price};if(it.pid){w.pid=it.pid;if(it.from)w.from=it.from}else{w.n=it.n;if(typeof it.c==='number')w.c=it.c;if(it.lb)w.lb=it.lb;if(it.sup)w.sup=it.sup}if(window.__oxDk)Object.assign(w,window.__oxDk(it,it.price));items.push(w)});
+    const w={qty:cut(x)?num(x.have):it.qty,price:it.price};if(it.pid){w.pid=it.pid;if(it.from)w.from=it.from}else{w.n=it.n;if(typeof it.c==='number')w.c=it.c;if(it.lb)w.lb=it.lb;if(it.sup)w.sup=it.sup}if(window.__oxDk)Object.assign(w,window.__oxDk(it,it.price));items.push(w)});
    try{const u=await fnCall('updateOrder',Object.assign({id,items},r&&typeof r.upd==='number'?{ver:r.upd}:{}));if(u&&u.warn&&u.warn.length)setTimeout(()=>toast('שים לב: אין מספיק במלאי – '+u.warn.map(w=>w.n).join(', ')),2700)}
    catch(e){el.disabled=false;if(e&&e.reason==='stale')return stale(id);s.err=(e&&e.message||'הפעולה נכשלה')+' – השינויים במוצרים לא נשמרו. תקנו ולחצו שוב "סיום וסיכום".';toast(s.err);rerender();return}}
   delete PS[id];await after(id);
@@ -136,8 +148,11 @@ function sumV(o){const pk=o.pk,B=pk.sum||{it:[]},c=o.cust||{},chg=pk.st==='chg';
   if(x.act==='rm')return`<div class="li" style="cursor:default"><div class="m"><b>הוסר: ${esc(b.n)}</b><small>${n3(b.qty)} × ${ils(b.price)}</small></div><b class="a neg">−${ils(lineT(b))}</b></div>`;
   if(x.act==='rep'){const k=(o.items||[]).findIndex((it,j)=>!used.has(j)&&it.pid===(x.rep&&x.rep.pid));if(k>=0)used.add(k);const nw=k>=0?o.items[k]:null;
    return`<div class="li" style="cursor:default"><div class="m"><b>הוחלף: ${esc(b.n)} ← ${esc(x.rep&&x.rep.n||'')}</b><small>${n3(b.qty)} יח' · מחיר ${ils(b.price)} ← ${nw?ils(nw.price):'—'}</small></div><b class="a">${nw?ils(lineT(nw)):''}</b></div>`}
+  const sN=x=>esc((Array.isArray(x.sups)&&x.sups.length?x.sups:x.sup?[x.sup]:[]).join(' / '));
+  if(x.act==='part'&&typeof x.have==='number'&&x.rest==='ord'){const it=(o.items||[]).find(y=>b.pid?y.pid===b.pid:y.n===b.n),cutQ=!!it&&it.qty===x.have;
+   return`<div class="li" style="cursor:default"><div class="m"><b>יש חלק: ${esc(b.n)}</b><small>יש ${n3(x.have)} מתוך ${n3(b.qty)} · היתרה (${n3(x.qty)}) להזמין${x.sup?' מ'+sN(x):''}${x.eta?' · צפי '+dmy(x.eta):''}${cutQ?'':' · נשאר בהזמנה'}</small></div>${cutQ?`<b class="a neg">−${ils(Math.round((b.qty-x.have)*b.price*100)/100)}</b>`:''}</div>`}
   if(x.act==='part'&&typeof x.have==='number')return`<div class="li" style="cursor:default"><div class="m"><b>יש חלק: ${esc(b.n)}</b><small>${n3(x.have)} מתוך ${n3(b.qty)} · ${ils(b.price)} ליח'</small></div><b class="a neg">−${ils(Math.round((b.qty-x.have)*b.price*100)/100)}</b></div>`;
-  if(x.act==='ord')return`<div class="li" style="cursor:default"><div class="m"><b>להזמין מספק: ${esc(b.n)}</b><small>${x.sup?'ספק '+esc(x.sup)+' · ':''}${x.qty!=null?'כמות '+n3(x.qty):''}${x.eta?' · צפי '+dmy(x.eta):''} · נשאר בהזמנה</small></div></div>`;
+  if(x.act==='ord')return`<div class="li" style="cursor:default"><div class="m"><b>להזמין מספק: ${esc(b.n)}</b><small>${x.sup?'ספק '+sN(x)+' · ':''}${x.qty!=null?'כמות '+n3(x.qty):''}${x.eta?' · צפי '+dmy(x.eta):''} · נשאר בהזמנה</small></div></div>`;
   return''}).join('');
  const a0=typeof B.g==='number'?B.g:(B.t||0),a1=amtOf(o),d=(ag(a1)-ag(a0))/100;
  return{t:'סיכום שינויים',s:'הזמנה #'+o.no,h:`<div class="card"><b>#${o.no} · ${esc(c.name||'')}</b>${rows?'':'<p class="note" style="margin:4px 0 0">כל המוצרים במלאי – אין שינויים.</p>'}</div>
@@ -185,17 +200,26 @@ async function soLoad(){if(SO.busy)return;SO.busy=1;SO.err='';
 const supK=s=>String(s||'').trim().toLowerCase();
 V.oxSup=()=>{const T='להזמין מספקים';if(!on())return{t:T,h:'<div class="empty">אין לך הרשאה להזמנות</div>'};
  if(!SO.L){if(!SO.busy&&!SO.err){soFill();soLoad()}return{t:T,h:SO.err?`<div class="card"><p class="note">${esc(SO.err)}</p><button type="button" class="btn g w" data-a="oxSoRe">נסה שוב</button></div>`:'<div class="empty">טוען…</div>'}}
- const G=new Map();SO.L.forEach(x=>{const k=supK(x.sup);if(!G.has(k))G.set(k,{n:x.sup,L:[]});G.get(k).L.push(x)});
+ // 17.12.2026: שורה עם כמה ספקים (sups) מופיעה אצל כל אחד מהם; "הוזמן" אצל אחד (osup) – אצל השאר "הוזמן אצל…"
+ const sOf=x=>{const a=Array.isArray(x.sups)&&x.sups.length?x.sups:[x.sup];const o=[];a.forEach(v=>{if(typeof v==='string'&&v.trim()&&!o.some(y=>supK(y)===supK(v)))o.push(v)});return o.length?o:['']};
+ const G=new Map();SO.L.forEach(x=>sOf(x).forEach(sp=>{const k=supK(sp);if(!G.has(k))G.set(k,{n:sp,L:[]});G.get(k).L.push(x)}));
  const gs=[...G.values()].sort((a,b)=>String(a.n).localeCompare(String(b.n),'he'));
- const b=(x,st,t)=>`<button type="button" class="btn g s grow" data-a="oxSoSt" data-id="${esc(x.id)}" data-s="${st}">${t}</button>`;
- const row=x=>`<div class="li" style="cursor:default;flex-wrap:wrap"><div class="m"><b>${esc(x.n)}</b><small>כמות ${n3(x.qty)} · הזמנה #${x.no}${x.cust?' · '+esc(x.cust):''}${x.eta?' · צפי '+dmy(x.eta):''}${hasBr()&&x.br&&x.br!==NB?' · '+esc(brNm(x.br)):''}</small></div><span class="tag${x.st==='ord'?' t1':''}">${x.st==='ord'?'הוזמן':'להזמין'}</span>
-  <div class="row" style="width:100%;gap:6px">${x.st==='open'?b(x,'ord','הוזמן'):''}${b(x,'done','הגיע')}<button type="button" class="btn g s grow" data-a="go" data-v="oxOrd" data-arg="${esc(x.ord)}">להזמנה</button>${b(x,'void','לא צריך')}</div></div>`;
+ const b=(x,st,t,sp)=>`<button type="button" class="btn g s grow" style="white-space:nowrap" data-a="oxSoSt" data-id="${esc(x.id)}" data-s="${st}"${sp!=null?` data-sup="${esc(sp)}"`:''}>${t}</button>`;
+ const row=(x,g)=>{const ss=sOf(x),oth=ss.filter(v=>supK(v)!==supK(g.n)),os=x.st==='ord'&&x.osup?x.osup:'',here=!os||supK(os)===supK(g.n);
+  return`<div class="li" style="cursor:default;flex-wrap:wrap"><div class="m"><b>${esc(x.n)}</b><small>כמות ${n3(x.qty)} · הזמנה #${x.no}${x.cust?' · '+esc(x.cust):''}${x.eta?' · צפי '+dmy(x.eta):''}${hasBr()&&x.br&&x.br!==NB?' · '+esc(brNm(x.br)):''}</small>${oth.length?`<small>רשום גם אצל: ${esc(oth.join(', '))}</small>`:''}</div><span class="tag${x.st==='ord'?' t1':''}">${x.st==='ord'?(os&&!here?'הוזמן אצל '+esc(os):'הוזמן'):'להזמין'}</span>
+  <div class="row" style="width:100%;gap:6px;flex-wrap:wrap">${x.st==='open'?b(x,'ord','הוזמן',g.n):''}${b(x,'done','הגיע')}<button type="button" class="btn g s grow" style="white-space:nowrap" data-a="oxSoQty" data-id="${esc(x.id)}">כמות</button><button type="button" class="btn g s grow" style="white-space:nowrap" data-a="go" data-v="oxOrd" data-arg="${esc(x.ord)}">להזמנה</button>${b(x,'void','לא צריך')}</div></div>`};
  return{t:T,s:SO.L.length+' פריטים',h:`<p class="note">רשימה פנימית – לא נשלחת לספק. כשהסחורה מגיעה מסמנים "הגיע", ומכניסים אותה למלאי ב"הכנסת מלאי".</p>
- ${gs.length?gs.map(g=>`<div class="sec"><h3>${esc(g.n)} (${g.L.length})</h3></div>${g.L.map(row).join('')}`).join(''):'<div class="empty">אין מוצרים להזמין</div>'}
+ ${gs.length?gs.map(g=>`<div class="sec"><h3>${esc(g.n)} (${g.L.length})</h3></div>${g.L.map(x=>row(x,g)).join('')}`).join(''):'<div class="empty">אין מוצרים להזמין</div>'}
  <button type="button" class="btn g s w" data-a="oxSoRe" style="margin-top:8px">רענן</button>`}};
 ACT.oxSoRe=()=>{SO.L=null;SO.err='';soLoad();rerender()};
-ACT.oxSoSt=el=>{const id=el.dataset.id,st=el.dataset.s;const run=async()=>{el.disabled=true;try{await fnCall('supOrdSet',{id,st});const x=(SO.L||[]).find(y=>y.id===id);if(x){if(st==='done'||st==='void')SO.L=SO.L.filter(y=>y!==x);else x.st=st}toast(st==='done'?'סומן: הגיע. אל תשכחו להכניס למלאי':'עודכן');rerender()}catch(e){el.disabled=false;err(e)}};
+ACT.oxSoSt=el=>{const id=el.dataset.id,st=el.dataset.s,sp=el.dataset.sup;const run=async()=>{el.disabled=true;try{await fnCall('supOrdSet',Object.assign({id,st},st==='ord'&&sp?{sup:sp}:{}));const x=(SO.L||[]).find(y=>y.id===id);if(x){if(st==='done'||st==='void')SO.L=SO.L.filter(y=>y!==x);else{x.st=st;if(st==='ord'&&sp&&!x.osup)x.osup=sp}}toast(st==='done'?'סומן: הגיע. אל תשכחו להכניס למלאי':'עודכן');rerender()}catch(e){el.disabled=false;err(e)}};
  if(st==='void')ask('להוריד את המוצר מהרשימה "להזמין מספקים"?',run,'כן, להוריד');else run()};
+// 17.12.2026: שינוי הכמות ב"להזמין מספקים"
+ACT.oxSoQty=el=>{const x=(SO.L||[]).find(y=>y.id===el.dataset.id);if(!x)return;
+ dlg(`<h3>כמות להזמין: ${esc(x.n)}</h3><form data-f="oxSoQtyF" data-id="${esc(x.id)}" autocomplete="off"><label class="f"><span>כמות</span><input name="q" inputmode="decimal" value="${esc(String(n3(x.qty)))}"></label>
+ <div class="row" style="margin-top:10px"><button class="btn grow">שמירה</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div></form>`)};
+FRM.oxSoQtyF=async f=>{const x=(SO.L||[]).find(y=>y.id===f.dataset.id),q=num(f.q.value);if(!x)return closeDlg();if(!(q>0))return toast('כמות לא תקינה');
+ const bt=f.querySelector('button:not([type])');if(bt)bt.disabled=true;try{await fnCall('supOrdSet',{id:x.id,qty:q});x.qty=q;closeDlg();toast('הכמות עודכנה');rerender()}catch(e){if(bt)bt.disabled=false;err(e)}};
 // כניסה מרשימת ההזמנות
 {const f=V.ox;if(f)V.ox=()=>{const r=f();try{if(!r||!r.h||!on())return r;if(SO.L===null&&!SO.busy&&!SO.err&&O.L){soFill();soLoad()}const n=SO.L?SO.L.length:0;
  const a0=r.h.indexOf('data-v="oxStock"'),at=a0>=0?r.h.indexOf('</div>',a0)+6:-1;if(at>5)r.h=r.h.slice(0,at)+`<button type="button" class="btn g s w" data-a="go" data-v="oxSup" style="margin-bottom:6px">להזמין מספקים${n?` (${n})`:''}</button>`+r.h.slice(at)}catch(e){}return r}} // אחרי שורת "הזמנה חדשה / מלאי / לקוחות"

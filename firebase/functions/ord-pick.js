@@ -5,11 +5,12 @@
 // כאן: שמירת הסימונים, צילום ההזמנה לפני השינויים (לסיכום "לפני/אחרי"), רשימת "להזמין מספקים", ו"הלקוח אישר את השינויים".
 //
 // נתונים (תוספות בלבד, בלי מיגרציה; הזמנה ישנה בלי pk מתנהגת כמו קודם):
-//   ord/{id}.pk = { st:'ok'|'chg', rq, l:[{ i, ok, act?:'rm'|'rep'|'ord'|'part', rep?:{pid,n}, so?, sup?, qty?, eta?, have? }], sum:{ it:[{pid?,n,qty,price}], t, g? }, by, at, okBy?, okAt?, fin? }
+//   ord/{id}.pk = { st:'ok'|'chg', rq, l:[{ i, ok, act?:'rm'|'rep'|'ord'|'part', rep?:{pid,n}, so?, sup?, sups?, qty?, eta?, have?, rest?:'rm'|'ord' }], sum:{ it:[{pid?,n,qty,price}], t, g? }, by, at, okBy?, okAt?, fin? }
 //     fin (החלטה 32, תיקון סבב 1) = { due, k } – חותמת ההזמנה כש-st נהיה 'ok' (C.pickFin). "חויב" על הזמנה שהשתנתה מאז נדחה (pick-old) עד ליקוט מחדש.
 //     i = מיקום השורה ב-sum.it (ההזמנה לפני השינויים). st 'chg' = יש שינויים שהלקוח עוד לא אישר; 'ok' = הכול במלאי או שהלקוח אישר.
 //     כש-st === 'chg' השרת חוסם "נשלח" / "ממתין לתשלום" / "יצא למשלוח" / "הושלם" (setOrderStatus ב-orders.js). מנהל עוקף עם force:true.
-//   supord/{ordId}_p_{pid} (שורה ידנית: {ordId}_n_{sha1(שם)}) = { ord, no, br, pid?, n, qty, sup, eta?, cust?, st:'open'|'ord'|'done'|'void', by, at, upd, sby? }
+//   supord/{ordId}_p_{pid} (שורה ידנית: {ordId}_n_{sha1(שם)}) = { ord, no, br, pid?, n, qty, sup, sups?, osup?, eta?, cust?, st:'open'|'ord'|'done'|'void', by, at, upd, sby? }
+//     17.12.2026: sups – כמה ספקים (עד 5; sup = הראשון, לתאימות). osup – אצל מי סומן "הוזמן" (מי שהזמין ראשון). part עם rest:'ord' – היתרה (qty) לספק.
 //     רשימה פנימית "להזמין מספקים" (לפי ספק). לא נשלח לספק ולא משנה מלאי. כשהסחורה מגיעה – "הכנסת מלאי" הקיים.
 // סדר הקריאות מהמסך: orderPick (סימונים + צילום "לפני") ← updateOrder (רק כשיש הורדה/החלפה) ← orderPickOk (אחרי שיחה עם הלקוח).
 // orderPick חוזר על עצמו בלי נזק עם אותו reqId: אם הפריטים עוד לא שונו – הסימונים מתעדכנים; אם כבר שונו – מוחזר applied:true ולא נוגעים.
@@ -49,7 +50,7 @@ const sameIt = (a, b) => JSON.stringify(snapIt(a || [])) === JSON.stringify(snap
 // סימון אחד מהמסך: { i, ok, act?, pid? (rep), sup?, qty?, eta? (ord), have? (part) }
 function markOf(m, n, base, items) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) throw C.bad('bad-pick', 'סימון לא תקין');
-  C.onlyKeys(m, ['i', 'ok', 'act', 'pid', 'sup', 'qty', 'eta', 'have'], 'סימון');
+  C.onlyKeys(m, ['i', 'ok', 'act', 'pid', 'sup', 'sups', 'qty', 'eta', 'have', 'rest'], 'סימון');
   if (!Number.isInteger(m.i) || m.i < 0 || m.i >= n) throw C.bad('bad-pick', 'סימון לשורה שלא קיימת');
   if (m.ok === true) { if (m.act != null) throw C.bad('bad-pick', 'מוצר שיש במלאי – בלי פעולה'); return { i: m.i, ok: true }; }
   if (m.ok !== false) throw C.bad('bad-pick', 'סמנו לכל מוצר "יש" או "אין"');
@@ -63,8 +64,13 @@ function markOf(m, n, base, items) {
     const ct = items && items[m.i] && items[m.i].pid === b.pid && Number.isInteger(items[m.i].ct) && items[m.i].ct >= 2 ? items[m.i].ct : 0; // שורת קרטונים – רק קרטונים שלמים
     if (ct && Math.round(o.have * 1000) % (ct * 1000) !== 0) throw C.bad('bad-have', `"${String(b.n || '')}": הכמות שיש – בקרטונים שלמים (${ct} מארזים בקרטון)`);
   }
-  if (m.act === 'ord') {
-    o.sup = C.txt(m.sup, 60, 'bad-sup', 'ספק');
+  if (m.act === 'part' && m.rest != null && m.rest !== 'rm') { // 17.12.2026: מה עושים עם מה שחסר – להוריד (ברירת מחדל, אפליקציה ישנה) או להזמין מספק
+    if (m.rest !== 'ord') throw C.bad('bad-rest', 'מה עושים עם מה שחסר: להוריד או להזמין מספק');
+    o.rest = 'ord';
+  }
+  if (m.act === 'ord' || o.rest === 'ord') {
+    o.sups = supsOf(m);
+    o.sup = o.sups[0] || '';
     o.qty = C.qtyOf(m.qty);
     if (m.eta != null && m.eta !== '') {
       if (typeof m.eta !== 'string' || !ETA_RE.test(m.eta) || isNaN(Date.parse(m.eta + 'T00:00:00Z'))) throw C.bad('bad-eta', 'תאריך צפי לא תקין');
@@ -76,6 +82,14 @@ function markOf(m, n, base, items) {
 
 // מזהה שורת "להזמין מספקים" לפי הזמנה + מוצר (לא לפי reqId) – סימון מחדש מעדכן את אותה שורה ולא יוצר כפילות (תיקון אחרי בדיקה, ליקוי 1).
 // שורה ידנית (בלי מוצר) – לפי השם. שני מוצרים זהים באותה הזמנה – שורה אחת, הכמויות מצטרפות.
+// 17.12.2026: ספקים – sups (עד 5) או sup אחד (אפליקציה ישנה). כפילות (בלי הבדל אותיות) נמחקת; ריק = ספק ברירת המחדל של המוצר
+function supsOf(m) {
+  const a = Array.isArray(m.sups) ? m.sups : m.sups == null ? [m.sup] : null;
+  if (!a || a.length > 5) throw C.bad('bad-sup', 'עד 5 ספקים');
+  const out = [];
+  for (const v of a) { const t = v == null ? '' : C.txt(v, 60, 'bad-sup', 'ספק'); if (t && !out.some((y) => y.toLowerCase() === t.toLowerCase())) out.push(t); }
+  return out;
+}
 const soId = (id, it) => `${id}_` + (it.pid ? 'p_' + it.pid : 'n_' + require('crypto').createHash('sha1').update(String(it.n || '')).digest('hex').slice(0, 16));
 
 // orderPick({ id, reqId, l:[סימון לכל שורה], upd? }) → { ok, st, applied, so:[מזהי supord], upd }
@@ -116,10 +130,10 @@ async function orderPick(request) {
     L.sort((a, b) => a.i - b.i);
     if (L.every((x) => x.act === 'rm')) throw C.bad('all-rm', 'כל המוצרים מסומנים להורדה. לביטול ההזמנה – "ביטול הזמנה"');
     // מוצרים: החלופי (חייב להיות קיים וזמין) והמקורי (ספק ברירת מחדל – prod.sup)
-    const pids = [...new Set(L.filter((x) => x.pid).map((x) => x.pid).concat(L.filter((x) => x.act === 'ord' && base[x.i].pid).map((x) => base[x.i].pid)))];
+    const pids = [...new Set(L.filter((x) => x.pid).map((x) => x.pid).concat(L.filter((x) => (x.act === 'ord' || x.rest === 'ord') && base[x.i].pid).map((x) => base[x.i].pid)))];
     const ps = pids.length ? await tx.getAll(...pids.map((p) => db.doc('prod/' + p))) : [];
     const P = new Map(ps.filter((x) => x.exists).map((x) => [x.id, x.data()]));
-    const sids = [...new Set(L.filter((x) => x.act === 'ord').map((x) => soId(id, base[x.i])))];
+    const sids = [...new Set(L.filter((x) => x.act === 'ord' || x.rest === 'ord').map((x) => soId(id, base[x.i])))];
     const oldSo = [...new Set((old && old.l || []).filter((x) => x.so).map((x) => x.so))].filter((x) => !sids.includes(x));
     const cur = (sids.length + oldSo.length) ? await tx.getAll(...sids.concat(oldSo).map((x) => db.doc('supord/' + x))) : [];
     const SO = new Map(cur.map((x) => [x.id, x]));
@@ -129,23 +143,24 @@ async function orderPick(request) {
     for (const x of L) {
       const o = { i: x.i, ok: x.ok };
       if (x.act) o.act = x.act;
-      if (x.act === 'part') o.have = x.have;
+      if (x.act === 'part') { o.have = x.have; if (x.rest) o.rest = x.rest; }
       if (x.act === 'rep') {
         const p = P.get(x.pid);
         if (!p) throw new HttpsError('not-found', 'המוצר החלופי לא נמצא', { reason: 'no-prod' });
         if (p.on === false) throw C.pre('prod-off', `המוצר "${String(p.name || '')}" לא זמין`);
         o.rep = { pid: x.pid, n: String(p.name || '').slice(0, 80) };
       }
-      if (x.act === 'ord') {
+      if (x.act === 'ord' || x.rest === 'ord') {
         const it = base[x.i];
         const p = it.pid ? P.get(it.pid) : null;
-        const sup = x.sup || (p && typeof p.sup === 'string' ? C.txt(p.sup, 60, 'bad-sup', 'ספק') : '');
-        if (!sup) throw C.bad('no-sup', `"${it.n}": חסר ספק – כתבו את שם הספק`);
+        const sups = x.sups.length ? x.sups : (p && typeof p.sup === 'string' && p.sup.trim() ? [C.txt(p.sup, 60, 'bad-sup', 'ספק')] : []);
+        if (!sups.length) throw C.bad('no-sup', `"${it.n}": חסר ספק – כתבו את שם הספק`);
+        const sup = sups[0];
         const sid = soId(id, it);
         const g = grp.get(sid);
-        if (g) { g.qty = Math.round((g.qty + x.qty) * 1000) / 1000; g.sup = sup; if (x.eta) g.eta = x.eta; }
-        else grp.set(sid, Object.assign({ ord: id, no: d.no, br: d.br || C.NB, n: it.n, qty: x.qty, sup }, it.pid ? { pid: it.pid } : {}, x.eta ? { eta: x.eta } : {}, d.cust && typeof d.cust.name === 'string' ? { cust: d.cust.name.slice(0, 60) } : {}));
-        Object.assign(o, { so: sid, sup, qty: x.qty }, x.eta ? { eta: x.eta } : {}); if (!so.includes(sid)) so.push(sid); // לסיכום במסך (העותק המלא ב-supord)
+        if (g) { g.qty = Math.round((g.qty + x.qty) * 1000) / 1000; g.sups = [...new Set(g.sups.concat(sups))].slice(0, 5); g.sup = g.sups[0]; if (x.eta) g.eta = x.eta; }
+        else grp.set(sid, Object.assign({ ord: id, no: d.no, br: d.br || C.NB, n: it.n, qty: x.qty, sup, sups }, it.pid ? { pid: it.pid } : {}, x.eta ? { eta: x.eta } : {}, d.cust && typeof d.cust.name === 'string' ? { cust: d.cust.name.slice(0, 60) } : {}));
+        Object.assign(o, { so: sid, sup, sups, qty: x.qty }, x.eta ? { eta: x.eta } : {}); if (!so.includes(sid)) so.push(sid); // לסיכום במסך (העותק המלא ב-supord)
       }
       out.push(o);
     }
@@ -193,21 +208,34 @@ async function orderPickOk(request) {
   return res;
 }
 
-// supOrdSet({ id, st }) – "להזמין מספקים": open (להזמין) → ord (הוזמן) → done (הגיע); void = לא צריך. לא משנה מלאי.
+// supOrdSet({ id, st?, sup?, qty? }) – "להזמין מספקים": open (להזמין) → ord (הוזמן) → done (הגיע); void = לא צריך. לא משנה מלאי.
+// 17.12.2026: sup – אצל איזה ספק סומן "הוזמן" (osup, מי שהזמין ראשון; שאר הספקים רואים "הוזמן אצל…"). חזרה ל"להזמין" מוחקת אותו.
+//   qty – שינוי הכמות (רק כשהשורה "להזמין" או "הוזמן"). אפשר לשלוח qty בלי st.
 async function supOrdSet(request) {
   const w = await C.who(request);
   const input = inputObject(request);
-  C.onlyKeys(input, ['id', 'st']);
+  C.onlyKeys(input, ['id', 'st', 'sup', 'qty']);
   if (typeof input.id !== 'string' || !/^[A-Za-z0-9_-]{1,130}$/.test(input.id)) throw C.bad('bad-id', 'מזהה לא תקין');
-  if (!SO_ST.includes(input.st)) throw C.bad('bad-status', 'סטטוס לא מוכר');
+  if (input.st != null && !SO_ST.includes(input.st)) throw C.bad('bad-status', 'סטטוס לא מוכר');
+  if (input.st == null && input.qty == null) throw C.bad('bad-status', 'סטטוס לא מוכר');
+  const sup = input.sup == null || input.sup === '' ? '' : C.txt(input.sup, 60, 'bad-sup', 'ספק');
+  const qty = input.qty == null ? null : C.qtyOf(input.qty);
   const db = T.tdb();
   const ref = db.doc('supord/' + input.id);
   await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists) throw new HttpsError('not-found', 'השורה לא נמצאה', { reason: 'no-supord' });
     access(w, { br: s.get('br') });
-    if (s.get('st') === input.st) return;
-    tx.update(ref, { st: input.st, upd: Date.now(), sby: w.uid });
+    const cur = s.get('st'), st = input.st == null ? cur : input.st, u = {};
+    if (qty !== null) {
+      if (!['open', 'ord'].includes(st)) throw C.pre('so-closed', 'אפשר לשנות כמות רק במוצר שעוד לא הגיע');
+      if (qty !== s.get('qty')) u.qty = qty;
+    }
+    if (st !== cur) u.st = st;
+    if (st === 'ord' && sup && (cur !== 'ord' || !s.get('osup'))) u.osup = sup; // מי שהזמין ראשון – לא נדרס
+    if (st === 'open' && s.get('osup')) u.osup = FV().delete();
+    if (!Object.keys(u).length) return;
+    tx.update(ref, Object.assign(u, { upd: Date.now(), sby: w.uid }));
   });
   return { ok: true };
 }

@@ -492,7 +492,7 @@ ACT.hsInvUndo=async el=>{const D=HS.bn||[];if(el.disabled||!D.length)return;el.d
 function invFill(L){return;/* 2.12.2026: בלי השלמה ברקע – רק העובד מאשר בקליטה */try{const cut=Date.now()-30*864e5,P=L.filter(p=>p&&idOk(String(p.id||''))&&p.st!=='void'&&+p.at>cut).map(p=>({id:p.id,sup:p.sup,supId:p.supId,inv:p.inv,at:+p.at,lines:p.lines}));if(P.length)invQ(P)}catch(e){}}
 window.hsOnInv=d=>{try{if(!d||!idOk(String(d.id||''))||!on())return;const v={id:d.id,sup:d.sup,supId:d.supId,inv:d.inv,at:Date.now(),lines:d.lines};setTimeout(()=>invQ([v]),0)}catch(e){}};
 /* ---------- 19.11.2026: אחרי "להזמין מספק" בליקוט – שואלים אם להוסיף גם לחוסרים (בקשת בעל הפרויקט: "שיהיה אפשרות לשאול, שהוא לא יכניס לבד") ----------
-   ord-pick.js קורא ל-window.hsAskSo(o, rows) אחרי orderPick מוצלח, בלי לחכות (ההזמנה כבר נשמרה). o – ההזמנה ({id,no,cust,custId}); rows – [{n,qty,sup}].
+   ord-pick.js קורא ל-window.hsAskSo(o, rows) אחרי orderPick מוצלח, בלי לחכות (ההזמנה כבר נשמרה). o – ההזמנה ({id,no,cust,custId}); rows – [{n,qty,sup,sups?}] (sups – כמה ספקים, 17.12.2026).
    תוספת כבויה / 403 / כשל בטעינה – בלי חלון. פריט פתוח שכבר מקושר לאותה הזמנה ולאותו מוצר (nk) – לא מוצע שוב. הפריטים נבנים ב-C.build ונשמרים ב-mk (כמו "הוספת חוסר"). */
 window.hsAskSo=async(o,rows)=>{try{
  if(!on()||!o||!idOk(String(o.id||''))||!Array.isArray(rows)||!rows.length)return;chk();
@@ -502,9 +502,9 @@ window.hsAskSo=async(o,rows)=>{try{
  const cust=String(c.name||'').trim()||pOk?{nm:String(c.name||'').slice(0,60),ph:pOk?ph.slice(0,15):''}:null;if(cust&&idOk(String(o.custId||'')))cust.cid=o.custId;
  const ord={id:o.id,no:Number.isInteger(+o.no)?+o.no:0},sups=supList(),k=v=>C.keyOf(String(v||'').trim(),PM());
  const seen=new Set(L.concat(Pn).filter(x=>x.ord&&x.ord.id===o.id).map(x=>x.nk)),A=[];
- rows.forEach(r=>{if(!r)return;const sp=String(r.sup||'').trim(),sv0=sp?sups.find(x=>k(x.name)===k(sp)):null;
-  const b=C.build({n:r.n,sups:sv0?[sv0]:[],gen:!sv0,why:'order',q:typeof r.qty==='number'&&r.qty>0&&r.qty<=1e5?r.qty:'',cust,ord},PM());
-  if(!b.ok||seen.has(b.d.nk))return;seen.add(b.d.nk);A.push({d:b.d,sup:sv0?sv0.name:''})});
+ rows.forEach(r=>{if(!r)return;const sv=[];(Array.isArray(r.sups)&&r.sups.length?r.sups:[r.sup]).forEach(v=>{const sp=String(v||'').trim(),x=sp?sups.find(y=>k(y.name)===k(sp)):null;if(x&&!sv.includes(x))sv.push(x)}); // 17.12.2026: כמה ספקים
+  const b=C.build({n:r.n,sups:sv.slice(0,10),gen:!sv.length,why:'order',q:typeof r.qty==='number'&&r.qty>0&&r.qty<=1e5?r.qty:'',cust,ord},PM());
+  if(!b.ok||seen.has(b.d.nk))return;seen.add(b.d.nk);A.push({d:b.d,sup:sv.map(x=>x.name).join(', ')})});
  if(!A.length)return;HS.ask={o:o.id,A};
  dlg(`<h3>להוסיף גם לרשימת החוסרים?</h3><p class="note">הזמנה #${esc(ord.no||'')} – מוצרים שסומנו "להזמין מספק". סמנו מה להוסיף.</p>
  <div style="max-height:50vh;overflow:auto">${A.map((a,i)=>`<label class="opt" style="margin:6px 0"><span style="min-width:0;overflow-wrap:anywhere"><b>${esc(a.d.n)}</b>${a.d.q?' · כמות '+esc(C.fmtQ(a.d.q)):''}<small style="display:block;color:var(--mut)">${a.sup?'ספק: '+esc(a.sup):'פריט כללי – מופיע לכל הספקים'}</small></span><input type="checkbox" data-hso="${i}" checked></label>`).join('')}</div>
