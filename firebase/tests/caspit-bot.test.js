@@ -1218,10 +1218,11 @@ describe('רובוט כספית – 0.1.31 העברת מבצעים חדשים (p
     let r = await q1({ op: 'promoQ', max: 3 });
     assert.equal(r.body.busy, 1, 'p צעיר – ריצה באמצע: לא נוגעים, לא ב-list ולא ב-cl');
     assert.ok(!r.body.list.some((x) => x.id === 'a1') && !r.body.cl.length);
-    assert.equal((await mk('a1', 'd')).code, 200);
+    assert.equal((await q1({ op: 'promoMark', id: 'a1', st: 'd', nm: 'שם', run: R1, xid: '9001' })).code, 200); // שלב 3 (תוסף 0.1.58): d עם מזהה המבצע בכספית
     assert.equal((await mk('a1', 'd')).body.dup, true);
     assert.equal((await D('promo/a1').get()).get('cx'), 'ok');
     assert.equal((await D('cxPromo/a1').get()).get('st'), 'd');
+    assert.equal((await D('cxPromo/a1').get()).get('xid'), '9001');
     await D('promo/a1').update({ cx: 'q', upd: 9 }); // נערך באפליקציה אחרי ההעברה
     r = await q1({ op: 'promoQ', max: 3 });
     assert.equal(r.body.ed, 1); assert.ok(!r.body.list.some((x) => x.id === 'a1'));
@@ -1235,6 +1236,15 @@ describe('רובוט כספית – 0.1.31 העברת מבצעים חדשים (p
     await D('promo/a3').update({ upd: 77 }); // נערך בין p ל-d
     assert.equal((await mk('a3', 'd')).code, 200);
     assert.equal((await D('promo/a3').get()).get('cx'), 'ed', 'נערך מאז הרישום – לא ok אלא "שונה אחרי ההעברה"');
+    // שלב 3 (תוסף 0.1.58): xid – רק עם d, ספרות בלבד; d חוזר משלים xid חסר ולא מחליף קיים
+    const mx = (id, st, xid) => q1({ op: 'promoMark', id, st, nm: 'שם', run: R1, xid });
+    assert.equal((await mx('a3', 'd', 'abc')).body.reason, 'bad-mark');
+    assert.equal((await mx('a3', 'x', '77')).body.reason, 'bad-mark');
+    assert.equal((await D('cxPromo/a3').get()).get('xid'), undefined);
+    assert.equal((await mx('a3', 'd', '4501')).body.dup, true);
+    assert.equal((await D('cxPromo/a3').get()).get('xid'), '4501');
+    assert.equal((await mx('a3', 'd', '4502')).body.dup, true);
+    assert.equal((await D('cxPromo/a3').get()).get('xid'), '4501', 'לא מחליף מזהה קיים');
     assert.equal((await mk('nope', 'p')).body.reason, 'no-promo');
     assert.equal((await mk('z1', 'p')).body.reason, 'promo-not-q');
     assert.equal((await mk('m2', 'p')).body.reason, 'promo-not-ready');

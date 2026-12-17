@@ -246,11 +246,12 @@ test('0.1.33 תיקון בודק 5: כותרות promoGet – רק מבקשות 
   for (const x of ['GETTOK', 'POSTONLY']) assert.ok(!txt.includes(x), x);
 });
 
-test('0.1.33 ערכי המבצעים רצים רק מההיכרות: promoVals נקרא רק מ-runDisc ומהבדיקה', () => {
+test('0.1.33 ערכי המבצעים רצים רק מההיכרות: promoVals נקרא רק מ-runDisc ומהבדיקה (0.1.58: וגם מייבוא המבצעים – promoSync, במצב sync)', () => {
   const src = fs.readFileSync(path.join(__dirname, '../src/sw.js'), 'utf8');
   const calls = src.split('\n').filter((l) => /promoVals\(/.test(l) && !/^async function promoVals/.test(l));
-  assert.equal(calls.length, 2, calls.join('\n'));
+  assert.equal(calls.length, 3, calls.join('\n'));
   assert.ok(calls.some((l) => /pvOut = promoAt \? await promoVals\(tab, promoAt\)/.test(l)) && calls.some((l) => /const promoValsTest =/.test(l)));
+  assert.ok(calls.some((l) => /const pv = await promoVals\(tab, PROMO_LIST, \{ sync: true,/.test(l)));
   // hook-main: promoGet – GET בלבד, רק שני הנתיבים, רק במצב היכרות
   const hk = fs.readFileSync(path.join(__dirname, '../src/content/hook-main.js'), 'utf8');
   const fn = hk.slice(hk.indexOf('async function promoGet'), hk.indexOf('const api = Object.freeze'));

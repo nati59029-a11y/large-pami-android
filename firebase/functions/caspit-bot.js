@@ -582,7 +582,7 @@ const OPF = {
 //   רישום p ישן מ-PQ_STALE (קריסה / שחרור שנכשל): לא נספר ב-max, man why:'stale', ואם הוא מהמחשב הזה – גם cl (עד PQ_CL): התוסף רק מחפש את השם
 //   בכספית – נמצא אחד → d (rc), לא → m (rc). רישום m → man why:'check'. מנהל משחרר p ישן / m מהאפליקציה (cxBotTok op:'promoRel' → x).
 //   רישום p צעיר מ-PQ_STALE – ריצה אחרת באמצע: busy, לא נוגעים.
-// promoMark { id, st, run, nm?, rc? } – cxPromo/{id} { st:'p'|'d'|'x'|'m', nm, at, run, dev, pu, done?, rel? } (אוסף חדש, שרת בלבד; לא מוחק ולא משנה רשומות קיימות).
+// promoMark { id, st, run, nm?, rc?, xid? (שלב 3 – רק עם d) } – cxPromo/{id} { st:'p'|'d'|'x'|'m', nm, at, run, dev, pu, done?, rel? } (אוסף חדש, שרת בלבד; לא מוחק ולא משנה רשומות קיימות).
 //   run חובה. p = לפני "שמור מבצע": רק אם אין רישום או שוחרר, המבצע cx:'q', חדש (crAt ≥ promoCut) ומתאים לסוג 1; אחרת לא שומרים.
 //   d = נשמר ואומת (N+1 ונמצא בשם) → promo.cx = 'ok' (נערך מאז p → 'ed'). x = שחרור – רק כשבטוח שלא נלחץ "שמור מבצע".
 //   d / x – רק אותה ריצה ואותו מחשב כמו p (promo-not-owner). חריג: rc:true (בדיקת קריסה) – אותו מחשב, ו-p ישן מ-PQ_STALE; רק d או m.
@@ -746,8 +746,10 @@ async function promoQ(w, b, x) {
   return out;
 }
 async function promoMark(w, b, x) {
-  O.onlyKeys(b, ['id', 'st', 'nm', 'run', 'rc', 'auto']);
+  O.onlyKeys(b, ['id', 'st', 'nm', 'run', 'rc', 'auto', 'xid']);
   if (typeof b.id !== 'string' || !PQ_RE.test(b.id) || !['p', 'd', 'x', 'm'].includes(b.st)) throw bad('bad-mark', 'סימון לא תקין');
+  // שלב 3 (תוסף 0.1.58): xid – מזהה המבצע בכספית (השורה שנמצאה בשם אחרי השמירה), רק עם d; לא חובה. נשמר ב-cxPromo/{id}.xid – הקישור של promoIn (piLink)
+  if (b.xid !== undefined && (b.st !== 'd' || typeof b.xid !== 'string' || !XM.XID_RE.test(b.xid))) throw bad('bad-mark', 'סימון לא תקין');
   if (b.auto !== undefined && (b.auto !== true || b.st !== 'p')) throw bad('bad-mark', 'סימון לא תקין');
   if (typeof b.run !== 'string' || !SRUN_RE.test(b.run) || (b.rc !== undefined && b.rc !== true)) throw bad('bad-mark', 'סימון לא תקין');
   if (b.rc && !['d', 'm'].includes(b.st)) throw bad('bad-mark', 'סימון לא תקין');
@@ -771,12 +773,12 @@ async function promoMark(w, b, x) {
       tx.set(mref, { st: 'p', nm: str(b.nm, 80), at: x.now, run: b.run, dev: x.dev.id, pu: p.get('upd') || 0 });
       return { st: 'p' };
     }
-    if (b.st === 'd' && md && md.st === 'd') return { st: 'd', dup: true };
+    if (b.st === 'd' && md && md.st === 'd') { if (b.xid && !md.xid) tx.update(mref, { xid: b.xid }); return { st: 'd', dup: true }; } // שלב 3: d חוזר – משלים xid חסר (לא מחליף)
     if (!md || md.st !== 'p') throw pre('promo-not-claimed', b.st === 'x' ? 'אין מה לשחרר' : 'המבצע לא סומן לפני השמירה');
     const own = b.rc ? md.dev === x.dev.id && pqStale(md, x.now) : md.run === b.run && md.dev === x.dev.id;
     if (!own) throw pre('promo-not-owner', 'הרישום שייך לריצה או למחשב אחר');
     if (b.st === 'd') {
-      tx.update(mref, Object.assign({ st: 'd', done: x.now, drun: b.run }, b.rc ? { rc: true } : {}));
+      tx.update(mref, Object.assign({ st: 'd', done: x.now, drun: b.run }, b.rc ? { rc: true } : {}, b.xid ? { xid: b.xid } : {}));
       if (p.get('cx') === 'q') tx.update(pref, (p.get('upd') || 0) === (md.pu || 0) ? { cx: 'ok', cxAt: x.now } : { cx: 'ed', cxAt: x.now }); // נערך מאז p → "שונה אחרי ההעברה"
       return { st: 'd' };
     }
