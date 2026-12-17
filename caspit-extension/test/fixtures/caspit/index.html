@@ -634,6 +634,7 @@ function agPvList(app) {
     B('btPrevious').onclick = () => { if (agPvPage > 0) go(agPvPage - 1); };
     B('btFirst').onclick = () => go(0);
     B('btLast').onclick = () => go(P - 1);
+    if (localStorage.getItem('agPvNoSum')) document.querySelectorAll('#agpvPg .ag-paging-row-summary-panel, #agpvPg [ref=lbTotal], #agpvPg [ref=lbCurrent]').forEach((e) => e.remove()); // 0.1.58 (בדיקה עצמאית): בלי שורת סיכום → אין מספר כולל
     if (localStorage.getItem('agPvNoNext')) { const b = B('btNext'); b.removeAttribute('ref'); b.removeAttribute('aria-label'); b.querySelector('.ag-icon').className = 'ag-icon ag-icon-x'; } // 0.1.58: "הבא" לא מזוהה → pageErr
   };
   if (virt) document.getElementById('agpvVp').addEventListener('scroll', draw);

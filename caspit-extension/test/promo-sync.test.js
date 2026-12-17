@@ -32,7 +32,7 @@ async function caspitRoute(route) {
   if (p.startsWith('/bo/')) return route.fulfill({ status: 404, body: '' });
   return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<html><body>POS</body></html>' });
 }
-const KEYS = ['agPv', 'agPvN', 'agPvPost', 'agPvVirt', 'agPvPg', 'agPvEditN', 'attHits', 'agPvPs', 'agPvPgMode', 'agPvNoNext'];
+const KEYS = ['agPv', 'agPvN', 'agPvPost', 'agPvVirt', 'agPvPg', 'agPvEditN', 'attHits', 'agPvPs', 'agPvPgMode', 'agPvNoNext', 'agPvNoSum'];
 const ls = (o) => page.evaluate(([K, x]) => { for (const k of K) localStorage.removeItem(k); localStorage.setItem('auth', '1'); localStorage.setItem('agPv', '1'); for (const [k, v] of Object.entries(x || {})) localStorage.setItem(k, v); }, [KEYS, o || {}]);
 const lsGet = () => page.evaluate((K) => Object.fromEntries(K.map((k) => [k, localStorage.getItem(k)])), KEYS);
 const store = () => sw.evaluate(() => chrome.storage.local.get(null));
@@ -126,6 +126,15 @@ test('pageErr ("הבא" לא מזוהה): רק העמוד הראשון – נש�
   assert.deepEqual([sp.ids.length, sp.tot, sp.full], [19, 40, false]);
   checkPayload(19);
   assert.equal(calls().filter((c) => c.op === 'report').at(-1).st, 'part');
+});
+
+test('בלי שורת סיכום ו"הבא" לא מזוהה (בדיקה עצמאית): אין מספר כולל → full:false, השרת לא מסמן "נמחק"', async () => {
+  const r = await sync({ agPvN: '40', agPvPs: '19', agPvNoNext: '1', agPvNoSum: '1' });
+  const sp = pin().at(-1).snap;
+  assert.ok(sp, JSON.stringify(r.pv));
+  assert.equal(sp.full, false, JSON.stringify(r.pv));
+  assert.notEqual(r.full, true);
+  assert.deepEqual(writes, []); assert.deepEqual(outside, []);
 });
 
 test('GET שנכשל (401) → בלי מבצעים, snap עם full:false; לא עוברים לטופס העריכה', async () => {

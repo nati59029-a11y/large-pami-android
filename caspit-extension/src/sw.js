@@ -3377,7 +3377,8 @@ async function promoSync(o) {
     const tot = Number.isInteger(pv.totalBefore) && pv.totalBefore >= 0 ? pv.totalBefore : ids.length;
     nL.tot = tot;
     nL.err = (pv.n.fail || 0) + (pv.n.cv || 0) + (pv.n.skip || 0);
-    let full = ids.length > 0 && ids.length === (pv.ids || []).length && ids.length === tot && pv.totalAfter === pv.totalBefore && !pv.pageErr && !pv.partial && !pv.more && !pv.timeUp
+    // 0.1.58 (בדיקה עצמאית, סבב 1): full רק כשהמספר הכולל נקרא בפועל משורת הסיכום – בלעדיו אין דרך לדעת שהרשימה שלמה
+    let full = Number.isInteger(pv.totalBefore) && ids.length > 0 && ids.length === (pv.ids || []).length && ids.length === tot && pv.totalAfter === pv.totalBefore && !pv.pageErr && !pv.partial && !pv.more && !pv.timeUp
       && pv.via === 'fetch' && !nL.err && items.length === ids.length;
     // שליחה: מנות של עד 25; snap במנה האחרונה (גם ריקה). חריגת זמן / תקלה – עוצרים בלי snap (השרת לא מסמן "נמחק")
     const B = PIN.batches(items, PIN.BATCH);
