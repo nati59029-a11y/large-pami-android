@@ -2059,7 +2059,7 @@ test('0.1.57 שעות: עמוד 1 "חצי מצויר" עד ציור מחדש →
 test('0.1.58 שעות: לשונית ברקע ו-rAF מוקפא – בלי הציור ברקע nh ו-short; עם הציור ברקע כל העובדים, vis, והמקור מוחזר', async () => {
   await hrsOn({ hrsPg: '2', hrsVirt: '1', hrsRafBg: '1' });
   const bgSet = (v) => sw.evaluate(async (x) => { const S = await self.__cxTest.sel(); if (x == null) delete S.hours.bgPaint; else S.hours.bgPaint = x; }, v);
-  const pagesSt = () => Promise.all(ctx.pages().filter((p) => p.url().startsWith('https://caspit.valu.co.il/')).map((p) => p.evaluate(() => ({ s: !!window.__cxBgP, on: window.__cxBgP ? window.__cxBgP.on : null, orig: window.requestAnimationFrame === window.rafNative, fz: window.rafFrozen, hid: document.hidden }))));
+  const pagesSt = () => Promise.all(ctx.pages().filter((p) => p.url().startsWith('https://caspit.valu.co.il/')).map((p) => p.evaluate(() => ({ s: !!window.__cxBgP, on: window.__cxBgP ? window.__cxBgP.on : null, orig: window.requestAnimationFrame === window.rafNative, nat: typeof window.rafNative === 'function', fz: window.rafFrozen, hid: document.hidden }))));
   try {
     const m = curYm();
     // (1) בלי הציור ברקע: התאים לא מצוירים – שורות לא מוכרעות (nh), הרשימה short, בלי vis
@@ -2072,7 +2072,9 @@ test('0.1.58 שעות: לשונית ברקע ו-rAF מוקפא – בלי הצי
     assert.ok(L0.pg[0].nh > 0 && L0.pg[0].n === 1, JSON.stringify(L0.pg)); // כמו כספית האמיתית 0.1.57: עמוד 1 – n:1
     assert.equal(r.vis, undefined, JSON.stringify(r.vis));
     assert.ok(hrsUps(n0).every((u) => !('empty' in u)));
-    assert.ok((await pagesSt()).every((x) => !x.s && x.orig), 'בלי התקנה');
+    // בהרצה המלאה לשוניות של בדיקות קודמות יכולות להחזיק תחליף כבוי (on:0) או דף שנטען בלי rafNative – הבדיקה: אין תחליף פעיל, ו-rAF הוא המקורי איפה שיש מקור
+    const P0 = await pagesSt();
+    assert.ok(P0.every((x) => !(x.s && x.on) && (!x.nat || x.orig)), 'בלי התקנה: ' + JSON.stringify(P0));
     // (2) עם הציור ברקע: כל העובדים בשני הסניפים, בלי nh ו-short; vis – הלשונית מוסתרת, rAF המקורי לא רץ, התחליף הותקן והריץ callbacks
     await bgSet(null);
     await caspitPage().reload(); await ls({ hrsX: null });
@@ -2094,7 +2096,7 @@ test('0.1.58 שעות: לשונית ברקע ו-rAF מוקפא – בלי הצי
     for (const id of ['12', '13', '14', '15']) assert.ok(X.includes(id + '|' + m + '|יהודה הנשיא;'), id + ': ' + X);
     // (3) המקור מוחזר בסוף הקריאה: בכל לשונית של כספית – rAF הוא המקורי (של הדף), והתחליף כבוי (הלשונית נטענת מחדש בכל עובד – לכן גם (4))
     const P = await pagesSt();
-    assert.ok(P.every((x) => x.orig && (!x.s || x.on === 0)), JSON.stringify(P));
+    assert.ok(P.every((x) => (!x.nat || x.orig) && (!x.s || x.on === 0)) && P.some((x) => x.s && x.nat && x.orig), JSON.stringify(P));
     // (4) ישירות בלשונית של הרובוט: התקנה (rAF המקורי לא רץ תוך שנייה), התקנה שנייה לא מתקינה שוב, callback רץ עם performance.now(), והחזרת המקור
     const Q = await sw.evaluate(async () => {
       const { tab } = await chrome.storage.session.get('tab'), T = self.__cxTest.bgPaintT;
