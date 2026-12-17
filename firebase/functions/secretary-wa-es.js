@@ -19,6 +19,7 @@
 // כל מה שקשור לכללי Meta – (לא מאומת מול השירות האמיתי). בלי הגדרות – הודעה ברורה "לא הוגדר בשרת" ושום דבר אחר לא נפגע.
 
 const { onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineSecret } = require('firebase-functions/params');
 const logger = require('firebase-functions/logger');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
@@ -163,53 +164,15 @@ function page(res, code, title, body, form) {
         + '<button name="ok" value="0" ' + BTN + 'background:transparent;color:#eee;border:1px solid #666">לא לחבר</button></form>' : '<p style="margin:14px 0 0;color:#aaa">אפשר לסגור את החלון ולחזור לאפליקציה.</p>')
       + '</div></body></html>');
 }
-// הדף עם ה-SDK של Meta. CSP מורחב רק לדומייני Meta הדרושים (לא מאומת: הרשימה המלאה), והסקריפט – עם nonce.
+// דף הפתיחה: קישור רגיל לחלון של Meta (זרימת הפניה, בלי SDK ובלי חלון קופץ). Meta מחזירה לאותה כתובת עם code ו-state.
+// (16.12.2026: ב-SDK בדפדפן בטלפון Meta לא הציגה את מסכי ההרשמה, והחלפת הקוד נדחתה – redirect_uri לא תאם)
 function signupPage(res, o) {
-  const nonce = require('node:crypto').randomBytes(16).toString('base64');
-  const data = JSON.stringify({ appId: o.appId, configId: o.configId, ver: o.ver, mode: o.mode, s: o.state }).replace(/</g, '\\u003c');
-  const script = `
-var cfg = JSON.parse(document.getElementById('cfg').textContent);
-var msg = document.getElementById('msg'), btn = document.getElementById('go');
-var waba = '', pnid = '', code = '', cancelled = false, sent = false;
-function say(t) { msg.textContent = t; }
-// הודעות מהחלון של Meta: WA_EMBEDDED_SIGNUP (לא מאומת: השמות והמבנה). רק ממקורות facebook.com
-window.addEventListener('message', function (ev) {
-  if (!/^https:\\/\\/([a-z0-9-]+\\.)?facebook\\.com$/.test(ev.origin)) return;
-  var d = ev.data;
-  if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { return; } }
-  if (!d || d.type !== 'WA_EMBEDDED_SIGNUP') return;
-  if (d.event === 'CANCEL') { cancelled = true; return; }
-  if (d.data && d.data.waba_id && d.data.phone_number_id) { waba = String(d.data.waba_id); pnid = String(d.data.phone_number_id); }
-});
-window.fbAsyncInit = function () { FB.init({ appId: cfg.appId, autoLogAppEvents: true, xfbml: false, version: cfg.ver }); btn.disabled = false; };
-function submit() {
-  if (sent) return; sent = true;
-  var f = document.createElement('form'); f.method = 'post'; f.action = location.pathname;
-  [['s', cfg.s], ['code', code], ['waba', waba], ['pnid', pnid]].forEach(function (p) { var i = document.createElement('input'); i.type = 'hidden'; i.name = p[0]; i.value = p[1]; f.appendChild(i); });
-  document.body.appendChild(f); f.submit();
-}
-btn.addEventListener('click', function () {
-  btn.disabled = true; say('ממתינים לחלון של Meta…');
-  var extras = { setup: {}, sessionInfoVersion: '3' };
-  if (cfg.mode === 'coexist') extras.featureType = 'whatsapp_business_app_onboarding';
-  FB.login(function (r) {
-    if (!r || !r.authResponse || !r.authResponse.code) { say(cancelled ? 'החיבור בוטל. אפשר לסגור את החלון.' : 'החיבור לא הושלם. אפשר לנסות שוב.'); btn.disabled = false; return; }
-    code = r.authResponse.code; say('מסיימים את החיבור…');
-    var n = 0, t = setInterval(function () { n++; if ((waba && pnid) || n > 60) { clearInterval(t); if (waba && pnid) submit(); else { say('לא התקבל מזהה המספר מ-Meta. התחילו שוב מהאפליקציה.'); btn.disabled = false; } } }, 250);
-  }, { config_id: cfg.configId, response_type: 'code', override_default_response_type: true, extras: extras });
-});
-btn.disabled = true;
-`;
-  const fb = "https://*.facebook.com https://*.facebook.net https://*.fbcdn.net"; // (לא מאומת)
-  res.status(200).set(Object.assign({}, SEC_HDR, { 'Referrer-Policy': 'origin',
-    'Content-Security-Policy': "default-src 'none'; script-src 'nonce-" + nonce + "' https://connect.facebook.net; style-src 'unsafe-inline'; img-src " + fb + " data:; connect-src 'self' " + fb + "; frame-src " + fb + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" }))
+  res.status(200).set(Object.assign({}, SEC_HDR, { 'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }))
     .send(BASE_HEAD('חיבור ווצאפ לעסק') + '<p style="line-height:1.6;margin:0">' + esc(o.mode === 'coexist' ? 'מחברים מספר שכבר פועל באפליקציית WhatsApp Business, לעסק "' + o.bizName + '".' : 'מחברים מספר חדש ייעודי לעסק "' + o.bizName + '".')
-      + '</p><p style="line-height:1.6;margin:10px 0 0;color:#ccc">לחצו על הכפתור וממשיכים בחלון של Meta. את התשלום ל-Meta מסדירים שם, ישירות מול Meta.</p>'
-      + '<button id="go" ' + BTN + 'background:#c9a227;color:#111;border:0;font-weight:700">התחברות עם Meta</button><p id="msg" style="margin:12px 0 0;color:#aaa" aria-live="polite"></p>'
-      + '<script type="application/json" id="cfg">' + data + '</script><script nonce="' + nonce + '">' + script + '</script>'
-      + '<script async defer nonce="' + nonce + '" src="https://connect.facebook.net/en_US/sdk.js"></script></div></body></html>');
+      + '</p><p style="line-height:1.6;margin:10px 0 0;color:#ccc">לחצו על הכפתור וממשיכים במסכים של Meta. את התשלום ל-Meta מסדירים שם, ישירות מול Meta. בסוף תחזרו לכאן לאישור.</p>'
+      + '<a id="go" href="' + esc(o.dialog) + '" ' + BTN.replace('display:block;', 'display:block;box-sizing:border-box;text-align:center;line-height:48px;text-decoration:none;') + 'background:#c9a227;color:#111;border:0;font-weight:700">התחברות עם Meta</a></div></body></html>');
 }
-
 const qp = (req, k) => { const v = req.query && req.query[k]; return typeof v === 'string' ? v : ''; };
 function bodyOf(req) {
   let body = req.body;
@@ -237,6 +200,8 @@ async function handleEs(req, res) {
   }
   if (req.method !== 'GET') return page(res, 405, 'לא נתמך', 'הכתובת הזו מיועדת לחיבור ווצאפ מהאפליקציה.');
   if (String(req.originalUrl || req.url || '').length > 2048) return page(res, 414, 'הקישור לא תקין', 'הקישור ארוך מדי.');
+  // חזרה מ-Meta (זרימת הפניה): ?code=...&state=... או ?error=...&state=...
+  if (!qp(req, 's') && qp(req, 'state')) return handlePrep({ s: qp(req, 'state'), code: qp(req, 'code'), waba: '', pnid: '', ev: qp(req, 'code') ? 'REDIRECT' : 'CANCEL' }, res, true);
   const state = qp(req, 's');
   if (!WE.STATE_RE.test(state)) { logger.warn('secretary-wa-es: page rejected', { reason: 'bad-state' }); return page(res, 400, 'הקישור לא תקין', BAD_LINK); }
   const { ok, cfg } = configured();
@@ -246,11 +211,13 @@ async function handleEs(req, res) {
   if (!s.exists || s.get('cf') || !(s.get('exp') > Date.now()) || typeof s.get('biz') !== 'string') return page(res, 400, 'הקישור לא תקין', BAD_LINK);
   const biz = await T.loadBiz(s.get('biz'));
   if (!bizOk(biz)) return page(res, 403, 'אין הרשאה', 'המזכירה לא פעילה בעסק.');
-  return signupPage(res, { appId: cfg.appId, configId: cfg.configId, ver: cfg.ver, mode: s.get('mode') === 'coexist' ? 'coexist' : 'new', state, bizName: (biz && biz.name) || biz.bizId });
+  const mode = s.get('mode') === 'coexist' ? 'coexist' : 'new';
+  return signupPage(res, { mode, dialog: WE.dialogUrl(cfg, state, mode), bizName: (biz && biz.name) || biz.bizId });
 }
 // שלב א': קבלת התוצאה מהדפדפן
-async function handlePrep(f, res) {
+async function handlePrep(f, res, viaRedirect) {
   const state = typeof f.s === 'string' ? f.s : '', code = typeof f.code === 'string' ? f.code : '', waba = typeof f.waba === 'string' ? f.waba : '', pnid = typeof f.pnid === 'string' ? f.pnid : '';
+  const ev = typeof f.ev === 'string' && /^[A-Z_]{1,60}$/.test(f.ev) ? f.ev : '';
   if (!WE.STATE_RE.test(state)) { logger.warn('secretary-wa-es: result rejected', { reason: 'bad-state' }); return page(res, 400, 'הקישור לא תקין', BAD_LINK); }
   const now = Date.now(), ref = getFirestore().doc('sec_waes/' + WE.sha(state));
   // שימוש אחד: נמחק לפני כל דבר אחר (גם אם ההמשך נכשל)
@@ -259,14 +226,19 @@ async function handlePrep(f, res) {
   const biz = await T.loadBiz(st.biz);
   if (!bizOk(biz)) return page(res, 403, 'אין הרשאה', 'המזכירה לא פעילה בעסק.');
   if (!configured().ok) return page(res, 503, 'לא הוגדר בשרת', NOT_SET);
-  if (!WE.CODE_RE.test(code) || !WE.ID_RE.test(waba) || !WE.ID_RE.test(pnid)) {
+  if (viaRedirect && !code) {
+    await inBiz(biz, () => T.tdb().collection('sec_log').doc().set(elog(st.uid, st.sa ? 'sa' : 'mgr', 'waEsFail', { note: 'cancel' })));
+    return page(res, 400, 'החיבור בוטל', 'החיבור לא הושלם במסכים של Meta. אפשר להתחיל שוב מהאפליקציה.');
+  }
+  if (!WE.CODE_RE.test(code) || (waba && !WE.ID_RE.test(waba)) || (pnid && !WE.ID_RE.test(pnid))) {
     await inBiz(biz, () => T.tdb().collection('sec_log').doc().set(elog(st.uid, st.sa ? 'sa' : 'mgr', 'waEsFail', { note: 'bad-input' })));
     return page(res, 400, 'החיבור לא הושלם', 'לא התקבלו כל הפרטים מ-Meta. התחילו שוב מהאפליקציה.');
   }
-  const r = await inBiz(biz, () => prepConnect(st, { code, waba, pnid }, now, biz));
+  if (!waba || !pnid) logger.info('secretary-wa-es: ids from token', { ev, waba: !!waba, pnid: !!pnid });
+  const r = await inBiz(biz, () => prepConnect(st, { code, waba, pnid, ru: viaRedirect === true }, now, biz));
   return page(res, r.code, r.title, r.body, r.form);
 }
-const confirmForm = (tok, bizName, err) => ({ tok, action: '', code: true, biz: bizName, err: err || '', yes: 'כן, לחבר לעסק "' + bizName + '"',
+const confirmForm = (tok, bizName, err) => ({ tok, action: '?', code: true, biz: bizName, err: err || '', yes: 'כן, לחבר לעסק "' + bizName + '"',
   note: 'אם לא ביקשת לחבר את המספר לעסק הזה – אל תאשר, ולחצו "לא לחבר". כל מנהלי העסק מקבלים הודעה על כל חיבור.' });
 async function prepConnect(st, f, now, biz) {
   const db = T.tdb(), bizId = T.scope().bizId, by = st.sa ? 'sa' : 'mgr';
@@ -276,18 +248,27 @@ async function prepConnect(st, f, now, biz) {
     await db.collection('sec_log').doc().set(elog(st.uid, by, 'waEsFail', { note: why }));
     return { code: code || 400, title: 'החיבור לא הושלם', body: body || FAIL_BODY };
   };
-  const token = await WE.exchangeCode(cfg, secret, f.code);
+  const token = await WE.exchangeCode(cfg, secret, f.code, f.ru ? WE.pageUrl() : '');
   if (!token) return fail('exchange');
   // לא סומכים על מה שהדפדפן שלח: האסימון חייב להיות מורשה ל-WABA, והמספר חייב להיות שייך לו
-  if (!(await WE.wabaAccess(cfg, secret, token, f.waba))) return fail('waba-access');
-  const info = await WE.phoneInfo(token, f.pnid);
+  // מה שחסר (בדו־קיום Meta לא תמיד שולחת את מזהה המספר) משלימים מ-Meta עצמה, ורק כשאין ספק: WABA אחד ומספר אחד
+  const wabas = await WE.wabaTargets(cfg, secret, token);
+  if (!wabas) return fail('waba-access');
+  const waba = f.waba || (wabas.length === 1 ? wabas[0] : '');
+  if (!waba) return fail(wabas.length ? 'waba-many' : 'waba-none', 400, wabas.length ? 'יש כמה חשבונות WhatsApp Business בהרשאה. התחילו שוב ובחרו בחלון של Meta רק את החשבון של העסק.' : FAIL_BODY);
+  if (!wabas.includes(waba)) return fail('waba-access');
+  const phones = await WE.wabaPhones(token, waba);
+  if (!phones) return fail('phone-waba');
+  const pnid = f.pnid || (phones.length === 1 ? phones[0] : '');
+  if (!pnid) return fail(phones.length ? 'phone-many' : 'phone-none', 400, phones.length ? 'בחשבון WhatsApp Business יש כמה מספרים. פנו לתמיכה כדי לבחור את המספר.' : 'המספר עוד לא הופיע בחשבון ב-Meta. חכו דקה והתחילו שוב מהאפליקציה.');
+  if (!phones.includes(pnid)) return fail('phone-waba');
+  const info = await WE.phoneInfo(token, pnid);
   if (!info) return fail('phone');
-  if (!(await WE.wabaHasPhone(token, f.waba, f.pnid))) return fail('phone-waba');
-  const [rs, ws] = await Promise.all([getFirestore().doc('sec_route/' + f.pnid).get(), getFirestore().doc('sec_waba/' + f.waba).get()]);
+  const [rs, ws] = await Promise.all([getFirestore().doc('sec_route/' + pnid).get(), getFirestore().doc('sec_waba/' + waba).get()]);
   if ((rs.exists && rs.get('biz') !== bizId) || (ws.exists && ws.get('biz') !== bizId)) return fail('taken', 409, 'המספר הזה כבר מחובר לעסק אחר.'); // בידוד: מספר אחד → עסק אחד
   const p = WE.newState(), path = 'sec_waes/c_' + p.hash;
   const box = S.seal(WT.keyOf(), bizId, path, { at: token, pin: st.mode === 'new' ? WE.newPin() : '' });
-  await getFirestore().doc(path).create({ cf: true, biz: bizId, uid: st.uid, sa: !!st.sa, mode: st.mode === 'coexist' ? 'coexist' : 'new', waba: f.waba, pnid: f.pnid, num: info.num, box, sh: typeof st.sh === 'string' ? st.sh : '', ch: typeof st.ch === 'string' ? st.ch : '', bn: (biz && biz.name) || bizId, tries: 0, t: now, exp: now + WE.STATE_TTL });
+  await getFirestore().doc(path).create({ cf: true, biz: bizId, uid: st.uid, sa: !!st.sa, mode: st.mode === 'coexist' ? 'coexist' : 'new', waba, pnid, num: info.num, box, sh: typeof st.sh === 'string' ? st.sh : '', ch: typeof st.ch === 'string' ? st.ch : '', bn: (biz && biz.name) || bizId, tries: 0, t: now, exp: now + WE.STATE_TTL });
   const bizName = (biz && biz.name) || bizId;
   return { code: 200, title: 'אישור חיבור', body: 'לחבר את מספר הווצאפ ' + W.waShow(info.num) + (info.name ? ' (' + info.name + ')' : '') + ' לעסק "' + bizName + '"?',
     form: confirmForm(p.state, bizName) };
@@ -357,16 +338,95 @@ async function finishConnect(st, yes, now) {
   await getFirestore().collection('b/' + bizId + '/audit').doc().set({ by: st.uid, t: now, act: 'secWaEs', note: 'connect:' + st.mode });
   await WA.notifyMgrs(db, 'waeson|' + now, 'חובר מספר ווצאפ', 'מספר הווצאפ ' + W.waShow(st.num) + ' חובר למזכירה של העסק, על ידי ' + who.label + '. אם לא ידוע לך על החיבור – אפשר לנתק בהגדרות המזכירה.', now).catch(() => {});
   // הגשת התבניות (נכשל? החיבור נשאר – אפשר "עדכן סטטוס תבניות" אחר כך)
-  let tp = 'ok';
+  let tp = 'ok', tplOk = false;
   try {
     const r = await WE.submitAll(WE.cfgOf(), o.at, st.waba);
     if (r.list) await WE.applyStatuses(db, r.list, now);
     tp = r.list ? 'sent:' + r.sent + '/' + r.failed : 'list-fail';
+    tplOk = !!r.list && !r.failed;
   } catch (e) { tp = 'error'; }
   await db.collection('sec_log').doc().set(elog(st.uid, by, 'waEsTpl', { note: tp })).catch(() => {});
-  return { code: 200, title: 'החיבור הושלם', body: 'המספר ' + W.waShow(st.num) + ' חובר לעסק. התבניות הוגשו ל-Meta ומחכות לאישור, ואפשר לראות את הסטטוס באפליקציה. אפשר לחזור לאפליקציה.' };
+  return { code: 200, title: 'החיבור הושלם', body: 'המספר ' + W.waShow(st.num) + ' חובר לעסק. ' + (tplOk ? 'התבניות הוגשו ל-Meta ומחכות לאישור, ואפשר לראות את הסטטוס באפליקציה.' : 'הגשת חלק מהתבניות ל-Meta לא הצליחה. אפשר לנסות שוב מהאפליקציה, בכפתור עדכון התבניות.') + ' אפשר לחזור לאפליקציה.' };
 }
 
+// =====================================================================================
+// secWaTok – הארכה אוטומטית של האסימון של כל עסק (פעם ביום). אסימון של 60 יום מוחלף בחדש כשנשארו פחות מ-50 יום,
+// כך שיש עשרות ניסיונות לפני שהוא פג. אם ההארכה לא מצליחה – התראה למנהלים 14, 7, 3 ויום אחד לפני, וכשפג.
+// לא נוגעים בחיבור עצמו: האסימון החדש נשמר רק אם Meta אישרה שהוא תקף, של האפליקציה שלנו, ומורשה לאותו WABA.
+// =====================================================================================
+const DAY = 864e5, REFRESH_LEFT = 50 * DAY, WARN_DAYS = [1, 3, 7, 14];
+function warnBucket(valid, exp, now) {
+  if (!valid) return 0;
+  if (!exp) return null;
+  const left = Math.ceil((exp - now) / DAY);
+  if (left <= 0) return 0;
+  const d = WARN_DAYS.find((x) => left <= x);
+  return d === undefined ? null : d;
+}
+async function tokBiz(biz, now, cfg, secret) {
+  return inBiz(biz, async () => {
+    const db = T.tdb(), bizId = biz.bizId, ref = db.doc(WT.TOK_PATH);
+    const snap = await ref.get();
+    if (!snap.exists) return { skip: 'none' };
+    const box = snap.get('box'), boxJ = JSON.stringify(box), o = WT.open(bizId, box);
+    if (!o || typeof o.at !== 'string' || !o.at) return { skip: 'open' };
+    const wc = rawOf(await db.doc('sec_cfg/wa').get()), waba = typeof wc.waba === 'string' ? wc.waba : '';
+    if (!waba) return { skip: 'no-waba' }; // בלי WABA ידוע אי אפשר לוודא שהאסימון החדש שייך לעסק – לא מאריכים
+    const info = await WE.tokenInfo(cfg, secret, o.at);
+    if (!info) return { err: 'info' }; // תקלה זמנית אצל Meta – מנסים שוב מחר, בלי התראה
+    let exp = info.exp, out = { ok: 1 };
+    if (info.valid && exp && exp - now < REFRESH_LEFT) {
+      const nt = await WE.refreshToken(cfg, secret, o.at);
+      const ni = nt ? await WE.tokenInfo(cfg, secret, nt) : null;
+      if (ni && ni.strict && ni.wabas.includes(waba) && (ni.exp === 0 || ni.exp > exp)) {
+        const saved = await getFirestore().runTransaction(async (tx) => {
+          const c = await tx.get(ref);
+          if (!c.exists || JSON.stringify(c.get('box')) !== boxJ) return false; // בינתיים חוברו מחדש או נותקו – לא דורסים
+          tx.set(ref, { box: WT.seal(bizId, { at: nt, pin: o.pin || '' }), at: Number(c.get('at')) || now, rf: now, exp: ni.exp });
+          return true;
+        });
+        await db.collection('sec_log').doc().set(elog('', 'auto', 'waTokRefresh', { note: saved ? 'ok:' + (ni.exp ? Math.round((ni.exp - now) / DAY) + 'd' : 'never') : 'race' }));
+        return saved ? { refreshed: 1 } : { race: 1 };
+      }
+      out = { fail: 1 };
+      await db.collection('sec_log').doc().set(elog('', 'auto', 'waTokRefresh', { note: 'fail' }));
+    }
+    const b = warnBucket(info.valid, exp, now);
+    if (b !== null && b !== snap.get('wb') && bizOk(biz)) {
+      // שלב ההתראה נרשם רק אם האסימון לא הוחלף בינתיים (ולא יוצרים מחדש מסמך שנמחק בניתוק)
+      const mark = await getFirestore().runTransaction(async (tx) => {
+        const c = await tx.get(ref);
+        if (!c.exists || JSON.stringify(c.get('box')) !== boxJ) return false;
+        tx.update(ref, { wb: b });
+        return true;
+      });
+      if (!mark) return { race: 1 };
+      const left = Math.max(0, Math.ceil((exp - now) / DAY));
+      const title = b === 0 ? 'החיבור לווצאפ פג' : 'החיבור לווצאפ עומד לפוג';
+      const when = left <= 1 ? 'עד מחר' : 'בעוד ' + left + ' ימים';
+      const body = (b === 0 ? 'האישור של Meta לחיבור הווצאפ של העסק פג, והמזכירה לא יכולה לשלוח הודעות.' : 'האישור של Meta לחיבור הווצאפ של העסק יפוג ' + when + ', וההארכה האוטומטית לא הצליחה.')
+        + ' כדי לחדש: המזכירה ← הגדרות ← ווצאפ ← "חבר וואטסאפ".';
+      await WA.notifyMgrs(db, 'watok|' + (exp || 0) + '|' + b, title, body, now).catch(() => {});
+      out.warn = b;
+    }
+    return out;
+  });
+}
+async function runTok(opts) {
+  const o = opts || {}, now = o.now || Date.now(), out = {};
+  const { ok, cfg } = configured(), secret = sv(WA_APP_SECRET);
+  if (!ok) return { skipped: 'not-configured' };
+  const ids = new Set();
+  for (const d of (await getFirestore().collection('sec_waba').get()).docs) { const b = d.get('biz'); if (typeof b === 'string' && b) ids.add(b); }
+  const list = [...ids].sort(() => Math.random() - 0.5); // סדר מעורבב: עסק בסוף הרשימה לא נדחה כל יום
+  for (const id of list) {
+    try { const biz = await T.loadBiz(id); out[id] = biz ? await tokBiz(biz, now, cfg, secret) : { skip: 'biz' }; } catch (e) {
+      logger.error('secWaTok: biz failed', { biz: id, name: e && e.name });
+      out[id] = { error: 1 };
+    }
+  }
+  return out;
+}
 const SECRETS = [WA_APP_SECRET, WT.WA_TOK_KEY];
 exports.secWaEsPage = onRequest({ region: LEGACY_REGION, secrets: SECRETS, timeoutSeconds: 120, memory: '256MiB', maxInstances: 5 }, async (req, res) => {
   try { await handleEs(req, res); } catch (e) {
@@ -375,5 +435,9 @@ exports.secWaEsPage = onRequest({ region: LEGACY_REGION, secrets: SECRETS, timeo
   }
 });
 exports.secWaEs = onCall({ secrets: SECRETS, timeoutSeconds: 120 }, wrap('secWaEs', secWaEs));
+exports.secWaTok = onSchedule({ region: LEGACY_REGION, schedule: 'every day 03:40', timeZone: 'Asia/Jerusalem', secrets: SECRETS, timeoutSeconds: 540, memory: '256MiB' }, async () => {
+  const out = await runTok();
+  if (Object.values(out).some((r) => r && (r.refreshed || r.fail || r.race || r.warn !== undefined || r.error || r.err))) logger.info('secWaTok', out);
+});
 
-Object.defineProperty(exports, '_core', { enumerable: false, value: { handleEs, prepConnect, finishConnect, configured, syncTpl, statusOut, call: { secWaEs: wrap('secWaEs', secWaEs) } } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { handleEs, runTok, warnBucket, prepConnect, finishConnect, configured, syncTpl, statusOut, call: { secWaEs: wrap('secWaEs', secWaEs) } } });

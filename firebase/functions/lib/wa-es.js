@@ -5,6 +5,7 @@
 // כלל: אף פונקציה כאן לא רושמת ולא מחזירה אסימון / קוד / סוד בשגיאה. שגיאת רשת → תוצאה ריקה (ok:false), בלי גוף התשובה.
 
 const crypto = require('node:crypto');
+const logger = require('firebase-functions/logger');
 const { defineString } = require('firebase-functions/params');
 const W = require('./sec-wa');
 
@@ -31,6 +32,15 @@ const newPin = () => String(crypto.randomInt(0, 1000000)).padStart(6, '0'); // �
 function cfgOf() {
   const appId = str(P.appId, ''), configId = str(P.configId, '');
   return { appId: /^\d{5,25}$/.test(appId) ? appId : '', configId: /^\d{5,25}$/.test(configId) ? configId : '', ver: W.verOf() };
+}
+// כתובת החלון של Meta בזרימת הפניה (בלי SDK ובלי חלון קופץ – עובד גם בדפדפן בטלפון). (לא מאומת: extras בזרימה הזו)
+function dialogUrl(cfg, state, mode) {
+  const extras = { setup: {}, sessionInfoVersion: '3' };
+  if (mode === 'coexist') extras.featureType = 'whatsapp_business_app_onboarding';
+  const u = new URL('https://www.facebook.com/' + cfg.ver + '/dialog/oauth');
+  const q = { client_id: cfg.appId, redirect_uri: pageUrl(), state, config_id: cfg.configId, response_type: 'code', override_default_response_type: 'true', extras: JSON.stringify(extras) };
+  for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v);
+  return u.toString();
 }
 function pageUrl() {
   const u = str(P.pageUrl, '');
@@ -157,27 +167,76 @@ async function gcall(method, path, o) {
   } catch (e) { return { ok: false, status: 0, j: null }; } finally { clearTimeout(tm); }
 }
 // החלפת הקוד באסימון של העסק (בשרת בלבד; ה-Client Secret לא יוצא מכאן אלא ל-Meta). (לא מאומת: אין redirect_uri בקוד של ה-JS SDK)
-async function exchangeCode(cfg, secret, code) {
-  const r = await gcall('GET', 'oauth/access_token', { query: { client_id: cfg.appId, client_secret: secret, code } });
+// אבחון: רק פרטי השגיאה ש-Meta החזירה (סוג, קוד, הודעה קצרה) – בלי הקוד, האסימון או הסוד
+function metaErr(step, r) {
+  const e = r && r.j && r.j.error && typeof r.j.error === 'object' ? r.j.error : {};
+  const clean = (v, n) => String(v === undefined ? '' : v).replace(/[^\x20-\x7e]/g, '').slice(0, n);
+  // ההסבר המפורט של Meta (error_user_title / error_user_msg, לפעמים בעברית) – בלי תווי בקרה, וקטע ארוך שנראה כמו אסימון מוסתר
+  const txt = (v, n) => String(v === undefined ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, n).replace(/[A-Za-z0-9_-]{25,}/g, '<x>');
+  logger.warn('secretary-wa-es: meta error', { step, status: r ? r.status : 0, type: clean(e.type, 40), mcode: clean(e.code, 10), sub: clean(e.error_subcode, 10), msg: clean(e.message, 160).replace(/[A-Za-z0-9_-]{25,}/g, '<x>'),
+    utitle: txt(e.error_user_title, 100), umsg: txt(e.error_user_msg, 300) });
+}
+// redirectUri: בזרימת ההפניה (dialog/oauth) חייבים לשלוח בדיוק את אותה כתובת חזרה, אחרת Meta דוחה (OAuthException 100/36008)
+async function exchangeCode(cfg, secret, code, redirectUri) {
+  const query = { client_id: cfg.appId, client_secret: secret, code };
+  if (redirectUri) query.redirect_uri = redirectUri;
+  const r = await gcall('GET', 'oauth/access_token', { query });
+  if (!r.ok) metaErr('exchange', r);
   return r.ok && r.j && typeof r.j.access_token === 'string' && /^[\x21-\x7e]{10,2048}$/.test(r.j.access_token) ? r.j.access_token : '';
 }
 // האם האסימון באמת מורשה ל-WABA הזה (ולא רק מה שהדפדפן אמר): debug_token עם אסימון האפליקציה appId|secret. (לא מאומת: מבנה granular_scopes)
-async function wabaAccess(cfg, secret, token, waba) {
-  const r = await gcall('GET', 'debug_token', { query: { input_token: token, access_token: cfg.appId + '|' + secret } });
+// חשבונות ה-WABA שהאסימון באמת מורשה להם (debug_token עם אסימון האפליקציה appId|secret). null = כשל או אסימון לא תקף. (לא מאומת: מבנה granular_scopes)
+// פרטי אסימון מ-debug_token: { valid, exp (מילישניות; 0 = בלי תפוגה), wabas[] }. null = הפנייה נכשלה או אסימון של אפליקציה אחרת
+async function tokenInfo(cfg, secret, token) {
+  const r = await gcall('GET', 'debug_token', { query: { input_token: token, access_token: cfg.appId + '|' + secret }, ms: 10000 });
+  if (!r.ok) metaErr('debug_token', r);
   const d = r.ok && r.j && r.j.data && typeof r.j.data === 'object' ? r.j.data : null;
-  if (!d || d.is_valid === false) return false;
-  if (d.app_id !== undefined && String(d.app_id) !== cfg.appId) return false;
+  if (!d) return null;
+  // strict: Meta אמרה במפורש שהאסימון תקף ושל האפליקציה שלנו (נדרש לאסימון חדש שמחליף קיים)
+  const strict = d.is_valid === true && String(d.app_id) === cfg.appId;
+  if (d.app_id !== undefined && String(d.app_id) !== cfg.appId) return { valid: false, foreign: true, strict: false, exp: 0, wabas: [] };
+  const ids = [];
+  for (const g of Array.isArray(d.granular_scopes) ? d.granular_scopes : []) if (g && g.scope === 'whatsapp_business_management' && Array.isArray(g.target_ids)) for (const t of g.target_ids) { const v = String(t); if (ID_RE.test(v) && !ids.includes(v)) ids.push(v); }
+  const e = Number(d.expires_at);
+  return { valid: d.is_valid !== false, strict, exp: Number.isFinite(e) && e > 0 ? e * 1000 : 0, wabas: ids };
+}
+// הארכת אסימון: החלפה באסימון חדש לפני שפג (לא מאומת: שזה עובד גם באסימון system-user של Embedded Signup – לכן בודקים את התוצאה ב-debug_token)
+async function refreshToken(cfg, secret, token) {
+  const r = await gcall('GET', 'oauth/access_token', { query: { grant_type: 'fb_exchange_token', client_id: cfg.appId, client_secret: secret, fb_exchange_token: token }, ms: 10000 });
+  if (!r.ok) metaErr('refresh', r);
+  return r.ok && r.j && typeof r.j.access_token === 'string' && /^[\x21-\x7e]{10,2048}$/.test(r.j.access_token) ? r.j.access_token : '';
+}
+async function wabaTargets(cfg, secret, token) {
+  const r = await gcall('GET', 'debug_token', { query: { input_token: token, access_token: cfg.appId + '|' + secret } });
+  if (!r.ok) metaErr('debug_token', r);
+  const d = r.ok && r.j && r.j.data && typeof r.j.data === 'object' ? r.j.data : null;
+  if (!d || d.is_valid === false) return null;
+  if (d.app_id !== undefined && String(d.app_id) !== cfg.appId) return null;
   const gs = Array.isArray(d.granular_scopes) ? d.granular_scopes : [];
-  return gs.some((g) => g && g.scope === 'whatsapp_business_management' && Array.isArray(g.target_ids) && g.target_ids.map(String).includes(waba));
+  const ids = [];
+  for (const g of gs) if (g && g.scope === 'whatsapp_business_management' && Array.isArray(g.target_ids)) for (const t of g.target_ids) { const v = String(t); if (ID_RE.test(v) && !ids.includes(v)) ids.push(v); }
+  return ids;
+}
+// האם האסימון באמת מורשה ל-WABA הזה (ולא רק מה שהדפדפן אמר)
+async function wabaAccess(cfg, secret, token, waba) {
+  const ids = await wabaTargets(cfg, secret, token);
+  return !!ids && ids.includes(waba);
 }
 async function phoneInfo(token, pnid) {
   const r = await gcall('GET', pnid, { token, query: { fields: 'display_phone_number,verified_name' } });
   const num = r.ok && r.j && typeof r.j.display_phone_number === 'string' ? W.waNum(r.j.display_phone_number) : null;
   return num ? { num, name: typeof r.j.verified_name === 'string' ? r.j.verified_name.slice(0, 80) : '' } : null;
 }
-async function wabaHasPhone(token, waba, pnid) {
+// מזהי המספרים שב-WABA (null = כשל)
+async function wabaPhones(token, waba) {
   const r = await gcall('GET', waba + '/phone_numbers', { token, query: { fields: 'id', limit: 100 } });
-  return r.ok && r.j && Array.isArray(r.j.data) && r.j.data.some((x) => x && String(x.id) === pnid);
+  if (!r.ok) metaErr('phone_numbers', r);
+  if (!r.ok || !r.j || !Array.isArray(r.j.data)) return null;
+  return r.j.data.map((x) => (x && x.id !== undefined ? String(x.id) : '')).filter((v) => ID_RE.test(v));
+}
+async function wabaHasPhone(token, waba, pnid) {
+  const ids = await wabaPhones(token, waba);
+  return !!ids && ids.includes(pnid);
 }
 async function subscribe(token, waba) {
   const r = await gcall('POST', waba + '/subscribed_apps', { token, json: {} });
@@ -190,6 +249,7 @@ async function registerPhone(token, pnid, pin) {
 }
 async function listTemplates(token, waba) {
   const r = await gcall('GET', waba + '/message_templates', { token, query: { fields: 'name,status,language', limit: 200 } });
+  if (!r.ok) metaErr('tpl_list', r);
   if (!r.ok || !r.j || !Array.isArray(r.j.data)) return null;
   return r.j.data.filter((x) => x && typeof x.name === 'string' && typeof x.status === 'string' && (!x.language || x.language === 'he')).map((x) => ({ name: x.name, status: x.status }));
 }
@@ -197,9 +257,11 @@ async function listTemplates(token, waba) {
 const SAMPLE_PDF = Buffer.from('%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R/Size 4>>\n%%EOF\n', 'latin1');
 async function uploadSample(cfg, token) {
   const a = await gcall('POST', cfg.appId + '/uploads', { token, query: { file_length: SAMPLE_PDF.length, file_type: 'application/pdf', file_name: 'sample.pdf' } });
+  if (!a.ok) metaErr('upload_start', a);
   const id = a.ok && a.j && typeof a.j.id === 'string' && /^upload:[A-Za-z0-9_:=?&.-]{1,400}$/.test(a.j.id) ? a.j.id : '';
   if (!id) return '';
   const b = await gcall('POST', id, { token, scheme: 'OAuth', headers: { file_offset: '0', 'Content-Type': 'application/pdf' }, raw: SAMPLE_PDF });
+  if (!b.ok) metaErr('upload_send', b);
   return b.ok && b.j && typeof b.j.h === 'string' && b.j.h ? b.j.h : '';
 }
 // הגשת כל התבניות שעוד לא קיימות אצל Meta. תבנית שכבר קיימת – לא מוגשת שוב (נקראת מהרשימה). מחזירה { list, sent, failed }
@@ -213,13 +275,13 @@ async function submitAll(cfg, token, waba) {
     if (names.has(t.name)) continue;
     if (t.doc && !handle) { handle = await uploadSample(cfg, token); if (!handle) { failed++; continue; } }
     const r = await gcall('POST', waba + '/message_templates', { token, json: tplBody(t, handle) });
-    if (r.ok && r.j && typeof r.j.id === 'string') { sent++; list.push({ name: t.name, status: typeof r.j.status === 'string' ? r.j.status : 'PENDING' }); } else failed++;
+    if (r.ok && r.j && typeof r.j.id === 'string') { sent++; list.push({ name: t.name, status: typeof r.j.status === 'string' ? r.j.status : 'PENDING' }); } else { failed++; metaErr('tpl_create:' + t.name, r); }
   }
   return { list, sent, failed };
 }
 
 module.exports = {
   STATE_TTL, CONNECT_HOUR, STATE_RE, ID_RE, CODE_RE, STATUS_TXT, TEMPLATES, TPL_BY,
-  CODE_TRIES, codeHash, sha, newState, newPin, cfgOf, pageUrl, stOf, varsOf, tplBody, tplEvents, applyStatuses,
-  gcall, exchangeCode, wabaAccess, phoneInfo, wabaHasPhone, subscribe, registerPhone, listTemplates, uploadSample, submitAll,
+  CODE_TRIES, codeHash, sha, newState, newPin, cfgOf, pageUrl, dialogUrl, stOf, varsOf, tplBody, tplEvents, applyStatuses,
+  gcall, exchangeCode, tokenInfo, refreshToken, wabaTargets, wabaAccess, phoneInfo, wabaPhones, wabaHasPhone, subscribe, registerPhone, listTemplates, uploadSample, submitAll,
 };

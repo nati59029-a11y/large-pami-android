@@ -35,6 +35,7 @@ async function call(uid, data) {
 function fakeRes() { return { code: 0, headers: {}, body: '', headersSent: false, status(c) { this.code = c; return this; }, set(h) { Object.assign(this.headers, h); return this; }, send(b) { this.body = String(b); this.headersSent = true; return this; } }; }
 const stateOf = (url) => new URL(url).searchParams.get('s');
 async function pageGet(s) { const res = fakeRes(); await CORE.handleEs({ method: 'GET', query: { s }, originalUrl: '/secWaEsPage?s=' + s }, res); return res; }
+async function cbGet(query) { const res = fakeRes(); await CORE.handleEs({ method: 'GET', query, originalUrl: '/secWaEsPage?x' }, res); return res; }
 async function post(body) { const res = fakeRes(); await CORE.handleEs({ method: 'POST', body, originalUrl: '/secWaEsPage' }, res); return res; }
 const confirmTok = (res) => { const m = /name="tok" value="([A-Za-z0-9_-]{43})"/.exec(res.body || ''); return m ? m[1] : ''; };
 const metaReqs = (re) => WM.state.requests.filter((r) => re.test(r.path));
@@ -182,15 +183,21 @@ describe('דף החיבור (GET) וקבלת התוצאה: state חד־פעמי,
     const s = stateOf(await startUrl(M1, 'coexist'));
     const res = await pageGet(s);
     assert.equal(res.code, 200, res.body);
-    assert.match(res.body, /connect\.facebook\.net\/en_US\/sdk\.js/);
-    assert.match(res.body, /9876543210/);
-    assert.match(res.body, /whatsapp_business_app_onboarding/);
-    assert.match(res.headers['Content-Security-Policy'], /script-src 'nonce-/);
+    const href = /id="go" href="([^"]+)"/.exec(res.body)[1].replace(/&amp;/g, '&');
+    const u = new URL(href);
+    assert.equal(u.origin + u.pathname.replace(/v\d+\.\d+/, 'V'), 'https://www.facebook.com/V/dialog/oauth');
+    assert.equal(u.searchParams.get('config_id'), '9876543210');
+    assert.equal(u.searchParams.get('state'), s);
+    assert.equal(u.searchParams.get('redirect_uri'), WE.pageUrl());
+    assert.equal(u.searchParams.get('response_type'), 'code');
+    assert.equal(JSON.parse(u.searchParams.get('extras')).featureType, 'whatsapp_business_app_onboarding');
+    assert.ok(!/<script/.test(res.body), 'בלי סקריפטים');
+    assert.doesNotMatch(res.headers['Content-Security-Policy'], /script-src/);
     assert.ok(!res.body.includes(process.env.WA_APP_SECRET));
     assert.equal((await pageGet(s)).code, 200, 'GET לא צורך');
     assert.equal((await coll('sec_waes')).length, 1);
     const rn = await pageGet(stateOf(await startUrl(M1, 'new')));
-    assert.ok(rn.body.includes('"mode":"new"'));
+    assert.ok(!/featureType/.test(decodeURIComponent(/id="go" href="([^"]+)"/.exec(rn.body)[1])));
   });
   it('קישור לא תקין / לא מוכר / שפג – דף שגיאה גנרי בעברית', async () => {
     assert.equal((await pageGet('abc')).code, 400);
@@ -227,6 +234,45 @@ describe('דף החיבור (GET) וקבלת התוצאה: state חד־פעמי,
     assert.equal(WM.state.requests.length, 0);
     assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail'));
   });
+  it('דו־קיום: Meta שלחה רק waba (בלי מזהה מספר) – השרת משלים מ-Meta, ודף האישור והחיבור עובדים', async () => {
+    const m = meta(); const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: m.waba, pnid: '', ev: 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' });
+    assert.equal(res.code, 200, res.body);
+    const tok = confirmTok(res); assert.ok(tok);
+    assert.equal((await confirm(tok)).code, 200);
+    const cfg = await get(`b/${A}/sec_cfg/wa`);
+    assert.equal(cfg.pnid, PNID); assert.equal(cfg.waba, WABA); assert.equal(cfg.link, 'coexist');
+  });
+  it('לא התקבלו waba ולא מספר: הכול נגזר מהאסימון (WABA אחד, מספר אחד)', async () => {
+    const m = meta(); const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: '', pnid: '' });
+    assert.equal(res.code, 200, res.body);
+    assert.ok(confirmTok(res));
+    const stage = (await coll('sec_waes')).find((d) => d.cf);
+    assert.equal(stage.waba, WABA); assert.equal(stage.pnid, PNID);
+  });
+  it('בלי מזהה מספר, ובחשבון שני מספרים: לא מנחשים – נדחה ונרשם ביומן', async () => {
+    const m = meta(); WM.state.es.phones[PNID2] = { num: NUM2, name: 'x', waba: WABA };
+    const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: m.waba, pnid: '' });
+    assert.equal(res.code, 400); assert.equal(confirmTok(res), '');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail' && l.note === 'phone-many'));
+    assert.equal(await get('sec_route/' + PNID), null);
+  });
+  it('בלי waba, והאסימון מורשה לשני חשבונות: לא מנחשים – נדחה', async () => {
+    const m = meta({ grant: [WABA, WABA2] });
+    const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: '', pnid: '' });
+    assert.equal(res.code, 400); assert.equal(confirmTok(res), '');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail' && l.note === 'waba-many'));
+  });
+  it('waba מהדפדפן שהאסימון לא מורשה לו, גם בלי מזהה מספר: נדחה', async () => {
+    const m = meta({ grant: ['999000999'] });
+    const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: m.waba, pnid: '' });
+    assert.equal(res.code, 400); assert.equal(confirmTok(res), '');
+    assert.equal(metaReqs(/phone_numbers/).length, 0);
+  });
   it('האסימון לא מורשה ל-WABA שהדפדפן דיווח עליו: נדחה, שום דבר לא נכתב', async () => {
     const m = meta({ grant: ['999000999'] });
     const s = stateOf(await startUrl(M1, 'coexist'));
@@ -237,6 +283,65 @@ describe('דף החיבור (GET) וקבלת התוצאה: state חד־פעמי,
     assert.equal(await get('sec_route/' + PNID), null);
     assert.equal(await get(`b/${A}/sec_cfg/wa`), null);
     assert.equal(metaReqs(/subscribed_apps|register/).length, 0);
+  });
+  it('מספר מהדפדפן ששייך ל-WABA אחר: נדחה (phone-waba), שום ניתוב לא נכתב', async () => {
+    const m = meta(); WM.state.es.phones[PNID2] = { num: NUM2, name: 'x', waba: WABA2 };
+    const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: m.waba, pnid: PNID2 });
+    assert.equal(res.code, 400); assert.equal(confirmTok(res), '');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail' && l.note === 'phone-waba'));
+    assert.equal(await get('sec_route/' + PNID2), null);
+    assert.equal((await coll('sec_waes')).filter((d) => d.cf).length, 0);
+  });
+  it('מזהים שהשרת השלים, והמספר כבר מחובר לעסק אחר: נדחה (409 taken)', async () => {
+    await put('sec_route/' + PNID, { biz: B, mgr: {}, upd: 1 });
+    const m = meta(); const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await post({ s, code: m.code, waba: '', pnid: '' });
+    assert.equal(res.code, 409); assert.equal(confirmTok(res), '');
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail' && l.note === 'taken'));
+    assert.equal((await get('sec_route/' + PNID)).biz, B);
+    assert.equal(await get(`b/${A}/sec_cfg/wa`), null);
+  });
+  it('חזרה מ-Meta בהפניה (GET code+state): ההחלפה נשלחת עם redirect_uri זהה, ומגיעים לדף האישור', async () => {
+    const m = meta(); const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await cbGet({ code: m.code, state: s });
+    assert.equal(res.code, 200, res.body);
+    const tok = confirmTok(res); assert.ok(tok);
+    const ex = metaReqs(/oauth\/access_token/);
+    assert.equal(ex.length, 1); assert.equal(ex[0].query.redirect_uri, WE.pageUrl());
+    assert.match(res.body, /action="\?"/);
+    assert.equal((await confirm(tok)).code, 200);
+    assert.equal((await get(`b/${A}/sec_cfg/wa`)).pnid, PNID);
+    // שימוש חוזר באותו state – נדחה
+    assert.equal((await cbGet({ code: m.code, state: s })).code, 400);
+  });
+  it('חזרה מ-Meta עם ביטול (error, בלי code): ה-state נצרך, נרשם ביטול, בלי פנייה ל-Meta', async () => {
+    const s = stateOf(await startUrl(M1, 'coexist'));
+    const res = await cbGet({ error: 'access_denied', state: s });
+    assert.equal(res.code, 400);
+    assert.equal(WM.state.requests.length, 0);
+    assert.ok((await coll(`b/${A}/sec_log`)).some((l) => l.act === 'waEsFail' && l.note === 'cancel'));
+    assert.equal((await coll('sec_waes')).length, 0);
+  });
+  it('חזרה מ-Meta עם state שפג תוקפו (גם עם code וגם בביטול): נדחה ונמחק, בלי פנייה ל-Meta', async () => {
+    const m = meta();
+    for (const q of [{ code: m.code }, { error: 'access_denied' }]) {
+      const s = stateOf(await startUrl(M1, 'coexist'));
+      const [d] = await coll('sec_waes'); await put('sec_waes/' + d.id, Object.assign({}, d, { exp: Date.now() - 1 }));
+      assert.equal((await cbGet(Object.assign({ state: s }, q))).code, 400);
+      assert.equal((await coll('sec_waes')).length, 0);
+    }
+    assert.equal(WM.state.requests.length, 0);
+  });
+  it('חזרה עם state לא מוכר / לא תקין: נדחה בלי פנייה ל-Meta', async () => {
+    assert.equal((await cbGet({ code: 'CODE1', state: 'A'.repeat(43) })).code, 400);
+    assert.equal((await cbGet({ code: 'CODE1', state: 'x' })).code, 400);
+    assert.equal(WM.state.requests.length, 0);
+  });
+  it('בקשת POST לא יכולה להפעיל את מצב ההפניה (ru) מבחוץ', async () => {
+    const m = meta(); const s = stateOf(await startUrl(M1, 'coexist'));
+    assert.equal((await post({ s, code: m.code, waba: m.waba, pnid: m.pnid, ru: 'true' })).code, 200);
+    assert.equal(metaReqs(/oauth\/access_token/)[0].query.redirect_uri, undefined);
   });
   it('המספר כבר מחובר לעסק אחר: נדחה (409), הניתוב של העסק האחר לא משתנה', async () => {
     await put('sec_route/' + PNID, { biz: B, mgr: {}, upd: 1 });
@@ -258,6 +363,19 @@ describe('דף החיבור (GET) וקבלת התוצאה: state חד־פעמי,
 
 describe('אישור החיבור: כתיבה מוצפנת, ניתוב, webhook, תבניות', () => {
   beforeEach(() => seed());
+  it('הגשת התבניות נכשלה: החיבור נשאר, והדף אומר שהתבניות לא הוגשו (לא "הוגשו")', async () => {
+    const { res } = await toConfirm(M1, 'coexist');
+    WM.state.es.tplFail = true;
+    const r = await confirm(confirmTok(res));
+    assert.equal(r.code, 200, r.body);
+    assert.match(r.body, /לא הצליחה/); assert.doesNotMatch(r.body, /התבניות הוגשו/);
+    assert.equal((await get(`b/${A}/sec_cfg/wa`)).pnid, PNID);
+  });
+  it('הגשת התבניות הצליחה: הדף אומר שהתבניות הוגשו', async () => {
+    const { res } = await toConfirm(M1, 'coexist');
+    const r = await confirm(confirmTok(res));
+    assert.equal(r.code, 200, r.body); assert.match(r.body, /התבניות הוגשו/);
+  });
 
   it('דף האישור: שם העסק והמספר; עד האישור לא נכתב כלום ולא נקרא ה-webhook אצל Meta', async () => {
     const { res, tok } = await toConfirm(M1, 'coexist');
@@ -506,3 +624,155 @@ describe('אסימון לכל עסק עם נפילה לאסימון הגלובל
     assert.deepEqual(seen, [GLOBAL, 'BIZ-TOKEN-A']);
   });
 });
+
+describe('secWaTok – הארכה אוטומטית של האסימון והתראה לפני שפג', () => {
+  beforeEach(() => seed());
+  const DAY = 864e5;
+  async function connected(expDays) {
+    const { res } = await toConfirm(M1, 'coexist');
+    assert.equal((await confirm(confirmTok(res))).code, 200);
+    WM.state.es.tokens[TOKEN].exp = Math.floor((Date.now() + expDays * DAY) / 1000);
+    WM.state.requests = [];
+  }
+  const tokNow = async () => WT.open(A, (await get(`b/${A}/private/sec_wa_tok`)).box).at;
+  const notes = async () => (await coll(`b/${A}/sec_note/${M1}/n`)).filter((x) => /^watok\|/.test(x.key || ''));
+  const refLogs = async () => (await coll(`b/${A}/sec_log`)).filter((l) => l.act === 'waTokRefresh');
+
+  it('נשארו פחות מ-50 יום: מוחלף באסימון חדש (מוצפן), נרשם ביומן, בלי התראה', async () => {
+    await connected(40);
+    const out = await CORE.runTok();
+    assert.equal(out[A].refreshed, 1, JSON.stringify(out));
+    const nt = await tokNow();
+    assert.notEqual(nt, TOKEN); assert.match(nt, /^EAAB-refreshed-/);
+    const raw = await get(`b/${A}/private/sec_wa_tok`);
+    assert.ok(!JSON.stringify(raw).includes(nt), 'האסימון לא נשמר גלוי');
+    assert.ok(raw.exp > Date.now() + 55 * DAY);
+    assert.ok((await refLogs()).some((l) => /^ok:/.test(l.note)));
+    assert.equal((await notes()).length, 0);
+    assert.ok(!JSON.stringify(await coll(`b/${A}/sec_log`)).includes(nt));
+    // ריצה שנייה – כבר רחוק מהתפוגה, אין הארכה נוספת
+    WM.state.requests = [];
+    await CORE.runTok();
+    assert.equal(metaReqs(/oauth\/access_token/).length, 0);
+  });
+  it('נשארו יותר מ-50 יום: לא נוגעים', async () => {
+    await connected(55);
+    const out = await CORE.runTok();
+    assert.equal(out[A].ok, 1);
+    assert.equal(metaReqs(/oauth\/access_token/).length, 0);
+    assert.equal(await tokNow(), TOKEN);
+  });
+  it('ההארכה נכשלה ונשארו 6 ימים: התראה למנהל פעם אחת בלבד, והאסימון הישן נשאר', async () => {
+    await connected(6); WM.state.es.refreshFail = true;
+    const out = await CORE.runTok();
+    assert.equal(out[A].fail, 1); assert.equal(out[A].warn, 7);
+    assert.equal(await tokNow(), TOKEN);
+    let n = await notes();
+    assert.equal(n.length, 1); assert.match(n[0].title, /עומד לפוג/); assert.match(n[0].body, /בעוד 6 ימים/);
+    await put(`b/${A}/sec_note/${M1}/n/${n[0].id}`, Object.assign({}, n[0], { seen: true, pend: false }));
+    const out2 = await CORE.runTok();
+    assert.equal(out2[A].warn, undefined);
+    n = await notes();
+    assert.equal(n.length, 1); assert.equal(n[0].seen, true, 'לא מתריעים שוב על אותו שלב');
+    assert.ok((await refLogs()).some((l) => l.note === 'fail'));
+  });
+  it('האסימון החדש לא מורשה ל-WABA של העסק: לא נשמר', async () => {
+    await connected(20); WM.state.es.refreshTo = { wabas: ['999000999'] };
+    const out = await CORE.runTok();
+    assert.equal(out[A].fail, 1);
+    assert.equal(await tokNow(), TOKEN);
+  });
+  it('האסימון כבר לא תקף: התראה "פג", בלי ניסיון הארכה', async () => {
+    await connected(30); WM.state.es.tokens[TOKEN].valid = false;
+    const out = await CORE.runTok();
+    assert.equal(out[A].warn, 0);
+    assert.equal(metaReqs(/oauth\/access_token/).length, 0);
+    assert.match((await notes())[0].title, /פג/);
+  });
+  it('Meta לא עונה (debug_token נכשל): לא משנים כלום ולא מתריעים', async () => {
+    await connected(5); delete WM.state.es.tokens[TOKEN];
+    const out = await CORE.runTok();
+    assert.equal(out[A].err, 'info');
+    assert.equal((await notes()).length, 0);
+  });
+  it('עסק בלי חיבור אוטומטי: מדלגים', async () => {
+    const out = await CORE.runTok();
+    assert.equal(out[A], undefined);
+  });
+  it('מרוץ: חיבור מחדש באמצע ההארכה – האסימון החדש לא דורס, נרשם race', async () => {
+    await connected(20);
+    const other = 'EAAB-reconnected-aaaaaaaaaaaaaaaaaaaa';
+    WM.state.es.onRefresh = () => put(`b/${A}/private/sec_wa_tok`, { box: WT.seal(A, { at: other, pin: '' }), at: 5 });
+    const out = await CORE.runTok();
+    assert.equal(out[A].race, 1);
+    assert.equal(await tokNow(), other);
+    assert.ok((await refLogs()).some((l) => l.note === 'race'));
+  });
+  it('מרוץ: ניתוק באמצע – לא יוצרים מחדש את מסמך האסימון', async () => {
+    // הניתוק קורה באמצע ההארכה (שנכשלת – אסימון לא מורשה), ואחר כך אסור לכתוב את שלב ההתראה
+    await connected(6); WM.state.es.refreshTo = { wabas: ['999000999'] };
+    WM.state.es.onRefresh = () => prep((d) => d.doc(`b/${A}/private/sec_wa_tok`).delete());
+    const out = await CORE.runTok();
+    assert.equal(out[A].race, 1);
+    assert.equal(await get(`b/${A}/private/sec_wa_tok`), null);
+    assert.equal((await notes()).length, 0);
+  });
+  it('אסימון חדש של אפליקציה אחרת / בלי app_id / בלי is_valid: לא נשמר', async () => {
+    for (const bad of [{ app: '111222333' }, { app: null }, { noValid: true }]) {
+      await seed(); await connected(20); WM.state.es.refreshTo = bad;
+      const out = await CORE.runTok();
+      assert.equal(out[A].fail, 1, JSON.stringify(bad));
+      assert.equal(await tokNow(), TOKEN);
+    }
+  });
+  it('אסימון חדש שלא מאריך את התפוגה: לא נשמר', async () => {
+    await connected(20); WM.state.es.refreshTo = { exp: Math.floor((Date.now() + 10 * DAY) / 1000) };
+    assert.equal((await CORE.runTok())[A].fail, 1);
+    assert.equal(await tokNow(), TOKEN);
+  });
+  it('אסימון קיים של אפליקציה אחרת: נחשב לא תקף – התראה, בלי הארכה', async () => {
+    await connected(30); WM.state.es.tokens[TOKEN].app = '111222333';
+    const out = await CORE.runTok();
+    assert.equal(out[A].warn, 0);
+    assert.equal(metaReqs(/oauth\/access_token/).length, 0);
+  });
+  it('בלי WABA בהגדרות העסק: לא מאריכים', async () => {
+    await connected(20);
+    await prep((d) => d.doc(`b/${A}/sec_cfg/wa`).set({ waba: '' }, { merge: true }));
+    assert.equal((await CORE.runTok())[A].skip, 'no-waba');
+    assert.equal(metaReqs(/debug_token|oauth/).length, 0);
+  });
+  it('עסק שהמזכירה בו כבויה: אין התראה ואין רישום שלב', async () => {
+    await connected(6); WM.state.es.refreshFail = true;
+    await prep((d) => d.doc('b/' + A).set({ features: { secretary: false } }, { merge: true }));
+    const out = await CORE.runTok();
+    assert.equal(out[A].warn, undefined);
+    assert.equal((await notes()).length, 0);
+    assert.equal((await get(`b/${A}/private/sec_wa_tok`)).wb, undefined);
+  });
+  it('שני עסקים: כל אחד עם האסימון שלו, בלי השפעה הדדית', async () => {
+    await connected(20);
+    const TB = 'EAAB-biz-B-token-aaaaaaaaaaaaaaaaaaa';
+    WM.state.es.tokens[TB] = { wabas: [WABA2], exp: Math.floor((Date.now() + 55 * DAY) / 1000) };
+    await put(`b/${B}/private/sec_wa_tok`, { box: WT.seal(B, { at: TB, pin: '' }), at: 1 });
+    await put(`b/${B}/sec_cfg/wa`, { waba: WABA2, pnid: PNID2 });
+    await put('sec_waba/' + WABA2, { biz: B, t: 1 });
+    const out = await CORE.runTok();
+    assert.equal(out[A].refreshed, 1); assert.equal(out[B].ok, 1);
+    assert.equal(WT.open(B, (await get(`b/${B}/private/sec_wa_tok`)).box).at, TB);
+    assert.notEqual(await tokNow(), TB);
+    assert.deepEqual(metaReqs(/debug_token/).map((r) => r.query.input_token).filter((t) => t === TB).length, 1);
+  });
+  it('warnBucket: שלבי ההתראה', () => {
+    const now = 1e12;
+    assert.equal(CORE.warnBucket(true, 0, now), null);
+    assert.equal(CORE.warnBucket(true, now + 20 * DAY, now), null);
+    assert.equal(CORE.warnBucket(true, now + 14 * DAY, now), 14);
+    assert.equal(CORE.warnBucket(true, now + 5 * DAY, now), 7);
+    assert.equal(CORE.warnBucket(true, now + 2 * DAY, now), 3);
+    assert.equal(CORE.warnBucket(true, now + 1000, now), 1);
+    assert.equal(CORE.warnBucket(true, now - 1, now), 0);
+    assert.equal(CORE.warnBucket(false, now + 30 * DAY, now), 0);
+  });
+});
+
