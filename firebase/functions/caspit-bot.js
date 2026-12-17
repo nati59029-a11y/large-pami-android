@@ -187,7 +187,7 @@ async function verify(tok) {
 
 // cxBotTok({ op }) – מנהל. new → { token, id } (פעם אחת). revoke → { ok }. info → מצב הרובוט
 async function cxBotTok(w, input) {
-  O.onlyKeys(input, input.op === 'hours' ? ['op', 'm'] : input.op === 'retry' ? ['op', 'c'] : input.op === 'promoRel' ? ['op', 'id'] : input.op === 'promoAuto' || input.op === 'promoInDry' ? ['op', 'on'] : ['op']);
+  O.onlyKeys(input, input.op === 'hours' ? ['op', 'm'] : input.op === 'retry' ? ['op', 'c'] : input.op === 'promoRel' ? ['op', 'id'] : input.op === 'promoAuto' || input.op === 'promoInDry' || input.op === 'promoInAll' ? ['op', 'on'] : ['op']);
   if (!w.bizId) throw pre('no-biz', 'בחרו עסק');
   const ref = priv(w.bizId, 'cxbot');
   if (input.op === 'new') {
@@ -229,6 +229,7 @@ async function cxBotTok(w, input) {
     out.pp = d.h ? d.pp || null : null;
     out.pi = d.h ? d.pi || null : null; // שלב 3: ייבוא המבצעים האחרון (מספרים בלבד)
     out.piDry = !(c.exists && c.get('promoInDry') === false); // שלב 3: ריצה יבשה (ברירת מחדל: כן)
+    out.piAll = !!(c.exists && c.get('promoInAll') === true); // סבב בדיקה 1: מבצע מיובא גם מחוץ לקופה (ברירת מחדל: לא)
     if (w.superadmin) out.disc = (await db.collection('cxBotDisc').orderBy('at', 'desc').limit(5).get()).docs.map((x) => ({ id: x.id, at: x.get('at'), size: x.get('size') }));
     return out;
   }
@@ -311,6 +312,13 @@ async function cxBotTok(w, input) {
     await T.tdb().doc(CX.CFG).set({ promoInDry: input.on, promoInDryBy: { at: Date.now(), by: w.uid } }, { merge: true });
     logger.info('cxBotTok: promoInDry', { biz: w.bizId, on: input.on });
     return { ok: true, piDry: input.on };
+  }
+  // סבב בדיקה 1 (ממתין להחלטת בעל העסק): מבצע מיובא חל רק בקופה; on:true – גם בהזמנות / באתר / בהמלצות / בסוכן (lib/promo-read.js). מנהל בלבד
+  if (input.op === 'promoInAll') {
+    if (typeof input.on !== 'boolean') throw bad('bad-on', 'ערך לא תקין');
+    await T.tdb().doc(CX.CFG).set({ promoInAll: input.on, promoInAllBy: { at: Date.now(), by: w.uid } }, { merge: true });
+    logger.info('cxBotTok: promoInAll', { biz: w.bizId, on: input.on });
+    return { ok: true, piAll: input.on };
   }
   throw bad('bad-op', 'פעולה לא מוכרת');
 }
@@ -535,7 +543,7 @@ const OPF = {
       O.onlyKeys(b, ['run', 'kind', 'st', 'c', 'n', 'dry']);
       if (typeof b.run !== 'string' || !SRUN_RE.test(b.run) || !['ok', 'fail', 'alarm', 'part'].includes(b.st) || (b.c !== undefined && (typeof b.c !== 'string' || !TF_C.test(b.c))) || (b.dry !== undefined && typeof b.dry !== 'boolean')) throw bad('bad-report', 'דיווח לא תקין');
       const nn = b.n && typeof b.n === 'object' && !Array.isArray(b.n) ? b.n : {};
-      const n = {}; for (const k of PI_N.concat(['tot', 'err'])) if (Number.isInteger(nn[k]) && nn[k] >= 0) n[k] = Math.min(nn[k], 100000);
+      const n = {}; for (const k of PI_N.concat(['tot', 'err', 'drop'])) if (Number.isInteger(nn[k]) && nn[k] >= 0) n[k] = Math.min(nn[k], 100000);
       await priv(w.bizId, 'cxbot').set({ pi: Object.assign({ at: x.now, st: b.st, run: b.run, n }, b.c ? { c: b.c } : {}, b.dry !== undefined ? { dry: b.dry } : {}) }, { merge: true });
       return {};
     }
@@ -842,10 +850,14 @@ async function piLink(tx, db, c) {
   if (g.size === 1) return { app: g.docs[0].id, how: 'xid' };
   if (g.size > 1) return { amb: true };
   if (!c.nm) return null;
-  const n = await tx.get(db.collection('cxPromo').where('st', '==', 'd').where('nm', '==', c.nm).limit(5));
-  const free = n.docs.filter((s) => !s.get('xid'));
+  // סבב בדיקה 1: כל מצב, לא רק d – מבצע מהאפליקציה בשם הזה שההעברה שלו תקועה (p, גם צעיר) או ממתינה לבדיקה (m) כנראה כבר נוצר בכספית:
+  //   ספק (amb) – לא מייבאים, ונבדק שוב בריצה הבאה (אחרת – כפילות קבועה). x (שוחרר, לא נוצר) – לא נחשב
+  const n = await tx.get(db.collection('cxPromo').where('nm', '==', c.nm).limit(10));
+  const live = n.docs.filter((s) => s.get('st') !== 'x');
+  if (n.size >= 10 || live.some((s) => s.get('st') !== 'd')) return live.length || n.size >= 10 ? { amb: true } : null;
+  const free = live.filter((s) => !s.get('xid'));
   if (!free.length) return null;
-  if (free.length > 1 || n.size > free.length) return { amb: true }; // ספק – לא מקשרים, לא יוצרים
+  if (free.length > 1 || live.length > free.length) return { amb: true }; // ספק – לא מקשרים, לא יוצרים
   const used = await tx.get(db.collection('cxPromoX').where('app', '==', free[0].id).limit(1));
   return used.size ? { amb: true } : { app: free[0].id, how: 'name' };
 }
@@ -857,6 +869,7 @@ async function piOne(db, c, today, m, now, dry, uid) {
     const X = xs.exists ? xs.data() || {} : null;
     const back = X && (X.gone || X.nf) ? { nf: 0, nfRun: FieldValue.delete(), gone: FieldValue.delete() } : {};
     let link = X && typeof X.app === 'string' && X.app ? { app: X.app } : null;
+    if (!X && r.skip && !ps.exists) return { k: 'off' }; // סבב בדיקה 1: לא פעיל / הסתיים ולא יובא – בלי קישור (לא "תופס" את מבצע האפליקציה בשם הזה)
     if (!X) {
       link = await piLink(tx, db, c);
       if (link && link.amb) return { k: 'amb' };
@@ -915,6 +928,7 @@ async function piSnap(db, snap, run, now, dry, n) {
     }
     if (g.size < PI_PAGE) break;
     last = g.docs[g.size - 1].id;
+    if (seen >= PI_SCAN) logger.warn('promoIn: snap scan cap', { n: seen, max: PI_SCAN }); // סבב בדיקה 1: תקרה – ביומן, מספרים בלבד
   }
 }
 async function promoIn(w, b, x) {
@@ -928,15 +942,21 @@ async function promoIn(w, b, x) {
   if (b.snap !== undefined) {
     const sp = b.snap;
     if (!sp || typeof sp !== 'object' || Array.isArray(sp) || Object.keys(sp).some((k) => !['ids', 'tot', 'full'].includes(k))) throw bad('bad-snap', 'רשימה לא תקינה');
-    if (!Array.isArray(sp.ids) || sp.ids.length > PI_IDS || sp.ids.some((q) => typeof q !== 'string' || !XM.XID_RE.test(q)) || new Set(sp.ids).size !== sp.ids.length) throw bad('bad-snap', 'רשימה לא תקינה');
-    if (!Number.isInteger(sp.tot) || sp.tot < 0 || sp.tot > PI_IDS || typeof sp.full !== 'boolean') throw bad('bad-snap', 'רשימה לא תקינה');
-    if (list.some((c) => !sp.ids.includes(c.xid))) throw bad('bad-snap', 'מבצע שלא ברשימה');
-    snap = sp;
+    if (!Array.isArray(sp.ids) || typeof sp.full !== 'boolean' || !Number.isInteger(sp.tot) || sp.tot < 0) throw bad('bad-snap', 'רשימה לא תקינה');
+    if (sp.ids.length > PI_IDS || sp.tot > PI_IDS) {
+      // סבב בדיקה 1: מעל התקרה – הרשימה לא נחשבת (בלי gone), אבל המבצעים שבמנה נקלטים. ביומן – מספרים בלבד
+      logger.warn('promoIn: snap over cap', { biz: w.bizId, n: sp.ids.length, tot: sp.tot, max: PI_IDS });
+    } else {
+      if (sp.ids.some((q) => typeof q !== 'string' || !XM.XID_RE.test(q)) || new Set(sp.ids).size !== sp.ids.length) throw bad('bad-snap', 'רשימה לא תקינה');
+      if (list.some((c) => !sp.ids.includes(c.xid))) throw bad('bad-snap', 'מבצע שלא ברשימה');
+      snap = sp;
+    }
   }
-  if (!list.length && !snap) throw bad('bad-items', 'אין מה לייבא');
+  if (!list.length && b.snap === undefined) throw bad('bad-items', 'אין מה לייבא');
   const db = T.tdb(), today = ilDay(x.now), cfg = await db.doc(CX.CFG).get();
   const dry = !(cfg.exists && cfg.get('promoInDry') === false);
   const n = piZero(), mm = list.length ? await piMatch(db, list) : new Map();
+  n.drop = list.reduce((t, c) => t + c.drop, 0); // ערכים פגומים בשורות פריט שנזרקו (ברקוד קצר / עם אותיות…)
   for (const c of list) {
     const r = await piOne(db, c, today, mm.get(c.xid), x.now, dry, w.uid);
     n[r.k]++;

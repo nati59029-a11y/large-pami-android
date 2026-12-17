@@ -29,7 +29,7 @@
 // ההגדרות – cfgOf: ש4 (lib/pos-cfg-schema.js, PosCfg) כשקיים; עד אז ברירות המחדל של האפיון הסופי פרק 2 (CFG0) + מה שנשמר לעסק.
 
 const { HttpsError } = require('firebase-functions/v2/https');
-const { FieldValue, FieldPath } = require('firebase-admin/firestore');
+const { FieldValue } = require('firebase-admin/firestore');
 const logger = require('firebase-functions/logger');
 const { onCall } = require('./lib/region');
 const { requireStaff, inputObject, hasPerm } = require('./lib/roles');
@@ -365,19 +365,8 @@ function linesIn(lines) {
     return o;
   });
 }
-// שלב 3 (17.12.2026): כל המבצעים, בעמודים (כמו pricing.js piPromo) – עד אז limit(500) השמיט מבצעים בשקט מעבר לתקרה. עד 20,000 – הגנה
-async function promosOf(db) {
-  const out = [];
-  for (let last = null; out.length < 20000;) {
-    let q = db.collection('promo').orderBy(FieldPath.documentId()).limit(1000);
-    if (last) q = q.startAfter(last);
-    const g = await q.get();
-    for (const d of g.docs) out.push(Object.assign({}, d.data(), { id: d.id }));
-    if (g.size < 1000) break;
-    last = g.docs[g.size - 1].id;
-  }
-  return out;
-}
+// שלב 3 (17.12.2026): כל המבצעים, בעמודים (lib/promo-read.js) – עד אז limit(500) השמיט מבצעים בשקט. כולל מבצעים מיובאים מכספית (חלים בקופה)
+async function promosOf(db) { return require('./lib/promo-read').all(db, { pos: true, who: 'posSale' }); }
 const expired = (exp, now) => (typeof exp === 'number' ? exp < now : typeof exp === 'string' && DATE_RE.test(exp) ? exp < PP.dayOf(now) : false);
 const limAg = (c) => (c && typeof c.lim === 'number' && Number.isFinite(c.lim) && c.lim >= 0 ? Math.round(c.lim * 100) : 0);
 const balOf = (c) => ARD.arOf(c).bal;

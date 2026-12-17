@@ -6,14 +6,18 @@
 //   כמות מינימום שלמה, מחיר באגורות שלמות, תאריכים תקינים, וכל המוצרים הותאמו. כל השאר – לצפייה בלבד (ro:true) בסוג שהמנוע לא מכיר
 //   (cxFix / cxTier / cxOther – lib/pos-promo.js active: !TYPES.includes(type) → לא חל), עם why (הסיבות) ו-miss (קודי הפריט שלא הותאמו).
 // משמעות סוג 1 (כמו pqPlan בכיוון ההפוך, caspit-bot.js): קנה qty ב-val ש"ח = qty יחידות במחיר val ביחד.
-//   qty = 1 → 'fixed' { price } (מחיר קבוע ליחידה); qty ≥ 2 → 'nForX' { cnt: qty, price } (N יחידות ב-price), רק כש-bm === 'mul' ("בכפולות של");
-//   "לפחות" / לא ידוע → לצפייה בלבד (why 'mode'), כי nForX במנוע = בכפולות. (לא מאומת: ש-discount_value עם qty ≥ 2 הוא המחיר של כל ה-qty יחד.)
+//   qty = 1 → 'fixed' { price } (מחיר קבוע ליחידה); qty ≥ 2 → 'nForX' { cnt: qty, price } (N יחידות ב-price). שניהם רק כש-bm === 'mul'
+//   (allow_multiple_times_same_sale: true – בכפולות, בכל העסקה); 'one' (פעם אחת בעסקה) / לא ידוע → לצפייה בלבד (why 'mode') – המנוע לא תומך.
+//   (לא מאומת: ש-discount_value עם qty ≥ 2 הוא המחיר של כל ה-qty יחד – לאמת בריצה היבשה מול מבצע אחד במסך כספית.)
+// fromCaspit (סבב בדיקה 1, המפתחות האמיתיים מדוח ההיכרות 0.1.40): תשובת GET /bo/promotions/{id} → פריט בחוזה. יישום לדוגמה לתוסף (שלב 4)
+//   ובדיקות; השרת מקבל רק את החוזה המנורמל (clean).
 // פעיל (on): פעיל בכספית (act), בתוך התאריכים. עתידי (from > היום) – נשמר כבוי, ונדלק בריצה של יום ההתחלה (התוסף שולח את כל המבצעים בכל ריצה).
 //   לא פעיל / הסתיים ולא יובא קודם – skip (לא מייבאים; caspit-bot.js מחליט לפי cxPromoX).
 const crypto = require('node:crypto');
 const PP = require('./pos-promo');
 
-const KEYS = ['xid', 'act', 'nm', 'dt', 'tiers', 'grp', 'cust', 'tm', 'unk', 'bm', 'qty', 'val', 'from', 'to', 'it'];
+const KEYS = ['xid', 'act', 'nm', 'dt', 'tiers', 'grp', 'cust', 'tm', 'sel', 'wt', 'pad', 'hbc', 'aw', 'mba', 'unk', 'bm', 'qty', 'val', 'from', 'to', 'it'];
+const BOOLS = ['act', 'grp', 'cust', 'tm', 'sel', 'wt', 'pad', 'hbc', 'aw'];
 const XID_RE = /^\d{1,12}$/;
 const CODE_RE = /^[0-9A-Za-z._-]{1,30}$/;
 const BC_RE = /^[0-9]{4,20}$/;
@@ -44,30 +48,39 @@ function dateOf(v) {
   return t.toISOString().slice(0, 10);
 }
 
-// אימות קפדני של מבצע אחד מהתוסף → { c } (מנורמל) | { err } (סיבה קצרה). מפתח לא מוכר / סוג לא צפוי → err (כל המנה נדחית – באג בתוסף, לא ניחוש)
+// אימות קפדני של מבצע אחד מהתוסף → { c } (מנורמל) | { err } (סיבה קצרה). מפתח לא מוכר / סוג לא צפוי → err (כל המנה נדחית – באג בתוסף, לא ניחוש).
+// סבב בדיקה 1: ערך פגום בתוך שורת פריט (ברקוד קצר / עם אותיות, קוד לא תקין) לא דוחה את המנה – נזרק ונספר (c.drop); שורה שלא נשאר בה כלום
+//   נספרת ב-c.bad (→ לצפייה בלבד, why 'items'). שם ארוך – נחתך.
 function clean(it) {
   if (!isObj(it)) return { err: 'item' };
   for (const k of Object.keys(it)) if (!KEYS.includes(k)) return { err: 'key' };
   if (typeof it.xid !== 'string' || !XID_RE.test(it.xid)) return { err: 'xid' };
-  if (typeof it.act !== 'boolean') return { err: 'act' };
-  if (it.nm !== undefined && (typeof it.nm !== 'string' || it.nm.length > 200)) return { err: 'nm' };
-  if (it.dt !== undefined && (typeof it.dt !== 'string' || it.dt.length > 20)) return { err: 'dt' };
+  for (const k of BOOLS) if (typeof it[k] !== 'boolean') return { err: k };
+  if (it.nm !== undefined && it.nm !== null && typeof it.nm !== 'string') return { err: 'nm' };
+  if (it.dt !== undefined && it.dt !== null && typeof it.dt !== 'string') return { err: 'dt' };
   if (!Number.isInteger(it.tiers) || it.tiers < 0 || it.tiers > 99) return { err: 'tiers' };
-  for (const k of ['grp', 'cust', 'tm']) if (typeof it[k] !== 'boolean') return { err: k };
   if (it.unk !== undefined && (!Number.isInteger(it.unk) || it.unk < 0 || it.unk > 999)) return { err: 'unk' };
-  if (it.bm !== undefined && !['mul', 'min', ''].includes(it.bm)) return { err: 'bm' };
-  for (const k of ['qty', 'val']) if (it[k] != null && it[k] !== '' && numOf(it[k]) === null) return { err: k };
+  if (it.bm !== undefined && !['mul', 'one', ''].includes(it.bm)) return { err: 'bm' };
+  for (const k of ['qty', 'val', 'mba']) if (it[k] != null && it[k] !== '' && numOf(it[k]) === null) return { err: k };
   for (const k of ['from', 'to']) if (it[k] != null && (typeof it[k] !== 'string' || it[k].length > 40)) return { err: k };
   if (!Array.isArray(it.it) || it.it.length > ITEMS_MAX) return { err: 'it' };
-  const items = [];
+  const items = [], seen = new Set();
+  let drop = 0, bad = 0;
   for (const e of it.it) {
     if (!isObj(e) || Object.keys(e).some((k) => k !== 'c' && k !== 'b')) return { err: 'it' };
-    const c = e.c == null || e.c === '' ? '' : e.c, b = e.b == null || e.b === '' ? '' : e.b;
-    if ((c && (typeof c !== 'string' || !CODE_RE.test(c))) || (b && (typeof b !== 'string' || !BC_RE.test(b))) || (!c && !b)) return { err: 'it' };
+    const s0 = (v) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? String(v) : typeof v === 'string' ? v.trim() : v == null ? '' : null);
+    let c = s0(e.c), b = s0(e.b);
+    if (c === null || (c && !CODE_RE.test(c))) { drop++; c = ''; }
+    if (b === null || (b && !BC_RE.test(b))) { drop++; b = ''; }
+    if (!c && !b) { bad++; continue; }
+    const k = c + '|' + b;
+    if (seen.has(k)) continue;
+    seen.add(k);
     items.push({ c, b });
   }
-  return { c: { xid: it.xid, act: it.act, nm: nmOf(it.nm), dt: typeof it.dt === 'string' ? it.dt.trim() : '', tiers: it.tiers, grp: it.grp, cust: it.cust, tm: it.tm,
-    unk: it.unk || 0, bm: it.bm || '', qty: numOf(it.qty), val: numOf(it.val), from: it.from == null ? '' : it.from, to: it.to == null ? '' : it.to, it: items } };
+  return { c: { xid: it.xid, act: it.act, nm: nmOf(it.nm), dt: typeof it.dt === 'string' ? it.dt.trim().slice(0, 20) : '', tiers: it.tiers, grp: it.grp, cust: it.cust, tm: it.tm,
+    sel: it.sel, wt: it.wt, pad: it.pad, hbc: it.hbc, aw: it.aw, mba: it.mba == null || it.mba === '' ? null : numOf(it.mba),
+    unk: it.unk || 0, bm: it.bm || '', qty: numOf(it.qty), val: numOf(it.val), from: it.from == null ? '' : it.from, to: it.to == null ? '' : it.to, it: items, drop, bad } };
 }
 
 // מבצע מנורמל (clean) → התוכנית בלי מוצרים: { app (חל בקופה עד כאן), type, price?, cnt?, why[], from, to, on, skip?, ag (אגורות | null) }
@@ -79,11 +92,18 @@ function plan(c, today) {
   if (c.grp) why.push('grp');
   if (c.cust) why.push('cust');
   if (c.tm) why.push('time');
+  if (c.sel) why.push('sel'); // selectAllMode / filter – לא ידוע אילו פריטים
+  if (c.wt) why.push('weight'); // פריט במשקל – לא מאומת שהמנוע תומך
+  if (c.pad) why.push('pad'); // promotion_as_discount
+  if (c.hbc) why.push('pbc'); // ברקוד מבצע
+  if (!c.aw) why.push('stack'); // לא "עם מבצעים אחרים"
+  if (c.mba !== null && c.mba !== 1) why.push('amount'); // minimum_buy_amount (1 בכל המבצעים כיום)
+  if (c.bad > 0) why.push('items'); // שורת פריט בלי קוד / ברקוד תקינים
   if (c.unk > 0) why.push('keys');
   const q = c.qty;
   const qOk = Number.isInteger(q) && q >= 1 && q <= QTY_MAX; // 3.01 → לא שלם → לצפייה בלבד
   if (!qOk) why.push('qty');
-  else if (q >= 2 && c.bm !== 'mul') why.push('mode');
+  else if (c.bm !== 'mul') why.push('mode'); // רק "בכפולות" (גם ב-qty 1: 'one' = פעם אחת בעסקה – המנוע לא תומך)
   const ag = c.val == null ? null : Math.round(c.val * 100);
   const vOk = c.val != null && c.val > 0 && c.val <= VAL_MAX && Math.abs(c.val * 100 - ag) < 1e-6; // אגורות שלמות בלבד (12.345 → לא)
   if (!vOk) why.push('value');
@@ -108,7 +128,7 @@ function build(c, today, m) {
   if (miss.length) why.push('miss');
   let app = p.app && !miss.length && pids.length > 0;
   const doc = { src: 'cx', xid: c.xid, n: c.nm || 'מבצע ' + c.xid, type: p.type, on: p.on, pids, ro: true,
-    xv: { dt: c.dt.slice(0, 20), q: c.qty, v: p.ag, bm: c.bm, tiers: c.tiers, ni: c.it.length } };
+    xv: { dt: c.dt.slice(0, 20), q: c.qty, v: p.ag, bm: c.bm, tiers: c.tiers, ni: c.it.length + c.bad } };
   if (p.from) doc.from = p.from;
   if (p.to) doc.to = p.to;
   if (app) {
@@ -125,4 +145,53 @@ function build(c, today, m) {
   return Object.assign({ doc, h, ro: !app, on: doc.on, miss: miss.length }, p.skip ? { skip: p.skip } : {});
 }
 
-module.exports = { KEYS, XID_RE, CODE_RE, BC_RE, ITEMS_MAX, dateOf, clean, plan, build, nmOf };
+// ---------- fromCaspit: תשובת GET /bo/promotions/{id} ({ promotion:{…} } או המבצע עצמו) + "מבצע פעיל" מהרשימה → פריט בחוזה ----------
+// מפתח נקרא מהמבצע או מ-data (מה שקיים); קיים בשניהם בערכים שונים → unk (לצפייה בלבד). שמרני: כל ערך לא צפוי → דגל שמוביל ל"לצפייה בלבד".
+const numOrBad = (v) => (v == null ? null : numOf(v) === null ? -1 : numOf(v)); // לא מספר → -1 (→ לצפייה בלבד), לא דחיית המנה
+const nn = (v) => v !== null && v !== undefined && v !== false && v !== ''; // "בשימוש" (לא null / false / ריק)
+function fromCaspit(j, listAct) {
+  const P = isObj(j) && isObj(j.promotion) ? j.promotion : isObj(j) ? j : {};
+  const D = isObj(P.data) ? P.data : {};
+  let unk = 0;
+  const g = (k) => { const a = P[k], b = D[k]; if (a !== undefined && b !== undefined && JSON.stringify(a) !== JSON.stringify(b)) { unk++; return undefined; } return a !== undefined ? a : b; };
+  const salim = g('salim');
+  const groups = Array.isArray(salim) && salim.length === 1 && Array.isArray(salim[0]) ? salim[0] : null;
+  let tiers = Array.isArray(salim) ? salim.length : 0;
+  for (const k of ['discount_percent1', 'discount_percent2', 'discount_percent3', 'discount_percent4', 'quantity_sal2', 'quantity_sal3', 'quantity_sal4']) if (g(k) != null) tiers = Math.max(tiers, 2);
+  let sel = !groups, wt = false;
+  const it = [];
+  for (const o of groups || []) {
+    if (!isObj(o)) { sel = true; continue; }
+    if (o.selectAllMode !== false && o.selectAllMode !== undefined && o.selectAllMode !== null) sel = true;
+    const f = o.filter;
+    if (f != null && (!isObj(f) || Object.values(f).some(nn))) sel = true;
+    const rows = o.manualySelectedRows;
+    if (rows != null && !Array.isArray(rows)) { sel = true; continue; }
+    for (const r of rows || []) {
+      if (!isObj(r)) { it.push({ c: null }); continue; }
+      if (r.has_weight === true) wt = true;
+      it.push({ c: r.code == null ? '' : r.code, b: r.barcode == null ? '' : r.barcode });
+    }
+  }
+  const happy = [P, D].some((o) => Object.keys(o).some((k) => /^happy_hour_/.test(k) && nn(o[k])));
+  const tm = g('is_happy_hour') === true || happy || ['start_hour', 'end_hour', 'start_minute', 'end_minute'].some((k) => g(k) != null);
+  const amw = g('allow_multiple_times_same_sale');
+  const id = P.id;
+  // שורת פריט שאי אפשר לייצג (לא אובייקט) – c:null; clean מחשיב אותה כ"פגומה" (bad)
+  const its = it.map((e) => (e.c === null ? { c: '#' } : { c: typeof e.c === 'number' ? String(e.c) : e.c, b: typeof e.b === 'number' ? String(e.b) : e.b }));
+  return {
+    xid: typeof id === 'number' && Number.isInteger(id) ? String(id) : typeof id === 'string' ? id : '',
+    act: listAct === true && g('is_active') === true, nm: typeof g('name') === 'string' ? g('name') : '', dt: typeof g('discount_type') === 'string' ? g('discount_type') : '',
+    tiers, grp: g('is_item_groups_promotion') !== false,
+    cust: ['customer_group_id', 'is_club_member_only', 'club_memeber_promotion_type'].some((k) => nn(g(k))),
+    tm, sel: sel || its.length > ITEMS_MAX, wt, pad: g('promotion_as_discount') === true, hbc: g('has_barcode') === true, aw: g('allow_with_other_promotions') === true,
+    mba: g('minimum_buy_amount') == null ? null : numOrBad(g('minimum_buy_amount')),
+    bm: amw === true ? 'mul' : amw === false ? 'one' : '',
+    qty: numOrBad(g('minimum_buy_quantity')), val: numOrBad(g('discount_value')),
+    from: typeof g('from_date') === 'string' ? g('from_date') : '', to: typeof g('to_date') === 'string' ? g('to_date') : '',
+    it: its.slice(0, ITEMS_MAX),
+    unk, // אחרון – אחרי כל הקריאות ל-g (שסופרות התנגשויות)
+  };
+}
+
+module.exports = { fromCaspit, KEYS, XID_RE, CODE_RE, BC_RE, ITEMS_MAX, dateOf, clean, plan, build, nmOf };

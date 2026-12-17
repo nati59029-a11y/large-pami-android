@@ -570,38 +570,46 @@
 
 **החוזה – מה התוסף שולח** (`POST cxBot`, אותו אסימון):
 `{ op:'promoIn', ver, run, items:[עד 25], snap?:{ ids:[כל מזהי המבצעים ברשימה, עד 3000, בלי כפילות], tot:<N מסיכום הרשימה>, full:<bool> } }`
+- מעל 3000 מזהים: הרשימה לא נחשבת (בלי `gone`), המבצעים שבמנה נקלטים, וביומן – מספרים בלבד. גם התקרה 20,000 (קריאת `promo` / מעבר על `cxPromoX`) נרשמת ביומן.
 - `full:true` רק כשכל העמודים נקראו בלי `pageErr`/`partial`. השרת מחשיב את הרשימה כמלאה רק כש-`full` וגם `ids.length === tot`. כל מבצע ב-`items` חייב להופיע ב-`ids` (אם נשלח `snap`).
 - התוסף שולח **את כל המבצעים בכל ריצה** (לא רק שינויים): השרת משווה טביעה, וכך גם מבצע עתידי נדלק ביום ההתחלה, והתאמת מוצרים נבדקת מחדש. `snap` נשלח פעם אחת בריצה (במנה האחרונה, אפשר עם `items:[]`).
 
-מבצע אחד ב-`items` (מפתח אחר או סוג אחר → כל המנה נדחית `bad-items`):
+מבצע אחד ב-`items` (מפתח אחר או סוג אחר → כל המנה נדחית `bad-items`). **המפתחות בכספית – מדוח ההיכרות 0.1.40 (נקרא 17.12, מפתחות וסוגים בלבד).** יישום לדוגמה: `fromCaspit(תשובת GET, "מבצע פעיל" ברשימה)` ב-`firebase/functions/lib/cx-promo-map.js` (התוסף בשלב 4 יעשה אותו דבר; fixture מומצא: `firebase/tests/fixtures/cx-promo-get.json`). מפתח נקרא מ-`promotion` או מ-`promotion.data` – מה שקיים; קיים בשניהם בערכים שונים → `unk`.
 | שדה | סוג | מקור בכספית |
 |---|---|---|
-| `xid` | מחרוזת ספרות (1–12) | המזהה ב-`/bo/promotions/{id}` |
-| `act` | bool | "מבצע פעיל" ברשימה **(לא מאומת: שם העמודה / המפתח)** |
-| `nm` | מחרוזת (עד 200, נשמר עד 80) | שם המבצע **(לא מאומת: שם המפתח)** |
-| `dt` | מחרוזת (עד 20) | `discount_type` (כרגע תמיד `'Fix'`) |
-| `tiers` | מספר שלם | אורך `data.salim` (כרגע 1) |
-| `grp` | bool | יש קבוצות פריטים **(לא מאומת: איזה מפתח מסמן קבוצה)** |
-| `cust` | bool | יש הגבלת לקוח / קבוצת לקוחות / מועדון **(לא מאומת: המפתחות)**. רק "יש / אין", אף פעם לא הערכים |
-| `tm` | bool | הגבלת שעות: `start_minute` / `end_minute` / `happy_hour_*` בשימוש **(לא מאומת: מה הערך "לא בשימוש")** |
-| `unk` | מספר שלם ≥0 (לא חובה) | כמה מפתחות לא מוכרים ב-`promoVal` (`unk`) שהתוסף לא יודע לפרש |
-| `bm` | `'mul'` / `'min'` / `''` | "בכפולות של" / "לפחות" **(לא מאומת: המפתח והערכים; `PV_ENUM_HE` מכיר את שתי המילים)** |
-| `qty` | מספר (או מחרוזת מספר) | `minimum_buy_quantity` |
-| `val` | מספר (או מחרוזת מספר), ש"ח | `discount_value` (= המחיר הקבוע) |
-| `from`, `to` | מחרוזת: `YYYY-MM-DD` (+ שעה בלי אזור זמן) או `DD/MM/YYYY` | `from_date` / `to_date` |
-| `it` | `[{ c?, b? }]`, עד 500 | הפריטים: `c` = קוד פריט (אותיות-ספרות), `b` = ברקוד (ספרות). מ-`data.salim[0][0].manualySelectedRows[]` + `filter.by_code` / `by_barcode` **(לא מאומת: באיזה מפתח בשורה נמצא קוד הפריט – אולי `search` – ומה בדיוק מכילים `by_code` / `by_barcode`)** |
+| `xid` | מחרוזת ספרות (1–12) | `promotion.id` |
+| `act` | bool | עמודת "מבצע פעיל" ברשימה **וגם** `is_active === true` |
+| `nm` | מחרוזת (נחתך ל-80) | `name` |
+| `dt` | מחרוזת (נחתך ל-20) | `discount_type` (כרגע תמיד `'Fix'`) |
+| `tiers` | מספר שלם | אורך `salim`; אם אחד מ-`discount_percent1..4` / `quantity_sal2..4` לא null → 2 (מדרגות) |
+| `grp` | bool | `is_item_groups_promotion !== false` (חסר → true) |
+| `cust` | bool | `customer_group_id` / `is_club_member_only` / `club_memeber_promotion_type` לא null/false. רק "יש / אין" |
+| `tm` | bool | `is_happy_hour === true`, או `start_hour` / `end_hour` / `start_minute` / `end_minute` לא null, או `happy_hour_*` בשימוש. **שמרני: לפי הדוח "לא בשימוש" = null/false; אם בפועל יש שם מספרים בכל המבצעים, כולם יהיו לצפייה בלבד – לבדוק בריצה היבשה (`why:'time'`)** |
+| `sel` | bool | ב-`salim[0][*]`: `selectAllMode` לא false, או `filter` (`by_code` / `by_barcode`) לא ריק, או מבנה לא צפוי, או יותר מ-500 פריטים – לא ידוע אילו פריטים |
+| `wt` | bool | שורת פריט עם `has_weight === true` (לא מאומת שהמנוע תומך) |
+| `pad` | bool | `promotion_as_discount === true` |
+| `hbc` | bool | `has_barcode === true` |
+| `aw` | bool | `allow_with_other_promotions === true` (false → לצפייה בלבד) |
+| `mba` | מספר / null | `minimum_buy_amount` (1 בכל המבצעים; ערך אחר → לצפייה בלבד) |
+| `bm` | `'mul'` / `'one'` / `''` | `allow_multiple_times_same_sale`: true → `'mul'` (בכפולות), false → `'one'` (פעם אחת בעסקה – המנוע לא תומך → לצפייה בלבד, גם בכמות 1) |
+| `qty` | מספר / מחרוזת מספר | `minimum_buy_quantity` |
+| `val` | מספר / מחרוזת מספר, ש"ח | `discount_value` |
+| `from`, `to` | מחרוזת: `YYYY-MM-DD` (+ שעה בלי אזור זמן) או `DD/MM/YYYY` | `from_date` / `to_date` (השעה לא נבדקת – המבצע פעיל כל יום הסיום) |
+| `it` | `[{ c?, b? }]`, עד 500 | **האיחוד** של `manualySelectedRows[]` בכל האובייקטים שב-`salim[0][*]` (עד 30): `c` = `code` (קוד פריט), `b` = `barcode`. ערך פגום (ברקוד לא 4–20 ספרות, קוד לא תקין) **לא** דוחה את המנה: נזרק ונספר (`n.drop`); שורה שלא נשאר בה כלום → לצפייה בלבד (`why:'items'`) |
+| `unk` | מספר שלם ≥0 (לא חובה) | מפתחות שהתוסף לא יודע לפרש / התנגשות בין `promotion` ל-`data` |
 
-**ההמרה (`cx-promo-map.js`):** חל בקופה רק כש-`dt` = Fix, `tiers` = 1, בלי `grp` / `cust` / `tm` / `unk`, `qty` שלם 1–100, `val` > 0 עד 100,000 באגורות שלמות, תאריכים תקינים (לא הפוכים), ו**כל** הפריטים הותאמו. `qty` = 1 → `fixed { price }`; `qty` ≥ 2 → `nForX { cnt, price }` רק עם `bm:'mul'` (ב-`'min'` / לא ידוע – לצפייה בלבד, כי `nForX` במנוע = בכפולות). **הנחה (לא מאומת):** `discount_value` עם `qty` ≥ 2 הוא המחיר של כל ה-`qty` יחד (כמו `pqPlan` בכיוון ההפוך). כל השאר – `ro:true`, בסוג שהמנוע לא מכיר (`cxFix` / `cxTier` / `cxOther`), עם `why` (`type`, `tier`, `grp`, `cust`, `time`, `keys`, `qty` (למשל 3.01), `mode`, `value`, `dates`, `no-items`, `miss`, `check`) ו-`miss` (קודי הפריט שלא הותאמו, עד 50).
-- `on`: `act` ובתוך התאריכים. עתידי – נשמר כבוי ונדלק בריצה של יום ההתחלה. לא פעיל / הסתיים ולא יובא קודם – לא מייבאים (`off`); יובא קודם – מתעדכן כבוי.
+**ההמרה (`cx-promo-map.js`):** חל בקופה רק כש-`dt` = Fix, `tiers` = 1, בלי `grp` / `cust` / `tm` / `sel` / `wt` / `pad` / `hbc` / `unk`, `aw`, `mba` 1 או חסר, `bm:'mul'`, `qty` שלם 1–100, `val` > 0 עד 100,000 באגורות שלמות, תאריכים תקינים (לא הפוכים), ו**כל** הפריטים הותאמו. `qty` = 1 → `fixed { price }`; `qty` ≥ 2 → `nForX { cnt, price }`. **הנחה (לא מאומת):** `discount_value` עם `qty` ≥ 2 הוא המחיר של כל ה-`qty` יחד (כמו `pqPlan` בכיוון ההפוך) – לאמת בריצה היבשה מול מבצע אחד במסך כספית. כל השאר – `ro:true`, בסוג שהמנוע לא מכיר (`cxFix` / `cxTier` / `cxOther`), עם `why` (`type`, `tier`, `grp`, `cust`, `time`, `sel`, `weight`, `pad`, `pbc`, `stack`, `amount`, `items`, `keys`, `qty` (למשל 3.01), `mode`, `value`, `dates`, `no-items`, `miss`, `check`) ו-`miss` (קודי הפריט שלא הותאמו, עד 50).
+- `on`: `act` ובתוך התאריכים. עתידי – נשמר כבוי ונדלק בריצה של יום ההתחלה. לא פעיל / הסתיים ולא יובא קודם – לא מייבאים (`off`) ולא מקשרים; יובא קודם – מתעדכן כבוי.
 
 **השמירה:** `promo/cx_<xid>` `{ src:'cx', xid, n, type, on, pids, ro, from?, to?, price?, cnt?, why?, miss?, xv:{ dt, q, v (אגורות), bm, tiers, ni }, at, xAt, upd, by }` – בלי `crAt` ובלי `cx:'q'`. אוסף שרת חדש `cxPromoX/{xid}` `{ imp?, app?, lnk?, h, seen, on, nf?, nfRun?, gone?, chg? }` (סגור לאפליקציה – הכלל האחרון בחוקים). `cxPromo/{id}.xid` – רק בקישור בשם.
 - **התאמת מוצרים:** קוד → `prod.cx` + `cxItem` חי (לא `nw` / `old`); אחרת ברקוד → `prod.barcode` / `prod.bcx`. שני מוצרים לאותו קוד / ברקוד → לא מותאם.
-- **קישור למבצע מהאפליקציה:** `cxPromoX.app`, או `cxPromo` עם אותו `xid`, או (פעם אחת, כשאין `cxPromoX`) `cxPromo` במצב `d` בשם זהה, רק כשההתאמה יחידה. אז לא נוצר `cx_<xid>` והמבצע של האפליקציה לא משתנה; שינוי בכספית → רק `cxPromoX.chg`. ספק → `amb`: לא מקשרים ולא מייבאים.
+- **קישור למבצע מהאפליקציה:** `cxPromoX.app`, או `cxPromo` עם אותו `xid`, או (פעם אחת, כשאין `cxPromoX`) `cxPromo` במצב `d` בשם זהה, רק כשההתאמה יחידה. `cxPromo` בשם זהה במצב `p` (גם צעיר) או `m` → ספק (`amb`) עד שהמצב מתיישב; `x` לא נחשב. אז לא נוצר `cx_<xid>` והמבצע של האפליקציה לא משתנה; שינוי בכספית → רק `cxPromoX.chg`. ספק → `amb`: לא מקשרים ולא מייבאים.
 - **דריסה:** רק רשומה עם `src:'cx'`. `promo/cx_<xid>` קיים בלי `src:'cx'` → `conf`, בלי כתיבה.
 - **נמחק בכספית:** לא הופיע ב-`snap` מלא בשתי ריצות (`run`) רצופות → `gone` + `on:false` (במבצע של האפליקציה – רק `cxPromoX.gone`). אף פעם לא מוחקים. הופיע שוב → מתנקה.
 
-**התשובה:** `{ ok, dry, full, n:{ new, upd, same, link, chg, ro, miss, off, amb, conf, gone, back, nf } }` – מספרים בלבד. **סיום:** `report { kind:'promoIn', run, st:'ok'|'fail'|'alarm'|'part', c?, dry?, n:{ אותם מפתחות + tot, err } }` → `private/cxbot.pi`.
+**התשובה:** `{ ok, dry, full, n:{ new, upd, same, link, chg, ro, miss, off, amb, conf, gone, back, nf, drop } }` – מספרים בלבד. **סיום:** `report { kind:'promoIn', run, st:'ok'|'fail'|'alarm'|'part', c?, dry?, n:{ אותם מפתחות + tot, err } }` → `private/cxbot.pi`.
 
-**חסימות (שרת):** `posPromo` (`set` / `on` / `dup`) ו-`piPromo` (`set` / `att` / `det`) → `promo-ro` לכל רשומה עם `src:'cx'` ולכל מזהה `cx_*`. `piPromo get`: מבצע מכספית לא ב-`all`, וב-`pr` עם `ed:false`, `xs:'cx'`, `ro`. `promoQ` מדלג על `src:'cx'`, `pqPlan` → `why:'cx'`, `promoMark p` → `promo-ro`. `posSale` קורא את כל המבצעים בעמודים של 1000 (עד 20,000).
+**חסימות (שרת):** `posPromo` (`set` / `on` / `dup`) ו-`piPromo` (`set` / `att` / `det`) → `promo-ro` לכל רשומה עם `src:'cx'` ולכל מזהה `cx_*`. `piPromo get`: מבצע מכספית לא ב-`all`, וב-`pr` עם `ed:false`, `xs:'cx'`, `ro`. `promoQ` מדלג על `src:'cx'`, `pqPlan` → `why:'cx'`, `promoMark p` → `promo-ro`. **קריאת המבצעים (סבב בדיקה 1):** פונקציה משותפת `firebase/functions/lib/promo-read.js` – בעמודים של 1000 (עד 20,000), במקום `limit(500)`: `posSale`, `ord-promo.js`, `orders.js` (מבצעים בהזמנות), `ord-web.js` (האתר), `ai-assist.js` (המלצות), `lib/sec-agent-cx2.js` (הסוכן).
+**היקף (החלטה זמנית – ממתינה לבעל העסק):** מבצע מיובא (`src:'cx'`) חל **רק בקופה** (`posSale`). הזמנות, האתר, ההמלצות והסוכן מדלגים עליו, אלא אם `cxcfg/main.promoInAll === true` (ברירת מחדל: לא). מנהל: `cxBotTok({ op:'promoInAll', on })`; ב-`info`: `piAll`.
 
-**פתוח לשלב 4 (לא מאומת):** המפתחות של `act`, `nm`, `grp`, `cust`, `tm`, `bm` ושל קוד הפריט בשורה – לקרוא מדוח ההיכרות (מפתחות בלבד) לפני בניית התוסף.
+**פתוח (לא מאומת):** `discount_value` = המחיר של כל היחידות יחד – לאמת בריצה היבשה. האם `start_hour` וכו' באמת null כשלא בשימוש (אחרת כל המבצעים `why:'time'`). האם המבצעים המיובאים יחולו גם בהזמנות / באתר – החלטת בעל העסק (`promoInAll`).

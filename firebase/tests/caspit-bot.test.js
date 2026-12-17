@@ -1492,7 +1492,7 @@ describe('רובוט כספית – שלב 3: ייבוא מבצעים מכספי
   let TI;
   const D = (k) => adm().doc(`b/${B}/${k}`);
   const pin = (body) => bot(TI, Object.assign({ ver: '0.1.60', op: 'promoIn' }, body));
-  const it0 = (xid, o) => Object.assign({ xid, act: true, nm: 'מבצע ' + xid, dt: 'Fix', tiers: 1, grp: false, cust: false, tm: false, unk: 0, bm: 'mul', qty: 2, val: 12, from: '', to: '', it: [{ c: '201' }] }, o);
+  const it0 = (xid, o) => Object.assign({ xid, act: true, nm: 'מבצע ' + xid, dt: 'Fix', tiers: 1, grp: false, cust: false, tm: false, sel: false, wt: false, pad: false, hbc: false, aw: true, mba: 1, unk: 0, bm: 'mul', qty: 2, val: 12, from: '', to: '', it: [{ c: '201' }] }, o);
   const ITEMS = () => [
     it0('701'),
     it0('702', { it: [{ c: '201' }, { c: '203' }] }), // 203 – שני מוצרים עם אותו קוד → לא מותאם → לצפייה
@@ -1634,6 +1634,49 @@ describe('רובוט כספית – שלב 3: ייבוא מבצעים מכספי
     assert.ok(!g.result.all.some((x) => ['cx_701', 'cx_702', 'cx_703', 'other'].includes(x.id)), 'לא מוצעים לצירוף: ' + JSON.stringify(g.result.all.map((x) => [x.id, x.xs])));
     assert.ok(g.result.all.some((x) => x.id === 'ap1'), 'מבצע רגיל – מוצע לצירוף כמו קודם');
     await D('promo/other').delete();
+  });
+
+  it('סבב בדיקה 1: מבצע מהאפליקציה בשם הזה במצב p (גם צעיר) / m → ספק: לא מייבאים, לא שומרים cxPromoX; x לא נחשב; לא פעיל לא "תופס" קישור', async () => {
+    await D('cxPromo/apP').set({ st: 'p', nm: 'תקוע', at: Date.now(), run: 'r', dev: 'd' });
+    await D('cxPromo/apM').set({ st: 'm', nm: 'בבדיקה', at: 1, run: 'r', dev: 'd' });
+    await D('cxPromo/apX').set({ st: 'x', nm: 'שוחרר', at: 1, run: 'r', dev: 'd' });
+    await D('cxPromo/apD').set({ st: 'd', nm: 'ישן כבוי', at: 1, run: 'r', dev: 'd' });
+    const r = await pin({ run: R1, items: [it0('721', { nm: 'תקוע' }), it0('722', { nm: 'בבדיקה' }), it0('723', { nm: 'שוחרר' }), it0('724', { nm: 'ישן כבוי', act: false })] });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.n.amb, r.body.n.new, r.body.n.off, r.body.n.link], [2, 1, 1, 0], JSON.stringify(r.body.n));
+    for (const x of ['721', '722', '724']) { assert.equal((await D('promo/cx_' + x).get()).exists, false, x); assert.equal((await D('cxPromoX/' + x).get()).exists, false, x); }
+    assert.equal((await D('promo/cx_723').get()).get('src'), 'cx', 'שוחרר (x) – לא נוצר בכספית מהאפליקציה, מייבאים');
+    assert.equal((await D('cxPromo/apD').get()).get('xid'), undefined, 'לא פעיל – לא מקשר');
+    // אחרי שהמצב מתיישב ל-d – הריצה הבאה מקשרת (ולא מייבאת)
+    await D('cxPromo/apP').update({ st: 'd' });
+    const r2 = await pin({ run: R1, items: [it0('721', { nm: 'תקוע' })] });
+    assert.equal(r2.body.n.link, 1);
+    assert.equal((await D('cxPromoX/721').get()).get('app'), 'apP');
+  });
+
+  it('סבב בדיקה 1: ברקוד קצר / קוד לא תקין לא דוחים את המנה – נזרקים ונספרים (drop); רשימה מעל 3000 – נקלטת בלי gone', async () => {
+    const r = await pin({ run: R1, items: [it0('731', { it: [{ c: '201', b: '12' }] }), it0('732', { it: [{ c: 'a b' }] })] });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.equal(r.body.n.drop, 2);
+    assert.deepEqual([(await D('promo/cx_731').get()).get('ro'), (await D('promo/cx_731').get()).get('type')], [false, 'nForX'], 'הברקוד הפגום נזרק, הקוד הותאם');
+    assert.deepEqual((await D('promo/cx_732').get()).get('why'), ['items', 'no-items']);
+    const big = Array.from({ length: 3001 }, (_, i) => String(100000 + i));
+    const r2 = await pin({ run: R2, items: [it0('733')], snap: { ids: big, tot: 3001, full: true } });
+    assert.equal(r2.code, 200, JSON.stringify(r2.body));
+    assert.deepEqual([r2.body.full, r2.body.n.new, r2.body.n.nf, r2.body.n.gone], [false, 1, 0, 0]);
+  });
+
+  it('סבב בדיקה 1: מבצע מיובא חל רק בקופה – הזמנות (ordPromos) מדלגות עליו, אלא אם promoInAll (מנהל בלבד)', async () => {
+    const has = async () => { const r = await call('ordPromos', MB, {}); assert.equal(r.status, 'OK', r.text); return r.result.L.some((p) => p.id === 'cx_701'); };
+    assert.equal((await D('promo/cx_701').get()).get('on'), true);
+    assert.equal(await has(), false, 'ברירת מחדל: רק בקופה');
+    assert.ok((await call('ordPromos', MB, {})).result.L.some((p) => p.id === 'ap1'), 'מבצע רגיל – כמו קודם');
+    assert.notEqual((await call('cxBotTok', E1, { op: 'promoInAll', on: true })).status, 'OK', 'לא עובד');
+    assert.equal((await ok('cxBotTok', MB, { op: 'promoInAll', on: true })).piAll, true);
+    assert.equal((await ok('cxBotTok', MB, { op: 'info' })).piAll, true);
+    assert.equal(await has(), true);
+    await ok('cxBotTok', MB, { op: 'promoInAll', on: false });
+    assert.equal(await has(), false);
   });
 
   it('קלט לא תקין נדחה; דיווח promoIn – מספרים בלבד ב-private/cxbot ובכרטיס (info.pi)', async () => {

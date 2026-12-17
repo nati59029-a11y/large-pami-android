@@ -6,17 +6,24 @@ const M = require('../functions/lib/cx-promo-map.js');
 const PP = require('../functions/lib/pos-promo.js');
 
 const T = '2026-12-17';
-const base = (o) => Object.assign({ xid: '501', act: true, nm: 'קולה  2 ב-12', dt: 'Fix', tiers: 1, grp: false, cust: false, tm: false, unk: 0, bm: 'mul', qty: 2, val: 12, from: '2026-12-01', to: '2026-12-31', it: [{ c: '101' }, { c: '102', b: '7290000000024' }] }, o);
+const base = (o) => Object.assign({ xid: '501', act: true, nm: 'קולה  2 ב-12', dt: 'Fix', tiers: 1, grp: false, cust: false, tm: false, sel: false, wt: false, pad: false, hbc: false, aw: true, mba: 1, unk: 0, bm: 'mul', qty: 2, val: 12, from: '2026-12-01', to: '2026-12-31', it: [{ c: '101' }, { c: '102', b: '7290000000024' }] }, o);
 const cl = (o) => { const r = M.clean(base(o)); assert.ok(r.c, JSON.stringify(r)); return r.c; };
 const all = { pids: ['p1', 'p2'], miss: [] };
 
 describe('cx-promo-map – אימות הקלט מהתוסף', () => {
   it('מפתח לא מוכר / סוג לא צפוי → err (לא ניחוש)', () => {
     for (const [o, e] of [[{ x: 1 }, 'key'], [{ xid: 'a1' }, 'xid'], [{ xid: 501 }, 'xid'], [{ act: 1 }, 'act'], [{ tiers: 1.5 }, 'tiers'], [{ grp: 'no' }, 'grp'], [{ cust: undefined }, 'cust'],
-      [{ bm: 'x' }, 'bm'], [{ qty: 'שלוש' }, 'qty'], [{ val: {} }, 'val'], [{ from: 5 }, 'from'], [{ it: 'a' }, 'it'], [{ it: [{ c: 'a b' }] }, 'it'], [{ it: [{}] }, 'it'], [{ it: [{ c: '1', z: 1 }] }, 'it'],
-      [{ it: [{ b: '12ab' }] }, 'it'], [{ it: Array.from({ length: 501 }, () => ({ c: '1' })) }, 'it'], [{ unk: -1 }, 'unk']]) assert.equal(M.clean(base(o)).err, e, JSON.stringify(o));
+      [{ bm: 'x' }, 'bm'], [{ bm: 'min' }, 'bm'], [{ qty: 'שלוש' }, 'qty'], [{ val: {} }, 'val'], [{ from: 5 }, 'from'], [{ it: 'a' }, 'it'], [{ it: [{ c: '1', z: 1 }] }, 'it'],
+      [{ it: Array.from({ length: 501 }, () => ({ c: '1' })) }, 'it'], [{ unk: -1 }, 'unk'], [{ sel: undefined }, 'sel'], [{ aw: 1 }, 'aw'], [{ mba: 'x' }, 'mba'], [{ nm: 5 }, 'nm']]) assert.equal(M.clean(base(o)).err, e, JSON.stringify(o));
     assert.equal(M.clean(null).err, 'item');
     assert.equal(M.clean([]).err, 'item');
+  });
+  it('סבב בדיקה 1: ערך פגום בשורת פריט לא דוחה את המנה – נזרק ונספר; שורה ריקה → לצפייה בלבד (items)', () => {
+    const c = cl({ it: [{ c: '201', b: '12' }, { c: 'a b', b: '7290000000024' }, { b: '12ab' }, {}, { c: 203 }, { c: '201', b: '12' }] });
+    assert.deepEqual(c.it, [{ c: '201', b: '' }, { c: '', b: '7290000000024' }, { c: '203', b: '' }]);
+    assert.deepEqual([c.drop, c.bad], [4, 2]);
+    assert.deepEqual(M.build(c, T, { pids: ['p1', 'p2', 'p3'], miss: [] }).doc.why, ['items']);
+    assert.equal(cl({ nm: 'א'.repeat(500) }).nm.length, 80, 'שם ארוך – נחתך, לא נדחה');
   });
   it('מספרים כמחרוזת (כמו בניקוי של התוסף) מתקבלים; שם מנורמל וקצוץ ל-80', () => {
     const c = cl({ qty: '3', val: '19.90', nm: '  א'.concat('ב'.repeat(100)) });
@@ -60,8 +67,16 @@ describe('cx-promo-map – סוג 1 (X יחידות ב-Y ₪) מול מנוע ה
     assert.deepEqual(why({ qty: 0 }), ['qty']);
     assert.deepEqual(why({ qty: 101 }), ['qty']);
     assert.deepEqual(why({ qty: null }), ['qty']);
-    assert.deepEqual(why({ bm: 'min' }), ['mode']);
+    assert.deepEqual(why({ bm: 'one' }), ['mode']);
+    assert.deepEqual(why({ bm: 'one', qty: 1 }), ['mode'], 'פעם אחת בעסקה – גם בכמות 1');
     assert.deepEqual(why({ bm: undefined }), ['mode']);
+    assert.deepEqual(why({ sel: true }), ['sel']);
+    assert.deepEqual(why({ wt: true }), ['weight']);
+    assert.deepEqual(why({ pad: true }), ['pad']);
+    assert.deepEqual(why({ hbc: true }), ['pbc']);
+    assert.deepEqual(why({ aw: false }), ['stack']);
+    assert.deepEqual(why({ mba: 2 }), ['amount']);
+    assert.equal(M.build(cl({ mba: null }), T, all).ro, false, 'minimum_buy_amount לא קיים – בסדר');
     assert.deepEqual(why({ val: 0 }), ['value']);
     assert.deepEqual(why({ val: -5 }), ['value']);
     assert.deepEqual(why({ val: 12.345 }), ['value']);
@@ -110,5 +125,54 @@ describe('cx-promo-map – סוג 1 (X יחידות ב-Y ₪) מול מנוע ה
   });
   it('שם ריק → "מבצע <מזהה>"', () => {
     assert.equal(M.build(cl({ nm: '   ' }), T, all).doc.n, 'מבצע 501');
+  });
+});
+
+describe('cx-promo-map – fromCaspit (המפתחות האמיתיים, fixture מומצא)', () => {
+  const FX = require('./fixtures/cx-promo-get.json');
+  const J = () => JSON.parse(JSON.stringify(FX));
+  const go = (j, act) => { const r = M.clean(M.fromCaspit(j, act === undefined ? true : act)); assert.ok(r.c, JSON.stringify(r)); return r.c; };
+  it('מבצע טיפוסי: איחוד הפריטים מכל salim[0][*], code = קוד פריט, ברקוד קצר נזרק; בכפולות → nForX', () => {
+    const c = go(J());
+    assert.deepEqual([c.xid, c.act, c.nm, c.dt, c.tiers, c.qty, c.val, c.bm, c.mba, c.grp, c.cust, c.tm, c.sel, c.wt, c.unk], ['4501', true, 'שתייה 2 ב-12', 'Fix', 1, 2, 12, 'mul', 1, false, false, false, false, false, 0]);
+    assert.deepEqual(c.it, [{ c: '201', b: '7290000002013' }, { c: '202', b: '' }, { c: '203', b: '' }]);
+    assert.equal(c.drop, 1);
+    const r = M.build(c, T, { pids: ['a', 'b', 'c'], miss: [] });
+    assert.deepEqual([r.ro, r.doc.type, r.doc.cnt, r.doc.price, r.doc.from, r.doc.to, r.on], [false, 'nForX', 2, 1200, '2026-12-01', '2026-12-31', true]);
+  });
+  it('שמרני – כל אחד מאלה → לצפייה בלבד', () => {
+    const ro = (f, w, act) => { const j = J(); f(j.promotion); const r = M.build(go(j, act), T, { pids: ['a', 'b', 'c'], miss: [] }); assert.equal(r.ro, true, w); assert.ok(r.doc.why.includes(w), w + ': ' + JSON.stringify(r.doc.why)); };
+    ro((p) => { p.data.salim[0][1].selectAllMode = true; }, 'sel');
+    ro((p) => { p.data.salim[0][0].filter.by_code = '20'; }, 'sel');
+    ro((p) => { delete p.data.salim[0][0].selectAllMode; p.data.salim[0][0].selectAllMode = 'yes'; }, 'sel');
+    ro((p) => { p.data.salim[0][1].manualySelectedRows[0].has_weight = true; }, 'weight');
+    ro((p) => { p.data.is_item_groups_promotion = true; }, 'grp');
+    ro((p) => { delete p.data.is_item_groups_promotion; }, 'grp');
+    ro((p) => { p.customer_group_id = 3; }, 'cust');
+    ro((p) => { p.is_club_member_only = true; }, 'cust');
+    ro((p) => { p.club_memeber_promotion_type = 1; }, 'cust');
+    ro((p) => { p.is_happy_hour = true; }, 'time');
+    ro((p) => { p.start_hour = 8; }, 'time');
+    ro((p) => { p.happy_hour_days = '1,2'; }, 'time');
+    ro((p) => { p.promotion_as_discount = true; }, 'pad');
+    ro((p) => { p.has_barcode = true; }, 'pbc');
+    ro((p) => { p.quantity_sal2 = 3; }, 'tier');
+    ro((p) => { p.discount_percent1 = 10; }, 'tier');
+    ro((p) => { p.data.salim.push([]); }, 'tier');
+    ro((p) => { p.allow_multiple_times_same_sale = false; }, 'mode');
+    ro((p) => { p.minimum_buy_amount = 50; }, 'amount');
+    ro((p) => { p.allow_with_other_promotions = false; }, 'stack');
+    ro((p) => { p.minimum_buy_quantity = 3.01; }, 'qty');
+    ro((p) => { p.minimum_buy_quantity = { x: 1 }; }, 'qty');
+    ro((p) => { p.discount_type = 'Percent'; }, 'type');
+    ro((p) => { p.data.discount_value = '13.00'; }, 'keys'); // אותו מפתח בשני מקומות בערכים שונים
+    ro((p) => { p.data.salim[0][0].manualySelectedRows.push('x'); }, 'items');
+    ro((p) => { p.data.salim = [{}]; }, 'sel');
+  });
+  it('לא פעיל: בעמודת הרשימה או is_active', () => {
+    assert.equal(go(J(), false).act, false);
+    const j = J(); j.promotion.is_active = false;
+    assert.equal(go(j).act, false);
+    assert.equal(M.build(go(j), T, { pids: ['a', 'b', 'c'], miss: [] }).skip, 'off');
   });
 });

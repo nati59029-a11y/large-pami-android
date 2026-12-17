@@ -16,7 +16,7 @@ function fakeDb(data) {
   const snap = (id, d) => ({ id, exists: !!d, data: () => d, get: (k) => (d ? d[k] : undefined) });
   const coll = (name, filt) => ({
     where: (f, op, v) => coll(name, (x) => x[f] === v),
-    select: () => coll(name, filt), limit: () => coll(name, filt),
+    select: () => coll(name, filt), limit: () => coll(name, filt), orderBy: () => coll(name, filt), startAfter: () => coll(name, () => false),
     get: async () => { const docs = Object.entries(data[name] || {}).filter(([, x]) => !filt || filt(x)).map(([id, x]) => snap(id, x)); return { docs, size: docs.length }; },
   });
   const doc = (p) => { const [c, id] = p.split('/'); return { id, get: async () => snap(id, (data[c] || {})[id]) }; };
@@ -153,6 +153,15 @@ describe('cx2 – חובות, פריטים, מבצעים', () => {
     const r = await CX2.run('getCxPromos', { active: true }, MGR);
     assert.equal(r.count, 1);
     assert.equal(r.promos[0].caspit, 'הועבר לכספית');
+  });
+  it('שלב 3: מבצע מיובא מכספית (src:cx) – לא מוצג, אלא אם cxcfg/main.promoInAll === true', async () => {
+    const cx = { n: 'מכספית', type: 'fixed', price: 500, on: true, src: 'cx', xid: '7', ro: false };
+    DB = fakeDb(Object.assign({}, DATA, { promo: Object.assign({}, DATA.promo, { cx_7: cx }) }));
+    assert.equal((await CX2.run('getCxPromos', { active: true }, MGR)).count, 1, 'ברירת מחדל – רק בקופה');
+    DB = fakeDb(Object.assign({}, DATA, { promo: Object.assign({}, DATA.promo, { cx_7: cx }), cxcfg: { main: { promoInAll: false } } }));
+    assert.equal((await CX2.run('getCxPromos', { active: true }, MGR)).count, 1);
+    DB = fakeDb(Object.assign({}, DATA, { promo: Object.assign({}, DATA.promo, { cx_7: cx }), cxcfg: { main: { promoInAll: true } } }));
+    assert.equal((await CX2.run('getCxPromos', { active: true }, MGR)).count, 2, 'עם הדגל – גם המיובא');
   });
   it('מנהל עם הגבלת סניפים / ערוץ חיצוני / דגל כבוי → not-available', async () => {
     DB = fakeDb(DATA);
