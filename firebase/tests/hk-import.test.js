@@ -370,6 +370,32 @@ describe('לקוחות הקפה מכספית', () => {
     assert.ok(!lm.includes(TZA) && !lm.includes('0521234567'), lm);
   });
 
+  it('החלטה 4 (16.12.2026): עריכת סכום / מחיקה של חוב מיובא (arImpEdit) → hkc.st=man, והלילה מדלג על הלקוח; הערה / מספר – לא', async () => {
+    await adm().doc(`b/${A}/private/cxbot`).set({ hk: { d: today, n: 0 } }, { merge: true });
+    const one = (xc, bal) => [{ xc, tz: '', name: 'נוסף ' + xc, ph: '', addr: '', bal }];
+    const c3 = cHash('403'), c4 = cHash('404');
+    assert.equal((await get('hkc/403')).st, 'ok'); assert.equal((await get('hkc/404')).st, 'ok');
+    await ok('arImp', MGR, { batch: 'bHKED0001', kind: 'inv', rows: [{ xc: '403', no: 'H403', amt: 50, d: yday }, { xc: '404', no: 'H404', amt: 60, d: yday }] });
+    assert.equal((await ok('arImpEdit', MGR, { id: 'x_inv_H403', peek: true })).sync, true);
+    assert.equal((await ok('arImpEdit', MGR, { id: 'x_inv_H403', note: 'רק הערה', no: 'H403-1' })).sync, undefined);
+    assert.equal((await get('hkc/403')).st, 'ok', 'הערה / מספר – הסנכרון נשאר');
+    const hb = (await get('hkc/403')).bal;
+    const r1 = await ok('arImpEdit', MGR, { id: 'x_inv_H403', amt: 7000 });
+    assert.equal(r1.sync, 'off');
+    const h3 = await get('hkc/403');
+    assert.equal(h3.st, 'man'); assert.equal(h3.man.by, MGR); assert.equal(h3.man.op, 'amt'); assert.equal(h3.man.prev, 'ok'); assert.equal(h3.man.doc, 'x_inv_H403'); assert.ok(h3.man.at > 0);
+    assert.equal(h3.bal, hb, 'היתרה האחרונה מכספית נשמרת');
+    await ok('arImpEdit', MGR, { id: 'x_inv_H404', del: true });
+    assert.equal((await get('hkc/404')).st, 'man'); assert.equal((await get('hkc/404')).man.op, 'void');
+    assert.equal((await ok('arImpEdit', MGR, { id: 'x_inv_H403', peek: true })).sync, false, 'כבר מחוץ לסנכרון');
+    const b3 = await balanced(c3), b4 = await balanced(c4), n0 = (await all('ardoc')).length;
+    const r = await snap(today, one('403', 90000).concat(one('404', 50)));
+    assert.equal(r.skip, 2); assert.equal(r.add, 0); assert.equal(r.neg, 0); assert.equal(r.chk, 0);
+    assert.equal((await all('ardoc')).length, n0, 'לא נוצר מסמך');
+    assert.equal(await balanced(c3), b3); assert.equal(await balanced(c4), b4);
+    assert.equal((await get('hkc/403')).st, 'man'); assert.equal((await get('hkc/403')).bal, hb);
+  });
+
   it('מגבלת תמונות ביום לעסק', async () => {
     await adm().doc(`b/${A}/private/cxbot`).set({ hk: { d: today, n: 12 } }, { merge: true });
     const r = await bot({ op: 'hkSnap', ver: '0.1.0', day: today, rows: [{ xc: '1', bal: 0 }] });
