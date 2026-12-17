@@ -130,6 +130,7 @@ test('pageErr ("הבא" לא מזוהה): רק העמוד הראשון – נש�
 
 test('בלי שורת סיכום ו"הבא" לא מזוהה (בדיקה עצמאית): אין מספר כולל → full:false, השרת לא מסמן "נמחק"', async () => {
   const r = await sync({ agPvN: '40', agPvPs: '19', agPvNoNext: '1', agPvNoSum: '1' });
+  assert.equal(r.pv.pageErr, undefined, 'בלי pageErr – אין מספר כולל ו"הבא" לא נמצא: המצב שבו נעצרים בשקט אחרי עמוד 1');
   const sp = pin().at(-1).snap;
   assert.ok(sp, JSON.stringify(r.pv));
   assert.equal(sp.full, false, JSON.stringify(r.pv));
