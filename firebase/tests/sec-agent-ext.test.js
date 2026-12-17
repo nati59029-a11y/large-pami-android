@@ -295,7 +295,8 @@ describe('קריטריון 7 + 10: מייל', () => {
     const L = (await coll(`b/${A}/sec_in`)).filter((m) => m.ch === 'mail' && m.subj === (o.subject || 'שאלה'));
     return L.sort((a, b) => b.rt - a.rt)[0];
   }
-  const body = (i) => Buffer.from(GO.state.sent[i].raw.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8');
+  const plain = (raw) => { const i = raw.indexOf('Content-Type: text/plain'); const b = raw.slice(i).split('\r\n\r\n')[1] || ''; return Buffer.from(b.split('\r\n--')[0].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/^\u200f/, ''); }; // 13.12.2026: מייל מהמזכירה – HTML מימין לשמאל (multipart), החלק הטקסטואלי מתחיל ב-RLM
+  const body = (i) => plain(GO.state.sent[i].raw);
   it('מייל מאומת מהעובד, Reply-To אחר – התשובה ל-From באותו שרשור; עותק בשיחה עם ch:mail', async () => {
     await connect();
     CLS = ASK; XM = () => ({ text: 'המשמרת הבאה שלך מחר.' });

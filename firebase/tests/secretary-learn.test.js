@@ -381,7 +381,8 @@ describe('מייל: שליחה לבד לפי כלל אישי (טקסט חדש ש
     const r = await GC.mailWork(A, id, { ai: ai() });
     assert.equal(r.aw, 'auto', JSON.stringify(r));
     assert.equal(GO.state.sent.length, 1);
-    const body = Buffer.from(GO.state.sent[0].raw.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8');
+    const plain = (raw) => { const i = raw.indexOf('Content-Type: text/plain'); const b = raw.slice(i).split('\r\n\r\n')[1] || ''; return Buffer.from(b.split('\r\n--')[0].replace(/\r\n/g, ''), 'base64').toString('utf8').replace(/^\u200f/, ''); }; // 13.12.2026: מייל מהמזכירה – HTML מימין לשמאל (multipart), החלק הטקסטואלי מתחיל ב-RLM
+    const body = plain(GO.state.sent[0].raw);
     assert.match(body, /MODEL-NEW/, 'הטקסט שהמזכירה כתבה עכשיו לפי ההוראה');
     const dr = await get(`b/${A}/sec_draft/${id}`);
     assert.equal(dr.st, 'sent'); assert.equal(dr.src, 'mr'); assert.equal(dr.am, true);
