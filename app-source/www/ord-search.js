@@ -54,7 +54,12 @@ const supOf=t=>{const W=supW();if(!W.length)return null;const Q=PMx.words(t),hit
  Q.forEach(q=>{const m=q.length>=3&&!/^\d+$/.test(q)?W.filter(w=>w===q||PMx.tokScore(q,w)>=0.95):[];if(m.length)hit.push(m);else rest.push(q)});
  if(!hit.length)return null;const ok=p=>{if(!p)return false;const pw=PMx.words((typeof p.sup==='string'?p.sup:'')+' '+(p.name||''));return hit.every(m=>m.some(w=>pw.includes(w)))}; // הספק במוצר, או שמו בשם המוצר
  return{t:rest.length?rest.join(' '):t,ok,only:!rest.length}};
-const find=(D,t)=>{const sp=supOf(t),pr=priOf(D,sp&&sp.ok);let R=PMx.search(ix(),sp?sp.t:t,{limit:8,bought:boughtOf(D),pri:pr,priHead:true});
+/* 17.12.2026 (תקלה: מוצר חדש מתמחור – "גליל נייר" – לא הופיע בהזמנה): העדיפות (קנה בעבר, מלאי, מבצע) קובעת את הסדר לפני הציון, וכך
+   8 מוצרים דומים ("נייר …") עם עדיפות דחקו החוצה מוצר ששמו תואם בדיוק. עכשיו מוצר שתואם כמעט במלואו (ציון 0.9 ומעלה) תמיד נשאר
+   ברשימה (עד 4, במקום האחרונים). הסדר של השאר – כמו קודם. החיפוש ממיין את כל ההתאמות בכל מקרה, כך שאין עלות נוספת */
+const SL=8,STRONG=0.9;
+const keepStrong=A=>{const R=A.slice(0,SL),S=A.slice(SL).filter(r=>r.s>=STRONG).slice(0,4);return S.length?R.slice(0,SL-S.length).concat(S):R};
+const find=(D,t)=>{const sp=supOf(t),pr=priOf(D,sp&&sp.ok);let R=keepStrong(PMx.search(ix(),sp?sp.t:t,{limit:1e6,bought:boughtOf(D),pri:pr,priHead:true}));
  if(sp&&sp.only){const bt=boughtOf(D),seen=new Set(R.map(r=>r.id)),S=(O.P||[]).filter(p=>p.on!==false&&!seen.has(p.id)&&sp.ok(p)).map(p=>({id:p.id,p,s:0,k:'name',n:p.name,b:bt.has(p.id),v:pr(p)})).sort((a,b)=>b.v-a.v).slice(0,8);
   R.forEach(r=>{r.v=pr(r.p)});R=R.concat(S).sort((a,b)=>b.v-a.v).slice(0,8);R.forEach(r=>delete r.v)} // רק שם ספק ("פלאס") – גם מוצרי הספק שבשמם אין את המילה, הכי הרבה מלאי קודם
  return{sp,R}};
