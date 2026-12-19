@@ -5617,8 +5617,10 @@ FRM.dpSend=async()=>{if(!DP||DP.busy)return;if(cashSc(DPQ))return scWait();const
   const writes=[{update:{name:docName('deposits/'+id),fields},currentDocument:{exists:false}}].concat(ids.map(c=>({update:{name:docName('cashout/'+c),fields:{dp:sv(id)}},updateMask:{fieldPaths:['dp']},currentDocument:{exists:true}})));
   try{await fsx(':commit',{method:'POST',body:JSON.stringify({writes})});DP.cm=1;DP.ids=ids;DP.s=s}catch(e){DP.busy=0;DP.id='';rerender();DPQ.at=0;return toast(e.offline?e.message:e.code===403||e.code===400||e.code===409?'השליחה נדחתה – ייתכן שאחת ההוצאות כבר סומנה בהפקדה אחרת. רענן ונסה שוב':tkErr(e))}}
  /* חלקי הצילומים – אחרי ההפקדה (הכללים בודקים שההפקדה של הכותב). 409 = החלק כבר עלה */
- let up=1;for(let k=0;k<np;k++){try{await fsx('/deposits/'+id+'/p?documentId='+k,{method:'POST',body:JSON.stringify({fields:{data:sv(all.slice(k*CH,(k+1)*CH))}})})}catch(e){if(e.code!==409){up=0;break}}}
- if(!up){DP.busy=0;rerender();return toast('האישור נשלח, אבל הצילומים לא עלו. לחץ שוב "שלח"')}
+ let up=1,er=null;for(let k=0;k<np;k++){try{await fsx('/deposits/'+id+'/p?documentId='+k,{method:'POST',body:JSON.stringify({fields:{data:sv(all.slice(k*CH,(k+1)*CH))}})})}catch(e){if(e.code!==409){up=0;er=e;break}}}
+ /* 19.12.2026 (כמו בסגירת קופה): 403 = עברו 15 דקות מהשליחה – לחיצה נוספת לא תעזור, וההפקדה כבר אצל המנהל. אחרת – מציגים את הסיבה ומאפשרים לנסות שוב */
+ if(!up&&!(er&&er.code===403)){DP.busy=0;rerender();return toast('האישור נשלח, אבל הצילומים לא עלו ('+(er&&er.offline?'אין חיבור לאינטרנט':'שגיאה: '+((er&&er.message)||er))+'). לחץ שוב "שלח"')}
+ if(!up){DPQ.L=(DPQ.L||[]).filter(x=>!ids.includes(x.id));DP=dpNew();DP.sent=2;dpLoad().then(dpRe).catch(()=>{});if(cur().v==='dp')rerender();return toast('אישור ההפקדה נשלח למנהל, אבל בלי הצילומים (עבר הזמן להעלאה). ספר למנהל')}
  const auto=ok&&!dpAiChk(rows,a,(DPQ.L||[]).filter(x=>ids.includes(x.id))).length;DPQ.L=(DPQ.L||[]).filter(x=>!ids.includes(x.id));DP=dpNew();DP.sent=auto?1:2;dpLoad().then(dpRe).catch(()=>{});if(isA()){DQ.at=0;dqPull().then(dpRe).catch(()=>{})}if(cur().v==='dp')rerender();toast(auto?'✓ אישור ההפקדה נשלח':'✓ נשלח – עבר לאישור המנהל')};
 /* ---- מנהל: הפקדות חדשות. מחושב מחדש אצלו: ההוצאות שסומנו (dp == מזהה ההפקדה) מול items, והסכום מול a ---- */
 function dpRows(s){let j=null;try{j=JSON.parse(s)}catch(e){}const R=j&&Array.isArray(j.rows)?j.rows.slice(0,8):[];
