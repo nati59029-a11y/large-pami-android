@@ -32,6 +32,8 @@ const GUIDE={t:'התקנת ציוד – מדריך לבעל העסק',steps:[
 ]};
 function add(s,o){if(typeof s==='string'&&o&&Array.isArray(o.items))H[s]={t:String(o.t||s),items:o.items.map(String)}}
 function list(){return Object.keys(H)}
+/* 19.12.2026: בעסק שאינו לארג' פעמי – "האפליקציה" במקום השם (אנדרואיד מציג את שם האפליקציה של העסק) */
+function appN(t){try{if(typeof root.bzIsLp==='function'&&!root.bzIsLp())return String(t).replace(/לארג׳ פעמי/g,'האפליקציה')}catch(e){}return t}
 function btn(s){return `<button class="btn s g" data-a="posHelp" data-s="${esc(s)}" aria-label="עזרה" title="עזרה">?</button>`}
 function video(){try{const C=root.PosCfg;const v=C&&C.get?C.get('trainVideo'):'';return typeof v==='string'&&/^https:\/\/[^\s"'<>]+$/.test(v)?v:''}catch(e){return ''}}
 /* החלון: div משלו (לא תלוי במסך שמתחת), נסגר ב"הבנתי" או ב-Escape, והפוקוס חוזר לכפתור שפתח אותו */
@@ -44,8 +46,8 @@ function show(title,body){const d=root.document;if(!d)return null;const prev=d.a
  box.addEventListener('click',e=>{if(e.target===box||(e.target.closest&&e.target.closest('[data-k="ok"]')))close()});
  d.addEventListener('keydown',kh,true);d.body.append(box);const b=box.querySelector('[data-k="ok"]');if(b)b.focus();return box}
 function bodyOf(s){const x=H[s];if(!x)return null;const v=video();
- return{t:x.t,h:'<ul style="margin:0;padding-inline-start:20px;line-height:1.7">'+x.items.map(i=>`<li>${esc(i)}</li>`).join('')+'</ul>'+(v?`<p><a href="${esc(v)}" target="_blank" rel="noopener">סרטון הדרכה</a></p>`:'')}}
+ return{t:x.t,h:'<ul style="margin:0;padding-inline-start:20px;line-height:1.7">'+x.items.map(i=>`<li>${esc(appN(i))}</li>`).join('')+'</ul>'+(v?`<p><a href="${esc(v)}" target="_blank" rel="noopener">סרטון הדרכה</a></p>`:'')}}
 function open(s){const b=bodyOf(s)||bodyOf('sale');return show(b.t,b.h)}
-function guide(){return show(GUIDE.t,'<ol style="margin:0;padding-inline-start:22px;line-height:1.7">'+GUIDE.steps.map(([a,b])=>`<li><b>${esc(a)}</b> – ${esc(b)}</li>`).join('')+'</ol>')}
+function guide(){return show(GUIDE.t,'<ol style="margin:0;padding-inline-start:22px;line-height:1.7">'+GUIDE.steps.map(([a,b])=>`<li><b>${esc(a)}</b> – ${esc(appN(b))}</li>`).join('')+'</ol>')}
 try{if(typeof ACT!=='undefined'){ACT.posHelp=el=>open(el&&el.dataset?el.dataset.s:'sale');ACT.posGuide=()=>guide()}}catch(e){}
 return{btn,open,guide,add,list,bodyOf,GUIDE}});

@@ -87,7 +87,7 @@ function nowStr(d){d=d||new Date();const z=n=>String(n).padStart(2,'0');return z
 /* קבלת בדיקה: עברית, עמודות, לוגו, ברקוד ו-QR. logo = data:image/png;base64,... (לא חובה) */
 function testReceipt(o){o=o||{};const lines=[];
  if(o.logo)lines.push({t:'image',data:o.logo,w:.35});
- lines.push({t:'text',text:o.title||'לארג\' פעמי',align:'center',size:2,bold:true},{t:'text',text:'בדיקת מדפסת – לא קבלה',align:'center'},{t:'text',text:nowStr(o.date),align:'center'},{t:'line'},
+ lines.push({t:'text',text:o.title||((()=>{try{return typeof root.bzIsLp==='function'&&!root.bzIsLp()}catch(e){return false}})()?(String(root.bzNmX()||'')||'בדיקת מדפסת'):'לארג\' פעמי'),/* 19.12.2026: בעסק אחר – שם העסק */align:'center',size:2,bold:true},{t:'text',text:'בדיקת מדפסת – לא קבלה',align:'center'},{t:'text',text:nowStr(o.date),align:'center'},{t:'line'},
   {t:'cols',bold:true,cols:[{text:'פריט',w:.55},{text:'כמות',w:.15,align:'center'},{text:'סה"כ',w:.3,align:'left'}]},
   {t:'cols',cols:[{text:'לחם אחיד פרוס',w:.55},{text:'2',w:.15,align:'center'},{text:'₪13.80',w:.3,align:'left'}]},
   {t:'cols',cols:[{text:'Coffee 200g',w:.55},{text:'1',w:.15,align:'center'},{text:'₪24.90',w:.3,align:'left'}]},

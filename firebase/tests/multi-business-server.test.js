@@ -255,7 +255,7 @@ describe('שלב 5 – פונקציות ניהול: רק מנהל־על; כל פ
     const r = await call('createBusiness', U.super, { bizId: 'biz-new', name: 'עסק חדש', ownerEmail: 'Owner@Example.invalid', ownerPhone: '+972-50-123-4567' });
     assert.equal(r.status, 'OK', r.text);
     const d = await getDoc('b/biz-new');
-    assert.equal(d.status, 'active'); assert.equal(d.dataRoot, 'b'); assert.equal(d.schemaVersion, 1); assert.deepEqual(d.features, { scan: true }); // סריקה אחידה, שלב 2 assert.equal(d.createdBy, U.super);
+    assert.equal(d.status, 'active'); assert.equal(d.dataRoot, 'b'); assert.equal(d.schemaVersion, 1); assert.deepEqual(d.features, { scan: true, showHs: false, showLbl: false, showEdb: false, showAct: false, showEnt: false, requests: false }); // סריקה אחידה, שלב 2; 19.12.2026: מסכים פנימיים ובקשות לעדכון כבויים בעסק חדש assert.equal(d.createdBy, U.super);
     assert.equal(d.brand.base, 'dark-gold');
     for (const k of ['ownerEmail', 'ownerPhone', 'adv']) assert.equal(d[k], undefined, k + ' לא במסמך העסק');
     assert.deepEqual(await getDoc('b/biz-new/private/info'), { ownerEmail: 'owner@example.invalid', ownerPhone: '0501234567', adv: { limits: { scanDaily: 20 } } }); // סריקה אחידה, שלב 2

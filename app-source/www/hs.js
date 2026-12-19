@@ -255,7 +255,7 @@ ACT.hsZoom=el=>{const z=!el.classList.contains('z');el.classList.toggle('z',z);i
 ACT.hsImg=async el=>{const id=el.dataset.id,x=find(id);if(!x)return;if(!HS.img[id])toast('טוען תמונה…');const du=await imgGet(id);if(!du)return toast('התמונה לא נמצאה');imgDlg(x.n,du)};
 /* התמונה בטופס (קיימת או חדשה שעוד לא נשמרה) */
 ACT.hsImgBig=()=>{const f=HS.f;if(!f)return;const du=f.img||(!f.imgDel&&f.id?HS.img[f.id]:'');if(du)imgDlg(String(f.n||'').trim()||'תמונת המוצר',du)};
-ACT.hsImgShare=()=>{if(HS.big)dxShareDU(HS.big,'LargePami_item')};
+ACT.hsImgShare=()=>{if(HS.big)dxShareDU(HS.big,bzFP()+'item')};
 
 /* ---------- הוספה ועריכה ---------- */
 const blank=()=>({id:'',n:'',sups:[],gen:false,why:'store',q:'',custOn:false,cust:{nm:'',ph:''},ord:null,img:null,imgDel:false,np:0,busy:0,touched:false,auto:false});
@@ -422,7 +422,7 @@ function pdfPages(g){const W=1240,H=1754,M=90,LH=60,out=[];let c,x,y;
  return out.map(cv=>cv.toDataURL('image/jpeg',.85))}
 ACT.hsPdf=async el=>{const g=HS.G[el.dataset.id],k=el.dataset.k;if(!g||!idOk(g.id))return;const ns=noSend(g);if(ns)return toast(ns);if(!g.L.length&&!g.O.length)return toast('אין פריטים לספק הזה');
  toast('מכין קובץ…');
- try{const pdf=await mkScanPdf(pdfPages(g)),name='LargePami_order_'+new Date().toISOString().slice(0,10)+'.pdf',Cp=window.Capacitor,nat=Cp&&Cp.isNativePlatform&&Cp.isNativePlatform();
+ try{const pdf=await mkScanPdf(pdfPages(g)),name=bzFP()+'order_'+new Date().toISOString().slice(0,10)+'.pdf',Cp=window.Capacitor,nat=Cp&&Cp.isNativePlatform&&Cp.isNativePlatform();
   if(k==='print'){if(nat&&Cp.Plugins.PdfPrint){let s='';for(let i=0;i<pdf.length;i+=8192)s+=String.fromCharCode.apply(null,pdf.subarray(i,i+8192));await Cp.Plugins.PdfPrint.print({name,data:btoa(s)})}else window.open(URL.createObjectURL(new Blob([pdf],{type:'application/pdf'})),'_blank')}
   else await outSave({name,data:pdf,mime:'application/pdf'},'share')}
  catch(e){toast('הקובץ לא נוצר: '+(e&&e.message||e))}};

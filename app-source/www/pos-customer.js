@@ -12,7 +12,7 @@ const F=a=>root.PosUI?root.PosUI.fmt(a):'₪'+(a/100).toFixed(2);
 const E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function html(s){
  if(s.scr==='done')return`<div class="pc-big pc-ok"><small>${s.kind==='ret'?'ההחזרה בוצעה':'תודה רבה!'}</small>${s.change?`<span>עודף</span><b>${F(s.change)}</b>`:`<b>${F(s.total)}</b>`}</div>`;
- if(s.scr==='idle')return`<div class="pc-big"><small>ברוכים הבאים</small><b class="pc-w">לארג' פעמי</b></div>`;
+ if(s.scr==='idle'){/* 19.12.2026: בעסק שאינו לארג' פעמי – שם העסק (ואם אין – רק "ברוכים הבאים") */const o=(()=>{try{return typeof root.bzIsLp==='function'&&!root.bzIsLp()}catch(e){return false}})(),n=o?String(root.bzNmX()||''):"לארג' פעמי";return`<div class="pc-big"><small>ברוכים הבאים</small>${n?`<b class="pc-w">${E(n)}</b>`:''}</div>`}
  const L=(s.lines||[]).slice(-6);
  return`<div class="pc-lines">${L.map(l=>`<div class="pc-l"><span>${E(l.name)}${l.qty!==1?` <small>× ${l.qty}</small>`:''}</span><b>${F(l.tot!=null?l.tot:Math.round(l.price*l.qty))}</b></div>`).join('')}</div>
  <div class="pc-big"><small>${s.scr==='pay'?'לתשלום':'סה"כ'}</small><b id="pcTotal">${F(s.total)}</b></div>

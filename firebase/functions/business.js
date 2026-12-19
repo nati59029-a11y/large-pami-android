@@ -123,6 +123,9 @@ function phoneOf(v) {
 }
 
 const NEW_BIZ_SCAN_DAILY = 20;
+// 19.12.2026 (הכנה לשיווק): עסק שנוצר מעכשיו מתחיל בלי המסכים הפנימיים של לארג' פעמי – חוסרים, מדבקות, דף אכיל, יומני שימוש/הכנסות,
+// ובלי "בקשות לעדכון האפליקציה". נכתב במפורש false רק במסמך החדש; עסקים קיימים לא משתנים (ברירת המחדל ב-lib/tenant.js נשארת). מנהל־על מדליק במסך התוספות
+const NEW_BIZ_OFF = Object.freeze({ showHs: false, showLbl: false, showEdb: false, showAct: false, showEnt: false, requests: false });
 
 // ---------- createBusiness ----------
 async function createBusiness(request) {
@@ -140,7 +143,7 @@ async function createBusiness(request) {
   await db.runTransaction(async (tx) => {
     if ((await tx.get(ref)).exists) throw new HttpsError('already-exists', 'כבר יש עסק עם המזהה הזה', { reason: 'biz-exists' });
     tx.create(ref, {
-      name, status: 'active', dataRoot: 'b', schemaVersion: 1, createdAt: now, createdBy: by, features: { scan: true }, // סריקה אחידה, שלב 2: עסק חדש – זיהוי חכם דלוק
+      name, status: 'active', dataRoot: 'b', schemaVersion: 1, createdAt: now, createdBy: by, features: Object.assign({ scan: true }, NEW_BIZ_OFF), // סריקה אחידה, שלב 2: עסק חדש – זיהוי חכם דלוק. 19.12.2026: מסכים פנימיים כבויים (NEW_BIZ_OFF)
       brand: { name, logoPath: '', colors: {}, base: 'dark-gold', updatedAt: now, updatedBy: by },
     });
     // סריקה אחידה, שלב 2: עסק חדש – 20 דפים ביום (עסקים קיימים בלי הגדרה נשארים על ברירת המחדל הקודמת, 50)

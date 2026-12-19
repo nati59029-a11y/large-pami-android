@@ -16,7 +16,7 @@ document.head.append(st);
 
 const EXT={'image/png':'.png','image/webp':'.webp','image/gif':'.gif','image/bmp':'.bmp','image/heic':'.heic','image/heif':'.heif','image/avif':'.avif'};
 const ext=t=>EXT[t]||'.jpg';
-const base=()=>safeN((VW&&VW.name)||'LargePami_image')||'LargePami_image';
+const base=()=>safeN((VW&&VW.name)||bzFP()+'image')||bzFP()+'image';
 const share=o=>typeof shareFile==='function'?shareFile(o):shareOut(o.name,o.b,o.mime);
 const gal=o=>typeof galSave==='function'?galSave(o):saveFile(o.name,o.b,o.mime);
 const pdfDU=du=>typeof du==='string'&&/^data:application\/pdf;base64,[A-Za-z0-9+/=]*$/.test(du);
@@ -95,7 +95,7 @@ ACT.vwGal=el=>busy(el,async()=>{if(!VW||VW.pdf)return;const P=(VW.pgs||[]).filte
  catch(e){toast('השמירה נכשלה: '+(e&&e.message||e))}});
 /* תמונה בבקשה של עובד (שרשור "בקשות מעובדים"): כפתור "שמירה בגלריה" מתחת לכל תמונה */
 ACT.rqImGal=el=>busy(el,async()=>{const w=el.closest('.rqim'),im=w&&w.querySelector('img'),u=im&&im.getAttribute('src');
- try{if(!await galOne(u,'LargePami_request_'+Date.now().toString(36)))toast('התמונה פגומה ולא נשמרה')}catch(e){toast('השמירה נכשלה: '+(e&&e.message||e))}});
+ try{if(!await galOne(u,bzFP()+'request_'+Date.now().toString(36)))toast('התמונה פגומה ולא נשמרה')}catch(e){toast('השמירה נכשלה: '+(e&&e.message||e))}});
 /* לחיצה ארוכה על תמונה בבקשה: לא פותחים את תפריט המערכת (שמירה משם יוצרת קובץ שלא נפתח). נגיעה רגילה – מסך הצפייה */
 document.addEventListener('contextmenu',e=>{const t=e.target;if(t&&t.tagName==='IMG'&&t.closest&&t.closest('.rqim'))e.preventDefault()},true);
 /* PDF: שמירה במכשיר (חלון "שמירה בשם" בטלפון, הורדה בדפדפן) */
@@ -105,8 +105,8 @@ ACT.vwSave=el=>busy(el,async()=>{if(!VW||!VW.pdf)return;if(!pdfDU(VW.du))return 
 /* ---- מסכים שהייתה להם הגדלה משלהם – עכשיו פותחים את מסך הצפייה האחיד ---- */
 ACT.wkScView=()=>{if(typeof OC!=='undefined'&&OC&&OC.img0&&typeof WK!=='undefined'&&WK.pages&&WK.pages.length)viewImg(null,'invoice',WK.pages.length===1?WK.pages[0]:'PAGES:'+JSON.stringify(WK.pages))};
 const srcView=(el,n)=>{const u=el&&el.getAttribute('src');if(imgOk(u))viewImg(null,n,u);else toast('התמונה לא תקינה ולא תוצג')};
-ACT.fbZ2=el=>srcView(el,'LargePami_page');
-ACT.hsZoom=el=>srcView(el,'LargePami_item');
+ACT.fbZ2=el=>srcView(el,bzFP()+'page');
+ACT.hsZoom=el=>srcView(el,bzFP()+'item');
 
 /* ---- נגיעה בכל תמונה מוצגת (בלי פעולה משלה) – מסך הצפייה ---- */
 const VZ_NO_IN='a,button,label,summary,[data-a],[data-nozoom],[contenteditable],#viewer,#fbburst,.s3wppv';
@@ -115,6 +115,6 @@ const b2du=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(
 document.addEventListener('click',async e=>{const im=e.target;if(e.defaultPrevented||!im||im.tagName!=='IMG')return;
  if(im.matches(VZ_NO)||im.closest(VZ_NO_IN))return;if((im.clientWidth||0)<40&&(im.clientHeight||0)<40)return;
  const src=im.getAttribute('src')||'';
- if(/^data:image\//.test(src)){if(!imgOk(src))return;e.preventDefault();viewImg(null,'LargePami_image',src);return}
- if(/^blob:/.test(src)){e.preventDefault();try{const b=await (await fetch(src)).blob();if(!/^image\//.test(b.type))return;const du=await b2du(b);if(imgOk(du))viewImg(null,'LargePami_image',du)}catch(err){}}});
+ if(/^data:image\//.test(src)){if(!imgOk(src))return;e.preventDefault();viewImg(null,bzFP()+'image',src);return}
+ if(/^blob:/.test(src)){e.preventDefault();try{const b=await (await fetch(src)).blob();if(!/^image\//.test(b.type))return;const du=await b2du(b);if(imgOk(du))viewImg(null,bzFP()+'image',du)}catch(err){}}});
 })();

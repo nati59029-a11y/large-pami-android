@@ -405,7 +405,7 @@ async function grImgGet(gid,mid){const k=gid+'/'+mid;if(GR.img[k]||imgBusy[k]||!
  try{let du=await cGet('i:'+k);if(!imgOk(du)){const d=await fsx('/grp/'+gid+'/m/'+mid+'/p/1');du=gv(d,'img');if(!imgOk(du))throw 0;imPut(k,du)}GR.img[k]=du;delete GR.img['x'+k]}catch(e){GR.img['x'+k]=1}
  finally{delete imgBusy[k]}
  if(GR.c&&GR.c.gid===gid){grPaint();srPaint()}}
-ACT.grImg=el=>{const c=GR.c;if(!c)return;const k=c.gid+'/'+el.dataset.id;if(GR.img[k])return viewImg(null,'LargePami_group',GR.img[k]);delete GR.img['x'+k];grImgGet(c.gid,el.dataset.id)};
+ACT.grImg=el=>{const c=GR.c;if(!c)return;const k=c.gid+'/'+el.dataset.id;if(GR.img[k])return viewImg(null,bzFP()+'group',GR.img[k]);delete GR.img['x'+k];grImgGet(c.gid,el.dataset.id)};
 /* סרטון: Storage דורש כותרת הרשאה, ולכן מורידים ל-blob ומנגנים ב-<video> (עד 30MB, רק בלחיצה) */
 ACT.grVid=async el=>{const c=GR.c;if(!c)return;const m=c.msgs.find(x=>x.id===el.dataset.id);if(!m||!m.vp)return;
  if(Date.now()-m.t>90*DAY){m.gone=1;return grPaint()}
@@ -601,7 +601,7 @@ async function vidBlob(m){if(!m.vp||m.gone||Date.now()-m.t>90*DAY)throw new Erro
  if(r.status===404){m.gone=1;throw new Error('הסרטון כבר לא קיים')}if(!r.blob)throw new Error('הסרטון לא נטען ('+r.status+')');return r.blob}
 const vType=b=>{const t=String(b&&b.type||'').split(';')[0];return /^video\/(mp4|webm|3gpp)$/.test(t)?t:'video/mp4'};
 const vExt=t=>t==='video/webm'?'.webm':t==='video/3gpp'?'.3gp':'.mp4';
-const fnm=()=>'LargePami_'+new Date().toISOString().slice(0,19).replace(/[-:T]/g,'');
+const fnm=()=>bzFP()+new Date().toISOString().slice(0,19).replace(/[-:T]/g,'');
 async function fBlob(m){if(fGone(m))throw new Error(m.k==='aud'?'ההודעה הקולית נמחקה אחרי 90 יום':'הקובץ נמחק אחרי 90 יום');const r=await stGet(m.fp,m.fm);
  if(r.status===404){m.gone=1;throw new Error('הקובץ כבר לא קיים')}if(!r.blob)throw new Error('הקובץ לא נטען ('+r.status+')');return r.blob}
 const AEXT={'audio/webm':'.webm','audio/mp4':'.m4a','audio/ogg':'.ogg','audio/mpeg':'.mp3','audio/aac':'.aac','audio/wav':'.wav','audio/x-wav':'.wav','audio/3gpp':'.3gp','audio/amr':'.amr'};

@@ -28,7 +28,7 @@ const addDays=(iso,n)=>{const d=new Date(iso+'T12:00:00Z');d.setUTCDate(d.getUTC
 const heDate=iso=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||'');return m?`${+m[3]}.${+m[2]}`:''};
 const money=v=>shN(v); // שלם או שתי ספרות אחרי הנקודה
 function ymText(it,until){ // נוסח אוטומטי. כותבים "שקלים" ולא ₪ כי מנוע ההקראה לא מתועד (לפי שלב 1)
- const p=["מבצע בלארג'"];p.push(String(it.n||'').trim());if(it.d)p.push(String(it.d).trim());
+ const p=["מבצע בלארג'"];try{if(typeof bzIsLp==='function'&&!bzIsLp()){const n=bzNmX();p[0]=n?'מבצע ב'+n:'מבצע'}}catch(e){}/* 19.12.2026: בעסק אחר – שם העסק */p.push(String(it.n||'').trim());if(it.d)p.push(String(it.d).trim());
  let o='';
  if(it.kind==='A')o=`${it.k} ב-${money(it.tot)} שקלים`;
  else if(it.kind==='B')o=`רק ${money(it.now)} שקלים`+(it.reg?` במקום ${money(it.reg)}`:'');
