@@ -22,7 +22,8 @@ const rect = (page, sel) => page.evaluate((s) => { const e = document.querySelec
     // 1. נקודת כניסה של המנהל: פלוס ← כפתור אחד "הכנסת מסמכים" (לא "הכנסה"/"הוצאה")
     await page.click('.bar .fab'); await H.settle(page, 300);
     const t1 = await page.evaluate(() => ({ us: document.querySelectorAll('#sheet [data-a=usOpen]').length, oldInc: document.querySelectorAll('#sheet [data-a=pick][data-v=inc]').length, oldExp: document.querySelectorAll('#sheet [data-a=pick][data-v=exp]').length }));
-    check(T + '1 פלוס: כפתור "הכנסת מסמכים" במקום הכנסה והוצאה', t1.us === 1 && !t1.oldInc && !t1.oldExp, t1); await shot('01-פלוס');
+    // 19.12.2026 (בקשת בעל העסק): מתחת ל"הכנסת מסמכים" יש גם "הכנסה ידנית" ו"הוצאה ידנית" (כפתורים קטנים) – אחד מכל סוג
+    check(T + '1 פלוס: "הכנסת מסמכים" בולט, ומתחתיו הכנסה/הוצאה ידנית', t1.us === 1 && t1.oldInc === 1 && t1.oldExp === 1, t1); await shot('01-פלוס');
     await page.click('#sheet [data-a=usOpen]'); await H.settle(page, 300);
     const t2 = await page.evaluate(() => ({ inputs: document.querySelectorAll('#sheet input[type=file]').length, cam: [...document.querySelectorAll('#sheet input[type=file]')].some((i) => i.hasAttribute('capture')), pdf: !!document.querySelector('#sheet input[accept="application/pdf"]'), man: !!document.querySelector('#sheet [data-a=usManual]') }));
     check(T + '2 מסך פתיחה: שלוש בחירות קובץ (מצלמה, גלריה, PDF) והכנס ידני', t2.inputs === 3 && t2.pdf && t2.man, t2); await shot('02-פתיחה');
