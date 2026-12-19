@@ -167,8 +167,8 @@ V.payMon=id=>{const T='שכר חודשי';if(!on())return{t:T,h:'<div class="emp
  if(slip&&typeof window.pslMonH==='function')h+=window.pslMonH(s,m);/* תלוש החודש – שלב ה', payroll-psl.js */
  /* שעות */
  const W=whOf(s.id,m),P=PC();
- h+=`<div class="sec"><h3>שעות עבודה</h3></div>`;
- h+=W.length?W.map(w=>{const sm=P.shiftMin(w),x=[];x.push(sm.ok?hmF(sm.min)+' שעות':'שורה לא תקינה');if(+w.brk>0)x.push('הפסקה '+(+w.brk)+' דק׳');if(w.src==='cx')x.push('כספית');if(w.n)x.push(String(w.n));
+ h+=`<div class="sec"><h3>שעות עבודה</h3></div>${typeof window.clkPayBtn==='function'?window.clkPayBtn(s,m):''}`;/* שעון נוכחות (clock.js): ייבוא שורות – מוסיף בלבד */
+ h+=W.length?W.map(w=>{const sm=P.shiftMin(w),x=[];x.push(sm.ok?hmF(sm.min)+' שעות':'שורה לא תקינה');if(+w.brk>0)x.push('הפסקה '+(+w.brk)+' דק׳');if(w.src==='cx')x.push('כספית');if(w.src==='clk')x.push('שעון נוכחות');if(w.n)x.push(String(w.n));
   return `<button class="li" data-a="payWhEd" data-id="${esc(w.id)}"><div class="m"><b>${esc(dfmt(w.d))} · <bdi dir="ltr">${esc(w.in||'')}–${esc(w.out||'')}</bdi></b><small>${esc(x.join(' · '))}</small></div>${typeof ico==='function'?ico('chev','chev'):''}</button>`}).join(''):'<p class="note">אין שעות בחודש הזה.</p>';
  h+=`<button type="button" class="btn g w" ${big_} data-a="payWhEd">＋ הוספת שעות</button>`;
  /* בונוס */

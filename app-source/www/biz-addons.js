@@ -4,7 +4,7 @@
 (function(){
 'use strict';
 if(typeof V==='undefined'||typeof ACT==='undefined')return;
-const OWN=[['suppliers','ספקים וחשבוניות ספק'],['tasks','משימות לעובדים'],['cashClose','סגירת קופה והפקדות'],['orders','הזמנות'],['groups','קבוצות התכתבות'],['shelf','מחירים ומבצעים למדף'],['scan','זיהוי חכם (סריקת מסמכים)'],['showHs','חוסרים'],['showAct','יומן שימוש בעובדים'],['showEnt','יומן הכנסות והוצאות']];
+const OWN=[['clock','שעון נוכחות לעובדים'],['suppliers','ספקים וחשבוניות ספק'],['tasks','משימות לעובדים'],['cashClose','סגירת קופה והפקדות'],['orders','הזמנות'],['groups','קבוצות התכתבות'],['shelf','מחירים ומבצעים למדף'],['scan','זיהוי חכם (סריקת מסמכים)'],['showHs','חוסרים'],['showAct','יומן שימוש בעובדים'],['showEnt','יומן הכנסות והוצאות']];
 const OWNK=OWN.map(x=>x[0]);
 const HIDE=['requests'];/* כלי פנימי של לארג' פעמי – לא מוצג בעסק אחר */
 const ok=()=>{try{return typeof isA==='function'&&isA()&&!SY.mg&&typeof bzB==='function'&&bzB()}catch(e){return false}};/* bzB() = עסק במבנה b (לארג' פעמי במצב legacy – false) */

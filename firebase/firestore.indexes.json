@@ -238,6 +238,14 @@
         { "fieldPath": "c", "order": "ASCENDING" },
         { "fieldPath": "at", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "clk",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "who", "order": "ASCENDING" },
+        { "fieldPath": "in", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [

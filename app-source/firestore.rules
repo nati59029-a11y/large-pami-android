@@ -3184,6 +3184,21 @@ service cloud.firestore {
         allow read: if feat('dailyRep') && ((d == 'main' && bStaff()) || (d == 'cap' && bSuper()) || (d.matches('rem_[0-9]{8}') && bMgr()));
       }
 
+      // ----- שעון נוכחות – clock (19.12.2026, שלב 3). רק בתוך העסק (לא בשורש – legacy לא נתמך). כל כתיבה – רק השרת (clock.js). -----
+      // clk – דיווחים, clkreq – בקשות תיקון: מנהל רואה הכול, עובד רק את שלו. clkemp (הגדרות עובד וטביעת הקוד) ו-clkcfg – שרת בלבד.
+      match /clk/{id} {
+        allow read: if feat('clock') && (bMgr() || (bEmp() && resource.data.who == request.auth.uid));
+      }
+      match /clkreq/{id} {
+        allow read: if feat('clock') && (bMgr() || (bEmp() && resource.data.who == request.auth.uid));
+      }
+      match /clkemp/{id} {
+        allow read, create, update, delete: if false;
+      }
+      match /clkcfg/{id} {
+        allow read, create, update, delete: if false;
+      }
+
       // closings: העתק של הכלל בשורש (תוספת 'cashClose')
       match /closings/{id} {
         allow read: if feat('cashClose') && (bMgr());

@@ -465,6 +465,8 @@ Object.assign(exports, require('./caspit-bot'));
 Object.assign(exports, require('./inc-all'));
 // משמרות – שלב 3 (18.11.2026): shApi (טבלה שבועית, עריכה, משימות למשמרת, הגדרות), shTick (מתוזמנת כל 10 דקות, us-central1) – shifts.js
 Object.assign(exports, require('./shifts'));
+// שעון נוכחות – שלב 3 (19.12.2026): clkApi (דיווח עובד, מצב טאבלט עם קוד אישי, תיקונים ואישור מנהל, דוח שעות חודשי, הגדרות) – clock.js. תוספת clock, רק מבנה b
+Object.assign(exports, require('./clock'));
 // כלל שכר בכתב חופשי – שלב D (19.11.2026): payRuleAi – מנהל בלבד, עסק במבנה b, 50 פענוחים ביום לעסק; מחזיר רכיבים לאישור, לא שומר (payroll-ai.js + lib/pay-ai.js)
 Object.assign(exports, require('./payroll-ai'));
 // ספיישל פרינט – כרטיסיות הדפסה (29.11.2026, שלב 3): spCust, spCfgSet (מנהל), spLoad, spUse, spVoid (מנהל), spAdj (מנהל), spImport (מנהל).

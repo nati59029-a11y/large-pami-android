@@ -349,7 +349,8 @@ if "lp_usb_printer" not in s:
     open(p, "w", encoding="utf-8").write(s)
 for x in ('android.permission.BLUETOOTH"', 'android.permission.BLUETOOTH_CONNECT"', 'android.hardware.usb.host"', 'android.hardware.bluetooth"', 'android.permission.VIBRATE"', 'lp_usb_printer'):
     assert s.count(x) == 1, "pos hw: " + x
-for bad in ("BLUETOOTH_SCAN", "BLUETOOTH_ADMIN", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"):
+# Location is NOT for POS hardware (no Bluetooth scanning). It is added only by the CLOCK-LOC block below (attendance clock, 19.12.2026).
+for bad in ("BLUETOOTH_SCAN", "BLUETOOTH_ADMIN"):
     assert bad not in s, "pos hw: unexpected permission " + bad
 print("pos hw manifest: OK (BLUETOOTH<=30, BLUETOOTH_CONNECT, VIBRATE, usb.host/bluetooth optional, USB printer intent-filter)")
 PY6
@@ -371,6 +372,29 @@ dependencies {
 GRADLE
 grep -q 'lp-pos-hw' android/app/build.gradle || { echo "::error::pos hw: gradle block missing"; exit 1; }
 # --- POS-HW END ---
+
+# --- CLOCK-LOC BEGIN ---
+# Attendance clock (19.12.2026, www/clock.js): an employee allowed to clock in only "phone with location" sends his position once,
+# when he taps the button; the server checks the distance from the branch (up to 100 m). Foreground only (no background location),
+# asked by Android only at that moment (Capacitor WebView geolocation prompt). The app does not track or store a location otherwise.
+python3 - "$M" <<'PYC'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+add = [x for x in ('<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />', '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />')
+       if x.split('"')[1] + '"' not in s]
+if add:
+    i = s.find("<application")
+    if i < 0:
+        sys.exit("::error::clock loc: <application> not found")
+    s = s[:i] + "\n    ".join(add) + "\n    " + s[i:]
+    open(p, "w", encoding="utf-8").write(s)
+for x in ('android.permission.ACCESS_COARSE_LOCATION"', 'android.permission.ACCESS_FINE_LOCATION"'):
+    assert s.count(x) == 1, "clock loc: " + x
+assert "ACCESS_BACKGROUND_LOCATION" not in s, "clock loc: background location must not be requested"
+print("clock location manifest: OK (COARSE + FINE, foreground only)")
+PYC
+# --- CLOCK-LOC END ---
 
 # --- NOTIF-IN BEGIN ---
 # Notifications from the phone for the secretary (22.11.2026, LpNotifListen + LpNotifPlugin, www/sec-notif.js).

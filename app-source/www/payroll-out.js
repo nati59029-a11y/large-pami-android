@@ -161,5 +161,5 @@ async function accReport(mon,fmt){
       blocks:[{title:'סה״כ',lines:[['תוספות',money(sum(L,x=>sum(x.m.adds,a=>a.amt)))],['בונוסים',money(sum(L,x=>x.m.bonus)),1]]}]})
   }catch(e){say('יצירת הדוח נכשלה: '+(e&&e.message||e));return{ok:false}}}
 
-window.PayOut={empReport,accReport,_model:empModel};
+window.PayOut={empReport,accReport,_model:empModel,_xlsx:shareXlsx,_pdf:sharePdf};/* _xlsx/_pdf – גם לדוח השעות של שעון הנוכחות (clock.js) */
 })();

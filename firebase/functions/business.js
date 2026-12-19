@@ -146,7 +146,7 @@ async function createBusiness(request) {
   await db.runTransaction(async (tx) => {
     if ((await tx.get(ref)).exists) throw new HttpsError('already-exists', 'כבר יש עסק עם המזהה הזה', { reason: 'biz-exists' });
     tx.create(ref, {
-      name, status: 'active', dataRoot: 'b', schemaVersion: 1, createdAt: now, createdBy: by, features: Object.assign({ scan: true }, NEW_BIZ_OFF), // סריקה אחידה, שלב 2: עסק חדש – זיהוי חכם דלוק. 19.12.2026: מסכים פנימיים כבויים (NEW_BIZ_OFF)
+      name, status: 'active', dataRoot: 'b', schemaVersion: 1, createdAt: now, createdBy: by, features: Object.assign({ scan: true, clock: true }, NEW_BIZ_OFF), // סריקה אחידה, שלב 2: עסק חדש – זיהוי חכם דלוק. 19.12.2026: מסכים פנימיים כבויים (NEW_BIZ_OFF); שעון נוכחות (clock) דלוק בעסק חדש
       brand: { name, logoPath: '', colors: {}, base: 'dark-gold', updatedAt: now, updatedBy: by },
     });
     // סריקה אחידה, שלב 2: עסק חדש – 20 דפים ביום (עסקים קיימים בלי הגדרה נשארים על ברירת המחדל הקודמת, 50)
@@ -608,7 +608,7 @@ async function setStaffTkS(request) {
 // ---------- setOwnFeatures (19.12.2026, שלב 1, החלטת בעל המוצר 19): מנהל העסק מדליק/מכבה לבד תוספות סטנדרטיות ----------
 // רק המפתחות ב-OWNER_FEATS (רשימה סגורה); כל מפתח אחר – נדחה (not-owner-feature), גם אם הוא תוספת מוכרת. אותה כתיבה כמו setBusinessFeatures
 // (features.<k> במסמך העסק) ו-audit. רק מנהל העסק (admins/{uid}) או מנהל־על בתוך העסק; עובד – נדחה. לארג' פעמי במצב legacy – נדחה.
-const OWNER_FEATS = Object.freeze(['suppliers', 'tasks', 'cashClose', 'orders', 'groups', 'shelf', 'scan', 'showHs', 'showAct', 'showEnt']);
+const OWNER_FEATS = Object.freeze(['suppliers', 'tasks', 'cashClose', 'orders', 'groups', 'shelf', 'scan', 'showHs', 'showAct', 'showEnt', 'clock']); // clock – שעון נוכחות (שלב 3, 19.12.2026)
 async function setOwnFeatures(request) {
   const who = await requireStaff(request);
   if (who.role !== 'manager') throw deny('manager-only', 'הפעולה מותרת למנהל העסק בלבד');
