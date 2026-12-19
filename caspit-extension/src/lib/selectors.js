@@ -1532,12 +1532,15 @@ function pwListSearchEl(doc) {
 function pwList(doc, want) {
   const s = agSum(doc), S = pwListSearchEl(doc);
   const head = all(doc, '.ag-header-cell[col-id]').filter((h) => !(h.closest(DLG)) && norm(own(h.querySelector('.ag-header-cell-text') || h)) === 'שם');
-  const names = [];
+  const names = [], xids = [];
+  // 0.1.58: גם עמודת "מזהה" (אם יש בדיוק אחת) – hitIds: המזהים של השורות שהשם שלהן זהה בדיוק (promoMark d עם xid)
+  const idH = all(doc, '.ag-header-cell[col-id]').filter((h) => !(h.closest(DLG)) && norm(own(h.querySelector('.ag-header-cell-text') || h)) === 'מזהה'), idC = idH.length === 1 ? idH[0].getAttribute('col-id') : null;
   if (head.length === 1) {
     const id = head[0].getAttribute('col-id'), seen = new Set();
-    for (const r of all(doc, '.ag-row')) { if (r.closest(DLG) || !visible(r)) continue; const k = r.getAttribute('row-index') || r.getAttribute('row-id') || String(names.length); if (seen.has(k)) continue; const c = all(r, '[col-id]').find((x) => x.getAttribute('col-id') === id); if (c) { seen.add(k); names.push(norm(own(c))); } }
+    for (const r of all(doc, '.ag-row')) { if (r.closest(DLG) || !visible(r)) continue; const k = r.getAttribute('row-index') || r.getAttribute('row-id') || String(names.length); if (seen.has(k)) continue; const c = all(r, '[col-id]').find((x) => x.getAttribute('col-id') === id); if (c) { seen.add(k); names.push(norm(own(c))); const ci = idC ? all(r, '[col-id]').find((x) => x.getAttribute('col-id') === idC) : null; xids.push(ci ? norm(own(ci)) : ''); } }
   }
-  return { h: String(doc.defaultView.location.hash || ''), modal: !!promoModal(doc) || !!pwModal(doc), total: s.total, nameCol: head.length, names, search: S.length, q: S.length === 1 ? norm(S[0].value || '') : null, hit: want != null ? names.filter((x) => x === norm(want)).length : null, qOk: want != null && S.length === 1 && norm(S[0].value || '') === norm(want) };
+  return { h: String(doc.defaultView.location.hash || ''), modal: !!promoModal(doc) || !!pwModal(doc), total: s.total, nameCol: head.length, names, search: S.length, q: S.length === 1 ? norm(S[0].value || '') : null, hit: want != null ? names.filter((x) => x === norm(want)).length : null, qOk: want != null && S.length === 1 && norm(S[0].value || '') === norm(want),
+    ...(want != null ? { hitIds: xids.filter((q, i) => names[i] === norm(want)) } : {}) };
 }
 function pwListSearch(doc, text) {
   const S = pwListSearchEl(doc);

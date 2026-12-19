@@ -21,6 +21,18 @@
 const TOK = 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.sflKxwRJSMeKKF2QT4fwpM';
 const V = () => localStorage.getItem('variant') || '';
 const authed = () => localStorage.getItem('auth') === '1';
+// 0.1.58: hrsRafBg=1 – לשונית ברקע מדומה: document.hidden = true, ו-requestAnimationFrame המקורי "מוקפא" (ה-callbacks לא רצים) – כמו Chrome בלשונית
+// מוסתרת (ההשערה על כספית האמיתית). ברשימת העובדים (empGrid) התאים נוצרים רק דרך rAF (חוץ מהשורה הראשונה של עמוד 1). window.rafFrozen – כמה callbacks נתקעו
+(() => {
+  const bg = () => localStorage.getItem('hrsRafBg') === '1', dH = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden'), dV = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState');
+  Object.defineProperty(document, 'hidden', { configurable: true, get() { return bg() || dH.get.call(document); } });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get() { return bg() ? 'hidden' : dV.get.call(document); } });
+  const nR = window.requestAnimationFrame.bind(window);
+  let fid = 5e8;
+  window.rafFrozen = 0;
+  window.requestAnimationFrame = (cb) => (bg() ? (window.rafFrozen++, ++fid) : nR(cb));
+  window.rafNative = window.requestAnimationFrame; // לבדיקה שהמקור הוחזר
+})();
 document.cookie = 'ASP.NET_SessionId=SESSIONabc123def456; path=/';
 window.ev = [];
 function dl(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); ev.push('dl:' + name); }
@@ -507,6 +519,7 @@ function empGrid(app) {
   const late = +(localStorage.getItem('hrsLate') || 0), ripe = new Set(), half = (localStorage.getItem('hrsHalf') || '').split(',').filter(Boolean), halfP1 = (localStorage.getItem('hrsHalfP1') || '').split(',').filter(Boolean);
   const RTL = { first: 'last', previous: 'next', next: 'previous', last: 'first' };
   const noSum = localStorage.getItem('hrsNoSum') === '1', noPrev = localStorage.getItem('hrsNoPrev') === '1';
+  const rafM = localStorage.getItem('hrsRafBg') === '1'; // 0.1.58: התאים – רק ב-callback של requestAnimationFrame (כמו ag-grid)
   const btn = (ref, lbl, ic, dis) => '<div class="ag-button ag-paging-button' + (dis ? ' ag-disabled' : '') + '" ' + (noPrev && ref === 'btPrevious' ? 'data-x' : 'ref') + '="' + ref + '" role="button" aria-label="' + lbl + '"' + (dis ? ' aria-disabled="true"' : '') + '><span class="ag-icon ag-icon-' + RTL[ic] + '"></span></div>';
   app.innerHTML = '<div class="employees"><h2>עובדים</h2><div class="custom-control custom-checkbox"><input type="checkbox" id="onlyAct" class="custom-control-input"><label class="custom-control-label" for="onlyAct">הצג רק עובדים פעילים</label></div>'
     + '<div class="custom-control custom-checkbox"><input type="checkbox" id="onlyMgr" class="custom-control-input"><label class="custom-control-label" for="onlyMgr">הצג רק מנהלים</label></div>'
@@ -516,13 +529,15 @@ function empGrid(app) {
       : '<div class="ag-body-viewport" style="height:' + (H * VIS) + 'px;overflow-y:auto;position:relative"><div class="ag-center-cols-container" style="position:relative"></div></div>')
     + '</div>' + (PS ? '<div class="ag-paging-panel" id="empPgP"></div>' : '') + '</div></div>';
   const vp = virt ? app.querySelector('#empSp') : app.querySelector('.ag-body-viewport'), cc = app.querySelector('.ag-center-cols-container'), grid = app.querySelector('[role=grid]');
-  const draw = () => {
+  const draw = (full) => {
+    if (rafM && !full) window.requestAnimationFrame(() => { if (cc.isConnected) draw(true); });
     const A = HE.filter((e) => (!document.getElementById('onlyAct').checked || e[2]) && !(localStorage.getItem('hrsBrDiff') === '1' && STORE() === 'נחל לכיש' && e[0] === 14)), /* 0.1.51: hrsBrDiff=1 – בנחל לכיש בלי עובד 14 */ P = PS ? Math.max(1, Math.ceil(A.length / PS)) : 1, base = PS ? pg * PS : 0, kb = localStorage.getItem('hrsPgDup') === '1' ? 0 : base, L = PS ? A.slice(base, base + PS) : A;
     grid.setAttribute('aria-rowcount', String(L.length + 1));
     cc.style.height = (L.length * H) + 'px';
     const a = virt ? Math.round(vp.scrollTop / H) : Math.floor(vp.scrollTop / H), b = Math.min(L.length, a + VIS + (virt ? 0 : 1));
     const raw = late > 0 ? L.slice(a, b).map((e, j) => String(kb + a + j)).filter((k) => !ripe.has(k)) : [];
     if (raw.length) setTimeout(() => { raw.forEach((k) => ripe.add(k)); if (cc.isConnected) draw(); }, late); /* רק אם הרשימה הזו עדיין מוצגת */
+    if (rafM && !full) L.slice(a, b).forEach((e, j) => { if (pg > 0 || a + j > 0) raw.push(String(kb + a + j)); }); /* כמו כספית האמיתית 0.1.57: בעמוד 1 רק השורה הראשונה מלאה (n:1) */
     L.slice(a, b).forEach((e, j) => { if (half.includes(String(e[0])) || (pg === 0 && !hrsP1Ok && halfP1.includes(String(e[0])))) raw.push(String(kb + a + j)); });
     cc.innerHTML = L.slice(a, b).map((e, j) => '<div class="ag-row" role="row" row-index="' + (kb + a + j) + '" style="position:absolute;top:' + ((a + j) * H) + 'px;height:' + H + 'px;width:100%">'
       + (raw.includes(String(kb + a + j)) ? '<div class="ag-cell" col-id="name">' + e[1] + '</div><div class="ag-cell" col-id="card">77' + e[0] + '</div><div class="ag-cell" col-id="phone"></div><div class="ag-cell" col-id="st"></div></div>' : '<div class="ag-cell" col-id="name">' + e[1] + '</div><div class="ag-cell" col-id="card">77' + e[0] + '</div><div class="ag-cell" col-id="phone">05' + e[0] + '-7654321</div><div class="ag-cell" col-id="st">' + (e[2] ? 'פעיל' : 'לא פעיל') + '</div>'
@@ -582,6 +597,7 @@ function hrsPage(app, id) {
 //   rtl – כמו כספית האמיתית (דוח 12.12): ref ו-aria-label באנגלית, אבל הסמלים מוחלפים (btNext עם ag-icon-previous, btPrevious עם ag-icon-next וכו');
 //   (agPvVirt=2) – כמו agPvVirt, ועוד .ag-body-viewport גלוי ריק (pvScroll נכשל – רק הגלילה אל השורה האחרונה מביאה את השאר);
 //   two – מחלק עמודים נוסף, גלוי, של טבלה אחרת בדף (בלי עמודת "מזהה")
+// 0.1.58: agPvNoNext=1 – "הבא" בלי ref / aria-label / סמל מוכר (התוסף לא מזהה אותו → pageErr, ריצה חלקית)
 let agPvPage = 0;
 function agPvList(app) {
   agPvPage = 0; // כמו ag-grid: הרשימה נטענת מחדש מעמוד 1
@@ -618,6 +634,8 @@ function agPvList(app) {
     B('btPrevious').onclick = () => { if (agPvPage > 0) go(agPvPage - 1); };
     B('btFirst').onclick = () => go(0);
     B('btLast').onclick = () => go(P - 1);
+    if (localStorage.getItem('agPvNoSum')) document.querySelectorAll('#agpvPg .ag-paging-row-summary-panel, #agpvPg [ref=lbTotal], #agpvPg [ref=lbCurrent]').forEach((e) => e.remove()); // 0.1.58 (בדיקה עצמאית): בלי שורת סיכום → אין מספר כולל
+    if (localStorage.getItem('agPvNoNext')) { const b = B('btNext'); b.removeAttribute('ref'); b.removeAttribute('aria-label'); b.querySelector('.ag-icon').className = 'ag-icon ag-icon-x'; } // 0.1.58: "הבא" לא מזוהה → pageErr
   };
   if (virt) document.getElementById('agpvVp').addEventListener('scroll', draw);
   draw();
@@ -638,7 +656,7 @@ function agPvEdit(app, id) {
 // agWSaved – מה שנשמר (לבדיקה). agWFail: noSave (בלי בקשה ובלי שורה) · dblSave (שתי שורות) · extraPost (עוד POST) · typePost (POST בבחירת הסוג) ·
 // eachOn ("כל פריט בנפרד" מסומן מראש) · pickLost (הבחירה נמחקת בחיפוש הבא) · slowSave (תשובת השמירה מהשרת אחרי 3 שניות) ·
 // putSave (השמירה שולחת POST /bo/promotions/77 – עדכון מבצע קיים) · leaveBo (אחרי השמירה כספית עוברת אל מחוץ ל-/bo) · wrongItem ("שמור" בחלון מוסיף פריט אחר).
-// agWCodeCol=1 – בטבלת הפריטים בטופס יש גם עמודת "קוד פריט"
+// agWCodeCol=1 – בטבלת הפריטים בטופס יש גם עמודת "קוד פריט". 0.1.58: agWNoId=1 – ברשימה אין עמודת "מזהה" (promoMark d בלי xid)
 const AGW_CAT = [['101', 'קוקה קולה 1.5 ליטר', '7290000000017'], ['1010', 'קוקה קולה זירו 1.5 ליטר', '7290000001014'], ['21015', 'קוקה קולה פחית', '7290000021012'], ['102', 'במבה 80 גרם', '7290000000024'],
   ['103', 'ביסלי גריל', '7290000000031'], ['555', 'חולצה כחולה', '7290000005550'], ['555', 'חולצה אדומה', '7290000005551'], ['104', 'חלב טרי 3%', '7290000000048']];
 const AGW0 = [[301, 'קוקה קולה 1+1 סודי'], [302, 'במבה 3 ב-10'], [303, 'ביסלי זוגות'], [304, 'חלב טרי'], [305, 'לחם אחיד']];
@@ -650,11 +668,11 @@ function agwList(app) {
   app.innerHTML = '<div class="promotion-index"><h2>מבצעים</h2><div class="panel panel-default"><div class="panel-body"><div class="form-group col-sm-5"><label class="filter-label">חיפוש</label><input class="form-control" type="text" id="agwQ" placeholder="חיפוש"></div>'
     + '<div class="col-sm-2"><button type="button" class="btn btn-success" id="agNew">הוסף מבצע</button></div></div></div>'
     + '<div class="ag-root-wrapper"><div class="ag-root" role="grid"><div class="ag-header"><div class="ag-header-row" role="row">'
-    + [['id', 'מזהה'], ['name', 'שם'], ['active', 'מבצע פעיל'], ['act', 'פעולות']].map(([c, t]) => '<div class="ag-header-cell" role="columnheader" col-id="' + c + '"><span class="ag-header-cell-text">' + t + '</span></div>').join('') + '</div></div>'
+    + [['id', 'מזהה'], ['name', 'שם'], ['active', 'מבצע פעיל'], ['act', 'פעולות']].filter((x) => !(x[0] === 'id' && localStorage.getItem('agWNoId'))).map(([c, t]) => '<div class="ag-header-cell" role="columnheader" col-id="' + c + '"><span class="ag-header-cell-text">' + t + '</span></div>').join('') + '</div></div>'
     + '<div class="ag-body-viewport"><div class="ag-center-cols-container" id="agwBody"></div></div></div><div class="ag-paging-panel"><span class="ag-paging-row-summary-panel" id="agwSum"></span></div></div></div>';
   const draw = () => {
     const q = document.getElementById('agwQ').value.trim(), R = agwRows().filter((r) => !q || r[1].includes(q)), page = R.slice(0, 25);
-    document.getElementById('agwBody').innerHTML = page.map((r, i) => '<div class="ag-row" role="row" row-index="' + i + '">' + cell('id', r[0]) + cell('name', esc(r[1])) + cell('active', 'כן') + cell('act', '<div><button class="btn-primary btn" data-hit="agw-edit">עריכה</button><button class="btn-danger btn" title="מחיקה" data-hit="agw-del">x</button><button class="btn" title="שכפול מבצע" data-hit="agw-copy">c</button></div>') + '</div>').join('');
+    document.getElementById('agwBody').innerHTML = page.map((r, i) => '<div class="ag-row" role="row" row-index="' + i + '">' + (localStorage.getItem('agWNoId') ? '' : cell('id', r[0])) + cell('name', esc(r[1])) + cell('active', 'כן') + cell('act', '<div><button class="btn-primary btn" data-hit="agw-edit">עריכה</button><button class="btn-danger btn" title="מחיקה" data-hit="agw-del">x</button><button class="btn" title="שכפול מבצע" data-hit="agw-copy">c</button></div>') + '</div>').join('');
     document.getElementById('agwSum').innerHTML = '<span ref="lbFirstRowOnPage" class="ag-paging-row-summary-panel-number">' + (R.length ? 1 : 0) + '</span> עד <span ref="lbLastRowOnPage" class="ag-paging-row-summary-panel-number">' + page.length + '</span> מ- <span ref="lbRecordCount" class="ag-paging-row-summary-panel-number">' + R.length + '</span>';
     app.querySelectorAll('[data-hit]').forEach((b) => { b.onclick = () => hit(b.dataset.hit); });
   };

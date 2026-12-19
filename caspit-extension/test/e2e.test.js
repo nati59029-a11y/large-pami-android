@@ -1706,7 +1706,7 @@ async function hrsOn(o) {
 }
 async function hrsOff() {
   srv.caps = null;
-  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgBack: null, hrsPgDup: null, hrsNoCtl: null, hrsLate: null, hrsHalf: null, hrsHalfP1: null, hrsNoSum: null, hrsNoPrev: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
+  await ls({ hrsMode: null, hrsLink: null, hrsFmt: null, hrsFmtOne: null, hrsGone: null, hrsBackStuck: null, hrsMonthStuck: null, hrsPg: null, hrsVirt: null, hrsPgStuck: null, hrsPgBack: null, hrsPgDup: null, hrsNoCtl: null, hrsLate: null, hrsHalf: null, hrsHalfP1: null, hrsRafBg: null, hrsNoSum: null, hrsNoPrev: null, hrsPgN: null, brFail: null, store: 'יהודה הנשיא' });
   await sw.evaluate(async () => { await chrome.storage.local.remove(['caps', 'hrsSt']); await self.__cxTest.setupAlarms(); });
 }
 const byId = (up) => Object.fromEntries(up.emps.map((e) => [e.id, e]));
@@ -2052,6 +2052,73 @@ test('0.1.57 שעות: עמוד 1 "חצי מצויר" עד ציור מחדש →
     for (const w of HRS_NAMES) assert.ok(!st.includes(w), 'שם / שעה בחלון התוסף / באבחון: ' + w);
     assert.ok(!/kN[ch]/.test(st), 'מספרי השורות למיזוג לא יוצאים');
   } finally { await sw.evaluate(() => chrome.storage.local.remove('hrsSeen')); await hrsOff(); }
+});
+// 0.1.58 (כספית האמיתית 0.1.57: עמוד 1 – n:1, nh:18, עמוד 2 – n:0, nh:14): כספית המדומה hrsRafBg=1 – לשונית "מוסתרת" (document.hidden) ו-rAF המקורי
+// מוקפא; התאים של רשימת העובדים נוצרים רק דרך rAF. בלי הציור ברקע (hours.bgPaint:false) – שורות לא מוכרעות (nh, short); עם הציור ברקע – כל העובדים,
+// vis { h:1, raf:0, sh:1, n>0 }, ובסוף ה-rAF של הדף חוזר להיות המקורי (גם window.__cxBgP.on = 0)
+test('0.1.58 שעות: לשונית ברקע ו-rAF מוקפא – בלי הציור ברקע nh ו-short; עם הציור ברקע כל העובדים, vis, והמקור מוחזר', async () => {
+  await hrsOn({ hrsPg: '2', hrsVirt: '1', hrsRafBg: '1' });
+  const bgSet = (v) => sw.evaluate(async (x) => { const S = await self.__cxTest.sel(); if (x == null) delete S.hours.bgPaint; else S.hours.bgPaint = x; }, v);
+  const pagesSt = () => Promise.all(ctx.pages().filter((p) => p.url().startsWith('https://caspit.valu.co.il/')).map((p) => p.evaluate(() => ({ s: !!window.__cxBgP, on: window.__cxBgP ? window.__cxBgP.on : null, orig: window.requestAnimationFrame === window.rafNative, nat: typeof window.rafNative === 'function', fz: window.rafFrozen, hid: document.hidden }))));
+  try {
+    const m = curYm();
+    // (1) בלי הציור ברקע: התאים לא מצוירים – שורות לא מוכרעות (nh), הרשימה short, בלי vis
+    await bgSet(false);
+    await caspitPage().reload(); await ls({ hrsX: null }); // בהרצה המלאה בדיקות קודמות משאירות את __cxBgP בדף (CI 50084131529) – מתחילים מדף נקי
+    let n0 = srv.calls.length, r = await sw.evaluate(() => self.__cxTest.hrsRun());
+    assert.ok(r.lst && r.lst.length, JSON.stringify(r));
+    const L0 = r.lst[0];
+    assert.equal(L0.short, 1, JSON.stringify(L0)); assert.ok(L0.nh > 0, JSON.stringify(L0));
+    assert.ok(L0.pg[0].nh > 0 && L0.pg[0].n === 1, JSON.stringify(L0.pg)); // כמו כספית האמיתית 0.1.57: עמוד 1 – n:1
+    assert.equal(r.vis, undefined, JSON.stringify(r.vis));
+    assert.ok(hrsUps(n0).every((u) => !('empty' in u)));
+    // בהרצה המלאה לשוניות של בדיקות קודמות יכולות להחזיק תחליף כבוי (on:0) או דף שנטען בלי rafNative – הבדיקה: אין תחליף פעיל, ו-rAF הוא המקורי איפה שיש מקור
+    const P0 = await pagesSt();
+    assert.ok(P0.every((x) => !(x.s && x.on) && (!x.nat || x.orig)), 'בלי התקנה: ' + JSON.stringify(P0));
+    // (2) עם הציור ברקע: כל העובדים בשני הסניפים, בלי nh ו-short; vis – הלשונית מוסתרת, rAF המקורי לא רץ, התחליף הותקן והריץ callbacks
+    await bgSet(null);
+    await caspitPage().reload(); await ls({ hrsX: null });
+    n0 = srv.calls.length; r = await sw.evaluate(() => self.__cxTest.hrsRun());
+    assert.equal(r.st, 'ok', JSON.stringify(r)); assert.equal(r.warn, undefined, JSON.stringify(r));
+    assert.deepEqual(r.brs.map((x) => x.slice(0, 2)), [['יהודה הנשיא', 4], ['נחל לכיש', 4]], JSON.stringify(r));
+    for (const x of r.lst) {
+      assert.deepEqual([x.short, x.nh || 0, x.noCtl, x.tot, x.pages], [undefined, 0, 0, 4, 2], JSON.stringify(x));
+      assert.deepEqual(x.pg.map((p) => [p.n, p.nc, p.nh || 0]), [[2, 0, 0], [2, 0, 0]], JSON.stringify(x));
+    }
+    assert.deepEqual([r.vis.h, r.vis.raf, r.vis.sh], [1, 0, 1], JSON.stringify(r.vis));
+    assert.ok(Number.isInteger(r.vis.n) && r.vis.n > 0, JSON.stringify(r.vis));
+    assert.ok(Object.values(r.vis).every((v) => typeof v === 'number'), 'vis – מספרים בלבד');
+    const up = hrsUps(n0);
+    assert.deepEqual(up.map((u) => u.br), ['יהודה הנשיא', 'נחל לכיש']);
+    assert.deepEqual(up[0].emps.map((e) => e.id).sort(), ['12', '15']);
+    assert.deepEqual(up[1].emps.map((e) => e.id), ['13']);
+    const X = await caspitPage().evaluate(() => localStorage.getItem('hrsX') || '');
+    for (const id of ['12', '13', '14', '15']) assert.ok(X.includes(id + '|' + m + '|יהודה הנשיא;'), id + ': ' + X);
+    // (3) המקור מוחזר בסוף הקריאה: בכל לשונית של כספית – rAF הוא המקורי (של הדף), והתחליף כבוי (הלשונית נטענת מחדש בכל עובד – לכן גם (4))
+    const P = await pagesSt();
+    assert.ok(P.every((x) => (!x.nat || x.orig) && (!x.s || x.on === 0)) && P.some((x) => x.nat && x.orig), JSON.stringify(P)); // הלשונית של הרובוט נטענת מחדש – לכן לא דורשים __cxBgP
+    // (4) ישירות בלשונית של הרובוט: התקנה (rAF המקורי לא רץ תוך שנייה), התקנה שנייה לא מתקינה שוב, callback רץ עם performance.now(), והחזרת המקור
+    const Q = await sw.evaluate(async () => {
+      const { tab } = await chrome.storage.session.get('tab'), T = self.__cxTest.bgPaintT;
+      const q = (func) => chrome.scripting.executeScript({ target: { tabId: tab }, world: 'MAIN', func }).then((x) => x[0].result);
+      const st = () => q(() => ({ orig: window.requestAnimationFrame === window.rafNative, same: window.requestAnimationFrame === window.__w1, on: window.__cxBgP ? window.__cxBgP.on : null, n: window.__cxBgP ? window.__cxBgP.n : null }));
+      const a = await T.on(tab);
+      await q(() => { window.__w1 = window.requestAnimationFrame; });
+      const s1 = await st(), b = await T.on(tab), s2 = await st();
+      const ran = await q(() => new Promise((res) => { const t0 = performance.now(); let k = 0; const f = (ts) => { if (typeof ts !== 'number' || ts < t0) return res(0); if (++k < 5) window.requestAnimationFrame(f); else res(k); }; window.requestAnimationFrame(f); setTimeout(() => res(-1), 5000); }));
+      const cx = await q(() => { let hit = 0; const i = window.requestAnimationFrame(() => { hit = 1; }); window.cancelAnimationFrame(i); return new Promise((res) => setTimeout(() => res(hit), 1200)); });
+      const c = await T.off(tab), s3 = await st();
+      return { a, b, s1, s2, ran, cx, c, s3 };
+    });
+    assert.deepEqual([Q.a.h, Q.a.raf, Q.a.on, Q.s1.orig, Q.s1.on], [1, 0, 1, false, 1], JSON.stringify(Q));
+    assert.deepEqual([Q.b.g, Q.b.raf, Q.b.on, Q.s2.same], [Q.a.g, null, 1, true], 'התקנה שנייה – אותו תחליף: ' + JSON.stringify(Q));
+    assert.equal(Q.ran, 5, 'callbacks רצים ברקע, עם performance.now(): ' + JSON.stringify(Q));
+    assert.equal(Q.cx, 0, 'cancelAnimationFrame מבטל: ' + JSON.stringify(Q));
+    assert.deepEqual([Q.c.g, Q.c.n >= 5, Q.s3.orig, Q.s3.on], [Q.a.g, true, true, 0], 'המקור מוחזר: ' + JSON.stringify(Q));
+    const st = JSON.stringify(await sw.evaluate(() => chrome.storage.local.get('hrsSt')));
+    for (const w of HRS_NAMES) assert.ok(!st.includes(w), 'שם / שעה בחלון התוסף / באבחון: ' + w);
+    assert.equal(await caspitPage().evaluate(() => localStorage.getItem('attHits')), null);
+  } finally { await bgSet(null); await sw.evaluate(() => chrome.storage.local.remove('hrsSeen')); await hrsOff(); }
 });
 // 0.1.57 סבב בדיקה 1: אימות החזרה לאותו עמוד – בלי שורת סיכום (hrsNoSum) לפי השורה הראשונה (k0 + t0); השורה הראשונה השתנתה → pe 'rr', short,
 // והלחיצות מתחילות מטעינה של הרשימה. "הקודם" לא מזוהה (hrsNoPrev) → נשארים בעמוד הבא וקוראים אותו בלי לחיצה נוספת (at:'next')

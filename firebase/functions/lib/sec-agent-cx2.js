@@ -252,8 +252,8 @@ const CXST = { q: 'ממתין להעברה לכספית', ok: 'הועבר לכס
 const dayStr = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : Number.isFinite(+v) && +v > 0 ? todayOf(+v) : '');
 async function promos(a, ctx) {
   const db = T.tdb(), today = todayOf(ctx.now || Date.now());
-  const q = await db.collection('promo').limit(500).get();
-  let L = q.docs.map((d) => { const x = d.data() || {}; const nm = clean(String(typeof x.n === 'string' ? x.n : x.name || ''), 80) || '(בלי שם)'; const f = dayStr(x.from), t = dayStr(x.to);
+  const q = await require('./promo-read').all(db, { who: 'sec-agent' }); // שלב 3: בעמודים, בלי מבצעים מיובאים מכספית
+  let L = q.map((x) => { const nm = clean(String(typeof x.n === 'string' ? x.n : x.name || ''), 80) || '(בלי שם)'; const f = dayStr(x.from), t = dayStr(x.to);
     return { nm, k: key(nm), type: clean(String(x.type || ''), 20), on: x.on === true, from: f, to: t, act: x.on === true && (!f || f <= today) && (!t || t >= today), cx: typeof x.cx === 'string' ? x.cx : '' }; });
   if (a.active === true) L = L.filter((x) => x.act);
   if (a.name !== undefined && a.name !== null && a.name !== '') {

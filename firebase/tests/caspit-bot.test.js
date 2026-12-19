@@ -1218,10 +1218,11 @@ describe('רובוט כספית – 0.1.31 העברת מבצעים חדשים (p
     let r = await q1({ op: 'promoQ', max: 3 });
     assert.equal(r.body.busy, 1, 'p צעיר – ריצה באמצע: לא נוגעים, לא ב-list ולא ב-cl');
     assert.ok(!r.body.list.some((x) => x.id === 'a1') && !r.body.cl.length);
-    assert.equal((await mk('a1', 'd')).code, 200);
+    assert.equal((await q1({ op: 'promoMark', id: 'a1', st: 'd', nm: 'שם', run: R1, xid: '9001' })).code, 200); // שלב 3 (תוסף 0.1.58): d עם מזהה המבצע בכספית
     assert.equal((await mk('a1', 'd')).body.dup, true);
     assert.equal((await D('promo/a1').get()).get('cx'), 'ok');
     assert.equal((await D('cxPromo/a1').get()).get('st'), 'd');
+    assert.equal((await D('cxPromo/a1').get()).get('xid'), '9001');
     await D('promo/a1').update({ cx: 'q', upd: 9 }); // נערך באפליקציה אחרי ההעברה
     r = await q1({ op: 'promoQ', max: 3 });
     assert.equal(r.body.ed, 1); assert.ok(!r.body.list.some((x) => x.id === 'a1'));
@@ -1235,6 +1236,15 @@ describe('רובוט כספית – 0.1.31 העברת מבצעים חדשים (p
     await D('promo/a3').update({ upd: 77 }); // נערך בין p ל-d
     assert.equal((await mk('a3', 'd')).code, 200);
     assert.equal((await D('promo/a3').get()).get('cx'), 'ed', 'נערך מאז הרישום – לא ok אלא "שונה אחרי ההעברה"');
+    // שלב 3 (תוסף 0.1.58): xid – רק עם d, ספרות בלבד; d חוזר משלים xid חסר ולא מחליף קיים
+    const mx = (id, st, xid) => q1({ op: 'promoMark', id, st, nm: 'שם', run: R1, xid });
+    assert.equal((await mx('a3', 'd', 'abc')).body.reason, 'bad-mark');
+    assert.equal((await mx('a3', 'x', '77')).body.reason, 'bad-mark');
+    assert.equal((await D('cxPromo/a3').get()).get('xid'), undefined);
+    assert.equal((await mx('a3', 'd', '4501')).body.dup, true);
+    assert.equal((await D('cxPromo/a3').get()).get('xid'), '4501');
+    assert.equal((await mx('a3', 'd', '4502')).body.dup, true);
+    assert.equal((await D('cxPromo/a3').get()).get('xid'), '4501', 'לא מחליף מזהה קיים');
     assert.equal((await mk('nope', 'p')).body.reason, 'no-promo');
     assert.equal((await mk('z1', 'p')).body.reason, 'promo-not-q');
     assert.equal((await mk('m2', 'p')).body.reason, 'promo-not-ready');
@@ -1487,3 +1497,217 @@ describe('רובוט כספית – 0.1.32 העברה אוטומטית של מב
     assert.deepEqual((await q1({ op: 'promoQ', max: 0, auto: true, aid: 'hextra1234' })).body.pauto.clr, ['hextra1234']);
   });
 });
+
+describe('רובוט כספית – שלב 3: ייבוא מבצעים מכספית (promoIn)', () => {
+  let TI;
+  const D = (k) => adm().doc(`b/${B}/${k}`);
+  const pin = (body) => bot(TI, Object.assign({ ver: '0.1.60', op: 'promoIn' }, body));
+  const it0 = (xid, o) => Object.assign({ xid, act: true, nm: 'מבצע ' + xid, dt: 'Fix', tiers: 1, grp: false, cust: false, tm: false, sel: false, wt: false, pad: false, hbc: false, aw: true, mba: 1, unk: 0, bm: 'mul', qty: 2, val: 12, from: '', to: '', it: [{ c: '201' }] }, o);
+  const ITEMS = () => [
+    it0('701'),
+    it0('702', { it: [{ c: '201' }, { c: '203' }] }), // 203 – שני מוצרים עם אותו קוד → לא מותאם → לצפייה
+    it0('703', { qty: 1, val: 5.9, it: [{ c: '202', b: '7290000002020' }, { b: '7290000004040' }] }), // 202 לא חי (nw) → ברקוד; bcx
+    it0('704', { nm: 'מבצע מהאפליקציה' }), // הועבר מהאפליקציה – קישור בשם
+    it0('705', { nm: 'שם' }), // שני cxPromo d בשם הזה (מהבדיקות הקודמות) → ספק
+    it0('706', { act: false }),
+    it0('707', { tiers: 2 }),
+    it0('708', { from: BOT.addDays(today, 5) }),
+    it0('999'),
+  ];
+  const IDS = ['701', '702', '703', '704', '705', '706', '707', '708', '999'];
+  const R1 = 'pin' + 'a'.repeat(6), R2 = 'pin' + 'b'.repeat(6), R3 = 'pin' + 'c'.repeat(6), R4 = 'pin' + 'd'.repeat(6), R5 = 'pin' + 'e'.repeat(6);
+  const APP = { n: 'מבצע מהאפליקציה', type: 'fixed', price: 700, pids: ['x1'], on: true, cx: 'ok', at: 3, crAt: 3 };
+  const OTHER = { n: 'לא מיובא', type: 'pct', pct: 5, pids: ['x1'], on: true, at: 4 };
+  before(async () => {
+    TI = (await ok('cxBotTok', MB, { op: 'new' })).token;
+    const b = adm().batch();
+    b.set(D('prod/x1'), { name: 'א', cx: '201' }); b.set(D('cxItem/201'), { c: '201', pid: 'x1' });
+    b.set(D('prod/x2'), { name: 'ב', cx: '202', barcode: '7290000002020' }); b.set(D('cxItem/202'), { c: '202', pid: 'x2', nw: true });
+    b.set(D('prod/x3a'), { name: 'ג1', cx: '203' }); b.set(D('prod/x3b'), { name: 'ג2', cx: '203' }); b.set(D('cxItem/203'), { c: '203', pid: 'x3a' });
+    b.set(D('prod/x4'), { name: 'ד', barcode: '7290000000000', bcx: ['7290000004040'] });
+    b.set(D('cxPromo/ap1'), { st: 'd', nm: 'מבצע מהאפליקציה', at: 1, run: 'r', dev: 'd' });
+    b.set(D('promo/ap1'), APP);
+    b.set(D('promo/cx_999'), OTHER);
+    await b.commit();
+  });
+  const snapAll = { ids: IDS, tot: IDS.length, full: true };
+
+  it('ריצה יבשה (ברירת מחדל): רק סופר – לא נכתב כלום (promo, cxPromoX, cxPromo)', async () => {
+    const r = await pin({ run: R1, items: ITEMS(), snap: snapAll });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.equal(r.body.dry, true);
+    const n = r.body.n;
+    assert.deepEqual([n.new, n.link, n.amb, n.off, n.conf, n.ro, n.miss, n.upd, n.same], [5, 1, 1, 1, 1, 2, 1, 0, 0], JSON.stringify(n));
+    assert.equal((await D('promo/cx_701').get()).exists, false);
+    assert.equal((await adm().collection(`b/${B}/cxPromoX`).get()).size, 0);
+    assert.equal((await D('cxPromo/ap1').get()).get('xid'), undefined);
+    assert.equal((await ok('cxBotTok', MB, { op: 'info' })).piDry, true);
+  });
+
+  it('כתיבה: סוג 1 מותאם → חל בקופה; התאמה חלקית / מדרגות → לצפייה; עתידי → כבוי; קישור בשם; ספק / לא פעיל / רשומה לא מיובאת – לא נוגעים', async () => {
+    assert.equal((await call('cxBotTok', E1, { op: 'promoInDry', on: false })).status !== 'OK', true, 'לא עובד');
+    assert.equal((await ok('cxBotTok', MB, { op: 'promoInDry', on: false })).piDry, false);
+    const r = await pin({ run: R1, items: ITEMS(), snap: snapAll });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.equal(r.body.dry, false);
+    assert.deepEqual([r.body.n.new, r.body.n.link, r.body.n.amb, r.body.n.off, r.body.n.conf, r.body.n.ro, r.body.n.miss], [5, 1, 1, 1, 1, 2, 1]);
+    const p = async (id) => (await D('promo/' + id).get()).data();
+    const a = await p('cx_701');
+    assert.deepEqual([a.src, a.xid, a.type, a.cnt, a.price, a.on, a.ro, a.pids.join(), a.n], ['cx', '701', 'nForX', 2, 1200, true, false, 'x1', 'מבצע 701']);
+    assert.ok(!('crAt' in a) && !('cx' in a), 'בלי crAt ובלי cx:q');
+    const b2 = await p('cx_702');
+    assert.deepEqual([b2.type, b2.ro, b2.miss, b2.why, b2.price], ['cxFix', true, ['203'], ['miss'], undefined]);
+    const c = await p('cx_703');
+    assert.deepEqual([c.type, c.price, c.pids.join(), c.ro], ['fixed', 590, 'x2,x4', false]);
+    assert.deepEqual([(await p('cx_707')).type, (await p('cx_707')).ro], ['cxTier', true]);
+    assert.deepEqual([(await p('cx_708')).on, (await p('cx_708')).ro], [false, false], 'עתידי – כבוי עד התאריך');
+    for (const id of ['cx_704', 'cx_705', 'cx_706']) assert.equal((await D('promo/' + id).get()).exists, false, id);
+    assert.deepEqual(await p('ap1'), APP, 'מבצע האפליקציה לא נגעו בו');
+    assert.deepEqual(await p('cx_999'), OTHER, 'רשומה בלי src:cx לא נדרסת');
+    const x4 = (await D('cxPromoX/704').get()).data();
+    assert.deepEqual([x4.app, x4.lnk, x4.imp], ['ap1', 'name', undefined]);
+    assert.equal((await D('cxPromo/ap1').get()).get('xid'), '704');
+    assert.equal((await D('cxPromoX/705').get()).exists, false, 'ספק – לא נשמר, נבדק שוב בריצה הבאה');
+    // ריצה חוזרת – 0 חדשים
+    const r2 = await pin({ run: R1, items: ITEMS(), snap: snapAll });
+    assert.deepEqual([r2.body.n.new, r2.body.n.upd, r2.body.n.same, r2.body.n.link, r2.body.n.amb], [0, 0, 6, 0, 1], JSON.stringify(r2.body.n));
+    // מבצע מכספית במנוע הקופה: 2 יחידות ב-12 ₪
+    const PP = require('../functions/lib/pos-promo.js');
+    assert.equal(PP.apply([{ pid: 'x1', qty: 2, unit: 900 }], [Object.assign({ id: 'cx_701' }, a)], { at: Date.now() }).lines[0].pdisc, 600);
+    assert.equal(PP.apply([{ pid: 'x1', qty: 2, unit: 900 }], [Object.assign({ id: 'cx_702' }, b2)], { at: Date.now() }).lines[0].pdisc, 0, 'לצפייה – לא חל');
+  });
+
+  it('לא חוזר לכספית: promoQ לא מחזיר מבצע מיובא (גם עם cx:q), promoMark p → promo-ro; pqPlan → cx', async () => {
+    await D('promo/cx_703').update({ cx: 'q', crAt: Date.now() + 7200e3 });
+    const q = await bot(TI, { ver: '0.1.32', op: 'promoQ', max: 50 });
+    assert.equal(q.code, 200, JSON.stringify(q.body));
+    assert.equal(q.body.halted, undefined, 'לא עצור – הבדיקה אמיתית');
+    assert.ok(!q.body.list.concat(q.body.man).some((x) => /^cx_/.test(x.id)), JSON.stringify(q.body));
+    assert.equal((await bot(TI, { ver: '0.1.32', op: 'promoMark', id: 'cx_703', st: 'p', nm: 'x', run: R1 })).body.reason, 'promo-ro');
+    assert.equal((await D('cxPromo/cx_703').get()).exists, false);
+    assert.deepEqual(BOT.pqPlan('cx_1', { src: 'cx', n: 'x', type: 'fixed', price: 100, on: true, pids: ['a'] }, today, ['1']), { why: 'cx' });
+    await D('promo/cx_703').update({ cx: FieldValueDel(), crAt: FieldValueDel() });
+  });
+
+  it('שינוי בכספית: מבצע מיובא → upd; מבצע של האפליקציה → רק chg (בלי לגעת ברשומה); לא פעיל אחרי ייבוא → מתעדכן כבוי', async () => {
+    const r = await pin({ run: R1, items: [it0('701', { val: 11 }), it0('704', { nm: 'מבצע מהאפליקציה', val: 13 }), it0('702', { act: false, it: [{ c: '201' }, { c: '203' }] })], snap: undefined });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.n.upd, r.body.n.chg], [2, 1]);
+    assert.equal((await D('promo/cx_701').get()).get('price'), 1100);
+    assert.equal((await D('promo/cx_702').get()).get('on'), false);
+    assert.ok(Number.isInteger((await D('cxPromoX/704').get()).get('chg')));
+    assert.deepEqual((await D('promo/ap1').get()).data(), APP);
+  });
+
+  it('נמחק בכספית: רק אחרי שתי ריצות מלאות רצופות (פעם אחת לכל run); ריצה חלקית / tot שונה – כלום; חזרה מנקה; אף פעם לא מוחקים', async () => {
+    const miss = IDS.filter((q) => q !== '701' && q !== '704');
+    let r = await pin({ run: R2, items: [], snap: { ids: miss, tot: miss.length, full: true } });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.n.nf, r.body.n.gone], [2, 0]);
+    r = await pin({ run: R2, items: [], snap: { ids: miss, tot: miss.length, full: true } });
+    assert.deepEqual([r.body.n.nf, r.body.n.gone], [0, 0], 'אותה ריצה – לא נספר פעמיים');
+    r = await pin({ run: R3, items: [], snap: { ids: miss, tot: miss.length + 1, full: true } });
+    assert.deepEqual([r.body.full, r.body.n.nf, r.body.n.gone], [false, 0, 0], 'tot לא תואם – לא מלא');
+    r = await pin({ run: R3, items: [], snap: { ids: miss, tot: miss.length, full: false } });
+    assert.deepEqual([r.body.n.nf, r.body.n.gone], [0, 0]);
+    assert.equal((await D('promo/cx_701').get()).get('on'), true);
+    r = await pin({ run: R4, items: [], snap: { ids: miss, tot: miss.length, full: true } });
+    assert.equal(r.body.n.gone, 2);
+    const g = (await D('promo/cx_701').get()).data();
+    assert.deepEqual([g.on, Number.isInteger(g.gone), g.type], [false, true, 'nForX'], 'נשמר, כבוי ומסומן');
+    assert.ok(Number.isInteger((await D('cxPromoX/704').get()).get('gone')));
+    assert.deepEqual((await D('promo/ap1').get()).data(), APP, 'מבצע האפליקציה – רק סימון ב-cxPromoX');
+    r = await pin({ run: R5, items: [], snap: snapAll });
+    assert.equal(r.body.n.back, 2);
+    const b = (await D('promo/cx_701').get()).data();
+    assert.deepEqual([b.on, b.gone], [true, undefined]);
+    assert.equal((await D('cxPromoX/704').get()).get('gone'), undefined);
+  });
+
+  it('piPromo (תמחור): מבצע מכספית – לא עריכה / צירוף / הוצאה (promo-ro), לא מוצע לצירוף, מוצג עם xs/ro ו-ed:false; המזהים cx_ שמורים', async () => {
+    const pr = (d) => call('piPromo', MB, d);
+    const before0 = (await D('promo/cx_701').get()).data();
+    for (const id of ['cx_701', 'cx_702']) {
+      assert.equal((await pr({ op: 'set', id, pid: 'x1', p: { n: 'x', type: 'nForX', cnt: 2, price: 900, on: true } })).reason, 'promo-ro', id);
+      assert.equal((await pr({ op: 'att', id, pid: 'x4' })).reason, 'promo-ro', id);
+      assert.equal((await pr({ op: 'det', id, pid: 'x1' })).reason, 'promo-ro', id);
+    }
+    await D('promo/other').set(Object.assign({}, before0, { xid: '1' }));
+    assert.equal((await pr({ op: 'att', id: 'other', pid: 'x4' })).reason, 'promo-ro', 'src:cx גם במזהה אחר');
+    assert.equal((await pr({ op: 'set', id: 'cx_998', pid: 'x1', p: { n: 'x', type: 'fixed', price: 100, on: true } })).reason, 'promo-ro');
+    assert.deepEqual((await D('promo/cx_701').get()).data(), before0, 'לא השתנה');
+    const g = await pr({ op: 'get', pids: ['x1'] });
+    assert.equal(g.status, 'OK', g.text);
+    const v = g.result.pr.find((x) => x.id === 'cx_701'), w = g.result.pr.find((x) => x.id === 'cx_702'), a = g.result.pr.find((x) => x.id === 'ap1');
+    assert.deepEqual([v.ed, v.xs, v.ro, w.ed, w.xs, w.ro], [false, 'cx', false, false, 'cx', true]);
+    assert.deepEqual([a.ed, a.xs, a.ro], [true, undefined, undefined], 'מבצע רגיל – כמו קודם');
+    assert.ok(!g.result.all.some((x) => ['cx_701', 'cx_702', 'cx_703', 'other'].includes(x.id)), 'לא מוצעים לצירוף: ' + JSON.stringify(g.result.all.map((x) => [x.id, x.xs])));
+    assert.ok(g.result.all.some((x) => x.id === 'ap1'), 'מבצע רגיל – מוצע לצירוף כמו קודם');
+    await D('promo/other').delete();
+  });
+
+  it('סבב בדיקה 1: מבצע מהאפליקציה בשם הזה במצב p (גם צעיר) / m → ספק: לא מייבאים, לא שומרים cxPromoX; x לא נחשב; לא פעיל לא "תופס" קישור', async () => {
+    await D('cxPromo/apP').set({ st: 'p', nm: 'תקוע', at: Date.now(), run: 'r', dev: 'd' });
+    await D('cxPromo/apM').set({ st: 'm', nm: 'בבדיקה', at: 1, run: 'r', dev: 'd' });
+    await D('cxPromo/apX').set({ st: 'x', nm: 'שוחרר', at: 1, run: 'r', dev: 'd' });
+    await D('cxPromo/apD').set({ st: 'd', nm: 'ישן כבוי', at: 1, run: 'r', dev: 'd' });
+    const r = await pin({ run: R1, items: [it0('721', { nm: 'תקוע' }), it0('722', { nm: 'בבדיקה' }), it0('723', { nm: 'שוחרר' }), it0('724', { nm: 'ישן כבוי', act: false })] });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.n.amb, r.body.n.new, r.body.n.off, r.body.n.link], [2, 1, 1, 0], JSON.stringify(r.body.n));
+    for (const x of ['721', '722', '724']) { assert.equal((await D('promo/cx_' + x).get()).exists, false, x); assert.equal((await D('cxPromoX/' + x).get()).exists, false, x); }
+    assert.equal((await D('promo/cx_723').get()).get('src'), 'cx', 'שוחרר (x) – לא נוצר בכספית מהאפליקציה, מייבאים');
+    assert.equal((await D('cxPromo/apD').get()).get('xid'), undefined, 'לא פעיל – לא מקשר');
+    // אחרי שהמצב מתיישב ל-d – הריצה הבאה מקשרת (ולא מייבאת)
+    await D('cxPromo/apP').update({ st: 'd' });
+    const r2 = await pin({ run: R1, items: [it0('721', { nm: 'תקוע' })] });
+    assert.equal(r2.body.n.link, 1);
+    assert.equal((await D('cxPromoX/721').get()).get('app'), 'apP');
+  });
+
+  it('סבב בדיקה 1: ברקוד קצר / קוד לא תקין לא דוחים את המנה – נזרקים ונספרים (drop); רשימה מעל 3000 – נקלטת בלי gone', async () => {
+    const r = await pin({ run: R1, items: [it0('731', { it: [{ c: '201', b: '12' }] }), it0('732', { it: [{ c: 'a b' }] })] });
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.equal(r.body.n.drop, 2);
+    assert.deepEqual([(await D('promo/cx_731').get()).get('ro'), (await D('promo/cx_731').get()).get('type')], [false, 'nForX'], 'הברקוד הפגום נזרק, הקוד הותאם');
+    assert.deepEqual((await D('promo/cx_732').get()).get('why'), ['items', 'no-items']);
+    const big = Array.from({ length: 3001 }, (_, i) => String(100000 + i));
+    const r2 = await pin({ run: R2, items: [it0('733')], snap: { ids: big, tot: 3001, full: true } });
+    assert.equal(r2.code, 200, JSON.stringify(r2.body));
+    assert.deepEqual([r2.body.full, r2.body.n.new, r2.body.n.nf, r2.body.n.gone], [false, 1, 0, 0]);
+  });
+
+  it('מבצע מיובא חל בכל המקומות (החלטת בעל העסק 17.12) – הזמנות (ordPromos) מדלגות עליו רק אם promoInAll כבוי (מנהל בלבד)', async () => {
+    const has = async () => { const r = await call('ordPromos', MB, {}); assert.equal(r.status, 'OK', r.text); return r.result.L.some((p) => p.id === 'cx_701'); };
+    assert.equal((await D('promo/cx_701').get()).get('on'), true);
+    assert.equal(await has(), true, 'ברירת מחדל: בכל המקומות');
+    assert.equal((await ok('cxBotTok', MB, { op: 'info' })).piAll, true);
+    assert.ok((await call('ordPromos', MB, {})).result.L.some((p) => p.id === 'ap1'), 'מבצע רגיל – כמו קודם');
+    assert.notEqual((await call('cxBotTok', E1, { op: 'promoInAll', on: false })).status, 'OK', 'לא עובד');
+    assert.equal((await ok('cxBotTok', MB, { op: 'promoInAll', on: false })).piAll, false);
+    assert.equal(await has(), false);
+    await ok('cxBotTok', MB, { op: 'promoInAll', on: true });
+    assert.equal(await has(), true);
+  });
+
+  it('קלט לא תקין נדחה; דיווח promoIn – מספרים בלבד ב-private/cxbot ובכרטיס (info.pi)', async () => {
+    const bad = async (body, why) => assert.equal((await pin(Object.assign({ run: R1 }, body))).body.reason, why, JSON.stringify(body).slice(0, 80));
+    await bad({ items: Array.from({ length: 26 }, (_, i) => it0(String(800 + i))) }, 'bad-items');
+    await bad({ items: [Object.assign(it0('801'), { secret: 1 })] }, 'bad-items');
+    await bad({ items: [it0('801'), it0('801')] }, 'bad-items');
+    await bad({ items: [it0('801')], snap: { ids: ['802'], tot: 1, full: true } }, 'bad-snap');
+    await bad({ items: [], snap: { ids: ['1', '1'], tot: 2, full: true } }, 'bad-snap');
+    await bad({ items: [] }, 'bad-items');
+    await bad({ items: [it0('801')], x: 1 }, 'bad-field');
+    assert.equal((await pin({ run: 'a b', items: [it0('801')] })).body.reason, 'bad-run');
+    assert.equal((await D('promo/cx_801').get()).exists, false);
+    const rp = await bot(TI, { ver: '0.1.60', op: 'report', kind: 'promoIn', run: R1, st: 'ok', dry: false, n: { new: 5, ro: 2, tot: 80, nm: 'שם', x: -1 } });
+    assert.equal(rp.code, 200, JSON.stringify(rp.body));
+    const pi = (await dev(B)).pi;
+    assert.deepEqual([pi.st, pi.dry, pi.n], ['ok', false, { new: 5, ro: 2, tot: 80 }]);
+    assert.deepEqual((await ok('cxBotTok', MB, { op: 'info' })).pi.n, { new: 5, ro: 2, tot: 80 });
+    assert.equal((await bot(TI, { ver: '0.1.60', op: 'report', kind: 'promoIn', run: R1, st: 'ok', nm: 'x' })).body.reason, 'bad-field');
+    await ok('cxBotTok', MB, { op: 'promoInDry', on: true });
+    assert.equal((await D('cxcfg/main').get()).get('promoInDry'), true);
+  });
+});
+function FieldValueDel() { return require(require.resolve('firebase-admin/firestore', { paths: [FN] })).FieldValue.delete(); }

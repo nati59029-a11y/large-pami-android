@@ -447,6 +447,38 @@ describe('posPark, posDoc, posPromo, כללים', () => {
     assert.deepEqual([o1.n, o1.cx, o1.crAt], ['ישן 2', 'q', undefined], 'ישן נשאר ישן');
   });
 
+  it('שלב 3: מבצע מכספית (src:cx) – לא עריכה / הפעלה / שכפול (promo-ro); המזהים cx_ שמורים; מבצע רגיל – כמו קודם; לא נכתב דבר', async () => {
+    const cx = { src: 'cx', xid: '501', n: 'מכספית', type: 'fixed', price: 3000, pids: ['p1'], on: true, ro: false, at: 1 };
+    await set('promo/cx_501', cx);
+    await set('promo/odd', Object.assign({}, cx, { xid: '9' })); // src:cx גם במזהה אחר
+    for (const id of ['cx_501', 'odd']) {
+      assert.equal(R(await call('posPromo', MGR, { op: 'on', id, on: false })), 'promo-ro', id);
+      assert.equal(R(await call('posPromo', MGR, { op: 'dup', id, from: '2027-01-01', to: '2027-01-07' })), 'promo-ro', id);
+      assert.equal(R(await call('posPromo', MGR, { op: 'set', id, p: { n: 'x', type: 'fixed', price: 100, pids: ['p1'], on: true } })), 'promo-ro', id);
+    }
+    assert.equal(R(await call('posPromo', MGR, { op: 'set', id: 'cx_777', p: { n: 'x', type: 'fixed', price: 100, pids: ['p1'], on: true } })), 'promo-ro', 'מזהה שמור לייבוא');
+    assert.equal(await get('promo/cx_777'), null);
+    assert.deepEqual(await get('promo/cx_501'), cx, 'לא השתנה');
+    assert.deepEqual(await get('promo/odd'), Object.assign({}, cx, { xid: '9' }));
+    // המבצע מכספית חל בקופה (סוג 1, ro:false): 49.90 → 30.00
+    assert.equal(R(await call('posSale', CASH, sale({ pays: [{ m: 'cash', amt: 3000 }] }))), 'ok');
+    const c = await call('posPromo', MGR, { op: 'set', p: { n: 'רגיל', type: 'pct', pct: 5, pids: ['p2'], on: true } });
+    assert.equal(R(c), 'ok');
+    assert.equal(R(await call('posPromo', MGR, { op: 'on', id: c.r.id, on: false })), 'ok', 'מבצע רגיל – כמו קודם');
+  });
+
+  it('שלב 3: posSale קורא את כל המבצעים (עמודים) – גם מעבר ל-500 (עד אז limit(500) השמיט בשקט)', async () => {
+    await prep(async (d) => {
+      for (let k = 0; k < 3; k++) {
+        const b = d.batch();
+        for (let i = k * 400; i < (k + 1) * 400 && i < 1005; i++) b.set(d.doc(P('promo/f' + String(i).padStart(5, '0'))), { n: 'ישן ' + i, type: 'pct', pct: 1, pids: ['p9'], on: false });
+        await b.commit();
+      }
+    });
+    await set('promo/zz-late', { n: 'אחרון', type: 'pct', pct: 10, pids: ['p1'], on: true });
+    assert.equal(R(await call('posSale', CASH, sale({ pays: [{ m: 'cash', amt: 4491 }] }))), 'ok', 'המבצע ה-1006 (לפי המזהה) חל: 4990 − 10%');
+  });
+
   it('(9) אין פעולה שמוחקת מסמך: כתיבה / מחיקה ישירה נדחית לכל תפקיד; אין קריאת delete בקוד של ש2', async () => {
     const s = await sell(CASH);
     await call('posPark', CASH, { op: 'save', dev: 'K1', id: 'parkxxxx', lines: [L()] });

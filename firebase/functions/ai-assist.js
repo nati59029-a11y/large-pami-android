@@ -276,7 +276,7 @@ async function recProf(db, w) {
 async function recPromo(db, w) {
   const now = Date.now();
   const OPR = require('./lib/ord-promo');
-  const act = OPR.live((await db.collection('promo').limit(500).get()).docs.map((d) => Object.assign({}, d.data(), { id: d.id })), { at: now }).filter((p) => p.clubOnly !== true && !p.custGrp);
+  const act = OPR.live(await require('./lib/promo-read').all(db, { who: 'ai-assist' }), { at: now }).filter((p) => p.clubOnly !== true && !p.custGrp);
   const P = new Map();
   for (const p of act) for (const L of [p.pids, p.buy, p.get]) for (const pid of Array.isArray(L) ? L : []) if (!P.has(pid)) P.set(pid, p);
   if (!P.size) return { L: [], n: act.length };

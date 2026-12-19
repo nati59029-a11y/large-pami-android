@@ -1223,7 +1223,8 @@ function priceRun(w, items, raw, pc, pd, br, costs, keep, floorOk) {
 // promoPre – לפני priceRun: שורה שהמחיר שנשלח בה הוא מחיר המבצע (או המחיר הרגיל / בלי מחיר) נשלחת ל-priceRun בלי מחיר, כך שבדיקת המינימום של העובד
 // רצה על המחיר הרגיל; promoPost – אחריו: המחיר בשורה = מחיר המבצע, ו-it.pr = { id, n, op } (המבצע שהופעל והמחיר בלעדיו). מחיר אישי נמוך יותר – גובר (calc).
 // keep – שורות שלא השתנו בעריכה ושכבר יש להן pr: נשארות כמו שהן (שינוי מבצע אחר כך לא משנה הזמנה קיימת).
-async function promosOf(db) { const q = await db.collection('promo').limit(500).get(); return q.docs.map((d) => Object.assign({}, d.data(), { id: d.id })); }
+// שלב 3: כל המבצעים בעמודים, כולל מיובאים מכספית, חוץ מכש-promoInAll כבוי (lib/promo-read.js)
+async function promosOf(db) { return require('./lib/promo-read').all(db, { who: 'orders' }); }
 function promoPre(items, raw, pc, pd, br, promos, at, keep) {
   const raw2 = raw.map((x) => Object.assign({}, x));
   const L = items.map((it, i) => {

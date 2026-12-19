@@ -104,10 +104,10 @@ async function catalog(b) {
   const [ps, cs, pr] = await Promise.all([
     db.collection('prod').select('name', 'price', 'bp', 'on', 'q', 'r', 'cat', 'img').limit(CAT_MAX).get(),
     db.collection('cat').limit(300).get().catch(() => ({ docs: [] })),
-    db.collection('promo').limit(500).get().catch(() => ({ docs: [] })),
+    require('./lib/promo-read').all(db, { who: 'ord-web' }).catch(() => []), // שלב 3: בעמודים, בלי מבצעים מיובאים מכספית
   ]);
   const now = Date.now();
-  const promos = OPR.live(pr.docs.map((d) => Object.assign({}, d.data(), { id: d.id })), { at: now, br }).filter((p) => p.clubOnly !== true && !p.custGrp);
+  const promos = OPR.live(pr, { at: now, br }).filter((p) => p.clubOnly !== true && !p.custGrp);
   const L = ps.docs.map((d) => Object.assign({ id: d.id }, d.data())).filter((p) => p.on !== false && typeof p.name === 'string' && p.name.trim() && brPrice(p, br) > 0);
   const R = OPR.calc(L.map((p) => ({ pid: p.id, cat: p.cat, qty: 1, base: brPrice(p, br), def: brPrice(p, br), elig: true })), promos, { at: now, br });
   const items = L.map((p, i) => {
