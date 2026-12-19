@@ -103,10 +103,11 @@ describe('6ה – פונקציות: הוספת עובד, דרגות ומתגים
     assert.equal((await getDoc(`b/${A}/staff/${OLD}`)).active, false);
     assert.equal((await call('setStaffActive', MGR, { uid: OLD, active: true })).status, 'OK');
   });
-  it('עקיפה: עובד או מנהל עסק קוראים ל-setStaffPerms / setBusinessRanks – נחסם, ולא השתנה כלום', async () => {
-    for (const u of [NOEXP, MGR]) {
-      assert.equal((await call('setStaffPerms', u, { bizId: A, uid: NOEXP, perms: { expR: true } })).reason, 'not-superadmin');
-      assert.equal((await call('setBusinessRanks', u, { bizId: A, ranks: [] })).reason, 'not-superadmin');
+  // 19.12.2026 (שלב 1): מנהל העסק כן קובע הרשאות ודרגות לעובדים בעסק שלו (owner-perms.test.js). עובד – נחסם
+  it('עקיפה: עובד קורא ל-setStaffPerms / setBusinessRanks – נחסם, ולא השתנה כלום', async () => {
+    for (const u of [NOEXP]) {
+      assert.equal((await call('setStaffPerms', u, { bizId: A, uid: NOEXP, perms: { expR: true } })).reason, 'manager-only');
+      assert.equal((await call('setBusinessRanks', u, { bizId: A, ranks: [] })).reason, 'manager-only');
     }
     assert.equal((await getDoc(`b/${A}/staff/${NOEXP}`)).perms.expR, false);
   });

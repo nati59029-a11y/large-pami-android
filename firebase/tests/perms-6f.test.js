@@ -191,7 +191,7 @@ describe('6ו – שרת: setStaffPerms עם "רואה רק את שלו"', () =>
     assert.equal((await call('setStaffPerms', SUPER, { bizId: A, uid: OLD, perms: { expR: 'OWN' } })).reason, 'bad-perms');
   });
   it('עקיפה: עובד או מנהל העסק קובעים "רק שלו" / "הכול" – not-superadmin, ולא השתנה כלום', async () => {
-    for (const u of [OWN, MGR]) assert.equal((await call('setStaffPerms', u, { bizId: A, uid: OWN, perms: { expR: true } })).reason, 'not-superadmin');
+    for (const u of [OWN]) assert.equal((await call('setStaffPerms', u, { bizId: A, uid: OWN, perms: { expR: true } })).reason, 'manager-only'); // 19.12.2026: מנהל העסק כן רשאי (owner-perms.test.js)
     assert.equal((await getDoc(`b/${A}/staff/${OWN}`)).perms.expR, 'own');
   });
 });

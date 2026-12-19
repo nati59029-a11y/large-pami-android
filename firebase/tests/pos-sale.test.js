@@ -907,10 +907,10 @@ describe('קופה למנהל – רק לפי המתג שמנהל־על הדלי
   });
 
   it('רק מנהל־על מדליק קופה: מנהל עסק לא מדליק pos לעצמו או לעובד; אין קיצור דרך מהאפליקציה', async () => {
-    for (const uid of [MGR0, CASH, LEAD]) {
-      assert.equal(R(await bizF('setStaffPerms', MGR, { bizId: A, uid, perms: { pos: true } })), 'not-superadmin');
-      assert.equal(R(await bizF('setStaffPerms', MGR0, { bizId: A, uid, perms: { pos: true, posMgr: true } })), 'not-superadmin');
-    }
+    // 19.12.2026 (שלב 1): מנהל העסק קובע קופה לעובדים כשתוספת pos דלוקה (owner-perms.test.js), אבל לא לעצמו ולא למנהל אחר
+    assert.equal(R(await bizF('setStaffPerms', MGR, { bizId: A, uid: MGR0, perms: { pos: true } })), 'is-admin');
+    assert.equal(R(await bizF('setStaffPerms', MGR0, { bizId: A, uid: MGR0, perms: { pos: true, posMgr: true } })), 'self');
+    assert.equal(R(await bizF('setStaffPerms', MGR0, { bizId: A, uid: MGR, perms: { pos: true, posMgr: true } })), 'is-admin');
     assert.equal((await get(`admins/${MGR0}`)).perms, undefined);
     // כתיבה ישירה למסמכי admins / staff – נחסמת בחוקים
     await assertFails(fsu(MGR0).doc(P('admins/' + MGR0)).set({ perms: { pos: true } }, { merge: true }));

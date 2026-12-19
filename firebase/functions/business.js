@@ -10,6 +10,8 @@
 //   מנהל העסק (בתוך העסק שלו בלבד):   setStaffActive (השבתה והחזרה של עובד קיים).
 //                                     setStaffPrc (מנהל העסק: המתג prc או yl של עובד – 12.11.2026, הורחב 19.11.2026).
 //                                     setStaffTkS (המתג tkS "שליחת משימות" בלבד, legacy וגם b – 19.11.2026).
+//                                     setBusinessRanks, setStaffPerms (19.12.2026, שלב 1 – גם מנהל העסק: רק עובדים בעסק שלו, לא את עצמו ולא מנהל;
+//                                       מתגים של תוספת כבויה – נשאר הערך הקודם). setOwnFeatures – תוספות סטנדרטיות בלבד (OWNER_FEATS).
 // כל פעולה נרשמת ב-b/{bizId}/audit (by, t, act, note). bizId של משתמש רגיל נקבע בשרת בלבד (requireStaff).
 // כניסה ראשונה (שלב 6ג, עדכון חוזה 9, החלטת המשתמש "א"): אין קוד חד־פעמי ואין שליחת מייל בשרת.
 //   השרת יוצר חשבון Auth בלי סיסמה ומחזיר את המייל שנשמר. האפליקציה שולחת למייל הזה את המייל המובנה של Firebase
@@ -438,10 +440,25 @@ async function bizB(bizId) {
   if (biz.dataRoot === 'legacy') throw new HttpsError('failed-precondition', 'בעסק במצב legacy מנהלים עובדים כמו היום', { reason: 'legacy-biz' });
   return biz;
 }
+// 19.12.2026 (שלב 1, החלטת בעל המוצר 16): הרשאות ודרגות – מנהל־על (כמו קודם, bizId בקלט) או מנהל העסק (admins/{uid}) בעסק שלו בלבד.
+// מנהל העסק: העסק נקבע בשרת (requireStaff; bizId של עסק אחר בקלט = foreign-biz), רק עסק במבנה b.
+async function requireSuperOrMgr(request) {
+  const uid = request.auth && request.auth.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'צריך להתחבר לאפליקציה', { reason: 'not-signed-in' });
+  if (await T.isSuper(uid)) return { by: uid, bizId: bizIdOf(inputObject(request)), sup: true };
+  const who = await requireStaff(request);
+  if (who.role !== 'manager' || !who.admin || !who.admin.exists) throw deny('manager-only', 'הפעולה מותרת למנהל העסק בלבד');
+  if (who.biz.dataRoot === 'legacy') throw new HttpsError('failed-precondition', 'בעסק במצב legacy מנהלים עובדים כמו היום', { reason: 'legacy-biz' });
+  return { by: who.uid, bizId: who.bizId, sup: false, who };
+}
+// מתגי הרשאה ששייכים לתוספת: כשהתוספת כבויה בעסק, מנהל העסק לא משנה אותם (נשאר הערך הקודם). show* – ברירת מחדל מוצג (loadBiz)
+const PERM_FEAT = Object.freeze({ pos: ['pos'], posMgr: ['pos'], prc: ['shelf', 'orders'], crd: ['shelf', 'orders'], sav: ['shelf', 'orders'], dlv: ['orders'], ord: ['orders'], ordP: ['orders'], yl: ['yemot'], bake: ['bake'], hsA: ['suppliers'], hsD: ['suppliers'], sp: ['sp'], s3m: ['store3d'], tkS: ['tasks'], shf: ['tasks'], lbl: ['showLbl'], edb: ['showEdb'] });
+const permFeatOn = (biz, k) => !PERM_FEAT[k] || PERM_FEAT[k].some((f) => biz.features && biz.features[f] === true);
 async function setBusinessRanks(request) {
-  const by = await requireSuper(request);
+  const g = await requireSuperOrMgr(request);
+  const by = g.by;
   const input = inputObject(request);
-  const bizId = bizIdOf(input);
+  const bizId = g.bizId;
   const ranks = cleanRanks(input.ranks);
   await bizB(bizId);
   // 7: הדרגות וה-audit באותה אצווה (כמו setStaffPerms), כדי שלא יישמרו דרגות בלי רישום
@@ -462,15 +479,23 @@ async function rankOf(bizId, rank) {
 }
 // setStaffPerms({bizId, uid, rank?, perms?}): rank בלי perms = המתגים של הדרגה (תבנית). perms = המתגים שנשלחו (גוברים על הדרגה).
 async function setStaffPerms(request) {
-  const by = await requireSuper(request);
+  const g = await requireSuperOrMgr(request);
+  const by = g.by;
   const input = inputObject(request);
-  const bizId = bizIdOf(input);
+  const bizId = g.bizId;
   const uid = typeof input.uid === 'string' ? input.uid : '';
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) throw bad('bad-uid', 'מזהה משתמש לא תקין');
+  // 19.12.2026: מנהל העסק – רק uid / rank / perms (בלי role או שדה אחר), לא את עצמו
+  if (!g.sup) {
+    if (!Object.keys(input).every((k) => ['uid', 'perms', 'rank'].includes(k))) throw bad('bad-input', 'שדה לא מוכר');
+    if (uid === by) throw new HttpsError('failed-precondition', 'אי אפשר לשנות את ההרשאות של עצמך', { reason: 'self' });
+    if (await T.isSuper(uid)) throw new HttpsError('failed-precondition', 'למנהל העסק יש את כל ההרשאות', { reason: 'is-admin' });
+  }
   const biz = await bizB(bizId);
   // 18.11.2026 (הכרעת בעל העסק): קופה למנהל העסק – רק מנהל־על, ורק pos / posMgr (admins/{uid}.perms). שאר ההרשאות של מנהל לא נקבעות כאן.
   const aRef0 = getFirestore().doc(T.bizRef(biz, 'admins/' + uid));
   const a0 = await aRef0.get();
+  if (a0.exists && !g.sup) throw new HttpsError('failed-precondition', 'למנהל העסק יש את כל ההרשאות. את הקופה למנהל קובע מנהל המערכת', { reason: 'is-admin' });
   if (a0.exists) {
     const p = input.perms;
     const okIn = Object.keys(input).every((k) => ['bizId', 'uid', 'perms', 'rank'].includes(k)) && (input.rank === undefined || input.rank === '');
@@ -494,10 +519,16 @@ async function setStaffPerms(request) {
   const [s, a] = await Promise.all([sRef.get(), db.doc(T.bizRef(biz, 'admins/' + uid)).get()]);
   if (!s.exists) throw new HttpsError('not-found', 'העובד לא נמצא בעסק', { reason: 'no-staff' });
   if (a.exists) throw new HttpsError('failed-precondition', 'למנהל העסק יש את כל ההרשאות', { reason: 'is-admin' });
+  if (!g.sup && s.get('role') === 'manager') throw new HttpsError('failed-precondition', 'למנהל העסק יש את כל ההרשאות', { reason: 'is-admin' });
   // 19.11.2026 (הכרעת בעל העסק): החלת דרגה בלבד (בלי perms) לא נוגעת במתגים שמנהל העסק בוחר לכל עובד (MGR_KEYS) – נשאר מה שיש לעובד
   if (input.perms === undefined) {
     const old = s.get('perms');
     for (const k of MGR_KEYS) perms[k] = !!(old && typeof old === 'object' && !Array.isArray(old) && old[k] === true);
+  }
+  // 19.12.2026: מנהל העסק – מתג של תוספת כבויה (למשל קופה בלי pos) לא משתנה: נשאר מה שהיה לעובד (בלי perms – ברירת המחדל)
+  if (!g.sup) {
+    const old = s.get('perms'), has = !!old && typeof old === 'object' && !Array.isArray(old);
+    for (const k of Object.keys(PERM_FEAT)) if (!permFeatOn(biz, k)) perms[k] = has ? old[k] === true : R.DEFAULT_PERMS[k] === true;
   }
   const upd = { perms };
   if (input.rank !== undefined) upd.rank = r ? r.id : '';
@@ -571,6 +602,32 @@ async function setStaffTkS(request) {
     tx.set(auditRef(who.bizId), auditData(who.uid, 'setStaffTkS', uid + '=' + on));
   });
   return { ok: true, uid, tkS: on };
+}
+
+// ---------- setOwnFeatures (19.12.2026, שלב 1, החלטת בעל המוצר 19): מנהל העסק מדליק/מכבה לבד תוספות סטנדרטיות ----------
+// רק המפתחות ב-OWNER_FEATS (רשימה סגורה); כל מפתח אחר – נדחה (not-owner-feature), גם אם הוא תוספת מוכרת. אותה כתיבה כמו setBusinessFeatures
+// (features.<k> במסמך העסק) ו-audit. רק מנהל העסק (admins/{uid}) או מנהל־על בתוך העסק; עובד – נדחה. לארג' פעמי במצב legacy – נדחה.
+const OWNER_FEATS = Object.freeze(['suppliers', 'tasks', 'cashClose', 'orders', 'groups', 'shelf', 'scan', 'showHs', 'showAct', 'showEnt']);
+async function setOwnFeatures(request) {
+  const who = await requireStaff(request);
+  if (who.role !== 'manager') throw deny('manager-only', 'הפעולה מותרת למנהל העסק בלבד');
+  if (who.biz.dataRoot === 'legacy' || !who.biz.exists) throw new HttpsError('failed-precondition', 'בעסק הזה התוספות נקבעות דרך מנהל המערכת', { reason: 'legacy-biz' });
+  const input = inputObject(request);
+  if (!Object.keys(input).every((k) => k === 'features')) throw bad('bad-input', 'שדה לא מוכר');
+  const f = input.features;
+  if (!f || typeof f !== 'object' || Array.isArray(f) || !Object.keys(f).length || Object.keys(f).length > OWNER_FEATS.length) throw bad('bad-features', 'רשימת תוספות לא תקינה');
+  const upd = {};
+  for (const [k, v] of Object.entries(f)) {
+    if (!OWNER_FEATS.includes(k)) throw deny('not-owner-feature', 'את התוספת הזו מפעיל מנהל המערכת (בתשלום, לבקשה)');
+    if (typeof v !== 'boolean') throw bad('bad-features', 'ערך תוספת חייב להיות כן/לא');
+    upd['features.' + k] = v;
+  }
+  const b = getFirestore().batch();
+  b.update(getFirestore().doc('b/' + who.bizId), upd);
+  b.set(auditRef(who.bizId), auditData(who.uid, 'setOwnFeatures', Object.entries(f).map(([k, v]) => k + '=' + (v ? 'on' : 'off')).join(',')));
+  await b.commit();
+  const biz = await T.loadBiz(who.bizId);
+  return { ok: true, bizId: who.bizId, features: biz.features };
 }
 
 // ---------- סניפים, בנקים וכרטיסי אשראי (2026-11-08, חלק א') – מנהל־על בלבד ----------
@@ -902,6 +959,7 @@ exports.setBusinessRanks = onCall(wrap('setBusinessRanks', setBusinessRanks));
 exports.setStaffPerms = onCall(wrap('setStaffPerms', setStaffPerms));
 exports.setStaffPrc = onCall(wrap('setStaffPrc', setStaffPrc));
 exports.setStaffTkS = onCall(wrap('setStaffTkS', setStaffTkS));
+exports.setOwnFeatures = onCall(wrap('setOwnFeatures', setOwnFeatures));
 exports.addStaff = onCall(wrap('addStaff', addStaff));
 exports.setStaffActive = onCall(wrap('setStaffActive', setStaffActive));
 exports.setStaffName = onCall(wrap('setStaffName', setStaffName));

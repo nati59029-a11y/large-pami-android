@@ -266,14 +266,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const acme = await getDoc('b/acme');
   check('26 כשמכריחים את הכפתור להופיע אצל מנהל רגיל: רשימת העסקים נחסמת בחוקים, וכל פונקציית מנהל־על נדחית בשרת', forced.listErr && forced.rows === 0 && Object.entries(forced).filter(([k]) => /^(createBusiness|setBusiness|setYemot|logBusiness)/.test(k)).every(([, v]) => v === 'not-superadmin' || /אין לך הרשאת מנהל־על/.test(v)) && forced.patch === 403 && acme.status === 'active' && !(await getDoc('b/evil')), { forced, acmeStatus: acme.status });
   const listR = log2.find((r) => r.step === 'forced' && /\/documents\/b\?/.test(r.url));
-  // 7: מנהל עסק לא מוסיף עובדים ולא משנה דרגות/מתגים (6ה) – לא בממשק ולא בכוח
+  // 7: מנהל עסק לא מוסיף עובדים (6ה) – לא בממשק ולא בכוח. דרגות ומתגים – כן, בעסק שלו (19.12.2026)
   page.__step = 'staff-ma';
   await page.evaluate(() => { ADM.sa = 0; go('staff'); }); await wait(page, 1800);
   const ma = await page.evaluate(async () => { const r = { form: !!document.querySelector('form[data-f=admStaffAdd]'), perm: !!document.querySelector('[data-a=admPerm]'), rank: !!document.querySelector('[data-a=admRank]'), txt: /דרך מנהל המערכת/.test(document.getElementById('main').innerText) };
     for (const [n, d] of [['addStaff', { email: 'sneak@x.co', name: 'x' }], ['addStaff', { bizId: 'acme', email: 'sneak2@x.co', name: 'x' }], ['setBusinessRanks', { bizId: 'acme', ranks: [] }], ['setStaffPerms', { bizId: 'acme', uid: 'abcdefgh', perms: {} }]]) { try { await fnCall(n, d); r[n + JSON.stringify(d).length] = 'OK!'; } catch (e) { r[n + JSON.stringify(d).length] = e.reason || e.message; } }
     return r; });
   const sneak = (await listIds('b/acme/staff')).length;
-  check('26א מנהל עסק: אין טופס "הוספת עובד", אין "הרשאות" ואין דרגות; בכוח – addStaff, setBusinessRanks ו-setStaffPerms נדחים (not-superadmin), ולא נוסף עובד', !ma.form && !ma.perm && !ma.rank && ma.txt && Object.entries(ma).filter(([k]) => /^(add|set)/.test(k)).every(([, v]) => v === 'not-superadmin') && sneak === 0, { ma, staffInAcme: sneak });
+  // 19.12.2026 (שלב 1): מנהל העסק קובע לבד דרגות והרשאות לעובדים בעסק שלו (setBusinessRanks / setStaffPerms). הוספת עובד – עדיין רק מנהל־על
+  check('26א מנהל עסק: אין טופס "הוספת עובד" (בכוח – addStaff נדחה, not-superadmin, ולא נוסף עובד); יש דרגות; setBusinessRanks בעסק שלו עובר, setStaffPerms לעובד שלא קיים – no-staff', !ma.form && ma.rank && ma.txt && Object.entries(ma).filter(([k]) => /^add/.test(k)).every(([, v]) => v === 'not-superadmin') && Object.entries(ma).some(([k, v]) => /^setBusinessRanks/.test(k) && v === 'OK!') && Object.entries(ma).some(([k, v]) => /^setStaffPerms/.test(k) && v === 'no-staff') && sneak === 0, { ma, staffInAcme: sneak });
   check('27 בקשת הרשימה של מנהל רגיל נדחתה בחוקים (403)', listR && listR.status === 403, listR && { status: listR.status, url: decodeURIComponent(listR.url).replace(/^.*\/documents/, '/documents') });
   check('28 אין שגיאות JS אצל מנהל רגיל', log2.length > 0 && page.__errors.length === 0, page.__errors);
   await ctx.close();

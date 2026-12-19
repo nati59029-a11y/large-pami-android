@@ -575,8 +575,8 @@ describe('תמחור – לארג\' פעמי במצב legacy (שורש)', () => 
     assert.deepEqual((await get('staff/' + LE)).perms, Object.assign({}, DEF, { prc: false, yl: true }));
     assert.equal((await call('setStaffPrc', LP, { uid: LE, on: false, key: 'yl' })).reason, 'manager-only');
     assert.equal((await get('staff/' + LE)).perms.yl, true);
-    // setStaffPerms ב-legacy – עדיין נדחה (שאר ההרשאות לא משתנות מהאפליקציה)
-    assert.equal((await call('setStaffPerms', LM, { bizId: 'largpeami', uid: LE, perms: { prc: true } })).reason, 'not-superadmin');
+    // setStaffPerms ב-legacy – עדיין נדחה (שאר ההרשאות לא משתנות מהאפליקציה). 19.12.2026: מנהל העסק עובר את בדיקת התפקיד ונעצר ב-legacy
+    assert.equal((await call('setStaffPerms', LM, { bizId: 'largpeami', uid: LE, perms: { prc: true } })).reason, 'legacy-biz');
   });
 });
 

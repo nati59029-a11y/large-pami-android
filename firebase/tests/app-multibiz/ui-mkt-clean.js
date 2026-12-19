@@ -49,7 +49,12 @@ const SUN = 'M12 2.8v2.6';
     check('7 ＋: מתחת ל"הכנסת מסמכים" – "＋ הכנסה ידנית" ו"＋ הוצאה ידנית"', pl.doc && /הכנסה ידנית/.test(pl.i) && /הוצאה ידנית/.test(pl.e) && !pl.lg, pl);
     check('8 לחיצה על "הכנסה ידנית" / "הוצאה ידנית" פותחת את בחירת הקטגוריה בסוג המתאים', pi.t === 'inc' && pi.s === 'cat' && pi.cats > 0 && pe.t === 'exp' && pe.s === 'cat' && pe.cats > 0, { pi, pe });
     const misc = await page.evaluate(() => { const g = document.querySelector('header.top [data-v=settings] svg'); return { fp: bzFP(), pr: bzPromo(), title: document.title, gear: g ? g.innerHTML : '', shp: shpNew('p8').title }; });
-    check('9 קידומת קובץ, כותרת מבצע וכותרת הדף לפי שם העסק', misc.fp === 'מאפיית_הדגמה_' && misc.pr === 'מבצע במאפיית הדגמה!' && misc.shp === misc.pr && misc.title === 'מאפיית הדגמה', misc);
+    check('9 כותרת מבצע וכותרת הדף לפי שם העסק; קידומת קובץ באנגלית בלבד – שם בעברית = מזהה העסק (biz_o_)', misc.fp === 'biz_o_' && misc.pr === 'מבצע במאפיית הדגמה!' && misc.shp === misc.pr && misc.title === 'מאפיית הדגמה', misc);
+    // 19.12.2026 (שלב 1): שמות קבצים – אותיות לטיניות וספרות בלבד
+    const fp = await page.evaluate(() => { const b = SY.biz.brand, r = {}; for (const n of ['Pizza Roma 2', 'מאפיה Roma!', 'קפה 24']) { SY.biz.brand = { name: n }; r[n] = bzFP(); } const id = SY.bizId; SY.biz.brand = { name: 'קפה' }; SY.bizId = 'זזז'; try { r.none = bzFP(); } finally { SY.bizId = id; SY.biz.brand = b; } return r; });
+    check('9א קידומת קובץ: שם לטיני – השם (Pizza_Roma_2_), שם מעורב – רק החלק הלטיני (Roma_), בלי אותיות לטיניות – מזהה העסק; בלי מזהה – Business_', fp['Pizza Roma 2'] === 'Pizza_Roma_2_' && fp['מאפיה Roma!'] === 'Roma_' && fp['קפה 24'] === 'biz_o_' && Object.values(fp).every((v) => /^[A-Za-z0-9_]+$/.test(v)), fp);
+    const ar = await page.evaluate(() => { AR.L = [{ id: 'r1', st: 'new' }, { id: 'r2', st: 'doing' }]; const c = todoC(); NAV = [{ v: 'home' }]; render(0); const h = document.getElementById('main').innerHTML; NAV = [{ v: 'ar' }]; render(0); const v = document.getElementById('main').innerText; AR.L = null; return { cnt: arCnt(), ar: c.ar, arD: c.arD, tile: /data-v="ar"/.test(h), v }; });
+    check('9ב "בקשות לעדכון האפליקציה": אין מונה ב"לטיפול", אין משבצת בבית, והמסך עצמו לא זמין', ar.cnt === 0 && ar.ar === 0 && ar.arD === 0 && !ar.tile && /לא זמין/.test(ar.v), ar);
     check('10 כפתור ההגדרות – גלגל שיניים (לא השמש הישנה)', misc.gear && !misc.gear.includes(SUN) && /<circle/.test(misc.gear), misc.gear.slice(0, 80));
     await shot(page, 'other-settings');
     check('11 אין שגיאות JS (עסק אחר)', page.__errors.length === 0, page.__errors);
