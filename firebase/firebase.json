@@ -72,6 +72,27 @@
         }
       },
       {
+        "source": "/api/onbLoad",
+        "function": {
+          "functionId": "onbLoad",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/api/onbSave",
+        "function": {
+          "functionId": "onbSave",
+          "region": "europe-west1"
+        }
+      },
+      {
+        "source": "/api/onbSubmit",
+        "function": {
+          "functionId": "onbSubmit",
+          "region": "europe-west1"
+        }
+      },
+      {
         "source": "/orders",
         "destination": "/orders/app.html"
       }

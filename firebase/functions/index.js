@@ -287,6 +287,9 @@ Object.assign(exports, require('./public-brand'));
 // מייל הזמנה עצמי (2026-11-08): sendInviteMail – קישור מהשרת לדף welcome.html, שליחה ב-Gmail (MAIL_USER/MAIL_APP_PASSWORD), נפילה למייל של Firebase
 Object.assign(exports, require('./invite-mail'));
 
+// שאלון לקוח חדש (שלב 2א, 19.12.2026): onbCreate, onbAdmin (מנהל־על); onbLoad, onbSave, onbSubmit (ציבוריות לפי אסימון) – onb.js
+Object.assign(exports, require('./onb'));
+
 // מערכת הזמנות – שלב 1 (2026-11-08): מוצרים ומלאי לכל סניף, הזמנות עובד, תשלום ידני וקישור סליקה (orders.js)
 Object.assign(exports, require('./orders'));
 // מסך טיפול/ליקוט (14.11.2026, משוב סבב 3): orderPick, orderPickOk, supOrdSet – ord-pick.js; orderAuth ("המסגרת אושרה", החלטה 32, 15.11.2026)

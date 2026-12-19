@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>הקמת העסק שלך</title>
+<!-- שאלון לקוח חדש (שלב 2א, 19.12.2026). נפתח מהקישור שמנהל־העל שולח: onb.html#t=<אסימון>. בלי התחברות.
+     השאלות: onb/general.json + onb/type.json (עותק של firebase/functions/onb – בדיקה בטסט). הסדר: הנושא הראשון של g, כל t, שאר g.
+     כל תשובה נשמרת מיד בשרת (/api/onbSave). הסיכום (מה נפתח, מה בתשלום, מה לבדיקה) מחושב בשרת בלבד (/api/onbSubmit). -->
+<style>
+:root{--bg:#14110c;--card:#1f1a12;--ink:#f3ead8;--mut:#b5a88f;--acc:#d4a640;--onacc:#1a1408;--err:#ff8a7a;--ok:#8fd19e;--line:rgba(255,255,255,.14)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;display:flex;justify-content:center;padding:20px 14px 40px}
+main{width:100%;max-width:520px}
+.card{background:var(--card);border-radius:18px;padding:22px 18px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+h1{font-size:1.35rem;margin:0 0 2px;text-align:center}
+.biz{color:var(--acc);text-align:center;margin:0 0 14px;min-height:1.4em}
+.sec{color:var(--acc);font-weight:700;font-size:.95rem;margin:0 0 6px;display:flex;justify-content:space-between;gap:8px}
+.bar{height:6px;background:rgba(255,255,255,.1);border-radius:9px;overflow:hidden;margin:0 0 16px}
+.bar i{display:block;height:100%;background:var(--acc);width:0;transition:width .3s}
+.q{font-size:1.15rem;font-weight:600;margin:0 0 12px}
+.why{background:none;border:1px solid var(--line);color:var(--mut);border-radius:50%;width:26px;height:26px;font-size:.9rem;cursor:pointer;vertical-align:middle;margin-inline-start:6px}
+.whyt{color:var(--mut);font-size:.9rem;margin:-4px 0 12px}
+.opts{display:flex;flex-direction:column;gap:9px}
+.opt{display:flex;align-items:center;gap:10px;width:100%;text-align:right;padding:13px 14px;min-height:50px;border-radius:12px;border:1.5px solid var(--line);background:rgba(0,0,0,.2);color:var(--ink);font-size:1rem;cursor:pointer}
+.opt.on{border-color:var(--acc);background:rgba(212,166,64,.16)}
+.opt.dk{color:var(--mut);border-style:dashed}
+.opt .box{width:20px;height:20px;border:2px solid var(--mut);border-radius:5px;flex:none}
+.opt.on .box{background:var(--acc);border-color:var(--acc)}
+.opt .tag{margin-inline-start:auto;font-size:.78rem;color:var(--acc);white-space:nowrap}
+input,textarea{width:100%;padding:13px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--ink);font:inherit}
+textarea{min-height:90px;resize:vertical}
+.row{display:flex;gap:10px;margin-top:18px}
+.btn{flex:1;padding:14px;border:0;border-radius:12px;background:var(--acc);color:var(--onacc);font-weight:700;font-size:1.02rem;cursor:pointer;text-align:center}
+.btn.g{background:transparent;color:var(--acc);border:1.5px solid var(--acc)}
+.btn:disabled{opacity:.55}
+.msg{min-height:1.4em;margin-top:10px;text-align:center;color:var(--mut);font-size:.9rem}
+.msg.err{color:var(--err)}
+.hide{display:none!important}
+h2{font-size:1.05rem;margin:18px 0 6px;color:var(--acc)}
+ul{margin:0;padding:0 1.2em 0 0}li{margin:3px 0}
+.mut{color:var(--mut)}
+.price{color:var(--acc);white-space:nowrap}
+.cnt{font-size:.85rem;color:var(--mut);text-align:center;margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+ <div class="card">
+  <h1 id="h">הקמת העסק שלך</h1>
+  <p class="biz" id="biz"></p>
+  <div id="load"><p class="mut" style="text-align:center">טוען…</p></div>
+  <section id="qs" class="hide">
+   <div class="sec"><span id="secn"></span><span id="secp"></span></div>
+   <div class="bar"><i id="bar"></i></div>
+   <div id="qbody"></div>
+   <div class="row"><button class="btn g" id="back" type="button">חזור</button><button class="btn" id="next" type="button">הבא</button></div>
+   <p class="cnt" id="cnt"></p>
+  </section>
+  <section id="sum" class="hide"></section>
+  <section id="end" class="hide"></section>
+  <div id="msg" class="msg" role="status" aria-live="polite"></div>
+ </div>
+</main>
+<script>
+(function(){
+'use strict';
+var $=function(i){return document.getElementById(i)};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
+var tok=(/(?:^|[#&?])t=([A-Za-z0-9_-]{32})(?:&|$)/.exec(location.hash)||/[?&]t=([A-Za-z0-9_-]{32})(?:&|$)/.exec(location.search)||[])[1]||'';
+var Q=[],BY={},COND={},A={},INFO=null,cur=null,pend={},timer=0,saving=0,saveErr=0;
+function msg(t,e){var m=$('msg');m.textContent=t||'';m.className='msg'+(e?' err':'')}
+function api(fn,data){return fetch('/api/'+fn,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:data})}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){
+  if(j&&j.error){var e=new Error(j.error.message||'שגיאה');e.reason=j.error.details&&j.error.details.reason;throw e}if(!r.ok)throw new Error('שגיאה בחיבור');return j.result})})}
+function fail(t){$('load').innerHTML='<p style="text-align:center">'+esc(t)+'</p>';$('qs').classList.add('hide')}
+// ---- תנאים: אותה לוגיקה כמו בשרת (lib/onb-core.js) ----
+function parse(c){if(!c)return null;return String(c).split('||').map(function(p){return p.split('&&').map(function(a){var m=/^\s*([\w.]+)\s*(!=|~|=)\s*(.+?)\s*$/.exec(a);return m?{id:m[1],op:m[2],v:m[3]}:{id:'',op:'=',v:'\u0000'}})})}
+function has(E,id,v){var a=E[id];if(a==null)return false;return Array.isArray(a)?a.indexOf(v)>=0:String(a)===v}
+function ok(E,p){return!p||p.some(function(x){return x.every(function(c){return c.op==='!='?(E[c.id]!=null&&!has(E,c.id,c.v)):has(E,c.id,c.v)})})}
+function visible(){var E={},v=[];Q.forEach(function(q){if(!ok(E,COND[q.id]))return;v.push(q);if(A[q.id]!=null)E[q.id]=A[q.id]});return v}
+function answered(q){var a=A[q.id];return!(a==null||a===''||(Array.isArray(a)&&!a.length))}
+// ---- שמירה מיידית (מאגדת שינויים של חצי שנייה) ----
+function setA(k,v){if(v==null||v===''||(Array.isArray(v)&&!v.length)){delete A[k];pend[k]=null}else{A[k]=v;pend[k]=v}clearTimeout(timer);timer=setTimeout(flush,500)}
+function flush(){if(saving)return;var ks=Object.keys(pend);if(!ks.length)return;var a={};ks.slice(0,60).forEach(function(k){a[k]=pend[k];delete pend[k]});saving=1;
+  api('onbSave',{t:tok,a:a}).then(function(){saving=0;if(saveErr){saveErr=0;msg('')}if(Object.keys(pend).length)flush()},function(e){saving=0;
+   if(e.reason==='expired'||e.reason==='no-token'||e.reason==='closed'){fail(e.message);return}
+   if(e.reason==='bad-value'||e.reason==='too-long'||e.reason==='unknown-q'){msg(e.message,1);return}
+   Object.keys(a).forEach(function(k){if(!(k in pend))pend[k]=a[k]});saveErr=1;msg('לא נשמר – בודקים חיבור ומנסים שוב…',1);timer=setTimeout(flush,4000)})}
+// ---- שאלה אחת במסך ----
+function show(q){cur=q;var vis=visible(),i=vis.indexOf(q);if(i<0){q=firstOpen(vis);cur=q;i=vis.indexOf(q)}
+  if(!q){summary();return}
+  $('qs').classList.remove('hide');$('sum').classList.add('hide');$('load').classList.add('hide');
+  var inSec=vis.filter(function(x){return x.sec===q.sec});
+  $('secn').textContent=q.sec;$('secp').textContent=(inSec.indexOf(q)+1)+'/'+inSec.length;
+  var n=vis.filter(answered).length;$('bar').style.width=Math.round(n/vis.length*100)+'%';$('cnt').textContent='ענית על '+n+' מתוך '+vis.length+' שאלות · הכול נשמר';
+  var a=A[q.id],h='<p class="q">'+esc(q.q)+(q.why?'<button class="why" type="button" id="whyb" aria-label="הסבר">?</button>':'')+'</p>'+(q.why?'<p class="whyt hide" id="whyt">'+esc(q.why)+'</p>':'');
+  if(q.type==='single'||q.type==='multi'){var m=q.type==='multi';
+   h+='<div class="opts">'+(q.opts||[]).concat([{v:'dk',t:'לא יודע / לא בטוח'}]).map(function(o){var on=m?(Array.isArray(a)&&a.indexOf(o.v)>=0):a===o.v;var d=o.do||{};
+    return '<button type="button" class="opt'+(on?' on':'')+(o.v==='dk'?' dk':'')+'" data-v="'+esc(o.v)+'">'+(m?'<span class="box"></span>':'')+'<span>'+esc(o.t)+'</span>'+(d.price==='paid'?'<span class="tag">בתשלום</span>':'')+'</button>'}).join('')+'</div>';
+   if(has(A,q.id,'other'))h+='<textarea id="oth" maxlength="500" placeholder="פרטו בקצרה">'+esc(A[q.id+'#o']||'')+'</textarea>';
+  }else{h+=(q.type==='number'?'<input id="inp" type="number" inputmode="decimal" min="0" value="'+esc(a==null||a==='dk'?'':a)+'">':'<textarea id="inp" maxlength="500">'+esc(a==null||a==='dk'?'':a)+'</textarea>')+
+   '<div class="opts" style="margin-top:9px"><button type="button" class="opt dk'+(a==='dk'?' on':'')+'" data-v="dk"><span>לא יודע / אדלג</span></button></div>'}
+  $('qbody').innerHTML=h;$('back').disabled=i===0;$('next').textContent=i===vis.length-1?'לסיכום':'הבא';
+  var wb=$('whyb');if(wb)wb.onclick=function(){$('whyt').classList.toggle('hide')};
+  var inp=$('inp');if(inp)inp.oninput=function(){var v=inp.value.trim();setA(q.id,q.type==='number'?(v===''?null:Number(v)):v)};
+  var oth=$('oth');if(oth)oth.oninput=function(){setA(q.id+'#o',oth.value.trim())};
+  Array.prototype.forEach.call($('qbody').querySelectorAll('.opt'),function(b){b.onclick=function(){pick(q,b.getAttribute('data-v'))}});
+  try{window.scrollTo(0,0)}catch(e){}}
+function pick(q,v){
+  if(q.type==='multi'){var a=Array.isArray(A[q.id])?A[q.id].slice():[];if(v==='dk')a=a.indexOf('dk')>=0?[]:['dk'];else{a=a.filter(function(x){return x!=='dk'});var i=a.indexOf(v);if(i>=0)a.splice(i,1);else a.push(v)}setA(q.id,a);show(q);return}
+  if(q.type!=='single'){setA(q.id,A[q.id]==='dk'?null:'dk');if(A[q.id]==='dk')go(1);else show(q);return}
+  setA(q.id,v);if(v==='other'){show(q);return}setTimeout(function(){go(1)},180)}
+function firstOpen(vis){for(var i=0;i<vis.length;i++)if(!answered(vis[i]))return vis[i];return null}
+function go(d){var vis=visible(),i=vis.indexOf(cur);if(d>0&&cur&&cur.type==='number'&&A[cur.id]!=null&&A[cur.id]!=='dk'&&!(A[cur.id]>=0))return msg('מספר לא תקין',1);msg('');
+  var n=vis[i+d];if(d>0&&!n){summary();return}if(n)show(n)}
+$('next').onclick=function(){go(1)};$('back').onclick=function(){go(-1)};
+// ---- סיכום ואישור ----
+function money(p){return p==null?'<span class="mut">המחיר יימסר בהצעה</span>':'<span class="price">'+esc(Number(p).toLocaleString('he-IL'))+' ₪ לפני מע"מ</span>'}
+function sumHtml(s,done){var prop=s.mode==='proposal',L=function(a,f){return a.length?'<ul>'+a.map(f).join('')+'</ul>':'<p class="mut">אין</p>'};
+  var cats=s.cats||[];
+  return (done?'':'<p>'+(prop?'זה סיכום ההצעה. שום דבר בעסק לא ישתנה לבד – נעבור עליה ונחזור אליכם.':'זה מה שיקרה כשתאשרו:')+'</p>')+
+   '<h2>'+(prop?'יוצע להפעיל':'ייפתח מיד')+'</h2>'+L(s.on||[],function(x){return'<li>'+esc(x.label)+'</li>'})+(cats.length?'<p class="mut">ועוד '+cats.length+' קטגוריות הכנסה והוצאה שמתאימות לעסק</p>':'')+
+   '<h2>תוספות בתשלום (מחכות לאישור שלנו)</h2>'+L(s.paid||[],function(x){return'<li>'+esc(x.label)+' – '+money(x.price)+'</li>'})+(s.base!=null?'<p class="mut">מחיר בסיס: <span class="price">'+esc(Number(s.base).toLocaleString('he-IL'))+' ₪ לפני מע"מ</span></p>':'')+
+   '<h2>יועבר לבדיקה שלנו</h2>'+L(s.handle||[],function(x){return'<li>'+esc(x)+'</li>'})}
+function summary(){flushNow().then(function(){$('qs').classList.add('hide');$('sum').classList.remove('hide');$('sum').innerHTML='<p class="mut">מכינים סיכום…</p>';
+  return api('onbSubmit',{t:tok,preview:true})}).then(function(r){if(r.done){thanks(r.sum);return}
+  $('sum').innerHTML='<h2 style="margin-top:0">הסיכום שלכם</h2>'+sumHtml(r.sum)+'<div class="row"><button class="btn g" id="sback" type="button">חזור לתשובות</button><button class="btn" id="ok" type="button">מאשר</button></div>';
+  $('sback').onclick=function(){var v=visible();show(v[v.length-1])};
+  $('ok').onclick=function(){var b=$('ok');b.disabled=true;msg('שולח…');api('onbSubmit',{t:tok}).then(function(x){msg('');thanks(x.sum)},function(e){b.disabled=false;msg(e.message,1)})}},
+  function(e){msg(e.message,1);var v=visible();if(v.length)show(v[v.length-1])})}
+function flushNow(){clearTimeout(timer);return new Promise(function(res){var n=0;(function w(){if(!saving&&!Object.keys(pend).length)return res();if(!saving)flush();if(++n>40)return res();setTimeout(w,150)})()})}
+function thanks(s){$('qs').classList.add('hide');$('sum').classList.add('hide');$('load').classList.add('hide');var e=$('end');e.classList.remove('hide');
+  e.innerHTML='<h2 style="margin-top:0;text-align:center">תודה!</h2><p style="text-align:center">'+(s&&s.mode==='proposal'?'ההצעה התקבלה. נעבור עליה ונחזור אליכם.':'התשובות התקבלו והעסק מוכן. על התוספות בתשלום ועל מה שהועבר לבדיקה – נחזור אליכם.')+'</p>'+(s?sumHtml(s,1):'')}
+// ---- התחלה ----
+if(!tok){fail('הקישור לא שלם. פתחו שוב את הקישור שקיבלתם, או בקשו קישור חדש.');return}
+Promise.all([api('onbLoad',{t:tok}),fetch('onb/general.json').then(function(r){return r.json()}),fetch('onb/type.json').then(function(r){return r.json()})]).then(function(x){
+  INFO=x[0];var g=x[1],t=x[2],s0=g.length?g[0].sec:null;
+  Q=g.filter(function(q){return q.sec===s0}).concat(t,g.filter(function(q){return q.sec!==s0}));Q.forEach(function(q){BY[q.id]=q;COND[q.id]=parse(q.if)});
+  if(INFO.name){$('biz').textContent=INFO.name;document.title='הקמת העסק – '+INFO.name}
+  if(INFO.st==='submitted'){thanks(INFO.sum);return}
+  A=INFO.A&&typeof INFO.A==='object'?INFO.A:{};
+  var vis=visible(),f=firstOpen(vis);if(f)show(f);else summary();
+},function(e){fail(e&&e.reason?e.message:'משהו השתבש. בדקו את החיבור לאינטרנט ונסו שוב.')});
+})();
+</script>
+</body>
+</html>

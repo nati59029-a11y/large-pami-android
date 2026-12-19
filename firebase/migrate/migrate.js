@@ -90,7 +90,7 @@ const DEFERRED = [
 // טבלאות שרת משותפות לכל העסקים (מפתח לפי bizId, נכתבות תמיד ב-getFirestore() בשורש): נשארות בשורש.
 // מגובות, לא מועתקות, לא "לא ידוע", ולא מכשילות אימות. ב-compare-backup לא מושוות (עסקים אחרים כותבים אליהן כל הזמן).
 // postpl (תבניות קופה לפי סוג עסק) ו-posbug (דיווחי תקלות קופה מכל העסקים) – קופה ש4, pos-cfg.js, נכתבות בשורש לכל העסקים.
-const SHARED = ['sec_route', 'sec_mailroute', 'sec_oauth', 'sec_mailq', 'sec_edbq', 'sec_waq', 'mailRate', 'impQ', 'postpl', 'posbug', 'sec_gk']; // sec_gk: מאגר הידע הכללי של גיטי (7.12.2026) – משותף לכל העסקים, נשאר בשורש
+const SHARED = ['sec_route', 'sec_mailroute', 'sec_oauth', 'sec_mailq', 'sec_edbq', 'sec_waq', 'mailRate', 'impQ', 'postpl', 'posbug', 'sec_gk', 'onb', 'onbq', 'onbcfg']; // onb/onbq/onbcfg: שאלון לקוח חדש (שלב 2א, 19.12.2026) – טבלאות שרת של מנהל־העל לכל העסקים (onb.js), נשארות בשורש; sec_gk: מאגר הידע הכללי של גיטי (7.12.2026) – משותף לכל העסקים, נשאר בשורש
 // אוספים חדשים של ריבוי העסקים: לא מקור להעתקה. b לא נכלל אפילו בגיבוי (זה היעד)
 const NEW_ROOT = ['users', 'superadmins'];
 const FEATURES = ['scan', 'shelf', 'feedback', 'tasks', 'suppliers', 'requests', 'cashClose', 'yemot', 'orders'];
