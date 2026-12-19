@@ -5233,6 +5233,7 @@ ACT.zcScan=async()=>{if(!ZC||ZC.busy)return;if(!ZC.z.every(Boolean)||!ZC.o)retur
  ZC.busy=0;if(cur().v==='zc')rerender();
  if(!z)toast('זיהוי דוח Z נכשל: '+((a.reason&&a.reason.message)||'')+'. אפשר למלא ידנית');else if(!o)toast('זיהוי דף הפתיחה נכשל: '+((b.reason&&b.reason.message)||'')+'. אפשר למלא ידנית');else toast('✓ הפרטים זוהו. בדוק אותם לפני השליחה')};
 FRM.zcSend=async fm=>{if(!ZC||ZC.busy)return;const f=ZC.f,adm=isA();if(!f)return;
+ /* 19.12.2026: הסגירה כבר נוצרה בענן והצילומים לא עלו – לחיצה חוזרת מעלה רק את הצילומים (כמו בהפקדה). יצירה חוזרת נדחית בשרת */if(ZC.cm&&ZC.all&&ZC.id)return zcUp(ZC.id,ZC.all,adm);
  if(!ZC.z.every(Boolean)||!ZC.o)return toast('חסרים צילומים: 3 של דוח Z ואחד של דף הפתיחה');
  if(!zcRegOk(ZC.reg))return toast('בחר קופה');if(!zcDate(f.d))return toast('תאריך הדוח לא תקין');if(!s_(f.no))return toast('חסר מספר דוח');
  const bad=ZFK.filter(k=>!['d','tm','no','zReg','zStore','oD','oTm','oReg','oStore'].includes(k)&&s_(f[k])&&zcN(f[k])==null);if(bad.length)return toast('יש סכום לא תקין. בדוק את השדות');
@@ -5251,12 +5252,15 @@ FRM.zcSend=async fm=>{if(!ZC||ZC.busy)return;const f=ZC.f,adm=isA();if(!f)return
  const id=ZC.id||(ZC.id=uid()),ff=zcClean(f),data=JSON.stringify({v:1,f:ff,rs:ZC.rs==='auto'?'auto':'manual',ack:ZC.ack?1:0,why:(c.lvl===2&&!adm)||zrs.k==='bad'?s_(ZC.why).slice(0,500):'',ai:ZC.ai||{},dw:c.dateWarn?s_(ZC.dw).slice(0,500):'',cw:co.ok?'':s_(ZC.cw).slice(0,500),nw:nso.length?s_(ZC.nw).slice(0,500):'',nsp,co:{z:co.z,s:co.s,n:co.L.length,inc:co.inc},cnt:K.m});
  const fields={uid:sv(SY.uid),by:sv(fbBy()),t:iv(Date.now()),st:sv(adm?'ok':'new'),np:iv(np),reg:sv(ZC.reg),d:sv(ff.d),tm:sv(zcTime(ff.tm)),od:sv(ff.oD||''),otm:sv(zcTime(ff.oTm)),no:sv(s_(ff.no).slice(0,30)),data:sv(data)};
  if(adm){const it={id,reg:ZC.reg,by:fbBy(),f:ff,c,ack:1,co,nsxR:zcNsxR(co.ns,co)};if(!zcIns(it,c.lvl||!co.ok||c.dateWarn||co.ns.length?'self':''))return toast('ההכנסה נכשלה');coAssign(id).catch(()=>{})}
- ZC.busy=1;rerender();let up=1;dpMineAdd((co.L||[]).map(x=>x.id));
+ ZC.busy=1;rerender();dpMineAdd((co.L||[]).map(x=>x.id));
  /* הסגירה, ויחד איתה (commit אחד) "הסגירה האחרונה" של הקופה – רק אם היא מתקדמת בזמן (הכללים לא מתירים לעובד להחזיר אחורה) */
  try{await zcCommit(id,fields,ZC.reg,ff.d,zcTime(ff.tm),{od:ff.oD||'',otm:zcTime(ff.oTm)})}catch(e){if(!e.sent){ZC.busy=0;if(adm){ZC=zcNew();rerender();return toast('✓ נרשם בהכנסות. השמירה בענן נכשלה ('+tkErr(e)+')')}rerender();return toast(tkErr(e))}}
- /* חלקי הצילומים – אחרי הסגירה (הכללים בודקים שהסגירה של הכותב). 409 = החלק כבר עלה */
- for(let k=0;k<np;k++){try{await fsx('/closings/'+id+'/p?documentId='+k,{method:'POST',body:JSON.stringify({fields:{data:sv(all.slice(k*CH,(k+1)*CH))}})})}catch(e){if(e.code!==409){up=0;break}}}
- if(!up&&!adm){ZC.busy=0;rerender();return toast('הסגירה נשלחה, אבל הצילומים לא עלו. לחץ שוב "שלח למנהל"')}
+ ZC.cm=1;ZC.all=all;return zcUp(id,all,adm)};
+/* חלקי הצילומים – אחרי הסגירה (הכללים בודקים שהסגירה של הכותב, ועד 15 דקות מהשליחה). 409 = החלק כבר עלה. 403 = עבר הזמן – לחיצה נוספת לא תעזור, והסגירה כבר אצל המנהל */
+async function zcUp(id,all,adm){const np=Math.ceil(all.length/CH);let up=1,er=null;ZC.busy=1;rerender();
+ for(let k=0;k<np;k++){try{await fsx('/closings/'+id+'/p?documentId='+k,{method:'POST',body:JSON.stringify({fields:{data:sv(all.slice(k*CH,(k+1)*CH))}})})}catch(e){if(e.code!==409){up=0;er=e;break}}}
+ if(!up&&!adm&&!(er&&er.code===403)){ZC.busy=0;rerender();return toast('הסגירה נשלחה, אבל הצילומים לא עלו ('+(er&&er.offline?'אין חיבור לאינטרנט':'שגיאה: '+((er&&er.message)||er))+'). לחץ שוב "שלח למנהל"')}
+ if(!up&&!adm){ZC=zcNew();ZC.sent=1;if(cur().v==='zc')rerender();return toast('הסגירה נשלחה למנהל, אבל בלי הצילומים (עבר הזמן להעלאה). ספר למנהל')}
  ZC=zcNew();ZC.sent=adm?0:1;if(cur().v==='zc')rerender();toast(adm?(up?'✓ הסגירה נרשמה בהכנסות':'✓ נרשם בהכנסות. הצילומים לא נשמרו בענן'):'✓ הסגירה נשלחה למנהל')};
 ACT.zcImg=async el=>{if(cashSc(ZQ))return scWait();const x=((ZQ&&ZQ.L)||[]).find(z=>z.id===el.dataset.id);if(!x||!x.np)return;toast('טוען תמונות…');let du='';
  try{for(let k=0;k<x.np;k++)du+=gv(await fsx('/closings/'+x.id+'/p/'+k),'data')}catch(e){return toast(e.offline?e.message:(e.code===404?'הצילומים של הסגירה הזו לא עלו במלואם':'טעינת התמונות נכשלה'))}
