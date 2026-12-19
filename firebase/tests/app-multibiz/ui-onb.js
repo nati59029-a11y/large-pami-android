@@ -103,6 +103,20 @@ const TOK = 'A'.repeat(32);
   pg = await open({ A: {}, hash: '' });
   check('בלי אסימון – "הקישור לא שלם"', (await pg.textContent('#load')).includes('לא שלם'));
   await pg.close();
+  // 5. שלב 2ב: בתוך האפליקציה (localhost) – כתובת השרת מ-#api= (רק cloudfunctions / אמולטור); כתובת זרה – מתעלמים (נשאר /api)
+  const fnHits = [];
+  st = { A: {}, hash: '#t=' + TOK + '&api=' + encodeURIComponent('http://127.0.0.1:5001/demo-largpeami/europe-west1') };
+  const pre = async (pgx) => pgx.route('http://127.0.0.1:5001/**', (r) => { fnHits.push(r.request().url()); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: { ok: true, st: 'sent', mode: 'new', name: 'עסק מהאפליקציה', A: {}, price, sum: null } }) }); });
+  const o0 = open;
+  pg = await br.newPage({ viewport: { width: 360, height: 740 } }); await pre(pg);
+  await pg.goto(base + st.hash); await pg.waitForTimeout(600);
+  check('באפליקציה: הקריאה הולכת לכתובת השרת שב-#api', fnHits.some((u) => u.endsWith('/europe-west1/onbLoad')) && (await pg.textContent('#biz')) === 'עסק מהאפליקציה', fnHits);
+  await pg.close();
+  const evil = [];
+  pg = await o0({ A: {}, hash: '#t=' + TOK + '&api=' + encodeURIComponent('https://evil.example.com') });
+  pg.on('request', (q) => { if (/evil/.test(q.url())) evil.push(q.url()); });
+  check('כתובת זרה ב-#api – מתעלמים (נשאר /api)', (await pg.textContent('#biz')) === 'מאפיית דוד' && !evil.length, evil);
+  await pg.close();
   await br.close(); srv.close();
   // 5. מיזוג הקטגוריות במכשיר המנהל (onb-admin.js, בלי דפדפן)
   const ctx = { V: {}, ACT: {}, FRM: {}, window: {}, uid: () => 'u' + Math.random().toString(36).slice(2, 8) };

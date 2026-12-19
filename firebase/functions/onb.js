@@ -13,15 +13,20 @@
 //                mode='proposal': רק onbq (kind 'prop') עם כל התוצאה. אחרי submit האסימון סגור לעריכה; submit חוזר מחזיר את אותו סיכום.
 //   onbAdmin (מנהל־על) – act: list | get | approve | reject | done | revoke | price.
 //              approve של 'paid' מדליק דרך setBusinessFeatures הקיים (מנהל־על, audit). approve של 'prop' – כמו submit במצב new.
+// סבב 1 (תיקונים): mode נבחר בדיאלוג (new מותר רק לעסק חדש – isNewBiz); בהגשה isNewBiz נבדק שוב (אחרת הצעה); תוספת שכבויה במפורש
+//   לא נדלקת בהגשה (heldOff → onbq prop 'held'); approve/reject בטרנזקציה על סטטוס הפריט; הצעה לא מוחלת על לארג' פעמי; preview רק boolean.
+// שלב 2ב: onbMine (מנהל העסק – באנר באפליקציה, אסימון חדש לאותו שאלון), onbRemind (מתוזמנת – תזכורת אחת אחרי 48 שעות: התראה למנהל־על
+//   ומייל ללקוח עם קישור חדש), b/{bizId}.onbOpen (תוקף השאלון הפתוח, רק השרת כותב – האפליקציה שואלת את onbMine רק כשיש ערך).
 // האוספים onb, onbq, onbcfg – בשורש, נכתבים רק מהשרת. אין להם כלל ב-firestore.rules, ולכן הכלל הסוגר חוסם כל קריאה/כתיבה מהאפליקציה;
 // מנהל־על קורא אותם רק דרך onbAdmin. בכלי ההעברה – SHARED (טבלאות שרת משותפות לכל העסקים).
 
 const crypto = require('node:crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
-const { onCall } = require('./lib/region');
+const { onCall, LEGACY_REGION } = require('./lib/region');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineString } = require('firebase-functions/params');
 const logger = require('firebase-functions/logger');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const T = require('./lib/tenant');
 const { inputObject } = require('./lib/roles');
 const C = require('./lib/onb-core');
@@ -116,10 +121,34 @@ function summary(res, mode, price) {
 // מזהה דטרמיניסטי לפריט בתור – submit חוזר / אישור חוזר לא מכפיל
 const qid = (onbId, kind, key) => onbId.slice(0, 20) + '_' + kind + '_' + hashOf(key).slice(0, 16);
 
+// עסק "חדש" (פתיחה אוטומטית): קיים, פעיל, לא לארג' פעמי / legacy, עוד לא הגיש שאלון, ונפתח ב-30 הימים האחרונים.
+// נבדק גם ביצירת הקישור וגם שוב בהגשה (סבב 1, ליקוי 1ב) – עסק שכבר לא עומד בזה מקבל הצעה בלבד.
+function isNewBiz(bizId, bd, now) {
+  return !!bd && bd.status === 'active' && bd.dataRoot !== 'legacy' && bizId !== T.BIZ0 && !bd.onbAt && typeof bd.createdAt === 'number' && now - bd.createdAt < NEW_WINDOW;
+}
+// מפתחות שנכבו בכוונה (סבב 1, ליקוי 1ג): features[k]===false במסמך העסק. חריג: show* שכבויים מהפתיחה (NEW_BIZ_OFF ב-business.js)
+// ואף אחד לא שינה אותם מאז (אין להם הופעה ב-audit של setOwnFeatures / setBusinessFeatures) – זו ברירת המחדל, לא החלטה של הבעלים.
+const CREATE_OFF = ['showHs', 'showLbl', 'showEdb', 'showAct', 'showEnt', 'requests'];
+function heldOff(bizData, auditNotes) {
+  const f = bizData && bizData.features && typeof bizData.features === 'object' ? bizData.features : {};
+  const touched = new Set();
+  for (const n of auditNotes) for (const m of String(n || '').matchAll(/(\w+)=(on|off)/g)) touched.add(m[1]);
+  return new Set(Object.keys(f).filter((k) => f[k] === false && (!CREATE_OFF.includes(k) || touched.has(k))));
+}
+async function auditNotes(tx, db, bizId) {
+  const s = await tx.get(db.collection(`b/${bizId}/audit`).where('act', 'in', ['setOwnFeatures', 'setBusinessFeatures']).limit(300));
+  return s.docs.map((d) => d.get('note'));
+}
+
 // כתיבות "פתיחה" (מצב new, או אישור הצעה): תוספות סטנדרטיות, קטגוריות, ותורים. tx = טרנזקציה אחרי כל הקריאות.
-function applyNew(tx, db, { bizId, bizData, onbId, res, by, price }) {
+// held – תוספות שנכבו בכוונה: לא נדלקות כאן, אלא נכנסות להצעה בתור (רק מנהל־על מדליק). באישור הצעה (מנהל־על) – held ריק.
+function applyNew(tx, db, { bizId, bizData, onbId, res, by, price, held }) {
   const F = featsOf(bizData);
-  const on = res.std.filter((x) => C.STD.includes(x.k) && F[x.k] !== true).map((x) => x.k);
+  const H = held || new Set();
+  const want = res.std.filter((x) => C.STD.includes(x.k) && F[x.k] !== true);
+  const on = want.filter((x) => !H.has(x.k)).map((x) => x.k);
+  const kept = want.filter((x) => H.has(x.k));
+  if (kept.length) tx.set(db.doc('onbq/' + qid(onbId, 'prop', 'held')), { onb: onbId, bizId, kind: 'prop', key: 'held', label: 'תוספות שהעסק כיבה – הצעה להדלקה', res: { std: kept.map((x) => ({ k: x.k, why: String(x.why || '').slice(0, 300) })), cats: [], paid: [], handle: [] }, st: 'open', at: Date.now() });
   const upd = { onbAt: Date.now() };
   for (const k of on) upd['features.' + k] = true;
   if (res.cats.length) {
@@ -148,22 +177,27 @@ async function onbCreate(request) {
   const input = inputObject(request);
   onlyKeys(input, ['bizId', 'mode']);
   const bizId = bizIdOf(input.bizId);
-  if (input.mode !== undefined && input.mode !== 'proposal') throw bad('bad-mode', 'מצב לא תקין');
+  if (input.mode !== undefined && input.mode !== 'proposal' && input.mode !== 'new') throw bad('bad-mode', 'מצב לא תקין');
   const db = getFirestore();
   const bs = await db.doc('b/' + bizId).get();
   if (!bs.exists) throw new HttpsError('not-found', 'העסק לא נמצא', { reason: 'no-biz' });
   const bd = bs.data() || {};
   const now = Date.now();
-  const isNew = input.mode !== 'proposal' && bd.dataRoot !== 'legacy' && bizId !== T.BIZ0 && !bd.onbAt && typeof bd.createdAt === 'number' && now - bd.createdAt < NEW_WINDOW;
-  const mode = isNew ? 'new' : 'proposal';
+  const can = isNewBiz(bizId, bd, now);
+  // מנהל־על בוחר בדיאלוג (סבב 1, ליקוי 1א). "פתיחה אוטומטית" – רק לעסק שעומד בתנאים; אחרת שגיאה ברורה. בלי בחירה – מה שהשרת מחשב
+  if (input.mode === 'new' && !can) throw new HttpsError('failed-precondition', 'העסק כבר פועל (או מושהה / כבר הגיש שאלון) – אפשר לשלוח רק הצעה', { reason: 'not-new' });
+  const prev = (await db.collection('onb').where('bizId', '==', bizId).get()).docs.filter((d) => OPEN.includes(d.get('st')));
+  // שליחה חוזרת בלי בחירה – שאלון קודם שנשלח כ"הצעה" נשאר הצעה
+  const mode = input.mode === 'proposal' || !can || (input.mode === undefined && prev.some((p) => p.get('mode') === 'proposal')) ? 'proposal' : 'new';
   const token = crypto.randomBytes(24).toString('base64url');
   const id = hashOf(token);
-  const prev = (await db.collection('onb').where('bizId', '==', bizId).get()).docs.filter((d) => OPEN.includes(d.get('st')));
   let A = {};
   for (const p of prev) if (p.get('A') && typeof p.get('A') === 'object') A = Object.assign(A, p.get('A'));
   const b = db.batch();
   for (const p of prev) b.update(p.ref, { st: 'replaced', upd: now });
   b.set(db.doc('onb/' + id), { bizId, mode, st: 'sent', exp: now + TTL, at: now, by, upd: now, A, rl: { w: 0, n: 0 } });
+  // שלב 2ב: onbOpen = תוקף השאלון הפתוח, במסמך העסק (רק השרת כותב). האפליקציה של מנהל העסק שואלת את onbMine רק כשיש ערך עתידי
+  b.update(db.doc('b/' + bizId), { onbOpen: now + TTL });
   b.set(auditRef(bizId), auditData(by, 'onbCreate', mode + (prev.length ? '; replaced ' + prev.length : '')));
   await b.commit();
   const site = String(INVITE_SITE.value() || '');
@@ -213,6 +247,7 @@ async function onbSave(request) {
 async function onbSubmit(request) {
   const input = publicGate(request);
   onlyKeys(input, ['t', 'preview']);
+  if (input.preview !== undefined && typeof input.preview !== 'boolean') throw bad('bad-input', 'קלט לא תקין');
   const db = getFirestore();
   const I = idx();
   const price = await priceOf(db);
@@ -220,7 +255,9 @@ async function onbSubmit(request) {
     const { d } = await byToken(db, input.t);
     if (d.st === 'submitted') return { ok: true, done: true, sum: d.sum || null };
     const bs = await db.doc('b/' + d.bizId).get();
-    return { ok: true, done: false, sum: summary(C.result(I, d.A || {}, featsOf(bs.data())), d.mode, price) };
+    // אותה בדיקה חוזרת כמו בהגשה – הסיכום ללקוח מראה מה באמת יקרה
+    const pm = d.mode === 'new' && isNewBiz(d.bizId, bs.data(), Date.now()) ? 'new' : 'proposal';
+    return { ok: true, done: false, sum: summary(C.result(I, d.A || {}, featsOf(bs.data())), pm, price) };
   }
   const out = await db.runTransaction(async (tx) => {
     const { ref, d } = await byToken(db, input.t, tx);
@@ -229,16 +266,20 @@ async function onbSubmit(request) {
     const bref = db.doc('b/' + d.bizId);
     const bs = await tx.get(bref);
     const bizData = bs.exists ? bs.data() : {};
-    const res = C.result(I, d.A || {}, featsOf(bizData));
-    const sum = summary(res, d.mode, price);
     const now = Date.now();
-    if (d.mode === 'new' && bs.exists) {
-      sum.opened = applyNew(tx, db, { bizId: d.bizId, bizData, onbId, res, by: 'onb', price });
+    // בדיקה חוזרת בהגשה: העסק עדיין חדש? אחרת – הצעה בלבד (גם אם הקישור נוצר כ"פתיחה אוטומטית")
+    const mode = d.mode === 'new' && isNewBiz(d.bizId, bizData, now) ? 'new' : 'proposal';
+    const notes = mode === 'new' ? await auditNotes(tx, db, d.bizId) : [];
+    const res = C.result(I, d.A || {}, featsOf(bizData));
+    const sum = summary(res, mode, price);
+    if (mode === 'new') {
+      sum.opened = applyNew(tx, db, { bizId: d.bizId, bizData, onbId, res, by: 'onb', price, held: heldOff(bizData, notes) });
     } else {
       tx.set(db.doc('onbq/' + qid(onbId, 'prop', 'prop')), { onb: onbId, bizId: d.bizId, kind: 'prop', key: 'prop', label: 'הצעת שינוי מהשאלון', res: JSON.parse(JSON.stringify(res)), st: 'open', at: now });
       if (bs.exists) tx.set(auditRef(d.bizId), auditData('onb', 'onbProposal', 'std ' + res.std.length + ', paid ' + res.paid.length + ', handle ' + res.handle.length));
     }
     tx.update(ref, { st: 'submitted', subAt: now, upd: now, sum });
+    if (bs.exists) tx.update(bref, { onbOpen: FieldValue.delete() });
     return { again: false, sum };
   });
   return { ok: true, again: out.again, sum: out.sum };
@@ -264,7 +305,7 @@ async function onbAdmin(request) {
     const bizId = input.bizId === undefined ? null : bizIdOf(input.bizId);
     const oq = bizId ? db.collection('onb').where('bizId', '==', bizId) : db.collection('onb').orderBy('at', 'desc').limit(200);
     const qq = bizId ? db.collection('onbq').where('bizId', '==', bizId) : db.collection('onbq').where('st', '==', 'open').limit(500);
-    const [os, qs, price] = await Promise.all([oq.get(), qq.get(), priceOf(db)]);
+    const [os, qs, price, bs] = await Promise.all([oq.get(), qq.get(), priceOf(db), bizId ? db.doc('b/' + bizId).get() : null]);
     const I = idx();
     const onb = os.docs.map((s) => {
       const d = s.data();
@@ -273,7 +314,14 @@ async function onbAdmin(request) {
       return { id: s.id, bizId: d.bizId, mode: d.mode, st: stOf(d, now), exp: d.exp, at: d.at, upd: d.upd, subAt: d.subAt || null, shown, answered, sum: d.sum || null };
     }).filter((x) => x.st !== 'replaced').sort((a, b) => b.at - a.at);
     const q = qs.docs.map((s) => Object.assign({ id: s.id }, s.data())).sort((a, b) => a.at - b.at);
-    return { ok: true, onb, q, price };
+    // expect – המצב שהשרת יחשב לשליחה חדשה בלי בחירה (לדיאלוג "שלח שאלון")
+    const out = { ok: true, onb, q, price };
+    if (bizId) {
+      const can = !!bs && bs.exists && isNewBiz(bizId, bs.data(), now);
+      out.canNew = can;
+      out.expect = !can || onb.some((o) => OPEN.includes(o.st) && o.mode === 'proposal') ? 'proposal' : 'new';
+    }
+    return out;
   }
   if (act === 'get') {
     onlyKeys(input, ['act', 'id']);
@@ -293,7 +341,10 @@ async function onbAdmin(request) {
       const s = await tx.get(ref);
       if (!s.exists) throw new HttpsError('not-found', 'השאלון לא נמצא', { reason: 'no-onb' });
       if (!OPEN.includes(s.get('st'))) throw new HttpsError('failed-precondition', 'השאלון כבר סגור', { reason: 'closed' });
+      const bref = db.doc('b/' + s.get('bizId'));
+      const bs = await tx.get(bref);
       tx.update(ref, { st: 'revoked', upd: now });
+      if (bs.exists) tx.update(bref, { onbOpen: FieldValue.delete() });
       tx.set(auditRef(s.get('bizId')), auditData(by, 'onbRevoke', ''));
     });
     return { ok: true };
@@ -324,11 +375,9 @@ async function onbAdmin(request) {
     if (it.st !== 'open') return { ok: true, st: it.st, already: true };
     if (act === 'done' && it.kind !== 'handle') throw bad('bad-act', 'רק פריט לטיפול מסמנים "טופל"');
     if (act !== 'done' && it.kind === 'handle') throw bad('bad-act', 'פריט לטיפול מסמנים "טופל"');
-    if (act === 'approve' && it.kind === 'paid' && it.feat && T.FEATURES.includes(it.feat)) {
-      // המנגנון הקיים של מנהל־על (בדיקת הרשאה, audit, טעינת תוכניות סלולר)
-      const B = require('./business')._core;
-      await B.setBusinessFeatures({ auth: request.auth, data: { bizId: it.bizId, features: { [it.feat]: true } } });
-    }
+    // הצעה לא מוחלת על לארג' פעמי / legacy (סבב 1, הערה 4) – שם משנים ידנית בלבד
+    if (act === 'approve' && it.kind === 'prop' && it.bizId === T.BIZ0) throw new HttpsError('failed-precondition', "לא מחילים הצעה על לארג' פעמי – משנים ידנית", { reason: 'biz0' });
+    const st = act === 'approve' ? 'approved' : act === 'reject' ? 'rejected' : 'done';
     if (act === 'approve' && it.kind === 'prop') {
       const price = await priceOf(db);
       const opened = await db.runTransaction(async (tx) => {
@@ -337,20 +386,194 @@ async function onbAdmin(request) {
         const bref = db.doc('b/' + it.bizId);
         const bs = await tx.get(bref);
         if (!bs.exists) throw new HttpsError('not-found', 'העסק לא נמצא', { reason: 'no-biz' });
+        if (bs.get('dataRoot') === 'legacy') throw new HttpsError('failed-precondition', 'לא מחילים הצעה על עסק במבנה הישן', { reason: 'biz0' });
+        // מנהל־על מאשר – גם תוספת שנכבתה בעבר נדלקת (held ריק)
         const o = applyNew(tx, db, { bizId: it.bizId, bizData: bs.data(), onbId: it.onb, res: it.res, by, price });
         tx.update(ref, { st: 'approved', doneAt: now, doneBy: by });
         return o;
       });
-      return { ok: true, st: 'approved', opened: opened || [] };
+      if (opened === null) return { ok: true, st: (await ref.get()).get('st'), already: true };
+      return { ok: true, st: 'approved', opened };
     }
-    const st = act === 'approve' ? 'approved' : act === 'reject' ? 'rejected' : 'done';
-    const b = db.batch();
-    b.update(ref, { st, doneAt: now, doneBy: by });
-    b.set(auditRef(it.bizId), auditData(by, 'onbQueue', st + ' ' + String(it.key).slice(0, 80)));
-    await b.commit();
+    // סבב 1, הערה 5: הסטטוס נתפס בטרנזקציה לפני הפעולה – אישור/דחייה במקביל: רק אחד מצליח.
+    // תוספת בתשלום: "approving" ← setBusinessFeatures ← "approved"; כשל – חוזר ל-"open".
+    const claim = act === 'approve' && it.kind === 'paid' && it.feat && T.FEATURES.includes(it.feat) ? 'approving' : st;
+    const won = await db.runTransaction(async (tx) => {
+      const cur = await tx.get(ref);
+      if (cur.get('st') !== 'open') return false;
+      tx.update(ref, { st: claim, doneAt: now, doneBy: by });
+      if (claim === st) tx.set(auditRef(it.bizId), auditData(by, 'onbQueue', st + ' ' + String(it.key).slice(0, 80)));
+      return true;
+    });
+    if (!won) return { ok: true, st: (await ref.get()).get('st'), already: true };
+    if (claim === 'approving') {
+      try {
+        // המנגנון הקיים של מנהל־על (בדיקת הרשאה, audit, טעינת תוכניות סלולר)
+        const B = require('./business')._core;
+        await B.setBusinessFeatures({ auth: request.auth, data: { bizId: it.bizId, features: { [it.feat]: true } } });
+      } catch (e) {
+        await ref.update({ st: 'open', doneAt: FieldValue.delete(), doneBy: FieldValue.delete() });
+        throw e;
+      }
+      const b = db.batch();
+      b.update(ref, { st: 'approved' });
+      b.set(auditRef(it.bizId), auditData(by, 'onbQueue', 'approved ' + String(it.key).slice(0, 80)));
+      await b.commit();
+    }
     return { ok: true, st };
   }
   throw bad('bad-act', 'פעולה לא מוכרת');
+}
+
+// =====================================================================================
+// שלב 2ב (החלטה 1): שאלון בכניסה הראשונה לאפליקציה – onbMine, למנהל העסק בלבד (לא עובד, לא מנהל־על, לא legacy).
+// status – יש שאלון פתוח לעסק שלי? (בלי אסימון). open – מנפיק אסימון חדש לאותו שאלון ומחזיר אותו.
+// למה אסימון חדש ולא "להחזיר את הקיים": במסד נשמר רק ה-hash של האסימון (לא אפשר להחזיר אותו), ואסימון חדש שמוחזר רק למנהל המחובר
+// לא חושף כלום שלא היה לו. המחיר: הקישור הקודם (מהוואטסאפ) מפסיק לעבוד – התשובות עוברות לחדש, כמו בשליחה חוזרת. מנפיקים רק בלחיצה.
+const ROT_MAX = 30;
+// העתק של שאלון פתוח לאסימון חדש – בטרנזקציה, על מסמך שנקרא בה. הישן ← replaced. מחזיר את האסימון.
+function rotateTx(tx, db, oldRef, d, extra) {
+  const token = crypto.randomBytes(24).toString('base64url');
+  const now = Date.now();
+  const nd = { bizId: d.bizId, mode: d.mode, st: d.st, exp: d.exp, at: d.at, by: d.by, upd: now, A: d.A || {}, rl: d.rl || { w: 0, n: 0 }, rotN: (d.rotN || 0) + 1 };
+  if (d.rem) nd.rem = d.rem;
+  Object.assign(nd, extra || {});
+  tx.set(db.doc('onb/' + hashOf(token)), nd);
+  tx.update(oldRef, { st: 'replaced', upd: now, rep: hashOf(token) });
+  return { token, id: hashOf(token) };
+}
+async function openOf(db, bizId, now) {
+  const L = (await db.collection('onb').where('bizId', '==', bizId).get()).docs.filter((x) => OPEN.includes(x.get('st')) && x.get('exp') > now);
+  return L.sort((a, b) => b.get('upd') - a.get('upd'))[0] || null;
+}
+async function onbMine(request) {
+  const R = require('./lib/roles');
+  const who = await R.requireStaff(request);
+  const input = inputObject(request);
+  onlyKeys(input, ['act', 'bizId']);
+  if (who.superadmin || who.role !== 'manager' || !who.biz || who.biz.dataRoot !== 'b' || who.bizId === T.BIZ0) return { ok: true, open: false };
+  const db = getFirestore();
+  const now = Date.now();
+  const s = await openOf(db, who.bizId, now);
+  if (input.act === 'status') {
+    if (!s) return { ok: true, open: false };
+    const d = s.data();
+    let shown = 0, answered = 0;
+    try { const r = C.visible(idx(), d.A || {}); shown = r.vis.length; answered = r.vis.filter((q) => r.eff[q.id] != null).length; } catch (e) { /* */ }
+    return { ok: true, open: true, st: d.st, exp: d.exp, shown, answered };
+  }
+  if (input.act !== 'open') throw bad('bad-act', 'פעולה לא מוכרת');
+  if (!s) throw new HttpsError('failed-precondition', 'אין שאלון פתוח לעסק', { reason: 'no-onb' });
+  const out = await db.runTransaction(async (tx) => {
+    const cur = await tx.get(s.ref);
+    const d = cur.data() || {};
+    if (!OPEN.includes(d.st) || !(d.exp > Date.now())) throw new HttpsError('failed-precondition', 'אין שאלון פתוח לעסק', { reason: 'no-onb' });
+    if ((d.rotN || 0) >= ROT_MAX) throw new HttpsError('resource-exhausted', 'יותר מדי פתיחות. פנו למנהל המערכת.', { reason: 'rate' });
+    const r = rotateTx(tx, db, s.ref, d);
+    tx.set(auditRef(who.bizId), auditData(who.uid, 'onbMine', 'open'));
+    return { token: r.token, exp: d.exp };
+  });
+  return Object.assign({ ok: true }, out);
+}
+
+// =====================================================================================
+// שלב 2ב (החלטה 5): תזכורת אחת אחרי 48 שעות – onbRemind (מתוזמנת, כל שעה). שאלון שנשלח / באמצע, בתוקף, לא הוגש, ועוד בלי תזכורת (rem).
+// 1. "תופסים" את התזכורת בטרנזקציה (rem) – פעם אחת בלבד, גם בריצה כפולה.
+// 2. התראה למנהלי־העל (k:'onbr', biz) – הלחיצה פותחת באפליקציה "שלח תזכורת בוואטסאפ" (קישור חדש דרך onbCreate, עם ההודעה המוכנה).
+// 3. מייל ללקוח: המייל הראשון בתשובה g.009 ("פרטי קשר"), ואם אין – ownerEmail של העסק. דרך מנגנון המייל של ההזמנות (invite-mail.js).
+//    במייל קישור חדש (אסימון חדש לאותו שאלון). אם השליחה נכשלה – הקישור הקודם חוזר לעבוד. בלי מייל / בלי הגדרות מייל – רק התראה.
+const REM_AFTER = 48 * 3600000;
+const MAIL_RE = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}/;
+function mailOf(A, info) {
+  const m = MAIL_RE.exec(String((A && A['g.009']) || ''));
+  const e = (m ? m[0] : String((info && info.ownerEmail) || '')).trim().toLowerCase();
+  if (!/^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}$/.test(e)) return '';
+  try { if (require('./lib/pos-acct').isSynth(e)) return ''; } catch (e2) { /* */ }
+  return e;
+}
+function remindMail({ to, from, name, link, exp }) {
+  const IM = require('./invite-mail')._core;
+  const n = IM.headerSafe(name);
+  const until = new Date(exp).toLocaleDateString('he-IL', { timeZone: 'Asia/Jerusalem' });
+  const text = `שלום,\nעוד לא סיימתם את שאלון ההקמה של ${n}. התשובות שכבר מילאתם שמורות – אפשר להמשיך מאותה נקודה:\n${link}\nהקישור בתוקף עד ${until}. הקישור הקודם שקיבלתם כבר לא פעיל – השתמשו בזה.`;
+  const html = `<div dir="rtl" style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6"><p>שלום,</p><p>עוד לא סיימתם את שאלון ההקמה של <b>${IM.esc(n)}</b>. התשובות שכבר מילאתם שמורות – אפשר להמשיך מאותה נקודה.</p><p><a href="${IM.esc(link)}" style="display:inline-block;background:#c9a227;color:#111;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold">להמשך השאלון</a></p><p style="color:#666;font-size:13px">הקישור בתוקף עד ${IM.esc(until)}. הקישור הקודם שקיבלתם כבר לא פעיל.</p></div>`;
+  return { to, from: `"${n}" <${from}>`, subject: `תזכורת: שאלון ההקמה – ${n}`, text, html };
+}
+async function pushSupers(db, msg, data, tag, o) {
+  const RM = require('./secretary-remind')._core;
+  const sa = await db.collection('superadmins').limit(10).get();
+  const toks = new Set();
+  const dbs = [db, T.prefixed(db, 'b/' + T.BIZ0 + '/')];
+  for (const u of sa.docs) for (const d of dbs) (await RM.tokensOf(d, u.id).catch(() => [])).forEach((t) => toks.add(t));
+  if (!toks.size) return 0;
+  const L = [...toks].slice(0, 100);
+  if (o && o.push) { await o.push(L, msg, data); return L.length; }
+  const { getMessaging } = require('firebase-admin/messaging');
+  await getMessaging().sendEachForMulticast(RM.fcmPayload(L, msg, { data, tag }));
+  return L.length;
+}
+async function runRemind(now, deps) {
+  const IM = require('./invite-mail')._core;
+  const D = Object.assign(IM.defaultDeps(), deps || {});
+  const db = getFirestore();
+  const qs = await db.collection('onb').where('st', 'in', OPEN).limit(300).get();
+  const due = qs.docs.filter((x) => !x.get('rem') && x.get('at') <= now - REM_AFTER && x.get('exp') > now);
+  const out = { due: due.length, push: 0, mail: 0, mailFail: 0 };
+  for (const s of due) {
+    const d0 = s.data();
+    // 1. תפיסה – פעם אחת
+    const got = await db.runTransaction(async (tx) => {
+      const c = await tx.get(s.ref);
+      if (!c.exists || c.get('rem') || !OPEN.includes(c.get('st'))) return false;
+      tx.update(s.ref, { rem: now });
+      return true;
+    });
+    if (!got) continue;
+    const [bs, inf] = await Promise.all([db.doc('b/' + d0.bizId).get(), db.doc(`b/${d0.bizId}/private/info`).get()]);
+    const br = bs.exists && bs.get('brand') && typeof bs.get('brand') === 'object' ? bs.get('brand') : {};
+    const name = String((typeof br.name === 'string' && br.name.trim()) || (bs.exists && bs.get('name')) || d0.bizId).slice(0, 60);
+    // 2. התראה למנהל־על
+    try {
+      const n = await pushSupers(db, { title: 'שאלון הקמה לא הושלם', body: name + ' · נשלח לפני יותר מ-48 שעות. לחצו לשליחת תזכורת בוואטסאפ', id: d0.bizId }, { k: 'onbr', biz: d0.bizId }, 'onbr_' + d0.bizId, D);
+      if (n) out.push++;
+    } catch (e) { logger.warn('onbRemind: push failed', { name: e && e.name }); }
+    // 3. מייל ללקוח
+    const to = mailOf(d0.A, inf.exists ? inf.data() : {});
+    const sec = to ? D.secrets() : null;
+    const sm = sec && D.smtp ? D.smtp() || {} : {};
+    const smtp = sec ? IM.smtpOk(sm.host, sm.port, sm.from, sec.user) : null;
+    const site = String(D.site() || '');
+    if (!to || !smtp || !SITE_RE.test(site)) continue;
+    let rot = null;
+    try {
+      rot = await db.runTransaction(async (tx) => {
+        const c = await tx.get(s.ref);
+        const d = c.data() || {};
+        if (!OPEN.includes(d.st) || !(d.exp > Date.now())) return null;
+        return rotateTx(tx, db, s.ref, d, { remBy: 'mail' });
+      });
+    } catch (e) { logger.warn('onbRemind: rotate failed', { name: e && e.name }); }
+    if (!rot) continue;
+    try {
+      const tr = D.transport({ host: smtp.host, port: smtp.port, secure: smtp.secure, requireTLS: !smtp.secure, auth: { user: sec.user, pass: sec.pass }, connectionTimeout: 15000, greetingTimeout: 10000, socketTimeout: 20000, logger: false, debug: false });
+      await tr.sendMail(remindMail({ to, from: smtp.from, name, link: `https://${site}.web.app/onb.html#t=${rot.token}`, exp: d0.exp }));
+      if (typeof tr.close === 'function') tr.close();
+      out.mail++;
+      await db.collection(`b/${d0.bizId}/audit`).doc().set(auditData('onbRemind', 'onbRemind', 'mail')).catch(() => {});
+    } catch (e) {
+      out.mailFail++;
+      logger.warn('onbRemind: send failed', { reason: 'send', code: e && typeof e.code === 'string' ? e.code.slice(0, 40) : '' });
+      // הקישור הקודם חוזר לעבוד (אם הלקוח עוד לא התחיל בחדש)
+      await db.runTransaction(async (tx) => {
+        const nref = db.doc('onb/' + rot.id);
+        const [o, n] = [await tx.get(s.ref), await tx.get(nref)];
+        if (!o.exists || !n.exists || o.get('st') !== 'replaced' || !OPEN.includes(n.get('st'))) return;
+        tx.update(s.ref, { st: n.get('st'), A: n.get('A') || {}, upd: Date.now(), rep: FieldValue.delete() });
+        tx.update(nref, { st: 'replaced', upd: Date.now() });
+      }).catch(() => {});
+    }
+  }
+  return out;
 }
 
 const wrap = (name, fn) => T.scoped(async (request) => {
@@ -366,4 +589,9 @@ exports.onbLoad = onCall(PUB, wrap('onbLoad', onbLoad));
 exports.onbSave = onCall(PUB, wrap('onbSave', onbSave));
 exports.onbSubmit = onCall(PUB, wrap('onbSubmit', onbSubmit));
 exports.onbAdmin = onCall(wrap('onbAdmin', onbAdmin));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { onbCreate, onbLoad, onbSave, onbSubmit, onbAdmin, hashOf, hits, TTL, idx } });
+exports.onbMine = onCall(wrap('onbMine', onbMine));
+exports.onbRemind = onSchedule({ region: LEGACY_REGION, schedule: 'every 60 minutes', timeZone: 'Asia/Jerusalem', timeoutSeconds: 300, memory: '256MiB', secrets: require('./invite-mail')._core.SECRETS }, async () => {
+  const r = await runRemind(Date.now());
+  if (r.due) logger.info('onbRemind', r);
+});
+Object.defineProperty(exports, '_core', { enumerable: false, value: { onbCreate, onbLoad, onbSave, onbSubmit, onbAdmin, hashOf, hits, TTL, idx, isNewBiz, heldOff, onbMine, runRemind, mailOf, remindMail, REM_AFTER } });

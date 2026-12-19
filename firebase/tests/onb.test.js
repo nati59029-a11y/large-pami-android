@@ -251,8 +251,203 @@ describe('שאלון לקוח – מסך מנהל־על', () => {
     assert.equal((await call('onbAdmin', SUPER, { act: 'done', id: h.id })).result.st, 'done');
     assert.equal((await getDoc('onbq/' + h.id)).st, 'done');
     const b = await create(OLD);
+    assert.equal((await getDoc('b/' + OLD)).onbOpen, b.exp);
     assert.equal((await call('onbAdmin', SUPER, { act: 'revoke', id: b.id })).status, 'OK');
+    assert.equal((await getDoc('b/' + OLD)).onbOpen, undefined, 'ביטול – הסימון נמחק');
     assert.equal((await call('onbLoad', null, { t: b.token })).reason, 'no-token');
     assert.equal((await call('onbAdmin', SUPER, { act: 'zzz' })).reason, 'bad-act');
+  });
+});
+
+describe('שאלון לקוח – תיקוני סבב 1', () => {
+  const O = require('../functions/onb.js')._core;
+  const qOf = async (kind) => (await coll('onbq')).filter((x) => x.kind === kind);
+  it('1א: list לעסק מחזיר מצב צפוי; "פתיחה אוטומטית" לעסק פעיל – נדחית; שליחה חוזרת בלי בחירה שומרת "הצעה"', async () => {
+    let L = (await call('onbAdmin', SUPER, { act: 'list', bizId: NEWB })).result;
+    assert.equal(L.expect, 'new'); assert.equal(L.canNew, true);
+    L = (await call('onbAdmin', SUPER, { act: 'list', bizId: OLD })).result;
+    assert.equal(L.expect, 'proposal'); assert.equal(L.canNew, false);
+    assert.equal((await call('onbCreate', SUPER, { bizId: OLD, mode: 'new' })).reason, 'not-new');
+    assert.equal((await call('onbCreate', SUPER, { bizId: NEWB, mode: 'zzz' })).reason, 'bad-mode');
+    assert.equal((await create(NEWB, { mode: 'proposal' })).mode, 'proposal');
+    assert.equal((await call('onbAdmin', SUPER, { act: 'list', bizId: NEWB })).result.expect, 'proposal');
+    assert.equal((await create(NEWB)).mode, 'proposal', 'שליחה חוזרת בלי בחירה');
+    assert.equal((await create(NEWB, { mode: 'new' })).mode, 'new', 'בחירה מפורשת גוברת');
+  });
+  it('1ב + הערה 3: בהגשה במצב new השרת בודק שוב – עסק שהושהה / כבר הגיש / ישן → הצעה בלבד, בלי שינוי בעסק', async () => {
+    for (const ch of [{ status: 'suspended' }, { onbAt: 7 }, { createdAt: 1 }]) {
+      await seed();
+      const a = await create(NEWB);
+      assert.equal(a.mode, 'new');
+      await setDoc('b/' + NEWB, ch, true);
+      const before = await getDoc('b/' + NEWB);
+      assert.equal(before.onbOpen, a.exp, 'onbOpen = תוקף השאלון');
+      delete before.onbOpen;
+      await call('onbSave', null, { t: a.token, a: ANS });
+      const r = await call('onbSubmit', null, { t: a.token });
+      assert.equal(r.status, 'OK', r.text);
+      assert.equal(r.result.sum.mode, 'proposal', JSON.stringify(ch));
+      assert.deepEqual(await getDoc('b/' + NEWB), before, 'העסק לא השתנה (חוץ ממחיקת onbOpen) ' + JSON.stringify(ch));
+      assert.equal((await qOf('prop')).length, 1);
+    }
+    await seed();
+    await setDoc('b/' + NEWB, { status: 'suspended' }, true);
+    assert.equal((await create(NEWB)).mode, 'proposal', 'עסק מושהה – הצעה כבר ביצירה');
+    assert.equal((await call('onbCreate', SUPER, { bizId: NEWB, mode: 'new' })).reason, 'not-new');
+  });
+  it('1ג: תוספת שכבויה במפורש לא נדלקת בהגשה – עוברת להצעה; אישור מנהל־על מדליק', async () => {
+    await setDoc('b/' + NEWB, { features: { tasks: false } }, true);
+    const a = await create(NEWB);
+    await call('onbSave', null, { t: a.token, a: ANS });
+    const r = await call('onbSubmit', null, { t: a.token });
+    assert.equal(r.status, 'OK', r.text);
+    let b = await getDoc('b/' + NEWB);
+    assert.equal(b.features.tasks, false, 'כבויה – נשארת כבויה');
+    assert.equal(b.features.suppliers, true, 'השאר נדלק');
+    const p = await qOf('prop');
+    assert.equal(p.length, 1); assert.equal(p[0].key, 'held');
+    assert.deepEqual(p[0].res.std.map((x) => x.k), ['tasks']);
+    assert.equal((await call('onbAdmin', SUPER, { act: 'approve', id: p[0].id })).status, 'OK');
+    b = await getDoc('b/' + NEWB);
+    assert.equal(b.features.tasks, true);
+  });
+  it('1ג (ליבה): show* שכבויים מהפתיחה – לא נחשבים "כיבוי מפורש", אלא אם נרשם כיבוי ב-audit', () => {
+    const bd = { features: { showHs: false, showAct: false, tasks: false, scan: true } };
+    assert.deepEqual([...O.heldOff(bd, [])].sort(), ['tasks']);
+    assert.deepEqual([...O.heldOff(bd, ['showHs=off,scan=on'])].sort(), ['showHs', 'tasks']);
+    const now = Date.now();
+    assert.equal(O.isNewBiz('x', { status: 'active', dataRoot: 'b', createdAt: now - 1000 }, now), true);
+    assert.equal(O.isNewBiz('largpeami', { status: 'active', dataRoot: 'b', createdAt: now - 1000 }, now), false);
+    assert.equal(O.isNewBiz('x', { status: 'active', dataRoot: 'legacy', createdAt: now - 1000 }, now), false);
+    assert.equal(O.isNewBiz('x', { status: 'suspended', dataRoot: 'b', createdAt: now - 1000 }, now), false);
+  });
+  it('הערה 4: אישור הצעה ללארג\' פעמי – נחסם', async () => {
+    const id = 'a'.repeat(20) + '_prop_' + 'b'.repeat(16);
+    await setDoc('b/largpeami', { name: 'x', status: 'active', dataRoot: 'legacy', features: {} });
+    await setDoc('onbq/' + id, { onb: 'a'.repeat(64), bizId: 'largpeami', kind: 'prop', key: 'all', res: { std: [{ k: 'tasks' }], cats: [], paid: [], handle: [] }, st: 'open', at: 1 });
+    assert.equal((await call('onbAdmin', SUPER, { act: 'approve', id })).reason, 'biz0');
+    assert.equal((await getDoc('onbq/' + id)).st, 'open');
+    assert.equal((await getDoc('b/largpeami')).features.tasks, undefined);
+  });
+  it('הערה 5: אישור ודחייה במקביל לאותו פריט – רק אחד מצליח, והמצב עקבי', async () => {
+    const a = await create(NEWB);
+    await call('onbSave', null, { t: a.token, a: ANS });
+    await call('onbSubmit', null, { t: a.token });
+    const pos = (await qOf('paid')).find((x) => x.feat === 'pos');
+    const [x, y] = await Promise.all([call('onbAdmin', SUPER, { act: 'approve', id: pos.id }), call('onbAdmin', SUPER, { act: 'reject', id: pos.id })]);
+    assert.equal(x.status, 'OK', x.text); assert.equal(y.status, 'OK', y.text);
+    assert.equal([x, y].filter((r) => !r.result.already).length, 1, 'רק אחד ביצע');
+    const st = (await getDoc('onbq/' + pos.id)).st;
+    assert.ok(['approved', 'rejected'].includes(st), st);
+    assert.equal((await getDoc('b/' + NEWB)).features.pos === true, st === 'approved');
+  });
+  it('הערה 7: preview שאינו true/false – נדחה בלי הגשה', async () => {
+    const a = await create(NEWB);
+    await call('onbSave', null, { t: a.token, a: ANS });
+    for (const v of ['yes', 1, null, {}]) assert.equal((await call('onbSubmit', null, { t: a.token, preview: v })).reason, 'bad-input', String(v));
+    assert.equal((await getDoc('onb/' + a.id)).st, 'started');
+    assert.equal((await call('onbSubmit', null, { t: a.token, preview: false })).status, 'OK');
+    assert.equal((await getDoc('onb/' + a.id)).st, 'submitted');
+  });
+});
+
+describe('שאלון לקוח – שלב 2ב: באנר למנהל העסק (onbMine)', () => {
+  it('status: עובד / מנהל־על / אורח – אין; מנהל העסק רואה שאלון פתוח בלי אסימון', async () => {
+    assert.equal((await call('onbMine', MGR, { act: 'status' })).result.open, false, 'אין עדיין שאלון');
+    const a = await create(NEWB);
+    await call('onbSave', null, { t: a.token, a: { 'g.002': 'dk' } });
+    const r = await call('onbMine', MGR, { act: 'status' });
+    assert.equal(r.status, 'OK', r.text);
+    assert.equal(r.result.open, true); assert.equal(r.result.st, 'started'); assert.ok(r.result.answered >= 1);
+    assert.ok(!JSON.stringify(r.result).includes(a.token) && !r.result.token);
+    assert.equal((await call('onbMine', W, { act: 'status' })).result.open, false, 'עובד – לא');
+    assert.equal((await call('onbMine', W, { act: 'open' })).result.open, false, 'עובד – לא מקבל אסימון');
+    assert.equal((await call('onbMine', null, { act: 'status' })).status, 'UNAUTHENTICATED');
+    assert.equal((await call('onbMine', OUT, { act: 'status' })).status, 'PERMISSION_DENIED');
+    assert.equal((await call('onbMine', MGR, { act: 'zzz' })).reason, 'bad-act');
+  });
+  it('open: אסימון חדש לאותו שאלון – התשובות עוברות, הישן מפסיק לעבוד, המצב נשמר; שאלון שהוגש – לא נפתח', async () => {
+    const a = await create(NEWB);
+    await call('onbSave', null, { t: a.token, a: { 'g.002': 'dk' } });
+    const r = await call('onbMine', MGR, { act: 'open' });
+    assert.equal(r.status, 'OK', r.text);
+    assert.match(r.result.token, /^[A-Za-z0-9_-]{32}$/);
+    assert.notEqual(r.result.token, a.token);
+    assert.equal((await call('onbLoad', null, { t: a.token })).reason, 'no-token');
+    const l = await call('onbLoad', null, { t: r.result.token });
+    assert.equal(l.result.A['g.002'], 'dk'); assert.equal(l.result.mode, 'new');
+    assert.equal(l.result.exp, a.exp, 'התוקף לא הוארך');
+    assert.ok((await coll(`b/${NEWB}/audit`)).some((x) => x.act === 'onbMine' && x.by === MGR));
+    await call('onbSubmit', null, { t: r.result.token });
+    assert.equal((await call('onbMine', MGR, { act: 'status' })).result.open, false);
+    assert.equal((await call('onbMine', MGR, { act: 'open' })).reason, 'no-onb');
+  });
+});
+
+describe('שאלון לקוח – שלב 2ב: תזכורת 48 שעות (runRemind)', () => {
+  const O = require('../functions/onb.js')._core;
+  const mk = (sent, pushed, opt) => Object.assign({
+    secrets: () => ({ user: 'sender@example.invalid', pass: 'app-pass-123' }),
+    smtp: () => ({ host: 'smtp.example.com', port: 465, from: 'sender@example.invalid' }),
+    site: () => 'demo-site',
+    transport: () => ({ sendMail: async (m) => { sent.push(m); return { messageId: 'x' }; }, close() {} }),
+    push: async (L, msg, data) => { pushed.push({ L, msg, data }); },
+  }, opt || {});
+  async function seedTok(uid) { await setDoc('push_tokens/' + uid, { pushTokens: ['tok-' + uid] }); }
+  it('פעם אחת בלבד: אחרי 48 שעות – התראה למנהל־על ומייל ללקוח (מהשאלון) עם קישור חדש; לפני 48 שעות / הוגש – כלום', async () => {
+    await seedTok(SUPER);
+    const a = await create(NEWB);
+    await call('onbSave', null, { t: a.token, a: { 'g.009': 'טל 050-1111111, מייל Shop@Example.invalid, רחוב 1' } });
+    const sent = [], pushed = [];
+    let r = await O.runRemind(Date.now(), mk(sent, pushed));
+    assert.equal(r.due, 0, 'לפני 48 שעות');
+    const now = Date.now() + O.REM_AFTER + 60000;
+    r = await O.runRemind(now, mk(sent, pushed));
+    assert.equal(r.due, 1); assert.equal(r.mail, 1); assert.equal(r.push, 1);
+    assert.deepEqual(pushed[0].data, { k: 'onbr', biz: NEWB });
+    assert.deepEqual(pushed[0].L, ['tok-' + SUPER]);
+    assert.equal(sent[0].to, 'shop@example.invalid');
+    const m = /onb\.html#t=([A-Za-z0-9_-]{32})/.exec(sent[0].text);
+    assert.ok(m, 'קישור במייל');
+    assert.ok(sent[0].text.includes('https://demo-site.web.app/onb.html#t='));
+    assert.equal((await call('onbLoad', null, { t: a.token })).reason, 'no-token', 'הקישור הקודם הוחלף');
+    const l = await call('onbLoad', null, { t: m[1] });
+    assert.equal(l.status, 'OK'); assert.ok(l.result.A['g.009']);
+    // שוב – לא שולחים
+    r = await O.runRemind(now + 3600000, mk(sent, pushed));
+    assert.equal(r.due, 0); assert.equal(sent.length, 1); assert.equal(pushed.length, 1);
+  });
+  it('בלי מייל בשאלון – ownerEmail; בלי מייל בכלל / בלי הגדרות מייל – רק התראה; שליחה שנכשלה – הקישור הקודם חוזר לעבוד', async () => {
+    await seedTok(SUPER);
+    const now = Date.now() + O.REM_AFTER + 60000;
+    let a = await create(NEWB);
+    let sent = [], pushed = [];
+    await O.runRemind(now, mk(sent, pushed));
+    assert.equal(sent[0].to, 'o@example.invalid', 'מייל העסק');
+    await seed(); await seedTok(SUPER);
+    await setDoc(`b/${NEWB}/private/info`, { ownerEmail: '' }, true);
+    a = await create(NEWB); sent = []; pushed = [];
+    let r = await O.runRemind(now, mk(sent, pushed));
+    assert.equal(r.push, 1); assert.equal(sent.length, 0);
+    assert.equal((await call('onbLoad', null, { t: a.token })).status, 'OK', 'בלי מייל – הקישור לא מוחלף');
+    assert.ok((await getDoc('onb/' + a.id)).rem, 'סומן – לא שוב');
+    await seed(); await seedTok(SUPER);
+    a = await create(NEWB); sent = []; pushed = [];
+    r = await O.runRemind(now, mk(sent, pushed, { secrets: () => null }));
+    assert.equal(r.push, 1); assert.equal(r.mail, 0);
+    assert.equal((await call('onbLoad', null, { t: a.token })).status, 'OK');
+    await seed(); await seedTok(SUPER);
+    a = await create(NEWB); sent = []; pushed = [];
+    r = await O.runRemind(now, mk(sent, pushed, { transport: () => ({ sendMail: async () => { throw Object.assign(new Error('x'), { code: 'EAUTH' }); } }) }));
+    assert.equal(r.mailFail, 1);
+    assert.equal((await call('onbLoad', null, { t: a.token })).status, 'OK', 'הקישור הקודם חזר');
+    assert.ok((await getDoc('onb/' + a.id)).rem);
+    assert.equal((await O.runRemind(now + 1000, mk(sent, pushed))).due, 0, 'לא מנסים שוב');
+  });
+  it('mailOf: מייל מהטקסט, מייל קופה (סינתטי) / לא תקין – ריק', () => {
+    assert.equal(O.mailOf({ 'g.009': 'a@b.co' }, {}), 'a@b.co');
+    assert.equal(O.mailOf({}, { ownerEmail: 'X@Y.invalid' }), 'x@y.invalid');
+    assert.equal(O.mailOf({}, { ownerEmail: 'bad' }), '');
+    assert.equal(O.remindMail({ to: 'a@b.co', from: 's@x.invalid', name: 'חנות\r\nBcc: x', link: 'https://s.web.app/onb.html#t=x', exp: Date.now() }).subject.includes('\n'), false);
   });
 });

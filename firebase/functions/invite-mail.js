@@ -273,4 +273,4 @@ exports.sendInviteMail = onCall({ secrets: [MAIL_USER, MAIL_APP_PASSWORD], maxIn
     return { ok: true, status: 'fallback', why: 'internal' };
   }
 }));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { buildMail, apkUrl, memberName, welcomeLink, headerSafe, secretsOk, smtpOk, esc, sendInvite, takeRate, belongs, LIMITS, DEFAULT_NAME } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { SECRETS: [MAIL_USER, MAIL_APP_PASSWORD], defaultDeps, buildMail, apkUrl, memberName, welcomeLink, headerSafe, secretsOk, smtpOk, esc, sendInvite, takeRate, belongs, LIMITS, DEFAULT_NAME } });

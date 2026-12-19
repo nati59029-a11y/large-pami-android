@@ -125,6 +125,7 @@ function phoneOf(v) {
 }
 
 const NEW_BIZ_SCAN_DAILY = 20;
+const NEW_BIZ_SCAN_MONTH = 50; // שלב 2ב (19.12.2026): מכסה חודשית לעסק חדש; מנהל־על משנה בהגדרות המתקדמות (adv.limits.scanMonth)
 // 19.12.2026 (הכנה לשיווק): עסק שנוצר מעכשיו מתחיל בלי המסכים הפנימיים של לארג' פעמי – חוסרים, מדבקות, דף אכיל, יומני שימוש/הכנסות,
 // ובלי "בקשות לעדכון האפליקציה". נכתב במפורש false רק במסמך החדש; עסקים קיימים לא משתנים (ברירת המחדל ב-lib/tenant.js נשארת). מנהל־על מדליק במסך התוספות
 const NEW_BIZ_OFF = Object.freeze({ showHs: false, showLbl: false, showEdb: false, showAct: false, showEnt: false, requests: false });
@@ -149,7 +150,7 @@ async function createBusiness(request) {
       brand: { name, logoPath: '', colors: {}, base: 'dark-gold', updatedAt: now, updatedBy: by },
     });
     // סריקה אחידה, שלב 2: עסק חדש – 20 דפים ביום (עסקים קיימים בלי הגדרה נשארים על ברירת המחדל הקודמת, 50)
-    tx.set(db.doc(`b/${bizId}/private/info`), { ownerEmail, ownerPhone, adv: { limits: { scanDaily: NEW_BIZ_SCAN_DAILY } } });
+    tx.set(db.doc(`b/${bizId}/private/info`), { ownerEmail, ownerPhone, adv: { limits: { scanDaily: NEW_BIZ_SCAN_DAILY, scanMonth: NEW_BIZ_SCAN_MONTH } } }); // 19.12.2026 (שלב 2ב, החלטה 11): 50 בחודש לעסק חדש
     tx.set(auditRef(bizId), auditData(by, 'createBusiness', name));
   });
   const biz = await bizOrThrow(bizId);
@@ -229,7 +230,7 @@ async function setBusinessFeatures(request) {
 // ---------- setBusinessAdv: הגדרות מתקדמות ב-b/{bizId}/private/info.adv ----------
 // מבנה (הנחה, ייתכן שיתעדכן בשלב 6): limits { scanDaily, scanPerUserDaily, yemotDaily } – מספרים שלמים;
 // yemot { phone, did, ext, label } – שדות תשתית בלבד, בלי חיבור לימות.
-const ADV_LIMITS = { scanDaily: [0, 10000], scanPerUserDaily: [0, 1000], yemotDaily: [0, 1000] };
+const ADV_LIMITS = { scanDaily: [0, 10000], scanPerUserDaily: [0, 1000], yemotDaily: [0, 1000], scanMonth: [0, 100000] }; // scanMonth – מכסה חודשית לעסק (שלב 2ב, lib/scan.js)
 function cleanAdv(adv) {
   if (!adv || typeof adv !== 'object' || Array.isArray(adv)) throw bad('bad-adv', 'הגדרות לא תקינות');
   const out = {};
@@ -970,5 +971,5 @@ exports.setStaffBranches = onCall(wrap('setStaffBranches', setStaffBranches));
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: {
   createBusiness, inviteBusinessAdmin, setBusinessStatus, setBusinessFeatures, setBusinessAdv, setYemotToken,
-  setScanQuota, NEW_BIZ_SCAN_DAILY, logBusinessEntry, setBusinessBrand, cleanBrand, mapBase, themeOf, addStaff, setBusinessRanks, setStaffPerms, setStaffPrc, setStaffTkS, cleanPerms, cleanRanks, setStaffActive, setStaffEmail, setStaffPhone, phoneTaken, syncLegacyMember, setBusinessOrg, setStaffBranches, cleanOrg, israeliPhone, cleanAdv, BATCH_MAX, wrap,
+  setScanQuota, NEW_BIZ_SCAN_DAILY, NEW_BIZ_SCAN_MONTH, logBusinessEntry, setBusinessBrand, cleanBrand, mapBase, themeOf, addStaff, setBusinessRanks, setStaffPerms, setStaffPrc, setStaffTkS, cleanPerms, cleanRanks, setStaffActive, setStaffEmail, setStaffPhone, phoneTaken, syncLegacyMember, setBusinessOrg, setStaffBranches, cleanOrg, israeliPhone, cleanAdv, BATCH_MAX, wrap,
 } });

@@ -72,7 +72,10 @@ var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){r
 var tok=(/(?:^|[#&?])t=([A-Za-z0-9_-]{32})(?:&|$)/.exec(location.hash)||/[?&]t=([A-Za-z0-9_-]{32})(?:&|$)/.exec(location.search)||[])[1]||'';
 var Q=[],BY={},COND={},A={},INFO=null,cur=null,pend={},timer=0,saving=0,saveErr=0;
 function msg(t,e){var m=$('msg');m.textContent=t||'';m.className='msg'+(e?' err':'')}
-function api(fn,data){return fetch('/api/'+fn,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:data})}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){
+// שלב 2ב: בתוך האפליקציה (localhost בלבד) הכתובת של השרת מגיעה ב-#api= – רק פונקציות Firebase (cloudfunctions.net) או האמולטור. באתר – תמיד /api
+var AB=(function(){try{if(!/^(localhost|127\.0\.0\.1)$/.test(location.hostname))return'';var m=/(?:^|[#&])api=([^&]+)/.exec(location.hash);if(!m)return'';var u=decodeURIComponent(m[1]);
+  return /^https:\/\/[a-z0-9-]{1,40}-[a-z0-9-]{1,60}\.cloudfunctions\.net$/.test(u)||/^http:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.\d{1,3}\.\d{1,3}):5001\/[a-z0-9-]{1,60}\/[a-z0-9-]{1,30}$/.test(u)?u:''}catch(e){return''}})();
+function api(fn,data){return fetch((AB?AB+'/':'/api/')+fn,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:data})}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){
   if(j&&j.error){var e=new Error(j.error.message||'שגיאה');e.reason=j.error.details&&j.error.details.reason;throw e}if(!r.ok)throw new Error('שגיאה בחיבור');return j.result})})}
 function fail(t){$('load').innerHTML='<p style="text-align:center">'+esc(t)+'</p>';$('qs').classList.add('hide')}
 // ---- תנאים: אותה לוגיקה כמו בשרת (lib/onb-core.js) ----

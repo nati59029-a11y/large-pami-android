@@ -217,6 +217,29 @@ describe('שלב 2 – ברירת מחדל לעסק חדש; עסקים קיימ�
     assert.deepEqual(await S.bizCaps(A, 100), { perUser: 100, bizDaily: 7 });
     assert.deepEqual(await S.bizCaps(L, 100), { perUser: null, bizDaily: null }); // 25.11.2026: לארג' פעמי – גם בלי תקרה למשתמש
   });
+  it('מכסה חודשית (שלב 2ב): עסק חדש מקבל 50; מעל המכסה – biz-month-limit בלי Gemini; כשל מחזיר גם את המונה החודשי; מנהל־על משנה; בלי השדה – בלי מכסה', async () => {
+    const S = require('../functions/lib/scan');
+    assert.equal((await call('createBusiness', SUPER, { bizId: 'biz-new', name: 'חדש', ownerEmail: 'new3@example.invalid', ownerPhone: '0501234567' })).status, 'OK');
+    assert.equal((await S.bizCaps('biz-new', 100)).monthCap, 50);
+    assert.equal((await S.bizCaps(B, 100)).monthCap, undefined, 'עסק קיים – בלי מכסה חודשית');
+    assert.equal((await S.bizCaps(L, 100)).monthCap, undefined, 'לארג\' פעמי – בלי מכסה חודשית');
+    assert.equal((await call('setBusinessAdv', SUPER, { bizId: A, adv: { limits: { scanDaily: 100, scanMonth: 4 } } })).status, 'OK');
+    assert.equal((await call('scanDocument', U.all, { kind: 'zreport', files: [jpg(), jpg(), jpg()] })).status, 'OK');
+    const z = await call('scanDocument', U.all, { kind: 'invoice', files: [jpg(), jpg()] });
+    assert.equal(z.reason, 'biz-month-limit', z.text);
+    assert.match(z.text, /הגעת למכסה החודשית/); assert.match(z.text, /פנה למנהל המערכת/);
+    GM.state.mode = 'quota';
+    assert.notEqual((await call('scanDocument', U.all, CLS())).status, 'OK');
+    assert.equal((await getDoc(`b/${A}/scan_usage/_bizm`)).count, 3, 'כשל ב-classify – גם המונה החודשי חזר');
+    GM.reset();
+    assert.equal((await call('scanDocument', U.all, CLS())).status, 'OK');
+    const sent = GM.state.requests.length;
+    assert.equal((await call('scanDocument', U.mgr, CLS())).reason, 'biz-month-limit');
+    assert.equal(GM.state.requests.length, sent, 'בלי Gemini');
+    assert.equal((await call('setBusinessAdv', SUPER, { bizId: A, adv: { limits: { scanDaily: 100, scanMonth: 10 } } })).status, 'OK');
+    assert.equal((await call('scanDocument', U.mgr, CLS())).status, 'OK', 'אחרי הגדלה');
+    assert.equal((await call('setBusinessAdv', SUPER, { bizId: A, adv: { limits: { scanMonth: 100001 } } })).status, 'INVALID_ARGUMENT');
+  });
   it('מנהל־על עדיין יכול לכבות; כבוי = feature-off בלי Gemini', async () => {
     await call('createBusiness', SUPER, { bizId: 'biz-new', name: 'חדש', ownerEmail: 'new2@example.invalid', ownerPhone: '0501234567' });
     assert.equal((await call('setBusinessFeatures', SUPER, { bizId: 'biz-new', features: { scan: false } })).status, 'OK');

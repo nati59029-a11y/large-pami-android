@@ -255,7 +255,7 @@ async function tryProof(db, id, x, data, o) {
   let usage = null;
   try {
     const caps = await scan.bizCaps(bizId, o.userDay);
-    usage = await scan.reserveScan(o.scanUid, caps.perUser, caps.bizDaily, 1, caps.bizKey, caps.period);
+    usage = await scan.reserveScan(o.scanUid, caps.perUser, caps.bizDaily, 1, caps.bizKey, caps.period, caps.monthCap);
   } catch (e) { if (e && e.code === 'resource-exhausted') return null; throw e; }
   let raw;
   try { raw = await o.ai({ mimeType: x.mime, data }); } catch (e) {

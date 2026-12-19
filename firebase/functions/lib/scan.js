@@ -144,6 +144,7 @@ function israelDay(d) {
 // ללארג' פעמי אין תקרת עסק אלא אם הוגדרה (בדיוק כמו היום). לעסק אחר בלי הגדרה: BIZ_DEFAULT_DAILY (הנחה).
 const BIZ_DOC = '_biz';
 const BIZ_DEFAULT_DAILY = 50;
+const BIZ_MONTH_DOC = '_bizm'; // מונה המכסה החודשית (שלב 2ב)
 // סריקה אחידה, שלב 2: סוג הגבלה לעסק (מנהל־על בלבד, setScanQuota) ב-b/{bizId}/private/info.scanQuota:
 //   { period: 'day'|'week'|'month'|'total', n }  – N דפים ליום / לשבוע / לחודש / סך הכול בלי איפוס ("קבועה")
 //   { release: { until: ms } }                   – שחרור החסימה עד רגע מסוים (יום/שבוע/חודש), ואחריו חוזרים להגבלה הרגילה
@@ -176,27 +177,39 @@ async function bizCaps(bizId, perUserDefault, now) {
   // בלי הגדרה: ללארג' פעמי – בלי הגבלה (null); לעסק אחר – ברירת המחדל (SCAN_DAILY_LIMIT).
   const perUser = int(lim.scanPerUserDaily) !== null ? int(lim.scanPerUserDaily) : bizId === T.BIZ0 ? null : perUserDefault;
   let bizDaily = int(lim.scanDaily) !== null ? int(lim.scanDaily) : bizId === T.BIZ0 ? null : BIZ_DEFAULT_DAILY;
-  if (!q) return { perUser, bizDaily };
+  // 19.12.2026 (שלב 2ב, החלטה 11): מכסה חודשית לעסק – adv.limits.scanMonth (עסק חדש: 50, createBusiness). בלי השדה – בלי מכסה חודשית (עסקים קיימים ולארג' פעמי כמו קודם).
+  // מונה נפרד scan_usage/_bizm (מפתח M:YYYY-MM), בנוסף לתקרה היומית / לסוג ההגבלה. שחרור (release) של מנהל־על משחרר גם אותה.
+  const monthCap = int(lim.scanMonth);
+  const mc = (o) => (monthCap === null ? o : Object.assign(o, { monthCap })); // בלי מכסה – בלי השדה (התשובה כמו קודם)
+  if (!q) return mc({ perUser, bizDaily });
   const t = now || Date.now();
   const rel = q.release && typeof q.release === 'object' ? q.release : null;
   if (rel && (rel.until === null || (Number.isInteger(rel.until) && rel.until > t))) return { perUser, bizDaily: null, period: 'release', releaseUntil: rel.until };
-  if (QUOTA_PERIODS.includes(q.period) && int(q.n) !== null) return { perUser, bizDaily: int(q.n), period: q.period, bizKey: periodKey(q.period, new Date(t)) };
-  return { perUser, bizDaily };
+  if (QUOTA_PERIODS.includes(q.period) && int(q.n) !== null) return mc({ perUser, bizDaily: int(q.n), period: q.period, bizKey: periodKey(q.period, new Date(t)) });
+  return mc({ perUser, bizDaily });
 }
 const QUOTA_PERIODS = ['day', 'week', 'month', 'total'];
 
 // pages = כמה דפים נספרים במונה העסק (מספר הקבצים). המונה לכל משתמש סופר קריאות, כמו היום.
 // bizKey/period – מ-bizCaps (סוג הגבלה של מנהל־על). בלי – מפתח יומי, כמו היום.
-async function reserveScan(uid, limit, bizDaily, pages, bizKey, period) {
+async function reserveScan(uid, limit, bizDaily, pages, bizKey, period, monthCap) {
   const n = Number.isInteger(pages) && pages > 0 ? pages : 1;
   const db = T.tdb();
   const ref = db.doc(`${USAGE}/${uid}`);
   const bref = bizDaily == null ? null : db.doc(`${USAGE}/${BIZ_DOC}`);
+  const mref = Number.isInteger(monthCap) && monthCap >= 0 ? db.doc(`${USAGE}/${BIZ_MONTH_DOC}`) : null;
   const day = israelDay();
   const bkey = bizKey || day;
+  const mkey = periodKey('month');
   const r = await db.runTransaction(async (tx) => {
     const s = await tx.get(ref);
     const bs = bref ? await tx.get(bref) : null;
+    const ms = mref ? await tx.get(mref) : null;
+    const mused = ms && ms.exists && ms.get('day') === mkey ? (ms.get('count') || 0) : 0;
+    if (mref && mused + n > monthCap) {
+      throw new HttpsError('resource-exhausted', `הגעת למכסה החודשית של הזיהויים (${monthCap} דפים) – פנה למנהל המערכת. אפשר למלא ידנית.`,
+        { reason: 'biz-month-limit', period: 'month', limit: monthCap, used: mused, pages: n });
+    }
     const used = s.exists && s.get('day') === day ? (s.get('count') || 0) : 0;
     if (limit != null && used >= limit) {
       throw new HttpsError('resource-exhausted',
@@ -227,6 +240,7 @@ async function reserveScan(uid, limit, bizDaily, pages, bizKey, period) {
     const bUp = bref ? cross(bs, bkey, bused, bused + n, bizDaily) : {};
     tx.set(ref, Object.assign({ day, count: used + 1, updatedAt: new Date().toISOString() }, uUp), { merge: true });
     if (bref) tx.set(bref, Object.assign({ day: bkey, count: bused + n, updatedAt: new Date().toISOString() }, bUp), { merge: true });
+    if (mref) tx.set(mref, { day: mkey, count: mused + n, updatedAt: new Date().toISOString() }, { merge: true });
     return { day, used: used + 1, bizUsed: bref ? bused + n : null, nU: ntf.slice(0, uN), nB: ntf.slice(uN) };
   });
   if (r.nU.length || r.nB.length) {
@@ -234,7 +248,7 @@ async function reserveScan(uid, limit, bizDaily, pages, bizKey, period) {
   }
   // refundScan (באותה קריאה) מחזיר גם את מונה העסק, אם נספר – באותו מפתח ובאותו מספר דפים
   const sc = T.scope();
-  if (sc) Object.assign(sc, { scanBiz: !!bref, scanBizKey: bkey, scanPages: n });
+  if (sc) Object.assign(sc, { scanBiz: !!bref, scanBizKey: bkey, scanPages: n, scanMonth: !!mref, scanMonthKey: mkey });
   return r;
 }
 
@@ -291,14 +305,17 @@ async function refundScan(uid, day) {
   const bref = sc && sc.scanBiz ? db.doc(`${USAGE}/${BIZ_DOC}`) : null;
   const bkey = (sc && sc.scanBizKey) || day;
   const n = (sc && sc.scanPages) || 1;
+  const mref = sc && sc.scanMonth ? db.doc(`${USAGE}/${BIZ_MONTH_DOC}`) : null;
   try {
     await db.runTransaction(async (tx) => {
       const s = await tx.get(ref);
       const bs = bref ? await tx.get(bref) : null;
+      const ms = mref ? await tx.get(mref) : null;
       if (s.exists && s.get('day') === day && (s.get('count') || 0) > 0) tx.update(ref, { count: s.get('count') - 1 });
       if (bs && bs.exists && bs.get('day') === bkey && (bs.get('count') || 0) > 0) tx.update(bref, { count: Math.max(0, bs.get('count') - n) });
+      if (ms && ms.exists && ms.get('day') === sc.scanMonthKey && (ms.get('count') || 0) > 0) tx.update(mref, { count: Math.max(0, ms.get('count') - n) });
     });
-    if (sc) sc.scanBiz = false; // לא להחזיר פעמיים
+    if (sc) { sc.scanBiz = false; sc.scanMonth = false; } // לא להחזיר פעמיים
   } catch (e) { /* לא קריטי */ }
 }
 

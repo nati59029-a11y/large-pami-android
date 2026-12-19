@@ -117,7 +117,7 @@ async function recognize(uid, bizId, files, o, deadline, timeoutMs) {
   const key = o.key != null ? o.key : GEMINI_API_KEY.value();
   if (!key) throw Object.assign(new Error('no-key'), { r: 'no-key' });
   const caps = await scan.bizCaps(bizId, SCAN_DAILY_LIMIT.value());
-  const usage = await scan.reserveScan(uid, caps.perUser, caps.bizDaily, files.length, caps.bizKey, caps.period);
+  const usage = await scan.reserveScan(uid, caps.perUser, caps.bizDaily, files.length, caps.bizKey, caps.period, caps.monthCap);
   const stats = { sent: 0 };
   try {
     const body = scan.buildGeminiBody('invlines', files);

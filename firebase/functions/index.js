@@ -90,7 +90,7 @@ exports.scanDocument = onCall(
     // מגבלה לפי עסק (תקרה מ-b/{bizId}/private/info.adv.limits) – בנוסף למגבלה לכל משתמש. המונים בתוך העסק.
     const caps = await scan.bizCaps(who.bizId, limit);
     // מונה העסק סופר דפים (מספר הקבצים): דוח Z = 3, חשבונית בת 4 עמודים = 4, classify = 1
-    const usage = await scan.reserveScan(who.uid, caps.perUser, caps.bizDaily, files.length, caps.bizKey, caps.period);
+    const usage = await scan.reserveScan(who.uid, caps.perUser, caps.bizDaily, files.length, caps.bizKey, caps.period, caps.monthCap);
     const stats = { sent: 0 };
     try {
       const body = scan.buildGeminiBody(kind, files);

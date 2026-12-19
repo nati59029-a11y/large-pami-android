@@ -236,7 +236,7 @@ async function workIn(id, o) {
   if (!noCap) {
     try {
       const caps = await scan.bizCaps(bizId, SEC_USER_DAY);
-      usage = await scan.reserveScan(SEC_SCAN_UID, caps.perUser, caps.bizDaily, 1, caps.bizKey, caps.period);
+      usage = await scan.reserveScan(SEC_SCAN_UID, caps.perUser, caps.bizDaily, 1, caps.bizKey, caps.period, caps.monthCap);
     } catch (e) {
       if (e && e.code === 'resource-exhausted' && x.hist === true) {
         if (!(await live({ st: 'q', wk: FieldValue.delete(), qwt: nextDay(now) }))) return { skip: 'rej' };
