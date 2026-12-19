@@ -483,3 +483,23 @@ describe('(ז) מועד סיום ל-mailWork: תכנון + טיוטה חורגי
     assert.equal(thReqs().length, 2);
   });
 });
+
+describe('(קבלה אוטומטית מאסמכתא, 16.12.2026) קובץ מהמייל כבר טופל כאסמכתא של לקוח', () => {
+  it('arproof עם המקור של המייל (secretary-pa.js) → הכלל לא מפיק לבד, סיבה pf, התראה עם הסיבה', async () => {
+    assert.ok((await rule()).ok);
+    const x = await mail({ text: 'שלום, העברתי היום 1,170 ₪ בהעברה בנקאית. אשמח לחשבונית.' });
+    assert.ok(x.gid, 'למייל יש מזהה Gmail');
+    await put(`b/${A}/arproof/pa${'b'.repeat(38)}`, { by: M1, done: true, src: { ch: 'mail', from: CUST, in: x.gid, inv: 'f' + 'b'.repeat(40) }, pa: { st: 'rc' } });
+    plan(PAY);
+    const w = await CORE.mailWork(A, x.id, {});
+    const nt = await notAuto({ x, w, th: await get(`b/${A}/sec_th/${x.id}`) }, 'pf');
+    assert.ok(nt.body.includes('אסמכתא'), nt.body);
+  });
+  it('בלי arproof של המייל – הכלל מפיק לבד כמו קודם (אין סיבה pf)', async () => {
+    assert.ok((await rule()).ok);
+    await put(`b/${A}/arproof/pa${'d'.repeat(38)}`, { by: M1, done: true, src: { ch: 'mail', from: CUST, in: 'other-gid', inv: 'f' + 'd'.repeat(40) } });
+    const f = await flow();
+    assert.equal(f.w.auto, 'crule', JSON.stringify(f.w));
+    assert.equal((await docs()).length, 1);
+  });
+});

@@ -140,6 +140,22 @@ describe('cx2 – חובות, פריטים, מבצעים', () => {
     const one = await CX2.run('getCxDebts', { customer: 'דוד' }, MGR);
     assert.equal(one.customer.balance, -10);
   });
+  it('16.12: לקוח שיצא מהסנכרון (man) – היתרה מהאפליקציה, מסומן fromApp', async () => {
+    const D = JSON.parse(JSON.stringify(DATA));
+    D.hkc[5] = { xc: '5', st: 'man', cust: 'c5', bal: 100000, day: '2026-12-20', at: NOW + 1 };
+    D.cust.c5 = { name: 'שרה', ar: { bal: 25000, open: 25000, cr: 0 } };
+    D.hkc[6] = { xc: '6', st: 'man', cust: 'c6', bal: 5000 };
+    D.cust.c6 = { name: 'לאה' };
+    DB = fakeDb(D);
+    const one = await CX2.run('getCxDebts', { customer: 'שרה' }, MGR);
+    assert.equal(one.customer.balance, 250);
+    assert.equal(one.customer.fromApp, true);
+    assert.ok(!one.source.includes('2026-12-20'), 'תאריך של לקוח שיצא לא נחשב תאריך התמונה');
+    assert.equal((await CX2.run('getCxDebts', { customer: 'לאה' }, MGR)).customer.balance, 0, 'בלי ar – 0, לא היתרה הישנה');
+    const all = await CX2.run('getCxDebts', {}, MGR);
+    assert.equal(all.totals.totalDebt, 380.5);
+    assert.equal((await CX2.run('getCxDebts', { customer: 'דוד' }, MGR)).customer.fromApp, undefined, 'לקוח מסונכרן – בלי שינוי');
+  });
   it('פריט: מחיר, עלות ורווח; שם דומה → ask; פריט ישן לא נכלל', async () => {
     DB = fakeDb(DATA);
     const r = await CX2.run('getCxItems', { product: 'חלה מתוקה' }, MGR);

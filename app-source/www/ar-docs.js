@@ -93,19 +93,35 @@ FRM.arSndF=async f=>{const x=fd(f),b=f.querySelector('button');b.disabled=true;l
 
 /* ---------- הגדרות (מנהל) ---------- */
 V.arCfg=()=>{const T='הגדרות אישור הזמנה';if(!on()||!mgr())return{t:T,h:'<div class="empty">למנהל בלבד</div>'};if(R.cfg===undefined){cfgL().then(()=>redraw('arCfg'));return{t:T,h:'<div class="empty">טוען…</div>'}}
- const c=R.cfg||{},F=(n,l,a)=>`<label class="f"><span>${l}</span><input name="${n}" value="${esc(c[n]||'')}" ${a||''}></label>`;
+ const c=R.cfg||{},bk=c.bank&&typeof c.bank==='object'?c.bank:{},F=(n,l,a)=>`<label class="f"><span>${l}</span><input name="${n}" value="${esc(c[n]||'')}" ${a||''}></label>`;
  return{t:T,h:`<form class="card" data-f="arCfgF">
   <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" name="on"${c.on?' checked':''}> <b>מסמכים ללקוח פעילים</b></label>
   <p class="note" style="margin:0 0 8px">כשהמתג כבוי, הכפתור "שלח אישור הזמנה" לא מופיע.</p>
   ${F('name','שם העסק במסמך','maxlength="80"')}${F('bn','ע.מ / ח.פ','maxlength="20" inputmode="numeric"')}${F('addr','כתובת','maxlength="160"')}${F('phone','טלפון','maxlength="30" dir="ltr" inputmode="tel"')}${F('mail','מייל (תשובות הלקוח יגיעו אליו)','maxlength="254" dir="ltr" type="email"')}
   <label class="f"><span>טקסט בתחתית המסמך</span><textarea name="foot" rows="3" maxlength="1500">${esc(c.foot||'')}</textarea></label>
+  <b>פרטי חשבון בנק להעברה</b>
+  <p class="note" style="margin:2px 0 8px">אפשר להשאיר ריק. כשממלאים, הפרטים מופיעים בתחתית אישור הזמנה, הצעת מחיר, חשבונית וסיכום חשבון (לא בקבלה ולא בזיכוי), ובתזכורת תשלום במקום המילה {בנק} בנוסח ההודעה.</p>
+  <label class="f"><span>שם הבנק</span><input name="bankName" value="${esc(bk.bankName||'')}" maxlength="40"></label>
+  <div class="row" style="gap:8px"><label class="f grow"><span>מספר סניף</span><input name="branch" value="${esc(bk.branch||'')}" maxlength="5" dir="ltr" inputmode="numeric"></label><label class="f grow"><span>מספר חשבון</span><input name="acct" value="${esc(bk.acct||'')}" maxlength="20" dir="ltr" inputmode="numeric"></label></div>
+  <label class="f"><span>שם בעל החשבון</span><input name="holder" value="${esc(bk.holder||'')}" maxlength="80"></label>
   <label class="f"><span>שם תבנית ווטסאפ מאושרת לאישור הזמנה</span><input name="wt" value="${esc((c.wt&&c.wt.oc)||'')}" dir="ltr" maxlength="100" placeholder="order_confirmation"></label>
   <p class="note" style="margin:0 0 8px">בלי תבנית שאושרה ב-Meta אי אפשר לשלוח את המסמך בווטסאפ מהמספר העסקי. שיתוף מהטלפון ומייל – עובדים גם בלעדיה.</p>
   <button class="btn w">שמור</button></form>
   <div class="card"><b>לוגו במסמכים</b><p class="note" style="margin:4px 0 8px">${c.logo?'הועלה לוגו.':'לא הועלה לוגו – יוצג הלוגו של העסק, אם יש.'} PNG או JPEG.</p>
-  <div class="row"><label class="btn g grow" style="display:flex;align-items:center;justify-content:center">בחירת תמונה<input type="file" accept="image/png,image/jpeg" data-c="arLogo" hidden></label>${c.logo?'<button class="btn g grow" data-a="arLogoDel">הסרה</button>':''}</div></div>`}};
+  <div class="row"><label class="btn g grow" style="display:flex;align-items:center;justify-content:center">בחירת תמונה<input type="file" accept="image/png,image/jpeg" data-c="arLogo" hidden></label>${c.logo?'<button class="btn g grow" data-a="arLogoDel">הסרה</button>':''}</div></div>
+  ${paH(c)}`}};
+/* 16.12.2026: קבלה אוטומטית מאסמכתא של לקוח (השרת: secretary-pa.js). מתג למנהל בלבד, כבוי כברירת מחדל. נשמר מיד (setArCfg {pa}) */
+function paH(c){const p=c.pa&&typeof c.pa==='object'?c.pa:{};
+ return `<div class="card"><label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" data-c="arPa"${p.on===true?' checked':''}> <b>קבלה אוטומטית מאסמכתא של לקוח</b></label>
+  <p class="note" style="margin:4px 0 0">כשלקוח שולח במייל או בווטסאפ אישור על העברה (בנק, ביט, פייבוקס), מהמייל או מהטלפון שרשומים בכרטיס שלו, והסכום שווה בדיוק לחשבונית פתוחה אחת שלו – המערכת מפיקה קבלה לבד, שולחת אותה ללקוח ומודיעה לכם.</p>
+  <p class="note" style="margin:4px 0 0">קבלה יוצאת לבד רק אם באסמכתא רואים שהכסף הגיע לחשבון הבנק של העסק (לפי מספר החשבון – גם בביט / פייבוקס; אסמכתא בלי מספר חשבון עוברת לבדיקה שלך) – לכן צריך למלא למעלה את "פרטי חשבון בנק להעברה"; בלי מספר חשבון לא תצא אף קבלה לבד.</p>
+  <p class="note" style="margin:4px 0 0">בכל מקרה אחר (סכום שונה, כמה חשבוניות, אשראי, צ'ק, מזומן, שולח לא מזוהה) – לא מופקת קבלה, ואתם מקבלים התראה.</p>
+  <p class="note" style="margin:4px 0 0">עובד רק כשהמסמכים במצב רשמי (לא טיוטה), כשהמזכירה פעילה וקולטת את המייל או הווטסאפ העסקי, וכש"עצור הכל" כבוי. הקבלות מופקות בשם המנהל שהדליק את המתג.</p>
+  ${p.on!==true&&p.offBy==='auto'?'<p class="note" style="margin:4px 0 0;color:var(--bad)">המתג כובה לבד אחרי כמה כשלים ברצף בהפקה.</p>':''}</div>`}
+CHG.arPa=async el=>{const v=!!el.checked;el.disabled=true;
+ try{await fnCall('setArCfg',{pa:v});await cfgL(true);toast(v?'הקבלה האוטומטית הופעלה':'הקבלה האוטומטית כובתה');rerender()}catch(e){el.checked=!v;err(e)}finally{el.disabled=false}};
 FRM.arCfgF=async f=>{const x=fd(f),b=f.querySelector('button');b.disabled=true;
- try{await fnCall('setArCfg',{on:!!x.on,name:x.name||'',bn:x.bn||'',addr:x.addr||'',phone:x.phone||'',mail:String(x.mail||'').trim(),foot:x.foot||'',wt:{oc:String(x.wt||'').trim()}});await cfgL(true);toast('נשמר');rerender()}catch(e){err(e)}finally{b.disabled=false}};
+ try{await fnCall('setArCfg',{on:!!x.on,name:x.name||'',bn:x.bn||'',addr:x.addr||'',phone:x.phone||'',mail:String(x.mail||'').trim(),foot:x.foot||'',wt:{oc:String(x.wt||'').trim()},bank:{bankName:x.bankName||'',branch:x.branch||'',acct:x.acct||'',holder:x.holder||''}});await cfgL(true);toast('נשמר');rerender()}catch(e){err(e)}finally{b.disabled=false}};
 // לוגו: מוקטן במכשיר (עד 400 פיקסלים), PNG או JPEG – עד 300KB
 CHG.arLogo=async el=>{const file=el.files&&el.files[0];el.value='';if(!file)return;
  try{const url=URL.createObjectURL(file);const img=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('התמונה לא נטענה'));i.src=url});

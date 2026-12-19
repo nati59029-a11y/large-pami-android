@@ -4,6 +4,8 @@
      כרטסת (104): תאריך, מסמך, חובה, זכות, יתרה מצטברת (ArCalc.ledger – אותו חישוב כמו cust.ar.bal בשרת), סינון לפי תאריכים וסוג מסמך.
      ייצוא PDF (arStatement בשרת) ו-Excel (ספריית xlsx הקיימת), ושליחה ללקוח במייל / ווטסאפ (105). מנהל: תזכורות ללקוח (כיבוי, ימים לפני) וסיכום חודשי אוטומטי.
    - דוח חובות (107, 109): כל החשבוניות הפתוחות (ardoc open>0), לפי לקוח, עם סינון לפי תאריכים, סוג מסמך ושם לקוח. Excel. מנהל ועובד עם הזמנות (106).
+     16.12.2026: למעלה – רק מסמכי האפליקציה (לפי לקוח). למטה, בנפרד – "חובות מכספית (מיובא)" (ob/old): שורה לכל מסמך, עם עריכה למנהל (arImpEdit:
+     סכום, תאריך לתשלום, מספר מסמך, הערה, ביטול חוב בודד). סכום לכל חלק ושורת סה"כ. באקסל – גיליון נפרד לכספית.
    - הגדרות (מנהל): "תזכורות תשלום" (arcfg/rem – setRemCfg): הפעלה, שעה, ימים לפני / אחרי, חזרה חודשית, תקרה יומית, נוסח, סיכום יומי, וסיכומי הימים האחרונים.
    כל כתיבה – דרך השרת (functions/ar.js). קריאה – ardoc / cust לפי החוקים הקיימים. */
 (function(){
@@ -91,22 +93,71 @@ V.arDebt=()=>{const T='דוח חובות לקוחות';if(!on())return{t:T,h:'<d
  if(!live())return{t:T,h:'<div class="empty">מסמכים ללקוח כבויים</div>'};
  if(S.debt===undefined){S.debt=null;runQ('ardoc',['open','GREATER_THAN',{integerValue:'0'}],3000).then(L=>{S.debt=L.filter(x=>!x.void);redraw('arDebt')},()=>{S.debt=[];redraw('arDebt')});return{t:T,h:'<div class="empty">טוען…</div>'}}
  if(S.debt===null)return{t:T,h:'<div class="empty">טוען…</div>'};
- const G=debtRows(),tot=G.reduce((s,g)=>s+g.open,0),q=S.df;
+ const G=debtRows(),tot=G.reduce((s,g)=>s+g.open,0),q=S.df,X=xRows(),xt=X.reduce((s,x)=>s+x.open,0),hasX=(S.debt||[]).some(isX),dr=q.t==='inv';
  const h=`<form class="card" data-f="arDebtF"><label class="f"><span>שם לקוח</span><input name="q" value="${esc(q.q)}" placeholder="חיפוש לפי שם"></label>
   <div class="row" style="gap:6px;align-items:end"><label class="f grow" style="margin:0"><span>מתאריך</span><input type="date" name="from" value="${esc(q.from)}"></label><label class="f grow" style="margin:0"><span>עד תאריך</span><input type="date" name="to" value="${esc(q.to)}"></label></div>
   <div class="row" style="gap:6px;align-items:end;margin-top:6px"><label class="f grow" style="margin:0"><span>סוג מסמך</span><select name="t"><option value="inv"${q.t==='inv'?' selected':''}>חשבוניות פתוחות (חוב)</option><option value="cr"${q.t==='cr'?' selected':''}>זכויות פתוחות (קבלות / זיכויים)</option></select></label><button class="btn g">סינון</button></div></form>
+  ${hasX?`<div class="sec"><h3>${dr?'חובות מהאפליקציה':'זכויות מהאפליקציה'}</h3></div>`:''}
   <div class="card"><div class="row" style="justify-content:space-between"><span>${G.length} לקוחות</span><b dir="ltr" id="ardebt">${ag(tot)}</b></div></div>
-  ${G.map(g=>`<button class="li" data-a="go" data-v="arLed" data-arg="${esc(g.cust)}"><div class="m"><b>${esc(g.name)}</b><small>${g.n} מסמכים${q.t==='inv'?' · הוותיק לתשלום עד '+dd(g.due)+(g.late>0?' · באיחור '+g.late+' ימים':''):''}</small></div><b class="a" dir="ltr">${ag(g.open)}</b></button>`).join('')||'<div class="empty">אין חובות פתוחים</div>'}
-  ${G.length?`<button class="btn g w" style="margin-top:8px" data-a="arDebtXls">${shLb('אקסל')}</button>`:''}<button class="btn g s w" style="margin-top:6px" data-a="arDebtRe">רענן</button>`;
+  ${G.map(g=>`<button class="li" data-a="go" data-v="arLed" data-arg="${esc(g.cust)}"><div class="m"><b>${esc(g.name)}</b><small>${g.n} מסמכים${q.t==='inv'?' · הוותיק לתשלום עד '+dd(g.due)+(g.late>0?' · באיחור '+g.late+' ימים':''):''}</small></div><b class="a" dir="ltr">${ag(g.open)}</b></button>`).join('')||`<div class="empty">${dr?'אין חובות פתוחים':'אין זכויות פתוחות'}</div>`}
+  ${hasX?`<div class="sec"><h3>${dr?'חובות מכספית (מיובא)':'זכויות מכספית (מיובא)'}</h3></div>
+  <div class="card"><div class="row" style="justify-content:space-between"><span>${X.length} מסמכים</span><b dir="ltr" id="ardebtx">${ag(xt)}</b></div></div>
+  <div id="arxl">${X.map(xRowH).join('')||`<div class="empty">${dr?'אין חובות מכספית':'אין זכויות מכספית'}</div>`}</div>
+  <div class="card" style="border-color:var(--gold)"><div class="row" style="justify-content:space-between"><b>סה״כ (אפליקציה + כספית)</b><b dir="ltr" id="ardebtt">${ag(tot+xt)}</b></div></div>`:''}
+  ${G.length||X.length?`<button class="btn g w" style="margin-top:8px" data-a="arDebtXls">${shLb('אקסל')}</button>`:''}<button class="btn g s w" style="margin-top:6px" data-a="arDebtRe">רענן</button>`;
  return{t:T,s:'חשבוניות פתוחות לפי לקוח',h}};
-function debtRows(){const q=S.df,nq=String(q.q||'').trim().toLowerCase(),M=new Map();
- for(const x of S.debt||[]){const isInv=isDr(x);if(q.t==='inv'?!isInv:!isCrd(x))continue;if(q.from&&x.d<q.from)continue;if(q.to&&x.d>q.to)continue;
-  const nm=String((x.custSnap&&x.custSnap.name)||x.cust||'');if(nq&&!nm.toLowerCase().includes(nq))continue;
+/* מסמך שעובר את הסינון (סוג / תאריכים / שם) */
+const debtOk=x=>{const q=S.df,nq=String(q.q||'').trim().toLowerCase();if(q.t==='inv'?!isDr(x):!isCrd(x))return false;if(q.from&&x.d<q.from)return false;if(q.to&&x.d>q.to)return false;
+ const nm=String((x.custSnap&&x.custSnap.name)||x.cust||'');return !(nq&&!nm.toLowerCase().includes(nq))};
+/* החלק העליון – רק מסמכי האפליקציה (בלי ob/old), לפי לקוח */
+function debtRows(){const q=S.df,M=new Map();
+ for(const x of S.debt||[]){if(isX(x)||!debtOk(x))continue;const isInv=isDr(x);
+  const nm=String((x.custSnap&&x.custSnap.name)||x.cust||'');
   const k=x.cust||'?';const g=M.get(k)||{cust:k,name:nm,open:0,n:0,due:''};g.open+=x.open;g.n++;const du=x.dueX||x.due||'';if(isInv&&du&&(!g.due||du<g.due))g.due=du;M.set(k,g)}
  return [...M.values()].map(g=>Object.assign(g,{late:lateOf(g.due)})).sort((a,b)=>b.open-a.open)}
+/* החלק התחתון – מסמכים מיובאים מכספית (ob/old), שורה לכל מסמך: לקוח, מספר, תאריך, סכום פתוח */
+function xRows(){return (S.debt||[]).filter(x=>isX(x)&&debtOk(x)).sort((a,b)=>String((a.custSnap&&a.custSnap.name)||a.cust||'').localeCompare(String((b.custSnap&&b.custSnap.name)||b.cust||''),'he')||String(a.d).localeCompare(String(b.d)))}
+const xCur=x=>String(x.ext!=null?x.ext:(x.no!=null?x.no:''));/* המספר המוצג – כמו בשרת */
+const xNo=x=>x.t==='ob'&&!xCur(x)?'יתרת פתיחה':(x.t==='ob'?'יתרת פתיחה ':'#')+xCur(x);
+/* תיקון סבב 2 (החלטה 4): לקוח שמסונכרן מכספית – שינוי סכום / מחיקה מוציאים אותו מהסנכרון הלילי. הבדיקה בשרת (arImpEdit peek) */
+const SYNC_W='הלקוח הזה מסונכרן כל לילה מכספית. שינוי הסכום או מחיקת החוב יוציאו אותו מהסנכרון: מעכשיו חובות חדשים שלו בכספית לא ייובאו לאפליקציה לבד. שינוי תאריך, מספר או הערה – לא משפיע על הסנכרון.';
+function xRowH(x){const nm=String((x.custSnap&&x.custSnap.name)||x.cust||''),du=isDr(x)?(x.dueX||x.due||''):'',lt=du?lateOf(du):0;
+ return `<div class="li" data-xid="${esc(x.id)}"><div class="m"><b>${esc(nm)}</b><small>${esc(xNo(x))} · ${dd(x.d)}${du?' · לתשלום עד '+dd(du)+(lt>0?' · באיחור '+lt+' ימים':''):''}${x.note&&x.note!=='מסמך מיובא'?' · '+esc(x.note):''}</small></div><b class="a" dir="ltr">${ag(x.open)}</b>${mgr()?`<button class="btn g s" style="flex:0 0 auto;margin-inline-start:6px" data-a="arXEd" data-id="${esc(x.id)}" aria-label="עריכה">עריכה</button>`:''}</div>`}
+const xDoc=id=>(S.debt||[]).find(x=>x.id===id);
+const xGone=x=>{S.debt=undefined;if(x&&x.cust){S.c[x.cust]=undefined;try{if(R.c)R.c[x.cust]=undefined}catch(e){}}};
+ACT.arXEd=el=>{if(!mgr())return;const x=xDoc(el.dataset.id);if(!x)return;const used=(x.gross||0)-(x.open||0),dr=isDr(x),nm=String((x.custSnap&&x.custSnap.name)||x.cust||'');
+ dlg(`<h3>עריכת ${dr?'חוב':'זכות'} מכספית</h3><p class="note" style="margin-top:0">${esc(nm)} · ${esc(xNo(x))} · ${dd(x.d)}</p>
+  <p class="note" style="margin:0 0 6px">סכום המסמך <b dir="ltr">${ag(x.gross)}</b> · ${dr?'שולם / קוזז עד כה':'הוקצה עד כה'} <b dir="ltr">${ag(used)}</b> · ${dr?'נשאר לתשלום':'זכות פתוחה'} <b dir="ltr">${ag(x.open)}</b></p>
+  <div id="arXSync"></div>
+  <form data-f="arXEdF"><input type="hidden" name="id" value="${esc(x.id)}">
+  <label class="f"><span>סכום המסמך (₪)${used>0?' – לפחות '+ag(used)+' ('+(dr?'כבר שולם / קוזז':'כבר הוקצה')+')':''}</span><input name="amt" inputmode="decimal" dir="ltr" value="${((x.gross||0)/100).toFixed(2)}" required></label>
+  ${dr?`<label class="f"><span>תאריך לתשלום</span><input type="date" name="due" value="${esc(x.dueX||x.due||'')}"></label>`:''}
+  <label class="f"><span>מספר מסמך${x.t==='ob'?' (אפשר ריק)':''}</span><input name="no" maxlength="30" dir="ltr" value="${esc(xCur(x))}"${x.t==='old'?' required':''}></label>
+  <label class="f"><span>הערה</span><input name="note" maxlength="200" value="${esc(x.note||'')}"></label>
+  <p class="note" style="margin:0 0 8px">כל שינוי נשמר בהיסטוריה של המסמך (מי, מתי, הערך הקודם והחדש). היתרה של הלקוח מתעדכנת לפי ההפרש.</p>
+  <div class="row"><button class="btn grow">שמור</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div>
+  <button type="button" class="btn r w" style="margin-top:8px" data-a="arXDel" data-id="${esc(x.id)}">מחיקת ה${dr?'חוב':'זכות'} (סימון מבוטל)</button></form>`);
+ const syncH=()=>{const e=document.getElementById('arXSync');if(e&&x._sync)e.innerHTML=`<div class="card" style="border-color:var(--gold);margin:0 0 8px"><b>לקוח שמסונכרן מכספית</b><p class="note" style="margin:4px 0 0">${esc(SYNC_W)}</p></div>`};
+ if(x._sync===undefined)fnCall('arImpEdit',{id:x.id,peek:true}).then(r=>{x._sync=!!(r&&r.sync);syncH()},()=>{});else syncH()};
+FRM.arXEdF=async f=>{const v=fd(f),x=xDoc(v.id);if(!x)return closeDlg();const p={id:x.id};
+ const a=String(v.amt||'').replace(/[,\s₪]/g,'');if(!/^\d+(\.\d{1,2})?$/.test(a)||!(+a>0))return toast('סכום לא תקין');const amt=Math.round(+a*100);const used=(x.gross||0)-(x.open||0);
+ if(amt<used)return toast('הסכום לא יכול להיות קטן מ-'+ag(used));if(amt!==x.gross)p.amt=amt;
+ if(isDr(x)&&v.due!==undefined&&v.due!==(x.dueX||x.due||'')){if(!/^\d{4}-\d{2}-\d{2}$/.test(v.due||''))return toast('תאריך לתשלום לא תקין');p.due=v.due}
+ const no=String(v.no||'').trim();if(x.t==='old'&&!no)return toast('חסר מספר מסמך');if(no!==xCur(x))p.no=no;
+ const nt=String(v.note||'').trim();if(nt!==String(x.note||''))p.note=nt;
+ if(Object.keys(p).length<2){closeDlg();return toast('לא שונה דבר')}
+ const save=async()=>{const b=f.querySelectorAll('button');b.forEach(e=>e.disabled=true);try{await fnCall('arImpEdit',p);closeDlg();xGone(x);toast('נשמר');rerender()}catch(e){b.forEach(e=>e.disabled=false);err(e)}};
+ if(p.amt&&x._sync)return ask(SYNC_W+' לשמור את הסכום החדש?',save,'כן, לשמור');
+ return save()};
+ACT.arXDel=el=>{const x=xDoc(el.dataset.id);if(!x||!mgr())return;ask(`למחוק את ה${isDr(x)?'חוב':'זכות'} של ${String((x.custSnap&&x.custSnap.name)||'')} (${ag(x.open)})? המסמך יסומן כמבוטל ולא יימחק, ויוסר מהיתרה של הלקוח.${x._sync?' '+SYNC_W:''}`,async()=>{
+ try{await fnCall('arImpEdit',{id:x.id,del:true,reason:'מחיקה מדוח החובות'});closeDlg();xGone(x);toast('בוטל');rerender()}catch(e){err(e)}},'כן, למחוק')};
 FRM.arDebtF=f=>{const x=fd(f);if(x.from&&x.to&&x.from>x.to)return toast('טווח תאריכים לא תקין');S.df={q:String(x.q||''),from:x.from||'',to:x.to||'',t:x.t==='cr'?'cr':'inv'};rerender()};
 ACT.arDebtRe=()=>{S.debt=undefined;rerender()};
-ACT.arDebtXls=()=>{const G=debtRows(),rows=[['לקוח','מסמכים פתוחים','סכום פתוח','הוותיק לתשלום עד','ימי איחור']];G.forEach(g=>rows.push([g.name,g.n,g.open/100,g.due,g.late>0?g.late:0]));xlsOrCsv('דוח-חובות-'+today(),{'חובות':rows},1)};
+ACT.arDebtXls=()=>{const G=debtRows(),rows=[['לקוח','מסמכים פתוחים','סכום פתוח','הוותיק לתשלום עד','ימי איחור']];G.forEach(g=>rows.push([g.name,g.n,g.open/100,g.due,g.late>0?g.late:0]));
+ const X=xRows(),sh={'חובות':rows};if(X.length||(S.debt||[]).some(isX)){const tg=G.reduce((s,g)=>s+g.open,0),tx=X.reduce((s,x)=>s+x.open,0);rows.push(['סה״כ אפליקציה','',tg/100,'','']);
+  const xr=[['לקוח','מספר מסמך','תאריך','לתשלום עד','סכום פתוח','הערה']];X.forEach(x=>xr.push([String((x.custSnap&&x.custSnap.name)||x.cust||''),xNo(x),x.d||'',isDr(x)?(x.dueX||x.due||''):'',x.open/100,x.note&&x.note!=='מסמך מיובא'?x.note:'']));
+  xr.push(['סה״כ כספית','','','',tx/100,''],['סה״כ (אפליקציה + כספית)','','','',(tg+tx)/100,'']);sh['חובות מכספית']=xr}
+ xlsOrCsv('דוח-חובות-'+today(),sh,1)};
 
 /* ---------- הגדרות: תזכורות תשלום (מנהל) ---------- */
 const TXT0='שלום {שם},\nתזכורת ידידותית: לפי הרישומים שלנו יתרה פתוחה לתשלום בסך {סכום}.\n{פירוט}\nאם התשלום כבר בוצע – תודה, ואפשר להתעלם מההודעה.\n{קישור}\n{עסק}';
@@ -122,7 +173,7 @@ V.arRemCfg=()=>{const T='תזכורות תשלום';if(!on()||!mgr())return{t:T,
   <div class="row" style="gap:6px"><label class="f grow"><span>שעת שליחה (6–19)</span><input name="hour" inputmode="numeric" value="${Number.isInteger(c.hour)?c.hour:9}" dir="ltr"></label><label class="f grow"><span>ימים לפני המועד</span><input name="b" inputmode="numeric" value="${Number.isInteger(c.b)?c.b:3}" dir="ltr"></label></div>
   <label class="f"><span>ימים אחרי המועד (0 = ביום המועד), מופרדים בפסיק</span><input name="steps" value="${esc(st.join(', '))}" dir="ltr"></label>
   <div class="row" style="gap:6px"><label class="f grow"><span>חזרה כל X ימים (0 = בלי)</span><input name="mon" inputmode="numeric" value="${Number.isInteger(c.mon)?c.mon:30}" dir="ltr"></label><label class="f grow"><span>תקרה יומית</span><input name="cap" inputmode="numeric" value="${Number.isInteger(c.cap)?c.cap:200}" dir="ltr"></label></div>
-  <label class="f"><span>נוסח ההודעה. אפשר לשנות כל מילה. המילים בסוגריים מתחלפות לבד: {שם} שם הלקוח · {סכום} היתרה לתשלום · {פירוט} רשימת החשבוניות · {קישור} קישור לתשלום · {עסק} שם העסק</span><textarea name="txt" id="arRemTxt" rows="9" maxlength="1500">${esc(c.txt||TXT0)}</textarea></label>
+  <label class="f"><span>נוסח ההודעה. אפשר לשנות כל מילה. המילים בסוגריים מתחלפות לבד: {שם} שם הלקוח · {סכום} היתרה לתשלום · {פירוט} רשימת החשבוניות · {קישור} קישור לתשלום · {עסק} שם העסק · {בנק} פרטי חשבון הבנק להעברה (מההגדרות; ריק אם לא מולאו)</span><textarea name="txt" id="arRemTxt" rows="9" maxlength="1500">${esc(c.txt||TXT0)}</textarea></label>
   <div class="row" style="gap:6px;margin-bottom:8px"><button type="button" class="btn g grow" data-a="arRemPv">תצוגה מקדימה</button><button type="button" class="btn g grow" data-a="arRemTx0">חזרה לנוסח המקורי</button></div>
   <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" name="sum"${c.sum===false?'':' checked'}> סיכום יומי למנהל במייל</label><p class="note" style="margin:0 0 8px">למי נשלח ומי עדיין חייב – למייל העסק שבהגדרות אישור הזמנה.</p>
   <button class="btn w">שמור</button></form>`;
@@ -138,9 +189,9 @@ FRM.arRemF=async f=>{const x=fd(f),b=f.querySelector('button');const n=(v,d)=>{c
  if(t0&&!/\{סכום\}/.test(t0))return ask('בנוסח אין {סכום} – הלקוח לא יראה בהודעה כמה הוא חייב. לשמור בכל זאת?',save,'כן, לשמור');
  return save()};
 // תצוגה מקדימה של הנוסח – עם ערכי דוגמה בסוגריים מרובעים (לא נתוני העסק), כמו msgOf בשרת (ar-remind.js)
-const remPv=t=>{const v={'שם':'[שם הלקוח]','סכום':'[₪1,170.00]','פירוט':'• חשבונית [1001] מיום [01/11/2026]: [₪1,170.00], לתשלום עד [30/11/2026]','קישור':'[לתשלום: קישור]','עסק':'[שם העסק]'};
- return (String(t||'').trim()||TXT0).replace(/\{(שם|סכום|פירוט|עסק|קישור)\}/g,(_,k)=>v[k]).replace(/\n{3,}/g,'\n\n').trim()};
+const remPv=t=>{const v={'שם':'[שם הלקוח]','סכום':'[₪1,170.00]','פירוט':'• חשבונית [1001] מיום [01/11/2026]: [₪1,170.00], לתשלום עד [30/11/2026]','קישור':'[לתשלום: קישור]','עסק':'[שם העסק]','בנק':'[להעברה בנקאית: פרטי החשבון]'};
+ return (String(t||'').trim()||TXT0).replace(/\{(שם|סכום|פירוט|עסק|קישור|בנק)\}/g,(_,k)=>v[k]).replace(/\n{3,}/g,'\n\n').trim()};
 ACT.arRemPv=()=>{const ta=document.getElementById('arRemTxt');dlg(`<h3>כך תיראה ההודעה</h3><p class="note" style="margin-top:0">בסוגריים מרובעים – דוגמה בלבד. בהודעה האמיתית יופיעו הפרטים של הלקוח.</p><div class="card" style="white-space:pre-wrap">${esc(remPv(ta?ta.value:''))}</div><button class="btn w" data-a="closeDlg">סגור</button>`)};
 ACT.arRemTx0=()=>{const ta=document.getElementById('arRemTxt');if(ta){ta.value=TXT0;toast('הנוסח המקורי הוחזר – לא לשכוח לשמור')}};
-window.__arLed={S,debtRows,remPv};
+window.__arLed={S,debtRows,xRows,remPv};
 })();

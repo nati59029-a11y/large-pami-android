@@ -7,6 +7,7 @@
 //                           net, vat:0, gross, due?, ref?, ord:[], br:'_', draft:false, bt, imp (קבוצה), note:'מסמך מיובא', by, at, sent:[], upd, open, st }
 //       ob = יתרת פתיחה (המזהה x_ob_{מזהה הלקוח} – אחת ללקוח), old = מסמך ישן עם המספר המקורי (ext), מחוץ למספור שלנו, בלי PDF.
 //       k = צד: dr חובה (כמו חשבונית, st open/part/paid) / cr זכות (כמו קבלה, st ok). סכומים באגורות, חיוביים. תוכן קבוע – רק docUpd (open/st/void).
+//       16.12.2026: חריג אחד – arImpEdit (מנהל) עורך מסמך מיובא בודד: gross/net/open/st, due, ext/no, note, או ביטול (void); כל שינוי ב-hist.
 //       סכום שלילי: חשבונית / יתרה → זכות; קבלה → חובה (למשל צ׳ק חוזר); זיכוי – תמיד זכות.
 //       ייבוא חוזר: אותו מזהה קיים → "כבר יובא" (0 חדשים). מזהה של מסמך מבוטל (ביטול קבוצה) → x_..._v2 ... _v9, כדי שאפשר לייבא קובץ מתוקן.
 //   aralloc  – כמו בקבלה רגילה: קבלה/זיכוי מיובאים עם "מספר חשבונית" (ref) סוגרים קודם את החשבונית הזו, ואז כל זכות פתוחה של הלקוח
@@ -39,6 +40,7 @@ const MSG = {
   'no-key': 'חסר פרט לזיהוי הלקוח (מספר לקוח / ע.מ / טלפון / שם)', 'no-cust': 'הלקוח לא נמצא – ייבאו קודם את הלקוחות', 'cust-many': 'כמה לקוחות מתאימים – הוסיפו מספר לקוח או ע.מ',
   'dup-file': 'מופיע פעמיים בקובץ', 'bad-due': 'תאריך לתשלום לא תקין', 'too-many-v': 'המסמך יובא ובוטל יותר מדי פעמים',
   'dup-diff': 'מספר מסמך כפול עם נתונים שונים (לקוח / סכום / תאריך) – בדקו את הקובץ',
+  'ed': 'כבר יובא ונערך באפליקציה – לא ייובא שוב', 'ed-void': 'כבר יובא ונמחק ידנית באפליקציה – לא ייובא שוב',
 };
 
 // ---------- פונקציות טהורות (גם לבדיקות) ----------
@@ -140,10 +142,16 @@ const baseId = (kind, p, cid) => (kind === 'ob' ? 'x_ob_' + cid : `x_${kind}_${k
 // תיקון סבב 1 (ליקויים 3, 4): המזהה הפנוי בשרשרת x_… → _v2.._v9 (אחרי ביטול), וזהות המסמך הקיים.
 // get(id) → נתוני המסמך או null. מחזיר { st:'dup' } (אותו מסמך כבר יובא), { st:'new', id }, או { why } (שגיאה בשורה)
 const same = (x, r) => x.cust === r.cust && x.gross === r.ag && x.k === r.k && (x.d === r.d || (r.dd === true && x.t === 'ob'));
-async function slotOf(get, r) {
+// תיקון סבב 2 (16.12.2026, עריכה ידנית – arImpEdit): מסמך שנמחק בודד (void.one) או נערך (hist) – "כבר יובא" (ed), לא מסמך חדש ולא _v2.
+// al(id) (לא חובה) → מזהה המסמך שהמספר הזה הוא הכינוי שלו (arxal – מספר מסמך שמנהל שינה), או null.
+const oneVoid = (x) => !!(x && x.void && x.void.one === true);
+const edited = (x) => !!(x && Array.isArray(x.hist) && x.hist.some((h) => h && h.op === 'edit'));
+async function slotOf(get, r, al) {
+  if (al) { const t = await al(r.id); const y = t ? await get(t) : null; if (y && (!y.void || oneVoid(y))) return { st: 'dup', ed: oneVoid(y) ? 'ed-void' : 'ed' }; }
   let id = r.id, x = await get(id), v = 1;
-  while (x && x.void && v < 9) { v++; id = r.id + '_v' + v; x = await get(id); }
-  if (x && !x.void) return same(x, r) ? { st: 'dup' } : { why: 'dup-diff' };
+  while (x && x.void && !oneVoid(x) && v < 9) { v++; id = r.id + '_v' + v; x = await get(id); }
+  if (oneVoid(x)) return { st: 'dup', ed: 'ed-void' };
+  if (x && !x.void) return same(x, r) ? { st: 'dup' } : edited(x) ? { st: 'dup', ed: 'ed' } : { why: 'dup-diff' };
   if (x) return { why: 'too-many-v' };
   return { st: 'new', id };
 }
@@ -167,7 +175,7 @@ async function prepare(db, kind, rows, today) {
   }
   return out;
 }
-const pub = (r) => (r.ok ? { i: r.i, ok: true, st: r.st || 'new', name: r.name, k: r.k, ag: r.ag, no: r.no, d: r.d } : { i: r.i, ok: false, why: r.why, msg: MSG[r.why] || 'שורה לא תקינה' });
+const pub = (r) => (r.ok ? { i: r.i, ok: true, st: r.st || 'new', name: r.name, k: r.k, ag: r.ag, no: r.no, d: r.d, ...(r.ed ? { msg: MSG[r.ed] } : {}) } : { i: r.i, ok: false, why: r.why, msg: MSG[r.why] || 'שורה לא תקינה' });
 
 // ---------- arImp({ batch, kind, rows, dry?, name?, map? }) ----------
 // dry – תצוגה מקדימה: עד 500 שורות, בלי כתיבה (חוץ מהתאמת העמודות). אחרת – עד 25 שורות, טרנזקציה אחת.
@@ -196,7 +204,8 @@ async function arImp(request) {
     }
     const ok = rows.filter((r) => r.ok);
     const get = async (id) => { const s = await db.doc('ardoc/' + id).get(); return s.exists ? s.data() : null; };
-    for (const r of ok) { const z = await slotOf(get, r); if (z.why) { r.ok = false; r.why = z.why; } else r.st = z.st; }
+    const al = async (id) => { const s = await db.doc('arxal/' + id).get(); return s.exists ? s.get('to') : null; };
+    for (const r of ok) { const z = await slotOf(get, r, al); if (z.why) { r.ok = false; r.why = z.why; } else { r.st = z.st; if (z.ed) r.ed = z.ed; } }
     const ok2 = rows.filter((r) => r.ok), nw = ok2.filter((r) => r.st !== 'dup');
     return { rows: rows.map(pub), n: rows.length, add: nw.length, dup: ok2.length - nw.length, bad: rows.length - ok2.length, sum: nw.reduce((s, r) => s + (r.k === 'dr' ? r.ag : -r.ag), 0) };
   }
@@ -213,9 +222,9 @@ async function arImp(request) {
     // קריאות: המזהה (ומזהי _v2.. אם המקור בוטל), הלקוחות, המסמכים הפתוחים שלהם, וחשבונית ההפניה
     for (const r of L) {
       if (!r.ok) continue;
-      const z = await slotOf(async (id) => { const x = await B.needDoc(id); return x ? x.d : null; }, r);
+      const z = await slotOf(async (id) => { const x = await B.needDoc(id); return x ? x.d : null; }, r, async (id) => { const s = await tx.get(db.doc('arxal/' + id)); return s.exists ? s.get('to') : null; });
       if (z.why) { r.ok = false; r.why = z.why; continue; }
-      if (z.st === 'dup') { r.st = 'dup'; continue; }
+      if (z.st === 'dup') { r.st = 'dup'; if (z.ed) r.ed = z.ed; continue; }
       r.id = z.id;
       const c = await B.needCust(r.cust);
       if (!c.data || c.data.mv) { r.ok = false; r.why = 'no-cust'; }
@@ -309,6 +318,158 @@ async function arImpVoid(request) {
   return res;
 }
 
+// ---------- arImpEdit({ id, amt?, due?, no?, note?, del?, reason? }) – עריכת מסמך מיובא בודד (16.12.2026, "חובות מכספית" בדוח החובות). מנהל בלבד ----------
+// רק t:'ob'|'old' שלא בוטל. amt = סכום המסמך החדש באגורות (gross=net), לא פחות ממה שכבר הוקצה (gross − open); open ו-cust.ar מתעדכנים לפי ההפרש:
+//   חובה: open += Δ, cust.open += Δ, bal += Δ, st לפי היתרה. זכות: open += Δ, cust.cr += Δ, bal −= Δ.
+// due – תאריך לתשלום (רק בחובה; גם dueX אם מנהל שינה בעבר; dueT:0 – כבר לא לפי תנאי התשלום). no – מספר המסמך (ext ו-no, עד 30 תווים; במסמך ישן – חובה).
+// note – הערה (עד 200). del:true – ביטול המסמך בלבד (void כמו arImpVoid: open=0, st:'void', ההקצאות שלו מבוטלות והצד השני נפתח מחדש) – לא מחיקה.
+// מזהה המסמך לא משתנה. כל שינוי נרשם ב-hist: [{ at, by, op:'edit'|'void', ch:{ שדה: [קודם, חדש] }, why? }] – בלי למחוק ערכים קודמים.
+// תיקון סבב 2 (16.12.2026):
+//   - ביטול בודד מסומן void.one:true – ייבוא חוזר של אותו מסמך = "כבר יובא ונמחק ידנית" (slotOf), לא _v2. ביטול קבוצה (arImpVoid) – כמו קודם.
+//   - מספר במסמך ישן: חסום אם כבר קיים במסמך מיובא פעיל מאותו סוג (ot). המספר החדש נרשם ככינוי arxal/x_{ot}_{key} { to, no, ot, at, by } –
+//     ייבוא קובץ עם המספר החדש (או הישן – המזהה המקורי) = "כבר יובא". arxal – שרת בלבד (אין כלל בחוקים).
+//   - החלטה 4: שינוי סכום / מחיקה ללקוח שמסונכרן מכספית (cust.xc → hkc/{xc} במצב ok/chk) → hkc.st='man' + man{at,by,doc,op,prev}
+//     באותה טרנזקציה: הריצה הלילית (hk-import.js) מדלגת עליו מעכשיו. תאריך / מספר / הערה – לא. peek:true – רק בדיקה (sync, used), בלי כתיבה.
+const EDIT_KEYS = ['id', 'amt', 'due', 'no', 'note', 'del', 'reason', 'peek'];
+const XID_RE = /^x_[A-Za-z0-9_-]{2,120}$/;
+const HIST_MAX = 100;
+const txtOf = (v, n) => String(v).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f‪-‮⁦-⁩]/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, n + 1);
+// קלט → { id, del, why, amt?, due?, no?, note? } (בלי גישה לנתונים). זורק bad על כל ערך לא תקין
+function editIn(input) {
+  onlyKeys(input, EDIT_KEYS);
+  if (typeof input.id !== 'string' || !XID_RE.test(input.id)) throw bad('bad-id', 'מסמך לא תקין');
+  if (input.peek != null) { if (input.peek !== true || Object.keys(input).length !== 2) throw bad('bad-peek', 'בדיקה – רק מזהה המסמך'); return { id: input.id, peek: true }; }
+  const o = { id: input.id, del: input.del === true };
+  if (input.del != null && typeof input.del !== 'boolean') throw bad('bad-del', 'ביטול: כן / לא');
+  if (input.reason != null) { if (typeof input.reason !== 'string' || input.reason.length > 400) throw bad('bad-reason', 'סיבה: עד 200 תווים'); o.why = txtOf(input.reason, 200).slice(0, 200); }
+  const has = (k) => input[k] !== undefined && input[k] !== null;
+  if (o.del) { if (['amt', 'due', 'no', 'note'].some(has)) throw bad('bad-del', 'ביטול – בלי שינויים נוספים'); return o; }
+  if (has('amt')) { if (!Number.isSafeInteger(input.amt) || input.amt <= 0 || input.amt > AG_MAX) throw bad('bad-amt', 'סכום לא תקין (אגורות, יותר מ-0)'); o.amt = input.amt; }
+  if (has('due')) { if (typeof input.due !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input.due) || dateOf(input.due) !== input.due) throw bad('bad-due', MSG['bad-due']); o.due = input.due; }
+  if (has('no')) { if (typeof input.no !== 'string' || input.no.length > 80) throw bad('bad-no', MSG['bad-no']); const s = strOf(input.no, 40); if (s.length > 30) throw bad('bad-no', MSG['bad-no']); o.no = s; }
+  if (has('note')) { if (typeof input.note !== 'string' || input.note.length > 400) throw bad('bad-note', 'הערה: עד 200 תווים'); const s = txtOf(input.note, 200); if (s.length > 200) throw bad('bad-note', 'הערה: עד 200 תווים'); o.note = s; }
+  if (!['amt', 'due', 'no', 'note'].some((k) => k in o)) throw bad('no-change', 'אין מה לשנות');
+  return o;
+}
+// חישוב השינוי בסכום (טהור, גם לבדיקות). d = המסמך, amt = הסכום החדש → { gross, open, st, dc:{ bal, open, cr } } או { why }
+function amtPlan(d, amt) {
+  const used = d.gross - d.open;
+  if (!(Number.isInteger(d.gross) && Number.isInteger(d.open) && used >= 0)) return { why: 'bad-doc' };
+  if (amt < used) return { why: 'below-used', used };
+  const dl = amt - d.gross, open = d.open + dl, dr = d.k === 'dr';
+  return { gross: amt, open, st: dr ? ARD.stOf('inv', open, amt) : 'ok', dc: dr ? { bal: dl, open: dl, cr: 0 } : { bal: -dl, open: 0, cr: dl } };
+}
+// hkc של לקוח שמסונכרן מכספית (או null). get – tx.get או קריאה רגילה
+async function hkOf(get, db, cdata, cid) {
+  const xc = cdata && cdata.xc;
+  if (typeof xc !== 'string' || !/^[0-9A-Za-z-]{1,20}$/.test(xc)) return null;
+  const s = await get(db.doc('hkc/' + xc));
+  if (!s.exists || !['ok', 'chk'].includes(s.get('st'))) return null;
+  const hc = s.get('cust');
+  return !hc || hc === cid ? s : null;
+}
+async function arImpEdit(request) {
+  const w = await who(request);
+  const input = editIn(inputObject(request));
+  const db = T.tdb();
+  if (input.peek) {
+    const s = await db.doc('ardoc/' + input.id).get();
+    if (!s.exists || !['ob', 'old'].includes(s.get('t'))) throw new HttpsError('not-found', 'המסמך לא נמצא', { reason: 'no-doc' });
+    const d = s.data(), c = d.cust ? await db.doc('cust/' + d.cust).get() : null;
+    const h = c && c.exists ? await hkOf((r) => r.get(), db, c.data(), d.cust) : null;
+    return { ok: true, id: input.id, sync: !!h, used: Number.isInteger(d.gross) && Number.isInteger(d.open) ? d.gross - d.open : 0 };
+  }
+  let res = null;
+  await db.runTransaction(async (tx) => {
+    const B = await new ARD.Book(tx, db, w).init();
+    const x = await B.needDoc(input.id);
+    if (!x) throw new HttpsError('not-found', 'המסמך לא נמצא', { reason: 'no-doc' });
+    const ref = x.ref, d = x.d || {};
+    if (!['ob', 'old'].includes(d.t)) throw pre('not-imp', 'אפשר לערוך כאן רק מסמך מיובא');
+    if (d.void) throw pre('doc-void', 'המסמך כבר בוטל');
+    if (!['dr', 'cr'].includes(d.k)) throw pre('bad-doc', 'מסמך לא תקין');
+    const hist = Array.isArray(d.hist) ? d.hist : [];
+    if (hist.length >= HIST_MAX) throw pre('hist-full', 'המסמך נערך יותר מדי פעמים');
+    const dr = d.k === 'dr';
+    if (input.del) {
+      // ביטול מסמך בודד – כמו arImpVoid (אותם חישובים), למסמך אחד
+      const [a1, a2] = await Promise.all([tx.get(db.collection('aralloc').where('rc', '==', input.id)), tx.get(db.collection('aralloc').where('inv', '==', input.id))]);
+      const mine = a1.docs.concat(a2.docs).filter((a) => !a.get('void'));
+      for (const a of mine) await B.needDoc(a.get('rc') === input.id ? a.get('inv') : a.get('rc'));
+      const c = await B.needCust(d.cust);
+      const hk = c && c.data ? await hkOf((r) => tx.get(r), db, c.data, d.cust) : null;
+      const done = new Set();
+      for (const a of mine) {
+        if (done.has(a.id)) continue;
+        done.add(a.id);
+        const amt = a.get('amt'), o = B.docs[dr ? a.get('rc') : a.get('inv')];
+        if (o) { if (dr) B.set(o, { open: o.d.open + amt }); else B.set(o, { open: o.d.open + amt, st: ARD.stOf('inv', o.d.open + amt, o.d.gross) }); }
+        if (c && c.data) { if (dr) c.ar.cr += amt; else c.ar.open += amt; }
+        tx.update(a.ref, { void: true, voidAt: B.now, voidBy: w.uid });
+      }
+      if (c && c.data) { if (dr) { c.ar.open -= x.d.open; c.ar.bal -= x.d.gross; } else { c.ar.cr -= x.d.open; c.ar.bal += x.d.gross; } c.dirty = true; }
+      const why = input.why || 'ביטול חוב מיובא';
+      const h = { at: B.now, by: w.uid, op: 'void', ch: { open: [x.d.open, 0], st: [x.d.st || '', 'void'] }, why };
+      x.patch = {}; // המסמך עצמו נכתב פעם אחת למטה (עם hist, שאינו בשדות של docUpd – רק במסמך מיובא)
+      B.flush();
+      tx.update(ref, { open: 0, st: 'void', void: { at: B.now, by: w.uid, why, one: true }, upd: B.now, hist: hist.concat([h]) });
+      if (hk) tx.update(hk.ref, { st: 'man', man: { at: B.now, by: w.uid, doc: input.id, op: 'void', prev: hk.get('st') }, upd: B.now });
+      res = { ok: true, id: input.id, void: true, allocs: done.size, ...(hk ? { sync: 'off' } : {}) };
+      return;
+    }
+    const ch = {}, patch = {};
+    let hk = null, alias = null;
+    if ('amt' in input && input.amt !== d.gross) {
+      const p = amtPlan(d, input.amt);
+      if (p.why === 'below-used') throw pre('below-used', `הסכום לא יכול להיות קטן ממה שכבר ${dr ? 'שולם / קוזז' : 'הוקצה'} על המסמך (₪${(p.used / 100).toFixed(2)})`);
+      if (p.why) throw pre('bad-doc', 'מסמך לא תקין');
+      Object.assign(patch, { gross: p.gross, net: p.gross, open: p.open, st: p.st });
+      ch.gross = [d.gross, p.gross]; ch.open = [d.open, p.open];
+      if (p.st !== d.st) ch.st = [d.st || '', p.st];
+      const c = await B.needCust(d.cust);
+      if (c && c.data) { c.ar.bal += p.dc.bal; c.ar.open += p.dc.open; c.ar.cr += p.dc.cr; c.dirty = true; }
+      hk = c && c.data ? await hkOf((r) => tx.get(r), db, c.data, d.cust) : null;
+    }
+    if ('due' in input) {
+      if (!dr) throw bad('bad-due', 'תאריך לתשלום – רק בחוב');
+      const cur = d.dueX || d.due || '';
+      if (input.due !== cur) {
+        patch.due = input.due;
+        if (d.dueX) { patch.dueX = input.due; ch.dueX = [d.dueX, input.due]; if ((d.due || '') !== input.due) ch.due = [d.due || '', input.due]; } // ה-due המקורי נשמר בהיסטוריה
+        else ch.due = [cur, input.due];
+        if (d.dueT) patch.dueT = 0;
+      }
+    }
+    if ('no' in input) {
+      if (d.t === 'old' && !input.no) throw bad('no-no', MSG['no-no']);
+      const cur = String(d.ext != null ? d.ext : d.no != null ? d.no : ''); // המספר המוצג
+      if (input.no !== cur) {
+        if (d.t === 'old') {
+          // אותו סוג (ot): המזהה שייבוא היה נותן למספר החדש, כינוי קיים, ומסמך ישן פעיל עם אותו מספר
+          const key = `x_${d.ot}_${keyOf(input.no)}`;
+          const kd = await B.needDoc(key);
+          const al = await tx.get(db.doc('arxal/' + key));
+          const q = await tx.get(db.collection('ardoc').where('ext', '==', input.no).limit(50));
+          let taken = !!(kd && kd.id !== input.id && kd.d.t === 'old' && !kd.d.void)
+            || q.docs.some((s2) => s2.id !== input.id && s2.get('t') === 'old' && s2.get('ot') === d.ot && !s2.get('void'));
+          if (!taken && al.exists && al.get('to') !== input.id) { const y = await B.needDoc(al.get('to')); taken = !!(y && (!y.d.void || oneVoid(y.d))); }
+          if (taken) throw pre('no-taken', 'המספר הזה כבר קיים במסמך מיובא אחר מאותו סוג');
+          if (key !== input.id) alias = { ref: db.doc('arxal/' + key), d: { to: input.id, no: input.no, ot: d.ot, at: B.now, by: w.uid } };
+        }
+        patch.ext = input.no; patch.no = input.no; ch.no = [cur, input.no];
+      }
+    }
+    if ('note' in input && input.note !== String(d.note == null ? '' : d.note)) { patch.note = input.note; ch.note = [String(d.note == null ? '' : d.note), input.note]; }
+    if (!Object.keys(ch).length) { res = { ok: true, id: input.id, same: true }; return; }
+    B.flush(); // רק cust.ar (במסמך עצמו אין patch ב-Book – הוא נכתב כאן למטה)
+    tx.update(ref, Object.assign(patch, { upd: B.now, hist: hist.concat([{ at: B.now, by: w.uid, op: 'edit', ch }]) }));
+    if (alias) tx.set(alias.ref, alias.d);
+    if (hk && ch.gross) tx.update(hk.ref, { st: 'man', man: { at: B.now, by: w.uid, doc: input.id, op: 'amt', prev: hk.get('st') }, upd: B.now });
+    res = { ok: true, id: input.id, ch: Object.keys(ch), ...(hk && ch.gross ? { sync: 'off' } : {}) };
+  }, { maxAttempts: 30 });
+  return res;
+}
+
 // ---------- arImpList() – הקבוצות האחרונות והתאמות העמודות השמורות ----------
 async function arImpList(request) {
   await who(request);
@@ -326,6 +487,6 @@ const wrap = (name, fn) => T.scoped(async (request) => {
     throw new HttpsError('internal', 'שגיאה בפעולה. נסו שוב.', { reason: 'internal' });
   }
 });
-const FNS = { arImp, arImpVoid, arImpList };
+const FNS = { arImp, arImpVoid, arImpList, arImpEdit };
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall({ memory: '512MiB', timeoutSeconds: 120 }, wrap(k, f));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { dateOf, agOf, keyOf, sideOf, parseRow, slotOf, MSG } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { dateOf, agOf, keyOf, sideOf, parseRow, slotOf, MSG, editIn, amtPlan } });

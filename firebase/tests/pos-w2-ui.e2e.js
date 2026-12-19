@@ -287,7 +287,7 @@ async function run(width, height) {
   assert.deepEqual(pr1, pr0, tag + ' ממתינה – בלי קבלה ובלי מגירה');
   assert.equal((await page.evaluate(() => PosData.dayStats())).returns, 2, tag + ' רק ההחזרות שאושרו קודם בדוח היום (כולל זו של מכירה מקופה אחרת – הכסף יצא מהמגירה הזו)');
   await page.evaluate(() => { window.__w2.off = false; }); await ctx.setOffline(false);
-  await page.waitForFunction(() => PosUI.UI.drawer.filter((x) => x === 'refund').length > 1, null, { timeout: 15000 });
+  await page.waitForFunction(([p0, d0]) => PosUI.UI.printed.filter((p) => p.kind === 'ret').length > p0 && PosUI.UI.drawer.filter((x) => x === 'refund').length > d0, pr0, { timeout: 15000 }); // 17.12.2026: יותר ממה שהיה לפני (בגודל השני כבר היו 2 – ההמתנה הקודמת עברה מיד)
   pr1 = await page.evaluate(() => [PosUI.UI.printed.filter((p) => p.kind === 'ret').length, PosUI.UI.drawer.filter((x) => x === 'refund').length]);
   assert.deepEqual(pr1, [pr0[0] + 1, pr0[1] + 1], tag + ' אושרה – קבלה ומגירה');
   assert.match(await page.evaluate(() => [...document.querySelectorAll('#pos .pos-toast, .pos-toast')].map((x) => x.textContent).join(' ')), /אפשר להחזיר כסף/, tag);

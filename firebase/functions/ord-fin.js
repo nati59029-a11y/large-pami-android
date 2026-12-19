@@ -44,10 +44,13 @@ function pickState(d) {
     const b = pk.sum.it[x.i] || {};
     if (x.ok) exp.push(keyOf(b));
     else if (x.act === 'rep' && x.rep && x.rep.pid) exp.push('p:' + x.rep.pid);
+    else if (x.act === 'part' && isNum(x.have)) { exp.push(keyOf(b)); miss.push({ n: String(b.n || '').slice(0, 80), qty: Math.round(((isNum(b.qty) ? b.qty : 0) - x.have) * 1000) / 1000 }); } // 17.12.2026: יש חלק – השורה נשארת, השאר חסר
     else miss.push({ n: String(b.n || '').slice(0, 80), qty: isNum(b.qty) ? b.qty : 0 });
   }
   const have = (Array.isArray(d.items) ? d.items : []).map(keyOf);
   if (!have.length || JSON.stringify(exp.sort()) !== JSON.stringify(have.sort())) throw C.pre('pick-items', 'פריטי ההזמנה לא תואמים לסימוני המלאי. סמנו מלאי מחדש');
+  // 17.12.2026: "יש חלק" – השורה בהזמנה חייבת להיות בכמות שיש (אם העדכון נכשל – לא מפיקים חשבונית על הכמות המקורית)
+  for (const x of pk.l) { if (x.act !== 'part' || !isNum(x.have)) continue; const b = pk.sum.it[x.i] || {}; if (!(d.items || []).some((it) => keyOf(it) === keyOf(b) && Math.abs(it.qty - x.have) < 0.0005)) throw C.pre('pick-items', `"${String(b.n || '')}": הכמות בהזמנה לא תואמת ל"יש חלק". תקנו בעריכה או סמנו מלאי מחדש`); }
   return miss;
 }
 

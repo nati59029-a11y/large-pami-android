@@ -43,7 +43,7 @@ async function open(browser, www, who, calls) {
     calls.push({ n, d });
     let R = { ok: true };
     if (n === 'arImpList') R = { batches: BATCHES, maps: { rc: { 'אסמכתא': 'no' } } };
-    else if (n === 'arImp' && d.dry) R = { n: d.rows.length, add: d.rows.length - 1, dup: 0, bad: 1, sum: 12345, rows: d.rows.map((r, i) => (i === 1 ? { i, ok: false, why: 'bad-date', msg: 'תאריך לא תקין' } : { i, ok: true, st: 'new', name: 'מאפיית השקד', k: 'dr', ag: 100, no: String(r.no), d: '2025-09-01' })) };
+    else if (n === 'arImp' && d.dry) R = { n: d.rows.length, add: d.rows.length - 1, dup: 0, bad: 1, sum: 12345, rows: d.rows.map((r, i) => (i === 1 ? { i, ok: false, why: 'bad-date', msg: 'תאריך לא תקין' } : i === 2 ? { i, ok: true, st: 'dup', name: 'מאפיית השקד', k: 'dr', ag: 100, no: String(r.no), d: '2025-09-01', msg: 'כבר יובא ונערך באפליקציה – לא ייובא שוב' } : { i, ok: true, st: 'new', name: 'מאפיית השקד', k: 'dr', ag: 100, no: String(r.no), d: '2025-09-01' })) };
     else if (n === 'arImp') R = { add: d.rows.length, dup: 0, bad: 0, sum: d.rows.length * 100, rows: [] };
     else if (n === 'arImpVoid') { voidN++; R = { voided: 25, left: voidN === 1 ? 5 : 0 }; }
     else if (n === 'getCosts') R = { cost: {} };
@@ -99,6 +99,7 @@ async function open(browser, www, who, calls) {
     check('m 4 תצוגה מקדימה מהשרת: קריאה אחת dry עם 30 שורות והתאמת העמודות לשמירה; "29 חדשות", "שורה 3: תאריך לא תקין", הסכום',
       dry.length === 1 && dry[0].d.dry === true && dry[0].d.rows.length === 30 && dry[0].d.map['מספר לקוח'] === 'xc' && dry[0].d.map['הערות'] === '' && dry[0].d.rows[0].amt === '1,180.00' && /29.*חדשות/.test(pv) && /שורה 3: תאריך לא תקין/.test(pv) && /123\.45/.test(pv),
       { dry: dry.map((c) => [c.d.rows.length, c.d.map]), pv: pv.slice(0, 300) });
+    check('m 4ב תצוגה מקדימה: שורה שכבר יובאה ונערכה באפליקציה – מוצגת עם ההסבר (16.12.2026)', /שורה 4.*כבר יובא ונערך באפליקציה/.test(pv), pv.slice(0, 400));
     const ov = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     n0 = calls.length;
     await page.click('#dlg [data-a=aiGo]'); await H.settle(page, 2000);

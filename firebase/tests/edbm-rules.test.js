@@ -177,3 +177,25 @@ for (const E of ENVS) {
     });
   });
 }
+
+// 17.12.2026: edbw/{id} – אזהרה "מייל על דף אכיל שלא נקלט". נכתב ונמחק רק בשרת. קריאה (גם list) – מנהל ועובד עם edb; כתיבה / מחיקה – לאף אחד
+const WID = 'g' + 'a'.repeat(40), WID2 = 'g' + 'b'.repeat(40);
+const wrn = (x) => Object.assign({ why: 'nostation', at: Date.now(), from: 'dana@example.invalid', subj: 'דף אכיל' }, x || {});
+for (const E of ENVS) {
+  const R = (p) => E.P + p;
+  describe(`דף אכיל – אזהרות "לא נקלט" edbw (${E.name})`, () => {
+    beforeEach(async () => { await seed(); await prep((d) => d.doc(R('edbw/' + WID)).set(wrn())); });
+    it('קריאה (get / list): מנהל ועובד עם edb; בלי edb / ישן / מושבת / עסק אחר / לא מחובר – נחסם', async () => {
+      for (const u of [E.mgr, E.edb]) { await assertSucceeds(db(u).doc(R('edbw/' + WID)).get(), u); await assertSucceeds(db(u).collection(R('edbw')).orderBy('at', 'desc').limit(20).get(), u + ' list'); }
+      for (const u of [E.noe, E.old, E.out, E.oth]) { await assertFails(db(u).doc(R('edbw/' + WID)).get(), u); await assertFails(db(u).collection(R('edbw')).limit(20).get(), u + ' list'); }
+      await assertFails(env.unauthenticatedContext().firestore().doc(R('edbw/' + WID)).get(), 'לא מחובר');
+    });
+    it('יצירה / עדכון / מחיקה – נחסם לכולם (גם מנהל)', async () => {
+      for (const u of [E.mgr, E.edb, E.noe, E.oth]) {
+        await assertFails(db(u).doc(R('edbw/' + WID2)).set(wrn()), u + ' יצירה');
+        await assertFails(db(u).doc(R('edbw/' + WID)).update({ why: 'err' }), u + ' עדכון');
+        await assertFails(db(u).doc(R('edbw/' + WID)).delete(), u + ' מחיקה');
+      }
+    });
+  });
+}

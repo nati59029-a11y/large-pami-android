@@ -75,11 +75,12 @@ FRM.aiMapF=async f=>{const v=fd(f),P=I.f;P.map=P.H.map((h,i)=>v['m'+i]||'');
   for(let i=0;i<rows.length;i+=500){const r=await fnCall('arImp',Object.assign({kind:I.k,dry:true,rows:rows.slice(i,i+500)},i?{}:{map}));
    pv.add+=r.add;pv.dup+=r.dup;pv.bad+=r.bad;pv.sum+=r.sum;pv.rows.push(...r.rows.map(x=>Object.assign({},x,{n:x.i+i+2})))}
   I.maps[I.k]=map;P.rows=rows;P.pv=pv;dlg(prevH())}catch(e){b.disabled=false;b.textContent='המשך לתצוגה מקדימה';err(e)}};
-const prevH=()=>{const P=I.f,pv=P.pv,bad=pv.rows.filter(r=>!r.ok),okr=pv.rows.filter(r=>r.ok&&r.st!=='dup');
+const prevH=()=>{const P=I.f,pv=P.pv,bad=pv.rows.filter(r=>!r.ok),okr=pv.rows.filter(r=>r.ok&&r.st!=='dup'),ed=pv.rows.filter(r=>r.ok&&r.st==='dup'&&r.msg);/* 16.12.2026: "כבר יובא ונערך / נמחק באפליקציה" */
  return `<h3>תצוגה מקדימה · ${esc(KN[I.k])}</h3><p><b>${pv.add}</b> חדשות · <b>${pv.dup}</b> כבר יובאו (ידולגו) · <b style="${bad.length?'color:var(--bad)':''}">${bad.length}</b> שגויות (לא ייובאו)</p>
  <p>סכום החדשות (חובה − זכות): <b dir="ltr">${ag(pv.sum)}</b></p>
  <div style="max-height:40vh;overflow:auto">${okr.slice(0,5).map(r=>`<div class="note" style="padding:4px 0;border-bottom:1px solid var(--line)">${esc(r.name||'')}${r.no?' · #'+esc(r.no):''} · ${esc(ymd(r.d))} · <bdi dir="ltr">${ag(r.k==='cr'?-r.ag:r.ag)}</bdi></div>`).join('')}
- ${bad.slice(0,50).map(r=>`<div class="note" style="padding:4px 0;border-bottom:1px solid var(--line);color:var(--bad)">שורה ${r.n}: ${esc(r.msg||'')}</div>`).join('')}${bad.length>50?`<p class="note">ועוד ${bad.length-50} שגויות…</p>`:''}</div>
+ ${bad.slice(0,50).map(r=>`<div class="note" style="padding:4px 0;border-bottom:1px solid var(--line);color:var(--bad)">שורה ${r.n}: ${esc(r.msg||'')}</div>`).join('')}${bad.length>50?`<p class="note">ועוד ${bad.length-50} שגויות…</p>`:''}
+ ${ed.slice(0,50).map(r=>`<div class="note" style="padding:4px 0;border-bottom:1px solid var(--line)">שורה ${r.n}${r.no?' · #'+esc(r.no):''}: ${esc(r.msg)}</div>`).join('')}</div>
  <p class="note">מסמך מיובא נשמר עם המספר המקורי ו"מסמך מיובא", בלי קובץ. קבלה / זיכוי סוגרים קודם את החשבונית שצוינה, ואחר כך את החובות הישנים של הלקוח. אפשר לבטל את כל הקבוצה אחר כך.</p>
  <div class="row"><button class="btn grow" id="aiGoB" data-a="aiGo"${pv.add?'':' disabled'}>ייבא ${pv.add}</button><button type="button" class="btn g grow" data-a="closeDlg">ביטול</button></div><p class="note" id="aiPr" style="margin:6px 0 0"></p>`};
 ACT.aiGo=async el=>{const P=I.f;if(!P||!P.rows)return;el.disabled=true;const pr=document.getElementById('aiPr');P.b=P.b||bid();const N=25,tot={add:0,dup:0,bad:0,sum:0};

@@ -36,6 +36,7 @@ const SENT_MAX = 50;
 const TPL_RE = /^[a-z0-9_]{1,100}$/;
 const LOGO_MAX = 400 * 1024; // אורך ה-data URL (Firestore – עד 1MB למסמך)
 const CHS = ['wa', 'mail', 'both'];
+const FV = () => require('firebase-admin/firestore').FieldValue;
 const CFG_TXT = { name: 80, bn: 20, addr: 160, phone: 30, foot: 1500 };
 const WT_KEYS = ['oc', 'inv', 'ir', 'rc', 'cr', 'st', 'qt']; // qt – הצעת מחיר (quotes-pdf.js, 24.11.2026)
 
@@ -85,7 +86,7 @@ async function build(db, w, d, oc, cfg) {
   const k = d.cust || {};
   const doc = {
     t: 'oc', no: oc.no, ed: oc.ed, d: oc.d,
-    biz: { name: cfg.name || '', bn: cfg.bn || '', addr: cfg.addr || '', phone: cfg.phone || '', mail: cfg.mail || '', foot: cfg.foot || '', logo: await logoOf(db, w.bizId) },
+    biz: { name: cfg.name || '', bn: cfg.bn || '', addr: cfg.addr || '', phone: cfg.phone || '', mail: cfg.mail || '', foot: cfg.foot || '', bank: cfg.bank || null, logo: await logoOf(db, w.bizId) },
     cust: { name: (c && c.wholesale === true && c.bn) || k.name || '', bn: (c && c.vat) || '', addr: (k.ship && k.ship.addr) || k.addr || '', phone: k.phone || '', mail: k.mail || (c && c.mail) || '' },
     vm: oc.vm, rate: oc.vr, lines: linesOf(d),
   };
@@ -301,6 +302,20 @@ function txtIn(v, n, label) {
   if (s.length > n) throw bad('bad-cfg', `${label}: עד ${n} תווים`);
   return s;
 }
+function bankIn(v) {
+  if (v == null) return FV().delete();
+  if (typeof v !== 'object' || Array.isArray(v)) throw bad('bad-cfg', 'פרטי בנק: לא תקין');
+  onlyKeys(v, ['bankName', 'branch', 'acct', 'holder'], 'פרטי בנק');
+  const o = {};
+  const bankName = txtIn(v.bankName, 40, 'שם הבנק'), holder = txtIn(v.holder, 80, 'שם בעל החשבון');
+  const num = (x, re, label) => { const t = txtIn(x, 30, label).replace(/[\s-]/g, ''); if (t && !re.test(t)) throw bad('bad-cfg', label + ': ספרות בלבד'); return t; };
+  const branch = num(v.branch, /^\d{1,5}$/, 'מספר סניף'), acct = num(v.acct, /^\d{3,12}$/, 'מספר חשבון');
+  if (bankName) o.bankName = bankName;
+  if (branch) o.branch = branch;
+  if (acct) o.acct = acct;
+  if (holder) o.holder = holder;
+  return Object.keys(o).length ? o : FV().delete();
+}
 async function setArCfg(request) {
   const w = await OC.who(request);
   const input = inputObject(request);
@@ -326,9 +341,13 @@ async function setArCfg(request) {
     return { ok: true, snd };
   }
   mgr(w);
-  onlyKeys(input, ['on', 'name', 'bn', 'addr', 'phone', 'mail', 'foot', 'wt', 'logo', 'z']); // z (שלב 4): לכל סניף – "מה ששולם בקופה כבר נספר בדוח Z" (החלטה 6)
+  onlyKeys(input, ['on', 'name', 'bn', 'addr', 'phone', 'mail', 'foot', 'wt', 'logo', 'z', 'pa', 'bank']); // z (שלב 4): לכל סניף – "מה ששולם בקופה כבר נספר בדוח Z" (החלטה 6)
   const up = {};
   if (input.on !== undefined) { if (typeof input.on !== 'boolean') throw bad('bad-cfg', 'מסמכים פעילים: כן/לא'); up.on = input.on; }
+  // 16.12.2026: "קבלה אוטומטית מאסמכתא של לקוח" (secretary-pa.js). מנהל בלבד (mgr למעלה). uid = המנהל שהפעיל – הקבלות מופקות בשמו. חסר = כבוי
+  if (input.pa !== undefined) { if (typeof input.pa !== 'boolean') throw bad('bad-cfg', 'קבלה אוטומטית מאסמכתא: כן/לא'); up.pa = { on: input.pa, uid: w.uid, at: now, by: w.uid, fail: 0 }; }
+  // 16.12.2026: פרטי חשבון הבנק של העסק להעברה (מסמכים + תזכורת {בנק}). הכול רשות; ריק = מחיקה. לא נכתב ליומן
+  if (input.bank !== undefined) up.bank = bankIn(input.bank);
   for (const [k, n] of Object.entries(CFG_TXT)) if (input[k] !== undefined) up[k] = txtIn(input[k], n, k);
   if (input.mail !== undefined) {
     const m = txtIn(input.mail, 254, 'mail').toLowerCase();
@@ -397,7 +416,7 @@ const refTxt = (ref, bt) => { const m = /^(inv|ir)([DO])(\d+)$/.exec(String(ref 
 const AMT_MAX = 100000000; // ₪1,000,000 באגורות לקבלה / זיכוי אחד (הנחה)
 
 async function bizOf(db, w, cfg) {
-  const biz = { name: cfg.name || '', bn: cfg.bn || '', addr: cfg.addr || '', phone: cfg.phone || '', mail: cfg.mail || '', foot: cfg.foot || '', logo: await logoOf(db, w.bizId) };
+  const biz = { name: cfg.name || '', bn: cfg.bn || '', addr: cfg.addr || '', phone: cfg.phone || '', mail: cfg.mail || '', foot: cfg.foot || '', bank: cfg.bank || null, logo: await logoOf(db, w.bizId) };
   if (!biz.name) { try { const b = await require('./public-brand')._core.brandOf(w.bizId); biz.name = (b && b.name) || ''; } catch (e) { /* */ } }
   return biz;
 }
@@ -537,6 +556,14 @@ function secOf(v) {
   return v.rule != null ? { in: v.in, rule: v.rule } : { in: v.in };
 }
 
+// מקור הקבלה כשהופקה לבד מאסמכתא של לקוח (16.12.2026): { proof: מזהה arproof }. תוספת בלבד בגוף המסמך
+function paOf(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad('bad-field', 'pa: לא תקין');
+  onlyKeys(v, ['proof'], 'pa');
+  if (typeof v.proof !== 'string' || !/^pa[0-9a-f]{38}$/.test(v.proof)) throw bad('bad-field', 'pa.proof: לא תקין');
+  return { proof: v.proof };
+}
+
 // ---------- arIssue({ reqId, ord, t?, vm?, alloc?, skipAlloc?, billTo?:{name,bn?,addr?} }) ----------
 // billTo: חד-פעמי – החשבונית יוצאת על שם אחר (שם/ח.פ/כתובת במסמך בלבד). החוב והכרטיס נשארים של הלקוח המקורי, הכרטיס לא משתנה.
 async function arIssue(request) {
@@ -612,9 +639,13 @@ async function arReceipt(request) {
   return rcCore(w, inputObject(request));
 }
 // o.billTo (פנימי בלבד, 1.12.2026 – "תטפלי בזה"): קבלה "על שם" אחר – רק השם / ח.פ / כתובת במסמך; הלקוח, החוב וההקצאות – של הלקוח המקורי
+// o.pa (פנימי בלבד, 16.12.2026 – קבלה אוטומטית מאסמכתא, secretary-pa.js): { proof } – האסמכתא חובה, ההקצאה חובה, וכל חשבונית בהקצאה
+// חייבת להיות פתוחה בדיוק בסכום שמוקצה לה (אם עובד רשם בינתיים תשלום – נכשל, ואין קבלה כפולה). בלי o.pa – בדיוק כמו קודם
 async function rcCore(w, input, o) {
   const sec = secOf(o && o.sec);
   const billTo = billToOf(o && o.billTo);
+  const pa = o && o.pa != null ? paOf(o.pa) : null;
+  if (pa && input.alloc == null) throw bad('bad-alloc', 'קבלה אוטומטית – רק עם הקצאה לחשבונית');
   onlyKeys(input, ['reqId', 'cust', 'amt', 'method', 'chq', 'last4', 'conf', 'note', 'proofId', 'alloc']);
   const reqId = reqIdOf(input);
   const cid = idOf(input.cust, 'לקוח');
@@ -658,6 +689,7 @@ async function rcCore(w, input, o) {
     const open = await B.openDocs(cid);
     const pf = await ARD.proofPlan(B, input.proofId);
     if (!pf.ok && (w.role !== 'manager' || input.proofId)) throw pre(pf.why || 'need-proof', ARD.PROOF_MSG[pf.why] || ARD.PROOF_MSG['need-proof']);
+    if (pa && !(pf.ok && pf.id === pa.proof)) throw pre('pa-proof', 'קבלה אוטומטית – רק עם האסמכתא שהגיעה');
     const invs = open.filter((x) => ARD.isDr(x.d) && !x.d.void && x.d.open > 0); // שלב 6: גם חוב מיובא (ob/old)
     let plan;
     if (want) {
@@ -665,10 +697,11 @@ async function rcCore(w, input, o) {
         const v = invs.find((y) => y.id === x.inv);
         if (!v) throw pre('bad-alloc', `חשבונית ${x.inv} לא פתוחה אצל הלקוח הזה`);
         if (x.amt > v.d.open) throw pre('bad-alloc', `לחשבונית ${v.d.no} נשארו לתשלום ${ag2(v.d.open)}`);
+        if (pa && x.amt !== v.d.open) throw pre('pa-open', `לחשבונית ${v.d.no} נשארו לתשלום ${ag2(v.d.open)} – לא קבלה אוטומטית`);
         return [v, x.amt];
       });
     } else plan = invs.slice().sort((a, b) => String(a.d.dueX || a.d.due || a.d.d).localeCompare(String(b.d.dueX || b.d.due || b.d.d))).map((v) => [v, v.d.open]);
-    const r = B.issue('rc', { cust: cid, custSnap: billTo ? Object.assign({}, ARD.custSnap(c.data), billTo) : ARD.custSnap(c.data), ...(billTo ? { billTo: true } : {}), lines: [], vm: 'inc', rate: 0, net: amt, vat: 0, gross: amt, pay: ARD.payOf(pay), req: reqId, ...(pf.ok ? { proof: pf.id } : {}), ...(sec ? { sec } : {}) });
+    const r = B.issue('rc', { cust: cid, custSnap: billTo ? Object.assign({}, ARD.custSnap(c.data), billTo) : ARD.custSnap(c.data), ...(billTo ? { billTo: true } : {}), lines: [], vm: 'inc', rate: 0, net: amt, vat: 0, gross: amt, pay: ARD.payOf(pay), req: reqId, ...(pf.ok ? { proof: pf.id } : {}), ...(sec ? { sec } : {}), ...(pa ? { pa: { proof: pa.proof } } : {}) });
     for (const [v, a] of plan) { if (r.d.open <= 0) break; B.alloc(r, v, a); }
     if (pf.ok) pf.use(r.id);
     // תיקון סבב 1 (הערה 2): קבלה שסוגרת במלואה את החשבונית של הזמנה – ההזמנה עוברת ל"שולם" / "הושלם" (נשלחה), כמו "שולם".
@@ -1351,4 +1384,4 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 const FNS = { arOc, arPdf, arSend, setArCfg, arIssue, arReceipt, arCredit, arVoidRc, arProof, arProofGet, arDoc, arMonthly, setArOff, arStatement, setRemCfg };
 const SENDS = ['arOc', 'arSend', 'arIssue', 'arReceipt', 'arCredit', 'arVoidRc', 'arDoc', 'arMonthly', 'arStatement']; // שולחות: סוד ווטסאפ + סודות המייל
 for (const [k, f] of Object.entries(FNS)) exports[k] = onCall(SENDS.includes(k) ? { secrets: [WA_ACCESS_TOKEN, require('./lib/wa-tok').WA_TOK_KEY].concat(S.MAIL_SECRETS), timeoutSeconds: 120, memory: '512MiB' } : { memory: '512MiB' }, wrap(k, f));
-Object.defineProperty(exports, '_core', { enumerable: false, value: { sigOf, linesOf, fileOf, ilDay, afterIssue, docRender, docBuf, docOf, docName, sendDoc, docRecord, CHS, wantDoc, sniffMime, refTxt, rfTxt, cfgOf, bizOf, stmtBuild, monBuild, monSend, targets, custOf, logoOf, WA_ACCESS_TOKEN, docDirect, rcCore } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { sigOf, linesOf, fileOf, ilDay, afterIssue, docRender, docBuf, docOf, docName, sendDoc, docRecord, CHS, wantDoc, sniffMime, refTxt, rfTxt, cfgOf, bizOf, stmtBuild, monBuild, monSend, targets, custOf, logoOf, WA_ACCESS_TOKEN, docDirect, rcCore, bankIn } });

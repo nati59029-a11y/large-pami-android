@@ -32,11 +32,15 @@ async function idt(method, body) {
 }
 const signIn = (email, password) => idt('signInWithPassword', { email, password, returnSecureToken: true });
 const oobs = async () => ((await (await fetch(`${AUTH()}/emulator/v1/projects/${H.PROJECT_ID}/oobCodes`)).json()).oobCodes || []);
+// מחיקת החשבונות באמולטור לא מוחקת oobCodes, וקבצי בדיקה קודמים באותו אמולטור (server-auth-invite וכו') משאירים כאלה – לכן סופרים רק מה שנוצר מאז seed
+let OOB0 = 0;
+const newOobs = async () => (await oobs()).slice(OOB0);
 const clearAuth = () => fetch(`${AUTH()}/emulator/v1/projects/${H.PROJECT_ID}/accounts`, { method: 'DELETE' });
 
 async function seed() {
   await env.clearFirestore();
   await clearAuth();
+  OOB0 = (await oobs()).length;
   await prep(async (d) => {
     const b = d.batch();
     b.set(d.doc('superadmins/' + SUPER), {});
@@ -106,7 +110,7 @@ describe('משתמש קופה בלי מייל (posAuth acAdd / acList / acPass /
     const T = require('../functions/lib/tenant.js');
     const x = await G.roleOfUid(T.prefixed(fa('firebase-admin/firestore').getFirestore(), `b/${A}/`), uid);
     assert.equal(x.role, 'cashier');
-    assert.equal((await oobs()).length, 0, 'אף מייל (oobCode) לא נוצר');
+    assert.equal((await newOobs()).length, 0, 'אף מייל (oobCode) לא נוצר');
     const lst = await sa({ op: 'acList' });
     assert.deepEqual(lst.r.accts.map((a) => [a.uid, a.user, a.name]), [[uid, user, 'קופה']]);
   });
@@ -153,7 +157,7 @@ describe('משתמש קופה בלי מייל (posAuth acAdd / acList / acPass /
     assert.equal(R(await sa({ op: 'acPass', uid }, B)), 'no-acct');
     assert.equal(R(await sa({ op: 'acPass', uid: 'nope' })), 'no-acct');
     assert.equal(R(await sa({ op: 'acPass', uid: 'a/b' })), 'bad-input');
-    assert.equal((await oobs()).length, 0);
+    assert.equal((await newOobs()).length, 0);
   });
 
   it('הסרה: staff/users active:false (לא נמחקים), Auth מושבת, נעלם מהרשימה; איפוס אחרי הסרה – no-acct', async () => {
