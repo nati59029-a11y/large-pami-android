@@ -97,7 +97,7 @@ const oobReqs = (log, type) => log.filter((r) => /accounts:sendOobCode/.test(r.u
   page.__step = 'feat';
   await page.click('[data-a=admFeat][data-k=tasks]');
   const feat = await until(async () => { const d = await getDoc('b/newco'); const f = d && d.fields.features && d.fields.features.mapValue.fields || {}; return f.tasks && f.tasks.booleanValue === true ? Object.keys(f).filter((k) => f[k].booleanValue === true) : null; }, 15000);
-  check('6 מנהל־על מפעיל תוספת אחת (tasks) דרך setBusinessFeatures', JSON.stringify(feat) === JSON.stringify(['scan', 'tasks']), feat); // scan דלוק מהיצירה (סריקה אחידה, שלב 2)
+  check('6 מנהל־על מפעיל תוספת אחת (tasks) דרך setBusinessFeatures', JSON.stringify(feat) === JSON.stringify(['scan', 'clock', 'tasks']), feat); // scan ושעון נוכחות (clock, 19.12.2026) דלוקים מהיצירה
   const saErr = page.__errors.slice(); await ctx.close();
 
   // ---------- 3. המנהל נכנס ממחשב חדש: קישור כניסה במייל ----------
