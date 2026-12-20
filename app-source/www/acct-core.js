@@ -76,15 +76,18 @@ function vat(d,o){const from=o.from,to=o.to;
  if(o.patur)return{from,to,patur:true};
  const r=rateOf(o.rate),C=catMap(d),nv=new Set(Array.isArray(o.nv)?o.nv.filter(x=>typeof x==='string'):[]);
  const part=v=>v*r/(100+r);
- let ib=0,eb=0,ni=0,ne=0;const ex={nvInc:0,nvExp:0,noInv:0,noInvN:0};
+ let ib=0,eb=0,ni=0,ne=0;const ex={nvInc:0,nvExp:0,noInv:0,noInvN:0,lc:0,lcN:0};
  for(const t of live(d)){if(!inR(t.date.slice(0,7),from,to))continue;const v=num(t.amt);
   if(t.t==='inc'){if(nv.has(t.cat)){ex.nvInc+=v;continue}ib+=v;ni++;continue}
-  if(t.cat==='e_dep'||t.cat==='e_own'||behOf(C,t)==='emp')continue;
+  const bh=behOf(C,t);if(t.cat==='e_dep'||t.cat==='e_own'||bh==='emp')continue;
+  /* החזר הלוואה וחיוב כרטיס אשראי – אין עליהם חשבונית מס, לא נכנסים לתשומות */
+  if(bh==='loan'||bh==='cc'){ex.lc+=v;ex.lcN++;continue}
   if(nv.has(t.cat)){ex.nvExp+=v;continue}
-  if(t.dn||t.ni===1||t.await){ex.noInv+=v;ex.noInvN++;continue}
+  /* "שולם בלי חשבונית" – אותו תנאי כמו niT באפליקציה */
+  if(t.dn||t.ni===1||(t.ni!==0&&t.coa!=null&&!t.await)||t.await){ex.noInv+=v;ex.noInvN++;continue}
   eb+=v;ne++}
  const out=r2(part(ib)),inp=r2(part(eb)),due=r2(out-inp);
- return{from,to,patur:false,rate:r,incBase:r2(ib),expBase:r2(eb),nInc:ni,nExp:ne,out,inp,due,ex:{nvInc:r2(ex.nvInc),nvExp:r2(ex.nvExp),noInv:r2(ex.noInv),noInvN:ex.noInvN}}}
+ return{from,to,patur:false,rate:r,incBase:r2(ib),expBase:r2(eb),nInc:ni,nExp:ne,out,inp,due,ex:{nvInc:r2(ex.nvInc),nvExp:r2(ex.nvExp),noInv:r2(ex.noInv),noInvN:ex.noInvN,lc:r2(ex.lc),lcN:ex.lcN}}}
 
 /* שורות לקבצים (מערכים של תאים) */
 function incRows(d,o){const C=catMap(d),S=subMap(d);return live(d).filter(t=>t.t==='inc'&&!ownOut(d,t)&&inR(t.date.slice(0,7),o.from,o.to)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0)

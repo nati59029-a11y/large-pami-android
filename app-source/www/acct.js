@@ -69,6 +69,7 @@ V.acctVat=()=>{if(!on())return{t:'סיכום מע"מ',h:'<div class="empty">המ
   h+=`<div class="tw"><table><tbody>${row('הכנסות (כולל מע"מ)',R.incBase,'',R.nInc+' תנועות')}${row('מע"מ עסקאות',R.out)}${row('הוצאות (כולל מע"מ)',R.expBase,'',R.nExp+' תנועות, בלי משכורות, הפקדות ומשיכות בעלים')}${row('מע"מ תשומות',R.inp)}${row(R.due>=0?'לתשלום':'להחזר',Math.abs(R.due),R.due>=0?'neg':'pos')}</tbody></table></div>`;
   h+=`<p class="note">המע"מ מחושב מהסכום הכולל לפי ${R.rate}% – ברשומות אין שדה מע"מ נפרד ${UNVER}. לפי תאריך הרישום (תאריך החשבונית).</p>`;
   if(R.ex.noInvN)h+=`<p class="note">${R.ex.noInvN} הוצאות בלי חשבונית מס (תעודת משלוח, "שולם בלי חשבונית", "ממתין לחשבונית") בסך ${money(R.ex.noInv)} – לא נספרו בתשומות.</p>`;
+  if(R.ex.lcN)h+=`<p class="note">${R.ex.lcN} החזרי הלוואה וחיובי כרטיס אשראי בסך ${money(R.ex.lc)} – לא נספרו בתשומות (אין עליהם חשבונית מס).</p>`;
   if(R.ex.nvInc||R.ex.nvExp)h+=`<p class="note">בלי מע"מ (קטגוריות שסומנו): הכנסות ${money(R.ex.nvInc)}, הוצאות ${money(R.ex.nvExp)}.</p>`;
   if(c.nvInc)h+=`<p class="note">בשאלון סומן שיש הכנסות בלי מע"מ (ייצוא וכו'). באפליקציה אין שדה כזה ברשומה – סמנו למטה קטגוריות הכנסה בלי מע"מ ${UNVER}.</p>`}
  h+=vatCfg();

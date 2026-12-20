@@ -173,6 +173,22 @@ describe('1. ליבת החישוב (acct-core)', () => {
     assert.deepEqual(AC.vat(D, Object.assign({ patur: true }, NOV)), { from: '2026-11', to: '2026-11', patur: true });
     assert.equal(AC.vat(D, Object.assign({ rate: 'x' }, NOV)).rate, 18, 'שיעור לא תקין → 18%');
   });
+  it('מע"מ: החזר הלוואה וחיוב אשראי לא בתשומות; "שולם בלי חשבונית" כמו niT באפליקציה (גם קופה ישנה עם coa בלי await)', () => {
+    const C2 = CATS.concat([{ id: 'e_loan', kind: 'exp', name: 'הלוואות', beh: 'loan' }, { id: 'e_cc', kind: 'exp', name: 'אשראי', beh: 'cc' }]);
+    const tx = [
+      { id: 'v1', t: 'exp', cat: 'e_sup', date: '2026-11-02', amt: 1180 }, // עם חשבונית – נספרת
+      { id: 'v2', t: 'exp', cat: 'e_loan', date: '2026-11-03', amt: 2000 },
+      { id: 'v3', t: 'exp', cat: 'e_cc', date: '2026-11-04', amt: 1180 },
+      { id: 'v4', t: 'exp', cat: 'e_misc', date: '2026-11-05', amt: 118, coa: 'c1' }, // קופה ישנה: coa בלי await ובלי ni → בלי חשבונית
+      { id: 'v5', t: 'exp', cat: 'e_misc', date: '2026-11-06', amt: 236, coa: 'c2', ni: 0 }, // ni:0 – סומן "יש חשבונית" → נספרת
+      { id: 'v6', t: 'exp', cat: 'e_misc', date: '2026-11-07', amt: 354, coa: 'c3', await: 1 }, // ממתין לחשבונית
+      { id: 'v7', t: 'exp', cat: 'e_misc', date: '2026-11-08', amt: 59, ni: 1 },
+    ];
+    const V = AC.vat({ cats: C2, tx }, Object.assign({ rate: 18 }, NOV));
+    assert.equal(V.expBase, 1416, 'רק v1 ו-v5'); assert.equal(V.inp, 216); assert.equal(V.nExp, 2);
+    assert.deepEqual([V.ex.lc, V.ex.lcN], [3180, 2]);
+    assert.deepEqual([V.ex.noInv, V.ex.noInvN], [531, 3]);
+  });
   it('תקופות: דו-חודשי קבוע (ינואר–פברואר…), התקופה האחרונה שהסתיימה חוצה שנה, רבעון ושנה', () => {
     assert.deepEqual(AC.lastVat('m2', '2027-01'), { from: '2026-11', to: '2026-12' });
     assert.deepEqual(AC.lastVat('m2', '2027-02'), { from: '2026-11', to: '2026-12' });
@@ -389,6 +405,57 @@ describe('5. שליחה ושיתוף', () => {
     assert.match(pp, /רווח בפועל,,-4356/); assert.match(pp, /לפי תאריך תשלום/);
     assert.equal((await coll(`b/${A}/acctlog`)).filter((x) => x.kind === 'share').length, 2);
     assert.equal((await call(MGR, Object.assign({ op: 'part', i: 3, inc: ['pl'] }, NOV))).reason, 'bad-part');
+  });
+  it('ביטול אצל Google רק כשאף שירות אחר בעסק לא משתמש באותה כתובת (חבילה / ספיישל פרינט / מזכירה)', async () => {
+    const G = require('../functions/lib/sec-google');
+    const T = require('../functions/lib/tenant');
+    const { getFirestore } = require(require.resolve('firebase-admin/firestore', { paths: [path.join(__dirname, '..', 'functions')] }));
+    const putSp = () => prep(async (d) => {
+      await d.doc(`b/${A}`).set({ features: { clock: true, sp: true } }, { merge: true });
+      await d.doc(`b/${A}/spcfg/main`).set({ gm: { addr: SHOP, st: 'ok', at: 1, by: MGR } });
+      await d.doc(`b/${A}/private/sp_gsend`).set({ box: G.seal(process.env.SEC_GOOGLE_KEY, A, 'private/sp_gsend', { rt: 'sp-fake-rt' }), at: 1 });
+    });
+    await connect(MGR); await putSp();
+    // המזכירה (acctInUse) מכירה את החבילה ואת ספיישל פרינט; skip – השירות שמנתקים
+    const inUse = require('../functions/secretary-google')._core.acctInUse, db = T.prefixed(getFirestore(), `b/${A}/`);
+    assert.equal(await inUse(db, A, SHOP, { box: 'x' }), true);
+    assert.equal(await inUse(db, A, SHOP, { sp: true }), true, 'החבילה עדיין מחוברת');
+    assert.equal(await inUse(db, A, SHOP, { sp: true, acct: true }), false);
+    assert.equal(await inUse(db, A, 'other@x.example', {}), false);
+    // ניתוק ספיישל פרינט כשהחבילה על אותה כתובת – לא מבטלים אצל Google
+    const d1 = await SG.call.spGmail(req(MGR, { op: 'disconnect' }));
+    assert.ok(d1.ok && !d1.revoked); assert.equal(GO.state.revoked.length, 0);
+    assert.equal((await call(MGR, { op: 'status' })).r.gm.st, 'ok', 'החבילה נשארה מחוברת');
+    // ניתוק החבילה כשספיישל פרינט על אותה כתובת – לא מבטלים
+    await putSp();
+    assert.equal((await call(MGR, { op: 'gmOff' })).r.revoked, false); assert.equal(GO.state.revoked.length, 0);
+    // "לא לחבר" בזרימת החבילה כשספיישל פרינט על אותה כתובת – לא מבטלים
+    const cancel = async () => {
+      const u = new URL((await call(MGR, { op: 'gmConnect' })).r.url);
+      const code = GO.code({ challenge: u.searchParams.get('code_challenge'), scope: u.searchParams.get('scope'), email: SHOP });
+      const first = fakeRes(); await SG.handleCb({ method: 'GET', query: { state: u.searchParams.get('state'), code }, originalUrl: '/spOAuthCb' }, first);
+      const tok = /name="tok" value="([A-Za-z0-9_-]{43})"/.exec(first.body)[1];
+      const res = fakeRes(); await SG.handleCb({ method: 'POST', body: { tok, ok: '0' }, originalUrl: '/spOAuthCb' }, res);
+      assert.equal(res.code, 200, res.body);
+    };
+    await cancel(); assert.equal(GO.state.revoked.length, 0);
+    // אחרי שספיישל פרינט נותק – אין שימוש אחר, ו"לא לחבר" כן מבטל
+    await prep(async (d) => { await d.doc(`b/${A}/spcfg/main`).delete(); await d.doc(`b/${A}/private/sp_gsend`).delete(); });
+    await cancel(); assert.equal(GO.state.revoked.length, 1);
+  });
+  it('מכסה יומית: 10 שליחות ושיתופים יחד, בטרנזקציה – גם שתי שליחות במקביל לא עוברות', async () => {
+    await connect(MGR); await call(MGR, { op: 'setCfg', mail: ACC });
+    const q = `b/${A}/acctlog/q_` + new Date().toISOString().slice(0, 10);
+    await put(q, { n: 8 });
+    assert.ok((await call(MGR, Object.assign({ op: 'part', i: 0, inc: ['pl'] }, NOV))).ok, 'שיתוף נספר');
+    assert.equal((await get(q)).n, 9);
+    const sp = Object.assign({ op: 'send', inc: ['pl'] }, NOV);
+    const rs = await Promise.all([call(MGR, Object.assign({ reqId: 'rq_qa_000001' }, sp)), call(MGR, Object.assign({ reqId: 'rq_qb_000001' }, sp))]);
+    assert.equal(rs.filter((r) => r.ok && r.r.sent === 1).length, 1, JSON.stringify(rs));
+    assert.equal(rs.filter((r) => r.reason === 'rate').length, 1);
+    assert.equal(mails().length, 1); assert.equal((await get(q)).n, 10);
+    assert.equal((await call(MGR, Object.assign({ op: 'part', i: 0, inc: ['pl'] }, NOV))).reason, 'rate');
+    assert.ok(!(await call(MGR, { op: 'status' })).r.log.some((x) => !x.kind), 'מונה המכסה לא מופיע ביומן');
   });
   it('ניתוק: האסימון נמחק; שליחה אחרי ניתוק – not-connected', async () => {
     await connect(MGR); await call(MGR, { op: 'setCfg', mail: ACC });

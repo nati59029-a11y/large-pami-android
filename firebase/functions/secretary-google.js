@@ -176,6 +176,13 @@ async function acctInUse(db, bizId, addr, skip) {
   if (!addr) return false;
   const rs = await getFirestore().doc('sec_mailroute/' + addr).get();
   if (rs.exists && !(skip.box && rs.get('biz') === bizId && rs.get('box') === skip.box)) return true;
+  // חיבורי שליחה בעסק הזה (אותו לקוח OAuth): ספיישל פרינט (spcfg/main.gm) וחבילה לרו"ח (acctcfg/main.gm). skip.sp / skip.acct – החיבור שמנתקים עכשיו
+  for (const [k, p] of [['sp', 'spcfg/main'], ['acct', 'acctcfg/main']]) {
+    if (skip[k]) continue;
+    const s = await db.doc(p).get();
+    const x = s.exists ? s.get('gm') : null;
+    if (x && G.addrOf(x.addr) === addr) return true;
+  }
   // יומנים: העסק הזה (חוץ מהיומן שמנתקים) + כל שאר העסקים (b/{id}/sec_cfg/gcal, ושורש המאגר – לארג' פעמי במצב legacy). קריאה רק בניתוק / ביטול חיבור
   const mine = db.doc('sec_cfg/gcal');
   const ids = (await getFirestore().collection('b').select().get()).docs.map((d) => d.id);

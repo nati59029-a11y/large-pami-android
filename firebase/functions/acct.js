@@ -118,13 +118,9 @@ async function opGmConnect(g) {
   await fs.doc('sp_oauth/' + st.hash).create({ k: 'acct', biz: g.who.bizId, uid: g.who.uid, ver: pk.verifier, t: now, exp: now + G.STATE_TTL });
   return { ok: true, url: G.authUrl(u, { clientId: cfg.clientId, redirect: cfg.redirect, scopes, state: st.state, challenge: pk.challenge }), scopes };
 }
-// ביטול אצל Google רק כשהחשבון לא משמש את המזכירה או את ספיישל פרינט באותו עסק (אחרת – רק מחיקה אצלנו)
-async function safeRevoke(db, bizId, addr, token) {
-  if (!addr || !token) return 'local';
-  const sec = await require('./secretary-google')._core.acctInUse(db, bizId, addr, {}).catch(() => true);
-  const sp = await db.doc('spcfg/main').get().then((s) => { const x = s.exists ? s.get('gm') : null; return !!(x && G.addrOf(x.addr) === addr); }).catch(() => true);
-  if (sec || sp) return 'shared';
-  return (await G.revoke(G.urls(), token)) ? 'revoked' : 'local';
+// ביטול אצל Google רק כשהחשבון לא משמש את המזכירה או את ספיישל פרינט (הבדיקה המשותפת ב-sp-google / secretary-google; מדלגים על החבילה עצמה – אותה מנתקים)
+function safeRevoke(db, bizId, addr, token) {
+  return require('./sp-google')._core.safeRevoke(db, bizId, addr, token, { acct: true });
 }
 async function opGmOff(g) {
   const cs = await g.db.doc(CFG).get();
@@ -229,7 +225,7 @@ function plCsv(R, cfg) {
 function vatCsv(V, cfg) {
   if (V.patur) return A.csv(['סעיף', 'ערך'], [['מעמד', 'עוסק פטור – אין דיווח מע"מ']]);
   const rows = [['תקופה', V.from === V.to ? V.from : V.from + ' – ' + V.to], ['שיעור מע"מ', V.rate + '%'], ['הכנסות (כולל מע"מ)', V.incBase], ['מע"מ עסקאות', V.out], ['הוצאות (כולל מע"מ)', V.expBase], ['מע"מ תשומות', V.inp],
-    [V.due >= 0 ? 'לתשלום' : 'להחזר', Math.abs(V.due)], ['הכנסות בלי מע"מ (קטגוריות שסומנו)', V.ex.nvInc], ['הוצאות בלי מע"מ (קטגוריות שסומנו)', V.ex.nvExp], ['הוצאות בלי חשבונית מס (תעודת משלוח / בלי חשבונית) – לא נספרו', V.ex.noInv],
+    [V.due >= 0 ? 'לתשלום' : 'להחזר', Math.abs(V.due)], ['הכנסות בלי מע"מ (קטגוריות שסומנו)', V.ex.nvInc], ['הוצאות בלי מע"מ (קטגוריות שסומנו)', V.ex.nvExp], ['הוצאות בלי חשבונית מס (תעודת משלוח / בלי חשבונית) – לא נספרו', V.ex.noInv], ['החזרי הלוואה וחיובי כרטיס אשראי – לא נספרו בתשומות', V.ex.lc || 0],
     ['הערה', 'המע"מ חושב מהסכום הכולל לפי השיעור – ברשומות אין שדה מע"מ נפרד ' + UNVER]];
   if (cfg.nvInc) rows.push(['הכנסות בלי מע"מ (ייצוא וכו\')', 'בשאלון סומן שיש. באפליקציה אין שדה כזה ברשומה – רק קטגוריות שסומנו "בלי מע"מ" ' + UNVER]);
   return A.csv(['סעיף', 'ערך'], rows);
@@ -243,8 +239,18 @@ async function build(g, input, via) {
   const tag = sp.from === sp.to ? sp.from : sp.from + '_' + sp.to;
   const small = [], big = [], notes = [];
   const R = A.pl(D, sp), V = A.vat(D, { from: sp.from, to: sp.to, rate: cfg.rate, patur: cfg.patur, nv: cfg.nv });
-  let missing = 0;
-  const addFile = async (id, name) => { const f = await fileOf(g.db, bk.files, id); if (!f) { missing++; return; } big.push({ name: name + '.' + f.ext, buf: f.buf, store: f.store }); };
+  let missing = 0, gN = 1, gCur = 0;
+  const lim = PART[via] || PART.mail;
+  // עצירה מוקדמת: אותה חלוקה כמו בסוף, רק על הקבצים (בלי הדוחות – לכן לא יותר חלקים מהחלוקה הסופית).
+  // ברגע שיוצאים יותר מ-5 חלקים – "too-big", בלי לטעון את שאר הקבצים לזיכרון
+  const TOO_BIG = () => pre('too-big', 'החבילה גדולה מדי (יותר מ-' + MAX_PARTS + ' חלקים). הורידו את סימון החשבוניות או בחרו תקופה קצרה יותר.');
+  const addFile = async (id, name) => {
+    const f = await fileOf(g.db, bk.files, id); if (!f) { missing++; return; }
+    if (gCur && gCur + f.buf.length > lim) { gN++; gCur = 0; }
+    gCur += f.buf.length;
+    if (gN > MAX_PARTS) throw TOO_BIG();
+    big.push({ name: name + '.' + f.ext, buf: f.buf, store: f.store });
+  };
   if (sp.inc.includes('pl')) small.push({ name: 'רווח-והפסד_' + tag + '.csv', buf: plCsv(R, cfg) });
   if (sp.inc.includes('vat')) small.push({ name: 'סיכום-מעמ_' + tag + '.csv', buf: vatCsv(V, cfg) });
   if (sp.inc.includes('inc')) small.push({ name: 'הכנסות_' + tag + '.csv', buf: A.csv(['תאריך', 'קטגוריה', 'פירוט', 'מספר מסמך', 'סכום (₪)', 'הערה'], A.incRows(D, sp)) });
@@ -292,14 +298,13 @@ async function build(g, input, via) {
   ].filter((l, i, a) => l !== '' || (i > 0 && a[i - 1] !== '')).join('\n');
   small.unshift({ name: 'קרא-אותי.txt', buf: '\ufeff' + text + '\n' });
   // חלוקה לחלקים: הדוחות בחלק הראשון, הקבצים לפי הסדר
-  const lim = PART[via] || PART.mail;
   const groups = [[...small]];
   let cur = small.reduce((s, e) => s + Buffer.byteLength(e.buf), 0);
   for (const e of big) {
     if (cur + e.buf.length > lim && groups[groups.length - 1].length) { groups.push([]); cur = 0; }
     groups[groups.length - 1].push(e); cur += e.buf.length;
   }
-  if (groups.length > MAX_PARTS) throw pre('too-big', 'החבילה גדולה מדי (יותר מ-' + MAX_PARTS + ' חלקים). הורידו את סימון החשבוניות או בחרו תקופה קצרה יותר.');
+  if (groups.length > MAX_PARTS) throw TOO_BIG();
   const zips = groups.map((gr) => Z.zip(gr, now));
   if (zips.some((z) => z.length > lim + MB)) throw pre('too-big', 'קובץ אחד גדול מדי לשליחה. הורידו את סימון החשבוניות ושלחו אותו בנפרד.');
   const base = fnSafe(g.who.biz.name || 'העסק', 30) + '_לרוח_' + tag;
@@ -335,9 +340,14 @@ async function gmailUpload(at, raw) {
   return true;
 }
 
-async function dayCount(db, now) {
-  const s = await db.collection('acctlog').where('at', '>=', now - 86400e3).orderBy('at', 'desc').limit(60).get();
-  return s.docs.filter((d) => d.get('kind') === 'send' && d.get('ok') !== false).length;
+// מכסה יומית (שליחות + שיתופים יחד) – מונה ביום (UTC) במסמך acctlog/q_<יום>, בלי שדה at (לא מופיע ביומן). נספר בטרנזקציה
+const RATE_MSG = 'הגעתם למגבלה היומית (' + DAY_SENDS + ' שליחות ושיתופים). נסו שוב מחר.';
+const qRef = (db, now) => db.doc('acctlog/q_' + new Date(now).toISOString().slice(0, 10));
+async function quotaFull(db, now) { const s = await qRef(db, now).get(); return s.exists && (Number(s.get('n')) || 0) >= DAY_SENDS; }
+function quotaTake(tx, q, now) {
+  const n = q.exists ? Number(q.get('n')) || 0 : 0;
+  if (n >= DAY_SENDS) throw new HttpsError('resource-exhausted', RATE_MSG, { reason: 'rate' });
+  return { n: n + 1 };
 }
 
 async function opSend(g, input) {
@@ -349,11 +359,20 @@ async function opSend(g, input) {
   const gm = gmOf(raw);
   if (!gm || gm.st !== 'ok') throw pre('not-connected', gm ? 'החיבור ל-Gmail פג. צריך לחבר מחדש.' : 'Gmail של העסק לא מחובר. אפשר לשתף את הקבצים מהטלפון.');
   const now = Date.now();
-  if ((await dayCount(g.db, now)) >= DAY_SENDS) throw new HttpsError('resource-exhausted', 'הגעתם למגבלת השליחות היומית (' + DAY_SENDS + '). נסו שוב מחר.', { reason: 'rate' });
+  if (await quotaFull(g.db, now)) throw new HttpsError('resource-exhausted', RATE_MSG, { reason: 'rate' });
   const B = await build(g, input, 'mail');
   if (!B.cfg.mail) throw pre('no-mail', 'לא נשמר מייל של רו"ח. כתבו אותו בהגדרות המסך.');
   // תפיסת המזהה לפני השליחה – לחיצה כפולה לא שולחת פעמיים
-  try { await ref.create({ kind: 'send', at: now, by: g.who.uid, to: B.cfg.mail, from: B.sp.from, toM: B.sp.to, inc: B.sp.inc, mode: B.sp.mode, parts: B.zips.length, size: B.man.size, files: B.man.files, ok: false, why: 'sending' }); } catch (e) { return { ok: true, dup: true }; }
+  // תפיסת המזהה וספירת המכסה באותה טרנזקציה – גם שתי שליחות במקביל לא עוברות את המגבלה
+  const qr = qRef(g.db, now);
+  const dup = await g.db.runTransaction(async (tx) => {
+    const [rs, q] = await Promise.all([tx.get(ref), tx.get(qr)]);
+    if (rs.exists) return true;
+    tx.set(qr, quotaTake(tx, q, now));
+    tx.create(ref, { kind: 'send', at: now, by: g.who.uid, to: B.cfg.mail, from: B.sp.from, toM: B.sp.to, inc: B.sp.inc, mode: B.sp.mode, parts: B.zips.length, size: B.man.size, files: B.man.files, ok: false, why: 'sending' });
+    return false;
+  });
+  if (dup) return { ok: true, dup: true };
   const ts = await g.db.doc(TOK).get();
   let sent = 0, why = '';
   try {
@@ -399,6 +418,10 @@ async function api(request) {
     const B = await build(g, input, 'share');
     const i = input.i === undefined ? 0 : input.i;
     if (!Number.isInteger(i) || i < 0 || i >= B.zips.length) throw bad('bad-part', 'חלק לא קיים');
+    if (i === 0) {
+      const now = Date.now(), qr = qRef(g.db, now);
+      await g.db.runTransaction(async (tx) => { tx.set(qr, quotaTake(tx, await tx.get(qr), now)); });
+    }
     if (i === 0) await g.db.collection('acctlog').doc().set({ kind: 'share', at: Date.now(), by: g.who.uid, to: '', from: B.sp.from, toM: B.sp.to, inc: B.sp.inc, mode: B.sp.mode, parts: B.zips.length, size: B.man.size, files: B.man.files, ok: true, why: '' });
     return { ok: true, i, parts: B.zips.length, name: B.man.names[i], b64: B.zips[i].toString('base64') };
   }

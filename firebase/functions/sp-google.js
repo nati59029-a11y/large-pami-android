@@ -73,10 +73,12 @@ async function rateConnect(bizId, uid, now) {
     tx.set(ref, { h, n: n + 1 });
   });
 }
-// ביטול אצל Google רק כשהחשבון לא משמש חיבור של המזכירה (תיבה / יומן, בכל עסק). הנחה (לא מאומת): ביטול אסימון מבטל את כל ההרשאות של החשבון לאפליקציה
-async function safeRevoke(db, bizId, addr, token) {
+// ביטול אצל Google רק כשהחשבון לא משמש חיבור אחר: המזכירה (תיבה / יומן, בכל עסק), ספיישל פרינט או החבילה לרו"ח (בעסק הזה).
+// skip – החיבור שמנתקים עכשיו ({ sp: true } / { acct: true }); בביטול / כישלון של חיבור חדש – {} (בודקים גם חיבור קיים של אותו שירות).
+// הנחה (לא מאומת): ביטול אסימון מבטל את כל ההרשאות של החשבון לאפליקציה
+async function safeRevoke(db, bizId, addr, token, skip) {
   if (!addr || !token) return 'local';
-  const inUse = await require('./secretary-google')._core.acctInUse(db, bizId, addr, {}).catch(() => true);
+  const inUse = await require('./secretary-google')._core.acctInUse(db, bizId, addr, skip || {}).catch(() => true);
   if (inUse) return 'shared';
   return (await G.revoke(G.urls(), token)) ? 'revoked' : 'local';
 }
@@ -110,7 +112,7 @@ async function spGmail(request) {
     let how = 'local';
     const s = await db.doc(M.TOK).get();
     if (s.exists) {
-      try { const tok = G.open(keyOf(), who.bizId, M.TOK, s.get('box')); how = await safeRevoke(db, who.bizId, gm && gm.addr, tok && tok.rt); } catch (e) { /* מוחקים אצלנו בכל מקרה */ }
+      try { const tok = G.open(keyOf(), who.bizId, M.TOK, s.get('box')); how = await safeRevoke(db, who.bizId, gm && gm.addr, tok && tok.rt, { sp: true }); } catch (e) { /* מוחקים אצלנו בכל מקרה */ }
     }
     const b = db.batch();
     b.delete(db.doc(M.TOK));
@@ -279,7 +281,7 @@ async function finishConnect(st, yes, now) {
   const cfgS = await db.doc('spcfg/main').get();
   const oldGm = M.gmOf(cfgS.exists ? cfgS.get('gm') : null);
   if (old.exists && oldGm && oldGm.addr !== addr) {
-    try { const ot = G.open(keyOf(), bizId, M.TOK, old.get('box')); await safeRevoke(db, bizId, oldGm.addr, ot && ot.rt); } catch (e) { /* */ }
+    try { const ot = G.open(keyOf(), bizId, M.TOK, old.get('box')); await safeRevoke(db, bizId, oldGm.addr, ot && ot.rt, { sp: true }); } catch (e) { /* */ }
   }
   const b = db.batch();
   b.set(db.doc(M.TOK), { box: G.seal(keyOf(), bizId, M.TOK, { rt: tok.rt, scope: G.SP_SCOPES.slice() }), at: now });
