@@ -169,7 +169,10 @@ const acts = (page, id) => page.evaluate((s) => { const c = document.querySelect
     await page.evaluate(() => closeDlg());
     check('בלי שגיאות JS (תור)', errs.length === 0, errs);
     // ---- "בקשות לעדכון האפליקציה" ----
-    await page.evaluate(() => go('ar')); await H.settle(page, 1200);
+    // מאז שלב 1 (8730f509) המסך הזה קיים רק בלארג' פעמי: בעסק אחר – הודעה בלבד; בהמשך בודקים אותו כשהעסק הוא לארג' פעמי
+    await page.evaluate(() => go('ar')); await H.settle(page, 600);
+    check('בעסק שאינו לארג\' פעמי: "בקשות לעדכון" לא זמין', !(await page.$('#arList')) && /לא זמין בעסק הזה/.test(await page.innerText('body')));
+    await page.evaluate(() => { window.__bz = SY.bizId; SY.bizId = BZ0; rerender(); }); await H.settle(page, 1200);
     const arT = await page.innerText('#arList');
     check('בקשת מנהל: תגית "ממתין לתשובת בעל העסק" ו"בקשת מנהל – גיטי מבררת"', /ממתין לתשובת בעל העסק/.test(arT) && /בקשת מנהל – גיטי מבררת/.test(arT), arT.slice(0, 300));
     check('בקשת מנהל: בלי "שלח למפתח האפליקציה"; בקשה ישנה – עם הכפתור', !(await page.$('[data-a=arFwd][data-id=ar1mgr000001]')) && !!(await page.$('[data-a=arFwd][data-id=ar2old000002]')));
@@ -177,6 +180,7 @@ const acts = (page, id) => page.evaluate((s) => { const c = document.querySelect
     check('מסנן "בקשות מנהלים" מציג רק את בקשת המנהל', (await page.$$('#arList .card')).length === 1 && /בקשה ממנהל/.test(await page.innerText('#arList')));
     check('ar: בלי גלילה לרוחב', await noHs(page));
     check('בלי שגיאות JS (בקשות)', errs.length === 0, errs);
+    await page.evaluate(() => { SY.bizId = window.__bz; });
     // ---- הגדרות המזכירה: המתג ----
     await page.evaluate(() => go('sec')); await H.settle(page, 900);
     await page.click('[data-a=secSet]'); await H.settle(page, 700);
@@ -198,7 +202,7 @@ const acts = (page, id) => page.evaluate((s) => { const c = document.querySelect
   // ---- עובד (לא מנהל): בקשות מנהלים לא מוצגות במסך הבקשות (ש8) ----
   {
     const { ctx, page, errs } = await open(browser, www, { worker: true });
-    await page.evaluate(() => go('ar')); await H.settle(page, 1200);
+    await page.evaluate(() => { SY.bizId = BZ0; go('ar'); }); await H.settle(page, 1200);
     const t = await page.innerText('#arList').catch(() => '');
     check('עובד: בלי בקשת המנהל, בלי מסנן "בקשות מנהלים"; הבקשה הרגילה מוצגת', !/בקשה ממנהל/.test(t) && !/בקשות מנהלים/.test(t) && /לתקן את הכפתור/.test(t) && !(await page.$('[data-a=arF][data-v=mgr]')), t.slice(0, 200));
     check('עובד: המונה "הכול" סופר רק את מה שמוצג', /הכול \(1\)/.test(t), t.slice(0, 60));
