@@ -472,6 +472,10 @@ Object.assign(exports, require('./shifts'));
 Object.assign(exports, require('./clock'));
 // דוחות לרו"ח – שלב 4א (20.12.2026): acctApi (רווח והפסד, סיכום מע"מ וחבילה לרו"ח מהגיבוי בענן של העסק; שליחה מ-Gmail של העסק או שיתוף) – acct.js. מנהל בלבד
 Object.assign(exports, require('./acct'));
+// עסק הדגמה, עזרה ופניות, עסקים ועלויות – שלב 5ב (20.12.2026): demoApi + demoNightly (demo.js), helpApi (help.js), costsApi + costsDaily (costs.js). מנהל־על (help send – כל משתמש מחובר)
+Object.assign(exports, require('./demo'));
+Object.assign(exports, require('./help'));
+Object.assign(exports, require('./costs'));
 // כלל שכר בכתב חופשי – שלב D (19.11.2026): payRuleAi – מנהל בלבד, עסק במבנה b, 50 פענוחים ביום לעסק; מחזיר רכיבים לאישור, לא שומר (payroll-ai.js + lib/pay-ai.js)
 Object.assign(exports, require('./payroll-ai'));
 // ספיישל פרינט – כרטיסיות הדפסה (29.11.2026, שלב 3): spCust, spCfgSet (מנהל), spLoad, spUse, spVoid (מנהל), spAdj (מנהל), spImport (מנהל).

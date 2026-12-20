@@ -389,6 +389,7 @@ function quotaTake(tx, q, now) {
 async function opSend(g, input) {
   onlyKeys(input, ['op', 'from', 'to', 'inc', 'mode', 'reqId']);
   if (typeof input.reqId !== 'string' || !REQ_RE.test(input.reqId)) throw bad('bad-req', 'מזהה פעולה לא תקין');
+  if (require('./lib/demo-core').isDemoBiz(g.who.bizId)) throw pre('demo-no-send', 'בעסק הדגמה לא שולחים מיילים.'); // 20.12.2026
   const ref = g.db.doc('acctlog/s_' + input.reqId);
   if ((await ref.get()).exists) return { ok: true, dup: true };
   const { raw } = await loadCfg(g.db);
