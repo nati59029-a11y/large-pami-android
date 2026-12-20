@@ -46,6 +46,7 @@ const audit = (b, bizId, by, act, note) => b.set(getFirestore().collection(`b/${
 async function acct(request, input) {
   const { who, db } = await G.gate(request, {});
   if (!who.superadmin) throw G.deny('not-superadmin', 'משתמש קופה – רק מנהל־על');
+  require('./demo-core').demoDeny(who.bizId, 'demo-no-members', 'בעסק הדגמה אין חברים – גם לא משתמש קופה'); // 20.12.2026 (שלב 5ב): acAdd/acPass/acDel
   if (input.op === 'acList') return list(db);
   if (input.op === 'acAdd') return add(who, db, input);
   return change(who, db, input);

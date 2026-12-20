@@ -326,6 +326,9 @@ describe('4. עסק ההדגמה: בלי חברים ובלי תוספות ששו
     let sent = 0;
     const r = await call((q) => IM.sendInvite(q, { secrets: () => { sent++; return null; }, transport: () => { sent++; return { sendMail: async () => { sent++; } }; } }), SUPER, { bizId: DC.DEMO_BIZ, email: 'x3@example.invalid' });
     assert.equal(r.ok, false); assert.equal(r.reason, 'demo-no-members'); assert.equal(sent, 0);
+    // 20.12.2026 (סבב 2): גם משתמש קופה (posAuth acAdd/acPass/acDel) – מנהל־על עוקף את requireFeature('pos'), ולכן החסימה בשרת
+    const PA = require('../functions/pos-auth.js')._core;
+    for (const op of ['acAdd', 'acPass', 'acDel']) await bad(PA.auth, SUPER, { op, bizId: DC.DEMO_BIZ, uid: 'x', user: 'kupa1', name: 'קופה' }, 'demo-no-members');
     assert.equal((await adm().collection('b/' + DC.DEMO_BIZ + '/admins').get()).size, 0);
     assert.equal((await adm().collection('b/' + DC.DEMO_BIZ + '/staff').get()).size, 0);
     assert.equal((await adm().collection('users').where('bizId', '==', DC.DEMO_BIZ).get()).size, 0);
