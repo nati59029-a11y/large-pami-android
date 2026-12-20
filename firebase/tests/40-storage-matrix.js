@@ -93,10 +93,10 @@ describe('Storage – תיקייה × תפקיד × פעולה (טבלה 20.3)',
     }
   }
 
-  // גבול הגודל: בדיוק 50MB מותר (עובד פעיל), 50MB + בית אחד נחסם (נבדק בטבלה למעלה)
-  it('app_backups: קובץ של בדיוק 50MB – מותר לעובד פעיל', async () => {
-    const st = H.ctxFor(env, 'employee').storage();
-    await assertSucceeds(up(st.ref(`app_backups/u_emp/${fresh()}`), new Uint8Array(MB50), BIN));
+  // גבול הגודל: בדיוק 50MB מותר (מנהל – שלב 5א: רק מנהל יוצר גיבוי), 50MB + בית אחד נחסם (נבדק בטבלה למעלה)
+  it('app_backups: קובץ של בדיוק 50MB – מותר למנהל', async () => {
+    const st = H.ctxFor(env, 'manager').storage();
+    await assertSucceeds(up(st.ref(`app_backups/u_mgr/${fresh()}`), new Uint8Array(MB50), BIN));
     H.record('special', { key: 'storage-50mb-boundary' });
   });
 

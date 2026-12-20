@@ -9,17 +9,20 @@
 //      מצב בשרת: app_backup_status/{uid} (reportBackupStatus). זה המנגנון שנשאר – יומי (ואחרי שינוי, לכל היותר פעם ב-3 שעות) וידני.
 //   השרת משלים את מה שאין במכשיר: אוספים שרק השרת כותב (שעון נוכחות, דוחות לרו"ח) – הקובץ srv_backups (למטה).
 //
-// bizBkDaily (מתוזמנת, כל לילה 03:50 שעון ישראל, אזור אחד): לכל עסק (כל b/*, וגם לארג' פעמי במצב legacy – בשורש):
+// bizBkDaily (מתוזמנת, כל לילה 03:50 שעון ישראל, אזור אחד): לכל עסק (כל b/*, וגם לארג' פעמי במצב legacy – בשורש; חוץ מעסק ההדגמה).
+//   מגבלת זמן: אחרי 420 שניות לא מתחילים עסק חדש; הריצה הבאה ממשיכה ממנו (srv_backups/_night.json).
+//   "גיבוי העסק" (מקור הדוחות, תנאי מחיקת bk) = רק קבצים של מנהל העסק בלי הגבלת סניפים או מנהל־על – לא של עובד:
 //   1. גיבוי השרת: SRV_COLLS (רק מסמכים ברמה העליונה), JSON → gzip → AES-256-GCM (אותו פורמט של גיבוי הקופה, pos-backup.js),
 //      מפתח לכל עסק: HKDF מ-BACKUP_MASTER_KEY עם המזהה 'srv:'+bizId. נשמר ב-{prefix}srv_backups/s<13 ספרות>[m|p].lpbk.
 //      עסק בלי אף מסמך באוספים האלה – לא נכתב קובץ (אין מה לגבות).
 //      לא מגובים: acctlog/q_* (מונה מכסה יומי – לא נתון), clkcfg/f_* (מוני קודים שגויים – שחזור שלהם היה נועל מחדש).
 //   2. ניקוי (ההחלטה: כל גיבוי נשמר 90 יום): בכל תיקייה (app_backups/{uid}/ לכל משתמש, srv_backups/) – נמחק רק קובץ שנוצר לפני יותר מ-90 יום
-//      (לפי timeCreated של Storage – שעון השרת, לא שם הקובץ ולא שעון הטלפון), ורק אם הקובץ החדש ביותר באותה תיקייה תקין (גודל + חתימה
-//      בתחילת הקובץ) ונוצר אחריו. הקובץ החדש ביותר בתיקייה לא נמחק לעולם (גם אם הוא ישן). שם קובץ לא מוכר – לא נמחק.
+//      (לפי timeCreated של Storage – שעון השרת, לא שם הקובץ ולא שעון הטלפון), ורק אם הקובץ החדש ביותר באותה תיקייה נפתח במלואו
+//      (פענוח AES-GCM מלא במפתח שלו – סבב 2) ונוצר אחריו. הקובץ החדש ביותר בתיקייה לא נמחק לעולם (גם אם הוא ישן). שם קובץ לא מוכר – לא נמחק.
 //   3. המנגנון שמתבטל (bk/ ב-Firestore): יום האיחוד נרשם פעם אחת לכל עסק – {prefix}srv_backups/_uni.json ({ at }, נוצר עם
-//      ifGenerationMatch: 0, ולכן לא נדרס לעולם). bk/ נמחק רק כשכל התנאים מתקיימים: עברו 90 יום מיום האיחוד, עברו 90 יום מהתאריך שב-bk/meta
-//      (טלפון עם גרסה ישנה שעוד כותב – מזיז את התאריך קדימה), ויש בעסק קובץ מוצפן תקין שנוצר אחרי התאריך שב-bk/meta. נמחקים רק מזהים
+//      ifGenerationMatch: 0, ולכן לא נדרס לעולם). bk/ נמחק רק כשכל התנאים מתקיימים: עברו 90 יום מיום האיחוד, עברו 90 יום מהעדכון האחרון
+//      של bk/meta לפי זמן השרת (updateTime; אם התאריך שבתוכו מאוחר יותר – לפיו), ויש בעסק קובץ מוצפן של מנהל העסק שנפתח במלואו ונוצר אחרי זה.
+//      מ-20.12.2026 (סבב 2) האפליקציה רק קוראת מ-bk/ (firestore.rules) – גם גרסה ישנה לא דורסת אותו. נמחקים רק מזהים
 //      בתבנית של המנגנון (d[ab]_N, f_*_N), עד 2,000 בלילה; bk/meta – אחרון. כל ספק (meta לא קריא, אין תאריך) = לא מוחקים.
 //
 // bizBk({ op }) – רק מנהל העסק (admins, בלי הגבלת סניפים) או מנהל־על בתוך העסק. תמיד רק העסק של הקורא (T.tdb() / prefix):
@@ -28,6 +31,7 @@
 //   restore { id, confirm:'שחזור' } → שחזור אוספי השרת מגיבוי: רק מסמכים שחסרים היום נכתבים. מסמך קיים לא נדרס ולא נמחק.
 //                                     לפני השחזור – גיבוי של המצב הנוכחי (kind 'pre'). נרשם ב-audit.
 
+const crypto = require('node:crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { defineSecret, defineString } = require('firebase-functions/params');
@@ -134,18 +138,43 @@ async function srvRestore(db, ctx, id, who) {
   return { ok: true, n, skipped };
 }
 
-// ---------- ניקוי: 90 יום, ורק כשיש קובץ חדש ותקין יותר באותה תיקייה ----------
-async function headOk(f, magic) {
-  if ((Number(f.metadata.size) || 0) < 33) return false;
-  try { const [b] = await f.download({ start: 0, end: magic.length - 1 }); return Buffer.from(b).subarray(0, magic.length).equals(magic); } catch (e) { return false; }
+// ---------- פענוח (סבב 2: "תקין" = פענוח מלא, לא רק כותרת) ----------
+// הקובץ של האפליקציה (abkEnc): "LPB1" + IV(12) + AES-GCM(JSON) + תג(16), additionalData 'large-pami:'+uid, מפתח getBackupKey של המשתמש
+function openApp(buf, uid) {
+  if (!Buffer.isBuffer(buf) || buf.length < 33 || !buf.subarray(0, 4).equals(APP_MAGIC)) throw new Error('bad app backup');
+  const d = crypto.createDecipheriv('aes-256-gcm', deriveBackupKey(masterKey(), uid), buf.subarray(4, 16));
+  d.setAAD(Buffer.from('large-pami:' + uid, 'utf8'));
+  d.setAuthTag(buf.subarray(buf.length - 16));
+  const o = JSON.parse(Buffer.concat([d.update(buf.subarray(16, buf.length - 16)), d.final()]).toString('utf8'));
+  if (!o || typeof o !== 'object' || !o.data || typeof o.data !== 'object') throw new Error('bad app backup');
+  return o;
 }
-// files: [{ f, t }] של תיקייה אחת. מחזיר את הקבצים שמותר למחוק
-async function prunable(files, magic, now) {
+async function appOk(x) { try { const [buf] = await x.f.download(); openApp(buf, x.uid); return true; } catch (e) { return false; } }
+async function srvOk(x, bizId) {
+  try { const [buf] = await x.f.download(); const o = PB().open(buf, keyOf(bizId)); return !!o && o.kind === 'srv' && o.biz === bizId && !!o.data; } catch (e) { return false; }
+}
+// "גיבוי העסק" = רק קבצים של מי שהוא כרגע מנהל העסק בלי הגבלת סניפים, או מנהל־על (סבב 2, ליקוי 1). קובץ בתיקייה של עובד לא נחשב
+async function mgrOf(prefix) {
+  const db = getFirestore(), memo = {};
+  return async (uid) => {
+    if (!(uid in memo)) {
+      const [a, sa] = await Promise.all([db.doc(prefix + 'admins/' + uid).get(), db.doc('superadmins/' + uid).get()]);
+      memo[uid] = sa.exists || (a.exists && !Array.isArray(a.get('br')));
+    }
+    return memo[uid];
+  };
+}
+
+// ---------- ניקוי: 90 יום, ורק כשיש קובץ חדש ותקין יותר באותה תיקייה ----------
+// files: [{ f, t, ... }] של תיקייה אחת; ok(x) – פענוח מלא של הקובץ החדש ביותר. מחזיר את הקבצים שמותר למחוק
+async function prunable(files, ok, now) {
   if (files.length < 2) return [];
   const s = files.slice().sort((a, b) => b.t - a.t);
   const top = s[0];
-  if (!top.t || !(await headOk(top.f, magic))) return []; // הקובץ החדש ביותר לא תקין – לא מוחקים כלום בתיקייה
-  return s.slice(1).filter((x) => x.t && x.t < now - KEEP_DAYS * DAY && x.t < top.t);
+  const cand = s.slice(1).filter((x) => x.t && x.t < now - KEEP_DAYS * DAY && x.t < top.t);
+  if (!cand.length || !top.t) return [];
+  if (!(await ok(top))) return []; // הקובץ החדש ביותר לא נפתח – לא מוחקים כלום בתיקייה
+  return cand;
 }
 async function pruneBiz(ctx, now) {
   const out = { app: 0, srv: 0 };
@@ -154,21 +183,31 @@ async function pruneBiz(ctx, now) {
   for (const f of af) {
     const rest = f.name.slice(appDir(ctx.prefix).length), m = /^([A-Za-z0-9_-]{1,128})\/[^/]+$/.exec(rest);
     if (!m || !APP_RE.test(f.name)) continue; // שם לא מוכר – לא נוגעים
-    (byUid[m[1]] = byUid[m[1]] || []).push({ f, t: tc(f) });
+    (byUid[m[1]] = byUid[m[1]] || []).push({ f, t: tc(f), uid: m[1] });
   }
-  for (const list of Object.values(byUid)) for (const x of await prunable(list, APP_MAGIC, now)) { await x.f.delete({ ignoreNotFound: true }); out.app++; }
+  for (const list of Object.values(byUid)) for (const x of await prunable(list, appOk, now)) { await x.f.delete({ ignoreNotFound: true }); out.app++; }
   const sl = (await srvList(ctx.prefix)).map((x) => ({ f: x.f, t: x.t }));
-  for (const x of await prunable(sl, SRV_MAGIC, now)) { await x.f.delete({ ignoreNotFound: true }); out.srv++; }
+  for (const x of await prunable(sl, (x) => srvOk(x, ctx.bizId), now)) { await x.f.delete({ ignoreNotFound: true }); out.srv++; }
   return out;
 }
-// הקובץ המוצפן התקין החדש ביותר של האפליקציה בעסק (כל המשתמשים). acct.js משתמש בזה כמקור לדוחות
-async function appLatest(prefix, max) {
+// הקבצים המוצפנים החדשים ביותר של האפליקציה בעסק – רק של מנהל העסק / מנהל־על (mgrOf).
+// full: פענוח מלא (מחזיר גם obj); אחרת – רק כותרת (למסך המצב). acct.js משתמש בזה (full) כמקור לדוחות
+async function appLatest(prefix, max, full) {
   const [af] = await bucket().getFiles({ prefix: appDir(prefix) });
   const list = af.filter((f) => APP_RE.test(f.name) && /^[A-Za-z0-9_-]{1,128}\/[^/]+$/.test(f.name.slice(appDir(prefix).length)))
     .map((f) => ({ f, t: tc(f), uid: f.name.slice(appDir(prefix).length).split('/')[0], size: Number(f.metadata.size) || 0 })).sort((a, b) => b.t - a.t);
+  const isMgr = await mgrOf(prefix);
   const out = [];
-  for (const x of list) { if (out.length >= (max || 1)) break; if (await headOk(x.f, APP_MAGIC)) out.push(x); }
+  for (const x of list) {
+    if (out.length >= (max || 1)) break;
+    if (!(await isMgr(x.uid))) continue;
+    if (full) { try { const [buf] = await x.f.download(); x.obj = openApp(buf, x.uid); out.push(x); } catch (e) { /* לא נפתח – הבא */ } } else if (await headOk(x.f, APP_MAGIC)) out.push(x);
+  }
   return out;
+}
+async function headOk(f, magic) {
+  if ((Number(f.metadata.size) || 0) < 33) return false;
+  try { const [b] = await f.download({ start: 0, end: magic.length - 1 }); return Buffer.from(b).subarray(0, magic.length).equals(magic); } catch (e) { return false; }
 }
 
 // ---------- המנגנון שמתבטל: bk/ ----------
@@ -184,21 +223,24 @@ async function uniAt(ctx, now) {
   if (!Number.isFinite(at) || at <= 0) throw new Error('bad uni marker');
   return at;
 }
+// גיל bk – לפי זמן השרת (updateTime של bk/meta), ולא לפי התאריך שהטלפון כתב (סבב 2, ליקוי 2). אם התאריך שבפנים מאוחר יותר – לפיו
 async function bkOld(db) {
   const ms = await db.doc('bk/meta').get();
   if (!ms.exists) return null;
   let m = null;
   try { m = JSON.parse(String(ms.get('data') || '')); } catch (e) { m = null; }
-  const at = m && typeof m.date === 'string' ? Date.parse(m.date) : NaN;
-  return { at: Number.isFinite(at) ? at : null };
+  const d = m && typeof m.date === 'string' ? Date.parse(m.date) : NaN;
+  const upd = ms.updateTime && typeof ms.updateTime.toMillis === 'function' ? ms.updateTime.toMillis() : NaN;
+  if (!Number.isFinite(upd) || !Number.isFinite(d)) return { at: null, date: Number.isFinite(d) ? d : 0 };
+  return { at: Math.max(upd, d), date: d };
 }
 async function purgeOld(db, ctx, now, uni) {
   const old = await bkOld(db);
   if (!old) return { st: 'none', del: 0 };
-  if (!old.at) return { st: 'doubt', del: 0 }; // תאריך לא קריא – לא מוחקים
+  if (!old.at) return { st: 'doubt', del: 0 }; // זמן לא קריא – לא מוחקים
   if (now - uni < KEEP_DAYS * DAY || now - old.at < KEEP_DAYS * DAY) return { st: 'keep', del: 0 };
-  const [top] = await appLatest(ctx.prefix, 1);
-  if (!top || top.t <= old.at) return { st: 'keep', del: 0 }; // אין גיבוי חדש ותקין יותר – לא מוחקים
+  const [top] = await appLatest(ctx.prefix, 1, true);
+  if (!top || top.t <= old.at) return { st: 'keep', del: 0 }; // אין גיבוי חדש יותר של מנהל העסק שנפתח במלואו – לא מוחקים
   let del = 0, rest = false;
   const s = await db.collection('bk').select().limit(PURGE_MAX + 1).get();
   const ids = s.docs.map((d) => d.id).filter((id) => BK_DOC_RE.test(id));
@@ -213,12 +255,14 @@ async function purgeOld(db, ctx, now, uni) {
 }
 
 // ---------- לילה ----------
+// עסק ההדגמה (lib/demo-core.js) – לא מגובה ולא מנוקה: הנתונים מומצאים ומתאפסים כל לילה
+const isDemo = (id) => { try { return require('./lib/demo-core').isDemoBiz(id); } catch (e) { return false; } };
 async function allBizzes() {
   const db = getFirestore();
   const ids = (await db.collection('b').select().get()).docs.map((d) => d.id);
   if (!ids.includes(T.BIZ0)) ids.push(T.BIZ0);
   const out = [];
-  for (const id of ids) { const biz = await T.loadBiz(id); if (biz) out.push(biz); }
+  for (const id of ids.sort()) { if (isDemo(id)) continue; const biz = await T.loadBiz(id); if (biz) out.push(biz); }
   return out;
 }
 async function nightBiz(db, ctx, now) {
@@ -228,14 +272,29 @@ async function nightBiz(db, ctx, now) {
   try { res.old = await purgeOld(db, ctx, now, await uniAt(ctx, now)); } catch (e) { res.err = true; logger.warn('biz-backup: old failed', { bizId: ctx.bizId, name: e && e.name }); }
   return res;
 }
+// מגבלת זמן (540 שניות לריצה): לא מתחילים עסק חדש אחרי BUDGET_MS. מאיפה להמשיך – srv_backups/_night.json ({ next }),
+// והריצה הבאה מתחילה ממנו (כך כל עסק מגיע לתורו גם כשיש הרבה עסקים)
+const BUDGET_MS = 420e3;
+const CUR = 'srv_backups/_night.json';
 async function nightAll(opts) {
-  const now = (opts && opts.now) || Date.now();
+  const o = opts || {};
+  const now = o.now || Date.now(), t0 = Date.now(), budget = o.budgetMs !== undefined ? o.budgetMs : BUDGET_MS;
+  const list = o.bizzes || await allBizzes();
+  let start = 0;
+  try { const [b] = await bucket().file(CUR).download(); const nx = String(JSON.parse(b.toString('utf8')).next || ''); const i = list.findIndex((x) => x.bizId === nx); if (i > 0) start = i; } catch (e) { /* אין – מההתחלה */ }
+  const order = list.slice(start).concat(list.slice(0, start));
   const out = {};
-  for (const biz of (opts && opts.bizzes) || await allBizzes()) {
+  let next = '';
+  for (let i = 0; i < order.length; i++) {
+    if (i > 0 && Date.now() - t0 > budget) { next = order[i].bizId; break; }
+    const biz = order[i];
+    if (isDemo(biz.bizId)) continue;
     const prefix = T.bizPrefix(biz);
     try { out[biz.bizId] = await T.runInBiz({ bizId: biz.bizId, prefix, biz }, () => nightBiz(T.tdb(), { bizId: biz.bizId, prefix }, now)); } catch (e) { logger.warn('biz-backup: night failed', { bizId: biz.bizId, name: e && e.name }); }
   }
-  return out;
+  try { await bucket().file(CUR).save(JSON.stringify({ next, at: now }), { resumable: false, contentType: 'application/json' }); } catch (e) { logger.warn('biz-backup: cursor save failed', { name: e && e.name }); }
+  if (next) logger.warn('biz-backup: time budget reached, continuing next run', { next, done: Object.keys(out).length, total: list.length });
+  return Object.defineProperty(out, '_next', { enumerable: false, value: next });
 }
 
 // ---------- bizBk ----------
@@ -253,7 +312,7 @@ async function api(request) {
   if (op === 'st') {
     const [sl, app, old] = await Promise.all([srvList(ctx.prefix), appLatest(ctx.prefix, 1), bkOld(db)]);
     const srv = sl.slice(0, 30).map((x) => ({ id: x.id, at: x.at, n: x.n, kind: x.kind }));
-    return { ok: true, srv, last: { srv: srv[0] ? srv[0].at : 0, app: app[0] ? app[0].t : 0 }, old: old ? { at: old.at || 0 } : null, keepDays: KEEP_DAYS };
+    return { ok: true, srv, last: { srv: srv[0] ? srv[0].at : 0, app: app[0] ? app[0].t : 0 }, old: old ? { at: old.date || old.at || 0 } : null, keepDays: KEEP_DAYS };
   }
   if (op === 'now') {
     const [top] = await srvList(ctx.prefix);
@@ -277,6 +336,6 @@ exports.bizBkDaily = onSchedule({ region: LEGACY_REGION, schedule: '50 3 * * *',
   async () => { await nightAll(); });
 
 Object.defineProperty(exports, '_core', { enumerable: false, value: {
-  api: wrap(api), nightAll, nightBiz, srvBackupOnce, srvRestore, pruneBiz, purgeOld, uniAt, appLatest, srvList, masterKey,
+  api: wrap(api), nightAll, nightBiz, srvBackupOnce, srvRestore, pruneBiz, purgeOld, uniAt, appLatest, srvList, masterKey, openApp, bkOld, isDemo, allBizzes,
   SRV_COLLS, SKIP, KEEP_DAYS, APP_RE, APP_MAGIC,
 } });

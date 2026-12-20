@@ -432,34 +432,6 @@
    "note": "בשחזור מגיבוי (שורה 2435)."
   },
   {
-   "id": "M28",
-   "line": 4635,
-   "snippet": "fsx('/bk/'+encodeURIComponent(id),{method:'PATCH'",
-   "fn": "bkPut",
-   "collection": "bk",
-   "op": "create+update",
-   "rest": "PATCH /bk/{id} (בלי updateMask)",
-   "condition": "שדות data, owner",
-   "who": [
-    "manager"
-   ],
-   "note": "גיבוי לענן."
-  },
-  {
-   "id": "M29",
-   "line": 4653,
-   "snippet": "fsx('/bk/'+encodeURIComponent(n),{method:'DELETE'})",
-   "fn": "bkCloud",
-   "collection": "bk",
-   "op": "delete",
-   "rest": "DELETE /bk/{id}",
-   "condition": "חלקי גיבוי ישנים",
-   "who": [
-    "manager"
-   ],
-   "note": ""
-  },
-  {
    "id": "M30",
    "line": 4664,
    "snippet": "fsx('/bk/meta')",
@@ -2045,6 +2017,20 @@
    "snippet": "fsx('/admins/'+SY.uid)",
    "fn": "ACT.admPhone – קריאת הטלפון של המנהל עצמו (secretary-staff)",
    "reason": "אותה קריאה ואותו כלל כמו M01 (get של admins/{uid} של המשתמש עצמו בלבד); רק מנהל נכנס לכאן. נבדק ב-tests/secretary-staff.test.js."
+  },
+  {
+   "id": "X-M28",
+   "line": 4635,
+   "snippet": "fsx('/bk/'+encodeURIComponent(id),{method:'PATCH'",
+   "fn": "bkPut",
+   "reason": "שלב 5א, סבב 2 (20.12.2026): המנגנון הישן bk בוטל – bkPut כבר לא נקרא מאף מסך או פעולה אוטומטית, והכלל של bk הוא קריאה בלבד (allow write: if false). הקוד נשאר (ui-bake/ui-st3d-bk בודקים אותו מול רשת מדומה)."
+  },
+  {
+   "id": "X-M29",
+   "line": 4653,
+   "snippet": "fsx('/bk/'+encodeURIComponent(n),{method:'DELETE'})",
+   "fn": "bkCloud",
+   "reason": "שלב 5א, סבב 2 (20.12.2026): המנגנון הישן bk בוטל – מחיקת חלקים ישנים ב-bkCloud כבר לא נקרא מאף מסך או פעולה אוטומטית, והכלל של bk הוא קריאה בלבד (allow write: if false). הקוד נשאר (ui-bake/ui-st3d-bk בודקים אותו מול רשת מדומה)."
   }
  ]
 }

@@ -185,11 +185,7 @@ const REPLAY = {
   M26: { run: async (uid) => [await fsx(uid, ':runQuery', { method: 'POST', body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'bk' }], select: { fields: [{ fieldPath: '__name__' }] }, limit: 20000 } }) })] },
   M27: { run: async (uid) => [await fsx(uid, ':runQuery', { method: 'POST', body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'fb' }], select: { fields: [{ fieldPath: '__name__' }] }, limit: 20000 } }) })] },
   // bkPut – מסמך חדש ומסמך קיים
-  M28: { run: async (uid) => {
-    const put = (id, data) => fsx(uid, '/bk/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ fields: { data: sv(data), owner: sv(uid) } }) });
-    return [await put('da_0', '{"app":"large-pami"}'), await put('meta', JSON.stringify({ date: now(), gen: 'a', np: 1, files: {}, counts: {} }))];
-  } },
-  M29: { run: async (uid) => [await fsx(uid, '/bk/' + encodeURIComponent('meta'), { method: 'DELETE' })] },
+  // M28 / M29 (bkPut, מחיקה ב-bkCloud): הוצאו משימוש בשלב 5א (סבב 2) – ב-excluded של app-operations.json; bk קריאה בלבד (permissions-matrix)
   M36: { run: async (uid) => [await fsx(uid, '/staff/' + uid)] },
   M30: { run: async (uid) => [await fsx(uid, '/bk/meta')] },
   M31: { run: async (uid, env) => { await bypass(env, (db) => db.doc('bk/da_0').set({ data: '{}', owner: 'u_mgr' })); return [await fsx(uid, '/bk/d' + 'a' + '_' + 0)]; } },

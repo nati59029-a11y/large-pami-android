@@ -18,10 +18,8 @@
 
 const { HttpsError } = require('firebase-functions/v2/https');
 const logger = require('firebase-functions/logger');
-const crypto = require('node:crypto');
 const { defineSecret } = require('firebase-functions/params');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-const { deriveBackupKey } = require('./lib/backupKey');
 const { onCall } = require('./lib/region');
 const { inputObject, requireStaff } = require('./lib/roles');
 const T = require('./lib/tenant');
@@ -178,24 +176,14 @@ function specOf(input) {
 // שלב 5א (איחוד הגיבויים, 20.12.2026): המקור הראשי – הקובץ המוצפן התקין החדש ביותר של העסק ({prefix}app_backups/{uid}/…lpb, abkRun באפליקציה).
 // המפתח – אותו מפתח של getBackupKey למשתמש שבתיקייה, והשרת מפענח אותו כאן (AES-GCM, additionalData 'large-pami:'+uid).
 // bk/ (המנגנון שהתבטל) – רק כשאין קובץ מוצפן חדש יותר ממנו.
-const BKM = defineSecret('BACKUP_MASTER_KEY');
+// סבב 2: רק קובץ של מנהל העסק בלי הגבלת סניפים או מנהל־על (לא של עובד), ורק אחרי פענוח מלא (biz-backup.js appLatest)
 async function loadAbk(prefix) {
   const BB = require('./biz-backup')._core;
-  let list; try { list = await BB.appLatest(prefix, 3); } catch (e) { return null; }
-  for (const x of list) {
-    try {
-      const [buf] = await x.f.download();
-      const key = deriveBackupKey(BB.masterKey() || (() => { try { return BKM.value(); } catch (e) { return ''; } })(), x.uid);
-      const d = crypto.createDecipheriv('aes-256-gcm', key, buf.subarray(4, 16));
-      d.setAAD(Buffer.from('large-pami:' + x.uid, 'utf8'));
-      d.setAuthTag(buf.subarray(buf.length - 16));
-      const o = JSON.parse(Buffer.concat([d.update(buf.subarray(16, buf.length - 16)), d.final()]).toString('utf8'));
-      const data = o && o.data && typeof o.data === 'object' ? o.data : null;
-      if (!data) continue;
-      return { t: x.t, at: str(o.date, 40) || new Date(x.t).toISOString(), data, files: {}, inl: o.files && typeof o.files === 'object' ? o.files : {} };
-    } catch (e) { logger.warn('acct: encrypted backup unreadable', { name: e && e.name }); }
-  }
-  return null;
+  let list; try { list = await BB.appLatest(prefix, 1, true); } catch (e) { logger.warn('acct: encrypted backup unreadable', { name: e && e.name }); return null; }
+  const x = list[0];
+  if (!x) return null;
+  const o = x.obj;
+  return { t: x.t, at: str(o.date, 40) || new Date(x.t).toISOString(), data: o.data, files: {}, inl: o.files && typeof o.files === 'object' ? o.files : {} };
 }
 async function loadBk(db) {
   const s = T.scope();

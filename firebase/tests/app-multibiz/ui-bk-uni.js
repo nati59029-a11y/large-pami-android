@@ -123,6 +123,14 @@ const view = (page) => page.evaluate(() => { const R = document.querySelector('#
   v = await view(page);
   check('13 הגיבוי הישן: אישור ראשון לפני טעינה', /הגיבוי הישן/.test(v.text) && v.acts.includes('yes'), v.text.slice(0, 120));
   await page.click('#dlg [data-a=closeDlg]'); await H.settle(page, 200);
+  // סבב 2: מנהל עם הגבלת סניפים – הודעה במקום כפתורים; עסק ההדגמה – בלי גיבוי (גם לא אוטומטי / ידני)
+  const br = await page.evaluate(() => { const b0 = SY.br; SY.br = ['north']; go('data'); const t = document.querySelector('#main').innerText; const a = [...document.querySelectorAll('#main [data-a]')].map((e) => e.dataset.a); SY.br = b0; return { t, a }; });
+  check('14א מנהל עם הגבלת סניפים: "רק למנהל העסק בלי הגבלת סניפים", בלי כפתורים', /בלי הגבלת סניפים/.test(br.t) && !br.a.some((a) => ['abkNow', 'bkRestoreList', 'bkDevice'].includes(a)), br.a);
+  st.storage.length = 0;
+  const dm = await page.evaluate(async () => { const z = SY.bizId; SY.bizId = 'demo-shop'; go('data'); const t = document.querySelector('#main').innerText; abkPut({ tryAt: 0, last: '' }); abkTick(); const r = await abkRun('manual'); SY.bizId = z; return { t, r }; });
+  await H.settle(page, 1500);
+  check('14ב עסק ההדגמה: אין גיבוי לענן (הודעה), abkRun/abkTick לא מעלים כלום', /בעסק ההדגמה אין גיבוי/.test(dm.t) && dm.r === false && !st.storage.some((x) => x.m === 'POST'), { r: dm.r, n: st.storage.length });
+  await page.evaluate(() => go('data'));
   check('14 בלי שגיאות JS (מנהל)', page.__errors.length === errs0, page.__errors);
 
   // 6. עובד – בלי כפתורי גיבוי ושחזור

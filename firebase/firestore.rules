@@ -340,10 +340,11 @@ service cloud.firestore {
       allow update, delete: if lpW() && (isManager());
     }
 
-    // bk: מנהל בלבד (ללא שינוי מהיום).
+    // bk: מנהל בלבד – קריאה בלבד (שלב 5א, סבב 2: המנגנון הישן "גיבוי אוטומטי ל-Firebase" בוטל; הגיבויים הישנים נשמרים לשחזור,
+    // וגם גרסה ישנה של האפליקציה לא דורסת ולא מוחקת אותם. הניקוי אחרי 90 יום – רק בשרת, biz-backup.js)
     match /bk/{docId} {
       allow read: if isManager();
-      allow write: if lpW() && (isManager());
+      allow write: if false;
     }
 
     // chunks: יצירה בשמו – עובד פעיל (בטבלה למנהל אין יצירה; גם באפליקציה רק מכשיר עובד שולח).
@@ -1971,7 +1972,8 @@ service cloud.firestore {
 
       // bk: העתק של הכלל בשורש
       match /bk/{docId} {
-        allow read, write: if bMgr();
+        allow read: if bMgr();
+        allow write: if false; // שלב 5א, סבב 2: קריאה בלבד – כמו בשורש
       }
 
       // chunks: העתק של הכלל בשורש

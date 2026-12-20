@@ -28,11 +28,13 @@ service firebase.storage {
 
     // גיבוי מוצפן של האפליקציה: כל משתמש בתיקייה של עצמו.
     // קריאה: המשתמש עצמו (עובד פעיל או מנהל); מנהל – קריאה של כל התיקיות.
-    // כתיבה: רק המשתמש עצמו, רק עובד פעיל או מנהל, רק קובץ בינארי (מוצפן), עד 50MB (הנחה מהאפיון).
+    // כתיבה: רק המשתמש עצמו, רק מנהל (מ-שלב 5א), רק קובץ חדש (בלי דריסה), רק קובץ בינארי (מוצפן), עד 50MB (הנחה מהאפיון).
     // הערה: הכלל לא יכול לוודא שהתוכן באמת מוצפן. הוא מוודא רק את סוג הקובץ המוצהר ואת הגודל.
     match /app_backups/{userId}/{fileName} {
       allow read: if (isSelf(userId) && isStaff()) || isManager();
-      allow create, update: if isSelf(userId) && isStaff()
+      // שלב 5א, סבב 2: יצירה בלבד (בלי דריסה – דריסה היא מחיקה של גיבוי), ורק מנהל (הגיבוי של העסק; עובד לא מגבה מהאפליקציה)
+      // resource == null: העלאה לנתיב קיים נבדקת ב-Storage כ-create – בלי התנאי הזה היא דריסה
+      allow create: if isSelf(userId) && isManager() && resource == null
         && request.resource.size <= 50 * 1024 * 1024
         && request.resource.contentType == 'application/octet-stream';
       // מחיקה: אסורה מהאפליקציה (שלב 5א, איחוד הגיבויים – כל גיבוי נשמר 90 יום). הניקוי נעשה רק בשרת (bizBkDaily, biz-backup.js),
@@ -87,7 +89,7 @@ service firebase.storage {
     // גיבוי מוצפן של האפליקציה בתוך העסק: אותם תנאים כמו app_backups/ בשורש, עם התפקיד בתוך העסק.
     match /b/{bizId}/app_backups/{userId}/{fileName} {
       allow read: if (isSelf(userId) && bStaff(bizId)) || bMgr(bizId);
-      allow create, update: if isSelf(userId) && bStaff(bizId)
+      allow create: if isSelf(userId) && bMgr(bizId) && resource == null // שלב 5א, סבב 2: יצירה בלבד (בלי דריסה), רק מנהל / מנהל־על – כמו בשורש
         && request.resource.size <= 50 * 1024 * 1024
         && request.resource.contentType == 'application/octet-stream';
       allow delete: if false; // שלב 5א: הניקוי רק בשרת (bizBkDaily) – כמו בשורש

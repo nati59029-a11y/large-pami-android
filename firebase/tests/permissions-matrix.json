@@ -67,13 +67,13 @@
     },
     "bk": {
       "source": "3.3",
-      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "אין", "manager": "קריאה וכתיבה" },
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "אין", "manager": "קריאה בלבד (שלב 5א: המנגנון הישן בוטל)" },
       "ops": {
         "get":    "DDDDA",
         "list":   "DDDDA",
-        "create": "DDDDA",
-        "update": "DDDDA",
-        "delete": "DDDDA"
+        "create": "DDDDD",
+        "update": "DDDDD",
+        "delete": "DDDDD"
       }
     },
     "chunks": {
@@ -431,14 +431,14 @@
   "storage": {
     "app_backups/{uid}/": {
       "source": "20.3",
-      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "קריאה וכתיבה: רק התיקייה של עצמו; רק קובץ מוצפן, עד 50MB", "manager": "קריאה: הכול; כתיבה: רק התיקייה של עצמו" },
+      "tableText": { "guest": "אין", "signedIn": "אין", "disabledEmployee": "אין", "employee": "קריאה: רק התיקייה של עצמו (שלב 5א: בלי כתיבה)", "manager": "קריאה: הכול; יצירה (בלי דריסה): רק התיקייה של עצמו, רק קובץ מוצפן, עד 50MB" },
       "ops": {
         "read-own":             "DDDAA",
         "read-other":           "DDDDA",
         "list-own":             "DDDAA",
         "list-other":           "DDDDA",
-        "create-own":           "DDDAA",
-        "overwrite-own":        "DDDAA",
+        "create-own":           "DDDDA",
+        "overwrite-own":        "DDDDD",
         "create-own-too-big":   "DDDDD",
         "create-own-not-binary":"DDDDD",
         "create-other":         "DDDDD",

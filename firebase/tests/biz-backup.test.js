@@ -6,6 +6,8 @@
 //   4. ניקוי 90 יום: גיבוי יחיד / החדש ביותר לא נמחק לעולם; מתחת ל-90 יום – לא נמחק; החדש ביותר לא תקין – לא מוחקים כלום; שם לא מוכר – לא נמחק.
 //   5. המנגנון שמתבטל (bk/): יום האיחוד נרשם פעם אחת; לא נמחק לפני 90 יום מיום האיחוד, לא כשאין גיבוי מוצפן חדש יותר, ולא כשיש ספק.
 //   6. תאימות לאחור: הדוחות לרו"ח נבנים מהקובץ המוצפן החדש (abkRun), ומ-bk/ הישן כשאין חדש יותר; לארג' פעמי legacy – מהשורש.
+//   סבב 2: מקור הדוחות – רק קובץ של מנהל העסק / מנהל־על (לא עובד, לא מנהל עם הגבלת סניפים); גיל bk לפי זמן השרת (updateTime);
+//   ניקוי רק אחרי פענוח מלא של החדש ביותר; Storage – יצירה בלבד ורק מנהל; bk – קריאה בלבד; עסק ההדגמה לא מגובה; מגבלת זמן בלילה.
 process.env.FUNCTIONS_EMULATOR = 'true';
 process.env.BACKUP_MASTER_KEY = process.env.BACKUP_MASTER_KEY || Buffer.alloc(32, 7).toString('base64');
 process.env.GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || 'DUMMY-GOOGLE-CLIENT-SECRET-41ac';
@@ -195,6 +197,28 @@ describe('3. הרשאות ובידוד', () => {
     await assertFails(st.ref(n).delete());
     const s = await call(MGR, { op: 'now' });
     await assertFails(st.ref(`b/${A}/srv_backups/${s.r.id}.lpbk`).getMetadata());
+    // סבב 2: יצירה בלבד (דריסה נדחית), ורק מנהל; עובד לא כותב לתיקייה שלו
+    const BIN = { contentType: 'application/octet-stream' };
+    const put = (ref, data) => new Promise((ok, no) => ref.put(data, BIN).then(ok, no));
+    const { assertSucceeds } = require('@firebase/rules-unit-testing');
+    const own = st.ref(`b/${A}/app_backups/${MGR}/bk-20261220T100000Z-new1.lpb`);
+    await assertSucceeds(put(own, new Uint8Array([1, 2, 3])));
+    await assertFails(put(own, new Uint8Array([9, 9])), 'דריסה של קובץ קיים נדחית');
+    const se = env.authenticatedContext(EMP, { email: 'e@x.example' }).storage();
+    await assertFails(put(se.ref(`b/${A}/app_backups/${EMP}/bk-20261220T100000Z-emp1.lpb`), new Uint8Array([1, 2, 3])));
+    // bk – קריאה בלבד גם למנהל (שורש ו-b/)
+    await putBk(`b/${A}/`, { tx: [] }, '2026-01-01T00:00:00.000Z');
+    const fa = env.authenticatedContext(MGR, { email: 'm@x.example' }).firestore();
+    const { assertSucceeds: ok2 } = require('@firebase/rules-unit-testing');
+    await ok2(fa.doc(`b/${A}/bk/meta`).get());
+    await assertFails(fa.doc(`b/${A}/bk/meta`).set({ data: '{}', owner: MGR }));
+    await assertFails(fa.doc(`b/${A}/bk/da_0`).delete());
+    await assertFails(fa.doc(`b/${A}/bk/new1`).set({ data: '{}', owner: MGR }));
+    await putBk('', { tx: [] }, '2026-01-01T00:00:00.000Z');
+    const fl = env.authenticatedContext(LPM, { email: 'lp@x.example' }).firestore();
+    await ok2(fl.doc('bk/meta').get());
+    await assertFails(fl.doc('bk/meta').set({ data: '{}', owner: LPM }));
+    await assertFails(fl.doc('bk/da_0').delete());
   });
 });
 
@@ -222,6 +246,11 @@ describe('4. ניקוי 90 יום', () => {
     assert.equal(r.app, 0);
     assert.ok((await names(`b/${A}/app_backups/`)).includes(o1));
     assert.ok((await names(`b/${A}/app_backups/`)).includes(`b/${A}/app_backups/${MGR}/seed.bin`));
+    // סבב 2: קובץ עם כותרת נכונה אבל פגום (לא נפתח) – לא מוחקים את הגיבוי האמיתי
+    await putAbk(`b/${A}/`, MGR, null, Buffer.concat([Buffer.from([76, 80, 66, 49]), crypto.randomBytes(80)]));
+    r = await BB.pruneBiz(ctx, Date.now() + 100 * DAY);
+    assert.equal(r.app, 0, 'החדש ביותר לא נפתח במלואו – לא מוחקים');
+    assert.ok((await names(`b/${A}/app_backups/`)).includes(o1));
     const s1 = await call(MGR, { op: 'now' });
     const again = await call(MGR, { op: 'now' });
     assert.equal(again.r.id, s1.r.id, 'פעם בדקה לכל היותר');
@@ -252,9 +281,24 @@ describe('5. המנגנון שמתבטל (bk/) – 90 יום מיום האיחו
     assert.equal(r.st, 'doubt'); assert.ok(await get(`b/${A}/bk/da_0`));
     await putBk(`b/${A}/`, { tx: [] }, '2026-01-01T00:00:00.000Z', { f1: 'data:text/plain;base64,QQ==' });
     await prep((d) => d.doc(`b/${A}/bk/other`).set({ x: 1 })); // מזהה שלא בתבנית – לא נמחק
+    await putAbk(`b/${A}/`, MGR, { data: {} }); // גיבוי של מנהל שנוצר אחרי העדכון האחרון של bk (זמן השרת)
     r = await inBiz(A, ctx.prefix, (db) => BB.purgeOld(db, ctx, t0 + 91 * DAY, u1));
     assert.equal(r.st, 'done');
     assert.deepEqual(await ids(`b/${A}/bk`), ['other']);
+  });
+  it('סבב 2: שעון טלפון מאחר – גיל bk לפי זמן השרת (updateTime), לא לפי התאריך שבתוכו', async () => {
+    const ctx = { bizId: A, prefix: `b/${A}/` };
+    const t0 = Date.now();
+    await putAbk(`b/${A}/`, MGR, { data: {} });
+    await new Promise((x) => setTimeout(x, 20));
+    await putBk(`b/${A}/`, { tx: [] }, new Date(t0 - 200 * DAY).toISOString()); // נכתב עכשיו, עם תאריך של לפני 200 יום
+    const o = await inBiz(A, ctx.prefix, (db) => BB.bkOld(db));
+    assert.ok(o.at >= t0 - 5000, 'זמן השרת: ' + o.at);
+    const r = await inBiz(A, ctx.prefix, (db) => BB.purgeOld(db, ctx, t0 + DAY, t0 - 100 * DAY));
+    assert.equal(r.st, 'keep');
+    assert.ok(await get(`b/${A}/bk/meta`));
+    const r2 = await inBiz(A, ctx.prefix, (db) => BB.purgeOld(db, ctx, t0 + 91 * DAY, t0 - 100 * DAY));
+    assert.equal(r2.st, 'keep', 'הקובץ המוצפן ישן מהעדכון של bk – אין גיבוי חדש יותר');
   });
   it('גרסה ישנה שעוד כותבת ל-bk (תאריך חדש) – לא נמחק גם אחרי 90 יום מהאיחוד', async () => {
     const ctx = { bizId: A, prefix: `b/${A}/` };
@@ -285,6 +329,19 @@ describe('6. תאימות לאחור: מקור הדוחות לרו"ח', () => {
     x = await T.runInBiz({ bizId: T.BIZ0, prefix: '' }, () => AC.loadBk(T.tdb()));
     assert.equal(x.data.tx[0].id, 'LP', 'לארג\' פעמי legacy – מהשורש');
   });
+  it('סבב 2: קובץ בתיקייה של עובד או של מנהל עם הגבלת סניפים לא נחשב "גיבוי העסק" (גם כשהוא חדש יותר)', async () => {
+    await putAbk(`b/${A}/`, MGR, { app: 'large-pami', schema: 4, date: '2026-12-20T10:00:00.000Z', data: { tx: [{ id: 'REAL' }] }, files: {} });
+    await putAbk(`b/${A}/`, EMP, { app: 'large-pami', schema: 4, date: '2026-12-21T10:00:00.000Z', data: { tx: [{ id: 'FORGED-EMP' }] }, files: {} });
+    await putAbk(`b/${A}/`, MBR, { app: 'large-pami', schema: 4, date: '2026-12-21T10:00:00.000Z', data: { tx: [{ id: 'FORGED-MBR' }] }, files: {} });
+    const x = await T.runInBiz({ bizId: A, prefix: `b/${A}/` }, () => AC.loadBk(T.tdb()));
+    assert.equal(x.data.tx[0].id, 'REAL');
+    const st = await call(MGR, { op: 'st' });
+    const [top] = await BB.appLatest(`b/${A}/`, 1);
+    assert.equal(top.uid, MGR); assert.equal(st.r.last.app, top.t);
+    // בלי קובץ של מנהל – לא נבנה מהקובץ של העובד (נשאר bk הישן / אין גיבוי)
+    await bucket().deleteFiles({ prefix: `b/${A}/app_backups/${MGR}/` });
+    await assert.rejects(T.runInBiz({ bizId: A, prefix: `b/${A}/` }, () => AC.loadBk(T.tdb())), (e) => e.details && e.details.reason === 'no-backup');
+  });
   it('קובץ מוצפן של עסק אחר שהועתק לתיקייה (מפתח של משתמש אחר) – לא נקרא, חוזרים ל-bk', async () => {
     await putBk(`b/${B}/`, { tx: [{ id: 'B' }] }, '2026-01-01T00:00:00.000Z');
     const n = await putAbk(`b/${A}/`, MGR, { data: { tx: [{ id: 'A' }] } });
@@ -292,5 +349,26 @@ describe('6. תאימות לאחור: מקור הדוחות לרו"ח', () => {
     await bucket().file(`b/${B}/app_backups/${MB}/bk-20261201T100000Z-zz.lpb`).save(buf, { resumable: false });
     const x = await T.runInBiz({ bizId: B, prefix: `b/${B}/` }, () => AC.loadBk(T.tdb()));
     assert.equal(x.data.tx[0].id, 'B');
+  });
+});
+
+describe('7. סבב 2: עסק ההדגמה ומגבלת הזמן בלילה', () => {
+  it('עסק ההדגמה לא נכלל בגיבוי הלילי (גם כשהוא ברשימה)', async () => {
+    await prep((d) => d.doc('b/demo-shop').set({ name: 'הדגמה', status: 'active', dataRoot: 'b', demo: true, schemaVersion: 1, createdAt: 1, createdBy: SUPER, features: {} }));
+    await prep((d) => d.doc('b/demo-shop/acctcfg/main').set({ freq: 'm1' }));
+    const ids = (await BB.allBizzes()).map((b) => b.bizId);
+    assert.ok(!ids.includes('demo-shop') && ids.includes(A));
+    const out = await BB.nightAll({ bizzes: [await T.loadBiz('demo-shop')] });
+    assert.deepEqual(Object.keys(out), []);
+    assert.deepEqual(await names('b/demo-shop/'), []);
+  });
+  it('מגבלת זמן: עוצרים לפני עסק חדש, והריצה הבאה ממשיכה ממנו', async () => {
+    const L = [await T.loadBiz(A), await T.loadBiz(B), await T.loadBiz(T.BIZ0)];
+    const o1 = await BB.nightAll({ bizzes: L, budgetMs: -1 });
+    assert.deepEqual(Object.keys(o1), [A]); assert.equal(o1._next, B);
+    const o2 = await BB.nightAll({ bizzes: L, budgetMs: -1 });
+    assert.deepEqual(Object.keys(o2), [B], 'ממשיך מהעסק הבא');
+    const o3 = await BB.nightAll({ bizzes: L });
+    assert.deepEqual(Object.keys(o3).sort(), [A, B, T.BIZ0].sort()); assert.equal(o3._next, '');
   });
 });

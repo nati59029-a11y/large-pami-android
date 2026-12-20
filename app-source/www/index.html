@@ -2317,6 +2317,9 @@ async function bkSave(mode){let txt;toast('מכין גיבוי…');try{txt=awai
    המנגנון הישן (bk – "גיבוי אוטומטי ל-Firebase") הוסר מהמסך ולא כותב יותר; השחזור ממנו נשאר (bkCloudGet) ברשימת השחזור */
 V.data=()=>{const old=!!localStorage.getItem(OLDKEY),nf=bkFileIds().filter(i=>!/^fb/.test(i)).length,nfb=(FBL.cache||[]).length,adm=typeof isA==='function'&&isA();
  if(!adm)return{t:'גיבוי ושחזור',s:'הנתונים שלך',h:`<div class="card"><p style="margin:0">גיבוי ושחזור – למנהל העסק בלבד.</p></div>`};
+ /* סבב 2: מנהל עם הגבלת סניפים – השרת דוחה (bizBk br-limited), ולכן הודעה במקום כפתורים. עסק ההדגמה – בלי גיבוי (מתאפס כל לילה) */
+ if(brMineIds())return{t:'גיבוי ושחזור',s:'הנתונים שלך',h:`<div class="card"><p style="margin:0">גיבוי ושחזור – רק למנהל העסק בלי הגבלת סניפים.</p></div>`};
+ if(bzDemoBk())return{t:'גיבוי ושחזור',s:'הנתונים שלך',h:`<div class="card"><p style="margin:0">בעסק ההדגמה אין גיבוי לענן – הנתונים מומצאים ומתאפסים כל לילה.</p><p class="note" style="margin:6px 0 0">טעינת נתוני ההדגמה – מהכרטיס בבית.</p></div>`};
  setTimeout(bkStLoad,0);
  return{t:'גיבוי ושחזור',s:'הנתונים שלך',h:`${abkRow()}<div class="row" style="margin-bottom:10px"><button class="btn grow" data-a="abkNow">${ABK.run?'מגבה…':'גבה עכשיו'}</button><button class="btn g grow" data-a="bkDevice">שמור קובץ לטלפון</button></div>
  <div class="card"><p>${S.tx.length} תנועות · ${nf} קבצים מצורפים (חשבוניות ואסמכתאות) · ${nfb} דפי משוב · ${S.subs.length} כרטיסים</p><p class="note">${S.lastBackup?'קובץ אחרון שנשמר בטלפון: '+new Date(S.lastBackup).toLocaleString('he-IL'):'עוד לא נשמר קובץ גיבוי בטלפון הזה'}</p><p class="note" style="margin-bottom:0">הגיבוי כולל את כל הנתונים, החשבוניות הסרוקות, דפי המשוב והמדף${typeof S3BK!=='undefined'&&S3BK.on()?', ונתוני סריקת החנות (בלי תמונות)':''}.${typeof S3BK!=='undefined'&&S3BK.warn()?'<br>'+esc(S3BK.warn()):''} הגיבוי לענן רץ לבד פעם ביום, וכל גיבוי נשמר 90 יום.</p></div>
@@ -4751,7 +4754,9 @@ async function abkList(){const r=await abkSt('?delimiter=%2F&prefix='+encodeURIC
  return(j.items||[]).map(x=>x.name).filter(n=>/\/bk-\d{8}T\d{6}(\.\d{3})?Z-[a-z0-9]+\.lpb$/.test(n)).sort()}
 const abkWhen=n=>{const m=/bk-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)/.exec(n||'');return m?`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`:''};
 /* גיבוי אחד: יצירה, הצפנה, העלאה, דיווח לשרת. כל כישלון נרשם בשקט, והאפליקציה ממשיכה. שלב 5א: הטלפון לא מוחק גיבויים (עד שלב 5א – מחיקה מעבר ל-30 גרסאות) */
-async function abkRun(why){if(!isA()||ABK.run)return false;ABK.run=1;abkPut({tryAt:Date.now()});
+/* סבב 2: עסק ההדגמה (demo-shop, שלב 5ב) לא מגובה – לא אוטומטית, לא ידנית ולא ביציאה */
+const bzDemoBk=()=>!!(typeof SY!=='undefined'&&SY&&SY.bizId==='demo-shop');
+async function abkRun(why){if(!isA()||ABK.run||bzDemoBk())return false;ABK.run=1;abkPut({tryAt:Date.now()});
  try{if(!S.tx.length)throw new Error('אין עדיין נתונים לגבות');
   const sig=abkSig(),c=await bkCollect(undefined,true);let enc=await abkEnc(await mkBackup(0,c));if(enc.length>ABK.max&&typeof S3BK!=='undefined'){const sb=S3BK.big(c.st3);if(sb)enc=await abkEnc(await mkBackup(0,c,sb))}/* שלב 14: חריגה ו-st3 תורם גודל – אותו איסוף (בלי לקרוא שוב קבצים), רק st3 מוחלף בסימון קטן */const d=new Date(),nm='bk-'+d.toISOString().replace(/[-:]/g,'')+'-'+Math.random().toString(36).slice(2,6)+'.lpb';
   if(enc.length>ABK.max){const x=new Error('הגיבוי גדול מדי לענן ('+(enc.length/1048576).toFixed(1)+' MB). שמרו גיבוי במכשיר');x.big=sig;throw x}/* קובץ גדול מהמגבלה: לא מעלים, ולא מנסים שוב עד תנועה חדשה או יום חדש (abkTick) */
@@ -4761,7 +4766,7 @@ async function abkRun(why){if(!isA()||ABK.run)return false;ABK.run=1;abkPut({try
  catch(e){abkPut({err:e&&e.offline?'אין חיבור לאינטרנט':(e&&e.message||String(e)),big:e&&e.big||''});if(cur().v==='data')rerender();return false}
  finally{ABK.run=0}}
 /* מתי מגבים: פעם ביום, ואחרי הוספת תנועה כספית (לכל היותר פעם ב-3 שעות, ABK_CHG_GAP). ואחרי כישלון – ניסיון חוזר אחרי 30 דקות */
-function abkTick(){try{if(!isA()||ABK.run||!navigator.onLine||!S||!S.tx||!S.tx.length)return;const a=abkGet(),now=Date.now(),last=a.last?Date.parse(a.last):0;
+function abkTick(){try{if(!isA()||bzDemoBk()||ABK.run||!navigator.onLine||!S||!S.tx||!S.tx.length)return;const a=abkGet(),now=Date.now(),last=a.last?Date.parse(a.last):0;
  if(a.tryAt&&now-a.tryAt<(a.err?ABK_TRY_GAP:ABK_MIN_GAP))return;
  if(a.big&&a.big===abkSig()&&dayOf(a.tryAt)===today())return;
  const daily=dayOf(a.last)!==today(),chg=a.sig!==abkSig()&&now-last>=ABK_CHG_GAP;if(daily||chg)abkRun(daily?'daily':'change')}catch(e){}}
@@ -4788,9 +4793,9 @@ ACT.bkPickOld=()=>ask('לשחזר את הגיבוי הישן (המנגנון ה�
 ACT.bkPickSrv=el=>{const id=el.dataset.id;if(!/^s[0-9]{13}[mp]?$/.test(id||''))return;
  ask('לשחזר את נתוני השרת מהגיבוי הזה?',()=>dlg(`<h3>שחזור נתוני השרת</h3><p>רשומות של שעון הנוכחות והגדרות הרו"ח שנמחקו מאז הגיבוי יחזרו. רשומות קיימות לא ישתנו ולא יימחקו.</p><div class="row"><button class="btn r grow" data-a="bkSrvGo" data-id="${esc(id)}">שחזר</button><button class="btn g grow" data-a="closeDlg">ביטול</button></div>`),'המשך')};
 ACT.bkSrvGo=async el=>{const id=el.dataset.id;el.disabled=true;try{const r=await abkCall('bizBk',{op:'restore',id,confirm:'שחזור'});closeDlg();toast('✓ שוחזרו '+(r&&r.n||0)+' רשומות'+(r&&r.skipped?' ('+r.skipped+' כבר קיימות)':''))}catch(e){closeDlg();toast('השחזור לא הצליח: '+(e&&e.message||e))}};
-ACT.abkNow=async()=>{if(ABK.run)return;toast('מגבה…');const ok=await abkRun('manual');let sv=true;try{await abkCall('bizBk',{op:'now'});BKST.t=0}catch(e){sv=false}toast(ok?(sv?'✓ הגיבוי נשמר בענן':'✓ הגיבוי נשמר בענן (נתוני השרת – יגובו בלילה)'):'הגיבוי לא הצליח: '+(abkGet().err||''));if(cur().v==='data')rerender()};
+ACT.abkNow=async()=>{if(ABK.run)return;if(bzDemoBk())return toast('בעסק ההדגמה אין גיבוי לענן');toast('מגבה…');const ok=await abkRun('manual');let sv=true;try{await abkCall('bizBk',{op:'now'});BKST.t=0}catch(e){sv=false}toast(ok?(sv?'✓ הגיבוי נשמר בענן':'✓ הגיבוי נשמר בענן (נתוני השרת – יגובו בלילה)'):'הגיבוי לא הצליח: '+(abkGet().err||''));if(cur().v==='data')rerender()};
 /* התקנה חדשה: אחרי כניסה של מנהל, כשאין נתונים במכשיר – מציעים לשחזר את הגיבוי האחרון */
-async function abkOffer(){try{if(!isA()||S.tx.length)return;const L=await abkList();if(!L.length&&!S.tx.length){BKST.t=0;await bkStLoad();if(BKST.old&&BKST.old.at&&!S.tx.length)ask('לשחזר את הגיבוי הישן מהענן?',()=>ACT.bkCloudRestore(),'המשך');return}if(!L.length||S.tx.length)return;const n=L[L.length-1],w=abkWhen(n);
+async function abkOffer(){try{if(!isA()||bzDemoBk()||S.tx.length)return;const L=await abkList();if(!L.length&&!S.tx.length){BKST.t=0;await bkStLoad();if(BKST.old&&BKST.old.at&&!S.tx.length)ask('לשחזר את הגיבוי הישן מהענן?',()=>ACT.bkCloudRestore(),'המשך');return}if(!L.length||S.tx.length)return;const n=L[L.length-1],w=abkWhen(n);
  ask('לשחזר את הגיבוי מ-'+(w?abkFmt(w):'הענן')+'?',()=>abkRestore(n),'המשך')}catch(e){}}
 async function abkRestore(n){dlg('<h3>משחזר את הגיבוי…</h3><p class="note">רגע…</p>');
  try{const r=await abkSt('/'+encodeURIComponent(n)+'?alt=media'),b=parseBackup(await abkDec(await r.arrayBuffer()));if(b.legacy)throw new Error('קובץ הגיבוי לא מוכר');

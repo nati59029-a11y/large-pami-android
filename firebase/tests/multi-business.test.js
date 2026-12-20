@@ -131,7 +131,7 @@ const OPS = {
   },
   // 17.11.2026 (סבב 2): list של cfg – מנהל בלבד (cfg/zc, סף פער הקופה, חסוי מעובדים). get של מסמכי cfg אחרים – כמו קודם
   cfg: Object.assign(simple('cfg', S, M, () => ({ data: '{}' })), { list: { allow: M, run: async (db, biz) => { await prep((a) => a.doc(`${P(biz)}/cfg/g1`).set({ data: '{}' })); return db.collection(`${P(biz)}/cfg`).get(); } } }),
-  bk: simple('bk', M, M, () => ({ data: '{}', owner: 'x' })),
+  bk: simple('bk', M, NONE, () => ({ data: '{}', owner: 'x' })), // שלב 5א, סבב 2: קריאה בלבד
   shelf: simple('shelf', S, S, () => ({ data: '{}', at: '1' })),
   fb: {
     get: { allow: S, run: async (db, biz) => { await prep((a) => a.doc(`${P(biz)}/fb/ok1`).set({ st: 'ok', owner: 'x', data: '{}' })); return db.doc(`${P(biz)}/fb/ok1`).get(); } },
@@ -265,8 +265,9 @@ const ST_OPS = {
   'Storage b/{bizId}/app_backups/{uid}/': {
     get: { allow: S, run: async (s, biz, uid) => { await prepSt((a) => up(a.ref(`${P(biz)}/app_backups/${uid}/seed.bin`), new Uint8Array([1]), BIN)); return s.ref(`${P(biz)}/app_backups/${uid}/seed.bin`).getMetadata(); } },
     list: { allow: S, run: (s, biz, uid) => s.ref(`${P(biz)}/app_backups/${uid}`).listAll() },
-    create: { allow: S, run: (s, biz, uid) => up(s.ref(`${P(biz)}/app_backups/${uid}/${fresh()}.bin`), new Uint8Array([1, 2]), BIN) },
-    update: { allow: S, run: async (s, biz, uid) => { await prepSt((a) => up(a.ref(`${P(biz)}/app_backups/${uid}/seed.bin`), new Uint8Array([1]), BIN)); return up(s.ref(`${P(biz)}/app_backups/${uid}/seed.bin`), new Uint8Array([2]), BIN); } },
+    // שלב 5א, סבב 2: יצירה – רק מנהל / מנהל־על; דריסה – אף אחד
+    create: { allow: M, run: (s, biz, uid) => up(s.ref(`${P(biz)}/app_backups/${uid}/${fresh()}.bin`), new Uint8Array([1, 2]), BIN) },
+    update: { allow: NONE, run: async (s, biz, uid) => { await prepSt((a) => up(a.ref(`${P(biz)}/app_backups/${uid}/seed.bin`), new Uint8Array([1]), BIN)); return up(s.ref(`${P(biz)}/app_backups/${uid}/seed.bin`), new Uint8Array([2]), BIN); } },
     // שלב 5א (איחוד הגיבויים): מחיקה מהאפליקציה אסורה לכולם – הניקוי (90 יום) רק בשרת, biz-backup.js
     delete: { allow: NONE, run: async (s, biz, uid) => { const f = fresh() + '.bin'; await prepSt((a) => up(a.ref(`${P(biz)}/app_backups/${uid}/${f}`), new Uint8Array([1]), BIN)); return s.ref(`${P(biz)}/app_backups/${uid}/${f}`).delete(); } },
   },
@@ -320,7 +321,8 @@ describe('ריבוי עסקים – טבלת בידוד: אוסף × פעולה 
       'chunks|update', 'tasks/c|update', 'appreq/p|update', 'mq/p|update', 'closings/p|update', 'deposits/p|update', 'yemot_lexicon|list', 'yemot_lexicon|delete',
       'yemot_items|get', 'yemot_items|list', 'yemot_items|create', 'yemot_items|update', 'yemot_items|delete',
       'private|get', 'private|list', 'private|create', 'private|update', 'private|delete', 'audit|update', 'audit|delete',
-      'Storage b/{bizId}/sec_tmp/{uid}/|get', 'Storage b/{bizId}/app_backups/{uid}/|delete']); // app_backups delete: שלב 5א – הניקוי רק בשרת (כמו בשורש)
+      'Storage b/{bizId}/sec_tmp/{uid}/|get', 'Storage b/{bizId}/app_backups/{uid}/|delete', 'Storage b/{bizId}/app_backups/{uid}/|update',
+      'bk|create', 'bk|update', 'bk|delete']); // app_backups delete: שלב 5א – הניקוי רק בשרת (כמו בשורש)
     assert.deepEqual(closed.filter((k) => !ok.has(k)), [], 'פעולה בלי אף בדיקת "מותר" שלא ברשימת הסגורות-בכוונה');
     assert.equal(TALLY.foreignDeny, TALLY.cells / 7 * 2, 'בכל תא: מנהל ועובד של העסק השני נחסמו');
   });
@@ -628,9 +630,10 @@ describe('ריבוי עסקים – Storage: לוגו, גיבוי ועדכוני
   });
 
   it('גיבוי בתוך העסק: אותם תנאים כמו בשורש (בינארי בלבד, עד 50MB)', async () => {
-    const s = st(U[A].emp);
-    await assertFails(up(s.ref(`b/${A}/app_backups/${U[A].emp}/t.txt`), new Uint8Array([65]), { contentType: 'text/plain' }));
-    await assertSucceeds(up(s.ref(`b/${A}/app_backups/${U[A].emp}/ok.bin`), new Uint8Array([1]), BIN));
+    const s = st(U[A].mgr); // שלב 5א, סבב 2: יצירה – רק מנהל (ומנהל־על); עובד נחסם
+    await assertFails(up(s.ref(`b/${A}/app_backups/${U[A].mgr}/t.txt`), new Uint8Array([65]), { contentType: 'text/plain' }));
+    await assertSucceeds(up(s.ref(`b/${A}/app_backups/${U[A].mgr}/ok.bin`), new Uint8Array([1]), BIN));
+    await assertFails(up(st(U[A].emp).ref(`b/${A}/app_backups/${U[A].emp}/ok2.bin`), new Uint8Array([1]), BIN));
     await assertFails(up(st(U[A].off).ref(`b/${A}/app_backups/${U[A].off}/ok.bin`), new Uint8Array([1]), BIN));
     await assertFails(up(st(U.nobiz).ref(`b/${A}/app_backups/${U.nobiz}/ok.bin`), new Uint8Array([1]), BIN));
   });
@@ -769,7 +772,7 @@ describe('נעילת כתיבה לשורש של לארג\' פעמי אחרי ה�
   // כל פעולה יוצרת לעצמה מזהה חדש, כך שאפשר להריץ אותה כמה פעמים באותה בדיקה
   const OPS = {
     'cfg – מנהל כותב': () => mgr().doc('cfg/main').set({ data: '{}' }),
-    'bk – מנהל כותב': () => mgr().doc('bk/' + fresh('k')).set({ data: '{}', owner: 'u_mgr' }),
+    // bk: מאז שלב 5א (סבב 2) קריאה בלבד גם ב-legacy – נבדק בנפרד למטה (BK_W)
     'inbox – מנהל מעדכן': () => mgr().doc('inbox/i_u_emp').update({ status: 'done' }),
     'inbox – מנהל מוחק': async () => { const id = fresh('i'); await prep((a) => a.doc('inbox/' + id).set({ owner: 'u_emp', by: 'u_emp', status: 'new', created: 'x', data: '{}', parts: '1' })); return mgr().doc('inbox/' + id).delete(); },
     'inbox – עובד יוצר': async () => { const id = fresh('i'); await prep((a) => a.doc(`chunks/${id}_0`).set({ owner: 'u_emp', data: 'x' })); return emp().doc('inbox/' + id).set({ owner: 'u_emp', by: 'u_emp', status: 'new', created: 'x', data: '{}', parts: '1' }); },
@@ -781,9 +784,11 @@ describe('נעילת כתיבה לשורש של לארג\' פעמי אחרי ה�
     'shelf – עובד כותב': () => emp().doc('shelf/price').set({ data: '{"items":[],"next":0}', at: '2' }),
   };
 
+  const BK_W = () => mgr().doc('bk/' + fresh('k')).set({ data: '{}', owner: 'u_mgr' });
   it('legacy: כל הכתיבות לשורש מותרות כמו היום (מנהל ועובד)', async () => {
     await setRoot('legacy');
     for (const [name, op] of Object.entries(OPS)) await assertSucceeds(op(), name);
+    await assertFails(BK_W(), 'bk – מנהל כותב (שלב 5א: קריאה בלבד)');
   });
 
   it('dataRoot b: כל הכתיבות לשורש נחסמות – inbox, cashout, chunks, tasks, bk, cfg, shelf (מנהל ועובד)', async () => {
