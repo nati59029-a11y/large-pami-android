@@ -221,6 +221,7 @@ async function gfetch(url, opt, timeoutMs) {
 // תוספת (14.11.2026, מסמכים – שלב 3): tpl.params (פרמטרים לגוף התבנית) ו-tpl.doc { link, filename } (כותרת מסמך),
 // ו-{ doc: { link, filename, caption } } – הודעת מסמך בתוך חלון 24 השעות. בלי השדות החדשים – בדיוק כמו קודם.
 async function send(token, pnid, to, payload) {
+  if (require('./demo-core').demoScope()) throw new HttpsError('failed-precondition', 'בעסק הדגמה לא שולחים', { reason: 'demo-no-send' }); // 20.12.2026
   if (!token) throw new HttpsError('failed-precondition', 'ווצאפ לא מחובר בשרת', { reason: 'no-wa-token' });
   if (!/^\d{5,25}$/.test(String(pnid)) || !waNum(to)) throw new HttpsError('invalid-argument', 'נמען לא תקין', { reason: 'bad-to' });
   const body = { messaging_product: 'whatsapp', recipient_type: 'individual', to: String(to) };

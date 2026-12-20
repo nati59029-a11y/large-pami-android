@@ -223,6 +223,7 @@ async function sendInvite(request, deps) {
   if (!EMAIL_RE.test(email) || email.length > 254) throw new HttpsError('invalid-argument', 'כתובת המייל לא תקינה', { reason: 'bad-email' });
   // 15.12.2026: משתמש קופה בלי מייל (lib/pos-acct.js, ‎@pos.largepami.invalid) – הכתובת לא מקבלת דואר. לא שולחים, וגם לא fallback באפליקציה
   if (require('./lib/pos-acct').isSynth(email)) throw new HttpsError('failed-precondition', 'למשתמש קופה אין מייל. את הסיסמה מאפסים אצל מנהל־העל', { reason: 'no-mailbox' });
+  require('./lib/demo-core').demoDeny(bizId, 'demo-no-members', 'בעסק הדגמה לא שולחים מייל הזמנה');
   const biz = await T.loadBiz(bizId);
   if (!biz) throw new HttpsError('not-found', 'העסק לא נמצא', { reason: 'no-biz' });
   const who = await belongs(biz, email);

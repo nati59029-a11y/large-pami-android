@@ -1,7 +1,7 @@
 /* עזרה ויצירת קשר (שלב 5ב, 20.12.2026; החלטות 35–38). קובץ עצמאי, נטען אחרי index.html ואחרי help-faq.js (window.HELP_FAQ).
    1. V.help – שאלות נפוצות עם חיפוש פשוט, טופס פנייה (נושא, תיאור, צילום מסך לא חובה) ← helpApi (נשמר בשרת, 5 פניות בשעה), קישורים לתנאי השימוש ולמדיניות הפרטיות.
       כניסה: "עוד" ← קבוצת "מערכת", וקישור בהגדרות. הטקסטים כלליים – בלי אזכור של עסק מסוים. "בקשות לעדכון האפליקציה" הקיימות (V.ar, רק בלארג' פעמי) לא נוגעים.
-   2. [data-legal] – תנאי השימוש / מדיניות הפרטיות (legal-terms.html, legal-privacy.html) בחלון מלא בתוך האפליקציה; גם ממסך הכניסה. הטיוטה ממתינה לבדיקת עו"ד (החלטה 38).
+   2. [data-legal] – תנאי השימוש / מדיניות הפרטיות (legal-terms.html, legal-privacy.html): באנדרואיד בחלון מלא בתוך האפליקציה, באתר בלשונית חדשה; גם ממסך הכניסה. הטיוטה ממתינה לבדיקת עו"ד (החלטה 38).
    3. מנהל־על: V.helpQ – רשימת הפניות מכל העסקים (פתוחות / טופלו), צילום המסך, סימון "טופל". כפתור במסך העסקים (V.sa).
    משתמש ב: V, ACT, FRM, CHG, INP, esc, toast, dlg, closeDlg, go, rerender, fnCall, ico, SY, ADM, fd. */
 (function(){
@@ -46,6 +46,9 @@ FRM.helpSend=async f=>{if(X.busy)return;const x=fd(f),b=f.querySelector('button'
 /* ---------- מסמכים משפטיים בחלון מלא (גם ממסך הכניסה) ---------- */
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('[data-legal]');if(!a)return;e.preventDefault();e.stopPropagation();
  const f=a.dataset.legal;if(f!=='legal-terms.html'&&f!=='legal-privacy.html')return;
+ /* באתר למחשב כותרות האבטחה (X-Frame-Options) חוסמות iframe – שם נפתח בלשונית חדשה; באנדרואיד – חלון מלא בתוך האפליקציה */
+ let nat=false;try{nat=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())}catch(x){}
+ if(!nat){window.open(f,'_blank','noopener');return}
  const old=document.getElementById('legalOv');if(old)old.remove();
  const o=document.createElement('div');o.id='legalOv';o.setAttribute('style','position:fixed;inset:0;z-index:2147483000;background:#111;display:flex;flex-direction:column');
  o.innerHTML='<div style="display:flex;justify-content:flex-start;padding:8px;padding-top:max(8px,env(safe-area-inset-top))"><button class="btn g s" id="legalX" style="min-height:44px">סגור</button></div><iframe title="מסמך" style="flex:1;border:0;width:100%;background:#fff"></iframe>';

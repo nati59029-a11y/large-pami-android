@@ -325,6 +325,7 @@ async function previewQuotaView(uid) {
 // ---------------- ElevenLabs ----------------
 const NO_CONNECT = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH'];
 async function callEleven(key, base, s, text) {
+  if (require('./demo-core').demoScope()) throw new Error('demo-no-send'); // 20.12.2026
   const url = `${base}v1/text-to-speech/${encodeURIComponent(s.voiceId)}?output_format=${encodeURIComponent(s.format)}`;
   let r, buf;
   try {

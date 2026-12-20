@@ -37,6 +37,7 @@ function netError(e) {
 
 // קריאה אחת ל-API. המפתח רק בכותרת.
 async function yemotCall(ctx, command, params) {
+  if (require('./demo-core').demoScope()) throw new YemotError('demo-no-send', false); // 20.12.2026
   let r;
   try {
     r = await fetch(ctx.base + command, {

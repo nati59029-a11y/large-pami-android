@@ -313,3 +313,69 @@ describe('3. עסקים ועלויות', () => {
     }
   });
 });
+
+describe('4. עסק ההדגמה: בלי חברים ובלי תוספות ששולחות החוצה (תיקון סבב 1)', () => {
+  const BZ = require('../functions/business.js')._core;
+  const IM = require('../functions/invite-mail.js')._core;
+  const bad = async (fn, uid, data, reason) => { const r = await call(fn, uid, data); assert.equal(r.ok, false, JSON.stringify(data)); assert.equal(r.reason, reason, JSON.stringify(r)); };
+  beforeEach(async () => { await call(D.api, SUPER, { op: 'reset' }); });
+
+  it('אי אפשר להזמין, להוסיף עובד או לשלוח מייל הזמנה לעסק ההדגמה; לא נוצר חשבון ולא נכתב כלום', async () => {
+    await bad(BZ.inviteBusinessAdmin, SUPER, { bizId: DC.DEMO_BIZ, email: 'x1@example.invalid', phone: '0501234567' }, 'demo-no-members');
+    await bad(BZ.addStaff, SUPER, { bizId: DC.DEMO_BIZ, email: 'x2@example.invalid', name: 'עובד', phone: '0501234568' }, 'demo-no-members');
+    let sent = 0;
+    const r = await call((q) => IM.sendInvite(q, { secrets: () => { sent++; return null; }, transport: () => { sent++; return { sendMail: async () => { sent++; } }; } }), SUPER, { bizId: DC.DEMO_BIZ, email: 'x3@example.invalid' });
+    assert.equal(r.ok, false); assert.equal(r.reason, 'demo-no-members'); assert.equal(sent, 0);
+    assert.equal((await adm().collection('b/' + DC.DEMO_BIZ + '/admins').get()).size, 0);
+    assert.equal((await adm().collection('b/' + DC.DEMO_BIZ + '/staff').get()).size, 0);
+    assert.equal((await adm().collection('users').where('bizId', '==', DC.DEMO_BIZ).get()).size, 0);
+  });
+
+  it('גם אם נוצר users/admins/staff לעסק ההדגמה – כללי Firestore מונעים גישה; רק מנהל־על קורא. והאיפוס מנקה אותם', async () => {
+    await put('users/dm_ghost', { bizId: DC.DEMO_BIZ, role: 'admin', active: true, bizStatus: 'active', email: 'g@x.invalid', createdAt: 1 });
+    await put(`b/${DC.DEMO_BIZ}/admins/dm_ghost`, { email: 'g@x.invalid' });
+    await put(`b/${DC.DEMO_BIZ}/staff/dm_ghost2`, { name: 'רוח', active: true });
+    await put('users/dm_ghost2', { bizId: DC.DEMO_BIZ, role: 'worker', active: true, bizStatus: 'active', email: 'g2@x.invalid', createdAt: 1 });
+    for (const u of ['dm_ghost', 'dm_ghost2']) {
+      const f = env.authenticatedContext(u, { email: u + '@x.example' }).firestore();
+      await assertFails(f.doc('b/' + DC.DEMO_BIZ).get());
+      await assertFails(f.doc(`b/${DC.DEMO_BIZ}/bk/meta`).get());
+    }
+    assert.ok((await env.authenticatedContext(SUPER, { email: 's@x.example' }).firestore().doc(`b/${DC.DEMO_BIZ}/bk/meta`).get()).exists);
+    // עסק רגיל לא הושפע מהכלל
+    assert.ok((await env.authenticatedContext(MGR, { email: 'm@x.example' }).firestore().doc('b/' + A).get()).exists);
+    const before = await allDocs();
+    await put('users/dm_ghost3', { bizId: A, role: 'admin', active: true, bizStatus: 'active', email: 'g3@x.invalid', createdAt: 1 });
+    const r = await call(D.api, SUPER, { op: 'reset' });
+    assert.ok(r.ok);
+    assert.equal(await get('users/dm_ghost'), null); assert.equal(await get('users/dm_ghost2'), null);
+    assert.equal(await get(`b/${DC.DEMO_BIZ}/admins/dm_ghost`), null);
+    assert.ok(await get('users/dm_ghost3'), 'משתמש של עסק אחר לא נמחק');
+    assert.ok(await get('users/' + SUPER), 'מנהל־על לא נמחק');
+    assert.equal(Object.keys(await allDocs()).length, Object.keys(before).length - 1, 'נמחקו רק 2 משתמשי ההדגמה, ונוסף אחד של עסק אחר');
+  });
+
+  it('אי אפשר להדליק בהדגמה תוספות ששולחות החוצה, להגדיר מכסות/קו או אסימון ימות; תוספת רגילה ועסק אחר – כן', async () => {
+    for (const k of DC_SEND()) await bad(BZ.setBusinessFeatures, SUPER, { bizId: DC.DEMO_BIZ, features: { [k]: true } }, 'demo-no-send');
+    await bad(BZ.setBusinessAdv, SUPER, { bizId: DC.DEMO_BIZ, adv: { limits: { scanDaily: 5 } } }, 'demo-no-send');
+    await bad(BZ.setYemotToken, SUPER, { bizId: DC.DEMO_BIZ }, 'demo-no-send');
+    assert.ok((await call(BZ.setBusinessFeatures, SUPER, { bizId: DC.DEMO_BIZ, features: { secretary: false, tasks: true } })).ok, 'כיבוי ותוספת רגילה מותרים');
+    assert.ok((await call(BZ.setBusinessFeatures, SUPER, { bizId: B, features: { secretary: true } })).ok, 'עסק אחר לא מושפע');
+    const b = await get('b/' + DC.DEMO_BIZ);
+    assert.ok(!b.features.secretary && !b.features.yemot);
+    const SO = (BZ.setOwnFeatures);
+    if (SO) await bad(SO, SUPER, { bizId: DC.DEMO_BIZ, features: { tasks: true } }, 'demo-no-send');
+  });
+
+  it('נקודות השליחה עצמן חסומות בהקשר עסק הדגמה (ווצאפ, SMTP של ספיישל, קו, קול) ופתוחות בעסק אחר', async () => {
+    const T = require('../functions/lib/tenant');
+    const WA = require('../functions/lib/sec-wa'), SM = require('../functions/lib/sp-mail'), YC = require('../functions/lib/yemot-client');
+    const inDemo = (fn) => T.runInBiz({ bizId: DC.DEMO_BIZ }, fn);
+    await assert.rejects(() => inDemo(() => WA.send('tok', '123456789', '972501234567', { text: 'x' })), (e) => e.details && e.details.reason === 'demo-no-send');
+    await assert.rejects(() => inDemo(() => YC.yemotCall({ base: 'http://127.0.0.1:1/', key: 'k', timeoutMs: 100 }, 'X', {})), (e) => e.code === 'demo-no-send');
+    const sm = await SM.sendMsg(FS.getFirestore(), DC.DEMO_BIZ, { gm: { st: 'ok' } }, { to: 'a@b.example' }, Date.now());
+    assert.equal(sm.ok, false); assert.equal(sm.why, 'demo-no-send');
+    await assert.rejects(() => T.runInBiz({ bizId: A }, () => WA.send('', '123456789', '972501234567', { text: 'x' })), (e) => e.details && e.details.reason === 'no-wa-token', 'בעסק אחר – ממשיך כרגיל');
+  });
+});
+const DC_SEND = () => DC.SENDING_FEATURES;

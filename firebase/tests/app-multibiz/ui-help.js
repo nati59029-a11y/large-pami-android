@@ -74,9 +74,16 @@ const geom = (page) => page.evaluate(() => { const els = [...document.querySelec
   const hs2 = calls.filter((c) => c.n === 'helpApi' && c.d.op === 'send').pop();
   check('3ב צילום מסך מצורף: shot כ-data:image/jpeg', hs2 && /^data:image\/jpeg;base64,/.test(hs2.d.shot || ''), hs2 && (hs2.d.shot || '').slice(0, 30));
   // ---- מסמכים משפטיים ----
+  // אתר (לא אנדרואיד): לשונית חדשה, בלי iframe
+  await page.evaluate(() => { window.__op = []; window.open = (u, t, f) => { window.__op.push([u, t, f]); return null; }; });
+  await page.click('[data-legal="legal-privacy.html"]'); await H.settle(page, 300);
+  const web = await page.evaluate(() => ({ op: window.__op, ov: !!document.getElementById('legalOv') }));
+  check('4 אתר: מסמך משפטי נפתח בלשונית חדשה (בלי iframe)', web.op.length === 1 && web.op[0][0] === 'legal-privacy.html' && web.op[0][1] === '_blank' && !web.ov, web);
+  // אנדרואיד: חלון מלא בתוך האפליקציה
+  await page.evaluate(() => { window.Capacitor = { isNativePlatform: () => true }; });
   await page.click('[data-legal="legal-terms.html"]'); await H.settle(page, 400);
   const lg = await page.evaluate(() => { const f = document.querySelector('#legalOv iframe'); return { src: f && f.getAttribute('src'), has: !!document.querySelector('#legalOv #legalX') }; });
-  check('4 תנאי שימוש נפתחים בחלון מלא עם "סגור"', lg.src === 'legal-terms.html' && lg.has, lg);
+  check('4ד אנדרואיד: תנאי שימוש נפתחים בחלון מלא עם "סגור"', lg.src === 'legal-terms.html' && lg.has, lg);
   await page.click('#legalX'); check('4א סגירה', !(await page.$('#legalOv')));
   await page.click('[data-legal="legal-privacy.html"]'); await H.settle(page, 300);
   check('4ב מדיניות פרטיות', (await page.getAttribute('#legalOv iframe', 'src')) === 'legal-privacy.html');

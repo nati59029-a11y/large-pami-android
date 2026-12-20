@@ -81,6 +81,7 @@ async function audit(bizId, by, act, note) { await auditRef(bizId).set(auditData
 // כדי שלא יוכל לגלות לפי מייל מי מנהל־העל או מי שייך לעסק אחר.
 const NOT_JOINABLE = 'לא ניתן להוסיף את המייל הזה. אפשר לנסות מייל אחר, או לפנות לספק.';
 async function assertJoinable(uid, bizId, sup) {
+  require('./lib/demo-core').demoDeny(bizId, 'demo-no-members', 'בעסק הדגמה אין חברים – רק מנהל־על רואה אותו'); // 20.12.2026
   const db = getFirestore();
   const [sa, u, a, s] = await Promise.all([db.doc('superadmins/' + uid).get(), db.doc('users/' + uid).get(), db.doc('admins/' + uid).get(), db.doc('staff/' + uid).get()]);
   const cur = u.exists ? u.get('bizId') : (a.exists || s.exists ? T.BIZ0 : null);
@@ -99,6 +100,7 @@ async function assertJoinable(uid, bizId, sup) {
 //     הטוקנים הישנים שלו שייכים למזהה אחר, ולכן לא מקבלים את ההרשאות. אפשר לשחזר אותו בלוח הבקרה.
 //   - חשבון שאומת (בעל המייל) או שכבר רשום באותו עסק → אותו חשבון.
 async function accountFor(email, bizId, sup) {
+  require('./lib/demo-core').demoDeny(bizId, 'demo-no-members', 'בעסק הדגמה אין חברים – רק מנהל־על רואה אותו'); // 20.12.2026
   const auth = getAuth();
   let rec = null;
   try { rec = await auth.getUserByEmail(email); } catch (e) { if (!e || e.code !== 'auth/user-not-found') throw e; }
@@ -178,6 +180,7 @@ async function inviteBusinessAdmin(request) {
   const by = await requireSuper(request);
   const input = inputObject(request);
   const biz = await bizOrThrow(bizIdOf(input));
+  require('./lib/demo-core').demoDeny(biz.bizId, 'demo-no-members', 'בעסק הדגמה אין חברים – רק מנהל־על רואה אותו');
   return Object.assign({ ok: true }, await inviteAdmin(biz, cleanEmail(input.email), by, phoneOf(input.phone)));
 }
 
@@ -215,6 +218,7 @@ async function setBusinessFeatures(request) {
     upd['features.' + k] = v;
   }
   await bizOrThrow(bizId);
+  { const DCo = require('./lib/demo-core'); if (DCo.isDemoBiz(bizId) && Object.entries(f).some(([k, v]) => v === true && DCo.SENDING_FEATURES.includes(k))) DCo.demoDeny(bizId, 'demo-no-send', 'בעסק הדגמה אי אפשר להדליק תוספת ששולחת החוצה'); } // 20.12.2026
   await getFirestore().doc('b/' + bizId).update(upd);
   await audit(bizId, by, 'setBusinessFeatures', Object.entries(f).map(([k, v]) => k + '=' + (v ? 'on' : 'off')).join(','));
   const biz = await T.loadBiz(bizId);
@@ -265,6 +269,7 @@ async function setBusinessAdv(request) {
   const bizId = bizIdOf(input);
   const adv = cleanAdv(input.adv);
   await bizOrThrow(bizId);
+  require('./lib/demo-core').demoDeny(bizId, 'demo-no-send', 'בעסק הדגמה לא משנים מכסות והגדרות קו'); // 20.12.2026
   await getFirestore().doc(`b/${bizId}/private/info`).set({ adv }, { mergeFields: ['adv'] });
   await audit(bizId, by, 'setBusinessAdv', Object.keys(adv).join(','));
   return { ok: true, bizId, adv };
@@ -314,6 +319,7 @@ async function setYemotToken(request) {
   const by = await requireSuper(request);
   const input = inputObject(request);
   const bizId = bizIdOf(input);
+  require('./lib/demo-core').demoDeny(bizId, 'demo-no-send', 'בעסק הדגמה אין חיבור לקו'); // 20.12.2026
   await bizOrThrow(bizId);
   const token = bizId + '.' + crypto.randomBytes(24).toString('base64url');
   await getFirestore().doc(`b/${bizId}/private/yemot`).set({ tokenHash: crypto.createHash('sha256').update(token, 'utf8').digest('hex'), createdAt: Date.now(), by });
@@ -611,6 +617,7 @@ async function setStaffTkS(request) {
 const OWNER_FEATS = Object.freeze(['suppliers', 'tasks', 'cashClose', 'orders', 'groups', 'shelf', 'scan', 'showHs', 'showAct', 'showEnt', 'clock']); // clock – שעון נוכחות (שלב 3, 19.12.2026)
 async function setOwnFeatures(request) {
   const who = await requireStaff(request);
+  require('./lib/demo-core').demoDeny(who.bizId, 'demo-no-send', 'בעסק הדגמה לא משנים תוספות'); // 20.12.2026
   if (who.role !== 'manager') throw deny('manager-only', 'הפעולה מותרת למנהל העסק בלבד');
   if (who.biz.dataRoot === 'legacy' || !who.biz.exists) throw new HttpsError('failed-precondition', 'בעסק הזה התוספות נקבעות דרך מנהל המערכת', { reason: 'legacy-biz' });
   const input = inputObject(request);
@@ -755,6 +762,7 @@ async function requireBizManager(request) {
 async function addStaff(request) {
   const who = await requireBizManager(request);
   // 6ה, החלטת המשתמש 3: רק מנהל־על מוסיף עובדים. מנהל העסק – לא (גם לא דרך הפונקציה).
+  require('./lib/demo-core').demoDeny(who.bizId, 'demo-no-members', 'בעסק הדגמה אין חברים – רק מנהל־על רואה אותו');
   if (who.superadmin !== true) throw deny('not-superadmin', 'הוספת עובדים מותרת למנהל המערכת בלבד');
   const input = inputObject(request);
   const r = await rankOf(who.bizId, input.rank);
@@ -848,6 +856,7 @@ async function setStaffPhone(request) {
 //   - אידמפוטנטי: אם הכתיבה ל-Firestore נכשלה אחרי עדכון Auth, הפעלה חוזרת עם אותו מייל משלימה אותה.
 async function setStaffEmail(request) {
   const who = await requireBizManager(request);
+  require('./lib/demo-core').demoDeny(who.bizId, 'demo-no-members', 'בעסק הדגמה אין חברים – רק מנהל־על רואה אותו');
   if (who.superadmin !== true) throw deny('not-superadmin', 'שינוי מייל של עובד מותר למנהל המערכת בלבד');
   const input = inputObject(request);
   const uid = typeof input.uid === 'string' ? input.uid : '';

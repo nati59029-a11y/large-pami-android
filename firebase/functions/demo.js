@@ -25,6 +25,11 @@ async function requireSuper(request) {
 const gdoc = (db, p) => db.doc(D.assertDemoPath(p));
 const gcol = (db, p) => db.collection(D.assertDemoPath(p));
 
+async function storageWipe() {
+  const prefix = D.assertDemoPath('b/' + D.DEMO_BIZ + '/');
+  await require('firebase-admin/storage').getStorage().bucket().deleteFiles({ prefix, force: true });
+}
+
 async function resetDemo(now, by, db0) {
   const db = db0 || getFirestore();
   const root = 'b/' + D.DEMO_BIZ;
@@ -38,6 +43,14 @@ async function resetDemo(now, by, db0) {
       deleted++;
     }
   }
+  // משתמשים שנקשרו לעסק ההדגמה (לא אמור לקרות – ההוספה חסומה): מסמכי users בלבד, לא מנהלי־על, לא חשבונות Auth
+  let users = 0;
+  for (const u of (await db.collection('users').where('bizId', '==', D.DEMO_BIZ).get()).docs) {
+    if (u.get('bizId') !== D.DEMO_BIZ || (await db.doc('superadmins/' + u.id).get()).exists) continue;
+    await u.ref.delete(); users++;
+  }
+  // קבצי Storage של ההדגמה (כולל גיבויים מוצפנים): רק תחת b/demo-shop/
+  try { await storageWipe(); } catch (e) { logger.warn('demo: storage wipe failed', { name: e && e.name }); }
   const t = now.getTime();
   const data = D.seedData(now);
   await gdoc(db, root).set({
@@ -49,7 +62,7 @@ async function resetDemo(now, by, db0) {
   // בלי טלפון/מייל אמיתיים ובלי סריקות AI (מכסה 0) – עסק הדגמה לא עולה כסף ולא פונה החוצה
   await gdoc(db, root + '/private/info').set({ ownerEmail: '', ownerPhone: '', adv: { limits: { scanDaily: 0, scanMonth: 0, scanPerUserDaily: 0, yemotDaily: 0 } } });
   for (const x of D.backupDocs(data, now)) await gdoc(db, root + '/bk/' + x.id).set({ data: x.data, owner: 'demo' });
-  return { ok: true, tx: data.tx.length, cleared: deleted, at: t };
+  return { ok: true, tx: data.tx.length, cleared: deleted, users, at: t };
 }
 
 async function api(request) {

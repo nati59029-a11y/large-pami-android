@@ -377,6 +377,7 @@ async function viaGmail(db, bizId, gm, msg, now) {
   }
 }
 async function viaSmtp(msg, replyTo) {
+  if (require('./demo-core').demoScope()) return { ok: false, why: 'demo-no-send' }; // 20.12.2026
   const IM = require('../invite-mail')._core;
   const D = deps();
   const sec = D.secrets();
@@ -400,6 +401,7 @@ async function viaSmtp(msg, replyTo) {
 }
 // שליחת הודעה מוכנה: רק Gmail של העסק (בלי נפילה לכתובת המערכת – 6.12.2026). מחזיר { ok, via, why }
 async function sendMsg(db, bizId, cfgD, msg, now) {
+  if (require('./demo-core').isDemoBiz(bizId)) return { ok: false, via: '', why: 'demo-no-send' }; // 20.12.2026
   const gm = gmOf(cfgD.gm);
   if (!gm || gm.st !== 'ok') return { ok: false, via: '', why: gm && gm.st === 'expired' ? 'gmail-expired' : 'gmail-none' };
   const g = await viaGmail(db, bizId, gm, msg, now);

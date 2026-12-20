@@ -88,4 +88,15 @@ function backupDocs(data, now) {
   return docs;
 }
 
-module.exports = { DEMO_BIZ, DEMO_NAME, BKC, DAYS, isDemoBiz, assertDemoPath, seedData, backupDocs, WAGE, CATS, SUBS };
+// עסק ההדגמה לא מקבל חברים ולא שולח החוצה: חסימה בשרת (מנהל־על מקבל הודעה ברורה)
+function demoDeny(bizId, reason, msg) {
+  if (!isDemoBiz(bizId)) return;
+  const { HttpsError } = require('firebase-functions/v2/https');
+  throw new HttpsError('failed-precondition', msg || 'בעסק הדגמה אין חברים ואין שליחה החוצה', { reason: reason || 'demo-blocked' });
+}
+// בתוך הקשר עסק (T.scope): האם זה עסק ההדגמה – להגנה בנקודות השליחה עצמן
+function demoScope() { try { const sc = require('./tenant').scope(); return !!(sc && isDemoBiz(sc.bizId)); } catch (e) { return false; } }
+// תוספות ששולחות החוצה – אסור להדליק בהדגמה
+const SENDING_FEATURES = ['secretary', 'yemot', 'sp', 'dailyRep', 'cellular', 'feedback', 'orders', 'pos', 'cxSales', 'store3d', 'groups'];
+
+module.exports = { demoDeny, demoScope, SENDING_FEATURES, DEMO_BIZ, DEMO_NAME, BKC, DAYS, isDemoBiz, assertDemoPath, seedData, backupDocs, WAGE, CATS, SUBS };
