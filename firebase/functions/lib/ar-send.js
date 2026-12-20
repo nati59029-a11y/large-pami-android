@@ -56,6 +56,7 @@ async function countOut(db, now) {
 
 async function sendWa(db, a) {
   const now = a.now || Date.now();
+  { const sc = require('./tenant').scope(); if (require('./demo-core').isDemoBiz(a.bizId || (sc && sc.bizId))) return rec('wa', String(a.to || ''), now, false, { why: 'demo-no-send' }); } // עסק הדגמה (20.12.2026): לא שולח החוצה
   const to = W.waNum(a.to);
   if (!to) return rec('wa', a.to, now, false, { why: 'bad-to' });
   const tpl = a.tpl && TPL_RE.test(String(a.tpl.name || '')) ? a.tpl : null;
@@ -117,6 +118,7 @@ function mailDeps() {
 }
 async function sendMail(bizId, a, deps) {
   const now = a.now || Date.now();
+  if (require('./demo-core').isDemoBiz(bizId)) return rec('mail', String(a.to || ''), now, false, { why: 'demo-no-send' }); // עסק הדגמה (20.12.2026): לא שולח החוצה
   const IM = require('../invite-mail')._core;
   const D = Object.assign(mailDeps(), deps || {});
   const to = String(a.to || '').trim().toLowerCase();
