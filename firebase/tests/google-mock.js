@@ -147,6 +147,16 @@ function handle(req, res, raw) {
     if (!String(a.scope).split(' ').some((x) => x === 'email' || x === 'https://www.googleapis.com/auth/userinfo.email')) return json(403, { error: 'insufficient_scope' });
     return json(200, { sub: 'sub_' + crypto.createHash('sha256').update(String(a.email)).digest('hex').slice(0, 12), email: a.email, email_verified: !state.mode.unverified });
   }
+  // ----- Gmail – העלאת הודעה שלמה (חבילה לרו"ח, 20.12.2026: uploadType=media, message/rfc822, עד 35MB) -----
+  if (req.method === 'POST' && path === '/upload/gmail/v1/users/me/messages/send') {
+    const a = who(req);
+    if (!a) return json(401, { error: { code: 401 } });
+    if (!a.scope.split(' ').includes('https://www.googleapis.com/auth/gmail.send')) return json(403, { error: { code: 403 } });
+    if (q.get('uploadType') !== 'media' || !ct.startsWith('message/rfc822')) return json(400, { error: { code: 400 } });
+    const id = 'sent' + (++state.n);
+    state.sent.push({ email: a.email, raw: String(raw || ''), threadId: '', id, upload: true });
+    return json(200, { id, threadId: 't' + id, labelIds: ['SENT'] });
+  }
   // ----- Gmail -----
   let m = /^\/gmail\/v1\/users\/me\/(.*)$/.exec(path);
   if (m) {

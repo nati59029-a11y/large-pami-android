@@ -467,6 +467,8 @@ Object.assign(exports, require('./inc-all'));
 Object.assign(exports, require('./shifts'));
 // שעון נוכחות – שלב 3 (19.12.2026): clkApi (דיווח עובד, מצב טאבלט עם קוד אישי, תיקונים ואישור מנהל, דוח שעות חודשי, הגדרות) – clock.js. תוספת clock, רק מבנה b
 Object.assign(exports, require('./clock'));
+// דוחות לרו"ח – שלב 4א (20.12.2026): acctApi (רווח והפסד, סיכום מע"מ וחבילה לרו"ח מהגיבוי בענן של העסק; שליחה מ-Gmail של העסק או שיתוף) – acct.js. מנהל בלבד
+Object.assign(exports, require('./acct'));
 // כלל שכר בכתב חופשי – שלב D (19.11.2026): payRuleAi – מנהל בלבד, עסק במבנה b, 50 פענוחים ביום לעסק; מחזיר רכיבים לאישור, לא שומר (payroll-ai.js + lib/pay-ai.js)
 Object.assign(exports, require('./payroll-ai'));
 // ספיישל פרינט – כרטיסיות הדפסה (29.11.2026, שלב 3): spCust, spCfgSet (מנהל), spLoad, spUse, spVoid (מנהל), spAdj (מנהל), spImport (מנהל).

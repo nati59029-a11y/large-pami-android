@@ -1246,6 +1246,14 @@ service cloud.firestore {
       return request.auth != null && exists(/databases/$(database)/documents/superadmins/$(request.auth.uid));
     }
 
+    // דוחות לרו"ח (20.12.2026, שלב 4א): בשורש – לארג' פעמי במצב legacy. שרת בלבד (functions/acct.js), כמו ב-b/{bizId}.
+    match /acctcfg/{id} {
+      allow read, create, update, delete: if false;
+    }
+    match /acctlog/{id} {
+      allow read, create, update, delete: if false;
+    }
+
     // superadmins: המשתמש קורא רק את המסמך של עצמו. כתיבה – רק בלוח הבקרה.
     match /superadmins/{userId} {
       allow get: if isSelf(userId);
@@ -3196,6 +3204,14 @@ service cloud.firestore {
         allow read, create, update, delete: if false;
       }
       match /clkcfg/{id} {
+        allow read, create, update, delete: if false;
+      }
+
+      // ----- דוחות לרו"ח – acct (20.12.2026, שלב 4א). הגדרות ויומן שליחות – שרת בלבד (functions/acct.js); האפליקציה רק דרך acctApi. -----
+      match /acctcfg/{id} {
+        allow read, create, update, delete: if false;
+      }
+      match /acctlog/{id} {
         allow read, create, update, delete: if false;
       }
 

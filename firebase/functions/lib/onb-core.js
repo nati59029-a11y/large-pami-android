@@ -162,7 +162,23 @@ function result(I, A, features) {
     const a = (texts.length ? 'תשובות בכתב:\n' + texts.join('\n') : '') + (dks.length ? (texts.length ? '\n' : '') + '"לא יודע" ב-' + dks.length + ' שאלות:\n' + dks.join('\n') : '');
     handle.set('txt', { key: 'txt', label: 'תשובות בכתב ו"לא יודע" לבדיקה', a: a.slice(0, 6000) });
   }
-  return { std: [...std.values()], paid: [...paid.values()], handle: [...handle.values()], cats: [...cats.values()], answered, shown: vis.length, dk: dks.length };
+  return { std: [...std.values()], paid: [...paid.values()], handle: [...handle.values()], cats: [...cats.values()], answered, shown: vis.length, dk: dks.length, acct: acctOf(I, A) }; // acct – שלב 4א: הגדרות מע"מ ורו"ח
 }
 
-module.exports = { STD, PAID, MANUAL, FN, ID_RE, TEXT_MAX, DK, load, order, parseCond, condOk, index, visible, cleanVal, result };
+// ---------- הגדרות לדוחות לרו"ח (שלב 4א, 20.12.2026) ----------
+// מתשובות של שאלות שמוצגות בלבד: g.002 (מעמד – patur = עוסק פטור), g.106 (תדירות מע"מ m1/m2), g.107 (הכנסות בלי מע"מ), g.113 (מייל הרו"ח).
+// מחזיר רק מה שנענה (בלי "לא יודע"). נשמר ב-acctcfg/main.onb – הגדרה שמנהל העסק שומר גוברת.
+const MAIL_RE = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$/;
+function acctOf(I, A) {
+  const { eff } = visible(I, A || {});
+  const o = {};
+  const v = (id) => (typeof eff[id] === 'string' && eff[id] !== DK ? eff[id] : '');
+  if (v('g.002') === 'patur') o.st = 'patur'; else if (['murshe', 'company', 'partner'].includes(v('g.002'))) o.st = 'murshe'; // עמותה / לא רשום – לא נקבע (ברירת המחדל)
+  if (['m1', 'm2'].includes(v('g.106'))) o.freq = v('g.106');
+  if (v('g.107')) o.nvInc = v('g.107') !== 'no';
+  const m = v('g.113').trim();
+  if (m && m.length <= 254 && MAIL_RE.test(m)) o.mail = m.toLowerCase();
+  return o;
+}
+
+module.exports = { acctOf, STD, PAID, MANUAL, FN, ID_RE, TEXT_MAX, DK, load, order, parseCond, condOk, index, visible, cleanVal, result };

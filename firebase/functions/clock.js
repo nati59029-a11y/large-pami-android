@@ -589,4 +589,4 @@ const wrap = (fn) => T.scoped(async (request) => {
 
 exports.clkApi = onCall({ secrets: [EC.KEY] }, wrap(api));
 // לבדיקות בלבד (לא נספר כפונקציה)
-Object.defineProperty(exports, '_core', { enumerable: false, value: { api: wrap(api), codeKey, O } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { api: wrap(api), codeKey, O, recsIn, staffAll } }); // recsIn/staffAll – גם לחבילה לרו"ח (acct.js, שלב 4א): דוח השעות החודשי

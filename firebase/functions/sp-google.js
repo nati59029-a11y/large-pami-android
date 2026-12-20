@@ -201,6 +201,13 @@ async function bizOk(bizId) {
   const biz = await T.loadBiz(bizId);
   return biz && biz.status === 'active' && biz.features && biz.features.sp === true && T.bizPrefix(biz) ? biz : null;
 }
+// חבילה לרו"ח (שלב 4א, 20.12.2026): אותה זרימה עם k:'acct' – בכל עסק פעיל (גם לארג' פעמי legacy), בלי תוספת sp. השמירה – acct.js (gmFinish)
+async function acctBizOk(bizId) {
+  const biz = await T.loadBiz(bizId);
+  return biz && biz.status === 'active' ? biz : null;
+}
+const okBiz = (st) => (st.k === 'acct' ? acctBizOk(st.biz) : bizOk(st.biz));
+const OFF_TXT = (st) => (st.k === 'acct' ? 'העסק לא פעיל.' : 'ספיישל פרינט לא פעיל בעסק.');
 const inBiz = (biz, fn) => T.runInBiz({ bizId: biz.bizId, prefix: T.bizPrefix(biz), biz }, fn);
 const stillMgr = async (db, uid) => (await db.doc('admins/' + uid).get()).exists;
 
@@ -213,8 +220,8 @@ async function handleCb(req, res) {
   const now = Date.now();
   const st = await takeOnce('sp_oauth/' + G.sha(state));
   if (!st || st.cf || !(st.exp > now) || typeof st.biz !== 'string' || typeof st.uid !== 'string') { logger.warn('sp-google: callback rejected', { reason: st ? 'expired' : 'unknown-state' }); return page(res, 400, 'הקישור לא תקין', BAD_LINK); }
-  const biz = await bizOk(st.biz);
-  if (!biz) return page(res, 403, 'אין הרשאה', 'ספיישל פרינט לא פעיל בעסק.');
+  const biz = await okBiz(st);
+  if (!biz) return page(res, 403, 'אין הרשאה', OFF_TXT(st));
   if (error) return page(res, 200, 'החיבור בוטל', 'לא ניתנה הרשאה, ושום דבר לא חובר.');
   if (!code || code.length > 2048 || !/^[\x21-\x7e]+$/.test(code)) return page(res, 400, 'הקישור לא תקין', 'חסר קוד הרשאה. התחילו שוב מהאפליקציה.');
   const r = await inBiz(biz, () => prepConnect(st, code, now, biz));
@@ -235,8 +242,10 @@ async function prepConnect(st, code, now, biz) {
     return FAIL(!gr.ok ? 'יש לאשר רק את הרשאת השליחה (ובלי לבטל אותה). התחילו שוב מהאפליקציה.' : !tk.rt ? 'Google לא החזירה הרשאה קבועה. התחילו שוב מהאפליקציה.' : 'לא התקבלה כתובת מייל מאומתת מ-Google.');
   }
   const p = G.newState(), path = 'sp_oauth/c_' + p.hash;
-  await getFirestore().doc(path).create({ cf: true, biz: bizId, uid: st.uid, addr, box: G.seal(keyOf(), bizId, path, { rt: tk.rt }), t: now, exp: now + G.STATE_TTL });
+  await getFirestore().doc(path).create(Object.assign({ cf: true, biz: bizId, uid: st.uid, addr, box: G.seal(keyOf(), bizId, path, { rt: tk.rt }), t: now, exp: now + G.STATE_TTL }, st.k === 'acct' ? { k: 'acct' } : {}));
   const bizName = (biz && biz.name) || bizId;
+  if (st.k === 'acct') return { code: 200, title: 'אישור חיבור', body: 'לחבר את ' + addr + ' לשליחת החבילה לרו"ח של "' + bizName + '"?',
+    form: { tok: p.state, action: cfg.redirect, yes: 'כן, לחבר', note: 'המערכת תוכל רק לשלוח מיילים מהכתובת הזו (לא לקרוא אותם), ורק כשמנהל לוחץ "שלח". אם לא ביקשת לחבר – לחצו "לא לחבר". כל מנהלי העסק מקבלים הודעה על החיבור.' } };
   return { code: 200, title: 'אישור חיבור', body: 'לחבר את ' + addr + ' לשליחת מיילים ללקוחות של "' + bizName + '"?',
     form: { tok: p.state, action: cfg.redirect, yes: 'כן, לחבר', note: 'המערכת תוכל רק לשלוח מיילים מהכתובת הזו (לא לקרוא אותם). אם לא ביקשת לחבר – לחצו "לא לחבר". כל מנהלי העסק מקבלים הודעה על החיבור.' } };
 }
@@ -250,8 +259,8 @@ async function handleConfirm(req, res) {
   const now = Date.now(), path = 'sp_oauth/c_' + G.sha(tok);
   const st = await takeOnce(path);
   if (!st || st.cf !== true || !(st.exp > now) || typeof st.biz !== 'string' || typeof st.uid !== 'string') { logger.warn('sp-google: confirm rejected', { reason: st ? 'expired' : 'unknown' }); return page(res, 400, 'הבקשה לא תקינה', BAD_LINK); }
-  const biz = await bizOk(st.biz);
-  if (!biz) return page(res, 403, 'אין הרשאה', 'ספיישל פרינט לא פעיל בעסק.');
+  const biz = await okBiz(st);
+  if (!biz) return page(res, 403, 'אין הרשאה', OFF_TXT(st));
   const r = await inBiz(biz, () => finishConnect(Object.assign({}, st, { path }), body.ok === '1', now));
   return page(res, r.code, r.title, r.body);
 }
@@ -264,6 +273,7 @@ async function finishConnect(st, yes, now) {
   const u = G.urls(), cfg = spCfg();
   const addr = await G.userEmail(u, await G.refresh(u, cfg, tok.rt)).catch(() => '');
   if (!addr || addr !== st.addr) { await safeRevoke(db, bizId, st.addr, tok.rt).catch(() => {}); return FAIL('לא התקבלה כתובת התיבה.'); }
+  if (st.k === 'acct') return require('./acct')._core.gmFinish(db, bizId, st, tok.rt, addr, now);
   // חיבור קודם: מוחלף. ביטול אצל Google – רק לכתובת אחרת (אותו חשבון – הביטול היה מבטל גם את החיבור החדש)
   const old = await db.doc(M.TOK).get();
   const cfgS = await db.doc('spcfg/main').get();

@@ -158,6 +158,8 @@ function applyNew(tx, db, { bizId, bizData, onbId, res, by, price, held }) {
     upd.onbCats = { id: onbId.slice(0, 20) + '-' + Date.now().toString(36), at: Date.now(), add };
   }
   tx.update(db.doc('b/' + bizId), upd);
+  // שלב 4א (20.12.2026): תדירות מע"מ, מעמד ומייל הרו"ח מהשאלון → acctcfg/main.onb (merge; הגדרה שמנהל העסק שמר – בשדות אחרים, וגוברת)
+  if (res.acct && typeof res.acct === 'object' && Object.keys(res.acct).length) tx.set(db.doc('b/' + bizId + '/acctcfg/main'), { onb: Object.assign({}, res.acct, { at: Date.now() }) }, { merge: true });
   tx.set(auditRef(bizId), auditData(by, 'onbApply', (on.length ? 'features ' + on.join(',') : 'no features') + '; cats ' + res.cats.length));
   queueItems(tx, db, { bizId, onbId, res, price, F });
   return on;
