@@ -77,6 +77,6 @@ ACT.helpShotView=async el=>{if(!SUP())return;el.disabled=true;try{const r=await 
  if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.shot||''))dlg(`<h3>צילום מסך</h3><img src="${r.shot}" alt="צילום המסך שצורף לפנייה" style="max-width:100%;max-height:65vh;display:block;margin:0 auto"><button class="btn g w" data-a="closeDlg" style="margin-top:10px">סגור</button>`);else toast('אין צילום')}
  catch(e){toast(e.message||'שגיאה')}finally{el.disabled=false}};
 {const s0=V.sa;if(s0)V.sa=function(){const r=s0.apply(this,arguments);try{if(r&&r.h&&SUP()&&r.h.includes('data-a="admNew"')&&!r.h.includes('data-v="helpQ"')){
- if(!X.adm&&!X.err&&!X.admBusy)admLoad();const n=X.adm&&X.adm.open?X.adm.open.length:0;
+ /* 20.12.2026: במסך הניהול לא קוראים לשרת (ui-mgmt) – המספר מוצג רק אחרי כניסה למסך פניות התמיכה */const n=X.adm&&X.adm.open?X.adm.open.length:0;
  r.h=r.h.replace('<button class="btn w" data-a="admNew">',()=>`<button class="btn g w" data-a="go" data-v="helpQ" style="margin-bottom:8px">פניות תמיכה${n?' ('+n+')':''}</button><button class="btn w" data-a="admNew">`)}}catch(e){}return r}}
 })();

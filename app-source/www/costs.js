@@ -32,4 +32,6 @@ FRM.costsBiz=async f=>{if(!SUP())return;const x=fd(f),pay=num(x.pay);if(Number.i
  const b=f.querySelector('button');b.disabled=true;try{await fnCall('costsApi',{op:'setBiz',bizId:f.dataset.id,pay,note:String(x.note||'')});toast('נשמר');X.d=null;rerender()}catch(e){toast(e.message||'שגיאה')}finally{b.disabled=false}};
 {const s0=V.sa;if(s0)V.sa=function(){const r=s0.apply(this,arguments);try{if(r&&r.h&&SUP()&&r.h.includes('data-a="admNew"')&&!r.h.includes('data-v="costs"'))
  r.h=r.h.replace('<button class="btn w" data-a="admNew">',()=>'<button class="btn g w" data-a="go" data-v="costs" style="margin-bottom:8px">עסקים ועלויות</button><button class="btn w" data-a="admNew">')}catch(e){}return r}}
+// 20.12.2026: הקובץ האחרון שעוטף את V.sa (עזרה, הדגמה, עלויות) – אם מסך הניהול כבר צויר לפני הטעינה, מציירים אותו שוב פעם אחת
+try{if(typeof cur==='function'&&cur().v==='sa'&&typeof rerender==='function')rerender()}catch(e){}
 })();

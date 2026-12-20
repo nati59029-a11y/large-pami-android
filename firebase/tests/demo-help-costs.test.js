@@ -331,19 +331,12 @@ describe('4. עסק ההדגמה: בלי חברים ובלי תוספות ששו
     assert.equal((await adm().collection('users').where('bizId', '==', DC.DEMO_BIZ).get()).size, 0);
   });
 
-  it('גם אם נוצר users/admins/staff לעסק ההדגמה – כללי Firestore מונעים גישה; רק מנהל־על קורא. והאיפוס מנקה אותם', async () => {
+  it('גם אם נוצר users/admins/staff לעסק ההדגמה (מסלולי ההוספה חסומים בשרת) – האיפוס מנקה אותם, ולא נוגע במשתמשי עסק אחר', async () => {
     await put('users/dm_ghost', { bizId: DC.DEMO_BIZ, role: 'admin', active: true, bizStatus: 'active', email: 'g@x.invalid', createdAt: 1 });
     await put(`b/${DC.DEMO_BIZ}/admins/dm_ghost`, { email: 'g@x.invalid' });
     await put(`b/${DC.DEMO_BIZ}/staff/dm_ghost2`, { name: 'רוח', active: true });
     await put('users/dm_ghost2', { bizId: DC.DEMO_BIZ, role: 'worker', active: true, bizStatus: 'active', email: 'g2@x.invalid', createdAt: 1 });
-    for (const u of ['dm_ghost', 'dm_ghost2']) {
-      const f = env.authenticatedContext(u, { email: u + '@x.example' }).firestore();
-      await assertFails(f.doc('b/' + DC.DEMO_BIZ).get());
-      await assertFails(f.doc(`b/${DC.DEMO_BIZ}/bk/meta`).get());
-    }
-    assert.ok((await env.authenticatedContext(SUPER, { email: 's@x.example' }).firestore().doc(`b/${DC.DEMO_BIZ}/bk/meta`).get()).exists);
-    // עסק רגיל לא הושפע מהכלל
-    assert.ok((await env.authenticatedContext(MGR, { email: 'm@x.example' }).firestore().doc('b/' + A).get()).exists);
+    // 20.12.2026: אין כלל Firestore נפרד להדגמה (מגבלת 1000 הביטויים) – ההגנה היא בשרת ובאיפוס
     const before = await allDocs();
     await put('users/dm_ghost3', { bizId: A, role: 'admin', active: true, bizStatus: 'active', email: 'g3@x.invalid', createdAt: 1 });
     const r = await call(D.api, SUPER, { op: 'reset' });

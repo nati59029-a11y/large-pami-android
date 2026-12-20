@@ -1881,6 +1881,7 @@ service cloud.firestore {
       function bizDoc() { return get(/databases/$(database)/documents/b/$(bizId)).data; }
       function bSuper() { return isSuper(); }
       function bActive() { return bizDoc().get('status', '') == 'active'; }
+      // עסק הדגמה (20.12.2026, שלב 5ב): אין כלל נפרד – בדיקה נוספת בכללי החברות עוברת את מגבלת 1000 הביטויים (47-hs). ההגנה בשרת: אי אפשר להוסיף חברים ל-demo-shop (business.js/invite-mail.js), והאיפוס מנקה users/admins/staff.
       function bIsAdmin() {
         return request.auth != null && exists(/databases/$(database)/documents/b/$(bizId)/admins/$(request.auth.uid));
       }
