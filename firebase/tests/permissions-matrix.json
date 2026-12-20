@@ -442,7 +442,7 @@
         "create-own-too-big":   "DDDDD",
         "create-own-not-binary":"DDDDD",
         "create-other":         "DDDDD",
-        "delete-own":           "DDDAA",
+        "delete-own":           "DDDDD",
         "delete-other":         "DDDDD"
       }
     },

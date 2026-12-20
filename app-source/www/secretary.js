@@ -800,7 +800,7 @@ ACT.secNRp=el=>{closeDlg();ACT.secRpOpen(el)};
 ACT.secNDoneD=el=>{closeDlg();ACT.secNDone(el)};
 /* 19.11.2026 (שלב 2): טיפול מיידי מתוך ההתראה – כפתור פעולה ראשי (זהב) בראש חלון הפרטים, וגם כשבב בשורה ברשימה. לפי סוג ההתראה ולפי הנתונים
    שהשרת כבר מחזיר (כותרת וגוף) – בלי שינוי בשרת ובלי שדות חדשים. כל פעולה עוברת דרך המסכים והפונקציות הקיימים של האפליקציה:
-   סגירת קופה (V.zc, ממולא מראש בסניף ובתאריך), "סמן כשולם" (חלון סגירת התשלום של האפליקציה – payDlg), תזרים (צ'קים), משימות באיחור, גיבוי (bkCloud),
+   סגירת קופה (V.zc, ממולא מראש בסניף ובתאריך), "סמן כשולם" (חלון סגירת התשלום של האפליקציה – payDlg), תזרים (צ'קים), משימות באיחור, גיבוי (abkRun – שלב 5א, הגיבוי המאוחד),
    ולשוניות המזכירה (מידע על העסק, יומן, חשבוניות, ווצאפ). שום דבר לא נשלח בלי לחיצה מפורשת. */
 const nCln=v=>String(v==null?'':v).replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g,'').replace(/\s+/g,' ').trim();/* כמו clean בשרת (sec-tools.js) */
 const nRegs=()=>{try{return typeof ZREG!=='undefined'&&ZREG?ZREG:{}}catch(e){return {}}};
@@ -834,7 +834,7 @@ function nAct(n){const typ=n.k==='emp'?'emp':n.k==='rem'?n.typ:'';const has=v=>t
  if(typ==='invLate')return{p:{l:'פתיחת החשבוניות באיחור',k:'due',v:'late'},s:[]};
  if(typ==='chk'&&has('cf')){const m=/(\d{4}-\d{2})-\d{2}/.exec(String(n.body||''));return{p:{l:'פתיחת התזרים (צ׳קים)',k:'cf',v:m?m[1]:''},s:[]}}
  if(typ==='task'&&has('tk'))return{p:{l:'פתיחת המשימות באיחור',k:'tk'},s:[]};
- if(typ==='backup'&&typeof bkCloud==='function'&&n.st!=='done'&&n.st!=='gone')return{p:{l:'גבה עכשיו',k:'bk'},s:[]};
+ if(typ==='backup'&&typeof abkRun==='function'&&n.st!=='done'&&n.st!=='gone')return{p:{l:'גבה עכשיו',k:'bk'},s:[]};
  if(typ==='fact')return{p:{l:'פתיחת המידע על העסק',k:'tab',v:'facts'},s:[]};
  if(typ==='cal')return{p:{l:'פתח ביומן',k:'cal',v:nCalDay(n)},s:[]};
  if(typ==='inv')return{p:{l:'פתיחת החשבוניות שהתקבלו',k:'tab',v:'inv'},s:[]};
@@ -858,7 +858,7 @@ ACT.secNA=el=>{const k=el.dataset.k,v=el.dataset.v||'',id=el.dataset.n||el.datas
  if(k==='due'){closeDlg();go('due',v==='late'?{late:1}:undefined);return}
  if(k==='cf'){closeDlg();go('cf',v||undefined);return}
  if(k==='tk'){closeDlg();try{TKT='late'}catch(e){}go('tk');return}
- if(k==='bk'){closeDlg();el.disabled=true;Promise.resolve(bkCloud(true)).then(r=>{if(r)nAuto(id,'✓ הגיבוי הושלם – ההתראה סומנה כטופלה',1800)}).catch(()=>{});return}
+ if(k==='bk'){closeDlg();el.disabled=true;Promise.resolve(abkRun('manual')).then(r=>{if(r)nAuto(id,'✓ הגיבוי הושלם – ההתראה סומנה כטופלה',1800)}).catch(()=>{});return}
  if(k==='tab')return nTab(v);
  if(k==='gset'){closeDlg();X.edit=0;X.mrv=0;X.rp=null;ACT.secSet();if(cur().v!=='sec')go('sec');let i=0;const f=()=>{const e=document.getElementById('secGSet');if(e)e.scrollIntoView({block:'start'});else if(++i<20)setTimeout(f,150)};setTimeout(f,50);return}
  if(k==='cal')return nTab('cal',()=>{if(/^\d{4}-\d{2}-\d{2}$/.test(v)){X.cd=v;X.cm=v.slice(0,7)}});

@@ -35,8 +35,9 @@ service firebase.storage {
       allow create, update: if isSelf(userId) && isStaff()
         && request.resource.size <= 50 * 1024 * 1024
         && request.resource.contentType == 'application/octet-stream';
-      // מחיקה – כדי שהאפליקציה תשמור רק 30 גרסאות אחרונות (שלב 5).
-      allow delete: if isSelf(userId) && isStaff();
+      // מחיקה: אסורה מהאפליקציה (שלב 5א, איחוד הגיבויים – כל גיבוי נשמר 90 יום). הניקוי נעשה רק בשרת (bizBkDaily, biz-backup.js),
+      // כדי שגם גרסה ישנה של האפליקציה (שמחקה מעבר ל-30 גרסאות) לא תמחק גיבויים.
+      allow delete: if false;
     }
 
     // עדכוני APK (app_releases/): ה-APK וקובץ הגרסה שלו, שתהליך הבנייה מעלה ב-main.
@@ -89,7 +90,7 @@ service firebase.storage {
       allow create, update: if isSelf(userId) && bStaff(bizId)
         && request.resource.size <= 50 * 1024 * 1024
         && request.resource.contentType == 'application/octet-stream';
-      allow delete: if isSelf(userId) && bStaff(bizId);
+      allow delete: if false; // שלב 5א: הניקוי רק בשרת (bizBkDaily) – כמו בשורש
     }
 
     // לוגו העסק: קריאה – חברי העסק. כתיבה ומחיקה – מנהל־על בלבד (עדכון חוזה 14; קריאה אחת: superadmins/{uid}).

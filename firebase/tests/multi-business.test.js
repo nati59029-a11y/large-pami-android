@@ -267,7 +267,8 @@ const ST_OPS = {
     list: { allow: S, run: (s, biz, uid) => s.ref(`${P(biz)}/app_backups/${uid}`).listAll() },
     create: { allow: S, run: (s, biz, uid) => up(s.ref(`${P(biz)}/app_backups/${uid}/${fresh()}.bin`), new Uint8Array([1, 2]), BIN) },
     update: { allow: S, run: async (s, biz, uid) => { await prepSt((a) => up(a.ref(`${P(biz)}/app_backups/${uid}/seed.bin`), new Uint8Array([1]), BIN)); return up(s.ref(`${P(biz)}/app_backups/${uid}/seed.bin`), new Uint8Array([2]), BIN); } },
-    delete: { allow: S, run: async (s, biz, uid) => { const f = fresh() + '.bin'; await prepSt((a) => up(a.ref(`${P(biz)}/app_backups/${uid}/${f}`), new Uint8Array([1]), BIN)); return s.ref(`${P(biz)}/app_backups/${uid}/${f}`).delete(); } },
+    // שלב 5א (איחוד הגיבויים): מחיקה מהאפליקציה אסורה לכולם – הניקוי (90 יום) רק בשרת, biz-backup.js
+    delete: { allow: NONE, run: async (s, biz, uid) => { const f = fresh() + '.bin'; await prepSt((a) => up(a.ref(`${P(biz)}/app_backups/${uid}/${f}`), new Uint8Array([1]), BIN)); return s.ref(`${P(biz)}/app_backups/${uid}/${f}`).delete(); } },
   },
   'Storage b/{bizId}/brand/logo': {
     get: { allow: S, run: async (s, biz) => { await prepSt((a) => up(a.ref(`${P(biz)}/brand/logo`), new Uint8Array([1]), PNG)); return s.ref(`${P(biz)}/brand/logo`).getMetadata(); } },
@@ -319,7 +320,7 @@ describe('ריבוי עסקים – טבלת בידוד: אוסף × פעולה 
       'chunks|update', 'tasks/c|update', 'appreq/p|update', 'mq/p|update', 'closings/p|update', 'deposits/p|update', 'yemot_lexicon|list', 'yemot_lexicon|delete',
       'yemot_items|get', 'yemot_items|list', 'yemot_items|create', 'yemot_items|update', 'yemot_items|delete',
       'private|get', 'private|list', 'private|create', 'private|update', 'private|delete', 'audit|update', 'audit|delete',
-      'Storage b/{bizId}/sec_tmp/{uid}/|get']);
+      'Storage b/{bizId}/sec_tmp/{uid}/|get', 'Storage b/{bizId}/app_backups/{uid}/|delete']); // app_backups delete: שלב 5א – הניקוי רק בשרת (כמו בשורש)
     assert.deepEqual(closed.filter((k) => !ok.has(k)), [], 'פעולה בלי אף בדיקת "מותר" שלא ברשימת הסגורות-בכוונה');
     assert.equal(TALLY.foreignDeny, TALLY.cells / 7 * 2, 'בכל תא: מנהל ועובד של העסק השני נחסמו');
   });

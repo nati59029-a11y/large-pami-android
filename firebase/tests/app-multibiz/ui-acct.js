@@ -47,7 +47,7 @@ const seedData = (page) => page.evaluate(() => {
   S.tx.push({ id: 'ac1', t: 'inc', cat: ci.id, date: '2026-11-02', amt: 1180 }, { id: 'ac2', t: 'exp', cat: cs.id, sub: 'acs1', date: '2026-11-02', amt: 590, kind: 'inv', pays: [{ id: 'p', d: '2026-12-01', a: 590, m: 'העברה' }] },
     { id: 'ac3', t: 'exp', cat: ce.id, date: '2026-11-02', amt: 300, plan: '2026-11', pays: [{ id: 'q', d: '2026-11-02', a: 300, m: 'העברה' }] }, { id: 'ac4', t: 'inc', cat: ci.id, date: '2026-10-05', amt: 2360 }, { id: 'ac5', t: 'exp', cat: cs.id, sub: 'acs1', date: '2026-10-06', amt: 1180, kind: 'inv', pays: [] });
   S.fixTpl = (S.fixTpl || []).filter((t) => t.id !== 'acf').concat([{ id: 'acf', sub: 'acs2', amt: 250, day: 10, name: 'חשמל בדיקה' }]);
-  S.lastCloudBackup = new Date().toISOString(); save();
+  save(); abkPut({ last: new Date().toISOString(), sig: abkSig(), err: '' }); // שלב 5א: הגיבוי הטרי = הקובץ המוצפן (abkGet), לא S.lastCloudBackup
 });
 
 (async () => {

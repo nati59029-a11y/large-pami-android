@@ -5,7 +5,7 @@
      V.acctPk  – חבילה לרו"ח: 6 סימונים, תקופה (ברירת מחדל – תקופת המע"מ האחרונה שהסתיימה), מייל הרו"ח, חיבור Gmail של העסק (שליחה בלבד),
                  "שלח לרו"ח" (אישור במסך: למי ומה) או "שתף מהטלפון" (קובץ zip). הקבצים נבנים בשרת (acctApi) מהגיבוי בענן של העסק – לפני כן מעדכנים את הגיבוי.
    החישוב במסך – מהנתונים במכשיר, באותה ליבה בדיוק כמו בשרת (acct-core.js). לא משנה רשומות ולא נוגע בדוחות הקיימים.
-   משתמש ב: V, ACT, CHG, S, SY, fnCall, esc, toast, dlg, closeDlg, go, cur, rerender, isA, ils, mfmt, NOWM, dfmt, ico, uid, bkCloud, MGK, catsOf. */
+   משתמש ב: V, ACT, CHG, S, SY, fnCall, esc, toast, dlg, closeDlg, go, cur, rerender, isA, ils, mfmt, NOWM, dfmt, ico, uid, abkRun, abkGet, abkSig, MGK, catsOf. */
 (function(){
 'use strict';
 if(typeof ACT==='undefined'||typeof V==='undefined'||typeof window.ACCTC==='undefined')return;
@@ -114,8 +114,9 @@ ACT.acctGmOff=()=>ask('לנתק את Gmail מהחבילה לרו"ח?',async()=>{
 const spec=()=>({from:X.pk.p.from,to:X.pk.p.to,inc:AC.KEYS.filter(k=>X.pk.inc.has(k)),mode:X.pl.mode});
 const busy=(m)=>{X.pk.busy=m?1:0;X.pk.msg=m||'';rr('acctPk')};
 /* הגיבוי בענן – מעדכנים לפני הבנייה (אם לא עודכן ב-10 הדקות האחרונות) */
-async function fresh(){const t=Date.parse(S.lastCloudBackup||'');if(Number.isFinite(t)&&Date.now()-t<10*60e3)return true;
- if(typeof bkCloud!=='function')return true;busy('מעדכן את הגיבוי בענן…');const ok=await bkCloud(false);return ok||new Promise(res=>{busy('');ask('עדכון הגיבוי בענן נכשל. להמשיך עם הגיבוי הקודם'+(S.lastCloudBackup?' (מ-'+new Date(S.lastCloudBackup).toLocaleString('he-IL')+')':'')+'?',()=>res(true),'כן, להמשיך');const d=document.getElementById('dlg');if(d)d.addEventListener('close',()=>setTimeout(()=>res(false),0),{once:true})})}
+/* שלב 5א (איחוד הגיבויים): הגיבוי בענן = הקובץ המוצפן (abkRun). השרת בונה את החבילה מהקובץ המוצפן החדש ביותר של העסק */
+async function fresh(){const lb=typeof abkGet==='function'?abkGet().last:'',t=Date.parse(lb||'');if(Number.isFinite(t)&&Date.now()-t<10*60e3&&(typeof abkSig!=='function'||abkGet().sig===abkSig()))return true;
+ if(typeof abkRun!=='function')return true;busy('מעדכן את הגיבוי בענן…');const ok=await abkRun('acct');return ok||new Promise(res=>{busy('');ask('עדכון הגיבוי בענן נכשל. להמשיך עם הגיבוי הקודם'+(lb?' (מ-'+new Date(lb).toLocaleString('he-IL')+')':'')+'?',()=>res(true),'כן, להמשיך');const d=document.getElementById('dlg');if(d)d.addEventListener('close',()=>setTimeout(()=>res(false),0),{once:true})})}
 ACT.acctGo=async el=>{const via=el.dataset.v==='mail'?'mail':'share',sp=spec();if(!sp.inc.length)return toast('סמנו לפחות פריט אחד');if(X.pk.busy)return;
  try{if(!(await fresh()))return busy('');busy('מכין את החבילה…');const r=await fnCall('acctApi',Object.assign({op:'build',via},sp));busy('');const m=r.man;
   const what=`<p class="note" style="margin:6px 0">תקופה: <b>${esc(pf({from:m.from,to:m.toM}))}</b><br>כולל: ${esc(m.inc.map(k=>AC.KEY_HE[k]).join(', '))}<br>${m.reports} דוחות ו-${m.files} קבצים · ${SZ(m.size)}${m.parts>1?' · '+m.parts+' חלקים':''}<br>לפי הגיבוי בענן מ-${esc(m.bkAt?new Date(m.bkAt).toLocaleString('he-IL'):'—')}${m.missing?'<br>'+m.missing+' קבצים לא נמצאו בגיבוי ולא ייכללו':''}</p>`;

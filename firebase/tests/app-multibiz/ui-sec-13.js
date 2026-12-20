@@ -225,10 +225,10 @@ const small = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(
   // --- גיבוי ---
   await notesTab(page); await openDlg(page, 'b1');
   check('גיבוי: כפתור "גבה עכשיו"', /גבה עכשיו/.test(await txt(page, '#secNAct')));
-  await page.evaluate(() => { window.__bk = 0; window.bkCloud = async (m) => { window.__bk++; return m === true; }; });
-  // bkCloud הוא פונקציה גלובלית – הקריאה מההתראה הולכת לפונקציה הקיימת. כאן היא מוחלפת במדומה, כדי לא לגבות באמת לענן בבדיקה
+  await page.evaluate(() => { window.__bk = 0; window.abkRun = async (m) => { window.__bk++; return m === 'manual'; }; });
+  // שלב 5א: abkRun (הגיבוי המאוחד) הוא פונקציה גלובלית – הקריאה מההתראה הולכת לפונקציה הקיימת. כאן היא מוחלפת במדומה, כדי לא לגבות באמת לענן בבדיקה
   await page.click('#secNAct [data-k=bk]'); await H.settle(page, 2600);
-  check('גיבוי: "גבה עכשיו" מפעיל את פונקציית הגיבוי הקיימת (bkCloud ידני), ואחרי הצלחה ההתראה מסומנת כטופלה', (await page.evaluate(() => window.__bk)) === 1 && all(bodies, 'secNotes', (b) => b.op === 'done' && b.id === 'b1').length === 1 && /הגיבוי הושלם/.test(await toasts(page)));
+  check('גיבוי: "גבה עכשיו" מפעיל את הגיבוי המאוחד (abkRun ידני), ואחרי הצלחה ההתראה מסומנת כטופלה', (await page.evaluate(() => window.__bk)) === 1 && all(bodies, 'secNotes', (b) => b.op === 'done' && b.id === 'b1').length === 1 && /הגיבוי הושלם/.test(await toasts(page)));
 
   check('בלי שגיאות JS', page.__errors.length === 0, page.__errors);
   await ctx.close();

@@ -11,14 +11,17 @@
 //   send  { ...build, reqId } → שליחה למייל הרו"ח השמור (לא כתובת מהקלט), מה-Gmail של העסק. עד 15MB לחלק, עד 5 חלקים (75MB) – מעבר לזה נדחה
 //                                 (too-big) ומציעים להוריד סימון או לקצר תקופה. בלי קישורי הורדה ציבוריים (החלטה: פיצול למיילים).
 //                                 אותו reqId שוב – לא נשלח שוב (dup). עד 10 שליחות ביום לעסק. כל שליחה / שיתוף – ביומן acctlog.
-// מקור הנתונים: הגיבוי האחרון בענן של העסק הזה בלבד (bk/meta + bk/d{gen}_N + bk/f_*, דרך T.tdb() – b/{bizId}/ או השורש בלארג' פעמי legacy).
-//   האפליקציה מעדכנת את הגיבוי לפני הבנייה (bkCloud). אין קריאה של שום נתיב מחוץ לעסק (בדיקה: acct.test.js – בידוד בין עסקים).
+// מקור הנתונים: הגיבוי האחרון בענן של העסק הזה בלבד – הקובץ המוצפן {prefix}app_backups/ (שלב 5א), ואם אין חדש ממנו – bk/meta + bk/d{gen}_N + bk/f_*
+//   (המנגנון הישן, דרך T.tdb() – b/{bizId}/ או השורש בלארג' פעמי legacy). האפליקציה מעדכנת את הגיבוי לפני הבנייה (abkRun). אין קריאה של שום נתיב מחוץ לעסק (בדיקה: acct.test.js – בידוד בין עסקים).
 //   שעון נוכחות: דוח שעות חודשי מ-clk (רק כשהתוספת clock דלוקה ובמבנה b).
 // אוספים (שרת בלבד, אין קריאה/כתיבה מהאפליקציה – חוקים סגורים בשורש וב-b/{bizId}): acctcfg/main, acctlog/{id}, private/acct_gsend.
 
 const { HttpsError } = require('firebase-functions/v2/https');
 const logger = require('firebase-functions/logger');
+const crypto = require('node:crypto');
+const { defineSecret } = require('firebase-functions/params');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { deriveBackupKey } = require('./lib/backupKey');
 const { onCall } = require('./lib/region');
 const { inputObject, requireStaff } = require('./lib/roles');
 const T = require('./lib/tenant');
@@ -32,7 +35,7 @@ const bad = (reason, msg) => new HttpsError('invalid-argument', msg, { reason })
 
 const TOK = 'private/acct_gsend';
 const CFG = 'acctcfg/main';
-const SECRETS = [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET];
+const SECRETS = [G.SEC_GOOGLE_KEY, G.GOOGLE_CLIENT_SECRET, defineSecret('BACKUP_MASTER_KEY')]; // BACKUP_MASTER_KEY – פענוח הגיבוי המוצפן (שלב 5א)
 const keyOf = () => G.sv(G.SEC_GOOGLE_KEY);
 const MB = 1024 * 1024;
 const PART = { mail: 15 * MB, share: 8 * MB };
@@ -172,7 +175,37 @@ function specOf(input) {
 }
 
 // ---------- הגיבוי בענן (של העסק הזה בלבד) ----------
+// שלב 5א (איחוד הגיבויים, 20.12.2026): המקור הראשי – הקובץ המוצפן התקין החדש ביותר של העסק ({prefix}app_backups/{uid}/…lpb, abkRun באפליקציה).
+// המפתח – אותו מפתח של getBackupKey למשתמש שבתיקייה, והשרת מפענח אותו כאן (AES-GCM, additionalData 'large-pami:'+uid).
+// bk/ (המנגנון שהתבטל) – רק כשאין קובץ מוצפן חדש יותר ממנו.
+const BKM = defineSecret('BACKUP_MASTER_KEY');
+async function loadAbk(prefix) {
+  const BB = require('./biz-backup')._core;
+  let list; try { list = await BB.appLatest(prefix, 3); } catch (e) { return null; }
+  for (const x of list) {
+    try {
+      const [buf] = await x.f.download();
+      const key = deriveBackupKey(BB.masterKey() || (() => { try { return BKM.value(); } catch (e) { return ''; } })(), x.uid);
+      const d = crypto.createDecipheriv('aes-256-gcm', key, buf.subarray(4, 16));
+      d.setAAD(Buffer.from('large-pami:' + x.uid, 'utf8'));
+      d.setAuthTag(buf.subarray(buf.length - 16));
+      const o = JSON.parse(Buffer.concat([d.update(buf.subarray(16, buf.length - 16)), d.final()]).toString('utf8'));
+      const data = o && o.data && typeof o.data === 'object' ? o.data : null;
+      if (!data) continue;
+      return { t: x.t, at: str(o.date, 40) || new Date(x.t).toISOString(), data, files: {}, inl: o.files && typeof o.files === 'object' ? o.files : {} };
+    } catch (e) { logger.warn('acct: encrypted backup unreadable', { name: e && e.name }); }
+  }
+  return null;
+}
 async function loadBk(db) {
+  const s = T.scope();
+  const ab = await loadAbk(s && typeof s.prefix === 'string' ? s.prefix : '');
+  let old = null;
+  try { old = await loadBkOld(db); } catch (e) { if (!ab) throw e; }
+  if (ab && (!old || !(Date.parse(old.at) > ab.t))) return ab;
+  return old;
+}
+async function loadBkOld(db) {
   const ms = await db.doc('bk/meta').get();
   if (!ms.exists) throw pre('no-backup', 'אין עדיין גיבוי בענן. מגבים לענן ומנסים שוב.');
   let m; try { m = JSON.parse(String(ms.get('data') || '{}')); } catch (e) { m = {}; }
@@ -185,12 +218,15 @@ async function loadBk(db) {
 }
 const MIME_EXT = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/gif': 'gif' };
 // קובץ מהגיבוי: רק לפי המפה שבגיבוי (fm[id] = { d: 'f_…', n }) – לא נתיב שמגיע מהקלט
-async function fileOf(db, fm, id) {
+async function fileOf(db, fm, id, inl) {
+  if (inl) return duFile(typeof inl[id] === 'string' ? inl[id] : '');
   const e = fm[id];
   if (!e || typeof e.d !== 'string' || !FD_RE.test(e.d) || !Number.isInteger(e.n) || e.n < 1 || e.n > 40) return null;
   const ss = await db.getAll(...Array.from({ length: e.n }, (_, k) => db.doc('bk/' + e.d + '_' + k)));
   if (ss.some((s) => !s.exists)) return null;
-  const du = ss.map((s) => String(s.get('data') || '')).join('');
+  return duFile(ss.map((s) => String(s.get('data') || '')).join(''));
+}
+function duFile(du) {
   const mm = /^data:([a-z0-9.+/-]{3,60})(?:;[a-z0-9=.-]+)*;base64,/i.exec(du.slice(0, 200));
   if (!mm) return null;
   const buf = Buffer.from(du.slice(mm[0].length), 'base64');
@@ -245,7 +281,7 @@ async function build(g, input, via) {
   // ברגע שיוצאים יותר מ-5 חלקים – "too-big", בלי לטעון את שאר הקבצים לזיכרון
   const TOO_BIG = () => pre('too-big', 'החבילה גדולה מדי (יותר מ-' + MAX_PARTS + ' חלקים). הורידו את סימון החשבוניות או בחרו תקופה קצרה יותר.');
   const addFile = async (id, name) => {
-    const f = await fileOf(g.db, bk.files, id); if (!f) { missing++; return; }
+    const f = await fileOf(g.db, bk.files, id, bk.inl); if (!f) { missing++; return; }
     if (gCur && gCur + f.buf.length > lim) { gN++; gCur = 0; }
     gCur += f.buf.length;
     if (gN > MAX_PARTS) throw TOO_BIG();

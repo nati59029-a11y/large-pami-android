@@ -422,6 +422,9 @@ Object.assign(exports, require('./pos-auth'), require('./pos-cash'), require('./
 // POS:M7 – קופה ש7: תפעול מכשירים (posOps: אישור/ניתוק מרחוק/מצב ציוד/יומן תקלות/התנגשויות/הזנה ידנית, posOpsWatch) וגיבוי (posBackup, posBackupDaily)
 Object.assign(exports, require('./pos-ops'));
 Object.assign(exports, require('./pos-backup'));
+// איחוד הגיבויים (שלב 5א, 20.12.2026): bizBk (מנהל העסק / מנהל־על – מצב, גיבוי שרת ידני, שחזור אוספי השרת), bizBkDaily (מתוזמנת – גיבוי שרת יומי לכל עסק
+// וניקוי 90 יום של app_backups/srv_backups; המנגנון הישן bk/ – רק אחרי 90 יום מיום האיחוד). biz-backup.js
+Object.assign(exports, require('./biz-backup'));
 // POS:W3 – קופה גל 3 (19.11.2026): אשראי במסוף מחובר – posCardCfg (מנהל־על), posCardStart, posCardStatus, posCardCancel (pos-card.js).
 // הספק מופשט (lib/pos-card-prov.js): מסוף מדומה עכשיו, CardCom אחרי שיגיע תיעוד. לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./pos-card'));
