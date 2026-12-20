@@ -86,6 +86,54 @@ describe('שעון נוכחות – חישוב (lib/clock-core.js)', () => {
     assert.deepEqual([d1.d, d1.net, d1.brk, d1.reg, d1.o1, d1.o2], ['2026-11-03', 630, 30, 516, 114, 0]);
     assert.equal(r[0].tot.net, 630 + 240);
   });
+
+  it('שעות נוספות שבועיות: מעל 42 שעות רגילות (משבוע ראשון) – 125%; שעות נוספות יומיות לא נספרות שוב; ימי השבוע מהחודש הקודם נצברים', () => {
+    const H1 = 3600000, cfg = CC.cfgOf({});
+    assert.equal(CC.wdOf('2026-11-01'), 0);
+    const day = (d, h) => ({ id: d, who: 'u1', in: CC.atHM(d, '08:00'), out: CC.atHM(d, '08:00') + h * H1, brk: [] });
+    // א׳–ה׳, 9 שעות ביום: בכל יום 516 רגילות + 24 ב-125%. רגילות בשבוע 2580 = 43 שעות → 60 דקות שבועיות ביום ה׳
+    const r = CC.monthRep(['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05'].map((d) => day(d, 9)), cfg, Date.now(), new Map())[0];
+    assert.deepEqual(r.days.map((x) => x.ow), [0, 0, 0, 0, 60]);
+    assert.deepEqual([r.tot.reg, r.tot.o1, r.tot.ow, r.tot.o2], [2520, 120, 60, 0]);
+    assert.equal(r.tot.pay, Math.round(2520 + (120 + 60) * 1.25));
+    // שבוע שמתחיל בחודש הקודם (א׳ 29.11): הימים של נובמבר נצברים אבל לא מוצגים בדוח של דצמבר
+    const x = CC.monthRep(['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'].map((d) => day(d, 9)), cfg, Date.now(), new Map(), '2026-12-01')[0];
+    assert.deepEqual(x.days.map((d) => d.d), ['2026-12-01', '2026-12-02', '2026-12-03']);
+    assert.equal(x.tot.days, 3); assert.equal(x.tot.ow, 60); assert.equal(x.tot.reg, 516 * 3 - 60);
+    // תקן שבועי שהוגדר (40)
+    const y = CC.monthRep(['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05'].map((d) => day(d, 9)), CC.cfgOf({ wkh: 40 }), Date.now(), new Map())[0];
+    assert.equal(y.tot.ow, 2580 - 2400);
+  });
+
+  it('יום מנוחה וחגים: ערב שבת מ-17:00 עד מוצ"ש 19:00 (ברירת מחדל) – 150%; חג שסומן – כל היום; לא נכנס לשעות הנוספות היומיות', () => {
+    const cfg = CC.cfgOf({});
+    assert.deepEqual([cfg.rd, cfg.rS, cfg.rE, cfg.rr, cfg.rest], [6, '17:00', '19:00', 1.5, true]);
+    const rec = (d, a, b, brk) => ({ id: d + a, who: 'u1', in: CC.atHM(d, a), out: CC.atHM(d, b), brk: brk || [] });
+    assert.equal(CC.wdOf('2026-11-06'), 5);
+    assert.equal(CC.restMin(rec('2026-11-06', '16:00', '20:00'), Date.now(), cfg), 180, 'שישי 16–20 → 3 שעות מנוחה');
+    assert.equal(CC.restMin(rec('2026-11-07', '18:00', '21:00'), Date.now(), cfg), 60, 'שבת 18–21 → שעה מנוחה');
+    assert.equal(CC.restMin(rec('2026-11-06', '17:00', '20:00', [{ s: CC.atHM('2026-11-06', '18:00'), e: CC.atHM('2026-11-06', '18:30') }]), Date.now(), cfg), 150, 'הפסקה בחלון לא נספרת');
+    assert.equal(CC.restMin(rec('2026-11-06', '16:00', '20:00'), Date.now(), CC.cfgOf({ rest: false })), 0, 'כבוי');
+    assert.equal(CC.restMin(rec('2026-11-04', '09:00', '13:00'), Date.now(), CC.cfgOf({ hol: ['2026-11-04'] })), 240, 'חג – כל היום');
+    assert.equal(CC.restMin(rec('2026-11-03', '20:00', '23:00'), Date.now(), CC.cfgOf({ hol: ['2026-11-04'] })), 0, 'ערב חג לא נספר (רק התאריך שסומן)');
+    // שישי 10:00–20:00: 600 נטו, 180 מנוחה → 420 רגילות (בלי 125%)
+    const r = CC.monthRep([rec('2026-11-06', '10:00', '20:00')], cfg, Date.now(), new Map())[0];
+    assert.deepEqual([r.tot.net, r.tot.rs, r.tot.reg, r.tot.o1, r.tot.o2], [600, 180, 420, 0, 0]);
+    assert.equal(r.tot.pay, Math.round(420 + 180 * 1.5));
+    assert.equal(r.days[0].recs[0].rs, 180);
+    // יום מנוחה אחר (ראשון) ושעות אחרות
+    const c2 = CC.cfgOf({ rd: 0, rS: '18:00', rE: '20:00' });
+    assert.equal(CC.restMin(rec('2026-11-07', '17:00', '23:00'), Date.now(), c2), 300);
+  });
+
+  it('דוח: דיווח פתוח וארוך מ-16 שעות מסומנים ברשומה', () => {
+    const t0 = CC.atHM('2026-11-03', '08:00'), H1 = 3600000;
+    const r = CC.monthRep([{ id: 'a', who: 'u1', in: t0, out: t0 + 20 * H1, brk: [] }, { id: 'b', who: 'u1', in: t0 + 21 * H1, out: null, brk: [] }], CC.cfgOf({}), t0 + 22 * H1, new Map())[0];
+    const L = r.days.flatMap((d) => d.recs);
+    assert.deepEqual(L.map((x) => [x.id, x.long, x.open]), [['a', true, false], ['b', false, true]]);
+    assert.equal(L[0].net, 16 * 60);
+    assert.deepEqual([r.tot.long, r.tot.open], [1, 1]);
+  });
 });
 
 describe('שעון נוכחות – clkApi', () => {
@@ -230,5 +278,85 @@ describe('שעון נוכחות – clkApi', () => {
     const c = await call(MGR, { op: 'setCfg', wk: 6, ot1: 3 });
     assert.equal(c.r.cfg.std, 8); assert.equal(c.r.cfg.ot1, 3);
     assert.equal((await call(MGR, { op: 'setCfg', std: 9 })).r.cfg.std, 9);
+    // סבב 2: תקן שבועי, יום מנוחה, חגים
+    const c2 = await call(MGR, { op: 'setCfg', wkh: 40, rest: true, rd: 6, rS: '16:30', rE: '19:30', rr: 2, hol: ['2026-12-25', '2026-12-24', '2026-12-25'] });
+    assert.deepEqual([c2.r.cfg.wkh, c2.r.cfg.rS, c2.r.cfg.rE, c2.r.cfg.rr, c2.r.cfg.hol], [40, '16:30', '19:30', 2, ['2026-12-24', '2026-12-25']]);
+    for (const bad of [{ wkh: 0 }, { rd: 7 }, { rS: '25:00' }, { hol: ['2026-13-01'] }, { hol: 'x' }, { rest: 'yes' }, { hol: Array.from({ length: 61 }, (_, i) => CC.addDay('2026-01-01', i)) }]) {
+      assert.equal(R(await call(MGR, Object.assign({ op: 'setCfg' }, bad))), 'bad-cfg', JSON.stringify(bad).slice(0, 40));
+    }
+    const c3 = await call(MGR, { op: 'setCfg', wkh: null, rr: null, hol: [] });
+    assert.deepEqual([c3.r.cfg.wkh, c3.r.cfg.rr, c3.r.cfg.hol], [42, 1.5, []]);
+  });
+
+  it('חפיפה: אישור בקשה / עריכה / הוספה שחופפים לדיווח קיים נדחים (overlap); הבקשה אפשר לדחות; נגיעה בקצה מותרת', async () => {
+    assert.equal(R(await call(MGR, { op: 'setEmp', uid: E1, on: true, m: { ph: true } })), 'ok');
+    const day = CC.dayKey(Date.now() - 2 * 24 * 3600000);
+    const a = await call(MGR, { op: 'edit', uid: E1, day, in: '10:00', out: '12:00', note: 'דיווח חסר' });
+    assert.equal(R(a), 'ok');
+    const rq = await call(E1, { op: 'req', day, in: '11:00', out: '13:00', note: 'שכחתי' });
+    assert.equal(R(rq), 'ok');
+    const x = await call(MGR, { op: 'ans', id: rq.r.id, ok: true });
+    assert.equal(R(x), 'overlap'); assert.match(x.msg, /לדחות את הבקשה/);
+    assert.equal((await get(`b/${A}/clkreq/${rq.r.id}`)).st, 'wait', 'הבקשה לא נתקעה – עדיין ממתינה');
+    assert.equal(R(await call(MGR, { op: 'ans', id: rq.r.id, ok: false, note: 'חופף' })), 'ok');
+    assert.equal((await get(`b/${A}/clkreq/${rq.r.id}`)).st, 'no');
+    assert.equal(R(await call(MGR, { op: 'edit', uid: E1, day, in: '10:00', out: '10:30', note: 'x' })), 'overlap', 'אותה דקה');
+    assert.equal(R(await call(MGR, { op: 'edit', uid: E1, day, in: '09:00', out: '10:30', note: 'x' })), 'overlap');
+    assert.equal(R(await call(MGR, { op: 'edit', uid: E1, day, in: '09:00', note: 'פתוח' })), 'overlap', 'דיווח פתוח שמתחיל לפני');
+    const b = await call(MGR, { op: 'edit', uid: E1, day, in: '12:00', out: '13:00', note: 'צמוד' });
+    assert.equal(R(b), 'ok', 'יציאה 12:00 וכניסה 12:00 – לא חפיפה');
+    assert.equal(R(await call(MGR, { op: 'edit', id: b.r.id, day, in: '11:30', out: '13:00', note: 'x' })), 'overlap', 'עריכה לתוך דיווח אחר');
+    assert.equal(R(await call(MGR, { op: 'edit', id: b.r.id, day, in: '12:10', out: '13:00', note: 'רק אני' })), 'ok', 'לא חופף עם עצמו');
+    // אישור בקשה לדיווח חדש באותה דקה שבה יש כבר דיווח (המזהה תפוס) – overlap ולא שגיאה כללית
+    const rq2 = await call(E1, { op: 'req', day, in: '10:00', out: '10:05', note: 'כפול' });
+    assert.equal(R(await call(MGR, { op: 'ans', id: rq2.r.id, ok: true })), 'overlap');
+    // בקשה שלא חופפת – מאושרת
+    const rq3 = await call(E1, { op: 'req', day, in: '14:00', out: '15:00', note: 'אחה"צ' });
+    assert.equal(R(await call(MGR, { op: 'ans', id: rq3.r.id, ok: true })), 'ok');
+    assert.equal((await all(`b/${A}/clk`)).length, 3);
+  });
+
+  it('תיקון שומר את ההפסקות (לא מסנן) ואת ההפסקות הקודמות ביומן; עובד שהשעון כבוי לו – לא שולח בקשה', async () => {
+    assert.equal(R(await call(MGR, { op: 'setEmp', uid: E1, on: true, m: { ph: true } })), 'ok');
+    const i = await call(E1, { op: 'punch', act: 'in' });
+    for (const act of ['bs', 'be', 'out']) assert.equal(R(await call(E1, { op: 'punch', act })), 'ok', act);
+    const b0 = (await get(`b/${A}/clk/${i.r.id}`)).brk;
+    assert.equal(b0.length, 1);
+    const day = CC.dayKey(Date.now() - 24 * 3600000);
+    assert.equal(R(await call(MGR, { op: 'edit', id: i.r.id, day, in: '08:00', out: '09:00', note: 'שעות שגויות' })), 'ok');
+    const d = await get(`b/${A}/clk/${i.r.id}`);
+    assert.deepEqual(d.brk, b0, 'ההפסקות לא נמחקו');
+    assert.deepEqual(d.fix[0].brk, b0, 'ההפסקות הקודמות ביומן');
+    const rep = await call(MGR, { op: 'rep', m: day.slice(0, 7), uid: E1 });
+    const r = rep.r.emps[0].days.find((x) => x.d === day).recs.find((x) => x.id === i.r.id);
+    assert.equal(r.brk, 0, 'הפסקה מחוץ לטווח החדש לא נספרת (recMin חותך)'); assert.equal(r.net, 60);
+    assert.equal(R(await call(MGR, { op: 'setEmp', uid: E2, on: false })), 'ok');
+    assert.equal(R(await call(E2, { op: 'req', day, in: '08:00', out: '09:00', note: 'x' })), 'not-on');
+  });
+
+  it('טאבלט: מונה לפי מכשיר (dev) – טאבלט נעול לא נועל טאבלט אחר; התראה למנהלים בנעילה; עובד לא פעיל – "לא פעיל"', async () => {
+    assert.equal(R(await call(MGR, { op: 'setEmp', uid: E1, on: true, m: { tab: true }, code: '25801' })), 'ok');
+    assert.equal(R(await call(MGR, { op: 'setEmp', uid: E2, on: true, m: { tab: true }, code: '36912' })), 'ok');
+    await put(`b/${A}/staff/${MGR}`, { pushTokens: ['tok-m'] });
+    const sent = [];
+    CK.O.send = async (toks, msg, o) => { sent.push({ toks, msg, o }); return toks.map((token) => ({ token, ok: true })); };
+    try {
+      const DA = 'devAAAA1111', DB = 'devBBBB2222';
+      assert.equal(R(await call(MGR, { op: 'tabWho', code: '25801', br: 'br_a', dev: 'x' })), 'bad-input', 'מזהה מכשיר לא תקין');
+      let last;
+      for (let n = 0; n < 5; n++) last = await call(MGR, { op: 'tabWho', code: '4' + String(700 + n), br: 'br_a', dev: DA });
+      assert.equal(R(last), 'code-locked'); assert.doesNotMatch(last.msg, /בכל העסק/);
+      assert.equal(R(await call(MGR, { op: 'tabWho', code: '25801', br: 'br_a', dev: DA })), 'code-locked', 'טאבלט א׳ נעול');
+      const w = await call(MGR, { op: 'tabWho', code: '25801', br: 'br_b', dev: DB });
+      assert.equal(R(w), 'ok', 'טאבלט ב׳ לא נעול'); assert.equal(w.r.name, 'דנה');
+      assert.equal(sent.length, 1, 'התראה אחת למנהלים'); assert.deepEqual(sent[0].toks, ['tok-m']);
+      assert.equal(sent[0].msg.k, 'clk'); assert.match(sent[0].msg.title, /ננעל/); assert.equal(sent[0].o.bizId, A);
+      assert.ok(await get(`b/${A}/clkcfg/f_d_${DA}`)); assert.equal(await get(`b/${A}/clkcfg/f_u_${MGR}`), null);
+      // עובד שהושבת
+      await put(`b/${A}/staff/${E2}`, { active: false });
+      const x = await call(MGR, { op: 'tabWho', code: '36912', br: 'br_a', dev: DB });
+      assert.equal(R(x), 'no-user'); assert.match(x.msg, /לא פעיל/);
+      assert.equal(R(await call(MGR, { op: 'tab', code: '36912', act: 'in', br: 'br_a', dev: DB })), 'no-user');
+    } finally { CK.O.send = null; }
   });
 });

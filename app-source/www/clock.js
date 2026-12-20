@@ -102,10 +102,10 @@ function tabRep(){if(!C.m)C.m=nowM();
  if(!C.rep||C.repM!==C.m){if(!C.ld.rep)repLoad();return h+wait()}
  const E=C.rep.emps||[],c=C.rep.cfg||{};
  h+=`<div class="row" style="gap:8px;margin-bottom:8px"><button class="btn g grow" ${big} data-a="clkExp" data-v="xlsx">ייצוא לאקסל</button><button class="btn g grow" ${big} data-a="clkExp" data-v="pdf">ייצוא ל-PDF</button></div><button class="btn g w" ${big} data-a="clkAdd">+ הוספת דיווח חסר לעובד</button>
- <p class="note">תקן יומי ${c.std} שעות · ${c.ot1} השעות הבאות ${Math.round(c.r1*100)}% · מעבר ${Math.round(c.r2*100)}%. הפסקות לא נספרות. (לא מאומת – לבדוק מול רו"ח)</p>`;
+ <p class="note">תקן יומי ${c.std} שעות · ${c.ot1} השעות הבאות ${Math.round(c.r1*100)}% · מעבר ${Math.round(c.r2*100)}%. מעל ${c.wkh} שעות בשבוע – ${Math.round(c.r1*100)}%.${c.rest?` מנוחה (${esc(DN[c.rd]||'')}) וחגים – ${Math.round(c.rr*100)}%.`:''} הפסקות לא נספרות. (לא מאומת – לבדוק מול רו"ח)</p>`;
  if(!E.length)return h+'<div class="empty">אין דיווחים בחודש הזה</div>';
- return h+E.map(e=>`<details class="card" style="padding:10px 14px"><summary style="cursor:pointer;list-style:none;min-height:44px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>${esc(e.name)}</b><span>${dur(e.tot.net)} שעות</span></div><small class="note">${e.tot.days} ימים · רגילות ${dur(e.tot.reg)} · 125% ${dur(e.tot.o1)} · 150% ${dur(e.tot.o2)}${e.tot.open?' · <span style="color:var(--bad)">דיווח פתוח</span>':''}${e.tot.long?' · <span style="color:var(--bad)">דיווח ארוך מ-16 שעות</span>':''}</small></summary>
- ${e.days.map(d=>`<div class="sec"><h3>${DN[dow(d.d)]} ${esc(dm(d.d))} · ${dur(d.net)}${d.o1||d.o2?` <small>(125%: ${dur(d.o1)}${d.o2?' · 150%: '+dur(d.o2):''})</small>`:''}</h3></div>`+d.recs.map(r=>recRow(r,'clkEdit')).join('')).join('')}
+ return h+E.map(e=>`<details class="card" style="padding:10px 14px"><summary style="cursor:pointer;list-style:none;min-height:44px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>${esc(e.name)}</b><span>${dur(e.tot.net)} שעות</span></div><small class="note">${e.tot.days} ימים · רגילות ${dur(e.tot.reg)} · 125% ${dur(e.tot.o1)} · 150% ${dur(e.tot.o2)}${e.tot.ow?' · שבועיות '+dur(e.tot.ow):''}${e.tot.rs?' · מנוחה/חג '+dur(e.tot.rs):''}${e.tot.open?' · <span style="color:var(--bad)">דיווח פתוח</span>':''}${e.tot.long?' · <span style="color:var(--bad)">דיווח ארוך מ-16 שעות</span>':''}</small></summary>
+ ${e.days.map(d=>`<div class="sec"><h3>${DN[dow(d.d)]} ${esc(dm(d.d))} · ${dur(d.net)}${d.o1||d.o2||d.ow||d.rs?` <small>(${[d.o1?'125%: '+dur(d.o1):'',d.o2?'150%: '+dur(d.o2):'',d.ow?'שבועיות: '+dur(d.ow):'',d.rs?'מנוחה/חג: '+dur(d.rs):''].filter(Boolean).join(' · ')})</small>`:''}</h3></div>`+d.recs.map(r=>recRow(r,'clkEdit')).join('')).join('')}
  <div class="row" style="gap:8px;margin-top:8px"><button class="btn s g grow" ${big} data-a="clkExp" data-v="xlsx" data-u="${esc(e.uid)}">אקסל לעובד</button><button class="btn s g grow" ${big} data-a="clkExp" data-v="pdf" data-u="${esc(e.uid)}">PDF לעובד</button></div></details>`).join('')}
 function tabReq(){if(!C.reqs){reqLoad();return wait()}
  if(!C.reqs.length)return'<div class="empty">אין בקשות תיקון שממתינות ✓</div>';
@@ -115,10 +115,15 @@ function tabEmp(){if(!C.emps){if(!C.ld.emp)empLoad();return wait()}
  return'<p class="note">בעל העסק קובע לכל עובד: האם השעון פעיל, ואיך מותר לו לדווח. קוד אישי (4–6 ספרות) – לדיווח בטאבלט של הסניף.</p>'+C.emps.map(e=>`<button class="li" data-a="clkEmpEd" data-uid="${esc(e.uid)}" style="width:100%;font:inherit;color:inherit;text-align:inherit;cursor:pointer"><div class="m"><b>${esc(e.name)}${e.mgr?' <small>(מנהל)</small>':''}</b><small>${e.on?esc(modeTxt(e)):'השעון כבוי'}${e.hasCode?' · יש קוד':''}</small></div><span class="tag ${e.on?'t3':''}">${e.on?'פעיל':'כבוי'}</span></button>`).join('')}
 function tabCfg(){if(!C.cfg){if(!C.ld.cfg)cfgLoad();return wait()}
  const c=C.cfg.cfg,brs=C.cfg.brs||[];
- let h=`<form class="card" data-f="clkCfgF"><b>שעות נוספות</b><p class="note">(לא מאומת – לבדוק מול רו"ח) ברירת המחדל: יום עבודה 8.6 שעות בשבוע של 5 ימים, 8 בשבוע של 6 ימים; שעתיים ראשונות מעל התקן 125%, ומעבר 150%. בלי חישוב שבועי, שבת וחג.</p>
+ let h=`<form class="card" data-f="clkCfgF"><b>שעות נוספות</b><p class="note">(לא מאומת – לבדוק מול רו"ח) ברירת המחדל: יום עבודה 8.6 שעות בשבוע של 5 ימים, 8 בשבוע של 6 ימים; שעתיים ראשונות מעל התקן 125%, ומעבר 150%; שעות רגילות מעל 42 בשבוע (מיום ראשון) – 125%; עבודה ביום המנוחה ובחגים שסימנתם – 150%. שעות המנוחה הן הערכה קבועה שאתם קובעים (כניסת/צאת שבת משתנות).</p>
  <label class="f"><span>ימי עבודה בשבוע</span><select name="wk"><option value="5"${c.wk===5?' selected':''}>5 ימים</option><option value="6"${c.wk===6?' selected':''}>6 ימים</option></select></label>
- <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${fld('תקן יומי (שעות)','std',String(c.std),'number','step="0.1" min="1" max="12" inputmode="decimal"')}${fld('שעות ב-125%','ot1',String(c.ot1),'number','step="0.5" min="0" max="12" inputmode="decimal"')}${fld('אחוז ראשון','r1',String(Math.round(c.r1*100)),'number','min="100" max="300" inputmode="numeric"')}${fld('אחוז שני','r2',String(Math.round(c.r2*100)),'number','min="100" max="400" inputmode="numeric"')}</div>
- <div class="row"><button class="btn grow" ${big}>שמירה</button><button type="button" class="btn g grow" ${big} data-a="clkStd0">ברירת מחדל</button></div></form>`;
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${fld('תקן יומי (שעות)','std',String(c.std),'number','step="0.1" min="1" max="12" inputmode="decimal"')}${fld('שעות ב-125%','ot1',String(c.ot1),'number','step="0.5" min="0" max="12" inputmode="decimal"')}${fld('אחוז ראשון','r1',String(Math.round(c.r1*100)),'number','min="100" max="300" inputmode="numeric"')}${fld('אחוז שני','r2',String(Math.round(c.r2*100)),'number','min="100" max="400" inputmode="numeric"')}${fld('תקן שבועי (שעות)','wkh',String(c.wkh),'number','step="0.5" min="1" max="80" inputmode="decimal"')}${fld('אחוז מנוחה וחג','rr',String(Math.round(c.rr*100)),'number','min="100" max="400" inputmode="numeric"')}</div>
+ <label class="cb" style="min-height:44px;display:flex;align-items:center;gap:8px"><input type="checkbox" name="rest" value="1"${c.rest?' checked':''}> חישוב יום מנוחה</label>
+ <label class="f"><span>יום המנוחה</span><select name="rd">${DN.map((x,i)=>`<option value="${i}"${c.rd===i?' selected':''}>יום ${x}</option>`).join('')}</select></label>
+ <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${fld('מתחיל ערב קודם בשעה','rS',c.rS,'time','')}${fld('נגמר ביום המנוחה בשעה','rE',c.rE,'time','')}</div>
+ <div class="row"><button class="btn grow" ${big}>שמירה</button><button type="button" class="btn g grow" ${big} data-a="clkStd0">ברירת מחדל</button></div></form>
+ <div class="card"><b>חגים (כל היום ב-${Math.round(c.rr*100)}%)</b><p class="note">החגים לא מחושבים לבד – סמנו כאן את התאריכים (עד 60).</p>${(c.hol||[]).map(d=>`<span class="chip on" style="display:inline-flex;align-items:center;gap:6px;margin:2px">${esc(dm(d))}<button type="button" class="btn s g" style="min-height:36px" data-a="clkHolDel" data-v="${esc(d)}" aria-label="הסרה">✕</button></span>`).join('')||'<p class="note">לא סומנו חגים.</p>'}
+ <div class="row" style="gap:8px;margin-top:8px"><input type="date" id="clk-hol" class="grow" style="min-height:48px"><button type="button" class="btn g" ${big} data-a="clkHolAdd">הוספה</button></div></div>`;
  h+=`<div class="sec"><h3>מיקום הסניפים</h3></div><p class="note">לעובד שמדווח "טלפון עם מיקום": הדיווח מתקבל רק עד 100 מטר מהנקודה. עמדו בסניף ולחצו "השתמש במיקום הנוכחי". הבדיקה לא חסינה לזיוף מיקום בטלפון.</p>`+brs.map(b=>{const p=c.pts&&c.pts[b.id];return`<div class="li" style="cursor:default;flex-wrap:wrap"><div class="m"><b>${esc(b.name)}</b><small>${p?'נקבע ✓':'לא נקבע'}</small></div><button class="btn s g" ${big} data-a="clkPt" data-br="${esc(b.id)}">השתמש במיקום הנוכחי</button>${p?`<button class="btn s r" ${big} data-a="clkPtDel" data-br="${esc(b.id)}">מחיקה</button>`:''}</div>`}).join('');
  h+=`<div class="sec"><h3>מכשיר שעון נוכחות (טאבלט)</h3></div><div class="card"><p class="note" style="margin-top:0">המכשיר הזה יציג מסך מלא עם מקלדת ספרות. עובד מקיש את הקוד האישי ובוחר כניסה, יציאה או הפסקה. הדיווח נשמר עם הסניף שנבחר. כדי לצאת ממצב השעון צריך את הקוד האישי שלך (קובעים אותו בלשונית "עובדים").</p>
  <label class="f"><span>סניף</span><select id="clk-tab-br">${brs.map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select></label><button class="btn w" ${big} data-a="clkTabOn">הפוך מכשיר זה לשעון נוכחות</button></div>`;
@@ -151,10 +156,13 @@ FRM.clkEmpF=async f=>{const x=fd(f),u=f.dataset.uid,b=f.querySelector('button');
  if(d.on&&!d.m.ph&&!d.m.gps&&!d.m.tab)return toast('בחרו לפחות אופן דיווח אחד');
  b.disabled=true;try{const r=await fnCall('clkApi',d),e=(C.emps||[]).find(y=>y.uid===u);if(e)Object.assign(e,{on:r.on,m:r.m,hasCode:r.hasCode});closeDlg();toast('נשמר');if(u===SY.uid)C.me=null;rerender()}catch(e){err(e)}finally{b.disabled=false}};
 FRM.clkCfgF=async f=>{const x=fd(f),b=f.querySelector('button'),n=v=>Number(String(v).replace(',','.'));
- const d={op:'setCfg',wk:+x.wk,std:n(x.std),ot1:n(x.ot1),r1:n(x.r1)/100,r2:n(x.r2)/100};
- if(![d.std,d.ot1,d.r1,d.r2].every(Number.isFinite))return toast('מספר לא תקין');
+ const d={op:'setCfg',wk:+x.wk,std:n(x.std),ot1:n(x.ot1),r1:n(x.r1)/100,r2:n(x.r2)/100,wkh:n(x.wkh),rr:n(x.rr)/100,rest:!!x.rest,rd:+x.rd,rS:x.rS,rE:x.rE};
+ if(![d.std,d.ot1,d.r1,d.r2,d.wkh,d.rr].every(Number.isFinite))return toast('מספר לא תקין');
  b.disabled=true;try{C.cfg=await fnCall('clkApi',d);C.rep=null;toast('נשמר');rerender()}catch(e){err(e)}finally{b.disabled=false}};
-ACT.clkStd0=async()=>{try{C.cfg=await fnCall('clkApi',{op:'setCfg',std:null,ot1:null,r1:null,r2:null});C.rep=null;toast('הוחזרו ברירות המחדל');rerender()}catch(e){err(e)}};
+ACT.clkStd0=async()=>{try{C.cfg=await fnCall('clkApi',{op:'setCfg',std:null,ot1:null,r1:null,r2:null,wkh:null,rr:null,rest:true,rd:6,rS:'17:00',rE:'19:00'});C.rep=null;toast('הוחזרו ברירות המחדל');rerender()}catch(e){err(e)}};
+const holSet=async L=>{try{C.cfg=await fnCall('clkApi',{op:'setCfg',hol:L});C.rep=null;rerender()}catch(e){err(e)}};
+ACT.clkHolAdd=()=>{const i=document.getElementById('clk-hol'),v=i?i.value:'',L=(C.cfg&&C.cfg.cfg.hol)||[];if(!/^\d{4}-\d{2}-\d{2}$/.test(v))return toast('בחרו תאריך');if(L.includes(v))return toast('התאריך כבר ברשימה');if(L.length>=60)return toast('אפשר עד 60 תאריכים');holSet(L.concat([v]))};
+ACT.clkHolDel=el=>{const v=el.dataset.v,L=((C.cfg&&C.cfg.cfg.hol)||[]).filter(d=>d!==v);holSet(L)};
 ACT.clkPt=async el=>{const br=el.dataset.br;el.disabled=true;try{toast('בודק מיקום…');const p=await getPos();if(Number.isFinite(p.accuracy)&&p.accuracy>100)toast('דיוק המיקום נמוך ('+Math.round(p.accuracy)+' מ׳). מומלץ לנסות שוב ליד חלון');
  C.cfg=await fnCall('clkApi',{op:'setPt',br,lat:p.latitude,lng:p.longitude});toast('מיקום הסניף נשמר');rerender()}catch(e){err(e)}finally{el.disabled=false}};
 ACT.clkPtDel=el=>{const br=el.dataset.br;ask('למחוק את מיקום הסניף? עובדים עם "טלפון עם מיקום" לא יוכלו לדווח עד שייקבע מחדש.',async()=>{try{C.cfg=await fnCall('clkApi',{op:'setPt',br,del:true});rerender()}catch(e){err(e)}})};
@@ -162,14 +170,15 @@ ACT.clkPtDel=el=>{const br=el.dataset.br;ask('למחוק את מיקום הסנ�
 /* ---------- ייצוא (הייצוא הקיים של השכר: PayOut._xlsx / PayOut._pdf – אותה שמירה/שיתוף) ---------- */
 ACT.clkExp=async el=>{const fmt=el.dataset.v,u=el.dataset.u||'',P=window.PayOut;if(!C.rep||!P||typeof P._xlsx!=='function'||typeof P._pdf!=='function')return toast('הייצוא לא זמין');
  const E=(C.rep.emps||[]).filter(e=>!u||e.uid===u),m=C.rep.m,c=C.rep.cfg||{};if(!E.length)return toast('אין דיווחים לייצוא');
- const head=['עובד','תאריך','יום','כניסה','יציאה','הפסקות (דק׳)','נטו','רגילות','125%','150%','סניף','אופן'];
- const rows=[];E.forEach(e=>e.days.forEach(d=>d.recs.forEach((r,i)=>rows.push([e.name,dm(d.d),DN[dow(d.d)],hm(r.in),r.out?hm(r.out):'פתוח',r.brk,dur(r.net),i===d.recs.length-1?dur(d.reg):'',i===d.recs.length-1?dur(d.o1):'',i===d.recs.length-1?dur(d.o2):'',r.br?brN(r.br):'',SRC[r.src]||'']))));
- const sums=E.map(e=>[e.name,e.tot.days,dur(e.tot.net),dur(e.tot.reg),dur(e.tot.o1),dur(e.tot.o2)]);
+ const head=['עובד','תאריך','יום','כניסה','יציאה','הפסקות (דק׳)','נטו','רגילות','125%','150%','שבועיות','מנוחה/חג','סניף','אופן','הערה'];
+ const mk=r=>[r.open?'דיווח פתוח – בלי יציאה':'',r.long?'מעל 16 שעות – נספרו 16':''].filter(Boolean).join('; ');
+ const rows=[];E.forEach(e=>e.days.forEach(d=>d.recs.forEach((r,i)=>{const L=i===d.recs.length-1;rows.push([e.name,dm(d.d),DN[dow(d.d)],hm(r.in),r.out?hm(r.out):'פתוח',r.brk,dur(r.net),L?dur(d.reg):'',L?dur(d.o1):'',L?dur(d.o2):'',L?dur(d.ow):'',dur(r.rs),r.br?brN(r.br):'',SRC[r.src]||'',mk(r)])})));
+ const sums=E.map(e=>[e.name,e.tot.days,dur(e.tot.net),dur(e.tot.reg),dur(e.tot.o1),dur(e.tot.o2),dur(e.tot.ow),dur(e.tot.rs),(e.tot.open?e.tot.open+' פתוחים ':'')+(e.tot.long?e.tot.long+' מעל 16 שעות':'')]);
  const pfx=(typeof bzFP==='function'?bzFP():'')+'Attendance_'+m+(u?'_'+String(u).slice(0,8):'');
- const note='תקן יומי '+c.std+' שעות; '+c.ot1+' שעות ב-'+Math.round(c.r1*100)+'%, מעבר '+Math.round(c.r2*100)+'%. הפסקות לא נספרות. (לא מאומת – לבדוק מול רו"ח)';
- try{if(fmt==='xlsx')await P._xlsx(pfx,{'פירוט':[head].concat(rows),'סיכום':[['עובד','ימים','סה"כ','רגילות','125%','150%']].concat(sums).concat([[],[note]])});
+ const note='תקן יומי '+c.std+' שעות; '+c.ot1+' שעות ב-'+Math.round(c.r1*100)+'%, מעבר '+Math.round(c.r2*100)+'%; מעל '+c.wkh+' שעות בשבוע – '+Math.round(c.r1*100)+'%'+(c.rest?'; מנוחה וחגים – '+Math.round(c.rr*100)+'%':'')+'. הפסקות לא נספרות. (לא מאומת – לבדוק מול רו"ח)';
+ try{if(fmt==='xlsx')await P._xlsx(pfx,{'פירוט':[head].concat(rows),'סיכום':[['עובד','ימים','סה"כ','רגילות','125%','150%','שבועיות','מנוחה/חג','לבדיקה']].concat(sums).concat([[],[note]])});
   else await P._pdf(pfx,{title:'דוח שעות – '+mf(m),meta:[['עובדים',E.length],['הערה',note]],cols:[{h:'עובד',w:3},{h:'תאריך',w:2},{h:'כניסה',w:1.4},{h:'יציאה',w:1.4},{h:'הפסקה',w:1.2},{h:'נטו',w:1.2},{h:'125%',w:1.2},{h:'150%',w:1.2}],
-   rows:rows.map(r=>[r[0],r[1]+' '+r[2],r[3],r[4],r[5],r[6],r[8],r[9]]),blocks:[{title:'סיכום',lines:E.map(e=>[e.name+' · '+e.tot.days+' ימים',dur(e.tot.net)+' שעות (125%: '+dur(e.tot.o1)+', 150%: '+dur(e.tot.o2)+')',true])}]})}catch(e){err(e)}};
+   rows:rows.map(r=>[r[0],r[1]+' '+r[2],r[3],r[4]+(r[14]&&r[4]!=='פתוח'?' ⚠':''),r[5],r[6],r[8],r[9]]),blocks:[{title:'סיכום',lines:E.map(e=>[e.name+' · '+e.tot.days+' ימים',dur(e.tot.net)+' שעות (125%: '+dur(e.tot.o1)+', 150%: '+dur(e.tot.o2)+(e.tot.ow?', שבועיות: '+dur(e.tot.ow):'')+(e.tot.rs?', מנוחה/חג: '+dur(e.tot.rs):'')+')'+(e.tot.open||e.tot.long?' · לבדיקה: '+(e.tot.open?e.tot.open+' פתוחים ':'')+(e.tot.long?e.tot.long+' מעל 16 שעות (⚠)':''):''),true])}]})}catch(e){err(e)}};
 
 /* ---------- "לטיפול" הכללי: בקשות תיקון שממתינות ---------- */
 try{if(typeof todoC==='function'){const o=todoC;todoC=function(){const r=o();try{const n=reqN();r.clk=n;r.n+=n}catch(e){}return r}}}catch(e){}
@@ -184,10 +193,13 @@ window.clkPayBtn=(s,m)=>{try{if(!on()||!mgr()||!s||!s.pay||typeof s.pay.uid!=='s
 ACT.clkPayImp=async el=>{const sid=el.dataset.sub,m=el.dataset.m;let s=null;try{s=subById(sid)}catch(e){}if(!s||!s.pay||!s.pay.uid||typeof S==='undefined')return;el.disabled=true;
  try{const r=await fnCall('clkApi',{op:'rep',m,uid:s.pay.uid}),e=(r.emps||[])[0];if(!Array.isArray(S.wh))S.wh=[];
   const have=new Set(S.wh.filter(w=>w&&w.sub===sid&&w.ck).map(w=>w.ck));let n=0,open=0;
-  for(const d of (e?e.days:[]))for(const x of d.recs){if(x.out===null){open++;continue}if(have.has(x.id))continue;S.wh.push({id:uid(),sub:sid,d:d.d,in:hm(x.in),out:hm(x.out),brk:x.brk||0,src:'clk',ck:x.id,n:'שעון נוכחות'});n++}
-  if(n)save();toast(n?'נוספו '+n+' שורות שעות מהשעון'+(open?' (דיווח פתוח לא יובא)':''):'אין שורות חדשות לייבוא'+(open?' (יש דיווח פתוח)':''));rerender()}catch(e){err(e)}finally{el.disabled=false}};
+  const man=new Set(S.wh.filter(w=>w&&w.sub===sid&&w.src!=='clk'&&typeof w.d==='string').map(w=>w.d)),dup=new Set();
+  for(const d of (e?e.days:[]))for(const x of d.recs){if(x.out===null){open++;continue}if(have.has(x.id))continue;if(man.has(d.d))dup.add(d.d);S.wh.push({id:uid(),sub:sid,d:d.d,in:hm(x.in),out:hm(x.out),brk:x.brk||0,src:'clk',ck:x.id,n:'שעון נוכחות'});n++}
+  if(n)save();toast(n?'נוספו '+n+' שורות שעות מהשעון'+(open?' (דיווח פתוח לא יובא)':''):'אין שורות חדשות לייבוא'+(open?' (יש דיווח פתוח)':''));
+  if(dup.size)setTimeout(()=>toast('שימו לב: ב-'+dup.size+' ימים יש גם שורת שעות ידנית ('+[...dup].sort().slice(0,5).map(dm).join(', ')+(dup.size>5?'…':'')+') – בדקו שאין כפילות'),2600);rerender()}catch(e){err(e)}finally{el.disabled=false}};
 
 /* ---------- מצב טאבלט ---------- */
+const DV='lpClkDev',devId=()=>{try{let v=localStorage.getItem(DV);if(!/^[A-Za-z0-9_-]{8,40}$/.test(v||'')){const a=new Uint8Array(12);crypto.getRandomValues(a);v=[...a].map(x=>x.toString(16).padStart(2,'0')).join('');localStorage.setItem(DV,v)}return v}catch(e){return undefined}};
 const tabGet=()=>{try{const t=JSON.parse(localStorage.getItem(TK)||'null');return t&&typeof t.br==='string'&&t.b===SY.bizId?t:null}catch(e){return null}};
 const K={code:'',who:null,mode:'code',msg:'',busy:0,lockT:0};
 ACT.clkTabOn=async()=>{const sel=document.getElementById('clk-tab-br'),br=sel?sel.value:'';if(!br)return;
@@ -217,13 +229,15 @@ ACT.clkKey=async el=>{const k=el.dataset.k,t=tabGet();if(!t||K.busy)return;
  if(k!=='✓'){if(K.code.length<6)K.code+=k;K.msg='';return tabDraw()}
  if(!/^\d{4,6}$/.test(K.code)){K.msg='הקוד – 4 עד 6 ספרות';return tabDraw()}
  const code=K.code;K.busy=1;tabDraw();
- try{if(K.mode==='exit'){await fnCall('clkApi',{op:'tabExit',code});try{localStorage.removeItem(TK)}catch(e){}K.busy=0;tabHide();toast('המכשיר יצא ממצב שעון הנוכחות');return}
-  const r=await fnCall('clkApi',{op:'tabWho',code,br:t.br});K.who={name:r.name,st:r.st,acts:r.acts||[],code};K.code='';later(30000)}
+ try{if(K.mode==='exit'){await fnCall('clkApi',{op:'tabExit',code,dev:devId()});try{localStorage.removeItem(TK)}catch(e){}K.busy=0;tabHide();toast('המכשיר יצא ממצב שעון הנוכחות');return}
+  const r=await fnCall('clkApi',{op:'tabWho',code,br:t.br,dev:devId()});K.who={name:r.name,st:r.st,acts:r.acts||[],code};K.code='';later(30000)}
  catch(e){K.code='';K.msg=e&&e.message||'הפעולה נכשלה';later(8000)}finally{K.busy=0;if(document.getElementById('clk-tab'))tabDraw()}};
 ACT.clkTabAct=async el=>{const a=el.dataset.v,t=tabGet();if(!t||!K.who||K.busy||!ACTN[a])return;K.busy=1;tabDraw();
- try{const r=await fnCall('clkApi',{op:'tab',code:K.who.code,act:a,br:t.br});K.msg='✓ '+(r.name||K.who.name)+' – '+ACTN[a]+' ב-'+hm(r.at);K.who=null;later(4000)}
+ try{const r=await fnCall('clkApi',{op:'tab',code:K.who.code,act:a,br:t.br,dev:devId()});K.msg='✓ '+(r.name||K.who.name)+' – '+ACTN[a]+' ב-'+hm(r.at);K.who=null;later(4000)}
  catch(e){K.msg=e&&e.message||'הפעולה נכשלה';K.who=null;later(8000)}finally{K.busy=0;if(document.getElementById('clk-tab'))tabDraw()}};
 /* אחרי טעינה / התחברות: מכשיר שסומן כשעון של העסק הזה, אצל מנהל מחובר – מסך השעון חוזר (גם אחרי סגירת האפליקציה) */
-let tries=0;const boot=setInterval(()=>{tries++;try{if(SY&&SY.uid&&SY.bizId){if(tabGet()&&on()&&mgr()&&!document.getElementById('clk-tab'))tabShow();clearInterval(boot)}}catch(e){}if(tries>60)clearInterval(boot)},1000);
+/* מפסיקים לנסות רק כשאין סימון טאבלט במכשיר, כשהמסך הוצג, או כשהתוספות כבר נטענו (on() אמת) – ולא מיד בהתחברות, לפני שהתוספות נטענו */
+let tries=0;const boot=setInterval(()=>{tries++;try{let raw=null;try{raw=localStorage.getItem(TK)}catch(e){}if(!raw)return clearInterval(boot);
+ if(SY&&SY.uid&&SY.bizId&&on()){if(tabGet()&&mgr()&&!document.getElementById('clk-tab'))tabShow();clearInterval(boot)}}catch(e){}if(tries>60)clearInterval(boot)},1000);
 window.clkTabShow=tabShow;
 })();

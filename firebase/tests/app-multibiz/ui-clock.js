@@ -9,13 +9,14 @@ const out = {}; let fail = 0;
 const check = (name, ok, info) => { out[name] = { ok: !!ok, info }; if (!ok) fail++; console.log((ok ? 'עבר  ' : 'נכשל ') + name + (info !== undefined ? ' | ' + JSON.stringify(info).slice(0, 400) : '')); };
 const T0 = Date.UTC(2026, 10, 3, 9, 0, 0); // כמו harness: 3.11.2026 11:00 בישראל
 const IL = (hm) => T0 - 11 * 3600000 + (+hm.slice(0, 2)) * 3600000 + (+hm.slice(3)) * 60000;
-const REP = { ok: true, m: '2026-11', cfg: { wk: 5, std: 8.6, ot1: 2, r1: 1.25, r2: 1.5 }, emps: [{ uid: 'w', name: 'דנה', tot: { days: 1, net: 630, brk: 30, reg: 516, o1: 114, o2: 0, open: 0, long: 0, pay: 659 },
-  days: [{ d: '2026-11-02', net: 630, brk: 30, reg: 516, o1: 114, o2: 0, open: false, long: false, recs: [{ id: 'w_1', in: IL('08:00') - 86400000, out: IL('19:00') - 86400000, brk: 30, net: 630, br: 'main', src: 'tab', fx: false }] }] }] };
+const REP = { ok: true, m: '2026-11', cfg: { wk: 5, std: 8.6, ot1: 2, r1: 1.25, r2: 1.5, wkh: 42, rest: true, rd: 6, rS: '17:00', rE: '19:00', rr: 1.5, hol: [] }, emps: [{ uid: 'w', name: 'דנה', tot: { days: 1, net: 630, brk: 30, reg: 456, o1: 114, o2: 0, ow: 60, rs: 0, open: 0, long: 1, pay: 659 },
+  days: [{ d: '2026-11-02', net: 630, brk: 30, reg: 456, o1: 114, o2: 0, ow: 60, rs: 0, open: false, long: true, recs: [{ id: 'w_1', in: IL('08:00') - 86400000, out: IL('19:00') - 86400000, brk: 30, net: 630, rs: 0, open: false, long: true, br: 'main', src: 'tab', fx: false }] }] }] };
 
 async function open(browser, www, who, o, calls) {
   const feats = Object.assign({ tasks: true, clock: o.off ? false : true }, o.f || {});
   const cfg = { mode: 'new', users: { m: 'biz-c', w: 'biz-c' }, biz: { 'biz-c': { dataRoot: 'b', features: feats, name: 'עסק בדיקה' } }, admins: { 'b/biz-c/|m': 1 }, staff: { 'b/biz-c/|w': 1 }, ctx: { hasTouch: true, isMobile: true, permissions: ['geolocation'], geolocation: { latitude: 31.75, longitude: 34.99, accuracy: 9 } } };
   const { ctx, page } = await H.newPage(browser, www, cfg, [], who);
+  if (o.tab) await page.addInitScript(() => { try { localStorage.setItem('lpClkTab', JSON.stringify({ b: 'biz-c', br: 'main', n: 'העסק', at: 1 })); } catch (e) { /* */ } });
   const st = { st: o.st || 'out', reqs: o.reqs || [] };
   await ctx.route(/:5001\/.*/, async (route) => {
     const n = new URL(route.request().url()).pathname.split('/').pop(); let d = {}; try { d = JSON.parse(route.request().postData()).data; } catch (e) { /* */ }
@@ -29,7 +30,7 @@ async function open(browser, www, who, o, calls) {
       if (d.op === 'list') R = { ok: true, recs: [{ id: 'w_9', who: 'w', name: 'דנה', in: IL('08:05'), out: null, day: '2026-11-03', br: 'main', src: 'gps', brk: [], loc: { m: 23, acc: 9 } }] };
       if (d.op === 'emps') R = { ok: true, emps: [{ uid: 'm', name: 'המנהל', mgr: true, on: true, m: { ph: true, gps: false, tab: false }, hasCode: true }, { uid: 'w', name: 'דנה', mgr: false, on: false, m: { ph: false, gps: false, tab: false }, hasCode: false }] };
       if (d.op === 'setEmp') R = { ok: true, uid: d.uid, on: d.on, m: d.m, hasCode: !!d.code };
-      if (d.op === 'cfg' || d.op === 'setCfg' || d.op === 'setPt') R = { ok: true, cfg: { wk: 5, std: 8.6, ot1: 2, r1: 1.25, r2: 1.5, pts: {} }, brs: [{ id: 'main', name: 'העסק' }] };
+      if (d.op === 'cfg' || d.op === 'setCfg' || d.op === 'setPt') R = { ok: true, cfg: { wk: 5, std: 8.6, ot1: 2, r1: 1.25, r2: 1.5, wkh: 42, rest: true, rd: 6, rS: '17:00', rE: '19:00', rr: 1.5, hol: Array.isArray(d.hol) ? d.hol : [], pts: {} }, brs: [{ id: 'main', name: 'העסק' }] };
       if (d.op === 'ans') st.reqs = st.reqs.filter((q) => q.id !== d.id);
       if (d.op === 'tabWho') { if (d.code !== '2580') return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { status: 'FAILED_PRECONDITION', message: 'קוד שגוי. נותרו 4 ניסיונות', details: { reason: 'bad-code' } } }) }); R = { ok: true, st: 'out', acts: ['in'], name: 'דנה' }; }
       if (d.op === 'tab') R = { ok: true, act: d.act, st: 'in', id: 'w_10', at: T0, name: 'דנה' };
@@ -102,10 +103,17 @@ const home = (page) => page.evaluate(() => { NAV = [{ v: 'wk' }]; WS = 'home'; r
   await page.click('[data-a=clkTab][data-v=rep]'); await H.settle(page, 600);
   v = await q(page);
   await shot(page, 'clock-mgr-rep');
-  check('6 דוח חודשי: סיכום לעובד, 125%, "(לא מאומת – לבדוק מול רו"ח)", ייצוא', /דנה/.test(v.text) && /10:30 שעות/.test(v.text) && /125% 1:54/.test(v.text) && /לא מאומת – לבדוק מול רו"ח/.test(v.text) && /ייצוא לאקסל/.test(v.text) && /ייצוא ל-PDF/.test(v.text) && fine(v), { small: v.small, t: v.text.slice(0, 400) });
+  check('6 דוח חודשי: סיכום לעובד, 125%, "(לא מאומת – לבדוק מול רו"ח)", ייצוא', /דנה/.test(v.text) && /10:30 שעות/.test(v.text) && /125% 1:54/.test(v.text) && /שבועיות 1:00/.test(v.text) && /מעל 42 שעות בשבוע/.test(v.text) && /לא מאומת – לבדוק מול רו"ח/.test(v.text) && /ייצוא לאקסל/.test(v.text) && /ייצוא ל-PDF/.test(v.text) && fine(v), { small: v.small, t: v.text.slice(0, 400) });
   const ex = await page.evaluate(async () => { const got = []; PayOut._xlsx = async (n, sh) => { got.push({ n, sh }); return { ok: true }; }; PayOut._pdf = async (n, sp) => { got.push({ n, sp }); return { ok: true }; };
     await ACT.clkExp(document.querySelector('[data-a=clkExp][data-v=xlsx]')); await ACT.clkExp(document.querySelector('[data-a=clkExp][data-v=pdf]')); return got; });
   check('6א ייצוא דרך הייצוא הקיים (PayOut): שם קובץ באנגלית, שורה לכל דיווח, סיכום', ex.length === 2 && /^[A-Za-z0-9_-]+$/.test(ex[0].n) && /Attendance_2026-11/.test(ex[0].n) && ex[0].sh['פירוט'].length === 2 && ex[0].sh['פירוט'][1][0] === 'דנה' && ex[1].sp.rows.length === 1 && /דוח שעות/.test(ex[1].sp.title), ex.map((x) => x.n));
+  check('6א2 ייצוא: עמודות שבועיות ומנוחה/חג; דיווח מעל 16 שעות מסומן (אקסל: הערה, PDF: ⚠)', ex[0].sh['פירוט'][0].includes('שבועיות') && ex[0].sh['פירוט'][0].includes('מנוחה/חג') && /מעל 16 שעות/.test(ex[0].sh['פירוט'][1][14]) && /⚠/.test(ex[1].sp.rows[0][3]) && /מעל 16 שעות/.test(ex[0].sh['סיכום'][1][8]), [ex[0].sh['פירוט'][1], ex[1].sp.rows[0]]);
+  // ייבוא לשכר: יום שיש בו כבר שורת שעות ידנית – אזהרה
+  const imp = await page.evaluate(async () => { const T = []; const t0 = window.toast; window.toast = (m) => T.push(m); const s0 = save; save = () => {};
+    S.subs.push({ id: 'sub_clk', name: 'דנה', pay: { uid: 'w' } }); if (!Array.isArray(S.wh)) S.wh = []; S.wh.push({ id: 'wh_m', sub: 'sub_clk', d: '2026-11-02', in: '08:00', out: '12:00', brk: 0 });
+    const b = document.createElement('button'); b.dataset.sub = 'sub_clk'; b.dataset.m = '2026-11'; await ACT.clkPayImp(b); await new Promise((r) => setTimeout(r, 2800));
+    const n = S.wh.filter((w) => w.sub === 'sub_clk').length; S.wh = S.wh.filter((w) => w.sub !== 'sub_clk'); S.subs = S.subs.filter((x) => x.id !== 'sub_clk'); window.toast = t0; save = s0; return { T, n }; });
+  check('6א3 ייבוא שעות לשכר: נוספה שורה, ואזהרה על יום עם שורה ידנית', imp.n === 2 && imp.T.some((m) => /נוספו 1/.test(m)) && imp.T.some((m) => /שורת שעות ידנית/.test(m)), imp);
   await page.evaluate(() => { NAV = [{ v: 'home' }]; go('todo'); }); await H.settle(page, 600);
   v = await q(page);
   check('6ב "לטיפול" הכללי: שורה "בקשות תיקון לדיווחים" עם המספר', /בקשות תיקון לדיווחים/.test(v.text) && !!(await page.$('#main [data-a=clkGoReq]')), v.text.slice(0, 200));
@@ -127,7 +135,13 @@ const home = (page) => page.evaluate(() => { NAV = [{ v: 'wk' }]; WS = 'home'; r
   await page.click('[data-a=clkTab][data-v=cfg]'); await H.settle(page, 600);
   v = await q(page);
   await shot(page, 'clock-mgr-cfg');
-  check('9 הגדרות: ימי עבודה, תקן, 125%, "לא מאומת", מיקום סניף, מצב טאבלט', /ימי עבודה בשבוע/.test(v.text) && /לא מאומת – לבדוק מול רו"ח/.test(v.text) && /השתמש במיקום הנוכחי/.test(v.text) && /הפוך מכשיר זה לשעון נוכחות/.test(v.text) && fine(v), v.small);
+  check('9 הגדרות: ימי עבודה, תקן, 125%, "לא מאומת", מיקום סניף, מצב טאבלט', /ימי עבודה בשבוע/.test(v.text) && /לא מאומת – לבדוק מול רו"ח/.test(v.text) && /השתמש במיקום הנוכחי/.test(v.text) && /הפוך מכשיר זה לשעון נוכחות/.test(v.text) && /תקן שבועי/.test(v.text) && /יום המנוחה/.test(v.text) && /חגים/.test(v.text) && fine(v), v.small);
+  await page.fill('#clk-hol', '2026-12-25'); await page.click('[data-a=clkHolAdd]'); await H.settle(page, 500);
+  const hl = calls.filter((c) => c.n === 'clkApi' && c.d.op === 'setCfg').pop();
+  check('9ב הוספת חג → setCfg עם רשימת התאריכים; מוצג ברשימה', hl && JSON.stringify(hl.d.hol) === '["2026-12-25"]' && !!(await page.$('[data-a=clkHolDel][data-v="2026-12-25"]')), hl);
+  await page.click('form[data-f=clkCfgF] button:not([type=button])'); await H.settle(page, 500);
+  const cf = calls.filter((c) => c.n === 'clkApi' && c.d.op === 'setCfg').pop();
+  check('9ג שמירת הגדרות → תקן שבועי, יום ושעות מנוחה, אחוז', cf && cf.d.wkh === 42 && cf.d.rd === 6 && cf.d.rS === '17:00' && cf.d.rE === '19:00' && cf.d.rr === 1.5 && cf.d.rest === true, cf && cf.d);
   await page.click('[data-a=clkPt][data-br=main]'); await H.settle(page, 800);
   const pt = calls.filter((c) => c.n === 'clkApi' && c.d.op === 'setPt').pop();
   check('9א "השתמש במיקום הנוכחי" → setPt עם המיקום', pt && pt.d.br === 'main' && Math.abs(pt.d.lat - 31.75) < 1e-6, pt);
@@ -149,12 +163,20 @@ const home = (page) => page.evaluate(() => { NAV = [{ v: 'wk' }]; WS = 'home'; r
   check('11ב קוד נכון → שם העובד ופעולה', /שלום דנה/.test(v.text) && !!(await page.$('#clk-tab [data-a=clkTabAct][data-v=in]')));
   await page.click('#clk-tab [data-a=clkTabAct][data-v=in]'); await H.settle(page, 500);
   const tb = calls.filter((c) => c.n === 'clkApi' && c.d.op === 'tab').pop();
+  const tw = calls.filter((c) => c.n === 'clkApi' && c.d.op === 'tabWho');
+  check('11ג2 מזהה טאבלט קבוע (dev) נשלח בכל ניסיון', tw.length >= 2 && tw.every((c) => /^[A-Za-z0-9_-]{8,40}$/.test(c.d.dev || '') && c.d.dev === tw[0].d.dev) && tb && tb.d.dev === tw[0].d.dev, tw.map((c) => c.d.dev));
   check('11ג פעולה → tab עם הקוד, הפעולה והסניף; הודעת הצלחה', tb && tb.d.code === '2580' && tb.d.act === 'in' && tb.d.br === 'main' && /✓ דנה – כניסה/.test((await q(page, '#clk-tab')).text), tb);
   await page.click('#clk-tab [data-a=clkTabExit]'); await H.settle(page, 200);
   await key('9137');
   const tx = calls.filter((c) => c.n === 'clkApi' && c.d.op === 'tabExit').pop();
   check('11ד יציאה – רק דרך הקוד של המנהל (tabExit), והמסך נסגר', tx && tx.d.code === '9137' && !(await page.$('#clk-tab')) && await page.evaluate(() => !localStorage.getItem('lpClkTab')), tx);
   check('12 בלי שגיאות JS (מנהל)', page.__errors.length === 0, page.__errors.slice(0, 3));
+  await ctx.close();
+  // ---- מכשיר שסומן כטאבלט: אחרי פתיחה והתחברות מסך השעון חוזר לבד (גם כשהתוספות נטענות אחרי ההתחברות) ----
+  calls = [];
+  ({ ctx, page } = await open(browser, www, 'm', { tab: true }, calls));
+  await H.settle(page, 2500);
+  check('12א טאבלט: אחרי פתיחה מחדש – מסך השעון מוצג לבד', !!(await page.$('#clk-tab')) && page.__errors.length === 0, page.__errors.slice(0, 3));
   await ctx.close();
   // ---- תוספת כבויה ----
   calls = [];

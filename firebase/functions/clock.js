@@ -5,12 +5,12 @@
 //
 // אוספים (בתוך העסק, T.tdb()):
 //   clk/{uid}_{in}   – דיווח: { who, name, in, out: null|זמן, day 'YYYY-MM-DD' (שעון ישראל, יום הכניסה), br: סניף|null, src: 'ph'|'gps'|'tab'|'fix'|'mgr',
-//                      by, dev?, loc?: { m (מרחק במטרים), acc }, brk: [{ s, e: null|זמן }], fix?: [{ in, out, by, at, note, req? }] }
+//                      by, dev?, loc?: { m (מרחק במטרים), acc }, brk: [{ s, e: null|זמן }], fix?: [{ in, out, brk?, by, at, note, req? }] }
 //                      דיווח לא נמחק. תיקון (אישור בקשה / עריכת מנהל) – הערכים הקודמים נשמרים ב-fix (מי, מתי, למה).
 //   clkreq/{id}      – בקשת תיקון של עובד: { who, name, rid: null|דיווח, day, in, out: null|זמן, note, st: 'wait'|'ok'|'no', at, ansBy?, ansAt?, ansNote? }
 //   clkemp/{uid}     – הגדרות עובד (בעל העסק קובע): { on, m: { ph, gps, tab }, k: טביעת הקוד|null, kAt, upd, by }
-//   clkcfg/main      – { wk: 5|6, std, ot1, r1, r2, pts: { br: { lat, lng } } } (lib/clock-core.js cfgOf)
-//   clkcfg/k_{טביעה} – אינדקס הפוך קוד → { uid } (ייחודיות הקוד בעסק + חיפוש בקריאה אחת). clkcfg/f_u_{uid}, clkcfg/f_biz – מוני קודים שגויים.
+//   clkcfg/main      – { wk: 5|6, std, ot1, r1, r2, wkh, rest, rd, rS, rE, rr, hol: ['YYYY-MM-DD'], pts: { br: { lat, lng } } } (lib/clock-core.js cfgOf)
+//   clkcfg/k_{טביעה} – אינדקס הפוך קוד → { uid } (ייחודיות הקוד בעסק + חיפוש בקריאה אחת). clkcfg/f_d_{dev} / f_u_{uid}, clkcfg/f_biz – מוני קודים שגויים.
 //
 // קוד אישי לטאבלט: 4–6 ספרות. נשמרת רק טביעה – HMAC-SHA256 במפתח שנגזר (HKDF, salt נפרד מהקופה) מהסוד CARD_ENC_KEY, לכל עסק מפתח אחר
 //   (כמו lib/pos-ecode.js). הקוד עצמו לא נשמר. ניסיונות שגויים: אותה נעילה מדורגת כמו בקופה (EC.DEV למכשיר המנהל, EC.BIZ לכל העסק).
@@ -22,9 +22,9 @@
 //   me                                   – כל משתמש: ההגדרות שלו, המצב (out/in/brk), הדיווח הפתוח והדיווחים של היום.
 //   punch { act, lat?, lng?, acc?, br? } – דיווח עצמי (act: in / out / bs = יציאה להפסקה / be = חזרה מהפסקה). רק אם השעון פעיל לעובד,
 //                                          ובטלפון (ph) או טלפון עם מיקום (gps). gps בלי ph – חובה מיקום בטווח. אין uid בקלט – רק המתחבר עצמו.
-//   tabWho { code, br }                  – מצב טאבלט (מנהל מחובר במכשיר): מי בעל הקוד ומה אפשר לדווח. קוד שגוי נספר.
-//   tab { code, act, br }                – דיווח מהטאבלט של סניף br בשם בעל הקוד (רק עובד שמותר לו tab). קוד שגוי נספר.
-//   tabExit { code }                     – יציאה ממצב טאבלט: רק הקוד האישי של המנהל המחובר. קוד שגוי נספר.
+//   tabWho { code, br, dev? }            – מצב טאבלט (מנהל מחובר במכשיר): מי בעל הקוד ומה אפשר לדווח. קוד שגוי נספר.
+//   tab { code, act, br, dev? }          – דיווח מהטאבלט של סניף br בשם בעל הקוד (רק עובד שמותר לו tab). קוד שגוי נספר.
+//   tabExit { code, dev? }               – יציאה ממצב טאבלט: רק הקוד האישי של המנהל המחובר. קוד שגוי נספר.
 //   list { from, to, uid? }              – דיווחים בטווח (עד 62 יום). עובד – רק שלו (uid אחר נדחה).
 //   rep { m: 'YYYY-MM', uid? }           – דוח חודשי (ימים, כניסה/יציאה, הפסקות, נטו, שעות נוספות). עובד – רק שלו.
 //   req { rid?, day, in, out?, note }    – עובד מבקש תיקון לדיווח שלו (או דיווח חסר). out ריק = בלי יציאה.
@@ -33,9 +33,10 @@
 //   edit { id?, uid?, day, in, out?, note } – מנהל: תיקון ישיר של דיווח (id) או הוספת דיווח חסר לעובד (uid).
 //   emps                                 – מנהל: העובדים וההגדרות שלהם (בלי הטביעה – רק hasCode).
 //   setEmp { uid, on?, m?, code? }        – מנהל: שעון פעיל, אופני דיווח, קוד אישי (null = מחיקת הקוד).
-//   cfg / setCfg { wk?, std?, ot1?, r1?, r2? } / setPt { br, lat, lng } | { br, del: true } – מנהל: הגדרות, נקודת סניף.
+//   cfg / setCfg { wk?, std?, ot1?, r1?, r2?, wkh?, rest?, rd?, rS?, rE?, rr?, hol? } / setPt { br, lat, lng } | { br, del: true } – מנהל: הגדרות, נקודת סניף.
 // שגיאות (details.reason): legacy, feature-off, bad-op, bad-field, bad-act, bad-input, bad-time, bad-code, weak-code, code-taken, code-locked,
-//   no-code, not-manager, not-on, mode, no-point, far, no-loc, state, no-rec, not-own, no-req, done, too-many, no-user, bad-br, bad-cfg.
+//   no-code, not-manager, not-on, mode, no-point, far, no-loc, state, no-rec, not-own, no-req, done, too-many, no-user, bad-br, bad-cfg, overlap.
+// dev – מזהה הטאבלט (אקראי, נשמר במכשיר): מונה הקודים השגויים לכל טאבלט בנפרד (clkcfg/f_d_{dev}); בלעדיו – לפי המנהל המחובר.
 
 const crypto = require('node:crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
@@ -111,19 +112,40 @@ function codeKey(bizId, code, secret) {
   return crypto.createHmac('sha256', key).update('clk:' + code, 'utf8').digest('hex');
 }
 // ניסיון קוד בתוך טרנזקציה. check() → uid | null. → { uid } | { f: { why: 'code-locked', wait, biz } | { why: 'bad-code', left } }
-async function guardTx(tx, db, by, now, check) {
-  const uRef = db.doc('clkcfg/f_u_' + by), bRef = db.doc('clkcfg/f_biz');
+// המונה – לפי מזהה הטאבלט (dev, מקומי במכשיר), ובלעדיו לפי המנהל המחובר. נעילת כל העסק – רק בסף גבוה יותר (BIZ_LK), כדי שטאבלט אחד
+//   לא ינעל את כל הסניפים. בנעילה – התראה למנהלים (alertLock, אחרי הטרנזקציה).
+const DEV_RE = /^[A-Za-z0-9_-]{8,40}$/;
+const BIZ_LK = Object.freeze(Object.assign({}, EC.BIZ, { max: 50 }));
+async function guardTx(tx, db, by, now, check, dev) {
+  const uRef = db.doc(dev ? 'clkcfg/f_d_' + dev : 'clkcfg/f_u_' + by), bRef = db.doc('clkcfg/f_biz');
   const [u, b] = [await tx.get(uRef), await tx.get(bRef)];
   const ur = u.exists ? u.data() : null, br = b.exists ? b.data() : null;
   const lu = EC.lockState(ur, now), lb = EC.lockState(br, now);
   if (lu.locked || lb.locked) return { f: { why: 'code-locked', wait: Math.max(lu.wait, lb.wait), biz: lb.locked } };
   const uid = await check();
   if (uid) return { uid };
-  const nu = EC.afterFail(ur, now, EC.DEV), nb = EC.afterFail(br, now, EC.BIZ);
+  const nu = EC.afterFail(ur, now, EC.DEV), nb = EC.afterFail(br, now, BIZ_LK);
   const row = (x) => ({ n: x.n, w: x.w, lv: x.lv, lockUntil: x.lockUntil, lastLock: x.lastLock, upd: now });
-  tx.set(uRef, Object.assign(row(nu), { uid: by }));
+  tx.set(uRef, Object.assign(row(nu), { uid: by, dev: dev || null }));
   tx.set(bRef, row(nb));
-  return { f: nu.lock || nb.lock ? { why: 'code-locked', wait: Math.max(nu.lock ? nu.dur : 0, nb.lock ? nb.dur : 0), biz: nb.lock } : { why: 'bad-code', left: nu.left } };
+  return { f: nu.lock || nb.lock ? { why: 'code-locked', wait: Math.max(nu.lock ? nu.dur : 0, nb.lock ? nb.dur : 0), biz: nb.lock, nw: true } : { why: 'bad-code', left: nu.left } };
+}
+const devOf = (input) => {
+  if (input.dev == null) return null;
+  if (typeof input.dev !== 'string' || !DEV_RE.test(input.dev)) throw bad('bad-input', 'מזהה מכשיר לא תקין');
+  return input.dev;
+};
+// התראה למנהלים כשהשעון ננעל (נעילה חדשה בלבד). כשל בשליחה לא מפיל את הבקשה
+const O = { send: null };
+async function alertLock(g, f, input) {
+  if (!f || !f.nw) return;
+  try {
+    const DR = require('./daily-rep')._core;
+    const s = await g.db.collection('admins').limit(50).get();
+    const br = typeof input.br === 'string' ? input.br : '';
+    await DR.pushTo(g.db, s.docs.map((d) => d.id), { k: 'clk', id: 'lock', title: 'שעון הנוכחות ננעל',
+      body: (f.biz ? 'יותר מדי קודים שגויים – השעון ננעל בכל העסק' : 'יותר מדי קודים שגויים בטאבלט' + (br ? ' (סניף ' + br.slice(0, 20) + ')' : '')) + ` ל-${EC.minTxt(f.wait)} דקות` }, O, g.who.bizId);
+  } catch (e) { logger.warn('clkApi: lock alert failed', { name: e && e.name }); }
 }
 function guardThrow(f) {
   if (f.why === 'code-locked') throw pre('code-locked', `יותר מדי קודים שגויים. השעון נעול${f.biz ? ' בכל העסק' : ''} – נסו שוב בעוד ${EC.minTxt(f.wait)} דקות`);
@@ -238,7 +260,8 @@ async function codeCheck(tx, db, k) {
   return e.exists && e.get('k') === k ? { uid, e: empOf(e.data()) } : null;
 }
 async function opTab(g, input, who) {
-  const k = await tabGate(g, input, who ? ['op', 'code', 'br'] : ['op', 'code', 'act', 'br']);
+  const k = await tabGate(g, input, who ? ['op', 'code', 'br', 'dev'] : ['op', 'code', 'act', 'br', 'dev']);
+  const dev = devOf(input);
   const brs = await brIds(g.who.bizId);
   if (typeof input.br !== 'string' || !brs.some((b) => b.id === input.br)) throw bad('bad-br', 'סניף לא תקין');
   if (!who && !ACT_N[input.act]) throw bad('bad-act', 'פעולה לא מוכרת');
@@ -246,18 +269,19 @@ async function opTab(g, input, who) {
   let r = null, f = null, out = null, x = null;
   await runTx(db, async (tx) => {
     r = null; f = null; out = null; x = null;
-    const gd = await guardTx(tx, db, g.who.uid, now, async () => { x = await codeCheck(tx, db, k); return x ? x.uid : null; });
+    const gd = await guardTx(tx, db, g.who.uid, now, async () => { x = await codeCheck(tx, db, k); return x ? x.uid : null; }, dev);
     if (gd.f) { f = gd.f; return; }
     if (!x.e.on || !x.e.m.tab) { r = 'mode'; return; }
+    // עובד שהושבת (staff.active=false) – לא מדווח וגם לא "מזוהה" בטאבלט
+    const sn = await tx.get(db.doc('staff/' + x.uid)), an = await tx.get(db.doc('admins/' + x.uid));
+    if (!(sn.exists && sn.get('active') === true) && !an.exists) { r = 'no-user'; return; }
     const open = await openRead(tx, db, x.uid);
     const st = CC.stateOf(open && open.d);
     if (who) { out = { ok: true, st, acts: CC.ACTS[st], uid: x.uid }; return; }
-    const sn = await tx.get(db.doc('staff/' + x.uid)), an = await tx.get(db.doc('admins/' + x.uid));
-    if (!(sn.exists && sn.get('active') === true) && !an.exists) { r = 'no-user'; return; }
     const name = str(sn.exists ? sn.get('name') : '', 60) || str(an.exists ? an.get('name') : '', 60) || 'עובד';
     out = punchWrite(tx, db, { uid: x.uid, name, act: input.act, now, open, br: input.br, src: 'tab', by: g.who.uid });
   });
-  if (f) guardThrow(f);
+  if (f) { await alertLock(g, f, input); guardThrow(f); }
   if (r === 'mode') throw pre('mode', 'לעובד הזה אין דיווח מהטאבלט. פנו למנהל');
   if (r === 'no-user') throw nf('no-user', 'העובד לא פעיל');
   if (who) out.name = (await nameOf(db, out.uid)) || 'עובד';
@@ -265,15 +289,16 @@ async function opTab(g, input, who) {
   return out;
 }
 async function opTabExit(g, input) {
-  const k = await tabGate(g, input, ['op', 'code']);
+  const k = await tabGate(g, input, ['op', 'code', 'dev']);
+  const dev = devOf(input);
   const db = g.db, now = Date.now();
   let f = null;
   await runTx(db, async (tx) => {
     f = null;
-    const gd = await guardTx(tx, db, g.who.uid, now, async () => { const x = await codeCheck(tx, db, k); return x && x.uid === g.who.uid ? x.uid : null; });
+    const gd = await guardTx(tx, db, g.who.uid, now, async () => { const x = await codeCheck(tx, db, k); return x && x.uid === g.who.uid ? x.uid : null; }, dev);
     if (gd.f) f = gd.f;
   });
-  if (f) guardThrow(f);
+  if (f) { await alertLock(g, f, input); guardThrow(f); }
   return { ok: true };
 }
 
@@ -305,11 +330,13 @@ async function opRep(g, input) {
   const rg = CC.monthRange(input.m);
   if (!rg) throw bad('bad-time', 'חודש לא תקין');
   const uid = targetOf(g, input);
-  const [recs, cs, st] = await Promise.all([recsIn(g.db, uid, rg[0], rg[1]), g.db.doc('clkcfg/main').get(), g.mgr ? staffAll(g.db) : Promise.resolve([])]);
+  // שעות נוספות שבועיות: השבוע מתחיל ביום ראשון – נטענים גם ימי השבוע הראשון שבחודש הקודם (לצבירה בלבד; בדוח – רק ימי החודש)
+  const d0 = input.m + '-01', ws = CC.atHM(CC.addDay(d0, -CC.wdOf(d0)), '00:00');
+  const [recs, cs, st] = await Promise.all([recsIn(g.db, uid, Math.min(ws, rg[0]), rg[1]), g.db.doc('clkcfg/main').get(), g.mgr ? staffAll(g.db) : Promise.resolve([])]);
   const cfg = CC.cfgOf(cs.exists ? cs.data() : null);
   const names = new Map(st.map((x) => [x.uid, x.name]));
   const { pts, ...c } = cfg; // eslint-disable-line no-unused-vars
-  return { ok: true, m: input.m, cfg: c, emps: CC.monthRep(recs, cfg, Date.now(), names) };
+  return { ok: true, m: input.m, cfg: c, emps: CC.monthRep(recs, cfg, Date.now(), names, d0) };
 }
 
 // "YYYY-MM-DD" + in/out "HH:MM" → { tin, tout|null }. יציאה מוקדמת מהכניסה = למחרת
@@ -329,6 +356,8 @@ function timesOf(input, now) {
 async function opReq(g, input) {
   onlyKeys(input, ['op', 'rid', 'day', 'in', 'out', 'note']);
   const uid = g.who.uid, db = g.db, now = Date.now();
+  const es = await db.doc('clkemp/' + uid).get();
+  if (!empOf(es.exists ? es.data() : null).on) throw pre('not-on', 'שעון הנוכחות לא פעיל עבורך. פנו למנהל');
   const note = str(input.note, 200);
   if (!note) throw bad('bad-input', 'כתבו סיבה לבקשה');
   const { tin, tout } = timesOf(input, now);
@@ -354,12 +383,26 @@ async function opReqs(g) {
   return { ok: true, reqs: L };
 }
 // החלת תיקון על דיווח קיים (הערכים הקודמים נשמרים) – בתוך טרנזקציה, אחרי הקריאות
+// ההפסקות לא נמחקות ולא מסוננות: recMin חותך אותן לגבולות הדיווח החדשים; העותק הקודם נשמר גם ב-fix (brk)
 function applyFix(tx, ref, d, nin, nout, by, now, note, req) {
   const prev = Array.isArray(d.fix) ? d.fix : [];
-  const ent = { in: d.in, out: Number.isInteger(d.out) ? d.out : null, by, at: now, note };
+  const brk = Array.isArray(d.brk) ? d.brk : [];
+  const ent = { in: d.in, out: Number.isInteger(d.out) ? d.out : null, brk, by, at: now, note };
   if (req) ent.req = req;
-  const brk = (Array.isArray(d.brk) ? d.brk : []).filter((b) => b && Number.isInteger(b.s) && b.s >= nin && (nout === null || b.s < nout));
-  tx.update(ref, { in: nin, out: nout, day: CC.dayKey(nin), brk, fix: prev.concat([ent]).slice(-30) });
+  tx.update(ref, { in: nin, out: nout, day: CC.dayKey(nin), fix: prev.concat([ent]).slice(-30) });
+}
+// חפיפה עם דיווח אחר של אותו עובד (בתוך טרנזקציה, לפני הכתיבות). דיווח ארוך מ-16 שעות לא נספר (recMin חותך אותו) – לכן מחפשים
+//   מ-16 שעות לפני הכניסה ועד היציאה (או עכשיו). self – הדיווח שמתקנים (לא נבדק מול עצמו). פתוח = עד עכשיו.
+const OVERLAP_MSG = 'יש כבר דיווח בשעות האלה – אפשר לדחות את הבקשה או לתקן את הדיווח הקיים';
+async function overlapTx(tx, db, uid, tin, tout, self, now) {
+  const end = tout === null ? Math.max(now, tin + 1) : tout;
+  const s = await tx.get(db.collection('clk').where('who', '==', uid).where('in', '>=', tin - CC.MAX_REC_MS).where('in', '<', end).limit(300));
+  for (const d of s.docs) {
+    if (d.id === self) continue;
+    const x = d.data(), xo = Number.isInteger(x.out) ? x.out : Math.max(now, x.in + 1);
+    if (Number.isInteger(x.in) && x.in < end && xo > tin) return true;
+  }
+  return false;
 }
 async function opAns(g, input) {
   mgrOnly(g);
@@ -381,6 +424,10 @@ async function opAns(g, input) {
       if (o && o.id !== q.rid) throw pre('state', 'לעובד יש כבר דיווח פתוח – אי אפשר לפתוח עוד אחד');
     }
     if (open) throw pre('state', 'לעובד יש כבר דיווח פתוח – אי אפשר לפתוח עוד אחד');
+    if (input.ok) {
+      if (!rs && (await tx.get(db.doc('clk/' + q.who + '_' + q.in))).exists) throw pre('overlap', OVERLAP_MSG);
+      if (await overlapTx(tx, db, q.who, q.in, q.out, rs ? q.rid : null, now)) throw pre('overlap', OVERLAP_MSG);
+    }
     if (input.ok) {
       if (rs) applyFix(tx, rs.ref, rs.data(), q.in, q.out, by, now, q.note, input.id);
       else {
@@ -410,6 +457,7 @@ async function opEdit(g, input) {
         const o = await openRead(tx, db, s.get('who'));
         if (o && o.id !== input.id) throw pre('state', 'לעובד יש כבר דיווח פתוח');
       }
+      if (await overlapTx(tx, db, s.get('who'), tin, tout, input.id, now)) throw pre('overlap', OVERLAP_MSG);
       applyFix(tx, ref, s.data(), tin, tout, by, now, note);
     });
     return { ok: true, id: input.id };
@@ -420,7 +468,8 @@ async function opEdit(g, input) {
   const id = input.uid + '_' + tin;
   await runTx(db, async (tx) => {
     if (tout === null && (await openRead(tx, db, input.uid))) throw pre('state', 'לעובד יש כבר דיווח פתוח');
-    if ((await tx.get(db.doc('clk/' + id))).exists) throw pre('state', 'כבר יש דיווח בשעה הזו');
+    if ((await tx.get(db.doc('clk/' + id))).exists) throw pre('overlap', OVERLAP_MSG);
+    if (await overlapTx(tx, db, input.uid, tin, tout, null, now)) throw pre('overlap', OVERLAP_MSG);
     tx.create(db.doc('clk/' + id), { who: input.uid, name, in: tin, out: tout, day: CC.dayKey(tin), br: null, src: 'mgr', by, brk: [], fix: [{ in: null, out: null, by, at: now, note }] });
   });
   return { ok: true, id };
@@ -480,7 +529,7 @@ async function opCfg(g) {
 }
 async function opSetCfg(g, input) {
   mgrOnly(g);
-  onlyKeys(input, ['op', 'wk', 'std', 'ot1', 'r1', 'r2']);
+  onlyKeys(input, ['op', 'wk', 'std', 'ot1', 'r1', 'r2', 'wkh', 'rest', 'rd', 'rS', 'rE', 'rr', 'hol']);
   const upd = {};
   if (input.wk !== undefined) { if (input.wk !== 5 && input.wk !== 6) throw bad('bad-cfg', 'ימי עבודה בשבוע – 5 או 6'); upd.wk = input.wk; }
   const num = (k, lo, hi, msg) => {
@@ -490,6 +539,14 @@ async function opSetCfg(g, input) {
     upd[k] = Math.round(input[k] * 100) / 100;
   };
   num('std', 1, 12, 'תקן יומי – בין 1 ל-12 שעות'); num('ot1', 0, 12, 'שעות ב-125% – בין 0 ל-12'); num('r1', 1, 3, 'אחוז לא תקין'); num('r2', 1, 4, 'אחוז לא תקין');
+  num('wkh', 1, 80, 'תקן שבועי – בין 1 ל-80 שעות'); num('rr', 1, 4, 'אחוז לא תקין');
+  if (input.rest !== undefined) { if (typeof input.rest !== 'boolean') throw bad('bad-cfg', 'ערך לא תקין'); upd.rest = input.rest; }
+  if (input.rd !== undefined) { if (!Number.isInteger(input.rd) || input.rd < 0 || input.rd > 6) throw bad('bad-cfg', 'יום מנוחה לא תקין'); upd.rd = input.rd; }
+  for (const k of ['rS', 'rE']) if (input[k] !== undefined) { if (typeof input[k] !== 'string' || !CC.HM_RE.test(input[k])) throw bad('bad-cfg', 'שעה לא תקינה (HH:MM)'); upd[k] = input[k]; }
+  if (input.hol !== undefined) {
+    if (!Array.isArray(input.hol) || input.hol.length > CC.MAX_HOL || input.hol.some((d) => typeof d !== 'string' || !CC.DAY_RE.test(d) || !CC.atHM(d, '00:00'))) throw bad('bad-cfg', `רשימת חגים לא תקינה (עד ${CC.MAX_HOL} תאריכים)`);
+    upd.hol = [...new Set(input.hol)].sort();
+  }
   if (!Object.keys(upd).length) throw bad('bad-cfg', 'אין מה לשמור');
   const { FieldValue } = require('firebase-admin/firestore');
   const w = Object.fromEntries(Object.entries(upd).map(([k, v]) => [k, v === null ? FieldValue.delete() : v]));
@@ -532,4 +589,4 @@ const wrap = (fn) => T.scoped(async (request) => {
 
 exports.clkApi = onCall({ secrets: [EC.KEY] }, wrap(api));
 // לבדיקות בלבד (לא נספר כפונקציה)
-Object.defineProperty(exports, '_core', { enumerable: false, value: { api: wrap(api), codeKey } });
+Object.defineProperty(exports, '_core', { enumerable: false, value: { api: wrap(api), codeKey, O } });
