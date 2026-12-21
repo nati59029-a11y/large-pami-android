@@ -169,14 +169,18 @@ ACT.poImgV=el=>{if(el.dataset.busy)return;el.dataset.busy='1';(async()=>{try{con
   dlg(`<h3>צילום חשבונית הספק</h3>${L.filter(u=>/^data:image\//.test(u)).map(u=>`<img src="${esc(u)}" alt="צילום" style="max-width:100%;display:block;margin:6px 0">`).join('')}<button class="btn g w" data-a="closeDlg">סגור</button>`)}catch(e){err(e)}finally{delete el.dataset.busy}})()};
 
 /* ---------- קליטת סחורה ---------- */
-ACT.poRcvGo=el=>{const id=el.dataset.id;Q.rc={id,v:{},img:null,inv:'',rq:rid()};go('poRcv',id)};
+ACT.poRcvGo=el=>{const id=el.dataset.id;if(Q.c[id]&&Q.c[id].po&&Q.c[id].po.ext&&Q.c[id].po.ext.src==='aex')delete Q.c[id];Q.rc={id,v:{},img:null,inv:'',rq:rid()};go('poRcv',id)};
 /* אליאקספרס שלב F (21.12.2026): הזמנת רכש שנוצרה מקנייה באליאקספרס (ext.src 'aex') – עלות נחיתה ליחידה (הסכום ששולם על השורה כולל חלק יחסי מהמשלוח ÷ כמות). תצוגה בלבד */
 const aexLc=(p,i)=>{const e=p&&p.ext;return e&&e.src==='aex'&&Array.isArray(e.lc)&&typeof e.lc[i]==='number'?' · עלות נחיתה '+ils(e.lc[i]/100)+' ליחידה (אליאקספרס, כולל משלוח)':''};
+/* אליאקספרס סבב 2 שלב 5: יחידות בהחזרה בשורה (c.rt מהשרת – t: כל ההחזרות שלא נדחו, nc: "לא הגיע" / "חסר בחבילה"). רק nc מוריד מהכמות המוצעת – פגום / לא תואם הגיעו פיזית */
+const rtN=(c,k,i)=>{const a=c&&c.rt&&c.rt[k];return Array.isArray(a)&&a[i]>0?a[i]:0};
+const aexRt=(c,i)=>rtN(c,'t',i)?' · '+n3(rtN(c,'t',i))+" יח' בהחזרה":'';
+const sugQ=(c,l,i)=>String(Math.max(0,n3(l.qty-(l.got||0)-rtN(c,'nc',i))));
 V.poRcv=id=>{const T='קליטת סחורה';if(!on())return deny(T);const c=Q.c[id];if(!c||c.ld){if(!c)one(id);return loading(T)}if(c.err||!c.po)return{t:T,h:`<div class="empty">${esc(c.err||'לא נמצא')}</div>`};
  if(!Q.rc||Q.rc.id!==id)Q.rc={id,v:{},img:null,inv:'',rq:rid()};const R=Q.rc,p=c.po;
  if(!['ok','sent','part'].includes(p.st))return{t:T,h:`<div class="empty">אי אפשר לקלוט בהזמנה במצב "${esc(ST[p.st]||p.st)}"</div>`};
- const rows=(p.lines||[]).map((l,i)=>{const left=Math.max(0,n3(l.qty-(l.got||0)));const v=R.v[i]||(R.v[i]={q:String(left),pr:typeof l.price==='number'?String(l.price):''});
-  return `<div class="li" style="cursor:default;flex-wrap:wrap;gap:6px"><div class="m" style="min-width:160px;flex:2"><b>${esc(l.n)}</b><small>הוזמן ${n3(l.qty)} ${UN[l.unit]||''}${l.got?' · התקבל '+n3(l.got):''}${typeof l.price==='number'?' · צפוי '+ils(l.price):''}${aexLc(p,i)}</small></div>
+ const rows=(p.lines||[]).map((l,i)=>{const v=R.v[i]||(R.v[i]={q:sugQ(c,l,i),pr:typeof l.price==='number'?String(l.price):''});
+  return `<div class="li" style="cursor:default;flex-wrap:wrap;gap:6px"><div class="m" style="min-width:160px;flex:2"><b>${esc(l.n)}</b><small>הוזמן ${n3(l.qty)} ${UN[l.unit]||''}${l.got?' · התקבל '+n3(l.got):''}${typeof l.price==='number'?' · צפוי '+ils(l.price):''}${aexLc(p,i)}${aexRt(c,i)}</small></div>
   <label class="f" style="flex:1;min-width:90px;margin:0"><small class="note">התקבל עכשיו (${UN[l.unit]||''})</small><input type="number" inputmode="decimal" min="0" step="any" value="${esc(v.q)}" data-i="poRq" data-k="${i}" style="min-height:44px"></label>
   <label class="f" style="flex:1;min-width:90px;margin:0"><small class="note">מחיר בפועל ליחידה (לפני מע"מ)</small><input type="number" inputmode="decimal" min="0" step="any" value="${esc(v.pr)}" data-i="poRp" data-k="${i}" style="min-height:44px"></label></div>`}).join('');
  return{t:'קליטה · הזמנת רכש #'+p.no,s:(p.sup&&p.sup.name)||'',h:`<p class="note">הכמות נכנסת למלאי${hasBr()&&p.br&&p.br!==NB?' בסניף '+esc(bn(p.br)):''} (קרטון / יחידה מומרים ליחידות מלאי), ועלות הקנייה במלאי מתעדכנת לפי המחיר בפועל. 0 = לא הגיע.</p>
@@ -187,7 +191,7 @@ V.poRcv=id=>{const T='קליטת סחורה';if(!on())return deny(T);const c=Q.c
 INP.poRq=el=>{const v=Q.rc&&Q.rc.v[+el.dataset.k];if(v)v.q=el.value};
 INP.poRp=el=>{const v=Q.rc&&Q.rc.v[+el.dataset.k];if(v)v.pr=el.value};
 INP.poRinv=el=>{if(Q.rc)Q.rc.inv=el.value};
-ACT.poRall=()=>{const c=Q.rc&&Q.c[Q.rc.id];if(!c)return;(c.po.lines||[]).forEach((l,i)=>{Q.rc.v[i]=Object.assign(Q.rc.v[i]||{},{q:String(Math.max(0,n3(l.qty-(l.got||0))))})});rerender()};
+ACT.poRall=()=>{const c=Q.rc&&Q.c[Q.rc.id];if(!c)return;(c.po.lines||[]).forEach((l,i)=>{Q.rc.v[i]=Object.assign(Q.rc.v[i]||{},{q:sugQ(c,l,i)})});rerender()};
 ACT.poRnone=()=>{if(!Q.rc)return;Object.values(Q.rc.v).forEach(v=>{v.q='0'});rerender()};
 ACT.poRimg=()=>{let i=document.getElementById('poImgIn');if(!i){i=document.createElement('input');i.type='file';i.id='poImgIn';i.accept='image/*';i.hidden=true;i.dataset.c='poImgPick';document.body.append(i)}i.value='';i.click()};
 CHG.poImgPick=el=>{const f=el.files&&el.files[0];if(!f||!Q.rc)return;const r=new FileReader();r.onload=async()=>{let du=String(r.result||'');try{if(typeof ocrDown==='function')du=await ocrDown(du,1800)}catch(e){}if(!/^data:image\//.test(du))return toast('הקובץ אינו תמונה');Q.rc.img=du;rerender()};r.readAsDataURL(f)};
