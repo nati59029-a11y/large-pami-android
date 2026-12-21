@@ -261,8 +261,9 @@ FRM.aexDoneF=f=>{const x=fd(f),paid=toAg(x.paid);if(!paid||paid<1)return toast('
 
 /* ---------- מעקב משלוח ---------- */
 ACT.aexArr=el=>{const o=el.dataset.o,i=el.dataset.i;guard(el,async()=>{try{const r=await fnCall('aexShip',i===undefined?{o,st:'arr'}:{o,i:+i,st:'arr'});toast('סומן: הגיע');await reload(o);
-  /* שלב F: מוצר "למלאי" – קליטה במסך הקליטה הקיים */if(r&&r.po&&canRcv())ask('המוצר הגיע. לקלוט אותו למלאי עכשיו?',()=>go('poRcv',r.po),'כן, לקליטה')}catch(e){toast(msg(e))}})};
-ACT.aexRcv=el=>{const p=el.dataset.po;if(p&&canRcv())go('poRcv',p)};
+  /* שלב F: מוצר "למלאי" – קליטה במסך הקליטה הקיים */if(r&&r.po&&canRcv())ask('המוצר הגיע. לקלוט אותו למלאי עכשיו?',()=>rcvGo(r.po),'כן, לקליטה')}catch(e){toast(msg(e))}})};
+const rcvGo=p=>ACT.poRcvGo?ACT.poRcvGo({dataset:{id:p}}):go('poRcv',p); // שלב 5 סבב 2: דרך poRcvGo – טעינה מחדש של ההחזרות
+ACT.aexRcv=el=>{const p=el.dataset.po;if(p&&canRcv())rcvGo(p)};
 /* החזרה / בעיה: פתיחה (סיבה, כמות, הערה, צילום רשות) ושינוי מצב. reqId נשמר בטופס – שליחה כפולה לא יוצרת שתיים */
 ACT.aexRetNew=el=>{const o=el.dataset.o,i=+el.dataset.i,d=getC(o);if(!d||!d.ord)return;const l=d.ord.lines[i]||{},left=retLeft(d.ord,i);X.rimg=null;
  dlg(`<h3>החזרה / בעיה · ${esc(l.n||'מוצר')}</h3><form data-f="aexRetF"><input type="hidden" name="o" value="${esc(o)}"><input type="hidden" name="i" value="${i}"><input type="hidden" name="k" value="${rid()}">
