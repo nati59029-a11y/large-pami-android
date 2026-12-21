@@ -308,7 +308,16 @@ async function aexUsers(request) {
   return { cfg, month: mk, rows, canSet: canSet(w) };
 }
 
+// העתק לעובד של המוצרים המאושרים מראש של הסניפים שלו: רק מה שצריך לקנייה (בלי מספר מוצר / סניף / מוצר קטלוג / מי הוסיף).
+// br = staff.br; לא מערך או '*' = כל הסניפים. מוצר בלי br (או '*') – לכולם
+function preMine(L, br) {
+  const all = !Array.isArray(br) || br.includes('*');
+  return L.filter((e) => all || !e.br || e.br === '*' || br.includes(e.br))
+    .map((e) => Object.assign({ n: e.n || '', url: e.url || '', max: e.max, unit: e.unit }, e.cat ? { cat: e.cat } : {}));
+}
+
 // aexMe() – כל עובד ומנהל: ההרשאה של עצמו בלבד. on = התוספת aex דלוקה בעסק (המתג היחיד). תוספת כבויה – { on:false } (בלי שגיאה, כדי שהאפליקציה פשוט לא תציג כפתור)
+// עובד ברמה req / buy / free מקבל גם pre:[{ n, url, max, unit, cat? }] – המוצרים המאושרים מראש של הסניף שלו
 async function aexMe(request) {
   const w0 = await requireStaff(request, {});
   O.onlyKeys(inputObject(request), []);
@@ -319,7 +328,12 @@ async function aexMe(request) {
   const [cs, us, ms] = await Promise.all([db.doc('aexcfg/main').get(), mgr ? null : db.doc('aexu/' + w0.uid).get(), db.doc(`aexm/${w0.uid}_${mk}`).get()]);
   const cfg = cfgOf(cs.exists ? cs.data() : null);
   const e = effOf(us && us.exists ? us.data() : null, cfg, mgr);
-  return Object.assign({ on: true, v: 2, mgr, noAprMax: cfg.noAprMax, month: mk, used: ms.exists && isInt(ms.get('sum')) ? ms.get('sum') : 0 }, e);
+  const out = Object.assign({ on: true, v: 2, mgr, noAprMax: cfg.noAprMax, month: mk, used: ms.exists && isInt(ms.get('sum')) ? ms.get('sum') : 0 }, e);
+  if (!mgr && ['req', 'buy', 'free'].includes(e.lv)) {
+    const p = await db.doc('aexcfg/pre').get();
+    out.pre = preMine(preList(p.exists ? p.data() : null), w0.staff && w0.staff.exists ? w0.staff.get('br') : null);
+  }
+  return out;
 }
 
 const FNS = { aexCfgGet, aexCfgSet, aexUserSet, aexUsers, aexMe };

@@ -5,8 +5,10 @@
 // remOf(r, now) – טהורה: מה לעשות בבקשה עכשיו → null / 'w2' / 'ok2' / 'op2' / 'op7' / 'cx'.
 //   נקודת הזמן (base) = המאוחר מבין: ההודעה האחרונה בשאלה ותשובה (qt), החזרה למצב (wt – "לא בוצעה" / עבר את התקרה בפתיחה), ו:
 //     wait – יצירה (at);  ok – האישור (ap.at), ובאישור אוטומטי – at;  open – פתיחת מסך התשלום (opened).
+//   ביטול אוטומטי – רק אם תזכורת (w2 / ok2) נשלחה אחרי base לפחות 48 שעות קודם. בקשה מעל 7 ימים בלי תזכורת (הרצה ראשונה אחרי הפריסה, חג ארוך) –
+//   מקבלת קודם תזכורת, ומתבטלת רק בהרצה שאחרי 48 שעות.
 //   wait: אחרי 7 ימים – ביטול אוטומטי (cx); אחרי 48 שעות – תזכורת (w2): qo 'emp' – לעובד ("המנהל שאל שאלה"), אחרת – למנהלים.
-//   ok:   אחרי 7 ימים – ביטול אוטומטי; אחרי 48 שעות – תזכורת (ok2) לעובד שביקש (qo 'mgr' – למנהלים, העובד ענה וממתין).
+//   ok:   אחרי 7 ימים – ביטול אוטומטי; אחרי 48 שעות – תזכורת (ok2) תמיד לעובד שביקש (qo 'mgr' – גם למנהלים, העובד ענה וממתין).
 //   open: אחרי 48 שעות – תזכורת לעובד "האם בוצעה קנייה?" (op2); אחרי 7 ימים – תזכורת למנהלים (op7). אף פעם לא ביטול – ייתכן שכבר שולם
 //         (החלטת בעל העסק, שאלה 1(א) סבב 2).
 //   כל תזכורת פעם אחת: rem.<k> = הזמן שבו נשלחה, ונחשבת רק אם היא אחרי base – הודעה חדשה / שינוי מצב "מאפסים" אותה בלי כתיבה.
@@ -44,23 +46,25 @@ function remOf(r, now) {
     if (age >= REM_MS) return sent('op2') || sent('op7') ? null : 'op2';
     return null;
   }
-  if (age >= CX_MS) return 'cx';
   const k = r.st === 'wait' ? 'w2' : 'ok2';
-  return age >= REM_MS && !sent(k) ? k : null;
+  if (age < REM_MS) return null;
+  if (!sent(k)) return k;
+  return age >= CX_MS && now - rem[k] >= REM_MS ? 'cx' : null;
 }
 // למי: 'emp' – מי שביקש, 'mgr' – כל המנהלים, 'all' – שניהם
 function toOf(r, k) {
   if (k === 'cx') return 'all';
   if (k === 'w2') return r.qo === 'emp' ? 'emp' : 'mgr';
-  if (k === 'ok2') return r.qo === 'mgr' ? 'mgr' : 'emp';
+  if (k === 'ok2') return r.qo === 'mgr' ? 'all' : 'emp';
   return k === 'op2' ? 'emp' : 'mgr';
 }
-function msgOf(r, k, id) {
+// mgr – הנוסח למנהלים (ב-ok2 העובד והמנהלים מקבלים נוסח שונה)
+function msgOf(r, k, id, mgr) {
   const R = require('../aex-req')._core;
   const n = R.firstN(r), nm = r.byName || 'עובד';
   const M = {
     w2: r.qo === 'emp' ? ['אליאקספרס: המנהל שאל שאלה על הבקשה', `${n} · ממתין לתשובה שלך יומיים`] : ['אליאקספרס: בקשה ממתינה לאישור יומיים', `${nm} · ${n} · ${R.shek(r.est || 0)}`],
-    ok2: r.qo === 'mgr' ? ['אליאקספרס: העובד ענה – ממתין לתשובה', `${nm} · ${n}`] : ['אליאקספרס: הבקשה אושרה ועוד לא שולמה', `${n} · אפשר לשלם או לבטל`],
+    ok2: mgr && r.qo === 'mgr' ? ['אליאקספרס: העובד ענה – ממתין לתשובה', `${nm} · ${n}`] : ['אליאקספרס: הבקשה אושרה ועוד לא שולמה', `${n} · אפשר לשלם או לבטל`],
     op2: ['אליאקספרס: האם בוצעה קנייה?', `${n} · מסך התשלום נפתח ולא דווח. "בוצעה קנייה" או "לא בוצעה"`],
     op7: ['אליאקספרס: מסך התשלום נפתח לפני שבוע ולא דווח', `${nm} · ${n} · ${R.shek(r.apr || 0)} · לבדוק אם שולם`],
     cx: ['אליאקספרס: בקשה בוטלה אוטומטית', `${nm} · ${n} · ${CX_WHY}`],
@@ -114,9 +118,13 @@ async function remBiz(db, bizId, now, send) {
     if (to !== 'emp' && !mgrs) {
       try { mgrs = (await db.collection('admins').limit(30).get()).docs.map((x) => x.id); } catch (e) { mgrs = []; }
     }
-    const ids = [...new Set([...(to !== 'mgr' ? [r.by] : []), ...(to !== 'emp' ? mgrs : [])].filter((u) => typeof u === 'string' && u))];
-    if (!ids.length) continue;
-    try { await require('../daily-rep')._core.pushTo(db, ids, msgOf(r, k, d.id), send ? { send } : {}, bizId); } catch (e) { logger.warn('aexRem: push failed', { bizId, name: e && e.name }); }
+    const ok = (u) => typeof u === 'string' && u;
+    const emp = to !== 'mgr' ? [r.by].filter(ok) : [];
+    const adm = to !== 'emp' ? [...new Set(mgrs.filter((u) => ok(u) && !emp.includes(u)))] : [];
+    for (const [ids, forMgr] of [[emp, false], [adm, true]]) {
+      if (!ids.length) continue;
+      try { await require('../daily-rep')._core.pushTo(db, ids, msgOf(r, k, d.id, forMgr), send ? { send } : {}, bizId); } catch (e) { logger.warn('aexRem: push failed', { bizId, name: e && e.name }); }
+    }
   }
   return n;
 }

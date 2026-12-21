@@ -427,9 +427,9 @@ describe('אליאקספרס – בקשת קנייה, אישור, תשלום ו�
     await ok('aexAct', MGR, { id: wq.id, act: 'ask', msg: 'למה?' });
     await patch(w3.id, { at: now - 3 * DAY });
     await patch(wq.id, { at: now - 4 * DAY, qt: now - 3 * DAY });
-    await patch(w8.id, { at: now - 8 * DAY });
+    await patch(w8.id, { at: now - 8 * DAY, rem: { w2: now - 6 * DAY } });
     await patch(k3.id, { at: now - 3 * DAY });
-    await patch(k8.id, { at: now - 9 * DAY, ap: { by: MGR, name: 'המנהל', at: now - 8 * DAY }, res: { amt: 5000, mk: MON } });
+    await patch(k8.id, { at: now - 9 * DAY, ap: { by: MGR, name: 'המנהל', at: now - 8 * DAY }, rem: { ok2: now - 6 * DAY }, res: { amt: 5000, mk: MON } });
     await patch(o3.id, { opened: now - 3 * DAY });
     await patch(o8.id, { opened: now - 8 * DAY });
     const m2 = await get(`b/${A}/aexm/${E2}_${MON}`);
@@ -470,10 +470,57 @@ describe('אליאקספרס – בקשת קנייה, אישור, תשלום ו�
     assert.equal((await g(o3)).st, 'open');
   });
 
+  const toOfId = (id) => [...new Set(sent.filter((x) => x.msg.id === id).flatMap((x) => x.toks).map((t) => t.replace(/^fcm_|_+$/g, '')))].sort();
+
+  it('מנהל שאל → העובד פתח תשלום → "לא בוצעה": qo נקי, והתזכורת אחרי יומיים למנהלים', async () => {
+    const a = await req(E1, [line()]);
+    await ok('aexAct', MGR, { id: a.id, act: 'ask', msg: 'איזה צבע?' });
+    const g = () => get(`b/${A}/aexr/${a.id}`);
+    assert.equal((await g()).qo, 'emp');
+    await ok('aexStart', E1, { id: a.id });
+    assert.equal((await g()).qo, null);
+    await ok('aexAct', E1, { id: a.id, act: 'ans', msg: 'רגע' }); // הודעה בזמן התשלום – גם היא נמחקת מ-qo ב"לא בוצעה"
+    await ok('aexAct', E1, { id: a.id, act: 'none' });
+    assert.deepEqual([(await g()).st, (await g()).qo], ['wait', null]);
+    sent.length = 0;
+    await rem((await g()).wt + 2 * DAY + 3600000); // הודעה / "לא בוצעה" – נקודת הזמן היא wt
+    assert.deepEqual(toOfId(a.id), [M2, MGR]);
+  });
+
+  it('qo מתנקה גם ב"בוצעה קנייה"; ok אחרי יומיים – תמיד לעובד, ואם העובד ענה גם למנהלים, בנוסח שונה', async () => {
+    const d = await req(E1, [line()]);
+    await ok('aexStart', E1, { id: d.id });
+    await ok('aexAct', E1, { id: d.id, act: 'ans', msg: 'קונה עכשיו' });
+    await ok('aexDone', E1, { id: d.id, reqId: rid(), paid: 10000 });
+    assert.equal((await get(`b/${A}/aexr/${d.id}`)).qo, null);
+    const a = await req(E1, [line()]);
+    await ok('aexAct', E1, { id: a.id, act: 'ans', msg: 'אקנה מחר' });
+    sent.length = 0;
+    await rem((await get(`b/${A}/aexr/${a.id}`)).qt + 2 * DAY);
+    assert.deepEqual(toOfId(a.id), [E1, M2, MGR]);
+    const titles = (u) => sent.filter((x) => x.msg.id === a.id && x.toks.some((t) => t.replace(/^fcm_|_+$/g, '') === u)).map((x) => x.msg.title);
+    assert.deepEqual(titles(E1), ['אליאקספרס: הבקשה אושרה ועוד לא שולמה']);
+    assert.deepEqual(titles(MGR), ['אליאקספרס: העובד ענה – ממתין לתשובה']);
+  });
+
+  it('בקשה ישנה (מעל 7 ימים) בהרצה הראשונה: תזכורת בלבד; ביטול רק בהרצה שאחרי 48 שעות', async () => {
+    const now = Date.now();
+    const w = await req(E1, [line({ unit: 20001 })]);
+    const k = await req(E1, [line()]);
+    for (const x of [w, k]) await patch(x.id, { at: now - 30 * DAY });
+    const st = async () => [(await get(`b/${A}/aexr/${w.id}`)).st, (await get(`b/${A}/aexr/${k.id}`)).st];
+    assert.equal(await rem(now), 2);
+    assert.deepEqual(await st(), ['wait', 'ok']);
+    assert.equal(await rem(now + DAY), 0);
+    assert.deepEqual(await st(), ['wait', 'ok']);
+    assert.equal(await rem(now + 2 * DAY), 2);
+    assert.deepEqual(await st(), ['cx', 'cx']);
+  });
+
   it('ביטול אוטומטי מול אישור באותו רגע: הבקשה שאושרה לא מבוטלת (הטרנזקציה בודקת שוב)', async () => {
     const now = Date.now();
     const a = await req(E1, [line({ unit: 20001 })]);
-    await patch(a.id, { at: now - 8 * DAY });
+    await patch(a.id, { at: now - 8 * DAY, rem: { w2: now - 6 * DAY } });
     assert.equal(M().remOf(await get(`b/${A}/aexr/${a.id}`), now), 'cx'); // נקרא לפני האישור
     await ok('aexAct', MGR, { id: a.id, act: 'ok' });
     let res;
@@ -493,7 +540,7 @@ describe('אליאקספרס – בקשת קנייה, אישור, תשלום ו�
     assert.equal(await FN.dueAll(sat, send), 0);
     assert.equal(sent.length, 0);
     assert.equal((await get(`b/${A}/aexr/${a.id}`)).st, 'wait');
-    await patch(a.id, { at: biz - 8 * DAY });
+    await patch(a.id, { at: biz - 8 * DAY, rem: { w2: biz - 6 * DAY } });
     assert.ok((await FN.dueAll(biz, send)) >= 1);
     assert.equal((await get(`b/${A}/aexr/${a.id}`)).st, 'cx');
   });

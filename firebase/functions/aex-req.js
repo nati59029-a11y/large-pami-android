@@ -218,7 +218,7 @@ async function aexReq(request) {
 //   סבב 2 שלב 1 – שאלה ותשובה (msg חובה, עד 300 תווים, עד Q_MAX הודעות לבקשה; q:[{ k, by, name, mgr, t, msg }], qo – ממי מחכים לתשובה, qt – זמן ההודעה האחרונה):
 //     'ask' – מנהל, במצבים wait / ok → qo 'emp' + התראה למי שביקש.
 //     'ans' – מי שביקש או מנהל, במצבים wait / ok / open. עובד → qo 'mgr' + התראה למנהלים; מנהל → כמו ask.
-//     אישור / דחייה / ביטול מנקים את qo. הודעה חדשה מזיזה את מועד התזכורת / הביטול האוטומטי (lib/aex-rem.js).
+//     אישור / דחייה / ביטול / "לא בוצעה" / פתיחת התשלום / "בוצעה קנייה" מנקים את qo. הודעה חדשה מזיזה את מועד התזכורת / הביטול האוטומטי (lib/aex-rem.js).
 //   מי שביקש או מנהל: 'cx' (ביטול לפני תשלום), 'none' ("לא בוצעה קנייה" – הסכום השמור משתחרר)
 //   בקרה על שחרור הסכום השמור (בדיקה עצמאית D סבב 1): "לא בוצעה" בידי עובד מחזיר את הבקשה ל"ממתין לאישור" (why 'again') – פתיחה שנייה
 //   של אותה בקשה דורשת אישור מנהל מחדש, גם בבקשה שמנהל כבר אישר. "לא בוצעה" / ביטול אחרי פתיחה בידי עובד – התראה למנהלים עם הסכום,
@@ -296,7 +296,7 @@ async function aexAct(request) {
       upd.wt = now; // חזרה למצב – מכאן נספרים התזכורת והביטול האוטומטי (lib/aex-rem.js)
       res = r.res || null;
     }
-    if (r.qo && ['ok', 'rej', 'cx'].includes(act)) upd.qo = null; // הוחלט – לא מחכים יותר לתשובה
+    if (r.qo && ['ok', 'rej', 'cx', 'none'].includes(act)) upd.qo = null; // הוחלט / המצב התחלף – לא מחכים יותר לתשובה
     if (res) {
       // שחרור מהחודש שבו נשמר; עובד – גם ספירת "לא בוצעה" בחודש הנוכחי
       const mk = X.monKey(), cnt = !w.mgr;
@@ -371,6 +371,7 @@ async function aexStart(request) {
       if (!lim.ok) {
         const why = lim.why || 'lv';
         const u2 = { st: 'wait', need: 'apr', why, apr: 0, wt: now, upd: now };
+        if (r.qo) u2.qo = null;
         if (Array.isArray(r.pre)) u2.pre = require('firebase-admin/firestore').FieldValue.delete();
         tx.update(ref, u2);
         logAdd(tx, w, id, 'recheck', `${preOff ? 'המוצר כבר לא מאושר מראש' : 'עבר את התקרה'} בפתיחה (${why}) – ממתין לאישור`);
@@ -381,6 +382,7 @@ async function aexStart(request) {
     tx.set(mr, { sum: used + r.apr }, { merge: true });
     const opens = (r.opens || 0) + 1;
     const u1 = { st: 'open', res: { amt: r.apr, mk }, opened: now, opens, upd: now };
+    if (r.qo) u1.qo = null;
     if (preOff) u1.pre = require('firebase-admin/firestore').FieldValue.delete(); // נפתח בתוך התקרה הרגילה – בלי סימון "מאושר מראש"
     tx.update(ref, u1);
     logAdd(tx, w, id, 'start', `נפתח מסך התשלום (פתיחה ${opens}) · נשמר ${shek(r.apr)}${isPre && !preOff ? ' · מאושר מראש' : ''}`);
@@ -465,6 +467,7 @@ async function aexDone(request) {
     const upd = { st: 'done', o: id, done: { reqId, at: now, by: w.uid, paid, no }, sh: lines.map(() => 'ord'), upd: now };
     upd.res = require('firebase-admin/firestore').FieldValue.delete();
     if (over) upd.over = over;
+    if (r.qo) upd.qo = null;
     tx.update(ref, upd);
     for (const l of lines) if (l.stock && l.pid) tx.set(db.doc('aexl/' + l.pid), Object.assign({ by: r.by, o: id, n: l.n, at: now }, l.url ? { url: l.url } : {}));
     logAdd(tx, w, id, 'done', `שולם ${shek(paid)} (אושר ${shek(r.apr)})${no ? ' · הזמנה ' + no : ''}${over ? ' · חריגה' : ''}`);
