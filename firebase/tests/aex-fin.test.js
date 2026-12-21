@@ -168,6 +168,64 @@ describe('אליאקספרס שלב F – הוצאות, הזמנת רכש, הח�
     await no('aexLed', MGR, { op: 'fin', id: x1, dev: 'devBBBB', tid: 'zz' }, 'failed-precondition', 'not-mine');
   });
 
+  it('סבב 2 שלב 4 – הגנה מכפילות: q רושם מתי המכשיר בדק (aexdev, פעם בדקה); relMine / relSeen; nohave רק מהמכשיר שהתחיל לרשום ורק בשורה לבדיקה', async () => {
+    const { id } = await buy(E1);
+    const x0 = id + '_0', x1 = id + '_1';
+    // מכשיר א' תפס ולא סיים; אחרי 10 דקות מכשיר ב' – השורה עוברת לבדיקה (rel)
+    assert.equal((await ok('aexLed', MGR, { op: 'claim', id: x0, dev: 'devAAAA', k: 'and' })).claimed, true);
+    await prep((d) => d.doc(P + 'aexx/' + x0).update({ clAt: Date.now() - FN.CL_MS - 1000 }));
+    assert.equal((await ok('aexLed', M2, { op: 'claim', id: x0, dev: 'devBBBB', k: 'and' })).why, 'rel');
+    // מכשיר ב' בודק את התור: relMine=false, relSeen=false (מכשיר א' לא בדק מאז). aexdev של ב' נכתב
+    let r = (await ok('aexLed', M2, { op: 'q', dev: 'devBBBB', k: 'and' })).L.find((x) => x.id === x0);
+    assert.deepEqual([r.st, r.why, r.relMine, r.relSeen], ['man', 'rel', false, false]);
+    assert.equal(r.relDev, undefined, 'מזהה המכשיר האחר לא נחשף');
+    const dB = await get(P + 'aexdev/devBBBB');
+    assert.deepEqual([dB.uid, dB.kind, dB.at > 0], [M2, 'and', true]);
+    // פעם בדקה: q נוסף מיד אחרי – בלי כתיבה חדשה
+    await ok('aexLed', M2, { op: 'q', dev: 'devBBBB', k: 'and' });
+    assert.equal((await get(P + 'aexdev/devBBBB')).at, dB.at);
+    // מכשיר א' בודק את התור: אצלו relMine=true; ואחרי זה אצל ב' relSeen=true
+    const rA = (await ok('aexLed', MGR, { op: 'q', dev: 'devAAAA', k: 'and' })).L.find((x) => x.id === x0);
+    assert.deepEqual([rA.relMine, rA.relSeen], [true, true]);
+    r = (await ok('aexLed', M2, { op: 'q', dev: 'devBBBB', k: 'and' })).L.find((x) => x.id === x0);
+    assert.deepEqual([r.relMine, r.relSeen], [false, true]);
+    // שורה רגילה (לא rel) – בלי relMine / relSeen
+    const rn = (await ok('aexLed', M2, { op: 'q', dev: 'devBBBB', k: 'and' })).L.find((x) => x.id === x1);
+    assert.deepEqual([rn.st, rn.relMine, rn.relSeen], ['new', undefined, undefined]);
+    // ביקור של א' לפני שהשורה עברה לבדיקה לא נחשב: manAt אחרי aexdev.at ← relSeen=false
+    await prep((d) => d.doc(P + 'aexx/' + x0).update({ manAt: Date.now() + 1000 }));
+    assert.equal((await ok('aexLed', M2, { op: 'q', dev: 'devBBBB', k: 'and' })).L.find((x) => x.id === x0).relSeen, false);
+    await prep((d) => d.doc(P + 'aexx/' + x0).update({ manAt: Date.now() - 5000 }));
+    // nohave ממכשיר אחר – נדחה (בלי שינוי); עובד – אין הרשאה; קלט לא תקין
+    assert.deepEqual(await ok('aexLed', M2, { op: 'nohave', id: x0, dev: 'devBBBB' }), { id: x0, st: 'man', mine: false });
+    assert.equal((await get(P + 'aexx/' + x0)).why, 'rel');
+    await no('aexLed', E1, { op: 'nohave', id: x0, dev: 'devAAAA' }, 'permission-denied', 'manager-only');
+    await no('aexLed', MGR, { op: 'nohave', id: x0 }, 'invalid-argument');
+    await no('aexLed', MGR, { op: 'nohave', id: x0, dev: 'devAAAA', amt: 1 }, 'invalid-argument');
+    // nohave על שורה new / ok – כלום
+    assert.equal((await ok('aexLed', MGR, { op: 'nohave', id: x1, dev: 'devAAAA' })).st, 'new');
+    // nohave ממכשיר א' – השורה חוזרת לתור (new) עם relBack, ונרשמת פעם אחת בלבד
+    assert.equal((await ok('aexLed', MGR, { op: 'nohave', id: x0, dev: 'devAAAA' })).st, 'new');
+    const g = await get(P + 'aexx/' + x0);
+    assert.deepEqual([g.st, g.why, g.dev, g.relBack.dev, g.relBack.uid], ['new', undefined, undefined, 'devAAAA', MGR]);
+    const [c1, c2] = await Promise.all([ok('aexLed', MGR, { op: 'claim', id: x0, dev: 'devAAAA', k: 'and' }), ok('aexLed', M2, { op: 'claim', id: x0, dev: 'devBBBB', k: 'and' })]);
+    assert.equal([c1, c2].filter((c) => c.claimed).length, 1);
+    const win = c1.claimed ? 'devAAAA' : 'devBBBB';
+    assert.equal((await ok('aexLed', MGR, { op: 'fin', id: x0, dev: win, tid: 'aex_' + x0 })).st, 'ok');
+    // nohave על שורה שכבר ok – כלום
+    assert.equal((await ok('aexLed', MGR, { op: 'nohave', id: x0, dev: 'devAAAA' })).st, 'ok');
+    assert.equal((await get(P + 'aexx/' + x0)).st, 'ok');
+    // take מחזיר relSeen: שורה לבדיקה שמכשיר א' לא בדק מאז ← false; אחרי ביקור ← true
+    await prep((d) => d.doc(P + 'aexx/' + x1).update({ st: 'man', why: 'rel', relDev: 'devCCCC', relAt: Date.now() - 60000, manAt: Date.now() - 1000 }));
+    const t1 = await ok('aexLed', M2, { op: 'take', id: x1, dev: 'devBBBB', k: 'and' });
+    assert.deepEqual([t1.claimed, t1.relSeen, t1.item.relMine], [true, false, undefined]);
+    await prep((d) => d.doc(P + 'aexx/' + x1).update({ st: 'man', why: 'rel', relDev: 'devCCCC', manAt: Date.now() - 1000 }));
+    await ok('aexLed', MGR, { op: 'q', dev: 'devCCCC', k: 'web' });
+    assert.equal((await ok('aexLed', M2, { op: 'take', id: x1, dev: 'devBBBB', k: 'and' })).relSeen, true);
+    // עסק אחר – לא רואה ולא משנה
+    assert.equal((await led(BM, 'nohave', { id: x1, dev: 'devCCCC' })).status, 'not-found');
+  });
+
   it('קליטה במסך הקליטה הקיים (poRecv): המלאי עולה בסניף ונרשם in; קליטה חלקית → part', async () => {
     const { id } = await buy(E1);
     const o = await get(P + 'aexo/' + id);
