@@ -35,9 +35,10 @@ async function run() {
       if (n === 'aexRet') return { ok: true, st: d.st || 'open' };
       if (n === 'lowqList') return { L: [] };
       if (n === 'aexLed') {
-        if (d.op === 'q') return { L: window.__led.filter((x) => x.st !== 'ok'), may: true };
+        if (d.op === 'q') return { L: window.__led.filter((x) => x.st !== 'ok').map((x) => Object.assign({}, x)), may: window.__may !== false, now: 1766300000000 };
+        if (d.op === 'seen') return { ok: true };
         if (d.op === 'claim') { const x = window.__led.find((y) => y.id === d.id); if (x.st !== 'new') return { taken: true }; x.st = 'cl'; return { claimed: true, item: Object.assign({}, x, { mine: true }) }; }
-        if (d.op === 'fin') { const x = window.__led.find((y) => y.id === d.id); x.st = 'ok'; return { st: 'ok' }; }
+        if (d.op === 'fin') { if (window.__finFail) { const e = new Error('אין חיבור'); e.offline = true; throw e; } const x = window.__led.find((y) => y.id === d.id); x.st = 'ok'; return { st: 'ok' }; }
         if (d.op === 'man') { const x = window.__led.find((y) => y.id === d.id); x.st = 'man'; x.why = d.why; return { st: 'man' }; }
         if (d.op === 'take') { const x = window.__led.find((y) => y.id === d.id); if (x.st !== 'man') return { st: x.st }; x.st = 'cl'; delete x.why; return { claimed: true, item: Object.assign({}, x, { mine: true }) }; }
         if (d.op === 'mark') { const x = window.__led.find((y) => y.id === d.id); x.st = 'ok'; return { st: 'ok', mark: true }; }
@@ -189,7 +190,8 @@ async function run() {
   await page.waitForSelector('[data-a=aexLedTake][data-id=r6ffffffff_0]');
   const tm = await main();
   assert.match(tm, /המכשיר האחר לא התחבר מאז – ייתכן שרשום שם/);
-  assert.match(tm, /המכשיר האחר התחבר מאז ולא נמצא אצלו רישום – בטוח לרשום/);
+  assert.match(tm, /המכשיר האחר התחבר מאז אבל לא אישר אם רשם – בדקו בו לפני רישום/);
+  assert.ok(!/בטוח לרשום/.test(tm), 'אין הבטחה "בטוח לרשום"');
   const takes = () => page.evaluate(() => window.__calls.filter((c) => c[0] === 'aexLed' && c[1].op === 'take').length);
   const tk0 = await takes();
   await page.click('[data-a=aexLedTake][data-id=r6ffffffff_0]');
@@ -249,6 +251,42 @@ async function run() {
     return [S.tx.some((x) => x.id === 'aex_r8hhhhhhhh_r_kret0000aa'), (S.tx.find((x) => x.id === 'aex_r8hhhhhhhh_r_kret0000bb') || {}).aex];
   });
   assert.deepEqual(g5, [false, { o: 'r8hhhhhhhh', i: 0, k: 'cr', rk: 'kret0000bb' }]);
+  // (6) "המכשיר בדק" (seen) נשלח רק אחרי סבב שבו כל השורות של המכשיר נסגרו; fin מאוחר שנכשל ברשת – לא נשלח, והכרטיס אומר "המכשיר הזה התחיל לרשום"
+  const seenN = () => page.evaluate(() => window.__calls.filter((c) => c[0] === 'aexLed' && c[1].op === 'seen').length);
+  const sn0 = await seenN();
+  assert.ok(sn0 > 0, 'seen נשלח אחרי סבבים תקינים');
+  assert.deepEqual(await page.evaluate(() => { const c = window.__calls.filter((x) => x[0] === 'aexLed' && x[1].op === 'seen').pop()[1]; return [c.at, typeof c.dev, c.k]; }), [1766300000000, 'string', 'web']);
+  await page.evaluate(async () => {
+    window.__led.push({ id: 'r9iiiiiiii_0', o: 'r9iiiiiiii', i: 0, k: 'exp', amt: 700, n: 'מחזיק', qty: 1, br: '_', date: '2026-12-14', no: 'MN12345678', at: Date.now() - 864e5 * 2, cat: '', sup: { id: 'sAex', name: 'אליאקספרס' }, st: 'man', why: 'rel', relKind: 'and', relAt: Date.now() - 3600000, relMine: true });
+    S.tx.push({ id: 'aex_r9iiiiiiii_0', t: 'exp', cat: 'e_aexq', sub: 'sAex', amt: 7, date: '2026-12-14', kind: 'inv', inv: 'MN12345678', aex: { o: 'r9iiiiiiii', i: 0, k: 'exp' } });
+    window.__finFail = true; window.AexLed.reset(); await window.AexLed.run(); NAV = [{ v: 'aex' }]; render(0);
+  });
+  assert.equal(await seenN(), sn0, 'fin נכשל – לא מסמנים "בדק"');
+  assert.equal(await page.evaluate(() => window.__led.find((x) => x.id === 'r9iiiiiiii_0').st), 'man');
+  await page.waitForSelector('[data-a=aexLedTake][data-id=r9iiiiiiii_0]');
+  assert.match(await main(), /המכשיר הזה התחיל לרשום את השורה ולא סיים/);
+  await shot('aex-fin-relmine.png');
+  await page.evaluate(async () => { window.__finFail = false; window.AexLed.reset(); await window.AexLed.run(); });
+  assert.equal(await page.evaluate(() => window.__led.find((x) => x.id === 'r9iiiiiiii_0').st), 'ok', 'fin מאוחר הצליח בסבב הבא');
+  assert.equal(await page.evaluate(() => S.tx.filter((x) => x.id === 'aex_r9iiiiiiii_0').length), 1);
+  assert.equal(await seenN(), sn0 + 1);
+  // nohave שנכשל – גם לא נשלח seen
+  await page.evaluate(async () => {
+    window.__led.push({ id: 'r9iiiiiiii_1', o: 'r9iiiiiiii', i: 1, k: 'exp', amt: 800, n: 'ווים', qty: 1, br: '_', date: '2026-12-14', no: 'MN12345678', at: Date.now() - 864e5 * 2, cat: '', sup: { id: 'sAex', name: 'אליאקספרס' }, st: 'man', why: 'rel', relKind: 'and', relAt: Date.now() - 3600000, relMine: true });
+    window.fnCall1 = window.fnCall; window.fnCall = async (n, d) => { if (n === 'aexLed' && d.op === 'nohave') { window.__calls.push([n, d]); const e = new Error('אין חיבור'); e.offline = true; throw e; } return window.fnCall1(n, d); };
+    window.AexLed.reset(); await window.AexLed.run(); window.fnCall = window.fnCall1;
+  });
+  assert.equal(await seenN(), sn0 + 1, 'nohave נכשל – לא מסמנים "בדק"');
+  // (7) מחשב / דפדפן כש-may=false: שורה חדשה לא נקלטת, אבל שורה שהמכשיר הזה התחיל לרשום כן מטופלת (nohave)
+  const g7 = await page.evaluate(async () => {
+    window.__may = false;
+    window.__led.push({ id: 'raxxxxxxxx_0', o: 'raxxxxxxxx', i: 0, k: 'exp', amt: 900, n: 'חדש', qty: 1, br: '_', date: '2026-12-14', no: 'OP12345678', at: Date.now() - 864e5 * 2, cat: '', sup: { id: 'sAex', name: 'אליאקספרס' }, st: 'new' });
+    window.AexLed.reset(); await window.AexLed.run();
+    const r = [window.__calls.some((c) => c[0] === 'aexLed' && c[1].op === 'nohave' && c[1].id === 'r9iiiiiiii_1'), window.__led.find((x) => x.id === 'r9iiiiiiii_1').st,
+      window.__led.find((x) => x.id === 'raxxxxxxxx_0').st, window.__calls.some((c) => c[0] === 'aexLed' && c[1].op === 'claim' && c[1].id === 'raxxxxxxxx_0')];
+    window.__may = true; return r;
+  });
+  assert.deepEqual(g7, [true, 'new', 'new', false]);
   // עובד – הרישום לא רץ בכלל
   const before = await page.evaluate(() => window.__calls.filter((c) => c[0] === 'aexLed').length);
   await page.evaluate(async () => { SY.role = 'worker'; window.AexLed.reset(); await window.AexLed.run(); });

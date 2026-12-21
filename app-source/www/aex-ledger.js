@@ -61,14 +61,15 @@ async function man(id,why){try{await call('man',{id,dev:dev(),why})}catch(e){}}
 /* סבב 2 שלב 4: בדיקת הכפילות הקיימת של האפליקציה (dupOf – אותו ספק וסכום ותאריך, או אותו מספר חשבונית) לפני "רשום כאן".
    רשומות אליאקספרס של שורה אחרת (t.aex שונה – למשל מוצר אחר באותה הזמנה, עם אותו מספר הזמנה) הן לא כפילות ולא נבדקות. מחזיר את ההוצאה שנמצאה או null */
 const aexOther=(a,x)=>!!a&&!!x&&(a.o!==x.o||a.i!==x.i||a.k!==x.k||(!!a.rk&&!!x.rk&&a.rk!==x.rk));
-function dupX(t){if(!t||typeof dupOf!=='function'||typeof dupT!=='function'||!Array.isArray(S.tx))return null;const keep=S.tx;let o=null;
- try{S.tx=keep.filter(y=>!(y&&aexOther(y.aex,t.aex)));o=dupOf(dupT(t))}catch(e){o=null}finally{S.tx=keep}
+function dupX(t){if(!t||typeof dupOf!=='function'||typeof dupT!=='function'||!Array.isArray(S.tx))return null;let o=null;
+ try{o=dupOf(dupT(t),S.tx.filter(y=>!(y&&aexOther(y.aex,t.aex))))}catch(e){o=null}
  return o&&(o.same||o.inv)||null}
-/* שורה אחת: 'in' נקלט עכשיו | 'man' לא נרשם | '' לא עכשיו */
+/* שורה אחת: 'in' נקלט עכשיו | 'man' לא נרשם | '' לא עכשיו. L.relBad=1 – שורה שהמכשיר הזה התחיל לרשום (relMine) לא נסגרה (fin / nohave נכשלו) */
+const relMine=x=>!!x&&x.st==='man'&&x.why==='rel'&&x.relMine===true;
 async function one(x){const id=x.id;
  /* סבב 2 שלב 4: המכשיר הזה התחיל לרשום ולא סיים (relMine), ואין אצלו רישום – מאשר לשרת "אין אצלי" (nohave); השורה חוזרת לתור ונרשמת בסבב הבא */
- if(x.st==='man'&&x.why==='rel'&&x.relMine===true&&!hasTx(id,x)&&!led()[id]){const r=await call('nohave',{id,dev:dev()}).catch(()=>null);if(r&&r.st==='new')L.again=1;return ''}
- if(hasTx(id,x)||led()[id]){if((x.st==='cl'&&x.mine)||(x.st==='man'&&x.why==='rel'))await fin(id);/* rel: המכשיר הזה הוא שרשם ולא הספיק לסמן – השרת מקבל רק מהמכשיר ששוחרר */else if(x.st==='new'){const c=await call('claim',{id,dev:dev(),k:kind()}).catch(()=>null);if(c&&c.claimed)await fin(id)}return ''}
+ if(relMine(x)&&!hasTx(id,x)&&!led()[id]){const r=await call('nohave',{id,dev:dev()}).catch(()=>null);if(r&&r.st==='new')L.again=1;else L.relBad=1;return ''}
+ if(hasTx(id,x)||led()[id]){if((x.st==='cl'&&x.mine)||(x.st==='man'&&x.why==='rel')){const f=await fin(id);if(!f&&relMine(x))L.relBad=1}/* rel: המכשיר הזה הוא שרשם ולא הספיק לסמן – השרת מקבל רק מהמכשיר ששוחרר */else if(x.st==='new'){const c=await call('claim',{id,dev:dev(),k:kind()}).catch(()=>null);if(c&&c.claimed)await fin(id)}return ''}
  if(x.st==='man')return '';
  if(x.st==='cl'&&!x.mine&&!x.stale)return '';
  const b=build(x);if(b.wait)return '';if(b.err){await man(id,b.why);return 'man'}
@@ -81,8 +82,12 @@ async function one(x){const id=x.id;
  return 'in'}
 async function run(){if(!ok()||L.off)return;if(L.b){L.again=1;return}L.b=1;L.at=mono();let n=0,m=0;
  try{const r=await call('q',{dev:dev(),k:kind()});const items=r&&Array.isArray(r.L)?r.L:[];L.L=items;
-  if(r&&r.may!==false||kind()==='and')for(const x of items){if(!x||typeof x.id!=='string')continue;if(x.st==='new'&&kind()==='web'&&Date.now()-(x.at||0)<864e5)continue;const k=await one(x);if(k==='in')n++;else if(k==='man')m++}
-  L.man=items.filter(x=>x.st==='man');}
+  /* במחשב כש-may=false – רק שורות שהמכשיר הזה התחיל לרשום (relMine: fin מאוחר / nohave) */
+  const all=r&&r.may!==false||kind()==='and';L.relBad=0;
+  for(const x of items){if(!x||typeof x.id!=='string')continue;if(!all&&!relMine(x))continue;if(x.st==='new'&&kind()==='web'&&Date.now()-(x.at||0)<864e5)continue;const k=await one(x);if(k==='in')n++;else if(k==='man')m++}
+  L.man=items.filter(x=>x.st==='man');
+  /* סבב 2 שלב 4: "המכשיר בדק" נשלח רק אחרי שכל השורות שלו (relMine) נסגרו בהצלחה – בזמן של ה-q (שרת ישן בלי now – לא נשלח) */
+  if(!L.relBad&&r&&Number.isSafeInteger(r.now))call('seen',{dev:dev(),k:kind(),at:r.now}).catch(()=>{});}
  catch(e){if(e&&!e.offline&&(e.reason==='manager-only'||e.reason==='feature-off'||e.reason==='internal'||e.reason==='bad-op'||!e.reason))L.off=1}/* שרת ישן / אין הרשאה – עד הפתיחה הבאה */
  finally{L.b=0}
  if(n)toast(n===1?'קנייה מאליאקספרס נרשמה בהוצאות ✓':'נרשמו '+n+' שורות מאליאקספרס בהוצאות ✓');
@@ -97,7 +102,7 @@ const ag=a=>(a/100).toLocaleString('he-IL',{maximumFractionDigits:2})+' ₪';
 const whenS=t=>{try{return t?new Date(t).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'}):''}catch(e){return ''}};
 function manH(){const M=L.man||[];if(!M.length)return '';const RL=M.filter(x=>x.why==='rel'),OT=M.filter(x=>x.why!=='rel');let h='';
  if(RL.length)h+=`<div class="card"><b>לבדיקה לפני רישום בהוצאות (${RL.length})</b>${RL.slice(0,20).map(x=>`<div style="margin:8px 0 0"><p style="margin:2px 0">${esc(String(x.n||'מוצר'))} · ${esc(ag(x.amt))}${x.k==='cr'?' (זיכוי)':''}</p>
-  <p class="note" style="margin:2px 0">ייתכן שכבר נרשם במכשיר אחר (${x.relKind==='web'?'מחשב / דפדפן':'טלפון של מנהל'}${x.relAt?', '+esc(whenS(x.relAt)):''}) – בדקו ברשימת ההוצאות שם לפני רישום.</p>${x.relSeen===true?'<p class="note" style="margin:2px 0">✓ המכשיר האחר התחבר מאז ולא נמצא אצלו רישום – בטוח לרשום.</p>':x.relSeen===false?'<p class="note bad" style="margin:2px 0">⚠ המכשיר האחר לא התחבר מאז – ייתכן שרשום שם. בדקו בו קודם.</p>':''}
+  ${x.relMine===true?`<p class="note" style="margin:2px 0">המכשיר הזה התחיל לרשום את השורה ולא סיים${x.relAt?' ('+esc(whenS(x.relAt))+')':''}. הבדיקה תושלם לבד כשיהיה חיבור – בדרך כלל אין צורך לעשות דבר.</p>`:`<p class="note" style="margin:2px 0">ייתכן שכבר נרשם במכשיר אחר (${x.relKind==='web'?'מחשב / דפדפן':'טלפון של מנהל'}${x.relAt?', '+esc(whenS(x.relAt)):''}) – בדקו ברשימת ההוצאות שם לפני רישום.</p>${x.relSeen===true?'<p class="note bad" style="margin:2px 0">⚠ המכשיר האחר התחבר מאז אבל לא אישר אם רשם – בדקו בו לפני רישום.</p>':x.relSeen===false?'<p class="note bad" style="margin:2px 0">⚠ המכשיר האחר לא התחבר מאז – ייתכן שרשום שם. בדקו בו קודם.</p>':''}`}
   <div class="row" style="gap:8px"><button class="btn grow" style="min-height:44px" data-a="aexLedTake" data-id="${esc(x.id)}">רשום כאן</button><button class="btn g grow" style="min-height:44px" data-a="aexLedMark" data-id="${esc(x.id)}">כבר רשום</button></div></div>`).join('')}</div>`;
  if(OT.length)h+=`<div class="card"><b>${OT.length===1?'שורה אחת מאליאקספרס לא נרשמה בהוצאות':OT.length+' שורות מאליאקספרס לא נרשמו בהוצאות'}</b>${OT.slice(0,10).map(x=>`<p class="note" style="margin:2px 0">${esc(String(x.n||'מוצר'))} · ${esc(ag(x.amt))} · ${esc(WHYH[x.why]||WHYH.other)}</p>`).join('')}
  <div class="row" style="gap:8px;margin-top:6px"><button class="btn g grow" data-a="go" data-v="aexSet">להגדרות אליאקספרס</button><button class="btn grow" data-a="aexLedRe">נסה שוב</button></div></div>`;

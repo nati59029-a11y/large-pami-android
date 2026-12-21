@@ -10,9 +10,11 @@
 //    fin    { id, dev, tid }       → { st:'ok' } – נרשם ב-S.tx במזהה הקבוע tid ('aex_' + id). רק המכשיר שתפס.
 //    man    { id, dev, why }       → { st:'man' } – לא נרשם (חסר ספק / פרט חובה בטופס). מוצג למנהל במסך אליאקספרס.
 //    retry  { id? }                → { n } – החזרה של "לא נרשם" לתור (אחרי שהמנהל תיקן, למשל בחר ספק). בלי id – כולם.
-//    סבב 2 שלב 4 (הגנה מכפילות): q עם dev כותב aexdev/{dev} { at, uid, kind } (לא יותר מפעם בדקה) – מתי המכשיר בדק את התור לאחרונה.
-//                                    כל שורה מחזירה גם relMine (המכשיר הזה הוא שהתחיל לרשום ולא סיים) ו-relSeen (המכשיר ההוא בדק את התור אחרי
-//                                    שהשורה עברה לבדיקה – manAt). take מחזיר גם relSeen. מזהה המכשיר האחר לא נחשף.
+//    סבב 2 שלב 4 (הגנה מכפילות): q מחזיר now (זמן השרת). כל שורה לבדיקה (man/rel) מחזירה גם relMine (המכשיר הזה הוא שהתחיל לרשום ולא סיים)
+//                                    ו-relSeen (המכשיר ההוא סיים סבב טיפול בתור שהתחיל אחרי שהשורה עברה לבדיקה – manAt). take מחזיר גם relSeen.
+//                                    מזהה המכשיר האחר לא נחשף. relSeen=true לא אומר "אין אצלו" – רק שהתחבר ולא אישר (אישור = fin / nohave).
+//    seen   { dev, k, at }         → { ok } – המכשיר סיים לטפל בכל השורות שלו (relMine) בהצלחה, בסבב שה-q שלו היה בזמן at (now של q).
+//                                    aexdev/{dev} { at, uid, kind } – לא אחורה בזמן ולא יותר מפעם בדקה. at: עד שעה אחורה, לא בעתיד.
 //    nohave { id, dev }            → { st:'new' } – רק המכשיר שנרשם כ-relDev, רק בשורה man + why 'rel': "אין אצלי רישום" – השורה חוזרת לתור
 //                                    (relBack: { at, dev, uid }). אחרת – { st } בלי שינוי.
 // 2. aexRet({ op, ... }) – החזרה / בעיה בשורה של קנייה: מי שביקש או מנהל. כל שינוי נשמר בהיסטוריה (ret[].h) וביומן הבקשה.
@@ -100,16 +102,22 @@ async function aexLed(request) {
   const kind = input.k === 'and' || input.k === 'web' ? input.k : '';
   if (op === 'q') {
     O.onlyKeys(input, ['op', 'dev', 'k']);
-    if (dev) { // מתי המכשיר הזה בדק את התור – לכל היותר כתיבה אחת בדקה
-      const dref = db.doc('aexdev/' + dev), d0 = await dref.get();
-      if (!d0.exists || !(t - (d0.get('at') || 0) < SEEN_MS)) await dref.set({ at: t, uid: w.uid, kind: kind || '' });
-    }
     const s = await db.collection('aexx').where('st', 'in', ['new', 'cl', 'man']).limit(300).get();
     const rd = [...new Set(s.docs.filter((d) => d.get('st') === 'man' && d.get('why') === 'rel' && DEV_RE.test(String(d.get('relDev') || ''))).map((d) => d.get('relDev')))];
     const DV = new Map(await Promise.all(rd.map(async (k) => [k, await db.doc('aexdev/' + k).get()])));
     const L = s.docs.map((d) => { const o = xOut(d, dev, t); if (o.relMine !== undefined) o.relSeen = seenOf(d.data(), DV.get(d.get('relDev'))); return o; })
       .sort((a, b) => a.at - b.at || String(a.id).localeCompare(String(b.id)));
-    return { L, may: kind !== 'web' || L.some((x) => x.st === 'new' && t - x.at >= WEB_MS) };
+    return { L, may: kind !== 'web' || L.some((x) => x.st === 'new' && t - x.at >= WEB_MS), now: t };
+  }
+  if (op === 'seen') { // סבב 2 שלב 4: נשלח רק אחרי שהמכשיר טיפל בהצלחה בכל השורות שלו (fin / nohave)
+    O.onlyKeys(input, ['op', 'dev', 'k', 'at']);
+    if (!dev || !(isInt(input.at) && input.at <= t && t - input.at <= 3600 * 1000)) throw bad('bad-input', 'ערך לא תקין');
+    const dref = db.doc('aexdev/' + dev);
+    await db.runTransaction(async (tx) => {
+      const d0 = await tx.get(dref), a0 = d0.exists ? d0.get('at') || 0 : 0;
+      if (!d0.exists || input.at - a0 >= SEEN_MS) tx.set(dref, { at: input.at, uid: w.uid, kind: kind || '' });
+    });
+    return { ok: true };
   }
   if (op === 'retry') {
     O.onlyKeys(input, ['op', 'id']);

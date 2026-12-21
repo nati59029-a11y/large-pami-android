@@ -676,11 +676,11 @@ const dupT=t=>Object.assign(dupTxN(t),{id:t.id,src:t.src||'',beh:(cat(t.cat)||{}
 function dupHit(c,x){if(!x||rnd(num(x.amt))!==rnd(c.amt))return false;if(c.reg)return x.reg===c.reg&&x.date===c.date&&!(c.tm&&x.tm&&c.tm!==x.tm);
  if(x.cat!==c.cat||(x.sub||'')!==(c.sub||''))return false;if(c.beh==='emp'||c.beh==='fixed')return x.plan===c.plan;return x.date===c.date&&(c.beh!=='free'||DUPN(x.desc)===DUPN(c.desc))}
 const dupGen=c=>!!c.reg||DUPB.includes(c.beh);
-function dupOf(c){const out={};if(c.beh==null||c.beh==='sup')if(c.sub)
- S.tx.forEach(t=>{if(t.t!=='exp'||t.id===c.id||t.sub!==c.sub||t.x||t.await||(t.kind||'inv')==='refund')return;
+function dupOf(c,TX){const out={};TX=Array.isArray(TX)?TX:S.tx;/* TX – רשות: רשימה מסוננת (aex-ledger.js), ברירת מחדל S.tx */if(c.beh==null||c.beh==='sup')if(c.sub)
+ TX.forEach(t=>{if(t.t!=='exp'||t.id===c.id||t.sub!==c.sub||t.x||t.await||(t.kind||'inv')==='refund')return;
   if(!out.same&&t.date===c.date&&rnd(t.amt)===rnd(c.amt))out.same=t;
   if(!out.inv&&NINV(c.inv)&&NINV(t.inv)===NINV(c.inv))out.inv=t});
- /* await נבדק רק בכלל הקופה: הוצאה מקופה שממתינה לחשבונית היא מזומן שכבר יצא */if(!out.same&&dupGen(c)&&rnd(num(c.amt))>0)S.tx.some(t=>{if(t.t!=='exp'||t.id===c.id||(c.src&&t.src===c.src)||t.x||(t.await&&!c.reg)||(t.kind||'inv')==='refund')return false;if(dupHit(c,dupTxN(t))){out.same=t;out.k=c.reg?'reg':c.beh;return true}return false});return out}
+ /* await נבדק רק בכלל הקופה: הוצאה מקופה שממתינה לחשבונית היא מזומן שכבר יצא */if(!out.same&&dupGen(c)&&rnd(num(c.amt))>0)TX.some(t=>{if(t.t!=='exp'||t.id===c.id||(c.src&&t.src===c.src)||t.x||(t.await&&!c.reg)||(t.kind||'inv')==='refund')return false;if(dupHit(c,dupTxN(t))){out.same=t;out.k=c.reg?'reg':c.beh;return true}return false});return out}
 const dupInC=(d,id)=>{const c0=cat(d.cat),c=c0||{id:'p_exp',beh:'simple'},date=d.date;return{id:'-',src:id,beh:c.beh,cat:c.id,sub:d.sub&&subById(d.sub)?d.sub:'',amt:num(d.amt),date,plan:pMonth(d.plan)||String(date||'').slice(0,7),inv:d.inv,desc:d.note||'',reg:d.reg&&d.creg?d.creg:'',tm:d.reg?zcTime(d.ctm):''}};
 function dupInbox(it){const d=it.d,c=dupInC(d,it.id),o=dupOf(c);dupInb(c,o,it.id);return o}
 function dupInb(c,o,skip){if(c.beh==='sup')S.inbox.forEach(x=>{if(x.id===skip||!c.sub||x.d.sub!==c.sub)return;if(!o.same&&x.d.date===c.date&&rnd(num(x.d.amt))===rnd(c.amt))o.same=x;if(!o.inv&&NINV(c.inv)&&NINV(x.d.inv)===NINV(c.inv))o.inv=x});
