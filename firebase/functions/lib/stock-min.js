@@ -69,4 +69,43 @@ async function closeUp(db, pids, br, by) {
   return n;
 }
 
-module.exports = { minOf, qOf, crossed, up, lowOf, closeUp };
+// מכירה עם יותר מ-TX_MAX מוצרים שחצו את המינימום: השאר נכתבים כאן, אחרי שהמכירה נשמרה. לכל אחד – טרנזקציה קטנה שבודקת שהמלאי עדיין
+// מתחת למינימום (אם בינתיים הייתה החזרה / קליטה – לא פותחים) ושלא נכתבה כבר אותה מכירה. L = [{ pid, br, n, q, min, st, at, push, sale }]
+const TX_MAX = 20;
+async function openLate(db, L) {
+  let n = 0;
+  for (const d of (L || []).slice(0, 300)) {
+    if (!d || !ID_RE.test(String(d.pid)) || !ID_RE.test(String(d.br))) continue;
+    const ref = db.doc(`lowq/${d.pid}_${d.br}`), pref = db.doc('prod/' + d.pid);
+    const did = await db.runTransaction(async (tx) => {
+      const [l, p] = await tx.getAll(ref, pref);
+      if (l.exists && l.get('st') === 'open' && l.get('sale') === d.sale) return false;
+      const pd = p.exists ? p.data() : null;
+      const m = minOf(pd, d.br), q = qOf(pd, d.br);
+      if (!pd || m == null || q >= m) return false;
+      tx.set(ref, Object.assign({}, d, { q, min: m }));
+      return true;
+    });
+    if (did) n++;
+  }
+  return n;
+}
+
+// תנועות מלאי אחרות שמעלות את המלאי (הכנסת מלאי, תיקון, ייבוא עם כמות, העברה בין סניפים, ספירה, עריכת מוצר): אחרי השמירה, לעולם לא זורק.
+// br ידוע – closeUp לסניף הזה. br null (עריכת מוצר – אולי השתנה הרף) – כל ההתראות הפתוחות של המוצר (שאילתה לפי pid, עד 10 מוצרים)
+async function closeSafe(db, pids, br, by) {
+  try {
+    if (br) return await closeUp(db, pids, br, by);
+    let n = 0;
+    for (const pid of [...new Set((pids || []).filter((x) => typeof x === 'string' && ID_RE.test(x)))].slice(0, 10)) {
+      const q = await db.collection('lowq').where('pid', '==', pid).limit(50).get();
+      for (const b of [...new Set(q.docs.filter((x) => x.get('st') === 'open').map((x) => x.get('br')))]) n += await closeUp(db, [pid], b, by);
+    }
+    return n;
+  } catch (e) {
+    try { require('firebase-functions/logger').warn('lowq: close failed', { by, name: e && e.name, code: e && e.code }); } catch (x) { /* */ }
+    return 0;
+  }
+}
+
+module.exports = { minOf, qOf, crossed, up, lowOf, closeUp, closeSafe, openLate, TX_MAX };

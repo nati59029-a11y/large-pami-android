@@ -61,6 +61,7 @@ const OPR = require('./lib/ord-promo'); // 5.12.2026: מבצעי הקופה על
 const PM = require('./lib/prod-match'); // 14.11.2026 (שלב 2 חלק ב'): כינויים (PM.key) וחיפוש מוצר לרשימה חופשית (ordParse)
 const AI = require('./lib/sec-ai');
 const ARD = require('./lib/ar-doc'); // 15.11.2026 (שלב 4): חשבונית ב"נשלח" / "שולם" / "יצא" – רק כש-arcfg/main.on
+const SM = require('./lib/stock-min'); // 21.12.2026 (אליאקספרס G1): סגירת התראת מלאי חסר כשהמלאי עולה
 const AR_SEC = [defineSecret('WA_ACCESS_TOKEN'), require('./lib/wa-tok').WA_TOK_KEY].concat(require('./lib/ar-send').MAIL_SECRETS); // שליחת המסמך ללקוח אחרי ההפקה (ar.js afterIssue)
 const { ORD_SYS } = require('./lib/prompts-ord');
 const { defineInt } = require('firebase-functions/params');
@@ -329,6 +330,7 @@ async function saveProduct(request) {
       if (c.cost != null) { const cs = await tx.get(db.doc(`prod/${id}/p/cost`)); c.oc = cs.exists && typeof cs.get('cost') === 'number' ? cs.get('cost') : null; } // להיסטוריית העלות
       prodPut(tx, db, w, id, s.data() || {}, c, now);
     });
+    await SM.closeSafe(db, [id], null, 'prod'); // G1: עריכת מוצר – התראת מלאי חסר שכבר לא בתוקף נסגרת
     await cpAlert(db, w, cp0);
     ixDrop(w);
     return { ok: true, id };
@@ -391,6 +393,7 @@ async function stockIn(request) {
     });
     tx.set(mark, { t: now, by: w.uid, k: 'stockIn' });
   });
+  if (!dup) await SM.closeSafe(db, [...sum.keys()], br, 'in'); // G1: המלאי עלה – סגירת התראת מלאי חסר (אחרי השמירה, לא זורק)
   if (nms.size) ixDrop(w);
   return { ok: true, dup, q: out };
 }
@@ -421,6 +424,7 @@ async function stockSet(request) {
     tx.set(mark, { t: now, by: w.uid, k: 'stockSet' });
     res = { ok: true, dup: false, q: qty, delta };
   });
+  if (res && !res.dup && res.delta > 0) await SM.closeSafe(db, [pid], br, 'set'); // G1
   return res;
 }
 
@@ -2165,7 +2169,9 @@ async function prodRows(w, input) {
   const mark = db.doc('ordcfg/req_' + reqId);
   const res = { ok: true, dup: false, added: 0, updated: 0, same: 0, bad: badRows };
   if (!ok.length) return res;
+  let upPids = [];
   await db.runTransaction(async (tx) => {
+    upPids = [];
     const m = await tx.get(mark);
     if (m.exists) { Object.assign(res, m.get('res') || {}, { dup: true }); return; }
     const byBc = new Map(); const byName = new Map(); const bySku = new Map();
@@ -2204,7 +2210,7 @@ async function prodRows(w, input) {
         id = ex.id;
         const upd = Object.assign({ name: o.name, price: o.price }, o.barcode ? { barcode: o.barcode } : {}, ext);
         if (ex.get('price') !== o.price) tx.set(priceRef(db), { prod: ex.id, k: 'p', old: typeof ex.get('price') === 'number' ? ex.get('price') : null, new: o.price, src: 'app', by: w.uid, at: now });
-        if (br && addQty && o.qty) { qty = o.qty; upd[`q.${br}`] = FV().increment(qty); upd.lin = now; }
+        if (br && addQty && o.qty) { qty = o.qty; upd[`q.${br}`] = FV().increment(qty); upd.lin = now; upPids.push(id); }
         tx.update(ex.ref, upd);
         res.updated++;
       } else if (ex && ex.newId) {
@@ -2226,6 +2232,7 @@ async function prodRows(w, input) {
     if (noCatUsed) { const ns = catSnaps.find((x) => x.id === noCat); if (ns && !ns.exists) tx.set(ns.ref, { name: NO_CAT_NAME, ord: 0, upd: now }); }
     tx.set(mark, { t: now, by: w.uid, k: 'importProducts', res: { added: res.added, updated: res.updated, same: res.same } });
   });
+  if (br && upPids.length && !res.dup) await SM.closeSafe(db, upPids, br, 'import'); // G1: ייבוא עם "הוסף לכמות" – סגירת התראות מלאי חסר
   return res;
 }
 
@@ -2262,6 +2269,7 @@ async function transferStock(request) {
     tx.set(mark, { t: now, by: w.uid, k: 'transferStock' });
     res = { ok: true, dup: false, q: { [from]: qf, [to]: qt }, warn: qf - rOf(s.data(), from) < 0 }; // 2.12.2026: אזהרה לפי הזמין (q פחות השמור)
   });
+  if (res && !res.dup) await SM.closeSafe(db, [pid], to, 'xin'); // G1: סניף היעד קיבל מלאי
   return res;
 }
 

@@ -3,11 +3,13 @@
 // האוספים סגורים לגמרי בחוקים (אין match = אין גישה מהאפליקציה); קריאה וכתיבה רק דרך הפונקציות כאן.
 // כל הסכומים באגורות (מספרים שלמים), כמו בשאר המערכת (ar-doc / ar-calc). 200 ₪ = 20000.
 //
-//   aexcfg/main          { on, noAprMax, defItem, defBuy, defMon, sup?:{id,name}, lead, by, at }  – הגדרות העסק
-//                        on – "אליאקספרס פעיל בעסק" (כבוי כברירת מחדל, בנוסף לתוספת aex שמנהל־על מדליק)
-//                        noAprMax – סף לקנייה אחת בלי אישור מנהל, לכל העסק. 0 = לא הוגדר סף נוסף (רק התקרות של העובד)
+//   aexcfg/main          { noAprMax, defItem, defBuy, defMon, sup?:{id,name}, lead, by, at }  – הגדרות העסק
+//                        מתג אחד בלבד – התוספת aex שמנהל־על ("בעל העסק") מדליק לכל עסק (החלטת בעל העסק 21.12.2026). המנהל מפעיל כל עובד ברמת ההרשאה.
+//                        שדה on ישן (אם נשמר) – לא נקרא ולא נמחק.
+//                        noAprMax – סף לקנייה אחת בלי אישור מנהל, לכל העסק. ברירת מחדל 50000 (500 ₪ – "עד 500 ₪ משלמים מיד"). 0 = בלי סף נוסף (רק התקרות של העובד)
 //   aexcfg/main/log/{k}  { t, by, name, act, note }
-//   aexu/{uid}           { lv:'look'|'req'|'buy'|'free', item?, buy?, mon?, by, at } – הרשאה ותקרות לעובד. אין מסמך = אין הרשאה.
+//   aexu/{uid}           { lv:'look'|'req'|'buy'|'free', item?, buy?, mon?, by, at } – הרשאה ותקרות לעובד. אין מסמך = אין הרשאה. הפעלה בלי רמה = 'buy'.
+//                        item – תקרה למחיר יחידה של מוצר (לא סכום השורה)
 //                        שדה חסר = ברירת המחדל של העסק (aexcfg)
 //   aexu/{uid}/log/{k}   { t, by, name, act, note }  – כל שינוי
 //   aexm/{uid}_{YYYY-MM} { sum } – סכום חודשי לעובד (חודש לפי שעון ישראל). נכתב בשלב D; כאן רק נקרא
@@ -26,7 +28,8 @@ const SET_BY = 'mgr'; // לשינוי ל"רק בעל העסק": 'super'
 const LV = ['look', 'req', 'buy', 'free'];
 const LV_HE = { look: 'חיפוש והשוואה', req: 'בקשת קנייה', buy: 'קנייה עד תקרה', free: 'בלי הגבלה' };
 const AG_MAX = 10000000; // 100,000 ₪
-const DEF = Object.freeze({ on: false, noAprMax: 0, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20 });
+const DEF = Object.freeze({ noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20 });
+const LV_DEF = 'buy'; // עובד שהמנהל מפעיל בלי לבחור רמה – "קנייה עד תקרה"
 const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
 
@@ -41,7 +44,6 @@ const monKey = (t) => new Date(t == null ? Date.now() : t).toLocaleDateString('e
 function cfgOf(d) {
   const c = Object.assign({}, DEF);
   if (d && typeof d === 'object') {
-    if (d.on === true) c.on = true;
     for (const k of ['noAprMax', 'defItem', 'defBuy', 'defMon']) if (isInt(d[k]) && d[k] >= 0 && d[k] <= AG_MAX) c[k] = d[k];
     if (isInt(d.lead) && d.lead >= 1 && d.lead <= 120) c.lead = d.lead;
     if (d.sup && typeof d.sup === 'object' && typeof d.sup.id === 'string') c.sup = { id: d.sup.id, name: String(d.sup.name || '') };
@@ -55,10 +57,12 @@ function effOf(u, cfg, mgr) {
   const pick = (k, dk) => (isInt(u[k]) && u[k] >= 0 ? u[k] : cfg[dk]);
   return { lv: u.lv, item: pick('item', 'defItem'), buy: pick('buy', 'defBuy'), mon: pick('mon', 'defMon') };
 }
-// האם קנייה צריכה אישור מנהל. e = effOf(...), used = ניצול החודש, est = סך הקנייה, itemMax = המוצר היקר ביותר (ליחידה × כמות בשורה) – הכול באגורות.
+// האם קנייה צריכה אישור מנהל. e = effOf(...), used = ניצול החודש, est = סך הקנייה, itemMax = מחיר היחידה הגבוה ביותר בקנייה (לא כפול הכמות) – הכול באגורות.
+// used – מספר שלם לא שלילי בלי תקרה (ניצול של מנהל / free יכול לעבור את AG_MAX בלי לחסום קנייה)
 // → { ok:true } או { need:'apr', why:'item'|'buy'|'mon'|'lv' } או { need:'no', why:'lv' } (אין הרשאה / חיפוש בלבד – אין בקשה)
 function limitOf(e, cfg, used, est, itemMax) {
-  agIn(used, 'ניצול חודשי'); agIn(est, 'סכום הקנייה'); agIn(itemMax, 'מוצר בודד');
+  if (!isInt(used) || used < 0) throw bad('bad-amount', 'ניצול חודשי: סכום באגורות, מספר שלם לא שלילי');
+  agIn(est, 'סכום הקנייה'); agIn(itemMax, 'מחיר יחידה');
   const lv = e && e.lv;
   if (!lv || lv === 'look') return { need: 'no', why: 'lv' };
   if (lv === 'free') return { ok: true };
@@ -96,15 +100,14 @@ async function aexCfgGet(request) {
   return Object.assign(cfgOf(s.exists ? s.data() : null), { canSet: canSet(w), setBy: SET_BY });
 }
 
-// aexCfgSet({ on?, noAprMax?, defItem?, defBuy?, defMon?, sup?:{id,name}|null, lead? }) – מי שמורשה (SET_BY). רק השדות שנשלחו משתנים
+// aexCfgSet({ noAprMax?, defItem?, defBuy?, defMon?, sup?:{id,name}|null, lead? }) – מי שמורשה (SET_BY). רק השדות שנשלחו משתנים
 async function aexCfgSet(request) {
   const w = await who(request);
   setter(w);
   const input = inputObject(request);
-  O.onlyKeys(input, ['on', 'noAprMax', 'defItem', 'defBuy', 'defMon', 'sup', 'lead']);
+  O.onlyKeys(input, ['noAprMax', 'defItem', 'defBuy', 'defMon', 'sup', 'lead']);
   if (!Object.keys(input).length) throw bad('bad-input', 'לא נשלח שום שינוי');
   const upd = {};
-  if (input.on !== undefined) { if (typeof input.on !== 'boolean') throw bad('bad-field', 'פעיל: כן/לא'); upd.on = input.on; }
   if (input.noAprMax !== undefined) upd.noAprMax = agIn(input.noAprMax, 'קנייה בלי אישור');
   if (input.defItem !== undefined) upd.defItem = agIn(input.defItem, 'ברירת מחדל למוצר בודד');
   if (input.defBuy !== undefined) upd.defBuy = agIn(input.defBuy, 'ברירת מחדל לקנייה');
@@ -127,14 +130,14 @@ async function aexCfgSet(request) {
     const next = Object.assign({}, old, upd, { by: w.uid, at: Date.now() });
     if (next.sup === null) delete next.sup;
     tx.set(ref, next);
-    const note = Object.keys(upd).map((k) => (k === 'on' ? `פעיל: ${upd.on ? 'כן' : 'לא'}` : k === 'sup' ? `ספק: ${upd.sup ? upd.sup.name : '—'}` : k === 'lead' ? `זמן הגעה: ${upd.lead} ימים` : `${k}: ${shek(upd[k])}`)).join(' · ');
+    const note = Object.keys(upd).map((k) => (k === 'sup' ? `ספק: ${upd.sup ? upd.sup.name : '—'}` : k === 'lead' ? `זמן הגעה: ${upd.lead} ימים` : `${k}: ${shek(upd[k])}`)).join(' · ');
     tx.set(db.collection('aexcfg/main/log').doc(), logData(w, 'cfg', note));
     out = cfgOf(next);
   });
   return Object.assign({ ok: true }, out);
 }
 
-// aexUserSet({ uid, lv|null, item?, buy?, mon? }) – מי שמורשה (SET_BY). item/buy/mon: null או חסר = ברירת המחדל של העסק.
+// aexUserSet({ uid, lv?|null, item?, buy?, mon? }) – מי שמורשה (SET_BY). item/buy/mon: null או חסר = ברירת המחדל של העסק. lv חסר = 'buy'.
 // lv: null = הסרת ההרשאה (המסמך נמחק; היומן נשאר). uid – עובד פעיל בעסק (לא מנהל – מנהל ממילא בלי הגבלה)
 async function aexUserSet(request) {
   const w = await who(request);
@@ -142,6 +145,7 @@ async function aexUserSet(request) {
   const input = inputObject(request);
   O.onlyKeys(input, ['uid', 'lv', 'item', 'buy', 'mon']);
   const uid = input.uid;
+  if (input.lv === undefined) input.lv = LV_DEF;
   if (typeof uid !== 'string' || !UID_RE.test(uid)) throw bad('bad-uid', 'עובד לא תקין');
   if (input.lv !== null && !LV.includes(input.lv)) throw bad('bad-lv', 'רמה: חיפוש והשוואה / בקשת קנייה / קנייה עד תקרה / בלי הגבלה');
   const lim = {};
@@ -190,7 +194,7 @@ async function aexUsers(request) {
   return { cfg, month: mk, rows, canSet: canSet(w) };
 }
 
-// aexMe() – כל עובד ומנהל: ההרשאה של עצמו בלבד. תוספת כבויה בעסק – { on:false } (בלי שגיאה, כדי שהאפליקציה פשוט לא תציג כפתור)
+// aexMe() – כל עובד ומנהל: ההרשאה של עצמו בלבד. on = התוספת aex דלוקה בעסק (המתג היחיד). תוספת כבויה – { on:false } (בלי שגיאה, כדי שהאפליקציה פשוט לא תציג כפתור)
 async function aexMe(request) {
   const w0 = await requireStaff(request, {});
   O.onlyKeys(inputObject(request), []);
@@ -201,7 +205,7 @@ async function aexMe(request) {
   const [cs, us, ms] = await Promise.all([db.doc('aexcfg/main').get(), mgr ? null : db.doc('aexu/' + w0.uid).get(), db.doc(`aexm/${w0.uid}_${mk}`).get()]);
   const cfg = cfgOf(cs.exists ? cs.data() : null);
   const e = effOf(us && us.exists ? us.data() : null, cfg, mgr);
-  return Object.assign({ on: cfg.on, mgr, noAprMax: cfg.noAprMax, month: mk, used: ms.exists && isInt(ms.get('sum')) ? ms.get('sum') : 0 }, e);
+  return Object.assign({ on: true, mgr, noAprMax: cfg.noAprMax, month: mk, used: ms.exists && isInt(ms.get('sum')) ? ms.get('sum') : 0 }, e);
 }
 
 const FNS = { aexCfgGet, aexCfgSet, aexUserSet, aexUsers, aexMe };
@@ -214,4 +218,4 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 });
 for (const [k, fn] of Object.entries(FNS)) exports[k] = onCall({}, wrap(k, fn));
 // לבדיקות ולשלב D (לא נספר כפונקציה)
-Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ limitOf, effOf, cfgOf, agIn, monKey, canSet, SET_BY, LV, DEF, AG_MAX }, FNS) });
+Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ limitOf, effOf, cfgOf, agIn, monKey, canSet, SET_BY, LV, LV_DEF, DEF, AG_MAX }, FNS) });

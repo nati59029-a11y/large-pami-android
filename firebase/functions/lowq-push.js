@@ -3,12 +3,15 @@
 // חצתה את המינימום (lib/stock-min.js), ונסגר (st 'done') בהחזרה / בקליטת רכש שהחזירו את המלאי, או ידנית (lowqDone).
 //   lowqPush  – טריגר כתיבה על lowq/{id} (לארג' פעמי במצב legacy, בשורש).
 //   lowqPushB – טריגר כתיבה על b/{bizId}/lowq/{id}.
-//   שולח רק במעבר אל 'open' (לפני: אין מסמך / לא open), רק כש-push:true (inv.minAlert = 'push' בזמן המכירה), רק אם at בטווח 10 דקות.
+//   שולח רק באירוע פתיחה חדש: מעבר אל 'open' (לפני: אין מסמך / לא open), או open→open כשמכירה אחרת (sale / at השתנו) חצתה שוב את המינימום
+//   (המלאי עלה בינתיים בדרך שלא סגרה את ההתראה). רק כש-push:true (inv.minAlert = 'push' בזמן המכירה; ברירת המחדל), רק אם at בטווח 10 דקות.
 //   'app' – בלי push; ההתראה מופיעה רק ברשימה (lowqList). שבת וחג (tk-time.js, quietAt) – בלי push (ההתראה נשארת ברשימה).
-// מי מקבל: כל המנהלים (admins). כשאליאקספרס דלוק בעסק (תוספת aex + aexcfg/main.on) – גם עובד פעיל עם aexu.lv ברמה "בקשת קנייה" ומעלה
-//   (req / buy / free), וגם מי שהזמין את המוצר דרך אליאקספרס (aexl/{pid}.by – נכתב בשלב D), אם הוא עובד פעיל.
+// מי מקבל: כל המנהלים (admins). כשאליאקספרס דלוק בעסק (התוספת aex – המתג היחיד, של מנהל־העל) – גם עובד פעיל עם aexu.lv ברמה "בקשת קנייה"
+//   ומעלה (req / buy / free), וגם מי שהזמין את המוצר דרך אליאקספרס (aexl/{pid}.by – נכתב בשלב D), אם הוא עובד פעיל.
+//   עובד עם סניפים משויכים (staff.br, מערך לא ריק) – רק התראות של הסניפים שלו; בלי שיוך – הכול. מנהל – הכול.
 // data: { k:'lowq', id }, tag lowq_<id> (התראה חדשה על אותו מוצר וסניף מחליפה את הקודמת בטלפון). בלי ניסיון חוזר (לא לשלוח פעמיים).
-// פונקציות (onCall): lowqList() – התראות פתוחות · lowqDone({ id }) – "טופל". למנהל, ולעובד עם הרשאת אליאקספרס "בקשה" ומעלה כשהתוספת דלוקה.
+// פונקציות (onCall): lowqList() – התראות פתוחות · lowqDone({ id }) – "טופל". למנהל, ולעובד עם הרשאת אליאקספרס "בקשה" ומעלה כשהתוספת דלוקה
+//   (עובד – רק הסניפים שלו, כמו בהתראות).
 // האוסף lowq סגור בחוקים (אין match) – קריאה וכתיבה רק מכאן ומ-pos-sale.js / po.js.
 const { HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
@@ -28,20 +31,21 @@ const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const isId = (u) => typeof u === 'string' && ID_RE.test(u);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isOpen = (d) => !!d && typeof d === 'object' && d.st === 'open';
-// מעבר אל open, push דלוק, ונוצר עכשיו (לא מסמך ישן שהועתק)
-const fresh = (b, a, now) => isOpen(a) && !isOpen(b) && a.push === true && isNum(a.at) && Math.abs(now - a.at) <= NEW_MS;
+// אירוע פתיחה חדש (מעבר אל open, או חציה חוזרת: open→open עם מכירה / זמן אחרים), push דלוק, ונוצר עכשיו (לא מסמך ישן שהועתק).
+// עדכון של התראה פתוחה שאינו חציה חדשה (אותם sale ו-at) – לא נשלח
+const again = (b, a) => !isOpen(b) || b.sale !== a.sale || b.at !== a.at;
+const fresh = (b, a, now) => isOpen(a) && again(b, a) && a.push === true && isNum(a.at) && Math.abs(now - a.at) <= NEW_MS;
+// סניפים משויכים לעובד: מערך לא ריק = רק הם; אחרת (אין שיוך) = הכול. br '_' (עסק בלי סניפים) – תמיד
+const brsOf = (staff) => { const v = staff && staff.exists ? staff.get('br') : null; return Array.isArray(v) && v.length ? v.filter((x) => typeof x === 'string') : null; };
+const brOk = (brs, br) => !brs || br === '_' || brs.includes(br);
 const fmt = (v) => (isNum(v) ? String(Math.round(v * 1000) / 1000) : '?');
 const msgOf = (d) => ({ title: 'מלאי חסר', body: cut(cut(clean(d.n), 80) || 'מוצר', 100) + ' · נשארו ' + fmt(d.q) + ' (מינימום ' + fmt(d.min) + ')' });
 
-// אליאקספרס דלוק בעסק: התוספת aex + ההגדרה של העסק
-async function aexOn(db, biz) {
-  if (!biz || !biz.features || biz.features.aex !== true) return false;
-  const s = await db.doc('aexcfg/main').get();
-  return s.exists && s.get('on') === true;
-}
+// אליאקספרס דלוק בעסק: התוספת aex (המתג היחיד – החלטת בעל העסק 21.12.2026; aexcfg.on בוטל)
+const aexOn = (biz) => !!biz && !!biz.features && biz.features.aex === true;
 // הנמענים: מנהלים + (כשאליאקספרס דלוק) עובדים פעילים ברמה req ומעלה + מי שהזמין את המוצר
-async function toOf(db, biz, pid) {
-  const on = await aexOn(db, biz);
+async function toOf(db, biz, pid, br) {
+  const on = aexOn(biz);
   const [ad, au, al] = await Promise.all([db.collection('admins').get(), on ? db.collection('aexu').get() : null, on && isId(pid) ? db.doc('aexl/' + pid).get() : null]);
   const adm = ad.docs.map((x) => x.id);
   const cand = [];
@@ -50,7 +54,7 @@ async function toOf(db, biz, pid) {
   if (orderer && !adm.includes(orderer)) cand.push(orderer);
   const ids = [...new Set(cand.filter(isId))].filter((u) => !adm.includes(u)).slice(0, MAX_TO);
   const ss = ids.length ? await db.getAll(...ids.map((u) => db.doc('staff/' + u))) : [];
-  const emp = ids.filter((u, i) => ss[i].exists && ss[i].get('active') === true);
+  const emp = ids.filter((u, i) => ss[i].exists && ss[i].get('active') === true && brOk(brsOf(ss[i]), br));
   return [...new Set(adm.filter(isId).concat(emp))].slice(0, MAX_TO);
 }
 
@@ -74,7 +78,7 @@ async function onLow(bizId, id, b, a, opts) {
   const prefix = bizId ? 'b/' + bizId + '/' : '';
   return T.runInBiz({ bizId: biz.bizId, prefix }, async () => {
     const db = T.tdb();
-    const to = await toOf(db, biz, a.pid);
+    const to = await toOf(db, biz, a.pid, a.br);
     const msg = Object.assign({ id }, msgOf(a));
     const RM = require('./secretary-remind')._core;
     const send = o.send || (process.env.FUNCTIONS_EMULATOR === 'true' ? null : fcmSend);
@@ -101,10 +105,10 @@ const bad = (reason, msg) => new HttpsError('invalid-argument', msg, { reason })
 async function who(request) {
   const w = await requireStaff(request, {});
   const db = T.tdb();
-  if (w.role === 'manager') return Object.assign(w, { mgr: true, db });
-  if (await aexOn(db, w.biz)) {
+  if (w.role === 'manager') return Object.assign(w, { mgr: true, db, brs: null });
+  if (aexOn(w.biz)) {
     const u = await db.doc('aexu/' + w.uid).get();
-    if (u.exists && AEX_LV.includes(u.get('lv'))) return Object.assign(w, { mgr: false, db });
+    if (u.exists && AEX_LV.includes(u.get('lv'))) return Object.assign(w, { mgr: false, db, brs: brsOf(w.staff) });
   }
   throw deny('no-perm', 'אין לך הרשאה להתראות מלאי חסר');
 }
@@ -116,7 +120,7 @@ async function lowqList(request) {
   const w = await who(request);
   noKeys(inputObject(request), []);
   const q = await w.db.collection('lowq').where('st', '==', 'open').limit(300).get();
-  const L = q.docs.map(pub).sort((x, y) => y.at - x.at);
+  const L = q.docs.map(pub).filter((x) => brOk(w.brs, x.br)).sort((x, y) => y.at - x.at);
   return { L, mgr: w.mgr };
 }
 // lowqDone({ id }) – "טופל": open ← done (by, name). כבר סגורה – בלי שינוי (dup)
@@ -130,7 +134,7 @@ async function lowqDone(request) {
   await w.db.runTransaction(async (tx) => {
     dup = false;
     const s = await tx.get(ref);
-    if (!s.exists) throw new HttpsError('not-found', 'ההתראה לא נמצאה', { reason: 'not-found' });
+    if (!s.exists || !brOk(w.brs, s.get('br') || '_')) throw new HttpsError('not-found', 'ההתראה לא נמצאה', { reason: 'not-found' }); // סניף אחר – כאילו לא קיימת
     if (s.get('st') !== 'open') { dup = true; return; }
     const name = String((w.staff && w.staff.exists && w.staff.get('name')) || (w.mgr ? 'מנהל' : 'עובד')).slice(0, 60);
     tx.update(ref, { st: 'done', dAt: Date.now(), dBy: w.uid, dN: name });
@@ -157,4 +161,4 @@ exports.lowqPushB = onDocumentWritten(Object.assign({ document: 'b/{bizId}/lowq/
   if (!T.BIZ_RE.test(String(ev.params.bizId || ''))) return null;
   return runLow(ev.params.bizId, ev);
 });
-Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ onLow, runLow, msgOf, fresh, toOf, aexOn, NEW_MS, AEX_LV }, FNS) });
+Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ onLow, runLow, msgOf, fresh, toOf, aexOn, brOk, NEW_MS, AEX_LV }, FNS) });

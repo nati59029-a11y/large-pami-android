@@ -144,7 +144,7 @@ R('inv','mgr','inv.negative','bool',true,'מלאי שלילי מותר');
 R('inv','mgr','inv.countRole','enum','posMgr','מי סופר מלאי',{vals:ROLES});
 R('inv','mgr','inv.countApprove','bool',true,'אישור ספירה');
 R('inv','mgr','inv.fixApprove','bool',true,'אישור תיקון מלאי');
-R('inv','mgr','inv.minAlert','enum','app','התראת מלאי מינימום',{vals:['off','app','push']});
+R('inv','mgr','inv.minAlert','enum','push','התראת מלאי מינימום',{vals:['off','app','push']}); // 21.12.2026 (אליאקספרס G1): ברירת מחדל push – "שיקפוץ" לטלפון. ערך שעסק כבר שמר – נשאר
 R('inv','mgr','inv.expAlertDays','int',3,'התראת תפוגה (ימים לפני)',{u:'day',min:0,max:365,mod:'expiry'});
 R('inv','sa','inv.valuation','enum','avg','שווי מלאי',{vals:['avg','last','fifo'],adv:true});
 R('inv','sa','inv.locations','strs',['wh'],'מקומות מלאי (מחסנים)',{maxLen:20,itemMax:40});

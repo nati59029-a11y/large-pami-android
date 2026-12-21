@@ -522,9 +522,9 @@ async function saleIn(request) {
   const sel = await sellerIn(db, who, input, now);
   const mark = db.doc('posreq/' + input.dev + '_' + input.reqId), dref = db.doc('posdev/' + input.dev);
   const pids = [...new Set(lines.filter((l) => l.pid).map((l) => l.pid))];
-  let res, rejectLog = null;
+  let res, rejectLog = null, lowLate = [];
   await serial(who.bizId + '/' + input.dev, () => runTx(db, async (tx) => {
-    rejectLog = null;
+    rejectLog = null; lowLate = [];
     const refs = [mark, dref].concat(pids.map((p) => db.doc('prod/' + p)), cpnCodes.map((c) => db.doc('poscpn/' + c)));
     const gcodes = [...new Set((input.pays || []).filter((p) => p && (p.m === 'gift' || p.m === 'voucher') && typeof p.code === 'string').map((p) => p.code))];
     const gr = gcodes.map((c) => db.doc('posgift/' + c));
@@ -682,12 +682,16 @@ async function saleIn(request) {
     for (const l of co.lines) if (l.pid && prods[l.pid]) byPid[l.pid] = (byPid[l.pid] || 0) + l.qty;
     for (const [pid, q] of Object.entries(byPid)) tx.update(db.doc('prod/' + pid), { ['q.' + br]: FieldValue.increment(-q), upd: now }); // upd – סנכרון האתר (החלטה 14)
     // G1 (21.12.2026): התראת מלאי חסר – רק כשהמכירה חצתה את המינימום (lib/stock-min.js). מזהה קבוע lowq/{pid}_{br} = בלי כפילויות.
-    // בלי קריאות נוספות בטרנזקציה ובלי push כאן (הטריגר lowq-push.js שולח). inv.minAlert 'off' – כבוי
+    // בלי קריאות נוספות בטרנזקציה ובלי push כאן (הטריגר lowq-push.js שולח). inv.minAlert 'off' – כבוי.
+    // תקרה: עד SM.TX_MAX התראות בתוך הטרנזקציה (כדי שמכירה גדולה לא תתקרב למגבלת הכתיבות); השאר – אחרי השמירה, מוגן מכשל (SM.openLate)
     const minAl = cfg['inv.minAlert'];
     if (minAl !== 'off') {
+      let nLow = 0;
       for (const [pid, q] of Object.entries(byPid)) {
         const lw = SM.lowOf(prods[pid], br, q);
-        if (lw) tx.set(db.doc(`lowq/${pid}_${br}`), { pid, br, n: String(prods[pid].name || '').slice(0, 80), q: lw.q, min: lw.min, st: 'open', at: now, push: minAl === 'push', sale: id });
+        if (!lw) continue;
+        const ld = { pid, br, n: String(prods[pid].name || '').slice(0, 80), q: lw.q, min: lw.min, st: 'open', at: now, push: minAl === 'push', sale: id };
+        if (nLow++ < SM.TX_MAX) tx.set(db.doc(`lowq/${pid}_${br}`), ld); else lowLate.push(ld);
       }
     }
     tx.update(dref, { lastSeq: seq, lastSync: now });
@@ -712,6 +716,11 @@ async function saleIn(request) {
     if (rejectLog) { try { await db.collection('poslog').doc().set(Object.assign({ at: Date.now(), dev: input.dev, by: who.uid }, rejectLog)); } catch (x) { /* */ } }
     throw e;
   });
+  // G1: התראות מלאי חסר מעבר לתקרה שבטרנזקציה – אחרי שהמכירה נשמרה; כשל כאן לא מכשיל את המכירה
+  if (lowLate.length && !res.dup) {
+    logger.warn('posSale: lowq over tx cap', { n: lowLate.length });
+    try { await SM.openLate(db, lowLate); } catch (e) { logger.warn('posSale: lowq late failed', { name: e && e.name, code: e && e.code }); }
+  }
   // חיוב כפול (ב א7): אותו מספר אישור בקופה הזו בחלון dupWinMin – אזהרה ביומן (לא חוסם; ההתראה במסך – ש1)
   if (!res.dup) {
     const apprs = (input.pays || []).filter((p) => p && p.m === 'card' && typeof p.appr === 'string').map((p) => str(p.appr, 20));

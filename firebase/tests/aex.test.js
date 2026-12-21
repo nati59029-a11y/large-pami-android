@@ -57,13 +57,13 @@ after(async () => { try { (await H.getEnv()).cleanup(); } catch (e) { /* */ } })
 beforeEach(() => seed());
 
 describe('אליאקספרס – הגדרות העסק', () => {
-  it('מנהל: ברירות מחדל (כבוי, 200/500/1000 ₪ באגורות, סף 0); שינוי חלקי נשמר ונרשם ביומן; מנהל שני רואה', async () => {
+  it('מנהל: ברירות מחדל (200/500/1000 ₪ באגורות, סף בלי אישור 500 ₪, בלי מתג "פעיל"); שינוי חלקי נשמר ונרשם ביומן; מנהל שני רואה', async () => {
     const c = await ok(call('aexCfgGet', MGR));
-    assert.deepEqual([c.on, c.defItem, c.defBuy, c.defMon, c.noAprMax, c.canSet], [false, 20000, 50000, 100000, 0, true]);
-    const s = await ok(call('aexCfgSet', MGR, { on: true, noAprMax: 30000, sup: { id: 'sup_aex', name: 'אליאקספרס' } }));
-    assert.deepEqual([s.on, s.noAprMax, s.defItem, s.sup.name], [true, 30000, 20000, 'אליאקספרס']);
+    assert.deepEqual([c.on, c.defItem, c.defBuy, c.defMon, c.noAprMax, c.canSet], [undefined, 20000, 50000, 100000, 50000, true]);
+    const s = await ok(call('aexCfgSet', MGR, { noAprMax: 30000, sup: { id: 'sup_aex', name: 'אליאקספרס' } }));
+    assert.deepEqual([s.on, s.noAprMax, s.defItem, s.sup.name], [undefined, 30000, 20000, 'אליאקספרס']);
     const d = await get(`b/${A}/aexcfg/main`);
-    assert.equal(d.by, MGR); assert.equal(d.on, true);
+    assert.equal(d.by, MGR); assert.equal(d.on, undefined);
     const lg = await coll(`b/${A}/aexcfg/main/log`);
     assert.equal(lg.length, 1); assert.equal(lg[0].name, 'מנהל');
     assert.equal((await ok(call('aexCfgGet', MGR2))).noAprMax, 30000);
@@ -72,12 +72,12 @@ describe('אליאקספרס – הגדרות העסק', () => {
   });
   it('עובד לא קורא ולא משנה את הגדרות העסק', async () => {
     await no(call('aexCfgGet', E1), 'PERMISSION_DENIED', 'manager-only');
-    await no(call('aexCfgSet', E1, { on: true }), 'PERMISSION_DENIED', 'manager-only');
+    await no(call('aexCfgSet', E1, { noAprMax: 0 }), 'PERMISSION_DENIED', 'manager-only');
     await no(call('aexCfgSet', E1, { defItem: 9000000 }), 'PERMISSION_DENIED', 'manager-only');
     assert.equal(await get(`b/${A}/aexcfg/main`), null);
   });
   it('ערכים שליליים / שבר / מחרוזת / מעל 100,000 ₪ / שדה לא מוכר – נדחים, ושום דבר לא נכתב', async () => {
-    for (const bad of [{ defItem: -1 }, { defBuy: 10.5 }, { defMon: '1000' }, { noAprMax: 10000001 }, { noAprMax: null }, { on: 'yes' }, { lead: 0 }, { x: 1 }, {}]) {
+    for (const bad of [{ defItem: -1 }, { defBuy: 10.5 }, { defMon: '1000' }, { noAprMax: 10000001 }, { noAprMax: null }, { on: 'yes' }, { on: true }, { lead: 0 }, { x: 1 }, {}]) {
       const r = await call('aexCfgSet', MGR, bad);
       assert.equal(r.status, 'INVALID_ARGUMENT', JSON.stringify(bad) + ' ' + r.text);
     }
@@ -93,8 +93,7 @@ describe('אליאקספרס – הגדרות העסק', () => {
 
 describe('אליאקספרס – הרשאה ותקרות לעובד', () => {
   it('מנהל קובע רמה ותקרות; העובד רואה ב-aexMe רק את שלו; שדה חסר = ברירת המחדל; יומן', async () => {
-    await ok(call('aexCfgSet', MGR, { on: true }));
-    await ok(call('aexUserSet', MGR, { uid: E1, lv: 'buy', item: 15000 }));
+    await ok(call('aexUserSet', MGR, { uid: E1, lv: 'buy', item: 15000 })); // בלי מתג "פעיל" – התוספת aex מספיקה
     const u = await get(`b/${A}/aexu/${E1}`);
     assert.deepEqual([u.lv, u.item, u.buy, u.mon, u.by], ['buy', 15000, undefined, undefined, MGR]);
     await prep((d) => d.doc(`b/${A}/aexm/${E1}_${MON}`).set({ sum: 12345 }));
@@ -108,6 +107,12 @@ describe('אליאקספרס – הרשאה ותקרות לעובד', () => {
     assert.deepEqual(L.rows.map((r) => [r.uid, r.lv, r.item, r.used]).sort(), [[E1, 'buy', 15000, 12345], [E2, null, null, 0]]);
     assert.equal(L.rows.find((r) => r.uid === E1).set.item, 15000);
     assert.equal((await coll(`b/${A}/aexu/${E1}/log`)).length, 1);
+  });
+  it('הפעלת עובד בלי רמה – "קנייה עד תקרה" (buy) עם ברירות המחדל; קנייה עד 500 ₪ בלי אישור', async () => {
+    await ok(call('aexUserSet', MGR, { uid: E2 }));
+    assert.equal((await get(`b/${A}/aexu/${E2}`)).lv, 'buy');
+    const me = await ok(call('aexMe', E2));
+    assert.deepEqual([me.on, me.lv, me.item, me.buy, me.mon, me.noAprMax], [true, 'buy', 20000, 50000, 100000, 50000]);
   });
   it('הסרת הרשאה (lv:null) – המסמך נמחק, היומן נשאר', async () => {
     await ok(call('aexUserSet', MGR, { uid: E1, lv: 'req' }));
@@ -137,7 +142,7 @@ describe('אליאקספרס – הרשאה ותקרות לעובד', () => {
     assert.equal((await get(`b/${A}/aexu/${E1}`)).lv, 'buy');
     assert.equal(await get(`b/${B}/aexu/${E1}`), null);
     await no(call('aexUserSet', BM, { uid: E1, lv: 'free', bizId: A }), 'PERMISSION_DENIED', 'foreign-biz');
-    await no(call('aexCfgSet', BM, { on: true, bizId: A }), 'PERMISSION_DENIED', 'foreign-biz');
+    await no(call('aexCfgSet', BM, { noAprMax: 0, bizId: A }), 'PERMISSION_DENIED', 'foreign-biz');
     const L = await ok(call('aexUsers', BM));
     assert.deepEqual(L.rows.map((r) => r.uid), [BE]);
     assert.equal(await get(`b/${A}/aexcfg/main`), null);
@@ -145,7 +150,7 @@ describe('אליאקספרס – הרשאה ותקרות לעובד', () => {
   it('ערכים שליליים / לא מספריים / רמה לא מוכרת / עובד לא קיים / מנהל כיעד – נדחים', async () => {
     const cases = [
       [{ uid: E1, lv: 'buy', item: -100 }, 'bad-amount'], [{ uid: E1, lv: 'buy', buy: '500' }, 'bad-amount'], [{ uid: E1, lv: 'buy', mon: 100.5 }, 'bad-amount'],
-      [{ uid: E1, lv: 'buy', item: 10000001 }, 'bad-amount'], [{ uid: E1, lv: 'super' }, 'bad-lv'], [{ uid: E1 }, 'bad-lv'],
+      [{ uid: E1, lv: 'buy', item: 10000001 }, 'bad-amount'], [{ uid: E1, lv: 'super' }, 'bad-lv'], [{ uid: E1, lv: '' }, 'bad-lv'],
       [{ uid: E1, lv: null, mon: 5000 }, 'bad-field'], [{ uid: 'nobody', lv: 'buy' }, 'no-staff'], [{ uid: OFF, lv: 'buy' }, 'no-staff'], [{ uid: MGR2, lv: 'look' }, 'is-mgr'],
       [{ uid: 'a/b', lv: 'buy' }, 'bad-uid'], [{ uid: E1, lv: 'buy', x: 1 }, 'bad-field'],
     ];
