@@ -212,7 +212,7 @@ ACT.tkwApAll=()=>{const A=W.ap;if(!A)return;const L=A.ids.map(tkGet).filter(t=>t
 /* ---- לוח צוות (מנהל) ---- */
 function teamView(){const S=TKST.L,L=TK.L||[],now=Date.now(),t0=day0(0),PD=W.pf||30,m30=now-PD*864e5,p=typeof tkPend==='function'?tkPend():{w:0,c:0},q=typeof rqN==='function'?rqN():0,fr=L.filter(t=>t.st==='open'&&tkNew(t)&&!t.ow).length;
  const op=(a,v,t,n)=>`<button class="opt" data-a="${a}" ${v?`data-v="${v}"`:''}><span>${t}</span><b style="color:${n?'var(--acc)':'var(--mut)'}">${n}</b></button>`;
- let h=`<div class="card"><h3 style="margin:0 0 8px">${icd('bell')} דורש ממני</h3>${op('tkwTab','wait','משימות שממתינות לאישור',p.w)}${op('tkwTab','wait','תגובות חדשות במשימות',p.c)}${op('go','rq','בקשות חדשות מעובדים',q)}${op('tkwTab','open','משימות שאף עובד לא תפס',fr)}${W.apBtn()?'<div style="margin-top:8px">'+W.apBtn()+'</div>':''}</div>`;
+ let h=`<div class="card"><h3 style="margin:0 0 8px">${icd('bell')} דורש ממני</h3>${op('tkwTab','wait','משימות שממתינות לאישור',p.w)}${op('tkwTab','wait','תגובות חדשות במשימות',p.c)}${op('go','rq','בקשות מעובדים'+(q&&typeof rqOutTxt==='function'?' ('+rqOutTxt(q,rqNU())+')':''),q)}${op('tkwTab','open','משימות שאף עובד לא תפס',fr)}${W.apBtn()?'<div style="margin-top:8px">'+W.apBtn()+'</div>':''}</div>`;
  if(!S)return h+`<p class="note">${TKST.busy||!TKST.t?'טוען רשימת עובדים…':'לא ניתן לטעון את רשימת העובדים.'}</p>`;
  const st={};S.forEach(s=>st[s.uid]={s,o:0,l:0,d:0,n30:0,ok30:0,w:0,as:0,rt:0});
  const byEm={};S.forEach(s=>{if(s.em)byEm[s.em]=s.uid});
@@ -691,7 +691,7 @@ FRM.tkwDl=f=>{if(!fbAdmin()||!dlOk()){closeDlg();return}const x=fd(f),dm=/^(\d{4
    L.forEach(x=>{const c=mgCat(x,now,t1);if(c.late)late++;else if(c.wait)wait++;else if(x.st==='open')open++;if(x.rc&&x.st==='open'){const d=tkDl(x);if(d>=t0&&d<t1)rc++}});
    if(!TK.at)pend=true;
    rows.push(opt('hmTk','late','משימות באיחור',late,'var(--st-late)'),opt('hmTk','wait','משימות שממתינות לאישור',wait,'var(--st-wait)'),opt('hmTk','open','משימות פתוחות',open,'var(--st-open)'));
-   const rq=typeof rqN==='function'?rqN():0;rows.push(opt('go','rq','בקשות עובדים שממתינות',rq));
+   const rq=typeof rqN==='function'?rqN():0;rows.push(opt('go','rq',typeof rqOutTxt==='function'?'בקשות עובדים: '+rqOutTxt(rq,rqNU()):'בקשות עובדים שממתינות',rq));
    rows.push(opt('hmTk','open','שגרה יומית שטרם בוצעה (יעד היום)',rc,'var(--st-wait)'))}
   try{const m=HM,D=dueStats(m),td=today(),E=brFil(),late=inv().filter(t=>inBr(t,E)&&isLate(t,td));
    rows.push(opt('hcLate','','חשבוניות באיחור לתשלום',late.length,'var(--st-late)'),opt('hcDue','','חשבוניות לתשלום ב'+mfmt(m),D.open.length,'var(--st-open)'))}catch(e){}
