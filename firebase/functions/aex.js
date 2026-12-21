@@ -13,6 +13,9 @@
 //                        שדה חסר = ברירת המחדל של העסק (aexcfg)
 //   aexu/{uid}/log/{k}   { t, by, name, act, note }  – כל שינוי
 //   aexm/{uid}_{YYYY-MM} { sum } – סכום חודשי לעובד (חודש לפי שעון ישראל). נכתב בשלב D; כאן רק נקרא
+//   aexcfg/pre           { L:[{ k, n, url, max, unit, cat?, br?, pid?, by, at }], at } – סבב 2 שלב 2: מוצרים "מאושרים מראש" (עד PRE_MAX). רק מנהל (SET_BY) משנה, דרך aexCfgSet({ pre }).
+//                        k = מספר המוצר מהקישור (itemKey); max = כמות מרבית לכל קנייה; unit = מחיר מרבי ליחידה (אגורות); br – רק לסניף הזה; pid – רק לשורה עם מוצר הקטלוג הזה.
+//                        עובד ברמה req / buy שכל השורות שלו מתאימות – "אפשר לשלם" בלי אישור ובלי תקרת מוצר / קנייה; התקרה החודשית ו-NN_MAX עדיין חלים (aex-req.js, החלטת בעל העסק 2(א), 3(א)).
 // מי: מנהל (admins) = רמה free אוטומטית, בלי תקרות. עובד – רק אם יש aexu.
 // מי משנה הגדרות והרשאות: SET_BY. 'mgr' = כל מנהל בעסק (הנחה, ממתין לאישור); 'super' = רק מנהל־על ("בעל העסק").
 
@@ -31,6 +34,7 @@ const AG_MAX = 10000000; // 100,000 ₪
 const DEF = Object.freeze({ noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20, dsp: 10 });
 const LV_DEF = 'buy'; // עובד שהמנהל מפעיל בלי לבחור רמה – "קנייה עד תקרה"
 const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const PRE_MAX = 200, PRE_QTY = 999;
 const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
 
 // ---------- עזר טהור ----------
@@ -50,6 +54,47 @@ function cfgOf(d) {
     if (d.sup && typeof d.sup === 'object' && typeof d.sup.id === 'string') c.sup = { id: d.sup.id, name: String(d.sup.name || '') };
   }
   return c;
+}
+// מספר המוצר מקישור אליאקספרס: /item/<ספרות>.html (גם /i/<ספרות>.html), בדומיין של אליאקספרס או תת־דומיין. אחרת (קישור מקוצר, חיפוש, דומיין אחר) – null.
+// התבנית לפי קישורים מוכרים (לא מאומת על כל סוגי הקישורים) – קישור שלא מזוהה פשוט לא נחשב "מאושר מראש".
+const AEX_HOSTS = ['aliexpress.com', 'aliexpress.us', 'aliexpress.ru'];
+function itemKey(v) {
+  if (typeof v !== 'string' || !v || v.length > 1000) return null;
+  let u;
+  try { u = new URL(v.trim()); } catch (e) { return null; }
+  const h = u.hostname.toLowerCase();
+  if (u.protocol !== 'https:' || !AEX_HOSTS.some((a) => h === a || h.endsWith('.' + a))) return null;
+  const m = /^\/(?:item|i)\/(\d{6,20})\.html$/i.exec(u.pathname);
+  return m ? m[1] : null;
+}
+// רשימת המוצרים המאושרים מראש מהמסמך (רק שורות תקינות)
+function preList(d) {
+  const L = d && Array.isArray(d.L) ? d.L : [];
+  return L.filter((e) => e && typeof e.k === 'string' && /^\d{6,20}$/.test(e.k) && isInt(e.max) && e.max >= 1 && isInt(e.unit) && e.unit >= 1);
+}
+// האם כל שורות הבקשה מאושרות מראש. L = preList, br = סניף הבקשה. → מערך מספרי המוצר (לכל שורה) או null.
+// הכמות לכל קנייה: סכום הכמויות של אותו מוצר בכל השורות ≤ max (לא עוקפים בפיצול לשורות).
+function preOf(lines, L, br) {
+  if (!Array.isArray(lines) || !lines.length || !L || !L.length) return null;
+  const M = new Map(L.map((e) => [e.k, e])), q = new Map(), ks = [];
+  for (const l of lines) {
+    const k = itemKey(l && l.url), e = k && M.get(k);
+    if (!e || !isInt(l.qty) || !isInt(l.unit) || l.unit > e.unit) return null;
+    if (e.br && e.br !== br) return null;
+    if (e.pid && e.pid !== l.pid) return null;
+    q.set(k, (q.get(k) || 0) + l.qty);
+    if (q.get(k) > e.max) return null;
+    ks.push(k);
+  }
+  return ks;
+}
+// בקשה מאושרת מראש: בלי תקרת מוצר / קנייה, רק החודשית (ובעסק – NN_MAX, ב-aex-req.js). רק רמות req / buy; אחרת null (הבדיקה הרגילה)
+function preLim(e, used, est) {
+  if (!e || (e.lv !== 'req' && e.lv !== 'buy')) return null;
+  if (!isInt(used) || used < 0) throw bad('bad-amount', 'ניצול חודשי: סכום באגורות, מספר שלם לא שלילי');
+  agIn(est, 'סכום הקנייה');
+  if (used + est > e.mon) return { need: 'apr', why: 'mon' };
+  return { ok: true };
 }
 // ההרשאה בפועל: mgr – free בלי תקרות; עובד – aexu, ושדה חסר = ברירת המחדל של העסק. בלי aexu = null
 function effOf(u, cfg, mgr) {
@@ -97,17 +142,84 @@ async function aexCfgGet(request) {
   const w = await who(request);
   if (!isMgr(w)) throw deny('manager-only', 'הפעולה מותרת למנהל בלבד');
   O.onlyKeys(inputObject(request), []);
-  const s = await T.tdb().doc('aexcfg/main').get();
-  return Object.assign(cfgOf(s.exists ? s.data() : null), { canSet: canSet(w), setBy: SET_BY });
+  const db = T.tdb();
+  const [s, p] = await Promise.all([db.doc('aexcfg/main').get(), db.doc('aexcfg/pre').get()]);
+  return Object.assign(cfgOf(s.exists ? s.data() : null), { canSet: canSet(w), setBy: SET_BY, pre: preList(p.exists ? p.data() : null) });
+}
+
+// pre:{ op:'add', url, n?, max, unit, cat?, br?, pid? } / { op:'set', k, n?, max?, unit?, cat?, br?, pid? } / { op:'del', k } – מוצר מאושר מראש.
+// cat / br / pid: '' או null = הסרה. → { ok, pre:[...] }
+async function preSet(w, p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) throw bad('bad-pre', 'מוצר מאושר מראש: נתונים לא תקינים');
+  O.onlyKeys(p, ['op', 'k', 'url', 'n', 'max', 'unit', 'cat', 'br', 'pid'], 'מוצר מאושר מראש');
+  if (!['add', 'set', 'del'].includes(p.op)) throw bad('bad-pre', 'פעולה: הוספה / עדכון / הסרה');
+  if (p.op === 'add' && p.k !== undefined) throw bad('bad-field', 'בהוספה – רק קישור');
+  if (p.op !== 'add' && p.url !== undefined) throw bad('bad-field', 'אי אפשר לשנות קישור – הסירו והוסיפו מחדש');
+  if (p.op === 'del' && Object.keys(p).some((x) => x !== 'op' && x !== 'k')) throw bad('bad-field', 'בהסרה – רק מספר המוצר');
+  const upd = {};
+  let k = null;
+  if (p.op === 'add') {
+    const url = require('./aex-req')._core.urlOf(p.url); // רק https של אליאקספרס
+    k = itemKey(url);
+    if (!k) throw bad('bad-url', 'קישור למוצר: צריך קישור ישיר לדף המוצר באליאקספרס (…/item/<מספר>.html)');
+    upd.url = url;
+    if (p.max === undefined || p.unit === undefined) throw bad('bad-pre', 'כמות מרבית ומחיר מרבי ליחידה – חובה');
+  } else {
+    if (typeof p.k !== 'string' || !/^\d{6,20}$/.test(p.k)) throw bad('bad-pre', 'מספר מוצר לא תקין');
+    k = p.k;
+  }
+  if (p.max !== undefined) { if (!isInt(p.max) || p.max < 1 || p.max > PRE_QTY) throw bad('bad-qty', `כמות מרבית: מספר שלם 1 עד ${PRE_QTY}`); upd.max = p.max; }
+  if (p.unit !== undefined) { agIn(p.unit, 'מחיר מרבי ליחידה'); if (p.unit < 1) throw bad('bad-amount', 'מחיר מרבי ליחידה – חובה'); upd.unit = p.unit; }
+  if (p.n !== undefined) upd.n = O.txt(p.n, 120, 'bad-name', 'שם המוצר');
+  if (p.cat !== undefined) upd.cat = O.txt(p.cat, 40, 'bad-cat', 'קטגוריה');
+  if (p.pid !== undefined) upd.pid = p.pid === null || p.pid === '' ? '' : O.idOf(p.pid, 'מוצר');
+  if (p.br !== undefined) {
+    if (p.br === null || p.br === '') upd.br = '';
+    else { const nm = w.name; await O.withBr(w); w.name = nm; upd.br = O.brOf(w, p.br); }
+  }
+  const db = T.tdb(), ref = db.doc('aexcfg/pre');
+  if (upd.pid) { const ps = await db.doc('prod/' + upd.pid).get(); if (!ps.exists) throw bad('bad-pid', 'מוצר מהקטלוג לא נמצא'); }
+  let out;
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const L = (s.exists && Array.isArray(s.get('L')) ? s.get('L') : []).map((e) => Object.assign({}, e));
+    const i = L.findIndex((e) => e && e.k === k), now = Date.now();
+    let note;
+    if (p.op === 'add') {
+      if (i >= 0) throw bad('pre-dup', 'המוצר כבר ברשימה – עדכנו אותו');
+      if (L.length >= PRE_MAX) throw bad('pre-full', `עד ${PRE_MAX} מוצרים מאושרים מראש`);
+      const e = Object.assign({ k, n: upd.n || '' }, upd, { by: w.uid, at: now });
+      for (const f of ['cat', 'br', 'pid']) if (!e[f]) delete e[f];
+      L.push(e);
+      note = `מאושר מראש – נוסף: ${e.n || k} · עד ${e.max} יח' · עד ${shek(e.unit)} ליחידה`;
+    } else if (i < 0) throw bad('pre-none', 'המוצר לא נמצא ברשימה');
+    else if (p.op === 'del') {
+      note = `מאושר מראש – הוסר: ${L[i].n || k}`;
+      L.splice(i, 1);
+    } else {
+      const e = Object.assign(L[i], upd, { by: w.uid, at: now });
+      for (const f of ['cat', 'br', 'pid']) if (!e[f]) delete e[f];
+      note = `מאושר מראש – עודכן: ${e.n || k} · עד ${e.max} יח' · עד ${shek(e.unit)} ליחידה`;
+    }
+    tx.set(ref, { L, at: now, by: w.uid });
+    tx.set(db.collection('aexcfg/main/log').doc(), logData(w, 'pre', note));
+    out = preList({ L });
+  });
+  return { ok: true, pre: out };
 }
 
 // aexCfgSet({ noAprMax?, defItem?, defBuy?, defMon?, sup?:{id,name}|null, lead?, dsp? }) – מי שמורשה (SET_BY). רק השדות שנשלחו משתנים
+// aexCfgSet({ pre:{...} }) – סבב 2 שלב 2: רשימת המוצרים המאושרים מראש (preSet). pre נשלח לבד
 async function aexCfgSet(request) {
   const w = await who(request);
   setter(w);
   const input = inputObject(request);
-  O.onlyKeys(input, ['noAprMax', 'defItem', 'defBuy', 'defMon', 'sup', 'lead', 'dsp']);
+  O.onlyKeys(input, ['noAprMax', 'defItem', 'defBuy', 'defMon', 'sup', 'lead', 'dsp', 'pre']);
   if (!Object.keys(input).length) throw bad('bad-input', 'לא נשלח שום שינוי');
+  if (input.pre !== undefined) {
+    if (Object.keys(input).length > 1) throw bad('bad-field', 'מוצר מאושר מראש – בבקשה נפרדת');
+    return preSet(w, input.pre);
+  }
   const upd = {};
   if (input.noAprMax !== undefined) upd.noAprMax = agIn(input.noAprMax, 'קנייה בלי אישור');
   if (input.defItem !== undefined) upd.defItem = agIn(input.defItem, 'ברירת מחדל למוצר בודד');
@@ -220,4 +332,4 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 });
 for (const [k, fn] of Object.entries(FNS)) exports[k] = onCall({}, wrap(k, fn));
 // לבדיקות ולשלב D (לא נספר כפונקציה)
-Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ limitOf, effOf, cfgOf, agIn, monKey, canSet, SET_BY, LV, LV_DEF, DEF, AG_MAX }, FNS) });
+Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ itemKey, preList, preOf, preLim, PRE_MAX, limitOf, effOf, cfgOf, agIn, monKey, canSet, SET_BY, LV, LV_DEF, DEF, AG_MAX }, FNS) });

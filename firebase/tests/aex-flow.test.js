@@ -497,4 +497,129 @@ describe('אליאקספרס – בקשת קנייה, אישור, תשלום ו�
     assert.ok((await FN.dueAll(biz, send)) >= 1);
     assert.equal((await get(`b/${A}/aexr/${a.id}`)).st, 'cx');
   });
+
+  // סבב 2 שלב 2: "מאושר מראש" – רק המנהל מנהל את הרשימה; השרת בודק כל בקשה מולה (העובד לא מסמן בעצמו)
+  const K1 = '1005006123456789';
+  const preAdd = (o) => ok('aexCfgSet', MGR, { pre: Object.assign({ op: 'add', url: URL1, n: 'מעמד לטלפון', max: 10, unit: 25000 }, o || {}) });
+  it('מאושר מראש – רשימה: רק מנהל; קישור ישיר למוצר; כמות / מחיר / כפילות / עד 200; עדכון והסרה ביומן; עסק אחר לא רואה', async () => {
+    const r = await preAdd();
+    assert.deepEqual(r.pre.map((x) => [x.k, x.max, x.unit, x.n]), [[K1, 10, 25000, 'מעמד לטלפון']]);
+    assert.deepEqual((await ok('aexCfgGet', MGR)).pre.map((x) => x.k), [K1]);
+    assert.deepEqual((await ok('aexCfgGet', BM)).pre, []);
+    for (const u of [E1, REQ]) await no('aexCfgSet', u, { pre: { op: 'add', url: 'https://he.aliexpress.com/item/1005000000000001.html', max: 1, unit: 1 } }, 'permission-denied', 'manager-only');
+    await no('aexCfgSet', E1, { pre: { op: 'del', k: K1 } }, 'permission-denied', 'manager-only');
+    await no('aexCfgGet', E1, {}, 'permission-denied', 'manager-only');
+    await no('aexCfgSet', BM, { pre: { op: 'del', k: K1 }, bizId: A }, 'permission-denied', 'foreign-biz');
+    await no('aexCfgSet', MGR, { pre: { op: 'add', url: 'https://a.aliexpress.com/_mKLm3xy', max: 1, unit: 1 } }, 'invalid-argument', 'bad-url');
+    await no('aexCfgSet', MGR, { pre: { op: 'add', url: 'https://evil.com/item/1005000000000001.html', max: 1, unit: 1 } }, 'invalid-argument', 'bad-url');
+    await no('aexCfgSet', MGR, { pre: { op: 'add', url: 'https://he.aliexpress.com/item/1005000000000001.html', max: 0, unit: 1 } }, 'invalid-argument', 'bad-qty');
+    await no('aexCfgSet', MGR, { pre: { op: 'add', url: 'https://he.aliexpress.com/item/1005000000000001.html', max: 1, unit: 0 } }, 'invalid-argument', 'bad-amount');
+    await no('aexCfgSet', MGR, { pre: { op: 'add', url: 'https://he.aliexpress.com/item/1005000000000001.html', max: 1000, unit: 1 } }, 'invalid-argument', 'bad-qty');
+    await no('aexCfgSet', MGR, { pre: { op: 'add', url: URL1, max: 1, unit: 1 } }, 'invalid-argument', 'pre-dup');
+    await no('aexCfgSet', MGR, { pre: { op: 'add', url: 'https://he.aliexpress.com/item/1005000000000001.html', max: 1, unit: 1, br: 'nope' } }, 'invalid-argument', 'bad-br');
+    await no('aexCfgSet', MGR, { pre: { op: 'add', url: 'https://he.aliexpress.com/item/1005000000000001.html', max: 1, unit: 1, pid: 'nope' } }, 'invalid-argument', 'bad-pid');
+    await no('aexCfgSet', MGR, { pre: { op: 'set', k: K1, url: URL1 } }, 'invalid-argument', 'bad-field');
+    await no('aexCfgSet', MGR, { pre: { op: 'add', url: URL1, max: 1, unit: 1 }, noAprMax: 0 }, 'invalid-argument', 'bad-field');
+    await no('aexCfgSet', MGR, { pre: { op: 'set', k: '1005000000000009', max: 2 } }, 'invalid-argument', 'pre-none');
+    const s = await ok('aexCfgSet', M2, { pre: { op: 'set', k: K1, max: 3, br: 'br1' } });
+    assert.deepEqual([s.pre[0].max, s.pre[0].unit, s.pre[0].br], [3, 25000, 'br1']);
+    assert.deepEqual((await ok('aexCfgSet', MGR, { pre: { op: 'del', k: K1 } })).pre, []);
+    const lg = (await coll(`b/${A}/aexcfg/main/log`)).filter((x) => x.act === 'pre');
+    assert.equal(lg.length, 3);
+    await prep((d) => d.doc(`b/${A}/aexcfg/pre`).set({ L: Array.from({ length: 200 }, (_, i) => ({ k: String(1005000000000000 + i), max: 1, unit: 1 })) }));
+    await no('aexCfgSet', MGR, { pre: { op: 'add', url: 'https://he.aliexpress.com/item/1005999999999999.html', max: 1, unit: 1 } }, 'invalid-argument', 'pre-full');
+  });
+
+  it('מאושר מראש – בקשה: "בקשת קנייה" / "קנייה עד תקרה" → אפשר לשלם בלי התראה, גם מעל תקרת מוצר / קנייה; כמות +1, מחיר +1 אגורה, שורה נוספת, החודשית מלאה, NN_MAX → ממתין', async () => {
+    await preAdd();
+    await no('aexReq', REQ, { reqId: rid(), br: 'br1', lines: [line({ pre: true })] }, 'invalid-argument', 'bad-field'); // העובד לא מסמן בעצמו
+    sent.length = 0;
+    const a = await req(REQ, [line({ unit: 25000, qty: 2 })]);
+    const b = await req(E1, [line({ unit: 25000, qty: 3 })]); // 250 ₪ ליחידה (תקרה 200), 750 ₪ (תקרת קנייה 500)
+    assert.deepEqual([a.st, a.need, a.pre, b.st, b.pre], ['ok', 'ok', true, 'ok', true]);
+    assert.equal(sent.length, 0);
+    const d = await get(`b/${A}/aexr/${a.id}`);
+    assert.deepEqual([d.pre, d.apr, d.why], [[K1], 50000, undefined]);
+    assert.match((await coll(`b/${A}/aexr/${a.id}/log`))[0].note, /מאושר מראש/);
+    assert.equal((await ok('aexList', REQ, {})).L.find((x) => x.id === a.id).pre, true);
+    const c = await req(REQ, [line({ unit: 25000, qty: 11 })]);
+    const e = await req(REQ, [line({ unit: 25001 })]);
+    const f = await req(REQ, [line({ unit: 100 }), line({ url: 'https://he.aliexpress.com/item/1005000000000001.html', unit: 100 })]);
+    const g = await req(REQ, [line({ unit: 100, qty: 6 }), line({ unit: 100, qty: 5 })]); // פיצול לשורות – 11 > 10
+    const h = await req(REQ, [line({ url: null, n: 'בלי קישור', unit: 100 })]);
+    for (const x of [c, e, f, g, h]) assert.deepEqual([x.st, x.why, x.pre], ['wait', 'lv', undefined]);
+    const br = await req(E2, [line({ unit: 25000 })], { br: 'br2' });
+    assert.equal(br.pre, true);
+    await ok('aexCfgSet', MGR, { pre: { op: 'set', k: K1, br: 'br1' } });
+    assert.equal((await req(E2, [line({ unit: 25000 })], { br: 'br2' })).st, 'wait'); // מוצר לסניף אחר
+    // החודשית עדיין חלה
+    await prep((x) => x.doc(`b/${A}/aexm/${REQ}_${MON}`).set({ sum: 90000 }));
+    const m = await req(REQ, [line({ unit: 10001 })]);
+    assert.deepEqual([m.st, m.why, m.pre], ['wait', 'mon', undefined]);
+    assert.equal((await req(REQ, [line({ unit: 10000 })])).st, 'ok');
+    // יותר מ-2 "לא בוצעה" החודש – גם מאושר מראש לאישור
+    await prep((x) => x.doc(`b/${A}/aexm/${E1}_${MON}`).set({ sum: 0, nn: 3 }));
+    const n2 = await req(E1, [line({ unit: 25000 })]);
+    assert.deepEqual([n2.st, n2.why], ['wait', 'nn']);
+    // רמת "חיפוש והשוואה" – אין בקשה גם למוצר מאושר מראש
+    await no('aexReq', LOOK, { reqId: rid(), br: 'br1', lines: [line({ unit: 100 })] }, 'permission-denied', 'no-perm');
+  });
+
+  it('מאושר מראש – פתיחה ודיווח: מוצר שהוסר / מחיר שירד → חוזר לאישור; התקרה החודשית בפתיחה; דיווח בגבול – לא חריגה; +5.01% / מחיר ליחידה מעל המאושר – חריגה', async () => {
+    await preAdd();
+    const a = await req(REQ, [line({ unit: 25000 })]);
+    const b = await req(REQ, [line({ unit: 25000 })]);
+    await ok('aexCfgSet', MGR, { pre: { op: 'set', k: K1, unit: 24000 } });
+    sent.length = 0;
+    const x = await ok('aexStart', REQ, { id: a.id });
+    assert.deepEqual([x.ok, x.st, x.why], [false, 'wait', 'lv']);
+    assert.deepEqual(toWho(), [M2, MGR]);
+    const da = await get(`b/${A}/aexr/${a.id}`);
+    assert.deepEqual([da.st, da.pre, da.apr], ['wait', undefined, 0]);
+    assert.equal((await get(`b/${A}/aexm/${REQ}_${MON}`)), null);
+    await ok('aexCfgSet', MGR, { pre: { op: 'del', k: K1 } });
+    assert.equal((await ok('aexStart', REQ, { id: b.id })).st, 'wait');
+    // התקרה החודשית בפתיחה: שתי בקשות מאושרות מראש של 600 ₪ (חודשי 1,000)
+    await preAdd({ unit: 60000 });
+    const c = await req(E1, [line({ unit: 60000 })]), d = await req(E1, [line({ unit: 60000 })]);
+    assert.deepEqual([c.pre, d.pre], [true, true]);
+    const [y, z] = await Promise.all([ok('aexStart', E1, { id: c.id }), ok('aexStart', E1, { id: d.id })]);
+    assert.deepEqual([y.st, z.st].sort(), ['open', 'wait']);
+    assert.equal([y, z].find((q) => q.st === 'wait').why, 'mon');
+    assert.equal((await get(`b/${A}/aexm/${E1}_${MON}`)).sum, 60000);
+    const op = [c, d][[y, z].findIndex((q) => q.st === 'open')];
+    sent.length = 0;
+    const r1 = await ok('aexDone', E1, { id: op.id, reqId: rid(), paid: 60000 }); // בדיוק המחיר המאושר מראש (מעל תקרת המוצר 200 ₪) – לא חריגה
+    assert.equal(r1.over, null);
+    assert.equal(sent.length, 0);
+    // +5.01% – חריגה; מחיר ליחידה בפועל מעל המאושר מראש (בתוך 5%) – חריגה
+    await ok('aexCfgSet', MGR, { pre: { op: 'set', k: K1, unit: 10000 } });
+    const e = await req(E2, [line({ unit: 10000, qty: 2 })]), f = await req(E2, [line({ unit: 10000, qty: 2 })]);
+    await ok('aexStart', E2, { id: e.id }); await ok('aexStart', E2, { id: f.id });
+    assert.equal(e.pre, undefined); // 200 ₪ – בתוך התקרה הרגילה של "קנייה עד תקרה", לא צריך "מאושר מראש"
+    const g = await req(REQ, [line({ unit: 10000, qty: 2 })]), h = await req(REQ, [line({ unit: 10000, qty: 2 })]);
+    assert.deepEqual([g.pre, h.pre], [true, true]);
+    await ok('aexStart', REQ, { id: g.id }); await ok('aexStart', REQ, { id: h.id });
+    sent.length = 0;
+    const r2 = await ok('aexDone', REQ, { id: g.id, reqId: rid(), paid: 21003 }); // 20000 × 1.0501 = 21002
+    assert.deepEqual([r2.over.why, r2.over.pct], ['pct', 5.02]);
+    assert.deepEqual(toWho(), [M2, MGR]);
+    const r3 = await ok('aexDone', REQ, { id: h.id, reqId: rid(), paid: 20002 }); // 100.01 ₪ ליחידה – מעל המאושר מראש
+    assert.deepEqual([r3.over.why, r3.over.unit, r3.over.pre], ['item', 10001, true]);
+  });
+
+  it('מאושר מראש – שינוי כמות בידי מנהל מעל המאושר מוחק את הסימון; "לא בוצעה" של עובד – חוזר לאישור רגיל', async () => {
+    await preAdd({ max: 3 });
+    const a = await req(REQ, [line({ unit: 25000, qty: 2 })]);
+    await ok('aexAct', MGR, { id: a.id, act: 'qty', lines: [{ i: 0, qty: 3 }] });
+    assert.deepEqual((await get(`b/${A}/aexr/${a.id}`)).pre, [K1]);
+    await ok('aexAct', MGR, { id: a.id, act: 'qty', lines: [{ i: 0, qty: 4 }] });
+    const d = await get(`b/${A}/aexr/${a.id}`);
+    assert.deepEqual([d.pre, d.st, d.apr, !!d.ap], [undefined, 'ok', 100000, true]); // המנהל קבע את הכמות – אישור מנהל
+    const b = await req(REQ, [line({ unit: 25000 })]);
+    await ok('aexStart', REQ, { id: b.id });
+    await ok('aexAct', REQ, { id: b.id, act: 'none' });
+    const db = await get(`b/${A}/aexr/${b.id}`);
+    assert.deepEqual([db.st, db.why, db.pre], ['wait', 'again', undefined]);
+  });
 });
