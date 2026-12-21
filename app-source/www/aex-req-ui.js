@@ -89,7 +89,8 @@ function setCat(i,t,cb){const l=X.draft&&X.draft.lines[i];if(!l||l.cb==='me')ret
 async function sugCat(i){const l=X.draft&&X.draft.lines[i],ty=tys();if(!l||!ty.length||l.cb==='me')return;const key=l.url+'|'+l.n;if(l.cn===key)return;l.cn=key;
  let t=preCat(l);if(t)return setCat(i,t,'pre');t=tyGuess(l.n,ty);if(t)return setCat(i,t,'kw');
  if(!String(l.n).trim()||!X.me.tyAi||offline())return setCat(i,'','');
- try{const r=await fnCall('aexMe',{sug:[String(l.n).trim().slice(0,120)]}),s=r&&r.sug&&r.sug[0];const l2=X.draft&&X.draft.lines[i];if(l2!==l||l.cn!==key)return;setCat(i,s&&s.t&&ty.some(x=>x.n===s.t)?s.t:'',s&&s.by||'')}catch(e){/* בלי הצעה – "ללא סוג" */}}
+ try{const r=await fnCall('aexMe',{sug:[String(l.n).trim().slice(0,120)]}),s=r&&r.sug&&r.sug[0];/* לא לפי האובייקט: readForm יוצר שורות חדשות בכל הקלדה. לפי המפתח (גם אם שורה אחרת נמחקה והמספר זז) */
+  const j=X.draft?X.draft.lines.findIndex(x=>x.cn===key&&x.url+'|'+x.n===key):-1;if(j<0)return;setCat(j,s&&s.t&&ty.some(x=>x.n===s.t)?s.t:'',s&&s.by||'')}catch(e){/* בלי הצעה – "ללא סוג" */}}
 /* "הזמן שוב" / "להזמין שוב": שורות עם fc – הסוג הקודם נשמר אם הוא עדיין ברשימה, ואחרת רצה ההצעה הרגילה. רץ בציור הטופס, כש-aexMe כבר נטען */
 function fillCats(d){const ty=tys(),todo=[];d.lines.forEach((l,i)=>{if(!l.fc)return;delete l.fc;
  if(l.cat&&ty.some(t=>t.n===l.cat)){l.cb='prev';l.cn=l.url+'|'+l.n}else{l.cat='';l.cb='';l.cn='';todo.push(i)}});saveDraft();todo.forEach(i=>sugCat(i))}

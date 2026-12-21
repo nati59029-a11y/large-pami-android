@@ -181,6 +181,18 @@ async function run() {
   assert.match(await page.textContent('[data-aexcb="1"]'), /מילת זיהוי/);
   assert.match(await page.textContent('[data-aexcb="2"]'), /בינה מלאכותית/);
 
+  // הקלדה בשדה אחר בזמן שהבינה המלאכותית עונה – ההצעה לא נזרקת
+  await page.evaluate(() => {
+    const f = window.fnCall;
+    window.fnCall = (n, d) => (n === 'aexMe' && d.sug ? new Promise((ok) => { window.__ai = () => ok({ sug: [{ t: 'כלים', by: 'ai' }] }); }) : f(n, d));
+    window.__ai = null;
+    window.aexNewReq([{ n: 'משהו חדש', url: 'https://www.aliexpress.com/item/1005009990004.html', qty: 1, unit: 100 }]);
+  });
+  await page.waitForFunction(() => !!window.__ai);
+  await page.fill('input[name=qty0]', '3');
+  await page.evaluate(() => window.__ai());
+  await page.waitForFunction(() => document.querySelector('select[name=cat0]').value === 'כלים');
+
   // שרת ישן (בלי v) – שום דבר חדש
   await page.evaluate(() => { window.__v = 0; });
   for (const role of ['admin', 'worker']) {
