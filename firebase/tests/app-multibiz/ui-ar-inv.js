@@ -125,7 +125,10 @@ async function open(browser, www, who, calls, arOn) {
     let n0 = calls.length; await page.click('#dlg form[data-f=arRcF] button:not([type])'); await H.settle(page, 800);
     if (who === 'w') {
       check('w 5 עובד בלי צילום – לא נשלח לשרת', !calls.slice(n0).some((x) => x.n === 'arReceipt'), calls.slice(n0).map((x) => x.n));
-      await page.setInputFiles('#dlg input[name=pf]', { name: 'p.jpg', mimeType: 'image/jpeg', buffer: JPG });
+      // 21.12.2026: הצילום דרך כפתור "📷 צלם אסמכתא" (מצלמה) – נכנס לשדה pf
+      check('w 5ב כפתור מצלמה נפרד (תמונות בלבד; במחשב בלי מגע – הופך להעלאה)', await page.evaluate(() => { const c = document.querySelector('#dlg input[data-c=arPfCam]'); return !!c && c.accept === 'image/*'; }));
+      await page.setInputFiles('#dlg input[data-c=arPfCam]', { name: 'p.jpg', mimeType: 'image/jpeg', buffer: JPG });
+      check('w 5ג הצילום מהמצלמה נכנס לשדה האסמכתא', await page.evaluate(() => (document.querySelector('#dlg input[name=pf]').files || []).length === 1));
       n0 = calls.length; await page.click('#dlg form[data-f=arRcF] button:not([type])'); await H.settle(page, 1200);
     }
     const rc = calls.slice(n0).find((x) => x.n === 'arReceipt');
