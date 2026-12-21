@@ -365,4 +365,136 @@ describe('אליאקספרס – בקשת קנייה, אישור, תשלום ו�
     const g = await ok('aexGet', MGR, { id: a.id });
     assert.equal(g.ord.lines[1].sh.st, 'il');
   });
+
+  // ---------- סבב 2 שלב 1: שאלה ותשובה, תזכורות, ביטול אוטומטי (lib/aex-rem.js) ----------
+  const DAY = 86400000;
+  const TK = () => require('../functions/lib/tk-time');
+  const T = () => require('../functions/lib/tenant');
+  const M = () => require('../functions/lib/aex-rem');
+  const send = async (toks, msg) => { sent.push({ toks, msg }); return toks.map((t) => ({ token: t, ok: true })); };
+  const rem = async (now) => { let nn = 0; await T().runInBiz({ prefix: `b/${A}/`, bizId: A }, async () => { nn = await M().remBiz(T().tdb(), A, now, send); }); return nn; };
+  const patch = (id, o) => prep((d) => d.doc(`b/${A}/aexr/${id}`).update(o));
+  const dayWhere = (fn) => { let t = Date.now(); for (let k = 0; k < 30 && !fn(TK().ymdOf(t)); k++) t += DAY; return t; };
+
+  it('שאלה ותשובה: מנהל שואל → התראה לעובד; העובד עונה → התראה למנהלים; הרשאות, ספרות ארוכות, עד 30 הודעות; אישור מנקה qo', async () => {
+    const a = await req(E1, [line({ unit: 20001 })]);
+    sent.length = 0;
+    await no('aexAct', E1, { id: a.id, act: 'ask', msg: 'שאלה' }, 'permission-denied', 'manager-only');
+    await ok('aexAct', MGR, { id: a.id, act: 'ask', msg: 'איזה צבע?' });
+    assert.deepEqual(toWho(), [E1]);
+    assert.equal(sent[0].msg.k, 'aex'); assert.equal(sent[0].msg.id, a.id); assert.match(sent[0].msg.body, /איזה צבע/);
+    let r = await get(`b/${A}/aexr/${a.id}`);
+    assert.deepEqual([r.qo, r.q.length, r.q[0].by, r.q[0].mgr, r.q[0].msg, typeof r.qt], ['emp', 1, MGR, true, 'איזה צבע?', 'number']);
+    await no('aexAct', E2, { id: a.id, act: 'ans', msg: 'לא שלי' }, 'not-found', 'not-found');
+    await no('aexAct', BM, { id: a.id, act: 'ans', msg: 'עסק אחר' }, 'not-found', 'not-found');
+    await no('aexAct', E1, { id: a.id, act: 'ans', msg: 'כרטיס 4580 1234 5678 9012' }, 'invalid-argument', 'card-like');
+    await no('aexAct', E1, { id: a.id, act: 'ans', msg: '' }, 'invalid-argument', 'bad-msg');
+    await no('aexAct', E1, { id: a.id, act: 'ans', msg: 'x'.repeat(301) }, 'invalid-argument', 'bad-msg');
+    await no('aexAct', E1, { id: a.id, act: 'cx', msg: 'בטל' }, 'invalid-argument', 'bad-field');
+    sent.length = 0;
+    await ok('aexAct', E1, { id: a.id, act: 'ans', msg: 'שחור' });
+    assert.deepEqual(toWho(), [M2, MGR]);
+    r = await get(`b/${A}/aexr/${a.id}`);
+    assert.deepEqual([r.qo, r.q.length, r.q[1].by, r.q[1].mgr], ['mgr', 2, E1, false]);
+    const row = (await ok('aexList', MGR, { st: 'wait' })).L.find((x) => x.id === a.id);
+    assert.deepEqual([row.qo, row.qn], ['mgr', 2]);
+    assert.ok((await coll(`b/${A}/aexr/${a.id}/log`)).some((x) => x.act === 'ans' && x.note === 'שחור'));
+    await patch(a.id, { q: Array.from({ length: 30 }, (_, k) => ({ k: 'k' + k, by: E1, name: 'דני', mgr: false, t: 1, msg: 'x' })) });
+    await no('aexAct', E1, { id: a.id, act: 'ans', msg: 'עוד אחת' }, 'invalid-argument', 'q-full');
+    await ok('aexAct', MGR, { id: a.id, act: 'ok' });
+    assert.equal((await get(`b/${A}/aexr/${a.id}`)).qo, null);
+    // אחרי פתיחת התשלום – עובד עוד יכול לענות, מנהל לא שואל; אחרי קנייה – אין שאלות
+    await ok('aexStart', E1, { id: a.id });
+    await no('aexAct', MGR, { id: a.id, act: 'ask', msg: 'נו?' }, 'failed-precondition', 'bad-st');
+    await patch(a.id, { q: [] });
+    await ok('aexAct', E1, { id: a.id, act: 'ans', msg: 'עוד רגע' });
+    await ok('aexDone', E1, { id: a.id, reqId: rid(), paid: 20001 });
+    await no('aexAct', E1, { id: a.id, act: 'ans', msg: 'שוב' }, 'failed-precondition', 'bad-st');
+  });
+
+  it('תזכורות וביטול אוטומטי: יומיים – תזכורת אחת לנמען הנכון; שבוע – ביטול (בלי nn, שחרור סכום); "בתשלום" – רק תזכורות, בלי ביטול', async () => {
+    const now = Date.now();
+    const w3 = await req(E1, [line({ unit: 20001 })]); // ממתין 3 ימים → תזכורת למנהלים
+    const wq = await req(E1, [line({ unit: 20002 })]); // ממתין, המנהל שאל לפני 3 ימים → תזכורת לעובד
+    const w8 = await req(E1, [line({ unit: 20003 })]); // ממתין 8 ימים → ביטול
+    const k3 = await req(E1, [line()]);                 // אושר לפני 3 ימים → תזכורת לעובד
+    const k8 = await req(E2, [line({ unit: 5000 })]);   // אושר לפני 8 ימים + סכום שמור (לא אמור לקרות) → ביטול + שחרור
+    const o3 = await req(E1, [line({ unit: 100 })]);    // נפתח לפני 3 ימים → "האם בוצעה?" לעובד
+    const o8 = await req(E2, [line({ unit: 200 })]);    // נפתח לפני 8 ימים → למנהלים, לא מבוטל
+    const fr = await req(E1, [line({ unit: 300 })]);    // חדש – כלום
+    await ok('aexStart', E1, { id: o3.id });
+    await ok('aexStart', E2, { id: o8.id });
+    await ok('aexAct', MGR, { id: wq.id, act: 'ask', msg: 'למה?' });
+    await patch(w3.id, { at: now - 3 * DAY });
+    await patch(wq.id, { at: now - 4 * DAY, qt: now - 3 * DAY });
+    await patch(w8.id, { at: now - 8 * DAY });
+    await patch(k3.id, { at: now - 3 * DAY });
+    await patch(k8.id, { at: now - 9 * DAY, ap: { by: MGR, name: 'המנהל', at: now - 8 * DAY }, res: { amt: 5000, mk: MON } });
+    await patch(o3.id, { opened: now - 3 * DAY });
+    await patch(o8.id, { opened: now - 8 * DAY });
+    const m2 = await get(`b/${A}/aexm/${E2}_${MON}`);
+    await prep((d) => d.doc(`b/${A}/aexm/${E2}_${MON}`).set({ sum: m2.sum + 5000 }, { merge: true }));
+    sent.length = 0;
+    assert.equal(await rem(now), 7);
+    const to = (id) => [...new Set(sent.filter((x) => x.msg.id === id).flatMap((x) => x.toks).map((t) => t.replace(/^fcm_|_+$/g, '')))].sort();
+    assert.deepEqual(to(w3.id), [M2, MGR]);
+    assert.deepEqual(to(wq.id), [E1]);
+    assert.deepEqual(to(w8.id), [E1, M2, MGR]);
+    assert.deepEqual(to(k3.id), [E1]);
+    assert.deepEqual(to(k8.id), [E2, M2, MGR]);
+    assert.deepEqual(to(o3.id), [E1]);
+    assert.deepEqual(to(o8.id), [M2, MGR]);
+    assert.deepEqual(to(fr.id), []);
+    const g = async (x) => get(`b/${A}/aexr/${x.id}`);
+    assert.equal(typeof (await g(w3)).rem.w2, 'number');
+    assert.equal(typeof (await g(k3)).rem.ok2, 'number');
+    assert.equal(typeof (await g(o3)).rem.op2, 'number');
+    const c8 = await g(w8);
+    assert.deepEqual([c8.st, c8.cx.by, c8.cx.auto, c8.cx.name], ['cx', 'auto', true, 'המערכת']);
+    const ck = await g(k8);
+    assert.deepEqual([ck.st, ck.res], ['cx', undefined]);
+    const mm = await get(`b/${A}/aexm/${E2}_${MON}`);
+    assert.equal(mm.sum, m2.sum); // שוחרר רק הסכום של k8; o8 נשאר שמור
+    assert.equal(mm.nn, undefined); // ביטול אוטומטי לא נספר כ"לא בוצעה"
+    assert.equal((await get(`b/${A}/aexm/${E1}_${MON}`) || {}).nn, undefined);
+    assert.deepEqual([(await g(o8)).st, typeof (await g(o8)).rem.op7, typeof (await g(o8)).res], ['open', 'number', 'object']);
+    assert.ok((await coll(`b/${A}/aexr/${w8.id}/log`)).some((x) => x.act === 'cx' && x.by === 'auto'));
+    // פעם אחת בלבד
+    sent.length = 0;
+    assert.equal(await rem(now + 60000), 0);
+    assert.equal(sent.length, 0);
+    // "בתשלום" – גם אחרי שנה לא מבוטל
+    sent.length = 0;
+    await rem(now + 365 * DAY);
+    assert.equal((await g(o8)).st, 'open');
+    assert.equal((await g(o3)).st, 'open');
+  });
+
+  it('ביטול אוטומטי מול אישור באותו רגע: הבקשה שאושרה לא מבוטלת (הטרנזקציה בודקת שוב)', async () => {
+    const now = Date.now();
+    const a = await req(E1, [line({ unit: 20001 })]);
+    await patch(a.id, { at: now - 8 * DAY });
+    assert.equal(M().remOf(await get(`b/${A}/aexr/${a.id}`), now), 'cx'); // נקרא לפני האישור
+    await ok('aexAct', MGR, { id: a.id, act: 'ok' });
+    let res;
+    await T().runInBiz({ prefix: `b/${A}/`, bizId: A }, async () => { const db = T().tdb(); res = await M().act1(db, db.doc('aexr/' + a.id), 'cx', now); });
+    assert.equal(res, null);
+    const r = await get(`b/${A}/aexr/${a.id}`);
+    assert.deepEqual([r.st, r.cx], ['ok', undefined]);
+  });
+
+  it('dueAll: בשבת לא שולח ולא מבטל; ביום עסקים – כן (אותה פונקציה מתוזמנת aexDue)', async () => {
+    const FN = require('../functions/aex-fin.js')._core;
+    const sat = dayWhere((o) => new Date(Date.UTC(o.y, o.m, o.d)).getUTCDay() === 6);
+    const biz = dayWhere((o) => TK().tkBiz(o));
+    const a = await req(E1, [line({ unit: 20001 })]);
+    await patch(a.id, { at: sat - 8 * DAY });
+    sent.length = 0;
+    assert.equal(await FN.dueAll(sat, send), 0);
+    assert.equal(sent.length, 0);
+    assert.equal((await get(`b/${A}/aexr/${a.id}`)).st, 'wait');
+    await patch(a.id, { at: biz - 8 * DAY });
+    assert.ok((await FN.dueAll(biz, send)) >= 1);
+    assert.equal((await get(`b/${A}/aexr/${a.id}`)).st, 'cx');
+  });
 });

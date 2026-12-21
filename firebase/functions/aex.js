@@ -207,7 +207,7 @@ async function aexMe(request) {
   const [cs, us, ms] = await Promise.all([db.doc('aexcfg/main').get(), mgr ? null : db.doc('aexu/' + w0.uid).get(), db.doc(`aexm/${w0.uid}_${mk}`).get()]);
   const cfg = cfgOf(cs.exists ? cs.data() : null);
   const e = effOf(us && us.exists ? us.data() : null, cfg, mgr);
-  return Object.assign({ on: true, mgr, noAprMax: cfg.noAprMax, month: mk, used: ms.exists && isInt(ms.get('sum')) ? ms.get('sum') : 0 }, e);
+  return Object.assign({ on: true, v: 2, mgr, noAprMax: cfg.noAprMax, month: mk, used: ms.exists && isInt(ms.get('sum')) ? ms.get('sum') : 0 }, e);
 }
 
 const FNS = { aexCfgGet, aexCfgSet, aexUserSet, aexUsers, aexMe };

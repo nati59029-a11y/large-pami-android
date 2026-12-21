@@ -38,6 +38,7 @@ const CAN = ['req', 'buy', 'free']; // רמות שמותר להן לבקש ול�
 const MAX_LINES = 30, QTY_MAX = 999, OVER_PCT = 5, LIST_MAX = 300, H_MAX = 200;
 // "לא בוצעה קנייה" / ביטול אחרי פתיחת מסך התשלום (בידי עובד) – נספרים בחודש (aexm.nn). מעל NN_MAX בחודש – כל בקשה חדשה של העובד דורשת אישור מנהל עד סוף החודש
 const NN_MAX = 2;
+const Q_MAX = 30, MSG_MAX = 300; // שאלה ותשובה: הודעות לבקשה, תווים להודעה
 const WHY_HE = { item: 'מחיר ליחידה מעל התקרה', buy: 'מעל תקרת קנייה', mon: 'מעל התקרה החודשית', lv: 'אין הרשאה', pct: `יותר מ-${OVER_PCT}% מעל המאושר`, nn: `יותר מ-${NN_MAX} "לא בוצעה" החודש`, again: 'פתיחה חוזרת אחרי "לא בוצעה"' };
 const SHIP = ['ord', 'sent', 'way', 'il', 'post', 'arr'];
 const SHIP_HE = { ord: 'הוזמן', sent: 'נשלח', way: 'בדרך', il: 'הגיע לארץ', post: 'בסניף דואר', arr: 'הגיע' };
@@ -203,6 +204,10 @@ async function aexReq(request) {
 // =====================================================================================
 // aexAct({ id, act, why?, lines? })
 //   מנהל: 'ok' (אישור), 'rej' (דחייה, why רשות), 'qty' (lines:[{ i, qty }] – שינוי כמות; בבקשה מאושרת – הסכום המאושר מתעדכן)
+//   סבב 2 שלב 1 – שאלה ותשובה (msg חובה, עד 300 תווים, עד Q_MAX הודעות לבקשה; q:[{ k, by, name, mgr, t, msg }], qo – ממי מחכים לתשובה, qt – זמן ההודעה האחרונה):
+//     'ask' – מנהל, במצבים wait / ok → qo 'emp' + התראה למי שביקש.
+//     'ans' – מי שביקש או מנהל, במצבים wait / ok / open. עובד → qo 'mgr' + התראה למנהלים; מנהל → כמו ask.
+//     אישור / דחייה / ביטול מנקים את qo. הודעה חדשה מזיזה את מועד התזכורת / הביטול האוטומטי (lib/aex-rem.js).
 //   מי שביקש או מנהל: 'cx' (ביטול לפני תשלום), 'none' ("לא בוצעה קנייה" – הסכום השמור משתחרר)
 //   בקרה על שחרור הסכום השמור (בדיקה עצמאית D סבב 1): "לא בוצעה" בידי עובד מחזיר את הבקשה ל"ממתין לאישור" (why 'again') – פתיחה שנייה
 //   של אותה בקשה דורשת אישור מנהל מחדש, גם בבקשה שמנהל כבר אישר. "לא בוצעה" / ביטול אחרי פתיחה בידי עובד – התראה למנהלים עם הסכום,
@@ -211,14 +216,17 @@ async function aexReq(request) {
 async function aexAct(request) {
   const w = await who(request);
   const input = inputObject(request);
-  O.onlyKeys(input, ['id', 'act', 'why', 'lines']);
+  O.onlyKeys(input, ['id', 'act', 'why', 'lines', 'msg']);
   const id = O.reqIdOf({ reqId: input.id });
   const act = input.act;
-  if (!['ok', 'rej', 'qty', 'cx', 'none'].includes(act)) throw bad('bad-act', 'פעולה לא מוכרת');
-  if (['ok', 'rej', 'qty'].includes(act) && !w.mgr) throw deny('manager-only', 'הפעולה מותרת למנהל בלבד');
+  if (!['ok', 'rej', 'qty', 'cx', 'none', 'ask', 'ans'].includes(act)) throw bad('bad-act', 'פעולה לא מוכרת');
+  if (['ok', 'rej', 'qty', 'ask'].includes(act) && !w.mgr) throw deny('manager-only', 'הפעולה מותרת למנהל בלבד');
   if (input.why !== undefined && act !== 'rej' && act !== 'cx') throw bad('bad-field', 'סיבה – רק בדחייה או בביטול');
   if (input.lines !== undefined && act !== 'qty') throw bad('bad-field', 'שורות – רק בשינוי כמות');
+  const isQ = act === 'ask' || act === 'ans';
+  if (input.msg !== undefined && !isQ) throw bad('bad-field', 'הודעה – רק בשאלה או בתשובה');
   const why = O.txt(input.why, 200, 'bad-why', 'סיבה');
+  const msg = isQ ? O.txt(input.msg, MSG_MAX, 'bad-msg', 'הודעה', true) : '';
   let qs = null;
   if (act === 'qty') {
     if (!Array.isArray(input.lines) || !input.lines.length || input.lines.length > MAX_LINES) throw bad('bad-lines', 'שינוי כמות – שורה אחת לפחות');
@@ -240,6 +248,13 @@ async function aexAct(request) {
     if (act === 'ok') {
       if (r.st !== 'wait') throw badSt('אפשר לאשר רק בקשה שממתינה לאישור');
       Object.assign(upd, { st: 'ok', apr: r.est, ap: { by: w.uid, name: w.name, at: now } });
+    } else if (isQ) {
+      const sts = act === 'ask' ? ['wait', 'ok'] : ['wait', 'ok', 'open'];
+      if (!sts.includes(r.st)) throw badSt(act === 'ask' ? 'אפשר לשאול רק לפני פתיחת התשלום' : 'אפשר לענות רק לפני שבוצעה קנייה');
+      const q = Array.isArray(r.q) ? r.q.slice() : [];
+      if (q.length >= Q_MAX) throw bad('q-full', `עד ${Q_MAX} הודעות לבקשה`);
+      q.push({ k: require('node:crypto').randomBytes(5).toString('hex'), by: w.uid, name: w.name, mgr: w.mgr, t: now, msg });
+      Object.assign(upd, { q, qo: w.mgr ? 'emp' : 'mgr', qt: now });
     } else if (act === 'rej') {
       if (r.st !== 'wait' && r.st !== 'ok') throw badSt('אפשר לדחות רק בקשה שעוד לא נפתחה לתשלום');
       Object.assign(upd, { st: 'rej', rej: { by: w.uid, name: w.name, at: now, why } });
@@ -262,8 +277,10 @@ async function aexAct(request) {
       if (r.st !== 'open') throw badSt('"לא בוצעה קנייה" – רק אחרי פתיחת מסך התשלום');
       if (w.mgr) upd.st = 'ok';
       else Object.assign(upd, { st: 'wait', need: 'apr', why: 'again', apr: 0 });
+      upd.wt = now; // חזרה למצב – מכאן נספרים התזכורת והביטול האוטומטי (lib/aex-rem.js)
       res = r.res || null;
     }
+    if (r.qo && ['ok', 'rej', 'cx'].includes(act)) upd.qo = null; // הוחלט – לא מחכים יותר לתשובה
     if (res) {
       // שחרור מהחודש שבו נשמר; עובד – גם ספירת "לא בוצעה" בחודש הנוכחי
       const mk = X.monKey(), cnt = !w.mgr;
@@ -276,13 +293,16 @@ async function aexAct(request) {
       if (cnt) rel = { amt: res.amt, opens: r.opens || 1, nn };
     }
     tx.update(ref, upd);
-    const note = act === 'qty' ? `כמות: ${qs.map((x) => `שורה ${x.i + 1} → ${x.qty}`).join(', ')} · ${shek(upd.est)}` : act === 'rej' || act === 'cx' ? why : res ? `שוחרר ${shek(res.amt)}` : '';
+    const note = act === 'qty' ? `כמות: ${qs.map((x) => `שורה ${x.i + 1} → ${x.qty}`).join(', ')} · ${shek(upd.est)}` : act === 'rej' || act === 'cx' ? why : isQ ? msg : res ? `שוחרר ${shek(res.amt)}` : '';
     logAdd(tx, w, id, act, note);
     out = { ok: true, id, st: upd.st || r.st, est: upd.est != null ? upd.est : r.est };
   });
   // התראה למי שביקש על כל החלטה של המנהל
   const MSG = { ok: 'הבקשה אושרה – אפשר לשלם', rej: 'הבקשה נדחתה' + (why ? ': ' + why.slice(0, 60) : ''), qty: 'המנהל שינה כמות בבקשה', cx: 'הבקשה בוטלה' };
   if (w.mgr && MSG[act] && r0.by !== w.uid) await push(w, [r0.by], { id, title: 'אליאקספרס', body: `${MSG[act]} · ${firstN(r0)}` });
+  // שאלה ותשובה: מנהל → מי שביקש; עובד → כל המנהלים
+  if (isQ && w.mgr) await push(w, [r0.by], { id, title: 'אליאקספרס: שאלה מהמנהל', body: `${msg.slice(0, 80)} · ${firstN(r0)}` });
+  else if (isQ) await pushMgrs(w, { id, title: 'אליאקספרס: ' + w.name + ' ענה על הבקשה', body: `${msg.slice(0, 80)} · ${firstN(r0)}` });
   // עובד שחרר סכום שמור (לא בוצעה / ביטול אחרי פתיחה) – התראה למנהלים
   if (rel) {
     const what = act === 'none' ? 'לא בוצעה קנייה – ממתין לאישור חוזר' : 'בוטל אחרי פתיחת התשלום';
@@ -326,7 +346,7 @@ async function aexStart(request) {
       if (lim.ok && !r.byMgr && nnIn(m) > NN_MAX) lim = { need: 'apr', why: 'nn' };
       if (!lim.ok) {
         const why = lim.why || 'lv';
-        tx.update(ref, { st: 'wait', need: 'apr', why, apr: 0, upd: now });
+        tx.update(ref, { st: 'wait', need: 'apr', why, apr: 0, wt: now, upd: now });
         logAdd(tx, w, id, 'recheck', `עבר את התקרה בפתיחה (${why}) – ממתין לאישור`);
         out = { ok: false, st: 'wait', need: 'apr', why };
         return;
@@ -480,7 +500,8 @@ async function aexShip(request) {
 const row = (s) => {
   const d = s.data();
   return { id: s.id, st: d.st, by: d.by, byName: d.byName || '', br: d.br, n: firstN(d), cnt: (d.lines || []).length, est: d.est, apr: d.apr, need: d.need, why: d.why || null,
-    paid: d.done ? d.done.paid : null, o: d.o || null, sh: d.sh || null, over: !!d.over, rt: d.rt || 0, at: d.at, upd: d.upd };
+    paid: d.done ? d.done.paid : null, o: d.o || null, sh: d.sh || null, over: !!d.over, rt: d.rt || 0, at: d.at, upd: d.upd,
+    qo: d.qo || null, qn: Array.isArray(d.q) ? d.q.length : 0 };
 };
 async function aexList(request) {
   const w = await who(request);
@@ -525,4 +546,4 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 });
 for (const [k, fn] of Object.entries(FNS)) exports[k] = onCall({}, wrap(k, fn));
 // לבדיקות (לא נספר כפונקציה). HOOK.send – שליחת התראה מדומה בבדיקות בתוך התהליך
-Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ urlOf, lineIn, linesIn, split, amtsIn, overOf, HOOK, AEX_HOSTS, SHIP, SHIP_HE, ST_HE, OVER_PCT, NN_MAX, WHY_HE, who, mine, logAdd, push, pushMgrs, firstN, shek, mRef, sumIn, nf, badSt }, FNS) });
+Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ urlOf, lineIn, linesIn, split, amtsIn, overOf, HOOK, AEX_HOSTS, SHIP, SHIP_HE, ST_HE, OVER_PCT, NN_MAX, Q_MAX, MSG_MAX, WHY_HE, who, mine, logAdd, push, pushMgrs, firstN, shek, mRef, sumIn, nf, badSt }, FNS) });

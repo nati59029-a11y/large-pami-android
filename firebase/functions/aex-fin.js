@@ -335,7 +335,7 @@ async function dueAll(now, send) {
   if (!TK.tkBiz(o)) return 0; // לא בשישי, שבת וחג
   let n = 0;
   for (const biz of await T.bizzesWith('aex')) {
-    try { await T.runInBiz({ prefix: T.bizPrefix(biz), bizId: biz.bizId }, async () => { n += await dueBiz(T.tdb(), biz.bizId, now, send); }); } catch (e) { logger.warn('aexDue: biz failed', { bizId: biz.bizId, name: e && e.name, code: e && e.code }); }
+    try { await T.runInBiz({ prefix: T.bizPrefix(biz), bizId: biz.bizId }, async () => { n += await dueBiz(T.tdb(), biz.bizId, now, send); n += await require('./lib/aex-rem').remBiz(T.tdb(), biz.bizId, now, send); }); } catch (e) { logger.warn('aexDue: biz failed', { bizId: biz.bizId, name: e && e.name, code: e && e.code }); }
   }
   return n;
 }
