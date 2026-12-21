@@ -25,7 +25,7 @@ const dd=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||'');return m?(+m[3])+'.
 const L={P:null,cfg:null,busy:0};
 /* B2b (24.11.2026): חבילות הניוד (lineplan) והגדרות הסלולר (ordcfg/cell) מוצגות מיד מהעותק השמור – תצוגה בלבד, ואז lload מעדכן מהשרת.
    L.sc = מוצג עותק שמור: פעולות החבילות ושמירת הזמנה מחכות (scGate), ו-seedOnce (כתיבה בשרת) לא רץ לפי העותק */
-if(Array.isArray(window.__oxScR))window.__oxScR.push([/^ol|^oxSave$/,()=>L.sc]);
+if(Array.isArray(window.__oxScR))window.__oxScR.push([/^ol/,()=>L.sc]);
 async function lload(force){if(L.busy||(!force&&L.P))return;L.busy=1;
  if(!L.P)DC.sfill('ol',(v,t)=>{if(L.P||!v||!Array.isArray(v.P))return;L.P=v.P;L.cfg=v.cfg&&typeof v.cfg==='object'?v.cfg:{};L.sc=1;L.sct=t;if(/^ox/.test(cur().v)&&!typing()&&!document.querySelector('#dlg[open]'))rerender()});
  try{await DC.swait('ol');const[r,c]=await Promise.all([fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:{from:[{collectionId:'lineplan'}],limit:200}})}),fsx('/ordcfg/cell').catch(e=>{if(e.code===404)return null;throw e})]);
@@ -280,5 +280,5 @@ function prRd(x,j){const o={};const N=(k)=>x[k+j];const d=nm(N('pd'));if(Number.
  return o.disc||o.gifts||o.qty?o:null}
 const prRds=x=>{const a=[];for(let j=0;j<PRMAX&&x['pd'+j]!==undefined;j++){const r=prRd(x,j);if(r)a.push(r)}return a};
 
-window.__ol={L,out,CS,calcOf};
+window.__ol={load:lload,L,out,CS,calcOf};
 })();
