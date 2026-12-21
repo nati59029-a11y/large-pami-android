@@ -38,14 +38,4 @@
  window.AexBrowser={open,close,logout,avail:()=>!!plug(),urlOk,allowed,nav,arrive,payPage,flowLive,outMsg,ORDER,HOSTS,EXACT,PAY_RE,R:{BLOCK,KEEP,FLOW,HOME}};
  window.aexOpen=(u,o)=>open(u,o);
 
- /* כניסה זמנית לבדיקה בטלפון (עד שלב C/H): כרטיס בהגדרות – למנהל בלבד. יוסר כשיחוברו המסכים האמיתיים */
- if(typeof V==='undefined'||typeof V.settings!=='function'||typeof ACT==='undefined')return;
- const T0='https://www.aliexpress.com/p/shoppingcart/index.html'; // סל הקניות (לא מאומת)
- const r0=V.settings;
- V.settings=function(){const r=r0.apply(this,arguments);try{if(r&&typeof r.h==='string'&&typeof isA==='function'&&isA()){
-  r.h+=`<div class="sec"><h3>אליאקספרס – בדיקה זמנית</h3></div><div class="card"><label class="f"><span>כתובת לפתיחה (דף מוצר / סל / תשלום)</span><input id="aexTryU" dir="ltr" autocomplete="off" value="${T0}"></label>
-  <div class="row" style="gap:8px"><button class="btn grow" data-a="aexTry">פתיחת מסך התשלום</button><button class="btn g grow" data-a="aexOut">התנתק מאליאקספרס</button></div><p class="note">זמני לבדיקה. ההתחברות לאליאקספרס נשמרת בטלפון עד "התנתק".</p></div>`}}catch(e){}return r};
- ACT.aexTry=async el=>{const i=document.getElementById('aexTryU');el.disabled=true;
-  try{const r=await open(i?i.value:'',{onOrder:()=>say('זוהה דף "ההזמנה בוצעה"')});if(r&&r.order)say('ההזמנה זוהתה ('+(r.seen||[]).length+' כתובות)')}finally{el.disabled=false}};
- ACT.aexOut=async el=>{el.disabled=true;try{await logout()}finally{el.disabled=false}};
 })();
