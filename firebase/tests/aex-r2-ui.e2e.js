@@ -193,6 +193,31 @@ async function run() {
   await page.evaluate(() => window.__ai());
   await page.waitForFunction(() => document.querySelector('select[name=cat0]').value === 'כלים');
 
+  // שתי שורות עם אותו שם וקישור: התשובה חלה על שתיהן; סוג מהקנייה הקודמת לא נדרס
+  await page.evaluate(() => {
+    window.__ais = [];
+    const f = window.fnCall;
+    window.fnCall = (n, d) => (n === 'aexMe' && d.sug ? new Promise((ok) => { window.__ais.push(() => ok({ sug: [{ t: 'כלים', by: 'ai' }] })); }) : f(n, d));
+    const l = { n: 'מוצר כפול', url: 'https://www.aliexpress.com/item/1005009990005.html', qty: 1, unit: 100 };
+    window.aexNewReq([l, l, Object.assign({ cat: 'אריזות' }, l)]);
+  });
+  await page.waitForFunction(() => window.__ais.length === 2);
+  await page.fill('input[name=qty1]', '2');
+  await page.evaluate(() => window.__ais.forEach((go) => go()));
+  await page.waitForFunction(() => [0, 1].every((i) => document.querySelector(`select[name=cat${i}]`).value === 'כלים'));
+  assert.equal(await page.inputValue('select[name=cat2]'), 'אריזות');
+
+  // מוצר מאושר מראש בלי סוג, או עם סוג שהוסר – ההצעה הרגילה (מילת זיהוי)
+  for (const cat of [undefined, 'סוג שהוסר']) {
+    await page.evaluate((c) => { window.__pre = [{ k: '1005009990006', n: 'שקית נייר', url: 'https://www.aliexpress.com/item/1005009990006.html', max: 5, unit: 500, cat: c }]; }, cat);
+    await as('worker');
+    await page.waitForFunction(() => window.AexReq.state.me);
+    await page.evaluate(() => go('aexNew'));
+    await page.click('[data-a=aexR2Use]');
+    await page.waitForFunction(() => document.querySelector('select[name=cat0]').value === 'אריזות');
+    assert.match(await page.textContent('[data-aexcb="0"]'), /מילת זיהוי/);
+  }
+
   // שרת ישן (בלי v) – שום דבר חדש
   await page.evaluate(() => { window.__v = 0; });
   for (const role of ['admin', 'worker']) {

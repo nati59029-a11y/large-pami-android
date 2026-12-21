@@ -71,7 +71,7 @@ document.addEventListener('input',e=>{const f=e.target&&e.target.closest&&e.targ
  try{match(X.draft).forEach((ok,i)=>{const el=f.querySelector(`[data-aexr2="${i}"]`);if(el)el.innerHTML=hint(ok)});const v=verdict(X.draft),b=document.getElementById('aexEst');if(v&&b)b.textContent=v}catch(x){}});
 ACT.aexR2Use=el=>{const p=mine()[+el.dataset.i],d=X.draft;if(!p||!d)return;
  const cat=tyNames().includes(p.cat)?p.cat:'';/* סוג המוצר מהרשימה; cb='pre' – ההצעה האוטומטית (לפי אותו קישור) מחזירה את אותו סוג */
- const line={n:p.n||'',url:p.url,var:'',qty:'1',unit:String(p.unit/100),stock:false,pn:'',pid:'',cat,cb:cat?'pre':'',cn:cat?p.url+'|'+(p.n||''):''};
+ const line={n:p.n||'',url:p.url,var:'',qty:'1',unit:String(p.unit/100),stock:false,pn:'',pid:'',cat,cb:cat?'pre':'',cn:cat?p.url+'|'+(p.n||''):'',...(cat?{}:{fc:1})/* בלי סוג תקף – ההצעה הרגילה */};
  const i=d.lines.findIndex(l=>!String(l.n).trim()&&!l.url&&!l.unit);
  if(i>=0)d.lines[i]=line;else{if(d.lines.length>=30)return toast('עד 30 מוצרים בבקשה');d.lines.push(line)}
  R.saveDraft();rerender();toast('המוצר נוסף – עדכנו כמות ואת המחיר שרואים באליאקספרס')};
