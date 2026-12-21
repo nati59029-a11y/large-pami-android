@@ -3,6 +3,7 @@
 // בלי onCall. כל הסכומים באגורות. כל הכתיבות כאן – בתוך טרנזקציה של הקורא, אחרי כל הקריאות.
 //
 //   aexx/{id}   תור הוצאות וזיכויים לרישום ב-S.tx במכשיר המנהל (ההוצאות נשמרות במכשיר, לא בשרת). id קבוע – שורה אחת לכל מוצר:
+//               סבב 2 שלב 3: sup בשורה = כרטיס הספק של סוג המוצר (cat → aexcfg/main.ty), ואם אין – הספק הראשי. נשמר גם ב-aexo.lines[i].sup (לזיכוי).
 //               קנייה: {o}_{i}   זיכוי: {o}_r_{k}   →   ב-S.tx המזהה הוא 'aex_' + id (אותה שורה לא נרשמת פעמיים באותו מכשיר).
 //               { o, i, k:'exp'|'cr', amt (שלילי בזיכוי), n, qty, cat, sup:{id,name}|null, br, date 'YYYY-MM-DD', no, by, byName, rk?, st, at,
 //                 dev?, clAt?, kind?, okAt?, tid?, why? }    st: new (ממתין) / cl (נתפס במכשיר) / ok (נרשם) / man (לא נרשם – חסר פרט)
@@ -20,6 +21,11 @@ const ilDay = (t) => new Date(t == null ? Date.now() : t).toLocaleDateString('en
 const landed = (amt, qty) => (Number.isInteger(amt) && Number.isInteger(qty) && qty > 0 ? Math.round(amt / qty) : null);
 const poIdOf = (o) => 'px' + crypto.createHash('sha1').update('aex:' + o).digest('hex').slice(0, 24);
 const supOf = (cfg) => (cfg && cfg.sup && typeof cfg.sup.id === 'string' && cfg.sup.id ? { id: cfg.sup.id, name: String(cfg.sup.name || '').slice(0, 60) } : null);
+// כרטיס הספק לשורה לפי סוג המוצר (cat = שם הסוג). סוג בלי כרטיס / לא ברשימה / בלי סוג – הספק הראשי (supOf)
+function supFor(cfg, cat) {
+  const t = cat && cfg && Array.isArray(cfg.ty) ? cfg.ty.find((x) => x && x.n === cat) : null;
+  return t && t.sup && typeof t.sup.id === 'string' && t.sup.id ? { id: t.sup.id, name: String(t.sup.name || '').slice(0, 60) } : supOf(cfg);
+}
 // "זמן ההגעה + X": אחרי כמה זמן מהקנייה חבילה שלא הגיעה מקבלת תזכורת לפתוח מחלוקת
 const dueOf = (at, cfg) => at + ((cfg && cfg.lead) || 20) * DAY + ((cfg && cfg.dsp) || 10) * DAY;
 
@@ -39,7 +45,9 @@ function doneWrites(a) {
   const { db, tx, id, r, lines, no, now, cfg, w, seq, P } = a;
   const sup = supOf(cfg), date = ilDay(now);
   lines.forEach((l, i) => {
-    tx.set(db.doc(`aexx/${id}_${i}`), xRow({ o: id, i, k: 'exp', amt: l.amt, n: l.n, qty: l.qty, cat: l.cat, sup, br: r.br, date, no, by: r.by, byName: r.byName, at: now }));
+    const ls = supFor(cfg, l.cat);
+    if (ls) l.sup = ls; // lines = השורות של aexo (נכתב אחרי הקריאה הזו) – הזיכוי (aexRet) משתמש בכרטיס של השורה
+    tx.set(db.doc(`aexx/${id}_${i}`), xRow({ o: id, i, k: 'exp', amt: l.amt, n: l.n, qty: l.qty, cat: l.cat, sup: ls, br: r.br, date, no, by: r.by, byName: r.byName, at: now }));
   });
   let po = null;
   const pl = [], li = [], lc = [];
@@ -64,4 +72,4 @@ function doneWrites(a) {
   return { po, fin: { n: lines.length, at: now } };
 }
 
-module.exports = { NB, SUP0, DAY, ilDay, landed, poIdOf, supOf, dueOf, xRow, doneWrites };
+module.exports = { NB, SUP0, DAY, ilDay, landed, poIdOf, supOf, supFor, dueOf, xRow, doneWrites };

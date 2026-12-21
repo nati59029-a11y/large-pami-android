@@ -96,7 +96,7 @@ async function run(){if(!ok()||L.off)return;if(L.b){L.again=1;return}L.b=1;L.at=
  if(L.again){L.again=0;setTimeout(run,800)}}
 function kick(force){if(L.off||!ok())return;if(!force&&mono()-L.at<60000)return;run()}
 /* "לא נרשם" – כרטיס למנהל במסך אליאקספרס, עם "נסה שוב" אחרי תיקון (למשל בחירת ספק בהגדרות) */
-const WHYH={rel:'מכשיר אחר התחיל לרשום ולא סיים – ייתכן שכבר נרשם שם',sup:'לא נבחר ספק אליאקספרס בהגדרות (או שהכרטיס הוסר)',cat:'קטגוריית הספק לא מתאימה להוצאה',req:'חסר פרט חובה בטופס ההוצאה',form:'טופס ההוצאה לא אישר את הפרטים',other:'חסר פרט'};
+const WHYH={rel:'מכשיר אחר התחיל לרשום ולא סיים – ייתכן שכבר נרשם שם',sup:'לא נבחר ספק אליאקספרס בהגדרות, או שכרטיס הספק (הראשי או של סוג המוצר) הוסר',cat:'קטגוריית הספק לא מתאימה להוצאה',req:'חסר פרט חובה בטופס ההוצאה',form:'טופס ההוצאה לא אישר את הפרטים',other:'חסר פרט'};
 /* תיקון סבב 1 (ליקוי 1): שורה ששוחררה מתפיסה של מכשיר אחר (why 'rel') לא נרשמת לבד – אזהרה + "רשום" / "כבר רשום" לכל שורה */
 const ag=a=>(a/100).toLocaleString('he-IL',{maximumFractionDigits:2})+' ₪';
 const whenS=t=>{try{return t?new Date(t).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'}):''}catch(e){return ''}};

@@ -390,6 +390,100 @@ describe('אליאקספרס שלב F – הוצאות, הזמנת רכש, הח�
     assert.equal((await get(P + 'aexo/' + id)).ret[0].img, 2);
   });
 
+  it('סבב 2 שלב 3 – סוג מוצר: כל שורה בכרטיס הספק של הסוג שלה; סוג בלי כרטיס / בלי סוג – הספק הראשי; זיכוי בכרטיס של השורה; קנייה ישנה – הספק הראשי', async () => {
+    const TY = [{ n: 'אריזות', kw: ['שקית'], sup: { id: 'sPack', name: 'אליאקספרס – אריזות' } }, { n: 'ציוד', kw: ['מעמד'], sup: { id: 'sEq', name: 'אליאקספרס – ציוד' } }, { n: 'שונות', kw: [] }];
+    await no('aexCfgSet', E1, { ty: TY }, 'permission-denied');
+    const cs = await ok('aexCfgSet', MGR, { ty: TY });
+    assert.deepEqual(cs.ty.map((t) => [t.n, t.sup ? t.sup.id : null]), [['אריזות', 'sPack'], ['ציוד', 'sEq'], ['שונות', null]]);
+    assert.deepEqual((await get(P + 'aexcfg/main')).sup, { id: 'sAex', name: 'אליאקספרס' }); // הספק הראשי לא השתנה
+    // סוג שלא ברשימה – נדחה; ריק – מותר
+    await no('aexReq', E1, { reqId: rid(), br: 'br1', lines: [{ url: URL1, n: 'x', qty: 1, unit: 100, cat: 'לא קיים' }] }, 'invalid-argument', 'bad-cat');
+    const lines = [{ url: URL1, n: 'שקית', qty: 1, unit: 1000, cat: 'אריזות' }, { url: URL1, n: 'מעמד', qty: 1, unit: 1000, cat: 'ציוד' }, { url: URL1, n: 'מדבקה', qty: 1, unit: 1000, cat: 'שונות' }, { url: URL1, n: 'כבל', qty: 1, unit: 1000 }];
+    const { id } = await buy(E1, { lines, paid: 4000 });
+    const X = (await coll(P + 'aexx')).sort((a, b) => a.i - b.i);
+    assert.deepEqual(X.map((x) => [x.cat, x.sup && x.sup.id]), [['אריזות', 'sPack'], ['ציוד', 'sEq'], ['שונות', 'sAex'], ['', 'sAex']]);
+    const o = await get(P + 'aexo/' + id);
+    assert.deepEqual(o.lines.map((l) => l.sup && l.sup.id), ['sPack', 'sEq', 'sAex', 'sAex']);
+    // זיכוי על שורת "ציוד" – באותו כרטיס, גם אחרי שהמנהל שינה את הכרטיס של הסוג
+    await ok('aexCfgSet', MGR, { ty: [TY[0], { n: 'ציוד', kw: [] }, TY[2]] });
+    const k = rid();
+    await ok('aexRet', MGR, { op: 'new', o: id, i: 1, reqId: k, qty: 1, why: 'dmg' });
+    await ok('aexRet', MGR, { op: 'st', o: id, k, st: 'cr', amt: 500 });
+    assert.equal((await get(`${P}aexx/${id}_r_${k}`)).sup.id, 'sEq');
+    // קנייה ישנה (סבב 1 – בלי sup בשורה) → זיכוי בספק הראשי
+    await prep(async (d) => { const s0 = await d.doc(P + 'aexo/' + id).get(); await d.doc(P + 'aexo/' + id).update({ lines: s0.get('lines').map((l) => { const c = Object.assign({}, l); delete c.sup; return c; }) }); });
+    const k2 = rid();
+    await ok('aexRet', MGR, { op: 'new', o: id, i: 0, reqId: k2, qty: 1, why: 'dmg' });
+    await ok('aexRet', MGR, { op: 'st', o: id, k: k2, st: 'cr', amt: 500 });
+    assert.equal((await get(`${P}aexx/${id}_r_${k2}`)).sup.id, 'sAex');
+    // בלי רשימת סוגים – cat טקסט חופשי כמו קודם
+    await ok('aexCfgSet', MGR, { ty: [] });
+    await ok('aexReq', E1, { reqId: rid(), br: 'br1', lines: [{ url: URL1, n: 'x', qty: 1, unit: 100, cat: 'משהו' }] });
+  });
+
+  it('סבב 2 שלב 3 – הצעת סוג (aexMe sug): מילת זיהוי קודם, אחר כך בינה מלאכותית מדומה (רק שמות); מכסה יומית; כשל / בלי AI – בלי שגיאה', async () => {
+    const X0 = require('../functions/aex.js')._core;
+    const got = [];
+    X0.AIH.chat = async (o) => { got.push(o); return { text: JSON.stringify({ r: JSON.parse(o.turns[0].text).items.map((n) => (/כוס/.test(n) ? 'כלים' : 'לא ברשימה')) }) }; };
+    try {
+      await ok('aexCfgSet', MGR, { ty: [{ n: 'אריזות', kw: ['שקית'], sup: { id: 'sPack', name: 'אריזות' } }, { n: 'כלים', kw: [] }] });
+      // העובד רואה את הסוגים בלי כרטיסי הספק
+      const me = await ok('aexMe', E1, {});
+      assert.deepEqual(me.ty, [{ n: 'אריזות', kw: ['שקית'] }, { n: 'כלים', kw: [] }]);
+      assert.equal(me.tyAi, false); // התוספת scan כבויה
+      let r = await ok('aexMe', E1, { sug: ['שקית נייר', 'כוסות קפה'] });
+      assert.deepEqual([r.sug, r.ai], [[{ t: 'אריזות', by: 'kw' }, { t: '', by: '' }], 'off']);
+      assert.equal(got.length, 0);
+      await prep((d) => d.doc('b/' + A).update({ 'features.scan': true }));
+      r = await ok('aexMe', E1, { sug: ['שקית נייר', 'כוסות קפה 0541234567', 'כבל'] });
+      assert.deepEqual([r.sug, r.ai], [[{ t: 'אריזות', by: 'kw' }, { t: 'כלים', by: 'ai' }, { t: '', by: '' }], 'ok']);
+      assert.equal(got.length, 1);
+      const body = JSON.parse(got[0].turns[0].text);
+      assert.deepEqual(body, { types: ['אריזות', 'כלים'], items: ['כוסות קפה', 'כבל'] }); // בלי שקית (זוהתה במילה), בלי טלפון, בלי סכומים / שם העובד / סניף
+      assert.ok(!/sPack|דני|br1|\d{3}/.test(JSON.stringify(got[0].turns)));
+      assert.equal((await get(P + 'aexcfg/ai')).count, 1);
+      // הכול זוהה במילים – בלי קריאה ובלי ספירה
+      r = await ok('aexMe', E1, { sug: ['שקית'] });
+      assert.equal(r.ai, ''); assert.equal(got.length, 1);
+      // כשל – נופלים ל"ללא סוג", המונה מוחזר
+      X0.AIH.chat = async () => { const e = new Error('down'); e.sent = 0; throw e; };
+      r = await ok('aexMe', E1, { sug: ['כוס'] });
+      assert.deepEqual([r.sug, r.ai], [[{ t: '', by: '' }], 'err']);
+      assert.equal((await get(P + 'aexcfg/ai')).count, 1);
+      // מכסה יומית
+      const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+      await prep((d) => d.doc(P + 'aexcfg/ai').set({ day, count: 100 }));
+      X0.AIH.chat = async () => { throw new Error('לא אמור להיקרא'); };
+      r = await ok('aexMe', E1, { sug: ['כוס'] });
+      assert.deepEqual([r.sug, r.ai], [[{ t: '', by: '' }], 'limit']);
+      // קלט לא תקין / בלי הרשאה
+      await no('aexMe', E1, { sug: [] }, 'invalid-argument', 'bad-sug');
+      await no('aexMe', E1, { sug: ['x'.repeat(121)] }, 'invalid-argument', 'bad-sug');
+      await no('aexMe', E1, { x: 1 }, 'invalid-argument');
+      await prep((d) => d.doc(P + 'aexu/' + E1).set({ lv: 'look' }));
+      await no('aexMe', E1, { sug: ['כוס'] }, 'permission-denied', 'no-perm');
+    } finally { X0.AIH.chat = null; }
+  });
+
+  it('תיקון: החזרה "לא הגיע" / "חסר בחבילה" – "נשלח חזרה" לא מוציא מהמלאי (היחידות לא הגיעו); "פגום" – כן', async () => {
+    const { id } = await buy(E1, { lines: [{ url: URL1, n: 'מעמד', qty: 3, unit: 5000, stock: true, pid: 'p1' }], paid: 15000 });
+    const o = await get(P + 'aexo/' + id);
+    await ok('poRecv', MGR, { id: o.po, reqId: rid(), lines: [{ i: 0, qty: 3 }] });
+    assert.equal((await get(P + 'prod/p1')).q.br1, 6);
+    for (const why of ['nar', 'miss']) {
+      const k = rid();
+      await ok('aexRet', MGR, { op: 'new', o: id, i: 0, reqId: k, qty: 1, why });
+      const s = await ok('aexRet', MGR, { op: 'st', o: id, k, st: 'sent' });
+      assert.equal(s.out, undefined, why);
+    }
+    assert.equal((await get(P + 'prod/p1')).q.br1, 6);
+    assert.equal((await coll(P + 'stockLog')).filter((x) => x.why === 'rtv').length, 0);
+    const k = rid();
+    await ok('aexRet', MGR, { op: 'new', o: id, i: 0, reqId: k, qty: 1, why: 'dmg' });
+    assert.equal((await ok('aexRet', MGR, { op: 'st', o: id, k, st: 'sent' })).out, 1);
+    assert.equal((await get(P + 'prod/p1')).q.br1, 5);
+  });
+
   it('עזר טהור: כמות בהחזרה (נדחתה לא נספרת), זיכויים, מעברי מצב', () => {
     const ret = [{ k: 'a', i: 0, qty: 1, st: 'open' }, { k: 'b', i: 0, qty: 2, st: 'rej' }, { k: 'c', i: 0, qty: 1, st: 'cr', cr: { amt: 500 } }, { k: 'd', i: 1, qty: 1, st: 'sent', out: 1 }];
     assert.equal(FN.retQty(ret, 0), 2);

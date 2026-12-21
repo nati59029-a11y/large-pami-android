@@ -14,6 +14,9 @@
 //   aexu/{uid}/log/{k}   { t, by, name, act, note }  – כל שינוי
 //   aexm/{uid}_{YYYY-MM} { sum } – סכום חודשי לעובד (חודש לפי שעון ישראל). נכתב בשלב D; כאן רק נקרא
 //   aexcfg/pre           { L:[{ k, n, url, max, unit, cat?, br?, pid?, by, at }], at } – סבב 2 שלב 2: מוצרים "מאושרים מראש" (עד PRE_MAX). רק מנהל (SET_BY) משנה, דרך aexCfgSet({ pre }).
+//   aexcfg/main.ty       [{ n, kw:[...], sup?:{id,name} }] – סבב 2 שלב 3: סוגי מוצרים (עד TY_MAX). n = שם הסוג (נשמר בשורת הבקשה כ-cat); kw = מילות זיהוי;
+//                        sup = כרטיס הספק שאליו נרשמת ההוצאה של שורה מהסוג הזה (בקטגוריה המתאימה). סוג בלי כרטיס – הספק הראשי (sup). אין רשימה = cat טקסט חופשי כמו קודם.
+//   aexcfg/ai            { day, count, at } – מונה יומי להצעת סוג מוצר בבינה מלאכותית (aexMe({ sug }), תקרה AEX_TY_AI_DAILY לעסק)
 //                        k = מספר המוצר מהקישור (itemKey); max = כמות מרבית לכל קנייה; unit = מחיר מרבי ליחידה (אגורות); br – רק לסניף הזה; pid – רק לשורה עם מוצר הקטלוג הזה.
 //                        עובד ברמה req / buy שכל השורות שלו מתאימות – "אפשר לשלם" בלי אישור ובלי תקרת מוצר / קנייה; התקרה החודשית ו-NN_MAX עדיין חלים (aex-req.js, החלטת בעל העסק 2(א), 3(א)).
 // מי: מנהל (admins) = רמה free אוטומטית, בלי תקרות. עובד – רק אם יש aexu.
@@ -25,6 +28,8 @@ const logger = require('firebase-functions/logger');
 const T = require('./lib/tenant');
 const { requireStaff, inputObject } = require('./lib/roles');
 const O = require('./orders')._core;
+const AI = require('./lib/sec-ai');
+const { defineInt } = require('firebase-functions/params');
 
 const { bad, deny } = O;
 const SET_BY = 'mgr'; // לשינוי ל"רק בעל העסק": 'super'
@@ -35,6 +40,13 @@ const DEF = Object.freeze({ noAprMax: 50000, defItem: 20000, defBuy: 50000, defM
 const LV_DEF = 'buy'; // עובד שהמנהל מפעיל בלי לבחור רמה – "קנייה עד תקרה"
 const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const PRE_MAX = 200, PRE_QTY = 999;
+const TY_MAX = 30, KW_MAX = 20, SUG_MAX = 30;
+// הנחה: 100 הצעות (קריאות) ביום לעסק – כל קריאה עד SUG_MAX שמות מוצרים. אפשר לשנות בלי קוד (functions/.env)
+const AEX_TY_AI_DAILY = defineInt('AEX_TY_AI_DAILY', { default: 100, description: 'אליאקספרס: הצעות סוג מוצר בבינה מלאכותית ביום לכל עסק (הנחה)' });
+const AIH = { chat: null }; // בבדיקות – מודל מדומה (בלי רשת)
+// בלי משתנה סביבה (הרצה בתוך תהליך הבדיקה) – ברירת המחדל. 0 = בלי בינה מלאכותית (רק מילות זיהוי)
+const TY_DEF_DAILY = 100;
+const tyDaily = () => (process.env.AEX_TY_AI_DAILY === undefined ? TY_DEF_DAILY : AEX_TY_AI_DAILY.value());
 const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
 
 // ---------- עזר טהור ----------
@@ -53,7 +65,57 @@ function cfgOf(d) {
     if (isInt(d.dsp) && d.dsp >= 1 && d.dsp <= 90) c.dsp = d.dsp;
     if (d.sup && typeof d.sup === 'object' && typeof d.sup.id === 'string') c.sup = { id: d.sup.id, name: String(d.sup.name || '') };
   }
+  c.ty = tyList(d && d.ty);
   return c;
+}
+// ---------- סבב 2 שלב 3: סוגי מוצרים ----------
+// הרשימה מהמסמך (רק שורות תקינות)
+function tyList(v) {
+  if (!Array.isArray(v)) return [];
+  return v.filter((t) => t && typeof t.n === 'string' && t.n).slice(0, TY_MAX).map((t) => Object.assign({ n: t.n, kw: Array.isArray(t.kw) ? t.kw.filter((k) => typeof k === 'string' && k) : [] },
+    t.sup && typeof t.sup === 'object' && typeof t.sup.id === 'string' && t.sup.id ? { sup: { id: t.sup.id, name: String(t.sup.name || '').slice(0, 60) } } : {}));
+}
+const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+// הצעת סוג לפי מילות זיהוי: הסוג הראשון ברשימה שאחת המילים שלו מופיעה בשם המוצר (בלי הבדל אותיות גדולות/קטנות). אין התאמה – ''
+function tyGuess(name, ty) {
+  const s = norm(name);
+  if (!s || !Array.isArray(ty)) return '';
+  for (const t of ty) for (const k of t.kw || []) { const w = norm(k); if (w.length >= 2 && s.includes(w)) return t.n; }
+  return '';
+}
+// מה נשלח לבינה המלאכותית: רק שם המוצר, בלי קישורים, כתובות מייל ורצפי ספרות ארוכים (מספר הזמנה / טלפון). בלי סכומים ובלי פרטי העובד
+const aiName = (s) => String(s || '').replace(/https?:\/\/\S+/gi, ' ').replace(/\S+@\S+/g, ' ').replace(/(?:\d[ -]?){6,}/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+const TY_SYS = 'AEX-TY-V1. אתה מסווג מוצרים שנקנים באליאקספרס לסוגי הוצאה של עסק. מקבלים JSON: types (רשימת שמות הסוגים) ו-items (שמות מוצרים). '
+  + 'לכל מוצר, לפי הסדר, בחר את שם הסוג המתאים ביותר מתוך types בדיוק כפי שנכתב, או "" אם אף סוג לא מתאים. החזר JSON בלבד: {"r":["…", …]} – באורך items.';
+// הצעה בבינה מלאכותית → מערך שמות סוג ('' = בלי הצעה), רק ערכים מהרשימה
+async function tyAi(names, ty) {
+  const T0 = ty.map((t) => t.n), ok = new Set(T0);
+  const r = await (AIH.chat || AI.chat)({ tier: 'fast', system: TY_SYS, turns: [{ role: 'u', text: JSON.stringify({ types: T0, items: names.map(aiName) }) }], timeoutMs: 15000 });
+  let j = null;
+  try { j = JSON.parse(String(r && r.text || '').replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch (e) { j = null; }
+  const L = j && Array.isArray(j.r) ? j.r : [];
+  return names.map((_, i) => (typeof L[i] === 'string' && ok.has(L[i]) ? L[i] : ''));
+}
+// ty מהמכשיר → רשימה שמורה. כל הרשימה נשלחת (החלפה). שם – חובה, ייחודי; עד KW_MAX מילות זיהוי; sup – כרטיס ספק (כמו sup הראשי) או null
+function tyIn(v) {
+  if (!Array.isArray(v) || v.length > TY_MAX) throw bad('bad-ty', `סוגי מוצרים: עד ${TY_MAX}`);
+  const seen = new Set();
+  return v.map((t) => {
+    if (!t || typeof t !== 'object' || Array.isArray(t)) throw bad('bad-ty', 'סוג מוצר: נתונים לא תקינים');
+    O.onlyKeys(t, ['n', 'kw', 'sup'], 'סוג מוצר');
+    const n = O.txt(t.n, 40, 'bad-ty', 'שם הסוג', true);
+    if (seen.has(norm(n))) throw bad('bad-ty', `הסוג "${n}" מופיע פעמיים`);
+    seen.add(norm(n));
+    if (t.kw != null && (!Array.isArray(t.kw) || t.kw.length > KW_MAX)) throw bad('bad-ty', `מילות זיהוי: עד ${KW_MAX} לכל סוג`);
+    const kw = [...new Set((t.kw || []).map((k) => O.txt(k, 30, 'bad-ty', 'מילת זיהוי')).filter(Boolean))];
+    const o = { n, kw };
+    if (t.sup != null) {
+      if (typeof t.sup !== 'object' || Array.isArray(t.sup)) throw bad('bad-sup', 'בחרו ספק מכרטיסי הספקים');
+      O.onlyKeys(t.sup, ['id', 'name'], 'ספק');
+      o.sup = { id: O.idOf(t.sup.id, 'ספק'), name: O.txt(t.sup.name, 60, 'bad-sup', 'שם הספק', true) };
+    }
+    return o;
+  });
 }
 // מספר המוצר מקישור אליאקספרס: /item/<ספרות>.html (גם /i/<ספרות>.html), בדומיין של אליאקספרס או תת־דומיין. אחרת (קישור מקוצר, חיפוש, דומיין אחר) – null.
 // התבנית לפי קישורים מוכרים (לא מאומת על כל סוגי הקישורים) – קישור שלא מזוהה פשוט לא נחשב "מאושר מראש".
@@ -208,13 +270,13 @@ async function preSet(w, p) {
   return { ok: true, pre: out };
 }
 
-// aexCfgSet({ noAprMax?, defItem?, defBuy?, defMon?, sup?:{id,name}|null, lead?, dsp? }) – מי שמורשה (SET_BY). רק השדות שנשלחו משתנים
+// aexCfgSet({ noAprMax?, defItem?, defBuy?, defMon?, sup?:{id,name}|null, lead?, dsp?, ty?:[{ n, kw?, sup? }] }) – מי שמורשה (SET_BY). רק השדות שנשלחו משתנים
 // aexCfgSet({ pre:{...} }) – סבב 2 שלב 2: רשימת המוצרים המאושרים מראש (preSet). pre נשלח לבד
 async function aexCfgSet(request) {
   const w = await who(request);
   setter(w);
   const input = inputObject(request);
-  O.onlyKeys(input, ['noAprMax', 'defItem', 'defBuy', 'defMon', 'sup', 'lead', 'dsp', 'pre']);
+  O.onlyKeys(input, ['noAprMax', 'defItem', 'defBuy', 'defMon', 'sup', 'lead', 'dsp', 'pre', 'ty']);
   if (!Object.keys(input).length) throw bad('bad-input', 'לא נשלח שום שינוי');
   if (input.pre !== undefined) {
     if (Object.keys(input).length > 1) throw bad('bad-field', 'מוצר מאושר מראש – בבקשה נפרדת');
@@ -227,6 +289,7 @@ async function aexCfgSet(request) {
   if (input.defMon !== undefined) upd.defMon = agIn(input.defMon, 'ברירת מחדל חודשית');
   if (input.lead !== undefined) { if (!isInt(input.lead) || input.lead < 1 || input.lead > 120) throw bad('bad-lead', 'זמן הגעה: 1 עד 120 ימים'); upd.lead = input.lead; }
   if (input.dsp !== undefined) { if (!isInt(input.dsp) || input.dsp < 1 || input.dsp > 90) throw bad('bad-dsp', 'תזכורת למחלוקת: 1 עד 90 ימים אחרי זמן ההגעה'); upd.dsp = input.dsp; }
+  if (input.ty !== undefined) upd.ty = tyIn(input.ty);
   if (input.sup !== undefined) {
     if (input.sup === null) upd.sup = null;
     else {
@@ -244,7 +307,7 @@ async function aexCfgSet(request) {
     const next = Object.assign({}, old, upd, { by: w.uid, at: Date.now() });
     if (next.sup === null) delete next.sup;
     tx.set(ref, next);
-    const note = Object.keys(upd).map((k) => (k === 'sup' ? `ספק: ${upd.sup ? upd.sup.name : '—'}` : k === 'lead' ? `זמן הגעה: ${upd.lead} ימים` : k === 'dsp' ? `תזכורת מחלוקת: ${upd.dsp} ימים` : `${k}: ${shek(upd[k])}`)).join(' · ');
+    const note = Object.keys(upd).map((k) => (k === 'sup' ? `ספק: ${upd.sup ? upd.sup.name : '—'}` : k === 'ty' ? `סוגי מוצרים: ${upd.ty.map((t) => t.n + (t.sup ? ' → ' + t.sup.name : '')).join(', ') || '—'}` : k === 'lead' ? `זמן הגעה: ${upd.lead} ימים` : k === 'dsp' ? `תזכורת מחלוקת: ${upd.dsp} ימים` : `${k}: ${shek(upd[k])}`)).join(' · ');
     tx.set(db.collection('aexcfg/main/log').doc(), logData(w, 'cfg', note));
     out = cfgOf(next);
   });
@@ -318,9 +381,14 @@ function preMine(L, br) {
 
 // aexMe() – כל עובד ומנהל: ההרשאה של עצמו בלבד. on = התוספת aex דלוקה בעסק (המתג היחיד). תוספת כבויה – { on:false } (בלי שגיאה, כדי שהאפליקציה פשוט לא תציג כפתור)
 // עובד ברמה req / buy / free מקבל גם pre:[{ n, url, max, unit, cat? }] – המוצרים המאושרים מראש של הסניף שלו
+// סבב 2 שלב 3: גם ty:[{ n, kw }] (סוגי המוצרים, בלי כרטיסי הספק) ו-tyAi (הצעה בבינה מלאכותית זמינה בעסק – התוספת scan).
+// aexMe({ sug:[שם מוצר, ...] }) – הצעת סוג מוצר לכל שם (מי שמורשה לבקש): מילות זיהוי קודם, ואז בינה מלאכותית (רק השמות ורשימת הסוגים נשלחים).
+//   → { on, sug:[{ t, by:'kw'|'ai'|'' }], ai:'ok'|'off'|'limit'|'err'|'' }. הבינה המלאכותית לא זמינה / נכשלה / נגמרה המכסה – בלי שגיאה, רק מילות הזיהוי.
+//   הצעה בלבד: העובד משנה בטופס, והשרת (aexReq) מקבל רק סוג מהרשימה.
 async function aexMe(request) {
   const w0 = await requireStaff(request, {});
-  O.onlyKeys(inputObject(request), []);
+  const input = inputObject(request);
+  O.onlyKeys(input, ['sug']);
   if (!w0.biz || !w0.biz.features || w0.biz.features.aex !== true) return { on: false, lv: null };
   const db = T.tdb();
   const mgr = isMgr(w0);
@@ -328,12 +396,51 @@ async function aexMe(request) {
   const [cs, us, ms] = await Promise.all([db.doc('aexcfg/main').get(), mgr ? null : db.doc('aexu/' + w0.uid).get(), db.doc(`aexm/${w0.uid}_${mk}`).get()]);
   const cfg = cfgOf(cs.exists ? cs.data() : null);
   const e = effOf(us && us.exists ? us.data() : null, cfg, mgr);
+  const aiOn = w0.biz.features.scan === true;
+  if (input.sug !== undefined) return sugOf(db, input.sug, cfg.ty, aiOn, ['req', 'buy', 'free'].includes(e.lv));
   const out = Object.assign({ on: true, v: 2, mgr, noAprMax: cfg.noAprMax, month: mk, used: ms.exists && isInt(ms.get('sum')) ? ms.get('sum') : 0 }, e);
+  if (cfg.ty.length) { out.ty = cfg.ty.map((t) => ({ n: t.n, kw: t.kw })); out.tyAi = aiOn; }
   if (!mgr && ['req', 'buy', 'free'].includes(e.lv)) {
     const p = await db.doc('aexcfg/pre').get();
     out.pre = preMine(preList(p.exists ? p.data() : null), w0.staff && w0.staff.exists ? w0.staff.get('br') : null);
   }
   return out;
+}
+
+// הצעת סוג מוצר (aexMe({ sug })). המונה היומי נספר לפני הקריאה, ומוחזר אם הבקשה לא נשלחה בכלל (כמו aiAsk)
+async function sugOf(db, v, ty, aiOn, can) {
+  if (!can) throw deny('no-perm', 'אין לך הרשאה לבקשת קנייה באליאקספרס. פנו למנהל.');
+  if (!Array.isArray(v) || !v.length || v.length > SUG_MAX) throw bad('bad-sug', `שמות מוצרים: 1 עד ${SUG_MAX}`);
+  const names = v.map((s) => { if (typeof s !== 'string' || s.length > 120) throw bad('bad-sug', 'שם מוצר: עד 120 תווים'); return s; });
+  const out = names.map((s) => { const t = tyGuess(s, ty); return { t, by: t ? 'kw' : '' }; });
+  const rest = names.map((s, i) => [i, aiName(s)]).filter(([i, s]) => !out[i].t && s);
+  let ai = '';
+  if (rest.length && ty.length) {
+    if (!aiOn) ai = 'off';
+    else {
+      const limit = tyDaily(), day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }), uref = db.doc('aexcfg/ai');
+      const got = await db.runTransaction(async (tx) => {
+        const s = await tx.get(uref);
+        const n = s.exists && s.get('day') === day ? (s.get('count') || 0) : 0;
+        if (n >= limit) return false;
+        tx.set(uref, { day, count: n + 1, at: Date.now() });
+        return true;
+      });
+      if (!got) ai = 'limit';
+      else {
+        try {
+          const r = await tyAi(rest.map(([, s]) => s), ty);
+          rest.forEach(([i], k) => { if (r[k]) out[i] = { t: r[k], by: 'ai' }; });
+          ai = 'ok';
+        } catch (e) {
+          ai = 'err';
+          logger.warn('aex: ty ai failed', { code: e && e.code, reason: e && e.details && e.details.reason });
+          if (!e || !e.sent) await db.runTransaction(async (tx) => { const s = await tx.get(uref); if (s.exists && s.get('day') === day && s.get('count') > 0) tx.update(uref, { count: s.get('count') - 1 }); }).catch(() => {});
+        }
+      }
+    }
+  }
+  return { on: true, sug: out, ai };
 }
 
 const FNS = { aexCfgGet, aexCfgSet, aexUserSet, aexUsers, aexMe };
@@ -344,6 +451,7 @@ const wrap = (name, fn) => T.scoped(async (request) => {
     throw new HttpsError('internal', 'שגיאה בפעולה. נסו שוב.', { reason: 'internal' });
   }
 });
-for (const [k, fn] of Object.entries(FNS)) exports[k] = onCall({}, wrap(k, fn));
+// aexMe – גם הצעת סוג מוצר בבינה מלאכותית (אותו מפתח כמו aiAsk); שאר הפונקציות בלי מפתח
+for (const [k, fn] of Object.entries(FNS)) exports[k] = onCall(k === 'aexMe' ? { secrets: [AI.GEMINI_API_KEY], timeoutSeconds: 60 } : {}, wrap(k, fn));
 // לבדיקות ולשלב D (לא נספר כפונקציה)
-Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ itemKey, preList, preOf, preLim, PRE_MAX, limitOf, effOf, cfgOf, agIn, monKey, canSet, SET_BY, LV, LV_DEF, DEF, AG_MAX }, FNS) });
+Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ tyList, tyGuess, tyIn, tyAi, aiName, AIH, TY_MAX, itemKey, preList, preOf, preLim, PRE_MAX, limitOf, effOf, cfgOf, agIn, monKey, canSet, SET_BY, LV, LV_DEF, DEF, AG_MAX }, FNS) });

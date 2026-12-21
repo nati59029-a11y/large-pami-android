@@ -191,6 +191,12 @@ async function aexReq(request) {
       ...pids.map((p) => tx.get(db.doc('prod/' + p)))]);
     ps.forEach((p, i) => { if (!p.exists) throw bad('bad-pid', 'מוצר מהקטלוג לא נמצא: ' + pids[i]); });
     const cfg = X.cfgOf(cs.exists ? cs.data() : null);
+    // סבב 2 שלב 3: כשהמנהל הגדיר סוגי מוצרים – cat (סוג המוצר) חייב להיות אחד מהם, או ריק. בלי רשימה – טקסט חופשי כמו קודם
+    if (cfg.ty.length) {
+      const tn = new Set(cfg.ty.map((t) => t.n));
+      const b0 = lines.find((l) => l.cat && !tn.has(l.cat));
+      if (b0) throw bad('bad-cat', `סוג המוצר "${b0.cat}" לא ברשימת הסוגים. בחרו סוג מהרשימה או "ללא סוג".`);
+    }
     const e = effNow(w.mgr, us, cfg);
     let lim = X.limitOf(e, cfg, sumIn(ms), est, item), pre = null;
     // מאושר מראש – רק כשהבדיקה הרגילה דורשת אישור (בתוך התקרה ממילא "אפשר לשלם")
