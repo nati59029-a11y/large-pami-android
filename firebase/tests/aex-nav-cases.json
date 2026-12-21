@@ -1,0 +1,32 @@
+{
+  "_": "21.12.2026: navigation cases of the AliExpress payment screen. nav: [scheme, host, mainFrame, gesture, redirect, curHost, curPath, flow]; arrive: [host, prevHost, prevPath, flow]. Used by aex-browser.unit.test.js (JS copy) - the same rules as ShopBrowserPlugin.nav/arrive (Java).",
+  "cases": [
+    { "why": "http to AliExpress", "fn": "nav", "a": ["http", "www.aliexpress.com", true, true, false, "www.aliexpress.com", "/item/1.html", false], "want": "BLOCK" },
+    { "why": "intent: (AliExpress app / Chrome)", "fn": "nav", "a": ["intent", "www.aliexpress.com", true, true, false, "www.aliexpress.com", "/item/1.html", false], "want": "BLOCK" },
+    { "why": "aliexpress:// scheme", "fn": "nav", "a": ["aliexpress", "detail", true, false, false, "www.aliexpress.com", "/item/1.html", false], "want": "BLOCK" },
+    { "why": "tap inside AliExpress", "fn": "nav", "a": ["https", "he.aliexpress.com", true, true, false, "www.aliexpress.com", "/item/1.html", false], "want": "HOME" },
+    { "why": "redirect from a regular page to another site", "fn": "nav", "a": ["https", "phish.example", true, false, true, "www.aliexpress.com", "/item/1.html", false], "want": "BLOCK" },
+    { "why": "script move (no tap) from a regular page", "fn": "nav", "a": ["https", "phish.example", true, false, false, "www.aliexpress.com", "/item/1.html", false], "want": "BLOCK" },
+    { "why": "tap on an outside link on a regular page", "fn": "nav", "a": ["https", "www.facebook.com", true, true, false, "www.aliexpress.com", "/store/1", false], "want": "BLOCK" },
+    { "why": "Android 6 and older (no gesture info) from a regular page", "fn": "nav", "a": ["https", "phish.example", true, false, false, "www.aliexpress.com", "/item/1.html", false], "want": "BLOCK" },
+    { "why": "redirect from the AliExpress checkout page to the bank", "fn": "nav", "a": ["https", "acs.bank.example", true, false, true, "www.aliexpress.com", "/p/trade/confirm.html", false], "want": "FLOW" },
+    { "why": "from the Alipay page to the bank", "fn": "nav", "a": ["https", "acs.bank.example", true, true, false, "global.alipay.com", "/", false], "want": "FLOW" },
+    { "why": "redirect inside the bank flow", "fn": "nav", "a": ["https", "secure.issuer.example", true, false, true, "acs.bank.example", "/3ds", true], "want": "FLOW" },
+    { "why": "tap from the bank page to a third site", "fn": "nav", "a": ["https", "phish.example", true, true, false, "acs.bank.example", "/3ds", true], "want": "BLOCK" },
+    { "why": "bank page outside a marked flow", "fn": "nav", "a": ["https", "secure.issuer.example", true, false, true, "acs.bank.example", "/3ds", false], "want": "BLOCK" },
+    { "why": "back from the bank to AliExpress", "fn": "nav", "a": ["https", "www.aliexpress.com", true, false, true, "acs.bank.example", "/3ds", true], "want": "HOME" },
+    { "why": "https frame (3-D Secure frame)", "fn": "nav", "a": ["https", "acs.bank.example", false, false, false, "www.aliexpress.com", "/p/trade/confirm.html", false], "want": "KEEP" },
+    { "why": "http frame", "fn": "nav", "a": ["http", "acs.bank.example", false, false, false, "www.aliexpress.com", "/item/1.html", false], "want": "BLOCK" },
+    { "why": "Alibaba Cloud storage is not AliExpress", "fn": "nav", "a": ["https", "x.oss-cn-hangzhou.aliyuncs.com", true, true, false, "www.aliexpress.com", "/item/1.html", false], "want": "BLOCK" },
+    { "why": "Alibaba login page", "fn": "nav", "a": ["https", "login.alibaba.com", true, true, false, "login.aliexpress.com", "/", false], "want": "HOME" },
+    { "why": "the rest of alibaba.com", "fn": "nav", "a": ["https", "www.alibaba.com", true, true, false, "www.aliexpress.com", "/item/1.html", false], "want": "BLOCK" },
+    { "why": "look-alike host", "fn": "nav", "a": ["https", "aliexpress.com.evil.example", true, true, false, "www.aliexpress.com", "/item/1.html", false], "want": "BLOCK" },
+    { "why": "no current page yet", "fn": "nav", "a": ["https", "phish.example", true, false, true, null, null, false], "want": "BLOCK" },
+    { "why": "a bank-looking path on an outside host is not a payment page", "fn": "nav", "a": ["https", "phish2.example", true, false, true, "phish.example", "/checkout", false], "want": "BLOCK" },
+    { "why": "arrive: AliExpress", "fn": "arrive", "a": ["www.aliexpress.com", "acs.bank.example", "/3ds", true], "want": "HOME" },
+    { "why": "arrive: bank right after the checkout page (form POST)", "fn": "arrive", "a": ["acs.bank.example", "www.aliexpress.com", "/p/trade/confirm.html", false], "want": "FLOW" },
+    { "why": "arrive: outside site after a regular page (form POST)", "fn": "arrive", "a": ["phish.example", "www.aliexpress.com", "/item/1.html", false], "want": "BLOCK" },
+    { "why": "arrive: next bank page inside the flow", "fn": "arrive", "a": ["secure.issuer.example", "acs.bank.example", "/3ds", true], "want": "FLOW" },
+    { "why": "arrive: no host", "fn": "arrive", "a": [null, "www.aliexpress.com", "/", false], "want": "BLOCK" }
+  ]
+}

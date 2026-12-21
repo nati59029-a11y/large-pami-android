@@ -27,10 +27,17 @@ describe('ShopBrowserPlugin.java – אבטחה', () => {
     }
     assert.equal(JAVA.includes('setDownloadListener'), false);
   });
-  it('רק https: הבדיקה הראשונה בניווט היא isHttps, ו-open דוחה כתובת שאינה של אליאקספרס', () => {
+  it('רק https: nav חוסם כל סכמה אחרת, ו-open דוחה כתובת שאינה של אליאקספרס', () => {
     assert.match(JAVA, /shouldOverrideUrlLoading\(WebView view, WebResourceRequest request\)[\s\S]{0,200}return block\(/);
-    assert.match(JAVA, /private boolean block\([^)]*\) \{\s*if \(!isHttps\(u\)\) return true;/);
+    assert.match(JAVA, /static int nav\([^)]*\) \{\s*if \(!"https"\.equalsIgnoreCase\(scheme\)[^\n]*return BLOCK;/);
     assert.match(JAVA, /if \(!isHttps\(u\) \|\| !allowed\(u\.getHost\(\)\)\) \{[^}]*call\.reject\("bad url"\)/);
+  });
+  it('logout: כל הדומיינים המותרים + הדפים שנפתחו, אחסון ומטמון, ומחזיר כמה נמחק/נשאר', () => {
+    const lo = JAVA.slice(JAVA.indexOf('public void logout('), JAVA.indexOf('private java.util.Set<String> logoutUrls()'));
+    for (const x of ['logoutUrls()', 'deleteOrigin', 'clearCache(true)', 'r.put("n"', 'r.put("left"', 'parentDomains(host)']) assert.ok(lo.includes(x), x);
+    assert.match(JAVA, /for \(String a : ALLOWED\) for \(String sub : LOGOUT_SUBS\)/);
+    assert.match(JAVA, /r\.addAll\(pages\(\)\)/);
+    assert.match(JAVA, /if \(ok\) track\(u\);/);
   });
   it('בסגירה העוגיות לא נמחקות (ההתחברות נשמרת), רק flush; המחיקה רק ב-logout', () => {
     assert.ok(cleanupBody.length > 50);
@@ -42,10 +49,21 @@ describe('ShopBrowserPlugin.java – אבטחה', () => {
     assert.ok(JAVA.includes('"תשלום – אליאקספרס"'));
     assert.ok(JAVA.includes('notifyListeners("order"'));
   });
-  it('רשימת הדומיינים זהה ב-Java וב-JS', () => {
-    const j = JAVA.match(/static final String\[\] ALLOWED = \{([\s\S]*?)\};/)[1].match(/"([^"]+)"/g).map((x) => x.slice(1, -1));
-    const s = JS.match(/const HOSTS=\[([^\]]*)\]/)[1].match(/'([^']+)'/g).map((x) => x.slice(1, -1));
-    assert.deepEqual(s, j);
+  it('רשימות הדומיינים ותבנית דף התשלום זהות ב-Java וב-JS, ורק אליאקספרס / עליפיי / התחברות עליבאבא', () => {
+    const jl = (n) => JAVA.match(new RegExp('static final String\\[\\] ' + n + ' = \\{([\\s\\S]*?)\\};'))[1].match(/"([^"]+)"/g).map((x) => x.slice(1, -1));
+    const sl = (n) => JS.match(new RegExp('const ' + n + '=\\[([^\\]]*)\\]'))[1].match(/'([^']+)'/g).map((x) => x.slice(1, -1));
+    assert.deepEqual(jl('ALLOWED'), ['aliexpress.com', 'aliexpress.us', 'aliexpress.ru', 'alipay.com', 'alipayplus.com']);
+    assert.deepEqual(sl('HOSTS'), jl('ALLOWED'));
+    assert.deepEqual(jl('ALLOWED_EXACT'), ['login.alibaba.com', 'passport.alibaba.com']);
+    assert.deepEqual(sl('EXACT'), jl('ALLOWED_EXACT'));
+    assert.equal(JS.match(/const PAY_RE='([^']+)'/)[1], JAVA.match(/static final String PAY_RE = "([^"]+)"/)[1]);
+    for (const x of ['aliyuncs', 'aliyun.com', 'alicdn', 'mmstat', 'taobao']) assert.equal(JAVA.includes(x) || JS.includes(x), false, x);
+  });
+  it('הניווט עובר דרך הפונקציות הטהורות nav/arrive; אין היתר כללי להפניה', () => {
+    assert.match(JAVA, /private boolean block\([^)]*\) \{\s*int r = nav\(/);
+    assert.match(JAVA, /int a = arrive\(host, curHost, curPath, flow\);/);
+    assert.equal(/if \(redirect \|\| !gesture\) return false;/.test(JAVA), false);
+    assert.match(JAVA, /p\.matcher\(path\)\.find\(\)/); // "ההזמנה בוצעה" – מול הנתיב בלבד
   });
 });
 
@@ -100,9 +118,31 @@ describe('aex-browser.js – התנהגות', () => {
     assert.deepEqual(seen, ['https://www.aliexpress.com/p/trade/payresult']);
     assert.equal(removed, 1);
   });
-  it('תבניות "ההזמנה בוצעה" תקינות ב-Java (regex), עד 10', () => {
+  it('תבניות "ההזמנה בוצעה" תקינות (regex), עד 10, ו"ההזמנות שלי" לא נחשב', () => {
     const { A } = load(null);
     assert.ok(A.ORDER.length <= 10);
-    for (const p of A.ORDER) new RegExp(p, 'i');
+    const hit = (path) => A.ORDER.some((p) => new RegExp(p, 'i').test(path));
+    assert.equal(hit('/p/order/index.html'), false);
+    assert.equal(hit('/p/trade/payresult.html'), true);
+  });
+  it('טבלת מקרי הניווט (aex-nav-cases.json) – העותק ב-JS', () => {
+    const { A } = load(null);
+    const C = JSON.parse(fs.readFileSync(path.join(__dirname, 'aex-nav-cases.json'), 'utf8')).cases;
+    assert.ok(C.length >= 20);
+    for (const c of C) assert.equal(A[c.fn](...c.a), A.R[c.want], c.why);
+  });
+  it('urlOk: רק אליאקספרס / עליפיי / התחברות עליבאבא', () => {
+    const { A } = load(null);
+    for (const u of ['https://he.aliexpress.com/item/1.html', 'https://global.alipay.com/x', 'https://login.alibaba.com/']) assert.equal(A.urlOk(u), true, u);
+    for (const u of ['https://x.oss-cn-hangzhou.aliyuncs.com/a.html', 'https://www.alibaba.com/', 'https://ae01.alicdn.com/a.html', 'https://world.taobao.com/']) assert.equal(A.urlOk(u), false, u);
+  });
+  it('הודעת "התנתק" לפי התוצאה בפועל', async () => {
+    const msg = async (r) => { const { A, msgs } = load({ logout: async () => r }); await A.logout(); return msgs[0]; };
+    assert.match(await msg({ ok: true, n: 3, left: 0 }), /התנתקת מאליאקספרס.*נמחקו 3/);
+    assert.match(await msg({ ok: true, n: 0, left: 0 }), /לא נמצאה/);
+    assert.match(await msg({ ok: false, n: 3, left: 1 }), /לא נמחקו \(1\)/);
+    const { A, msgs } = load({ logout: async () => { throw new Error('x'); } });
+    assert.equal(await A.logout(), null);
+    assert.match(msgs[0], /נכשלה/);
   });
 });

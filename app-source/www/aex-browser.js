@@ -2,13 +2,21 @@
    כל העבודה (חיפוש, בחירה, סל, בקשה) – במסכי האפליקציה. המסך הזה משמש רק לתשלום: נפתח תמיד בכתובת שהאפליקציה מעבירה (דף מוצר / סל / תשלום).
    אין תוסף (דפדפן במחשב / גרסה ישנה) – הודעה בעברית, בלי פתיחה בכרום.
    AexBrowser.open(url,{onOrder}) → {closed,order,seen} או null כשלא נפתח. AexBrowser.logout() – מחיקת עוגיות אליאקספרס ("התנתק").
-   כתובות "ההזמנה בוצעה" (ORDER) – עזר בלבד, (לא מאומת) – לאמת בטלפון. */
+   כתובות "ההזמנה בוצעה" (ORDER) – נבדקות מול הנתיב בלבד, עזר בלבד, (לא מאומת) – לאמת בטלפון.
+   nav/arrive – עותק של כללי הניווט שב-Java (ShopBrowserPlugin.nav/arrive), לבדיקה מול טבלת המקרים firebase/tests/aex-nav-cases.json. */
 (function(){
- const HOSTS=['aliexpress.com','aliexpress.us','aliexpress.ru','alibaba.com','alipay.com','alipayplus.com','alicdn.com','aliyun.com','aliyuncs.com','taobao.com','mmstat.com']; // כמו ALLOWED ב-Java
- const ORDER=['pay[-_]?result','pay[-_]?success','payment[-_]?success','order[-_]?detail','/p/order/index','trade/order/success'];
+ const HOSTS=['aliexpress.com','aliexpress.us','aliexpress.ru','alipay.com','alipayplus.com']; // כמו ALLOWED ב-Java (הדומיין או תת-דומיין)
+ const EXACT=['login.alibaba.com','passport.alibaba.com']; // כמו ALLOWED_EXACT ב-Java (רק הכתובת עצמה)
+ const PAY_RE='/(checkout|payment|pay|cashier|confirm)'; // כמו PAY_RE ב-Java
+ const ORDER=['pay[-_]?result','pay[-_]?success','payment[-_]?success','order[-_]?detail','trade/order/success'];
  const say=t=>{try{if(typeof toast==='function')toast(t);else alert(t)}catch(e){}};
  const plug=()=>{try{const C=window.Capacitor;if(!C||!(C.isNativePlatform&&C.isNativePlatform()))return null;if(C.isPluginAvailable&&!C.isPluginAvailable('ShopBrowser'))return null;return(C.Plugins&&C.Plugins.ShopBrowser)||null}catch(e){return null}};
- const urlOk=u=>{let x;try{x=new URL(String(u||'').trim())}catch(e){return false}if(x.protocol!=='https:')return false;const h=x.hostname.toLowerCase();return HOSTS.some(a=>h===a||h.endsWith('.'+a))};
+ const allowed=h=>{if(!h)return false;h=String(h).toLowerCase();return HOSTS.some(a=>h===a||h.endsWith('.'+a))||EXACT.includes(h)};
+ const urlOk=u=>{let x;try{x=new URL(String(u||'').trim())}catch(e){return false}return x.protocol==='https:'&&allowed(x.hostname)};
+ const BLOCK=0,KEEP=1,FLOW=2,HOME=3;
+ const payPage=(h,p)=>{if(!allowed(h))return false;h=String(h).toLowerCase();if(h==='alipay.com'||h.endsWith('.alipay.com')||h==='alipayplus.com'||h.endsWith('.alipayplus.com'))return true;return p!=null&&new RegExp(PAY_RE,'i').test(p)};
+ const nav=(scheme,host,main,gesture,redirect,curHost,curPath,flow)=>{if(String(scheme||'').toLowerCase()!=='https'||!host)return BLOCK;if(!main)return KEEP;if(allowed(host))return HOME;if(payPage(curHost,curPath))return FLOW;if(flow&&curHost!=null&&!allowed(curHost)&&(redirect||!gesture))return FLOW;return BLOCK};
+ const arrive=(host,prevHost,prevPath,flow)=>{if(!host)return BLOCK;if(allowed(host))return HOME;if(flow||payPage(prevHost,prevPath))return FLOW;return BLOCK};
  let busy=false;
  async function open(url,o){o=o||{};
   if(!urlOk(url)){say('כתובת אליאקספרס לא תקינה');return null}
@@ -19,9 +27,12 @@
   catch(e){const m=String(e&&e.message||e);say(m.includes('busy')?'מסך אליאקספרס כבר פתוח':'פתיחת מסך אליאקספרס נכשלה');return null}
   finally{busy=false;try{if(h&&h.remove)await h.remove()}catch(e){}}}
  async function close(){const P=plug();if(P&&P.close)try{await P.close()}catch(e){}}
- async function logout(){const P=plug();if(!P||!P.logout){say('זמין רק באפליקציה המעודכנת בטלפון');return false}
-  try{await P.logout();say('התנתקת מאליאקספרס במכשיר הזה');return true}catch(e){say('ההתנתקות נכשלה');return false}}
- window.AexBrowser={open,close,logout,avail:()=>!!plug(),urlOk,ORDER};
+ /* ההודעה לפי מה שנמחק בפועל: n – פריטי התחברות שנמצאו, left – מה שנשאר אחרי המחיקה */
+ const outMsg=r=>{const n=+(r&&r.n)||0,l=+(r&&r.left)||0;if(l>0)return 'חלק מנתוני ההתחברות לאליאקספרס לא נמחקו ('+l+'). נסו שוב, ואם זה חוזר – כתבו לנו';
+  if(n>0)return 'התנתקת מאליאקספרס במכשיר הזה (נמחקו '+n+' פריטי התחברות)';return 'לא נמצאה במכשיר הזה התחברות שמורה לאליאקספרס'};
+ async function logout(){const P=plug();if(!P||!P.logout){say('זמין רק באפליקציה המעודכנת בטלפון');return null}
+  try{const r=await P.logout();say(outMsg(r));return r||null}catch(e){say('ההתנתקות נכשלה. נסו שוב');return null}}
+ window.AexBrowser={open,close,logout,avail:()=>!!plug(),urlOk,allowed,nav,arrive,payPage,outMsg,ORDER,HOSTS,EXACT,PAY_RE,R:{BLOCK,KEEP,FLOW,HOME}};
  window.aexOpen=(u,o)=>open(u,o);
 
  /* כניסה זמנית לבדיקה בטלפון (עד שלב C/H): כרטיס בהגדרות – למנהל בלבד. יוסר כשיחוברו המסכים האמיתיים */
