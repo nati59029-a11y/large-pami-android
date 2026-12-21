@@ -10,6 +10,11 @@
 //    fin    { id, dev, tid }       → { st:'ok' } – נרשם ב-S.tx במזהה הקבוע tid ('aex_' + id). רק המכשיר שתפס.
 //    man    { id, dev, why }       → { st:'man' } – לא נרשם (חסר ספק / פרט חובה בטופס). מוצג למנהל במסך אליאקספרס.
 //    retry  { id? }                → { n } – החזרה של "לא נרשם" לתור (אחרי שהמנהל תיקן, למשל בחר ספק). בלי id – כולם.
+//    סבב 2 שלב 4 (הגנה מכפילות): q עם dev כותב aexdev/{dev} { at, uid, kind } (לא יותר מפעם בדקה) – מתי המכשיר בדק את התור לאחרונה.
+//                                    כל שורה מחזירה גם relMine (המכשיר הזה הוא שהתחיל לרשום ולא סיים) ו-relSeen (המכשיר ההוא בדק את התור אחרי
+//                                    שהשורה עברה לבדיקה – manAt). take מחזיר גם relSeen. מזהה המכשיר האחר לא נחשף.
+//    nohave { id, dev }            → { st:'new' } – רק המכשיר שנרשם כ-relDev, רק בשורה man + why 'rel': "אין אצלי רישום" – השורה חוזרת לתור
+//                                    (relBack: { at, dev, uid }). אחרת – { st } בלי שינוי.
 // 2. aexRet({ op, ... }) – החזרה / בעיה בשורה של קנייה: מי שביקש או מנהל. כל שינוי נשמר בהיסטוריה (ret[].h) וביומן הבקשה.
 //    new    { o, i, reqId, qty, why, note? } – פתיחה: st 'open'. why: nar (לא הגיע) / dmg (פגום) / wrong (לא תואם) / miss (חסר בחבילה) / other.
 //                                    כמות: מספר שלם, עד מה שנקנה פחות החזרות פתוחות/שהסתיימו בשורה (נדחתה – לא נספרת). reqId – פעם אחת.
@@ -43,7 +48,7 @@ const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
 const XID_RE = /^[A-Za-z0-9_-]{8,100}$/;
 const DEV_RE = /^[A-Za-z0-9_-]{4,80}$/;
 const TID_RE = /^aex_[A-Za-z0-9_-]{8,100}$/;
-const CL_MS = 10 * 60 * 1000, WEB_MS = 24 * 3600 * 1000;
+const CL_MS = 10 * 60 * 1000, WEB_MS = 24 * 3600 * 1000, SEEN_MS = 60 * 1000;
 const MAN_WHY = ['sup', 'cat', 'req', 'form', 'other'];
 const WHY = ['nar', 'dmg', 'wrong', 'miss', 'other'];
 const WHY_HE = { nar: 'לא הגיע', dmg: 'הגיע פגום / שבור', wrong: 'לא תואם להזמנה', miss: 'חסר בחבילה', other: 'אחר' };
@@ -79,8 +84,13 @@ async function mgrOnly(request) {
 const xOut = (s, dev, t) => {
   const x = s.data();
   return { id: s.id, o: x.o, i: x.i, k: x.k, amt: x.amt, n: x.n, qty: x.qty, cat: x.cat || '', sup: x.sup || null, br: x.br, date: x.date, no: x.no || '', byName: x.byName || '',
-    st: x.st, why: x.why || '', relAt: x.relAt || 0, relKind: x.relKind || '', mine: !!dev && x.dev === dev, stale: x.st === 'cl' && !(t - (x.clAt || 0) < CL_MS), at: x.at };
+    ...(x.rk ? { rk: x.rk } : {}),
+    st: x.st, why: x.why || '', relAt: x.relAt || 0, relKind: x.relKind || '', mine: !!dev && x.dev === dev, stale: x.st === 'cl' && !(t - (x.clAt || 0) < CL_MS), at: x.at,
+    ...(x.st === 'man' && x.why === 'rel' ? { relMine: !!dev && x.relDev === dev } : {}) };
 };
+// סבב 2 שלב 4: האם המכשיר שהתחיל לרשום (relDev) בדק את התור אחרי שהשורה עברה לבדיקה (manAt; ברשומה ישנה – relAt)
+const relSince = (x) => x.manAt || x.relAt || 0;
+const seenOf = (x, devDoc) => !!(x.relDev && devDoc && devDoc.exists && (devDoc.get('at') || 0) > relSince(x));
 async function aexLed(request) {
   const w = await mgrOnly(request);
   const input = inputObject(request);
@@ -90,8 +100,15 @@ async function aexLed(request) {
   const kind = input.k === 'and' || input.k === 'web' ? input.k : '';
   if (op === 'q') {
     O.onlyKeys(input, ['op', 'dev', 'k']);
+    if (dev) { // מתי המכשיר הזה בדק את התור – לכל היותר כתיבה אחת בדקה
+      const dref = db.doc('aexdev/' + dev), d0 = await dref.get();
+      if (!d0.exists || !(t - (d0.get('at') || 0) < SEEN_MS)) await dref.set({ at: t, uid: w.uid, kind: kind || '' });
+    }
     const s = await db.collection('aexx').where('st', 'in', ['new', 'cl', 'man']).limit(300).get();
-    const L = s.docs.map((d) => xOut(d, dev, t)).sort((a, b) => a.at - b.at || String(a.id).localeCompare(String(b.id)));
+    const rd = [...new Set(s.docs.filter((d) => d.get('st') === 'man' && d.get('why') === 'rel' && DEV_RE.test(String(d.get('relDev') || ''))).map((d) => d.get('relDev')))];
+    const DV = new Map(await Promise.all(rd.map(async (k) => [k, await db.doc('aexdev/' + k).get()])));
+    const L = s.docs.map((d) => { const o = xOut(d, dev, t); if (o.relMine !== undefined) o.relSeen = seenOf(d.data(), DV.get(d.get('relDev'))); return o; })
+      .sort((a, b) => a.at - b.at || String(a.id).localeCompare(String(b.id)));
     return { L, may: kind !== 'web' || L.some((x) => x.st === 'new' && t - x.at >= WEB_MS) };
   }
   if (op === 'retry') {
@@ -110,7 +127,7 @@ async function aexLed(request) {
     }
     return { ok: true, n };
   }
-  if (!['claim', 'fin', 'man', 'take', 'mark'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
+  if (!['claim', 'fin', 'man', 'take', 'mark', 'nohave'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
   O.onlyKeys(input, ['op', 'id', 'dev', 'k', 'tid', 'why']);
   if (!(typeof input.id === 'string' && XID_RE.test(input.id)) || !dev) throw bad('bad-input', 'ערך לא תקין');
   if (op === 'claim' && !kind) throw bad('bad-input', 'ערך לא תקין');
@@ -145,8 +162,18 @@ async function aexLed(request) {
     if (op === 'take') {
       if (x.st === 'cl' && mine) return { id: s.id, claimed: true, again: true, item: xOut(s, dev, t) };
       if (x.st !== 'man') return { id: s.id, st: x.st, mine };
+      const isRel = x.why === 'rel' && DEV_RE.test(String(x.relDev || ''));
+      const relSeen = isRel ? seenOf(x, await tx.get(db.doc('aexdev/' + x.relDev))) : false; // קריאה לפני הכתיבה (כלל הטרנזקציה)
       tx.update(ref, { st: 'cl', dev, clAt: t, kind: kind || 'man', why: FieldValue.delete(), takeBy: w.uid, takeAt: t });
-      return { id: s.id, claimed: true, item: Object.assign(xOut(s, dev, t), { st: 'cl', mine: true, stale: false, why: '' }) };
+      const item = Object.assign(xOut(s, dev, t), { st: 'cl', mine: true, stale: false, why: '' });
+      delete item.relMine;
+      return { id: s.id, claimed: true, relSeen, item };
+    }
+    // nohave – סבב 2 שלב 4: המכשיר שהתחיל לרשום ולא סיים (relDev) בדק ואין אצלו רישום – השורה חוזרת לתור הרגיל (תירשם פעם אחת)
+    if (op === 'nohave') {
+      if (!(x.st === 'man' && x.why === 'rel' && x.relDev === dev)) return { id: s.id, st: x.st, mine };
+      tx.update(ref, { st: 'new', why: FieldValue.delete(), dev: FieldValue.delete(), relBack: { at: t, dev, uid: w.uid } });
+      return { id: s.id, st: 'new' };
     }
     // mark – "כבר רשום" (נמצא במכשיר אחר / נרשם ידנית): נסגר בלי רישום במכשיר הזה
     if (op === 'mark') {

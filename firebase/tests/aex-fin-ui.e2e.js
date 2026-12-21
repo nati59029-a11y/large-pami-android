@@ -41,6 +41,7 @@ async function run() {
         if (d.op === 'man') { const x = window.__led.find((y) => y.id === d.id); x.st = 'man'; x.why = d.why; return { st: 'man' }; }
         if (d.op === 'take') { const x = window.__led.find((y) => y.id === d.id); if (x.st !== 'man') return { st: x.st }; x.st = 'cl'; delete x.why; return { claimed: true, item: Object.assign({}, x, { mine: true }) }; }
         if (d.op === 'mark') { const x = window.__led.find((y) => y.id === d.id); x.st = 'ok'; return { st: 'ok', mark: true }; }
+        if (d.op === 'nohave') { const x = window.__led.find((y) => y.id === d.id); if (!(x.st === 'man' && x.why === 'rel' && x.relMine)) return { st: x.st }; x.st = 'new'; delete x.why; delete x.relMine; return { st: 'new' }; }
         if (d.op === 'retry') { window.__led.forEach((x) => { if (x.st === 'man') { x.st = 'new'; delete x.why; } }); return { n: 1 }; }
       }
       if (n === 'poGet') return { po: { id: d.id, no: 7, st: 'part', sup: { id: 'sAex', name: 'אליאקספרס' }, br: '_', lines: [{ pid: 'p1', n: 'מעמד', qty: 2, unit: 'pk', f: 1, got: 1 }], ext: { src: 'aex', o: 'r3cccccccc', no: 'AB12345678', li: [0], lc: [5115] } }, log: [], rv: [], mgr: true };
@@ -167,6 +168,87 @@ async function run() {
   await page.waitForFunction(() => window.__led.find((x) => x.id === 'r4dddddddd_1').st === 'ok');
   assert.equal(await page.evaluate(() => S.tx.some((x) => x.id === 'aex_r4dddddddd_1')), false, '"כבר רשום" – לא נרשם כאן');
   assert.equal(await page.evaluate(() => window.__led.find((x) => x.id === 'r4dddddddd_0').st), 'ok');
+  // סבב 2 שלב 4: הגנה מכפילות
+  // (1) רשומה עם t.aex של אותה שורה במזהה אחר (למשל משחזור גיבוי של מכשיר אחר) – לא נרשמת שוב, רק מסמנים fin
+  const g1 = await page.evaluate(async () => {
+    const base = { o: 'r5eeeeeeee', no: 'EF12345678', n: 'שקע', qty: 1, br: '_', date: '2026-12-19', byName: 'דנה', at: Date.now() - 864e5 * 2, cat: '', k: 'exp', i: 0, sup: { id: 'sAex', name: 'אליאקספרס' } };
+    S.tx.push({ id: 'restored1', t: 'exp', cat: 'e_aexq', sub: 'sAex', amt: 12, date: '2026-12-19', kind: 'inv', inv: 'EF12345678', aex: { o: 'r5eeeeeeee', i: 0, k: 'exp' } });
+    window.__led.push(Object.assign({}, base, { id: 'r5eeeeeeee_0', amt: 1200, st: 'new' }));
+    const n0 = S.tx.length; window.AexLed.reset(); await window.AexLed.run();
+    return { n: S.tx.length - n0, st: window.__led.find((x) => x.id === 'r5eeeeeeee_0').st, fin: window.__calls.some((c) => c[0] === 'aexLed' && c[1].op === 'fin' && c[1].id === 'r5eeeeeeee_0'), claim: window.__calls.some((c) => c[0] === 'aexLed' && c[1].op === 'claim' && c[1].id === 'r5eeeeeeee_0') };
+  });
+  assert.deepEqual(g1, { n: 0, st: 'ok', fin: true, claim: true }, 'אותה שורה במזהה אחר – לא נרשמת שוב');
+  // (2) "רשום כאן" כשיש במכשיר הוצאה דומה (אותו ספק, סכום ותאריך) – אזהרה עם פרטי ההוצאה, ולא נרשם בלי אישור; שורה של מוצר אחר מאליאקספרס – לא נחשבת כפילות
+  await page.evaluate(async () => {
+    S.tx.push({ id: 'manual1', t: 'exp', cat: 'e_aexq', sub: 'sAex', amt: 25, date: '2026-12-18', kind: 'inv', inv: 'Q777', desc: 'נרשם ידנית' });
+    const base = { o: 'r6ffffffff', no: 'GH12345678', n: 'מתאם', qty: 1, br: '_', date: '2026-12-18', byName: 'דנה', at: Date.now() - 864e5 * 2, cat: '', k: 'exp', sup: { id: 'sAex', name: 'אליאקספרס' }, st: 'man', why: 'rel', relKind: 'and', relAt: Date.now() - 3600000 };
+    window.__led.push(Object.assign({}, base, { id: 'r6ffffffff_0', i: 0, amt: 2500, relMine: false, relSeen: false }), Object.assign({}, base, { id: 'r6ffffffff_1', i: 1, amt: 2500, relMine: false, relSeen: true }),
+      Object.assign({}, base, { id: 'r6ffffffff_2', i: 2, amt: 4000, date: '2026-12-20', relMine: false, relSeen: true }));
+    window.AexLed.reset(); await window.AexLed.run(); NAV = [{ v: 'aex' }]; render(0);
+  });
+  await page.waitForSelector('[data-a=aexLedTake][data-id=r6ffffffff_0]');
+  const tm = await main();
+  assert.match(tm, /המכשיר האחר לא התחבר מאז – ייתכן שרשום שם/);
+  assert.match(tm, /המכשיר האחר התחבר מאז ולא נמצא אצלו רישום – בטוח לרשום/);
+  const takes = () => page.evaluate(() => window.__calls.filter((c) => c[0] === 'aexLed' && c[1].op === 'take').length);
+  const tk0 = await takes();
+  await page.click('[data-a=aexLedTake][data-id=r6ffffffff_0]');
+  await page.waitForSelector('#dlg [data-a=aexLedDupMark]');
+  const dt = (await page.textContent('#dlg')).replace(/[\u200e\u200f\u202a-\u202e\u00a0]/g, '');
+  assert.match(dt, /נמצאה הוצאה דומה/);
+  assert.match(dt, /18\/12\/2026/);
+  assert.match(dt, /Q777/);
+  await shot('aex-fin-dup.png');
+  assert.equal(await takes(), tk0, 'לא נתפס ולא נרשם לפני החלטת המנהל');
+  assert.equal(await page.evaluate(() => S.tx.some((x) => x.id === 'aex_r6ffffffff_0')), false);
+  await page.click('#dlg [data-a=aexLedDupMark]');
+  await page.waitForFunction(() => window.__led.find((x) => x.id === 'r6ffffffff_0').st === 'ok');
+  assert.equal(await page.evaluate(() => S.tx.some((x) => x.id === 'aex_r6ffffffff_0')), false, '"כבר רשום" מתוך האזהרה – לא נרשם');
+  // "רשום בכל זאת" – נרשם פעם אחת
+  await page.click('[data-a=aexLedTake][data-id=r6ffffffff_1]');
+  await page.waitForSelector('#dlg [data-a=aexLedDupMark]');
+  await page.click('#dlg [data-a=yes]');
+  await page.waitForFunction(() => S.tx.some((x) => x.id === 'aex_r6ffffffff_1'));
+  // מוצר אחר מאליאקספרס באותו סכום ותאריך (r4dddddddd_0 שנרשם קודם) – לא אזהרת כפילות, רק האישור הרגיל
+  await page.click('[data-a=aexLedTake][data-id=r6ffffffff_2]');
+  await page.waitForSelector('#dlg [data-a=yes]');
+  assert.equal(await page.locator('#dlg [data-a=aexLedDupMark]').count(), 0, 'שורה אחרת של אליאקספרס – לא כפילות');
+  await page.click('#dlg [data-a=yes]');
+  await page.waitForFunction(() => S.tx.some((x) => x.id === 'aex_r6ffffffff_2'));
+  // AexLed.take בלי אישור – מחזיר את ההוצאה הדומה ולא רושם
+  const td = await page.evaluate(async () => {
+    window.__led.push({ id: 'r6ffffffff_3', o: 'r6ffffffff', i: 3, k: 'exp', amt: 2500, n: 'מתאם', qty: 1, br: '_', date: '2026-12-18', no: 'GH12345678', at: Date.now() - 864e5 * 2, cat: '', sup: { id: 'sAex', name: 'אליאקספרס' }, st: 'man', why: 'rel', relMine: false });
+    window.AexLed.reset(); await window.AexLed.run();
+    const r = await window.AexLed.take('r6ffffffff_3'); return [!!(r && r.dup), S.tx.some((x) => x.id === 'aex_r6ffffffff_3'), window.__led.find((x) => x.id === 'r6ffffffff_3').st];
+  });
+  assert.deepEqual(td, [true, false, 'man']);
+  // (3) המכשיר הזה התחיל לרשום ולא סיים (relMine) ואין אצלו רישום – שולח nohave, ובסבב הבא נרשם פעם אחת
+  const g3 = await page.evaluate(async () => {
+    window.__led.push({ id: 'r7gggggggg_0', o: 'r7gggggggg', i: 0, k: 'exp', amt: 3300, n: 'נורה', qty: 3, br: '_', date: '2026-12-17', no: 'IJ12345678', at: Date.now() - 864e5 * 2, cat: '', sup: { id: 'sAex', name: 'אליאקספרס' }, st: 'man', why: 'rel', relKind: 'and', relAt: Date.now() - 3600000, relMine: true });
+    window.AexLed.reset(); await window.AexLed.run();
+    const nh = window.__calls.filter((c) => c[0] === 'aexLed' && c[1].op === 'nohave' && c[1].id === 'r7gggggggg_0').length;
+    await new Promise((r) => setTimeout(r, 1500));
+    await window.AexLed.run();
+    return { nh, n: S.tx.filter((x) => x.id === 'aex_r7gggggggg_0' || (x.aex && x.aex.o === 'r7gggggggg')).length, st: window.__led.find((x) => x.id === 'r7gggggggg_0').st };
+  });
+  assert.deepEqual(g3, { nh: 1, n: 1, st: 'ok' }, 'relDev בלי רישום – nohave ואז רישום אחד');
+  // (4) אותו מכשיר, והרישום כן אצלו – fin, בלי nohave
+  const g4 = await page.evaluate(async () => {
+    window.__led.push({ id: 'r7gggggggg_1', o: 'r7gggggggg', i: 1, k: 'exp', amt: 500, n: 'בורג', qty: 1, br: '_', date: '2026-12-17', no: 'IJ12345678', at: Date.now() - 864e5 * 2, cat: '', sup: { id: 'sAex', name: 'אליאקספרס' }, st: 'man', why: 'rel', relKind: 'and', relAt: Date.now() - 3600000, relMine: true });
+    S.tx.push({ id: 'aex_r7gggggggg_1', t: 'exp', cat: 'e_aexq', sub: 'sAex', amt: 5, date: '2026-12-17', kind: 'inv', inv: 'IJ12345678', aex: { o: 'r7gggggggg', i: 1, k: 'exp' } });
+    window.AexLed.reset(); await window.AexLed.run();
+    return [window.__calls.some((c) => c[0] === 'aexLed' && c[1].op === 'nohave' && c[1].id === 'r7gggggggg_1'), window.__led.find((x) => x.id === 'r7gggggggg_1').st, S.tx.filter((x) => x.id === 'aex_r7gggggggg_1').length];
+  });
+  assert.deepEqual(g4, [false, 'ok', 1]);
+  // (5) זיכוי: שני זיכויים באותה שורה (rk שונה) – השני נרשם; זיכוי עם אותו rk במזהה אחר – לא
+  const g5 = await page.evaluate(async () => {
+    const base = { o: 'r8hhhhhhhh', i: 0, k: 'cr', amt: -1000, n: 'כוס', qty: 1, br: '_', date: '2026-12-16', no: 'KL12345678', at: Date.now() - 864e5 * 2, cat: '', sup: { id: 'sAex', name: 'אליאקספרס' }, st: 'new' };
+    S.tx.push({ id: 'old_cr', t: 'exp', cat: 'e_aexq', sub: 'sAex', amt: -10, date: '2026-12-15', kind: 'credit', inv: 'KL12345678', aex: { o: 'r8hhhhhhhh', i: 0, k: 'cr', rk: 'kret0000aa' } });
+    window.__led.push(Object.assign({}, base, { id: 'r8hhhhhhhh_r_kret0000aa', rk: 'kret0000aa' }), Object.assign({}, base, { id: 'r8hhhhhhhh_r_kret0000bb', rk: 'kret0000bb' }));
+    window.AexLed.reset(); await window.AexLed.run();
+    return [S.tx.some((x) => x.id === 'aex_r8hhhhhhhh_r_kret0000aa'), (S.tx.find((x) => x.id === 'aex_r8hhhhhhhh_r_kret0000bb') || {}).aex];
+  });
+  assert.deepEqual(g5, [false, { o: 'r8hhhhhhhh', i: 0, k: 'cr', rk: 'kret0000bb' }]);
   // עובד – הרישום לא רץ בכלל
   const before = await page.evaluate(() => window.__calls.filter((c) => c[0] === 'aexLed').length);
   await page.evaluate(async () => { SY.role = 'worker'; window.AexLed.reset(); await window.AexLed.run(); });
