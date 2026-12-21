@@ -5617,8 +5617,10 @@ FRM.dpSend=async()=>{if(!DP||DP.busy)return;if(cashSc(DPQ))return scWait();const
   const writes=[{update:{name:docName('deposits/'+id),fields},currentDocument:{exists:false}}].concat(ids.map(c=>({update:{name:docName('cashout/'+c),fields:{dp:sv(id)}},updateMask:{fieldPaths:['dp']},currentDocument:{exists:true}})));
   try{await fsx(':commit',{method:'POST',body:JSON.stringify({writes})});DP.cm=1;DP.ids=ids;DP.s=s}catch(e){DP.busy=0;DP.id='';rerender();DPQ.at=0;return toast(e.offline?e.message:e.code===403||e.code===400||e.code===409?'השליחה נדחתה – ייתכן שאחת ההוצאות כבר סומנה בהפקדה אחרת. רענן ונסה שוב':tkErr(e))}}
  /* חלקי הצילומים – אחרי ההפקדה (הכללים בודקים שההפקדה של הכותב). 409 = החלק כבר עלה */
- let up=1;for(let k=0;k<np;k++){try{await fsx('/deposits/'+id+'/p?documentId='+k,{method:'POST',body:JSON.stringify({fields:{data:sv(all.slice(k*CH,(k+1)*CH))}})})}catch(e){if(e.code!==409){up=0;break}}}
- if(!up){DP.busy=0;rerender();return toast('האישור נשלח, אבל הצילומים לא עלו. לחץ שוב "שלח"')}
+ let up=1,er=null;for(let k=0;k<np;k++){try{await fsx('/deposits/'+id+'/p?documentId='+k,{method:'POST',body:JSON.stringify({fields:{data:sv(all.slice(k*CH,(k+1)*CH))}})})}catch(e){if(e.code!==409){up=0;er=e;break}}}
+ /* 19.12.2026 (כמו בסגירת קופה): 403 = עברו 15 דקות מהשליחה – לחיצה נוספת לא תעזור, וההפקדה כבר אצל המנהל. אחרת – מציגים את הסיבה ומאפשרים לנסות שוב */
+ if(!up&&!(er&&er.code===403)){DP.busy=0;rerender();return toast('האישור נשלח, אבל הצילומים לא עלו ('+(er&&er.offline?'אין חיבור לאינטרנט':'שגיאה: '+((er&&er.message)||er))+'). לחץ שוב "שלח"')}
+ if(!up){DPQ.L=(DPQ.L||[]).filter(x=>!ids.includes(x.id));DP=dpNew();DP.sent=2;dpLoad().then(dpRe).catch(()=>{});if(cur().v==='dp')rerender();return toast('אישור ההפקדה נשלח למנהל, אבל בלי הצילומים (עבר הזמן להעלאה). ספר למנהל')}
  const auto=ok&&!dpAiChk(rows,a,(DPQ.L||[]).filter(x=>ids.includes(x.id))).length;DPQ.L=(DPQ.L||[]).filter(x=>!ids.includes(x.id));DP=dpNew();DP.sent=auto?1:2;dpLoad().then(dpRe).catch(()=>{});if(isA()){DQ.at=0;dqPull().then(dpRe).catch(()=>{})}if(cur().v==='dp')rerender();toast(auto?'✓ אישור ההפקדה נשלח':'✓ נשלח – עבר לאישור המנהל')};
 /* ---- מנהל: הפקדות חדשות. מחושב מחדש אצלו: ההוצאות שסומנו (dp == מזהה ההפקדה) מול items, והסכום מול a ---- */
 function dpRows(s){let j=null;try{j=JSON.parse(s)}catch(e){}const R=j&&Array.isArray(j.rows)?j.rows.slice(0,8):[];
@@ -7209,16 +7211,23 @@ let RQT='new';
 const RQSEEN=LK('lp-rq-seen');let RQSN=(()=>{try{return JSON.parse(localStorage.getItem(RQSEEN))||{}}catch(e){return{}}})();
 const rqSeenSave=()=>{try{const k=Object.keys(RQSN);if(k.length>200)k.slice(0,k.length-200).forEach(x=>delete RQSN[x]);localStorage.setItem(RQSEEN,JSON.stringify(RQSN))}catch(e){}};
 const rqLast=x=>Math.max(x.aAt||0,x.cBy&&x.cBy!==SY.uid?x.cAt||0:0),rqUnread=x=>rqLast(x)>(RQSN[x.id]||0);
+/* 21.12.2026: מנהל – מעקב צפייה (במכשיר). בקשה "חדשה שלא נצפתה" = נשלחה או שהעובד הגיב אחרי שהמנהל פתח את מסך הבקשות.
+   RQ.nw = הבקשות שסומנו "חדש" בביקור הנוכחי במסך (נשארות מסומנות עד שיוצאים) */
+const RQASK=LK('lp-rq-aseen');let RQAS=(()=>{try{return JSON.parse(localStorage.getItem(RQASK))||{}}catch(e){return{}}})();
+const rqASave=()=>{try{const k=Object.keys(RQAS);if(k.length>300)k.slice(0,k.length-300).forEach(x=>delete RQAS[x]);localStorage.setItem(RQASK,JSON.stringify(RQAS))}catch(e){}};
+const rqALast=x=>Math.max(x.t||0,x.cBy&&x.cBy===x.owner?x.cAt||0:0),rqANew=x=>rqALast(x)>(RQAS[x.id]||0);
+const rqNU=()=>{if(!bzF('tasks'))return 0;rqFillA();return RQ.L.filter(rqANew).length};
+const rqOutTxt=(q,u)=>(u?u+(u>1?' חדשות שלא צפית בהן':' חדשה שלא צפית בה')+' · ':'')+q+' ממתינות לטיפול';
 const rqSig=()=>RQ.L.map(x=>x.id+':'+x.cAt).join();
 const rqN=()=>{if(!bzF('tasks'))return 0;rqFillA();return RQ.L.length};
 /* B2a: בקשות – מיד מהעותק השמור (תצוגה בלבד), ואז rqLoad/rqMine מעדכנים. RQ.sc (מנהל) / RQ.msc (עובד) = מוצג עותק שמור: השרשור והפיכה למשימה מחכים לטעינה מהשרת */
-function rqFillA(){if(!window.DC||!isA())return;DC.sfill('rq',(v,t)=>{if(!Array.isArray(v)||RQ.L.length)return;RQ.L=v;RQ.sc=1;RQ.sct=t;if(['rq','todo','home'].includes(cur().v))rqRe()})}
+function rqFillA(){if(!window.DC||!isA())return;DC.sfill('rq',(v,t)=>{if(!Array.isArray(v)||RQ.L.length)return;RQ.L=v.slice().sort((a,b)=>(b.cAt||b.t)-(a.cAt||a.t));RQ.sc=1;RQ.sct=t;if(['rq','todo','home'].includes(cur().v))rqRe()})}
 function rqFillW(){if(!window.DC||!isW())return;DC.sfill('wk-rq',(v,t)=>{if(!Array.isArray(v)||RQ.mine.length)return;RQ.mine=v;RQ.msc=1;RQ.msct=t;if(cur().v==='tk')tkRe();else if(cur().v==='rq'||(cur().v==='wk'&&WS==='home'))rqRe();else try{wbUp()}catch(e){}})}
 async function rqQ(fld,op,val,lim){const sq={from:[{collectionId:'rq'}],select:{fields:RQF.map(f=>({fieldPath:f}))},where:{fieldFilter:{field:{fieldPath:fld},op,value:Array.isArray(val)?{arrayValue:{values:val.map(sv)}}:sv(val)}},limit:lim};
  const r=await fsx(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:sq})});
  return(r||[]).filter(x=>x.document).map(x=>{const d=x.document,f=fvj({mapValue:d})||{};return{id:idOf(d),owner:String(f.owner||''),by:String(f.by||''),txt:String(f.txt||''),t:+f.t||0,st:String(f.st||''),ans:String(f.ans||''),aBy:String(f.aBy||''),aAt:+f.aAt||0,cAt:+f.cAt||0,cBy:String(f.cBy||''),cT:String(f.cT||''),cN:String(f.cN||''),k:String(f.k||''),ph:String(f.ph||''),tk:String(f.tk||''),np:Math.max(0,Math.min(3,+f.np||0))}}).filter(x=>idOk(x.id))}
 /* מנהל: הבקשות הממתינות (st == new). נקרא גם מ-inbTick (q=1: בלי ציור מחדש, inbTick מחליט) */
-async function rqLoad(q){if(!isA()||RQ.b||!fbRole()||!bzF('tasks'))return;RQ.b=1;RQ.at=Date.now();const w=RQ.sc&&cur().v==='rq';/* B2a: היה מוצג עותק שמור במסך הבקשות – מציירים שוב כדי להחזיר את הכפתור 'הפוך למשימה' */try{await DC.swait('rq');RQ.L=(await rqQ('st','EQUAL','new',200)).sort((a,b)=>(a.cAt||a.t)-(b.cAt||b.t));RQ.sc=0;DC.sput('rq',RQ.L)}catch(e){if(RQ.sc){if(e&&e.offline)DC.soff(e,RQ.sct);else{RQ.L=[];RQ.sc=0;if(e&&e.code===403)DC.sput('rq',[])}}}finally{RQ.b=0}if((!q||w)&&['rq','todo','home'].includes(cur().v))rqRe()}
+async function rqLoad(q){if(!isA()||RQ.b||!fbRole()||!bzF('tasks'))return;RQ.b=1;RQ.at=Date.now();const w=RQ.sc&&cur().v==='rq';/* B2a: היה מוצג עותק שמור במסך הבקשות – מציירים שוב כדי להחזיר את הכפתור 'הפוך למשימה' */try{await DC.swait('rq');RQ.L=(await rqQ('st','EQUAL','new',200)).sort((a,b)=>(b.cAt||b.t)-(a.cAt||a.t))/* 21.12.2026: החדשה למעלה */;RQ.sc=0;DC.sput('rq',RQ.L)}catch(e){if(RQ.sc){if(e&&e.offline)DC.soff(e,RQ.sct);else{RQ.L=[];RQ.sc=0;if(e&&e.code===403)DC.sput('rq',[])}}}finally{RQ.b=0}if((!q||w)&&['rq','todo','home'].includes(cur().v))rqRe()}
 async function rqHLoad(){if(!isA()||RQ.hb)return;RQ.hb=1;RQ.hat=Date.now();try{RQ.hl=(await rqQ('st','IN',['done','rej'],100)).sort((a,b)=>(b.aAt||b.t)-(a.aAt||a.t))}catch(e){}finally{RQ.hb=0}if(cur().v==='rq')rqRe()}
 async function rqMine(){if(!isW()||RQ.mb||!bzF('tasks'))return;RQ.mb=1;RQ.mat=Date.now();try{await DC.swait('wk-rq');RQ.mine=(await rqQ('owner','EQUAL',SY.uid,100)).sort((a,b)=>b.t-a.t);RQ.msc=0;DC.sput('wk-rq',RQ.mine)}catch(e){if(RQ.msc){if(e&&e.offline)DC.soff(e,RQ.msct);else{RQ.mine=[];RQ.msc=0;if(e&&e.code===403)DC.sput('wk-rq',[])}}}finally{RQ.mb=0}if(cur().v==='tk')tkRe();else if(cur().v==='rq'||(cur().v==='wk'&&WS==='home'))rqRe();else try{wbUp()}catch(e){}}
 /* לא מציירים מחדש מעל חלון פתוח או באמצע כתיבת בקשה */
@@ -7228,7 +7237,7 @@ const rqGet=id=>RQ.L.concat(RQ.hl,RQ.mine).find(x=>x.id===id);
 const rqBtn=()=>{rqFillW();if(isW()&&!RQ.mb&&(!RQ.mat||Date.now()-RQ.mat>60000))rqMine().catch(()=>{});const n=RQ.mine.filter(rqUnread).length;
  return `<button class="opt" data-a="go" data-v="rq" style="margin-top:8px"><span>${icd('pen')} בקשה למנהל<small>כתיבה למנהל, ומעקב אחרי התשובות</small></span>${n?'<span class="tag t2">'+icd('dot')+' תשובה חדשה</span>':''}${ico('chev')}</button>`};
 const rqCardH=(x,adm)=>{const st=RQS[x.st]||[esc(x.st),''],un=!adm&&rqUnread(x),did=esc(x.id);
- return `<div class="card" style="${un?'border-color:var(--acc)':''}"><div style="white-space:pre-wrap;font-weight:700">${esc(x.txt)}</div><div style="margin:6px 0">${(window.TKW&&TKW.rqTag&&TKW.rqTag(x,adm))||`<span class="tag tf ${st[1]}">${st[0]}</span>`}${un?'<span class="tag t2">'+icd('dot')+' תשובה חדשה</span>':''}${adm&&x.st==='new'&&x.cAt&&x.cBy===x.owner?'<span class="tag t2">'+icd('chat')+' תגובת עובד</span>':''}${x.np?'<span class="tag">'+icd('img')+' '+x.np+'</span>':''}</div>
+ return `<div class="card" style="${un?'border-color:var(--acc)':''}"><div style="white-space:pre-wrap;font-weight:700">${esc(x.txt)}</div><div style="margin:6px 0">${(window.TKW&&TKW.rqTag&&TKW.rqTag(x,adm))||`<span class="tag tf ${st[1]}">${st[0]}</span>`}${un?'<span class="tag t2">'+icd('dot')+' תשובה חדשה</span>':''}${adm&&RQ.nw&&RQ.nw.has(x.id)?'<span class="tag t1">'+icd('dot')+' חדש</span>':''}${adm&&x.st==='new'&&x.cAt&&x.cBy===x.owner?'<span class="tag t2">'+icd('chat')+' תגובת עובד</span>':''}${x.np?'<span class="tag">'+icd('img')+' '+x.np+'</span>':''}</div>
  <p class="note" style="margin:0">${adm?esc(x.by||'עובד')+' · ':''}נשלחה: ${tkDT(x.t)}</p>${x.ans?`<p style="white-space:pre-wrap;margin:6px 0 0"><b>תשובת המנהל${x.aBy?' ('+esc(x.aBy)+')':''}:</b> ${esc(x.ans)}</p>`:''}${x.cT?`<p class="note" style="margin:4px 0 0;${un?'color:var(--acc);font-weight:700':''}">${icd('chat')} ${esc(x.cN||'')}${x.cN?': ':''}${esc(x.cT)}</p>`:''}
  <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px"><button class="btn${adm&&x.st==='new'?'':' g'}" data-a="rqThread" data-id="${did}">${adm?''+icd('chat')+' השב':''+icd('chat')+' שרשור'}</button>${adm&&x.st==='new'&&!x.tk&&!RQ.sc&&window.TKW&&ACT.tkwRqTk?`<button class="btn g" data-a="tkwRqTk" data-id="${did}">${icd('doc')} הפוך למשימה</button>`:''}</div></div>`};
 /* תמונות בבקשות (17.11, סבב 2): עובד – עד 3 לבקשה חדשה ולכל תגובה שלו; מנהל – תמונה אחת לתגובה. נשמרות כמו תמונות משימה:
@@ -7248,8 +7257,10 @@ async function rqImGet(base){const r=await fsx(base+'/p?pageSize=5');return((r&&
 const rqImShow=(L,miss)=>(L&&L.length?`<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">${L.map((u,i)=>`<div class="rqim"><img src="${esc(u)}" alt="תמונה ${i+1}" style="width:100%;max-height:260px;object-fit:contain;border-radius:8px;background:var(--line);-webkit-touch-callout:none"><button type="button" class="btn g s" data-a="rqImGal" style="margin-top:4px;min-height:40px">${icd('img')} שמירה בגלריה</button></div>`).join('')}</div>`:'')+(miss?`<p class="note" style="margin:4px 0 0">${icd('img')} ${miss}</p>`:'');
 V.rq=()=>{if(!fbRole()||!bzF('tasks'))return{t:'בקשה למנהל',s:'',h:'<div class="card"><p class="note">המסך הזה לא זמין.</p></div>'};
  if(isA()){rqFillA();if(Date.now()-RQ.at>20000&&!RQ.b)rqLoad();if(RQT==='done'&&!RQ.hb&&Date.now()-RQ.hat>30000)rqHLoad();
-  const L=RQT==='new'?RQ.L:RQ.hl;
-  return{t:'בקשות מעובדים',s:RQ.L.length?RQ.L.length+' ממתינות':'הכול מטופל',h:`<div class="chips" style="margin:0 0 12px">${[['new','חדשות',RQ.L.length],['done','טופלו',0]].map(x=>`<button class="chip ${x[0]===RQT?'on':''}" data-a="rqTab" data-v="${x[0]}">${x[1]}${x[2]?' ('+x[2]+')':''}</button>`).join('')}</div>
+  const L=RQT==='new'?RQ.L:RQ.hl;if(RQ.nwK!==cur()){RQ.nwK=cur();RQ.nw=new Set()}
+  {let ch=0;const now=Date.now();RQ.L.forEach(x=>{if(rqANew(x)){RQ.nw.add(x.id);RQAS[x.id]=Math.max(now,rqALast(x));ch=1}});if(ch)rqASave()}
+  const nn=RQ.L.filter(x=>RQ.nw.has(x.id)).length;
+  return{t:'בקשות מעובדים',s:RQ.L.length?(nn?nn+' חדשות · ':'')+RQ.L.length+' ממתינות':'הכול מטופל',h:`<div class="chips" style="margin:0 0 12px">${[['new','חדשות',RQ.L.length],['done','טופלו',0]].map(x=>`<button class="chip ${x[0]===RQT?'on':''}" data-a="rqTab" data-v="${x[0]}">${x[1]}${x[2]?' ('+x[2]+')':''}</button>`).join('')}</div>
   ${L.length?L.map(x=>rqCardH(x,1)).join(''):`<p class="note">${RQT==='new'?'אין בקשות שממתינות לטיפול.':RQ.hb?'טוען…':'עוד אין בקשות שטופלו.'}</p>`}<button class="btn g w" data-a="rqRefresh" style="margin-top:8px">רענן</button>`}}
  if(!isW())return{t:'בקשה למנהל',s:'',h:'<div class="card"><p class="note">המסך הזה לעובדים ולמנהל בלבד.</p></div>'};
  rqFillW();if(!RQ.mb&&(!RQ.mat||Date.now()-RQ.mat>20000))rqMine().catch(()=>{});
@@ -7301,7 +7312,7 @@ tkPend.s=()=>{const L=TK.L||[];return L.filter(t=>t.st==='wait'||tkCNew(t)).leng
 {const o=todoC;todoC=function(){const r=o(),q=rqN(),p=tkPend();r.rq=q;r.tw=p.w;r.tc=p.c;r.n+=q+p.w+p.c;return r}}
 {const o=V.todo;V.todo=function(){const r=o();if(!isA()||!bzF('tasks'))return r;const q=rqN(),p=tkPend();if(!(q||p.w||p.c))return r;
  const op=(v,t,sm,n)=>`<button class="opt" data-a="${v}" ${v==='go'?'data-v="rq"':''}><span>${t}<small>${sm}</small></span>${adTag(n)}${ico('chev')}</button>`;
- r.h=adSec('ממתין לטיפול')+(q?op('go','בקשות מעובדים','בקשות חדשות ותגובות של עובדים',q):'')+(p.w?op('tkGoWait','⏳ משימות לאישור','עובדים סימנו כבוצע, וממתין לאישור שלך',p.w):'')+(p.c?op('tkGoWait','תגובות חדשות במשימות','עובדים הגיבו במשימות',p.c):'')+r.h;return r}}
+ r.h=adSec('ממתין לטיפול')+(q?op('go','בקשות מעובדים',rqOutTxt(q,rqNU()),q):'')+(p.w?op('tkGoWait','⏳ משימות לאישור','עובדים סימנו כבוצע, וממתין לאישור שלך',p.w):'')+(p.c?op('tkGoWait','תגובות חדשות במשימות','עובדים הגיבו במשימות',p.c):'')+r.h;return r}}
 ACT.tkGoWait=()=>{TKT='wait';go('tk')};
 /* עובד: כפתור "בקשה למנהל" במסך הבית */
 /* 29.11.2026: "בקשה למנהל" עברה למשבצת במסך הבית (rqTile, במקום "בבנייה"), עם מצב הפניות: בטיפול / ממתינות לאישור מנהל / תגובות שלא נקראו */
