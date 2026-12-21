@@ -2,6 +2,7 @@
    כל העבודה (בקשה, אישור, מעקב) – במסכי האפליקציה. מסך אליאקספרס (AexBrowser) – לתשלום בלבד, ונפתח על הקישורים שהשרת מחזיר.
    מסכים: V.aex (הבקשות שלי / כל הבקשות + מצב התקרה), V.aexNew (בקשה חדשה – סל), V.aexC (כרטיס בקשה: תשלום, אישור, מעקב משלוח).
    שרת: functions/aex-req.js (aexReq, aexAct, aexStart, aexDone, aexShip, aexList, aexGet) ו-aex.js (aexMe). סכומים בשרת באגורות; כאן – שקלים.
+   שלב F: בכרטיס – עלות נחיתה, קליטה למלאי (מסך הקליטה הקיים poRcv), מצב הרישום בהוצאות (מנהל), החזרה / בעיה / זיכוי (functions/aex-fin.js: aexRet) ותזכורת מחלוקת.
    הכול מוסתר כשהתוספת aex כבויה (SY.biz.features.aex === true בלבד) או כשאין הרשאה (aexMe.lv: req / buy / free). */
 (function(){
 'use strict';
@@ -55,7 +56,7 @@ ACT.aexMeRe=()=>{X.me=null;X.meErr='';loadMe(true);rerender()};
 async function loadL(force){if(X.Ld||(!force&&(X.L||X.Lerr)))return;X.Ld=1;X.Lerr='';
  try{const r=await fnCall('aexList',{});X.L=r.L||[]}catch(e){X.L=null;X.Lerr=msg(e)}X.Ld=0;reV(/^aex$/)}
 const shipSum=r=>{const a=Array.isArray(r.sh)?r.sh:[];if(!a.length)return'';const u=[...new Set(a.map(x=>x&&x.st?x.st:x))].filter(Boolean);return u.map(k=>SHIPN[k]||k).join(' · ')};
-const rowH=r=>`<button class="li" data-a="go" data-v="aexC" data-arg="${esc(r.id)}"><div class="m"><b>${esc(r.n||'בקשה')}${r.cnt>1?' ועוד '+(r.cnt-1):''}</b><small>${esc(when(r.at))}${mgr()&&r.byName?' · '+esc(r.byName):''}${r.br&&r.br!=='_'&&brName(r.br)?' · '+esc(brName(r.br)):''}${r.st==='done'&&shipSum(r)?' · '+esc(shipSum(r)):''}${r.st==='wait'&&r.why?' · '+esc(WHY[r.why]||''):''}</small></div><span class="tag${STT[r.st]||''}">${esc(ST[r.st]||r.st)}</span><b class="a">${esc(money(r.st==='done'&&r.paid?r.paid:r.est))}</b></button>`;
+const rowH=r=>`<button class="li" data-a="go" data-v="aexC" data-arg="${esc(r.id)}"><div class="m"><b>${esc(r.n||'בקשה')}${r.cnt>1?' ועוד '+(r.cnt-1):''}</b><small>${esc(when(r.at))}${mgr()&&r.byName?' · '+esc(r.byName):''}${r.br&&r.br!=='_'&&brName(r.br)?' · '+esc(brName(r.br)):''}${r.st==='done'&&shipSum(r)?' · '+esc(shipSum(r)):''}${r.st==='wait'&&r.why?' · '+esc(WHY[r.why]||''):''}${r.rt>0?' · החזרה פתוחה':''}</small></div><span class="tag${STT[r.st]||''}">${esc(ST[r.st]||r.st)}</span><b class="a">${esc(money(r.st==='done'&&r.paid?r.paid:r.est))}</b></button>`;
 V.aex=()=>{const T='אליאקספרס',g=gate(T);if(g)return g;loadL();
  const M=mgr(),L0=X.L||[],L=L0.filter(r=>X.flt==='all'||r.st===X.flt||(X.flt==='mine'&&r.by===SY.uid));
  const chips=[['all','הכול'],...(M?[['mine','שלי']]:[]),['wait','ממתין'],['ok','אפשר לשלם'],['open','בתשלום'],['done','שולם'],['rej','נדחה'],['cx','בוטל']];
@@ -147,10 +148,38 @@ async function loadC(id,force){const c=X.cards[id]||(X.cards[id]={});if(c.ld||(!
 const reload=async id=>{await loadC(id,true);X.L=null;X.wAt=0;const d=getC(id);if(X.w&&d&&d.req.st!=='wait')X.w=X.w.filter(r=>r.id!==id);rerender()};
 const tag=(t,c)=>`<span class="tag${c||''}">${esc(t)}</span>`;
 const trkUrl=no=>no?'https://track.aliexpress.com/logisticsdetail.htm?tradeId='+encodeURIComponent(no):''; /* (לא מאומת) – אם לא עובר urlOk או אין תוסף, מספר המעקב מועתק */
+/* ---------- שלב F: עלות נחיתה, קליטה למלאי, רישום בהוצאות, החזרה / בעיה (functions/aex-fin.js: aexRet; aex-ledger.js – הרישום ב-S.tx) ---------- */
+const RWHY=[['nar','לא הגיע'],['dmg','הגיע פגום / שבור'],['wrong','לא תואם להזמנה'],['miss','חסר בחבילה'],['other','אחר']];
+const RWHYN=Object.fromEntries(RWHY);
+const RST={open:'נפתחה',sent:'נשלח חזרה',cr:'זיכוי התקבל',rej:'נדחתה'};
+const RSTT={open:' t1',sent:' t1',cr:' t3',rej:' t4'};
+const FINW={sup:'לא נבחר ספק אליאקספרס בהגדרות',cat:'קטגוריית הספק לא נמצאה',req:'חסר פרט חובה בטופס ההוצאה',form:'טופס ההוצאה לא אישר את הפרטים',other:'חסר פרט'};
+const canRcv=()=>{try{return typeof V.poRcv==='function'&&(typeof bzF!=='function'||bzF('orders'))&&(typeof isA==='function'&&isA()||typeof wp==='function'&&(wp('ord')||wp('prc')))}catch(e){return false}};
+const retLeft=(o,i)=>{const l=(o.lines||[])[i];return l?l.qty-(o.ret||[]).filter(x=>x.i===i&&x.st!=='rej').reduce((s,x)=>s+x.qty,0):0};
+const crLeft=(o,i)=>{const l=(o.lines||[])[i];return l?(l.amt||0)-(o.ret||[]).filter(x=>x.i===i&&x.cr).reduce((s,x)=>s+x.cr.amt,0):0};
+function finH(d,l,i,canSet){const o=d.ord,oid=esc(o.id||d.req.id);let h='';
+ if(l.stock&&l.qty>0&&typeof l.amt==='number')h+=`<p class="note" style="margin:4px 0">עלות נחיתה ליחידה: <b>${esc(money(Math.round(l.amt/l.qty)))}</b> (כולל חלק יחסי מהמשלוח)</p>`;
+ const P=d.po,j=P&&Array.isArray(P.li)?P.li.indexOf(i):-1,pl=j>=0&&P.lines?P.lines[j]:null;
+ if(pl){const full=(pl.got||0)>=pl.qty;h+=`<p class="note" style="margin:4px 0">למלאי · הזמנת רכש #${esc(String(P.no||''))} · נקלט ${esc(String(pl.got||0))} מתוך ${esc(String(pl.qty))}</p>`;
+  if(!full&&['ok','sent','part'].includes(P.st)){if(canRcv())h+=`<button class="btn g w" style="min-height:44px" data-a="aexRcv" data-po="${esc(P.id)}">קליטה למלאי</button>`;else if(l.sh&&l.sh.st==='arr')h+=note('ממתין לקליטה למלאי אצל מי שמורשה לרכש (המנהל קיבל התראה).')}}
+ else if(l.stock&&!l.pid)h+=note('למלאי, אבל לא נבחר מוצר מהקטלוג – אין קליטה אוטומטית למלאי.');
+ if(d.mgr&&Array.isArray(d.fin)){const f=d.fin.find(x=>x.k==='exp'&&x.i===i);if(f)h+=`<p class="note" style="margin:4px 0">${f.st==='ok'?'נרשם בהוצאות ✓':f.st==='man'?'לא נרשם בהוצאות – '+esc(FINW[f.why]||FINW.other):'ממתין לרישום בהוצאות (בטלפון של המנהל)'}</p>`}
+ const R=(o.ret||[]).filter(x=>x.i===i);
+ h+=R.map(x=>{const hist=(x.h||[]).slice().reverse().slice(0,8);const mine=canSet;
+  const bt=(st,t,cls)=>`<button type="button" class="btn s${cls||' g'}" data-a="aexRetSt" data-o="${oid}" data-k="${esc(x.k)}" data-st="${st}">${t}</button>`;
+  return`<div class="card" style="margin:8px 0 0;padding:8px"><div class="row" style="justify-content:space-between"><b>החזרה / בעיה · ${esc(String(x.qty))} יח'</b>${tag(RST[x.st]||x.st,RSTT[x.st])}</div>
+  <p class="note" style="margin:4px 0">${esc(RWHYN[x.why]||'')}${x.note?' · '+esc(x.note):''}${x.out?' · יצא מהמלאי '+esc(String(x.out)):''}${x.cr?' · זיכוי '+esc(money(x.cr.amt)):''}</p>
+  ${mine?`<div class="row" style="flex-wrap:wrap;gap:6px">${x.st==='open'?bt('sent','נשלח חזרה'):''}${x.st==='open'||x.st==='sent'?bt('cr','התקבל זיכוי','')+bt('rej','נדחתה'):''}${x.st==='rej'&&d.mgr?bt('open','פתיחה מחדש'):''}${x.img?`<button type="button" class="btn s g" data-a="aexRetImgV" data-o="${oid}" data-k="${esc(x.k)}">צפייה בצילום</button>`:x.st!=='cr'?`<button type="button" class="btn s g" data-a="aexRetImg" data-o="${oid}" data-k="${esc(x.k)}">צירוף צילום</button>`:''}</div>`:''}
+  ${hist.length?`<div style="margin-top:6px">${hist.map(e=>`<p class="note" style="margin:2px 0">${esc(when(e.at))} · ${esc(e.name||'')} · ${esc(RST[e.st]||e.st||'')}${e.amt?' '+esc(money(e.amt)):''}${e.out?' · יצא מהמלאי '+esc(String(e.out)):''}${e.note?' · '+esc(e.note):''}</p>`).join('')}</div>`:''}</div>`}).join('');
+ if(canSet&&retLeft(o,i)>0)h+=`<button type="button" class="btn g w" style="margin-top:8px;min-height:44px" data-a="aexRetNew" data-o="${oid}" data-i="${i}">החזרה / בעיה</button>`;
+ return h}
+function dueH(d){const o=d.ord;if(!o||!d.due||Date.now()<d.due)return'';
+ const L=(o.lines||[]).filter((l,i)=>!(l.sh&&l.sh.st==='arr')&&!(o.ret||[]).some(x=>x.i===i&&x.st!=='rej'));if(!L.length)return'';
+ return`<div class="card"><b>עבר זמן ההגעה – החבילה עדיין לא הגיעה</b><p class="note" style="margin:4px 0">כדאי לפתוח מחלוקת (בקשת החזר) באליאקספרס, ולרשום כאן: "החזרה / בעיה" ← "לא הגיע".</p></div>`}
 function shipH(d){const o=d.ord;if(!o)return'';const own=d.req.by===SY.uid,canSet=own||d.mgr;
  const hist=(o.h||[]).slice().sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,15);
  const open=(o.lines||[]).filter(l=>!(l.sh&&l.sh.st==='arr')).length;
- return`<div class="sec"><h3>מעקב משלוח</h3></div>`+(o.lines||[]).map((l,i)=>{const s=l.sh||{},st=s.st||'ord',k=SHIP.indexOf(st),arr=st==='arr';
+ return dueH(d)+`<div class="sec"><h3>מעקב משלוח</h3></div>`+(o.lines||[]).map((l,i)=>{const s=l.sh||{},st=s.st||'ord',k=SHIP.indexOf(st),arr=st==='arr';
   return`<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(l.n||'מוצר')}</b>${tag(SHIPN[st]||st,arr?' t3':' t1')}</div>
   <div class="chips nw" style="margin:6px 0">${SHIP.map((x,j)=>`<span class="chip${j<=k?' on':''}" style="cursor:default">${SHIPN[x]}</span>`).join('')}</div>
   ${s.tn?`<p style="margin:4px 0">מספר מעקב: <bdi dir="ltr"><b>${esc(s.tn)}</b></bdi> <button type="button" class="btn s g" data-a="aexTrk" data-tn="${esc(s.tn)}" data-no="${esc(o.no||'')}">פתח מעקב</button></p>`:''}
@@ -159,7 +188,7 @@ function shipH(d){const o=d.ord;if(!o)return'';const own=d.req.by===SY.uid,canSe
   <form data-f="aexShipF" style="margin-top:8px"><input type="hidden" name="o" value="${esc(o.id||d.req.id)}"><input type="hidden" name="i" value="${i}">
   <label class="f"><span>מצב המשלוח</span><select name="st">${SHIP.filter(x=>x!=='arr').map(x=>`<option value="${x}"${x===st?' selected':''}>${SHIPN[x]}</option>`).join('')}</select></label>
   <label class="f"><span>מספר מעקב</span><input name="tn" dir="ltr" autocomplete="off" value="${esc(s.tn||'')}"></label><button class="btn g w">שמירת מעקב</button></form>`:''}
-  ${canSet&&arr&&d.mgr?`<form data-f="aexShipF"><input type="hidden" name="o" value="${esc(o.id||d.req.id)}"><input type="hidden" name="i" value="${i}"><input type="hidden" name="st" value="post"><button class="btn g s">החזר ל"בסניף דואר" (מנהל)</button></form>`:''}</div>`}).join('')
+  ${canSet&&arr&&d.mgr?`<form data-f="aexShipF"><input type="hidden" name="o" value="${esc(o.id||d.req.id)}"><input type="hidden" name="i" value="${i}"><input type="hidden" name="st" value="post"><button class="btn g s">החזר ל"בסניף דואר" (מנהל)</button></form>`:''}${finH(d,l,i,canSet)}</div>`}).join('')
  +(canSet&&open>1?`<button class="btn g w" data-a="aexArr" data-o="${esc(o.id||d.req.id)}">כל החבילות הגיעו ✓</button>`:'')
  +(hist.length?`<div class="sec"><h3>היסטוריית משלוח</h3></div><div class="card">${hist.map(x=>`<p class="note" style="margin:2px 0">${esc(when(x.at))} · ${esc(x.name||'')} · ${esc(x.st?SHIPN[x.st]||x.st:'')}${x.tn?' · '+esc(x.tn):''}${x.note?' · '+esc(x.note):''}</p>`).join('')}</div>`:'')}
 V.aexC=id=>{const T='בקשת קנייה',g=gate(T);if(g)return g;const c=X.cards[id]||{};loadC(id);
@@ -223,10 +252,44 @@ FRM.aexDoneF=f=>{const x=fd(f),paid=toAg(x.paid);if(!paid||paid<1)return toast('
  const no=String(x.no||'').trim();if(no&&!/^[A-Za-z0-9-]{4,30}$/.test(no))return toast('מספר הזמנה: אותיות באנגלית, ספרות ומקף (4–30)');
  const id=x.id;if(!X.dn[id])X.dn[id]=lsGet('dn:'+id)||rid(),lsSet('dn:'+id,X.dn[id]);closeDlg();
  guard(null,async()=>{try{const o={id,reqId:X.dn[id],paid};if(no)o.no=no;const r=await fnCall('aexDone',o);lsSet('dn:'+id,null);delete X.dn[id];
-   toast(r&&r.over?'נרשמה קנייה חריגה – המנהל קיבל התראה':'הקנייה נרשמה');X.me=null;loadMe(true);await reload(id)}catch(e){toast(msg(e))}})};
+   toast(r&&r.over?'נרשמה קנייה חריגה – המנהל קיבל התראה':'הקנייה נרשמה');X.me=null;loadMe(true);try{if(window.AexLed)AexLed.kick(1)}catch(e){}await reload(id)}catch(e){toast(msg(e))}})};
 
 /* ---------- מעקב משלוח ---------- */
-ACT.aexArr=el=>{const o=el.dataset.o,i=el.dataset.i;guard(el,async()=>{try{await fnCall('aexShip',i===undefined?{o,st:'arr'}:{o,i:+i,st:'arr'});toast('סומן: הגיע');await reload(o)}catch(e){toast(msg(e))}})};
+ACT.aexArr=el=>{const o=el.dataset.o,i=el.dataset.i;guard(el,async()=>{try{const r=await fnCall('aexShip',i===undefined?{o,st:'arr'}:{o,i:+i,st:'arr'});toast('סומן: הגיע');await reload(o);
+  /* שלב F: מוצר "למלאי" – קליטה במסך הקליטה הקיים */if(r&&r.po&&canRcv())ask('המוצר הגיע. לקלוט אותו למלאי עכשיו?',()=>go('poRcv',r.po),'כן, לקליטה')}catch(e){toast(msg(e))}})};
+ACT.aexRcv=el=>{const p=el.dataset.po;if(p&&canRcv())go('poRcv',p)};
+/* החזרה / בעיה: פתיחה (סיבה, כמות, הערה, צילום רשות) ושינוי מצב. reqId נשמר בטופס – שליחה כפולה לא יוצרת שתיים */
+ACT.aexRetNew=el=>{const o=el.dataset.o,i=+el.dataset.i,d=getC(o);if(!d||!d.ord)return;const l=d.ord.lines[i]||{},left=retLeft(d.ord,i);X.rimg=null;
+ dlg(`<h3>החזרה / בעיה · ${esc(l.n||'מוצר')}</h3><form data-f="aexRetF"><input type="hidden" name="o" value="${esc(o)}"><input type="hidden" name="i" value="${i}"><input type="hidden" name="k" value="${rid()}">
+ ${RWHY.map(([k,t],j)=>`<label class="chip" style="min-height:44px;display:block"><input type="radio" name="why" value="${k}"${j?'':' checked'}> ${esc(t)}</label>`).join('')}
+ <label class="f"><span>כמות (עד ${esc(String(left))})</span><input name="qty" inputmode="numeric" dir="ltr" autocomplete="off" value="${esc(String(left))}"></label>
+ <label class="f"><span>הערה (חובה ב"אחר")</span><input name="note" maxlength="200" autocomplete="off"></label>
+ <button type="button" class="btn g w" data-a="aexRetPick" id="aexRetPk">צילום המוצר (רשות)</button>
+ ${note('הפתיחה כאן מתעדת את הבעיה באפליקציה. את המחלוקת עצמה פותחים באליאקספרס (בהזמנה ← "פתיחת מחלוקת").')}
+ <div class="row"><button class="btn grow">פתיחה</button><button type="button" class="btn g grow" data-a="closeDlg">חזרה</button></div></form>`)};
+ACT.aexRetPick=()=>{let f=document.getElementById('aexRetIn');if(!f){f=document.createElement('input');f.type='file';f.id='aexRetIn';f.accept='image/*';f.hidden=true;f.dataset.c='aexRetPicked';document.body.append(f)}f.value='';f.click()};
+CHG.aexRetPicked=el=>{const f=el.files&&el.files[0];if(!f)return;const r=new FileReader();r.onload=async()=>{let du=String(r.result||'');try{if(typeof ocrDown==='function')du=await ocrDown(du,1600)}catch(e){}
+ if(!/^data:image\/(jpeg|png|webp);base64,/.test(du))return toast('הקובץ אינו תמונה');X.rimg=du;const b=document.getElementById('aexRetPk');if(b)b.textContent='✓ צולם – החלפה';if(X.rimgFor){const t=X.rimgFor;X.rimgFor=null;upImg(t.o,t.k).then(()=>reload(t.o))}};r.readAsDataURL(f)};
+const IMG_CH=700000,IMG_MAX=8;
+async function upImg(o,k){const du=X.rimg;X.rimg=null;if(!du)return'';const np=Math.ceil(du.length/IMG_CH);if(np>IMG_MAX){toast('הצילום גדול מדי ולא נשמר');return''}
+ try{for(let p=0;p<np;p++)await fnCall('aexRet',{op:'img',o,k,part:p,np,data:du.slice(p*IMG_CH,(p+1)*IMG_CH)});return'ok'}catch(e){toast('שמירת הצילום נכשלה: '+msg(e));return''}}
+FRM.aexRetF=f=>{const x=fd(f),q=parseInt(x.qty,10);if(!(String(q)===String(x.qty).trim()&&q>=1&&q<=999))return toast('כמות: מספר שלם 1 עד 999');
+ if(x.why==='other'&&!String(x.note||'').trim())return toast('כתבו מה הבעיה');closeDlg();
+ guard(null,async()=>{try{const o={op:'new',o:x.o,i:+x.i,reqId:x.k,qty:q,why:x.why};if(String(x.note||'').trim())o.note=String(x.note).trim();await fnCall('aexRet',o);
+   await upImg(x.o,x.k);toast('נפתחה החזרה / בעיה');await reload(x.o)}catch(e){toast(msg(e))}})};
+ACT.aexRetSt=el=>{const o=el.dataset.o,k=el.dataset.k,st=el.dataset.st,d=getC(o);if(!d||!d.ord)return;const x=(d.ord.ret||[]).find(r=>r.k===k);if(!x)return;
+ if(st==='cr'){const left=crLeft(d.ord,x.i);return dlg(`<h3>התקבל זיכוי</h3><form data-f="aexRetCrF"><input type="hidden" name="o" value="${esc(o)}"><input type="hidden" name="k" value="${esc(k)}">
+  <label class="f"><span>סכום הזיכוי שהתקבל (₪, עד ${esc(money(left))})</span><input name="amt" inputmode="decimal" dir="ltr" autocomplete="off" value="${esc(String(Math.min(left,Math.round(((d.ord.lines[x.i]||{}).amt||0)*x.qty/Math.max(1,(d.ord.lines[x.i]||{}).qty||1)))/100))}"></label>
+  <label class="f"><span>הערה (רשות)</span><input name="note" maxlength="200" autocomplete="off"></label>${note('הזיכוי יירשם בהוצאות כסכום שלילי (זיכוי מאליאקספרס), והניצול החודשי של מי שביקש יירד.')}
+  <div class="row"><button class="btn grow">שמירה</button><button type="button" class="btn g grow" data-a="closeDlg">חזרה</button></div></form>`)}
+ const Q={sent:'לסמן שהמוצר נשלח חזרה לאליאקספרס? אם הוא נקלט למלאי – הכמות תצא מהמלאי.',rej:'לסמן שהבקשה נדחתה (לא יתקבל זיכוי)?',open:'לפתוח מחדש את ההחזרה?'};
+ ask(Q[st]||'לעדכן?',()=>guard(null,async()=>{try{const r=await fnCall('aexRet',{op:'st',o,k,st});toast(RST[st]+(r&&r.out?' · יצא מהמלאי '+r.out:''));await reload(o)}catch(e){toast(msg(e))}}),'כן')};
+FRM.aexRetCrF=f=>{const x=fd(f),a=toAg(x.amt);if(!a||a<1)return toast('סכום הזיכוי: סכום בשקלים (עד 2 ספרות אחרי הנקודה)');closeDlg();
+ guard(null,async()=>{try{const o={op:'st',o:x.o,k:x.k,st:'cr',amt:a};if(String(x.note||'').trim())o.note=String(x.note).trim();await fnCall('aexRet',o);toast('נרשם זיכוי '+money(a));X.me=null;loadMe(true);
+   try{if(window.AexLed)AexLed.kick(1)}catch(e){}await reload(x.o)}catch(e){toast(msg(e))}})};
+ACT.aexRetImg=el=>{X.rimgFor={o:el.dataset.o,k:el.dataset.k};ACT.aexRetPick()};
+ACT.aexRetImgV=el=>guard(el,async()=>{try{const r=await fnCall('aexRet',{op:'imgGet',o:el.dataset.o,k:el.dataset.k});if(!r||!/^data:image\//.test(r.du||''))return toast('הצילום לא נמצא');
+  dlg(`<h3>צילום ההחזרה</h3><img alt="צילום" style="max-width:100%;height:auto;border-radius:8px" src="${esc(r.du)}"><button class="btn g w" data-a="closeDlg" style="margin-top:8px">סגור</button>`)}catch(e){toast(msg(e))}});
 FRM.aexShipF=f=>{const x=fd(f),b=f.querySelector('button');guard(b,async()=>{try{const o={o:x.o,i:+x.i,st:x.st};if(x.tn!==undefined)o.tn=String(x.tn).trim();await fnCall('aexShip',o);toast('המעקב נשמר');await reload(x.o)}catch(e){toast(msg(e))}})};
 const copy=t=>{try{(navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('מספר המעקב הועתק'),()=>toast(t))}catch(e){toast(t)}};
 ACT.aexTrk=async el=>{const tn=el.dataset.tn,u=trkUrl(el.dataset.no);

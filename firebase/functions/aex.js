@@ -3,7 +3,7 @@
 // האוספים סגורים לגמרי בחוקים (אין match = אין גישה מהאפליקציה); קריאה וכתיבה רק דרך הפונקציות כאן.
 // כל הסכומים באגורות (מספרים שלמים), כמו בשאר המערכת (ar-doc / ar-calc). 200 ₪ = 20000.
 //
-//   aexcfg/main          { noAprMax, defItem, defBuy, defMon, sup?:{id,name}, lead, by, at }  – הגדרות העסק
+//   aexcfg/main          { noAprMax, defItem, defBuy, defMon, sup?:{id,name}, lead, dsp, by, at }  – הגדרות העסק. dsp (שלב F) – ימים אחרי זמן ההגעה לתזכורת "לפתוח מחלוקת" (ברירת מחדל 10)
 //                        מתג אחד בלבד – התוספת aex שמנהל־על ("בעל העסק") מדליק לכל עסק (החלטת בעל העסק 21.12.2026). המנהל מפעיל כל עובד ברמת ההרשאה.
 //                        שדה on ישן (אם נשמר) – לא נקרא ולא נמחק.
 //                        noAprMax – סף לקנייה אחת בלי אישור מנהל, לכל העסק. ברירת מחדל 50000 (500 ₪ – "עד 500 ₪ משלמים מיד"). 0 = בלי סף נוסף (רק התקרות של העובד)
@@ -28,7 +28,7 @@ const SET_BY = 'mgr'; // לשינוי ל"רק בעל העסק": 'super'
 const LV = ['look', 'req', 'buy', 'free'];
 const LV_HE = { look: 'חיפוש והשוואה', req: 'בקשת קנייה', buy: 'קנייה עד תקרה', free: 'בלי הגבלה' };
 const AG_MAX = 10000000; // 100,000 ₪
-const DEF = Object.freeze({ noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20 });
+const DEF = Object.freeze({ noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20, dsp: 10 });
 const LV_DEF = 'buy'; // עובד שהמנהל מפעיל בלי לבחור רמה – "קנייה עד תקרה"
 const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
@@ -46,6 +46,7 @@ function cfgOf(d) {
   if (d && typeof d === 'object') {
     for (const k of ['noAprMax', 'defItem', 'defBuy', 'defMon']) if (isInt(d[k]) && d[k] >= 0 && d[k] <= AG_MAX) c[k] = d[k];
     if (isInt(d.lead) && d.lead >= 1 && d.lead <= 120) c.lead = d.lead;
+    if (isInt(d.dsp) && d.dsp >= 1 && d.dsp <= 90) c.dsp = d.dsp;
     if (d.sup && typeof d.sup === 'object' && typeof d.sup.id === 'string') c.sup = { id: d.sup.id, name: String(d.sup.name || '') };
   }
   return c;
@@ -100,12 +101,12 @@ async function aexCfgGet(request) {
   return Object.assign(cfgOf(s.exists ? s.data() : null), { canSet: canSet(w), setBy: SET_BY });
 }
 
-// aexCfgSet({ noAprMax?, defItem?, defBuy?, defMon?, sup?:{id,name}|null, lead? }) – מי שמורשה (SET_BY). רק השדות שנשלחו משתנים
+// aexCfgSet({ noAprMax?, defItem?, defBuy?, defMon?, sup?:{id,name}|null, lead?, dsp? }) – מי שמורשה (SET_BY). רק השדות שנשלחו משתנים
 async function aexCfgSet(request) {
   const w = await who(request);
   setter(w);
   const input = inputObject(request);
-  O.onlyKeys(input, ['noAprMax', 'defItem', 'defBuy', 'defMon', 'sup', 'lead']);
+  O.onlyKeys(input, ['noAprMax', 'defItem', 'defBuy', 'defMon', 'sup', 'lead', 'dsp']);
   if (!Object.keys(input).length) throw bad('bad-input', 'לא נשלח שום שינוי');
   const upd = {};
   if (input.noAprMax !== undefined) upd.noAprMax = agIn(input.noAprMax, 'קנייה בלי אישור');
@@ -113,6 +114,7 @@ async function aexCfgSet(request) {
   if (input.defBuy !== undefined) upd.defBuy = agIn(input.defBuy, 'ברירת מחדל לקנייה');
   if (input.defMon !== undefined) upd.defMon = agIn(input.defMon, 'ברירת מחדל חודשית');
   if (input.lead !== undefined) { if (!isInt(input.lead) || input.lead < 1 || input.lead > 120) throw bad('bad-lead', 'זמן הגעה: 1 עד 120 ימים'); upd.lead = input.lead; }
+  if (input.dsp !== undefined) { if (!isInt(input.dsp) || input.dsp < 1 || input.dsp > 90) throw bad('bad-dsp', 'תזכורת למחלוקת: 1 עד 90 ימים אחרי זמן ההגעה'); upd.dsp = input.dsp; }
   if (input.sup !== undefined) {
     if (input.sup === null) upd.sup = null;
     else {
@@ -130,7 +132,7 @@ async function aexCfgSet(request) {
     const next = Object.assign({}, old, upd, { by: w.uid, at: Date.now() });
     if (next.sup === null) delete next.sup;
     tx.set(ref, next);
-    const note = Object.keys(upd).map((k) => (k === 'sup' ? `ספק: ${upd.sup ? upd.sup.name : '—'}` : k === 'lead' ? `זמן הגעה: ${upd.lead} ימים` : `${k}: ${shek(upd[k])}`)).join(' · ');
+    const note = Object.keys(upd).map((k) => (k === 'sup' ? `ספק: ${upd.sup ? upd.sup.name : '—'}` : k === 'lead' ? `זמן הגעה: ${upd.lead} ימים` : k === 'dsp' ? `תזכורת מחלוקת: ${upd.dsp} ימים` : `${k}: ${shek(upd[k])}`)).join(' · ');
     tx.set(db.collection('aexcfg/main/log').doc(), logData(w, 'cfg', note));
     out = cfgOf(next);
   });

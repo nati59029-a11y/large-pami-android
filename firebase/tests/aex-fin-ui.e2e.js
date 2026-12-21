@@ -1,0 +1,165 @@
+'use strict';
+// אליאקספרס, שלב F (aex-req-ui.js + aex-ledger.js + po.js): עלות נחיתה, קליטה, החזרה / בעיה / זיכוי, ורישום ההוצאות ב-S.tx במכשיר המנהל.
+// Playwright בתוך index.html האמיתי, ברוחב טלפון (390). השרת מדומה. הרצה: CHROME=/usr/bin/google-chrome node tests/aex-fin-ui.e2e.js (SHOTS=/תיקייה)
+const { chromium } = require('playwright');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const URL = 'file://' + path.join(__dirname, '../../app-source/www/index.html');
+
+async function run() {
+  const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME, args: ['--no-sandbox'] } : {});
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'he-IL' })).newPage();
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(String(e)));
+  await page.goto(URL);
+  await page.waitForFunction(() => !!window.AexReq && !!window.AexLed);
+  await page.evaluate(() => {
+    document.body.classList.remove('gate', 'susp'); const g = document.getElementById('gate'); if (g) g.style.display = 'none';
+    SY = { role: 'worker', perms: { expR: true }, refresh: 'r', uid: 'w1', bizId: 'biz-x', name: 'דנה', biz: { status: 'active', dataRoot: 'b', features: { aex: true, orders: true } }, idToken: 'x', exp: Date.now() + 3600000 };
+    if (!S) S = ensure({});
+    window.__calls = [];
+    window.__me = { on: true, mgr: false, lv: 'buy', noAprMax: 50000, month: '2026-12', used: 12000, item: 20000, buy: 50000, mon: 100000 };
+    const now = Date.now();
+    window.__ord = { id: 'r3cccccccc', no: 'AB12345678', at: now - 40 * 864e5, mk: '2026-11', by: 'w1', br: '_', po: 'pxaaaaaaaaaaaaaaaaaaaaaaaa',
+      lines: [{ n: 'מעמד לטלפון', qty: 2, amt: 10230, stock: true, pid: 'p1', sh: { st: 'arr' }, arrAt: now }, { n: 'כבל USB', qty: 1, amt: 3070, stock: false, sh: { st: 'way', tn: 'LP0012345678CN' } }],
+      ret: [{ k: 'kret000001', i: 0, qty: 1, why: 'dmg', note: 'נשבר', st: 'sent', out: 1, by: 'w1', byName: 'דנה', at: now - 1000, h: [{ st: 'open', at: now - 2000, name: 'דנה', note: 'נשבר' }, { st: 'sent', at: now - 1000, name: 'דנה', out: 1 }] }], h: [] };
+    const full = (id) => ({ req: { id, st: 'done', by: 'w1', byName: 'דנה', br: '_', o: id, done: { paid: 13300, no: 'AB12345678' }, lines: [{ n: 'מעמד לטלפון', qty: 2, unit: 5000, est: 10000, stock: true, pid: 'p1' }, { n: 'כבל USB', qty: 1, unit: 3000, est: 3000 }], est: 13000, apr: 13000, at: now },
+      ord: window.__ord, po: { id: 'pxaaaaaaaaaaaaaaaaaaaaaaaa', no: 7, st: 'part', br: '_', lines: [{ qty: 2, got: 1 }], li: [0] }, due: now - 864e5,
+      fin: [{ id: id + '_0', k: 'exp', i: 0, amt: 10230, st: 'ok' }, { id: id + '_1', k: 'exp', i: 1, amt: 3070, st: 'man', why: 'sup' }], log: [], mgr: SY.role === 'admin' });
+    window.__led = [];
+    window.fnCall = async (n, d) => {
+      window.__calls.push([n, JSON.parse(JSON.stringify(d || {}))]);
+      if (n === 'aexMe') return Object.assign({}, window.__me, { mgr: SY.role === 'admin' });
+      if (n === 'aexList') return { L: [{ id: 'r3cccccccc', st: 'done', by: 'w1', byName: 'דנה', br: '_', n: 'מעמד לטלפון', cnt: 2, est: 13000, paid: 13300, o: 'r3cccccccc', sh: ['arr', 'way'], rt: 1, at: now, upd: now }], mgr: SY.role === 'admin' };
+      if (n === 'aexGet') return full(d.id);
+      if (n === 'aexRet') return { ok: true, st: d.st || 'open' };
+      if (n === 'lowqList') return { L: [] };
+      if (n === 'aexLed') {
+        if (d.op === 'q') return { L: window.__led.filter((x) => x.st !== 'ok'), may: true };
+        if (d.op === 'claim') { const x = window.__led.find((y) => y.id === d.id); if (x.st !== 'new') return { taken: true }; x.st = 'cl'; return { claimed: true, item: Object.assign({}, x, { mine: true }) }; }
+        if (d.op === 'fin') { const x = window.__led.find((y) => y.id === d.id); x.st = 'ok'; return { st: 'ok' }; }
+        if (d.op === 'man') { const x = window.__led.find((y) => y.id === d.id); x.st = 'man'; x.why = d.why; return { st: 'man' }; }
+        if (d.op === 'retry') { window.__led.forEach((x) => { if (x.st === 'man') { x.st = 'new'; delete x.why; } }); return { n: 1 }; }
+      }
+      if (n === 'poGet') return { po: { id: d.id, no: 7, st: 'part', sup: { id: 'sAex', name: 'אליאקספרס' }, br: '_', lines: [{ pid: 'p1', n: 'מעמד', qty: 2, unit: 'pk', f: 1, got: 1 }], ext: { src: 'aex', o: 'r3cccccccc', no: 'AB12345678', li: [0], lc: [5115] } }, log: [], rv: [], mgr: true };
+      return {};
+    };
+    window.__oxLoadAll = async () => {};
+    NAV = [{ v: 'home' }]; render(0);
+  });
+  const calls = (n) => page.evaluate((x) => window.__calls.filter((c) => c[0] === x), n);
+  const shot = async (name) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, name), fullPage: true }); };
+  const main = () => page.textContent('#main');
+
+  // --- עובד: כרטיס קנייה עם עלות נחיתה, קליטה, החזרה פתוחה, תזכורת מחלוקת ---
+  await page.waitForFunction(() => window.AexReq.state.me);
+  await page.evaluate(() => go('aexC', 'r3cccccccc'));
+  await page.waitForSelector('[data-a=aexRetNew]');
+  const t = await main();
+  assert.match(t, /עלות נחיתה ליחידה: 51\.15 ₪/);
+  assert.match(t, /נקלט 1 מתוך 2/);
+  assert.match(t, /עבר זמן ההגעה/);
+  assert.match(t, /נשלח חזרה/);
+  assert.match(t, /יצא מהמלאי 1/);
+  assert.ok(!/נרשם בהוצאות/.test(t), 'עובד לא רואה את מצב הרישום בהוצאות');
+  assert.equal(await page.locator('[data-a=aexRcv]').count(), 0, 'עובד בלי הרשאת רכש – בלי כפתור קליטה');
+  assert.match(t, /ממתין לקליטה למלאי/);
+  await shot('aex-fin-card.png');
+  // פתיחת החזרה: "אחר" בלי הערה נחסם; כמות לא תקינה נחסמת; שליחה תקינה
+  await page.locator('[data-a=aexRetNew][data-i="1"]').click();
+  await page.waitForSelector('form[data-f=aexRetF]');
+  await shot('aex-fin-ret.png');
+  await page.check('form[data-f=aexRetF] input[value=other]');
+  await page.click('form[data-f=aexRetF] button:not([type=button])');
+  assert.equal((await calls('aexRet')).length, 0, '"אחר" בלי הערה');
+  await page.check('form[data-f=aexRetF] input[value=nar]');
+  await page.fill('form[data-f=aexRetF] input[name=qty]', '1.5');
+  await page.click('form[data-f=aexRetF] button:not([type=button])');
+  assert.equal((await calls('aexRet')).length, 0, 'כמות עשרונית');
+  await page.fill('form[data-f=aexRetF] input[name=qty]', '1');
+  await page.click('form[data-f=aexRetF] button:not([type=button])');
+  await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'aexRet'));
+  const rc = (await calls('aexRet'))[0][1];
+  assert.deepEqual([rc.op, rc.o, rc.i, rc.qty, rc.why], ['new', 'r3cccccccc', 1, 1, 'nar']);
+  assert.match(rc.reqId, /^a[0-9a-z]{8,}/);
+  // זיכוי: ברירת המחדל = חלק השורה לפי הכמות, ובשקלים → אגורות
+  await page.waitForSelector('[data-a=aexRetSt][data-st=cr]');
+  await page.click('[data-a=aexRetSt][data-st=cr]');
+  await page.waitForSelector('form[data-f=aexRetCrF]');
+  assert.equal(await page.inputValue('form[data-f=aexRetCrF] input[name=amt]'), '51.15');
+  await shot('aex-fin-cr.png');
+  await page.fill('form[data-f=aexRetCrF] input[name=amt]', '50.5');
+  await page.click('form[data-f=aexRetCrF] button:not([type=button])');
+  await page.waitForFunction(() => window.__calls.filter((c) => c[0] === 'aexRet').length >= 2);
+  const cr = (await calls('aexRet'))[1][1];
+  assert.deepEqual([cr.op, cr.k, cr.st, cr.amt], ['st', 'kret000001', 'cr', 5050]);
+
+  // --- מנהל: כרטיס עם מצב הרישום וכפתור קליטה; מסך הקליטה הקיים מציג עלות נחיתה ---
+  await page.evaluate(() => { SY.role = 'admin'; SY.uid = 'm1'; window.AexReq.reset(); NAV = [{ v: 'home' }]; render(0); });
+  await page.waitForFunction(() => window.AexReq.state.me);
+  await page.evaluate(() => go('aexC', 'r3cccccccc'));
+  await page.waitForSelector('[data-a=aexRcv]');
+  const t2 = await main();
+  assert.match(t2, /נרשם בהוצאות ✓/);
+  assert.match(t2, /לא נרשם בהוצאות – לא נבחר ספק/);
+  await page.click('[data-a=aexRcv]');
+  await page.waitForFunction(() => cur().v === 'poRcv');
+  await page.waitForFunction(() => /עלות נחיתה/.test(document.getElementById('main').textContent));
+  assert.match((await main()).replace(/[\u200e\u200f\u202a-\u202e\u00a0]/g, ""), /עלות נחיתה 51\.15\s*₪ ליחידה/);
+  await shot('aex-fin-rcv.png');
+
+  // --- רישום בהוצאות (aex-ledger.js): שורה לכל מוצר, זיכוי בסכום שלילי, בלי כפילות; בלי ספק – "לא נרשם" ---
+  const r = await page.evaluate(async () => {
+    S.cats.push({ id: 'e_aexq', kind: 'exp', name: 'רכש אונליין', beh: 'sup' });
+    S.subs.push({ id: 'sAex', name: 'אליאקספרס', cat: 'e_aexq' });
+    const sup = { id: 'sAex', name: 'אליאקספרס' }, base = { o: 'r3cccccccc', no: 'AB12345678', n: 'מעמד לטלפון', qty: 2, br: '_', date: '2026-12-20', byName: 'דנה', st: 'new', at: Date.now(), cat: '' };
+    window.__led = [Object.assign({}, base, { id: 'r3cccccccc_0', i: 0, k: 'exp', amt: 10230, sup }), Object.assign({}, base, { id: 'r3cccccccc_1', i: 1, k: 'exp', amt: 3070, n: 'כבל', qty: 1, sup: null, no: '' }),
+      Object.assign({}, base, { id: 'r3cccccccc_r_kret000001', i: 0, k: 'cr', amt: -5050, qty: 1, sup, rk: 'kret000001' })];
+    const n0 = S.tx.length;
+    // דפדפן (לא אפליקציית Android): שורה חדשה שייכת לטלפון של המנהל – לא נקלטת; אחרי 24 שעות כן
+    window.AexLed.reset(); await window.AexLed.run();
+    const web0 = S.tx.length - n0;
+    window.__led.forEach((x) => { x.at = Date.now() - 25 * 3600 * 1000; });
+    window.AexLed.reset(); await window.AexLed.run();
+    const T = S.tx.filter((x) => /^aex_/.test(x.id));
+    await window.AexLed.run(); // ריצה שנייה – בלי כפילות
+    return { web0, n: S.tx.length - n0, T: T.map((x) => ({ id: x.id, amt: x.amt, kind: x.kind, sub: x.sub, cat: x.cat, inv: x.inv, date: x.date, pays: (x.pays || []).map((p) => [p.a, p.m, p.d]), note: x.note, aex: x.aex })), led: window.__led.map((x) => [x.id, x.st, x.why || '']) };
+  });
+  assert.equal(r.web0, 0, 'דפדפן – שורה חדשה לא נקלטת');
+  assert.equal(r.n, 2, JSON.stringify(r));
+  const e0 = r.T.find((x) => x.id === 'aex_r3cccccccc_0'), c0 = r.T.find((x) => x.id === 'aex_r3cccccccc_r_kret000001');
+  assert.deepEqual([e0.amt, e0.kind, e0.sub, e0.cat, e0.inv, e0.date], [102.3, 'inv', 'sAex', 'e_aexq', 'AB12345678', '2026-12-20']);
+  assert.deepEqual(e0.pays, [[102.3, 'אשראי', '2026-12-20']]);
+  assert.match(e0.note, /אליאקספרס #AB12345678 · מעמד לטלפון × 2 · בקשה r3cccccccc/);
+  assert.deepEqual(e0.aex, { o: 'r3cccccccc', i: 0, k: 'exp' });
+  assert.deepEqual([c0.amt, c0.kind, c0.pays.length], [-50.5, 'credit', 0]);
+  assert.deepEqual(r.led, [['r3cccccccc_0', 'ok', ''], ['r3cccccccc_1', 'man', 'sup'], ['r3cccccccc_r_kret000001', 'ok', '']]);
+  // "לא נרשם" – כרטיס במסך אליאקספרס של המנהל; "נסה שוב" אחרי בחירת ספק
+  await page.evaluate(() => { NAV = [{ v: 'aex' }]; render(0); });
+  await page.waitForSelector('[data-a=aexLedRe]');
+  assert.match(await main(), /שורה אחת מאליאקספרס לא נרשמה בהוצאות/);
+  await shot('aex-fin-led.png');
+  await page.evaluate(() => { window.__led[1].sup = { id: 'sAex', name: 'אליאקספרס' }; });
+  await page.click('[data-a=aexLedRe]');
+  await page.waitForFunction(() => S.tx.some((x) => x.id === 'aex_r3cccccccc_1'));
+  const dn = await page.evaluate(() => { const x = S.tx.find((y) => y.id === 'aex_r3cccccccc_1'); return [x.amt, x.dn === true, x.inv || '']; });
+  assert.deepEqual(dn, [30.7, true, ''], 'בלי מספר הזמנה – תעודת משלוח (חסר חשבונית), לא מספר מומצא');
+  // עובד – הרישום לא רץ בכלל
+  const before = await page.evaluate(() => window.__calls.filter((c) => c[0] === 'aexLed').length);
+  await page.evaluate(async () => { SY.role = 'worker'; window.AexLed.reset(); await window.AexLed.run(); });
+  assert.equal(await page.evaluate(() => window.__calls.filter((c) => c[0] === 'aexLed').length), before);
+
+  // --- הגדרות: שדה התזכורת למחלוקת ---
+  await page.evaluate(() => { SY.role = 'admin'; window.fnCall0 = window.fnCall; window.fnCall = async (n, d) => n === 'aexUsers' ? { cfg: { noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20, dsp: 10 }, rows: [], month: '2026-12', canSet: true } : n === 'aexCfgSet' ? (window.__cs = d, Object.assign({ ok: true }, d)) : window.fnCall0(n, d); window.AexSet.reset(); NAV = [{ v: 'aexSet' }]; render(0); });
+  await page.waitForSelector('form[data-f=aexCF] input[name=dsp]');
+  assert.equal(await page.inputValue('input[name=dsp]'), '10');
+  await page.fill('input[name=dsp]', '14');
+  await page.click('form[data-f=aexCF] button');
+  await page.waitForFunction(() => window.__cs);
+  assert.equal(await page.evaluate(() => window.__cs.dsp), 14);
+
+  assert.deepEqual(errs, [], 'אין שגיאות JavaScript');
+  await browser.close();
+  console.log('aex-fin-ui: OK');
+}
+run().catch((e) => { console.error(e); process.exit(1); });

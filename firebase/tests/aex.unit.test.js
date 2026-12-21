@@ -15,7 +15,7 @@ const emp = (u, c) => A.effOf(u, c || cfg(), false);
 
 describe('aex – ברירות מחדל', () => {
   it('עסק בלי הגדרות: 200/500/1000 ₪ באגורות, סף בלי אישור 500 ₪, זמן הגעה 20; בלי מתג "פעיל" של המנהל; הפעלה בלי רמה = buy', () => {
-    assert.deepEqual(cfg(null), { noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20 });
+    assert.deepEqual(cfg(null), { noAprMax: 50000, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 20, dsp: 10 }); // dsp – שלב F: תזכורת מחלוקת 10 ימים אחרי זמן ההגעה
     assert.equal(cfg({ on: true }).on, undefined); // שדה on ישן – לא נקרא
     assert.equal(A.SET_BY, 'mgr');
     assert.equal(A.LV_DEF, 'buy');

@@ -49,7 +49,7 @@ async function run() {
   await page.click('form[data-f=aexCF] button');
   await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'aexCfgSet'));
   let c = (await calls('aexCfgSet'))[0][1];
-  assert.deepEqual(c, { noAprMax: 35050, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 14, sup: null });
+  assert.deepEqual(c, { noAprMax: 35050, defItem: 20000, defBuy: 50000, defMon: 100000, lead: 14, dsp: 10, sup: null }); // dsp – שלב F: תזכורת מחלוקת
   assert.ok(!('on' in c), 'לא נשלח on');
   // סכום לא תקין – הודעה בעברית ובלי קריאה
   await page.fill('input[name=defBuy]', '12.345');

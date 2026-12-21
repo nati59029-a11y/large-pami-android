@@ -12,7 +12,7 @@
 //   aexo/{id}   קנייה שבוצעה (id = id הבקשה – קנייה אחת לבקשה).
 //               { req, no, by, byName, br, lines:[{ n, url?, var?, qty, unit, amt, cat?, stock, pid?, sh:{ st, tn, note, at, by }, arrAt?, arrBy? }],
 //                 paid, apr, cur:'ILS', over?:{ why, pct?, apr, paid }, h:[{ i, st?, tn?, note?, at, by, name }], at, mk }
-//               שלב F (הוצאה, הזמנת רכש, קליטה, החזרות) יקרא את aexo: אין עדיין שדה fin – רשומה בלי fin = לא נרשמה כהוצאה. arrAt בשורה = הגיע (לקליטה).
+//               שלב F: fin:{ n, at } – נכתבו שורות הוצאה לתור (aexx, lib/aex-fin.js); po – הזמנת הרכש לשורות "למלאי"; ret:[...] – החזרות (aex-fin.js). arrAt בשורה = הגיע (לקליטה).
 //   aexm/{uid}_{YYYY-MM} { sum } – ניצול חודשי של מי שביקש: aexStart מוסיף את הסכום המאושר (שמירה), aexDone מחליף בסכום ששולם, ביטול / "לא בוצעה" משחרר.
 //   aexl/{pid}  { by, o, n, url?, at } – הקנייה האחרונה של מוצר "למלאי" (למי לשלוח התראת מלאי חסר – lowq-push.js; "להזמין שוב").
 // מי: עובד – רק הבקשות והקניות של עצמו (רשימה, פרטים, ביטול, דיווח, מעקב). יצירה ופתיחת מסך התשלום – רק ברמה req/buy/free (aexu).
@@ -28,6 +28,7 @@ const T = require('./lib/tenant');
 const { requireStaff, inputObject } = require('./lib/roles');
 const O = require('./orders')._core;
 const X = require('./aex')._core;
+const F = require('./lib/aex-fin');
 
 const { bad, deny } = O;
 const nf = () => new HttpsError('not-found', 'הבקשה לא נמצאה', { reason: 'not-found' });
@@ -371,7 +372,11 @@ async function aexDone(request) {
     const res = r.res || null;
     const refs = [mRef(db, r.by, mk)];
     if (res && res.mk !== mk) refs.push(mRef(db, r.by, res.mk));
-    const [cs, us, ...ms] = await Promise.all([tx.get(db.doc('aexcfg/main')), r.byMgr ? null : tx.get(db.doc('aexu/' + r.by)), ...refs.map((x) => tx.get(x))]);
+    // שלב F: הזמנת רכש לשורות "למלאי" עם מוצר מהקטלוג – רק כשתוספת הזמנות (orders) דלוקה (בלעדיה אין מסך קליטה)
+    const spids = w.biz && w.biz.features && w.biz.features.orders === true ? [...new Set(r.lines.filter((l) => l.stock && l.pid).map((l) => l.pid))] : [];
+    const [cs, us, seq, ...rest] = await Promise.all([tx.get(db.doc('aexcfg/main')), r.byMgr ? null : tx.get(db.doc('aexu/' + r.by)), spids.length ? tx.get(db.doc('pocfg/seq')) : null,
+      ...refs.map((x) => tx.get(x)), ...spids.map((p) => tx.get(db.doc('prod/' + p)))]);
+    const ms = rest.slice(0, refs.length), P = new Map(spids.map((p, k) => [p, rest[refs.length + k]]));
     // שחרור השמירה, ואז הסכום ששולם בחודש הנוכחי
     let cur = sumIn(ms[0]);
     if (res && res.mk === mk) cur = Math.max(0, cur - res.amt);
@@ -397,6 +402,10 @@ async function aexDone(request) {
     for (const l of lines) delete l.est;
     const o = { req: id, no, by: r.by, byName: r.byName || '', br: r.br, lines, paid, apr: r.apr, cur: 'ILS', h: [], at: now, mk, rep: { by: w.uid, name: w.name } };
     if (over) o.over = over;
+    // שלב F: שורת הוצאה לכל מוצר (תור aexx – נרשם ב-S.tx במכשיר המנהל) + הזמנת רכש לשורות "למלאי" (קליטה במסך הקליטה הקיים)
+    const fx = F.doneWrites({ db, tx, id, r, lines, no, now, cfg: X.cfgOf(cs.exists ? cs.data() : null), w, seq, P });
+    o.fin = fx.fin;
+    if (fx.po) o.po = fx.po;
     tx.set(oref, o);
     const upd = { st: 'done', o: id, done: { reqId, at: now, by: w.uid, paid, no }, sh: lines.map(() => 'ord'), upd: now };
     upd.res = require('firebase-admin/firestore').FieldValue.delete();
@@ -428,8 +437,9 @@ async function aexShip(request) {
   if (input.tn !== undefined) { tn = typeof input.tn === 'string' ? input.tn.trim() : null; if (tn === null || (tn && !TN_RE.test(tn))) throw bad('bad-tn', 'מספר מעקב: אותיות באנגלית, ספרות ומקף (4–40)'); }
   const note = input.note === undefined ? undefined : O.txt(input.note, 200, 'bad-note', 'הערה');
   const db = w.db, ref = db.doc('aexo/' + id), rref = db.doc('aexr/' + id);
-  let out;
+  let out, rcv = null;
   await db.runTransaction(async (tx) => {
+    rcv = null;
     const s = await tx.get(ref);
     const o = mine(w, s);
     const L = o.lines.map((l) => Object.assign({}, l, { sh: Object.assign({}, l.sh) }));
@@ -446,7 +456,7 @@ async function aexShip(request) {
       if (note !== undefined && note !== l.sh.note) { e.note = note; l.sh.note = note; }
       if (e.st === undefined && e.tn === undefined && e.note === undefined) continue;
       l.sh.at = now; l.sh.by = w.uid;
-      if (e.st === 'arr') { l.arrAt = now; l.arrBy = w.uid; }
+      if (e.st === 'arr') { l.arrAt = now; l.arrBy = w.uid; if (o.po && l.stock && l.pid) rcv = { n: l.n, po: o.po }; }
       else if (e.st !== undefined) { delete l.arrAt; delete l.arrBy; }
       h.push(e);
     }
@@ -457,6 +467,9 @@ async function aexShip(request) {
     }
     out = Object.assign({ ok: true, o: id, sh: L.map((l) => ({ st: l.sh.st, tn: l.sh.tn, note: l.sh.note })) }, nochg ? { same: true } : {});
   });
+  // שלב F: מוצר "למלאי" הגיע – התראה למנהלים לקליטה במסך הקליטה הקיים (הזמנת רכש o.po). מנהל שסימן בעצמו – בלי התראה
+  if (rcv && !w.mgr) { out.po = rcv.po; await pushMgrs(w, { id, title: 'אליאקספרס: הגיע – לקליטה למלאי', body: `${w.name} · ${String(rcv.n || 'מוצר').slice(0, 40)}` }); }
+  else if (rcv) out.po = rcv.po;
   return out;
 }
 
@@ -467,7 +480,7 @@ async function aexShip(request) {
 const row = (s) => {
   const d = s.data();
   return { id: s.id, st: d.st, by: d.by, byName: d.byName || '', br: d.br, n: firstN(d), cnt: (d.lines || []).length, est: d.est, apr: d.apr, need: d.need, why: d.why || null,
-    paid: d.done ? d.done.paid : null, o: d.o || null, sh: d.sh || null, over: !!d.over, at: d.at, upd: d.upd };
+    paid: d.done ? d.done.paid : null, o: d.o || null, sh: d.sh || null, over: !!d.over, rt: d.rt || 0, at: d.at, upd: d.upd };
 };
 async function aexList(request) {
   const w = await who(request);
@@ -487,10 +500,19 @@ async function aexGet(request) {
   O.onlyKeys(input, ['id']);
   const id = O.reqIdOf({ reqId: input.id });
   const r = mine(w, await w.db.doc('aexr/' + id).get());
-  const [os, ls] = await Promise.all([r.o ? w.db.doc('aexo/' + r.o).get() : null, w.db.collection(`aexr/${id}/log`).orderBy('t', 'desc').limit(50).get()]);
+  const [os, ls, cs] = await Promise.all([r.o ? w.db.doc('aexo/' + r.o).get() : null, w.db.collection(`aexr/${id}/log`).orderBy('t', 'desc').limit(50).get(), r.o ? w.db.doc('aexcfg/main').get() : null]);
   const req = Object.assign({ id }, r);
   delete req.res;
-  return { req, ord: os && os.exists ? Object.assign({ id: os.id }, os.data()) : null, log: ls.docs.map((d) => d.data()), mgr: w.mgr };
+  const ord = os && os.exists ? Object.assign({ id: os.id }, os.data()) : null;
+  const out = { req, ord, log: ls.docs.map((d) => d.data()), mgr: w.mgr };
+  if (ord) {
+    // שלב F: מועד התזכורת לפתיחת מחלוקת, הזמנת הרכש (קליטה) ומצב הרישום בהוצאות לכל שורה
+    out.due = F.dueOf(ord.at || 0, X.cfgOf(cs && cs.exists ? cs.data() : null));
+    const [ps, xs] = await Promise.all([ord.po ? w.db.doc('po/' + ord.po).get() : null, w.db.collection('aexx').where('o', '==', ord.id).limit(200).get()]);
+    if (ps && ps.exists) { const p = ps.data(); out.po = { id: ps.id, no: p.no, st: p.st, br: p.br, lines: (p.lines || []).map((l) => ({ qty: l.qty, got: l.got || 0 })), li: (p.ext && p.ext.li) || [] }; }
+    out.fin = xs.docs.map((d) => { const x = d.data(); return { id: d.id, k: x.k, i: x.i, amt: x.amt, rk: x.rk || null, st: x.st, why: x.why || '' }; });
+  }
+  return out;
 }
 
 const FNS = { aexReq, aexAct, aexStart, aexDone, aexShip, aexList, aexGet };
@@ -503,4 +525,4 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 });
 for (const [k, fn] of Object.entries(FNS)) exports[k] = onCall({}, wrap(k, fn));
 // לבדיקות (לא נספר כפונקציה). HOOK.send – שליחת התראה מדומה בבדיקות בתוך התהליך
-Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ urlOf, lineIn, linesIn, split, amtsIn, overOf, HOOK, AEX_HOSTS, SHIP, SHIP_HE, ST_HE, OVER_PCT, NN_MAX, WHY_HE }, FNS) });
+Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ urlOf, lineIn, linesIn, split, amtsIn, overOf, HOOK, AEX_HOSTS, SHIP, SHIP_HE, ST_HE, OVER_PCT, NN_MAX, WHY_HE, who, mine, logAdd, push, pushMgrs, firstN, shek, mRef, sumIn, nf, badSt }, FNS) });

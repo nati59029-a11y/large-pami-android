@@ -49,6 +49,7 @@ V.aexSet=()=>{const T='אליאקספרס';if(!on())return{t:T,h:'<div class="em
  <h3 style="margin:12px 0 4px">ברירות מחדל לעובד חדש</h3>
  ${f('מחיר מוצר בודד (₪)','defItem',sh(c.defItem))}${f('קנייה אחת (₪)','defBuy',sh(c.defBuy))}${f('חודשי לעובד (₪)','defMon',sh(c.defMon))}
  <label class="f"><span>זמן הגעה משוער (ימים)</span><input name="lead" inputmode="numeric" dir="ltr" autocomplete="off" value="${esc(c.lead)}" ${can?'':'disabled'}></label>
+ <label class="f"><span>תזכורת לפתוח מחלוקת – ימים אחרי זמן ההגעה</span><input name="dsp" inputmode="numeric" dir="ltr" autocomplete="off" value="${esc(c.dsp||10)}" ${can?'':'disabled'}></label>${note('חבילה שלא הגיעה עד זמן ההגעה ועוד מספר הימים הזה – המבקש והמנהלים מקבלים תזכורת לפתוח מחלוקת (החזר) באליאקספרס.')}
  <label class="f"><span>ספק אליאקספרס (לרישום ההוצאות)</span><select name="sup" ${can?'':'disabled'}><option value="">בלי ספק</option>${sl.map(u=>`<option value="${esc(u.id)}"${u.id===cs?' selected':''}>${esc(u.name)}</option>`).join('')}${cs&&!sl.some(u=>u.id===cs)?`<option value="${esc(cs)}" selected>${esc(c.sup.name||cs)}</option>`:''}</select></label>
  ${sl.length?'':note('אין עדיין כרטיס ספק. אפשר ליצור כרטיס ספק "אליאקספרס" במסך הקטגוריות ולבחור אותו כאן.')}
  ${can?'<button class="btn w">שמירת ההגדרות</button>':note('רק מי שמורשה בעסק משנה את ההגדרות.')}</form>
@@ -60,9 +61,9 @@ V.aexU=a=>{const T='אליאקספרס לעובד';if(!on())return{t:T,h:'<div c
 ACT.aexRel=()=>{X.d=null;X.err='';load(true);rerender()};
 FRM.aexCF=f=>{if(!on())return;const x=fd(f),b=f.querySelector('button');if(!b)return;let o;
  try{o={noAprMax:toAg(x.noAprMax,'קנייה בלי אישור',1),defItem:toAg(x.defItem,'מחיר מוצר בודד',1),defBuy:toAg(x.defBuy,'קנייה אחת',1),defMon:toAg(x.defMon,'חודשי לעובד',1)};
-  const l=String(x.lead||'').trim();if(!/^\d{1,3}$/.test(l)||+l<1||+l>120)throw new Error('זמן הגעה: מספר ימים בין 1 ל-120');o.lead=+l;
+  const l=String(x.lead||'').trim();if(!/^\d{1,3}$/.test(l)||+l<1||+l>120)throw new Error('זמן הגעה: מספר ימים בין 1 ל-120');o.lead=+l;const ds=String(x.dsp==null?'':x.dsp).trim();if(ds!==''){if(!/^\d{1,2}$/.test(ds)||+ds<1||+ds>90)throw new Error('תזכורת מחלוקת: מספר ימים בין 1 ל-90');o.dsp=+ds}
   if(x.sup){const u=sups().find(z=>z.id===x.sup),k=X.d&&X.d.cfg&&X.d.cfg.sup;o.sup={id:x.sup,name:u?u.name:(k&&k.id===x.sup?k.name:'')}}else o.sup=null}catch(e){return toast(e.message)}
- guard(b,async()=>{try{const r=await fnCall('aexCfgSet',o);if(X.d)X.d.cfg=Object.assign({},X.d.cfg,{noAprMax:r.noAprMax,defItem:r.defItem,defBuy:r.defBuy,defMon:r.defMon,lead:r.lead,sup:r.sup});toast('ההגדרות נשמרו');await load(true)}catch(e){toast(msg(e))}})};
+ guard(b,async()=>{try{const r=await fnCall('aexCfgSet',o);if(X.d)X.d.cfg=Object.assign({},X.d.cfg,{noAprMax:r.noAprMax,defItem:r.defItem,defBuy:r.defBuy,defMon:r.defMon,lead:r.lead,dsp:r.dsp,sup:r.sup});toast('ההגדרות נשמרו');await load(true)}catch(e){toast(msg(e))}})};
 FRM.aexUF=f=>{if(!on())return;const x=fd(f),b=f.querySelector('button');let o;
  try{o={uid:x.uid,lv:x.lv||null};if(o.lv){for(const[k,l]of[['item','מוצר בודד'],['buy','קנייה'],['mon','חודשי']]){const v=toAg(x[k],l,0);o[k]=v}}}catch(e){return toast(e.message)}
  guard(b,async()=>{try{await fnCall('aexUserSet',o);toast(o.lv?'ההרשאה נשמרה':'ההרשאה הוסרה');await load(true);if(cur().v==='aexU')goBack()}catch(e){toast(msg(e))}})};

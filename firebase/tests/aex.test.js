@@ -77,7 +77,7 @@ describe('אליאקספרס – הגדרות העסק', () => {
     assert.equal(await get(`b/${A}/aexcfg/main`), null);
   });
   it('ערכים שליליים / שבר / מחרוזת / מעל 100,000 ₪ / שדה לא מוכר – נדחים, ושום דבר לא נכתב', async () => {
-    for (const bad of [{ defItem: -1 }, { defBuy: 10.5 }, { defMon: '1000' }, { noAprMax: 10000001 }, { noAprMax: null }, { on: 'yes' }, { on: true }, { lead: 0 }, { x: 1 }, {}]) {
+    for (const bad of [{ defItem: -1 }, { defBuy: 10.5 }, { defMon: '1000' }, { noAprMax: 10000001 }, { noAprMax: null }, { on: 'yes' }, { on: true }, { lead: 0 }, { dsp: 0 }, { dsp: 91 }, { x: 1 }, {}]) {
       const r = await call('aexCfgSet', MGR, bad);
       assert.equal(r.status, 'INVALID_ARGUMENT', JSON.stringify(bad) + ' ' + r.text);
     }
@@ -168,7 +168,7 @@ describe('אליאקספרס – האוספים סגורים בחוקים', () =
     await prep(async (d) => { await d.doc(`b/${A}/aexcfg/main`).set({ on: true }); await d.doc(`b/${A}/aexu/${E1}`).set({ lv: 'buy' }); await d.doc(`b/${A}/aexm/${E1}_${MON}`).set({ sum: 1 }); });
     for (const u of [MGR, E1]) {
       const db = env.authenticatedContext(u).firestore();
-      for (const p of ['aexcfg/main', `aexu/${E1}`, `aexm/${E1}_${MON}`, 'aexr/r1', 'aexo/o1', 'aexx/x1', 'aexl/p1', 'lowq/p1_br', 'minsug/p1_br']) {
+      for (const p of ['aexcfg/main', `aexu/${E1}`, `aexm/${E1}_${MON}`, 'aexr/r1', 'aexo/o1', 'aexx/x1', 'aexrem/o1', 'aexl/p1', 'lowq/p1_br', 'minsug/p1_br']) {
         await assertFails(db.doc(`b/${A}/${p}`).get());
         await assertFails(db.doc(`b/${A}/${p}`).set({ lv: 'free', sum: 0 }));
       }
