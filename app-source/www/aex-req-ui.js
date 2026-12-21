@@ -39,7 +39,7 @@ const brName=id=>{try{const b=(typeof brAll==='function'?brAll():[]).find(x=>x.i
 
 /* ---------- הרשאה ותקרות (aexMe) ---------- */
 async function loadMe(force){if(X.meLd||!on()||(!force&&(X.me||X.meErr)))return;X.meLd=1;X.meErr='';
- try{X.me=await fnCall('aexMe',{})}catch(e){X.me=null;X.meErr=msg(e)}X.meLd=0;reV(/^(home|aex|aexNew|poL|aexC)$/)}
+ try{X.me=await fnCall('aexMe',{})}catch(e){X.me=null;X.meErr=msg(e)}X.meLd=0;reV(/^(home|aex|aexNew|poL|aexC|aexSet|aexPre)$/)}
 const quotaH=()=>{const m=X.me;if(!m)return'';
  if(m.mgr)return`<div class="card"><b>מנהל – בלי הגבלה</b><p class="note" style="margin:4px 0 0">נוצל החודש (${esc(m.month||'')}): ${esc(money(m.used))}</p></div>`;
  if(m.lv==='req')return`<div class="card"><b>בקשת קנייה</b><p class="note" style="margin:4px 0 0">כל בקשה עוברת לאישור מנהל. נוצל החודש: ${esc(money(m.used))}</p></div>`;
@@ -323,5 +323,5 @@ const entryH=cls=>`<button class="${cls||'btn g w'}" style="margin-top:12px" dat
 {const h=V.home;if(h)V.home=function(){const r=h.apply(this,arguments);try{if(on()){if(!X.me&&!X.meLd&&!X.meErr)loadMe();
   if(can()&&r&&typeof r.h==='string'){loadLq();const c=entryH('btn g w')+(X.lq>0?`<button class="btn g w" style="margin-top:8px" data-a="go" data-v="lowqL">מלאי חסר (${X.lq})</button>`:'');if(/<div class="chips hacts"/.test(r.h))r.h=r.h.replace(/(<div class="chips hacts")/,()=>c+'<div class="chips hacts"');else r.h+=c}}}catch(e){}return r}}
 {const f=V.poL;if(f)V.poL=function(arg){const r=f.apply(this,arguments);try{if(!arg&&on()){if(!X.me&&!X.meLd&&!X.meErr)loadMe();if(can()&&r&&typeof r.h==='string'&&!r.h.includes('data-a="aexGo"'))r.h=entryH('btn g s w').replace('margin-top:12px','margin-bottom:8px')+r.h}}catch(e){}return r}}
-window.AexReq={reset:()=>{X.me=null;X.meErr='';X.L=null;X.Lerr='';X.cards={};X.w=null;X.draft=null;X.lq=null;X.lqAt=0;X.catTried=0;X.flt='all'},money,toAg,build,verdict,estOf,trkUrl,urlOk,state:X};
+window.AexReq={reset:()=>{X.me=null;X.meErr='';X.L=null;X.Lerr='';X.cards={};X.w=null;X.draft=null;X.lq=null;X.lqAt=0;X.catTried=0;X.flt='all'},money,toAg,build,verdict,estOf,trkUrl,urlOk,loadMe,saveDraft,state:X};
 })();
