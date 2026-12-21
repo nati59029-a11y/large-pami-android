@@ -1,0 +1,269 @@
+'use strict';
+// אליאקספרס סבב 1 שלב D (21.12.2026): aex-req.js – בקשת קנייה, אישור מנהל, פתיחת מסך התשלום, "בוצעה קנייה", מעקב משלוח.
+// רץ מול אמולטור Firestore, חלק מ-test:multibiz:1. הפונקציות נקראות בתוך התהליך (.run – כמו web-price.test.js), כדי שאפשר יהיה
+// להחליף את שליחת ההתראה בשליחה מדומה (HOOK.send) ולבדוק למי נשלחה. כל הנתונים מומצאים.
+const { describe, it, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const H = require('./helpers');
+
+const A = 'biz-aexf', B = 'biz-aexfb', OFFB = 'biz-aexfo';
+const MGR = 'f_mgr', M2 = 'f_m2', E1 = 'f_e1', E2 = 'f_e2', LOOK = 'f_look', REQ = 'f_req', BM = 'f_bm', BE = 'f_be', OM = 'f_om';
+const MON = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }).slice(0, 7);
+const URL1 = 'https://he.aliexpress.com/item/1005006123456789.html';
+let FX, R, env, n = 0;
+const sent = []; // { toks, msg }
+const rid = () => 'rq' + Date.now().toString(36) + (n++) + 'aexf';
+async function call(name, uid, data) {
+  try { return { status: 'OK', result: await FX[name].run({ auth: uid ? { uid, token: { uid } } : null, data: data || {}, rawRequest: { headers: {} } }) }; } catch (e) {
+    return { status: (e && e.code) || 'ERR', reason: e && e.details && e.details.reason, text: String(e && e.message).slice(0, 300) };
+  }
+}
+async function ok(name, uid, data) { const r = await call(name, uid, data); assert.equal(r.status, 'OK', name + ': ' + r.text); return r.result; }
+async function no(name, uid, data, status, reason) { const r = await call(name, uid, data); assert.equal(r.status, status, name + ' ' + JSON.stringify(data) + ': ' + (r.text || JSON.stringify(r.result))); if (reason) assert.equal(r.reason, reason, name + ': ' + r.text); return r; }
+const prep = (fn) => env.withSecurityRulesDisabled((c) => fn(c.firestore()));
+async function get(p) { let v = null; await prep(async (d) => { const s = await d.doc(p).get(); v = s.exists ? s.data() : null; }); return v; }
+async function coll(p) { let v = []; await prep(async (d) => { v = (await d.collection(p).get()).docs.map((x) => Object.assign({ id: x.id }, x.data())); }); return v; }
+const tok = (u) => 'fcm_' + u + '_'.repeat(30);
+const toWho = () => sent.flatMap((s) => s.toks).map((t) => t.replace(/^fcm_|_+$/g, '')).sort();
+const line = (o) => Object.assign({ url: URL1, n: 'מעמד לטלפון', qty: 1, unit: 10000 }, o || {});
+const req = (uid, lines, o) => ok('aexReq', uid, Object.assign({ reqId: rid(), br: 'br1', lines }, o || {}));
+
+async function seed() {
+  await env.clearFirestore();
+  sent.length = 0;
+  await prep(async (d) => {
+    const b = d.batch();
+    const org = (br) => ({ v: 1, branches: br ? [{ id: 'br1', name: 'א', on: true, sig: [] }, { id: 'br2', name: 'ב', on: true, sig: [] }] : [], banks: [], cards: [] });
+    for (const [id, f, br] of [[A, { aex: true }, true], [B, { aex: true }, false], [OFFB, {}, false]]) b.set(d.doc('b/' + id), { name: id, status: 'active', dataRoot: 'b', schemaVersion: 1, createdAt: 1, createdBy: 'x', features: f, org: org(br) });
+    const P = `b/${A}/`;
+    for (const m of [MGR, M2]) { b.set(d.doc(P + 'admins/' + m), { email: m + '@x.invalid' }); b.set(d.doc(P + 'staff/' + m), { name: m === MGR ? 'המנהל' : 'מנהל 2', role: 'manager', active: true }); b.set(d.doc(P + 'push_tokens/' + m), { pushTokens: [tok(m)] }); }
+    for (const [u, nm, br] of [[E1, 'דני', ['br1']], [E2, 'רותי', null], [LOOK, 'צופה', null], [REQ, 'מבקש', null]]) {
+      b.set(d.doc(P + 'staff/' + u), Object.assign({ name: nm, role: 'employee', active: true, pushTokens: [tok(u)] }, br ? { br } : {}));
+    }
+    b.set(d.doc(P + 'aexu/' + E1), { lv: 'buy' });
+    b.set(d.doc(P + 'aexu/' + E2), { lv: 'buy' });
+    b.set(d.doc(P + 'aexu/' + LOOK), { lv: 'look' });
+    b.set(d.doc(P + 'aexu/' + REQ), { lv: 'req' });
+    b.set(d.doc(P + 'prod/p1'), { name: 'מעמד', q: { br1: 3 } });
+    b.set(d.doc(`b/${B}/admins/${BM}`), { email: 'bm@x.invalid' });
+    b.set(d.doc(`b/${B}/staff/${BE}`), { name: 'עובד ב', role: 'employee', active: true });
+    b.set(d.doc(`b/${B}/aexu/${BE}`), { lv: 'free' });
+    b.set(d.doc(`b/${OFFB}/admins/${OM}`), { email: 'om@x.invalid' });
+    for (const [u, biz, role] of [[MGR, A, 'admin'], [M2, A, 'admin'], [E1, A, 'worker'], [E2, A, 'worker'], [LOOK, A, 'worker'], [REQ, A, 'worker'], [BM, B, 'admin'], [BE, B, 'worker'], [OM, OFFB, 'admin']]) {
+      b.set(d.doc('users/' + u), { bizId: biz, role, active: true, bizStatus: 'active', email: u + '@x.invalid', createdAt: 1 });
+    }
+    await b.commit();
+  });
+}
+
+describe('אליאקספרס – בקשת קנייה, אישור, תשלום ומעקב (שלב D)', { skip: !process.env.FIRESTORE_EMULATOR_HOST && 'אמולטור Firestore לא רץ' }, () => {
+  before(async () => {
+    env = await H.getEnv();
+    if (!process.env.FIREBASE_CONFIG) process.env.FIREBASE_CONFIG = JSON.stringify({ projectId: H.PROJECT_ID, storageBucket: H.PROJECT_ID + '.appspot.com' });
+    if (!process.env.GCLOUD_PROJECT) process.env.GCLOUD_PROJECT = H.PROJECT_ID;
+    FX = require('../functions/index.js');
+    R = require('../functions/aex-req.js')._core;
+    R.HOOK.send = async (toks, msg) => { sent.push({ toks, msg }); return toks.map((t) => ({ token: t, ok: true })); };
+  });
+  after(async () => { R.HOOK.send = null; try { (await H.getEnv()).cleanup(); } catch (e) { /* */ } });
+  beforeEach(() => seed());
+
+  it('תקרות: בתוך התקרה ok; מוצר 200.01 ₪ / קנייה 500.01 ₪ – ממתין לאישור + התראה למנהלים; עובד "בקשת קנייה" – תמיד אישור; מנהל – תמיד ok', async () => {
+    const a = await req(E1, [line({ unit: 20000 }), line({ unit: 15000, qty: 2 })]);
+    assert.deepEqual([a.st, a.need, a.est], ['ok', 'ok', 50000]);
+    assert.equal(sent.length, 0);
+    const b = await req(E1, [line({ unit: 20001 })]);
+    assert.deepEqual([b.st, b.why], ['wait', 'item']);
+    assert.deepEqual(toWho(), [M2, MGR]);
+    assert.equal(sent[0].msg.k, 'aex'); assert.equal(sent[0].msg.id, b.id);
+    const c = await req(E1, [line({ unit: 10000, qty: 5 }), line({ unit: 1 })]);
+    assert.deepEqual([c.st, c.why], ['wait', 'buy']);
+    assert.deepEqual([(await req(REQ, [line({ unit: 100 })])).why, (await req(MGR, [line({ unit: 9000000 })])).st], ['lv', 'ok']);
+    const d = await get(`b/${A}/aexr/${a.id}`);
+    assert.deepEqual([d.by, d.byName, d.br, d.apr, d.item, d.lines[1].est, d.lines[1].url], [E1, 'דני', 'br1', 50000, 20000, 30000, URL1]);
+    assert.equal((await coll(`b/${A}/aexr/${a.id}/log`)).length, 1);
+  });
+
+  it('חודשי: שתי בקשות של 600 ₪ (תקרה 1,000) – השנייה ממתינה; noAprMax נמוך מתקרת העובד – גובר', async () => {
+    await prep((d) => Promise.all([d.doc(`b/${A}/aexcfg/main`).set({ noAprMax: 0 }), d.doc(`b/${A}/aexu/${E1}`).set({ lv: 'buy', buy: 70000 })]));
+    const a = await req(E1, [line({ unit: 20000, qty: 3 })]);
+    assert.equal(a.st, 'ok');
+    await ok('aexStart', E1, { id: a.id });
+    assert.equal((await get(`b/${A}/aexm/${E1}_${MON}`)).sum, 60000);
+    const b = await req(E1, [line({ unit: 20000, qty: 3 })]);
+    assert.deepEqual([b.st, b.why], ['wait', 'mon']);
+    await prep((d) => d.doc(`b/${A}/aexcfg/main`).set({ noAprMax: 30000 }));
+    const c = await req(E2, [line({ unit: 15000, qty: 2 }), line({ unit: 1000 })]);
+    assert.deepEqual([c.st, c.why], ['wait', 'buy']);
+  });
+
+  it('aexStart במקביל לשתי בקשות מאושרות אוטומטית – לא עוקף את התקרה החודשית (השנייה חוזרת לאישור)', async () => {
+    await prep((d) => d.doc(`b/${A}/aexcfg/main`).set({ noAprMax: 0 }));
+    await prep((d) => d.doc(`b/${A}/aexu/${E2}`).set({ lv: 'buy', buy: 70000, item: 70000 }));
+    const a = await req(E2, [line({ unit: 60000 })]), b = await req(E2, [line({ unit: 60000 })]);
+    assert.deepEqual([a.st, b.st], ['ok', 'ok']);
+    sent.length = 0;
+    const [x, y] = await Promise.all([ok('aexStart', E2, { id: a.id }), ok('aexStart', E2, { id: b.id })]);
+    assert.deepEqual([x.st, y.st].sort(), ['open', 'wait']);
+    assert.equal((await get(`b/${A}/aexm/${E2}_${MON}`)).sum, 60000);
+    assert.deepEqual(toWho(), [M2, MGR]);
+    const w = [x, y].find((r) => r.st === 'wait');
+    assert.deepEqual([w.ok, w.why], [false, 'mon']);
+    const open = [a, b][[x, y].indexOf([x, y].find((r) => r.st === 'open'))];
+    assert.deepEqual((await ok('aexStart', E2, { id: open.id })).dup, true); // פתיחה חוזרת – בלי שמירה כפולה
+    assert.equal((await get(`b/${A}/aexm/${E2}_${MON}`)).sum, 60000);
+    await no('aexStart', E2, { id: a.id === open.id ? b.id : a.id }, 'failed-precondition', 'bad-st'); // חזר לאישור – לא נפתח
+  });
+
+  it('אישור מנהל, שינוי כמות ודחייה – רק מנהל; התראה לעובד; ממתין לא נפתח לתשלום', async () => {
+    const a = await req(E1, [line({ unit: 30000 })]);
+    assert.equal(a.st, 'wait');
+    await no('aexStart', E1, { id: a.id }, 'failed-precondition', 'bad-st');
+    await no('aexAct', E1, { id: a.id, act: 'ok' }, 'permission-denied', 'manager-only');
+    await no('aexAct', E1, { id: a.id, act: 'qty', lines: [{ i: 0, qty: 9 }] }, 'permission-denied', 'manager-only');
+    sent.length = 0;
+    const q = await ok('aexAct', MGR, { id: a.id, act: 'qty', lines: [{ i: 0, qty: 2 }] });
+    assert.deepEqual([q.st, q.est], ['wait', 60000]);
+    await ok('aexAct', MGR, { id: a.id, act: 'ok' });
+    let d = await get(`b/${A}/aexr/${a.id}`);
+    assert.deepEqual([d.st, d.apr, d.ap.by, d.lines[0].qty], ['ok', 60000, MGR, 2]);
+    assert.deepEqual(toWho(), [E1, E1]);
+    await ok('aexStart', E1, { id: a.id }); // אושר ע"י מנהל – בלי בדיקת תקרה נוספת
+    assert.equal((await get(`b/${A}/aexm/${E1}_${MON}`)).sum, 60000);
+    const b = await req(E1, [line({ unit: 30000 })]);
+    await ok('aexAct', MGR, { id: b.id, act: 'rej' }); // סיבה – רשות
+    const c = await req(E1, [line({ unit: 30000 })]);
+    await ok('aexAct', M2, { id: c.id, act: 'rej', why: 'יש במלאי' });
+    d = await get(`b/${A}/aexr/${c.id}`);
+    assert.deepEqual([d.st, d.rej.why, d.rej.by], ['rej', 'יש במלאי', M2]);
+    await no('aexAct', MGR, { id: c.id, act: 'ok' }, 'failed-precondition', 'bad-st');
+    await no('aexAct', MGR, { id: a.id, act: 'rej' }, 'failed-precondition', 'bad-st'); // כבר בתשלום
+    await no('aexAct', MGR, { id: b.id, act: 'zz' }, 'invalid-argument', 'bad-act');
+    await no('aexAct', MGR, { id: a.id, act: 'qty', lines: [{ i: 0, qty: 0 }] }, 'invalid-argument', 'bad-qty');
+  });
+
+  it('"לא בוצעה קנייה" וביטול משחררים את הסכום השמור; ביטול אחרי קנייה – נדחה', async () => {
+    const a = await req(E1, [line({ unit: 20000 })]);
+    await ok('aexStart', E1, { id: a.id });
+    assert.equal((await get(`b/${A}/aexm/${E1}_${MON}`)).sum, 20000);
+    assert.equal((await ok('aexAct', E1, { id: a.id, act: 'none' })).st, 'ok');
+    assert.equal((await get(`b/${A}/aexm/${E1}_${MON}`)).sum, 0);
+    assert.equal((await get(`b/${A}/aexr/${a.id}`)).res, undefined);
+    await ok('aexStart', E1, { id: a.id });
+    await ok('aexAct', E1, { id: a.id, act: 'cx', why: 'מצאתי בארץ' });
+    assert.deepEqual([(await get(`b/${A}/aexr/${a.id}`)).st, (await get(`b/${A}/aexm/${E1}_${MON}`)).sum], ['cx', 0]);
+    await no('aexStart', E1, { id: a.id }, 'failed-precondition', 'bad-st');
+    const b = await req(E1, [line()]);
+    await ok('aexDone', E1, { id: b.id, reqId: rid(), paid: 10000 });
+    await no('aexAct', E1, { id: b.id, act: 'cx' }, 'failed-precondition', 'bad-st');
+    await no('aexAct', E1, { id: b.id, act: 'none' }, 'failed-precondition', 'bad-st');
+  });
+
+  it('"בוצעה קנייה": aexo נוצר פעם אחת (אותו reqId), הניצול = הסכום ששולם, aexl לשורה "למלאי"; +5.01% – קנייה חריגה + התראה למנהלים', async () => {
+    const a = await req(E1, [line({ unit: 10000, qty: 2, stock: true, pid: 'p1', var: 'שחור' }), line({ n: 'כבל', url: null, unit: 5000 })]);
+    await ok('aexStart', E1, { id: a.id });
+    assert.equal((await get(`b/${A}/aexm/${E1}_${MON}`)).sum, 25000);
+    sent.length = 0;
+    const k = rid();
+    const r1 = await ok('aexDone', E1, { id: a.id, reqId: k, paid: 26254, no: '8123456789012345' }); // 25000 × 1.0501 = 26252.5
+    const r2 = await ok('aexDone', E1, { id: a.id, reqId: k, paid: 26254, no: '8123456789012345' });
+    assert.deepEqual([r1.over.why, r1.over.pct, r2.dup], ['pct', 5.02, true]);
+    await no('aexDone', E1, { id: a.id, reqId: rid(), paid: 100 }, 'failed-precondition', 'bad-st');
+    const o = await get(`b/${A}/aexo/${a.id}`);
+    assert.deepEqual([o.paid, o.apr, o.no, o.by, o.br, o.cur, o.lines.length, o.lines[0].amt + o.lines[1].amt, o.lines[0].sh.st, o.lines[0].var, o.over.why], [26254, 25000, '8123456789012345', E1, 'br1', 'ILS', 2, 26254, 'ord', 'שחור', 'pct']);
+    assert.equal((await get(`b/${A}/aexm/${E1}_${MON}`)).sum, 26254);
+    assert.deepEqual([(await get(`b/${A}/aexr/${a.id}`)).st, (await get(`b/${A}/aexr/${a.id}`)).res], ['done', undefined]);
+    const l = await get(`b/${A}/aexl/p1`);
+    assert.deepEqual([l.by, l.o, l.url], [E1, a.id, URL1]);
+    assert.deepEqual(toWho(), [M2, MGR]);
+    assert.match(sent[0].msg.title, /חריגה/);
+    // בדיוק 5% – לא חריגה; סכום לכל שורה
+    const b = await req(E1, [line({ unit: 10000 }), line({ unit: 10000 })]);
+    sent.length = 0;
+    const r3 = await ok('aexDone', E1, { id: b.id, reqId: rid(), paid: 21000, lines: [{ i: 0, amt: 12000 }, { i: 1, amt: 9000 }] });
+    assert.equal(r3.over, null);
+    assert.deepEqual((await get(`b/${A}/aexo/${b.id}`)).lines.map((x) => x.amt), [12000, 9000]);
+    assert.equal(sent.length, 0);
+    assert.equal((await get(`b/${A}/aexm/${E1}_${MON}`)).sum, 26254 + 21000);
+  });
+
+  it('קלט לא תקין: קישור לא https / דומיין אחר, כמות 0 / שלילית / עשרונית, סכום שלילי, מוצר לא בקטלוג, סניף לא משויך – נדחים', async () => {
+    const C = [
+      [{ lines: [line({ url: 'http://www.aliexpress.com/item/1.html' })] }, 'bad-url'], [{ lines: [line({ url: 'https://www.amazon.com/x' })] }, 'bad-url'],
+      [{ lines: [line({ qty: 0 })] }, 'bad-qty'], [{ lines: [line({ qty: -2 })] }, 'bad-qty'], [{ lines: [line({ qty: 1.5 })] }, 'bad-qty'],
+      [{ lines: [line({ unit: -100 })] }, 'bad-amount'], [{ lines: [line({ unit: 0 })] }, 'bad-amount'], [{ lines: [line({ stock: true, pid: 'nope' })] }, 'bad-pid'],
+      [{ lines: [] }, 'bad-lines'], [{ lines: [line()], x: 1 }, 'bad-field'], [{ lines: [line()], br: 'br9' }, 'bad-br'],
+    ];
+    for (const [inp, why] of C) {
+      const r = await call('aexReq', E1, Object.assign({ reqId: rid(), br: 'br1' }, inp));
+      assert.equal(r.reason, why, JSON.stringify(inp) + ' ' + r.text);
+    }
+    await no('aexReq', E1, { reqId: rid(), br: 'br2', lines: [line()] }, 'permission-denied', 'foreign-br');
+    await no('aexReq', E1, { reqId: 'short', br: 'br1', lines: [line()] }, 'invalid-argument', 'bad-req');
+    assert.deepEqual(await coll(`b/${A}/aexr`), []);
+    const a = await req(E1, [line()]);
+    await no('aexDone', E1, { id: a.id, reqId: rid(), paid: -5 }, 'invalid-argument', 'bad-amount');
+    await no('aexDone', E1, { id: a.id, reqId: rid(), paid: 0 }, 'invalid-argument', 'bad-amount');
+    await no('aexDone', E1, { id: a.id, reqId: rid(), paid: 100, no: 'x y' }, 'invalid-argument', 'bad-no');
+    // אותו reqId פעמיים ביצירה – בקשה אחת
+    const k = rid();
+    const [x, y] = [await ok('aexReq', E2, { reqId: k, br: 'br2', lines: [line()] }), await ok('aexReq', E2, { reqId: k, br: 'br2', lines: [line()] })];
+    assert.deepEqual([x.id, y.dup], [k, true]);
+    await no('aexReq', E1, { reqId: k, br: 'br1', lines: [line()] }, 'invalid-argument', 'bad-req');
+  });
+
+  it('הרשאות: עובד רואה ומשנה רק את שלו; "חיפוש והשוואה" / בלי הרשאה – לא מבקש; עסק אחר / תוספת כבויה – נחסמים', async () => {
+    const a = await req(E1, [line()]);
+    const b = await req(E2, [line()], { br: 'br2' });
+    assert.deepEqual((await ok('aexList', E1, {})).L.map((x) => x.id), [a.id]);
+    assert.deepEqual((await ok('aexList', MGR, {})).L.map((x) => x.id).sort(), [a.id, b.id].sort());
+    assert.deepEqual((await ok('aexList', MGR, { mine: true })).L, []);
+    assert.deepEqual((await ok('aexList', MGR, { st: 'ok' })).L.length, 2);
+    for (const [fn, d] of [['aexGet', { id: b.id }], ['aexStart', { id: b.id }], ['aexAct', { id: b.id, act: 'cx' }], ['aexDone', { id: b.id, reqId: rid(), paid: 100 }]]) await no(fn, E1, d, 'not-found', 'not-found');
+    const g = await ok('aexGet', E1, { id: a.id });
+    assert.deepEqual([g.req.id, g.ord, g.log.length, g.req.res], [a.id, null, 1, undefined]);
+    await no('aexReq', LOOK, { reqId: rid(), br: 'br1', lines: [line()] }, 'permission-denied', 'no-perm');
+    await prep(async (d) => { await d.doc(`b/${A}/staff/f_none`).set({ name: 'בלי', role: 'employee', active: true }); await d.doc('users/f_none').set({ bizId: A, role: 'worker', active: true, bizStatus: 'active', email: 'n@x.invalid', createdAt: 1 }); });
+    await no('aexReq', 'f_none', { reqId: rid(), br: 'br1', lines: [line()] }, 'permission-denied', 'no-perm');
+    // הרשאה הוסרה אחרי שהבקשה אושרה – לא פותח מסך תשלום (אבל רואה את הבקשה)
+    await prep((d) => d.doc(`b/${A}/aexu/${E1}`).delete());
+    await no('aexStart', E1, { id: a.id }, 'permission-denied', 'no-perm');
+    assert.equal((await ok('aexList', E1, {})).L.length, 1);
+    // עסק אחר
+    for (const u of [BM, BE]) { await no('aexGet', u, { id: a.id }, 'not-found'); await no('aexAct', u, { id: a.id, act: 'cx' }, 'not-found'); assert.deepEqual((await ok('aexList', u, {})).L, []); }
+    await no('aexAct', BM, { id: a.id, act: 'ok', bizId: A }, 'permission-denied', 'foreign-biz');
+    assert.equal((await get(`b/${A}/aexr/${a.id}`)).st, 'ok');
+    const c = await ok('aexReq', BE, { reqId: rid(), lines: [line()] }); // עסק בלי סניפים
+    assert.equal((await get(`b/${B}/aexr/${c.id}`)).br, '_');
+    await no('aexReq', OM, { reqId: rid(), lines: [line()] }, 'failed-precondition', 'feature-off');
+    await no('aexList', null, {}, 'unauthenticated');
+  });
+
+  it('מעקב משלוח: מצב, מספר מעקב והערה עם היסטוריה; "הגיע" – מי שביקש או מנהל; אחרי "הגיע" רק מנהל מחזיר', async () => {
+    const a = await req(E1, [line(), line({ n: 'כבל', unit: 500 })]);
+    await ok('aexDone', E1, { id: a.id, reqId: rid(), paid: 10500 });
+    let s = await ok('aexShip', E1, { o: a.id, st: 'sent', tn: 'LP00123456789CN' });
+    assert.deepEqual(s.sh.map((x) => [x.st, x.tn]), [['sent', 'LP00123456789CN'], ['sent', 'LP00123456789CN']]);
+    await ok('aexShip', E1, { o: a.id, i: 1, st: 'il', note: 'עבר מכס' });
+    s = await ok('aexShip', E1, { o: a.id, i: 0, st: 'arr' });
+    assert.deepEqual(s.sh.map((x) => x.st), ['arr', 'il']);
+    let o = await get(`b/${A}/aexo/${a.id}`);
+    assert.deepEqual([o.lines[0].arrBy, typeof o.lines[0].arrAt, o.lines[1].arrAt, o.lines[1].sh.note, o.h.length], [E1, 'number', undefined, 'עבר מכס', 4]);
+    assert.deepEqual([o.h[0].i, o.h[0].st, o.h[0].tn, o.h[0].name], [0, 'sent', 'LP00123456789CN', 'דני']);
+    assert.deepEqual((await get(`b/${A}/aexr/${a.id}`)).sh, ['arr', 'il']);
+    await no('aexShip', E1, { o: a.id, i: 0, st: 'way' }, 'permission-denied', 'arr-mgr');
+    await ok('aexShip', MGR, { o: a.id, i: 0, st: 'way' });
+    o = await get(`b/${A}/aexo/${a.id}`);
+    assert.deepEqual([o.lines[0].sh.st, o.lines[0].arrAt], ['way', undefined]);
+    await no('aexShip', E2, { o: a.id, st: 'arr' }, 'not-found', 'not-found');
+    await no('aexShip', BM, { o: a.id, st: 'arr' }, 'not-found', 'not-found');
+    await no('aexShip', E1, { o: a.id, st: 'lost' }, 'invalid-argument', 'bad-ship');
+    await no('aexShip', E1, { o: a.id, tn: 'a' }, 'invalid-argument', 'bad-tn');
+    await no('aexShip', E1, { o: a.id, i: 5, st: 'arr' }, 'invalid-argument', 'bad-line');
+    await no('aexShip', E1, { o: a.id }, 'invalid-argument', 'bad-input');
+    const b = await req(E1, [line()]);
+    await no('aexShip', E1, { o: b.id, st: 'arr' }, 'not-found', 'not-found'); // עוד לא נקנה
+    const g = await ok('aexGet', MGR, { id: a.id });
+    assert.equal(g.ord.lines[1].sh.st, 'il');
+  });
+});

@@ -299,6 +299,8 @@ Object.assign(exports, require('./ord-rsv'));
 Object.assign(exports, require('./po'));
 // אליאקספרס סבב 1 שלב B (21.12.2026): aexCfgGet, aexCfgSet, aexUserSet, aexUsers, aexMe – הגדרות, רמות ותקרות לכל עובד. aex.js
 Object.assign(exports, require('./aex'));
+// אליאקספרס סבב 1 שלב D (21.12.2026): aexReq, aexAct, aexStart, aexDone, aexShip, aexList, aexGet – בקשת קנייה, אישור, רישום אחרי תשלום, מעקב משלוח. aex-req.js
+Object.assign(exports, require('./aex-req'));
 // משלוחים ואספקות (3.12.2026, פרק 7): dlvSave, dlvSt, dlvImg, dlvPf, dlvDay, dlvOrd, dlvCfg – dlv.js
 Object.assign(exports, require('./dlv'));
 // עמלות עובדים (3.12.2026, פרק 11): commCfg, commRep, commMine, commClose, commSetEmp – comm.js

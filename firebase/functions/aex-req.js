@@ -1,0 +1,467 @@
+'use strict';
+// אליאקספרס – סבב 1, שלב D (21.12.2026): בקשת קנייה, אישור מנהל, פתיחת מסך התשלום, דיווח "בוצעה קנייה" ומעקב משלוח.
+// בלי מפתחות API של אליאקספרס: הבקשה נבנית מקישור למוצר שהעובד מדביק + שם, כמות, מחיר ליחידה (אגורות – המסך ממיר משקלים), וריאציה, סניף.
+// כל הנתיבים תחת b/{bizId}/ (T.tdb()). האוספים סגורים לגמרי בחוקים (אין match); קריאה וכתיבה רק דרך הפונקציות כאן. תוספת aex חייבת להיות דלוקה.
+// כל הסכומים באגורות (מספרים שלמים). התקרות – limitOf / effOf / cfgOf של aex.js (שלב B).
+//
+//   aexr/{id}   בקשת קנייה. id = reqId מהמכשיר (פעם אחת – לחיצה כפולה / רשת חלשה לא יוצרות כפילות).
+//               { st, by, byName, byMgr, br, lines:[{ n, url?, var?, qty, unit, est, cat?, stock, pid? }], est, item, note,
+//                 need:'ok'|'apr', why?, apr (הסכום המאושר), ap?:{by,name,at}, rej?:{by,name,at,why}, res?:{ amt, mk }, o?, done?, sh?:[st], at, upd }
+//               st: wait (ממתין לאישור) / ok (אפשר לשלם) / open (מסך התשלום נפתח – הסכום שמור בניצול החודשי) / done (בוצעה קנייה) / rej (נדחה) / cx (בוטל)
+//   aexr/{id}/log/{k}  { t, by, name, act, note } – כל שינוי
+//   aexo/{id}   קנייה שבוצעה (id = id הבקשה – קנייה אחת לבקשה).
+//               { req, no, by, byName, br, lines:[{ n, url?, var?, qty, unit, amt, cat?, stock, pid?, sh:{ st, tn, note, at, by }, arrAt?, arrBy? }],
+//                 paid, apr, cur:'ILS', over?:{ why, pct?, apr, paid }, h:[{ i, st?, tn?, note?, at, by, name }], at, mk }
+//               שלב F (הוצאה, הזמנת רכש, קליטה, החזרות) יקרא את aexo: אין עדיין שדה fin – רשומה בלי fin = לא נרשמה כהוצאה. arrAt בשורה = הגיע (לקליטה).
+//   aexm/{uid}_{YYYY-MM} { sum } – ניצול חודשי של מי שביקש: aexStart מוסיף את הסכום המאושר (שמירה), aexDone מחליף בסכום ששולם, ביטול / "לא בוצעה" משחרר.
+//   aexl/{pid}  { by, o, n, url?, at } – הקנייה האחרונה של מוצר "למלאי" (למי לשלוח התראת מלאי חסר – lowq-push.js; "להזמין שוב").
+// מי: עובד – רק הבקשות והקניות של עצמו (רשימה, פרטים, ביטול, דיווח, מעקב). יצירה ופתיחת מסך התשלום – רק ברמה req/buy/free (aexu).
+//     מנהל – הכול בעסק שלו (כל הסניפים), ורק הוא מאשר / דוחה / משנה כמות. הפרדה בין עסקים – T.tdb() של העסק של המשתמש בלבד.
+// מעקב משלוח (ידני): הוזמן / נשלח / בדרך / הגיע לארץ / בסניף דואר / הגיע + מספר מעקב + הערה, עם היסטוריה (מי ומתי). "הגיע" – מי שביקש או מנהל;
+//   אחרי "הגיע" רק מנהל מחזיר למצב אחר.
+// קנייה חריגה: הסכום ששולם גבוה מהמאושר ביותר מ-5% (או קנייה שאושרה אוטומטית ועוברת את התקרה) – over נרשם + התראה למנהלים. אי אפשר לחסום – הכסף כבר שולם.
+
+const { HttpsError } = require('firebase-functions/v2/https');
+const { onCall } = require('./lib/region');
+const logger = require('firebase-functions/logger');
+const T = require('./lib/tenant');
+const { requireStaff, inputObject } = require('./lib/roles');
+const O = require('./orders')._core;
+const X = require('./aex')._core;
+
+const { bad, deny } = O;
+const nf = () => new HttpsError('not-found', 'הבקשה לא נמצאה', { reason: 'not-found' });
+const badSt = (msg) => new HttpsError('failed-precondition', msg, { reason: 'bad-st' });
+const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
+const CAN = ['req', 'buy', 'free']; // רמות שמותר להן לבקש ולשלם ("חיפוש והשוואה" – לא)
+const MAX_LINES = 30, QTY_MAX = 999, OVER_PCT = 5, LIST_MAX = 300, H_MAX = 200;
+const SHIP = ['ord', 'sent', 'way', 'il', 'post', 'arr'];
+const SHIP_HE = { ord: 'הוזמן', sent: 'נשלח', way: 'בדרך', il: 'הגיע לארץ', post: 'בסניף דואר', arr: 'הגיע' };
+const ST_HE = { wait: 'ממתין לאישור', ok: 'אפשר לשלם', open: 'בתשלום', done: 'בוצעה קנייה', rej: 'נדחה', cx: 'בוטל' };
+// קישור למוצר: רק https, ורק אליאקספרס – הדומיינים של aliexpress מתוך app-source/www/aex-browser.js (HOSTS), הדומיין או תת־דומיין.
+// alipay.com / alipayplus.com (דפי התשלום) ו-login/passport של alibaba – לא קישור למוצר, ולכן לא כאן.
+const AEX_HOSTS = ['aliexpress.com', 'aliexpress.us', 'aliexpress.ru'];
+const TN_RE = /^[A-Za-z0-9-]{4,40}$/; // מספר מעקב
+const NO_RE = /^[A-Za-z0-9-]{4,30}$/; // מספר הזמנה באליאקספרס (ספרות ארוכות – לא עובר דרך txt, שחוסם רצף ספרות כמו מספר כרטיס)
+
+// ---------- עזר טהור ----------
+function urlOf(v) {
+  if (typeof v !== 'string' || !v.trim() || v.length > 1000) throw bad('bad-url', 'קישור למוצר: כתובת https של אליאקספרס');
+  let u;
+  try { u = new URL(v.trim()); } catch (e) { throw bad('bad-url', 'קישור למוצר: כתובת https של אליאקספרס'); }
+  const h = u.hostname.toLowerCase();
+  if (u.protocol !== 'https:' || u.username || u.password || u.port || !AEX_HOSTS.some((a) => h === a || h.endsWith('.' + a))) throw bad('bad-url', 'קישור למוצר: רק כתובת https של אליאקספרס');
+  return u.toString();
+}
+const qtyIn = (v) => { if (!isInt(v) || v < 1 || v > QTY_MAX) throw bad('bad-qty', `כמות: מספר שלם 1 עד ${QTY_MAX}`); return v; };
+// שורה מהמכשיר → שורה שמורה. pid נבדק מול הקטלוג אחר כך (בטרנזקציה)
+function lineIn(l) {
+  if (!l || typeof l !== 'object' || Array.isArray(l)) throw bad('bad-line', 'שורה לא תקינה');
+  O.onlyKeys(l, ['n', 'url', 'var', 'qty', 'unit', 'cat', 'stock', 'pid'], 'שורה');
+  const url = l.url == null || l.url === '' ? null : urlOf(l.url);
+  const n = O.txt(l.n, 120, 'bad-name', 'שם המוצר', !url) || 'מוצר מאליאקספרס';
+  const qty = qtyIn(l.qty);
+  const unit = X.agIn(l.unit, 'מחיר ליחידה');
+  if (unit < 1) throw bad('bad-amount', 'מחיר ליחידה – חובה'); // מחיר 0 היה עוקף את התקרות
+  if (l.stock != null && typeof l.stock !== 'boolean') throw bad('bad-line', 'למלאי: כן / לא');
+  const stock = l.stock === true;
+  if (l.pid != null && l.pid !== '' && !stock) throw bad('bad-line', 'מוצר מהקטלוג – רק בשורה "למלאי"');
+  const o = { n, qty, unit, est: unit * qty, stock };
+  if (url) o.url = url;
+  const vr = O.txt(l.var, 80, 'bad-var', 'וריאציה'); if (vr) o.var = vr;
+  const cat = O.txt(l.cat, 40, 'bad-cat', 'קטגוריה'); if (cat) o.cat = cat;
+  if (stock && l.pid != null && l.pid !== '') o.pid = O.idOf(l.pid, 'מוצר');
+  return o;
+}
+function linesIn(v) {
+  if (!Array.isArray(v) || !v.length || v.length > MAX_LINES) throw bad('bad-lines', `שורות: 1 עד ${MAX_LINES}`);
+  return v.map(lineIn);
+}
+const sumOf = (L) => L.reduce((s, l) => s + l.est, 0);
+const itemOf = (L) => L.reduce((m, l) => Math.max(m, l.unit), 0);
+// חלוקת הסכום ששולם לשורות לפי המשוער (השארית בשורה האחרונה) – כשלא נשלח סכום לכל שורה
+function split(paid, L) {
+  const est = sumOf(L);
+  const out = L.map((l) => Math.floor(est > 0 ? (paid * l.est) / est : paid / L.length));
+  out[out.length - 1] += paid - out.reduce((s, a) => s + a, 0);
+  return out;
+}
+// סכום לכל שורה מהמכשיר: שורה אחת לכל שורה בבקשה, וסכומן = הסכום ששולם
+function amtsIn(v, paid, L) {
+  if (v == null) return split(paid, L);
+  if (!Array.isArray(v) || v.length !== L.length) throw bad('bad-lines', 'סכום לכל שורה – לכל השורות');
+  const out = new Array(L.length).fill(null);
+  for (const x of v) {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) throw bad('bad-line', 'שורה לא תקינה');
+    O.onlyKeys(x, ['i', 'amt'], 'שורה');
+    if (!isInt(x.i) || x.i < 0 || x.i >= L.length || out[x.i] != null) throw bad('bad-line', 'שורה לא תקינה');
+    out[x.i] = X.agIn(x.amt, 'סכום השורה');
+  }
+  if (out.reduce((s, a) => s + a, 0) !== paid) throw bad('bad-amount', 'סכום השורות שונה מהסכום ששולם');
+  return out;
+}
+// קנייה חריגה: יותר מ-5% מעל המאושר (בדיוק 5% – לא חריגה). אגורות שלמות – בלי שגיאת עיגול
+function overOf(paid, apr) {
+  if (!(paid > apr)) return null;
+  if (!(apr > 0)) return { why: 'pct', pct: null, apr, paid };
+  if (paid * 100 <= apr * (100 + OVER_PCT)) return null;
+  return { why: 'pct', pct: Math.round(((paid - apr) * 10000) / apr) / 100, apr, paid };
+}
+const shek = (a) => (a / 100).toLocaleString('he-IL', { maximumFractionDigits: 2 }) + ' ₪';
+
+// ---------- הרשאות ----------
+const isMgr = (w) => w.role === 'manager';
+async function who(request) {
+  const w = await O.withBr(await requireStaff(request, { feature: 'aex' }));
+  w.mgr = isMgr(w);
+  w.name = w.name || (w.mgr ? 'מנהל' : 'עובד');
+  w.db = T.tdb();
+  return w;
+}
+// הרמה של העובד עכשיו (מנהל – free). u = מסמך aexu (snapshot)
+const effNow = (mgr, u, cfg) => X.effOf(u && u.exists ? u.data() : null, cfg, mgr);
+async function canAsk(w, tx) {
+  if (w.mgr) return;
+  const u = await (tx ? tx.get(w.db.doc('aexu/' + w.uid)) : w.db.doc('aexu/' + w.uid).get());
+  if (!u.exists || !CAN.includes(u.get('lv'))) throw deny('no-perm', 'אין לך הרשאה לבקשת קנייה באליאקספרס. פנו למנהל.');
+}
+// הבקשה של העובד עצמו או מנהל. בקשה של אחר – כאילו לא קיימת
+function mine(w, r) { if (!r.exists || (!w.mgr && r.get('by') !== w.uid)) throw nf(); return r.data(); }
+const logData = (w, act, note) => ({ t: Date.now(), by: w.uid, name: w.name, act, note: String(note || '').slice(0, 300) });
+const logAdd = (tx, w, id, act, note) => tx.set(w.db.collection(`aexr/${id}/log`).doc(), logData(w, act, note));
+const mRef = (db, uid, mk) => db.doc(`aexm/${uid}_${mk}`);
+const sumIn = (s) => (s && s.exists && isInt(s.get('sum')) ? s.get('sum') : 0);
+
+// ---------- התראות (FCM, דרך pushTo של daily-rep.js). בבדיקות – HOOK.send מדומה ----------
+const HOOK = { send: null };
+const emuSend = async (toks) => toks.map((t) => ({ token: t, ok: true })); // אמולטור בלי שליחה מדומה – רק ספירה
+async function push(w, to, msg) {
+  const ids = [...new Set(to)].filter((u) => typeof u === 'string' && u && u !== w.uid);
+  if (!ids.length) return 0;
+  try {
+    const send = HOOK.send || (process.env.FUNCTIONS_EMULATOR === 'true' ? emuSend : null);
+    return await require('./daily-rep')._core.pushTo(w.db, ids, Object.assign({ k: 'aex' }, msg), send ? { send } : {}, w.bizId);
+  } catch (e) {
+    logger.warn('aex: push failed', { bizId: w.bizId, name: e && e.name, code: e && e.code });
+    return 0;
+  }
+}
+async function pushMgrs(w, msg) {
+  try {
+    const s = await w.db.collection('admins').limit(30).get();
+    return await push(w, s.docs.map((d) => d.id), msg);
+  } catch (e) { logger.warn('aex: admins failed', { name: e && e.name, code: e && e.code }); return 0; }
+}
+const firstN = (r) => (r.lines && r.lines[0] ? String(r.lines[0].n).slice(0, 40) : 'מוצר') + (r.lines && r.lines.length > 1 ? ` ועוד ${r.lines.length - 1}` : '');
+
+// =====================================================================================
+// aexReq({ reqId, br?, lines:[{ n?, url?, var?, qty, unit, cat?, stock?, pid? }], note? }) → { ok, id, st, need, why?, est, dup? }
+// בתוך התקרה – st 'ok' ("אפשר לשלם"); מעבר – st 'wait' + התראה למנהלים. מנהל – תמיד ok.
+// =====================================================================================
+async function aexReq(request) {
+  const w = await who(request);
+  const input = inputObject(request);
+  O.onlyKeys(input, ['reqId', 'br', 'lines', 'note']);
+  const id = O.reqIdOf(input);
+  const br = O.brOf(w, input.br);
+  const lines = linesIn(input.lines);
+  const note = O.txt(input.note, 300, 'bad-note', 'הערה');
+  const est = sumOf(lines), item = itemOf(lines);
+  X.agIn(est, 'סכום הקנייה');
+  const db = w.db, ref = db.doc('aexr/' + id), mk = X.monKey();
+  const pids = [...new Set(lines.filter((l) => l.pid).map((l) => l.pid))];
+  let out;
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (s.exists) {
+      if (s.get('by') !== w.uid) throw bad('bad-req', 'מזהה בקשה תפוס');
+      out = { ok: true, id, st: s.get('st'), need: s.get('need'), why: s.get('why') || null, est: s.get('est'), dup: true };
+      return;
+    }
+    const [cs, us, ms, ...ps] = await Promise.all([tx.get(db.doc('aexcfg/main')), w.mgr ? null : tx.get(db.doc('aexu/' + w.uid)), tx.get(mRef(db, w.uid, mk)), ...pids.map((p) => tx.get(db.doc('prod/' + p)))]);
+    ps.forEach((p, i) => { if (!p.exists) throw bad('bad-pid', 'מוצר מהקטלוג לא נמצא: ' + pids[i]); });
+    const cfg = X.cfgOf(cs.exists ? cs.data() : null);
+    const lim = X.limitOf(effNow(w.mgr, us, cfg), cfg, sumIn(ms), est, item);
+    if (lim.need === 'no') throw deny('no-perm', 'אין לך הרשאה לבקשת קנייה באליאקספרס. פנו למנהל.');
+    const now = Date.now(), okNow = !!lim.ok;
+    const doc = { st: okNow ? 'ok' : 'wait', by: w.uid, byName: w.name, byMgr: w.mgr, br, lines, est, item, note, need: okNow ? 'ok' : 'apr', apr: okNow ? est : 0, at: now, upd: now };
+    if (!okNow) doc.why = lim.why;
+    tx.set(ref, doc);
+    logAdd(tx, w, id, 'req', `${lines.length} שורות · ${shek(est)} · ${ST_HE[doc.st]}`);
+    out = { ok: true, id, st: doc.st, need: doc.need, why: doc.why || null, est };
+  });
+  if (!out.dup && out.st === 'wait') await pushMgrs(w, { id, title: 'בקשת קנייה לאישור', body: `${w.name} · ${firstN({ lines })} · ${shek(est)}` });
+  return out;
+}
+
+// =====================================================================================
+// aexAct({ id, act, why?, lines? })
+//   מנהל: 'ok' (אישור), 'rej' (דחייה, why רשות), 'qty' (lines:[{ i, qty }] – שינוי כמות; בבקשה מאושרת – הסכום המאושר מתעדכן)
+//   מי שביקש או מנהל: 'cx' (ביטול לפני תשלום), 'none' ("לא בוצעה קנייה" – הסכום השמור משתחרר, חוזר ל"אפשר לשלם")
+// =====================================================================================
+async function aexAct(request) {
+  const w = await who(request);
+  const input = inputObject(request);
+  O.onlyKeys(input, ['id', 'act', 'why', 'lines']);
+  const id = O.reqIdOf({ reqId: input.id });
+  const act = input.act;
+  if (!['ok', 'rej', 'qty', 'cx', 'none'].includes(act)) throw bad('bad-act', 'פעולה לא מוכרת');
+  if (['ok', 'rej', 'qty'].includes(act) && !w.mgr) throw deny('manager-only', 'הפעולה מותרת למנהל בלבד');
+  if (input.why !== undefined && act !== 'rej' && act !== 'cx') throw bad('bad-field', 'סיבה – רק בדחייה או בביטול');
+  if (input.lines !== undefined && act !== 'qty') throw bad('bad-field', 'שורות – רק בשינוי כמות');
+  const why = O.txt(input.why, 200, 'bad-why', 'סיבה');
+  let qs = null;
+  if (act === 'qty') {
+    if (!Array.isArray(input.lines) || !input.lines.length || input.lines.length > MAX_LINES) throw bad('bad-lines', 'שינוי כמות – שורה אחת לפחות');
+    qs = input.lines.map((x) => {
+      if (!x || typeof x !== 'object' || Array.isArray(x)) throw bad('bad-line', 'שורה לא תקינה');
+      O.onlyKeys(x, ['i', 'qty'], 'שורה');
+      if (!isInt(x.i) || x.i < 0) throw bad('bad-line', 'שורה לא תקינה');
+      return { i: x.i, qty: qtyIn(x.qty) };
+    });
+  }
+  const db = w.db, ref = db.doc('aexr/' + id);
+  let out, r0;
+  await db.runTransaction(async (tx) => {
+    const r = mine(w, await tx.get(ref));
+    r0 = r;
+    const now = Date.now(), upd = { upd: now };
+    let res = null; // שחרור הסכום השמור
+    if (act === 'ok') {
+      if (r.st !== 'wait') throw badSt('אפשר לאשר רק בקשה שממתינה לאישור');
+      Object.assign(upd, { st: 'ok', apr: r.est, ap: { by: w.uid, name: w.name, at: now } });
+    } else if (act === 'rej') {
+      if (r.st !== 'wait' && r.st !== 'ok') throw badSt('אפשר לדחות רק בקשה שעוד לא נפתחה לתשלום');
+      Object.assign(upd, { st: 'rej', rej: { by: w.uid, name: w.name, at: now, why } });
+    } else if (act === 'qty') {
+      if (r.st !== 'wait' && r.st !== 'ok') throw badSt('אפשר לשנות כמות רק לפני התשלום');
+      const L = r.lines.map((l) => Object.assign({}, l));
+      for (const x of qs) {
+        if (x.i >= L.length) throw bad('bad-line', 'שורה לא תקינה');
+        L[x.i].qty = x.qty; L[x.i].est = L[x.i].unit * x.qty;
+      }
+      const est = sumOf(L);
+      X.agIn(est, 'סכום הקנייה');
+      Object.assign(upd, { lines: L, est });
+      if (r.st === 'ok') Object.assign(upd, { apr: est, ap: { by: w.uid, name: w.name, at: now } }); // המנהל קבע – זה הסכום המאושר
+    } else if (act === 'cx') {
+      if (!['wait', 'ok', 'open'].includes(r.st)) throw badSt('אפשר לבטל רק לפני שבוצעה קנייה');
+      Object.assign(upd, { st: 'cx', cx: { by: w.uid, name: w.name, at: now, why } });
+      res = r.res || null;
+    } else { // none
+      if (r.st !== 'open') throw badSt('"לא בוצעה קנייה" – רק אחרי פתיחת מסך התשלום');
+      upd.st = 'ok';
+      res = r.res || null;
+    }
+    if (res) {
+      const mr = mRef(db, r.by, res.mk);
+      const m = await tx.get(mr);
+      tx.set(mr, { sum: Math.max(0, sumIn(m) - res.amt) }, { merge: true });
+      upd.res = require('firebase-admin/firestore').FieldValue.delete();
+    }
+    tx.update(ref, upd);
+    const note = act === 'qty' ? `כמות: ${qs.map((x) => `שורה ${x.i + 1} → ${x.qty}`).join(', ')} · ${shek(upd.est)}` : act === 'rej' || act === 'cx' ? why : res ? `שוחרר ${shek(res.amt)}` : '';
+    logAdd(tx, w, id, act, note);
+    out = { ok: true, id, st: upd.st || r.st, est: upd.est != null ? upd.est : r.est };
+  });
+  // התראה למי שביקש על כל החלטה של המנהל
+  const MSG = { ok: 'הבקשה אושרה – אפשר לשלם', rej: 'הבקשה נדחתה' + (why ? ': ' + why.slice(0, 60) : ''), qty: 'המנהל שינה כמות בבקשה', cx: 'הבקשה בוטלה' };
+  if (w.mgr && MSG[act] && r0.by !== w.uid) await push(w, [r0.by], { id, title: 'אליאקספרס', body: `${MSG[act]} · ${firstN(r0)}` });
+  return out;
+}
+
+// =====================================================================================
+// aexStart({ id }) – לפני פתיחת מסך התשלום (מי שביקש או מנהל; גם עובד מורשה משלם). רק st ok / open.
+// שומר את הסכום המאושר בניצול החודשי של מי שביקש (טרנזקציה). בקשה שאושרה אוטומטית נבדקת שוב מול התקרה – שתי בקשות במקביל
+// לא עוקפות את התקרה החודשית; אם עברה – חוזרת ל"ממתין לאישור" + התראה למנהלים. → { ok, st, urls } או { ok:false, need:'apr', why }
+// =====================================================================================
+async function aexStart(request) {
+  const w = await who(request);
+  const input = inputObject(request);
+  O.onlyKeys(input, ['id']);
+  const id = O.reqIdOf({ reqId: input.id });
+  const db = w.db, ref = db.doc('aexr/' + id);
+  let out, r0;
+  await db.runTransaction(async (tx) => {
+    const r = mine(w, await tx.get(ref));
+    r0 = r;
+    const urls = r.lines.map((l) => l.url || null);
+    if (r.st === 'open' && r.res) { out = { ok: true, st: 'open', urls, dup: true }; return; }
+    if (r.st !== 'ok') throw badSt(r.st === 'wait' ? 'הבקשה ממתינה לאישור מנהל' : 'אי אפשר לשלם על הבקשה הזו');
+    await canAsk(w, tx);
+    const mk = X.monKey(), mr = mRef(db, r.by, mk);
+    const [m, cs, us] = await Promise.all([tx.get(mr), tx.get(db.doc('aexcfg/main')), r.byMgr ? null : tx.get(db.doc('aexu/' + r.by))]);
+    const used = sumIn(m), now = Date.now();
+    if (r.need === 'ok' && !r.ap) {
+      const cfg = X.cfgOf(cs.exists ? cs.data() : null);
+      const lim = X.limitOf(effNow(!!r.byMgr, us, cfg), cfg, used, r.est, r.item);
+      if (!lim.ok) {
+        const why = lim.why || 'lv';
+        tx.update(ref, { st: 'wait', need: 'apr', why, apr: 0, upd: now });
+        logAdd(tx, w, id, 'recheck', `עבר את התקרה בפתיחה (${why}) – ממתין לאישור`);
+        out = { ok: false, st: 'wait', need: 'apr', why };
+        return;
+      }
+    }
+    tx.set(mr, { sum: used + r.apr }, { merge: true });
+    tx.update(ref, { st: 'open', res: { amt: r.apr, mk }, opened: now, upd: now });
+    logAdd(tx, w, id, 'start', `נפתח מסך התשלום · נשמר ${shek(r.apr)}`);
+    out = { ok: true, st: 'open', urls };
+  });
+  if (out.st === 'wait') await pushMgrs(w, { id, title: 'בקשת קנייה לאישור', body: `${r0.byName || 'עובד'} · ${firstN(r0)} · ${shek(r0.est)} (עבר את התקרה)` });
+  return out;
+}
+
+// =====================================================================================
+// aexDone({ id, reqId, paid, no?, lines?:[{ i, amt }] }) – "בוצעה קנייה" (מי שביקש או מנהל). paid = הסכום ששולם בפועל (אגורות).
+// יוצר aexo/{id}, st 'done', מחליף בניצול החודשי את הסכום השמור בסכום ששולם, כותב aexl/{pid} לשורות "למלאי".
+// reqId – פעם אחת (דיווח חוזר עם אותו reqId מחזיר dup). חריגה – over + התראה למנהלים "קנייה חריגה".
+// =====================================================================================
+async function aexDone(request) {
+  const w = await who(request);
+  const input = inputObject(request);
+  O.onlyKeys(input, ['id', 'reqId', 'paid', 'no', 'lines']);
+  const id = O.reqIdOf({ reqId: input.id });
+  const reqId = O.reqIdOf(input);
+  const paid = X.agIn(input.paid, 'הסכום ששולם');
+  if (paid < 1) throw bad('bad-amount', 'הסכום ששולם – חובה ("לא בוצעה קנייה" אם לא שולם)');
+  let no = '';
+  if (input.no != null && input.no !== '') { if (typeof input.no !== 'string' || !NO_RE.test(input.no.trim())) throw bad('bad-no', 'מספר הזמנה: אותיות באנגלית, ספרות ומקף (4–30)'); no = input.no.trim(); }
+  const db = w.db, ref = db.doc('aexr/' + id), oref = db.doc('aexo/' + id);
+  let out, r0;
+  await db.runTransaction(async (tx) => {
+    const r = mine(w, await tx.get(ref));
+    r0 = r;
+    if (r.st === 'done') {
+      if (r.done && r.done.reqId === reqId) { out = { ok: true, id, dup: true, over: r.over || null }; return; }
+      throw badSt('כבר דווחה קנייה לבקשה הזו');
+    }
+    if (r.st !== 'open' && r.st !== 'ok') throw badSt('אפשר לדווח קנייה רק על בקשה מאושרת');
+    const amts = amtsIn(input.lines, paid, r.lines);
+    const mk = X.monKey(), now = Date.now();
+    const res = r.res || null;
+    const refs = [mRef(db, r.by, mk)];
+    if (res && res.mk !== mk) refs.push(mRef(db, r.by, res.mk));
+    const [cs, us, ...ms] = await Promise.all([tx.get(db.doc('aexcfg/main')), r.byMgr ? null : tx.get(db.doc('aexu/' + r.by)), ...refs.map((x) => tx.get(x))]);
+    // שחרור השמירה, ואז הסכום ששולם בחודש הנוכחי
+    let cur = sumIn(ms[0]);
+    if (res && res.mk === mk) cur = Math.max(0, cur - res.amt);
+    if (res && res.mk !== mk) tx.set(refs[1], { sum: Math.max(0, sumIn(ms[1]) - res.amt) }, { merge: true });
+    tx.set(refs[0], { sum: cur + paid }, { merge: true });
+    let over = overOf(paid, r.apr);
+    if (!over && r.need === 'ok' && !r.ap && !r.byMgr) {
+      const cfg = X.cfgOf(cs.exists ? cs.data() : null);
+      const e = effNow(false, us, cfg);
+      if (e.lv && e.lv !== 'look') {
+        const lim = X.limitOf(e, cfg, cur, paid, 0);
+        if (!lim.ok) over = { why: lim.why, apr: r.apr, paid };
+      }
+    }
+    const lines = r.lines.map((l, i) => Object.assign({}, l, { amt: amts[i], sh: { st: 'ord', tn: '', note: '', at: now, by: w.uid } }));
+    for (const l of lines) delete l.est;
+    const o = { req: id, no, by: r.by, byName: r.byName || '', br: r.br, lines, paid, apr: r.apr, cur: 'ILS', h: [], at: now, mk, rep: { by: w.uid, name: w.name } };
+    if (over) o.over = over;
+    tx.set(oref, o);
+    const upd = { st: 'done', o: id, done: { reqId, at: now, by: w.uid, paid, no }, sh: lines.map(() => 'ord'), upd: now };
+    upd.res = require('firebase-admin/firestore').FieldValue.delete();
+    if (over) upd.over = over;
+    tx.update(ref, upd);
+    for (const l of lines) if (l.stock && l.pid) tx.set(db.doc('aexl/' + l.pid), Object.assign({ by: r.by, o: id, n: l.n, at: now }, l.url ? { url: l.url } : {}));
+    logAdd(tx, w, id, 'done', `שולם ${shek(paid)} (אושר ${shek(r.apr)})${no ? ' · הזמנה ' + no : ''}${over ? ' · חריגה' : ''}`);
+    out = { ok: true, id, over: over || null };
+  });
+  if (!out.dup && out.over) {
+    const ov = out.over;
+    await pushMgrs(w, { id, title: 'קנייה חריגה באליאקספרס', body: `${r0.byName || 'עובד'} · שולם ${shek(ov.paid)} (אושר ${shek(ov.apr)})${ov.pct != null ? ` · +${ov.pct}%` : ''}` });
+  }
+  return out;
+}
+
+// =====================================================================================
+// aexShip({ o, i?, st?, tn?, note? }) – מעקב משלוח (מי שביקש או מנהל). i חסר = כל השורות. tn '' = מחיקת מספר המעקב.
+// "הגיע" (arr) – arrAt/arrBy בשורה (לשלב F – קליטה). אחרי "הגיע" רק מנהל מחזיר למצב אחר.
+// =====================================================================================
+async function aexShip(request) {
+  const w = await who(request);
+  const input = inputObject(request);
+  O.onlyKeys(input, ['o', 'i', 'st', 'tn', 'note']);
+  const id = O.reqIdOf({ reqId: input.o });
+  if (input.st === undefined && input.tn === undefined && input.note === undefined) throw bad('bad-input', 'לא נשלח שום שינוי');
+  if (input.st !== undefined && !SHIP.includes(input.st)) throw bad('bad-ship', 'מצב: הוזמן / נשלח / בדרך / הגיע לארץ / בסניף דואר / הגיע');
+  let tn;
+  if (input.tn !== undefined) { tn = typeof input.tn === 'string' ? input.tn.trim() : null; if (tn === null || (tn && !TN_RE.test(tn))) throw bad('bad-tn', 'מספר מעקב: אותיות באנגלית, ספרות ומקף (4–40)'); }
+  const note = input.note === undefined ? undefined : O.txt(input.note, 200, 'bad-note', 'הערה');
+  const db = w.db, ref = db.doc('aexo/' + id), rref = db.doc('aexr/' + id);
+  let out;
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const o = mine(w, s);
+    const L = o.lines.map((l) => Object.assign({}, l, { sh: Object.assign({}, l.sh) }));
+    let idx;
+    if (input.i === undefined) idx = L.map((_, k) => k);
+    else { if (!isInt(input.i) || input.i < 0 || input.i >= L.length) throw bad('bad-line', 'שורה לא תקינה'); idx = [input.i]; }
+    const now = Date.now(), h = Array.isArray(o.h) ? o.h.slice() : [];
+    for (const k of idx) {
+      const l = L[k];
+      if (input.st !== undefined && l.sh.st === 'arr' && input.st !== 'arr' && !w.mgr) throw deny('arr-mgr', 'המוצר סומן "הגיע" – רק מנהל משנה');
+      const e = { i: k, at: now, by: w.uid, name: w.name };
+      if (input.st !== undefined && input.st !== l.sh.st) { e.st = input.st; l.sh.st = input.st; }
+      if (tn !== undefined && tn !== l.sh.tn) { e.tn = tn; l.sh.tn = tn; }
+      if (note !== undefined && note !== l.sh.note) { e.note = note; l.sh.note = note; }
+      if (e.st === undefined && e.tn === undefined && e.note === undefined) continue;
+      l.sh.at = now; l.sh.by = w.uid;
+      if (e.st === 'arr') { l.arrAt = now; l.arrBy = w.uid; }
+      else if (e.st !== undefined) { delete l.arrAt; delete l.arrBy; }
+      h.push(e);
+    }
+    tx.update(ref, { lines: L, h: h.slice(-H_MAX), upd: now });
+    tx.update(rref, { sh: L.map((l) => l.sh.st), upd: now });
+    out = { ok: true, o: id, sh: L.map((l) => ({ st: l.sh.st, tn: l.sh.tn, note: l.sh.note })) };
+  });
+  return out;
+}
+
+// =====================================================================================
+// aexList({ st?, mine? }) – עובד: רק שלו; מנהל: הכול (mine:true – רק שלו). החדשות קודם, עד 300.
+// aexGet({ id }) – בקשה + קנייה (אם יש) + יומן (50 אחרונים)
+// =====================================================================================
+const row = (s) => {
+  const d = s.data();
+  return { id: s.id, st: d.st, by: d.by, byName: d.byName || '', br: d.br, n: firstN(d), cnt: (d.lines || []).length, est: d.est, apr: d.apr, need: d.need, why: d.why || null,
+    paid: d.done ? d.done.paid : null, o: d.o || null, sh: d.sh || null, over: !!d.over, at: d.at, upd: d.upd };
+};
+async function aexList(request) {
+  const w = await who(request);
+  const input = inputObject(request);
+  O.onlyKeys(input, ['st', 'mine']);
+  if (input.st !== undefined && !Object.keys(ST_HE).includes(input.st)) throw bad('bad-st', 'מצב לא מוכר');
+  if (input.mine !== undefined && typeof input.mine !== 'boolean') throw bad('bad-field', 'mine: כן / לא');
+  let q = w.db.collection('aexr');
+  if (!w.mgr || input.mine) q = q.where('by', '==', w.uid);
+  if (input.st) q = q.where('st', '==', input.st);
+  const s = await q.limit(LIST_MAX).get();
+  return { L: s.docs.map(row).sort((a, b) => b.at - a.at), mgr: w.mgr };
+}
+async function aexGet(request) {
+  const w = await who(request);
+  const input = inputObject(request);
+  O.onlyKeys(input, ['id']);
+  const id = O.reqIdOf({ reqId: input.id });
+  const r = mine(w, await w.db.doc('aexr/' + id).get());
+  const [os, ls] = await Promise.all([r.o ? w.db.doc('aexo/' + r.o).get() : null, w.db.collection(`aexr/${id}/log`).orderBy('t', 'desc').limit(50).get()]);
+  const req = Object.assign({ id }, r);
+  delete req.res;
+  return { req, ord: os && os.exists ? Object.assign({ id: os.id }, os.data()) : null, log: ls.docs.map((d) => d.data()), mgr: w.mgr };
+}
+
+const FNS = { aexReq, aexAct, aexStart, aexDone, aexShip, aexList, aexGet };
+const wrap = (name, fn) => T.scoped(async (request) => {
+  try { return await fn(request); } catch (e) {
+    if (e instanceof HttpsError) throw e;
+    logger.error(`aex: ${name} failed`, { reason: 'internal', name: e && e.name, code: e && e.code, msg: String(e && e.message).slice(0, 200) });
+    throw new HttpsError('internal', 'שגיאה בפעולה. נסו שוב.', { reason: 'internal' });
+  }
+});
+for (const [k, fn] of Object.entries(FNS)) exports[k] = onCall({}, wrap(k, fn));
+// לבדיקות (לא נספר כפונקציה). HOOK.send – שליחת התראה מדומה בבדיקות בתוך התהליך
+Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ urlOf, lineIn, linesIn, split, amtsIn, overOf, HOOK, AEX_HOSTS, SHIP, SHIP_HE, ST_HE, OVER_PCT }, FNS) });

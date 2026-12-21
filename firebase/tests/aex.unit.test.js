@@ -81,3 +81,45 @@ describe('aex – monKey (שעון ישראל)', () => {
     assert.equal(A.monKey(Date.UTC(2026, 11, 31, 21, 0)), '2026-12');
   });
 });
+
+// אליאקספרס סבב 1 שלב D (21.12.2026): הפונקציות הטהורות של aex-req.js – קישור, שורה, חלוקת סכום, קנייה חריגה
+describe('aex-req – קישור ושורה', () => {
+  let R;
+  before(() => { R = require('../functions/aex-req.js')._core; });
+  const bad = (fn, reason) => assert.throws(fn, (e) => e && e.details && e.details.reason === reason);
+  it('קישור: רק https של אליאקספרס (הדומיין או תת־דומיין); כל השאר נדחה', () => {
+    for (const u of ['https://www.aliexpress.com/item/1005006123456789.html', 'https://he.aliexpress.com/item/1.html', 'https://a.aliexpress.com/_mK1', 'https://aliexpress.ru/item/1.html', 'https://www.aliexpress.us/item/1.html']) assert.ok(R.urlOf(u).startsWith('https://'), u);
+    for (const u of ['http://www.aliexpress.com/item/1.html', 'https://aliexpress.com.evil.io/x', 'https://evilaliexpress.com/x', 'https://www.alipay.com/x', 'https://login.alibaba.com/', 'https://aliexpress.com@evil.io/', 'https://u:p@www.aliexpress.com/', 'https://www.aliexpress.com:8443/x', 'javascript:alert(1)', 'intent://x', 'aliexpress.com/item/1', '', 5, null, 'https://' + 'a'.repeat(1000) + '.aliexpress.com/']) bad(() => R.urlOf(u), 'bad-url');
+  });
+  it('שורה: כמות שלמה 1–999, מחיר ליחידה ≥ 1 אגורה, est = מחיר × כמות; שם או קישור חובה; מוצר מהקטלוג רק "למלאי"', () => {
+    const l = R.lineIn({ url: 'https://www.aliexpress.com/item/1.html', qty: 3, unit: 1990, var: 'אדום, XL', stock: true, pid: 'p1' });
+    assert.deepEqual([l.n, l.qty, l.unit, l.est, l.var, l.stock, l.pid], ['מוצר מאליאקספרס', 3, 1990, 5970, 'אדום, XL', true, 'p1']);
+    assert.equal(R.lineIn({ n: 'כבל', qty: 1, unit: 1 }).stock, false);
+    for (const q of [0, -1, 1.5, 1000, '2', null]) bad(() => R.lineIn({ n: 'x', qty: q, unit: 100 }), 'bad-qty');
+    for (const u of [0, -100, 10.5, '100', NaN, 10000001]) bad(() => R.lineIn({ n: 'x', qty: 1, unit: u }), 'bad-amount');
+    bad(() => R.lineIn({ qty: 1, unit: 100 }), 'bad-name');
+    bad(() => R.lineIn({ n: 'x', qty: 1, unit: 100, pid: 'p1' }), 'bad-line');
+    bad(() => R.lineIn({ n: 'x', qty: 1, unit: 100, stock: 'yes' }), 'bad-line');
+    bad(() => R.lineIn({ n: 'x', qty: 1, unit: 100, price: 1 }), 'bad-field');
+    bad(() => R.lineIn({ n: '4580 1234 5678 9012', qty: 1, unit: 100 }), 'card-like');
+    bad(() => R.linesIn([]), 'bad-lines');
+    bad(() => R.linesIn(new Array(31).fill({ n: 'x', qty: 1, unit: 1 })), 'bad-lines');
+  });
+  it('חלוקת הסכום ששולם לשורות לפי המשוער – סכום מדויק, בלי שגיאת עיגול', () => {
+    const L = [{ est: 1000 }, { est: 2000 }, { est: 3000 }];
+    assert.deepEqual(R.split(6001, L), [1000, 2000, 3001]);
+    const s = R.split(1000, [{ est: 1 }, { est: 1 }, { est: 1 }]);
+    assert.equal(s.reduce((a, b) => a + b, 0), 1000);
+    assert.deepEqual(R.amtsIn([{ i: 1, amt: 30 }, { i: 0, amt: 70 }], 100, [{ est: 1 }, { est: 1 }]), [70, 30]);
+    bad(() => R.amtsIn([{ i: 0, amt: 70 }, { i: 1, amt: 20 }], 100, [{ est: 1 }, { est: 1 }]), 'bad-amount');
+    bad(() => R.amtsIn([{ i: 0, amt: 70 }, { i: 0, amt: 30 }], 100, [{ est: 1 }, { est: 1 }]), 'bad-line');
+    bad(() => R.amtsIn([{ i: 0, amt: -1 }], 100, [{ est: 1 }]), 'bad-amount');
+  });
+  it('קנייה חריגה: יותר מ-5% מעל המאושר; בדיוק 5% – לא', () => {
+    assert.equal(R.overOf(10500, 10000), null);
+    assert.deepEqual(R.overOf(10501, 10000), { why: 'pct', pct: 5.01, apr: 10000, paid: 10501 });
+    assert.equal(R.overOf(9000, 10000), null);
+    assert.equal(R.overOf(10000, 10000), null);
+    assert.equal(R.overOf(50, 0).why, 'pct');
+  });
+});
