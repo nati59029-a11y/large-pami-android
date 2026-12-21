@@ -50,7 +50,8 @@ import java.util.regex.Pattern;
  *   close()   closes the screen (if open)
  *   logout()  -> { ok, n, left, sites }   the "disconnect" button: deletes the cookies (every allowed domain, every sub-domain
  *             and first path segment that was opened in this screen - kept in SharedPreferences), the site storage of those
- *             origins and the WebView cache. n = login items found, left = items still there after the deletion.
+ *             origins and the WebView cache. n = login items found, left = items still there after a wait and a second
+ *             try (-1 = not known).
  *   event "order" { url }    the PATH of an AliExpress page matched one of the `watch` patterns ("order placed" - a HINT only)
  *
  * Login: the cookies are KEPT between openings and app restarts (CookieManager, flushed on close) - unlike PayBrowser.
@@ -61,10 +62,12 @@ import java.util.regex.Pattern;
  *  - Leaving them (main frame) is allowed ONLY from an AliExpress payment page (payPage: alipay / alipayplus or a
  *    checkout / payment path) - that starts a "payment flow" (the bank 3-D Secure pages).
  *    Inside the flow (current page outside AliExpress) only redirects / not-tapped moves go on; a tapped link to a third
- *    site is blocked. Coming back to an allowed host ends the flow. Everything else is blocked
+ *    site is blocked. Coming back to an allowed host ends the flow, and so do FLOW_MAX_PAGES pages outside AliExpress or
+ *    FLOW_MAX_MS (flowLive). A payment page = Alipay / Alipay+ or a whole path segment checkout / payment / pay / cashier /
+ *    confirm on AliExpress (PAY_RE). Everything else is blocked
  *    (also a redirect from a regular AliExpress page: ads, affiliate and share links).
- *  - A page that still arrives outside AliExpress without a flow (a form POST, which shouldOverrideUrlLoading never sees)
- *    is stopped right away (arrive()). The rules are pure static functions (nav / arrive), with a JS copy in
+ *  - A page that still arrives outside AliExpress without a flow (a form POST, which shouldOverrideUrlLoading never sees),
+ *    or that is not https, is stopped every time (arrive()) and the screen goes back (or reloads the start address). The rules are pure static functions (nav / arrive), with a JS copy in
  *    www/aex-browser.js and a shared case table (firebase/tests/aex-nav-cases.json).
  *  - The address bar shows a host outside AliExpress in a warning colour (never hidden).
  *
@@ -87,13 +90,16 @@ public class ShopBrowserPlugin extends Plugin {
     static final String[] ALLOWED_EXACT = { "login.alibaba.com", "passport.alibaba.com" };
     /** Sub-domains that logout() always clears, also when they were never opened here. */
     private static final String[] LOGOUT_SUBS = { "", "www.", "he.", "m.", "login.", "passport.", "acs.", "shoppingcart.", "trade.", "order." };
-    static final String PAY_RE = "/(checkout|payment|pay|cashier|confirm)";
+    static final String PAY_RE = "/(checkout|payment|pay|cashier|confirm)(?=[/._?-]|$)"; // a whole path segment (not /payload, /confirmation)
     private static final Pattern PAY_PAGE = Pattern.compile("(?i)" + PAY_RE);
     private static final String PREFS = "lp_shop_browser";
     private static final String PREF_PAGES = "pages";
     private static final int MAX_PAGES = 200;
     /** nav() / arrive() results */
     static final int BLOCK = 0, KEEP = 1, FLOW = 2, HOME = 3;
+    /** A payment flow ends after this many pages outside AliExpress, or this long (then outside pages are blocked). */
+    static final int FLOW_MAX_PAGES = 8;
+    static final long FLOW_MAX_MS = 15L * 60 * 1000;
     private static final Pattern ORDER_VAL = Pattern.compile("^[A-Za-z0-9,_-]{1,64}$");
 
     private Dialog dialog;
@@ -108,7 +114,11 @@ public class ShopBrowserPlugin extends Plugin {
     private boolean flow;      // inside a payment flow (bank pages), started only from an AliExpress payment page
     private String curHost;    // the page now shown (main frame)
     private String curPath;
-    private String stopped;    // the last address stopped by arrive() (its later page events are ignored)
+    private int flowPages;     // pages outside AliExpress in the current flow
+    private long flowAt;       // when the current flow started (elapsed real time)
+    private String startUrl;   // the address the screen was opened at (fallback when there is no page to go back to)
+    private String stopped;    // the last address stopped by arrive() - only to show the message once
+    private boolean backing;   // a goBack / reload after a stop is on its way
     private java.util.Set<String> pages; // https://host[/first-segment] opened in this screen (for logout), lazy
 
     @PluginMethod
@@ -166,53 +176,91 @@ public class ShopBrowserPlugin extends Plugin {
         getActivity().runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                java.util.Set<String> found = new java.util.HashSet<>();
-                java.util.Set<String> left = new java.util.HashSet<>();
-                java.util.Set<String> urls = logoutUrls();
+                final java.util.Set<String> found = new java.util.HashSet<>();
+                final java.util.Set<String> urls = logoutUrls();
+                final java.util.Set<String> origins = new java.util.HashSet<>();
+                final CookieManager cm;
                 try {
-                    CookieManager cm = CookieManager.getInstance();
-                    for (String url : urls) {
-                        java.util.List<String> names = cookieNames(cm.getCookie(url));
-                        if (names.isEmpty()) continue;
-                        Uri u = Uri.parse(url);
-                        String host = u.getHost();
-                        String path = u.getPath() == null || u.getPath().length() < 2 ? null : u.getPath();
-                        java.util.List<String> doms = parentDomains(host);
-                        for (String name : names) {
-                            found.add(siteOf(host) + "|" + name);
-                            for (int pi = 0; pi < (path == null ? 1 : 2); pi++) {
-                                String gone = name + "=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=" + (pi == 0 ? "/" : path);
-                                cm.setCookie(url, gone);                       // host-only cookie
-                                cm.setCookie(url, gone + "; Secure");
-                                for (String dom : doms) {                       // domain cookies (this host and its parents)
-                                    cm.setCookie(url, gone + "; Domain=" + dom);
-                                    cm.setCookie(url, gone + "; Domain=" + dom + "; Secure");
-                                }
-                            }
-                        }
-                    }
+                    cm = CookieManager.getInstance();
+                    wipe(cm, urls, found);
                     cm.flush();
-                    for (String url : urls) {                                   // what is still there
-                        for (String name : cookieNames(cm.getCookie(url))) left.add(siteOf(Uri.parse(url).getHost()) + "|" + name);
-                    }
-                    java.util.Set<String> origins = new java.util.HashSet<>();
                     for (String url : urls) origins.add("https://" + Uri.parse(url).getHost());
                     WebStorage ws = WebStorage.getInstance();
                     for (String o : origins) ws.deleteOrigin(o);                // localStorage / IndexedDB / cache storage of these origins
                     WebView tmp = web != null ? web : new WebView(getContext());
                     tmp.clearCache(true);                                       // the WebView disk cache (shared; only cached files)
                     if (tmp != web) tmp.destroy();
-                    JSObject r = new JSObject();
-                    r.put("ok", left.isEmpty());
-                    r.put("n", found.size());
-                    r.put("left", left.size());
-                    r.put("sites", origins.size());
-                    call.resolve(r);
                 } catch (Exception e) {
                     call.reject("logout failed");
+                    return;
                 }
+                // the cookie store applies the deletions asynchronously: count what is left only after a short wait,
+                // and if something is left, delete once more and count again (left = still there after the second try)
+                final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+                h.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            if (count(cm, urls) == 0) { done(call, found.size(), 0, origins.size()); return; }
+                            wipe(cm, urls, found);
+                            cm.flush();
+                        } catch (Exception e) { call.reject("logout failed"); return; }
+                        h.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                int left;
+                                try { left = count(cm, urls); } catch (Exception e) { left = -1; }  // -1 = not known
+                                done(call, found.size(), left, origins.size());
+                            }
+                        }, LOGOUT_WAIT_MS);
+                    }
+                }, LOGOUT_WAIT_MS);
             }
         });
+    }
+
+    private static final long LOGOUT_WAIT_MS = 600;
+
+    private static void done(PluginCall call, int n, int left, int sites) {
+        JSObject r = new JSObject();
+        r.put("ok", left == 0);
+        r.put("n", n);
+        r.put("left", left);
+        r.put("sites", sites);
+        call.resolve(r);
+    }
+
+    /** Expires every cookie name found for these addresses (host-only and domain cookies, path "/" and the first segment). */
+    private static void wipe(CookieManager cm, java.util.Set<String> urls, java.util.Set<String> found) {
+        for (String url : urls) {
+            java.util.List<String> names = cookieNames(cm.getCookie(url));
+            if (names.isEmpty()) continue;
+            Uri u = Uri.parse(url);
+            String host = u.getHost();
+            String path = u.getPath() == null || u.getPath().length() < 2 ? null : u.getPath();
+            java.util.List<String> doms = parentDomains(host);
+            for (String name : names) {
+                found.add(siteOf(host) + "|" + name);
+                for (int pi = 0; pi < (path == null ? 1 : 2); pi++) {
+                    String gone = name + "=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=" + (pi == 0 ? "/" : path);
+                    cm.setCookie(url, gone);                       // host-only cookie
+                    cm.setCookie(url, gone + "; Secure");
+                    for (String dom : doms) {                       // domain cookies (this host and its parents)
+                        cm.setCookie(url, gone + "; Domain=" + dom);
+                        cm.setCookie(url, gone + "; Domain=" + dom + "; Secure");
+                    }
+                }
+            }
+        }
+    }
+
+    /** How many login items (allowed domain + cookie name) are still there. */
+    private static int count(CookieManager cm, java.util.Set<String> urls) {
+        java.util.Set<String> left = new java.util.HashSet<>();
+        for (String url : urls) {
+            for (String name : cookieNames(cm.getCookie(url))) left.add(siteOf(Uri.parse(url).getHost()) + "|" + name);
+        }
+        return left.size();
     }
 
     /** Every allowed domain with the usual sub-domains, plus every page opened here (host + first path segment). */
@@ -311,8 +359,11 @@ public class ShopBrowserPlugin extends Plugin {
         seen.clear();
         order = false;
         flow = false;
+        flowPages = 0;
         curHost = null;
         curPath = null;
+        stopped = null;
+        backing = false;
 
         final Dialog d = new Dialog(getActivity(), android.R.style.Theme_DeviceDefault_NoActionBar);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -450,19 +501,19 @@ public class ShopBrowserPlugin extends Plugin {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
-                if (view == web) shown(url);
+                if (view == web) shown(url, true);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                if (view == web) shown(url);
+                if (view == web) shown(url, false);
             }
 
             @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 super.doUpdateVisitedHistory(view, url, isReload); // single-page sites change the address without a page load
-                if (view == web) shown(url);
+                if (view == web) shown(url, false);
             }
         });
         root.addView(w, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -512,15 +563,17 @@ public class ShopBrowserPlugin extends Plugin {
         dialog = d;
         web = w;
         d.show();
-        shown(start.toString());
-        w.loadUrl(start.toString());
+        startUrl = start.toString();
+        shown(startUrl, true);
+        w.loadUrl(startUrl);
     }
 
     /** true = do not load. See the class comment and nav(). */
     private boolean block(Uri u, boolean mainFrame, boolean gesture, boolean redirect) {
-        int r = nav(u == null ? null : u.getScheme(), u == null ? null : u.getHost(), mainFrame, gesture, redirect, curHost, curPath, flow);
-        if (r == FLOW) flow = true;
-        else if (r == HOME) flow = false;
+        // the link would add one more page outside AliExpress
+        boolean live = flowLive(flow, flowPages + 1, flowAt, android.os.SystemClock.elapsedRealtime());
+        int r = nav(u == null ? null : u.getScheme(), u == null ? null : u.getHost(), mainFrame, gesture, redirect, curHost, curPath, live);
+        if (mainFrame) setFlow(r, live);
         if (r != BLOCK) return false;
         if (mainFrame && u != null && "https".equalsIgnoreCase(u.getScheme())) note();
         return true;
@@ -530,6 +583,23 @@ public class ShopBrowserPlugin extends Plugin {
         try {
             Toast.makeText(getContext(), "קישור מחוץ לאליאקספרס לא נפתח כאן", Toast.LENGTH_SHORT).show();
         } catch (Exception ignored) { /* no toast */ }
+    }
+
+    /** FLOW / HOME result -> the flow state (a new flow starts its page count and clock). */
+    private void setFlow(int r, boolean live) {
+        if (r == FLOW) {
+            if (!live) { flowPages = 0; flowAt = android.os.SystemClock.elapsedRealtime(); }
+            flow = true;
+        } else if (r == HOME) {
+            flow = false;
+            flowPages = 0;
+        }
+    }
+
+    /** Pure: is a payment flow still on, counting `pages` pages outside AliExpress (including a new one)?
+     *  At most FLOW_MAX_PAGES pages and FLOW_MAX_MS since it started. */
+    static boolean flowLive(boolean flow, int pages, long startedMs, long nowMs) {
+        return flow && pages <= FLOW_MAX_PAGES && nowMs - startedMs >= 0 && nowMs - startedMs <= FLOW_MAX_MS;
     }
 
     /** Pure: may the main frame move from (curHost, curPath) to a link (scheme, host)? BLOCK / KEEP / FLOW / HOME. */
@@ -559,27 +629,39 @@ public class ShopBrowserPlugin extends Plugin {
         return path != null && PAY_PAGE.matcher(path).find();
     }
 
-    /** Updates the address line, the payment flow state, and checks the "order placed" patterns (AliExpress paths only). */
-    private void shown(String url) {
+    /** Updates the address line, the payment flow state, and checks the "order placed" patterns (AliExpress paths only).
+     *  started = onPageStarted (counts a page of the payment flow). Every BLOCK stops the page again (safe to repeat). */
+    private void shown(String url, boolean started) {
+        if (url == null || "about:blank".equals(url)) return; // our own fallback page
         Uri u = null;
-        try { u = url == null ? null : Uri.parse(url); } catch (Exception ignored) { /* none */ }
-        if (u == null || u.getHost() == null) return;
-        if (!isHttps(u)) return;                              // about:blank and the like
-        if (url.equals(stopped)) return;
-        String host = u.getHost().toLowerCase();
-        String path = u.getPath() == null ? "" : u.getPath();
-        int a = arrive(host, curHost, curPath, flow);
+        try { u = Uri.parse(url); } catch (Exception ignored) { /* none */ }
+        boolean https = isHttps(u);
+        String host = https ? u.getHost().toLowerCase() : null; // not https (http:, data:, blob: ...) -> BLOCK
+        String path = https && u.getPath() != null ? u.getPath() : "";
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean live = flowLive(flow, started ? flowPages + 1 : flowPages, flowAt, now); // a started page is one more
+        int a = arrive(host, curHost, curPath, live);
         if (a == BLOCK) {                                     // arrived outside AliExpress without a payment flow: stop
             if (web != null) {
                 web.stopLoading();
-                if (web.canGoBack()) web.goBack();
+                boolean again = url.equals(stopped);
+                if (!again) note();                           // the message once per address
+                stopped = url;
+                if (!backing || url.equals(web.getUrl())) {   // go to a safe page (once, or again if the stopped page is still shown)
+                    backing = true;
+                    if (web.canGoBack() && !again) web.goBack();
+                    else web.loadUrl(startUrl != null ? startUrl : "about:blank");
+                }
             }
-            stopped = url;
-            note();
+            if (live) { flow = false; flowPages = 0; }        // a stop also ends the flow
             return;
         }
+        if (a == FLOW && !live) { flowPages = 0; flowAt = now; } // a new flow (form POST from the payment page)
+        if (a == FLOW && started) flowPages++;
         stopped = null;
+        backing = false;
         flow = a == FLOW;
+        if (a == HOME) flowPages = 0;
         curHost = host;
         curPath = path;
         boolean ok = a == HOME;
@@ -647,9 +729,12 @@ public class ShopBrowserPlugin extends Plugin {
         offer = null;
         watch.clear();
         flow = false;
+        flowPages = 0;
         curHost = null;
         curPath = null;
         stopped = null;
+        backing = false;
+        startUrl = null;
         savePages();
         if (w != null) {
             try {

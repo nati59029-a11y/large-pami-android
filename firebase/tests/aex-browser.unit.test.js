@@ -60,10 +60,15 @@ describe('ShopBrowserPlugin.java – אבטחה', () => {
     for (const x of ['aliyuncs', 'aliyun.com', 'alicdn', 'mmstat', 'taobao']) assert.equal(JAVA.includes(x) || JS.includes(x), false, x);
   });
   it('הניווט עובר דרך הפונקציות הטהורות nav/arrive; אין היתר כללי להפניה', () => {
-    assert.match(JAVA, /private boolean block\([^)]*\) \{\s*int r = nav\(/);
-    assert.match(JAVA, /int a = arrive\(host, curHost, curPath, flow\);/);
+    assert.match(JAVA, /private boolean block\([^)]*\) \{\s*(boolean live = flowLive\([^;]*;\s*)?int r = nav\(/);
+    assert.match(JAVA, /int a = arrive\(host, curHost, curPath, live\);/);
     assert.equal(/if \(redirect \|\| !gesture\) return false;/.test(JAVA), false);
     assert.match(JAVA, /p\.matcher\(path\)\.find\(\)/); // "ההזמנה בוצעה" – מול הנתיב בלבד
+    assert.equal(/url\.equals\(stopped\)\) return/.test(JAVA), false); // כל BLOCK עוצר שוב
+    assert.equal(/if \(!isHttps\(u\)\) return;/.test(JAVA), false);  // לא https – לא מדלגים (נחסם)
+    assert.match(JAVA, /static final int FLOW_MAX_PAGES = 8;/);
+    assert.match(JAVA, /static final long FLOW_MAX_MS = 15L \* 60 \* 1000;/);
+    assert.match(JS, /FLOW_MAX_PAGES=8,FLOW_MAX_MS=15\*60\*1000/);
   });
 });
 
@@ -129,7 +134,7 @@ describe('aex-browser.js – התנהגות', () => {
     const { A } = load(null);
     const C = JSON.parse(fs.readFileSync(path.join(__dirname, 'aex-nav-cases.json'), 'utf8')).cases;
     assert.ok(C.length >= 20);
-    for (const c of C) assert.equal(A[c.fn](...c.a), A.R[c.want], c.why);
+    for (const c of C) assert.equal(A[c.fn](...c.a), typeof c.want === 'boolean' ? c.want : A.R[c.want], c.why);
   });
   it('urlOk: רק אליאקספרס / עליפיי / התחברות עליבאבא', () => {
     const { A } = load(null);
@@ -141,6 +146,7 @@ describe('aex-browser.js – התנהגות', () => {
     assert.match(await msg({ ok: true, n: 3, left: 0 }), /התנתקת מאליאקספרס.*נמחקו 3/);
     assert.match(await msg({ ok: true, n: 0, left: 0 }), /לא נמצאה/);
     assert.match(await msg({ ok: false, n: 3, left: 1 }), /לא נמחקו \(1\)/);
+    assert.match(await msg({ ok: false, n: 3, left: -1 }), /אי אפשר לוודא/);
     const { A, msgs } = load({ logout: async () => { throw new Error('x'); } });
     assert.equal(await A.logout(), null);
     assert.match(msgs[0], /נכשלה/);
