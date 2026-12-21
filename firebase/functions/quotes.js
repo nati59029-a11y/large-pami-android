@@ -179,7 +179,7 @@ function rawOf(items) {
   if (!Array.isArray(items) || !items.length) throw pre('qt-bad', 'ההצעה פגומה (אין פריטים)');
   return items.map((it) => {
     const o = { qty: it.qty, price: it.price };
-    if (it.pid) o.pid = it.pid;
+    if (it.pid) { o.pid = it.pid; if (it.nc === true) o.nc = true; }
     else { o.n = it.n; if (typeof it.c === 'number') o.c = it.c; if (it.lb) o.lb = it.lb; if (it.sup) o.sup = it.sup; }
     if (it.dk === 'pct' || it.dk === 'cust') { o.dk = it.dk; o.lp = it.lp; if (it.dk === 'pct') o.dp = it.dp; } // 16.12.2026: נבדק שוב ב-rawItems / priceRun / discFix
     return o;
@@ -196,6 +196,7 @@ async function today(db, w, d, raw, custId) {
   raw.forEach((x) => {
     if (!x.pid || !pd.get(x.pid)) return; // מוצר שנמחק – createCore ידחה (no-prod)
     const it = { pid: x.pid, n: String(pd.get(x.pid).name || '').slice(0, 80), qty: x.qty, price: x.price };
+    if (x.nc === true) it.nc = true;
     try { O.priceRun(sw, [it], [x], pc, pd, d.br, costs, null); } catch (e) {
       const r = e && e.details && e.details.reason;
       if (r !== 'price-floor') throw e;

@@ -27,9 +27,9 @@ const rAll=p=>Object.values(p&&p.r||{}).reduce((s,v)=>s+(typeof v==='number'?v:0
 const av=(p,br)=>{const r=p&&p.r&&typeof p.r==='object'&&typeof p.r[br]==='number'?p.r[br]:0;return n3(q(p,br)-r)};
 const avAll=p=>n3(qAll(p)-rAll(p));
 const unitP=(p,br)=>{const v=p&&p.bp&&typeof p.bp==='object'?p.bp[br]:undefined;return typeof v==='number'?v:(+(p&&p.price)||0)};
-const ctoOf=p=>p&&p.cto===true&&Number.isInteger(p.ct)&&p.ct>=2?p.ct:0;
+const ctoOf=p=>p&&Number.isInteger(p.ct)&&p.ct>=2?p.ct:0;
 const wsOf=D=>!!(D&&D.custId&&D.wholesale===true);
-const priceOf=(D,p)=>{try{const b=window.__obBiz;if(b&&b.defOf&&D)return b.defOf(D,p.id)}catch(e){}return unitP(p,D&&D.br)};
+const priceOf=(D,p,nc)=>{try{const b=window.__obBiz;if(b&&b.defOf&&D)return b.defOf(D,p.id,false,!!nc)}catch(e){}return unitP(p,D&&D.br)};
 const catNm=id=>{const c=(O.C||[]).find(x=>x.id===id);return c?c.name:''};
 
 /* ---------- אינדקס וחיפוש ---------- */
@@ -38,7 +38,7 @@ const ix=()=>{if(IX.src!==O.P){IX.src=O.P;IX.idx=PMx.index((O.P||[]).filter(p=>p
 // מה שהלקוח הזה קנה בעבר – מההזמנות שכבר נטענו (O.L, עד 500 האחרונות)
 const boughtOf=D=>{const id=D&&D.custId||'';if(!id)return new Set();if(BT.k===id&&BT.L===O.L)return BT.s;const s=new Set();(O.L||[]).forEach(o=>{if(o.custId===id)(o.items||[]).forEach(it=>{if(it&&it.pid)s.add(it.pid)})});BT.k=id;BT.L=O.L;BT.s=s;return s};
 const stockTxt=(p,D)=>hasBr()?(D&&D.br?'זמין ב'+esc(brNm(D.br))+': '+av(p,D.br)+' · ':'')+'סה״כ זמין '+avAll(p):'זמין: '+av(p,NB);
-const hitH=(r,D,sup)=>{const p=r.p,ct=ctoOf(p);
+const hitH=(r,D,sup)=>{const p=r.p,ct=D&&D.custId&&D.wholesale===true?ctoOf(p):0; // 21.12.2026: קרטון – ללקוח סיטונאי בלבד
  const info=[sup&&p.sup?'ספק: '+esc(p.sup):'',r.k==='al'?'שם קודם: '+esc(r.n):r.k==='bc'?'לפי ברקוד':r.k==='sku'?'לפי קוד פריט':'',p.cat?esc(catNm(p.cat))+(p.sub?' / '+esc(catNm(p.sub)):''):'',p.pk?'במארז '+p.pk:'',ct?'בקרטון '+ct+' מארזים':'',stockTxt(p,D)].filter(Boolean).join(' · ');
  return `<button type="button" class="li" data-a="oxAdd" data-id="${esc(p.id)}"><div class="m"><b>${esc(p.name)}</b>${typeof window.__opOn==='function'&&window.__opOn(p,D)?' <span class="tag">מבצע</span>':''}${r.b?' <span class="tag t1">קנה בעבר</span>':''}${typeof p.lin==='number'&&Date.now()-p.lin<WEEK?' <span class="tag">הגיע השבוע</span>':''}${ct?' <span class="tag">נמכר בקרטון</span>':''}<small>${info}</small></div><b class="a">${ils(priceOf(D,p))}</b></button>`};
 // 5.12.2026: מוצר עם מבצע פעיל, ללקוח פרטי (ord-promo.js, window.__opOn) – לפני כל השאר, חוץ מספק שנכתב בחיפוש (מיזוג 6.12.2026). // סדר עדיפות (29.11.2026, בקשת בעל הפרויקט): 1. הלקוח קנה בעבר  2. לקוח עסקי – "נמכר רק בקרטון סגור"  3. הגיע בשבוע האחרון (p.lin)  4. יש במלאי
@@ -69,13 +69,13 @@ const LBTN='<button type="button" class="btn g s w" data-a="osOpen">＋ רשימ
 
 /* ---------- רשימה חופשית ---------- */
 const S={t:'',in:null,L:null,r:null,busy:0};
-const opQ=(l,p,ws)=>{const n=l.qty0==null?1:l.qty0,ct=p&&Number.isInteger(p.ct)&&p.ct>=2?p.ct:0;if(p&&ws&&p.cto===true&&ct)return{q:n,cto:true};if(l.unit==='ct')return ct?{q:n3(n*ct),conv:ct}:{q:n,noCt:true};return{q:n}};
-const lineOf=x=>Object.assign({raw:x.raw,name:x.name,qty0:x.qty,unit:x.unit,pid:x.pid,by:x.by,alts:x.alts||[]},{q:String(x.q==null?(x.qty==null?1:x.qty):x.q),cto:!!x.cto,conv:x.conv||0,noCt:!!x.noCt});
+const opQ=(l,p,ws)=>{const n=l.qty0==null?1:l.qty0,ct=p&&Number.isInteger(p.ct)&&p.ct>=2?p.ct:0;if(p&&ws&&ct&&l.unit==='pk')return Number.isInteger(n/ct)&&n>0?{q:n/ct,cto:true}:{q:n,nc:true};/* נכתב "חבילות" – כמו opQty בשרת */if(p&&ws&&ct)return{q:n,cto:true};if(l.unit==='ct')return ct?{q:n3(n*ct),conv:ct}:{q:n,noCt:true};return{q:n}};
+const lineOf=x=>Object.assign({raw:x.raw,name:x.name,qty0:x.qty,unit:x.unit,pid:x.pid,by:x.by,alts:x.alts||[]},{q:String(x.q==null?(x.qty==null?1:x.qty):x.q),cto:!!x.cto,nc:!!x.nc,conv:x.conv||0,noCt:!!x.noCt});
 ACT.osOpen=()=>{if(!O.draft)return;if(!S.L)S.t=S.t||'';go('osList')};
 V.osList=()=>{const T='רשימה חופשית';if(!on())return{t:T,h:'<div class="empty">אין לך הרשאה להזמנות</div>'};const D=O.draft;if(!D)return{t:T,h:'<div class="empty">אין הזמנה פתוחה. פתחו הזמנה חדשה.</div>'};
  const top=`<div class="card"><label class="f"><span>הדביקו רשימה או הודעת ווטסאפ – שורה לכל מוצר, עם כמות</span><textarea data-i="osT" rows="6" maxlength="4000" style="width:100%;box-sizing:border-box" placeholder="5 קרטונים כוסות&#10;צלחות עמוקות 3&#10;מפיות">${esc(S.t)}</textarea></label>
  <div class="row"><button type="button" class="btn grow" data-a="osRun"${S.busy?' disabled':''}>זהה מוצרים</button><label class="btn g grow" style="text-align:center">צילום רשימה<input type="file" accept="image/*" data-c="osImg" style="display:none"></label></div>
- <p class="note" style="margin:6px 0 0">הזיהוי הרגיל חינמי. זיהוי חכם (AI) – רק לשורות שלא זוהו, ורק אחרי שתאשרו.${wsOf(D)?' <b>לקוח עסקי:</b> במוצר "נמכר בקרטון" הכמות היא בקרטונים.':''}</p></div>`;
+ <p class="note" style="margin:6px 0 0">הזיהוי הרגיל חינמי. זיהוי חכם (AI) – רק לשורות שלא זוהו, ורק אחרי שתאשרו.${wsOf(D)?' <b>לקוח עסקי:</b> במוצר שיש לו כמות בקרטון, הכמות היא בקרטונים. "ללא קרטון" בוחרים אחר כך בשורת ההזמנה.':''}</p></div>`;
  if(S.busy)return{t:T,s:'מזהה…',h:top+'<div class="empty">מזהה…</div>'};
  if(!S.L)return{t:T,s:'זיהוי מוצרים מרשימה',h:top};
  return{t:T,s:'בדקו, תקנו ואשרו',h:top+resH(D)}};
@@ -85,9 +85,9 @@ function resH(D){const L=S.L,r=S.r||{},ws=wsOf(D);
  const rows=L.map((l,i)=>{if(l.del)return '';const p=l.pid?prod(l.pid):null,bad=!p&&!l.free,ai=p&&l.by==='ai';
   const tag=p?(ai?'<span class="tag" style="color:'+CHK+';border-color:'+CHK+'">זוהה ב-AI – לבדוק</span>':l.by==='user'?'<span class="tag">נבחר ידנית</span>':'<span class="tag t1">זוהה</span>'):l.free?'':'<span class="tag" style="color:'+BAD+';border-color:'+BAD+'">לא זוהה – בחרו מוצר</span>';
   const alts=l.alts.filter(a=>prod(a.id)).slice(0,5).map(a=>`<button type="button" class="chip${l.pid===a.id?' on':''}" data-a="osPick" data-n="${i}" data-id="${esc(a.id)}" aria-pressed="${l.pid===a.id}">${esc(prod(a.id).name)}${a.k==='al'&&a.al?' <small>(שם קודם: '+esc(a.al)+')</small>':''}</button>`).join('');
-  const cto=p&&ws&&ctoOf(p);
+  const nc=p&&ws&&l.nc,cto=p&&ws&&!nc&&ctoOf(p);
   return `<div class="card" style="margin:6px 0${bad?';border:2px solid '+BAD:ai?';border:2px solid '+CHK:l.free?';border:2px solid '+BAD:''}">
-  <small class="note">כתוב: "${esc(l.raw)}"</small><div style="margin:2px 0"><b>${p?esc(p.name):l.free?esc(l.name):'—'}</b> ${tag}${cto?' <span class="tag">נמכר בקרטון ('+cto+' מארזים)</span>':''}</div>
+  <small class="note">כתוב: "${esc(l.raw)}"</small><div style="margin:2px 0"><b>${p?esc(p.name):l.free?esc(l.name):'—'}</b> ${tag}${cto?' <span class="tag">נמכר בקרטון ('+cto+' מארזים)</span>':nc?' <span class="tag">ללא קרטון – מחיר חנות</span>':''}</div>
   ${l.free?`<p style="color:${BAD};font-weight:700;margin:4px 0">אזהרה: המוצר לא קיים במלאי. ייכנס כשורה חופשית – בלי מלאי, ומחיר ממלאים ידנית.</p>`:''}
   ${alts||!p?`<div class="chips scroll-x" role="group" aria-label="בחירת מוצר" style="margin:4px 0">${alts}${p?'':`<button type="button" class="chip${l.free?' on':''}" data-a="osFree" data-n="${i}" aria-pressed="${!!l.free}">מוצר לא קיים – שורה חופשית</button>`}</div>`:''}
   <div class="row" style="align-items:flex-end"><label class="f grow"><span>כמות${cto?' (קרטונים)':''}</span><input data-i="osQ" data-n="${i}" inputmode="decimal" value="${esc(l.q)}"></label><button type="button" class="btn g s" data-a="osDel" data-n="${i}">הסר</button></div>
@@ -114,13 +114,13 @@ CHG.osImg=async el=>{const f=el.files&&el.files[0];el.value='';if(!f)return;if(!
   const L=(o&&Array.isArray(o.lines)?o.lines:[]).filter(x=>x&&typeof x.name==='string'&&x.name.trim()).slice(0,60).map(x=>({name:x.name.trim().slice(0,120),qty:typeof x.qty==='number'&&x.qty>0?x.qty:null,unit:['u','pk','ct'].includes(x.unit)?x.unit:null}));
   if(!L.length)throw new Error('לא נמצאו שורות בצילום');S.t=L.map(x=>(x.qty!=null?x.qty+' ':'')+(x.unit==='ct'?'קרטון ':'')+x.name).join('\n');S.busy=0;await parse({lines:L},false)}
  catch(e){S.busy=0;err(e);if(cur().v==='osList')rerender()}};
-ACT.osPick=el=>{const l=S.L&&S.L[+el.dataset.n],p=prod(el.dataset.id);if(!l||!p)return;l.pid=p.id;l.by='user';l.free=0;Object.assign(l,{cto:0,conv:0,noCt:false},opQ(l,p,wsOf(O.draft)));l.q=String(l.q);rerender()};
+ACT.osPick=el=>{const l=S.L&&S.L[+el.dataset.n],p=prod(el.dataset.id);if(!l||!p)return;l.pid=p.id;l.by='user';l.free=0;Object.assign(l,{cto:0,nc:false,conv:0,noCt:false},opQ(l,p,wsOf(O.draft)));l.q=String(l.q);rerender()};
 ACT.osFree=el=>{const l=S.L&&S.L[+el.dataset.n];if(!l)return;l.free=l.free?0:1;l.pid=null;rerender()};
 ACT.osDel=el=>{const l=S.L&&S.L[+el.dataset.n];if(l){l.del=1;rerender()}};
 ACT.osClr=()=>{S.t='';S.in=null;S.L=null;S.r=null;S.aiDone=0;rerender()};
 ACT.osAdd=()=>{const D=O.draft;if(!D||!S.L)return;const add=S.L.filter(l=>!l.del&&(l.pid&&prod(l.pid)||l.free)),skip=S.L.filter(l=>!l.del&&!l.pid&&!l.free).length;
  const doIt=()=>{for(const l of add){const v=num(l.q),qn=String(v>0?n3(v):1);
-   if(l.pid){const p=prod(l.pid),ex=D.items.find(it=>it.pid===p.id&&!it.gk);if(ex)ex.qty=String(n3((num(ex.qty)||0)+num(qn)));else D.items.push({pid:p.id,qty:qn,price:String(priceOf(D,p)),auto:1})}
+   if(l.pid){const p=prod(l.pid),nc=l.nc&&wsOf(D),ex=D.items.find(it=>it.pid===p.id&&!it.gk&&!!it.nc===!!nc);if(ex)ex.qty=String(n3((num(ex.qty)||0)+num(qn)));else D.items.push(Object.assign({pid:p.id,qty:qn,price:String(priceOf(D,p,nc)),auto:1},nc?{nc:true}:{}))}
    else D.items.push({n:String(l.name||l.raw).slice(0,80),qty:qn,price:''})}
   ACT.osClr();if(cur().v==='osList')NAV.pop();rerender();toast('נוספו '+add.length+' שורות להזמנה');
   if(window.__oxWsChg)window.__oxWsChg(D,D.wholesale===true)}; // ord-biz: מחירי הלקוח (קבוע ← סיטונאי ← רגיל) על השורות החדשות

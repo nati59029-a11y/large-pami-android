@@ -279,7 +279,13 @@ describe('"טופל": תצוגה מקדימה → אשר והפק', () => {
     assert.equal((await pv(base.concat([{ pid: 'pY', q: 1 }]), MGR)).status, 'OK');
     // 3. קרטונים שלמים: הגדלה ל-7 / מוצר חדש בכמות 1 – נדחים; 12 – מותר, ct מחושב
     assert.equal((await pv([base[0], Object.assign({}, base[1], { q: 7 })])).reason, 'cto-qty');
-    assert.equal((await pv(base.concat([{ pid: 'pK', q: 1 }]))).reason, 'cto-qty');
+    // 21.12.2026: מוצר חדש בכמות שאינה קרטון שלם = "ללא קרטון" במחיר חנות (לפני מע"מ), לא נדחה
+    { const pk = await get(`b/${A}/prod/pK`), L = (await ok(pv(base.concat([{ pid: 'pK', q: 1 }])))).lines[2]; assert.equal(L.p, Math.round(pk.price / 1.18 * 100) / 100); }
+    // הזמנה שנפתחה ללקוח פרטי (inc) – לא נכפים קרטונים ולא מוצגים קרטונים
+    await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ vm: 'inc' }));
+    { const L = (await ok(pv([base[0], Object.assign({}, base[1], { q: 5 })], MGR))).lines[1]; assert.deepEqual([L.q, L.u || ''], [5, '']); }
+    { const L = (await ok(pv([base[0], base[1]], MGR))).lines[1]; assert.deepEqual([L.q, L.u || ''], [6, '']); }
+    await prep((d) => d.doc(`b/${A}/ord/${id}`).update({ vm: 'ex' }));
     // 6. לקוח חסום – עובד נדחה
     await prep((d) => d.doc(`b/${A}/cust/${WS}`).update({ blk: true }));
     assert.equal((await pv(base)).reason, 'cust-blocked');
