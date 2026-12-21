@@ -408,6 +408,10 @@ const titleOf = (doc) => (doc.bt === 'patur' && DT_PATUR[doc.t]) || DT[doc.t] ||
 const docName = (doc, v) => `${titleOf(doc)} ${doc.no}${v ? ' (מבוטל)' : ''}.pdf`;
 const shDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
 const ag2 = (a) => PDF.moneyAg(a);
+// נוסח המייל: "מצורף" לשמות בלשון זכר (חשבון, זיכוי, סיכום), "מצורפת" לשאר (קבלה, חשבונית)
+const attTxt = (t) => (/^(חשבון |זיכוי|סיכום)/.test(String(t || '')) ? 'מצורף' : 'מצורפת');
+// ₪ אחרי הסכום – כך הוא מוצג נכון בטקסט עברי
+const amtHe = (s) => String(s || '').replace(/^(-?)₪\s*(.+)$/, '$1$2 ₪');
 // "זיכוי לחשבונית מס מספר 12" / "... לחשבונית מס קבלה מספר 7 (טיוטה)" – מהמזהה של חשבונית החיוב ({t}{D|O}{no}, ar-doc.docId)
 // החלטה 31: "הוחזר ללקוח: זיכוי באשראי, ₪X" – על מסמך הזיכוי
 const RFN = { card: 'זיכוי באשראי', cash: 'החזר מזומן', transfer: 'החזר בהעברה בנקאית', chq: 'החזר בצ׳ק', other: 'החזר – אחר' };
@@ -495,7 +499,7 @@ async function sendDoc(db, w, doc, ch, to, auto, buf, cfg, isVoid, deps) {
     const lk = await AF.mkLink({ biz: w.bizId, id: ARD.fileOf(doc.id, isVoid), n: docName(doc, isVoid) });
     return S.sendWa(db, { to, tpl: { name: tpl, lang: 'he', params: [nm, String(doc.no), amt] }, link: lk.url, fileName: docName(doc, isVoid), auto, by: w.uid, token: sv(WA_ACCESS_TOKEN), now, send: deps && deps.send });
   }
-  const text = `שלום ${nm},\nמצורף/ת ${title} מס׳ ${doc.no} על סך ${amt}.${doc.draft ? '\n(טיוטה – לא מסמך רשמי)' : ''}${deps && deps.note ? '\n' + deps.note : ''}\n${cfg.name || ''}`;
+  const text = `שלום רב${nm ? ' ל' + nm : ''},\n\n${attTxt(title)} ${title} מס׳ ${doc.no} על סך ${amtHe(amt)}.${doc.draft ? '\n(טיוטה – לא מסמך רשמי)' : ''}${deps && deps.note ? '\n' + deps.note : ''}\n\nתודה רבה,\n${cfg.name || ''}`;
   return S.sendMail(w.bizId, { to, subject: `${title} ${doc.no}${cfg.name ? ' – ' + cfg.name : ''}`, text, replyTo: cfg.mail, fromName: cfg.name || '', pdf: buf, fileName: docName(doc, isVoid), by: w.uid, now }, deps && deps.mail);
 }
 async function docRecord(db, id, recs) {
@@ -1269,7 +1273,7 @@ async function arStatement(request) {
         const tpl = cfg.wt && TPL_RE.test(String(cfg.wt.st || '')) ? cfg.wt.st : '';
         if (!tpl) r = { ch, to: t, at: Date.now(), ok: false, why: 'no-tpl' };
         else { const lk = await AF.mkLink({ biz: w.bizId, id: f, n: st.name }); r = await S.sendWa(db, { to: t, tpl: { name: tpl, lang: 'he', params: [st.doc.cust.name, st.doc.title, ag2(out.bal)] }, link: lk.url, fileName: st.name, auto: false, by: w.uid, token: sv(WA_ACCESS_TOKEN), now: Date.now() }); }
-      } else r = await S.sendMail(w.bizId, { to: t, subject: `${st.doc.title}${cfg.name ? ' – ' + cfg.name : ''}`, text: `שלום ${st.doc.cust.name},\nמצורף/ת ${st.doc.title}.${st.doc.draft ? '\n(כולל מסמכי טיוטה – לא רשמיים)' : ''}\n${cfg.name || ''}`, replyTo: cfg.mail, fromName: cfg.name || '', pdf: st.buf, fileName: st.name, by: w.uid, now: Date.now() });
+      } else r = await S.sendMail(w.bizId, { to: t, subject: `${st.doc.title}${cfg.name ? ' – ' + cfg.name : ''}`, text: `שלום רב${st.doc.cust.name ? ' ל' + st.doc.cust.name : ''},\n\n${attTxt(st.doc.title)} ${st.doc.title}.${st.doc.draft ? '\n(כולל מסמכי טיוטה – לא רשמיים)' : ''}\n\nתודה רבה,\n${cfg.name || ''}`, replyTo: cfg.mail, fromName: cfg.name || '', pdf: st.buf, fileName: st.name, by: w.uid, now: Date.now() });
       out.sent.push(Object.assign({}, r, { by: w.uid }));
     }
     await mark.update({ r: { sent: out.sent } });
