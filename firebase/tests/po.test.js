@@ -204,6 +204,23 @@ describe('הצעות להשלמת מלאי ורף מינימום', () => {
   });
 });
 
+// אליאקספרס סבב 1 שלב G1 (21.12.2026): קליטה שהחזירה את המלאי ל-≥ מינימום סוגרת התראת מלאי חסר פתוחה (lowq) – אחרי הקליטה, בלי להכשיל אותה
+describe('קליטה סוגרת התראת מלאי חסר (G1)', () => {
+  it('pA (יש 2, מינימום 5) – קליטת קרטון (4) ← 6 ≥ 5 ← done; pB (יש 10, מינימום 20) – 15 עדיין מתחת ← נשארת open; בלי התראה – לא נוצר מסמך', async () => {
+    await prep(async (d) => {
+      await d.doc(`b/${A}/prod/pA`).set({ minQ: { br1: 5 } }, { merge: true });
+      await d.doc(`b/${A}/prod/pB`).set({ min: { '*': 20 } }, { merge: true });
+      for (const p of ['pA', 'pB']) await d.doc(`b/${A}/lowq/${p}_br1`).set({ pid: p, br: 'br1', n: p, q: 1, min: 5, st: 'open', at: 1, push: false });
+    });
+    const id = (await ok(mk())).id; await ok(call('poAct', MGR, { id, act: 'approve' }));
+    await ok(call('poRecv', E1, { id, reqId: rid(), lines: [{ i: 0, qty: 1 }, { i: 1, qty: 5 }] }));
+    const a = await get(`b/${A}/lowq/pA_br1`), b = await get(`b/${A}/lowq/pB_br1`);
+    assert.deepEqual([a.st, a.q, a.dBy], ['done', 6, 'poRecv']);
+    assert.equal(b.st, 'open');
+    assert.equal((await coll(`b/${A}/lowq`)).length, 2);
+  });
+});
+
 // 3.12.2026 (החלטת בעל העסק): קליטה מול הזמנת רכש גוברת – תמחור חשבונית של אותו ספק לא מעלה שוב את המלאי של מה שנקלט (porx, pricing.js piFinish / piPoRx)
 describe('קליטה מול הזמנת רכש גוברת על תמחור חשבונית', () => {
   async function received() {

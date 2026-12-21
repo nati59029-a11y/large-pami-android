@@ -421,6 +421,8 @@ cp android-plugin/LiveUpdatePlugin.java $J/LiveUpdatePlugin.java
 cp android-plugin/ShareInPlugin.java $J/ShareInPlugin.java
 cp android-plugin/BiometricLockPlugin.java $J/BiometricLockPlugin.java
 cp android-plugin/PayBrowserPlugin.java $J/PayBrowserPlugin.java
+# AliExpress payment screen inside the app (21.12.2026): www/aex-browser.js
+cp android-plugin/ShopBrowserPlugin.java $J/ShopBrowserPlugin.java
 cp android-plugin/PushGatePlugin.java $J/PushGatePlugin.java
 # 360 stitching (stage 21c): OpenCV core (no Android code) + the Capacitor plugin
 cp android-plugin/PanoStitchCore.java $J/PanoStitchCore.java
@@ -455,6 +457,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ShareInPlugin.class);
         registerPlugin(BiometricLockPlugin.class);
         registerPlugin(PayBrowserPlugin.class);
+        // AliExpress payment screen (search/cart are in the app; only paying happens on the AliExpress page)
+        registerPlugin(ShopBrowserPlugin.class);
         // Push: tells the screens whether this APK was built with google-services.json (without it push stays off)
         registerPlugin(PushGatePlugin.class);
         // 360 stitching with OpenCV (arm64-v8a only; elsewhere isAvailable() -> ok:false and the JS stitching is used)

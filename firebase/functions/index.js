@@ -297,6 +297,12 @@ Object.assign(exports, require('./ord-fin'));
 Object.assign(exports, require('./ord-rsv'));
 // רכש מספקים (3.12.2026, פרק 10): poSave, poAct, poRecv, poImg, poList, poGet, poSuggest, poMin, poPdf – po.js
 Object.assign(exports, require('./po'));
+// אליאקספרס סבב 1 שלב B (21.12.2026): aexCfgGet, aexCfgSet, aexUserSet, aexUsers, aexMe – הגדרות, רמות ותקרות לכל עובד. aex.js
+Object.assign(exports, require('./aex'));
+// אליאקספרס סבב 1 שלב D (21.12.2026): aexReq, aexAct, aexStart, aexDone, aexShip, aexList, aexGet – בקשת קנייה, אישור, רישום אחרי תשלום, מעקב משלוח. aex-req.js
+Object.assign(exports, require('./aex-req'));
+// אליאקספרס סבב 1 שלב F (21.12.2026): aexLed (תור ההוצאות לרישום במכשיר המנהל), aexRet (החזרה / בעיה / זיכוי), aexDue (מתוזמנת – תזכורת לפתוח מחלוקת). aex-fin.js
+Object.assign(exports, require('./aex-fin'));
 // משלוחים ואספקות (3.12.2026, פרק 7): dlvSave, dlvSt, dlvImg, dlvPf, dlvDay, dlvOrd, dlvCfg – dlv.js
 Object.assign(exports, require('./dlv'));
 // עמלות עובדים (3.12.2026, פרק 11): commCfg, commRep, commMine, commClose, commSetEmp – comm.js
@@ -400,6 +406,10 @@ Object.assign(exports, require('./grp-plus'));
 Object.assign(exports, require('./tasks-push'));
 // אישור חוסרים (27.11.2026): hsPush / hsPushB – התראה למנהלים ולעובדים עם hsA על חוסר חדש שממתין לאישור (st 'pend'). בלי שליחה בשבת ובחג (hs-push.js). לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./hs-push'));
+// מלאי חסר (אליאקספרס סבב 1 שלב G1, 21.12.2026): lowqPush / lowqPushB – התראה כשמכירה בקופה חצתה את המינימום; lowqList / lowqDone. lowq-push.js
+Object.assign(exports, require('./lowq-push'));
+// הצעת מינימום לפי קצב מכירות (אליאקספרס סבב 1 שלב G2, 21.12.2026): aexMinSug, aexMinSet – מנהל בלבד, כותב minQ[br]. min-sug.js
+Object.assign(exports, require('./min-sug'));
 // דיווח יומי (16.11.2026): drSubmit, drMgr, drSetCfg (מנהל), drSetCap (מנהל־על), drRemind (מתוזמנת, us-central1 בלבד). daily-rep.js + lib/dr-core.js. לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./daily-rep'));
 // קופה (POS) שלב 0 (17.11.2026): posCfg, posCfgSet (מנהל / מנהל־על), posDev (קופות: הוספה, רישום מכשיר, פרישה, השבתה), posSale (שלד מכירה עם reqId).

@@ -152,6 +152,8 @@ async function cnt(request) {
     });
     const s1 = await r.get();
     const done = s1.get('done') || {};
+    const upP = todo.filter((pid) => typeof done[pid] === 'number' && done[pid] > 0);
+    if (upP.length) await require('./lib/stock-min').closeSafe(db, upP, br, 'cnt'); // 21.12.2026 (G1): ספירה שהעלתה את המלאי – סגירת התראות מלאי חסר; לא זורק
     const left = Object.keys(s1.get('c') || {}).filter((pid) => done[pid] === undefined).length;
     if (!left && s1.get('st') !== 'done') {
       const vals = Object.values(done);

@@ -1036,3 +1036,117 @@ describe('8.12.2026 – עיגול מזומן ו"לכבוד" בזיכוי', () =
     assert.equal(R(r2), 'ok'); assert.equal(r2.r.custName, undefined);
   });
 });
+
+// ---------------------------------------------------------------------------------
+// אליאקספרס סבב 1 שלב G1 (21.12.2026): התראת מלאי חסר – lowq/{pid}_{br} נכתב בתוך המכירה רק כשהיא חוצה את המינימום (lib/stock-min.js)
+describe('G1 – התראת מלאי חסר אחרי מכירה בקופה (lowq)', () => {
+  beforeEach(seed);
+  const ret = (o) => Object.assign({ reqId: reqId(), dev: 'K1', inst: INST1, why: 'לא מתאים', tag: true }, o);
+
+  it('מכירה שחוצה (5→3, מינימום 4) ← מסמך אחד open; מכירה נוספת (3→2) ← אותו מסמך, בלי שינוי; ברירת המחדל push', async () => {
+    await set('prod/p1', { minQ: { b1: 4 } }, true);
+    const s1 = await sell(CASH, { lines: [L({ qty: 2 })], pays: [{ m: 'cash', amt: 9980 }] });
+    let L1 = await all('lowq');
+    assert.equal(L1.length, 1);
+    const a = L1[0];
+    assert.deepEqual([a._id, a.pid, a.br, a.n, a.q, a.min, a.st, a.push, a.sale], ['p1_b1', 'p1', 'b1', 'מטען', 3, 4, 'open', true, s1.id]); // inv.minAlert ברירת מחדל push (21.12.2026)
+    await sell(CASH);
+    L1 = await all('lowq');
+    assert.equal(L1.length, 1);
+    assert.deepEqual([L1[0].q, L1[0].at, L1[0].sale], [3, a.at, s1.id]);
+    assert.deepEqual((await get('prod/p1')).q, { b1: 2 }); // המלאי עצמו – כמו תמיד
+  });
+
+  it('רף מ-prod.min (רכש מספקים) – גם עובד; inv.minAlert = push ← push:true', async () => {
+    await set('poscfg/main', { inv: { minAlert: 'push' } }, true);
+    await set('prod/pa', { min: { '*': 49 } }, true);
+    await sell(CASH, { lines: [L({ pid: 'pa', n: 'צלחת', unit: 1250, qty: 2 })], pays: [{ m: 'cash', amt: 2500 }] });
+    const L1 = await all('lowq');
+    assert.deepEqual(L1.map((x) => [x._id, x.q, x.min, x.push]), [['pa_b1', 48, 49, true]]);
+  });
+
+  it('inv.minAlert = off ← אין מסמך; מוצר בלי מינימום ← אין; תוצאת המכירה זהה', async () => {
+    await set('poscfg/main', { inv: { minAlert: 'off' } }, true);
+    await set('prod/p1', { minQ: { b1: 4 } }, true);
+    const r = await sell(CASH, { lines: [L({ qty: 2 })], pays: [{ m: 'cash', amt: 9980 }] });
+    assert.equal(r.gross, 9980);
+    assert.equal((await all('lowq')).length, 0);
+    await set('poscfg/main', { inv: { minAlert: 'app' } }, true);
+    await sell(CASH, { lines: [L({ pid: 'pa', n: 'צלחת', unit: 1250, qty: 40 })], pays: [{ m: 'cash', amt: 50000 }] });
+    assert.equal((await all('lowq')).length, 0);
+    await set('prod/pa', { minQ: { b1: 9 } }, true); // 10 → 8 עם 'app' שנשמר בעסק: נפתחת, בלי push
+    await sell(CASH, { lines: [L({ pid: 'pa', n: 'צלחת', unit: 1250, qty: 2 })], pays: [{ m: 'cash', amt: 2500 }] });
+    assert.deepEqual((await all('lowq')).map((x) => [x._id, x.push]), [['pa_b1', false]]);
+  });
+
+  it('תקרה: 25 מוצרים שחוצים במכירה אחת – 20 בטרנזקציה ו-5 אחרי השמירה; כולם open עם אותה מכירה, המכירה עצמה תקינה', async () => {
+    await prep(async (d) => {
+      const b = d.batch();
+      for (let i = 0; i < 25; i++) b.set(d.doc(P('prod/z' + i)), { name: 'פריט ' + i, price: 10, q: { b1: 5 }, minQ: { b1: 4 }, cat: 'c1' });
+      await b.commit();
+    });
+    const lines = Array.from({ length: 25 }, (_, i) => L({ pid: 'z' + i, n: 'פריט ' + i, unit: 1000, qty: 2 }));
+    const r = await sell(CASH, { lines, pays: [{ m: 'cash', amt: 50000 }] });
+    assert.equal(r.gross, 50000);
+    const Lq = await all('lowq');
+    assert.equal(Lq.length, 25);
+    assert.ok(Lq.every((x) => x.st === 'open' && x.sale === r.id && x.q === 3 && x.min === 4), JSON.stringify(Lq.slice(0, 2)));
+    assert.equal((await get('prod/z24')).q.b1, 3);
+  });
+
+  it('התראה שנשארה פתוחה (המלאי עלה בדרך שלא סגרה) + חציה חוזרת ← המסמך מתעדכן למכירה החדשה (sale / at) – הטריגר שולח שוב', async () => {
+    await set('prod/p1', { minQ: { b1: 4 } }, true);
+    const s1 = await sell(CASH, { lines: [L({ qty: 2 })], pays: [{ m: 'cash', amt: 9980 }] });
+    const a = await get('lowq/p1_b1');
+    await set('prod/p1', { q: { b1: 6 } }, true); // עלייה ישירה במסד – בלי סגירה
+    assert.equal((await get('lowq/p1_b1')).st, 'open');
+    const s2 = await sell(CASH, { lines: [L({ qty: 3 })], pays: [{ m: 'cash', amt: 14970 }] });
+    const b = await get('lowq/p1_b1');
+    assert.deepEqual([b.st, b.q, b.sale], ['open', 3, s2.id]);
+    assert.notEqual(b.sale, s1.id); assert.ok(b.at >= a.at);
+    const G = require('../functions/lowq-push.js')._core;
+    assert.equal(G.fresh(a, b, b.at), true);
+  });
+
+  it('תנועות מלאי אחרות סוגרות: הכנסת מלאי (stockIn), ועריכת מוצר כשהרף כבר לא בתוקף (saveProduct)', async () => {
+    await prep((d) => d.doc('b/' + A).set({ org: { v: 1, branches: [{ id: 'b1', name: 'סניף 1', on: true, sig: [] }], banks: [], cards: [] } }, { merge: true }));
+    const X = require('../functions/index.js');
+    const run = async (fn, uid, data) => { try { return { ok: true, r: await X[fn].run(req(uid, data)) }; } catch (e) { return { ok: false, reason: e.details && e.details.reason, msg: e.message }; } };
+    await set('prod/p1', { minQ: { b1: 4 } }, true);
+    await sell(CASH, { lines: [L({ qty: 2 })], pays: [{ m: 'cash', amt: 9980 }] });
+    let r = await run('stockIn', MGR, { br: 'b1', lines: [{ pid: 'p1', qty: 1 }], reqId: reqId() });
+    assert.equal(R(r), 'ok', r.msg);
+    assert.equal((await get('lowq/p1_b1')).st, 'done');
+    assert.equal((await get('lowq/p1_b1')).dBy, 'in');
+    await set('prod/pa', { minQ: { b1: 49 } }, true);
+    await sell(CASH, { lines: [L({ pid: 'pa', n: 'צלחת', unit: 1250, qty: 2 })], pays: [{ m: 'cash', amt: 2500 }] });
+    assert.equal((await get('lowq/pa_b1')).st, 'open');
+    await set('prod/pa', { minQ: { b1: 10 } }, true); // הרף ירד – 48 כבר לא מתחת
+    r = await run('saveProduct', MGR, { id: 'pa', name: 'צלחת', price: 12.5 });
+    assert.equal(R(r), 'ok', r.msg);
+    assert.deepEqual([(await get('lowq/pa_b1')).st, (await get('lowq/pa_b1')).dBy], ['done', 'prod']);
+  });
+
+  it('החזרה שמחזירה את המלאי ל-≥ מינימום ← done; מכירה שחוצה שוב ← open מחדש', async () => {
+    await set('prod/p1', { minQ: { b1: 4 } }, true);
+    const s1 = await sell(CASH, { lines: [L({ qty: 2 })], pays: [{ m: 'cash', amt: 9980 }] });
+    assert.equal((await get('lowq/p1_b1')).st, 'open');
+    const r = await call('posReturn', LEAD, ret({ sale: s1.id, items: [{ i: 0, qty: 1 }] }));
+    assert.equal(R(r), 'ok', r.msg);
+    const d = await get('lowq/p1_b1');
+    assert.deepEqual([d.st, d.q, d.dBy], ['done', 4, 'posret']);
+    const s2 = await sell(CASH);
+    const d2 = await get('lowq/p1_b1');
+    assert.deepEqual([d2.st, d2.q, d2.sale], ['open', 3, s2.id]);
+  });
+
+  it('החזרה שעדיין מתחת למינימום – נשארת open; החזרה של מוצר בלי התראה – לא יוצרת מסמך', async () => {
+    await set('prod/p1', { minQ: { b1: 5 } }, true);
+    const s1 = await sell(CASH, { lines: [L({ qty: 3 })], pays: [{ m: 'cash', amt: 14970 }] });
+    assert.equal(R(await call('posReturn', LEAD, ret({ sale: s1.id, items: [{ i: 0, qty: 1 }] }))), 'ok');
+    assert.equal((await get('lowq/p1_b1')).st, 'open');
+    const s2 = await sell(CASH, { lines: [L({ pid: 'pa', n: 'צלחת', unit: 1250 })], pays: [{ m: 'cash', amt: 1250 }] });
+    assert.equal(R(await call('posReturn', LEAD, ret({ sale: s2.id, items: [{ i: 0, qty: 1 }] }))), 'ok');
+    assert.equal(await get('lowq/pa_b1'), null);
+  });
+});
