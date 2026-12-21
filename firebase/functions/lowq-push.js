@@ -115,12 +115,40 @@ async function who(request) {
 const noKeys = (input, keys) => { for (const k of Object.keys(input)) if (!keys.includes(k)) throw bad('bad-input', 'קלט לא תקין'); };
 const pub = (s) => { const d = s.data(); return { id: s.id, pid: d.pid || '', br: d.br || '_', n: d.n || '', q: isNum(d.q) ? d.q : null, min: isNum(d.min) ? d.min : null, at: d.at || 0 }; };
 
-// lowqList() → { L:[{ id, pid, br, n, q, min, at }], mgr } – פתוחות, החדשות קודם (עד 300)
+// G2 (21.12.2026) "להזמין שוב": כשאליאקספרס דלוק – לכל שורה עם קנייה קודמת (aexl/{pid}) ax = { n, url?, at, way }.
+//   way = הכמות בשורה של המוצר בקנייה האחרונה (aexo/{aexl.o}) שעוד לא סומנה "הגיע" (בדרך); 0 אם הגיעה / לא נמצאה. unit = מחיר ליחידה שם (אגורות), אם יש. תוספת בלבד – שדות קיימים לא משתנים.
+//   כשל בקריאה – הרשימה חוזרת בלי ax (לא מכשיל).
+async function withAx(w, L) {
+  if (!L.length || !aexOn(w.biz)) return;
+  try {
+    const pids = [...new Set(L.map((x) => x.pid).filter(isId))];
+    if (!pids.length) return;
+    const ls = await w.db.getAll(...pids.map((p) => w.db.doc('aexl/' + p)));
+    const ax = new Map();
+    ls.forEach((s, i) => { if (s.exists) ax.set(pids[i], s.data()); });
+    const oids = [...new Set([...ax.values()].map((a) => a.o).filter(isId))];
+    const os = oids.length ? await w.db.getAll(...oids.map((o) => w.db.doc('aexo/' + o))) : [];
+    const om = new Map(os.filter((s) => s.exists).map((s) => [s.id, s.data()]));
+    for (const x of L) {
+      const a = ax.get(x.pid);
+      if (!a) continue;
+      const o = isId(a.o) ? om.get(a.o) : null;
+      const ol = o && Array.isArray(o.lines) ? o.lines.filter((l) => l && l.pid === x.pid) : [];
+      const way = ol.filter((l) => !l.arrAt && isNum(l.qty)).reduce((t, l) => t + l.qty, 0);
+      const unit = ol.length && Number.isInteger(ol[0].unit) && ol[0].unit > 0 ? ol[0].unit : null;
+      x.ax = Object.assign({ n: String(a.n || x.n || '').slice(0, 120), at: isNum(a.at) ? a.at : 0, way }, typeof a.url === 'string' ? { url: a.url } : {}, unit ? { unit } : {});
+    }
+  } catch (e) {
+    logger.warn('lowqList: aexl read failed', { name: e && e.name, code: e && e.code });
+  }
+}
+// lowqList() → { L:[{ id, pid, br, n, q, min, at, ax? }], mgr } – פתוחות, החדשות קודם (עד 300)
 async function lowqList(request) {
   const w = await who(request);
   noKeys(inputObject(request), []);
   const q = await w.db.collection('lowq').where('st', '==', 'open').limit(300).get();
   const L = q.docs.map(pub).filter((x) => brOk(w.brs, x.br)).sort((x, y) => y.at - x.at);
+  await withAx(w, L);
   return { L, mgr: w.mgr };
 }
 // lowqDone({ id }) – "טופל": open ← done (by, name). כבר סגורה – בלי שינוי (dup)

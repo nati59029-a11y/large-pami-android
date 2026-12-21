@@ -243,5 +243,9 @@ INP.poMinS=el=>{const q=normS(el.value),P=prods()||[],box=document.getElementByI
 ACT.poMinP=el=>{const p=prodOf(el.dataset.k);if(!p)return;closeDlg();minDlg(p.id,p.name,p.min&&(p.min[Q.sbr]!=null?p.min[Q.sbr]:p.min['*']))};
 FRM.poMinF=f=>{const x=fd(f),v=String(x.min||'').trim()===''?null:num(x.min);if(v!=null&&v<0)return toast('כמות לא תקינה');closeDlg();
  guard(null,async()=>{try{await fnCall('poMin',{pid:x.pid,br:x.br||NB,min:v});toast(v==null?'הרף הוסר':'הרף נשמר');try{const p=prodOf(x.pid);if(p){p.min=Object.assign({},p.min||{});if(v==null)delete p.min[x.br];else p.min[x.br]=v}}catch(e){}Q.sg=null;redraw(/^poSug/)}catch(e){err(e)}})};
+/* G2 (21.12.2026) "להזמין שוב" ממלאי חסר (aex-stock.js): טיוטת הזמנת רכש ממולאת. o = { br, lines:[{ pid, n, qty }] }. false = אין הרשאה */
+window.poCan=()=>on();
+window.poNewWith=o=>{if(!on())return false;o=o||{};const b=o.br&&o.br!==NB&&myBrs().some(x=>x.id===o.br)?o.br:undefined;
+ edNew(Object.assign(b?{br:b}:{},{lines:(o.lines||[]).slice(0,100).map(l=>{const p=prodOf(l.pid)||{};return{pid:l.pid,n:l.n||p.name||'',qty:l.qty==null?'':l.qty,unit:'pk',price:'',pk:p.pk,ct:p.ct}})}));needProds();go('poEd');return true};
 window.__po={Q,ST,waText,units};
 })();

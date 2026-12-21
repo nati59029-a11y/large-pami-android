@@ -406,6 +406,8 @@ Object.assign(exports, require('./tasks-push'));
 Object.assign(exports, require('./hs-push'));
 // מלאי חסר (אליאקספרס סבב 1 שלב G1, 21.12.2026): lowqPush / lowqPushB – התראה כשמכירה בקופה חצתה את המינימום; lowqList / lowqDone. lowq-push.js
 Object.assign(exports, require('./lowq-push'));
+// הצעת מינימום לפי קצב מכירות (אליאקספרס סבב 1 שלב G2, 21.12.2026): aexMinSug, aexMinSet – מנהל בלבד, כותב minQ[br]. min-sug.js
+Object.assign(exports, require('./min-sug'));
 // דיווח יומי (16.11.2026): drSubmit, drMgr, drSetCfg (מנהל), drSetCap (מנהל־על), drRemind (מתוזמנת, us-central1 בלבד). daily-rep.js + lib/dr-core.js. לא מפורסם עד מיזוג ואישור
 Object.assign(exports, require('./daily-rep'));
 // קופה (POS) שלב 0 (17.11.2026): posCfg, posCfgSet (מנהל / מנהל־על), posDev (קופות: הוספה, רישום מכשיר, פרישה, השבתה), posSale (שלד מכירה עם reqId).

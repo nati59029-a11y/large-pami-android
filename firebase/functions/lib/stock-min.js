@@ -108,4 +108,30 @@ async function closeSafe(db, pids, br, by) {
   }
 }
 
-module.exports = { minOf, qOf, crossed, up, lowOf, closeUp, closeSafe, openLate, TX_MAX };
+// הצעת מינימום לפי קצב מכירות (אליאקספרס סבב 1 שלב G2 – 21.12.2026). המנהל מאשר כל הצעה; כאן רק החישוב.
+//   net  = נמכר בקופה (possale, בלי void) פחות הוחזר (posret) בחלון של days ימים אחורה, לסניף אחד.
+//   sug  = ceil(net / days × lead × (1 + SAFE)) – קצב יומי × זמן הגעה (aexcfg.lead, ברירת מחדל 20) + 20% ביטחון. מספר שלם (כמו minQ בקופה).
+//   אין מכירות נטו (0 / שלילי / לא מספר) ← null (אין הצעה). עד SUG_MAX.
+const SUG_DAYS = 30, SUG_SAFE = 0.2, SUG_MAX = 1e6;
+function sugOf(net, days, lead, safe) {
+  const d = isNum(days) && days > 0 ? days : SUG_DAYS;
+  const l = isNum(lead) && lead > 0 ? lead : 20;
+  const k = isNum(safe) && safe >= 0 ? safe : SUG_SAFE;
+  if (!isNum(net) || !(net > 0)) return null;
+  const v = Math.ceil(r3((net / d) * l * (1 + k)) - 1e-9);
+  return Math.min(SUG_MAX, Math.max(1, v));
+}
+// סכימת כמויות לפי מוצר מתוך שורות של מסמכי מכירה / החזרה (possale.lines / posret.lines), רק לסניף br. sign = 1 (מכירה) / -1 (החזרה).
+// עמיד לנתונים חסרים: מסמך בלי lines, שורה בלי pid / עם כמות לא חיובית – מדולגים. מכירה בוטלה (st 'void') – לא נספרת.
+function addQty(acc, docs, br, sign) {
+  for (const d of docs || []) {
+    if (!d || typeof d !== 'object' || (d.br || '_') !== br || d.st === 'void' || !Array.isArray(d.lines)) continue;
+    for (const l of d.lines) {
+      if (!l || typeof l.pid !== 'string' || !ID_RE.test(l.pid) || !isNum(l.qty) || !(l.qty > 0)) continue;
+      acc[l.pid] = r3((acc[l.pid] || 0) + sign * l.qty);
+    }
+  }
+  return acc;
+}
+
+module.exports = { minOf, qOf, crossed, up, lowOf, closeUp, closeSafe, openLate, TX_MAX, sugOf, addQty, SUG_DAYS, SUG_SAFE, SUG_MAX };
