@@ -27,7 +27,7 @@ async function run() {
       if (n === 'lowqList') return { L: window.__L.slice(), mgr: true };
       if (n === 'lowqDone') return { ok: true, id: d.id };
       if (n === 'aexMinSug') return { br: '_', lead: 20, days: 30, safe: 0.2, cut: false, at: 1, L: [
-        { pid: 'p1', n: 'מטען USB-C', q: 2, min: 10, minQ: 10, sold: 47, ret: 2, net: 45, sug: 36 },
+        { pid: 'p1', n: 'מטען USB-C', q: 2, min: 10, minQ: 10, sold: 37, web: 10, ret: 2, net: 45, sug: 36 },
         { pid: 'p3', n: 'סוללות AA', q: 12, min: null, minQ: null, sold: 15, ret: 0, net: 15, sug: 12 },
         { pid: 'p4', n: 'כבל HDMI', q: 1, min: 5, minQ: null, sold: 3, ret: 0, net: 3, sug: 3 }] };
       if (n === 'aexMinSet') return { ok: true, n: d.L.length, same: 0, miss: 0 };
@@ -75,6 +75,9 @@ async function run() {
   await page.evaluate(() => go('aexMinS'));
   await page.waitForSelector('#main [data-a=amsAll]');
   assert.equal(await page.locator('#main [data-a=amsOk]').count(), 3);
+  assert.equal(await page.locator('#main [data-a=amsRej]').count(), 3);
+  assert.match(await page.locator('#main').innerText(), /מהן 10 באתר/);
+  assert.match(await page.locator('#main').innerText(), /מכירות בקופה ובאתר/);
   await page.waitForFunction(() => { const t = document.querySelector('#toast'); return !t || !t.classList.contains('on'); }, null, { timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(3000); // ההודעה של "טופל" נסגרת
   await shot('aex-min-sug.png');
@@ -94,6 +97,11 @@ async function run() {
   await page.waitForFunction(() => window.__calls.filter((c) => c[0] === 'aexMinSet').length === 2);
   assert.deepEqual((await calls('aexMinSet'))[1][1], { L: [{ pid: 'p3', min: 12 }] });
   await page.waitForFunction(() => document.querySelectorAll('#main [data-a=amsOk]').length === 1);
+  // "דחה" – השורה יורדת, ההצעה נשלחת עם op:'rej', הערה על הצעות שנדחו
+  await page.click('#main [data-a=amsRej][data-k=p4]');
+  await page.waitForFunction(() => document.querySelectorAll('#main [data-a=amsOk]').length === 0);
+  assert.deepEqual((await calls('aexMinSet'))[2][1], { op: 'rej', L: [{ pid: 'p4', sug: 3 }] });
+  assert.match(await page.locator('#main').innerText(), /1 הצעות שנדחו לא מוצגות/);
 
   assert.deepEqual(errs, []);
   await browser.close();

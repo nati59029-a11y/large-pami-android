@@ -1,6 +1,7 @@
 /* 21.12.2026 – אליאקספרס, סבב 1 שלב G2: מלאי חסר ו"להזמין שוב", הצעות מינימום לפי קצב מכירות. קובץ עצמאי, נטען אחרי aex-set.js.
    מסכים: V.lowqL – התראות מלאי חסר פתוחות (lowqList): מוצר, סניף, יש / מינימום, "להזמין שוב", "טופל". נפתח גם מלחיצה על התראה k:'lowq' (window.lowqOpen).
-          V.aexMinS – הצעות מינימום (מנהל): aexMinSug לסניף, אישור לשורה / למסומנות (aexMinSet – כותב את "מלאי מינימום" של המוצר בסניף, minQ).
+          V.aexMinS – הצעות מינימום (מנהל): aexMinSug לסניף, אישור לשורה / למסומנות (aexMinSet – כותב את "מלאי מינימום" של המוצר בסניף, minQ),
+            "דחה" לשורה (aexMinSet op:'rej' – ההצעה לא מוצגת 30 יום לאותו מוצר וסניף).
    "להזמין שוב": יש קנייה קודמת מאליאקספרס (ax מהשרת) ומסך הבקשה של שלב E זמין (window.aexNewReq, או הטיוטה של aex-req-ui.js) – טופס בקשה ממולא
      (שם, קישור, מחיר ליחידה מהקנייה הקודמת, כמות, "למלאי", סניף);
      אחרת – הזמנת רכש רגילה ממולאת (window.poNewWith ב-po.js), אם יש הרשאה. כמות מוצעת = מינימום − יש − בדרך (לפחות 1). הכול ניתן לשינוי בטופס.
@@ -65,9 +66,10 @@ async function sLoad(br,force){const k=br||NB;const c=X.s[k];if(c&&(c.ld||(!forc
  catch(e){X.s[k]={err:msg(e)}}redraw(/^aexMinS$/)}
 const sRow=(x,S)=>{const o=S[x.pid]||{on:false,v:String(x.sug)};
  return`<div class="li" style="cursor:default;flex-wrap:wrap;gap:6px"><label style="display:flex;align-items:center;min-height:44px"><input type="checkbox" data-c="amsOn" data-k="${esc(x.pid)}"${o.on?' checked':''} aria-label="סימון ${esc(x.n)}"></label>
- <div class="m" style="min-width:150px;flex:2"><b>${esc(x.n||'מוצר')}</b><small>נמכרו ${esc(n3(x.net))} ב-30 יום${x.ret?` (אחרי ${esc(n3(x.ret))} החזרות)`:''} · יש ${esc(n3(x.q))} · מינימום היום ${x.min==null?'—':esc(n3(x.min))}</small></div>
+ <div class="m" style="min-width:150px;flex:2"><b>${esc(x.n||'מוצר')}</b><small>נמכרו ${esc(n3(x.net))} ב-30 יום${x.web?` (מהן ${esc(n3(x.web))} באתר)`:''}${x.ret?` (אחרי ${esc(n3(x.ret))} החזרות)`:''} · יש ${esc(n3(x.q))} · מינימום היום ${x.min==null?'—':esc(n3(x.min))}</small></div>
  <label class="f" style="flex:1;min-width:90px;margin:0"><small class="note">מינימום מוצע</small><input type="number" inputmode="numeric" min="1" step="1" value="${esc(o.v)}" data-i="amsQ" data-k="${esc(x.pid)}" style="min-height:44px"></label>
- <button class="btn s" data-a="amsOk" data-k="${esc(x.pid)}" style="min-height:44px">אישור</button></div>`};
+ <button class="btn s" data-a="amsOk" data-k="${esc(x.pid)}" style="min-height:44px">אישור</button>
+ <button class="btn s g" data-a="amsRej" data-k="${esc(x.pid)}" style="min-height:44px" aria-label="דחיית ההצעה ל${esc(x.n||'מוצר')}">דחה</button></div>`};
 V.aexMinS=()=>{const T='הצעות מינימום';if(!mgr())return{t:T,h:'<div class="empty">המסך מיועד למנהל</div>'};
  const B=brs();if(B.length&&!B.some(b=>b.id===X.sbr))X.sbr=B[0].id;if(!B.length)X.sbr=NB;
  const k=X.sbr;sLoad(k);const c=X.s[k]||{ld:1};
@@ -75,8 +77,8 @@ V.aexMinS=()=>{const T='הצעות מינימום';if(!mgr())return{t:T,h:'<div 
  if(c.err)return{t:T,h:chips+`<div class="card"><p>${esc(c.err)}</p><button class="btn g" data-a="amsRe">נסה שוב</button></div>`};
  if(!c.d)return{t:T,h:chips+'<div class="empty">מחשב לפי המכירות…</div>'};
  const d=c.d,S=X.sel[k]||{},n=d.L.filter(x=>S[x.pid]&&S[x.pid].on).length;
- return{t:T,s:B.length?bn(k):'',h:`${chips}${note(`החישוב: מכירות בקופה ב-${esc(d.days)} הימים האחרונים פחות החזרות, לפי זמן הגעה של ${esc(d.lead)} ימים (בהגדרות אליאקספרס) + ${esc(Math.round(d.safe*100))}% ביטחון. שום דבר לא משתנה בלי אישור.`)}
- ${d.cut?note('יש הרבה מכירות – החישוב נעשה על חלק מהן.'):''}
+ return{t:T,s:B.length?bn(k):'',h:`${chips}${note(`החישוב: מכירות בקופה ובאתר ב-${esc(d.days)} הימים האחרונים פחות החזרות, לפי זמן הגעה של ${esc(d.lead)} ימים (בהגדרות אליאקספרס) + ${esc(Math.round(d.safe*100))}% ביטחון. שום דבר לא משתנה בלי אישור.`)}
+ ${d.cut?note('יש הרבה מכירות – החישוב נעשה על חלק מהן.'):''}${d.hid?note(`${esc(d.hid)} הצעות שנדחו לא מוצגות (עד 30 יום מהדחייה).`):''}
  ${d.L.length?d.L.map(x=>sRow(x,S)).join('')+`<button class="btn w" data-a="amsAll" style="margin-top:10px;min-height:44px"${n?'':' disabled'}>אישור המסומנים (${n})</button>`:'<div class="empty">אין הצעות חדשות – המינימום תואם את קצב המכירות</div>'}
  <button class="btn g w" data-a="amsRe" style="margin-top:8px">חישוב מחדש</button>
  ${note('המינימום נשמר בשדה "מלאי מינימום" של המוצר בסניף (כמו בעריכת מוצר בקופה). רף של רכש מספקים לא משתנה.')}`}};
@@ -91,6 +93,10 @@ async function save(el,pids){const k=X.sbr||NB,S=X.sel[k]||{},c=X.s[k],L=[];
  await guard(el,async()=>{try{let n=0;for(let i=0;i<L.length;i+=100){const r=await fnCall('aexMinSet',Object.assign({L:L.slice(i,i+100)},k===NB?{}:{br:k}));n+=r.n||0}
   toast(n?`נשמר מינימום ל-${n} מוצרים`:'לא היה שינוי');const D=c.d;D.L=D.L.filter(y=>!pids.includes(y.pid));for(const p of pids)delete S[p];X.L=null;rerender()}catch(e){toast(msg(e))}})}
 ACT.amsOk=el=>save(el,[el.dataset.k]);
+/* "דחה": ההצעה לא תוצג 30 יום לאותו מוצר ולאותו סניף (aexMinSet op:'rej' – נשמר בשרת, עם רישום ביומן המוצר). המינימום של המוצר לא משתנה */
+ACT.amsRej=el=>{const k=X.sbr||NB,pid=el.dataset.k,c=X.s[k],x=c&&c.d&&c.d.L.find(y=>y.pid===pid);if(!x)return;
+ guard(el,async()=>{try{await fnCall('aexMinSet',Object.assign({op:'rej',L:[{pid,sug:x.sug}]},k===NB?{}:{br:k}));
+  c.d.L=c.d.L.filter(y=>y.pid!==pid);c.d.hid=(c.d.hid||0)+1;const S=X.sel[k];if(S)delete S[pid];toast('ההצעה נדחתה ל-30 יום');rerender()}catch(e){toast(msg(e))}})};
 ACT.amsAll=el=>{const S=X.sel[X.sbr||NB]||{},c=X.s[X.sbr||NB];save(el,((c&&c.d&&c.d.L)||[]).filter(x=>S[x.pid]&&S[x.pid].on).map(x=>x.pid))};
 
 /* כניסה למנהל במסך הגדרות אליאקספרס: "מלאי חסר" ו"הצעות מינימום" (לעובדים – כפתור "מלאי חסר (N)" במסך הבית, aex-req-ui.js) */

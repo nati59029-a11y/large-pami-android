@@ -109,7 +109,7 @@ async function closeSafe(db, pids, br, by) {
 }
 
 // הצעת מינימום לפי קצב מכירות (אליאקספרס סבב 1 שלב G2 – 21.12.2026). המנהל מאשר כל הצעה; כאן רק החישוב.
-//   net  = נמכר בקופה (possale, בלי void) פחות הוחזר (posret) בחלון של days ימים אחורה, לסניף אחד.
+//   net  = נמכר בקופה (possale, בלי void) + הזמנות מהאתר (addSite, בלי מבוטלות) פחות הוחזר (posret) בחלון של days ימים אחורה, לסניף אחד.
 //   sug  = ceil(net / days × lead × (1 + SAFE)) – קצב יומי × זמן הגעה (aexcfg.lead, ברירת מחדל 20) + 20% ביטחון. מספר שלם (כמו minQ בקופה).
 //   אין מכירות נטו (0 / שלילי / לא מספר) ← null (אין הצעה). עד SUG_MAX.
 const SUG_DAYS = 30, SUG_SAFE = 0.2, SUG_MAX = 1e6;
@@ -134,4 +134,25 @@ function addQty(acc, docs, br, sign) {
   return acc;
 }
 
-module.exports = { minOf, qOf, crossed, up, lowOf, closeUp, closeSafe, openLate, TX_MAX, sugOf, addQty, SUG_DAYS, SUG_SAFE, SUG_MAX };
+// מכירות מהאתר (21.12.2026, תוספת לבקשת בעל העסק): הזמנה מחנות האינטרנט נכנסת לאפליקציה כ-ord עם src:'site' (site-ord.js → createCore),
+//   שומרת מלאי ומורידה אותו כשהיא יוצאת (orders.js rsvExit, stockLog why:'order'). כאן – סכימת items של הזמנות כאלה לסניף br.
+//   הסניף של שורה = הסניף שממנו יורד המלאי: it.from (שורה מסניף אחר), אחרת ord.br. הזמנה שבוטלה (status 'cancel') – לא נספרת (כמו void בקופה).
+//   הזמנה מהקישור (web-link) / של עובד – לא נספרות (רק חנות האינטרנט). עמיד לנתונים חסרים כמו addQty.
+function addSite(acc, docs, br) {
+  for (const d of docs || []) {
+    if (!d || typeof d !== 'object' || d.src !== 'site' || d.status === 'cancel' || !Array.isArray(d.items)) continue;
+    for (const l of d.items) {
+      if (!l || typeof l.pid !== 'string' || !ID_RE.test(l.pid) || !isNum(l.qty) || !(l.qty > 0)) continue;
+      if ((l.from || d.br || '_') !== br) continue;
+      acc[l.pid] = r3((acc[l.pid] || 0) + l.qty);
+    }
+  }
+  return acc;
+}
+// דחיית הצעה (21.12.2026): minsugx/{pid}_{br} { pid, br, sug?, at, until, by, byName } – אוסף חדש, רק השרת (חוקים: אין match = סגור).
+//   עד until (REJ_DAYS ימים) ההצעה לא מוצגת לאותו מוצר ולאותו סניף; אחר כך – מוצגת שוב (אם עדיין שונה מהרף).
+const REJ_DAYS = 30;
+const rejId = (pid, br) => `${pid}_${br}`;
+const rejOn = (d, now) => !!(d && isNum(d.until) && d.until > now);
+
+module.exports = { minOf, qOf, crossed, up, lowOf, closeUp, closeSafe, openLate, TX_MAX, sugOf, addQty, addSite, REJ_DAYS, rejId, rejOn, SUG_DAYS, SUG_SAFE, SUG_MAX };

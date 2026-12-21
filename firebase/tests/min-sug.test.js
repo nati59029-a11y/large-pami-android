@@ -2,6 +2,7 @@
 // הצעת מינימום (אליאקספרס סבב 1 שלב G2, 21.12.2026): min-sug.js – aexMinSug / aexMinSet דרך אמולטור הפונקציות (כמו lowq-push.test.js),
 // ו"להזמין שוב" ב-lowqList (ax מתוך aexl / aexo). אישור כותב רק minQ[br] ולא נוגע בשאר שדות המוצר. חלק מ-test:multibiz:1.
 const { describe, it, before, after, beforeEach } = require('node:test');
+const { assertFails } = require('@firebase/rules-unit-testing');
 const assert = require('node:assert/strict');
 const fsm = require('node:fs');
 const path = require('node:path');
@@ -125,6 +126,66 @@ describe('aexMinSug / aexMinSet – הצעת מינימום לפי מכירות 
     assert.equal(l.st, 'done'); assert.equal(l.dBy, 'minsug');
     await ok(call('aexMinSet', NB + 'm', { L: [{ pid: 'n1', min: 48 }] }));
     assert.deepEqual((await get('b/' + NB + '/prod/n1')).minQ, { _: 48 });
+  });
+
+  it('מכירות מהאתר: ord עם src site נספרות לסניף שממנו יורד המלאי (from ← br); מבוטלת / של עובד / מחוץ לחלון – לא', async () => {
+    const now = Date.now();
+    await prep(async (d) => {
+      const P = 'b/' + G + '/ord/', b = d.batch();
+      const O = (id, o) => b.set(d.doc(P + id), Object.assign({ no: 1, status: 'new', at: now - DAY, rv: 1, rsv: { on: true, at: now - DAY } }, o));
+      O('os1', { src: 'site', br: 'b1', items: [{ pid: 'p1', n: 'מטען', qty: 15, price: 10 }, { pid: 'p5', qty: 30, price: 5 }, { n: 'משלוח', qty: 1, price: 20, adj: 'ship' }] });
+      O('os2', { src: 'site', br: 'b2', items: [{ pid: 'p5', qty: 6, from: 'b1', price: 5 }, { pid: 'p5', qty: 4, price: 5 }] });
+      O('os3', { src: 'site', br: 'b1', status: 'cancel', items: [{ pid: 'p5', qty: 100, price: 5 }] });
+      O('os4', { src: 'site', br: 'b1', status: 'done', items: [{ pid: 'p5', qty: 9, price: 5 }], at: now - 40 * DAY });
+      O('ow1', { src: 'staff', br: 'b1', items: [{ pid: 'p5', qty: 50, price: 5 }] });
+      O('ow2', { src: 'web-link', br: 'b1', items: [{ pid: 'p5', qty: 50, price: 5 }] });
+      await b.commit();
+    });
+    const r = await ok(call('aexMinSug', G + 'm', { br: 'b1' }));
+    const a = r.L.find((x) => x.pid === 'p1'), c = r.L.find((x) => x.pid === 'p5');
+    assert.deepEqual([a.sold, a.web, a.ret, a.net, a.sug], [32, 15, 2, 45, 18]); // 45/30×10×1.2
+    assert.deepEqual([c.sold, c.web, c.ret, c.net, c.sug], [0, 36, 0, 36, 15]); // 30 + 6 (from b1); 14.4 → 15
+    const r2 = await ok(call('aexMinSug', G + 'm', { br: 'b2' }));
+    assert.deepEqual(r2.L.find((x) => x.pid === 'p5').web, 4);
+  });
+
+  it('דחה: ההצעה לא מוצגת 30 יום לאותו מוצר וסניף; סניף אחר – כן; המוצר לא משתנה; יומן; מנהל בלבד; פג תוקף – מוצגת שוב; האוסף סגור בחוקים', async () => {
+    const before = await get('b/' + G + '/prod/p1');
+    await no(call('aexMinSet', G + 'e', { br: 'b1', op: 'rej', L: [{ pid: 'p1' }] }), 'PERMISSION_DENIED', 'manager-only');
+    await no(call('aexMinSet', G + 'm', { br: 'b1', op: 'x', L: [{ pid: 'p1' }] }), 'INVALID_ARGUMENT', 'bad-op');
+    await no(call('aexMinSet', G + 'm', { br: 'b1', op: 'rej', L: [{ pid: 'p1', sug: 0 }] }), 'INVALID_ARGUMENT', 'bad-sug');
+    await no(call('aexMinSet', G + 'm', { br: 'b1', op: 'rej', L: [{ pid: 'p1', min: 3 }] }), 'INVALID_ARGUMENT', 'bad-field');
+    await no(call('aexMinSet', G + 'm', { br: 'b1', op: 'rej', L: [] }), 'INVALID_ARGUMENT', 'bad-lines');
+    const t0 = Date.now();
+    const r = await ok(call('aexMinSet', G + 'm', { br: 'b1', op: 'rej', L: [{ pid: 'p1', sug: 12 }, { pid: 'nope' }] }));
+    assert.deepEqual([r.n, r.miss], [1, 1]);
+    const x = await get('b/' + G + '/minsugx/p1_b1');
+    assert.equal(x.pid, 'p1'); assert.equal(x.br, 'b1'); assert.equal(x.sug, 12); assert.equal(x.by, G + 'm'); assert.equal(x.byName, 'המנהל');
+    assert.ok(x.until - x.at === 30 * DAY && x.at >= t0);
+    assert.equal(await get('b/' + G + '/minsugx/nope_b1'), null);
+    assert.deepEqual(await get('b/' + G + '/prod/p1'), before);
+    let logs = [];
+    await prep(async (d) => { logs = (await d.collection('b/' + G + '/stockLog').get()).docs.map((s) => s.data()); });
+    assert.equal(logs.length, 1);
+    assert.deepEqual([logs[0].prod, logs[0].br, logs[0].why, logs[0].delta, logs[0].ref, logs[0].by], ['p1', 'b1', 'prod', 0, 'minsugx', G + 'm']);
+    assert.match(logs[0].note, /נדחתה ל-30 יום \(הוצע 12\)/);
+    const s1 = await ok(call('aexMinSug', G + 'm', { br: 'b1' }));
+    assert.deepEqual(s1.L, []); assert.equal(s1.hid, 1);
+    const s2 = await ok(call('aexMinSug', G + 'm', { br: 'b2' }));
+    assert.deepEqual(s2.L.map((y) => y.pid), ['p1']); assert.equal(s2.hid, 0);
+    await prep((d) => d.doc('b/' + G + '/minsugx/p1_b1').update({ until: Date.now() - 1000 }));
+    const s3 = await ok(call('aexMinSug', G + 'm', { br: 'b1' }));
+    assert.deepEqual(s3.L.map((y) => y.pid), ['p1']); assert.equal(s3.hid, 0);
+    // בלי סניפים – minsugx/n1__
+    await ok(call('aexMinSet', NB + 'm', { op: 'rej', L: [{ pid: 'n1' }] }));
+    assert.equal((await get('b/' + NB + '/minsugx/n1__')).br, '_');
+    assert.deepEqual((await ok(call('aexMinSug', NB + 'm', {}))).L, []);
+    for (const u of [G + 'm', G + 'e']) {
+      const db = env.authenticatedContext(u, { email: u + '@x.invalid' }).firestore();
+      await assertFails(db.doc(`b/${G}/minsugx/p1_b1`).get());
+      await assertFails(db.collection(`b/${G}/minsugx`).get());
+      await assertFails(db.doc(`b/${G}/minsugx/p9_b1`).set({ until: 9e15 }));
+    }
   });
 
   it('lowqList: ax ל"להזמין שוב" מתוך aexl + כמות בדרך מ-aexo (שורה שהגיעה לא נספרת)', async () => {
