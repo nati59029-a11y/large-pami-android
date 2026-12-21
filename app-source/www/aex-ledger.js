@@ -57,7 +57,7 @@ async function fin(id){try{await call('fin',{id,dev:dev(),tid:tid(id)});return t
 async function man(id,why){try{await call('man',{id,dev:dev(),why})}catch(e){}}
 /* שורה אחת: 'in' נקלט עכשיו | 'man' לא נרשם | '' לא עכשיו */
 async function one(x){const id=x.id;
- if(hasTx(id)||led()[id]){if(x.st==='cl'&&x.mine)await fin(id);else if(x.st==='new'){const c=await call('claim',{id,dev:dev(),k:kind()}).catch(()=>null);if(c&&c.claimed)await fin(id)}return ''}
+ if(hasTx(id)||led()[id]){if((x.st==='cl'&&x.mine)||(x.st==='man'&&x.why==='rel'))await fin(id);/* rel: המכשיר הזה הוא שרשם ולא הספיק לסמן – השרת מקבל רק מהמכשיר ששוחרר */else if(x.st==='new'){const c=await call('claim',{id,dev:dev(),k:kind()}).catch(()=>null);if(c&&c.claimed)await fin(id)}return ''}
  if(x.st==='man')return '';
  if(x.st==='cl'&&!x.mine&&!x.stale)return '';
  const b=build(x);if(b.wait)return '';if(b.err){await man(id,b.why);return 'man'}
@@ -80,16 +80,30 @@ async function run(){if(!ok()||L.off)return;if(L.b){L.again=1;return}L.b=1;L.at=
  if(L.again){L.again=0;setTimeout(run,800)}}
 function kick(force){if(L.off||!ok())return;if(!force&&mono()-L.at<60000)return;run()}
 /* "לא נרשם" – כרטיס למנהל במסך אליאקספרס, עם "נסה שוב" אחרי תיקון (למשל בחירת ספק בהגדרות) */
-const WHYH={sup:'לא נבחר ספק אליאקספרס בהגדרות (או שהכרטיס הוסר)',cat:'קטגוריית הספק לא מתאימה להוצאה',req:'חסר פרט חובה בטופס ההוצאה',form:'טופס ההוצאה לא אישר את הפרטים',other:'חסר פרט'};
-function manH(){const M=L.man||[];if(!M.length)return '';const ag=a=>(a/100).toLocaleString('he-IL',{maximumFractionDigits:2})+' ₪';
- return `<div class="card"><b>${M.length===1?'שורה אחת מאליאקספרס לא נרשמה בהוצאות':M.length+' שורות מאליאקספרס לא נרשמו בהוצאות'}</b>${M.slice(0,10).map(x=>`<p class="note" style="margin:2px 0">${esc(String(x.n||'מוצר'))} · ${esc(ag(x.amt))} · ${esc(WHYH[x.why]||WHYH.other)}</p>`).join('')}
- <div class="row" style="gap:8px;margin-top:6px"><button class="btn g grow" data-a="go" data-v="aexSet">להגדרות אליאקספרס</button><button class="btn grow" data-a="aexLedRe">נסה שוב</button></div></div>`}
-ACT.aexLedRe=el=>{if(L.busy)return;L.busy=1;if(el)el.disabled=true;call('retry',{}).then(()=>{L.man=[];L.at=-1e9;return run()}).catch(e=>toast(e&&e.message||'הפעולה נכשלה, נסה שוב')).finally(()=>{L.busy=0;if(el)el.disabled=false;try{rerender()}catch(e){}})};
+const WHYH={rel:'מכשיר אחר התחיל לרשום ולא סיים – ייתכן שכבר נרשם שם',sup:'לא נבחר ספק אליאקספרס בהגדרות (או שהכרטיס הוסר)',cat:'קטגוריית הספק לא מתאימה להוצאה',req:'חסר פרט חובה בטופס ההוצאה',form:'טופס ההוצאה לא אישר את הפרטים',other:'חסר פרט'};
+/* תיקון סבב 1 (ליקוי 1): שורה ששוחררה מתפיסה של מכשיר אחר (why 'rel') לא נרשמת לבד – אזהרה + "רשום" / "כבר רשום" לכל שורה */
+const ag=a=>(a/100).toLocaleString('he-IL',{maximumFractionDigits:2})+' ₪';
+const whenS=t=>{try{return t?new Date(t).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'}):''}catch(e){return ''}};
+function manH(){const M=L.man||[];if(!M.length)return '';const RL=M.filter(x=>x.why==='rel'),OT=M.filter(x=>x.why!=='rel');let h='';
+ if(RL.length)h+=`<div class="card"><b>לבדיקה לפני רישום בהוצאות (${RL.length})</b>${RL.slice(0,20).map(x=>`<div style="margin:8px 0 0"><p style="margin:2px 0">${esc(String(x.n||'מוצר'))} · ${esc(ag(x.amt))}${x.k==='cr'?' (זיכוי)':''}</p>
+  <p class="note" style="margin:2px 0">ייתכן שכבר נרשם במכשיר אחר (${x.relKind==='web'?'מחשב / דפדפן':'טלפון של מנהל'}${x.relAt?', '+esc(whenS(x.relAt)):''}) – בדקו ברשימת ההוצאות שם לפני רישום.</p>
+  <div class="row" style="gap:8px"><button class="btn grow" style="min-height:44px" data-a="aexLedTake" data-id="${esc(x.id)}">רשום כאן</button><button class="btn g grow" style="min-height:44px" data-a="aexLedMark" data-id="${esc(x.id)}">כבר רשום</button></div></div>`).join('')}</div>`;
+ if(OT.length)h+=`<div class="card"><b>${OT.length===1?'שורה אחת מאליאקספרס לא נרשמה בהוצאות':OT.length+' שורות מאליאקספרס לא נרשמו בהוצאות'}</b>${OT.slice(0,10).map(x=>`<p class="note" style="margin:2px 0">${esc(String(x.n||'מוצר'))} · ${esc(ag(x.amt))} · ${esc(WHYH[x.why]||WHYH.other)}</p>`).join('')}
+ <div class="row" style="gap:8px;margin-top:6px"><button class="btn g grow" data-a="go" data-v="aexSet">להגדרות אליאקספרס</button><button class="btn grow" data-a="aexLedRe">נסה שוב</button></div></div>`;
+ return h}
+const busyDo=async(el,fn)=>{if(L.busy)return;L.busy=1;if(el)el.disabled=true;try{await fn()}catch(e){toast(e&&e.message||'הפעולה נכשלה, נסה שוב')}finally{L.busy=0;if(el)el.disabled=false;try{rerender()}catch(e){}}};
+/* "רשום כאן": תפיסה ידנית (take) ← רישום במזהה הקבוע (אם עוד לא כאן) ← fin */
+async function take(id){const c=await call('take',{id,dev:dev(),k:kind()});if(!c||c.claimed!==true){toast(c&&c.st==='ok'?'כבר נרשם':'לא ניתן לרשום עכשיו – נסו שוב');return false}
+ if(!hasTx(id)&&!led()[id]){const b=build(c.item);if(b.wait){toast('סגרו את הטופס הפתוח ונסו שוב');return false}if(b.err){await man(id,b.why);toast(WHYH[b.why]||WHYH.other);return false}S.tx.push(b.t);ledSet(id);save()}
+ await fin(id);L.man=(L.man||[]).filter(x=>x.id!==id);toast('נרשם בהוצאות ✓');return true}
+ACT.aexLedTake=el=>{const id=el.dataset.id;ask('לרשום את השורה בהוצאות במכשיר הזה? בדקו קודם שהיא לא נרשמה כבר במכשיר האחר.',()=>busyDo(null,()=>take(id)),'כן, רשום')};
+ACT.aexLedMark=el=>{const id=el.dataset.id;ask('לסמן שהשורה כבר רשומה (במכשיר אחר או ידנית)? היא לא תירשם כאן.',()=>busyDo(null,async()=>{await call('mark',{id,dev:dev()});L.man=(L.man||[]).filter(x=>x.id!==id);toast('סומן: כבר רשום')}),'כן, כבר רשום')};
+ACT.aexLedRe=el=>{if(L.busy)return;/* רק "לא נרשם" רגיל – שורות לבדיקה (rel) לא חוזרות לתור אוטומטית (השרת מדלג עליהן) */L.busy=1;if(el)el.disabled=true;call('retry',{}).then(()=>{L.man=[];L.at=-1e9;return run()}).catch(e=>toast(e&&e.message||'הפעולה נכשלה, נסה שוב')).finally(()=>{L.busy=0;if(el)el.disabled=false;try{rerender()}catch(e){}})};
 {const f=V.aex;if(typeof f==='function')V.aex=function(){const r=f.apply(this,arguments);try{if(ok()){kick(0);const h=manH();if(h&&r&&typeof r.h==='string')r.h=h+r.h}}catch(e){}return r}}
 /* בפתיחה: מחכים שהנתונים והמשתמש ייטענו (עד 30 שניות) */
 {let i=0;const t=setInterval(()=>{i++;if(ok()){clearInterval(t);kick(1)}else if(i>60)clearInterval(t)},500)}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')kick(0)});
 root.addEventListener('online',()=>kick(0));
 {const r0=root.render;if(typeof r0==='function')root.render=function(){const r=r0.apply(this,arguments);try{let v='';try{v=cur().v}catch(e){}if(/^(home|aex|aexC)$/.test(v))kick(0)}catch(e){}return r}}
-root.AexLed={kick,run,build,agStr,state:L,reset:()=>{L.L=[];L.man=[];L.off=0;L.at=-1e9}};
+root.AexLed={kick,run,build,agStr,take,state:L,reset:()=>{L.L=[];L.man=[];L.off=0;L.at=-1e9}};
 })(window);

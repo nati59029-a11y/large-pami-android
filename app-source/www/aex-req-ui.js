@@ -153,6 +153,7 @@ const RWHY=[['nar','לא הגיע'],['dmg','הגיע פגום / שבור'],['wro
 const RWHYN=Object.fromEntries(RWHY);
 const RST={open:'נפתחה',sent:'נשלח חזרה',cr:'זיכוי התקבל',rej:'נדחתה'};
 const RSTT={open:' t1',sent:' t1',cr:' t3',rej:' t4'};
+const RSTH={'req-sent':'דיווח: שלחתי חזרה (לאישור מנהל)','req-cr':'דיווח: התקבל זיכוי (לאישור מנהל)'};
 const FINW={sup:'לא נבחר ספק אליאקספרס בהגדרות',cat:'קטגוריית הספק לא נמצאה',req:'חסר פרט חובה בטופס ההוצאה',form:'טופס ההוצאה לא אישר את הפרטים',other:'חסר פרט'};
 const canRcv=()=>{try{return typeof V.poRcv==='function'&&(typeof bzF!=='function'||bzF('orders'))&&(typeof isA==='function'&&isA()||typeof wp==='function'&&(wp('ord')||wp('prc')))}catch(e){return false}};
 const retLeft=(o,i)=>{const l=(o.lines||[])[i];return l?l.qty-(o.ret||[]).filter(x=>x.i===i&&x.st!=='rej').reduce((s,x)=>s+x.qty,0):0};
@@ -169,8 +170,10 @@ function finH(d,l,i,canSet){const o=d.ord,oid=esc(o.id||d.req.id);let h='';
   const bt=(st,t,cls)=>`<button type="button" class="btn s${cls||' g'}" data-a="aexRetSt" data-o="${oid}" data-k="${esc(x.k)}" data-st="${st}">${t}</button>`;
   return`<div class="card" style="margin:8px 0 0;padding:8px"><div class="row" style="justify-content:space-between"><b>החזרה / בעיה · ${esc(String(x.qty))} יח'</b>${tag(RST[x.st]||x.st,RSTT[x.st])}</div>
   <p class="note" style="margin:4px 0">${esc(RWHYN[x.why]||'')}${x.note?' · '+esc(x.note):''}${x.out?' · יצא מהמלאי '+esc(String(x.out)):''}${x.cr?' · זיכוי '+esc(money(x.cr.amt)):''}</p>
-  ${mine?`<div class="row" style="flex-wrap:wrap;gap:6px">${x.st==='open'?bt('sent','נשלח חזרה'):''}${x.st==='open'||x.st==='sent'?bt('cr','התקבל זיכוי','')+bt('rej','נדחתה'):''}${x.st==='rej'&&d.mgr?bt('open','פתיחה מחדש'):''}${x.img?`<button type="button" class="btn s g" data-a="aexRetImgV" data-o="${oid}" data-k="${esc(x.k)}">צפייה בצילום</button>`:x.st!=='cr'?`<button type="button" class="btn s g" data-a="aexRetImg" data-o="${oid}" data-k="${esc(x.k)}">צירוף צילום</button>`:''}</div>`:''}
-  ${hist.length?`<div style="margin-top:6px">${hist.map(e=>`<p class="note" style="margin:2px 0">${esc(when(e.at))} · ${esc(e.name||'')} · ${esc(RST[e.st]||e.st||'')}${e.amt?' '+esc(money(e.amt)):''}${e.out?' · יצא מהמלאי '+esc(String(e.out)):''}${e.note?' · '+esc(e.note):''}</p>`).join('')}</div>`:''}</div>`}).join('');
+  ${x.req?`<p style="margin:4px 0">${tag('ממתין לאישור מנהל',' t1')} ${esc(x.req.name||'')} דיווח: ${x.req.st==='cr'?'התקבל זיכוי '+esc(money(x.req.amt)):'שלחתי חזרה'}</p>`:''}
+  ${mine?`<div class="row" style="flex-wrap:wrap;gap:6px">${d.mgr?`${x.st==='open'?bt('sent',x.req&&x.req.st==='sent'?'אישור: נשלח חזרה':'נשלח חזרה'):''}${x.st==='open'||x.st==='sent'?bt('cr',x.req&&x.req.st==='cr'?'אישור: התקבל זיכוי':'התקבל זיכוי','')+bt('rej','נדחתה'):''}${x.st==='rej'?bt('open','פתיחה מחדש'):''}`
+   :`${x.st==='open'&&!(x.req&&x.req.st==='sent')?bt('sent','שלחתי חזרה'):''}${(x.st==='open'||x.st==='sent')&&!(x.req&&x.req.st==='cr')?bt('cr','דווח שהתקבל זיכוי',''):''}`}${x.img?`<button type="button" class="btn s g" data-a="aexRetImgV" data-o="${oid}" data-k="${esc(x.k)}">צפייה בצילום</button>`:x.st!=='cr'?`<button type="button" class="btn s g" data-a="aexRetImg" data-o="${oid}" data-k="${esc(x.k)}">צירוף צילום</button>`:''}</div>`:''}
+  ${hist.length?`<div style="margin-top:6px">${hist.map(e=>`<p class="note" style="margin:2px 0">${esc(when(e.at))} · ${esc(e.name||'')} · ${esc(RST[e.st]||RSTH[e.st]||e.st||'')}${e.ok?' (לפי הדיווח של '+esc(e.ok)+')':''}${e.amt?' '+esc(money(e.amt)):''}${e.out?' · יצא מהמלאי '+esc(String(e.out)):''}${e.note?' · '+esc(e.note):''}</p>`).join('')}</div>`:''}</div>`}).join('');
  if(canSet&&retLeft(o,i)>0)h+=`<button type="button" class="btn g w" style="margin-top:8px;min-height:44px" data-a="aexRetNew" data-o="${oid}" data-i="${i}">החזרה / בעיה</button>`;
  return h}
 function dueH(d){const o=d.ord;if(!o||!d.due||Date.now()<d.due)return'';
@@ -279,13 +282,13 @@ FRM.aexRetF=f=>{const x=fd(f),q=parseInt(x.qty,10);if(!(String(q)===String(x.qty
    await upImg(x.o,x.k);toast('נפתחה החזרה / בעיה');await reload(x.o)}catch(e){toast(msg(e))}})};
 ACT.aexRetSt=el=>{const o=el.dataset.o,k=el.dataset.k,st=el.dataset.st,d=getC(o);if(!d||!d.ord)return;const x=(d.ord.ret||[]).find(r=>r.k===k);if(!x)return;
  if(st==='cr'){const left=crLeft(d.ord,x.i);return dlg(`<h3>התקבל זיכוי</h3><form data-f="aexRetCrF"><input type="hidden" name="o" value="${esc(o)}"><input type="hidden" name="k" value="${esc(k)}">
-  <label class="f"><span>סכום הזיכוי שהתקבל (₪, עד ${esc(money(left))})</span><input name="amt" inputmode="decimal" dir="ltr" autocomplete="off" value="${esc(String(Math.min(left,Math.round(((d.ord.lines[x.i]||{}).amt||0)*x.qty/Math.max(1,(d.ord.lines[x.i]||{}).qty||1)))/100))}"></label>
-  <label class="f"><span>הערה (רשות)</span><input name="note" maxlength="200" autocomplete="off"></label>${note('הזיכוי יירשם בהוצאות כסכום שלילי (זיכוי מאליאקספרס), והניצול החודשי של מי שביקש יירד.')}
+  <label class="f"><span>סכום הזיכוי שהתקבל (₪, עד ${esc(money(left))})</span><input name="amt" inputmode="decimal" dir="ltr" autocomplete="off" value="${esc(String((x.req&&x.req.st==='cr'&&x.req.amt?Math.min(left,x.req.amt):Math.min(left,Math.round(((d.ord.lines[x.i]||{}).amt||0)*x.qty/Math.max(1,(d.ord.lines[x.i]||{}).qty||1))))/100))}"></label>
+  <label class="f"><span>הערה (רשות)</span><input name="note" maxlength="200" autocomplete="off"></label>${note(d.mgr?'הזיכוי יירשם בהוצאות כסכום שלילי (זיכוי מאליאקספרס), והניצול החודשי של מי שביקש יירד.':'הדיווח עובר לאישור מנהל. רק אחרי האישור הזיכוי נרשם בהוצאות.')}
   <div class="row"><button class="btn grow">שמירה</button><button type="button" class="btn g grow" data-a="closeDlg">חזרה</button></div></form>`)}
- const Q={sent:'לסמן שהמוצר נשלח חזרה לאליאקספרס? אם הוא נקלט למלאי – הכמות תצא מהמלאי.',rej:'לסמן שהבקשה נדחתה (לא יתקבל זיכוי)?',open:'לפתוח מחדש את ההחזרה?'};
- ask(Q[st]||'לעדכן?',()=>guard(null,async()=>{try{const r=await fnCall('aexRet',{op:'st',o,k,st});toast(RST[st]+(r&&r.out?' · יצא מהמלאי '+r.out:''));await reload(o)}catch(e){toast(msg(e))}}),'כן')};
+ const Q={sent:d.mgr?'לסמן שהמוצר נשלח חזרה לאליאקספרס? אם הוא נקלט למלאי – הכמות תצא מהמלאי.':'לדווח שהמוצר נשלח חזרה? הדיווח עובר לאישור מנהל.',rej:'לסמן שהבקשה נדחתה (לא יתקבל זיכוי)?',open:'לפתוח מחדש את ההחזרה?'};
+ ask(Q[st]||'לעדכן?',()=>guard(null,async()=>{try{const r=await fnCall('aexRet',{op:'st',o,k,st});toast(r&&r.req?'הדיווח נשלח לאישור מנהל':RST[st]+(r&&r.out?' · יצא מהמלאי '+r.out:''));await reload(o)}catch(e){toast(msg(e))}}),'כן')};
 FRM.aexRetCrF=f=>{const x=fd(f),a=toAg(x.amt);if(!a||a<1)return toast('סכום הזיכוי: סכום בשקלים (עד 2 ספרות אחרי הנקודה)');closeDlg();
- guard(null,async()=>{try{const o={op:'st',o:x.o,k:x.k,st:'cr',amt:a};if(String(x.note||'').trim())o.note=String(x.note).trim();await fnCall('aexRet',o);toast('נרשם זיכוי '+money(a));X.me=null;loadMe(true);
+ guard(null,async()=>{try{const o={op:'st',o:x.o,k:x.k,st:'cr',amt:a};if(String(x.note||'').trim())o.note=String(x.note).trim();const r=await fnCall('aexRet',o);toast(r&&r.req?'הדיווח נשלח לאישור מנהל':'נרשם זיכוי '+money(a));X.me=null;loadMe(true);
    try{if(window.AexLed)AexLed.kick(1)}catch(e){}await reload(x.o)}catch(e){toast(msg(e))}})};
 ACT.aexRetImg=el=>{X.rimgFor={o:el.dataset.o,k:el.dataset.k};ACT.aexRetPick()};
 ACT.aexRetImgV=el=>guard(el,async()=>{try{const r=await fnCall('aexRet',{op:'imgGet',o:el.dataset.o,k:el.dataset.k});if(!r||!/^data:image\//.test(r.du||''))return toast('הצילום לא נמצא');

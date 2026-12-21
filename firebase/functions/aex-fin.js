@@ -5,14 +5,16 @@
 // 1. aexLed({ op, ... }) – תור ההוצאות (aexx, ראו lib/aex-fin.js) לרישום ב-S.tx במכשיר המנהל (www/aex-ledger.js). מנהל של העסק בלבד (admins), לא עובד.
 //    q      { k:'and'|'web' }      → { L:[שורות new/cl/man], may } – הרשימה. may=false במחשב/דפדפן כשאין שורה ישנה מ-24 שעות (קודם – הטלפון של המנהל קולט)
 //    claim  { id, dev, k }         → { claimed:true, item } | { already } | { taken } | { home } | { st }. תפיסה אטומית – מכשיר אחד.
-//                                    תפיסה של מכשיר אחר שלא הסתיימה תוך 10 דקות (CL_MS) משתחררת – המכשיר החדש תופס.
+//                                    תיקון סבב 1: תפיסה של מכשיר אחר שלא הסתיימה תוך 10 דקות לא נתפסת – עוברת ל-man why 'rel' (אולי כבר נרשם שם).
+//    take   { id, dev, k? }        → מנהל לחץ "רשום" על שורה ב-man (כולל rel, אחרי בדיקה) – נתפסת למכשיר הזה.  mark { id, dev } – "כבר רשום" – נסגר בלי רישום.
 //    fin    { id, dev, tid }       → { st:'ok' } – נרשם ב-S.tx במזהה הקבוע tid ('aex_' + id). רק המכשיר שתפס.
 //    man    { id, dev, why }       → { st:'man' } – לא נרשם (חסר ספק / פרט חובה בטופס). מוצג למנהל במסך אליאקספרס.
 //    retry  { id? }                → { n } – החזרה של "לא נרשם" לתור (אחרי שהמנהל תיקן, למשל בחר ספק). בלי id – כולם.
 // 2. aexRet({ op, ... }) – החזרה / בעיה בשורה של קנייה: מי שביקש או מנהל. כל שינוי נשמר בהיסטוריה (ret[].h) וביומן הבקשה.
 //    new    { o, i, reqId, qty, why, note? } – פתיחה: st 'open'. why: nar (לא הגיע) / dmg (פגום) / wrong (לא תואם) / miss (חסר בחבילה) / other.
 //                                    כמות: מספר שלם, עד מה שנקנה פחות החזרות פתוחות/שהסתיימו בשורה (נדחתה – לא נספרת). reqId – פעם אחת.
-//    st     { o, k, st, amt?, note? }– sent (נשלח חזרה) / cr (זיכוי התקבל, amt באגורות) / rej (נדחתה) / open (פתיחה מחדש של נדחתה – מנהל).
+//    st     { o, k, st, amt?, note? }– מנהל: sent (נשלח חזרה) / cr (זיכוי התקבל, amt באגורות) / rej (נדחתה) / open (פתיחה מחדש של נדחתה).
+//                                    מי שביקש (עובד): רק sent / cr כבקשה לאישור מנהל (ret[].req, היסטוריה req-sent / req-cr) – בלי מלאי ובלי כסף.
 //                                    sent: אם השורה נקלטה למלאי (הזמנת הרכש של הקנייה) – הוצאה ממלאי בתנועת rtv (lib/pos-stock.js move),
 //                                    עד הכמות שנקלטה ועוד לא הוצאה. זיכוי: עד הסכום ששולם על השורה פחות זיכויים קודמים →
 //                                    שורת זיכוי בתור (amt שלילי, aexx/{o}_r_{k}) + הניצול החודשי של מי שביקש יורד (בחודש של הקנייה, לא מתחת ל-0).
@@ -77,7 +79,7 @@ async function mgrOnly(request) {
 const xOut = (s, dev, t) => {
   const x = s.data();
   return { id: s.id, o: x.o, i: x.i, k: x.k, amt: x.amt, n: x.n, qty: x.qty, cat: x.cat || '', sup: x.sup || null, br: x.br, date: x.date, no: x.no || '', byName: x.byName || '',
-    st: x.st, why: x.why || '', mine: !!dev && x.dev === dev, stale: x.st === 'cl' && !(t - (x.clAt || 0) < CL_MS), at: x.at };
+    st: x.st, why: x.why || '', relAt: x.relAt || 0, relKind: x.relKind || '', mine: !!dev && x.dev === dev, stale: x.st === 'cl' && !(t - (x.clAt || 0) < CL_MS), at: x.at };
 };
 async function aexLed(request) {
   const w = await mgrOnly(request);
@@ -100,7 +102,7 @@ async function aexLed(request) {
     for (const d of docs) {
       const ok = await db.runTransaction(async (tx) => {
         const s = await tx.get(d.ref);
-        if (!s.exists || s.get('st') !== 'man') return false;
+        if (!s.exists || s.get('st') !== 'man' || s.get('why') === 'rel') return false; // שוחרר מתפיסה של מכשיר אחר – רק החלטה ידנית (take / mark)
         tx.update(d.ref, { st: 'new', why: FieldValue.delete(), dev: FieldValue.delete(), retryAt: t });
         return true;
       });
@@ -108,7 +110,7 @@ async function aexLed(request) {
     }
     return { ok: true, n };
   }
-  if (!['claim', 'fin', 'man'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
+  if (!['claim', 'fin', 'man', 'take', 'mark'].includes(op)) throw bad('bad-op', 'פעולה לא מוכרת');
   O.onlyKeys(input, ['op', 'id', 'dev', 'k', 'tid', 'why']);
   if (!(typeof input.id === 'string' && XID_RE.test(input.id)) || !dev) throw bad('bad-input', 'ערך לא תקין');
   if (op === 'claim' && !kind) throw bad('bad-input', 'ערך לא תקין');
@@ -122,6 +124,10 @@ async function aexLed(request) {
       if (x.st === 'man') return { id: s.id, st: 'man', why: x.why || '' };
       if (x.st === 'cl' && mine) return { id: s.id, claimed: true, again: true, item: xOut(s, dev, t) };
       if (x.st === 'cl' && !stale) return { id: s.id, taken: true };
+      if (x.st === 'cl') { // תיקון סבב 1, ליקוי 1: תקוע אצל מכשיר אחר – אולי כבר נרשם שם (S.tx נפרד בכל מכשיר). לא נרשם לבד: עובר להחלטה ידנית
+        tx.update(ref, { st: 'man', why: 'rel', relDev: x.dev || '', relAt: x.clAt || 0, relKind: x.kind || '', manAt: t });
+        return { id: s.id, st: 'man', why: 'rel' };
+      }
       if (kind === 'web' && t - x.at < WEB_MS) return { id: s.id, home: true }; // קודם – הטלפון של המנהל
       tx.update(ref, { st: 'cl', dev, clAt: t, kind });
       return { id: s.id, claimed: true, item: Object.assign(xOut(s, dev, t), { st: 'cl', mine: true, stale: false }) };
@@ -129,9 +135,25 @@ async function aexLed(request) {
     if (op === 'fin') {
       const tid = typeof input.tid === 'string' && TID_RE.test(input.tid) ? input.tid : '';
       if (x.st === 'ok' && mine) return { id: s.id, st: 'ok', again: true };
+      // המכשיר ששוחרר חזר ואכן רשם – הסימון שלו נקלט (ההחלטה הידנית כבר לא נחוצה)
+      if (x.st === 'man' && x.why === 'rel' && x.relDev === dev && tid) { tx.update(ref, { st: 'ok', okAt: t, tid, dev, why: FieldValue.delete() }); return { id: s.id, st: 'ok', late: true }; }
       if (!(x.st === 'cl' && mine && tid)) throw new HttpsError('failed-precondition', 'הרישום לא נתפס במכשיר הזה', { reason: 'not-mine' });
       tx.update(ref, { st: 'ok', okAt: t, tid });
       return { id: s.id, st: 'ok' };
+    }
+    // take – מנהל לחץ "רשום" על שורה ב"לא נרשם" (כולל rel – אחרי שבדק שלא נרשמה במכשיר אחר): נתפסת למכשיר הזה, ללא תנאי זמן
+    if (op === 'take') {
+      if (x.st === 'cl' && mine) return { id: s.id, claimed: true, again: true, item: xOut(s, dev, t) };
+      if (x.st !== 'man') return { id: s.id, st: x.st, mine };
+      tx.update(ref, { st: 'cl', dev, clAt: t, kind: kind || 'man', why: FieldValue.delete(), takeBy: w.uid, takeAt: t });
+      return { id: s.id, claimed: true, item: Object.assign(xOut(s, dev, t), { st: 'cl', mine: true, stale: false, why: '' }) };
+    }
+    // mark – "כבר רשום" (נמצא במכשיר אחר / נרשם ידנית): נסגר בלי רישום במכשיר הזה
+    if (op === 'mark') {
+      if (x.st === 'ok') return { id: s.id, st: 'ok', again: true };
+      if (x.st !== 'man') return { id: s.id, st: x.st, mine };
+      tx.update(ref, { st: 'ok', okAt: t, tid: 'mark', markBy: w.uid, why: FieldValue.delete() });
+      return { id: s.id, st: 'ok', mark: true };
     }
     // man
     const why = MAN_WHY.includes(input.why) ? input.why : 'other';
@@ -197,14 +219,28 @@ async function aexRet(request) {
     const x = ret[j], l = (o.lines || [])[x.i] || {};
     if (x.st === st) { out = { ok: true, o: id, k, st, dup: true }; return; }
     if (!nextSt(x.st, st)) throw R.badSt(`אי אפשר לעבור מ"${RST_HE[x.st]}" ל"${RST_HE[st]}"`);
-    if (st === 'open' && !w.mgr) throw deny('manager-only', 'פתיחה מחדש של החזרה שנדחתה – מנהל בלבד');
+    // תיקון סבב 1, ליקוי 2: שינוי מצב (נשלח חזרה – הוצאה ממלאי, זיכוי – כסף ותקרה, נדחתה, פתיחה מחדש) – מנהל בלבד.
+    // עובד (מי שביקש) רק מדווח "שלחתי חזרה" / "התקבל זיכוי" – נשמר כבקשה (x.req) שממתינה לאישור מנהל + התראה. שום דבר לא נרשם בספרים או במלאי.
+    if (!w.mgr) {
+      if (st !== 'sent' && st !== 'cr') throw deny('manager-only', 'עדכון מצב ההחזרה – מנהל בלבד');
+      if (st === 'cr' && amt > (l.amt || 0) - crSum(ret, x.i)) throw bad('bad-amount', 'הזיכוי גדול מהסכום ששולם על השורה');
+      if (x.req && x.req.st === st && (st !== 'cr' || x.req.amt === amt)) { out = { ok: true, o: id, k, st: x.st, req: st, dup: true }; return; }
+      x.req = Object.assign({ st }, who0, st === 'cr' ? { amt } : {}, note ? { note } : {});
+      x.upd = now; x.h = x.h.concat([Object.assign({ st: 'req-' + st }, who0, st === 'cr' ? { amt } : {}, note ? { note } : {})]).slice(-H_MAX);
+      ret[j] = x;
+      tx.update(oref, { ret, upd: now });
+      R.logAdd(tx, w, id, 'ret-req', `${String(l.n || 'מוצר').slice(0, 40)}: ${st === 'cr' ? 'דווח שהתקבל זיכוי ' + R.shek(amt) : 'דווח "שלחתי חזרה"'} – ממתין לאישור מנהל${note ? ' · ' + note : ''}`);
+      push0 = { mgr: true, title: 'אליאקספרס: לאישור – ' + (st === 'cr' ? 'התקבל זיכוי' : 'נשלח חזרה'), body: `${w.name} · ${String(l.n || 'מוצר').slice(0, 40)}${st === 'cr' ? ' · ' + R.shek(amt) : ''}` };
+      out = { ok: true, o: id, k, st: x.st, req: st };
+      return;
+    }
     if (st === 'open' && x.qty > l.qty - retQty(ret, x.i, x.k)) throw bad('bad-qty', 'הכמות בשורה כבר בהחזרה אחרת');
     // קריאות לפני כתיבות: הזמנת הרכש והמוצר (הוצאה ממלאי בשליחה חזרה)
     let mv = null;
     if (st === 'sent' && o.po) {
       const ps = await tx.get(db.doc('po/' + o.po));
       const g = gotOf(ps.exists ? ps.data() : null, x.i);
-      const q = Math.min(x.qty, Math.max(0, g.got - outSum(ret, x.i)));
+      const q = Math.min(x.qty - (x.out || 0), Math.max(0, g.got - outSum(ret, x.i))); // תיקון סבב 1, ליקוי 3: החזרה שנפתחה מחדש לא מוציאה שוב
       if (q > 0 && g.pid) {
         const pr = await tx.get(db.doc('prod/' + g.pid));
         if (pr.exists) mv = { pid: g.pid, q, br: (ps.get('br') || F.NB), name: pr.get('name') || l.n };
@@ -228,13 +264,13 @@ async function aexRet(request) {
       tx.set(db.doc(`aexx/${id}_r_${k}`), F.xRow({ o: id, i: x.i, k: 'cr', amt: -amt, n: l.n, qty: x.qty, cat: l.cat, sup: F.supOf(cfg), br: o.br, date: F.ilDay(now), no: o.no, by: o.by, byName: o.byName, rk: k, at: now }));
       tx.set(mref, { sum: Math.max(0, R.sumIn(ms) - amt) }, { merge: true });
     }
+    if (x.req) { if (x.req.st === st || st === 'rej') h.ok = x.req.name || ''; delete x.req; } // בקשת העובד טופלה
     x.st = st; x.upd = now; x.h = x.h.concat([h]).slice(-H_MAX);
     ret[j] = x;
     tx.update(oref, { ret, upd: now });
     tx.update(rref, { rt: openCnt(ret), upd: now });
     R.logAdd(tx, w, id, 'ret-' + st, `${String(l.n || 'מוצר').slice(0, 40)}: ${RST_HE[st]}${st === 'cr' ? ' ' + R.shek(amt) : ''}${mv ? ` · יצא מהמלאי ${mv.q}` : ''}${note ? ' · ' + note : ''}`);
-    if (w.mgr && o.by !== w.uid) push0 = { to: o.by, title: 'אליאקספרס: עדכון החזרה', body: `${String(l.n || 'מוצר').slice(0, 40)} · ${RST_HE[st]}${st === 'cr' ? ' ' + R.shek(amt) : ''}` };
-    else if (!w.mgr && st === 'cr') push0 = { mgr: true, title: 'אליאקספרס: זיכוי התקבל', body: `${w.name} · ${String(l.n || 'מוצר').slice(0, 40)} · ${R.shek(amt)}` };
+    if (o.by !== w.uid) push0 = { to: o.by, title: 'אליאקספרס: עדכון החזרה', body: `${String(l.n || 'מוצר').slice(0, 40)} · ${RST_HE[st]}${st === 'cr' ? ' ' + R.shek(amt) : ''}` };
     out = Object.assign({ ok: true, o: id, k, st }, mv ? { out: mv.q } : {});
   });
   if (push0 && push0.mgr) await R.pushMgrs(w, { id, title: push0.title, body: push0.body });

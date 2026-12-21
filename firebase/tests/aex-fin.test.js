@@ -132,11 +132,32 @@ describe('אליאקספרס שלב F – הוצאות, הזמנת רכש, הח�
     // מחשב / דפדפן – שורה חדשה עדיין שייכת לטלפון
     assert.equal((await ok('aexLed', MGR, { op: 'claim', id: x1, dev: 'devWEB1', k: 'web' })).home, true);
     assert.equal((await ok('aexLed', MGR, { op: 'q', dev: 'devWEB1', k: 'web' })).may, false);
-    // תפיסה שנתקעה – אחרי 10 דקות מכשיר אחר תופס
+    // תיקון סבב 1, ליקוי 1: מכשיר א' תפס (ואולי כבר רשם ב-S.tx שלו) ולא סימן fin. אחרי 10 דקות מכשיר ב' לא רושם לבד – השורה עוברת לבדיקה ידנית (rel)
     assert.equal((await ok('aexLed', MGR, { op: 'claim', id: x1, dev: 'devAAAA', k: 'and' })).claimed, true);
     await prep((d) => d.doc(P + 'aexx/' + x1).update({ clAt: Date.now() - FN.CL_MS - 1000 }));
-    assert.equal((await ok('aexLed', M2, { op: 'claim', id: x1, dev: 'devBBBB', k: 'and' })).claimed, true);
-    // "לא נרשם" ו"נסה שוב"
+    const rel = await ok('aexLed', M2, { op: 'claim', id: x1, dev: 'devBBBB', k: 'and' });
+    assert.deepEqual([rel.claimed, rel.st, rel.why], [undefined, 'man', 'rel']);
+    const rq = (await ok('aexLed', M2, { op: 'q', dev: 'devBBBB', k: 'and' })).L.find((x) => x.id === x1);
+    assert.deepEqual([rq.st, rq.why, rq.relKind], ['man', 'rel', 'and']);
+    assert.ok(rq.relAt > 0);
+    assert.equal((await ok('aexLed', M2, { op: 'claim', id: x1, dev: 'devBBBB', k: 'and' })).st, 'man'); // שוב – עדיין לא נתפס
+    assert.equal((await ok('aexLed', MGR, { op: 'retry' })).n, 0); // "נסה שוב" לא מחזיר שורה לבדיקה לתור האוטומטי
+    // מכשיר א' חוזר (הוא אכן רשם) – הסימון שלו נקלט; מכשיר אחר לא יכול לסמן במקומו
+    await no('aexLed', M2, { op: 'fin', id: x1, dev: 'devBBBB', tid: 'aex_' + x1 }, 'failed-precondition', 'not-mine');
+    assert.equal((await ok('aexLed', MGR, { op: 'fin', id: x1, dev: 'devAAAA', tid: 'aex_' + x1 })).late, true);
+    assert.equal((await get(P + 'aexx/' + x1)).st, 'ok');
+    // אותו תרחיש, והפעם מנהל מחליט ידנית: "רשום כאן" (take) או "כבר רשום" (mark)
+    await prep((d) => d.doc(P + 'aexx/' + x1).update({ st: 'cl', dev: 'devAAAA', clAt: Date.now() - FN.CL_MS - 1000 }));
+    assert.equal((await ok('aexLed', M2, { op: 'claim', id: x1, dev: 'devBBBB', k: 'and' })).why, 'rel');
+    const tk = await ok('aexLed', M2, { op: 'take', id: x1, dev: 'devBBBB', k: 'and' });
+    assert.equal(tk.claimed, true);
+    assert.equal((await ok('aexLed', M2, { op: 'fin', id: x1, dev: 'devBBBB', tid: 'aex_' + x1 })).st, 'ok');
+    await prep((d) => d.doc(P + 'aexx/' + x1).update({ st: 'man', why: 'rel', relDev: 'devAAAA' }));
+    assert.equal((await ok('aexLed', M2, { op: 'mark', id: x1, dev: 'devBBBB' })).mark, true);
+    assert.deepEqual([(await get(P + 'aexx/' + x1)).st, (await get(P + 'aexx/' + x1)).tid], ['ok', 'mark']);
+    await no('aexLed', E1, { op: 'take', id: x1, dev: 'devBBBB' }, 'permission-denied', 'manager-only');
+    // "לא נרשם" (חסר ספק) ו"נסה שוב"
+    await prep((d) => d.doc(P + 'aexx/' + x1).update({ st: 'cl', dev: 'devBBBB', clAt: Date.now() }));
     assert.equal((await ok('aexLed', M2, { op: 'man', id: x1, dev: 'devBBBB', why: 'sup' })).st, 'man');
     assert.equal((await ok('aexLed', MGR, { op: 'q', dev: 'devAAAA', k: 'and' })).L.find((x) => x.id === x1).why, 'sup');
     assert.equal((await ok('aexLed', MGR, { op: 'retry' })).n, 1);
@@ -180,24 +201,40 @@ describe('אליאקספרס שלב F – הוצאות, הזמנת רכש, הח�
     const k2 = rid();
     await ok('aexRet', E1, { op: 'new', o: id, i: 0, reqId: k2, qty: 1, why: 'wrong' });
     await no('aexRet', E1, { op: 'new', o: id, i: 0, reqId: rid(), qty: 1, why: 'dmg' }, 'invalid-argument', 'bad-qty'); // כל הכמות כבר בהחזרה
-    const s = await ok('aexRet', E1, { op: 'st', o: id, k: k1, st: 'sent' });
+    // תיקון סבב 1, ליקוי 2: עובד רק מדווח "שלחתי חזרה" – בקשה לאישור מנהל, בלי תנועת מלאי
+    sent.length = 0;
+    const s0 = await ok('aexRet', E1, { op: 'st', o: id, k: k1, st: 'sent' });
+    assert.deepEqual([s0.req, s0.st, s0.out], ['sent', 'open', undefined]);
+    assert.deepEqual(toWho(), [M2, MGR]);
+    assert.equal((await get(P + 'prod/p1')).q.br1, 5);
+    assert.equal((await get(P + 'aexo/' + id)).ret.find((x) => x.k === k1).req.st, 'sent');
+    const s = await ok('aexRet', MGR, { op: 'st', o: id, k: k1, st: 'sent' });
     assert.equal(s.out, 1);
+    assert.equal((await get(P + 'aexo/' + id)).ret.find((x) => x.k === k1).req, undefined);
     assert.equal((await get(P + 'prod/p1')).q.br1, 4); // 3 + 2 נקלטו − 1 נשלח חזרה
     const rtv = (await coll(P + 'stockLog')).filter((x) => x.why === 'rtv');
     assert.deepEqual(rtv.map((x) => [x.prod, x.br, x.delta, x.ref]), [['p1', 'br1', -1, 'aex:' + id]]);
-    await no('aexRet', E1, { op: 'st', o: id, k: k1, st: 'open' }, 'failed-precondition', 'bad-st');
+    await no('aexRet', MGR, { op: 'st', o: id, k: k1, st: 'open' }, 'failed-precondition', 'bad-st');
     // שורה שלא נקלטה (כבל, בלי הזמנת רכש) – שליחה חזרה בלי תנועת מלאי
     const k3 = rid();
     await ok('aexRet', E1, { op: 'new', o: id, i: 1, reqId: k3, qty: 1, why: 'nar' });
-    assert.equal((await ok('aexRet', E1, { op: 'st', o: id, k: k3, st: 'sent' })).out, undefined);
+    assert.equal((await ok('aexRet', MGR, { op: 'st', o: id, k: k3, st: 'sent' })).out, undefined);
     assert.equal((await coll(P + 'stockLog')).filter((x) => x.why === 'rtv').length, 1);
     // נדחתה → פתיחה מחדש רק מנהל
-    await ok('aexRet', E1, { op: 'st', o: id, k: k2, st: 'rej' });
+    await no('aexRet', E1, { op: 'st', o: id, k: k2, st: 'rej' }, 'permission-denied', 'manager-only');
+    await ok('aexRet', MGR, { op: 'st', o: id, k: k2, st: 'rej' });
     await no('aexRet', E1, { op: 'st', o: id, k: k2, st: 'open' }, 'permission-denied', 'manager-only');
     await ok('aexRet', MGR, { op: 'st', o: id, k: k2, st: 'open' });
+    // תיקון סבב 1, ליקוי 3: החזרה שנשלחה, נדחתה, נפתחה מחדש ונשלחה שוב – לא מוציאה מהמלאי פעם שנייה
+    await ok('aexRet', MGR, { op: 'st', o: id, k: k2, st: 'rej' });
+    await ok('aexRet', MGR, { op: 'st', o: id, k: k1, st: 'rej' });
+    await ok('aexRet', MGR, { op: 'st', o: id, k: k1, st: 'open' });
+    assert.equal((await ok('aexRet', MGR, { op: 'st', o: id, k: k1, st: 'sent' })).out, undefined);
+    assert.equal((await get(P + 'prod/p1')).q.br1, 4);
+    assert.equal((await coll(P + 'stockLog')).filter((x) => x.why === 'rtv').length, 1);
     const o2 = await get(P + 'aexo/' + id);
     const r1 = o2.ret.find((x) => x.k === k1);
-    assert.deepEqual(r1.h.map((h) => h.st), ['open', 'sent']);
+    assert.deepEqual(r1.h.map((h) => h.st), ['open', 'req-sent', 'sent', 'rej', 'open', 'sent']);
     assert.equal(r1.out, 1);
     const log = await coll(`${P}aexr/${id}/log`);
     assert.ok(log.filter((x) => /^ret/.test(x.act)).length >= 6);
@@ -213,6 +250,15 @@ describe('אליאקספרס שלב F – הוצאות, הזמנת רכש, הח�
     await no('aexRet', E1, { op: 'st', o: id, k, st: 'cr', amt: -5 }, 'invalid-argument', 'bad-amount');
     await no('aexRet', E1, { op: 'st', o: id, k, st: 'cr' }, 'invalid-argument', 'bad-amount');
     await no('aexRet', E1, { op: 'st', o: id, k, st: 'sent', amt: 100 }, 'invalid-argument', 'bad-field');
+    // תיקון סבב 1, ליקוי 2: עובד רק מדווח – בלי שורת זיכוי ובלי שינוי בניצול; המנהלים מקבלים התראה לאישור
+    sent.length = 0;
+    const rq = await ok('aexRet', E1, { op: 'st', o: id, k, st: 'cr', amt: 3000 });
+    assert.deepEqual([rq.req, rq.st], ['cr', 'open']);
+    assert.equal((await ok('aexRet', E1, { op: 'st', o: id, k, st: 'cr', amt: 3000 })).dup, true);
+    assert.equal(await get(`${P}aexx/${id}_r_${k}`), null);
+    assert.equal((await get(`${P}aexm/${E1}_${MON}`)).sum, 13300);
+    assert.deepEqual(toWho(), [M2, MGR]);
+    assert.deepEqual((await get(P + 'aexo/' + id)).ret[0].req.amt, 3000);
     sent.length = 0;
     await ok('aexRet', MGR, { op: 'st', o: id, k, st: 'cr', amt: 3000 });
     assert.deepEqual(toWho(), [E1]); // מנהל רשם – התראה למי שביקש

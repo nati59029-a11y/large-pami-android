@@ -39,6 +39,8 @@ async function run() {
         if (d.op === 'claim') { const x = window.__led.find((y) => y.id === d.id); if (x.st !== 'new') return { taken: true }; x.st = 'cl'; return { claimed: true, item: Object.assign({}, x, { mine: true }) }; }
         if (d.op === 'fin') { const x = window.__led.find((y) => y.id === d.id); x.st = 'ok'; return { st: 'ok' }; }
         if (d.op === 'man') { const x = window.__led.find((y) => y.id === d.id); x.st = 'man'; x.why = d.why; return { st: 'man' }; }
+        if (d.op === 'take') { const x = window.__led.find((y) => y.id === d.id); if (x.st !== 'man') return { st: x.st }; x.st = 'cl'; delete x.why; return { claimed: true, item: Object.assign({}, x, { mine: true }) }; }
+        if (d.op === 'mark') { const x = window.__led.find((y) => y.id === d.id); x.st = 'ok'; return { st: 'ok', mark: true }; }
         if (d.op === 'retry') { window.__led.forEach((x) => { if (x.st === 'man') { x.st = 'new'; delete x.why; } }); return { n: 1 }; }
       }
       if (n === 'poGet') return { po: { id: d.id, no: 7, st: 'part', sup: { id: 'sAex', name: 'אליאקספרס' }, br: '_', lines: [{ pid: 'p1', n: 'מעמד', qty: 2, unit: 'pk', f: 1, got: 1 }], ext: { src: 'aex', o: 'r3cccccccc', no: 'AB12345678', li: [0], lc: [5115] } }, log: [], rv: [], mgr: true };
@@ -66,6 +68,9 @@ async function run() {
   assert.match(t, /ממתין לקליטה למלאי/);
   await shot('aex-fin-card.png');
   // פתיחת החזרה: "אחר" בלי הערה נחסם; כמות לא תקינה נחסמת; שליחה תקינה
+  // עובד: רק דיווח לאישור מנהל – בלי "נדחתה" ובלי "נשלח חזרה" ישיר
+  assert.equal(await page.locator('[data-a=aexRetSt][data-st=rej]').count(), 0);
+  assert.equal(await page.locator('[data-a=aexRetSt][data-st=cr]').textContent(), 'דווח שהתקבל זיכוי');
   await page.locator('[data-a=aexRetNew][data-i="1"]').click();
   await page.waitForSelector('form[data-f=aexRetF]');
   await shot('aex-fin-ret.png');
@@ -144,6 +149,24 @@ async function run() {
   await page.waitForFunction(() => S.tx.some((x) => x.id === 'aex_r3cccccccc_1'));
   const dn = await page.evaluate(() => { const x = S.tx.find((y) => y.id === 'aex_r3cccccccc_1'); return [x.amt, x.dn === true, x.inv || '']; });
   assert.deepEqual(dn, [30.7, true, ''], 'בלי מספר הזמנה – תעודת משלוח (חסר חשבונית), לא מספר מומצא');
+  // תיקון סבב 1, ליקוי 1: שורה ששוחררה מתפיסה של מכשיר אחר – לא נרשמת לבד; "רשום כאן" / "כבר רשום"
+  await page.evaluate(async () => {
+    const base = { o: 'r4dddddddd', no: 'CD12345678', n: 'מנורה', qty: 1, br: '_', date: '2026-12-20', byName: 'דנה', at: Date.now() - 864e5 * 2, cat: '', k: 'exp', sup: { id: 'sAex', name: 'אליאקספרס' } };
+    window.__led.push(Object.assign({}, base, { id: 'r4dddddddd_0', i: 0, amt: 4000, st: 'man', why: 'rel', relKind: 'and', relAt: Date.now() - 3600000 }), Object.assign({}, base, { id: 'r4dddddddd_1', i: 1, amt: 1000, st: 'man', why: 'rel', relKind: 'web', relAt: Date.now() - 3600000 }));
+    window.AexLed.reset(); await window.AexLed.run(); NAV = [{ v: 'aex' }]; render(0);
+  });
+  assert.equal(await page.evaluate(() => S.tx.some((x) => /^aex_r4dddddddd/.test(x.id))), false, 'rel – לא נרשם אוטומטית');
+  await page.waitForSelector('[data-a=aexLedTake]');
+  assert.match(await main(), /ייתכן שכבר נרשם במכשיר אחר/);
+  await shot('aex-fin-rel.png');
+  await page.click('[data-a=aexLedTake][data-id=r4dddddddd_0]');
+  await page.click('#dlg [data-a=yes]');
+  await page.waitForFunction(() => S.tx.some((x) => x.id === 'aex_r4dddddddd_0'));
+  await page.click('[data-a=aexLedMark][data-id=r4dddddddd_1]');
+  await page.click('#dlg [data-a=yes]');
+  await page.waitForFunction(() => window.__led.find((x) => x.id === 'r4dddddddd_1').st === 'ok');
+  assert.equal(await page.evaluate(() => S.tx.some((x) => x.id === 'aex_r4dddddddd_1')), false, '"כבר רשום" – לא נרשם כאן');
+  assert.equal(await page.evaluate(() => window.__led.find((x) => x.id === 'r4dddddddd_0').st), 'ok');
   // עובד – הרישום לא רץ בכלל
   const before = await page.evaluate(() => window.__calls.filter((c) => c[0] === 'aexLed').length);
   await page.evaluate(async () => { SY.role = 'worker'; window.AexLed.reset(); await window.AexLed.run(); });
