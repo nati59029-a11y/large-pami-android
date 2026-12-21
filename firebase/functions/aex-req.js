@@ -35,6 +35,9 @@ const badSt = (msg) => new HttpsError('failed-precondition', msg, { reason: 'bad
 const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
 const CAN = ['req', 'buy', 'free']; // רמות שמותר להן לבקש ולשלם ("חיפוש והשוואה" – לא)
 const MAX_LINES = 30, QTY_MAX = 999, OVER_PCT = 5, LIST_MAX = 300, H_MAX = 200;
+// "לא בוצעה קנייה" / ביטול אחרי פתיחת מסך התשלום (בידי עובד) – נספרים בחודש (aexm.nn). מעל NN_MAX בחודש – כל בקשה חדשה של העובד דורשת אישור מנהל עד סוף החודש
+const NN_MAX = 2;
+const WHY_HE = { item: 'מחיר ליחידה מעל התקרה', buy: 'מעל תקרת קנייה', mon: 'מעל התקרה החודשית', lv: 'אין הרשאה', pct: `יותר מ-${OVER_PCT}% מעל המאושר`, nn: `יותר מ-${NN_MAX} "לא בוצעה" החודש`, again: 'פתיחה חוזרת אחרי "לא בוצעה"' };
 const SHIP = ['ord', 'sent', 'way', 'il', 'post', 'arr'];
 const SHIP_HE = { ord: 'הוזמן', sent: 'נשלח', way: 'בדרך', il: 'הגיע לארץ', post: 'בסניף דואר', arr: 'הגיע' };
 const ST_HE = { wait: 'ממתין לאישור', ok: 'אפשר לשלם', open: 'בתשלום', done: 'בוצעה קנייה', rej: 'נדחה', cx: 'בוטל' };
@@ -131,6 +134,7 @@ const logData = (w, act, note) => ({ t: Date.now(), by: w.uid, name: w.name, act
 const logAdd = (tx, w, id, act, note) => tx.set(w.db.collection(`aexr/${id}/log`).doc(), logData(w, act, note));
 const mRef = (db, uid, mk) => db.doc(`aexm/${uid}_${mk}`);
 const sumIn = (s) => (s && s.exists && isInt(s.get('sum')) ? s.get('sum') : 0);
+const nnIn = (s) => (s && s.exists && isInt(s.get('nn')) ? s.get('nn') : 0);
 
 // ---------- התראות (FCM, דרך pushTo של daily-rep.js). בבדיקות – HOOK.send מדומה ----------
 const HOOK = { send: null };
@@ -181,7 +185,8 @@ async function aexReq(request) {
     const [cs, us, ms, ...ps] = await Promise.all([tx.get(db.doc('aexcfg/main')), w.mgr ? null : tx.get(db.doc('aexu/' + w.uid)), tx.get(mRef(db, w.uid, mk)), ...pids.map((p) => tx.get(db.doc('prod/' + p)))]);
     ps.forEach((p, i) => { if (!p.exists) throw bad('bad-pid', 'מוצר מהקטלוג לא נמצא: ' + pids[i]); });
     const cfg = X.cfgOf(cs.exists ? cs.data() : null);
-    const lim = X.limitOf(effNow(w.mgr, us, cfg), cfg, sumIn(ms), est, item);
+    let lim = X.limitOf(effNow(w.mgr, us, cfg), cfg, sumIn(ms), est, item);
+    if (lim.ok && !w.mgr && nnIn(ms) > NN_MAX) lim = { need: 'apr', why: 'nn' };
     if (lim.need === 'no') throw deny('no-perm', 'אין לך הרשאה לבקשת קנייה באליאקספרס. פנו למנהל.');
     const now = Date.now(), okNow = !!lim.ok;
     const doc = { st: okNow ? 'ok' : 'wait', by: w.uid, byName: w.name, byMgr: w.mgr, br, lines, est, item, note, need: okNow ? 'ok' : 'apr', apr: okNow ? est : 0, at: now, upd: now };
@@ -197,7 +202,10 @@ async function aexReq(request) {
 // =====================================================================================
 // aexAct({ id, act, why?, lines? })
 //   מנהל: 'ok' (אישור), 'rej' (דחייה, why רשות), 'qty' (lines:[{ i, qty }] – שינוי כמות; בבקשה מאושרת – הסכום המאושר מתעדכן)
-//   מי שביקש או מנהל: 'cx' (ביטול לפני תשלום), 'none' ("לא בוצעה קנייה" – הסכום השמור משתחרר, חוזר ל"אפשר לשלם")
+//   מי שביקש או מנהל: 'cx' (ביטול לפני תשלום), 'none' ("לא בוצעה קנייה" – הסכום השמור משתחרר)
+//   בקרה על שחרור הסכום השמור (בדיקה עצמאית D סבב 1): "לא בוצעה" בידי עובד מחזיר את הבקשה ל"ממתין לאישור" (why 'again') – פתיחה שנייה
+//   של אותה בקשה דורשת אישור מנהל מחדש, גם בבקשה שמנהל כבר אישר. "לא בוצעה" / ביטול אחרי פתיחה בידי עובד – התראה למנהלים עם הסכום,
+//   מספר הפתיחות ומספר הפעמים החודש, ונספר ב-aexm.nn. "לא בוצעה" בידי מנהל – חוזר ל"אפשר לשלם"
 // =====================================================================================
 async function aexAct(request) {
   const w = await who(request);
@@ -221,8 +229,9 @@ async function aexAct(request) {
     });
   }
   const db = w.db, ref = db.doc('aexr/' + id);
-  let out, r0;
+  let out, r0, rel;
   await db.runTransaction(async (tx) => {
+    rel = null;
     const r = mine(w, await tx.get(ref));
     r0 = r;
     const now = Date.now(), upd = { upd: now };
@@ -250,14 +259,20 @@ async function aexAct(request) {
       res = r.res || null;
     } else { // none
       if (r.st !== 'open') throw badSt('"לא בוצעה קנייה" – רק אחרי פתיחת מסך התשלום');
-      upd.st = 'ok';
+      if (w.mgr) upd.st = 'ok';
+      else Object.assign(upd, { st: 'wait', need: 'apr', why: 'again', apr: 0 });
       res = r.res || null;
     }
     if (res) {
-      const mr = mRef(db, r.by, res.mk);
-      const m = await tx.get(mr);
-      tx.set(mr, { sum: Math.max(0, sumIn(m) - res.amt) }, { merge: true });
+      // שחרור מהחודש שבו נשמר; עובד – גם ספירת "לא בוצעה" בחודש הנוכחי
+      const mk = X.monKey(), cnt = !w.mgr;
+      const mr = mRef(db, r.by, res.mk), mn = mRef(db, r.by, mk);
+      const [m, m2] = await Promise.all([tx.get(mr), cnt && res.mk !== mk ? tx.get(mn) : null]);
+      const nn = (res.mk === mk ? nnIn(m) : nnIn(m2)) + 1;
+      tx.set(mr, Object.assign({ sum: Math.max(0, sumIn(m) - res.amt) }, cnt && res.mk === mk ? { nn } : {}), { merge: true });
+      if (cnt && res.mk !== mk) tx.set(mn, { nn }, { merge: true });
       upd.res = require('firebase-admin/firestore').FieldValue.delete();
+      if (cnt) rel = { amt: res.amt, opens: r.opens || 1, nn };
     }
     tx.update(ref, upd);
     const note = act === 'qty' ? `כמות: ${qs.map((x) => `שורה ${x.i + 1} → ${x.qty}`).join(', ')} · ${shek(upd.est)}` : act === 'rej' || act === 'cx' ? why : res ? `שוחרר ${shek(res.amt)}` : '';
@@ -267,6 +282,12 @@ async function aexAct(request) {
   // התראה למי שביקש על כל החלטה של המנהל
   const MSG = { ok: 'הבקשה אושרה – אפשר לשלם', rej: 'הבקשה נדחתה' + (why ? ': ' + why.slice(0, 60) : ''), qty: 'המנהל שינה כמות בבקשה', cx: 'הבקשה בוטלה' };
   if (w.mgr && MSG[act] && r0.by !== w.uid) await push(w, [r0.by], { id, title: 'אליאקספרס', body: `${MSG[act]} · ${firstN(r0)}` });
+  // עובד שחרר סכום שמור (לא בוצעה / ביטול אחרי פתיחה) – התראה למנהלים
+  if (rel) {
+    const what = act === 'none' ? 'לא בוצעה קנייה – ממתין לאישור חוזר' : 'בוטל אחרי פתיחת התשלום';
+    await pushMgrs(w, { id, title: 'אליאקספרס: ' + what, body: `${w.name} · ${firstN(r0)} · ${shek(rel.amt)} · פתיחה ${rel.opens} · ${rel.nn} פעמים החודש` });
+  }
+  if (rel) out.nn = rel.nn;
   return out;
 }
 
@@ -286,7 +307,13 @@ async function aexStart(request) {
     const r = mine(w, await tx.get(ref));
     r0 = r;
     const urls = r.lines.map((l) => l.url || null);
-    if (r.st === 'open' && r.res) { out = { ok: true, st: 'open', urls, dup: true }; return; }
+    if (r.st === 'open' && r.res) { // אותו מסך תשלום שוב (הסכום עדיין שמור) – נספר ונרשם, בלי שמירה כפולה
+      const opens = (r.opens || 1) + 1;
+      tx.update(ref, { opens, upd: Date.now() });
+      logAdd(tx, w, id, 'reopen', `נפתח שוב (פתיחה ${opens}) · הסכום כבר שמור`);
+      out = { ok: true, st: 'open', urls, dup: true, opens };
+      return;
+    }
     if (r.st !== 'ok') throw badSt(r.st === 'wait' ? 'הבקשה ממתינה לאישור מנהל' : 'אי אפשר לשלם על הבקשה הזו');
     await canAsk(w, tx);
     const mk = X.monKey(), mr = mRef(db, r.by, mk);
@@ -294,7 +321,8 @@ async function aexStart(request) {
     const used = sumIn(m), now = Date.now();
     if (r.need === 'ok' && !r.ap) {
       const cfg = X.cfgOf(cs.exists ? cs.data() : null);
-      const lim = X.limitOf(effNow(!!r.byMgr, us, cfg), cfg, used, r.est, r.item);
+      let lim = X.limitOf(effNow(!!r.byMgr, us, cfg), cfg, used, r.est, r.item);
+      if (lim.ok && !r.byMgr && nnIn(m) > NN_MAX) lim = { need: 'apr', why: 'nn' };
       if (!lim.ok) {
         const why = lim.why || 'lv';
         tx.update(ref, { st: 'wait', need: 'apr', why, apr: 0, upd: now });
@@ -304,11 +332,12 @@ async function aexStart(request) {
       }
     }
     tx.set(mr, { sum: used + r.apr }, { merge: true });
-    tx.update(ref, { st: 'open', res: { amt: r.apr, mk }, opened: now, upd: now });
-    logAdd(tx, w, id, 'start', `נפתח מסך התשלום · נשמר ${shek(r.apr)}`);
-    out = { ok: true, st: 'open', urls };
+    const opens = (r.opens || 0) + 1;
+    tx.update(ref, { st: 'open', res: { amt: r.apr, mk }, opened: now, opens, upd: now });
+    logAdd(tx, w, id, 'start', `נפתח מסך התשלום (פתיחה ${opens}) · נשמר ${shek(r.apr)}`);
+    out = { ok: true, st: 'open', urls, opens };
   });
-  if (out.st === 'wait') await pushMgrs(w, { id, title: 'בקשת קנייה לאישור', body: `${r0.byName || 'עובד'} · ${firstN(r0)} · ${shek(r0.est)} (עבר את התקרה)` });
+  if (out.st === 'wait') await pushMgrs(w, { id, title: 'בקשת קנייה לאישור', body: `${r0.byName || 'עובד'} · ${firstN(r0)} · ${shek(r0.est)} (${WHY_HE[out.why] || 'עבר את התקרה'})` });
   return out;
 }
 
@@ -336,7 +365,7 @@ async function aexDone(request) {
       if (r.done && r.done.reqId === reqId) { out = { ok: true, id, dup: true, over: r.over || null }; return; }
       throw badSt('כבר דווחה קנייה לבקשה הזו');
     }
-    if (r.st !== 'open' && r.st !== 'ok') throw badSt('אפשר לדווח קנייה רק על בקשה מאושרת');
+    if (r.st !== 'open' || !r.res) throw badSt('אפשר לדווח קנייה רק אחרי פתיחת מסך התשלום מהאפליקציה'); // בלי aexStart אין סכום שמור ואין בדיקת תקרה
     const amts = amtsIn(input.lines, paid, r.lines);
     const mk = X.monKey(), now = Date.now();
     const res = r.res || null;
@@ -348,13 +377,20 @@ async function aexDone(request) {
     if (res && res.mk === mk) cur = Math.max(0, cur - res.amt);
     if (res && res.mk !== mk) tx.set(refs[1], { sum: Math.max(0, sumIn(ms[1]) - res.amt) }, { merge: true });
     tx.set(refs[0], { sum: cur + paid }, { merge: true });
+    // חריגה: יותר מ-5% מעל המאושר; עובד שההרשאה שלו בוטלה / ירדה ל"חיפוש" (lv); בבקשה שאושרה אוטומטית – מחיר ליחידה בפועל
+    // (סכום השורה ÷ כמות) מעל התקרה (item), או הסכום ששולם מעל תקרת הקנייה / החודשית
     let over = overOf(paid, r.apr);
-    if (!over && r.need === 'ok' && !r.ap && !r.byMgr) {
+    if (!over && !r.byMgr) {
       const cfg = X.cfgOf(cs.exists ? cs.data() : null);
       const e = effNow(false, us, cfg);
-      if (e.lv && e.lv !== 'look') {
-        const lim = X.limitOf(e, cfg, cur, paid, 0);
-        if (!lim.ok) over = { why: lim.why, apr: r.apr, paid };
+      if (!CAN.includes(e.lv)) over = { why: 'lv', apr: r.apr, paid };
+      else if (!r.ap && e.lv !== 'free') {
+        const unitMax = r.lines.reduce((mx, l, i) => Math.max(mx, Math.ceil(amts[i] / l.qty)), 0);
+        if (unitMax > e.item) over = { why: 'item', apr: r.apr, paid, unit: unitMax };
+        else {
+          const lim = X.limitOf(e, cfg, cur, paid, 0);
+          if (!lim.ok) over = { why: lim.why, apr: r.apr, paid };
+        }
       }
     }
     const lines = r.lines.map((l, i) => Object.assign({}, l, { amt: amts[i], sh: { st: 'ord', tn: '', note: '', at: now, by: w.uid } }));
@@ -372,7 +408,7 @@ async function aexDone(request) {
   });
   if (!out.dup && out.over) {
     const ov = out.over;
-    await pushMgrs(w, { id, title: 'קנייה חריגה באליאקספרס', body: `${r0.byName || 'עובד'} · שולם ${shek(ov.paid)} (אושר ${shek(ov.apr)})${ov.pct != null ? ` · +${ov.pct}%` : ''}` });
+    await pushMgrs(w, { id, title: 'קנייה חריגה באליאקספרס', body: `${r0.byName || 'עובד'} · שולם ${shek(ov.paid)} (אושר ${shek(ov.apr)}) · ${WHY_HE[ov.why] || ''}${ov.pct != null ? ` +${ov.pct}%` : ''}` });
   }
   return out;
 }
@@ -414,9 +450,12 @@ async function aexShip(request) {
       else if (e.st !== undefined) { delete l.arrAt; delete l.arrBy; }
       h.push(e);
     }
-    tx.update(ref, { lines: L, h: h.slice(-H_MAX), upd: now });
-    tx.update(rref, { sh: L.map((l) => l.sh.st), upd: now });
-    out = { ok: true, o: id, sh: L.map((l) => ({ st: l.sh.st, tn: l.sh.tn, note: l.sh.note })) };
+    const nochg = h.length === (Array.isArray(o.h) ? o.h.length : 0);
+    if (!nochg) {
+      tx.update(ref, { lines: L, h: h.slice(-H_MAX), upd: now });
+      tx.update(rref, { sh: L.map((l) => l.sh.st), upd: now });
+    }
+    out = Object.assign({ ok: true, o: id, sh: L.map((l) => ({ st: l.sh.st, tn: l.sh.tn, note: l.sh.note })) }, nochg ? { same: true } : {});
   });
   return out;
 }
@@ -439,8 +478,8 @@ async function aexList(request) {
   let q = w.db.collection('aexr');
   if (!w.mgr || input.mine) q = q.where('by', '==', w.uid);
   if (input.st) q = q.where('st', '==', input.st);
-  const s = await q.limit(LIST_MAX).get();
-  return { L: s.docs.map(row).sort((a, b) => b.at - a.at), mgr: w.mgr };
+  const s = await q.orderBy('at', 'desc').limit(LIST_MAX).get(); // אינדקסים: aexr (by, at) / (st, at) / (by, st, at) – firestore.indexes.json
+  return { L: s.docs.map(row), mgr: w.mgr };
 }
 async function aexGet(request) {
   const w = await who(request);
@@ -464,4 +503,4 @@ const wrap = (name, fn) => T.scoped(async (request) => {
 });
 for (const [k, fn] of Object.entries(FNS)) exports[k] = onCall({}, wrap(k, fn));
 // לבדיקות (לא נספר כפונקציה). HOOK.send – שליחת התראה מדומה בבדיקות בתוך התהליך
-Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ urlOf, lineIn, linesIn, split, amtsIn, overOf, HOOK, AEX_HOSTS, SHIP, SHIP_HE, ST_HE, OVER_PCT }, FNS) });
+Object.defineProperty(exports, '_core', { enumerable: false, value: Object.assign({ urlOf, lineIn, linesIn, split, amtsIn, overOf, HOOK, AEX_HOSTS, SHIP, SHIP_HE, ST_HE, OVER_PCT, NN_MAX, WHY_HE }, FNS) });

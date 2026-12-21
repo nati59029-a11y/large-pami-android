@@ -146,14 +146,33 @@ describe('אליאקספרס – בקשת קנייה, אישור, תשלום ו�
     const a = await req(E1, [line({ unit: 20000 })]);
     await ok('aexStart', E1, { id: a.id });
     assert.equal((await get(`b/${A}/aexm/${E1}_${MON}`)).sum, 20000);
-    assert.equal((await ok('aexAct', E1, { id: a.id, act: 'none' })).st, 'ok');
-    assert.equal((await get(`b/${A}/aexm/${E1}_${MON}`)).sum, 0);
-    assert.equal((await get(`b/${A}/aexr/${a.id}`)).res, undefined);
-    await ok('aexStart', E1, { id: a.id });
+    sent.length = 0;
+    const n1 = await ok('aexAct', E1, { id: a.id, act: 'none' });
+    assert.deepEqual([n1.st, n1.nn], ['wait', 1]); // עובד – חוזר לאישור מנהל
+    assert.deepEqual([(await get(`b/${A}/aexm/${E1}_${MON}`)).sum, (await get(`b/${A}/aexm/${E1}_${MON}`)).nn], [0, 1]);
+    const d = await get(`b/${A}/aexr/${a.id}`);
+    assert.deepEqual([d.res, d.why, d.opens], [undefined, 'again', 1]);
+    assert.deepEqual(toWho(), [M2, MGR]);
+    assert.match(sent[0].msg.body, /200 ₪ · פתיחה 1 · 1 פעמים החודש/);
+    await ok('aexAct', MGR, { id: a.id, act: 'ok' });
+    assert.equal((await ok('aexStart', E1, { id: a.id })).opens, 2);
+    sent.length = 0;
     await ok('aexAct', E1, { id: a.id, act: 'cx', why: 'מצאתי בארץ' });
-    assert.deepEqual([(await get(`b/${A}/aexr/${a.id}`)).st, (await get(`b/${A}/aexm/${E1}_${MON}`)).sum], ['cx', 0]);
+    assert.deepEqual([(await get(`b/${A}/aexr/${a.id}`)).st, (await get(`b/${A}/aexm/${E1}_${MON}`)).sum, (await get(`b/${A}/aexm/${E1}_${MON}`)).nn], ['cx', 0, 2]);
+    assert.match(sent.find((x) => x.toks[0].includes(MGR)).msg.title, /בוטל אחרי פתיחת התשלום/);
     await no('aexStart', E1, { id: a.id }, 'failed-precondition', 'bad-st');
+    // מנהל מסמן "לא בוצעה" – חוזר ל"אפשר לשלם", לא נספר
+    const c = await req(E1, [line()]);
+    await ok('aexStart', E1, { id: c.id });
+    assert.equal((await ok('aexAct', MGR, { id: c.id, act: 'none' })).st, 'ok');
+    assert.equal((await get(`b/${A}/aexm/${E1}_${MON}`)).nn, 2);
+    // ביטול לפני פתיחה – בלי התראה
+    sent.length = 0;
+    await ok('aexAct', E1, { id: c.id, act: 'cx' });
+    assert.equal(sent.length, 0);
     const b = await req(E1, [line()]);
+    await no('aexDone', E1, { id: b.id, reqId: rid(), paid: 10000 }, 'failed-precondition', 'bad-st'); // בלי פתיחת מסך התשלום
+    await ok('aexStart', E1, { id: b.id });
     await ok('aexDone', E1, { id: b.id, reqId: rid(), paid: 10000 });
     await no('aexAct', E1, { id: b.id, act: 'cx' }, 'failed-precondition', 'bad-st');
     await no('aexAct', E1, { id: b.id, act: 'none' }, 'failed-precondition', 'bad-st');
@@ -179,6 +198,7 @@ describe('אליאקספרס – בקשת קנייה, אישור, תשלום ו�
     assert.match(sent[0].msg.title, /חריגה/);
     // בדיוק 5% – לא חריגה; סכום לכל שורה
     const b = await req(E1, [line({ unit: 10000 }), line({ unit: 10000 })]);
+    await ok('aexStart', E1, { id: b.id });
     sent.length = 0;
     const r3 = await ok('aexDone', E1, { id: b.id, reqId: rid(), paid: 21000, lines: [{ i: 0, amt: 12000 }, { i: 1, amt: 9000 }] });
     assert.equal(r3.over, null);
@@ -239,8 +259,87 @@ describe('אליאקספרס – בקשת קנייה, אישור, תשלום ו�
     await no('aexList', null, {}, 'unauthenticated');
   });
 
+  it('עקיפת תקרה דרך "לא בוצעה": 5 ניסיונות פתיחה + "לא בוצעה" – מהשני דורש אישור מנהל, כל אחד מתריע, ומעל 2 בחודש – כל בקשה חדשה לאישור', async () => {
+    const a = await req(E2, [line({ unit: 20000, qty: 2 })]); // 400 ₪ – בתוך התקרה
+    assert.equal(a.st, 'ok');
+    sent.length = 0;
+    let opened = 0;
+    for (let k = 0; k < 5; k++) {
+      const s = await call('aexStart', E2, { id: a.id });
+      if (s.status !== 'OK') { assert.equal(s.reason, 'bad-st'); continue; } // ממתין לאישור חוזר – לא נפתח
+      opened++;
+      await ok('aexAct', E2, { id: a.id, act: 'none' });
+    }
+    assert.equal(opened, 1); // בלי אישור מנהל – רק הפתיחה הראשונה
+    let d = await get(`b/${A}/aexr/${a.id}`);
+    assert.deepEqual([d.st, d.why, d.opens], ['wait', 'again', 1]);
+    assert.equal(sent.filter((x) => /לא בוצעה/.test(x.msg.title)).length, 2); // שני מנהלים, פעם אחת
+    // גם בקשה שמנהל אישר: כל פתיחה אחרי "לא בוצעה" צריכה אישור מחדש
+    for (let k = 0; k < 2; k++) {
+      await ok('aexAct', MGR, { id: a.id, act: 'ok' });
+      await ok('aexStart', E2, { id: a.id });
+      await no('aexStart', E2, { id: a.id, x: 1 }, 'invalid-argument', 'bad-field');
+      await ok('aexAct', E2, { id: a.id, act: 'none' });
+      await no('aexStart', E2, { id: a.id }, 'failed-precondition', 'bad-st');
+    }
+    d = await get(`b/${A}/aexr/${a.id}`);
+    const m = await get(`b/${A}/aexm/${E2}_${MON}`);
+    assert.deepEqual([d.opens, m.sum, m.nn], [3, 0, 3]);
+    assert.equal(sent.filter((x) => /לא בוצעה/.test(x.msg.title)).length, 6);
+    assert.match(sent[sent.length - 1].msg.body, /400 ₪ · פתיחה 3 · 3 פעמים החודש/);
+    // מעל 2 בחודש – בקשה חדשה בתוך התקרה עדיין ממתינה לאישור; גם בקשה שכבר אושרה אוטומטית חוזרת לאישור בפתיחה
+    const b = await req(E2, [line({ unit: 1000 })]);
+    assert.deepEqual([b.st, b.why], ['wait', 'nn']);
+    await prep((x) => x.doc(`b/${A}/aexm/${E2}_${MON}`).set({ sum: 0, nn: 0 }));
+    const c = await req(E2, [line({ unit: 1000 })]);
+    assert.equal(c.st, 'ok');
+    await prep((x) => x.doc(`b/${A}/aexm/${E2}_${MON}`).set({ sum: 0, nn: 3 }));
+    const s = await ok('aexStart', E2, { id: c.id });
+    assert.deepEqual([s.st, s.why], ['wait', 'nn']);
+    // מנהל לא מוגבל במונה
+    await prep((x) => x.doc(`b/${A}/aexm/${MGR}_${MON}`).set({ sum: 0, nn: 9 }));
+    assert.equal((await req(MGR, [line()])).st, 'ok');
+  });
+
+  it('פתיחה חוזרת של אותו מסך תשלום (הסכום עדיין שמור) – נספרת ונרשמת, בלי שמירה כפולה', async () => {
+    const a = await req(E1, [line()]);
+    assert.equal((await ok('aexStart', E1, { id: a.id })).opens, 1);
+    const r = await ok('aexStart', E1, { id: a.id });
+    assert.deepEqual([r.dup, r.opens], [true, 2]);
+    assert.equal((await get(`b/${A}/aexm/${E1}_${MON}`)).sum, 10000);
+    assert.ok((await coll(`b/${A}/aexr/${a.id}/log`)).some((x) => x.act === 'reopen'));
+  });
+
+  it('דיווח: הרשאה בוטלה אחרי הפתיחה – חריגה (lv); מחיר ליחידה בפועל מעל 200 ₪ – חריגה (item); שניהם מתריעים למנהלים', async () => {
+    const a = await req(E1, [line({ unit: 10000 })]);
+    await ok('aexStart', E1, { id: a.id });
+    await prep((x) => x.doc(`b/${A}/aexu/${E1}`).delete());
+    sent.length = 0;
+    const r = await ok('aexDone', E1, { id: a.id, reqId: rid(), paid: 10000 });
+    assert.equal(r.over.why, 'lv');
+    assert.deepEqual(toWho(), [M2, MGR]);
+    assert.match(sent[0].msg.body, /אין הרשאה/);
+    const b = await req(E2, [line({ unit: 19500, qty: 2 })]); // 390 ₪
+    await ok('aexStart', E2, { id: b.id });
+    sent.length = 0;
+    const r2 = await ok('aexDone', E2, { id: b.id, reqId: rid(), paid: 40900 }); // +4.87% – לא חריגת אחוז, אבל 204.50 ₪ ליחידה
+    assert.deepEqual([r2.over.why, r2.over.unit], ['item', 20450]);
+    assert.deepEqual(toWho(), [M2, MGR]);
+    assert.equal((await get(`b/${A}/aexo/${b.id}`)).over.why, 'item');
+  });
+
+  it('aexList: החדשות קודם לפי at (מיון בשאילתה), וסינון לפי מצב', async () => {
+    const ids = [];
+    for (let k = 0; k < 4; k++) { ids.push((await req(E1, [line()])).id); await new Promise((r) => setTimeout(r, 5)); }
+    await ok('aexAct', E1, { id: ids[1], act: 'cx' });
+    assert.deepEqual((await ok('aexList', E1, {})).L.map((x) => x.id), ids.slice().reverse());
+    assert.deepEqual((await ok('aexList', MGR, { st: 'ok' })).L.map((x) => x.id), [ids[3], ids[2], ids[0]]);
+    assert.deepEqual((await ok('aexList', E1, { st: 'cx' })).L.map((x) => x.id), [ids[1]]);
+  });
+
   it('מעקב משלוח: מצב, מספר מעקב והערה עם היסטוריה; "הגיע" – מי שביקש או מנהל; אחרי "הגיע" רק מנהל מחזיר', async () => {
     const a = await req(E1, [line(), line({ n: 'כבל', unit: 500 })]);
+    await ok('aexStart', E1, { id: a.id });
     await ok('aexDone', E1, { id: a.id, reqId: rid(), paid: 10500 });
     let s = await ok('aexShip', E1, { o: a.id, st: 'sent', tn: 'LP00123456789CN' });
     assert.deepEqual(s.sh.map((x) => [x.st, x.tn]), [['sent', 'LP00123456789CN'], ['sent', 'LP00123456789CN']]);
